@@ -31,6 +31,7 @@
 #include "engine/highway.h"
 #include "engine/sea_cliffs.h"
 #include "engine/rock_rule.h"       // (the rule for rocks in groups: few, apart, low)
+#include "engine/bruna_giants.h"    // (the giant boulders: where they came to rest)
 #include "engine/airfield.h"
 #include "engine/road_clear.h"     // (THE rule that keeps rocks off every road)
 #include "engine/water_course.h"
@@ -40,6 +41,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1702,6 +1704,51 @@ void place_sea_rocks(const Env& env, std::vector<BankSite>& banks) {
             log::infof("[rocks]   %s at (%.0f, %.1f, %.0f) x %.2f", g_kit[size_t(g_inst[k].piece)].name.c_str(), double(g_inst[k].pos.x), double(g_inst[k].pos.y), double(g_inst[k].pos.z), double(g_inst[k].scale));
 }
 
+// THE GIANT BOULDERS (2026-12-24: engine/giant_boulders.h, bruna_giants.h; the kit: make_formations.py --set giants, an
+// eighth kit). The volcano's own list, and a smaller one below the other steep mountains round home, made the same way on
+// the ground as it is drawn. VIBE_NO_GIANT_BOULDERS=1: none.
+void place_giants(const Env& env) {
+    int piece[giants::KindCount];
+    for (int k = 0; k < giants::KindCount; ++k) if ((piece[k] = find(giants::name(k))) < 0) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto stand = [&](const giants::Boulder& b) {
+        const Piece& P = g_kit[size_t(piece[b.kind])];
+        const float r = b.size * giants::reach(b.kind);
+        const float wl = env.level ? env.level(b.at.x, b.at.y) : env.water;
+        if (env.ground(b.at.x, b.at.y) < wl + 1.f) return false;
+        if (env.blocked && env.blocked(b.at.x, b.at.y, r)) return false;
+        for (const Inst& o : g_inst)
+            if (o.why != 14 && b.at.x > o.lo.x - r && b.at.x < o.hi.x + r && b.at.y > o.lo.z - r && b.at.y < o.hi.z + r) return false;
+        Inst in;
+        in.piece = piece[b.kind]; in.yaw = b.yaw; in.tilt = b.tilt; in.scale = b.size; in.why = 14;
+        in.pos = glm::vec3(b.at.x, giants::seat(env.ground, b, -P.bmin.y), b.at.y);
+        const glm::mat4 M = transform(in);
+        in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
+        for (int k = 0; k < 8; ++k) {
+            const glm::vec3 w = glm::vec3(M * glm::vec4((k & 1) ? P.bmax.x : P.bmin.x, (k & 2) ? P.bmax.y : P.bmin.y, (k & 4) ? P.bmax.z : P.bmin.z, 1.f));
+            in.lo = glm::min(in.lo, w); in.hi = glm::max(in.hi, w);
+        }
+        in.reach = glm::clamp((in.hi.y - in.lo.y) / 9.f, 1.f, 3.f);         // (one alone on an open slope: its near level is held further out)
+        if (!clear_of_roads(in, 2.f)) return false;
+        g_inst.push_back(in);
+        return true;
+    };
+    int cone = 0, else_where = 0;
+    for (const giants::Boulder& b : volcano::giant_boulders()) cone += stand(b);
+    const auto start = [&](giants::Rng& r, glm::vec2& p) {
+        p = glm::vec2(r.in(-5200.f, 5200.f), r.in(-5200.f, 5200.f));
+        if (volcano::sample(p.x, p.y, false).weight > 0.f) return false;
+        const float wl = env.level ? env.level(p.x, p.y) : env.water;
+        return env.ground(p.x, p.y) > wl + 45.f && glm::length(giants::fall_line(env.ground, p, 8.f)) > .55f;
+    };
+    const auto free = [&](glm::vec2 p, float) {
+        return volcano::sample(p.x, p.y, false).weight <= 0.f && env.ground(p.x, p.y) > (env.level ? env.level(p.x, p.y) : env.water) + 2.f;
+    };
+    for (const giants::Boulder& b : giants::place({ 2, 16, 40, 0x6E11u }, env.ground, start, free)) else_where += stand(b);
+    log::infof("[rocks] giant boulders: %d on the volcano, %d below other mountains (%.0f ms)", cone, else_where,
+               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
 void place(const Env& env) {
     g_placed = true;
     g_inst.clear();
@@ -1737,6 +1784,7 @@ void place(const Env& env) {
     survey_banks(env,banks);
     if (!std::getenv("VIBE_NO_SEA_ROCKS")) place_sea_rocks(env,banks);
     place_banks(banks,env);
+    if (!std::getenv("VIBE_NO_GIANT_BOULDERS")) place_giants(env);
     // THE LAST WORD (2026-12-11): every formation as it finally stands is asked again - a placer moves or swaps a piece
     // after its own test (place_river_worn: a pile by the water becomes a whaleback up to 2.5 times as wide, in the same
     // place; the stream's boulders are lowered or turned after try_add) - and what reaches a road is taken out.
@@ -1761,7 +1809,7 @@ void place(const Env& env) {
     log::infof("[rocks] %d in the water (the stream's steps and rapids, the river's banks)", g_why[8]);
     log::infof("[rocks] %d boulders along the river's banks", g_why[9]);
     if (std::getenv("VIBE_LOG_ROCKS")) {
-        static const char* why[14] = { "cut", "foot", "roadside", "gate", "cliff", "test", "seacliff", "band", "water", "boulder", "shore", "wall", "sandstone", "bank" };
+        static const char* why[15] = { "cut", "foot", "roadside", "gate", "cliff", "test", "seacliff", "band", "water", "boulder", "shore", "wall", "sandstone", "bank", "giant" };
         for (const Inst& in : g_inst)
             log::infof("[rocks] %-8s %-8s at (%.1f, %.1f, %.1f) yaw %.2f size %.2f: %.1f x %.1f m, %.1f m high", why[in.why], g_kit[size_t(in.piece)].name.c_str(),
                        double(in.pos.x), double(in.pos.y), double(in.pos.z), double(in.yaw), double(in.scale),

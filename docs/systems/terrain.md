@@ -146,6 +146,12 @@ The `[rockfall]` tests exercise source selection along the pass, a rigid body bo
 
 The dust is small on purpose (2026-12-23, evening): a puff where a stone strikes and next to nothing where it rolls (`dust_fall`, the two masses).
 
+## Giant boulders (2026-12-24)
+
+[giant_boulders.h](../../src/engine/giant_boulders.h) lets a block break loose on a steep place and run down the real ground: it gains by the height it loses, loses by its own drag, and lies where nothing is left. A size up to 2.7 is some 20 m across. [bruna_giants.h](../../src/engine/bruna_giants.h) is the volcano's list (about 170, nine of them huge), a pure function of the survey, so trees keep off it as well (`in_giant`). `rock_formations.cpp place_giants` stands them up (why 14) and makes a smaller list below the other steep mountains near home on the drawn ground, 18 ms in all.
+
+The six pieces (whole, tall, slab, split, fallen half, burst) come from `tools/rocks/make_formations.py --set giants` (3 minutes) into `assets/rocks/giants.rockf` + `giants_bake.bin`, the eighth kit; its bake follows the sea rocks'. Style `giant`: a hull of few flats, nearly flat cooling joints that stop at older ones, flakes gone between them. Pieces of several blocks are tilted along the slope, front downhill, and only lie where the ground is even. `VIBE_NO_GIANT_BOULDERS=1` leaves them out. Tests: `[giants]`.
+
 ## Mount Bruna
 
 The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its highest rim is 1,000 m above the 20.9 m water datum. An offset vent, broken inner walls and a collapsed western flank surround the crater floor. Hot seams animate before atmospheric scattering. A wind-blown column and short arcs of incandescent ejecta use the existing effects pass. These are visual effects.

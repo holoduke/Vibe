@@ -492,7 +492,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                     if (!winter && lvl == kVegRtLevels-1 && a < int(first.size()) && first[a]>=0)
                         tag = kCrownRayTag + uint32_t(first[a]);
                     else if (!winter && shape.card_start < shape.index_count)
-                        tag = (shape.card_start ? kTreeRayTag : kSprayRayTag) + (uint32_t(shape.card_cell)&7u);
+                        tag = (shape.card_start ? kTreeRayTag : kSprayRayTag) + (uint32_t(shape.card_cell)&15u);
                     inst.instanceShaderBindingTableRecordOffset = tag;
                     // The solid geometry starts past the untraced roots. Its
                     // primitive ID is relative to that range, even in winter.

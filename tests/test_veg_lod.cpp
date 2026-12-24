@@ -907,7 +907,7 @@ using Catch::Approx;
 
 TEST_CASE("leaf micromaps share the ray shader's atlas layout and triangle parity", "[veglod]") {
     namespace lc = vibe::leaf_coverage;
-    constexpr int tile = 128, w = tile * 4, h = tile * 2;
+    constexpr int tile = 128, w = tile * 4, h = tile * 4;
     std::vector<uint8_t> pixels(w * h * 4);
     // Cell 5 is the top-right tile. Opaque below the atlas diagonal,
     // i.e. (u > v) in the leaf card's up-facing texture coordinates.
@@ -928,7 +928,7 @@ TEST_CASE("leaf micromaps share the ray shader's atlas layout and triangle parit
     REQUIRE(clear > n * 70 / 100);
     REQUIRE(clear + odd < n); // the near shader still samples the uncertain edge
     REQUIRE(mask.covered == even + odd);
-    REQUIRE(mask.holes == 14*n + clear);
+    REQUIRE(mask.holes == 30*n + clear);
     REQUIRE(lc::bake({},w,h,level).bytes.empty());
     REQUIRE(lc::bake(pixels,w-1,h,level).bytes.empty());
     REQUIRE(lc::bake(pixels,w,h,31).bytes.empty());
@@ -936,14 +936,14 @@ TEST_CASE("leaf micromaps share the ray shader's atlas layout and triangle parit
 
 TEST_CASE("micromap winding covers each side of the leaf and preserves faint edge tests", "[veglod]") {
     namespace lc = vibe::leaf_coverage;
-    constexpr int tile=64, w=tile*4, h=tile*2;
+    constexpr int tile=64, w=tile*4, h=tile*4;
     std::vector<uint8_t> rgba(w*h*4, 0);
     // Each tile has a different width. Count both triangular halves to
     // verify the tile order as well as binary coverage.
     for (int y=0; y<h; ++y) {
         for (int x=0; x<w; ++x) {
-            int id = (x/tile/2)*4 + (y/tile)*2 + ((x/tile)&1);
-            rgba[(y*w+x)*4+3] = x%tile < (id+1)*8 ? 255 : 0;
+            int id = (y/tile/2)*8 + (x/tile/2)*4 + ((y/tile)&1)*2 + ((x/tile)&1);
+            rgba[(y*w+x)*4+3] = x%tile < (id+1)*4 ? 255 : 0;
         }
     }
     constexpr unsigned level=4, n = 1u << (2*level);
@@ -953,7 +953,7 @@ TEST_CASE("micromap winding covers each side of the leaf and preserves faint edg
         for (unsigned i=0; i<n; ++i)
             for (unsigned side=0; side<2; ++side)
                 hits += mask.state(k*2+side,i) == lc::test_hit;
-        REQUIRE(hits == (k+1) * 2*n/8);
+        REQUIRE(hits == (k+1) * 2*n/16);
     }
     std::fill(rgba.begin(),rgba.end(),1);
     auto faint = lc::bake(rgba,w,h,level);

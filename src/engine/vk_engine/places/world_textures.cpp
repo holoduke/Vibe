@@ -809,9 +809,20 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
         }
         ::stbi_image_free(px0);
         w *= 2;
+        {   // THE THIRD SHEET below them (2026-12-24: cells 8..15, tools/foliage/make_leaf_atlas3.py; as wide as both).
+            // Without it the lower half is the upper one again, so every cell has leaves.
+            const size_t half = r.wide.size();
+            r.wide.resize(half * 2);
+            int w3 = 0, h3 = 0, c3 = 0;
+            unsigned char* p3 = nullptr;
+            if (const std::string q = foliage_path("leaf_atlas3.png"); !q.empty()) p3 = ::stbi_load(q.c_str(), &w3, &h3, &c3, 4);
+            std::memcpy(&r.wide[half], (p3 && w3 == w && h3 == h) ? p3 : r.wide.data(), half);
+            if (p3) ::stbi_image_free(p3);
+            h *= 2;
+        }
         startup::Key key;
         key.add(w); key.add(h); key.add(r.wide);
-        const startup::Entry sheet("leaves-v1",key);
+        const startup::Entry sheet("leaves-v2",key);
         auto original = r.wide;
         if (!sheet.load({r.wide})) {
             r.wide.swap(original);
@@ -826,7 +837,7 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
                 const size_t n = size_t(w) * size_t(h);
                 std::vector<unsigned char> filled(n), next_f(n);
                 for (size_t i = 0; i < n; ++i) filled[i] = px[i * 4 + 3] >= 96 ? 1 : 0;
-                const int cw = w / 4, ch = h / 2;
+                const int cw = w / 4, ch = h / 4;
                 for (int pass = 0; pass < 24; ++pass) {
                     next_f = filled;
                     jobs::parallel_for(h, 64, [&](int y_begin, int y_end) {

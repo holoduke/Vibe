@@ -120,18 +120,18 @@ void forest_read_hit(rayQueryEXT rq, uint tag, vec3 dir, float distanceToHit) {
         if (word==0u) return;
         vec3 rgb = vec3((uvec3(word)>>uvec3(0,5,10)) & 31u)/31.0;
         vec3 linear = mix(pow((rgb+0.055)/1.055,vec3(2.4)),rgb/12.92,lessThanEqual(rgb,vec3(0.04045)));
-        uint kind=(material>>20u)&15u;
+        uint kind=(material>>20u)&31u;
         vec2 uv=vec2(uvec2(material,material>>10u)&1023u)/1023.0;
-        float visibility=float(material>>24u)/255.0;
+        float visibility=float(material>>25u)/127.0;
         float mip=clamp(log2(max(distanceToHit,1.0)),2.0,6.0);
-        if (kind>=1u && kind<=8u) {
+        if (kind>=1u && kind<=16u) {
             vec4 source=leaf_photo_uv(kind-1u,uv,mip);
             linear=mix(linear,source.rgb*forest_card_tint(kind-1u),0.38*smoothstep(0.12,0.65,source.a));
-        } else if (kind==9u) {
+        } else if (kind==17u) {
             linear=mix(linear,textureLod(u_lp_albedo[16],uv,mip+1.0).rgb,0.55);
         }
         if (kind!=0u) linear*=mix(0.55,1.0,visibility);
-        forest_hit = vec4(linear,kind==0u?float((word>>15)&1u):float(kind!=9u));
+        forest_hit = vec4(linear,kind==0u?float((word>>15)&1u):float(kind!=17u));
         // Transform a normal by the inverse transpose, including height
         // variation. Hit positions remain on the actual traced triangles.
         vec3 n = normalize(forest_local_normal(word)*normalFrame*mat3(rayQueryGetIntersectionWorldToObjectEXT(rq,true)));
@@ -141,7 +141,7 @@ void forest_read_hit(rayQueryEXT rq, uint tag, vec3 dir, float distanceToHit) {
     }
     bool spray = tag<kWoodRayTag && (tag>=kSprayRayTag || rayQueryGetIntersectionGeometryIndexEXT(rq,true)==1);
     if (spray) {
-        uint cell = (tag-kTreeRayTag)&7u;
+        uint cell = (tag-kTreeRayTag)&15u;
         vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq,true);
         float lod = clamp(log2(max(distanceToHit,1.0)),1.5,6.0);
         vec4 photo = leaf_photo(cell,uint(g_rq_prim),b,lod);

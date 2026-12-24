@@ -13,6 +13,7 @@
 #                      --set river        the big river rocks (RIVER_ROCKS) into assets/rocks/river.rockf
 #                      --set worn         the water-worn rocks of the river (WORN) into assets/rocks/worn.rockf
 #                      --set sand         the white sandstone formations (SAND) into assets/rocks/sand.rockf
+#                      --set giants       the volcano's giant boulders (GIANTS) into assets/rocks/giants.rockf
 # Deterministic: the same script gives the same file (every random number comes from the
 # piece's seed; no Blender random operators are used).
 #
@@ -95,6 +96,8 @@ if SET == "river" and BAKE == 0: BAKE = 512
 if SET == "worn" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "rocks", "worn.rockf")      # (the water-worn kit: WORN)
 if SET == "sand" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "rocks", "sand.rockf")      # (the white sandstone: SAND, bake 1024)
 if SET == "sea" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "rocks", "sea.rockf")        # (the sea's boulders and reef rocks: SEA, bake 1024)
+
+if SET == "giants" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "rocks", "giants.rockf")  # (the volcano's giant boulders: GIANTS, bake 1024)
 
 DENSE_TRIS = 500000 if QUICK else 2000000
 if BAKE == 0: BAKE = 512 if QUICK else 1024
@@ -1351,6 +1354,188 @@ SEA = [
 ]
 
 
+# ---------------------------------------------------------------- giant boulders ------------
+# (2026-12-24, the owner: "larger boulders as well, specially down the slope of the volcano, a few really
+# big ones ... maybe some are broken even") --set giants -> assets/rocks/giants.rockf + giants_bake.bin
+# (bake 1024); the eighth kit, after the sea's rocks. Single blocks of dense lava that came down the cone,
+# 7 - 14 m across at size 1. Style "giant": no beds. A block is what is left between the planes it broke
+# along, so it starts as a hull of few large flats and gets
+#   * COOLING JOINTS: a few long cracks right across it, nearly flat, and finer ones that stop at them;
+#   * FLAKES: each piece between the cracks sits a little in or out, and some have come off;
+#   * a skin of clinker and gas holes on its upper, older faces, fresh faces left smooth;
+#   * corners knocked round, most of all at the foot (it has rolled).
+# A BROKEN one is one hull cut by an uneven sheet: the halves moved apart keep faces that fit each other.
+def hull(bm, rng, c, radii, chops, lo=0.50, hi=0.80, r=None, sub=5):
+    """A block between broken planes. Unlike lump() the flats are spread over all directions, so no side
+    stays a ball."""
+    ret = bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1.0)
+    vs = ret["verts"]
+    co = np.array([v.co[:] for v in vs])
+    k = np.arange(chops) + 0.5
+    ph = np.arccos(1.0 - 2.0 * k / chops); th = math.pi * (1.0 + 5.0 ** 0.5) * k + rng.uniform(0.0, 6.28)
+    D = np.stack([np.cos(th) * np.sin(ph), np.sin(th) * np.sin(ph), np.cos(ph)], 1) + rng.normal(size=(chops, 3)) * 0.22
+    D /= np.linalg.norm(D, axis=1)[:, None]
+    # (the distance to the nearest plane along each direction: true flats meeting in true edges)
+    rad = np.full(len(co), 1.0)
+    for d, o in zip(D, rng.uniform(lo, hi, size=chops)):
+        t = co @ d
+        rad = np.minimum(rad, np.where(t > 1e-3, o / np.maximum(t, 1e-3), 9.0))
+    co = co * rad[:, None]
+    if r is None: r = (rng.uniform(-0.25, 0.25), rng.uniform(-0.25, 0.25), rng.uniform(-3.1, 3.1))
+    m = Matrix.Translation(Vector(c)) @ rot(*r) @ Matrix.Diagonal((radii[0], radii[1], radii[2], 1.0))
+    for v, p in zip(vs, co): v.co = m @ Vector(p)
+    return vs
+
+
+def cutter_sheet(name, c, width, size, r, seed, rough=0.5):
+    """An uneven sheet through a rock: both walls follow ONE wavy surface, so what it parts still fits.
+    `width`: (at its foot, at its top) - a crack that gapes."""
+    n = 56
+    bm = bmesh.new()
+    g = np.linspace(-0.5, 0.5, n)
+    Y, Z = np.meshgrid(g * size, g * size, indexing="ij")
+    q = np.stack([Y.ravel() * 0.35, Z.ravel() * 0.35, np.zeros(n * n)], 1)
+    w = ((fbm(q + 5.0, seed, 4) - 0.5) * 2.4 * rough + (np.abs(fbm(q * 0.6 + 9.0, seed + 1, 2) - 0.5) - 0.12) * 2.0 * rough).reshape(n, n)
+    half = 0.5 * (width[0] + (width[1] - width[0]) * np.clip(Z / size + 0.5, 0.0, 1.0))
+    m = Matrix.Translation(Vector(c)) @ rot(*r)
+    side = [[[bm.verts.new(m @ Vector((w[i, j] + s * half[i, j], Y[i, j], Z[i, j]))) for j in range(n)] for i in range(n)] for s in (-1.0, 1.0)]
+    A, B = side
+    for i in range(n - 1):
+        for j in range(n - 1):
+            bm.faces.new((A[i][j], A[i][j + 1], A[i + 1][j + 1], A[i + 1][j]))
+            bm.faces.new((B[i][j], B[i + 1][j], B[i + 1][j + 1], B[i][j + 1]))
+    for i in range(n - 1):
+        bm.faces.new((A[i][0], A[i + 1][0], B[i + 1][0], B[i][0]))
+        bm.faces.new((A[i + 1][n - 1], A[i][n - 1], B[i][n - 1], B[i + 1][n - 1]))
+        bm.faces.new((A[0][i + 1], A[0][i], B[0][i], B[0][i + 1]))
+        bm.faces.new((A[n - 1][i], A[n - 1][i + 1], B[n - 1][i + 1], B[n - 1][i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return new_obj(name, bm)
+
+
+def joint_planes(q, seed, n, spread, wob, wide):
+    """A family of nearly flat cracks: (depth 0..1 of the nearest crack, a number for the block between them).
+    A crack ends at some of the older ones, as cooling joints do."""
+    rng = np.random.RandomState(seed)
+    depth = np.zeros(len(q)); block = np.zeros(len(q), np.int64)
+    older = []
+    for k in range(n):
+        d = rng.normal(size=3); d[2] *= 0.55; d /= np.linalg.norm(d)
+        o = rng.uniform(-spread, spread)
+        wave = (fbm(q * 0.55 + 13.0 * k, seed + 40 + k, 3) - 0.5) * wob
+        t = q @ d - o + wave
+        on = np.ones(len(q))
+        if older and rng.uniform() < 0.7:
+            u, sg = older[rng.randint(len(older))], rng.choice((-1.0, 1.0))
+            on = sstep(-0.02, 0.05, u * sg)
+        w = wide * rng.uniform(0.5, 1.3) * (0.55 + 0.9 * vnoise(q * 0.8 + 5.0 * k, seed + 80 + k))
+        depth = np.maximum(depth, on * np.clip(1.0 - np.abs(t) / w, 0.0, 1.0) ** 0.8 * rng.uniform(0.55, 1.0))
+        block = block * 2 + ((t > 0) & (on > 0.5))
+        older.append(t)
+    return depth, hash3(block & 0xFFFF, block >> 16, 0, seed + 3)
+
+
+def geology_giant(co, no, P, seed):
+    s = P.get("grain", 1.0)
+    q = co / s
+    top = sstep(0.35, 0.85, no[:, 2])
+    j1, b1 = joint_planes(q, seed + 100, 6, 3.6, 0.35, 0.10)       # (long cracks right through)
+    j2, b2 = joint_planes(q, seed + 200, 16, 5.0, 0.22, 0.045)     # (finer ones between them)
+    # each piece between the cracks sits a little in or out: flakes have come off some of them
+    step = (b1 - 0.5) * 0.22 * s - 0.20 * s * sstep(0.72, 0.80, b2) + (b2 - 0.5) * 0.09 * s
+    lumps = (fbm(q * 0.6, seed + 3, 3) - 0.5) * 0.24 * s + (fbm(q * 2.0, seed + 5, 4) - 0.5) * 0.11 * s
+    # clinker on the old upper skin
+    skin = top * sstep(0.42, 0.62, fbm(q * 0.28 + 3.0, seed + 6, 2))
+    clinker = skin * (fbm(q * 2.6, seed + 7, 4) - 0.5) * 0.26 * s
+    co += no * (step + lumps - 0.26 * s * j1 - 0.09 * s * j2 + clinker)[:, None]
+
+
+def geology_giant_fine(co, no, P, seed):
+    s = P.get("grain", 1.0)
+    q = co / s
+    old = sstep(0.1, 0.7, no[:, 2]) * sstep(0.38, 0.60, fbm(q * 0.4 + 3.0, seed + 8, 2))
+    grain = (fbm(q * 3.4, seed + 11, 5) - 0.5) * 0.075 * s
+    gas = -np.clip(vnoise(q * 9.0, seed + 12) - 0.62, 0.0, 1.0) * 0.16 * s * old          # (gas holes)
+    hair, _ = joint_planes(q, seed + 300, 22, 5.5, 0.16, 0.022)
+    co += no * (grain + gas - 0.03 * s * hair)[:, None]
+
+
+def giant(build, **over):
+    def fn(rng, seed):
+        bm = bmesh.new()
+        cuts = build(bm, rng, seed) or []
+        P = dict(style="giant", bed=1.0, joint=3.0, amp=0.3, warp=0.30, round=2, lods=_G)
+        P.update(over)
+        return bm, cuts, P
+    return fn
+
+
+def fragments(bm, rng, n, r0, r1, size, front=0.75):
+    """What fell off: blocks round the foot, most of them before it (down the slope, -y), smaller further out."""
+    for k in range(n):
+        a = rng.uniform(-2.3, 2.3) if rng.uniform() < front else rng.uniform(-3.14, 3.14)
+        far = rng.uniform(0.0, 1.0)
+        d = r0 + (r1 - r0) * far
+        e = size * rng.uniform(0.55, 1.0) * (1.0 - 0.35 * far)
+        hull(bm, rng, (d * math.sin(a), -d * math.cos(a), 0.30 * e), (e, e * rng.uniform(0.6, 0.9), e * rng.uniform(0.5, 0.85)), 9, sub=4,
+             r=tuple(rng.uniform(-3.1, 3.1, size=3)))
+
+
+def g_whole(bm, rng, seed):
+    hull(bm, rng, (0.0, 0.0, 2.2), (5.4, 4.5, 5.0), 13)
+
+
+def g_tall(bm, rng, seed):
+    hull(bm, rng, (0.0, 0.0, 3.0), (4.6, 4.0, 6.6), 12, r=(0.16, 0.10, 0.7))
+    hull(bm, rng, (3.4, -2.4, 0.3), (1.7, 1.4, 1.3), 9, sub=4)
+
+
+def g_slab(bm, rng, seed):
+    hull(bm, rng, (0.0, 0.0, 1.8), (6.8, 4.6, 3.2), 11, r=(0.10, -0.24, 0.4))
+    fragments(bm, rng, 5, 5.6, 7.6, 1.7)
+
+
+def g_split(bm, rng, seed):
+    """Split in two: the crack stands open to the sky, a chock stone caught in it."""
+    hull(bm, rng, (0.0, 0.0, 2.2), (6.0, 4.7, 5.2), 12, r=(0.05, 0.08, 0.3))
+    fragments(bm, rng, 4, 5.6, 7.4, 1.6)
+    return [cutter_sheet("sp", (0.4, 0.0, 2.6), (0.35, 2.1), 17.0, (0.0, 0.07, 0.22), seed)]
+
+
+def g_fallen_half(bm, rng, seed):
+    """One half still stands with a sheer fresh face, the other lies before it on its back."""
+    n0 = len(bm.verts)
+    hull(bm, rng, (0.0, 1.2, 2.6), (5.2, 4.8, 5.4), 12, r=(0.0, 0.05, 0.2))
+    bm.verts.ensure_lookup_table()
+    # (the fresh face: everything before y = -0.2 pressed onto a leaning, slightly wavy plane)
+    for v in list(bm.verts)[n0:]:
+        x, y, z = v.co
+        f = -0.4 + 0.10 * z + 0.35 * math.sin(0.55 * x + 0.3 * z) + 0.20 * math.sin(1.1 * z + 0.4 * x)
+        if y < f: v.co.y = f
+    hull(bm, rng, (0.7, -5.0, 0.9), (4.6, 3.4, 1.9), 10, r=(0.20, -0.10, 0.25))
+    fragments(bm, rng, 9, 5.5, 9.5, 1.8)
+
+
+def g_shattered(bm, rng, seed):
+    """Burst where it struck: a stump and four big wedges leaning away from one point, rubble between them."""
+    hull(bm, rng, (0.2, 1.0, 1.7), (3.6, 3.1, 3.9), 11, r=(0.1, -0.1, 0.4))
+    for k, a in enumerate((-2.0, -0.75, 0.55, 1.9)):
+        d = 4.2 + 0.7 * rng.uniform(-1.0, 1.0)
+        hull(bm, rng, (d * math.sin(a), 0.6 - d * math.cos(a), 0.9), (2.7 - 0.25 * k, 1.6, 2.5 - 0.2 * k), 9, r=(0.45 * math.cos(a), 0.45 * math.sin(a), a + rng.uniform(-0.3, 0.3)))
+    fragments(bm, rng, 14, 4.0, 9.0, 1.6, front=0.5)
+
+
+_G = (40000, 9000, 2000)
+GIANTS = [
+    ("giant_whole", 801, giant(g_whole)),
+    ("giant_tall", 803, giant(g_tall)),
+    ("giant_slab", 805, giant(g_slab)),
+    ("giant_split", 807, giant(g_split)),
+    ("giant_fallen", 809, giant(g_fallen_half)),
+    ("giant_burst", 811, giant(g_shattered)),
+]
+
+
 # ---------------------------------------------------------------- white sandstone ------------
 # (2026-12-01, the owner: "large areas of white sandstone formations ... really high-res ones ...
 #  near the river") - style "sand", --set sand -> assets/rocks/sand.rockf + sand_bake.bin (bake
@@ -2137,7 +2322,7 @@ def make(name, seed, blockout):
     set_coords(ob.data, co)
     # 3. holes
     for c in cuts: cut(ob, c)
-    if P.get("style") in ("worn", "sand", "sea"): worn_round(ob, big, P)          # (water-worn / wind-worn: every edge rounded before the dense mesh)
+    if P.get("style") in ("worn", "sand", "sea", "giant"): worn_round(ob, big, P)          # (water-worn / wind-worn: every edge rounded before the dense mesh)
     elif P.get("style") == "cliff" and P.get("round"):
         # (a weathered cliff wall, 2026-12-10: the fused block-out rounded - edges of a metre or two - but not
         #  its outer band, which must stay in the slope's plane)
@@ -2164,6 +2349,7 @@ def make(name, seed, blockout):
     elif P.get("style") == "worn": geology_worn(co, no, P, seed)
     elif P.get("style") == "sand": geology_sand(co, no, P, seed)
     elif P.get("style") == "sea": geology_sea(co, no, P, seed)
+    elif P.get("style") == "giant": geology_giant(co, no, P, seed)
     else: geology_coarse(co, no, P, seed)
     if Rk is not None: co = co @ Rk
     if P.get("style") == "cliff": fault_relief(co, P, seed)
@@ -2186,6 +2372,7 @@ def make(name, seed, blockout):
     if P.get("style") == "worn": geology_worn_fine(co, no, P, seed)
     elif P.get("style") == "sand": geology_sand_fine(co, no, P, seed)
     elif P.get("style") == "sea": geology_sea_fine(co, no, P, seed)
+    elif P.get("style") == "giant": geology_giant_fine(co, no, P, seed)
     else: geology_fine(co, no, P, seed)
     if Rk is not None: co = co @ Rk
     set_coords(ob.data, co)
@@ -2224,7 +2411,7 @@ def make(name, seed, blockout):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if PREVIEW: os.makedirs(PREVIEW, exist_ok=True)
-    kit = [k for k in (CUTTING if SET == "cutting" else HEADLANDS if SET == "headlands" else CLIFFS if SET == "cliffs" else RIVER_ROCKS if SET == "river" else WORN if SET == "worn" else SAND if SET == "sand" else SEA if SET == "sea" else KIT + BOULDERS) if ONLY is None or k[0] in ONLY]
+    kit = [k for k in (CUTTING if SET == "cutting" else HEADLANDS if SET == "headlands" else CLIFFS if SET == "cliffs" else RIVER_ROCKS if SET == "river" else WORN if SET == "worn" else SAND if SET == "sand" else SEA if SET == "sea" else GIANTS if SET == "giants" else KIT + BOULDERS) if ONLY is None or k[0] in ONLY]
     blob = bytearray()
     blob += b"RKF2" + struct.pack("<I", len(kit))
     bake = []; ranges = []

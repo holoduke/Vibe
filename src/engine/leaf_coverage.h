@@ -8,7 +8,7 @@
 
 namespace vibe::leaf_coverage {
 
-constexpr unsigned cells = 8, halves = cells * 2;
+constexpr unsigned cells = 16, halves = cells * 2;
 constexpr unsigned clear = 0, test_miss = 2, test_hit = 3;
 
 struct Bake {
@@ -25,9 +25,9 @@ struct Bake {
 // near path can still sample the original atlas at every uncertain hit.
 inline Bake bake(const std::vector<uint8_t>& rgba, int width, int height, unsigned level) {
     Bake result;
-    if (level < 2 || level > 9 || width <= 0 || height <= 0 || width % 16 || height % 8 ||
+    if (level < 2 || level > 9 || width <= 0 || height <= 0 || width % 16 || height % 16 ||
         size_t(width) * size_t(height) * 4 != rgba.size()) return result;
-    const int w = width / 16, h = height / 8;
+    const int w = width / 16, h = height / 16;
     const unsigned count = 1u << (2 * level);
     result.bytes.resize(halves * count / 4);
     std::vector<unsigned> alpha(size_t(w) * h);
@@ -38,8 +38,8 @@ inline Bake bake(const std::vector<uint8_t>& rgba, int width, int height, unsign
     std::vector<Footprint> layout(count);
     for (unsigned i=0;i<count;++i) ommlod::micro2bary(i,level,layout[i].point);
     for (unsigned cell = 0; cell < cells; ++cell) {
-        const int ox = int((cell >> 2) * 2 + (cell & 1)) * w * 4;
-        const int oy = int((cell >> 1) & 1) * h * 4;
+        const int ox = int(((cell >> 2) & 1) * 2 + (cell & 1)) * w * 4;
+        const int oy = int(((cell >> 1) & 1) + (cell >> 3) * 2) * h * 4;
         for (int y = 0; y < h; ++y) {
             unsigned row = 0;
             for (int x = 0; x < w; ++x) {
