@@ -1009,6 +1009,25 @@
             }
         }
     }
+    // THE WALKING TRAILS (trails.glsl; worked out in terrain_rm_main_ground.glsl): the land's own soil, trodden bare - darker and
+    // smoother where it is pressed, stony where water has run, pale fine silt where it let go of what it carried; and the
+    // short, dull grass at the edge that feet and drip have thinned.
+    if (tr.x + tr.w > 0.004) {
+        float far = smoothstep(20.0, 60.0, t);
+        float n1 = mix(tile_noise2(pos.xz, 2.1, vec2(14.0)), 0.5, far), n2 = tile_noise2(pos.xz, 0.31, vec2(52.0));
+        vec3 soil = mix(vec3(0.158, 0.122, 0.086), clamp(mate, vec3(0.05), vec3(0.24)) * vec3(1.12, 0.96, 0.84), 0.30) * mix(0.82, 1.16, n2);
+        soil *= mix(1.10, 0.80, smoothstep(0.55, 0.95, tr.x) * smoothstep(0.25, 0.7, n1));                  // (pressed: dark, not everywhere)
+        float grit = mix(tile_noise2(pos.xz, 9.0, vec2(31.0)), 0.55, far), fine = mix(tile_noise2(pos.xz, 27.0, vec2(8.0)), 0.5, smoothstep(6.0, 16.0, t));
+        soil *= 0.86 + 0.28 * fine;
+        // (the land's own stone, half buried: near the soil's tone. On a steep face, where the ground plan stretches it, it fades to grit)
+        vec3 stone = mix(vec3(0.168, 0.158, 0.144), clamp(mate, vec3(0.05), vec3(0.22)), 0.35) * mix(0.60, 1.15, mix(tile_noise2(pos.xz, 11.0, vec2(5.0)), 0.5, far));
+        soil = mix(soil, stone, smoothstep(0.62, 0.74, grit) * smoothstep(0.55, 0.85, nor.y) * (0.18 + 0.82 * tr.z) * (1.0 - 0.8 * tr.w));
+        soil *= 1.0 - 0.34 * tr.z * (1.0 - smoothstep(0.55, 0.70, grit));                                  // (a gully's bed between its stones: damp)
+        soil = mix(soil, vec3(0.205, 0.168, 0.122) * (0.78 + 0.26 * fine + 0.18 * n1), 0.60 * tr.w);
+        float edge = t < 45.0 ? mix(rm_height_blend(0.35 + 0.5 * n1, 0.45, tr.x), tr.x, smoothstep(20.0, 45.0, t)) : tr.x;
+        mate = mix(mate, mate * vec3(0.98, 0.86, 0.72), 0.7 * smoothstep(0.0, 0.25, tr.x) * (1.0 - edge));
+        mate = mix(mate, soil, clamp(edge, 0.0, 1.0));
+    }
     // Keep green cover beneath the blades and beyond their draw range.
     // Broad changes in growth, faint mower passes and fine leaf texture.
     if (plantedTurf > 0.0) {
@@ -1073,6 +1092,7 @@
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
     // (the open ground's relief turns the normal last: getMaterial's slope rules above saw the landscape; under snow
     //  the snow's own surface shows, not the bumps under it)
+    if (dot(tr_g, tr_g) > 1e-6) nor = normalize(nor - vec3(tr_g.x, 0.0, tr_g.y) * (nor.y * (1.0 - snow_cov)));
     if (gr_w > 0.01) nor = normalize(nor - vec3(gr_g.x, 0.0, gr_g.y) * (nor.y * gr_w * (1.0 - snow_cov)));
 #endif
 

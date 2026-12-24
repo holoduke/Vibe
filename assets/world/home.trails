@@ -1,0 +1,53 @@
+# THE WALKING TRAILS (tools/trails/make_trails.py; docs/systems/terrain.md "Walking trails"). Home coordinates, metres.
+# What is written here is only where a trail begins, what it passes and where it ends. The way between is found over the
+# land (as people find it: never far up or down the fall line), worn by feet and then washed out by rain; the result is
+# home.trailnet, which the game reads. After a change: build vibe_roadbake, then run the script.
+#
+#   trail <name>
+#     grade <g>        the slope walkers put up with: lower, more and longer bends (0.14)
+#     use <0..1>       how much it is walked: width, bare earth
+#     above <m>        not lower than this (a lake's edge)
+#     box <margin m>   how far outside its points it may stray (120)
+#     at <x> <z>       its points, in order
+
+trail cabin
+  use 0.75
+  at -1692 1084
+  at -1890 1075
+  at -2240 1010
+  at -2562 978
+
+trail cone
+  use 0.55
+  grade 0.24
+  box 60
+  at -1936 1090
+  at -2000 1004
+
+trail flank
+  use 0.45
+  grade 0.20
+  at -2562 978
+  at -2480 1190
+  at -2545 1345
+
+trail lake
+  use 0.8
+  grade 0.12
+  above 301.2
+  box 60
+  at -2284 4786
+  at -2405 5036
+  at -2520 5066
+  at -2766 5103
+  at -2812 4822
+  at -2680 4650
+  at -2474 4616
+  at -2284 4766
+
+trail ridge
+  use 0.6
+  grade 0.20
+  at 133 328
+  at 262 262
+  at 372 96

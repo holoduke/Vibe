@@ -1,0 +1,19 @@
+// trails.cpp - home's walking trails: the file, read once (engine/trails.h).
+#include "engine/trails.h"
+#include "engine/log.h"
+#include "engine/resource.h"
+
+#include <cstdlib>
+
+namespace vibe::trails {
+const Net& home() {
+    static const Net net = [] {
+        Net n;
+        if (std::getenv("VIBE_NO_TRAILS")) return n;      // VIBE_NO_TRAILS=1: no walking trails
+        const res::Blob b = res::read(kFile);
+        if (!n.load(b.bytes)) log::warnf("[trails] %s: %s - no walking trails", kFile, b.bytes.empty() ? "not found" : "not a trail network");
+        return n;
+    }();
+    return net;
+}
+}  // namespace vibe::trails

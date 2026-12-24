@@ -291,6 +291,7 @@ uint hydro_mask(vec2 wp) {
 #include "volcano.glsl"
 #define RANGE_RAY
 #include "range.glsl"
+#include "trails.glsl"
 float rm_world_h(float a, vec2 wp) {
     if (!rm_far_chart()) {
 #if !defined(VIBE_GROUND)
