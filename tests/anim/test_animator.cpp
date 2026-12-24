@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "npc/hand_habits.h"
 #include "anim/anim_lod.h"
 #include "anim/ambient_gesture.h"
 #include "anim/inertializer.h"
@@ -3088,6 +3089,57 @@ TEST_CASE("real asset: the DJ's fingertips stay on the controls, the fingers cha
 }
 
 // (VIBE_TEST_HAND_DUMP=<file>: the hands' joints for a picture - the DJ's by job, the dancers' by kind)
+// What people do with both hands (npc/hand_habits.h), on the real body over a real clip: the hands meet where the habit says, none
+// goes through the other, and coming and going they are no quicker than a calm person's.
+TEST_CASE("real asset: counting on the fingers, a cuff, rubbed hands: the hands meet and do not pass through each other", "[anim][animator][asset][hold][hands]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const ClipId idle = first_clip(set, { "talk_idle", "stand_idle" });
+    if (idle < 0) return;
+    namespace hb = vibe::npc::habits;
+    const Rig& rig = set.runtime->rig(); const float dt = 1.0f / 60.0f, dur = set.runtime->clip(idle).duration;
+    FILE* out = nullptr; if (const char* f = std::getenv("VIBE_TEST_HAND_DUMP")) out = std::fopen(f, "w");
+    const auto seg = [](glm::vec3 p, glm::vec3 a, glm::vec3 b) { const glm::vec3 d = b - a; return glm::length(p - a - std::clamp(glm::dot(p - a, d) / std::max(glm::dot(d, d), 1e-6f), 0.0f, 1.0f) * d); };
+    for (int kind = 1; kind < hb::kKinds; ++kind) {
+        CharacterAnimator a(set); std::vector<glm::mat4> was; float fastest = 0.0f, touch = 9.0f, through = 9.0f, bent[2] = {};
+        for (int i = 0; i < int((1.0f + hb::kTakes[kind] + 1.0f) / dt); ++i) {
+            const float t = float(i) * dt - 1.0f; const hb::Hands h = hb::hands(hb::Kind(kind), t, 7u);
+            CharacterAnimationInput in = somebody(7, idle, std::fmod(float(i) * dt, dur)); in.action_in_place = true;
+            if (h.on && !was.empty()) {
+                const glm::vec3 c(was[size_t(rig[Role::Spine2])][3]); const glm::mat3 T = hb::chest_frame(glm::mat3(was[size_t(rig[Role::Spine2])]), c - glm::vec3(was[size_t(rig[Role::Hips])][3]));
+                in.hold_hands = 3; in.hold_halflife = 0.16f; in.hold_posed = true; in.hold_on_finger = h.on_finger;
+                for (int s = 0; s < 2; ++s) { in.hold_grip[s] = (s && h.on_finger >= 0.0f ? glm::vec3(0.0f) : c) + T * h.grip[s]; in.hold_fingers[s] = T * h.fingers[s]; in.hold_palm[s] = T * h.palm[s]; in.hold_point[s] = h.tip[s]; in.hold_pose[s] = h.pose[s]; in.hold_tuck[s] = 0.8f; }
+            }
+            a.update(in); REQUIRE(pose_is_valid(a.model())); const auto m = a.model(); const auto at = [&](int j) { return glm::vec3(m[size_t(j)][3]); };
+            const auto tip = [&](int s, int f) { const AnimationSet::Hand& H = set.hand[s]; return glm::vec3(m[size_t(H.finger[f][2])] * glm::vec4(H.tip[f], 1.0f)); };
+            const int hd[2] = { rig[Role::LeftHand], rig[Role::RightHand] }, fa[2] = { rig[Role::LeftForeArm], rig[Role::RightForeArm] };
+            if (!was.empty()) for (int s = 0; s < 2; ++s) fastest = std::max(fastest, glm::length(at(hd[s]) - glm::vec3(was[size_t(hd[s])][3])) / dt);
+            was.assign(m.begin(), m.end());
+            const auto bones = [&](int s, auto&& f) { const AnimationSet::Hand& H = set.hand[s]; for (int g = 0; g < 4; ++g) { f(at(H.finger[g][0]), at(H.finger[g][1])); f(at(H.finger[g][1]), at(H.finger[g][2])); f(at(H.finger[g][2]), tip(s, g)); f(at(hd[s]), at(H.finger[g][0])); } };
+            if (t > 0.9f && t < hb::kTakes[kind] - 0.7f) {
+                for (int s = 0; s < 2; ++s) bent[s] = std::max(bent[s], glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(at(hd[s]) - at(fa[s])), glm::normalize(at(set.hand[s].finger[1][0]) - at(hd[s]))), -1.0f, 1.0f))));
+                float d = 9.0f;
+                if (kind == hb::Count) bones(0, [&](glm::vec3 p, glm::vec3 q) { d = std::min(d, seg(tip(1, 0), p, q)); });
+                else if (kind == hb::Cuff || kind == hb::Forearm) for (int f = 0; f < 3; ++f) d = std::min(d, seg(tip(1, f), at(fa[0]), at(hd[0])));
+                else if (kind != hb::Nails) bones(0, [&](glm::vec3 p, glm::vec3 q) { for (int g = 0; g < 4; ++g) d = std::min(d, std::min(seg(tip(1, g), p, q), seg(at(set.hand[1].finger[g][0]), p, q))); });
+                else d = 0.0f;
+                touch = std::min(touch, d);
+                bones(0, [&](glm::vec3 p, glm::vec3 q) { for (int g = 0; g < 4; ++g) for (int j = 0; j < 3; ++j) through = std::min(through, seg(at(set.hand[1].finger[g][j]), p, q)); });
+            }
+            if (out && i % 24 == 0 && t > 0.3f) {
+                std::fprintf(out, "%d %.2f", kind, double(t)); const auto put = [&](glm::vec3 p) { std::fprintf(out, " %.4f %.4f %.4f", double(p.x), double(p.y), double(p.z)); };
+                for (int s = 0; s < 2; ++s) { put(at(rig[s ? Role::RightArm : Role::LeftArm])); put(at(fa[s])); put(at(hd[s])); for (int f = 0; f < 4; ++f) { for (int j = 0; j < 3; ++j) put(at(set.hand[s].finger[f][j])); put(tip(s, f)); }
+                    const AnimationSet::Hand& H = set.hand[s]; for (int j = 0; j < 3; ++j) put(at(H.thumb[j])); put(at(H.thumb[2]) + 0.8f * (at(H.thumb[2]) - at(H.thumb[1]))); }
+                put(at(rig[Role::Hips])); put(at(rig[Role::Spine2])); put(at(rig[Role::Head])); std::fprintf(out, "\n");
+            }
+        }
+        std::printf("[habit %d] the touch %.1f cm (bone to bone), nearest joint %.1f cm, a hand at most %.2f m/s, wrists bent at most %.0f and %.0f degrees\n", kind, double(touch * 100.0f), double(through * 100.0f), double(fastest), double(bent[0]), double(bent[1]));
+        CHECK(bent[0] < 62.0f); CHECK(bent[1] < 62.0f);      // (a wrist goes no further)
+        CHECK(fastest < 2.6f); CHECK(touch < (kind == hb::Cuff || kind == hb::Forearm ? 0.055f : 0.030f)); CHECK(through > 0.006f);
+    }
+    if (out) std::fclose(out);
+}
+
 TEST_CASE("real asset: a dancer's fingers move with the beat on the animated body", "[anim][animator][asset][hands]") {
     AnimationSet set;
     if (!load_real(set)) return;

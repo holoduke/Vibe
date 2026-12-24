@@ -377,7 +377,10 @@
             vec3  Pa = ro + rd * ta;
             if (Pa.y > wr_stream_surface(Pa.xz)) {
                 float Sc = Sb;
-                for (int i = 0; i < 10; ++i) {
+                // (2026-12-24: down to 3 mm, not a fixed 10 halvings. A flat ray's interval is 50 m and more: ten left 5 cm
+                //  along it, which on a river fall's sheer face is over the 8 cm asked for below - every other band of
+                //  the face was thrown away, rings like the grain of wood over the whole fall)
+                for (int i = 0; i < 18 && (i < 10 || tb - ta > 0.003); ++i) {
                     float tm = 0.5 * (ta + tb);
                     vec3  Pm = ro + rd * tm;
                     float Sm = wr_stream_surface(Pm.xz);

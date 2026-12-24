@@ -269,6 +269,10 @@ void main() {
         // (rolling in over the water - v = -0.1 per metre before the lip: fading in from 3 m, slowly at first, solid from
         //  0.6 m before it, the streaks ahead of the rest; solid before the lip - the clear water there showed what lies under the bend)
         { float fi = smoothstep(-0.3, -0.06, vUv.y + (st - 0.5) * 0.08); a *= fi * fi; }
+        // (its sides fray: threads part from it, more and more on the way down - no ruled edge against the rock. 2026-12-24)
+        a *= smoothstep(0.0, 0.06, x - 0.07 * air * vnoise(vec3(lat * 5.0, c * 2.4, 33.0)) + (s2 - 0.5) * 0.06);
+        // (and the sheet comes apart below: rags of water with air between, what is behind shows)
+        a *= 1.0 - 0.60 * smoothstep(0.35, 1.0, t) * smoothstep(0.50, 0.34, st);
         a *= mix(0.9, 1.0, air);
         // (the veils between the tongues open into threads on the way down)
         a *= mix(1.0, smoothstep(0.30, 0.56, st), (1.0 - flow) * smoothstep(0.04, 0.35, t) * 0.75);
@@ -299,6 +303,9 @@ void main() {
         glass += froth * 0.35 * smoothstep(0.62, 0.8, st);
         vec3  lit = mix(glass, froth, clamp(white + 0.15 * smoothstep(0.55, 0.8, st), 0.0, 1.0));
         lit *= 0.82 + 0.3 * s4;      // (the fine streaks in its light)
+        // (2026-12-24: every rope lit on its crest, dark in the furrow beside it, the tongues standing out from the veils and
+        //  the water coming down in surges: it was one even white, a bed sheet)
+        lit *= mix(1.0, mix(0.46, 1.08, smoothstep(0.30, 0.64, st)) * mix(0.78, 1.04, flow) * mix(0.84, 1.10, vnoise(vec3(lat * 1.3, c * 6.0, 41.0))), air);
         a = clamp(a * inten, 0.0, 1.0);
         outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);
         // (debug view VIBE_RM_SKIP=268435456: the sheet solid, red on the bend, green to blue down the fall)

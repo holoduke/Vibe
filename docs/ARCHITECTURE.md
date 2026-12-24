@@ -14,7 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
-- 2026-12-24. [Shoes of one's own, spotless skin, beards](systems/characters.md) (`shaders/people_shoes.glsl`), [Sitting, talking and listening on a chair](animation/actions.md) (`src/npc/seat_life.h`), [Gannet Rock's rocks](systems/places.md#island-geology), [vapour trails](systems/racing-and-flight.md#vapour-trails-2026-12-24), [the wash on the beach](systems/water-and-vegetation.md#the-wash-on-the-beach-slower-2026-12-24), [faces and glances](systems/animation.md#faces-and-glances-of-people-with-nothing-to-do-2026-12-24): `npc/face_life.h`, `anim/walk_gaze.h`, [bald from behind](systems/characters.md#bald-from-behind-2026-12-24).
+- 2026-12-24. [Hands that fit what they do](animation/hands.md) (`src/anim/hand_sense.h`, `src/npc/hand_habits.h`), [cloth under other cloth](systems/characters.md) (`tools/character/hide_covered.py`), [Shoes of one's own, spotless skin, beards](systems/characters.md) (`shaders/people_shoes.glsl`), [Sitting, talking and listening on a chair](animation/actions.md) (`src/npc/seat_life.h`), [Gannet Rock's rocks](systems/places.md#island-geology), [vapour trails](systems/racing-and-flight.md#vapour-trails-2026-12-24), [the wash on the beach](systems/water-and-vegetation.md#the-wash-on-the-beach-slower-2026-12-24), [faces and glances](systems/animation.md#faces-and-glances-of-people-with-nothing-to-do-2026-12-24): `npc/face_life.h`, `anim/walk_gaze.h`, [bald from behind](systems/characters.md#bald-from-behind-2026-12-24).
 - 2026-12-23. [Follow-through between motions](animation/actions.md#follow-through-between-motions-2026-12-23), [living skin](systems/characters.md#pedestrian-faces-and-fabrics), the club in the dark ([Afterglow](systems/places.md#afterglow-the-party-centre-2026-12-22)), lava with a body ([streams](systems/terrain.md#lava-streams-on-the-cone-2026-12-23)) and `tools/audio/gunshots.py`, which cuts the gunshots.
 - 2026-12-23. [Terrain updates after large camera moves](systems/performance.md#terrain-updates-after-large-camera-moves) describes how the ground cache reuses valid tiles. [Upscaler startup](systems/performance.md#dlss-startup-and-frame-counts) covers saved denoiser preferences and pauses in frame generation.
 
@@ -43,6 +43,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Fuel station markings](systems/places.md#fuel-station-markings) describes projected paint on the coast forecourt, sloping approach and Bruna pump lanes.
 
 
+- 2026-12-24. [The station river](systems/water-and-vegetation.md#the-station-river-2026-12-24): a wide river from two springs at the western range, past Northbank's start straight, through a gorge to the bay at the power station; `river` courses in `assets/world/home.streams`.
 - 2026-12-22. [The service station](systems/places.md#the-service-station-on-the-coast-highway-2026-11-24) covers the forecourt kit, its printed sheet and finishes.
 - 2026-12-22. [Flyovers, piers and walls](systems/roads.md#flyovers-piers-and-walls) covers the interchange's beams, barriers, piers and concrete.
 - 2026-12-22. [Breaking waves at the beach](systems/water-and-vegetation.md#breaking-waves-at-the-beach) covers the scalloped swash, lit white water and spray that rides in with each breaker.

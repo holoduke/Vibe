@@ -753,6 +753,72 @@ The owner: "a few more small rivers flowing into the big river". The one stream 
 - **Test hooks**: `VIBE_TEST_VIEWS` takes `S<course>,<along>,<side>,<up>,<look along>,<look side>` (negative along: from the mouth) and `VIBE_TEST_VIEWS_SHOT=<path.png>` takes a picture per view; `VIBE_TEST_AT_STREAM` a sixth value (the course). Tests `[water]`: the file is read, two courses laid over a test valley (a stream point: on its line, its own depth, flowing downhill, carved under the surface; nothing between the valleys).
 - **Measured** (RTX 4080, 1280 x 720, `gperf_ab2_shot_fly3.cfg`; ONE run): 300 m over `south_glen`: terrain_hit 8.48, ground 1.73, water 0.70 ms; an earlier run at the fly3 view (2026-12-09, same settings): 7.61 / 1.70 / 0.92. My own fly3 numbers came while the split terrain shaders still compiled (one-draw fallback, 11.2 ms) and do not count. Not checked: the far view beyond the march (the stream is not in `compose.frag`'s far field - nor was the old one), night, winter, a stream seen from a car, the minimap.
 
+## The station river (2026-12-24)
+
+The owner: "a wide river going in front of the power station all the way to the large ridge; split it; at the end 50 m
+apart; the current racetrack must be on the border of the river; realistically with banks". Two arms rise at the foot of
+the western range (x -7560, 50 m of land between them), fall in chains of 7 - 10 m falls, join at (-6640, -3400), and run
+9.2 km east as one river some 50 m wide: round Northbank's west corners, along the first part of its start straight, down
+seven falls in a gorge, under the station's road and into the bay.
+
+- **Data**: three `river` blocks in `assets/world/home.streams`: `reach` (how far its valley is shaped), `depth`, and
+  every point given (`at <x> <z> <level> <half width> [fall]`); no search, unlike a `stream`. An arm ends on the main
+  river's first point. `wc::rivers()` reads them without a world: `highway.cpp` asks it, so a road over a river becomes a
+  bridge. After any change of a `river` run `vibe_roadbake`.
+- **The cross-section** (`water_course.cpp river_carve`, twin `wc_river_carve`): deepest toward the outside of a bend, a
+  1.8 m cut bank there, a gravel bar on the inside; a levee where the land is lower than the water; a gorge where a hill
+  stands in the way.
+- **Its valley goes by `At.ramp`**, not by the water's surface: the surface drops at every fall, and the valley's side had
+  a seam up it at each. `sseg`, `ramp` and `bend` are blended over the segments that meet on the inside of a bend;
+  `open` fades the shape out where the two arms' valleys meet.
+- **Where water may be**: the 64 m hydro mask covers home; a second one of 256 m cells (`FarWaterGrid`) covers +-8 km.
+- **What grows**: no tree, bush, grass or flower in the water (`veg_stream.cpp`); reeds, lilies and bank plants by the
+  old river's rule, a 70 m stretch at a time (`river_stream.cpp`); bare gravel by height over the water
+  (`river_bank.glsl`, `rbank::river_stony`).
+- **Second round** (the owner: "further improvements: the banks, the water, the shader, the looks, the vegetation"). Before:
+  even weirs across the whole width, a lake's surface between them, straight banks.
+  - *Falls* (`fall_lip`, twin `wc_fall_lip`; `lip_at` for others): a course over 7 m half width gets a lip that runs slantwise
+    and wanders anywhere along its segment, part plunge, part chute. Bedrock stands in it (`river_rock`). The levels in
+    `home.streams` are uneven on purpose. The boil is measured from where the face lands (`river_foot`). The curtain mesh
+    (`water_spray.cpp`) is cut into the stretches that plunge. The noises go by the segment's place in its own course: the
+    road baker and the game number the points differently.
+  - *Banks*: coves and points of 12 m and 4 m (`bank_hw`); gravel islands in the wide reaches (`river_bar`), never nearer a
+    fall than two segments; `river_island` tells the plants and the driftwood.
+  - *Water* (`terrain_rm_main_water.glsl`, all under `wt_st.big`): 1.15 m/s (`kRiverPace`), slicks between ruffled patches,
+    rafts of froth for ~100 m below a fall, white licks over shoals, bottle green in the deep. Land met by the mirror's ray
+    beyond the home tile is an object without a colour and was drawn as pale stone: now turf or dark rock by its slope.
+  - *The falls' "ugly lines"* (the owner): rings like wood grain over every sheer face. The search for the stream's surface
+    (`terrain_rm_main_hit.glsl`) halved its interval 10 times; a flat ray's interval is 50 m and more, so on a sheer face the
+    hit was over the 8 cm allowed and every other band was thrown away. Now down to 3 mm (18 at most).
+  - *White water* (`wrope`, from a slope of 1 in 12): ropes in four sizes carried by the parcel's own fall, each lit on its
+    crest and dark beside it (`wt_rope_sh`); it alone says how white the face is. The curtain (`fx_ribbon.frag` kind 14) is
+    shaded the same way, frays at its sides and comes apart in rags below.
+  - *The falls' rock*: the carved ground is only a core, 0.62 of a crag; `wc::river_crags` gives the crags' full size and
+    `place_river_falls` stands ONE formation of the kit over each (the one whose shape comes nearest), and more along the ledge
+    into both banks. Cliff walls (`rock_cliffs.cpp`) keep out of a river's water.
+  - *Cut banks*: `cut_bank.h`'s eroded banks with their roots stand on the outside of its bends (`BankKind::big`, a try every
+    7 m, 56 at most), whole fallen trunks lie in the water below them.
+  - *Growth*: willow scrub in thickets at the edge (`veg_stream.cpp`), alders and aspens within 14 m of the water, reeds and
+    ferns on the islands (`river_stream.cpp`). *Stones and wood*: `rock_formations.cpp place_river_falls`.
+- **Third round**:
+  - *The mouth*: the surf took the river's dug bed for a shore, and its fronts stood along it as panes of turquoise glass. No
+    surf there now: `wt_surf_mouth2` (`terrain_rm_water.glsl`), twin `mouth2` (`water_fx.cpp`), and the older
+    fronts that stood in where the surf had no weight are off there too. Its look gives way to the sea's over the last 130 m
+    (`wt_river_out`); the levee does not run on over the sea's floor.
+  - *Curtain folds* on a face whose lip runs slantwise: the strands go by the place down the river there, not across it.
+  - *Far falls* (`riv_simple`): as white and shaded as the near ones; twice as bright, the dither between them was a chessboard.
+- **Fourth round** ("waterfalls better looking"): a chute drops over ledges (`cascade`, twin `wc_cascade`), each 2 - 4 m wide at
+  its own height - in step from bank to bank they were ruled lines; the water goes over in tongues with thin veils between them,
+  the wet ledge behind (`wt_veil`), in clumps, with a grain close by; bursts of spray and a low smoke at falls over 2 m
+  (`water_spray.cpp`).
+  - *The falls' sound* (`tick_falls`, `water_fx.cpp`): until now a fall was only the brook's loop, louder. Every fall of a
+    `river` over 1.2 m has a place at its foot and a level by its height and width; the two loudest at the listener play
+    `ClipID::Waterfall` (`river_synth.h make_fall`, `assets/sounds/waterfall_loop.wav`, made the first time), out to 650 m.
+  - *Rock beside the falls*: `place_river_falls` looks for the steepest place along the flow, row by row out into the bank, and
+    clothes that wall; where no piece is tall enough at its width, another stands under it.
+- **Limits**: 1024 points, 128 boxes of 8 segments in the scene block. The surface's current is 1.15 m/s but for the
+  falls. Tests: `[station_river]`. Views: `VIBE_TEST_VIEWS` with `S4` (the river), `S5`, `S6` (the arms).
+
 ## Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots")
 
 The owner: "the roots of trees are very low polygon. and we need more and more realistic. twisting, splitting, multiple.

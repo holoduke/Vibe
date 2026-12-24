@@ -123,8 +123,17 @@ static void surf_weight_log() {
         log::infof("%s   (x 1650 .. 1850 step 25)", line);
     }
 }
+static float mouth2(float x, float z) {      // (the station river's mouth: terrain_rm_water.glsl wt_surf_mouth2, keep in step)
+    const glm::vec2 e(x - 1560.0f, z + 3130.0f);
+    const float al = glm::dot(e, glm::vec2(0.970f, -0.243f)), ac = std::abs(glm::dot(e, glm::vec2(0.243f, 0.970f)));
+    if (al < -260.0f || al > 330.0f || ac > 215.0f) return 1.0f;
+    const float wa = 9.0f * std::sin(al * 0.061f + 0.7f) + 5.0f * std::sin(al * 0.17f + ac * 0.05f), wb = 14.0f * std::sin(ac * 0.043f + 1.3f);
+    const float w = (1.0f - glm::smoothstep(115.0f, 195.0f, ac + wa)) * glm::smoothstep(-260.0f, -200.0f, al);
+    return 1.0f - w * (1.0f - glm::smoothstep(160.0f, 300.0f, al + wb));
+}
 float surf_weight(float x, float z) {
     surf_weight_log();
+    if (globe::current().home && z < -2800.0f && x > 1250.0f) return mouth2(x, z);
     if (!globe::current().home || x < 1450.0f || x > 2300.0f || std::abs(z - 610.0f) > 200.0f) return 1.0f;
     const float wa = 5.0f * std::sin(x * 0.071f + 0.7f) + 3.0f * std::sin(x * 0.19f + z * 0.05f);
     const float w = 1.0f - glm::smoothstep(35.0f, 70.0f, std::abs(z - mouth_y(x)) + wa);
@@ -434,7 +443,13 @@ int fall_mist_fill(glm::vec4* pos8, glm::vec4* str2, glm::vec3 eye, float water_
         if (B.w >= 0.0f || drop < 1.0f) continue;
         const float d = glm::distance(glm::vec2(B.x, B.y), glm::vec2(eye.x, eye.z));
         if (d > 450.0f) continue;
-        fs.push_back({ glm::vec4(B.x, B.z, B.y, std::abs(B.w)), glm::clamp(0.5f + 0.5f * drop, 1.0f, 3.0f), d });
+        glm::vec2 at(B);
+        if (std::abs(B.w) > 7.0f) {      // (a river's fall lands somewhere along its segment, not at its end: water_course.cpp fall_lip)
+            const glm::vec2 a(st.pts[k - 1]);
+            float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k) - 1, 0.0f, al, fl);
+            at = a + glm::normalize(at - a) * (al + fl);
+        }
+        fs.push_back({ glm::vec4(at.x, B.z, at.y, std::abs(B.w)), glm::clamp(0.5f + 0.5f * drop, 1.0f, 3.0f), d });
     }
     std::sort(fs.begin(), fs.end(), [](const F& a, const F& b) { return a.d < b.d; });
     const int n = int(std::min<size_t>(fs.size(), 8));
@@ -829,6 +844,69 @@ namespace vibe {
 namespace {
 struct RiverSound { uint32_t src = 0; int clip = 0; glm::vec3 pos{ 0.0f }; float log_t = 0.0f; };
 RiverSound g_rs;
+
+// A BIG FALL'S THUNDER (2026-12-24): the falls of the level's rivers (home.streams `river`), over 1.2 m high, each at the foot of
+// its own water. The two that are loudest where the listener stands have a voice; it is heard round the bend, before the fall is seen.
+struct Fall { glm::vec3 at; float level; };
+struct FallVoice { uint32_t src = 0; int fall = -1; float gain = 0.0f; };
+std::vector<Fall> g_falls;
+FallVoice g_fv[2];
+float g_falls_wl = -1e9f;
+int g_fall_clip = 0;
+constexpr sound_space::Shape kFallShape{ 13.0f, 6500.0f, 650.0f, 0.022f, 150.0f };
+
+template <class World, class Audio> void tick_falls(World& ws, Audio& audio, glm::vec3 ear, float wl, bool on, float dt) {
+    if (g_falls_wl != wl) {
+        g_falls_wl = wl; g_falls.clear();
+        for (FallVoice& v : g_fv) v.fall = -1;
+        const wc::Course& st = wc::stream(wl);
+        if (st.ok) for (const wc::Run& R : st.runs) {
+            if (!R.big()) continue;
+            for (int k = R.first; k < R.last; ++k) {
+                const glm::vec4 P = st.pts[size_t(k)], Q = st.pts[size_t(k) + 1];
+                const float drop = P.z - Q.z;
+                if (Q.w >= 0.0f || drop < 1.2f) continue;
+                float a = 0.0f, fl = 0.0f; wc::lip_at(st, k, 0.0f, a, fl);
+                const glm::vec2 d = glm::normalize(glm::vec2(Q) - glm::vec2(P)), p = glm::vec2(P) + d * (a + fl);
+                g_falls.push_back({ glm::vec3(p.x, Q.z + 0.5f, p.y), std::min((0.55f + 0.17f * drop) * std::sqrt(std::abs(Q.w) / 11.0f), 2.4f) });
+            }
+        }
+    }
+    int best[2] = { -1, -1 }; float bk[2] = { 0.0f, 0.0f };
+    if (on) for (int i = 0; i < int(g_falls.size()); ++i) {
+        const float d = glm::distance(g_falls[size_t(i)].at, ear);
+        if (d > kFallShape.hear_m) continue;
+        const float k = g_falls[size_t(i)].level / (1.0f + d / kFallShape.ref_m);
+        if (k > bk[0]) { bk[1] = bk[0]; best[1] = best[0]; bk[0] = k; best[0] = i; }
+        else if (k > bk[1]) { bk[1] = k; best[1] = i; }
+    }
+    if (best[0] >= 0 && g_fall_clip == 0) {
+        const char* path = "assets/sounds/waterfall_loop.wav";
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec)) river_synth::write_wav(path, river_synth::make_fall());
+        g_fall_clip = std::filesystem::exists(path, ec) ? 1 : -1;
+        if (g_fall_clip > 0) audio.load_clip(ClipID::Waterfall, path);
+        log::infof("[river] the big falls' sound: %zu falls, %s", g_falls.size(), g_fall_clip > 0 ? path : "could not be written - none");
+    }
+    if (g_fall_clip <= 0) return;
+    for (int v = 0; v < 2; ++v) {
+        FallVoice& V = g_fv[v];
+        const bool keep = V.fall >= 0 && (V.fall == best[0] || V.fall == best[1]);
+        if (V.fall >= 0 && !keep) {      // (out over half a second, then free for the next)
+            V.gain -= dt * 2.0f;
+            if (V.gain <= 0.0f) { if (V.src) ws.source_stop(V.src); V = {}; }
+        }
+        if (V.fall < 0)
+            for (const int b : best) if (b >= 0 && g_fv[1 - v].fall != b) {
+                V.src = ws.source_start(ClipID::Waterfall, kFallShape, true, v == 0 ? 0.0f : 7.3f);
+                if (V.src) V.fall = b;
+                break;
+            }
+        if (V.fall < 0 || !V.src) continue;
+        if (V.fall == best[0] || V.fall == best[1]) V.gain = std::min(1.0f, V.gain + dt * 1.5f);
+        ws.source_update(V.src, g_falls[size_t(V.fall)].at, glm::vec3(0.0f), g_falls[size_t(V.fall)].level * std::max(V.gain, 0.0f), 1.0f);
+    }
+}
 }  // namespace
 
 void VulkanEngine::tick_river_sound(float dt) {
@@ -872,6 +950,7 @@ void VulkanEngine::tick_river_sound(float dt) {
     const sound_space::Shape shape{ 9.0f, 7000.0f, 260.0f, 0.04f, 90.0f };
     const glm::vec3 ear = player_.eye_position();
     bool want = rt_.water_enabled && globe::current().home;
+    if (world_sound_) tick_falls(*world_sound_, *audio_, ear, rt_.water_level, want, dt);
     glm::vec3 best_p(0.0f);
     float best_k = 0.0f, best_level = 0.0f;
     if (want) {

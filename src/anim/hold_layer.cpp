@@ -95,6 +95,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
             hold_fingers_[side] = dir(hold_fingers_[side], in.hold_fingers[side]);
             hold_palm_[side] = dir(hold_palm_[side], in.hold_palm[side]);
             hold_curl_[side] += (in.hold_curl[side] - hold_curl_[side]) * g;
+            hold_posed_ = in.hold_posed; hold_pointed_[side] = in.hold_point[side]; hold_pose_[side] = in.hold_pose[side]; if (side) hold_on_ = in.hold_on_finger;
         }
         hold_w_[side] += (want - hold_w_[side]) * e;
         if (hold_w_[side] < 1e-3f) hold_w_[side] = 0.0f;
@@ -164,8 +165,13 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         n1 = glm::length(n1) > 1e-4f ? glm::normalize(n1) : glm::vec3(-sx, 0.0f, 0.0f);
         // the palm's middle is on the grip: the wrist a palm's length back along the fingers, and off the surface
         const bool shaped = in.hold_shaped && whole_hand(H) && in.lod < 2;
-        const bool point = !shaped && in.hold_point[side] && H.finger[0][2] >= 0;
-        glm::vec3 wrist = hold_grip_[side] - a1 * (H.palm * 0.80f) - n1 * 0.028f;
+        const bool point = !shaped && (in.hold_point[side] || (hold_posed_ && hold_pointed_[side])) && H.finger[0][2] >= 0;
+        glm::vec3 grip = hold_grip_[side];
+        if (const AnimationSet::Hand& L = set_.hand[0]; side && point && hold_posed_ && hold_on_ >= 0.0f && whole_hand(L)) {
+            const auto end = [&](int f) { const int j3 = L.finger[f][2]; return glm::vec3(model_[size_t(j3)] * glm::vec4(L.tip[f], 1.0f)); };
+            const int f = std::min(int(hold_on_), 3); grip += glm::mix(end(f), end(std::min(f + 1, 3)), std::clamp(hold_on_ - float(f), 0.0f, 1.0f));
+        }
+        glm::vec3 wrist = grip - a1 * (H.palm * 0.80f) - n1 * 0.028f;
         // The normal outward/back pole becomes parallel to the reach when
         // a bent arm brings a drink to the face. Keep the elbow below
         // the wrist and slightly ahead of the ribs through that arc.
@@ -222,7 +228,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
             rt.local_to_model(*ctx_, pose_, model_);
             const int j3 = H.finger[0][2];
             const glm::vec3 tip = glm::vec3(model_[size_t(j3)][3]) + glm::mat3(model_[size_t(j3)]) * H.tip[0];
-            wrist = glm::vec3(model_[size_t(hd)][3]) + (hold_grip_[side] - tip);
+            wrist = glm::vec3(model_[size_t(hd)][3]) + (grip - tip);
         }
         fit_limb(ua, fa, hd, wrist, &pole, true);
         const glm::quat Rf = glm::quat_cast(glm::mat3(model_[size_t(fa)]));
@@ -237,7 +243,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
             for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) if (H.finger[f][j] >= 0) { glm::quat& q = pose_[size_t(H.finger[f][j])].r; q = glm::slerp(f_was[f][j], q, s); }
             for (int j = 0; j < 3; ++j) if (H.thumb[j] >= 0) { glm::quat& q = pose_[size_t(H.thumb[j])].r; q = glm::slerp(t_was[j], q, s); }
         } else if (in.lod < 2) {
-            wear_hand(side, closed_hand(std::clamp(hold_curl_[side], 0.0f, 1.0f) * s), s);      // (each finger as far as it has to go, the thumb over them: anim/live_hands.h)
+            wear_hand(side, hold_posed_ ? hold_pose_[side] : closed_hand(std::clamp(hold_curl_[side], 0.0f, 1.0f) * s), s);      // (each finger as far as it has to go, the thumb over them: anim/live_hands.h)
         }
         rt.local_to_model(*ctx_, pose_, model_);
     }

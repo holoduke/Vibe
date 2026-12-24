@@ -1011,7 +1011,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                     const glm::vec2 ab = b - a;
                     const float t = std::clamp(glm::dot(eye - a, ab) / std::max(glm::dot(ab, ab), 1e-4f), 0.0f, 1.0f);
                     const float d = glm::distance(eye, a + t * ab);
-                    if (d < rbank::kReach) near_s.push_back({ d, k });
+                    if (d < rbank::kReach + std::abs(st.pts[size_t(k)].w)) near_s.push_back({ d, k });
                 }
                 std::sort(near_s.begin(), near_s.end());
                 for (const auto& ns : near_s) {
@@ -1031,7 +1031,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                     const float speed = rbank::speed_of(std::max(A.z - Bp.z, 0.0f) / L);
                     spec[BR + 1 + 3 * nb]     = glm::vec4(A.x, A.y, Bp.x, Bp.y);
                     spec[BR + 2 + 3 * nb]     = glm::vec4(A.z, Bp.z, 0.5f * (std::abs(A.w) + std::abs(Bp.w)), depth);
-                    spec[BR + 3 + 3 * nb]     = glm::vec4(turn, speed, 0.0f, 0.0f);
+                    spec[BR + 3 + 3 * nb]     = glm::vec4(turn, speed, R.big() ? 1.0f : 0.0f, 0.0f);
                     ++nb;
                 }
             }

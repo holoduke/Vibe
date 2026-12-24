@@ -285,7 +285,13 @@ vec2 rm_world_vr(vec2 wp) {
 // can reach the cell, retain the original three-way seam and bank selection.
 uint hydro_mask(vec2 wp) {
     ivec2 c=ivec2(floor(wp/64.))+16;
-    if (scene.height_origin.w<.5 || any(lessThan(c,ivec2(0))) || any(greaterThanEqual(c,ivec2(64)))) return ~0u;
+    if (scene.height_origin.w<.5) return ~0u;
+    if (any(lessThan(c,ivec2(0))) || any(greaterThanEqual(c,ivec2(64)))) {
+        // (the long river, 2026-12-24: beyond the fine cells, cells of 256 m)
+        c=ivec2(floor(wp/256.))+32;
+        if (any(lessThan(c,ivec2(0))) || any(greaterThanEqual(c,ivec2(64)))) return ~0u;
+        return (scene.hydro_far[c.y][c.x/16] >> uint((c.x%16)*2)) & 3u;
+    }
     return (scene.hydro_cells[c.y][c.x/16] >> uint((c.x%16)*2)) & 3u;
 }
 #include "volcano.glsl"

@@ -1487,13 +1487,14 @@ void VulkanEngine::update_scene_ubo() {
             const wc::Run R = cu ? st.runs[size_t(c)] : wc::Run{};
             data.stream_course[c] = cu ? R.bb : glm::vec4(1e9f, 1e9f, -1e9f, -1e9f);
             data.stream_crange[c] = cu ? glm::vec4(float(R.first), float(R.last), float(R.box0), float(R.nbox)) : glm::vec4(0.0f);
-            data.stream_cdepth[c] = glm::vec4(R.depth0, R.depth1, 0.0f, 0.0f);
+            data.stream_cdepth[c] = glm::vec4(R.depth0, R.depth1, R.reach, R.seg_m);
         }
     }
     // Keep the masks keyed by all geometry and ranges, including editor reloads.
     struct HydroCache {
         terrain_accel::WaterGrid grid;
-        glm::vec4 points[512]{}, runs[8]{};
+        terrain_accel::FarWaterGrid far_grid;
+        glm::vec4 points[wc::kMaxPts]{}, runs[wc::kMaxCourses]{};
         int courses=-1;
     };
     static thread_local HydroCache cache;
@@ -1504,17 +1505,25 @@ void VulkanEngine::update_scene_ubo() {
         std::memcpy(cache.points,data.stream_pts,sizeof(cache.points));
         std::memcpy(cache.runs,data.stream_crange,sizeof(cache.runs));
         cache.grid.mask.fill(glm::uvec4(0));
+        cache.far_grid.mask.fill(glm::uvec4(0));
         for (int c=0;c<courses;++c) {
             const auto run=cache.runs[c];
-            for (int i=int(run.x);i<int(run.y);++i)
-                cache.grid.add(glm::vec2(cache.points[i]),glm::vec2(cache.points[i+1]),41.f,1u);
+            const float reach=data.stream_cdepth[c].z+1.f;
+            for (int i=int(run.x);i<int(run.y);++i) {
+                cache.grid.add(glm::vec2(cache.points[i]),glm::vec2(cache.points[i+1]),reach,1u);
+                cache.far_grid.add(glm::vec2(cache.points[i]),glm::vec2(cache.points[i+1]),reach,1u);
+            }
         }
         const glm::vec2* river=nullptr;
         const int n=world_river_course(river);
         // 120 m channel + 17 m meander + 6 m pool displacement + roundoff.
-        for (int i=1;i<n;++i) cache.grid.add(river[i-1],river[i],145.f,terrain_accel::WaterGrid::river);
+        for (int i=1;i<n;++i) {
+            cache.grid.add(river[i-1],river[i],145.f,terrain_accel::WaterGrid::river);
+            cache.far_grid.add(river[i-1],river[i],145.f,terrain_accel::WaterGrid::river);
+        }
     }
     std::memcpy(data.hydro_cells,cache.grid.mask.data(),sizeof(data.hydro_cells));
+    std::memcpy(data.hydro_far,cache.far_grid.mask.data(),sizeof(data.hydro_far));
     data.river = river_data::packed();
     data.height_origin=glm::vec4(0,0,0,rt_.terrain_water_grid ? 1.f : 0.f);
     // Independent A/B switches. The optional lamp path uses only unchanged

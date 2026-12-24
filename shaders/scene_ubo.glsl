@@ -205,14 +205,14 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     // stream_info.x = points in use (all courses), .y / .z = the first course's depth at the spring / the
     // mouth, .w = courses; per course c: stream_course[c] = the union of its boxes (min x z, max x z),
     // stream_crange[c] = its first point, last point, first box, boxes, stream_cdepth[c] = its depth at
-    // the spring, at the mouth; stream_box = per 8 segments of one course min x z, max x z (padded by the
+    // the spring, at the mouth, its reach (m; over 40: a river), metres a segment; stream_box = per 8 segments of one course min x z, max x z (padded by the
     // carve's reach); stream_pts = x, z, water surface, half width.
     vec4   stream_info;
     vec4   stream_course[8];
     vec4   stream_crange[8];
     vec4   stream_cdepth[8];
-    vec4   stream_box[64];
-    vec4   stream_pts[512];
+    vec4   stream_box[128];
+    vec4   stream_pts[1024];
     // The player's body (not the camera: third person, a car): xyz = its middle (feet 0.9 m lower) -
     // what the water lilies part round (scatter.vert). w unused.
     vec4   water_body;
@@ -271,6 +271,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     // has it. layout_probe.comp reads it; the exe finds its offset in that shader's compiled file and refuses
     // a shaders folder that does not belong to it (engine/spirv_layout.h).
     uvec4 hydro_cells[64];
+    uvec4 hydro_far[64];     // the same bits in cells of 256 m, x and z from -8192 (terrain_acceleration.h)
     vec4 height_origin;
     vec4 height_ranges[171];
     // x adaptive, y height ranges, z lighting passes (1 canopy, 2 GI, 4 history,

@@ -35,5 +35,7 @@ for who in "${whos[@]}"; do
     [ $rc -ne 0 ] && { failed+=("$who@$of"); grep -E "ERROR|Traceback|Error" "$TEMP/bodies_${who}_$of.txt" | head -5; }
   done
 done
+# (cloth under other cloth left out again: hide_covered.py; it works on assets/people_mh, so after a cook elsewhere run it when the files are in place)
+[ "$(cd "$OUT" && pwd)" = "$(cd assets/people_mh && pwd)" ] && "$(dirname "$BLENDER")/5.3/python/bin/python.exe" tools/character/hide_covered.py --write list
 echo "[bodies] done; failed: ${failed[*]:-none}"
 [ ${#failed[@]} -eq 0 ]
