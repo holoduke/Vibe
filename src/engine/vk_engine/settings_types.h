@@ -965,7 +965,7 @@ struct RtSettings {
         // and the level of "everything" (-1: rows differ).
         // (the owner's levels: every row insane but the terrain's resolution and precision, high; the
         //  render resolution row is left unset - it belongs to the machine; 2026-12-07: the terrain's two rows medium, as the owner plays)
-        int gfx[32] = { -1, 1, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2, -1, -1, -1, -1, -1 };
+        int gfx[32] = { -1, 1, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 4, 2, -1, -1, -1, -1 };
         int gfx_all = -1;
         // Sections of the terrain shader left out for speed (the RMDBG bits of
         // terrain_rm_noise_road.glsl): 128 = no close relief in the march, 1024 = none at all,

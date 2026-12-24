@@ -442,7 +442,7 @@ GPU time for the combined FX pass was 0.12 ms before and after the change.
 
 ## Graphics quality rows (2026-11-23)
 
-`gfx_quality.cpp`: 25 rows, each low / medium / high / ultra / insane, and "Everything" that sets them all; first in the settings window's Game tab; saved as `gfx_<key>` and `gfx_all`. `VIBE_TEST_GFX="all=2,forest=4"` sets levels by key at start-up.
+`gfx_quality.cpp`: 28 rows (2026-12-25: "Cloud quality", `cloud_res`; the row shows the level the value really is), each low / medium / high / ultra / insane, and "Everything" that sets them all; first in the settings window's Game tab; saved as `gfx_<key>` and `gfx_all`. `VIBE_TEST_GFX="all=2,forest=4"` sets levels by key at start-up.
 
 Measured on the RTX 4080 at 3440x1440 with Ray Reconstruction (GPU ms a frame, before frame generation), everything at one level:
 
