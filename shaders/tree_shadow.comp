@@ -87,7 +87,10 @@ void main() {
         float radius=min(a.x*s*.7,h*(kind==1u?.23:kind==2u?.35:.68));
         stamp_plant(base,h,radius,kind,d);
     }
-    if (a.w>1.5 || d >= pc.eye.w || d < uintBitsToFloat(pc.grid.w&0x7fffffffu) * 0.50) return;
+    bool bush = a.w > 1.5;
+    if (d >= pc.eye.w || (bush && h < 1.2)) return;
+    float take = tree_grid_takes(tree_grid_rim(uintBitsToFloat(pc.grid.w&0x7fffffffu), 2.0 * a.y * s < TREE_SHORT_H), d);
+    if (take <= 0.0) return;
     float grow = a.z > 0.5 ? veg_tree_growth(d) : 1.0;
     float r = s * a.x * max(yscale, 1.0) * grow + 0.6;
     float px = r * pc.params.x / max(d, 0.1);
@@ -101,11 +104,12 @@ void main() {
     bool pine = a.w < 0.5;
     float bare = pine ? 0.0 : smoothstep(0.1, 0.95, pc.params.y);
     h *= grow;
-    vec3 pos = tree_light_position(base + vec3(0, h * (pine ? 0.56 : 0.66), 0), pc.right, pc.up, pc.sun);
+    vec3 pos = tree_light_position(base + vec3(0, h * (pine ? 0.56 : bush ? 0.50 : 0.66), 0), pc.right, pc.up, pc.sun);
     float rx = min(h * (pine ? 0.20 : 0.30), a.x * s * grow * 0.60) * (1.0 - 0.22 * bare);
     float ry = h * (pine ? 0.38 : 0.32);
+    if (bush) { rx = a.x * s * 0.70; ry = h * 0.45; }
     vec2 radii = vec2(rx, sqrt(mix(ry * ry, rx * rx, pc.sun.y * pc.sun.y)));
-    float opacity = fade * mix(0.76, 0.26, bare);
+    float opacity = take * fade * mix(0.76, 0.26, bare);
     float edge = max(abs(pos.x), abs(pos.y));
     if (edge < 980.0) project_crown(pos, radii, opacity, false);
     if (edge > 700.0) project_crown(pos, radii, opacity, true);

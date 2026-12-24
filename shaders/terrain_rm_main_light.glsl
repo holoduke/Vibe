@@ -846,6 +846,36 @@
         nor = normalize(mix(nor, old_snow_n, lie));
         if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = mix(g_gnd_ssdm_h, clamp(old_snow_h, 0.006 * kGndSsdmMax, kGndSsdmMax), lie);
     }
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_BAKE)
+    // PRINTS IN THE OLD SNOW: the high ground's snow is there all year, and winter's prints (below) only know winter's sheet.
+    // The same sole pressed into the same height, its walls in the normal, its floor packed and in the low sun's shade.
+    if (t < 30.0 && g_foot_r2 > 0.0 && dot(pos.xz - g_foot_c, pos.xz - g_foot_c) < g_foot_r2) {
+        float lie = max(smoothstep(0.30, 0.62, old_snow), smoothstep(0.35, 0.75, g_bruna_drift));
+        if (lie > 0.01) {
+            const float e = 0.018;
+            float d0 = foot_prints(pos.xz);
+            vec2 g = vec2(foot_prints(pos.xz + vec2(e, 0.0)) - foot_prints(pos.xz - vec2(e, 0.0)),
+                          foot_prints(pos.xz + vec2(0.0, e)) - foot_prints(pos.xz - vec2(0.0, e))) * (0.5 / e);
+            g *= min(1.0, 1.4 / max(length(g), 1e-4));
+            nor = normalize(nor + vec3(g.x, 0.0, g.y) * lie * (1.0 - smoothstep(20.0, 30.0, t)));
+            if (d0 > 0.002) {
+                float shade = 0.0;
+                vec3 sun = scene.sun_direction.xyz;
+                if (sun.y > 0.02) {
+                    vec2 dir = normalize(sun.xz + vec2(1e-5));
+                    float rise = sun.y / max(length(sun.xz), 1e-3);
+                    for (int k = 1; k <= 4; ++k) {
+                        float x = 0.025 * float(k);
+                        shade = max(shade, smoothstep(0.0, 0.012, (d0 - foot_prints(pos.xz + dir * x)) - x * rise));
+                    }
+                }
+                mate *= mix(vec3(1.0), vec3(0.66, 0.76, 0.93), smoothstep(0.0, 0.05, d0) * lie);
+                mate *= 1.0 - 0.5 * shade * lie;
+                if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = max(g_gnd_ssdm_h - 0.8 * d0 * lie, 0.006 * kGndSsdmMax);
+            }
+        }
+    }
+#endif
     if (scene.crater_info.x > 0.5) mate = crater_earth(mate, pos);
     // Road: trodden dirt verge, then the cobbles. The procedural palette
     // above is authored darker than texture albedo (rock 0.10 vs

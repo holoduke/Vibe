@@ -897,6 +897,8 @@ void main() {
             outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), (part == 8 ? 2.0 : 1.0) / 255.0);
         }
     }
+    // (winter: the drift runs up a stone's foot - as on the rocks of cube.frag)
+    if (carpet && scene_snow() > 0.02) N = normalize(mix(N, vStoneN, 0.9 * scene_snow() * (1.0 - smoothstep(0.30, 0.52, vUv.y))));
     outGBuffer1 = vec4(_octa_encode(N), rough, carpet ? 0.0 : plant ? ((part == 6 || part == 7 || (part >= 20 && !sea_leaf)) ? 1.0 / 3.0 : 1.0) : 0.0);
     {
         vec2 current_uv = gl_FragCoord.xy * scene.viewport.zw;

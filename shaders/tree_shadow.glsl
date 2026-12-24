@@ -84,7 +84,8 @@ float far_object_shadow(vec3 world_pos, float d) {
 
 // The crowns' part alone (the distant trees' shadow on the ground). See terrain_tree_shadow.
 float terrain_crown_shadow(vec3 world_pos, float d2) {
-    float rim = uintBitsToFloat(scene.tree_shadow_map.w&0x7fffffffu);
+    // (from the nearest border on; how much of each plant is in the grid there, the grid knows: tree_grid_takes)
+    float rim = tree_grid_rim(uintBitsToFloat(scene.tree_shadow_map.w&0x7fffffffu), true);
     // Terrain rays also fade with altitude. Looking straight down from a
     // plane must not leave a sunlit disc directly under the camera.
     if (d2 < 0.49 * rim * rim) return 0.0;
@@ -95,7 +96,7 @@ float terrain_crown_shadow(vec3 world_pos, float d2) {
     float extra = max(120.0, 50.0 / max(scene.tree_shadow_sun.y, 0.10));
     float d = sqrt(d2);
     if (d >= range + extra) return 0.0;
-    float amount = rim > 0.0 ? smoothstep(0.70 * rim, 0.96 * rim, d) : 1.0;
+    float amount = rim > 0.0 ? smoothstep(0.70 * rim, 0.76 * rim, d) : 1.0;
     amount *= 1.0 - smoothstep(range, range + extra, d);
     vec3 pos = tree_light_position(world_pos, scene.tree_shadow_right, scene.tree_shadow_up, scene.tree_shadow_sun);
     float edge = max(abs(pos.x), abs(pos.y));

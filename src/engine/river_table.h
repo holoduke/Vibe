@@ -36,7 +36,7 @@ struct Table {
 };
 static_assert(sizeof(Table) == 110 * 16);
 
-inline constexpr unsigned compose_offset = 672; // after frame, lattice and solar lighting in compose.frag
+inline constexpr unsigned compose_offset = 688; // after frame, lattice and solar lighting in compose.frag
 
 inline const Table& packed() {
     static const Table table = [] {

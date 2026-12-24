@@ -123,7 +123,7 @@ struct VulkanEngine::JeepState {
     uint32_t  wheel_hub = 0;           // which parts of the wheel's file sit on the hub carrier and do not spin (bit i: part i - the caliper)
     npc::BodySway sway;                // an NPC car's body on its springs: lean and dive (npc/car_body.h; npc_cars_place)
     car_lamps::BrakeLamp brake_lamp;   // an NPC car's brake lamp: from its smoothed deceleration (engine/car_lamps.h; npc_cars_place)
-    int       cam_mode = 1;            // the view: 0 near, 1 medium, 2 far, 3 from the driver's seat (middle mouse button)
+    int       cam_mode = 0;            // the view: 0 near (the start: the owner, 2026-12-24 - "by default car camera is far away"), 1 medium, 2 far, 3 from the driver's seat (middle mouse button)
     // The chase view's own: how much the car tumbles (0 on its wheels .. 1 rolling / in the air)
     // and the way it is heading on the ground plan, both followed smoothly (jeep_after_sim).
     float     cam_tumble = 0.0f;
@@ -229,7 +229,7 @@ struct VulkanEngine::JeepState {
     float     steer = 0.0f, steer_wheel = 0.0f, steer_hold = 0.0f;
     float     upside_t = 0.0f;
     // The camera.
-    float     cam_dist = 4.6f, look_idle = 10.0f;
+    float     cam_dist = 3.6f, look_idle = 10.0f;
     float     cam_yaw = 0.0f, orbit_yaw = 0.0f, orbit_pitch = 0.0f;      // the view: behind the jeep, + where the driver looks
     bool      look_held = false;
     bool      look_back = false;          // the controller's look back (R3 held, game/pad_map.h): the view turned round

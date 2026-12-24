@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## The sea lookout and Shoreside close up (2026-12-24)
+
+- **The sea lookout** (`assets/places/sea_lookout/`, model `tools/lookout/make_sea_lookout.py`): a round timber deck on posts at the edge of the bluff, through a gap in the car park's hedge. Curved benches under two pergolas, a compass table, coin viewers, panels, picnic tables, planters, lights at night. It moves no ground. A new place changes the road network's signature: run `vibe_roadbake` after adding one, or the game searches the roads at every start.
+- **Shoreside** (`tools/residential/roofs.py`, executed by `make_shoreside.py`): ridge tiles, roof windows, solar panels, vents, snow guards and dishes on the pitched roofs; gravel, parapets, cooling units, a stair head and panels on the flat ones. In the streets covers over the services, a post box, cabinets; in the car park arrows, wheel stops, a ticket machine, two charging posts and a finger post.
+- **West Court** (`tools/sports/fittings.py`): shell seats, hung nets, benches with bags and bottles, officials' table, team rows, racks, a cable station, flags, bins, a fountain.
+
 ## Roadside billboards
 
 [The Blender generator](../../tools/roadside_cafes/make_billboards.py) builds three independent place packages. [Poppy](../../assets/places/billboard_poppy/place.pkg) is by the western coast road, [Pine & Ember](../../assets/places/billboard_ember/place.pkg) is on the power station approach and [Tide Club](../../assets/places/billboard_tide/place.pkg) is south of the café on the south highway. Each side uses a different illustration from the existing [café sheet](../../assets/places/roadside.jpg), texture slot 54. The reverse side rotates through a half turn to keep its lettering readable. The lettering and artwork stay on the main model at both levels. The close stream adds lamp housings, brackets, collars and fasteners. At night, four spotlights on each face aim down at the artwork and fade out between 85 and 120 metres.

@@ -25,8 +25,10 @@ struct CloudUpdate {
 };
 constexpr CloudUpdate cloud_update(bool temporal, bool continuous, float motion, float clearance,
                                    float cover, uint64_t frame) {
-    const bool reuse=temporal && continuous && motion<4.f && clearance>300.f && cover>.1f;
-    const bool steady=reuse && motion<.5f;
+    // (the history is moved by each cloud's own distance: at speed and among the clouds too. Beyond a jump's worth of way
+    //  - 25 m in a frame - nothing of last frame is where it was.)
+    const bool reuse=temporal && continuous && motion<25.f && cover>.1f;
+    const bool steady=reuse && motion<.5f && clearance>300.f;
     return {reuse, !steady || (frame&1u)==0, steady};
 }
 }
