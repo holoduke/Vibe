@@ -2960,6 +2960,18 @@ void dl_main(ivec2 frag, float z_buf) {
             point_term += fl * (uvk * 1.7 * (0.45 + 0.55 * max(N.y, 0.0) + 0.25 * max(-N.y, 0.0)) * ao_floored);
         }
     }
+    // A FACE IN THE SHADE (2026-12-24): with the picture's deeper contrast (compose_response.glsl film_contrast) somebody with the sun
+    // behind him had a black mask for a face. What a portrait gets from a reflector: by day skin, eyes and hair out of the sun take
+    // more of the place's light, the darker the skin the more. Not at night, not in the club (its silhouettes are meant).
+    if (material_id == 4 || material_id == 9 || material_id == 10) {
+        float day = smoothstep(0.10, 0.45, scene.sun_color.a * sun_gate) * smoothstep(0.02, 0.25, sky_factor);
+        float out_of_sun = 1.0 - (1.0 - shadow) * smoothstep(-0.1, 0.35, ndl_raw);
+        float dark = 1.0 - smoothstep(0.04, 0.22, dot(diff_albedo, vec3(0.2126, 0.7152, 0.0722)));
+        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 0.75 + 0.55 * dark : material_id == 9 ? 0.45 : 0.35);
+        vec3 warm = mix(vec3(1.0), vec3(1.07, 1.0, 0.91), clamp(k - 1.0, 0.0, 1.0));      // (off sunlit ground: warmer than the sky)
+        ambient_term *= k * warm;
+        gi_indirect *= k * warm;
+    }
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;

@@ -1693,3 +1693,11 @@ window.
 - The wardrobe atlas holds 97.5 of 100.7 M texels: the next few garments fit, a set like this one needs another row.
 
 - 2026-12-24. Residents' faces differ in shape as well: nostrils, nose, bridge, lips, mouth, chin, lower face, brow and ears, from the person's own three shape bytes (`shaders/cube_skin.vert` `face_numbers`, `portrait_shift`). The player and the named roles keep their own faces.
+
+## Dressed for the club; hair, brows and faces in the shade (2026-12-24)
+
+- **The context `club`** (`mhp::kCtxClub`, `kDressClub`; rows in `assets/people_mh/wear.txt`): the guests of the party centre's club and restaurant, the queue at its door and the DJ (`party_dressed`, `places/party_centre.cpp`). Cocktail dresses, satin, dark fitted shirts. Before, a third of them came in office wear and a third as they walk the street.
+- **The outfit `cocktail`** (vivian, grace, ava, jelena, celeste, zuri): `evening_dress.json` variant `short`, cut close at waist and hip, a hand above the knee. `tile_of_base` lays a variant out on its base pattern's tile and `tile_of` (`wardrobe.json`) names it, so the wardrobe atlas did not change; `NO_PACK=1` cooks body files only. An identity has at most four further outfits (ilse is full).
+- **`fabric sequin r g b`** (`people.glsl fabric_dye` 7): small discs that catch the eye's direction in turn; the colour is the glint's.
+- **Hair**: soft strand edges near the camera, half of a card's direction taken from the way the hair falls (no patchwork of highlights), a third less colour in the pigment (`people_hair_tone`), thinner brows, moustaches and beards.
+- **Skin**: less oil and a weaker sun highlight; by day skin, eyes and hair out of the sun take more of the place's light (`deferred_lighting.frag` "A FACE IN THE SHADE").

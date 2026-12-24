@@ -902,7 +902,7 @@ vec3 football_sock(vec3 team,vec3 trim) {
 // of a head of hair: the same lightness, a third less colour.
 vec3 people_hair_tone(vec3 c) {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    return mix(vec3(1.06, 0.99, 0.92) * l, c, 0.66);
+    return mix(vec3(1.06, 0.99, 0.92) * l, c, 0.66) * mix(1.0, 0.62, smoothstep(0.16, 0.36, l));      // (white and grey hair glowed)
 }
 vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, vec3 pgv, vec3 pTu, vec3 pTv, vec2 pdu1, vec2 pdu2, vec3 p) {
     int  part = region - 16;
@@ -1033,6 +1033,9 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         float coverage = c.a * (1.0 + 0.25 * lod);
         if (part == 4) {
             coverage *= 1.0 + 0.38 * smoothstep(0.0,3.0,lod);
+            // (a moustache or a beard on the chin: the skin shows between the hairs - it was a black patch)
+            vec3 q = g_people_rest / max(L4.a, 0.5);
+            if (L4.a > 0.0 && abs(q.x) < 0.045 && q.z < -0.070 && q.y < 1.725) coverage *= mix(0.62, 1.0, smoothstep(0.5, 2.5, lod));
             k = mix(k,0.5,smoothstep(1.0,4.0,lod)*0.58);
         }
         // (2026-12-24, the owner: "make the models super nice": close by the strands' soft edges are kept - with a narrow band of
