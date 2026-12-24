@@ -938,3 +938,5 @@ Measured at 3440 x 1369 with DLSS Performance and Ray Reconstruction (`VIBE_TEST
 - **Trees at 60 - 200 m** (`tree_impostor_px` 24 -> 56): the triangle budget left a mesh there 3 % of its leaf sprays, each blown up five times (`veg.vert` `comp`). The baked tree is sharper there and
   cheaper: lake view 0.55 -> 0.35 ms for depth and colour. More sprays instead (`VIBE_VEG_TRI_PX=0.6`) cost 0.16 ms and looked less like trees.
 - **The ground bake while walking**: a level re-made for the eye's new height took four tiles a frame (4.6 ms for 16 frames at every jump or slope, indoors too); one now. After a jump the four finest levels fill at four tiles a frame, not eight.
+- **Ground seen at a slant** (`terrain_rm_bake.glsl` "GROUND SEEN AT A SLANT", `terrain_rm_main_ground.glsl` "THE PIXEL'S OWN SHAPE"): the baked picture is read up to one level finer and averaged along the pixel's long
+  side (one to three taps over two fifths of it; the whole length drew the ground out up and down), the scans' grain with `textureGrad`, and earth's grain has no gap between 9 and 20 m any more. About 0.1 - 0.25 ms. `VIBE_RM_SKIP=2`: without.

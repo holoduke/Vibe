@@ -165,19 +165,28 @@
     // out from above - so a hillside at 50 m to a kilometre was a smear down its fall line. The scans the bake itself uses there (the
     // soil's and the rock's, in bands of size that grow with distance: "dw" below) are read once more per pixel, on the slope's own
     // plane, and what is finer than the baked texel is laid over it. No second tap against their repeats: only fine grain is kept.
-    if (rm_baked && t > 20.0 && t < 2200.0 && !water_only && hw_pave < 0.5 && sand_cov < 0.5 && g_snow < 0.3 && !RMDBG(2)) {
+    if (rm_baked && t > 6.0 && t < 2200.0 && !water_only && hw_pave < 0.5 && sand_cov < 0.5 && g_snow < 0.3 && !RMDBG(2)) {
         vec3 gm;
         if (rm_bake_macro_n(pos, t, gm)) {
-            float kf   = smoothstep(20.0, 32.0, t) * (1.0 - smoothstep(1300.0, 2200.0, t));
+            float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y);
+            // (from where the block above lets go: earth at 5 - 9 m, rock at 20 - 30. It began at 20 for both: earth between was the bare picture)
+            float ers  = smoothstep(0.15, 0.6, rockw);
+            float kf   = smoothstep(mix(5.0, 20.0, ers), mix(10.0, 32.0, ers), t) * (1.0 - smoothstep(1300.0, 2200.0, t));
             if (pos.y > kSnowLowest - 1.0) kf *= 1.0 - smoothstep(0.32, 0.48, mate.g) * (1.0 - smoothstep(-0.02, 0.03, mate.r - mate.b));      // (old snow: as above)
             float bL = max(log2(t / 6.0) * 0.5, 0.0), bi = floor(bL), bw = smoothstep(0.0, 1.0, bL - bi);
-            float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y);
             // (not the soil's own scan: its twigs, at the size of the far bands, lay on the hills as roots metres thick - the mossy
             //  rock of the near layer on a slope, the plain silt on level ground)
             int   ix = rockw > 0.5 ? 7 : (gm.y + 0.06 * (tile_noise2(pos.xz, 0.05, vec2(5.0)) - 0.5) < 0.93 ? 45 : 44);
             float s0 = (rockw > 0.5 ? 0.30 : 0.45) * float(textureSize(u_albedo[ix], 0).x);
-            // (seen at a slant a pixel covers more ground along the view: half of that, in mips)
-            float fpx = t * 2.0 * scene.viewport.w * inversesqrt(clamp(abs(dot(rd, gm)), 0.06, 1.0));
+            // THE PIXEL'S OWN SHAPE ON THE GROUND (2026-12-24, "smear at medium distances"): at eye height it is ten times as long along the
+            // view as across. One mip for both blurred it across too, and every slope seen flat was drawn out sideways. The two
+            // steps of the pixel over the slope's plane go to the sampler, which averages along the long one only.
+            float fpx = t * 2.0 * scene.viewport.w * 0.7;             // (0.7: the frames' jitter resolves half a mip more)
+            vec3  er = normalize(cross(rd, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0)), eu = cross(er, rd);
+            float cg = -max(abs(dot(rd, gm)), 0.07);
+            vec2  gx0, gx1, gy0, gy1; { float w_; vec4 a_, b_;
+                rm_slope_proj(fpx * (er - rd * (dot(er, gm) / cg)), gm, gx0, gx1, w_, a_, b_);
+                rm_slope_proj(fpx * (eu - rd * (dot(eu, gm) / cg)), gm, gy0, gy1, w_, a_, b_); }
             float btx = kBakeTexel0 * exp2(g_bake_lf) / max(gm.y, 0.4);
             // (on a slope the picture's own texels are the streaks: two levels up, as above - the scan gives back what is finer)
             float steep = (1.0 - smoothstep(0.66, 0.88, gm.y)) * kf * 0.85;
@@ -202,8 +211,10 @@
                 float lf = log2(max(fpx * sc * s0, 1.0)), lc = log2(max(btx * sc * s0, 1.0)) + 1.5;
                 if (lc - lf < 0.4) continue;
                 vec4  kk = b < 2 ? k0 : k1;
-                vec4  nf = rm_slope_turn(textureLod(u_normal[ix], uv, lf), kk), nc = rm_slope_turn(textureLod(u_normal[ix], uv, lc), kk);
-                vec3  af = textureLod(u_albedo[ix], uv, lf).rgb / mM, ac = textureLod(u_albedo[ix], uv, lc).rgb / mM;
+                float us = (rockw > 0.5 ? 0.30 : 0.45) * sc;
+                vec2  gx = (b < 2 ? gx0 : gx1) * us, gy = (b < 2 ? gy0 : gy1) * us;
+                vec4  nf = rm_slope_turn(textureGrad(u_normal[ix], uv, gx, gy), kk), nc = rm_slope_turn(textureLod(u_normal[ix], uv, lc), kk);
+                vec3  af = textureGrad(u_albedo[ix], uv, gx, gy).rgb / mM, ac = textureLod(u_albedo[ix], uv, lc).rgb / mM;
                 // (the bake's rule for the scan's tint and its pits, rm_det_tint below, a little stronger: 0.55 there)
                 vec3  tf = clamp(mix(vec3(1.0), af, 0.8), vec3(0.45), vec3(1.8)) * mix(0.62, 1.10, smoothstep(0.15, 0.85, nf.a));
                 vec3  tc = clamp(mix(vec3(1.0), ac, 0.8), vec3(0.45), vec3(1.8)) * mix(0.62, 1.10, smoothstep(0.15, 0.85, nc.a));
