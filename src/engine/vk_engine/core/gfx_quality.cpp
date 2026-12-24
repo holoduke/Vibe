@@ -91,7 +91,7 @@ const std::vector<VulkanEngine::GfxRow>& VulkanEngine::gfx_rows() {
                             if (e.rt_.forest_density != f || e.rt_.bush_density != b) e.veg_replant_request_ = true;
                             e.rt_.forest_density = f; e.rt_.bush_density = b; } },
         { "tree_detail", "Tree detail", "How far out a tree keeps all its branches and leaves before a simpler one stands in.",
-          [](E& e, int l) { e.rt_.veg_lod_bias = pick(l, 0.45f, 0.6f, 0.8f, 1.0f, 1.5f); e.rt_.tree_impostor_px = pick(l, 64.0f, 56.0f, 44.0f, 36.0f, 24.0f); } },
+          [](E& e, int l) { e.rt_.veg_lod_bias = pick(l, 0.45f, 0.6f, 0.8f, 1.0f, 1.5f); e.rt_.tree_impostor_px = pick(l, 64.0f, 60.0f, 56.0f, 56.0f, 56.0f); } },
         { "tree_distance", "Tree draw distance", "How far away trees are drawn at all.",
           [](E& e, int l) { e.rt_.tree_draw_distance = pick(l, 900.0f, 1600.0f, 2600.0f, 3800.0f, 3800.0f); } },
         { "plants", "Small plants", "Flowers, ferns, weeds and reeds: how many, and how far they are drawn.",
@@ -547,6 +547,7 @@ void VulkanEngine::prof_sweep_tick() {
         // -- sky, air, lens, water --
         { "sky: classic", 0, [](R& r) { r.cloud_lab=0; } },
         { "sky: full cloud updates", 0, [](R& r) { r.cloud_temporal=false; } },
+        { "light: a reflection ray for every dull surface", 0, [](R& r) { r.light_budget_off = 512; } },
         { "light: full ray budget", 0, [](R& r) { r.adaptive_lighting=false; } },
         // -- where the object lighting's time goes (VIBE_PROF_SWEEP_ONLY=cost; read light_vis and deferred_lighting_main) --
         { "cost: leaf rays mode 1", 0, [](R& r) { r.foliage_ray_mode = 1; } },

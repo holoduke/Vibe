@@ -1374,7 +1374,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_VEG_PLACE_OLD` | `engine/world_props.cpp` |  | Start-up: the timeline and what was done about it (2026-12-04) |
 | `VIBE_VEG_RT_NO_MEDIUM` | `engine/vk_engine/render/rt.cpp` |  |  |
 | `VIBE_VEG_RT_OLD_PICK` | `engine/vk_engine/render/rt.cpp` | VIBE_VEG_RT_OLD_PICK=1: every pick of the traced trees is a new list and a full build, as before 2026-12-10 (to compare) | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
-| `VIBE_VEG_TRI_PX` | `engine/vk_engine/nature/vegetation.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_VEG_TRI_PX` | `engine/vk_engine/nature/vegetation.cpp` |  | 2026-12-24: where the frame goes now, and what was changed |
 | `VIBE_VK_13` | `engine/vk_engine/core/setup.cpp` |  | Build setup: a daily build and a ship build; Vulkan 1.4 (2026-12-03) |
 | `VIBE_VK_VALIDATION` | `engine/vk_engine/core/setup.cpp`, `engine/vk_engine/internal.h` | VIBE_VK_VALIDATION=sync keeps the CPU checks without instrumenting shaders. | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_WALK_OLD` | `engine/vk_engine/places/props.cpp`, `engine/vk_engine/core/game_loop.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |

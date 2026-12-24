@@ -53,8 +53,9 @@ inline int schedule(clipmap::Updates& updates, std::span<Level> levels, int firs
     int spent = int((texels + area - 1) / area);
     for (int l = int(levels.size()) - 1; l >= first; --l) {
         auto& pending = levels[l].pending;
-        // The four finest levels shade substantially more material per texel.
-        const int cap = l < 4 ? std::min(limit, 8) : limit;
+        // The four finest levels shade substantially more material per texel (near a road or a paved yard 9 ms a frame at
+        // eight tiles, for half a second after every jump); the coarser ones are read meanwhile, so these may take twice as long.
+        const int cap = l < 4 ? std::min(limit, 4) : limit;
         while (pending) {
             if (spent >= cap) return 0;
             const int i = std::countr_zero(pending);

@@ -529,14 +529,15 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     }
     const int spare = bake_tiles::schedule(updates, std::span(S.level, size_t(S.levels)), S.want_min, T, flying);
     // A LEVEL WHOSE OCTAVES CHANGED WITH THE CAMERA'S HEIGHT (engine/bake_octaves.h; 2026-12-07): drawn again in place, a
-    // sixteenth a frame (a quarter of the fill's texels: ~1 ms instead of 4), and read all the while (VIBE_BAKE_K_STEPS=1: the old way, the hash).
+    // tile a frame, and read all the while (VIBE_BAKE_K_STEPS=1: the old way, the hash).
     if (!std::getenv("VIBE_BAKE_K_STEPS"))
         for (int l = S.levels - 1; l >= S.want_min && spare > 0; --l) {
             if (!S.level[l].ready()) continue;
             if (S.okey_redo[l] < 0 && S.okey_baked[l] != S.okey_now[l]) { S.okey_redo[l] = 0; S.okey_baked[l] = S.okey_now[l]; ++S.okey_redraws; }
             if (S.okey_redo[l] < 0) continue;
-            // (one level's share a frame, whatever is left: a sixteenth on the ground as it was, a 64th in the air)
-            for (int k = std::min(spare, flying ? 1 : 4); k > 0 && S.okey_redo[l] >= 0; --k) {
+            // (one tile of 64 a frame: the level is read all the while, nobody waits for it. It was four on the ground, 4.6 ms a frame
+            //  for 16 frames at every jump and every step up a slope - 2026-12-24, the owner's log)
+            for (int k = std::min(spare, 1); k > 0 && S.okey_redo[l] >= 0; --k) {
                 const int qd = S.okey_redo[l];
                 const int x = (qd & 7) * T, y = (qd >> 3) * T;
                 updates.add(l, {x, y, x + T, y + T});

@@ -932,3 +932,9 @@ Measured at 3440 x 1369 with DLSS Performance and Ray Reconstruction (`VIBE_TEST
   (`TerrainBakeState::filling`, t0 arrives with 128 added): only ground nearer than the first whole level is worked out per pixel. `VIBE_BAKE_FILL_READ=0`: nothing is read until all are whole, as before.
 - **The ground's texture from 20 m to 2 km** (`terrain_rm_main_ground.glsl` "... AND FURTHER OFF"): the scans' fine part laid over the baked picture per pixel, on the
   slope's own plane, and the picture's fall-line streaks read two levels up on slopes. About 0.1 ms. Its scans: rock 7, mossy rock 45 on slopes, silt 44 on level ground - not the soil (9), whose twigs became roots metres thick.
+- **Reflection rays on dull surfaces** (`deferred_lighting.frag` "A DULL SURFACE TAKES NO RAY", `render_budget.z` bit 512, sweep row "a reflection ray for every dull surface"): under Ray
+  Reconstruction every surface smoother than 0.85 cast a ray - dry asphalt, paving, walls. From roughness 0.38 - 0.52 up a non-metal, not seen at a slant, takes the sky (open) or the bounced light (closed in) instead.
+  Car park beside the clubhouse 3.98 -> 2.88 ms, bowling hall 5.92 -> 4.73, cellar club 5.73 -> 4.53, launch site 2.12 -> 1.63. No randomness, so no specks (the earlier try cast it in a share of the frames).
+- **Trees at 60 - 200 m** (`tree_impostor_px` 24 -> 56): the triangle budget left a mesh there 3 % of its leaf sprays, each blown up five times (`veg.vert` `comp`). The baked tree is sharper there and
+  cheaper: lake view 0.55 -> 0.35 ms for depth and colour. More sprays instead (`VIBE_VEG_TRI_PX=0.6`) cost 0.16 ms and looked less like trees.
+- **The ground bake while walking**: a level re-made for the eye's new height took four tiles a frame (4.6 ms for 16 frames at every jump or slope, indoors too); one now. After a jump the four finest levels fill at four tiles a frame, not eight.
