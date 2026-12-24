@@ -187,18 +187,21 @@ def goal(width,h,d):
         for z in (.08,h):
             tube('steel',(x,0,z),(x,-d,z),.033)
         post('steel',x,-d,h,.031)
-        with at(x,-d/2,0,90), close():
-            mesh_net(-d/2,d/2,.06,h,0,.133,'net')
+        with close():
+            hung_net('net',(x,0,.04),(0,-d,0),(0,0,h-.04),(s,0,0),belly=.07)
     tube('paint',(-width/2,0,h),(width/2,0,h),.06,seg=16)
     tube('steel',(-width/2,-d,.08),(width/2,-d,.08),.035)
     BOX((-width/2,-d-.035,0),(width/2,-d+.035,h))
     with close():
-        mesh_net(-width/2,width/2,.06,h,-d,.137,'net')
-        for i in range(1,round(width/.14)):
-            x = -width/2+i*.14
-            quad2('net',(x-.005,0,h),(x+.005,0,h),(x+.005,-d,h),(x-.005,-d,h))
-        for j in range(1,round(d/.14)):
-            block('net',0,-.14*j,h-.004,width,.009,.009)
+        # Knotted diamonds: the back bellies out behind the goal, the roof hangs between its rails.
+        hung_net('net',(-width/2,-d,.04),(width,0,0),(0,0,h-.04),(0,-1,0),belly=.2)
+        hung_net('net',(-width/2,0,h),(width,0,0),(0,-d,0),(0,0,-1),belly=.13)
+        for s in (-1,1):
+            tube('steel',(s*width/2,-d,h-.05),(s*width/2,-d*.62,h-.01),.016,seg=8)
+            block('ink',s*width*.3,-d+.02,.02,.62,.17,.16,.03)
+        for i in range(round(width/.4)+1):
+            x = -width/2+i*width/round(width/.4)
+            tube('ink',(x,-.055,h-.035),(x,-.02,h-.062),.008,seg=5)
 
 
 def football(small=False):
@@ -227,7 +230,7 @@ def football(small=False):
                 x = s*w/2
                 arc(x,0,.89,.1,0 if s<0 else pi/2,pi/2 if s<0 else pi,n=12)
                 post('paint',x,0,1.58,.018,n=8)
-                tri2('orange',(x,0,1.59),(x,0,1.28),(x+.42,.12,1.38))
+                flag(x,0,1.27,18)
             fence(0,-3.3,17 if small else 32,4 if small else 5.4)
     for s in (-1,1):
         for j in (-1,1):
@@ -247,6 +250,8 @@ def tennis(clay):
         flat('paint',0,s*6.4,8.23,.057,.027)
         flat('paint',0,s*11.805,.056,.16,.026)
         fence(0,s*17.98,18,3.68)
+        with at(0,s*17.98,0,0 if s==1 else 180):
+            windscreen(17.7,.3,2.42,'W E S T   C O U R T')
         # Gaps either side of the umpire position allow access to both halves.
         for j in (-1,1):
             fence(s*8.98,j*10.15,15.7,2.05,90)
@@ -276,14 +281,35 @@ def tennis(clay):
             block('steel',7.12+i*.024,0,.24+i*.265,.12,.72,.035)
         block('blue',7.61,0,2.1,.68,.78,.105,.03)
         block('blue',7.92,0,2.18,.078,.78,.54,.04)
+        # The umpire's writing board, foot rest and arms.
+        for s in (-1,1):
+            beam('honey',(7.36,s*.41,2.42),(7.93,s*.41,2.42),.065,.03)
+        beam('honey',(7.38,-.40,2.45),(7.38,.40,2.45),.24,.02)
+        block('steel',7.17,0,1.62,.2,.7,.03,.01)
         BOX((7.07,-.44,0),(8.12,.44,2.74))
+        parasol(-8.2,-2.9)
+        cooler(-7.73,1.3,.53)
+        towel('paint',-8.06,-1.35,.9,turn=90)
+        bag('blue',-7.62,-3.0,80,.74)
+        bag('orange',-7.1,.25,12,.62)
+        hopper(6.9,-13.6,15)
+        hopper(-6.7,14.2,-25)
+        racket(-7.74,-.62,.48,70)
+        for i in range(3):
+            bottle(('teal','paint','orange')[i],-7.42+.05*i,-.22+.14*i,.0)
+        for i,(x,y) in enumerate(((7.8,-15.9),(-3.1,17.2),(2.4,-17.1),(-7.9,9.2),(5.2,16.6),(-5.7,-16.4))):
+            ball('lemon',(x,y,.052),.034,12,8)
+        # Net winder, and the strap that holds the middle at 0.914 m.
+        tube('steel',(-6.47,0,.74),(-6.60,0,.74),.012,seg=8)
+        tube('steel',(-6.60,0,.74),(-6.60,.09,.68),.009,seg=8)
+        block('steel',0,0,.0,.07,.07,.025,.008)
 
 
 def save(name):
     print(name, write_mesh(str(OUT/(name+'.mesh'))),'triangles in',len(G),'parts',flush=True)
 
 
-for script in ('pavilion','training','grounds','sidelines'):
+for script in ('fittings','pavilion','training','grounds','sidelines'):
     path = Path(__file__).with_name(script+'.py')
     exec(compile(path.read_text(encoding='utf8'),str(path),'exec'))
 

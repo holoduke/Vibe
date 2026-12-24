@@ -40,6 +40,17 @@ def drills():
                     tube('wire',(s*.33,-.29,.047),(s*.33,.18,.047),.021)
                     beam('orange',(s*.33,.16,.04),(s*.33,0,.38),.031,.04)
                 block('lemon',0,0,.37,.7,.038,.045)
+        # What a team leaves by the line: holdalls, bottles in a carrier, a net of spare balls.
+        for x,y,turn,m in ((-12.2,-9.4,8,'blue'),(-12.05,-5.5,-20,'ink'),(-12.1,30.2,14,'orange'),(-12.25,34.1,0,'teal')):
+            bag(m,x,y,turn+90,.78)
+        for y in (-10.6,28.9):
+            with at(-12.3,y,.02):
+                block('ink',0,0,0,.44,.27,.05,.012)
+                rope('steel',[(-.2,0,.04),(-.2,0,.33),(.2,0,.33),(.2,0,.04)],.009,6)
+                for i in range(4):
+                    for j in (-1,1):
+                        bottle('teal' if j<0 else 'paint',-.15+i*.1,j*.07,.04)
+            cooler(-12.3,y-.62)
 
 
 def match_clock():
@@ -83,12 +94,14 @@ def stand():
             for i in range(12):
                 x = s*(1.15+.62*i)
                 m = 'blue' if (row+i//3)%3 else 'seat'
-                block(m,x,y,z+.34,.53,.48,.082)
-                block(m,x,y+.204,z+.418,.54,.071,.38)
+                # The main mesh keeps a thin slab under the moulded shell for the views across the pitch.
+                block(m,x,y-.02,z+.345,.40,.34,.03)
+                block(m,x,y+.222,z+.46,.40,.012,.27)
                 with close():
-                    block('iron',x,y,z,.14,.23,.345)
-                    for j in (-1,1):
-                        beam(m,(x+.25*j,y-.22,z+.392),(x+.25*j,y+.23,z+.518),.052,.065)
+                    shell_seat(m,x,y,z+.415,.54)
+                    block('iron',x,y,z,.10,.18,.345)
+                    tube('iron',(x-.27,y+.04,z+.33),(x+.27,y+.04,z+.33),.018,seg=8)
+                    tri2('paint',(x-.03,y+.17,z+.70),(x+.03,y+.17,z+.70),(x,y+.17,z+.73))
     for x in (-8.44,8.44):
         for j in range(4):
             post('iron',x,1.13-j*.88,1.02,.035,.732-j*.244)

@@ -53,8 +53,14 @@ def rack():
     tube('steel',(-1.11,-.43,1.445),(1.11,-.43,1.445),.029,seg=16)
     for s in (-1,1):
         for i,m in enumerate(('ink','blue','ink','orange')):
-            d = s*(.784+.067*i)
-            tube(m,(d,-.43,1.445),(d+s*.063,-.43,1.445),.239-i*.018,seg=24)
+            # Bumper plates: a raised rim, a dished web and a steel hub.
+            d,r = s*(.784+.067*i),.239-i*.018
+            tube(m,(d,-.43,1.445),(d+s*.063,-.43,1.445),r,seg=28)
+            tube(m,(d+s*.063,-.43,1.445),(d+s*.067,-.43,1.445),r-.004,r-.012,seg=28)
+            if i==3:
+                tube('ink',(d+s*.066,-.43,1.445),(d+s*.0675,-.43,1.445),r*.74,seg=28)
+                tube('steel',(d+s*.066,-.43,1.445),(d+s*.071,-.43,1.445),.052,seg=18)
+        tube('steel',(s*1.056,-.43,1.445),(s*1.085,-.43,1.445),.056,seg=12)
         tube('steel',(1.044*s,-.43,1.445),(1.12*s,-.43,1.445),.048)
     for j in (-.88,.18):
         block('ink',0,j,.012,.55,.09,.083)
@@ -75,7 +81,9 @@ def weights():
             x = (i-4)*.403
             tube('steel',(x-.15,y,z),(x+.15,y,z),.023,seg=7)
             for s in (-1,1):
-                tube('rubber',(x+s*.083,y,z),(x+s*.169,y,z),.11-.011*k,seg=8)
+                r = .11-.011*k
+                tube('rubber',(x+s*.083,y,z),(x+s*.159,y,z),r,seg=8,caps=False)
+                tube('rubber',(x+s*.159,y,z),(x+s*.169,y,z),r,r-.012,seg=8)
                 tube('orange',(x+s*.17,y,z),(x+s*.178,y,z),.036,seg=8)
 
 
@@ -136,6 +144,16 @@ def wing():
             bench(52.75,y,-90)
         bench(38,-23.32,0)
         bench(50,-30.8,180)
+        for x in (39.0,48.6):
+            with at(x,-47.6,0,180):
+                cable_station()
+        with at(33.0,-38.2,0,-90):
+            bell_rack()
+        for i in range(4):
+            towel('paint' if i%2 else 'orange',35.6+4.83*i+.448,-9.6+.5,1.2,.24,90)
+            bottle('teal',35.6+4.83*i-.3,-9.6+.76,1.51)
+        bag('blue',52.7,-41.9,85)
+        bag('ink',52.8,-11.0,95)
         # Workout mats, rolled towels and textured exercise balls along the glazing.
         for i in range(4):
             x = 35.6+i*4.83
