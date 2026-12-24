@@ -1,0 +1,22 @@
+# text#frames#name (30 a second). What people do who wait, talk and listen on their feet: tools/anim/kimodo_live.py
+A person stands waiting with relaxed arms hanging loosely, shifts the weight slowly from one leg to the other, takes a small step to the side and looks around calmly.#270#wait_shift
+A person stands waiting with both hands clasped behind the back, rocks gently on the feet, shifts the weight and looks slowly to the left and to the right.#270#wait_behind
+A person stands waiting with both hands in the trouser pockets and the weight on one leg, looks at the ground, scuffs the ground with one foot, then looks up again.#270#wait_pockets
+A person stands waiting with one hand on the hip and the weight on one leg, changes to the other leg, lets the hand drop and looks aside.#270#wait_hip
+A person stands waiting with the hands clasped loosely in front of the belly, shifts the weight, looks over the shoulder and back to the front.#270#wait_front
+A person stands waiting with crossed arms, the weight on one leg, changes the leg, breathes out so that the shoulders drop, and looks aside.#270#wait_cross
+A bored person stands waiting, sighs, leans the head back, swings the arms a little beside the body, steps from one foot to the other and stands still again.#270#wait_bored
+A person stands and tells a story to somebody in front, both hands moving calmly in front of the belly with open palms, nodding and shifting the weight.#270#talk_tell
+A person stands and explains something with the right hand moving at waist height, the left hand in the trouser pocket, leans forward a little to make a point and straightens up.#270#talk_explain
+A person stands talking to somebody, shrugs the shoulders with low open palms, tilts the head, lets the hands drop and goes on talking.#270#talk_shrug
+A person stands talking to somebody with the left hand on the hip, the right hand moves a little beside the belly, the head tilts and nods, the weight changes to the other leg.#270#talk_hip
+A person stands talking seriously to somebody, lays one hand into the other in front of the belly, nods, then opens both hands a little.#270#talk_serious
+A cheerful person stands talking to somebody, turns the upper body from side to side, the hands open in front of the belly, laughs and leans back a little.#270#talk_cheer
+A person stands listening to somebody with crossed arms, nods slowly, shifts the weight to the other leg and tilts the head.#270#listen_cross
+A person stands listening to somebody with one hand on the hip, nods twice, looks down for a moment, looks up again and shifts the weight.#270#listen_hip
+A person stands listening to somebody, one arm across the belly, the other hand at the chin, nods thoughtfully and changes the standing leg.#270#listen_chin
+A person stands listening to somebody with both hands in the trouser pockets, nods, rocks on the feet and takes a small step.#270#listen_pockets
+A person stands listening to a joke, laughs, bends forward a little with one hand on the belly, straightens up and nods.#240#listen_laugh
+A person standing rolls both shoulders backwards, tilts the neck to the left and to the right, straightens the back and relaxes.#210#habit_neck
+A person standing lifts the left forearm, looks at the wrist watch, lowers the arm, looks into the distance and shifts the weight.#210#habit_watch
+A person standing straightens the shirt with both hands at the waist, brushes the trousers once and lets the arms hang.#210#habit_shirt

@@ -9,10 +9,14 @@
 //     faster than the person walks plus kHipsSlack: what changed in the last 0.3 s is printed with it
 //     (that is the cause: an un-blended change of clip, frame or level);
 //   * a RE-SIT when a person begins to sit down on a seat it began to get up from less than 20 s before;
+// and every 10 s HOW ALIVE THEY ARE (2026-12-24): of everybody who stays where he is, in stretches of 5 s, how far the hips, the
+// head and the busier hand go and how often a foot is put elsewhere, by the clip that plays; a STATUE is a stretch with hips
+// under 1.5 cm, head under 6 degrees, hands under 4 cm;
 // and every 10 s a census: changes a person-minute, clip changes a person-second, spikes, the fastest
 // joint, re-sits. Only this file and the hook in npc_pose; nothing here changes what is shown.
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -39,6 +43,11 @@ struct Track {
     uint32_t mm_switches = 0;            // the animator's motion-matching switches so far
     glm::vec3 up_aim{0.0f};
     std::string recent;                  // what changed in the last 0.3 s
+    double still_from = -1.0;            // HOW ALIVE: the stretch being measured began here
+    std::string still_clip;
+    glm::vec3 lo[4]{}, hi[4]{};          // (hips, head's forward, left hand, right hand)
+    glm::vec3 foot[2]{};
+    bool stepped = false;
 };
 
 struct Census {
@@ -48,12 +57,15 @@ struct Census {
     float worst_spin = 0.0f; std::string worst_what;
 };
 
+struct Alive { int n = 0, statues = 0, steps = 0; double hips = 0.0, head = 0.0, hand = 0.0; };
+
 inline bool on() { static const bool b = std::getenv("VIBE_LOG_NPC_ANIM") != nullptr; return b; }
 
 struct Log {
     std::unordered_map<uint32_t, Track> tracks;
     Census c;
-    double next_census = 10.0;
+    double next_census = 10.0, next_alive = 20.0;
+    std::map<std::string, Alive> alive;
 
     // One body after it was posed. `dt`: the time this pose covers (a skipped frame's included).
     void body(uint32_t id, const npc::View& v, const anim::CharacterAnimationInput& in, const glm::mat4& model,
@@ -148,6 +160,39 @@ struct Log {
             const uint32_t sw = an.debug().switches;
             if (!fresh && clip < 0 && !in.seated && in.lod < 3) { c.mm_switches += long(sw - t.mm_switches); c.matched_s += double(dt); }
             t.mm_switches = sw;
+        }
+        {   // how alive somebody is who stays where he is
+            const auto at = [&](anim::Role r) { const int j = rig[r]; return j >= 0 && size_t(j) < M.size() ? glm::vec3(model * M[size_t(j)][3]) : hips; };
+            const int hd = rig[anim::Role::Head];
+            const glm::vec3 look = hd >= 0 && size_t(hd) < M.size() ? glm::normalize(R0 * -glm::vec3(M[size_t(hd)][2])) : glm::vec3(0.0f);
+            const glm::vec3 p[4] = { hips, look, at(anim::Role::LeftHand), at(anim::Role::RightHand) };
+            const glm::vec3 f[2] = { at(anim::Role::LeftFoot), at(anim::Role::RightFoot) };
+            const bool stays = std::abs(v.speed) < 0.05f && v.act == npc::Act::None && (v.pose == npc::Pose::Stand || v.pose == npc::Pose::Sit || v.pose == npc::Pose::Work) && in.lod < 2;
+            const std::string key = std::string(v.pose == npc::Pose::Stand ? "stand " : v.pose == npc::Pose::Sit ? "sit " : "work ") + std::to_string(style) + " " + clip_name(clip);
+            if (!stays || fresh) t.still_from = -1.0;
+            else if (t.still_from < 0.0 || key != t.still_clip) {
+                t.still_from = now; t.still_clip = key; t.stepped = false;
+                for (int i = 0; i < 4; ++i) t.lo[i] = t.hi[i] = p[i];
+                for (int i = 0; i < 2; ++i) t.foot[i] = f[i];
+            } else {
+                for (int i = 0; i < 4; ++i) { t.lo[i] = glm::min(t.lo[i], p[i]); t.hi[i] = glm::max(t.hi[i], p[i]); }
+                for (int i = 0; i < 2; ++i) t.stepped |= glm::length(glm::vec2(f[i].x - t.foot[i].x, f[i].z - t.foot[i].z)) > 0.05f;
+                if (now - t.still_from >= 5.0) {
+                    const auto span = [&](int i) { return double(glm::length(t.hi[i] - t.lo[i])); };
+                    Alive& a = alive[key];
+                    const double h = 100.0 * span(0), l = 57.3 * span(1), g = 100.0 * std::max(span(2), span(3));
+                    ++a.n; a.hips += h; a.head += l; a.hand += g; a.steps += t.stepped; a.statues += h < 1.5 && l < 6.0 && g < 4.0;
+                    t.still_from = -1.0;
+                }
+            }
+            if (now >= next_alive) {
+                next_alive = now + 10.0;
+                int n = 0, s = 0;
+                for (const auto& [k, a] : alive) { n += a.n; s += a.statues; }
+                log::infof("[npc-alive] at %.0f s: %d stretches of 5 s, %.0f%% statues", now, n, 100.0 * s / std::max(n, 1));
+                for (const auto& [k, a] : alive)
+                    log::infof("[npc-alive]   %-34s %4d x  hips %5.1f cm  head %5.1f deg  hand %5.1f cm  steps %3.0f%%  statues %3.0f%%", k.c_str(), a.n, a.hips / a.n, a.head / a.n, a.hand / a.n, 100.0 * a.steps / a.n, 100.0 * a.statues / a.n);
+            }
         }
         t.rot.swap(rot); t.hips = hips;
         t.mrot.swap(mrot); t.yaw = yaw;

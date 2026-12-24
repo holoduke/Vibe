@@ -275,6 +275,7 @@ struct Car {
     DrivingConditions conditions{};
     bool rostered=false, working=false;
     glm::vec3 p_pos{0.0f}; float p_yaw = 0.0f, p_v = 0.0f;
+    float p_turn = 0.0f;                 // on foot: where he faces, from p_yaw (his way's direction, which jumps at a corner: turn_body)
     Act act = Act::None; float act_t = 0.0f;
     std::vector<glm::vec3> walk; float walk_s = 0.0f, walk_len = 0.0f;
     float scared = 0.0f;                 // THE CROWD: seconds more it runs the walk (Commute::scare)
@@ -1099,9 +1100,27 @@ struct Commute::Impl {
             c.p_yaw = walkpath::departure_yaw(c.walk, c.p_yaw);
         }
         c.yield_s=c.pass_until=0;
-        c.walk_s = 0.0f; c.walk_len = 0.0f; c.p_side = 0.0f;
+        c.walk_s = 0.0f; c.walk_len = 0.0f; c.p_side = 0.0f; c.p_turn = 0.0f;
         for (size_t i = 1; i < c.walk.size(); ++i) c.walk_len += glm::distance(c.walk[i - 1], c.walk[i]);
         c.p_pos = c.walk.front(); c.p_hidden = false; c.p_in_car = false;
+    }
+    // THE BODY COMES ROUND (2026-12-24): p_yaw is the direction of the piece of way he is on and jumps at every corner - a quarter
+    // turn within one step, seen as a snap at 450 degrees a second. The body faces where he will be half a metre on, and turns
+    // there at a walker's pace; only what is shown (View::yaw) has it, what clears his way goes by p_yaw as before.
+    static void turn_body(Car& c, float yaw_was, float dt) {
+        float s = c.walk_s, left = 0.55f;
+        glm::vec2 to(0.0f);
+        for (size_t i = 1; i < c.walk.size() && left > 0.0f; ++i) {
+            const glm::vec2 d = xz(c.walk[i]) - xz(c.walk[i - 1]);
+            const float l = glm::length(d);
+            if (s >= l) { s -= l; continue; }
+            const float go = std::min(left, l - s);
+            to += d / l * go; left -= go; s = 0.0f;
+        }
+        const float want = glm::dot(to, to) > 1e-4f ? yaw_of(to) : c.p_yaw;
+        const float rate = c.scared > 0.0f ? 5.0f : 2.6f, face = yaw_was + c.p_turn;
+        const float now = face + std::clamp(std::remainder(want - face, 6.2831853f), -rate * dt, rate * dt);
+        c.p_turn = std::remainder(now - c.p_yaw, 6.2831853f);
     }
     // (A ZEBRA - npc/crossing.h: he asks before he steps off the kerb, waits there when it is not his, and crosses briskly)
     bool walk_on(Car& c, float dt) {
@@ -1120,7 +1139,9 @@ struct Commute::Impl {
             if (d <= l) {
                 const glm::vec3 dir = l > 1e-4f ? (c.walk[i] - c.walk[i - 1]) / l : glm::vec3(0.0f, 0.0f, -1.0f);
                 c.p_pos = c.walk[i - 1] + dir * d;
+                const float was = c.p_yaw;
                 if (glm::length(glm::vec2(dir.x, dir.z)) > 0.1f) c.p_yaw = yaw_of(glm::vec2(dir.x, dir.z));
+                turn_body(c, was, dt);
                 return false;
             }
             d -= l;
@@ -1156,7 +1177,7 @@ struct Commute::Impl {
     bool walk_on_clear(Car& c, float dt) {
         if (evade(c,dt)) return false;
         if (!space) return walk_on(c, dt);
-        const float s0 = c.walk_s, sc0 = c.scared; const glm::vec3 p0 = c.p_pos; const float y0 = c.p_yaw, side0 = c.p_side;
+        const float s0 = c.walk_s, sc0 = c.scared; const glm::vec3 p0 = c.p_pos; const float y0 = c.p_yaw, side0 = c.p_side, turn0 = c.p_turn;
         const glm::vec3 raw0 = p0 - glm::vec3(-fwd_of(y0).y, 0.0f, fwd_of(y0).x) * side0;      // (where on his line he was)
         const bool done = walk_on(c, dt);
         const glm::vec3 raw = c.p_pos;
@@ -1207,7 +1228,7 @@ struct Commute::Impl {
                 c.pass_until=c.walk_s+1.25f;
                 break;
             }
-            c.walk_s=s0; c.scared=sc0; c.p_yaw=y0; c.p_v=0;
+            c.walk_s=s0; c.scared=sc0; c.p_yaw=y0; c.p_turn=turn0; c.p_v=0;
             const auto aside=raw0+glm::vec3(-fwd_of(y0).y,0.f,fwd_of(y0).x)*c.p_side;
             if (glm::distance(xz(aside),o->c)>glm::length(rel) && clear_at(aside)) c.p_pos=aside;
             else { c.p_pos=p0; c.p_side=side0; }
@@ -1217,7 +1238,7 @@ struct Commute::Impl {
         for (const VBox* o : nb) {
             if ((o->flags & kVsPerson) || vs_sys(o->key) == VSys::None || o->key == key_of(c) || !in_one(c.p_pos, o)) continue;
             if (vs_gap(vs_box(0, c.p_pos, c.p_yaw, 0.22f, 0.22f), *o) < vs_gap(vs_box(0, p0, y0, 0.22f, 0.22f), *o) - 1e-4f) {      // (only deeper into it: out of one is no harm)
-                c.walk_s = s0; c.scared = sc0; c.p_yaw = y0; c.p_v = 0.0f;
+                c.walk_s = s0; c.scared = sc0; c.p_yaw = y0; c.p_turn = turn0; c.p_v = 0.0f;
                 c.p_side = side0 + std::clamp(want - side0, -1.5f * dt, 1.5f * dt);      // (stood on his line: a step to the side at least)
                 c.p_pos = raw0 + glm::vec3(-fwd_of(y0).y, 0.0f, fwd_of(y0).x) * c.p_side;
                 // (2026-12-02: the step to the side is taken unless it goes DEEPER into a vehicle. It used to need a
@@ -1880,7 +1901,9 @@ struct Commute::Impl {
                 const float L = std::max(glm::length(seg), 1e-3f);
                 const glm::vec3 np = glm::mix(c.walk[i], c.walk[i + 1], s / L);
                 c.p_pos = glm::vec3(np.x, c.walk[i].y + (c.walk[i + 1].y - c.walk[i].y) * (s / L), np.z);
+                const float was = c.p_yaw;
                 c.p_yaw = yaw_of(seg / L);
+                turn_body(c, was, dt);
             }
         }
         publish(c); publish_person(c);
@@ -3874,7 +3897,7 @@ void Commute::views(std::vector<View>& out, int base) const {
         p.car = in_car ? v.id : kNoCar; p.seat = 0;
         if (p.hidden && !in_car) p.car = kNoCar;
         p.pos = p.hidden ? (in_car ? c.pos : glm::vec3(c.pos.x, -20000.0f, c.pos.z)) : c.p_pos;
-        p.yaw = c.p_hidden ? c.yaw : c.p_yaw;
+        p.yaw = c.p_hidden ? c.yaw : wrap_pi(c.p_yaw + (c.p_in_car ? 0.0f : c.p_turn));
         p.pose = (c.phase == WalkIn || c.phase == WalkOut || c.abandoned) ? (c.scared > 0.0f ? Pose::Run : Pose::Walk) : Pose::Stand;
         p.traffic=c.traffic_step.pose();
         if (c.traffic_step.active()) p.pose=c.p_v>.14f ? (c.p_v>2.2f ? Pose::Run:Pose::Walk):Pose::Stand;
@@ -3951,7 +3974,7 @@ bool Commute::get_up(int k,unsigned look,glm::vec3 feet,float yaw,float duration
     if (!c.fallen || c.plook!=look || c.pdead) return false;
     c.fallen=c.p_hidden=false;
     if (duration>0) {
-        c.p_pos=feet; c.p_yaw=yaw;
+        c.p_pos=feet; c.p_yaw=yaw; c.p_turn=0;
         c.traffic_step=game::TrafficStep::stand_up(duration);
     }
     return true;
@@ -4074,7 +4097,7 @@ bool Commute::take(int k) {
         c.walk = { from, from + left * 25.0f + glm::vec3(f.x, 0.0f, f.y) * 4.0f };
         c.phase = WalkIn; c.act = Act::None; c.act_t = 0.0f;
         c.walk_s = 0.0f; c.walk_len = glm::distance(c.walk[0], c.walk[1]);
-        c.p_pos = from; c.p_yaw = c.yaw; c.p_hidden = false; c.p_in_car = false; c.scared = 30.0f;
+        c.p_pos = from; c.p_yaw = c.yaw; c.p_turn = 0.0f; c.p_hidden = false; c.p_in_car = false; c.scared = 30.0f;
     }
     if (c.bay >= 0 && size_t(c.bay) < w.bay_user.size() && w.bay_user[size_t(c.bay)] == me) w.bay_user[size_t(c.bay)] = -1;
     if (c.bay2 >= 0 && size_t(c.bay2) < w.bay_user.size() && w.bay_user[size_t(c.bay2)] == me) w.bay_user[size_t(c.bay2)] = -1;

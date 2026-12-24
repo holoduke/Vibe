@@ -75,6 +75,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/tower.h"
 #include "engine/vk_engine/state/works.h"
 #include "npc/pastime.h"
+#include "npc/stand_life.h"
 #include "npc/armed.h"
 #include "npc/cost.h"
 #include "npc/brain.h"
@@ -2226,6 +2227,7 @@ void VulkanEngine::npc_pose(float dt) {
         float bc_time = -1.0f;          // (THE BAR'S CROWD: where in its clip a dancer or a laugh is - set, not run on; -1: the loop's own clock)
         bool bc_group = false;           // (... one of a group at the bar: its clips are not played left for right)
         bool bc_calm_arms = false;       // (... its talker: the listening loop's arms laid over half - engine/talk_calm.h)
+        bool live_stand = false; int talk_to = -1;      // (HOW PEOPLE STAND, TALK AND LISTEN - npc/stand_life.h; whom he looks at)
         bool beach_at = false;           // (at something with friends on the beach: people/beach_play.h)
         uint8_t pastime = 0;                  // (npc::pastime::Kind: what he does while he stands about)
         bool party_at = false; int party_mirror = -1; float party_share = -1.0f;      // (one of the party centre's people: people/party_play.h)
@@ -2429,6 +2431,41 @@ void VulkanEngine::npc_pose(float dt) {
                     }
                     if (have(extra)) loop_nm = extra;
                 }
+                // HOW PEOPLE STAND, TALK AND LISTEN (2026-12-24, npc/stand_life.h): one speaks, the others listen to him; who
+                // waits has ways of his own. VIBE_OLD_STAND=1: the stances above, as before (to compare)
+                static const bool kOldStand = std::getenv("VIBE_OLD_STAND") != nullptr;
+                if (!kOldStand && v.style <= 6 && npc::mood_of(v.mood) == npc::Mood::Calm && a.unarmed && have(npc::standlife::kWait[0])) { vibe::fn_part([&] {
+                    namespace sl = npc::standlife;
+                    using Reaction = npc::town::Reaction;
+                    const bool pair = (v.civic.reaction == Reaction::Talk || v.civic.reaction == Reaction::Listen) && v.civic.partner >= 0 && size_t(v.civic.partner) < npc_views_.size();
+                    const uint32_t me = uint32_t(v.id);
+                    sl::Stand st;
+                    if (pair) {
+                        // (two who met: who has the word is the town's - npc_town.cpp)
+                        talk_to = int(v.civic.partner);
+                        const uint32_t group = std::min(me, uint32_t(npc_views_[size_t(talk_to)].id));
+                        const sl::Turn now = sl::turn_of(group, life_clock);
+                        st = v.civic.reaction == Reaction::Talk ? sl::speaking(me, now.n) : sl::listening(me, group, now);
+                    } else if (v.style == 6) {
+                        static std::vector<int> ring;
+                        ring.clear();
+                        uint32_t group = me;
+                        for (size_t i = 0; i < npc_views_.size(); ++i) {
+                            const npc::View& o = npc_views_[i];
+                            if (o.kind != npc::Kind::Person || o.hidden || o.id == v.id || o.style != 6 || o.pose != npc::Pose::Stand || glm::distance(o.pos, v.pos) > 2.8f) continue;
+                            ring.push_back(int(i)); group = std::min(group, uint32_t(o.id));
+                        }
+                        if (ring.empty()) return;
+                        const sl::Turn now = sl::turn_of(group, life_clock);
+                        float best = sl::bid(me, now.n); int speaker = -1;
+                        for (int i : ring) if (const float b = sl::bid(npc_views_[size_t(i)].id, now.n); b > best) { best = b; speaker = i; }
+                        // (who speaks looks round his listeners, three seconds each)
+                        talk_to = speaker >= 0 ? speaker : ring[sl::mix(me, uint32_t(life_clock / 3.1)) % uint32_t(ring.size())];
+                        st = speaker >= 0 ? sl::listening(me, group, now) : sl::speaking(me, now.n);
+                    } else if (v.style <= 2) st = sl::waiting(me, life_clock, ((v.look >> 4) & 7) <= 1 || npc::is_police(v.look));
+                    else return;
+                    loop_nm = have(st.clip) ? st.clip : nullptr; bc_time = st.at; live_stand = true;
+                }); }
                 // THE CROWD (npc/crowd.h): startled (st_scared) then looking toward the sound; hiding: crouched
                 // (below), the scared clip over the upper body - the hands to the head; round a body: looking,
                 // at a phone, down on a knee (wk_plant: one knee to the ground), shaken (st_upset).
@@ -2536,8 +2573,9 @@ void VulkanEngine::npc_pose(float dt) {
                 fidgets = 1.0f;
                 if (is("look_phone")) free_hands = 0;
                 else if (is("look_far")) free_hands = 1;
-                if (v.style < 5 && stood_a_while && (!loop_nm || is("look_hips") || is("look_far")) && turn2 == 0) { layer_nm = have("look_around") ? "look_around" : "look_crossed"; layer_mask = anim::LayerMask::Head; }
+                if (v.style < 5 && !live_stand && stood_a_while && (!loop_nm || is("look_hips") || is("look_far")) && turn2 == 0) { layer_nm = have("look_around") ? "look_around" : "look_crossed"; layer_mask = anim::LayerMask::Head; }
                 if (v.style == 6) fidgets = 0.5f;
+                if (live_stand && loop_nm) fidgets = talk_to >= 0 ? 0.0f : 0.35f;      // (the clip has its own small habits)
                 if (v.style == 5 || v.style == 7) fidgets = 0.3f;
                 if (v.style == 12) fidgets = 0.0f;      // (the bartender's hands are at work - 2026-12-07: a head scratch / neck rub over the shaker put the forearm through her head)
                 if (v.style == npc::kStyleGuard) { fidgets = 0.0f; free_hands = 0; layer_nm = nullptr; }      // (a guard: both hands on the rifle, no clip over the arms - ARMED GUARDS)
@@ -3376,6 +3414,7 @@ void VulkanEngine::npc_pose(float dt) {
                 const glm::vec3 d = at - head;
                 in.aim_pitch += 0.45f * glm::clamp(std::atan2(d.y, std::max(glm::length(glm::vec2(d.x, d.z)), 0.5f)), -0.3f, 0.9f);
             }
+            if (wt == 0.0f && stands_here && talk_to >= 0) { at = npc_views_[size_t(talk_to)].pos + glm::vec3(0.0f, 1.60f, 0.0f); wt = 3.4f; what = 200u + npc_views_[size_t(talk_to)].id; }
             if (wt == 0.0f && stands_here && v.style == 6) {
                 float bd = 2.8f;
                 for (const npc::View& o : npc_views_) {
@@ -3456,7 +3495,7 @@ void VulkanEngine::npc_pose(float dt) {
             if (stands_here && v.style == 5) {
                 in.gesture = anim::Gesture::Point; in.gesture_seq = 1000u + uint32_t((life_now + double(a.id) * 1.7) / 6.5);
                 in.gesture_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(v.aim, 1.0f));
-            } else if ((stands_here && v.style == 6) || (at_desk && desk_do == 3)) {
+            } else if ((stands_here && v.style == 6 && !live_stand) || (at_desk && desk_do == 3)) {
                 in.gesture = anim::Gesture::Talk; in.gesture_seq = 2000u + uint32_t((life_now + double(a.id) * 2.9) / (talkcalm::off() ? 7.0 + double(a.id % 4u) : talkcalm::kHandEvery + talkcalm::kHandSpread * double(a.id % 4u) / 3.0));
                 if (!talkcalm::off()) { const talkcalm::GestureStyle gs = talkcalm::line_gesture(talkcalm::kTalk); in.gesture_amp = gs.amp; in.gesture_rate = gs.rate; in.gesture_blend = gs.blend; }      // (calm talk)
                 if (at_desk) in.fidget_arms = 2;                 // (the right hand: the left is on the mouse)
@@ -3472,7 +3511,7 @@ void VulkanEngine::npc_pose(float dt) {
                 using G = anim::Gesture;
                 G activity = G::None;
                 const std::string_view loop = loop_nm ? loop_nm : "";
-                const bool waiting = stands_here && stood_a_while && v.style == 0 &&
+                const bool waiting = stands_here && stood_a_while && !(live_stand && loop_nm) && v.style == 0 &&
                     !npc::is_police(v.look) && npc::dress_of(v.look) != npc::Dress::Soldier;
                 if (at_desk && desk_do == 2) {
                     activity = G::ShoulderRoll;
@@ -3526,6 +3565,17 @@ void VulkanEngine::npc_pose(float dt) {
                     const auto look=npc::social::walking_look(v.id,peer.id,life_now,peer.pos-v.pos,v.yaw,peer.yaw);
                     in.walk_glance=look.turn;
                     if (partner(peer)==v.id) in.listen_nod=look.nod;
+                    // (2026-12-24: who has the word talks with a hand as he walks - the free right arm of a talking clip, over
+                    //  part of the turns: npc/stand_life.h)
+                    namespace sl=npc::standlife;
+                    const auto now=sl::turn_of(std::min(uint32_t(v.id),uint32_t(peer.id)),life_now);
+                    if (in.layer_clip<0 && a.lod<=1 && (in.fidget_arms&2) && !(in.hold_hands&2) &&
+                        sl::bid(v.id,now.n)>sl::bid(peer.id,now.n) && sl::chance(v.id,now.n^0x51u)<.7f && now.t>.6f) {
+                        in.layer_clip=rtm0.find_clip(sl::speaking(v.id,now.n).clip);
+                        in.layer_mask=anim::LayerMask::ArmRight;
+                        in.layer_rate=who.rate;
+                        in.layer_weight=.62f;
+                    }
                 }
             } else if (v.pedestrian.intent==npc::social::Intent::Pass ||
                        v.pedestrian.intent==npc::social::Intent::Yield) {
