@@ -8,12 +8,14 @@
 #     use <0..1>       how much it is walked: width, bare earth
 #     above <m>        not lower than this (a lake's edge)
 #     box <margin m>   how far outside its points it may stray (120)
+#     stone 1          its steps are slabs of stone, not logs (above the trees)
 #     cairns <m>       a cairn beside it about every so many metres (open slopes)
 #     at <x> <z>       its points, in order
 #   post <name> <x> <z> <side 1 | -1>      a signpost beside the first arm's trail, at its point nearest x z
 #     arm <trail> <+ | -> <m> <words>      which way that trail goes from here (+: on, -: back); its length to the end is written
 #                      on the board, plus <m> for what follows. Then run tools/trails/make_things.py too (the boards are models)
 #   cairn <x> <z> <size>                   one cairn
+#   bench <x> <z> <look x> <look z>        a bench at the trail's point nearest x z, looking that way
 
 trail cabin
   use 0.75
@@ -60,6 +62,53 @@ trail ridge
   at 262 262
   at 372 96
 
+trail summit
+  use 0.4
+  stone 1
+  grade 0.20
+  cairns 130
+  box 420
+  at -2545 1345
+  at -3040 2765
+
+trail rim
+  use 0.5
+  grade 0.18
+  cairns 150
+  box 140
+  above 303
+  at -2766 5103
+  at -2985 4990
+  at -2872 4612
+
+trail terrace
+  use 0.5
+  grade 0.16
+  box 80
+  above 303
+  at -2284 4766
+  at -2222 4690
+  at -2330 4582
+  at -2520 4585
+  at -2670 4646
+
+trail saddle
+  use 0.55
+  grade 0.18
+  cairns 130
+  box 160
+  at 372 96
+  at 590 20
+  at 800 -60
+  at 1045 -160
+
+trail hill
+  use 0.5
+  grade 0.18
+  at 966 262
+  at 850 130
+  at 800 -60
+
 post road -1697 1084 1
   arm cabin + 0 Old cabin
   arm cabin + -500 Little cone
@@ -77,5 +126,27 @@ post ridge 139 325 1
   arm ridge + 0 Castle ridge
 
 cairn -2001.4 1002.6 1.7
-cairn -2546.5 1346.4 1.6
 cairn 373.4 94.8 1.6
+post view -2544.7 1354.8 1
+  arm summit + 0 Crater rim
+  arm flank - 0 Old cabin
+post rim -2772 5100 1
+  arm rim + 0 West rim
+post terrace -2280 4762 1
+  arm terrace + 0 Terrace walk
+post meet 800 -60 1
+  arm saddle + 0 The Saddle
+  arm saddle - 0 Castle ridge
+  arm hill - 0 Hill track
+post saddle 1040 -157 1
+  arm saddle - 450 Castle
+
+cairn -3041 2767 1.8
+cairn -2874.0 4631.4 1.4
+
+bench -2545 1345 -2300 700
+bench -3035 2755 -2700 1500
+bench 372 96 0 0
+bench -2876 4617 -2500 4850
+bench -2430 4580 -2500 4850
+bench -2001 1004 -1500 1000

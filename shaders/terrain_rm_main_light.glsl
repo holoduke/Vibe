@@ -1024,6 +1024,9 @@
         soil = mix(soil, stone, smoothstep(0.62, 0.74, grit) * smoothstep(0.55, 0.85, nor.y) * (0.18 + 0.82 * tr.z) * (1.0 - 0.8 * tr.w));
         soil *= 1.0 - 0.34 * tr.z * (1.0 - smoothstep(0.55, 0.70, grit));                                  // (a gully's bed between its stones: damp)
         soil = mix(soil, vec3(0.205, 0.168, 0.122) * (0.78 + 0.26 * fine + 0.18 * n1), 0.60 * tr.w);
+        // (on lava and dark rock the feet grind the land's own stone: a track of ash, a little paler than what lies beside it)
+        float mx = max(mate.r, max(mate.g, mate.b)), ash = (1.0 - smoothstep(0.045, 0.110, mx)) * (1.0 - smoothstep(0.25, 0.45, (mx - min(mate.r, min(mate.g, mate.b))) / max(mx, 1e-3)));
+        soil = mix(soil, soil * 0.10 + mate * vec3(1.45, 1.36, 1.27), ash);
         float edge = t < 45.0 ? mix(rm_height_blend(0.35 + 0.5 * n1, 0.45, tr.x), tr.x, smoothstep(20.0, 45.0, t)) : tr.x;
         mate = mix(mate, mate * vec3(0.98, 0.86, 0.72), 0.7 * smoothstep(0.0, 0.25, tr.x) * (1.0 - edge));
         mate = mix(mate, soil, clamp(edge, 0.0, 1.0));

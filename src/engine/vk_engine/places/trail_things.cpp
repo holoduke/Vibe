@@ -48,7 +48,7 @@ void VulkanEngine::trail_things_init() {
     const res::Blob b = res::read("assets/world/home.trailthings");
     if (by_kind.empty() || !b.ok) { log::warnf("[trails] assets/trails/things.mesh or home.trailthings missing: no logs, posts or cairns"); return; }
     std::map<std::string, int> kinds;
-    for (auto& [name, ms] : by_kind) kinds[name] = objects_add_kind(name.c_str(), ms, name == "pole" || name.rfind("cairn", 0) == 0);
+    for (auto& [name, ms] : by_kind) kinds[name] = objects_add_kind(name.c_str(), ms, name == "pole" || name == "bench" || name.rfind("cairn", 0) == 0);
     constexpr float kCell = 64.0f;
     auto data = std::make_shared<std::unordered_map<uint64_t, std::vector<objf::Inst>>>();
     std::istringstream in{ std::string(b.text()) };

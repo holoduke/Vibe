@@ -34,3 +34,5 @@ spot bruna      "Mount Bruna"         at -2838 2836 yaw -2.15 note "Upper turnar
 spot bruna_anglers "Bruna Fishing Club" place bruna_anglers offset 0 11 yaw 0 note "Walk through the clubhouse to watch the anglers. Look at one up close to follow the catch."
 spot old_shed   "The old cabin"       place old_shed offset -0.5 -7.5 yaw 3.08 note "A weathered wooden cabin alone on a hilltop west of the volcano, its door half open"
 spot afterglow  "Afterglow"           place afterglow offset -9 1 yaw 0.10 note "Party centre on the coast road: twelve bowling lanes, an arcade, the Undertow club in the cellar and the Emberline restaurant with its roof terrace"
+spot trail_view "Volcano trail"       at -2543 1343 yaw 2.95 note "Bench and signpost on the volcano's flank: 550 m down to the old cabin, 3.3 km up to the crater"
+spot trail_rim  "Crater rim"          at -3036 2757 yaw 0.27 note "Where the volcano trail ends: a bench below the crater, the whole west in view"

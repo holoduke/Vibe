@@ -46,6 +46,13 @@ for i in range(5):                       # the log lies along X, uphill is Y+; i
         x = s*rng.uniform(.40,.50); hose('split',[(x,-.094,z(x)-.30),(x+.01,-.092,z(x)+.045+rng.uniform(0,.03))],.024,7)
     done('log_%d'%i)
 
+for i in range(5):                       # the same step in stone: three or four slabs side by side, their fronts nearly in line
+    r = random.Random(90+i); t = (i-2)*.15; x = -.66
+    while x < .52:
+        w = r.uniform(.17,.27); c_ = x+w
+        slab('stone' if r.random() < .6 else 'stone2',V(c_,.045+r.uniform(-.02,.02),c_*t-.035+r.uniform(-.012,.012)),w*1.06,r.uniform(.15,.19),.115,r,4); x += 2*w*.93
+    done('sill_%d'%i)
+
 for i in range(3):                       # flat stones, each laid over the joints of those under it, the last ones small
     r = random.Random(40+i); zz = -.10; j = 0; top = r.uniform(.62,.74)
     while zz < top:
@@ -64,6 +71,21 @@ with fr((0,0,2.16)):
         p,q = TAU*(a+.5)/4,TAU*(a+1.5)/4; R = .060*2**.5; A,B,C = V(R*cos(p),R*sin(p),0),V(R*cos(q),R*sin(q),0),V(0,0,.045); m = (B-A).cross(C-A).normalized()
         with own(): face('board2',(A,B,C),(m,m,m),((0,0),(.1,0),(.05,.07)))
 done('pole')
+
+# A bench: half a log, flat side up, let into two short rounds. It looks toward Y- (so its yaw is a log's, uphill behind it).
+n = 10; L = 1.75; r = .17; top = .45; arc = [pi+pi*k/8 for k in range(9)]; rows = []
+for k in range(n+1): q = r*(1+.03*sin(k*1.7)); x = -L/2+L*k/n; rows.append([V(x,q*cos(a)+.006*sin(k*.9),top+q*.82*sin(a)) for a in arc])
+with own():
+    for k in range(n):
+        for j in range(8): N = [V(0,cos(arc[i]),sin(arc[i])) for i in (j,j+1,j+1,j)]; u0,u1 = L*k/n,L*(k+1)/n; face('bark',(rows[k][j],rows[k][j+1],rows[k+1][j+1],rows[k+1][j]),N,((u0,r*arc[j]),(u0,r*arc[j+1]),(u1,r*arc[j+1]),(u1,r*arc[j])))
+for row,s in ((rows[0],-1),(rows[-1],1)):
+    c = V(row[0].x,0,top)
+    with own():
+        for j in range(8): face('split',(c,row[j],row[j+1]),(V(s,0,0),)*3,((0,0),(0,row[j].y),(0,row[j+1].y)))
+for y in (-.083,.083): plank((-L/2,y,top-.004),(L/2,y,top-.004),.168,.016,(0,0,1),'split',seg=8,bow=.003,cup=.003,rough=.002)
+for x in (-.56,.56):
+    R = [.135,.128,.130,.137]; hose('bark',[(x,0,-.25),(x+.004,0,0),(x,.003,.15),(x-.003,0,.405)],R,14,caps=False)
+done('bench')
 
 def words(text, size, align):
     cu = bpy.data.curves.new('t','FONT'); cu.body = text; cu.size = size; cu.resolution_u = 2; cu.align_x = align; cu.align_y = 'CENTER'

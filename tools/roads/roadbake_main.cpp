@@ -41,6 +41,10 @@
 #include "engine/junction_check.h"
 #include "engine/paint.h"
 #include "engine/ramp_taper.h"
+#include "engine/road_clear.h"
+#include "engine/volcano.h"
+#include "engine/bruna_giants.h"
+#include "engine/water_course.h"
 
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -234,7 +238,7 @@ int main(int argc, char** argv) {
     std::string out;
     bool check = false, print = false;
     std::string at_file;
-    bool junctions = false, strict = false, baked = false;
+    bool junctions = false, strict = false, baked = false, avoid = false;
     struct Pic { float x, z, half; int px; std::string file; };
     std::vector<Pic> pics;
     for (int i = 1; i < argc; ++i) {
@@ -246,6 +250,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--junctions")) junctions = true;
         else if (!std::strcmp(argv[i], "--strict")) strict = true;
         else if (!std::strcmp(argv[i], "--baked")) baked = true;
+        else if (!std::strcmp(argv[i], "--avoid")) avoid = true;
         else if (!std::strcmp(argv[i], "--picture") && i + 5 < argc) {
             while (i + 5 < argc && std::strncmp(argv[i + 1], "--", 2) != 0) { Pic p{ std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr), std::strtof(argv[i + 3], nullptr), std::atoi(argv[i + 4]), argv[i + 5] }; pics.push_back(p); i += 5; }
         }
@@ -300,7 +305,14 @@ int main(int argc, char** argv) {
         if (!at_file.empty()) {
             std::ifstream f(at_file);
             float x = 0.0f, z = 0.0f;
-            while (f >> x >> z) std::printf("%.3f %.3f %.3f %.3f\n", double(x), double(z), double(world_ground_height_natural(x, z, water, 9)), double(world_ground_height(x, z, water, 9)));
+            // (--avoid: a fifth number, what a walker cannot cross there: 1 lava, 2 a stream or the sea, 4 a road, 8 a giant boulder)
+            while (f >> x >> z) {
+                const float h = world_ground_height(x, z, water, 9);
+                std::printf("%.3f %.3f %.3f %.3f", double(x), double(z), double(world_ground_height_natural(x, z, water, 9)), double(h));
+                if (avoid) std::printf(" %d", (volcano::touches_lava(x, z, 5.0f) ? 1 : 0) | (wc::stream_distance(glm::vec2(x, z), water) < 1.5f || h < water + 0.6f ? 2 : 0) |
+                                              (road_clear::on_road(x, z, 0.5f) ? 4 : 0) | (volcano::in_giant(x, z, 1.5f) ? 8 : 0));
+                std::printf("\n");
+            }
         }
         return 0;
     }

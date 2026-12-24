@@ -59,12 +59,14 @@ TEST_CASE("trails: what stands on them has a model and its place", "[trails]") {
         CHECK(models.count(k) == 1);
         const std::string what = k.substr(0, k.find('_'));
         ++count[what];
-        if (what == "log") CHECK(n.within(x, z, 0.3f));              // across the tread
+        if (what == "log" || what == "sill") CHECK(n.within(x, z, 0.3f));              // across the tread
         else CHECK_FALSE(n.within(x, z, 0.85f));                       // beside it, never in the way
         CHECK(n.within(x, z, 6.0f));
         CHECK((s > 0.5f && s < 2.0f));
     }
     CHECK(count["log"] > 100);
+    CHECK(count["sill"] > 100);
+    CHECK(count["bench"] >= 5);
     CHECK(count["pole"] == count["arms"]);
     CHECK(count["pole"] >= 5);
     CHECK(count["cairn"] > 10);
