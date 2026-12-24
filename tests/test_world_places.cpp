@@ -1507,3 +1507,37 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);
     REQUIRE(ground_print(Rr) == print);
 }
+
+TEST_CASE("places: the old cabin's lantern burns at night only and its daylight stops at the yard", "[places][package][cabin]") {
+    place_package::Package pkg;
+    std::string err;
+    INFO(err);
+    REQUIRE(place_package::load(VIBE_SOURCE_DIR "/assets/places/old_shed", pkg, &err, true));
+    CHECK(pkg.roomlights);
+    CHECK_FALSE(pkg.room_night);
+    CHECK(pkg.room_near == 7.0f);
+    CHECK(pkg.room_near < pkg.room_fade0);
+    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/old_shed/old_shed.col");
+    REQUIRE(file.good());
+    int lanterns = 0, skies = 0;
+    for (std::string line; std::getline(file, line);) {
+        if (line.rfind("lightin", 0) != 0) continue;
+        place_package::RoomLamp lamp;
+        REQUIRE(place_package::parse_lightin(line, lamp));
+        CHECK(lamp.night_only != lamp.sky);      // nothing in there may shine on its own by day
+        lanterns += lamp.night_only; skies += lamp.sky;
+    }
+    CHECK(lanterns == 1);
+    CHECK(skies == 3);
+    // Every group of both models has its material.
+    for (const char* name : {"/assets/places/old_shed/old_shed.mesh", "/assets/places/old_shed/inside.mesh"}) {
+        std::ifstream mesh(std::string(VIBE_SOURCE_DIR) + name);
+        REQUIRE(mesh.good());
+        for (std::string line; std::getline(mesh, line);) {
+            if (line.rfind("mesh ", 0) != 0) continue;
+            const std::string g = line.substr(5, line.find(' ', 5) - 5);
+            INFO(g);
+            CHECK(pkg.material(g.substr(0, g.find('.')), g.substr(g.find('.') + 1)));
+        }
+    }
+}

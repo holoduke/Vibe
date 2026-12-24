@@ -549,6 +549,7 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
     if (tex_idx == -71) return vec2(0.88, 0.0);              // cast concrete (bridge_finish.glsl sets its own where the mesh pass draws)
     if (tex_idx == -72) return vec2(0.58, 1.0);              // galvanised steel, the same
     if (tex_idx <= -26 && tex_idx >= -29) return vec2(0.45, 0.0);       // the equipment kit: atlas, painted steel, castings
+    if (tex_idx <= -80 && tex_idx >= -86) return vec2(0.80, 0.0);       // the old cabin (cabin_finish.glsl sets its own where the mesh pass draws)
     if (tex_idx == -79) return vec2(0.48, 0.0);              // upholstery (forecourt_finish.glsl)
     if (mesh_draw && tex_idx < 0) return vec2(0.62, 0.0);    // painted vehicles / jets
     switch (tex_idx) {

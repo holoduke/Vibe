@@ -24,10 +24,27 @@ Rebuild the models and collision boxes with `blender -b --python tools/picnic/ma
 
 Owner: "on my saved location add a small wooden building, it's in the middle of nowhere. a shed. a bit old". It stands alone
 at (-2573, 987), on a hilltop west of the volcano, 10 m from where the owner had saved, with its half-open door toward that spot.
-One room of 4.2 x 3.2 m to walk into: grey boards with gaps and two missing, a roof of rusted iron with one sheet slipped
-and one lifted corner, a workbench with a vice, shelves, tools, a chest and a lantern. Outside are firewood, a chopping
-block with an axe, a rain barrel and a cart wheel. `blender -b --python tools/shed/make_shed.py` writes the model and its
-collision boxes. It rests on field stones, so the ground is not changed, and the heather round it stays (`tests/test_heath.cpp`).
+One room of 4.2 x 3.2 m to walk into. The menu lists it as "The old cabin" (`home.travel`). It rests on field stones, so the
+ground is not changed, and the heather round it stays (`tests/test_heath.cpp`).
+
+**Made again the same day** (the owner: "further improve quality and lighting of the cabin. make it super detailed. also make
+high quality objects inside ... no lighting inside. only in the night"):
+
+| what | where |
+|---|---|
+| the building and what stands outside | `tools/shed/make_shed.py` -> `old_shed.mesh`, `old_shed.col` |
+| furniture (bench, bunk, stove, table, chest, shelves, lantern) and small things (tools, tins, books, a wireless, a coat ...) | the same script and `cabin_things.py` -> `inside.mesh`: a stream of its own, read within 100 m, drawn within 45 m, the small things within 18 m |
+| shapes: boards with bow and ragged ends, turned parts, hoses, cloth | `tools/shed/cabin_kit.py` |
+| labels, newspaper, map, book spines, fish chart, blanket, sawn ends | `tools/shed/sheet.py` -> `sheet.png`, `sheet_n.png`; layers 4 and 5 of the equipment binding (21.3 MiB), after the sports centre's |
+| old wood, wood indoors, rusted sheet, forged iron, cloth, enamel | `shaders/cabin_finish.glsl`, texture index -80 .. -86 |
+
+Each piece carries a number in its uv (`own` in `cabin_kit.py`), so no two boards share a grain; a nailed board has an even
+number and the shader stains the wood round its nails. **Light**: the lantern is `lightin .. night`, so it burns at night only.
+By day there are three `lightin .. sky` lights - the window, the door, the open eaves - which are the day's own light and go
+out with it. `roomlights 30 42 near 7`: the lantern keeps its strength (a `night` lamp of a room is as strong as a street lamp) and
+shows from 42 m; the three sky lights work for an eye in the room and fade from 4.5 to 7 m, so from the yard the doorway is dark.
+
+`python tools/shed/sheet.py`, then `blender -b --python tools/shed/make_shed.py` rebuild it.
 
 ## The lake road (2026-12-23)
 
@@ -519,7 +536,7 @@ Fourteen `wash` sprites add soft light without shadows: three on the soffit, fou
 
 - The window's glass is tinted like the tower's drawn panes so that the flat does not stand out from the street. The tint let 37 % through in both directions, so the eye in the room saw the day at about a third.
 - Seven warm lamps and five wide `sky` sprites were on by day. In the engine's units the room was 2.7 times as bright as open land at noon (metered average 0.55 against 0.20). The auto exposure closed down to its floor of 0.125 and dimmed the view outside again.
-- The sprites' cones were wide enough to light the whole floor alike, so nothing showed where the light came from.
+- ' cones were wide enough to light the whole floor alike, so nothing showed where the light came from.
 
 The window faces north. The sun does not reach it at 9:00 or 14:00; at 18:00 it comes in low from the west and lays real, shadowed patches on the east wall and the wardrobe. The engine's traced sky light alone is too weak for the room (metered average 0.145 with lamps and sprites off, the floor near black), which is why the sprites stay.
 
@@ -3490,7 +3507,7 @@ detail <name> in <m> out <m> [from <box>] with <level> draw <stream>:<set>..
                                   more on top of a level (a building's dressing), by the distance to its own box
 parked take <far> <near> with <stream>
                                   the game's car models on the sidecar's bays (the share taken: far rows .. by the doors)
-roomlights <fade0> <fade1> [from <box>] [night [near <m>]]
+roomlights <fade0> <fade1> [from <box>] [night [near <m>] | near <m>]
                                   the sidecar's `lightin` lamps while the nearest level is drawn (`night`: only at night, as lanterns within fade1)
 material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>] [own <r> <g> <b>] [day] [nolod] [near <m>] [blast] [point <k>] [relief <0..1>] [ssdm <m>] [inside <shade 0..1> <x> <y> <z>]
          [night window <r> <g> <b> | room <r> <g> <b> | lamp <off> <on>]
