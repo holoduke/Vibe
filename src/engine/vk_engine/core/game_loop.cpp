@@ -34,6 +34,7 @@
 #include "game/tri_collision.h"
 #include "game/step_ease.h"
 #include "game/slope_contact.h"
+#include "game/rock_walk.h"
 #include "game/weapon_select.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
@@ -896,9 +897,9 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             // slope) stopped it. The same for the round obstacles (boulders, trunks, the water's
             // boulders: AABB::round, tri_collision.h round_in_box) - the walker glides round them
             // instead of catching on the corners of their boxes. VIBE_WALK_OLD=1: as before;
-            // VIBE_WALK_STEP=<m>: the step (0.40).
+            // VIBE_WALK_STEP=<m>: the step (0.48; 0.40 before 2026-12-24).
             static const bool kWalkOld = std::getenv("VIBE_WALK_OLD") != nullptr;
-            static const float kStepUp = [] { const char* e = std::getenv("VIBE_WALK_STEP"); return e ? std::clamp(float(std::atof(e)), 0.05f, 0.6f) : 0.40f; }();
+            static const float kStepUp = [] { const char* e = std::getenv("VIBE_WALK_STEP"); return e ? std::clamp(float(std::atof(e)), 0.05f, 0.6f) : game::rock_walk::kStepUp; }();
             static std::vector<tricol::Round> rounds;
             rounds.clear();
             if (!fly_mode_ && !kWalkOld)
@@ -909,31 +910,10 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             if (!fly_mode_ && !kWalkOld) {
                 const std::vector<const tricol::Mesh*>& rocks = rockf_walk_meshes();
                 if (!rocks.empty() || !rounds.empty()) {
-                    constexpr float kR = 0.3f, kWalkN = 0.55f, kStepDown = 0.45f;
-                    const float half = game::Player::kHalfExtents.y;
-                    const bool grounded_before = player_.on_ground;
-                    glm::vec3 a(player_.position.x, player_.position.y - half + kStepUp + kR, player_.position.z);
-                    glm::vec3 b = player_.position + glm::vec3(0.0f, half - kR, 0.0f);
-                    tricol::Contact c{};
-                    if (!rocks.empty()) c = tricol::resolve_capsule(rocks, a, b, kR, player_.velocity, kWalkN);
-                    if (!rounds.empty()) tricol::resolve_capsule_rounds(rounds, a, b, kR, player_.velocity, kWalkN, c);
-                    if (c.touched) player_.position = b - glm::vec3(0.0f, half - kR, 0.0f);
-                    bool ground = c.ground;
-                    if (player_.velocity.y <= 0.5f) {
-                        const float feet = player_.position.y - half;
-                        float reach = (was_on_ground && !player_swimming_) ? kStepDown : 0.06f;
-                        if (c.ground) reach = std::max(reach, kStepUp + 0.05f);       // (lifted by a slope: back down onto it)
-                        float best = 0.f;
-                        const bool found = tricol::step_floor(rocks, rounds, player_.position.x, player_.position.z,
-                                                              feet + kStepUp + .05f, feet - reach, kWalkN, best);
-                        // (not pulled down off ground the boxes or the terrain already carry)
-                        if (found && (!grounded_before || best >= feet)) {
-                            player_.position.y = best + half;
-                            if (player_.velocity.y < 0.0f) player_.velocity.y = 0.0f;
-                            ground = true;
-                        }
-                    }
-                    if (ground) { player_.on_ground = true; player_.air_jumps_left = game::Player::kAirJumps; }
+                    // (the step itself: game/rock_walk.h; uphill the slope's own rise goes on top of it)
+                    const float rise = was_on_ground ? game::rock_walk::uphill(player_, pre_step_position, [&](float x, float z) { return sample_terrain_height(x, z); }) : 0.0f;
+                    const auto stood = game::rock_walk::step(player_, rocks, rounds, was_on_ground, player_swimming_, kStepUp + rise);
+                    const tricol::Contact& c = stood.contact; const bool ground = stood.ground;
                     // A rock on top of terrain or a box can win back the same
                     // height every tick. Ease only the final signed step, including
                     // the descent back to terrain. Leave jumps and landings alone.
