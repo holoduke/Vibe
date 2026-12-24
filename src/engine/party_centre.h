@@ -95,6 +95,8 @@ inline float attendance(Zone z, float h) {
     return std::max(h >= kHallOpen && h < 18.0f ? 0.45f : 0.0f, (h >= 17.0f || h < 2.0f) ? 0.45f + 0.55f * busy : 0.0f);
 }
 inline bool staff(Role r) { return r == Role::Clerk || r == Role::Dj || r == Role::Shake || r == Role::Tap || r == Role::Chef || r == Role::Waiter; }
+// Who freshens up: the ladies' room lies west of the club's stair, the gents' east of it (tools/party/party_rooms.py toilets; the stair's middle).
+inline bool ladies(const Cast& c) { return c.at.x < 24.2f; }
 constexpr int kHouseGuest = 40;      // a cast line's group from here on: the guests of the house behind the DJ (tools/party/party_dj.py vip_deck)
 // Is person `i` of the rig there at that hour?
 inline bool there(const Cast& c, int i, float h) {

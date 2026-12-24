@@ -2597,7 +2597,9 @@ float ground_but(float h_nat, float x, float z, int skip) {
     bool by_span = false;
     for (const Span& b : g_spans) if (b.kind != 3 && b.li == uint32_t(li) && s > b.a - 14.0f && s < b.b + 14.0f) { by_span = true; break; }
     bool cut = std::abs(g_lines[size_t(li)].k - kCutK) < 0.005f;
-    if (by_span) {
+    // (2026-12-24: the same along a CUT TRACK. Its banks climb 1 : 1.5 by the distance to the line, and in its bends the texels'
+    // distance is some 10 cm off the exact one: the drawn bank lay up to 7 cm over this ground and swallowed the small stones)
+    if (by_span || cut) {
         const float fx = (x - 0.5f * kFieldCell) / kFieldCell, fz = (z - 0.5f * kFieldCell) / kFieldCell;
         const float ix = std::floor(fx), iz = std::floor(fz), tx = fx - ix, tz = fz - iz;
         float dd[4], hh[4], width[4];

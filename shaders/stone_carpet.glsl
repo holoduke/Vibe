@@ -44,8 +44,8 @@ float scp_weight(vec2 xz, float h, float ny, float wl, float sand) {
     float patchy = smoothstep(0.35, 0.75, scp_noise(xz, 0.11, vec2(23.0, 71.0)));
     float high   = smoothstep(75.0, 95.0, h) * (0.25 + 0.75 * patchy);      // (round 2: over the grass's line)
     float w = max(scr, 0.65 * rock * (0.45 + 0.55 * patchy));
-    w = max(w, max(0.45 * high, 0.55 * sand * (0.35 + 0.65 * patchy)));
-    w = max(w, 0.66 * scp_stony(xz, h - wl) * (0.30 + 0.70 * patchy));      // (the rich rocky stretches: stony_land.glsl)
+    w = max(w, max(0.45 * high, 0.75 * sand * (0.45 + 0.55 * patchy)));
+    w = max(w, 0.92 * scp_stony(xz, h - wl) * (0.45 + 0.55 * patchy));      // (the rich rocky stretches: stony_land.glsl)
     return clamp(w * hold, 0.0, 1.0);
 }
 float scp_clump(vec2 xz) { return smoothstep(0.25, 0.70, scp_noise(xz, 0.55, vec2(5.0, 9.0)) * 0.65 + scp_noise(xz, 1.7, vec2(2.0, 3.0)) * 0.35); }

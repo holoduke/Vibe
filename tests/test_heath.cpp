@@ -10,12 +10,53 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace hh = vibe::heath;
 
-TEST_CASE("heath: scattered stands are rare, have dense interiors and leave authored meadows alone", "[heath][wild]") {
+// Every outline of the level's places and the packages' (home coordinates), but the home tile's own.
+static float place_distance(glm::vec2 p) {
+    struct S { float a, b, c, d; bool disc; };
+    static const std::vector<S> all = [] {
+        std::vector<S> v; std::vector<std::filesystem::path> files{ VIBE_SOURCE_DIR "/assets/world/home.places" };
+        for (const auto& e : std::filesystem::recursive_directory_iterator(VIBE_SOURCE_DIR "/assets/places")) if (e.path().extension() == ".places") files.push_back(e.path());
+        for (const auto& f : files) {
+            std::ifstream in(f); std::string line;
+            while (std::getline(in, line)) {
+                S s{};
+                if (std::sscanf(line.c_str(), " shape rect %f %f %f %f", &s.a, &s.b, &s.c, &s.d) == 4) { if (s.a > s.c) std::swap(s.a, s.c); if (s.b > s.d) std::swap(s.b, s.d); if (s.c - s.a < 1900.0f) v.push_back(s); }
+                else if (std::sscanf(line.c_str(), " shape disc %f %f %f", &s.a, &s.b, &s.c) == 3) { s.disc = true; if (s.c < 900.0f) v.push_back(s); }
+            }
+        }
+        return v;
+    }();
+    float n = 1e9f;
+    for (const S& s : all) n = std::min(n, s.disc ? std::hypot(p.x - s.a, p.y - s.b) - s.c
+        : std::hypot(std::max({ s.a - p.x, p.x - s.c, 0.0f }), std::max({ s.b - p.y, p.y - s.d, 0.0f })));
+    return n;
+}
+// May a stand of this middle and reach be there?
+static bool stand_clear(glm::vec2 c, float reach) {
+    namespace coast = vibe::shoreside_meadow;
+    return hh::box_distance(c.x, c.y) > reach && glm::distance(c, glm::vec2(1213, 727)) > 196.0f + reach && glm::distance(c, glm::vec2(1280, -2560)) > 314.0f + reach
+        && glm::distance(c, glm::vec2(1400, -3450)) > 278.0f + reach && !coast::coast_near(coast::coast_local(c), reach) && place_distance(c) > reach + 10.0f;
+}
+TEST_CASE("heath: print which cells may have a stand", "[.heathmask]") {
+    for (int j = -16; j < 16; ++j) {
+        std::uint32_t row = 0;
+        for (int i = -16; i < 16; ++i) {
+            // (the stand's place whether the present mask lets it stand or not: the same cell's hash)
+            const auto s = vibe::wild_heath::heath_stand_any(glm::vec2(i, j));
+            if (s.reach == 0.0f || stand_clear(s.centre, s.reach)) row |= 1u << (i + 16);
+        }
+        std::printf("%s0x%08xu%s", j % 8 == 0 ? "    " : "", row, j == 15 ? "\n" : (j & 7) == 7 ? ",\n" : ", ");
+    }
+}
+
+TEST_CASE("heath: scattered stands leave open land between them, have dense interiors and leave authored meadows alone", "[heath][wild]") {
     namespace wh = vibe::wild_heath;
     namespace coast = vibe::shoreside_meadow;
     const float side = wh::kWildHeathCell;
@@ -37,6 +78,8 @@ TEST_CASE("heath: scattered stands are rare, have dense interiors and leave auth
             REQUIRE(glm::distance(s.centre, glm::vec2(1280, -2560)) > 314.0f + s.reach);
             REQUIRE(glm::distance(s.centre, glm::vec2(1400, -3450)) > 278.0f + s.reach);
             REQUIRE_FALSE(coast::coast_near(coast::coast_local(s.centre), s.reach));
+            INFO("a place stands in it: vibe_tests [heathmask] prints the new list for shaders/wild_heath.glsl");
+            REQUIRE(stand_clear(s.centre, s.reach));
             REQUIRE(hh::open(s.centre.x, s.centre.y) == 0.78f);
             REQUIRE(hh::dispatch_distance(s.centre.x, s.centre.y) == 0.0f);
             // A camera just across a cell boundary still finds the neighbouring stand.
@@ -49,16 +92,16 @@ TEST_CASE("heath: scattered stands are rare, have dense interiors and leave auth
                 }
             REQUIRE(hh::cover(s.centre.x, s.centre.y, 21, 1, 0, 20) == 0.0f);
             REQUIRE(hh::cover(s.centre.x, s.centre.y, 55, 0.7f, 0, 20) == 0.0f);
-            REQUIRE(hh::cover(s.centre.x, s.centre.y, 90, 1, 0, 20) == 0.0f);
+            REQUIRE(hh::cover(s.centre.x, s.centre.y, 135, 1, 0, 20) == 0.0f);
         }
     }
     // The full ovals cover little land even before the terrain masks remove plants.
     const float fraction = area / (400.0f * side * side);
     CAPTURE(stands, fraction, dense, samples);
-    REQUIRE(stands > 40);
-    REQUIRE(stands < 90);
-    REQUIRE(fraction > 0.015f);
-    REQUIRE(fraction < 0.035f);
+    REQUIRE(stands > 120);
+    REQUIRE(stands < 240);
+    REQUIRE(fraction > 0.06f);
+    REQUIRE(fraction < 0.16f);
     REQUIRE(dense > samples / 6);
     REQUIRE(dense < samples * 2 / 3);
 }
@@ -111,8 +154,9 @@ TEST_CASE("heath: follows the ground - not by the water, on steep ground or in t
         }
     REQUIRE(best > 0.95f);
     REQUIRE(hh::cover(bx, bz, 21.5f, 1.0f, 0.0f, 20.0f) == 0.0f);                 // 1.5 m over the water
-    REQUIRE(hh::cover(bx, bz, 90.0f, 1.0f, 0.0f, 20.0f) == 0.0f);                 // above the snow line's top
-    REQUIRE(hh::cover(bx, bz, 55.0f, std::cos(0.70f), 0.0f, 20.0f) == 0.0f);      // 40 degrees
+    REQUIRE(hh::cover(bx, bz, 135.0f, 1.0f, 0.0f, 20.0f) == 0.0f);                // above its line (heath_alt)
+    REQUIRE(hh::cover(bx, bz, 100.0f, 1.0f, 0.0f, 20.0f) > 0.95f);                // ... and up to it
+    REQUIRE(hh::cover(bx, bz, 55.0f, std::cos(0.80f), 0.0f, 20.0f) == 0.0f);      // 46 degrees
     REQUIRE(hh::cover(bx, bz, 55.0f, std::cos(0.35f), 0.2f, 20.0f) > 0.9f);       // 20 degrees: there
     // Over the whole hillside a 15 degree slope turned to the sun carries more heath than level ground, and more
     // than the same slope turned north.
@@ -312,6 +356,8 @@ TEST_CASE("heath: the airfield's hills - drawn regions, on to the snow line, cle
     REQUIRE(saddle > 0.20f); REQUIRE(saddle < 0.90f);
     REQUIRE(share(400.0f, -760.0f, 800.0f, -680.0f, 90.0f) == 0.0f);       // (the high ground behind the northern band)
     REQUIRE(share(930.0f, -200.0f, 1130.0f, -80.0f, 125.0f) == 0.0f);
-    // The other regions are as they were: the cap of 76 - 86 m holds there.
-    REQUIRE(hh::cover(hh::kShowX, hh::kShowZ, 95.0f, 1.0f, 0.0f, 20.0f) == 0.0f);
+    // The other regions end at heath_alt, the volcano's own land far lower.
+    REQUIRE(vibe::wild_heath::heath_alt(glm::vec2(1000.0f, 100.0f), 100.0f) == 1.0f);
+    REQUIRE(vibe::wild_heath::heath_alt(glm::vec2(-3000.0f, 3000.0f), 80.0f) == 0.0f);
+    REQUIRE(hh::cover(hh::kShowX, hh::kShowZ, 135.0f, 1.0f, 0.0f, 20.0f) == 0.0f);
 }

@@ -117,8 +117,8 @@ inline float weight(float x, float z, float h, float ny, float wl, float sand) {
     const float patchy = sstep(0.35f, 0.75f, noise(x, z, 0.11f, 23.0f, 71.0f));
     const float high   = sstep(75.0f, 95.0f, h) * (0.25f + 0.75f * patchy);      // (round 2: over the grass's line - 62 m put stones on the meadows by the mall)
     float w = std::fmax(scr, 0.65f * rock * (0.45f + 0.55f * patchy));
-    w = std::fmax(w, std::fmax(0.45f * high, 0.55f * sand * (0.35f + 0.65f * patchy)));
-    w = std::fmax(w, 0.66f * stony(x, z, h - wl) * (0.30f + 0.70f * patchy));
+    w = std::fmax(w, std::fmax(0.45f * high, 0.75f * sand * (0.45f + 0.55f * patchy)));
+    w = std::fmax(w, 0.92f * stony(x, z, h - wl) * (0.45f + 0.55f * patchy));
     return std::fmin(std::fmax(w * hold, 0.0f), 1.0f);
 }
 // The clumps: stones gather in drifts a metre or two across with sparser soil between.

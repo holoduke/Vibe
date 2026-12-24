@@ -947,9 +947,12 @@
         float n1 = tile_noise2(pos.xz, 1.1, vec2(17.0)), n2 = tile_noise2(pos.xz, 4.3, vec2(5.0));
         float layer = 0.5 + 0.5 * sin(pos.y * 5.2 + 3.0 * n1);
         vec3 sub = mix(vec3(0.205, 0.150, 0.095), vec3(0.245, 0.195, 0.130), layer * 0.6 + 0.4 * n2) * mix(0.82, 1.15, n1);
-        sub = mix(sub, vec3(0.20, 0.19, 0.17) * mix(0.7, 1.2, n2), smoothstep(0.62, 0.78, tile_noise2(pos.xz, 6.0, vec2(31.0))));      // (stones in it)
+        sub = mix(sub, vec3(0.20, 0.19, 0.17) * mix(0.7, 1.2, n2), 0.30 * smoothstep(0.62, 0.78, tile_noise2(pos.xz, 6.0, vec2(31.0))));      // (gravelly patches; the stones themselves are the stone carpet's - they were painted here as flat grey blots)
         sub = mix(sub, mix(vec3(0.055, 0.068, 0.030), mate * 0.6, 0.3), smoothstep(0.55, 0.8, tile_noise2(pos.xz, 0.7, vec2(9.0))) * 0.55);      // (tufts that have slid down / taken root)
-        mate = mix(mate, sub, hw_bank * 0.92);
+        // (2026-12-24, the owner: rocky sand with "much more smaller rocks, blended in": the land's own scree lies through the earth
+        //  in the patches where the stones lie - stone_carpet.glsl - and more of it between them, so the bank is stony from afar)
+        float gravel = smoothstep(0.38, 0.66, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.6 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.4);
+        mate = mix(mate, sub, hw_bank * mix(0.88, 0.30, gravel));
         vec3 spoil = mix(mate * vec3(0.85, 0.80, 0.70), vec3(0.165, 0.130, 0.090) * mix(0.8, 1.2, n2), smoothstep(0.45, 0.70, n1) * 0.75);
         mate = mix(mate, spoil, hw_fill * 0.8);
     }
