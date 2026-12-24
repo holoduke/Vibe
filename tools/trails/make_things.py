@@ -1,0 +1,98 @@
+# blender -b -t 4 --python tools/trails/make_things.py      (after make_trails.py: it reads the posts' arms from home.trailthings)
+# WHAT STANDS ON THE WALKING TRAILS (2026-12-24): a log across the path held by two pegs, in five leans; cairns; the signposts' pole and,
+# for each post, its boards pointing their own way with cut lettering. Blender X east, Y north, Z up. Shapes: tools/shed/cabin_kit.py.
+# -> assets/trails/things.mesh, groups <kind>.<material>[@<metres>] (src/engine/vk_engine/places/trail_things.cpp).
+from pathlib import Path
+import sys
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT/'tools/mesh'),str(ROOT/'tools/shed')]
+exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
+exec((ROOT/'tools/shed/cabin_kit.py').read_text(encoding='utf8'))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+rng = random.Random(77)
+OUT = {}
+def done(kind):
+    for g,v in G.items():
+        if v: OUT[kind+'.'+g.split('.')[-1]] = v
+    G.clear()
+
+import bmesh
+def slab(g, c, rx, ry, rz, r, tip=6):
+    """A flat broken stone: the hull of points on a squashed block, its edges worn; each face lies flat, with uv of its own plane."""
+    bm = bmesh.new(); a0 = r.uniform(0,TAU); m = Matrix.Translation(c) @ Matrix.Rotation(r.uniform(0,TAU),4,'Z') @ Matrix.Rotation(radians(r.uniform(-tip,tip)),4,'X') @ Matrix.Rotation(radians(r.uniform(-tip,tip)),4,'Y')
+    k = r.choice((5,6,6,7))
+    for q in range(k):
+        a = a0+TAU*(q+r.uniform(-.28,.28))/k; e = r.uniform(.86,1.1)
+        for s in (-1,1): f = e*r.uniform(.80,1.0); bm.verts.new((rx*cos(a)*f,ry*sin(a)*f,s*rz*r.uniform(.72,1.0)))
+        if r.random() < .6: bm.verts.new((rx*cos(a+.2)*e*1.05,ry*sin(a+.2)*e*1.05,rz*r.uniform(-.4,.4)))
+    h = bmesh.ops.convex_hull(bm,input=bm.verts); bmesh.ops.delete(bm,geom=[v for v in bm.verts if not v.link_faces],context='VERTS')
+    bmesh.ops.dissolve_limit(bm,angle_limit=radians(9),verts=bm.verts,edges=bm.edges)
+    bmesh.ops.bevel(bm,geom=list(bm.edges),offset=min(rx,rz)*.13,segments=1,affect='EDGES',clamp_overlap=True)
+    bmesh.ops.triangulate(bm,faces=bm.faces); bm.normal_update(); mr = m.to_3x3(); uo = V(r.uniform(0,3),r.uniform(0,3),0)
+    for t in bm.faces:
+        n = (mr @ t.normal).normalized(); P = [m @ v.co for v in t.verts]; N = [(n*.7+(mr @ v.normal)*.3).normalized() for v in t.verts]; u,v_ = _frame(n)
+        face(g,P,N,[(p.dot(u)+uo.x,p.dot(v_)+uo.y) for p in P])
+    bm.free()
+
+for i in range(5):                       # the log lies along X, uphill is Y+; it rises toward X+ by its lean
+    t = (i-2)*.15; z = lambda x: x*t
+    n = 8; P = [V(-.7+1.4*k/n,.010*sin(k*1.3+i),z(-.7+1.4*k/n)+.006*sin(k*2.1+i)) for k in range(n+1)]
+    R = [.074-.010*k/n+.004*sin(k*1.9+i) for k in range(n+1)]; hose('bark',P,R,12,caps=False)
+    for q,s in ((0,-1),(n,1)):               # (its sawn ends, grey by now)
+        d = (P[1]-P[0] if s < 0 else P[n]-P[n-1]).normalized()*s; u,v_ = _frame(d)
+        with own():
+            for k in range(12): a0,a1 = TAU*k/12,TAU*(k+1)/12; face('split',(P[q],P[q]+(u*cos(a0)+v_*sin(a0))*R[q],P[q]+(u*cos(a1)+v_*sin(a1))*R[q]),(d,)*3,((0,0),(R[q]*cos(a0),R[q]*sin(a0)),(R[q]*cos(a1),R[q]*sin(a1))))
+    for s in (-1,1):
+        x = s*rng.uniform(.40,.50); hose('split',[(x,-.094,z(x)-.30),(x+.01,-.092,z(x)+.045+rng.uniform(0,.03))],.024,7)
+    done('log_%d'%i)
+
+for i in range(3):                       # flat stones, each laid over the joints of those under it, the last ones small
+    r = random.Random(40+i); zz = -.10; j = 0; top = r.uniform(.62,.74)
+    while zz < top:
+        q0 = max(0,zz)/top; rad = .27*(1-q0)**.8; h = r.uniform(.055,.095)*(1-.25*q0); k = 6 if rad > .22 else 5 if rad > .17 else 4 if rad > .12 else 2 if rad > .07 else 1
+        a0 = r.uniform(0,TAU); w = .155-.045*q0
+        for q in range(k):
+            a = a0+TAU*q/k+r.uniform(-.2,.2); rr = 0 if k == 1 else rad*r.uniform(.88,1.08)
+            slab('stone' if r.random() < .55 else 'stone2',V(rr*cos(a),rr*sin(a),zz+h*.5+r.uniform(-.012,.012)),w*r.uniform(.85,1.25),w*r.uniform(.65,.9),h*.60,r)
+        if k > 3: slab('stone2',V(0,0,zz+h*.5),rad*.95,rad*.95,h*.55,r,2)
+        zz += h*.96
+    done('cairn_%d'%i)
+
+timber((0,0,-.40),(0,0,2.16),.115,.115,'board2',seg=6)
+with fr((0,0,2.16)):
+    for a in range(4):                   # a weathered cap, sloped four ways so that the rain runs off
+        p,q = TAU*(a+.5)/4,TAU*(a+1.5)/4; R = .060*2**.5; A,B,C = V(R*cos(p),R*sin(p),0),V(R*cos(q),R*sin(q),0),V(0,0,.045); m = (B-A).cross(C-A).normalized()
+        with own(): face('board2',(A,B,C),(m,m,m),((0,0),(.1,0),(.05,.07)))
+done('pole')
+
+def words(text, size, align):
+    cu = bpy.data.curves.new('t','FONT'); cu.body = text; cu.size = size; cu.resolution_u = 2; cu.align_x = align; cu.align_y = 'CENTER'
+    ob = bpy.data.objects.new('t',cu); bpy.context.scene.collection.objects.link(ob); bpy.context.view_layer.update()
+    me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); me.calc_loop_triangles()
+    r_ = [[me.vertices[i].co.copy() for i in t.vertices] for t in me.loop_triangles]; bpy.data.objects.remove(ob); return r_
+
+arms = {}
+for l in open(ROOT/'assets/world/home.trailthings',encoding='utf8'):
+    if l.startswith('arm '): h,dist = l[4:].strip().split(' | '); w = h.split(' ',2); arms.setdefault(w[0],[]).append((float(w[1]),w[2],dist))
+for name,A in arms.items():
+    for j,(yaw,text,dist) in enumerate(A):
+        d = V(cos(yaw),-sin(yaw),0); up = V(0,0,1); n = up.cross(d); z = 2.00-.205*j; L = .98; H = .165; T = .028
+        if n.y > 0: n = -n                # (every board of a post on its south side, or half of them would hang behind it)
+        o = V(0,0,z)+n*.0585; a = o-d*.17
+        plank(a,a+d*L,H,T,n,'board',seg=5,bow=.003,cup=.001,cut=(-.085,0,-.085),rough=.001)
+        for x in (-.03,.03):
+            for y in (-.045,.045): nailhead(o+d*x+up*y+n*(T+.0005),n,.006)
+        for face_n,e in ((n,T+.0045),(-n,-.0045)):
+            rt = up.cross(face_n); on = rt.dot(d) > 0
+            for body,sz,al,x in ((text,.088,'LEFT' if on else 'RIGHT',-.13 if face_n == n else .085),(dist,.070,'RIGHT' if on else 'LEFT',.735)):
+                tw = words(body,sz,al); wid = max(p.x for t in tw for p in t)-min(p.x for t in tw for p in t); lim = .56 if body == text else .20
+                if face_n != n and body == text: lim = .42
+                k = min(1,lim/wid)
+                for t in tw:
+                    P = [o+d*x+rt*(p.x*k)+up*(p.y*min(1,k*1.15)-.004)+face_n*(e if face_n == n else -e) for p in t]
+                    face('letters@45',P,(face_n,)*3,((0,0),(1,0),(0,1)))
+    done('arms_'+name)
+
+G.update(OUT); (ROOT/'assets/trails').mkdir(exist_ok=True)
+print('things.mesh',write_mesh(str(ROOT/'assets/trails/things.mesh')),'triangles')
+for k in sorted({g.split('.')[0] for g in OUT}): print('  ',k,sum(len(v)//3 for g,v in OUT.items() if g.split('.')[0] == k))

@@ -3555,6 +3555,7 @@ private:
     std::vector<collision::AABB> obj_cols_;      // the solid ones near the player
     int  objects_add_kind(const char* name, std::vector<game::LevelMesh>& meshes, bool collide);
     int  objects_add_layer(float cell_m, float load_r, ObjFill fill);
+    void trail_things_init();        // the walking trails' logs, signposts and cairns (places/trail_things.cpp)
     void objects_test_setup();
     void objects_poll();
     void objects_craters();                                  // (objects_poll) a crater came, was dug or went: its stones

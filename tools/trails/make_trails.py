@@ -27,6 +27,7 @@ EXE = os.path.join(ROOT, args[0] if args else 'build', 'vibe_roadbake.exe')
 DS, DD, NA, SEG = 0.25, 0.125, 64, 2.0
 LO, HI = -0.36, 0.12
 rng = np.random.default_rng(32)
+POSTS, CAIRNS, THINGS = [], [], []
 
 def heights(x, z):
     fd, f = tempfile.mkstemp(); os.close(fd)
@@ -42,9 +43,12 @@ def read(path):
     for l in open(path):
         w = l.split('#')[0].split()
         if not w: continue
-        if w[0] == 'trail': out.append(dict(name=w[1], grade=.14, use=.7, above=-1e9, box=120., at=[]))
+        if w[0] == 'trail': out.append(dict(name=w[1], grade=.14, use=.7, above=-1e9, box=120., cairns=0., at=[]))
+        elif w[0] == 'post': POSTS.append(dict(name=w[1], at=(float(w[2]), float(w[3])), side=float(w[4]), arms=[]))
+        elif w[0] == 'arm': POSTS[-1]['arms'].append((w[1], 1 if w[2] == '+' else -1, float(w[3]), ' '.join(w[4:])))
+        elif w[0] == 'cairn': CAIRNS.append(tuple(map(float, w[1:4])))
         elif w[0] == 'at': out[-1]['at'].append((float(w[1]), float(w[2])))
-        elif w[0] in ('grade', 'use', 'above', 'box'): out[-1][w[0]] = float(w[1])
+        elif w[0] in ('grade', 'use', 'above', 'box', 'cairns'): out[-1][w[0]] = float(w[1])
         else: raise SystemExit('home.trails: ' + l)
     return out
 
@@ -130,6 +134,53 @@ def rain(H, bare, per, side):
         H[:] = H0 + np.clip(E, LO + .06, .10)
     return H - H0, flow
 
+def logs(p, nrm, H, press, bare, half, use, seed):
+    """Logs laid across the steep parts, before the rain: they hold the earth above them and the drops scour below them."""
+    c = NA // 2; line = H[:, c - 1:c + 1].mean(1); g = gaussian_filter1d(np.gradient(line, DS), 5, mode='nearest')
+    tilt = gaussian_filter1d((H[:, c + 5] - H[:, c - 6]) / (11 * DD), 2, mode='nearest')
+    r = np.random.default_rng(seed + 70); i = int(8 / DS); n0 = len(THINGS); x = np.arange(len(p)) * DS; press = press.copy()
+    long_ = gaussian_filter1d((np.abs(g) > .19).astype(float), 10)          # (a flight, never one log by itself)
+    while i < len(p) - int(8 / DS):
+        if abs(g[i]) < .19 or long_[i] < .6 or abs(tilt[i]) > .36: i += 1; continue
+        o = i // int(SEG / DS) * int(SEG / DS); e = p[min(o + int(SEG / DS), len(p) - 1)] - p[o]; q = p[i] - p[o]
+        if abs(e[0] * q[1] - e[1] * q[0]) / (np.hypot(*e) + 1e-9) > .15: i += 1; continue      # (not in a hairpin, where the drawn tread cuts the corner)
+        up = np.sign(g[i]); gap = float(np.clip(.34 / abs(g[i]), .95, 1.9)) * r.uniform(.88, 1.14)
+        u = (x - x[i]) * up                                                   # metres uphill of the log
+        fill = np.where(u >= 0, .085 * np.clip(1 - u / gap, 0, 1), -.045 * np.exp(-((u + .22) / .22) ** 2) * (u < -.05))
+        press += fill[:, None] * np.clip(bare * 1.2, 0, 1)
+        a = nrm[i] * r.uniform(.98, 1.02); t = (p[i + 1] - p[i - 1]); t = t / np.hypot(*t) * up; yaw = np.arctan2(-t[0], -t[1]) + r.uniform(-.09, .09)
+        ax = np.array([np.cos(yaw), -np.sin(yaw)]); lean = tilt[i] * np.sign(ax @ nrm[i])
+        k = int(np.clip(round(lean / .15), -2, 2)) + 2
+        THINGS.append(('log_%d' % k, *(p[i] + nrm[i] * r.uniform(-.06, .06)), yaw, float(np.clip((2 * half[i] + .35) / 1.4, .72, 1.05)), .012))
+        i += max(1, int(gap / DS))
+    print('  %d logs' % (len(THINGS) - n0)); return press
+
+def things(shown):
+    """The posts at the trails' heads and meetings, and the cairns: beside the tread. All of it, with the logs, into home.trailthings."""
+    P = {T['name']: p for T, p, _, _ in shown}; out = []
+    def spot(p, q, side, off):
+        i = int(np.argmin(np.hypot(*(p - q).T))); j, k = max(i - 6, 0), min(i + 6, len(p) - 1); t = (p[k] - p[j]) / np.hypot(*(p[k] - p[j]))
+        return i, p[i] + np.array([-t[1], t[0]]) * side * off
+    every = np.concatenate(list(P.values())); free = lambda q, r: np.hypot(*(every - q).T).min() > r
+    for o in POSTS:
+        i, q = spot(P[o['arms'][0][0]], np.array(o['at']), o['side'], 1.35); out.append(('pole', *q, 0, 1, 0)); out.append(('arms_' + o['name'], *q, 0, 1, 0))
+        for name, sg, extra, text in o['arms']:
+            p = P[name]; i = int(np.argmin(np.hypot(*(p - q).T))); j = int(np.clip(i + sg * 28 / DS, 0, len(p) - 1)); d = p[j] - q
+            m = (len(p) - 1 - i if sg > 0 else i) * DS + extra; m = round(m / 50) * 50
+            out.append('arm %s %.4f %s | %s' % (o['name'], np.arctan2(d[1], d[0]), text, '%d m' % m if m < 1000 else '%.1f km' % (m / 1000)))
+    r = np.random.default_rng(5); used = [np.array(q[1:3]) for q in out if not isinstance(q, str)]
+    def cairn(q, s):
+        if all(np.hypot(*(q - u)) > 9 for u in used) and free(q, .95): used.append(q); out.append(('cairn_%d' % r.integers(3), *q, r.uniform(0, 6.28), s, 0))
+    for x, z, s in CAIRNS: cairn(np.array([x, z]), s)
+    for T, p, _, _ in shown:
+        if not T['cairns']: continue
+        for s in np.arange(T['cairns'] * .6, len(p) * DS - 10, T['cairns']):
+            i = int((s + r.uniform(-8, 8)) / DS); cairn(spot(p, p[i], r.choice([-1, 1]), 1.35)[1], r.uniform(.75, 1.05))
+    with open(os.path.join(ROOT, 'assets/world/home.trailthings'), 'w', newline='\n') as f:
+        f.write('# Written by tools/trails/make_trails.py. What stands on the trails: kind x z yaw scale over-the-ground; `arm` lines are for make_things.py.\n')
+        for q in out + THINGS: f.write(q + '\n' if isinstance(q, str) else '%s %.3f %.3f %.4f %.3f %.3f\n' % tuple(q))
+    print('home.trailthings: %d logs, %d posts, %d cairns' % (len(THINGS), len(POSTS), sum(1 for q in out if q[0].startswith('cairn'))))
+
 def strip(p, T, seed):
     n = len(p); t = np.gradient(p, axis=0); t = gaussian_filter1d(t, 3, axis=0, mode='nearest'); t /= np.hypot(*t.T)[:, None]
     nrm = np.column_stack([-t[:, 1], t[:, 0]]); d = (np.arange(NA) + .5 - NA / 2) * DD; s = np.arange(n) * DS
@@ -150,6 +201,7 @@ def strip(p, T, seed):
     press = -bare * (.030 + .035 * use) * (1 - .35 * np.exp(-(d / .5) ** 2)[None] * 0)
     # (between the feet and the sod the kicked-out earth lies a finger high)
     press += .012 * np.exp(-((np.abs(d) - half[:, None] - .16) / .09) ** 2)
+    press = logs(p, nrm, H, press, bare, half, use, seed)
     cut, flow = rain(H + press, bare, 22, .55)
     rel = press + cut
     wash = np.clip((-cut - .015) / .075, 0, 1); silt = np.clip((cut - .005) / .022, 0, 1)
@@ -181,6 +233,7 @@ def main():
     head = np.array([0x314c5254, nx, nz, len(S), fl(lo[0]), fl(lo[1]), fl(C), *o, NA, fl(DD), fl(DS), row, total], np.uint32)
     np.concatenate([head, grid, lst, S.view(np.uint32).ravel(), tex]).astype('<u4').tofile(os.path.join(ROOT, 'assets/world/home.trailnet'))
     print('home.trailnet: %.1f MB, %.2f km, %d cells of which %d with a trail, at most %d segments in one' % (total * 4 / 1e6, row * DS / 1000, nx * nz, sum(1 for c in cells if c), max(map(len, cells))))
+    things(shown)
     if PIC: picture(shown)
 
 def picture(shown):
