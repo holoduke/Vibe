@@ -119,9 +119,12 @@ float sampleHeightDelta(vec2 worldXZ) {
 // (sculpt edits); the absolute height is the procedural FBM + delta.
 
 float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 19.19);
-    return fract((p3.x + p3.y) * p3.z);
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    precise vec3 q3 = p3.yzx + 19.19;
+    precise float d3 = p3.x * q3.x + p3.y * q3.y + p3.z * q3.z;
+    p3 += d3;
+    precise float h3 = (p3.x + p3.y) * p3.z;
+    return h3 - floor(h3);
 }
 
 // Hermite cubic — MUST match terrain_raymarch.frag's noised() and

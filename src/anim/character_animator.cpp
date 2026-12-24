@@ -119,6 +119,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "beach_motion.qanim").c_str(), "", "kimodo_beach_", false);      // (the beach: npc/beach_life.h)
         append_pack((folder + "party_motion.qanim").c_str(), "", "kimodo_party_", false);      // (the party centre: people/party_play.h)
         append_pack((folder + "club_motion.qanim").c_str(), "", "kimodo_party_tech_", false);  // (techno, on the beat: engine/party_floor.h)
+        append_pack((folder + "live_motion.qanim").c_str(), "", "kimodo_live_", false);       // (waiting, talking and listening on one's feet: npc/stand_life.h)
         append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {
@@ -1175,6 +1176,11 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     //  a 0.3 s half-life for 1.5 s - the hands at under 2 m/s.)
     const bool walk=in.action_in_place && in.walk_rate>0.f;
     const bool calm = in.life_on_clip && !walk;
+    // (2026-12-24: getting up from a table's clip the legs went from under the bench into the rise at 25 rad/s - the walk's
+    //  half-life again. 0.18 s, for as long as the change is seen.)
+    if (new_clip) rises_ = from_action && was_calm_ && !calm && in.action_warp && in.action_warp_from_start;
+    was_calm_ = calm;
+    const float stay_half = rises_ ? 0.18f : 0.3f;
     if (cut) {
         action_mirror_ = in.action_mirror;
         if (started_ && !in.teleported) {
@@ -1182,7 +1188,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
             sample_at(1, next_t, next_);
             // The input clock advances at the walker's actual cadence.
             inert_.transition(src_, next_, (next_t-t)/(walk ? in.walk_rate : 1.f), dt);
-            calm_blend_ = calm ? 1.5f : 0.f;
+            calm_blend_ = calm ? 1.5f : rises_ ? 1.0f : 0.f;
         }
         action_clip_ = in.action_clip;
         last_mode_ = 2;
@@ -1192,7 +1198,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
             action_ref_hips_ = glm::vec3(model_[size_t(hips)][3]);
         }
     }
-    inert_.apply(src_, dt, calm_blend_ > 0.0f ? std::max(tuning.inertial_halflife, 0.3f) : tuning.inertial_halflife, pose_);
+    inert_.apply(src_, dt, calm_blend_ > 0.0f ? std::max(tuning.inertial_halflife, stay_half) : tuning.inertial_halflife, pose_);
     calm_blend_ = std::max(0.0f, calm_blend_ - dt);
     started_ = true;
     rt.local_to_model(*ctx_, pose_, model_);
@@ -1258,7 +1264,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
         if (cut && from_action && warp_had_ && started_) { warp_carry_ = warp_last_ - delta; warp_carry_t_ = 0.0f; }
         else warp_carry_t_ += dt;
         {
-            const float x = warp_carry_t_ * 1.6783f / std::max(calm ? 0.3f : tuning.inertial_halflife, 1e-3f);
+            const float x = warp_carry_t_ * 1.6783f / std::max(calm || rises_ ? stay_half : tuning.inertial_halflife, 1e-3f);
             delta += warp_carry_ * ((1.0f + x) * std::exp(-x));
         }
         warp_last_ = delta; warp_had_ = true;

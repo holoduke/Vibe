@@ -545,3 +545,11 @@ The thirteen clips are in `assets/character/life_motion.qanim`, made with the lo
 ## Follow-through between motions (2026-12-23)
 
 `Inertializer::set_lag` gives every joint its own time to arrive after a change of motion: legs and hips first, then the trunk, then arms, hands and head. A joint with lag takes up to 1.6 times longer when it has far to go. The legs keep the old half-life, so foot locks and warps are untouched. Test: `[inert]`.
+
+## Standing, talking and listening (2026-12-24)
+
+`src/npc/stand_life.h` picks how somebody stands who waits (styles 0 - 2), talks in a group (style 6) or speaks with somebody he met (the town's Talk / Listen). A waiting person has a few stances of his own, 12 - 24 s each; a uniform keeps to the tidy ones. A group has one speaker at a time for 6 - 11 s: the others turn to him, and some turns end in a laugh. Walkers side by side: who has the word moves his free right arm (the clip layer).
+
+The nineteen clips are in `assets/character/live_motion.qanim` (`kimodo_live_*`). Prompts: `tools/anim/kimodo_live.txt`; generator: `tools/anim/kimodo_live.py`, which reads the text model layer by layer and so needs about 2 GB of memory instead of 16. Takes with "hands in the pockets" or "straightens the shirt" threw the arms about and are not used. `VIBE_OLD_STAND=1` gives the stances from before.
+
+Also: somebody walking from his car to a door turns at 2.6 rad/s toward where he will be half a metre on (`commute.cpp turn_body`; it was a quarter turn in one step), and getting up from a table's clip blends over 0.18 s. `VIBE_LOG_NPC_ANIM=1` now prints `[npc-alive]`: how far hips, head and hands go per clip, and the share of statues. Tests: `[standlife]`.

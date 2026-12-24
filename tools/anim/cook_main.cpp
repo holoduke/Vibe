@@ -127,7 +127,7 @@ static int kimodo_main(int argc, char** argv) {
         src.close_loop = false;
         // (the beach's clips go round and round: their seam closed. Not the ways down to the sand and up)
         if (src.name.starts_with("kimodo_beach_") && !src.name.ends_with("_down") && !src.name.ends_with("_up")) src.close_loop = true;
-        if (src.name.starts_with("kimodo_party_tech_")) src.close_loop = true;
+        if (src.name.starts_with("kimodo_party_tech_") || src.name.starts_with("kimodo_live_")) src.close_loop = true;
         sources.push_back(src);
     }
     if (sources.empty() || ec) { std::fprintf(stderr,"Expected kimodo_*.bvh files\n"); return 1; }

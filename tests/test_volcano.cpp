@@ -1,3 +1,4 @@
+#include "engine/terrain_noise.h"
 #include "engine/volcano.h"
 #include "engine/bruna_lake_plants.h"
 #include "engine/grass_colour.h"
@@ -1252,4 +1253,9 @@ TEST_CASE("Bruna: asphalt is continuous from the ring road to the summit turnaro
     CHECK(max_grade<.16f);
     CHECK(max_error<.10f);
     CHECK(edge_error<.28f);
+}
+
+TEST_CASE("The land's noise: a lattice point beside the wrap keeps the value the shaders are held to", "[terrain]") {
+    // (shaders/road_field.glsl hash21 is `precise` for this one: with the sums fused it came out as 0)
+    CHECK(vibe::terrain_noise::rm_hash21({19.f,56.f}) > .99f);
 }

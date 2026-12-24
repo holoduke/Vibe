@@ -858,6 +858,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_SIGN_CARDS` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_OLD_SIGN_CARDS=1: a self-lit picture on a far card at a light's day strength (0.12, not 0.45), as before 2026-12-12 (a before / after picture) |  |
 | `VIBE_OLD_SLIDE` | `engine/cage_car.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_SLOPE` | `engine/cage_car.cpp`, `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
+| `VIBE_OLD_STAND` | (not committed yet) `engine/vk_engine/npc_world.cpp` | waits has ways of his own. VIBE_OLD_STAND=1: the stances above, as before (to compare) |  |
 | `VIBE_OLD_STEEP_DETAIL` | `engine/vk_engine/core/descriptors.cpp` | VIBE_OLD_STEEP_DETAIL=1: the close relief / pebbles / micro-bump read from above on steep ground too (terrain_rm_shading_helpers.glsl calcNormal) | The open ground close up, round 6: the streaks' source, stones as meshes (2026-12-13, agent "ground") |
 | `VIBE_OLD_TC` | `engine/vk_engine/jeep.cpp` | VIBE_OLD_TC=1: as before.) | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_OLD_TURNS` | `npc/npc_people.cpp` | VIBE_OLD_TURNS=1: as before 2026-12-11 (to compare) | Turning corners: a walker's way as a curve, and WalkAhead (2026-12-11, agent "turns") |
