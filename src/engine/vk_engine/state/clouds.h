@@ -25,6 +25,7 @@ struct VulkanEngine::CloudState {
     AtmoImage              img, shape, detail, weather;
     glm::ivec2             weather_cell{};
     AtmoImage              cells, forms, field, density, lighting, history, advection;
+    AtmoImage              near_map;                       // 1 / the distance of the cloud in each pixel (clouds.comp o_cloud_near)
     uint64_t               last_frame = ~uint64_t(0);
     uint32_t               last_chart = ~0u;
     glm::mat4              last_vp{1.0f};

@@ -1,6 +1,7 @@
 #include "range.glsl"          // (the long range has a climate of its own: rangeClimateY)
 #include "bruna_field.glsl"
 #include "bruna_snow.glsl"
+#include "lava_stream_flow.glsl"
 // Replace the continuous cover on the cone with the ground's local drifts.
 float brunaBare(vec3 p) {
     if (scene.globe_info.x>.5 || p.y<108.) return 0.;
@@ -17,11 +18,15 @@ void brunaRockDrift(vec3 p,vec3 n,inout vec3 colour) {
     vec3 field=brunaField(p.xz);
     if (field.z<=0. || field.y<=7.) return;
     vec4 basin=textureLod(u_bruna_crust,(p.xz-vec2(-7140.,108.))/6912.,0.);
-    float vent=length(p.xz-brunaCentre+vec2(56.,28.));
+    vec2 fromVent=p.xz-brunaCentre+vec2(56.,28.);
+    float vent=length(fromVent);
+    // No snow lasts beside a lava stream (volcanic_ground.glsl brunaStreams, the same metres): none on its stones either.
+    float thaw=smoothstep(7.,30.,lavaStream(fromVent).edge);
+    if (thaw<=0.) return;
     float drainage=max(0.,(128.-basin.b*255.)/127.);
     float drift=brunaRetention(snow_summer(p.y,.5,n.z),n.y,n.z,vent,field.y,drainage,basin.g);
     drift=brunaCover(drift,p.y,n.y,n.z,vent,field.y,drainage,basin.g);
     vec3 snow=brunaIce(.37+.41*(1.-drift)+.45*(basin.r-.54));
     snow=mix(snow,vec3(.735,.765,.81),brunaSummit(p.y)*smoothstep(.35,.9,drift));
-    colour=mix(colour,snow,.9*drift*smoothstep(0.,.44,field.z));
+    colour=mix(colour,snow,.9*thaw*drift*smoothstep(0.,.44,field.z));
 }

@@ -49,6 +49,10 @@ layout(set = 0, binding = 3) uniform sampler3D u_shape;
 layout(set = 0, binding = 4) uniform sampler3D u_detail;
 layout(set = 0, binding = 5, rgba16f) uniform image2D o_clouds;
 layout(set=0, binding=17, rgba16f) uniform image2D previous_clouds;
+// How far the cloud in a pixel is: 1 / (metres along the view's axis), 0 = none or as good as infinite. The sky fill
+// (compose.frag) makes the pixel's motion of it - a cloud passed at speed is not painted on the sky -, mode 7 its history.
+layout(set=0, binding=22, r16f) uniform image2D o_cloud_near;
+float g_cloud_t = 0.;      // cumulus(): the mean distance of what the ray saw (m), 0 none
 layout(binding=20) uniform sampler2D weather_map;
 layout(binding=21, rgba16f) uniform writeonly image2D out_weather;
 layout(set = 0, binding = 6, r16f) uniform writeonly image3D o_shape;
@@ -543,6 +547,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
             float od = dens * dens_k * kSigma * segment;
             float a_step = 1.0 - exp(-od);
             L += T * radiance * a_step;
+            g_cloud_t += T * a_step * ts;
             T *= 1.0 - a_step;
             t += step_len;
             if (++hits >= 72) break;
@@ -551,6 +556,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
         }
         step_len = min(step_len * growth, 900.0);     // resolution falls off with distance
     }
+    g_cloud_t = unresolved < .5 && T < .999 ? g_cloud_t / (1. - T) : unresolved >= .5 && meanCloud.a > .001 ? t_near : 0.;
     float alpha = mix(1.0 - T, meanCloud.a, unresolved);
     L = mix(L, meanCloud.rgb, unresolved);
     if (unresolved > 0. && first_hit < 0.) first_hit = t_near;
@@ -657,9 +663,16 @@ vec4 cirrus(ivec2 px) {
 void reproject(ivec2 px) {
     ivec2 sz=imageSize(o_clouds);
     if (any(greaterThanEqual(px,sz))) return;
+    // inv_vp here: last frame's projection of (ray at this pixel, one metre deep; w = the eye) - atmosphere.cpp. Last frame's
+    // distance is looked up where the pixel would have been at infinity, then where that distance puts it.
     vec2 uv=(vec2(px)+.5)/vec2(sz);
-    vec4 old=pc.inv_vp*vec4(uv*2.-1.,dz_buf(1.),1.);
-    vec2 q=(old.xy/max(old.w,1e-6)*.5+.5)*vec2(sz)-.5;
+    vec4 old; vec2 q;
+    float near_=0.;
+    for (int k=0;k<3;++k) {
+        old=pc.inv_vp*vec4(uv*2.-1.,1.,near_);
+        q=(old.xy/max(old.w,1e-6)*.5+.5)*vec2(sz)-.5;
+        if (k<2) near_=imageLoad(o_cloud_near,clamp(ivec2(q+.5),ivec2(0),sz-1)).r;
+    }
     ivec2 lo=ivec2(floor(q));
     vec4 c=vec4(-1.);
     if (old.w>0. && all(greaterThanEqual(lo,ivec2(0))) && all(lessThan(lo+1,sz))) {
@@ -683,6 +696,8 @@ void render(ivec2 px) {
     vec4 old = vec4(-1.);
     if (sky && pc.params2.x>=64.) old=imageLoad(previous_clouds,px);
     vec4 c = cumulus(px,farDepth);
+    float along = dot(cloud_ray((vec2(px)+.5)/vec2(sz)), cloud_ray(vec2(.5)));
+    imageStore(o_cloud_near, px, vec4(g_cloud_t > 1. ? 1. / (g_cloud_t * max(along,.05)) : 0.));
     if (pc.eye.y > max(8500., pc.params3.x + pc.params3.y + 1500.)) {
         if (dz_std(farDepth) > .9995) {
             vec4 ice = cirrus(px);

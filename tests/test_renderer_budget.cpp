@@ -541,8 +541,10 @@ TEST_CASE("Wind, cuts and altitude invalidate cloud history", "[renderer]") {
     REQUIRE(slow.partial_shadow);
     REQUIRE(cloud_update(true,true,.1f,400,.5f,4).light);
     REQUIRE_FALSE(cloud_update(true,false,0,500,.5f,3).history);
-    REQUIRE_FALSE(cloud_update(true,true,6,500,.5f,3).history);
-    REQUIRE_FALSE(cloud_update(true,true,0,300,.5f,3).history);
+    REQUIRE(cloud_update(true,true,6,500,.5f,3).history);                // (a fast aircraft: moved by the clouds' distance)
+    REQUIRE(cloud_update(true,true,6,-200,.5f,3).light);
+    REQUIRE_FALSE(cloud_update(true,true,30,500,.5f,3).history);
+    REQUIRE_FALSE(cloud_update(true,true,0,300,.5f,3).partial_shadow);
     REQUIRE_FALSE(cloud_update(true,true,0,500,0,3).partial_shadow);
     REQUIRE(cloud_update(false,true,0,500,.5f,3).light);
 }

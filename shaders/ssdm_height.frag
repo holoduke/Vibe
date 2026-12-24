@@ -56,7 +56,7 @@ vec4 feed(vec3 n, float h) { return vec4(n, round(clamp(h * pc.grass_params.x, 0
 void main() {
     int hix = height_idx_for_albedo(int(pc.tex_params.x + 0.5));
     int rlook = int(pc.tex_params.y - 0.5);
-    if (rlook <= -9 && rlook >= -13) {      // -11 / -12 white sandstone, -13 fixed-scale bedrock
+    if ((rlook <= -9 && rlook >= -13) || rlook == -18 || rlook == -19) {      // -11 / -12 white sandstone, -13 fixed-scale bedrock
         // A rock formation: the scan's own height. Chalk (-10): its blocks between their
         // partings and joints (rf_chalk_h), the scan's grain on top of them.
         vec3  rn = normalize(vNormal);

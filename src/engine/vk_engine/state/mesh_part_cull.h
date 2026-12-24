@@ -20,6 +20,7 @@ namespace vibe {
 // init_pipeline (pipelines_setup.cpp) hands over the world pipeline's set-up (colour, depth pre-pass):
 // the batched draws build the same pipelines with cube_batch.vert / cube_batch.frag / cube_gbuf_batch.frag.
 void part_batch_keep_configs(const vkpipe::GraphicsPipelineConfig& colour, const vkpipe::GraphicsPipelineConfig& depth);
+void part_batch_build_early(VkDevice device, int colour);      // with the start's other pipelines (colour: 1 forward, 2 G-buffer)
 
 struct VulkanEngine::PartCullState {
     struct PartIn {                      // = mesh_part_cull.comp Part

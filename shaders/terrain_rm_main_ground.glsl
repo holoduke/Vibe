@@ -1166,8 +1166,8 @@
                 // displacement alone barely showed on a white sheet (its normal came from the
                 // landscape's height, which knows nothing of them).
                 if (t < 40.0 && pfx_trk.d.trk_on > 0.5) {
-                    if (snow_track.x + snow_track.y > 1e-4) {
-                        const float te = 0.05;
+                    if (snow_track.x + snow_track.y > 1e-4 || snow_depth > 1e-4) {
+                        float te = snow_track.x + snow_track.y > 1e-4 ? 0.05 : 0.018;      // (a sole is narrower than a wheel's rut)
                         float fx0 = foot_depth(pos.xz - vec2(te, 0.0)), fx1 = foot_depth(pos.xz + vec2(te, 0.0));
                         float fz0 = foot_depth(pos.xz - vec2(0.0, te)), fz1 = foot_depth(pos.xz + vec2(0.0, te));
                         n_s = normalize(n_s + vec3(fx1 - fx0, 0.0, fz1 - fz0) * ((0.5 / te) * (1.0 - smoothstep(32.0, 40.0, t))));

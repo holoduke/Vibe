@@ -1,0 +1,12 @@
+# THE SEA LOOKOUT beside Shoreside's car park (its model: tools/lookout/make_sea_lookout.py): a round timber deck on
+# posts at the edge of the bluff. It stands on the terrace as `shoreside` lays it and moves no ground of its own - the
+# beach's stairway (order 120) runs down the same slope 14 m south of it.
+place sea_lookout
+  order 76
+  shape rect 1953.5 2636 1985 2656
+  clear rocks 4
+  clear props 2
+  clear trees 5
+  at 1976 48.5 2646
+  tag roadside
+  woods 5 18

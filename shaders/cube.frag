@@ -1195,6 +1195,21 @@ void main() {
         }
         if (g_gp_self_rock) gp_distant_rock(albedo, N, vWorldPos, cam_dist, gg.above);
     }
+    // WINTER: THE SNOW RUNS UP THE FOOT OF A STONE. It lies up to 0.4 m deep and the stones stand in it: one that only just looks
+    // out was a hard-edged shell with a dark rim, its steep sides being too steep to hold any snow. Within a hand or two over the
+    // snow the surface is the drift's - turned up here, so the lighting pass (snow_cover) lays its snow and its light on it.
+#ifndef VIBE_SUMMER
+    if (scene_snow() > 0.02 && cam_dist < 220.0 && (g_gp_self_rock || (g_veg_solid && int(vUv.y + 0.5) == 4))) {
+        GpGround gs = gp_ground(vWorldPos, 1e9);
+        if (gs.above < 1.0) {
+            float deep = scene_snow() * gp_snow_depth(vWorldPos.xz);
+            float over = gs.above - deep;
+            float reach = (0.30 + 0.34 * tnoise(vWorldPos.xz * 2.1 + 3.0)) * smoothstep(0.02, 0.5, scene_snow());
+            float k = 1.0 - smoothstep(0.25 * reach, reach, over + 0.05 * (tnoise(vWorldPos.xz * 9.0 + vWorldPos.y * 5.0) - 0.5));
+            N = normalize(mix(N, normalize(gp_slope(gs) + vec3(0.0, 0.35, 0.0)), k * (1.0 - smoothstep(160.0, 220.0, cam_dist))));
+        }
+    }
+#endif
     // GPU-veg rocks: snow caps on up-facing surfaces above THE SUMMER SNOW LINE (snow_line.glsl).
     if (is_mesh_draw && DRAW_GRASS.x > 0.5 && use_albedo) {
         float sn = brunaSnow(vWorldPos,N.z) *

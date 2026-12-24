@@ -168,6 +168,12 @@ def basket():
             a,b = TAU*i/32,TAU*(i+1)/32
             tube('orange',(.228*cos(a),1.575+.228*sin(a),3.05),
                  (.228*cos(b),1.575+.228*sin(b),3.05),.012,seg=7,caps=False)
+        # Rim brace, breakaway spring housing, and the shot clock over the glass.
+        for s in (-1,1):
+            tube('orange',(s*.06,1.3,2.93),(s*.15,1.42,3.04),.012,seg=7)
+        block('ink',0,1.27,2.94,.16,.12,.09,.015)
+        block('ink',0,1.02,4.06,.62,.2,.42,.03)
+        sign('24',0,1.125,4.15,.31,'timer',180)
         for i in range(12):
             for s in (-1,1):
                 a = i*pi/6
@@ -205,6 +211,15 @@ def hardwood():
             for j,label in ((-1,'HOME'),(1,'AWAY')):
                 sign(label,j*2.32,-7.33,6.53,.37,'screen',180)
                 sign('00',j*2.32,-7.33,5.63,.88,'letters',180)
+    # Officials and both teams sit between the stands, clear of the walk through the middle.
+    with close():
+        with at(-9.3,2.5,0,-90):
+            officials()
+        for j in (-1,1):
+            with at(-9.3,7.2 if j>0 else -4.1,0,-90):
+                team_row('blue' if j<0 else 'seat')
+        for j,x in ((-1,-10),(-1,10),(1,-10),(1,10)):
+            pennant(x,j*20.6,8.2,0 if j<0 else 180,'green' if x<0 else 'canvas2',('WEST','COURT'))
     for s in (-1,1):
         for j in (-1,1):
             with at(s*13.4,j*10.4,0,-90*s):
@@ -219,5 +234,4 @@ def hardwood():
                             x,y = (k-8.5)*.665,-1.67+.88*i
                             m = 'blue' if (k//3+i)%4 else 'seat'
                             block('iron',x,y,z,.22,.29,.26)
-                            block(m,x,y,z+.25,.552,.52,.09,.006)
-                            block(m,x,y+.226,z+.32,.553,.074,.365,.006)
+                            shell_seat(m,x,y,z+.33,.56)

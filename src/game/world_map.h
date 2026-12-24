@@ -164,6 +164,7 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
         { "service_station", Poi::Fuel, "Service station", 1 },
         { "bruna_fuel", Poi::Fuel, "Bruna Fuel", 1 },
         { "beach", Poi::BeachBar, "Beach bar", 1 },
+        { "sea_lookout", Poi::Parking, "Sea lookout", 2 },
         { "poppy_cafe", Poi::Cafe, "Poppy Cafe", 1 },
         { "pine_ember", Poi::Cafe, "Pine & Ember", 1 },
         { "tide_club", Poi::Cafe, "Tide Club", 1 },

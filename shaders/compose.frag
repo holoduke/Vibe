@@ -40,7 +40,7 @@ layout(std430, set = 0, binding = 4) readonly buffer Exposure {
     // motion in three fields the sky fill does not use). Written with the rest (frame.cpp).
     vec4 grade;        // x: white balance -1 cool .. +1 warm, y: saturation 0 .. 2, z: vibrance 0 .. 1, w: frame number mod 64 (grain, dither)
     vec4 grade2;       // x: split toning 0 .. 1, y: film grain 0 .. 1, z: vignette 0 .. 1, w: contrast 0 .. 2 (film_contrast)
-    vec4 sky_prev0; vec4 sky_prev1; vec4 sky_prev2;   // last frame's view-projection, columns 0 .. 2, the two frames' sub-pixel offsets taken out (the sky's motion: sky fill)
+    vec4 sky_prev0; vec4 sky_prev1; vec4 sky_prev2; vec4 sky_prev3;   // last frame's view-projection, columns 0 .. 2, the two frames' sub-pixel offsets taken out (the sky's motion: sky fill); 3: this frame's eye through it (a cloud at a distance)
     RiverTable river;
 } u_exposure;
 // Mip 0 of the bloom chain (Karis-prefiltered downsample → upsample). The
@@ -90,6 +90,7 @@ layout(set = 0, binding = 6) uniform sampler2D u_atmo_sky;
 layout(set = 0, binding = 7) uniform sampler3D u_atmo_ap;
 // Volumetric cloud layer (clouds.comp, premultiplied: rgb in-scatter, a = coverage).
 layout(set = 0, binding = 8) uniform sampler2D u_clouds;
+layout(set = 0, binding = 16) uniform sampler2D u_cloud_near;    // 1 / the clouds' distance along the view's axis (clouds.comp)
 // Froxel volumetric fog, integrated (rgb in-scatter, a transmittance).
 layout(set = 0, binding = 9) uniform sampler3D u_fog;
 // Post-processing parameters + the metered exposure (vk_engine/post_fx.cpp, shaders/post_fx.glsl).
@@ -758,6 +759,12 @@ void main() {
     // in the per-frame block: u_exposure.sky_prev*).
     {
         vec4 pclip = u_exposure.sky_prev0 * dir.x + u_exposure.sky_prev1 * dir.y + u_exposure.sky_prev2 * dir.z;
+        // A cloud is somewhere: flying past it, it moves on the screen like land does (told "infinitely far", the upscaler and
+        // the generated frames put it where it was - the clouds jerked at speed). Thin veils keep the sky's motion.
+        if (pc.atmo.x > 1.5) {
+            float near_ = textureLod(u_cloud_near, uv, 0.0).r * dot(dir, view_ray(vec2(0.5)));
+            pclip += u_exposure.sky_prev3 * (near_ * smoothstep(0.04, 0.25, textureLod(u_clouds, uv, 0.0).a));
+        }
         outSkyMotion = pclip.w > 1e-6 ? uv - (pclip.xy / pclip.w * 0.5 + 0.5) : vec2(0.0);
     }
     vec3 sky_rad = scene_sky(dir, uv);
