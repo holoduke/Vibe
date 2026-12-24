@@ -20,6 +20,8 @@ vec3 hit_tex(int slot, vec2 uv, float lod_uv) {      // (lod_uv: log2 of the uv 
     return textureLod(u_lp_albedo[nonuniformEXT(slot)], uv, max(lod_uv + log2(max(s.x, s.y)), 0.0)).rgb;
 }
 
+#include "people_shoes.glsl"
+
 // A person's colour: people.glsl people_mh_surface, the plain part of it (no prints, belts, freckles).
 vec3 hit_person(vec2 vuv, HitTable t, uint look, float lod_uv) {
     int  region = int(floor(vuv.x * 0.25));
@@ -55,6 +57,7 @@ vec3 hit_person(vec2 vuv, HitTable t, uint look, float lod_uv) {
         vec3 dye = part == 2 ? L3.rgb : part == 3 ? L4.rgb : L2.rgb;
         return mix(c.rgb, c.r * 2.0 * dye, c.a);
     }
+    if (part == 11) return people_shoe_dye(c.rgb, uintBitsToFloat(t.row[look + 5u]).a);
     return c.rgb;
 }
 

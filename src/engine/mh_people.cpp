@@ -295,6 +295,31 @@ const char* ctx_name(uint32_t ctx) {
     return "none";
 }
 
+int shoe_colour(uint32_t person, uint32_t ctx, bool uniform) {
+    if (uniform || (ctx & (kCtxHouse | kCtxShop))) return 1;
+    uint32_t h = person ^ 0x3c6ef372u;
+    h ^= h >> 16; h *= 0x7feb352du;
+    h ^= h >> 15; h *= 0x846ca68bu;
+    h ^= h >> 16;
+    //  1 black  2 dark brown  3 tan  4 off-white  5 grey  6 navy  7 burgundy  8 sand  9 olive  10 coral  11 sea green
+    static constexpr uint8_t kDesk[8] = {1, 1, 2, 2, 3, 6, 7, 8}, kOut[8] = {1, 1, 1, 2, 7, 6, 8, 4};
+    static constexpr uint8_t kSand[8] = {3, 8, 1, 6, 10, 11, 9, 4}, kStreet[10] = {1, 4, 5, 6, 2, 3, 7, 8, 9, 4};
+    if (ctx & (kCtxOffice | kCtxTech)) return kDesk[h % 8u];
+    if (ctx & (kCtxClub | kCtxHotel)) return kOut[h % 8u];
+    if (ctx & (kCtxBeach | kCtxBar)) return kSand[h % 8u];
+    return kStreet[h % 10u];
+}
+
+int nail_polish(uint32_t person, uint32_t ctx, bool female, bool uniform) {
+    if (!female || uniform) return 0;
+    uint32_t h = person ^ 0xa54ff53au;
+    h ^= h >> 16; h *= 0x7feb352du;
+    h ^= h >> 15; h *= 0x846ca68bu;
+    h ^= h >> 16;
+    if (h % 100u >= ((ctx & (kCtxClub | kCtxHotel)) ? 75u : 40u)) return 0;
+    return 1 + int((h >> 8) % uint32_t(kNailPolishes));
+}
+
 Portrait portrait(uint32_t person, glm::vec3 hair) {
     // Avalanche the whole person key, including the high bits that distinguish
     // neighbours sharing a look byte. Separate streams from the wardrobe draw.

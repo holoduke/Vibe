@@ -156,6 +156,14 @@ struct Portrait {
     float warmth = 0, freckles = 0;
 };
 Portrait portrait(uint32_t person, glm::vec3 hair);
+// The colour of a person's shoes (shaders/people_shoes.glsl, 1 .. kShoeColours): black with a uniform and behind a bar, quiet leather at the
+// office, dark for an evening out, a sandal's colours at the beach, anything in the street. The same person in the same place: the same pair.
+constexpr int kShoeColours = 11;
+int shoe_colour(uint32_t person, uint32_t ctx, bool uniform);
+// The polish on a woman's nails (shaders/people_shoes.glsl people_nails, 1 .. kNailPolishes; 0 none): two in five, three in four for an evening
+// out, nobody in uniform.
+constexpr int kNailPolishes = 5;
+int nail_polish(uint32_t person, uint32_t ctx, bool female, bool uniform);
 
 // The numeric values are also used by people.glsl. Accent is a second dye
 // for the top only. The garment's trim mask and the third garment stay intact.
