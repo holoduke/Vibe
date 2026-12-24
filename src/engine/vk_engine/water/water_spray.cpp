@@ -84,10 +84,16 @@ void VulkanEngine::tick_water_spray(float dt) {
             const glm::vec2 d = glm::normalize(b - a), n(-d.y, d.x);
             const float hw = std::abs(B.w);
             const float rate = sw::spray_rate_fall(fall, 1.6f * hw);
+            // (where the water lands: a brook's falls at the segment's end; a river's lip runs slantwise anywhere along it)
+            const auto foot_at = [&](float across, float on) {
+                if (hw <= 7.0f) return b + n * across + d * on;
+                float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k), across, al, fl);
+                return a + n * across + d * (al + fl + on);
+            };
             ++S.emitters;
             if (lg && S.log_t <= 0.0f) log::infof("[spray] a fall of %.2f m at (%.1f, %.2f, %.1f), flowing (%.2f, %.2f)", double(fall), double(b.x), double(B.z), double(b.y), double(d.x), double(d.y));
             for (int i = count(rate, dt); i > 0; --i) {
-                const glm::vec2 q = b + n * rr(-0.8f, 0.8f) * hw + d * rr(-0.2f, 0.6f);
+                const glm::vec2 q = foot_at(rr(-0.8f, 0.8f) * hw, rr(-0.2f, 0.6f));
                 const float y = water_surface_y(q.x, q.y);
                 const float up = rr(1.2f, 3.4f) * std::sqrt(std::min(fall, 3.0f));
                 const glm::vec2 h = d * rr(0.2f, 1.6f) + n * rr(-0.8f, 0.8f);
@@ -99,7 +105,7 @@ void VulkanEngine::tick_water_spray(float dt) {
             //  (>= 0.5 m) mists, the puffs are small, faint and gone in a second or two.)
             const int nm = fall >= 0.5f ? count(0.6f * std::min(fall, 3.0f) * std::clamp(hw, 0.5f, 2.0f), dt) : 0;
             for (int i = nm; i > 0; --i) {
-                const glm::vec2 q = b + n * rr(-0.6f, 0.6f) * hw + d * rr(0.0f, 0.8f);
+                const glm::vec2 q = foot_at(rr(-0.6f, 0.6f) * hw, rr(0.0f, 0.8f));
                 puff(glm::vec3(q.x, water_surface_y(q.x, q.y) + rr(0.05f, 0.3f) * std::sqrt(fall), q.y),
                      glm::vec3(d.x * 0.4f, rr(0.10f, 0.30f), d.y * 0.4f), rr(0.3f, 0.6f) * std::sqrt(std::min(fall, 3.0f)), rr(0.04f, 0.08f), rr(1.0f, 1.8f));
             }
@@ -427,7 +433,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
     if (made_wl != rt_.water_level) {
         made_wl = rt_.water_level;
         cur.clear();
-        constexpr int NC = 40, NO = 8;      // columns across, rows down the fall, rows of the roll-over
+        constexpr int NO = 8;      // rows of the roll-over
         constexpr float g = wc::sheet::gravity;
         for (size_t k = 1; k + 1 < st.pts.size(); ++k) {
             if (!wc::joined(st, int(k) - 1)) continue;
@@ -438,20 +444,37 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
             //  a steep face, seen as glass shards and pale plates from downstream)
             const bool low_step = drop < wc::sheet::big_drop;
             const int NR = low_step ? 8 : 16;
-            const float v0 = wc::sheet::speed_of(drop), back_k = low_step ? 0.45f : 1.0f;
+            const float v0 = wc::sheet::speed_of(drop) * (std::abs(B.w) > 7.0f ? 1.35f : 1.0f), back_k = low_step ? 0.45f : 1.0f;
             const glm::vec2 a(A.x, A.y), b(B.x, B.y);
             const float L = std::max(glm::distance(a, b), 0.1f);
             const glm::vec2 dir = (b - a) / L, side(-dir.y, dir.x);
-            const float hw = std::abs(B.w) * 1.15f + 0.8f;      // (out to the banks: beside it the steep surface stood bare; where there is no water there is no column)
+            const bool river = std::abs(B.w) > 7.0f;
+            // A RIVER'S FALL (2026-12-24, second round) is no one curtain: its lip wanders, rock stands in it, and part of it is a
+            // chute, which is the water's own surface. A sheet for each stretch that plunges, with water on it.
+            std::vector<glm::vec2> parts;      // (middle, half width)
+            if (river) {
+                const float R = std::abs(B.w) * 1.15f + 0.8f;
+                float from = 0.0f; bool in = false;
+                for (float q = -R; q <= R + 0.6f; q += 0.5f) {
+                    float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k) - 1, q, al, fl);
+                    const glm::vec2 p = a + dir * (al - 0.2f) + side * q;
+                    const bool plunge = q <= R && fl < 2.6f && world_ground_height(p.x, p.y, rt_.water_level, 9) < A.z - 0.12f;
+                    if (plunge && !in) { in = true; from = q; }
+                    if (!plunge && in) { in = false; if (q - from > 1.6f) parts.push_back({ 0.5f * (from + q - 0.5f), 0.5f * (q - 0.5f - from) }); }
+                }
+            } else parts.push_back({ 0.0f, std::abs(B.w) * 1.15f + 0.8f });
+            for (const glm::vec2& part : parts) {
+            const int NC = river ? std::clamp(int(part.y * 2.0f / 0.7f) + 2, 6, 40) : 40;      // (columns across)
+            const float mid = part.x, hw = part.y;      // (a brook's: out to the banks: beside it the steep surface stood bare; where there is no water there is no column)
             float ang = std::atan2(dir.y, dir.x) / 6.2831853f;
             ang -= std::floor(ang);
             const float tz = (low_step ? 4.0f : 3.0f) + 0.9f * ang;
-            Curtain C; C.mid = b; C.drop = drop; C.dir = dir;
+            Curtain C; C.mid = river ? a + dir * (0.5f * L) + side * mid : b; C.drop = drop; C.dir = dir;
             // each column: its lip (where the surface begins to drop) and its points
             struct Col { bool ok = false, interp = false; glm::vec3 lip{ 0.0f }; std::vector<glm::vec3> p; std::vector<float> t, v; };
-            std::vector<Col> col(NC);
-            std::vector<float> slip(NC, -1.0f);
-            auto lat_of = [&](int ci) { return (float(ci) / float(NC - 1) * 2.0f - 1.0f) * hw; };
+            std::vector<Col> col(static_cast<size_t>(NC));
+            std::vector<float> slip(static_cast<size_t>(NC), -1.0f);
+            auto lat_of = [&](int ci) { return mid + (float(ci) / float(NC - 1) * 2.0f - 1.0f) * hw; };
             // (the surface with its relief - the humps by the stones - as it is drawn: the sheet must lie over it)
             auto at_l = [&](float s, float lat) { const glm::vec2 p = a + dir * s + side * lat; float y = wc::stream_surface(p, rt_.water_level); if (y > -1e8f) y = std::max(y, water_surface_y(p.x, p.y)); return glm::vec3(p.x, y, p.y); };
             // 1. each column's lip: the last point at the pool's level above before the surface drops (gaps in the
@@ -459,11 +482,13 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
             for (int ci = 0; ci < NC; ++ci) {
                 Col& c = col[size_t(ci)];
                 bool any = false; glm::vec3 prev(0.0f);
-                for (float s = 0.2f * L; s < L + 2.5f; s += 0.05f) {
+                float s0 = 0.2f * L, s1 = L + 2.5f;
+                if (river) { float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k) - 1, lat_of(ci), al, fl); s0 = al - 1.5f; s1 = al + fl + 1.0f; }
+                for (float s = s0; s < s1; s += 0.05f) {
                     const glm::vec3 q = at_l(s, lat_of(ci));
                     if (q.y < -1e8f) continue;
-                    if (any && q.y < A.z - 0.05f) { slip[size_t(ci)] = s - 0.05f; c.lip = prev; c.ok = true; break; }
-                    if (q.y >= A.z - 0.05f) { any = true; prev = q; }
+                    if (any && q.y < A.z - (river ? 0.12f : 0.05f)) { slip[size_t(ci)] = s - 0.05f; c.lip = prev; c.ok = true; break; }
+                    if (q.y >= A.z - (river ? 0.12f : 0.05f)) { any = true; prev = q; }
                 }
             }
             // 2. a column without one between two with one (a stone on the lip): its lip between theirs - a hole in the
@@ -496,8 +521,9 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                 // Limit the lateral slope without bringing the launch back
                 // behind the ledge. Retain the natural bend of the crest.
                 for (int j = 0; j < NC; ++j)
-                    slip[i] = std::max(slip[i], launch[j] - 1.05f * dx * float(std::abs(i-j)));
+                    slip[i] = std::max(slip[i], launch[j] - (river ? 2.4f : 1.05f) * dx * float(std::abs(i-j)));
                 slip[i] = .5f * slip[i] + .5f * std::max({slip[i], launch[std::max(i-1,0)], launch[std::min(i+1,NC-1)]});
+                if (river) slip[i] += 0.30f;      // (clear of the water's own face behind it: the two crossed in rings)
                 const auto p = a + dir*slip[i] + side*lat_of(i);
                 col[i].lip = {p.x, A.z, p.y};
             }
@@ -543,7 +569,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                 for (int ci = 0; ci + 1 < NC; ++ci) {
                     const Col &c0 = col[size_t(ci)], &c1 = col[size_t(ci) + 1];
                     if (!c0.ok || !c1.ok) continue;
-                    const float l0 = (float(ci) / float(NC - 1) * 2.0f - 1.0f) * hw, l1 = (float(ci + 1) / float(NC - 1) * 2.0f - 1.0f) * hw;
+                    const float l0 = lat_of(ci), l1 = lat_of(ci + 1);
                     const float u0 = u_of(ci), u1 = u_of(ci + 1);
                     auto V = [&](const Col& c, int rr, float lat, float u) {
                         return Vertex{ c.p[size_t(rr)], glm::vec3(c.t[size_t(rr)], lat, tz), { u, c.v[size_t(rr)] } };
@@ -589,6 +615,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                 if (n > 0) C.lip /= float(n);
             }
             if (!C.v.empty()) cur.push_back(std::move(C));
+            }
         }
         log::infof("[spray] waterfall sheets: %zu", cur.size());
     }

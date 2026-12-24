@@ -775,6 +775,31 @@ seven falls in a gorge, under the station's road and into the bay.
 - **What grows**: no tree, bush, grass or flower in the water (`veg_stream.cpp`); reeds, lilies and bank plants by the
   old river's rule, a 70 m stretch at a time (`river_stream.cpp`); bare gravel by height over the water
   (`river_bank.glsl`, `rbank::river_stony`).
+- **Second round** (the owner: "further improvements: the banks, the water, the shader, the looks, the vegetation"). Before:
+  even weirs across the whole width, a lake's surface between them, straight banks.
+  - *Falls* (`fall_lip`, twin `wc_fall_lip`; `lip_at` for others): a course over 7 m half width gets a lip that runs slantwise
+    and wanders anywhere along its segment, part plunge, part chute. Bedrock stands in it (`river_rock`). The levels in
+    `home.streams` are uneven on purpose. The boil is measured from where the face lands (`river_foot`). The curtain mesh
+    (`water_spray.cpp`) is cut into the stretches that plunge. The noises go by the segment's place in its own course: the
+    road baker and the game number the points differently.
+  - *Banks*: coves and points of 12 m and 4 m (`bank_hw`); gravel islands in the wide reaches (`river_bar`), never nearer a
+    fall than two segments; `river_island` tells the plants and the driftwood.
+  - *Water* (`terrain_rm_main_water.glsl`, all under `wt_st.big`): 1.15 m/s (`kRiverPace`), slicks between ruffled patches,
+    rafts of froth for ~100 m below a fall, white licks over shoals, bottle green in the deep. Land met by the mirror's ray
+    beyond the home tile is an object without a colour and was drawn as pale stone: now turf or dark rock by its slope.
+  - *The falls' "ugly lines"* (the owner): rings like wood grain over every sheer face. The search for the stream's surface
+    (`terrain_rm_main_hit.glsl`) halved its interval 10 times; a flat ray's interval is 50 m and more, so on a sheer face the
+    hit was over the 8 cm allowed and every other band was thrown away. Now down to 3 mm (18 at most).
+  - *White water* (`wrope`, from a slope of 1 in 12): ropes in four sizes carried by the parcel's own fall, each lit on its
+    crest and dark beside it (`wt_rope_sh`); it alone says how white the face is. The curtain (`fx_ribbon.frag` kind 14) is
+    shaded the same way, frays at its sides and comes apart in rags below.
+  - *The falls' rock*: the carved ground is only a core, 0.62 of a crag; `wc::river_crags` gives the crags' full size and
+    `place_river_falls` stands ONE formation of the kit over each (the one whose shape comes nearest), and more along the ledge
+    into both banks. Cliff walls (`rock_cliffs.cpp`) keep out of a river's water.
+  - *Cut banks*: `cut_bank.h`'s eroded banks with their roots stand on the outside of its bends (`BankKind::big`, a try every
+    7 m, 56 at most), whole fallen trunks lie in the water below them.
+  - *Growth*: willow scrub in thickets at the edge (`veg_stream.cpp`), alders and aspens within 14 m of the water, reeds and
+    ferns on the islands (`river_stream.cpp`). *Stones and wood*: `rock_formations.cpp place_river_falls`.
 - **Limits**: 1024 points, 128 boxes of 8 segments in the scene block. The surface's current is slow (0.75 m/s) but for the
   falls. Tests: `[station_river]`. Views: `VIBE_TEST_VIEWS` with `S4` (the river), `S5`, `S6` (the arms).
 

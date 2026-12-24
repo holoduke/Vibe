@@ -119,7 +119,18 @@ At at(const Course& c, glm::vec2 wp);
 float wet_reach(const At& A);
 // The current's speed (m/s) at A, as the water shader draws it (water_course.glsl / the stream's
 // block in terrain_rm_main_water.glsl).
+// The lip of the fall that segment k ends in, `lat` m across: where its face begins (a, m along the segment) and how long it is (fl).
+void lip_at(const Course& c, int k, float lat, float& a, float& fl);
+constexpr float kRiverPace = 1.15f;      // m/s: a RIVER's current on the level (a brook's 0.75; terrain_rm_main_water.glsl, the same)
 float flow_speed(const At& A);
+// Whether wp lies on one of a river's gravel islands, `over` metres or more over the water.
+bool river_island(const Course& c, glm::vec2 wp, float over);
+// Whether wp lies on the bedrock that stands in a river's falls (nothing grows there but moss).
+bool river_bedrock(const Course& c, glm::vec2 wp);
+// The humps of bedrock across the fall segment k ends in (none: 0): middle, the way the water runs, half width, half length,
+// their tops' height. rock_formations.cpp builds them up of blocks.
+struct Crag { glm::vec2 p{0.0f}, d{1.0f, 0.0f}; float rx = 0.0f, ra = 0.0f, top = 0.0f; };
+int river_crags(const Course& c, int k, Crag out[4]);
 
 // The ground height h at wp with the course's channel cut into it (h itself away from it).
 float carve(const Course& c, float h, glm::vec2 wp);

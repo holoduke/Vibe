@@ -37,6 +37,8 @@ float n1(float x) {
     const float u = f * f * (3.0f - 2.0f * f);
     return h(i) + (h(i + 1) - h(i)) * u;
 }
+// The hash at a whole number (wc_h1).
+static float h1(int i) { return n1(float(i)); }
 
 // The course holding point k (water_course.glsl wc_stream_at keeps the same ranges: scene.stream_crange).
 Run run_of(const Course& c, int k) {
@@ -70,6 +72,32 @@ float fall_x(const Course& c, const Run& R, int k, glm::vec2 wp, float u, float 
     return std::clamp(L + glm::dot(wp - P1, bis) / (std::max)(glm::dot(bis, da), 0.5f), 0.0f, L);
 }
 
+// A FALL'S LIP across the width (water_course.glsl wc_fall_lip, keep in step): where the face begins (a, m along the segment)
+// and how long it is (fl). j: the segment counted from its own course's first point.
+// A RIVER'S (hw over 7 m, 2026-12-24 second round; the owner: "the banks, the water, the looks"): fifty metres of water do not
+// go over one even weir. The lip runs slantwise across the river and wanders by several metres, set back in the middle; parts
+// of it plunge, others run down a chute several metres long; and bedrock stands in it (river_rock).
+static void fall_lip(int j, float lat, float hw, float drop, float L, float& a, float& fl) {
+    const float x = std::clamp(lat / (std::max)(hw, 0.5f), -1.0f, 1.0f), kj = float(j);
+    if (hw > 7.0f) {
+        const float chute = sstep(0.46f, 0.70f, n1(lat * 0.13f + kj * 9.1f));
+        fl = glm::mix(std::clamp(0.30f * drop, 0.6f, 1.2f) * glm::mix(0.75f, 1.3f, n1(lat * 0.9f + kj * 5.3f)), (std::min)(0.34f * L, 1.0f + 2.2f * drop), chute);
+        const float diag = 2.0f * n1(kj * 3.77f + 0.5f) - 1.0f;
+        a = L * (0.46f + 0.20f * diag * x - 0.10f * (1.0f - x * x) + 0.26f * (n1(lat * 0.15f + kj * 3.17f) - 0.5f)) + 2.2f * (n1(lat * 0.55f + kj * 7.1f) - 0.5f);
+        a = std::clamp(a, 0.5f, (std::max)(L - fl - 1.0f, 0.5f));
+        return;
+    }
+    fl = (std::min)(drop > 1.2f ? std::clamp(0.35f * drop, 0.6f, 1.3f) : std::clamp(drop * 0.5f, 0.4f, 2.0f), 0.6f * L);
+    fl *= glm::mix(0.75f, 1.3f, n1(lat * 1.4f + kj * 5.3f));
+    fl = (std::min)(fl, 0.6f * L);
+    const float shift = 1.3f * (n1(lat * 0.6f + kj * 3.17f) - 0.5f) * 2.0f + 0.45f * (n1(lat * 1.9f + kj * 7.1f) - 0.5f) * 2.0f;
+    const float hs = (std::min)(0.25f * L, 0.5f + 0.3f * drop) * (1.0f - x * x);
+    a = std::clamp(L - fl - 0.9f + shift - hs, 0.5f, (std::max)(L - fl - 0.02f, 0.5f));
+}
+// The index a fall's noises go by: a brook's points as they lie in the scene block (as ever), a river's from its own first
+// point - the road builder (rivers()) and the game (all the streams) must cut the same ground.
+static int lip_index(const Run& R, int k) { return R.big() ? k - R.first : k; }
+
 float seg_surface(const Course& c, const Run& R, int k, float u, float L, float lat, float& slope, const glm::vec2* wp = nullptr, float* calm = nullptr) {
     const float s0 = c.pts[size_t(k)].z, s1 = c.pts[size_t(k) + 1].z, drop = s0 - s1;
     if (c.pts[size_t(k) + 1].w < 0.0f && drop > 0.05f) {
@@ -77,18 +105,14 @@ float seg_surface(const Course& c, const Run& R, int k, float u, float L, float 
         //  2026-11-28: its lip set back in the middle - a horseshoe -, wandering at two sizes, the
         //  water arcing out further in some tongues; the face easing into the pool. water_course.glsl
         //  wc_fall_lip / wc_fall_shape, keep in step)
-        float fl = (std::min)(drop > 1.2f ? std::clamp(0.35f * drop, 0.6f, 1.3f) : std::clamp(drop * 0.5f, 0.4f, 2.0f), 0.6f * L);
-        fl *= glm::mix(0.75f, 1.3f, n1(lat * 1.4f + float(k) * 5.3f));
-        fl = (std::min)(fl, 0.6f * L);
-        const float shift = 1.3f * (n1(lat * 0.6f + float(k) * 3.17f) - 0.5f) * 2.0f + 0.45f * (n1(lat * 1.9f + float(k) * 7.1f) - 0.5f) * 2.0f;
-        const float x = std::clamp(lat / (std::max)(std::abs(c.pts[size_t(k) + 1].w), 0.5f), -1.0f, 1.0f);
-        const float hs = (std::min)(0.25f * L, 0.5f + 0.3f * drop) * (1.0f - x * x);
-        const float a = std::clamp(L - fl - 0.9f + shift - hs, 0.5f, (std::max)(L - fl - 0.02f, 0.5f));
+        float a = 0.0f, fl = 0.0f;
+        fall_lip(lip_index(R, k), lat, std::abs(c.pts[size_t(k) + 1].w), drop, L, a, fl);
         const float fx = wp ? fall_x(c, R, k, *wp, u, L) : u * L;
         const float t = std::clamp((fx - a) / fl, 0.0f, 1.0f);
         if (calm) *calm = fx < a ? sstep(0.05f, 1.1f, a - fx) : sstep(0.0f, 0.9f, fx - a - fl);      // (water_course.glsl wc_lip_calm)
         if (drop > 1.2f) {
             slope = drop * (3.2f * t - 1.8f * t * t) / fl;
+            if (R.big()) slope *= 1.0f - sstep(0.0f, 0.8f, fx - a - fl);      // (a river's face ends anywhere along its segment: the pool below it is level)
             return s0 - drop * t * t * (1.6f - 0.6f * t);
         }
         slope = drop * 6.0f * t * (1.0f - t) / fl;
@@ -261,6 +285,25 @@ At at(const Course& c, glm::vec2 wp) {
     return r;
 }
 
+// The boil below a RIVER's fall (water_course.glsl wc_river_foot): measured from where the face lands - its lip lies
+// anywhere along the segment - on into the next segment, dying over some 9 m.
+static float river_foot(const Course& c, const Run& R, int k, float u, float L, float lat, glm::vec2 wp) {
+    float best = 0.0f;
+    for (int j = 0; j < 2; ++j) {
+        const int f = k - j;
+        if (f < R.first || f >= R.last || c.pts[size_t(f) + 1].w >= 0.0f) continue;
+        const float drop = c.pts[size_t(f)].z - c.pts[size_t(f) + 1].z;
+        if (drop <= 0.05f) continue;
+        const float Lf = j == 0 ? L : glm::distance(glm::vec2(c.pts[size_t(f)]), glm::vec2(c.pts[size_t(f) + 1]));
+        float a = 0.0f, fl = 0.0f;
+        fall_lip(f - R.first, lat, std::abs(c.pts[size_t(f) + 1].w), drop, Lf, a, fl);
+        const float d = (j == 0 ? fall_x(c, R, f, wp, u, L) : Lf + u * L) - a - fl;
+        const float end = Lf - a - fl + (j == 0 ? 30.0f : L);
+        best = (std::max)(best, std::exp(-(std::max)(d, 0.0f) / 9.0f) * sstep(0.0f, 1.2f, d) * (std::min)(drop / 1.6f, 1.0f) * (1.0f - sstep(end - 8.0f, end, d)));
+    }
+    return best;
+}
+
 // The stream as segment bk alone sees it at wp (bu: wp's projection on it, best: the squared
 // distance; water_course.glsl wc_seg_at). at() takes the nearest segment.
 static At seg_at(const Course& c, const Run& R, glm::vec2 wp, int bk, float bu, float best) {
@@ -287,7 +330,8 @@ static At seg_at(const Course& c, const Run& R, glm::vec2 wp, int bk, float bu, 
     r.half_w = glm::mix(std::abs(c.pts[size_t(bk)].w), std::abs(c.pts[size_t(bk) + 1].w), bu);
     // (the boiling pool at a step's foot: the first metres of the segment after a step)
     // (fading out before its segment ends - the next has none: no line where it stopped; water_course.glsl the same)
-    if (bk > R.first && c.pts[size_t(bk)].w < 0.0f) r.foot = std::exp(-bu * L / 4.0f) * sstep(0.0f, 1.2f, bu * L) * (std::min)((c.pts[size_t(bk) - 1].z - c.pts[size_t(bk)].z) / 1.2f, 1.0f) * (1.0f - sstep((std::max)(L - 2.5f, 0.5f), L, bu * L));
+    r.foot = R.big() ? river_foot(c, R, bk, bu, L, r.lat, wp)
+                     : (bk > R.first && c.pts[size_t(bk)].w < 0.0f) ? std::exp(-bu * L / 4.0f) * sstep(0.0f, 1.2f, bu * L) * (std::min)((c.pts[size_t(bk) - 1].z - c.pts[size_t(bk)].z) / 1.2f, 1.0f) * (1.0f - sstep((std::max)(L - 2.5f, 0.5f), L, bu * L)) : 0.0f;
     r.depth = glm::mix(depth_pt(c, R, bk), depth_pt(c, R, bk + 1), bu);
     r.along = bcum + bu * L;
     r.dir = (b - a) / (std::max)(L, 1e-4f);
@@ -300,7 +344,10 @@ static At seg_at(const Course& c, const Run& R, glm::vec2 wp, int bk, float bu, 
 // of the width, each side its own way: no straight-walled trench).
 static float bank_hw(const At& A) {
     const float side = A.lat >= 0.0f ? 37.0f : 0.0f;
-    return A.half_w * (0.85f + 0.4f * n1((A.big ? A.sseg : A.seg) * 0.7f + side));
+    if (!A.big) return A.half_w * (0.85f + 0.4f * n1(A.seg * 0.7f + side));
+    // (a river's shore: its width breathes over 50 m, with coves and points of some 12 m and nicks of 4 m in it)
+    const float q = A.sseg - float(A.first), small = std::clamp(A.half_w / 20.0f, 0.35f, 1.0f);
+    return A.half_w * (0.85f + 0.4f * n1(q * 0.7f + side)) + small * (4.2f * (n1(q * 3.1f + 2.0f * side + 5.0f) - 0.5f) + 1.6f * (n1(q * 8.3f + side + 71.0f) - 0.5f));
 }
 // How far from the centre line the water can reach: the bank's foot, plus the bank (rising 0.55 a
 // metre from 0.65 x depth under the surface) up to the surface, plus a margin. Beyond it nothing
@@ -310,22 +357,107 @@ float wet_reach(const At& A) {
     return bank_hw(A) + 0.65f * A.depth / 0.55f + 0.35f;
 }
 
+// BEDROCK IN A RIVER'S FALLS (water_course.glsl wc_river_rock, keep in step): up to four humps of it across each, long the way
+// the water runs, their tops from a little under the upper water to a metre over it - the river goes down between them in
+// several threads. The ground's height there, -1e9 away from them.
+static float river_rock(const Course& c, const Run& R, glm::vec2 wp, float seg) {
+    float g = -1e9f;
+    const int k0 = int(seg);
+    for (int k = (std::max)(k0 - 1, R.first); k <= (std::min)(k0 + 1, R.last - 1); ++k) {
+        const glm::vec4 P0 = c.pts[size_t(k)], P1 = c.pts[size_t(k) + 1];
+        const float drop = P0.z - P1.z;
+        if (P1.w >= 0.0f || drop < 0.9f) continue;
+        const float L = (std::max)(glm::distance(glm::vec2(P0), glm::vec2(P1)), 1e-3f), hw = -P1.w;
+        const glm::vec2 d = (glm::vec2(P1) - glm::vec2(P0)) / L, e = wp - glm::vec2(P0);
+        const float al = glm::dot(e, d), ac = glm::dot(e, glm::vec2(-d.y, d.x));
+        const int j = k - R.first;
+        const float diag = 2.0f * n1(float(j) * 3.77f + 0.5f) - 1.0f;
+        for (int i = 0; i < 4; ++i) {
+            const int s = 5000 + j * 32 + i * 8;
+            if (h1(s) < 0.22f) continue;
+            const float x = ((float(i) + 0.5f) * 0.5f - 1.0f + 0.30f * (h1(s + 1) - 0.5f)) * 0.95f;
+            const float rx = hw * (0.09f + 0.13f * h1(s + 2)), ra = rx * (1.3f + 1.1f * h1(s + 3));
+            const float da = al - L * (0.46f + 0.20f * diag * x - 0.10f * (1.0f - x * x)) - 6.0f * (h1(s + 4) - 0.35f), dl = ac - x * hw;
+            // (the ground is only the core: rock_formations.cpp stands a crag of river_crags' full size over it)
+            const float q = glm::length(glm::vec2(da / ra, dl / rx)) / 0.62f + 0.30f * (n1(da * 0.9f + float(i) * 7.0f + 300.0f) + n1(dl * 1.1f + float(i) * 5.0f + 340.0f) - 1.0f);
+            if (q >= 1.2f) continue;
+            const float top = P0.z + (std::min)(drop, 3.0f) * (0.40f * h1(s + 5) - 0.12f), low = P1.z - 1.5f;
+            g = (std::max)(g, top - 0.35f * q - (top - low) * sstep(0.55f, 1.2f, q));
+        }
+    }
+    return g;
+}
+// GRAVEL ISLANDS (water_course.glsl wc_river_bar): in the wide quiet reaches a long low bar some 80 m by 12 every now and then,
+// off the middle, a boat's width of deep water on either side. How high the ground is over the water's surface there.
+static float river_bar(const Course& c, const At& A) {
+    const float s = A.sseg - float(A.first);
+    const int cell = int(std::floor(s / 7.0f)), id = 9000 + cell * 8;
+    if (cell < 1 || h1(id) < 0.42f) return -1e9f;
+    const float sc = float(cell) * 7.0f + 3.5f + 1.6f * (h1(id + 1) - 0.5f);
+    const int k0 = A.first + int(sc) - 2, k1 = k0 + 5;
+    if (k1 > A.last - 4) return -1e9f;
+    for (int k = k0; k <= k1; ++k) if (c.pts[size_t(k)].w < 19.0f) return -1e9f;      // (a narrow reach, or a fall ends there: < 0)
+    const float ds = (s - sc) / (0.9f + 0.5f * h1(id + 2));
+    if (std::abs(ds) > 1.6f) return -1e9f;
+    const float w = (4.2f + 3.2f * h1(id + 3)) * (1.0f - 0.30f * ds);      // (blunt upstream, drawn out below)
+    const float dl = (A.fy - 0.75f * A.half_w * (h1(id + 4) - 0.5f)) / w + 0.35f * (n1(s * 2.7f + 500.0f) - 0.5f);
+    const float q = ds * ds + dl * dl + 0.30f * (n1(s * 9.0f + 520.0f) - 0.5f);
+    const float top = 0.45f + 0.45f * h1(id + 5);
+    return top - (top + 1.3f) * q;
+}
+void lip_at(const Course& c, int k, float lat, float& a, float& fl) {
+    const glm::vec4 P0 = c.pts[size_t(k)], P1 = c.pts[size_t(k) + 1];
+    fall_lip(lip_index(run_of(c, k), k), lat, std::abs(P1.w), P0.z - P1.z, glm::distance(glm::vec2(P0), glm::vec2(P1)), a, fl);
+}
+int river_crags(const Course& c, int k, Crag out[4]) {      // (river_rock's own numbers)
+    const Run R = run_of(c, k);
+    if (!R.big() || k < R.first || k >= R.last) return 0;
+    const glm::vec4 P0 = c.pts[size_t(k)], P1 = c.pts[size_t(k) + 1];
+    const float drop = P0.z - P1.z;
+    if (P1.w >= 0.0f || drop < 0.9f) return 0;
+    const float L = (std::max)(glm::distance(glm::vec2(P0), glm::vec2(P1)), 1e-3f), hw = -P1.w;
+    const glm::vec2 d = (glm::vec2(P1) - glm::vec2(P0)) / L, n(-d.y, d.x);
+    const int j = k - R.first;
+    const float diag = 2.0f * n1(float(j) * 3.77f + 0.5f) - 1.0f;
+    int m = 0;
+    for (int i = 0; i < 4; ++i) {
+        const int s = 5000 + j * 32 + i * 8;
+        if (h1(s) < 0.22f) continue;
+        const float x = ((float(i) + 0.5f) * 0.5f - 1.0f + 0.30f * (h1(s + 1) - 0.5f)) * 0.95f;
+        Crag& C = out[m++];
+        C.d = d;
+        C.rx = hw * (0.09f + 0.13f * h1(s + 2)); C.ra = C.rx * (1.3f + 1.1f * h1(s + 3));
+        C.p = glm::vec2(P0) + d * (L * (0.46f + 0.20f * diag * x - 0.10f * (1.0f - x * x)) + 6.0f * (h1(s + 4) - 0.35f)) + n * (x * hw);
+        C.top = P0.z + (std::min)(drop, 3.0f) * (0.40f * h1(s + 5) - 0.12f);
+    }
+    return m;
+}
+bool river_bedrock(const Course& c, glm::vec2 wp) {
+    const At A = at(c, wp);
+    return A.on && A.big && A.dist < 1.3f * A.half_w + 4.0f && river_rock(c, run_of(c, A.first), wp, A.seg) > A.surf - 0.3f;
+}
+bool river_island(const Course& c, glm::vec2 wp, float over) {
+    const At A = at(c, wp);
+    if (!A.on || !A.big || A.dist > A.half_w * 0.9f) return false;
+    return river_bar(c, A) > over;
+}
+
 // A RIVER'S CROSS-SECTION (2026-12-24, `river` in home.streams; water_course.glsl wc_river_carve: keep in step). A brook's
 // trapezoid is wrong for fifty metres of water: here the bed is a bowl whose deepest part lies toward the OUTSIDE of a
 // bend, under a cut bank 1.8 m high; the inside runs out of the water as a gravel bar; on the straights a low bank. Beyond
 // it the valley's side climbs gently, then steeply from 26 m out: a flat country keeps its own ground, a hill in the way
 // is cut as a gorge. Where the land lies under the water a broad natural levee holds it, 1 in 10 down into the land.
-static float river_carve(const Course& c, const At& A, float h) {
+static float river_carve(const Course& c, const At& A, float h, glm::vec2 wp) {
     const float W = wet_reach(A) - 0.35f;                                  // (the waterline)
     const float in = std::clamp(A.bend * (A.lat >= 0.0f ? 1.0f : -1.0f), -1.0f, 1.0f) * sstep(0.0f, 6.0f, std::abs(A.lat));
     const float ins = (std::max)(in, 0.0f), out = (std::max)(-in, 0.0f);
     const float x = (std::min)(A.dist / W, 1.0f), e = (std::max)(A.dist - W, 0.0f);
     float cap = A.surf - A.depth * (1.0f - std::pow(x, 2.6f - 1.4f * ins + 3.0f * out));
-    const float lip = 0.5f + 1.3f * out - 0.42f * ins;
     // (the valley's side goes by the RAMP, not by the water: it stepped down with every fall, a seam of blocks up the gorge's
     //  wall at each. And it is no planed cutting: spurs and gullies some 15 - 40 m apart, each side its own)
-    const float up = (std::max)(A.ramp - A.surf, 0.0f) * sstep(2.0f, 16.0f, e), sd = A.lat >= 0.0f ? 211.0f : 97.0f;
-    const float spur = 0.6f * n1(A.sseg * 0.9f + sd) + 0.4f * n1(A.sseg * 2.3f + sd + 40.0f);
+    const float up = (std::max)(A.ramp - A.surf, 0.0f) * sstep(2.0f, 16.0f, e), sd = A.lat >= 0.0f ? 211.0f : 97.0f, q = A.sseg - float(A.first);
+    const float spur = 0.6f * n1(q * 0.9f + sd) + 0.4f * n1(q * 2.3f + sd + 40.0f);
+    const float lip = (0.5f + 1.3f * out - 0.42f * ins) * (0.65f + 0.7f * n1(q * 4.1f + sd + 9.0f));      // (the bank's edge: high here, slumped there)
     cap += lip * (1.0f - std::exp(-1.2f * e)) + 0.05f * e + 0.23f * (std::max)(e - 9.0f * ins, 0.0f) + 0.22f * (std::max)(e - 14.0f, 0.0f) + A.open * (0.65f + 0.6f * spur) * (std::max)(e - 40.0f + 26.0f * spur, 0.0f) + up;
     const float lo = (std::min)(cap, h), kr = std::clamp(2.0f * (lo - A.surf), 0.0f, 5.0f);
     float r = lo;
@@ -335,6 +467,8 @@ static float river_carve(const Course& c, const At& A, float h) {
     }
     const float k = sstep(1.2f, 3.4f, A.surf - c.pts[size_t(A.last)].z);      // (no levee across the mouth, or across an arm's join: it sinks away over the last metres of fall - no spit out into the bay)
     r = (std::max)(r, (std::min)(cap, A.surf + up + 0.6f - 0.10f * (std::max)(e - 10.0f, 0.0f)) - 3.0f * (1.0f - k));
+    if (A.dist < 1.3f * A.half_w + 4.0f) r = (std::max)(r, river_rock(c, run_of(c, A.first), wp, A.seg));
+    if (A.dist < W) r = (std::max)(r, A.surf + river_bar(c, A));
     return glm::mix(r, h, sstep(A.reach - 25.0f, A.reach, A.dist));
 }
 
@@ -375,7 +509,7 @@ static float reach_fade(float dist) { return sstep(kBoxPad - 6.0f, kBoxPad, dist
 float carve(const Course& c, float h, glm::vec2 wp) {
     const At A = at(c, wp);
     if (!A.on) return h;
-    if (A.big) return river_carve(c, A, h);
+    if (A.big) return river_carve(c, A, h, wp);
     const float hw = bank_hw(A);
     const float e = (std::max)(A.dist - hw, 0.0f);
     const float bed = A.surf - A.depth * (1.0f - 0.35f * sstep(0.5f, 1.0f, A.dist / (std::max)(hw, 0.1f)));
@@ -765,7 +899,7 @@ float stream_surface(glm::vec2 wp, float wl) {
 float flow_speed(const At& A) {
     const float sl = A.drop > 0.01f ? A.slope : A.sslope;
     const float sn = sl / std::sqrt(1.0f + sl * sl);
-    return (std::min)(0.75f + 3.0f * sn, 4.5f) * (1.0f - 0.5f * sstep(0.4f, 1.0f, A.dist / (std::max)(A.half_w, 0.1f)));
+    return (std::min)((A.big ? kRiverPace : 0.75f) + 3.0f * sn, 4.5f) * (1.0f - 0.5f * sstep(0.4f, 1.0f, A.dist / (std::max)(A.half_w, 0.1f)));
 }
 
 glm::vec2 stream_flow(glm::vec2 wp, float wl) {

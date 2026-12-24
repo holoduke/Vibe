@@ -96,7 +96,18 @@ float wc_seg_sslope(int k, float u, ivec2 R) {
 // the middle (a horseshoe - the lip wears back fastest where most water goes over), wandering at two
 // sizes, and the water arcs out further in some tongues than in others (fl varies across). Kept
 // inside the segment: a + fl <= L, or the surface would jump at its end. water_course.cpp fall_lip.)
+// A RIVER's (hw over 7 m): slantwise across, wandering by metres, part plunge and part chute - water_course.cpp fall_lip, where
+// the reasons are; its noises go by the segment's place in its own course (kj).
 void wc_fall_lip(int k, float lat, float hw, float drop, float L, out float a, out float fl) {
+    if (hw > 7.0) {
+        float kj = float(k - wc_range(k).x), x = clamp(lat / hw, -1.0, 1.0);
+        float chute = smoothstep(0.46, 0.70, wc_n1(lat * 0.13 + kj * 9.1));
+        fl = mix(clamp(0.30 * drop, 0.6, 1.2) * mix(0.75, 1.3, wc_n1(lat * 0.9 + kj * 5.3)), min(0.34 * L, 1.0 + 2.2 * drop), chute);
+        float diag = 2.0 * wc_n1(kj * 3.77 + 0.5) - 1.0;
+        a = L * (0.46 + 0.20 * diag * x - 0.10 * (1.0 - x * x) + 0.26 * (wc_n1(lat * 0.15 + kj * 3.17) - 0.5)) + 2.2 * (wc_n1(lat * 0.55 + kj * 7.1) - 0.5);
+        a = clamp(a, 0.5, max(L - fl - 1.0, 0.5));
+        return;
+    }
     fl = min(drop > 1.2 ? clamp(0.35 * drop, 0.6, 1.3) : clamp(drop * 0.5, 0.4, 2.0), 0.6 * L);
     fl *= mix(0.75, 1.3, wc_n1(lat * 1.4 + float(k) * 5.3));
     fl = min(fl, 0.6 * L);
@@ -147,11 +158,33 @@ float wc_seg_surf(int k, float u, vec2 wp, out float relief) {
         wc_fall_lip(k, lat, abs(P1.w), drop, L, a, fl);
         float x = wc_fall_x(k, wp, u, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
         float y = P0.z - drop * wc_fall_shape(drop, t, ds);
+        if (abs(P1.w) > 7.0) ds *= 1.0 - smoothstep(0.0, 0.8, x - a - fl);      // (water_course.cpp seg_surface: a river's pool below its face is level)
         relief = (1.0 - smoothstep(0.3, 0.8, drop * ds / fl)) * wc_lip_calm(x, a, fl);
         return y;
     }
     return P0.z - drop * u;
 }
+
+// The boil below a river's fall, from where its face lands on into the next segment (water_course.cpp river_foot).
+float wc_river_foot(int k, float u, vec2 wp, ivec2 R) {
+    float best = 0.0;
+    vec2 A0 = scene.stream_pts[k].xy, ab = scene.stream_pts[k + 1].xy - A0;
+    float L = max(length(ab), 1e-3), lat = dot(wp - A0, vec2(-ab.y, ab.x)) / L;
+    for (int j = 0; j < 2; ++j) {
+        int f = k - j;
+        if (f < R.x || f >= R.y || scene.stream_pts[f + 1].w >= 0.0) continue;
+        float drop = scene.stream_pts[f].z - scene.stream_pts[f + 1].z;
+        if (drop <= 0.05) continue;
+        float Lf = j == 0 ? L : distance(scene.stream_pts[f].xy, scene.stream_pts[f + 1].xy);
+        float a, fl;
+        wc_fall_lip(f, lat, abs(scene.stream_pts[f + 1].w), drop, Lf, a, fl);
+        float d = (j == 0 ? wc_fall_x(f, wp, u, L, R) : Lf + u * L) - a - fl;
+        float end = Lf - a - fl + (j == 0 ? 30.0 : L);
+        best = max(best, exp(-max(d, 0.0) / 9.0) * smoothstep(0.0, 1.2, d) * min(drop / 1.6, 1.0) * (1.0 - smoothstep(end - 8.0, end, d)));
+    }
+    return best;
+}
+float wc_foot_at(int k, float u, vec2 wp, ivec2 R, bool big) { return big ? wc_river_foot(k, u, wp, R) : wc_seg_foot(k, u, R); }
 
 // How hard a river turns at point k (water_course.cpp bend_pt).
 float wc_bend_pt(int k, ivec2 R) {
@@ -235,6 +268,7 @@ WcAt wc_stream_at(vec2 wp) {
         wc_fall_lip(bk, r.lat, abs(P1.w), drop, L, a, fl);      // (a real fall drops nearly sheer: water_course.cpp)
         float x = wc_fall_x(bk, wp, bu, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
         r.surf = P0.z - drop * wc_fall_shape(drop, t, ds);
+        if (abs(P1.w) > 7.0) ds *= 1.0 - smoothstep(0.0, 0.8, x - a - fl);
         r.slope = drop * ds / fl;
         r.relief = (1.0 - smoothstep(0.3, 0.8, r.slope)) * wc_lip_calm(x, a, fl);
         r.drop = drop;
@@ -282,7 +316,7 @@ WcAt wc_stream_at(vec2 wp) {
 #endif
     // (the foot fades out before its segment ends: the next segment has none, and on a short one the
     //  churn, foam and cloud stopped in a straight line - the owner's hard border below the fall)
-    r.foot = wc_seg_foot(bk, bu, R);
+    r.foot = wc_foot_at(bk, bu, wp, R, r.big);
     r.sslope = wc_seg_sslope(bk, bu, R);
 #ifndef WC_NO_REACH
     // (2026-11-28, the owner: "still a visible seam where the white foam stops". The surface was
@@ -292,9 +326,9 @@ WcAt wc_stream_at(vec2 wp) {
     if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2) {
         float w2 = 1.0 - smoothstep(0.0, wide, bkey2 - bkey), w3 = 0.0, f3 = 0.0, sl3 = 0.0;
         ivec2 R2 = wc_range(bk2);
-        if (bk3 >= 0 && bkey3 - bkey < 1.2) { ivec2 R3 = wc_range(bk3); w3 = 1.0 - smoothstep(0.0, wide, bkey3 - bkey); f3 = wc_seg_foot(bk3, bu3, R3); sl3 = wc_seg_sslope(bk3, bu3, R3); }
+        if (bk3 >= 0 && bkey3 - bkey < 1.2) { ivec2 R3 = wc_range(bk3); w3 = 1.0 - smoothstep(0.0, wide, bkey3 - bkey); f3 = wc_foot_at(bk3, bu3, wp, R3, r.big); sl3 = wc_seg_sslope(bk3, bu3, R3); }
         float ws = 1.0 / (1.0 + w2 + w3);
-        r.foot = (r.foot + w2 * wc_seg_foot(bk2, bu2, R2) + w3 * f3) * ws;
+        r.foot = (r.foot + w2 * wc_foot_at(bk2, bu2, wp, R2, r.big) + w3 * f3) * ws;
         r.sslope = (r.sslope + w2 * wc_seg_sslope(bk2, bu2, R2) + w3 * sl3) * ws;
     }
 #endif
@@ -362,19 +396,72 @@ int wc_near_mouth(vec2 p, float r) {
 
 // The channel's half width at the bed on this side (water_course.cpp bank_hw), and how far the
 // water can reach (wet_reach: the bank's foot + the bank up to the surface + a margin).
-float wc_bank_hw(WcAt A) { return A.hw * (0.85 + 0.4 * wc_n1((A.big ? A.sseg : A.seg) * 0.7 + (A.lat >= 0.0 ? 37.0 : 0.0))); }
+float wc_bank_hw(WcAt A) {
+    float side = A.lat >= 0.0 ? 37.0 : 0.0;
+    if (!A.big) return A.hw * (0.85 + 0.4 * wc_n1(A.seg * 0.7 + side));
+    float q = A.sseg - float(A.rng.x), small = clamp(A.hw / 20.0, 0.35, 1.0);      // (a river's coves and points)
+    return A.hw * (0.85 + 0.4 * wc_n1(q * 0.7 + side)) + small * (4.2 * (wc_n1(q * 3.1 + 2.0 * side + 5.0) - 0.5) + 1.6 * (wc_n1(q * 8.3 + side + 71.0) - 0.5));
+}
 float wc_wet_reach(WcAt A) { return wc_bank_hw(A) + 0.65 * A.depth / 0.55 + 0.35; }
 
+// Bedrock in a river's falls: the ground's height, -1e9 away from it (water_course.cpp river_rock - keep in step).
+float wc_river_rock(vec2 wp, float seg, ivec2 R) {
+    float g = -1e9;
+    int k0 = int(seg);
+    for (int k = max(k0 - 1, R.x); k <= min(k0 + 1, R.y - 1); ++k) {
+        vec4 P0 = scene.stream_pts[k], P1 = scene.stream_pts[k + 1];
+        float drop = P0.z - P1.z;
+        if (P1.w >= 0.0 || drop < 0.9) continue;
+        float L = max(distance(P0.xy, P1.xy), 1e-3), hw = -P1.w;
+        vec2 d = (P1.xy - P0.xy) / L, e = wp - P0.xy;
+        float al = dot(e, d), ac = dot(e, vec2(-d.y, d.x));
+        int j = k - R.x;
+        float diag = 2.0 * wc_n1(float(j) * 3.77 + 0.5) - 1.0;
+        for (int i = 0; i < 4; ++i) {
+            int s = 5000 + j * 32 + i * 8;
+            if (wc_h1(s) < 0.22) continue;
+            float x = ((float(i) + 0.5) * 0.5 - 1.0 + 0.30 * (wc_h1(s + 1) - 0.5)) * 0.95;
+            float dl = ac - x * hw;
+            if (abs(dl) > 0.33 * hw) continue;      // (past the widest there is)
+            float rx = hw * (0.09 + 0.13 * wc_h1(s + 2)), ra = rx * (1.3 + 1.1 * wc_h1(s + 3));
+            float da = al - L * (0.46 + 0.20 * diag * x - 0.10 * (1.0 - x * x)) - 6.0 * (wc_h1(s + 4) - 0.35);
+            float q = length(vec2(da / ra, dl / rx)) / 0.62 + 0.30 * (wc_n1(da * 0.9 + float(i) * 7.0 + 300.0) + wc_n1(dl * 1.1 + float(i) * 5.0 + 340.0) - 1.0);
+            if (q >= 1.2) continue;
+            float top = P0.z + min(drop, 3.0) * (0.40 * wc_h1(s + 5) - 0.12), low = P1.z - 1.5;
+            g = max(g, top - 0.35 * q - (top - low) * smoothstep(0.55, 1.2, q));
+        }
+    }
+    return g;
+}
+// A gravel island: how high the ground stands over the water there (water_course.cpp river_bar - keep in step).
+float wc_river_bar(WcAt A) {
+    float s = A.sseg - float(A.rng.x);
+    int cell = int(floor(s / 7.0)), id = 9000 + cell * 8;
+    if (cell < 1 || wc_h1(id) < 0.42) return -1e9;
+    float sc = float(cell) * 7.0 + 3.5 + 1.6 * (wc_h1(id + 1) - 0.5);
+    float ds = (s - sc) / (0.9 + 0.5 * wc_h1(id + 2));
+    if (abs(ds) > 1.6) return -1e9;
+    int k0 = A.rng.x + int(sc) - 2, k1 = k0 + 5;
+    if (k1 > A.rng.y - 4) return -1e9;
+    for (int k = k0; k <= k1; ++k) if (scene.stream_pts[k].w < 19.0) return -1e9;
+    float w = (4.2 + 3.2 * wc_h1(id + 3)) * (1.0 - 0.30 * ds);
+    float dl = (A.fy - 0.75 * A.hw * (wc_h1(id + 4) - 0.5)) / w + 0.35 * (wc_n1(s * 2.7 + 500.0) - 0.5);
+    float q = ds * ds + dl * dl + 0.30 * (wc_n1(s * 9.0 + 520.0) - 0.5);
+    float top = 0.45 + 0.45 * wc_h1(id + 5);
+    return top - (top + 1.3) * q;
+}
+
 // A river's cross-section (water_course.cpp river_carve: the reasons are there - keep in step).
-float wc_river_carve(WcAt A, float h) {
+float wc_river_carve(WcAt A, float h, vec2 wp) {
     float W = wc_wet_reach(A) - 0.35;
     float inn = clamp(A.bend * (A.lat >= 0.0 ? 1.0 : -1.0), -1.0, 1.0) * smoothstep(0.0, 6.0, abs(A.lat));
     float ins = max(inn, 0.0), outs = max(-inn, 0.0);
     float x = min(A.dist / W, 1.0), e = max(A.dist - W, 0.0);
     float cap = A.surf - A.depth * (1.0 - pow(x, 2.6 - 1.4 * ins + 3.0 * outs));
-    float lip = 0.5 + 1.3 * outs - 0.42 * ins;
     float up = max(A.ramp - A.surf, 0.0) * smoothstep(2.0, 16.0, e), sd = A.lat >= 0.0 ? 211.0 : 97.0;
-    float spur = 0.6 * wc_n1(A.sseg * 0.9 + sd) + 0.4 * wc_n1(A.sseg * 2.3 + sd + 40.0);
+    float q = A.sseg - float(A.rng.x);
+    float spur = 0.6 * wc_n1(q * 0.9 + sd) + 0.4 * wc_n1(q * 2.3 + sd + 40.0);
+    float lip = (0.5 + 1.3 * outs - 0.42 * ins) * (0.65 + 0.7 * wc_n1(q * 4.1 + sd + 9.0));
     cap += lip * (1.0 - exp(-1.2 * e)) + 0.05 * e + 0.23 * max(e - 9.0 * ins, 0.0) + 0.22 * max(e - 14.0, 0.0) + A.open * (0.65 + 0.6 * spur) * max(e - 40.0 + 26.0 * spur, 0.0) + up;
     float r = min(cap, h), kr = clamp(2.0 * (r - A.surf), 0.0, 5.0);
     if (kr >= 1e-4) {
@@ -383,6 +470,8 @@ float wc_river_carve(WcAt A, float h) {
     }
     float k = smoothstep(1.2, 3.4, A.surf - scene.stream_pts[A.rng.y].z);
     r = max(r, min(cap, A.surf + up + 0.6 - 0.10 * max(e - 10.0, 0.0)) - 3.0 * (1.0 - k));
+    if (A.dist < 1.3 * A.hw + 4.0) r = max(r, wc_river_rock(wp, A.seg, A.rng));
+    if (A.dist < W) r = max(r, A.surf + wc_river_bar(A));
     return mix(r, h, smoothstep(A.reach - 25.0, A.reach, A.dist));
 }
 
@@ -394,7 +483,7 @@ float wc_stream_carve(float h, vec2 wp) {
     if (scene.stream_info.x < 1.5) return h;
     WcAt A = wc_stream_at(wp);
     if (!A.on) return h;
-    if (A.big) return wc_river_carve(A, h);
+    if (A.big) return wc_river_carve(A, h, wp);
     float hw = wc_bank_hw(A);
     float e = max(A.dist - hw, 0.0);
     float bed = A.surf - A.depth * (1.0 - 0.35 * smoothstep(0.5, 1.0, A.dist / max(hw, 0.1)));

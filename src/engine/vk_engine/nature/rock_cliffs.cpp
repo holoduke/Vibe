@@ -34,6 +34,7 @@
 // to stable slots until the camera is beyond their release distance.
 // The engine draws, traces and collides with the slots as with the fixed list.
 #include "engine/vk_engine/rock_formations.h"
+#include "engine/water_course.h"
 #include "engine/jobs.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/rock_sandstone.h"
@@ -258,6 +259,11 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
     }
     const glm::vec3 mid = glm::vec3(M * glm::vec4(0.0f, 0.5f * S.H, -0.5f * S.H * kLeanTan, 1.0f));
     if (env.ground(mid.x, mid.z) < water_at(env, mid.x, mid.z) + 0.3f) { ++t_why[5]; return false; }
+    // (nor in a river's falls: its sheer face is water - slabs stuck out through the curtain. 2026-12-24)
+    if (const wc::Course& st = wc::stream(env.water); !st.pts.empty()) {
+        const wc::At A = wc::at(st, glm::vec2(mid.x, mid.z));
+        if (A.on && A.big && A.dist < wc::wet_reach(A) + 0.35f * S.W * scale) { ++t_why[5]; return false; }
+    }
     const float r = 0.45f * S.W * scale;
     if (env.blocked && env.blocked(mid.x, mid.z, r)) { ++t_why[6]; return false; }
     for (const Inst& o : instances()) {

@@ -434,7 +434,13 @@ int fall_mist_fill(glm::vec4* pos8, glm::vec4* str2, glm::vec3 eye, float water_
         if (B.w >= 0.0f || drop < 1.0f) continue;
         const float d = glm::distance(glm::vec2(B.x, B.y), glm::vec2(eye.x, eye.z));
         if (d > 450.0f) continue;
-        fs.push_back({ glm::vec4(B.x, B.z, B.y, std::abs(B.w)), glm::clamp(0.5f + 0.5f * drop, 1.0f, 3.0f), d });
+        glm::vec2 at(B);
+        if (std::abs(B.w) > 7.0f) {      // (a river's fall lands somewhere along its segment, not at its end: water_course.cpp fall_lip)
+            const glm::vec2 a(st.pts[k - 1]);
+            float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k) - 1, 0.0f, al, fl);
+            at = a + glm::normalize(at - a) * (al + fl);
+        }
+        fs.push_back({ glm::vec4(at.x, B.z, at.y, std::abs(B.w)), glm::clamp(0.5f + 0.5f * drop, 1.0f, 3.0f), d });
     }
     std::sort(fs.begin(), fs.end(), [](const F& a, const F& b) { return a.d < b.d; });
     const int n = int(std::min<size_t>(fs.size(), 8));

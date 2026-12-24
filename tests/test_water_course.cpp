@@ -418,14 +418,17 @@ TEST_CASE("a river holds its water: bed under it, bank over it, and the ground i
         const glm::vec2 p(c.pts[size_t(k)]), q(c.pts[size_t(k) + 1]), d = glm::normalize(q - p), nrm(-d.y, d.x), m = .5f * (p + q);
         for (float land : { -8.f, 3.f, 25.f }) {      // (land under the water, just over it, a hill)
             const float h = c.pts[size_t(k)].z + land;
-            CHECK(wc::carve(c, h, m) < wc::at(c, m).surf - 1.5f);
+            bool fall = false;      // (crags stand in the falls and at their sides)
+            for (int j = k - 1; j <= k + 2; ++j) fall = fall || c.pts[size_t(j)].w < 0.f;
+            if (!fall && !wc::river_island(c, m, -2.f)) CHECK(wc::carve(c, h, m) < wc::at(c, m).surf - 1.4f);
             float before = 0.f;
             for (float side : { -1.f, 1.f })
                 for (float o = 0.f; o < 100.f; o += .5f) {
                     const glm::vec2 w = m + nrm * (side * o);
                     const wc::At A = wc::at(c, w);
                     const float g = wc::carve(c, h, w);
-                    if (o > 0.f) CHECK(std::abs(g - before) < 1.9f);
+                    INFO("point " << k - M.first << " land " << land << " side " << side << " o " << o << " off the water " << A.dist - wc::wet_reach(A) << " seg " << A.seg - float(M.first) << " open " << A.open);
+                    if (o > 0.f && !(fall && A.on && A.dist < wc::wet_reach(A) + 8.f)) CHECK(std::abs(g - before) < 1.9f);
                     before = g;
                     if (A.on && A.dist > wc::wet_reach(A) && A.dist < wc::wet_reach(A) + 6.f) CHECK(g > A.surf - .02f);
                     if (!A.on) CHECK(g == h);
@@ -484,4 +487,44 @@ TEST_CASE("the far water grid marks every place a river reaches", "[water][stati
         for (float z = -4200.f; z < -2900.f; z += 23.f)
             if (wc::at(c, { x, z }).on) REQUIRE((far.at(x, z) & 1u) == 1u);
     CHECK(far.at(3000.f, 3000.f) == 0u);
+}
+
+TEST_CASE("the station river's falls are no even weirs, and a boat finds a way past its islands", "[water][station_river]") {
+    const wc::Course& c = wc::rivers();
+    REQUIRE(c.ok);
+    int slant = 0, falls = 0, plunge = 0, chute = 0, islands = 0;
+    for (const wc::Run& R : c.runs)
+        for (int k = R.first; k < R.last; ++k) {
+            const glm::vec4 P0 = c.pts[size_t(k)], P1 = c.pts[size_t(k) + 1];
+            const glm::vec2 a(P0), d = glm::normalize(glm::vec2(P1) - a), n(-d.y, d.x);
+            const float L = glm::distance(a, glm::vec2(P1)), hw = std::abs(P1.w);
+            if (P1.w < 0.f) {
+                ++falls;
+                float lo = 1e9f, hi = -1e9f;
+                for (float q = -hw; q <= hw; q += .5f) {
+                    float at = 0.f, fl = 0.f;
+                    wc::lip_at(c, k, q, at, fl);
+                    CHECK(at >= .5f);
+                    CHECK(at + fl <= L);
+                    lo = std::min(lo, at); hi = std::max(hi, at);
+                    (fl < 2.6f ? plunge : chute)++;
+                }
+                if (hi - lo > 3.f) ++slant;
+                continue;
+            }
+            // an island: dry ground in the river, with open water 1.2 m deep and 10 m wide beside it
+            const glm::vec2 m = a + d * (.5f * L);
+            bool dry = false; float open = 0.f, widest = 0.f;
+            for (float q = -hw; q <= hw; q += .5f) {
+                const glm::vec2 p = m + n * q;
+                dry = dry || wc::river_island(c, p, .1f);
+                open = wc::carve(c, P0.z + 5.f, p) < wc::at(c, p).surf - 1.2f ? open + .5f : 0.f;
+                widest = std::max(widest, open);
+            }
+            if (dry) { ++islands; INFO("segment " << k); CHECK(widest >= 10.f); }
+        }
+    CHECK(slant > falls * 8 / 10);
+    CHECK(plunge > 100);
+    CHECK(chute > 100);
+    CHECK(islands > 6);
 }

@@ -1128,9 +1128,172 @@ void place_stream_boulders(const Env& env) {
     log::infof("[rocks] stream boulders: %d placed of %d tried (%d under the surface), %zu small / %zu medium pieces", placed, tried, under, S.size(), M.size());
 }
 
+// THE STATION RIVER'S STONES AND WOOD (2026-12-24, second round; `river` courses of home.streams): blocks fallen out of the bedrock
+// lie along the face and in the boil of each of its falls, boulders along the foot of its banks, and what the floods brought
+// down is stranded on its gravel islands and the insides of its bends. VIBE_NO_STREAM_BOULDERS=1: none of the stones.
+void place_river_falls(const Env& env) {
+    const wc::Course& st = wc::stream(env.water);
+    std::vector<int> B, D;
+    for (const char* kind : { "boulder_m", "boulder_l" })
+        for (int k = 1; k <= 4; ++k)
+            if (const int i = find((kind + std::to_string(k)).c_str()); i >= 0) B.push_back(i);
+    for (const char* n : { "drift_log", "drift_limb", "drift_log", "drift_stick1", "drift_stick2" })
+        if (const int i = find(n); i >= 0) D.push_back(i);
+    std::vector<int> L4;
+    for (const char* nm : { "boulder_l1", "boulder_l2", "boulder_l3", "boulder_l4" }) if (const int i = find(nm); i >= 0) L4.push_back(i);
+    std::vector<int> F4 = L4;
+    for (const char* nm : { "buttress", "outcrop", "pile", "stack", "pillars" }) if (const int i = find(nm); i >= 0) F4.push_back(i);
+    for (const int p : F4) log::infof("[rocks] a fall's rock: %s, %.1f m across, %.1f m high", g_kit[size_t(p)].name.c_str(), double(2.0f * radius_of(g_kit[size_t(p)], 1.0f)), double(g_kit[size_t(p)].bmax.y));
+    int stones = 0, wood = 0, trunks = 0, crag = 0;
+    for (const wc::Run& R : st.runs) {
+        if (!R.big()) continue;
+        for (int k = R.first; k < R.last; ++k) {
+            const glm::vec4 P0 = st.pts[size_t(k)], P1 = st.pts[size_t(k) + 1];
+            const glm::vec2 a(P0), ab = glm::vec2(P1) - a;
+            const float L = glm::length(ab), hw = std::abs(P1.w), drop = P0.z - P1.z;
+            if (L < 1.0f || P1.z < env.water + 0.5f) continue;
+            const glm::vec2 d = ab / L, n(-d.y, d.x);
+            Rng r(hash_u(uint32_t(k - R.first), uint32_t(R.last - R.first), 0x57A7u));
+            auto put = [&](glm::vec2 c, float across, float out_of_water) {
+                if (B.empty()) return;
+                const int piece = B[size_t(r() * float(B.size())) % B.size()];
+                const Piece& P = g_kit[size_t(piece)];
+                const float sc = across / std::max(2.0f * radius_of(P, 1.0f), 0.05f), H = sc * P.bmax.y;
+                const wc::At A = wc::at(st, c);
+                if (!A.on) return;
+                const float bed = env.ground(c.x, c.y);
+                if (!try_add(env, piece, c, r.in(-3.14f, 3.14f), sc, 8, 0.12f * P.bmax.y, true, 1000.0f)) return;
+                Inst& in = g_inst.back();
+                // (its top where it is wanted, as long as a seventh of it stays in the ground under its middle)
+                const float want = std::max(A.surf, bed) + out_of_water * H, dz = std::clamp(want - in.hi.y, -0.45f * H, std::max(bed - 0.15f * H - in.pos.y, 0.0f));
+                in.pos.y += dz; in.lo.y += dz; in.hi.y += dz;
+                ++stones;
+            };
+            // THE FALL'S ROCK ITSELF (the carved ground alone is a smooth stump with its picture drawn out down its sides): blocks
+            // piled over each crag and up the walls on either hand, from the pool to the upper water. They overlap on purpose.
+            auto block = [&](glm::vec2 c, float hi, float across) {
+                if (L4.empty()) return;
+                const int piece = L4[size_t(r() * float(L4.size())) % L4.size()];
+                const float sc = across / std::max(2.0f * radius_of(g_kit[size_t(piece)], 1.0f), 0.05f);
+                if (!try_add(env, piece, c, r.in(-3.14f, 3.14f), sc, 8, 0.0f, false)) return;
+                Inst& in = g_inst.back();
+                const float dz = hi - in.hi.y;
+                in.pos.y += dz; in.lo.y += dz; in.hi.y += dz;
+                if (!clear_of_roads(in)) { g_inst.pop_back(); --g_why[8]; return; }
+                ++crag;
+            };
+            // ONE piece from lo to hi, `wide` across: of the kit's formations the one whose own shape comes nearest to it (round
+            // blocks one on another looked like a cairn somebody had piled).
+            auto fitted = [&](glm::vec2 c, float lo, float hi, float wide, float yaw) {
+                const float H = hi - lo;
+                int best = -1; float bs = 1e9f;
+                for (const int p : F4) {
+                    const Piece& P = g_kit[size_t(p)];
+                    const float sc = H / std::max(P.bmax.y, 0.1f), miss = std::abs(std::log(std::max(2.0f * radius_of(P, sc), 0.05f) / wide)) + 0.35f * r();
+                    if (miss < bs) { bs = miss; best = p; }
+                }
+                if (best < 0 || H < 0.5f) return;
+                const Piece& P = g_kit[size_t(best)];
+                const float sc = std::clamp(H / std::max(P.bmax.y, 0.1f), 0.9f * wide / (2.0f * radius_of(P, 1.0f)), 1.7f * wide / (2.0f * radius_of(P, 1.0f)));
+                if (!try_add(env, best, c, yaw, sc, 8, 0.0f, false)) return;
+                Inst& in = g_inst.back();
+                const float dz = hi - in.hi.y;
+                in.pos.y += dz; in.lo.y += dz; in.hi.y += dz;
+                if (!clear_of_roads(in)) { g_inst.pop_back(); --g_why[8]; return; }
+                ++crag;
+            };
+            if (P1.w < 0.0f && drop > 0.9f) {
+                wc::Crag C[4];
+                const int nc = wc::river_crags(st, k, C);
+                for (int i = 0; i < nc; ++i) {
+                    const glm::vec2 cn(-C[i].d.y, C[i].d.x);
+                    const float wide = std::clamp(2.2f * C[i].rx, 1.8f, 8.0f);
+                    fitted(C[i].p + C[i].d * (0.10f * C[i].ra), P1.z - 0.4f, C[i].top + 0.06f * wide, wide, yaw_of(C[i].d) + r.in(-0.35f, 0.35f));
+                    block(C[i].p - C[i].d * (0.45f * C[i].ra), C[i].top + r.in(0.02f, 0.10f) * wide, wide * r.in(0.75f, 1.0f));
+                    // (what has come off it, at one side of its foot)
+                    block(C[i].p + C[i].d * (0.95f * C[i].ra) + cn * (C[i].rx * r.in(-0.9f, 0.9f)), P1.z + r.in(0.25f, 0.7f), wide * r.in(0.35f, 0.55f));
+                }
+                for (const float side : { -1.0f, 1.0f }) {
+                    float al = 0.0f, fl = 0.0f; wc::lip_at(st, k, side * hw, al, fl);
+                    const float wide = std::clamp(1.15f * drop, 2.4f, 6.5f);
+                    // (the ledge the river falls over runs on into the bank on either hand: rock along its line, not a cut face of earth)
+                    for (int row = 1; row <= 3; ++row) {
+                        const glm::vec2 q = a + d * (al + 0.6f * fl + r.in(-0.15f, 0.15f) * wide);
+                        const wc::At E = wc::at(st, q + n * (side * hw));
+                        if (!E.on) continue;
+                        const glm::vec2 c = q + n * (side * (wc::wet_reach(E) + (float(row) * 0.72f + r.in(-0.1f, 0.1f)) * wide));
+                        const float hi = env.ground(c.x - 2.0f * d.x, c.y - 2.0f * d.y) + r.in(-0.1f, 0.35f), lo = env.ground(c.x + 0.6f * wide * d.x, c.y + 0.6f * wide * d.y) - 0.5f;
+                        if (hi - lo > 0.9f) fitted(c, lo, hi, wide * r.in(0.9f, 1.2f), yaw_of(d) + r.in(-0.35f, 0.35f));
+                    }
+                    for (float on = al - 0.35f * wide; on < al + fl + 0.6f * wide; on += r.in(0.60f, 0.80f) * wide) {
+                        const glm::vec2 q = a + d * on;
+                        const wc::At E = wc::at(st, q + n * (side * hw));
+                        if (!E.on) continue;
+                        const float down = std::clamp((on - al - fl) / (0.6f * wide), 0.0f, 1.0f);      // (the wall steps down below the fall)
+                        fitted(q + n * (side * (wc::wet_reach(E) + r.in(0.10f, 0.28f) * wide)), P1.z - 0.4f, glm::mix(P0.z + r.in(0.0f, 0.5f), P1.z + 0.5f * drop, down), wide * r.in(0.85f, 1.2f), yaw_of(-n * side) + r.in(-0.4f, 0.4f));
+                    }
+                }
+            }
+            if (P1.w < 0.0f && drop > 0.8f) {
+                const int many = int((4.0f + 1.4f * std::min(drop, 6.0f)) * std::clamp(hw / 14.0f, 0.6f, 1.4f));
+                for (int i = 0; i < many; ++i) {
+                    const float lat = r.in(-1.05f, 1.05f) * hw;
+                    float al = 0.0f, fl = 0.0f; wc::lip_at(st, k, lat, al, fl);
+                    const float on = r() < 0.3f ? r.in(-2.0f, 0.5f) : fl + r.in(0.8f, 9.0f);      // (a few on the lip, most below the face)
+                    put(a + d * (al + on) + n * lat, r.in(1.3f, 2.6f) + 1.6f * r() * std::min(drop / 5.0f, 1.0f), r.in(0.25f, 0.65f));
+                }
+            }
+            for (const float side : { -1.0f, 1.0f }) {
+                if (r() > 0.55f) continue;
+                const glm::vec2 c0 = a + d * r.in(0.0f, L);
+                const wc::At A = wc::at(st, c0 + n * side);
+                if (!A.on) continue;
+                put(c0 + n * (side * (wc::wet_reach(A) + r.in(-1.8f, 1.2f))), r.in(0.9f, 2.4f), r.in(0.35f, 0.7f));
+            }
+            // A TREE THE BANK LET GO: on the outside of a bend, where the river eats its bank, a whole trunk with its root wad lies
+            // half under along the edge (the kit's log is 3.2 m: here 6 to 9), its roots upstream as the current turns them.
+            if (const int trunk = find("drift_log"); trunk >= 0) {
+                const float luck = r(), on = r.in(0.15f, 0.85f), size = r.in(1.9f, 2.8f), turn = r.in(-0.5f, 0.5f), in_water = r.in(1.2f, 3.0f);
+                const wc::At M = wc::at(st, a + ab * on);
+                if (M.on && std::abs(M.bend) > 0.30f && luck < 0.45f && P1.w > 0.0f && P0.w > 0.0f) {
+                    const float side = M.bend > 0.0f ? -1.0f : 1.0f;
+                    const wc::At E = wc::at(st, a + ab * on + n * side);
+                    const glm::vec2 c = a + ab * on + n * (side * (wc::wet_reach(E) - 0.35f - in_water));
+                    if (E.on && env.ground(c.x, c.y) < E.surf - 0.25f && try_add(env, trunk, c, std::atan2(d.x, d.y) + 1.5708f + turn, size, 10, 0.0f, true, 1000.0f)) {
+                        Inst& in = g_inst.back();
+                        const float dz = E.surf + 0.10f * size - 0.5f * (in.lo.y + in.hi.y);      // (it floats at half its height, held by its roots)
+                        in.pos.y += dz; in.lo.y += dz; in.hi.y += dz;
+                        ++trunks;
+                    }
+                }
+            }
+            // the wood: on an island's back, or some way up the inside of a bend
+            for (int i = 0; i < 12 && !D.empty(); ++i) {
+                const glm::vec2 c = a + d * r.in(0.0f, L) + n * (r.in(-1.0f, 1.0f) * (hw + 7.0f));
+                const float turn = r.in(-0.7f, 0.7f), size = r.in(0.9f, 1.5f), luck = r();
+                const int piece = D[size_t(r() * float(D.size())) % D.size()];
+                const wc::At A = wc::at(st, c);
+                if (!A.on) continue;
+                const float e = A.dist - wc::wet_reach(A), in_bend = A.bend * (A.lat >= 0.0f ? 1.0f : -1.0f);
+                const bool island = wc::river_island(st, c, 0.12f);
+                if (!island && !(e > 0.0f && e < 5.0f && in_bend > 0.15f && luck < 0.7f)) continue;
+                const float g = env.ground(c.x, c.y);
+                if (g < A.surf + 0.08f || g > A.surf + 1.4f) continue;
+                if (try_add(env, piece, c, std::atan2(d.x, d.y) + 1.5708f + turn, size, 10, 0.0f, true, 1000.0f)) {
+                    Inst& in = g_inst.back();
+                    const float dz = g - 0.03f - in.pos.y;      // (it lies on the gravel, not in it)
+                    if (dz > 0.0f && dz < 0.5f) { in.pos.y += dz; in.lo.y += dz; in.hi.y += dz; }
+                    ++wood;
+                }
+            }
+        }
+    }
+    log::infof("[rocks] the level's rivers: %d blocks and boulders, %d pieces of driftwood, %d fallen trunks, %d blocks in the falls' own rock", stones, wood, trunks, crag);
+}
+
 // Sample the same dry/wet boundary as the gravel bars. Rank sites before
 // fitting so two neighbouring cuts cannot claim the same stretch of bank.
-enum class BankKind { river, stream, shore };
+enum class BankKind { river, stream, shore, big };      // (big: a `river` course of home.streams)
 struct BankSite {
     glm::vec2 p, up;
     float water, wear, half;
@@ -1160,9 +1323,10 @@ void bank_candidate(std::vector<BankSite>& sites, const Env& env, const wc::Cour
         auto pt = [&](int i) { return glm::vec2(streams.pts[size_t(i)]); };
         auto u = pt(l+1)-pt(l), v = pt(r+1)-pt(r);
         float span = std::max(2.f,.5f*glm::distance(pt(l),pt(r+1)));
-        float bend = 12.f*std::atan2(u.x*v.y-u.y*v.x,glm::dot(u,v))/span;
+        // (a river's own measure of its bend, water_course.cpp: it turns over hundreds of metres, to a brook's eye not at all)
+        float bend = a.big ? 1.4f*a.bend : 12.f*std::atan2(u.x*v.y-u.y*v.x,glm::dot(u,v))/span;
         wear = cutbank::erosion(bend,a.lat,wc::flow_speed(a),rise,exposure);
-        kind = BankKind::stream;
+        kind = a.big ? BankKind::big : BankKind::stream;
     } else if (world_river_channel(c.x,c.y,ch) && std::abs(ch.y) < ch.W+8.f) {
         if (ch.pool > .05f || std::abs(ch.y) < ch.W*.45f) return;
         wear = cutbank::erosion(ch.b,ch.y,ch.U*(1.f+.6f*std::abs(ch.b)),rise,exposure);
@@ -1180,10 +1344,10 @@ void bank_candidate(std::vector<BankSite>& sites, const Env& env, const wc::Cour
 void place_banks(std::vector<BankSite>& sites, const Env& env) {
     std::stable_sort(sites.begin(),sites.end(),[](const auto& a, const auto& b){return a.wear>b.wear;});
     std::vector<BankSite> accepted;
-    int counts[3]{};
+    int counts[4]{};
     for (const auto& site : sites) {
         const int kind = int(site.kind);
-        if (counts[kind] >= 24) continue;
+        if (counts[kind] >= (site.kind == BankKind::big ? 56 : 24)) continue;
         bool overlap = false;
         for (const auto& old : accepted)
             if (glm::distance(old.p,site.p) < old.half+site.half+6.f) { overlap=true; break; }
@@ -1197,7 +1361,7 @@ void place_banks(std::vector<BankSite>& sites, const Env& env) {
         for (int i=0; i<=16; ++i) {
             glm::vec2 p = site.p + along * (bank.half*(float(i)/8.f-1.f));
             float wl = site.water;
-            if (site.kind == BankKind::stream) {
+            if (site.kind == BankKind::stream || site.kind == BankKind::big) {
                 const auto a = wc::at(wc::stream(env.water),p);
                 if (!a.on || std::abs(a.surf-wl) > .65f || a.drop>.1f) {valid=false; break;}
                 wl = a.surf;
@@ -1232,7 +1396,7 @@ void place_banks(std::vector<BankSite>& sites, const Env& env) {
         }
         if (!valid) continue;
         Piece piece;
-        piece.name = site.kind==BankKind::river ? "cut_river" : site.kind==BankKind::stream ? "cut_stream" : "cut_shore";
+        piece.name = site.kind==BankKind::river ? "cut_river" : site.kind==BankKind::stream || site.kind==BankKind::big ? "cut_stream" : "cut_shore";
         for (int l=0;l<kLevels;++l) piece.lod[l]=cutbank::mesh(bank,l);
         piece.bmin=piece.lod[0].bmin;
         piece.bmax=piece.lod[0].bmax;
@@ -1254,7 +1418,7 @@ void place_banks(std::vector<BankSite>& sites, const Env& env) {
         accepted.push_back(site);
         ++counts[kind];
     }
-    log::infof("[rocks] eroded banks: %d river, %d stream, %d shore from %zu sites",counts[0],counts[1],counts[2],sites.size());
+    log::infof("[rocks] eroded banks: %d river, %d stream, %d shore, %d on the level's rivers from %zu sites",counts[0],counts[1],counts[2],counts[3],sites.size());
 }
 
 // Locate banks independently of the optional cobble kit. The coarse
@@ -1295,7 +1459,15 @@ void survey_banks(const Env& env, std::vector<BankSite>& banks) {
             auto at=wc::at(stc,mid+up*.25f);
             if (!at.on) continue;
             glm::vec2 p=mid+up*(wc::wet_reach(at)-.35f);
-            bank_candidate(banks,env,stc,p,up,at.surf,true,hash_u(uint32_t(k),sign>0?1u:0u,0xCE11u));
+            if (!at.big) { bank_candidate(banks,env,stc,p,up,at.surf,true,hash_u(uint32_t(k),sign>0?1u:0u,0xCE11u)); continue; }
+            // (a river's segment is some 37 m long: a try every 7 m of it. Its number goes by its own course)
+            const int n = std::max(1,int(glm::distance(a,b)/7.f));
+            for (int i=0;i<n;++i) {
+                const glm::vec2 c=a+(b-a)*((float(i)+.5f)/float(n));
+                const auto w=wc::at(stc,c+up*.25f);
+                if (!w.on || !w.big) continue;
+                bank_candidate(banks,env,stc,c+up*(wc::wet_reach(w)-.35f),up,w.surf,true,hash_u(uint32_t((k-run.first)*16+i),uint32_t(run.last-run.first)*2u+(sign>0?1u:0u),0xCE12u));
+            }
         }
     }
     // Continue down the main channel beyond the home height grid.
@@ -1869,7 +2041,7 @@ void place(const Env& env) {
     if (!std::getenv("VIBE_NO_RIVER_BOULDERS")) place_river_boulders(env);
     if (!std::getenv("VIBE_NO_RAPID_LEDGES")) place_rapid_ledges(env);
     if (!std::getenv("VIBE_NO_RIVER_BIG_ROCKS")) place_river_big_rocks(env);
-    if (!std::getenv("VIBE_NO_STREAM_BOULDERS")) place_stream_boulders(env);
+    if (!std::getenv("VIBE_NO_STREAM_BOULDERS")) { place_stream_boulders(env); place_river_falls(env); }
     if (!std::getenv("VIBE_NO_WORN_ROCKS")) place_river_worn(env);
     if (!std::getenv("VIBE_NO_GANNET_ROCKS")) place_gannet(env);      // (VIBE_NO_GANNET_ROCKS=1: without its stacks, blocks and armour stone)
     place_shore(env);

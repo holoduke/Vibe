@@ -39,7 +39,7 @@ constexpr float kTidal = 1640.0f;         // east of this (the coast road's brid
 constexpr float kSea = 1760.0f;
 constexpr float kHome = 1000.0f;          // a station whose middle lies within this of the origin in x and z is the home tile's
 
-struct Station { glm::vec2 mid, dir; float bend; };      // bend: > 0 the river turns toward +nrm (nrm = (-dir.y, dir.x)), about 1 for a 30 m radius
+struct Station { glm::vec2 mid, dir; float bend; float from = 2.0f; };      // bend: > 0 the river turns toward +nrm (nrm = (-dir.y, dir.x)), about 1 for a 30 m radius
 
 // The river's length in stations.
 inline int station_count() {
@@ -99,7 +99,7 @@ void plants_at(int k, float wl, H&& h_at, Blocked&& blocked, bool tufts, std::ve
         auto u = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
         // out from the middle to where the bed comes up to the water
         float edge = -1.0f;
-        for (float o = 2.0f; o < 45.0f; o += 0.5f) {
+        for (float o = st.from; o < 45.0f; o += 0.5f) {      // (from: a river with islands in it is asked beyond them)
             const glm::vec2 q = st.mid + nrm * (sd * o);
             if (h_at(q.x, q.y) > wl - 0.05f) { edge = o; break; }
         }
@@ -117,7 +117,7 @@ void plants_at(int k, float wl, H&& h_at, Blocked&& blocked, bool tufts, std::ve
             const float reach = glm::mix(3.2f, 6.0f, inside);            // how far off the bank the patch goes
             for (int i = 0; i < n; ++i) {
                 const float off = 0.8f + reach * u(), al = (u() - 0.5f) * 8.0f, sc = 0.8f + 0.7f * u(), bare = u(), rot = u();
-                if (edge - off < 0.5f * edge) continue;                  // (the middle of the stream: fast water)
+                if (edge - off < 0.5f * edge || (st.from > 2.0f && edge - off < st.from)) continue;                  // (the middle of the stream: fast water)
                 const float wx = e.x - nrm.x * sd * off + dir.x * al, wz = e.y - nrm.y * sd * off + dir.y * al;
                 const float h = h_at(wx, wz);
                 if (h > wl - 0.12f || h < wl - 1.15f) continue;          // 12 cm to a little over a metre of water
