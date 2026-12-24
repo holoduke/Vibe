@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1385 hooks.
+1387 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -831,6 +831,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NPC_NO_RIDERS` | `engine/vk_engine/npc_world.cpp` | VIBE_NPC_NO_RIDERS=1: nobody in the cars - to compare a picture with and without them | NPC cars drive like cars; people in them; the edge that stopped a walker (2026-11-25) |
 | `VIBE_NPC_NO_WALKERS` | `engine/vk_engine/npc_world.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_NPC_PARKED_POOL` | `engine/vk_engine/jeep.cpp` |  | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
+| `VIBE_NPC_SEAT` | `engine/vk_engine/npc_world.cpp` | VIBE_NPC_SEAT=<s>: everybody on a chair goes through legs crossed / ankle on the knee / flat with resting, talking, listening, <s> seconds each |  |
 | `VIBE_NPC_UPRIGHT` | `engine/vk_engine/npc_world.cpp` |  | Station and NPC fixes of the same round (2026-11-25) |
 | `VIBE_NPC_WARM` | `engine/vk_engine/npc_world.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_OLD_BRAKE_LAMP` | `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
@@ -855,6 +856,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_ROLLING` | `engine/cage_car.cpp` | VIBE_OLD_ROLLING=1: no rolling resistance on the road (as before 2026-12-05) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |
 | `VIBE_OLD_ROOTS` | `engine/eztree.cpp` | VIBE_OLD_ROOTS=1: trees grow the roots of before 2026-12-12 (a sleeve and a few 6-sided tubes) and their 8-10 sided trunk - a before picture | Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots") |
 | `VIBE_OLD_SEA` | `engine/vk_engine/water/water_sim.cpp` | slope variance in the glint (2026-12-01; terrain_raymarch.frag wt_sea_new); VIBE_OLD_SEA=1: 1, as before) | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
+| `VIBE_OLD_SEAT` | `engine/vk_engine/npc_world.cpp` | fork down while he has the word. VIBE_OLD_SEAT=1: as before (to compare) |  |
 | `VIBE_OLD_SEA_LOOK` | `engine/vk_engine/water/water_wet.cpp` | terrain_rm_main_water.glsl: THE ROUGH SEA'S MIRROR, THE SEA'S WHITE - 2026-12-03 | World sound and live engines (2026-11-30) |
 | `VIBE_OLD_SEA_STRIPES` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_SEA_STRIPES=1: the sea as before 2026-12-04 - windrows to the horizon, slicks in hard bands (terrain_rm_water.glsl wt_windrows, terrain_rm_main_wate... | The render round of 2026-12-04 (night): sea stripes, dry patches in the grass, lamps in the rain, a change of season |
 | `VIBE_OLD_SEA_TILES` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_SEA_TILES=1: the sea from afar as before 2026-12-07 - the 41 m cascade's one pattern ruled to the horizon (water_waves.glsl ww_fft_slope_var_sea) | Distant sea waves |

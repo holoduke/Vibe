@@ -553,3 +553,11 @@ The thirteen clips are in `assets/character/life_motion.qanim`, made with the lo
 The nineteen clips are in `assets/character/live_motion.qanim` (`kimodo_live_*`). Prompts: `tools/anim/kimodo_live.txt`; generator: `tools/anim/kimodo_live.py`, which reads the text model layer by layer and so needs about 2 GB of memory instead of 16. Takes with "hands in the pockets" or "straightens the shirt" threw the arms about and are not used. `VIBE_OLD_STAND=1` gives the stances from before.
 
 Also: somebody walking from his car to a door turns at 2.6 rad/s toward where he will be half a metre on (`commute.cpp turn_body`; it was a quarter turn in one step), and getting up from a table's clip blends over 0.18 s. `VIBE_LOG_NPC_ANIM=1` now prints `[npc-alive]`: how far hips, head and hands go per clip, and the share of statues. Tests: `[standlife]`.
+
+## Sitting, talking and listening on a chair (2026-12-24)
+
+`src/npc/seat_life.h` picks how somebody sits: a plain chair or bench (style 0), a table's talkers (style 3), and who eats (style 2) while he has the word. The turns are the faces' (`face_life.h chat`): one speaks, the other listens, a laugh is shared. Legs are flat, crossed or an ankle on the knee, half a minute or more each (women: knee over knee only); at a table, in a bus and in uniform both feet stay on the floor.
+
+Two clips at once. `legs` is the whole seated body (`assets/character/seat_motion.qanim`, five clips `kimodo_seat_*`; prompts `tools/anim/kimodo_seated.txt`; `tools/anim/cross_legs.py` places the crossed legs, which the generator stops 10 - 15 cm short of). `over` lies on it from the spine up through the clip layer: for talking, listening and laughing the standing takes of `live_motion.qanim`, whose hands move before the belly and so over the lap. Tried and dropped: seated talking takes from the generator (the hands hardly leave the lap whatever the text says), and wrist or head keys (sparse ones are missed by 15 - 45 cm, dense ones make the other arm swing about).
+
+A laugh is played from its start, so the arms get 0.6 s to leave what they did before (`kLetGo`). `VIBE_OLD_SEAT=1`: as before. `VIBE_NPC_SEAT=<s>`: everybody goes through all combinations. `VIBE_NPC_CAM=seat` or `seat<k>`: the eye goes to somebody on a chair. Tests: `[seatlife]`.
