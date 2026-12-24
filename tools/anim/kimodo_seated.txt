@@ -1,0 +1,6 @@
+# text#frames#name (30 a second). How people sit on a chair: tools/anim/kimodo_live.py. Used: back s23, lap s11, arms s51; tools/anim/cross_legs.py makes
+# the two with crossed legs from `back`. Seated, the generator hardly moves the hands whatever the text says: who talks or listens has the upper body
+# of the standing takes (npc/seat_life.h).
+A person sits relaxed on a chair with both feet on the floor, leans back, looks slowly to the left, then to the right, and moves the hands on the thighs.#270#back
+A person sitting on a chair listens to a friend with the hands in the lap, nods several times and tilts the head.#270#lap
+A person sits on a chair with crossed arms and the feet stretched forward, breathes out and tilts the head.#270#arms

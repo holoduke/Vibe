@@ -225,7 +225,7 @@ void VulkanEngine::init_plant_gpu() {
     pg_->inst_buf = pg_buffer(allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->inst_alloc, nullptr);
     pg_->inst_gen = 0;
 
-    VkDescriptorSetLayoutBinding b[13]{};       // (10: the rock formations' tops from above - rock_formations_gpu.cpp)
+    VkDescriptorSetLayoutBinding b[14]{};       // (10: the rock formations' tops from above - rock_formations_gpu.cpp)
     for (uint32_t i = 0; i < 11; ++i) {          // (9: how much vegetation stands over the ground - the debris under trees, tuft_place.comp)
         b[i].binding = i;
         b[i].descriptorType = i >= 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -234,11 +234,12 @@ void VulkanEngine::init_plant_gpu() {
     }
     // Mount Bruna's survey and crust keep the numbers they have in the scene set, so both read them through the same includes.
     for (uint32_t i = 11; i < 13; ++i) { b[i] = b[10]; b[i].binding = 81 + i - 11; }
+    b[13] = b[0]; b[13].binding = 84;            // (the walking trails: shaders/trails.glsl)
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    lci.bindingCount = 13; lci.pBindings = b;
+    lci.bindingCount = 14; lci.pBindings = b;
     vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &pg_->set_layout), "plant gpu set layout");
-    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 9 } };
+    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 9 } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
@@ -349,6 +350,9 @@ void VulkanEngine::write_tuft_ground_bindings() {
         lw.pImageInfo = &land[0];
         vkUpdateDescriptorSets(device_, 1, &lw, 0, nullptr);
         lw.dstBinding = 82; lw.pImageInfo = &land[1];
+        vkUpdateDescriptorSets(device_, 1, &lw, 0, nullptr);
+        VkDescriptorBufferInfo tb{ trails_buffer(), 0, VK_WHOLE_SIZE };
+        lw.dstBinding = 84; lw.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; lw.pImageInfo = nullptr; lw.pBufferInfo = &tb;
         vkUpdateDescriptorSets(device_, 1, &lw, 0, nullptr);
         pg_->bruna_bound = true;
     }

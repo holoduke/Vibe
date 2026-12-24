@@ -1,30 +1,90 @@
 vibe-place 2
 id old_shed
-version 1
+version 2
 places old_shed.places
+# what stands outside; what lies inside is a model of its own, read from close by and drawn within 45 m
 stream main old_shed.mesh read 420 free 520
+stream inside inside.mesh read 100 free 140 after main
 level near draw main:*
+detail inside in 45 out 55 with near draw inside:*
 col old_shed.col
-roomlights 30 42 day
-material board 26 .60 1.00 1.95 tile 1.7
-material board2 26 .47 .76 1.42 tile 1.5
-material board3 26 .36 .54 .95 tile 1.6
-material floor 26 .52 .70 1.05 tile 1.6
-material post 26 .34 .50 .86 tile 1.4
-material handle 26 .70 .74 .74 tile 1.0
-material endgrain 26 .85 .95 1.05 tile .5
+# the lantern: at night only (`lightin .. night`). By day the room has the sky at its door and window (`sky`) and what comes between the boards; `near 7`:
+# those fade out from 4.5 to 7 m, so that the room is dark behind its door for one who stands outside in the sun.
+roomlights 30 42 near 7
+# -80 .. -86: shaders/cabin_finish.glsl. A tint is the finish's mean colour (what bounced light takes).
+material board -80 .330 .300 .260
+material board2 -80 .255 .225 .190
+material board3 -80 .195 .160 .125
+material post -81 .170 .112 .068
+material in_board -81 .265 .172 .098
+material floor -81 .215 .145 .088
+material bench -81 .260 .180 .110
+material table -81 .175 .095 .050
+material beech -81 .520 .360 .210
+material handle -81 .330 .205 .110
+material split -81 .480 .325 .185
+material shaving -81 .620 .440 .260
 material bark 16 .80 .72 .62 tile .7
-material paint -1 .33 .42 .36
-material stone 7 .74 .72 .68 tile 1.6
-material iron -1 .30 .30 .29
-material rusty -1 .23 .105 .055
-material rusty2 -1 .30 .17 .10
-material rust -1 .16 .07 .038
-material iron_old -2 .13 .125 .12
+material paint -86 .200 .290 .245
+material stone 7 1.05 1.02 .96 tile 1.6
+material iron -82 .300 .295 .285
+material iron2 -82 .270 .265 .255
+material iron_in -82 .180 .172 .165
+material rusty -82 .140 .110 .095
+material tinplate -83 .360 .350 .325
+material pipe -83 .055 .054 .055
+material lantern -86 .035 .085 .060
+material iron_old -83 .085 .078 .072
+material nail -83 .070 .050 .040
+material cast -83 .045 .043 .042
+material tool -83 .190 .180 .170
+material blade -83 .340 .335 .325
+material wire -83 .160 .110 .080
+material brass -4 .430 .290 .110
+material enamel -86 .640 .630 .580
+material enamel_b -86 .055 .110 .200
+material crock -86 .360 .270 .170
+material sheet -84 .25 .25 .25
+material ticking -85 .420 .380 .310
+material linen -85 .560 .530 .460
+material canvas -85 .330 .280 .200
+material sack -85 .300 .225 .140
+material coat -85 .075 .085 .055
+material speaker -85 .200 .140 .080
+material rope -85 .360 .270 .160
+material lace -85 .200 .140 .085
+material rag_a -85 .260 .060 .045
+material rag_b -85 .300 .265 .205
+material rag_c -85 .050 .075 .130
+material rag_d -85 .110 .060 .035
+material rag_e -85 .090 .115 .065
+material felt -85 .110 .075 .048
+material leather -79 .085 .042 .022
+material rubber -1 .020 .019 .018
+material button -1 .040 .025 .016
+material bone -1 .450 .390 .290
+material wax -1 .640 .570 .420
+material cork -1 .330 .210 .120
+material bristle -1 .060 .045 .032
+material straw -1 .420 .310 .150
+material herb -1 .130 .150 .070
+material herb_b -1 .200 .130 .160
+material leaf_a -1 .330 .170 .050
+material leaf_b -1 .190 .100 .045
+material web -1 .420 .420 .410
+material ash -1 .210 .200 .190
+material moss -1 .080 .110 .035
+material beans -1 .280 .110 .050
+material amber -1 .340 .150 .030
+material salt -1 .640 .630 .600
+material card_b -1 .300 .220 .130
+material pencil -1 .550 .330 .040
+material red -1 .420 .030 .020
+material dial -1 .300 .260 .160
+material dark -1 .020 .018 .016
 material pane -3 .16 .19 .17
-material glass -3 .10 .20 .12
-material dark -1 .02 .018 .016
-material clay -1 .42 .19 .10
-material rope -1 .46 .37 .23
+material glass -3 .10 .16 .14
+material glass_b -3 .16 .08 .03
+material globe -3 .20 .21 .19
 material water -4 .03 .05 .045
-material lamp -1 1 .72 .34 glow 3 1.7 .5 night lamp .2 3
+material lamp -1 .16 .14 .12 glow 3 1.7 .5 night lamp 0 3

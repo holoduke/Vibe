@@ -726,6 +726,9 @@ private:
     RegionState* rg_ = nullptr;
     void init_ground_shapes();                              // the level's ground shapes by cell round the camera: scene binding 78 (vk_engine/terrain/ground_shapes.cpp)
     void destroy_ground_shapes();
+    void init_trails();                                     // the walking trails' words: scene binding 84 (terrain/trails_gpu.cpp)
+    void destroy_trails();
+    VkBuffer trails_buffer() const;
     void record_ground_shapes_upload(VkCommandBuffer cmd, uint32_t fslot);
     void init_regions();                                    // the tiles' array texture and the shaders' table
     void destroy_regions();

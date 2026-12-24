@@ -76,6 +76,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/state/works.h"
 #include "npc/pastime.h"
 #include "npc/stand_life.h"
+#include "npc/seat_life.h"
 #include "npc/armed.h"
 #include "npc/cost.h"
 #include "npc/brain.h"
@@ -254,6 +255,21 @@ int chat_mate(const std::vector<npc::View>& views, size_t me, uint64_t frame) {
         if (fits(views[me])) if (const int o = nearest(me); o >= 0 && nearest(size_t(o)) == int(me)) mate[me] = int16_t(o);
     }
     return size_t(std::max<int>(mate[me], 0)) < views.size() ? mate[me] : -1;
+}
+// Is the one who sits here in a bus (a row stands right before his knees)? Looked for four times a second.
+bool on_bus(const std::vector<npc::View>& views, size_t me, uint64_t frame) {
+    static uint8_t is[npc::kMaxViews]; static uint32_t seen[npc::kMaxViews];
+    if (me >= size_t(npc::kMaxViews)) return false;
+    const uint32_t tick = uint32_t(frame / 15u) + 1u;
+    if (seen[me] != tick) {
+        seen[me] = tick; is[me] = 0;
+        for (const npc::View& c : views) {
+            if (c.kind != npc::Kind::Car || !(c.style & npc::kCarBus) || c.hidden) continue;
+            const glm::vec3 d = views[me].pos - c.pos; const float s = std::sin(c.yaw), k = std::cos(c.yaw);
+            if (std::abs(d.y) < 3.0f && std::abs(d.x * k + d.z * s) < 1.5f && std::abs(d.x * s - d.z * k) < 8.0f) { is[me] = 1; break; }
+        }
+    }
+    return is[me] != 0;
 }
 template <class Av> void face_toward(Av& a, const Emotion& e, float dt, bool speaks = false) {
     const float want[8] = { e.smile, e.wide, e.furrow, e.cheek, e.nose, e.jaw, e.brow, e.lid };
@@ -1756,6 +1772,7 @@ void VulkanEngine::npc_tick(float dt) {
             if (w == "talk") return v.pose == npc::Pose::Sit && v.style == 3;
             if (w == "counter") return v.pose == npc::Pose::Work && v.style == 1;
             if (w == "look") return v.pose == npc::Pose::Stand && v.style > 0 && v.style < 5;
+            if (w.rfind("seat", 0) == 0) return v.pose == npc::Pose::Sit && v.style == 0 && !on_bus(npc_views_, size_t(&v - npc_views_.data()), frame_number_) && (w.size() == 4 || (chat_mate(npc_views_, size_t(&v - npc_views_.data()), frame_number_) >= 0 && int(v.id % 4) == std::atoi(w.c_str() + 4)));      // (a plain chair or bench; seat<k>: with company, the id's last two bits k)
             if (w == "desk") return v.pose == npc::Pose::Sit && v.style == 4;
             if (w == "sunbed") return v.pose == npc::Pose::Sit && v.style == 5;        // (lying on a sunbed / on a towel: the beach)
             if (w == "towel") return v.pose == npc::Pose::Sit && v.style == 6;
@@ -2258,6 +2275,8 @@ void VulkanEngine::npc_pose(float dt) {
         bool bc_group = false;           // (... one of a group at the bar: its clips are not played left for right)
         bool bc_calm_arms = false;       // (... its talker: the listening loop's arms laid over half - engine/talk_calm.h)
         bool live_stand = false; int talk_to = -1; npc::facelife::Chat fchat; int chat_with = -1;      // (HOW PEOPLE STAND, TALK AND LISTEN - npc/stand_life.h; whom he looks at)
+        const char* seat_over = nullptr; float seat_at = -1.0f;      // (... what lies over it from the spine up, and where in it)
+        bool live_seat = false;          // (HOW PEOPLE SIT, TALK AND LISTEN - npc/seat_life.h)
         bool beach_at = false;           // (at something with friends on the beach: people/beach_play.h)
         uint8_t pastime = 0;                  // (npc::pastime::Kind: what he does while he stands about)
         bool party_at = false; int party_mirror = -1; float party_share = -1.0f;      // (one of the party centre's people: people/party_play.h)
@@ -2370,6 +2389,25 @@ void VulkanEngine::npc_pose(float dt) {
                 loop_nm = v.style == 1 ? kBar[turn(3, 17.0)] : v.style == 2 ? kEat[turn(3, 15.0)] : v.style == 3 ? kTalk[turn(3, 16.0)] : nullptr;
                 if (v.style == npc::kStyleOperator) loop_nm = "drive";      // (the port's machines: the hands at the wheel or the levers)
                 if (!have(loop_nm)) loop_nm = v.style == 1 ? "bar_sit" : v.style == 2 ? "table_eat" : v.style == 3 ? "table_talk" : nullptr;      // (a set cooked before these were made)
+                // HOW PEOPLE SIT, TALK AND LISTEN (npc/seat_life.h): a plain chair or bench, and a table's talkers. Who eats puts the
+                // fork down while he has the word. VIBE_OLD_SEAT=1: as before (to compare)
+                static const bool kOldSeat = std::getenv("VIBE_OLD_SEAT") != nullptr;
+                if (!kOldSeat && (v.style == 0 || v.style == 2 || v.style == 3) && !solstice::ours(v) && npc::mood_of(v.mood) == npc::Mood::Calm && a.unarmed && !(a.dress & kDressEscort) && have(npc::seatlife::kFlat)) {
+                    const int mate = chat_mate(npc_views_, size_t(&v - npc_views_.data()), frame_number_);
+                    npc::facelife::Chat c;
+                    if (mate >= 0) c = npc::facelife::chat(uint32_t(v.id), uint32_t(npc_views_[size_t(mate)].id), life_now, 0.72f);
+                    if (v.style != 2 || (c.on && c.mine)) {
+                        auto st = npc::seatlife::sitting(uint32_t(v.id), life_now, c, v.style != 0 || on_bus(npc_views_, size_t(&v - npc_views_.data()), frame_number_), ((v.look >> 4) & 7) <= 1 || npc::is_police(v.look));
+                        if (st.legs == npc::seatlife::kCrossed[1] && people_look(a.person, a.dress).female) st.legs = npc::seatlife::kCrossed[0];      // (skirts and dresses)
+                        static const char* kSeatAll = std::getenv("VIBE_NPC_SEAT");      // VIBE_NPC_SEAT=<s>: everybody on a chair goes through legs crossed / ankle on the knee / flat with resting, talking, listening, <s> seconds each
+                        if (kSeatAll) {
+                            const uint32_t n = uint32_t(life_now / std::max(std::atof(kSeatAll), 0.5)) + v.id;
+                            st.legs = n % 3u == 2u ? npc::seatlife::kFlat : npc::seatlife::kCrossed[n % 3u]; st.at = -1.0f;
+                            st.over = (n / 3u) % 3u == 0u ? nullptr : (n / 3u) % 3u == 1u ? npc::standlife::kTalk[n % 6u] : npc::seatlife::kListen[n % 3u];
+                        }
+                        if (have(st.legs)) { loop_nm = st.legs; live_seat = true; seat_over = st.over; seat_at = st.at; }
+                    }
+                }
                 loop_seat = loop_nm != nullptr;
             } else if (v.pose == npc::Pose::Work) {
                 loop_nm = v.style == 1 ? kTill[turn(3, 12.0)] : (v.style == 2 || v.car != npc::kNoCar) ? "fuel" : "till";
@@ -2580,6 +2618,7 @@ void VulkanEngine::npc_pose(float dt) {
                 //  his thighs: the clip pulled the arms up and the hand targets pulled them back, at a stretch's pace. Riding, the hands
                 //  rest on the thighs (the plain seat's places, below) and only the small shifts move them.
                 else if (v.style == npc::kStyleRider) { fidgets = 0.25f; }
+                else if (live_seat) { fidgets = 0.0f; layer_nm = seat_over; }      // (the clips have their own small habits)
                 else if (!loop_nm) {
                     // (2026-11-29, the owner: "many soldiers that are sitting are holding their hand in front of
                     //  them. not holding anything". A third of them played the phone clip with no phone, and
@@ -3396,6 +3435,7 @@ void VulkanEngine::npc_pose(float dt) {
                 in.layer_clip = rtm0.find_clip(layer_nm);
                 in.layer_mask = layer_mask;
                 in.layer_rate = who.rate;
+                if (live_seat && seat_at >= 0.0f) in.layer_time = seat_at;
                 if (bc_calm_arms && in.layer_clip >= 0) {
                     // (on the caller's clock - the animator's own lets the layer go for a moment at each wrap, and the arms
                     //  would swing out to the talking loop's there)
@@ -4142,6 +4182,7 @@ void VulkanEngine::npc_pose(float dt) {
             } else if (loop_seat && (v.style == 2 || v.style == 3)) {
                 // at a table: the places do not say where its edge is - a diner's table (0.75 m high, its near edge a
                 // forearm in front of the seat: 0.32 m) is taken; only its top (the hands, the knees under it)
+                limbworld::chair_back(lw, to, v.pos, fwd, right);
                 to.box(lw, v.pos - up * 0.11f, glm::vec3(0.19f, 0.025f, 0.19f), right, up, -fwd, lb::kLegs);      // (the chair's seat - 6 cm lower since guns2: the thighs lie ON a seat, they are not pushed out of its top)
                 to.box(lw, v.pos + fwd * 0.67f + up * 0.275f, glm::vec3(0.6f, 0.025f, 0.35f), right, up, -fwd, lb::kArms | lb::kLegs | lb::kTop);
             } else if (at_desk) {
@@ -4168,6 +4209,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (ahead > 0.1f && ahead < 0.6f && over > 0.8f && over < 1.3f)
                     to.box(lw, v.aim + fwd * 0.30f - up * half_h, glm::vec3(1.2f, half_h, 0.30f), right, up, -fwd, lb::kArms | lb::kTop);
             } else if (loop_seat || (a.seated && !at_desk)) {
+                limbworld::chair_back(lw, to, v.pos, fwd, right);
                 to.box(lw, v.pos - up * 0.11f, glm::vec3(0.19f, 0.025f, 0.19f), right, up, -fwd, lb::kLegs);     // (a chair's seat, under the thighs - 6 cm lower since guns2, as at a table)
             }
             });

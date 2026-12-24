@@ -35,6 +35,7 @@ add_executable(vibe_tests
     test_range.cpp
     test_pastime.cpp
     test_stand_life.cpp
+    test_seat_life.cpp
     test_box_grid.cpp
     test_lava_streams.cpp
     test_npc.cpp
@@ -158,6 +159,7 @@ add_executable(vibe_tests
     test_tlas_parts.cpp
     test_descriptor_layout.cpp
     test_world_places.cpp
+    test_trails.cpp
     test_sports.cpp
     test_residential.cpp
     test_package_levels.cpp
@@ -250,6 +252,7 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/road_paint.cpp         # (the interchange's paint the bake writes: test_road_bake.cpp)
     ${CMAKE_SOURCE_DIR}/src/engine/junction_check.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/terrain.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/trails.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/road.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/mesh.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/vma_impl.cpp

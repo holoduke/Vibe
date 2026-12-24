@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1385 hooks.
+1388 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -784,6 +784,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_TEX_STREAM` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
 | `VIBE_NO_TIDE` | `engine/vk_engine/water/water_solver.cpp` |  |  |
 | `VIBE_NO_TRACK` | `engine/highway.cpp`, `engine/race_track.cpp` | VIBE_NO_TRACK=1: the home level without its dirt race track | Step Q: the dirt race track - what stands is a package, what breaks is a list, its ground ships as tiles (2026-12-13, agent "pkg2") |
+| `VIBE_NO_TRAILS` | (not committed yet) `engine/trails.cpp` | VIBE_NO_TRAILS=1: no walking trails | Walking trails (2026-12-24) |
 | `VIBE_NO_TREE_SHADOW` | `engine/vk_engine/nature/tree_shadows.cpp` | Disable the cached distant crown shadows on terrain. |  |
 | `VIBE_NO_TUFTS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/scatter.cpp`, `engine/vk_engine/core/pipelines_setup.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUFTS_GPU` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
@@ -831,6 +832,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NPC_NO_RIDERS` | `engine/vk_engine/npc_world.cpp` | VIBE_NPC_NO_RIDERS=1: nobody in the cars - to compare a picture with and without them | NPC cars drive like cars; people in them; the edge that stopped a walker (2026-11-25) |
 | `VIBE_NPC_NO_WALKERS` | `engine/vk_engine/npc_world.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_NPC_PARKED_POOL` | `engine/vk_engine/jeep.cpp` |  | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
+| `VIBE_NPC_SEAT` | `engine/vk_engine/npc_world.cpp` | VIBE_NPC_SEAT=<s>: everybody on a chair goes through legs crossed / ankle on the knee / flat with resting, talking, listening, <s> seconds each |  |
 | `VIBE_NPC_UPRIGHT` | `engine/vk_engine/npc_world.cpp` |  | Station and NPC fixes of the same round (2026-11-25) |
 | `VIBE_NPC_WARM` | `engine/vk_engine/npc_world.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_OLD_BRAKE_LAMP` | `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
@@ -855,9 +857,11 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_ROLLING` | `engine/cage_car.cpp` | VIBE_OLD_ROLLING=1: no rolling resistance on the road (as before 2026-12-05) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |
 | `VIBE_OLD_ROOTS` | `engine/eztree.cpp` | VIBE_OLD_ROOTS=1: trees grow the roots of before 2026-12-12 (a sleeve and a few 6-sided tubes) and their 8-10 sided trunk - a before picture | Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots") |
 | `VIBE_OLD_SEA` | `engine/vk_engine/water/water_sim.cpp` | slope variance in the glint (2026-12-01; terrain_raymarch.frag wt_sea_new); VIBE_OLD_SEA=1: 1, as before) | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
+| `VIBE_OLD_SEAT` | `engine/vk_engine/npc_world.cpp` | fork down while he has the word. VIBE_OLD_SEAT=1: as before (to compare) |  |
 | `VIBE_OLD_SEA_LOOK` | `engine/vk_engine/water/water_wet.cpp` | terrain_rm_main_water.glsl: THE ROUGH SEA'S MIRROR, THE SEA'S WHITE - 2026-12-03 | World sound and live engines (2026-11-30) |
 | `VIBE_OLD_SEA_STRIPES` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_SEA_STRIPES=1: the sea as before 2026-12-04 - windrows to the horizon, slicks in hard bands (terrain_rm_water.glsl wt_windrows, terrain_rm_main_wate... | The render round of 2026-12-04 (night): sea stripes, dry patches in the grass, lamps in the rain, a change of season |
 | `VIBE_OLD_SEA_TILES` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_SEA_TILES=1: the sea from afar as before 2026-12-07 - the 41 m cascade's one pattern ruled to the horizon (water_waves.glsl ww_fft_slope_var_sea) | Distant sea waves |
+| `VIBE_OLD_SHOES` | `engine/vk_engine/player_body.cpp` | VIBE_OLD_SHOES=1: everybody's shoes in the colours of their build (to compare) | Shoes of one's own (2026-12-24) |
 | `VIBE_OLD_SIGN_CARDS` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_OLD_SIGN_CARDS=1: a self-lit picture on a far card at a light's day strength (0.12, not 0.45), as before 2026-12-12 (a before / after picture) |  |
 | `VIBE_OLD_SLIDE` | `engine/cage_car.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_SLOPE` | `engine/cage_car.cpp`, `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |

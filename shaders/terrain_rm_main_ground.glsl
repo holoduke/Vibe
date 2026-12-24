@@ -933,6 +933,23 @@
             beach_rip = mix(0.5, r0, rip_f);
         }
     }
+    // ---- THE WALKING TRAILS (2026-12-24; trails.glsl) ----
+    // tr: bare earth, the height against the land (m), stones washed clean, silt; tr_g its slope. Colour: terrain_rm_main_light.glsl.
+    vec4 tr = vec4(0.0);
+    vec2 tr_g = vec2(0.0);
+    float tr_lift = 0.0;
+    if (scene.globe_info.x < 0.5 && !water_only && t < 1500.0) {
+        float fp = t * 1.5 * scene.viewport.w;
+        tr = trail_at(pos.xz, fp, true);
+        if (g_trail_d < 4.0) {
+            float off = 1.0 - clamp(max(max(hw_pave, hw_verge), hw_dbody) + rm_road.x, 0.0, 1.0);
+            if (t < 90.0) {
+                tr_lift = 0.12 * (1.0 - smoothstep(1.3, 3.7, g_trail_d)) * off;
+                tr_g = g_trail_g * off * (1.0 - smoothstep(50.0, 90.0, t));
+            }
+            tr *= off;
+        }
+    }
     // ---- THE OPEN GROUND CLOSE UP (2026-12-12, agent "ground"; terrain_rm_ground_relief.glsl) ----
     // Hummocks, worn earth, dried mud with its cracks, mole hills, burrows and outcrops by formula: the height joins
     // the displacement's below, the slope turns the normal at the end of the colour part (terrain_rm_main_light.glsl,
@@ -945,7 +962,7 @@
         float detail = gr_detail(t);
         gr_wc = (1.0 - plantedTurf) * brunaLoose * smoothstep(0.5, 0.65, nor.y)
              * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0)) * (1.0 - clamp(max(max(hw_pave, hw_verge), hw_dbody), 0.0, 1.0))
-             * (1.0 - clamp(max(beach_w, max(rm_sandw, sand_cov)), 0.0, 1.0));
+             * (1.0 - clamp(max(beach_w, max(rm_sandw, sand_cov)), 0.0, 1.0)) * (1.0 - smoothstep(0.02, 0.35, tr.x));
         if (detail < 1.0 && gr_wc > 0.01) {
             gr_clay = grc_dry(pos.xz, g_nb_ok ? inversesqrt(1.0 + dot(g_nb, g_nb)) : nor.y) * grc_clay_fade(t);
             if (detail <= 0.0 && gr_clay < 0.01) gr_wc = 0.0;
@@ -1033,6 +1050,13 @@
             float hk = max(max(hw_pave, hw_verge * (1.0 - hw_tuft)), hw_dbody);
             h = mix(h, mix(hv, 0.034 + 0.004 * hw_hgt, hw_pave), hk);
         }   // roadside gravel 3 cm; the asphalt a sheet whose top is 3.4 cm up, with its grain - so its edge is a step over the gravel (its cracks, ruts and patches: rm_hw_asphalt's `lvl`, terrain_rm_main_light.glsl)
+        // a trail: the land round it a hand higher, the tread and its gullies down into that; the earth pressed smooth, the
+        // stones that water has laid bare standing out of it
+        if (tr_lift > 0.0) {
+            float grit = tile_noise2(pos.xz, 9.0, vec2(31.0));
+            float st = smoothstep(0.62, 0.80, grit) * (0.10 + 0.90 * tr.z) * (1.0 - 0.8 * tr.w);
+            h = max(h * (1.0 - 0.80 * tr.x) + tr_lift + tr.y + tr.x * 0.030 * st, 0.0);
+        }
         if (scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 0.03) h = 0.0;
         gnd_h = h * brunaLoose;
     }

@@ -494,6 +494,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     init_kit_atlas(); tm("init_kit_atlas");          // (scene set binding 68: valid before any mesh is drawn)
     story_atlas::init(device_, allocator_, graphics_queue_, graphics_queue_family_, scene_desc_set_); tm("story_atlas::init");      // (scene set binding 79: a placeholder until a story scene loads it - story/story_atlas.h)
     init_ground_sun(); tm("init_ground_sun");        // (scene set binding 67: valid before any terrain shader runs)
+    init_trails();                                    // (scene set binding 84: valid before any terrain shader runs)
     init_ground_shapes();                             // (scene set binding 78: valid before any terrain shader runs)
     init_regions(); tm("init_regions");              // (scene set bindings 49, 50: valid before any terrain shader runs)
     mem_mark("bake + regions");
@@ -1500,6 +1501,7 @@ void VulkanEngine::shutdown() {
     guarded("destroy_kit_atlas", [&]{ destroy_kit_atlas(); });
     guarded("story_atlas::destroy", [&]{ story_atlas::destroy(device_, allocator_); });
     guarded("destroy_regions", [&]{ destroy_regions(); });
+    guarded("destroy_trails", [&]{ destroy_trails(); });
     guarded("destroy_ground_shapes", [&]{ destroy_ground_shapes(); });
     guarded("destroy_terrain_water_pipeline", [&]{ destroy_terrain_water_pipeline(); });
     guarded("destroy_terrain_pipelines", [&]{ destroy_terrain_pipelines(); });

@@ -14,7 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
-- 2026-12-24. [Gannet Rock's rocks](systems/places.md#island-geology), [vapour trails](systems/racing-and-flight.md#vapour-trails-2026-12-24), [the wash on the beach](systems/water-and-vegetation.md#the-wash-on-the-beach-slower-2026-12-24), [faces and glances](systems/animation.md#faces-and-glances-of-people-with-nothing-to-do-2026-12-24): `npc/face_life.h`, `anim/walk_gaze.h`, [bald from behind](systems/characters.md#bald-from-behind-2026-12-24).
+- 2026-12-24. [Shoes of one's own, spotless skin, beards](systems/characters.md) (`shaders/people_shoes.glsl`), [Sitting, talking and listening on a chair](animation/actions.md) (`src/npc/seat_life.h`), [Gannet Rock's rocks](systems/places.md#island-geology), [vapour trails](systems/racing-and-flight.md#vapour-trails-2026-12-24), [the wash on the beach](systems/water-and-vegetation.md#the-wash-on-the-beach-slower-2026-12-24), [faces and glances](systems/animation.md#faces-and-glances-of-people-with-nothing-to-do-2026-12-24): `npc/face_life.h`, `anim/walk_gaze.h`, [bald from behind](systems/characters.md#bald-from-behind-2026-12-24).
 - 2026-12-23. [Follow-through between motions](animation/actions.md#follow-through-between-motions-2026-12-23), [living skin](systems/characters.md#pedestrian-faces-and-fabrics), the club in the dark ([Afterglow](systems/places.md#afterglow-the-party-centre-2026-12-22)), lava with a body ([streams](systems/terrain.md#lava-streams-on-the-cone-2026-12-23)) and `tools/audio/gunshots.py`, which cuts the gunshots.
 - 2026-12-23. [Terrain updates after large camera moves](systems/performance.md#terrain-updates-after-large-camera-moves) describes how the ground cache reuses valid tiles. [Upscaler startup](systems/performance.md#dlss-startup-and-frame-counts) covers saved denoiser preferences and pauses in frame generation.
 
@@ -51,7 +51,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Service station traffic](systems/traffic-and-navigation.md#service-station-traffic) covers drivers passing occupied spaces and the retirement of the station aisle as a commuter garage.
 
-- 2026-12-24. [The old shed](systems/places.md#the-old-shed-2026-12-24): one small building in the open country west of the volcano (`tools/shed`).
+- 2026-12-24. [The old shed](systems/places.md#the-old-shed-2026-12-24): one small building in the open country west of the volcano (`tools/shed`; its finishes: `shaders/cabin_finish.glsl`).
+- 2026-12-24. [Walking trails](systems/terrain.md#walking-trails-2026-12-24): footpaths found over the land, worn and washed out beforehand (`assets/world/home.trails` -> `tools/trails/make_trails.py` -> `home.trailnet`), read by the ground and the plants (`shaders/trails.glsl`, `src/engine/trails.h`, `vk_engine/terrain/trails_gpu.cpp`).
 - 2026-12-24. [The player's run](systems/animation.md): forward lean, shoulders against the legs, gun across the chest.
 - 2026-12-22. [Lake Bruna picnic groves](systems/places.md#lake-bruna-picnic-groves) adds six timber picnic decks and denser woodland on the dry banks.
 

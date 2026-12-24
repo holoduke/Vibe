@@ -59,6 +59,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "lava_flow.glsl"
 #include "lava_stream_flow.glsl"   // (the streams on the flanks)
 #include "bruna_stones.glsl"
+#include "trails.glsl"             // THE WALKING TRAILS: nothing grows on the tread, stones lie beside it
 #include "river_bank.glsl"         // THE STONY STREAM BANKS (src/engine/river_bank.h is its C++ twin): no grass on them, river stones
 #include "flora_community.glsl"     // THE WILD FLORA: the plant communities (src/engine/flora_community.h is its C++ twin)
 layout(set = 0, binding = 5) uniform sampler2D u_rules;                            // long grass: density (0 = none), dryness, -, -
@@ -631,6 +632,10 @@ void carpet_place(uint PB, uint idx) {
     float wl = pc.misc.z + sea_at(PB, xz).y;
     float w  = scp_weight(xz, h, Nn.y, wl, sand_ground(xz));
     // (the quarry's working floor - its pit, quarry.h kPit: trucks run there; a few stones, not a field of them)
+    // (a walking trail: feet push the stones aside, water washes them clean in its gullies)
+    vec4 trl = trail_at(xz, 0.0, false);
+    w = max(w * (1.0 - smoothstep(0.15, 0.6, trl.x)), 0.55 * trl.z);
+    if (trl.x > 0.3 && sz > 0.20) return;                    // (a block in the way was rolled aside long ago)
     w *= 1.0 - 0.7 * (1.0 - smoothstep(0.0, 6.0, length(max(max(vec2(-590.0, 400.0) - xz, xz - vec2(-480.0, 470.0)), vec2(0.0)))));
     // (bare stretches between the stony ones: a 7 m patch noise - no even scatter over the whole slope)
     w *= scp_bare(xz);
@@ -910,6 +915,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         grows = smoothstep(0.25, 0.75, nfa) * (1.0 - mown);
     }
     if (grows <= 0.02) return;
+    if (trail_at(xz, 0.0, false).x > 0.12) return;                  // (the walking trails)
     if (beach_sand(xz) > 0.25 || sand_ground(xz) > 0.0) return;
     float h = ground_h(xz);
     if (in_car(PB, xz, h)) return;
@@ -1427,6 +1433,11 @@ void main() {
         }
     }
     if (grows <= 0.02) return;                                                 // nothing grows here
+    // THE WALKING TRAILS: no blade on the tread nor in a gully, fewer and fewer toward it. (The debris keeps to its own share: leaves lie on a path too.)
+    if (P_CAP.w < 2.5 || P_CAP.w > 9.5) {
+        float tb = trail_at(xz, 0.0, false).x;
+        if (tb > 0.08 && cl_hash01(cell_id, 0x6A000000u + candidate, kind_k) < smoothstep(0.08, 0.45, tb)) return;
+    }
     // Shade and leaf fall break up the grass in the same irregular pockets
     // as the debris. Keep meadow fields, heath and exposed turf unchanged.
     if (P_CAP.w<1.5 && P_COL0.w>0.5 && canopy>0.2) {

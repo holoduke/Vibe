@@ -1,4 +1,5 @@
 // MetaHuman people (engine/mh_people.h): the cook's rig file, and the extra joints' rows worked out from the canonical pose.
+#include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -308,6 +309,36 @@ TEST_CASE("mh people: a resident carries one portrait across outfit changes", "[
     CHECK(glm::all(glm::greaterThan(high,glm::vec3(.85f))));
     CHECK(faint == 0.f);
     CHECK(strong == 1.f);
+}
+
+TEST_CASE("mh people: shoes suit the place, and stay the person's", "[mhpeople]") {
+    const auto seen = [](uint32_t ctx, bool uniform) {
+        uint32_t bits = 0;
+        for (uint32_t p = 1; p < 600; ++p) {
+            const int c = mhp::shoe_colour(p, ctx, uniform);
+            CHECK(c >= 1); CHECK(c <= mhp::kShoeColours); CHECK(c == mhp::shoe_colour(p, ctx, uniform));
+            bits |= 1u << c;
+        }
+        return bits;
+    };
+    CHECK(seen(mhp::kCtxStreet, true) == 1u << 1);                    // (a uniform: black)
+    CHECK(seen(mhp::kCtxHouse, false) == 1u << 1);
+    CHECK(std::popcount(seen(mhp::kCtxStreet, false)) >= 8);
+    CHECK(std::popcount(seen(mhp::kCtxBeach, false)) >= 7);
+    CHECK((seen(mhp::kCtxOffice, false) & (1u << 10 | 1u << 11)) == 0);      // (no beach colours at a desk)
+}
+
+TEST_CASE("mh people: nail polish - some women, more of them for an evening out, nobody in uniform", "[mhpeople]") {
+    int day = 0, night = 0;
+    for (uint32_t p = 1; p <= 2000; ++p) {
+        const int n = mhp::nail_polish(p, mhp::kCtxStreet, true, false);
+        CHECK(n >= 0); CHECK(n <= mhp::kNailPolishes);
+        day += n > 0; night += mhp::nail_polish(p, mhp::kCtxClub, true, false) > 0;
+        CHECK(mhp::nail_polish(p, mhp::kCtxClub, false, false) == 0);
+        CHECK(mhp::nail_polish(p, mhp::kCtxStreet, true, true) == 0);
+    }
+    CHECK(day > 600); CHECK(day < 1000);
+    CHECK(night > 1300); CHECK(night < 1700);
 }
 
 TEST_CASE("mh people: indexed fabric choices keep file order, weight and the home outfit", "[mhpeople]") {

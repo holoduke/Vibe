@@ -46,17 +46,18 @@ inline Moment moment(uint32_t who, double clock, float often = 1.0f) {
 }
 
 // Two near each other: do they chat now, and who has the word. The same answer whichever of the two asks.
-struct Chat { bool on = false, mine = false, laugh = false; float t = 0.0f; uint32_t n = 0; };
+struct Chat { bool on = false, mine = false, laugh = false; float t = 0.0f; uint32_t n = 0; bool joke = false; };      // (joke: a turn that began with a laugh)
 inline Chat chat(uint32_t me, uint32_t other, double clock, float share) {
     const uint32_t lo = std::min(me, other), hi = std::max(me, other), pair = standlife::mix(lo, hi);
-    const double spell = clock / 31.0 + double(chance(pair, 740u));
+    const auto spell = [&](double t) { return chance(pair, uint32_t(int64_t(std::floor(t / 31.0 + double(chance(pair, 740u))))) ^ 0x741u) < share; };
     Chat c;
-    c.on = chance(pair, uint32_t(int64_t(std::floor(spell))) ^ 0x741u) < share;
+    c.on = spell(clock);
     if (!c.on) return c;
     const standlife::Turn now = standlife::turn_of(pair, clock);
     c.t = now.t; c.n = now.n;
     c.mine = (chance(lo, now.n ^ pair) > chance(hi, now.n ^ pair)) == (me == lo);
-    c.laugh = standlife::laughs(pair, now.n) && now.t < 3.2f;      // (at what was just said)
+    c.joke = standlife::laughs(pair, now.n) && spell(clock - double(now.t));      // (not when they began to talk in the middle of the turn)
+    c.laugh = c.joke && now.t < 3.2f;      // (at what was just said)
     return c;
 }
 

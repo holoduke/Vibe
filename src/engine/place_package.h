@@ -102,7 +102,8 @@
 // (short grass), `lawn x0 z0 x1 z1` (dense planted turf) and `bed x y z x y z yaw` (where a player lies down).
 //   lamps code                   the sidecar's `light` lines are not lanterns of the loader: the place's own code (hooked
 //                                by its id) reads them and lights them its way
-//   roomlights <fade0> <fade1> [from <box>] [night [near <m>] | day]
+//   roomlights <fade0> <fade1> [from <box>] [night [near <m>] | day | near <m>]
+//                                (`near` alone: the `lightin .. sky` lights only for an eye within <m>, the lamps as they are)
 //                                the sidecar's `lightin x y z [strength]` lamps, day and night, while the nearest
 //                                level is drawn: each fades out between the two distances
 //                                (`night`: only at night, as lanterns within <fade1> - a yard's cabins, where nobody walks in by day)
