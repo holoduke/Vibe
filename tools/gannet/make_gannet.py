@@ -13,10 +13,7 @@ out = ROOT/'assets/places/gannet'
 out.mkdir(parents=True, exist_ok=True)
 sea = -2.30
 
-exec((ROOT/'tools/gannet/geology.py').read_text(encoding='utf8'))
-
-exec((ROOT/'tools/gannet/strata.py').read_text(encoding='utf8'))
-
+# (The rock is the world's own since 2026-12-24: steep ground - gannet.places -, its cliff walls and rock_formations.cpp place_gannet.)
 def ring(m,x,y,z,r,thick=.035,n=24):
     rope(m,[(x+r*cos(TAU*i/n),y+r*sin(TAU*i/n),z) for i in range(n+1)],thick,6)
 
@@ -44,8 +41,6 @@ def breakwater(length,seed):
                 z=-.23-1.11*(k+1)
                 q=x+(.71 if k==1 else 0)
                 cbox('basalt' if (i+k)%4 else 'granite',(q+.01,s*2.1-.12,z),(min(length,q+3.98),s*2.1+.12,z+1.09),.055)
-        for k in range(2):
-            crag(x+k*2,3.3+rng.uniform(-.47,.74),-6,rng.uniform(-2.2,-.17),rng.uniform(1.65,2.47),1.64,rng.randrange(160),seed+4*i+k,False)
     BOX((0,-2.2,-.24),(length,2.2,0))
 
 def stonework():
@@ -270,12 +265,11 @@ def details():
                             rope('oak',[(.52,0,z),(.52,0,z+.46),(.23,0,z+.46),(.17,0,z+.21)],.024)
 
 exec((ROOT/'tools/gannet/residence.py').read_text(encoding='utf8'))
+exec((ROOT/'tools/gannet/house.py').read_text(encoding='utf8'))
 for far,name in ((True,'headland'),(False,'island')):
     G.clear()
     BOXES.clear()
     LIGHTS.clear()
-    bedrock()
-    if not far: fallen(False)
     stonework()
     lighthouse()
     chandlery()
@@ -286,14 +280,11 @@ for far,name in ((True,'headland'),(False,'island')):
         if not far:
             slipway()
             stairs()
-    bake_shelter()
     print(name,write_mesh(str(out/(name+'.mesh'))),'triangles')
 # Near trim extends the main collision and light list.
 G.clear()
-fallen(True)
 details()
 estate_detail()
-bake_shelter()
 print('harbour',write_mesh(str(out/'harbour.mesh')),'triangles')
 with (out/'island.col').open('w',newline='\n') as f:
     f.write('nograss -52 -20 -25 20\nnograss -31 -66 -25 -18\n')
@@ -302,4 +293,5 @@ with (out/'island.col').open('w',newline='\n') as f:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
     for x,y,z,room in LIGHTS:           # (LIGHT's second word: a lamp in the salon, how strong)
         f.write('lightin %.3f %.3f %.3f %.2f\n'%(x,z,-y,room) if room else 'light %.3f %.3f %.3f\n'%(x,z,-y))
+    for x,y,z,s,up,i,o,w in DOWN: f.write('lightin %.3f %.3f %.3f %.2f spot 0 %d 0 %d %d%s\n'%(x,z,-y,s,up,i,o,w))
 print(len(BOXES),'collision boxes,',len(LIGHTS),'lights')

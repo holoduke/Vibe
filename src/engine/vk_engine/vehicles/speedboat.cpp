@@ -265,12 +265,16 @@ void VulkanEngine::boat_physics(float dt) {
             if (mine) S.at = -1;
             // left somewhere out of sight, and nobody has it: back at its berth
             const glm::vec3 berth = kBerth[i].at();
-            if (!remote && away > 700.0f && glm::distance(player_.position, berth) > 700.0f && glm::distance(p, berth) > 6.0f) {
+            // (2026-12-24, the owner: "when you leave the speedboat and travel away and come back the speedboat is gone": it went the moment he was 700 m
+            //  away. It stays where it was left; only after a quarter of an hour with nobody near has the harbour fetched it)
+            o.left = remote || away < 700.0f ? 0.0f : o.left + dt;
+            if (!remote && o.left > 900.0f && away > 700.0f && glm::distance(player_.position, berth) > 700.0f && glm::distance(p, berth) > 6.0f) {
                 o.b.berth = berth; o.b.berth_yaw = kBerth[i].yaw; o.b.go_home(rt_.water_level); o.owner = 0; o.manned = false;
             }
             if (remote) { o.b.previous = o.b.body; o.b.place(o.net_p, 0.0f); const glm::mat4 r = glm::mat4_cast(o.net_q); for (int k = 0; k < 3; ++k) o.b.body[k] = r[k]; }
             continue;
         }
+        o.left = 0.0f;
         if (!o.b.id) { o.b.body[3].y = water_surface_live(p.x, p.z); if (!o.b.spawn(*physics_)) continue; }
         if (remote) {
             // another machine drives it: steered to where that says it is now

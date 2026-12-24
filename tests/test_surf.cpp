@@ -135,7 +135,7 @@ TEST_CASE("surf: the swash runs up the beach in lobes, not along one contour", "
     CHECK(lo >= 0.70f); CHECK(hi <= 1.30f);
     CHECK(hi - lo > 0.2f);
     // the sheet still never climbs over the highest run-up its height allows
-    const float top = 1.3f * std::min(1.1f * 1.5f * 1.15f * surf::h0(W), b * (6.0f + 10.0f * 1.5f * surf::h0(W)));
+    const float top = 1.3f * std::min(1.1f * 1.5f * 1.15f * surf::h0(W), b * surf::run(1.5f * surf::h0(W)));
     for (float t = 0.0f; t < 60.0f; t += 0.25f) CHECK(surf::eta(glm::vec2(kX, kZ0), top + 0.01f, b, t, W, glm::vec2(0.0f)) == 0.0f);
 }
 
@@ -147,4 +147,11 @@ TEST_CASE("surf: a front's speed falls to nothing at the shoreline", "[water]") 
     float D = R, t = 0.0f;
     while (D > 0.05f && t < 60.0f) { D -= surf::front_speed(D, R) * 0.01f; t += 0.01f; }
     CHECK(t > surf::kIn * 0.85f); CHECK(t < surf::kIn * 1.1f);
+}
+
+TEST_CASE("surf: the sheet goes up the sand at a walker's to a runner's pace, never like a flood", "[water]") {
+    for (float hv : { 0.4f, 1.0f, 1.8f, 2.6f }) {
+        const float up = surf::run(hv), secs = surf::kUp * surf::kSwash;      // (thrown up the slope: twice the mean pace at its foot)
+        CHECK(2.0f * up / secs < 6.5f); CHECK(up / secs > 0.8f); CHECK(2.0f * up / (surf::kSwash - secs) < 5.0f);
+    }
 }

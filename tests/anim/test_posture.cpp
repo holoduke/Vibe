@@ -28,7 +28,7 @@ TEST_CASE("posture: the trunk's lean grows with the pace, less going sideways or
     for (float s = 0.25f; s < 8.0f; s += 0.25f) {                 // never less at a faster pace, and capped
         const float l = trunk_lean_target(p, s, s);
         CHECK(l >= last);
-        CHECK(l < 0.3f);
+        CHECK(l < 0.36f);
         last = l;
     }
     CHECK_THAT(trunk_lean_target(p, 4.0f, 0.0f), WithinAbs(p.run * p.side_share, 1e-5));        // sideways
@@ -167,15 +167,15 @@ TEST_CASE("real asset: seen from outside, the head is steadier, the trunk leans 
     const Run off = run_gait(set, false, false), on = run_gait(set, true, false), sprint = run_gait(set, true, true);
     // the head: the gait's swing mostly taken out (measured 1.25 -> 0.45 rad/s rms at the run)
     CHECK(on.head_rms < 0.7f * off.head_rms);
-    // the lean of the pace: about 8.6 degrees at the run, more at the sprint (the takes: 5.7 and 18)
+    // the lean of the pace: about 10 degrees at the run, 17 at the sprint (the takes: 5.7 and 18)
     CHECK(on.lean > 0.10f);
-    CHECK(on.lean < 0.20f);
+    CHECK(on.lean < 0.23f);
     CHECK(sprint.lean > on.lean);
-    CHECK(sprint.lean < 0.32f);
+    CHECK(sprint.lean < 0.38f);
     // the rifle at the ready is no longer fixed in the view's direction: it swings with the chest, a little
     CHECK(off.rifle_yaw_range < 0.01f);
     CHECK(on.rifle_yaw_range > 0.03f);
-    CHECK(on.rifle_yaw_range < 0.25f);
+    CHECK(on.rifle_yaw_range < 0.32f);      // (0.29 since the shoulders answer the legs: posture_steady THE SHOULDERS DRIVE THE RUN)
 }
 
 TEST_CASE("controller: a slow pace gets going (a wish under 1.5 m/s stood at 0.1 m/s against friction)", "[anim][posture][game]") {

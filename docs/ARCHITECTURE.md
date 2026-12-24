@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-24. [Gannet Rock's rocks](systems/places.md#island-geology), [vapour trails](systems/racing-and-flight.md#vapour-trails-2026-12-24), [the wash on the beach](systems/water-and-vegetation.md#the-wash-on-the-beach-slower-2026-12-24), [faces and glances](systems/animation.md#faces-and-glances-of-people-with-nothing-to-do-2026-12-24): `npc/face_life.h`, `anim/walk_gaze.h`, [bald from behind](systems/characters.md#bald-from-behind-2026-12-24).
 - 2026-12-23. [Follow-through between motions](animation/actions.md#follow-through-between-motions-2026-12-23), [living skin](systems/characters.md#pedestrian-faces-and-fabrics), the club in the dark ([Afterglow](systems/places.md#afterglow-the-party-centre-2026-12-22)), lava with a body ([streams](systems/terrain.md#lava-streams-on-the-cone-2026-12-23)) and `tools/audio/gunshots.py`, which cuts the gunshots.
 - 2026-12-23. [Terrain updates after large camera moves](systems/performance.md#terrain-updates-after-large-camera-moves) describes how the ground cache reuses valid tiles. [Upscaler startup](systems/performance.md#dlss-startup-and-frame-counts) covers saved denoiser preferences and pauses in frame generation.
 
@@ -49,6 +50,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Service station traffic](systems/traffic-and-navigation.md#service-station-traffic) covers drivers passing occupied spaces and the retirement of the station aisle as a commuter garage.
 
+- 2026-12-24. [The old shed](systems/places.md#the-old-shed-2026-12-24): one small building in the open country west of the volcano (`tools/shed`).
+- 2026-12-24. [The player's run](systems/animation.md): forward lean, shoulders against the legs, gun across the chest.
 - 2026-12-22. [Lake Bruna picnic groves](systems/places.md#lake-bruna-picnic-groves) adds six timber picnic decks and denser woodland on the dry banks.
 
 - 2026-12-22. [Pier anglers](systems/places.md#pier-anglers) links casting, reel motion, line tension and the fishing HUD to the same NPC clock.
@@ -357,6 +360,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-19. [Landscape colour and plant placement](systems/terrain.md#landscape-colour-and-plant-placement) describes the ground palette, the grass visibility test and GPU timings at three viewpoints.
 
+- 2026-12-24. [The General's house](systems/places.md#the-house-2026-12-24) is new: eleven furnished rooms on two floors (`tools/gannet/house.py`).
 - 2026-12-23. [Gannet Rock](systems/places.md#gannet-rock) has a new house and one jointed body of rock (`tools/gannet/strata.py`, laid on `ground.txt`).
 - 2026-12-23. `src/engine/crater_stones.h`: which stones a crater takes and the broken blocks it leaves ([places](systems/places.md)).
 - 2026-12-19. [The residence on Gannet Rock](systems/places.md#gannet-rock) adds a guarded villa, a public quay and eleven armed posts. The NPC limit is 640 to accommodate the garrison alongside residents and hikers.

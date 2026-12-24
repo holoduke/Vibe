@@ -761,6 +761,11 @@ struct RibbonBuilder {
             v.insert(v.end(), { q0, q1, q2, q0, q2, q3 });
         }
     }
+    // (each point its own three numbers in the tint: the vapour trails')
+    void strip_tinted(std::span<const glm::vec3> p, std::span<const float> w, std::span<const float> a, std::span<const glm::vec3> tint) {
+        const size_t first = v.size(); strip(p, w, a, glm::vec3(0.0f));
+        for (size_t k = first, i = 0; k + 5 < v.size(); k += 6, ++i) for (int c : { 0, 1, 2, 3, 4, 5 }) v[k + size_t(c)].normal = tint[i + (c == 2 || c == 4 || c == 5 ? 1 : 0)];
+    }
     void segment(glm::vec3 a, glm::vec3 b, float w, float alpha, glm::vec3 tint) {
         strip({ a, b }, { w, w }, { alpha, alpha }, tint);
     }
@@ -857,6 +862,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     smoke.v.clear(); glow.v.clear(); flash.v.clear(); flame.v.clear(); jflame.v.clear();
     smoke.eye = glow.eye = flash.eye = flame.eye = jflame.eye = eye;
     static RibbonBuilder rocketPlume,rocketSmoke;
+    static RibbonBuilder vapour;      // (the aircraft's vapour trails: kind 19)
+    vapour.v.clear(); vapour.eye = eye;
     rocketSmoke.v.clear(); rocketSmoke.eye = eye;
     rocketPlume.v.clear(); rocketPlume.eye = eye;
     // A LAMP'S GLOW SEEN FROM AFAR (2026-12-01, the owner: "the red lights at the launch pad glow
@@ -975,6 +982,48 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         }
     }
 
+    // VAPOUR TRAILS (2026-12-24, the owner: "trail of planes is a bit unrealistic. water vapour must be better shown"). It was one soft ribbon that
+    // began at the tail and was gone after six seconds. The water in an exhaust freezes a plane's length behind it: a clear gap, then a thin
+    // dense line from each engine; the wings' wake rolls the two up, carries them down and apart; after some seconds they billow into puffs,
+    // spread, join, are torn and dry up from the edges. How long depends on the air: high and cold they hang for 25 s, low down for a few.
+    // In a hard turn the air over the wing tips condenses too, for a moment.
+    fn_part([&] {
+    for (const auto& f : spacejet_->flights) {
+        if (f.trail.size() < 2) continue;
+        for (int s = -1; s <= 1; s += 2) {
+            const auto put_strand = [&](bool tips) {
+                static thread_local std::vector<glm::vec3> p, tint; static thread_local std::vector<float> w, a;
+                p.clear(); tint.clear(); w.clear(); a.clear();
+                const auto flush = [&] { if (p.size() > 1) vapour.strip_tinted(p, w, a, tint); p.clear(); tint.clear(); w.clear(); a.clear(); };
+                for (size_t i = 0; i < f.trail.size(); ++i) {
+                    const auto& tp = f.trail[i]; const float age = f.t - tp.t;
+                    if (tp.smoke > 0.5f) break;
+                    if (i > 0 && tp.t - f.trail[i - 1].t > 1.0f) flush();      // (on the ground in between)
+                    // (older than 3 s one point in four: they lie on a smooth line, half a second apart)
+                    if (age > 3.0f && i + 1 < f.trail.size() && uint32_t(tp.t / 0.36f) == uint32_t(f.trail[i + 1].t / 0.36f)) continue;
+                    const float high = glm::smoothstep(70.0f, 420.0f, tp.p.y - rt_.water_level), life = tips ? 0.9f : glm::mix(6.0f, 25.0f, high);
+                    if (age > life) { flush(); continue; }
+                    const float u = age / life, key = std::fmod(tp.t, 600.0f) * 40.0f + float(f.id) * 31.0f + float(s) * 11.0f;
+                    const float gap = tips ? 1.0f : glm::smoothstep(0.05f, 0.22f, age), end = 1.0f - glm::smoothstep(0.55f, 1.0f, u);
+                    const float wake = 1.0f - std::exp(-age / 2.2f), billow = glm::smoothstep(3.0f, 10.0f, age);
+                    glm::vec3 at = tp.p + tp.r * (float(s) * f.scale * (tips ? 2.3f : 0.32f + 0.85f * wake)) + wind_vel_ * (0.25f * age);
+                    if (!tips) {
+                        at.y -= f.scale * 1.1f * wake;
+                        at += tp.r * (billow * f.scale * 0.55f * std::sin(tp.t * 3.1f + float(s))) + glm::vec3(0.0f, billow * f.scale * 0.45f * std::sin(tp.t * 2.3f + 1.7f * float(s) + float(f.id)), 0.0f);
+                    }
+                    const float wide = tips ? (0.10f + 0.35f * age) * f.scale : (0.16f + 0.34f * std::pow(age, 0.72f)) * f.scale * (1.0f + 0.35f * billow * std::sin(tp.t * 4.7f + 2.0f * float(s)));
+                    const float shown = min_w(at, wide, 0.7f), thin = wide / shown;      // (a trail thinner than a pixel is fainter, not wider)
+                    p.push_back(at); w.push_back(shown);
+                    const float dense = tips ? 0.75f * glm::smoothstep(1.7f, 3.6f, tp.g) * (1.0f - u) : glm::mix(0.50f, 0.95f, high) / (1.0f + 0.05f * age);
+                    a.push_back(gap * end * dense * std::sqrt(thin)); tint.push_back(glm::vec3(age, u, key));
+                }
+                flush();
+            };
+            put_strand(false);
+            if (f.turn_g > 1.6f || (f.trail.size() > 6 && f.trail[f.trail.size() - 6].g > 1.6f)) put_strand(true);
+        }
+    }
+    });
     // Contrails + afterburner glow.
     fn_part([&] {
     for (const auto& f : spacejet_->flights) {
@@ -1022,20 +1071,11 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                     sa.push_back(life * life * gap * std::min(1.0f, age * 4.0f + 0.3f) * 0.9f);
                     continue;
                 }
-                p.push_back(tp.p + glm::vec3(0.0f, age * 0.6f, 0.0f));   // slow rise
-                float wd = (0.45f + age * 0.75f + std::min(tp.g, 8.0f) * 0.05f) * f.scale;
-                w.push_back(min_w(tp.p, wd, 0.8f));
-                float life = 1.0f - age / 6.0f;
-                a.push_back(std::max(0.0f, life * life) * 0.55f);
-            }
-            if (!f.dead && !f.destroying) {
-                glm::vec3 ex = f.pos - f.fwd * (3.0f * f.scale * 0.9f);
-                p.push_back(ex); w.push_back(min_w(ex, 0.35f * f.scale, 0.8f)); a.push_back(0.0f);
+                p.push_back(tp.p); w.push_back(min_w(tp.p, 0.6f * f.scale, 0.8f)); a.push_back(0.0f);      // (where the smoke column joins it; the vapour itself: below)
             }
             if (!f.dead && f.destroying) {
                 sp.push_back(f.pos); sw.push_back(min_w(f.pos, 1.0f * f.scale, 1.2f)); sa.push_back(0.6f);
             }
-            smoke.strip(p, w, a, glm::vec3(0.92f, 0.93f, 0.95f));
             smoke.strip(sp, sw, sa, glm::vec3(0.07f, 0.065f, 0.06f));
         }
         // (the live engine's exhaust - core, afterburner plume, shock diamonds - is airfield_jet_fx's, below)
@@ -1814,7 +1854,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // (rain on the GPU: engine/rain_params.h; VIBE_NO_GPU_RAIN=1: none at all, to measure what it costs)
     static const bool no_gpu_rain = std::getenv("VIBE_NO_GPU_RAIN") != nullptr;
     const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
-    const size_t n_smoke = smoke.v.size()+rocketSmoke.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
+    const size_t n_smoke = smoke.v.size()+rocketSmoke.v.size()+vapour.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
     if (!rain_gpu.on && vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
         n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.size() + cloth.v.size() + spray.v.size() + mist.v.size() + marks.v.size() + blood.v.size() + bstain.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
 
@@ -1838,6 +1878,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     auto r_glow  = put(glow.v);
     auto r_rocket = put(rocketPlume.v);
     auto r_exhaust = put(rocketSmoke.v);
+    auto r_vapour = put(vapour.v);
     auto r_flash = put(flash.v);
     auto r_flame = put(flame.v);
     auto r_jflame = put(jflame.v);
@@ -2100,6 +2141,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             draw_refl(r_flash, 2.0f);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
         }
+        draw(r_vapour, 19.0f, 1.0f);
         draw(r_smoke, 0.0f, 1.0f);
         if (r_exhaust.second) {
             vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,fx_->rocket_smoke_pipeline);

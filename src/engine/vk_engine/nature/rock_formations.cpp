@@ -1749,6 +1749,98 @@ void place_giants(const Env& env) {
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
+// GANNET ROCK (2026-12-24, the owner: the rocks at the General's island are "too cartoony"). Its rock was a mesh of jointed columns of its own;
+// now its steep ground (assets/places/gannet/gannet.places) carries the cliff walls every other cliff has, and what the ground cannot
+// be stands here: sea stacks off its open sides, blocks fallen into the surf at the cliffs' feet, armour stone along the two moles.
+void place_gannet(const Env& env) {
+    const glm::vec2 o(3500.0f, 830.0f);
+    if (env.ground(o.x + 45.0f, o.y) < env.water + 10.0f) return;      // (no such island in this level)
+    const float wl = env.level ? env.level(o.x + 160.0f, o.y) : env.water;
+    const int bo[3] = { find("sea_boulder1"), find("sea_boulder2"), find("sea_boulder3") };
+    const int crag = find("sea_crag"), group = find("sea_group"), pile = find("pile"), outcrop = find("outcrop");
+    int stacks = 0, blocks = 0, armour = 0;
+    // 1. the skerries: x east, z south of the quay's middle, size. What is left of the rock further out: one big crag, two lower ones
+    //    leaning on it, half drowned (the sea stacks of the coast have a flat cap that looks like a table from a boat beside them).
+    constexpr float kStacks[7][3] = { { 146, -40, 2.5f }, { 153, 22, 1.7f }, { 118, 88, 2.2f }, { 34, 128, 1.9f }, { 66, -124, 2.6f }, { 40, -140, 1.5f }, { -52, 112, 1.6f } };
+    for (int k = 0; k < 7; ++k) {
+        const glm::vec2 p = o + glm::vec2(kStacks[k][0], kStacks[k][1]);
+        const float s = kStacks[k][2];
+        if (env.ground(p.x, p.y) > wl - 0.5f) continue;
+        if (add_fixed(env, crag, p, wl - 1.1f * s, 1.3f * float(k), s, 8, 0, false)) ++stacks;
+        for (int j = 0; j < 2; ++j) {
+            const float a = 2.1f * float(k) + 2.6f * float(j);
+            const glm::vec2 q = p + glm::vec2(std::cos(a), std::sin(a)) * (3.6f * s);
+            add_fixed(env, j ? group : bo[k % 3], q, wl - (j ? 0.5f : 1.5f) * s, a, 0.75f * s, 8, 0, false);
+        }
+    }
+    // 2. the blocks: all round, where the water meets the rock
+    Rng r(0x6A22E7u);
+    for (int k = 0; k < 150; ++k) {
+        const float a = 6.2831853f * (float(k) + r.in(-0.4f, 0.4f)) / 150.0f;
+        const glm::vec2 d(std::cos(a), std::sin(a));
+        float t = 190.0f;
+        while (t > 40.0f && env.ground(o.x + 22.0f + d.x * t, o.y + d.y * t) < wl) t -= 1.0f;
+        const glm::vec2 edge = o + glm::vec2(22.0f, 0.0f) + d * t;
+        const float out = r.in(-1.0f, 6.0f), pick = r(), sc = r.in(0.55f, 1.25f), yaw = r.in(-3.14f, 3.14f);
+        if (t < 41.0f || (edge.x < o.x - 24.0f && std::abs(edge.y - o.y) < 38.0f)) continue;      // (the harbour)
+        const glm::vec2 p = edge + d * out;
+        const float g = env.ground(p.x, p.y);
+        const int piece = pick < 0.45f ? bo[size_t(pick * 100.0f) % 3] : pick < 0.62f ? crag : pick < 0.80f ? group : pick < 0.92f ? pile : outcrop;
+        const float s = (piece == pile || piece == outcrop) ? 0.8f * sc + 0.3f : sc;
+        if (add_fixed(env, piece, p, std::min(std::max(g + 0.8f * s, wl - 1.6f * s), g + 2.2f * s), yaw, s, 8, 0, false)) ++blocks;
+    }
+    // 3. the armour of the moles: two courses of big stones on their outer sides, the lower one further out
+    const auto course = [&](glm::vec2 a, glm::vec2 b, glm::vec2 side) {
+        const float L = glm::distance(a, b); const glm::vec2 t = (b - a) / L;
+        for (int row = 0; row < 2; ++row)
+            for (float x = 0.8f + 1.3f * float(row); x < L; x += r.in(2.3f, 3.2f)) {
+                const glm::vec2 p = o + a + t * x + side * (3.1f + 2.7f * float(row) + r.in(-0.3f, 0.4f));
+                if (add_fixed(env, bo[size_t(r() * 3.0f) % 3], p, wl - (row ? 1.9f : 0.5f) + r.in(-0.4f, 0.4f), r.in(-3.14f, 3.14f), r.in(0.58f, 0.92f), 8, 0, false)) ++armour;
+            }
+    };
+    course({ -108.0f, -26.0f }, { -50.0f, -26.0f }, { 0.0f, -1.0f });
+    course({ -100.0f, 26.0f }, { -50.0f, 26.0f }, { 0.0f, 1.0f });
+    course({ -106.0f, -28.0f }, { -106.0f, -13.0f }, { -1.0f, 0.0f });
+    course({ -98.0f, 28.0f }, { -98.0f, 13.0f }, { -1.0f, 0.0f });
+    // 4. the broken edges: over the whole island, every 6 m. At the brow of a steep face rock breaks through the turf, and on slopes too
+    //    gentle for the cliff walls ribs of it stand out. Each piece reaches down to the lowest ground under it: no underside shows.
+    const int big[4] = { find("boulder_l1"), find("boulder_l2"), find("boulder_l3"), find("boulder_l4") };
+    int brows = 0, ribs = 0;
+    for (int j = -22; j <= 20; ++j)
+        for (int i = -10; i <= 23; ++i) {
+            const glm::vec2 p = o + glm::vec2(float(i) * 6.0f + r.in(-2.6f, 2.6f), float(j) * 6.0f + r.in(-2.6f, 2.6f));
+            const float pick = r(), size = r(), turn = r.in(-0.6f, 0.6f), g = env.ground(p.x, p.y);
+            if (g < wl + 1.0f) continue;
+            glm::vec2 down(0.0f, 1.0f);
+            const float m = slope_at(env.ground, p.x, p.y, &down);
+            float drop = 0.0f;
+            for (int k = 0; k < 8; ++k) {
+                const glm::vec2 d(std::cos(0.7854f * float(k)), std::sin(0.7854f * float(k)));
+                if (const float h = g - env.ground(p.x + 7.0f * d.x, p.y + 7.0f * d.y); h > drop) { drop = h; if (m < 0.7f) down = d; }
+            }
+            const bool brow = m < 0.7f && drop > 5.0f, slope = m >= 0.7f && m < 1.6f;
+            if ((!brow || pick > 0.72f) && (!slope || pick > 0.55f)) continue;
+            int piece; float s;
+            if (brow) {
+                piece = pick < 0.26f ? outcrop : pick < 0.42f ? crag : pick < 0.50f ? pile : big[size_t(pick * 100.0f) % 4];
+                s = piece == outcrop ? 0.55f + 0.5f * size : piece == crag ? 0.75f + 0.6f * size : piece == pile ? 0.5f + 0.4f * size : 0.8f + 0.9f * size;
+            } else {
+                piece = pick < 0.20f ? crag : pick < 0.38f ? outcrop : big[size_t(pick * 100.0f) % 4];
+                s = piece == crag ? 1.0f + 0.8f * size : 0.9f + 0.8f * size;
+            }
+            if (piece < 0) continue;
+            const Piece& P = g_kit[size_t(piece)];
+            const glm::vec2 c = p + down * (brow ? 1.6f : 0.0f);
+            const float yaw = yaw_of(down) + turn, rad = 0.36f * s * std::max(P.bmax.x - P.bmin.x, P.bmax.z - P.bmin.z);
+            float low = env.ground(c.x, c.y);
+            for (int k = 0; k < 8; ++k) low = std::min(low, env.ground(c.x + rad * std::cos(0.7854f * float(k)), c.y + rad * std::sin(0.7854f * float(k))));
+            const float y = std::max(low - s * P.bmin.y - 0.2f, env.ground(c.x, c.y) - 0.80f * s * P.bmax.y);
+            if (y + s * P.bmin.y > low + 0.4f || y + s * P.bmax.y < env.ground(c.x, c.y) + 0.35f) continue;      // (its foot in the air, or all of it buried)
+            if (add_fixed(env, piece, c, std::min(y, env.ground(c.x, c.y) - 0.15f * s * P.bmax.y), yaw, s, 8, 0)) ++(brow ? brows : ribs);
+        }
+    log::infof("[rocks] Gannet Rock: %d skerries, %d blocks in the surf, %d armour stones, %d on the brows, %d on the slopes", stacks, blocks, armour, brows, ribs);
+}
+
 void place(const Env& env) {
     g_placed = true;
     g_inst.clear();
@@ -1779,6 +1871,7 @@ void place(const Env& env) {
     if (!std::getenv("VIBE_NO_RIVER_BIG_ROCKS")) place_river_big_rocks(env);
     if (!std::getenv("VIBE_NO_STREAM_BOULDERS")) place_stream_boulders(env);
     if (!std::getenv("VIBE_NO_WORN_ROCKS")) place_river_worn(env);
+    if (!std::getenv("VIBE_NO_GANNET_ROCKS")) place_gannet(env);      // (VIBE_NO_GANNET_ROCKS=1: without its stacks, blocks and armour stone)
     place_shore(env);
     std::vector<BankSite> banks;
     survey_banks(env,banks);

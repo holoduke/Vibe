@@ -20,6 +20,15 @@ From Lake Bruna in Location, follow the shore about 80 m east to the first roofe
 
 Rebuild the models and collision boxes with `blender -b --python tools/picnic/make_picnic.py`. Local +Z in the game points uphill to five steps. When moving a deck, update the plot transform and its clearing together. The [lake tests](../../tests/test_volcano.cpp) check dry ground, pile depth, tree and rock exclusion, and the bank at the foot of the stairs.
 
+## The old shed (2026-12-24)
+
+Owner: "on my saved location add a small wooden building, it's in the middle of nowhere. a shed. a bit old". It stands alone
+at (-2573, 987), on a hilltop west of the volcano, 10 m from where the owner had saved, with its half-open door toward that spot.
+One room of 4.2 x 3.2 m to walk into: grey boards with gaps and two missing, a roof of rusted iron with one sheet slipped
+and one lifted corner, a workbench with a vice, shelves, tools, a chest and a lantern. Outside are firewood, a chopping
+block with an axe, a rain barrel and a cart wheel. `blender -b --python tools/shed/make_shed.py` writes the model and its
+collision boxes. It rests on field stones, so the ground is not changed, and the heather round it stays (`tests/test_heath.cpp`).
+
 ## The lake road (2026-12-23)
 
 [lake.roads](../../assets/places/bruna_anglers/lake.roads) takes a dirt road 1.6 km from the first hairpin of the pass to the fishing club. A package's road may begin `from pass`: at a point of the volcano's route, without a junction record. After a change run `vibe_roadbake`, then `vibe_roadbake --check` and `--junctions --strict`.
@@ -238,7 +247,7 @@ the other sites, hikers and airport passengers. Both peers must agree on the fir
 the approach through the seabed. The channel stamp keeps the waterway clear between the piers.
 Run `blender -b -t 4 --python tools/gannet/make_gannet.py` from the repository root to regenerate
 the distant silhouette, the island, the close details and their shared collision file.
-The generator loads `tools/gannet/residence.py` for the villa, its furnishings and its perimeter.
+The generator loads `tools/gannet/house.py` for the house and its rooms, and `residence.py` for the court, walls and towers.
 Keep the quay, lighthouse and steps aligned with the terrain stamps when changing either file.
 
 ### Gannet Rock's boats
@@ -248,26 +257,39 @@ driven like Port Shoreside's three. Until 2026-12-23 a trawler and a launch lay 
 (`src/engine/gannet_boats.h`: buoyancy at eight points a boat, lines of twelve segments, decks one walks on) still
 carries Port Shoreside's yachts and its container ship. Run `--tests=gannet,boat` after changing either.
 
-### The house (2026-12-23)
+### The house (2026-12-24)
 
-Rebuilt after the owner's "rewrite the general's island, make it much nicer, the house, redesign it". `residence.py villa()`:
-two glass floors between concrete slabs, held by stone cores. The upper floor hangs over the court and over an open terrace with
-a fire. Above it are a glass pavilion and a helipad on its own stem. The salon can be entered from the court and from the
-back (`salon()`: fireplace, table, the General's desk; its lamps are `lightin`). The other windows are `rooms` (slot -7: the shader
-draws a furnished room; `lit_room` picks which are lit at night). The walls, towers, gate, pool and olive trees are new too.
-The guards' posts and routes, the stairs and the restricted area did not move.
+Started over after the owner's "the house of the general is not nice, make it different: modern materials, realistic interior and
+rooms". [`house.py`](../../tools/gannet/house.py): a ground floor of board-marked concrete and glass, a box of charred timber pushed
+out over its front, a roof terrace and the helipad on the roof. Rooms have a normal height (3.1 m), and every room seen
+through the glass is modelled and can be entered; no window uses the `rooms` shader except on the distant model.
+
+| floor | rooms |
+|---|---|
+| ground | hall with the oak stairs, living room, kitchen and dining table behind the two-sided fire, study with the library wall, briefing room |
+| upper | landing, bedroom, dressing room, bathroom, guest room, gym, roof terrace |
+
+- `house_shell()` (walls, floors, stairs, glass) is in the streams `far` and `main`; `house_rooms()` (furniture) is in `trim`.
+- `partition()` and `window()` take the openings and write the collision boxes with the walls.
+- `down()` is a room's lamp: a cone from the ceiling and a weak `wash` back up. An all-round lamp under a ceiling burns a white spot in it.
+- The perimeter, gate, towers and court are still `residence.py`. Guards' posts, routes and the restricted area did not move.
 
 ### Island geology
 
-`tools/gannet/strata.py` (2026-12-23) makes one body of rock instead of separate boulders. Tilted beds (`BEDS`, `DIP`) run through
-the whole island and vertical joints cut them into about 730 columns. A column shows where the ground is steep, at the
-waterline and in the listed `CRAGS`; most end at a thick parting (`LEDGES`), which gives cliffs and ledges. Each goes down below
-the lowest ground under it, so none can float. The ground comes from `tools/gannet/ground.txt`: after a change to
-`gannet.places` run `build/tests/vibe_tests.exe "[.gannet_ground]"`, then the generator. `geology.py` keeps the breakwater's
-stones, the shading and the shelter bake. `kept_clear` guards the stairs, the lighthouse, the channel and the terrace.
+**2026-12-24** (the owner: "rocks at the general's island are too cartoony, much better"). The island has no rock model of its own
+any more: it is made by the same three systems as every other cliff of the world, so it has their scans, their lighting, their
+levels of detail and their collision.
 
-Frame cost, old island against new, same three views at 1920x1080: 11.2 to 11.4 ms, 12.8 to 15.0 ms (close over the house),
-14.1 to 15.1 ms. Triangles near by: 590,000; from beyond 1.1 km: 72,000.
+1. **The ground** (`gannet.places`): ledges, shelf, spine, summit, tor, south hump and lighthouse head, each a few overlapping
+   `rect`s with a `rough` edge and a blend of 11 to 14 m. Straight edges on purpose: a flat wall of rock fits on a flat face; on the
+   discs it had first the walls were refused ("buried") and the island was a round cake with bare gaps. A steeper blend is refused too.
+2. **The cliff walls** (`nature/rock_cliffs.cpp`): cover whatever is steeper than 55 degrees. `clear rocks` is set only on what is built.
+3. **`place_gannet`** (`nature/rock_formations.cpp`): skerries, blocks in the surf, armour stones on the moles, and rock breaking
+   through at the brows and on the gentler slopes. Each piece reaches down to the lowest ground under it. `VIBE_NO_GANNET_ROCKS=1`: without.
+
+After a change of the ground: `build/vibe_roadbake.exe` (the roads' bake checks the whole level's ground) and the print in
+`tests/test_world_places.cpp`. `[.gannet_ground]` writes the ground as a table (`tools/gannet/ground.txt`) for a quick relief picture.
+`tools/gannet/strata.py` and `geology.py`, the jointed columns of 2026-12-23, are not used by the generator now.
 
 The `bedrock` option on a slot 7 package material projects the landscape rock scan in world
 space. The colour and displacement passes use the same fixed scale (normal index `-13`).
@@ -5532,6 +5554,16 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
     and slow over the floor); past the jet's head the fluid takes over. A lamp in each nozzle lights the blast.
   - *The DJ's hands.* `party_dj.h` gives each hand a job (record, knob, fader, crossfader, start, headphones, edge, up, pitch) and a grasp; `hold_grasp` / `hold_tap` of the hold layer put the
     fingertips on the thing. The targets come from the desk's own frame. `VIBE_LOG_PARTY=1` logs `[dj]`, how far the fingertips are from it (3 cm on the near half, up to 14 cm for the far knobs).
+  - *Hands that do something (2026-12-24; the owner: "animations of hands and fingers at the dj in the club is bad ... same for people at the dancefloor").* Measured first
+    (`tests/anim/test_animator.cpp` `[hands]`): the DJ's fingertips were 3.4 cm beside the control on average and up to 25 cm, thumb and finger never nearer than 5 cm, and a
+    grasp changed in one frame. Now 0.3 cm on average, 2.2 cm between thumb and finger. `hold_shaped` (`anim/hold_layer.cpp`): the fingers and the point of the hand that is on the
+    control go over to the next grasp together, the hand opens before it takes something (`hold_open`), the trunk leans in for what the arm is short of, and `player_body.cpp`
+    puts the tips on it again with the drawn body's own fingers. `party_dj.h`: a knob is twisted there, half back and there again, a fader pushed in two goes, the cross-fader cut on
+    the beat; he stands `kCloser` nearer. He keeps his fingers (level 1) from anywhere on the floor.
+  - *The dancers' hands (2026-12-24).* `engine/party_hands.h` (tests `[party][hands]`): the dance clips have no fingers, everybody had one still half-curled hand. Each hand has a pair of
+    shapes by the kind of dance and the person (easy, open, half closed, fist, ring, flat, snap), another every eight beats: closing on the kick, snapping on two and four, or opening one
+    finger after another in the slow ones; the wrist gives with it and the fingers trail behind a hand that is thrown (`free_hands`, `character_animator.cpp action()`).
+    `VIBE_NPC_CAM=dj,1.35,15,1.85,1.1` looks down on the DJ's hands, `club<k>` is a dancer; `VIBE_TEST_HAND_DUMP=<file>` (the animation test) writes the joints of every kind of hand.
   - *The desk*: two turntables with arm, strobe dots and records with a label that turns, two players and a mixer (`dj_*` parts, `tools/party/party_dj.py`).
   - *Guests of the house*: two sofas, bottles and ropes behind the desk; people of kind `kHouseGuest` in evening dress.
   - *Shut*: the cleaners' lamps are on (`party_lights_add_all`, called by day too since then: `lights.cpp` returned before it).

@@ -11,7 +11,7 @@ The hands are not played from a capture: they are placed every frame on the weap
 
 ## Fingers
 
-`HandPose` (character_animator.h): for each of the four fingers the bend of its three joints, how far it is fanned from the middle finger's line, and three numbers for the thumb. `WeaponDef::pose_r` (pistol grip: three fingers wrapped, tighter towards the little finger, the index finger laid on the trigger) and `pose_l` (under the fore-end: fingers up round the far side, the thumb along the near side). A hand without a pose (torch, tablet, free arm) keeps the old rule: one bend for all four fingers.
+`HandPose` (anim/hand_pose.h): for each of the four fingers the bend of its three joints, how far it is fanned from the middle finger's line, and three numbers for the thumb. `WeaponDef::pose_r` (pistol grip: three fingers wrapped, tighter towards the little finger, the index finger laid on the trigger) and `pose_l` (under the fore-end: fingers up round the far side, the thumb along the near side). A hand without a pose (torch, tablet, free arm) keeps the old rule: one bend for all four fingers.
 
 ## Where the weapon is held when not aiming
 
@@ -24,3 +24,13 @@ The hands are not played from a capture: they are placed every frame on the weap
 - In the own view most of both hands is hidden by the gun; what shows is the back of the left hand and its thumb. The fingers' bends were set by reasoning, and only what shows was checked in pictures.
 
 - **Fingers on every gun (2026-12-23; the owner: "correct hand positions with all types of guns").** Three things were wrong with the hands of the scanned bodies, seen close up. (1) The little finger of the support hand passed under the fore-end's edge, touched nothing and rolled into a ball: a finger that finds nothing now closes as far as the finger beside it (`anim/character_animator.cpp` arms, `engine/build_fit.cpp` `wrap_fingers`). (2) The little finger of the trigger hand stood out under the grip: every finger was bent about the hand's one axis, so its splay at rest stayed in the fist. Each finger has its own bend axis now, and most of its splay goes as it closes (`AnimationSet::Hand::bf`, `splay`). (3) The index finger's tip was 5 cm beside the trigger, inside the receiver: `WeaponDef::trigger` is the trigger's place on each model (from `grip_r`), and `anim/finger_wrap.h` `point_at` bends and turns the finger so its tip lies there. `VIBE_LOG_GRIP=1` prints the tip's place. Tests: `[buildfit][grip]`.
+
+- **The thumb is taken to what it touches (2026-12-24).** Its joints' bends alone leave it standing off to the side: in a drawing of the joints every fist and every pinch had it sticking
+  out. `HandPose::touch` says where its end goes (the first finger's tip, the middle finger's, over a closed fist, beside the hand) and `oppose_thumb` (`anim/hand_wear.h`) turns it at its root
+  to there. This skeleton's thumb is long (105 mm, root to tip): it meets a finger that is about half straight, not one bent into a hook. Used by the DJ's grasps and the dancers' hands.
+
+- **Living hands (2026-12-24; the owner: "do finger animation improvements all over the place").** Each layer bent all four fingers alike and left them there: everybody on the street had one and
+  the same still hand, and past the second level of detail a flat one. `anim/live_hands.h` holds the shapes and what a hand does that has nothing to do (`idle_hand`: everybody's own way of holding
+  it, another every 5 - 10 s, now and then the thumb rubbing the first finger, a drum, a stretch), a hand that lies on a knee or a counter (`lying_hand`) and one round something (`closed_hand`: the
+  little finger furthest, the thumb over them). `CharacterAnimator::free_hand_at` puts it on over an action clip and in locomotion, to level 2; the fingers trail behind a swinging arm and close
+  loosely in a run. Each gesture has a hand of its own whose fingers move (talk opens and closes, a scratch rakes, a wave ripples). Test `[anim][hands]`.

@@ -31,7 +31,7 @@ inline glm::quat blend_model_joint(glm::quat original, glm::quat target,
 
 struct TrunkLean {
     // radians of forward lean of the trunk (base of the spine -> neck) at these speeds, moving forward
-    float walk = 0.07f, run = 0.15f, sprint = 0.23f;        // about 4, 8.6 and 13 degrees
+    float walk = 0.07f, run = 0.18f, sprint = 0.30f;        // about 4, 10 and 17 degrees (2026-12-24: 8.6 and 13 looked upright)
     float walk_speed = 1.5f, run_speed = 4.0f, sprint_speed = 6.8f;
     float side_share = 0.5f;                                // ... moving sideways or backward: this share of it
 };

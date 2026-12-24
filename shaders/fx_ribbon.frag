@@ -87,6 +87,39 @@ void main() {
         vec3 lit = vTint * (sun * 0.75 * fvis + scene.sky_color.rgb * 0.55 + 0.05 + flocal * 0.75);
         a = clamp(a * inten, 0.0, 1.0);
         outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);
+    } else if (kind == 19) {
+        // AN AIRCRAFT'S VAPOUR TRAIL (fx.cpp VAPOUR TRAILS). vTint = (age s, share of its life, the parcel's place along the trail), so the billows
+        // stay with the air they are in. A round body of ice crystals: lit from the sun's side, bright toward the sun (they scatter forwards), its
+        // edge smooth when young, then puffs with bites between them; it dries up from the thin places.
+        float age = vTint.x, u = vTint.y, s = vTint.z, y = vUv.y;
+        float old = smoothstep(0.0, 5.0, age), torn = 0.45 + 0.55 * old;
+        float n0 = vnoise(vec3(s * 0.23, y * 0.9, 3.0 + 0.10 * age));
+        float n1 = vnoise(vec3(s * 0.72, y * 2.1 + n0, 7.0 + 0.22 * age));
+        float n2 = vnoise(vec3(s * 2.1, y * 5.2 - n1, 11.0 + 0.45 * age));
+        float n = mix(n0 * 0.18 + n1 * 0.40 + n2 * 0.42, n0 * 0.46 + n1 * 0.34 + n2 * 0.20, old);      // (small puffs first, they grow)
+        float r = abs(y + torn * 0.36 * (n1 - 0.5));
+        float edge = 1.0 - torn * 0.80 * (1.0 - n);
+        float body = 1.0 - smoothstep(0.0, edge, r);
+        float thick = sqrt(max(1.0 - r * r / max(edge * edge, 1e-3), 0.0));
+        float dry = smoothstep(0.30, 1.0, u);
+        float a = vUv.x * body * mix(1.0, 0.30 + 1.05 * n, torn) * smoothstep(dry * 0.72 - 0.16, dry * 0.72 + 0.12, n);
+        {
+            float zs = dz_std(texelFetch(u_scene_depth, ivec2(gl_FragCoord.xy), 0).r);
+            float d_scene = 0.05 / max(1.0 - zs, 1e-7), d_here = 0.05 / max(1.0 - dz_std(gl_FragCoord.z), 1e-7);
+            a *= smoothstep(0.0, 2.0 + 0.02 * d_here, d_scene - d_here);
+        }
+        vec3 rdv = normalize(vWorld - scene.camera_pos.xyz), L = normalize(scene.sun_direction.xyz);
+        vec3 across = dFdx(vWorld) * dFdx(y) + dFdy(vWorld) * dFdy(y);
+        across = dot(across, across) > 1e-12 ? normalize(across) : vec3(0.0, 1.0, 0.0);
+        vec3 nrm = normalize(across * clamp(y + 0.5 * (n1 - 0.5), -0.95, 0.95) - rdv * max(thick, 0.15));
+        float wrap = clamp(dot(nrm, L) * 0.6 + 0.4, 0.0, 1.0), mu = max(dot(rdv, L), 0.0);
+        float fwd = 0.55 * pow(mu, 5.0) + 1.3 * pow(mu, 48.0);
+        float fvis; vec3 flocal;
+        fxf_light(vWorld, rdv, fvis, flocal);
+        vec3 sun = scene.sun_color.rgb * scene.sun_color.a;
+        vec3 lit = vec3(0.97, 0.985, 1.0) * (sun * fvis * (0.22 + 0.62 * wrap + fwd * (1.0 - 0.6 * a)) + scene.sky_color.rgb * mix(0.42, 0.66, 0.5 + 0.5 * nrm.y) + flocal * 0.4);
+        a = clamp(a * inten, 0.0, 1.0);
+        outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);
     } else if (kind == 1) {
         // Glow beam: white-hot core + coloured halo, additive.
         float v = vUv.y;

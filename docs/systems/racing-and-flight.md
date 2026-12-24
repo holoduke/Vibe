@@ -284,3 +284,13 @@ The owner: "there are way too many planes flying over when airplanes are enabled
 - **Cost**: the coast once (24 x 400 ground samples, a few ms at the first tick); per frame a lookup of the route per aircraft (a handful).
 - **Seen** (seed 20261208, 10 minutes of game time each; `build/trshot/air_traffic10_sorties.txt`, `air_traffic10_routes.png` - a top-down plot of every flight from the trace -, and the same `_busy`): Normal - a single patrol in from the north-east (in at t 149 s, round the area, gone at 439 s), two departures (t 222, 509); Busy - the patrol, three departures, an arrival that landed on 27, turned round and left again, a patrol of three. `air_patrol.png`: a group of three coming in over the sea (`VIBE_AIR_SOON=3 VIBE_AIR_CHASE=75,12,28`).
 - **Not done**: the aircraft that TAXI (`npc/taxi.h`) still fly their circuits as before (host-authoritative, their own schedule); the AA and the aim assist still count every non-player aircraft of the traffic as hostile, the airfield's own included (as before).
+
+## Vapour trails (2026-12-24)
+
+`fx.cpp` "VAPOUR TRAILS", `shaders/fx_ribbon.frag` kind 19. Two strands per aircraft, one an engine: a clear gap behind the nozzle, thin
+and dense, rolled together and carried down by the wings' wake, then billows, holes and dry edges. High up they hang for 25 s, low down
+for 6. In a turn of more than 1.7 g the wing tips draw a short one of their own. The vertex carries age, share of life and the parcel's
+place along the trail, so the puffs stay with the air. Pictures: `VIBE_AIR_CHASE`, and `VIBE_TEST_JET_PASS` with a held view from below.
+
+**The speedboat** waits where it was left: it goes back to its berth only after 15 minutes with nobody within 700 m
+(`vehicles/speedboat.cpp`, `state/speedboat.h` `left`).

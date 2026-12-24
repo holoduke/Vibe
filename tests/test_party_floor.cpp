@@ -2,6 +2,7 @@
 // something of his own, hands up only at a drop, room for the player; and a DJ whose hands are on what moves.
 #include "engine/party_dj.h"
 #include "engine/party_floor.h"
+#include "engine/party_hands.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <fstream>
@@ -135,4 +136,39 @@ TEST_CASE("the DJ: a hand on every control that moves, in reach, without a jump"
         was = n;
     }
     CHECK(scratched > 100); CHECK(moved > 1500); CHECK(jobs.size() >= 6);
+}
+
+TEST_CASE("the DJ's hands: open on the way, closed on the thing, a control worked on the beat", "[party][dj][hands]") {
+    using namespace party::dj; Desk d; double beats = 0.0; const float dt = 1.0f / 60.0f; Now was = now(0.0, false, d); float far_turn = 0.0f, fastest = 0.0f; int opened = 0;
+    for (int k = 0; k < 60 * 180; ++k) {
+        step(d, beats, dt, false); beats += dt * 126.0 / 60.0; const Now n = now(beats, false, d);
+        for (int h = 0; h < 2; ++h) {
+            const Hand& a = n.hand[h]; const double c = hand_clock(h, beats); const float in = float(c - kJob * std::floor(c / kJob));
+            if (in > 1.4f && in < 7.4f) CHECK(a.open == 0.0f);
+            opened += a.open > 0.9f;
+            CHECK(std::abs(a.open - was.hand[h].open) < 0.16f);
+            if (n.job[h] == int(Job::Knob) && in > 1.5f && in < 7.0f) far_turn = std::max(far_turn, std::abs(std::atan2(a.fingers.x, -a.fingers.z)));
+            const float turned = std::acos(std::clamp(glm::dot(a.fingers, was.hand[h].fingers), -1.0f, 1.0f)) / dt; fastest = std::max(fastest, turned);
+        }
+        was = n;
+    }
+    CHECK(opened > 500); CHECK(far_turn > 0.5f); CHECK(fastest < 13.0f);
+}
+
+TEST_CASE("the dancers' hands: alive on the beat, no two alike, no jump, no finger bent backwards", "[party][hands]") {
+    using namespace party; const float dt = 1.0f / 60.0f;
+    for (Kind kind : { Kind::Calm, Kind::Groove, Kind::Hard, Kind::Hands, Kind::Spin, Kind::Clap, Kind::Drink, Kind::Trance, Kind::Techno, Kind::Jump }) {
+        std::set<int> seen; float least = 1e9f;
+        for (uint32_t who = 5000; who < 5012; ++who) for (int side = 0; side < 2; ++side) {
+            hands::Hand was = hands::dancing(who, side, kind, 100.0); float lo = 1e9f, hi = -1e9f;
+            for (double b = 100.0; b < 140.0; b += dt * 126.0 / 60.0) {
+                const hands::Hand h = hands::dancing(who, side, kind, b);
+                for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) { CHECK(h.pose.curl[f][j] > -0.12f); CHECK(h.pose.curl[f][j] < 1.65f); CHECK(std::abs(h.pose.curl[f][j] - was.pose.curl[f][j]) < 0.40f); }
+                CHECK(std::abs(h.flex) < 0.45f); CHECK(std::abs(h.flex - was.flex) < 0.24f);
+                lo = std::min(lo, h.pose.curl[1][1]); hi = std::max(hi, h.pose.curl[1][1]); was = h;
+            }
+            least = std::min(least, hi - lo); seen.insert(int(40.0f * hands::dancing(who, side, kind, 120.3).pose.curl[1][0]));
+        }
+        CHECK(least > (kind == Kind::Clap ? 0.03f : 0.12f)); CHECK(seen.size() >= 4);
+    }
 }

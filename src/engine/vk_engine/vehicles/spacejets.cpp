@@ -579,7 +579,7 @@ void VulkanEngine::tick_spacejet(float dt) {
         if (f.hit_flash_t > 0.0f) f.hit_flash_t -= dt;
 
         // Trail sampling + ageing (also for dead jets until it fades).
-        const float kTrailLife = 6.0f;
+        const float kTrailLife = 26.0f;      // (vapour hangs; low down it is gone sooner: fx.cpp vapour_life)
         while (!f.trail.empty() && f.t - f.trail.front().t > kTrailLife)
             f.trail.erase(f.trail.begin());
         if (f.dead) continue;
@@ -988,10 +988,10 @@ void VulkanEngine::tick_spacejet(float dt) {
         f.trail_acc += dt;
         // (no vapour trail from an aircraft on the ground or rolling slowly: it piled up behind one standing on
         //  the runway into a lit ball of smoke - airfield.cpp; nor on the take-off roll, the landing roll)
-        if (!f.dead && f.trail_acc >= 0.04f && (f.destroying || (!f.on_wheels && f.speed > 50.0f))) {
+        if (!f.dead && f.trail_acc >= (f.destroying ? 0.04f : 0.09f) && (f.destroying || (!f.on_wheels && f.speed > 50.0f))) {
             f.trail_acc = 0.0f;
             f.trail.push_back({ f.pos - f.fwd * (half_len * 0.9f), f.t, f.turn_g,
-                                f.destroying ? 1.0f : 0.0f });
+                                f.destroying ? 1.0f : 0.0f, glm::cross(f.fwd, f.up) });
         }
         (void)half_len;
     }

@@ -1,0 +1,30 @@
+vibe-place 2
+id old_shed
+version 1
+places old_shed.places
+stream main old_shed.mesh read 420 free 520
+level near draw main:*
+col old_shed.col
+roomlights 30 42 day
+material board 26 .60 1.00 1.95 tile 1.7
+material board2 26 .47 .76 1.42 tile 1.5
+material board3 26 .36 .54 .95 tile 1.6
+material floor 26 .52 .70 1.05 tile 1.6
+material post 26 .34 .50 .86 tile 1.4
+material handle 26 .70 .74 .74 tile 1.0
+material endgrain 26 .85 .95 1.05 tile .5
+material bark 16 .80 .72 .62 tile .7
+material paint -1 .33 .42 .36
+material stone 7 .74 .72 .68 tile 1.6
+material iron -1 .30 .30 .29
+material rusty -1 .23 .105 .055
+material rusty2 -1 .30 .17 .10
+material rust -1 .16 .07 .038
+material iron_old -2 .13 .125 .12
+material pane -3 .16 .19 .17
+material glass -3 .10 .20 .12
+material dark -1 .02 .018 .016
+material clay -1 .42 .19 .10
+material rope -1 .46 .37 .23
+material water -4 .03 .05 .045
+material lamp -1 1 .72 .34 glow 3 1.7 .5 night lamp .2 3

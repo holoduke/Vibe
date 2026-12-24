@@ -6,6 +6,7 @@
 
 #include "anim/character_animator.h"
 #include "anim/look_split.h"
+#include "anim/walk_gaze.h"
 #include "engine/vk_engine/people/eye_contact.h"
 #include "game/player.h"
 
@@ -178,4 +179,25 @@ TEST_CASE("real asset: seated, a held look of 60 degrees turns the trunk and the
     INFO("15 degrees: chest " << d(small, s2) << ", head " << d(small, head) << ", eyes " << glm::degrees(small.eyes().x));
     CHECK_THAT(glm::degrees(flat_yaw(small, head)), WithinAbs(15.0f * 0.88f, 1.0f));
     CHECK_THAT(d(small, s2), WithinAbs(15.0f * 0.88f * 0.12f, 0.6f));
+}
+
+TEST_CASE("Somebody on foot looks about by a habit of his own, not straight ahead", "[anim][look][gaze]") {
+    float ahead_all = 0.0f, total = 0.0f, least = 1.0f, most = 0.0f;
+    for (uint32_t who = 1; who <= 60; ++who) {
+        const walkgaze::Habit h = walkgaze::habit(who);
+        walkgaze::To was = walkgaze::To::Ahead;
+        float ahead = 0.0f, ground = 0.0f, all = 0.0f;
+        for (uint32_t n = 0; n < 400; ++n) {
+            float r[5]; for (uint32_t k = 0; k < 5; ++k) r[k] = walkgaze::unit(who * 977u + n, 50u + k);
+            const walkgaze::Look l = walkgaze::next(h, was, r);
+            CHECK(!(l.to == walkgaze::To::Ahead && was == walkgaze::To::Ahead));
+            CHECK(std::abs(l.yaw) < 1.05f); CHECK(l.pitch > -0.55f); CHECK(l.pitch < 0.42f); CHECK(l.secs > 0.4f); CHECK(l.secs < 6.0f);
+            was = l.to; all += l.secs;
+            if (std::abs(l.yaw) < 0.12f && std::abs(l.pitch) < 0.13f) ahead += l.secs;
+            if (l.to == walkgaze::To::Ground) ground += l.secs;
+        }
+        ahead_all += ahead; total += all; least = std::min(least, ground / all); most = std::max(most, ground / all);
+    }
+    CHECK(ahead_all / total < 0.33f);
+    CHECK(most > least + 0.3f);      // (people differ)
 }

@@ -460,6 +460,13 @@ elif CLIP_FIX and GARMENTS:
 def join_groups(objs):
     """A groom's card GROUPS of one level as one mesh. (2026-12-08, mh7: only Group0 was read - a long style keeps its
     back and sides in Group1, an updo its fringe: Celeste was bare from behind. The groups share the one card atlas.)"""
+    # (2026-12-24: the join matches uv layers BY NAME, and the export calls one group's only layer "UVmap_0" and the other's "LightMapUV":
+    #  the second group's cards lost their uvs - Mila, Yara, Marta and Magnus were bald from behind. One layer each, of one name.)
+    for o in objs:
+        uvs = o.data.uv_layers
+        while len(uvs) > 1:
+            uvs.remove(uvs[len(uvs) - 1])
+        uvs[0].name = "UVMap"
     if len(objs) > 1:
         with bpy.context.temp_override(active_object=objs[0], selected_objects=objs, selected_editable_objects=objs):
             bpy.ops.object.join()

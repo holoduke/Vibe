@@ -1291,7 +1291,7 @@ private:
         bool      strike = false;           // player-called airstrike: friendly, plain bomb, one run
         bool      strike_remote = false;    // ... called by another player (multiplayer): does not drive this player's tablet
         // Contrail: exhaust positions sampled every ~40 ms (newest last).
-        struct TrailPt { glm::vec3 p; float t; float g; float smoke = 0.0f; };
+        struct TrailPt { glm::vec3 p; float t; float g; float smoke = 0.0f; glm::vec3 r{ 0.0f }; };      // (r: the wings' way, for the two strands)
         std::vector<TrailPt> trail;
         float     trail_acc = 0.0f;
         // Combat state: 3 hits to kill. hit_flash_t > 0 -> red tint.
