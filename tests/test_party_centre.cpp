@@ -90,4 +90,7 @@ TEST_CASE("who works the bar goes his round without a jump", "[party]") {
         sat += c.role == party::Role::Dine && c.zone == party::Zone::Club && std::abs(c.at.x + 6.28f) < 0.2f;
     }
     REQUIRE(bar == 5); REQUIRE(sat >= 9); REQUIRE(fresh == 4);
+    // the toilets: two behind the ladies' door (x 19.3 - 20.4), two behind the gents' (27.6 - 28.7)
+    int women = 0; for (const auto& c : r.cast) if (c.role == party::Role::Fresh) { women += party::ladies(c); CHECK((c.at.x < 22.4f || c.at.x > 26.0f)); }
+    CHECK(women == 2);
 }
