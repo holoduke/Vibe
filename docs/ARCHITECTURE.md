@@ -360,6 +360,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-19. [Landscape colour and plant placement](systems/terrain.md#landscape-colour-and-plant-placement) describes the ground palette, the grass visibility test and GPU timings at three viewpoints.
 
+- 2026-12-24. [The General's house](systems/places.md#the-house-2026-12-24) is new: eleven furnished rooms on two floors (`tools/gannet/house.py`).
 - 2026-12-23. [Gannet Rock](systems/places.md#gannet-rock) has a new house and one jointed body of rock (`tools/gannet/strata.py`, laid on `ground.txt`).
 - 2026-12-23. `src/engine/crater_stones.h`: which stones a crater takes and the broken blocks it leaves ([places](systems/places.md)).
 - 2026-12-19. [The residence on Gannet Rock](systems/places.md#gannet-rock) adds a guarded villa, a public quay and eleven armed posts. The NPC limit is 640 to accommodate the garrison alongside residents and hikers.
