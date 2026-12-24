@@ -10,12 +10,12 @@ using namespace vibe;
 TEST_CASE("bake levels: fill coarse levels first and stop at the ground budget", "[bakelevels]") {
     bake_tiles::Level levels[5];
     clipmap::Updates work;
-    for (int step = 0; step < 12; ++step) {
+    for (int step = 0; step < 20; ++step) {
         work.clear();
         bake_tiles::schedule(work, levels, 3, 256, false);
-        CHECK(work.texels() == (step < 4 ? 16u : 8u) * 256 * 256);
+        CHECK(work.texels() == (step < 4 ? 16u : 4u) * 256 * 256);
         CHECK(levels[4].ready() == (step >= 3));
-        CHECK(levels[3].ready() == (step == 11));
+        CHECK(levels[3].ready() == (step == 19));
         CHECK(levels[2].full_redraw());
     }
 }

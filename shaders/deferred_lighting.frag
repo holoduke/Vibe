@@ -2116,6 +2116,15 @@ void dl_main(ivec2 frag, float z_buf) {
         float rt_w = rr_q
             ? (1.0 - smoothstep(0.55, 0.85, rr_r)) * (1.0 - smoothstep(110.0, 150.0, cam_dist))
             : (1.0 - smoothstep(0.35, 0.6, rr_r)) * (1.0 - smoothstep(40.0, 60.0, cam_dist));
+        // A DULL SURFACE TAKES NO RAY (2026-12-24; render_budget.z bit 512). Every surface smoother than 0.85 cast one: a dry car park in the
+        // sun, paving, painted walls - 1.7 of the 4 ms of light outdoors beside a building, for a few hundredths of their colour. What a
+        // broad lobe brings home is the sky where the sky is open and the room's bounced light where it is not, and both are known here.
+        // Not for metal, car paint, a mirror, a wet or polished surface, nor at a slant, where the reflection is strong.
+        if (rr_q && !cpaint && !mirror_px && material_id != 15 && (int(scene.render_budget.z) & 512) != 0) {
+            float dull = smoothstep(0.38, 0.52, rr_r) * (1.0 - smoothstep(0.10, 0.22, max(F_env.r, max(F_env.g, F_env.b))));
+            env = mix(env, mix(gi_indirect, env, clamp(sky_vis, 0.0, 1.0)), dull);
+            rt_w *= 1.0 - dull;
+        }
         bool trace_gloss = rt_w > 0.01 && (scene.rt_flags2.y & 1) != 0 && scene.rt_flags.x != 0 && !foliage && material_id != 9;
         if (cpaint && (!trace_gloss || rt_w < .999)) {
             env = car_coat_sky(world_pos, Rr, ambient_ground * ground_atten, sky_radiance(Rr) * open_k, cc_polish);

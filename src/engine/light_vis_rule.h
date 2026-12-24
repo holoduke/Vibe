@@ -24,6 +24,7 @@ constexpr int kEngineBudgetBits = kTerrainShare | kTerrainLone | kLampPick;
 // is only worth carrying if it was searched under this sun from this view: after a camera cut or a sun move every
 // visit searches afresh for 16 frames (by then each traced pixel has searched four times), not only on the one frame.
 constexpr int kBlockerReuse = 256;
+constexpr int kDullNoRay = 512;      // (a dull surface casts no reflection ray: deferred_lighting.frag "A DULL SURFACE TAKES NO RAY")
 constexpr std::uint64_t kBlockerReuseSettle = 16;
 constexpr int settle_blocker_reuse(int budget, std::uint64_t frames_since_reset) {
     return frames_since_reset < kBlockerReuseSettle ? budget & ~kBlockerReuse : budget;

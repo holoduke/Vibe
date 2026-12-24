@@ -857,7 +857,7 @@ struct RtSettings {
         // of the built-in one.
         // Trees: below this size on screen (bounding radius, pixels) a tree is drawn as its
         // baked card instead of its mesh (veg_impostor.cpp). 7 = the old hand-over point.
-        float tree_impostor_px = 24.0f;
+        float tree_impostor_px = 56.0f;      // (24 before 2026-12-24: between the two sizes a mesh was down to 3 % of its sprays, each blown up five times - the baked tree is sharper and cheaper)
         // Mesh parts (buildings, cars, props): the error a coarser level may make on the screen, in
         // rendered pixels (part_lod.h; the sun map takes four times this, 8 px at most). 1 = no difference seen;
         // the quality row "Object detail" sets 4 and 2 at low and medium.
