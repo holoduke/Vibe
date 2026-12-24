@@ -15,6 +15,7 @@ namespace vibe::trails {
 inline constexpr const char* kFile = "assets/world/home.trailnet";
 inline constexpr uint32_t kMagic = 0x314c5254u;      // 'TRL1'
 inline constexpr float kHalf = 0.7f;                 // half a tread with its trodden edge (m)
+inline constexpr float kTree = 3.0f;                 // a tree's trunk keeps this far off, so that its low boughs leave the way free
 
 struct Net {
     std::vector<uint32_t> w;                         // empty: no trails

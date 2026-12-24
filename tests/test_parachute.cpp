@@ -24,7 +24,9 @@ struct Drop {
 }
 
 TEST_CASE("Parachute requires a real fall on foot", "[parachute]") {
-    CHECK(falling(-12, 3, false, false, false));
+    CHECK(falling(-12, 9, false, false, false));
+    CHECK_FALSE(falling(-12, 3, false, false, false));      // (a double jump)
+    CHECK_FALSE(falling(-5, 7, false, false, false));       // (a jump down a hillside)
     CHECK(falling(-3, 80, false, false, false));
     CHECK_FALSE(falling(-8.5f, 1, false, false, false));
     CHECK_FALSE(falling(5, 80, false, false, false));

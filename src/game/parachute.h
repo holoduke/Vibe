@@ -6,11 +6,11 @@
 
 namespace vibe::game::parachute {
 
-// Permit an early pull off a ledge. A normal jump over level ground
-// rises about 1.5 m and returns to its starting height at 8.5 m/s.
+// Only with height to use it (2026-12-24, the owner: "we see deploy when we jump a bit high"): a double jump rises 2.9 m
+// and comes down at 12 m/s, a jump down a hillside has 4 - 8 m under it. A cliff's edge permits an early pull.
 inline bool falling(float vertical_speed, float clearance, bool grounded, bool swimming, bool vaulting) {
-    return !grounded && !swimming && !vaulting && clearance > .3f &&
-           (vertical_speed < -9.f || (vertical_speed < -2.f && clearance > 4.5f));
+    return !grounded && !swimming && !vaulting && vertical_speed < -2.f &&
+           clearance > (vertical_speed < -9.f ? 8.f : 12.f);
 }
 
 // Shared by the character, risers and pack. The hands pull the two

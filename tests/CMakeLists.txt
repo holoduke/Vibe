@@ -6,6 +6,7 @@ add_executable(vibe_tests
     test_walk_contact.cpp
     test_vault.cpp
     test_tri_collision.cpp
+    test_rock_walk.cpp
     test_frustum.cpp
     test_range_alloc.cpp
     test_tex_stream.cpp

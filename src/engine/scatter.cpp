@@ -8,6 +8,7 @@
 #include "engine/road_clear.h"
 #include "engine/river_plants.h"
 #include "engine/terrain.h"
+#include "engine/trails.h"
 #include "engine/log.h"
 #include <meshoptimizer.h>
 #include "engine/lsystem.h"
@@ -107,7 +108,7 @@ int scree_place(const ScatterParams& params, const std::function<float(float, fl
                 if (w < 0.04f) continue;
                 const float clump = glm::clamp(0.45f + 2.4f * fbm6(glm::vec2(wx, wz) * 0.045f), 0.03f, 1.0f);
                 if (hh(cx * 5 + k, cz, 3) > w * clump) continue;
-                if (params.blocked(wx, wz)) continue;
+                if (params.blocked(wx, wz) || trails::home().within(wx, wz, 0.55f)) continue;
                 if (params.road && wx > params.road->bb_min.x && wx < params.road->bb_max.x &&
                     wz > params.road->bb_min.y && wz < params.road->bb_max.y &&
                     params.road->distance(wx, wz) < params.road->half_width + params.road->shoulder + 1.2f) continue;
@@ -236,7 +237,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                     int(inst.size()) < params.max_instances; ++i) {
         float wx = (u01(rng) * 2.0f - 1.0f) * params.half_extent;
         float wz = (u01(rng) * 2.0f - 1.0f) * params.half_extent;
-        if (params.blocked(wx, wz)) continue;
+        if (params.blocked(wx, wz) || trails::home().within(wx, wz, 0.55f)) continue;
         if (params.road && wx > params.road->bb_min.x && wx < params.road->bb_max.x &&
             wz > params.road->bb_min.y && wz < params.road->bb_max.y &&
             params.road->distance(wx, wz) + 1.6f * road_edge_jitter(wx, wz) <
@@ -570,7 +571,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
         for (int i = 0; i < 420000; ++i) {
             float wx = (u01(rng) * 2.0f - 1.0f) * ext;
             float wz = (u01(rng) * 2.0f - 1.0f) * ext;
-            if (params.blocked(wx, wz)) continue;
+            if (params.blocked(wx, wz) || trails::home().within(wx, wz, 0.55f)) continue;
             if (params.road && wx > params.road->bb_min.x && wx < params.road->bb_max.x &&
                 wz > params.road->bb_min.y && wz < params.road->bb_max.y &&
                 params.road->distance(wx, wz) + road_edge_jitter(wx, wz) < params.road->half_width + 0.4f) continue;
@@ -623,7 +624,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             for (int i = 0; i < 600000 && reeds < 9000; ++i) {
                 float wx = (u01(rng) * 2.0f - 1.0f) * ext;
                 float wz = (u01(rng) * 2.0f - 1.0f) * ext;
-                if (params.blocked(wx, wz)) continue;
+                if (params.blocked(wx, wz) || trails::home().within(wx, wz, 0.55f)) continue;
                 if (params.road && wx > params.road->bb_min.x && wx < params.road->bb_max.x &&
                     wz > params.road->bb_min.y && wz < params.road->bb_max.y &&
                     params.road->distance(wx, wz) < params.road->half_width + params.road->shoulder + 1.0f) continue;
@@ -744,7 +745,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             for (int i = 0; i < tries; ++i) {
                 const float wx = (u01(rng) * 2.0f - 1.0f) * ext;
                 const float wz = (u01(rng) * 2.0f - 1.0f) * ext;
-                if (params.blocked(wx, wz)) continue;
+                if (params.blocked(wx, wz) || trails::home().within(wx, wz, 0.55f)) continue;
                 float road_d = 1e9f;
                 if (params.road && wx > params.road->bb_min.x - 4.0f && wx < params.road->bb_max.x + 4.0f &&
                     wz > params.road->bb_min.y - 4.0f && wz < params.road->bb_max.y + 4.0f)
@@ -864,7 +865,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                     const float wx = (tu() * 2.0f - 1.0f) * ext;
                     const float wz = (tu() * 2.0f - 1.0f) * ext;
                     if (params.paint && params.paint->at(kPaintGrass, wx, wz)) continue;   // painted: second pass
-                    if (params.blocked(wx, wz)) continue;
+                    if (params.blocked(wx, wz) || trails::home().within(wx, wz, 0.55f)) continue;
                     if (params.road && wx > params.road->bb_min.x - 4.0f && wx < params.road->bb_max.x + 4.0f &&
                         wz > params.road->bb_min.y - 4.0f && wz < params.road->bb_max.y + 4.0f &&
                         params.road->distance(wx, wz) + road_edge_jitter(wx, wz) - params.road->half_width < 0.7f) continue;
@@ -891,7 +892,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                         const float cx = wx + std::cos(ca) * cr, cz = wz + std::sin(ca) * cr;
                         const float csize = size * (0.5f + 0.4f * tu());
                         const float c0 = tu(), c1 = tu(), c2 = tu();
-                        if (params.blocked(cx, cz)) continue;
+                        if (params.blocked(cx, cz) || trails::home().within(cx, cz, 0.55f)) continue;
                         if (params.road && params.road->distance(cx, cz) + road_edge_jitter(cx, cz) - params.road->half_width < 0.7f) continue;
                         const float ch = h_at(cx, cz);
                         if (ch < params.water_level + 0.4f || ch > params.rock_band_h || n_y_at(cx, cz) < 0.78f) continue;

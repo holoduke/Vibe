@@ -3,6 +3,8 @@
 #include "engine/trails.h"
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string>
 using namespace vibe;
@@ -32,4 +34,40 @@ TEST_CASE("trails: the shipped network reads back and passes its points", "[trai
     b.resize(b.size() - 4);
     CHECK_FALSE(n.load(b));
     CHECK_FALSE(n.within(-2562.0f, 978.0f, 5.0f));
+}
+
+TEST_CASE("trails: what stands on them has a model and its place", "[trails]") {
+    std::ifstream f(trails::kFile, std::ios::binary);
+    std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    trails::Net n;
+    REQUIRE(n.load(b));
+    std::set<std::string> models;
+    std::ifstream m("assets/trails/things.mesh");
+    REQUIRE(m);
+    for (std::string l; std::getline(m, l);) {
+        const size_t dot = l.find('.');
+        if (l.rfind("mesh ", 0) == 0 && dot != std::string::npos) models.insert(l.substr(5, dot - 5));
+    }
+    std::ifstream t("assets/world/home.trailthings");
+    REQUIRE(t);
+    std::map<std::string, int> count;
+    for (std::string l; std::getline(t, l);) {
+        std::istringstream is(l);
+        std::string k; float x = 0, z = 0, yaw = 0, s = 0, dy = 0;
+        if (!(is >> k >> x >> z >> yaw >> s >> dy)) continue;
+        INFO(l);
+        CHECK(models.count(k) == 1);
+        const std::string what = k.substr(0, k.find('_'));
+        ++count[what];
+        if (what == "log" || what == "sill") CHECK(n.within(x, z, 0.3f));              // across the tread
+        else CHECK_FALSE(n.within(x, z, 0.85f));                       // beside it, never in the way
+        CHECK(n.within(x, z, 6.0f));
+        CHECK((s > 0.5f && s < 2.0f));
+    }
+    CHECK(count["log"] > 100);
+    CHECK(count["sill"] > 100);
+    CHECK(count["bench"] >= 5);
+    CHECK(count["pole"] == count["arms"]);
+    CHECK(count["pole"] >= 5);
+    CHECK(count["cairn"] > 10);
 }
