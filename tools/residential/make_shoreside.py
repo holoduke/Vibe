@@ -546,7 +546,9 @@ def gable(R, ze, pitch, axis='x', oe=0.45, og=0.35, mat='roof', gmat='render', g
         opoly(gmat, [(xe, y0, ze), (xe, y1, ze), (xe, yc, zr)], (nx, 0, 0))
         with detail(0):
             box('frame_d', (xe + nx * 0.0, yc - 0.22, zr - 1.0), (xe + nx * 0.03, yc + 0.22, zr - 0.6))      # the loft's vent
-    with detail(0): box('ridge', (x0 - og, yc - 0.10, zr - 0.03), (x1 + og, yc + 0.10, zr + 0.05))
+    if mat == 'roof': pitched_details(x0, y0, x1, y1, yc, zl, zr, tp, og)
+    else:
+        with detail(0): box('ridge', (x0 - og, yc - 0.10, zr - 0.03), (x1 + og, yc + 0.10, zr + 0.05))
     if shelter: rect_rec(M.SH, x0, y0, x1, y1, zr)
 
 
@@ -570,8 +572,7 @@ def hip(R, ze, pitch, o=0.5, mat='roof'):
             m2 = mid.normalized() * 0.12
             hexa('gutter', a - UP * 0.13, b - a, m2, UP * 0.10)
         for (p, q) in ((O[0], R0), (O[3], R0), (O[1], R1), (O[2], R1), (R0, R1)):
-            hexa('ridge', p + UP * 0.0, q - p, (q - p).cross(UP).normalized() * 0.09, UP * 0.05)
-            hexa('ridge', p + UP * 0.0, q - p, (q - p).cross(UP).normalized() * -0.09, UP * 0.05)
+            ridge_tiles(p, q)
         downpipe(x0 - o + 0.1, y0 - o - 0.06, zl - 0.12, x0 + 0.1, y0 - 0.05)
         downpipe(x1 + o - 0.1, y1 + o + 0.06, zl - 0.12, x1 - 0.1, y1 + 0.05)
     rect_rec(M.SH, x0, y0, x1, y1, zr)
@@ -1350,7 +1351,8 @@ def house_d():
     tour([(-0.45, 0.6, -1), (-0.45, 5.4, F0 - 0.02), (-0.45, 6.9, F0)])
     rooms_bungalow(B, hx0, hx1, F0, True, F0 + 2.6)
     tour([(-0.45, 6.9, F0), (-0.45, 5.4, F0 - 0.02), (-0.45, 0.6, -1)])
-    flat_roof(B, ze, 0.75, 0.32)
+    flat_roof(B, ze, 0.75, 0.32, 'roof_gravel')
+    flat_details(B[0] - .75, B[1] - .75, B[2] + .75, B[3] + .75, ze + .32, False)
     with detail(1):                      # timber panels on the front, between the openings, and a fin wall by the door
         box('wood', (-2.8, 5.965, F0 + 0.02), (-1.2, 6.0, ze)); box('wood', (0.3, 5.965, F0 + 0.02), (1.3, 6.0, ze))
         box('wood', (0.5, 5.0, 0), (0.62, 6.0, ze))
@@ -1498,7 +1500,8 @@ def house_f():
         x=1.12 if level%2==0 else -1.12
         tour([(0,14.4,z+2.9),(x,14.4,z+2.9),(x,9.3,z),(0,9.3,z)])
     tour([(0,7.95,F0),(0,5.6,ZP),(0,.6,-1)])
-    flat_roof(B,F0+14.5,.4)
+    flat_roof(B,F0+14.5,.4,mat='roof_gravel')
+    flat_details(B[0]-.4,B[1]-.4,B[2]+.4,B[3]+.4,F0+14.8,True)
     wall_lamp(1.35,6.13,F0+2.1)
 
 
@@ -1616,6 +1619,7 @@ NAV = []
 
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'streetscape.py'), encoding='utf8').read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'frontages.py'), encoding='utf8').read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'roofs.py'), encoding='utf8').read())
 
 
 def merge_paving(pads):
@@ -1695,6 +1699,7 @@ def site():
     for (x, y, r) in ((-31, 10, 3), (-31, -26, 3), (31, 10, 1), (31, -26, 1), (-14, 37, 0), (10, 37, 0), (-40, 37, 0), (-9, -37, 2), (9, -37, 2),
                       (-23, -8, 1), (23, -8, 3), (0, 29, 0), (23, 50, 3), (36, 44, 1), (17.2, 66, 1), (36, 61, 3), (17.2, 82, 1), (36, 77, 3), (-36,102,0), (0,102,0), (18,94,2), (36,94,2), (39,117,3), (47,138,1), (-36,156,0), (0,156,0), (19,148,2), (-18,148,2)):
         with part('p'): street_lamp(x, y, r)
+    street_details()
     # Covered produce counter and meeting benches on the north square.
     path(19,136,38,147,SQUARE_Z)
     with part('p'):
@@ -1717,7 +1722,7 @@ def site():
     for (x, y, h) in ((-18, -4, 8.5), (3, -2, 7.5), (16, -14, 9.0), (-2, -24, 6.5), (17, 0, 6.0), (-45, -52, 9.0), (-40, -47, 7.0), (44, -48, 8.0), (50, -56, 7.0),
                       (42, 42, 8.0), (48, 52, 9.0), (40, 56, 7.0), (-48, 33.5, 0), (15, -34.5, 0)):
         if h > 0 and not LOD: M.TXT.append('plant tree %.3f 0 %.3f %.1f out' % (x, -y, h))
-    for (a0, b0, a1, b1) in ((-21.6, 4.2, 21.6, 5.0), (-21.9, -27.6, -21.2, -4), (36.2, 38.3, 37.0, 46.4), (36.2, 49.6, 37.0, PARK_END), ):
+    for (a0, b0, a1, b1) in ((-21.6, 4.2, 21.6, 5.0), (-21.9, -27.6, -21.2, -4), (36.2, 38.3, 37.0, 46.4), (36.2, 49.6, 37.0, 67.3), (36.2, 70.7, 37.0, PARK_END)):      # (the gap: the walk to the sea lookout, assets/places/sea_lookout)
         if not LOD: M.TXT.append('planter %.3f %.3f %.3f %.3f 0 out hedge' % (a0, -b1, a1, -b0))
     # North pavement, connected on the outside of the parking bays.
     for i,(x,y) in enumerate([(38,37),(38,70),(38,94),(38,102),(27,102),(9,102),(-9,102),(-27,102),(-45,102),(-45,94),(-27,94),(-9,94),(9,94)]):
@@ -2014,6 +2019,11 @@ material clad       40 0.84 0.84 0.80 tile 1.4
 material render     48 0.86 0.83 0.74 tile 2.0
 material roof       13 0.62 0.60 0.60 tile 1.6
 material roof_flat  -1 0.16 0.16 0.17
+material roof_gravel 33 0.62 0.61 0.59 tile 1.7
+material solar      -4 0.018 0.030 0.062
+material solar_line -1 0.42 0.45 0.48
+material lemon      -1 0.92 0.70 0.06
+material door_post  -6 0.58 0.030 0.026
 material ridge      -1 0.20 0.19 0.19
 material fascia     -1 0.86 0.86 0.83
 material fascia_d   -1 0.10 0.105 0.11
