@@ -76,6 +76,12 @@ struct AimSpread {
     }
     float angle_deg(const SpreadDef& d, const SpreadInput& in) const { return angle_deg(d, heat, in); }
 
+    // The share of the cone a shot at somebody under the crosshair keeps: none near by, all of it far off.
+    static float on_person(float metres) {
+        const float t = std::clamp((metres - 30.0f) / 30.0f, 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+
     // A shot was fired (ask for its direction first: the shot that starts a burst is the accurate one).
     void on_shot(const SpreadDef& d) {
         const float cap = std::max(d.hip_bloom_max / std::max(d.hip_per_shot, 1e-4f),

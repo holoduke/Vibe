@@ -1691,3 +1691,5 @@ window.
   cuffs). Taking those patches out of the meshes was tried and tore the shirts: they lie several layers deep.
 - **The inner garment goes on 7 cm under the outer one's hem** (`make_mh_people.py clear_of_hem`), whatever is left out as covered.
 - The wardrobe atlas holds 97.5 of 100.7 M texels: the next few garments fit, a set like this one needs another row.
+
+- 2026-12-24. Residents' faces differ in shape as well: nostrils, nose, bridge, lips, mouth, chin, lower face, brow and ears, from the person's own three shape bytes (`shaders/cube_skin.vert` `face_numbers`, `portrait_shift`). The player and the named roles keep their own faces.

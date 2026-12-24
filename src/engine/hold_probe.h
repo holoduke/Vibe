@@ -56,7 +56,7 @@ inline void weapon_as_game(anim::WeaponDef& w, bool machine_gun, bool third_pers
     w.ready_yaw = third_person ? 0.22f : d0.ready_yaw;
     w.hip_fire_hold = third_person ? 0.4f : d0.hip_fire_hold;
     w.recoil_duration = third_person ? 0.12f : d0.recoil_duration;
-    w.eye_relief = third_person ? 0.09f : d0.eye_relief;
+    w.eye_relief = third_person ? 0.12f : d0.eye_relief;
 }
 
 struct Out {

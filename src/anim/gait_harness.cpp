@@ -301,7 +301,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     {   // the third-person weapon style (tps.cpp tps_weapon_style), as vibe_animbench posture
         WeaponDef& w = an.weapon;
         w.ready_shift = glm::vec3(0.02f, -0.25f, 0.09f); w.ready_pitch = -0.52f; w.ready_yaw = 0.22f;
-        w.hip_fire_hold = 0.4f; w.recoil_duration = 0.12f; w.eye_relief = 0.09f;
+        w.hip_fire_hold = 0.4f; w.recoil_duration = 0.12f; w.eye_relief = 0.12f;
     }
     // tps.cpp tps_body_frame: the aim springs after the view; the body after the aim (aiming, or third_person_strafe) or
     // after its travel (face_travel: the default since 2026-12-12)

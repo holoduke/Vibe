@@ -102,6 +102,29 @@ struct Shape {
         }
         return best;
     }
+    // A point well inside the part a ray passes within `pad` metres of (its hair, its sleeve): where a shot aimed there goes.
+    // `t` is the ray's fraction at the contact; false: nothing that close.
+    bool aim(glm::vec3 from, glm::vec3 to, float pad, glm::vec3& at, float& t) const {
+        const Contact exact = trace(from,to);
+        if (exact.zone != Zone::None) { t = exact.fraction; at = glm::mix(from,to,t); return true; }
+        if (pad <= 0.f) return false;
+        Shape wide = *this;
+        for (Capsule& c : wide.parts) if (c.radius > 0.f) c.radius += pad;
+        const Contact close = wide.trace(from,to);
+        if (close.zone == Zone::None) return false;
+        // the ray's closest approach to the part's axis, drawn in to two thirds of its radius
+        const Capsule& c = parts[int(close.zone)];
+        const glm::vec3 dir = glm::normalize(to-from), axis = c.b-c.a;
+        float best = 1e9f;
+        for (int i=0; i<=16; ++i) {
+            const glm::vec3 q = c.a + axis*(float(i)/16.f);
+            const glm::vec3 r = from + dir*std::max(glm::dot(q-from,dir),0.f);
+            const float d = glm::distance(q,r);
+            if (d < best) { best = d; at = q + (r-q)*(d > 1e-5f ? std::min(1.f,.66f*c.radius/d) : 0.f); }
+        }
+        t = close.fraction;
+        return true;
+    }
     // The capsules are in the latest rendered pose. Test the bolt in the
     // runner's translating frame as well, without enlarging any body part.
     Contact traceMoving(glm::vec3 from, glm::vec3 to, glm::vec3 motion) const {

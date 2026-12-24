@@ -223,7 +223,7 @@ struct WeaponDef {
     // it) and how far behind it the eye is held. The engine sets it from the drawn gun's lens.
     glm::vec3 sight{0.162f, -0.119f, -0.15f};
     float     eye_relief = 0.07f;
-    glm::vec3 shoulder_pocket{-0.08f, 0.03f, -0.06f};    // where the butt sits from the right shoulder joint, aimed (aim frame: just inside it, in front, up toward the collarbone - the head stays upright)
+    glm::vec3 shoulder_pocket{-0.08f, 0.055f, -0.09f};    // where the butt sits from the right shoulder joint, aimed (aim frame: just inside it, in front, up toward the collarbone - the head stays upright)
     float     hip_fire_hold = 0.7f;     // seconds a weapon fired from the hip stays level before it sinks again
     // CARRIED (CharacterAnimationInput::carry; seen from outside): not aimed at all - the rifle
     // held across the body at the low ready, as a soldier runs with it. About the butt: the muzzle
@@ -412,12 +412,15 @@ struct AnimTuning {
     // (2026-12-12, aimgrid2) shouldered, seen from outside: how much of the eye's height over the butt's pocket that the
     // collarbone may not give is taken by bringing the face down onto the stock - the chest, the neck and the head pitched
     // forward a little each (arms() step b2; 0 = off: the head stays upright and the rest is the collarbone's, as before)
-    float stock_weld = 0.3f;             // (the neck's and the head's part since aimgrid3; 1 until aimgrid4: the head 19 degrees down on the chest - hunched from behind; 0.3: about 11, with WeaponDef::l_roll_twist 2.1 for the support wrist)
+    // (2026-12-24: 0. The gun sits higher in the shoulder instead - WeaponDef::shoulder_pocket.y 0.055, was 0.03, and further forward with the eye: the butt's toe in
+    //  the pocket, the sight nearer the eye. The neck leans 15 degrees, was 27, the trunk 4, was 9; eye and butt nearer too)
+    float stock_weld = 0.0f;             // (the neck's and the head's part since aimgrid3; 1 until aimgrid4: the head 19 degrees down on the chest - hunched from behind; 0.3: about 11, with WeaponDef::l_roll_twist 2.1 for the support wrist)
     // (2026-12-12, aimgrid2) a rifle's arms: their bones turned about themselves as the drawn body's are (anim/arm_swivel.h
     // settle_rolls: half the hand's turn about the forearm in the forearm). 0 = the whole turn in the wrist, as before.
     float arm_settle = 1.0f;
     // (2026-12-12, aimgrid5) shouldered, seen from outside: the face (the head's forward) is kept no lower than the line of sight
     // less this (radians). < 0: no floor (as before: at a level aim the face pointed 46 degrees under the horizon).
+    float ready_face = 1.0f;             // a player's gun down: the face lifted to where he looks (0 = as captured, 17 degrees down)
     float face_below_line = 0.26f;       // (arms(): after the head's turn onto the sight, step f)
     bool  debug_head = false;            // (2026-12-12, aimgrid5) AnimDebug::head_stage: the head's pitch on the chest after each stage (VIBE_LOG_AIMHEAD)
     // (2026-12-12, aimgrid3) shouldered, seen from outside: the rifle turned about its rear sight until its BORE goes through the

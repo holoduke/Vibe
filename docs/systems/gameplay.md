@@ -1147,3 +1147,10 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
 - **Open**: impact material is mostly "stone" (the physics gives no material; wood / metal only where a caller sets it);
   the dropped magazine and casings are particles (a quad), not models; no tinkle sound per surface; the near-miss whip is
   the existing passby sound only (no extra streak); the NPC flash for soldiers uses the rifle style.
+
+## A shot at somebody under the crosshair (2026-12-24)
+
+- `person_aim` (`people/npc_hits.cpp`) says whom a line meets first, against the drawn pose, with nothing solid before them. `shot_aim` (`player/tps.cpp`) asks it from the camera, so in third person a shot goes to that person and not to the wall behind them.
+- `spread_shot_dir` gives such a shot no cone up to 30 m, the whole cone from 60 m (`game/aim_spread.h` `on_person`). A line that passes within 3 cm of a part is drawn onto it (`game/body_hit.h` `Shape::aim`).
+- A bullet with somebody in its way within 80 m is settled at once along its line. A body of the physics could meet a wall and come back within one frame, and was then tested along the wrong line. The shooter's own sideways speed is no longer added to a bullet.
+- Test: `VIBE_TEST_NPC_SHOOT=<frame>,3,<1 strafe + 2 from 9 m on>` with `VIBE_LOG_NPC=1`: ten shots with the crosshair on heads. 10 of 10 landed on a head in first person at 4 - 6 m and in third person at 9 - 10 m.

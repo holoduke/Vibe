@@ -1659,3 +1659,8 @@ says how it is switched, so that a look can be taken before it is relied on.
   "FSR 3" run silently falls back to the internal anti-aliasing (the log says "THIS BUILD HAS NO UPSCALER"). Junctions to
   the main tree's folders (`mklink /J external\FidelityFX-SDK ...`, `... external\streamline ...`; then touch
   `CMakeLists.txt` so CMake configures again) give the worktree's build the SDKs without a copy.
+
+## Shadows of stones above the trees, sun through leaves close by (2026-12-24)
+
+- Above the tree line a blocker of the sun is a rock: it takes a quarter of the sky a crown would (`terrain_rm_main_gi.glsl`). `bruna_rocks.h` `base` and `rock_rule.h` `slope_sink` seat stones deeper on a slope.
+- `dl_vis.glsl`: within 6 m of the eye a half lit surface gets eight more sun rays. One or two made the bus's white seats speckled as the sun came through the trees.

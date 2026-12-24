@@ -184,7 +184,15 @@ glm::vec3 VulkanEngine::spread_shot_dir(glm::vec3 forward, bool rifle) {
     const game::SpreadDef& d = rifle ? game::kRifleSpread : game::kLaserSpread;
     const float deg = spread_->now_deg;
     const float u = frand(spawn_rng_state_), v = frand(spawn_rng_state_);
-    const glm::vec3 dir = game::AimSpread::perturb(glm::normalize(forward), deg, u, v);
+    // ON SOMEBODY NEAR BY THE SHOT GOES WHERE THE CROSSHAIR IS (2026-12-24): the cone, wider than a head at 10 m from the hip, grows
+    // from nothing at 30 m to its whole width at 60 (game/aim_spread.h on_person).
+    glm::vec3 aim = glm::normalize(forward), who;
+    float cone = deg;
+    if (const glm::vec3 eye = player_.eye_position(); person_aim(eye, aim, 60.0f, 0.03f, who)) {
+        const float far_off = glm::distance(eye, who);
+        if (far_off > 0.3f) { cone *= game::AimSpread::on_person(far_off); aim = (who - eye) / far_off; }
+    }
+    const glm::vec3 dir = game::AimSpread::perturb(aim, cone, u, v);
     spread_->model.on_shot(d);
     // (and the view kicks: ViewRecoil, given out over the next frames by spread_tick)
     {
@@ -355,7 +363,11 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         if (start.hit && start.distance < .001f) return;
         const bool blocked = bullet_mark::blocks_launch(start.hit,start.dynamic,start.normal);
         shot.initial_dir = aim;
-        if (hitscan || blocked) {
+        // (somebody in its way within 80 m: settled now, along the line itself - a body of the physics can meet the wall behind him
+        //  and be back before it is looked at, and he walks on meanwhile)
+        glm::vec3 who;
+        const bool met = !hitscan && !blocked && !shotgun && !shot.remote && person_aim(origin,aim,80.f,0.f,who);
+        if (hitscan || blocked || met) {
             shot.hitscan = true;
             shot.spawn_origin = blocked ? origin : spawn;
             shot.prev_pos = shot.spawn_origin;
@@ -374,7 +386,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
             shot.ttl = 1.f;
         } else {
             shot.body_id = physics_->add_dynamic_cylinder_ccd(spawn,radius,half_length,
-                align_local_y_to_quat(aim),aim*speed + player_.velocity,mass);
+                align_local_y_to_quat(aim),aim*(speed + std::max(0.f,glm::dot(player_.velocity,aim))),mass);      // (his own walking does not carry it off the crosshair)
             if (!shot.body_id) return;
             shot.jolt_handle = physics_->handle_of(shot.body_id);
         }
@@ -426,7 +438,7 @@ void VulkanEngine::update_projectiles(float dt) {
         bool was_water_hit = false;
         bool ground_hit = false;             // stopped by the analytic ground (no physics there)
         glm::vec3 ground_n(0.0f, 1.0f, 0.0f);
-        glm::vec3 hit_pos(0.0f);
+        glm::vec3 hit_pos(0.0f), person_at(NAN);
         bool was_car_hit = false;
         bool target_hit = false;
         glm::vec3 target_normal{}, shelter_normal{};
@@ -520,7 +532,7 @@ void VulkanEngine::update_projectiles(float dt) {
                 if (!drop && !it->remote) {
                     glm::vec3 np_hit;
                     if (npc_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, np_hit,
-                                      it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f, it->pellet && glm::distance(bp,it->spawn_origin) < gore::kBlastReach)) drop = true;
+                                      it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f, it->pellet && glm::distance(bp,it->spawn_origin) < gore::kBlastReach)) { drop = true; person_at = np_hit; }
                 }
                 // A shark in the sea (sharks.cpp).
                 if (!drop && !it->remote) {
@@ -1052,6 +1064,14 @@ void VulkanEngine::update_projectiles(float dt) {
                            double(it->initial_dir.x), double(it->initial_dir.y), double(it->initial_dir.z),
                            double(glm::length(glm::cross(end - it->spawn_origin, it->initial_dir))),
                            was_car_hit ? "a car" : was_water_hit ? "water" : was_impact ? "stopped" : "out of range");
+        }
+        if (drop && it->hitscan && it->rifle && !it->pellet && it->tracer_k > 0.f && glm::distance(it->beam_from, it->spawn_origin) < 5.f) {
+            // (a bullet settled at once: its tracer, from the muzzle to where it went in)
+            const glm::vec3 end = was_impact ? hit_pos : person_at;
+            if (!std::isnan(end.x) && glm::distance(it->beam_from, end) > 1.f) {
+                if (tracer_segs_.size() >= kTracerMax) tracer_segs_.erase(tracer_segs_.begin());
+                tracer_segs_.push_back({ it->beam_from, end, 0.0f, false, true });
+            }
         }
         vibe::fn_part([&] {
         if (drop) {

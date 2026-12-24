@@ -711,6 +711,9 @@ TEST_CASE("Bruna: lava blocks leave the vent, lookout and pass clear", "[volcano
     const float bed=lava::base(901.f,900.f,1.2f,-.2f,.5f);
     CHECK(bed-.2f<900.f);
     CHECK(bed+1.2f>901.f);
+    // on the level the seat is as it was, on a slope the round underside's rim is in the ground too
+    CHECK(lava::base(900.f,900.f,1.2f,-.2f,.5f)==std::min(900.f-1.2f*.34f,900.f+.2f-.055f));
+    CHECK(bed-.2f+.24f*1.4f<900.f);
 }
 
 TEST_CASE("Bruna: broken lava flows add blocks and smaller fragments on all three slopes", "[volcano]") {

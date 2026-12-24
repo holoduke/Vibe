@@ -306,6 +306,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
                 two = max(two, smoothstep(44.0, 55.0, range));
                 one = max(one, smoothstep(125.0, 155.0, range));
             }
+            bool close_up = !foliage && !pfx && material_id != 3 && cam_dist < 6.0 && base_softness > 0.0;
             int taken = 0;
             float blocked = 0.0;
             float card_weight = leaf_sun_weight(rq_leaf_mode(), cam_dist);
@@ -345,6 +346,28 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
                 }
             }
             float total = sun_sample_total(taken, two, one);
+            // CLOSE BY AND HALF LIT (2026-12-24): one or two rays a pixel in a crown's dappled shade are salt and pepper on a smooth
+            // light thing that moves past it - the bus's white headrests in the intro as the sun came through the trees. Where the
+            // first rays disagree, or one ray met something, and only near the eye: eight more.
+            if (close_up && (blocked > 0.0 || hits > 0) && blocked < total - (taken > 1 ? 1e-3 : -1.0)) {
+                for (int i = 0; i < 8; ++i) {
+                    float r = sqrt((float(i) + rand(seed_stable + uvec3(uint(i), 23u, 71u))) / 8.0) * penumbra;
+                    vec2 v = kVogel[(i * 3 + 5) & 31];
+                    vec3 jitter = ((pp_c_s * v.x - pp_s_s * v.y) * tan_u + (pp_s_s * v.x + pp_c_s * v.y) * tan_v) * r;
+                    g_rq_leaf_solid = card_weight >= 1.0;
+                    g_rq_leaf_tint = lp_tint && !g_rq_leaf_solid;
+                    g_rq_T = vec3(1.0);
+                    if (any_hit_m(origin, normalize(L + jitter), kShadowTMax, shadow_mask)) blocked += 1.0;
+                    else {
+                        vec3 through = g_rq_T * leaf_visibility(g_rq_crossed_card, card_weight);
+                        blocked += 1.0 - dot(through, vec3(0.2126, 0.7152, 0.0722));
+                        sun_vis3 += through;
+                    }
+                    g_rq_leaf_tint = false;
+                    g_rq_leaf_solid = false;
+                    total += 1.0;
+                }
+            }
             shadow = clamp(blocked / total, 0.0, 1.0);
             // (the light let through, as a hue of luminance 1: white where no leaf was crossed)
             if (shadow < 0.999) sun_tint = (sun_vis3 / total) / (1.0 - shadow);

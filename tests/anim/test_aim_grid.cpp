@@ -93,7 +93,7 @@ Aimed aim_at(CharacterAnimator& an, float pitch, float yaw, int frames, bool aim
 
 void tps_style(WeaponDef& w) {      // (tps.cpp tps_weapon_style, third person)
     w.ready_shift = glm::vec3(0.0f, -0.20f, -0.08f); w.ready_pitch = -0.52f; w.ready_yaw = 0.22f;
-    w.hip_fire_hold = 0.4f; w.recoil_duration = 0.12f; w.eye_relief = 0.09f;
+    w.hip_fire_hold = 0.4f; w.recoil_duration = 0.12f; w.eye_relief = 0.12f;
 }
 
 }  // namespace
