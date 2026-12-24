@@ -965,3 +965,9 @@ or less of something ... make it part of the algorithm."
 - **Where it acts** (`tuft_place.comp`): the long tufts, the turf and the meadow give way by a hashed share of the band's weight (x1.15); the wild flora by x1.3 (the wet plants stand at the band's top, not on the gravel); THE STONE CARPET takes `max(w, 0.95 band)` with its clumps at least 0.6, 80 % of its stones there from the two rounded meshes (3, 7), paler above the wet margin and without moss, and stones over 12 cm up to 2.2x larger within 0.8 m of the waterline (boulders ~0.6 m).
 - **The ground's material** (`terrain_rm_main_light.glsl`, the bank strip; constants only): on a stream the strip reaches 3.5 m past the wet reach (was 1.5), up to 1.7x higher (the hab gate 2.4 m, was 1.4), its patches cover more (0.36 - 0.44, was 0.50 - 0.58), and the stones are darker at the water, paler up the bank. The big river, the lake and the sea's beaches are unchanged.
 - **Switch**: `VIBE_NO_STONY_BANKS=1` (no bank rows: the grass and the carpet as before; the material change stays).
+
+## The wash on the beach, slower (2026-12-24)
+
+The owner: "the water is travelling too quickly over the beach". A wave's front ran up the sand at 6 to 16 m/s; real wash does 2 to 4.
+`shaders/water_surf.glsl` and its twin `src/engine/surf_wave.h`: `su_run` is 2.5 to 6 m/s, the wash takes 9 s, 42 % of it going up and
+the rest sliding back. Test: `[water]` in `tests/test_surf.cpp`.

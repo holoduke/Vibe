@@ -27,6 +27,7 @@ struct VulkanEngine::SpeedboatState {
         uint32_t  owner = 0;
         bool      manned = false;            // somebody sits at its wheel
         double    heard = -1e9;
+        float     left = 0.0f;               // s since anybody was within 700 m of it (after 900 it is back at its berth)
         float     send_t = 0.0f;
         glm::vec3 net_p{ 0.0f }, net_v{ 0.0f };
         glm::quat net_q{ 1.0f, 0.0f, 0.0f, 0.0f };

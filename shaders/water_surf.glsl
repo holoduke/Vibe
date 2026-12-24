@@ -27,7 +27,12 @@ struct SuAt {
 };
 
 const float kSuIn    = 11.0;    // s: a front's run from the surf zone's outer edge to the shoreline
-const float kSuSwash = 8.0;     // s: the swash's run-up (30 %) and backwash (70 %); 1 s of the 20 s cycle is calm
+const float kSuSwash = 9.0;     // s: the swash's run-up and backwash, to the end of the 20 s cycle
+const float kSuUp    = 0.42;    // the share of it the run-up takes
+// HOW FAR UP THE SAND a wave of height hv runs (m along the beach; 2026-12-24, the owner at the beach bar: "the water is traveling too
+// quickly over the beach part"). It was 6 + 10 hv in 2.4 s: 21 m for a metre and a half of surf, thrown up at 17 m/s. A real sheet leaves the
+// shoreline at 3 - 5 m/s, slows all the way up, stands a moment and slides back. CPU twin: surf_wave.h run().
+float su_run(float hv) { return 2.5 + 3.6 * hv; }
 // (the four fronts of the reference's 20 s cycle all run at every place, 5 s apart - two or three
 //  crests in the surf zone at once; the reference's 44 m noise says which of them is the big one here)
 
@@ -101,7 +106,7 @@ SuPl su_place(vec2 xz) {
 // Time since the receding edge crossed z, from the inverse of the
 // parabolic backwash below. Called for the current and previous cycle.
 float su_film(float z, float high, float age) {
-    float passed = kSuSwash * (0.3 + 0.7 * sqrt(clamp(1.0 - z / max(high, 1e-3), 0.0, 1.0)));
+    float passed = kSuSwash * (kSuUp + (1.0 - kSuUp) * sqrt(clamp(1.0 - z / max(high, 1e-3), 0.0, 1.0)));
     return (1.0 - smoothstep(0.0, 4.0, age - passed)) * smoothstep(0.0, 0.025, high - z);
 }
 // z0 is bed height over sea level (m), beta is the magnitude of its
@@ -130,8 +135,8 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
         float ws = smoothstep(0.055, 0.30, hv);       // (a small wave - a crest's tapering end, a lull's - breaks with little white)
         float Rw = R * pl.rw[j];
         // its run-up (m, vertically): 1.1 x the wave's height, but on a flat beach no further than
-        // 6 m + 10 x its height up the sand (friction and the sand drinking it stop it there)
-        float Rv = min(1.1 * hv, b * (6.0 + 10.0 * hv)) * pl.lobe;
+        // su_run metres up the sand (friction and the sand drinking it stop it there)
+        float Rv = min(1.1 * hv, b * su_run(hv)) * pl.lobe;
         // A bore still has a trailing shoulder as the leading sheet runs up
         // the beach. Blend it out instead of dropping the whole wave at once.
         if (tau < kSuIn + 1.6) {
@@ -142,7 +147,7 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
             float d = D - Df;                                      // metres behind the front (+ seaward)
             // (the swash before this one: its mark stays soaked and dries as this front comes in)
             float hp = H0 * pl.hp[j];
-            float last = min(1.1 * hp, b * (6.0 + 10.0 * hp)) * pl.lobe;
+            float last = min(1.1 * hp, b * su_run(hp)) * pl.lobe;
             s.peak = max(s.peak, last * (1.0 - u));
             // The last backwash can still be draining when its clock wraps.
             if (tau < 3.0 && z0 > -0.3 && z0 < last)
@@ -191,17 +196,17 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
             // slowing (thrown up the slope), then back down faster and faster (the backwash).
             float v = (tau - kSuIn) / kSuSwash;                    // 0..1 the swash, > 1 calm
             float ze = 0.0;
-            if (v < 0.3)      { float a = 1.0 - v / 0.3; ze = Rv * (1.0 - a * a); }
-            else if (v < 1.0) { float a = (v - 0.3) / 0.7; ze = Rv * (1.0 - a * a); }
+            if (v < kSuUp)    { float a = 1.0 - v / kSuUp; ze = Rv * (1.0 - a * a); }
+            else if (v < 1.0) { float a = (v - kSuUp) / (1.0 - kSuUp); ze = Rv * (1.0 - a * a); }
             s.edge = max(s.edge, ze);
-            s.peak = max(s.peak, v < 0.3 ? ze : Rv);
+            s.peak = max(s.peak, v < kSuUp ? ze : Rv);
             if (ze > 0.0 && z0 < ze && z0 > -0.5) {      // (from half a metre deep up to its edge)
                 // the sheet: thicker toward the sea, a few cm at the edge, thinning as it drains
-                float th = min(mix(0.28, 0.12, clamp((v - 0.3) / 0.7, 0.0, 1.0)) * (ze - max(z0, 0.0)), 0.18);
+                float th = min(mix(0.28, 0.12, clamp((v - kSuUp) / (1.0 - kSuUp), 0.0, 1.0)) * (ze - max(z0, 0.0)), 0.18);
                 // The leading hump spends its momentum as the sheet climbs.
                 // Keep its nose at zero thickness and the backwash flat.
                 float xe = (ze - z0) / b;
-                float push = smoothstep(0.0, 0.035, v) * (1.0 - smoothstep(0.04, 0.34, v));
+                float push = smoothstep(0.0, 0.035, v) * (1.0 - smoothstep(0.05, 0.46, v));
                 th += min(0.16, 0.22 * hv) * push * smoothstep(0.0, 0.30, xe) * (1.0 - smoothstep(0.30, 1.45, xe));
                 float y = z0 >= 0.0 ? z0 + th : th * clamp(1.0 + z0 / 0.5, 0.0, 1.0);
                 s.eta = max(s.eta, y);                          // metres behind its edge
@@ -209,7 +214,7 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
                 //  edge widens as the sheet runs up and carries little on its return. Behind it foam that thins within
                 //  metres - 0.36 at the roll, 0.15 three metres back - and thins again as the sheet drains: lace,
                 //  then streaks, then wet sand. It was a 1 m roll and 0.55 over the whole sheet.)
-                float rl = (v < 0.3 ? 1.0 : 0.55 * (1.0 - smoothstep(0.3, 0.8, v))) * (1.0 - smoothstep(0.15, 0.38 + 0.49 * push, xe));
+                float rl = mix(1.0, 0.55, smoothstep(kSuUp - 0.12, kSuUp, v)) * (1.0 - smoothstep(kSuUp, 0.85, v)) * (1.0 - smoothstep(0.15, 0.38 + 0.49 * push, xe));
                 float f = mix(0.36, 0.08, smoothstep(0.05, 0.8, v)) * (0.30 + 0.70 * exp(-xe / 2.5));
                 float wsw = mix(0.4, 1.0, ws);
                 float roll = wsw * rl * clamp(1.0 + z0 / 0.5, 0.0, 1.0);
@@ -219,7 +224,7 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
             // sand the backwash has just left: soaked, with a film draining away over ~4 s
             // (2026-12-22: down past the sea's level too - sand that stands a hair over its smoothed bed there is bare between
             //  two waves, and it was dull below that contour and wet above it: a straight line along the beach)
-            if (v > 0.3 && (z0 >= ze || v >= 1.0) && z0 > -0.3 && z0 < Rv) {
+            if (v > kSuUp && (z0 >= ze || v >= 1.0) && z0 > -0.3 && z0 < Rv) {
                 s.film = max(s.film, su_film(z0, Rv, tau - kSuIn));
             }
         }
