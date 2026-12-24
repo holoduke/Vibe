@@ -147,9 +147,12 @@ float ground_h(vec2 xz) {
 const float kTile = 6400.0;
 vec2  tile_wrap(vec2 id, float n) { return id - n * floor(id / n + 0.5); }
 float tile_h21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 19.19);
-    return fract((p3.x + p3.y) * p3.z);
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    precise vec3 q3 = p3.yzx + 19.19;
+    precise float d3 = p3.x * q3.x + p3.y * q3.y + p3.z * q3.z;
+    p3 += d3;
+    precise float h3 = (p3.x + p3.y) * p3.z;
+    return h3 - floor(h3);
 }
 float tile_noise2(vec2 wp, float k, vec2 off) {
     float n = max(round(kTile * k), 1.0);

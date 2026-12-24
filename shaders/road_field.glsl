@@ -13,10 +13,16 @@
 #define ROAD_FIELD_GLSL
 // === Hash + Value-Noise with analytical derivatives ===
 // dot/fract pattern (avoids sin() precision artifacts on some GPUs).
+// (2026-12-24: `precise`, here and wherever the ground's height is worked out: engine/terrain_noise.h rounds after every step. Left to
+//  the driver the sums were fused, and one lattice point in some thousands came out as 0 instead of 0.999: the ground drawn there
+//  lay up to a metre under the ground everything stands on, over a patch the size of the octave's cell.)
 float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 19.19);
-    return fract((p3.x + p3.y) * p3.z);
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    precise vec3 q3 = p3.yzx + 19.19;
+    precise float d3 = p3.x * q3.x + p3.y * q3.y + p3.z * q3.z;
+    p3 += d3;
+    precise float h3 = (p3.x + p3.y) * p3.z;
+    return h3 - floor(h3);
 }
 
 // Value Noise + ∂n/∂x, ∂n/∂y. Hermite smoothstep `3t²-2t³` for C¹
