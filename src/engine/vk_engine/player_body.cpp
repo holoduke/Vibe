@@ -88,6 +88,7 @@ struct BuildFitIn {
     float clav_lift = -1.0f;                                    // (2026-12-12, aimgrid2: how far they may rise: build_fit.h Limbs::clav_ceil; < 0 no ceiling)
     float right_clav_lift = -1.f;
     float elbow_weight = 0.0f;
+    const float* tip_w[2] = { nullptr, nullptr }; glm::vec3 tip_at[2]{};      // (a hand whose FINGERTIPS lie on something: the point and which tips - the DJ's; CharacterAnimator::shape_weights)
     float inl[2] = { 0.0f, 0.0f }, inl_top[2] = { 0.0f, 0.0f };      // (each elbow put where the forearm lines up with the held hand, and how high it may go: build_fit.h inline_elbow)
 };
 thread_local const BuildFitIn* t_build_fit = nullptr;
@@ -625,6 +626,7 @@ void VulkanEngine::pose_finish(anim::CharacterAnimator& a, const anim::Character
         fit.elbow_weight = a.elbow_clearance_weight();
         // (the elbows where the forearms line up with a rifle's hands, on this body's own arms - build_fit.h inline_elbow)
         for (int s = 0; s < 2; ++s) { fit.inl[s] = a.arm_inline(s); fit.inl_top[s] = a.arm_inline_top(s); }
+        for (int s = 0; s < 2; ++s) if (a.shape_on(s)) { fit.tip_w[s] = a.shape_weights(s); fit.tip_at[s] = a.shape_grip(s); }
         t_build_fit = &fit;
         *palette = body_push_pose(keep, build);
         limb_guard_pending_ = nullptr;
@@ -1700,6 +1702,24 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
             tip[f] = H.tip[f] * (lc > 1e-4f ? glm::distance(gs[size_t(a)], gs[size_t(b)]) / lc : 1.0f);
         }
         build_fit::wrap_fingers(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, gs, par, fj, tip, H.b0, t_build_fit->wrap);
+    }
+    // THE FINGERTIPS ON WHAT THEY TOUCH WITH THIS BODY'S OWN FINGERS (2026-12-24, the DJ): the animator put the tips of the canonical
+    // skeleton's hand on the knob; the drawn wrist went where that one's was, and longer or shorter fingers ended past it, in it or short of it.
+    if (t_build_fit) for (int s = 0; s < 2; ++s) {
+        const float* w = t_build_fit->tip_w[s]; const anim::AnimationSet::Hand& H = anim_set_.hand[s];
+        const int hj = F.L.arms[s].end, i3 = H.finger[0][2], m3 = H.finger[1][2], t2 = H.thumb[1], t3 = H.thumb[2];
+        if (!w || !H.ok || hj < 0 || std::max({ hj, i3, m3, t2, t3 }) >= int(nb) || std::min({ i3, m3, t2, t3 }) < 0) continue;
+        const auto rest_at = [&](int j) { return g ? (*g)[size_t(j)] : body_bones_[size_t(j)].head; };
+        const auto tip = [&](int f) {
+            const int a = H.finger[f][1], b = H.finger[f][2]; const float lc = glm::distance(body_bones_[size_t(a)].head, body_bones_[size_t(b)].head);
+            return body_Pb_[size_t(b)] + body_R_[size_t(b)] * (H.tip[f] * (lc > 1e-4f ? glm::distance(rest_at(a), rest_at(b)) / lc : 1.0f));
+        };
+        const float touch = w[1] + w[2] + w[3]; if (touch < 0.02f) continue;
+        const glm::vec3 thumb = body_Pb_[size_t(t3)] + 0.8f * (body_Pb_[size_t(t3)] - body_Pb_[size_t(t2)]);
+        const glm::vec3 on = (w[1] * 0.5f * (tip(0) + thumb) + w[2] * 0.5f * (tip(0) + tip(1)) + w[3] * tip(0)) / touch;
+        glm::vec3 by = (t_build_fit->tip_at[s] - on) * std::min(touch, 1.0f); const float l = glm::length(by); if (l > 0.10f) by *= 0.10f / l;
+        const glm::mat3 turn = body_R_[size_t(hj)];
+        build_fit::hold(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, F.L.arms[s], body_Pb_[size_t(hj)] + by, turn, 1.0f, F.below[2 + s]);
     }
     body_rows_.resize(nb * 3);
     for (size_t i = 0; i < nb; ++i) {

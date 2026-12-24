@@ -1,4 +1,5 @@
 #include "anim/character_animator.h"
+#include "anim/hand_wear.h"
 #include "game/break_action.h"
 #include "anim/aim_grid.h"
 #include "anim/arm_swivel.h"
@@ -1218,7 +1219,36 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     // every hand is the rest pose's - flat, the fingers straight and spread, a doll's hand on a
     // body that walks. A hand that holds nothing hangs with its fingers a little curled (as a
     // free arm's does in arms()); a gesture then does what it likes with its own hand.
-    if (in.held == HeldItem::None && in.lod < 2) {
+    if (in.held == HeldItem::None && in.free_hands && in.lod < 3) {
+        // (what the caller says they do - a dancer's: engine/party_hands.h -, the fingers trailing behind a hand that is thrown: against
+        //  its own way through the air they open, with it they close)
+        for (int side = 0; side < 2; ++side) {
+            const AnimationSet::Hand& H = set_.hand[side];
+            const int hd = rig[side == 0 ? Role::LeftHand : Role::RightHand];
+            if (!H.ok || hd < 0) continue;
+            const glm::vec3 at(model_[size_t(hd)][3]);
+            if (dt > 1e-4f) {
+                const float out = free_on_ && !in.teleported ? glm::dot((at - free_at_[side]) / dt, glm::mat3(model_[size_t(hd)]) * H.n0) : 0.0f;
+                free_drag_[side] += (std::clamp(-0.16f * out, -0.34f, 0.34f) - free_drag_[side]) * (1.0f - std::exp(-dt * 0.69314718f / 0.05f));
+            }
+            free_at_[side] = at;
+            const HandPose& p = in.free_hand[side];
+            const float drag = free_drag_[side];
+            for (int f = 0; f < 4; ++f)
+                for (int j = 0; j < 3; ++j)
+                    if (H.finger[f][j] >= 0) {
+                        const float bend = std::clamp(p.curl[f][j] + drag * (j == 1 ? 0.8f : 0.5f), -0.10f, 1.6f);
+                        pose_[size_t(H.finger[f][j])].r = finger_turn(H, p, f, j) * glm::angleAxis(bend - p.curl[f][j], H.b0);
+                    }
+            for (int j = 0; j < 3; ++j)
+                if (H.thumb[j] >= 0) pose_[size_t(H.thumb[j])].r = thumb_turn(H, p, side, j);
+            if (whole_hand(H)) oppose_thumb(pose_, H, p.touch, 0.008f);
+            glm::quat& r = pose_[size_t(hd)].r;
+            r = glm::normalize(r * glm::angleAxis(-H.index_side * in.free_aside[side], H.n0) * glm::angleAxis(in.free_flex[side] + 0.7f * drag, H.b0));
+        }
+        free_on_ = true;
+    } else free_on_ = false;
+    if (in.held == HeldItem::None && in.lod < 2 && !in.free_hands) {
         for (int side = 0; side < 2; ++side) {
             const AnimationSet::Hand& H = set_.hand[side];
             if (!H.ok) continue;

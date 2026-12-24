@@ -11,6 +11,8 @@
 #include "anim/shoulder_girdle.h"
 #include "engine/lying_pose.h"
 #include "engine/hold_probe.h"
+#include "engine/party_dj.h"
+#include "engine/party_hands.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "fixtures.h"
 #include "game/player.h"
@@ -3031,4 +3033,94 @@ TEST_CASE("Distant walkers retain individual phases and subpixel average limb er
     CHECK(hits>0);
     CHECK(sum/points<.5);
     CHECK(peak<2.f);
+}
+
+// THE DJ'S HANDS (2026-12-24, hold_shaped): the fingertips on what they are on through every job and every change of job, no joint of a
+// hand jumping, thumb and finger a knob's breadth apart; and a dancer's fingers (free_hands) that move with the beat.
+TEST_CASE("real asset: the DJ's fingertips stay on the controls, the fingers change over without a jump", "[anim][animator][asset][hold][hands]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const ClipId idle = first_clip(set, { "talk_idle", "stand_idle" });
+    if (idle < 0) return;
+    namespace dj = vibe::party::dj;
+    for (float dt : { 1.0f / 60.0f, 1.0f / 30.0f }) {
+        CharacterAnimator a(set); dj::Desk d; double beats = 0.0;
+        const float dur = set.runtime->clip(idle).duration;
+        float worst = 0.0f, sum = 0.0f, turn = 0.0f, gap_lo = 9.0f, gap_hi = 0.0f; int n = 0, at = 0, worst_job = -1;
+        glm::quat was[2][5][3]; bool have = false;
+        for (int i = 0; i < int(90.0f / dt); ++i) {
+            dj::step(d, beats, dt, false); beats += dt * 126.0 / 60.0; const dj::Now w = dj::now(beats, false, d);
+            CharacterAnimationInput in = somebody(5, idle, std::fmod(float(i) * dt, dur));
+            in.dt = dt; in.action_in_place = true; in.hold_hands = 3; in.hold_halflife = 0.05f; in.hold_shaped = true;
+            const glm::vec3 nearer(0.0f, 0.0f, dj::kCloser);
+            for (int h = 0; h < 2; ++h) {
+                const dj::Hand& H = w.hand[h];
+                in.hold_grasp[h] = H.grasp; in.hold_open[h] = H.open; in.hold_curl[h] = H.curl; in.hold_grip[h] = H.grip + nearer; in.hold_fingers[h] = H.fingers; in.hold_palm[h] = H.palm;
+                for (int f = 0; f < 4; ++f) in.hold_tap[h][f] = H.tap[f];
+            }
+            a.update(in);
+            const auto m = a.model();
+            for (int h = 0; h < 2; ++h) {
+                const AnimationSet::Hand& H = set.hand[h]; REQUIRE(H.ok);
+                const auto tip = [&](int f) { return glm::vec3(m[size_t(H.finger[f][2])] * glm::vec4(H.tip[f], 1.0f)); };
+                const glm::vec3 t2(m[size_t(H.thumb[1])][3]), t3(m[size_t(H.thumb[2])][3]), th = t3 + 0.8f * (t3 - t2);
+                const double c = dj::hand_clock(h, beats); const float into = float(c - dj::kJob * std::floor(c / dj::kJob));
+                const int g = w.hand[h].grasp;
+                if (g && into > 1.6f && into < 7.4f && i * dt > 1.0f) {
+                    const glm::vec3 on = g == dj::kPinch ? 0.5f * (tip(0) + th) : g == dj::kTips ? 0.5f * (tip(0) + tip(1)) : tip(0);
+                    const float off = glm::distance(on, w.hand[h].grip + nearer);
+                    sum += off; ++n; if (off > worst) { worst = off; worst_job = w.job[h]; }
+                    if (g == dj::kPinch) { const float gap = glm::distance(tip(0), th); gap_lo = std::min(gap_lo, gap); gap_hi = std::max(gap_hi, gap); }
+                }
+                for (int f = 0; f < 5; ++f) for (int j = 0; j < 3; ++j) {
+                    const int b = f < 4 ? H.finger[f][j] : H.thumb[j];
+                    const glm::quat q = glm::normalize(glm::inverse(glm::quat_cast(glm::mat3(m[size_t(set.runtime->rig()[h ? Role::RightHand : Role::LeftHand])]))) * glm::quat_cast(glm::mat3(m[size_t(b)])));      // (in the hand)
+                    if (have) { const float s = 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(q, was[h][f][j])))) / dt; if (s > turn) { turn = s; at = i; } }
+                    was[h][f][j] = q;
+                }
+            }
+            have = true;
+        }
+        INFO("fingertips off: worst " << worst << " m (job " << worst_job << "), mean " << sum / float(std::max(n, 1)) << "; a finger (its three joints together) at most " << turn << " rad/s at " << float(at) * dt << " s; thumb to finger " << gap_lo << " .. " << gap_hi);
+        CHECK(n > 1000); CHECK(worst < 0.030f); CHECK(sum / float(n) < 0.010f); CHECK(turn < 24.0f); CHECK(gap_lo > 0.010f); CHECK(gap_hi < 0.034f);
+    }
+}
+
+// (VIBE_TEST_HAND_DUMP=<file>: the hands' joints for a picture - the DJ's by job, the dancers' by kind)
+TEST_CASE("real asset: a dancer's fingers move with the beat on the animated body", "[anim][animator][asset][hands]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const ClipId clip = first_clip(set, { "dance_two_step", "stand_idle" });
+    if (clip < 0) return;
+    namespace party = vibe::party;
+    const float dt = 1.0f / 60.0f, dur = set.runtime->clip(clip).duration;
+    FILE* out = nullptr; if (const char* f = std::getenv("VIBE_TEST_HAND_DUMP")) out = std::fopen(f, "w");
+    for (int kind = 0; kind < 10; ++kind) for (uint32_t who : { 5001u, 5002u, 5003u }) {
+        CharacterAnimator a(set); double beats = 200.0; float lo[2] = { 9.0f, 9.0f }, hi[2] = { -9.0f, -9.0f }, turn = 0.0f; glm::quat was[2][4]; bool have = false;
+        for (int i = 0; i < 480; ++i) {
+            beats += dt * 126.0 / 60.0;
+            CharacterAnimationInput in = somebody(who, clip, std::fmod(float(i) * dt, dur)); in.action_in_place = true; in.free_hands = true;
+            for (int h = 0; h < 2; ++h) { const party::hands::Hand H = party::hands::dancing(who, h, party::Kind(kind), beats); in.free_hand[h] = H.pose; in.free_flex[h] = H.flex; in.free_aside[h] = H.aside; }
+            a.update(in); REQUIRE(pose_is_valid(a.model()));
+            const auto m = a.model();
+            for (int h = 0; h < 2; ++h) {
+                const AnimationSet::Hand& H = set.hand[h]; const int hd = set.runtime->rig()[h ? Role::RightHand : Role::LeftHand];
+                const glm::mat4 inv = glm::inverse(m[size_t(hd)]);
+                for (int f = 0; f < 4; ++f) {
+                    const glm::vec3 tip(inv * m[size_t(H.finger[f][2])] * glm::vec4(H.tip[f], 1.0f)); const float d = glm::length(tip);
+                    if (f == 1) { lo[h] = std::min(lo[h], d); hi[h] = std::max(hi[h], d); }
+                    const glm::quat q = glm::normalize(glm::quat_cast(glm::mat3(inv * m[size_t(H.finger[f][2])]))); if (have) turn = std::max(turn, 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(q, was[h][f])))) / dt); was[h][f] = q;
+                }
+                if (out && who == 5001u && i >= 300 && i < 360 && i % 7 == 0) {
+                    std::fprintf(out, "%d %d %d", kind, h, (i - 300) / 7); const auto put = [&](glm::vec3 p) { const glm::vec3 q(inv * glm::vec4(p, 1.0f)); std::fprintf(out, " %.4f %.4f %.4f", glm::dot(q, H.a0), glm::dot(q, H.n0), -H.index_side * glm::dot(q, H.b0)); };
+                    for (int f = 0; f < 4; ++f) { for (int j = 0; j < 3; ++j) put(glm::vec3(m[size_t(H.finger[f][j])][3])); put(glm::vec3(m[size_t(H.finger[f][2])] * glm::vec4(H.tip[f], 1.0f))); }
+                    const glm::vec3 t2(m[size_t(H.thumb[1])][3]), t3(m[size_t(H.thumb[2])][3]); put(glm::vec3(m[size_t(H.thumb[0])][3])); put(t2); put(t3); put(t3 + 0.8f * (t3 - t2)); std::fprintf(out, "\n");
+                }
+            }
+            have = true;
+        }
+        INFO("kind " << kind << ", person " << who << ": the middle fingertip " << lo[0] << " .. " << hi[0] << " / " << lo[1] << " .. " << hi[1] << " m from the wrist; a finger at most " << turn << " rad/s");
+        CHECK(std::max(hi[0] - lo[0], hi[1] - lo[1]) > (kind == int(party::Kind::Clap) ? 0.002f : 0.010f)); CHECK(turn < 60.0f);
+    }
+    if (out) std::fclose(out);
 }

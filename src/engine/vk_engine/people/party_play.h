@@ -4,6 +4,7 @@
 // ball on its swing, a cue. Everything follows View::act_t and the club's beat; nothing is remembered here.
 #include "engine/party_centre.h"
 #include "engine/party_floor.h"
+#include "engine/party_hands.h"
 #include "npc/npc.h"
 
 #include <glm/gtc/matrix_transform.hpp>

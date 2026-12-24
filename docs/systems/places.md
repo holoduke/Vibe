@@ -5532,6 +5532,16 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
     and slow over the floor); past the jet's head the fluid takes over. A lamp in each nozzle lights the blast.
   - *The DJ's hands.* `party_dj.h` gives each hand a job (record, knob, fader, crossfader, start, headphones, edge, up, pitch) and a grasp; `hold_grasp` / `hold_tap` of the hold layer put the
     fingertips on the thing. The targets come from the desk's own frame. `VIBE_LOG_PARTY=1` logs `[dj]`, how far the fingertips are from it (3 cm on the near half, up to 14 cm for the far knobs).
+  - *Hands that do something (2026-12-24; the owner: "animations of hands and fingers at the dj in the club is bad ... same for people at the dancefloor").* Measured first
+    (`tests/anim/test_animator.cpp` `[hands]`): the DJ's fingertips were 3.4 cm beside the control on average and up to 25 cm, thumb and finger never nearer than 5 cm, and a
+    grasp changed in one frame. Now 0.3 cm on average, 2.2 cm between thumb and finger. `hold_shaped` (`anim/hold_layer.cpp`): the fingers and the point of the hand that is on the
+    control go over to the next grasp together, the hand opens before it takes something (`hold_open`), the trunk leans in for what the arm is short of, and `player_body.cpp`
+    puts the tips on it again with the drawn body's own fingers. `party_dj.h`: a knob is twisted there, half back and there again, a fader pushed in two goes, the cross-fader cut on
+    the beat; he stands `kCloser` nearer. He keeps his fingers (level 1) from anywhere on the floor.
+  - *The dancers' hands (2026-12-24).* `engine/party_hands.h` (tests `[party][hands]`): the dance clips have no fingers, everybody had one still half-curled hand. Each hand has a pair of
+    shapes by the kind of dance and the person (easy, open, half closed, fist, ring, flat, snap), another every eight beats: closing on the kick, snapping on two and four, or opening one
+    finger after another in the slow ones; the wrist gives with it and the fingers trail behind a hand that is thrown (`free_hands`, `character_animator.cpp action()`).
+    `VIBE_NPC_CAM=dj,1.35,15,1.85,1.1` looks down on the DJ's hands, `club<k>` is a dancer; `VIBE_TEST_HAND_DUMP=<file>` (the animation test) writes the joints of every kind of hand.
   - *The desk*: two turntables with arm, strobe dots and records with a label that turns, two players and a mixer (`dj_*` parts, `tools/party/party_dj.py`).
   - *Guests of the house*: two sofas, bottles and ropes behind the desk; people of kind `kHouseGuest` in evening dress.
   - *Shut*: the cleaners' lamps are on (`party_lights_add_all`, called by day too since then: `lights.cpp` returned before it).

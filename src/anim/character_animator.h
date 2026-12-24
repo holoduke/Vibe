@@ -27,6 +27,7 @@
 // and only then what fits the body to the world (feet, the seat's hips, hands on a weapon).
 #include "anim/airborne.h"
 #include "anim/finger_wrap.h"
+#include "anim/hand_pose.h"
 #include "anim/hit_reaction.h"
 #include "anim/inertializer.h"
 #include "anim/motion_matcher.h"
@@ -92,18 +93,7 @@ struct AnimationSet {
 
 enum class HeldItem : uint8_t { None, Rifle, Tablet, Torch };
 
-// ONE HAND'S FINGERS ON WHAT IT HOLDS (docs/animation/hands.md). Every finger has its own bend:
-// a hand whose four fingers all bend alike is a mitten.
-//   curl[finger][joint]: radians each joint is bent towards the palm - index, middle, ring,
-//                        pinky; knuckle, middle joint, tip
-//   spread[finger]:      radians the finger is fanned away from the middle finger's line
-//                        (the middle finger's own: towards the index)
-//   thumb:               [0] swung across the palm, [1] bent at its base, [2] at its outer joints
-struct HandPose {
-    float curl[4][3];
-    float spread[4];
-    float thumb[3];
-};
+// (HandPose, one hand's fingers: anim/hand_pose.h)
 
 // Where the hands go on what is carried, in view space (x right, y up, z toward the viewer),
 // and how it kicks and reloads. Gameplay aim places the view frame; the hands follow it.
@@ -705,6 +695,16 @@ struct CharacterAnimationInput {
     // arched over them (a record). hold_tap: radians each finger is lifted (-) or pressed (+) at its knuckle, index first.
     uint8_t   hold_grasp[2]{ 0, 0 };
     float     hold_tap[2][4]{};
+    // hold_shaped (2026-12-24): the hands go from one grasp to another - a knob, a record, a button (3: the index finger's tip, as
+    // hold_point), the palm - without a jump: the fingers and the point of the hand that lies on hold_grip are eased. hold_open: how far
+    // the fingers are opened to take something or let it go (0..1). hold_layer.cpp shaped_hand
+    bool      hold_shaped = false;
+    float     hold_open[2]{};
+    // free_hands (2026-12-24): what the fingers of hands that hold nothing do over an action clip (its body had none), instead of the one
+    // easy curl; free_flex / free_aside: the wrist bent toward the palm / the little finger on top of the clip's. The dancers: engine/party_hands.h
+    bool      free_hands = false;
+    HandPose  free_hand[2]{};
+    float     free_flex[2]{}, free_aside[2]{};
     // THE HELD WEAPON'S ARMS OVER AN ACTION CLIP (2026-12-13, agent "pistol"). An action clip is the whole pose: until now the
     // weapon chain (the weapon's frame, the aim's upper body, both arms fitted to the grips) ran for locomotion only, and a
     // body that played a walk or an idle clip had its gun drawn at the model's origin with the arms swinging beside it. With
@@ -896,6 +896,19 @@ private:
     SteadyBlend rest_blend_[2], hold_blend_[2][3];
     glm::vec3 hold_grip_[2]{}, hold_fingers_[2]{}, hold_palm_[2]{};    // (the last grip each hand was given: it lets go from there)
     float hold_curl_[2] = { 1.0f, 1.0f };
+    // (hold_shaped: the fingers as they were last frame, and how much each grasp's point of the hand counts)
+    glm::quat shape_f_[2][4][3], shape_t_[2][3]; float shape_w_[2][4]{}; bool shape_on_[2]{ false, false };
+    glm::vec3 shape_back_[2]{}, shape_lean_{ 0.0f };      // (from the grip to the wrist; how the trunk is turned to reach: axis * radians)
+    void shaped_hand(const CharacterAnimationInput& in, int side, float dt);
+    // (free_hands: a hand's way last frame, and how far its fingers trail behind it now)
+    glm::vec3 free_at_[2]{}; float free_drag_[2]{}; bool free_on_ = false;
+  public:
+    // THE POINT OF THE HAND THAT IS ON hold_grip (hold_shaped), for a body with other fingers (player_body.cpp body_push_pose): the grip, and the
+    // weights of the palm, the pinch, the two fingertips and the index finger's (all 0: not held so)
+    const float* shape_weights(int side) const { return shape_w_[side & 1]; }
+    bool shape_on(int side) const { return shape_on_[side & 1] && hold_w_[side & 1] > 0.99f; }
+    glm::vec3 shape_grip(int side) const { return hold_grip_[side & 1]; }
+  private:
   public:
     glm::vec3 rest_wrist_before(int side) const { return rest_from_[side & 1]; }
     float rest_weight(int side) const { return rest_k_[side & 1]; }
