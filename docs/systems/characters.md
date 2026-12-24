@@ -1690,6 +1690,10 @@ window.
   hem one saw the street through the person. The 3 cm let the cloth behind win over patches cooked inside out (pockets, plackets,
   cuffs). Taking those patches out of the meshes was tried and tore the shirts: they lie several layers deep.
 - **The inner garment goes on 7 cm under the outer one's hem** (`make_mh_people.py clear_of_hem`), whatever is left out as covered.
+- **Cloth under other cloth left out of the cooked files** (2026-12-24, `tools/character/hide_covered.py`): the hidden layer came through the other when the body bent - red cloth through a football
+  player's shorts, dark trousers through a sitting pilot's white shirt, a jumper through jeans. Triangles of a garment more than 2 cm in under another one are dropped, the rest of it there is pushed in up to
+  1.2 cm; of a top worn in the trousers (`TUCKED`) nothing is left below the waistband. It works on `assets/people_mh/*.qchar` as they are and must be run again after a cook (`recook_bodies.sh` does); `kList`: whom it is for.
+  A shirt worn LOOSE (the pilots', `OVER`) is the other way about: the trousers under it go. Those shirts also had folds pinched shut in the drape, which opened into dark slits when the pilot sat: `iron` smooths the short ones (the long ones are sewn: button strip, hem, pocket) and `even_out` spreads the step from the body's joints to the sway bones.
 - The wardrobe atlas holds 97.5 of 100.7 M texels: the next few garments fit, a set like this one needs another row.
 
 - 2026-12-24. Residents' faces differ in shape as well: nostrils, nose, bridge, lips, mouth, chin, lower face, brow and ears, from the person's own three shape bytes (`shaders/cube_skin.vert` `face_numbers`, `portrait_shift`). The player and the named roles keep their own faces.

@@ -707,6 +707,13 @@ struct CharacterAnimationInput {
     bool      free_hands = false;
     HandPose  free_hand[2]{};
     float     free_flex[2]{}, free_aside[2]{};
+    // hands_say: how much its owner speaks (0 .. 1, eased here): free hands in the air go with the words (anim/hand_sense.h)
+    float     hands_say = 0.0f;
+    // hold_posed: the fingers of a hand on its hold_grip (the palm, not a grasp) are hold_pose, not a closed hand: npc/hand_habits.h
+    bool      hold_posed = false;
+    HandPose  hold_pose[2]{};
+    // hold_on_finger: 0 .. 3 - the right hand POINTS (hold_point[1]) at that finger's end of the left one, wherever it is (between two: on its way); hold_grip[1] is then only how far off it (model space)
+    float     hold_on_finger = -1.0f;
     // THE HELD WEAPON'S ARMS OVER AN ACTION CLIP (2026-12-13, agent "pistol"). An action clip is the whole pose: until now the
     // weapon chain (the weapon's frame, the aim's upper body, both arms fitted to the grips) ran for locomotion only, and a
     // body that played a walk or an idle clip had its gun drawn at the model's origin with the arms swinging beside it. With
@@ -905,6 +912,8 @@ private:
     void free_hand_at(const CharacterAnimationInput& in, int side, float dt);
     void shaped_hand(const CharacterAnimationInput& in, int side, float dt);
     // (free_hands: a hand's way last frame, and how far its fingers trail behind it now)
+    float free_say_[2]{};
+    bool hold_posed_ = false, hold_pointed_[2]{}; float hold_on_ = -1.0f; HandPose hold_pose_[2]{};      // (as the caller last gave them: a hand let go keeps its shape on the way down)
     glm::vec3 free_at_[2]{}; float free_drag_[2]{}; float free_t_[2]{ -9.0f, -9.0f };      // (and when it was last a free hand: time_)
   public:
     // THE POINT OF THE HAND THAT IS ON hold_grip (hold_shaped), for a body with other fingers (player_body.cpp body_push_pose): the grip, and the

@@ -36,6 +36,7 @@ add_executable(vibe_tests
     test_pastime.cpp
     test_stand_life.cpp
     test_seat_life.cpp
+    test_hand_life.cpp
     test_box_grid.cpp
     test_lava_streams.cpp
     test_npc.cpp
