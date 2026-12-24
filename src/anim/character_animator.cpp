@@ -2345,6 +2345,19 @@ void CharacterAnimator::aim_spread(const CharacterAnimationInput& in, bool on_cl
             rotate_in_model(rig[Role::Neck], glm::angleAxis(-0.10f * sight, az));
             rotate_in_model(rig[Role::Head], glm::angleAxis(-0.12f * sight, az) * pitch_q(-0.07f * sight));
         }
+        // THE GUN DOWN, THE FACE UP (2026-12-24): the captured ready stances look 17 degrees down, at the ground. A player's face
+        // goes where he looks, up to a few degrees under it; half of the turn in the neck. Aimed, arms() has the face (face_below_line).
+        const float up = in.sight_aim && !on_clip && !in.swimming ? tuning.ready_face * (1.0f - smooth01(aim_w_)) * (1.0f - reload_w_) *
+                         (1.0f - smooth01(std::clamp(in.dying, 0.0f, 1.0f))) : 0.0f;
+        if (up > 1e-3f && rig[Role::Head] >= 0) {
+            const glm::vec3 face = model_rotation(rig[Role::Head]) * glm::vec3(0.0f, 0.0f, -1.0f);
+            const float low = std::clamp(pitch_all, -0.6f, 0.35f) - 0.06f - std::asin(std::clamp(face.y, -1.0f, 1.0f));
+            if (low > 0.0f) {
+                const float a = up * std::min(low, 0.45f);
+                rotate_in_model(rig[Role::Neck], pitch_q(0.5f * a));
+                rotate_in_model(rig[Role::Head], pitch_q(0.5f * a));
+            }
+        }
     }
 }
 

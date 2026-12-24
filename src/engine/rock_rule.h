@@ -32,6 +32,9 @@ inline float member_apart(float d_old) { return d_old * 1.45f; }
 inline float member_sink_k(float size_share) { return 1.0f + 0.35f * (1.0f - size_share); }
 // The share of a rock's height that lies under the ground (h: its own number; sink_k from above).
 inline float sink_share(float h, float sink_k) { return std::min(0.72f, (0.30f + 0.32f * std::clamp(h, 0.0f, 1.0f)) * sink_k); }
+// The same on a slope: `drop` is how far the lowest ground under its rim lies below its middle's, as a share of its height. The
+// base goes a twentieth under that, and never more than nine tenths of the rock.
+inline float slope_sink(float sink, float drop) { return std::clamp(std::max(sink, drop + 0.05f), sink, std::max(sink, 0.90f)); }
 // A rock's tilt from the region's dip (radians; h: its own number).
 inline float tilt(float dip, float h) { return std::min(dip * (0.15f + 0.55f * std::clamp(h, 0.0f, 1.0f)), kMaxTilt); }
 // How much lower a member is squashed (a factor on its height).

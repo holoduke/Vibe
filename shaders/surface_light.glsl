@@ -61,6 +61,12 @@ float sl_shadow_sky_k(float blocker_t, float facing) {
 float sl_ground_sky_open(float hidden, float ray_open) {
     return min(mix(1.0, 0.30, hidden), mix(0.25, 1.0, ray_open));
 }
+// The same where the bounce rays were traced (`traced` 0..1): what they saw counts. One stone on an open slope blocks the sun
+// but hardly any sky; only the 70 % of a canopy made its shadow a black hole. In a wood the rays meet leaves: as above.
+float sl_ground_sky_open(float hidden, float ray_open, float traced) {
+    float rays = mix(0.25, 1.0, ray_open);
+    return mix(min(mix(1.0, 0.30, hidden), rays), rays, traced * smoothstep(0.55, 0.85, ray_open));
+}
 // The sky's light on a ground surface (before its albedo): the sky `sky_e` (sky_irradiance of the normal, or the
 // caller's tint of it) for the share `open` it sees, and - weighted by `leaves`, how much of what hides the rest is
 // foliage - the light leaves pass down for the hidden share (sky_light.glsl canopy_light), both under the occlusion

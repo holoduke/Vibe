@@ -609,7 +609,7 @@ void VulkanEngine::tps_weapon_style(anim::WeaponDef& w, bool on) const {
     w.ready_yaw = on ? 0.22f : d0.ready_yaw;
     w.hip_fire_hold = on ? 0.4f : d0.hip_fire_hold;
     w.recoil_duration = on ? 0.12f : d0.recoil_duration;
-    w.eye_relief = on ? 0.09f : d0.eye_relief;
+    w.eye_relief = on ? 0.12f : d0.eye_relief;
 }
 
 void VulkanEngine::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {

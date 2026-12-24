@@ -400,3 +400,10 @@ TEST_CASE("a bank shelf is laid only where its slabs come out thick", "[rock_rul
     REQUIRE(slabrock::kShelfSlab * slabrock::shelf_min_scale() >= 0.45f - 1e-4f);
     for (float sc = 0.45f; sc <= 0.75f; sc += 0.05f) REQUIRE(slabrock::shelf_ok(std::max(sc, slabrock::shelf_min_scale())));
 }
+
+TEST_CASE("rock rule: on a slope a boulder goes under the lowest ground beneath its rim", "[rock_rule]") {
+    CHECK(rockrule::slope_sink(0.4f, 0.0f) == 0.4f);            // level ground: as it was
+    CHECK(rockrule::slope_sink(0.4f, 0.7f) > 0.7f);             // the downhill rim in the ground
+    CHECK(rockrule::slope_sink(0.4f, 3.0f) == 0.90f);           // a tenth of it still shows
+    CHECK(rockrule::slope_sink(0.95f, 0.0f) == 0.95f);
+}

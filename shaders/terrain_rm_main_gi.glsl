@@ -271,7 +271,11 @@
     // what the bounce rays found open (trees and walls within their reach). It was 0.75 x a fixed colour x a
     // hemisphere factor plus a 0.25 rim, with the sky a second time inside the bounce.
     vec3 rm_fill = sky_irradiance(nor);
-    float rm_sky_open = sl_ground_sky_open(rm_canopy, rm_gi_sv);      // (surface_light.glsl: one formula with asphalt on a mesh)
+    // Above the tree line a shadow is a rock's: it covers the sun and little of the sky, and no leaves hand their light down. As
+    // under a crown it lost 70 % of its sky there and lay on the soil as a black hole (2026-12-24).
+    float tree_line = 1.0 - smoothstep(62.0, 92.0, rm_far_chart() ? pos.y : rangeClimateY(pos.y, pos.xz));
+    rm_canopy *= mix(0.25, 1.0, tree_line);
+    float rm_sky_open = sl_ground_sky_open(rm_canopy, rm_gi_sv, N_gi > 0 ? rt_lod_t : 0.0);      // (surface_light.glsl: one formula with asphalt on a mesh)
     {
         float sfw = smoothstep(0.35, 0.5, sand_ground(pos.xz)) * 0.5 * (1.0 - clamp(nor.y, 0.0, 1.0));
         if (sfw > 0.001) {
@@ -295,7 +299,7 @@
     // (land_light: a slope's share of the open land below its horizon - the ground's bounce rays skip the ground)
     // (canopy_light: what the leaves over the place pass down, for the share of the sky they hide)
     // (above the tree line it is rock that hides the sky, not leaves: green light through a boulder turned the snow beside it green)
-    float leaves = (1.0 - bay_sky) * (1.0 - smoothstep(62.0, 92.0, rm_far_chart() ? pos.y : rangeClimateY(pos.y, pos.xz)));
+    float leaves = (1.0 - bay_sky) * tree_line;
     vec3 prb_fill = sl_ground_sky(rm_fill, ao_shaped, mix(rm_sky_open, 1.0, 0.45 * bay_sky), leaves) + land_light(nor) * ao_shaped;
     lin += prb_fill;
     vec3 prb_sun = sl_sun(dif * sha * cl_sh) * g_rm_sun_tint;      // (road_probe.glsl)
@@ -511,9 +515,9 @@
     //  g the cloud shadow (1 - cl_sh), b the road / relief term (1 - rm_road_vis))
     if (dbg_sun && RMDBG(134217728)) col = vec3(dbg_sh_self, dyn_shadow, dbg_sh_cs);
     if (dbg_sun && RMDBG(67108864))  col = vec3(dbg_sh_near, 1.0 - cl_sh, 1.0 - rm_road_vis);
-    // (with 33554432: the shade's light - r the AO as applied, g the sky fill's strength x 4, b the
+    // (with 33554432: the shade's light - r the sky seen (AO x open), g the whole fill as a share of the full sun, b the
     //  GI's x 4 (luminance), to compare with the sun's: the sun term is dif x sun intensity)
-    if (dbg_sun && RMDBG(33554432)) col = vec3(ao_shaped, 4.0 * dot(amb * scene.sky_color.rgb * 0.75, vec3(0.2126, 0.7152, 0.0722)), 4.0 * dot(gi_indirect, vec3(0.2126, 0.7152, 0.0722)));
+    if (dbg_sun && RMDBG(33554432)) col = vec3(ao_shaped * rm_sky_open, dot(prb_fill, vec3(0.2126, 0.7152, 0.0722)) / max(dot(sl_sun(1.0), vec3(0.2126, 0.7152, 0.0722)), 1e-4), 4.0 * dot(gi_indirect, vec3(0.2126, 0.7152, 0.0722)));
 #endif
     // A highway's sheen: asphalt is matt seen from above and glares toward a low sun; the
     // polished wheel tracks and the tar more so.

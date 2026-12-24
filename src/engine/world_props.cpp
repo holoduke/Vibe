@@ -556,6 +556,16 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         float gy = h_at(x, z);
         const float rot = u() * 6.2831853f;
         if (!kOldRocks && variant < 0) sink = rockrule::sink_share(rk_hash(x, z, 1.0f), rock_sink_k);
+        // (2026-12-24: on a slope the share under the MIDDLE left the downhill side in the air: the base goes under the lowest
+        //  ground beneath its rim, at most nine tenths of the rock below its middle's ground)
+        if (!kOldRocks && variant < 0) {
+            float low = gy;
+            for (int k = 0; k < 8; ++k) {
+                const float a = 0.7853982f * float(k), r = 0.62f * rockrule::footprint(pi % 3 == 1, s);
+                low = std::min(low, h_at(x + r * std::cos(a), z + r * std::sin(a)));
+            }
+            sink = rockrule::slope_sink(sink, (gy - low) / std::max(s * ysq, 0.05f));
+        }
         const float y0 = gy - s * ysq * sink;
         if (drop_steep || drop_thin) return;
         // (2026-12-10: the WHOLE footprint is asked, not only the centre - a cluster's member or a pavement reached into

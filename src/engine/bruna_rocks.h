@@ -73,7 +73,11 @@ inline bool clear(const Block& rock, float footprint, Sample land) {
 // Bury the base even on the downhill side, without burying the same
 // fraction again on top of the height lost on a sloping patch.
 inline float base(float centre, float lowest, float top, float bottom, float burial) {
-    return std::min(centre-top*(.21f+.26f*burial),lowest-bottom-.055f);
+    // A boulder is round below: over the downhill rim its underside stands well clear of its lowest point. On a slope it goes
+    // down by that too, or daylight and a shadow of its own lie under it.
+    const float height=std::max(top-bottom,.05f);
+    const float rim=.24f*height*std::clamp((centre-lowest)/(.35f*height),0.f,1.f);
+    return std::min(centre-top*(.21f+.26f*burial),lowest-bottom-.055f-rim);
 }
 
 } // namespace vibe::volcano::lava

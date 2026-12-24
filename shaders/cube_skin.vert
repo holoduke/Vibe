@@ -61,6 +61,13 @@ void sculpt(vec3 p, vec3 centre, vec3 radius, vec3 push, vec3 n, inout vec3 dp, 
     dn += (4.0 * w * dot(push, n)) * (q / radius);
 }
 
+// Three numbers -1 .. 1 of a face's key.
+vec3 face_numbers(uint key, uint k) {
+    uvec3 h = uvec3(key) ^ (uvec3(0x59d21685u, 0xd94e38c7u, 0x9e3779b9u) * k);
+    h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+    return vec3(h & 255u) * (2.0 / 255.0) - 1.0;
+}
+
 // All cast heads share the eye line (1.775 m). Keep eye sockets, skull
 // and neck joint fixed. The same field moves lips, teeth and beard cards.
 vec3 portrait_shift(vec3 p, vec3 shape, inout vec3 n) {
@@ -74,6 +81,21 @@ vec3 portrait_shift(vec3 p, vec3 shape, inout vec3 n) {
            vec3(side*.004,.001,-.004) * shape.y, n,d,dn);
     sculpt(p, vec3(0, 1.738,-.145), vec3(.025,.034,.050),
            vec3(0,.001,-.005) * shape.z, n,d,dn);
+    // The rest of the face from the same three bytes: nose, lips, chin, brow and ears each by a number of its own, so two
+    // residents on one cast head read as two people. The landmarks lie within 5 mm of each other over the cast. A paired
+    // volume (`side`) ends at the midline.
+    const uvec3 b = uvec3(round((shape + 1.0) * 127.5));
+    const uint key = b.x | b.y << 8 | b.z << 16;
+    const vec3 u = face_numbers(key, 1u), v = face_numbers(key, 2u), w = face_numbers(key, 3u);
+    sculpt(p, vec3(side*.015, 1.727,-.128), vec3(.015,.018,.030), vec3(side*.0028,0,0) * u.x, n,d,dn);     // nostrils, wide or narrow
+    sculpt(p, vec3(0, 1.735,-.145), vec3(.022,.030,.040), vec3(0,-.0045,0) * u.y, n,d,dn);                 // a long nose or a short one
+    sculpt(p, vec3(0, 1.757,-.133), vec3(.012,.022,.030), vec3(0,0,-.0030) * u.z, n,d,dn);                 // its bridge
+    sculpt(p, vec3(0, 1.690,-.127), vec3(.032,.018,.030), vec3(0,0,-.0032) * v.x, n,d,dn);                 // full or thin lips
+    sculpt(p, vec3(side*.024, 1.690,-.118), vec3(.023,.018,.035), vec3(side*.0032,0,0) * v.y, n,d,dn);     // the mouth's width
+    sculpt(p, vec3(side*.020, 1.652,-.108), vec3(.020,.030,.045), vec3(side*.0040,0,0) * v.z, n,d,dn);     // a square chin or a pointed one
+    sculpt(p, vec3(0, 1.650,-.085), vec3(.085,.055,.100), vec3(0,-.0070,0) * w.x, n,d,dn);                 // a long lower face
+    sculpt(p, vec3(side*.030, 1.797,-.118), vec3(.030,.020,.035), vec3(0,0,-.0030) * w.y, n,d,dn);         // the brow's ridge
+    sculpt(p, vec3(side*.088, 1.755,.000), vec3(.022,.055,.045), vec3(side*.0050,0,0) * w.z, n,d,dn);      // the ears
     n += dn;
     return d;
 }
@@ -125,7 +147,7 @@ void main() {
         const int look = base + 62 * 3;    // kPeopleLookRow
         const vec3 shape = bone_rows[look].xyz;
         const float scale = bone_rows[look + 4].w;
-        if (inPosition.y > 1.59 * scale && inPosition.y < 1.78 * scale && any(notEqual(shape, vec3(0)))) {
+        if (inPosition.y > 1.59 * scale && inPosition.y < 1.82 * scale && any(notEqual(shape, vec3(0)))) {
             vec3 delta = portrait_shift(inPosition / scale, shape, rest_n) * scale;
             rest.xyz += delta;
             rest_prev.xyz += delta;
