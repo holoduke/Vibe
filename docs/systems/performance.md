@@ -928,3 +928,7 @@ Measured at 3440 x 1369 with DLSS Performance and Ray Reconstruction (`VIBE_TEST
 - **A scripted copy of the game** asks Windows for the idle GPU class (`gpu_yield.cpp`); timing runs need `VIBE_TEST_GPU_FULL=1`.
 - **The first minutes after a shader change are slow**: until "the landscape - reduced" is compiled the full shader stands in, at three to five times the ground's cost. Leave such a run out of any timing.
 - **Tried and dropped**: reflection rays on dull surfaces in a share of the frames only (0.27 ms in the club, dark specks on the floor); ground beyond 120 m left on the mesh without the formula (same picture, 0.15 ms: the formula is not what that pass costs).
+- **After a jump** (fast travel, a camera cut) the ground bake fills for one to two seconds, coarsest level first. Its whole levels are read at once now
+  (`TerrainBakeState::filling`, t0 arrives with 128 added): only ground nearer than the first whole level is worked out per pixel. `VIBE_BAKE_FILL_READ=0`: nothing is read until all are whole, as before.
+- **The ground's texture from 20 m to 2 km** (`terrain_rm_main_ground.glsl` "... AND FURTHER OFF"): the scans' fine part laid over the baked picture per pixel, on the
+  slope's own plane, and the picture's fall-line streaks read two levels up on slopes. About 0.1 ms. Its scans: rock 7, mossy rock 45 on slopes, silt 44 on level ground - not the soil (9), whose twigs became roots metres thick.

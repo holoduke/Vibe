@@ -329,8 +329,8 @@ void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid) {
         if (grid) pc.grass_params.w = (temporal_grid ? -1.f : 1.f) * std::clamp(rt_.terrain_raymarch_scale, .25f, 1.f);
         else pc.grass_params.w += (tr_->grid_ready ? (temporal_grid ? 10.f : 2.f) : 0.f) +
                                   (plants_first::g_drawn ? 4.f : 0.f);
-        if (terrain_patches_active()) pc.grass_params.y = terrain_bake_ready() ? terrain_bake_read_t0() : 0.0f;
-        else if (terrain_bake_ready()) pc.grass_params.y = -terrain_bake_read_t0();      // (from the air: terrain_bake.cpp; negative - the flag above is never)
+        if (terrain_patches_active()) pc.grass_params.y = terrain_bake_readable() ? terrain_bake_read_t0() : 0.0f;
+        else if (terrain_bake_readable()) pc.grass_params.y = -terrain_bake_read_t0();      // (from the air: terrain_bake.cpp; negative - the flag above is never)
         vkCmdPushConstants(cmd, pipeline_layout_,
                            kPushConstantStages,
                            0, sizeof(PushConstants), &pc);

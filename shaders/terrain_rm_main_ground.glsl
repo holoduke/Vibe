@@ -160,6 +160,63 @@
             }
         }
     }
+    // ---- ... AND FURTHER OFF (2026-12-24, the owner: "more details in terrain texture at medium to high distance, more crisp") ----
+    // Beyond the block above the ground was the baked picture alone: a texel a rendered pixel or two (two to four of the screen's), laid
+    // out from above - so a hillside at 50 m to a kilometre was a smear down its fall line. The scans the bake itself uses there (the
+    // soil's and the rock's, in bands of size that grow with distance: "dw" below) are read once more per pixel, on the slope's own
+    // plane, and what is finer than the baked texel is laid over it. No second tap against their repeats: only fine grain is kept.
+    if (rm_baked && t > 20.0 && t < 2200.0 && !water_only && hw_pave < 0.5 && sand_cov < 0.5 && g_snow < 0.3 && !RMDBG(2)) {
+        vec3 gm;
+        if (rm_bake_macro_n(pos, t, gm)) {
+            float kf   = smoothstep(20.0, 32.0, t) * (1.0 - smoothstep(1300.0, 2200.0, t));
+            if (pos.y > kSnowLowest - 1.0) kf *= 1.0 - smoothstep(0.32, 0.48, mate.g) * (1.0 - smoothstep(-0.02, 0.03, mate.r - mate.b));      // (old snow: as above)
+            float bL = max(log2(t / 6.0) * 0.5, 0.0), bi = floor(bL), bw = smoothstep(0.0, 1.0, bL - bi);
+            float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y);
+            // (not the soil's own scan: its twigs, at the size of the far bands, lay on the hills as roots metres thick - the mossy
+            //  rock of the near layer on a slope, the plain silt on level ground)
+            int   ix = rockw > 0.5 ? 7 : (gm.y + 0.06 * (tile_noise2(pos.xz, 0.05, vec2(5.0)) - 0.5) < 0.93 ? 45 : 44);
+            float s0 = (rockw > 0.5 ? 0.30 : 0.45) * float(textureSize(u_albedo[ix], 0).x);
+            // (seen at a slant a pixel covers more ground along the view: half of that, in mips)
+            float fpx = t * 2.0 * scene.viewport.w * inversesqrt(clamp(abs(dot(rd, gm)), 0.06, 1.0));
+            float btx = kBakeTexel0 * exp2(g_bake_lf) / max(gm.y, 0.4);
+            // (on a slope the picture's own texels are the streaks: two levels up, as above - the scan gives back what is finer)
+            float steep = (1.0 - smoothstep(0.66, 0.88, gm.y)) * kf * 0.85;
+            if (steep > 0.02) {
+                float l2 = min(g_bake_lf + 1.6, g_bake_top), l0 = floor(l2);
+                vec3  u0 = vec3(pos.xz / (float(kBakeSize) * kBakeTexel0 * exp2(l0)), l0);
+                vec4  a2 = textureLod(u_bake_a, u0, 0.0);
+                if (l0 < g_bake_top - 0.5) a2 = mix(a2, textureLod(u_bake_a, vec3(u0.xy * 0.5, l0 + 1.0), 0.0), l2 - l0);
+                mate = mix(mate, a2.rgb * a2.rgb, steep);
+                nor  = normalize(mix(nor, gm, steep * 0.7));
+                btx *= 1.0 + 2.0 * steep;
+            }
+            vec2  uv0, uv1; float w1; vec4 k0, k1;
+            rm_slope_proj(pos, gm, uv0, uv1, w1, k0, k1);
+            vec3  mM = max(textureLod(u_albedo[ix], vec2(0.5), 12.0).rgb, vec3(0.02));
+            vec3  gr = vec3(0.0); vec2 gn = vec2(0.0); float gw = 0.0;
+            RM_ONE_COPY for (int b = 0; b < 4; ++b) {                  // (two sizes x the two planes; mostly one or two of the four count)
+                float w = ((b & 1) == 0 ? 1.0 - bw : bw) * (b < 2 ? 1.0 - w1 : w1);
+                if (w < 0.08) continue;
+                float sc = pow(0.25, bi + float(b & 1));
+                vec2  uv = (b < 2 ? uv0 : uv1) * (rockw > 0.5 ? 0.30 : 0.45) * sc + vec2(17.37, 9.13) * (bi + float(b & 1));
+                float lf = log2(max(fpx * sc * s0, 1.0)), lc = log2(max(btx * sc * s0, 1.0)) + 1.5;
+                if (lc - lf < 0.4) continue;
+                vec4  kk = b < 2 ? k0 : k1;
+                vec4  nf = rm_slope_turn(textureLod(u_normal[ix], uv, lf), kk), nc = rm_slope_turn(textureLod(u_normal[ix], uv, lc), kk);
+                vec3  af = textureLod(u_albedo[ix], uv, lf).rgb / mM, ac = textureLod(u_albedo[ix], uv, lc).rgb / mM;
+                // (the bake's rule for the scan's tint and its pits, rm_det_tint below, a little stronger: 0.55 there)
+                vec3  tf = clamp(mix(vec3(1.0), af, 0.8), vec3(0.45), vec3(1.8)) * mix(0.62, 1.10, smoothstep(0.15, 0.85, nf.a));
+                vec3  tc = clamp(mix(vec3(1.0), ac, 0.8), vec3(0.45), vec3(1.8)) * mix(0.62, 1.10, smoothstep(0.15, 0.85, nc.a));
+                gr += tf / tc * w; gn += (nf.xy - nc.xy) * w; gw += w;
+            }
+            if (gw > 0.05) {
+                float k = kf * min(gw, 1.0);
+                mate *= mix(vec3(1.0), gr / gw, k);
+                vec3 dT = normalize(vec3(1.0, 0.0, 0.0) - gm * gm.x), dB = cross(gm, dT);
+                nor = normalize(nor + (dT * gn.x + dB * gn.y) * (2.8 / gw * k));
+            }
+        }
+    }
     if (rm_baked && !water_only) lo_ok = rm_lo_shadow(rd, t, nor, lo_sh);
 #endif
 #ifdef VIBE_GSC_READ
