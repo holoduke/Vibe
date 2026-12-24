@@ -94,6 +94,19 @@ static void fall_lip(int j, float lat, float hw, float drop, float L, float& a, 
     const float hs = (std::min)(0.25f * L, 0.5f + 0.3f * drop) * (1.0f - x * x);
     a = std::clamp(L - fl - 0.9f + shift - hs, 0.5f, (std::max)(L - fl - 0.02f, 0.5f));
 }
+// A CHUTE IS A STAIR OF LEDGES (2026-12-24, fourth round: "waterfalls better looking"): water down a slope of bedrock does not slide
+// on one smooth ramp, it drops from ledge to ledge, each at its own height from place to place, and bursts on every one. 0..1 down
+// the face at t. (water_course.glsl wc_cascade, keep in step)
+static float cascade(float drop, float t, float lat, float kj) {
+    // (no ledge runs far: two to four metres of it, then the next stands at another height, or there is none. In step from bank to
+    //  bank they were ruled lines across the fall)
+    const float n = std::clamp(std::floor(drop / 1.5f + 0.5f) + 1.0f, 2.0f, 5.0f);
+    const float v = t * n + 3.4f * n1(lat * 0.42f + kj * 4.7f) + 1.1f * n1(lat * 1.25f + kj * 2.9f), r = v - std::floor(v);
+    const float k = sstep(0.0f, 0.22f, t) * (1.0f - sstep(0.78f, 1.0f, t)) * 0.80f * sstep(0.30f, 0.62f, n1(lat * 0.63f + 1.7f * t + kj * 6.1f));
+    return t + k * (r * r * r * (r * (6.0f * r - 15.0f) + 10.0f) - r) / n;
+}
+// How much of a face is a chute (fl: its length; a plunge's is 1.6 m at most).
+static float chute_of(float fl) { return sstep(1.8f, 3.2f, fl); }
 // The index a fall's noises go by: a brook's points as they lie in the scene block (as ever), a river's from its own first
 // point - the road builder (rivers()) and the game (all the streams) must cut the same ground.
 static int lip_index(const Run& R, int k) { return R.big() ? k - R.first : k; }
@@ -113,7 +126,13 @@ float seg_surface(const Course& c, const Run& R, int k, float u, float L, float 
         if (drop > 1.2f) {
             slope = drop * (3.2f * t - 1.8f * t * t) / fl;
             if (R.big()) slope *= 1.0f - sstep(0.0f, 0.8f, fx - a - fl);      // (a river's face ends anywhere along its segment: the pool below it is level)
-            return s0 - drop * t * t * (1.6f - 0.6f * t);
+            const float plain = t * t * (1.6f - 0.6f * t), ck = R.big() ? chute_of(fl) : 0.0f;
+            if (ck > 0.0f) {
+                const float kj = float(lip_index(R, k)), e = 0.01f, t0 = (std::max)(t - e, 0.0f), t1 = (std::min)(t + e, 1.0f);
+                if (t > 0.0f && t < 1.0f) slope = glm::mix(slope, (std::max)(drop * (cascade(drop, t1, lat, kj) - cascade(drop, t0, lat, kj)) / (t1 - t0) / fl, 0.5f * drop / fl), ck);
+                return s0 - drop * glm::mix(plain, cascade(drop, t, lat, kj), ck);
+            }
+            return s0 - drop * plain;
         }
         slope = drop * 6.0f * t * (1.0f - t) / fl;
         return s0 - drop * t * t * (3.0f - 2.0f * t);
@@ -381,7 +400,7 @@ static float river_rock(const Course& c, const Run& R, glm::vec2 wp, float seg) 
             // (the ground is only the core: rock_formations.cpp stands a crag of river_crags' full size over it)
             const float q = glm::length(glm::vec2(da / ra, dl / rx)) / 0.62f + 0.30f * (n1(da * 0.9f + float(i) * 7.0f + 300.0f) + n1(dl * 1.1f + float(i) * 5.0f + 340.0f) - 1.0f);
             if (q >= 1.2f) continue;
-            const float top = P0.z + (std::min)(drop, 3.0f) * (0.40f * h1(s + 5) - 0.12f), low = P1.z - 1.5f;
+            const float top = P0.z + (std::min)(drop, 3.0f) * (0.40f * h1(s + 5) - 0.12f) - 0.5f, low = P1.z - 1.5f;
             g = (std::max)(g, top - 0.35f * q - (top - low) * sstep(0.55f, 1.2f, q));
         }
     }
@@ -466,7 +485,8 @@ static float river_carve(const Course& c, const At& A, float h, glm::vec2 wp) {
         r = glm::mix(cap, h, t) - kr * t * (1.0f - t);
     }
     const float k = sstep(1.2f, 3.4f, A.surf - c.pts[size_t(A.last)].z);      // (no levee across the mouth, or across an arm's join: it sinks away over the last metres of fall - no spit out into the bay)
-    r = (std::max)(r, (std::min)(cap, A.surf + up + 0.6f - 0.10f * (std::max)(e - 10.0f, 0.0f)) - 3.0f * (1.0f - k));
+    r = (std::max)(r, (std::min)(cap, A.surf + up + 0.6f - 0.10f * (std::max)(e - 10.0f, 0.0f)) - 3.0f * (1.0f - k)
+                       - 20.0f * (1.0f - sstep(0.2f, 1.2f, A.surf - c.pts[size_t(A.last)].z)));      // (and none at all out in the bay: 3 m down it was a straight-edged shelf on the sea's floor)
     if (A.dist < 1.3f * A.half_w + 4.0f) r = (std::max)(r, river_rock(c, run_of(c, A.first), wp, A.seg));
     if (A.dist < W) r = (std::max)(r, A.surf + river_bar(c, A));
     return glm::mix(r, h, sstep(A.reach - 25.0f, A.reach, A.dist));

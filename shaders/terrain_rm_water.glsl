@@ -403,7 +403,27 @@ float wt_sea_k(vec2 xz) {
 // weight is 0: what comes in there is the sea's swell and waves, which the sea's weight already lets run
 // up the river over its ramp. 1 everywhere else. Every user of su_at multiplies by it; CPU twin:
 // water_fx.cpp surf_weight (keep in step).
+// (2026-12-24: and the station river's mouth, home.streams `station_river`: its last 36 m run to (1560, -3130) along (0.970, -0.243),
+//  115 m either side (its dug bed reaches 70 m): the fronts stood along its banks as panes of turquoise glass. CPU: water_fx.cpp mouth2)
+// How much of the station river's own look (colour, current, froth) its water still has, 1 .. 0: it gives way to the sea's over its
+// last 130 m, and sooner at its sides, in tongues. (2026-12-24: it was the river's dark green to the last metre, a hard edge in the bay.)
+float wt_river_out(vec2 xz, float edge) {      // (edge: 0 mid-river .. 1 at its side)
+    if (rm_far_chart() || xz.y > -2900.0 || xz.x < 1380.0) return 1.0;
+    vec2 e = xz - vec2(1560.0, -3130.0);
+    float al = dot(e, vec2(0.970, -0.243)), ac = dot(e, vec2(0.243, 0.970));
+    al += 26.0 * (pm_noise_dxy(vec2(al * 0.018, ac * 0.045) + 7.0).z - 0.5) + 9.0 * (pm_noise_dxy(vec2(al, ac) * 0.13).z - 0.5);
+    return (1.0 - smoothstep(-135.0, -25.0, al)) * (1.0 - smoothstep(0.25, 0.85, edge) * smoothstep(-165.0, -105.0, al));
+}
+float wt_surf_mouth2(vec2 xz) {
+    vec2 e = xz - vec2(1560.0, -3130.0);
+    float al = dot(e, vec2(0.970, -0.243)), ac = abs(dot(e, vec2(0.243, 0.970)));
+    if (al < -260.0 || al > 330.0 || ac > 215.0) return 1.0;
+    float wa = 9.0 * sin(al * 0.061 + 0.7) + 5.0 * sin(al * 0.17 + ac * 0.05), wb = 14.0 * sin(ac * 0.043 + 1.3);
+    float w = (1.0 - smoothstep(115.0, 195.0, ac + wa)) * smoothstep(-260.0, -200.0, al);
+    return 1.0 - w * (1.0 - smoothstep(160.0, 300.0, al + wb));
+}
 float wt_surf_k(vec2 xz) {
+    if (!rm_far_chart() && xz.y < -2800.0 && xz.x > 1250.0) return wt_surf_mouth2(xz);
     if (rm_far_chart() || xz.x < 1450.0 || xz.x > 2300.0 || abs(xz.y - 610.0) > 200.0) return 1.0;
     // (2026-12-01, the owner's pose by the mouth: the swash ended in a straight line - the fade ran along x = const
     //  over 40 m. The same width and place again (v0.9.4 widened it to 100 m and the beach lost its surf - the owner), both edges wobbled (sines, so the CPU twin water_fx.cpp

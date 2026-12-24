@@ -1,3 +1,4 @@
+#include <functional>
 // Rock formations: the kit's file, and the rule that stands the pieces in the landscape
 // (see rock_formations.h).
 //
@@ -1184,7 +1185,8 @@ void place_river_falls(const Env& env) {
             };
             // ONE piece from lo to hi, `wide` across: of the kit's formations the one whose own shape comes nearest to it (round
             // blocks one on another looked like a cairn somebody had piled).
-            auto fitted = [&](glm::vec2 c, float lo, float hi, float wide, float yaw) {
+            // (where none is tall enough at that width, another stands under it, turned its own way: no crag hangs over a bare stump)
+            std::function<void(glm::vec2, float, float, float, float)> fitted = [&](glm::vec2 c, float lo, float hi, float wide, float yaw) {
                 const float H = hi - lo;
                 int best = -1; float bs = 1e9f;
                 for (const int p : F4) {
@@ -1201,6 +1203,8 @@ void place_river_falls(const Env& env) {
                 in.pos.y += dz; in.lo.y += dz; in.hi.y += dz;
                 if (!clear_of_roads(in)) { g_inst.pop_back(); --g_why[8]; return; }
                 ++crag;
+                const float next = hi - 0.72f * sc * P.bmax.y;
+                if (next > lo + 0.6f) fitted(c + glm::vec2(r.in(-0.08f, 0.08f), r.in(-0.08f, 0.08f)) * wide, lo, next, wide * r.in(1.02f, 1.18f), yaw + r.in(0.8f, 2.4f));
             };
             if (P1.w < 0.0f && drop > 0.9f) {
                 wc::Crag C[4];
@@ -1217,13 +1221,18 @@ void place_river_falls(const Env& env) {
                     float al = 0.0f, fl = 0.0f; wc::lip_at(st, k, side * hw, al, fl);
                     const float wide = std::clamp(1.15f * drop, 2.4f, 6.5f);
                     // (the ledge the river falls over runs on into the bank on either hand: rock along its line, not a cut face of earth)
-                    for (int row = 1; row <= 3; ++row) {
-                        const glm::vec2 q = a + d * (al + 0.6f * fl + r.in(-0.15f, 0.15f) * wide);
-                        const wc::At E = wc::at(st, q + n * (side * hw));
-                        if (!E.on) continue;
-                        const glm::vec2 c = q + n * (side * (wc::wet_reach(E) + (float(row) * 0.72f + r.in(-0.1f, 0.1f)) * wide));
-                        const float hi = env.ground(c.x - 2.0f * d.x, c.y - 2.0f * d.y) + r.in(-0.1f, 0.35f), lo = env.ground(c.x + 0.6f * wide * d.x, c.y + 0.6f * wide * d.y) - 0.5f;
-                        if (hi - lo > 0.9f) fitted(c, lo, hi, wide * r.in(0.9f, 1.2f), yaw_of(d) + r.in(-0.35f, 0.35f));
+                    for (int row = 0; row <= 5; ++row) {
+                        // (the steepest place along the flow out here: the step in the ground wanders as the lip does, and further)
+                        const glm::vec2 q0 = a + n * (side * (hw + 1.0f + float(row) * 0.62f * wide));
+                        float at_s = -1.0f, best = 0.0f;
+                        for (float on = 0.0f; on <= L + 4.0f; on += 0.8f) {
+                            const glm::vec2 u = q0 + d * (on - 1.2f), v = q0 + d * (on + 1.2f);
+                            if (const float g = env.ground(u.x, u.y) - env.ground(v.x, v.y); g > best) { best = g; at_s = on; }
+                        }
+                        if (best < 1.5f) continue;      // (a bank, no wall)
+                        const glm::vec2 c = q0 + d * (at_s + 0.3f);
+                        const float hi = env.ground(c.x - 2.6f * d.x, c.y - 2.6f * d.y) + r.in(0.0f, 0.4f), lo = env.ground(c.x + 2.6f * d.x, c.y + 2.6f * d.y) - 0.4f;
+                        if (hi - lo > 1.0f) fitted(c, lo, hi, wide * r.in(0.95f, 1.25f), yaw_of(d) + r.in(-0.35f, 0.35f));
                     }
                     for (float on = al - 0.35f * wide; on < al + fl + 0.6f * wide; on += r.in(0.60f, 0.80f) * wide) {
                         const glm::vec2 q = a + d * on;

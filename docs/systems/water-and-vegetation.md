@@ -800,7 +800,23 @@ seven falls in a gorge, under the station's road and into the bay.
     7 m, 56 at most), whole fallen trunks lie in the water below them.
   - *Growth*: willow scrub in thickets at the edge (`veg_stream.cpp`), alders and aspens within 14 m of the water, reeds and
     ferns on the islands (`river_stream.cpp`). *Stones and wood*: `rock_formations.cpp place_river_falls`.
-- **Limits**: 1024 points, 128 boxes of 8 segments in the scene block. The surface's current is slow (0.75 m/s) but for the
+- **Third round**:
+  - *The mouth*: the surf took the river's dug bed for a shore, and its fronts stood along it as panes of turquoise glass. No
+    surf there now: `wt_surf_mouth2` (`terrain_rm_water.glsl`), twin `mouth2` (`water_fx.cpp`), and the older
+    fronts that stood in where the surf had no weight are off there too. Its look gives way to the sea's over the last 130 m
+    (`wt_river_out`); the levee does not run on over the sea's floor.
+  - *Curtain folds* on a face whose lip runs slantwise: the strands go by the place down the river there, not across it.
+  - *Far falls* (`riv_simple`): as white and shaded as the near ones; twice as bright, the dither between them was a chessboard.
+- **Fourth round** ("waterfalls better looking"): a chute drops over ledges (`cascade`, twin `wc_cascade`), each 2 - 4 m wide at
+  its own height - in step from bank to bank they were ruled lines; the water goes over in tongues with thin veils between them,
+  the wet ledge behind (`wt_veil`), in clumps, with a grain close by; bursts of spray and a low smoke at falls over 2 m
+  (`water_spray.cpp`).
+  - *The falls' sound* (`tick_falls`, `water_fx.cpp`): until now a fall was only the brook's loop, louder. Every fall of a
+    `river` over 1.2 m has a place at its foot and a level by its height and width; the two loudest at the listener play
+    `ClipID::Waterfall` (`river_synth.h make_fall`, `assets/sounds/waterfall_loop.wav`, made the first time), out to 650 m.
+  - *Rock beside the falls*: `place_river_falls` looks for the steepest place along the flow, row by row out into the bank, and
+    clothes that wall; where no piece is tall enough at its width, another stands under it.
+- **Limits**: 1024 points, 128 boxes of 8 segments in the scene block. The surface's current is 1.15 m/s but for the
   falls. Tests: `[station_river]`. Views: `VIBE_TEST_VIEWS` with `S4` (the river), `S5`, `S6` (the arms).
 
 ## Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots")

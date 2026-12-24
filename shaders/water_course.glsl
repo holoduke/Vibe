@@ -125,6 +125,23 @@ float wc_fall_shape(float drop, float t, out float dshape) {
     return t * t * (3.0 - 2.0 * t);
 }
 
+// A river's chute: a stair of ledges (water_course.cpp cascade, chute_of: the reasons are there - keep in step).
+float wc_cascade(float drop, float t, float lat, float kj) {
+    float n = clamp(floor(drop / 1.5 + 0.5) + 1.0, 2.0, 5.0);
+    float v = t * n + 3.4 * wc_n1(lat * 0.42 + kj * 4.7) + 1.1 * wc_n1(lat * 1.25 + kj * 2.9), r = v - floor(v);
+    float k = smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.78, 1.0, t)) * 0.80 * smoothstep(0.30, 0.62, wc_n1(lat * 0.63 + 1.7 * t + kj * 6.1));
+    return t + k * (r * r * r * (r * (6.0 * r - 15.0) + 10.0) - r) / n;
+}
+// The face's shape with it: hw the half width at the fall, fl its length; the slope per unit t in ds.
+float wc_face_shape(int k, float hw, float drop, float fl, float t, float lat, out float ds) {
+    float y = wc_fall_shape(drop, t, ds);
+    float ck = hw > 7.0 && drop > 1.2 ? smoothstep(1.8, 3.2, fl) : 0.0;
+    if (ck <= 0.0) return y;
+    float kj = float(k - wc_range(k).x), t0 = max(t - 0.01, 0.0), t1 = min(t + 0.01, 1.0);
+    if (t > 0.0 && t < 1.0) ds = mix(ds, max((wc_cascade(drop, t1, lat, kj) - wc_cascade(drop, t0, lat, kj)) / (t1 - t0), 0.5), ck);
+    return mix(y, wc_cascade(drop, t, lat, kj), ck);
+}
+
 // How far along a step's segment k the point wp is (m), measured to the plane through its foot joint along
 // the joint's bisector - not by the projection on the segment. (2026-11-28: where the course bends at the
 // step, a point beside the pool, on the bend's outer side, projected onto the face's segment AHEAD of its
@@ -157,7 +174,7 @@ float wc_seg_surf(int k, float u, vec2 wp, out float relief) {
         float a, fl, ds;
         wc_fall_lip(k, lat, abs(P1.w), drop, L, a, fl);
         float x = wc_fall_x(k, wp, u, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
-        float y = P0.z - drop * wc_fall_shape(drop, t, ds);
+        float y = P0.z - drop * wc_face_shape(k, abs(P1.w), drop, fl, t, lat, ds);
         if (abs(P1.w) > 7.0) ds *= 1.0 - smoothstep(0.0, 0.8, x - a - fl);      // (water_course.cpp seg_surface: a river's pool below its face is level)
         relief = (1.0 - smoothstep(0.3, 0.8, drop * ds / fl)) * wc_lip_calm(x, a, fl);
         return y;
@@ -267,7 +284,7 @@ WcAt wc_stream_at(vec2 wp) {
         float a, fl, ds;
         wc_fall_lip(bk, r.lat, abs(P1.w), drop, L, a, fl);      // (a real fall drops nearly sheer: water_course.cpp)
         float x = wc_fall_x(bk, wp, bu, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
-        r.surf = P0.z - drop * wc_fall_shape(drop, t, ds);
+        r.surf = P0.z - drop * wc_face_shape(bk, abs(P1.w), drop, fl, t, r.lat, ds);
         if (abs(P1.w) > 7.0) ds *= 1.0 - smoothstep(0.0, 0.8, x - a - fl);
         r.slope = drop * ds / fl;
         r.relief = (1.0 - smoothstep(0.3, 0.8, r.slope)) * wc_lip_calm(x, a, fl);
@@ -427,7 +444,7 @@ float wc_river_rock(vec2 wp, float seg, ivec2 R) {
             float da = al - L * (0.46 + 0.20 * diag * x - 0.10 * (1.0 - x * x)) - 6.0 * (wc_h1(s + 4) - 0.35);
             float q = length(vec2(da / ra, dl / rx)) / 0.62 + 0.30 * (wc_n1(da * 0.9 + float(i) * 7.0 + 300.0) + wc_n1(dl * 1.1 + float(i) * 5.0 + 340.0) - 1.0);
             if (q >= 1.2) continue;
-            float top = P0.z + min(drop, 3.0) * (0.40 * wc_h1(s + 5) - 0.12), low = P1.z - 1.5;
+            float top = P0.z + min(drop, 3.0) * (0.40 * wc_h1(s + 5) - 0.12) - 0.5, low = P1.z - 1.5;
             g = max(g, top - 0.35 * q - (top - low) * smoothstep(0.55, 1.2, q));
         }
     }
@@ -469,7 +486,7 @@ float wc_river_carve(WcAt A, float h, vec2 wp) {
         r = mix(cap, h, t) - kr * t * (1.0 - t);
     }
     float k = smoothstep(1.2, 3.4, A.surf - scene.stream_pts[A.rng.y].z);
-    r = max(r, min(cap, A.surf + up + 0.6 - 0.10 * max(e - 10.0, 0.0)) - 3.0 * (1.0 - k));
+    r = max(r, min(cap, A.surf + up + 0.6 - 0.10 * max(e - 10.0, 0.0)) - 3.0 * (1.0 - k) - 20.0 * (1.0 - smoothstep(0.2, 1.2, A.surf - scene.stream_pts[A.rng.y].z)));
     if (A.dist < 1.3 * A.hw + 4.0) r = max(r, wc_river_rock(wp, A.seg, A.rng));
     if (A.dist < W) r = max(r, A.surf + wc_river_bar(A));
     return mix(r, h, smoothstep(A.reach - 25.0, A.reach, A.dist));

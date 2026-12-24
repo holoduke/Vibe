@@ -109,6 +109,23 @@ void VulkanEngine::tick_water_spray(float dt) {
                 puff(glm::vec3(q.x, water_surface_y(q.x, q.y) + rr(0.05f, 0.3f) * std::sqrt(fall), q.y),
                      glm::vec3(d.x * 0.4f, rr(0.10f, 0.30f), d.y * 0.4f), rr(0.3f, 0.6f) * std::sqrt(std::min(fall, 3.0f)), rr(0.04f, 0.08f), rr(1.0f, 1.8f));
             }
+            // (2026-12-24: tons of water landing. A river's big falls throw spray in bursts, a place at a time, that arch out over the
+            //  pool, and the wind of the fall drives a low smoke of drops off the foot downstream - low and thin: no white wall)
+            if (hw > 7.0f && fall > 2.0f) {
+                const float big = std::min(fall / 5.0f, 1.6f);
+                for (int i = count(1.6f * big, dt); i > 0; --i) {
+                    const float across = rr(-0.9f, 0.9f) * hw, push = rr(0.6f, 1.3f);
+                    for (int j = 0; j < 14; ++j) {
+                        const glm::vec2 q = foot_at(across + rr(-0.5f, 0.5f), rr(-0.1f, 0.5f));
+                        const glm::vec2 h = d * (rr(1.0f, 3.6f) * push) + n * rr(-1.3f, 1.3f);
+                        drop(glm::vec3(q.x, water_surface_y(q.x, q.y) + 0.05f, q.y), glm::vec3(h.x, rr(2.5f, 5.2f) * push * std::sqrt(big), h.y), rr(0.004f, 0.010f), rr(0.9f, 1.7f));
+                    }
+                }
+                for (int i = count(5.0f * big, dt); i > 0; --i) {
+                    const glm::vec2 q = foot_at(rr(-0.9f, 0.9f) * hw, rr(0.2f, 1.8f));
+                    puff(glm::vec3(q.x, water_surface_y(q.x, q.y) + rr(0.1f, 0.6f), q.y), glm::vec3(d.x * rr(0.8f, 1.9f), rr(0.10f, 0.45f), d.y * rr(0.8f, 1.9f)), rr(0.6f, 1.3f), rr(0.035f, 0.07f), rr(1.4f, 2.6f));
+                }
+            }
             // (2026-11-27, a WATERFALL - a fall over 1.2 m, its face near sheer: water_course.cpp - also
             //  breathes a veil of mist up its foot: puffs rising along the face, larger and a little longer
             //  lived, still faint)

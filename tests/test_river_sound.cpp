@@ -54,3 +54,31 @@ TEST_CASE("the river's loop has no bleeps in it", "[river][sound]") {
     for (size_t i = 1; i < x.size(); ++i) most = std::max(most, std::abs(x[i] - x[i - 1]));
     CHECK(std::abs(x.front() - x.back()) <= most);
 }
+
+TEST_CASE("a big fall's loop is weight, not babble, and has no seam", "[river][sound]") {
+    const std::vector<int16_t> pcm = river_synth::make_fall();
+    const float sr = float(river_synth::kRate);
+    std::vector<float> x(pcm.size());
+    for (size_t i = 0; i < x.size(); ++i) x[i] = float(pcm[i]) / 32768.0f;
+    REQUIRE(x.size() == size_t(river_synth::kSeconds * sr));
+    auto low_share = [&](const std::vector<float>& s) {      // (of its power, what is left under a 200 Hz low-pass)
+        const float a = 1.0f - std::exp(-6.2831853f * 200.0f / sr);
+        float l1 = 0.0f, l2 = 0.0f; double e = 0.0, all = 0.0;
+        for (float v : s) { l1 += a * (v - l1); l2 += a * (l1 - l2); e += double(l2) * l2; all += double(v) * v; }
+        return float(e / all);
+    };
+    double e = 0.0;
+    for (float v : x) e += double(v) * v;
+    const float rms = float(std::sqrt(e / double(x.size())));
+    CHECK(rms > 0.10f);
+    CHECK(rms < 0.35f);
+    CHECK(notes_a_second(x, sr) < 0.3f);
+    const std::vector<int16_t> brook = river_synth::make();
+    std::vector<float> b(brook.size());
+    for (size_t i = 0; i < b.size(); ++i) b[i] = float(brook[i]) / 32768.0f;
+    CHECK(low_share(x) > 0.35f);
+    CHECK(low_share(x) > 2.0f * low_share(b));
+    float most = 0.0f;
+    for (size_t i = 1; i < x.size(); ++i) most = std::max(most, std::abs(x[i] - x[i - 1]));
+    CHECK(std::abs(x.front() - x.back()) <= most);
+}

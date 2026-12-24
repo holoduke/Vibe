@@ -627,6 +627,9 @@
             // (a level film seen from below its own level shows no mirror: beside a stream's step the eye is
             //  under the bank's wet band, the film's Fresnel went to 1 there and the bank turned into pale plates)
             float sh_mir = mix(smoothstep(0.55, 0.90, nor.y) * smoothstep(0.0, 0.08, -rd.y), 1.0, sk_f);
+            // (2026-12-24: the wet edge of running water is mud and gravel: it shines in spots, between the stones. One mirror all round,
+            //  a river's island was a plate with a bright rim)
+            if (rm_bank.stream > rm_bank.level) sh_mir *= mix(mix(0.10, 0.65, smoothstep(0.52, 0.74, tile_noise2(pos.xz, 2.3, vec2(17.0)) * 0.6 + tile_noise2(pos.xz, 7.1, vec2(29.0)) * 0.4)), 1.0, sk_f);
             vec3 pn_n = normalize(mix(nor, vec3(0.0, 1.0, 0.0), max(max(pd_flat, 0.5 * wet), 0.92 * shore * sh_mir * smoothstep(0.55, 0.85, nor.y))));
             pn_n = normalize(mix(pn_n, vec3(0,1,0), 0.74 * wash_film));
             if (puddle > 0.01 && pd < 60.0) {

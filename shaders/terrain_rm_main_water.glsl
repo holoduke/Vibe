@@ -350,7 +350,8 @@
         float wt_riv_B = 0.0;           // fast / narrow water: whiter foam and milky water (the reference game's B term)
         float wt_aer = 0.0;             // air churned into the body (tumbling water at a rapid / steep sheet): whiter, opaque
         float wt_sheet_core = 0.0;
-        float wt_rope = 0.0, wt_rope_sh = 1.0, wt_rope_w = 0.0;      // (a river's fall: the ropes of its white water and how they shade one another)
+        float wt_rope = 0.0, wt_rope_sh = 1.0, wt_rope_w = 0.0, wt_veil = 0.0;      // (wt_veil: how thin the water is there - the wet rock behind it shows)
+        // (a river's fall: the ropes of its white water and how they shade one another)
         float wt_fall_k = 0.0;          // a waterfall's body and the boil at its foot: SOLID froth (no lace holes, no mirror)
         vec3  wt_dbg_rel = vec3(0.0);   // (VIBE_RM_SKIP=142606336: the stream relief - r its height x 2 + 0.5, gb its slope x 0.5 + 0.5)
         float wt_glass = 0.0;           // water speeding over a hump: glassy, a lighter blue-green (THE GLASSY TONGUE)
@@ -408,7 +409,7 @@
                     // of the surface's fall (a step's face runs at up to 4.5), slower at the banks.
                     float sn = wt_sl / sqrt(1.0 + wt_sl * wt_sl);
                     speed = min((wt_st.big ? 1.15 : 0.75) + 3.0 * sn, 4.5) * (1.0 - 0.5 * smoothstep(0.4, 1.0, wt_st.dist / max(wt_st.hw, 0.1)));      // (a river's pace: water_course.h kRiverPace)
-                    riv_k = 1.0;
+                    riv_k = wt_st.big ? wt_river_out(wpos.xz, wt_st.dist / max(wt_st.hw, 0.1)) : 1.0;      // (out in the bay it is the sea's)
                 } else {
                     riv_k = (1.0 - smoothstep(rv.w + 4.0, rv.w + 20.0, rv.z)) *
                             smoothstep(30.0, 80.0, distance(wpos.xz, vec2(62.0, 36.0))) *       // (not out on home's lake)
@@ -472,6 +473,19 @@
                     wt_riv_B = 0.30 * fast + 0.35 * smoothstep(0.15, 0.6, wt_sl) * wt_sk;
                     wt_aer = riv_k * max(0.5 * fast, 0.85 * fall);
                     wt_fall_k = riv_k * smoothstep(0.9, 2.2, wt_sl) * (wt_in_stream ? 1.0 : 0.0);
+                    // (a river's fall as white and as shaded as its ropes are close by, on the whole: plain white here, it was twice as
+                    //  bright, and where the two are dithered into one another the fall was a chessboard)
+                    float wrope = wt_in_stream && wt_st.big ? smoothstep(0.08, 0.34, wt_st.slope) * wt_face * smoothstep(0.35, 0.8, wt_st.drop) : 0.0;
+                    if (wrope > 0.0) {
+                        float dfall = max(scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z - wpos.y, 0.0);
+                        float c = wave_t - sqrt(2.0 * (dfall + 0.15) / 9.81);
+                        float n = noise2(vec2(wt_st.lat * 0.9, c * 1.2) + 17.0);
+                        wt_rope = wrope;
+                        wt_rope_w = mix(0.45, 0.94, smoothstep(0.05, 0.8, dfall));
+                        wt_rope_sh = mix(0.58, 0.92, n);
+                        wt_sheet_core = 0.42 * wrope;
+                        wt_aer = max(wt_aer, 0.85 * wrope);
+                    }
                 } else if (riv_k > 0.001) {
                     wt_riv_k = riv_k;
                     vec2 fl = rv.xy * speed + scene.water_wind.xy * (0.012 * wt_W);           // (the wind pushes the surface a little)
@@ -826,18 +840,51 @@
                         if (wrope > 0.0) {
                             float dfall = max(scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z - wpos.y, 0.0);
                             float c = wave_t - sqrt(2.0 * (dfall + 0.15) / 9.81), px = max(t_water, 0.05) * 2.0 * scene.viewport.w;
-                            float lx = wt_st.lat + 0.55 * (noise2(vec2(wt_st.lat * 0.5, c * 0.9) + 31.0) - 0.5);
-                            float r1 = noise2(vec2(lx * 1.7, c * 1.5) + 17.0), r2 = noise2(vec2(lx * 5.3, c * 3.4) + 3.0);
-                            float r3 = mix(0.5, noise2(vec2(lx * 15.0, c * 8.0) + 9.0), 1.0 - smoothstep(0.03, 0.09, px));
-                            float r4 = mix(0.5, noise2(vec2(lx * 38.0, c * 19.0) + 5.0), 1.0 - smoothstep(0.012, 0.035, px));
-                            float puff = noise2(vec2(lx * 1.1, c * 6.0) + 47.0);      // (the water comes in surges)
+                            // (the strands stand side by side ALONG the lip. Where it runs slantwise the face is long down the river and
+                            //  short across it: laid by the place across alone they were drawn out sideways into curtain folds.
+                            //  There they go by the place down the river; the two change over where the lip lies at some 50 degrees)
+                            int  rk = clamp(int(wt_st.seg), wt_st.rng.x, max(wt_st.rng.y - 1, wt_st.rng.x));
+                            // (by the surface's own fall, across against along: the ledges and the lip both turn it)
+                            vec2  fu = normalize(scene.stream_pts[rk + 1].xy - scene.stream_pts[rk].xy + vec2(1e-6, 0.0)), fs = vec2(-fu.y, fu.x);
+                            float ru = fract(wt_st.seg), rl0;
+                            float ga = wc_seg_surf(rk, ru, wpos.xz + 0.15 * fu, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.15 * fu, rl0);
+                            float gs = wc_seg_surf(rk, ru, wpos.xz + 0.15 * fs, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.15 * fs, rl0);
+                            float slant = abs(gs) / max(abs(ga), 1e-3);
+                            float side_k = smoothstep(0.7, 1.5, min(slant, 4.0) + 0.4 * (noise2(vec2(wt_st.lat, wt_st.fx) * 1.3) - 0.5));
+                            float r1 = 0.0, r2 = 0.0, r3 = 0.0, r4 = 0.0, lx = 0.0;
+                            float k3 = 1.0 - smoothstep(0.03, 0.09, px), k4 = 1.0 - smoothstep(0.012, 0.035, px);
+                            for (int i = 0; i < 2; ++i) {
+                                float w = i == 0 ? 1.0 - side_k : side_k;
+                                if (w <= 0.0) continue;
+                                float across = i == 0 ? wt_st.lat : wt_st.fx + 57.0;
+                                lx = across + 0.55 * (noise2(vec2(across * 0.5, c * 0.9) + 31.0) - 0.5);
+                                r1 += w * noise2(vec2(lx * 1.7, c * 1.5) + 17.0);
+                                r2 += w * noise2(vec2(lx * 5.3, c * 3.4) + 3.0);
+                                r3 += w * mix(0.5, noise2(vec2(lx * 15.0, c * 8.0) + 9.0), k3);
+                                r4 += w * mix(0.5, noise2(vec2(lx * 38.0, c * 19.0) + 5.0), k4);
+                            }
+                            float puff = noise2(vec2(wt_st.lat * 1.1, c * 6.0) + 47.0);      // (the water comes in surges)
+                            // (clumps of it hang together as they fall: heads of white a forearm across, each with its tail)
+                            float cl = noise2(vec2(wt_st.lat * 2.4 + 0.5 * puff, c * 3.1) + 83.0), clump = smoothstep(0.58, 0.82, cl);
+                            // HOW MUCH WATER GOES OVER HERE (the curtain's own rule, fx_ribbon.frag): tongues a metre or three wide that
+                            // stay where they are, and between them thin veils, torn to threads, the dark wet ledge behind them
+                            float flow = smoothstep(0.30, 0.62, 0.62 * noise2(vec2(wt_st.lat * 0.42, wt_st.seg - fract(wt_st.seg)) + 21.0)
+                                                              + 0.38 * noise2(vec2(wt_st.lat * 1.35, wt_st.seg - fract(wt_st.seg)) + 27.0) + 0.04 * sin(wave_t * 1.1 + wt_st.lat * 1.3));
                             float rope = 0.34 * r1 + 0.30 * r2 + 0.21 * r3 + 0.15 * r4;
                             float broken = smoothstep(0.05, 0.8, dfall), torn = smoothstep(0.34, 0.58, rope + 0.12 * broken - 0.05);
                             wt_aer = max(wt_aer, wrope * mix(0.35, 0.95, broken));
                             wt_sheet_core = mix(wt_sheet_core, (1.0 - torn) * 0.85, wrope);
                             wt_rope = wrope;
-                            wt_rope_w = mix(mix(0.22, 0.88, broken), mix(0.70, 1.0, broken), torn);      // (how white: this alone, whatever the rules before and after lay over it)
-                            wt_rope_sh = mix(0.40, 1.10, smoothstep(0.30, 0.64, rope)) * mix(0.82, 1.10, puff);
+                            float thin = (1.0 - flow) * smoothstep(0.1, 1.4, dfall) * smoothstep(0.4, 1.0, wt_st.slope);
+                            wt_veil = thin * wrope;
+                            wt_rope_w = mix(mix(0.22, 0.88, broken), mix(0.70, 1.0, broken), torn) * (1.0 - 0.80 * thin * (1.0 - smoothstep(0.40, 0.66, rope + 0.35 * clump)));      // (how white: this alone, whatever the rules before and after lay over it)
+                            wt_rope_sh = mix(0.40, 1.10, smoothstep(0.30, 0.64, rope)) * mix(0.80, 1.10, puff) * (0.92 + 0.26 * clump);
+                            // (the froth's own grain, two or three centimetres, where a pixel is finer than that)
+                            float grain = noise2(vec2(wt_st.lat * 61.0 + wt_st.fx * 23.0, c * 41.0) + 63.0);
+                            wt_rope_sh *= mix(1.0, mix(0.70, 1.20, grain), 1.0 - smoothstep(0.006, 0.022, px));
+                            // (white water scatters the light in itself: it has little of the shine and shade of the smooth body under it -
+                            //  with the whole of it the face was folded satin)
+                            wnor = normalize(mix(wnor, normalize(vec3(0.75 * rv.x, 0.66, 0.75 * rv.y)), 0.82 * wrope));
                             wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * (((r2 - 0.5) * 1.1 + (r3 - 0.5) * 0.8) * wrope));
                         }
                         float wland = wt_st.foot * smoothstep(1.0, 1.8, scene.stream_pts[max(int(wt_st.seg), wt_st.rng.x + 1) - 1].z - scene.stream_pts[max(int(wt_st.seg), wt_st.rng.x + 1)].z);
@@ -983,7 +1030,7 @@
                             float h0 = noise2(q0 * vec2(1.3, 2.9) + 23.0) * 0.6 + noise2(q0 * vec2(3.7, 6.1) + 41.0) * 0.4;
                             float h1 = noise2(q1 * vec2(1.3, 2.9) + 23.0) * 0.6 + noise2(q1 * vec2(3.7, 6.1) + 41.0) * 0.4;
                             float lim = mix(0.72, 0.47, left);
-                            float raft = smoothstep(lim, lim + 0.12, v + 0.30 * (h0 * w0 + h1 * w1 - 0.5));
+                            float raft = smoothstep(lim - 0.05, lim + 0.24, v + 0.30 * (h0 * w0 + h1 * w1 - 0.5));
                             wt_riv_foam = max(wt_riv_foam, riv_k * raft * mix(0.30, 0.75, left) * (1.0 - wt_sw_dev));
                             wt_riv_B = max(wt_riv_B, 0.10 * left);
                         }
@@ -1199,7 +1246,8 @@
             if (SW_ON(32768)) { lite_out(wpos, vec3(2.0 * E0, F0, z0 > 0.0 ? 1.0 : 0.0)); return; }
         } else
 #endif
-        if (wt_seak > 0.01 && (wt_surf_sdf ? wt_shore_d < 25.0 : wt_depth < 2.2) && !WSKIP(3)) {
+        // (2026-12-24: not where the surf above has no weight - a river's mouth: these older fronts stood in for it there, white sheets in the bay)
+        if (wt_seak > 0.01 && (wt_surfk > 0.01 || !su_on()) && (wt_surf_sdf ? wt_shore_d < 25.0 : wt_depth < 2.2) && !WSKIP(3)) {
             float s = wt_surf_sdf ? wt_shore_d / 25.0 : wt_depth * 0.5;
             float sea_side = clamp(10.0 * (1.0 - s / (0.2 + 0.8 * clamp(wt_W / 30.0, 0.0, 1.0))), 0.0, 1.0) * wt_seak;
             if (sea_side > 0.0) {
@@ -3107,6 +3155,11 @@
             froth *= mix(vec3(1.0), vec3(0.69, 0.87, 0.9), wt_sheet_core);
             froth *= mix(1.0, wt_rope_sh, wt_rope);
             froth *= mix(1.0, mix(0.78, 1.06, wt_sw_T), clamp(wt_sw_white * 2.0, 0.0, 1.0));      // (bubble walls lighter, the gaps a little grey: a thick sheet keeps its texture)
+            if (wt_veil > 0.001) {      // (behind a thin veil: the ledge, black with wet, a little of the sky on it)
+                vec3 ledge = vec3(0.050, 0.047, 0.042) * (scene.sun_color.rgb * scene.sun_color.a * (0.25 + 0.75 * water_lit) * 0.45 * max(fNL, 0.15) + scene.sky_color.rgb * 0.8)
+                           * (0.6 + 0.8 * noise2(vec2(wt_st.lat * 1.9, wpos.y * 2.3) + 5.0));
+                col_w = mix(col_w, ledge, 0.85 * wt_veil);
+            }
             col_w = mix(col_w, froth, white * mix(mix(0.75, 0.95, fthick), 1.0, clamp(max(wt_fall_k, wt_rope), 0.0, 1.0)));
         }
         col_w *= 1.0 - 0.35 * wt_obs_hole;      // (the hole behind a rock: the water drops into it, dark)
