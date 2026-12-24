@@ -16,7 +16,7 @@
 
 namespace vibe::settings_migrate {
 
-constexpr int kVersion = 6;                       // (1: every file before this rule - no settings_version line)
+constexpr int kVersion = 7;                       // (1: every file before this rule - no settings_version line)
 struct Change { int version; const char* key; const char* was = nullptr; };
 inline constexpr Change kChanges[] = {
     { 2, "aa_enabled" },                          // off -> on (81b34e60, 2026-12-04)
@@ -35,6 +35,8 @@ inline constexpr Change kChanges[] = {
     { 6, "terrain_ao_final_strength", "0.55" },   //   0.55 -> 0: the occlusion no longer darkens the sun's light
     { 6, "terrain_rm_contrast", "1.25" },         //   1.25 -> 1: no contrast curve for the ground alone
     { 6, "exposure_comp_ev", "0" },               //   0 -> 0.2: the picture's brightness kept where the curve and the doubled sky had it
+    { 7, "ltm_strength", "0.5" },                 // 0.5 -> 0.2 (2026-12-24: the picture was washed out - film_contrast)
+    { 7, "tree_impostor_px", "24" },              //   24 -> 56: sharper, cheaper trees from 60 m
 };
 
 // The file's version (taken out of `kv`, it is no setting), then every changed key of a later version dropped

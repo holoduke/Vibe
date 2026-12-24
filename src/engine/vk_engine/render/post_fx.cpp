@@ -92,6 +92,7 @@ void VulkanEngine::post_fx_settings_env() {
     envf("VIBE_PFX_AUTO_EXPOSURE", rt_.auto_exposure_strength);
     envi("VIBE_PFX_TONEMAP", rt_.tonemap_mode);
     envf("VIBE_PFX_LTM_STRENGTH", rt_.ltm_strength);
+    envf("VIBE_PFX_CONTRAST", rt_.film_contrast);      // VIBE_PFX_CONTRAST=<0..2>: the picture's contrast
     envf("VIBE_PFX_GLARE_STRENGTH", rt_.glare_strength);
     envf("VIBE_PFX_MOTION_BLUR", rt_.motion_blur);
     envb("VIBE_PFX_MOTION_BLUR_CAMERA", rt_.motion_blur_camera);
@@ -105,6 +106,7 @@ void VulkanEngine::post_fx_settings_env() {
     rt_.exposure_speed_up = std::clamp(rt_.exposure_speed_up, 0.05f, 20.0f);
     rt_.exposure_speed_down = std::clamp(rt_.exposure_speed_down, 0.05f, 20.0f);
     rt_.ltm_strength = std::clamp(rt_.ltm_strength, 0.0f, 1.0f);
+    rt_.film_contrast = std::clamp(rt_.film_contrast, 0.0f, 2.0f);
     rt_.glare_strength = std::clamp(rt_.glare_strength, 0.0f, 4.0f);
     rt_.motion_blur = std::clamp(rt_.motion_blur, 0.0f, 2.0f);
     rt_.dof_strength = std::clamp(rt_.dof_strength, 0.0f, 2.0f);

@@ -916,7 +916,8 @@ struct RtSettings {
         //  in 0.7 s toward darker - a bright doorway crossing the view of a dark room does not pump)
         float exposure_speed_up = 0.7f;    // adaptation toward a brighter picture (1/s, exp2)
         float exposure_speed_down = 1.4f;  // toward a darker picture
-        float ltm_strength = 0.5f;         // local tone mapping (exposure fusion), 0 = off
+        float ltm_strength = 0.2f;         // local tone mapping (exposure fusion), 0 = off (0.5 before 2026-12-24: it lifts the shadows and dims the lights)
+        float film_contrast = 1.0f;        // the picture's contrast (compose_response.glsl film_contrast): 0 flat .. 2
         float glare_strength = 1.0f;       // star / streak sprites on very bright pixels, 0 = off
         float motion_blur = 0.25f;          // translation / object motion blur strength, 0 = off
         bool  motion_blur_camera = false;  // also blur the camera's own turning

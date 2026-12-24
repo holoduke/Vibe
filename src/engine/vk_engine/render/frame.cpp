@@ -501,7 +501,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
             gb.grade = glm::vec4(glm::clamp(rt_.grade_temperature, -1.0f, 1.0f), glm::clamp(rt_.grade_saturation, 0.0f, 2.0f),
                                  glm::clamp(rt_.grade_vibrance, 0.0f, 1.0f), float(frame_number_ % 64u));
             gb.grade2 = glm::vec4(glm::clamp(rt_.grade_split_tone, 0.0f, 1.0f), glm::clamp(rt_.film_grain, 0.0f, 1.0f),
-                                  glm::clamp(rt_.vignette_strength, 0.0f, 1.0f), 0.0f);
+                                  glm::clamp(rt_.vignette_strength, 0.0f, 1.0f), glm::clamp(rt_.film_contrast, 0.0f, 2.0f));
             // Sky motion: last frame's view-projection (columns 0..2: a direction has w = 0), with the
             // jitter difference folded in like every other motion vector (the sky fill reads it).
             if (prev_view_proj_valid_) {

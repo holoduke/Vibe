@@ -863,6 +863,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         ImGui::SliderFloat("auto exposure: speed to brighter", &rt_.exposure_speed_up, 0.05f, 10.0f);
         ImGui::SliderFloat("auto exposure: speed to darker", &rt_.exposure_speed_down, 0.05f, 10.0f);
         ImGui::SliderFloat("local tone mapping", &rt_.ltm_strength, 0.0f, 1.0f);
+        ImGui::SliderFloat("contrast (deep shadows, bright highlights)", &rt_.film_contrast, 0.0f, 2.0f);
         ImGui::SliderFloat("glare on bright lights", &rt_.glare_strength, 0.0f, 4.0f);
         ImGui::SliderFloat("motion blur", &rt_.motion_blur, 0.0f, 2.0f);
         ImGui::Checkbox("motion blur also when turning the camera", &rt_.motion_blur_camera);

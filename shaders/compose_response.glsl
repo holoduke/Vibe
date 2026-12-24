@@ -48,6 +48,23 @@ float sharpen_gain(vec3 centre, vec3 sum, vec3 lo, vec3 hi) {
     return (1.0f - .88f * guard) * (1.0f - .68f * smoothstep(.17f, .50f, span));
 }
 
+// THE PICTURE'S CONTRAST (2026-12-24, the owner: "bright highlights and deep shadows, it is too washed out"). Measured by day: the
+// darkest half per cent of the picture at 40 of 255, the brightest two per cent at 180 - no black, no white, and on an HDR display
+// nothing above paper white. A print's curve, on the luminance alone (the hue stays), in stops from the scene's own middle (`mid`:
+// the metered average as the display shows it, so that a night or a wood is graded round ITS middle and not crushed). Below it up to
+// `amount` x 1.5 stops deeper, above it up to 0.95 brighter; both level off, so no detail is lost at the ends, and the
+// top rolls into white from 0.72 on.
+// deep: how much of the shadows' part - none where the whole scene is dark (a night's fields are at 2 of 255 already).
+vec3 film_contrast(vec3 c, float mid, float amount, float deep) {
+    float y = max(dot(c, vec3(0.2126f, 0.7152f, 0.0722f)), 0.0f);
+    if (y < 1e-6f || amount <= 0.0f) return c;
+    float d = log2(y / mid);
+    float s = d < 0.0f ? -1.5f * deep * (1.0f - exp(d / 2.6f)) : 0.95f * (1.0f - exp(-d / 1.6f));
+    float o = y * exp2(s * amount);
+    if (o > 0.72f) o = max(y, 0.72f + 0.28f * (1.0f - exp(-(o - 0.72f) / 0.28f)));
+    return c * (o / y);
+}
+
 // Scattering grows with the fraction of unblocked samples. Give the
 // volumetric fog pass most of the light along wide-open paths.
 float shaft_scatter(float openSky, bool volumetric) {

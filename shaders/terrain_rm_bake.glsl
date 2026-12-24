@@ -132,6 +132,35 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
             if (m.a < 0.83) return false;
             g_bake_lf = l + w;
         }
+    } else if (t > 4.0 && !RMDBG(2)) {
+        // GROUND SEEN AT A SLANT (2026-12-24, "smear at medium distances"). The picture's texel is a pixel or two wide and square; seen flat it
+        // is that wide and a tenth as high on the screen: every speck a sideways streak. There it is read up to one level finer (its
+        // window reaches out to 2.4 times its own distance), and averaged along the pixel's long side only: one to three taps.
+        vec3  v  = (pos - scene.camera_pos.xyz) / max(t, 1e-3);
+        vec2  g  = n * 2.0 - 1.0;
+        vec3  gn = vec3(g.x, sqrt(max(1.0 - dot(g, g), 0.04)), g.y);
+        float c  = max(abs(dot(v, gn)), 0.07);
+        vec2  off = abs(pos.xz - scene.camera_pos.xz);
+        float x  = log2(max(max(off.x, off.y), 1e-3) / (0.47 * float(kBakeSize) * kBakeTexel0));
+        float l  = max(ceil(x), g_bake_lmin);
+        float lx = max(lf - (1.0 - smoothstep(0.40, 0.75, c)), l + smoothstep(l - 0.25, l, x));
+        if (lf - lx > 0.1) {
+            float b0 = floor(lx), bf = lx - b0, s0 = float(kBakeSize) * kBakeTexel0 * exp2(b0);
+            if (textureLod(u_bake_m, vec3(pos.xz / s0, b0), 0.0).a >= 0.995) {
+                vec3 er = normalize(cross(v, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0)), eu = cross(er, v);
+                vec2 st = (eu + v * (dot(eu, gn) / c)).xz * (t * 0.8 * scene.viewport.w);      // (the pixel's long side on the ground, two fifths of it: the frames' jitter
+                                                                                                       //  covers the rest - all of it drew the ground out up and down instead)
+                int  nt = c > 0.4 ? 1 : (c > 0.2 ? 2 : 3);
+                a = vec4(0.0); n = vec2(0.0);
+                RM_ONE_COPY for (int i = 0; i < nt; ++i) {
+                    vec3 u = vec3((pos.xz + st * ((float(i) + 0.5) / float(nt) - 0.5)) / s0, b0), w = vec3(u.xy * 0.5, min(b0 + 1.0, g_bake_top));
+                    a += mix(textureLod(u_bake_a, u, 0.0), textureLod(u_bake_a, w, 0.0), bf);
+                    n += mix(textureLod(u_bake_n, u, 0.0).rg, textureLod(u_bake_n, w, 0.0).rg, bf);
+                }
+                a /= float(nt); n /= float(nt);
+                g_bake_lf = lx;
+            }
+        }
     }
     // (after the flag, 2026-12-22: steep ground is worked out in its own way, with prints near by or not - asked before it, its
     //  bare rock went under smooth snow wherever somebody walked)

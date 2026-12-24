@@ -683,6 +683,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("exposure_speed_up", s.rt_.exposure_speed_up);
     f("exposure_speed_down", s.rt_.exposure_speed_down);
     f("ltm_strength", s.rt_.ltm_strength);
+    f("film_contrast", s.rt_.film_contrast);
     f("glare_strength", s.rt_.glare_strength);
     f("motion_blur", s.rt_.motion_blur);
     f("motion_blur_camera", s.rt_.motion_blur_camera);
