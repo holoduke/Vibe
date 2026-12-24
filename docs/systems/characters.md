@@ -1717,6 +1717,9 @@ what is loud on a shoe the wearer's colour, one of eleven, and leaves laces, sol
 (`hit_surface.glsl`). Which colour: `mhp::shoe_colour(person, context, uniform)` - black with a uniform, at a till or behind a bar; quiet
 leather at a desk; dark for an evening out; a sandal's colours at the beach. It travels in the look block's row 5 a (2 x number + freckles).
 Nothing was cooked again. `VIBE_OLD_SHOES=1`: as before.
+- **Nails** (same day; `people_shoes.glsl people_nails`): the skin pictures have none, but the skin map's specular marks them on every tile (0.84
+  against 0.45 - 0.65). A bare nail is paler and glossier than the finger; two women in five wear polish, three in four at the hotel and the
+  club (`mhp::nail_polish`, packed with the shoes: 2 x (shoes + 12 x polish) + freckles).
 - **Spots on moving people** (same day): "A FACE IN THE SHADE" (`deferred_lighting.frag`) lifted the bounced light as much as the sky's. On somebody
   who moves that light has little history and is grainy: dark arms, legs and necks out of the sun were covered in spots. It is no longer lifted (a quarter of the lift still showed them faintly).
 - **Beards and moustaches** (`people.glsl`, `beard`): thinner close by, whoever wears them, and in several shades from hair to hair and tuft to tuft.

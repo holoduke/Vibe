@@ -310,6 +310,16 @@ int shoe_colour(uint32_t person, uint32_t ctx, bool uniform) {
     return kStreet[h % 10u];
 }
 
+int nail_polish(uint32_t person, uint32_t ctx, bool female, bool uniform) {
+    if (!female || uniform) return 0;
+    uint32_t h = person ^ 0xa54ff53au;
+    h ^= h >> 16; h *= 0x7feb352du;
+    h ^= h >> 15; h *= 0x846ca68bu;
+    h ^= h >> 16;
+    if (h % 100u >= ((ctx & (kCtxClub | kCtxHotel)) ? 75u : 40u)) return 0;
+    return 1 + int((h >> 8) % uint32_t(kNailPolishes));
+}
+
 Portrait portrait(uint32_t person, glm::vec3 hair) {
     // Avalanche the whole person key, including the high bits that distinguish
     // neighbours sharing a look byte. Separate streams from the wardrobe draw.

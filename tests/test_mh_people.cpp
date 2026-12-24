@@ -328,6 +328,19 @@ TEST_CASE("mh people: shoes suit the place, and stay the person's", "[mhpeople]"
     CHECK((seen(mhp::kCtxOffice, false) & (1u << 10 | 1u << 11)) == 0);      // (no beach colours at a desk)
 }
 
+TEST_CASE("mh people: nail polish - some women, more of them for an evening out, nobody in uniform", "[mhpeople]") {
+    int day = 0, night = 0;
+    for (uint32_t p = 1; p <= 2000; ++p) {
+        const int n = mhp::nail_polish(p, mhp::kCtxStreet, true, false);
+        CHECK(n >= 0); CHECK(n <= mhp::kNailPolishes);
+        day += n > 0; night += mhp::nail_polish(p, mhp::kCtxClub, true, false) > 0;
+        CHECK(mhp::nail_polish(p, mhp::kCtxClub, false, false) == 0);
+        CHECK(mhp::nail_polish(p, mhp::kCtxStreet, true, true) == 0);
+    }
+    CHECK(day > 600); CHECK(day < 1000);
+    CHECK(night > 1300); CHECK(night < 1700);
+}
+
 TEST_CASE("mh people: indexed fabric choices keep file order, weight and the home outfit", "[mhpeople]") {
     const std::string names[] = {"first", "second"};
     mhp::Rig cast[2];

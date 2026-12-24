@@ -944,6 +944,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             float freckles = part == 0 ? mod(people_rows[base + kPeopleLookRow + 5].a, 2.0) : 0.0;      // (the rest of it is the shoes')
             skin = portrait_skin(skin, L1.a - 1.0, freckles, uv, max(length(pdu1),length(pdu2)), L4.a);
         }
+        if (part == 1 && nm.a > 0.68) {
+            float nail;
+            skin = people_nails(skin, nm.a, people_rows[base + kPeopleLookRow + 5].a, nail);
+            g_people_rough = mix(g_people_rough, 0.30, nail);
+            return skin;
+        }
         return living_skin(skin, L4.a > 0.0 ? g_people_rest / L4.a : g_people_rest, part == 0 && L4.a > 0.0 ? 1.0 : 0.0, length(fwidth(g_people_rest)));
     }
     vec2 cloth = uv * 8.0, cloth_fw = (abs(pdu1) + abs(pdu2)) * 8.0;

@@ -2500,10 +2500,12 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
                 L.row[3] = glm::vec4(.85f, .82f, .75f, 0.f);
                 L.row[4] = glm::vec4(glm::vec3(L.row[2]), -5.f); // General, including fixed-colour cloth
             }
-            // (THE SHOES, shaders/people_shoes.glsl: twice the colour's number over the freckles, which only a dressed row has)
+            // (SHOES AND NAILS, shaders/people_shoes.glsl: twice their numbers over the freckles, which only a dressed row has)
             static const bool kOldShoes = std::getenv("VIBE_OLD_SHOES") != nullptr;      // VIBE_OLD_SHOES=1: everybody's shoes in the colours of their build (to compare)
             const uint32_t where = L.ctx ? L.ctx : d == npc::Dress::Beach ? uint32_t(mhp::kCtxBeach) : 0u;
-            L.row[5].w = (wear >= 0 ? L.row[5].w : 0.0f) + (kOldShoes ? 0.0f : 2.0f * float(mhp::shoe_colour(person, where, job_outfit > 0 || staff || general || escort)));
+            const bool uniform = job_outfit > 0 || staff || general || escort;
+            const int shoes = kOldShoes ? 0 : mhp::shoe_colour(person, where, uniform), nails = mhp::nail_polish(person, where, L.female, uniform);
+            L.row[5].w = (wear >= 0 ? L.row[5].w : 0.0f) + 2.0f * float(shoes + 12 * nails);
         }
     }
     return L;

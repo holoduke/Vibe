@@ -4182,6 +4182,7 @@ void VulkanEngine::npc_pose(float dt) {
             } else if (loop_seat && (v.style == 2 || v.style == 3)) {
                 // at a table: the places do not say where its edge is - a diner's table (0.75 m high, its near edge a
                 // forearm in front of the seat: 0.32 m) is taken; only its top (the hands, the knees under it)
+                limbworld::chair_back(lw, to, v.pos, fwd, right);
                 to.box(lw, v.pos - up * 0.11f, glm::vec3(0.19f, 0.025f, 0.19f), right, up, -fwd, lb::kLegs);      // (the chair's seat - 6 cm lower since guns2: the thighs lie ON a seat, they are not pushed out of its top)
                 to.box(lw, v.pos + fwd * 0.67f + up * 0.275f, glm::vec3(0.6f, 0.025f, 0.35f), right, up, -fwd, lb::kArms | lb::kLegs | lb::kTop);
             } else if (at_desk) {
@@ -4208,6 +4209,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (ahead > 0.1f && ahead < 0.6f && over > 0.8f && over < 1.3f)
                     to.box(lw, v.aim + fwd * 0.30f - up * half_h, glm::vec3(1.2f, half_h, 0.30f), right, up, -fwd, lb::kArms | lb::kTop);
             } else if (loop_seat || (a.seated && !at_desk)) {
+                limbworld::chair_back(lw, to, v.pos, fwd, right);
                 to.box(lw, v.pos - up * 0.11f, glm::vec3(0.19f, 0.025f, 0.19f), right, up, -fwd, lb::kLegs);     // (a chair's seat, under the thighs - 6 cm lower since guns2, as at a table)
             }
             });
