@@ -27,7 +27,7 @@ at (-2573, 987), on a hilltop west of the volcano, 10 m from where the owner had
 One room of 4.2 x 3.2 m to walk into: grey boards with gaps and two missing, a roof of rusted iron with one sheet slipped
 and one lifted corner, a workbench with a vice, shelves, tools, a chest and a lantern. Outside are firewood, a chopping
 block with an axe, a rain barrel and a cart wheel. `blender -b --python tools/shed/make_shed.py` writes the model and its
-collision boxes. It rests on field stones, so the ground is not changed, and the heather round it stays (`tests/test_heath.cpp`).
+collision boxes. The menu lists it as "The old cabin" (`home.travel`). It rests on field stones, so the ground is not changed, and the heather round it stays (`tests/test_heath.cpp`).
 
 ## The lake road (2026-12-23)
 
