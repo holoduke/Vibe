@@ -13,6 +13,7 @@
 // Files: assets/rocket/kit_c.png (colour), kit_n.png (normal x, y; b occlusion), kit_m.png (r
 // roughness, g metal). Missing: a grey 4 x 4 picture - the binding must be valid.
 // The sports centre adds another colour/normal pair to this binding when present.
+// The old cabin's printed sheet is a third pair (layers 4 and 5; tools/shed/sheet.py, shaders/cabin_finish.glsl -84).
 // Each 2048 x 1024 pair with its mip chain takes 21.3 MiB.
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_initializers.h"
@@ -75,17 +76,25 @@ void VulkanEngine::init_kit_atlas() {
     std::vector<std::vector<uint8_t>> layers;
     layers.emplace_back(std::move(L0));
     layers.emplace_back(std::move(L1));
-    for (const char* uri : {"pkg:sports/surface.png", "pkg:sports/surface_n.png"}) {
-        const auto path = res::resolve(uri);
-        if (path.empty()) break;
-        int sw = 0, sh = 0;
-        auto* data = ::stbi_load(path.c_str(), &sw, &sh, &c, 4);
-        if (data && sw == w && sh == h) layers.emplace_back(data, data + size_t(w) * h * 4);
-        if (data) ::stbi_image_free(data);
-    }
-    if (layers.size() != 4) layers.resize(2);
+    // (a pair is taken whole or not at all; returns whether it came in)
+    const auto add_pair = [&](std::initializer_list<const char*> uris) {
+        const size_t before = layers.size();
+        for (const char* uri : uris) {
+            const auto path = res::resolve(uri);
+            if (path.empty()) break;
+            int sw = 0, sh = 0;
+            auto* data = ::stbi_load(path.c_str(), &sw, &sh, &c, 4);
+            if (data && sw == w && sh == h) layers.emplace_back(data, data + size_t(w) * h * 4);
+            if (data) ::stbi_image_free(data);
+        }
+        if (layers.size() == before + 2) return true;
+        layers.resize(before);
+        return false;
+    };
+    // The shader finds a pair by its place: the cabin's sheet stands behind the sports centre's, so it needs those layers first.
+    if (add_pair({"pkg:sports/surface.png", "pkg:sports/surface_n.png"})) add_pair({"pkg:old_shed/sheet.png", "pkg:old_shed/sheet_n.png"});
     const uint32_t count = uint32_t(layers.size());
-    struct Lv { uint32_t w, h; size_t off[4]; };
+    struct Lv { uint32_t w, h; size_t off[6]; };
     std::vector<Lv> lv;
     std::vector<uint8_t> all;
     {

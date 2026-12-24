@@ -1960,6 +1960,11 @@ bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4
             const bool flood = cone.reach > kRoomSpotReach;
             // Fade a field's floodlights together so the far goal stays lit from the opposite stand.
             const float dd = flood ? glm::length(glm::vec2(site_distance, eye.y - l.y)) : glm::distance(eye, glm::vec3(l));
+            // (`roomlights <f0> <f1> near <m>`: the windows' sky light only for an eye in the room or at its door - a room
+            //  as dark behind an open door as the eye outside in the sun sees it; its lamps keep their own distances)
+            const float sky_near = !pk.room_night && pk.room_near > 0.0f && (cone.kind == 2 || cone.kind == 4)
+                                 ? 1.0f - glm::smoothstep(0.65f * pk.room_near, pk.room_near, dd) : 1.0f;
+            if (sky_near <= 0.0f) continue;
             // (a plot nobody is home in - place_plots.h home - is dark at night, until somebody walks into it)
             if (const int pi = P.room_light_plot[li]; pi >= 0 && P.night > 0.5f && !plots::home(pi) && plots::box_distance(eye, P.plots[size_t(pi)].rlo, P.plots[size_t(pi)].rhi) > 2.0f) continue;
             if (dd >= fade1) continue;
@@ -1967,7 +1972,7 @@ bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4
             const uint8_t kind = cone.kind;
             if (kind == 1 && P.night < 0.5f) continue;
             if (!P.room_light_shown(li)) continue;      // (in a `zone`: only while it is drawn)
-            float w = l.w * (1.0f - glm::smoothstep(fade0, fade1, dd));
+            float w = l.w * sky_near * (1.0f - glm::smoothstep(fade0, fade1, dd));
             if (!npc::shop::open(rt_.time_of_day) && npc::shop::inside(glm::vec3(l))) w*=.12f;
             // (`lightin .. sky`, "towerlight" 2026-12-14: A WINDOW'S SKY LIGHT - a soft spot just inside the glass, aimed into
             //  the room, of the sky's colour, as strong as the day is: the sky seen through a big window lights a room far more

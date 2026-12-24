@@ -309,6 +309,7 @@ layout(push_constant) uniform PC {
 #include "gse_kit.glsl"         // the launch site's instruments and fittings: their atlas (binding 68), painted steel, fasteners (texture index -26 .. -29)
 #include "thatch_finish.glsl"   // a straw roof: stalks, cut ends, the eave's hanging stalks (texture index -30 .. -32)
 #include "skin_finish.glsl"     // the story lizard's skin, its eye, its field stone (texture index -34 .. -36)
+#include "cabin_finish.glsl"       // the old cabin: weathered boards, wood indoors, rusted sheet, forged iron, its printed sheet, cloth, enamel (texture index -80 .. -86)
 #include "timber_finish.glsl"      // weathered timber: the pier, the harbour's jetties (texture index -77)
 #include "forecourt_finish.glsl"   // the service station's painted steel, moulded plastic, cloth, concrete (texture index -73 .. -76)
 #include "ship_paint.glsl"
@@ -1534,6 +1535,7 @@ void main() {
         if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vTexParams.w < -1.2 && vTexParams.w > -1.5 ? vec3(vUv, 0.37) : vWorldPos, N, albedo);      // (forecourt_finish.glsl; a boat's by its own metres: by the world's the grain crawled over it)
         if (is_mesh_draw && albedo_idx_raw == -78) ship_paint(vUv, N, albedo);
         if (is_mesh_draw && tf_any(albedo_idx_raw) && g_people_mat <= 0) tf_surface(vWorldPos, vUv, N, albedo);      // (timber_finish.glsl)
+        if (is_mesh_draw && cb_any(albedo_idx_raw) && g_people_mat <= 0) cb_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (cabin_finish.glsl)
         if (is_mesh_draw && bf_any(albedo_idx_raw) && g_people_mat <= 0) bf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (bridge_finish.glsl)
         // weed, barnacles, lichen by height over the sea's mean level, rock pools in the splash zone. Not
         // people, not cars (tex_params.w <= -2). BEFORE the water's own rules below, so what lies under
