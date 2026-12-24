@@ -129,7 +129,7 @@ float wc_fall_shape(float drop, float t, out float dshape) {
 float wc_cascade(float drop, float t, float lat, float kj) {
     float n = clamp(floor(drop / 1.5 + 0.5) + 1.0, 2.0, 5.0);
     float v = t * n + 3.4 * wc_n1(lat * 0.42 + kj * 4.7) + 1.1 * wc_n1(lat * 1.25 + kj * 2.9), r = v - floor(v);
-    float k = smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.78, 1.0, t)) * 0.80 * smoothstep(0.30, 0.62, wc_n1(lat * 0.63 + 1.7 * t + kj * 6.1));
+    float k = smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.78, 1.0, t)) * 0.50 * smoothstep(2.0, 3.4, drop) * smoothstep(0.30, 0.62, wc_n1(lat * 0.63 + 1.7 * t + kj * 6.1));
     return t + k * (r * r * r * (r * (6.0 * r - 15.0) + 10.0) - r) / n;
 }
 // The face's shape with it: hw the half width at the fall, fl its length; the slope per unit t in ds.

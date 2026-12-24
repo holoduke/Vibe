@@ -102,7 +102,7 @@ static float cascade(float drop, float t, float lat, float kj) {
     //  bank they were ruled lines across the fall)
     const float n = std::clamp(std::floor(drop / 1.5f + 0.5f) + 1.0f, 2.0f, 5.0f);
     const float v = t * n + 3.4f * n1(lat * 0.42f + kj * 4.7f) + 1.1f * n1(lat * 1.25f + kj * 2.9f), r = v - std::floor(v);
-    const float k = sstep(0.0f, 0.22f, t) * (1.0f - sstep(0.78f, 1.0f, t)) * 0.80f * sstep(0.30f, 0.62f, n1(lat * 0.63f + 1.7f * t + kj * 6.1f));
+    const float k = sstep(0.0f, 0.22f, t) * (1.0f - sstep(0.78f, 1.0f, t)) * 0.50f * sstep(2.0f, 3.4f, drop) * sstep(0.30f, 0.62f, n1(lat * 0.63f + 1.7f * t + kj * 6.1f));
     return t + k * (r * r * r * (r * (6.0f * r - 15.0f) + 10.0f) - r) / n;
 }
 // How much of a face is a chute (fl: its length; a plunge's is 1.6 m at most).

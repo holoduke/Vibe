@@ -844,11 +844,11 @@
                             //  short across it: laid by the place across alone they were drawn out sideways into curtain folds.
                             //  There they go by the place down the river; the two change over where the lip lies at some 50 degrees)
                             int  rk = clamp(int(wt_st.seg), wt_st.rng.x, max(wt_st.rng.y - 1, wt_st.rng.x));
-                            // (by the surface's own fall, across against along: the ledges and the lip both turn it)
+                            // (by the surface's own fall, across against along, over a metre: nearer, every ledge's corner turned the strands and they curled)
                             vec2  fu = normalize(scene.stream_pts[rk + 1].xy - scene.stream_pts[rk].xy + vec2(1e-6, 0.0)), fs = vec2(-fu.y, fu.x);
                             float ru = fract(wt_st.seg), rl0;
-                            float ga = wc_seg_surf(rk, ru, wpos.xz + 0.15 * fu, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.15 * fu, rl0);
-                            float gs = wc_seg_surf(rk, ru, wpos.xz + 0.15 * fs, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.15 * fs, rl0);
+                            float ga = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fu, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fu, rl0);
+                            float gs = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fs, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fs, rl0);
                             float slant = abs(gs) / max(abs(ga), 1e-3);
                             float side_k = smoothstep(0.7, 1.5, min(slant, 4.0) + 0.4 * (noise2(vec2(wt_st.lat, wt_st.fx) * 1.3) - 0.5));
                             float r1 = 0.0, r2 = 0.0, r3 = 0.0, r4 = 0.0, lx = 0.0;
