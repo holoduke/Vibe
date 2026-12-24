@@ -271,7 +271,7 @@ void VulkanEngine::init(const RunOptions& opts) {
             audio_->load_clip(ClipID(int(first)+i),std::string(dir)+(i<10 ? "0":"")+std::to_string(i)+".wav");
     };
     load_sport(ClipID::FootballFirst,ClipID::TennisFirst,"assets/sounds/football/");
-    load_sport(ClipID::TennisFirst,ClipID::Count,"assets/sounds/tennis/");
+    load_sport(ClipID::TennisFirst,ClipID::BoatIdle,"assets/sounds/tennis/");      // (what follows is loaded near its own place: harbour, party centre)
     for (int i = 0; i < reactions::files; ++i)
         audio_->load_clip(ClipID(int(ClipID::ReactionFirst) + i),
                           std::string("assets/sounds/reactions/") + (i < 10 ? "0" : "") + std::to_string(i) + ".wav");
