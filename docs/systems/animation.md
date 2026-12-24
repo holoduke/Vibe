@@ -1529,3 +1529,11 @@ clothing: there is floating." Then: "With some NPCs the shoulders are too low as
   folder or whose lengths wrap (a remote's index is read from the network).
 - **The bodies' cook** (`tools/character/recook_bodies.sh`): Blender is run with `--python-exit-code 9` - a cook that died
   with a Python exception returned 0 and was not listed as failed.
+
+## Faces and glances of people with nothing to do (2026-12-24)
+
+- **Faces** (`npc/face_life.h`): everybody has an own resting face; an expression passes over it at part strength every
+  6 to 11 s. Laughing needs a reason. Two who stand or lie together chat: one speaks, the other listens, looks and nods, in turns
+  (`npc_world.cpp` `chat_mate`). Sunbathers doze. Tests: `[faces]`.
+- **Glances while walking** (`anim/walk_gaze.h`): each walker has one of five habits - straight on, the ground, looking about, one side, the dreamer -
+  and the next look is drawn from it; somebody coming the other way gets a glance too (`npc_world.cpp`). Only for people with an individuality; the player's body is left alone. Test: `[gaze]`.

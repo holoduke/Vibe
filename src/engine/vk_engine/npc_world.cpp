@@ -105,6 +105,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/state/medic.h"
 #include "engine/bar_crowd.h"                         // (the bar's crowd: dance clips on the beat, groups that talk)
 #include "engine/vk_engine/state/talk.h"              // (the person talked to: people/talk.cpp)
+#include "npc/face_life.h"                            // (resting faces, moments, chats)
 #include "engine/beach_dress.h"                       // (a beach guest's clothes on the way home)
 
 namespace vibe {
@@ -177,11 +178,11 @@ enum { kENeutral, kEContent, kEHappy, kELaughing, kEAmused, kESad, kEGrieving, k
 
 // Which expression somebody wears now: by what they are doing, a new one every 5 - 11 s (each at
 // moments of their own).
-int npc_emotion(const npc::View& v, uint32_t id, double now, bool player_close) {
+int npc_emotion(const npc::View& v, uint32_t id, double now, bool player_close, uint32_t moment) {
     static const int kForce = std::getenv("VIBE_NPC_FACE") ? std::atoi(std::getenv("VIBE_NPC_FACE")) : -1;
     if (kForce >= 0) return kForce % kEmotionN;
     const double period = 5.0 + double(id % 7u);
-    const uint32_t slot = uint32_t((now + double(id) * 2.3) / period);
+    const uint32_t slot = npc::mood_of(v.mood) == npc::Mood::Calm ? moment : uint32_t((now + double(id) * 2.3) / period);      // (calm: npc/face_life.h's moments)
     uint32_t h = (slot * 2654435761u) ^ (id * 2246822519u); h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
     auto pick = [&](std::initializer_list<int> l) { return *(l.begin() + (h >> 8) % uint32_t(l.size())); };
     const npc::Dress dress = npc::Dress((v.look >> 4) & 7u);
@@ -206,20 +207,21 @@ int npc_emotion(const npc::View& v, uint32_t id, double now, bool player_close) 
         if (v.style == partyplay::kDj) return pick({ kEContent, kEFocused, kEHappy, kEAmused });
         if (v.style == partyplay::kSway || v.style == partyplay::kCheer || v.style == partyplay::kThrowGood) return pick({ kEHappy, kELaughing, kEContent });
     }
-    if (v.pose == npc::Pose::Run) return pick({ kEFocused, kETired, kEFocused, kEPain });
+    if (v.pose == npc::Pose::Run) return pick({ kEFocused, kETired, kEFocused, kEPain });      // (at part strength, for a moment: face_life.h)
     if (v.pose == npc::Pose::Drive) return pick({ kENeutral, kEFocused, kEBored, kEContent });
-    if (v.pose == npc::Pose::Sit && (v.style == 1 || v.style == 2 || v.style == 3)) return pick({ kEContent, kEHappy, kELaughing, kEAmused, kENeutral, kESurprised, kEPensive, kEHappy });
+    if (v.pose == npc::Pose::Sit && (v.style == 1 || v.style == 2 || v.style == 3)) return pick({ kEContent, kEHappy, kEAmused, kEContent, kEPensive, kEHappy });
+    if (v.pose == npc::Pose::Sit && (v.style == 5 || v.style == 6)) return pick({ kEContent, kEContent, kEPensive, kEHappy, kETired });      // (in the sun)
     if (v.pose == npc::Pose::Sit && v.style == 4) return pick({ kEFocused, kEFocused, kENeutral, kEBored, kETired, kEPensive, kEWorried });
     if (v.pose == npc::Pose::Sit) return pick({ kENeutral, kEBored, kETired, kEPensive, kEContent });
     if (v.pose == npc::Pose::Work) return pick({ kEFocused, kEFocused, kENeutral, kEDisgusted, kETired });
-    if (v.pose == npc::Pose::Stand && v.style == 6) return pick({ kEContent, kEHappy, kELaughing, kEAmused, kEProud, kESurprised, kEScornful, kEWorried, kEAngry, kENeutral });
+    if (v.pose == npc::Pose::Stand && v.style == 6) return pick({ kEContent, kEHappy, kEAmused, kEProud, kESurprised, kEPensive, kEContent });
     if (v.pose == npc::Pose::Stand && v.style == 5) return pick({ kEFocused, kEShouting, kEProud, kEAngry });
     if (v.pose == npc::Pose::Stand && v.style == 13) return pick({ kEHappy, kELaughing, kEContent, kEHappy, kEAmused, kEProud });      // (dancing at the beach bar)
     if (v.pose == npc::Pose::Stand && v.style == 8) return pick({ kEFocused, kEPain, kETired });               // (the drill squad)
     if (dress == npc::Dress::Soldier) return player_close ? pick({ kESuspicious, kENeutral, kEFocused }) : pick({ kENeutral, kEBored, kEFocused, kESuspicious });
-    if (player_close) return pick({ kEContent, kESurprised, kEAmused, kENeutral, kESuspicious, kEHappy });
-    if (v.pose == npc::Pose::Walk) return pick({ kENeutral, kEContent, kEPensive, kEBored, kEWorried, kENeutral });
-    return pick({ kENeutral, kEContent, kEBored, kEPensive, kESad });
+    if (player_close) return pick({ kEContent, kEContent, kEAmused, kEPensive, kEHappy });
+    if (v.pose == npc::Pose::Walk) return pick({ kEContent, kEPensive, kEBored, kEContent, kEFocused });
+    return pick({ kEContent, kEBored, kEPensive, kEContent });
 }
 
 // Eases an avatar's face toward an expression and packs the mouth's part for the shader: four
@@ -229,10 +231,35 @@ inline float face_pack_of(float smile, float wide, float furrow, float cheek, fl
     auto u3 = [](float x) { return float(int(std::clamp(x, 0.0f, 1.0f) * 7.0f + 0.5f)); };
     return 1.0f + s6(smile) + 64.0f * s6(wide) + 4096.0f * s6(furrow) + 262144.0f * (u3(cheek) + 8.0f * u3(nose));
 }
-template <class Av> void face_toward(Av& a, const Emotion& e, float dt) {
+// ... and with whom he chats (npc/face_life.h): the calm one nearest to him who has nobody nearer himself; -1: nobody. Looked for four times a second.
+int chat_mate(const std::vector<npc::View>& views, size_t me, uint64_t frame) {
+    static int16_t mate[npc::kMaxViews]; static uint32_t seen[npc::kMaxViews];
+    if (me >= size_t(npc::kMaxViews)) return -1;
+    const auto fits = [&](const npc::View& o) {
+        return o.kind == npc::Kind::Person && !o.hidden && o.act == npc::Act::None && npc::mood_of(o.mood) == npc::Mood::Calm &&
+               (o.pose == npc::Pose::Sit || o.pose == npc::Pose::Stand || o.pose == npc::Pose::Work);
+    };
+    const uint32_t tick = uint32_t(frame / 15u) + 1u;
+    if (seen[me] != tick) {
+        const auto nearest = [&](size_t i) {
+            int best = -1; float bd = 2.5f * 2.5f;
+            for (size_t k = 0; k < views.size(); ++k) {
+                if (k == i || !fits(views[k])) continue;
+                const glm::vec3 d = views[k].pos - views[i].pos; const float d2 = glm::dot(d, d);
+                if (d2 < bd && std::abs(d.y) < 1.0f) { bd = d2; best = int(k); }
+            }
+            return best;
+        };
+        seen[me] = tick; mate[me] = -1;
+        if (fits(views[me])) if (const int o = nearest(me); o >= 0 && nearest(size_t(o)) == int(me)) mate[me] = int16_t(o);
+    }
+    return size_t(std::max<int>(mate[me], 0)) < views.size() ? mate[me] : -1;
+}
+template <class Av> void face_toward(Av& a, const Emotion& e, float dt, bool speaks = false) {
     const float want[8] = { e.smile, e.wide, e.furrow, e.cheek, e.nose, e.jaw, e.brow, e.lid };
     const float k = 1.0f - std::exp(-dt / 0.28f);
-    for (int i = 0; i < 8; ++i) a.face[i] += (want[i] - a.face[i]) * k;
+    const float quick = speaks ? 1.0f - std::exp(-dt / 0.045f) : k;      // (syllables: the jaw and the lips)
+    for (int i = 0; i < 8; ++i) a.face[i] += (want[i] - a.face[i]) * (i == 1 || i == 5 ? quick : k);
     a.face_pack = face_pack_of(a.face[0], a.face[1], a.face[2], a.face[3], a.face[4]);
 }
 // (the talk's moods are named by game/dialog.h kMoods, in this table's order)
@@ -2230,7 +2257,7 @@ void VulkanEngine::npc_pose(float dt) {
         float bc_time = -1.0f;          // (THE BAR'S CROWD: where in its clip a dancer or a laugh is - set, not run on; -1: the loop's own clock)
         bool bc_group = false;           // (... one of a group at the bar: its clips are not played left for right)
         bool bc_calm_arms = false;       // (... its talker: the listening loop's arms laid over half - engine/talk_calm.h)
-        bool live_stand = false; int talk_to = -1;      // (HOW PEOPLE STAND, TALK AND LISTEN - npc/stand_life.h; whom he looks at)
+        bool live_stand = false; int talk_to = -1; npc::facelife::Chat fchat; int chat_with = -1;      // (HOW PEOPLE STAND, TALK AND LISTEN - npc/stand_life.h; whom he looks at)
         bool beach_at = false;           // (at something with friends on the beach: people/beach_play.h)
         uint8_t pastime = 0;                  // (npc::pastime::Kind: what he does while he stands about)
         bool party_at = false; int party_mirror = -1; float party_share = -1.0f;      // (one of the party centre's people: people/party_play.h)
@@ -2448,6 +2475,7 @@ void VulkanEngine::npc_pose(float dt) {
                         talk_to = int(v.civic.partner);
                         const uint32_t group = std::min(me, uint32_t(npc_views_[size_t(talk_to)].id));
                         const sl::Turn now = sl::turn_of(group, life_clock);
+                        chat_with = talk_to; fchat = { true, v.civic.reaction == Reaction::Talk, false, now.t, now.n };
                         st = v.civic.reaction == Reaction::Talk ? sl::speaking(me, now.n) : sl::listening(me, group, now);
                     } else if (v.style == 6) {
                         static std::vector<int> ring;
@@ -2464,6 +2492,7 @@ void VulkanEngine::npc_pose(float dt) {
                         for (int i : ring) if (const float b = sl::bid(npc_views_[size_t(i)].id, now.n); b > best) { best = b; speaker = i; }
                         // (who speaks looks round his listeners, three seconds each)
                         talk_to = speaker >= 0 ? speaker : ring[sl::mix(me, uint32_t(life_clock / 3.1)) % uint32_t(ring.size())];
+                        chat_with = talk_to; fchat = { true, speaker < 0, sl::laughs(group, now.n) && now.t < 3.2f, now.t, now.n };
                         st = speaker >= 0 ? sl::listening(me, group, now) : sl::speaking(me, now.n);
                     } else if (v.style <= 2) st = sl::waiting(me, life_clock, ((v.look >> 4) & 7) <= 1 || npc::is_police(v.look));
                     else return;
@@ -3393,6 +3422,11 @@ void VulkanEngine::npc_pose(float dt) {
             in.layer_mask = anim::LayerMask::UpperBody;
             in.layer_time = scan;
         }
+        if (!fchat.on && a.lod <= 1 && near_[k].d < 25.0f && !in_car && !tp && !reacting && !wounded && !a.die && !(a.dress & kDressEscort) && !v.hidden) {
+            const int o = chat_mate(npc_views_, size_t(&v - npc_views_.data()), frame_number_);
+            const bool leisure = v.pose == npc::Pose::Sit && v.style != 4 && v.style != npc::kStyleRider, group = v.pose == npc::Pose::Stand && v.style == 6;
+            if (o >= 0) { fchat = npc::facelife::chat(uint32_t(v.id), uint32_t(npc_views_[size_t(o)].id), life_now, leisure || group ? 0.72f : 0.30f); chat_with = o; }
+        }
         if (performing) {
             gallery_pose::apply(in,a.animator->weapon,beat);
         } else if (!kNoLife && stays && !run) { vibe::fn_part([&] {
@@ -3450,6 +3484,21 @@ void VulkanEngine::npc_pose(float dt) {
             if (wt == 0.0f && v.pose == npc::Pose::Sit && (v.style == 1 || v.style == 2) && !in_car) {
                 // (the plate on the table, the glass on the counter: in front of the seat, 30 cm over it)
                 at = v.pos + fwd * 0.42f + glm::vec3(0.0f, 0.30f, 0.0f); wt = v.style == 2 ? 1.6f : 0.8f; what = 2;
+            }
+            // (TWO WHO CHAT, npc/face_life.h: on two stools, two towels, side by side at a rail - the listener looks at who speaks, the speaker now and then)
+            if (fchat.on && chat_with >= 0 && !in_car && wt < 2.0f) {
+                const npc::View& o = npc_views_[size_t(chat_with)];
+                at = o.pos + glm::vec3(0.0f, o.pose == npc::Pose::Sit ? 0.62f : 1.60f, 0.0f); wt = fchat.mine ? 1.9f : 3.2f; what = 200u + uint32_t(o.id);
+            }
+            // (on foot: whoever comes the other way, for as long as he is ahead)
+            if (wt < 1.2f && v.pose == npc::Pose::Walk && !in_car) {
+                float bd = 9.0f;
+                for (const npc::View& o : npc_views_) {
+                    if (o.kind != npc::Kind::Person || o.hidden || o.id == v.id || o.pose == npc::Pose::Drive) continue;
+                    const glm::vec3 d = o.pos - v.pos; const float l = glm::length(d);
+                    if (l < 1.5f || l > bd || std::abs(d.y) > 1.5f || glm::dot(d, fwd) < 0.55f * l || (o.pose == npc::Pose::Walk && std::cos(o.yaw - v.yaw) > 0.3f)) continue;
+                    bd = l; at = o.pos + glm::vec3(0.0f, o.pose == npc::Pose::Sit ? 0.7f : 1.55f, 0.0f); wt = 1.2f; what = 300u + uint32_t(o.id);
+                }
             }
             if (wt==0.f && glance.weight>0.f) { at=glance.target; wt=glance.weight; what=1; }
             // THE HEAD LEADS THE TURN (2026-12-11; npc/walk_ahead.h): somebody on his planned way whose way bends within the
@@ -3573,6 +3622,7 @@ void VulkanEngine::npc_pose(float dt) {
                     //  part of the turns: npc/stand_life.h)
                     namespace sl=npc::standlife;
                     const auto now=sl::turn_of(std::min(uint32_t(v.id),uint32_t(peer.id)),life_now);
+                    chat_with=other; fchat={ true, sl::bid(v.id,now.n)>sl::bid(peer.id,now.n), sl::laughs(std::min(uint32_t(v.id),uint32_t(peer.id)),now.n) && now.t<3.2f, now.t, now.n };
                     if (in.layer_clip<0 && a.lod<=1 && (in.fidget_arms&2) && !(in.hold_hands&2) &&
                         sl::bid(v.id,now.n)>sl::bid(peer.id,now.n) && sl::chance(v.id,now.n^0x51u)<.7f && now.t>.6f) {
                         in.layer_clip=rtm0.find_clip(sl::speaking(v.id,now.n).clip);
@@ -3952,7 +4002,12 @@ void VulkanEngine::npc_pose(float dt) {
         }
         // the face's expression (kEmotions above): near enough to be seen (40 m), else none
         if (near_[k].d < 40.0f) {
-            int emo = tp ? std::clamp(tp->emotion, 0, kEmotionN - 1) : npc_emotion(v, a.id, double(frame_number_) / 60.0, glm::distance(rf.eye,player_eye)<6.f);
+            namespace fl = npc::facelife;
+            const bool lively = partyplay::at_it(v) || (v.pose == npc::Pose::Stand && v.style == 13);      // (a good evening: more often a face)
+            const fl::Moment mo = fl::moment(a.id, life_now, lively ? 1.5f : 1.0f);
+            float much = npc::mood_of(v.mood) == npc::Mood::Calm ? mo.k : 0.9f;      // (how much of the expression shows over the resting face)
+            int emo = tp ? std::clamp(tp->emotion, 0, kEmotionN - 1) : npc_emotion(v, a.id, double(frame_number_) / 60.0, glm::distance(rf.eye,player_eye)<6.f, mo.n);
+            const int by_himself = emo;
             const auto& socialCue=v.civic;
             const bool ambient=!tp && !a.die && socialCue.resident && v.act==npc::Act::None;
             if (ambient) {
@@ -3967,6 +4022,7 @@ void VulkanEngine::npc_pose(float dt) {
                 else if (socialCue.energy<.63f) emo=14;
                 else if (socialCue.feeling<-.2f) emo=13;
                 else if (socialCue.feeling>.2f || socialCue.performing) emo=2;
+                if (emo!=by_himself) much=std::max(much,emo==9 ? .85f : emo==7 ? .7f : emo>=13 ? .35f : .5f);
             }
             if (!tp && !a.die) {
                 if (npc::mood_of(v.mood)==npc::Mood::Gather) {
@@ -3976,10 +4032,24 @@ void VulkanEngine::npc_pose(float dt) {
                     else if (manner==npc::kRingUpset) emo=kEGrieving;
                 } else if ((v.mood&0x40) && npc::mood_of(v.mood)==npc::Mood::Calm &&
                            socialCue.reaction==npc::town::Reaction::None && !in.seated) {
-                    emo=v.pose==npc::Pose::Walk ? kEPain : kETired;
+                    emo=v.pose==npc::Pose::Walk ? kEPain : kETired; much=.7f;
                 }
             }
-            face_toward(a, kEmotions[emo], std::max(dt, 1e-3f));
+            if (tp || a.die) face_toward(a, kEmotions[emo], std::max(dt, 1e-3f));
+            else {
+                static const bool forced = std::getenv("VIBE_NPC_FACE") != nullptr;
+                const Emotion& e = kEmotions[emo];
+                fl::Face f = fl::mix(fl::resting(a.id), fl::Face{ e.smile, e.wide, e.furrow, e.cheek, e.nose, e.jaw, e.brow, e.lid }, forced ? 1.0f : much);
+                const bool chats = fchat.on && chat_with >= 0 && npc::mood_of(v.mood) == npc::Mood::Calm && !forced, voiced = ambient && socialCue.line;
+                if (chats) f = fl::chatting(uint32_t(v.id), uint32_t(npc_views_[size_t(chat_with)].id), fchat, f);
+                if (chats && voiced) f.jaw = 0.0f;      // (a line with a voice moves the mouth itself, below)
+                // the sun: eyes narrowed out of doors on the beach; who lies in it has them shut for spells
+                const float day = 1.0f - glm::clamp(env_->night, 0.0f, 1.0f);
+                const bool lies = v.pose == npc::Pose::Sit && (v.style == 5 || v.style == 6);
+                if (npc::dress_of(v.look) == npc::Dress::Beach) { f.lid = std::max(f.lid, 0.0f) + 0.15f * day; f.cheek += 0.12f * day; }
+                a.animator->tuning.blink_hold = lies && !chats ? fl::dozing(a.id, life_now) : 0.0f;
+                face_toward(a, Emotion{ "", f.smile, f.wide, f.furrow, std::min(f.cheek, 1.0f), f.nose, f.jaw, f.brow, std::min(f.lid, 0.9f) }, std::max(dt, 1e-3f), chats && fchat.mine);
+            }
             in.face_jaw = std::max(a.face[5], 0.0f); in.face_brow = a.face[6]; in.face_lid = a.face[7];
             // (a face among the nearest full-detail ones: jaw, brows and lids are its face shapes - people/face_morph.cpp;
             //  a spoken line's jaw and brows stay on the bones)

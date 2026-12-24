@@ -25,6 +25,7 @@
 //   d  a gesture or a fidget (a hand to the head, a look at the wrist)     override, one arm
 //   e  the look: head, neck, chest and eyes to what is worth one           within limits
 // and only then what fits the body to the world (feet, the seat's hips, hands on a weapon).
+#include "anim/walk_gaze.h"
 #include "anim/airborne.h"
 #include "anim/finger_wrap.h"
 #include "anim/hand_pose.h"
@@ -1101,6 +1102,7 @@ private:
     // idle life: where the head looks, and the weight on the feet
     uint32_t  rng_ = 0x9E3779B9u;
     bool      rng_seeded_ = false;
+    walkgaze::To walk_look_ = walkgaze::To::Ahead;      // (where the last look went, on foot: anim/walk_gaze.h)
     int       gaze_mode_ = 0;
     float     gaze_left_ = 0.0f;                       // seconds until the next choice
     float     gaze_yaw_t_ = 0.0f, gaze_pitch_t_ = 0.0f;   // what a glance looks at

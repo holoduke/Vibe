@@ -1,8 +1,10 @@
 // How people stand, talk and listen (npc/stand_life.h).
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <set>
 #include <string>
 #include "npc/stand_life.h"
+#include "npc/face_life.h"
 using namespace vibe::npc;
 
 TEST_CASE("somebody who waits changes his stance, and not into the same one", "[npc][standlife]") {
@@ -44,4 +46,35 @@ TEST_CASE("in a group everybody gets the word and a turn lasts", "[npc][standlif
     }
     for (int s : spoke) CHECK(s > turns / 6);
     CHECK(laughs > turns / 20); CHECK(laughs < turns / 3);
+}
+
+TEST_CASE("a face rests most of the time, and an expression comes and goes", "[npc][faces]") {
+    namespace fl = facelife;
+    float some = 0.0f, n = 0.0f;
+    for (uint32_t who = 1; who < 80; ++who) {
+        const fl::Face r = fl::resting(who);
+        CHECK(std::abs(r.smile) < 0.2f); CHECK(std::abs(r.furrow) < 0.1f); CHECK(r.jaw == 0.0f);
+        float was = fl::moment(who, 0.0).k;
+        for (double t = 0.0; t < 200.0; t += 1.0 / 30.0) {
+            const auto m = fl::moment(who, t);
+            CHECK(m.k <= 0.76f); CHECK(std::abs(m.k - was) < 0.12f);
+            was = m.k; some += m.k > 0.15f; n += 1.0f;
+        }
+    }
+    CHECK(some / n > 0.12f); CHECK(some / n < 0.5f);
+}
+
+TEST_CASE("two who chat agree about it: one speaks, the other listens, both laugh", "[npc][faces]") {
+    namespace fl = facelife;
+    int on = 0, all = 0, laughs = 0, changes = 0; bool was = false;
+    for (uint32_t a = 3; a < 60; a += 7)
+        for (double t = 0.0; t < 300.0; t += 0.1) {
+            const auto x = fl::chat(a, a + 5, t, 0.7f), y = fl::chat(a + 5, a, t, 0.7f);
+            CHECK(x.on == y.on); ++all;
+            if (!x.on) continue;
+            ++on; CHECK(x.mine != y.mine); CHECK(x.laugh == y.laugh); laughs += x.laugh; changes += x.mine != was; was = x.mine;
+            const auto f = fl::chatting(a, a + 5, x, fl::resting(a));
+            CHECK(f.jaw >= 0.0f); CHECK(f.jaw < 0.22f); if (!x.mine && !x.laugh) CHECK(f.jaw == 0.0f);
+        }
+    CHECK(on > all * 0.55); CHECK(on < all * 0.85); CHECK(laughs > 0); CHECK(changes > 20);
 }

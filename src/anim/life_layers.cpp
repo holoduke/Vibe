@@ -18,6 +18,7 @@
 #include "anim/live_hands.h"
 #include "anim/look_split.h"
 #include "anim/shoulder_girdle.h"
+#include "anim/walk_gaze.h"
 
 #include <algorithm>
 #include <cmath>
@@ -667,7 +668,16 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
         const float q = rnd();
         const float slow = 0.45f + 0.25f * rnd(), ordinary = 0.27f + 0.10f * rnd(), quick = 0.13f + 0.04f * rnd();
         gaze_sweep_ = 0.0f;
-        if (r < p_look) {
+        if (moving && in.individuality > 0.0f && !(can_see && r < std::max(p_look, std::min(0.26f * in.look_weight * style_.curious, 0.8f)))) {
+            // (on foot, at nobody in particular: by his own habit - anim/walk_gaze.h)
+            const float draw[5] = { rnd(), rnd(), rnd(), rnd(), rnd() };
+            const walkgaze::Look l = walkgaze::next(walkgaze::habit(in.variation), walk_look_, draw);
+            walk_look_ = l.to; gaze_half_ = l.half; gaze_left_ = l.secs;
+            if (l.to == walkgaze::To::Sweep) {
+                gaze_mode_ = 3; gaze_sweep_to_ = l.yaw; gaze_sweep_ = 0.16f + 0.16f * q; gaze_yaw_t_ = gaze_yaw_; gaze_pitch_t_ = l.pitch;
+                gaze_left_ += std::abs(gaze_sweep_to_ - gaze_yaw_) / gaze_sweep_;
+            } else { gaze_mode_ = 1; gaze_yaw_t_ = l.yaw; gaze_pitch_t_ = l.pitch; }
+        } else if (r < p_look || (moving && in.individuality > 0.0f)) {
             gaze_mode_ = 2;                                             // somebody: a little more alert
             gaze_half_ = q < 0.40f ? slow : q < 0.88f ? ordinary : quick;
             gaze_left_ = moving ? 2.0f + 2.5f * rnd() : 3.5f + 5.0f * rnd();
