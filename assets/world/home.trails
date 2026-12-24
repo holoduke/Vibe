@@ -8,7 +8,12 @@
 #     use <0..1>       how much it is walked: width, bare earth
 #     above <m>        not lower than this (a lake's edge)
 #     box <margin m>   how far outside its points it may stray (120)
+#     cairns <m>       a cairn beside it about every so many metres (open slopes)
 #     at <x> <z>       its points, in order
+#   post <name> <x> <z> <side 1 | -1>      a signpost beside the first arm's trail, at its point nearest x z
+#     arm <trail> <+ | -> <m> <words>      which way that trail goes from here (+: on, -: back); its length to the end is written
+#                      on the board, plus <m> for what follows. Then run tools/trails/make_things.py too (the boards are models)
+#   cairn <x> <z> <size>                   one cairn
 
 trail cabin
   use 0.75
@@ -18,13 +23,15 @@ trail cabin
   at -2562 978
 
 trail cone
+  cairns 45
   use 0.55
   grade 0.24
   box 60
-  at -1936 1090
+  at -1933.4 1099.9
   at -2000 1004
 
 trail flank
+  cairns 60
   use 0.45
   grade 0.20
   at -2562 978
@@ -46,8 +53,29 @@ trail lake
   at -2284 4766
 
 trail ridge
+  cairns 55
   use 0.6
   grade 0.20
   at 133 328
   at 262 262
   at 372 96
+
+post road -1697 1084 1
+  arm cabin + 0 Old cabin
+  arm cabin + -500 Little cone
+post fork -1931.5 1099.4 1
+  arm cabin + 0 Old cabin
+  arm cone + 0 Little cone
+  arm cabin - 0 Coast road
+post cabin -2553 981 1
+  arm cabin - 0 Coast road
+  arm flank + 0 Volcano view
+post lake -2288 4792 1
+  arm lake + 0 Lake round
+  arm lake - 1700 Lake round
+post ridge 139 325 1
+  arm ridge + 0 Castle ridge
+
+cairn -2001.4 1002.6 1.7
+cairn -2546.5 1346.4 1.6
+cairn 373.4 94.8 1.6

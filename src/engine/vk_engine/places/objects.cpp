@@ -118,7 +118,7 @@ struct VulkanEngine::ObjectsState {
     std::vector<Seen> seen;
     uint32_t seen_rev = 0;
     int crater_layer = -1;
-    bool outcrops_tried = false;                  // (the open ground's outcrops: objects_poll)
+    bool outcrops_tried = false; bool trails_tried = false;                  // (the open ground's outcrops: objects_poll)
 };
 
 namespace {
@@ -390,6 +390,7 @@ void VulkanEngine::objects_poll() {
     // road (road_clear.h), the places that keep rocks off ("rocks" in assets/world/home.places), the shore's band
     // (1.2 - 2.6 m over the water, as the terrain's relief), steep ground. VIBE_NO_GROUND_RELIEF=1 or
     // VIBE_NO_OUTCROP_ROCKS=1: none.
+    if (!O.trails_tried) { O.trails_tried = true; trail_things_init(); }      // (the walking trails' logs, posts and cairns: trail_things.cpp)
     if (!O.outcrops_tried && !rockf::kit().empty()) {
         O.outcrops_tried = true;
         static const bool off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr || std::getenv("VIBE_NO_OUTCROP_ROCKS") != nullptr;      // VIBE_NO_OUTCROP_ROCKS=1: the open ground's outcrops without their rock meshes (the earth collars, the grass's gaps and the stone rings stay)
