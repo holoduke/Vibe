@@ -1940,3 +1940,15 @@ it. make it realistic and nice. maybe the water below more blueish because of sa
 ## The drawn ground and the ground under the feet (2026-12-24)
 
 `hash21` (`shaders/road_field.glsl` and its copies in `terrain.vert`, `tuft_place.comp`, `grass_raymarch.frag`) is `precise`. The driver used to fuse its sums, so about one lattice point in 3000 wrapped from 0.999 to 0. The ground drawn there lay up to a metre under the one of `terrain_noise.h`: stones, plants and people hovered over a patch some ten metres wide, with black shadows beneath. A new copy of this noise needs `precise` too. No cost measured (ground pass 1.40 before, 1.33 ms after).
+
+## Walking trails (2026-12-24)
+
+Five footpaths, 3.9 km: from the coast road to the old cabin, up the cone beside it, from the cabin to a spur on the volcano's flank, round Lake Bruna past the picnic decks, and from the castle's car park up the ridge. [home.trails](../../assets/world/home.trails) names each trail's points and how much it is walked. [make_trails.py](../../tools/trails/make_trails.py) does the rest and writes `home.trailnet` (4.3 MB, 15 s):
+
+1. **The way** is the cheapest walk over the land's own heights. Steep metres cost more, so a face is taken in bends.
+2. **Feet** wear a tread, wider where it is steep, with a second line beside it in stretches.
+3. **Rain** runs over a strip 8 m wide, in the land's real slope with the tread in it. A drop cuts where it runs fast, bare earth far sooner than sod, and lets go of its load where the slope eases: gullies down the steep treads, fans of silt below them. Banks steeper than earth holds slump.
+
+The game computes none of this. [trails.glsl](../../shaders/trails.glsl) looks a point up in the file's own words (scene and plant binding 84): bare earth, height, washed stones, silt. The ground reads it while it is baked, so a frame pays nothing for it near the player; a cell with no trail costs one read. `tuft_place.comp` keeps blades off the tread and lays stones in the gullies. Trees, rocks and props keep clear through `world_track_works` (`trails::Net::within`).
+
+The relief is drawn, not walked: feet, wheels and physics use the land without it (it is at most a hand deep on screen). Trails are not roads; no traffic knows them. After a change to the land, the roads or `home.trails`, build `vibe_roadbake` and run the script. `VIBE_NO_TRAILS=1`: none. Tests: `[trails]`.

@@ -1,6 +1,7 @@
 #include "engine/startup_cache.h"
 #include "engine/terrain.h"
 #include "engine/terrain_noise.h"
+#include "engine/trails.h"
 #include "engine/river_table.h"
 #include "engine/highway.h"
 #include "engine/airfield.h"
@@ -515,7 +516,12 @@ float world_highway_distance(float x, float z) {
 }
 bool world_track_works(float x, float z, float margin) {
     glm::dvec2 hp;
-    return highway::ready() && home_coords(x, z, hp) && highway::in_track_works(float(hp.x), float(hp.y), margin);
+    if (!highway::ready() || !home_coords(x, z, hp)) return false;
+    // (a walking trail too, for whoever keeps clear by a margin - trees and props stand close to it, a rock no nearer than its
+    //  own size. Margin 0, the grass's 1 m mask, leaves
+    //  it out: the blades go by the trail's own 12 cm picture, tuft_place.comp.)
+    if (margin > 0.0f && trails::home().within(float(hp.x), float(hp.y), trails::kHalf + (margin <= 2.0f ? 0.5f * margin : margin - 1.0f))) return true;
+    return highway::in_track_works(float(hp.x), float(hp.y), margin);
 }
 
 float world_river_cut(float h, float x, float z, float water_level) {

@@ -34,6 +34,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jobs.h"
+#include "engine/trails.h"
 #include "engine/vk_engine/part_lod.h"
 #include "engine/object_field.h"
 #include "engine/crater_stones.h"
@@ -426,6 +427,7 @@ void VulkanEngine::objects_poll() {
                 // a terrace, a car park, paving - is built: no rock there, from the same shapes the ground is levelled by, so a
                 // new place is covered without a word here. (Its blend - the bank round it - stays open ground.)
                 auto built = [](float x, float z, float r) {
+                    if (r < 20.0f && trails::home().within(x, z, trails::kHalf + r)) return true;      // (a walking trail goes round no boulder: the boulder lies elsewhere)
                     for (const places::Stamp& S : places::home().stamps()) {
                         if (S.kind != places::Stamp::Flat && S.kind != places::Stamp::Slope && S.kind != places::Stamp::Sink) continue;
                         if (x < S.box.x - r || x > S.box.z + r || z < S.box.y - r || z > S.box.w + r) continue;

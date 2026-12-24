@@ -561,7 +561,7 @@ add_executable(vibe_server tools/server/exercise.cpp tools/server/server_main.cp
     src/engine/vk_engine/net/server_world.cpp src/engine/jobs.cpp src/engine/island_traffic.cpp
     src/engine/net/net.cpp src/engine/log.cpp
     src/engine/physics_world.cpp src/engine/thread_prio.cpp src/engine/cpu_prof.cpp
-    src/engine/highway.cpp src/engine/terrain.cpp src/engine/road.cpp src/engine/road_paint.cpp
+    src/engine/highway.cpp src/engine/terrain.cpp src/engine/trails.cpp src/engine/road.cpp src/engine/road_paint.cpp
     src/engine/road_joins.cpp src/engine/water_course.cpp)
 target_include_directories(vibe_server PRIVATE ${enet_SOURCE_DIR}/include ${Vulkan_INCLUDE_DIRS})
 target_compile_definitions(vibe_server PRIVATE VIBE_TERRAIN_CPU_ONLY)
@@ -758,6 +758,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/terrain/ground_fx.cpp
     src/engine/vk_engine/terrain/regions.cpp
     src/engine/vk_engine/terrain/ground_shapes.cpp
+    src/engine/vk_engine/terrain/trails_gpu.cpp
     src/engine/vk_engine/places/sites.cpp
     src/engine/vk_engine/places/highway_field.cpp
     src/engine/vk_engine/render/light_port.cpp
@@ -972,6 +973,7 @@ add_library(vibe_engine STATIC
     src/engine/world_sound.cpp
     src/engine/jingle.cpp
     src/engine/terrain.cpp
+    src/engine/trails.cpp
     src/engine/water_course.cpp
     src/engine/terrain_clod.cpp
     src/engine/grass.cpp

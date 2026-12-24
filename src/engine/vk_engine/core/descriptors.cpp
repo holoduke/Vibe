@@ -556,6 +556,15 @@ void VulkanEngine::init_descriptors() {
         if (slot != 82) layer.stageFlags |= VK_SHADER_STAGE_VERTEX_BIT;
         all_bindings.push_back(layer);
     }
+    // Binding 84 (terrain/trails_gpu.cpp; shaders/trails.glsl): the walking trails.
+    {
+        VkDescriptorSetLayoutBinding x{};
+        x.binding = 84;
+        x.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        x.descriptorCount = 1;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        all_bindings.push_back(x);
+    }
     // Binding 75 (state/plants_first.h; setup.cpp write_depth_copy_binding): the stop depth - the pre-pass depth
     // and the small plants drawn before the ground. The terrain's hit pass reads it.
     {
