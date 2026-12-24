@@ -44,6 +44,7 @@ float g_people_aux = 1.0;                  // the eye (10), the mouth's inside (
 float g_people_spec = 0.5;                 // skin (4): its specular x cavity (people_gbuf.glsl people_skin_pack)
 
 #include "people_gbuf.glsl"
+#include "people_shoes.glsl"
 
 float people_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -940,7 +941,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         float lt = clamp((sl - 0.02) / 0.10, 0.0, 1.0);
         vec3 skin = c.rgb * (1.0 + 1.2 * pow(1.0 - lt, 1.5));
         if (L4.a > 0.0 && any(notEqual(L0.xyz, vec3(0)))) {
-            float freckles = part == 0 ? people_rows[base + kPeopleLookRow + 5].a : 0.0;
+            float freckles = part == 0 ? mod(people_rows[base + kPeopleLookRow + 5].a, 2.0) : 0.0;      // (the rest of it is the shoes')
             skin = portrait_skin(skin, L1.a - 1.0, freckles, uv, max(length(pdu1),length(pdu2)), L4.a);
         }
         return living_skin(skin, L4.a > 0.0 ? g_people_rest / L4.a : g_people_rest, part == 0 && L4.a > 0.0 ? 1.0 : 0.0, length(fwidth(g_people_rest)));
@@ -991,7 +992,8 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             g_people_rough = 0.85; g_people_mat = 11;
             return vec3(0.070, 0.078, 0.042) * (0.85 + 0.15 * step(0.5, fract(g_people_rest.y * 420.0)));      // (the webbing's ribs)
         }
-        if (part >= 10 && part <= 11) return c.rgb;
+        if (part == 11) return people_shoe_dye(c.rgb, people_rows[base + kPeopleLookRow + 5].a);
+        if (part == 10) return c.rgb;
         // (2026-12-08, mh4c: a tinted garment's a = how much of the person's colour; where it is 0 - a print, a trim,
         //  stitching, a zipper, buttons - the rgb is the garment's own colour; the cook, make_mh_people.py "THE PERSON'S COLOURS")
         // (2026-12-09, agent cast2: a paramedic's and a worker's uniform - L3.a -1 / -2, player_body.cpp UNIFORMS - has the reflective
@@ -1031,11 +1033,14 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // Preserve the density of scalp cards as their alpha is averaged in
         // smaller mips. Brows and lashes keep their separate coverage.
         float coverage = c.a * (1.0 + 0.25 * lod);
+        float beard = 0.0;                          // (hair on the chin and the lip)
         if (part == 4) {
             coverage *= 1.0 + 0.38 * smoothstep(0.0,3.0,lod);
             // (a moustache or a beard on the chin: the skin shows between the hairs - it was a black patch)
-            vec3 q = g_people_rest / max(L4.a, 0.5);
-            if (L4.a > 0.0 && abs(q.x) < 0.045 && q.z < -0.070 && q.y < 1.725) coverage *= mix(0.62, 1.0, smoothstep(0.5, 2.5, lod));
+            // (who has no size of his own there - a uniform, the player - is on the canonical scale)
+            vec3 q = g_people_rest / (L4.a > 0.0 ? max(L4.a, 0.5) : 1.0);
+            beard = step(abs(q.x), 0.075) * step(q.z, -0.045) * step(q.y, 1.725);
+            coverage *= mix(1.0, mix(0.58, 1.0, smoothstep(0.8, 3.0, lod)), beard);
             k = mix(k,0.5,smoothstep(1.0,4.0,lod)*0.58);
         }
         // (2026-12-24, the owner: "make the models super nice": close by the strands' soft edges are kept - with a narrow band of
@@ -1064,7 +1069,9 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
                 T = normalize(T * (dot(T, fall) < 0.0 ? -1.0 : 1.0) + 0.8 * fall * smoothstep(0.02, 0.25, 1.0 - N.y * N.y));
             }
             g_people_T = T;
-            return c.r * 2.0 * people_hair_tone(L1.rgb) * inside;
+            // (a beard is hairs of several shades, lighter ones among them, and darker between the tufts: in one tone it was a felt patch)
+            float tuft = beard > 0.0 ? mix(1.0, 0.62 + 0.80 * people_vnoise(uv * 8192.0 / vec2(9.0, 70.0)), 0.85) * mix(0.80, 1.12, people_vnoise(g_people_rest.xy * 260.0)) : 1.0;
+            return c.r * 2.0 * people_hair_tone(L1.rgb) * inside * tuft;
         }
         g_people_mat = kPeoplePlain;      // (brow and lash cards: a person's pixel, lit plain - people_gbuf.glsl)
         g_people_rough = 0.65;

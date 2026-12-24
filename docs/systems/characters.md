@@ -1708,3 +1708,15 @@ Mila, Yara, Marta and Magnus showed bare skin at the back of the head. A groom o
 different names, so one group's cards got a single uv: a corner of the tile with nothing in it. `make_mh_people.py join_groups` gives every
 group one layer of one name first. Mila, Yara, Marta and Magnus were cooked again (hair files only; the shapes did not move).
 **To check a cast**: count the hair triangles whose three corners share one uv; Zuri's braids are modelled and have one plain colour, so all of hers do.
+
+## Shoes of one's own (2026-12-24)
+
+The cast's 152 outfits stand in few pairs of shoes, and the coloured ones were all alike: one pink flip-flop (about 45 outfits), one bright
+blue slip-on (a policewoman's and a paramedic's too), a blue runner, a red canvas shoe. `shaders/people_shoes.glsl people_shoe_dye` gives
+what is loud on a shoe the wearer's colour, one of eleven, and leaves laces, soles, straps and leather alone; a mirror shows the same
+(`hit_surface.glsl`). Which colour: `mhp::shoe_colour(person, context, uniform)` - black with a uniform, at a till or behind a bar; quiet
+leather at a desk; dark for an evening out; a sandal's colours at the beach. It travels in the look block's row 5 a (2 x number + freckles).
+Nothing was cooked again. `VIBE_OLD_SHOES=1`: as before.
+- **Spots on moving people** (same day): "A FACE IN THE SHADE" (`deferred_lighting.frag`) lifted the bounced light as much as the sky's. On somebody
+  who moves that light has little history and is grainy: dark arms, legs and necks out of the sun were covered in spots. It is no longer lifted (a quarter of the lift still showed them faintly).
+- **Beards and moustaches** (`people.glsl`, `beard`): thinner close by, whoever wears them, and in several shades from hair to hair and tuft to tuft.

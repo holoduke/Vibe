@@ -2970,7 +2970,8 @@ void dl_main(ivec2 frag, float z_buf) {
         float k = 1.0 + day * out_of_sun * (material_id == 4 ? 0.75 + 0.55 * dark : material_id == 9 ? 0.45 : 0.35);
         vec3 warm = mix(vec3(1.0), vec3(1.07, 1.0, 0.91), clamp(k - 1.0, 0.0, 1.0));      // (off sunlit ground: warmer than the sky)
         ambient_term *= k * warm;
-        gi_indirect *= k * warm;
+        // (not the bounced light: on somebody who moves it has little history and is grainy - lifted 2.3 times, dark arms and necks in
+        //  the shade were covered in spots, and at a quarter of the lift still faintly)
     }
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
