@@ -110,7 +110,7 @@ inline Hands hands(Kind kind, float t, uint32_t who) {
         h.look = h.grip[1] + 0.05f * h.fingers[1]; h.looks = t > 0.3f && t < 2.8f ? 1.0f : 0.0f;
         break; }
     case Forearm: {    // the left arm across the belly, the right hand's fingertips up and down on it
-        h.grip[0] = mid + glm::vec3(0.090f, -0.015f, 0.055f); h.fingers[0] = glm::normalize(glm::vec3(0.90f, 0.02f, -0.35f)); h.palm[0] = glm::normalize(glm::vec3(0.20f, -0.55f, 0.80f)); h.pose[0] = each(kShape[kLoose], 0.0f);
+        h.grip[0] = mid + glm::vec3(0.090f, -0.015f, 0.045f); h.fingers[0] = glm::normalize(glm::vec3(0.90f, 0.02f, -0.35f)); h.palm[0] = glm::normalize(glm::vec3(0.20f, -0.55f, 0.80f)); h.pose[0] = each(kShape[kLoose], 0.0f);
         const float x = std::sin(t * 6.5f) * ease(0.4f, 0.7f, t) * (1.0f - ease(2.1f, 2.6f, t));
         h.grip[1] = h.grip[0] - h.fingers[0] * (0.140f + 0.022f * x) + glm::vec3(0.030f, 0.125f + 0.014f * x, 0.012f); h.fingers[1] = glm::normalize(glm::vec3(-0.85f, 0.05f, -0.10f)); h.palm[1] = glm::normalize(glm::vec3(-0.05f, -0.75f, 0.60f));
         HandPose p = mix(kShape[kLoose], kShape[kHalf], 0.35f); for (int f = 0; f < 4; ++f) p.curl[f][1] += 0.12f * x; h.pose[1] = p;
