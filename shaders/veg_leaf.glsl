@@ -138,7 +138,7 @@ bool veg_card(vec2 uv, float kind, out float shade) {
     return false;
 }
 
-// Each twig occupies one of 4 x 2 atlas cells. Keep the original UV
+// Each twig occupies one of 4 x 4 atlas cells. Keep the original UV
 // derivatives through the dither and edge clamp. The old scalar inset
 // stretched the edge along BOTH axes even for a long, narrow footprint.
 vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
@@ -154,9 +154,9 @@ vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
     vec2 margin = clamp(max(0.5 * span, vec2(0.25 * width)), 0.006, 0.2);
     vec2 uv = clamp(card.xy, margin, 1.0 - margin);
     float cell = floor(card.z);
-    vec2 tile = vec2(2.0 * floor(cell * 0.25) + mod(cell, 2.0), mod(floor(cell * 0.5), 2.0));
-    vec2 grad = vec2(0.25, -0.5) * scale;
-    return textureGrad(atlas, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 0.5), dx * grad, dy * grad);
+    vec2 tile = vec2(2.0 * mod(floor(cell * 0.25), 2.0) + mod(cell, 2.0), mod(floor(cell * 0.5), 2.0) + 2.0 * floor(cell * 0.125));
+    vec2 grad = vec2(0.25, -0.25) * scale;
+    return textureGrad(atlas, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25), dx * grad, dy * grad);
 }
 
 // ---- Baked tree impostors (src/engine/vk_engine/veg_impostor.cpp) ----

@@ -1,0 +1,8 @@
+# An old shed on a hilltop in the west, alone (2026-12-24; tools/shed/make_shed.py). On field stones: no ground of its own.
+place old_shed
+  order 330
+  shape rect -2576 984.5 -2570 989.5
+  at -2573 74.22 987
+  clear rocks 1.5
+  clear props 1
+  clear trees 3

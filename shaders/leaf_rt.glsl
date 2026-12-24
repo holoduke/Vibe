@@ -1,5 +1,5 @@
 // Leaf-card cut-out for inline ray queries. Include after defining
-// LEAF_ATLAS (a sampler2D holding the 4x2 leaf atlas).
+// LEAF_ATLAS (a sampler2D holding the 4x4 leaf atlas).
 //
 // The vegetation BLAS keeps its leaf cards in a NON-OPAQUE geometry (two
 // triangles per card, corners in a fixed order), so the card uv follows
@@ -12,12 +12,12 @@
 // All passes use the same triangle parity, atlas inset and coverage.
 // Deferred rays can additionally use the existing distant solid-card mode.
 vec4 leaf_photo_uv(uint cell, vec2 uv, float lod) {
-    vec2 tile = vec2((cell >> 2u) * 2u + (cell & 1u), (cell >> 1u) & 1u);
+    vec2 tile = vec2(((cell >> 2u) & 1u) * 2u + (cell & 1u), ((cell >> 1u) & 1u) + (cell >> 3u) * 2u);
     vec2 inset = vec2(0.006);
     // Keep both trilinear footprints inside this species' atlas tile.
-    if (lod>1.5) inset = max(inset, exp2(ceil(lod)-1.0)*vec2(4,2)/vec2(textureSize(LEAF_ATLAS,0)));
+    if (lod>1.5) inset = max(inset, exp2(ceil(lod)-1.0)*vec2(4,4)/vec2(textureSize(LEAF_ATLAS,0)));
     uv = clamp(uv, inset, 1.0-inset);
-    return textureLod(LEAF_ATLAS, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 0.5), lod);
+    return textureLod(LEAF_ATLAS, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25), lod);
 }
 vec4 leaf_photo(uint cell, uint prim, vec2 b, float lod) {
     vec2 uv = ((prim & 1) == 0) ? vec2(b.x + b.y, b.y)
@@ -32,7 +32,7 @@ vec4 leaf_card_sample(rayQueryEXT rq) {
     if (((scene.rt_flags.x >> 2) & 3) == 3 && adaptive_leaves() &&
         rayQueryGetIntersectionTEXT(rq, false) > 115.0) return vec4(0.0, 0.0, 0.0, 1.0);
 #endif
-    return leaf_photo((tag-kLeafRayTag)&7u,rayQueryGetIntersectionPrimitiveIndexEXT(rq,false),
+    return leaf_photo((tag-kLeafRayTag)&15u,rayQueryGetIntersectionPrimitiveIndexEXT(rq,false),
                       rayQueryGetIntersectionBarycentricsEXT(rq,false),1.5);
 }
 bool leaf_card_hit(rayQueryEXT rq) {

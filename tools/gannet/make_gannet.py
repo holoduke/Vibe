@@ -265,6 +265,7 @@ def details():
                             rope('oak',[(.52,0,z),(.52,0,z+.46),(.23,0,z+.46),(.17,0,z+.21)],.024)
 
 exec((ROOT/'tools/gannet/residence.py').read_text(encoding='utf8'))
+exec((ROOT/'tools/gannet/house.py').read_text(encoding='utf8'))
 for far,name in ((True,'headland'),(False,'island')):
     G.clear()
     BOXES.clear()
@@ -292,4 +293,5 @@ with (out/'island.col').open('w',newline='\n') as f:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
     for x,y,z,room in LIGHTS:           # (LIGHT's second word: a lamp in the salon, how strong)
         f.write('lightin %.3f %.3f %.3f %.2f\n'%(x,z,-y,room) if room else 'light %.3f %.3f %.3f\n'%(x,z,-y))
+    for x,y,z,s,up,i,o,w in DOWN: f.write('lightin %.3f %.3f %.3f %.2f spot 0 %d 0 %d %d%s\n'%(x,z,-y,s,up,i,o,w))
 print(len(BOXES),'collision boxes,',len(LIGHTS),'lights')

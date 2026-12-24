@@ -17,8 +17,8 @@ struct CrownSurfaces {
     std::vector<Block> blocks;
     std::vector<uint> samples;
 
-    // Two 10-bit wrap/clamp coordinates, 4 bits for the source material,
-    // 8 bits for local visibility. Zero is reserved for old colour-only views.
+    // Two 10-bit wrap/clamp coordinates, 5 bits for the source material,
+    // 7 bits for local visibility. Zero is reserved for old colour-only views.
     std::vector<uint> materials;
     struct Reverse { uint surface=0, material=0; };
     struct Source { uint material=0; Reverse reverse{}; };
@@ -27,7 +27,7 @@ struct CrownSurfaces {
         auto q = [](float t, unsigned limit) {
             return unsigned(std::clamp(t,0.f,1.f)*float(limit)+.5f);
         };
-        return q(u,1023) | (q(v,1023)<<10) | ((kind&15u)<<20) | (q(visibility,255)<<24);
+        return q(u,1023) | (q(v,1023)<<10) | ((kind&31u)<<20) | (q(visibility,127)<<25);
     }
 
     // Horizon estimate at three radii on the actual winning surface.

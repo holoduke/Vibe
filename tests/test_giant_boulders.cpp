@@ -1,0 +1,38 @@
+// The giant boulders: where they come to rest (engine/giant_boulders.h, bruna_giants.h).
+#include "engine/bruna_giants.h"
+#include <catch2/catch_test_macros.hpp>
+#include <cstdio>
+using namespace vibe;
+
+TEST_CASE("giant boulders: a block runs down a slope and stops on the flat", "[giants]") {
+    const auto g = [](float x, float) { return x < 0.f ? -.6f * x : 0.f; };   // (a 31 degree slope, then a plain)
+    glm::vec2 p(-300.f, 10.f), q = p;
+    REQUIRE(giants::run_down(g, p, .4f, 3.f));
+    CHECK(p.x > 0.f);
+    CHECK(p.x < 200.f);
+    CHECK(std::abs(p.y - 10.f) < .01f);
+    REQUIRE(giants::run_down(g, q, .7f, 3.f));                                // (more drag than slope: it hardly leaves)
+    CHECK(q.x < -200.f);
+}
+
+TEST_CASE("giant boulders: on the volcano they lie clear of the road, the lava and each other", "[giants]") {
+    const auto& L = volcano::giant_boulders();
+    int huge = 0, broken = 0, bench = 0, high = 0;
+    for (size_t i = 0; i < L.size(); ++i) {
+        const auto& b = L[i];
+        const float r = b.size * giants::reach(b.kind);
+        const auto s = volcano::sample(b.at.x, b.at.y, false);
+        CHECK(s.road > 13.f + r);
+        CHECK_FALSE(volcano::touches_lava(b.at.x, b.at.y, 4.f + r));
+        for (size_t j = 0; j < i; ++j)
+            CHECK(glm::distance(b.at, L[j].at) > .9f * (r + L[j].size * giants::reach(L[j].kind)));
+        huge += b.size >= 1.9f; broken += b.kind >= giants::Split; high += s.height > 400.f; bench += s.height < 250.f;
+        if (b.size > 1.6f) std::printf("[giants] %s x %.2f at (%.0f, %.0f, %.0f) yaw %.2f slope %.0f deg, road %.0f m\n", giants::name(b.kind), double(b.size),
+                                       double(b.at.x), double(s.height), double(b.at.y), double(b.yaw), double(57.3f * b.tilt), double(s.road));
+    }
+    std::printf("[giants] %zu: %d huge, %d broken, %d above 400 m, %d below 250 m\n", L.size(), huge, broken, high, bench);
+    CHECK(L.size() > 90);
+    CHECK((huge >= 6 && huge <= 9));
+    CHECK(broken > 20);
+    CHECK((high > 10 && bench > 10));
+}

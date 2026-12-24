@@ -173,6 +173,9 @@ void VulkanEngine::rockf_poll() {
             int sb = -1;
             if (!rockf::load_kit("assets/rocks/sea.rockf", true, &sb))
                 log::warnf("[rocks] assets/rocks/sea.rockf missing or not understood - no rocks in the sea (tools/rocks/make_formations.py --set sea makes it)");
+            // the volcano's giant boulders as an eighth (--set giants; place_giants): its bake follows the sea's
+            else if (!std::getenv("VIBE_NO_GIANT_BOULDERS") && !rockf::load_kit("assets/rocks/giants.rockf", true, &sb))
+                log::warnf("[rocks] assets/rocks/giants.rockf missing or not understood - no giant boulders (tools/rocks/make_formations.py --set giants makes it)");
         }
     }
     if (!R.ok) return;
@@ -477,7 +480,7 @@ void VulkanEngine::rockf_poll() {
                 const uint32_t h = uint32_t(i) * 2654435761u;
                 const float t0 = float(h & 255u) / 255.0f, t1 = float((h >> 8) & 255u) / 255.0f;
                 g.tint = glm::mix(glm::vec3(1.04f, 1.0f, 0.94f), glm::vec3(0.96f, 0.99f, 1.03f), t0) * glm::mix(0.90f, 1.08f, t1);
-                if (in.why >= 6 && in.why != 9 && in.why != 12) g.tint = glm::vec3(1.0f);       // (the pieces of a run are one rock; boulders and the sandstone keep their own shade)
+                if (in.why >= 6 && in.why != 9 && in.why != 12 && in.why != 14) g.tint = glm::vec3(1.0f);       // (the pieces of a run are one rock; boulders and the sandstone keep their own shade)
                 R.staging.push_back(g);
                 R.tris += L.tris;
             };

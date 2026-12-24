@@ -122,7 +122,7 @@ static uint32_t source_point(const BV& a,const BV& b,const BV& c,float u,float v
         return CrownSurfaces::pack(uv.x,uv.y,1u+unsigned(a.cell),1.f);
     }
     const auto p=a.p*u+b.p*v+c.p*w;
-    if (a.mat!=0) return CrownSurfaces::pack(0,0,a.mat==1?10:11,1.f);
+    if (a.mat!=0) return CrownSurfaces::pack(0,0,a.mat==1?18:19,1.f);
     glm::vec2 uv=glm::vec2(p.x+.63f*p.z,p.y)*.55f;
     if (a.cell==-1 && b.cell==-1 && c.cell==-1) {
         // Unwrap each tube sector before interpolation at the angular seam.
@@ -131,7 +131,7 @@ static uint32_t source_point(const BV& a,const BV& b,const BV& c,float u,float v
         uv=a.cuv+s*v+t*w;
     }
     uv=glm::fract(uv);
-    return CrownSurfaces::pack(uv.x,uv.y,9u,1.f);
+    return CrownSurfaces::pack(uv.x,uv.y,17u,1.f);
 }
 
 // Reuse the exact axes, sphere and silhouettes of the raster bake. This
@@ -219,7 +219,7 @@ VegImpostorAtlas bake_veg_impostors
     }
     auto& source=forest_omm::source_tiles;
     source.assign(detailed?size_t(out.rows)*3*kTile*kTile:0,forest_omm::CrownSurfaces::Source{});
-    const startup::Entry atlas(detailed?"trees-v5":"trees-v3",key);
+    const startup::Entry atlas(detailed?"trees-v6":"trees-v4",key);
     if (detailed ? atlas.load({out.color,out.normal,source}) : atlas.load({out.color,out.normal})) return out;
     std::fill(source.begin(),source.end(),forest_omm::CrownSurfaces::Source{});
     // Restore the transparent background if a damaged entry partially filled it.
@@ -233,8 +233,8 @@ VegImpostorAtlas bake_veg_impostors
             return 1.0f - 1.6f * glm::length(uv - 0.5f);
         }
         const float m = 0.006f;
-        const float au = (float(cell / 4) + float(cell % 2) * 0.5f + glm::clamp(uv.x, m, 1.0f - m) * 0.5f) * 0.5f;      // (two 2 x 2 sheets side by side: veg_leaf.glsl veg_card_uv)
-        const float av = (cell % 4 >= 2 ? 0.5f : 0.0f) + (1.0f - glm::clamp(uv.y, m, 1.0f - m)) * 0.5f;
+        const float au = (float(cell / 4 % 2) + float(cell % 2) * 0.5f + glm::clamp(uv.x, m, 1.0f - m) * 0.5f) * 0.5f;      // (two 2 x 2 sheets side by side: veg_leaf.glsl veg_card_uv)
+        const float av = (float(cell / 8) + (cell % 4 >= 2 ? 0.5f : 0.0f) + (1.0f - glm::clamp(uv.y, m, 1.0f - m)) * 0.5f) * 0.5f;      // (cells 8..15: the lower half)
         const int x = glm::clamp(int(au * float(leaf_w)), 0, leaf_w - 1);
         const int y = glm::clamp(int(av * float(leaf_h)), 0, leaf_h - 1);
         const unsigned char* p = leaf_px + (size_t(y) * leaf_w + x) * 4;
@@ -328,7 +328,8 @@ VegImpostorAtlas bake_veg_impostors
                     rr = glm::length(glm::vec3(p.x, (p.y - cy) * 1.25f, p.z)) / std::max(0.36f * H, 0.3f);
                 }
                 const float inner = glm::mix(0.42f, 1.0f, smooth(0.15f, 0.85f, rr));
-                const glm::vec3 kind = v0.cell % 2 == 1 ? (v0.cell >= 4 ? glm::vec3(0.52f, 0.62f, 0.46f) : glm::vec3(0.62f, 0.80f, 0.63f))
+                const glm::vec3 kind = v0.cell >= 8 ? (v0.cell % 2 == 1 ? glm::vec3(0.56f, 0.64f, 0.56f) : glm::vec3(0.56f, 0.60f, 0.50f))
+                                     : v0.cell % 2 == 1 ? (v0.cell >= 4 ? glm::vec3(0.52f, 0.62f, 0.46f) : glm::vec3(0.62f, 0.80f, 0.63f))
                                      : v0.cell == 2 ? glm::vec3(0.46f, 0.52f, 0.40f) : v0.cell >= 4 ? glm::vec3(0.50f, 0.54f, 0.44f) : glm::vec3(0.60f, 0.64f, 0.50f);
                 const float cl = glm::dot(tex, glm::vec3(0.3f, 0.6f, 0.1f));
                 col = tex * kind * (0.80f + 0.40f * tone) * inner *

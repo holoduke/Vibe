@@ -26,9 +26,11 @@
 #define NOMINMAX
 #endif
 #include "engine/bruna_vent.h"
+#include "engine/bruna_giants.h"
 #include "engine/range.h"
 #include "engine/veg_lod.h"
 #include "engine/forest_stand.h"
+#include "engine/wild_trees.h"
 #include "engine/rain_runoff.h"
 #include "engine/near_ground.h"
 #include "engine/vk_engine/state/story.h"
@@ -164,6 +166,7 @@ struct VulkanEngine::WvState {
     std::vector<int> pines, broads, old_pines, old_broads, bushes;
     stand::Snags snags[2];
     stand::Palette palette;
+    wild::Models newer;                            // (the northern trees and bushes of wild_trees.h)
     std::vector<int> river_shrubs;                 // river-bank scrub (world_props.h river_shrub_density)
     std::vector<float> arch_h;
     std::vector<float> arch_foot;             // (VegArchetype::foot: a tree's bare ring - the drawn ground's rise is measured over it)
@@ -177,8 +180,8 @@ uint32_t VulkanEngine::wv_quota(size_t a) const {
     if (veg_arch_[a].garden >= 0) return garden::LateSlots::capacity + garden::LateSlots::cell_quota;
     size_t n = 0;
     for (const auto& A : veg_arch_) if (A.species <= 2 && A.garden < 0) ++n;
-    // Twice an even share: species are not used evenly (pines up high, broadleaf low).
-    return uint32_t(std::max<size_t>(2 * size_t(kWvPool) / std::max<size_t>(n, 1), 3000));
+    // Four times an even share: species are not used evenly (pines up high, broadleaf low).
+    return uint32_t(std::max<size_t>(4 * size_t(kWvPool) / std::max<size_t>(n, 1), 3000));
 }
 
 // The pool's slots sit between the home tile's ordinary instances and the clustered rocks.
@@ -396,7 +399,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
     const bool above_woods = hmin > wl+(on_range ? 900.f : 64.f);
     const bool on_bruna = hmin < wl+volcano::snags::top_altitude &&
         (C.home || globe::ring_now().on) && volcano::snags::intersects(x0,z0,kCell);
-    if (hmax < wl+1.f || (above_woods && !on_bruna)) return out;
+    if (hmax < wl+1.f || (above_woods && !on_bruna && hmin > wl+(on_range ? 900.f : 140.f))) return out;      // (140: the last bushes of wild_trees.h)
     auto h_at = [&](float lx, float lz) {
         const float fx = std::clamp(lx / gs, 0.0f, float(G - 1) - 0.001f), fz = std::clamp(lz / gs, 0.0f, float(G - 1) - 0.001f);
         const int ix = int(fx), iz = int(fz);
@@ -419,6 +422,15 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
 
     struct Ranked { float rank; VegInstance vi; collision::AABB col; };
     std::vector<Ranked> trees;
+    // (the drawn ground's rise round a tree's foot: tree_roots.h encode_lift)
+    auto lift_foot = [&](Ranked& r, int ai, float h, float scale) {
+        if (size_t(ai) >= S.arch_foot.size() || S.arch_foot[size_t(ai)] <= 0.0f) return;
+        const float x = r.vi.pos_scale.x, z = r.vi.pos_scale.z, rr = 0.7f * S.arch_foot[size_t(ai)] * scale;
+        float sum = 0.0f;
+        for (int k = 0; k < 4; ++k)
+            sum += std::max(0.0f, raymarch_ground_relief(x + rr * std::cos(1.5708f * float(k)), z + rr * std::sin(1.5708f * float(k)), h, wl));
+        r.vi.rot_arch_phase.w = roots::encode_lift(sum / 4.0f);
+    };
     const float ts = kCell / float(kTreeGrid);
     const float density=S.tree_density*area;
     constexpr float max_slope_density=std::max(volcano::woodland::max_density,volcano::snags::max_density);
@@ -459,7 +471,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f : 0.0f);
             const bool snag=pick<grove.density*density;
             if (!snag && pick>=dens*density) continue;
-            if (on_bruna && volcano::touches_lava(x0+lx,z0+lz,6.f)) continue;      // (the streams on the flanks)
+            if (on_bruna && (volcano::touches_lava(x0+lx,z0+lz,6.f) || volcano::in_giant(x0+lx,z0+lz,.6f))) continue;      // (the streams on the flanks)
             if (world_highway_distance(x, z) < 12.0f || world_site_clearing(x, z) || world_track_works(x, z, 2.0f)) continue;
             const float h = world_drawn_ground_height(x, z, wl, S.octaves);
             if (h < wl + 2.0f) continue;
@@ -491,6 +503,8 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     f, h - wl, sunny, which, size, scale);
                 ai = tree.model;
                 scale = tree.scale;
+                const int newer = (high || ai == dead.bare || ai == dead.broken) ? -1 : wild::in_wood(x0 + lx, z0 + lz, pine, h - wl, f);
+                if (newer >= 0 && S.newer.model[newer] >= 0) ai = S.newer.model[newer];
             }
             Ranked r;
             // Big trees outlast small ones as the wood thins with distance.
@@ -501,17 +515,53 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             r.vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, float(ai), phase * 6.2831853f, 0.0f);
             const float tr = 0.38f * scale;
             r.col = { glm::vec3(x - tr, h - 0.5f, z - tr), glm::vec3(x + tr, h + S.arch_h[size_t(ai)] * scale * 0.6f, z + tr), 1 };      // (round: a trunk)
-            if (size_t(ai) < S.arch_foot.size() && S.arch_foot[size_t(ai)] > 0.0f) {          // (the drawn ground's rise round its foot: tree_roots.h encode_lift)
-                const float rr = 0.7f * S.arch_foot[size_t(ai)] * scale;
-                float sum = 0.0f;
-                for (int k = 0; k < 4; ++k) {
-                    const float sx = x + rr * std::cos(1.5708f * float(k)), sz = z + rr * std::sin(1.5708f * float(k));
-                    sum += std::max(0.0f, raymarch_ground_relief(sx, sz, h, wl));
-                }
-                r.vi.rot_arch_phase.w = roots::encode_lift(sum / 4.0f);
-            }
+            lift_foot(r, ai, h, scale);
             trees.push_back(r);
         }
+    // THE NEWER TREES ON THEIR OWN GRID (2026-12-24: wild_trees.h): copses and lone trees in the open, young ones under
+    // the woods, dwarf ones up the hills. The same rule and dice as the home tile's. Not on Bruna: it has its own succession.
+    static const bool kNoWild = std::getenv("VIBE_NO_WILD_TREES") != nullptr;
+    auto wild_site = [&](const wild::Try& t, float margin, wild::Site& s) {
+        const float hx = x0 + t.lx, hz = z0 + t.lz;
+        const float hc = h_at(t.lx, t.lz);
+        if (hc < wl + 1.8f || in_home(hx, hz)) return false;
+        const float dx = h_at(t.lx + 3.0f, t.lz) - h_at(t.lx - 3.0f, t.lz), dz = h_at(t.lx, t.lz + 3.0f) - h_at(t.lx, t.lz - 3.0f);
+        const float inv = 1.0f / std::sqrt(dx * dx + dz * dz + 36.0f);
+        s = wild::Site{ hx, hz, climate(hc, t.lx, t.lz) - wl, 6.0f * inv, 0.0f, -dz * inv };
+        if (s.ny < 0.62f || s.alt > 140.0f) return false;
+        if (on_bruna && volcano::sample(hx, hz).weight > 0.02f) return false;
+        s.allowed = PL.woods(hx, hz);
+        if (s.allowed <= 0.0f) return false;
+        const float x = cx_of(t.lx, t.lz), z = cz_of(t.lx, t.lz);
+        s.cover = world_forest(x, z, hc, s.ny, wl);
+        return !(world_highway_distance(x, z) < margin || world_site_clearing(x, z) || world_track_works(x, z, margin - 9.0f));
+    };
+    const float wild_td = S.tree_density / 1.8f * area, wild_bd = S.bush_density / 1.8f * area;
+    if (!kNoWild)
+        for (int j = 0; j < wild::kTreeGrid; ++j)
+            for (int i = 0; i < wild::kTreeGrid; ++i) {
+                const wild::Try t = wild::try_at(key.x, key.z, i, j, false);
+                if (t.pick >= wild::kMaxTree * wild_td || (lite && t.rank >= kFarRank[0] * 2.34f)) continue;
+                wild::Site s;
+                if (!wild_site(t, 12.0f, s)) continue;
+                const wild::Plant p = wild::tree_at(s, t, wild_td);
+                if (p.kind < 0 || S.newer.model[p.kind] < 0) continue;
+                const int ai = S.newer.model[p.kind];
+                const float tall = S.arch_h[size_t(ai)] * p.scale;
+                Ranked r;
+                // (as the woods' trees: the tall ones last longest - a sapling is no more than a speck where they are let go)
+                r.rank = t.rank / std::clamp(tall / 11.0f, 0.25f, 1.8f);
+                if (lite && r.rank >= kFarRank[0]) continue;
+                const float x = cx_of(t.lx, t.lz), z = cz_of(t.lx, t.lz);
+                const float h = world_drawn_ground_height(x, z, wl, S.octaves);
+                if (h < wl + 2.0f) continue;
+                r.vi.pos_scale = glm::vec4(x, h - 0.05f - 0.25f * (1.0f - s.ny) * p.scale, z, p.scale);
+                r.vi.rot_arch_phase = glm::vec4(t.rot * 6.2831853f, float(ai), t.phase * 6.2831853f, 0.0f);
+                const float tr = 0.38f * p.scale * std::min(1.0f, S.arch_h[size_t(ai)] / 11.0f);
+                r.col = { glm::vec3(x - tr, h - 0.5f, z - tr), glm::vec3(x + tr, h + tall * 0.6f, z + tr), 1 };
+                lift_foot(r, ai, h, p.scale);
+                trees.push_back(r);
+            }
     std::sort(trees.begin(), trees.end(), [](const Ranked& a, const Ranked& b) { return a.rank < b.rank; });
     out->trees = uint32_t(trees.size());
     out->items.reserve(trees.size() + 64);
@@ -527,7 +577,25 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         glm::vec4& r = out->items[i].rot_arch_phase;
         r.y = veglod::encode_reach(veglod::decode_arch(r.y), veglod::tree_reach(i, out->trees, out->n_far));
     }
-    if (lite || (above_woods && hmin>=wl+volcano::woodland::treeline)) return out;
+    if (lite) return out;
+    if (!kNoWild)
+        for (int j = 0; j < wild::kBushGrid; ++j)
+            for (int i = 0; i < wild::kBushGrid; ++i) {
+                const wild::Try t = wild::try_at(key.x, key.z, i, j, true);
+                if (t.pick >= wild::kMaxBush * wild_bd) continue;
+                wild::Site s;
+                if (!wild_site(t, 11.0f, s)) continue;
+                const wild::Plant p = wild::bush_at(s, t, wild_bd);
+                if (p.kind < 0 || S.newer.model[p.kind] < 0) continue;
+                const float x = cx_of(t.lx, t.lz), z = cz_of(t.lx, t.lz);
+                const float h = world_drawn_ground_height(x, z, wl, S.octaves);
+                if (h < wl + 1.0f) continue;
+                VegInstance vi{};
+                vi.pos_scale = glm::vec4(x, h - 0.04f - 0.25f * (1.0f - s.ny) * p.scale, z, p.scale);
+                vi.rot_arch_phase = glm::vec4(t.rot * 6.2831853f, veglod::encode_reach(S.newer.model[p.kind], veglod::bush_reach(t.rank)), t.phase * 6.2831853f, 0.0f);
+                out->items.push_back(vi);
+            }
+    if (above_woods && (!on_bruna || hmin>=wl+volcano::woodland::treeline)) return out;
 
     // Bushes: undergrowth inside the woods and thickets along their edges.
     if (!S.bushes.empty()) {
@@ -560,7 +628,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 const float reach=veglod::encode_reach(ai,veglod::bush_reach(glm::fract(phase*5.37f+which)));
                 auto plant=[&](float a,float b,float scale,float angle,float wind,float up) {
                     if (in_home(x0+a,z0+b)) return false;
-                    if (on_bruna && volcano::touches_lava(x0+a,z0+b,4.f)) return false;
+                    if (on_bruna && (volcano::touches_lava(x0+a,z0+b,4.f) || volcano::in_giant(x0+a,z0+b,.8f))) return false;
                     const float px=cx_of(a,b), pz=cz_of(a,b);
                     if (world_highway_distance(px,pz)<11.f || world_site_clearing(px,pz) || world_track_works(px,pz,1.f)) return false;
                     if (globe::current().home && wc::stream_distance(glm::vec2(px, pz), wl) < 0.6f) return false;      // (nor in a stream or a river)
@@ -942,6 +1010,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             S.arch_h.push_back(A.height);
             S.arch_foot.push_back(A.foot);
             if (A.garden >= 0) continue;                                         // (garden plants: only in the buildings' planters - garden.h)
+            if (A.wild >= 0) { S.newer.model[A.wild] = int(a); continue; }
             if (A.species < 2 && !A.dead && !A.old) S.palette.add(A.lods[0].card_cell, int(a));
             if (A.dead && A.species < 2) {
                 auto& pool = S.snags[A.species];

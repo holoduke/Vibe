@@ -77,6 +77,12 @@ The `[water]` tests compile the same optical functions as the shader and check t
 
 On 2026-12-19 the median of the final four `w_terrain_water` GPU reports in 480-frame captures at 1280 × 720 went from 1.71 to 2.12 ms by the beach and 1.06 to 1.10 ms offshore. The beach camera was at (2063, 26.8, 2693) at 11:00 with 7.5 m/s wind. The offshore camera was at (2230, 24, 2728) at 08:00 with 11 m/s wind. These short captures include changing wave coverage and overlap with other GPU work.
 
+## More kinds of trees and bushes (2026-12-24)
+
+[wild_trees.h](../../src/engine/wild_trees.h) adds 16 northern trees (fir, spire spruce, wind-bent pine, juniper, holly, beech, rowan, aspen, alder, hawthorn, mountain birch, young ones) and 7 bushes, 0.5 to 30 m high. `in_wood` swaps about half of the closed woods' trees for them. A second planting grid of its own (`tree_at`, `bush_at`) puts copses, lone trees, understorey and dwarf trees up to 92 - 122 m over the water on the open land. The home tile (`world_props.cpp place_vegetation`) and the streamed cells (`veg_stream.cpp`) ask the same functions. The volcano keeps its own succession.
+
+Their leaves are cells 8 - 15 of the leaf atlas (now 4 x 4, `assets/foliage/leaf_atlas3.png`, made by `tools/foliage/make_leaf_atlas3.py`); an odd cell is evergreen. Cost over six views at 3440 x 1369: 0.1 ms on average. `VIBE_NO_WILD_TREES=1` leaves them out. Tests: `[wildtrees]`.
+
 ## Forest stands
 
 Until 2026-12-19 a tree was a conifer by one die against its height, so every wood was the same even mix of conifers and broadleaves at a given altitude. `engine/forest_stand.h` now gives the share of conifers at a spot. The streamed woods in `nature/veg_stream.cpp` and the home tile's planting in `world_props.cpp` both ask it.

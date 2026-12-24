@@ -15,11 +15,12 @@ struct PlayerMotion {
     glm::vec3 load{}, load_v{}; // lateral acceleration, push-off, braking
 
     void update(float speed, glm::vec2 acceleration, float standing, bool sprint,
-                bool ready, float dt) {
+                bool ready, float dt, float run_tuck=0.f) {
         if (dt<=0.f) return;
         // A little speed variation around 6 m/s should not keep starting
         // and undoing the sprint pose. Release quickly to free the hands.
-        const float target=sprint && ready ? standing*glm::smoothstep(4.35f,6.65f,speed) : 0.f;
+        const float target=sprint && ready ? standing*glm::smoothstep(4.35f,6.65f,speed) :
+            ready ? standing*run_tuck*glm::smoothstep(2.9f,3.8f,speed) : 0.f;      // (run_tuck: at a run the gun comes across the chest by this share)
         spring_to(tuck,tuck_v,target,target>tuck ? .105f : ready ? .080f : .042f,dt);
         if (tuck<0.f || tuck>1.f) {
             tuck=std::clamp(tuck,0.f,1.f);

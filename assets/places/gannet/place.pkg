@@ -1,6 +1,6 @@
 vibe-place 2
 id gannet
-version 6
+version 7
 places gannet.places
 box plot -128 -130 154 133 top 74
 stream far headland.mesh read 7100 free 7900
@@ -65,3 +65,31 @@ material agave -1 0.20 0.33 0.27 clean
 material olive -1 0.14 0.19 0.085 clean
 material bark 16 0.86 0.80 0.72 tile 0.9 clean
 material flame -1 1 0.45 0.10 glow 7 2.3 0.45
+material boardmark 24 1.32 1.30 1.25 tile 2.6 clean
+material plaster -1 0.80 0.78 0.73 own 0.040 0.038 0.034 clean
+material ceil -1 0.86 0.85 0.82 own 0.045 0.043 0.040 clean
+material sage -1 0.30 0.35 0.29 own 0.012 0.013 0.011 clean
+material charred 26 0.13 0.17 0.24 tile 1.6 clean
+material charred2 26 0.19 0.24 0.34 tile 1.5 clean
+material cedar 26 0.95 0.80 0.62 tile 1.7 own 0.020 0.013 0.007 clean
+material walnut 26 0.55 0.58 0.60 tile 1.5 clean
+material oakfloor 26 0.92 1.22 1.75 tile 1.7 own 0.012 0.010 0.007 clean
+material oakfloor2 26 0.82 1.08 1.52 tile 1.6 own 0.012 0.010 0.007 clean
+material tile 24 2.20 2.12 1.98 tile 2.4 own 0.020 0.019 0.018 clean
+material stonetile 24 1.25 1.26 1.24 tile 2.0 own 0.018 0.018 0.018 clean
+material carpet 29 0.34 0.37 0.40 tile 1.0 clean
+material rug2 29 1.05 0.94 0.76 tile 0.9 clean
+material charcoal 29 0.22 0.23 0.25 tile 0.7 clean
+material sagecloth 29 0.42 0.50 0.40 tile 0.7 clean
+material curtain 29 1.30 1.26 1.16 tile 0.8 clean
+material black -1 0.022 0.022 0.024 clean
+material kitchen -1 0.050 0.062 0.066 clean
+material porcelain -1 0.90 0.90 0.88 clean
+material clay -1 0.44 0.21 0.12 clean
+material sea -1 0.10 0.22 0.30 clean
+material leaf -1 0.055 0.13 0.045 clean
+material mirror -8 0.93 0.94 0.95
+material shade -1 1 0.88 0.66 glow 1.5 1.15 0.72 night lamp 0.18 3
+material screen -1 0.02 0.05 0.07 own 0.03 0.09 0.13 nolod
+material greige 29 1.22 1.12 0.96 tile 0.9 clean
+material stonetop 24 2.30 2.24 2.12 tile 1.1 own 0.015 0.015 0.014 clean

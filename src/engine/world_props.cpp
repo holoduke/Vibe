@@ -3,6 +3,8 @@
 #include "engine/road_rock.h"
 #include "engine/veg_paint.h"
 #include "engine/forest_stand.h"
+#include "engine/wild_trees.h"
+#include <atomic>
 
 #include "engine/road.h"
 #include "engine/terrain.h"
@@ -317,6 +319,39 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
             build_ez_tree(a.lods[l], o, kVegDetail[l], species == 0 ? 15.5f : 12.5f);
         finish(a); out.push_back(std::move(a));
     }
+    // The newer northern trees and bushes (wild_trees.h), in the order of their list.
+    for (int k = 0; k < wild::KindCount; ++k) {
+        const wild::Spec s = wild::spec(k);
+        VegArchetype a; a.species = wild::species(k); a.wild = k;
+        EzTreeOptions o;
+        if (a.species == 2) {
+            o = ez_preset_bush();
+            o.angle[1] = 60.0f * s.crown;
+            o.leaf_size = k == wild::Gorse || k == wild::JuniperMat ? 5.6f : k == wild::DwarfPine ? 4.6f : 5.0f;
+            o.leaf_count += k == wild::Gorse || k == wild::JuniperMat ? 2 : 0;
+            if (k == wild::RowanShoot) { o.length[0] = 13.0f; o.start[1] = 0.25f; }
+            else if (k == wild::JuniperMat || k == wild::DwarfPine) { o.length[0] = 2.0f; o.force_strength = 0.024f; }
+            else if (k == wild::Gorse) o.gnarliness[1] = 0.10f;
+        } else {
+            o.habit.kind = s.habit; o.habit.age = s.age; o.habit.crown_w = s.crown; o.habit.density = s.density;
+            o.habit.lean = s.lean; o.habit.lean_az = 1.7f * float(k);
+            o.habit.asym = 0.08f + 0.9f * s.lean; o.habit.asym_az = o.habit.lean_az;
+            o.habit.bare = 0.04f + 0.25f * s.age * s.age;
+            o.evergreen = a.species == 0;
+            // (a small tree's sprays are not a tall one's scaled down: they keep the size of real twigs)
+            o.leaf_size = (a.species == 0 ? 0.21f : 0.27f) + 0.030f * s.height;
+            if (s.leaf == wild::JuniperLeaf) o.leaf_size = 0.34f;
+            o.leaf_size_variance = 0.3f;
+            o.leaf_count = k == wild::HollyTree || a.species == 1 ? 6 : 3;
+            o.roots = s.roots;
+        }
+        o.seed = (uint32_t(seed) ^ 0x71D5C3u) + 7919u * uint32_t(k);
+        o.leaf_kind = float(s.leaf);
+        o.leaf_double = true;
+        o.forest_lod = true;
+        for (int l = 0; l < kVegLods; ++l) build_ez_tree(a.lods[l], o, kVegDetail[l], s.height);
+        finish(a); out.push_back(std::move(a));
+    }
     if (std::getenv("VIBE_LOG_VEG")) {      // triangles of every tree / bush type, per detail bucket
         for (size_t i = 0; i < out.size(); ++i) {
             const VegArchetype& a = out[i];
@@ -379,8 +414,10 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     std::vector<int> old_trees[2];                     // old-growth pines / broadleaf
     stand::Snags snags[2];
     stand::Palette palette;
+    wild::Models newer;
     for (size_t i = 0; i < arch.size(); ++i) {
         if (arch[i].garden >= 0) continue;               // (garden plants: only in the buildings' planters)
+        if (arch[i].wild >= 0) { newer.model[arch[i].wild] = int(i); continue; }      // (their own rule: wild_trees.h)
         if (arch[i].dead && arch[i].species < 2) {
             auto& pool = snags[arch[i].species];
             (arch[i].broken ? pool.broken : pool.bare) = int(i);
@@ -739,7 +776,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         tt_on = std::sscanf(e, "%f,%f", &tt_x, &tt_z) == 2;
         int k = 0;
         for (size_t i = 0; tt_on && i < arch.size(); ++i) {
-            if (arch[i].species > 1) continue;
+            if (arch[i].species > 1 && arch[i].wild < 0) continue;
             const float x = tt_x + 16.0f * float(k % 6), z = tt_z + 20.0f * float(k / 6);
             ++k;
             VegInstance vi{};
@@ -878,6 +915,8 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                             T.cover, h - P.water_level, T.sunny, which, T.size, scale);
                         ai = tree.model;
                         scale = tree.scale;
+                        const int kind = arch[size_t(ai)].dead ? -1 : wild::in_wood(x, z, pine, h - P.water_level, T.cover);
+                        if (kind >= 0 && newer.model[kind] >= 0) ai = newer.model[kind];
                     }
                     VegInstance vi{};
                     vi.pos_scale = glm::vec4(x, h - 0.05f, z, scale);
@@ -983,6 +1022,68 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         }
     }
     ph("river");
+    // The newer trees and bushes on their own grid: copses and lone trees in the open, young ones under the woods, dwarf ones up
+    // the hills (wild_trees.h - the streamed cells beyond the tile go by the same rule and the same dice).
+    static const bool kNoWild = std::getenv("VIBE_NO_WILD_TREES") != nullptr;
+    if (!kNoWild && !tt_on) {
+        int n_tree = 0, n_bush = 0;
+        const int c1 = int(std::ceil(ext / wild::kCell));
+        const float td = P.tree_density / 1.8f, bd = P.bush_density / 1.8f;      // (1.8: the settings' high step - the rule's own densities)
+        struct Found { VegInstance vi; wild::Plant p; float x, z, h; bool bush; };
+        std::vector<std::vector<Found>> part(place_nt);
+        const int side = 2 * c1;
+        auto judge_cell = [&](int cell, std::vector<Found>& to) {
+            const int cx = cell % side - c1, cz = cell / side - c1;
+            for (int pass = 0; pass < 2; ++pass) {
+                const bool bush = pass == 1;
+                const int n = bush ? wild::kBushGrid : wild::kTreeGrid;
+                const float dens = bush ? bd : td;
+                for (int j = 0; j < n; ++j)
+                    for (int i = 0; i < n; ++i) {
+                        const wild::Try t = wild::try_at(cx, cz, i, j, bush);
+                        if (t.pick >= (bush ? wild::kMaxBush : wild::kMaxTree) * dens) continue;
+                        const float x = float(cx) * wild::kCell + t.lx, z = float(cz) * wild::kCell + t.lz;
+                        if (std::abs(x) > ext || std::abs(z) > ext) continue;
+                        const float r = std::sqrt(x * x + z * z);
+                        if (r < P.castle_clear) continue;
+                        if (P.paint && P.paint->at(bush ? kPaintBushes : kPaintTrees, x, z)) continue;      // (painted ground: the preset alone decides)
+                        const float h = h_at(x, z);
+                        const float dx = h_at(x + 3.0f, z) - h_at(x - 3.0f, z), dz = h_at(x, z + 3.0f) - h_at(x, z - 3.0f);
+                        const float inv = 1.0f / std::sqrt(dx * dx + dz * dz + 36.0f);
+                        wild::Site s{ x, z, h - P.water_level, 6.0f * inv, forest(x, z), -dz * inv };
+                        // (the ring round the castle and the two flower meadows stay open: forest_exact's clearings)
+                        s.allowed = stand::smoothstep(95.0f, 150.0f, r) * PL.woods(x, z) *
+                                    (1.0f - std::min(1.0f, blob(x, z, 170.0f, 140.0f, 110.0f) * 1.4f)) * (1.0f - std::min(1.0f, blob(x, z, 40.0f, 330.0f, 120.0f) * 1.4f));
+                        const wild::Plant p = bush ? wild::bush_at(s, t, dens) : wild::tree_at(s, t, dens);
+                        if (p.kind < 0 || newer.model[p.kind] < 0) continue;
+                        if (!dry(x, z, bush ? 1.0f : 2.0f) || excluded(x, z) || road_d(x, z) < road_clear + (bush ? 1.5f : 4.5f) || in_rock(x, z, 0.35f)) continue;
+                        Found f{ {}, p, x, z, h, bush };
+                        f.vi.pos_scale = glm::vec4(x, h - 0.05f - 0.25f * (1.0f - s.ny) * p.scale, z, p.scale);
+                        f.vi.rot_arch_phase = glm::vec4(t.rot * 6.2831853f, float(newer.model[p.kind]), t.phase * 6.2831853f, 0.0f);
+                        to.push_back(f);
+                    }
+            }
+        };
+        std::vector<std::vector<Found>> cells(size_t(side) * size_t(side));
+        std::atomic<int> next{0};
+        on_all_cores(0, 8192 * int(place_nt), [&](int, int, int) {      // (one body per core; each takes cells until none is left)
+            for (int c; (c = next.fetch_add(1)) < side * side;) judge_cell(c, cells[size_t(c)]);
+        });
+        for (const auto& c : cells)
+            for (const Found& f : c) {
+                const VegArchetype& A = arch[size_t(newer.model[f.p.kind])];
+                if (!f.bush) {
+                    if (!try_mark(f.x, f.z, A.height * f.p.scale > 7.0f ? 2.4f : 1.2f)) continue;
+                    const float tr = 0.38f * f.p.scale * std::min(1.0f, A.height / 11.0f);
+                    cols.push_back({ glm::vec3(f.x - tr, f.h - 0.5f, f.z - tr), glm::vec3(f.x + tr, f.h + A.height * f.p.scale * 0.6f, f.z + tr), 1 });
+                    ++(A.species == 0 ? st.pines : st.broadleaf);
+                }
+                out.push_back(f.vi);
+                ++(f.bush ? n_bush : n_tree);
+            }
+        log::infof("[veg] %d wild trees and %d wild bushes on the home tile (wild_trees.h)", n_tree, n_bush);
+    }
+    ph("wild");
     // Painted areas are filled deliberately as well: the random attempts
     // above cover the whole map, so a small painted patch caught few or
     // none of them (painting a bush often planted nothing). Every painted

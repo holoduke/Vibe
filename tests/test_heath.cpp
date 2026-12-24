@@ -24,6 +24,8 @@ static float place_distance(glm::vec2 p) {
         std::vector<S> v; std::vector<std::filesystem::path> files{ VIBE_SOURCE_DIR "/assets/world/home.places" };
         for (const auto& e : std::filesystem::recursive_directory_iterator(VIBE_SOURCE_DIR "/assets/places")) if (e.path().extension() == ".places") files.push_back(e.path());
         for (const auto& f : files) {
+            // (the old shed stands in the heather on purpose: its own rectangle keeps the plants out, the stand round it stays)
+            if (f.filename() == "old_shed.places") continue;
             std::ifstream in(f); std::string line;
             while (std::getline(in, line)) {
                 S s{};

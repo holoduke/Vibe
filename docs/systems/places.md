@@ -20,6 +20,15 @@ From Lake Bruna in Location, follow the shore about 80 m east to the first roofe
 
 Rebuild the models and collision boxes with `blender -b --python tools/picnic/make_picnic.py`. Local +Z in the game points uphill to five steps. When moving a deck, update the plot transform and its clearing together. The [lake tests](../../tests/test_volcano.cpp) check dry ground, pile depth, tree and rock exclusion, and the bank at the foot of the stairs.
 
+## The old shed (2026-12-24)
+
+Owner: "on my saved location add a small wooden building, it's in the middle of nowhere. a shed. a bit old". It stands alone
+at (-2573, 987), on a hilltop west of the volcano, 10 m from where the owner had saved, with its half-open door toward that spot.
+One room of 4.2 x 3.2 m to walk into: grey boards with gaps and two missing, a roof of rusted iron with one sheet slipped
+and one lifted corner, a workbench with a vice, shelves, tools, a chest and a lantern. Outside are firewood, a chopping
+block with an axe, a rain barrel and a cart wheel. `blender -b --python tools/shed/make_shed.py` writes the model and its
+collision boxes. It rests on field stones, so the ground is not changed, and the heather round it stays (`tests/test_heath.cpp`).
+
 ## The lake road (2026-12-23)
 
 [lake.roads](../../assets/places/bruna_anglers/lake.roads) takes a dirt road 1.6 km from the first hairpin of the pass to the fishing club. A package's road may begin `from pass`: at a point of the volcano's route, without a junction record. After a change run `vibe_roadbake`, then `vibe_roadbake --check` and `--junctions --strict`.
@@ -238,7 +247,7 @@ the other sites, hikers and airport passengers. Both peers must agree on the fir
 the approach through the seabed. The channel stamp keeps the waterway clear between the piers.
 Run `blender -b -t 4 --python tools/gannet/make_gannet.py` from the repository root to regenerate
 the distant silhouette, the island, the close details and their shared collision file.
-The generator loads `tools/gannet/residence.py` for the villa, its furnishings and its perimeter.
+The generator loads `tools/gannet/house.py` for the house and its rooms, and `residence.py` for the court, walls and towers.
 Keep the quay, lighthouse and steps aligned with the terrain stamps when changing either file.
 
 ### Gannet Rock's boats
@@ -248,14 +257,22 @@ driven like Port Shoreside's three. Until 2026-12-23 a trawler and a launch lay 
 (`src/engine/gannet_boats.h`: buoyancy at eight points a boat, lines of twelve segments, decks one walks on) still
 carries Port Shoreside's yachts and its container ship. Run `--tests=gannet,boat` after changing either.
 
-### The house (2026-12-23)
+### The house (2026-12-24)
 
-Rebuilt after the owner's "rewrite the general's island, make it much nicer, the house, redesign it". `residence.py villa()`:
-two glass floors between concrete slabs, held by stone cores. The upper floor hangs over the court and over an open terrace with
-a fire. Above it are a glass pavilion and a helipad on its own stem. The salon can be entered from the court and from the
-back (`salon()`: fireplace, table, the General's desk; its lamps are `lightin`). The other windows are `rooms` (slot -7: the shader
-draws a furnished room; `lit_room` picks which are lit at night). The walls, towers, gate, pool and olive trees are new too.
-The guards' posts and routes, the stairs and the restricted area did not move.
+Started over after the owner's "the house of the general is not nice, make it different: modern materials, realistic interior and
+rooms". [`house.py`](../../tools/gannet/house.py): a ground floor of board-marked concrete and glass, a box of charred timber pushed
+out over its front, a roof terrace and the helipad on the roof. Rooms have a normal height (3.1 m), and every room seen
+through the glass is modelled and can be entered; no window uses the `rooms` shader except on the distant model.
+
+| floor | rooms |
+|---|---|
+| ground | hall with the oak stairs, living room, kitchen and dining table behind the two-sided fire, study with the library wall, briefing room |
+| upper | landing, bedroom, dressing room, bathroom, guest room, gym, roof terrace |
+
+- `house_shell()` (walls, floors, stairs, glass) is in the streams `far` and `main`; `house_rooms()` (furniture) is in `trim`.
+- `partition()` and `window()` take the openings and write the collision boxes with the walls.
+- `down()` is a room's lamp: a cone from the ceiling and a weak `wash` back up. An all-round lamp under a ceiling burns a white spot in it.
+- The perimeter, gate, towers and court are still `residence.py`. Guards' posts, routes and the restricted area did not move.
 
 ### Island geology
 
