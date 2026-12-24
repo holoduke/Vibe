@@ -1701,3 +1701,10 @@ window.
 - **`fabric sequin r g b`** (`people.glsl fabric_dye` 7): small discs that catch the eye's direction in turn; the colour is the glint's.
 - **Hair**: soft strand edges near the camera, half of a card's direction taken from the way the hair falls (no patchwork of highlights), a third less colour in the pigment (`people_hair_tone`), thinner brows, moustaches and beards.
 - **Skin**: less oil and a weaker sun highlight; by day skin, eyes and hair out of the sun take more of the place's light (`deferred_lighting.frag` "A FACE IN THE SHADE").
+
+## Bald from behind (2026-12-24)
+
+Mila, Yara, Marta and Magnus showed bare skin at the back of the head. A groom of two card groups was joined into one mesh though its two uv layers had
+different names, so one group's cards got a single uv: a corner of the tile with nothing in it. `make_mh_people.py join_groups` gives every
+group one layer of one name first. Mila, Yara, Marta and Magnus were cooked again (hair files only; the shapes did not move).
+**To check a cast**: count the hair triangles whose three corners share one uv; Zuri's braids are modelled and have one plain colour, so all of hers do.
