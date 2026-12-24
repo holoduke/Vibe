@@ -280,7 +280,7 @@ if PACK_ONLY:
 # ================================================================== who this is in the game
 GAME_PATH = OPT.get("--game") or f"{RAW}/game.json"
 GAME = json.load(open(GAME_PATH)) if os.path.exists(GAME_PATH) else {}
-MADE = {"made_" + os.path.basename(m["tile"]).split(".")[0]: m for m in GAME.get("made", [])}      # material name -> the made garment (the tile: <garment>[.<print>])
+MADE = {"made_" + (m.get("mat") or os.path.basename(m["tile"]).split(".")[0]): m for m in GAME.get("made", [])}      # material name -> the made garment (the tile: <garment>[.<print>])
 OUTFIT = OPT.get("--outfit")                   # (another outfit of this identity: only its body files - docs "Outfits")
 SEX = GAME.get("sex", "f" if WHO == "woman" else "m")
 PLACES = GAME.get("places", "civil")

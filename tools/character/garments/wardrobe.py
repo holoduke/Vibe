@@ -65,14 +65,14 @@ for w in W["wear"]:
     if step in ("cook", "all"):
         game = json.load(open(f"{raw}/game.json")) if os.path.exists(f"{raw}/game.json") else {}
         game.update({k: o[k] for k in ("keep", "under", "under_out", "under_in", "shoe_dye", "weight", "own_weight", "for", "at", "paint", "palette", "hardhat", "cap", "epaulettes", "belt", "sway") if k in o})
-        game["made"] = [dict({"blend": blend(g), "tile": f"{made}/{gname(g)}" + ("." + g["print"] if g.get("print") else ""), "kind": g.get("kind", "own")},
+        game["made"] = [dict({"blend": blend(g), "mat": gname(g), "tile": (f"{MADE}/{g['tile_of']}" if g.get("tile_of") else f"{made}/{gname(g)}") + ("." + g["print"] if g.get("print") else ""), "kind": g.get("kind", "own")},
                              **{k: g[k] for k in ("palette", "size") if k in g}) for g in o["garments"]]
         gp = f"{made}/{w['who']}.json"
         json.dump(game, open(gp, "w"), indent=1)
         print(f"[wardrobe] cook {w['who']} outfit {w['outfit']}", flush=True)
         bad += run([os.path.join(REPO, "tools", "character", "make_mh_people.py"), "--", raw, w["who"], OUT, "--no-pack", f"--tiles={TILES}", f"--game={gp}",
                     f"--outfit={w['outfit']}"], ("OUTFIT", "outfit ", "covered", "made garment")) != 0
-if step in ("cook", "all"):
+if step in ("cook", "all") and not os.environ.get("NO_PACK"):      # (NO_PACK=1: only the body files - an outfit on tiles the atlas has already)
     run([os.path.join(REPO, "tools", "character", "make_mh_people.py"), "--", "--pack", RAW, OUT, f"--tiles={TILES}"], ("pack",))
 print(f"[wardrobe] {step}: " + ("done" if not bad else f"{bad} step(s) FAILED"), flush=True)
 sys.exit(1 if bad else 0)

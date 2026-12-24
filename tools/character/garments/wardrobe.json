@@ -494,6 +494,15 @@
     "mi_body": 0.03
    }
   },
+  "cocktail": {
+   "about": "(2026-12-24) The club: the satin dress cut to above the knee, on the long one's tile.",
+   "shoe_dye": "0.030,0.028,0.028", "weight": 1,
+   "at": "bar",
+   "keep": ["_shs_", "shoes"],
+   "garments": [{"pattern": "evening_dress", "variant": "short", "tile_of": "evening/evening_dress", "kind": "top", "palette": "evening", "tint": "0.20,0.02,0.035"}],
+   "under": {"mi_body": ["made_", "_shs_", "shoes"]},
+   "under_out": {"mi_body": 0.03}
+  },
   "linen_f": {
    "about": "(2026-12-22) Resort wear: a camisole over wide linen trousers.",
    "shoe_dye": "0.260,0.150,0.080", "under_in": {"linen_shorts": 0.015}, "weight": 1,
@@ -1198,6 +1207,12 @@
    "raw": "c_zuri",
    "outfit": "evening"
   },
+  {"who": "vivian", "raw": "c_vivian", "outfit": "cocktail"},
+  {"who": "grace", "raw": "c_grace", "outfit": "cocktail"},
+  {"who": "ava", "raw": "c_ava", "outfit": "cocktail"},
+  {"who": "jelena", "raw": "c_jelena", "outfit": "cocktail"},
+  {"who": "celeste", "raw": "c_celeste", "outfit": "cocktail"},
+  {"who": "zuri", "raw": "c_zuri", "outfit": "cocktail"},
   {
    "who": "nina",
    "raw": "c_nina",

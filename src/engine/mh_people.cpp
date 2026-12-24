@@ -283,7 +283,7 @@ namespace vibe::mhp {
 
 namespace { const struct { const char* name; uint32_t bit; } kCtx[] = { { "beach", kCtxBeach }, { "bar", kCtxBar }, { "street", kCtxStreet },
                                                                       { "office", kCtxOffice }, { "tech", kCtxTech }, { "shop", kCtxShop },
-                                                                      { "gym", kCtxGym }, { "tennis", kCtxTennis }, { "house", kCtxHouse }, { "hotel", kCtxHotel } }; }
+                                                                      { "gym", kCtxGym }, { "tennis", kCtxTennis }, { "house", kCtxHouse }, { "hotel", kCtxHotel }, { "club", kCtxClub } }; }
 
 uint32_t ctx_bit(std::string_view word) {
     for (const auto& c : kCtx) if (word == c.name) return c.bit;
@@ -364,6 +364,7 @@ void parse_wear(std::string_view text, std::span<const std::string> names, std::
                 else if (name == "oxford") r.fabric = Fabric::Oxford;
                 else if (name == "alpine") r.fabric = Fabric::Alpine;
                 else if (name == "blossom") r.fabric = Fabric::Blossom;
+                else if (name == "sequin") r.fabric = Fabric::Sequin;
                 else { bad = true; break; }
                 r.accent = glm::clamp(r.accent, glm::vec3(0.f), glm::vec3(1.f));
             } else if (f == "bands") {

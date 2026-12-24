@@ -4,7 +4,7 @@
 # fabric adds a second dye to the top's tint mask. breton and alpine match across the chest.
 # check, flannel, oxford and blossom follow the panels in the garment's own UVs.
 # context: beach (the beach by day)  bar (the beach bar's evening guests)  street (civilians anywhere else: the service
-# station, the shopping centre, Shoreside, visitors)  office  hotel (its guests)  tech (technicians and ground crews)  shop (the shops' staff).
+# station, the shopping centre, Shoreside, visitors)  office  hotel (its guests)  club (the party centre's)  tech (technicians and ground crews)  shop (the shops' staff).
 # A context with rows is ruled by them alone: somebody seen there is one of its rows, by a hash of the person and the weights,
 # of his sex (of the other when the context has none of it). own = the outfit the identity was made in; a colour (linear)
 # replaces the outfit's own colour lists; bands = the reflective tape (worker: and the third colour is the hard hat's).
@@ -301,3 +301,38 @@ wear house jurgen pilot 2 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015 third 0
 wear house victor pilot 2 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015 third 0.03 0.03 0.034
 wear house grace pilot 1.5 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015 third 0.03 0.03 0.034
 wear house harper_off shirt 1.5 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015
+
+# ---- the party centre: its club, its restaurant and the queue at the door (2026-12-24). Dressed to go out: cocktail dresses,
+# satin, sequins (fabric sequin: the glint's colour), dark fitted shirts, a jacket - no office wear, nothing from the beach.
+wear club vivian cocktail 1.4 top 0.022 0.022 0.024
+wear club vivian cocktail 1.0 top 0.20 0.012 0.025
+wear club vivian cocktail 0.9 top 0.30 0.21 0.10 fabric sequin 1.0 0.82 0.50
+wear club grace cocktail 1.0 top 0.015 0.10 0.07
+wear club grace evening 0.6 top 0.022 0.022 0.024
+wear club ava cocktail 1.3 top 0.30 0.02 0.03
+wear club ava cocktail 1.0 top 0.022 0.022 0.024 fabric sequin 0.75 0.78 0.85
+wear club ava cocktail 0.8 top 0.52 0.43 0.30
+wear club jelena cocktail 1.3 top 0.022 0.022 0.024
+wear club jelena cocktail 1.0 top 0.34 0.35 0.38 fabric sequin 1.0 1.0 1.0
+wear club jelena evening 0.5 top 0.20 0.02 0.035
+wear club ilse evening 0.9 top 0.02 0.04 0.16
+wear club celeste cocktail 1.3 top 0.45 0.09 0.17
+wear club celeste cocktail 1.0 top 0.02 0.05 0.20 fabric sequin 0.45 0.65 1.0
+wear club celeste cocktail 0.8 top 0.62 0.60 0.55
+wear club zuri cocktail 1.3 top 0.55 0.30 0.05
+wear club zuri cocktail 1.0 top 0.62 0.60 0.55
+wear club zuri cocktail 1.0 top 0.26 0.06 0.03 fabric sequin 1.0 0.60 0.32
+wear club yara linen_f 1.0 top 0.022 0.022 0.024 bottom 0.022 0.022 0.026
+wear club marta linen_f 0.9 top 0.20 0.012 0.025 bottom 0.022 0.022 0.026
+wear club nina linen_f 0.8 top 0.62 0.60 0.55 bottom 0.022 0.022 0.026
+wear club mateo shirt 1.6 top 0.018 0.018 0.021 bottom 0.018 0.019 0.024
+wear club mateo shirt 0.9 top 0.70 0.70 0.68 bottom 0.018 0.019 0.024
+wear club dario shirt 1.5 top 0.70 0.70 0.68 bottom 0.018 0.019 0.024
+wear club dario shirt 1.0 top 0.13 0.012 0.022 bottom 0.018 0.019 0.024
+wear club lukas shirt 1.5 top 0.018 0.018 0.021 bottom 0.018 0.019 0.024
+wear club lukas shirt_rolled 0.9 top 0.02 0.035 0.10 bottom 0.018 0.019 0.024
+wear club finn shirt 1.2 top 0.02 0.035 0.10 bottom 0.018 0.019 0.024
+wear club magnus shirt 1.2 top 0.018 0.018 0.021 bottom 0.05 0.055 0.07
+wear club ruben shirt 1.2 top 0.015 0.07 0.055 bottom 0.018 0.019 0.024
+wear club henrik shirt_rolled 0.9 top 0.70 0.70 0.68 bottom 0.018 0.019 0.024
+wear club dominic own 1.4

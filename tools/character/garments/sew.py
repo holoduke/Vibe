@@ -505,6 +505,7 @@ def main():
         pat["seams"] = [s_ for s_ in pat["seams"] if s_[0].split(".")[0] not in gone and s_[1].split(".")[0] not in gone]
     # VARIANTS ("variants": {"<name>": {"vars": {"<var>": "<expression>"}, <any other key of the pattern>: ...}}, --variant <name>):
     # the same pattern cut another way - a long sleeve, a shorter hem. The garment is then <pattern>_<variant>.
+    base_pat = json.loads(json.dumps(pat))
     if opt.get("--variant"):
         var = pat["variants"][opt["--variant"]]
         vv = dict(var.get("vars", {}))
@@ -515,7 +516,14 @@ def main():
     import prints
     refp_all, refns = draft(pat, REF)
     refp = [p_ for p_ in refp_all if not p_.j.get("uv_of")]      # (a panel that takes its uv from another - a button - has no cell of its own)
-    cells, tile_cm = layout(refp)
+    # ("tile_of_base": a variant laid out on its base pattern's tile, panel for panel - the wardrobe atlas gets no new tile.
+    #  wardrobe.json names that tile with "tile_of")
+    tile_pat, tile_p, tile_ns = pat, refp, refns
+    if pat.get("tile_of_base"):
+        tile_pat = base_pat
+        tile_all, tile_ns = draft(base_pat, REF)
+        tile_p = [p_ for p_ in tile_all if not p_.j.get("uv_of")]
+    cells, tile_cm = layout(tile_p)
     if "--lint" in flags:
         log(f"pattern {name} at the reference body: tile {tile_cm:.0f} cm wide ({1024 / tile_cm:.1f} texels a cm)")
         w = lint(dict(pat, seams=refns["_seams"]), {p.name: p for p in refp})
@@ -539,7 +547,7 @@ def main():
         tp = os.path.join(out, name + ("." + pn if pn else ""))
         if os.path.exists(tp + "_c.png") and os.path.getmtime(tp + "_c.png") > newest and not os.environ.get("SEW_TILES"):
             continue
-        c, n = prints.make_tile(dict(pat, print=pr, kind=pr.get("as", pat.get("kind", "own"))), refp, refns, cells, tile_cm)
+        c, n = prints.make_tile(dict(tile_pat, print=pr, kind=pr.get("as", pat.get("kind", "own"))), tile_p, tile_ns, cells, tile_cm)
         png_write(tp + "_c.png", c)
         png_write(tp + "_n.png", n)
     first_tile = os.path.join(out, name + ("" if "print" in pat else "." + next(iter(pat["prints"]))) + "_c.png")

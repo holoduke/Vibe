@@ -15,6 +15,7 @@ struct PlayerBowl { bool on = false, throws = false; float t = 0.0f; };      // 
 PlayerBowl party_player_bowl();                          // player_body.cpp, tps.cpp
 uint8_t party_dance_net();                               // the same for the network (PlayerState::dance: 0 none, 1 + which) ...
 PlayerDance party_dance_of(uint8_t dance, uint32_t who); // ... and what another player who sent that does, on the beat heard here: net/multiplayer.cpp
+bool party_dressed(int id);                              // is view `id` one of its guests who dressed up (club, restaurant, the queue): npc_world.cpp, wear.txt "club"
 bool party_indoors();                                    // the eye is inside the building, on any floor: sound_env.cpp
 bool party_sealed();                                     // the eye is in the cellar where no window, door or stair shows the outside: what grows, the sea and the clouds are not drawn (nature/vegetation.cpp, water/water_grid.cpp, render/atmosphere.cpp)
 bool party_crowd();                                      // the eye is among a crowd there: npc_world.cpp shows more bodies

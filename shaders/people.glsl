@@ -782,6 +782,24 @@ vec3 fabric_dye(int style, vec3 base, vec3 accent, vec2 cloth, vec2 fw) {
         dye = mix(dye, vec3(.73,.38,.08), 1.0 - smoothstep(.059-aa,.059+aa,r));
         return mix(dye, mix(base,accent,.13), smoothstep(.18,.65,px));
     }
+    if (style == 7) {
+        // Sequins (2026-12-24): small discs in staggered rows, each tilted its own way, so a few catch the eye's direction at a
+        // time and others do as the wearer or the camera moves. Far off their mean: the dye with a lift of the accent.
+        vec2 st = cloth * 230.0;
+        float px = max(fw.x, fw.y) * 230.0;
+        float near_by = 1.0 - smoothstep(.35, 1.0, px);
+        st.x += .5 * mod(floor(st.y), 2.0);
+        vec2 cell = floor(st);
+        float h1 = people_hash(cell), h2 = people_hash(cell + 37.0);
+        vec3 eye = normalize(scene.camera_pos.xyz - vWorldPos);
+        float turn = fract(h1 + dot(eye, vec3(2.3, 3.1, 1.7) * (.6 + h2)) + dot(g_people_rest - vWorldPos, vec3(.9, .7, .8)));
+        float glint = smoothstep(.86, 1.0, turn);
+        float disc = 1.0 - smoothstep(.36, .52, length(fract(st) - .5));
+        vec3 dye = mix(base * .45, base * (.75 + .6 * h2), disc);
+        dye = mix(dye, accent, glint * disc);
+        g_people_rough = mix(.42, mix(.55, .24, disc), near_by);
+        return mix(mix(base, accent, .10), dye, near_by);
+    }
     // Gingham or brushed plaid, with a pair of narrow overcheck threads.
     float rep = style == 2 ? 42.0 : 14.0;
     vec2 st = cloth * rep, px = fw * rep;
@@ -820,9 +838,9 @@ vec3 living_skin(vec3 skin, vec3 p, float face, float pixel) {
     skin *= 1.0 + keep * k * (vec3(0.07, -0.08, -0.07) * mott);
     skin *= 1.0 + k * (vec3(0.05, -0.07, -0.05) * flush + vec3(-0.10, -0.09, -0.03) * cool);
     // (the tone a little toward grey: in the shade, where only the sky lights it, the pictures' orange came out brick red)
-    skin = mix(vec3(dot(skin, vec3(0.2126, 0.7152, 0.0722))), skin, 0.82);
+    skin = mix(vec3(dot(skin, vec3(0.2126, 0.7152, 0.0722))), skin, 0.74);
     // (oil: smoother where it lies; between, the pores break the sheen)
-    g_people_rough = clamp(g_people_rough - 0.09 * oil + 0.07 * keep * (people_vnoise(a * 420.0) - 0.5), 0.28, 0.88);
+    g_people_rough = clamp(g_people_rough + 0.05 - 0.05 * oil + 0.07 * keep * (people_vnoise(a * 420.0) - 0.5), 0.36, 0.88);      // (2026-12-24: 0.28 and 0.09 of oil read as sweat on every forehead and nose)
     return skin;
 }
 // Pigment sits in the head UVs so it follows the smile. Use the canonical
@@ -880,6 +898,12 @@ vec3 football_sock(vec3 team,vec3 trim) {
     return mix(team,trim,band)*.86;
 }
 
+// The groom's colour comes from its pigment alone: next to no blue, so brown hair lit by the sun was brass (2026-12-24). The hue
+// of a head of hair: the same lightness, a third less colour.
+vec3 people_hair_tone(vec3 c) {
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return mix(vec3(1.06, 0.99, 0.92) * l, c, 0.66);
+}
 vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, vec3 pgv, vec3 pTu, vec3 pTv, vec2 pdu1, vec2 pdu2, vec3 p) {
     int  part = region - 16;
     vec4 L0 = people_rows[base + kPeopleLookRow + 0], L1 = people_rows[base + kPeopleLookRow + 1], L2 = people_rows[base + kPeopleLookRow + 2],
@@ -1008,10 +1032,13 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // smaller mips. Brows and lashes keep their separate coverage.
         float coverage = c.a * (1.0 + 0.25 * lod);
         if (part == 4) {
-            coverage *= 1.13 + 0.25 * smoothstep(0.0,3.0,lod);
+            coverage *= 1.0 + 0.38 * smoothstep(0.0,3.0,lod);
             k = mix(k,0.5,smoothstep(1.0,4.0,lod)*0.58);
         }
-        if (clamp(coverage,0.0,1.0) * (part == 5 ? 0.75 : 1.0) < mix(0.25, 0.75, k)) discard;
+        // (2026-12-24, the owner: "make the models super nice": close by the strands' soft edges are kept - with a narrow band of
+        //  thresholds a lock was a slab cut out with scissors, a brow a black bar. Far off the band is the old one: calm.)
+        float soft = 0.15 * (1.0 - smoothstep(0.5, 2.5, lod));
+        if (clamp(coverage,0.0,1.0) * (part == 5 ? 0.62 : 1.0) < mix(0.25 - soft, 0.75 + soft, k)) discard;
         if (part == 4) {
             g_people_mat = 9;
             g_people_rough = kPeopleHairRough;
@@ -1025,8 +1052,16 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             if (dot(d, d) < 0.04) d = vec2(0.0, 1.0);
             vec3 T = d.x * pTu + d.y * pTv;
             T -= N * dot(T, N);
-            g_people_T = dot(T, T) > 1e-12 ? normalize(T) : vec3(0.0, -1.0, 0.0);
-            return c.r * 2.0 * L1.rgb * inside;
+            T = dot(T, T) > 1e-12 ? normalize(T) : vec3(0.0, -1.0, 0.0);
+            // (2026-12-24: each card caught the light by its own direction alone - short and curly hair was a patchwork of orange
+            //  and grey. Half of it is the way the hair falls down the head there: neighbours shine together.)
+            vec3 fall = vec3(0.0, -1.0, 0.0) + N * N.y;
+            if (dot(fall, fall) > 0.02) {
+                fall = normalize(fall);
+                T = normalize(T * (dot(T, fall) < 0.0 ? -1.0 : 1.0) + 0.8 * fall * smoothstep(0.02, 0.25, 1.0 - N.y * N.y));
+            }
+            g_people_T = T;
+            return c.r * 2.0 * people_hair_tone(L1.rgb) * inside;
         }
         g_people_mat = kPeoplePlain;      // (brow and lash cards: a person's pixel, lit plain - people_gbuf.glsl)
         g_people_rough = 0.65;
@@ -1035,7 +1070,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  the hair AS SEEN and still the hair's hue: dark hair's colour x 1.9, going to x 0.85 for fair hair (red 0.3 up) -
         //  brown 0.076 -> 0.14 (was 0.046), black 0.012 -> 0.023, blond 0.35 -> 0.30. And three quarters of the cards'
         //  coverage: single hairs over the shade painted under them, not a dotted bar. The lashes stay deep.)
-        if (part == 5) return L1.rgb * mix(1.9, 0.85, smoothstep(0.03, 0.30, L1.r)) + vec3(0.004);
+        if (part == 5) return people_hair_tone(L1.rgb) * mix(1.9, 0.85, smoothstep(0.03, 0.30, L1.r)) + vec3(0.004);
         return L1.rgb * 0.30 + vec3(0.006);
     }
     if (part == 6) {                           // the eyes: the MetaHuman's own iris and white, wet

@@ -249,6 +249,13 @@ PlayerDance party_dance_of(uint8_t dance, uint32_t who) {
     const int m = kDanceOrder[dance - 1]; return { party::kMoves[m].clip, party::move_share(m, who, S().beats) };
 }
 PlayerDance party_player_dance() { return party_dance_of(party_dance_net(), 7u); }
+// (2026-12-24: who came to go out - the club, the restaurant, the queue at the door; not those who work there)
+bool party_dressed(int id) {
+    const Centre& P = S(); const int i = id - hotel_cast::party;
+    if (i < 0 || i >= int(P.rig.cast.size()) || i >= hotel_cast::partySize) return false;
+    const party::Cast& c = P.rig.cast[size_t(i)];
+    return (!party::staff(c.role) || c.role == Role::Dj) && c.role != Role::Bouncer && (c.zone == Zone::Club || c.zone == Zone::Top || c.role == Role::Queue);
+}
 bool party_indoors() { const Centre& P = S(); return P.there && P.indoors; }
 // (east of x 21.5 is the foot of the stair up to the street doors: from there the outside may show)
 bool party_sealed() { static const bool no = std::getenv("VIBE_NO_CELLAR_SKIP") != nullptr; const Centre& P = S(); return !no && P.there && P.eye == Zone::Club && P.eyep.y - P.at.y < -1.5f && P.eyep.x - P.at.x < 21.5f; }      // VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare)
@@ -293,13 +300,8 @@ void VulkanEngine::party_people_views(std::vector<npc::View>& views, float dt) {
         const bool seen = P.eye == Zone::Club ? c.zone == Zone::Club
                         : c.zone != Zone::Club && !(P.indoors && P.eye == Zone::Top && c.zone == Zone::Hall) && !(P.indoors && P.eye == Zone::Hall && c.zone == Zone::Top && c.at.x > -11.0f);
         v.hidden = !seen || !party::there(c, i, P.hours);
-        const int civil = 0x20 | int(w & 15u), dressy = w % 3u == 0 ? civil : w % 3u == 1 ? 0x78 | int(w & 7u) : 0x40 | int(w & 7u);      // (daily clothes; the bar's evening wardrobe; office wear)
-        v.look = uint8_t(c.zone == Zone::Club || c.zone == Zone::Top || c.role == Role::Queue ? dressy : civil);
+        v.look = uint8_t(0x20 | int(w & 15u));      // (who dressed up - party_dressed - wears the "club" rows of wear.txt; until 2026-12-24 a third of them came in office wear and a third as they walk the street)
         if (party::staff(c.role) && c.role != Role::Dj) v.look = uint8_t((c.zone == Zone::Hall ? 0xC8 : 0xC0) | int(w & 7u));      // (the hall: the shops' staff outfit; club and restaurant: black, npc.h is_house_staff)
-        if (c.zone == Zone::Club && c.a >= party::kHouseGuest) {      // (behind the DJ, dressed for it: an evening dress, or a shirt and jacket)
-            const int l = 0x78 | int(w & 7u); const bool dress = people_look((uint32_t(v.id) << 8 | uint32_t(l)) + 1u, uint8_t(l >> 4 & 7)).female;
-            v.look = uint8_t(dress ? l : 0x40 | int(w & 15u));
-        }
         if (c.role == Role::Bouncer) {      // two different broad men: the first of the eight looks who is one, and is not the other
             static int who[2] = { -1, -1 }, face[2] = { -2, -2 }; const int s = c.a ? 1 : 0;
             for (int k = 0; k < 8 && who[s] < 0; ++k) {
@@ -321,9 +323,9 @@ void VulkanEngine::party_people_views(std::vector<npc::View>& views, float dt) {
         case Role::Cue: v.style = kCue; break;
         case Role::Dj: {      // (a young man of the cast: the first look that is one)
             static int look = -1;
-            for (int k = 0; k < 48 && look < 0; ++k) {
-                const int l = (k < 16 ? 0x20 : k < 32 ? 0x40 : 0x70) | (k & (k < 32 ? 15 : 15)); const PersonLook L = people_look((uint32_t(v.id) << 8 | uint32_t(l)) + 1u, uint8_t((l >> 4) & 7));
-                if (!L.female && (L.mh == 2 || L.mh == 4 || L.mh == 20 || L.mh == 17 || L.mh == 7)) look = l;
+            for (int k = 0; k < 32 && look < 0; ++k) {      // (2026-12-24: in the club's clothes as well - a dark shirt; he stood there in shorts and slippers)
+                const PersonLook L = people_look((uint32_t(v.id) << 8 | uint32_t(0x20 | (k & 15) | (k >> 4 & 1) << 7)) + 1u, uint8_t(npc::Dress::Civilian) | kDressClub);
+                if (!L.female && (L.mh == 2 || L.mh == 42 || L.mh == 43 || L.mh == 47)) look = 0x20 | (k & 15) | (k >> 4 & 1) << 7;
             }
             if (look >= 0) v.look = uint8_t(look);
             v.style = kDj; break; }

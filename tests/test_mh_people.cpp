@@ -443,7 +443,7 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     mhp::Wardrobe w;
     mhp::parse_wear(wear_txt, names, cast, ok, w);
     for (const std::string& f : w.faults) FAIL_CHECK("wear.txt " << f);
-    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis | mhp::kCtxHouse | mhp::kCtxHotel));
+    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis | mhp::kCtxHouse | mhp::kCtxHotel | mhp::kCtxClub));
     bool street[mhp::kMaxIds]{};
     bool sports_checked[mhp::kMaxIds]{};
     uint32_t fabrics = 0;
@@ -478,9 +478,9 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
         CHECK(r.ctx != mhp::kCtxTech);
     }
     CHECK(std::count(std::begin(street), std::end(street), true) >= 28);
-    CHECK((fabrics & 0x7eu) == 0x7eu); // all six fabrics
+    CHECK((fabrics & 0xfeu) == 0xfeu); // all seven fabrics
     // every context has somebody of both sexes
-    for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis, mhp::kCtxHouse, mhp::kCtxHotel }) {
+    for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis, mhp::kCtxHouse, mhp::kCtxHotel, mhp::kCtxClub }) {
         int n[2] = {};
         for (const mhp::Wear& r : w.rows) if (r.ctx == c) ++n[cast[size_t(r.id)].female ? 1 : 0];
         INFO(mhp::ctx_name(c));
@@ -492,8 +492,8 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
         INFO(names[size_t(r.id)] << " " << o.name);
         if (o.at == mhp::kAtDay) CHECK(r.ctx == mhp::kCtxBeach);          // (a bikini only on the beach by day)
         if (o.at == mhp::kAtBar) {
-            const bool linen = o.name.rfind("linen", 0) == 0, dressy = linen || o.name == "evening";
-            CHECK((r.ctx == mhp::kCtxBar || (dressy && r.ctx == mhp::kCtxHotel) || (linen && r.ctx == mhp::kCtxStreet)));
+            const bool linen = o.name.rfind("linen", 0) == 0, dressy = linen || o.name == "evening" || o.name == "cocktail";
+            CHECK((r.ctx == mhp::kCtxBar || (dressy && (r.ctx == mhp::kCtxHotel || r.ctx == mhp::kCtxClub)) || (linen && r.ctx == mhp::kCtxStreet)));
         }
         // (a job's uniform: the worker's, as a technician's work clothes - and the pilot's on a night place's staff, dyed over in all three colours)
         if (o.places) { const bool dyed = r.ctx == mhp::kCtxHouse && o.name == "pilot" && r.has_tint[0] && r.has_tint[1] && r.has_tint[2]; CHECK((r.ctx == mhp::kCtxTech || dyed)); }

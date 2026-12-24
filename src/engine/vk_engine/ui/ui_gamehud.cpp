@@ -317,7 +317,7 @@ void VulkanEngine::draw_game_hud() {
                             glm::dot(head - eye, player_.forward()) <= 0.f || !talk_offered()) return false;
                     }
                     context.female = people_look(body->person, body->dress).female;
-                    context.street = (body->dress & kDressStreet) != 0;
+                    context.street = (body->dress & kDressStreet) != 0 && !dress_is_club(body->dress);
                     if (v.pose == npc::Pose::Stand && npc_ && v.style < 5) {
                         glm::vec3 kerb;
                         float yaw;

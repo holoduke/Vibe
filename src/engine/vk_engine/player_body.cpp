@@ -2342,6 +2342,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
         // no rows for is as before (the place's identities above, the outfits' weights below).
         const uint32_t ctx = sport ? (court ? mhp::kCtxTennis : mhp::kCtxGym)
                            : dress_is_hotel(dress) && (g_mh_wear.ruled & mhp::kCtxHotel) ? mhp::kCtxHotel
+                           : dress_is_club(dress) && (g_mh_wear.ruled & mhp::kCtxClub) ? mhp::kCtxClub
                            : d == npc::Dress::Beach ? (staff ? 0u : (lk & 0x08u) ? mhp::kCtxBar : mhp::kCtxBeach)
                            : d == npc::Dress::Office ? (npc::is_shop_staff(uint8_t(lk)) ? mhp::kCtxShop : npc::is_house_staff(uint8_t(lk)) ? mhp::kCtxHouse : mhp::kCtxOffice)
                            : d == npc::Dress::Technician ? mhp::kCtxTech : d == npc::Dress::Civilian ? mhp::kCtxStreet : 0u;

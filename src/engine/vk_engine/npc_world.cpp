@@ -2121,6 +2121,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (v.kind==npc::Kind::Person && npc::football::playing(v.style))
                     a.dress=kDressPitch|(v.seat&3);
                 if (v.kind==npc::Kind::Person && hotel_cast::guest(v.id)) a.dress |= kDressHotel;
+                if (v.kind==npc::Kind::Person && party_dressed(v.id)) a.dress |= kDressClub;
                 if (scene_active && v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.look == 71)
                     a.dress |= kDressGeneral;
                 if (scene_active && v.id >= npc::kMaxViews && v.escort_time >= 0.f)

@@ -59,6 +59,9 @@ constexpr uint8_t kDressPitch = kDressSport | kDressCourt | kDressStreet;
 // The court flag without the sport flag: a guest of the hotel (wear.txt "hotel"). Set by npc_world.cpp from hotel_cast.h.
 constexpr uint8_t kDressHotel = kDressCourt;
 inline bool dress_is_hotel(uint8_t dress) { return (dress & 0xF8u) == kDressHotel; }
+// Court and street without sport: a guest of the party centre's club (wear.txt "club"). Set by npc_world.cpp from party_dressed().
+constexpr uint8_t kDressClub = kDressCourt | kDressStreet;
+inline bool dress_is_club(uint8_t dress) { return (dress & 0xF8u) == kDressClub; }
 PersonLook people_look(uint32_t person, uint8_t dress);
 
 // outfits: the soldier's kit, fatigues, tee, civil, work, jacket; the women's blouse (and skirt), jeans; shorts on builds 1-6
