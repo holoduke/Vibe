@@ -1,6 +1,7 @@
 #include "anim/character_animator.h"
 #include "anim/hand_wear.h"
 #include "anim/live_hands.h"
+#include "anim/hand_sense.h"
 #include "game/break_action.h"
 #include "anim/aim_grid.h"
 #include "anim/arm_swivel.h"
@@ -1151,11 +1152,33 @@ void CharacterAnimator::free_hand_at(const CharacterAnimationInput& in, int side
     free_at_[side] = at; free_t_[side] = time_;
     const float drag = free_drag_[side], pace = glm::length(glm::vec2(in.velocity.x, in.velocity.z)), going = std::clamp(std::max(pace, in.action_in_place && !in.free_hands ? 1.0f : 0.0f), 0.0f, 1.0f);
     HandPose p = in.free_hands ? in.free_hand[side] : idle_hand(in.variation, side, time_, in.dying > 0.0f ? 0.0f : 1.0f - going);
+    // (what it lies on, and the words: anim/hand_sense.h)
+    float say_flex = 0.0f, say_aside = 0.0f; glm::vec3 lies(0.0f);
+    static const bool kOldHands = std::getenv("VIBE_OLD_HANDS") != nullptr;      // VIBE_OLD_HANDS=1: free hands that do not know where they are, and no habits of both hands (to compare)
+    if (!in.free_hands && !kOldHands && in.lod < 2 && in.dying <= 0.0f && pace < 2.2f) {
+        const Rig& rig = set_.runtime->rig();
+        const int jt[2][4] = { { rig[Role::LeftHand], rig[Role::LeftForeArm], rig[Role::LeftArm], 0 }, { rig[Role::RightHand], rig[Role::RightForeArm], rig[Role::RightArm], 0 } }, mid[3] = { rig[Role::Hips], rig[Role::Spine2], rig[Role::Head] };
+        if (jt[0][0] >= 0 && jt[0][1] >= 0 && jt[0][2] >= 0 && jt[1][0] >= 0 && jt[1][1] >= 0 && jt[1][2] >= 0 && mid[0] >= 0 && mid[1] >= 0 && mid[2] >= 0) {
+            const auto pos = [&](int j) { return glm::vec3(model_[size_t(j)][3]); };
+            sense::Body b; b.hips = pos(mid[0]); b.chest = pos(mid[1]); b.head = pos(mid[2]); b.seated = in.action_warp_full;
+            for (int s = 0; s < 2; ++s) {
+                const AnimationSet::Hand& Hs = set_.hand[s]; b.wrist[s] = pos(jt[s][0]); b.elbow[s] = pos(jt[s][1]); b.shoulder[s] = pos(jt[s][2]);
+                b.hand[s] = b.wrist[s] + glm::mat3(model_[size_t(jt[s][0])]) * (0.080f * Hs.a0 + 0.020f * Hs.n0);
+            }
+            free_say_[side] += (in.hands_say - free_say_[side]) * (1.0f - std::exp(-dt * 0.69314718f / 0.22f));
+            const sense::Where w = sense::where(b, side); const sense::Said s = sense::hand(b, w, in.variation, side, time_, free_say_[side], p);
+            p = s.pose; say_flex = s.flex; say_aside = s.aside; lies = w.to * (1.0f - w.w[sense::kChin]);
+        }
+    }
     // (running: the hands close, loosely)
     if (!in.free_hands && pace > 2.2f) p = mix(p, mix(shapes::kShape[shapes::kHalf], shapes::kShape[shapes::kFist], 0.30f), std::clamp((pace - 2.2f) / 1.8f, 0.0f, 0.9f));
     for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) p.curl[f][j] = std::clamp(p.curl[f][j] + drag * (j == 1 ? 0.8f : 0.5f), -0.10f, 1.6f);
     wear_hand(side, p, 1.0f);
-    const float flex = (in.free_hands ? in.free_flex[side] : 0.0f) + 0.7f * drag, aside = in.free_hands ? in.free_aside[side] : 0.0f;
+    if (const float l = glm::length(lies); l > 1e-3f) {      // (the palm toward what it lies on: some of the way, never against the wrist)
+        const glm::mat3 R(model_[size_t(hd)]); const glm::vec3 n = glm::normalize(R * H.n0), to = lies / l, ax = glm::cross(n, to); const float sn = glm::length(ax), ang = std::atan2(sn, glm::dot(n, to));
+        if (sn > 1e-3f) { const float by = std::min(0.6f * ang, 0.50f) * std::min(l, 1.0f) * (1.0f - sense::ease(1.7f, 2.5f, ang)); glm::quat& r = pose_[size_t(hd)].r; r = glm::normalize(r * glm::angleAxis(by, glm::normalize(glm::transpose(R) * (ax / sn)))); }
+    }
+    const float flex = (in.free_hands ? in.free_flex[side] : say_flex) + 0.7f * drag, aside = in.free_hands ? in.free_aside[side] : say_aside;
     if (flex != 0.0f || aside != 0.0f) { glm::quat& r = pose_[size_t(hd)].r; r = glm::normalize(r * glm::angleAxis(-H.index_side * aside, H.n0) * glm::angleAxis(flex, H.b0)); }
 }
 

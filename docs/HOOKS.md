@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1388 hooks.
+1390 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -843,6 +843,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_FLYOVERS` | `engine/vk_engine/places/bridges.cpp` | VIBE_OLD_FLYOVERS=1: the interchange's flyovers as plain box girders with a thin railing, as before 2026-12-22 (a before / after picture) | Flyovers, piers and walls |
 | `VIBE_OLD_GIVEWAY` | `npc/commute.cpp` |  |  |
 | `VIBE_OLD_HANDBRAKE` | `engine/cage_car.cpp` | VIBE_OLD_HANDBRAKE=1: the handbrake as before 2026-12-05 (the kind's whole torque, the engine left on the locked rear wheels, the axles held together) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |
+| `VIBE_OLD_HANDS` | (not committed yet) `anim/character_animator.cpp`, `engine/vk_engine/npc_world.cpp` | VIBE_OLD_HANDS=1: free hands that do not know where they are, and no habits of both hands (to compare) |  |
 | `VIBE_OLD_KEY_LOCK` | `engine/vk_engine/jeep.cpp` |  | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_OLD_LEVEL` | `engine/vk_engine/jeep.cpp` | VIBE_OLD_LEVEL=1: as before. VIBE_LOG_STUCK=1 says each car the old rule would have put under a deck. | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_LIGHTS` | `engine/vk_engine/render/lights.cpp` |  | Kestrel Court at night: spot lamps, a black granite that takes light, why the floor mirrors nothing at night (2026-12-10, agent "mallnight") |
@@ -1160,6 +1161,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_GUNSFX` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX=<frame>: the gunshot demonstration from that frame - bursts at 10, 80 and 400 m from where the player stands, then (VIBE_TEST_GUNSFX_HILLS=<... | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
 | `VIBE_TEST_GUNSFX_HILLS` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX_HILLS=<x>,<z>[,<yaw>]: where the demonstration's hills part is heard | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
 | `VIBE_TEST_GUNSFX_OPEN` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX_OPEN=<x>,<z>[,<yaw>]: where the demonstration's first part (open land) is heard | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
+| `VIBE_TEST_HABIT` | (not committed yet) `engine/vk_engine/npc_world.cpp` | VIBE_TEST_HABIT=<kind of npc/hand_habits.h>: everybody who stands or sits about does that one, over and over (0: each in turn) |  |
 | `VIBE_TEST_HIDE` | `engine/vk_engine/loader_early.cpp`, `engine/window.cpp` | VIBE_TEST_HIDE=1 keeps it out of sight: never shown; it keeps its size, so the picture is drawn as always. | Crashes round 7: front structures, struck cars with cages of their own, what rolls a car, damage from bent mounts (2026-12-14, agent "crash6") |
 | `VIBE_TEST_HIGHWAY_RIDE` | `engine/vk_engine/places/highway_furniture.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_HIT_BURST` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/people/ragdoll.cpp` |  | Hits on fallen bodies |

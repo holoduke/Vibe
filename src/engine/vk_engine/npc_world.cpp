@@ -107,6 +107,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/bar_crowd.h"                         // (the bar's crowd: dance clips on the beat, groups that talk)
 #include "engine/vk_engine/state/talk.h"              // (the person talked to: people/talk.cpp)
 #include "npc/face_life.h"                            // (resting faces, moments, chats)
+#include "npc/hand_habits.h"                          // (what people do with both hands)
 #include "engine/beach_dress.h"                       // (a beach guest's clothes on the way home)
 
 namespace vibe {
@@ -4105,6 +4106,29 @@ void VulkanEngine::npc_pose(float dt) {
                 a.face_pack = face_pack_of(a.face[0], std::clamp(a.face[1] + tp->wide, -1.0f, 1.0f), a.face[2], a.face[3], a.face[4]);
             }
         } else a.face_pack = 0.0f;
+        // THE HANDS GO WITH THE WORDS, AND WHAT PEOPLE DO WITH BOTH HANDS (2026-12-24: anim/hand_sense.h, npc/hand_habits.h)
+        vibe::fn_part([&] {
+            in.hands_say = tp ? (tp->jaw > 0.01f ? 1.0f : 0.35f) : fchat.on && fchat.mine ? 1.0f : 0.0f;
+            static const char* kOne = std::getenv("VIBE_TEST_HABIT");      // VIBE_TEST_HABIT=<kind of npc/hand_habits.h>: everybody who stands or sits about does that one, over and over (0: each in turn)
+            static const bool kOld = std::getenv("VIBE_OLD_HANDS") != nullptr;
+            if (kOld || tp || a.lod > 1 || !(live_stand || live_seat) || in.hold_hands || in.rest_hands || !a.unarmed || wounded || reacting || a.die || party_at || beach_at || sport || in_car || v.act != npc::Act::None ||
+                v.speed > 0.1f || (!kOne && near_[k].d > 28.0f) || (a.dress & kDressEscort) || npc::mood_of(v.mood) != npc::Mood::Calm) return;
+            namespace hb = npc::habits;
+            const uint32_t me = uint32_t(v.id);
+            hb::Now now = fchat.on && fchat.mine ? hb::speaks(me, fchat.n, fchat.t) : fchat.on && fchat.joke ? hb::Now{} : hb::idle(me, life_now, fchat.on, g_npc_hours < 6.5f || g_npc_hours > 20.5f);
+            if (kOne) { const int n = std::atoi(kOne), one = n > 0 ? std::min(n, int(hb::kKinds) - 1) : 1 + int(life_now / 6.0) % (int(hb::kKinds) - 1); now = { hb::Kind(one), float(n > 0 ? std::fmod(life_now, double(hb::kTakes[one] + 1.5f)) : std::fmod(life_now, 6.0)) }; }
+            const hb::Hands h = hb::hands(now.kind, now.t, me);
+            const auto rig = art.rig(); const auto m = a.animator->model(); const int ch = rig[anim::Role::Spine2], ua = rig[anim::Role::LeftArm], fa = rig[anim::Role::LeftForeArm], hd = rig[anim::Role::LeftHand];
+            if (!h.on || a.fresh_pose || ch < 0 || rig[anim::Role::Hips] < 0 || ua < 0 || fa < 0 || hd < 0 || m.size() <= size_t(std::max(std::max(ch, ua), std::max(fa, hd)))) return;
+            const auto at = [&](int j) { return glm::vec3(m[size_t(j)][3]); };
+            const float size = std::clamp((glm::distance(at(ua), at(fa)) + glm::distance(at(fa), at(hd))) / 0.52f, 0.7f, 1.3f);
+            const glm::mat3 T = hb::chest_frame(glm::mat3(m[size_t(ch)]), at(ch) - at(rig[anim::Role::Hips]));
+            const auto put = [&](glm::vec3 p) { return at(ch) + T * (size * p); };
+            in.hold_hands = 3; in.hold_halflife = 0.16f; in.hold_posed = true; in.fidgets = 0.0f; in.gesture = anim::Gesture::None;
+            in.hold_on_finger = h.on_finger;
+            for (int s = 0; s < 2; ++s) { in.hold_grip[s] = s && h.on_finger >= 0.0f ? T * (size * h.grip[s]) : put(h.grip[s]); in.hold_fingers[s] = T * h.fingers[s]; in.hold_palm[s] = T * h.palm[s]; in.hold_point[s] = h.tip[s]; in.hold_pose[s] = h.pose[s]; in.hold_curl[s] = 0.4f; in.hold_tuck[s] = 0.8f; }
+            if (h.looks > 0.5f) { in.has_look_at = true; in.look_at = put(h.look); in.look_weight = 2.5f; in.look_id = 52000u + uint32_t(now.kind); }
+        });
         const float projected=anim::projected_height_px(li);
         const bool ambient_pose=a.unarmed && !wounded && !reacting && !a.die && !in.seated &&
             !in.hold_hands && !in.action_warp && !tp && v.act==npc::Act::None;

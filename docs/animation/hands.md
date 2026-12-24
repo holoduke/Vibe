@@ -34,3 +34,15 @@ The hands are not played from a capture: they are placed every frame on the weap
   it, another every 5 - 10 s, now and then the thumb rubbing the first finger, a drum, a stretch), a hand that lies on a knee or a counter (`lying_hand`) and one round something (`closed_hand`: the
   little finger furthest, the thumb over them). `CharacterAnimator::free_hand_at` puts it on over an action clip and in locomotion, to level 2; the fingers trail behind a swinging arm and close
   loosely in a run. Each gesture has a hand of its own whose fingers move (talk opens and closes, a scratch rakes, a wave ripples). Test `[anim][hands]`.
+
+- **Hands that fit what they do (2026-12-24; the owner: "add more hand animations. make it also relevant and realistic").** A free hand did something of its own whatever the arm was doing: arms crossed, on
+  the hip, one hand in the other - the same half open hand. Two things now, both without anything remembered:
+  - `anim/hand_sense.h`: the pose itself tells what a hand lies on - the other hand, the other arm, the hip, the belly, the chin, a thigh (seated) - and it takes the shape for that, its palm turned toward it
+    (60 % of the way, half a radian at most); weights go smoothly with the distance, so it closes as it arrives. In the air, while its owner has the word (`CharacterAnimationInput::hands_say`, eased), it goes
+    with the words: a new shape every phrase (0.8 - 1.7 s: open, eased, thumb to first finger, a flat edge, something held, a pointing finger), wider and the wrist giving on the stressed ones. By place, not by
+    clip: a new clip needs nothing.
+  - `npc/hand_habits.h`: what takes two hands and a contact, which no clip can give (they miss by a hand's breadth). Who speaks counts his points off on his fingers or lays the fingertips together and opens
+    them; who waits or listens pulls a cuff straight, rubs his hands (at night far more often), rolls his thumbs, looks at his nails, rubs a forearm. Told in the chest's frame, placed by the hold layer
+    (`hold_posed`: the fingers are given, not a closed hand), some 4 - 16 % of the time, within 28 m, only for calm people with free hands who stand or sit about.
+  `VIBE_OLD_HANDS=1`: without both; `VIBE_TEST_HABIT=<kind>` (0: each in turn): everybody does that one. Tests: `tests/test_hand_life.cpp`.
+    The hands are told in a frame along the TRUNK (`chest_frame`): level before the chest they were inside the belly of who leans back. Fingers that point up are held at the lower chest, not in the lap: there the wrists bent 90 degrees (the anim test allows 62). `VIBE_TEST_HABIT` shows them.
