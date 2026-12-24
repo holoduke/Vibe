@@ -33,6 +33,7 @@
     bool  patch_mode = pc.tex_params.x < 0.0 && !water_only && (!air || scene.height_origin.z>1500.);
     g_bake_t0 = patch_mode ? pc.grass_params.y : (air && pc.grass_params.y < 0.0) ? -pc.grass_params.y : 0.0;
     if (RMDBG(1073741824) && RMDBG(268435456) && RMDBG(134217728)) g_bake_t0 = 0.0;      // (road_probe.glsl: the ground per pixel)
+    if (g_bake_t0 >= 128.0) { g_bake_t0 -= 128.0; g_bake_fill = true; }      // (a fill under way: terrain_bake.cpp)
     g_bake_lmin = floor(g_bake_t0 / 8.0);
     g_bake_t0 -= 8.0 * g_bake_lmin;
     if (g_bake_t0 >= 4.0) { g_bake_t0 -= 4.0; g_bake_top = 6.0; }       // (no far levels: VIBE_NO_GROUND_VT=1 - terrain_rm_bake.glsl)
@@ -166,6 +167,7 @@
     }
     g_bake_t0 = patch_mode ? pc.grass_params.y : (air && pc.grass_params.y < 0.0) ? -pc.grass_params.y : 0.0;       // (the baked ground texture: with the patches only - terrain_rm_bake.glsl)
     if (RMDBG(1073741824) && RMDBG(268435456) && RMDBG(134217728)) g_bake_t0 = 0.0;      // (road_probe.glsl with 134217728 as well: the ground worked out per pixel, not from its baked texture)
+    if (g_bake_t0 >= 128.0) { g_bake_t0 -= 128.0; g_bake_fill = true; }      // (a fill under way: terrain_bake.cpp)
     g_bake_lmin = floor(g_bake_t0 / 8.0);                   // (its first level in use rides in the eights)
     g_bake_t0 -= 8.0 * g_bake_lmin;
     if (g_bake_t0 >= 4.0) { g_bake_t0 -= 4.0; g_bake_top = 6.0; }   // (4 more: no far levels, VIBE_NO_GROUND_VT=1)

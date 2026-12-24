@@ -374,6 +374,7 @@ void VulkanEngine::terrain_bake_signature(const SceneUBO& d) {
 }
 
 bool VulkanEngine::terrain_bake_ready() const { return tb_ && tb_->ready && (terrain_patches_active() || tb_->air); }
+bool VulkanEngine::terrain_bake_readable() const { return tb_ && (tb_->ready || tb_->filling) && (terrain_patches_active() || tb_->air); }
 // (with the first level in use this frame in the eights: terrain_raymarch.frag takes the two apart)
 float VulkanEngine::terrain_bake_t0() const { return tb_ ? tb_->t0 + 8.0f * float(tb_->lmin) : 0.0f; }
 // The same for the terrain pass, plus 4 when the far levels are not there (VIBE_NO_GROUND_VT=1;
@@ -381,7 +382,8 @@ float VulkanEngine::terrain_bake_t0() const { return tb_ ? tb_->t0 + 8.0f * floa
 float VulkanEngine::terrain_bake_read_t0() const {
     // (the profiling sweep's "far ground cache off" step: bit 268435456 of prof_rm_skip_ - gfx_quality.cpp)
     const bool no_far = tb_ && (tb_->levels < TerrainBakeState::kLevels || (prof_rm_skip_ & 268435456) != 0);
-    return tb_ ? terrain_bake_t0() + (no_far ? 4.0f : 0.0f) : 0.0f;
+    // (128 more while a fill runs: nearer than the first level the pictures are not to be read)
+    return tb_ ? terrain_bake_t0() + (no_far ? 4.0f : 0.0f) + (tb_->ready ? 0.0f : 128.0f) : 0.0f;
 }
 
 void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
@@ -406,7 +408,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
         log::infof("[terrain-bake] state: setting %d, shader %d, patches drawn %d, ready %d, inputs unchanged for %d frames%s; %u levels redrawn for the height's octaves",
                    rt_.terrain_bake ? 1 : 0, S.pipeline ? 1 : 0, terrain_patches_active() ? 1 : 0, S.ready ? 1 : 0, S.sig_still,
                    S.sig != S.sig_baked ? " (changed since the pictures were made)" : "", S.okey_redraws);
-    if (!rt_.terrain_bake || !S.pipeline || !(terrain_patches_active() || S.air)) { S.ready = false; return; }
+    if (!rt_.terrain_bake || !S.pipeline || !(terrain_patches_active() || S.air)) { S.ready = S.filling = false; return; }
 
     // Craters (scene.craters: the bowl in the height, the mud, the paving gone): what is new or
     // changed in the list is drawn again in every level, at once and only within its reach.
@@ -425,7 +427,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     // (snow that is still falling changes them every few frames: no use chasing it).
     if (S.sig != S.sig_baked) {
         if (S.sig == S.sig_seen) ++S.sig_still; else { S.sig_seen = S.sig; S.sig_still = 0; }
-        S.ready = false;
+        S.ready = S.filling = false;
         if (S.sig_still < 20) return;
         S.sig_baked = S.sig;
         for (auto& lv : S.level) lv = {};
@@ -548,6 +550,11 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     int le = S.levels;
     while (le > 0 && S.level[le - 1].ready()) --le;
     S.ready = le <= std::max(2, S.want_min);
+    // WHILE A JUMP'S FILL RUNS (2026-12-24): what is whole is read at once - the coarsest come first, so far ground, most of the
+    // screen, has its pictures after a few frames; ground nearer than the first whole level stays per pixel (it was all of
+    // it, for two seconds at twice the frame's cost). VIBE_BAKE_FILL_READ=0: as before.
+    static const bool kFillRead = [] { const char* e = std::getenv("VIBE_BAKE_FILL_READ"); return !e || std::atoi(e) != 0; }();
+    S.filling = kFillRead && !S.ready && le < S.levels;
     S.lmin = le;
     S.texels_frame = updates.texels();
     if (rects.empty()) return;

@@ -32,6 +32,7 @@ const int   kBakeSize   = 2048;
 const float kBakeTexel0 = 0.0075;
 float g_bake_t0 = 0.0;          // the distance level 0 is made for (0 = no baked texture this frame); main()
 float g_bake_lmin = 0.0;        // the first level in use (the finest are left alone while the camera moves fast)
+bool  g_bake_fill = false;      // a fill is under way: ground nearer than the first level is worked out, not read from it
 float g_bake_top = float(kBakeLevels - 1);   // the last level there is (6 without the far ones)
 float g_bake_lf = 0.0;         // the level the last read came from (a slope's is finer than its distance asks for)
 int   g_bake_why = 0;      // why the last read failed (the VIBE_RM_SKIP=134217728 view): 1 far, 2 footprints, 3 tracks, 4 not usable
@@ -87,6 +88,7 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
             max(abs(pos.x - scene.camera_pos.x), abs(pos.z - scene.camera_pos.z)) > 0.45 * span_t) { g_bake_why = 1; return false; }
         lf = g_bake_top;
     }
+    if (g_bake_fill && lf < g_bake_lmin) { g_bake_why = 1; return false; }
     lf = max(lf, g_bake_lmin);
     float l0 = floor(lf), f = lf - l0;
     float span0 = float(kBakeSize) * kBakeTexel0 * exp2(l0);
@@ -152,7 +154,7 @@ bool rm_bake_fetch(vec3 pos, float t, out vec3 nor, out vec3 mate, out float hw_
 // changes. For light that grazes the ground (a car's lamps: terrain_rm_main_gi.glsl). False: not there.
 bool rm_bake_macro_n(vec3 pos, float t, out vec3 n_out) {
     n_out = vec3(0.0, 1.0, 0.0);
-    if (g_bake_t0 <= 0.0) return false;
+    if (g_bake_t0 <= 0.0 || (g_bake_fill && t < g_bake_t0 * exp2(g_bake_lmin))) return false;
     float lf = min(max(log2(max(t / g_bake_t0, 1.0)), g_bake_lmin) + 3.0, g_bake_top);
     float l0 = floor(lf), f = lf - l0;
     float span0 = float(kBakeSize) * kBakeTexel0 * exp2(l0);
@@ -171,7 +173,7 @@ bool rm_bake_macro_n(vec3 pos, float t, out vec3 n_out) {
 // (Ours: the reference game gets this from its screen-space shadow pass on the displaced depth;
 //  our ground is lit before the displacement runs.)
 float rm_bake_relief_shadow(vec3 pos, float t, vec3 L, float amp) {
-    if (g_bake_t0 <= 0.0 || L.y < 0.03) return 1.0;
+    if (g_bake_t0 <= 0.0 || L.y < 0.03 || (g_bake_fill && t < g_bake_t0 * exp2(g_bake_lmin))) return 1.0;
     float lf = max(log2(max(t / g_bake_t0, 1.0)), g_bake_lmin);
     if (lf > 3.0) return 1.0;                                   // (texels of 6 cm and more: no stones in them)
     float l0 = floor(lf);

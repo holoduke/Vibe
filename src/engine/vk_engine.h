@@ -744,6 +744,7 @@ private:
     void regions_stamp_here(int shape, float radius, float height);
     void regions_menu();
     bool terrain_bake_ready() const;                        // the terrain pass may read the pictures this frame
+    bool terrain_bake_readable() const;                     // ... or some of them: a fill is under way
     float terrain_bake_t0() const;                          // ... and the distance their first level is made for
     float terrain_bake_read_t0() const;                     // ... as the terrain pass reads it (+4: no far levels)
 
