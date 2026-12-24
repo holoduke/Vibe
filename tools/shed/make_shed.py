@@ -81,8 +81,8 @@ with zone('shed'):
     for x in door: timber((x,Y+.03,-.12),(x,Y+.03,1.97),.055,.08)
     timber((door[0]-.09,Y+.035,1.97),(door[1]+.09,Y+.035,1.955),.05,.1)
     plank((door[0]-.02,Y-.02,.0),(door[1]+.02,Y-.02,.0),.13,.022,(0,0,1),'floor')      # the threshold, worn
-    # The door, half open, hanging a little in its lower hinge: strap hinges, a latch, a turned pull, a ledge and a brace.
-    with at(door[0]+.02,Y+.05,.02,62):
+    # The door, wide open (half open, 62 degrees, it left 47 cm of the doorway and nobody could go in: 2026-12-24), hanging a little in its lower hinge: strap hinges, a latch, a turned pull, a ledge and a brace.
+    with at(door[0]+.01,Y+.05,.02,112):
         for i in range(6): plank((.075+.149*i,0,.03-.004*i),(.075+.149*i,0,1.86-.006*i),.144,.024,(0,1,0),rng.choice(GREY),'in_board',nailed=False,seg=6,bow=.003,foot=.008)
         for z in (.30,1.50): plank((.03,-.024,z),(.87,-.024,z-.004),.125,.024,(0,-1,0),'in_board',seg=4)
         plank((.10,-.024,.37),(.80,-.024,1.42),.11,.024,(0,-1,0),'in_board',seg=4)

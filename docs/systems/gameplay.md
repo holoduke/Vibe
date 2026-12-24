@@ -8,6 +8,10 @@ The [box movement solver](../../src/game/collision.cpp) sweeps the player up by 
 
 Walking into a second wall after stepping up leaves enough horizontal motion to slide along it. A rising jump cannot trigger a step, even at a high tick rate. The step down uses the highest top below the feet with strict horizontal overlap. Check the [movement tests](../../tests/test_collision.cpp) and the [house walking routes](../../tests/test_residential.cpp) together when changing this logic.
 
+### Stones
+
+Rock formations and round stones are surfaces ([rock_walk.h](../../src/game/rock_walk.h), 2026-12-24). A stone up to 48 cm is stepped over. Uphill the ground's own rise over the next 55 cm is added to the step, because the step is measured from the feet: on a slope of 30 degrees a 30 cm stone stands 55 cm over them and used to stop the player. [The test](../../tests/test_rock_walk.cpp) marches a walker over stones of many sizes on slopes up to 42 degrees.
+
 ## Multiplayer map and radar
 
 The map uses its centre for the coordinates while the pointer is unavailable. Each legend section starts on its own row. Player labels try both sides before moving vertically to avoid the local arrow, other names and the map panels.
@@ -15,6 +19,8 @@ The map uses its centre for the coordinates while the pointer is unavailable. Ea
 The full map and the rotating radar use fresh interpolated remote positions. A filled mint marker shows heading. A hollow marker points to someone beyond the edge. The full map includes player names or fallback numbers and horizontal distances on the home island. [Contact projection](../../src/game/world_map.h) is shared by the two views. The radar leaves space around the local arrow for people standing nearby.
 
 ## Player parachute
+
+The prompt needs height to use the canopy: 12 m under the feet, or 8 m when already falling faster than 9 m/s (2026-12-24). A double jump and a jump down a hillside stay below that.
 
 Press Use again while gliding to release the canopy. Each new press alternates release and deployment while airborne, including during a slow flare. Releasing preserves velocity and the next deployment restarts inflation. Holding the key only counts once. Touchdown and water entry end the sequence.
 

@@ -23,7 +23,7 @@ Rebuild the models and collision boxes with `blender -b --python tools/picnic/ma
 ## The old shed (2026-12-24)
 
 Owner: "on my saved location add a small wooden building, it's in the middle of nowhere. a shed. a bit old". It stands alone
-at (-2573, 987), on a hilltop west of the volcano, 10 m from where the owner had saved, with its half-open door toward that spot.
+at (-2573, 987), on a hilltop west of the volcano, 10 m from where the owner had saved, with its open door toward that spot (half open, the leaf left 47 cm of the doorway and nobody could go in: `tests/test_rock_walk.cpp`).
 One room of 4.2 x 3.2 m to walk into. The menu lists it as "The old cabin" (`home.travel`). It rests on field stones, so the
 ground is not changed, and the heather round it stays (`tests/test_heath.cpp`).
 
