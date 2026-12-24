@@ -695,7 +695,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         const float standing=in.grounded ? 1.f-smooth01(in.crouch*2.f) : 0.f;
         const bool ready=in.held==HeldItem::Rifle && !in.aiming && !in.holstered && !in.stow &&
             !in.reloading && reload_t_<0.f && since_shot_>weapon.hip_fire_hold;
-        player_.update(speed,a_local,standing,!in.player_motion || in.sprint_requested,ready,dt);
+        player_.update(speed,a_local,standing,!in.player_motion || in.sprint_requested,ready,dt,in.player_motion && !in.first_person ? .6f : 0.f);
     }
     const bool walk_loop=authored && in.action_in_place && in.walk_rate>0.f && !in.seated;
     const bool pedestrian=in.pedestrian_motion && (!authored || walk_loop) &&
@@ -1913,7 +1913,7 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
             }
             spring_to(hill_, hill_v_, hill, .16f, dt);
             const float into = hill_ > 0.f ? .23f * hill_ : .06f * hill_;
-            const float want = (trunk_lean_target(tuning.trunk_lean, speed, -v_local.y) + into - lean_lp_ - correction) * gain;
+            const float want = (trunk_lean_target(tuning.trunk_lean, speed, -v_local.y) * (1.0f - 0.17f * smooth01(aim_w_)) + into - lean_lp_ - correction) * gain;
             fwd_turn = glm::mix(fwd_turn, std::clamp(-want, -0.8f, 0.8f), w);         // (rot_x(-a) leans forward by a)
         }
         rotate_in_model(base, glm::angleAxis(std::clamp(ex * k, -0.6f, 0.6f), glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(fwd_turn));
@@ -2080,6 +2080,26 @@ void CharacterAnimator::posture_steady(const CharacterAnimationInput& in) {
             const glm::quat q = quat_yaw(0.5f * take * hh);
             rotate_in_model(s1, q);
             rotate_in_model(s2, q);
+        }
+    }
+    // THE SHOULDERS DRIVE THE RUN (2026-12-24, the owner: "the running of our character looks a bit weird"). With a gun in both hands the
+    // chest stood still over running legs - a plank with legs under it. A runner's shoulders answer the legs: the left foot forward, the right
+    // shoulder forward, and the shoulder over the standing foot a little down. The step is read from the feet as they are played (how far one is
+    // in front of the other), so it is in time with any take; the chest's own fast swing is brought to it, not added to.
+    if (const int hips = rig[Role::Hips], lf = rig[Role::LeftFoot], rf = rig[Role::RightFoot]; tp && tuning.shoulder_drive > 0.0f && hips >= 0 && lf >= 0 && rf >= 0) {
+        const glm::vec3 d = glm::vec3(model_[size_t(lf)][3]) - glm::vec3(model_[size_t(rf)][3]);
+        const glm::vec2 v(in.velocity.x, in.velocity.z);
+        const float s = std::sin(in.facing_yaw), c = std::cos(in.facing_yaw), fwd = glm::length(v) > 0.3f ? std::max((v.x * s - v.y * c) / glm::length(v), 0.0f) : 0.0f;
+        spring_to(drive_, drive_v_, std::clamp(-d.z / 0.75f, -1.2f, 1.2f), 0.035f, dt);
+        const float run = smooth01((dbg_.speed - 2.2f) / 1.8f), fast = smooth01((dbg_.speed - 4.5f) / 2.0f);
+        const float w = run * fwd * (1.0f - smooth01(aim_w_)) * (1.0f - smooth01(std::clamp(in.dying, 0.0f, 1.0f))) * (held_ == HeldItem::Rifle ? 1.0f : 0.5f) * std::min(tuning.shoulder_drive, 1.0f);
+        if (w > 1e-3f) {
+            const float now = std::remainder(yaw_of_turn(model_rotation(s2) * glm::inverse(rest_model_q_[size_t(s2)])) - chest_yaw_lp_, 2.0f * kPi);
+            const float want = glm::mix(0.15f, 0.22f, fast) * drive_;      // (+: to the left, the right shoulder forward)
+            const float turn = w * std::clamp(want + now, -0.35f, 0.35f);      // (yaw_of_turn counts the other way)
+            const glm::quat q = quat_yaw(0.5f * turn), tip = glm::angleAxis(-0.5f * w * 0.05f * drive_, glm::vec3(0.0f, 0.0f, 1.0f));
+            rotate_in_model(s1, tip * q);
+            rotate_in_model(s2, tip * q);
         }
     }
     const glm::quat cd = glm::normalize(model_rotation(s2) * glm::inverse(rest_model_q_[size_t(s2)]));

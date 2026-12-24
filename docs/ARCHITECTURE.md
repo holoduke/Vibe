@@ -50,6 +50,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Service station traffic](systems/traffic-and-navigation.md#service-station-traffic) covers drivers passing occupied spaces and the retirement of the station aisle as a commuter garage.
 
+- 2026-12-24. [The old shed](systems/places.md#the-old-shed-2026-12-24): one small building in the open country west of the volcano (`tools/shed`).
+- 2026-12-24. [The player's run](systems/animation.md): forward lean, shoulders against the legs, gun across the chest.
 - 2026-12-22. [Lake Bruna picnic groves](systems/places.md#lake-bruna-picnic-groves) adds six timber picnic decks and denser woodland on the dry banks.
 
 - 2026-12-22. [Pier anglers](systems/places.md#pier-anglers) links casting, reel motion, line tension and the fishing HUD to the same NPC clock.

@@ -323,6 +323,7 @@ struct AnimTuning {
     float head_steady = 0.65f, head_steady_tau = 0.25f;
     float counter_rotation = 0.4f;       // at a run (from 1.5 m/s, fully at 3) the chest turns against the hips' swing by this share of it (0 = off; a take that already counters is left)
     float carry_twist_damp = 0.55f;
+    float shoulder_drive = 1.0f;         // the shoulders answering the legs at a run (posture_steady THE SHOULDERS DRIVE THE RUN; 0: off)
     float rifle_follow = 0.8f, chest_swing_tau = 0.35f;
     float spine_pitch_share = 0.30f;     // share of the aim pitch taken by the spine (third person)
     float spine_pitch_share_fp = 0.10f;  // ... when seen from the character's own eyes
@@ -1006,6 +1007,7 @@ private:
     float  pelvis_ik_target_ = 0.0f;    // the hips' ground offset last asked for by a standing foot
     float  pelvis_drop_ = 0.0f;         // metres the hips were lowered for a crouch or a landing this frame (feet() keeps the feet on the ground)
     float  crouch_capture_ = 0.f, crouch_capture_v_ = 0.f; // how much of the crouch the sampled motion already supplies
+    float  drive_ = 0.0f, drive_v_ = 0.0f;      // (shoulder_drive: how far the left foot is in front of the right, eased)
     float  pelvis_yaw_lp_ = 0.0f;       // (counter_rotation: the hips' slow yaw)
     float  chest_yaw_lp_ = 0.0f, swing_hh_ = 0.0f, swing_ch_ = 0.0f;   // (counter_rotation: chest slow yaw, running hips-hips / chest-hips swing moments)
     float  warp_rate_ = 0.0f;           // radians a second the legs are being turned by the orientation warp (a held foot lets go while they swing)

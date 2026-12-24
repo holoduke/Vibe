@@ -20,6 +20,15 @@ From Lake Bruna in Location, follow the shore about 80 m east to the first roofe
 
 Rebuild the models and collision boxes with `blender -b --python tools/picnic/make_picnic.py`. Local +Z in the game points uphill to five steps. When moving a deck, update the plot transform and its clearing together. The [lake tests](../../tests/test_volcano.cpp) check dry ground, pile depth, tree and rock exclusion, and the bank at the foot of the stairs.
 
+## The old shed (2026-12-24)
+
+Owner: "on my saved location add a small wooden building, it's in the middle of nowhere. a shed. a bit old". It stands alone
+at (-2573, 987), on a hilltop west of the volcano, 10 m from where the owner had saved, with its half-open door toward that spot.
+One room of 4.2 x 3.2 m to walk into: grey boards with gaps and two missing, a roof of rusted iron with one sheet slipped
+and one lifted corner, a workbench with a vice, shelves, tools, a chest and a lantern. Outside are firewood, a chopping
+block with an axe, a rain barrel and a cart wheel. `blender -b --python tools/shed/make_shed.py` writes the model and its
+collision boxes. It rests on field stones, so the ground is not changed, and the heather round it stays (`tests/test_heath.cpp`).
+
 ## The lake road (2026-12-23)
 
 [lake.roads](../../assets/places/bruna_anglers/lake.roads) takes a dirt road 1.6 km from the first hairpin of the pass to the fishing club. A package's road may begin `from pass`: at a point of the volcano's route, without a junction record. After a change run `vibe_roadbake`, then `vibe_roadbake --check` and `--junctions --strict`.
