@@ -187,8 +187,8 @@ inline float cover(float x, float z, float h, float ny, float nz, float water) {
     const bool air = in_air(x, z);
     o = saturate(o + 0.26f * smoothstep(0.01f, 0.07f, steep) * (0.35f + 0.65f * smoothstep(-0.25f, 0.25f, nz)) - 0.08f);
     float k = drift(x, z, o);
-    k *= smoothstep(water + 2.5f, water + 6.0f, h) * (1.0f - (air ? smoothstep(112.0f, 122.0f, h) : smoothstep(76.0f, 86.0f, h)));
-    k *= 1.0f - (air ? smoothstep(0.18f, 0.26f, steep) : smoothstep(0.13f, 0.20f, steep));
+    k *= smoothstep(water + 2.5f, water + 6.0f, h) * (1.0f - (air ? smoothstep(112.0f, 122.0f, h) : 1.0f - wild_heath::heath_alt(glm::vec2(x, z), h)));
+    k *= 1.0f - smoothstep(0.18f, 0.26f, steep);
     return k;
 }
 

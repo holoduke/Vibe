@@ -633,6 +633,21 @@ box in `heath_open` (`kHeathAirBox` = `heath.h kBoxAir`, x -80 .. 1530, z -800 .
   are worked out for every ground pixel in the box: 13 segments and a few noises); the viewpoint 1.53 -> 1.62 ms,
   the apron 0.92 -> 0.98 ms. Pictures `build/trshot/heathaf_{apron,spot,air}_{before,after}.png`, `heathaf_nslope_after`.
 
+### More of the plume grass, and small stones on bare ground (2026-12-24)
+
+The owner: the long light purple grass by the dirt tracks "is not part of procedural terrain ... i want to see more of
+it"; "the parts of terrain with no green, so rocky sand, need to have much more smaller rocks, blended in the terrain".
+- **Stands by rule** (`shaders/wild_heath.glsl`): over half of the 384 m cells have one (one in six before), broader.
+  `kWildHeathMay` says which cells near home may: clear of every place, meadow, track and the coast's grass. A new
+  place in a stand fails `[heath][wild]`; `vibe_tests "[.heathmask]"` prints the new list. None in woods or on lawns.
+- **Height**: `heath_alt`, 108 - 134 m (76 - 86 m before); the volcano's land 52 - 70 m. Near half of a heath is plume grass.
+- **Stony from where the green ends** (`shaders/stony_land.glsl`, 55 - 79 m of height; 87 - 129 m before): the scree on
+  the ground, the stone carpet and the turf that gives way follow it. The carpet is denser there and on the home tile's bare patches.
+- **Stones on soil** are lifted by up to 5.5 cm (a share of their size): the drawn soil is raised by the screen-space
+  displacement and nine in ten lay under it. A cut track's banks are read from the road field's texels as the shader does (`highway.cpp`
+  `ground_but`), and its raw earth lets the scree show through in patches.
+- **Cost** (3440 x 1369, six views): the frame's GPU sum 14.9 -> 15.5 ms.
+
 ## Grass by altitude: yellower toward the snow, fresh by the stream (2026-12-06)
 
 The owner: "a bit more variation in grass colour depending how high we are. Near the snow border grass should be a

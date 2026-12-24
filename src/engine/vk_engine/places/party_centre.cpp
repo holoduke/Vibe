@@ -338,10 +338,11 @@ void VulkanEngine::party_people_views(std::vector<npc::View>& views, float dt) {
             if (b.doing == party::Bar::Serve) v.aim.y = v.pos.y + (b.t < 1.4f ? 1.1f : 1.45f);
             break; }
         case Role::Fresh: {      // (2026-12-24, the owner: "females at gents wc and males at women wc": a look drawn by chance; now the first of the 32 of the room's own sex, from the person's own on)
-            static int look[4] = { -1, -1, -1, -1 }; int& own_look = look[c.a & 3];
+            static int look[4] = { -1, -1, -1, -1 }, face[4] = { -2, -2, -2, -2 }; int& own_look = look[c.a & 3];      // (and not the face of the one beside)
             for (int n = 0; n < 32 && own_look < 0; ++n) {
                 const uint32_t k = (w + uint32_t(n)) & 31u, l = 0x20u | (k & 15u) | (k >> 4) << 7;
-                if (people_look((uint32_t(v.id) << 8 | l) + 1u, uint8_t(npc::Dress::Civilian) | kDressClub).female == party::ladies(c)) own_look = int(l);
+                const PersonLook L = people_look((uint32_t(v.id) << 8 | l) + 1u, uint8_t(npc::Dress::Civilian) | kDressClub);
+                if (L.female == party::ladies(c) && L.mh != face[(c.a & 3) ^ 1]) { own_look = int(l); face[c.a & 3] = L.mh; }
             }
             if (own_look >= 0) v.look = uint8_t(own_look);
             v.style = c.a % 3 == 0 ? kWash : uint8_t(1); break; }

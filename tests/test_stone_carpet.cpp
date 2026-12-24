@@ -209,7 +209,7 @@ TEST_CASE("stone carpet: the rich rocky stretches are a sixth or so of the land,
     for (int j = -60; j < 60; ++j) {
         bool last = false;
         for (int i = -60; i < 60; ++i) {
-            const float x = 40.0f * float(i) + 7.0f, z = 40.0f * float(j) - 1500.0f, s = scarpet::stony(x, z, 60.0f);
+            const float x = 40.0f * float(i) + 7.0f, z = 40.0f * float(j) - 1500.0f, s = scarpet::stony(x, z, 25.0f);      // (below where the mountains begin)
             REQUIRE((s >= 0.0f && s <= 1.0f));
             if (std::fmax(std::fabs(x), std::fabs(z)) < 900.0f) continue;
             ++n; const bool in = s > 0.5f;
@@ -220,7 +220,7 @@ TEST_CASE("stone carpet: the rich rocky stretches are a sixth or so of the land,
     std::printf("[stony] share %.3f, %d changes in %d samples\n", double(full) / n, changes, n);
     CHECK(double(full) / n > 0.08); CHECK(double(full) / n < 0.22);
     CHECK(changes < n / 10);
-    CHECK(scarpet::stony(100.0f, -200.0f, 60.0f) == 0.0f);
+    CHECK(scarpet::stony(100.0f, -200.0f, 25.0f) == 0.0f);
     // (high up most of the land is stony, near the castle as well; not its yard)
     int high = 0, all = 0;
     for (int j = -40; j < 40; ++j) for (int i = -40; i < 40; ++i) {

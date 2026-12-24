@@ -18,8 +18,7 @@
 //                    a frayed edge of 4 m) cut by a threshold that `open` lowers; denser on
 //                    ground that slopes 8 degrees and more and on the faces turned to the midday sun (+z), none
 //                    within 2.5 m of the water's level, on ground steeper than ~33 degrees,
-//                    or from 76 - 86 m up (the snow's country; the placement's own snow rule
-//                    thins it before that).
+//                    or above its own line (wild_heath.glsl heath_alt: 108 - 134 m; 76 - 86 m until 2026-12-24).
 #ifndef HEATH_REGION_GLSL
 #define HEATH_REGION_GLSL
 #include "wild_heath.glsl"
@@ -177,8 +176,8 @@ float heath_cover_open(vec2 p, float open, float h, vec3 n, float water) {
     // (heather takes the slopes and the sunny faces before the level ground)
     open = clamp(open + 0.26 * smoothstep(0.01, 0.07, steep) * (0.35 + 0.65 * smoothstep(-0.25, 0.25, n.z)) - 0.08, 0.0, 1.0);
     float k = heath_drift(p, open);
-    k *= smoothstep(water + 2.5, water + 6.0, h) * (1.0 - (air ? smoothstep(112.0, 122.0, h) : smoothstep(76.0, 86.0, h)));      // (the airfield's hills: on to the snow line)
-    k *= 1.0 - (air ? smoothstep(0.18, 0.26, steep) : smoothstep(0.13, 0.20, steep));      // (the airfield's hills: heather on their banks to ~40 degrees)
+    k *= smoothstep(water + 2.5, water + 6.0, h) * (1.0 - (air ? smoothstep(112.0, 122.0, h) : 1.0 - heath_alt(p, h)));      // (the airfield's hills: on to the snow line)
+    k *= 1.0 - smoothstep(0.18, 0.26, steep);      // (heather on banks to ~40 degrees: the airfield's hills; everywhere since 2026-12-24)
     return k;
 }
 float heath_cover(vec2 p, float h, vec3 n, float water) { return heath_cover_open(p, heath_open(p), h, n, water); }

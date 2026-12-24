@@ -21,8 +21,10 @@ STONY_FN float stonyLand(float a, float b, float c, float above, float out_m) {
     float n = 0.60f * a + 0.27f * b + 0.13f * c;
     float stretch = stonyStep(0.605f, 0.70f, n) * stonyStep(9.0f, 24.0f, above) * stonyStep(420.0f, 900.0f, out_m);
     // THE MOUNTAINS (2026-12-23, evening, the owner: "the small rocks uphill the volcano also in other places: the mountains near our
-    // castle are not so nice"): from some 70 m up most of a mountain is stony, the castle's own too; only its yard is left as it is.
-    float mountain = 0.85f * stonyStep(0.30f, 0.52f, n) * stonyStep(66.0f, 108.0f, above) * stonyStep(120.0f, 260.0f, out_m);
+    // castle are not so nice"): from where the green ends most of a mountain is stony, the castle's own too; only its yard is left as it is.
+    // (2026-12-24, the owner: "the parts of terrain with no green, so rocky sand, need to have much more smaller rocks, blended in
+    // the terrain": from where the green ends - 55 to 79 m of height; 87 to 129 before - and with few gaps)
+    float mountain = 0.95f * stonyStep(0.20f, 0.42f, n) * stonyStep(34.0f, 58.0f, above) * stonyStep(120.0f, 260.0f, out_m);
     return stretch > mountain ? stretch : mountain;
 }
 #undef STONY_FN

@@ -644,6 +644,12 @@ void carpet_place(uint PB, uint idx) {
             w = max(w, 0.45 * (1.0 - smoothstep(1.1, 2.0, od)) * smoothstep(0.28, 0.45, Nn.y));      // (round 2: 0.45, was 0.8 - a ring of stones on a green meadow)
         }
     }
+    // (2026-12-24: the home tile's bare patches - no lawn, off the castle's yard and the shore - the same small stones)
+    if (home && h > wl + 4.0) {
+        float out_m = max(abs(xz.x), abs(xz.y));
+        if (out_m > 180.0) w = max(w, 0.60 * smoothstep(180.0, 300.0, out_m) * (1.0 - smoothstep(0.05, 0.30, textureLod(u_lawn, xz / kSide + 0.5, 0.0).r))
+                                      * (1.0 - smoothstep(0.10, 0.40, textureLod(u_shade, xz / kSide + 0.5, 0.0).r)) * smoothstep(0.28, 0.45, Nn.y) * scp_bare(xz));
+    }
     w = max(w, P_OBJ.z);                                          // (VIBE_TEST_STONE_CARPET: every ground)
     // THE STONY STREAM BANKS (2026-12-14; river_bank.glsl): river stones along a stream - many, in the band's clumps, rounder,
     // paler and cleaner, the big ones bigger at the waterline (some out in the water)
@@ -723,6 +729,8 @@ void carpet_place(uint PB, uint idx) {
     }
     float yaw   = 6.2831853 * cl_hash01(cell_id, 0x34000000u + cand, kind_k);
     float bury  = 0.22 + 0.30 * cl_hash01(cell_id, 0x35000000u + cand, kind_k);
+    // (on stony ground they are set into the soil, not strewn over it - the owner: "blended in the terrain")
+    bury += 0.12 * smoothstep(0.03, 0.10, sz) * w * (1.0 - cone) * (1.0 - hole) * (1.0 - rbk.x);
     // (the small ones less deep: a pebble half buried in the rock's displaced relief is gone)
     bury *= mix(0.6, 1.0, smoothstep(0.04, 0.15, sz));
     // (on a face steeper than ~55 degrees a stone is a knob of rock let into it, not a loose stone lying on it)
@@ -743,7 +751,7 @@ void carpet_place(uint PB, uint idx) {
     // scatter.vert has faded out the close relief by 26 m.
     float rel_h = 0.0;
     if (pc.misc.y > 0.5 && dd < 27.0)
-        rel_h = ground_relief(xz, h) * (r1 ? 1.0 : carpet_relief_keep(xz)) - (r1 ? 0.0 : 0.010);
+        rel_h = ground_relief(xz, h) * (r1 ? 1.0 : carpet_relief_keep(xz)) - (r1 ? 0.0 : min(0.010, 0.12 * sz));      // (a pebble of 2 - 4 cm would be gone under a whole centimetre)
     // Blend out the negative margin too. It is not part of the positive lift
     // packed into the rotation and would otherwise jump by a centimetre.
     if (rel_h < 0.0) rel_h *= 1.0 - smoothstep(10.0, 26.0, dd);
@@ -755,6 +763,9 @@ void carpet_place(uint PB, uint idx) {
     // The 3 cm allowance for the marched rock relief is only needed up close.
     // Bruna's ground is not marched (terrain_rm_heightfield.glsl rm_patch_hit).
     float rock_lift = mix(0.03, 0.01, cone) * (1.0 - smoothstep(0.62, 0.85, Nn.y)) * (1.0 - smoothstep(9.0, 26.0, dd));
+    // (2026-12-24: bare SOIL stands higher as drawn as well - its scan is raised by the screen-space displacement, up to some
+    //  7 cm (terrain_rm_main_ground.glsl): nine stones in ten lay under it. A share of a stone's size, so a pebble cannot hang)
+    rock_lift = max(rock_lift, min(0.30 * sz, 0.055) * smoothstep(0.15, 0.55, w) * smoothstep(0.62, 0.85, Nn.y) * (1.0 - cone) * (1.0 - hole) * (1.0 - rbk.x));
     vec3 pos = vec3(xz.x, h + min(rel_h, 0.0) + rock_lift, xz.y);
     float d3 = distance(pos, pc.cam.xyz);
     // culling: the frustum and last frame's depth
@@ -1482,6 +1493,8 @@ void main() {
             }
             heath_k = heath_thin(heath_k, e / 9.0);
         }
+        // (a stand by rule may touch woods and mown lawns: it is open country's, as the ground's colour is - terrain_rm_main_light.glsl)
+        if (heath_k > 0.0 && !home) heath_k *= (1.0 - mown) * (fl_grid_inside(xz) ? 1.0 - smoothstep(0.35, 0.75, fl_grid(xz).x) : 1.0);
     }
     if (hkind > 0) {
         if (heath_k <= 0.01 || cl_hash01(cell_id, 0x70000000u + candidate, kind_k) > heath_want(hkind, heath_k)) return;
