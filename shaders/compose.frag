@@ -39,7 +39,7 @@ layout(std430, set = 0, binding = 4) readonly buffer Exposure {
     // bytes; until 2026-12-19 the grade rode in pc.viewport.xy six bits a value and the sky's
     // motion in three fields the sky fill does not use). Written with the rest (frame.cpp).
     vec4 grade;        // x: white balance -1 cool .. +1 warm, y: saturation 0 .. 2, z: vibrance 0 .. 1, w: frame number mod 64 (grain, dither)
-    vec4 grade2;       // x: split toning 0 .. 1, y: film grain 0 .. 1, z: vignette 0 .. 1
+    vec4 grade2;       // x: split toning 0 .. 1, y: film grain 0 .. 1, z: vignette 0 .. 1, w: contrast 0 .. 2 (film_contrast)
     vec4 sky_prev0; vec4 sky_prev1; vec4 sky_prev2;   // last frame's view-projection, columns 0 .. 2, the two frames' sub-pixel offsets taken out (the sky's motion: sky fill)
     RiverTable river;
 } u_exposure;
@@ -1433,6 +1433,11 @@ void main() {
     mapped *= brightness;
     mapped = clamp((mapped - 0.5) * contrast + 0.5, 0.0, 1.0);
     mapped = pow(mapped, vec3(1.0 / gamma_v));
+    {   // (the picture's contrast: compose_response.glsl)
+        float mid = 0.16;
+        if (pfx.d.valid > 0.5) mid = dot(tone_curve(vec3(pfx.d.avg * pfx_exposure(pfx.d)), tm, pfx.d.look.x, pfx_look_L(pfx.d), pfx.d.look.y), vec3(0.2126, 0.7152, 0.0722));
+        mapped = film_contrast(mapped, clamp(0.72 * mid, 0.02, 0.15), u_exposure.grade2.w, smoothstep(0.006, 0.06, mid));
+    }
 
     // ---- Colour grading (display-linear). The controls are in the per-frame block
     // (u_exposure.grade / grade2, frame.cpp), as the numbers they are. ----

@@ -1664,3 +1664,10 @@ says how it is switched, so that a look can be taken before it is relied on.
 
 - Above the tree line a blocker of the sun is a rock: it takes a quarter of the sky a crown would (`terrain_rm_main_gi.glsl`). `bruna_rocks.h` `base` and `rock_rule.h` `slope_sink` seat stones deeper on a slope.
 - `dl_vis.glsl`: within 6 m of the eye a half lit surface gets eight more sun rays. One or two made the bus's white seats speckled as the sun came through the trees.
+
+## The picture's contrast (2026-12-24)
+
+`compose_response.glsl film_contrast` (test `[contrast]`), after the tone curve and the local tone mapping, on the luminance alone, in stops from the scene's own middle (72 % of the metered
+average as displayed): shadows up to 1.5 stops deeper, highlights up to 0.95 brighter, rolling into white from 0.72. The shadows' part fades out in a dark scene (displayed average 0.06 -> 0.006), or a night's fields
+turn black. Setting `film_contrast` (menu: "contrast (deep shadows, bright highlights)", 0 .. 2, default 1; `VIBE_PFX_CONTRAST`). `ltm_strength` went from 0.5 to 0.2 with it: exposure fusion lifts shadows and dims lights.
+On an HDR display the highlights now reach above paper white (`hdr_display_nits` opens up over 0.7).

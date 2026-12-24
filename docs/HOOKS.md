@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1380 hooks.
+1381 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -881,6 +881,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_PFX_AUTO_EXPOSURE` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |
 | `VIBE_PFX_BLOOM` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_COLORBLIND_MODE` | `engine/vk_engine/render/post_fx.cpp` |  |  |
+| `VIBE_PFX_CONTRAST` | (not committed yet) `engine/vk_engine/render/post_fx.cpp` | VIBE_PFX_CONTRAST=<0..2>: the picture's contrast |  |
 | `VIBE_PFX_DOF_STRENGTH` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |
 | `VIBE_PFX_EXPOSURE_COMP_EV` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_EXPOSURE_INDOOR` | `engine/vk_engine/render/post_fx.cpp` |  |  |

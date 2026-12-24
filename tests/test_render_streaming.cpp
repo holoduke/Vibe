@@ -60,6 +60,22 @@ TEST_CASE("A shadow crossing a bright reflection keeps its tonal order", "[rende
     }
 }
 
+TEST_CASE("the picture's contrast: deeper shadows, brighter highlights, no tone lost or turned round", "[compose][contrast]") {
+    for (float mid : { .03f, .1f, .2f }) for (float amount : { .5f, 1.f, 2.f }) {
+        float last = 0.f;
+        for (float y = 1e-5f; y <= 1.f; y *= 1.02f) {
+            const float o = film_contrast(vec3(y), mid, amount, 1.f).x;
+            CHECK(o >= last); CHECK(o <= 1.0001f);
+            if (y < mid * .5f) CHECK(o < y);
+            if (y > mid * 2.f) CHECK(o >= y);
+            last = o;
+        }
+        CHECK(std::abs(film_contrast(vec3(mid), mid, amount, 1.f).x - mid) < 1e-4f);
+    }
+    CHECK(film_contrast(vec3(.004f), .02f, 1.f, 0.f).x == Catch::Approx(.004f));      // (a dark night: its shadows stay)
+    CHECK(film_contrast(vec3(.02f, .2f, .5f), .1f, 0.f, 1.f) == vec3(.02f, .2f, .5f));
+}
+
 TEST_CASE("HDR10 preserves shadow steps, sky paper white and the display peak", "[renderer]") {
     auto encode10 = [](float nits) {
         return int(std::round(1023.f * hdr_encode_pq(vec3(nits)).x));
