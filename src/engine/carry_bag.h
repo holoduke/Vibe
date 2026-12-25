@@ -21,6 +21,7 @@ namespace vibe::carry_bag {
 
 constexpr glm::vec3 kGrip{ 0.0f, 0.415f, 0.0f };     // the handles' grip in the bag's frame (duffel.txt `grip`)
 constexpr float kLean = 0.080f;                       // radians the trunk leans away (about 5 degrees: it is heavy)
+constexpr float kHangOut = 0.105f, kHangFore = 0.035f;    // (2026-12-25) hanging: the wrist's way down from the shoulder this much out / forward per metre of arm
 constexpr float kOut = 0.125f;                        // the wrist this far out to the side of the shoulder (2026-12-23: was 0.20, held away from him as if it weighed
                                                       // nothing; now the arm hangs and the bag lies against the leg, which tips it out: inward_limit)
 constexpr float kReach = 0.985f;                      // shoulder to wrist: this share of the arm (the elbow a touch bent)
@@ -36,6 +37,14 @@ inline float smooth(float a, float b, float x) { const float t = std::clamp((x -
 // along the fingers and off the surface).
 inline glm::vec3 grip_of_wrist(glm::vec3 wrist, const Hold& h, float palm_len) { return wrist + h.fingers * (palm_len * 0.80f) + h.palm * 0.028f; }
 inline glm::vec3 wrist_of_grip(glm::vec3 grip, const Hold& h, float palm_len) { return grip - h.fingers * (palm_len * 0.80f) - h.palm * 0.028f; }
+// ... in the hand as it is posed now: the handles lie across the fingers' roots, whichever way the hand has turned.
+inline glm::vec3 grip_in_hand(const anim::CharacterAnimator& a, const anim::AnimationSet& set, int side) {
+    const int hd = set.runtime->rig()[side == 0 ? anim::Role::LeftHand : anim::Role::RightHand];
+    if (hd < 0) return glm::vec3(0.0f);
+    const glm::mat4& M = a.model()[size_t(hd)]; const auto& H = set.hand[side & 1];
+    if (!H.ok) return glm::vec3(M[3]);
+    return glm::vec3(M[3]) + glm::normalize(glm::mat3(M) * H.a0) * (H.palm * 0.86f) + glm::normalize(glm::mat3(M) * H.n0) * 0.022f;      // (a wrap 14 mm thick in the hook of the closed fingers; at 0.98 it lay under them)
+}
 inline float palm_of(const anim::AnimationSet& set, int side) { return set.hand[side & 1].ok ? set.hand[side & 1].palm : 0.08f; }
 
 // A hand at the side with the bag (1 right, 0 left - mirrored in x): from this body's own rest skeleton (its shoulder and arm's length).
@@ -88,6 +97,7 @@ inline void apply(anim::CharacterAnimationInput& in, const Hold& carry, glm::vec
         in.hold_palm[k] = carry.palm;
         in.hold_curl[k] = 1.0f;
         in.hold_halflife = 0.15f;
+        in.hold_hang[k] = 1.0f - m.reach; in.hold_hang_way[k] = glm::vec3(kHangOut * side_x(k), -1.0f, -kHangFore + 1.4f * arm_fore);
         in.hold_lean = kLean * side_x(k) * (1.0f - m.reach);      // (+: to his left, away from the right hand's weight; the other way for the left)
     }
     if (m.bend > 1e-3f) {
@@ -150,7 +160,7 @@ constexpr float kZeta = 0.65f;           // damping: a full bag of cloth, not a 
 constexpr float kTwistW = 5.0f, kTwistZeta = 0.35f, kTwistGain = 0.20f, kTwistMax = 0.14f;
 constexpr float kMaxSwing = 0.24f;       // radians, either way (a hard start, a fall: it does not fly up)
 constexpr float kMaxOut = 0.45f;         // and out to the side: as far as the leg can push it with the hand close in (inward_limit)
-constexpr float kHalfAcross = 0.15f, kBottom = 0.415f, kTopEdge = 0.115f;      // the bag: half its width, the grip over its bottom and over its top
+constexpr float kHalfAcross = 0.13f, kBottom = 0.415f, kTopEdge = 0.115f;      // the bag: half its width, the grip over its bottom and over its top
 constexpr float kLegOut = 0.19f;         // the leg's outer surface, out from the body's middle line (m)
 constexpr float kSubstep = 1.0f / 240.0f;
 

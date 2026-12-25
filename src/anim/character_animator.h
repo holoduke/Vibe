@@ -702,6 +702,11 @@ struct CharacterAnimationInput {
     glm::vec3 hold_fingers[2]{ glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 0.0f, -1.0f) };
     glm::vec3 hold_palm[2]{ glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f) };
     float     hold_curl[2]{ 1.0f, 1.0f };
+    // hold_hang (2026-12-25, a heavy bag): how much (0..1) the arm HANGS from its own shoulder, wherever that goes, instead of going to
+    // hold_grip: nearly straight along hold_hang_way, the hand in line with the forearm, the fingers hooked. A hand held at a fixed
+    // place beside a body that moves looked like a doll's.
+    float     hold_hang[2]{};
+    glm::vec3 hold_hang_way[2]{ glm::vec3(-0.1f, -1.0f, 0.0f), glm::vec3(0.1f, -1.0f, 0.0f) };
     // Blend toward a tucked, forward elbow as a hand comes in to the face.
     float     hold_tuck[2]{};
     float     hold_halflife = 0.12f;

@@ -124,6 +124,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "club_motion.qanim").c_str(), "", "kimodo_party_tech_", false);  // (techno, on the beat: engine/party_floor.h)
         append_pack((folder + "live_motion.qanim").c_str(), "", "kimodo_live_", false);       // (waiting, talking and listening on one's feet: npc/stand_life.h)
         append_pack((folder + "seat_motion.qanim").c_str(), "", "kimodo_seat_", false);       // (sitting, talking and listening on a chair: npc/seat_life.h)
+        append_pack((folder + "bag_motion.qanim").c_str(), "", "kimodo_bag_", false);         // (the intro: off the bus with a heavy bag, walking with it: tools/anim/kimodo_bag.py)
         append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {

@@ -3214,6 +3214,7 @@ private:
     void      story_bag_place(float yaw);                    // (story.cpp) ... the bag's frame, after his pose
     bool      story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw, int* hand = nullptr, float* sw = nullptr) const;      // (player_body.cpp, agent "duffel") ... the duffel: game::story::Carry's phase and u, where it stands / goes (its bottom) and its yaw; the hand (1 right, 0 left) and switching (0 .. 1, < 0 none)
     bool      story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const;      // ("press") ... pressing a tower button now: its face point, normal, the press's share and seconds
+    int       story_player_clip(float& time) const;                                         // the clip that is his whole motion now (`act t take`, the walk with the bag), -1 none
     bool      story_player_presses() const;                                                 // ("press") ... the scene has him press buttons (the story lift's doors are theirs)
     float     story_player_next_place() const;                                              // ("press2") ... seconds until the scene next places him (-1 none): a scene's lift ride's length
     bool      story_player_stands(glm::vec3& vel) const;      // (player_body.cpp) ... he is on his feet there (story_player_seat's place is where they are), walking at vel
