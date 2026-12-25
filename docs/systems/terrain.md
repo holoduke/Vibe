@@ -321,6 +321,15 @@ Run `--tests=river_bank` for placement, mesh closure and player clearance. With 
 
 ## Cliff walls and rock detail
 
+2026-12-26, black cliffs (the owner: "let them blend in nicely. and black rocks with lots of small rocks and medium rocks"):
+the sea cliffs (`sea_cliffs.glsl` `scl_colour`) and the grey rock elsewhere (`rock_form.glsl` `rf_colour`, the steep face in
+`terrain_rm_main_ground.glsl` - one tone, keep the two in step) are dark basalt. The loose rocks (`scree_stream.cpp`,
+`scatter.cpp` `scree_place`) no longer end at the home tile: beyond it a 40 m chunk is made on a worker (`far_chunk`: a look at the
+slope every 5 m first, then a 1.25 m grid of heights; only a placed stone asks for the exact ground), so the sea cliffs have them too.
+By a cliff - its foot or its rim - there are up to 14 candidates a cell instead of 5. The stone carpet (`tuft_place.comp` `cliff_near`)
+lays small stones at a foot and a rim. Both mark a black stone by a colour factor under 0.6 (loose rock) / 0.30 (carpet), read in `scatter.frag`.
+
+
 The 19 inland walls and six coastal walls in `assets/cliffs` keep their distinct rock types and bedding directions. Blender rounds the exposed relief along the original slope normal before adding the smaller joints. The relief limit scales with the shorter side of each wall. Coastal walls allow deeper ledges. Every wall has three detail levels, a collision grid and three texture layers. The middle mesh drives walking and physics. The largest wall has 38,000, 9,800 and 1,850 triangles at its three levels.
 
 `rock_form.glsl` applies less baked occlusion to steep stone where the lighting pass also shades the crevices. The colour of the underlying cliff in `terrain_rm_main_ground.glsl` follows the lighter stone. The coastal palette in `sea_cliffs.glsl` retains a dark wet base at the waterline.

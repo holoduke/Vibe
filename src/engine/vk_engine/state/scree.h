@@ -8,9 +8,14 @@
 
 #include <map>
 #include <utility>
+#include <future>
 #include <vector>
 
 namespace vibe {
+
+// 40 m of ground: kScreeChunkCells x kScreeChunkCells of the rule's 5 m cells.
+constexpr int kScreeChunkCells = 8;
+struct ScreeChunk { std::vector<ScatterInstance> rocks[kScreeMeshes]; glm::vec3 mn{ 0.0f }, mx{ 0.0f }; };
 
 struct VulkanEngine::ScreeState {
     ScatterParams params{};                  // the rule's inputs (build_scatter_from; trees not kept)
@@ -54,13 +59,17 @@ struct VulkanEngine::ScreeState {
         vkCmdBindIndexBuffer(cmd, cube.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
     // A chunk = kChunkCells x kChunkCells of the rule's 5 m cells.
-    static constexpr int   kChunkCells = 8;  // 40 m
-    struct Chunk { std::vector<ScatterInstance> rocks[kScreeMeshes]; glm::vec3 mn{ 0.0f }, mx{ 0.0f }; };
+    static constexpr int   kChunkCells = kScreeChunkCells;
+    using Chunk = ScreeChunk;
     std::map<std::pair<int, int>, Chunk> chunks;
+    // Beyond the home tile the ground comes from the world's formula, so a chunk is made on a worker, one at a time.
+    std::future<Chunk> job;
+    std::pair<int, int> job_key{};
+    int           job_epoch = 0, epoch = 0;  // (a job begun before the ground or the rule changed is thrown away)
     // The instances on the GPU: kBuffers ring buffers (one is rewritten while the others may
     // still be read by the frames in flight), each sorted by mesh then chunk.
     static constexpr int      kBuffers = 3;
-    static constexpr uint32_t kCapacity = 60000;
+    static constexpr uint32_t kCapacity = 90000;
     VkBuffer      buf[kBuffers]{};
     VmaAllocation alloc[kBuffers]{};
     void*         mapped[kBuffers]{};

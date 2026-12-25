@@ -371,7 +371,7 @@ void place_coast(const Env& env) {
         }
         z += 140.0f + 80.0f * float((hz >> 16) % 101u) / 101.0f;
     }
-    // 2. fallen blocks at the foot: one in every 18 - 40 m, 2 - 9 m off the face, about a fifth of the cliff
+    // 2. fallen blocks at the foot: one in every 10 - 24 m, 2 - 9 m off the face, about a fifth of the cliff
     for (float zb = -2340.0f; zb < -1460.0f;) {
         const uint32_t hb = hash_u(uint32_t(int(zb) + 65536), 0xB10Cu, 5u);
         const float H = sea_cliffs::height(zb);
@@ -383,7 +383,7 @@ void place_coast(const Env& env) {
             const float g = sea_cliffs::ground(env.ground(p.x, p.y), p.x, p.y);      // (the rule again: the same if its tiles are in, and right if they are not yet - this runs at start-up)
             if (add_fixed(env, piece, p, std::min(g, wl) - 0.25f * sc * height_of(piece), float(hb % 628u) * 0.01f, sc, 6, 1)) ++n_block;
         }
-        zb += 18.0f + 22.0f * float((hb >> 20) % 97u) / 97.0f;
+        zb += 10.0f + 14.0f * float((hb >> 20) % 97u) / 97.0f;
     }
     log::infof("[rocks] sea cliff (the ground's: engine/sea_cliffs.h): %d stacks / arches off the face, %d fallen blocks at its foot", n_stack, n_block);
 }

@@ -693,6 +693,19 @@ float bruna_foot(vec2 xz, vec3 Nn, float height) {
     return foot;
 }
 
+// THE CLIFFS' BROKEN ROCK (2026-12-25): x how close xz lies to the foot of a face, y to its rim, 0..1, from eight
+// samples of the near ground's heights at 4 and 9 m.
+vec2 cliff_near(vec2 xz, float h) {
+    float up = 0.0, down = 0.0;
+    for (int k = 0; k < 8; ++k) {
+        float d = k < 4 ? 4.0 : 9.0;
+        vec2  o = (k & 3) == 0 ? vec2(d, 0.0) : (k & 3) == 1 ? vec2(0.0, d) : (k & 3) == 2 ? vec2(-d, 0.0) : vec2(0.0, -d);
+        float s = (ground_h(xz + o) - h) / d;
+        up = max(up, s); down = max(down, -s);
+    }
+    return vec2(smoothstep(0.80, 1.35, up), smoothstep(0.80, 1.35, down));
+}
+
 void carpet_place(uint PB, uint idx) {
     if (idx >= uint(P_CELL.w)) return;
     // scarpet::Schedule. Row 12 is shared with the water rules.
@@ -761,6 +774,11 @@ void carpet_place(uint PB, uint idx) {
                               ground_h(xz - vec2(0.0, e)) - ground_h(xz + vec2(0.0, e))));
     float wl = pc.misc.z + sea_at(PB, xz).y;
     float w  = scp_weight(xz, h, Nn.y, wl, sand_ground(xz));
+    // The foot of a face lies full of what broke off it, its rim less so; the largest up to half a metre.
+    vec2 clf = h > wl - 0.4 && h < 150.0 ? cliff_near(xz, h) : vec2(0.0);
+    clf *= smoothstep(0.28, 0.45, Nn.y) * (1.0 - smoothstep(0.0, 0.35, sand_ground(xz)));
+    float broken_k = max(clf.x, 0.6 * clf.y);
+    w = max(w, 0.95 * broken_k);
     // (the quarry's working floor - its pit, quarry.h kPit: trucks run there; a few stones, not a field of them)
     // (a walking trail: feet push the stones aside, water washes them clean in its gullies)
     vec4 trl = trail_at(xz, 0.0, false);
@@ -857,6 +875,10 @@ void carpet_place(uint PB, uint idx) {
         if (shape == 3 || shape == 7) shape = (shape + 1 + int(cand % 2u)) % kScpShapes;
         sz *= 1.0 + 0.7 * smoothstep(0.14, 0.28, sz) * cl_hash01(cell_id, 0x3E000000u + cand, kind_k);
     }
+    if (broken_k > 0.2) {
+        if (shape == 3 || shape == 7) shape = (shape + 1 + int(cand % 2u)) % kScpShapes;
+        sz *= 1.0 + 0.9 * broken_k * smoothstep(0.10, 0.28, sz);
+    }
     if (rbk.x > 0.3 && sz > 0.12) sz *= 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.8, abs(rbk.y)));      // (boulders up to ~0.6 m at the waterline)
     if (hole > 0.3) {                                              // (broken, not worn; the largest up to half a metre)
         if (shape == 3 || shape == 7) shape = (shape + 1 + int(cand % 2u)) % kScpShapes;
@@ -941,6 +963,11 @@ void carpet_place(uint PB, uint idx) {
     // moss on the stones where the ground is damp and green (low, not the sandstone country nor the high ground)
     float moss = clamp((1.0 - sw) * (1.0 - smoothstep(55.0, 80.0, h)) * smoothstep(0.45, 0.9, scp_noise(xz, 0.21, vec2(3.0, 17.0))) * 0.8, 0.0, 1.0);
     moss *= 1.0 - hole;
+    // A cliff's own black rock: a value under 0.30 tells scatter.frag so.
+    if (cl_hash01(cell_id, 0x3F000000u + cand, kind_k) < 0.94 * broken_k * (1.0 - cone) * (1.0 - hole)) {
+        col = vec3(0.15 + 0.13 * c0) * (c1 < 0.8 ? vec3(0.97, 0.99, 1.03) : vec3(1.03, 0.94, 0.86));
+        moss *= 0.35;
+    }
     if (rbk.x > 0.01) { col *= mix(1.0, 1.18, rbk.x * smoothstep(0.1, 1.0, rbk.y)); moss *= 1.0 - rbk.x; }      // (river stones: washed clean, paler above the wet margin)
     vec2 oe = up.xz / (abs(up.x) + abs(up.y) + abs(up.z));        // (up.y > 0: the upper half of the octahedron only)
     vec2 oq = floor(clamp(oe * 0.5 + 0.5, 0.0, 1.0) * 2047.0 + 0.5);

@@ -103,6 +103,8 @@ float cliff_steep_tan();
 // for an Env whose callbacks may run there, for the area lo..hi (x, z); the walls are taken into
 // slots when the worker is done. cliff_wait() waits for a cell still being made (before shutdown).
 using CliffEnvFor = std::function<Env(glm::vec2 lo, glm::vec2 hi)>;
+// The same maker, kept for the loose rocks beyond the home tile (scree_stream.cpp); empty until the rocks are placed.
+CliffEnvFor& worker_env();
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye);     // true when the slots changed
 void cliff_ground_changed(float x0, float z0, float x1, float z1);   // a height tile came / went there: its cells are made again (chart x, z)
 void cliff_wait();
