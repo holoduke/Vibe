@@ -530,6 +530,76 @@ def hat_hair(self, level, src, dst, log):
     return len(tri), len(out)
 
 
+def _kit_hardhat(self, level, head_pts, eye_y, bone, log):
+    """A worker's HARD HAT on this head (2026-12-25; before: the soldier's netted helmet in white paint, 21,687 triangles):
+    a smooth shell, three ridges over the crown, a lip all round and a short peak. Rigid on the head; it faces -Z."""
+    top_y = float(head_pts[:, 1].max())
+    y0 = eye_y + 0.052                             # (the rim: over the brows and the ears' tops)
+    top = head_pts[head_pts[:, 1] > y0 - 0.004]
+    cz = 0.5 * (top[:, 2].max() + top[:, 2].min())
+    rx, rz = float(np.abs(top[:, 0]).max()) + 0.021, 0.5 * float(top[:, 2].max() - top[:, 2].min()) + 0.022
+    H = top_y - y0 + 0.030                         # (the harness: 3 cm of air over the crown)
+    PR, PY = 0.72, 0.92                            # (the shell's profile: steep at the side, round on top)
+    q = np.sqrt((top[:, 0] / rx) ** 2 + ((top[:, 2] - cz) / rz) ** 2)
+    room = H * np.sqrt(np.maximum(1.0 - np.minimum(q, 1.0) ** (2.0 / PR), 0.0)) ** PY - (top[:, 1] - y0)
+    seg, rows = ((64, 18), (24, 8), (12, 4))[level]
+
+    def shell(a, th, out=0.0):
+        r = np.cos(th) ** PR
+        return np.array([(rx + out) * r * np.sin(a), y0 + (H + out) * max(np.sin(th), 0.0) ** PY, cz - (rz + out) * r * np.cos(a)])
+
+    def over(x, z, out):                           # (the shell's surface above a place, `out` over it)
+        rho = min(np.sqrt((x / rx) ** 2 + (z / rz) ** 2), 1.0)
+        return np.array([x, y0 + H * np.sqrt(max(1.0 - rho ** (2.0 / PR), 0.0)) ** PY + out, cz + z])
+    mid = np.array([0.0, y0 + 0.02, cz])
+    dome, trim, dark = Soup(), Soup(), Soup()
+    ring = [[dome.v(shell(2 * np.pi * k / seg, 0.5 * np.pi * j / rows)) for k in range(seg)] for j in range(rows)]
+    crown = dome.v(np.array([0.0, y0 + H, cz]))
+    for j in range(rows):
+        for k in range(seg):
+            a, b = ring[j][k], ring[j][(k + 1) % seg]
+            if j + 1 < rows:
+                dome.quad(a, b, ring[j + 1][(k + 1) % seg], ring[j + 1][k], dome.P[a] - mid)
+            else:
+                dome.tri(a, b, crown, np.array([0.0, 1.0, 0.0]))
+    # the lip, and out of it the peak: its upper side, its edge, its lower side; the inside, dark, a little way up
+    up, lo, inn, deep = [], [], [], []
+    for k in range(seg):
+        a = 2 * np.pi * k / seg
+        f = max(np.cos(a), 0.0) ** 1.6             # (1 in front, 0 from the side on)
+        w = np.array([np.sin(a), 0.0, -np.cos(a)])
+        p = shell(a, 0.0) + w * 0.009 + np.array([0.0, -0.005 - 0.010 * f, -0.040 * f])
+        up.append(trim.v(p)); lo.append(trim.v(p - np.array([0.0, 0.0035, 0.0])))
+        inn.append(trim.v(shell(a, 0.0, -0.004) - np.array([0.0, 0.003, 0.0])))
+        deep.append((dark.v(shell(a, 0.0, -0.004) - np.array([0.0, 0.003, 0.0])), dark.v(shell(a, 0.30, -0.012))))
+    root = [trim.v(shell(2 * np.pi * k / seg, 0.0) + np.array([0.0, 0.003, 0.0])) for k in range(seg)]
+    for k in range(seg):
+        k1 = (k + 1) % seg
+        w = trim.P[up[k]] - mid; w[1] = 0.0; w /= np.linalg.norm(w)
+        trim.quad(root[k], root[k1], up[k1], up[k], np.array([0.0, 1.0, 0.0]) + 0.3 * w)
+        trim.quad(up[k], up[k1], lo[k1], lo[k], w)
+        trim.quad(lo[k], lo[k1], inn[k1], inn[k], np.array([0.0, -1.0, 0.0]))
+        dark.quad(deep[k][0], deep[k1][0], deep[k1][1], deep[k][1], -w)
+    if level < 2:
+        n = 32 if level == 0 else 8
+        for x, half, reach, tall in ((0.0, 0.010, 0.80, 0.0055), (0.036, 0.006, 0.66, 0.0040), (-0.036, 0.006, 0.66, 0.0040)):
+            line = []
+            for i in range(n + 1):
+                s = 2.0 * i / n - 1.0
+                h = tall * min(1.0, 4.0 * (1.0 - abs(s))) - 0.0008
+                line.append([trim.v(over(x + o, s * reach * rz, h if in_ else -0.0015)) for o, in_ in ((-half - 0.003, 0), (-half, 1), (half, 1), (half + 0.003, 0))])
+            for i in range(n):
+                for c, side in ((0, -1.0), (1, 0.0), (2, 1.0)):
+                    trim.quad(line[i][c], line[i][c + 1], line[i + 1][c + 1], line[i + 1][c], np.array([side, 1.0, 0.0]))
+    pieces = [_piece(dome, STEEL_UV, bone, "third"), _piece(trim, STEEL_UV, bone, "third"), _piece(dark, DARK_UV, bone, "own")]
+    X, _, T = dome.done()
+    self.helmet_tree[level] = (tree_of(X, T), np.array([0.0, y0 + 0.004, cz]))
+    log(f"  kit: hard hat level {level}: {sum(len(p[6]) for p in pieces)} triangles, {2 * rx * 100:.1f} x {2 * rz * 100:.1f} cm, "
+        f"the least room over the skull {room.min() * 1000:.0f} mm")
+    return pieces
+
+
 Kit.cap = _kit_cap
+Kit.hardhat = _kit_hardhat
 Kit.epaulettes = _kit_epaulettes
 Kit.hat_hair = hat_hair

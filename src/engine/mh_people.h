@@ -168,7 +168,7 @@ int nail_polish(uint32_t person, uint32_t ctx, bool female, bool uniform);
 
 // The numeric values are also used by people.glsl. Accent is a second dye
 // for the top only. The garment's trim mask and the third garment stay intact.
-enum class Fabric : uint8_t { Plain, Breton, Check, Flannel, Oxford, Alpine, Blossom, Sequin };
+enum class Fabric : uint8_t { Plain, Breton, Check, Flannel, Oxford, Alpine, Blossom, Sequin, Staff, Coverall };
 struct Wear {
     uint32_t ctx = 0;
     int   id = -1, outfit = 0;                     // the identity (the cast's number) and its outfit (0 its first, k = more[k - 1])

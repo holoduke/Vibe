@@ -1757,3 +1757,17 @@ own shirt), drawn on the skeleton by `people/hiker_gear.cpp`. The straps are fit
 - **Hair in the shade** ("A FACE IN THE SHADE"): dark hair takes more of the place's light; a brown sideburn in the shade of the hair over it was black.
 - **Pale linen with black smears**: occlusion (the fine one and the capsules) goes by the cloth's surface, not by its threads, and what is finer
   than ~8 texels in a garment's normal map counts for less than half.
+
+## Work clothes, a hard hat, brow ends (2026-12-25)
+
+- **Shop and hotel staff** (`wear.txt` `fabric staff r g b`): the fitted shirt drawn as a knit shirt, the collar in the accent, a small emblem on
+  one side of the chest and a name badge on the other.
+- **Technicians** (`fabric coverall r g b`, top and bottom in one colour): the accent on the collar, a zip under a stitched strip, two chest
+  pockets with flaps, a name patch. Both are `people.glsl work_dye`: drawn at fixed places of the canonical body in the rest pose
+  (`g_people_rest`; the figure faces -Z), so they fit every body, need no new cook and no texture.
+- **The hard hat** was the soldier's netted helmet in white paint (21,687 triangles near by). `mh_kit.py hardhat` makes a smooth shell with
+  three ridges, a lip and a peak: about 3,300, 700 and 180. `people.glsl` draws it as plastic (part 12 of somebody with a worker's bands).
+  `tools/character/swap_hardhat.py` puts it into cooked bodies and leaves the hair under it out; a full cook makes the same hat.
+- **Brows** ended by the nose in a straight cut. They round off there and thin out over 8 mm (`make_mh_people.py brow_under_cards`). The skin
+  atlas now holds `mh_raw/_tiles_ends`: those are the old tiles for the next `skin_patch.py`.
+- **To see them**: `VIBE_NPC_CAM=clerk,...` and `technician,...` (with `w-` in front: a woman).

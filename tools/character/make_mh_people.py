@@ -1225,6 +1225,12 @@ def brow_under_cards(cards, reach=BROW_REACH):
     m[ys, xs] = smooth(reach + 0.0012, reach - 0.0012, d)
     if BROW_GROOM > 0.0:
         m = brow_groomed(A, up, side) * (m > 0.0)        # (never beyond the old shade: the cards' own reach)
+        # (2026-12-25: by the nose the band was cut off straight, the end of a ruler. It rounds off there and thins out over ~8 mm:
+        #  the lower corner stands furthest in, the hairs above it lie further out)
+        s_in = float(brow_lines(A, BROW_GROOM)[3])
+        x_, lo_, hi_ = brow_lines(A, BROW_GROOM)[:3]
+        h_ = np.clip((up - np.interp(side, x_, lo_)) / np.maximum(np.interp(side, x_, hi_) - np.interp(side, x_, lo_), 1e-4), 0.0, 1.0)
+        m = m * (0.12 + 0.88 * smooth(0.0, 0.0085, side - s_in - 0.0045 * h_ ** 1.5)).astype(np.float32)
     if BROW_TAPER:
         s0, s1 = float(np.abs(A[:, 0]).min()), float(np.abs(A[:, 0]).max())
         m *= np.interp((side - s0) / max(s1 - s0, 1e-4), [BROW_TAPER[0], 1.0], [1.0, BROW_TAPER[1]]).astype(np.float32)
@@ -2993,9 +2999,8 @@ def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None, legs
         if DOGTAGS and kit_level < 2:
             pieces.append(KIT.dogtags(bp, bt, G, CI, log))
         pieces = [p_ + ("own",) for p_ in pieces if p_ is not None]
-        if HARDHAT:       # (the helmet's shape as a hard hat: every vertex on the steel patch of the tile, flat grey - tinted by the third colour)
-            X, N_, u, row, b_, w_, tri = KIT.helmet(kit_level, HEAD_REST, CANON[CI["LeftEye"]][2].y, log)
-            pieces.append((X, N_, np.full(len(X), 288.0 / 1024.0), np.full(len(X), (int(1024 * mh_kit.VEST_ROWS) + 32) / 1024.0), b_, w_, tri, "third"))
+        if HARDHAT:       # (a worker's hard hat, tinted by the third colour: mh_kit.py hardhat)
+            pieces += KIT.hardhat(kit_level, HEAD_REST, CANON[CI["LeftEye"]][2].y, CI["Head"], log)
         if CAP:           # (a peaked cap, rigid on the head: mh_kit.py cap)
             pieces += KIT.cap(kit_level, HEAD_REST, CANON[CI["LeftEye"]][2].y, G, CI, log)
         if EPAULETTES:    # (shoulder boards on the cloth just written)

@@ -1787,6 +1787,9 @@ void VulkanEngine::npc_tick(float dt) {
             if (w.size() > 2 && w.rfind("mh", 0) == 0 && std::isdigit(static_cast<unsigned char>(w[2])))
                 return v.kind == npc::Kind::Person && v.car == npc::kNoCar && v.pose != npc::Pose::Sit && people_look(((uint32_t(v.id)) << 8 | uint32_t(v.look)) + 1u, uint8_t(npc::dress_of(v.look))).mh == std::atoi(w.c_str() + 2);
             if (w == "bartender") return v.kind == npc::Kind::Person && (v.pose == npc::Pose::Stand || v.pose == npc::Pose::Work) && v.style == 12;    // (the beach bar's: face close-ups, VIBE_FACE_CAM)
+            // (somebody at work by his clothes: the shops' staff, a technician - wear.txt `shop`, `tech`)
+            if (w == "clerk") return v.kind == npc::Kind::Person && v.car == npc::kNoCar && npc::is_shop_staff(uint8_t(v.look));
+            if (w == "technician") return v.kind == npc::Kind::Person && v.car == npc::kNoCar && npc::dress_of(v.look) == npc::Dress::Technician;
             if (v.act != npc::Act::None) return false;
             if (w == "bar") return v.pose == npc::Pose::Sit && v.style == 1;
             if (w == "table") return v.pose == npc::Pose::Sit && (v.style == 2 || v.style == 3);

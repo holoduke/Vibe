@@ -748,6 +748,57 @@ float fabric_stripe(float x, float width, float footprint) {
     return mix((area.y - area.x) / w, width, smoothstep(0.55, 1.0, w));
 }
 
+// WORK CLOTHES (2026-12-25; wear.txt `fabric staff` / `fabric coverall`). Drawn at the canonical body's places in the rest pose, as the
+// bands and the belts are: it faces -Z, its left is -X. Staff: a pique knit, the collar in the accent, a small emblem and a name
+// badge. Coverall: the accent on the collar, a zip under a stitched strip, two chest pockets with flaps, a name patch.
+float work_box(vec2 p, vec2 c, vec2 half_size) { vec2 d = abs(p - c) - half_size; return max(d.x, d.y); }      // (< 0 inside)
+float work_line(float d, float w, float aa) { return (1.0 - smoothstep(w - aa, w + aa, abs(d))) * (1.0 - smoothstep(w, 5.0 * w, aa)); }
+vec3 work_dye(bool coverall, vec3 base, vec3 accent, vec2 cloth, vec2 fw) {
+    vec3  q  = g_people_rest;
+    float aa = max(0.0004, 0.5 * max(fwidth(q.x), fwidth(q.y)));
+    vec3  c  = base;
+    float px = max(fw.x, fw.y) * 260.0;
+    if (!coverall && px < 0.7) {                   // (the knit's small waffle)
+        vec2 k = abs(fract(cloth * 260.0) - 0.5);
+        c *= 1.0 + 0.16 * (1.0 - smoothstep(0.35, 0.7, px)) * (k.x + k.y - 0.5);
+    }
+    float collar = smoothstep(1.488 - aa, 1.488 + aa, q.y) * (1.0 - smoothstep(0.088, 0.094, length(vec2(q.x, q.z - 0.005))));
+    c = mix(c, accent, collar);
+    if (q.z > 0.0 || abs(q.x) > 0.16) return c;
+    if (coverall) {
+        if (q.y < 1.475) {
+            c *= 1.0 - 0.42 * work_line(abs(q.x) - 0.021, 0.0011, aa);
+            float teeth = 0.75 + 0.25 * step(0.5, fract(q.y * 260.0));
+            float zip = work_line(q.x, 0.0032, aa);
+            c = mix(c, vec3(0.34, 0.33, 0.30) * mix(teeth, 0.87, smoothstep(0.0008, 0.002, aa)), zip);
+            g_people_rough = mix(g_people_rough, 0.42, zip);
+        }
+        vec2  s = vec2(abs(q.x), q.y);
+        float pocket = work_box(s, vec2(0.086, 1.287), vec2(0.042, 0.050)), flap = work_box(s, vec2(0.086, 1.324), vec2(0.044, 0.015));
+        c *= 1.0 - 0.40 * max(work_line(pocket, 0.0012, aa), work_line(flap, 0.0014, aa));
+        c *= 1.0 - 0.22 * step(0.0, flap) * (1.0 - smoothstep(0.0, 0.007, flap)) * step(q.y, 1.310);      // (the flap's own shade)
+        float stud = length(s - vec2(0.086, 1.316)) - 0.0045;
+        c = mix(c, vec3(0.30, 0.29, 0.27), 1.0 - smoothstep(-aa, aa, stud));
+    }
+    // the badge (a plate; on the overall a sewn patch over the pocket): two dark lines of writing, unread
+    vec2  at = coverall ? vec2(-0.086, 1.356) : vec2(-0.088, 1.330), size = coverall ? vec2(0.034, 0.0095) : vec2(0.031, 0.0105);
+    float plate = work_box(q.xy, at, size), in_plate = 1.0 - smoothstep(-aa, aa, plate);
+    if (in_plate > 0.0) {
+        vec2  t = (q.xy - at) / size;
+        float letters = step(0.28, people_hash(vec2(floor(t.x * 13.0), 3.0 + floor(t.y * 2.0))));
+        float line = (1.0 - smoothstep(0.24, 0.32, abs(t.y - 0.22))) * step(abs(t.x), 0.80) * letters + (1.0 - smoothstep(0.08, 0.14, abs(t.y + 0.55))) * step(abs(t.x), 0.55);
+        vec3  plate_c = mix(coverall ? vec3(0.60, 0.58, 0.52) : vec3(0.76, 0.77, 0.76), vec3(0.03, 0.04, 0.06), mix(0.35, clamp(line, 0.0, 1.0), 1.0 - smoothstep(0.0008, 0.0025, aa)) * 0.9);
+        c = mix(c, plate_c, in_plate);
+        if (!coverall) g_people_rough = mix(g_people_rough, 0.38, in_plate);
+    }
+    if (!coverall) {                               // (the emblem on the other side: a ring with a wave in it)
+        vec2  e = q.xy - vec2(0.086, 1.332);
+        float ring = work_line(length(e) - 0.0125, 0.0016, aa), wave = work_line(e.y - 0.0030 * sin(e.x * 420.0), 0.0016, aa) * step(length(e), 0.0125);
+        c = mix(c, accent, max(ring, wave));
+    }
+    return c;
+}
+
 vec3 fabric_dye(int style, vec3 base, vec3 accent, vec2 cloth, vec2 fw) {
     // mhp::Fabric. Striped knits match at the side seams in bind space.
     // The other fabrics follow the garment's cut panels, including sleeves,
@@ -765,6 +816,7 @@ vec3 fabric_dye(int style, vec3 base, vec3 accent, vec2 cloth, vec2 fw) {
         vec3 dye = mix(base, accent, 1.0 - smoothstep(.052-aa,.052+aa,band));
         return mix(dye, vec3(.70,.65,.52), 1.0 - smoothstep(.005-aa,.005+aa,trim));
     }
+    if (style == 8 || style == 9) return work_dye(style == 9, base, accent, cloth, fw);
     if (style == 4) {
         return mix(base, accent, fabric_stripe(cloth.x * 91.0, .21, fw.x * 91.0));
     }
@@ -967,6 +1019,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     }
     vec4 c = textureGrad(u_albedo[kPeopleMhSlot + 1], uv, pdu1, pdu2);
     vec4 nm = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1, pdu2);
+    // (a worker's hard hat: smooth plastic, the shell's own shape, a few dull scuffs)
+    if (part == 12 && L3.a < -1.5) {
+        g_people_mat = 1;
+        g_people_rough = mix(0.30, 0.46, people_vnoise(g_people_rest.xy * 60.0 + g_people_rest.z * 37.0));
+        return L2.rgb;
+    }
     if (part == 2 || part == 3 || part == 12 || part == 10 || part == 11) {     // garments: cloth (the sheen), their own normal map
         g_people_mat = part == 11 ? 1 : 11;
         // (the INSIDE of a garment, seen under a loose hem or in a sleeve's mouth: the body closes it off, next to no light

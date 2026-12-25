@@ -503,13 +503,16 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
         }
         if (r.fabric == mhp::Fabric::Plain) continue;
         fabrics |= 1u << unsigned(r.fabric);
-        CHECK(r.bands == 0);
         CHECK(r.has_tint[0]);
+        // (work clothes on those whose work it is and on nobody else; a pattern of one's own never at work, nor under bands)
+        if (r.fabric == mhp::Fabric::Staff) { CHECK(r.ctx == mhp::kCtxShop); CHECK(r.bands == 0); continue; }
+        if (r.fabric == mhp::Fabric::Coverall) { CHECK(r.ctx == mhp::kCtxTech); CHECK(r.has_tint[1]); CHECK(r.tint[0] == r.tint[1]); continue; }
+        CHECK(r.bands == 0);
         CHECK(r.ctx != mhp::kCtxShop);
         CHECK(r.ctx != mhp::kCtxTech);
     }
     CHECK(std::count(std::begin(street), std::end(street), true) >= 28);
-    CHECK((fabrics & 0xfeu) == 0xfeu); // all seven fabrics
+    CHECK((fabrics & 0x3feu) == 0x3feu); // all nine fabrics (the last two: work clothes)
     // every context has somebody of both sexes
     for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis, mhp::kCtxHouse, mhp::kCtxHotel, mhp::kCtxClub, mhp::kCtxHike }) {
         int n[2] = {};

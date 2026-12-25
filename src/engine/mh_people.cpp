@@ -390,6 +390,8 @@ void parse_wear(std::string_view text, std::span<const std::string> names, std::
                 else if (name == "alpine") r.fabric = Fabric::Alpine;
                 else if (name == "blossom") r.fabric = Fabric::Blossom;
                 else if (name == "sequin") r.fabric = Fabric::Sequin;
+                else if (name == "staff") r.fabric = Fabric::Staff;
+                else if (name == "coverall") r.fabric = Fabric::Coverall;
                 else { bad = true; break; }
                 r.accent = glm::clamp(r.accent, glm::vec3(0.f), glm::vec3(1.f));
             } else if (f == "bands") {
