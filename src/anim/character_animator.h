@@ -287,6 +287,10 @@ struct AnimTuning {
     float face = 1.0f;                   // 0 = a still face
     float blink_hold = 0.0f, jaw_hold = 0.0f, eyes_hold = 0.0f;
     float idle_look = 1.0f;              // not aiming: the head looks about, at others, or nowhere for a while (0 = never)
+    // STANDING AND STOPPING (2026-12-25, life_layers): the hips' way over the leg that carries (metres; at 2.2 cm nobody saw it),
+    // the head ahead of a turn of the body (seconds of the turn's rate, at most turn_lead_max radians; the eyes and the head go
+    // first, the body comes after), and the body's mass carrying on at a stop and coming back once (0: off).
+    float shift_hips = 0.030f, turn_lead = 0.13f, turn_lead_max = 0.32f, settle = 1.0f;
     float idle_sway = 1.0f;              // standing, not aiming: breathing and a shift of weight now and then (0 = none)
     float follow_through = 1.0f;         // response of the relaxed upper body to a step, stop or turn
     // How far a look may turn the head from the way the chest faces (radians; the eyes do the
@@ -370,13 +374,14 @@ struct AnimTuning {
     // frame to the next - a hold let go, a clip changed. A foot off the ground answers with no more than this acceleration
     // (m/s^2, at a walk and at a sprint; a captured swing stays under it), and what it could not follow is an offset with its
     // own speed that dies away over carry_halflife (as the inertializer does for the joints). 0: off.
-    float carry_accel_walk = 130.0f, carry_accel_run = 220.0f, carry_halflife = 0.06f;
+    float carry_accel_walk = 130.0f, carry_accel_run = 220.0f, carry_halflife = 0.06f, carry_max = 0.20f;      // (carry_max: metres it may be behind)
     float free_leg = 1.2f;               // share of a leg's length a foot that is not held may be from its hip, unless the pose has it further: past it the foot comes UP (toe-off), the knee keeps a bend
     float heel_ground = 0.9f;            // share of the higher ground behind the body a heel swung up there is not lifted by (downhill it went into the sprinter's hip)
+    float sink_reach = 0.965f, sink_max = 0.08f;      // a held foot further off than this share of its leg brings the hips down to it (at most sink_max metres), up to a slow run
     float leg_soft_run = 0.03f;          // leg_soft more at a run
     float step_plant = 0.84f;            // share of a step at which the foot is down: held in the world from there (1: as before, dragged along with the body for the rest of it)
     float slow_clip_stride = 1.35f;      // the stride a take that hardly travels (a pivot, a stop's last step) is stretched to at most (max_stride from 2 m/s on)
-    float warp_halflife = 0.08f, warp_max_rate = 9.0f;      // the legs' turn to the travel: a spring, and no faster than this (rad/s)
+    float warp_halflife = 0.08f, warp_max_rate = 5.5f;      // the legs' turn to the travel: a spring, and no faster than this (rad/s)
     float step_half_min = 0.0f;          // (gait6) metres: at a run each foot at least this far out from the hips' line of travel, its own side (0: off)
     float recover_step_time = 0.16f;     // seconds such a step takes (at least; and no faster than recover_step_speed)
     float recover_step_speed = 3.0f;     // m/s a recovery step covers its way at most on average (a 0.5 m step in 0.16 s bent the knee at 44 rad/s)
@@ -1081,7 +1086,8 @@ private:
     float  air_blend_ = 0.0f, time_ = 0.0f, stand_hips_ = 0.0f;
     // (step >= 0: the foot is stepping to its place, 0 .. 1 of the step; step_from: its offset when it began)
     int support_pivot_=-1;
-    float recovery_time_=0.f, effort_=0.f;
+    float recovery_time_=0.f, effort_=0.f, breath_run_=0.f;      // (breath_run_: what being out of breath added to the breathing's clock)
+    glm::vec2 settle_{0.0f}, settle_v_{0.0f};                   // (AnimTuning::settle: metres the mass is off its place, facing frame)
     float route_look_=0.f, route_time_=0.f, previous_turn_=0.f;
     struct {
         glm::vec3 step{}, rate{};        // leg separation, turn and braking

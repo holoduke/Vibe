@@ -205,6 +205,9 @@ float pad_top(const std::vector<game::animlab::Pad>& pads, float x, float z) {  
 }
 
 void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few switches to find a cause: vibe_animgait --tune.<name>=<v>)
+    if (k == "settle") tu.settle = v;
+    if (k == "turn_lead") tu.turn_lead = v;
+    if (k == "shift_hips") tu.shift_hips = v;
     if (k == "idle_look") tu.idle_look = v;      // (2026-12-13, "leanback")
     else if (k == "max_lean_back") tu.max_lean_back = v;
     else if (k == "trunk_back_max") tu.trunk_back_max = v;
@@ -255,6 +258,9 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "carry_accel_walk") tu.carry_accel_walk = v;
     else if (k == "carry_accel_run") tu.carry_accel_run = v;
     else if (k == "carry_halflife") tu.carry_halflife = v;
+    else if (k == "carry_max") tu.carry_max = v;
+    else if (k == "sink_reach") tu.sink_reach = v;
+    else if (k == "sink_max") tu.sink_max = v;
     else if (k == "free_leg") tu.free_leg = v;
     else if (k == "heel_ground") tu.heel_ground = v;
     else if (k == "leg_soft_run") tu.leg_soft_run = v;

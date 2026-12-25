@@ -200,3 +200,183 @@ build/gait/vibe_gait_report assets/character/soldier.qanim --motion-pack=assets/
 ```
 
 In the tester choose Run → Game · Aim walk → run → stop. Before plays the same controller inputs without the moving torso layer. The separate Kimodo takes show the original generated strides. The eight-second controller replay measured 1.04 cm/s planted foot slide on the shipped set and 1.84 cm/s on local LaFAN v6, unchanged with the layer disabled. The offline replay does not run Vulkan's final body fitting.
+
+## Thrown legs, dragged feet and a body with weight (2026-12-25)
+
+Measured with `vibe_gait_report --details` before and after, on the shipped set (the player's tuning), the locally cooked LaFAN set and the NPC tuning (`--npc`, new). A pop is the largest change of a joint's step from one frame to the next in cm. The new column `pop_frames` counts the frames over 7 cm, since one worst frame says little about a run. `pop_s` says when the worst one was.
+
+| set, all 105 scenarios | mean worst pop | highest pop | frames over 7 cm | mean slide cm/s | takes/s |
+|---|---|---|---|---|---|
+| shipped | 8.4 -> 6.2 | 22.4 -> 10.9 | 690 -> 175 | 0.73 -> 0.71 | 2.19 -> 1.61 |
+| LaFAN | 8.2 -> 6.1 | 17.7 -> 11.3 | 635 -> 176 | 1.42 -> 1.49 | 2.07 -> 1.50 |
+| NPC tuning | 8.4 -> 6.1 | 22.7 -> 10.9 | 685 -> 175 | 1.28 -> 0.71 | 2.22 -> 1.64 |
+
+What was wrong, and what it is now (`AnimTuning`, `MatcherParams`):
+
+- **A running turn about** has no captured take that fits, so each search went by the path alone and hopped four or five times in a third of a second to whatever leg came with it. The pose keeps half its say there (`fallback_pose_weight`).
+- **The pivot take hardly travels**, so its little steps were stretched up to four times and its direction, near zero, swung the hips round. The stretch of a slow take is capped (`slow_clip_stride`) and the legs' turn is a spring with a top speed (`warp_halflife`, `warp_max_rate`).
+- **A foot let go, or a new take,** moved the free foot in one frame. It now follows with a bounded acceleration and what is left dies away (`carry_*`). At touchdown the foot stands where it is drawn.
+- **A steady sprint** changed between near-identical takes every quarter second. It keeps the one it is in (`sprint_keep_ratio`).
+- **Downhill** the higher ground behind the body lifted the heel into the hip (`heel_ground`).
+- **Coming to rest** over a foot still held far off, the leg stood stiff and the foot scraped. The hips come down to it (`sink_reach`, `sink_max`). A recovery step lands in the world and is lifted for the way it has to go.
+- **A flight** started at the first frame of its take and hurried from there. It starts where the speed puts it.
+- **Life:** the weight goes 3 cm over the standing leg (was 2.2), the head goes first into a turn (`turn_lead`), the body carries on about a centimetre at a stop and comes back once (`settle`, not for the player, who has `player_motion.h`), and breathing is quicker after effort.
+
+The 15 worst before:
+
+| scenario | pop | now | slide | now | turn | now | takes/s | now |
+|---|---|---|---|---|---|---|---|---|
+| lab_turn180 | 22.4 | 7.2 | 0.5 | 1.4 | 30.6 | 19.4 | 3.2 | 3.2 |
+| lab_strafe | 20.6 | 5.8 | 0.8 | 0.6 | 23.9 | 11.9 | 3.2 | 3.1 |
+| lab_ramp20 | 18.1 | 6.3 | 8.0 | 3.6 | 35.9 | 15.5 | 2.8 | 3.0 |
+| lab_turn90 | 17.1 | 8.1 | 1.2 | 2.5 | 24.6 | 17.2 | 3.8 | 3.7 |
+| hill20_down_sprint | 16.7 | 7.5 | 0.0 | 0.0 | 21.6 | 16.7 | 3.8 | 0.8 |
+| lab_start_stop | 15.5 | 8.7 | 1.4 | 1.6 | 29.0 | 17.5 | 2.1 | 2.1 |
+| lab_ramp10 | 15.2 | 7.6 | 4.8 | 7.2 | 24.4 | 17.4 | 2.9 | 2.9 |
+| strafe_run | 14.5 | 5.5 | 0.1 | 0.0 | 19.7 | 11.3 | 2.8 | 2.7 |
+| rock80_run | 14.2 | 10.2 | 0.6 | 0.6 | 21.9 | 20.4 | 2.5 | 2.5 |
+| hill35_across_sprint | 13.7 | 8.2 | 0.0 | 0.0 | 17.9 | 18.3 | 3.8 | 0.8 |
+| lab_backpedal | 13.6 | 6.4 | 1.4 | 1.2 | 28.3 | 16.7 | 1.6 | 1.6 |
+| running_slide | 13.4 | 7.2 | 0.0 | 2.3 | 29.1 | 15.5 | 4.7 | 3.7 |
+| lab_stairs | 13.4 | 8.5 | 2.6 | 4.8 | 25.7 | 21.9 | 2.4 | 2.5 |
+| strafe | 12.7 | 6.6 | 0.6 | 0.3 | 19.5 | 16.7 | 1.7 | 1.8 |
+| ledge150_run | 12.7 | 10.6 | 0.0 | 0.1 | 19.8 | 20.4 | 2.5 | 2.5 |
+
+Worse than before (slide by over 0.5 cm/s, pop by over 1 cm or turn by over 3 degrees):
+
+| scenario | pop | now | slide | now | turn | now | takes/s | now |
+|---|---|---|---|---|---|---|---|---|
+| sprint | 8.1 | 8.1 | 0.0 | 0.0 | 14.7 | 18.2 | 3.8 | 1.0 |
+| start_stop | 9.7 | 6.4 | 0.7 | 1.4 | 20.3 | 16.7 | 1.3 | 1.3 |
+| aim_walk | 7.4 | 6.8 | 0.1 | 0.7 | 18.4 | 15.4 | 1.0 | 1.0 |
+| downhill25 | 8.1 | 6.1 | 2.9 | 4.2 | 21.7 | 15.3 | 1.8 | 1.8 |
+| running_slide | 13.4 | 7.2 | 0.0 | 2.3 | 29.1 | 15.5 | 4.7 | 3.7 |
+| hill20_up_sprint | 9.3 | 10.0 | 0.0 | 0.0 | 19.4 | 23.3 | 3.8 | 0.8 |
+| hill30_up_sprint | 8.3 | 10.2 | 0.0 | 0.0 | 15.0 | 23.7 | 3.8 | 0.8 |
+| hill30_across_run | 6.3 | 6.0 | 0.0 | 0.7 | 15.4 | 9.8 | 2.8 | 2.8 |
+| hill30_across_sprint | 9.1 | 8.4 | 0.0 | 3.9 | 16.4 | 18.3 | 3.8 | 0.8 |
+| hill35_up_sprint | 8.3 | 10.1 | 0.0 | 0.0 | 15.3 | 23.3 | 3.8 | 0.8 |
+| hill35_across_run | 5.8 | 5.5 | 0.0 | 0.6 | 18.7 | 9.1 | 2.8 | 2.8 |
+| hill40_up_sprint | 8.3 | 9.8 | 0.0 | 0.0 | 14.7 | 22.7 | 3.8 | 0.8 |
+| hill50_up_sprint | 8.4 | 9.7 | 0.0 | 0.0 | 15.1 | 22.4 | 3.8 | 0.8 |
+| hill60_up_sprint | 8.3 | 9.7 | 0.0 | 0.0 | 14.8 | 22.5 | 3.8 | 0.8 |
+| hill60_down_sprint | 8.3 | 8.1 | 0.0 | 0.0 | 14.7 | 18.3 | 3.8 | 0.8 |
+| scene_aside14 | 2.7 | 4.8 | 1.9 | 1.2 | 8.5 | 12.8 | 2.3 | 2.3 |
+| scene_aside14_fwd | 3.1 | 4.8 | 1.2 | 0.7 | 7.8 | 12.3 | 2.6 | 2.6 |
+| lab_sprint | 8.1 | 8.1 | 0.0 | 0.0 | 14.7 | 18.2 | 3.7 | 0.8 |
+| lab_turn90 | 17.1 | 8.1 | 1.2 | 2.5 | 24.6 | 17.2 | 3.8 | 3.7 |
+| lab_turn180 | 22.4 | 7.2 | 0.5 | 1.4 | 30.6 | 19.4 | 3.2 | 3.2 |
+| lab_ramp10 | 15.2 | 7.6 | 4.8 | 7.2 | 24.4 | 17.4 | 2.9 | 2.9 |
+| lab_stairs | 13.4 | 8.5 | 2.6 | 4.8 | 25.7 | 21.9 | 2.4 | 2.5 |
+
+Why: a sprint now stays in one take (`hy_sprint_s37`), and the takes have a few frames in which the knee itself snaps by up to 25 degrees; the hopping happened to pass them by. They show most uphill. Cleaning those frames in the take is the real cure. `lab_ramp10`, `lab_stairs` and `lab_turn180` slide for a few frames of one step each, landing as the body sets off again or comes to rest. On the LaFAN set `strafe_run` slides 1.8 -> 8.0 cm/s, in the last frames of a recovery step: the foot is down but not held yet. `lab_aim_walk` is one frame of the support hand turning at the wrist as the aim comes round (25 degrees before, 27 now). The other slides are a frame or two.
+
+All scenarios:
+
+| scenario | pop | now | slide | now | turn | now | takes/s | now |
+|---|---|---|---|---|---|---|---|---|
+| walk | 6.6 | 6.4 | 0.3 | 0.3 | 16.8 | 16.3 | 0.8 | 0.8 |
+| run | 6.0 | 4.5 | 0.2 | 0.3 | 15.3 | 16.2 | 1.8 | 1.8 |
+| sprint | 8.1 | 8.1 | 0.0 | 0.0 | 14.7 | 18.2 | 3.8 | 1.0 |
+| start_stop | 9.7 | 6.4 | 0.7 | 1.4 | 20.3 | 16.7 | 1.3 | 1.3 |
+| run_start_stop | 9.1 | 7.2 | 0.7 | 0.3 | 18.1 | 17.7 | 2.2 | 2.0 |
+| turn90 | 7.5 | 6.7 | 0.9 | 0.7 | 17.2 | 16.3 | 2.5 | 2.5 |
+| turn180 | 12.6 | 6.4 | 1.7 | 0.6 | 22.5 | 15.1 | 2.5 | 2.2 |
+| strafe | 12.7 | 6.6 | 0.6 | 0.3 | 19.5 | 16.7 | 1.7 | 1.8 |
+| strafe_run | 14.5 | 5.5 | 0.1 | 0.0 | 19.7 | 11.3 | 2.8 | 2.7 |
+| aim_walk | 7.4 | 6.8 | 0.1 | 0.7 | 18.4 | 15.4 | 1.0 | 1.0 |
+| slope | 6.5 | 6.5 | 1.2 | 1.2 | 16.7 | 16.7 | 0.8 | 0.8 |
+| downhill20 | 6.3 | 4.2 | 1.8 | 1.7 | 10.5 | 10.3 | 0.8 | 0.8 |
+| downhill25 | 8.1 | 6.1 | 2.9 | 4.2 | 21.7 | 15.3 | 1.8 | 1.8 |
+| step_up | 9.9 | 5.4 | 0.0 | 0.1 | 28.4 | 16.2 | 1.0 | 1.0 |
+| running_slide | 13.4 | 7.2 | 0.0 | 2.3 | 29.1 | 15.5 | 4.7 | 3.7 |
+| idle | 0.0 | 0.0 | 0.0 | 0.0 | 0.1 | 0.1 | 0.3 | 0.3 |
+| moving_aim | 8.9 | 6.9 | 1.9 | 0.2 | 17.1 | 13.7 | 2.2 | 2.2 |
+| pose_level | 5.1 | 5.1 | 0.0 | 0.0 | 13.7 | 13.7 | 0.3 | 0.3 |
+| rotate360 | 2.7 | 2.5 | 1.7 | 0.6 | 6.5 | 6.7 | 0.1 | 0.1 |
+| pose_stand | 5.2 | 5.2 | 0.0 | 0.0 | 10.7 | 10.7 | 0.2 | 0.2 |
+| pose_walk | 6.2 | 5.7 | 1.2 | 0.5 | 18.2 | 14.5 | 1.8 | 1.8 |
+| hill20_up_run | 10.2 | 5.8 | 0.0 | 0.0 | 25.3 | 15.0 | 1.8 | 1.8 |
+| hill20_up_sprint | 9.3 | 10.0 | 0.0 | 0.0 | 19.4 | 23.3 | 3.8 | 0.8 |
+| hill20_down_run | 6.5 | 6.1 | 0.0 | 0.2 | 11.3 | 10.5 | 2.8 | 2.8 |
+| hill20_down_sprint | 16.7 | 7.5 | 0.0 | 0.0 | 21.6 | 16.7 | 3.8 | 0.8 |
+| hill20_across_run | 4.4 | 4.3 | 0.0 | 0.0 | 9.6 | 8.8 | 2.8 | 2.8 |
+| hill20_across_sprint | 8.5 | 7.5 | 0.2 | 0.1 | 14.3 | 17.2 | 3.8 | 0.8 |
+| hill30_up_run | 11.7 | 6.3 | 0.0 | 0.0 | 29.3 | 14.9 | 1.8 | 1.8 |
+| hill30_up_sprint | 8.3 | 10.2 | 0.0 | 0.0 | 15.0 | 23.7 | 3.8 | 0.8 |
+| hill30_down_run | 6.4 | 5.2 | 0.0 | 0.4 | 16.8 | 8.3 | 2.8 | 2.8 |
+| hill30_down_sprint | 12.2 | 8.4 | 0.0 | 0.0 | 17.3 | 19.0 | 3.8 | 0.8 |
+| hill30_across_run | 6.3 | 6.0 | 0.0 | 0.7 | 15.4 | 9.8 | 2.8 | 2.8 |
+| hill30_across_sprint | 9.1 | 8.4 | 0.0 | 3.9 | 16.4 | 18.3 | 3.8 | 0.8 |
+| hill35_up_run | 12.1 | 5.1 | 0.0 | 0.0 | 31.3 | 14.9 | 1.8 | 1.8 |
+| hill35_up_sprint | 8.3 | 10.1 | 0.0 | 0.0 | 15.3 | 23.3 | 3.8 | 0.8 |
+| hill35_down_run | 6.8 | 5.9 | 0.0 | 0.0 | 18.0 | 9.4 | 2.8 | 2.8 |
+| hill35_down_sprint | 8.9 | 8.5 | 0.0 | 0.0 | 16.8 | 19.6 | 3.8 | 0.8 |
+| hill35_across_run | 5.8 | 5.5 | 0.0 | 0.6 | 18.7 | 9.1 | 2.8 | 2.8 |
+| hill35_across_sprint | 13.7 | 8.2 | 0.0 | 0.0 | 17.9 | 18.3 | 3.8 | 0.8 |
+| hill40_up_run | 11.2 | 5.5 | 0.0 | 0.0 | 29.3 | 15.0 | 1.8 | 1.8 |
+| hill40_up_sprint | 8.3 | 9.8 | 0.0 | 0.0 | 14.7 | 22.7 | 3.8 | 0.8 |
+| hill40_down_run | 7.7 | 5.8 | 0.0 | 0.0 | 21.8 | 9.8 | 2.8 | 2.8 |
+| hill40_down_sprint | 8.8 | 8.1 | 0.0 | 0.0 | 18.7 | 20.3 | 3.8 | 0.8 |
+| hill40_across_run | 5.6 | 5.2 | 0.0 | 0.0 | 21.3 | 9.7 | 2.8 | 2.8 |
+| hill40_across_sprint | 11.4 | 8.6 | 0.0 | 0.0 | 15.5 | 18.3 | 3.8 | 0.8 |
+| hill50_up_run | 10.9 | 5.8 | 0.0 | 0.0 | 27.6 | 15.0 | 1.8 | 1.8 |
+| hill50_up_sprint | 8.4 | 9.7 | 0.0 | 0.0 | 15.1 | 22.4 | 3.8 | 0.8 |
+| hill50_down_run | 11.5 | 6.0 | 0.0 | 0.0 | 30.5 | 14.8 | 2.8 | 2.8 |
+| hill50_down_sprint | 8.6 | 8.1 | 0.0 | 0.0 | 17.1 | 19.0 | 3.8 | 0.8 |
+| hill50_across_run | 7.9 | 6.3 | 0.3 | 0.4 | 20.8 | 12.5 | 2.8 | 2.8 |
+| hill50_across_sprint | 12.0 | 8.3 | 0.0 | 0.0 | 16.0 | 18.3 | 3.8 | 0.8 |
+| hill60_up_run | 7.7 | 5.8 | 0.0 | 0.0 | 19.8 | 15.1 | 1.8 | 1.8 |
+| hill60_up_sprint | 8.3 | 9.7 | 0.0 | 0.0 | 14.8 | 22.5 | 3.8 | 0.8 |
+| hill60_down_run | 11.3 | 6.0 | 0.0 | 0.0 | 30.2 | 16.6 | 2.8 | 2.8 |
+| hill60_down_sprint | 8.3 | 8.1 | 0.0 | 0.0 | 14.7 | 18.3 | 3.8 | 0.8 |
+| hill60_across_run | 12.2 | 6.1 | 0.0 | 0.0 | 33.3 | 16.2 | 2.8 | 2.8 |
+| hill60_across_sprint | 9.0 | 8.1 | 0.0 | 0.0 | 19.0 | 18.3 | 3.8 | 0.8 |
+| kerb20_walk | 7.0 | 7.0 | 3.7 | 3.6 | 19.0 | 18.9 | 0.5 | 0.5 |
+| kerb20_run | 6.4 | 5.0 | 0.3 | 0.7 | 18.8 | 16.2 | 1.5 | 1.5 |
+| rock50_walk | 6.6 | 6.4 | 4.9 | 4.8 | 16.8 | 16.3 | 0.5 | 0.5 |
+| rock50_run | 5.9 | 4.7 | 0.8 | 1.2 | 18.8 | 16.2 | 1.5 | 1.5 |
+| rock80_run | 14.2 | 10.2 | 0.6 | 0.6 | 21.9 | 20.4 | 2.5 | 2.5 |
+| ledge150_run | 12.7 | 10.6 | 0.0 | 0.1 | 19.8 | 20.4 | 2.5 | 2.5 |
+| high_drop | 10.9 | 10.9 | 0.0 | 0.1 | 23.3 | 22.3 | 2.0 | 2.0 |
+| scene09 | 1.4 | 1.3 | 1.6 | 1.2 | 5.1 | 5.1 | 3.2 | 3.2 |
+| scene14 | 6.3 | 6.0 | 0.2 | 0.3 | 16.2 | 15.4 | 0.6 | 0.6 |
+| scene09_tps | 1.4 | 1.3 | 1.6 | 1.2 | 5.1 | 5.1 | 3.2 | 3.2 |
+| scene14_tps | 6.3 | 6.0 | 0.2 | 0.3 | 16.2 | 15.4 | 0.6 | 0.6 |
+| scene09_view | 1.4 | 1.3 | 1.6 | 1.2 | 5.1 | 5.1 | 3.2 | 3.2 |
+| scene14_view | 6.8 | 6.5 | 0.4 | 0.4 | 17.1 | 16.3 | 1.4 | 1.4 |
+| scene_turn | 11.5 | 7.9 | 3.8 | 2.0 | 25.0 | 20.4 | 2.4 | 2.4 |
+| scene_turn_place | 2.9 | 3.2 | 0.5 | 0.1 | 7.3 | 8.3 | 0.0 | 0.0 |
+| scene_aside_old | 5.3 | 4.3 | 1.2 | 0.5 | 14.9 | 9.3 | 2.3 | 2.3 |
+| scene_aside | 7.7 | 4.0 | 0.7 | 0.3 | 21.6 | 10.8 | 2.0 | 2.0 |
+| scene_aside_fwd | 8.5 | 4.9 | 0.5 | 0.4 | 21.6 | 13.4 | 2.0 | 2.0 |
+| scene_aside14 | 2.7 | 4.8 | 1.9 | 1.2 | 8.5 | 12.8 | 2.3 | 2.3 |
+| scene_aside14_fwd | 3.1 | 4.8 | 1.2 | 0.7 | 7.8 | 12.3 | 2.6 | 2.6 |
+| scene_step_turn | 6.6 | 4.1 | 3.6 | 1.0 | 14.5 | 11.5 | 1.4 | 1.4 |
+| scene_turn_step | 7.0 | 5.5 | 1.9 | 1.9 | 16.4 | 11.7 | 1.4 | 1.4 |
+| scene_aside14_old | 2.6 | 3.0 | 0.4 | 0.2 | 7.0 | 7.8 | 2.0 | 2.0 |
+| scene_ride | 6.3 | 6.1 | 0.3 | 0.3 | 16.0 | 15.6 | 0.8 | 0.8 |
+| scene_ride_floor | 6.3 | 6.1 | 0.3 | 0.3 | 16.0 | 15.6 | 0.8 | 0.8 |
+| scene09_empty | 1.3 | 1.3 | 1.6 | 1.2 | 5.1 | 5.1 | 3.2 | 3.2 |
+| scene14_empty | 6.3 | 6.0 | 0.2 | 0.3 | 16.2 | 15.4 | 0.6 | 0.6 |
+| scene09_floor | 1.4 | 1.3 | 1.6 | 1.2 | 5.1 | 5.1 | 3.2 | 3.2 |
+| scene14_floor | 6.3 | 6.0 | 0.2 | 0.3 | 16.2 | 15.4 | 0.6 | 0.6 |
+| flicker1 | 6.6 | 6.4 | 0.3 | 0.3 | 16.8 | 16.3 | 0.8 | 0.8 |
+| flicker3 | 6.6 | 6.4 | 0.3 | 0.3 | 16.8 | 16.3 | 0.8 | 0.8 |
+| flicker5 | 6.6 | 6.4 | 0.3 | 0.3 | 16.8 | 16.3 | 0.8 | 0.8 |
+| lab_walk | 6.6 | 6.4 | 0.4 | 0.4 | 16.8 | 16.3 | 0.8 | 0.8 |
+| lab_run | 6.0 | 4.5 | 0.1 | 0.2 | 16.0 | 16.2 | 1.8 | 1.8 |
+| lab_sprint | 8.1 | 8.1 | 0.0 | 0.0 | 14.7 | 18.2 | 3.7 | 0.8 |
+| lab_start_stop | 15.5 | 8.7 | 1.4 | 1.6 | 29.0 | 17.5 | 2.1 | 2.1 |
+| lab_turn90 | 17.1 | 8.1 | 1.2 | 2.5 | 24.6 | 17.2 | 3.8 | 3.7 |
+| lab_turn180 | 22.4 | 7.2 | 0.5 | 1.4 | 30.6 | 19.4 | 3.2 | 3.2 |
+| lab_strafe | 20.6 | 5.8 | 0.8 | 0.6 | 23.9 | 11.9 | 3.2 | 3.1 |
+| lab_backpedal | 13.6 | 6.4 | 1.4 | 1.2 | 28.3 | 16.7 | 1.6 | 1.6 |
+| lab_aim_walk | 10.0 | 7.0 | 0.7 | 0.4 | 25.4 | 27.3 | 1.0 | 1.1 |
+| lab_aim_sweep | 2.4 | 2.5 | 0.5 | 0.2 | 24.3 | 24.3 | 0.3 | 0.3 |
+| lab_aim_sweep_walk | 7.2 | 4.5 | 0.0 | 0.0 | 32.5 | 32.5 | 0.8 | 0.8 |
+| lab_aim_down | 1.3 | 1.3 | 0.0 | 0.0 | 19.2 | 19.2 | 0.3 | 0.3 |
+| lab_shoot | 8.2 | 5.0 | 0.1 | 0.1 | 26.6 | 26.7 | 0.6 | 0.6 |
+| lab_ramp10 | 15.2 | 7.6 | 4.8 | 7.2 | 24.4 | 17.4 | 2.9 | 2.9 |
+| lab_ramp20 | 18.1 | 6.3 | 8.0 | 3.6 | 35.9 | 15.5 | 2.8 | 3.0 |
+| lab_stairs | 13.4 | 8.5 | 2.6 | 4.8 | 25.7 | 21.9 | 2.4 | 2.5 |

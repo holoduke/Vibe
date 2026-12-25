@@ -612,7 +612,8 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
         route_look_=route_time_=previous_turn_=0.f;
         wall_[0]=wall_[1]=bump_=bump_v_=queue_=0.f;
         support_pivot_=-1;
-        recovery_time_=effort_=0.f;
+        recovery_time_=effort_=breath_run_=0.f;
+        settle_ = settle_v_ = glm::vec2(0.0f);
         lost_support_=false;
         responses_.clear();
         reaction_ = {};
@@ -1766,6 +1767,7 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     stride_ += ((tuning.stride_warp ? stride_t : 1.0f) - stride_) * e;
     const float warp_was = hips_warp_;
     spring_to_limited(warp_, warp_v_, tuning.orient_warp ? warp_t : 0.0f, tuning.warp_halflife, tuning.warp_max_rate, 400.0f, dt);
+    if (std::abs(warp_) > tuning.max_orient_warp) { warp_ = std::copysign(tuning.max_orient_warp, warp_); warp_v_ = 0.0f; }
     // (2026-12-02) The hips and legs take the warp up to max_hips_warp; what is beyond it the FEET take
     // (feet(): their offsets from the hips turned by foot_warp_, so they step along the way the body really
     // goes - a crossover - while the hips stay within a human twist of the chest; was: the legs turned 83
@@ -2921,6 +2923,8 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             //  point each frame - a fixed offset carried it along with the pose for the first frames)
             glm::vec3 hold = lk.world - tw;
             hold.y = 0.0f;
+            // (lifted for the way it has to go NOW: the body may turn on after it began - 22 cm at the lift of 5 is a drag)
+            if (glm::length(hold) > glm::length(lk.step_from)) lk.step_from = hold;
             lk.off = hold * (1.0f - smooth01((s - 0.12f) / 0.72f));
             lk.off_v = glm::vec3(0.0f);
             // A stance adjustment needs clearance before the foot moves across the
@@ -2932,11 +2936,19 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             // pose has it - carried along with the body, sole down, until the next frame's hold: the slide of every start, stop,
             // kerb and turn on the spot (60 - 350 cm/s for three to five frames).
             const bool down = want && s >= tuning.step_plant;
+            // (begun standing, and the body sets off: finished as a quick one - given up in the middle, the rest of its way was a drag)
+            if (!standing && !lk.quick && on_ground && cur_.contact[side]) lk.quick = true;
             if (down || lk.step >= 1.f || (!standing && !lk.quick) || !on_ground) {
                 if (on_ground) lk.landing_lift = lift;
                 lk.step = -1.f;
                 lk.quick = lk.from_rest = false;
-                if (down) { lk.on = true; lk.broken = false; lk.world = tw + lk.off; }
+                if (down) {      // (where it is drawn, what it is still carried by included)
+                    const glm::vec3 c = model_to_world_vec(glm::vec3(lk.carry.x, 0.0f, lk.carry.z), in.facing_yaw);
+                    lk.on = true; lk.broken = false;
+                    lk.off += c;
+                    lk.world = tw + lk.off;
+                    lk.carry.x = lk.carry.z = lk.carry_v.x = lk.carry_v.z = 0.0f;
+                }
             }
         } else {
         // (a lock given up because the body turned or was pushed away is taken up again where the
@@ -2955,8 +2967,14 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
                 d.y = 0.0f;
                 const float dl = glm::length(d);
                 const float most = std::max(tuning.touchdown_share * glm::mix(tuning.foot_lock_break, tuning.foot_lock_break_fast, std::clamp((speed - 2.5f) / 3.0f, 0.0f, 1.0f)),
-                                            std::min(glm::length(glm::vec2(lk.carry.x, lk.carry.z)), 0.12f));      // (still carried: it stands where it is)
-                if (dl > 1e-5f) lk.world += d * (std::min(dl, most) / dl);
+                                            glm::length(glm::vec2(lk.carry.x, lk.carry.z)));      // (still carried: it stands where it is)
+                const float take = dl > 1e-5f ? std::min(dl, most) / dl : 1.0f;
+                lk.world += d * take;
+                // (what the plant did not take of a carried foot still dies away: dropped, it was a jump of its whole length)
+                const float was = glm::length(glm::vec2(lk.carry.x, lk.carry.z)), left = dl * (1.0f - take);
+                const glm::vec3 r = left > 1e-5f ? world_to_model_vec(d, in.facing_yaw) * ((1.0f - take) * std::min(1.0f, was / left)) : glm::vec3(0.0f);
+                lk.carry.x = r.x; lk.carry.z = r.z;
+                lk.carry_v.x = lk.carry_v.z = 0.0f;
             }
         }
         if (lk.on) {
@@ -2987,7 +3005,8 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
                 // switch, a hard stop or reversal) is lifted and set down there, not slid over the ground
                 // (the release spring dragged it at up to 6 m/s through a stop).
                 // (through a pivot even a short lag is stepped out: let slide back, it showed as 2 m/s skates)
-                const float rmin = glm::mix(tuning.recover_step_min, tuning.pivot_step_min, pivot);
+                // (and at rest any lag worth seeing: let go under a body still turning, the foot rode round with it flat on the floor)
+                const float rmin = std::min(glm::mix(tuning.recover_step_min, tuning.pivot_step_min, pivot), speed < 0.2f ? 0.04f : 1.0f);
                 if (full && on_ground && cur_.contact[side] && glm::length(lk.off) > rmin) {
                     lk.step = 0.0f; lk.step_from = lk.off; lk.quick = true; lk.broken = false;
                 }
@@ -3105,19 +3124,26 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         if (cur_.contact[side] || speed < 1.0f) { lowest = std::min(lowest, lk.ground * w); any_planted = true; }
         lk.interrupted=std::max(0.f,lk.interrupted-dt);
         // THE FREE FOOT IS CARRIED (AnimTuning::carry_accel_walk): its own place plus what is left of the jumps it did not follow.
-        // Held, only the height is still on its way: along the ground it stands (TOUCHDOWN above took the rest into its place).
+        // (TOUCHDOWN above takes it into the foot's place on the ground.)
         if (tuning.carry_accel_walk > 0.0f && full && on_ground && air_.phase == AirPhase::Ground && lk.carried && dt > 1e-4f) {
             decay_spring(lk.carry, lk.carry_v, tuning.carry_halflife, dt);
-            if (lk.on) { lk.carry.x = lk.carry.z = 0.0f; lk.carry_v.x = lk.carry_v.z = 0.0f; }
             t += lk.carry;
             if (!lk.on) {
-                const glm::vec3 v = (t - lk.previous_target) / dt, dv = v - lk.previous_delta;      // (previous_delta: m/s)
+                const glm::vec3 v = (t - lk.previous_target) / dt;      // (previous_delta: m/s)
+                glm::vec3 dv = v - lk.previous_delta;
+                if (cur_.contact[side] && dv.y > 0.0f) dv.y = 0.0f;     // (a foot leaving the ground late gets off it at once: held back it scrapes)
                 const float most = glm::mix(tuning.carry_accel_walk, tuning.carry_accel_run, std::clamp((speed - 1.5f) / 4.0f, 0.0f, 1.0f)) * dt, l = glm::length(dv);
                 if (l > most) {
                     const glm::vec3 back = dv * (most / l - 1.0f);
                     t += back * dt;
                     lk.carry += back * dt;
                     lk.carry_v += back;
+                    if (const float cl = glm::length(lk.carry); cl > tuning.carry_max) {      // (no further behind than this)
+                        const glm::vec3 n = lk.carry / cl;
+                        t -= n * (cl - tuning.carry_max);
+                        lk.carry = n * tuning.carry_max;
+                        lk.carry_v -= n * std::max(glm::dot(lk.carry_v, n), 0.0f);
+                    }
                 }
             }
             const glm::vec3 c = model_to_world_vec(lk.carry, in.facing_yaw);      // (drawn there: what a touchdown takes hold of)
@@ -3139,6 +3165,21 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     if (any_planted) lowest-=pre_drop;
     pelvis_ik_target_ = lowest;
     if (on_ground) lowest -= std::clamp((stride_ - 1.0f) * tuning.stride_drop, 0.0f, tuning.max_stride_drop);
+    // THE BODY SINKS INTO A LEG THAT IS USED UP (2026-12-25). Coming to rest over feet still held well behind or before it, the leg
+    // stood stiff at its full length and its foot scraped after the body: the hips give those few centimetres instead.
+    if (full && on_ground && !in.first_person && tuning.sink_max > 0.0f && speed < 3.0f) {
+        float sink = 0.0f;
+        for (int side = 0; side < 2; ++side) {
+            if (!lock_[side].on) continue;
+            const glm::vec3 pu(model_[size_t(rig[side == 0 ? Role::LeftUpLeg : Role::RightUpLeg])][3]), pl(model_[size_t(rig[side == 0 ? Role::LeftLeg : Role::RightLeg])][3]),
+                            pf(model_[size_t(rig[side == 0 ? Role::LeftFoot : Role::RightFoot])][3]);
+            const float reach = tuning.sink_reach * (glm::length(pl - pu) + glm::length(pf - pl)), flat = glm::length(glm::vec2(target[side].x - pu.x, target[side].z - pu.z));
+            const float high = std::sqrt(std::max(reach * reach - flat * flat, 0.0f));      // (as high over the foot as the hip may be)
+            // (only for a foot held away from its place: a straight leg as it was captured is nothing to give in to)
+            sink = std::max(sink, std::min(pu.y + lowest - target[side].y - high, tuning.sink_max) * smooth01((glm::length(lock_[side].off) - 0.05f) / 0.08f));
+        }
+        lowest -= sink * (1.0f - smooth01((speed - 1.0f) / 2.0f));
+    }
     spring_to(pelvis_ik_, pelvis_ik_v_, lowest, 0.08f, dt);
     // Compress after computing locks so the extra knee bend cannot change
     // the stride limit and force a planted foot to release early.
@@ -3195,7 +3236,7 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         const float release = !lock_[side].on && !cur_.contact[side] && full && on_ground
             ? smooth01((glm::length(lock_[side].off)-.04f)/.14f) : 0.f;
         const float run = full ? smooth01((speed-2.2f)/1.2f) : 0.f;
-        const float soft = tuning.leg_soft + std::max(std::max(run*tuning.leg_soft_run,std::max(sprint,step)*std::min(.035f,1.75f*tuning.leg_soft)),
+        const float soft = tuning.leg_soft + std::max(std::max(run*std::min(tuning.leg_soft_run,1.5f*tuning.leg_soft),std::max(sprint,step)*std::min(.035f,1.75f*tuning.leg_soft)),
                                                        release*std::min(.06f,3.f*tuning.leg_soft));
         // A FOOT THAT IS NOT HELD ASKS NO MORE OF ITS LEG THAN A LEG GIVES (AnimTuning::free_leg, fold_leg; 2026-12-25)
         if (full && on_ground && leg > 1e-3f) {
