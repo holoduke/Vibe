@@ -8,7 +8,7 @@ A tile (1024 x 1024, rows from the top; the layout is sew.py's: every panel of t
 pattern.json "print": {"kind": "tropical" | "linen" | "ditsy" | "canvas" | "camo", "seed": n, colours ...,
                        "overlays": [{"panel": p, "type": "button" | "band" | "box" | "text", ...}]}   (cm of the reference draft)
   camo  the soldiers' woodland camouflage, blobs "camo_cm" across (2026-12-11)
-  text  {"text": "RITLER", "at": [x, y], "h": cm, "colour": [r, g, b]}: embroidered capitals (the stroke font GLYPHS)
+  text  {"text": "VIBE", "at": [x, y], "h": cm, "colour": [r, g, b]}: embroidered capitals (the stroke font GLYPHS)
 """
 import math
 import numpy as np

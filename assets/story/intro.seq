@@ -479,9 +479,9 @@ music 15.8 assets/story/intro_score.ogg vol 0.75 fade 5
 # (round 4, measured on the recorded mix: inside the bus its engine, and in the flashback the rain, stood 7 - 9 dB over the
 #  voice. So from 16 s the WHOLE mix is ducked to 0.3 and the scene's own sounds - voice, score, thunder, the flash - are
 #  given 1 / 0.3 by their `vol`: the world goes down 10 dB under him, they stay where they were.)
-duck 16.0 0.3 fade 1.2
+duck 14.5 0.3 fade 1.0
 music_vol 16.0 1.0 fade 1.2
-sound 16.5 assets/story/intro_voice.ogg vol 3.3
+sound 14.89 assets/story/intro_voice.ogg vol 3.3
 sound 23.3 tyre_roll follow @busc vol 0.6 ref 24 loop until 33.4
 sound 41.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.2
 sound 46.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.0

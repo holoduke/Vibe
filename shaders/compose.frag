@@ -1025,6 +1025,36 @@ void main() {
         }
     }
 
+    // THE SKY WRAPS ROUND A FAR EDGE (2026-12-25, the owner: "edges of mountains against sky. are there tricks to make it less sharp").
+    // Through kilometres of air and a lens a bright sky spills over the rim of what stands before it; without that a dark
+    // ridge is a paper cut-out, however well its edge is smoothed. The outermost pixels of what is far take some of the sky beside
+    // them: two rings of four taps, their radius by the picture's height, nothing nearer than 250 m. The sky keeps its own colour.
+    if (!uw && depth > 0.9997 && edge_w < 0.999) {
+        float wrap_far = smoothstep(250.0, 900.0, eye_dist(gl_FragCoord.xy * pc.viewport.zw, min(obj_depth, 0.99999)));
+        if (wrap_far > 0.0) {
+            float px = pc.viewport.y / 1080.0;
+            bool has_sky = filled || (!taau && pc.tone.x > 7.5);      // (the picture holds the sky itself; else only the clear colour)
+            vec3 sky_sum = vec3(0.0);
+            float n_sky = 0.0;
+            for (int i = 0; i < 8; ++i) {
+                const vec2 kDir[4] = vec2[4](vec2(0.0, -1.0), vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(-1.0, 0.0));
+                vec2 dir = kDir[i & 3];
+                if (i > 3) dir = vec2(dir.x - dir.y, dir.x + dir.y) * 0.7071;
+                float w = i > 3 ? 0.6 : 1.0;
+                vec2 q = sample_uv + dir * (i > 3 ? 4.0 : 1.8) * px * pc.viewport.zw;
+                if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) continue;
+                if (dz_std(textureLod(history_depth, q, 0.0).r) < 0.9999999) continue;
+                n_sky += w;
+                if (has_sky) sky_sum += w * textureLod(history_color, q, 0.0).rgb;
+            }
+            if (n_sky > 0.0) {
+                vec3 sky_c = has_sky ? sky_sum / n_sky : scene_sky(view_ray(gl_FragCoord.xy * pc.viewport.zw), sample_uv);
+                // (no more than twice as bright as a plain sky: the sun's own disc behind a ridge is not smeared over it)
+                hdr = mix(hdr, sky_c, wrap_far * min(0.75 * n_sky / 6.4, 0.42));
+            }
+        }
+    }
+
     // Object / sky parts of this pixel (pure sky: all sky; pure object:
     // all object).
     vec3 hdr_sky = (edge_w >= 1.0) ? hdr : edge_sky;

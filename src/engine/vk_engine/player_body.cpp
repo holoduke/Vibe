@@ -1059,6 +1059,7 @@ void VulkanEngine::update_player_body(float dt) {
             in.hold_curl[1]=.5f;
             in.hold_halflife=.16f;
         }
+        in.one_hand = true;      // (a handgun not in use: in one hand, CharacterAnimator::one_hand)
         in.stow = weapon_lowered_ || talk_active();      // (the weapon down at the side: vk_engine.h set_weapon_lowered; in a talk by itself)
         // THE AIRBORNE LOG (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement"): one line when
         // the body takes a flight (anim/airborne.h is_flight: a jump's or a fall's pose) and one when it is down again - the

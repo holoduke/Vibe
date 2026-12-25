@@ -51,7 +51,8 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     w.shoulder_offset = glm::vec3(-0.15f, -0.06f, -0.40f);
     // (2026-12-13, agent "pistol": the low ready further out and lower - 0, -0.24, 0.13 had both elbows folded to 80 degrees
     //  against the belly, 24 degrees past the joint limits; now the arms hang half out in front of the belt)
-    w.ready_shift = glm::vec3(0.0f, -0.36f, 0.0f);
+    // (2026-12-25: and further out again - on a real body the upper arms lay in the chest)
+    w.ready_shift = glm::vec3(0.0f, -0.31f, -0.09f);
     w.ready_pitch = -0.80f; w.ready_yaw = 0.0f;
     w.carry_yaw = 0.0f; w.carry_pitch = -0.80f; w.carry_roll = 0.0f;
     w.carry_shift = w.ready_shift;
