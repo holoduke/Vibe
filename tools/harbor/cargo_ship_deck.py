@@ -71,7 +71,7 @@ def forecastle():
     # the fore mast with the masthead light, floods, a bell; the jackstaff
     lathe('haze2', (30.1, 0, FORE), [(.24, 0), (.24, .3), (.17, .34), (.09, 7.2), (0, 7.24)], 18, False, False); BOX((29.9, -.2, FORE), (30.3, .2, 16.4)); tube('haze2', (30.1, -1.1, 15.2), (30.1, 1.1, 15.2), .05, seg=8); tube('navwhite', (30.28, 0, 16.0), (30.28, 0, 16.26), .10, seg=14); cbox('haze2', (30.05, -.14, 15.92), (30.42, .14, 15.99), .01)
     ladder(30.1, -.16, FORE + .3, 16.2, 0, False, 'haze2', .34)
-    for s in (-1, 1): flood(30.0, s*.9, 15.05, 90, 50); LAMP((29.8, s*.9, 15.0), 26, 'warm', 60, 'deck', (-.72, 0, -.7), 62)
+    for s in (-1, 1): flood(30.0, s*.9, 15.05, 90, 50); LAMP((29.8, s*.9, 15.0), 26, 'warm', 1.5, 'deck', (-.72, 0, -.7), 62)
     tube('haze2', (46.0, 0, FORE), (46.3, 0, 13.2), .035, .02, 10)
 def crane(x, turn, jib=17.0):
     """A stiff-boom deck crane: pedestal, slewing ring, house with the cab at its side, a tapered box jib, wire, block and hook."""
@@ -298,6 +298,6 @@ def flight_deck():
     for s in (-1, 1):
         for x in (-46.4, -40.6): bitts(x, s*6.7, DECK)
         with at(-44.0, s*6.55, DECK): lathe('haze2', (0, 0, 0), [(.42, 0), (.42, .12), (.24, .18), (.20, .55), (.30, .78), (.30, .86), (0, .88)], 24, False, False); BOX((-.4, -.4, 0), (.4, .4, .9))
-        flood(-35.0, s*4.6, 12.1, -90, 48); LAMP((-35.3, s*4.6, 12.0), 24, 'warm', 50, 'deck', (-.6, 0, -.8), 65)
+        flood(-35.0, s*4.6, 12.1, -90, 48); LAMP((-35.3, s*4.6, 12.0), 24, 'warm', 1.2, 'deck', (-.6, 0, -.8), 65)
     tube('haze2', (-47.6, 0, DECK), (-48.3, 0, 11.4), .045, .028, 12); tube('navwhite', (-47.7, 0, 9.0), (-47.9, 0, 9.0), .09, seg=12)
     sheet('ensign', [[(-48.05 - .14*k/6 - .22*j - .06*math.sin(j*.9), .16*math.sin(j*1.1 + k*.35)*(j/8), 11.2 - .22*k - .05*j*j/8) for j in range(9)] for k in range(6)])

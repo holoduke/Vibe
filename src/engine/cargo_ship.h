@@ -86,6 +86,12 @@ inline float tilt_lift(const mat4& m, vec3 feet) {
     const vec3 l(glm::inverse(m) * glm::vec4(feet, 1.0f));
     return (m * glm::vec4(std::clamp(l.x, -kHalfLength, kHalfLength), 0.0f, std::clamp(l.z, -kHalfBeam - 5.0f, kHalfBeam), 1.0f)).y - m[3].y;
 }
+// How far the deck under `feet` went from `prev` to `now`. Measured from the ship, not from the world's origin: two kilometres
+// out, a matrix times an inverse is a quarter of a millimetre off a step - a walker standing still crept three centimetres a second.
+inline vec3 deck_move(const mat4& prev, const mat4& now, vec3 feet) {
+    const vec3 l = glm::transpose(glm::mat3(prev)) * (feet - vec3(prev[3]));
+    return (vec3(now[3]) - vec3(prev[3])) + (glm::mat3(now) - glm::mat3(prev)) * l;
+}
 inline collision::AABB world_box(const mat4& m, const Box& b, float lift) {
     const vec3 c(m[3]);
     return { { c.x - b.hi.x, c.y + b.lo.y + lift, c.z - b.hi.z }, { c.x - b.lo.x, c.y + b.hi.y + lift, c.z - b.lo.z } };

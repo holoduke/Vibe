@@ -41,7 +41,7 @@ layout(set = 0, binding = 1) uniform SwParams {
     vec4 body_a[kBodies];   // x z, radius, w the bottom's height
     vec4 body_b[kBodies];   // xyz velocity; w: >= 0 a body (its top's height), < 0 a splash of -w m
     vec4 flow[kFlowN * kFlowN];   // xy the course's current (m/s), z 1 = sea (not the solver's), w the level under the datum (m)
-    BoatSource boats[5];   // engine/speedboat.h kCount
+    BoatSource boats[6];   // engine/speedboat.h kHulls, and one more: the cargo ship (shape.x > 10, ship_forcing)
     vec4 wake_tiles[256];    // 32 x 32 workgroups, four weights per vector
 } P;
 
@@ -348,7 +348,41 @@ void spawn(vec2 wp, float y, vec2 vel, float life, uint seed, int count) {
 // A moving pressure footprint pushes water out of the way. The continuity
 // pass moves that volume into the bow wave and the two diverging crests.
 // The propellers transfer momentum opposite to the actual motor thrust.
+// THE CARGO SHIP (2026-12-25; engine/speedboat_wake.h ship_source): a hull a hundred times a speedboat's, so not a pressure
+// footprint of cells but what a slow displacement hull does to the surface: the water thrust aside at the end that goes
+// ahead with a roll of white along it, a thin line down the sides, the screws' boil and wash astern.
+void ship_forcing(BoatSource b, vec2 wp, float depth, inout vec2 vel, inout float foam, inout float trail) {
+    vec2  fwd = b.hull.zw, right = vec2(-fwd.y, fwd.x), delta = wp - (b.hull.xy + b.motion.xy * pc.f.y);
+    float x = dot(delta, right), y = dot(delta, fwd), halfL = b.shape.x, beam = b.shape.y;
+    float ahead = dot(b.motion.xy, fwd), U = min(abs(ahead), 8.0);
+    if (abs(x) > beam + 6.0 || abs(y) > halfL + 14.0 || U < 0.15) return;
+    float k = smoothstep(0.03, 0.42, depth) * min(U / 5.0, 1.4);
+    // half her breadth at the waterline: a fine entrance over the last 32 m, a square stern
+    float e = clamp((y - (halfL - 34.0)) / 29.0, 0.0, 1.0);
+    float w = beam * (1.0 - pow(e, 1.8));
+    float side = x < 0.0 ? -1.0 : 1.0, off = abs(x) - w;
+    float n = hash2(floor(wp * 2.5)) * 0.6 + 0.4 * hash2(floor(wp * 0.7) + 9.0);
+    if (y < halfL - 5.0 && y > -halfL) {
+        float band = smoothstep(-0.8, 0.0, off) * (1.0 - smoothstep(0.3, 1.9, off));
+        float lead = ahead > 0.0 ? smoothstep(halfL - 36.0, halfL - 7.0, y) : smoothstep(-halfL + 12.0, -halfL, y);
+        vel  += DT * k * band * (3.0 * lead * side * right);
+        foam += DT * k * band * (2.9 * lead + 0.40) * n;
+        trail += DT * k * band * (0.8 * lead + 0.10) * n;
+    }
+    // astern: the screws' wash when she goes ahead; going astern her flat transom pushes a heap of white before it
+    float aft = -halfL - y;
+    if (aft > 0.0) {
+        float across = 1.0 - smoothstep(0.55 * beam, beam + 0.4 * aft, abs(x));
+        float along = ahead > 0.0 ? 1.0 - smoothstep(1.0, 13.0, aft) : 1.0 - smoothstep(0.4, 4.0, aft);
+        float w1 = across * along * smoothstep(0.0, 0.8, aft);
+        vel  += DT * k * w1 * (ahead > 0.0 ? -2.2 : -3.5) * fwd + DT * k * w1 * 1.6 * (n - 0.5) * right;
+        foam += DT * k * w1 * 2.2 * n;
+        trail += DT * k * w1 * 1.5 * n;
+    }
+}
+
 void boat_forcing(BoatSource b, vec2 wp, float depth, inout vec2 vel, inout float foam, inout float trail) {
+    if (b.shape.x > 10.0) { ship_forcing(b, wp, depth, vel, foam, trail); return; }
     vec2 delta = wp - (b.hull.xy + b.motion.xy * pc.f.y);
     if (dot(delta,delta) > 42.25) return;
     vec2 fwd = b.hull.zw, right = vec2(-fwd.y, fwd.x);

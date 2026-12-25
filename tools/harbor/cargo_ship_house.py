@@ -117,7 +117,7 @@ def masts():
     for s in (-1, 1):                                          # the domes, whips, floodlights and life rings of the roof
         lathe('white', (-28.6, s*4.6, ROOF), [(.32, 0), (.32, .75), (.62, .85)], 24, False, False); ball('white', (-28.6, s*4.6, ROOF + 1.32), .72, 28, 16); BOX((-29.2, s*4.6 - .6, ROOF), (-28.0, s*4.6 + .6, ROOF + 2))
         tube('white', (-17.0, s*5.8, ROOF), (-17.0, s*5.8, ROOF + 6.2), .03, .008, 8); tube('white', (-29.6, s*2.8, ROOF), (-29.6, s*2.8, ROOF + 5.0), .03, .008, 8)
-        flood(-16.1, s*3.2, ROOF + .55, 90, 34); flood(-16.1, s*5.2, ROOF + .55, 90, 34); LAMP((-15.8, s*4.2, ROOF + .5), 42, 'warm', 170, 'deck', (.80, 0, -.62), 62)
+        flood(-16.1, s*3.2, ROOF + .55, 90, 34); flood(-16.1, s*5.2, ROOF + .55, 90, 34); LAMP((-15.8, s*4.2, ROOF + .5), 42, 'warm', 3.6, 'deck', (.80, 0, -.62), 62)
         for x in (-22.2, -20.6): tube('haze2', (x, s*4.6, ROOF), (x, s*4.6, ROOF + .35), .20, seg=16); tube('haze2', (x, s*4.6, ROOF + .35), (x, s*4.6, ROOF + .55), .32, .30, 18)
     H = [('sigred', -1.5), ('ivory', -1.9), ('navy', -2.3)]
     for i, (m, y) in enumerate(H): z = 19.9 - i*.75; sheet({'sigred': 'flagr', 'ivory': 'flagw', 'navy': 'flagb'}[m], [[(c.x - .1 - .13*u, 1.7 + .05*math.sin(u*1.3 + v*.7 + i), z - .11*v) for u in range(6)] for v in range(5)])

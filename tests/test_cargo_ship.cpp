@@ -134,3 +134,18 @@ TEST_CASE("One can walk from the ramp through the hold, up the stairs, to the br
     }
     CHECK(std::abs(y - 12.6f) < 0.05f);
 }
+
+TEST_CASE("Who stands still on her deck keeps his place on it, at rest and under way", "[cargo_ship]") {
+    const vec3 place(2200.0f, 24.08f, 4470.0f);
+    const mat4 still = matrix(pose(150.0f, kSea), place);
+    CHECK(deck_move(still, still, vec3(still[3]) + vec3(30, 3, 5)) == vec3(0.0f));
+    // two minutes out and to the turn, in the game's steps
+    vec3 feet = vec3(matrix(pose(150.0f, kSea), place) * glm::vec4(-30.0f, 7.0f, 3.0f, 1.0f));
+    mat4 prev = still;
+    for (int i = 1; i <= 120 * 120; ++i) {
+        const mat4 now = matrix(pose(150.0f + float(i) / 120.0f, kSea), place);
+        feet += deck_move(prev, now, feet); prev = now;
+    }
+    const vec3 l(glm::inverse(glm::mat3(prev)) * (feet - vec3(prev[3])));
+    CHECK(glm::distance(l, vec3(-30.0f, 7.0f, 3.0f)) < 0.08f);
+}

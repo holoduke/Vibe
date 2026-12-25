@@ -11,7 +11,7 @@ def hold():
             for s in (-1, 1):
                 if s > 0 and a >= 7 and b <= 13: continue
                 P = [(a, s*side_in(a), HOLD), (b, s*side_in(b), HOLD), (b, s*side_in(b), DECK - .1), (a, s*side_in(a), DECK - .1)]; P = P if s > 0 else P[::-1]
-                quad('white', *(P[::-1]))
+                quad('white', *P)
         for x in [x for x in X if x not in (x0, x1) and abs(x - 7) > .1 and abs(x - 13) > .1]:
             w = side_in(x); beam('white', (x, -w, DECK - .36), (x, w, DECK - .36), .10, .50, .01); beam('white', (x, -w, DECK - .60), (x, w, DECK - .60), .26, .03, .003)
             for s in (-1, 1):
@@ -32,7 +32,7 @@ def hold():
         for i in range(8): quad('yellow' if i % 2 else 'black', (7.0 + i*.75, 5.6, HOLD + .003), (7.75 + i*.75, 5.6, HOLD + .003), (7.75 + i*.75, 7.7, HOLD + .003), (7.0 + i*.75, 7.7, HOLD + .003))
         for k, x in enumerate(range(-44, 27, 5)):
             for y in (-3.6, 3.6): lampstrip(x, y, DECK - .62, 'x', 1.5, None, 'tube')
-            LAMP((x, 0, 6.05), 11.5, COOL, 13)
+            if x < 24: LAMP((x, 0, 6.05), 11.5, COOL, 13)
         for y, g, r in ((-6.0, 'red', .09), (-5.7, 'haze2', .06), (-5.5, 'haze2', .045), (5.9, 'haze2', .08)): tube(g, (x0 + .1, y, DECK - .75), (17, y, DECK - .75), r, seg=10, caps=False)
         for x in range(-42, 17, 6): beam('haze2', (x, -6.15, DECK - .86), (x, -5.4, DECK - .86), .04, .03); tube('red', (x + 2, -6.0, DECK - .78), (x + 2, -6.0, DECK - 1.0), .02, seg=6); lathe('brass', (x + 2, -6.0, DECK - 1.06), [(.05, 0), (.05, .02), (.015, .05)], 10, True, False)
         cabletray((x0 + .2, 5.35, DECK - .70), (20, 5.35, DECK - .70), .4, 6)
@@ -175,7 +175,7 @@ def mess(z, top):
         with at(-21.0, -.83): cbox('corkboard', (-1.2, -.025, z + 1.05), (.2, 0, z + 1.85), .008); [box(('ivory', 'yellow', 'ivory', 'flagb')[k % 4], (-1.1 + k*.30, -.028, z + 1.2 + .22*(k % 2)), (-.88 + k*.30, -.024, z + 1.48 + .22*(k % 2))) for k in range(4)]
         with at(x0, -4.6, 0, 90): box('black', (-.62, -.07, z + 1.35), (.62, -.01, z + 2.05)); pic('coast', (-.6, -.073, z + 1.37), (.6, -.073, z + 1.37), (.6, -.073, z + 2.03), (-.6, -.073, z + 2.03), g='screen2')
         tube('ivory', (x0 + .01, -2.6, z + 2.15), (x0 + .05, -2.6, z + 2.15), .16, seg=26); beam('black', (x0 + .055, -2.6, z + 2.15), (x0 + .055, -2.5, z + 2.2), .012, .008); beam('black', (x0 + .055, -2.6, z + 2.15), (x0 + .055, -2.62, z + 2.28), .010, .008)
-        for x in (-21.6, -19.2, -17.0): lampstrip(x, -3.8, top - .15, 'y', 1.3, (6.0, WARM, 6))
+        for x in (-21.6, -19.2, -17.0): lampstrip(x, -3.8, top - .15, 'y', 1.3, (6.0, WARM, 3.6))
 def cabin(z, top):
     x0, x1, y0, y1 = -22.92, -16.12, .82, 6.38
     with fine('cabin', 40):

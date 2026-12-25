@@ -200,7 +200,7 @@ void VulkanEngine::cargo_ship_carry() {
         };
         for (const Box& b : S.body.boxes) if (under(b)) { on = true; break; }
         if (!on) { static std::vector<Box> r; r.clear(); ramp_boxes(S.ramp_prev, r); for (const Box& b : r) if (under(b)) { on = true; break; } }
-        if (on) P.carry = platform::carry(S.prev, S.now, feet);
+        if (on) { P.carry = platform::carry(S.prev, S.now, feet); P.carry.move = deck_move(S.prev, S.now, feet); }
     }
     if (on) { P.got_on = !S.riding; P.vel = glm::vec3(S.vx, 0.0f, 0.0f); }
     else if (S.riding && !P.carry.on) { P.got_off = true; P.vel = glm::vec3(S.vx, 0.0f, 0.0f); }
@@ -249,14 +249,15 @@ void VulkanEngine::cargo_ship_after(float dt) {
     };
     if (v > 0.5f) {
         const bool ahead = S.vx < 0.0f;                                           // (in: bow first; out: astern)
-        const uint32_t n = gpup::take_rate(S.bow, fine_k * 1500.0f * k * k, dt);
+        const uint32_t n = gpup::take_rate(S.bow, fine_k * 3200.0f * k * k, dt);
+        const float big = 1.0f + std::min(d, 300.0f) / 110.0f;                     // (from afar fewer and larger: the solver's foam reaches 50 m round the eye)
         for (float s : { -1.0f, 1.0f }) {
             const float u = rnd();
             const glm::vec3 at = ahead ? world({ 43.2f - 8.0f * u, 0.15f, s * (0.3f + 3.6f * u) }) : world({ -47.8f, 0.10f, s * 6.8f * u });
-            burst(n / 2, at, { 0.9f, 0.05f, 0.35f }, glm::vec3(S.vx * 0.55f, 0.5f + 1.1f * k, -s * (0.7f + 1.0f * k)), 0.55f, 0.022f, 0.8f, 0.8f);
+            burst(n / 2, at, { 0.9f, 0.05f, 0.35f }, glm::vec3(S.vx * 0.55f, 0.5f + 1.1f * k, -s * (0.7f + 1.0f * k)), 0.55f, 0.026f * big, 0.9f, 0.8f);
         }
         if (d < 420.0f) {
-            burst(gpup::take_rate(S.wash, fine_k * 900.0f * k, dt), world({ -45.0f, 0.05f, (rnd() - 0.5f) * 9.0f }), { 1.6f, 0.05f, 1.2f }, glm::vec3(S.vx * 0.2f + (ahead ? 1.0f : -1.0f), 0.65f, 0.0f), 0.75f, 0.024f, 0.7f, 0.7f);
+            burst(gpup::take_rate(S.wash, fine_k * 900.0f * k, dt), world({ -45.0f, 0.05f, (rnd() - 0.5f) * 9.0f }), { 1.6f, 0.05f, 1.2f }, glm::vec3(S.vx * 0.2f + (ahead ? 1.0f : -1.0f), 0.65f, 0.0f), 0.75f, 0.028f * big, 0.8f, 0.7f);
             S.ring += dt * (1.0f + v);
             while (S.ring > 1.1f) {
                 S.ring -= 1.1f;
