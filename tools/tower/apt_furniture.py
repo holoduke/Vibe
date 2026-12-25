@@ -748,8 +748,6 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
         book_flat(fr(8.74 + 0.01 * k, 0.98 + 0.012 * k, 0.80 + k * 0.03, 0.04 * k), 0.20, w_, 0.03, g_)
     lt('g_a_planter', [(0.05, 0.0), (0.085, 0.03), (0.09, 0.055), (0.09, 0.055), (0.082, 0.055), (0.07, 0.022), (0.0, 0.014)], (8.85, 1.30, 0.80), 18)
     collide(P(8.70, 0.46, 0.0), P(9.0, 1.46, 0.80))
-    # on the east wall between the slats and the glass
-    framed(Fr(Matrix.Translation(P(W - 0.002, 8.80, 1.40)) @ Matrix.Rotation(math.radians(90), 4, 'Z')), 0.56, 0.78, arches(3), 'g_black')
     # ON THE SILL along the glass (the ledge 0.75 m up, 17 cm inside the panes), clear of the desk and of the fourth
     # bay where he stands: books, a small plant and a candle in the west bays; a vase and books in the east one
     oy = P(0.0, 0.0, 0.0)[1]
@@ -802,7 +800,7 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
             wv = math.sin(TAU * folds * u + ph) + 0.28 * math.sin(TAU * folds * 2.0 * u + 1.7 + ph) * (1.0 - v)
             return Vector((x + 0.012 * math.cos(TAU * folds * u + ph) * (1.0 - v), fy(x, z) - depth - amp * wv, z))
         sheet(A + g, WORLD, fn, int(folds * 8), 6, double=True)
-    curtain('g_a_curtain', x0w + 0.05, x0w + 1.0, 8, 0.445, 0.022, 0.058, 0.0); curtain('g_a_curtain', x0w + W - 1.0, x0w + W - 0.05, 8, 0.445, 0.022, 0.058, 1.1)
-    curtain('g_a_sheer', x0w + 0.98, x0w + 1.40, 5, 0.40, 0.012, 0.030, 0.6); curtain('g_a_sheer', x0w + W - 1.40, x0w + W - 0.98, 5, 0.40, 0.012, 0.030, 2.0)
+    curtain('g_a_curtain', x0w + 0.05, x0w + 1.0, 8, 0.445, 0.022, 0.058, 0.0)
+    curtain('g_a_sheer', x0w + 0.98, x0w + 1.40, 5, 0.40, 0.012, 0.030, 0.6)
     mark('curtains')
     print('APT FURNITURE', MARK[1][1:])

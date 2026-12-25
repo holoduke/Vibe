@@ -1337,7 +1337,7 @@ void VulkanEngine::load_foliage_textures() {
     struct Own { int slot; const char* place; const char* name; float relief; };
     static const Own kOwn[] = {
         { kTexTower + 0, "tower", "marble", 0.0f }, { kTexTower + 1, "tower", "verde", 0.0f }, { kTexTower + 2, "tower", "walnut", 0.9f },
-        { kTexTower + 3, "tower", "onyx", 0.0f }, { kTexTower + 4, "tower", "lounge", 1.6f },
+        { kTexTower + 3, "tower", "onyx", 0.0f }, { kTexTower + 4, "tower", "lounge", 1.6f }, { kTexCase, "tower", "case", 0.0f },
         { kTexParty + 0, "afterglow", "lane", 0.0f }, { kTexParty + 1, "afterglow", "carpet", 1.2f }, { kTexParty + 2, "afterglow", "tile", 1.4f },
         { kTexParty + 3, "afterglow", "velvet", 2.6f }, { kTexParty + 4, "afterglow", "murals", 0.0f }, { kTexParty + 5, "afterglow", "cells", 0.0f }, { kTexParty + 6, "afterglow", "gallery", 0.0f },
     };
@@ -2156,6 +2156,7 @@ void VulkanEngine::bake_terrain_materials() {
         { TM_ROCK,  kTexTower + 2, "tower/placeholder" },
         { TM_ROCK,  kTexTower + 3, "tower/placeholder" },
         { TM_ROCK,  kTexTower + 4, "tower/placeholder" },
+        { TM_ROCK,  kTexCase, "tower/placeholder" },
         { TM_ROCK,  kTexForecourt, "station/placeholder" },
         { TM_ROCK,  kTexParty + 0, "party/placeholder" },
         { TM_ROCK,  kTexParty + 1, "party/placeholder" },

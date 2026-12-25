@@ -30,6 +30,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/stream_director.h"
 #include "engine/chunk_store.h"
+#include "engine/vk_engine/state/post_fx.h"
 #include "engine/vk_engine/state/chunk_view.h"
 #include "engine/vk_engine/state/tier_pool.h"
 #include "engine/cpu_prof.h"
@@ -2033,6 +2034,7 @@ void VulkanEngine::pkg_stream_lamps_near(glm::vec3 eye_c, float reach, std::vect
 // manifest's two distances. Returns whether it added any to `out` (a spot goes into the lamp list itself).
 bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>& out) const {
     if (!pkgs_) return false;
+    if (pfx_) pfx_->day_room_now = 0.0f;
     bool any = false;
     const bool spots = light_port_pick_on(rt_.lp_lamp_pick);
     for (const uint32_t k : pkgs_->active) {
@@ -2072,6 +2074,11 @@ bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4
             //  than the few bounce rays that find it - a sky portal. Off at night. place_package.h RoomLamp)
             if (kind == 2 || kind == 4) {
                 w *= 1.0f - P.night;
+                // (a room with a window WALL - it has a `sky cast` lamp - and the eye in it: no indoor darkening by day, post_fx.cpp)
+                if (kind == 4) {
+                    auto in = [&](const auto& z, glm::vec3 p) { return glm::all(glm::greaterThan(p, z.lo - 0.3f)) && glm::all(glm::lessThan(p, z.hi + 0.3f)); };
+                    for (const auto& z : P.zones) if (in(z, eye) && in(z, glm::vec3(l))) { if (pfx_) pfx_->day_room_now = 1.0f - P.night; break; }
+                }
                 if (w <= 0.01f || !spots || li >= P.room_spots.size() || P.room_spots[li].w < -1.0f) continue;
                 const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
                 // ("aptfix" 2026-12-14, the owner on the RR path: "the light on the wall flickers a bit, mainly opposite the window")

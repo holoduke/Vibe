@@ -859,7 +859,8 @@ private:
     static constexpr int kTexTower           = 67;    // the hotel lobby (2026-12-22; assets/places/tower/tex, tools/tower/make_lobby_tex.py): 67 ivory marble, 68 dark green marble, 69 walnut veneer, 70 onyx (lit from behind), 71 the lounge's rug over its painting
     static constexpr int kTexForecourt       = 72;    // the service station's printed sheet: pump faces, labels, signs, machine fronts (2026-12-22; tools/gasstation/make_forecourt_tex.ps1)
     static constexpr int kTexParty           = 73;    // the party centre (2026-12-22; assets/places/afterglow/tex, tools/party/make_party_tex.py): 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 wall paintings, 78 posters, screens, food, 79 the wall pictures
-    static constexpr int kTerrainMatCount    = 73;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexCase            = 80;    // the evidence wall of apartment 3304 and its pictures: one sheet (2026-12-25; assets/places/tower/tex/case.jpg, tools/tower/make_case_tex.py)
+    static constexpr int kTerrainMatCount    = 74;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.

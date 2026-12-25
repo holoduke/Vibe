@@ -145,6 +145,7 @@ struct VulkanEngine::PostFxState {
 
     // CPU side.
     float canopy = 0.f, adapted_canopy = 0.f;       // tree cover this frame and after eye adaptation
+    float day_room_now = 0.0f, day_room = 0.0f;     // 1: the eye is in a room with a window wall by day (package_stream.cpp, `sky cast`), smoothed
     float enclosed = 0.0f;                          // smoothed share of the up-rays that hit within reach
     double last_t = 0.0;
     glm::mat4 prev_rot_vp{ 1.0f };
