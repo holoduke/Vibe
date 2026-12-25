@@ -152,6 +152,7 @@ struct FrameData {
 
 constexpr uint32_t kFrameOverlap = 2;
 
+namespace npc::shark { struct Shark; }      // (npc/shark.h)
 class VulkanEngine {
 public:
     VulkanEngine();
@@ -1924,6 +1925,7 @@ private:
     void wildlife_noise(glm::vec3 at, float reach);
     void destroy_wildlife();
     void destroy_sharks();
+    void megalodon_fx(const npc::shark::Shark* s, float dt);      // (people/megalodon_fx.cpp) its wake, its breach, its sound; null: none is there
     // ---- Third person (tps.cpp; state: vk_engine/state/tps.h). T toggles, middle mouse swaps the shoulder. ----
     glm::vec3 player_eye_drawn_{0.0f};                 // the player's own eye this frame (interpolated), also when the camera is elsewhere
     bool tps_active() const;                           // the setting is on and the player is on foot / swimming

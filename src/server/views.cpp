@@ -342,7 +342,7 @@ void world_to_ents(const World& w, std::vector<Ent>& out) {
     for (const sk::Shark& s : w.sharks.s) {
         Ent e;
         e.cls = Cls::Shark; e.id = uint16_t(s.id & 0xFFFu); e.at = e.pos = s.pos; e.rolls = true;
-        e.yaw = s.yaw; e.speed = s.speed;
+        e.yaw = s.yaw; e.speed = s.speed * std::cos(s.pitch);      // (over the ground: what carries it on between two tellings)
         e.dyn[0] = uint8_t(int8_t(std::clamp(std::lround(s.pitch * 80.0f), -127L, 127L)));
         e.dyn[1] = uint8_t(std::clamp(std::lround(s.jaw * 15.0f), 0L, 15L) | (std::clamp(std::lround(s.beat * 15.0f), 0L, 15L) << 4));
         e.slow_n = 3; e.slow[0] = s.kind; e.slow[1] = uint8_t(s.mood); e.slow[2] = uint8_t(std::clamp(std::lround(s.hp * 0.5f), 0L, 255L));
@@ -412,23 +412,26 @@ void show(World& w, const Replica& rep, double now_ms, float dt) {
     rep.sample(now_ms, Cls::Shark, sh);
     std::vector<sk::Shark> next;
     for (const Shown& s : sh) {
-        if (!s.has_dyn || s.slow_n != 3 || s.slow[1] > uint8_t(sk::Mood::Held)) continue;
+        if (!s.has_dyn || s.slow_n != 3 || s.slow[1] > uint8_t(sk::Mood::Breach)) continue;
         sk::Shark k;
         bool old = false;
         for (const sk::Shark& o : w.sharks.s) if (o.id == s.id) { k = o; old = true; }
-        k.id = s.id; k.kind = s.slow[0] ? 1 : 0; k.mood = sk::Mood(s.slow[1]); k.hp = float(s.slow[2]) * 2.0f;
+        k.id = s.id; k.kind = uint8_t(std::min<int>(s.slow[0], sk::kKinds - 1)); k.mood = sk::Mood(s.slow[1]); k.hp = float(s.slow[2]) * 2.0f;
         const float yaw_was = k.yaw;
-        k.pos = s.pos; k.yaw = s.yaw; k.speed = s.speed;
-        k.pitch = float(int8_t(s.dyn[0])) / 80.0f;
-        k.jaw = float(s.dyn[1] & 15) / 15.0f; k.beat = float(s.dyn[1] >> 4) / 15.0f;
+        k.pos = s.pos; k.yaw = s.yaw;
+        // (told in steps of a degree, a fifteenth: eased, or the jaws of a big one are seen to click)
+        const float ease = old ? std::min(1.0f, dt * 12.0f) : 1.0f;
+        k.pitch += (float(int8_t(s.dyn[0])) / 80.0f - k.pitch) * ease;
+        k.speed = s.speed / std::max(std::cos(k.pitch), 0.25f);
+        k.jaw += (float(s.dyn[1] & 15) / 15.0f - k.jaw) * ease; k.beat += (float(s.dyn[1] >> 4) / 15.0f - k.beat) * ease;
         if (old && dt > 1e-4f) {
             const float rate = sk::wrap_pi(k.yaw - yaw_was) / dt;
             k.yaw_rate += (std::clamp(rate, -3.0f, 3.0f) - k.yaw_rate) * std::min(1.0f, dt * 3.0f);
         }
         const bool down = !sk::alive(k);
-        const float roll_goal = down ? 3.14159265f : std::clamp(-k.yaw_rate * (0.35f + 0.09f * k.speed), -0.7f, 0.7f);
+        const float roll_goal = down ? 3.14159265f : k.mood == sk::Mood::Breach ? sk::giant_side(k) * 1.35f * sk::smooth01(1.05f, 0.2f, k.pitch) : std::clamp(-k.yaw_rate * (0.35f + 0.09f * k.speed), -0.7f, 0.7f);
         k.roll += (roll_goal - k.roll) * std::min(1.0f, dt * (down ? 1.5f : 2.5f));
-        const float hz = k.mood == sk::Mood::Dying ? 2.6f : k.mood == sk::Mood::Dead ? 0.0f : k.speed / (0.62f * sk::kind(k.kind).len) * (k.beat < 0.15f ? 0.35f : 1.0f);
+        const float hz = k.mood == sk::Mood::Dying ? 2.6f : k.mood == sk::Mood::Dead ? 0.0f : k.mood == sk::Mood::Breach ? 0.55f : k.speed / (0.62f * sk::kind(k.kind).len) * (k.beat < 0.15f ? 0.35f : 1.0f);
         k.phase += 6.2831853f * hz * dt;
         if (k.phase > 6.2831853f) k.phase -= 6.2831853f;
         next.push_back(k);

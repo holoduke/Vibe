@@ -70,6 +70,7 @@ enum class ClipID : uint16_t {
     QuayCrane, QuayContainer, QuayHorn, QuayAmbience, QuayForklift, QuayWeld, QuayHammer,
     // THE PARTY CENTRE (assets/sounds/party/; loaded near it: places/party_centre.cpp)
     PartyStrike, PartyPins, PartyRoll, PartyDrop, PartyMachine, PartyReturn, PartyCrowd,
+    MegaDread, MegaRush, MegaCrash, MegaHeart,      // the megalodon (assets/sounds/mega_*.wav, synthesised: engine/mega_synth.h; vk_engine/people/megalodon_fx.cpp)
     Waterfall,                  // a river's big fall, 16 s that loop (assets/sounds/waterfall_loop.wav, synthesised: engine/river_synth.h make_fall)
     Count
 };
