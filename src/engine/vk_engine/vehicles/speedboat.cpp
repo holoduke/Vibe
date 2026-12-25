@@ -144,6 +144,20 @@ void VulkanEngine::boat_load() {
     log::infof("[boat] the model: %zu parts, %d boats", S.model.size(), kCount);
 }
 
+void VulkanEngine::boat_unload() {
+    SpeedboatState& S = *speedboats_;
+    if (S.loading.valid()) {                                  // (still being read: let go of once it is there)
+        if (S.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        S.loading.get();
+    }
+    for (auto& o : S.boats) o.parts.clear();                  // (records only: the geometry is the model's)
+    const size_t n = S.model.size();
+    destroy_mesh_parts(S.model);                              // (freed once the frames that may still use it are done)
+    S.model.clear(); S.groups = {}; S.lods.clear(); S.next = 0;
+    S.asked = S.made = false;
+    log::infof("[boat] the model given back: %zu parts", n);
+}
+
 void VulkanEngine::boats_destroy() {
     if (!speedboats_) return;
     if (speedboats_->loading.valid()) speedboats_->loading.wait();
@@ -220,8 +234,12 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
         }
     }
     SpeedboatState& S = *speedboats_;
-    if (globe::current().home && !S.made)
-        for (const auto& o : S.boats) if (glm::distance(player_.position, glm::vec3(o.b.body[3])) < kDrawn) { boat_load(); break; }
+    {   // (streamed: read as somebody comes near a boat, given back when he has left them all - half as far again, so that it never flickers)
+        float nearest = 1e9f;
+        if (globe::current().home) for (const auto& o : S.boats) nearest = std::min(nearest, glm::distance(player_.position, glm::vec3(o.b.body[3])));
+        if (nearest < kDrawn) boat_load();
+        else if (S.asked && S.at < 0 && nearest > 1.5f * kDrawn) boat_unload();
+    }
     // VIBE_TEST_BOAT: beside the boat at that frame, aboard on the first one it can be
     const Test& T = test();
     if (T.frame >= 0 && int(frame_number_) >= T.frame && S.at < 0 && int(frame_number_) < T.frame + 600) {

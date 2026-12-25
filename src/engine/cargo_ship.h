@@ -11,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -53,6 +54,18 @@ inline mat4 matrix(const Pose& p, vec3 place) {
     m = glm::rotate(m, 3.14159265f, vec3(0, 1, 0));
     m = glm::rotate(m, p.roll, vec3(1, 0, 0));
     return glm::rotate(m, p.pitch, vec3(0, 0, 1));
+}
+
+// HER MODEL COMES AND GOES IN TWO BANKS (the streamed places' way): the ship herself, seen from far, and the fine things and
+// fittings that are drawn close by only (a group "d<metres>_..." of at most kFineShow). `away`: metres from the eye to amidships.
+constexpr float kFineShow = 200.0f;
+struct Reach { float in, out; };
+constexpr Reach kBank[2] = { { 2600.0f, 3100.0f }, { 420.0f, 620.0f } };
+inline int  bank_of(float show_m) { return show_m > 0.0f && show_m <= kFineShow ? 1 : 0; }
+inline bool bank_wanted(int bank, bool have, float away) { return away < (have ? kBank[bank].out : kBank[bank].in); }
+// A group's draw distance by its name: "d<metres>_<name>.<material>"; 0 = always.
+inline float show_of(const std::string& name) {
+    return name.size() > 2 && name[0] == 'd' && name[1] >= '0' && name[1] <= '9' ? float(std::atoi(name.c_str() + 1)) : 0.0f;
 }
 
 struct Box { vec3 lo, hi; };

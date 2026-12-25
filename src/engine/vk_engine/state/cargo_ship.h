@@ -18,12 +18,15 @@ struct VulkanEngine::CargoShipState {
         glm::vec3 glow{ 0.0f };
     };
     cargo_ship::Body body;
-    std::vector<Part> parts;                 // (their geometry is owned here)
-    std::future<std::vector<game::MeshGroup>> loading;
-    std::vector<game::MeshGroup> groups;     // (read; made into parts a few a frame)
-    std::vector<MeshLods> lods;
-    size_t next = 0;
-    bool asked = false, made = false, read = false, set = false, near_by = false;
+    struct Read { std::vector<game::MeshGroup> groups; std::vector<MeshLods> lods; };
+    struct Bank {                            // (cargo_ship.h kBank: the ship from far, the fine things close by; each comes and goes by itself)
+        std::vector<Part> parts;             // (their geometry is owned here)
+        std::future<Read> loading;
+        Read got;                            // (read; made into parts a few a frame)
+        size_t next = 0;
+        bool made = false, missing = false;
+    } banks[2];
+    bool read = false, set = false, near_by = false;
     float clock = 0.0f, seen = -1.0f;        // her own clock in fixed steps, held to the harbour's; that clock when last looked at
     glm::mat4 now{ 1.0f }, prev{ 1.0f }, drawn{ 1.0f };
     float ramp = 1.5707963f, ramp_prev = 1.5707963f;

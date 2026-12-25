@@ -4,7 +4,8 @@
 //   cargo_ship_step     the fixed step (game_loop.cpp): her clock and place, the body that shots, crates and boats meet
 //   cargo_ship_boxes    what the player walks on (props.cpp: among the standing things, so that he climbs her stairs)
 //   cargo_ship_carry    who stands on her goes with her
-//   cargo_ship_after    the model's loading, the pose drawn, the water she throws, the funnel
+//   cargo_ship_stream   the model's coming and going, in two banks by the eye's distance
+//   cargo_ship_after    the pose drawn, the water she throws, the funnel
 //   cargo_ship_lamps    her rooms' lamps by day too, the deck's at night (lights.cpp)
 // The harbour's clock for pictures: VIBE_TEST_ANIM_TIME (150 at the jetty, 60 in the heads, 0 far out), VIBE_TEST_ANIM_FROM.
 #include "engine/vk_engine/internal.h"
@@ -29,7 +30,7 @@ float water_level_off(float x, float z);
 namespace {
 using namespace cargo_ship;
 constexpr glm::vec3 kPlace = speedboat::kPlace;
-constexpr float kDrawn = 2600.0f, kNear = 170.0f;
+constexpr float kDrawn = kBank[0].in, kNear = 170.0f;
 struct Mat { const char* name; int tex; glm::vec3 tint; glm::vec3 glow; float tile; bool day; };
 constexpr int kNaval = 80;      // (vk_engine.h kTexShip)
 const Mat kMats[] = {      // tex >= 80: her own pictures; -1 flat, -2 brushed, -4 polished steel, -3 glass, -8 mirror, -73 painted steel, -74 plastic, -75 cloth, -77 timber, -79 upholstery
@@ -74,36 +75,65 @@ glm::mat4 between(const glm::mat4& a, const glm::mat4& b, float t) {
 void VulkanEngine::cargo_ship_destroy() {
     if (!cargo_ship_) return;
     CargoShipState& S = *cargo_ship_;
-    if (S.loading.valid()) S.loading.wait();
     if (physics_ && S.id) physics_->remove_body(S.id);
     std::vector<CastleMeshGpu> all;
-    for (auto& p : S.parts) all.push_back(p.g);
+    for (auto& B : S.banks) {
+        if (B.loading.valid()) B.loading.wait();
+        for (auto& p : B.parts) all.push_back(p.g);
+    }
     destroy_mesh_parts(all);
     delete cargo_ship_; cargo_ship_ = nullptr;
 }
 
-void VulkanEngine::cargo_ship_load() {
-    CargoShipState& S = *cargo_ship_;
-    if (S.made) return;
-    if (!S.asked) {
-        S.asked = true;
-        S.loading = std::async(std::launch::async, [&S] {
-            auto g = game::load_mesh_groups("assets/boats/cargo_ship.mesh");
-            for (auto& q : g) S.lods.push_back(build_mesh_lods_cached(reinterpret_cast<const Vertex*>(q.mesh.verts.data()), q.mesh.verts.size(), q.mesh.idx.data(), q.mesh.idx.size()));
-            return g;
-        });
-        return;
+// STREAMED (2026-12-25, the owner: "make sure all new objects are part of the streaming system"): each bank is read by a worker when
+// the eye comes within its reach, made into parts 2 ms a frame, and given back when the eye has left (cargo_ship.h kBank).
+void VulkanEngine::cargo_ship_stream(float away) {
+    for (int bank = 0; bank < 2; ++bank) {
+        CargoShipState::Bank& B = cargo_ship_->banks[bank];
+        if (B.missing) continue;
+        const bool have = B.made || B.loading.valid() || !B.got.groups.empty();
+        const bool want = bank_wanted(bank, have, away);
+        const bool read = B.loading.valid() && B.loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        if (!want) {
+            if (read) B.loading.get();                       // (still being read: let go of once it is there)
+            if (B.parts.empty() && B.got.groups.empty()) { B.made = false; continue; }
+            std::vector<CastleMeshGpu> gone;
+            for (auto& p : B.parts) gone.push_back(p.g);
+            const size_t n = gone.size();
+            destroy_mesh_parts(gone);                        // (freed once the frames that may still use them are done)
+            B.parts.clear(); B.got = {}; B.next = 0; B.made = false;
+            log::infof("[ship] %s given back at %.0f m: %zu parts", bank ? "the fine things" : "the ship", double(away), n);
+            continue;
+        }
+        if (B.made) continue;
+        if (B.got.groups.empty()) {
+            if (!B.loading.valid()) {
+                B.loading = std::async(std::launch::async, [bank] {
+                    CargoShipState::Read r;
+                    for (auto& g : game::load_mesh_groups("assets/boats/cargo_ship.mesh")) {
+                        if (bank_of(show_of(g.name)) != bank) continue;
+                        r.lods.push_back(build_mesh_lods_cached(reinterpret_cast<const Vertex*>(g.mesh.verts.data()), g.mesh.verts.size(), g.mesh.idx.data(), g.mesh.idx.size()));
+                        r.groups.push_back(std::move(g));
+                    }
+                    return r;
+                });
+                continue;
+            }
+            if (!read) continue;
+            B.got = B.loading.get(); B.next = 0;
+            if (B.got.groups.empty()) { B.missing = true; log::warnf("[ship] assets/boats/cargo_ship.mesh is missing"); continue; }
+        }
+        cargo_ship_make(bank);
     }
-    if (S.groups.empty()) {
-        if (!S.loading.valid() || S.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-        S.groups = S.loading.get();
-        if (S.groups.empty()) { S.made = true; log::warnf("[ship] assets/boats/cargo_ship.mesh is missing"); return; }
-    }
+}
+
+void VulkanEngine::cargo_ship_make(int bank) {
+    CargoShipState::Bank& B = cargo_ship_->banks[bank];
     static_assert(kNaval == kTexShip);
     const auto t0 = std::chrono::steady_clock::now();
-    for (; S.next < S.groups.size(); ++S.next) {
+    for (; B.next < B.got.groups.size(); ++B.next) {
         if (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count() > 2.0f) return;
-        auto& grp = S.groups[S.next];
+        auto& grp = B.got.groups[B.next];
         const size_t dot = grp.name.find('.');
         if (dot == std::string::npos || grp.mesh.verts.empty()) continue;
         const std::string set = grp.name.substr(0, dot), mat = grp.name.substr(dot + 1);
@@ -118,20 +148,20 @@ void VulkanEngine::cargo_ship_load() {
         }
         if (!known) log::warnf("[ship] no such material: %s", mat.c_str());
         m.fallback = m.tex_albedo >= kNaval ? m.tint * 0.2f : m.tint;
-        if (set[0] == 'd' && set.size() > 2 && std::isdigit(uint8_t(set[1]))) m.show_m = float(std::atoi(set.c_str() + 1));      // (d<metres>_<name>: drawn within that)
+        if (const float show = show_of(grp.name); show > 0.0f) m.show_m = show;      // (d<metres>_<name>: drawn within that)
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-        stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()), m.verts.size(), m.idx.data(), m.idx.size(), std::move(S.lods[S.next]));
+        stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()), m.verts.size(), m.idx.data(), m.idx.size(), std::move(B.got.lods[B.next]));
         std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
         build_mesh_part_blas(one);
         one[0].articulated = one[0].afloat = true;
         CargoShipState::Part p; p.g = one[0]; p.lmin = m.bmin; p.lmax = m.bmax;
         p.lantern = m.full_emissive && !m.lit_by_day; p.glow = m.emissive;
         p.rig = set == "ramp" ? CargoShipState::Part::Ramp : set == "scan1" ? CargoShipState::Part::Scan1 : set == "scan2" ? CargoShipState::Part::Scan2 : CargoShipState::Part::Hull;
-        S.parts.push_back(std::move(p));
+        B.parts.push_back(std::move(p));
     }
-    S.made = true; S.groups = {}; S.lods.clear();
-    log::infof("[ship] the model: %zu parts, %zu boxes, %zu lamps", S.parts.size(), S.body.boxes.size(), S.body.lamps.size());
+    B.made = true; B.got = {};
+    log::infof("[ship] %s: %zu parts", bank ? "the fine things" : "the ship", B.parts.size());
 }
 
 void VulkanEngine::cargo_ship_step(float dt) {
@@ -218,13 +248,13 @@ void VulkanEngine::cargo_ship_after(float dt) {
     CargoShipState& S = *cargo_ship_;
     const glm::vec3 eye = player_.eye_position();
     const float d = glm::distance(eye, glm::vec3(S.now[3]));
+    cargo_ship_stream(globe::current().home ? d : 1e9f);
     if (!globe::current().home) return;
-    if (d < kDrawn) cargo_ship_load();
     const float a = glm::clamp(physics_accumulator_ / (1.0f / 120.0f), 0.0f, 1.0f);
     S.drawn = between(S.prev, S.now, a);
     const float ramp = glm::mix(S.ramp_prev, S.ramp, a);
     const float night = env_ && env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg);
-    if (d < kDrawn + 200.0f) for (auto& p : S.parts) {
+    if (d < kDrawn + 200.0f) for (auto& B : S.banks) for (auto& p : B.parts) {
         if (p.lantern) p.g.emissive = night > 0.01f ? glm::vec4(p.glow * night, 1.0f) : glm::vec4(0.0f);
         glm::mat4 M = S.drawn;
         if (p.rig == CargoShipState::Part::Ramp) M = glm::rotate(glm::translate(M, kHinge), ramp, glm::vec3(1, 0, 0));
@@ -277,11 +307,11 @@ void VulkanEngine::cargo_ship_parts(std::vector<const CastleMeshGpu*>& out) cons
     if (!cargo_ship_ || !globe::current().home) return;
     const glm::vec3 eye = player_.eye_position();
     if (glm::distance(glm::vec3(cargo_ship_->drawn[3]), eye) > kDrawn) return;
-    for (const auto& p : cargo_ship_->parts) if (p.drawn) out.push_back(&p.g);
+    for (const auto& B : cargo_ship_->banks) for (const auto& p : B.parts) if (p.drawn) out.push_back(&p.g);
 }
 
 void VulkanEngine::cargo_ship_lamps(glm::vec3 eye, float night) const {
-    if (!cargo_ship_ || !cargo_ship_->made || !globe::current().home) return;
+    if (!cargo_ship_ || !cargo_ship_->banks[0].made || !globe::current().home) return;
     const glm::mat4& M = cargo_ship_->drawn;
     if (glm::distance(eye, glm::vec3(M[3])) > 700.0f) return;
     for (const Lamp& l : cargo_ship_->body.lamps) {

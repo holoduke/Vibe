@@ -149,3 +149,21 @@ TEST_CASE("Who stands still on her deck keeps his place on it, at rest and under
     const vec3 l(glm::inverse(glm::mat3(prev)) * (feet - vec3(prev[3])));
     CHECK(glm::distance(l, vec3(-30.0f, 7.0f, 3.0f)) < 0.08f);
 }
+
+TEST_CASE("cargo ship: her model comes and goes with the eye, the fine things close by only", "[cargo_ship]") {
+    size_t tris[2] = { 0, 0 };
+    for (const auto& g : model().groups) {
+        const float show = show_of(g.name);
+        const int b = bank_of(show);
+        tris[b] += g.mesh.idx.size() / 3;
+        // whatever a bank holds is there before it is drawn: its reach is past the furthest place its things show from
+        if (show > 0.0f && b == 1) CHECK(show + kHalfLength + 100.0f < kBank[1].in);
+    }
+    CHECK(tris[0] > 0); CHECK(tris[1] > tris[0] / 4);      // (worth a bank of its own)
+    CHECK(show_of("d95_mess.lino") == 95.0f); CHECK(show_of("deck~2.nonskid") == 0.0f); CHECK(show_of("d420_rail.iron") == 420.0f);
+    CHECK(bank_of(95.0f) == 1); CHECK(bank_of(0.0f) == 0); CHECK(bank_of(420.0f) == 0);
+    for (int b : { 0, 1 }) {      // (at the edge it does not come and go: kept a good way past where it came)
+        CHECK(bank_wanted(b, false, kBank[b].in - 1.0f)); CHECK_FALSE(bank_wanted(b, false, kBank[b].in + 1.0f));
+        CHECK(bank_wanted(b, true, kBank[b].in + 100.0f)); CHECK_FALSE(bank_wanted(b, true, kBank[b].out + 1.0f));
+    }
+}

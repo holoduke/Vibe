@@ -3044,6 +3044,7 @@ private:
     bool      boat_cockpit() const;                 // ... and sees from there
     float     boat_fov_extra() const;
     void      boat_load();
+    void      boat_unload();                        // ... and gives it back when nobody is near one
     void      boats_destroy();
     void      boat_tick(InputFrame& in, float dt);  // the controls (before the simulation)
     void      boat_physics(float dt);               // one fixed step
@@ -3057,7 +3058,8 @@ private:
     // THE CARGO SHIP that calls at Port Shoreside (vehicles/cargo_ship.cpp; the rules: engine/cargo_ship.h).
     struct CargoShipState;
     CargoShipState* cargo_ship_ = nullptr;
-    void      cargo_ship_load();
+    void      cargo_ship_stream(float away);        // her model comes and goes by the eye's distance (m)
+    void      cargo_ship_make(int bank);
     void      cargo_ship_destroy();
     void      cargo_ship_step(float dt);            // one fixed step
     void      cargo_ship_boxes(std::vector<collision::AABB>& out) const;
