@@ -494,6 +494,52 @@
     "mi_body": 0.03
    }
   },
+  "overall": {
+   "about": "(2026-12-26) A technician's overall: the upper half (long sleeves) ends under the waistband of the straight work trousers, both in one colour (wear.txt `tech`, fabric coverall). With the hard hat. The trousers are sewn on the body itself (over the upper half its hem pressed through as a ledge); hide_covered.py then takes the upper half away below the waistband. On tiles the atlas has already: cook with NO_PACK=1.",
+   "weight": 1,
+   "for": "tech",
+   "hardhat": true,
+   "palette": {
+    "third": "hardhat"
+   },
+   "keep": [
+    "_shs_",
+    "shoes"
+   ],
+   "garments": [
+    {
+     "pattern": "fitted_shirt",
+     "variant": "overall",
+     "print": "plain",
+     "kind": "top",
+     "palette": "work_trousers",
+     "tile_of": "shirt_long/fitted_shirt_long",
+     "tint": "0.06,0.11,0.22"
+    },
+    {
+     "pattern": "linen_shorts",
+     "variant": "overall",
+     "kind": "bottom",
+     "palette": "work_trousers",
+     "tile_of": "linen_m/linen_shorts_trousers",
+     "tint": "0.06,0.11,0.22"
+    }
+   ],
+   "under": {
+    "mi_body": [
+     "made_",
+     "_shs_",
+     "shoes"
+    ]
+   },
+   "under_out": {
+    "mi_body": 0.03
+   },
+   "sway": {
+    "linen_shorts_overall": "off",
+    "fitted_shirt_overall": "off"
+   }
+  },
   "cocktail": {
    "about": "(2026-12-24) The club: the satin dress cut to above the knee, on the long one's tile.",
    "shoe_dye": "0.030,0.028,0.028", "weight": 1,
@@ -1390,6 +1436,11 @@
    "set": {
     "bottom": "btm_shorts"
    }
-  }
+  },
+  {"who": "orlando", "raw": "c_orlando", "outfit": "overall"},
+  {"who": "victor", "raw": "c_victor", "outfit": "overall"},
+  {"who": "etta", "raw": "c_etta2", "outfit": "overall"},
+  {"who": "sanne", "raw": "c_sanne", "outfit": "overall"},
+  {"who": "jurgen", "raw": "c_jurgen", "outfit": "overall"}
  ]
 }

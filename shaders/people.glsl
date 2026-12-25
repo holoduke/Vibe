@@ -766,7 +766,7 @@ vec3 work_dye(bool coverall, vec3 base, vec3 accent, vec2 cloth, vec2 fw) {
     c = mix(c, accent, collar);
     if (q.z > 0.0 || abs(q.x) > 0.16) return c;
     if (coverall) {
-        if (q.y < 1.475) {
+        if (q.y < 1.475 && q.y > 0.93) {      // (from the collar to over the crotch)
             c *= 1.0 - 0.42 * work_line(abs(q.x) - 0.021, 0.0011, aa);
             float teeth = 0.75 + 0.25 * step(0.5, fract(q.y * 260.0));
             float zip = work_line(q.x, 0.0032, aa);
@@ -1074,7 +1074,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // (2026-12-09, agent cast2: a paramedic's and a worker's uniform - L3.a -1 / -2, player_body.cpp UNIFORMS - has the reflective
         //  bands round the jacket and the trousers at the MakeHuman uniform's heights: every MetaHuman file is on the canonical scale)
         if ((part == 2 || part == 3) && L3.a < -0.5 && L3.a > -2.5) {
-            float band = part == 2 ? max(step(abs(g_people_rest.y - 1.20), 0.030), step(abs(g_people_rest.y - 1.03), 0.030))
+            float band = part == 2 ? max(step(abs(g_people_rest.y - 1.20), 0.030), int(L2.a + 0.5) == 9 ? 0.0 : step(abs(g_people_rest.y - 1.03), 0.030))
                                    : max(step(abs(g_people_rest.y - 0.33), 0.026), step(abs(g_people_rest.y - 0.22), 0.026));
             if (band > 0.5) { g_people_rough = 0.32; g_people_mat = 1; return vec3(0.62, 0.63, 0.62); }
         }

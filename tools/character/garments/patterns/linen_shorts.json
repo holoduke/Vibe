@@ -253,6 +253,38 @@
     400
    ],
    "palette": "trousers"
+  },
+  "overall": {
+   "about": "(2026-12-26) The lower half of a technician's overall: straight work trousers over the shoes, a waistband with room for the upper half under it. On the wide trousers' tile.",
+   "tile_of_base": "trousers",
+   "vars": {
+    "fw": "hip / 4 + 1.5",
+    "bw": "hip / 4 + 3",
+    "y_h": "5",
+    "tp": "11",
+    "wl": "belt + 7"
+   },
+   "fabric": {
+    "res": 1.4,
+    "mass": 0.24,
+    "tension": 80,
+    "shear": 25,
+    "bending": 3.0,
+    "frames": 80,
+    "sew_frames": 70,
+    "self": false,
+    "gap_mm": 6,
+    "thick_mm": 2.5,
+    "sew_force": 2.0,
+    "air": 2.0,
+    "friction": 6.0
+   },
+   "lods": [
+    5200,
+    1400,
+    400
+   ],
+   "palette": "work_trousers"
   }
  }
 }

@@ -43,7 +43,13 @@
  ],
  "variants": {
   "long": {"about": "Sleeves to the wrist with a 6 cm cuff. Draped with the elbow straightened (sew.py \"straighten\"), bent back after.", "straighten": 4, "vars": {"sl": "uparm + forearm - 11", "cb": "6.0", "au": "9.5", "ac": "13"}},
-  "rolled": {"about": "Sleeves rolled up to above the elbow: a thick 4.5 cm band.", "vars": {"sl": "uparm * 0.72", "cb": "4.5", "au": "6"}}
+  "rolled": {"about": "Sleeves rolled up to above the elbow: a thick 4.5 cm band.", "vars": {"sl": "uparm * 0.72", "cb": "4.5", "au": "6"}},
+  "overall": {"about": "(2026-12-26) The upper half of a technician's overall: loose, long sleeves, it ends under the waistband of linen_shorts' variant of the same name. No buttons and no breast pocket: the zip, the pockets and the patch are drawn (people.glsl work_dye). The strip over the front seam takes the back's plain cloth. It reaches well down into the trousers: draped, a short one rides up and bares the waist. On the long shirt's tile.",
+   "tile_of_base": "long", "drop": ["pocket"], "panel": {"placket": {"uv_of": "back"}}, "button_geo": null, "straighten": 4,
+   "vars": {"ease": "15", "sl": "uparm + forearm - 10", "cb": "6.0", "au": "9.5", "ac": "13", "ww": "(max(waist, belly - 5) + 12) / 4", "hw": "(max(hip, belly) + 9) / 4",
+            "y_hem": "z_crotch + 7", "y_hf": "y_hem - 3", "y_hb": "y_hem - 2"},
+   "fabric": {"res": 1.3, "mass": 0.24, "tension": 60, "shear": 15, "bending": 1.5, "frames": 90, "sew_frames": 70, "self": false,
+              "gap_mm": 6, "thick_mm": 2.5, "sew_force": 2.0, "air": 2.0, "friction": 4.0, "sew_force_end": 150}}
  },
  "button_geo": {"overlay": "buttons", "uv_of": "placket", "on": ["front_l", "front_r"], "lift": 0.45, "sides": 8, "rim": 0.12},
  "panels": [

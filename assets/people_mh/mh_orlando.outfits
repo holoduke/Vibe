@@ -8,3 +8,7 @@ outfit police 1.000 for police hat 1
 tint top 0.035 0.045 0.100 0.030 0.040 0.085   # police_shirt
 tint bottom 0.020 0.025 0.050 0.025 0.028 0.045   # police_trousers
 tint third 0.030 0.040 0.085   # police_cap
+outfit overall 1.000 for tech hat 1
+tint top 0.030 0.040 0.070 0.050 0.060 0.100 0.025 0.025 0.030   # work_trousers
+tint bottom 0.030 0.040 0.070 0.050 0.060 0.100 0.025 0.025 0.030   # work_trousers
+tint third 0.800 0.800 0.780 0.820 0.620 0.040   # hardhat
