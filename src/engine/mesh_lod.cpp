@@ -1,6 +1,8 @@
 // mesh_lod.cpp - see mesh_lod.h.
 #include "engine/mesh_lod.h"
 
+#include <glm/geometric.hpp>
+
 #include <meshoptimizer.h>
 #include "engine/startup_cache.h"
 #include <glm/vec3.hpp>
@@ -270,6 +272,62 @@ int pick_mesh_lod(const float* err, const uint32_t* count, int levels, uint32_t 
     // (2) always the coarsest whose error is under lod_px
     for (int k = levels - 1; k > lod; --k) if (err[k] * px < lod_px) { lod = k; break; }
     return lod;
+}
+
+bool far_version(const Vertex* verts, size_t vertex_count, size_t index_count, const MeshLods& whole, float max_err,
+                 std::vector<Vertex>& out_verts, std::vector<uint32_t>& out_idx, MeshLods& out_lods) {
+    int base = -1;
+    for (int k = 0; k < whole.levels; ++k) if (whole.count[k] && whole.error[k] <= max_err) base = k;
+    if (base < 0) return false;
+    const size_t begin = whole.first[base];
+    std::vector<uint32_t> remap(vertex_count, ~0u);
+    uint32_t used = 0;
+    size_t kept = 0;
+    for (int k = base; k < whole.levels; ++k) {
+        kept += whole.count[k];
+        for (uint32_t i = 0; i < whole.count[k]; ++i) {
+            uint32_t& r = remap[whole.indices[whole.first[k] + i]];
+            if (r == ~0u) r = used++;
+        }
+    }
+    const auto bytes = [](size_t v, size_t i) { return double(v * sizeof(Vertex) + i * sizeof(uint32_t)); };
+    if (bytes(used, kept) > 0.6 * bytes(vertex_count, index_count + whole.indices.size())) return false;
+    out_verts.resize(used);
+    for (size_t v = 0; v < vertex_count; ++v) if (remap[v] != ~0u) out_verts[remap[v]] = verts[v];
+    out_idx.resize(whole.count[base]);
+    for (uint32_t i = 0; i < whole.count[base]; ++i) out_idx[i] = remap[whole.indices[begin + i]];
+    out_lods = MeshLods{};
+    for (int k = base + 1; k < whole.levels; ++k) {
+        const int n = out_lods.levels++;
+        out_lods.first[n] = uint32_t(out_lods.indices.size());
+        out_lods.count[n] = whole.count[k];
+        out_lods.error[n] = whole.error[k];
+        for (uint32_t i = 0; i < whole.count[k]; ++i) out_lods.indices.push_back(remap[whole.indices[whole.first[k] + i]]);
+    }
+    return true;
+}
+
+void miniature_mesh(const std::vector<Vertex>& verts, const std::vector<uint32_t>& idx, size_t target_tris,
+                    std::vector<Vertex>& out_verts, std::vector<uint32_t>& out_idx) {
+    out_verts.clear(); out_idx.clear();
+    if (verts.empty() || idx.size() < 3) return;
+    std::vector<uint32_t> welded(idx.size()), got(idx.size());
+    meshopt_generateShadowIndexBuffer(welded.data(), idx.data(), idx.size(), &verts[0].position.x, verts.size(), sizeof(glm::vec3), sizeof(Vertex));
+    const size_t want = target_tris * 3;
+    float e = 0.0f;
+    size_t n = meshopt_simplify(got.data(), welded.data(), welded.size(), &verts[0].position.x, verts.size(), sizeof(Vertex), want, 0.04f, meshopt_SimplifyPrune, &e);
+    if (n > want + want / 2) {      // (many loose pieces: by a grid, whatever they are joined to)
+        const std::vector<uint32_t> from(got.begin(), got.begin() + std::ptrdiff_t(n));
+        got.resize(n);
+        n = meshopt_simplifySloppy(got.data(), from.data(), from.size(), &verts[0].position.x, verts.size(), sizeof(Vertex), want, 1.0f, &e);
+    }
+    for (size_t t = 0; t + 2 < n; t += 3) {
+        const Vertex &a = verts[got[t]], &b = verts[got[t + 1]], &c = verts[got[t + 2]];
+        const glm::vec3 x = glm::cross(b.position - a.position, c.position - a.position);
+        const float l = glm::length(x);
+        if (!(l > 1e-7f)) continue;
+        for (const Vertex* v : { &a, &b, &c }) { out_idx.push_back(uint32_t(out_verts.size())); out_verts.push_back({ v->position, x / l, v->uv }); }
+    }
 }
 
 }  // namespace vibe

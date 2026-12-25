@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <vector>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -68,7 +69,52 @@ static void film_frame(const std::string& path, uint32_t w, uint32_t h, const st
     if (pipe.f && std::fwrite(rgb.data(), 1, rgb.size(), pipe.f) != rgb.size()) { log::errorf("[film] ffmpeg stopped"); _pclose(pipe.f); pipe.f = nullptr; }
 }
 
-void VulkanEngine::write_ppm(const std::string& path, uint32_t w, uint32_t h) {
+// One row of the picture as it was shown, as 8-bit sRGB.
+static void rgb_row(const uint8_t* src, uint32_t w, uint32_t y, bool hdr, float paper, uint8_t* row) {
+    for (uint32_t x = 0; x < w; ++x) {
+        const uint8_t* px = src + (y * w + x) * 4;
+        if (hdr) {
+            // A2B10G10R10 PQ / BT.2020 -> nits -> paper-white-relative
+            // BT.709 -> sRGB (highlights above paper white clip).
+            uint32_t v; std::memcpy(&v, px, 4);
+            float c[3] = { float(v & 1023u) / 1023.0f, float((v >> 10) & 1023u) / 1023.0f,
+                           float((v >> 20) & 1023u) / 1023.0f };
+            for (float& e : c) {
+                float p = std::pow(e, 1.0f / 78.84375f);
+                float n = std::max(p - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * p);
+                e = std::pow(n, 1.0f / 0.1593017578125f) * 10000.0f / paper;
+            }
+            float r =  1.6605f * c[0] - 0.5876f * c[1] - 0.0728f * c[2];
+            float g = -0.1246f * c[0] + 1.1329f * c[1] - 0.0083f * c[2];
+            float b = -0.0182f * c[0] - 0.1006f * c[1] + 1.1187f * c[2];
+            float o[3] = { r, g, b };
+            for (int k = 0; k < 3; ++k) {
+                float l = std::clamp(o[k], 0.0f, 1.0f);
+                float s = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.0f / 2.4f) - 0.055f;
+                row[x * 3 + k] = static_cast<uint8_t>(s * 255.0f + 0.5f);
+            }
+            continue;
+        }
+        row[x * 3 + 0] = px[2];  // R from BGRA's B-position
+        row[x * 3 + 1] = px[1];
+        row[x * 3 + 2] = px[0];
+    }
+}
+
+// A PHOTO (F12) is turned into a file on a worker: 1.6 s for 3440 x 1369 on the frame thread, a freeze at every photo.
+static void photo_in_background(std::string path, uint32_t w, uint32_t h, std::vector<uint8_t> raw, bool hdr, float paper) {
+    static std::vector<std::future<void>> jobs;      // (waited for when the game ends)
+    std::erase_if(jobs, [](auto& j) { return j.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+    if (jobs.size() >= 4) { jobs.front().wait(); jobs.erase(jobs.begin()); }      // (19 MB each)
+    jobs.push_back(std::async(std::launch::async, [path = std::move(path), w, h, raw = std::move(raw), hdr, paper] {
+        std::vector<uint8_t> all(size_t(w) * h * 3);
+        for (uint32_t y = 0; y < h; ++y) rgb_row(raw.data(), w, y, hdr, paper, all.data() + size_t(y) * w * 3);
+        if (stbi_write_png(path.c_str(), int(w), int(h), 3, all.data(), int(w) * 3)) log::infof("[screenshot] photo written: %s (%ux%u)", path.c_str(), w, h);
+        else log::errorf("failed to write screenshot: %s", path.c_str());
+    }));
+}
+
+void VulkanEngine::write_ppm(const std::string& path, uint32_t w, uint32_t h, bool background) {
     vmaInvalidateAllocation(allocator_, readback_alloc_, 0, VK_WHOLE_SIZE);   // non-coherent memory
     VmaAllocationInfo info{};
     vmaGetAllocationInfo(allocator_, readback_alloc_, &info);
@@ -87,6 +133,11 @@ void VulkanEngine::write_ppm(const std::string& path, uint32_t w, uint32_t h) {
 
     const bool png = path.size() > 4 && path.compare(path.size() - 4, 4, ".png") == 0;
     const bool film = path.size() > 4 && path.compare(path.size() - 4, 4, ".mp4") == 0;      // (--screenshot-burst into one film: no 6 MB picture a frame on the disk)
+    if (png && background) {
+        const uint8_t* m = static_cast<const uint8_t*>(mapped);
+        photo_in_background(path, w, h, std::vector<uint8_t>(m, m + need), hdr_active_, std::max(80.0f, rt_.hdr_paper_nits));
+        return;
+    }
     std::vector<uint8_t> all;
     if (png || film) all.resize(size_t(w) * h * 3);
     std::ofstream out;
@@ -103,34 +154,7 @@ void VulkanEngine::write_ppm(const std::string& path, uint32_t w, uint32_t h) {
     const float paper = std::max(80.0f, rt_.hdr_paper_nits);
     std::vector<uint8_t> row(w * 3);
     for (uint32_t y = 0; y < h; ++y) {
-        for (uint32_t x = 0; x < w; ++x) {
-            const uint8_t* px = src + (y * w + x) * 4;
-            if (hdr_active_) {
-                // A2B10G10R10 PQ / BT.2020 -> nits -> paper-white-relative
-                // BT.709 -> sRGB (highlights above paper white clip).
-                uint32_t v; std::memcpy(&v, px, 4);
-                float c[3] = { float(v & 1023u) / 1023.0f, float((v >> 10) & 1023u) / 1023.0f,
-                               float((v >> 20) & 1023u) / 1023.0f };
-                for (float& e : c) {
-                    float p = std::pow(e, 1.0f / 78.84375f);
-                    float n = std::max(p - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * p);
-                    e = std::pow(n, 1.0f / 0.1593017578125f) * 10000.0f / paper;
-                }
-                float r =  1.6605f * c[0] - 0.5876f * c[1] - 0.0728f * c[2];
-                float g = -0.1246f * c[0] + 1.1329f * c[1] - 0.0083f * c[2];
-                float b = -0.0182f * c[0] - 0.1006f * c[1] + 1.1187f * c[2];
-                float o[3] = { r, g, b };
-                for (int k = 0; k < 3; ++k) {
-                    float l = std::clamp(o[k], 0.0f, 1.0f);
-                    float s = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.0f / 2.4f) - 0.055f;
-                    row[x * 3 + k] = static_cast<uint8_t>(s * 255.0f + 0.5f);
-                }
-                continue;
-            }
-            row[x * 3 + 0] = px[2];  // R from BGRA's B-position
-            row[x * 3 + 1] = px[1];
-            row[x * 3 + 2] = px[0];
-        }
+        rgb_row(src, w, y, hdr_active_, paper, row.data());
         if (png || film) std::memcpy(all.data() + size_t(y) * w * 3, row.data(), row.size());
         else out.write(reinterpret_cast<const char*>(row.data()),
                        static_cast<std::streamsize>(row.size()));

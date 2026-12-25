@@ -72,6 +72,18 @@ constexpr float kMaxErrPx = 4.0f;
 int pick_mesh_lod(const float* err, const uint32_t* count, int levels, uint32_t whole, float diag, float dist,
                   float px_m, float half_h, float lod_px, float quality);
 
+// A FAR VERSION (2026-12-25): the finest-to-coarsest chain from its coarsest level within `max_err` metres of the mesh on,
+// with only the vertices those levels use - a mesh of its own, for the card to hold while the thing is only seen from
+// afar. `lods` becomes the levels after it (their errors still counted from the whole mesh). False, nothing written:
+// no such level, or it would not be under 0.6 of the bytes.
+bool far_version(const Vertex* verts, size_t vertex_count, size_t index_count, const MeshLods& whole, float max_err,
+                 std::vector<Vertex>& out_verts, std::vector<uint32_t>& out_idx, MeshLods& out_lods);
+
+// A MINIATURE (2026-12-25): a thing made of many parts as one plain mesh of at most about `target_tris` triangles, for a
+// thing a few dozen pixels large. Flat-shaded, three vertices a triangle. Empty when there is nothing to make it of.
+void miniature_mesh(const std::vector<Vertex>& verts, const std::vector<uint32_t>& idx, size_t target_tris,
+                    std::vector<Vertex>& out_verts, std::vector<uint32_t>& out_idx);
+
 // MANY MESHES AT ONCE (2026-12-04, start-up). The levels of every mesh in the list are read - or, the
 // first time ever, made - on all cores, and kept for the build_mesh_lods_cached calls that follow for the
 // same arrays (as prepare_mesh_lods keeps one). A first-ever start made the levels of the level's 621

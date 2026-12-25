@@ -279,3 +279,49 @@ TEST_CASE("mesh_lod: a two-sided sheet (cloth) never loses its area at a level t
     const float diag = 14.0f;
     REQUIRE(pick_mesh_lod(L.error, L.count, L.levels, uint32_t(idx.size()), diag, 5.0f, 624.0f, 360.0f, kMeshLodPxDefault, 1.0f) == -1);
 }
+
+TEST_CASE("mesh_lod: the far version is a mesh of its own, the whole one's coarse levels to the bit", "[mesh_lod][far]") {
+    std::vector<Vertex> v; std::vector<uint32_t> idx;
+    sphere(64, true, v, idx);
+    const MeshLods L = build_mesh_lods(v.data(), v.size(), idx.data(), idx.size());
+    REQUIRE(L.levels >= 3);
+    const float lim = L.error[1];      // (allows levels 0 and 1: 1 is taken)
+    std::vector<Vertex> fv; std::vector<uint32_t> fi; MeshLods fl;
+    REQUIRE(far_version(v.data(), v.size(), idx.size(), L, lim, fv, fi, fl));
+    CHECK(fv.size() < v.size() / 2);
+    REQUIRE(fi.size() == L.count[1]);
+    REQUIRE(fl.levels == L.levels - 2);
+    for (size_t i = 0; i < fi.size(); ++i) {
+        REQUIRE(fi[i] < fv.size());
+        CHECK(fv[fi[i]].position == v[L.indices[L.first[1] + i]].position);
+        CHECK(fv[fi[i]].normal == v[L.indices[L.first[1] + i]].normal);
+    }
+    for (int k = 0; k < fl.levels; ++k) {
+        CHECK(fl.error[k] == L.error[k + 2]);
+        REQUIRE(fl.count[k] == L.count[k + 2]);
+        for (uint32_t i = 0; i < fl.count[k]; ++i)
+            REQUIRE(fv[fl.indices[fl.first[k] + i]].position == v[L.indices[L.first[k + 2] + i]].position);
+    }
+    CHECK_FALSE(far_version(v.data(), v.size(), idx.size(), L, 0.0f, fv, fi, fl));            // (nothing close enough)
+    CHECK_FALSE(far_version(v.data(), v.size(), idx.size(), MeshLods{}, 1.0f, fv, fi, fl));   // (no levels at all)
+}
+
+TEST_CASE("mesh_lod: a miniature keeps the outline of many loose parts in a few hundred triangles", "[mesh_lod][mini]") {
+    std::vector<Vertex> v, all; std::vector<uint32_t> idx, all_i;
+    sphere(48, true, v, idx);
+    for (int k = 0; k < 6; ++k) {
+        const uint32_t base = uint32_t(all.size());
+        for (Vertex p : v) { p.position += glm::vec3(1.5f * float(k), 0.0f, 0.0f); all.push_back(p); }
+        for (uint32_t i : idx) all_i.push_back(base + i);
+    }
+    std::vector<Vertex> o; std::vector<uint32_t> oi;
+    miniature_mesh(all, all_i, 500, o, oi);
+    REQUIRE(oi.size() >= 3 * 60);
+    CHECK(oi.size() <= 3 * 800);
+    glm::vec3 lo(1e9f), hi(-1e9f);
+    for (const Vertex& p : o) { lo = glm::min(lo, p.position); hi = glm::max(hi, p.position); CHECK(std::abs(glm::length(p.normal) - 1.0f) < 1e-3f); }
+    CHECK(glm::length(lo - glm::vec3(-1.0f)) < 0.5f);
+    CHECK(glm::length(hi - glm::vec3(8.5f, 1.0f, 1.0f)) < 0.5f);
+    miniature_mesh({}, {}, 500, o, oi);
+    CHECK(o.empty());
+}

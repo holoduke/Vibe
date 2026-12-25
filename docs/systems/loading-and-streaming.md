@@ -220,6 +220,19 @@ whole at start and kept, and is not any more:
 - **Face shapes** (`people/face_morph.cpp`, `FaceMorphState::Pack`): 97 MB on the card and a 260 MB peak at start for four moving
   faces. A person's shapes are read on a worker when they are among the ten nearest with a detailed head; the pack longest
   unused makes room. Until they are in, the face is moved by its bones, as from further away.
+- **The car kinds' geometry** (2026-12-25; `jeep.cpp` "THE CAR KINDS' GEOMETRY STREAMS", the distances `engine/vehicle_stream_rule.h`,
+  tests `[vehicle_stream]`): every model folder is read at start and kept packed in RAM; the card has a kind only while a car of
+  it is around. Fetched from 480 m by a worker, uploaded within the frame's budget, drawn to 300 m, given back 20 s after the last
+  one is beyond 600 m. **Two versions:** farther than 140 m (back beyond 190 m) the card holds the far one (`mesh_lod.h far_version`:
+  the coarse levels within 4 cm, as a mesh of their own); the other is made beside it and takes over when the card has it. A car
+  suddenly within 60 m gets the whole one in the same frame. All distances grow with a scope's zoom. **A car's record is a copy**:
+  it is refreshed by `vehicle_gen` (`resolve_vehicle_part`), so never keep a kind's buffers anywhere else. A new model folder needs
+  nothing: it gets a number of its own. Hooks `VIBE_LOG_CAR_STREAM`, `VIBE_CAR_KEEP_S`, `VIBE_CAR_NO_FAR`, `VIBE_FULL_FLEET`.
+- **The cars' miniatures** (2026-12-25, the owner: "should we not draw further the cars? very simple variants"): beyond 300 m, to 2.5 km,
+  a car is one or two small meshes (its painted skin, the rest; `mesh_lod.h miniature_mesh`, about 500 triangles each) in the colour it
+  has now, always on the card. ALL of the traffic is shown so (`show_car_miniatures`), also the cars no model is lent to (from 120 m
+  on): before, those could not be seen at all by day. They are made after the start on one worker, a kind at a time; no
+  ray-tracing structure. `VIBE_NO_CAR_MINI=1`: none.
 - **Smoke** (`smoke_volume.cpp`, `smoke_tracers.cpp`): three grids and the particle layer, 209 MB, made on a worker when something
   smokes and given back 30 s after the last of it. The first moment of a smoke is without its volume.
 - **Tree pictures' normals**: without their largest level (162 -> 41 MB): the colour atlas and the light on a tree under 60 pixels do

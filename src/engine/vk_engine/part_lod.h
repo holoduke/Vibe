@@ -123,7 +123,9 @@ int part_lod_pick(const Part& g, const glm::vec3& eye, float px_m, float half_h,
         for (int k = 0; k < levels; ++k) if (g.lod_error[k] * px < P.lod_px * tol) lod = k;
         return lod;
     }
-    return pick_mesh_lod(g.lod_error, g.lod_count, levels, g.mesh.index_count, diag, dist, px_m, half_h, P.lod_px * tol, P.quality);
+    uint32_t whole = g.mesh.index_count;
+    if constexpr (requires { g.lod_whole; }) if (g.lod_whole) whole = g.lod_whole;      // (a far version: the budget is counted from the whole mesh)
+    return pick_mesh_lod(g.lod_error, g.lod_count, levels, whole, diag, dist, px_m, half_h, P.lod_px * tol, P.quality);
 }
 
 // The far small-object cut (the reference game's mass placement): beyond 1024 m a part whose

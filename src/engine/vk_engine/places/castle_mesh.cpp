@@ -426,17 +426,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     const size_t n_before_cars = mesh_parts_now_.size();
     // (not the cars waiting in the pool: npc_car_add parks them 20 km under the ground - they were 9 in 10 of all parts,
     //  walked by every pass and taking the ray-tracing structure's room from what is really there)
-    if (globe::current().home) {
-        std::vector<uint32_t> missing;
-        for (auto& g : jeep_draw_) if (g.bmax.y > -5000.0f) {
-            if (g.vehicle_slot) missing.push_back(g.vehicle_slot);
-            mesh_parts_now_.push_back(&g);
-        }
-        if (!missing.empty()) {
-            upload_vehicle_parts(missing);
-            for (auto& g : jeep_draw_) if (g.vehicle_slot && g.bmax.y > -5000.0f) resolve_vehicle_part(g);
-        }
-    }
+    if (globe::current().home) show_vehicle_parts(mesh_parts_now_);                                           // (their kinds' geometry streams: jeep.cpp)
     pilot_parts(mesh_parts_now_);
     boat_parts(mesh_parts_now_);                                                                             // (the speedboats: speedboat.cpp)
     src("cars and cockpit");

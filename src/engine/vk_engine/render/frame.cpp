@@ -282,7 +282,8 @@ void VulkanEngine::draw(uint32_t img_index) {
         cpuprof::ignore_frame_time();
         vk_check(vkWaitForFences(device_, 1, &frame.render_fence, VK_TRUE, UINT64_MAX),
                  "screenshot vkWaitForFences");
-        write_ppm(screenshot_path_this_frame, swapchain_extent_.width, swapchain_extent_.height);
+        write_ppm(screenshot_path_this_frame, swapchain_extent_.width, swapchain_extent_.height,
+                  opts_.max_frames < 0 && !screenshot_is_oneshot);      // (a player's photo: written on a worker; a test's: there when the frame ends)
         if (screenshot_is_oneshot) screenshot_taken_ = true;
         log::infof("[screenshot] saved %s", screenshot_path_this_frame.c_str());
     }
