@@ -723,6 +723,7 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bo
         best_c->fate = 0;
         medic_corpse_fell(*best_c,hit,nullptr);
     }
+    body_hit_sound(hit, site, false);
     spawn_blood(hit, dir, true, site, burst);
     return true;
 }

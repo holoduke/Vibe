@@ -1,0 +1,136 @@
+// The armed people fight together (npc/squad.h, npc/combat_ai.h).
+#include <catch2/catch_test_macros.hpp>
+
+#include "npc/combat_ai.h"
+
+using namespace vibe::npc::combat;
+using vibe::npc::CoverPoint;
+
+TEST_CASE("squad: one runs while the others fire, half of them at most", "[squad][fight]") {
+    Squad q;
+    q.begin();
+    const glm::vec3 at(0, 0, -30);
+    for (int i = 0; i < 4; ++i) q.post({ i, 1u, glm::vec3(float(i) * 4, 0, 0), i == 0, i == 0, false, at });
+    q.post({ 9, 2u, glm::vec3(0), true, true, false, at });                  // (another player's)
+    q.post({ 10, 1u, glm::vec3(300, 0, 0), true, true, false, at });         // (out of earshot)
+    q.begin();
+    const Team t = q.look(1, 1u, glm::vec3(4, 0, 0));
+    CHECK(t.mates == 3); CHECK(t.covering == 1); CHECK(t.running == 0);
+    CHECK(t.told); CHECK(t.told_at == at);
+    CHECK(t.may_run());
+    CHECK_FALSE(q.look(0, 1u, glm::vec3(0)).may_run());                      // (nobody but himself fires)
+    CHECK(q.look(0, 1u, glm::vec3(0)).side == 0);
+    CHECK(t.side == -1); CHECK(q.look(2, 1u, glm::vec3(8, 0, 0)).side == 0); CHECK(q.look(3, 1u, glm::vec3(12, 0, 0)).side == 1);
+    Team two; two.mates = 3; two.covering = 1; two.running = 2;
+    CHECK_FALSE(two.may_run());
+    CHECK(q.look(77, 5u, glm::vec3(0)).may_run());                           // (alone)
+}
+
+TEST_CASE("squad: he stays in his cover until somebody fires for him, then goes", "[squad][fight]") {
+    Brain b;
+    Sense s; s.hostile = s.sees = true; s.target = glm::vec3(0, 0, -30); s.team.mates = 2;
+    CoverPoint c; c.pos = glm::vec3(0); c.normal = glm::vec3(0, 0, -1);
+    b.tick(s, 0.02f); b.cover(&c);
+    float t = 0;
+    while (t < 12.5f) { b.tick(s, 0.05f); t += 0.05f; REQUIRE(b.st != State::Reposition); }
+    s.team.covering = 1;
+    for (int i = 0; i < 40 && b.st != State::Reposition; ++i) b.tick(s, 0.05f);
+    CHECK(b.st == State::Reposition);
+    CHECK(b.closer);
+}
+
+TEST_CASE("squad: down in cover he comes up when another runs, not when he is pinned", "[squad][fight]") {
+    Brain b;
+    Sense s; s.hostile = s.sees = true; s.target = glm::vec3(0, 0, -30); s.team.mates = 1;
+    CoverPoint c; c.pos = glm::vec3(0); c.normal = glm::vec3(0, 0, -1);
+    b.tick(s, 0.02f); b.cover(&c); b.tick(s, 0.02f);
+    REQUIRE(b.st == State::Fire); REQUIRE_FALSE(b.up);
+    s.team.running = 1;
+    CHECK(b.tick(s, 0.02f).may_fire);
+    b.up = false; b.phase = 2.0f; b.suppress = 0.9f;
+    CHECK_FALSE(b.tick(s, 0.02f).may_fire);
+}
+
+TEST_CASE("squad: he goes round on his own side and forward when that is his part", "[squad][fight]") {
+    const glm::vec3 me(0, 0, 0), foe(0, 0, -30);
+    auto at = [&](glm::vec3 p) { CoverPoint c; c.pos = p; c.normal = glm::normalize(foe - p); return c; };
+    const CoverPoint left = at({ -16, 0, -17 }), right = at({ 16, 0, -17 });
+    const float l = cover_score(left, me, foe, 60, true, nullptr, -1), r = cover_score(right, me, foe, 60, true, nullptr, -1);
+    CHECK(std::abs(l - r) > 3.0f);
+    CHECK((l > r) == (cover_score(left, me, foe, 60, true, nullptr, 1) < cover_score(right, me, foe, 60, true, nullptr, 1)));
+    const CoverPoint ahead = at({ 2, 0, -10 }), here = at({ 2, 0, 1 });
+    CHECK(cover_score(ahead, me, foe, 60, false) < cover_score(here, me, foe, 60, false));
+    CHECK(cover_score(ahead, me, foe, 60, false, nullptr, 0, true) > cover_score(here, me, foe, 60, false, nullptr, 0, true));
+}
+
+TEST_CASE("squad: on the run he fires ahead and aside, and sprints when the target is behind him", "[squad][fight]") {
+    for (const bool away : { false, true }) {
+        Brain b;
+        Sense s; s.hostile = s.sees = s.run_fire = true; s.target = glm::vec3(0, 0, -30);
+        CoverPoint c; c.pos = glm::vec3(0, 0, away ? 10.0f : -10.0f); c.normal = glm::vec3(0, 0, -1);
+        b.tick(s, 0.02f); b.cover(&c);
+        const Order o = b.tick(s, 0.02f);
+        CHECK(o.move); CHECK(o.may_fire == !away); CHECK(o.speed == (away ? kSprintV : kRunV));
+    }
+}
+
+TEST_CASE("squad: behind a trunk he keeps it between them as the target walks round", "[squad][fight]") {
+    Brain b;
+    Sense s; s.hostile = s.sees = true; s.target = glm::vec3(0, 0, -20);
+    CoverPoint c; c.round = 0.7f; c.low = false; c.normal = glm::vec3(0, 0, -1); c.pos = glm::vec3(0, 0, 0.7f); c.step = glm::vec3(0.85f, 0, 0);
+    s.me = c.pos;
+    b.tick(s, 0.02f); b.cover(&c); b.tick(s, 0.02f);
+    for (int i = 0; i < 60; ++i) {
+        const float a = float(i) * 0.025f;
+        s.target = glm::vec3(20 * std::sin(a), 0, -20 * std::cos(a));
+        const Order o = b.tick(s, 0.02f);
+        if (o.move) s.me = o.go;
+        if (b.st != State::Fire) break;
+    }
+    REQUIRE(b.st == State::Fire);
+    const glm::vec3 to = glm::normalize(s.target);
+    CHECK(glm::dot(b.cover_at.pos, to) < -0.62f);                            // (on the far side of the trunk, at its middle: 0)
+    CHECK(std::abs(glm::length(b.cover_at.step) - 0.85f) < 0.01f);
+}
+
+#include "npc/escape_plan.h"
+
+TEST_CASE("crowd: somebody who runs gets behind the nearest car or tree that hides him and is free", "[squad][crowd]") {
+    using namespace vibe::npc;
+    const glm::vec3 me(0), gun(0, 0, -25);
+    escape::Choice plan(me, gun, 0.0f, 1u, 1u);
+    std::vector<CoverPoint> spots;
+    trunk_cover(glm::vec3(6, 0, 3), 0.4f, spots);
+    trunk_cover(glm::vec3(-14, 0, 6), 0.4f, spots);
+    const auto yes = [](auto&&...) { return true; };
+    const int k = escape::hiding_spot(plan, me, spots, yes, yes);
+    REQUIRE(k >= 0); REQUIRE(k < 12);
+    CHECK(glm::dot(glm::normalize(gun - spots[size_t(k)].pos), spots[size_t(k)].normal) > 0.9f);      // (the trunk between them)
+    plan.claim(spots[size_t(k)].pos);
+    CHECK(escape::hiding_spot(plan, me, spots, yes, yes) != k);                                       // (taken)
+    CHECK(escape::hiding_spot(plan, me, spots, yes, [](const CoverPoint&) { return false; }) == -1);
+    std::vector<CoverPoint> at_him;
+    trunk_cover(glm::vec3(0, 0, -14), 0.4f, at_him);
+    CHECK(escape::hiding_spot(plan, me, at_him, yes, yes) == -1);                                     // (not toward the gun)
+}
+
+#include "engine/impact_audio.h"
+TEST_CASE("impact: somebody hit sounds by where he is hit", "[impact_audio]") {
+    using namespace vibe::impact_audio;
+    CHECK(body(true, false, true) == Head); CHECK(body(false, true, true) == Vest);
+    CHECK(body(false, true, false) == Flesh); CHECK(body(false, false, true) == Flesh);
+}
+
+TEST_CASE("squad: no better place - he keeps the cover he has; he does not run to and fro", "[squad][fight]") {
+    Brain b;
+    Sense s; s.hostile = s.sees = true; s.target = glm::vec3(0, 0, -30);
+    CoverPoint c; c.pos = glm::vec3(0); c.normal = glm::vec3(0, 0, -1);
+    b.tick(s, 0.02f); b.cover(&c);
+    for (int i = 0; i < 400 && b.st != State::Reposition; ++i) b.tick(s, 0.05f);
+    REQUIRE(b.st == State::Reposition);
+    CHECK(b.was_at(c.pos)); CHECK_FALSE(b.was_at(glm::vec3(5, 0, 0)));
+    b.cover(nullptr);
+    CHECK(b.st == State::Fire); CHECK(b.in_cover(s.me));
+    CoverPoint tree = c; tree.round = 0.7f; tree.normal = glm::normalize(glm::vec3(0.6f, 0, -1));
+    CHECK(cover_score(tree, s.me, s.target, 60, false) < -1e8f);             // (beside a trunk, not behind it)
+}

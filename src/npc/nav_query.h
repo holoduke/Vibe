@@ -8,6 +8,7 @@
 // say is in the way, and cover found by rays against the colliders plus the cars standing near. No engine types here.
 #include <glm/glm.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -21,8 +22,24 @@ struct CoverPoint {
     glm::vec3 normal{0.0f, 0.0f, -1.0f};
     bool      low = true;
     glm::vec3 step{0.0f};  // lateral offset to a visible, walkable point next to tall cover
+    float round = 0.0f;    // a trunk: how far from its middle he stands; he keeps it between them as the threat goes round (0: not round)
     int vehicle = -1;      // view ID for cover that can drive away
 };
+
+// The places behind a tree's trunk (its middle at the ground, its radius): twelve round it, each facing the trunk.
+inline void trunk_cover(glm::vec3 mid, float radius, std::vector<CoverPoint>& out) {
+    constexpr int kRound = 12;
+    const float off = radius + 0.38f;
+    for (int k = 0; k < kRound; ++k) {
+        const float a = float(k) * (6.2831853f / float(kRound));
+        CoverPoint p;
+        p.normal = glm::vec3(std::sin(a), 0.0f, -std::cos(a));
+        p.pos = mid - p.normal * off;
+        p.low = false;
+        p.round = off;
+        out.push_back(p);
+    }
+}
 
 class NavQuery {
 public:

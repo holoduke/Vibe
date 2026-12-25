@@ -20,6 +20,7 @@
 #include "anim/hit_takes.h"
 #include "anim/character_animator.h"
 #include "game/body_hit.h"
+#include "engine/world_sound.h"
 #include "npc/npc.h"
 #include "npc/armed.h"
 #include "engine/solstice.h"
@@ -175,6 +176,7 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
         hotel ? solstice::room.cast.at(agent).injury : npc_injury_[agent];
     if (hotel) { if (agent >= hotel_cast::party) party_frighten(hit); else solstice::room.frighten(hit); }
     const bool uniformed = npc::armed::armed_now(v) || npc::is_police(phantom ? npc::driver_look(v.look, v.style) : v.look);
+    if (gradual) body_hit_sound(hit, site, uniformed);
     // Scripted deaths and destroyed vehicles bypass accumulated injury.
     const glm::vec3 offset = hit-v.pos;
     const float lateral = offset.x*std::cos(v.yaw) + offset.z*std::sin(v.yaw);
@@ -404,6 +406,11 @@ void VulkanEngine::npc_event(const net::Event& e) {
 // (frame.cpp calls blood_update; it was inside npc_tick, which returns early off the home world or
 // with no NPC world - a player's blood froze where it was).
 // VIBE_LOG_BLOOD=1: every two seconds, how many fly, lie, run, pool and bleed.
+// A bullet that goes into somebody (impact_audio.h): the skull, a plate carrier, or flesh through cloth.
+void VulkanEngine::body_hit_sound(glm::vec3 at, bodyhit::Site site, bool plated) {
+    if (world_sound_) world_sound_->impact(impact_audio::body(site.zone == bodyhit::Zone::Head, !site.limb() && site.zone != bodyhit::Zone::Head, plated), at);
+}
+
 void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal, bodyhit::Site site, bool burst) {
     if (!std::isfinite(pos.x + pos.y + pos.z)) return;
     auto fr = [&](float a, float b) { return frand_range(spawn_rng_state_, a, b); };

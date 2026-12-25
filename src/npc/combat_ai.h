@@ -16,10 +16,13 @@
 //   REPOSITION  another cover - not the one he leaves; sometimes (kFlankChance) one off to the side of the target: a flank.
 //   CHASE       runs to where he last saw (or heard) the target. Sees him in range: TAKE COVER. There and nobody: SEARCH.
 //   SEARCH      walks to places round where he lost him, kSearchS seconds; then gives up (IDLE, forgets him).
+//   TOGETHER    (npc/squad.h) he leaves a cover while others fire, stays up while one of them runs, goes round a side when that is
+//               his part, and comes closer from cover to cover when it is not.
 //   No longer hostile (the stars gone, arrested, dead): IDLE at once - the engine lets him go back to his day.
 #include <glm/glm.hpp>
 
 #include "npc/nav_query.h"
+#include "npc/squad.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,6 +39,9 @@ inline const char* state_name(State s) {
 }
 
 constexpr float kRunV = 3.6f, kWalkV = 1.4f;       // m/s
+constexpr float kSprintV = 4.8f;                   // m/s: from cover to cover without firing
+constexpr float kRunAim = 0.6f;                    // times the hit chance, firing on the run
+constexpr float kWaitMates = 6.0f;                 // s past his time in a cover he waits for the others to fire
 constexpr float kAtGoal = 0.8f;                    // m: there
 constexpr float kHideMin = 1.2f, kHideMax = 2.4f;  // s down in cover between peeks (x (1 + 2 suppress))
 constexpr float kPeekMin = 1.8f, kPeekMax = 3.0f;  // s up, firing
@@ -60,6 +66,8 @@ struct Sense {
     bool      heard = false;        // gunfire of the target's heard this frame ...
     glm::vec3 heard_at{0.0f};       // ... from there
     bool mobile_officer=false;
+    bool run_fire = false;          // he may fire on the run (anybody with a gun; an officer always)
+    Team team;                      // the others (npc/squad.h; none: he fights alone)
 };
 
 // What he does this frame.
@@ -82,7 +90,7 @@ struct Order {
 // place off to the side of the threat; `avoid` (the cover he leaves) is not taken again.
 constexpr float kNoCover = -1e9f;
 inline float cover_score(const CoverPoint& c, glm::vec3 me, glm::vec3 threat, float range, bool flank,
-                         const glm::vec3* avoid = nullptr) {
+                         const glm::vec3* avoid = nullptr, int side = 0, bool closer = false) {
     const glm::vec2 p(c.pos.x, c.pos.z), m(me.x, me.z), t(threat.x, threat.z);
     const glm::vec2 to_t = t - p;
     const float dt = glm::length(to_t);
@@ -91,17 +99,21 @@ inline float cover_score(const CoverPoint& c, glm::vec3 me, glm::vec3 threat, fl
     const float nl = glm::length(n);
     if (nl < 1e-3f) return kNoCover;
     const float protect = glm::dot(n / nl, to_t / dt);
-    if (protect < 0.35f) return kNoCover;                     // (what covers him is not toward the threat)
+    if (protect < (c.round > 0.0f ? 0.93f : 0.35f)) return kNoCover;      // (a trunk is narrow: right behind it, one or two of its places)
+                       // (what covers him is not toward the threat)
     const float run = glm::length(p - m);
     if (run > kCoverRadius + 3.0f) return kNoCover;
     if (avoid && glm::length(p - glm::vec2(avoid->x, avoid->z)) < 2.5f) return kNoCover;
     const float ideal = std::clamp(range * 0.45f, 12.0f, 40.0f);
     float s = 10.0f * protect - (flank ? 0.3f : 0.6f) * run - 0.15f * std::abs(dt - ideal);      // (a flank runs further)
     const float now_t = glm::length(m - t);
-    if (!flank && dt < now_t - 6.0f) s -= 6.0f;               // (no running at him)
+    if (closer) s += 0.5f * std::clamp(now_t - dt, -6.0f, 12.0f);      // (the others keep him busy: forward)
+    else if (!flank && dt < now_t - 6.0f) s -= 6.0f;          // (no running at him)
     if (flank && now_t > 1e-3f) {
         const float a = std::acos(std::clamp(glm::dot((m - t) / now_t, to_t / -dt), -1.0f, 1.0f));      // (round the threat)
-        s += 14.0f * std::clamp((a - 0.35f) / 0.8f, 0.0f, 1.0f);
+        const glm::vec2 u = (m - t) / now_t, w = to_t / -dt;
+        const float turn = u.x * w.y - u.y * w.x;             // (which way round)
+        s += 14.0f * std::clamp((a - 0.35f) / 0.8f, 0.0f, 1.0f) * (side == 0 || turn * float(side) > 0.0f ? 1.0f : 0.2f);
     }
     if (!c.low) s += 0.5f;                                    // (a wall covers more than a car's body)
     return s;
@@ -121,13 +133,13 @@ inline int pick_cover(const std::vector<CoverPoint>& cs, glm::vec3 me, glm::vec3
 // is "up", so from there he lost him, chased, saw him, took cover again). The best-scored candidates, at most
 // kCoverLooks of them, are asked in order whether he can see the threat from there standing up (`sees_from`: the
 // engine's line of sight); the first that can is his. None: -1 - he fights where he stands.
-constexpr int kCoverLooks = 8;
+constexpr int kCoverLooks = 12;
 template <class SeesFrom>
 int pick_cover_seen(const std::vector<CoverPoint>& cs, glm::vec3 me, glm::vec3 threat, float range, bool flank,
-                    const glm::vec3* avoid, SeesFrom&& sees_from) {
+                    const glm::vec3* avoid, SeesFrom&& sees_from, int side = 0, bool closer = false) {
     std::vector<std::pair<float, int>> order;
     for (size_t i = 0; i < cs.size(); ++i) {
-        const float s = cover_score(cs[i], me, threat, range, flank, avoid);
+        const float s = cover_score(cs[i], me, threat, range, flank, avoid, side, closer);
         if (s > kNoCover * 0.5f) order.push_back({ s, int(i) });
     }
     std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -145,9 +157,14 @@ struct Brain {
     glm::vec3 last{0.0f};           // ... there
     float     unseen = 0.0f;        // seconds since he last saw the target
     bool      has_cover = false, asked = false, flank = false;
+    bool      closer = false;       // REPOSITION: forward, the others fire
+    bool      went_round = false;   // his part (Team::side) done once
     CoverPoint cover_at;
     bool      left_cover = false;   // REPOSITION: the cover he leaves (not taken again)
     glm::vec3 left_at{0.0f};
+    glm::vec3 been[3]{glm::vec3(1e9f), glm::vec3(1e9f), glm::vec3(1e9f)};      // the covers he left last: he does not run to and fro
+    int       been_n = 0;
+    bool      driven = false;       // REPOSITION: his cover no longer covers him
     glm::vec3 search_to{0.0f};
     float     suppress = 0.0f;      // 0..1: the target's fire round him
     float     since_flank = 1e3f;   // seconds since "flanked" last moved him
@@ -165,14 +182,22 @@ struct Brain {
     void blocked(bool retry_cover = false) {
         // One alternate for a blocked first approach. Reposition remembers
         // the failed goal and cannot enter this retry a second time.
-        if (retry_cover && st == State::TakeCover && has_cover) { reposition(); return; }
+        if (retry_cover && st == State::TakeCover && has_cover) { reposition(true); return; }
         if (st == State::TakeCover || st == State::Reposition || (st == State::Fire && has_cover)) { enter(State::Fire); has_cover = false; up = true; open_s = 15.0f; }
         else if (st == State::Chase) { enter(State::Search); search_to = last; }
     }
     // The engine's answer to want_cover: the cover picked (null: none).
     void cover(const CoverPoint* c) {
+        if (!c && st == State::Reposition && left_cover && !driven) {      // (no better place: he stays where he is)
+            enter(State::Fire); has_cover = true; up = true; phase = rnd(kPeekMin, kPeekMax);
+            return;
+        }
         has_cover = c != nullptr;
         if (c) cover_at = *c;
+    }
+    bool was_at(glm::vec3 p) const {
+        for (const glm::vec3& b : been) if (glm::dot(b - p, b - p) < 6.25f) return true;
+        return false;
     }
     const glm::vec3* avoid() const { return left_cover ? &left_at : nullptr; }      // (for pick_cover: the cover he leaves)
     bool in_cover(glm::vec3 me) const { return has_cover && glm::length(glm::vec2(me.x - cover_at.pos.x, me.z - cover_at.pos.z)) < kAtGoal * 1.5f; }
@@ -182,13 +207,14 @@ struct Brain {
         suppress = std::max(0.0f, suppress - kSuppressDecay * dt);
         since_flank += dt;
         if (!s.hostile) {
-            if (st != State::Idle) { enter(State::Idle); known = false; has_cover = false; }
+            if (st != State::Idle) { enter(State::Idle); known = false; has_cover = false; went_round = false; }
             o.st = st;
             return o;
         }
         if (s.sees) { known = true; last = s.target; unseen = 0.0f; }
         else {
             unseen += dt;
+            if (s.team.told) { known = true; last = s.team.told_at; }              // (told where he is: still unseen by himself)
             if (s.heard) { known = true; last = s.heard_at; unseen = 0.0f; }      // (fresh news of him: he fights or goes there, not straight to a chase)
         }
         t += dt;
@@ -196,6 +222,15 @@ struct Brain {
         const float dist = flat(s.me, s.sees ? s.target : last);
         o.fight = true; o.face = s.sees ? s.target : last;
         o.aim_k = 1.0f - 0.6f * suppress;
+        // ON THE RUN: he fires when it is not behind him (his body faces the target, his legs go where he runs) - else he sprints.
+        const auto run_to = [&](glm::vec3 go) {
+            o.move = true; o.go = go;
+            const glm::vec2 a(go.x - s.me.x, go.z - s.me.z), b(s.target.x - s.me.x, s.target.z - s.me.z);
+            const bool ahead = glm::dot(a, b) > -0.25f * glm::length(a) * glm::length(b);
+            o.may_fire = (s.mobile_officer || s.run_fire) && s.sees && ahead;
+            o.speed = o.may_fire ? kRunV : kSprintV;
+            if (o.may_fire) o.aim_k *= kRunAim;
+        };
         switch (st) {
         case State::Idle:
             if (s.sees) { take_cover(); }
@@ -210,19 +245,29 @@ struct Brain {
                 return tick_again(s, o);
             }
             if (flat(s.me, cover_at.pos) < (glm::dot(cover_at.step, cover_at.step) > 0.0f ? 0.30f : kAtGoal) || t > kMoveGiveUp) { enter(State::Fire); up = false; phase = rnd(0.3f, 0.8f); return tick_again(s, o); }
-            o.move = true; o.go = cover_at.pos; o.speed = kRunV;
-            o.may_fire=s.mobile_officer && s.sees;
+            run_to(cover_at.pos);
             break;
         case State::Fire: {
             const bool covered_here = in_cover(s.me);
+            if (covered_here && cover_at.round > 0.0f) keep_behind(s.sees ? s.target : last);
             // (just there: he looks before he gives up on him - 2026-12-10, the gate's guards came to cover with the player unseen
             //  for 3 s on the run and chased on at once, cover to cover, never firing)
-            if (!s.sees && unseen > kLostS && t > kLostS) { enter(State::Chase); return tick_again(s, o); }
+            if (!s.sees && unseen > kLostS && t > kLostS) {
+                if (s.team.told && !went_round) { went_round = true; reposition(); flank = true; }      // (another has him in sight: round him, not straight at him)
+                else enter(State::Chase);
+                return tick_again(s, o);
+            }
             if (s.sees && dist > s.range * 0.95f) { enter(State::Chase); return tick_again(s, o); }
-            if (covered_here && !s.covered && t > kFlankedS && since_flank > kFlankAgainS) { since_flank = 0.0f; reposition(); return tick_again(s, o); }      // (flanked - and not the moment he gets there: an officer moved every 0.4 s, 2026-12-10)
+            if (covered_here && !s.covered && t > kFlankedS && since_flank > kFlankAgainS) { since_flank = 0.0f; reposition(true); return tick_again(s, o); }      // (flanked - and not the moment he gets there: an officer moved every 0.4 s, 2026-12-10)
             const float stay=s.mobile_officer ? 3.4f+float(rng&255u)/128.f :
                                kCoverStay+4.f*(float(rng&255u)/255.f);
-            if (covered_here && t > stay) { reposition(); return tick_again(s, o); }
+            const float part = s.team.side != 0 && !went_round ? 0.4f : 1.0f;            // (who goes round does not wait long)
+            if (covered_here && t > stay * part && (s.team.may_run() || t > stay + kWaitMates)) {
+                reposition();
+                if (s.team.side != 0 && !went_round) { flank = went_round = true; }
+                else if (s.team.mates > 0) { closer = dist > 14.0f; if (closer) flank = false; }
+                return tick_again(s, o);
+            }
             if (!covered_here && t > open_s) { open_s = 5.0f; take_cover(); return tick_again(s, o); }      // (in the open: look for cover again)
             if (covered_here) {
                 phase -= dt;
@@ -230,6 +275,7 @@ struct Brain {
                     up = !up;
                     phase = up ? rnd(kPeekMin, kPeekMax) : rnd(kHideMin, kHideMax) * (1.0f + 2.0f * suppress);
                 }
+                if (!up && s.team.running > 0 && suppress < 0.5f) { up = true; phase = rnd(kPeekMin, kPeekMax); }      // (one of them runs: up, and fire)
                 if (up && suppress > kSuppressDown) { up = false; phase = rnd(kHideMin, kHideMax); }      // (pinned down)
             } else up = true;
             if (covered_here && !cover_at.low && glm::dot(cover_at.step, cover_at.step) > 0.0f) {
@@ -247,8 +293,7 @@ struct Brain {
         case State::Chase:
             if (s.sees && dist < s.range * 0.8f) { take_cover(); return tick_again(s, o); }
             if ((!s.sees && flat(s.me, last) < 2.0f) || t > 30.0f) { enter(State::Search); search_to = s.me; return tick_again(s, o); }
-            o.move = true; o.go = last; o.speed = kRunV;
-            o.may_fire=s.mobile_officer && s.sees;
+            run_to(last);
             break;
         case State::Search:
             if (s.sees) { take_cover(); return tick_again(s, o); }
@@ -273,12 +318,28 @@ private:
         again = 0;
         return o;
     }
-    void take_cover() { enter(State::TakeCover); has_cover = false; flank = false; left_cover = false; }
-    void reposition() {
+    // Behind a trunk: round it as the threat goes round, so it stays between them.
+    void keep_behind(glm::vec3 threat) {
+        const glm::vec3 mid = cover_at.pos + cover_at.normal * cover_at.round;
+        const glm::vec2 d(threat.x - mid.x, threat.z - mid.z);
+        const float l = glm::length(d);
+        if (l < 1.0f) return;
+        const glm::vec3 n(d.x / l, 0.0f, d.y / l);
+        if (glm::dot(n, cover_at.normal) > 0.94f) return;                    // (20 degrees)
+        const float side = glm::dot(cover_at.step, glm::vec3(-cover_at.normal.z, 0.0f, cover_at.normal.x));
+        cover_at.normal = n;
+        cover_at.pos = glm::vec3(mid.x, cover_at.pos.y, mid.z) - n * cover_at.round;
+        cover_at.step = side * glm::vec3(-n.z, 0.0f, n.x);
+    }
+    void take_cover() { enter(State::TakeCover); has_cover = false; flank = false; closer = false; left_cover = false; }
+    void reposition(bool must = false) {
+        driven = must;
         left_cover = has_cover; left_at = cover_at.pos;
+        if (has_cover) been[been_n++ % 3] = left_at;
         enter(State::Reposition);
         has_cover = false;
         flank = rnd() < kFlankChance;
+        closer = false;
     }
 };
 

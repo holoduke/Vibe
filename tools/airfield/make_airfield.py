@@ -112,7 +112,9 @@ def coping(g, x0, y0, x1, y1, z0, z1, e):
     box(g, (x0 - e, y0, z0), (x0, y1, z1)); box(g, (x1, y0, z0), (x1 + e, y1, z1))
 
 
-def collide(lo, hi):
+SEE = set()      # indices into COL of see-through boxes (the fence's mesh): solid, but sight passes (the sidecar's `box .. see`)
+def collide(lo, hi, see=False):
+    if see: SEE.add(len(COL))
     COL.append((tuple(min(a, b) for a, b in zip(lo, hi)), tuple(max(a, b) for a, b in zip(lo, hi))))
 
 
@@ -511,7 +513,7 @@ def fence():
                 xb3, yb3 = xa2 + (xb2 - xa2) * t1, ya2 + (yb2 - ya2) * t1
                 lo = (min(xa3, xb3) - 0.06, min(ya3, yb3) - 0.06, min(lv(xa3), lv(xb3)) - 0.4)
                 hi = (max(xa3, xb3) + 0.06, max(ya3, yb3) + 0.06, max(lv(xa3), lv(xb3)) + H + 0.5)
-                collide(lo, hi)
+                collide(lo, hi, see=True)
 
 
 def gate():
@@ -2103,8 +2105,8 @@ def yaw(fx, fy): return math.atan2(fx, fy)        # the game's yaw of a way of f
 write_doors(os.path.join(OUT, 'airfield.doors'), "the airfield's doors (tools/airfield/make_airfield.py)")
 with open(os.path.join(OUT, 'airfield.col'), 'w') as f:
     f.write('# airfield.mesh: colliders, lights, shelters, no-grass rectangles, pads, aircraft stands - game space (x east, y up, z south), from its origin (engine/airfield.h kOriginX/Z)\n')
-    for lo, hi in COL:
-        f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
+    for i, (lo, hi) in enumerate(COL):
+        f.write('box %.3f %.3f %.3f %.3f %.3f %.3f%s\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1], ' see' if i in SEE else ''))
     for (x,y,z), code in RUNWAY_LAMPS.items():
         f.write('rwy_light %.3f %.3f %.3f %s\n' % (x,z,-y,code))
     for p in LIGHTS: f.write('light %.3f %.3f %.3f\n' % (p[0], p[2], -p[1]))

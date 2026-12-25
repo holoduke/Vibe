@@ -75,6 +75,7 @@ add_executable(vibe_tests
     test_signal_plan.cpp
     test_security.cpp
     test_wanted.cpp
+    test_squad.cpp
     test_police_voice.cpp
     test_turn_round.cpp
     test_manoeuvre.cpp

@@ -613,6 +613,20 @@ The owner: "shooting someone gives 3 stars; police hunt you; armed military pers
   from them too (a wall: "up" does not see past it), so they lost him there, chased, saw him, took cover again. Now of
   the best-scored 8 candidates the first from which his standing eye has a line of sight to the player is taken; none:
   he fights where he stands.
+- **TOGETHER** (2026-12-25, `npc/squad.h`, tests `[squad]`; the owner: "run from one place to another to hide, behind cars or
+  trees ... take cover and cooperate"). A board of who fights whom, read a frame later. *Fire and move*: nobody leaves his cover
+  while no other fires, at most half of them run at once, and who is down in cover comes up when another runs (not when pinned);
+  6 s past his time he goes anyway. *Parts*: from three on one goes round to one side, from four another to the other; the rest
+  come closer from cover to cover. *Word passes* within 70 m: who does not see the player knows where he is, and goes round
+  instead of straight at him. *On the run* everybody with a gun fires (0.6 x the hit chance) while the player is ahead or aside;
+  with him behind, or unseen, he sprints (4.8 m/s). *Trees*: `VulkanEngine::cover_spots` adds twelve places round every trunk
+  near him to the navmesh's (the 24 rays of the simple query pass between trunks); behind one he goes round it as the player
+  does (`CoverPoint::round`). A cover somebody holds is nobody else's (`WantedState::held`).
+- **Bystanders hide too**: two in three who run from a gun further than 8 m off get behind the nearest car or tree with a clear
+  way that hides them (`npc/escape_plan.h hiding_spot`) and stay there while it is still between them and the next shot.
+- **What a bullet hits is heard** (2026-12-25, `engine/impact_audio.h`): 16 kinds x 5 takes in `assets/sounds/impact_reports`
+  (index = kind x 5 + take), made by `tools/sound/bullet_hits.py` from generated takes, each cut at its own start. New: flesh, skull,
+  plate carrier (uniformed, the trunk), a car's sheet metal, a tyre, a ricochet (computed: a tumbling bullet's buzz, falling).
 - **Hooks**: `VIBE_LOG_WANTED=1`, `VIBE_TEST_WANTED=<frame>,<stars>`, `VIBE_TEST_WANTED_GO=<frame>,<x>,<z>,<yaw>`,
   `VIBE_WANTED_SHOTS=<frame>,...` (+ `VIBE_WANTED_LOOK=1`), `VIBE_WANTED_GOD=1`, `VIBE_NO_WANTED=1` (docs/HOOKS.md).
 - **Open**: a police car does not leave the road to follow a player into the open - its officer runs the rest; no navmesh yet (nav_simple.h: a straight line and one detour); the arrest has no animation (the stars go, the fine is paid); added police cars stay in the
