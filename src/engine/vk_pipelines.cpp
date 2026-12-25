@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-namespace vibe { void process_memory_mb(double& working, double& committed); }     // (vk_engine/mem_log.cpp)
+namespace vibe { void process_memory_mb(double& working, double& committed); unsigned free_memory_mib(); }     // (vk_engine/mem_log.cpp)
 
 namespace vibe::vkpipe {
 
@@ -426,8 +426,9 @@ bool g_q_hold = false;
 
 // THE MEMORY GUARD. A first-start build takes the driver's compiler memory while it runs (since the
 // split into passes ~0.5 - 1.5 GB each; the one big shader took 3 - 5 GB). A second or third build
-// starts only while the process's working set leaves room for one more: working set + kReserve
-// under the budget (VIBE_PIPELINE_COMPILE_BUDGET_GB, default 6). The first always starts.
+// starts only while the process's working set leaves room for one more under the budget
+// (VIBE_PIPELINE_COMPILE_BUDGET_GB, default 6), and a second of the landscape's only when the machine has
+// the room (shader_schedule.h starts_beside). The first always starts.
 double compile_budget_mb() {
     static const double b = [] {
         const char* e = std::getenv("VIBE_PIPELINE_COMPILE_BUDGET_GB");
@@ -436,11 +437,11 @@ double compile_budget_mb() {
     }();
     return b;
 }
-constexpr double kReserveMb = 1536.0;
-bool memory_allows_another() {
+int g_q_running_big = 0;
+bool memory_allows_another(bool big) {
     double ws = 0.0, cm = 0.0;
     process_memory_mb(ws, cm);
-    return ws <= 0.0 || ws + kReserveMb <= compile_budget_mb();
+    return starts_beside(big, g_q_running_big, ws, compile_budget_mb(), double(free_memory_mib()));
 }
 
 // What each build of the current batch is (compile_status), and the measured compile times
@@ -554,10 +555,12 @@ void hold_queued_builds(bool hold) {
 std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const GraphicsPipelineConfig& cfg,
                                                      int priority, FragmentFile fragment) {
     BuildOrder key{};
+    bool big = false;
     {
         // What it is (the fragment shader's file, else the vertex shader's) and how long it took last time.
         const ModuleInfo fm = fragment.path.empty() ? module_info(cfg.frag)
             : ModuleInfo{shader_name(fragment.path),fragment.estimated_bytes};
+        big = is_big(fm.bytes);
         const ModuleInfo vm = module_info(cfg.vert);
         const ModuleInfo& m = fm.name.empty() ? vm : fm;
         const size_t outs = cfg.color_formats.empty() ? size_t(cfg.color_attachment_count) : cfg.color_formats.size();
@@ -573,27 +576,28 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
             if (b.label == e.label || b.label.rfind(e.label + " (", 0) == 0) { e.label += " (another pass)"; break; }
         auto it = g_times.find(e.key);
         e.estimate = it != g_times.end() ? it->second
-                                         : (std::max)(2.0, 12.5 * double(fm.bytes + vm.bytes) / (1024.0 * 1024.0));
+                                         : guess_seconds(uint64_t(fm.bytes + vm.bytes));
         if (m.name.empty() && it == g_times.end()) e.estimate = 30.0;
         key = {priority, g_q_next_ticket++, e.estimate};
         e.required = key.required();
         g_q_waiting.insert(key);
         g_batch[key.ticket] = e;
     }
-    return std::async(std::launch::async, [device, cfg, key, file=std::move(fragment.path)]() {
+    return std::async(std::launch::async, [device, cfg, key, big, file=std::move(fragment.path)]() {
         {
             std::unique_lock<std::mutex> lk(g_q_mutex);
             // (memory: a build waiting for room looks again every half second - the running ones' memory
             //  falls when they finish, and that also wakes it)
-            while (!g_q_cv.wait_for(lk, std::chrono::milliseconds(500), [key] {
+            while (!g_q_cv.wait_for(lk, std::chrono::milliseconds(500), [key, big] {
                 if (g_q_cancel) return true;
                 if ((g_q_hold && !key.required()) || *g_q_waiting.begin() != key) return false;
                 if (g_q_running == 0) return true;
-                return g_q_running < compile_limit(key.required()) && memory_allows_another();
+                return g_q_running < compile_limit(key.required()) && memory_allows_another(big);
             })) {}
             g_q_waiting.erase(key);
             if (g_q_cancel) { g_batch[key.ticket].state = 2; return VkPipeline(VK_NULL_HANDLE); }   // (shutting down: not started, not built)
             ++g_q_running;
+            g_q_running_big += big;
             BuildEntry& e = g_batch[key.ticket];
             e.state = 1;
             e.start = Clock::now();
@@ -604,10 +608,12 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
         g_q_cv.notify_all();
         struct Done {
             uint64_t ticket;
+            bool big;
             ~Done() {
                 {
                     std::lock_guard<std::mutex> lk(g_q_mutex);
                     --g_q_running;
+                    g_q_running_big -= big;
                     // Covers exceptions. A successful build may already belong
                     // to a retired batch, so never insert it into the new one.
                     auto it = g_batch.find(ticket);
@@ -615,7 +621,7 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
                 }
                 g_q_cv.notify_all();
             }
-        } done{key.ticket};
+        } done{key.ticket, big};
         const auto t0 = Clock::now();
         struct TemporaryModule {
             VkDevice device;
