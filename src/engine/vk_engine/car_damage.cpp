@@ -36,6 +36,8 @@
 #include "engine/panel_mesh.h"
 #include "engine/car_crashfx.h"
 #include "engine/car_engine_damage.h"
+#include <map>
+#include <unordered_map>
 #include <string_view>
 #include "engine/car_landing.h"
 #include "npc/car_slide.h"
@@ -86,13 +88,14 @@ int first_bit(unsigned v) { for (int i = 0; i < 16; ++i) if (v & (1u << i)) retu
 template<class Part>
 void use_car_geometry(Part& draw, const Part& source) {
     draw.mesh = source.mesh;
+    draw.vehicle_slot = source.vehicle_slot; draw.vehicle_gen = source.vehicle_gen;
     draw.blas = source.blas;
     draw.blas_buf = source.blas_buf;
     draw.blas_alloc = source.blas_alloc;
     draw.blas_addr = source.blas_addr;
     draw.blas_id = source.blas_id;      // (a kind's structure is compacted - jeep.cpp upload_vehicle_parts; its number travels with it: state/part_blas.h)
     draw.blas_live_gen = 0;
-    draw.lod_levels = source.lod_levels;
+    draw.lod_levels = source.lod_levels; draw.lod_whole = source.lod_whole;
     for (int i=0; i<source.lod_levels; ++i) {
         draw.lod_first[i] = source.lod_first[i];
         draw.lod_count[i] = source.lod_count[i];
@@ -113,19 +116,21 @@ void VulkanEngine::CarDamageState::Car::replay_geometry(std::vector<CastleMeshGp
     }
 }
 
-void VulkanEngine::CarDamageState::Model::pack_spare() {
+void VulkanEngine::CarDamageState::Model::pack_spare(std::shared_future<void> shared) {
     settle();
-    packing = std::async(std::launch::async, [this] {
+    packing = std::async(std::launch::async, [this, shared] {
+        if (shared.valid()) shared.wait();
         for (Part& P : parts) {
-            if (!P.spare.empty() || P.verts.empty()) continue;
-            P.spare.pack(P.verts, P.idx);
+            if (P.verts.empty()) continue;
+            if (!P.spare) P.spare = std::make_shared<PackedMesh>();
+            if (P.spare->empty()) P.spare->pack(P.verts, P.idx);
             std::vector<Vertex>().swap(P.verts); std::vector<uint32_t>().swap(P.idx);
         }
     });
 }
 
 void VulkanEngine::CarDamageState::Model::unpack_parts() {
-    for (Part& P : parts) if (P.verts.empty()) P.spare.unpack(P.verts, P.idx);
+    for (Part& P : parts) if (P.verts.empty() && P.spare) P.spare->unpack(P.verts, P.idx);
 }
 
 const std::vector<bullet_mark::Panel>& VulkanEngine::CarDamageState::Model::sheets() {
@@ -135,10 +140,10 @@ const std::vector<bullet_mark::Panel>& VulkanEngine::CarDamageState::Model::shee
     const auto t0 = Clock::now();
     std::vector<Vertex> verts;
     for (const Part& P : parts) {
-        if (!P.sheet || P.spare.empty()) continue;
+        if (!P.sheet || !P.spare || P.spare->empty()) continue;
         auto& panel = panels.emplace_back();
         panel.offset = P.offset;
-        P.spare.unpack(verts, panel.indices);
+        P.spare->unpack(verts, panel.indices);
         panel.positions.reserve(verts.size());
         for (const Vertex& v : verts) panel.positions.push_back(v.position);
         panel.build();
@@ -158,7 +163,7 @@ const car_damage::Cage* VulkanEngine::CarDamageState::cage_of(const std::string&
         std::vector<Vertex> spare; std::vector<uint32_t> spare_idx;
         for (const auto& P : M.parts) {
             if (P.inner) continue;
-            if (P.verts.empty()) P.spare.unpack(spare, spare_idx);
+            if (P.verts.empty() && P.spare) P.spare->unpack(spare, spare_idx);
             for (const Vertex& v : P.verts.empty() ? spare : P.verts) pts.push_back(v.position);
         }      // (the parts behind the pieces are inside the outline: not the cage's)
         northbank::tyre_shoulders(dir,pts,M.shape.wheel,M.shape.wheel_r);
@@ -350,6 +355,7 @@ void VulkanEngine::car_mesh_write(std::vector<CastleMeshGpu>& parts, const std::
         CastleMeshGpu& g = parts[i];
         if (create) {
             g.mesh = Mesh{};
+            g.vehicle_slot = g.vehicle_gen = 0;      // (its own from here on: not the kind's, which streams)
             g.lod_levels = 0;       // (its own index buffer, without the coarser levels: a dented car is drawn whole - mesh_lod.h)
             make_buf(verts[i].size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | kGeo, false, g.mesh.vertex_buffer, g.mesh.vertex_alloc, nullptr, false);
             make_buf(idx[i]->size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | kGeo, false, g.mesh.index_buffer, g.mesh.index_alloc, nullptr, false);
@@ -572,6 +578,35 @@ void VulkanEngine::car_damage_tick(float dt) {
             if (cdmg_) for (const auto& kv : cdmg_->cars) {
                 ++cars;
                 for (const auto& set : kv.second->own) for (const auto& g : set) if (g.blas) { own += bytes(g.blas_alloc); ++no; }
+            }
+            {   // (the shared geometry of the car kinds: all of it, what a car in the world shows now, and what only shows farther off than 120 m)
+                struct Use { uint64_t bytes = 0; float near2 = 1e30f; const std::string* dir = nullptr; };
+                std::unordered_map<VkBuffer, Use> use;
+                uint64_t all = 0, shown = 0, far_only = 0;
+                for (const auto& g : jeep_owned_) if (g.mesh.vertex_buffer) {
+                    const uint64_t b = bytes(g.mesh.vertex_alloc) + bytes(g.mesh.index_alloc);
+                    if (use.emplace(g.mesh.vertex_buffer, Use{ b }).second) all += b;
+                }
+                const glm::vec3 eye = player_.eye_position();
+                const auto look = [&](const JeepState& J) {
+                    for (size_t i = J.draw_first; i < J.draw_first + J.n_parts() && i < jeep_draw_.size(); ++i) {
+                        const CastleMeshGpu& g = jeep_draw_[i];
+                        const auto it = use.find(g.mesh.vertex_buffer);
+                        if (it == use.end() || g.bmax.y <= -5000.0f) continue;
+                        const glm::vec3 d = glm::max(glm::max(g.bmin - eye, eye - g.bmax), glm::vec3(0.0f));
+                        it->second.near2 = std::min(it->second.near2, glm::dot(d, d)); it->second.dir = &J.dir;
+                    }
+                };
+                for (const JeepState* c : jeep_all_) look(*c);
+                for (const NpcCar& c : npc_cars_) if (c.car) look(*c.car);
+                std::map<std::string, std::pair<uint64_t, float>> kind;
+                for (const auto& [vb, u] : use) if (u.dir) {
+                    shown += u.bytes; if (u.near2 > 120.0f * 120.0f) far_only += u.bytes;
+                    auto& k = kind.try_emplace(*u.dir, 0u, 1e30f).first->second; k.first += u.bytes; k.second = std::min(k.second, u.near2);
+                }
+                log::infof("[vram-report]   cars' shared geometry: %.1f MB in %zu parts; %.1f MB of it is shown now, %.1f MB only farther off than 120 m",
+                           double(all) / 1048576.0, use.size(), double(shown) / 1048576.0, double(far_only) / 1048576.0);
+                for (const auto& [dir, k] : kind) log::infof("[vram-report]     %-22s %6.1f MB, nearest %.0f m", dir.c_str(), double(k.first) / 1048576.0, double(std::sqrt(k.second)));
             }
             log::infof("[vram-report]   cars' ray-tracing structures: kinds as built %.1f MB (%zu; %zu more compacted), damaged cars' own %.1f MB (%zu, %zu cars); %zu car parts drawn",
                        double(kinds) / 1048576.0, nk, nc, double(own) / 1048576.0, no, cars, jeep_draw_.size());

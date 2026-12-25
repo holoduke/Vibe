@@ -473,7 +473,7 @@ private:
     void render_world(VkCommandBuffer cmd);
     void capture_screenshot(VkCommandBuffer cmd, VkImage src,
                             VkExtent2D extent, VkImageLayout pre_layout);
-    void write_ppm(const std::string& path, uint32_t w, uint32_t h);
+    void write_ppm(const std::string& path, uint32_t w, uint32_t h, bool background = false);
 
     FrameData& current_frame() { return frames_[frame_number_ % kFrameOverlap]; }
 
@@ -2508,7 +2508,8 @@ private:
     // no box-only paths); one BLAS each, added to the TLAS every rebuild.
     struct CastleMeshGpu {
         Mesh mesh{};
-        uint32_t vehicle_slot = 0; // 1-based id, also valid across copies into the traffic pool
+        uint32_t vehicle_slot = 0; // whose shared geometry this is (jeep.cpp VehicleUpload): 1-based, travels with every copy; 0: its own
+        uint32_t vehicle_gen = 0;  // the loading of it this record names; not the slot's current one: ask resolve_vehicle_part first
         int tex_albedo = -1, tex_normal = -1;
         glm::vec3 tint{1.0f}, fallback{0.6f};
         glm::vec3 bmin{0.0f}, bmax{0.0f};
@@ -2554,6 +2555,8 @@ private:
         uint32_t lod_first[8] = {}, lod_count[8] = {};      // (8 = kMeshLods)
         float    lod_error[8] = {};
         int      lod_levels = 0;
+        bool     car_mini = false;    // a car's miniature (jeep.cpp show_car_miniatures): it moves, as the cars' parts do
+        uint32_t lod_whole = 0;       // a far version (mesh_lod.h far_version): the index count of the whole mesh its levels are of; 0: this one's
         // The level the camera's passes show and the one it is fading from (dithered cross-fade, mesh_part_cull.cpp):
         // -1 the mesh itself, -2 none yet; lod_since the frame the change began, lod_seen the last frame it was picked.
         mutable int      lod_shown = -2, lod_from = -2;
@@ -3259,8 +3262,17 @@ private:
     bool      jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const;     // a car's beam, as the torch's uniforms (descriptors.cpp)   // tyre marks and smoke (fx.cpp)
     struct VehicleUpload;
     std::vector<std::shared_ptr<VehicleUpload>> vehicle_uploads_;
-    std::vector<uint32_t> vehicle_warm_;
+    struct VehicleStream;
+    std::shared_ptr<VehicleStream> vehicle_stream_;
     CastleMeshGpu stage_vehicle_part(game::LevelMesh&& lm, int kind);
+    std::shared_future<void> pack_vehicle_parts();
+    bool vehicle_part_missing(const CastleMeshGpu& g) const;
+    void show_vehicle_parts(std::vector<const CastleMeshGpu*>& out);
+    void make_car_miniatures();
+    bool vehicle_parts_ready(const JeepState& J) const;
+    void show_car_miniatures(std::vector<uint8_t>& instead);
+    void release_vehicle_parts(double now);
+    float vehicle_zoom() const;
     void upload_vehicle_parts(const std::vector<uint32_t>& ids);
     void resolve_vehicle_part(CastleMeshGpu& g);
     std::vector<CastleMeshGpu> jeep_owned_;      // its meshes (body, one wheel, steering wheel)
