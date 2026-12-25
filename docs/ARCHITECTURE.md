@@ -15,6 +15,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 ## Systems
 
 - 2026-12-25. [The film camera, a walk by script, the trailer from the repository](systems/build-and-release.md#the-trailer) (`film_cam.h`, `vk_engine/film_view.cpp`, `tools/video/`).
+- 2026-12-25. [Cloth that stays outside the leg, the leg under a hem](systems/characters.md) (`engine/sway.cpp` `lie_on_body`, `tools/character/graft_skin.py`); the film camera in the megalodon's mouth (`film_view.cpp`, `sharks.cpp` `shark_eats`).
 - 2026-12-25. [Work clothes, an overall, a hard hat, brow ends](systems/characters.md) (`people.glsl` `work_dye`, `garments/wardrobe.json` `overall`, `mh_kit.py` `hardhat`, `tools/character/swap_hardhat.py`).
 - 2026-12-25. People: [roots at the hairline, light on a face, skins at the first start](systems/characters.md) (`people.glsl`, `deferred_lighting.frag`, `tools/character/recook_skins.sh`, `skin_patch.py`).
 - 2026-12-24. Environment round: [snow - prints all year, stones that stand in it](systems/terrain.md) (`ground_paste.glsl` `gp_snow_depth`), boulders below the mountains (`engine/giant_boulders.h`), [clouds in fast flight, far tree shadows, rocks at the first picture](systems/rendering.md) (`clouds.comp`, `tree_shadow_grid.glsl`, `render/mesh_part_cull.cpp`), [the sea lookout and Shoreside close up](systems/places.md) (`tools/lookout/`, `tools/residential/roofs.py`, `tools/sports/fittings.py`).

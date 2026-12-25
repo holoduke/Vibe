@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1412 hooks.
+1413 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -370,7 +370,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_PIERS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/water/water_fx.cpp` | VIBE_LOG_PIERS=1: every 5 s the stones the water parts round within 25 m of the eye (and how many in all) |  |
 | `VIBE_LOG_PILE` | `engine/vk_engine/npc_world.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_LOG_PILOT` | `engine/vk_engine/vehicles/pilot.cpp` |  | GH-08 engine sound |
-| `VIBE_LOG_PIPELINES` | (not committed yet) `engine/vk_pipelines.cpp` |  |  |
+| `VIBE_LOG_PIPELINES` | `engine/vk_pipelines.cpp` |  |  |
 | `VIBE_LOG_PLACE` | `engine/vk_engine/places/package_stream.cpp`, `engine/vk_engine/places/place_packages.cpp`, `engine/vk_engine/places/residential.cpp` | VIBE_LOG_PLACE=<id>[,<id>..]: those streamed place packages' streaming and every change of what is drawn of them, with part and triangle counts (`all`: every... | In the engine |
 | `VIBE_LOG_PLACES` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/places/highway_furniture.cpp`, `engine/vk_engine/places/package_stream.cpp` |  | Places stream (2026-12-04, second round of the start-up work) |
 | `VIBE_LOG_PLACE_COST` | `engine/vk_engine/places/package_stream.cpp` | VIBE_LOG_PLACE_COST=1: every 600 frames what the streamed place packages cost the frame thread (microseconds a frame), how many are within reach, how many th... | Step 2: nothing far away costs at start-up; packages are found by coordinates |
@@ -1300,6 +1300,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_SHADOWS` | `engine/vk_engine/core/settings.cpp` |  | Round of 2026-11-22, evening: car park, bridge, lights, screens, quality levels |
 | `VIBE_TEST_SHAKE` | `engine/vk_engine/render/world_render.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_SHARK` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_TEST_SHARK_EATS` | `engine/vk_engine/people/sharks.cpp` | VIBE_TEST_SHARK_EATS="1[,back,down,tilt]": the film camera is in the megalodon's mouth from its bite on (metres behind and under its mouth's point, the look'... | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_SHARK_MOOD` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_SHARK_NEAR` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_SHARK_PREY` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |

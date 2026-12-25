@@ -135,6 +135,16 @@ glm::mat3 arc(glm::vec3 a, glm::vec3 b) {
                      glm::vec3(t * ax.x * ax.y - s * ax.z, t * ax.y * ax.y + c, t * ax.y * ax.z + s * ax.x),
                      glm::vec3(t * ax.x * ax.z + s * ax.y, t * ax.y * ax.z - s * ax.x, t * ax.z * ax.z + c));
 }
+// A garment's joint, `off` from its target: `stand` clear of the body at least, not up the limb, `side_max` to the side (kStand ..).
+glm::vec3 lie_on_body(glm::vec3 off, glm::vec3 out, glm::vec3 down, float unit, float stand, float side_max) {
+    const float in = glm::dot(off, out), low = stand * unit;
+    if (in < low) off += out * (low - in);
+    const float up = -glm::dot(off, down), high = kRise * unit;
+    if (up > high) off += down * (up - high);
+    const glm::vec3 away = out * std::max(glm::dot(off, out), 0.0f), side = off - away;
+    const float sl = glm::length(side), sm = side_max * unit;
+    return sl > sm ? away + side * (sm / sl) : off;
+}
 }  // namespace
 
 void fit_clearance(Def& d, const people_caps::Capsule* rest_caps) {
@@ -206,6 +216,29 @@ void step(const Def& d, State& s, std::span<const glm::vec3> target, std::span<c
         const glm::vec3 ba = caps[j].b - caps[j].a;
         ready[j] = { caps[j].a, ba, 1.0f / std::max(glm::dot(ba, ba), 1e-10f), caps[j].r * cap_scale };
     }
+    // Which way is out of the body, and down the cloth, at every garment joint's target. All the limbs near it count, the near ones
+    // most: between the legs the two sides cancel and it points forward, without a jump from one leg to the other.
+    static thread_local std::vector<glm::vec3> out, down;
+    out.assign(n, glm::vec3(0.0f)); down.assign(n, glm::vec3(0.0f));
+    for (const Chain& k : d.c) {
+        if (!caps || !k.caps || k.row >= kHairRow) continue;
+        for (size_t i = size_t(k.first) + 1; i <= size_t(k.first + k.bones); ++i) {
+            glm::vec3 o(0.0f);
+            for (int cj = 0; cj < people_caps::kCaps; ++cj) {
+                if (!(k.caps >> cj & 1u)) continue;
+                const glm::vec3 e = target[i] - ready[cj].nearest(target[i]);
+                const float e2 = std::max(glm::dot(e, e), 1e-6f);
+                o += e / (e2 * e2);
+            }
+            const glm::vec3 dn = target[i] - target[i - 1];
+            const float ol = glm::length(o), dl = glm::length(dn);
+            if (ol < 1e-4f || dl < 1e-5f) continue;
+            down[i] = dn / dl;
+            o = o / ol - down[i] * glm::dot(o / ol, down[i]);           // (square to the cloth's own run)
+            const float sq = glm::length(o);
+            if (sq > 0.2f) out[i] = o / sq; else down[i] = glm::vec3(0.0f);
+        }
+    }
     for (int st = 0; st < steps; ++st) {
         const float a = float(st + 1) / float(steps);
         const float time = env.time + a * dt;
@@ -237,6 +270,7 @@ void step(const Def& d, State& s, std::span<const glm::vec3> target, std::span<c
                     const glm::vec3 dv = xn - s.x[i - 1];
                     const float l = glm::length(dv);
                     xn = l > 1e-6f ? s.x[i - 1] + dv * (len / l) : s.x[i - 1] + (t - tp);
+                    if (down[i] != glm::vec3(0.0f)) xn = t + lie_on_body(xn - t, out[i], down[i], unit, kStand * depth, kSide);
                     // outside the person's capsules
                     bool hit = false;
                     for (int cj = 0; caps && k.caps && cj < people_caps::kCaps; ++cj) {
@@ -291,7 +325,9 @@ void step(const Def& d, State& s, std::span<const glm::vec3> target, std::span<c
             }
             const float lim = k.limit * unit * q.depth;
             auto put = [&](size_t i, glm::vec3 was, glm::vec3 now) {
-                const glm::vec3 t = glm::mix(s.target[i], target[i], a), off = now - t;
+                const glm::vec3 t = glm::mix(s.target[i], target[i], a);
+                glm::vec3 off = now - t;
+                if (down[i] != glm::vec3(0.0f)) { off = lie_on_body(off, out[i], down[i], unit, 0.0f, 1.0f); now = t + off; }
                 const float ol = glm::length(off);
                 if (ol > lim) now = t + off * (lim / std::max(ol, 1e-6f));
                 s.v[i] += (now - was) * (0.9f / h);      // (a little is lost: cloth rubs)

@@ -2,10 +2,11 @@
 # A sound: "<file> <dB>" the whole piece through, "<file> <dB> @<from s>[+<length>]" once. '@name': assets/story. Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
-LOOK = {'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
+LOOK = {'megaPass': 'eq=gamma=1.15', 'megaBite': 'eq=gamma=1.04,fade=t=out:st=3.85:d=0.1', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
 def crash(at, *s): return [f'crash/{n} {g} @{at + d:.2f}' for n, d, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
+DUCK = {'megaPass': .55, 'megaBite': .12}                     # how much of the score is left under a piece
 CUT = [
  ('intro', 0, 72.5),
  ('#', 'island', 'Island life'),
@@ -21,22 +22,20 @@ CUT = [
  ('boat', 1.3, 3, 'harbor/boat_run -9', 'harbor/boat_wash -11'),
  ('boat', 7.1, 2, 'harbor/boat_run -11', 'harbor/boat_wash -12'),
  ('boat', 14.2, 4, 'harbor/boat_run -12', 'harbor/boat_wash -11'),
+ ('#', 'mega', 'The megalodon'),
+ ('megaPass', .5, 6, 'mega_dread -9', 'mega_heart -12 @3.5', 'mega_heart -11 @4.5', 'mega_heart -10 @5.5'),
+ ('megaBite', 2.25, 5, 'mega_dread -8 @0+2.4', 'mega_heart -8 @.5', 'mega_heart -7 @1.1', 'mega_heart -6 @1.6', 'mega_heart -5 @2.0', 'mega_rush -4 @.9+1.7',
+  'mega_crash -5 @2.5+2.3', 'crash/heavy_1 -8 @3.85'),                          # the cameraman is eaten (at 2.5 s), its jaws shut, black
+ ('#', 'coast', 'Along the coast'),
  ('isleDay', 21.0, 4, SEA),                                                    # the lighthouse
  ('isleDay', 29.0, 2.5, SEA),                                                    # the General's house
  ('isleMorning', 5.9, 1.5, 'waterfall_loop -10'),
  ('isleMorning', 14.6, 3, 'bird_2 -18 @.4', 'bird_5 -19 @1.7'),                # the chapel
  ('#', 'hike', 'Up the volcano'),
- ('hikeDoor', .8, 4.7, 'bird_1 -17 @.8', *steps('floor', 2, -15, .3), *steps('soft', 6, -15, 1.4)),
- ('hikeDoor', 7.2, 3.3, *steps('soft', 6)),
- ('hikeDoor', 14.8, 5, 'bird_7 -19 @.7', *steps('soft', 3, -20)),
- ('hikeTrail', 1.0, 3.5, 'bird_3 -18 @1.4', *steps('soft', 6)),
- ('hikeTrail', 7.4, 3.5, *steps('soft', 6)),
- ('hikeLava', .3, 4.5, *steps('crunch', 8)),
- ('hikeStone', .8, 3.5, *steps('snow', 6)),
- ('hikeStone', 6.6, 5, *steps('snow', 8, -18)),
- ('hikeTop', 1.6, 3.5, *steps('snow', 6)),
- ('hikeTop', 7.4, 6, *steps('snow', 9, -19)),
- ('craterFly', 4.0, 6.5, 'thunder_2 -22'),
+ ('hikeShed', .5, 7, 'bird_1 -17 @.8', 'bird_7 -19 @3.7'),                       # he stands at the shed, the camera goes round him and back
+ ('hikeRock', 2.0, 4.5, 'bird_3 -20 @1.9', *steps('crunch', 8)),
+ ('hikeRock', 7.2, 5, *steps('crunch', 9, -17)),                                # up over the black stones
+ ('craterFly', 6.0, 4.5, 'thunder_2 -22'),
  ('#', 'road', 'On the road'),
  ('carHighway', 0, 2, 'engines/apex8_03950_on -11', 'tyre_roll -14'),
  ('carHighway', 2.9, 2, 'engines/apex8_05950_on -9', 'tyre_roll -11'),

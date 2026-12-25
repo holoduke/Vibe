@@ -47,6 +47,10 @@ constexpr int   kStepsFar = 2;      // beyond kFarDetail
 constexpr float kFarDetail = 11.0f; // m from the eye: from here two sub-steps do (a swing of 0.8 s needs no more)
 constexpr int   kPeopleMax = 40;    // simulated at a time; more people in range than that: those posed first keep it, the rest are carried
 constexpr float kStretch = 1.04f, kFold = 0.45f;   // a tie's length, in shares of its rest length
+// A GARMENT LIES ON THE BODY (2026-12-25): its joints' targets are where the skinned cloth just clears the legs, so from there it
+// may swing out as far as its limit, but stands kStand off them at the hem, goes only this far up the limb (the skin ends 2 cm
+// above a hem) and to the side unless a limb pushes it there, metres. Without it a fast dance left the cloth behind and the thighs came through every hem in triangles.
+constexpr float kStand = 0.008f, kRise = 0.010f, kSide = 0.06f;
 constexpr float kJump = 1.2f;       // the root moved further than this in a frame: put back on the targets
 
 struct Particle {

@@ -1919,6 +1919,7 @@ private:
     void draw_sharks_depth(VkCommandBuffer cmd);     // (the depth pre-pass: the water's cut-out finds them there)
     bool shark_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit);      // (combat.cpp, beside npc_bolt_hits)
     void sharks_noise(glm::vec3 at, float reach);    // (a blast: they bolt)
+    bool shark_eats(glm::vec3& eye, glm::vec3& look);      // (the film camera in the megalodon's mouth: film_view.cpp)
     // the wild animals of the open land (people/wildlife.cpp, npc/wildlife.h)
     void wildlife_tick(float dt);
     void draw_wildlife(VkCommandBuffer cmd, const glm::mat4& vp);

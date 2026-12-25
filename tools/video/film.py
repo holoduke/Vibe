@@ -61,6 +61,10 @@ def sound():
     while len(score) < need:
         tail = m[a:] if len(score) + (len(m) - a) >= need else m[a:b + x]
         tail = tail.copy(); r = np.linspace(0, 1, x)[:, None]; score[-x:] = score[-x:] * (1 - r) + tail[:x] * r; score = np.concatenate([score, tail[x:]])
+    env = np.ones(need)      # (cut.py DUCK: it sinks under some pieces and is back with the next)
+    for name, t, at, n, _ in pieces():
+        if name in DUCK: i = int((t - FILM0 + 9.23) * SR); env[i:i + int(n * SR)] = DUCK[name]
+    r = int(.4 * SR); c = np.cumsum(np.concatenate([np.ones(r), env])); score = score[:need] * ((c[r:] - c[:-r]) / r)[:need, None]
     put(out, score[:need], FILM0 - 9.23, -3.3, 9.0, 1.2)
     k = load(CLUB[0]); put(out, k[int(CLUB[2] * SR):][:int((total() - end) * SR)], end, CLUB[3], .4, 1.8)
     # A soft ceiling: what is over it is bent, not cut.

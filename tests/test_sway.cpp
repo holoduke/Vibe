@@ -154,6 +154,27 @@ TEST_CASE("sway: a capsule is not entered", "[sway]") {
     CHECK(least > 0.07f + 0.01f - 2e-3f);                        // (its own radius outside; the bone-length pass may take a millimetre)
 }
 
+TEST_CASE("sway: a garment stays outside the leg it hangs on, and does not ride up it", "[sway]") {
+    Run r;
+    people_caps::Capsule caps[people_caps::kCaps] = {};
+    r.caps = caps;
+    float in = 0.0f, up = 0.0f, swing = 0.0f;
+    for (int i = 0; i < 600; ++i) {             // a dance: half a metre to and fro and up and down, twice a second
+        const float a = float(i) / 60.0f * 12.566f;
+        const glm::vec3 at{ 0.25f * std::sin(a), 0.08f * std::sin(2.0f * a), 0.25f * std::cos(0.7f * a) };
+        r.pose(at);
+        for (auto& c : caps) c = { r.t[0] + glm::vec3(-0.10f, 0.0f, 0.0f), r.t[3] + glm::vec3(-0.10f, -0.2f, 0.0f), 0.085f };      // the thigh, 10 cm behind the cloth
+        r.frame(1.0f / 60.0f);
+        for (size_t k = 1; k < 4; ++k) {
+            const glm::vec3 off = r.s.x[k] - r.t[k];
+            in = std::max(in, -off.x); up = std::max(up, off.y); swing = std::max(swing, glm::length(off));
+        }
+    }
+    CHECK(in < 2e-3f);
+    CHECK(up < sway::kRise + 0.02f);                  // (a swing outward lifts the hem on its arc)
+    CHECK(swing > 0.03f);                       // it still swings
+}
+
 TEST_CASE("sway: clearance - what lies inside a capsule at rest is not thrown out of it", "[sway]") {
     Run r;
     people_caps::Capsule caps[people_caps::kCaps] = {};
@@ -163,7 +184,7 @@ TEST_CASE("sway: clearance - what lies inside a capsule at rest is not thrown ou
     r.pose({});
     r.frame(1.0f / 60.0f);
     for (int i = 0; i < 60; ++i) r.frame(1.0f / 60.0f);
-    for (size_t i = 0; i < r.t.size(); ++i) CHECK(glm::distance(r.s.x[i], r.t[i]) < 2e-3f);
+    for (size_t i = 0; i < r.t.size(); ++i) CHECK(glm::distance(r.s.x[i], r.t[i]) < sway::kStand + 2e-3f);
 }
 
 TEST_CASE("sway: a teleport puts the chain back on its targets", "[sway]") {

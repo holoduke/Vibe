@@ -2105,6 +2105,9 @@ FIELD_K, FIT_RIDE_K = 24, 8
 HEAD_FIELD, HEAD_CLEAR, HEAD_GUARD_REACH = (0.03, 0.07), 0.004, 0.025
 OUT_I_NOW = []
 FIT_ISLAND = 0.10
+# UNDER A SKIRT (2026-12-25) the leg goes on HEM_MARGIN up from the hem, not FIT_MARGIN: a skirt swings out and rides up over a raised
+# knee, and the leg's cut edge came out under it in teeth. That far in it lies HEM_CLEAR deeper (the thigh does not come through).
+HEM_MARGIN, HEM_CLEAR = 0.09, 0.006
 BODY_LEVEL_OF = {0: 1, 1: 2, 2: 3}      # (game level -> the body FBX level drawn at it)
 
 
@@ -2191,6 +2194,16 @@ def body_fit(obj, garments, head, game_lod):
             under[comp] = True
             t[comp] = FIT_CLEAR[game_lod]
             islands += 1
+    margin = np.full(n, FIT_MARGIN)             # (HEM_MARGIN: under what sway_kind calls a skirt, below where it is held)
+    st0 = dict(STATS)
+    for o in garments:
+        ev = o.evaluated_get(dg); gm = ev.to_mesh()
+        kind = sway_kind(o, gm, o.matrix_world, [Vector(to_game(o.matrix_world @ v.co)) * S for v in gm.vertices],
+                         [quant(w) for w in vert_weights(o, gm)], garments)
+        ev.to_mesh_clear()
+        if kind and kind[0] == "skirt":
+            margin[[i for i in range(n) if to_game(P[i])[1] * S < kind[1]]] = HEM_MARGIN
+    STATS.update(st0)
     # (along the skin, how far each vertex is from the nearest one NOT under a garment - Dijkstra over the edges)
     dist = np.full(n, np.inf)
     heap = []
@@ -2199,12 +2212,12 @@ def body_fit(obj, garments, head, game_lod):
     heapq.heapify(heap)
     while heap:
         d0, i = heapq.heappop(heap)
-        if d0 > dist[i] or d0 > FIT_MARGIN + FIT_FADE:
+        if d0 > dist[i] or d0 > float(margin.max()) + FIT_FADE:
             continue
         for j, l_ in nb[i]:
             if d0 + l_ < dist[j]:
                 dist[j] = d0 + l_; heapq.heappush(heap, (d0 + l_, j))
-    cut = under & (dist >= FIT_MARGIN)
+    cut = under & (dist >= margin)
     if os.environ.get("VIBE_FIT_DEBUG"):
         for i in range(n):
             g_ = Vector(to_game(P[i])) * S
@@ -2215,7 +2228,8 @@ def body_fit(obj, garments, head, game_lod):
     for p in me.polygons:
         if not all(cut[v] for v in p.vertices):
             drawn[list(p.vertices)] = True
-    push = np.where(under & drawn, np.clip(FIT_CLEAR[game_lod] - np.nan_to_num(t, nan=1.0), 0.0, FIT_PUSH_MAX), 0.0)
+    push = np.where(under & drawn, np.clip(FIT_CLEAR[game_lod] + np.where(margin > FIT_MARGIN, HEM_CLEAR * np.clip(dist / 0.03, 0.0, 1.0), 0.0)
+                                                      - np.nan_to_num(t, nan=1.0), 0.0, FIT_PUSH_MAX), 0.0)
     push *= (FIT_EDGE + (1.0 - FIT_EDGE) * np.clip(dist / FIT_FADE, 0.0, 1.0)) * hf
     for _ in range(4):                          # (evened out among the vertices under cloth: no dents)
         nxt = push.copy()
