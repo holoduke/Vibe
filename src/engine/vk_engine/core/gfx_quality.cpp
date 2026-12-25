@@ -10,6 +10,7 @@
 // value changed by hand under the Graphics tab stays - the row then simply shows the level
 // it was last set to.
 #include "engine/vk_engine/internal.h"
+#include "engine/stream_director.h"
 #include "engine/upscale_plan.h"
 #include "engine/window.h"
 #include "engine/vk_engine/state/compose.h"
@@ -424,7 +425,7 @@ void VulkanEngine::auto_scale_tick() {
     const auto steps = upscale_plan::scale_steps({swapchain_extent_.width, swapchain_extent_.height},
         {render_extent_.width, render_extent_.height}, effective_render_scale(0.5f), gpu, budget);
     const int old = controller.pressure;
-    const float next = controller.tick(last_frame_dt_, gpu, budget, rt_.adaptive_rays && compose_->external(), steps);
+    const float next = controller.tick(last_frame_dt_, gpu, budget, rt_.adaptive_rays && compose_->external(), steps, glm::length(director::the().motion.vel) < 0.4f);
     if (controller.pressure != old)
         log::infof("[auto-scale] lighting tier %d, %.2f ms vs %.2f ms, %.2fx measured", controller.pressure, gpu, budget, ratio);
     if (!next) return;

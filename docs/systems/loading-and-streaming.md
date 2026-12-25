@@ -296,6 +296,13 @@ in `engine/stream_director.h` (no Vulkan; tests `[director]`); a streamer still 
   heights are held at a quarter of the resolution (4 MB) while the camera is over 700 m from the tile, whole again from 450 m. The shaders know nothing
   of it. Half floats were measured before and are not good enough (errors of 8 mm show as dark patches).
   `VIBE_HEIGHT_MAPS_WHOLE=1`: both whole.
+- **The last stutters, looked into (2026-12-25, flights at 120 m/s):** (1) a change of the render resolution by "hold frame rate" costs about
+  125 ms in two frames: frame generation off and the swapchain made again (20 ms), the targets (13), then about 60 ms in the light pass's record,
+  most likely the denoiser starting anew (its maker's guide: no dynamic resolution). It cannot be made cheap, so it is
+  made rare: more resolution only when the view stands still (or after 45 s of room), and straight to the size that fits
+  (`performance_budget.h`, `upscale_plan.h`). (2) A building with much glass took 10-13 ms per glass part to match its panes with every
+  building's colliders: now with the thin boxes near it (`glass.cpp` `glass_take`). Frames over 25 ms: 7 -> 1. Left: single waits of ~25 ms for
+  the people's simulation (`+npc-sim-wait`), cause unknown.
 - Switches: `VIBE_NO_DIRECTOR=1`, `VIBE_NO_CHUNK_TIERS=1`; `VIBE_LOG_PLACES=1` counts the blocks in each tier;
   `VIBE_LOG_GEOM=<n>` says every n frames, by source, how much geometry is held and how much this distance needs.
 

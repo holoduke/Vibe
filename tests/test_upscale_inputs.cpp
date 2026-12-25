@@ -45,6 +45,17 @@ TEST_CASE("lighting adapts before expensive resolution changes and recovers grad
     for (int i=0; i<50; ++i) changed += c.tick(.1f, 8.f, 11.f, true, steps);
     CHECK(changed == Approx(1.25f));
     CHECK(light_samples({40, 8, 8}, 2).gi == 1);
+    // under way a sharper picture waits; standing still, or after long enough, it comes
+    Controller m;
+    for (int i=0; i<300; ++i) CHECK(m.tick(.1f, 5.f, 11.f, true, steps, false) == 0.f);
+    CHECK(m.tick(.1f, 5.f, 11.f, true, steps, true) == .75f);
+    Controller n;
+    float later = 0.f;
+    for (int i=0; i<460; ++i) later += n.tick(.1f, 5.f, 11.f, true, steps, false);
+    CHECK(later == Approx(.75f));
+    // much room: straight to the size that fits, not one by one
+    using namespace upscale_plan;
+    CHECK(scale_steps({2560, 1440}, {1280, 720}, .5f, 6.f, 16.f).up.scale == .75f);
 }
 
 TEST_CASE("upscale: DLSS clip history cancels both sample offsets and keeps real camera motion", "[upscale]") {

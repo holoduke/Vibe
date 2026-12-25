@@ -23,10 +23,12 @@ constexpr LightSamples light_samples(LightSamples requested, int pressure) {
 
 // Change cheap sample counts first. Resize only under persistent load.
 // The gap between thresholds prevents successive frames changing tiers.
+// A new size costs about 90 ms at once: every target is made again and the denoiser starts anew (its maker: no dynamic
+// resolution). So a sharper picture waits for a moment the view stands still (`still`), or 45 s of room to spare.
 struct Controller {
     int pressure = 0;
     float over = 0.f, spare = 0.f, cooldown = 0.f;
-    float tick(float dt, float gpu, float budget, bool adaptive, upscale_plan::ScaleSteps steps) {
+    float tick(float dt, float gpu, float budget, bool adaptive, upscale_plan::ScaleSteps steps, bool still = true) {
         if (!(budget > 0.f && gpu > 0.f && dt > 0.f) || !std::isfinite(gpu)) return 0.f;
         if (!adaptive) pressure = 0;
         dt = std::min(dt, 0.1f);
@@ -39,7 +41,7 @@ struct Controller {
         if (over > 0.55f && adaptive && pressure < 2) ++pressure;
         else if (spare > 2.5f && pressure) --pressure;
         else if (over > 1.5f && steps.down.scale) next = steps.down.scale;
-        else if (spare > 4.f && steps.up.scale) next = steps.up.scale;
+        else if (spare > (still ? 4.f : 45.f) && steps.up.scale) next = steps.up.scale;
         else return 0.f;
         over = spare = 0.f;
         cooldown = next > 0.f ? 6.f : 0.8f;
