@@ -2037,6 +2037,7 @@ private:
     // The water surface at (x, z): the sea's level with its swell, or the stream's own surface
     // where that stands higher (water_fx.cpp; engine/water_course.h).
     float water_surface_y(float x, float z) const;
+    float water_lens_slope(glm::vec3 eye) const;      // the surface's lean at the eye, two numbers in one float (shaders/underwater.glsl uw_unpack_slope); 0 lean away from the water
     // The river's current at (x, z) (m/s, world x z): the CPU twin of the water shader's
     // (terrain_rm_water.glsl wt_river + the current block). 0 away from the river.
     glm::vec2 water_river_flow(float x, float z) const;
@@ -2058,6 +2059,7 @@ private:
     void  add_water_ripple(float x, float z, float amp);
     void  spawn_water_splash(glm::vec3 pos, float scale);
     void  tick_water_fx(float dt);
+    void  tick_under_water(float dt);      // the ears under water, the breath's bubbles (water_fx.cpp)
     bool  player_swimming_ = false;
     // Environment driver (environment.cpp): day / night clock + weather.
     struct EnvBase {

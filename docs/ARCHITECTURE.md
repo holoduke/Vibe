@@ -313,6 +313,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-19. [Breaking waves and foam drift](systems/water-and-vegetation.md#breaking-waves-and-foam-drift) covers the direction of wind waves, crest compression, drifting foam and crossing ripples.
 
 - 2026-12-19. [Sea light and foam](systems/water-and-vegetation.md#sea-light-and-foam) covers coastal colour, underwater light absorption and crest lighting at the local sea level.
+- 2026-12-25. [The underwater world](systems/water-and-vegetation.md#the-underwater-world-2026-12-25): the water line across the lens, the surface seen from below, kelp groves, reefs, fish, jellyfish and rays, a diver's bubbles and ears (`shaders/underwater.glsl`, `engine/scatter_reef_meshes.inl`, `tuft_place.comp` `reef_place`).
 
 - 2026-12-19. [Player markers](systems/gameplay.md#multiplayer-map-and-radar) keep names clear of map controls and the legend gives waypoints a separate row.
 

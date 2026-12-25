@@ -409,6 +409,29 @@ TEST_CASE("the station river falls from two springs through one fork to the sea"
     CHECK(c.pts[size_t(M.last)].z < 19.9f);      // (under the open sea: 20.9 - 1)
 }
 
+// (2026-12-25, the owner: "it should not have waterfalls at the end. it should be deeper carved and gradually get higher till where it
+// starts"; tools/dev/river_grade.pl)
+TEST_CASE("the station river climbs evenly from the sea to the mountains' foot, with no falls on the way", "[water][station_river]") {
+    const wc::Course& c = wc::rivers();
+    REQUIRE(c.ok);
+    const wc::Run M = c.runs[0];
+    for (int k = M.first + 1; k <= M.last; ++k) {
+        const glm::vec4 a = c.pts[size_t(k) - 1], b = c.pts[size_t(k)];
+        INFO("point " << k - M.first << " at " << b.x << ", " << b.y);
+        CHECK(b.w > 0.f);      // (no fall)
+        CHECK((a.z - b.z) / glm::distance(glm::vec2(a), glm::vec2(b)) < .012f);
+    }
+    CHECK(c.pts[size_t(M.first)].z > 70.f);
+    // the falls are in the two arms, up in the mountains
+    int falls = 0;
+    for (int r = 1; r < 3; ++r) for (int k = c.runs[size_t(r)].first; k <= c.runs[size_t(r)].last; ++k) falls += c.pts[size_t(k)].w < 0.f;
+    CHECK(falls > 10);
+    // its deeper valley leaves the ground under Northbank's circuit alone (start straight and the bends by the river)
+    const glm::vec3 track[] = { { 86.f, 63.f, -3665.f }, { 101.4f, 63.2f, -3647.9f }, { 120.f, 62.7f, -3644.5f }, { 200.f, 61.f, -3604.f }, { 400.f, 60.f, -3600.f }, { 680.f, 60.f, -3600.f }, { 1000.f, 60.f, -3600.f } };
+    for (const glm::vec3& t : track)
+        for (float o : { -9.f, 0.f, 9.f }) { INFO(t.x << ", " << t.z + o); CHECK(wc::carve(c, t.y, { t.x, t.z + o }) > t.y - .05f); }
+}
+
 TEST_CASE("a river holds its water: bed under it, bank over it, and the ground is continuous", "[water][station_river]") {
     const wc::Course& c = wc::rivers();
     REQUIRE(c.ok);
@@ -430,7 +453,9 @@ TEST_CASE("a river holds its water: bed under it, bank over it, and the ground i
                     INFO("point " << k - M.first << " land " << land << " side " << side << " o " << o << " off the water " << A.dist - wc::wet_reach(A) << " seg " << A.seg - float(M.first) << " open " << A.open);
                     if (o > 0.f && !(fall && A.on && A.dist < wc::wet_reach(A) + 8.f)) CHECK(std::abs(g - before) < 1.9f);
                     before = g;
-                    if (A.on && A.dist > wc::wet_reach(A) && A.dist < wc::wet_reach(A) + 6.f) CHECK(g > A.surf - .02f);
+                    // (no levee over the last 3.4 m of its fall to the sea, where there is no low land: river_carve's k)
+                    const bool levee = land > 0.f || A.surf - c.pts[size_t(M.last)].z > 3.4f;
+                    if (levee && A.on && A.dist > wc::wet_reach(A) && A.dist < wc::wet_reach(A) + 6.f) CHECK(g > A.surf - .02f);
                     if (!A.on) CHECK(g == h);
                 }
         }
@@ -464,9 +489,11 @@ TEST_CASE("the station river's gorge has no step where its segments meet", "[wat
     const wc::Course& c = wc::rivers();
     REQUIRE(c.ok);
     float worst = 0.f; glm::vec2 where(0.f);
-    for (float z = -3480.f; z < -3010.f; z += 4.f) {
+    // (2026-12-25: in steps of 10 cm. The river lies deeper now and its spurs stand higher: their flanks are rock faces of up to four in one, whole
+    //  over metres - half a metre apart that looked like a break. A break is as high however near the two points are)
+    for (float z = -3480.f; z < -3010.f; z += 8.f) {
         float before = 0.f; bool had = false;
-        for (float x = 900.f; x < 1370.f; x += .5f) {
+        for (float x = 900.f; x < 1370.f; x += .1f) {
             const wc::At A = wc::at(c, { x, z });
             const float g = wc::carve(c, A.ramp + 30.f, { x, z });      // (a hill along it)
             const bool land = A.on && A.dist > wc::wet_reach(A) + 14.f;
@@ -474,8 +501,8 @@ TEST_CASE("the station river's gorge has no step where its segments meet", "[wat
             before = g; had = land;
         }
     }
-    INFO("largest step over half a metre: " << worst << " m at " << where.x << ", " << where.y);
-    CHECK(worst < 1.5f);
+    INFO("largest step over ten centimetres: " << worst << " m at " << where.x << ", " << where.y);
+    CHECK(worst < .5f);
 }
 
 TEST_CASE("the far water grid marks every place a river reaches", "[water][station_river]") {

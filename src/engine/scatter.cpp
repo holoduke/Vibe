@@ -34,6 +34,7 @@ void water_boulder_add(glm::vec2 p, float ground, float r);     // (vk_engine/wa
 #include "engine/scatter_plant_meshes.inl"   // mesh builders for the small plants: ferns, flowers, reeds, clover, mushrooms, grass tufts, water lilies, the rock
 #include "engine/scatter_debris_meshes.inl"  // ... and the small debris placed on the GPU (twigs, leaves, pebbles, needles, cones, litter, gravel, stones; the strand line's wrack, shells, driftwood)
 #include "engine/scatter_sea_meshes.inl"     // ... and the sea's life placed on the GPU (sea grass, kelp, fish shoals, gulls, kelp rafts)
+#include "engine/scatter_reef_meshes.inl"    // ... the underwater world: giant kelp, corals, sponges, schools, jellyfish, rays
 #include "engine/scatter_flora_meshes.inl"   // ... and THE WILD FLORA's own plants (species 45..48: sea thrift, gorse, cushion, bramble - engine/flora_community.h)
 
 // ---- Scree and boulder fields (2026-11-26; the reference game's placement rule for its loose
@@ -460,6 +461,9 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             case 27: case 28: case 29: build_debris(pv, pi, sp - 19); break;      // (27..29: the strand line - wrack, shells, driftwood)
             case 30: case 31: case 32: case 33: case 34: build_sea_life(pv, pi, sp - 30, 0); break;     // (scatter_sea_meshes.inl)
             case 37: case 38: case 39: case 40: case 41: case 42: case 43: case 44: build_carpet_stone(pv, pi, sp - 37, 0); break;
+            case 58: case 59: case 60: case 61: case 62: case 63: case 64: case 65: case 66: case 67: case 68: case 69: case 70: case 71:
+                static_assert(ScatterSet::kReef == 58 && ScatterSet::kReefKinds == 14);
+                build_reef_life(pv, pi, sp - ScatterSet::kReef, 0); break;      // (scatter_reef_meshes.inl)
             case ScatterSet::kRoadScraps: case ScatterSet::kRoadScraps+1:
                 road_debris::sheet(pv, pi, 51 + sp - ScatterSet::kRoadScraps, 0); break;
             case 49: case 50: case 51: case 52: case 53: case 54: case 55:
@@ -523,7 +527,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
                 }
-            } else if (sp >= ScatterSet::kForestFloor || sp == 20 || sp == 24 || sp == 25) {
+            } else if ((sp >= ScatterSet::kForestFloor && sp < ScatterSet::kReef) || sp == 20 || sp == 24 || sp == 25) {
                 // Keep cap rims, broken ends and bark seams separate at every distance.
                 for (int lv=1; lv<=2; ++lv) {
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
@@ -550,6 +554,14 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                                                  fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     if (mesh.vertex_buffer) mesh.index_count = indices;
                     (lv == 1 ? t1 : t2) = indices / 3u;
+                }
+            } else if (sp >= ScatterSet::kReef) {
+                for (int lv = 1; lv <= 2; ++lv) {      // (its own lighter builds, as the sea's life)
+                    std::vector<Vertex> fv; std::vector<uint32_t> fi;
+                    build_reef_life(fv, fi, sp - ScatterSet::kReef, lv);
+                    (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
+                                                             fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
+                    (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
                 }
             } else if (sp >= 30 && sp < ScatterSet::kStoneSpecies0) {
                 // (sea life: its own lighter builds - the simplifier merges the thin blades and small fish)

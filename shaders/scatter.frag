@@ -537,8 +537,150 @@ void main() {
             if (below > 0.0 && part != 34) {
                 float rk;
                 vec3 tb = sw_bed_tint(albedo, below, clamp(scene.water_color.rgb * 2.5, vec3(0.01), vec3(0.9)), rk);
-                albedo = mix(albedo, tb, part == 32 ? 0.45 : 1.0) * exp(-0.06 * below);      // (kelp keeps more of its own brown)
+                albedo = mix(albedo, tb, part == 32 ? 0.35 : 0.5);      // (kelp keeps more of its own brown; the light lost on the way down is compose's: underwater.glsl, 2026-12-25)
             }
+        }
+        if (part == 74) {
+            // a bubble of air: a mirror toward its rim, clear in the middle, a spark of sky on top
+            float rim = 1.0 - abs(dot(N, normalize(scene.camera_pos.xyz - vWorldPos)));
+            float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(scene.rt_flags.w & 63), vec2(0.06711056, 0.00583715))));
+            float spark = smoothstep(0.90, 0.97, dot(normalize(vNormal), normalize(vec3(0.25, 0.9, 0.3))));
+            if (ign > max(0.12 + 0.80 * rim * rim, spark)) discard;
+            albedo = mix(vec3(0.70, 0.80, 0.82), vec3(0.92), spark);
+        }
+        if (part >= 61 && part <= 73) {
+            // THE REEF (2026-12-25; sea_life.glsl "THE REEF", meshes scatter_reef_meshes.inl). u across / round / along the body,
+            // t up the plant or a fish's number, vObj the mesh's own point (metres).
+            float t = clamp(vUv.y, 0.0, 1.0), u = clamp((vUv.x - float(part)) / 0.4, -1.0, 1.0);
+            vec3  Vv = normalize(scene.camera_pos.xyz - vWorldPos), Ls = normalize(scene.sun_direction.xyz);
+            float back = smoothstep(0.0, 0.8, dot(-Vv, Ls));
+            float grain = rk_vnoise(vObj * 55.0) * 0.6 + rk_vnoise(vObj * 140.0) * 0.4;
+            float near_k = 1.0 - smoothstep(6.0, 16.0, vDistToCam);
+            vec3  c0 = vColor;
+            if (part == 61) {
+                // giant kelp: amber stems and floats, blades from olive to gold with a pale midrib and wrinkles; gold against the light
+                if (t < 0.185) albedo = vec3(0.17, 0.115, 0.035) * (0.8 + 0.4 * grain);
+                else if (t < 0.195) albedo = vec3(0.36, 0.25, 0.07);
+                else {
+                    float wr = sin(t * 60.0 + 5.0 * abs(u) + vObj.y * 3.0) * near_k;
+                    albedo = mix(vec3(0.105, 0.095, 0.022), vec3(0.24, 0.175, 0.035), smoothstep(0.25, 1.0, t)) * (0.9 + 0.12 * wr);
+                    albedo *= mix(0.8, 1.15, c0.r);
+                    albedo = mix(albedo, albedo * 1.4, 1.0 - smoothstep(0.0, 0.10, abs(u)));
+                    albedo *= mix(vec3(1.0), vec3(1.30, 1.25, 0.70), back);
+                    vec3 Tu = normalize(cross(N, vec3(0.31, 0.9, 0.2)));
+                    N = normalize(N + Tu * (0.35 * wr));
+                }
+            } else if (part == 62) {
+                // a sea fan: purple, crimson or gold, paler toward the rim, dotted with its polyps
+                vec3 a = c0.r < 0.42 ? vec3(0.33, 0.055, 0.30) : (c0.r < 0.75 ? vec3(0.52, 0.070, 0.055) : vec3(0.62, 0.33, 0.050));
+                albedo = mix(a * 0.65, a * 1.25, t) * (0.8 + 0.4 * grain);
+                albedo = mix(albedo, vec3(0.80, 0.72, 0.62), step(0.72, rk_vnoise(vObj * 260.0)) * 0.45 * near_k);
+                albedo *= 1.0 + 0.6 * back;
+            } else if (part == 63) {
+                // soft coral: cream, orange, rose or lilac fingers, furred with open polyps
+                vec3 a = c0.r < 0.3 ? vec3(0.72, 0.62, 0.46) : (c0.r < 0.58 ? vec3(0.74, 0.27, 0.060) : (c0.r < 0.8 ? vec3(0.68, 0.20, 0.27) : vec3(0.42, 0.24, 0.56)));
+                float pol = smoothstep(0.45, 0.8, rk_vnoise(vObj * 190.0));
+                albedo = a * mix(0.55, 1.05, smoothstep(0.0, 0.5, t)) * (0.85 + 0.3 * grain);
+                albedo = mix(albedo, mix(a, vec3(0.92, 0.88, 0.80), 0.65), pol * 0.55 * mix(0.4, 1.0, near_k));
+            } else if (part == 64) {
+                // an anemone: green or fawn with violet tips, or all rose
+                vec3 a = c0.r < 0.45 ? vec3(0.20, 0.30, 0.090) : (c0.r < 0.75 ? vec3(0.42, 0.33, 0.20) : vec3(0.60, 0.17, 0.21));
+                vec3 tip = c0.r < 0.45 ? vec3(0.56, 0.16, 0.52) : (c0.r < 0.75 ? vec3(0.72, 0.66, 0.78) : vec3(0.88, 0.60, 0.60));
+                albedo = t < 0.2 ? a * 0.7 * (0.8 + 0.4 * grain) : mix(a * mix(0.45, 1.2, smoothstep(0.2, 0.7, t)), tip, smoothstep(0.86, 0.95, t));
+                albedo *= 1.0 + 0.5 * back;
+            } else if (part == 65) {
+                // tube sponges: yellow, violet or rust, ribbed and pitted, dark inside
+                vec3 a = c0.r < 0.4 ? vec3(0.70, 0.46, 0.055) : (c0.r < 0.75 ? vec3(0.32, 0.17, 0.44) : vec3(0.58, 0.18, 0.070));
+                float pit = smoothstep(0.35, 0.65, rk_vnoise(vObj * vec3(120.0, 60.0, 120.0)));
+                albedo = a * (0.55 + 0.6 * pit) * mix(0.7, 1.1, smoothstep(0.0, 0.4, t));
+                albedo *= t > 0.72 ? mix(0.75, 0.10, smoothstep(0.80, 0.98, t)) : 1.0;
+            } else if (part == 66) {
+                // a coral head: winding ridges with green or fawn valleys, dead and overgrown toward its foot
+                vec3  q = vObj * 9.0 + c0.g * 7.0;
+                vec3  w = vec3(rk_vnoise(q), rk_vnoise(q + 17.0), rk_vnoise(q + 41.0)) - 0.5;
+                float m = sin(dot(vObj, vec3(152.0, 126.0, -139.0)) + 17.0 * w.x + 12.0 * w.y) * mix(0.3, 1.0, 1.0 - smoothstep(5.0, 14.0, vDistToCam));
+                vec3  a = c0.r < 0.4 ? vec3(0.46, 0.34, 0.15) : (c0.r < 0.7 ? vec3(0.33, 0.37, 0.13) : vec3(0.50, 0.30, 0.25));
+                vec3  b = c0.r < 0.4 ? vec3(0.17, 0.24, 0.080) : (c0.r < 0.7 ? vec3(0.13, 0.22, 0.16) : vec3(0.22, 0.13, 0.13));
+                albedo = mix(b, a, smoothstep(-0.9, 0.9, 0.75 * m)) * (0.85 + 0.3 * grain);
+                N = normalize(N + (vec3(152.0, 126.0, -139.0) / 242.0) * (0.45 * cos(asin(clamp(m, -0.99, 0.99))) * near_k * sign(w.z)));
+                vec3  dead = mix(vec3(0.22, 0.20, 0.15), vec3(0.12, 0.13, 0.05), rk_vnoise(vObj * 21.0));
+                albedo = mix(dead, albedo, smoothstep(0.10, 0.45, t + 0.35 * (rk_vnoise(vObj * 7.0) - 0.5)));
+            } else if (part == 67) {
+                // a starfish: orange, brick or violet, knobbled in rows
+                vec3 a = c0.r < 0.5 ? vec3(0.72, 0.24, 0.045) : (c0.r < 0.8 ? vec3(0.50, 0.085, 0.060) : vec3(0.28, 0.12, 0.38));
+                float kn = smoothstep(0.55, 0.75, rk_vnoise(vObj * 130.0));
+                albedo = mix(a * (0.75 + 0.4 * grain), mix(a, vec3(0.9, 0.8, 0.62), 0.6), kn);
+            } else if (part == 68) {
+                vec3 a = c0.r < 0.6 ? vec3(0.022, 0.014, 0.026) : vec3(0.17, 0.060, 0.12);
+                albedo = mix(a * 0.8, a * 1.8, t);
+            } else if (part >= 69 && part <= 71) {
+                // the fishes: vObj.x forward, vObj.y up, in metres of the fish
+                float ny = normalize(vNormal).y;
+                float hl = part == 69 ? 0.068 : (part == 70 ? 0.095 : 0.375);
+                float x = vObj.x / hl, y = vObj.y / hl;                     // (-1 tail .. 1 nose)
+                float hs = fract(sin(floor(vUv.y + 0.5) * 12.9898 + vInst.x) * 43758.5453);
+                bool  fin = x < -0.80 || abs(y) > (part == 69 ? 0.21 : part == 70 ? 0.57 : 0.30);
+                float sc = near_k * (part == 71 ? 1.0 : 0.6) * (0.5 + 0.5 * sin(x * (part == 71 ? 95.0 : 60.0) + 3.14159 * floor(y * (part == 71 ? 50.0 : 30.0)))) ;
+                if (part == 69) {
+                    albedo = mix(vec3(0.62, 0.66, 0.68), vec3(0.055, 0.12, 0.15), smoothstep(0.02, 0.13, y));
+                    albedo = mix(albedo, vec3(0.86, 0.87, 0.85), 1.0 - smoothstep(-0.16, -0.05, y));
+                    albedo = mix(albedo, vec3(0.35, 0.42, 0.20), 0.6 * (1.0 - smoothstep(0.012, 0.03, abs(y - 0.03))));
+                } else if (part == 70) {
+                    // three kinds: gold with a dark eye bar, black and white bands, blue with a yellow tail
+                    float kind = fract(vColor.r * 7.31);
+                    float bw = 0.5 + 0.5 * sin(x * 9.5 + 0.9 + 0.6 * y);
+                    if (kind < 0.36) { albedo = mix(vec3(0.86, 0.52, 0.035), vec3(0.88, 0.74, 0.30), smoothstep(0.1, -0.5, y)); albedo = mix(albedo, vec3(0.03, 0.025, 0.03), 1.0 - smoothstep(0.06, 0.09, abs(x - 0.60))); }
+                    else if (kind < 0.70) { albedo = mix(vec3(0.84, 0.83, 0.74), vec3(0.030, 0.030, 0.045), smoothstep(0.42, 0.60, bw)); albedo = mix(albedo, vec3(0.80, 0.55, 0.06), smoothstep(0.25, 0.5, y) * 0.8); }
+                    else { albedo = mix(vec3(0.035, 0.13, 0.52), vec3(0.09, 0.30, 0.66), smoothstep(-0.4, 0.3, -y) * 0.8); albedo = mix(albedo, vec3(0.86, 0.62, 0.05), smoothstep(-0.62, -0.74, x)); albedo = mix(albedo, vec3(0.02, 0.03, 0.10), (1.0 - smoothstep(0.05, 0.10, abs(y - 0.18 - 0.1 * x))) * step(-0.6, x)); }
+                } else {
+                    // a big reef fish: olive-brown marbled, pale under, spotted
+                    float mb = rk_vnoise(vObj * 13.0 + vInst.x) * 0.6 + rk_vnoise(vObj * 31.0) * 0.4;
+                    albedo = mix(vec3(0.115, 0.085, 0.040), vec3(0.34, 0.26, 0.15), smoothstep(0.35, 0.65, mb));
+                    albedo = mix(albedo, vec3(0.62, 0.56, 0.44), 0.8 * (1.0 - smoothstep(-0.26, -0.08, y)));
+                    albedo = mix(albedo, vec3(0.42, 0.14, 0.055), 0.55 * smoothstep(0.62, 0.72, rk_vnoise(vObj * 48.0 + 9.0)));
+                }
+                albedo *= 1.0 - 0.16 * sc * (fin ? 0.0 : 1.0);
+                if (fin) albedo *= 0.75 + 0.25 * sin(atan(y, x + 0.4) * 46.0) * near_k;
+                // the eye, the gill cover
+                vec2  ep = vec2(x - (part == 69 ? 0.80 : 0.74), y - (part == 70 ? 0.10 : 0.045));
+                float er = part == 69 ? 0.085 : (part == 70 ? 0.080 : 0.050), el = length(ep);
+                albedo = mix(albedo, vec3(0.78, 0.72, 0.48), 1.0 - smoothstep(er * 0.85, er, el));
+                albedo = mix(albedo, vec3(0.012), 1.0 - smoothstep(er * 0.52, er * 0.64, el));
+                float gl = abs(length(vec2(x - 0.74, y * 0.9)) - (part == 70 ? 0.36 : 0.31));
+                albedo *= 1.0 - 0.35 * (1.0 - smoothstep(0.008, 0.025, gl)) * step(x, 0.70) * step(abs(y), 0.4) * (fin ? 0.0 : 1.0);
+                albedo *= 0.85 + 0.3 * hs;
+            } else if (part == 72) {
+                // a jellyfish: glass with a milky rim, four rose horseshoes inside, drawn through a screen of pixels
+                float ndv = abs(dot(N, Vv)), rim = 1.0 - ndv;
+                vec3  a = mix(vec3(0.80, 0.86, 0.92), vec3(0.92, 0.62, 0.72), step(0.5, c0.b));
+                float cov;
+                if (t < 0.47) {
+                    float k = t / 0.45, ph = atan(vObj.z, vObj.x), g = length(vObj.xz) / 0.16;
+                    vec2  gp = abs(vObj.xz) - vec2(0.050);
+                    float gon = 1.0 - smoothstep(0.007, 0.014, abs(length(gp) - 0.030));
+                    cov = 0.16 + 0.55 * rim * rim + 0.25 * smoothstep(0.90, 1.0, k) + 0.10 * (0.5 + 0.5 * cos(ph * 16.0)) * smoothstep(0.4, 1.0, k);
+                    cov = mix(cov, 0.75, gon * step(k, 0.75));
+                    albedo = mix(a, vec3(0.86, 0.30, 0.42), gon * step(k, 0.75));
+                } else {
+                    cov = abs(u) < 0.98 && t < 0.955 ? mix(0.60, 0.20, (t - 0.5) * 2.0) : 0.45;
+                    albedo = a * vec3(1.0, 0.92, 0.90);
+                }
+                float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(scene.rt_flags.w & 63), vec2(0.06711056, 0.00583715))));
+                if (ign > cov) discard;
+                albedo *= 1.0 + 0.5 * back;
+            } else {
+                // an eagle ray: blue-black above with rings of white spots, white below
+                bool under = normalize(vNormal).y < 0.0;
+                vec2 g = vObj.xz * 15.0, cid = floor(g);
+                vec2 j = fract(sin(vec2(dot(cid, vec2(127.1, 311.7)), dot(cid, vec2(269.5, 183.3)))) * 43758.5453);
+                float ds = length(g - cid - 0.3 - 0.4 * j);
+                albedo = vec3(0.030, 0.042, 0.060) * (0.8 + 0.4 * grain);
+                if (vObj.x > -0.45) albedo = mix(albedo, vec3(0.70, 0.74, 0.74), (1.0 - smoothstep(0.13, 0.19, ds)) * (1.0 - smoothstep(0.03, 0.10, abs(ds - 0.05) - 0.09)));
+                if (under) albedo = mix(vec3(0.80, 0.81, 0.79), vec3(0.10, 0.12, 0.14), smoothstep(0.75, 1.0, t));
+            }
+            // (the water between the surface and here: compose takes the light down; only a hint of the bed's green here)
+            float below = max(sl_sea_level() - vWorldPos.y, 0.0);
+            albedo = clamp(albedo * mix(vec3(1.0), vec3(0.86, 0.98, 0.95), clamp(below * 0.12, 0.0, 1.0)), vec3(0.0), vec3(0.92));
         }
         if ((part == 1 || part == 2) && vColor.r < 0.05 && vColor.g < 0.05 && vColor.b < 0.05) discard;   // lily raft without a flower
         if (part == 1 && vColor.r > 0.85 && vColor.b > 0.5) {
@@ -837,7 +979,7 @@ void main() {
     // the coarse shadow map).
     // (material 2 = a grass tuft: lit as a leaf, with the game's back-light - deferred_lighting.frag)
     // (the sea's weed - sea grass, kelp, a raft's fronds - is lit as a leaf too: thin, the light comes through)
-    bool sea_leaf = part == 31 || part == 32 || part == 35;
+    bool sea_leaf = part == 31 || part == 32 || part == 35 || part == 61 || part == 62 || part == 64 || part == 72;
     outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), (part == 8 || sea_leaf ? 2.0 : 1.0) / 255.0);
     // Plants: flagged as leaves so the deferred pass lights them with the
     // foliage scattering model (wrap + transmission).
@@ -853,6 +995,10 @@ void main() {
     else if (part == 30) rough = 0.9;
     else if (part == 33) rough = 0.22;
     else if (part == 34) rough = 0.75;
+    else if (part >= 69 && part <= 71) rough = part == 69 ? 0.24 : 0.36;      // (the reef: fish sleek, a ray satin, the rest matt)
+    else if (part == 73) rough = 0.42;
+    else if (part == 74) rough = 0.12;
+    else if (part >= 63 && part <= 68) rough = 0.78;
     else if (part>=41 && part<=50) {
         float dry = part==50 ? 0.32 : part==48 ? 0.56 : part==45 ? 0.48 : 0.89;
         rough=mix(dry,min(dry,0.39),fract(scene.ripple_info.z));

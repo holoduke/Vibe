@@ -366,7 +366,9 @@ void VulkanEngine::water_sim_fill(SceneUBO& d) {
     // The sun's disc through the cloud deck: a closed overcast hides it (the glint and the caustics are
     // images of the disc - the diffuse light under the deck is the scene's dimmed sun, kept for the rest).
     { const float oc = rt_.weather_enabled ? glm::clamp(wx_cur_.overcast, 0.0f, 1.0f) : 0.0f;
-      d.water_sun = glm::vec4(std::pow(1.0f - oc, 2.0f), oc, env_ ? env_->sea_wind : 7.0f, 0.0f); }      // (z: the open sea's wind, environment.cpp)
+      d.water_sun = glm::vec4(std::pow(1.0f - oc, 2.0f), oc, env_ ? env_->sea_wind : 7.0f, 0.0f);
+      static float prev_clock = 0.0f;                  // (w: the animation clock's step this frame - scatter.vert, what swims)
+      d.water_sun.w = std::clamp(anim_time_ - prev_clock, 0.0f, 0.1f); prev_clock = anim_time_; }      // (z: the open sea's wind, environment.cpp)
 }
 
 void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {

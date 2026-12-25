@@ -52,7 +52,7 @@ struct LensFxUBO {
     glm::vec4 rain;        // x rain, y lens can be rained on (CPU tests), z dt, w drops this frame
     glm::vec4 cam;         // xyz eye, w aspect
     glm::mat4 inv_vp;      // render view, ndc -> world
-    glm::vec4 sh_info;     // x hot sources, y hot-road mirage
+    glm::vec4 sh_info;     // x hot sources, y hot-road mirage, w the lean of the water at the eye (water_lens_slope)
     glm::vec4 src[2 * kHotMax];
 };
 static_assert(sizeof(LensFxUBO) % 16 == 0, "std140");
@@ -437,7 +437,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         // (z: VIBE_FOG_PLAIN_UPSAMPLE=1 - compose.frag fog_at reads the fog volume plain trilinear,
         //  without its depth-aware column choice; a test switch that rides in this block)
         static const bool kPlainFog = std::getenv("VIBE_FOG_PLAIN_UPSAMPLE") != nullptr;
-        u.sh_info = glm::vec4(float(m), mirage, kPlainFog ? 1.0f : 0.0f, 0.0f);
+        u.sh_info = glm::vec4(float(m), mirage, kPlainFog ? 1.0f : 0.0f, water_lens_slope(current_frame_view_.eye_pos));      // (w: the water line, underwater.glsl)
         L.shimmer_on = m > 0 || mirage > 0.01f;
         u.lens.y = L.shimmer_on ? 1.0f : 0.0f;
     }

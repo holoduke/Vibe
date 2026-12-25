@@ -93,7 +93,7 @@ void main() {
     if (debris) { placed = true; scale = abs(scale); tint.r = tint.r / 0.99; }
     // The sea's life (parts 31..35, sea_life.glsl): always GPU-placed, no fade of its own.
     int   sea_part = int(inUv.x + 0.5);
-    bool  sea = pc.grass_params.y > 0.5 && sea_part >= 31 && sea_part <= 35;
+    bool  sea = pc.grass_params.y > 0.5 && ((sea_part >= 31 && sea_part <= 35) || (sea_part >= 61 && sea_part <= 74));      // (61..74: the reef, 2026-12-25)
     if (sea) { placed = true; scale = abs(scale); }
     // THE STONE CARPET (part 40: engine/stone_carpet.h, placed by tuft_place.comp carpet_place): always GPU-placed, its own
     // transform below (tilted onto the slope, sunk by its share), its colour a factor round the ground's tone (scatter.frag).
@@ -275,6 +275,9 @@ void main() {
         if (sea_part == 31 || sea_part == 32) world = sl_weed(lpos, wnormal, base, scale, rot, sea_part == 32, tt);
         else if (sea_part == 33) world = sl_fish(lpos, wnormal, clamp((inUv.x - 33.0) / 0.4, -1.0, 1.0), inUv.y, base, scale, rot, tint, tt);
         else if (sea_part == 34) world = sl_gull(lpos, wnormal, inUv.y, base, scale, rot, tint, tt);
+        else if (sea_part == 74) world = sl_bubble(inNormal, inUv.y, base, rot, tt);
+        else if (sea_part >= 69) world = sl_reef_swims(sea_part, lpos, wnormal, clamp((inUv.x - float(sea_part)) / 0.4, -1.0, 1.0), inUv.y, base, scale, rot, tint, tt);
+        else if (sea_part >= 61) world = sl_reef_grown(sea_part, lpos, wnormal, inUv.y, base, scale, rot, tt);
         else { world = sl_raft(lpos, base, scale, rot); wnormal = normalize(R * inNormal); }
     }
     if (tuft) {
@@ -329,6 +332,15 @@ void main() {
 
     gl_Position = pc.mvp * vec4(world, 1.0);
     vPrevClip   = pc.prev_mvp * vec4(world, 1.0);
+    // (what swims and sways under water: where it was a frame ago, so the upscaler does not smear it - water_sun.w is the
+    //  clock's step)
+    if (sea && sea_part >= 61 && scene.water_sun.w > 0.0) {
+        vec3 pn = inNormal;
+        float tp = pc.grass_params.z - scene.water_sun.w;
+        vec3 pw = sea_part == 74 ? sl_bubble(inNormal, inUv.y, base, rot, tp) : sea_part >= 69 ? sl_reef_swims(sea_part, lpos, pn, clamp((inUv.x - float(sea_part)) / 0.4, -1.0, 1.0), inUv.y, base, scale, rot, tint, tp)
+                                 : sl_reef_grown(sea_part, lpos, pn, inUv.y, base, scale, rot, tp);
+        vPrevClip = pc.prev_mvp * vec4(pw, 1.0);
+    }
     vWorldPos   = world;
     vNormal     = wnormal;
     vColor      = tint;

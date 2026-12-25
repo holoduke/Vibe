@@ -1,5 +1,5 @@
-// THE SPEEDBOATS (2026-12-22; the owner: "add a few speedboats that we can use"): five runabouts, three at Port Shoreside's
-// middle pontoon, two at Gannet Rock's piers. E boards the nearest and gets out again; W / S the throttle, A / D the wheel, the middle mouse button or
+// THE SPEEDBOATS (2026-12-22; the owner: "add a few speedboats that we can use"): six runabouts, three at Port Shoreside's
+// middle pontoon, two at Gannet Rock's piers, one at the river jetty. E boards the nearest and gets out again; W / S the throttle, A / D the wheel, the middle mouse button or
 // the camera key the view (behind, at the wheel). What is where:
 //   boat_use        E: aboard, or ashore on whatever stands beside it (a pontoon, a beach), or into the water
 //   boat_tick       the controls and the view, before the simulation; the model's loading
@@ -38,7 +38,8 @@ const Paint kPaint[kCount] = {
     { { 0.52f, 0.045f, 0.030f }, { 0.90f, 0.88f, 0.82f },  { 0.80f, 0.80f, 0.78f },    { 0.76f, 0.74f, 0.70f }, { 0.090f, 0.092f, 0.10f } },
     { { 0.030f, 0.23f, 0.21f },  { 0.95f, 0.52f, 0.06f },  { 0.050f, 0.055f, 0.060f }, { 0.78f, 0.74f, 0.66f }, { 0.27f, 0.155f, 0.085f } },
     { { 0.040f, 0.044f, 0.050f }, { 0.93f, 0.58f, 0.04f }, { 0.035f, 0.038f, 0.043f }, { 0.60f, 0.60f, 0.59f }, { 0.050f, 0.053f, 0.058f } },
-    { { 0.66f, 0.61f, 0.50f },   { 0.020f, 0.065f, 0.16f }, { 0.025f, 0.060f, 0.13f }, { 0.78f, 0.75f, 0.69f }, { 0.055f, 0.095f, 0.17f } } };
+    { { 0.66f, 0.61f, 0.50f },   { 0.020f, 0.065f, 0.16f }, { 0.025f, 0.060f, 0.13f }, { 0.78f, 0.75f, 0.69f }, { 0.055f, 0.095f, 0.17f } },
+    { { 0.030f, 0.105f, 0.055f }, { 0.80f, 0.74f, 0.58f }, { 0.040f, 0.050f, 0.045f }, { 0.70f, 0.62f, 0.48f }, { 0.20f, 0.105f, 0.050f } } };      // (the river jetty's: bottle green and cream)
 struct Mat { const char* name; int tex; glm::vec3 tint; glm::vec3 glow; float tile; };
 const Mat kMats[] = {      // (-6 gelcoat under its shine, -1 flat paint, -2 brushed and -4 polished steel, -3 glass, -74 moulded plastic, -75 cloth, -79 upholstery; 17 the deck's timber)
     { "gel", -6, { 0.86f, 0.87f, 0.85f }, {}, 1 },          { "bottom", -1, { 0.035f, 0.045f, 0.060f }, {}, 1 },

@@ -12,7 +12,7 @@ using glm::smoothstep;
 using std::abs;
 using std::max;
 using std::pow;
-struct Scene { glm::vec4 boat_hulls[3*vibe::speedboat::kCount]{}; } scene;
+struct Scene { glm::vec4 boat_hulls[3*vibe::speedboat::kHulls]{}; } scene;
 #include "../shaders/speedboat_hull.glsl"
 }
 
@@ -35,7 +35,7 @@ TEST_CASE("speedboat: water and foam stay outside the cockpit as the drawn hull 
     auto dry=[&](vec3 at){return speedboat_dry(at,glm::distance(at,eye));};
     scene={};
     CHECK_FALSE(dry(eye));
-    for (int i=0;i<kCount;++i) {
+    for (int i=0;i<kHulls;++i) {
         Boat b;
         b.place(eye+vec3(i*9.f,-1.5f,-i*8.f),i*1.35f);
         b.body=glm::rotate(b.body,.22f*i,vec3(0,0,1));
@@ -307,6 +307,19 @@ TEST_CASE("speedboat: Gannet Rock's two lie inside its piers, bows to the channe
         CHECK(beside(b.body, { q.at().x, 21.4f + 1.6f, q.port.z + (q.z > 0 ? 14.6f : -14.6f) }) < kReach);
     }
     CHECK(n == 2);
+}
+
+TEST_CASE("speedboat: the one at the river jetty lies along its north side, in reach of the boards", "[boat][river_jetty]") {
+    using namespace vibe::speedboat;
+    const Berth& q = kBerth[kCount - 1];
+    REQUIRE(q.port.x == kRiver.x);
+    // (tools/river_jetty/make_river_jetty.py: boards 19 m out, 1.1 m either side, the piles' outer faces at 1.33)
+    CHECK(-q.z - .5f * kBeam > 1.33f);
+    CHECK(q.x + .5f * kLength < 19.f);
+    Boat b; b.berth = q.at(); b.berth_yaw = q.yaw; b.go_home(19.9f);
+    CHECK(b.ahead().x > .99f);
+    CHECK(beside(b.body, { q.at().x, kRiver.y + 1.6f, kRiver.z - .8f }) < kReach);
+    for (int i = 0; i + 1 < kCount; ++i) CHECK(glm::distance(kBerth[i].at(), q.at()) > 2.f * kDrawn);      // (never more than kHulls about one place)
 }
 
 TEST_CASE("speedboat: one boards from the jetty over it, not from the next berth", "[boat]") {

@@ -4,6 +4,7 @@
 
 ## The sea lookout and Shoreside close up (2026-12-24)
 
+- **The river jetty** (`assets/places/river_jetty/`, model `tools/river_jetty/make_river_jetty.py`): a small timber jetty with an open shelter where the station river meets the sea, a speedboat beside it (`src/engine/speedboat.h` kRiver).
 - **The sea lookout** (`assets/places/sea_lookout/`, model `tools/lookout/make_sea_lookout.py`): a round timber deck on posts at the edge of the bluff, through a gap in the car park's hedge. Curved benches under two pergolas, a compass table, coin viewers, panels, picnic tables, planters, lights at night. It moves no ground. A new place changes the road network's signature: run `vibe_roadbake` after adding one, or the game searches the roads at every start.
 - **Shoreside** (`tools/residential/roofs.py`, executed by `make_shoreside.py`): ridge tiles, roof windows, solar panels, vents, snow guards and dishes on the pitched roofs; gravel, parapets, cooling units, a stair head and panels on the flat ones. In the streets covers over the services, a post box, cabinets; in the car park arrows, wheel stops, a ticket machine, two charging posts and a finger post.
 - **West Court** (`tools/sports/fittings.py`): shell seats, hung nets, benches with bags and bottles, officials' table, team rows, racks, a cable station, flags, bins, a fountain.

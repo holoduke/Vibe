@@ -701,7 +701,7 @@ inline CarState unpack_car(const PackedCar& p) {
 // second in the air, once a second standing; everybody else draws it from those. Named by its number
 // (the stand it was made on: the same on every machine).
 constexpr int kMaxPlanes = aircraft::kCount;
-constexpr int kBoatFirst = 64, kMaxBoats = 5;      // (the speedboats' states go as aircraft with these numbers: engine/speedboat.h kCount)
+constexpr int kBoatFirst = 64, kMaxBoats = 6;      // (the speedboats' states go as aircraft with these numbers: engine/speedboat.h kCount)
 struct PlaneState {
     uint8_t plane = 0;
     uint8_t flags = 0;                         // kPlane*

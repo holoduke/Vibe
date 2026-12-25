@@ -250,6 +250,7 @@ public:
     // keeps its loudness. The output's peak limiter (audio.cpp, -1 dBFS) is the last guard:
     // limiter_take() = the lowest gain it used since the last call (1 = it did nothing).
     void  set_duck(float g);
+    void  set_under_water(bool under);      // the listener's ears are under the surface: the mix dull, the sea's murmur in it
     float duck() const;
     float limiter_take();
 
