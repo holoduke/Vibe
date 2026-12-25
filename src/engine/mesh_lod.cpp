@@ -278,7 +278,12 @@ bool far_version(const Vertex* verts, size_t vertex_count, size_t index_count, c
                  std::vector<Vertex>& out_verts, std::vector<uint32_t>& out_idx, MeshLods& out_lods) {
     int base = -1;
     for (int k = 0; k < whole.levels; ++k) if (whole.count[k] && whole.error[k] <= max_err) base = k;
-    if (base < 0) return false;
+    return tail_version(verts, vertex_count, index_count, whole, base, out_verts, out_idx, out_lods);
+}
+
+bool tail_version(const Vertex* verts, size_t vertex_count, size_t index_count, const MeshLods& whole, int base,
+                  std::vector<Vertex>& out_verts, std::vector<uint32_t>& out_idx, MeshLods& out_lods) {
+    if (base < 0 || base >= whole.levels) return false;
     const size_t begin = whole.first[base];
     std::vector<uint32_t> remap(vertex_count, ~0u);
     uint32_t used = 0;

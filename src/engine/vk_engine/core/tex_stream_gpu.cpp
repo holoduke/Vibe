@@ -32,6 +32,7 @@
 // totals every 2 s), VIBE_TEX_STREAM_BUDGET=<MB>, VIBE_TEX_STREAM_NO_FADE=1,
 // VIBE_TEX_STREAM_TAIL=<px> (the levels kept for ever, 256).
 #include "engine/vk_engine.h"
+#include "engine/stream_director.h"
 #include "engine/vk_engine/settings_types.h"
 
 #include "engine/jobs.h"
@@ -408,18 +409,40 @@ void VulkanEngine::tex_stream_tick() {
         uint64_t budget = uint64_t(std::max(env_mb > 0 ? env_mb : rt_.tex_stream_budget_mb, 32)) << 20;
         constexpr uint64_t unlimited = ~uint64_t(0) >> 2;
         const bool on = rt_.tex_stream && !stream_off();
-        // Restore the actual limit on the first enabled frame, including
-        // toggles between driver budget polls and manual budget cuts.
-        if (on && (frame_number_ % 30 == 0 || !S.settled || S.planner.cfg.budget_bytes > budget)) {
+        // THE CARD'S MEMORY, every 30 frames - also with texture streaming off: the geometry's distances go by it.
+        // (VIBE_VRAM_LIMIT=<MB>: as if the driver gave no more than this - a small card, tried out on a big one)
+        const auto card = [&](uint64_t& dev, uint64_t& used) {
+            static const int limit_mb = [] { const char* e = std::getenv("VIBE_VRAM_LIMIT"); return e ? std::atoi(e) : 0; }();
             const VkPhysicalDeviceMemoryProperties* mp = nullptr;
             vmaGetMemoryProperties(allocator_, &mp);
             VmaBudget bud[VK_MAX_MEMORY_HEAPS]{};
             vmaGetHeapBudgets(allocator_, bud);
+            dev = used = 0;
+            for (uint32_t h = 0; h < mp->memoryHeapCount; ++h)
+                if (mp->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) { dev += bud[h].budget; used += bud[h].usage; }
+            if (limit_mb > 0) dev = std::min(dev, uint64_t(limit_mb) << 20);
+        };
+        if (frame_number_ % 30 == 0) {
+            // THE GEOMETRY'S SHARE (engine/stream_director.h Room): distances shrink when the textures would get too little
+            uint64_t dev = 0, used = 0;
+            card(dev, used);
+            director::Room& room = director::the().room;
+            const auto secs = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+            static double last = secs();
+            const double t = secs();
+            const float was = room.scale;
+            room.update(dev, used, texstream::Planner::resident_bytes(S.items), float(std::min(t - last, 1.0)));
+            last = t;
+            if (int(was * 10.0f) != int(room.scale * 10.0f))
+                log::infof("[director] video memory: %.0f MB of %.0f MB in use - geometry streams at %.0f %% of its distances", double(used) / 1048576.0, double(dev) / 1048576.0, double(room.scale) * 100.0);
+        }
+        // Restore the actual limit on the first enabled frame, including
+        // toggles between driver budget polls and manual budget cuts.
+        if (on && (frame_number_ % 30 == 0 || !S.settled || S.planner.cfg.budget_bytes > budget)) {
             // (what the driver's budget leaves for these textures once everything else the game holds is
             //  taken off, less a reserve - it shrinks while other programs hold video memory; never under 192 MB)
             uint64_t dev = 0, used = 0;
-            for (uint32_t h = 0; h < mp->memoryHeapCount; ++h)
-                if (mp->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) { dev += bud[h].budget; used += bud[h].usage; }
+            card(dev, used);
             if (dev > 0 && env_mb <= 0) {
                 const uint64_t ours = texstream::Planner::resident_bytes(S.items), reserve = uint64_t(384) << 20;
                 const uint64_t others = used > ours ? used - ours : 0;

@@ -28,6 +28,12 @@
 // all), VIBE_LOG_PLACE, VIBE_PLACE_LOD=<id>:<n>, VIBE_PLACE_NO_DETAIL, VIBE_PLACE_NO_CARS.
 #include "npc/shop_hours.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/stream_director.h"
+#include "engine/chunk_store.h"
+#include "engine/cpu_prof.h"
+#include "engine/cache_dir.h"
+#include "engine/vk_engine/part_lod.h"
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/resource.h"
@@ -120,6 +126,10 @@ struct PItem {
     bool merged = false;
     int night = -1;
     glm::vec3 night_v{0.0f};
+    // ITS TIERS (engine/chunk_store.h): its block in the model's file, the tier it comes in with, and that tier's arrays when it is not the block itself
+    int chunk = -1, tier = 0;
+    std::shared_ptr<chunks::Store> store;
+    std::shared_ptr<chunks::Arrays> up;
     std::shared_ptr<void> glass;            // (glass, material -3, of a file of the nearest level: its sheets and panes, found on the reading worker - render/glass.cpp)
 };
 enum PlotRole : int { kShell = 0, kProps = 1, kPlain = 2, kBox = 3, kRooms = 4, kRoles = 5 };
@@ -360,7 +370,52 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base,
 }
 // One file, read and dressed (a worker); `car_kinds`: the car kinds read with it (bits), `boxes`: the parked cars
 // for a `carboxes` level; `joins`: its paving fitted at the road joins it reaches (the ground as drawn: sea level, octaves).
-std::vector<PItem> p_read(const Package* pk, std::string file, std::string path, glm::vec3 base, unsigned car_kinds, std::vector<CarBox> boxes, bool joins, float water_level, int octaves, bool glass) {
+// The level a block would be drawn at from `d` metres (part_lod.h's one rule, asked of the block's whole chain).
+struct ChainView {
+    vibe::Mesh mesh; uint32_t lod_first[vibe::kMeshLods] = {}, lod_count[vibe::kMeshLods] = {}; float lod_error[vibe::kMeshLods] = {}; int lod_levels = 0;
+    float ssdm = 0.0f; glm::vec3 bmin{0.0f}, bmax{0.0f};
+};
+struct PView { glm::vec3 eye{0.0f}; float px_m = 1000.0f, half_h = 500.0f; };
+int p_level_at(const chunks::Chunk& c, float ssdm, glm::vec3 lo, glm::vec3 hi, float d, const PView& v) {
+    ChainView g;
+    g.mesh.index_count = c.whole; g.mesh.index_capacity = ~0u;
+    g.lod_levels = c.levels; g.ssdm = ssdm; g.bmin = lo; g.bmax = hi;
+    std::copy(c.count, c.count + vibe::kMeshLods, g.lod_count); std::copy(c.error, c.error + vibe::kMeshLods, g.lod_error);
+    return vibe::part_lod_pick(g, glm::vec3(hi.x, hi.y + d, hi.z), v.px_m, v.half_h);
+}
+int p_tier_at(const chunks::Chunk& c, int have, float ssdm, glm::vec3 lo, glm::vec3 hi, float d, const PView& v) {
+    return chunks::wanted(c, have, p_level_at(c, ssdm, lo, hi, d * chunks::kFetchAt, v), p_level_at(c, ssdm, lo, hi, d * chunks::kDropAt, v));
+}
+// Every heavy block of a model that only stands there goes in the model's chunk file; it comes in with the tier its distance asks for.
+void p_make_tiers(const Package& pk, const std::string& file, std::vector<PItem>& items, const PView& view) {
+    static const bool off = std::getenv("VIBE_NO_CHUNK_TIERS") != nullptr;      // VIBE_NO_CHUNK_TIERS=1: a place's blocks are held whole, as before the chunk store
+    if (off || pk.id == "gallery") return;      // (the shooting range changes its targets' meshes itself)
+    std::vector<chunks::Source> src;
+    size_t n = 0;
+    for (const PItem& it : items) {
+        const bool can = it.car < 0 && it.design < 0 && !it.merged && !it.carbox && it.has_lods && it.lods.levels > 0 && !it.mesh.sway && it.mesh.tex_albedo != -3 &&
+                         it.mesh.tex_albedo != -7 && !it.mesh.full_emissive && it.set != "hawser" && it.mesh.idx.size() >= chunks::kLeastTris * 3;
+        n += can;
+        src.push_back({ reinterpret_cast<const vibe::Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size(), can ? &it.lods : nullptr });
+    }
+    if (!n) return;
+    std::string name = pk.id + "_" + file;
+    for (char& c : name) if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+    auto store = std::make_shared<chunks::Store>();
+    if (!chunks::open_or_make(cache_path("chunks"), name, src, *store)) return;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const chunks::Chunk& c = store->chunks[i];
+        if (!c.tiers) continue;
+        PItem& it = items[i];
+        it.chunk = int(i); it.store = store;
+        const float d = glm::distance(view.eye, glm::clamp(view.eye, it.mesh.bmin, it.mesh.bmax));
+        it.tier = p_tier_at(c, -1, it.mesh.ssdm, it.mesh.bmin, it.mesh.bmax, d, view);
+        if (it.tier <= 0) continue;
+        it.up = std::make_shared<chunks::Arrays>();
+        if (!chunks::make_tier(src[i], it.tier, *it.up)) { it.up.reset(); it.tier = 0; }
+    }
+}
+std::vector<PItem> p_read(const Package* pk, std::string file, std::string path, glm::vec3 base, unsigned car_kinds, std::vector<CarBox> boxes, bool joins, float water_level, int octaves, bool glass, PView view) {
     std::vector<PItem> out;
     // (a sealed package's model is checked here, by the worker that reads it - not at start-up: place_package.h verify_file)
     if (std::string err; pk->sealed() && !place_package::verify_file(*pk, file, &err)) { log::warnf("[packages] %s: refused - %s", pk->id.c_str(), err.c_str()); return out; }
@@ -416,6 +471,7 @@ std::vector<PItem> p_read(const Package* pk, std::string file, std::string path,
         }
     // (what is drawn is placed by its part's transform - the package's frame in the chart the engine is in: "Places in any chart")
     p_make_lods(out);
+    p_make_tiers(*pk, file, out, view);
     p_car_boxes(boxes, out);
     return out;
 }
@@ -470,7 +526,8 @@ struct VulkanEngine::PackageStreamState {
     enum Stage { Out, Reading, Building, In };
     // mask: bit i = drawn at level i; bit 8 + j = drawn with detail j; bit 16 = the plots' one far model (a level's `merged`)
     struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; harbor_crane::Part rig = harbor_crane::Part::Fixed;
-                  int vessel=-1; bool hawser=false; };
+                  int vessel=-1; bool hawser=false;
+                  int chunk=-1, tier=0; bool coming=false; };      // (its block in the model's chunk file, the tier it has, another one under way: pkg_tiers_tick)
     // A ZONE of the sidecar: the groups of that set are drawn only within `show` of its box (out 15 % beyond).
     struct Zone { std::string set; glm::vec3 lo{0.0f}, hi{0.0f}; float show = 60.0f; bool on = false; };
     // DESIGNS ON PLOTS. A plot's copy of a part of its design: the design's buffers, its own matrix, colours and
@@ -485,6 +542,13 @@ struct VulkanEngine::PackageStreamState {
         uint64_t transition = 0;
         uint32_t first[kRoles] = {}, count[kRoles] = {};          // per role: its run in insts (kRooms: in room_insts)
     };
+    // THE BLOCKS' TIERS UNDER WAY: asked of the worker, read, and on the card but not shown yet (its ray-tracing structure is being built)
+    struct TierAsk { uint32_t slot, stream, part, epoch; int tier; float d; std::shared_ptr<chunks::Store> store; int chunk; chunks::Arrays a; bool ok = false; };
+    struct TierComing { uint32_t slot, stream, part, epoch; int tier; CastleMeshGpu g; };
+    std::future<std::vector<TierAsk>> tier_job;
+    std::vector<TierAsk> tier_ready;            // (the nearest last: taken from the back)
+    std::vector<TierComing> tier_coming;
+    size_t tier_swaps = 0;
     struct TargetPart {
         size_t index;
         int id;
@@ -513,7 +577,10 @@ struct VulkanEngine::PackageStreamState {
         struct GlassWait { size_t first; std::shared_ptr<void> second; const place_package::Material* mt = nullptr; };
         std::vector<GlassWait> glass_wait;      // (building: its glass parts, taken when the file is in; mt: its material row - `inside ..`)
         std::vector<const CastleMeshGpu*> glass;    // (in: its parts that are breakable glass - render/glass.cpp)
-        double t_asked = 0.0;
+        double t_asked = 0.0, t_in = -1e9;
+        std::shared_ptr<chunks::Store> store;       // (its blocks' file, when it has any)
+        bool reread = false; int rereads = 0;       // (a block of its file could not be read: given back and read again, twice at most)
+        uint32_t epoch = 0;                         // (counts its comings: a tier read for the one before is not for this one)
     };
     struct Car { glm::vec3 pos; float yaw; int kind; glm::vec3 paint; glm::vec3 lo, hi; bool on; uint32_t first, count; int paint_i;
                  bool cleared = false, in_space = false; };      // (cleared: a story scene keeps it out of the picture - scene_clear_set; in_space: it stands in the vehicles' space)
@@ -1132,6 +1199,7 @@ void VulkanEngine::pkg_stream_poll() {
     const auto t_poll = std::chrono::steady_clock::now();
     const uint32_t serial = globe::chart_serial();
     const glm::vec3 eye = player_.eye_position();
+    const float half_h = 0.5f * float(render_extent_.height), px_m = half_h * std::max(std::abs(current_frame_view_.proj[1][1]), 0.1f);      // (what the levels are picked by: part_lod.h)
     const float night = glm::clamp(env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg), 0.0f, 1.0f);
     auto now_s = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     using Stage = PackageStreamState::Stage;
@@ -1176,8 +1244,10 @@ void VulkanEngine::pkg_stream_poll() {
     // One upload budget for the entire frame. Start at the first package
     // deferred last frame. Do not rotate the sorted visibility list itself.
     const size_t first = n_active ? S.upload_start % n_active : 0;
-    double upload_ms=2.0;
-    bool deferred=false;
+    director::Director& dir = director::the();
+    const double turn_ms = dir.turns.turn(director::kPackages, 2.0);
+    double upload_ms=turn_ms;
+    float nearest_work=1e9f;                                 // (the nearest file that waits for its uploads)
     std::vector<std::pair<float, uint32_t>> want_fetch;      // (remote packages within reach whose folder is not here: by distance)
     for (size_t ai = 0; ai < n_active + S.was_active.size(); ++ai) {
         const bool home = ai < n_active;      // (a slot that left the set: as far as can be)
@@ -1187,6 +1257,7 @@ void VulkanEngine::pkg_stream_poll() {
         const bool reframed=P.serial!=serial;
         if (reframed) PackageStreamState::frame(P);       // (the chart changed: placed again)
         const glm::vec3 pe = P.to_home(eye);                        // (the eye in the package's own terms: home coordinates near it)
+        const glm::vec3 p_lead = P.to_home(eye + dir.lead) - pe;    // (and the way of the next seconds)
         if (P.side != PackageStreamState::kSideIn) {
             // ITS SIDECAR FIRST: asked for when the package is first within reach, applied when the worker is done
             // (a package of a remote whose folder is not complete here: FETCHED first - two at a time, the nearest first, below)
@@ -1275,7 +1346,7 @@ void VulkanEngine::pkg_stream_poll() {
                     if (M.kind != place_package::Stream::kFile)
                         T.job = std::async(std::launch::async, [priority, p = &pk, rooms = M.kind == place_package::Stream::kDesignRooms, base = P.base]() { jobs::Background bg(priority); return p_read_designs(p, rooms, glm::vec3(0.0f)); });      // (the plots' far model: from the package's base, as everything it draws)
                     else
-                    T.job = std::async(std::launch::async, [priority, p = &pk, file = M.file, path = T.path, base = P.base, kinds, boxes = std::move(boxes), joins = M.joins, wl = rt_.water_level, oct = std::clamp(rt_.terrain_raymarch_octaves, 4, 24), glass = near_file(si)]() { jobs::Background bg(priority); return p_read(p, file, path, base, kinds, boxes, joins, wl, oct, glass); });
+                    T.job = std::async(std::launch::async, [priority, p = &pk, file = M.file, path = T.path, base = P.base, kinds, boxes = std::move(boxes), joins = M.joins, wl = rt_.water_level, oct = std::clamp(rt_.terrain_raymarch_octaves, 4, 24), glass = near_file(si), view = PView{ glm::vec3(glm::inverse(P.X) * glm::vec4(eye, 1.0f)), px_m, half_h }]() { jobs::Background bg(priority); return p_read(p, file, path, base, kinds, boxes, joins, wl, oct, glass, view); });
                     T.stage = Stage::Reading;
                     if (P.log) log::infof("[place %s] reading %s (%.0f m)", pk.id.c_str(), M.name.c_str(), double(dist));
                 }
@@ -1290,6 +1361,7 @@ void VulkanEngine::pkg_stream_poll() {
                 }
                 return false;
             case Stage::Building: {
+                if (home && dist<nearest_work) { nearest_work=dist; S.upload_start=index; }      // (the nearest first, next frame)
                 if (dist > M.free_m) {
                     std::vector<CastleMeshGpu> g;
                     g.reserve(T.building.size());
@@ -1299,7 +1371,6 @@ void VulkanEngine::pkg_stream_poll() {
                     return false;
                 }
                 if (upload_ms<=0.) {
-                    if (!deferred && home) { S.upload_start=index; deferred=true; }
                     return false;
                 }
                 const FrameBudget fb(upload_ms);
@@ -1322,8 +1393,27 @@ void VulkanEngine::pkg_stream_poll() {
                         for (uint32_t i : it.mesh.idx) c.push_back(it.mesh.verts[i].p + P.base);      // (home coordinates: the bombs fall in home's chart)
                         blast_solids::add(0x100 + P.slot * 16 + int(si), c.data(), c.size()); T.blast = true;
                     }
-                    if (it.has_lods) stash_mesh_lods(reinterpret_cast<const Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size(), std::move(it.lods));
-                    auto& gpu=batch.emplace_back(make_mesh_part(it.mesh));
+                    const bool part_tier = it.up != nullptr;      // (a block that comes in at a coarser tier: chunk_store.h)
+                    game::LevelMesh tm;
+                    if (part_tier) {
+                        std::vector<game::LevelVertex> kv; std::vector<uint32_t> ki;
+                        kv.swap(it.mesh.verts); ki.swap(it.mesh.idx);
+                        tm = it.mesh;
+                        kv.swap(it.mesh.verts); ki.swap(it.mesh.idx);
+                        static_assert(sizeof(game::LevelVertex) == sizeof(Vertex));
+                        tm.verts.resize(it.up->verts.size());
+                        std::memcpy(tm.verts.data(), it.up->verts.data(), it.up->verts.size() * sizeof(Vertex));
+                        tm.idx = std::move(it.up->idx);
+                        stash_mesh_lods(reinterpret_cast<const Vertex*>(tm.verts.data()), tm.verts.size(), tm.idx.data(), tm.idx.size(), std::move(it.up->lods));
+                        it.up.reset();
+                    }
+                    if (it.has_lods && !part_tier) stash_mesh_lods(reinterpret_cast<const Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size(), std::move(it.lods));
+                    auto& gpu=batch.emplace_back(make_mesh_part(part_tier ? tm : it.mesh));
+                    if (it.chunk >= 0) {
+                        gpu.chunk_key = (uint64_t(P.slot + 1) << 40) ^ (uint64_t(si + 1) << 24) ^ uint64_t(it.chunk + 1);
+                        if (part_tier) gpu.lod_whole = uint32_t(it.mesh.idx.size());
+                        T.store = it.store;
+                    }
                     batch_compact.push_back(it.car < 0);
                     if (it.design < 0 && it.car < 0) PackageStreamState::place_part(gpu, P.X, P.X, it.mesh.bmin, it.mesh.bmax);      // (a design's and a car kind's parts are templates: their copies are placed)
                     uint32_t mask = 0;
@@ -1377,6 +1467,7 @@ void VulkanEngine::pkg_stream_poll() {
                         }
                     }
                     for (size_t z = 0; z < P.zones.size(); ++z) if (P.zones[z].set == it.set) T.building.back().zone = int(z);
+                    T.building.back().chunk = it.chunk; T.building.back().tier = it.tier;
                     T.building.back().lmin = it.mesh.bmin; T.building.back().lmax = it.mesh.bmax;
                     if (it.car < 0) T.tris += it.mesh.idx.size() / 3;
                     if (pk.id=="gallery" && M.name=="main") {
@@ -1411,11 +1502,11 @@ void VulkanEngine::pkg_stream_poll() {
                     if (gw.mt && gw.mt->inside >= 0.0f) glass_set_inside(gi, gw.mt->inside, gw.mt->inside_at);
                 }
                 T.glass_wait.clear();
-                T.stage = Stage::In;
+                T.stage = Stage::In; T.t_in = now_s(); ++T.epoch;
                 log::infof("[place %s] %s is in: %zu parts, %zu triangles, %.2f s after it was asked for (%.0f m)", pk.id.c_str(), M.name.c_str(), T.parts.size(), T.tris, now_s() - T.t_asked, double(dist));
                 return true; }
             case Stage::In:
-                if (dist > M.free_m) {
+                if (T.reread || (dist > M.free_m && (dist > 1e8f || director::may_leave(now_s() - T.t_in, dir.room.scale)))) {
                     for (const CastleMeshGpu* gp : T.glass) glass_forget_package(gp);      // (its breakable glass goes with it: render/glass.cpp)
                     T.glass.clear();
                     std::vector<CastleMeshGpu> g;
@@ -1423,7 +1514,7 @@ void VulkanEngine::pkg_stream_poll() {
                     for (auto& part : T.parts) g.push_back(std::move(part.g));
                     T.parts.clear(); T.direct.clear(); T.moorings.clear(); T.targets.clear();
                     if (!g.empty()) S.retired.emplace_back(12, std::move(g));
-                    T.stage = Stage::Out;
+                    T.stage = Stage::Out; T.store.reset(); T.reread = false;
                     if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
                     log::infof("[place %s] %s given back (%.0f m)", pk.id.c_str(), M.name.c_str(), double(dist));
                     return true;
@@ -1433,9 +1524,17 @@ void VulkanEngine::pkg_stream_poll() {
             return false;
         };
         bool changed = false;
+        // (what the farthest level is drawn from keeps its distance however short memory is: there is nothing behind it - the
+        //  place would drop off the skyline)
+        const auto skyline = [&](size_t si) {
+            if (pk.levels.empty()) return true;
+            for (const auto& r : pk.levels.back().draw) if (r.stream == int(si)) return true;
+            return false; };
         for (size_t si = 0; si < pk.streams.size(); ++si) {
             const place_package::Stream& M = pk.streams[si];
             float dist = M.box == 0 ? d : (home ? PackageStreamState::box_distance(P, M.box, pe) : 1e9f);
+            if (home && dist > 0.0f)      // (its files: by the way of the next seconds, and nearer by when memory is short; what is DRAWN goes by where the eye is)
+                dist = director::swept(p_lead, [&](float t) { return PackageStreamState::box_distance(P, M.box, pe + p_lead * t); }) / (skyline(si) ? 1.0f : dir.room.scale);
             if (M.below > 0.0f && home) dist = pkg_levels::read_distance(dist, pe.y - (P.base.y + pk.boxes[size_t(M.box)].top), M.below, M.read);      // (not read from the air: `below`)
             if (M.after >= 0 && (P.streams[size_t(M.after)].stage != Stage::In || P.no_detail || P.force > 0)) dist = 1e9f;
             const bool ch = step(si, dist);
@@ -1774,6 +1873,10 @@ void VulkanEngine::pkg_stream_poll() {
                 }
         }
     }
+    pkg_tiers_tick(upload_ms);
+    dir.turns.used(std::max(turn_ms-upload_ms, 0.0));
+    if (!S.tier_ready.empty()) nearest_work=std::min(nearest_work, S.tier_ready.back().d);      // (tiers read and waiting for the card are work too)
+    if (nearest_work<1e8f) dir.turns.want(director::kPackages, nearest_work); else dir.turns.idle(director::kPackages);
     if (S.lists_dirty || S.lists_serial != serial) pkg_lists_sync();      // (a sidecar came, or the chart changed outside globe_enter)
     // ON-DEMAND DOWNLOAD (engine/place_fetch.h, 2026-12-10): the nearest packages of a remote that are within reach and not
     // here, two at a time, on workers - the manifest and every file it names, checked; then the sidecar as any package's
@@ -2092,6 +2195,8 @@ void VulkanEngine::pkg_stream_destroy() {
     PackageStreamState& S = *pkgs_;
     place_fetch::cancel();      // (a fetch under way stops between two files; a request ends by its timeouts)
     if (S.arrival.valid()) S.arrival.wait();
+    if (S.tier_job.valid()) S.tier_job.wait();
+    { std::vector<CastleMeshGpu> g; for (auto& c : S.tier_coming) g.push_back(c.g); destroy_mesh_parts(g); S.tier_coming.clear(); }
     for (auto& P : S.pkgs) { if (P.side_job.valid()) P.side_job.wait(); if (P.rest_job.valid()) P.rest_job.wait(); }
     for (auto& P : S.pkgs)
         for (size_t si = 0; si < P.streams.size(); ++si) {
@@ -2107,6 +2212,125 @@ void VulkanEngine::pkg_stream_destroy() {
     for (auto& r : S.retired) destroy_mesh_parts(r.second);
     delete pkgs_;
     pkgs_ = nullptr;
+}
+
+// THE BLOCKS' TIERS (engine/chunk_store.h), once a frame: what is built is shown, what is read is put on the card within the
+// packages' share of the frame (`ms` is what is left of it), and now and then every block is asked which tier it should have.
+void VulkanEngine::pkg_tiers_tick(double& ms) {
+    PackageStreamState& S = *pkgs_;
+    using Stage = PackageStreamState::Stage;
+    CPU_SCOPE("+pkg-tiers");
+    const auto part_of = [&](uint32_t slot, uint32_t si, uint32_t j, uint32_t epoch) -> PackageStreamState::Part* {
+        if (slot >= S.pkgs.size() || si >= S.pkgs[slot].streams.size()) return nullptr;
+        auto& T = S.pkgs[slot].streams[si];
+        return T.stage == Stage::In && T.epoch == epoch && j < T.parts.size() ? &T.parts[j] : nullptr;
+    };
+    // on the card and its ray-tracing structure built: it takes the place of the one before it
+    if (!S.tier_coming.empty()) {
+        std::vector<CastleMeshGpu> old;
+        std::erase_if(S.tier_coming, [&](PackageStreamState::TierComing& c) {
+            if (partblas::pending(c.g) || gpu_async_as_pending(uint64_t(c.g.mesh.vertex_buffer)) || gpu_async_as_pending(uint64_t(c.g.mesh.index_buffer))) return false;
+            PackageStreamState::Part* p = part_of(c.slot, c.stream, c.part, c.epoch);
+            if (!p) { old.push_back(c.g); return true; }      // (the place went meanwhile)
+            old.push_back(p->g);
+            const chunks::Chunk& C = S.pkgs[c.slot].streams[c.stream].store->chunks[size_t(p->chunk)];
+            CastleMeshGpu n = p->g;                           // (where it is, its colours, its night: as they are now)
+            const CastleMeshGpu& g = c.g;
+            n.mesh = g.mesh; n.blas = g.blas; n.blas_buf = g.blas_buf; n.blas_alloc = g.blas_alloc; n.blas_addr = g.blas_addr; n.blas_id = g.blas_id;
+            n.blas_live = 0; n.blas_live_gen = 0;
+            std::copy(std::begin(g.lod_first), std::end(g.lod_first), n.lod_first); std::copy(std::begin(g.lod_count), std::end(g.lod_count), n.lod_count);
+            std::copy(std::begin(g.lod_error), std::end(g.lod_error), n.lod_error);
+            n.lod_levels = g.lod_levels; n.lod_whole = c.tier > 0 ? C.whole : 0u;
+            if (n.lod_shown >= -1) {      // (the level on the screen keeps its place in the chain: no fade from another)
+                const int in_chain = n.lod_shown + C.tier[p->tier].first + 1;
+                n.lod_shown = n.lod_from = std::clamp(in_chain - (C.tier[c.tier].first + 1), -1, n.lod_levels - 1);
+            }
+            p->g = n; p->tier = c.tier; p->coming = false;
+            ++S.tier_swaps;
+            return true;
+        });
+        if (!old.empty()) { S.retired.emplace_back(12, std::move(old)); ++hw_gen_; }
+    }
+    // read: onto the card
+    if (S.tier_job.valid() && S.tier_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) S.tier_ready = S.tier_job.get();
+    if (!S.tier_ready.empty() && ms > 0.0) {
+        const FrameBudget fb(ms);
+        std::optional<GpuAsyncBatch> batch;
+        std::vector<CastleMeshGpu> made;
+        for (int n = 0; n < 12 && !S.tier_ready.empty() && (n == 0 || !fb.spent()); ++n) {
+            PackageStreamState::TierAsk a = std::move(S.tier_ready.back());
+            S.tier_ready.pop_back();
+            PackageStreamState::Part* p = part_of(a.slot, a.stream, a.part, a.epoch);
+            if (!p) continue;
+            if (!a.ok) {      // (its file is gone or broken: the model is read again, which makes the file again - twice; then its blocks stay as they are)
+                auto& T = S.pkgs[a.slot].streams[a.stream];
+                p->coming = false;
+                if (T.rereads < 2) { if (!T.reread) { T.reread = true; ++T.rereads; log::warnf("[chunks] %s: a block could not be read - the model is read again", T.store ? T.store->path.c_str() : "?"); } }
+                else p->chunk = -1;
+                continue;
+            }
+            if (!batch) batch.emplace(device_, graphics_queue_, graphics_queue_family_);
+            CastleMeshGpu g = p->g;
+            g.blas = VK_NULL_HANDLE; g.blas_buf = VK_NULL_HANDLE; g.blas_alloc = nullptr; g.blas_addr = 0; g.blas_id = 0; g.blas_live = 0; g.blas_live_gen = 0;
+            const uint32_t base = uint32_t(a.a.idx.size());
+            a.a.idx.insert(a.a.idx.end(), a.a.lods.indices.begin(), a.a.lods.indices.end());
+            g.mesh = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_, a.a.verts.data(), uint32_t(a.a.verts.size()), a.a.idx.data(), uint32_t(a.a.idx.size()));
+            g.mesh.index_count = base;
+            g.lod_levels = a.a.lods.levels;
+            for (int k = 0; k < kMeshLods; ++k) { g.lod_first[k] = base + a.a.lods.first[k]; g.lod_count[k] = a.a.lods.count[k]; g.lod_error[k] = a.a.lods.error[k]; }
+            made.push_back(g);
+            S.tier_coming.push_back({ a.slot, a.stream, a.part, a.epoch, a.tier, {} });
+        }
+        if (!made.empty()) {
+            build_mesh_part_blas(made, true);
+            for (size_t k = 0; k < made.size(); ++k) S.tier_coming[S.tier_coming.size() - made.size() + k].g = made[k];
+        }
+        batch.reset();
+        ms = std::max(ms - fb.used_ms(), 0.0);
+    }
+    // asked: the blocks that should be finer first, the nearest first; then those that may be coarser
+    if (S.tier_job.valid() || !S.tier_ready.empty() || frame_number_ % 6 != 0) return;
+    const director::Director& dir = director::the();
+    PView view;
+    view.half_h = 0.5f * float(render_extent_.height); view.px_m = view.half_h * std::max(std::abs(current_frame_view_.proj[1][1]), 0.1f);
+    const glm::vec3 eye = player_.eye_position();
+    std::vector<PackageStreamState::TierAsk> finer, coarser;
+    size_t n_tier[chunks::kTiers] = {};
+    for (const uint32_t slot : S.active) {
+        auto& P = S.pkgs[slot];
+        for (size_t si = 0; si < P.streams.size(); ++si) {
+            auto& T = P.streams[si];
+            if (T.stage != Stage::In || !T.store) continue;
+            for (size_t j = 0; j < T.parts.size(); ++j) {
+                auto& p = T.parts[j];
+                if (p.chunk < 0) continue;
+                ++n_tier[p.tier];
+                if (p.coming) continue;
+                const float d = director::swept_box(eye, dir.lead, p.g.bmin, p.g.bmax) / dir.room.scale;
+                const int t = p_tier_at(T.store->chunks[size_t(p.chunk)], p.tier, p.g.ssdm, p.g.bmin, p.g.bmax, d, view);
+                if (t == p.tier) continue;
+                (t < p.tier ? finer : coarser).push_back({ slot, uint32_t(si), uint32_t(j), T.epoch, t, d, T.store, p.chunk, {}, false });
+            }
+        }
+    }
+    if (static const bool lg = std::getenv("VIBE_LOG_PLACES") != nullptr; lg && frame_number_ % 600 == 0)
+        log::infof("[chunks] blocks whole %zu, at a quarter %zu, at a sixteenth %zu; %zu changed so far", n_tier[0], n_tier[1], n_tier[2], S.tier_swaps);
+    if (finer.empty() && coarser.empty()) return;
+    const auto by_d = [](const auto& a, const auto& b) { return a.d < b.d; };
+    std::sort(finer.begin(), finer.end(), by_d);
+    std::sort(coarser.begin(), coarser.end(), by_d);
+    constexpr size_t kAtOnce = 32;
+    std::vector<PackageStreamState::TierAsk> ask;
+    for (auto& a : finer) if (ask.size() < kAtOnce) ask.push_back(std::move(a));
+    while (!coarser.empty() && ask.size() < kAtOnce) { ask.push_back(std::move(coarser.back())); coarser.pop_back(); }      // (the farthest first: the most to gain)
+    for (const auto& a : ask) if (auto* p = part_of(a.slot, a.stream, a.part, a.epoch)) p->coming = true;
+    std::reverse(ask.begin(), ask.end());
+    const bool urgent = !finer.empty() && finer.front().d < 60.0f;
+    S.tier_job = std::async(std::launch::async, [ask = std::move(ask), urgent]() mutable {
+        jobs::Background bg(urgent ? jobs::Background::Nearby : jobs::Background::Normal);
+        for (auto& a : ask) a.ok = a.store->read(a.chunk, a.tier, a.a);
+        return std::move(ask);
+    });
 }
 
 // THE PACKAGES AS THE NAVMESH SEES THEM (2026-12-10; people/nav_glue.cpp, src/nav): every package whose sidecar is in and

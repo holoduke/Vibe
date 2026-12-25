@@ -2556,6 +2556,7 @@ private:
         float    lod_error[8] = {};
         int      lod_levels = 0;
         bool     car_mini = false;    // a car's miniature (jeep.cpp show_car_miniatures): it moves, as the cars' parts do
+        uint64_t chunk_key = 0;       // a block of a streamed model whose geometry comes in tiers (engine/chunk_store.h): the block, whichever tier it holds now; 0: none
         uint32_t lod_whole = 0;       // a far version (mesh_lod.h far_version): the index count of the whole mesh its levels are of; 0: this one's
         // The level the camera's passes show and the one it is fading from (dithered cross-fade, mesh_part_cull.cpp):
         // -1 the mesh itself, -2 none yet; lod_since the frame the change began, lod_seen the last frame it was picked.
@@ -2899,6 +2900,7 @@ private:
     void      scene_clear_set(const std::vector<game::story::Clear>& clears);      // (package_stream.cpp) a story scene's `clear` lines, while it plays (engine/scene_clear.h); empty: none
     void      ar_parked(arhud::Scan& scan) const;
     void      pkg_stream_parts(std::vector<const CastleMeshGpu*>& out) const;
+    void      pkg_tiers_tick(double& ms);      // (its blocks between their tiers of detail: engine/chunk_store.h)
     std::future<std::vector<glm::vec3>> pkg_triangles_near(glm::vec3 lo, glm::vec3 hi) const;      // (package_stream.cpp: the streamed places' triangles that touch the box, read again from their files on a worker)
     void      pkg_stream_destroy();
     void      pkg_stream_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out, std::vector<glm::vec3>* in_rooms = nullptr) const;      // (in_rooms: the `roomlights .. day` lamps at night - lamps in rooms, a lantern's light kept low)

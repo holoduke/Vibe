@@ -10,6 +10,7 @@
 // SPOM, corner softening, shell extrusion).
 
 #include "engine/vk_engine.h"
+#include "engine/stream_director.h"
 #include "engine/car_plate.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -24,6 +25,7 @@
 #include "engine/jobs.h"
 #include "engine/vk_engine/river_stream.h"
 #include <unordered_map>
+#include <unordered_set>
 #include <algorithm>
 #include <cmath>
 #include "engine/log.h"
@@ -389,7 +391,8 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
         partblas::tick(pc);
     }
     // (VIBE_LOG_TLAS: where each source's parts end in the list, for the line "mesh parts' geometry by source")
-    static const bool src_log = std::getenv("VIBE_LOG_TLAS") != nullptr;
+    static const int geom_at = [] { const char* e = std::getenv("VIBE_LOG_GEOM"); return e ? std::max(std::atoi(e), 1) : 0; }();      // VIBE_LOG_GEOM=<n>: every n frames, how much of the geometry on the card is finer than the picture asks for
+    static const bool src_log = std::getenv("VIBE_LOG_TLAS") != nullptr || geom_at > 0;
     struct SrcEnd { const char* name; size_t end; };
     static std::vector<SrcEnd> src_ends;
     src_ends.clear();
@@ -471,6 +474,42 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
             G.bmin = glm::min(G.bmin, g.bmin); G.bmax = glm::max(G.bmax, g.bmax);
             G.keep = G.keep || g.emissive.a > 0.0f;
         }
+    }
+    // THE GEOMETRY'S ACCOUNT: of each source, the bytes held (corners, index lists, ray-tracing structures) and the bytes
+    // its parts would take if each held only the level it is drawn at and the coarser ones; and how much sits in big
+    // parts (over 40 m and 5000 triangles) that are drawn whole for their nearest corner only.
+    if (geom_at > 0 && frame_number_ % uint64_t(geom_at) == 0) {
+        struct Hold { double held = 0, need = 0, big = 0; };
+        const glm::vec3 eye = current_frame_view_.eye_pos;
+        const float px_m = 0.5f * float(render_extent_.height) * std::abs(current_frame_view_.proj[1][1]);
+        size_t at = 0; double all_h = 0, all_n = 0, all_b = 0;
+        std::unordered_set<VkBuffer> done;
+        for (const SrcEnd& e : src_ends) {
+            std::unordered_map<VkBuffer, Hold> of;
+            for (size_t i = at; i < e.end; ++i) {
+                const CastleMeshGpu& g = *mesh_parts_now_[i];
+                if (!g.mesh.vertex_buffer || done.count(g.mesh.vertex_buffer)) continue;
+                const int lod = part_lod_pick(g, eye, px_m, 0.5f * float(render_extent_.height));
+                const double cap = double(mesh_index_capacity(g.mesh)), vb = double(g.mesh.vertex_count) * sizeof(Vertex);
+                // (a structure exchanged for its compacted copy: its own record names a buffer that is gone - 45 bytes a triangle, about)
+                const bool swapped = g.blas_id && partblas::lookup(g.blas_id, g.blas_addr) != g.blas_addr;
+                VmaAllocationInfo ai{}; if (g.blas_alloc && !swapped) vmaGetAllocationInfo(allocator_, g.blas_alloc, &ai);
+                const double rt = !g.blas ? 0.0 : swapped ? double(g.mesh.index_count / 3) * 45.0 : double(ai.size), held = vb + cap * 4.0 + rt;
+                double need = held;
+                if (lod >= 0 && g.mesh.index_count) {
+                    const double share = double(g.lod_count[lod]) / double(g.mesh.index_count);
+                    need = std::min(vb, vb * share * 1.4) + (cap - double(g.lod_first[lod])) * 4.0 + rt * share;
+                }
+                Hold& h = of[g.mesh.vertex_buffer];
+                h.held = held; h.need = std::max(h.need, need);
+                if (lod < 0 && glm::length(g.bmax - g.bmin) > 40.0f && g.mesh.index_count > 15000) h.big = held;
+            }
+            double h = 0, n = 0, b = 0;
+            for (const auto& [vk, x] : of) { h += x.held; n += x.need; b += x.big; done.insert(vk); }
+            if (h > 1e6) log::infof("[geom] %-16s %7.1f MB held, %7.1f MB needed at this distance; %6.1f MB in big parts drawn whole (%zu meshes)", e.name, h / 1048576.0, n / 1048576.0, b / 1048576.0, of.size());
+            all_h += h; all_n += n; all_b += b; at = e.end;
+        }
+        log::infof("[geom] ALL              %7.1f MB held, %7.1f MB needed; %6.1f MB in big parts drawn whole", all_h / 1048576.0, all_n / 1048576.0, all_b / 1048576.0);
     }
     // (VIBE_LOG_TLAS=1: how many parts each kind gives - the ray-tracing structure takes them by priority: rt.cpp)
     if (static const bool lg = std::getenv("VIBE_LOG_TLAS") != nullptr; lg) {
@@ -966,7 +1005,7 @@ void VulkanEngine::PlaceStreamState::tick(VulkanEngine& E) {
     //  "tlas" frames - the first mesh_parts_now of a frame is in the TLAS build. The first part always goes.
     //  VIBE_PLACE_NO_TIME_BUDGET=1: triangles only, as before)
     static const bool no_time = std::getenv("VIBE_PLACE_NO_TIME_BUDGET") != nullptr;
-    const FrameBudget fb(starting ? kFrameMs*.5 : kFrameMs);
+    director::Director& dir = director::the();
     bool loaded_one = false;
     // Keep place indices stable. Rank pending work by nearest point on the
     // actual bounds, including after a spawn override or teleport.
@@ -974,13 +1013,17 @@ void VulkanEngine::PlaceStreamState::tick(VulkanEngine& E) {
     size_t pending = 0;
     for (Place& P : S.places) {
         if (P.parts.empty()) continue;
-        const float d = home ? glm::distance(eye, glm::clamp(eye, P.bmin, P.bmax)) : 1e9f;
+        const float d = home ? director::swept_box(eye, dir.lead, P.bmin, P.bmax) / dir.room.scale : 1e9f;      // (to the way of the next seconds; farther when memory is short)
         if (P.stage == Out && d >= S.r_in) continue;
         if (P.stage == In && d <= S.r_out) continue;
         if (P.stage == Preparing || P.stage == Building) ++pending;
         S.order.emplace_back(d,&P);
     }
     std::sort(S.order.begin(),S.order.end(),[](auto a,auto b){ return a.first < b.first; });
+    dir.turns.idle(director::kPlaces);
+    double turn_ms = 0.0;
+    for (const auto& [d, P] : S.order) if (P->stage == Building) { dir.turns.want(director::kPlaces, d); turn_ms = dir.turns.turn(director::kPlaces, starting ? kFrameMs*.5 : kFrameMs); break; }
+    const FrameBudget fb(turn_ms);
     for (auto [d,place] : S.order) {
         Place& P = *place;
         switch (P.stage) {
@@ -1003,6 +1046,7 @@ void VulkanEngine::PlaceStreamState::tick(VulkanEngine& E) {
             break;
         case Building: {
             if (d > S.r_out) { give_back(E, P); break; }
+            if (turn_ms <= 0.0) break;      // (another streamer's frame)
             CPU_SCOPE("+place-load");
             bool any = false;
             GpuAsyncBatch upload_batch(E.device_, E.graphics_queue_, E.graphics_queue_family_);      // (mesh.h: this frame's parts in one submit - 2026-12-08)
@@ -1015,18 +1059,19 @@ void VulkanEngine::PlaceStreamState::tick(VulkanEngine& E) {
             if (any) ++E.hw_gen_;
             if (P.next >= P.parts.size()) {
                 P.lods.clear(); P.lods.shrink_to_fit();
-                P.stage = In;
+                P.stage = In; P.t_in = ps_now();
                 log::infof("[places] %s is in: %zu parts, %zu triangles, %.0f ms after it was asked for (%.0f m off)", P.id.c_str(), P.parts.size(), P.tris, (ps_now() - P.t_ask) * 1000.0, double(d));
             }
             break; }
         case In:
-            if (d > S.r_out) {
+            if (d > S.r_out && (d > 1e8f || director::may_leave(ps_now() - P.t_in, dir.room.scale))) {
                 give_back(E, P);
                 log::infof("[places] %s given back (%.0f m off): its far version stands", P.id.c_str(), double(d));
             }
             break;
         }
     }
+    if (loaded_one) dir.turns.used(fb.used_ms());
     if (S.log && E.frame_number_ % 600 == 0) {
         size_t in = 0, tris = 0;
         for (const Place& P : S.places) if (P.stage == In) { ++in; tris += P.tris; }

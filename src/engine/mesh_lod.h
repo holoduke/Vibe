@@ -79,6 +79,10 @@ int pick_mesh_lod(const float* err, const uint32_t* count, int levels, uint32_t 
 bool far_version(const Vertex* verts, size_t vertex_count, size_t index_count, const MeshLods& whole, float max_err,
                  std::vector<Vertex>& out_verts, std::vector<uint32_t>& out_idx, MeshLods& out_lods);
 
+// The same from level `base` of the chain on.
+bool tail_version(const Vertex* verts, size_t vertex_count, size_t index_count, const MeshLods& whole, int base,
+                  std::vector<Vertex>& out_verts, std::vector<uint32_t>& out_idx, MeshLods& out_lods);
+
 // A MINIATURE (2026-12-25): a thing made of many parts as one plain mesh of at most about `target_tris` triangles, for a
 // thing a few dozen pixels large. Flat-shaded, three vertices a triangle. Empty when there is nothing to make it of.
 void miniature_mesh(const std::vector<Vertex>& verts, const std::vector<uint32_t>& idx, size_t target_tris,

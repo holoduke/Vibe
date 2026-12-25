@@ -24,6 +24,7 @@
 //   engine/mesh.cpp        — cube/cylinder/glTF mesh data → vertex/index VkBuffer
 //
 #include "engine/vk_engine/state/part_blas.h"
+#include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "game/showcase_camera.h"
 #include "engine/vk_engine/settings_types.h"
@@ -781,11 +782,37 @@ void VulkanEngine::run() {
         const float hz_frame_ms = frame_dt * 1000.0f;
         startup::FrameBudget publication;
         publication.begin(hz_frame_ms, frame_number_);
+        // ONE DIRECTOR FOR ALL STREAMERS (engine/stream_director.h): where the camera will be, and this frame's time.
+        // VIBE_NO_DIRECTOR=1: no looking ahead and no shared budget (to compare).
+        static const bool no_director = std::getenv("VIBE_NO_DIRECTOR") != nullptr;
+        director::Director& dir = director::the();
+        {
+            static uint32_t chart = globe::chart_serial();
+            dir.motion.update(player_.eye_position(), frame_dt, chart != globe::chart_serial());
+            chart = globe::chart_serial();
+            dir.lead = no_director ? glm::vec3(0.0f) : dir.motion.lead();
+            dir.turns.begin(double(hz_frame_ms), frame_number_ < 90);
+            dir.turns.off = no_director;
+        }
+        const auto serve = [&](director::Client c, auto&& work) {
+            const double ms = dir.turns.turn(c, 1.3);
+            const auto t0 = std::chrono::steady_clock::now();
+            const unsigned limit = publication.limit;
+            const int micros = publication.micros;
+            if (ms <= 0.0) publication.limit = 0;      // (not this frame: what is not an upload goes on)
+            else if (!no_director) publication.micros = std::min(micros, int(std::chrono::duration<double, std::micro>(t0 - publication.start).count() + ms * 1000.0));
+            const bool busy = work(publication);
+            publication.limit = limit; publication.micros = micros;
+            dir.turns.used(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            if (busy) dir.turns.want(c, c == director::kPeople ? 5.0f : 60.0f); else dir.turns.idle(c);      // (people: the close-up of somebody in view)
+            return busy;
+        };
         // Alternate first choice so slow frames cannot starve either queue.
         const bool cars_first = (frame_number_ & 1u) != 0;
-        bool fleet_busy = cars_first && stream_vehicle_parts(publication);
-        const bool cast_busy = stream_people(publication);
-        if (!cars_first) fleet_busy = stream_vehicle_parts(publication);
+        const auto cars = [&](startup::FrameBudget& b) { return stream_vehicle_parts(b); };
+        bool fleet_busy = cars_first && serve(director::kCars, cars);
+        const bool cast_busy = serve(director::kPeople, [&](startup::FrameBudget& b) { return stream_people(b); });
+        if (!cars_first) fleet_busy = serve(director::kCars, cars);
         if (static FILE* fms = std::getenv("VIBE_LOG_FRAME_MS") ? std::fopen(std::getenv("VIBE_LOG_FRAME_MS"), "w") : nullptr; fms)      // VIBE_LOG_FRAME_MS=<file>: every frame's number, wall time (ms) and the eye's height, a line each (a frame-time trace; use it with VIBE_TEST_REALTIME)
             std::fprintf(fms, "%llu %.3f %.1f\n", static_cast<unsigned long long>(frame_number_), double(hz_frame_ms), double(current_frame_view_.eye_pos.y)), std::fflush(fms);
         // (a hitch is a frame much longer than the ones around it - not every frame of a scene

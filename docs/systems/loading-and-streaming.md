@@ -255,6 +255,30 @@ whole at start and kept, and is not any more:
 - **Sounds** kept decoded are 16 bits a sample (`audio.cpp`); **the map's pictures** and **the bodies' ray-traced copies** are not kept
   beside the card's (of the bodies 28 bytes a vertex stay, for those on the ground: `RtBodyPoint`).
 
+### One director for all streamers, and models in tiers of detail (2026-12-25)
+Every streamer had its own distances, its own share of the frame and no eye for the others. What they share is now decided once,
+in `engine/stream_director.h` (no Vulkan; tests `[director]`); a streamer still knows best what its things look like near and far.
+- **Where the camera will be** (`Motion`): the evened speed, 5 s ahead, at most 900 m; nothing under 9 m/s. Places and packages
+  measure to the way of those seconds (`swept_box`, `swept`), what is DRAWN still goes by where the eye is. A move of over 120 m in
+  one frame is a jump and has no way ahead. (By the speed it was wrong: a short frame after a long one shows twice the speed, the
+  way ahead was lost for a moment and the castle's grounds were loaded five times in three seconds.) What came in stays 8 s.
+- **Whose turn it is** (`Turns`): one budget a frame for places, packages, roadside, cars and people: 3.5 ms, 2.5 after a frame over
+  16.7 ms, 1.5 after one over 23. The most urgent piece first; nobody with work waits more than 6 frames.
+- **Is there room** (`Room`): textures give way first. When less than 700 MB would be left for them the distances of places,
+  packages and tiers shrink by a tenth a second, to 45 % at least; they grow back slowly once there is over 1100 MB.
+  `VIBE_VRAM_LIMIT=<MB>` tries a small card out on a big one.
+- **Models in tiers** (`engine/chunk_store.h`, tests `[chunks]`; `package_stream.cpp` `p_make_tiers`, `pkg_tiers_tick`): a place's
+  model is cut into room-sized blocks, and a block is on the card whole, from its quarter level on, or from its sixteenth on, by the
+  level that is drawn of it. The arrays come from one compressed file per model, `cache/chunks/<package>_<file>_<sum>.chunks`, made
+  by the worker that first reads the model; nothing is kept in RAM. A finer tier is asked for at 0.7 of the distance it is first
+  drawn at, given up only when it is not needed at half the distance either. The new one takes over when its ray-tracing
+  structure is built, so there is no frame without the block or its shadow. Left whole: glass, cloth, lit parts, plots' designs,
+  parked cars, the shooting range. A far group's card is known by `CastleMeshGpu::chunk_key`, not by the buffer, and stands
+  through a change of tier.
+- **Not in tiers yet:** the level's own meshes, the roadside, the aircraft, the plots' houses.
+- Switches: `VIBE_NO_DIRECTOR=1`, `VIBE_NO_CHUNK_TIERS=1`; `VIBE_LOG_PLACES=1` counts the blocks in each tier;
+  `VIBE_LOG_GEOM=<n>` says every n frames, by source, how much geometry is held and how much this distance needs.
+
 ### The optimisation round: what the reference game does and what we do
 Read from the reference game's shaders (`dev/cd-shaders` notes). Already here before this round: depth pre-pass, the
 occlusion pyramid, GPU culling with indirect draws, the light grid, dynamic resolution, shadow maps drawn in turns, a
