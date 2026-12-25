@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1391 hooks.
+1394 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -200,6 +200,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_JOBS_NORMAL_PRIORITY` | `engine/jobs.cpp` | VIBE_JOBS_NORMAL_PRIORITY=1: the frame's job workers at normal priority, as before 2026-12-10 (to compare) | Loading and hiccups while moving, 2026-12-10 (agent "hitch") |
 | `VIBE_JOBS_OLD_WAIT` | `engine/jobs.cpp` | VIBE_JOBS_OLD_WAIT=1: a thread that waits for its frame jobs yields after 64 turns, as before 2026-12-10 (to compare) | Loading and hiccups while moving, 2026-12-10 (agent "hitch") |
 | `VIBE_JOIN_SHOTS` | `engine/vk_engine/places/join_shots.cpp` | VIBE_JOIN_SHOTS=<light>[:<prefix>[:<only>[:<views>]]]: the road joins' pictures and numbers (the top of join_shots.cpp; tools/dev/joins.sh) | Road joins, fifth look: measured (2026-12-04) |
+| `VIBE_KIT_RGBA8` | (not committed yet) `engine/vk_engine/terrain/kit_atlas.cpp` |  | People and effects stream too (2026-12-24) |
 | `VIBE_LAMPS_OLD` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/fx.cpp` | the nearest few lamps lit it). VIBE_LAMPS_OLD=1: as it was (8 from 220 m), to compare. | Reorganising for maintainability: the survey and the plan (2026-12-04) |
 | `VIBE_LAMP_DN` | `engine/vk_engine/render/lamp_denoise.cpp` | VIBE_LAMP_DN=0: the lamps' shadow filter off (the lighting as before) | The lamps' shadow filter (2026-12-10): one shadow ray a lamp, smoothed as a share |
 | `VIBE_LANDMARK_AT` | `engine/vk_engine/places/landmarks.cpp` |  | World sound and live engines (2026-11-30) |
@@ -370,6 +371,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_QUARRY` | `engine/vk_engine/places/quarry.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_LOG_RACE` | `engine/vk_engine/places/race_game.cpp` | VIBE_LOG_RACE=1: the mini game's phases, every lap, a car put back, the crew's steps, the results | Northbank Cup |
 | `VIBE_LOG_RAG_FLY` | `engine/vk_engine/people/ragdoll.cpp`, `engine/vk_engine/npc_world.cpp` |  | Vehicle impacts on pedestrians |
+| `VIBE_LOG_RAM_OWNERS` | (not committed yet) `engine/big_alloc_log.cpp` |  | `src/engine/vk_engine/` by topic |
 | `VIBE_LOG_RECOIL` | `engine/vk_engine/player/combat.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
 | `VIBE_LOG_REGIONS` | `engine/vk_engine/terrain/regions.cpp` |  | 5. Authoring |
 | `VIBE_LOG_RIVER` | `engine/vk_engine/water/river_stream.cpp`, `engine/vk_engine/water/water_fx.cpp` |  | The lane's dry-stone wall and the river's plants (2026-11-25, late) |
@@ -1362,6 +1364,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TOW_LEFT` | `engine/vk_engine/places/tow_yard.cpp` | VIBE_TOW_LEFT=<s>: a players' car left in a lane is towed after that long (default 120 s; tests) |  |
 | `VIBE_TP_SYNC_BOUNDS` | `engine/vk_engine/terrain/terrain_patches.cpp` | VIBE_TP_SYNC_BOUNDS=1: every box sampled on the frame thread when first looked at (the old way, to compare) | Video memory and RAM, and loading stalls (2026-12-05) |
 | `VIBE_TRACE_CAR` | `npc/commute.cpp`, `engine/vk_engine/jeep.cpp` |  | The airfield's mouth, second round: a deadlock at the turn, the bus stops, the left-turn pocket measured and left out; cars in the spotters' gravel (2026-12-07, agent "pocket") |
+| `VIBE_TREE_NORMAL_FULL` | (not committed yet) `engine/vk_engine/places/world_textures.cpp` | shaders ask for this atlas' first mip by its width (tree_atlas.glsl tree_first_mip). VIBE_TREE_NORMAL_FULL=1: whole. | People and effects stream too (2026-12-24) |
 | `VIBE_TUFTS_CPU` | `engine/vk_engine/nature/veg_zones.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TUFT_SYNC_UPLOAD` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_TUFT_SYNC_UPLOAD=1: the blocking upload, as before (to compare). | Video memory and RAM, and loading stalls (2026-12-05) |
 | `VIBE_TYRES_OLD` | `engine/vk_engine/places/tyre_walls.cpp` | VIBE_TYRES_OLD=1: the race track's tyre walls as the old solid pieces (no loose tyres) | Step Q: the dirt race track - what stands is a package, what breaks is a list, its ground ships as tiles (2026-12-13, agent "pkg2") |

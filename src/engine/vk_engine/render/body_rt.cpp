@@ -42,6 +42,11 @@ constexpr int kRtBodiesOut = 10;    // how many of the nearest; in a crowd under
                                     // the club not casting shadows" - ten of forty dancers did)
 }
 
+std::vector<RtBodyPoint>& rt_body_points() {
+    static std::vector<RtBodyPoint> points;
+    return points;
+}
+
 std::vector<RtBodyKind>& rt_body_kinds() {
     static std::vector<RtBodyKind> kinds;
     return kinds;

@@ -180,7 +180,7 @@ void VulkanEngine::init_world() {
         // mesh. If we captured baseline after the load, delta would
         // always be 0 for the loaded slice and raymarch would still
         // show the procedural surface.
-        terrain_baseline_heights_ = hm.heights;
+        std::vector<float> terrain_baseline = hm.heights;
         // If the user has saved a sculpt-edited heightmap (via the
         // Terrain → Save heightmap button), load it now and overwrite
         // the procedurally-generated one. Validates dim+cell match
@@ -314,7 +314,7 @@ void VulkanEngine::init_world() {
                 return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? hm.sample_world(x, z) : world_ground_height_natural(x, z, rt_.water_level, 9);
             }, [wl = rt_.water_level](float x, float z) { return wl + water_level_off(x, z); });      // (it ends at the river's level where it meets it: the river falls - water_fx.cpp)
             const wc::Course& st = wc::stream(rt_.water_level);
-            const bool base_ok = terrain_baseline_heights_.size() == hm.heights.size();
+            const bool base_ok = terrain_baseline.size() == hm.heights.size();
             // VIBE_LOG_CUT=x0,z0,x1,z1: the ground along that line every 2 m - before the stream's
             // carve, after it, and the stream there (distance, surface) - to find which term of the
             // ground makes a step (the 2026-11-27 wall in the mountain north of the stream).
@@ -353,7 +353,7 @@ void VulkanEngine::init_world() {
                 jobs::parallel_for(int(tiles.size()),1,[&](int first,int end) {
                     for (int t=first; t<end; ++t) {
                         auto path = cache_path("startup/channel-v2-")+std::to_string(t)+".bin";
-                        reused += tiles[t].apply(key,path,DW,hm.heights,base_ok ? &terrain_baseline_heights_ : nullptr,
+                        reused += tiles[t].apply(key,path,DW,hm.heights,base_ok ? &terrain_baseline : nullptr,
                             [&](int x,int z,float h) {
                                 const auto p=point(x,z);
                                 return overlaps(p,p) ? wc::carve(st,h,p) : h;
@@ -449,7 +449,7 @@ void VulkanEngine::init_world() {
         // has the terrace inside the road.)
         {
             const int Wv = hm.width();
-            const bool base_ok = terrain_baseline_heights_.size() == hm.heights.size();
+            const bool base_ok = terrain_baseline.size() == hm.heights.size();
             size_t cut = 0;
             const places::Registry& PL = places::home();
             const uint32_t af_tag = PL.tag("airfield");
@@ -462,14 +462,14 @@ void VulkanEngine::init_world() {
                     // (the airfield's ground shapes: assets/world/home.places, tag `airfield` - engine/world_places.h)
                     const float nh = PL.ground(hm.heights[k], wx, wz, 0u, af_tag);
                     if (nh != hm.heights[k]) { hm.heights[k] = nh; ++cut; }
-                    if (base_ok) terrain_baseline_heights_[k] = PL.ground(terrain_baseline_heights_[k], wx, wz, 0u, af_tag);
+                    if (base_ok) terrain_baseline[k] = PL.ground(terrain_baseline[k], wx, wz, 0u, af_tag);
                 }
             log::infof("[airfield] its terrace cut into %zu cells of the home tile", cut);
         } WTM();
         // The sandstone quarry (engine/quarry.h): its pit, benches, ramp and yard, the same way.
         {
             const int Wv = hm.width();
-            const bool base_ok = terrain_baseline_heights_.size() == hm.heights.size();
+            const bool base_ok = terrain_baseline.size() == hm.heights.size();
             size_t cut = 0;
             const uint32_t qr_tag = places::home().tag("quarry");
             const int x0 = std::max(0, int((quarry::kBox[0] - hm.origin_x) / hm.cell)), x1 = std::min(Wv - 1, int((quarry::kBox[2] - hm.origin_x) / hm.cell) + 1);
@@ -481,7 +481,7 @@ void VulkanEngine::init_world() {
                     // (the quarry's ground: assets/world/home.places, tag `quarry` - a `ground feature`)
                     const float nh = places::home().ground(hm.heights[k], wx, wz, 0u, qr_tag);
                     if (nh != hm.heights[k]) { hm.heights[k] = nh; ++cut; }
-                    if (base_ok) terrain_baseline_heights_[k] = places::home().ground(terrain_baseline_heights_[k], wx, wz, 0u, qr_tag);
+                    if (base_ok) terrain_baseline[k] = places::home().ground(terrain_baseline[k], wx, wz, 0u, qr_tag);
                 }
             log::infof("[quarry] its pit and yard cut into %zu cells of the home tile (%.2f m a cell)", cut, double(hm.cell));
         } WTM();
@@ -498,7 +498,7 @@ void VulkanEngine::init_world() {
         {
             const int Wv = hm.width();
             size_t cut = 0;
-            const bool base_ok = terrain_baseline_heights_.size() == hm.heights.size();
+            const bool base_ok = terrain_baseline.size() == hm.heights.size();
             for (int li = 0; li < highway::line_count(); ++li) {
                 const std::vector<glm::vec3>& P = highway::line_points(li);
                 // (a cut track's banks reach as far as the field: cut_track.h carve)
@@ -518,7 +518,7 @@ void VulkanEngine::init_world() {
                             const float wx = hm.origin_x + float(x) * hm.cell, wz = hm.origin_z + float(z) * hm.cell;
                             const float nh = highway::ground(hm.heights[k], wx, wz);
                             if (nh != hm.heights[k]) { hm.heights[k] = nh; ++c; }
-                            if (base_ok) terrain_baseline_heights_[k] = highway::ground(terrain_baseline_heights_[k], wx, wz);
+                            if (base_ok) terrain_baseline[k] = highway::ground(terrain_baseline[k], wx, wz);
                         }
                     cut_n += c;
                 });
@@ -786,6 +786,9 @@ void VulkanEngine::init_world() {
         terrain_data_.origin_x = hm.origin_x;
         terrain_data_.origin_z = hm.origin_z;
         terrain_data_.heights = hm.heights;
+        terrain_base_.take(terrain_baseline, terrain_data_.heights, terrain_data_.dim + 1);      // (only where they differ)
+        std::vector<float>().swap(terrain_baseline);
+        log::infof("[terrain] the baseline kept where it differs: %.1f MB", double(terrain_base_.bytes()) / 1048576.0);
         // Final sculpted heights are immutable through the end of init_world.
         collision_samples = startup::preparation->submit(-1,32,[this] {
             const int W = terrain_data_.dim+1, physics_samples = W-W%2;

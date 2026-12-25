@@ -288,6 +288,7 @@ void VulkanEngine::apply_terrain_brush(float dt) {
         return v - 0.4375f;   // re-centre on 0
     };
 
+    terrain_base_.before_edit(terrain_data_.heights, ix0, iz0, ix1, iz1);
     for (int iz = iz0; iz <= iz1; ++iz) {
         for (int ix = ix0; ix <= ix1; ++ix) {
             float dx = (static_cast<float>(ix) - cx) * w;
@@ -613,6 +614,10 @@ void VulkanEngine::add_plateau_noise(float amplitude_m, float frequency) {
 
     const int W = terrain_data_.dim + 1;
     const int H = terrain_data_.dim + 1;
+    const auto cell = [&](float v, float origin) { return std::clamp(int(std::floor((v - origin) / terrain_data_.cell)), 0, W - 1); };
+    const glm::vec2 reach = plat_ext + plat_blend;
+    terrain_base_.before_edit(terrain_data_.heights, cell(plat_centre.x - reach.x, terrain_data_.origin_x), cell(plat_centre.y - reach.y, terrain_data_.origin_z),
+                              cell(plat_centre.x + reach.x, terrain_data_.origin_x) + 1, cell(plat_centre.y + reach.y, terrain_data_.origin_z) + 1);
     for (int iz = 0; iz < H; ++iz) {
         float wz = terrain_data_.origin_z + iz * terrain_data_.cell;
         for (int ix = 0; ix < W; ++ix) {
@@ -647,7 +652,7 @@ void VulkanEngine::add_plateau_noise(float amplitude_m, float frequency) {
 void VulkanEngine::add_fbm_erosion_to_sculpted(float amplitude_factor,
                                                  float frequency) {
     if (terrain_data_.heights.empty()) return;
-    if (terrain_baseline_heights_.size() != terrain_data_.heights.size()) return;
+    if (!terrain_base_.fits(terrain_data_.heights)) return;
 
     auto fbm5 = [](glm::vec2 p) {
         // 5-octave value-noise FBM via the shared fbm_noise2 helper.
@@ -663,7 +668,7 @@ void VulkanEngine::add_fbm_erosion_to_sculpted(float amplitude_factor,
 
     const int W = terrain_data_.dim + 1;
     const int H = terrain_data_.dim + 1;
-    int touched = 0;
+    int touched = 0;      // (only cells that differ from the baseline are touched: their tiles are kept already)
     for (int iz = 0; iz < H; ++iz) {
         float wz = terrain_data_.origin_z + iz * terrain_data_.cell;
         for (int ix = 0; ix < W; ++ix) {
@@ -671,7 +676,7 @@ void VulkanEngine::add_fbm_erosion_to_sculpted(float amplitude_factor,
                                static_cast<size_t>(W) +
                                static_cast<size_t>(ix);
             float delta = terrain_data_.heights[idx] -
-                          terrain_baseline_heights_[idx];
+                          terrain_base_.at(idx, terrain_data_.heights[idx]);
             // Only erode cells the user actually raised — preserve
             // procedural terrain + lowered areas as-is.
             if (delta <= 0.25f) continue;

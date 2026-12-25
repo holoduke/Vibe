@@ -14,12 +14,24 @@
 // roughness, g metal). Missing: a grey 4 x 4 picture - the binding must be valid.
 // The sports centre adds another colour/normal pair to this binding when present.
 // The old cabin's printed sheet is a third pair (layers 4 and 5; tools/shed/sheet.py, shaders/cabin_finish.glsl -84).
-// Each 2048 x 1024 pair with its mip chain takes 21.3 MiB.
+// Each pair with its mip chain takes 21.3 MiB as RGBA8. BLOCK-COMPRESSED since 2026-12-24 (a quarter of that): the first start
+// with these pictures draws them as RGBA8 and packs them (BC7, every level) on a worker into cache/kit_atlas.bc7; later
+// starts read that file and decode no picture. VIBE_KIT_RGBA8=1: as before.
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_initializers.h"
 #include "engine/log.h"
+#include "engine/cache_dir.h"
+#include "engine/jobs.h"
 #include "engine/resource.h"
+#include "engine/tex_cache.h"
+#include "engine/tex_format.h"
+#include "engine/tex_pack.h"
+#include <algorithm>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
 #include <vector>
 
 extern "C" {
@@ -48,15 +60,67 @@ std::vector<uint8_t> half(const std::vector<uint8_t>& s, uint32_t w, uint32_t h)
             }
     return d;
 }
+
+// ---- the packed copy
+const std::string& packed_path() { static const std::string p = cache_path("kit_atlas.bc7"); return p; }
+constexpr double kPackedMinDb = 28.0;      // (a channel below this: all stay RGBA8. The worst, 30 dB, is the sports ground's own grain in its normals - 1.8 degrees; the colours are 38 and up)
+struct PackedHead { char magic[4]; uint32_t w, h, layers, levels, bc7; uint64_t stamp, bytes; };
+jobs::Group g_pack_job;
+// What the pictures are: their sizes and times of writing.
+uint64_t sources_stamp() {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; h ^= h >> 29; };
+    std::vector<std::string> files = { "assets/rocket/kit_c.png", "assets/rocket/kit_n.png", "assets/rocket/kit_m.png" };
+    for (const char* uri : { "pkg:sports/surface.png", "pkg:sports/surface_n.png", "pkg:old_shed/sheet.png", "pkg:old_shed/sheet_n.png" }) files.push_back(res::resolve(uri));
+    for (const std::string& p : files) {
+        std::error_code ec;
+        const auto size = p.empty() ? 0 : std::filesystem::file_size(p, ec);
+        if (p.empty() || ec) { mix(1); continue; }
+        mix(uint64_t(size));
+        mix(uint64_t(std::filesystem::last_write_time(p, ec).time_since_epoch().count()));
+    }
+    return h;
+}
 }  // namespace
 
 void VulkanEngine::init_kit_atlas() {
     KitAtlas& K = g_kit;
-    int w = 0, h = 0, c = 0, wn = 0, hn = 0, wm = 0, hm = 0;
+    struct Lv { uint32_t w, h; size_t off[6]; };
+    std::vector<Lv> lv;
+    std::vector<uint8_t> all;
+    uint32_t count = 0;
+    const uint64_t stamp = sources_stamp();
+    const bool pack = !std::getenv("VIBE_KIT_RGBA8");
+    bool packed = false, keep_plain = !pack;
+    PackedHead ph{};
+    if (std::ifstream f(packed_path(), std::ios::binary); pack && f && f.read(reinterpret_cast<char*>(&ph), sizeof(ph)) &&
+        std::memcmp(ph.magic, "KIT2", 4) == 0 && ph.stamp == stamp) {
+        keep_plain = !ph.bc7;
+        if (ph.bc7 && ph.w && ph.h && ph.w <= 8192 && ph.h <= 8192 && ph.layers >= 2 && ph.layers <= 6 && ph.levels <= 14) {
+            size_t at = 0;
+            for (uint32_t m = 0; m < ph.levels; ++m) {
+                Lv l{ std::max(ph.w >> m, 1u), std::max(ph.h >> m, 1u), {} };
+                const size_t one = size_t((l.w + 3) / 4) * ((l.h + 3) / 4) * 16;
+                for (uint32_t i = 0; i < ph.layers; ++i) { l.off[i] = at; at += one; }
+                lv.push_back(l);
+            }
+            if (at == ph.bytes) {
+                all.resize(at);
+                packed = bool(f.read(reinterpret_cast<char*>(all.data()), std::streamsize(at)));
+            }
+            if (packed) count = ph.layers;
+            else { lv.clear(); all.clear(); }
+        }
+    }
+    int w = int(ph.w), h = int(ph.h);
+    bool ok = packed;
+    if (!packed) {
+    w = h = 0;
+    int c = 0, wn = 0, hn = 0, wm = 0, hm = 0;
     unsigned char* pc = ::stbi_load("assets/rocket/kit_c.png", &w, &h, &c, 4);
     unsigned char* pn = ::stbi_load("assets/rocket/kit_n.png", &wn, &hn, &c, 4);
     unsigned char* pm = ::stbi_load("assets/rocket/kit_m.png", &wm, &hm, &c, 4);
-    const bool ok = pc && pn && pm && w == wn && h == hn && w == wm && h == hm && w > 0 && h > 0;
+    ok = pc && pn && pm && w == wn && h == hn && w == wm && h == hm && w > 0 && h > 0;
     if (!ok) { w = h = 4; log::warnf("[kit] assets/rocket/kit_c.png / kit_n.png / kit_m.png missing or of different sizes - the equipment's atlas is plain grey (blender -b --python tools/rocket/make_rocket.py)"); }
     std::vector<uint8_t> L0(size_t(w) * h * 4), L1(size_t(w) * h * 4);
     for (size_t i = 0; i < size_t(w) * h; ++i) {
@@ -93,10 +157,46 @@ void VulkanEngine::init_kit_atlas() {
     };
     // The shader finds a pair by its place: the cabin's sheet stands behind the sports centre's, so it needs those layers first.
     if (add_pair({"pkg:sports/surface.png", "pkg:sports/surface_n.png"})) add_pair({"pkg:old_shed/sheet.png", "pkg:old_shed/sheet_n.png"});
-    const uint32_t count = uint32_t(layers.size());
-    struct Lv { uint32_t w, h; size_t off[6]; };
-    std::vector<Lv> lv;
-    std::vector<uint8_t> all;
+    count = uint32_t(layers.size());
+    if (ok && !keep_plain) {      // packed for the next start, on a worker (seconds of its time)
+        auto px = std::make_shared<std::vector<std::vector<uint8_t>>>(layers);
+        jobs::run_long(g_pack_job, [px, w, h, stamp] {
+            PackedHead head{ { 'K', 'I', 'T', '2' }, uint32_t(w), uint32_t(h), uint32_t(px->size()), 0, 1, stamp, 0 };
+            std::vector<std::vector<uint8_t>> mips;
+            double worst = 99.0;
+            for (auto& image : *px) {
+                texfmt::Quality q;
+                mips.push_back(texfmt::encode_mips(image.data(), w, h, false, texpack::kFormatBC7, head.levels, q, 2, 2));
+                log::infof("[kit] layer %zu packed: %.1f / %.1f / %.1f / %.1f dB", mips.size() - 1, q.psnr[0], q.psnr[1], q.psnr[2], q.psnr[3]);
+                worst = std::min(worst, q.worst);
+                std::vector<uint8_t>().swap(image);
+            }
+            head.bc7 = worst >= kPackedMinDb ? 1 : 0;
+            std::vector<uint8_t> out;
+            size_t at = 0;
+            for (uint32_t m = 0; head.bc7 && m < head.levels; ++m) {      // (level by level, the layers side by side: as it is copied)
+                const size_t one = size_t((std::max(head.w >> m, 1u) + 3) / 4) * ((std::max(head.h >> m, 1u) + 3) / 4) * 16;
+                for (const auto& l : mips) {
+                    if (at + one > l.size()) return;
+                    out.insert(out.end(), l.begin() + std::ptrdiff_t(at), l.begin() + std::ptrdiff_t(at + one));
+                }
+                at += one;
+            }
+            head.bytes = out.size();
+            std::error_code ec;
+            std::filesystem::create_directories(cache_root(), ec);
+            const std::string tmp = packed_path() + ".tmp";
+            bool good = false;
+            if (std::ofstream f(tmp, std::ios::binary); f) {
+                f.write(reinterpret_cast<const char*>(&head), sizeof(head));
+                f.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size()));
+                good = f.good();
+            }
+            if (good) std::filesystem::rename(tmp, packed_path(), ec);
+            log::infof("[kit] mesh atlas packed for the next start: %.1f MB, worst channel %.1f dB%s", double(out.size()) / 1048576.0, worst,
+                       head.bc7 ? "" : " - too poor, it stays RGBA8");
+        });
+    }
     {
         uint32_t lw = uint32_t(w), lh = uint32_t(h);
         all.reserve(size_t(w) * h * 4 * count * 4 / 3 + 1024);
@@ -112,9 +212,11 @@ void VulkanEngine::init_kit_atlas() {
             lw = std::max(lw / 2, 1u); lh = std::max(lh / 2, 1u);
         }
     }
+    }
+    const VkFormat format = packed ? VK_FORMAT_BC7_UNORM_BLOCK : VK_FORMAT_R8G8B8A8_UNORM;
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    ici.imageType = VK_IMAGE_TYPE_2D; ici.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ici.imageType = VK_IMAGE_TYPE_2D; ici.format = format;
     ici.extent = { uint32_t(w), uint32_t(h), 1 };
     ici.mipLevels = uint32_t(lv.size()); ici.arrayLayers = count; ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
     ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -124,7 +226,7 @@ void VulkanEngine::init_kit_atlas() {
     vk_check(vmaCreateImage(allocator_, &ici, &aci, &K.image, &K.alloc, nullptr), "kit atlas image");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = K.image; vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY; vci.format = VK_FORMAT_R8G8B8A8_UNORM;
+    vci.image = K.image; vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY; vci.format = format;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, uint32_t(lv.size()), 0, count };
     vk_check(vkCreateImageView(device_, &vci, nullptr, &K.view), "kit atlas view");
     VkSamplerCreateInfo si{};
@@ -168,10 +270,11 @@ void VulkanEngine::init_kit_atlas() {
     wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     wr.pImageInfo = &ii;
     vkUpdateDescriptorSets(device_, 1, &wr, 0, nullptr);
-    if (ok) log::infof("[kit] mesh atlas: %d x %d, %u layers, %zu levels, %.1f MB", w, h, count, lv.size(), double(all.size()) / 1048576.0);
+    if (ok) log::infof("[kit] mesh atlas: %d x %d, %u layers, %zu levels, %.1f MB%s", w, h, count, lv.size(), double(all.size()) / 1048576.0, packed ? " (packed)" : "");
 }
 
 void VulkanEngine::destroy_kit_atlas() {
+    jobs::wait(g_pack_job);
     KitAtlas& K = g_kit;
     if (K.sampler) vkDestroySampler(device_, K.sampler, nullptr);
     if (K.view) vkDestroyImageView(device_, K.view, nullptr);

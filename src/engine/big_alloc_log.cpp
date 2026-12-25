@@ -2,7 +2,10 @@
 // code (its import table: malloc / HeapAlloc / VirtualAlloc - std::vector, new, Jolt, the libraries
 // linked into the exe) is logged with the size and the calling functions. Allocations by DLLs (the GPU
 // driver, the upscaler SDKs) are not seen - what RAM remains unexplained after these is theirs.
-// install_big_alloc_log() at start-up; nothing happens without the variable.
+// VIBE_LOG_RAM_OWNERS=1: who HOLDS the heaps' memory. One allocation per 64 KB asked for on a thread is kept with its
+// callers until it is freed (a sampling profiler's rule: a block of any size counts for the bytes it stands for);
+// ram_owners_report(), called with the VIBE_LOG_VRAM report, lists the holders by what is still there.
+// install_big_alloc_log() at start-up; nothing happens without the variables.
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -15,7 +18,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "engine/log.h"
 
@@ -67,9 +73,56 @@ void report(const char* what, size_t bytes, const void* p) {
     --t_depth;
 }
 
+// ---- the holders (VIBE_LOG_RAM_OWNERS)
+constexpr size_t kSampleBytes = 64 * 1024, kFilter = size_t(1) << 20;
+constexpr int kHeldFrames = 12, kShards = 64;
+struct Held { size_t bytes; USHORT n; void* frames[kHeldFrames]; };
+struct Shard { SRWLOCK lock = SRWLOCK_INIT; std::unordered_map<void*, Held> held; };
+struct Holders { Shard shard[kShards]; std::atomic<uint16_t> filter[kFilter]; };      // (filter: "nothing kept hashes here" without a lock)
+Holders* g_holders = nullptr;
+thread_local size_t t_until = kSampleBytes;
+thread_local bool t_inside = false;
+size_t ptr_hash(const void* p) { return size_t((uint64_t(uintptr_t(p)) >> 4) * 0x9E3779B97F4A7C15ull >> 20); }
+
+void hold(void* p, size_t n) {
+    if (!p || t_inside) return;
+    if (n < t_until) { t_until -= n; return; }
+    t_until = kSampleBytes;
+    t_inside = true;
+    Held h{ (std::max)(n, kSampleBytes), 0, {} };
+    h.n = CaptureStackBackTrace(2, kHeldFrames, h.frames, nullptr);
+    const size_t k = ptr_hash(p);
+    Shard& s = g_holders->shard[k % kShards];
+    AcquireSRWLockExclusive(&s.lock);
+    if (s.held.insert_or_assign(p, h).second) g_holders->filter[k % kFilter].fetch_add(1);
+    ReleaseSRWLockExclusive(&s.lock);
+    t_inside = false;
+}
+void let_go(void* p) {
+    if (!p || t_inside) return;
+    const size_t k = ptr_hash(p);
+    if (!g_holders->filter[k % kFilter].load(std::memory_order_relaxed)) return;
+    t_inside = true;
+    Shard& s = g_holders->shard[k % kShards];
+    AcquireSRWLockExclusive(&s.lock);
+    if (s.held.erase(p)) g_holders->filter[k % kFilter].fetch_sub(1);
+    ReleaseSRWLockExclusive(&s.lock);
+    t_inside = false;
+}
+using FreeFn = void(__cdecl*)(void*);
+using ReallocFn = void*(__cdecl*)(void*, size_t);
+using CallocFn = void*(__cdecl*)(size_t, size_t);
+FreeFn g_free = nullptr;
+ReallocFn g_realloc = nullptr;
+CallocFn g_calloc = nullptr;
+void __cdecl hook_free(void* p) { let_go(p); g_free(p); }
+void* __cdecl hook_realloc(void* p, size_t n) { let_go(p); void* q = g_realloc(p, n); hold(q, n); return q; }
+void* __cdecl hook_calloc(size_t a, size_t b) { void* q = g_calloc(a, b); hold(q, a * b); return q; }
+
 void* __cdecl hook_malloc(size_t n) {
     void* p = g_malloc(n);
     if (n >= g_min_bytes) report("malloc", n, p);
+    if (g_holders) hold(p, n);
     return p;
 }
 LPVOID WINAPI hook_heap_alloc(HANDLE h, DWORD f, SIZE_T n) {
@@ -164,7 +217,7 @@ std::string stack_owner(void* const* frames, int n, int want) {
         if (!SymFromAddr(GetCurrentProcess(), DWORD64(frames[i]), &disp, sym)) continue;
         const char* nm = sym->Name;
         if (std::strncmp(nm, "Vma", 3) == 0 || std::strncmp(nm, "vma", 3) == 0 || std::strstr(nm, "track_create") ||
-            std::strstr(nm, "gm_create") || std::strstr(nm, "std::") == nm) continue;
+            std::strstr(nm, "gm_create") || std::strstr(nm, "operator new") || std::strstr(nm, "hook_") || std::strstr(nm, "std::") == nm) continue;
         if (shown) out += " <- ";
         out.append(nm, (std::min)(std::strlen(nm), size_t(70)));
         ++shown;
@@ -173,11 +226,51 @@ std::string stack_owner(void* const* frames, int n, int want) {
     return out;
 }
 
+// Who holds the heaps' memory now, the most first.
+void ram_owners_report() {
+    if (!g_holders) return;
+    t_inside = true;
+    struct Sum { double bytes = 0.0; int blocks = 0; const Held* h = nullptr; };
+    std::vector<std::unique_ptr<Held>> keep;
+    std::unordered_map<uint64_t, Sum> by_stack;
+    for (Shard& s : g_holders->shard) {
+        AcquireSRWLockExclusive(&s.lock);
+        for (const auto& [p, h] : s.held) {
+            uint64_t k = h.n;
+            for (USHORT i = 0; i < h.n; ++i) k = (k ^ uint64_t(uintptr_t(h.frames[i]))) * 1099511628211ull;
+            Sum& t = by_stack[k];
+            if (!t.h) { keep.push_back(std::make_unique<Held>(h)); t.h = keep.back().get(); }
+            t.bytes += double(h.bytes);
+            ++t.blocks;
+        }
+        ReleaseSRWLockExclusive(&s.lock);
+    }
+    std::unordered_map<std::string, Sum> by_name;
+    double total = 0.0;
+    for (const auto& [k, t] : by_stack) {
+        Sum& n = by_name[stack_owner(t.h->frames, t.h->n, 3)];
+        n.bytes += t.bytes; n.blocks += t.blocks; total += t.bytes;
+    }
+    std::vector<std::pair<std::string, Sum>> v(by_name.begin(), by_name.end());
+    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.bytes > b.second.bytes; });
+    log::infof("[ram-owners] %.0f MB held by the game's own allocations (one kept per 64 KB asked for)", total / 1048576.0);
+    for (size_t i = 0; i < v.size() && i < 70; ++i)
+        log::infof("[ram-owners]   %6.1f MB  %5d kept  %s", v[i].second.bytes / 1048576.0, v[i].second.blocks, v[i].first.c_str());
+    t_inside = false;
+}
+
 void install_big_alloc_log() {
         const char* e = std::getenv("VIBE_LOG_BIG_ALLOC");
-        if (!e) return;
-        g_min_bytes = size_t((std::max)(1.0, std::atof(e)) * 1048576.0);
+        const bool owners = std::getenv("VIBE_LOG_RAM_OWNERS") != nullptr;
+        if (!e && !owners) return;
+        g_min_bytes = e ? size_t((std::max)(1.0, std::atof(e)) * 1048576.0) : ~size_t(0);
         HMODULE exe = GetModuleHandleW(nullptr);
+        if (owners) {
+            g_holders = new Holders{};
+            patch_import(exe, "free", reinterpret_cast<void*>(&hook_free), reinterpret_cast<void**>(&g_free));
+            patch_import(exe, "realloc", reinterpret_cast<void*>(&hook_realloc), reinterpret_cast<void**>(&g_realloc));
+            patch_import(exe, "calloc", reinterpret_cast<void*>(&hook_calloc), reinterpret_cast<void**>(&g_calloc));
+        }
         const int a = patch_import(exe, "malloc", reinterpret_cast<void*>(&hook_malloc), reinterpret_cast<void**>(&g_malloc));
         const int b = patch_import(exe, "HeapAlloc", reinterpret_cast<void*>(&hook_heap_alloc), reinterpret_cast<void**>(&g_heap_alloc));
         const int c = patch_import(exe, "VirtualAlloc", reinterpret_cast<void*>(&hook_virtual_alloc), reinterpret_cast<void**>(&g_virtual_alloc));

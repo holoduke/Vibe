@@ -38,10 +38,12 @@
 #include "engine/water_course.h"
 #include "engine/log.h"
 #include "engine/seg_pack.h"
+#include "engine/jobs.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -487,6 +489,17 @@ void place_cliffs(const Env& env) {
 }  // namespace
 
 const std::vector<Piece>& kit() { return g_kit; }
+
+void Lod::set(game::LevelMesh&& m) {
+    mesh.pack(m.verts, m.idx);
+    std::vector<game::LevelVertex>().swap(m.verts); std::vector<uint32_t>().swap(m.idx);
+    look = std::move(m);
+}
+game::LevelMesh Lod::whole() const {
+    game::LevelMesh m = look;
+    mesh.unpack(m.verts, m.idx);
+    return m;
+}
 bool placed() { return g_placed; }
 const std::vector<Inst>& instances() { return g_inst; }
 size_t take_out(const std::function<bool(const Inst&)>& gone) {
@@ -513,6 +526,7 @@ bool load_kit(const char* path, bool append, int* base) {
         at += k * size;
         return k;
     };
+    std::vector<std::array<game::LevelMesh, kLevels>> read;      // (packed together below, on all cores)
     const bool wood_ok = append;          // (the shore kit's driftwood: wood, not the rock scan)
     char magic[4]; uint32_t count = 0;
     bool ok = rd(magic, 1, 4) == 4 && std::memcmp(magic, "RKF2", 4) == 0 && rd(&count, 4, 1) == 1 && count < 64;
@@ -521,11 +535,12 @@ bool load_kit(const char* path, bool append, int* base) {
         char name[25] = {}; uint32_t levels = 0;
         ok = rd(name, 1, 24) == 24 && rd(&levels, 4, 1) == 1 && levels == uint32_t(kLevels);
         P.name = name;
+        std::array<game::LevelMesh, kLevels> levels_read;
         for (int l = 0; ok && l < kLevels; ++l) {
             uint32_t nv = 0, ni = 0; float bb[6];
             ok = rd(&nv, 4, 1) == 1 && rd(&ni, 4, 1) == 1 && rd(bb, 4, 6) == 6 && nv < 4000000u && ni < 12000000u;
             if (!ok) break;
-            game::LevelMesh& m = P.lod[l];
+            game::LevelMesh& m = levels_read[size_t(l)];
             static_assert(sizeof(game::LevelVertex) == 32, "the file's vertex is the engine's");
             m.verts.resize(nv); m.idx.resize(ni);
             ok = rd(m.verts.data(), sizeof(game::LevelVertex), nv) == nv && rd(m.idx.data(), 4, ni) == ni;
@@ -550,9 +565,13 @@ bool load_kit(const char* path, bool append, int* base) {
             P.solid.resize(size_t(n[0]) * n[1] * n[2]);
             ok = rd(P.solid.data(), 1, P.solid.size()) == P.solid.size();
         }
-        if (ok) g_kit.push_back(std::move(P));
+        if (ok) { g_kit.push_back(std::move(P)); read.push_back(std::move(levels_read)); }
     }
     if (!ok) { g_kit.resize(keep); return false; }
+    std::vector<uint8_t>().swap(bytes);
+    jobs::parallel_for(int(read.size()), 1, [&](int a, int b) {
+        for (int i = a; i < b; ++i) for (int l = 0; l < kLevels; ++l) g_kit[keep + size_t(i)].lod[l].set(std::move(read[size_t(i)][size_t(l)]));
+    });
     if (append && g_kit.size() > keep) { if (base) *base = int(keep); else g_shore_base = int(keep); }
     return !g_kit.empty();
 }
@@ -1406,9 +1425,9 @@ void place_banks(std::vector<BankSite>& sites, const Env& env) {
         if (!valid) continue;
         Piece piece;
         piece.name = site.kind==BankKind::river ? "cut_river" : site.kind==BankKind::stream || site.kind==BankKind::big ? "cut_stream" : "cut_shore";
-        for (int l=0;l<kLevels;++l) piece.lod[l]=cutbank::mesh(bank,l);
-        piece.bmin=piece.lod[0].bmin;
-        piece.bmax=piece.lod[0].bmax;
+        game::LevelMesh nearest=cutbank::mesh(bank,0);
+        piece.bmin=nearest.bmin;
+        piece.bmax=nearest.bmax;
         Inst in;
         in.piece=int(g_kit.size());
         in.why=13;
@@ -1417,12 +1436,14 @@ void place_banks(std::vector<BankSite>& sites, const Env& env) {
         in.wall_far=540.f;
         in.lo=glm::vec3(1e9f); in.hi=-in.lo;
         const glm::mat4 M=transform(in);
-        for (const auto& v : piece.lod[0].verts) {
+        for (const auto& v : nearest.verts) {
             glm::vec3 w=glm::vec3(M*glm::vec4(v.p,1.f));
             in.lo=glm::min(in.lo,w); in.hi=glm::max(in.hi,w);
         }
         g_kit.push_back(std::move(piece));
         if (!clear_of_roads(in)) {g_kit.pop_back(); continue;}
+        g_kit.back().lod[0].set(std::move(nearest));
+        for (int l=1;l<kLevels;++l) g_kit.back().lod[l].set(cutbank::mesh(bank,l));
         g_inst.push_back(in);
         accepted.push_back(site);
         ++counts[kind];
@@ -2096,7 +2117,7 @@ void place(const Env& env) {
 void collision_triangles(int piece, std::vector<glm::vec3>& out) {
     out.clear();
     if (piece < 0 || size_t(piece) >= g_kit.size()) return;
-    const game::LevelMesh& m = g_kit[size_t(piece)].lod[kCollisionLevel];
+    const game::LevelMesh m = g_kit[size_t(piece)].lod[kCollisionLevel].whole();
     out.reserve(m.idx.size());
     for (size_t k = 0; k + 2 < m.idx.size(); k += 3)
         for (int c = 0; c < 3; ++c) out.push_back(m.verts[m.idx[k + size_t(c)]].p);
@@ -2105,7 +2126,7 @@ void collision_triangles(int piece, std::vector<glm::vec3>& out) {
 void collision_mesh(const Inst& in, tricol::Mesh& out) {
     out = tricol::Mesh{};
     if (in.piece < 0 || size_t(in.piece) >= g_kit.size()) return;
-    const game::LevelMesh& m = g_kit[size_t(in.piece)].lod[kCollisionLevel];
+    const game::LevelMesh m = g_kit[size_t(in.piece)].lod[kCollisionLevel].whole();
     const glm::mat4 M = transform(in);
     std::vector<glm::vec3> w(m.verts.size());
     for (size_t i = 0; i < m.verts.size(); ++i) w[i] = glm::vec3(M * glm::vec4(m.verts[i].p, 1.0f));

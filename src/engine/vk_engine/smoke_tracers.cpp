@@ -28,7 +28,7 @@ struct TUbo {
 static_assert(kMaxEmitters == 8, "smoke_tracers.comp TU's arrays");
 
 struct Gpu {
-    bool ok = false, ready_layouts = false;
+    bool ok = false, ready_layouts = false, made = false;      // (made: the pictures and rings are there - only while something smokes, smoke_volume.cpp SmokeVol::res)
     VmaAllocator al = nullptr;
     VkBuffer trc = VK_NULL_HANDLE, vor = VK_NULL_HANDLE; VmaAllocation trc_al = nullptr, vor_al = nullptr;
     VkImage ind = VK_NULL_HANDLE, sum = VK_NULL_HANDLE, den = VK_NULL_HANDLE, lit = VK_NULL_HANDLE, sumd = VK_NULL_HANDLE;
@@ -75,18 +75,19 @@ void make_buffer(VmaAllocator al, VkDeviceSize size, VkBufferUsageFlags use, boo
     vmaCreateBuffer(al, &bci, &aci, &b, &a, &info);
     if (ptr) { *ptr = info.pMappedData; if (*ptr) std::memset(*ptr, 0, size_t(size)); }
 }
-void make_image(VkDevice dev, VmaAllocator al, VkFormat f, glm::ivec3 e, VkImageUsageFlags use, VkImage& img, VmaAllocation& a, VkImageView& v) {
+bool make_image(VkDevice dev, VmaAllocator al, VkFormat f, glm::ivec3 e, VkImageUsageFlags use, VkImage& img, VmaAllocation& a, VkImageView& v) {
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType = VK_IMAGE_TYPE_3D; ici.format = f; ici.extent = { uint32_t(e.x), uint32_t(e.y), uint32_t(e.z) };
     ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL; ici.usage = use;
     VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vmaCreateImage(al, &ici, &aci, &img, &a, nullptr);
+    if (vmaCreateImage(al, &ici, &aci, &img, &a, nullptr) != VK_SUCCESS) { img = VK_NULL_HANDLE; a = nullptr; return false; }
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = img; vci.viewType = VK_IMAGE_VIEW_TYPE_3D; vci.format = f;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    vkCreateImageView(dev, &vci, nullptr, &v);
+    if (vkCreateImageView(dev, &vci, nullptr, &v) != VK_SUCCESS) { v = VK_NULL_HANDLE; return false; }
+    return true;
 }
 void barrier(VkCommandBuffer cmd, VkPipelineStageFlags2 src, VkAccessFlags2 sa, VkPipelineStageFlags2 dst, VkAccessFlags2 da) {
     VkMemoryBarrier2 mb{};
@@ -105,21 +106,13 @@ void cc(VkCommandBuffer cmd) {
 }  // namespace
 
 const Tune& tune() { return tune_mut(); }
-VkImageView density_view() { return g.ok ? g.den_v : VK_NULL_HANDLE; }
-VkImageView light_view() { return g.ok ? g.lit_v : VK_NULL_HANDLE; }
+VkImageView density_view() { return g.made ? g.den_v : VK_NULL_HANDLE; }
+VkImageView light_view() { return g.made ? g.lit_v : VK_NULL_HANDLE; }
 
-bool init(VkDevice dev, VmaAllocator al, const std::string& shader_dir, VkSampler linear, VkImageView grid_air, VkImageView grid_dye) {
+bool init(VkDevice dev, VmaAllocator al, const std::string& shader_dir) {
     if (g.ok) return true;
     g.al = al;
     if (const char* e = std::getenv("VIBE_SMOKE_TRACERS"); e && std::atoi(e) == 0) return false;     // VIBE_SMOKE_TRACERS=0: the tyre smoke's particle layer off (the eighth round's look)
-    make_buffer(al, VkDeviceSize(kMaxTracers) * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, g.trc, g.trc_al, nullptr);
-    make_buffer(al, VkDeviceSize(kMaxVortons) * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, g.vor, g.vor_al, nullptr);
-    const VkImageUsageFlags use = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    make_image(dev, al, VK_FORMAT_R16G16B16A16_SFLOAT, { kUX, kUY, kUZ }, use, g.ind, g.ind_al, g.ind_v);
-    make_image(dev, al, VK_FORMAT_R32_UINT, { kBX, kBY, kBZ }, use, g.sum, g.sum_al, g.sum_v);
-    make_image(dev, al, VK_FORMAT_R32_UINT, { kBX, kBY, kBZ }, use, g.sumd, g.sumd_al, g.sumd_v);
-    make_image(dev, al, VK_FORMAT_R16G16B16A16_SFLOAT, { kBX, kBY, kBZ }, use, g.den, g.den_al, g.den_v);      // (x the density, y its dust: 2026-12-05)
-    make_image(dev, al, VK_FORMAT_R16_SFLOAT, { kBX / 2, kBY / 2, kBZ / 2 }, use, g.lit, g.lit_al, g.lit_v);
     VkDescriptorSetLayoutBinding b[12]{};
     const VkDescriptorType ty[12] = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                      VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE };
@@ -136,18 +129,6 @@ bool init(VkDevice dev, VmaAllocator al, const std::string& shader_dir, VkSample
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO; dai.descriptorPool = g.pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &g.dsl;
         vkAllocateDescriptorSets(dev, &dai, &g.set[s]);
-        VkDescriptorBufferInfo bi[3] = { { g.trc, 0, VK_WHOLE_SIZE }, { g.vor, 0, VK_WHOLE_SIZE }, { g.ubo[s], 0, VK_WHOLE_SIZE } };
-        VkDescriptorImageInfo ii[9] = { { linear, grid_air, VK_IMAGE_LAYOUT_GENERAL }, { linear, grid_dye, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, g.ind_v, VK_IMAGE_LAYOUT_GENERAL },
-                                        { linear, g.ind_v, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, g.sum_v, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, g.den_v, VK_IMAGE_LAYOUT_GENERAL }, { linear, g.den_v, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, g.lit_v, VK_IMAGE_LAYOUT_GENERAL },
-                                        { VK_NULL_HANDLE, g.sumd_v, VK_IMAGE_LAYOUT_GENERAL } };
-        VkWriteDescriptorSet w[12]{};
-        for (uint32_t i = 0; i < 12; ++i) {
-            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = g.set[s]; w[i].dstBinding = i; w[i].descriptorCount = 1; w[i].descriptorType = ty[i];
-            if (i == 0 || i == 1) w[i].pBufferInfo = &bi[i];
-            else if (i == 8) w[i].pBufferInfo = &bi[2];
-            else w[i].pImageInfo = &ii[i < 8 ? i - 2 : i - 3];
-        }
-        vkUpdateDescriptorSets(dev, 12, w, 0, nullptr);
     }
     VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(glm::ivec4) };
     VkPipelineLayoutCreateInfo pli{};
@@ -163,15 +144,69 @@ bool init(VkDevice dev, VmaAllocator al, const std::string& shader_dir, VkSample
         vkCreateComputePipelines(dev, vkpipe::pipeline_cache(), 1, &cci, nullptr, &g.pipe);
         vkDestroyShaderModule(dev, m, nullptr);
     }
-    g.ok = g.pipe && g.trc && g.vor && g.den_v && g.sum_v && g.ind_v && g.lit_v && g.sumd_v;
+    g.ok = g.pipe != VK_NULL_HANDLE;
     log::infof("[smoke] the particle layer %s (%d tracers, %d vortons at most; a box of %d x %d x %d cells of %.0f cm)", g.ok ? "ready" : "MISSING",
                kMaxTracers, kMaxVortons, kBX, kBY, kBZ, double(kBCell * 100.0f));
     return g.ok;
 }
 
+// The pictures and rings (33 MB): made on smoke_volume.cpp's worker with the grids, given back with them. (Without the
+// layer - VIBE_SMOKE_TRACERS=0, no shader - nothing is made and that is no failure.)
+bool make(VkDevice dev, VmaAllocator al) {
+    if (!g.ok) return true;
+    make_buffer(al, VkDeviceSize(kMaxTracers) * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, g.trc, g.trc_al, nullptr);
+    make_buffer(al, VkDeviceSize(kMaxVortons) * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, g.vor, g.vor_al, nullptr);
+    const VkImageUsageFlags use = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    return g.trc && g.vor && make_image(dev, al, VK_FORMAT_R16G16B16A16_SFLOAT, { kUX, kUY, kUZ }, use, g.ind, g.ind_al, g.ind_v) &&
+           make_image(dev, al, VK_FORMAT_R32_UINT, { kBX, kBY, kBZ }, use, g.sum, g.sum_al, g.sum_v) &&
+           make_image(dev, al, VK_FORMAT_R32_UINT, { kBX, kBY, kBZ }, use, g.sumd, g.sumd_al, g.sumd_v) &&
+           make_image(dev, al, VK_FORMAT_R16G16B16A16_SFLOAT, { kBX, kBY, kBZ }, use, g.den, g.den_al, g.den_v) &&      // (x the density, y its dust: 2026-12-05)
+           make_image(dev, al, VK_FORMAT_R16_SFLOAT, { kBX / 2, kBY / 2, kBZ / 2 }, use, g.lit, g.lit_al, g.lit_v);
+}
+void write_sets(VkDevice dev, VkSampler linear, VkImageView grid_air, VkImageView grid_dye) {
+    if (!g.ok) return;
+    const VkDescriptorType ty[12] = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                     VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE };
+    for (uint32_t s = 0; s < kSlots; ++s) {
+        VkDescriptorBufferInfo bi[3] = { { g.trc, 0, VK_WHOLE_SIZE }, { g.vor, 0, VK_WHOLE_SIZE }, { g.ubo[s], 0, VK_WHOLE_SIZE } };
+        VkDescriptorImageInfo ii[9] = { { linear, grid_air, VK_IMAGE_LAYOUT_GENERAL }, { linear, grid_dye, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, g.ind_v, VK_IMAGE_LAYOUT_GENERAL },
+                                        { linear, g.ind_v, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, g.sum_v, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, g.den_v, VK_IMAGE_LAYOUT_GENERAL }, { linear, g.den_v, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, g.lit_v, VK_IMAGE_LAYOUT_GENERAL },
+                                        { VK_NULL_HANDLE, g.sumd_v, VK_IMAGE_LAYOUT_GENERAL } };
+        VkWriteDescriptorSet w[12]{};
+        for (uint32_t i = 0; i < 12; ++i) {
+            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = g.set[s]; w[i].dstBinding = i; w[i].descriptorCount = 1; w[i].descriptorType = ty[i];
+            if (i == 0 || i == 1) w[i].pBufferInfo = &bi[i];
+            else if (i == 8) w[i].pBufferInfo = &bi[2];
+            else w[i].pImageInfo = &ii[i < 8 ? i - 2 : i - 3];
+        }
+        vkUpdateDescriptorSets(dev, 12, w, 0, nullptr);
+    }
+    g.made = true;
+}
+struct Grave { Gpu parts; uint64_t frame; };
+std::vector<Grave> g_grave;
+static void free_parts(VkDevice dev, VmaAllocator al, Gpu& p) {
+    for (VkImageView v : { p.ind_v, p.sum_v, p.den_v, p.lit_v, p.sumd_v }) if (v) vkDestroyImageView(dev, v, nullptr);
+    const std::pair<VkImage, VmaAllocation> im[5] = { { p.sumd, p.sumd_al }, { p.ind, p.ind_al }, { p.sum, p.sum_al }, { p.den, p.den_al }, { p.lit, p.lit_al } };
+    for (const auto& [i, a] : im) if (i) vmaDestroyImage(al, i, a);
+    if (p.trc) vmaDestroyBuffer(al, p.trc, p.trc_al);
+    if (p.vor) vmaDestroyBuffer(al, p.vor, p.vor_al);
+}
+void release(uint64_t frame) {
+    if (!g.ok) return;
+    g_grave.push_back({ g, frame });
+    Gpu n{};                      // (what stays: the pipeline, the sets, their inputs)
+    n.ok = g.ok; n.al = g.al; n.dsl = g.dsl; n.pool = g.pool; n.layout = g.layout; n.pipe = g.pipe;
+    for (uint32_t s = 0; s < kSlots; ++s) { n.ubo[s] = g.ubo[s]; n.ubo_al[s] = g.ubo_al[s]; n.ubo_ptr[s] = g.ubo_ptr[s]; n.set[s] = g.set[s]; }
+    g = n;
+}
+void reap(VkDevice dev, uint64_t frame) {
+    while (!g_grave.empty() && g_grave.front().frame + kSlots + 1 <= frame) { free_parts(dev, g.al, g_grave.front().parts); g_grave.erase(g_grave.begin()); }
+}
+
 FrameOut update(VkDevice, const FrameIn& in) {
     FrameOut out;
-    if (!g.ok) return out;
+    if (!g.made) return out;
     const Tune& k = tune_mut();
     const Budget bud = budget_of(in.detail);
     VkCommandBuffer cmd = in.cmd;
@@ -279,14 +314,9 @@ void destroy(VkDevice dev, VmaAllocator al) {
     if (g.pool) vkDestroyDescriptorPool(dev, g.pool, nullptr);
     if (g.dsl) vkDestroyDescriptorSetLayout(dev, g.dsl, nullptr);
     for (uint32_t s = 0; s < kSlots; ++s) if (g.ubo[s]) vmaDestroyBuffer(al, g.ubo[s], g.ubo_al[s]);
-    for (VkImageView v : { g.ind_v, g.sum_v, g.den_v, g.lit_v, g.sumd_v }) if (v) vkDestroyImageView(dev, v, nullptr);
-    if (g.sumd) vmaDestroyImage(al, g.sumd, g.sumd_al);
-    if (g.ind) vmaDestroyImage(al, g.ind, g.ind_al);
-    if (g.sum) vmaDestroyImage(al, g.sum, g.sum_al);
-    if (g.den) vmaDestroyImage(al, g.den, g.den_al);
-    if (g.lit) vmaDestroyImage(al, g.lit, g.lit_al);
-    if (g.trc) vmaDestroyBuffer(al, g.trc, g.trc_al);
-    if (g.vor) vmaDestroyBuffer(al, g.vor, g.vor_al);
+    free_parts(dev, al, g);
+    for (Grave& q : g_grave) free_parts(dev, al, q.parts);
+    g_grave.clear();
     g = Gpu{};
 }
 

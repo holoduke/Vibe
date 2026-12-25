@@ -26,7 +26,8 @@
 namespace vibe {
 
 #ifdef _WIN32
-std::string stack_owner(void* const* frames, int n, int want);      // (big_alloc_log.cpp)
+std::string stack_owner(void* const* frames, int n, int want);
+void ram_owners_report();      // (big_alloc_log.cpp)
 #endif
 
 unsigned free_memory_mib() {
@@ -666,6 +667,7 @@ void vram_report(VmaAllocator allocator, const char* where) {
                        static_cast<unsigned long>(regs[i].protect), n ? 100.0 * double(in) / double(n) : 0.0);
         }
     }
+    ram_owners_report();
 #endif
 }
 

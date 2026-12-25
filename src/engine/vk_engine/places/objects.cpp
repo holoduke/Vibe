@@ -406,13 +406,14 @@ void VulkanEngine::objects_poll() {
                     if (!nm) continue;
                     for (size_t p = 0; p < kit.size(); ++p) {
                         if (kit[p].name != nm) continue;
-                        std::vector<game::LevelMesh> ms{ kit[p].lod[0] };
+                        std::vector<game::LevelMesh> ms{ kit[p].lod[0].whole() };
+                        const game::LevelMesh nearest = ms[0];
                         const int k = objects_add_kind(nm, ms, f > 0);
                         if (k < 0) break;
                         for (CastleMeshGpu& g : O.kinds[size_t(k)].parts) g.rock_piece = int(p);      // (the piece's bake: rock_bake.cpp)
-                        const glm::vec3 lo = kit[p].lod[0].bmin, hi = kit[p].lod[0].bmax;
+                        const glm::vec3 lo = nearest.bmin, hi = nearest.bmax;
                         float reach=0.f;
-                        for (const auto& v : kit[p].lod[0].verts)
+                        for (const auto& v : nearest.verts)
                             reach=std::max(reach,v.p.x*v.p.x+v.p.z*v.p.z);
                         fam[f].push_back({ k, 0.5f * std::max(hi.x - lo.x, hi.z - lo.z), hi.y, lo.y, std::sqrt(reach) });
                         break;

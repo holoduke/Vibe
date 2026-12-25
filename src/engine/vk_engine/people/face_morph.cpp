@@ -145,12 +145,20 @@ void VulkanEngine::destroy_face_morph() {
     if (F.layout) vkDestroyPipelineLayout(device_, F.layout, nullptr);
     if (F.pool) vkDestroyDescriptorPool(device_, F.pool, nullptr);
     if (F.set_layout) vkDestroyDescriptorSetLayout(device_, F.set_layout, nullptr);
-    if (F.off_buf) vmaDestroyBuffer(allocator_, F.off_buf, F.off_alloc);
-    if (F.ent_buf) vmaDestroyBuffer(allocator_, F.ent_buf, F.ent_alloc);
+    for (FaceMorphState::Pack& p : F.packs) {
+        jobs::wait(p.job);
+        if (p.st == FaceMorphState::Pack::Copying) gpu_async_reap(device_, true);
+        if (p.off_buf) vmaDestroyBuffer(allocator_, p.off_buf, p.off_alloc);
+        if (p.ent_buf) vmaDestroyBuffer(allocator_, p.ent_buf, p.ent_alloc);
+        p.off_buf = p.ent_buf = VK_NULL_HANDLE; p.set = VK_NULL_HANDLE;
+        p.st = FaceMorphState::Pack::Free; p.group = -1;
+        std::vector<uint32_t>().swap(p.off); std::vector<uint32_t>().swap(p.packed);
+    }
     if (F.w_buf) vmaDestroyBuffer(allocator_, F.w_buf, F.w_alloc);
     F.pipe = VK_NULL_HANDLE; F.module = VK_NULL_HANDLE; F.layout = VK_NULL_HANDLE; F.pool = VK_NULL_HANDLE; F.set_layout = VK_NULL_HANDLE;
-    F.off_buf = F.ent_buf = F.w_buf = VK_NULL_HANDLE; F.w_map = nullptr;
+    F.w_buf = VK_NULL_HANDLE; F.w_map = nullptr;
     for (auto& h : F.heads) h = FaceMorphState::Head{};
+    for (auto& p : F.files) p.clear();
     for (auto& b : F.beards) b = FaceMorphState::Beard{};
     F.bind_uints = 0;
     for (auto& s : F.slots) s = FaceMorphState::Slot{};
@@ -164,56 +172,35 @@ void VulkanEngine::init_face_morph() {
     destroy_face_morph();
     if (kOff || !people_ || !people_->ok || !face_morph_ || !face_morph_->out_buf) return;
     FaceMorphState& F = *face_morph_;
-    std::vector<uint32_t> off, packed;
-    auto add = [&](int h, const HeadShapes& hs) {
-        const uint32_t ebase = uint32_t(packed.size() / 4);
-        F.heads[h] = { uint32_t(off.size()), hs.vertex_count, true };
-        for (uint32_t o : hs.offsets) off.push_back(ebase + o);
-        packed.insert(packed.end(), hs.packed.begin(), hs.packed.end());
-    };
+    // Which heads have shapes: their files are looked for here and read when somebody comes near (face_morph_stream).
     // THE METAHUMANS (stage 4): levels 0 and 1 of each identity, the shapes in a file beside the head's
     // (assets/people_mh/mh_<who>_head_lod<n>.qfm - tools/character/mh_face_shapes.py, from the person's own rig)
-    int mh_heads = 0;
+    int mh_heads = 0, n_heads = 0;
+    auto has = [&](int h, const std::string& path, uint32_t verts) {
+        if (verts > FaceMorphState::kMaxVerts) { log::warnf("[face] %s: %u vertices, at most %u - no face shapes on it", path.c_str(), verts, FaceMorphState::kMaxVerts); return false; }
+        F.files[h] = path;
+        F.heads[h] = { 0, verts, true };
+        ++n_heads;
+        return true;
+    };
     for (int k = 0; k < kMhIds; ++k) {
         if (!people_->mh_ok[k]) continue;
         for (int l = 0; l < FaceMorphState::kMhLevels; ++l) {
             const SkinMesh& m = people_->mh_head[k][l];
             const std::string path = "assets/people_mh/mh_" + people_->mh_name[k] + "_head_lod" + std::to_string(l) + ".qfm";
-            std::vector<uint8_t> bytes;
-            if (!m.index_count || !segpack::file_or_packed_exists(path) || !segpack::read_file_or_packed(path, bytes)) continue;
-            HeadShapes hs;
-            std::string why;
-            if (!parse_face_shapes_section(bytes.data(), bytes.size(), m.vertex_count, hs, &why) || m.vertex_count > FaceMorphState::kMaxVerts) {
-                log::warnf("[face] %s: %s - no face shapes on it", path.c_str(), why.empty() ? "too many vertices" : why.c_str());
-                continue;
-            }
-            add(FaceMorphState::mh_head_key(k, l), hs);
-            ++mh_heads;
+            if (!m.index_count || !segpack::file_or_packed_exists(path)) continue;
+            if (has(FaceMorphState::mh_head_key(k, l), path, m.vertex_count)) ++mh_heads;
         }
     }
     for (int h = 0; h < kPeopleHeads; ++h) {
         const SkinMesh& m = people_->heads[h][0];
         if (!m.index_count) continue;
-        std::string path;
         for (const char* dir : { "assets/character/", "../assets/character/" }) {
             const std::string p = std::string(dir) + "people_head_" + std::to_string(h) + ".qchar";
-            if (segpack::file_or_packed_exists(p)) { path = p; break; }
+            if (segpack::file_or_packed_exists(p)) { has(h, p, m.vertex_count); break; }
         }
-        std::vector<uint8_t> bytes;
-        if (path.empty() || !segpack::read_file_or_packed(path, bytes)) continue;
-        HeadShapes hs;
-        std::string why;
-        if (!parse_qchar_face_shapes(bytes.data(), bytes.size(), hs, &why)) {
-            if (!why.empty()) log::warnf("[face] %s: %s - no face shapes on it", path.c_str(), why.c_str());
-            continue;
-        }
-        if (hs.vertex_count != m.vertex_count || hs.vertex_count > FaceMorphState::kMaxVerts) {
-            log::warnf("[face] %s: %u vertices in its shapes, %u in its mesh (at most %u) - no face shapes on it", path.c_str(), hs.vertex_count, m.vertex_count, FaceMorphState::kMaxVerts);
-            continue;
-        }
-        add(h, hs);
     }
-    if (packed.empty()) { log::info("[face] no head file has face shapes (tools/character/make_people.py ... faces)"); return; }
+    if (!n_heads) { log::info("[face] no head file has face shapes (tools/character/make_people.py ... faces)"); return; }
     // Check the pipeline input before allocating or queuing any uploads.
     F.module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/face_morph.comp.spv");
     if (!F.module) {
@@ -221,8 +208,6 @@ void VulkanEngine::init_face_morph() {
         destroy_face_morph();
         return;
     }
-    F.entries = packed.size() / 4;
-    F.bytes = off.size() * 4 + packed.size() * 4;
     auto make = [&](VkDeviceSize size, bool mapped, VmaAllocation& alloc, void** map) {
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -239,39 +224,6 @@ void VulkanEngine::init_face_morph() {
         if (map) *map = info.pMappedData;
         return b;
     };
-    // The shapes themselves: in video memory, copied there once through a staging buffer (2026-12-08, MetaHuman faces:
-    // 48 MB of them left the mapped kind in memory the GPU reads over the bus - the pass took 0.3 - 0.6 ms, not 0.02).
-    auto upload = [&](const std::vector<uint32_t>& src, VmaAllocation& alloc) {
-        const VkDeviceSize size = src.size() * 4;
-        VkBufferCreateInfo bci{};
-        bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bci.size = size;
-        bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        VkBuffer dst = VK_NULL_HANDLE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &dst, &alloc, nullptr), "face shapes buffer");
-        bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        VmaAllocationCreateInfo sci{};
-        sci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-        sci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        VkBuffer stage = VK_NULL_HANDLE;
-        VmaAllocation stage_a = nullptr;
-        VmaAllocationInfo info{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &sci, &stage, &stage_a, &info), "face shapes staging");
-        std::memcpy(info.pMappedData, src.data(), size_t(size));
-        vmaFlushAllocation(allocator_, stage_a, 0, VK_WHOLE_SIZE);
-        VmaAllocator al = allocator_;
-        // Offsets and entries stay exclusive. Upload on the same queue
-        // that will read them, including gpu_async_submit's memory barrier.
-        gpu_async_submit(device_, face_morph_async_ ? compute_queue_ : graphics_queue_,
-            face_morph_async_ ? compute_queue_family_ : graphics_queue_family_,
-            [=](VkCommandBuffer cmd) { const VkBufferCopy r{ 0, 0, size }; vkCmdCopyBuffer(cmd, stage, dst, 1, &r); },
-            [al, stage, stage_a]() { vmaDestroyBuffer(al, stage, stage_a); });
-        return dst;
-    };
-    F.off_buf = upload(off, F.off_alloc);
-    F.ent_buf = upload(packed, F.ent_alloc);
     // FACIAL HAIR (stage 5): each shaped MetaHuman level's hair file's facial-hair bindings (mh_<who>_hair_lod<n>.qfb,
     // tools/character/mh_beard.py) into the start of the output buffer: [first facial vertex, one u32 a facial vertex]
     {
@@ -343,10 +295,10 @@ void VulkanEngine::init_face_morph() {
     lci.bindingCount = 4;
     lci.pBindings = lb;
     vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &F.set_layout), "face shapes set layout");
-    VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 };
+    VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * FaceMorphState::kPacks };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pci.maxSets = 1;
+    pci.maxSets = FaceMorphState::kPacks;
     pci.poolSizeCount = 1;
     pci.pPoolSizes = &ps;
     vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &F.pool), "face shapes pool");
@@ -355,18 +307,7 @@ void VulkanEngine::init_face_morph() {
     dai.descriptorPool = F.pool;
     dai.descriptorSetCount = 1;
     dai.pSetLayouts = &F.set_layout;
-    vk_check(vkAllocateDescriptorSets(device_, &dai, &F.set), "face shapes set");
-    VkDescriptorBufferInfo bi[4] = { { F.off_buf, 0, VK_WHOLE_SIZE }, { F.ent_buf, 0, VK_WHOLE_SIZE }, { F.w_buf, 0, VK_WHOLE_SIZE }, { F.out_buf, 0, VK_WHOLE_SIZE } };
-    VkWriteDescriptorSet w[4]{};
-    for (uint32_t i = 0; i < 4; ++i) {
-        w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[i].dstSet = F.set;
-        w[i].dstBinding = i;
-        w[i].descriptorCount = 1;
-        w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        w[i].pBufferInfo = &bi[i];
-    }
-    vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
+    for (FaceMorphState::Pack& p : F.packs) vk_check(vkAllocateDescriptorSets(device_, &dai, &p.set), "face shapes set");      // (a pack's buffers are written into it when it comes in)
     VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 20 };
     VkPipelineLayoutCreateInfo pli{};
     pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -383,11 +324,116 @@ void VulkanEngine::init_face_morph() {
     cci.stage.pName = "main";
     cci.layout = F.layout;
     vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &F.pipe), "face shapes pipeline");
-    int n = 0;
-    for (const auto& h : F.heads) n += h.ok ? 1 : 0;
-    log::infof("[face] face shapes on %d heads (%d of them MetaHumans' levels 0 / 1): %zu deltas, %.1f MB on the GPU (+ %.1f MB output), up to %u faces a frame",
-               n, mh_heads, F.entries, double(F.bytes) / 1048576.0, double(sizeof(glm::vec4) * (FaceMorphState::kBindVec4 + 3ull * FaceMorphState::kMaxVerts * FaceMorphState::kSlots * kFrameOverlap)) / 1048576.0,
-               FaceMorphState::kSlots);
+    log::infof("[face] face shapes on %d heads (%d of them MetaHumans' levels 0 / 1), read as people come near: at most %d people's; up to %u faces a frame",
+               n_heads, mh_heads, FaceMorphState::kPacks, FaceMorphState::kSlots);
+}
+
+// ---- THE SHAPES STREAM (state/face_morph.h Pack). `want`: the people drawn with a detailed head, by distance.
+void VulkanEngine::face_morph_stream(std::vector<std::pair<float, int>>& want) {
+    using Pack = FaceMorphState::Pack;
+    FaceMorphState& F = *face_morph_;
+    std::sort(want.begin(), want.end());
+    int groups[FaceMorphState::kPacks], n = 0;
+    for (const auto& [d2, h] : want) {
+        const int g = FaceMorphState::group_of(h);
+        if (n < FaceMorphState::kPacks && std::find(groups, groups + n, g) == groups + n) groups[n++] = g;
+    }
+    for (Pack& p : F.packs) if (p.st != Pack::Free && std::find(groups, groups + n, p.group) != groups + n) p.used = frame_number_;
+    for (Pack& p : F.packs) {
+        if (p.st == Pack::Copying && p.copied) {
+            VkDescriptorBufferInfo bi[4] = { { p.off_buf, 0, VK_WHOLE_SIZE }, { p.ent_buf, 0, VK_WHOLE_SIZE }, { F.w_buf, 0, VK_WHOLE_SIZE }, { F.out_buf, 0, VK_WHOLE_SIZE } };
+            VkWriteDescriptorSet w[4]{};
+            for (uint32_t i = 0; i < 4; ++i) {
+                w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = p.set; w[i].dstBinding = i; w[i].descriptorCount = 1;
+                w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[i].pBufferInfo = &bi[i];
+            }
+            vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);      // (no frame in flight uses the set: it was free)
+            p.st = Pack::In;
+        }
+        if (p.st != Pack::Reading || p.job.busy()) continue;
+        const int first = p.group < kPeopleHeads ? p.group : FaceMorphState::mh_head_key(p.group - kPeopleHeads, 0);
+        const int levels = p.group < kPeopleHeads ? 1 : FaceMorphState::kMhLevels;
+        for (int l = 0; l < levels; ++l) if (F.heads[first + l].ok && !p.heads[l].ok) {
+            log::warnf("[face] %s: %s - no face shapes on it", F.files[first + l].c_str(), p.fault.c_str());
+            F.heads[first + l].ok = false;
+        }
+        if (p.packed.empty()) { p.st = Pack::Free; p.group = -1; continue; }
+        // In video memory, copied there through one staging buffer (read over the bus the pass took 0.3 - 0.6 ms, not 0.02).
+        const VkDeviceSize so = p.off.size() * 4, se = p.packed.size() * 4;
+        auto buffer = [&](VkDeviceSize size, VkBufferUsageFlags use, bool host, VkBuffer& b, VmaAllocation& a) -> void* {
+            VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+            bci.size = size; bci.usage = use;
+            VmaAllocationCreateInfo aci{};
+            aci.usage = host ? VMA_MEMORY_USAGE_AUTO_PREFER_HOST : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+            if (host) aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+            VmaAllocationInfo info{};
+            vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &b, &a, &info), "face shapes buffer");
+            return info.pMappedData;
+        };
+        buffer(so, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, p.off_buf, p.off_alloc);
+        buffer(se, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, p.ent_buf, p.ent_alloc);
+        VkBuffer stage = VK_NULL_HANDLE;
+        VmaAllocation stage_a = nullptr;
+        auto* map = static_cast<uint8_t*>(buffer(so + se, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, stage, stage_a));
+        std::memcpy(map, p.off.data(), size_t(so));
+        std::memcpy(map + so, p.packed.data(), size_t(se));
+        vmaFlushAllocation(allocator_, stage_a, 0, VK_WHOLE_SIZE);
+        p.bytes = size_t(so + se);
+        std::vector<uint32_t>().swap(p.off); std::vector<uint32_t>().swap(p.packed);
+        p.copied = false;
+        p.st = Pack::Copying;
+        VmaAllocator al = allocator_;
+        // (on the queue that reads them: offsets and entries stay exclusive, and gpu_async_submit's barrier covers the pass)
+        gpu_async_submit(device_, face_morph_async_ ? compute_queue_ : graphics_queue_,
+            face_morph_async_ ? compute_queue_family_ : graphics_queue_family_,
+            [=, ob = p.off_buf, eb = p.ent_buf](VkCommandBuffer cmd) {
+                const VkBufferCopy a{ 0, 0, so }, b{ so, 0, se };
+                vkCmdCopyBuffer(cmd, stage, ob, 1, &a);
+                vkCmdCopyBuffer(cmd, stage, eb, 1, &b);
+            },
+            [al, stage, stage_a, done = &p.copied]() { vmaDestroyBuffer(al, stage, stage_a); *done = true; });
+    }
+    // ---- somebody whose shapes are not here: into a free pack, or the one longest unused (a second at least). One a frame.
+    for (int i = 0; i < n; ++i) {
+        const int g = groups[i];
+        if (std::any_of(std::begin(F.packs), std::end(F.packs), [&](const Pack& p) { return p.st != Pack::Free && p.group == g; })) continue;
+        Pack* to = nullptr;
+        for (Pack& p : F.packs) {
+            if (p.st == Pack::Free) { to = &p; break; }
+            if (p.st == Pack::In && p.used + 60 < frame_number_ && (!to || p.used < to->used)) to = &p;
+        }
+        if (!to) break;
+        if (to->off_buf) vmaDestroyBuffer(allocator_, to->off_buf, to->off_alloc);
+        if (to->ent_buf) vmaDestroyBuffer(allocator_, to->ent_buf, to->ent_alloc);
+        to->off_buf = to->ent_buf = VK_NULL_HANDLE;
+        to->st = Pack::Reading; to->group = g; to->used = frame_number_;
+        to->fault.clear();
+        for (FaceMorphState::Head& h : to->heads) h = {};
+        const bool old = g < kPeopleHeads;
+        const int first = old ? g : FaceMorphState::mh_head_key(g - kPeopleHeads, 0), levels = old ? 1 : FaceMorphState::kMhLevels;
+        struct Ask { std::string path; uint32_t verts; };
+        std::vector<Ask> asks;
+        for (int l = 0; l < levels; ++l) asks.push_back({ F.heads[first + l].ok ? F.files[first + l] : std::string(), F.heads[first + l].vcount });
+        jobs::run_long(to->job, [to, old, asks] {
+            for (size_t l = 0; l < asks.size(); ++l) {
+                if (asks[l].path.empty()) continue;
+                std::vector<uint8_t> bytes;
+                HeadShapes hs;
+                std::string why;
+                if (!segpack::read_file_or_packed(asks[l].path, bytes)) { to->fault = "not read"; continue; }
+                if (!(old ? parse_qchar_face_shapes(bytes.data(), bytes.size(), hs, &why)
+                          : parse_face_shapes_section(bytes.data(), bytes.size(), asks[l].verts, hs, &why)) || hs.vertex_count != asks[l].verts) {
+                    to->fault = why.empty() ? "not the vertices of its mesh" : why;
+                    continue;
+                }
+                const uint32_t ebase = uint32_t(to->packed.size() / 4);
+                to->heads[l] = { uint32_t(to->off.size()), hs.vertex_count, true };
+                for (uint32_t o : hs.offsets) to->off.push_back(ebase + o);
+                to->packed.insert(to->packed.end(), hs.packed.begin(), hs.packed.end());
+            }
+        });
+        break;
+    }
 }
 
 float VulkanEngine::face_morph_gp_w(uint32_t id, const SkinMesh* drawn) const {
@@ -433,21 +479,26 @@ bool VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
     // is drawn whole then (tps.cpp), on a MetaHuman build its head has shapes as any other's - it takes a slot first
     // (id kOwnFaceId: its avatar has none), whoever else is near.
     float own_w[kWeights] = {};
-    const bool own = tps_ && tps_->on && tps_->av.drawn && tps_->av.palette >= 0 && ::talk_face_own(own_w);
+    static std::vector<std::pair<float, int>> want;      // (who should have his shapes in: face_morph_stream)
+    want.clear();
+    const bool own_head = tps_ && tps_->on && tps_->av.drawn && tps_->av.palette >= 0;
+    const bool own = own_head && ::talk_face_own(own_w);
     auto head_key = [&](int mh,int requested) {
         const int level=startup::resident_level(people_->mh_head[mh],FaceMorphState::kMhLevels,requested);
         return level<0 ? -1 : FaceMorphState::mh_head_key(mh,level);
     };
-    if (own) {
+    if (own || (own_head && talk_active())) {      // (his shapes are asked for when the talk begins, before he says a word)
         const MpAvatar& a = tps_->av;
         if (const int mh = mh_of_build(int(a.build)); mh >= 0 && people_->mh_ok[mh] && a.mesh_lod >= 0 && a.mesh_lod < FaceMorphState::kMhLevels)
-            if (const int h = head_key(mh,a.mesh_lod); h>=0 && F.heads[h].ok) facemorph::consider(cand, nc, Cand{ -1.0f, &a, h, kOwnFaceId });
+            if (const int h = head_key(mh,a.mesh_lod); h>=0 && F.heads[h].ok) {
+                want.push_back({ -1.0f, h });
+                if (own && F.pack_of(h)) facemorph::consider(cand, nc, Cand{ -1.0f, &a, h, kOwnFaceId });
+            }
     }
     for (const MpAvatar& a : npc_bodies_) {
         if (!a.id || !a.drawn || !a.person || a.palette < 0) continue;
         const glm::vec3 d = a.eye - eye;
         const float d2 = glm::dot(d, d);
-        if (nc == int(std::size(cand)) && d2 > cand[nc - 1].d2) continue;
         int h = -1;
         if (const int mh = mh_of_build(int(a.build)); mh >= 0 && people_->mh_ok[mh]) {      // (a MetaHuman: its own head, levels 0 and 1)
             if (a.mesh_lod < 0 || a.mesh_lod >= FaceMorphState::kMhLevels) continue;
@@ -459,8 +510,10 @@ bool VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
             if (h < 0 || h >= kPeopleHeads) continue;
         }
         if (!F.heads[h].ok) continue;
-        facemorph::consider(cand, nc, Cand{ d2, &a, h, a.id });
+        want.push_back({ d2, h });
+        if (F.pack_of(h)) facemorph::consider(cand, nc, Cand{ d2, &a, h, a.id });
     }
+    face_morph_stream(want);
     // (a face keeps its slot while it stays among the nearest: its last frame's weights are there for the motion vectors)
     bool keep[FaceMorphState::kSlots] = {};
     int slot_of[FaceMorphState::kSlots];
@@ -579,17 +632,19 @@ bool VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
         const uint32_t region = fslot * FaceMorphState::kSlots + uint32_t(s);
         const uint32_t out_base = FaceMorphState::kBindVec4 + region * FaceMorphState::kMaxVerts * 3u;
         S.gp_w = float(out_base + 1u);
+        FaceMorphState::Pack* pk = F.pack_of(S.head);
+        if (!pk) { S = FaceMorphState::Slot{}; continue; }      // (its shapes were given away this very frame: the region keeps what it says it holds)
+        FaceMorphState::Pack& P = *pk;
+        P.used = frame_number_;
         if (!F.regions[region].update(S.head, body_scale_, S.w, S.w_prev)) continue;
-        if (!shaped) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.pipe);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.layout, 0, 1, &F.set, 0, nullptr);
-        }
+        if (!shaped) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.pipe);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.layout, 0, 1, &P.set, 0, nullptr);
         first = std::min(first, region);
         last = std::max(last, region);
         float* dst = F.w_map + size_t(region) * kWeights * 2;
         std::memcpy(dst, S.w, sizeof(S.w));
         std::memcpy(dst + kWeights, S.w_prev, sizeof(S.w_prev));
-        const FaceMorphState::Head& H = F.heads[S.head];
+        const FaceMorphState::Head& H = P.heads[S.head < kPeopleHeads ? 0 : (S.head - kPeopleHeads) % FaceMorphState::kMhLevels];
         // (the normal deltas in full for every head: since the recook a face unit turns a skin normal by 20 degrees at most -
         //  mh_face_shapes.py TURN_MOST; the bartender's special case of 2026-12-08, normals left out, went with it)
         struct { uint32_t vbase, count, out_base, wbase; float scale; } pc{ H.vbase, H.vcount, out_base, region * uint32_t(kWeights) * 2u, body_scale_ };

@@ -51,7 +51,7 @@ constexpr float kWalkAhead = 48.0f;                      // ... which are made o
 // along the river. A single background request prepares the visible piece
 // without waiting behind unrelated long jobs during world startup.
 struct LodPrep {
-    std::future<void> job;
+    std::future<game::LevelMesh> job;      // (the level unpacked, its coarser forms made)
     int  piece = -1, level = -1;
 };
 LodPrep g_prep;
@@ -363,6 +363,8 @@ void VulkanEngine::rockf_poll() {
     const bool ready = g_prep.job.valid() && R.retired.empty() &&
         g_prep.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     int pending_piece = -1, pending_level = -1;
+    game::LevelMesh prepared;
+    if (ready) prepared = g_prep.job.get();
     float best = -1.0f;
     R.force_draw = false;
     // Maintain placement order for upload priority and the ray scene.
@@ -401,12 +403,12 @@ void VulkanEngine::rockf_poll() {
         if (want >= 0 && !levels[want].made) {
             if (ready && g_prep.piece == in.piece && g_prep.level == want) {
                 CPU_SCOPE("+rockf-make");
-                const auto& lm = rockf::kit()[size_t(in.piece)].lod[want];
+                const auto& lm = prepared;
                 std::vector<CastleMeshGpu> one;
                 one.push_back(make_mesh_part(lm));
                 build_mesh_part_blas(one);
                 levels[want] = { one[0], true, now, uint32_t(lm.idx.size() / 3) };
-            } else if (ready || !g_prep.job.valid()) {
+            } else if (!g_prep.job.valid()) {
                 const float rank = rock_lod::priority(size, d, state.level < 0);
                 if (rank > best) { best = rank; pending_piece = in.piece; pending_level = want; }
             }
@@ -419,15 +421,17 @@ void VulkanEngine::rockf_poll() {
         const uint8_t tr = d < trace ? 1 : (d > trace * rock_lod::trace_exit ? 0 : R.traced[i]);
         if (tr != R.traced[i]) { R.traced[i] = tr; changed = true; }
     }
-    if (ready) g_prep.job.get();
     if (pending_piece >= 0) {
         g_prep.piece = pending_piece; g_prep.level = pending_level;
-        const auto* pm = &rockf::kit()[size_t(pending_piece)].lod[pending_level];
-        g_prep.job = std::async(std::launch::async, [pm] {
+        const auto* packed = &rockf::kit()[size_t(pending_piece)].lod[pending_level];
+        g_prep.job = std::async(std::launch::async, [packed] {
             jobs::Background bg(jobs::Background::Nearby);
+            game::LevelMesh lm = packed->whole();
+            const auto* pm = &lm;
             static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
             if (!no_lod && !pm->sway && pm->tex_albedo != -3)
                 prepare_mesh_lods(reinterpret_cast<const Vertex*>(pm->verts.data()), pm->verts.size(), pm->idx.data(), pm->idx.size());
+            return lm;
         });
     }
     // Levels nobody has wanted for a while go back.
@@ -630,7 +634,7 @@ void VulkanEngine::rockf_tops_poll() {
     const bool home_rocks = !no_home_rocks && globe::current().home && !veg_arch_.empty();
     if (home_rocks) sig = (sig ^ uint64_t(veg_inst_cpu_.size() + 7u)) * 1099511628211ull;
     if (c == R.tops_c && sig == R.tops_sig) return;
-    struct Item { const game::LevelMesh* m; glm::mat4 M; bool washed; bool wide; };
+    struct Item { const game::LevelMesh* m; glm::mat4 M; bool washed; bool wide; const rockf::Lod* rock = nullptr; };      // (rock: a piece of the kit, unpacked by the job)
     std::vector<Item> items;
     if (home_rocks)
         for (const VegInstance& V : veg_inst_cpu_) {
@@ -653,14 +657,16 @@ void VulkanEngine::rockf_tops_poll() {
     R.tops_c = c; R.tops_sig = sig; R.tops_empty = nothing;
     if (nothing && was_empty && !R.tops_px.empty()) return;        // (nothing there before, nothing now: the picture on the GPU is still empty)
     items.reserve(items.size() + in_win.size());
-    for (size_t idx : in_win) items.push_back({ &rockf::kit()[size_t(I[idx].piece)].lod[1], rockf::transform(I[idx]), I[idx].why == 8 || I[idx].look >= 2, false });      // (the sandstone's slickrock and cliff walls: bare, no grass on them)
+    for (size_t idx : in_win) items.push_back({ nullptr, rockf::transform(I[idx]), I[idx].why == 8 || I[idx].look >= 2, false, &rockf::kit()[size_t(I[idx].piece)].lod[1] });      // (the sandstone's slickrock and cliff walls: bare, no grass on them)
     job = std::async(std::launch::async, [items = std::move(items), N, T, org, n_in = in_win.size()]() { jobs::Background bg;
     std::vector<float> P(size_t(N) * N * 2, 0.0f);
     bool cut_banks = false;
+    std::unordered_map<const rockf::Lod*, game::LevelMesh> rocks;
     for (const Item& it : items) {
-        const bool bank = it.m->tex_normal == -14;
+        if (it.rock && !rocks.count(it.rock)) rocks.emplace(it.rock, it.rock->whole());
+        const game::LevelMesh& m = it.rock ? rocks[it.rock] : *it.m;
+        const bool bank = m.tex_normal == -14;
         cut_banks |= bank;
-        const game::LevelMesh& m = *it.m;
         const glm::mat4& M = it.M;
         // (2026-11-27: the stones in the river (why 8) are washed bare - no turf or grass on their tops)
         const bool washed = it.washed;

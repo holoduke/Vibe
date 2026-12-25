@@ -255,11 +255,11 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             const glm::vec3 rgt(-f.z, 0.0f, f.x);
             const int W = terrain_data_.dim + 1;
             auto base_at = [&](float x, float z) {
-                if (terrain_baseline_heights_.size() != terrain_data_.heights.size()) return sample_terrain_height(x, z);
+                if (!terrain_base_.fits(terrain_data_.heights)) return sample_terrain_height(x, z);
                 const float fx = std::clamp((x - terrain_data_.origin_x) / terrain_data_.cell, 0.0f, float(terrain_data_.dim) - 1e-3f);
                 const float fz = std::clamp((z - terrain_data_.origin_z) / terrain_data_.cell, 0.0f, float(terrain_data_.dim) - 1e-3f);
                 const int ix = int(fx), iz = int(fz); const float tx = fx - float(ix), tz = fz - float(iz);
-                auto b = [&](int a, int c) { return terrain_baseline_heights_[size_t(c) * size_t(W) + size_t(a)]; };
+                auto b = [&](int a, int c) { const size_t i = size_t(c) * size_t(W) + size_t(a); return terrain_base_.at(i, terrain_data_.heights[i]); };
                 return (b(ix, iz) * (1.0f - tx) + b(ix + 1, iz) * tx) * (1.0f - tz) + (b(ix, iz + 1) * (1.0f - tx) + b(ix + 1, iz + 1) * tx) * tz;
             };
             const int oct = std::clamp(rt_.terrain_raymarch_octaves, 4, 24);

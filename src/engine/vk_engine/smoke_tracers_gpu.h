@@ -38,7 +38,13 @@ struct FrameIn {
 };
 struct FrameOut { bool live = false; glm::vec3 corner{0.0f}; int tracers = 0, vortons = 0; };
 
-bool init(VkDevice dev, VmaAllocator al, const std::string& shader_dir, VkSampler linear, VkImageView grid_air, VkImageView grid_dye);
+bool init(VkDevice dev, VmaAllocator al, const std::string& shader_dir);       // the pipeline and its sets; no pictures yet
+// The layer's memory follows the grids' (smoke_volume.cpp SmokeVol::res): make on a worker, then write_sets on the frame
+// thread; release hands it to a grave that reap empties once the frames in flight are over.
+bool make(VkDevice dev, VmaAllocator al);
+void write_sets(VkDevice dev, VkSampler linear, VkImageView grid_air, VkImageView grid_dye);
+void release(uint64_t frame);
+void reap(VkDevice dev, uint64_t frame);
 FrameOut update(VkDevice dev, const FrameIn& in);
 VkImageView density_view();         // the box's density (r16f, GENERAL), for the march; VK_NULL_HANDLE when there is none
 VkImageView light_view();           // the optical depth towards the sun through the box's smoke (r16f, GENERAL)

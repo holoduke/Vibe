@@ -107,7 +107,7 @@ struct Layer {
     const char* name = "";
     glm::vec4 b{0.0f};                 // the picture's bounds (min x, min z, max x, max z)
     int w = 0, h = 0;
-    std::vector<uint8_t> px;           // the finished picture (kept: an HDR switch uploads it again)
+    std::vector<uint8_t> px;           // the finished picture, until it is on the card (an HDR switch bakes it again)
     Texture2D tex{};
     uint64_t id = 0;                   // ImTextureID
     bool hdr = false;                  // uploaded PQ-coded
@@ -495,9 +495,11 @@ static void map_upkeep(VulkanEngine& E, MapState& M, float dt, float sea, glm::v
             L->job.reset();
             CPU_SCOPE("+map-upload");
             map_upload(E, *L, dev, alloc, q, qf, M.sampler, hdr, paper);
+            std::vector<uint8_t>().swap(L->px);      // (the card has it: 29 MB for the three)
             log::infof("[map] %s: %d x %d px baked in %.0f ms (background)", L->name, L->w, L->h, ms);
-        } else if (L->ready() && !L->next_done && L->hdr != hdr && !L->px.empty()) {
-            map_upload(E, *L, dev, alloc, q, qf, M.sampler, hdr, paper);
+        } else if (L->ready() && !L->busy() && L->hdr != hdr && !M.base.busy() && !M.overview.busy()) {
+            // (the screen went to or from HDR: the pictures are baked again, coded for it)
+            if (L == &M.detail) M.detail_focus = glm::vec2(1e9f); else { M.world_sig = 0; M.sig_t = 1e3f; }      // (sig_t: at once, not at the next look)
         }
     }
 }

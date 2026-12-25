@@ -86,7 +86,7 @@ bool VulkanEngine::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::
         // Trace the actual doors, bonnet and body. Their draw transforms include
         // hinge motion. Glass and the unoccupied space above a door stay open.
         auto model = cdmg_->models.find(c->dir);
-        const bool trace = panel && model != cdmg_->models.end() && model->second && !model->second->panels.empty();
+        const bool trace = panel && model != cdmg_->models.end() && model->second && !model->second->sheets().empty();
         if (trace) {
             for (const auto& part : model->second->panels) {
                 const size_t slot = c->draw_first + part.offset;

@@ -1300,6 +1300,8 @@ void VulkanEngine::init_jeep() {
                        double(t.suspension_travel_up), double(t.suspension_travel_down), t.long_travel ? " (preloaded)" : "");
         }
     }
+    // (every cage is made: the parts' vertices wait packed for a car of the kind to be hit - state/car_damage.h)
+    if (cdmg_) for (auto& kv : cdmg_->models) if (kv.second) kv.second->pack_spare();
     // (the bus: out of the players' cars, parked far under the world - only its copies are drawn)
     for (size_t i = 0; i < jeep_all_.size(); ++i)
         if (dir_kind(jeep_all_[i]->dir) == npc::kBus) {
@@ -1710,12 +1712,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                 P.idx = lm.idx;
                 if (P.paint || lm.tex_albedo == -6 || lm.tex_albedo == -13 || lm.tex_albedo == -14 ||
                     g.name == "s_carbon" || g.name == "s_titanium" || g.name == "j_steel") {
-                    auto& panel = dmodel->panels.emplace_back();
-                    panel.offset = P.offset;
-                    panel.positions.reserve(P.verts.size());
-                    for (const Vertex& v : P.verts) panel.positions.push_back(v.position);
-                    panel.indices = P.idx;
-                    panel.build();
+                    P.sheet = true;      // (what a bullet is traced against: CarDamageState::Model::sheets)
                 }
                 dmodel->parts.push_back(std::move(P));
             }
@@ -1988,6 +1985,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             if (i>=2) pc.wheel[i].y+=J.rear_lift;
         }
         pc.rear_engine=car_structure::layout(J.dir).aft;
+        if (!g_mesh_file_cache_on) dmodel->pack_spare();      // (at start-up all of them at once, when their cages are made)
     } JTM();
     for (int i = 0; i < 4; ++i) J.tune.wheel_pos[i] = J.wheel_pos[i];
     J.tune.wheel_radius = J.wheel_radius; J.tune.wheel_width = J.wheel_width;

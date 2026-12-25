@@ -1116,6 +1116,8 @@ void VulkanEngine::glass_draw_lenses_hr(VkCommandBuffer cmd) {
     vkCmdCopyImage(cmd, out, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, G.hr_copy, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
     vkinit::transition_image(cmd, G.hr_copy, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     vkinit::transition_image(cmd, out, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    // (the lens reads the depth through scene binding 29, which says DEPTH_READ_ONLY: in that layout for this pass, and back)
+    vkinit::transition_image_aspect(cmd, depth_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
 
     VkRenderingAttachmentInfo ca{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
     ca.imageView = out_view;
@@ -1150,6 +1152,7 @@ void VulkanEngine::glass_draw_lenses_hr(VkCommandBuffer cmd) {
         vkCmdDrawIndexed(cmd, L.mesh->index_count, 1, 0, 0, 0);
     }
     vkCmdEndRendering(cmd);
+    vkinit::transition_image_aspect(cmd, depth_image_, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
     vkinit::transition_image(cmd, out, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     G.lenses.clear();
 }

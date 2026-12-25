@@ -42,6 +42,10 @@
 #include "engine/texture.h"
 #include "engine/mesh.h"
 #include "engine/vk_engine/nheight.h"
+#include "engine/vk_engine/state/multiplayer.h"
+#include "engine/vk_engine/state/npc_dying.h"
+#include "engine/vk_engine/state/story.h"
+#include "engine/vk_engine/state/tps.h"
 
 #include <algorithm>
 #include <chrono>
@@ -72,6 +76,7 @@ bool by_need_slot(int kind, int slot) {
     if (slot == 34 || slot == 35) return true;                                 // car paint, seat canvas
     if (slot >= 37 && slot <= 42) return true;                                 // the service station
     if (slot >= 57 && slot <= 59) return true;                                 // mall granite, goods and signs
+    if (slot == 55 || slot == 56) return true;                                 // the MetaHumans' skin and wardrobe (their need: people_need)
     if (slot >= 47 && slot <= 52) return true;                                 // the mart's goods, room surfaces
     return false;
 }
@@ -146,7 +151,7 @@ void VulkanEngine::tex_stream_opt_in() {
     if (stream_off()) return;
     const uint32_t t = tail_dim();
     // (by the start of the label / path texture.cpp sees: world_textures.cpp)
-    for (const char* p : { "office/", "shop/", "place/",
+    for (const char* p : { "office/", "shop/", "place/", "people_mh/skin", "people_mh/wardrobe",
                            "assets/tex/Bricks078/Bricks078_8K-JPG_NormalGL", "assets/tex/Bricks078/Bricks078_SSDM",
                            "assets/tex/PaintedBricks001/", "assets/tex/Tiles130/", "assets/tex/Tiles074/" })
         texture_stream_opt_in(p, t);
@@ -230,6 +235,26 @@ void VulkanEngine::tex_stream_shutdown() {
     S.fade_for = VK_NULL_HANDLE;
     S.tex.clear(); S.items.clear();
     S.registered = false;
+}
+
+// THE PEOPLE'S ATLASES (slots 55, 56; 2026-12-24): four pictures of 8192 x 12288, 480 MB whole, and whole they are only
+// needed by a face within arm's reach. Metres from the eye to the nearest person's body, any kind of avatar.
+float VulkanEngine::people_nearest_m(glm::vec3 eye) const {
+    float best = 1e9f;
+    auto one = [&](const MpAvatar& a) {
+        if (a.palette < 0) return;
+        const glm::vec3 foot = glm::vec3(a.model[3]), up = glm::vec3(a.model[1]);
+        for (const float h : { 0.0f, 0.5f, 1.0f, 1.65f }) best = std::min(best, glm::distance(eye, foot + up * h) - 0.3f);
+        if (a.eye != glm::vec3(0.0f)) best = std::min(best, glm::distance(eye, a.eye) - 0.15f);
+    };
+    for (const MpAvatar& a : npc_bodies_) if (a.id) one(a);
+    if (mp_) for (const MpAvatar& a : mp_->avatars) one(a);
+    if (tps_ && tps_->on) one(tps_->av);
+    else if (body_drawn_) best = std::min(best, 0.35f);          // (his own arms before his eyes)
+    for (const NpcDying& c : npc_dying_) one(c.av);
+    for (const Corpse& c : corpses_) one(c.av);
+    if (story_) one(story_->body_av);
+    return std::max(best, 0.1f);
 }
 
 // Once a frame, in the frame's draw (after the culls: the part list is this frame's).
@@ -357,8 +382,17 @@ void VulkanEngine::tex_stream_tick() {
         const float pix_angle = 2.0f / (std::max(std::abs(current_frame_view_.proj[1][1]), 0.05f) * float(std::max(render_extent_.height, 1u)));
         const float bias = g_texture_sampler_ci.mipLodBias;
         const float aniso = g_texture_sampler_ci.anisotropyEnable ? std::log2(std::max(g_texture_sampler_ci.maxAnisotropy, 1.0f)) : 0.0f;
+        const float people_m = people_nearest_m(eye);
         for (size_t i = 0; i < S.tex.size(); ++i) {
             const Tex& T = S.tex[i];
+            if (!T.dead && T.kind <= 1 && (T.slot == kTexMetaHuman || T.slot == kTexMetaHuman + 1)) {
+                // Texels a metre, measured on the cast's meshes: a head's skin 2600; hair cards and eyes 6500 - 11000 (cloth 1000).
+                // No allowance for anisotropy: a body is round, some of it always faces the eye. Never under level 3 (2 MB):
+                // somebody steps round a corner.
+                const float per_m = T.slot == kTexMetaHuman ? 2600.0f : 9000.0f * float(T.src.width) / 8192.0f;
+                S.items[i].want = std::min(texstream::lod_for(people_m, pix_angle, per_m / float(T.src.width), T.src.width, bias, 0.3f), 3.0f);
+                continue;
+            }
             const float q = T.kind == 2 ? demand.relief(T.slot) : demand.at(T.slot);
             // The shorter axis limits usable detail on rectangular sheets.
             const auto across = std::min(T.src.width, T.src.height);

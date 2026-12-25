@@ -35,22 +35,25 @@ vec3 hit_person(vec2 vuv, HitTable t, uint look, float lod_uv) {
     int part = region - 16;
     if (part == 9) return L1.rgb * 0.85;      // (the hair's shell)
     const vec2 tile = vec2(2048.0, 1024.0);
+    // (the atlases stream: the picture may be without its largest levels - people.glsl mh_atlas_size; levels below count from the whole)
     vec2 as = vec2(textureSize(u_lp_albedo[kHitSkinSlot], 0));
+    float gone = log2(8192.0 / as.x);
+    as *= 8192.0 / as.x;
     int  id = int(L0.a + 0.5), cols = max(int(as.x / tile.x), 1);
     vec2 corner = vec2(float(id % cols), float(id / cols));
     vec2 s = tile / as;
     if (part <= 1) {
         float lod = clamp(lod_uv + log2(tile.x), 0.0, 6.0);
-        vec3 c = textureLod(u_lp_albedo[kHitSkinSlot], (corner + clamp(uv, 0.002, 0.998)) * s, lod).rgb;
+        vec3 c = textureLod(u_lp_albedo[kHitSkinSlot], (corner + clamp(uv, 0.002, 0.998)) * s, max(lod - gone, 0.0)).rgb;
         float lt = clamp((dot(c, vec3(0.2126, 0.7152, 0.0722)) - 0.02) / 0.10, 0.0, 1.0);
         return c * (1.0 + 1.2 * pow(1.0 - lt, 1.5));
     }
     vec2 ws = vec2(textureSize(u_lp_albedo[kHitSkinSlot + 1], 0));
     uv.y *= ws.x / ws.y;
-    vec4 c = textureLod(u_lp_albedo[kHitSkinSlot + 1], uv, clamp(lod_uv + log2(ws.x), 0.0, 7.0));
+    vec4 c = textureLod(u_lp_albedo[kHitSkinSlot + 1], uv, clamp(lod_uv + log2(ws.x), 0.0, 7.0));      // (ws: as it is now)
     if (part == 4) return c.r * 2.0 * L1.rgb;
     if (part == 5 || part == 8) {      // (brow and lash cards are solid to a ray: the face's own tone where there is no hair)
-        vec3 skin = textureLod(u_lp_albedo[kHitSkinSlot], (corner + vec2(0.25, 0.5)) * s, 7.0).rgb;
+        vec3 skin = textureLod(u_lp_albedo[kHitSkinSlot], (corner + vec2(0.25, 0.5)) * s, max(7.0 - gone, 0.0)).rgb;
         return mix(skin, L1.rgb, c.a * 0.75);
     }
     if (part == 2 || part == 3 || part == 12) {

@@ -18,6 +18,7 @@
 // A piece's own axes: x its width, y up (0 = where the ground is meant to be; it has a root
 // below), z toward its FRONT. Its back is what is sunk into a slope.
 
+#include "engine/packed_mesh.h"
 #include "game/level.h"
 #include "game/collision.h"
 #include "game/tri_collision.h"
@@ -33,9 +34,17 @@ namespace vibe::rockf {
 
 constexpr int kLevels = 3;
 
+// A level of detail in main memory: what the card has not asked for yet, or gave back when nobody stood near.
+struct Lod {
+    game::LevelMesh look;                   // its material and box; no vertices
+    PackedMesh      mesh;                   // uv = (ambient occlusion, curvature)
+    void set(game::LevelMesh&& m);
+    game::LevelMesh whole() const;          // unpacked (~1 ms for a big one; any thread)
+};
+
 struct Piece {
     std::string     name;
-    game::LevelMesh lod[kLevels];           // uv = (ambient occlusion, curvature)
+    Lod             lod[kLevels];
     glm::vec3       bmin{0.0f}, bmax{0.0f};
     // the solid cells: `cell` metres a side from `org`, x fastest, then y, then z
     glm::vec3       org{0.0f};

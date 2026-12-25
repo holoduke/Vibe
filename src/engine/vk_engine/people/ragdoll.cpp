@@ -220,15 +220,15 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
         glm::vec3 lo[kCorpseParts], hi[kCorpseParts];
         for (int k = 0; k < kCorpseParts; ++k) { lo[k] = glm::vec3(1e9f); hi[k] = glm::vec3(-1e9f); fit.box_bone[k] = box_bone_name[k][0] ? body_bone(box_bone_name[k]) : -1; }
         const auto mesh = ki < kinds.size() ? kinds[ki] : RtBodyKind{};
-        const size_t end = std::min({size_t(mesh.vfirst) + mesh.vcount, body_rt_rest_.size(), body_rt_skin_.size()});
+        const std::vector<RtBodyPoint>& points = rt_body_points();
+        const size_t end = std::min(size_t(mesh.vfirst) + mesh.vcount, points.size());
         for (size_t i = mesh.vfirst; i < end; ++i) {
-            const Vertex& s = body_rt_skin_[i];
-            const float bi[4] = { s.position.x, s.position.y, s.position.z, s.normal.x }, bw[4] = { s.normal.y, s.normal.z, s.uv.x, s.uv.y };
-            int best = 0; for (int q = 1; q < 4; ++q) if (bw[q] > bw[best]) best = q;
-            const size_t db = size_t(bi[best]);
+            const RtBodyPoint& s = points[i];
+            int best = 0; for (int q = 1; q < 4; ++q) if (s.part[q] > s.part[best]) best = q;
+            const size_t db = s.bone[best];
             if (db >= nbn) continue;
             const int k = part_of_bone[db];
-            const glm::vec3 v = body_rt_rest_[i].position;
+            const glm::vec3 v = s.position;
             // (the pelvis and the trunk: all their flesh is the box's - a trunk is flat, wider than deep, and its flesh reaches below the spine's joint; the others: the flesh of the bones it carries past its end)
             if (fit.box_bone[k] >= 0 && (k <= 1 || int(db) != pb[k])) { lo[k] = glm::min(lo[k], v); hi[k] = glm::max(hi[k], v); continue; }
             const PartDef& d = kParts[k];
@@ -969,22 +969,21 @@ void VulkanEngine::corpses_update(float dt) {
     // Match skin_rt.comp, including extra outfit bones after the base skeleton.
     const auto skin_point = [&](const Corpse& c, size_t i, int* dominant) {
         const auto& rows = c.av.pose_rows;
-        const glm::vec4 x(body_rt_rest_[i].position, 1.f);
-        const Vertex& s = body_rt_skin_[i];
-        const float bi[4] = { s.position.x, s.position.y, s.position.z, s.normal.x };
-        const float bw[4] = { s.normal.y, s.normal.z, s.uv.x, s.uv.y };
+        const RtBodyPoint& s = rt_body_points()[i];
+        const glm::vec4 x(s.position, 1.f);
         glm::vec3 o(0.f);
         float best = 0.f;
         for (int k = 0; k < 4; ++k) {
-            if (bw[k] <= 0.f) continue;
-            const size_t b = size_t(bi[k] + .5f);
+            const float w = s.weight(k);
+            if (w <= 0.f) continue;
+            const size_t b = s.bone[k];
             if (b >= rows.size() / 3) continue;
-            if (dominant && bw[k] > best && b < body_bones_.size()) {
-                best = bw[k];
+            if (dominant && w > best && b < body_bones_.size()) {
+                best = w;
                 *dominant = int(b);
             }
             const auto* r = rows.data() + 3 * b;
-            o += bw[k] * glm::vec3(glm::dot(r[0], x), glm::dot(r[1], x), glm::dot(r[2], x));
+            o += w * glm::vec3(glm::dot(r[0], x), glm::dot(r[1], x), glm::dot(r[2], x));
         }
         return glm::vec3(c.av.model * glm::vec4(o, 1.f));
     };
@@ -994,7 +993,7 @@ void VulkanEngine::corpses_update(float dt) {
     const auto rest_contact = [&](const Corpse& c) {
         const auto mesh = contact_mesh(c);
         const size_t end = size_t(mesh.vfirst) + mesh.vcount;
-        if (!mesh.vcount || end > body_rt_rest_.size() || end > body_rt_skin_.size()) return 0.f;
+        if (!mesh.vcount || end > rt_body_points().size()) return 0.f;
         constexpr int side = 28;
         glm::vec3 low[side * side];
         for (auto& v : low) v.y = 1e9f;
@@ -1237,7 +1236,7 @@ void VulkanEngine::corpses_update(float dt) {
                 //  asking the ground under every vertex was a 22 - 62 ms frame three seconds after every death -
                 //  "[hitch] +pose-corpses" in the owner's sessions. 2026-12-09: VIBE_LOG_LIE only - in every test run it was a
                 //  560 - 620 ms frame three seconds after a death on a MetaHuman body, 130 000 vertices: a hitch that looked like the game's)
-                if (log_lie && !c.av.pose_rows.empty() && !rt_body_kinds().empty() && body_rt_rest_.size() == body_rt_skin_.size()) {
+                if (log_lie && !c.av.pose_rows.empty() && !rt_body_kinds().empty() && !rt_body_points().empty()) {
                     const RtBodyKind mesh = contact_mesh(c);
                     float m_gap = 1e9f, m_y = 0.0f, m_g = 0.0f; int n_in = 0, m_bone = -1;
                     std::vector<int> in_by_bone(body_bones_.size(), 0);

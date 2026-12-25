@@ -3,6 +3,7 @@
 // kept per kind of car (its body's vertices, the cage they are bound to) and per damaged car (its
 // damage, its own bent copies of the meshes, its fallen pieces). A car never struck has nothing
 // here and costs nothing. vk_engine.h holds a pointer (private_state.cpp makes and frees it).
+#include "engine/packed_mesh.h"
 #include "engine/crash_bank.h"
 #include "engine/vk_engine.h"
 #include "engine/car_damage.h"
@@ -39,11 +40,19 @@ struct VulkanEngine::CarDamageState {
             glm::vec3 pivot{0},extent{0};
             float radius=1;
             std::vector<uint8_t> skins; // panel_mesh.h, welded outer skins by vertex
-            size_t offset = 0; int piece = 0; bool inner = false; bool paint=false; std::vector<int8_t> lip; std::vector<Vertex> verts; std::vector<uint32_t> idx; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
+            size_t offset = 0; int piece = 0; bool inner = false; bool paint=false; std::vector<int8_t> lip; std::vector<Vertex> verts; std::vector<uint32_t> idx;
+            bool sheet=false; PackedMesh spare; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
         std::vector<Part> parts;
-        // The binding worker rewrites Part's vertices and indices. Keep a read-only
-        // copy of the exterior paint triangles per model, shared by every car.
+        // Until a car of this kind is hit nobody reads the parts' vertices: they wait packed (Part::spare), made by a
+        // worker once the cars are loaded. The binding worker unpacks them and rewrites its copy; the packed one stays
+        // as built. From it come the exterior triangles a bullet is traced against (Part::sheet), at the first shot
+        // near a car of the kind.
         std::vector<bullet_mark::Panel> panels;
+        bool panels_made = false;
+        void pack_spare();                                          // (on a worker; the calls below wait for it)
+        void settle() { if (packing.valid()) packing.get(); }
+        void unpack_parts();
+        const std::vector<bullet_mark::Panel>& sheets();
         car_damage::Cage cage;                                      // as built (made at the first blow: cheap)
         std::vector<car_damage::Frame> rest_f;
         std::vector<std::vector<car_damage::Bind>> bind;            // per part, per vertex (a worker thread)
@@ -54,6 +63,7 @@ struct VulkanEngine::CarDamageState {
         std::vector<glm::vec3> group_n0;
         std::future<std::vector<std::vector<car_damage::Bind>>> binding;
         bool bound = false;
+        std::future<void> packing;                                  // (last: its destructor waits for the worker)
     };
     std::unordered_map<std::string, std::shared_ptr<Model>> models;     // by folder
 

@@ -210,6 +210,38 @@ The owner: "every object has a simplified version loaded at start, replaced by h
   textures' reading). No slow frame of the drive had the streamer in it; the slow frames there are (water sim stalls of
   about 40 ms, spray, NPC steps) come in both runs and do not fall together with loads.
 
+### People and effects stream too (2026-12-24)
+The owner: "low memory footprint", "everything as a simple version far away, whole near, given back when far". What was loaded
+whole at start and kept, and is not any more:
+- **The people's two atlases** (slots 55 skin, 56 wardrobe; four pictures of 8192 x 12288, 417 MB): by the distance of the nearest
+  person drawn, of any kind (`people_nearest_m`; the player's own arms count as 0.35 m). Texels a metre measured on the
+  cast's meshes: skin 2600, hair and eyes about 9000, cloth 1000. Never under level 3 (2 MB each). **The shaders count in the
+  atlas' WHOLE size** (`mh_atlas_size`, `hit_surface.glsl`): `textureSize` is the size of the levels that are in.
+- **Face shapes** (`people/face_morph.cpp`, `FaceMorphState::Pack`): 97 MB on the card and a 260 MB peak at start for four moving
+  faces. A person's shapes are read on a worker when they are among the ten nearest with a detailed head; the pack longest
+  unused makes room. Until they are in, the face is moved by its bones, as from further away.
+- **Smoke** (`smoke_volume.cpp`, `smoke_tracers.cpp`): three grids and the particle layer, 209 MB, made on a worker when something
+  smokes and given back 30 s after the last of it. The first moment of a smoke is without its volume.
+- **Tree pictures' normals**: without their largest level (162 -> 41 MB): the colour atlas and the light on a tree under 60 pixels do
+  not show it. `VIBE_TREE_NORMAL_FULL=1`: whole.
+- **The equipment atlas** (`terrain/kit_atlas.cpp`): BC7 (64 -> 16 MB), packed on the player's machine in the first run. `VIBE_KIT_RGBA8=1`: as before.
+- **The ground's old sun-shadow map** (`render/terrain_shadow_bake.cpp`): one lit texel while nothing reads it (the ray-marched
+  ground without raster grass); its worker and its copy of the heights are not made either. The game loop makes the real one when a
+  setting asks for it. 33 MB on the card, 64 MB of RAM.
+- **The driver's pipeline cache file** starts anew over 128 MB (was 400): it is held in RAM as a whole, more than once, and
+  most of a big one is shaders of older builds.
+- **Copies of meshes in main memory** (`engine/packed_mesh.h`, tests `[packed_mesh]`): what is on the card and needed again only now and
+  then waits losslessly packed, about a third of its size, and is unpacked where it is asked for:
+  - a car kind's parts (`state/car_damage.h` `Part::spare`): at the kind's first blow (by the binding worker) and at the first shot near one
+    (`Model::sheets`, on the game thread, a few ms once a kind);
+  - every level of the rock kits (`rock_formations.h` `Lod`; `whole()` unpacks): by the worker that prepares the level for the card, for
+    the walker's triangles and the picture of the tops.
+  The mesh that comes back is the same bit for bit: the caches that go by a mesh's contents still find it.
+- **The ground's baseline heights** (`engine/terrain_baseline.h`, tests `[terrain][memory]`): only the tiles that were dug or drawn on are
+  kept, not a second whole map (66 MB). **Whoever changes `terrain_data_.heights` calls `terrain_base_.before_edit(...)` first.**
+- **Sounds** kept decoded are 16 bits a sample (`audio.cpp`); **the map's pictures** and **the bodies' ray-traced copies** are not kept
+  beside the card's (of the bodies 28 bytes a vertex stay, for those on the ground: `RtBodyPoint`).
+
 ### The optimisation round: what the reference game does and what we do
 Read from the reference game's shaders (`dev/cd-shaders` notes). Already here before this round: depth pre-pass, the
 occlusion pyramid, GPU culling with indirect draws, the light grid, dynamic resolution, shadow maps drawn in turns, a
