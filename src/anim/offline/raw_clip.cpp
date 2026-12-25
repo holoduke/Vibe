@@ -1,6 +1,7 @@
 #include "anim/offline/raw_clip.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -378,6 +379,81 @@ std::vector<std::pair<int, int>> gallop_free_spans(const SkeletonDef& s, const R
         a = b;
     }
     return keep;
+}
+
+KneeEase ease_knees(const SkeletonDef& s, RawClip& c, const KneeEaseParams& p) {
+    KneeEase out;
+    const int legs[2][3] = { { s.find("LeftUpLeg"), s.find("LeftLeg"), s.find("LeftFoot") }, { s.find("RightUpLeg"), s.find("RightLeg"), s.find("RightFoot") } };
+    const int n = c.frames;
+    if (n < 5 || c.contact.size() != size_t(n) * 2) return out;
+    for (const auto& l : legs) if (l[0] < 0 || l[1] < 0 || l[2] < 0) return out;
+    std::vector<glm::quat> rot;
+    std::vector<glm::vec3> pos;
+    for (int k = 0; k < 2; ++k) {
+        const int up = legs[k][0], lo = legs[k][1], ft = legs[k][2];
+        float low = -1e9f;      // (the highest a standing ankle is: under it a foot may be at the ground)
+        std::vector<double> was(static_cast<size_t>(n)), x, w(static_cast<size_t>(n));
+        for (int f = 0; f < n; ++f) {
+            clip_fk(s, c, f, rot, pos);
+            const glm::vec3 a = glm::normalize(pos[size_t(lo)] - pos[size_t(up)]), b = glm::normalize(pos[size_t(ft)] - pos[size_t(lo)]);
+            was[size_t(f)] = double(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
+            if (c.contact[size_t(f) * 2 + size_t(k)]) low = std::max(low, pos[size_t(ft)].y);
+            w[size_t(f)] = c.contact[size_t(f) * 2 + size_t(k)] ? double(p.stand_weight) : 1.0;
+        }
+        // the smoothest curve near it: min sum w (x - was)^2 + smooth * sum (second difference of x)^2. A band of five, Gauss without pivots.
+        std::vector<std::array<double, 5>> m(static_cast<size_t>(n));      // (row i, columns i - 2 .. i + 2)
+        x.resize(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) { m[size_t(i)] = {}; m[size_t(i)][2] = w[size_t(i)]; x[size_t(i)] = w[size_t(i)] * was[size_t(i)]; }
+        for (int q = 0; q + 2 < n; ++q) {
+            constexpr double d[3] = { 1.0, -2.0, 1.0 };
+            for (int a = 0; a < 3; ++a) for (int b = 0; b < 3; ++b) m[size_t(q + a)][size_t(2 + b - a)] += double(p.smooth) * d[a] * d[b];
+        }
+        for (int i = 0; i < n; ++i)
+            for (int r = i + 1; r <= std::min(i + 2, n - 1); ++r) {
+                const double g = m[size_t(r)][size_t(2 + i - r)] / m[size_t(i)][2];
+                for (int col = i; col <= std::min(i + 2, n - 1); ++col) m[size_t(r)][size_t(2 + col - r)] -= g * m[size_t(i)][size_t(2 + col - i)];
+                x[size_t(r)] -= g * x[size_t(i)];
+            }
+        for (int i = n - 1; i >= 0; --i) {
+            for (int col = i + 1; col <= std::min(i + 2, n - 1); ++col) x[size_t(i)] -= m[size_t(i)][size_t(2 + col - i)] * x[size_t(col)];
+            x[size_t(i)] /= m[size_t(i)][2];
+        }
+        // the ankle nearer to or further from the hip on the line it is on; the leg solved to it
+        for (int f = 0; f < n; ++f) {
+            const double to = std::max(x[size_t(f)], double(glm::radians(p.least_deg)));
+            if (std::abs(to - was[size_t(f)]) < 1e-4) continue;
+            clip_fk(s, c, f, rot, pos);
+            const float a = glm::length(pos[size_t(lo)] - pos[size_t(up)]), b = glm::length(pos[size_t(ft)] - pos[size_t(lo)]);
+            const glm::vec3 d = pos[size_t(ft)] - pos[size_t(up)];
+            const float want = std::sqrt(std::max(a * a + b * b + 2.0f * a * b * float(std::cos(to)), 1e-6f));
+            float k_len = want / std::max(glm::length(d), 1e-4f);
+            // (no lower than it was, where it is near the ground)
+            if (const float y = pos[size_t(ft)].y; k_len > 1.0f && d.y < -1e-3f && pos[size_t(up)].y + d.y * k_len < std::min(low, y)) k_len = std::max(1.0f, (std::min(low, y) - pos[size_t(up)].y) / d.y);
+            const glm::vec3 at = pos[size_t(up)] + d * k_len;
+            const float moved = glm::length(at - pos[size_t(ft)]);
+            (c.contact[size_t(f) * 2 + size_t(k)] ? out.stand_moved : out.moved) = std::max(c.contact[size_t(f) * 2 + size_t(k)] ? out.stand_moved : out.moved, moved);
+            solve_leg(s, c, f, up, lo, ft, at, rot, pos);
+        }
+    }
+    return out;
+}
+
+void print_knees(const SkeletonDef& s, const RawClip& c) {
+    const int legs[2][3] = { { s.find("LeftUpLeg"), s.find("LeftLeg"), s.find("LeftFoot") }, { s.find("RightUpLeg"), s.find("RightLeg"), s.find("RightFoot") } };
+    std::vector<glm::quat> rot;
+    std::vector<glm::vec3> pos;
+    float last[2] = {};
+    for (int f = 0; f < c.frames; ++f) {
+        clip_fk(s, c, f, rot, pos);
+        std::printf("  %4d", f);
+        for (int k = 0; k < 2; ++k) {
+            const glm::vec3 a = pos[size_t(legs[k][1])] - pos[size_t(legs[k][0])], b = pos[size_t(legs[k][2])] - pos[size_t(legs[k][1])];
+            const float bend = std::acos(std::clamp(glm::dot(glm::normalize(a), glm::normalize(b)), -1.0f, 1.0f)) * 57.2957795f;
+            std::printf("   %6.1f %+6.1f %5.1f %c", double(bend), double(f ? bend - last[k] : 0.0f), double(pos[size_t(legs[k][2])].y * 100.0f), c.contact.size() > size_t(f) * 2 + 1 && c.contact[size_t(f) * 2 + size_t(k)] ? '#' : '.');
+            last[k] = bend;
+        }
+        std::printf("\n");
+    }
 }
 
 int remove_spikes(RawClip& c, float min_deg) {

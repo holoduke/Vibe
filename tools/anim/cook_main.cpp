@@ -143,11 +143,48 @@ static int kimodo_main(int argc, char** argv) {
     return 0;
 }
 
+// ONLY THE SPRINT TAKES OF A COOKED ASSET MADE AGAIN (2026-12-25): vibe_animcook --sprints <hy_loco dir> <base.qanim> <out.qanim>
+// [--as-before] [--trace]. Every other clip and the search's database stay byte for byte. --as-before: without ease_knees - says for
+// each take whether the bytes come out as they are in the base (the sources and the cook are still the same).
+static int sprints_main(int argc, char** argv) {
+    if (argc < 5) { std::fprintf(stderr, "usage: vibe_animcook --sprints <hy_loco dir> <base.qanim> <out.qanim> [--as-before] [--trace]\n"); return 2; }
+    bool before = false, trace = false;
+    for (int i = 5; i < argc; ++i) { before |= !std::strcmp(argv[i], "--as-before"); trace |= !std::strcmp(argv[i], "--trace"); }
+    anim::AnimAsset asset;
+    std::string why;
+    if (!asset.load(argv[3], &why)) { std::fprintf(stderr, "%s: %s\n", argv[3], why.c_str()); return 1; }
+    std::vector<anim::offline::TakeSource> takes;
+    for (const auto& clip : asset.clips) {
+        if (!clip.name.starts_with("hy_sprint")) continue;
+        anim::offline::TakeSource t{ clip.name.substr(3) + ".bvh", clip.name, clip.tags, false, true };
+        t.ease_knees = !before;
+        takes.push_back(t);
+    }
+    anim::offline::RetargetParams rp = anim::offline::smplh_params();
+    rp.contact = anim::offline::cmu_params().contact;
+    anim::AnimAsset made;
+    anim::offline::CookedClips cooked;
+    const auto log = [](const std::string& m) { std::puts(m.c_str()); };
+    if (!anim::offline::cook_takes(argv[2], takes, asset.skeleton, rp, {}, "Tencent HY-Motion 1.0 (text to motion), generated locally",
+                                   "Tencent HY-Motion 1.0 Community License (territory-limited: see License.txt of the model)", made, cooked, log, &why)
+        || made.clips.size() != takes.size()) { std::fprintf(stderr, "sprint cook failed: %s\n", why.c_str()); return 1; }
+    for (size_t i = 0; i < made.clips.size(); ++i) {
+        const int at = asset.find_clip(made.clips[i].name);
+        if (at < 0 || std::abs(asset.clips[size_t(at)].duration - made.clips[i].duration) > 1e-4f) { std::fprintf(stderr, "%s: another length\n", made.clips[i].name.c_str()); return 1; }
+        std::printf("%s: %s\n", made.clips[i].name.c_str(), asset.clip_blobs[size_t(at)] == made.clip_blobs[i] ? "the same bytes" : "CHANGED");
+        asset.clip_blobs[size_t(at)] = made.clip_blobs[i];
+        if (trace) anim::offline::print_knees(asset.skeleton, cooked.raw[i]);
+    }
+    if (!asset.save(argv[4], &why)) { std::fprintf(stderr, "%s: %s\n", argv[4], why.c_str()); return 1; }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && (!std::strcmp(argv[1], "--kimodo") || !std::strcmp(argv[1], "--kimodo-pack"))) return kimodo_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--lafan")) return lafan_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--backbone")) return backbone_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--strafe")) return strafe_main(argc, argv);
+    if (argc > 1 && !std::strcmp(argv[1], "--sprints")) return sprints_main(argc, argv);
     if (argc < 4) {
         std::fprintf(stderr, "usage: vibe_animcook <100STYLE dir> <soldier_fp.qchar> <out.qanim> [--cmu <dir of CMU .bvh>] [--actions <dir of action .bvh>] [--cmu-actions <dir>] [--loco <dir of locomotion .bvh>] [--dance <dir>] [--loops <dir>] [--no-reversed] [--rate HZ] [--no-optimize]\n");
         return 2;

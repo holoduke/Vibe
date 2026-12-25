@@ -50,6 +50,7 @@ struct TakeSource {
     bool        despike = false;      // one- and two-frame flicks of a joint taken out (remove_spikes, raw_clip.h; 2026-12-08)
     int         climb = 0;            // +1 a climb up, -1 down: its ground and height put right (fix_climb, raw_clip.h; 2026-12-09)
     bool        separate_arms = false; // forearms / hands of the two arms out of each other (separate_arms, raw_clip.h; 2026-12-08)
+    bool        ease_knees = false;   // a knee that snaps in the swing bent and stretched evenly (ease_knees, raw_clip.h; 2026-12-25)
     SkateCleanupParams skate{};       // with clean_skate: how a stance is found (actions: slower feet only - a shuffling step is no stance)
 };
 // The runs of the CMU Graphics Lab Motion Capture Database (subjects 9, 16, 35): 2.3 - 4.1 m/s,

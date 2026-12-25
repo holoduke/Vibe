@@ -1,5 +1,6 @@
 #include <chrono>
 #include "anim/gait_harness.h"
+#include "anim/lean_measure.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -70,7 +71,7 @@ int main(int argc, char** argv) {
                  set.runtime->num_clips(), set.db.jumps().size(), int(set.db.has_tag(kTagStrafe)),
                  int(set.runtime->find_clip("lafan_aim_stand") >= 0));
     std::string only,frames_path,skin_path;
-    bool details = false;
+    bool face=false, details=false;
     gait::Options options;
     for (int i=2;i<argc;++i) {
         const std::string arg=argv[i];
@@ -87,7 +88,10 @@ int main(int argc, char** argv) {
         }
         else if (arg=="--raw-action") options.raw_action=true;
         else if (arg=="--details") details=true;
+        else if (arg=="--face") face=true;      // (how far the face looks up at worst, degrees, and when: the lean tests' measure)
         else if (arg=="--raw-contact") options.walk_contact=false;
+        else if (arg=="--npc") options.player_tuning=options.player_layers=false;      // (what the NPC world's people run on)
+        else if (arg=="--player") options.player_layers=true;      // (with the game's own player's weight layers)
         else if (arg.starts_with("--only=")) only=arg.substr(7);
         else if (arg.starts_with("--pivot=")) options.tune.emplace_back("turn_pivot_time",std::atof(argv[i]+8));
         else if (arg.starts_with("--blend=")) options.inertial_halflife=std::atof(argv[i]+8);
@@ -97,8 +101,8 @@ int main(int argc, char** argv) {
         std::cerr << "Use --skin=FILE with --frames=CSV and --only=SCENARIO\n";
         return 1;
     }
-    std::printf("scenario,slide_cm_s,switches_s,flips_s,pop_cm,turn_peak_deg,turn_p99_deg,flights,air_s,off_ground_s,max_drop_m,pop_joint,turn_joint,top_clip%s\n",
-        details ? ",slide_pairs,planted_pct,slide_peak_cm_s,turn_peak_s,hip_rms_cm,step_width_cm,cross_pct,landings,longest_off_ground_s,peak_s,peak_side,peak_clip,peak_clip_s,ground_delta_m,contact_conflicts,contact_claims,heel_pairs,heel_cm_s,toe_pairs,toe_cm_s,cpu_ms" : "");
+    std::printf("scenario,slide_cm_s,switches_s,flips_s,pop_cm,turn_peak_deg,turn_p99_deg,flights,air_s,off_ground_s,max_drop_m,pop_joint,turn_joint,top_clip%s%s\n",
+        details ? ",slide_pairs,planted_pct,slide_peak_cm_s,turn_peak_s,hip_rms_cm,step_width_cm,cross_pct,landings,longest_off_ground_s,peak_s,peak_side,peak_clip,peak_clip_s,ground_delta_m,contact_conflicts,contact_claims,heel_pairs,heel_cm_s,toe_pairs,toe_cm_s,cpu_ms,pop_s,pop_frames" : "", face ? ",face_up_deg,face_up_s" : "");
     bool found=false;
     std::vector<gait::Scenario> preview;
     if (only.starts_with("kimodo_")) {
@@ -113,7 +117,7 @@ int main(int argc, char** argv) {
         found=true;
         std::vector<gait::Frame> frames;
         const auto start = std::chrono::steady_clock::now();
-        const auto m = gait::run(set, sc, frames_path.empty() ? nullptr : &frames, options);
+        const auto m = gait::run(set, sc, frames_path.empty() && !face ? nullptr : &frames, options);
         const double ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         if (!frames_path.empty()) {
             if (options.export_skin) {
@@ -139,9 +143,18 @@ int main(int argc, char** argv) {
             std::printf(",%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f", m.slide_pairs, m.planted,
                         m.slide_worst, m.turn_pop_time, m.hip_rms, m.step_width, m.cross_pct, m.landings, m.off_ground_longest);
         if (details)
-            std::printf(",%.4f,%d,%d,%.4f,%.4f,%d,%d,%d,%.3f,%d,%.3f,%.3f",
+            std::printf(",%.4f,%d,%d,%.4f,%.4f,%d,%d,%d,%.3f,%d,%.3f,%.3f,%.3f,%d",
                         m.peak_time,m.peak_side,m.peak_clip,m.peak_clip_time,m.peak_ground_delta,
-                        m.conflicts,m.claims,m.heel_pairs,m.heel_speed,m.toe_pairs,m.toe_speed,ms);
+                        m.conflicts,m.claims,m.heel_pairs,m.heel_speed,m.toe_pairs,m.toe_speed,ms,m.pop_time,m.pop_frames);
+        if (face) {
+            const auto& rig=set.runtime->rig();
+            const int el=set.face.eye[0], er=set.face.eye[1];
+            const LeanNumbers rest=lean_raw(set.runtime->skeleton().rest_pos,rig,el,er);
+            float up=-1e9f; size_t at=0;
+            for (size_t i=0;i<frames.size();++i)
+                if (const float f=lean_of(frames[i].model,rig,el,er,rest).face_up; f>up) { up=f; at=i; }
+            std::printf(",%.2f,%.3f",up,at/60.f);
+        }
         std::putchar('\n');
     }
     if (!found) { std::cerr << "No matching scenario. --frames requires an exact --only name.\n"; return 1; }

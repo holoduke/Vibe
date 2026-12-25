@@ -13,6 +13,7 @@
 #include "engine/body_drive.h"
 #include "game/player.h"
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
@@ -50,7 +51,8 @@ const AnimationSet* lafan() {
             const std::string n = e.path().filename().string();
             if (n.rfind("soldier_lafan_v", 0) != 0) continue;
             const int v = std::atoi(n.c_str() + 15);
-            if (v > best_v) { best_v = v; best = e.path(); }
+            // (of one version the newest: a changed soldier.qanim gives a cook of another name beside the old one)
+            if (v > best_v || (v == best_v && e.last_write_time(ec) > std::filesystem::last_write_time(best, ec))) { best_v = v; best = e.path(); }
         }
         std::string why;
         ok = best_v >= 0 && set.load(best.string().c_str(), &why);
@@ -542,8 +544,10 @@ TEST_CASE("gait: a scene's turn in place and its step aside with a turn - feet t
          << " cm/s, pop " << slow.pop_cm << " cm, turn pop " << slow.turn_pop << "; over 1.0 s: slide " << fast.slide);
     CHECK(turn.slide < 3.0f);
     CHECK(turn.pop_cm < 6.0f);
-    CHECK(slow.slide < 3.0f);
-    CHECK(slow.slide < fast.slide);
+    CHECK(slow.slide < 1.0f);
+    // (the slower step aside is there to slide less than the quick one: 0.44 against 0.85 cm/s when this was written. Both stand
+    //  still now, 0.22 and 0.15: which of two feet that do not move moves less says nothing. Over half a cm/s it does again.)
+    CHECK(slow.slide < std::max(fast.slide, 0.5f));
     CHECK(slow.pop_cm < 8.0f);
     CHECK(slow.turn_pop < 15.0f);
 }
@@ -993,10 +997,10 @@ TEST_CASE("Gait keeps the support during a reversing start without a bigger swin
         CHECK(m.toe_pairs>0);
         if (std::string(name)=="lab_turn180") {
             CHECK(m.slide<.6f);
-            CHECK(m.pop_cm<24.f);
+            CHECK(m.pop_cm<12.f);
         } else {
             CHECK(m.slide<(std::string(name)=="lab_ramp10" ? 7.f : 4.f));
-            CHECK(m.pop_cm<18.f);
+            CHECK(m.pop_cm<12.f);
         }
     }
 }
@@ -1193,6 +1197,7 @@ TEST_CASE("A player absorbs a stop over planted feet and recovers after a cut", 
     for (int hz:{30,60,120}) {
         CharacterAnimator a(*set), base(*set);
         for (auto* an:{&a,&base}) body_drive::tune_new(*an,set->db);
+        base.tuning.settle=0.f;      // (what everybody without player_motion has: here the bare body is what is compared with)
         CharacterAnimationInput in;
         in.dt=1.f/hz;
         in.held=HeldItem::None;
@@ -1586,4 +1591,100 @@ TEST_CASE("The player leans into a hill, slows on it and takes hands only on the
     CHECK(l40 < flat + 22.f);
     CHECK(ld < flat + .5f);
     CHECK(v20 < v0); CHECK(v40 < .8f * v0); CHECK(v40 > .5f * v0);
+}
+
+TEST_CASE("Running about, sprinting and running downhill throw no leg", "[anim][gait][transitions]") {
+    const AnimationSet* set = shipped();
+    REQUIRE(set);
+    struct Bound { const char* name; float pop, switches; };      // (before 2026-12-25: 22.4, 20.6, 17.1, 16.7, 13.7 cm; the sprint 3.75 takes a second)
+    for (const Bound& b : { Bound{"lab_turn180", 12.f, 4.f}, Bound{"lab_strafe", 12.f, 4.f}, Bound{"lab_turn90", 12.f, 4.f},
+                            Bound{"hill20_down_sprint", 12.f, 2.f}, Bound{"hill35_across_sprint", 12.f, 2.f}, Bound{"sprint", 11.f, 2.f} }) {
+        const gait::Metrics m = gait::run(*set, *gait::find_scenario(b.name), nullptr, gait::Options{});
+        INFO(b.name << ": " << m.pop_cm << " cm, " << m.switches_ps << " takes a second");
+        CHECK(m.pop_cm < b.pop);
+        CHECK(m.switches_ps < b.switches);
+    }
+}
+
+TEST_CASE("gait: a stepping foot clears the ground and a turn about stands on its foot, on the captured set", "[anim][gait]") {
+    const AnimationSet* set = lafan();
+    if (!set) { WARN("no LaFAN1 cook on this machine: skipped"); return; }
+    // (cm/s; what each slid when a recovery step rose by its clock instead of by its way, and a carried plant was let drift: 6.1, 1.4, 8.0)
+    struct { const char* name; float slide, pop; } const bounds[] = {
+        { "lab_stairs", 3.0f, 12.0f }, { "lab_turn180", 1.0f, 12.5f }, { "strafe_run", 1.5f, 12.0f } };
+    for (const auto& b : bounds) {
+        const auto m = gait::run(*set, *gait::find_scenario(b.name));
+        INFO(b.name << ": slide " << m.slide << " cm/s, " << m.pop_cm << " cm");
+        CHECK(m.slide < b.slide);
+        CHECK(m.pop_cm < b.pop);
+    }
+}
+
+TEST_CASE("A body carries on a little at a stop, and its head goes first into a turn", "[anim][gait][life]") {
+    const AnimationSet* set = shipped();
+    REQUIRE(set);
+    const auto& rig = set->runtime->rig();
+    const auto head_yaw = [&](const CharacterAnimator& a) {
+        const glm::vec3 f = -glm::vec3(a.model()[size_t(rig[Role::Head])][2]);
+        return std::atan2(f.x, -f.z);
+    };
+    // (the same person twice: with and without the layer - the difference is the layer)
+    CharacterAnimator with(*set), without(*set);
+    without.tuning.settle = without.tuning.turn_lead = 0.0f;
+    CharacterAnimationInput in;
+    in.dt = 1.0f / 60.0f;
+    in.held = HeldItem::None;
+    in.aiming = false;
+    float ahead = 0.0f, back = 0.0f, rest = 0.0f;
+    for (int i = 0; i < 300; ++i) {      // two seconds at a walk, a stop within a fifth of a second, three seconds standing
+        const float v = i < 120 ? 1.5f : std::max(0.0f, 1.5f - 0.125f * float(i - 119));
+        in.velocity = { 0, 0, -v };
+        in.desired_velocity = { 0, 0, i < 120 ? -1.5f : 0.0f };
+        in.position += in.velocity * in.dt;
+        with.update(in); without.update(in);
+        const float d = with.model()[size_t(rig[Role::Hips])][3].z - without.model()[size_t(rig[Role::Hips])][3].z;      // (- forward)
+        if (i >= 120) { ahead = std::min(ahead, d); if (i < 220) back = std::max(back, d); }
+        if (i >= 280) rest = std::max(rest, std::abs(d));
+    }
+    INFO("ahead " << ahead << ", back " << back << ", at rest " << rest);
+    CHECK(ahead < -0.004f); CHECK(ahead > -0.03f);
+    CHECK(back > 0.0f); CHECK(back < 0.01f);
+    CHECK(rest < 0.001f);
+    float lead = 0.0f;
+    for (int i = 0; i < 60; ++i) {      // (+ yaw: to the right)
+        in.facing_yaw += 2.0f * in.dt;
+        with.update(in); without.update(in);
+        lead = std::max(lead, head_yaw(with) - head_yaw(without));
+    }
+    INFO("lead " << lead);
+    CHECK(lead > 0.10f); CHECK(lead < with.tuning.turn_lead_max + 0.05f);
+}
+
+TEST_CASE("gait: a sprint's knees flow through the push-off, on the flat and uphill", "[anim][gait][sprint]") {
+    // (2026-12-25, offline ease_knees: the generated sprints locked the knee straight for two frames and had it 57 degrees bent in the
+    //  next. A drawn frame's step differed from the one before by 18.8 degrees, on the flat and uphill; now 9.1 and 12.2)
+    for (const AnimationSet* set : { shipped(), lafan() }) {
+        if (!set) continue;
+        for (const char* name : { "sprint", "hill30_up_sprint" }) {
+            const gait::Scenario* sc = gait::find_scenario(name);
+            REQUIRE(sc);
+            std::vector<gait::Frame> frames;
+            gait::run(*set, *sc, &frames);
+            const Rig& rig = set->runtime->rig();
+            const float worst = [&] {
+                float w = 0.0f;
+                for (size_t f = 122; f < frames.size(); ++f)
+                    for (const auto& r : { std::array{ Role::LeftUpLeg, Role::LeftLeg, Role::LeftFoot }, std::array{ Role::RightUpLeg, Role::RightLeg, Role::RightFoot } }) {
+                        auto bend = [&](const gait::Frame& q) {
+                            const glm::vec3 a = q.model[size_t(rig[r[0]])], b = q.model[size_t(rig[r[1]])], c = q.model[size_t(rig[r[2]])];
+                            return glm::degrees(std::acos(glm::clamp(glm::dot(glm::normalize(b - a), glm::normalize(c - b)), -1.0f, 1.0f)));
+                        };
+                        w = std::max(w, std::abs(bend(frames[f]) - 2.0f * bend(frames[f - 1]) + bend(frames[f - 2])));      // (how much its step changes from one to the next)
+                    }
+                return w;
+            }();
+            CAPTURE(name, set == lafan(), worst);
+            CHECK(worst < 14.0f);
+        }
+    }
 }

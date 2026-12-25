@@ -110,8 +110,8 @@ MatcherOutput update_matcher(const MotionDatabase& db, MatcherState& st, const M
         if (best.frame < 0 && steady_band) { q.exclude_tags = in.exclude_tags; best = db.search(q); }
         st.last_fallback = false;
         if (best.frame >= 0 && best.group_cost[kTrajPos] + best.group_cost[kTrajDir] > p.fallback_traj_cost && pose_w > 0.0f) {
-            // Nothing captured continues this pose toward that path: choose by the path alone.
-            q.group_weight[kFootPos] = q.group_weight[kFootVel] = q.group_weight[kHipVel] = 0.0f;
+            // Nothing captured continues this pose toward that path: choose by the path, the pose a lesser voice.
+            q.group_weight[kFootPos] = q.group_weight[kFootVel] = q.group_weight[kHipVel] = p.fallback_pose_weight;
             best = db.search(q);
             st.last_fallback = true;
         }
@@ -148,6 +148,8 @@ MatcherOutput update_matcher(const MotionDatabase& db, MatcherState& st, const M
             float keep = p.keep_ratio;
             if (steady_band) keep = std::min(keep, p.steady_keep_ratio);
             if (cruising) keep = std::min(keep, p.run_keep_ratio);
+            if (!in.force_search && st.steady >= p.steady_time && speed >= p.fast_speed && glm::length(in.velocity - in.traj.vel_end) < 1.0f)
+                keep = std::min(keep, p.sprint_keep_ratio);
             // At running speed the plant is short and a late change of
             // direction is costlier than a mirror switch.
             if (keepable && !changed && !in.force_search && st.mirrored!=best.mirrored &&
