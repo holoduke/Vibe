@@ -847,20 +847,7 @@
             // Standing in water (the rocks in the river and the stream: rock_formations.cpp place_water_rocks):
             // dark and wet under the waterline and a hand above it (splashed), moss on the tops just
             // above it. The water there: the sea's level, or the stream's own surface.
-            // (2026-11-26: the wet band, growth under water and tint of shore_wet.glsl in cube.frag
-            //  replace this on every mesh - the reference has no moss band above the line; kept for
-            //  VIBE_NO_WET_BAND=1)
-            if (!SW_ON(1) && scene.water_params.x > 0.5) {
-                float wl = max(scene.water_params.y, wc_stream_surface(vWorldPos.xz));
-                float dh = vWorldPos.y - wl;
-                if (dh < 1.2) {
-                    float wet = 1.0 - smoothstep(0.0, 0.22, dh);
-                    albedo *= mix(1.0, 0.50, wet);
-                    float mn = fract(sin(dot(floor(vWorldPos.xz * 3.0), vec2(12.9898, 78.233))) * 43758.5453);
-                    float moss = smoothstep(0.05, 0.25, dh) * (1.0 - smoothstep(0.5, 1.1, dh)) * smoothstep(0.35, 0.8, N.y) * smoothstep(0.3, 0.7, mn * 0.5 + 0.5 * sin(vWorldPos.x * 1.7 + vWorldPos.z * 2.3));
-                    albedo = mix(albedo, vec3(0.10, 0.14, 0.05), 0.75 * moss);
-                }
-            }
+            // (the wet band, growth under water and tint of shore_wet.glsl in cube.frag do this on every mesh)
             // WHERE IT MEETS THE GROUND: no line - the paste into the ground (ground_paste.glsl, called
             // after this file for every surface that may touch the ground): the scan's height is the
             // rock's, its ground line the fallback beyond the ground's known height, and on steep
@@ -1116,10 +1103,12 @@
             // Soft shadow toward the ground the tower stands on.
             { float g01 = clamp(m_ground / 0.7, 0.0, 1.0); g01 = 0.5 * g01 + 0.5 * g01 * g01 * (3.0 - 2.0 * g01);
               albedo *= mix(1.0, mix(0.48, 1.0, g01), m_gfade); }
+#ifndef VIBE_VEG_ONLY
         } else if (use_albedo && int(vTexParams.y - 0.5) == -8) {
             // Skinned character: its own UVs into its texture atlas; the regions and the person's look (people.glsl).
             g_people_rest = vShellBase;     // (the rest position: belts and bands ride the cloth - people.glsl)
             albedo = people_surface(u_albedo[clamp(albedo_idx_raw, 0, kTextureCount - 1)], vUv, int(vTexParams.z + 0.5), N, vObjectPos, imp_px) * vColor;
+#endif
         } else if (use_albedo) {
             int  albedo_idx = clamp(albedo_idx_raw, 0, kTextureCount - 1);
             vec3 tex_albedo = triplanar_sample(u_albedo[albedo_idx],

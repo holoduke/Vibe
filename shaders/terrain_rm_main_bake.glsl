@@ -37,6 +37,15 @@
     }
 #endif
     vec3  rd = vec3(0.0, -1.0, 0.0);
-    vec3  ro = vec3(bake_xz.x, rm_patch_height(bake_xz, t, false) + t, bake_xz.y);
+    // The texel's height, and the four beside it for the slope of the surface the patch mesh draws (over a metre or two
+    // texels: terrain_raymarch.frag, land_ny) - one copy of the height in the code.
+    float bake_le = max(pc.model[0].z * 2.0, 0.5), bake_h = 0.0;
+    vec2  bake_sl = vec2(0.0);
+    RM_ONE_COPY for (int i = 0; i < 5; ++i) {
+        float s = i == 0 ? 0.0 : (i & 1) != 0 ? bake_le : -bake_le;
+        float lh = rm_patch_height(bake_xz + (i < 3 ? vec2(s, 0.0) : vec2(0.0, s)), t, false);
+        if (i == 0) bake_h = lh; else if (i < 3) bake_sl.x += lh * sign(s); else bake_sl.y += lh * sign(s);
+    }
+    vec3  ro = vec3(bake_xz.x, bake_h + t, bake_xz.y);
     bool  water_on = scene.water_params.x > 0.5, water_only = false;
     float water_y = scene.water_params.y, t_water = -1.0, t_water_plane = -1.0;

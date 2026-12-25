@@ -72,6 +72,21 @@
     // sharpness - and hands over to the picture in a dither from 2.7 to 3.7 m, which the frames' gathering makes a fade: no pixel does both.
     bool gnd_near = t < 2.7 + vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 41.0) && !RMDBG(2);
     if (g_bake_t0 > 0.0 && g_patch_steep <= 0.0 && !gnd_near) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
+    // THE GROUND IN TWO DRAWS (2026-12-25, the far level; terrain_water_pass.cpp THE GROUND THAT IS READ). The build that only
+    // reads the baked picture (VIBE_GROUND_READ: a quarter of the code, compiled long before the other) draws every pixel the
+    // picture covers; the full build then draws the rest. Each tells by the same fetch whose a pixel is, so there is no line
+    // between them: a covered pixel is the same code in both.
+#ifdef VIBE_GROUND_READ
+    if ((int(pc.grass_params.w) & 16) != 0) { RM_YIELD(rm_baked) }
+    else if (!rm_baked) {
+        // (no full build yet, a first start: a wall, the ground before the feet - the picture all the same, stretched as it is there)
+        g_bake_fill = false;
+        if (!rm_bake_fetch_a(pos, t, 0.0, nor, mate, hw_pave, hw_gloss, sand_cov)) { nor = vec3(0.0, 1.0, 0.0); mate = vec3(0.07, 0.08, 0.045); }
+        rm_baked = true;
+    }
+#elif defined(VIBE_GROUND)
+    if ((int(pc.grass_params.w) & 32) != 0) { RM_YIELD(!rm_baked) }
+#endif
     // (a baked pixel takes the low-resolution pass's sun shadows too, as the per-pixel path does below:
     //  without them its own full-resolution march put hard shadows of the sand's lumps on it, dark
     //  stains the per-pixel path - softened by that pass - never showed)
@@ -238,6 +253,7 @@
     g_rm_sun_cache_ok = rm_baked && !water_only;     // (the ground's cached sun visibility may stand for the far ray here: ground_sun_cache.glsl)
 #endif
     if (!rm_baked) {
+#ifndef VIBE_GROUND_READ     /* (the far level reads the baked picture only: terrain_rm_bake.glsl) */
     // Keep the summit's bare rock on the same scan, displacement and
     // cavity-shading path as rock below the summer snow line.
     vec3 brunaLand = rm_far_chart() ? vec3(0.,32.,0.) : brunaField(pos.xz);
@@ -710,17 +726,7 @@
             float edge_n = (tile_noise2(pos.xz, 38.0, vec2(3.0)) - 0.5) * 0.05 * (1.0 - smoothstep(4.0, 14.0, t));
             sand_cov = smoothstep(0.0, mix(0.05, 0.30, smoothstep(6.0, 25.0, t)), sp - 0.015 - 0.20 * cob_h * (1.0 - smoothstep(10.0, 30.0, t)) + edge_n);
             vec3 n_s = nor;
-            if (t < 40.0) {
-                float se = max(0.006, t * 0.003), stpl = plateauWeight(pos.xz);
-                if (g_nb_ok) {
-                    n_s = g_nrm_plain;
-                } else {
-                    vec4 h4 = rm_h4_cross(pos.xz, se, t, stpl);      // (terrain_rm_heightfield.glsl: one copy of the height in a loop)
-                    float hx0 = h4.x, hx1 = h4.y;
-                    float hz0 = h4.z, hz1 = h4.w;
-                    n_s = normalize(vec3(hx0 - hx1, 2.0 * se, hz0 - hz1));
-                }
-            }
+            if (t < 40.0 && g_nb_ok) n_s = g_nrm_plain;      // (so near, calcNormal always has it: no taps of its own - they were a copy of the height formula)
             // the fine wind ripples (their slope from two more samples), where the sand has some depth
             float rip_f = (1.0 - smoothstep(6.0, 18.0, t)) * smoothstep(0.25, 0.7, sp) * smoothstep(0.30, 0.55, tile_noise2(pos.xz, 0.9, vec2(31.0)));
             if (rip_f > 0.01) {
@@ -1121,12 +1127,7 @@
                 // extra height evaluations before the displacement limit.
                 float reach = g_nb_ok ? 70.0 : 48.0;
                 if (t < reach) {
-                    vec3 plain = g_nrm_plain;
-                    if (!g_nb_ok) {
-                        float se = max(0.02, t * 0.004);
-                        vec4 h4 = rm_h4_cross(pos.xz, se, t, plateauWeight(pos.xz));
-                        plain = normalize(vec3(h4.x - h4.y, 2.0 * se, h4.z - h4.w));
-                    }
+                    vec3 plain = g_nb_ok ? g_nrm_plain : nor;
                     n_s = normalize(mix(plain, nor, smoothstep(reach - 12.0, reach, t)));
                 }
 #if defined(VIBE_WATER) || defined(VIBE_LITE)
@@ -1194,6 +1195,7 @@
         //  reference game's does - its terrain shader writes the material's height as it is)
         g_gnd_ssdm_h = max(min(h, kGndSsdmMax), 0.006 * kGndSsdmMax);
     }
+#endif /* ! VIBE_GROUND_READ */
 #endif /* RM_PART == 1 */
 #if RM_PART == 3
     // The sun's cosine (2026-12-01). The fine relief's normal (grain, clods, the stones, the bake's

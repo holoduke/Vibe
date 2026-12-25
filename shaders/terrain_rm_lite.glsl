@@ -8,6 +8,24 @@
 // centimetres the mesh is off the formula), else by a walk along the ray. The loose stones' relief, the swell
 // and the swash are left to the full passes.
 
+// The stand-in's water: flat, the sky's colour at a slant.
+vec3 lite_water(vec3 pos, vec3 rd) {
+    float fres = 0.03 + 0.97 * pow(1.0 - clamp(-rd.y, 0.0, 1.0), 5.0);
+    vec3 sky_l = scene.sky_color.rgb * 0.55 + scene.sun_color.rgb * 0.10;
+    vec3 deep_l = scene.water_color.rgb * (scene.sun_color.rgb * scene.sun_color.a * max(scene.sun_direction.y, 0.0) * 0.6 + scene.sky_color.rgb * 0.5);
+    return mix(deep_l, sky_l, fres) * mix(0.96, 1.04, noise2(pos.xz * 0.7 + scene.water_params.w * 0.4));
+}
+
+#ifdef VIBE_LITE_WATER
+// (terrain_water_lite.frag: that water alone, on the hit pass's record, while the water pass is still being compiled -
+//  terrain_water_pass.cpp)
+void main() {
+    vec4 w = imageLoad(u_water_hit, ivec2(gl_FragCoord.xy));
+    if (!water_has_hit(w.y)) discard;
+    vec3 rd = normalize(vWFar.xyz / vWFar.w - vWNear.xyz / vWNear.w), pos = scene.camera_pos.xyz + rd * w.x;
+    lite_out(pos, lite_water(pos, rd));
+}
+#else
 // What the loop is doing with the height it just got.
 const int kLiteWalk = 0, kLiteClose = 1, kLiteNx = 2, kLiteNz = 3;
 
@@ -107,10 +125,7 @@ void lite_main(vec3 ro, vec3 rd, float t_water_plane) {
     vec3 col;
     if (t_water > 0.0) {
         pos = ro + rd * t_water;
-        float fres = 0.03 + 0.97 * pow(1.0 - clamp(-rd.y, 0.0, 1.0), 5.0);
-        vec3 sky_l = scene.sky_color.rgb * 0.55 + scene.sun_color.rgb * 0.10;
-        vec3 deep_l = scene.water_color.rgb * (scene.sun_color.rgb * scene.sun_color.a * max(scene.sun_direction.y, 0.0) * 0.6 + scene.sky_color.rgb * 0.5);
-        col = mix(deep_l, sky_l, fres) * mix(0.96, 1.04, noise2(pos.xz * 0.7 + scene.water_params.w * 0.4));
+        col = lite_water(pos, rd);
     } else {
         const float kCastle = 11.05;            // (the castle's floor owns its square: terrain_rm_main_ground.glsl)
         if (abs(pos.x) < kCastle && abs(pos.z) < kCastle) discard;
@@ -145,3 +160,4 @@ void main() {
     if (ro.y > 220.0 && tw > rm_far_limit(ro.y) * mix(3.0, 1.0, smoothstep(220.0, 1200.0, ro.y))) tw = -1.0;
     lite_main(ro, rd, tw);
 }
+#endif /* ! VIBE_LITE_WATER */

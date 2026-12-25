@@ -224,7 +224,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
 
 // The terrain passes' push constants (the hit pass, the ground pass and the water pass of one
 // resolution must cast exactly the same rays: one place sets them). lr = the low-resolution pass.
-void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid) {
+void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid, int whose) {
     const FrameView& fv = current_frame_view_;
     const glm::mat4& vp = fv.vp;
     if (lr) {
@@ -334,7 +334,7 @@ void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid) {
         // baked ground texture - the distance its first level is made for, 0 = none this frame
         // (terrain_bake.cpp; shaders/terrain_rm_bake.glsl g_bake_t0).
         // The reduced ground writer needs only its sampling scale. In the
-        // native passes bit 0 is water reflections, 1 is the grid and 2
+        // native passes bit 0 is water reflections, 1 (and 3) is the grid and 2
         // means binding 75 contains plant depths for this frame.
         const bool temporal_grid = rt_.terrain_rm_temporal && compose_->external();
         if (grid) pc.grass_params.w = (temporal_grid ? -1.f : 1.f) * std::clamp(rt_.terrain_raymarch_scale, .25f, 1.f);
@@ -342,6 +342,7 @@ void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid) {
                                   (plants_first::g_drawn ? 4.f : 0.f);
         if (terrain_patches_active()) pc.grass_params.y = terrain_bake_readable() ? terrain_bake_read_t0() : 0.0f;
         else if (terrain_bake_readable()) pc.grass_params.y = -terrain_bake_read_t0();      // (from the air: terrain_bake.cpp; negative - the flag above is never)
+        if (!grid) pc.grass_params.w += float(whose);      // (16, 32: which of the ground's two draws this is - terrain_rm_main_ground.glsl)
         vkCmdPushConstants(cmd, pipeline_layout_,
                            kPushConstantStages,
                            0, sizeof(PushConstants), &pc);
@@ -1070,7 +1071,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         // occlude correctly. Misses (sky) discard, leaving compose's
         // sky pass to fill those pixels.
         // (the ground builds shade no water: drawn only once the water pass is there - terrain_water_pass.cpp)
-        const bool rm_split_ok = terrain_water_pass_ready(false);
+        const bool rm_split_ok = terrain_split_ready();
         if (env_->snow * 255.0f < 1.0f && !std::getenv("VIBE_NO_SUMMER_SHADER")) terrain_rm_request_variant(1);   // (compiled when first wanted)
         VkPipeline rm_pipe = !rm_split_ok ? terrain_raymarch_lite_pipeline_
                            : (env_->snow * 255.0f < 1.0f && terrain_raymarch_summer_pipeline_ && !std::getenv("VIBE_NO_SUMMER_SHADER"))
@@ -1080,8 +1081,18 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         static const bool kForceLite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
         if ((kForceLite || (simple_shading_ && shade_test_[0] <= 1)) && terrain_raymarch_lite_pipeline_) rm_pipe = terrain_raymarch_lite_pipeline_;
         if (!rm_pipe) rm_pipe = terrain_raymarch_pipeline_;
+        // The ground that is read from its baked picture first (terrain_water_pass.cpp), then the full build for the rest of it.
+        const bool rm_no_snow = env_->snow * 255.0f < 1.0f && !std::getenv("VIBE_NO_SUMMER_SHADER");
+        const VkPipeline rm_read = rm_split_ok && rm_no_snow && !kForceLite && !simple_shading_ ? terrain_ground_read() : VK_NULL_HANDLE;
+        const bool rm_full = rm_pipe && rm_pipe != terrain_raymarch_lite_pipeline_;
+        if (rm_read) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rm_read);
+            terrain_rm_push(cmd, false, false, rm_full ? 16 : 0);
+            if (rm_full) vkCmdDraw(cmd, 3, 1, 0, 0); else rm_pipe = rm_read;
+            if (rm_full) prof_mark(cmd, "w_terrain_read");
+        }
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rm_pipe);
-        terrain_rm_push(cmd, false);      // (the hit pass pushed the same: terrain_rm_push)
+        terrain_rm_push(cmd, false, false, rm_read && rm_full ? 32 : 0);      // (the hit pass pushed the same but for whose pixels are whose)
         // 3 verts, 1 instance — gl_VertexIndex 0..2 covers the screen.
         vkCmdDraw(cmd, 3, 1, 0, 0);
         // The water over the pixels the ground build marked (terrain_water_pass.cpp; the lite build shades its own).
