@@ -73,6 +73,9 @@ bool apply_set(uint32_t update,std::vector<int>& remake);
 // own frame (x along `ax`, z along `az`, y up from `base`), its kind; the pieces that stand whole are drawn by
 // 128 m cell (roadside chunks kTrackId + cell).
 void garden_panels(game::Level& world);
+void loose_bins(game::Level& world);                                     // the houses' wheelie bins
+uint32_t street_bin(glm::vec3 foot, float yaw, bool blue);               // one of a collection round (npc/collection.h), drawn whole by its lorry's rig
+bool street_bin_stands(uint32_t id);
 void track_add(prop_break::Source src, prop_break::Kind kind, const std::string& piece_name, const std::vector<game::LevelMesh>& meshes, glm::vec3 base, glm::vec3 ax, glm::vec3 az, int walk_col = -1, float lift = 0.0f, bool fixed_base = false);      // (walk_col: its box in the level's colliders, -1 none; lift: what of base.y is over the ground - one that lies on another)
 void add_awning(game::Level& world,const std::vector<game::LevelMesh>& source,glm::vec3 base,glm::vec3 ax,glm::vec3 az);
 int  track_walk_col(uint32_t id);      // (that box, to be taken out when it falls; -1 none)

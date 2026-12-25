@@ -8,9 +8,7 @@ stream inside inside.mesh read 100 free 140 after main
 level near draw main:*
 detail inside in 45 out 55 with near draw inside:*
 col old_shed.col
-# the lantern: at night only (`lightin .. night`). By day the room has the sky at its door and window (`sky`) and what comes between the boards; `near 7`:
-# those fade out from 4.5 to 7 m, so that the room is dark behind its door for one who stands outside in the sun.
-roomlights 30 42 near 7
+# no lights of its own: the cabin is dark. Its lantern is lit with E (vk_engine/places/strongbox.cpp).
 # -80 .. -86: shaders/cabin_finish.glsl. A tint is the finish's mean colour (what bounced light takes).
 material board -80 .330 .300 .260
 material board2 -80 .255 .225 .190
@@ -87,7 +85,7 @@ material glass -3 .10 .16 .14
 material glass_b -3 .16 .08 .03
 material globe -3 .20 .21 .19
 material water -4 .03 .05 .045
-material lamp -1 .16 .14 .12 glow 3 1.7 .5 night lamp 0 3
+material lamp -1 .30 .27 .22
 # the metal box (box.mesh, tools/shed/make_box.py; vk_engine/places/strongbox.cpp moves its lid)
 material box_paint -86 .062 .088 .050
 material box_in -86 .120 .140 .105

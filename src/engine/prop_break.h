@@ -38,7 +38,7 @@ enum class Kind : uint8_t { MarkerPost = 0, ReflectorPost, SignPlate, SignBoard,
                             // (2026-12-06: what stands round the dirt race track - engine/track_dress.h)
                             Cone, Barrel, StrawBale, Hoarding, FencePanel, Crate, Pallet, FlagPole, LightPole,
                             StopGlass, StopPost, StopRoof, StopBench, StopBin, StopSign, StopMap, Pickets, Boom,
-                            AwningLeg, AwningRoof, kCount };
+                            AwningLeg, AwningRoof, WheelieBin, kCount };
 
 struct Spec {
     const char* name;
@@ -92,6 +92,7 @@ inline const Spec& spec(Kind k) {
         { "gate arm",      12.f,   800.f, .08f, 0, 0,0,1,0,0,.12f },
         { "awning leg",     3.f,   190.f, .12f, 0, 0,0,1,0,0,.03f },
         { "awning roof",   17.f,   320.f, .04f, 0, 0,0,1,0,0,.05f },
+        { "wheelie bin",   22.f,     0.f, .15f, 0, 0,0,1,0,0,.03f },      // (120 litres, half full: free on its wheels)
     };
     return S[std::clamp(int(k), 0, int(Kind::kCount) - 1)];
 }

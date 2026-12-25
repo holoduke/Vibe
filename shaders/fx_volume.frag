@@ -206,12 +206,17 @@ void main() {
             float sh = exp(-rs * 2.4);
             float powder = 1.0 - exp(-rho * 5.0);
             float skyw = 0.28 + 0.4 * clamp(u.y * 0.5 + 0.5, 0.0, 1.0);
-            if (g_kind == 3) { sh = 0.62 + 0.38 * sh; powder = 0.75 + 0.25 * powder; skyw += 0.22; }      // (steam: white water drops scatter the light on through it - its shaded side is pale grey, not soot)
-            vec3 lit = albedo * (sun * (sh * mix(0.55, 1.0, powder) * (0.7 + hg * 2.0)) +
+            if (g_kind == 3) { sh = 0.40 + 0.60 * sh; powder = 0.70 + 0.30 * powder; skyw += 0.22; }      // (steam: white water drops scatter the light on through it - its shaded side is pale grey, not soot)
+            // (steam, 2026-12-25, the owner: "smoke of nuclear power center is suddently super white": light goes through a thick white
+            //  cloud many times over and comes out much the same every way; the smoke's phase made it 2.2 times as bright toward the sun)
+            float ph = (g_kind == 3) ? 0.82 + hg * 0.45 : 0.7 + hg * 2.0;
+            vec3 lit = albedo * (sun * (sh * mix(0.55, 1.0, powder) * ph) +
                                  sky * skyw + 0.015 + flocal);
             // (steam at night: only what the dark sky gives - g_age carries how much it is night for kind 3)
             //  Its billows show as light: the denser middle of a billow a little brighter than its thin rim.
             if (g_kind == 3) lit *= (0.64 + 0.2 * smoothstep(0.1, 0.7, rho)) * mix(1.0, 0.32, clamp(g_age, 0.0, 1.0));      // (0.64: at the smoke's own strength a sunlit white cloud is far over the picture's white - the local tone mapping then presses the whole column to one flat grey)
+            // ... and never past the picture's white: a noon sun is some three times the evening's, and its billows went flat.
+            if (g_kind == 3) { float l = dot(lit, vec3(0.2126, 0.7152, 0.0722)), top = 1.9; lit *= top * (1.0 - exp(-l / top)) / max(l, 1e-4); }
             vec3 emit = vec3(0.0);
             if (g_kind >= 3) {
                 if (g_kind == 4) lit *= mix(.86,.24,clamp(g_age,0.,1.));

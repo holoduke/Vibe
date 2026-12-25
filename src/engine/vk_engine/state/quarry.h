@@ -30,6 +30,7 @@ struct VulkanEngine::QuarryState {
     // THE LORRIES (npc/quarry.h): the simulation, made once the roads are there; their units this frame.
     std::unique_ptr<npc::Quarry> sim;
     npc::collection::Service collection;
+    std::vector<uint32_t> bin_id[npc::collection::fleet];      // each round's bins among the things that topple (roadside_props.h street_bin)
     struct JointMesh {
         size_t draw;
         int truck, bin, joint;

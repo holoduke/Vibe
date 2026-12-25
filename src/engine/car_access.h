@@ -9,10 +9,12 @@ constexpr float kSeconds = 1.5f;
 
 // A resident keeps the same lock as the car moves, parks, or gets a new render proxy.
 // The view slot and paint/model byte are also known to the other players.
+// (2026-12-25, the owner: "in some places i cannot find a car to drive in. they are all locked": seven in ten stand open now, two
+//  want the glasses, one is shut - it was two, two and one in five.)
 inline Mode civilian(uint32_t agent, uint8_t look) {
     uint32_t v = (agent << 8) | look;
     v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; v ^= v >> 16;
-    return v % 5 == 0 ? Mode::Locked : v % 5 < 3 ? Mode::Hackable : Mode::Open;
+    return v % 10 == 0 ? Mode::Locked : v % 10 < 3 ? Mode::Hackable : Mode::Open;
 }
 
 struct Target {
@@ -20,9 +22,10 @@ struct Target {
     int fleet = -1, agent = -1;
     unsigned identity = 0;
     float distance = 1e6f;    // eye to the entry line, independent of the AR camera
+    int parked = -1;          // a car in a place's bay (package_stream.cpp pkg_parked): nobody's until somebody gets in
     bool within() const { return distance < kReach; }
     bool same(const Target& b) const {
-        return fleet == b.fleet && agent == b.agent && identity == b.identity && mode == b.mode;
+        return fleet == b.fleet && agent == b.agent && parked == b.parked && identity == b.identity && mode == b.mode;
     }
 };
 

@@ -77,9 +77,9 @@ TEST_CASE("AR civilian locks are stable across views and all outcomes occur", "[
         hack += mode == Mode::Hackable;
         locked += mode == Mode::Locked;
     }
-    CHECK(open > 40);
-    CHECK(hack > 40);
-    CHECK(locked > 10);
+    CHECK(open > 110);        // (most cars can simply be driven: the owner, 2026-12-25)
+    CHECK(hack > 20);
+    CHECK(locked > 5);
     CHECK(open + hack + locked == 200);
 }
 
