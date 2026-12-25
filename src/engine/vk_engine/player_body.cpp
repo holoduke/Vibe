@@ -2513,6 +2513,11 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
                 L.row[5] = glm::vec4(wr.accent, face.freckles);      // (the shoes' colour is added below)
                 if (sport) L.row[3].w=court ? 3.f : 2.f;
             }
+            // (a worker of the road works, the quarry or the pit in the overall: its zip, pockets and patch as a technician's; a navy collar)
+            if (job_outfit > 0 && job == mhp::kWorker && fits.more[size_t(job_outfit) - 1].name == "overall") {
+                L.row[2].w = float(mhp::Fabric::Coverall);
+                L.row[5] = glm::vec4(0.030f, 0.045f, 0.085f, 0.0f);
+            }
             if (general) {
                 L.row[2] = glm::vec4(.036f, .053f, .085f, 0.f);
                 L.row[3] = glm::vec4(.85f, .82f, .75f, 0.f);

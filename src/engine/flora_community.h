@@ -55,12 +55,13 @@ constexpr int kCommSlot[kComm * 8] = {
     0, 1, 2, 3, 4, 5, 31, 10,   6, 7, 8, 9, 10, 11, 31, 12,   13, 14, 15, 16, 17, 7, 22, 10,
     17, 18, 19, 20, 21, 22, 23, 8,   24, 5, 25, 26, 27, 1, 7, 10,   28, 29, 30, 26, 1, 27, 25, 0,
     12, 6, 20, 23, 9, 8, 7, 16 };
+// (slot 5, the alpine rose: the hills only, 0 on the coast)
 constexpr float kCommW[kComm * 8] = {
-    3.0f, 3.0f, 1.5f, 0.6f, 0.5f, 0.8f, 0.3f, 0.3f,
+    3.0f, 3.0f, 1.5f, 0.6f, 0.5f, 0.0f, 0.3f, 0.3f,
     1.0f, 1.2f, 1.2f, 0.8f, 1.5f, 0.8f, 0.6f, 0.15f,
     3.0f, 1.0f, 1.2f, 0.8f, 0.8f, 0.4f, 0.3f, 0.3f,
     3.0f, 1.5f, 1.0f, 0.5f, 0.6f, 0.6f, 0.5f, 0.15f,
-    3.0f, 1.5f, 1.2f, 1.5f, 0.6f, 0.2f, 0.2f, 0.2f,
+    3.0f, 1.2f, 1.2f, 1.5f, 0.6f, 0.2f, 0.2f, 0.2f,
     2.0f, 0.8f, 1.0f, 1.2f, 0.6f, 0.4f, 0.3f, 0.0f,
     0.0f, 0.0f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f, 0.15f };
 constexpr float kDensity[kComm] = { 0.70f, 0.38f, 0.65f, 0.50f, 0.56f, 0.35f, 0.62f };
@@ -133,7 +134,6 @@ inline int pick_in(const Ground& g, const float season[4], int comm, float u1, f
         if (s == 13) wk *= 1.0f - smoothstep(0.8f, 1.4f, g.hw);
         if (s == 0)  wk *= smoothstep(0.6f, 1.4f, g.hw);
         if (s == 0)  wk *= 1.0f - smoothstep(8.0f, 16.0f, g.hw);
-        if (s == 5 && comm == kCoast) wk *= smoothstep(4.0f, 10.0f, g.hw);
         sw[k] = wk; tot += wk;
     }
     if (tot <= 1e-4f) return -1;
