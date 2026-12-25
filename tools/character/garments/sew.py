@@ -499,27 +499,38 @@ def main():
             pos.append(argv[i])
         i += 1
     pat = json.load(open(pos[0]))
-    for sk in [x for x in os.environ.get("SEW_SKIP", "").split(",") if x]:      # (SEW_SKIP=<panel>,...: drafted without them - to find which panel upsets a drape)
-        pat["panels"] = [p for p in pat["panels"] if p["name"] != sk]
-        gone = {sk} | {p["mirror"] for p in json.load(open(pos[0]))["panels"] if p["name"] == sk and p.get("mirror")}
-        pat["seams"] = [s_ for s_ in pat["seams"] if s_[0].split(".")[0] not in gone and s_[1].split(".")[0] not in gone]
+    def without(p, names):
+        for sk in names:
+            gone = {sk} | {q["mirror"] for q in p["panels"] if q["name"] == sk and q.get("mirror")}
+            p["panels"] = [q for q in p["panels"] if q["name"] != sk]
+            p["seams"] = [s_ for s_ in p["seams"] if s_[0].split(".")[0] not in gone and s_[1].split(".")[0] not in gone]
+    without(pat, [x for x in os.environ.get("SEW_SKIP", "").split(",") if x])      # (SEW_SKIP=<panel>,...: drafted without them - to find which panel upsets a drape)
     # VARIANTS ("variants": {"<name>": {"vars": {"<var>": "<expression>"}, <any other key of the pattern>: ...}}, --variant <name>):
     # the same pattern cut another way - a long sleeve, a shorter hem. The garment is then <pattern>_<variant>.
+    # ("drop": [<panel>, ...] - the variant is cut without these panels of the pattern; "panel": further down)
     base_pat = json.loads(json.dumps(pat))
-    if opt.get("--variant"):
-        var = pat["variants"][opt["--variant"]]
+
+    def cut_as(p, variant):
+        var = p["variants"][variant]
         vv = dict(var.get("vars", {}))
-        pat["vars"] = [[k, vv.pop(k, v)] for k, v in pat.get("vars", [])] + [[k, v] for k, v in vv.items()]
-        pat.update({k: v for k, v in var.items() if k != "vars"})
-        pat["name"] = pat["name"] + "_" + opt["--variant"]
+        p["vars"] = [[k, vv.pop(k, v)] for k, v in p.get("vars", [])] + [[k, v] for k, v in vv.items()]
+        p.update({k: v for k, v in var.items() if k not in ("vars", "drop", "panel")})
+        p["name"] = p["name"] + "_" + variant
+        without(p, var.get("drop", []))
+        for q in p["panels"]:                     # ("panel": {<name>: {<key>: ...}} - keys of one panel cut otherwise)
+            q.update(var.get("panel", {}).get(q["name"], {}))
+    if opt.get("--variant"):
+        cut_as(pat, opt["--variant"])
     name = pat["name"]
     import prints
     refp_all, refns = draft(pat, REF)
     refp = [p_ for p_ in refp_all if not p_.j.get("uv_of")]      # (a panel that takes its uv from another - a button - has no cell of its own)
     # ("tile_of_base": a variant laid out on its base pattern's tile, panel for panel - the wardrobe atlas gets no new tile.
-    #  wardrobe.json names that tile with "tile_of")
+    #  wardrobe.json names that tile with "tile_of". A word instead of true: laid out on that VARIANT's tile)
     tile_pat, tile_p, tile_ns = pat, refp, refns
     if pat.get("tile_of_base"):
+        if isinstance(pat["tile_of_base"], str):
+            cut_as(base_pat, pat["tile_of_base"])
         tile_pat = base_pat
         tile_all, tile_ns = draft(base_pat, REF)
         tile_p = [p_ for p_ in tile_all if not p_.j.get("uv_of")]

@@ -512,6 +512,13 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
         CHECK(r.ctx != mhp::kCtxTech);
     }
     CHECK(std::count(std::begin(street), std::end(street), true) >= 28);
+    // the road works' and the quarry's people, men and women, are in the overall
+    for (uint32_t h = 0; h < 8; ++h) for (bool female : { false, true }) {
+        const mhp::UniformPick u = mhp::pick_uniform(cast, ok, mhp::kWorker, female, h);
+        REQUIRE(u.id >= 0);
+        CHECK(cast[u.id].female == female);
+        CHECK(cast[u.id].outfits.more[size_t(u.outfit) - 1].name == "overall");
+    }
     CHECK((fabrics & 0x3feu) == 0x3feu); // all nine fabrics (the last two: work clothes)
     // every context has somebody of both sexes
     for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis, mhp::kCtxHouse, mhp::kCtxHotel, mhp::kCtxClub, mhp::kCtxHike }) {

@@ -12,8 +12,10 @@ import numpy as np
 
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "people_mh")
 kList = ["asha_body", "ava_body", "ilse_body", "ilse_body_medic", "trey_body", "finn_body", "grace_body_pilot", "jurgen_body_pilot", "victor_body_pilot"]
+kOveralls = [f"{w}_body_overall" for w in ("orlando", "victor", "jurgen", "etta", "sanne")]; kList += kOveralls
 VT = np.dtype([("p", "<3f4"), ("n", "<3f4"), ("uv", "<2f4"), ("b", "4u1"), ("w", "4u1")])
 TUCKED = { "trey_body": (2, 3), "asha_body": (2, 3), "ava_body": (2, 10), "ilse_body": (10, 3), "ilse_body_medic": (10, 3) }      # a top worn in the trousers: (its region, theirs)
+TUCKED.update({ k: (2, 3) for k in kOveralls })
 OVER = { k: (2, 3) for k in ("grace_body_pilot", "jurgen_body_pilot", "victor_body_pilot") }      # a shirt worn loose over the trousers: (its region, theirs)
 REACH, PUSH, CLOTH = 0.07, 0.012, (2, 3, 10, 12)      # how far outside the other garment may lie; the garments' regions (make_mh_people.py)
 
@@ -79,6 +81,46 @@ def even_out(v, p, tri, lo=0.12, hi=0.16, rounds=14):
     return f"weights evened round y {y0:.2f} (the largest step {a:.2f} -> {step():.2f}, {g.sum()} points)"
 
 
+def draw_in(p, shirt, trousers, above=0.045, inside=0.002, n=36):
+    """THE WAIST OF AN OVERALL: the upper half drawn in from `above` over the waistband's upper edge until it lies `inside` it, all the way
+    round - what is left of its cut edge is behind the band (outside, the cut showed as a row of teeth). Changes p."""
+    s = p[trousers]; s = s[s[:, 1] > s[:, 1].max() - 0.12]; c = 0.5 * (s.max(0) + s.min(0))
+    way = lambda q: ((np.arctan2(q[:, 0] - c[0], q[:, 2] - c[2]) / (2 * np.pi)) % 1.0) * n
+    far = lambda q: np.hypot(q[:, 0] - c[0], q[:, 2] - c[2])
+    k = way(s).astype(int) % n; at = np.arange(n) + 0.5
+    rim = np.full(n, np.nan); wide = np.full(n, np.nan)
+    for i in range(n):
+        m = k == i
+        if m.any(): rim[i] = s[m, 1].max(); wide[i] = np.median(far(s[m][s[m, 1] > rim[i] - 0.015]))      # (not the folded-in hem's: too far in, a gap stood open)
+    ok = ~np.isnan(rim); fill = lambda a, x: np.interp(x, at[ok], a[ok], period=n)
+    v = shirt[(np.abs(p[shirt, 0]) < 0.26) & (p[shirt, 1] < rim[ok].max() + above)]; q = p[v]; w = way(q); d = far(q)
+    to = fill(wide, w) - inside; b = np.clip((fill(rim, w) + above - q[:, 1]) / (above - 0.008), 0, 1); b = b * b * (3 - 2 * b)
+    f = np.where(d > to, 1 + b * (to / np.maximum(d, 1e-6) - 1), 1.0)
+    p[v, 0] = c[0] + (q[:, 0] - c[0]) * f; p[v, 2] = c[2] + (q[:, 2] - c[2]) * f
+    return f"drawn in at the waist: {(f < 0.999).sum()} points, most {((1 - f) * d).max() * 1000:.0f} mm"
+
+
+def press(p, n, tri, deep=0.12, rounds=30):
+    """THE GATHERS UNDER AN OVERALL'S WAISTBAND pressed flat: one that had folded back on itself showed its dark inside like a hole. The top
+    `deep` of the trousers is smoothed (there and back, so the waist does not get narrower), the upper edge stays. Changes p and n."""
+    vi = np.unique(tri); _, w = np.unique(np.round(p[vi] * 1e4).astype(np.int64), axis=0, return_inverse=True); w = w.ravel(); m = w.max() + 1
+    back = np.full(len(p), -1); back[vi] = w; T = back[tri]; P = np.zeros((m, 3)); P[w] = p[vi]; N0 = np.zeros((m, 3)); np.add.at(N0, w, n[vi])
+    def faces(): return np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+    sign = np.sign(np.einsum("ij,ij->i", faces(), N0[T].sum(1)).sum())
+    c = P[P[:, 1] > P[:, 1].max() - deep].mean(0)
+    def turned():
+        F = faces() * sign; q = P[T].mean(1); return int(((F[:, 0] * (q[:, 0] - c[0]) + F[:, 2] * (q[:, 2] - c[2]) < 0) & (q[:, 1] > c[1] - 0.05)).sum())
+    was = turned(); g = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1); g, cnt = np.unique(g, axis=0, return_counts=True)
+    fixed = np.zeros(m, bool); fixed[g[cnt == 1]] = True
+    e = np.concatenate([g, g[:, ::-1]]); deg = np.maximum(np.bincount(e[:, 0], minlength=m), 1)
+    k = np.clip((P[:, 1] - (P[:, 1].max() - deep)) / 0.05, 0, 1); k[fixed] = 0; old = P.copy()
+    for i in range(2 * rounds):
+        S = np.zeros_like(P); np.add.at(S, e[:, 0], P[e[:, 1]]); P += ((0.6 if i % 2 == 0 else -0.61) * k)[:, None] * (S / deg[:, None] - P)
+    F = faces() * sign; N = np.zeros_like(P); [np.add.at(N, T[:, j], F) for j in range(3)]; N /= np.maximum(np.linalg.norm(N, axis=1), 1e-12)[:, None]
+    s = k[w] > 0; p[vi[s]] = P[w[s]]; n[vi[s]] = N[w[s]]
+    return f"pressed under the waistband: faces turned inward {was} -> {turned()}, moved up to {np.linalg.norm(P - old, axis=1).max() * 1000:.0f} mm"
+
+
 def run(path, margin, write):
     d = open(path, "rb").read()
     _, nb, nv, ni = struct.unpack_from("<4sIII", d, 0)
@@ -89,11 +131,12 @@ def run(path, margin, write):
     drop = np.zeros(len(t), bool); move = np.zeros_like(p); said = []
     here = [k for k in CLOTH if (r == k).sum() > 50]
     turn = np.sign(np.einsum("ij,ij->i", np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]), n[t].sum(1)).sum())      # (which way round the file's triangles go)
+    if os.path.basename(path)[3:].rsplit("_lod", 1)[0] in kOveralls: said.append(press(p, n, t[r == 3], rounds=30 if "_lod0" in path else 3 if "_lod1" in path else 0)); said.append(draw_in(p, np.unique(t[r == 2]), np.unique(t[r == 3])))
     top, low_ = TUCKED.get(os.path.basename(path)[3:].rsplit("_lod", 1)[0], (0, 0))
     if top and (r == top).any() and (r == low_).any():      # (nothing of it is left below the waistband, by the way round; the sleeves stay)
         way = lambda q: ((np.arctan2(q[:, 0], q[:, 2]) / (2 * np.pi) + 0.5) * 24).astype(int) % 24
         s = p[np.unique(t[r == low_])]; band = np.full(24, -9.0); np.maximum.at(band, way(s), s[:, 1]); band = np.where(band < 0, band.max(), band)
-        low = p[:, 1] < np.minimum(band, np.minimum(np.roll(band, 1), np.roll(band, -1)))[way(p)] - 0.012
+        low = p[:, 1] < np.minimum(band, np.minimum(np.roll(band, 1), np.roll(band, -1)))[way(p)] - (0.055 if "_overall" in path else 0.012)      # (an overall's reaches deeper: a fold of the trousers under the band can stand open)
         gone = (r == top) & (low & (np.abs(p[:, 0]) < 0.25))[t].all(1); drop |= gone; said.append(f"tucked in: {gone.sum()}")
     top, low_ = OVER.get(os.path.basename(path)[3:].rsplit("_lod", 1)[0], (0, 0))
     if top and (r == top).any() and (r == low_).any():      # (nothing of the trousers is left further up than 2.5 cm inside the shirt's hem: sitting, the fold at the hip brings it through)
@@ -118,6 +161,7 @@ def run(path, margin, write):
             gone = (r == k) & deep[t].all(1) & ~drop
             if gone.any(): drop |= gone; said.append(f"{k} under {o}: {gone.sum()} (y {p[t[gone]][..., 1].min():.2f}..{p[t[gone]][..., 1].max():.2f})")
     v = v.copy()
+    if "_overall" in path: v["n"] = n.astype(np.float32)
     if top and "_pilot" in path:      # (A SLIT AT THE WAIST, sitting: the loose shirt went over from the body's joints to its sway bones within one row of points. Its weights are spread out there; once: a file's second run finds them even)
         said.append(even_out(v, p, t[r == top])); q, n2, how = iron(p + move, n, t[r == top]); said.append(how); move = q - p; v["n"] = n2.astype(np.float32)
     print(os.path.basename(path), f"{len(t)} triangles;", "; ".join(said) or "nothing hidden", flush=True)

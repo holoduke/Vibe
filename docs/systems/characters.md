@@ -1765,6 +1765,16 @@ own shirt), drawn on the skeleton by `people/hiker_gear.cpp`. The straps are fit
 - **Technicians** (`fabric coverall r g b`, top and bottom in one colour): the accent on the collar, a zip under a stitched strip, two chest
   pockets with flaps, a name patch. Both are `people.glsl work_dye`: drawn at fixed places of the canonical body in the rest pose
   (`g_people_rest`; the figure faces -Z), so they fit every body, need no new cook and no texture.
+- **A real overall** (2026-12-25; outfit `overall`: orlando, victor, jurgen, etta, sanne): `fitted_shirt.json` and `linen_shorts.json` have a variant
+  `overall` each - a loose upper half with long sleeves that reaches well down into straight work trousers with a waistband. (Cut to end at the
+  waist it rode up when draped and bared the waist; with the trousers sewn over it its hem pressed through as a ledge. So the trousers are sewn
+  on the body and `hide_covered.py` takes the upper half away under the waistband.) New in a variant: `drop` (panels left out), `panel` (keys of
+  one panel cut otherwise), `tile_of_base` with a variant's name. It uses tiles the atlas has: `MADE=.../_made_outfits TILES=.../_tiles_outfits
+  NO_PACK=1`, `wardrobe.py -- sew|cook <who>@overall`, then `hide_covered.py --write <who>_body_overall` once. That
+  also draws the upper half in behind the waistband (`draw_in`) and presses the gathers under it flat (`press`; one that had folded back looked
+  like a hole). Both only for `kOveralls`. The reflective band at waist height is left out on an overall.
+  The job `worker` (road works, quarry, pit) wears the same overall in high-vis orange (`.outfits` `for tech,worker`; `player_body.cpp` gives it the
+  zip and pockets); the outfits `worker` and `worker_f` are no longer listed, their files are still in `assets/people_mh`.
 - **The hard hat** was the soldier's netted helmet in white paint (21,687 triangles near by). `mh_kit.py hardhat` makes a smooth shell with
   three ridges, a lip and a peak: about 3,300, 700 and 180. `people.glsl` draws it as plastic (part 12 of somebody with a worker's bands).
   `tools/character/swap_hardhat.py` puts it into cooked bodies and leaves the hair under it out; a full cook makes the same hat.

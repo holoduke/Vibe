@@ -469,7 +469,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             case 49: case 50: case 51: case 52: case 53: case 54: case 55:
                 forest_floor::build(pv, pi, sp - ScatterSet::kForestFloor, 0); break;
             case 45: build_thrift(pv, pi); break;      // (THE WILD FLORA: scatter_flora_meshes.inl)
-            case 46: build_gorse(pv, pi); break;
+            case 46: build_alpine_rose(pv, pi, 0); break;
             case 47: build_cushion(pv, pi); break;
             case 48: build_bramble(pv, pi); break;
             case 6: build_herb(pv, pi, { 0.66f, 4, 4, 0.20f, 0.040f, true, 0, 0.10f, 5, 0.030f, 0.45f, 0.95f, 12, 0.48f, 137.5f, 58.0f, 0.0f, 13u }); break;  // lupin: palmate leaves, dense spike
@@ -514,14 +514,15 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                 t1 = uint32_t(fi.size() / 3);
                 s.plant_mesh_far2[sp] = simplified(fv, fi, 0.45f, t2);
-            } else if ((sp == 15 && !std::getenv("VIBE_NO_PLANT_LOD")) || sp == 17 || sp == 18 || sp == 35 || sp == 36) {
-                // Grass blades keep their individual wind pivots at every distance.
+            } else if ((sp == 15 && !std::getenv("VIBE_NO_PLANT_LOD")) || sp == 17 || sp == 18 || sp == 35 || sp == 36 || sp == 46) {
+                // Grass blades keep their individual wind pivots at every distance (and the alpine rose its twigs).
                 for (int lv = 1; lv <= 2; ++lv) {
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
                     if (sp == 15) build_grass_tuft(fv, fi, lv);
                     else if (sp == 17) build_grass_turf(fv, fi, lv);
                     else if (sp == 18) build_meadow(fv, fi, lv);
                     else if (sp == 35) build_plume_grass(fv, fi, lv);
+                    else if (sp == 46) build_alpine_rose(fv, fi, lv);
                     else build_heather(fv, fi, lv);
                     (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));

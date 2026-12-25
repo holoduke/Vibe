@@ -1021,12 +1021,12 @@ or less of something ... make it part of the algorithm."
   community's eight slots weighted by their own 24 m drift noise (drifts of one flower) and by the season (spring flowers -
   bluebell, anemone - in spring, fungi in autumn, flowers few in winter; petals brown in autumn).
 - **The slots** (32): coast - marram (the tuft mesh, grey-green, own colour), sea thrift*, sea campion, sea holly, horned
-  poppy, gorse*, plantain, clover; meadow - poppy, buttercup, daisy, cornflower, clover, dandelion, plantain, lupin; wet -
+  poppy, plantain, clover; meadow - poppy, buttercup, daisy, cornflower, clover, dandelion, plantain, lupin; wet -
   reed (at the edge only), yellow flag, meadowsweet, purple loosestrife, fern, buttercup, nettle, clover; woodland - fern,
-  bluebell, wood anemone, foxglove, fungi, nettle, bramble*, daisy; hill - heather (the heath's mesh, own colour), gorse*,
+  bluebell, wood anemone, foxglove, fungi, nettle, bramble*, daisy; hill - heather (the heath's mesh, own colour), alpine rose*,
   bilberry*, bent grass (tuft, straw), harebell, thrift*, buttercup, clover; alpine - moss campion*, gentian, saxifrage, bent
   grass, thrift*, harebell, bilberry*. (*: new meshes, `scatter_flora_meshes.inl`, species 45..48: sea thrift (cushion +
-  pompoms), gorse (spiny shrub, yellow), cushion (low dome, tiny flowers), bramble (arching canes, white flowers); a few
+  pompoms), alpine rose (leafy bush, pink bells; its own far levels; in place of the gorse since 2026-12-25), cushion (low dome, tiny flowers), bramble (arching canes, white flowers); a few
   hundred triangles each, far levels by the simplifier.) Other "new" plants are the castle's meshes in new colours: the
   instance colour is the petals' (`scatter.frag` part 4).
 - **Placement**: one more kind of `tuft_place.comp` (plant_gpu.cpp kind 14, `P_CAP.w` 10, `flora_place`): range 80 m,
