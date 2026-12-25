@@ -25,7 +25,7 @@ def torso(who, outfit):
     f = ROOT/'assets/people_mh'/('mh_'+who+'_body'+('' if outfit == 'own' else '_'+outfit)+'_lod0.qchar')
     d = f.read_bytes(); _,nb,nv,ni = struct.unpack_from('<4sIII',d,0); o = 16+60*nb
     names = [d[16+60*i:48+60*i].split(b'\0')[0].decode() for i in range(nb)]
-    keep = {i for i,n in enumerate(names) if n in ('Hips','Spine','Spine1','Spine2','Neck','LeftShoulder','RightShoulder')}
+    keep = {i for i,n in enumerate(names) if n in ('Hips','Spine','Spine1','Spine2','Neck','LeftShoulder','RightShoulder') or n.startswith(('spine_','_sway','_row'))}   # (with the bones a garment has of its own: without them there was a hole in the chest, and the strap sank into it)
     v = np.frombuffer(d,VT,nv,o); t = np.frombuffer(d,'<u4',ni,o+nv*40).reshape(-1,3)
     dom = v['b'][np.arange(nv),v['w'].argmax(1)]
     ok = np.isin(dom,list(keep)); t = t[ok[t].all(1)]
@@ -112,7 +112,11 @@ def straps(who, outfit):
                     if h: r = max(r,(h-c).dot(d))
                 return r
             hit = [out(c,d) for c,d in zip(core,D)]; hit = [h if h else hit[max(i-1,0)] for i,h in enumerate(hit)]; r = list(hit)
-            for _ in range(60): r = [max(hit[i],(r[max(i-1,0)]+r[min(i+1,m-1)])/2) for i in range(m)]      # a band pulled taut over it
+            # pulled taut over it: each point to the straight line between its neighbours, never into the cloth, and - it is padded, it gives - never
+            # more than a finger's breadth off it (a mean of the distances from the middle, as it was, is an arc: it stood 3 cm off the chest)
+            for _ in range(80):
+                P = [c+d*q for c,d,q in zip(core,D,r)]
+                r = [min(hit[i]+.007,max(hit[i],((P[max(i-1,0)]+P[min(i+1,m-1)])*.5-core[i]).dot(D[i]))) for i in range(m)]
             C = [c+d*(q+.004) for c,d,q in zip(core,D,r)]
             for _ in range(3): C = [C[0]]+[C[i]*.5+(C[i-1]+C[i+1])*.25 for i in range(1,m-1)]+[C[-1]]
             N = list(D)

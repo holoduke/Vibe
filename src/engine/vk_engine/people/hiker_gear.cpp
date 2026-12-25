@@ -93,10 +93,10 @@ void VulkanEngine::hiker_gear_parts(std::vector<const CastleMeshGpu*>& out) {
         }
         if (n > 0 && frame_number_ % 60 == 0)
             if (FILE* f = std::fopen(dump, "w")) {
-                std::fprintf(f, "# bone and the three rows of its skinning matrix against Spine2's: the mean of %d (VIBE_DUMP_HIKER_POSE, people/hiker_gear.cpp)\n", n);
+                std::fprintf(f, "# bone and the three rows of its skinning matrix against Spine2's: the mean of %d, in the body files' metres (VIBE_DUMP_HIKER_POSE, people/hiker_gear.cpp)\n", n);
                 for (size_t b = 0; b < sum.size(); ++b) {
                     std::fprintf(f, "%s", body_bones_[b].name.c_str());
-                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) std::fprintf(f, " %.5f", double(sum[b][c][r] / float(n)));
+                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) std::fprintf(f, " %.5f", double(sum[b][c][r] / float(n) / (c == 3 ? body_scale_ : 1.f)));
                     std::fprintf(f, "\n");
                 }
                 std::fclose(f);
@@ -105,8 +105,9 @@ void VulkanEngine::hiker_gear_parts(std::vector<const CastleMeshGpu*>& out) {
     static std::unordered_map<uint32_t, glm::mat4> now; now.clear();
     for (const One& o : on) {
         const glm::vec4* r = &o.a->pose_rows[size_t(kSpine) * 3];
+        // (the gear is in the people's FILES' metres; load_skin_mesh draws those bodies body_scale_ as big: without it the pack was a tenth too large, its straps 9 cm over the shoulders)
         const glm::mat4 M = o.a->model * glm::scale(glm::mat4(1.f), glm::vec3(o.look.width, o.look.height, o.look.width)) *
-                            glm::transpose(glm::mat4(r[0], r[1], r[2], glm::vec4(0, 0, 0, 1)));
+                            glm::transpose(glm::mat4(r[0], r[1], r[2], glm::vec4(0, 0, 0, 1))) * glm::scale(glm::mat4(1.f), glm::vec3(body_scale_));
         now[o.who] = M;
         const auto w = gear.was.find(o.who);
         const uint32_t h = (o.who * 2654435761u) >> 8;
