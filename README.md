@@ -88,7 +88,7 @@ The default [Enhanced forest renderer](docs/systems/forest-micromaps.md) reduces
 - Race Formula and GT cars at Northbank Park.
 - Fly planes, jump out and parachute back to the island.
 - Pilot speedboats out of Port Shoreside.
-- Go bowling or dance at Afterglow (available on `main` after v0.32.2).
+- Go bowling or dance at Afterglow.
 - Explore the island with friends over LAN.
 
 ### NPC AI and daily life
