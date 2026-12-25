@@ -14,6 +14,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <future>
 #include <unordered_map>
 #include <vector>
@@ -79,6 +81,27 @@ void VulkanEngine::hiker_gear_parts(std::vector<const CastleMeshGpu*>& out) {
     if (hiker_mesh_.empty()) return;
     static const int kSpine = body_bone("Spine2");
     if (kSpine < 0) return;
+    // VIBE_DUMP_HIKER_POSE=<file>: the hikers' mean pose as they walk, every bone against the upper spine - what make_gear.py lays the straps over
+    static const char* dump = std::getenv("VIBE_DUMP_HIKER_POSE");
+    if (dump) {
+        static std::vector<glm::mat4> sum(body_bones_.size(), glm::mat4(0.f)); static int n = 0;
+        const auto bone = [&](const One& o, size_t b) { const glm::vec4* r = &o.a->pose_rows[b * 3]; return glm::transpose(glm::mat4(r[0], r[1], r[2], glm::vec4(0, 0, 0, 1))); };
+        for (const One& o : on) {
+            const glm::mat4 inv = glm::inverse(bone(o, size_t(kSpine)));
+            for (size_t b = 0; b < sum.size(); ++b) sum[b] += inv * bone(o, b);
+            ++n;
+        }
+        if (n > 0 && frame_number_ % 60 == 0)
+            if (FILE* f = std::fopen(dump, "w")) {
+                std::fprintf(f, "# bone and the three rows of its skinning matrix against Spine2's: the mean of %d (VIBE_DUMP_HIKER_POSE, people/hiker_gear.cpp)\n", n);
+                for (size_t b = 0; b < sum.size(); ++b) {
+                    std::fprintf(f, "%s", body_bones_[b].name.c_str());
+                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) std::fprintf(f, " %.5f", double(sum[b][c][r] / float(n)));
+                    std::fprintf(f, "\n");
+                }
+                std::fclose(f);
+            }
+    }
     static std::unordered_map<uint32_t, glm::mat4> now; now.clear();
     for (const One& o : on) {
         const glm::vec4* r = &o.a->pose_rows[size_t(kSpine) * 3];

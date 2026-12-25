@@ -80,7 +80,7 @@ static glm::vec3 g_box_light{0.f}, g_box_mid{0.f};
 void strongbox_light_add_(float look) {
     LightIn L;
     L.pos = g_box_light; L.reach = 2.6f; L.falloff = 2.f; L.size = .28f; L.flags = kVlShadow | kVlFine;
-    L.col = glm::vec3(1.f, .90f, .76f) * (1.5f * look);
+    L.col = glm::vec3(1.f, .90f, .76f) * (5.0f * look);
     L.dir = glm::normalize(g_box_mid - g_box_light); L.cos_outer = std::cos(glm::radians(48.f)); L.cos_inner = std::cos(glm::radians(20.f));
     light_list_add(L);
 }

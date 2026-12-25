@@ -277,7 +277,7 @@ vec3 lavaSeen(float t) {
 }
 
 // CLOSE BY the open melt fills the view: the eye stops down for it, and it is orange and yellow instead of a white hole in the picture.
-float lavaNear(float t) { return mix(.56,1.,smoothstep(25.,260.,t)); }
+float lavaNear(float t) { return mix(.84,1.,smoothstep(25.,260.,t)); }
 
 // Read the crust's joint field at two scales. Advect coordinates before
 // erosion so fresh fissures and the clinker on their rims travel together.
@@ -408,8 +408,9 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     vec3 fall3=normalize(vec3(s.dir.x,-s.fall,s.dir.y)), side3=vec3(across.x,0.,across.y), up3=normalize(cross(fall3,side3)); if (up3.y<0.) up3=-up3;
     float into=max(-dot(rd,up3),.12);
     vec2 eye=vec2(dot(rd,fall3)*.62,dot(rd,side3))/into;
-    float thick=mix(.26,.52,old)*mix(.55,1.,smoothstep(0.,.4,inside));
-    float closed=clamp(.30+.75*old-.45*(1.-old)*smoothstep(.2,.9,inside)+.5*(1.-smoothstep(0.,.35,inside))+.10*sin(s.along*.045),0.,1.);
+    float thick=mix(.16,.32,old)*mix(.55,1.,smoothstep(0.,.4,inside));
+    // (2026-12-25: .30 -> .06 and a thinner skin - with a ray that no longer slips between its steps hardly a seam was seen from the bank)
+    float closed=clamp(.06+.80*old-.45*(1.-old)*smoothstep(.2,.9,inside)+.5*(1.-smoothstep(0.,.35,inside))+.10*sin(s.along*.045),0.,1.);
     float turn=smoothstep(.04,.46,abs(a-.5));
     LavaBody b0=lavaBody(q-vec2(speed*.62*(a-.5)*6.,0.),eye,thick,closed,t),b1=lavaBody(q-vec2(speed*.62*(b-.5)*6.,0.)+17.3,eye,thick,closed,t);
     float top=mix(b0.top,b1.top,turn);

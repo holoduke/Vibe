@@ -19,6 +19,8 @@ WEARERS = sorted({(w[2],w[3]) for w in (l.split('#')[0].split() for l in (ROOT/'
 VT = np.dtype([('p','<3f4'),('n','<3f4'),('uv','<2f4'),('b','4u1'),('w','4u1')])
 B = lambda p: V(p[0],-p[2],p[1])          # the game's frame (faces -z, y up) -> Blender's (faces +y, z up)
 
+# the mean walking pose of the hikers against their upper spine, from the game itself: VIBE_DUMP_HIKER_POSE=tools/hiking/walk_pose.txt
+WALK = {l.split()[0]: np.array(l.split()[1:],float).reshape(3,4) for l in (ROOT/'tools/hiking/walk_pose.txt').read_text().splitlines() if l[:1] != '#'}
 def torso(who, outfit):
     f = ROOT/'assets/people_mh'/('mh_'+who+'_body'+('' if outfit == 'own' else '_'+outfit)+'_lod0.qchar')
     d = f.read_bytes(); _,nb,nv,ni = struct.unpack_from('<4sIII',d,0); o = 16+60*nb
@@ -27,7 +29,10 @@ def torso(who, outfit):
     v = np.frombuffer(d,VT,nv,o); t = np.frombuffer(d,'<u4',ni,o+nv*40).reshape(-1,3)
     dom = v['b'][np.arange(nv),v['w'].argmax(1)]
     ok = np.isin(dom,list(keep)); t = t[ok[t].all(1)]
-    return BVHTree.FromPolygons([B(p) for p in v['p']],[tuple(int(i) for i in q) for q in t])
+    # as he stands when he walks, not at rest: with the arms down the shoulders sink, and a strap fitted at rest hung in the air over them
+    M = np.stack([WALK.get(n,np.eye(3,4)) for n in names]); w = v['w']/np.maximum(v['w'].sum(1,keepdims=True),1); h = np.c_[v['p'],np.ones(nv)]
+    p = np.einsum('vk,vkij,vj->vi',w,M[v['b']],h)
+    return BVHTree.FromPolygons([B(q) for q in p],[tuple(int(i) for i in q) for q in t])
 
 def section(w, d, n=36, e=3.2):
     """A rounded rectangle, w wide and d deep, its flat back on y = 0, its front toward -y."""
