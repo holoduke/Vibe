@@ -220,7 +220,10 @@ void paint_land(PlanGrid& G, const PlanLand& L, float y) {
         for (int z = 0; z < n; ++z) for (int x = 0; x < n; ++x) { const uint8_t s = G.cell(x, z); if (s != kSurfNoGo && s > kSurfRoad) { const int lx = x / st, lz = z / st; need[size_t(lz) * size_t(m) + size_t(lx)] = need[size_t(lz) * size_t(m) + size_t(lx + 1)] = need[size_t(lz + 1) * size_t(m) + size_t(lx)] = need[size_t(lz + 1) * size_t(m) + size_t(lx + 1)] = 1; } }
         const glm::vec2 o = G.cell_at(0, 0) - glm::vec2(0.5f * G.cell());
         const float sp = float(st) * G.cell();
-        for (int z = 0; z < m; ++z) for (int x = 0; x < m; ++x) if (need[size_t(z) * size_t(m) + size_t(x)]) h[size_t(z) * size_t(m) + size_t(x)] = L.ground(o.x + float(x) * sp, o.y + float(z) * sp);
+        const auto rows = [&](int z0, int z1) {
+            for (int z = z0; z < z1; ++z) for (int x = 0; x < m; ++x) if (need[size_t(z) * size_t(m) + size_t(x)]) h[size_t(z) * size_t(m) + size_t(x)] = L.ground(o.x + float(x) * sp, o.y + float(z) * sp);
+        };
+        if (L.parallel) L.parallel(m, 2, rows); else rows(0, m);
         for (int z = 0; z < n; ++z) for (int x = 0; x < n; ++x) {
             const uint8_t s = G.cell(x, z);
             if (s == kSurfNoGo || s <= kSurfRoad) continue;

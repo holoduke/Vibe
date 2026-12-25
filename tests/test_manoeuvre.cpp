@@ -1,5 +1,6 @@
 // THE MANOEUVRE PLANNER (npc/manoeuvre.h): the plans by themselves, and driven by a bicycle model as the
 // traffic's and the commuters' (wheelbase 2.7 m, lock 0.6 rad, the wheel turned at 1.5 rad/s).
+#include <thread>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -665,4 +666,32 @@ TEST_CASE("re-assessment: a plan made with a step backward is left for the direc
     // a plan without a move backward is never changed
     npc::ManFollow F2; F2.begin(F.plan);
     REQUIRE_FALSE(npc::man_reassess(F2, rq.start.p, rq.start.yaw, 0.0f, clear, G2));
+}
+
+// The heights of a square may be asked on many threads (PlanLand::parallel): the square is the same, cell for cell.
+TEST_CASE("plan: the land laid on several threads is the land laid on one", "[plan][land]") {
+    using namespace vibe::npc;
+    const auto lay = [](bool spread) {
+        PlanGrid G;
+        G.reset(glm::vec2(37.0f, -12.0f), 30.0f, 0.4f, kSurfGrass);
+        G.lay_disc(glm::vec2(37.0f, -12.0f), 6.0f, kSurfRoad);
+        PlanLand L;
+        L.ground = [](float x, float z) { return 3.0f * std::sin(x * 0.11f) + 2.5f * std::cos(z * 0.17f); };
+        L.water_y = -3.5f;
+        if (spread) L.parallel = [](int n, int grain, const std::function<void(int, int)>& f) {
+            std::vector<std::thread> t;
+            for (int i = 0; i < n; i += grain) t.emplace_back([&f, i, n, grain] { f(i, std::min(i + grain, n)); });
+            for (auto& x : t) x.join();
+        };
+        paint_land(G, L, 0.0f);
+        G.finish();
+        return G;
+    };
+    const PlanGrid a = lay(false), b = lay(true);
+    REQUIRE(a.n() == b.n());
+    int differ = 0, kinds[256] = {};
+    for (int z = 0; z < a.n(); ++z) for (int x = 0; x < a.n(); ++x) { differ += a.cell(x, z) != b.cell(x, z); ++kinds[a.cell(x, z)]; }
+    CHECK(differ == 0);
+    CHECK(kinds[kSurfNoGo] > 0);          // (the slopes and the water did shut some of it)
+    CHECK(kinds[kSurfGrass] > 0);
 }

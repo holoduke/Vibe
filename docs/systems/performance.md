@@ -943,3 +943,11 @@ Measured at 3440 x 1369 with DLSS Performance and Ray Reconstruction (`VIBE_TEST
 - **The ground bake while walking**: a level re-made for the eye's new height took four tiles a frame (4.6 ms for 16 frames at every jump or slope, indoors too); one now. After a jump the four finest levels fill at four tiles a frame, not eight.
 - **Ground seen at a slant** (`terrain_rm_bake.glsl` "GROUND SEEN AT A SLANT", `terrain_rm_main_ground.glsl` "THE PIXEL'S OWN SHAPE"): the baked picture is read up to one level finer and averaged along the pixel's long
   side (one to three taps over two fifths of it; the whole length drew the ground out up and down), the scans' grain with `textureGrad`, and earth's grain has no gap between 9 and 20 m any more. About 0.1 - 0.25 ms. `VIBE_RM_SKIP=2`: without.
+
+## 2026-12-25: the single stutter that waited for the traffic (`+npc-sim-wait`)
+
+One car's step cost 9 - 13 ms every seven seconds: a commuter that was stuck asked the manoeuvre planner for a way out, and the square of ground round it was painted in one go (lanes 0.8, ground heights 3.5, walls and trees 2.6 - 4, distances 0.8 ms). The search itself is spread over frames and was never the cause.
+
+- **Ground heights** are asked on the workers (`PlanLand::parallel`, given `jobs::parallel_for`): 3.5 -> 1 ms. The same square, cell for cell (`test_manoeuvre.cpp`).
+- **The colliders by place** (`people/security_world.cpp` `solid_grid`) are four lists, each sorted again only when one of its own changed. It was one list of 58 000, sorted again for every bush that streamed in; the first sorting (3 ms) is done at the start.
+- Finding it: `VIBE_LOG_NPC_COST=1` gives each system's mean and worst step, `VIBE_LOG_PLAN=1` says what each square took to paint.

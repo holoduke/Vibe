@@ -47,6 +47,7 @@
 #include "engine/globe.h"
 #include "engine/gpu_particles.h"
 #include "engine/highway.h"
+#include "engine/jobs.h"
 #include "engine/log.h"
 #include "engine/terrain.h"
 #include "npc/hazard.h"
@@ -195,22 +196,31 @@ void VulkanEngine::hazard_obstacles(std::vector<npc::Obstacle>& obs) const {
     }
 }
 
-// The world's colliders by place (engine/box_grid.h), sorted again when one was added or taken away. Asked from the NPC
-// simulation's job only.
-static BoxGrid<collision::AABB>& solid_grid(const std::vector<collision::AABB>& world, const std::vector<collision::AABB>& places, size_t places_gen,
-                                            const std::vector<collision::AABB>& veg, const std::vector<collision::AABB>& objects) {
-    static BoxGrid<collision::AABB> grid;
-    static size_t sig = 0;
-    const size_t now = 1u + world.size() + veg.size() * 31u + objects.size() * 19u + places_gen * 131u;
-    if (now != sig) {
-        sig = now;
-        grid.clear();
-        for (const auto& a : world) grid.add(a);
-        for (const auto& a : places) grid.add(a);
-        for (const auto& a : veg) grid.add(a);
-        for (const auto& a : objects) grid.add(a);
+// The world's colliders by place (engine/box_grid.h): the level's, the places', the plants' and the objects', each sorted
+// again when one of ITS OWN was added or taken away (it was one list of them all: every place or plant streamed in had the
+// next question sort the whole world again). Asked from the NPC simulation's job only.
+namespace {
+struct SolidGrids {
+    BoxGrid<collision::AABB> part[4];
+    size_t sig[4] = {};
+    template <class F> bool visit(float x0, float z0, float x1, float z1, F&& f) {
+        for (auto& g : part) if (g.visit(x0, z0, x1, z1, f)) return true;
+        return false;
     }
-    return grid;
+};
+}
+static SolidGrids& solid_grid(const std::vector<collision::AABB>& world, const std::vector<collision::AABB>& places, size_t places_gen,
+                              const std::vector<collision::AABB>& veg, const std::vector<collision::AABB>& objects) {
+    static SolidGrids G;
+    const std::vector<collision::AABB>* from[4] = { &world, &places, &veg, &objects };
+    const size_t now[4] = { 1u + world.size(), 1u + places_gen, 1u + veg.size(), 1u + objects.size() };
+    for (int k = 0; k < 4; ++k) {
+        if (now[k] == G.sig[k]) continue;
+        G.sig[k] = now[k];
+        G.part[k].clear();
+        for (const auto& a : *from[k]) G.part[k].add(a);
+    }
+    return G;
 }
 
 // What stands off the road within r of p (a tree's trunk, a rock, a wall, a guard rail): a car going round
@@ -291,19 +301,30 @@ void VulkanEngine::security_tick(float dt) {
         npc::PlanLand L;
         L.ground = [this](float x, float z) { return car_ground(x, z); };
         L.water_y = rt_.water_level;
+        L.parallel = jobs::parallel_for;
         L.boxes = [this](glm::vec3 c, float half, std::vector<npc::LandBox>& out) {
             const float x0 = c.x - half, x1 = c.x + half, z0 = c.z - half, z1 = c.z + half;
+            std::vector<collision::AABB> near_by;      // (the ground under each is asked on the workers below)
             const auto take = [&](const collision::AABB& a) {
                 if (a.max.x < x0 || a.min.x > x1 || a.max.z < z0 || a.min.z > z1) return;
                 if (a.max.x - a.min.x > 800.0f || a.max.z - a.min.z > 800.0f) return;
-                const float mx = std::clamp(c.x, a.min.x, a.max.x), mz = std::clamp(c.z, a.min.z, a.max.z);
-                const float gy = car_ground(mx, mz);
-                if (a.max.y < gy + 0.45f || a.min.y > gy + 3.0f) return;          // (a floor under the wheels, or something overhead)
+                near_by.push_back(a);
+            };
+            const auto keep = [&](const collision::AABB& a) {
                 npc::LandBox b; b.c = glm::vec2(0.5f * (a.min.x + a.max.x), 0.5f * (a.min.z + a.max.z)); b.yaw = 0.0f;
                 b.hw = 0.5f * (a.max.x - a.min.x); b.hl = 0.5f * (a.max.z - a.min.z);      // (yaw 0: forward is -z, so the length is along z)
                 out.push_back(b);
             };
             solid_grid(world_.aabbs, pkg_colliders(), size_t(pkg_colliders_gen()), wv_cols_, obj_cols_).visit(x0, z0, x1, z1, [&](const collision::AABB& a) { take(a); return false; });
+            std::vector<uint8_t> stands(near_by.size(), 0);
+            jobs::parallel_for(int(near_by.size()), 32, [&](int i0, int i1) {
+                for (int i = i0; i < i1; ++i) {
+                    const collision::AABB& a = near_by[size_t(i)];
+                    const float gy = car_ground(std::clamp(c.x, a.min.x, a.max.x), std::clamp(c.z, a.min.z, a.max.z));
+                    stands[size_t(i)] = !(a.max.y < gy + 0.45f || a.min.y > gy + 3.0f);          // (not a floor under the wheels, nor something overhead)
+                }
+            });
+            for (size_t i = 0; i < near_by.size(); ++i) if (stands[i]) keep(near_by[i]);
             std::vector<PhysicsWorld::OrientedBox> rails;
             hw_rail_boxes(c, half * 1.42f + 3.0f, rails);
             for (const auto& r : rails) {
@@ -321,6 +342,7 @@ void VulkanEngine::security_tick(float dt) {
                 out.push_back(b);
             }
         };
+        solid_grid(world_.aabbs, pkg_colliders(), size_t(pkg_colliders_gen()), wv_cols_, obj_cols_);      // (sorted now, at the start: 3 ms)
         npc_->set_land(L);
         npc_->planner().set_log(std::getenv("VIBE_LOG_PLAN") != nullptr);
     }
