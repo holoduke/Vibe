@@ -136,6 +136,9 @@ struct PlanLand {
     std::function<bool(glm::vec3 p, float r)> solid;       // (without `boxes`: asked every 2 m off the asphalt)
     std::function<float(float x, float z)> ground;         // (null: level ground)
     float water_y = -1e9f;
+    // (the questions to `ground` spread over the host's workers - jobs::parallel_for; null: one after the other. A square is some
+    //  1500 of them: 3.5 ms of one step of the world on one thread, 2026-12-25)
+    std::function<void(int count, int grain, const std::function<void(int, int)>&)> parallel;
 };
 void paint_land(PlanGrid& G, const PlanLand& L, float y);
 

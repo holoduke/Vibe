@@ -2208,6 +2208,13 @@ struct Commute::Impl {
                 std::snprintf(b, sizeof(b), " (the guard: %s, gap %.2f m)", VehicleSpace::name(c.gblock).c_str(), o ? double(vs_gap(box_of(c), *o)) : 0.0);
                 why += b;
             }
+            // (NOSE AGAINST ANOTHER CAR, 2026-12-25: a way forward was refused for the one before it, centimetres off. From the same place
+            //  it would be given the same way again, for good - two at the estate's mouth stood so, each waiting for the other. It backs
+            //  up first, as a driver does: that makes room for its next plan, and lets the other one by.)
+            if (c.man_kind == kManFree && !m.reverse && c.man_blocked) {
+                const VSys w = vs_sys(c.gblock); const VBox* o = space->get(c.gblock);
+                if (o && w != VSys::None && w != VSys::People && w != VSys::Walker && vs_gap(box_of(c), *o) < 0.5f && glm::dot(o->c - xz(c.pos), fwd_of(c.yaw)) > 0.0f) { c.back_left = 3.0f; c.back_fail = false; }
+            }
             end_man(c, k, false, why.c_str()); publish(c); return;
         }
         if (m.reverse != c.man_rev) { c.v = 0.0f; c.man_rev = m.reverse; }
@@ -2555,7 +2562,7 @@ struct Commute::Impl {
                 else if (c.man_pend_t > 8.0f || glm::dot(pp.pts[0].mid - xz(c.pos), f0) < -4.0f) c.man_pend.reset();      // (past it, or never got there: it stops and asks as before)
             }
             if (c.man.on) { step_man(c, k, dt); return false; }
-            if (c.man_again && !c.man_ticket) {
+            if (c.man_again && !c.man_ticket && c.back_left <= 0.0f) {
                 c.man_look -= dt;
                 if (c.man_look <= 0.0f) {
                     c.man_look = 0.5f;
@@ -3167,7 +3174,14 @@ struct Commute::Impl {
                     c.stuck_said = uint8_t(o.why) + 1;
                     static const char* kDo[] = { "nothing", "waits", "plans a way round", "backs and corrects: plans a way back onto its route", "turns round when it can" };
                     char b[240]; std::snprintf(b, sizeof(b), "[commute] car %d stands at (%.0f, %.0f) for %.0f s: %s - %s", k, double(c.pos.x), double(c.pos.z), double(c.still_t), stuck_name(o.why), kDo[std::min<int>(int(o.act), 4)]);
-                    log << b << '\n';
+                    log << b;
+                    // (what the guard keeps it off, and where that stands)
+                    if (in.guard_s > 0.0f) {
+                        log << " [held by " << VehicleSpace::name(c.gblock);
+                        if (const VBox* g = space->get(c.gblock)) log << " at (" << g->c.x << ", " << g->c.y << "), " << glm::length(g->vel) << " m/s; this car at (" << c.pos.x << ", " << c.pos.z << ") yaw " << c.yaw;
+                        log << ']';
+                    }
+                    log << '\n';
                 }
                 // (not in the car park's aisles and bays: there it eases back onto its line by itself, below)
                 if (o.act == StuckDo::BackAndCorrect && man->can_build() && P.pts[path_idx(P, c.s)].v > kParkV + 1.5f) {
