@@ -947,13 +947,11 @@ def mailbox(x):
 
 
 def bins(x, y):
-    with part('p'):
-        for (k, g) in ((0, 'bin_g'), (1, 'bin_b')):
-            bx = x + 0.68 * k
-            box(g, (bx, y, 0.08), (bx + 0.56, y + 0.68, 0.98)); box(g, (bx - 0.02, y - 0.03, 0.98), (bx + 0.58, y + 0.7, 1.04))
-            cyl('black', (bx + 0.04, y + 0.62, 0.1), (bx - 0.02, y + 0.62, 0.1), 0.1, 8); cyl('black', (bx + 0.52, y + 0.62, 0.1), (bx + 0.58, y + 0.62, 0.1), 0.1, 8)
-            box('black', (bx + 0.05, y + 0.7, 0.92), (bx + 0.51, y + 0.75, 0.96))
-        addcol((x, y, 0), (x + 1.24, y + 0.7, 1.04))
+    # The two wheelie bins stand loose (2026-12-25, the owner: "garbage bins are not possible to hit with car"): the game puts
+    # them on this box itself (roadside_break.cpp loose_bins) - they roll and topple when something strikes them.
+    if LOD or SKIP: return
+    lo, hi = xp((x, y, 0)), xp((x + 1.24, y + 0.7, 1.04))
+    M.TXT.append('box %.3f %.3f %.3f %.3f %.3f %.3f wheelie_bins' % (min(lo.x, hi.x), min(lo.z, hi.z), min(-lo.y, -hi.y), max(lo.x, hi.x), max(lo.z, hi.z), max(-lo.y, -hi.y)))
 
 
 def patio(x0, y0, x1, y1, table_set=True, bbq=True):

@@ -563,3 +563,42 @@ Two clips at once. `legs` is the whole seated body (`assets/character/seat_motio
 A laugh is played from its start, so the arms get 0.6 s to leave what they did before (`kLetGo`). `VIBE_OLD_SEAT=1`: as before. `VIBE_NPC_SEAT=<s>`: everybody goes through all combinations. `VIBE_NPC_CAM=seat` or `seat<k>`: the eye goes to somebody on a chair. Tests: `[seatlife]`.
 - **Elbows stay before the backrest**: the limb guard knows a chair's back now (`people/limb_world.h chair_back`, arms only). A speaker's elbows
   had gone into it and the arm looked cut in two.
+
+## Tennis players (2026-12-25)
+
+`assets/character/tennis_motion.qanim`: six clips `kimodo_tennis_<court|serve|net>_<near|far>`, one 12 s loop per player of West
+Court, 60 pictures a second. The whole body is in them: split step as the opponent hits, turn and run, the blow, the finish, the way
+back. `people/tennis_pose.h` samples them at the courts' clock (`npc/sports.h clip_time`) and fits them to the wearer.
+
+How they are made (all in `tools/anim`):
+
+1. `kimodo_tennis.py` has the choreography. Every stroke is a few key poses in the player's own frame (hips, trunk, grip, racket,
+   face of the strings, feet at the contact), `TAKES` says who hits what, where and when. One take goes from split step to split step and both ends
+   are the same pose in the air (`--ready`), so the best seed of each can be put behind the other.
+2. `tennis_join.py` scores the takes (`--score`), picks the best or the ones named in `--use`, brings the racket the last
+   centimetres to the ball, puts the free hand on the racket where it belongs, holds shoes to the ground, rolls the arms like
+   arms (elbow a hinge, a turned hand is mostly the forearm's) and writes one BVH per player.
+3. `soma_to_smplh.pl` on each, then `vibe_animcook --kimodo-pack <dir> assets/character/soldier.qanim assets/character/tennis_motion.qanim`.
+   `plant_toes` (`raw_clip.h`) holds every stance by the ball of the foot on the soldier's own legs.
+4. `VIBE_WRITE_TENNIS_PATHS=1 vibe_anim_tests "the tennis courts' paths*"` writes `src/npc/tennis_paths.inl`: where each player
+   runs, where the strings meet the ball, where the server's hand holds it. Build again. **Never cook without this step**: the ball
+   and the network position are read from that file.
+
+What was learnt: text alone gives a vague swing, a hand's place alone gives a bent wrist; the grip, the racket's axis and the
+heading of the hips together at five or six moments give the stroke. A grip that is wrong for the stroke shows as a wrist
+over 80 degrees at the contact - turn the grip (`STROKES`), not the wrist. `tests/anim/test_tennis_motion.cpp` holds the numbers
+(`VIBE_TENNIS_REPORT=1` prints them).
+
+## A heavy bag in one hand (2026-12-25)
+
+The owner, about John Vibe getting off the bus in the intro: "too robot like. his hands are not correct. it feels off. redo it". What was wrong: his body slid from the
+bus to the pavement on a standing pose, the hand with the bag was held at a fixed place beside him with a kinked wrist and the thumb sticking out, the free hand swung over his belly.
+
+- `assets/character/bag_motion.qanim`: `kimodo_bag_off` (6 s: standing with the bag, two steps, down 0.41 m, a last step, the head up) and `kimodo_bag_walk` (four
+  cycles at 1.67 m/s, a loop). Made by `tools/anim/kimodo_bag.py` (the generator given the hips, the standing feet and the hands), converted with `tools/anim/soma_to_smplh.pl`, cooked with `vibe_animcook --kimodo-pack`.
+- A scene plays a whole motion with `act <t> take <clip> <place> [yaw <deg>] <s>` (`story_seq.h take_at`): the clip ENDS at the place. The walk is used by itself while he
+  carries the bag in the left hand at over 1.25 m/s, its time by the metres walked (`story.cpp story_player_clip`).
+- `CharacterAnimationInput::hold_hang` (`hold_layer.cpp`): an arm that hangs from its own shoulder with a weight - nearly straight, the hand in the forearm's line -
+  instead of a hand taken to a point. The bag hangs in the hand that is DRAWN (`carry_bag::grip_of_hand`, `story.cpp story_bag_place`): his own hand is 3.4 cm shorter than the animator's.
+- The cook puts right what the generator does wrong in these two (`raw_clip.h`): `settle_stances` (feet that stand), `upright_trunk` (he leant back 16 degrees), `swing_free_arm` (a hand on the hip in every take).
+- Tests: `tests/anim/test_duffel.cpp` (elbow, wrist, thumb, standing feet), `tests/test_story.cpp`.

@@ -308,6 +308,13 @@ bool cook_takes(const std::string& dir, const std::vector<TakeSource>& sources, 
             const int n = clean_foot_skate(skel, clip, src.skate);
             if (log) log(src.name + ": " + std::to_string(n) + " stances pinned (foot-skate cleanup)");
         }
+        if (src.settle_feet && travels) {
+            const float seam = src.close_loop ? close_travel_loop(clip) : 0.0f;
+            const int n = settle_stances(skel, clip, src.close_loop);
+            if (src.free_arm >= 0) swing_free_arm(skel, clip, src.free_arm, src.close_loop);
+            if (const float back = src.close_loop ? 0.0f : upright_trunk(skel, clip); back > 0.0f && log) { char b[96]; std::snprintf(b, sizeof(b), ": the trunk leant back up to %.0f deg - over the feet now", double(back)); log(src.name + b); }
+            if (log) { char b[96]; std::snprintf(b, sizeof(b), ": %d stances settled, seam %.0f deg closed", n, double(seam)); log(src.name + b); }
+        }
         // (2026-12-08) An action the game loops: its seam closed AFTER the feet were cleaned (else the cleanup opens it again) -
         // the end eases into the start; what a step moved is walked back over that time. Not a clip that travels (the walks:
         // played in place at the body's pace - their travel is the walk).
@@ -315,12 +322,16 @@ bool cook_takes(const std::string& dir, const std::vector<TakeSource>& sources, 
             if (!travels) {
                 const float seam = close_loop_seam(clip);
                 if (log) { char b[96]; std::snprintf(b, sizeof(b), seam < 0.0f ? ": loop seam %.0f deg NOT closed (no loop)" : ": loop seam %.0f deg closed", double(std::fabs(seam))); log(src.name + b); }
-                if (const float up = lift_to_floor(skel, clip); up > 0.0f && log) { char b[96]; std::snprintf(b, sizeof(b), ": lifted %.1f cm to the floor", double(up) * 100.0); log(src.name + b); }
+                if (const float up = src.plant_toes ? 0.0f : lift_to_floor(skel, clip); up > 0.0f && log) { char b[96]; std::snprintf(b, sizeof(b), ": lifted %.1f cm to the floor", double(up) * 100.0); log(src.name + b); }
             }
         }
         if (src.stride_scale != 1.0f) {
             const int n = stretch_stride(skel, clip, src.stride_scale);
             if (log) log(src.name + ": steps x" + std::to_string(src.stride_scale) + ", hips lowered up to " + std::to_string(n) + " mm (stride stretch)");
+        }
+        if (src.plant_toes) {
+            const int n = plant_toes(skel, clip);
+            if (log) log(src.name + ": " + std::to_string(n) + " stances held by the ball of the foot");
         }
         limit_and_log(skel, clip, cp, src.name, log);     // (after every pass that moves joints)
         relabel_contacts_strict(skel, clip);

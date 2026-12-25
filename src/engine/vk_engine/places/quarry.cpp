@@ -23,6 +23,7 @@
 #include "engine/jobs.h"
 #include "engine/world_places.h"
 #include "engine/vk_engine/state/quarry.h"
+#include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/quarry.h"
 #include "engine/service_sites.h"
@@ -255,7 +256,9 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
             npc::collection::Sites sites{home.origin("recycling"),home.origin("mall"),
                                           home.origin("works_depot"),home.origin("shoreside")};
             if (!Q.collection.init(sim->roads(),sites)) log::warnf("[collection] a round has no route to its gate");
-            else if (q_log()) for (int i=0;i<npc::collection::fleet;++i) {
+            else for (int i=0;i<npc::collection::fleet;++i) for (const auto& b:Q.collection.trucks[i].route.bins)
+                Q.bin_id[i].push_back(roadside::street_bin(b.at,b.yaw,(int(Q.bin_id[i].size())+i)%2));
+            if (Q.collection.ready && q_log()) for (int i=0;i<npc::collection::fleet;++i) {
                 const auto& r=Q.collection.trucks[i].route;
                 log::infof("[collection] round %d: %zu bins, unload %.2f s, park %.2f s",i,r.bins.size(),r.unloadAt,r.duration);
                 for (auto& b:r.bins)

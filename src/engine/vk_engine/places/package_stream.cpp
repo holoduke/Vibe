@@ -570,7 +570,7 @@ struct VulkanEngine::PackageStreamState {
         uint32_t epoch = 0;                         // (counts its comings: a tier read for the one before is not for this one)
     };
     struct Car { glm::vec3 pos; float yaw; int kind; glm::vec3 paint; glm::vec3 lo, hi; bool on; uint32_t first, count; int paint_i;
-                 bool cleared = false, in_space = false; };      // (cleared: a story scene keeps it out of the picture - scene_clear_set; in_space: it stands in the vehicles' space)
+                 bool cleared = false, in_space = false, taken = false; };      // (cleared: a story scene keeps it out of the picture - scene_clear_set; in_space: it stands in the vehicles' space)
     enum Side : int { kSideOut = 0, kSideReading = 1, kSideIn = 2, kSideFailed = 3 };
     struct Pkg {
         const Package* p = nullptr;                     // its manifest: there once its sidecar is in (side == kSideIn)
@@ -744,6 +744,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             glm::vec3 p, q; float h0 = 0.0f, h1 = 0.0f, yaw = 0.0f, toward = 0.0f, clear = 0.0f; char zn[48] = {};
             if (std::sscanf(line, "zone %47s %f %f %f %f %f %f %f", zn, &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &h0) == 8) D.zones.push_back({ zn, b + glm::min(p, q), b + glm::max(p, q), h0 });
             else if (std::strstr(line, " timber_panel")) { /* garden_panels owns the live collider */ }
+            else if (std::strstr(line, " wheelie_bins")) { /* and loose_bins these */ }
             else if (std::sscanf(line, "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) {
                 // These rest boxes are for the bake. A stationary copy would stop
                 // a round in midair once the target has swung away or fallen.
@@ -800,7 +801,8 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             a = e + 1;
             const char* line = ln.c_str();
             glm::vec3 p, q, s0, s1; float h0 = 0.0f, h1 = 0.0f, k = 0.0f, clear = 0.0f; char kind[24] = {}, where[8] = {}, what[16] = {};
-            if (std::sscanf(line, "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) {
+            if (std::strstr(line, " wheelie_bins")) { /* loose: roadside_break.cpp loose_bins */ }
+            else if (std::sscanf(line, "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) {
                 plots::box_to_site(L, p, q, s0, s1);
                 D.cols.push_back({ b + s0, b + s1 }); ++D.boxes;
                 lo = glm::min(lo, b + s0); hi = glm::max(hi, b + s1);
@@ -1712,7 +1714,7 @@ void VulkanEngine::pkg_stream_poll() {
                 P.cars_in_space = in;
                 for (size_t i = 0; i < P.cars.size(); ++i) {
                     PackageStreamState::Car& c = P.cars[i];
-                    c.cleared = scene_clear::parked_car_cleared(S.clear, P.id, c.pos);
+                    c.cleared = c.taken || scene_clear::parked_car_cleared(S.clear, P.id, c.pos);
                     const bool want = in && !c.cleared;
                     if (want == c.in_space) continue;
                     c.in_space = want;
@@ -1721,7 +1723,7 @@ void VulkanEngine::pkg_stream_poll() {
                     else V->drop(key);
                 }
             }
-            if (P.clear_gen != S.clear_gen) { P.clear_gen = S.clear_gen; for (PackageStreamState::Car& c : P.cars) c.cleared = scene_clear::parked_car_cleared(S.clear, P.id, c.pos); }
+            if (P.clear_gen != S.clear_gen) { P.clear_gen = S.clear_gen; for (PackageStreamState::Car& c : P.cars) c.cleared = c.taken || scene_clear::parked_car_cleared(S.clear, P.id, c.pos); }
         }
         // ------------------------------------------------------------------ what is drawn now
         float lin[8], lout[8];
@@ -1924,6 +1926,50 @@ void VulkanEngine::ar_parked(arhud::Scan& scan) const {
             scan.consider(p.to_chart(c.pos) + glm::vec3(0,.82f,0),models[c.kind],-1,0.f);
         }
     }
+}
+
+// THE CARS IN THE BAYS CAN BE DRIVEN (2026-12-25; jeep.cpp parked_access): which stands there, and its leaving.
+static constexpr int kBayKinds[] = { npc::kSaloon, npc::kHatchback, npc::kEstate, npc::kSuv, npc::kPickup, npc::kMuscle };      // (residential.cpp kCarDirs)
+bool VulkanEngine::pkg_parked_id(uint32_t id, ParkedCar& out) const {
+    const size_t slot = id >> 12, i = id & 4095u;
+    if (!pkgs_ || slot >= pkgs_->pkgs.size() || i >= pkgs_->pkgs[slot].cars.size()) return false;
+    const auto& P = pkgs_->pkgs[slot];
+    const auto& c = P.cars[i];
+    if (!c.on || c.cleared || unsigned(c.kind) >= std::size(kBayKinds)) return false;
+    out = { P.to_chart(c.pos), c.yaw, kBayKinds[c.kind], id };
+    return true;
+}
+bool VulkanEngine::pkg_parked(glm::vec3 at, float reach, ParkedCar& out) const {
+    if (!pkgs_ || !globe::current().home) return false;
+    bool any = false;
+    for (const auto slot : pkgs_->active) {
+        const auto& P = pkgs_->pkgs[slot];
+        if (P.drawn < 0) continue;
+        for (size_t i = 0; i < P.cars.size() && i < 4096; ++i) {
+            if (!P.cars[i].on) continue;
+            const float d = glm::distance(P.to_chart(P.cars[i].pos), at);
+            if (d < reach && pkg_parked_id((uint32_t(slot) << 12) | uint32_t(i), out)) { reach = d; any = true; }
+        }
+    }
+    return any;
+}
+bool VulkanEngine::pkg_parked_take(glm::vec3 at, glm::vec3& paint) {
+    if (!pkgs_ || !globe::current().home) return false;
+    PackageStreamState& S = *pkgs_;
+    for (auto& P : S.pkgs) for (size_t i = 0; i < P.cars.size(); ++i) {
+        auto& c = P.cars[i];
+        if (c.taken || glm::distance(P.to_chart(c.pos), at) > 1.0f) continue;
+        c.taken = c.cleared = true;
+        paint = c.paint;
+        if (c.in_space) { c.in_space = false; if (npc::VehicleSpace* V = vspace_ptr()) V->drop(npc::vs_key(npc::VSys::Hazard, P.car_key + uint32_t(i))); }
+        // (its box shrinks to a point under the ground: the set keeps its numbering - glass.cpp names boxes by it)
+        const auto gone = [&](std::vector<collision::AABB>& v) {
+            for (auto& b : v) if (b.max == c.hi && b.min == c.lo + glm::vec3(0.0f, 0.15f, 0.0f)) b.min = b.max = c.lo - glm::vec3(0.0f, 60.0f, 0.0f);
+        };
+        gone(P.cols); gone(S.cols); ++S.cols_gen;
+        return true;
+    }
+    return false;
 }
 
 void VulkanEngine::pkg_stream_parts(std::vector<const CastleMeshGpu*>& out) const {

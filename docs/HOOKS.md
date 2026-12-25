@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1419 hooks.
+1421 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -602,7 +602,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_GROUND_LAYERS` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_GROUND_LAYERS=1: no rock / scree / turf scans, no grain over the baked ground. Not "as before": the loose stones keep their new shapes (terrain_rm_ma... | The ground close up: material layers (2026-12-09, agent "ground2") |
 | `VIBE_NO_GROUND_LSD` | `engine/vk_engine/core/settings.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_NO_GROUND_PASTE` | `engine/vk_engine/core/settings.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
-| `VIBE_NO_GROUND_READ` | (not committed yet) `engine/vk_engine/water/terrain_water_pass.cpp` |  | The terrain in passes: hit, ground, water (2026-11-27) |
+| `VIBE_NO_GROUND_READ` | `engine/vk_engine/water/terrain_water_pass.cpp` |  | The terrain in passes: hit, ground, water (2026-11-27) |
 | `VIBE_NO_GROUND_RELIEF` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/places/objects.cpp` | VIBE_NO_GROUND_RELIEF=1: no hummocks, worn earth, dried mud, mole hills, burrows or outcrops on the open ground (terrain_rm_ground_relief.glsl) | The open ground close up: hummocks, cracks, holes, outcrops (2026-12-12, agent "ground") |
 | `VIBE_NO_GROUND_VT` | `engine/vk_engine/terrain/terrain_bake.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_GUARD_EASE` | `engine/vk_engine/people/limb_guard.cpp` | VIBE_NO_GUARD_EASE=1: the limb guard's correction as each frame's pose gives it, not eased in time (as before 2026-12-09, to compare) | Animation round 3 (2026-12-09, agent "anim3"): an arm that snapped under a table, shot people "flying", the player in a talk |
@@ -754,7 +754,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SHARKS` | `engine/vk_engine/people/sharks.cpp`, `engine/vk_engine/player/animlab.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_SHELTER_MAP` | `engine/vk_engine/places/weather_shelter.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_NO_SHOP_GOODS` | `engine/vk_engine/places/shop_goods.cpp` |  | The mart's goods (2026-11-27) |
-| `VIBE_NO_SHORESIDE` | `engine/highway.cpp`, `engine/island_traffic.cpp`, `engine/vk_engine/npc_world.cpp` +1 | talking, walking the pavements - there only while a player is near, as every added site's. VIBE_NO_SHORESIDE=1: none. | World sound and live engines (2026-11-30) |
+| `VIBE_NO_SHORESIDE` | `engine/highway.cpp`, `engine/island_traffic.cpp`, `engine/vk_engine/places/roadside_break.cpp` +1 | talking, walking the pavements - there only while a player is near, as every added site's. VIBE_NO_SHORESIDE=1: none. | World sound and live engines (2026-11-30) |
 | `VIBE_NO_SHORE_COMMUTE` | `engine/island_traffic.cpp` | its main road at the crossroads (a left turn across the southbound lane - its protected turn: signals.cpp). Home is the road's end at the quarter's gate. VIB... | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_NO_SHORE_DETAIL` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/water/water_wet.cpp` | shore_tidal.glsl: the tidal zone on rock at the sea, rock pools; the strand line is tuft_place.comp's)    // (terrain_rm_main_water.glsl TUMBLING WATER: rapi... | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
 | `VIBE_NO_SHORE_KIT` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
@@ -1077,6 +1077,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_BLAST` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/spacejets.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_TEST_BLOOD` | `engine/vk_engine/render/blood_fluid_gpu.cpp` | VIBE_TEST_BLOOD=<frame>[,<ml>[,<metres ahead>]] | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_BOAT` | `engine/vk_engine/vehicles/speedboat.cpp` |  |  |
+| `VIBE_TEST_BOAT_AT` | `engine/vk_engine/vehicles/speedboat.cpp` | VIBE_TEST_BOAT_AT=<x>,<z>,<yaw>: with VIBE_TEST_BOAT, that boat starts there | Vehicle access through AR |
 | `VIBE_TEST_BOLTS_HIT_BODIES` | `engine/physics_world.cpp`, `engine/vk_engine/people/ragdoll.cpp` | VIBE_TEST_BOLTS_HIT_BODIES=1: as it was - a bolt's own body strikes the parts. To show the fault. | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_TEST_BOMB` | `engine/vk_engine/fx.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_BOOM` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  |  |
@@ -1215,6 +1216,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_LAMPS` | `engine/vk_engine/car_lamps.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_LAMP_STILL` | `engine/vk_engine/render/lights.cpp` |  | Post effects after the reference game (2026-11-26) |
 | `VIBE_TEST_LAND` | `engine/vk_engine/car_damage.cpp` | <frame>,<what>,<km/h>[;<what>,<km/h>...]: the driven car off the race track's kicker / table, or dropped (drop<h>, nose<h>, side<h>), its landing logged | Landings: what a jump costs (2026-12-05) |
+| `VIBE_TEST_LANTERN` | `engine/vk_engine/places/strongbox.cpp` | VIBE_TEST_LANTERN=<frame>: tests - the old cabin's lantern is lit at that frame | The old shed (2026-12-24) |
 | `VIBE_TEST_LAN_ACT` | `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_LAN_ACT="<ms>:<keys>;...": a scripted player by the session's clock - W S A D, B sprint, R aim, F fire (2026-12-13, lananim) |  |
 | `VIBE_TEST_LIFT` | `engine/vk_engine/places/tower.cpp` |  | The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station") |
 | `VIBE_TEST_LIGHTNING` | `engine/vk_engine/render/environment.cpp` | VIBE_TEST_LIGHTNING=1: a strike every ~0.7 s, 500 m straight ahead (captures). | Working on it |

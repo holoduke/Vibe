@@ -2,11 +2,11 @@
 # A sound: "<file> <dB>" the whole piece through, "<file> <dB> @<from s>[+<length>]" once. '@name': assets/story. Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
-LOOK = {'megaPass': 'eq=gamma=1.15', 'megaBite': 'eq=gamma=1.04,fade=t=out:st=3.85:d=0.1', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
+LOOK = {'megaBite': 'eq=gamma=1.08,fade=t=out:st=2.54:d=0.12', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
 def crash(at, *s): return [f'crash/{n} {g} @{at + d:.2f}' for n, d, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
-DUCK = {'megaPass': .55, 'megaBite': .12}                     # how much of the score is left under a piece
+DUCK = {'megaBite': .12, 'logo': .0}                     # how much of the score is left under a piece
 CUT = [
  ('intro', 0, 72.5),
  ('#', 'island', 'Island life'),
@@ -16,16 +16,12 @@ CUT = [
  ('isleDay', 6.8, 3.5, SEA),                                                   # the harbour
  ('isleDay', 35.4, 3, 'party/crowd -22', 'football/03 -12 @1.1'),              # football
  ('#', 'tennis', 'Tennis'),
- ('isleDay', 41.9, 2.5, 'tennis/00 -17 @.62', 'tennis/17 -19 @2.1'),
- ('tennisRally', 4.0, 5.0, 'tennis/04 -14 @.05+.4', 'tennis/23 -17 @1.2', 'tennis/00 -6 @1.55', 'tennis/17 -15 @3.05', 'tennis/23 -16 @4.2', 'tennis/01 -6 @4.55+.45'),
+ ('tennisServe', 1.2, 2.5, 'tennis/04 -9 @1.35+.4'),
+ ('tennisRally', 4.1, 5.0, 'tennis/04 -14 @.2+.4', 'tennis/23 -17 @1.32', 'tennis/00 -6 @1.7', 'tennis/23 -19 @2.78', 'tennis/17 -15 @3.2', 'tennis/23 -16 @4.3', 'tennis/01 -6 @4.7+.3'),
  ('#', 'boat', 'Speedboat'),
  ('boat', 1.3, 3, 'harbor/boat_run -9', 'harbor/boat_wash -11'),
  ('boat', 7.1, 2, 'harbor/boat_run -11', 'harbor/boat_wash -12'),
  ('boat', 14.2, 4, 'harbor/boat_run -12', 'harbor/boat_wash -11'),
- ('#', 'mega', 'The megalodon'),
- ('megaPass', .5, 6, 'mega_dread -9', 'mega_heart -12 @3.5', 'mega_heart -11 @4.5', 'mega_heart -10 @5.5'),
- ('megaBite', 2.25, 5, 'mega_dread -8 @0+2.4', 'mega_heart -8 @.5', 'mega_heart -7 @1.1', 'mega_heart -6 @1.6', 'mega_heart -5 @2.0', 'mega_rush -4 @.9+1.7',
-  'mega_crash -5 @2.5+2.3', 'crash/heavy_1 -8 @3.85'),                          # the cameraman is eaten (at 2.5 s), its jaws shut, black
  ('#', 'coast', 'Along the coast'),
  ('isleDay', 21.0, 4, SEA),                                                    # the lighthouse
  ('isleDay', 29.0, 2.5, SEA),                                                    # the General's house
@@ -69,6 +65,10 @@ CUT = [
  ('rocketPad', .8, 3.5, 'rocket_roar -7'),
  ('rocketRide', .8, 2.5, 'rocket_roar -9'),
  ('rocketPad', 6.0, 3, 'rocket_roar -10'),
+ ('#', 'mega', 'The megalodon'),
+ ('megaBite', 2.4, 3.5, 'mega_dread -8 @0+2.5', 'mega_heart -9 @.2', 'mega_heart -8 @.8', 'mega_heart -6 @1.3', 'mega_heart -5 @1.7', 'mega_heart -4 @2.05', 'mega_rush -4 @.9+1.7',
+  'mega_crash -5 @2.5+1.0', 'crash/heavy_1 -7 @2.62'),                        # one shot: it comes, the cameraman is eaten (at 2.5 s), black
+ ('logo', 0, 3.0, 'crash/heavy_1 -13 @.3'),                                    # out of the black the name
  ('#', 'club', 'The club'),
  ('clubFloor', 19.8, 4, 'party/crowd -16'),
  ('clubLight', 6.0, 5, 'party/crowd -16'),

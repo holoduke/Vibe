@@ -7,12 +7,12 @@
 <meta name="description" content="Watch the official Vibe trailer or jump to a scene on the island.">
 <meta property="og:title" content="Vibe · Chapter 1 — The Launch">
 <meta property="og:type" content="video.other">
-<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=film37">
-<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=film37">
+<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=film38">
+<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=film38">
 <meta property="og:video:type" content="video/mp4">
 <meta property="og:video:width" content="1920">
 <meta property="og:video:height" content="1080">
-<meta property="video:duration" content="235">
+<meta property="video:duration" content="231">
 <style>
   :root { color-scheme: dark; --accent: #ffaf45; --muted: #b4b6bb; }
   * { box-sizing: border-box; }
@@ -67,12 +67,12 @@
     <div>
       <div class="screen">
         <video id="movie" controls playsinline preload="metadata" aria-label="Vibe official trailer"
-               src="trailer.mp4?v=film37" poster="poster.png?v=film37"></video>
+               src="trailer.mp4?v=film38" poster="poster.png?v=film38"></video>
         <button id="sound" hidden>Turn on sound</button>
       </div>
       <footer>
-        <span>Official trailer · 3:55 · 1080p60</span>
-        <a href="trailer.mp4?v=film37">Open MP4 ↗</a>
+        <span>Official trailer · 3:51 · 1080p60</span>
+        <a href="trailer.mp4?v=film38">Open MP4 ↗</a>
       </footer>
     </div>
     <nav aria-label="Trailer chapters">
@@ -81,15 +81,15 @@
       <a href="?play=1&amp;t=72.5"><span>1:12</span>Island life</a>
       <a href="?play=1&amp;t=91.5"><span>1:31</span>Tennis</a>
       <a href="?play=1&amp;t=99"><span>1:39</span>Speedboat</a>
-      <a href="?play=1&amp;t=108"><span>1:48</span>The megalodon</a>
-      <a href="?play=1&amp;t=119"><span>1:59</span>Along the coast</a>
-      <a href="?play=1&amp;t=130"><span>2:10</span>Up the volcano</a>
-      <a href="?play=1&amp;t=151"><span>2:31</span>On the road</a>
-      <a href="?play=1&amp;t=174.5"><span>2:54</span>Afterglow and bowling</a>
-      <a href="?play=1&amp;t=183.5"><span>3:03</span>Northbank Park</a>
-      <a href="?play=1&amp;t=193"><span>3:13</span>Crashes</a>
-      <a href="?play=1&amp;t=201.5"><span>3:21</span>Flight and launch</a>
-      <a href="?play=1&amp;t=223"><span>3:43</span>The club</a>
+      <a href="?play=1&amp;t=108"><span>1:48</span>Along the coast</a>
+      <a href="?play=1&amp;t=119"><span>1:59</span>Up the volcano</a>
+      <a href="?play=1&amp;t=140"><span>2:20</span>On the road</a>
+      <a href="?play=1&amp;t=163.5"><span>2:43</span>Afterglow and bowling</a>
+      <a href="?play=1&amp;t=172.5"><span>2:52</span>Northbank Park</a>
+      <a href="?play=1&amp;t=182"><span>3:02</span>Crashes</a>
+      <a href="?play=1&amp;t=190.5"><span>3:10</span>Flight and launch</a>
+      <a href="?play=1&amp;t=212"><span>3:32</span>The megalodon</a>
+      <a href="?play=1&amp;t=218.5"><span>3:38</span>The club</a>
     </nav>
   </section>
 </main>
@@ -102,11 +102,11 @@
 
   // Old shared gallery links now seek to the closest scene in the film.
   const demos = {
-    bus: 40, tower: 78.5, walk: 82, longbar: 82, water: 119, tennis: 91.5, soccer: 88.5,
-    moorings: 85, breakers: 99, cascade: 125.5, castle: 72.5, bruna: 130, ridgeline: 141.5, rockfall: 137,
-    roadtrip: 151, crossroads: 161.5, escape: 155, highway: 151, dirt: 164.5, afterdark: 174.5, cars: 183.5,
-    firelight: 174.5, rollover: 193, impact: 197, windscreen: 199.25, shatter: 195, flight: 201.5, cockpit: 201.5,
-    parachute: 211, launch: 214, pad: 217.5, fromorbit: 72.5
+    bus: 40, tower: 78.5, walk: 82, longbar: 82, water: 108, tennis: 91.5, soccer: 88.5,
+    moorings: 85, breakers: 99, cascade: 114.5, castle: 72.5, bruna: 119, ridgeline: 130.5, rockfall: 126,
+    roadtrip: 140, crossroads: 150.5, escape: 144, highway: 140, dirt: 153.5, afterdark: 163.5, cars: 172.5,
+    firelight: 163.5, rollover: 182, impact: 186, windscreen: 188.25, shatter: 184, flight: 190.5, cockpit: 190.5,
+    parachute: 200, launch: 203, pad: 206.5, fromorbit: 72.5
   };
 
   function markChapter() {

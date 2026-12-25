@@ -106,7 +106,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
                     for (const char* name : traversal_names) if (*name && c.name == name) allowed = true;
                 if (!*first && c.name.starts_with(second)) allowed = true;      // (no first name: every clip whose name begins with the second)
                 if (!allowed ||
-                    !(c.duration > .5f && c.duration < 10.f) || asset.find_clip(c.name) >= 0) continue;
+                    !(c.duration > .5f && c.duration < 12.5f) || asset.find_clip(c.name) >= 0) continue;
                 asset.clips.push_back(c);
                 asset.clip_blobs.push_back(std::move(pack.clip_blobs[i]));
             }
@@ -120,10 +120,12 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_die_", false);      // (being shot: anim/hit_takes.h)
         append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_hit_", false);
         append_pack((folder + "beach_motion.qanim").c_str(), "", "kimodo_beach_", false);      // (the beach: npc/beach_life.h)
+        append_pack((folder + "tennis_motion.qanim").c_str(), "", "kimodo_tennis_", false);    // (the courts' six players: people/tennis_pose.h)
         append_pack((folder + "party_motion.qanim").c_str(), "", "kimodo_party_", false);      // (the party centre: people/party_play.h)
         append_pack((folder + "club_motion.qanim").c_str(), "", "kimodo_party_tech_", false);  // (techno, on the beat: engine/party_floor.h)
         append_pack((folder + "live_motion.qanim").c_str(), "", "kimodo_live_", false);       // (waiting, talking and listening on one's feet: npc/stand_life.h)
         append_pack((folder + "seat_motion.qanim").c_str(), "", "kimodo_seat_", false);       // (sitting, talking and listening on a chair: npc/seat_life.h)
+        append_pack((folder + "bag_motion.qanim").c_str(), "", "kimodo_bag_", false);         // (the intro: off the bus with a heavy bag, walking with it: tools/anim/kimodo_bag.py)
         append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {

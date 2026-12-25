@@ -51,10 +51,13 @@ high quality objects inside ... no lighting inside. only in the night"):
 | old wood, wood indoors, rusted sheet, forged iron, cloth, enamel | `shaders/cabin_finish.glsl`, texture index -80 .. -86 |
 
 Each piece carries a number in its uv (`own` in `cabin_kit.py`), so no two boards share a grain; a nailed board has an even
-number and the shader stains the wood round its nails. **Light**: the lantern is `lightin .. night`, so it burns at night only.
-By day there are three `lightin .. sky` lights - the window, the door, the open eaves - which are the day's own light and go
-out with it. `roomlights 30 42 near 7`: the lantern keeps its strength (a `night` lamp of a room is as strong as a street lamp) and
-shows from 42 m; the three sky lights work for an eye in the room and fade from 4.5 to 7 m, so from the yard the doorway is dark.
+number and the shader stains the wood round its nails.
+
+**Light** (2026-12-25, the owner: "make it just dark in the shed. add a small lantern which we can turn on with e"): the room has
+no light of its own any more. Before, it had an own lantern at night and three lights that stood in for daylight; they threw no shadow, so they
+also lit the ground under the floor, and they went out at a distance. Now the lantern on the beam is lit and put out by hand (E;
+`places/strongbox.cpp`): one light with shadows, reach 7 m, so floor and walls stop it. It fades out between 60 and 130 m.
+`VIBE_TEST_LANTERN=<frame>` lights it. `tests/test_world_places.cpp` holds the file to "no lights".
 
 `python tools/shed/sheet.py`, then `blender -b --python tools/shed/make_shed.py` rebuild it.
 
@@ -168,13 +171,18 @@ contacts into the time the first court takes for eight. Use `interval(style)`
 for the spacing. The two flight arcs meet at a bounce unless the player
 intercepts the ball in the air.
 
-Players split-step on the opponent's hit and plant before their own. The feet
+Players split-step on the opponent's hit and plant before their own. Since 2026-12-25 each
+of the six is a clip of its own, 12 s long ([how they are made](../animation/actions.md)). The
+way they run, the places where the strings meet the ball and the server's hand under it are
+written from those clips into `npc/tennis_paths.inl`, so body, ball and network position agree. The feet
 and the network position sample the same path from `root`. Interrupting one player
 pauses that pair. Both resume when back in position. Multiplayer clients recover
 the drill from the station in the aim field and the clock in the idle action timer.
 
-`people/sports_pose.h` solves each body against its own skeleton. The hands position the
-racket or dumbbells, and the feet follow the treadmill belt or court. The renderer shares
+`people/sports_pose.h` solves gym members, footballers and anglers against their own skeleton. The hands position the
+dumbbells, and the feet follow the treadmill belt. `people/tennis_pose.h` puts the tennis clips on
+the wearer: shoes and strings where the clip has them whatever the size, the racket in the fist, the
+free hand on it where the clip has it there, the eyes on the ball. A short arm leans into the ball. The renderer shares
 one equipment mesh and draws one moving ball per active court. Run `--tests=sports,anim`
 to check placement, interruptions, multiplayer timing, ball flight and racket contact.
 

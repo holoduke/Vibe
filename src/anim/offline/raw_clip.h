@@ -69,6 +69,20 @@ struct SkateCleanupParams {
 };
 int clean_foot_skate(const SkeletonDef& s, RawClip& c, const SkateCleanupParams& p = {});
 
+// STANCES SETTLED (2026-12-25; a generated take that travels: off the bus with a bag): each stance's foot held still about its toes, what
+// that moves it by handed over EVENLY through the swing to the next stance - so nothing steps where a pin begins or ends, as clean_foot_skate's
+// two frames did in a walk. The ground is the lowest near that moment (a bus's floor, then the pavement). `loop`: first and last frame alike.
+int settle_stances(const SkeletonDef& s, RawClip& c, bool loop);
+// THE TRUNK OVER THE FEET (2026-12-25): a generated way down from a step leans back (off the bus: 9 degrees standing, 19 on the way down - he
+// hung behind his own hips). What leans back more than 2 degrees is turned forward at the base of the spine, the further back the further
+// forward; the head keeps half. A clip that goes one way. Returns the most it leant back, degrees.
+float upright_trunk(const SkeletonDef& s, RawClip& c);
+// THE FREE ARM HANGS AND SWINGS (2026-12-25): the generator walked every take of the man with the bag with his other hand on his hip. That arm
+// (right: 1) made anew - from its shoulder down, forward with the other side's leg, the elbow a little more bent in front, the palm to the thigh.
+void swing_free_arm(const SkeletonDef& s, RawClip& c, int side, bool loop);
+// The seam of a loop that TRAVELS closed: its way taken off, close_loop_seam over a short end, its way put back.
+float close_travel_loop(RawClip& c, float window_s = 0.6f);
+
 // STRIDE STRETCH (2026-12-03): a take made faster without playing it faster - the root's travel is scaled by
 // `scale` about where the clip starts and each ankle's path is shifted with it from stance to stance (a
 // planted foot stays planted, each step is `scale` times as long, the cadence is the take's), the hips are lowered so that a
@@ -114,6 +128,12 @@ int remove_spikes(RawClip& c, float min_deg = 6.0f);
 // lifted so that the feet are under the floor in no more than `share` of the frames (ankle and toe against their rest
 // heights). Returns how far it was lifted (metres; 0 = within a centimetre already).
 float lift_to_floor(const SkeletonDef& s, RawClip& c, float share = 0.05f);
+
+// SHOES THAT STAND ON THEIR BALLS (2026-12-25, tennis): clean_foot_skate holds the ankle, and a heel that comes up then drags
+// the toes along. Here a stance (toes low and slow, in a loop also across its seam) is held by the ball of the foot, at the
+// height it has at rest; the swing between two stances carries the difference over, the hips come down where a leg is too
+// short. For a loop whose last frame is its first. Returns the number of stances.
+int plant_toes(const SkeletonDef& s, RawClip& c, float max_height = 0.07f, float max_speed = 0.9f);
 
 // A CLIMB (2026-12-09; car_in_high, car_out_high - getting into and out of a high cab). Two faults of these generated takes:
 // (1) the retarget's ground is the lower ankle's MIDDLE height over the take, and a take that climbs spends most of its time

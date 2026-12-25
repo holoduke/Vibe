@@ -10,26 +10,26 @@ We play the game, describe what feels wrong and tell the agents in plain languag
 
 **[Download for Windows](https://github.com/holoduke/Vibe/releases/latest)** · [Engine](#inside-the-engine) · [Game](#on-the-island) · [What’s next](#where-vibe-is-heading) · [Requirements](#system-requirements) · [Install](#play-on-windows) · [Build](#build-from-source) · [Website](https://vibethegame.com/)
 
-<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film37">
-  <img src="docs/video/poster.png?v=film37" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
+<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film38">
+  <img src="docs/video/poster.png?v=film38" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
 </a>
 
-**[Watch Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=film37)** · 3:55 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=film37)
+**[Watch Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=film38)** · 3:51 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=film38)
 
-[1:12 Island life][island] · [1:31 Tennis][tennis] · [1:39 Speedboat][boat] · [1:48 The megalodon][mega] · [1:59 Along the coast][coast] · [2:10 Up the volcano][hike] · [2:31 On the road][road] · [2:54 Afterglow and bowling][night] · [3:03 Northbank Park][race] · [3:13 Crashes][crashes] · [3:21 Flight and launch][flight] · [3:43 The club][club]
+[1:12 Island life][island] · [1:31 Tennis][tennis] · [1:39 Speedboat][boat] · [1:48 Along the coast][coast] · [1:59 Up the volcano][hike] · [2:20 On the road][road] · [2:43 Afterglow and bowling][night] · [2:52 Northbank Park][race] · [3:02 Crashes][crashes] · [3:10 Flight and launch][flight] · [3:32 The megalodon][mega] · [3:38 The club][club]
 
-[island]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=72.5
-[tennis]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=91.5
-[boat]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=99
-[mega]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=108
-[coast]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=119
-[hike]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=130
-[road]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=151
-[night]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=174.5
-[race]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=183.5
-[crashes]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=193
-[flight]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=201.5
-[club]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=223
+[island]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=72.5
+[tennis]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=91.5
+[boat]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=99
+[coast]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=108
+[hike]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=119
+[road]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=140
+[night]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=163.5
+[race]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=172.5
+[crashes]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=182
+[flight]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=190.5
+[mega]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=212
+[club]: https://holoduke.github.io/Vibe/video/?play=1&v=film38&t=218.5
 
 ## Inside the engine
 
@@ -88,7 +88,7 @@ The default [Enhanced forest renderer](docs/systems/forest-micromaps.md) reduces
 - Race Formula and GT cars at Northbank Park.
 - Fly planes, jump out and parachute back to the island.
 - Pilot speedboats out of Port Shoreside.
-- Go bowling or dance at Afterglow (available on `main` after v0.32.2).
+- Go bowling or dance at Afterglow.
 - Explore the island with friends over LAN.
 
 ### NPC AI and daily life

@@ -2913,6 +2913,10 @@ private:
     void      pkg_stream_poll();
     void      scene_clear_set(const std::vector<game::story::Clear>& clears);      // (package_stream.cpp) a story scene's `clear` lines, while it plays (engine/scene_clear.h); empty: none
     void      ar_parked(arhud::Scan& scan) const;
+    struct ParkedCar { glm::vec3 pos{0.0f}; float yaw = 0.0f; int kind = 0; uint32_t id = 0; };      // a car in a package's bay (npc/car_kinds.h kind)
+    bool      pkg_parked(glm::vec3 at, float reach, ParkedCar& out) const;      // the nearest one drawn within reach of `at`
+    bool      pkg_parked_id(uint32_t id, ParkedCar& out) const;
+    bool      pkg_parked_take(glm::vec3 at, glm::vec3& paint);                  // out of its bay for good: its picture, box and place among the vehicles
     void      pkg_stream_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      pkg_tiers_tick(double& ms);      // (its blocks between their tiers of detail: engine/chunk_store.h)
     std::future<std::vector<glm::vec3>> pkg_triangles_near(glm::vec3 lo, glm::vec3 hi) const;      // (package_stream.cpp: the streamed places' triangles that touch the box, read again from their files on a worker)
@@ -3217,6 +3221,7 @@ private:
     void      story_bag_place(float yaw);                    // (story.cpp) ... the bag's frame, after his pose
     bool      story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw, int* hand = nullptr, float* sw = nullptr) const;      // (player_body.cpp, agent "duffel") ... the duffel: game::story::Carry's phase and u, where it stands / goes (its bottom) and its yaw; the hand (1 right, 0 left) and switching (0 .. 1, < 0 none)
     bool      story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const;      // ("press") ... pressing a tower button now: its face point, normal, the press's share and seconds
+    int       story_player_clip(float& time) const;                                         // the clip that is his whole motion now (`act t take`, the walk with the bag), -1 none
     bool      story_player_presses() const;                                                 // ("press") ... the scene has him press buttons (the story lift's doors are theirs)
     float     story_player_next_place() const;                                              // ("press2") ... seconds until the scene next places him (-1 none): a scene's lift ride's length
     bool      story_player_stands(glm::vec3& vel) const;      // (player_body.cpp) ... he is on his feet there (story_player_seat's place is where they are), walking at vel
@@ -3362,6 +3367,9 @@ private:
     void      spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal = false, bodyhit::Site site = {}, bool burst = false);       // (fatal: a pool spreads where the body lies)
     void      blood_update(float dt);
     car_access::Target nearby_car() const;
+    car_access::Target parked_access(glm::vec3 at) const;    // a car in a place's bay (jeep.cpp)
+    bool      take_parked(glm::vec3 at, uint32_t taker);
+    bool      parked_make(net::NpcCarTaken t);
     bool      enter_target(const car_access::Target& target, bool hacked = false);
     bool      npc_request_car(int agent, bool hacked);
     void      npc_remote_take(const net::Event& e);

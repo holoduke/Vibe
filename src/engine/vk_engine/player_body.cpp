@@ -853,6 +853,13 @@ void VulkanEngine::update_player_body(float dt) {
             else carry_bag::apply(in, carry_bag::side_hold(anim_set_, hand), to_model(base + carry_bag::kGrip), m, fore);
         }
     }
+    // ... or a recording has all of him (story_player_clip): the clip in place - the scene carries him -, the bag's hand on top
+    if (float ct = 0.0f; story_sit) {
+        if (const int clip = story_player_clip(ct); clip >= 0) {
+            in.action_clip = clip; in.action_time = ct; in.action_in_place = true;
+            in.hold_lean *= 0.25f;                    // (the recording leans by itself)
+        }
+    }
     // ("press") ... and a tower button he presses with a finger (`act t press <button>`: engine/press_motion.h)
     if (glm::vec3 bp(0.0f), bn(0.0f); story_sit) {
         float u = 0.0f, secs = 0.0f;

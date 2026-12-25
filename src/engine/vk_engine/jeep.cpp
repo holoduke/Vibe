@@ -4490,8 +4490,10 @@ void VulkanEngine::jeep_hud() {
         if (mode == Mode::Hackable) hud::key_prompt(dl,fs,s,ds.x*.5f,ds.y*.62f,"`","AR HACK");
         else if (mode == Mode::Open || mode == Mode::Passenger)
             hud::key_prompt(dl,fs,s,ds.x*.5f,ds.y*.62f,bind_label(Action::Use).c_str(),mode == Mode::Passenger ? "RIDE" : "DRIVE");
-        break;
+        return;
     }
+    if (const auto t = parked_access(player_.eye_position()); t.within() && t.mode == car_access::Mode::Open && nearby_car().mode == t.mode)
+        hud::key_prompt(dl,fs,s,ds.x*.5f,ds.y*.62f,bind_label(Action::Use).c_str(),"DRIVE");
 }
 
 // For the ray-tracing structure's signature: the jeep's place, to a quarter of a metre.
@@ -6058,6 +6060,50 @@ car_access::Target VulkanEngine::npc_access(int agent, const JeepState* shown) c
     return result;
 }
 
+// A CAR IN A PLACE'S BAY (2026-12-25, the owner: "in some places i cannot find a car to drive in. they are all locked"). The cars on a
+// package's `bay` lines were scenery: hundreds of cars nobody could open. Getting in makes one a players' car (npc_car_make, as a car of
+// the tow yard: nobody's view) and takes the copy out of its bay, on every machine by its place. `at`: where one is looked for.
+car_access::Target VulkanEngine::parked_access(glm::vec3 at) const {
+    using namespace car_access;
+    ParkedCar c;
+    if (!npc_ || npc_cars_.empty() || jeep_all_.size() < 4 || !pkg_parked(at, 6.0f, c)) return {};
+    Target t{ jeep_all_.size() >= size_t(net::kMaxCars) ? Mode::Unavailable : Mode::Open, -1, -1, c.id };
+    t.parked = int(c.id);
+    const glm::vec3 f(std::sin(c.yaw), 0.f, -std::cos(c.yaw)), d = player_.eye_position() - (c.pos + glm::vec3(0.f, 1.f, 0.f));
+    t.distance = glm::length(d - f * glm::clamp(glm::dot(d, f), -.75f, .75f));
+    return t;
+}
+
+// The record of it; `made`: this machine numbered it (alone, or the host), so the caller may step in.
+bool VulkanEngine::take_parked(glm::vec3 at, uint32_t taker) {
+    ParkedCar c;
+    if (!pkg_parked(at, 2.5f, c)) return false;
+    net::NpcCarTaken t;
+    t.agent = uint16_t(net::kNoTakeView); t.taker = taker;
+    const uint8_t slot = uint8_t(uint32_t(std::abs(c.pos.x * 7.f + c.pos.z * 13.f)) % 21u);
+    const uint8_t look = uint8_t(slot * npc::kCarKinds + (c.kind == npc::kMuscle ? int(npc::kSaloon) : c.kind));
+    t.kind = uint8_t(npc::car_wire_kind(c.kind)); t.look = c.kind == npc::kMuscle ? npc::car_look_muscle(look) : npc::car_model_look(c.kind, look);
+    t.p[0] = c.pos.x; t.p[1] = c.pos.y; t.p[2] = c.pos.z; t.yaw = -c.yaw;
+    if (net_ && net_->role() == net::Role::Client) {              // (the host numbers it; its answer puts us in: npc_hits.cpp)
+        if (npc_take_asked_ > 0.f) return false;
+        net::Event e = net::pack_taken(t);
+        e.kind = net::Event::NpcCarTake; e.b[1] = float(t.kind); e.b[2] = float(t.look); e.from = net_->id(); e.to = uint32_t(net::kNoTakeView);
+        net_->send_event(e);
+        npc_take_asked_ = .6f;
+        return false;
+    }
+    return parked_make(t);
+}
+
+bool VulkanEngine::parked_make(net::NpcCarTaken t) {
+    if (jeep_all_.size() >= size_t(net::kMaxCars)) return false;
+    t.car = uint8_t(jeep_all_.size());
+    if (!npc_car_make(t)) return false;
+    wanted_crime(t.taker, int(game::wanted::Crime::AutoTheft), { t.p[0], t.p[1], t.p[2] });
+    if (net_) net_->send_event(net::pack_taken(t));
+    return true;
+}
+
 car_access::Target VulkanEngine::nearby_car() const {
     using namespace car_access;
     Target closest;
@@ -6068,6 +6114,7 @@ car_access::Target VulkanEngine::nearby_car() const {
     if (!npc_ || npc_cars_.empty()) return closest;
     for (const auto& c : npc_cars_)
         if (c.agent >= 0 && c.car->posed) consider(npc_access(c.agent,c.car));
+    consider(parked_access(player_.eye_position()));
     if (bus_model_) for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxAgents); ++i) {
         const auto& v = npc_views_[i];
         if (v.kind == npc::Kind::Car && (v.style & npc::kCarBus)) consider(npc_access(int(i)));
@@ -6090,6 +6137,12 @@ bool VulkanEngine::enter_target(const car_access::Target& target, bool hacked) {
         return true;
     }
     int selected = target.fleet;
+    if (target.parked >= 0) {
+        ParkedCar c;
+        if (!pkg_parked_id(uint32_t(target.parked), c)) return false;
+        selected = int(jeep_all_.size());
+        if (!take_parked(c.pos, net_ ? net_->id() : 0u)) return true;
+    }
     if (target.agent >= 0) {
         selected = int(jeep_all_.size());
         if (!npc_request_car(target.agent,hacked)) return true;   // remote entry waits for the assigned car number
@@ -6112,7 +6165,8 @@ bool VulkanEngine::ar_vehicle_input(bool pressed, bool held, float dt) {
     }
     const Target& focus = ar_vehicle_;
     const Target live = focus.fleet >= 0 ? fleet_access(focus.fleet)
-                      : focus.agent >= 0 ? npc_access(focus.agent) : focus;
+                      : focus.agent >= 0 ? npc_access(focus.agent)
+                      : focus.parked >= 0 ? parked_access(player_.eye_position()) : focus;
     if (!focus.same(live) || !live.within() || !focus.within()) {
         ar_hold_ = {};
         return false;
@@ -6184,6 +6238,18 @@ void VulkanEngine::npc_taken_record(int agent, net::NpcCarTaken& t) const {
 void VulkanEngine::npc_remote_take(const net::Event& e) {
     using namespace car_access;
     const int agent = int(e.to);
+    if (agent == net::kNoTakeView) {                               // (a car of a bay: the client says which; he stands beside it, and it is taken once)
+        net::NpcCarTaken t;
+        t.agent = uint16_t(net::kNoTakeView); t.taker = e.from; t.yaw = e.b[0];
+        t.kind = uint8_t(std::clamp(e.b[1], 0.f, 255.f)); t.look = uint8_t(std::clamp(e.b[2], 0.f, 255.f));
+        for (int i = 0; i < 3; ++i) t.p[i] = e.a[i];
+        const glm::vec3 at(e.a[0], e.a[1], e.a[2]);
+        if (!net::taken_is_sane(t, net::kMaxCars)) return;
+        for (const JeepState* c : jeep_all_) if (c && c->posed && glm::distance(glm::vec3(c->st.body[3]), at) < 1.5f) return;
+        for (const auto& peer : net_->players())
+            if (peer.id == e.from && peer.fresh && peer.state.health && glm::distance(glm::vec3(peer.state.px, peer.state.py, peer.state.pz), at) < kReach + 2.5f) { parked_make(t); break; }
+        return;
+    }
     const Target target = npc_access(agent);
     if (target.mode == Mode::Open && e.a[0] == 0.f) {
         npc_host_take(agent,e.from,false);
@@ -6285,7 +6351,8 @@ bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
         const int r = (same && c.agent == int(t.agent)) ? 4 : (same && c.agent < 0) ? 3 : same ? 2 : 1;
         if (r > rank) { rank = r; pick = int(k); }
     }
-    if (bus && rank != 4) {
+    const bool bay = !bus && int(t.agent) == net::kNoTakeView && rank < 3;      // (a bay's car, no spare model of its kind: a new one, so that it stays the car it was)
+    if ((bus && rank != 4) || bay) {
         npc_car_add(*model);
         pick = int(npc_cars_.size()) - 1;
     }
@@ -6296,7 +6363,7 @@ bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
         J->shuttle_hit = false;
     }
     npc_cars_.erase(npc_cars_.begin() + pick);
-    if (!bus) npc_car_add(*model);    // (the pool gets another of that kind: the traffic keeps its looks)
+    if (!bus && !bay) npc_car_add(*model);    // (the pool gets another of that kind: the traffic keeps its looks)
     // (its paint: an ambulance white, a lorry orange, the military police olive - as npc_cars_place shows them)
     int sk = -1;
     const int sv = npc_service_of(int(t.agent), sk);
@@ -6309,6 +6376,7 @@ bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
     //  own lent) is re-kinded and so re-painted. Painted from the record only where the car was not shown as this model)
     const bool shown_so = rank == 4 && !police && !bus;
     if (!roller && !shown_so) paint_car(jeep_draw_, *J, paint, ptex);      // (a roller keeps its model's yellow)
+    if (glm::vec3 was; pkg_parked_take({ t.p[0], t.p[1], t.p[2] }, was)) paint_car(jeep_draw_, *J, was, -6);      // (it stood in a bay: gone from there, its colour kept)
     J->access = car_access::Mode::Open;       // the pool's template may have had a lock
     J->net_owner = 0; J->net_driven = false; J->net_mine = false; J->snd_running = false; J->lights_on = false; J->brake_in = 0.0f;
     // (its own work: a lorry keeps the load it had - every machine reads it from the lorries' last state)
@@ -6378,7 +6446,8 @@ void VulkanEngine::npc_taken_tick(float dt) {
 //           stands (a parked one, or one at a pump) and presses Use;
 //   mode 1  at that frame the player is put on the lane of the nearest car that drives on the
 //           road, 75 m ahead of it, and stands there; when a car has stopped for him he goes to
-//           its door and presses Use (whoever sits in it is put out).
+//           its door and presses Use (whoever sits in it is put out);
+//   mode 2  he is put at the door of the nearest car in a place's bay (parked_access) and presses Use.
 // From then on: <throttle> (default 0.6) straight ahead. The log says each step ("[jeep] test:").
 void VulkanEngine::npc_car_test(InputFrame& in) {
     static const char* spec = std::getenv("VIBE_TEST_NPC_CAR");
@@ -6409,6 +6478,17 @@ void VulkanEngine::npc_car_test(InputFrame& in) {
                    agent, int(v.pose), double(v.speed), inside, v.pos.x, v.pos.y, v.pos.z, int(used), int(jeep_driving()), cars, jeep_all_.size());
         phase = jeep_driving() ? 2 : 3;
     };
+    if (mode == 2 && phase == 0) {
+        ParkedCar c;
+        if (int(frame_number_) < at) return;
+        if (!pkg_parked(player_.position, 300.f, c)) { if (int(frame_number_) == at) log::warnf("[jeep] test: no car in a bay within 300 m"); return; }
+        put(c.pos + glm::vec3(-std::cos(c.yaw), 0.f, -std::sin(c.yaw)) * 1.75f);
+        const size_t cars = jeep_all_.size();
+        const bool used = jeep_use();
+        log::infof("[jeep] test: a bay's car (kind %d) at (%.1f, %.1f, %.1f): use -> %d, players' cars %zu -> %zu", c.kind, c.pos.x, c.pos.y, c.pos.z, int(used), cars, jeep_all_.size());
+        phase = 2;
+        return;
+    }
     if (phase == 0 && int(frame_number_) >= at) {
         const glm::vec3 eye = player_.eye_position();
         const NpcCar* best = nullptr; float bd = 1e9f;
