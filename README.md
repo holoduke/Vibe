@@ -10,26 +10,26 @@ We play the game, describe what feels wrong and tell the agents in plain languag
 
 **[Download for Windows](https://github.com/holoduke/Vibe/releases/latest)** · [Engine](#inside-the-engine) · [Game](#on-the-island) · [What’s next](#where-vibe-is-heading) · [Requirements](#system-requirements) · [Install](#play-on-windows) · [Build](#build-from-source) · [Website](https://vibethegame.com/)
 
-<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film36">
-  <img src="docs/video/poster.png?v=film36" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
+<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film37">
+  <img src="docs/video/poster.png?v=film37" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
 </a>
 
-**[Watch Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=film36)** · 3:55 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=film36)
+**[Watch Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=film37)** · 3:55 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=film37)
 
 [1:12 Island life][island] · [1:31 Tennis][tennis] · [1:39 Speedboat][boat] · [1:48 The megalodon][mega] · [1:59 Along the coast][coast] · [2:10 Up the volcano][hike] · [2:31 On the road][road] · [2:54 Afterglow and bowling][night] · [3:03 Northbank Park][race] · [3:13 Crashes][crashes] · [3:21 Flight and launch][flight] · [3:43 The club][club]
 
-[island]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=72.5
-[tennis]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=91.5
-[boat]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=99
-[mega]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=108
-[coast]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=119
-[hike]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=130
-[road]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=151
-[night]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=174.5
-[race]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=183.5
-[crashes]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=193
-[flight]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=201.5
-[club]: https://holoduke.github.io/Vibe/video/?play=1&v=film36&t=223
+[island]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=72.5
+[tennis]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=91.5
+[boat]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=99
+[mega]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=108
+[coast]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=119
+[hike]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=130
+[road]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=151
+[night]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=174.5
+[race]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=183.5
+[crashes]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=193
+[flight]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=201.5
+[club]: https://holoduke.github.io/Vibe/video/?play=1&v=film37&t=223
 
 ## Inside the engine
 
