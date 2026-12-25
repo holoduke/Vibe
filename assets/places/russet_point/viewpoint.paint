@@ -1,6 +1,6 @@
 vibe-paint 1
 wear_seed 1977
-# the paint of Russet Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
+# the paint of Raven Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
 line -57.400 1.600 -3.400  -57.400 1.600 -8.550  0.100 white wear 0.25
 line -54.700 1.600 -3.400  -54.700 1.600 -8.550  0.100 white wear 0.25
 line -52.000 1.600 -3.400  -52.000 1.600 -8.550  0.100 white wear 0.25

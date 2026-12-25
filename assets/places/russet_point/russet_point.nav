@@ -1,4 +1,4 @@
-# the people's places of Russet Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
+# the people's places of Raven Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
 # kinds: spotter / spotter_hi (at the rail, on the skywalk), vendor (in the kiosk), counter (before it), spotseat, group
 late
 seat spotseat 23.137 0.460 7.535 1.8151

@@ -1,4 +1,4 @@
-# the ground of Russet Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
+# the ground of Raven Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
 # The levels - car park, plaza, terrace and the ramps between them - are in the sea cliffs' rule (engine/russet_point.h:
 # the clifftop is stored in assets/regions, vibe_placeauthor sea_cliffs). Here is what stands clear of the
 # place, the dip under its paving, and the car park's level once more: the road's shelf ends in it, and where the shelf
@@ -43,12 +43,14 @@ place russet_point_terrace
   clear props 2
   clear rocks 3
   tag roadside
-# (no `clear rocks` here: the cliff's rock walls stand right below the rim)
+# (`clear rocks 0`: no loose stone on the paving, and the cliff's rock walls still stand right below the rim)
 place russet_point_rim
   order 345
-  shape rect 1634.00 -1985.80 1641.20 -1968.20
+  shape rect 1634.00 -1986.00 1638.00 -1968.00
+  shape rect 1638.00 -1983.60 1640.80 -1970.40
   clear trees 14
   clear props 2
+  clear rocks 0
   tag roadside
 # ... and under the paving the ground lies 35 cm lower
 place russet_point_paving

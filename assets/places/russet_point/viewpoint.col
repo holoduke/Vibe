@@ -1,4 +1,4 @@
-# the sidecar of Russet Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
+# the sidecar of Raven Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
 pad -60.000 -8.900 -34.000 8.900 1.600 1.600
 pad -62.600 -4.000 -60.000 4.000 1.475 1.600
 bay -56.050 1.600 -5.950 0.0000 0.50
@@ -454,12 +454,12 @@ box -2.400 0.544 -2.650 -0.600 1.004 -2.100
 box -2.400 1.004 -2.770 -0.600 1.494 -2.570
 box 9.057 -1.200 -14.810 9.943 0.450 -14.390
 box 9.057 -1.200 14.390 9.943 0.450 14.810
-light -48.700 2.550 9.250
-light -37.400 2.550 9.250
-light -28.000 2.510 -2.050
-light -3.500 1.669 2.050
-light 3.800 1.212 -2.050
-light -31.100 3.800 -4.250
-light -14.900 3.130 -5.150
-light 16.500 0.950 11.865
-light 16.500 0.950 -11.865
+lightin -48.700 2.550 9.250 1.20 night
+lightin -37.400 2.550 9.250 1.20 night
+lightin -28.000 2.510 -2.050 1.20 night
+lightin -3.500 1.669 2.050 1.20 night
+lightin 3.800 1.212 -2.050 1.20 night
+lightin -31.100 3.800 -4.250 1.50 night
+lightin -14.900 3.130 -5.150 1.50 night
+lightin 16.500 0.950 11.865 1.20 night
+lightin 16.500 0.950 -11.865 1.20 night
