@@ -13,6 +13,7 @@
 // To add another kind of roadside object: make it in build_stretch(). No colliders yet.
 // What of it breaks (signs, lamps, reflector posts: 2026-12-04) is listed for roadside_break.cpp at "WHAT BREAKS".
 #include "engine/vk_engine/internal.h"
+#include "engine/stream_director.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/highway.h"
 #include "engine/volcano.h"
@@ -1413,6 +1414,7 @@ void VulkanEngine::hw_objects_poll() {
         hw_chunks_.erase(hw_chunks_.begin() + ptrdiff_t(k));
         ++hw_gen_;
     }
+    director::the().turns.idle(director::kRoadside);      // (until a finished stretch waits, below)
     if ((!here && !lane_here) || !hw_retired_.empty()) return;
     // Make: the nearest missing stretch within kLoad, one a frame.
     int want = -1; float best = kLoad;
@@ -1478,6 +1480,10 @@ void VulkanEngine::hw_objects_poll() {
     }
     // A chunk the worker has finished: put in (one a frame), unless the world moved on under it.
     if (g_hw_job.valid() && g_hw_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        // (a commit is one piece of a few milliseconds: it waits for a frame of its own - engine/stream_director.h)
+        director::Turns& turns = director::the().turns;
+        turns.want(director::kRoadside, 200.0f);
+        if (turns.turn(director::kRoadside, 2.0) <= 0.0) return;
         HwBuilt b = g_hw_job.get();
         bool have = false;
         for (const auto& ch : hw_chunks_) if (ch.first == b.id) { have = true; break; }
@@ -1485,9 +1491,12 @@ void VulkanEngine::hw_objects_poll() {
         g_hw_relod_job = -1;
         if ((relod ? have : !have) && b.serial == globe::chart_serial() && b.gen == prop_break::session().gen()) {
             CPU_SCOPE("+hw-commit");
+            const auto t_commit = std::chrono::steady_clock::now();
             g_hw_ready = &b;
             hw_chunk_remake(b.id);
             g_hw_ready = nullptr;
+            director::the().turns.used(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_commit).count());
+            director::the().turns.idle(director::kRoadside);
             static const bool verbose = std::getenv("VIBE_LOG_HIGHWAY") != nullptr;
             if (verbose) log::infof("highway: chunk %d built on a worker in %.1f ms", b.id, double(b.ms));
             return;

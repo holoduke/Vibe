@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1405 hooks.
+1409 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -293,6 +293,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_FRAME_TIMES` | `engine/cpu_prof.cpp` |  | Streaming gardens and vehicle ground |
 | `VIBE_LOG_GARDEN` | `engine/vk_engine/places/garden_world.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_GATES` | `engine/vk_engine/places/gates.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_LOG_GEOM` | `engine/vk_engine/places/castle_mesh.cpp` | VIBE_LOG_GEOM=<n>: every n frames, how much of the geometry on the card is finer than the picture asks for | One director for all streamers, and models in tiers of detail (2026-12-25) |
 | `VIBE_LOG_GLASS` | `engine/vk_engine/render/glass.cpp` |  | Breakable glass, and the lenses of the sights (2026-11-26) |
 | `VIBE_LOG_GPU_HITCH` | `engine/vk_engine/core/setup.cpp` |  | Woods and fast travel (2026-12-05, "forest"): measured on the owner's path, then fixed where the time was |
 | `VIBE_LOG_GRASS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_LOG_GRASS=1: the GPU grass's lists (every 60 frames) | Enhanced shrub rendering |
@@ -368,7 +369,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_PILE` | `engine/vk_engine/npc_world.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_LOG_PILOT` | `engine/vk_engine/vehicles/pilot.cpp` |  | GH-08 engine sound |
 | `VIBE_LOG_PLACE` | `engine/vk_engine/places/package_stream.cpp`, `engine/vk_engine/places/place_packages.cpp`, `engine/vk_engine/places/residential.cpp` | VIBE_LOG_PLACE=<id>[,<id>..]: those streamed place packages' streaming and every change of what is drawn of them, with part and triangle counts (`all`: every... | In the engine |
-| `VIBE_LOG_PLACES` | `engine/vk_engine/places/castle_mesh.cpp` |  | Places stream (2026-12-04, second round of the start-up work) |
+| `VIBE_LOG_PLACES` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/places/package_stream.cpp` |  | Places stream (2026-12-04, second round of the start-up work) |
 | `VIBE_LOG_PLACE_COST` | `engine/vk_engine/places/package_stream.cpp` | VIBE_LOG_PLACE_COST=1: every 600 frames what the streamed place packages cost the frame thread (microseconds a frame), how many are within reach, how many th... | Step 2: nothing far away costs at start-up; packages are found by coordinates |
 | `VIBE_LOG_PLAN` | `engine/vk_engine/people/security_world.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_LOG_PLANT_LISTS` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Video memory, round 3 (2026-12-20, rmem3) |
@@ -434,7 +435,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_TEX_CACHE` | `engine/tex_cache.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
 | `VIBE_LOG_TEX_MEM` | `engine/texture.cpp` |  | A release ships packed assets (2026-12-01) |
 | `VIBE_LOG_TEX_STREAM` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
-| `VIBE_LOG_TLAS` | `engine/vk_engine/render/rt.cpp`, `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/render/part_blas.cpp` +1 | VIBE_LOG_TLAS: where each source's parts end in the list, for the line "mesh parts' geometry by source" | Advanced forest options |
+| `VIBE_LOG_TLAS` | `engine/vk_engine/render/rt.cpp`, `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/render/part_blas.cpp` +1 | VIBE_LOG_TLAS=1: how many parts each kind gives - the ray-tracing structure takes them by priority: rt.cpp | Advanced forest options |
 | `VIBE_LOG_TOWER` | `engine/vk_engine/places/tower.cpp` |  | The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station") |
 | `VIBE_LOG_TPS` | `engine/vk_engine/player/tps.cpp`, `engine/vk_engine/net/multiplayer.cpp` |  | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_LOG_TRACK` | `engine/vk_engine/places/race_track.cpp` | VIBE_LOG_TRACK=1: the race track's pieces and tiles in the log | The dirt race track (2026-12-04) |
@@ -538,6 +539,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_CAR_SOUND` | `engine/vk_engine/jeep.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_NO_CELLAR_SKIP` | `engine/vk_engine/places/party_centre.cpp` | VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare) |  |
 | `VIBE_NO_CHR_OCCL` | `engine/vk_engine/render/chr_occl.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` | VIBE_NO_CHR_OCCL=1: as before (only what stands still is tested). | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_NO_CHUNK_TIERS` | `engine/vk_engine/places/package_stream.cpp` | VIBE_NO_CHUNK_TIERS=1: a place's blocks are held whole, as before the chunk store | One director for all streamers, and models in tiers of detail (2026-12-25) |
 | `VIBE_NO_CLEAN_SEAMS` | `engine/vk_engine/jeep.cpp` | and the hole it leaves - has a straight edge. VIBE_NO_CLEAN_SEAMS=1: the triangles as they are) | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
 | `VIBE_NO_CLIFF_FORMATIONS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_CLIFF_WALLS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_cliffs.cpp` +1 |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
@@ -554,6 +556,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_DANCE_CLIPS` | `engine/vk_engine/npc_world.cpp` | the bar's people as before: the procedural dance, the talking hand | Fourth pass (2026-12-07): dance clips on the beat, groups that talk |
 | `VIBE_NO_DEATH_CLIPS` | `engine/vk_engine/npc_world.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_NO_DECK_CUT` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_NO_DECK_CUT=1: grass grows through boardwalks and decks again (the footprints are not cut out of the near ground's bake: a before / after picture) | No grass on a boardwalk: ground cover footprints (2026-12-06, late) |
+| `VIBE_NO_DIRECTOR` | `engine/vk_engine.cpp` | VIBE_NO_DIRECTOR=1: no looking ahead and no shared budget (to compare). | One director for all streamers, and models in tiers of detail (2026-12-25) |
 | `VIBE_NO_DIRT_MOUTH` | `engine/highway.cpp` | ... and the race track's access road where it leaves its road (kDirtMouth, as the quarry's; VIBE_NO_DIRT_MOUTH=1: none). | Roads: low lamps, the roadside, the dirt road and its mouth (2026-12-03) |
 | `VIBE_NO_DOORS` | `engine/vk_engine/places/doors.cpp` |  | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
 | `VIBE_NO_EARLY_SHADERS` | `engine/vk_engine.cpp` | Set to defer shader preparation until the world assets are ready. | The first-ever start, second round: 64 s -> 52 s (2026-12-04) |
@@ -1401,6 +1404,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_VEG_TRI_PX` | `engine/vk_engine/nature/vegetation.cpp` |  | 2026-12-24: where the frame goes now, and what was changed |
 | `VIBE_VK_13` | `engine/vk_engine/core/setup.cpp` |  | Build setup: a daily build and a ship build; Vulkan 1.4 (2026-12-03) |
 | `VIBE_VK_VALIDATION` | `engine/vk_engine/core/setup.cpp`, `engine/vk_engine/internal.h` | VIBE_VK_VALIDATION=sync keeps the CPU checks without instrumenting shaders. | The second machine (AMD): revalidation and the checklist (2026-12-04) |
+| `VIBE_VRAM_LIMIT` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | One director for all streamers, and models in tiers of detail (2026-12-25) |
 | `VIBE_WALK_OLD` | `engine/vk_engine/places/props.cpp`, `engine/vk_engine/core/game_loop.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_WALK_STEP` | `engine/vk_engine/core/game_loop.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_WANTED_GOD` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_WANTED_GOD=1: the NPCs' hits are logged, not taken | Wanted: stars, the police hunt, armed people who fire (2026-12-10, agent "wanted") |

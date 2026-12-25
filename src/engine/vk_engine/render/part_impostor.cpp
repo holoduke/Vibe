@@ -438,8 +438,9 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
         uint64_t sig = 0xcbf29ce484222325ull;
         for (const CastleMeshGpu* gp : G.parts) {
             G.lo = glm::min(G.lo, gp->bmin); G.hi = glm::max(G.hi, gp->bmax);
-            sig = mix64(sig, uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer)));
-            sig = mix64(sig, uint64_t(gp->mesh.index_count));
+            // (a block that streams in tiers is the same thing in every tier: its card stands)
+            sig = mix64(sig, gp->chunk_key ? gp->chunk_key : uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer)));
+            sig = mix64(sig, gp->chunk_key ? 0u : uint64_t(gp->mesh.index_count));
         }
         G.sig = mix64(sig, G.parts.size());
         const glm::vec3 c = 0.5f * (G.lo + G.hi);
@@ -454,7 +455,7 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
         // card costs the same whatever they are). Taken as a smaller size on the screen, so the bands
         // below keep their shape.
         size_t gtris = 0;
-        for (const CastleMeshGpu* gp : G.parts) gtris += gp->mesh.index_count / 3;
+        for (const CastleMeshGpu* gp : G.parts) gtris += (gp->lod_whole ? gp->lod_whole : gp->mesh.index_count) / 3;      // (whole, whichever tier it holds)
         const float heavy = glm::clamp(std::sqrt(float(gtris) / 20000.0f), 1.0f, 2.0f);
         const float px = px0 / heavy;
         if (px >= T * kBand) continue;                                  // (near: the parts)

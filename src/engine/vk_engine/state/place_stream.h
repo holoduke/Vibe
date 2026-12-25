@@ -57,7 +57,7 @@ struct VulkanEngine::PlaceStreamState {
         size_t next = 0, tris = 0;
         std::future<std::vector<MeshLods>> job;
         std::vector<MeshLods> lods;
-        double t_ask = 0.0;
+        double t_ask = 0.0, t_in = -1e9;        // (asked for; came in - or was last within reach)
     };
     std::vector<Place> places;
     std::vector<std::pair<float,Place*>> order;

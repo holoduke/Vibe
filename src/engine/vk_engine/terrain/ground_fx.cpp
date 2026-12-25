@@ -277,7 +277,7 @@ void VulkanEngine::gfx_lsd_capture(VkCommandBuffer cmd) {
         const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();
         if (car || gp->car_mini || gp->tex_albedo == -3 || gp->emissive.a > 0.5f || !gp->mesh.vertex_buffer) continue;
         parts.push_back(gp);
-        mixh(uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer)));
+        mixh((gp->chunk_key ? gp->chunk_key : uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer))));
         mixh(uint64_t(int64_t(std::floor(gp->bmin.x))) * 31ull + uint64_t(int64_t(std::floor(gp->bmin.z))));
     }
     if (G.lsd_cool > 0) --G.lsd_cool;

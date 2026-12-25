@@ -78,6 +78,8 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Vulkan setup, pipelines, descriptors, scene UBO | `setup.cpp`, `pipelines_setup.cpp`, `descriptors.cpp`, `helpers.cpp` |
 | Ray-tracing buffers, terrain refits and static geometry | `rt_setup.cpp` |
 | Per-frame ray-tracing scene, instance masks and capacity | `rt.cpp`, `tlas_parts.h` |
+| What all streamers share: the way ahead, the frame's budget, the room left on the card | `engine/stream_director.h` (tests `[director]`), begun each frame in `vk_engine.cpp` |
+| A place's model in blocks and tiers of detail, on disk | `engine/chunk_store.h/.cpp` (tests `[chunks]`), `places/package_stream.cpp` `pkg_tiers_tick` |
 | When a car kind's geometry is on the card, and in which version | `engine/vehicle_stream_rule.h` (tests `[vehicle_stream]`), `jeep.cpp` "THE CAR KINDS' GEOMETRY STREAMS", `engine/mesh_lod.h far_version` |
 | Compacted ray-tracing structures of the mesh parts (a number per structure, a table to its copy) | `part_blas.cpp`, `../state/part_blas.h`, rule `engine/part_blas_rule.h` (tests `[part_blas]`) |
 | Mesh visibility, shared geometry uploads and retirement | `mesh_part_cull.cpp`, `../state/mesh_part_cull.h` |

@@ -126,7 +126,7 @@ void VulkanEngine::far_object_shadow_watch() {
         if (!gp->blas_addr || partblas::pending(*gp) || gp->bmax.y - gp->bmin.y < treesun::FarCaster{}.min_height || mesh_part_moves(gp)) continue;
         uint64_t k = uint64_t(reinterpret_cast<uintptr_t>(gp)) * 0x9E3779B97F4A7C15ull;
         k ^= uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.index_buffer)) + 0x632BE59BD9B4E019ull + (k << 6) + (k >> 2);
-        k ^= uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer)) + 0x632BE59BD9B4E019ull + (k << 6) + (k >> 2);
+        k ^= (gp->chunk_key ? gp->chunk_key : uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer))) + 0x632BE59BD9B4E019ull + (k << 6) + (k >> 2);
         k *= 0x9E3779B97F4A7C15ull;
         h += k ^ (k >> 29);
         ++n;
