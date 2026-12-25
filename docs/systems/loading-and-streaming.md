@@ -275,6 +275,16 @@ in `engine/stream_director.h` (no Vulkan; tests `[director]`); a streamer still 
   structure is built, so there is no frame without the block or its shadow. Left whole: glass, cloth, lit parts, plots' designs,
   parked cars, the shooting range. A far group's card is known by `CastleMeshGpu::chunk_key`, not by the buffer, and stands
   through a change of tier.
+- **What keeps its distance whatever the memory:** the files a package's farthest level is drawn from. There is nothing behind
+  them; at 45 % the tower and the hospital would drop off the skyline.
+- **A block that cannot be read** has its model given back and read again (which makes the file again), twice at most.
+- **Caches that go by a mesh's buffer** see a change of tier as another object: use `CastleMeshGpu::chunk_key` when it is not 0,
+  and `lod_whole`, not `index_count`, for how heavy a mesh is.
+- **Measured** (120 m/s at 60 m over the coast road, 4900 frames, two pairs in turns, off -> on): the places' geometry on the card
+  274 / 272 -> 118 / 118 MB (what the distance needs: 56-60), all streamed geometry 429 -> 275 MB; mean frame 8.7 / 8.9 ->
+  7.2 / 7.9 ms, worst 72 / 91 -> 34 / 39 ms, frames over 25 ms 8 / 14 -> 3 / 7. At 250 m/s: worst 27 ms, the castle's grounds loaded once.
+  With `VIBE_VRAM_LIMIT=4600` the engine stays under 3.2 GB (4.3 without). The engine's PEAK is the same with and without tiers
+  (4.26-4.28 GB, in town): what is there is not in tiers yet.
 - **Not in tiers yet:** the level's own meshes, the roadside, the aircraft, the plots' houses.
 - Switches: `VIBE_NO_DIRECTOR=1`, `VIBE_NO_CHUNK_TIERS=1`; `VIBE_LOG_PLACES=1` counts the blocks in each tier;
   `VIBE_LOG_GEOM=<n>` says every n frames, by source, how much geometry is held and how much this distance needs.
