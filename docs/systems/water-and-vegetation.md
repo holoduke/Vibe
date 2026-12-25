@@ -755,6 +755,19 @@ The owner: "a few more small rivers flowing into the big river". The one stream 
 
 ## The station river (2026-12-24)
 
+**2026-12-25, a new round (the owner: "it should not have waterfalls at the end. it should be deeper carved and gradually get higher till where it
+starts").** What the text below says of falls in the main run and in the gorge is how it was. Now:
+- **The main run has no fall.** It climbs evenly from the bay to where the arms join (y 19.6 to 71 over 9.4 km), so the lower half lies up to 60 m deep
+  in the hills and some 30 m under Northbank's circuit. The falls are the two arms', in the mountains. `tools/dev/river_grade.pl` laid the heights (its
+  KEY table) and moved the course up to 54 m off the circuit's start straight, so that the deeper valley takes nothing off the track. After a change:
+  `vibe_roadbake`; `vibe_roadbake --baked --rivers --at <points>` prints the ground with the valleys cut. Tests: `[station_river]`.
+- **Falling water has one pattern**, `shaders/falling_water.glsl` (the curtain in `fx_ribbon.frag` kind 14, the chutes in `terrain_rm_main_water.glsl`):
+  clumps with tails and rags of water, two octaves changed over by the falling speed so that nothing is drawn out into a stripe, sides that thin and come
+  apart over a metre and more. `tools/water/fall_preview.cpp` draws it without the game.
+- **The river jetty** (`assets/places/river_jetty/`, model `tools/river_jetty/make_river_jetty.py`): a small timber jetty with an open shelter on the south bank
+  of the mouth, the sixth speedboat beside it (`src/engine/speedboat.h` kRiver). At most `kHulls` = 5 boats are kept dry and stir the water at a time.
+
+
 The owner: "a wide river going in front of the power station all the way to the large ridge; split it; at the end 50 m
 apart; the current racetrack must be on the border of the river; realistically with banks". Two arms rise at the foot of
 the western range (x -7560, 50 m of land between them), fall in chains of 7 - 10 m falls, join at (-6640, -3400), and run
@@ -1058,3 +1071,23 @@ or less of something ... make it part of the algorithm."
 The owner: "the water is travelling too quickly over the beach". A wave's front ran up the sand at 6 to 16 m/s; real wash does 2 to 4.
 `shaders/water_surf.glsl` and its twin `src/engine/surf_wave.h`: `su_run` is 2.5 to 6 m/s, the wash takes 9 s, 42 % of it going up and
 the rest sliding back. Test: `[water]` in `tests/test_surf.cpp`.
+
+## The underwater world (2026-12-25)
+
+- **The water line** (`shaders/underwater.glsl` "THE LENS"): under or over the surface is asked per pixel - each looks from its own
+  place on a dome of 24 cm round the eye - so the surface crosses the picture as a line that rides the waves. The slope of the surface
+  at the eye: `water_lens_slope` (`water/water_fx.cpp`), packed into `scene.water_body.w` and compose's `lfx.sh_info.w`. The film of
+  water along the line (refraction, a dark body, a bright rim): `compose.frag` `uw_line` / `uw_edge`.
+- **The surface from below**: `terrain_rm_main_hit.glsl` "THE WAVES SEEN FROM BELOW" searches the waves' height along the ray;
+  `terrain_rm_main_water.glsl` `cam_under` shades it (Snell's window, small ripples, the mirror with the bed in it).
+- **The water's light**: `uw_sigma` (extinction), `uw_veil` (scattered light of a sight line, in closed form), `uw_lines` (caustics).
+  compose adds the caustics on what faces up, the shafts and the flakes. The scene is drawn smaller than the window: the depths round
+  a pixel are mixed by what the water lets through, else every near thing has a pale outline.
+- **Life** (species 58..71, `ScatterSet::kReef`; meshes `engine/scatter_reef_meshes.inl`, motion `shaders/sea_life.glsl` "THE REEF",
+  shading `scatter.frag` parts 61..74, placement `tuft_place.comp` `reef_place`, kinds 15..17 in `nature/plant_gpu.cpp`): giant kelp in
+  groves 4 - 20 m down; sea fans, soft corals, anemones, sponges, coral heads, starfish and urchins in reefs (on rock and in patches a
+  slow noise picks); schools, reef fish, a large fish, jellyfish and rays that turn away from the diver. `VIBE_NO_SEAWEED` /
+  `VIBE_NO_SEA_LIFE` leave out what grows / what swims; `VIBE_TEST_KELP=1` puts kelp everywhere it can stand. What swims writes its
+  true motion (`scene.water_sun.w` = the clock's step).
+- **The diver** (`water_fx.cpp` `tick_under_water`): bubbles with every breath (`PlantGpuState::puffs`), and the ears under water
+  (`AudioEngine::set_under_water`: the whole mix through a 520 Hz low-pass, the sea's murmur under it).

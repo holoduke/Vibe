@@ -41,7 +41,7 @@ struct VulkanEngine::CarDamageState {
             float radius=1;
             std::vector<uint8_t> skins; // panel_mesh.h, welded outer skins by vertex
             size_t offset = 0; int piece = 0; bool inner = false; bool paint=false; std::vector<int8_t> lip; std::vector<Vertex> verts; std::vector<uint32_t> idx;
-            bool sheet=false; PackedMesh spare; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
+            bool sheet=false; std::shared_ptr<PackedMesh> spare; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
         std::vector<Part> parts;
         // Until a car of this kind is hit nobody reads the parts' vertices: they wait packed (Part::spare), made by a
         // worker once the cars are loaded. The binding worker unpacks them and rewrites its copy; the packed one stays
@@ -49,7 +49,7 @@ struct VulkanEngine::CarDamageState {
         // near a car of the kind.
         std::vector<bullet_mark::Panel> panels;
         bool panels_made = false;
-        void pack_spare();                                          // (on a worker; the calls below wait for it)
+        void pack_spare(std::shared_future<void> shared);           // (on a worker, after `shared`: the copies the kinds' streaming keeps, jeep.cpp; the calls below wait for it)
         void settle() { if (packing.valid()) packing.get(); }
         void unpack_parts();
         const std::vector<bullet_mark::Panel>& sheets();

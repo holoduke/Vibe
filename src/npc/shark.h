@@ -19,6 +19,13 @@
 //                0.62 of its length, so the beat's rate follows the speed; it beats for a few seconds
 //                and glides for one or two; it banks into its turns and its body bends along the
 //                path it swims (the bend is the turn's curvature).
+//   THE GIANT    kind 2, the megalodon (2026-12-25, the owner: "a really big shark ... a rare sighting"): 17 m, one at a
+//                time, only over deep water and seldom (stream: some minutes out there before the first, long after that).
+//                It does not live round the eye like the others: it makes a VISIT (step_giant, enum Act) - comes out of
+//                the dark and passes close (Pass), goes round, slowly (Round), sinks out of sight under its prey
+//                (Vanish), rushes up at it (Strike), out through the surface if it is near (Breach: thrown, so only its
+//                weight moves it), and leaves for the deep (Away). Who is not in the water - in a boat - is passed below,
+//                circled with the fin out, and it breaks the surface beside him. Everything else flees from it.
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -44,21 +51,27 @@ struct Kind {
     float hp;
     float sense;        // how far it notices somebody in the water (m)
     float turn;         // rad/s when cruising
+    float fin_top;      // the dorsal fin's tip above the body's axis, in the model's metres
+    float radius;       // the body's radius there
 };
+constexpr int kKinds = 3, kGiant = 2;
 inline const Kind& kind(int k) {
-    static const Kind kinds[2] = {
-        { 4.5f, 2.6f, 1.5f, 9.5f, 34.0f, 100.0f, 55.0f, 0.65f },      // 0 the great white
-        { 1.9f, 1.3f, 1.1f, 7.0f, 0.0f,  35.0f,  30.0f, 1.10f },      // 1 a reef shark: curious, harmless
+    static const Kind kinds[kKinds] = {
+        { 4.5f, 2.6f, 1.5f, 9.5f, 34.0f, 100.0f, 55.0f, 0.65f, 0.92f, 0.37f },      // 0 the great white
+        { 1.9f, 1.3f, 1.1f, 7.0f, 0.0f,  35.0f,  30.0f, 1.10f, 0.92f, 0.37f },      // 1 a reef shark: curious, harmless
+        { 17.0f, 12.0f, 2.7f, 17.0f, 92.0f, 3200.0f, 170.0f, 0.20f, 1.03f, 0.46f }, // 2 the megalodon
     };
-    return kinds[k == 1 ? 1 : 0];
+    return kinds[k >= 0 && k < kKinds ? k : 0];
 }
+inline const char* kind_name(int k) { return k == 1 ? "reef" : k == kGiant ? "MEGALODON" : "great white"; }
 // The model's measures at 4.5 m (tools/shark/make_shark.py), scaled by len / 4.5:
 constexpr float kModelLen = 4.5f;
 constexpr float kOriginBack = 1.35f;        // the model's origin behind the snout's tip
 constexpr float kFinTop = 0.92f;            // the dorsal fin's tip above the body's axis
 constexpr float kBodyRadius = 0.37f;
 
-enum class Mood : uint8_t { Cruise, Circle, Surface, Stalk, Orbit, Attack, Leave, Flee, Dying, Dead, Held };
+enum class Mood : uint8_t { Cruise, Circle, Surface, Stalk, Orbit, Attack, Leave, Flee, Dying, Dead, Held, Breach };
+enum class Act : uint8_t { Pass, Round, Vanish, Strike, Breach, Away };      // (the giant's visit)
 
 struct Shark {
     uint32_t id = 0;
@@ -89,6 +102,11 @@ struct Shark {
     float top = 0.0f, bed = -10.0f;   // the sea here, as of that look
     float dead_t = 0.0f;
     uint32_t rng = 1;
+    // the giant's
+    Act   act = Act::Pass;
+    int   strikes = 0;
+    bool  bit = false;                // this strike has bitten
+    glm::vec3 vel{0.0f};              // thrown out of the water: how it flies
 };
 
 struct Prey { glm::vec3 pos{0.0f}; glm::vec3 vel{0.0f}; bool in_water = false; };
@@ -100,6 +118,8 @@ struct World {
     uint32_t next_id = 1;
     uint32_t rng = 0x9E3779B9u;
     float stream_t = 0.0f;
+    bool  near_sea = false;           // sea a shark could swim in near an eye, as of the last look (stream): false - nothing to do
+    float giant_t = -1.0f;            // seconds over deep water until the giant comes (< 0: not drawn yet)
 };
 
 // ---------------------------------------------------------------- small things
@@ -169,7 +189,7 @@ inline void look(Shark& s, const Sea& sea, float need) {
     s.top = sea.top(sea.user, s.pos.x, s.pos.z);
     s.bed = sea.bed(sea.user, s.pos.x, s.pos.z);
     const glm::vec2 p(s.pos.x, s.pos.z);
-    const float reach = std::max(7.0f, s.speed * 4.0f);
+    const float reach = std::max({ 7.0f, s.speed * 4.0f, kind(s.kind).len * 1.5f });
     auto col = [&](float da, float d) { const glm::vec2 q = p + fwd2(s.yaw + da) * d; return sea.column(q.x, q.y); };
     const float c0 = std::min(col(0.0f, reach), col(0.0f, reach * 0.5f)), cl = col(-0.7f, reach), cr = col(0.7f, reach);
     s.steer = 0.0f;
@@ -184,6 +204,160 @@ inline void look(Shark& s, const Sea& sea, float need) {
         return;
     }
     s.steer = side * (c0 < need ? 1.5f : 0.8f);
+}
+
+// The giant's visit. Everything about it is slow but the strike: what is 17 m long and weighs 50 t answers late.
+inline float giant_side(const Shark& s) { return (s.id & 1u) ? 1.0f : -1.0f; }      // (the side it falls on: known on every machine)
+inline void step_giant(Shark& s, const Sea& sea, const Prey* prey, int n_prey, float dt, Events& ev) {
+    const Kind& K = kind(s.kind);
+    const float sc = K.len / kModelLen;
+    const glm::vec2 p2(s.pos.x, s.pos.z);
+    // whom it came for: somebody in the water before somebody over it, then the nearest
+    int t = -1; float best = 1e9f;
+    for (int i = 0; i < n_prey; ++i) {
+        const float d = glm::distance(prey[i].pos, s.pos) + (prey[i].in_water ? 0.0f : 200.0f) - (i == s.target ? 30.0f : 0.0f);
+        if (d < best) { best = d; t = i; }
+    }
+    s.target = t;
+    auto go = [&](Act a, Mood m, float len) { s.act = a; set_mood(s, m, len); };
+    const glm::vec3 T = t >= 0 ? prey[t].pos : s.pos + fwd3(s) * 100.0f;
+    const bool wet = t >= 0 && prey[t].in_water;
+    const glm::vec2 T2(T.x, T.z), r = p2 - T2;
+    const float d = std::max(glm::length(r), 0.01f), fly = T.y - s.top;
+    if ((t < 0 || d > K.sense * 1.4f || (!wet && fly > 70.0f)) && s.act != Act::Away && s.act != Act::Breach) go(Act::Away, Mood::Leave, 60.0f);
+
+    // ---- thrown out of the water: only its weight moves it
+    if (s.act == Act::Breach) {
+        s.top = sea.top(sea.user, s.pos.x, s.pos.z);
+        s.bed = sea.bed(sea.user, s.pos.x, s.pos.z);
+        const float over = s.pos.y - s.top, out = smooth01(-3.0f, 4.0f, over);
+        s.vel.y -= 9.81f * out * dt;
+        if (over < 0.0f && s.vel.y < 0.0f) s.vel -= s.vel * std::min(1.0f, dt * 1.3f);      // (the sea takes it back)
+        s.pos += s.vel * dt;
+        s.pos.y = std::max(s.pos.y, s.bed + K.radius * sc + 0.2f);
+        s.speed = std::clamp(glm::length(s.vel), 3.0f, K.burst);
+        const float side = giant_side(s), fall = smooth01(7.0f, -3.0f, s.vel.y);
+        s.pitch = std::max(s.pitch - 0.80f * fall * dt, -0.45f);
+        s.roll += (side * 1.35f * fall - s.roll) * std::min(1.0f, dt * 1.6f);
+        s.yaw_rate += (side * 0.30f * fall - s.yaw_rate) * std::min(1.0f, dt * 2.0f);
+        s.yaw = wrap_pi(s.yaw + s.yaw_rate * 0.4f * dt);
+        s.beat += (0.75f - s.beat) * std::min(1.0f, dt * 2.0f);
+        s.phase += 6.2831853f * 0.55f * dt;
+        if (s.phase > 6.2831853f) s.phase -= 6.2831853f;
+        s.jaw += ((s.bit || fall > 0.6f ? 0.12f : 0.9f) - s.jaw) * std::min(1.0f, dt * 2.5f);
+        if ((over < -3.5f && s.vel.y < 0.0f) || s.mood_t > 9.0f) {
+            // (what way it still has that is not along its body fades in the water)
+            s.speed = std::clamp(glm::dot(s.vel, fwd3(s)), 2.0f, 9.0f); s.vel -= fwd3(s) * s.speed;
+            go(Act::Away, Mood::Leave, 55.0f);
+        }
+        return;
+    }
+
+    glm::vec2 want = fwd2(s.yaw);
+    float v_goal = K.cruise, y_goal = s.top - 12.0f, turn = K.turn, p_max = 0.32f, need = K.min_col, jaw_goal = 0.15f + 0.05f * std::sin(s.mood_t * 0.5f);
+    float grip = 1.0f;                  // how quickly it answers
+    bool mind_bed = true;
+    const float y_lo = s.bed + (K.radius + 0.4f) * sc;
+    float y_hi = s.top - (K.fin_top + 0.25f) * sc;
+    switch (s.act) {
+    case Act::Pass: {
+        // toward a point beside him, then straight on: he sees the whole length of it go by
+        const float off = wet ? 13.0f : 5.0f;
+        if (d > 45.0f && glm::dot(fwd2(s.yaw), r) < 0.0f) { const glm::vec2 to = -r / d; s.goal = T2 + glm::vec2(-to.y, to.x) * (s.orbit_dir * off) + to * 90.0f; }
+        want = s.goal - p2;
+        v_goal = d > 70.0f ? 5.5f : 3.1f;
+        y_goal = wet ? T.y - 3.5f : s.top - 9.0f;
+        if (s.mood_t > 6.0f && ((glm::dot(fwd2(s.yaw), r) > 0.0f && d > 34.0f) || s.mood_t > 75.0f)) go(Act::Round, wet ? Mood::Circle : Mood::Surface, range(s.rng, 42.0f, 60.0f));
+        break;
+    }
+    case Act::Round: {
+        const float u = std::min(s.mood_t / std::max(s.mood_len, 1.0f), 1.0f), rg = glm::mix(34.0f, 21.0f, u);
+        const glm::vec2 rn = r / d, tan(-rn.y * s.orbit_dir, rn.x * s.orbit_dir);
+        want = tan - rn * std::clamp((d - rg) / rg, -1.0f, 1.0f) * 1.3f;
+        v_goal = 3.6f; turn = K.turn * 1.5f;
+        if (wet) { s.mood = Mood::Circle; y_goal = T.y - 2.0f - 3.0f * std::sin(s.mood_t * 0.17f); }
+        else { s.mood = Mood::Surface; y_hi = y_goal = s.top - (K.fin_top - 0.47f) * sc; }
+        if (s.mood_t > s.mood_len) { s.bit = false; go(Act::Vanish, Mood::Stalk, range(s.rng, 9.0f, 15.0f)); }
+        break;
+    }
+    case Act::Vanish: {
+        // down, out of sight - and there it turns under him
+        const float deep = std::max(y_lo, (wet ? T.y : s.top) - 36.0f);
+        const glm::vec2 rn = r / d, tan(-rn.y * s.orbit_dir, rn.x * s.orbit_dir);
+        want = tan - rn * std::clamp((d - 17.0f) / 12.0f, -1.0f, 1.0f) * 1.6f;
+        v_goal = 5.0f; y_goal = deep; p_max = 0.85f; turn = K.turn * 2.0f; jaw_goal = 0.0f; grip = 1.5f;
+        if (s.mood_t > s.mood_len && (std::abs(s.pos.y - deep) < 6.0f || s.mood_t > s.mood_len + 14.0f) && d < 45.0f) {
+            const glm::vec2 to = -r / d;
+            s.goal = T2 + glm::vec2(-to.y, to.x) * (s.orbit_dir * 30.0f);      // (beside a boat, never into it)
+            ++s.strikes;
+            go(Act::Strike, Mood::Attack, 10.0f);
+        }
+        break;
+    }
+    case Act::Strike: {
+        const glm::vec3 m = mouth(s);
+        glm::vec3 aim = wet ? T + prey[t].vel * std::min(glm::distance(T, m) / std::max(s.speed, 4.0f), 0.8f) : glm::vec3(s.goal.x, s.top + 2.0f, s.goal.y);
+        if (s.bit) aim = m + fwd3(s) * 30.0f;
+        const glm::vec3 to = aim - s.pos;
+        want = glm::vec2(to.x, to.z);
+        const float dm = glm::distance(aim, m), steep = std::atan2(to.y, std::max(glm::length(want), 0.5f));
+        const float off = std::abs(wrap_pi(yaw_to(want) - s.yaw));
+        // (from below: up at him as steeply as he is above; the yaw matters less the steeper it goes)
+        v_goal = off < 0.9f || steep > 0.9f ? K.burst : 6.0f;
+        turn = 1.1f; grip = 3.4f; p_max = 1.32f; mind_bed = s.top - s.bed < 20.0f; need = K.min_col * 0.7f;
+        y_goal = s.pos.y + std::tan(std::clamp(steep, -1.30f, 1.30f)) * 100.0f;
+        jaw_goal = s.bit ? 0.05f : wet ? smooth01(17.0f, 5.0f, dm) : smooth01(14.0f, 4.0f, s.top - m.y);
+        if (wet && !s.bit && dm < 2.9f) { ev.bites.push_back({ s.id, t, K.bite, m }); s.bit = true; s.jaw = 0.2f; }
+        y_hi = 1e9f;
+        if (s.pos.y > s.top - 4.0f && s.pitch > 0.45f && s.speed > 8.5f) {
+            s.vel = fwd3(s) * s.speed;
+            s.pos += s.vel * dt;
+            go(Act::Breach, Mood::Breach, 6.0f);
+            return;
+        }
+        y_hi = s.top - K.radius * sc * 0.9f;
+        if (s.mood_t > s.mood_len || (s.bit && s.mood_t > 1.0f && s.pitch < 0.3f) || (wet && !s.bit && s.mood_t > 2.5f && s.pos.y > T.y + 4.0f)) go(Act::Away, Mood::Leave, 55.0f);
+        break;
+    }
+    default:
+        // on and down, into the dark. Somebody still in the water may see it come once more
+        want = fwd2(s.yaw) + r / d * 0.8f; v_goal = 5.5f; y_goal = y_lo; p_max = 0.7f; jaw_goal = 0.08f; grip = 1.3f;
+        if (wet && s.strikes < 2 && s.mood_t > 14.0f && d < 90.0f && s.mood_len > 1.0f) {
+            s.mood_len = 1.0f;                    // (asked once a leaving)
+            if (uni(s.rng) < 0.45f) { s.orbit_dir = -s.orbit_dir; s.bit = false; go(Act::Vanish, Mood::Stalk, range(s.rng, 12.0f, 20.0f)); }
+        }
+        break;
+    }
+
+    s.probe_t -= dt;
+    if (s.probe_t <= 0.0f) { s.probe_t = 0.25f; look(s, sea, need); }
+    float yaw_goal = glm::dot(want, want) > 1e-6f ? yaw_to(want) : s.yaw;
+    if (s.steer != 0.0f && mind_bed) { yaw_goal = s.yaw + s.steer; turn = std::max(turn, K.turn * 2.6f); }
+    const float w_goal = std::clamp(wrap_pi(yaw_goal - s.yaw) * (s.act == Act::Strike ? 2.6f : 0.8f), -turn, turn);
+    s.yaw_rate += (w_goal - s.yaw_rate) * std::min(1.0f, dt * 0.9f * grip);
+    s.yaw = wrap_pi(s.yaw + s.yaw_rate * dt);
+    const float roll_goal = std::clamp(-s.yaw_rate * (0.9f + 0.10f * s.speed), -0.55f, 0.55f);
+    s.roll += (roll_goal - s.roll) * std::min(1.0f, dt * 0.9f);
+    // long beats, longer glides
+    s.gait_t -= dt;
+    const bool easy = s.act == Act::Pass || s.act == Act::Round;
+    if (s.gait_t <= 0.0f) { s.gliding = easy && !s.gliding; s.gait_t = s.gliding ? range(s.rng, 3.0f, 5.5f) : range(s.rng, 8.0f, 15.0f); }
+    if (!easy) s.gliding = false;
+    const float beat_goal = s.gliding ? 0.07f : std::clamp(0.42f + 0.5f * (v_goal - s.speed) / std::max(v_goal, 0.5f) + 0.5f * v_goal / K.burst, 0.3f, 1.0f);
+    s.beat += (beat_goal - s.beat) * std::min(1.0f, dt * 1.1f * grip);
+    s.speed += (s.gliding ? -0.04f * s.speed : (v_goal - s.speed) * 0.42f * grip) * dt;
+    s.speed = std::clamp(s.speed, 0.8f, K.burst);
+    s.phase += 6.2831853f * (s.speed / (0.62f * K.len) * (s.gliding ? 0.4f : 1.0f)) * dt;
+    if (s.phase > 6.2831853f) s.phase -= 6.2831853f;
+    if (y_hi < y_lo) y_hi = 0.5f * (y_hi + y_lo);
+    y_goal = std::clamp(y_goal, std::min(y_lo, y_hi), std::max(y_hi, y_lo));
+    const float pitch_goal = std::clamp(s.act == Act::Strike && !mind_bed ? std::atan2(wet ? T.y - s.pos.y : s.top + 2.0f - s.pos.y, std::max(glm::length(want), 0.5f)) : (y_goal - s.pos.y) * 0.045f, -p_max, p_max);
+    if (!(s.act == Act::Strike && s.bit)) s.pitch += std::clamp((pitch_goal - s.pitch) * 0.75f * grip, -1.3f, 1.3f) * dt;
+    s.jaw += (jaw_goal - s.jaw) * std::min(1.0f, dt * (s.act == Act::Strike ? 7.0f : 1.2f));
+    s.pos += (fwd3(s) * s.speed + s.vel) * dt;
+    s.vel -= s.vel * std::min(1.0f, dt * 1.4f);
+    s.pos.y = std::max(s.pos.y, s.bed + K.radius * sc + 0.2f);
+    if (s.act != Act::Strike && s.mood != Mood::Leave) s.pos.y = std::min(s.pos.y, std::max(s.top - K.radius * sc * 0.6f, s.bed + K.radius * sc + 0.2f));
 }
 
 inline void step_one(World& W, Shark& s, const Sea& sea, const Prey* prey, int n_prey, float dt, Events& ev) {
@@ -211,12 +385,14 @@ inline void step_one(World& W, Shark& s, const Sea& sea, const Prey* prey, int n
         s.jaw += ((dying ? 0.5f : 0.3f) - s.jaw) * std::min(1.0f, dt * 3.0f);
         const glm::vec2 f = fwd2(s.yaw);
         s.pos.x += f.x * s.speed * dt; s.pos.z += f.y * s.speed * dt;
-        const float rest = s.bed + kBodyRadius * sc + 0.05f;
+        const float rest = s.bed + K.radius * sc + 0.05f;
         s.pos.y = std::max(rest, s.pos.y - (dying ? 0.15f : 0.4f) * dt);
         if (dying && s.mood_t >= s.mood_len) set_mood(s, Mood::Dead);
         if (!dying) s.dead_t += dt;
         return;
     }
+
+    if (s.kind == kGiant) { step_giant(s, sea, prey, n_prey, dt, ev); return; }
 
     // ---- what it wants
     const glm::vec2 p2(s.pos.x, s.pos.z);
@@ -391,10 +567,24 @@ inline void step_one(World& W, Shark& s, const Sea& sea, const Prey* prey, int n
 inline void step(World& W, const Sea& sea, const Prey* prey, int n_prey, float dt, Events& ev) {
     dt = std::clamp(dt, 0.0f, 0.1f);
     for (Shark& s : W.s) step_one(W, s, sea, prey, n_prey, dt, ev);
+    // whatever swims flees from the giant
+    for (const Shark& g : W.s) {
+        if (g.kind != kGiant || !alive(g) || g.mood == Mood::Held) continue;
+        for (Shark& s : W.s) {
+            if (s.kind == kGiant || !alive(s) || s.mood == Mood::Held || s.mood == Mood::Flee || glm::distance(s.pos, g.pos) > 95.0f) continue;
+            s.goal = glm::vec2(g.pos.x, g.pos.z); s.target = -1;
+            set_mood(s, Mood::Flee, range(s.rng, 10.0f, 16.0f));
+        }
+    }
 }
 
 // ---------------------------------------------------------------- the population: near the eyes, freed far off
-struct StreamRule { int want = 5; float r_in = 110.0f, r_out = 190.0f, r_free = 290.0f; };
+struct StreamRule {
+    int want = 5; float r_in = 110.0f, r_out = 190.0f, r_free = 290.0f;
+    // the giant: the least water it comes to, and the seconds somebody must be out there before the first / the next one
+    float giant_col = 32.0f, giant_first[2] = { 240.0f, 720.0f }, giant_next[2] = { 1200.0f, 2700.0f };
+    bool  giant = true;
+};
 
 inline Shark make(World& W, int k, glm::vec3 pos, float yaw) {
     Shark s;
@@ -411,6 +601,33 @@ inline Shark make(World& W, int k, glm::vec3 pos, float yaw) {
     return s;
 }
 
+// Is there sea within reach of somebody? A look at 25 points round each eye, out past r_free. On land, away from the coast, this is
+// all the sharks cost: one look every kLandLook seconds (tests "[shark] ... on land"; the engine sleeps in between, people/sharks.cpp).
+constexpr float kLandLook = 2.0f;
+inline bool sea_near(const Sea& sea, const glm::vec3* eyes, int n_eyes) {
+    for (int i = 0; i < n_eyes; ++i) {
+        const glm::vec2 e(eyes[i].x, eyes[i].z);
+        if (sea.column(e.x, e.y) > kind(1).min_col) return true;
+        for (float r : { 110.0f, 220.0f, 360.0f })
+            for (int k = 0; k < 8; ++k) { const glm::vec2 p = e + fwd2(0.7853982f * float(k) + r * 0.01f) * r; if (sea.column(p.x, p.y) > kind(1).min_col) return true; }
+    }
+    return false;
+}
+
+// The giant's visit begins: 120 - 160 m from `e`, deep, on its way there. False: no deep water that way (try again).
+inline bool send_giant(World& W, const Sea& sea, glm::vec3 e, const StreamRule& R) {
+    const float a = range(W.rng, 0.0f, 6.2831853f), d = range(W.rng, 120.0f, 160.0f);
+    const glm::vec2 p = glm::vec2(e.x, e.z) + fwd2(a) * d, h = glm::vec2(e.x, e.z) + fwd2(a) * (d * 0.5f);
+    const float top = sea.top(sea.user, p.x, p.y), bed = sea.bed(sea.user, p.x, p.y);
+    if (top - bed < R.giant_col || sea.column(h.x, h.y) < R.giant_col) return false;
+    Shark s = make(W, kGiant, glm::vec3(p.x, std::max(bed + 5.0f, top - 26.0f), p.y), wrap_pi(a + 3.14159265f));
+    s.orbit_dir = uni(s.rng) < 0.5f ? -1.0f : 1.0f;
+    s.speed = 4.5f;
+    look(s, sea, kind(kGiant).min_col);
+    W.s.push_back(s);
+    return true;
+}
+
 inline void stream(World& W, const Sea& sea, const glm::vec3* eyes, int n_eyes, float dt, const StreamRule& R = StreamRule()) {
     W.stream_t -= dt;
     if (W.stream_t > 0.0f || n_eyes <= 0) return;
@@ -419,11 +636,23 @@ inline void stream(World& W, const Sea& sea, const glm::vec3* eyes, int n_eyes, 
     for (size_t i = 0; i < W.s.size();) {
         const Shark& s = W.s[i];
         const float d = nearest(s.pos);
-        const bool free = s.mood == Mood::Held ? false : d > R.r_free || (s.mood == Mood::Dead && (s.dead_t > 120.0f || d > 150.0f));
+        const bool free = s.mood == Mood::Held ? false : d > R.r_free || (s.mood == Mood::Dead && (s.dead_t > 120.0f || d > 150.0f)) || (s.kind == kGiant && s.act == Act::Away && d > 130.0f);
         if (free) W.s.erase(W.s.begin() + long(i)); else ++i;
     }
-    int n = 0;
-    for (const Shark& s : W.s) if (alive(s) && s.mood != Mood::Held) ++n;
+    int n = 0; bool here = false;
+    for (const Shark& s : W.s) { if (s.kind == kGiant) here = true; else if (alive(s) && s.mood != Mood::Held) ++n; }
+    // THE GIANT: only the time somebody spends on or in deep water counts (not high over it)
+    if (R.giant && !here)
+        for (int i = 0; i < n_eyes; ++i) {
+            const float top = sea.top(sea.user, eyes[i].x, eyes[i].z);
+            if (top - sea.bed(sea.user, eyes[i].x, eyes[i].z) < R.giant_col || eyes[i].y > top + 40.0f) continue;
+            if (W.giant_t < 0.0f) W.giant_t = range(W.rng, R.giant_first[0], R.giant_first[1]);
+            W.giant_t = std::max(0.0f, W.giant_t - 0.5f);
+            if (W.giant_t <= 0.0f && send_giant(W, sea, eyes[i], R)) W.giant_t = range(W.rng, R.giant_next[0], R.giant_next[1]);
+            break;
+        }
+    W.near_sea = !W.s.empty() || sea_near(sea, eyes, n_eyes);
+    if (!W.near_sea) { W.stream_t = kLandLook; return; }
     if (n >= R.want) return;
     // one try each half second, round one of the eyes
     const glm::vec3 e = eyes[rnd(W.rng) % uint32_t(n_eyes)];
@@ -441,7 +670,7 @@ inline void stream(World& W, const Sea& sea, const glm::vec3* eyes, int n_eyes, 
 // A loud noise at `at` (a shot, a blast) heard within `reach`: they bolt.
 inline void scare(World& W, glm::vec3 at, float reach) {
     for (Shark& s : W.s) {
-        if (!alive(s) || s.mood == Mood::Held || glm::distance(s.pos, at) > reach) continue;
+        if (!alive(s) || s.mood == Mood::Held || s.kind == kGiant || glm::distance(s.pos, at) > reach) continue;      // (nothing frightens the giant)
         if (s.mood == Mood::Flee && s.mood_t < 2.0f) continue;
         s.goal = glm::vec2(at.x, at.z);
         s.target = -1;
@@ -455,7 +684,7 @@ inline int hit(const World& W, glm::vec3 a, glm::vec3 b, float& t) {
     int best = -1; t = 2.0f;
     for (size_t i = 0; i < W.s.size(); ++i) {
         const Shark& s = W.s[i];
-        const float sc = scale_of(s), r = kBodyRadius * sc * 1.1f;
+        const float sc = scale_of(s), r = kind(s.kind).radius * sc * 1.1f;
         const glm::vec3 f = fwd3(s), c0 = s.pos + f * (kOriginBack - 0.3f) * sc, c1 = s.pos - f * (3.9f - kOriginBack) * sc;
         // closest points of two segments
         const glm::vec3 d1 = b - a, d2 = c1 - c0, r0 = a - c0;
@@ -479,6 +708,10 @@ inline void hurt(World& W, int i, float damage, glm::vec3 from) {
     Shark& s = W.s[size_t(i)];
     if (!alive(s)) return;
     s.hp -= damage;
+    if (s.kind == kGiant) {      // (it does not bolt: it goes down - and comes up)
+        if (s.hp > 0.0f && s.mood != Mood::Held && (s.act == Act::Pass || s.act == Act::Round)) { s.act = Act::Vanish; s.bit = false; set_mood(s, Mood::Stalk, 6.0f); }
+        return;
+    }
     if (s.hp > 0.0f && s.mood != Mood::Held) { s.goal = glm::vec2(from.x, from.z); s.target = -1; set_mood(s, Mood::Flee, range(s.rng, 9.0f, 15.0f)); }
 }
 

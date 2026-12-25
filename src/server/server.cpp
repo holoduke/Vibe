@@ -278,6 +278,7 @@ void Server::step_sharks(float dt) {
     }
     if (eyes.empty()) return;
     sk::stream(w_.sharks, sea_, eyes.data(), int(eyes.size()), dt, shark_rule_);
+    if (w_.sharks.s.empty()) return;      // (nobody near the sea: nothing swims, nothing is stepped)
     sk::Events ev;
     sk::step(w_.sharks, sea_, prey.data(), int(prey.size()), dt, ev);
     for (const sk::Bite& b : ev.bites)

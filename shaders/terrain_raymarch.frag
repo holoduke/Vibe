@@ -702,6 +702,7 @@ vec3 sample_sky(vec3 dir) {
 #include "bruna_lake_water.glsl"
 #include "volcanic_ground.glsl"
 #include "terrain_rm_ground_relief.glsl"   // the open ground close up: hummocks, worn earth, dry mud, mole hills, burrows, outcrops
+#include "underwater.glsl"         // the light under water, the line where the surface cuts the lens
 #include "terrain_rm_water.glsl"   // Water: flow, normals, foam pattern, ripples
 #include "speedboat_hull.glsl"
 #include "water_level.glsl"   // the water's level: the datum, the sea 1 m under it, the river falling between (wl_at)
@@ -880,6 +881,24 @@ void main() {
 #if !defined(VIBE_WATER_PASS) && !defined(VIBE_GROUND)
     float t_water_plane = -1.0;
     if (water_on) t_water_plane = wl_plane(ro, rd, water_y);
+    // THE EYE AT OR UNDER THE SURFACE (2026-12-25; underwater.glsl THE LENS). The level above is the still water's; round
+    // the eye the waves' own height (water_swell.x) counts, and each pixel starts from its place on the lens: over the
+    // surface it looks through the air and cannot meet the water going up, under it it cannot meet it going down.
+    bool wt_lens_under = false, wt_lens_near = false;
+#if !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
+    if (water_on) {
+        float lv = scene.water_params.y + scene.water_swell.x, up = ro.y - lv;
+        wt_lens_near = abs(up) < 1.5 && !(scene.stream_info.x > 1.5 && wr_stream_surface(ro.xz) > ro.y - 2.0);
+        wt_lens_under = uw_lens_height(up, ro.xz, rd, uw_unpack_slope(scene.water_body.w), scene.water_params.w) < 0.0;
+        if (wt_lens_near) {
+            if (wt_lens_under) {
+                if (rd.y <= 0.0) t_water_plane = -1.0;
+                else if (up > -1.0 || t_water_plane <= 0.0) t_water_plane = max(-up, 0.02) / max(rd.y, 1e-3);
+            } else if (up < 0.0 && rd.y > 0.0) t_water_plane = -1.0;
+            else if (t_water_plane <= 0.0 && rd.y < -1e-3 && ro.y < water_y) t_water_plane = max(up, 0.02) / -rd.y;      // (a trough: the eye in the air under the still level)
+        }
+    }
+#endif
     // From high up (flying out): the water plane is the local lake, not an ocean to
     // the horizon - beyond the landscape the planet itself is drawn (compose.frag).
     // (No further than the terrain march reaches: past that there is no shore to bound it,

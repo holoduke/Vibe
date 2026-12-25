@@ -282,7 +282,8 @@ void VulkanEngine::draw(uint32_t img_index) {
         cpuprof::ignore_frame_time();
         vk_check(vkWaitForFences(device_, 1, &frame.render_fence, VK_TRUE, UINT64_MAX),
                  "screenshot vkWaitForFences");
-        write_ppm(screenshot_path_this_frame, swapchain_extent_.width, swapchain_extent_.height);
+        write_ppm(screenshot_path_this_frame, swapchain_extent_.width, swapchain_extent_.height,
+                  opts_.max_frames < 0 && !screenshot_is_oneshot);      // (a player's photo: written on a worker; a test's: there when the frame ends)
         if (screenshot_is_oneshot) screenshot_taken_ = true;
         log::infof("[screenshot] saved %s", screenshot_path_this_frame.c_str());
     }
@@ -1831,7 +1832,9 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
             const glm::vec3 ueye = current_frame_view_.eye_pos;
             const float usurf = water_surface_live(ueye.x, ueye.z);      // (the sea's swell: water_fx.cpp; the solver's wave as drawn)
             static const bool no_motes = std::getenv("VIBE_NO_SEA_LIFE") != nullptr;      // (w -2: no suspended sediment - compose.frag)
-            if (rt_.water_enabled && ueye.y < usurf && water_at(ueye.x, ueye.z))
+            // (2026-12-25: also while the eye is less than the lens's radius over the surface - underwater.glsl kUwLens: the
+            //  pixels below the line see the water from inside; x is negative then. The waves lean and ripple: 10 cm more)
+            if (rt_.water_enabled && ueye.y < usurf + 0.34f && water_at(ueye.x, ueye.z))
                 pc_data.brush_indicator = glm::vec4(usurf - ueye.y, anim_time_,
                                                      rt_.underwater_turbidity, no_motes ? -2.0f : -1.0f);
         }

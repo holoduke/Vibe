@@ -350,6 +350,7 @@
         float wt_riv_B = 0.0;           // fast / narrow water: whiter foam and milky water (the reference game's B term)
         float wt_aer = 0.0;             // air churned into the body (tumbling water at a rapid / steep sheet): whiter, opaque
         float wt_sheet_core = 0.0;
+        vec3  wt_fall_step = vec3(0.0);      // (how far falling water has come since the last picture: its motion vector, 2026-12-25)
         float wt_rope = 0.0, wt_rope_sh = 1.0, wt_rope_w = 0.0, wt_veil = 0.0;      // (wt_veil: how thin the water is there - the wet rock behind it shows)
         // (a river's fall: the ropes of its white water and how they shade one another)
         float wt_fall_k = 0.0;          // a waterfall's body and the boil at its foot: SOLID froth (no lace holes, no mirror)
@@ -815,12 +816,14 @@
                             // the lower they are - as real falling water. (It was a uniform 5 m/s scroll.)
                             const float lip = scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z;
                             const float dfall = max(lip - wpos.y, 0.0);
-                            const float c = wave_t - sqrt(2.0 * (dfall + 0.15) / 9.81);
-                            // (the strands: wt_flow_streaks, shared with the steep chutes below)
-                            float st3 = wt_flow_streaks(wt_st.lat, c * 2.6, 0.0);
-                            float s2 = noise2(vec2(wt_st.lat * 13.0, c * 6.5) + 2.0);
-                            float torn = smoothstep(0.35, 0.66, mix(st3, s2, 0.27));
+                            // (2026-12-25: falling_water.glsl, the pattern of every fall)
+                            const float tfall = sqrt(2.0 * (dfall + 0.15) / 9.81);
+                            const FallWater fw = fall_water(wt_st.lat, tfall, wave_t, 9.81 * tfall, max(t_water, 0.05) * 2.0 * scene.viewport.w);
+                            const float s2 = fw.body;
+                            const vec2 look = fall_look(fw, fall_flow(wt_st.lat, floor(wt_st.seg), wave_t), max(tfall - 0.17, 0.0));
+                            float torn = look.x;
                             wt_sheet_core = wfall * (1.0 - torn) * (1.0 - 0.42 * s2);
+                            wt_fall_step = wfall * 9.81 * tfall * scene.water_sun.w * vec3(rv.x / max(wt_st.slope, 0.15), -1.0, rv.y / max(wt_st.slope, 0.15));
                             // (a body of white: dark glassy strands between only near the lip, where the water has not
                             //  yet broken up; lower it is torn to air nearly everywhere)
                             float broken = smoothstep(0.15, 1.2, dfall);
@@ -839,7 +842,6 @@
                         float wrope = wt_st.big ? smoothstep(0.08, 0.34, wt_st.slope) * wt_face * smoothstep(0.35, 0.8, wt_st.drop) : 0.0;
                         if (wrope > 0.0) {
                             float dfall = max(scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z - wpos.y, 0.0);
-                            float c = wave_t - sqrt(2.0 * (dfall + 0.15) / 9.81), px = max(t_water, 0.05) * 2.0 * scene.viewport.w;
                             // (the strands stand side by side ALONG the lip. Where it runs slantwise the face is long down the river and
                             //  short across it: laid by the place across alone they were drawn out sideways into curtain folds.
                             //  There they go by the place down the river; the two change over where the lip lies at some 50 degrees)
@@ -851,41 +853,34 @@
                             float gs = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fs, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fs, rl0);
                             float slant = abs(gs) / max(abs(ga), 1e-3);
                             float side_k = smoothstep(0.7, 1.5, min(slant, 4.0) + 0.4 * (noise2(vec2(wt_st.lat, wt_st.fx) * 1.3) - 0.5));
-                            float r1 = 0.0, r2 = 0.0, r3 = 0.0, r4 = 0.0, lx = 0.0;
-                            float k3 = 1.0 - smoothstep(0.03, 0.09, px), k4 = 1.0 - smoothstep(0.012, 0.035, px);
-                            for (int i = 0; i < 2; ++i) {
-                                float w = i == 0 ? 1.0 - side_k : side_k;
-                                if (w <= 0.0) continue;
-                                float across = i == 0 ? wt_st.lat : wt_st.fx + 57.0;
-                                lx = across + 0.55 * (noise2(vec2(across * 0.5, c * 0.9) + 31.0) - 0.5);
-                                r1 += w * noise2(vec2(lx * 1.7, c * 1.5) + 17.0);
-                                r2 += w * noise2(vec2(lx * 5.3, c * 3.4) + 3.0);
-                                r3 += w * mix(0.5, noise2(vec2(lx * 15.0, c * 8.0) + 9.0), k3);
-                                r4 += w * mix(0.5, noise2(vec2(lx * 38.0, c * 19.0) + 5.0), k4);
+                            // (2026-12-25; the owner: "ugly vertical stripes, with a hard border at the edges" - four sizes of ropes were still
+                            //  ropes. Clumps and rags of water now, the curtain's own: falling_water.glsl)
+                            const float px = max(t_water, 0.05) * 2.0 * scene.viewport.w, tfall = sqrt(2.0 * (dfall + 0.15) / 9.81);
+                            const float broken = smoothstep(0.05, 0.8, dfall);
+                            FallWater fw = fall_water(side_k < 0.5 ? wt_st.lat : wt_st.fx + 57.0, tfall, wave_t, 9.81 * tfall, px);
+                            if (side_k > 0.02 && side_k < 0.98) {
+                                const FallWater f2 = fall_water(side_k < 0.5 ? wt_st.fx + 57.0 : wt_st.lat, tfall, wave_t, 9.81 * tfall, px);
+                                const float k2 = min(side_k, 1.0 - side_k);
+                                fw.body = mix(fw.body, f2.body, k2); fw.clump = mix(fw.clump, f2.clump, k2); fw.grain = mix(fw.grain, f2.grain, k2); fw.slope = mix(fw.slope, f2.slope, k2);
                             }
-                            float puff = noise2(vec2(wt_st.lat * 1.1, c * 6.0) + 47.0);      // (the water comes in surges)
-                            // (clumps of it hang together as they fall: heads of white a forearm across, each with its tail)
-                            float cl = noise2(vec2(wt_st.lat * 2.4 + 0.5 * puff, c * 3.1) + 83.0), clump = smoothstep(0.58, 0.82, cl);
-                            // HOW MUCH WATER GOES OVER HERE (the curtain's own rule, fx_ribbon.frag): tongues a metre or three wide that
-                            // stay where they are, and between them thin veils, torn to threads, the dark wet ledge behind them
-                            float flow = smoothstep(0.30, 0.62, 0.62 * noise2(vec2(wt_st.lat * 0.42, wt_st.seg - fract(wt_st.seg)) + 21.0)
-                                                              + 0.38 * noise2(vec2(wt_st.lat * 1.35, wt_st.seg - fract(wt_st.seg)) + 27.0) + 0.04 * sin(wave_t * 1.1 + wt_st.lat * 1.3));
-                            float rope = 0.34 * r1 + 0.30 * r2 + 0.21 * r3 + 0.15 * r4;
-                            float broken = smoothstep(0.05, 0.8, dfall), torn = smoothstep(0.34, 0.58, rope + 0.12 * broken - 0.05);
-                            wt_aer = max(wt_aer, wrope * mix(0.35, 0.95, broken));
-                            wt_sheet_core = mix(wt_sheet_core, (1.0 - torn) * 0.85, wrope);
+                            // HOW MUCH WATER GOES OVER HERE (the curtain's own rule): tongues that stay where they are, thin veils between them
+                            const float flow = mix(1.0, fall_flow(wt_st.lat, floor(wt_st.seg), wave_t), smoothstep(0.4, 1.0, wt_st.slope));
+                            const vec2  look = fall_look(fw, flow, max(tfall - 0.17, 0.0));
+                            // (at its sides it thins and comes apart over a metre and more: the wet ledge shows between its last clumps)
+                            const float edge = fall_edge(wc_wet_reach(wt_st) - wt_st.dist, max(tfall - 0.17, 0.0), fw.body, wt_st.lat, wave_t - tfall);
+                            wt_aer = max(wt_aer, wrope * mix(0.35, 0.95, broken) * edge);
+                            wt_sheet_core = mix(wt_sheet_core, (1.0 - look.x) * 0.7, wrope);
                             wt_rope = wrope;
-                            float thin = (1.0 - flow) * smoothstep(0.1, 1.4, dfall) * smoothstep(0.4, 1.0, wt_st.slope);
-                            wt_veil = thin * wrope;
-                            wt_rope_w = mix(mix(0.22, 0.88, broken), mix(0.70, 1.0, broken), torn) * (1.0 - 0.80 * thin * (1.0 - smoothstep(0.40, 0.66, rope + 0.35 * clump)));      // (how white: this alone, whatever the rules before and after lay over it)
-                            wt_rope_sh = mix(0.40, 1.10, smoothstep(0.30, 0.64, rope)) * mix(0.80, 1.10, puff) * (0.92 + 0.26 * clump);
-                            // (the froth's own grain, two or three centimetres, where a pixel is finer than that)
-                            float grain = noise2(vec2(wt_st.lat * 61.0 + wt_st.fx * 23.0, c * 41.0) + 63.0);
-                            wt_rope_sh *= mix(1.0, mix(0.70, 1.20, grain), 1.0 - smoothstep(0.006, 0.022, px));
+                            // (its parcels fall at g t and go down the face as they do. The surface stands still, and with that for its motion the image
+                            //  smoothing laid sixty pictures of falling water over each other: vertical streaks, whatever the pattern)
+                            wt_fall_step = wrope * 9.81 * tfall * scene.water_sun.w * vec3(rv.x / max(wt_st.slope, 0.15), -1.0, rv.y / max(wt_st.slope, 0.15));
+                            wt_veil = wrope * smoothstep(0.1, 1.0, dfall) * (1.0 - look.x * edge) * mix(1.0 - flow, 1.0, 1.0 - edge);
+                            wt_rope_w = mix(mix(0.22, 0.72, broken) * (1.0 - wt_veil), mix(0.70, 1.0, broken), look.x) * edge;      // (how white: this alone, whatever the rules before made of it)
+                            wt_rope_sh = 0.35 + 1.45 * look.y * look.y;      // (as bright as the curtain beside it: it stood there as a grey panel)
                             // (white water scatters the light in itself: it has little of the shine and shade of the smooth body under it -
                             //  with the whole of it the face was folded satin)
                             wnor = normalize(mix(wnor, normalize(vec3(0.75 * rv.x, 0.66, 0.75 * rv.y)), 0.82 * wrope));
-                            wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * (((r2 - 0.5) * 1.1 + (r3 - 0.5) * 0.8) * wrope));
+                            wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * (clamp(fw.slope.x * 0.45, -0.6, 0.6) * wrope));
                         }
                         float wland = wt_st.foot * smoothstep(1.0, 1.8, scene.stream_pts[max(int(wt_st.seg), wt_st.rng.x + 1) - 1].z - scene.stream_pts[max(int(wt_st.seg), wt_st.rng.x + 1)].z);
                         if (wland > 0.0) {
@@ -1352,17 +1347,43 @@
         // surface is a mirror of the depths (total internal reflection).
         // The waves (exaggerated: a small tilt moves the window edge a
         // lot) make the edge dance.
-        bool cam_under = ro.y < scene.water_params.y + scene.water_swell.x;      // (the surface at the eye: the swell's CPU twin)
+        // (2026-12-25: by the pixel's own place on the lens - underwater.glsl THE LENS)
+        bool cam_under = uw_lens_height(ro.y - scene.water_params.y - scene.water_swell.x, ro.xz, rd, uw_unpack_slope(scene.water_body.w), scene.water_params.w) < 0.0;
         vec3 under_col = vec3(0.0);
         if (cam_under) {
-            vec3 nd = normalize(vec3(-wnor.x * 2.5, -wnor.y, -wnor.z * 2.5));
+            // (near the eye the small ripples, 12 - 40 cm long: they fray the window's rim and break up the mirror)
+            vec2 rq = wpos.xz + scene.water_swell.yz * 0.15;
+            float rt = scene.water_params.w, rn = exp(-t_water * 0.10) * mix(0.5, 1.0, clamp(wt_W / 8.0, 0.0, 1.0));
+            vec2 rip = vec2(0.0);
+            for (int i = 0; i < 6; ++i) {
+                float a = 0.9 + 2.399963 * float(i), k = 15.0 * pow(1.36, float(i));
+                vec2  dv = vec2(cos(a), sin(a));
+                rip += dv * cos(dot(rq, dv) * k + 1.7 * sin(dot(rq, dv.yx) * 0.31 * k + float(i)) - sqrt(9.81 * k + 7.4e-5 * k * k * k) * rt + float(i) * 2.1) * (0.050 / (1.0 + 0.35 * float(i)));
+            }
+            vec2 usl = wnor.xz * 1.7 + rip * rn;
+            vec3 nd = normalize(vec3(-usl.x, -max(wnor.y, 0.2), -usl.y));
             vec3 rf = refract(rd, nd, 1.333);
-            float sun_up = clamp(sunDirW.y, 0.0, 1.0);
-            // The mirror shows the water column below: the same veil colour
-            // compose.frag fades everything into under water.
-            vec3 deep = vec3(0.07, 0.36, 0.44) *
-                        (scene.sun_color.rgb * scene.sun_color.a * 0.22 * clamp(sun_up * 1.4, 0.0, 1.0) +
-                         scene.sky_color.rgb * 0.30);
+            // The mirror shows the water below and, where it is near enough, the bed: the reflected ray down to the bed's
+            // level here, its sand and caustics through the water on the way, the water's own light (underwater.glsl).
+            vec3 usun = scene.sun_color.rgb * scene.sun_color.a;
+            vec3 rfl = reflect(rd, nd);
+            rfl.y = -max(abs(rfl.y), 0.04);
+            rfl = normalize(rfl);
+            float ud  = max(wpos.y - wt_bed_y, 0.05);
+            float us  = min(ud / -rfl.y, 200.0);
+            vec3  usg = uw_sigma(1.0);
+            vec3  deep = uw_veil(rfl, us, 0.0, sunDirW, usun, scene.sky_color.rgb, 1.0);
+            if (us < 40.0) {
+                vec2  bq = wpos.xz + rfl.xz * us;
+                // (the ripples spread the mirrored bed over metres a pixel: its fine pattern fades there, else it stands in rings)
+                float bfw = length(fwidth(bq)), bk = 1.0 - smoothstep(0.10, 0.45, bfw);
+                float bn = noise2(bq * 0.35) * 0.6 + mix(0.5, noise2(bq * 1.9), bk) * 0.4;
+                bn = mix(0.46, bn, 1.0 - smoothstep(0.5, 2.2, bfw));
+                float bc = mix(0.18, uw_lines((bq + uw_sun_dir(sunDirW).xz * ud) * 0.42, scene.water_params.w * 0.9 + 23.0, 4, 8.0), bk);
+                vec3  bed = mix(vec3(0.19, 0.19, 0.12), vec3(0.36, 0.32, 0.24), smoothstep(0.25, 0.70, bn));
+                deep += bed * (usun * clamp(sunDirW.y, 0.0, 1.0) * (0.7 + 1.6 * bc * exp(-ud * 0.14)) + scene.sky_color.rgb * 0.5)
+                      * exp(-usg * (us + 0.55 * ud));
+            }
             if (dot(rf, rf) < 1e-6) {
                 under_col = deep;
             } else {
@@ -3150,7 +3171,7 @@
             float fNL = max(dot(fn, sunDirW), 0.0);
             float fthick = clamp(max(white, wt_sw_F), 0.0, 1.0);
             vec3 froth = mix(vec3(0.70, 0.75, 0.78), vec3(0.92, 0.94, 0.96), fthick) *
-                         (scene.sun_color.rgb * scene.sun_color.a * (fNL * 0.85 + 0.10 * max(sunDirW.y, 0.0)) * (0.25 + 0.75 * water_lit) * 0.62 +
+                         (scene.sun_color.rgb * scene.sun_color.a * (fNL * 0.85 + 0.10 * max(sunDirW.y, 0.0)) * (0.25 + 0.75 * max(water_lit, 0.6 * wt_rope)) * 0.62 +
                           scene.sky_color.rgb * 0.45 * (0.65 + 0.35 * clamp(fn.y, 0.0, 1.0)));
             froth *= mix(vec3(1.0), vec3(0.69, 0.87, 0.9), wt_sheet_core);
             froth *= mix(1.0, wt_rope_sh, wt_rope);
@@ -3239,7 +3260,9 @@
             col_w = mix(col_w, scene.distance_fog_color.rgb, fa);
         }
 #ifndef VIBE_WATER
-        if (cam_under) col_w = under_col;      // seen from below (compose adds the water fog)
+        // seen from below (compose adds the water fog); foam and bubbles on it: a grey-white cloth the daylight comes through
+        if (cam_under) col_w = mix(under_col, (scene.sun_color.rgb * scene.sun_color.a * clamp(sunDirW.y, 0.0, 1.0) * 0.30 + scene.sky_color.rgb * 0.45) * vec3(0.80, 0.97, 0.95),
+                                   clamp(foam_cover, 0.0, 1.0) * 0.75);
         if (RMDBG(8388608)) col_w = vec3(wt_obs_foam, wt_dbg_white, wt_riv_B);      // (DEBUG water terms)
         // (VIBE_DEBUG_SOLVER=1: the shallow-water solver - r the surface over the authored top x 10 (red up,
         //  blue down), g its foam, and the speed's stripes every 0.5 m/s faintly)
@@ -3312,6 +3335,9 @@
         if (SW_ON(262144) && wt_seak > 0.01)
             // The reconstruction guide must see the same foam as the bed blend.
             wt_guide_alb = mix(wt_guide_alb, vec3(0.88), clamp(max(surf_cover, max(foam_cover, dbg_wcap) * wt_edge) * wt_seak, 0.0, 1.0));
+        // (2026-12-25: and the rivers' white water, the falls' clumps with their light and shade: without them the reconstruction
+        //  took them for light on a smooth rock and drew them out into streaks)
+        if (wt_dbg_white > 0.0) wt_guide_alb = mix(wt_guide_alb, vec3(0.88) * mix(1.0, min(wt_rope_sh, 1.1), wt_rope), clamp(wt_dbg_white, 0.0, 1.0));
         {
             vec3  gn = wt_guide_n / (abs(wt_guide_n.x) + abs(wt_guide_n.y) + abs(wt_guide_n.z));
             vec2  oe = gn.z >= 0.0 ? gn.xy : (1.0 - abs(gn.yx)) * vec2(gn.x >= 0.0 ? 1.0 : -1.0, gn.y >= 0.0 ? 1.0 : -1.0);
@@ -3413,7 +3439,7 @@
         // (resolution-independent) so the LR raymarch path doesn't
         // pick up a constant ~0.5 offset from scene.viewport being
         // full-res — that would kill TAA history every frame.
-        vec4 prev_clipW = pc.prev_mvp * vec4(wpos, 1.0);
+        vec4 prev_clipW = pc.prev_mvp * vec4(wpos - wt_fall_step, 1.0);
         if (clipW.w > 0.0 && prev_clipW.w > 0.0) {
             vec2 cur_uv  = clipW.xy      / clipW.w      * 0.5 + 0.5;
             vec2 prev_uv = prev_clipW.xy / prev_clipW.w * 0.5 + 0.5;

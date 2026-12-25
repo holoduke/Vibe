@@ -223,14 +223,19 @@ class Soup:
 
 
 # ---------------------------------------------------------------- the body, with the mouth cut into it
+# (what another species changes: tools/shark/make_megalodon.py sets these before it calls body())
+NA = (72, 32, 14)          # points round a ring, per level
+RINGS = ([(0.0, 0.012), (0.10, 0.016), (0.74, 0.0095), (1.14, 0.03), (1.6, 0.042), (3.3, 0.03), (LB, 0.03)],
+         [(0.0, 0.03), (0.12, 0.045), (0.70, 0.07), (1.2, 0.11), (3.2, 0.08), (LB, 0.08)],
+         [(0.0, 0.07), (0.15, 0.16), (0.9, 0.24), (3.0, 0.18), (LB, 0.18)])
+PALATE, FLOOR = (0.17, 0.035), (0.05, 0.012)      # how deep the mouth is pushed in, and over what distance from the lips
+SHAPE = None               # SHAPE(lod, z, v, th, p) -> p: the skin's own relief instead of the gill slits
+TEETH = None               # TEETH(S, lod, depth): its own teeth
+
+
 def rings(lod):
     """where the body's rings stand (z): close together on the head and across the gills"""
-    if lod == 0:
-        spec = [(0.0, 0.012), (0.10, 0.016), (0.74, 0.0095), (1.14, 0.03), (1.6, 0.042), (3.3, 0.03), (LB, 0.03)]
-    elif lod == 1:
-        spec = [(0.0, 0.03), (0.12, 0.045), (0.70, 0.07), (1.2, 0.11), (3.2, 0.08), (LB, 0.08)]
-    else:
-        spec = [(0.0, 0.07), (0.15, 0.16), (0.9, 0.24), (3.0, 0.18), (LB, 0.18)]
+    spec = RINGS[lod]
     zs = [0.0015, 0.004, 0.009] if lod == 0 else [0.006, 0.02] if lod == 1 else [0.03]
     while zs[-1] < LB:
         z = zs[-1]
@@ -264,7 +269,7 @@ def gill_dent(z, v):
 
 
 def body(S, lod):
-    na = (72, 32, 14)[lod]
+    na = NA[lod]
     zs = rings(lod)
     nz = len(zs)
     grid = [[0] * na for _ in range(nz)]
@@ -275,7 +280,9 @@ def body(S, lod):
             th = 2 * math.pi * j / na
             p = body_pt(t, th)
             v = body_v(t, p[1])
-            if lod == 0 and 0.75 < z < 1.2:
+            if SHAPE:
+                p = SHAPE(lod, z, v, th, p)
+            elif lod == 0 and 0.75 < z < 1.2:
                 dent = gill_dent(z, v)
                 if dent > 0:
                     ax = np.array([0.0, yc(t), z])
@@ -341,7 +348,7 @@ def body(S, lod):
         return min(D * (1.0 - math.exp(-d / rho)) * sstep(0.0, 0.12, zback - p[2]) ** 0.7, room), d
 
     # the palate (the head's side of the mouth) and the floor (the jaw's): the jaw's patch again, pushed in
-    for (D, rho, up, is_floor) in ((0.17, 0.035, 1.0, False), (0.05, 0.012, -1.0, True)):
+    for (D, rho, up, is_floor) in ((PALATE[0], PALATE[1], 1.0, False), (FLOOR[0], FLOOR[1], -1.0, True)):
         cp = {}
         for v in jawv:
             p = S.p[v].copy()
@@ -356,6 +363,9 @@ def body(S, lod):
         for (i, j) in jawq:
             S.quad(cp[grid[i][j]], cp[grid[i][(j + 1) % na]], cp[grid[i + 1][(j + 1) % na]], cp[grid[i + 1][j]])
 
+    if TEETH:
+        TEETH(S, lod, depth)
+        return
     # THE TEETH: two rows above and two below, along the U
     U = u_curve()
     seg = np.sqrt(np.sum(np.diff(U, axis=0) ** 2, axis=1))
@@ -430,7 +440,7 @@ def fin(S, lod, root, span, chord, length, le, ch, thick, dark, bone=None, flare
             sd = 1.0 if ang < math.pi else -1.0
             p = np.array(root) + span * length * h + chord * (l0 + c * cx) + nrm * sd * th * naca(cx)
             upper = (nrm * sd)[1] > 0 if abs(nrm[1]) > 0.3 else True
-            w = [(bone, 1.0)] if bone is not None else spine_w(p[2])
+            w = bone(hh, p) if callable(bone) else [(bone, 1.0)] if bone is not None else spine_w(p[2])
             row.append(S.vert(p, p[2] / LT, 2.0 + min(max(dark(hq, upper, cx), 0.0), 1.0), w, centre))
         ringv.append((row, centre))
     for i in range(ns - 1):
@@ -438,7 +448,7 @@ def fin(S, lod, root, span, chord, length, le, ch, thick, dark, bone=None, flare
             S.quad(ringv[i][0][j], ringv[i][0][(j + 1) % m], ringv[i + 1][0][(j + 1) % m], ringv[i + 1][0][j])
     row, centre = ringv[-1]
     tipp = centre + span * length * 0.012
-    w = [(bone, 1.0)] if bone is not None else spine_w(tipp[2])
+    w = bone(1.0, tipp) if callable(bone) else [(bone, 1.0)] if bone is not None else spine_w(tipp[2])
     tip = S.vert(tipp, tipp[2] / LT, 2.0 + min(max(dark(1.0, True, 0.5), 0.0), 1.0), w, centre - span * 0.05)
     for j in range(m):
         S.tri(tip, row[j], row[(j + 1) % m])
@@ -597,4 +607,5 @@ def main():
         print('[shark] blend not saved:', e)
 
 
-main()
+if __name__ == '__main__':
+    main()

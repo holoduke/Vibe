@@ -19,6 +19,7 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/voxel.h"
 #include "engine/vk_engine/state/car_damage.h"
+#include "engine/vk_engine/state/plant_gpu.h"      // (tick_under_water: the bubbles)
 #include "engine/audio.h"
 #include "engine/world_sound.h"
 #include "engine/cpu_prof.h"
@@ -55,6 +56,18 @@ float VulkanEngine::water_surface_y(float x, float z) const {
         if (A.on && A.dist < wc::wet_reach(A)) s += stream_relief(glm::vec2(x, z), A);
     }
     return std::max(rt_.water_level + water_level_off(x, z) + water_swell_height(x, z), s);
+}
+
+// The lean of the surface round the eye (m a metre along x and z), for the line where it cuts the lens
+// (shaders/underwater.glsl THE LENS: the hit pass and compose must find the same line, so both are given this number).
+float VulkanEngine::water_lens_slope(glm::vec3 eye) const {
+    glm::vec2 s(0.0f);
+    constexpr float e = 0.3f;
+    if (rt_.water_enabled && water_at(eye.x, eye.z) && std::abs(eye.y - water_surface_y(eye.x, eye.z)) < 2.0f)
+        s = glm::vec2(water_surface_y(eye.x + e, eye.z) - water_surface_y(eye.x - e, eye.z),
+                      water_surface_y(eye.x, eye.z + e) - water_surface_y(eye.x, eye.z - e)) / (2.0f * e);
+    s = glm::clamp(s, glm::vec2(-0.7f), glm::vec2(0.7f));
+    return std::floor(s.x * 2000.0f + 2048.5f) * 4096.0f + std::floor(s.y * 2000.0f + 2048.5f);
 }
 
 // Open water at (x, z): the water plane is above the ground there.
@@ -726,10 +739,35 @@ void VulkanEngine::spawn_water_splash(glm::vec3 pos, float scale) {
     }
 }
 
+// UNDER WATER (2026-12-25): the ears' sound, and the breath's bubbles - every few seconds a puff at the diver's mouth, three
+// at once as the head goes under. A puff is a place and the clock when it left; plant_gpu.cpp hands them to
+// tuft_place.comp, sea_life.glsl sl_bubble moves them (each bubble wobbles up and is gone at the surface).
+void VulkanEngine::tick_under_water(float dt) {
+    const glm::vec3 eye = current_frame_view_.eye_pos;
+    if (audio_) audio_->set_under_water(rt_.water_enabled && water_at(eye.x, eye.z) && eye.y < water_surface_live(eye.x, eye.z) - 0.02f);
+    if (!pg_) return;
+    static float next = 0.0f;
+    static bool was_under = false;
+    static int at = 0;
+    const glm::vec3 fwd = player_.forward();
+    const glm::vec3 mouth = player_.position + glm::vec3(0.0f, 0.62f, 0.0f) + glm::vec3(fwd.x, 0.0f, fwd.z) * 0.22f;
+    const bool under = player_swimming_ && !fly_mode_ && mouth.y < water_surface_y(mouth.x, mouth.z) - 0.05f;
+    auto puff = [&](glm::vec3 p) { pg_->puffs[size_t(at)] = glm::vec4(p, anim_time_); at = (at + 1) % int(std::size(pg_->puffs)); };
+    if (under && !was_under) {
+        for (int i = 0; i < 3; ++i) puff(mouth + glm::vec3(0.18f * float(i - 1), -0.15f * float(i), 0.12f * float((i & 1) * 2 - 1)));
+        next = 3.0f;
+    }
+    was_under = under;
+    next -= dt;
+    if (under && next <= 0.0f) { puff(mouth); next = 2.6f + 0.9f * std::sin(anim_time_ * 1.7f); }
+    for (glm::vec4& p : pg_->puffs) if (p.w >= 0.0f && (anim_time_ < p.w || anim_time_ - p.w > 24.0f)) p.w = -1.0f;
+}
+
 void VulkanEngine::tick_water_fx(float dt) {
     if (dt <= 0.0f) return;
     dt = std::min(dt, 0.05f);
     tick_river_sound(dt);
+    tick_under_water(dt);
     // VIBE_LOG_WATER=1: once a second, the CPU's water where the player stands, and the CPU's
     // answer to what the screen's centre shows - the nearest of the four taps the autofocus reads
     // (exposure.comp: +-0.02 of the picture round the centre), marched against the ground and the

@@ -23,13 +23,19 @@
 //                they bolt; out of health they roll belly-up and sink. A bolt in flight near one, or
 //                a blast (spawn_explosion -> sharks_noise), frightens them off.
 //   WHERE        the home world's open sea, streamed round the camera (shark::stream: five within
-//                ~290 m, made 110 - 190 m off, freed beyond); nothing at start-up but the three files.
+//                ~290 m, made 110 - 190 m off, freed beyond). Nothing at start-up: the model comes when the sea is near, the
+//                megalodon's when one comes, and both go again; inland the whole system sleeps (sharks_tick).
+//
+//   THE GIANT    the megalodon (kind 2): its own model (assets/shark/mega_lod*.qsk, tools/shark/make_megalodon.py) and skin
+//                (shark_skin.glsl mega_skin); how it comes and what it does: npc/shark.h; its wake, breach and sound:
+//                people/megalodon_fx.cpp. VIBE_TEST_MEGALODON=<n>: it comes at once - over water of 32 m and more -
+//                0 the whole visit, 1 it circles already, 2 it is about to sink under the camera, 3 it strikes.
 //
 // VIBE_NO_SHARKS=1: none. VIBE_LOG_SHARKS=1: every two seconds each one's kind, mood, place, depth,
 // speed and the step's cost. VIBE_TEST_SHARK="dist[,turn,phase,jaw,kind,up]": one HELD in front of the
 // camera - dist metres ahead, heading turned by `turn` rad from the view (1.571: broadside, swimming to
 // the right), the tail beat's phase held at `phase` rad (negative: it beats on the spot), jaw 0..1,
-// kind 0 great white / 1 reef shark, `up` metres above the eye (-100: at the surface, its fin out). VIBE_TEST_SHARK_PREY=1: the camera is
+// kind 0 great white / 1 reef shark / 2 megalodon, `up` metres above the eye (-100: at the surface, its fin out). VIBE_TEST_SHARK_PREY=1: the camera is
 // somebody in the water (also while flying). VIBE_TEST_SHARK_NEAR=<m>: they are made m .. 2 m metres
 // off instead of 110 .. 190. VIBE_TEST_SHARK_MOOD=surface: all of them swim with the fin out.
 #include "engine/vk_engine.h"
@@ -52,6 +58,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -68,21 +75,40 @@ struct Shown {                    // one shark as drawn this frame
     glm::mat4 model{1.0f}, prev_model{1.0f};
     int palette = -1, palette_prev = -1;
     int lod = 0;
+    int kind = 0;
     glm::vec3 tint{1.0f};
     uint64_t frame = 0;
     float wake_t = 0.0f;
 };
-struct Sharks {
-    bool tried = false, ok = false;
+// A model: the great white's (the reef shark is it too, slimmer) or the megalodon's, which has more bones.
+// It is on the card only while it is wanted (want_model): read and unpacked by a worker, a level a frame handed over, given back
+// after kKeepModel seconds without a use - the shark's while the sea is near, the megalodon's while one is there.
+struct Unpacked { std::vector<Vertex> rest, skin; std::vector<uint32_t> idx; };
+struct Parsed { bool ok = false; Unpacked lod[kLods]; std::vector<Bone> bones; std::vector<std::string> names; };
+constexpr float kKeepModel = 20.0f;
+struct Model {
+    const char* stem; const char* tool;
+    bool ok = false, bad = false;
+    float idle = 0.0f;
+    std::future<Parsed> reading;
+    Parsed parsed; int next = -1;      // (the level to hand over next; -1: none waits)
     Level lod[kLods];
     std::vector<Bone> bones;
     int n_spine = 0, jaw = -1, ujaw = -1, pec_l = -1, pec_r = -1;
+    int pec2_l = -1, pec2_r = -1, eye_l = -1, eye_r = -1, gill_l = -1, gill_r = -1, dors = -1, caud_u = -1, caud_l = -1;
+};
+struct Sharks {
+    Model white{ "shark", "make_shark.py" }, mega{ "mega", "make_megalodon.py" };
+    std::vector<std::pair<Mesh, uint64_t>> gone;      // given back, freed once no frame in flight draws them
+    bool  asleep = false;           // on land: no shark, no sea near anybody
+    float nap = 0.0f, fx_t = 0.0f;
+    const Model& of(int kind) const { return kind == sk::kGiant ? mega : white; }
     sk::World& world = srv_world().sharks;      // (the server module's world: the host's sharks are everybody's - a client is told them, src/server)
     std::vector<Shown> shown;       // kept from frame to frame (the pose of the frame before)
     std::vector<const Shown*> draw; // this frame's
     VkPipeline depth_pipeline = VK_NULL_HANDLE;
     bool depth_failed = false;
-    bool test_made = false;
+    bool test_made = false, test_mega = false;
     float test_phase = -1.0f;
     float log_t = 0.0f, ms_acc = 0.0f; int ms_n = 0;
     std::vector<glm::vec4> rows;
@@ -91,7 +117,7 @@ Sharks& SH() { static Sharks s; return s; }
 bool sharks_off() { static const bool off = std::getenv("VIBE_NO_SHARKS") != nullptr; return off; }
 
 const char* mood_name(sk::Mood m) {
-    static const char* n[] = { "cruise", "circle", "surface", "stalk", "orbit", "attack", "leave", "flee", "dying", "dead", "held" };
+    static const char* n[] = { "cruise", "circle", "surface", "stalk", "orbit", "attack", "leave", "flee", "dying", "dead", "held", "breach" };
     return n[int(m)];
 }
 
@@ -112,7 +138,8 @@ void put_rows(std::vector<glm::vec4>& rows, size_t bone, const glm::mat4& M) {
 }
 
 // The pose: every bone's matrix (model space, rest -> posed), three rows a bone.
-void pose(const Sharks& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
+void pose(const Model& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
+    const bool giant = s.kind == sk::kGiant;
     const size_t nb = S.bones.size();
     rows.assign(nb * 3, glm::vec4(0.0f));
     const int n = S.n_spine;
@@ -126,7 +153,7 @@ void pose(const Sharks& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
     const glm::mat4 I(1.0f);
     std::vector<glm::mat4> M(nb, I);
     // the snout lifts as the jaws open
-    const float lift = 0.22f * s.jaw * s.jaw;
+    const float lift = (giant ? 0.32f : 0.22f) * s.jaw * s.jaw;
     for (int k = 0; k < n; ++k) {
         const glm::vec3 h = S.bones[size_t(k)].head;
         glm::vec3 pivot_rest = h, pivot(joint[k].x, h.y, joint[k].y - sk::kOriginBack);
@@ -143,8 +170,8 @@ void pose(const Sharks& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
         if (bone < 0) return;
         M[size_t(bone)] = M[size_t(parent)] * glm::translate(I, at) * glm::rotate(I, angle, axis) * glm::translate(I, -at);
     };
-    if (S.jaw >= 0) about(S.jaw, 0, S.bones[size_t(S.jaw)].head, -0.62f * s.jaw, glm::vec3(1.0f, 0.0f, 0.0f));
-    if (S.ujaw >= 0) M[size_t(S.ujaw)] = M[0] * glm::translate(I, glm::vec3(0.0f, -0.052f, -0.018f) * glm::smoothstep(0.1f, 0.8f, s.jaw));
+    if (S.jaw >= 0) about(S.jaw, 0, S.bones[size_t(S.jaw)].head, (giant ? -0.86f : -0.62f) * s.jaw, glm::vec3(1.0f, 0.0f, 0.0f));
+    if (S.ujaw >= 0) M[size_t(S.ujaw)] = M[0] * glm::translate(I, (giant ? glm::vec3(0.0f, -0.072f, -0.030f) : glm::vec3(0.0f, -0.052f, -0.018f)) * glm::smoothstep(0.1f, 0.8f, s.jaw));
     // the pectoral fins: both tilt up for a climb and down for a dive, against each other in a turn,
     // and droop a little in a rush (they are the animal's planes)
     for (int side = 0; side < 2; ++side) {
@@ -159,10 +186,32 @@ void pose(const Sharks& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
         const int parent = glm::clamp(B.parent, 0, n - 1);
         M[size_t(b)] = M[size_t(parent)] * glm::translate(I, B.head) * glm::rotate(I, sgn * trim, span) * glm::rotate(I, -sgn * droop, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::translate(I, -B.head);
     }
+    if (giant) {
+        // WHAT TRAILS: the ends of the fins answer the water late. The tail's tip goes sideways as -cos(k z - phase) of the
+        // wave (npc/shark.h wave_side); its lobes' tips hang back against that, the back fin's by what its place moves
+        const glm::vec3 X(1.0f, 0.0f, 0.0f), Y(0.0f, 1.0f, 0.0f), Z(0.0f, 0.0f, 1.0f);
+        const float way = -std::cos(5.984f - s.phase) * (0.15f + 0.85f * s.beat), mid = -std::cos(3.0f - s.phase) * (0.10f + 0.5f * s.beat);
+        const auto parent = [&](int b) { return glm::clamp(S.bones[size_t(b)].parent, 0, int(nb) - 1); };
+        if (S.caud_u >= 0) about(S.caud_u, parent(S.caud_u), S.bones[size_t(S.caud_u)].head, 0.34f * way, Z);
+        if (S.caud_l >= 0) about(S.caud_l, parent(S.caud_l), S.bones[size_t(S.caud_l)].head, -0.30f * way, Z);
+        if (S.dors >= 0) about(S.dors, parent(S.dors), S.bones[size_t(S.dors)].head, 0.14f * mid + glm::clamp(s.yaw_rate * 0.25f, -0.14f, 0.14f), Z);
+        // the pectorals' outer halves bend up under its weight, and flap a little with the body's roll
+        const float bend = 0.10f + 0.05f * std::sin(s.phase - 1.1f) * (0.4f + s.beat) + 0.10f * glm::clamp(s.speed / 14.0f, 0.0f, 1.0f);
+        if (S.pec2_l >= 0) about(S.pec2_l, parent(S.pec2_l), S.bones[size_t(S.pec2_l)].head, -bend, Z);
+        if (S.pec2_r >= 0) about(S.pec2_r, parent(S.pec2_r), S.bones[size_t(S.pec2_r)].head, bend, Z);
+        // the eyes roll back as the jaws open for a bite: white
+        const float white = 1.75f * glm::smoothstep(0.45f, 0.85f, s.jaw);
+        if (S.eye_l >= 0) about(S.eye_l, 0, S.bones[size_t(S.eye_l)].head, -white, Z);
+        if (S.eye_r >= 0) about(S.eye_r, 0, S.bones[size_t(S.eye_r)].head, white, Z);
+        // the gill flaps: it breathes, slowly; wide open in the strike
+        const float breath = 0.004f + 0.012f * (0.5f + 0.5f * std::sin(s.phase * 1.0f)) + 0.028f * s.jaw * s.jaw;
+        if (S.gill_l >= 0) M[size_t(S.gill_l)] = M[size_t(parent(S.gill_l))] * glm::translate(I, -X * breath + Y * 0.0f);
+        if (S.gill_r >= 0) M[size_t(S.gill_r)] = M[size_t(parent(S.gill_r))] * glm::translate(I, X * breath);
+    }
     for (size_t b = 0; b < nb; ++b) put_rows(rows, b, M[b]);
 }
 
-bool load_level(const char* file, Level& out, std::vector<Bone>* bones, std::vector<std::string>* names, VkDevice dev, VmaAllocator alloc, VkQueue q, uint32_t qf) {
+bool read_level(const std::string& file, Unpacked& out, std::vector<Bone>* bones, std::vector<std::string>* names) {      // (on a worker)
     std::vector<uint8_t> bytes;
     if (!segpack::read_file_or_packed(file, bytes) || bytes.size() < 16) return false;
     size_t at = 0;
@@ -184,32 +233,90 @@ bool load_level(const char* file, Level& out, std::vector<Bone>* bones, std::vec
     std::vector<uint32_t> idx(ni);
     if (!rd(fv.data(), size_t(nv) * sizeof(FileVert)) || !rd(idx.data(), size_t(ni) * 4)) return false;
     for (uint32_t i : idx) if (i >= nv) return false;
-    std::vector<Vertex> stream(nv);
+    out.rest.resize(nv); out.skin.resize(nv);
     for (uint32_t i = 0; i < nv; ++i)
-        stream[i] = { glm::vec3(fv[i].p[0], fv[i].p[1], fv[i].p[2]), glm::vec3(fv[i].n[0], fv[i].n[1], fv[i].n[2]), glm::vec2(fv[i].uv[0], fv[i].uv[1]) };
-    out.rest = create_mesh_from_data(dev, alloc, q, qf, stream.data(), nv, idx.data(), ni);
+        out.rest[i] = { glm::vec3(fv[i].p[0], fv[i].p[1], fv[i].p[2]), glm::vec3(fv[i].n[0], fv[i].n[1], fv[i].n[2]), glm::vec2(fv[i].uv[0], fv[i].uv[1]) };
     for (uint32_t i = 0; i < nv; ++i) {
         float b[4], w[4];
         for (int k = 0; k < 4; ++k) { b[k] = float(std::min<uint8_t>(fv[i].b[k], uint8_t(nb - 1))); w[k] = fv[i].w[k] / 255.0f; }
-        stream[i] = { glm::vec3(b[0], b[1], b[2]), glm::vec3(b[3], w[0], w[1]), glm::vec2(w[2], w[3]) };
+        out.skin[i] = { glm::vec3(b[0], b[1], b[2]), glm::vec3(b[3], w[0], w[1]), glm::vec2(w[2], w[3]) };
     }
-    out.skin = create_mesh_from_data(dev, alloc, q, qf, stream.data(), nv, idx.data(), 3);
-    out.index_count = ni;
+    out.idx = std::move(idx);
     if (bones) *bones = std::move(bl);
     return true;
+}
+
+Parsed read_model(std::string stem) {
+    Parsed p;
+    for (int l = 0; l < kLods; ++l) {
+        const bool got = read_level("assets/shark/" + stem + "_lod" + char('0' + l) + ".qsk", p.lod[l], l ? nullptr : &p.bones, l ? nullptr : &p.names);
+        if (l == 0) { p.ok = got; if (!got) break; }
+        else if (!got) p.lod[l] = Unpacked{};
+    }
+    return p;
+}
+
+// Once a frame while the system is awake.
+void want_model(Sharks& S, Model& m, bool want, float dt, uint64_t frame, size_t max_bones, VkDevice dev, VmaAllocator alloc, VkQueue q, uint32_t qf) {
+    m.idle = want ? 0.0f : m.idle + dt;
+    if (m.reading.valid() && m.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        m.parsed = m.reading.get();
+        m.next = m.parsed.ok ? 0 : -1;
+        m.bad = !m.parsed.ok;
+        if (m.bad) log::warnf("[sharks] assets/shark/%s_lod0.qsk missing or bad (blender -b --python tools/shark/%s)", m.stem, m.tool);
+    }
+    if (m.next >= 0) {
+        Unpacked& u = m.parsed.lod[m.next];
+        Level& L = m.lod[m.next];
+        if (!u.idx.empty()) {
+            L.rest = create_mesh_from_data(dev, alloc, q, qf, u.rest.data(), uint32_t(u.rest.size()), u.idx.data(), uint32_t(u.idx.size()));
+            L.skin = create_mesh_from_data(dev, alloc, q, qf, u.skin.data(), uint32_t(u.skin.size()), u.idx.data(), 3);
+            L.index_count = uint32_t(u.idx.size());
+        }
+        if (++m.next < kLods) return;
+        m.next = -1;
+        m.bones = std::move(m.parsed.bones);
+        const std::pair<const char*, int*> part[] = { { "jaw", &m.jaw }, { "ujaw", &m.ujaw }, { "pecL", &m.pec_l }, { "pecR", &m.pec_r }, { "pecL2", &m.pec2_l }, { "pecR2", &m.pec2_r },
+            { "eyeL", &m.eye_l }, { "eyeR", &m.eye_r }, { "gillL", &m.gill_l }, { "gillR", &m.gill_r }, { "dors", &m.dors }, { "caudU", &m.caud_u }, { "caudL", &m.caud_l } };
+        for (size_t i = 0; i < m.parsed.names.size(); ++i) {
+            if (m.parsed.names[i].rfind("spine", 0) == 0) m.n_spine = int(i) + 1;
+            for (const auto& [n, at] : part) if (m.parsed.names[i] == n) *at = int(i);
+        }
+        m.ok = m.n_spine >= 2 && m.n_spine <= 32 && m.bones.size() <= max_bones;
+        m.bad = !m.ok;
+        m.parsed = Parsed{};
+        log::infof("[sharks] the model %s is there: %u / %u / %u triangles, %zu bones (%d of the spine)", m.stem, m.lod[0].index_count / 3, m.lod[1].index_count / 3, m.lod[2].index_count / 3, m.bones.size(), m.n_spine);
+        return;
+    }
+    if (want && !m.ok && !m.bad && !m.reading.valid()) m.reading = std::async(std::launch::async, read_model, std::string(m.stem));
+    if (m.ok && m.idle > kKeepModel) {
+        for (Level& l : m.lod) {
+            if (l.rest.vertex_buffer) S.gone.emplace_back(l.rest, frame);
+            if (l.skin.vertex_buffer) S.gone.emplace_back(l.skin, frame);
+            l = Level{};
+        }
+        m.ok = false;
+        log::infof("[sharks] the model %s is given back", m.stem);
+    }
 }
 }  // namespace
 
 void VulkanEngine::destroy_sharks() {
     Sharks& S = SH();
-    for (Level& l : S.lod) {
-        if (l.rest.vertex_buffer) destroy_mesh(allocator_, l.rest);
-        if (l.skin.vertex_buffer) destroy_mesh(allocator_, l.skin);
-        l = Level{};
+    for (auto& [mesh, f] : S.gone) destroy_mesh(allocator_, mesh);
+    S.gone.clear();
+    S.world.s.clear(); S.shown.clear();
+    for (Model* m : { &S.white, &S.mega }) {
+        if (m->reading.valid()) m->reading.wait();
+        m->reading = {}; m->parsed = Parsed{}; m->next = -1; m->ok = false;
+        for (Level& l : m->lod) {
+            if (l.rest.vertex_buffer) destroy_mesh(allocator_, l.rest);
+            if (l.skin.vertex_buffer) destroy_mesh(allocator_, l.skin);
+            l = Level{};
+        }
     }
     if (S.depth_pipeline) vkDestroyPipeline(device_, S.depth_pipeline, nullptr);
     S.depth_pipeline = VK_NULL_HANDLE;
-    S.ok = false;
     S.draw.clear();
 }
 
@@ -246,7 +353,7 @@ bool VulkanEngine::shark_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
     spawn_blood(hit, dir, was_alive && s.hp <= 0.0f);
     if (mp_) mp_->hitmark = 0.25f;
     sk::scare(S.world, hit, 40.0f);
-    log::infof("[sharks] %u (%s) shot at (%.1f, %.1f, %.1f): health %.0f%s", s.id, s.kind == 1 ? "reef" : "great white", hit.x, hit.y, hit.z, std::max(s.hp, 0.0f),
+    log::infof("[sharks] %u (%s) shot at (%.1f, %.1f, %.1f): health %.0f%s", s.id, sk::kind_name(s.kind), hit.x, hit.y, hit.z, std::max(s.hp, 0.0f),
                was_alive && s.hp <= 0.0f ? " - dead" : "");
     return true;
 }
@@ -267,27 +374,15 @@ void sharks_hit_told(uint32_t id, glm::vec3 from, float damage) {
 void VulkanEngine::sharks_tick(float dt) {
     Sharks& S = SH();
     S.draw.clear();
-    if (sharks_off() || !globe::current().home) return;
-    if (!S.tried) {
-        S.tried = true;
-        std::vector<std::string> names;
-        static const char* files[kLods] = { "assets/shark/shark_lod0.qsk", "assets/shark/shark_lod1.qsk", "assets/shark/shark_lod2.qsk" };
-        S.ok = load_level(files[0], S.lod[0], &S.bones, &names, device_, allocator_, graphics_queue_, graphics_queue_family_);
-        for (int l = 1; l < kLods && S.ok; ++l) load_level(files[l], S.lod[l], nullptr, nullptr, device_, allocator_, graphics_queue_, graphics_queue_family_);
-        if (S.ok) {
-            for (size_t i = 0; i < names.size(); ++i) {
-                if (names[i].rfind("spine", 0) == 0) S.n_spine = int(i) + 1;
-                else if (names[i] == "jaw") S.jaw = int(i);
-                else if (names[i] == "ujaw") S.ujaw = int(i);
-                else if (names[i] == "pecL") S.pec_l = int(i);
-                else if (names[i] == "pecR") S.pec_r = int(i);
-            }
-            S.ok = S.n_spine >= 2 && S.n_spine <= 32 && S.bones.size() <= kSkinBones;
-        }
-        if (!S.ok) log::warnf("[sharks] assets/shark/shark_lod0.qsk missing or bad (blender -b --python tools/shark/make_shark.py): no sharks");
-        else log::infof("[sharks] the model: %u / %u / %u triangles, %zu bones (%d of the spine)", S.lod[0].index_count / 3, S.lod[1].index_count / 3, S.lod[2].index_count / 3, S.bones.size(), S.n_spine);
+    if (sharks_off() || !globe::current().home) { if (S.fx_t > 0.0f) { S.fx_t -= dt; megalodon_fx(nullptr, dt); } return; }
+    for (size_t i = 0; i < S.gone.size();) {
+        if (S.gone[i].second + 8 > uint64_t(frame_number_)) { ++i; continue; }
+        destroy_mesh(allocator_, S.gone[i].first);
+        S.gone.erase(S.gone.begin() + long(i));
     }
-    if (!S.ok) return;
+    // ON LAND it sleeps: no shark, no model, no sea near anybody - a timer, and one look round every two seconds (sk::sea_near)
+    static const bool t_any = std::getenv("VIBE_TEST_SHARK") || std::getenv("VIBE_TEST_MEGALODON");
+    if (S.asleep && S.world.s.empty() && !t_any && (S.nap -= dt) > 0.0f) return;
     const auto t0 = std::chrono::steady_clock::now();
     static const bool lg = std::getenv("VIBE_LOG_SHARKS") != nullptr;
     static const bool t_prey = std::getenv("VIBE_TEST_SHARK_PREY") != nullptr;
@@ -316,7 +411,7 @@ void VulkanEngine::sharks_tick(float dt) {
         s.mood = sk::Mood::Held;
         if (v[5] <= -100.0f) {                      // (`up` -100: at the depth where the dorsal fin stands out of the water)
             const float top = sea.top(sea.user, s.pos.x, s.pos.z);
-            if (top > -1e8f) s.pos.y = top - (sk::kFinTop - 0.35f) * sk::scale_of(s);
+            if (top > -1e8f) s.pos.y = top - (sk::kind(s.kind).fin_top - 0.35f) * sk::scale_of(s);
         }
         s.top = sea.top(sea.user, s.pos.x, s.pos.z);
         s.jaw = glm::clamp(v[3], 0.0f, 1.0f);
@@ -354,7 +449,39 @@ void VulkanEngine::sharks_tick(float dt) {
         }
     sk::StreamRule rule;
     if (t_near > 0.0f) { rule.r_in = t_near; rule.r_out = t_near * 2.0f; }
-    if (!shown) sk::stream(S.world, sea, eyes.data(), int(eyes.size()), dt, rule);
+    rule.giant = !S.mega.bad;
+    static const char* t_mega = std::getenv("VIBE_TEST_MEGALODON");
+    if (t_mega && !S.mega.bad && !shown && !S.test_mega && frame_number_ > 30 && sk::send_giant(S.world, sea, eye, rule)) {
+        S.test_mega = true;
+        sk::Shark& g = S.world.s.back();
+        const int act = std::atoi(t_mega);
+        if (act > 0) {      // (begun later in the visit: 34 m off, at his depth)
+            const glm::vec2 h = sk::fwd2(player_.yaw + 0.5f);
+            g.pos = glm::vec3(eye.x + h.x * 34.0f, act >= 3 ? g.top - 34.0f : std::min(eye.y, g.top - 6.0f), eye.z + h.y * 34.0f);
+            g.yaw = player_.yaw + 1.6f;
+            g.act = sk::Act(std::min(act, 3));
+            sk::set_mood(g, act == 1 ? sk::Mood::Circle : act == 2 ? sk::Mood::Stalk : sk::Mood::Attack, act == 1 ? 45.0f : act == 2 ? 8.0f : 10.0f);
+            g.goal = glm::vec2(eye.x, eye.z) + sk::fwd2(player_.yaw) * 34.0f;
+        }
+        log::infof("[sharks] test: the megalodon comes from (%.0f, %.0f, %.0f), act %d", g.pos.x, g.pos.y, g.pos.z, act);
+    }
+    if (shown) for (sk::Shark& s : S.world.s) { s.top = sea.top(sea.user, s.pos.x, s.pos.z); s.bed = sea.bed(sea.user, s.pos.x, s.pos.z); }      // (not told: every machine knows the sea)
+    if (!shown) sk::stream(S.world, sea, eyes.data(), int(eyes.size()), S.asleep ? sk::kLandLook : dt, rule);
+    {
+        bool little = false, giant = false;
+        for (const sk::Shark& s : S.world.s) (s.kind == sk::kGiant ? giant : little) = true;
+        const bool sea_by = shown ? !S.world.s.empty() : S.world.near_sea;
+        const uint64_t fr = uint64_t(frame_number_);
+        want_model(S, S.white, little || sea_by, dt, fr, kSkinBones, device_, allocator_, graphics_queue_, graphics_queue_family_);
+        want_model(S, S.mega, giant, dt, fr, kSkinBones, device_, allocator_, graphics_queue_, graphics_queue_family_);
+        S.fx_t = giant ? 6.0f : S.fx_t - dt;
+        const auto quiet = [](const Model& m) { return !m.ok && m.next < 0 && !m.reading.valid(); };
+        const bool was = S.asleep;
+        S.asleep = !sea_by && S.world.s.empty() && quiet(S.white) && quiet(S.mega) && S.fx_t <= 0.0f;
+        if (S.asleep) { S.nap = sk::kLandLook; S.shown.clear(); }
+        if (lg && was != S.asleep) log::infof("[sharks] %s", S.asleep ? "asleep: no sea near" : "awake: the sea is near");
+        if (S.asleep) return;
+    }
     if (t_surface) for (sk::Shark& s : S.world.s) if (s.mood == sk::Mood::Cruise || s.mood == sk::Mood::Circle) { s.mood = sk::Mood::Surface; }
     sk::Events ev;
     if (!shown) sk::step(S.world, sea, preys.data(), int(preys.size()), dt, ev);
@@ -403,21 +530,22 @@ void VulkanEngine::sharks_tick(float dt) {
     now.reserve(S.world.s.size());
     for (const sk::Shark& s : S.world.s) {
         const float d = glm::distance(s.pos, eye);
-        if (d > 520.0f) continue;
+        const Model& m = S.of(s.kind);
+        if (d > 520.0f || !m.ok) continue;
         Shown sh;
-        sh.id = s.id;
+        sh.id = s.id; sh.kind = s.kind;
         sh.model = sh.prev_model = model_of(s);
         sh.frame = uint64_t(frame_number_);
         for (const Shown& o : S.shown) if (o.id == s.id) { if (o.frame + 1 == sh.frame) { sh.prev_model = o.model; sh.palette_prev = o.palette; } sh.wake_t = o.wake_t; }
         const float sc = sk::scale_of(s);
         sh.lod = d < 26.0f * sc ? 0 : d < 85.0f * sc ? 1 : 2;
-        while (sh.lod > 0 && !S.lod[sh.lod].index_count) --sh.lod;
+        while (sh.lod > 0 && !m.lod[sh.lod].index_count) --sh.lod;
         sh.tint = s.kind == 1 ? glm::vec3(1.12f, 1.02f, 0.86f) : glm::vec3(1.0f);
-        pose(S, s, S.rows);
+        pose(m, s, S.rows);
         sh.palette = body_push_rows(S.rows);
         // the fin through the surface: a ripple now and then where it cuts
         const float fin_y = s.pos.y + sk::kFinTop * sc * std::cos(s.roll);
-        if (sk::alive(s) && fin_y > s.top + 0.03f) {
+        if (sk::alive(s) && s.kind != sk::kGiant && fin_y > s.top + 0.03f) {      // (the giant's: megalodon_fx.cpp)
             sh.wake_t -= dt * (0.5f + s.speed);
             if (sh.wake_t <= 0.0f) {
                 sh.wake_t = 1.1f;
@@ -427,6 +555,9 @@ void VulkanEngine::sharks_tick(float dt) {
         }
         if (sh.palette >= 0) now.push_back(sh);
     }
+    const sk::Shark* giant = nullptr;
+    for (const sk::Shark& s : S.world.s) if (s.kind == sk::kGiant) giant = &s;
+    if (S.fx_t > 0.0f) megalodon_fx(giant, dt);
     S.shown = std::move(now);
     for (const Shown& sh : S.shown) S.draw.push_back(&sh);
 
@@ -438,7 +569,7 @@ void VulkanEngine::sharks_tick(float dt) {
         log::infof("[sharks] %zu in the sea, %zu posed; the step and the poses %.3f ms a frame (mean of %d)", S.world.s.size(), S.shown.size(), S.ms_acc / float(std::max(S.ms_n, 1)), S.ms_n);
         S.ms_acc = 0.0f; S.ms_n = 0;
         for (const sk::Shark& s : S.world.s)
-            log::infof("[sharks]   %u %s %s at (%.1f, %.1f, %.1f): %.1f m under the surface, %.1f m of water, %.1f m/s, beat %.2f, %.0f m off, health %.0f", s.id, s.kind == 1 ? "reef" : "great white",
+            log::infof("[sharks]   %u %s %s at (%.1f, %.1f, %.1f): %.1f m under the surface, %.1f m of water, %.1f m/s, beat %.2f, %.0f m off, health %.0f", s.id, sk::kind_name(s.kind),
                        mood_name(s.mood), s.pos.x, s.pos.y, s.pos.z, s.top - s.pos.y, s.top - s.bed, s.speed, s.beat, glm::distance(s.pos, eye), s.hp);
     }
 }
@@ -446,7 +577,7 @@ void VulkanEngine::sharks_tick(float dt) {
 namespace {
 void draw_all(VkCommandBuffer cmd, VkPipelineLayout layout, VkShaderStageFlags stages, const Sharks& S, const glm::mat4& vp, const glm::mat4& prev_vp, bool prev_ok) {
     for (const Shown* sh : S.draw) {
-        const Level& L = S.lod[sh->lod];
+        const Level& L = S.of(sh->kind).lod[sh->lod];
         if (!L.index_count) continue;
         const VkBuffer streams[2] = { L.rest.vertex_buffer, L.skin.vertex_buffer };
         const VkDeviceSize offs[2] = { 0, 0 };
@@ -459,7 +590,8 @@ void draw_all(VkCommandBuffer cmd, VkPipelineLayout layout, VkShaderStageFlags s
         pc.color = glm::vec4(sh->tint, 1.0f);
         pc.emissive = glm::vec4(0.0f);
         // (no texture; normal index -17: the shark's skin, shaders/shark_skin.glsl; w -1: nothing pasted on from the ground)
-        pc.tex_params = glm::vec4(-1.0f, -17.0f, 1.0f, -1.0f);
+        // (z 2: the megalodon's)
+        pc.tex_params = glm::vec4(-1.0f, -17.0f, sh->kind == sk::kGiant ? 2.0f : 1.0f, -1.0f);
         // (.y: its first row in the bone palette; .z: 1 + last frame's - cube_skin.vert)
         pc.grass_params = glm::vec4(0.0f, float(sh->palette), sh->palette_prev >= 0 ? float(sh->palette_prev + 1) : 0.0f, 0.0f);
         vkCmdPushConstants(cmd, layout, stages, 0, sizeof(PushConstants), &pc);

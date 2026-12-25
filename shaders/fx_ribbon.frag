@@ -27,6 +27,7 @@ layout(push_constant) uniform PC {
 layout(set = 0, binding = 29) uniform sampler2D u_scene_depth;
 // Light and fog from the froxel fog volume (post_fx.cpp; the setting particle_fog_light).
 #include "fx_fog.glsl"
+#include "falling_water.glsl"
 
 float h3(vec3 p) {
     p = fract(p * 0.3183099 + 0.1);
@@ -234,11 +235,10 @@ void main() {
     } else if (kind == 14) {
         // A WATERFALL'S SHEET (water_spray.cpp water_fall_curtains, 2026-11-29 rebuilt): the falling water itself,
         // thrown off its lip at v0 = 2 m/s. vTint = (seconds since the lip - 0 on the roll-over, metres across,
-        // 3 + 0.9 x the flow's angle / 2 pi), uv = (0..1 across, -0.3 .. 0 the roll-over on the water, 0..1 down).
+        // 3 + 0.9 x the flow's angle / 2 pi), uv = (metres to the nearer side, -0.3 .. 0 the roll-over on the water, 0..1 down).
         //  - the normal from the throw's curve: along it (v0 dir, -g t), across it the flow's side - smooth over
         //    the triangles, turned to the eye (the sheet is seen from both sides);
-        //  - the pattern in the time since the lip (c = now - t: one parcel keeps its c as it falls, so the
-        //    strands run down at the water's own speed and draw out as it speeds up), ropes across;
+        //  - the pattern in the time since the lip (falling_water.glsl);
         //  - glassy green water for the first ~0.15 s over the lip, torn to white froth below; solid, ragged at
         //    its sides, rolling in over the water above the lip, sinking softly into the pool.
         bool  small = vTint.z >= 4.0;                    // (a step under 1.2 m: wc::sheet, tint.z = 4 + ..)
@@ -249,33 +249,22 @@ void main() {
         vec3  T = normalize(D * v0 + vec3(0.0, -9.81 * t, 0.0));
         vec3  N = normalize(cross(S, T));
         vec3  V = normalize(scene.camera_pos.xyz - vWorld);
-        float c = time - tt;
-        float s1 = vnoise(vec3(lat * 3.6, c * 2.2, 0.0)), s2 = vnoise(vec3(lat * 10.0, c * 5.5, 3.0)), s3 = vnoise(vec3(lat * 26.0, c * 13.0, 7.0));
-        float s4 = vnoise(vec3(lat * 64.0, c * 30.0, 11.0));      // (fine streaks: the sheet is never smooth)
-        float st = s1 * 0.45 + s2 * 0.29 + s3 * 0.16 + s4 * 0.10;
-        N = normalize(N + S * ((s2 - 0.5) * 0.5) + T * ((s3 - 0.5) * 0.25));
+        float px = distance(scene.camera_pos.xyz, vWorld) * 2.0 * scene.viewport.w;
+        // THE PATTERN (2026-12-25): falling_water.glsl, the chutes' too - clumps and rags of water, no threads.
+        FallWater fw = fall_water(lat, tt, time, v0 + 9.81 * t, px);
+        float flow = fall_flow(lat, ang * 3.0, time);
+        vec2  look = fall_look(fw, flow, small ? 2.0 * t : t);
+        N = normalize(N - S * clamp(fw.slope.x * 0.35, -0.6, 0.6) + T * clamp(fw.slope.y * 0.10, -0.5, 0.5));
         if (dot(N, V) < 0.0) N = -N;
-        // HOW MUCH WATER GOES OVER HERE (2026-12-22): a ledge is never level. The water gathers in tongues, a metre or two wide,
-        // that stay where they are - thick and slow to break - with thin veils between them, torn to threads as they fall
-        // that let the dark ledge behind them through. It was one curtain, the same from bank to bank.
-        float flow = smoothstep(0.28, 0.68, vnoise(vec3(lat * 0.75, ang * 3.0, 21.0)) * 0.7 + vnoise(vec3(lat * 2.3, ang * 3.0, 27.0)) * 0.3
-                                          + 0.05 * sin(time * 1.3 + lat * 1.7));
-        float air = smoothstep(small ? 0.06 : 0.0, small ? 0.34 : mix(0.12, 0.30, flow), t + (st - 0.5) * 0.10);           // (torn to air: 0 on the lip, 1 a seventh of a second down)
-        // (white ropes with darker, glassier water between them - torn wider apart the further it falls)
-        float rope = smoothstep(0.38 - 0.08 * air, 0.62, st);
-        float white = air * mix(0.35, 1.0, rope);
-        float x = min(vUv.x, 1.0 - vUv.x);
-        float a = smoothstep(0.0, 0.05, x + (st - 0.5) * 0.05);               // (ragged sides)
+        // (torn to air: 0 on the lip, 1 a seventh of a second down - the clumps first, a tongue later than a veil)
+        float air = smoothstep(small ? 0.06 : 0.0, small ? 0.34 : mix(0.14, 0.30, flow), t + (fw.body - 0.45) * 0.16);
+        float white = air * mix(0.45, 1.0, look.x);
+        // (solid on the bend - the clear water there showed what lies under it - and rags of water with air between below)
+        float a = mix(1.0, look.x, smoothstep(0.02, 0.20, t));
+        a *= fall_edge(vUv.x, t, fw.body, lat, time - tt);      // (vUv.x: metres to the sheet's nearer side)
         // (rolling in over the water - v = -0.1 per metre before the lip: fading in from 3 m, slowly at first, solid from
-        //  0.6 m before it, the streaks ahead of the rest; solid before the lip - the clear water there showed what lies under the bend)
-        { float fi = smoothstep(-0.3, -0.06, vUv.y + (st - 0.5) * 0.08); a *= fi * fi; }
-        // (its sides fray: threads part from it, more and more on the way down - no ruled edge against the rock. 2026-12-24)
-        a *= smoothstep(0.0, 0.06, x - 0.07 * air * vnoise(vec3(lat * 5.0, c * 2.4, 33.0)) + (s2 - 0.5) * 0.06);
-        // (and the sheet comes apart below: rags of water with air between, what is behind shows)
-        a *= 1.0 - 0.60 * smoothstep(0.35, 1.0, t) * smoothstep(0.50, 0.34, st);
-        a *= mix(0.9, 1.0, air);
-        // (the veils between the tongues open into threads on the way down)
-        a *= mix(1.0, smoothstep(0.30, 0.56, st), (1.0 - flow) * smoothstep(0.04, 0.35, t) * 0.75);
+        //  0.6 m before it, the clumps ahead of the rest)
+        { float fi = smoothstep(-0.3, -0.06, vUv.y + (fw.body - 0.45) * 0.10); a *= fi * fi; }
         {
             float zs = dz_std(texelFetch(u_scene_depth, ivec2(gl_FragCoord.xy), 0).r);
             float d_scene = 0.05 / max(1.0 - zs, 1e-7), d_here = 0.05 / max(1.0 - dz_std(gl_FragCoord.z), 1e-7);
@@ -298,14 +287,10 @@ void main() {
         //  only a little sky in it: no angle makes it a mirror.)
         vec3  glass = vec3(0.16, 0.27, 0.25) * (sun * (max(NL, 0.0) * 0.85 + 0.12) * 0.62 + scene.sky_color.rgb * 0.45 + flocal * 0.3)
                     + min(F, 0.25) * scene.sky_color.rgb * 0.3;
-        // (the glassy water on the bend streams too: its ropes lighter, thin white lines along them - as the falling part)
-        glass *= 0.75 + 0.55 * smoothstep(0.3, 0.7, st);
-        glass += froth * 0.35 * smoothstep(0.62, 0.8, st);
-        vec3  lit = mix(glass, froth, clamp(white + 0.15 * smoothstep(0.55, 0.8, st), 0.0, 1.0));
-        lit *= 0.82 + 0.3 * s4;      // (the fine streaks in its light)
-        // (2026-12-24: every rope lit on its crest, dark in the furrow beside it, the tongues standing out from the veils and
-        //  the water coming down in surges: it was one even white, a bed sheet)
-        lit *= mix(1.0, mix(0.46, 1.08, smoothstep(0.30, 0.64, st)) * mix(0.78, 1.04, flow) * mix(0.84, 1.10, vnoise(vec3(lat * 1.3, c * 6.0, 41.0))), air);
+        // (the glassy water on the bend streams too: lighter where it is thick, a little froth in it already)
+        glass *= 0.75 + 0.55 * smoothstep(0.25, 0.65, fw.body);
+        glass += froth * 0.30 * smoothstep(0.52, 0.80, fw.body);
+        vec3  lit = mix(glass, froth * mix(1.0, look.y * 1.12, air), clamp(white, 0.0, 1.0));
         a = clamp(a * inten, 0.0, 1.0);
         outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);
         // (debug view VIBE_RM_SKIP=268435456: the sheet solid, red on the bend, green to blue down the fall)

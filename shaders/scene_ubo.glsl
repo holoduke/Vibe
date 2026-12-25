@@ -214,7 +214,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   stream_box[128];
     vec4   stream_pts[1024];
     // The player's body (not the camera: third person, a car): xyz = its middle (feet 0.9 m lower) -
-    // what the water lilies part round (scatter.vert). w unused.
+    // what the water lilies part round (scatter.vert). w = the lean of the water at the eye (underwater.glsl uw_unpack_slope).
     vec4   water_body;
     // The water's simulation (vk_engine/water_sim.cpp; shaders/water_waves.glsl):
     // water_fft: x 1 = the wind sea's four FFT cascades are on (VIBE_NO_FFT), y 1 = they also move
@@ -230,7 +230,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   water_flags;
     // water_sun: x how much of the sun's DISC shows through the cloud deck (1 clear, ~0 under a closed
     //   overcast): the glint and the caustics are images of the disc, not diffuse light. z: the open
-    //   sea's wind (m/s; environment.cpp sea_wind - the local wind with a sea breeze as its floor).
+    //   sea's wind (m/s; environment.cpp sea_wind - the local wind with a sea breeze as its floor). w: the animation clock's step (s).
     vec4   water_sun;
     // The local shallow-water solver (vk_engine/water_solver.cpp; shaders/water_solver.glsl):
     // water_sw: xy its window's corner (world x z), z its size (m), w 1 = on, 2 = active boat wake (VIBE_NO_SOLVER);

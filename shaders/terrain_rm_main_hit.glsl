@@ -476,6 +476,30 @@
         // (the swash's sheet over the sand was found above, along the ray: kept as it is)
         if (wt_swash_hit) { wt_grid_done = true; wt_su = false; wt_shore_d = wt_swash_d; }
         bool displaced = wt_sw_k > 1e-4 || wt_fft_k > 1e-4 || wt_su || wake_k > 0.0;
+        // THE WAVES SEEN FROM BELOW (2026-12-25: from under water the surface was a flat sheet, only its shading moved).
+        // The same height along the ray, the other way round: from the eye up to where the ray leaves the water.
+        if (!wt_grid_done && displaced && wt_lens_under) {
+            wt_grid_done = true;
+            float hi = 0.70 * 32.5 * wt_sw_k + wt_fft_k * scene.water_fft.z + (wt_su ? 1.9 * su_h0(wt_su_W) + 0.2 : 0.0);
+            float tb = min((water_y + hi + 0.02 - ro.y) / max(rd.y, 1e-3), t_water * 3.0 + 60.0);
+            float t0 = 0.0, f0 = ro.y - water_y - WT_SEA_H(0.0), t1 = -1.0, f1 = 0.0;
+            if (f0 > -0.01) f0 = -0.01;      // (the pixel's place on the lens is under the surface: so is the start)
+            for (int i = 1; i <= 7; ++i) {
+                float u = float(i) / 7.0, ti = tb * u * (0.35 + 0.65 * u);
+                float fi = ro.y + rd.y * ti - water_y - WT_SEA_H(ti);
+                if (fi >= 0.0) { t1 = ti; f1 = fi; break; }
+                t0 = ti; f0 = fi;
+            }
+            if (t1 > 0.0) {
+                for (int i = 0; i < 4; ++i) {
+                    float tm = clamp(t0 - f0 * (t1 - t0) / max(f1 - f0, 1e-6), t0 + 0.04 * (t1 - t0), t1 - 0.04 * (t1 - t0));
+                    float fm = ro.y + rd.y * tm - water_y - WT_SEA_H(tm);
+                    if (fm >= 0.0) { t1 = tm; f1 = fm; } else { t0 = tm; f0 = fm; }
+                }
+                t_water = t0 - f0 * (t1 - t0) / max(f1 - f0, 1e-6);
+                if (t > 0.0 && t_water > t) t_water = -1.0;
+            }
+        }
         if (!wt_grid_done && scene.water_grid.x > 0.5 && displaced && ro.y > water_y + scene.water_swell.x && rd.y < 0.05) {
             float tg = wg_hit(ro, rd);
             // (2026-12-01, the owner's "spiky patterns close by": the grid's 8 px triangles ARE the surface
@@ -537,6 +561,13 @@
         if (wt_sw_k > 1e-4 && t_water > 0.0) wt_sw_g = wt_sw_k * wt_swell((ro + rd * t_water).xz, tw_t).yz;
     }
 #endif /* ! VIBE_LITE */
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
+    // (a crossing between the eye and the pixel's own place on the lens is behind the glass)
+    if (wt_lens_near && t_water > 0.0 && t_water < kUwLens && wt_lens_under != (ro.y < scene.water_params.y + scene.water_swell.x)) {
+        t_water = -1.0;
+        if (t < 0.0) RM_NO_SURFACE;
+    }
+#endif
     // Both the depth grid and the ray search now have their final hit.
     // Leave the opaque boat visible. In the split pass also clear its record.
     if (t_water>0.0 && speedboat_dry(ro+rd*t_water,t_water)) RM_NO_SURFACE;

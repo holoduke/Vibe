@@ -41,6 +41,9 @@
 #include "engine/loader.h"
 #include "engine/traction.h"
 #include "engine/mesh_lod.h"
+#include "engine/packed_mesh.h"
+#include "engine/vehicle_stream_rule.h"
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/cpu_prof.h"
 #include "engine/jobs.h"
 #include "engine/vk_engine/hud_mode.h"
@@ -540,15 +543,119 @@ void VulkanEngine::prepare_vehicle_meshes() {
     }
 }
 
-// Traffic-only models can stay on the CPU until they are needed. Keep
-// transforms, collision shapes, materials and network slots valid from
-// registration. Only jeep_owned_ ever owns the resulting GPU resources.
+// THE CAR KINDS' GEOMETRY STREAMS (2026-12-25; before, the traffic-only kinds waited for their first car and then all
+// 36 kinds stayed on the card). Every shared part - a kind's body, doors, wheel, the metal behind its pieces - has a slot:
+//  - in RAM it waits packed (`kept`, the same copy the damage model bends from: state/car_damage.h);
+//  - (the distances and times: engine/vehicle_stream_rule.h)
+//  - it goes to the card when a car of the kind comes near the eye (unpacked on a worker, uploaded
+//    within the frame's budget), or at once when a car that needs it is suddenly there (a travel, a taken car, a blow);
+//  - in its FAR VERSION while every car of the kind is far off (mesh_lod.h far_version: a tenth of the memory); the whole
+//    one is made beside it as one comes nearer and takes over when the card has it - no frame without the car;
+//  - it is given back when no car showed it for a while and none of the kind is near.
+// Every record that draws it (jeep_draw_, a damaged car's `orig`) names the slot and the loading it took its buffers
+// from (`vehicle_gen`): a record of an earlier loading is brought up to date by resolve_vehicle_part before it is drawn.
+// Transforms, collision shapes, materials and network slots do not depend on any of this. Only jeep_owned_ owns the buffers.
 struct VulkanEngine::VehicleUpload {
-    game::LevelMesh source;
-    std::future<MeshLods> lods;
-    size_t owner = 0;
-    int kind = -1;
+    game::LevelMesh look;                        // material and flags: no vertices, no indices
+    std::vector<game::LevelVertex> verts;        // as read, until `kept` is written and the card has it
+    std::vector<uint32_t> idx;
+    std::shared_ptr<PackedMesh> kept = std::make_shared<PackedMesh>();
+    std::shared_future<void> packing;            // `kept` is written, `verts` read, until this is done
+    std::shared_future<MeshLods> lods;           // (start-up: made beforehand)
+    struct Ready {                               // what an upload takes
+        std::vector<game::LevelVertex> verts; std::vector<uint32_t> idx; MeshLods lods;
+        uint32_t whole_idx = 0;                  // (a far version: the whole mesh's index count)
+        bool there = false, whole = true;
+    } ready;
+    CastleMeshGpu next;                          // the other version, on its way to the card
+    bool     coming = false, coming_whole = false;
+    size_t   owner = 0;
+    int      kind = -1;                          // -1: the metal behind a piece, asked for only when it shows
+    uint32_t gen = 0;                            // the loading now on the card, 0: none
+    bool     whole = false;                      // ... and which version it is
+    std::atomic<bool> no_far{false};             // (it has no far version worth having)
+    double   used = 0.0;                         // when a car last showed it (s)
+    bool packed() const { return packing.valid() && packing.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
+    bool raw() const { return !idx.empty(); }
+    void drop_raw() { std::vector<game::LevelVertex>().swap(verts); std::vector<uint32_t>().swap(idx); lods = {}; }
+    bool has_lods() const {                      // (make_mesh_part's own rule)
+        static const bool off = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
+        return !off && !look.sway && look.tex_albedo != -3 && look.tex_albedo != -7 && !look.full_emissive;
+    }
+    // The vertices, indices and levels of one version. Any thread, while nobody drops the raw ones.
+    Ready make(bool want_whole) {
+        Ready r;
+        if (raw()) { r.verts = verts; r.idx = idx; } else kept->unpack(r.verts, r.idx);
+        r.there = true;
+        if (!has_lods()) { no_far = true; return r; }
+        r.lods = lods.valid() ? lods.get() : MeshLods{};
+        if (!r.lods.levels) r.lods = build_mesh_lods_cached(reinterpret_cast<const Vertex*>(r.verts.data()), r.verts.size(), r.idx.data(), r.idx.size());
+        if (want_whole || no_far) return r;
+        static_assert(sizeof(Vertex) == sizeof(game::LevelVertex));
+        std::vector<Vertex> fv; std::vector<uint32_t> fi; MeshLods fl;
+        if (!far_version(reinterpret_cast<const Vertex*>(r.verts.data()), r.verts.size(), r.idx.size(), r.lods, vehicle_stream::kFarErr, fv, fi, fl)) { no_far = true; return r; }
+        r.whole_idx = uint32_t(r.idx.size());
+        r.verts.resize(fv.size()); std::memcpy(r.verts.data(), fv.data(), fv.size() * sizeof(Vertex));
+        r.verts.shrink_to_fit(); r.idx = std::move(fi); r.lods = std::move(fl);
+        r.whole = false;
+        return r;
+    }
 };
+struct VulkanEngine::VehicleStream {
+    struct Unpacked { std::shared_ptr<VehicleUpload> task; VehicleUpload::Ready made; };
+    std::future<std::vector<Unpacked>> unpacking;      // one worker, the nearest kind first
+    std::vector<std::future<void>> packers;
+    VehicleStream() { nearest.fill(1e30f); shown.fill(1e30f); }
+    std::array<float, 256> nearest{};                  // per kind: the nearest car of it, squared
+    std::array<float, 256> shown{};                    // per kind: the nearest one drawn in the last picture, squared
+    std::array<bool, 256> whole{};                     // per kind: the version wanted
+    std::vector<uint32_t> coming;                      // slots whose other version is on its way
+    uint32_t gen = 0;
+    size_t loads = 0, frees = 0;
+    // THE MINIATURES (vehicle_stream_rule.h kMini): per kind the painted skin and the rest, made on one worker, never given back.
+    struct Mini { bool asked = false, there = false; CastleMeshGpu part[2]; bool has[2] = {}; glm::vec3 lo[2], hi[2]; };
+    std::array<Mini, 256> mini;
+    struct MiniMade { int kind = -1; game::LevelMesh mesh[2]; MeshLods lods[2]; };
+    std::vector<std::pair<int, std::future<MiniMade>>> mini_making;
+    // what is drawn of them: two records a car, in a place that stays the car's while it is far (the passes keep a record's
+    // address and its level); a car: its JeepState, or 1 + its number among the views
+    struct Far { uint32_t rec = 0; uint64_t seen = 0; glm::mat4 xf{1.0f}; };
+    static constexpr uint32_t kFarCars = 512;
+    std::unordered_map<uintptr_t, Far> far_cars;
+    std::vector<uint32_t> far_free;
+    std::vector<CastleMeshGpu> far_recs;               // (2 * kFarCars, never resized)
+    std::vector<const CastleMeshGpu*> far_out;
+    std::vector<uint8_t> instead;                      // per jeep_draw_: 1, its car is drawn as its miniature
+    size_t dropping = 0;                               // the raw start-up copies are let go a few a frame
+};
+namespace {
+glm::vec3 npc_paint_of(uint8_t look, bool police, bool ambulance, int& tex);      // (below, with the NPC cars)
+// A model folder's number in the stream's tables: its traffic kind, else one of its own (the race cars, the airfield's
+// vehicles, the vans: no kind of the traffic). -1: the tables are full, it loads when it shows.
+int vehicle_own_kind(const std::string& dir) {
+    static std::unordered_map<std::string, int> own;
+    if (const auto it = own.find(dir); it != own.end()) return it->second;
+    if (own.size() >= 128) return -1;
+    const int k = 128 + int(own.size());
+    own.emplace(dir, k);
+    return k;
+}
+int vehicle_stream_kind(const std::string& dir) {
+    const int k = dir_kind(dir);
+    return k >= 0 && k < 128 ? k : vehicle_own_kind(dir);
+}
+// ... and in the miniatures' table: a fitted vehicle (assets/fleet: a camper on a pickup's chassis) is not its chassis.
+int vehicle_mini_kind(const std::string& dir) {
+    const int k = dir_kind(dir);
+    const bool fitted = dir.rfind("assets/fleet/", 0) == 0 && k != npc::kMilitaryModel && k != npc::kArmourModel;
+    return k >= 0 && k < 128 && !fitted ? k : vehicle_own_kind(dir);
+}
+// The kind whose shared parts it also uses (-1: none): the two response vehicles stand on the traffic's chassis.
+int vehicle_base_kind(int k) { return k == npc::kMilitaryModel ? int(npc::kSuv) : k == npc::kArmourModel ? int(npc::kVan) : -1; }
+double vehicle_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+bool vehicle_no_far() { static const bool v = std::getenv("VIBE_CAR_NO_FAR") != nullptr; return v; }      // VIBE_CAR_NO_FAR=1: a car kind's geometry always whole, however far its cars (to compare)
+float vehicle_keep() { static const float s = std::getenv("VIBE_CAR_KEEP_S") ? float(std::atof(std::getenv("VIBE_CAR_KEEP_S"))) : vehicle_stream::kKeep; return s; }      // VIBE_CAR_KEEP_S=<s>: how long a car kind's geometry stays on the card unused (20)
+}
 
 VulkanEngine::CastleMeshGpu VulkanEngine::stage_vehicle_part(game::LevelMesh&& lm, int kind) {
     auto task=std::make_shared<VehicleUpload>();
@@ -557,54 +664,102 @@ VulkanEngine::CastleMeshGpu VulkanEngine::stage_vehicle_part(game::LevelMesh&& l
     g.tex_albedo=lm.tex_albedo; g.tex_normal=lm.tex_normal;
     g.tint=lm.tint; g.fallback=lm.fallback;
     g.emissive=glm::vec4(lm.emissive,lm.full_emissive ? (lm.lit_by_day ? 2.f : 1.f) : 0.f);
-    task->source=std::move(lm);
+    task->verts=std::move(lm.verts); task->idx=std::move(lm.idx);
+    lm.verts.clear(); lm.idx.clear();
+    task->look=std::move(lm);
     task->owner=jeep_owned_.size();
     vehicle_uploads_.push_back(task);
     g.vehicle_slot=uint32_t(vehicle_uploads_.size());
     jeep_owned_.emplace_back();
     task->kind=kind;
-    if (kind>=0) {
-        vehicle_warm_.push_back(g.vehicle_slot);
-        const auto& m=task->source;
-        if (startup::preparation && !m.sway && m.tex_albedo!=-3 && !m.full_emissive &&
-            !std::getenv("VIBE_NO_MESH_LOD") && !std::getenv("VIBE_NO_BOOT_PREFETCH")) {
-            task->lods=startup::preparation->submit(3,24,[weak=std::weak_ptr(task)] {
-                const auto keep=weak.lock();
-                if (!keep) return MeshLods{};
-                const auto& s=keep->source;
-                return build_mesh_lods_cached(reinterpret_cast<const Vertex*>(s.verts.data()),s.verts.size(),s.idx.data(),s.idx.size());
-            });
-        }
+    if (kind>=0 && startup::preparation && task->has_lods() && !std::getenv("VIBE_NO_BOOT_PREFETCH")) {
+        task->lods=startup::preparation->submit(3,24,[weak=std::weak_ptr(task)] {
+            const auto keep=weak.lock();
+            return keep ? build_mesh_lods_cached(reinterpret_cast<const Vertex*>(keep->verts.data()),keep->verts.size(),keep->idx.data(),keep->idx.size()) : MeshLods{};
+        }).share();
     }
     return g;
 }
 
+// Packs what was staged since the last call, on a few workers; the answer is done when all of it is.
+std::shared_future<void> VulkanEngine::pack_vehicle_parts() {
+    if (!vehicle_stream_) vehicle_stream_ = std::make_shared<VehicleStream>();
+    auto todo = std::make_shared<std::vector<std::shared_ptr<VehicleUpload>>>();
+    for (auto& t : vehicle_uploads_) if (!t->packing.valid()) todo->push_back(t);
+    auto done = std::make_shared<std::promise<void>>();
+    const std::shared_future<void> all = done->get_future().share();
+    for (auto& t : *todo) t->packing = all;
+    if (todo->empty()) { done->set_value(); return all; }
+    const int n = std::clamp(int(std::thread::hardware_concurrency()) / 3, 1, 5);
+    auto next = std::make_shared<std::atomic<size_t>>(0);
+    auto left = std::make_shared<std::atomic<int>>(n);
+    for (int i = 0; i < n; ++i)
+        vehicle_stream_->packers.push_back(std::async(std::launch::async, [todo, done, next, left] {
+            for (size_t k; (k = next->fetch_add(1)) < todo->size();) {
+                VehicleUpload& t = *(*todo)[k];
+                t.kept->pack(t.verts, t.idx);
+            }
+            if (left->fetch_sub(1) == 1) done->set_value();
+        }));
+    return all;
+}
+
+bool VulkanEngine::vehicle_part_missing(const CastleMeshGpu& g) const {
+    if (!g.vehicle_slot) return false;
+    const uint32_t gen = vehicle_uploads_[g.vehicle_slot-1]->gen;
+    return !gen || g.vehicle_gen != gen;
+}
+
+// Onto the card now, the version its kind wants (or what is ready). A part already there gets its other version beside it.
 void VulkanEngine::upload_vehicle_parts(const std::vector<uint32_t>& ids) {
-    if (ids.empty()) return;
-    std::vector<CastleMeshGpu> made;
-    std::vector<size_t> owners;
-    GpuAsyncBatch batch(device_,graphics_queue_,graphics_queue_family_);
-    for (auto id : ids) {
-        auto& task=*vehicle_uploads_[id-1];
-        auto& m=task.source;
-        if (m.idx.empty()) continue; // already uploaded via another instance
-        if (task.lods.valid())
-            stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()),m.verts.size(),m.idx.data(),m.idx.size(),task.lods.get());
-        made.push_back(make_mesh_part(m));
-        owners.push_back(task.owner);
-        m={};
+    std::vector<uint32_t> todo;
+    VehicleStream& S = *vehicle_stream_;
+    for (auto id : ids) if (id) {
+        const auto& t = *vehicle_uploads_[id-1];
+        if (!t.gen || (t.ready.there && !t.coming)) todo.push_back(id);
     }
+    std::sort(todo.begin(), todo.end());
+    todo.erase(std::unique(todo.begin(), todo.end()), todo.end());
+    if (todo.empty()) return;
+    // (needed now and not ready: made here, on all cores)
+    std::vector<uint32_t> cold;
+    for (auto id : todo) if (!vehicle_uploads_[id-1]->ready.there) cold.push_back(id);
+    if (!cold.empty())
+        jobs::parallel_for(int(cold.size()), 1, [&](int a, int b) {
+            for (int i = a; i < b; ++i) {
+                auto& t = *vehicle_uploads_[cold[size_t(i)]-1];
+                t.ready = t.make(t.kind < 0 || S.whole[size_t(t.kind)]);
+            }
+        });
+    std::vector<CastleMeshGpu> made;
+    GpuAsyncBatch batch(device_,graphics_queue_,graphics_queue_family_);
+    for (auto id : todo) {
+        auto& t=*vehicle_uploads_[id-1];
+        game::LevelMesh m=t.look;
+        m.verts=std::move(t.ready.verts); m.idx=std::move(t.ready.idx);
+        if (t.has_lods())
+            stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()),m.verts.size(),m.idx.data(),m.idx.size(),std::move(t.ready.lods));
+        made.push_back(make_mesh_part(m));
+        made.back().lod_whole=t.ready.whole_idx;
+    }
+    S.loads += todo.size();
     build_mesh_part_blas(made, true);      // (compacted once built: state/part_blas.h - the cars that draw it copy its blas_id: resolve_vehicle_part, car_damage.cpp use_car_geometry)
-    for (size_t i=0; i<made.size(); ++i) jeep_owned_[owners[i]]=made[i];
+    const double now = vehicle_now();
+    for (size_t i=0; i<made.size(); ++i) {
+        auto& t=*vehicle_uploads_[todo[i]-1];
+        if (t.gen) { t.next=made[i]; t.coming=true; t.coming_whole=t.ready.whole; S.coming.push_back(todo[i]); }
+        else { jeep_owned_[t.owner]=made[i]; t.gen=++S.gen; t.whole=t.ready.whole; t.used=now; }
+        t.ready={};
+    }
 }
 
 void VulkanEngine::resolve_vehicle_part(CastleMeshGpu& g) {
+    if (!vehicle_part_missing(g)) return;
     const auto id=g.vehicle_slot;
-    if (!id) return;
     const auto& task=*vehicle_uploads_[id-1];
     // An unexpected spawn, teleport or wreck must be complete on its
     // first draw, even when the speculative budget was exhausted.
-    if (!task.source.idx.empty()) upload_vehicle_parts({id});
+    upload_vehicle_parts({id});
     const auto& src=jeep_owned_[task.owner];
     g.mesh=src.mesh;
     g.blas=src.blas; g.blas_buf=src.blas_buf; g.blas_alloc=src.blas_alloc; g.blas_addr=src.blas_addr;
@@ -613,44 +768,388 @@ void VulkanEngine::resolve_vehicle_part(CastleMeshGpu& g) {
     if (g.tex_normal != car_plate::material) g.uv_scale=src.uv_scale;
     g.triplanar=src.triplanar; g.sway=src.sway; g.clean=src.clean; g.ssdm=src.ssdm;
     g.show_m=src.show_m; g.point_lamp=src.point_lamp;
-    g.lod_levels=src.lod_levels;
+    g.lod_levels=src.lod_levels; g.lod_whole=src.lod_whole;
     for (int i=0;i<g.lod_levels;++i) {
         g.lod_first[i]=src.lod_first[i]; g.lod_count[i]=src.lod_count[i]; g.lod_error[i]=src.lod_error[i];
     }
-    g.vehicle_slot=0;
+    g.lod_shown=g.lod_from=-2;
+    g.vehicle_gen=task.gen;
+}
+
+// How much larger than in a picture 60 degrees high things are (a scope, binoculars; a wide screen's low picture).
+float VulkanEngine::vehicle_zoom() const { return std::abs(current_frame_view_.proj[1][1])*std::tan(glm::radians(30.f)); }
+
+// Which kind's geometry a car of the NPC world is shown with.
+static int view_stream_kind(const npc::View& v) {
+    static const int fire=vehicle_stream_kind("assets/crashtender");
+    return v.look==npc::kFireLook ? fire : (v.style & npc::kCarBus) ? npc::kBus :
+           (v.style & npc::kCarPolice) ? police_model_kind(v.look) : npc::car_show_kind(v.look);
+}
+
+// The miniatures: a kind's is asked for when its first car is there, from the packed copies, one kind at a time.
+void VulkanEngine::make_car_miniatures() {
+    VehicleStream& S = *vehicle_stream_;
+    if (!S.mini_making.empty()) {
+        auto& [kind, f] = S.mini_making.front();
+        if (f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        VehicleStream::MiniMade made = f.get();
+        VehicleStream::Mini& M = S.mini[size_t(kind)];
+        GpuAsyncBatch batch(device_, graphics_queue_, graphics_queue_family_);
+        for (int p = 0; p < 2; ++p) {
+            game::LevelMesh& m = made.mesh[p];
+            if (m.idx.empty()) continue;
+            M.lo[p] = glm::vec3(1e9f); M.hi[p] = glm::vec3(-1e9f);
+            for (const auto& v : m.verts) { M.lo[p] = glm::min(M.lo[p], v.p); M.hi[p] = glm::max(M.hi[p], v.p); }
+            stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()), m.verts.size(), m.idx.data(), m.idx.size(), std::move(made.lods[p]));
+            M.part[p] = make_mesh_part(m); M.part[p].car_mini = true;      // (no ray-tracing structure: beyond kDraw no ray needs it)
+            M.has[p] = true;
+            jeep_owned_.push_back(M.part[p]);
+        }
+        M.there = M.has[0] || M.has[1];
+        S.mini_making.erase(S.mini_making.begin());
+        return;
+    }
+    const auto ask = [&](const JeepState& J) {
+        const int kind = vehicle_mini_kind(J.dir);
+        if (kind < 0 || S.mini[size_t(kind)].asked) return false;
+        struct Piece { std::shared_ptr<VehicleUpload> t; glm::vec3 at; bool paint; };
+        std::vector<Piece> pieces;
+        std::vector<glm::vec3> hubs;
+        const float wr = J.wheel_radius, ww = std::max(J.wheel_width, 0.12f);
+        size_t caps = J.n_body + 4 * J.n_wheel + J.n_steer + J.n_door[0] + J.n_door[1];
+        for (int p = 3; p < car_damage::kPieces; ++p) caps += J.n_piece[p];
+        size_t caps_end = caps;
+        for (auto n : J.n_cap) caps_end += n;
+        const size_t n = std::min(J.n_parts(), J.local.size());
+        const size_t x0 = J.n_parts() - J.n_front - 2 * J.n_xaxle * J.n_xwheel, x1 = J.n_parts() - J.n_front;      // (the third axle's wheels: jeep_place)
+        for (size_t i = 0; i < n; ++i) {
+            const size_t w0 = J.n_body, w1 = w0 + 4 * J.n_wheel;
+            if ((i >= w1 && i < w1 + J.n_steer) || (i >= caps && i < caps_end)) continue;      // (the steering wheel, the metal behind a piece)
+            const uint32_t slot = jeep_draw_[J.draw_first + i].vehicle_slot;
+            if (!slot) {
+                if (i < w0 || (i < J.painted.size() && J.painted[i])) return false;      // (a dented one, with a body of its own: another car of the kind)
+                continue;
+            }
+            const auto& t = vehicle_uploads_[slot-1];
+            if (!t->packed()) return false;      // (later)
+            glm::vec3 at(0.0f);
+            if (i >= w0 && i < w1) at = J.wheel_pos[(i - w0) / J.n_wheel];
+            else if (i >= x0 && i < x1) {
+                const size_t k = (i - x0) / J.n_xwheel;
+                at = J.wheel_pos[2 + k % 2] + glm::vec3(0.0f, 0.0f, J.xaxle_dz[k / 2]);
+            }
+            if (wr >= 0.08f && ((i >= w0 && i < w1) || (i >= x0 && i < x1))) {      // (a wheel: a cylinder, below)
+                if (hubs.empty() || glm::distance(hubs.back(), at) > 0.01f) hubs.push_back(at);
+                continue;
+            }
+            pieces.push_back({ t, at, i < J.painted.size() && J.painted[i] != 0 });
+        }
+        if (pieces.empty()) return false;
+        S.mini[size_t(kind)].asked = true;
+        S.mini_making.emplace_back(kind, std::async(std::launch::async, [kind, pieces, hubs, wr, ww] {
+            const jobs::LowPriority low;
+            VehicleStream::MiniMade out; out.kind = kind;
+            for (int p = 0; p < 2; ++p) {
+                std::vector<Vertex> v; std::vector<uint32_t> ix;
+                glm::dvec3 colour(0.0); double area = 0.0;
+                for (const auto& q : pieces) if (q.paint == (p == 0)) {
+                    std::vector<game::LevelVertex> pv; std::vector<uint32_t> pi;
+                    q.t->kept->unpack(pv, pi);
+                    const uint32_t base = uint32_t(v.size());
+                    double a = 0.0;
+                    for (size_t i = 0; i + 2 < pi.size(); i += 3)
+                        a += 0.5 * double(glm::length(glm::cross(pv[pi[i+1]].p - pv[pi[i]].p, pv[pi[i+2]].p - pv[pi[i]].p)));
+                    const auto& L = q.t->look;
+                    colour += a * glm::dvec3(L.tex_albedo == -3 ? glm::vec3(0.02f) : L.full_emissive ? glm::vec3(0.3f) : L.fallback);      // (a window from afar: dark)
+                    area += a;
+                    for (const auto& x : pv) { Vertex y; std::memcpy(&y, &x, sizeof(y)); y.position += q.at; v.push_back(y); }
+                    for (uint32_t i : pi) ix.push_back(base + i);
+                }
+                std::vector<Vertex> mv; std::vector<uint32_t> mi;
+                miniature_mesh(v, ix, size_t(vehicle_stream::kMiniTris / (p + 1)), mv, mi);
+                if (p == 1) for (const glm::vec3& hub : hubs) {
+                    constexpr int kSides = 12;
+                    const float side = hub.x < 0.0f ? -1.0f : 1.0f;
+                    const auto put = [&](const glm::vec3& q, const glm::vec3& nrm) { mi.push_back(uint32_t(mv.size())); mv.push_back({ hub + q, nrm, glm::vec2(0.0f) }); };
+                    const auto tri = [&](glm::vec3 q0, glm::vec3 q1, glm::vec3 q2, glm::vec3 nrm) {
+                        if (glm::dot(glm::cross(q1 - q0, q2 - q0), nrm) < 0.0f) std::swap(q1, q2);
+                        put(q0, nrm); put(q1, nrm); put(q2, nrm);
+                    };
+                    for (int s = 0; s < kSides; ++s) {
+                        const float a0 = 6.2831853f * float(s) / kSides, a1 = 6.2831853f * float(s + 1) / kSides, am = 0.5f * (a0 + a1), x = 0.5f * ww;
+                        const glm::vec3 r0(0.0f, wr * std::cos(a0), wr * std::sin(a0)), r1(0.0f, wr * std::cos(a1), wr * std::sin(a1)), X(x, 0.0f, 0.0f), nr(0.0f, std::cos(am), std::sin(am));
+                        tri(r0 - X, r1 - X, r1 + X, nr); tri(r0 - X, r1 + X, r0 + X, nr);
+                        tri(X * side, r0 + X * side, r1 + X * side, glm::vec3(side, 0.0f, 0.0f));      // (the outer face; the inner is never seen)
+                    }
+                }
+                game::LevelMesh& m = out.mesh[p];
+                m.verts.resize(mv.size());
+                if (!mv.empty()) std::memcpy(m.verts.data(), mv.data(), mv.size() * sizeof(Vertex));
+                m.idx = std::move(mi);
+                m.tex_albedo = m.tex_normal = -14;      // (matte; the skin's finish is the car's own)
+                m.tint = m.fallback = area > 0.0 ? glm::vec3(colour / area) : glm::vec3(0.1f);
+                if (p == 1) m.tint = m.fallback = glm::min(m.tint, glm::vec3(0.035f));      // (windows and tyres are what is seen of it, not the seats behind them)
+                m.relief = 0.0f; m.clean = true;      // (no ground dust up its sides: as a car's own parts)
+                if (!m.idx.empty()) out.lods[p] = build_mesh_lods(mv.data(), mv.size(), m.idx.data(), m.idx.size());
+            }
+            return out;
+        }));
+        return true;
+    };
+    for (const JeepState* c : jeep_all_) if (ask(*c)) return;
+    for (const NpcCar& c : npc_cars_) if (ask(*c.car)) return;
+}
+
+// Its parts are all on the card (what no worker fetches - the metal behind a piece - does not count).
+bool VulkanEngine::vehicle_parts_ready(const JeepState& J) const {
+    const size_t end = std::min(J.draw_first + J.n_parts(), jeep_draw_.size());
+    for (size_t i = J.draw_first; i < end; ++i)
+        if (const uint32_t slot = jeep_draw_[i].vehicle_slot; slot && !vehicle_uploads_[slot-1]->gen && vehicle_uploads_[slot-1]->kind >= 0) return false;
+    return true;
+}
+
+// Every car beyond kDraw as its miniature - and one beyond kBare until its parts are there: nothing far off is loaded in one frame. `instead`: which of jeep_draw_ are not to be drawn from their parts.
+void VulkanEngine::show_car_miniatures(std::vector<uint8_t>& instead) {
+    VehicleStream& S = *vehicle_stream_;
+    instead.assign(jeep_draw_.size(), 0);
+    S.far_out.clear();
+    static const bool off = std::getenv("VIBE_NO_CAR_MINI") != nullptr;      // VIBE_NO_CAR_MINI=1: no car beyond the distance its parts are drawn to (to compare)
+    if (S.far_recs.empty()) {
+        S.far_recs.resize(2 * VehicleStream::kFarCars);
+        for (uint32_t i = VehicleStream::kFarCars; i-- > 0;) S.far_free.push_back(i);
+    }
+    const glm::vec3 a = player_.eye_position(), b = current_frame_view_.eye_pos;
+    const float zoom = vehicle_zoom();
+    static const float nearer = [] { const char* e = std::getenv("VIBE_CAR_MINI_FROM"); const float r = e ? vehicle_stream::kDraw / std::max(1.0f, float(std::atof(e))) : 1.0f; return r * r; }();      // VIBE_CAR_MINI_FROM=<m>: cars as their miniatures from this distance on, instead of 300 m (to look at them)
+    const auto near2 = [&](const glm::vec3& c) { return std::min(glm::dot(c - a, c - a), glm::dot(c - b, c - b)); };
+    // one car: true, it is drawn (its two records placed)
+    const auto show = [&](uintptr_t key, int kind, const glm::mat4& xf, const glm::vec3& paint, int finish) {
+        if (kind < 0 || !S.mini[size_t(kind)].there) return false;
+        auto it = S.far_cars.find(key);
+        const bool known = it != S.far_cars.end() && it->second.seen + 1 >= frame_number_;
+        if (it == S.far_cars.end()) {
+            if (S.far_free.empty()) return false;
+            it = S.far_cars.emplace(key, VehicleStream::Far{ S.far_free.back() }).first;
+            S.far_free.pop_back();
+        }
+        VehicleStream::Far& F = it->second;
+        const glm::vec3 step = glm::vec3(xf[3]) - glm::vec3(F.xf[3]);
+        const glm::mat4 prev = known && glm::dot(step, step) < 100.0f ? F.xf : xf;      // (the engine's coordinates moved, or the car was put elsewhere)
+        F.xf = xf; F.seen = frame_number_;
+        const VehicleStream::Mini& M = S.mini[size_t(kind)];
+        for (int p = 0; p < 2; ++p) if (M.has[p]) {
+            CastleMeshGpu& g = S.far_recs[2 * F.rec + size_t(p)];
+            if (!known || g.mesh.vertex_buffer != M.part[p].mesh.vertex_buffer) g = M.part[p];
+            if (p == 0) { g.tint = g.fallback = paint; g.tex_albedo = g.tex_normal = finish; }
+            g.xf = xf; g.xf_prev = prev;
+            glm::vec3 lo(1e9f), hi(-1e9f);
+            for (int k = 0; k < 8; ++k) {
+                const glm::vec3 w(xf * glm::vec4((k & 1) ? M.hi[p].x : M.lo[p].x, (k & 2) ? M.hi[p].y : M.lo[p].y, (k & 4) ? M.hi[p].z : M.lo[p].z, 1.0f));
+                lo = glm::min(lo, w); hi = glm::max(hi, w);
+            }
+            g.bmin = lo; g.bmax = hi;
+            S.far_out.push_back(&g);
+        }
+        return true;
+    };
+    const auto model = [&](const JeepState& J) {
+        if (J.shuttle_slot >= 0 && !J.shuttle_hit) return;      // (a bus as it left the works: places/rocket.cpp draws it, this is only its body for the physics)
+        if (J.st.body[3].y < -5000.0f || J.draw_first >= jeep_draw_.size()) return;
+        const float d2 = near2(glm::vec3(J.st.body[3])) * nearer;
+        const uintptr_t key = reinterpret_cast<uintptr_t>(&J);
+        const auto it = S.far_cars.find(key);
+        const bool far_off = vehicle_stream::mini(it != S.far_cars.end() && it->second.seen + 1 >= frame_number_, d2, zoom);
+        const bool bare = !vehicle_stream::within(d2, vehicle_stream::kBare, 1.0f);
+        if (!far_off && !bare) return;
+        const bool ready = vehicle_parts_ready(J);
+        if (!far_off && ready) return;
+        const size_t end = std::min(J.draw_first + J.n_parts(), jeep_draw_.size());
+        glm::vec3 paint(0.4f); int finish = -14;      // (as its skin is now: painted over, scorched)
+        for (size_t i = 0; i < J.painted.size() && J.draw_first + i < end; ++i)
+            if (J.painted[i]) { const auto& g = jeep_draw_[J.draw_first + i]; paint = g.fallback; finish = g.tex_albedo; break; }
+        const bool gone = off || !vehicle_stream::mini_shown(d2 / nearer, zoom);
+        const bool shown = !gone && show(key, vehicle_mini_kind(J.dir), J.st.body, paint, finish);
+        if (gone || shown || !ready)      // (no miniature of it: its parts, when they are there)
+            std::fill(instead.begin() + std::ptrdiff_t(J.draw_first), instead.begin() + std::ptrdiff_t(end), uint8_t(1));
+    };
+    for (const JeepState* c : jeep_all_) model(*c);
+    static std::vector<uint8_t> lent;
+    lent.assign(npc_views_.size(), 0);
+    for (const NpcCar& c : npc_cars_) if (c.agent >= 0) {
+        model(*c.car);
+        if (size_t(c.agent) < lent.size()) lent[size_t(c.agent)] = 1;
+    }
+    if (!off) for (size_t i = 0; i < npc_views_.size(); ++i) {
+        const npc::View& v = npc_views_[i];
+        if (v.kind != npc::Kind::Car || v.hidden || lent[i] || (v.style & npc::kCarBus)) continue;      // (a bus has its own model at any distance: places/rocket.cpp)
+        const float d2 = near2(v.pos);
+        if (vehicle_stream::within(d2, vehicle_stream::kBare, 1.0f) || !vehicle_stream::mini_shown(d2, zoom)) continue;
+        int finish = -6;
+        const glm::vec3 paint = v.look == npc::kFireLook ? glm::vec3(.76f,.028f,.012f) :
+            npc_paint_of(v.look, (v.style & npc::kCarPolice) != 0, (v.style & npc::kCarAmbulance) != 0, finish);
+        show(uintptr_t(i) + 1, view_stream_kind(v), glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f)), paint, finish);
+    }
+    // (a place not used this frame is free again after a few: a frame in flight may still name it)
+    if (frame_number_ % 16 == 0)
+        std::erase_if(S.far_cars, [&](const auto& kv) {
+            if (kv.second.seen + 8 > frame_number_) return false;
+            S.far_free.push_back(kv.second.rec);
+            return true;
+        });
+    if (static const bool lg = std::getenv("VIBE_LOG_CAR_STREAM") != nullptr; lg && frame_number_ % 300 == 0) {
+        size_t kinds = 0, tris = 0;
+        for (const auto& m : S.mini) if (m.there) { ++kinds; for (int p = 0; p < 2; ++p) if (m.has[p]) tris += m.part[p].mesh.index_count / 3; }
+        log::infof("[cars] miniatures: %zu cars far off, %zu kinds made, %zu triangles a kind", S.far_cars.size(), kinds, kinds ? tris / kinds : 0);
+    }
+}
+
+// The cars' parts to draw this frame, their geometry in and up to date.
+void VulkanEngine::show_vehicle_parts(std::vector<const CastleMeshGpu*>& out) {
+    const glm::vec3 a = player_.eye_position(), b = current_frame_view_.eye_pos;      // (either: in a travel's first frame the picture's eye is still the old one)
+    const double now = vehicle_now();
+    std::vector<uint32_t> missing, blunt;
+    const float zoom = vehicle_zoom();
+    VehicleStream& S = *vehicle_stream_;
+    S.shown.fill(1e30f);
+    show_car_miniatures(S.instead);
+    out.insert(out.end(), S.far_out.begin(), S.far_out.end());
+    const size_t first = out.size();
+    for (auto& g : jeep_draw_) if (g.bmax.y > -5000.0f && !S.instead[size_t(&g - jeep_draw_.data())]) {
+        const glm::vec3 c = 0.5f * (g.bmin + g.bmax);
+        const float d2 = std::min(glm::dot(c - a, c - a), glm::dot(c - b, c - b));
+        if (g.vehicle_slot) {
+            VehicleUpload& t = *vehicle_uploads_[g.vehicle_slot-1];
+            if (t.kind >= 0) S.shown[size_t(t.kind)] = std::min(S.shown[size_t(t.kind)], d2);
+            if (t.gen && !t.whole && !t.no_far && vehicle_stream::whole_now(d2, 1.0f)) blunt.push_back(g.vehicle_slot);
+            if (vehicle_part_missing(g)) missing.push_back(g.vehicle_slot);
+            else t.used = now;
+        }
+        out.push_back(&g);
+    }
+    if (missing.empty() && blunt.empty()) return;
+    for (size_t k = 0; k < S.whole.size(); ++k) S.whole[k] = S.whole[k] || vehicle_stream::whole(false, S.shown[k], zoom);      // (suddenly there, and near: the whole one at once)
+    if (!blunt.empty()) {      // (the far version stands beside the player: out with it)
+        std::sort(blunt.begin(), blunt.end()); blunt.erase(std::unique(blunt.begin(), blunt.end()), blunt.end());
+        std::vector<CastleMeshGpu> dead;
+        for (auto id : blunt) {
+            auto& t = *vehicle_uploads_[id-1];
+            if (t.coming && t.coming_whole) continue;      // (on its way already: a frame or two)
+            if (t.coming) { dead.push_back(t.next); t.next = {}; t.coming = false; std::erase(S.coming, id); }
+            dead.push_back(jeep_owned_[t.owner]); jeep_owned_[t.owner] = CastleMeshGpu{};
+            t.gen = 0; if (!t.ready.whole) t.ready = {};
+            missing.push_back(id);
+        }
+        S.frees += dead.size();
+        if (!dead.empty()) destroy_mesh_parts(dead);
+    }
+    upload_vehicle_parts(missing);
+    for (size_t i = first; i < out.size(); ++i) resolve_vehicle_part(const_cast<CastleMeshGpu&>(*out[i]));      // (all of them jeep_draw_'s)
+}
+
+// What no car showed for a while goes from the card; its packed copy stays.
+void VulkanEngine::release_vehicle_parts(double now) {
+    const auto& nearest = vehicle_stream_->nearest;
+    const float zoom = vehicle_zoom();
+    if (cdmg_) for (const auto& kv : cdmg_->cars) for (const auto& g : kv.second->orig)      // (a damaged car goes back to these when it is mended)
+        if (g.vehicle_slot) vehicle_uploads_[g.vehicle_slot-1]->used = now;
+    std::vector<CastleMeshGpu> dead;
+    for (auto& tp : vehicle_uploads_) {
+        VehicleUpload& t = *tp;
+        const float near2 = t.kind >= 0 ? nearest.at(size_t(t.kind)) : 1e30f;
+        // (unpacked for an upload that is not wanted any more: the kind went out of reach, or turned back)
+        if (t.ready.there && (t.gen ? t.ready.whole == t.whole || (t.kind >= 0 && t.ready.whole != vehicle_stream_->whole[size_t(t.kind)]) : !vehicle_stream::within(near2, vehicle_stream::kFar, zoom))) t.ready = {};
+        if (!vehicle_stream::give_back(t.gen != 0, t.kind >= 0, near2, zoom, now - t.used, double(vehicle_keep())) || !t.packed() || t.coming) continue;
+        dead.push_back(jeep_owned_[t.owner]);
+        jeep_owned_[t.owner] = CastleMeshGpu{};
+        t.gen = 0; t.whole = false; t.ready = {};
+    }
+    if (dead.empty()) return;
+    vehicle_stream_->frees += dead.size();
+    if (static const bool lg = std::getenv("VIBE_LOG_CAR_STREAM") != nullptr; lg)      // VIBE_LOG_CAR_STREAM=1: the car kinds' geometry coming and going
+        log::infof("[cars] stream: %zu parts given back (%zu loaded and %zu given back so far, of %zu)", dead.size(), vehicle_stream_->loads, vehicle_stream_->frees, vehicle_uploads_.size());
+    destroy_mesh_parts(dead);      // (freed once the frames that may still use them are done)
 }
 
 bool VulkanEngine::stream_vehicle_parts(startup::FrameBudget& budget) {
-    if (vehicle_warm_.empty()) return false;
-    auto& q=vehicle_warm_;
-    // The simulation can already see vehicles outside the 700 m model
-    // pool. Prefer the type approaching the camera, then warm the rest.
-    if (!budget.limit) return true;
-    if (frame_number_%8==0 || frame_number_==1) {
-        std::array<float,256> nearest;
-        nearest.fill(1e30f);
+    if (vehicle_uploads_.empty() || !vehicle_stream_) return false;
+    VehicleStream& S = *vehicle_stream_;
+    const double now = vehicle_now();
+    if (frame_number_%8==0 || frame_number_<=1) {
+        S.nearest.fill(1e30f);
         const auto eye=player_.eye_position();
+        const auto see=[&](int k, glm::vec3 p) {
+            if (unsigned(k)>=S.nearest.size()) return;
+            const auto d=p-eye;
+            S.nearest[size_t(k)]=std::min(S.nearest[size_t(k)],glm::dot(d,d));
+            if (const int b=vehicle_base_kind(k); b>=0) S.nearest[size_t(b)]=std::min(S.nearest[size_t(b)],glm::dot(d,d));
+        };
+        // (the simulation sees vehicles outside the 700 m model pool: they are on their way)
         for (const auto& v:npc_views_) {
             if (v.kind!=npc::Kind::Car || v.hidden) continue;
-            const int k=(v.style & npc::kCarBus) ? npc::kBus :
-                        (v.style & npc::kCarPolice) ? police_model_kind(v.look) : npc::car_show_kind(v.look);
-            if (unsigned(k)>=nearest.size()) continue;
-            const auto delta=v.pos-eye;
-            nearest[k]=std::min(nearest[k],glm::dot(delta,delta));
+            see(view_stream_kind(v), v.pos);
         }
-        auto distance=[&](uint32_t id){ return nearest.at(vehicle_uploads_[id-1]->kind); };
-        std::stable_sort(q.begin(),q.end(),[&](uint32_t a,uint32_t b){return distance(a)<distance(b);});
+        for (const JeepState* c : jeep_all_) if (c->posed) see(vehicle_stream_kind(c->dir), glm::vec3(c->st.body[3]));
     }
+    const float zoom=vehicle_zoom();
+    for (size_t k=0;k<S.nearest.size();++k) S.whole[k]=vehicle_stream::whole(S.whole[k],std::min(S.nearest[k],S.shown[k]),zoom) || vehicle_no_far();
+    if (frame_number_%64==0) {
+        for (const auto& t:vehicle_uploads_) if (!t->packing.valid()) { pack_vehicle_parts(); break; }      // (a car that was read during play)
+        release_vehicle_parts(now);
+    }
+    // (what start-up read: the packed copy will do; not while the worker reads it; a few a frame - all at once was 40 ms)
+    if (frame_number_>300 && !S.unpacking.valid())
+        for (int n=0, tried=0; n<16 && tried<256; ++tried) {
+            auto& t=vehicle_uploads_[S.dropping++%vehicle_uploads_.size()];
+            if (t->raw() && t->packed()) { t->drop_raw(); ++n; }
+        }
+    // the other version is on the card: it takes over, the old one goes once the frames that use it are done
+    if (!S.coming.empty()) {
+        std::vector<CastleMeshGpu> dead;
+        std::erase_if(S.coming,[&](uint32_t id) {
+            auto& t=*vehicle_uploads_[id-1];
+            if (partblas::pending(t.next) || gpu_async_as_pending(uint64_t(t.next.mesh.vertex_buffer)) || gpu_async_as_pending(uint64_t(t.next.mesh.index_buffer))) return false;
+            dead.push_back(jeep_owned_[t.owner]);
+            jeep_owned_[t.owner]=t.next; t.next={};
+            t.gen=++S.gen; t.whole=t.coming_whole; t.coming=false;
+            return true;
+        });
+        S.frees+=dead.size();
+        if (!dead.empty()) destroy_mesh_parts(dead);
+    }
+    if (frame_number_>120) make_car_miniatures();
+    if (S.unpacking.valid() && S.unpacking.wait_for(std::chrono::seconds(0))==std::future_status::ready)
+        for (auto& u:S.unpacking.get()) 
+            if (!u.task->ready.there && !(u.task->gen && u.task->whole==u.made.whole)) u.task->ready=std::move(u.made);      // (the same version again: it has no far one)
+    // WANTED: not there at all, or there in the other version (never for the metal behind a piece: kind -1)
+    std::vector<uint32_t> want;
+    for (size_t i=0;i<vehicle_uploads_.size();++i) {
+        const auto& t=*vehicle_uploads_[i];
+        if (t.kind<0 || t.coming) continue;
+        const bool whole=S.whole[size_t(t.kind)];
+        if (vehicle_stream::fetch(t.gen!=0,true,S.nearest[size_t(t.kind)],zoom) || (t.gen && t.whole!=whole && !t.no_far)) want.push_back(uint32_t(i+1));
+    }
+    if (want.empty()) return false;
+    std::stable_sort(want.begin(),want.end(),[&](uint32_t a,uint32_t b) {
+        return S.nearest[size_t(vehicle_uploads_[a-1]->kind)]<S.nearest[size_t(vehicle_uploads_[b-1]->kind)]; });
     std::vector<uint32_t> ids;
-    for (auto id:q) {
-        auto& t=*vehicle_uploads_[id-1];
-        if (t.source.idx.empty()) continue;
-        if (!budget.take(t.source.verts.size()*sizeof(Vertex)+t.source.idx.size()*sizeof(uint32_t))) break;
-        ids.push_back(id);
+    std::vector<std::pair<std::shared_ptr<VehicleUpload>,bool>> unpack;
+    bool room=budget.limit>0;
+    for (auto id:want) {
+        const auto& t=vehicle_uploads_[id-1];
+        const bool whole=S.whole[size_t(t->kind)];
+        if (t->ready.there && t->ready.whole!=whole && !t->no_far) t->ready={};      // (made for the other wish: the car turned round)
+        if (!t->ready.there) { if (unpack.size()<96) unpack.push_back({t,whole}); continue; }
+        if (room && (room=budget.take(t->ready.verts.size()*sizeof(Vertex)+t->ready.idx.size()*sizeof(uint32_t)))) ids.push_back(id);
     }
+    if (!unpack.empty() && !S.unpacking.valid())
+        S.unpacking=std::async(std::launch::async,[unpack] {
+            const jobs::LowPriority low;
+            std::vector<VehicleStream::Unpacked> out;
+            for (const auto& [t,whole]:unpack) out.push_back({t,t->make(whole)});
+            return out;
+        });
     upload_vehicle_parts(ids);
-    std::erase_if(q,[&](uint32_t id){ return vehicle_uploads_[id-1]->source.idx.empty(); });
-    return !q.empty();
+    return true;
 }
 
 void VulkanEngine::init_jeep() {
@@ -1301,7 +1800,8 @@ void VulkanEngine::init_jeep() {
         }
     }
     // (every cage is made: the parts' vertices wait packed for a car of the kind to be hit - state/car_damage.h)
-    if (cdmg_) for (auto& kv : cdmg_->models) if (kv.second) kv.second->pack_spare();
+    const auto kept = pack_vehicle_parts();
+    if (cdmg_) for (auto& kv : cdmg_->models) if (kv.second) kv.second->pack_spare(kept);
     // (the bus: out of the players' cars, parked far under the world - only its copies are drawn)
     for (size_t i = 0; i < jeep_all_.size(); ++i)
         if (dir_kind(jeep_all_[i]->dir) == npc::kBus) {
@@ -1364,8 +1864,7 @@ void VulkanEngine::init_jeep() {
     const int pick = std::getenv("VIBE_TEST_CAR") ? std::atoi(std::getenv("VIBE_TEST_CAR")) : 0;      // (tests: which one is simulated first)
     jeep_ = jeep_all_[size_t(std::clamp(pick, 0, int(jeep_all_.size()) - 1))];
     npc_cars_init();
-    log::infof("[boot] fleet staging: %zu traffic parts, %zu hidden damage parts",
-               vehicle_warm_.size(),vehicle_uploads_.size()-vehicle_warm_.size());
+    log::infof("[boot] fleet staging: %zu shared parts wait for a car that shows them", vehicle_uploads_.size());
 }
 
 VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const std::string& json, const glm::vec3* paint, const std::function<void(JeepState&)>& configure) {
@@ -1630,9 +2129,8 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     // These are templates parked underground until traffic needs a copy.
     // VIBE_FULL_FLEET=1: upload all traffic and hidden damage meshes before play.
     const bool full = std::getenv("VIBE_RELEASE_COOK") || std::getenv("VIBE_FULL_FLEET");
-    const int kind = dir_kind(dir);
-    const bool pool_only = !full && (kind==npc::kBus || kind==npc::kTow || kind==npc::kPoliceCar ||
-        kind==npc::kMilitaryModel || kind==npc::kArmourModel || kind==npc::kRoller);
+    const int kind = vehicle_stream_kind(dir);
+    const bool pool_only = !full;      // (every kind streams since 2026-12-25: VehicleUpload above)
     auto add_groups = [&](std::vector<game::MeshGroup> groups, int copies, int part, bool keep) -> size_t {
         size_t n = 0;
         std::vector<CastleMeshGpu> made;
@@ -1720,6 +2218,8 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                 made.back()=stage_vehicle_part(std::move(lm),kind);
                 if (!keys[gi].empty()) g_car_part_cache[keys[gi]]=made.back();
             }
+            if (keep && dmodel_new && made.back().vehicle_slot)      // (one packed copy for the card and the damage)
+                dmodel->parts.back().spare=vehicle_uploads_[made.back().vehicle_slot-1]->kept;
             ++n;
         }
         drop_prepared_mesh_lods();
@@ -1942,7 +2442,10 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             build_mesh_part_blas(made, true);      // (compacted: state/part_blas.h)
             jeep_owned_.push_back(made[0]);
             jeep_draw_.push_back(made[0]);
-        } else jeep_draw_.push_back(stage_vehicle_part(std::move(lm),-1));
+        } else {
+            jeep_draw_.push_back(stage_vehicle_part(std::move(lm),-1));
+            if (dmodel_new) dmodel->parts.back().spare=vehicle_uploads_.back()->kept;
+        }
         J.local.push_back({ a, b }); J.kind.push_back(0); J.painted.push_back(0);
         ++J.n_cap[p];
     } JTM();
@@ -1985,7 +2488,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             if (i>=2) pc.wheel[i].y+=J.rear_lift;
         }
         pc.rear_engine=car_structure::layout(J.dir).aft;
-        if (!g_mesh_file_cache_on) dmodel->pack_spare();      // (at start-up all of them at once, when their cages are made)
+        if (!g_mesh_file_cache_on) dmodel->pack_spare(pack_vehicle_parts());      // (at start-up all of them at once, when their cages are made)
     } JTM();
     for (int i = 0; i < 4; ++i) J.tune.wheel_pos[i] = J.wheel_pos[i];
     J.tune.wheel_radius = J.wheel_radius; J.tune.wheel_width = J.wheel_width;
@@ -2001,7 +2504,8 @@ void VulkanEngine::destroy_jeep() {
     car_damage_destroy();                   // (the damaged cars' own meshes, the fallen pieces: car_damage.cpp)
     for (JeepState* c : jeep_all_) if (c->patch_busy && c->patch_job.valid()) c->patch_job.wait();
     if (physics_ && jeep_) physics_->vehicle_remove();
-    vehicle_warm_.clear(); vehicle_uploads_.clear();
+    for (auto& t : vehicle_uploads_) if (t->coming) jeep_owned_.push_back(t->next);
+    vehicle_stream_.reset(); vehicle_uploads_.clear();      // (joins its workers)
     jeep_draw_.clear();
     destroy_mesh_parts(jeep_owned_);
     ++g_car_part_gen;      // (the shared car parts' cache: their buffers were jeep_owned_'s)

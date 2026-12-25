@@ -61,12 +61,39 @@ std::atomic<float> g_limit_min{ 1.0f };
 std::atomic<WavCapture*> g_wave{ nullptr };
 std::atomic<uint64_t> g_played{ 0 };
 std::atomic<MixTap> g_mix_tap{ nullptr };                   // (audio_tap.h)
+// THE EARS UNDER WATER (set_under_water): the whole mix through two low-passes (the water's surface keeps the air's
+// high sounds out, 520 Hz) and the sea's own low murmur under it. Audio thread only, but for the wish.
+std::atomic<float> g_under_want{ 0.0f };
+void under_water_mix(float* o, uint32_t frames, uint32_t ch, uint32_t rate, float volume) {
+    static float k = 0.0f, lp[2][8] = {}, brown = 0.0f, low = 0.0f, ph = 0.0f;
+    static uint32_t seed = 0x1234567u;
+    const float want = g_under_want.load(std::memory_order_relaxed);
+    if (want <= 0.0f && k < 1e-4f) { k = 0.0f; return; }
+    const float step = 1.0f - std::exp(-1.0f / (0.06f * float(rate))), a0 = 1.0f - std::exp(-6.2831853f * 520.0f / float(rate));
+    const float al = 1.0f - std::exp(-6.2831853f * 140.0f / float(rate));
+    const uint32_t n = (std::min)(ch, 8u);
+    for (uint32_t i = 0; i < frames; ++i) {
+        k += (want - k) * step;
+        seed = seed * 1664525u + 1013904223u;
+        brown = 0.996f * brown + 0.02f * (float(int32_t(seed)) / 2147483648.0f);
+        low += al * (brown - low);
+        ph += 0.9f / float(rate); if (ph > 6.2831853f) ph -= 6.2831853f;
+        const float murmur = low * (0.30f + 0.10f * std::sin(ph)) * volume;
+        for (uint32_t c = 0; c < n; ++c) {
+            float& s = o[i * ch + c];
+            lp[0][c] += a0 * (s - lp[0][c]);
+            lp[1][c] += a0 * (lp[0][c] - lp[1][c]);
+            s += (lp[1][c] * 0.9f + murmur - s) * k;
+        }
+    }
+}
 void timed_data_callback(ma_device* dev, void* out, const void*, ma_uint32 frames) {
     const auto t0 = std::chrono::steady_clock::now();
     ma_engine_read_pcm_frames(static_cast<ma_engine*>(dev->pUserData), out, frames, nullptr);
     if (dev->playback.format == ma_format_f32 && out) {
         float* o = static_cast<float*>(out);
         const ma_uint32 ch = (std::max)(dev->playback.channels, ma_uint32(1));
+        under_water_mix(o, frames, ch, dev->sampleRate, ma_engine_get_volume(static_cast<ma_engine*>(dev->pUserData)));
         const float lo = g_limiter.process(o, frames, ch, dev->sampleRate);
         if (lo < g_limit_min.load(std::memory_order_relaxed)) g_limit_min.store(lo, std::memory_order_relaxed);
         if (auto* wave = g_wave.load(std::memory_order_acquire)) wave->push(o, frames, ch, dev->sampleRate);
@@ -1142,6 +1169,7 @@ void AudioEngine::set_duck(float g) {
     impl_->duck = g;
     if (!impl_->paused) ma_engine_set_volume(&impl_->engine, impl_->master * g);
 }
+void AudioEngine::set_under_water(bool under) { g_under_want.store(under ? 1.0f : 0.0f, std::memory_order_relaxed); }
 float AudioEngine::duck() const { return impl_ ? impl_->duck : 1.0f; }
 float AudioEngine::limiter_take() { return g_limit_min.exchange(1.0f, std::memory_order_relaxed); }
 void audio_set_mix_tap(MixTap tap) { g_mix_tap.store(tap, std::memory_order_release); }
