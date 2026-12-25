@@ -104,6 +104,20 @@ time (afterwards it comes from `vibe_pipeline.cache` / the driver's cache). The 
   The log says `[pipeline] background build <n> (priority <p>) took <s> s` for each. **The notice** (2026-11-27, `draw_compile_notice` in `loader_screen.cpp`, from `vkpipe::compile_status()`): a panel at the top while a batch of background builds runs longer than a second - what is happening in plain words, a bar by estimated time, "n of m", which one (the fragment shader's file name, a few said in words), the time left; "Shaders ready" then a fade. Nothing in it is a list: it is whatever the queue holds. Estimates: each build's last real compile time on this machine in `vibe_pipeline_times.txt` (next to `vibe_pipeline.cache`; key `<module>:<colour outputs>[v]`; only builds of 2 s or more are recorded), else 12.5 s per MB of SPIR-V (min 2 s). Log: `[pipeline] compiling <name> (<key>) - n of m, estimate s`, `... took s (estimate was s)`, `all n background builds done after s`. `VIBE_TEST_COMPILE_NOTICE=1` shows it with made-up numbers. The start-up wait (`finish_terrain_raymarch_pipeline`) shows the same n of m and time left. `VIBE_PIPELINE_COMPILE_JOBS=<n>` allows n at once. At shutdown
   the builds not yet started are dropped (`cancel_queued_builds`).
 - **Three at a time again, with a memory guard** (2026-11-27, `vk_pipelines.cpp`): since the terrain is split into passes each build is small, so `compile_jobs()` defaults to 3. A second or third build starts only while the process's working set + 1.5 GB stays under `VIBE_PIPELINE_COMPILE_BUDGET_GB` (default 6); a build waiting for room looks again every 0.5 s (`memory_allows_another`, working set from `process_memory_mb`, `mem_log.cpp`). Measured cold (`VIBE_TEST_COLD_COMPILE=1 VIBE_NO_PIPELINE_CACHE=1`, RTX 4080, the owner's game running on the same PC; peak by `memwatch.ps1`): one at a time - all 5 builds done 119.5 s after the first started, the full ground shader in use after 101 s, peak working set 2.8 GB, private 8.4 GB; three at a time - all done after 62.2 s, the full ground in use after 62 s, peak working set 4.5 GB, private 10.1 GB. Meanwhile the game runs on the lite build (unchanged: the run's first frame came 31 s into the compile; the frame switches to each full build the frame it arrives).
+- **A second landscape shader only where there is room** (2026-12-25, `shader_schedule.h` `starts_beside`, test `[startup]`
+  "A second big shader build waits"): the landscape's passes have grown to 5 - 7.5 MB of SPIR-V each, and one build takes the
+  driver about 6 GB, not the 1.5 GB the guard above reserved: a first start with an empty driver cache reached 17 GB in use.
+  A shader of 4.7 MB and more (`is_big`) now starts beside another big one only with 6 GB free for each and 4 GB to spare
+  (two at a time on a 32 GB machine with little else open, one at a time on 16 GB). One at a time takes about twice as long
+  until the full picture (some 14 minutes against 7); the lite build is drawn meanwhile. Sizes passed by hand
+  (`FragmentFile::estimated_bytes`) must be the shader's real size: four were out of date, so the guard took them for small ones
+  and the notice said 50 s for a build of 150.
+- **The driver compiles again after EVERY start** (measured 2026-12-25, driver 621.01, RTX 4080): with every pipeline a hit in
+  our cache (`VIBE_LOG_PIPELINES=1`), one of its threads is busy for the first four minutes or so in most runs, from the first
+  drawn frame on, and the RAM in use goes up and down between 2.4 and 5.5 GB meanwhile; the game's own heaps stay at 1.2 GB.
+  It is not a leak (four laps, `VIBE_LOG_MEM`). Without effect: the upscaler and frame generation off, the lite terrain, no
+  pipeline cache of ours, an empty driver cache, `VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT`. Compare RAM between runs only
+  with `[mem-threads]` showing that thread idle in both.
 - **Compiling without -O is worse**: the same shader as unoptimised SPIR-V (0.9 MB instead of 9.8 MB)
   took the driver past 14 GB for one build. Keep `-O`.
 - Test hooks: `VIBE_TEST_COLD_COMPILE=1` (or `=<part of a file name>`) changes the SPIR-V header's

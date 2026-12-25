@@ -369,7 +369,7 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     // SPIR-V and module only while they are actually compiling.
     init_terrain_water_pass();
     terrain_rm_build_[0] = vkpipe::build_graphics_pipeline_async(device_, cfg, 0,
-        {sd + "/terrain_raymarch.frag.spv", 4382760});
+        {sd + "/terrain_raymarch.frag.spv", 7358572});
     g_rm_variant_cfg[1] = cfg;
     auto reduced = cfg;
     reduced.color_formats = { scene_color_format_, motion_vec_format_ };
@@ -393,8 +393,8 @@ void VulkanEngine::terrain_rm_request_variant(int i) {
     g_rm_variant_ok[i] = false;
     const std::string sd = VIBE_SHADER_DIR;
     terrain_rm_build_[i] = vkpipe::build_graphics_pipeline_async(device_, g_rm_variant_cfg[i], i == 1 ? 1 : 0,
-        i == 1 ? vkpipe::FragmentFile{sd + "/terrain_raymarch_summer.frag.spv",3589148}
-               : vkpipe::FragmentFile{sd + "/terrain_reduced.frag.spv",4380400});
+        i == 1 ? vkpipe::FragmentFile{sd + "/terrain_raymarch_summer.frag.spv",5647248}
+               : vkpipe::FragmentFile{sd + "/terrain_reduced.frag.spv",7356212});
 }
 
 // The small variant writes exactly the same distance and zero shade

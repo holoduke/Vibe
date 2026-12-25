@@ -125,14 +125,14 @@ VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig
 // variants, the ground bake, the mesh-terrain water) that the game starts without and takes
 // over when they are ready. The builds run lowest `priority` first, then in the order they were
 // asked for, at most compile_jobs() at once: a first-start compile of one of them takes the
-// driver's compiler 3-5 GB of memory, and all five side by side took the game to 15 GB in use,
+// driver's compiler about 6 GB of memory, and all five side by side took the game to 15 GB in use,
 // 21 GB committed. VIBE_PIPELINE_COMPILE_JOBS=<n> sets the number (default 3 since the passes split; a second or third
-// starts only while the working set + 1.5 GB stays under VIBE_PIPELINE_COMPILE_BUDGET_GB, default 6).
+// starts only while there is memory for it: shader_schedule.h starts_beside).
 // Supply a file for a single-use fragment. The compiler worker reads,
 // decompresses and destroys its shader module within the same memory slot.
 struct FragmentFile {
     std::string path;
-    size_t estimated_bytes = 0; // initial progress estimate, overridden by measured timings
+    size_t estimated_bytes = 0; // its SPIR-V size: the first guess of the time and whether it is a big one (shader_schedule.h is_big)
 };
 std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const GraphicsPipelineConfig& cfg,
                                                      int priority = 0, FragmentFile fragment = {});
