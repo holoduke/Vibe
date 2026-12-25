@@ -1,5 +1,5 @@
-"""RUSSET POINT, the viewpoint on the sandstone cliffs north-east of home: car park, path, kiosk, terrace, skywalk.
-blender -b --python tools/clifftop/make_viewpoint.py     then: vibe_placepack .. --far, vibe_navbake (docs/systems/places.md)
+"""RAVEN POINT (its files are called russet_point), the viewpoint on the black sea cliffs north-east of home: car park, path, kiosk, terrace, skywalk.
+blender -b --python tools/clifftop/make_viewpoint.py     then: vibe_navbake, vibe_roadbake (docs/systems/places.md)
 X east (to the sea), Y north, Z up; the origin is the terrace's paving at home (1610, 73.2, -1977). The cliff's lip is
 at X 33 - 35, the sea 52 m below. Writes the model, colliders, people's places, paint and the ground's shapes."""
 from pathlib import Path
@@ -55,12 +55,18 @@ def car_park():
     n = 14
     for i in range(n):
         a, b = CX0+(CX1-CX0)*i/n, CX0+(CX1-CX0)*(i+1)/n
+        if i == 0:                                     # (the first two metres between the gate's ends are the lip's)
+            for s in (-1, 1): quad('asphalt', *[(x, y, PARK) for x, y in (((a, GATE), (b, GATE), (b, CY-.05), (a, CY-.05)) if s > 0 else ((a, -CY+.05), (b, -CY+.05), (b, -GATE), (a, -GATE)))], along=(1, 0, 0))
+            continue
         for j in range(4): quad('asphalt', (a, ys[j], PARK), (b, ys[j], PARK), (b, ys[j+1], PARK), (a, ys[j+1], PARK), along=(1, 0, 0))
     for s in (-1, 1): quad2('kerb', (CX0, s*GATE, PARK-.5), (CX0, s*CY, PARK-.5), (CX0, s*CY, PARK), (CX0, s*GATE, PARK))
-    lip = CX0-.58                                      # the paving runs out to the road's own end
-    quad('asphalt', (lip, -GATE, PARK), (CX0, -GATE, PARK), (CX0, GATE, PARK), (lip, GATE, PARK), along=(1, 0, 0))
-    quad('asphalt', (lip, GATE, PARK-.5), (lip, -GATE, PARK-.5), (lip, -GATE, PARK), (lip, GATE, PARK))
-    pad(CX0-.6, -CY, CX1, CY, PARK)
+    lip, low = CX0-.60, PARK-.125                       # the paving falls 12 cm over its first two metres to the road's own end
+    quad('asphalt', (lip, -GATE, low), (CX0+2, -GATE, PARK), (CX0+2, GATE, PARK), (lip, GATE, low), along=(1, 0, 0))
+    quad('asphalt', (lip, GATE, low-.3), (lip, -GATE, low-.3), (lip, -GATE, low), (lip, GATE, low))
+    for s in (-1, 1):                                  # the wedge beside it
+        h = low+(PARK-low)*.6/2.6; p, q, r = (CX0, s*GATE, h-.02), (CX0+2, s*GATE, PARK), (CX0, s*GATE, PARK)
+        tri('kerb', *((p, q, r) if s > 0 else (q, p, r)))
+    pad(CX0+2, -CY, CX1, CY, PARK); pad(CX0-.6, -GATE, CX0+2, GATE, low, PARK)
     kerb((CX0, CY), (CX1, CY)); kerb((CX0, -CY), (CX1, -CY))
     for s in (-1, 1):
         kerb((CX0, s*GATE), (CX0, s*CY)); kerb((CX1, s*(HALF+.1)), (CX1, s*CY))
@@ -89,9 +95,9 @@ def car_park():
     P = [(a+.15, AISLE), (b, AISLE), (b, CY-.35), (a+.15, CY-.35)]
     # the corners by the path stay free: hatched; the north one holds the bicycles
     paint.append('hatch 0.12 0.75 45 white wear 0.3 n 4 '+' '.join('%.3f %.3f %.3f' % (px, PARK, -py) for px, py in [(south[-1][1]+.15, -AISLE), (b, -AISLE), (b, -CY+.35), (south[-1][1]+.15, -CY+.35)]))
-    paint.append('arrow -59.6 %.3f 1.7 1.5708 ahead 2.4 white wear 0.35' % PARK)
-    paint.append('arrow -59.6 %.3f -1.7 -1.5708 ahead 2.4 white wear 0.35' % PARK)
-    pline((CX0+.25, 0), (CX0+.25, GATE-.4), .3, 'white', .3)
+    paint.append('arrow -57.8 %.3f 1.7 1.5708 ahead 2.4 white wear 0.35' % PARK)
+    paint.append('arrow -57.8 %.3f -1.7 -1.5708 ahead 2.4 white wear 0.35' % PARK)
+    pline((CX0+2.2, .3), (CX0+2.2, GATE-.4), .3, 'white', .3)
     # Gullies in the gutters, with cast gratings.
     with close():
         for x in (-52, -41):
@@ -125,8 +131,8 @@ def car_park():
     # The place's name, cut in a standing stone where the road comes in, and the parking sign.
     with at(-63.6, -6.3, PARK, -90+14):
         cbox('sand', (-1.75, -.22, -.7), (1.75, .22, 1.18), .06); cbox('sand_c', (-1.95, -.36, -.7), (1.95, .36, .16), .04)
-        raised('RUSSET POINT', 'bronze', .33, lambda u, v: Vector((u, -.222, .80+v)), Vector((0, -1, 0)), .018, 3.1)
-        text('CLIFF VIEW  ·  SKYWALK  ·  CAFE', 'engrave', .115, lambda u, v: Vector((u, -.2225, .46+v)), 3.0)
+        raised('RAVEN POINT', 'bronze', .33, lambda u, v: Vector((u, -.226, .80+v)), Vector((0, -1, 0)), .018, 3.1)
+        raised('CLIFF VIEW  ·  SKYWALK  ·  CAFE', 'bronze', .125, lambda u, v: Vector((u, -.226, .42+v)), Vector((0, -1, 0)), .016, 3.0)
         BOX((-1.95, -.36, -.3), (1.95, .36, 1.18))
     with at(-60.6, CY+.35, PARK, -90):
         tube('zinc', (0, 0, -.4), (0, 0, 2.75), .032, seg=12)
@@ -351,7 +357,7 @@ def terrace():
             tri(m, *(q if s > 0 else (q[0], q[2], q[1]))) if s < 0 else tri(m, *(q[0], q[2], q[1]))
     for n_, a in (('N', pi/2), ('E', 0), ('S', -pi/2), ('W', pi)):
         text(n_, 'bronze', .24, lambda u, v, a=a: pol(2.29 if n_ in 'NS' else 2.29, a, e*2)+Vector((sin(a), -cos(a), 0))*u*.7+Vector((cos(a), sin(a), 0))*v*.7)
-    # The retaining wall: coursed sandstone down into the cliff's turf, a broad coping under the railing.
+    # The retaining wall: coursed stone down into the cliff's turf, a broad coping under the railing.
     n = len(TER)
     for i in range(n-1):
         a, b = TER[i], TER[i+1]
@@ -490,7 +496,7 @@ def panorama(x, y):
             t = deg(i); l = .03 if i % 45 == 0 else .016
             quad('white', P(t-.0014, -.33, .007), P(t+.0014, -.33, .007), P(t+.0014, -.33+l, .007), P(t-.0014, -.33+l, .007))
         for i, nm in ((0, 'N'), (45, 'NE'), (90, 'E'), (135, 'SE'), (180, 'S')): text(nm, 'white', .045, lambda a, v: P(deg(i)+a, -.268+v, .007))
-        text('RUSSET POINT  -  52 METRES ABOVE THE SEA', 'white', .05, lambda a, v: P(a, -.165+v, .007), 2.0)
+        text('RAVEN POINT  -  52 METRES ABOVE THE SEA', 'white', .05, lambda a, v: P(a, -.165+v, .007), 2.0)
         BOX((-w/2, -.25, 0), (w/2, .38, 1.12))
 
 
@@ -504,10 +510,10 @@ def info(x, y, turn):
             P = lambda a, b, h=0: Vector((s*a, -s*(.031+h), b))
             q = lambda m, a0, b0, a1, b1, h: quad(m, P(a0, b0, h), P(a1, b0, h), P(a1, b1, h), P(a0, b1, h))
             q('print', -.94, .78, .94, 1.95, .001); q('teal', -.94, 1.74, .94, 1.95, .002)
-            text('RUSSET POINT', 'white', .13, lambda u, v: P(u-.88, 1.845+v, .003), 1.2, 'LEFT')
-            for i, l in enumerate(('These cliffs are red sandstone, laid down', 'as desert dunes and river sand. Each band', 'is one age of the land; iron gives the colour.', '', 'The sea takes a hand of rock a year. The', 'stacks offshore were headlands once.')): text(l, 'ink', .052, lambda u, v: P(u-.88, 1.64-i*.075+v, .003), 1.02, 'LEFT') if l else None
+            text('RAVEN POINT', 'white', .13, lambda u, v: P(u-.88, 1.845+v, .003), 1.2, 'LEFT')
+            for i, l in enumerate(('These cliffs are black basalt: lava that ran', 'to the sea and cooled. Each band is one', 'flow; the pale lines are ash between them.', '', 'The sea takes a hand of rock a year. The', 'stacks offshore were headlands once.')): text(l, 'ink', .052, lambda u, v: P(u-.88, 1.64-i*.075+v, .003), 1.02, 'LEFT') if l else None
             for i, l in enumerate(('Stay on the path and behind the rail.', 'Keep dogs on a lead. Take litter home.', 'No drones: birds nest in the face.')): text(l, 'red', .048, lambda u, v: P(u-.88, 1.06-i*.075+v, .003), 1.02, 'LEFT')
-            # the cliff in section: beds of sandstone, the sea, the skywalk
+            # the cliff in section: flows of lava, the sea, the skywalk
             for k in range(8):
                 b0, b1 = .90+k*.085, .90+(k+1)*.085
                 q(('band_a', 'band_b', 'band_c', 'band_b')[k % 4], .28, b0, .62+.018*((k*5) % 3)-k*.004, b1, .002)
@@ -517,12 +523,12 @@ def info(x, y, turn):
 
 
 def photo_frame():
-    """A frame of rusted plate to be photographed in, with the red cliffs to the south behind."""
+    """A frame of rusted plate to be photographed in, with the cliffs to the south behind."""
     with at(20.0, -11.2, 0, 14):
         w, h, z = 2.5, 1.65, .55
         for s in (-1, 1): cbox('corten', (s*w/2-(.0 if s > 0 else .14), -.14, .0), (s*w/2+(.14 if s > 0 else 0), .14, z+h+.14), .006); block('corten', s*(w/2+.07), 0, 0, .34, .46, .014, .003); BOX((s*(w/2+.07)-.09, -.15, 0), (s*(w/2+.07)+.09, .15, z+h))
         for b in (z-.32, z+h): cbox('corten', (-w/2, -.14, b), (w/2, .14, b+(.32 if b < 1 else .14)), .006)
-        for s in (-1, 1): raised('RUSSET POINT', 'cream', .19, lambda u, v: Vector((-s*u, s*.1405, z-.16+v)), Vector((0, s, 0)), .014, 2.2)
+        for s in (-1, 1): raised('RAVEN POINT', 'cream', .19, lambda u, v: Vector((-s*u, s*.1405, z-.16+v)), Vector((0, s, 0)), .014, 2.2)
         BOX((-w/2, -.15, z-.32), (w/2, .15, z)); BOX((-w/2, -.15, z+h), (w/2, .15, z+h+.14))
 
 
@@ -567,8 +573,8 @@ records.append('nograss %.2f %.2f %.2f %.2f' % (CX0-.5, -CY-.2, CX1+.2, CY+.2));
 records.append('nograss %.2f %.2f %.2f %.2f' % (PX[1]-.2, -PLAZA_Y[1]-.2, PX[2]+.2, -PLAZA_Y[0]+.2)); records.append('nograss -34.0 -9.0 -28.2 -1.6')
 for x0, y0, x1, y1, top in SHELTERS: records.append('shelter %.3f %.3f %.3f %.3f %.3f' % (x0, -y1, x1, -y0, top))
 for x, y, z, a, b, c in BOXES: records.append('box %.3f %.3f %.3f %.3f %.3f %.3f' % (x, z, -b, a, c, -y))
-for x, y, z, _ in LIGHTS: records.append('light %.3f %.3f %.3f' % (x, z, -y))
-HEAD = '# %s of Russet Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py\n'
+for x, y, z, _ in LIGHTS: records.append('lightin %.3f %.3f %.3f %.2f night' % (x, z, -y, 1.2 if z < level(x)+1.2 else 1.5))
+HEAD = '# %s of Raven Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py\n'
 def put(name, what, lines): (OUT/name).write_text(HEAD % what+'\n'.join(lines)+'\n', newline='\n')
 put('viewpoint.col', 'the sidecar', records)
 (OUT/'viewpoint.paint').write_text('vibe-paint 1\nwear_seed 1977\n'+HEAD % 'the paint'+'\n'.join(paint)+'\n', newline='\n')
@@ -585,8 +591,9 @@ put('russet_point.nav', "the people's places", nav)
 def rect(x0, y0, x1, y1): return '  shape rect %.2f %.2f %.2f %.2f\n' % (AT[0]+x0, AT[2]-y1, AT[0]+x1, AT[2]-y0)
 T = AT[1]
 (OUT/'viewpoint.places').write_text(HEAD % 'the ground'+f'''# The levels - car park, plaza, terrace and the ramps between them - are in the sea cliffs' rule (engine/russet_point.h:
-# the clifftop is stored in assets/regions, vibe_placeauthor sea_cliffs). Here is what stands clear of the place, and
-# the dip under its paving.
+# the clifftop is stored in assets/regions, vibe_placeauthor sea_cliffs). Here is what stands clear of the
+# place, the dip under its paving, and the car park's level once more: the road's shelf ends in it, and where the shelf
+# stops the tiles must have nothing to add.
 place russet_point
   order 340
 {rect(CX0-.4, -CY-1.2, CX1+.4, CY+1.2)}{rect(CX1-.5, -HALF-.5, PX[0], CY+1.0)}  clear rocks 6
@@ -594,6 +601,7 @@ place russet_point
   clear trees 9
   at {AT[0]:.1f} {T:.2f} {AT[2]:.1f}
   tag roadside
+  ground flat {T+PARK-.08:.2f} blend 18
   woods 8 26
 place russet_point_ramp
   order 341
@@ -615,14 +623,21 @@ place russet_point_walk
   tag roadside
 place russet_point_terrace
   order 344
-{rect(8, -8.8, 31.2, 8.8)}{rect(13.5, -12.6, 24, 12.6)}  clear trees 14
+{rect(8, -8.8, 24, 8.8)}{rect(13.5, -12.6, 24, 12.6)}  clear trees 14
   clear props 2
   clear rocks 3
   tag roadside
+# (`clear rocks 0`: no loose stone on the paving, and the cliff's rock walls still stand right below the rim)
+place russet_point_rim
+  order 345
+{rect(24, -9.0, 28, 9.0)}{rect(28, -6.6, 30.8, 6.6)}  clear trees 14
+  clear props 2
+  clear rocks 0
+  tag roadside
 # ... and under the paving the ground lies 35 cm lower
 place russet_point_paving
-  order 345
-{rect(CX0+.2, -CY+.1, CX1, CY-.1)}{rect(CX1-.1, -HALF, PX[1]+.1, HALF)}{rect(PX[1], PLAZA_Y[0], PX[2], PLAZA_Y[1])}{rect(PX[2]-.1, -HALF, 8.6, HALF)}{rect(-33.9, HALF, PX[0], 8.5)}{rect(8.2, -8.6, 28, 8.6)}{rect(27.9, -6.2, 30.8, 6.2)}{rect(30.7, -1.75, 39, 1.75)}{rect(14, -12.6, 24, 12.6)}  tag roadside
+  order 346
+{rect(CX0+.2, -CY+.1, CX1, CY-.1)}{rect(CX1-.1, -HALF-.25, PX[1]+.1, HALF+.25)}{rect(PX[1]-.25, PLAZA_Y[0]-.25, PX[2]+.25, PLAZA_Y[1]+.25)}{rect(PX[2]-.1, -HALF-.25, 8.6, HALF+.25)}{rect(-33.9, HALF, PX[0], 8.5)}{rect(8.2, -8.3, 27.4, 8.3)}{rect(27.2, -5.8, 30.6, 5.8)}{rect(30.5, -1.6, 33, 1.6)}{rect(14.6, -12.2, 23.2, 12.2)}{rect(11.6, -10, 25.2, 10)}  tag roadside
   tag paving
   ground sink 0.35 feather -0.4 0.0
 ''', newline='\n')

@@ -1897,8 +1897,8 @@ it. make it realistic and nice. maybe the water below more blueish because of sa
   overflow" - `wm_stamps` is inlined at every height evaluation). As tiles the height costs the terrain shader
   nothing new; the patch terrain, the RT mesh, physics, grass, woods and the bake take them as every region tile.
   The RT-shadow rule holds: the tiles are part of the base ground.
-  (2026-12-25: the tiles hold `world_sea_cliffs_delta` (`engine/terrain.h`), the rule as it is UNDER roads and places: nothing on Russet Point's road
-  and terraces. Run `vibe_roadbake` first, then `vibe_placeauthor sea_cliffs`, after a change there.)
+  (2026-12-25: the tiles hold `world_sea_cliffs_delta` (`engine/terrain.h`), the rule as it is UNDER roads and places: nothing on a road.
+  Raven Point's levels are part of the rule: `engine/russet_point.h`. Run `vibe_roadbake` first, then `vibe_placeauthor sea_cliffs`, after a change there.)
 - **Colour** (`shaders/sea_cliffs.glsl`, its twin of the line, height and zone; `scl_zone`, `scl_colour`): red,
   ochre, buff and pale pink level beds 1 - 2 m, broad 8 m bands, laminae, iron bands, dark streaks from the rim,
   the foot dark and wet, an algae band at the tide line. Used by the terrain's steep face near

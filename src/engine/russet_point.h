@@ -1,9 +1,9 @@
 #pragma once
-// The ground of Russet Point (assets/places/russet_point): the car park, the path, the plaza and the terrace are levelled
+// The ground of Raven Point (assets/places/russet_point): the car park, the path, the plaza and the terrace are levelled
 // in the sea cliffs' own rule (sea_cliffs.h ground), which is stored as height tiles. A ground shape in viewpoint.places
 // would level the LAND UNDER the cliff instead: 33 m of bank at the cliff's edge that the tiles have to take back sample
 // by sample, and a ridge 3 m high along the terrace came out of it (2026-12-25). x and z from the place's `at`, x east,
-// z south; levels over it. After a change: vibe_placeauthor sea_cliffs, then vibe_roadbake. No engine types.
+// z south; levels over it, 8 cm under the paving (the terrace: 16). After a change: vibe_placeauthor sea_cliffs, then vibe_roadbake. No engine types.
 #include <algorithm>
 #include <cmath>
 
@@ -12,7 +12,7 @@ namespace russet_point {
 inline constexpr float kX = 1610.0f, kY = 73.2f, kZ = -1977.0f;
 // x0, z0, x1, z1, the level at x0 and at x1, the bank's length all round
 struct Level { float x0, z0, x1, z1, h0, h1, bank; };
-inline constexpr float kPark = 1.58f, kPlaza = 0.98f, kTerrace = -0.02f;
+inline constexpr float kPark = 1.52f, kPlaza = 0.92f, kTerrace = -0.16f;
 inline constexpr Level kLevels[] = {
     { -62.4f, -10.1f, -33.6f, 10.1f, kPark, kPark, 13.0f },
     { -34.0f, -9.9f, -28.5f, 2.1f, kPark, kPark, 8.0f },

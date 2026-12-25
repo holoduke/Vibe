@@ -227,7 +227,7 @@ def glass_rail(a, b, first=True, last=True):
 
 # ---------------------------------------------------------------- furniture
 def bench(x, y, z, turn, w=1.9, kind='spotseat'):
-    """Oak slats on two sandstone cheeks, a raked back. Its front looks to the frame's -y."""
+    """Oak slats on two stone cheeks, a raked back. Its front looks to the frame's -y."""
     with at(x, y, z, turn):
         for s in (-1, 1):
             block('sand', s*(w/2-.28), .02, -.12, .22, .46, .53, .018)

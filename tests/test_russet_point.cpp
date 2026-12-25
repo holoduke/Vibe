@@ -1,4 +1,4 @@
-// Russet Point, the viewpoint on the sea cliffs (assets/places/russet_point, tools/clifftop/make_viewpoint.py).
+// Raven Point, the viewpoint on the sea cliffs (assets/places/russet_point, tools/clifftop/make_viewpoint.py).
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -38,7 +38,7 @@ Side side() {
         in >> kind;
         if (kind == "box") { Box b; REQUIRE(bool(in >> b.lo.x >> b.lo.y >> b.lo.z >> b.hi.x >> b.hi.y >> b.hi.z)); s.boxes.push_back(b); }
         if (kind == "bay") { Bay b; REQUIRE(bool(in >> b.at.x >> b.at.y >> b.at.z >> b.yaw)); s.bays.push_back(b); }
-        if (kind == "light") { glm::vec3 p; REQUIRE(bool(in >> p.x >> p.y >> p.z)); s.lights.push_back(p); }
+        if (kind == "lightin") { glm::vec3 p; REQUIRE(bool(in >> p.x >> p.y >> p.z)); s.lights.push_back(p); }
     }
     return s;
 }
@@ -48,7 +48,7 @@ struct Net {
 };
 }  // namespace
 
-TEST_CASE("Russet Point: a rail stands all round the terrace and the skywalk", "[places][russet]") {
+TEST_CASE("Raven Point: a rail stands all round the terrace and the skywalk", "[places][russet]") {
     const Side s = side();
     // every 10 cm of the edge to the drop (x east, z south): solid from the knee to the hip, 1.1 m or higher
     const std::vector<glm::vec2> edge{{8,-9},{14,-13},{24,-13},{31,-6.5f},{31,-1.85f},{39.2f,-1.85f},{40.94f,-.85f},{40.94f,.85f},{39.2f,1.85f},{31,1.85f},{31,6.5f},{24,13},{14,13},{8,9}};
@@ -65,7 +65,7 @@ TEST_CASE("Russet Point: a rail stands all round the terrace and the skywalk", "
     CHECK(s.lights.size() <= 10);
 }
 
-TEST_CASE("Russet Point: thirteen bays", "[places][russet]") {
+TEST_CASE("Raven Point: thirteen bays", "[places][russet]") {
     const Side s = side();
     REQUIRE(s.bays.size() == 13);
     for (const auto& b : s.bays) {
@@ -74,7 +74,7 @@ TEST_CASE("Russet Point: thirteen bays", "[places][russet]") {
     }
 }
 
-TEST_CASE("Russet Point: the way there is gentle and meets the car park level", "[places][roadbake][russet]") {
+TEST_CASE("Raven Point: the way there is gentle and meets the car park level", "[places][roadbake][russet]") {
     const Net net;
     const auto* line = highway::road_points("russet_point/access");
     REQUIRE(line);
@@ -93,25 +93,28 @@ TEST_CASE("Russet Point: the way there is gentle and meets the car park level", 
     CHECK(length > 300.f);
     CHECK(length < 600.f);
     CHECK(steepest < .06f);
-    // its last point: at the paving's lip, half a metre out from the car park's open side
+    // its last point: under the paving's lip, which falls 12 cm to it, half a metre out from the car park's open side
     const auto& a = pts.front(); const auto& b = pts.back();
     const auto& end = std::abs(a.x - at.x) < std::abs(b.x - at.x) ? a : b;
     CHECK(std::abs(end.x - (at.x - 62.5f)) < .1f);
     CHECK(std::abs(end.z - at.z) < .3f);
-    CHECK(std::abs(end.y - (at.y + 1.6f)) < .03f);
+    CHECK(std::abs(end.y - (at.y + 1.46f)) < .03f);
 }
 
-TEST_CASE("Russet Point: no turf comes up through the paving", "[places][roadbake][seacliff][russet]") {
+TEST_CASE("Raven Point: no turf comes up through the paving", "[places][roadbake][seacliff][russet]") {
     const Net net;
     const auto at = places::home().origin("russet_point");
     struct Slab { float x0, z0, x1, z1, y; };
-    for (const Slab& s : {Slab{-61.4f,-8.4f,-34.4f,8.4f,1.6f}, Slab{-20.6f,-9.f,-8.4f,6.8f,1.f}, Slab{9.f,-8.f,27.5f,8.f,0.f}, Slab{28.5f,-5.5f,30.f,5.5f,0.f}, Slab{31.f,-1.f,38.f,1.f,0.f}, Slab{15.f,-12.f,23.5f,12.f,0.f}})
+    for (const Slab& s : {Slab{-59.4f,-8.4f,-34.4f,8.4f,1.6f}, Slab{-20.6f,-9.f,-8.4f,6.8f,1.f}, Slab{9.f,-8.f,27.5f,8.f,0.f}, Slab{28.5f,-5.5f,30.f,5.5f,0.f}, Slab{31.f,-1.f,38.f,1.f,0.f}, Slab{15.f,-12.f,23.5f,12.f,0.f}})
         for (float x = s.x0; x <= s.x1; x += 1.f)
             for (float z = s.z0; z <= s.z1; z += 1.f) {
                 CAPTURE(x, z);
                 const float raised = world_sea_cliffs_delta(at.x + x, at.z + z, kWl);
-                            REQUIRE(world_ground_height(at.x + x, at.z + z, kWl, 9) + raised < at.y + s.y - .05f);
+                            REQUIRE(world_ground_height(at.x + x, at.z + z, kWl, 9) + raised < at.y + s.y - .06f);
             }
+    // where the road's shelf stops inside the car park the tiles hold nothing: a step there is smeared over their samples and came up
+    // through the asphalt
+    for (float x = -61.f; x < -36.f; x += .5f) { CAPTURE(x); REQUIRE(std::abs(world_sea_cliffs_delta(at.x + x, at.z, kWl)) < .05f); }
     // the view is open: from the terrace to the cliff's lip nothing stands higher than the paving, and the land UNDER the cliff's
     // tiles has no step there (a tile's coarser copies cannot follow one: it stood 3 m high along the rail)
     REQUIRE(at.x == russet_point::kX); REQUIRE(at.y == russet_point::kY); REQUIRE(at.z == russet_point::kZ);

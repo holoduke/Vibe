@@ -36,4 +36,4 @@ spot old_shed   "The old cabin"       place old_shed offset -0.5 -7.5 yaw 3.08 n
 spot afterglow  "Afterglow"           place afterglow offset -9 1 yaw 0.10 note "Party centre on the coast road: twelve bowling lanes, an arcade, the Undertow club in the cellar and the Emberline restaurant with its roof terrace"
 spot trail_view "Volcano trail"       at -2543 1343 yaw 2.95 note "Bench and signpost on the volcano's flank: 550 m down to the old cabin, 3.3 km up to the crater"
 spot trail_rim  "Crater rim"          at -3036 2757 yaw 0.27 note "Where the volcano trail ends: a bench below the crater, the whole west in view"
-spot russet     "Russet Point"        place russet_point offset -49 1.7 yaw 1.571 note "Car park, coffee kiosk, viewing terrace and a glass-floored skywalk 52 m above the sea on the red cliffs, off the power station's road"
+spot russet     "Raven Point"         place russet_point offset -49 1.7 yaw 1.571 note "Car park, coffee kiosk, viewing terrace and a glass-floored skywalk 52 m above the sea on the black cliffs, off the power station's road"

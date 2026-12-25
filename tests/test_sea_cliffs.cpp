@@ -96,7 +96,7 @@ TEST_CASE("sea cliffs: the shader's numbers are the header's", "[seacliff]") {
 // level-14 tiles that lie on the cliffs holds the rule's delta over the land, to a few centimetres.
 TEST_CASE("sea cliffs: deterministic, and the shipped height tiles hold the rule's delta", "[seacliff]") {
     REQUIRE(sc::ground(10.0f, 1640.0f, -1900.0f) == sc::ground(10.0f, 1640.0f, -1900.0f));
-    // The tiles are added over everything else, so on the clifftop's road and on Russet Point's terraces they hold what is left
+    // The tiles are added over everything else, so on the clifftop's road and on Raven Point's terraces they hold what is left
     // of the rule there (nothing): terrain.h world_sea_cliffs_delta, the function the tool writes them with.
     std::ifstream net(VIBE_SOURCE_DIR "/assets/world/home.roadnet", std::ios::binary);
     highway::roadnet::reset();

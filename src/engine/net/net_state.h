@@ -21,7 +21,7 @@
 namespace vibe::net {
 
 // 66 moves the first commuter to slot 640, leaving room for the island garrison.
-constexpr uint8_t  kProtocolVersion = 77; // Russet Point's visitors shift the first commuter view by 32.
+constexpr uint8_t  kProtocolVersion = 77; // Raven Point's visitors shift the first commuter view by 32.
           // 76: The megalodon: a third kind of shark, and the mood Breach (75: six speedboats).
           // 71: Football rosters shift the first commuter view by 32.
           // 67: Damage 9 shares tyre shoulders, carcass heat and flat spots at the previous packet size.

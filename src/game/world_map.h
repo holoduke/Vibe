@@ -182,7 +182,7 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
         { "tower", Poi::Tower, "The tower", 1 },
         { "castle_car_park", Poi::Parking, "Car park", 3 },
         { "bruna_lookout", Poi::Parking, "Bruna Lookout", 0 },
-        { "russet_point", Poi::Parking, "Russet Point", 0 },
+        { "russet_point", Poi::Parking, "Raven Point", 0 },
         { "police_station", Poi::Police, "Police station and prison", 1 },
     };
     for (const Row& r : k) if (id == r.id) { out = { r.kind, r.name, r.rank }; return true; }

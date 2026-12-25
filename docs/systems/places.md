@@ -2,19 +2,19 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
-## Russet Point, the viewpoint on the sea cliffs (2026-12-25)
+## Raven Point, the viewpoint on the sea cliffs (2026-12-25)
 
 The owner: "add a touristic spot at the cliffs at sea. also a road to it and a small parking lot."
 
-- **Where**: on the red sandstone cliffs, home (1610, 73.2, -1977), 52 m over the sea. `spot russet` in the travel menu, a P on the map.
+- **Where**: on the black sea cliffs, home (1610, 73.2, -1977), 52 m over the sea. `spot russet` in the travel menu, a P on the map.
 - **Package** `assets/places/russet_point/`. `tools/clifftop/make_viewpoint.py` (shapes: `kit.py`) writes the two models, sidecar, paint, ground and people's places. `place.pkg` and `access.roads` are written by hand.
 - **What is there**: 13 bays (two wide ones by the path), bicycle hoops, toilets, the coffee kiosk The Ledge with picnic tables, a stone terrace with three coin telescopes, benches, a drawn panorama and a photo frame, and a steel skywalk with a glass floor 7 m out past the lip. Nine small lamps.
-- **The road** `russet_point/access`: 6 m wide, off the power station's road. Its plan is searched.
-- **The ground**: four levels stepping down to the edge. The cliffs' height tiles are added over places and roads, so they would have buried both. `world_sea_cliffs_delta` (`engine/terrain.h`) now gives what the tiles hold: nothing on a road or a terrace. The road builder reads the cliffs too (`highway.cpp`, `kBuilderVersion` 8).
-- **People** (`russet_point.nav`): the plane spotters' roles, a vendor and guests at the counter. All 672 slots were in use, so `npc::kMaxAgents` is 704 (protocol 77). `late` in a `.nav` adds a site's people after everybody else's, who keep their numbers. Two cars to drive stand in kept bays (`engine/russet_point.h`), last in the fleet, so older cars keep their save slots.
-- **After a change**, in this order: the Blender script; `vibe_roadbake`; `vibe_placeauthor sea_cliffs`; `vibe_placepack assets/places/russet_point --far 480 --out distant.mesh`; `vibe_navbake assets/places/russet_point`; `vibe_roadbake --check` and `--junctions --strict`.
+- **The road** `russet_point/access`: 359 m, 6 m wide, off the power station's road at (1200, -2088), 4.6 % on average and 5.6 % at the steepest. Its plan is searched.
+- **The ground**: four levels stepping down to the edge, in the sea cliffs' own rule (`engine/russet_point.h`, called by `sea_cliffs.h`), which ships as height tiles. Do not level it with a ground shape in `viewpoint.places`: that moves the land under the cliff, and the tiles' coarser copies then left a ridge 3 m high along the rail. Only the car park (inland, where the road ends) and the dip under the paving are shapes too. `world_sea_cliffs_delta` (`engine/terrain.h`) is what the tiles hold, nothing where a road lies. The road builder reads the cliffs too (`highway.cpp`, `kBuilderVersion` 8).
+- **People** (`russet_point.nav`): the plane spotters' roles, a vendor and guests at the counter. All 672 slots were in use, so `npc::kMaxAgents` is 704 (protocol 77). `late` in a `.nav` adds a site's people after everybody else's, who keep their numbers.
+- **After a change**, in this order: the Blender script (it writes `distant.mesh` too); `vibe_navbake assets/places/russet_point`; `vibe_roadbake`; `vibe_placeauthor sea_cliffs`; `vibe_roadbake --check` and `--junctions --strict`. The levels in `russet_point.h` and in the script go together.
 - **Tests** `[russet]`: a rail without a gap round the terrace and skywalk, the bays, the road's grade and end, no turf through the paving.
-- Commuters do not drive to this car park; its cars are parked scenery and the two to drive.
+- Commuters do not drive to this car park; its cars are parked scenery, and like all cars in a place's bays they can be taken ([vehicles](vehicles.md)).
 
 ## The sea lookout and Shoreside close up (2026-12-24)
 

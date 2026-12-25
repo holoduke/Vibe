@@ -1,4 +1,4 @@
-# RUSSET POINT, the viewpoint on the sandstone sea cliffs - a place package (engine/place_package.h); its models, sidecar,
+# RAVEN POINT (its files are called russet_point), the viewpoint on the black sea cliffs - a place package (engine/place_package.h); its models, sidecar,
 # paint, ground and people's places are written by tools/clifftop/make_viewpoint.py
 vibe-place 2
 id russet_point
@@ -15,15 +15,15 @@ parked take 0.45 0.55 with main within 170 210
 col viewpoint.col
 paint viewpoint.paint
 nav russet_point.nav
-roomlights 60 80
-# the cliff's own stone, sawn and split
-material sand 27 1.00 0.78 0.60 tile 2.3 clean
-material sand_b 27 0.84 0.60 0.45 tile 1.9 clean
-material sand_c 27 1.10 0.93 0.76 tile 2.7 clean
+roomlights 110 145
+# pale stone, sawn and split
+material sand 48 0.67 0.45 0.31 tile 1.7 clean
+material sand_b 48 0.52 0.33 0.225 tile 1.5 clean
+material sand_c 48 0.80 0.60 0.44 tile 2.1 clean
 material joint 24 0.40 0.33 0.27 tile 1.2 clean
 material mortar 24 0.46 0.37 0.30 tile 1.4
 material rock 7 0.92 0.66 0.52 tile 3.0
-material slate 27 0.30 0.31 0.33 tile 1.8 clean
+material slate 48 0.19 0.195 0.21 tile 1.8 clean
 material kerb 24 0.80 0.79 0.75 tile 1.4
 material conc 24 0.72 0.71 0.68 tile 2.2
 material asphalt 38 0.86 0.86 0.87 tile 3 clean
@@ -68,11 +68,11 @@ material print -1 0.90 0.87 0.78
 material pan_sky -1 0.55 0.72 0.80
 material pan_far -1 0.13 0.38 0.47
 material pan_sea -1 0.07 0.26 0.35
-material pan_near -1 0.42 0.17 0.09
+material pan_near -1 0.055 0.056 0.062
 material pan_land -1 0.30 0.34 0.30
-material band_a -1 0.52 0.23 0.12
-material band_b -1 0.66 0.33 0.18
-material band_c -1 0.76 0.47 0.29
+material band_a -1 0.045 0.046 0.050
+material band_b -1 0.085 0.085 0.090
+material band_c -1 0.42 0.39 0.35
 material flag_r 29 0.62 0.12 0.07 tile 0.6
 material flag_c 29 0.95 0.86 0.68 tile 0.6
 material flag_b 29 0.05 0.17 0.30 tile 0.6
