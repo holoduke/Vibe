@@ -298,7 +298,19 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
     S.on = tps_active();
     if (!S.on) { S.dist = S.shoulder_room = S.corner_room = -1.0f; S.f.body_yaw_set = false; S.have_prev = false; S.depth_set = false; S.f.aim_set = false; return false; }
     const float dt = glm::clamp(last_frame_dt_, 0.0f, 0.1f);
-    const glm::vec3 eye = player_.eye_position();          // (the caller has the interpolated position in place)
+    glm::vec3 eye = player_.eye_position();                // (the caller has the interpolated position in place)
+    {   // (a landing: state/tps.h land_off)
+        const bool air = !player_.on_ground;
+        if (S.was_air && !air && S.air_v < -4.0f && S.dist >= 0.0f) S.land_v = glm::max(S.air_v, -16.0f) * 0.5f;
+        if (air) S.air_v = player_.velocity.y;
+        S.was_air = air;
+        constexpr float w = 13.0f;
+        const float c = S.land_v + w * S.land_off, e = std::exp(-w * dt);
+        S.land_off = (S.land_off + c * dt) * e;
+        S.land_v = (S.land_v - w * c * dt) * e;
+        S.land_off = glm::clamp(S.land_off, -0.35f, 0.0f);
+        eye.y += S.land_off;
+    }
     const glm::vec3 fwd = player_.forward();
     const glm::vec3 right = player_.right();
     S.ads += ((body_aim_ ? 1.0f : 0.0f) - S.ads) * ease(dt, 0.08f);

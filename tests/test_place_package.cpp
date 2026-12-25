@@ -316,3 +316,18 @@ TEST_CASE("Harbor transfer clears the stacks and keeps the spreader attached", "
         CHECK(std::abs(bottom - 10.48f - p.lift) < .001f);
     }
 }
+
+TEST_CASE("a newer copy of a shipped place answers for all of its files", "[package][sources]") {
+    const std::string d = test::tmp_path("newer_copy").generic_string();
+    std::filesystem::create_directories(d);
+    { std::ofstream f(d + "/people.nav"); f << "node a 0 0 0\n"; }
+    const std::string was = res::mounted("hospital");
+    res::mount("hospital", d);
+    CHECK(res::resolve("assets/places/hospital/people.nav") == d + "/people.nav");
+    CHECK(res::resolve("asset:places/hospital/people.nav") == d + "/people.nav");
+    CHECK(res::where("assets/places/hospital/place.pkg").find(d) == std::string::npos);      // (what the copy lacks stays the game's)
+    CHECK(res::where("asset:places") .find(d) == std::string::npos);
+    if (was.empty()) res::unmount("hospital"); else res::mount("hospital", was);
+    CHECK(res::where("assets/places/hospital/people.nav").find(d) == std::string::npos);
+    std::error_code ec; std::filesystem::remove_all(d, ec);
+}

@@ -63,6 +63,8 @@ inline bool dress_is_hotel(uint8_t dress) { return (dress & 0xF8u) == kDressHote
 constexpr uint8_t kDressClub = kDressCourt | kDressStreet;
 inline bool dress_is_club(uint8_t dress) { return (dress & 0xF8u) == kDressClub; }
 PersonLook people_look(uint32_t person, uint8_t dress);
+// "<who>@<outfit>" of a MetaHuman look ("own": the outfit it was made in); empty for the others.
+std::string people_mh_wears(const PersonLook& L);
 
 // outfits: the soldier's kit, fatigues, tee, civil, work, jacket; the women's blouse (and skirt), jeans; shorts on builds 1-6
 // the beach's (2026-12-06, make_people.py "THE BEACH"): men's swim shorts bare-chested, the same with a T-shirt, the bartender's shirt and apron;

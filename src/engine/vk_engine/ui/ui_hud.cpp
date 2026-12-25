@@ -161,6 +161,7 @@ void VulkanEngine::build_hud_ui() {
     if (hs.rocket) draw_rocket_hud();   // launch prompt, count, mission panel (rocket.cpp)
     tower_hud();                        // a lift's button the eye looks at (places/tower.cpp)
     wdoor_hud();                        // a door within reach: the key and what it does (doors.cpp)
+    strongbox_hud();                    // the metal box in the old cabin: the key and what it does (places/strongbox.cpp)
     sleep_hud();                        // a bed within reach: the key; in bed: the dark, the night that passed (player/sleep.cpp)
     seat_hud();                         // a free seat within reach: the key; seated: get up (player/seat.cpp)
     stdet_hud();                        // the jukebox: the key for the next record, what plays (station_detail.cpp)

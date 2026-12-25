@@ -39,6 +39,9 @@ bool on();                                  // VIBE_PLACE_REMOTE is set
 const std::string& base();                  // its value, without a trailing '/'
 void set_base(const std::string& url);         // (tests: another remote than the environment's; "" none)
 
+// Whether a place comes from outside the game's own assets/places (worlds/, a listed folder, a remote: engine/world_sources.h).
+bool from_outside(const std::string& id);
+
 // Why a fetch failed. kNotThere, kMismatch and kManifest do not mend by waiting (Retry: tried again rarely).
 enum Fail : int { kOk = 0, kNoAnswer = 1, kHttp = 2, kNotThere = 3, kWrite = 4, kMismatch = 5, kManifest = 6, kCancelled = 7, kBadUrl = 8 };
 inline bool permanent(int why) { return why == kNotThere || why == kMismatch || why == kManifest || why == kBadUrl; }

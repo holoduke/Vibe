@@ -166,6 +166,9 @@ inline bool is_pilot(uint8_t look) { return dress_of(look) == Dress::Garrison &&
 // with the same two bits set (dressed() gives them to a Clerk and to no other office person). The renderer draws the staff outfit
 // (engine/mh_people.h kCtxShop). The byte goes over the wire as before: no protocol change.
 inline bool is_shop_staff(uint8_t look) { return dress_of(look) == Dress::Office && (look & kLookPolice) == kLookPolice; }
+// A HIKER (2026-12-25; the owner: "people walking in the forest should wear hiking clothing and gear"): Dress::Civilian with both bits
+// (dressed() gives them to a Hiker and to no other civilian). Drawn in wear.txt's "hike" rows with a rucksack (people/hiker_gear.cpp).
+inline bool is_hiker(uint8_t look) { return dress_of(look) == Dress::Civilian && (look & kLookPolice) == kLookPolice; }
 // A NIGHT PLACE'S OWN PEOPLE (2026-12-22, the party centre: door, bars, kitchen): Dress::Office with bit 7 set and bit 3 clear (dressed() gives bit 7
 // to no office person but a Clerk). Black shirts: engine/mh_people.h kCtxHouse.
 inline bool is_house_staff(uint8_t look) { return dress_of(look) == Dress::Office && (look & kLookPolice) == 0x80; }
@@ -321,6 +324,8 @@ public:
     // (x, z), and whether somebody on foot can be there - not water, a cliff, a road or a roof.
     // Hikers (npc.cpp step_hiker) walk the country round the players by these two alone.
     void set_ground(std::function<float(float, float)> height, std::function<bool(float, float)> walkable);
+    // THE WALKING TRAILS (before populate; engine/trails.h `lines`): with these the hikers keep to them and nobody crosses the wild.
+    void set_trails(std::vector<std::vector<glm::vec2>> lines);
     // THE SHUTTLE BUS (before populate, after set_road and set_ground; npc.cpp "THE BUS"): `stops`
     // are places near the road where it halts (it drives the course one way, round and round),
     // `dests` where the people who get out at each go to do their work before they come back

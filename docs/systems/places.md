@@ -28,6 +28,11 @@ Rebuild the models and collision boxes with `blender -b --python tools/picnic/ma
 
 ## The old shed (2026-12-24)
 
+**The metal box** (2026-12-25). On the wooden chest in the corner stands a steel strongbox. Its rules are in `src/game/strongbox.h` (tests
+`[strongbox]`), its parts and camera in `places/strongbox.cpp`, its model in `tools/shed/make_box.py`. E opens it: the latch turns, the lid
+goes up and the camera moves over it and looks down at what is inside; E again takes the pistol, walking or E steps back. Whether the
+pistol has been taken is in the inventory (`game/inventory.h box_pistol`). `VIBE_TEST_BOX=<frame>[,<frame of the second Use>]` plays it.
+
 Owner: "on my saved location add a small wooden building, it's in the middle of nowhere. a shed. a bit old". It stands alone
 at (-2573, 987), on a hilltop west of the volcano, 10 m from where the owner had saved, with its open door toward that spot (half open, the leaf left 47 cm of the doorway and nobody could go in: `tests/test_rock_walk.cpp`).
 One room of 4.2 x 3.2 m to walk into. The menu lists it as "The old cabin" (`home.travel`). It rests on field stones, so the
@@ -3470,6 +3475,29 @@ All through `tools/mall/make_mall.py` (+ `mall_roads.py`); no builder code chang
 What the main road's new line costs: its bend lies up to 50 m west of the highway, where the slope is higher - A CUT OF UP TO 14 M (land 74.4 m, road 60.2 m at (1425, 1979); the old line had 12 m by the ridge), and it passes 16 m from the power line's angle tower at (1420, 1960) (was 38 m; the tower stands at the cut's top). The west road's swing lies 4.5 m from the power line's wires (overhead; the towers keep 18 m off a road by their own rule) on a fill of 4.5 m. `place mall_approach` (no rocks) covers the new lines; its west rectangles reach the power line only where the road keeps the towers off already (a tower keeps out of what claims the `rocks` layer). NOT SEEN IN THE GAME: both game runs were before this change - the cut, the tower by it and the pavements round the new bends are checked by numbers only (the strict check, `--at` heights).
 
 **The inside is not read from the air** (`place.pkg`: `stream inside .. below 90`; `place_package.h Stream::below`, `pkg_levels::read_distance`, `package_stream.cpp`; tests `[pkglevels]`). The stream was read whenever the eye was within 180 m of the building's box - height over its top counted as distance, so an aircraft 100 - 170 m over the roof read 276 parts / 405 000 triangles and the frame they landed in took 20 - 25 ms. `below <m>`: a stream is read only while the eye is no more than <m> over its box's `top`; higher, its distance counts as at least `read` plus the metres over the limit (never read; one that is in is given back (free - read) m over the limit - no flicker at it). 90 = the `out` of the `shops` detail, the only thing that draws the stream: whoever is near enough to see the inside through the vault's or the lantern's glass (within 75 - 90 m of the box) still has it. A walker, a car and a low pass (under 104 m over the terrace) read it as before. Not run in the game.
+
+## Parts of the world from outside: where the game looks (2026-12-25)
+
+The owner: "we want to load parts of the world from external source. with data files ... analyse that everything is following same
+system". The format is the place package below; this is where packages come from (`engine/world_sources.h`, tests `[sources]`), later ones
+winning over earlier ones of the same version:
+
+1. `assets/places` - the game's own. 2. The cache - what a remote sent before. 3. **`worlds/`** beside the game: a folder dropped in there
+is in the world at the next start. 4. **`world_sources.txt`** beside the game: `folder <path>`, `remote <url>`, `without <id>`; a line that
+is not understood is named in the log and skipped. 5. `VIBE_PLACE_PACKAGES`, `VIBE_PLACE_REMOTE` (tests; the remote there wins).
+
+What did not follow the one system, and does now:
+
+- **People.** The places with people were a list of ids in `npc_world.cpp`. A package from outside (`place_fetch::from_outside`) now brings
+  its own with its `nav` line, added last so that everybody else keeps his number, and they walk by its `navmesh` when it has one.
+- **A newer copy of one of the game's places** brought its walls and not its people: `pkg:` paths went to the copy, `assets/places/<id>/..`
+  paths did not. `res::` now sends both to the copy (`resource.cpp newer_copy`), and the readers of `.nav` files ask it.
+- **Doors of a remote's package.** `doors.cpp` opened every record at the start; one that was not fetched yet counted as refused for the
+  rest of the run. It is left until it has arrived, and an absent manifest of a remote is asked for again.
+- **A package that arrives while the game runs** was missing from `place_package::records()`, which is what doors, map and traffic read.
+
+Still so: roads and people of a package that arrives in the middle of a run come at the next start; one remote at a time; two players must
+have the same packages (nothing compares them yet).
 
 ## Places as data: the place package format (2026-12-09, agent "pkg")
 

@@ -473,6 +473,7 @@ add_library(vibe_core STATIC
     src/engine/place_package.cpp
     src/engine/paint.cpp
     src/engine/place_fetch.cpp
+    src/engine/world_sources.cpp
     src/engine/race_track.cpp
     src/engine/track_dress.cpp
     src/npc/npc.cpp
@@ -831,6 +832,8 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/wildlife.cpp
     src/engine/vk_engine/people/face_morph.cpp
     src/engine/vk_engine/places/doors.cpp
+    src/engine/vk_engine/places/strongbox.cpp
+    src/engine/vk_engine/people/hiker_gear.cpp
     src/engine/vk_engine/render/post.cpp
     src/engine/vk_engine/render/post_fx.cpp
     src/engine/vk_engine/render/atmosphere.cpp

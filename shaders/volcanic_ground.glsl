@@ -262,7 +262,8 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
 // and blue, leaving a dim red seam long after the centre turns black.
 vec3 lavaEmission(float heat) {
     float h2=heat*heat, h4=h2*h2;
-    return vec3(9.*h2*heat,1.82*h4*heat,.155*h4*h4);
+    // (2026-12-25: more green, less blue - the hottest places went to pink on the screen instead of orange and yellow)
+    return vec3(8.4*h2*heat,2.75*h4*heat,.10*h4*h4);
 }
 
 // BY DAY, FROM AFAR (2026-12-23, the owner: "during the day the lava is glowing too much from large distance"): in sunlight
@@ -274,6 +275,9 @@ vec3 lavaSeen(float t) {
     //  a distance". What had glowed too much was the haze over it, fx.cpp: that stays off by day; the liquid itself is a red thread again)
     return (1.-.66*scene.sun_direction.w*smoothstep(90.,1100.,t))/mix(ground_haze_ext(t),vec3(1.),scene.sun_direction.w);
 }
+
+// CLOSE BY the open melt fills the view: the eye stops down for it, and it is orange and yellow instead of a white hole in the picture.
+float lavaNear(float t) { return mix(.56,1.,smoothstep(25.,260.,t)); }
 
 // Read the crust's joint field at two scales. Advect coordinates before
 // erosion so fresh fissures and the clinker on their rims travel together.
@@ -292,14 +296,16 @@ vec4 lavaPlates(vec2 p,float t) {
 // a place glows is how deep in that layer it lies - black on top, red a hand further in, orange, yellow at the melt - so an edge shows the
 // plate's thickness, and a fold in the melt its own round. (volcano.cpp stream_beds gives the whole stream its bulge: that is in the land.)
 // `p`: metres along (x) and across (y) in coordinates that run with the liquid. 1: a plate's top .. 0: the bottom of a seam.
-float lavaTop(vec2 p,float close_,float t) {
+// `rope`: how much of the skin's ropes stand up. The ray goes through a skin without any: fine ridges along the stream, crossed at a slant, hid
+// one another line by line - the bright patches looked combed (2026-12-25). They are drawn on what the ray has found, a hand wide at least.
+float lavaTop(vec2 p,float close_,float t,float ropes) {
     vec4 rubble=brunaRock(p,13.7,t);
     vec4 raft=brunaRock(p+(rubble.rg-.5)*.62,58.,t);
     float body=.62*raft.r+.26*rubble.g+.12*(1.-raft.a);                  // (plates of a metre or two, cut by the scan's own joints)
     float top=smoothstep(.40-.16*close_,.50-.14*close_,body);
     // ropes in the skin between them, drawn out along the stream; clinker on the plates
-    float rope=brunaRock(vec2(p.x*.30,p.y*1.35)+(rubble.gb-.5)*.4,7.3,t).r;       // (out of the scan, not a sine: evenly spaced lines read as a comb)
-    return clamp(top*(.80+.20*rubble.r)+(1.-top)*(.03+.26*rope),0.,1.);
+    float rope=ropes>0. ? brunaRock(vec2(p.x*.30,p.y*1.0)+(rubble.gb-.5)*.4,7.3,max(2.*t,95.)).r : .5;       // (out of the scan, not a sine: evenly spaced lines read as a comb)
+    return clamp(top*(.80+.20*rubble.r)+(1.-top)*(.10+.34*ropes*(rope-.5)),0.,1.);
 }
 struct LavaBody { float top; vec2 at; vec2 slope; };
 // `eye`: the ray in the same coordinates, y the way into the lava (metres a metre of depth); `depth` the layer (m).
@@ -309,22 +315,63 @@ LavaBody lavaBody(vec2 p,vec2 eye,float depth,float close_,float t) {
     if (near_>0.) {
         depth*=near_;
         float l=length(eye); eye*=min(1.,3.2/max(l,1e-3));
-        const int N=12;
-        float h0=1.,g0=1.-lavaTop(p,close_,t);
+        // (2026-12-25: 12 even steps drew every slope of a plate as a staircase - the combed lines in the bright patches. More steps near by,
+        //  begun at another depth in each pixel and frame, and the crossing itself halved in on)
+        int N=int(mix(24.,9.,smoothstep(5.,45.,t)));
+        float jit=vl_ign(gl_FragCoord.xy,scene.rt_flags.w,67.);
+        float h0=1.,g0=1.-lavaTop(p,close_,t,0.);
         for (int i=1;i<=N && g0>0.;++i) {
-            float h1=1.-float(i)/float(N);
-            vec2 q=p+eye*(depth*(1.-h1));
-            float g1=h1-lavaTop(q,close_,t);
-            if (g1<=0. || i==N) { float u=clamp(g0/max(g0-g1,1e-4),0.,1.); b.at=p+eye*(depth*(1.-mix(h0,h1,u))); break; }
+            float h1=i==N ? 0. : 1.-(float(i)-.98*jit)/float(N);
+            float g1=h1-lavaTop(p+eye*(depth*(1.-h1)),close_,t,0.);
+            if (g1<=0. || i==N) {
+                for (int j=0;j<3 && g1<=0.;++j) {
+                    float hm=.5*(h0+h1),gm=hm-lavaTop(p+eye*(depth*(1.-hm)),close_,t,0.);
+                    if (gm>0.) { h0=hm; g0=gm; } else { h1=hm; g1=gm; }
+                }
+                float u=clamp(g0/max(g0-g1,1e-4),0.,1.); b.at=p+eye*(depth*(1.-mix(h0,h1,u))); break;
+            }
             h0=h1; g0=g1;
         }
     }
-    b.top=lavaTop(b.at,close_,t);
+    b.top=lavaTop(b.at,close_,t,1.);
     if (near_>0.) {
-        const float E=.07;
-        b.slope=vec2(lavaTop(b.at+vec2(E,0.),close_,t)-b.top,lavaTop(b.at+vec2(0.,E),close_,t)-b.top)*(depth/E);
+        float E=max(.05,.004*t);
+        b.slope=vec2(lavaTop(b.at+vec2(E,0.),close_,t,1.)-b.top,lavaTop(b.at+vec2(0.,E),close_,t,1.)-b.top)*(depth/E);
     }
     return b;
+}
+// THE PATH AS A CURVE (2026-12-25, "some artifacts closeup": a straight cut across the stream). The traced path is made of straight pieces; read from
+// the nearest one, how far along a place lies jumps by a metre or two where the next piece takes over - a cut through every plate, and one tilt
+// of the crust beside another. Each node has a direction half-way between its two pieces, and a place is held between the lines ACROSS the
+// stream at a piece's two ends: the same line for both pieces that meet there, so nothing jumps.
+bool lavaPiece(int s,int k) {
+    if (s<k*kStreamNodes || s+1>=(k+1)*kStreamNodes) return false;
+    vec4 a=kStreamPath[s],b=kStreamPath[s+1];
+    return a.w+b.w>0. && distance(a.xy,b.xy)>1.;
+}
+vec3 lavaRun(int s) { vec4 a=kStreamPath[s],b=kStreamPath[s+1]; float l=max(distance(a.xy,b.xy),.01); return vec3((b.xy-a.xy)/l,(a.z-b.z)/l); }
+vec3 lavaTurn(int s,int k) {                              // (the direction and the fall at node s)
+    bool p=lavaPiece(s-1,k),q=lavaPiece(s,k);
+    if (!p && !q) return vec3(1.,0.,0.);
+    vec3 v=p&&q ? lavaRun(s-1)+lavaRun(s) : (q ? lavaRun(s) : lavaRun(s-1));
+    return vec3(normalize(v.xy),p&&q ? .5*v.z : v.z);
+}
+void lavaCurve(vec2 d,inout LavaStream r) {
+    int k=r.seg/kStreamNodes,s=r.seg;
+    for (int i=0;i<2;++i) {
+        vec4 a=kStreamPath[s],b=kStreamPath[s+1];
+        vec3 ta=lavaTurn(s,k),tb=lavaTurn(s+1,k);
+        float qa=dot(d-a.xy,ta.xy),qb=dot(d-b.xy,tb.xy);
+        if (i==0 && qa<0. && lavaPiece(s-1,k)) { --s; continue; }
+        if (i==0 && qb>0. && lavaPiece(s+1,k)) { ++s; continue; }
+        float u=clamp(qa/max(qa-qb,.01),0.,1.);
+        vec3 f=mix(ta,tb,u);
+        r.dir=normalize(f.xy); r.fall=f.z;
+        vec2 o=d-mix(a.xy,b.xy,u);
+        r.side=o.y*r.dir.x-o.x*r.dir.y;
+        r.along=(float(s-k*kStreamNodes)+u)*kStreamStep;
+        break;
+    }
 }
 // The streams on the flanks. Steep and quick: near a mouth almost all of it is open and yellow, further down it carries
 // more and more dark rafts, torn along the stream, and the slow margins freeze.
@@ -346,6 +393,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     col=mix(col,col*(.34/(1.+4.*dot(col,vec3(.2126,.7152,.0722)))),burnt);
     col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*lavaSeen(t)*mix(1.,.16,scene.sun_direction.w)*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
     if (s.edge>2.+px) return;
+    lavaCurve(d,s); across=vec2(-s.dir.y,s.dir.x);
     vec4 bank=brunaRock(d,21.,t);
     float margin=s.edge+1.7*(bank.r-.49)+.5*(bank.g-.48);
     float wet=1.-smoothstep(-.5-px,.35+px,margin);
@@ -380,7 +428,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     vec3 hv=normalize(L3-rd); crust+=scene.sun_color.rgb*scene.sun_color.a*(.05*pow(max(dot(cn,hv),0.),46.)*step(.01,sunk));
     crust+=scene.sky_color.rgb*.05*pow(1.-clamp(dot(-rd,cn),0.,1.),4.);
     crust*=smoothstep(.10,.75,top);
-    col=mix(col,crust+lavaEmission(clamp(hot,0.,1.12))*lavaSeen(t),wet);
+    col=mix(col,crust+lavaEmission(clamp(hot,0.,1.12))*lavaSeen(t)*lavaNear(t),wet);
 }
 
 void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {
@@ -456,5 +504,5 @@ void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {
     vec3 micro=normalize(vec3((plate.z-.5)*.57-slopeL.x,1.,(fine-.44)*.51-slopeL.y));
     float grazing=pow(1.-clamp(dot(-rd,micro),0.,1.),4.);
     crust+=scene.sky_color.rgb*(.012+.16*grazing)*(.42+fine);
-    col=mix(col,crust+lavaEmission(clamp(hot,.0,1.12))*lavaSeen(t),wet);
+    col=mix(col,crust+lavaEmission(clamp(hot,.0,1.12))*lavaSeen(t)*lavaNear(t),wet);
 }

@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <map>
+#include <set>
 #include <vector>
 
 #include "npc/npc.h"
@@ -3620,6 +3622,62 @@ TEST_CASE("A hiker goes around the player on open ground", "[npc][walkpath]") {
     CHECK(passed);
     CHECK(closest>=.68f);
     CHECK(glm::dot(w.state()[id].pos-player,f)>1.f);
+}
+
+TEST_CASE("With trails known the hikers keep to them, all day, and are gone at night", "[npc][hikers]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
+    w.set_ground([](float x, float z) { return 61.f + 2.f*std::sin(x*.02f) + 2.f*std::cos(z*.02f); }, [](float, float) { return true; });
+    std::vector<glm::vec2> a, b;
+    for (int i = 0; i < 160; ++i) a.push_back({ 3000.f + 7.f*float(i), -900.f + 60.f*std::sin(float(i)*.12f) });
+    for (int i = 0; i < 60; ++i) b.push_back({ 3400.f, -700.f + 9.f*float(i) });
+    w.set_trails({ a, b });
+    w.set_time_of_day(12.f);
+    w.populate(10, 0);
+    const auto off = [&](glm::vec3 p) {
+        float best = 1e9f;
+        for (const auto* t : { &a, &b })
+            for (size_t i = 1; i < t->size(); ++i) {
+                const glm::vec2 u = (*t)[i-1], v = (*t)[i] - u, q(p.x, p.z);
+                best = std::min(best, glm::distance(q, u + v*std::clamp(glm::dot(q-u, v)/glm::dot(v, v), 0.f, 1.f)));
+            }
+        return best;
+    };
+    const auto hiker = [](const npc::View& v) { return v.kind == npc::Kind::Person && npc::is_hiker(v.look); };
+    const glm::vec3 eye(3300.f, 63.f, -600.f);
+    w.set_eyes({ eye });
+    int seen = 0; float walked = 0.f, worst = 0.f; std::map<int, glm::vec3> last; std::set<int> who;
+    for (int t = 0; t < 240*20; ++t) {
+        w.update(.05f);
+        for (const auto& v : w.state()) {
+            if (!hiker(v) || v.hidden) { last.erase(v.id); continue; }
+            who.insert(v.id); ++seen;
+            worst = std::max(worst, off(v.pos));
+            if (last.count(v.id)) { const float d = glm::distance(last[v.id], v.pos); REQUIRE(d < .5f); walked += d; }
+            else if (t > 5) CHECK(glm::distance(v.pos, eye) > 100.f);      // (nobody steps out of the air beside a player)
+            last[v.id] = v.pos;
+        }
+    }
+    CAPTURE(seen, worst, walked, who.size());
+    CHECK(who.size() >= 5);
+    CHECK(worst < 1.6f);
+    CHECK(walked > 500.f);
+    w.set_time_of_day(23.f);
+    w.set_eyes({ glm::vec3(3300.f, 63.f, 2600.f) });
+    for (int t = 0; t < 200; ++t) w.update(.05f);
+    w.set_eyes({ eye });
+    for (int t = 0; t < 200; ++t) w.update(.05f);
+    for (const auto& v : w.state()) if (hiker(v)) CHECK(v.hidden);
+}
+
+TEST_CASE("Only a hiker has a hiker's look", "[npc][hikers]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
+    w.set_ground([](float, float) { return 61.f; }, [](float, float) { return true; });
+    w.populate(10, 0);
+    int n = 0;
+    for (const auto& v : w.state()) if (v.kind == npc::Kind::Person && npc::is_hiker(v.look)) ++n;
+    CHECK(n == 14);
 }
 
 static int begin_straight_walk(npc::World& w) {

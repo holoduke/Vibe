@@ -1727,3 +1727,15 @@ Nothing was cooked again. `VIBE_OLD_SHOES=1`: as before.
 - **Spots on moving people** (same day): "A FACE IN THE SHADE" (`deferred_lighting.frag`) lifted the bounced light as much as the sky's. On somebody
   who moves that light has little history and is grainy: dark arms, legs and necks out of the sun were covered in spots. It is no longer lifted (a quarter of the lift still showed them faintly).
 - **Beards and moustaches** (`people.glsl`, `beard`): thinner close by, whoever wears them, and in several shades from hair to hair and tuft to tuft.
+
+## Hikers keep to the trails, in hiking clothes (2026-12-25)
+
+The owner: "random people very far away in the forest. not realistic" and "people walking in the forest should wear hiking clothing and
+gear". Hikers were put anywhere on walkable ground 140 to 320 m from a player. With the trails known (`npc::World::set_trails`, from
+`trails::lines`) each belongs to one trail and walks it from end to end and back at his own side of the tread; every third goes with the
+one before him. They are out from 7:00 to 20:30, are seen within 420 m, and never appear nearer than 130 m. Without trails (a world that has none)
+the old way stays. `npc_people.cpp step_trail_hiker`; tests `[hikers]`.
+
+`npc::is_hiker(look)` tells them from other civilians; they are dressed from the `hike` rows of `assets/people_mh/wear.txt`. Their
+rucksacks, mats, bottles and poles are `assets/hiking/gear.mesh` (`tools/hiking/make_gear.py`: the straps are laid over each outfit's
+own shirt), drawn on the skeleton by `people/hiker_gear.cpp`.

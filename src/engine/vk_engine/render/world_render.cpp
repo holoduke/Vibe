@@ -125,6 +125,9 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     glm::vec3 story_eye(0.0f); glm::mat4 story_vw(1.0f); float story_fov = 0.0f;
     const bool story_cam = story_view(story_eye, story_vw, story_fov);
     if (story_cam) { fv.view = story_vw; fv.eye_pos = story_eye; }
+    // The metal box in the old cabin, open: from his eyes to over it and back - places/strongbox.cpp.
+    float box_fov = rt_.fov_vertical_deg();
+    const bool box_cam = !story_cam && strongbox_view(fv.eye_pos, fv.view, box_fov);
     gore_cam(fv.eye_pos, fv.view);                // (VIBE_GORE_CAM: people/gore.cpp)
     if (glm::vec3 lab_eye; !story_cam && animlab_view(fv.render_pos, lab_eye, fv.view)) fv.eye_pos = lab_eye;      // (the animation lab's side, top and orbit cameras: player/animlab.cpp)
     player_.position = saved;
@@ -166,6 +169,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
         view_fov_deg_ = std::min(view_fov_deg_ + jeep_fov_extra() + boat_fov_extra() + view_shake_out_.fov_deg, 115.0f);       // (driving: a little wider with speed and the boost - jeep.cpp)
         if (tps_view) { glm::vec3 te; glm::mat4 tv; float tf = 0.0f; if (talk_view(te, tv, tf)) view_fov_deg_ = tf; }      // (a talk's film camera: its lens - people/talk.cpp)
         if (story_cam) view_fov_deg_ = story_fov;
+        if (box_cam) view_fov_deg_ = box_fov;
     }
 #ifdef VIBE_REVZ
     // (reversed depth: the same two planes the other way round - the near plane at 1, the far at 0. The
@@ -1454,6 +1458,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         draw_brush(r.model, r.previous, basalt, glm::vec3(0), false, kTexRock, kTexRock, .7f, true, -1, n);
     });
     draw_weapon_stands(cmd, vp);
+    strongbox_draw(cmd, vp);
     prof_mark(cmd, "w_brushes_dyn");
     CPU_LAP(rw_lap, "+rw-ssdm-veg-dyn");
     // Hit sparks (raster path).

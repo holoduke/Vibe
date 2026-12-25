@@ -26,6 +26,8 @@
 #include "engine/vk_engine/people/nav_simple.h"
 #include "engine/globe.h"
 #include "engine/log.h"
+#include "engine/place_fetch.h"
+#include "engine/place_package.h"
 #include "engine/resource.h"
 #include "engine/terrain.h"
 #include "game/level.h"
@@ -376,8 +378,14 @@ void VulkanEngine::nav_tick(float dt) {
             "assets/places/shoreside/shoreside.nav", "assets/places/power_station/station.nav", "pkg:spotting/spotting.nav", "pkg:mall/mall.nav", "assets/police/station_people.nav" };
         std::string on;
         for (const char* s : kSiteNavs) {
-            const std::string f = std::strncmp(s, "pkg:", 4) == 0 ? res::resolve(s) : std::string(s);
+            const std::string f = res::resolve(s);
             if (!f.empty() && npc_->nav_site(f)) on += std::string(on.empty() ? "" : ", ") + s;
+        }
+        for (const place_package::Record& r : place_package::records()) {      // (a place from outside, when it brings a navmesh)
+            if (!place_fetch::from_outside(r.id)) continue;
+            const place_package::Package* p = place_fetch::remote_package(r.root) && !place_fetch::complete(r.root, r.version) ? nullptr : place_package::open(r.id);
+            if (!p || p->file_of("nav").empty() || p->file_of("navmesh").empty()) continue;
+            if (npc_->nav_site(res::resolve(p->uri(p->file_of("nav"))))) on += std::string(on.empty() ? "" : ", ") + r.id;
         }
         log::infof("[nav] the people of these sites walk by the navmesh: %s", on.empty() ? "none (no site in the NPC world)" : on.c_str());
     }

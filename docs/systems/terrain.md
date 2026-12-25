@@ -62,6 +62,12 @@ In `compose.frag` ("THE LONG RANGE") the far range fades by the distance its mar
 
 ## Lava streams on the cone (2026-12-23)
 
+**Close up** (2026-12-25; the owner: "has some artifacts closeup"). Two were found in pictures from the bank. *A straight cut across the
+stream*: the path is made of straight pieces and the distance along it jumped where the next piece took over. `volcanic_ground.glsl
+lavaCurve` holds a place between the lines across the stream at a piece's two ends, which neighbours share. *Combed lines in the
+bright patches*: the ray went through the crust in 12 even steps, each drawn as a stair. It takes up to 24 near by, from another depth in each pixel
+and frame, and halves in on the crossing. The hottest melt is orange to yellow now; it went to pink on the screen.
+
 [lava_streams.py](../../tools/volcano/lava_streams.py) follows the slope from places below the rim and writes the streams' courses to `shaders/lava_streams.glsl`. Each comes out of the rock and goes back into it before the foot of the cone. `lava_stream_flow.glsl` draws crust plates that ride on the melt, `volcanic_ground.glsl` the burnt ground beside it. The same courses feed the lamps (`render/lights.cpp`), the glow and fumes (`fx.cpp`) and the heat haze (`render/lens_fx.cpp`). Stones and tufts keep off them.
 
 **Thickness** (2026-12-23, evening). `volcano.cpp stream_beds` gives a stream a bulge, so the land itself stands up between the banks. On it `lavaBody()` (`volcanic_ground.glsl`) follows the eye's ray down through a layer of crust plates to the melt. A place glows by how deep it lies in that layer. The layer flattens out between 45 and 110 m. By day the liquid keeps a red thread out to kilometres (`lavaSeen`), while its haze stays off (`fx.cpp`) and its light on the banks is small.
@@ -829,6 +835,13 @@ to the track, with also an entrance and exit to the track from the pit."
   the guides were left as they are. NOT checked: frame generation (`dlss_fg = 1` in the owner's settings; the test
   pictures are the rendered frames, never the generated ones in between - artifacts only on screen while turning would
   come from there), a camera that turns in place, the cliff walls close up.
+
+## The ground before the feet (2026-12-25)
+
+The owner: "can we make the floor texture closeby <3m more detailed and less blurry?" The limit was the baked picture (round 2 below): a
+texel of 7.5 mm where a pixel of the screen is 2 to 4. Within about three metres `terrain_rm_main_ground.glsl` now works the ground out per
+pixel, from the scans themselves, and takes the picture beyond that. The hand-over lies between 2.7 and 3.7 m, each pixel choosing one
+or the other by a dither that changes every frame, so none pays for both and no line shows.
 
 ## The ground close up: material layers (2026-12-09, agent "ground2")
 The owner: "work on terrain ground close-up. We need much better quality. How is the reference game doing this ... the

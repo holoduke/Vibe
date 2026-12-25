@@ -71,3 +71,24 @@ TEST_CASE("trails: what stands on them has a model and its place", "[trails]") {
     CHECK(count["pole"] >= 5);
     CHECK(count["cairn"] > 10);
 }
+
+TEST_CASE("the trails as lines are the net's own, unbroken", "[trails]") {
+    std::ifstream f(vibe::trails::kFile, std::ios::binary);
+    REQUIRE(f);
+    const std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
+    vibe::trails::Net n;
+    REQUIRE(n.load(b));
+    const auto l = vibe::trails::lines(n);
+    CHECK(l.size() >= 8);
+    CHECK(l.size() < 30);
+    double all = 0;
+    for (const auto& t : l) {
+        REQUIRE(t.size() >= 2);
+        for (size_t i = 0; i < t.size(); ++i) {
+            CHECK(n.within(t[i].first, t[i].second, 0.1f));
+            if (i) { const double d = std::hypot(t[i].first - t[i - 1].first, t[i].second - t[i - 1].second); CHECK(d < 40.0); all += d; }
+        }
+    }
+    std::printf("[trails] %zu lines, %.1f km\n", l.size(), all / 1000.0);
+    CHECK(all > 8000.0);
+}

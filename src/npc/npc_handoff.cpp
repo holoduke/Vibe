@@ -32,7 +32,7 @@ void decisions(IO& io,A& a) {
         a.gone,a.regional,a.indoors,a.porch,a.mattress,a.visiting,a.visitEnd,a.resident,a.asleep,
         a.timer,a.at_node,a.seat,a.spot,a.home_seat,a.home_spot,a.tennis_partner,
         a.car,a.car_seat,a.act,a.act_t,a.aim,a.from,a.settle,a.walk_v,a.injury_limit,a.convalescent,
-        a.run_s,a.run_dir,a.run_side,a.run_lat,a.hk_goal,a.hk_wait,a.hk_on,a.cm_from,a.cm_state,
+        a.run_s,a.run_dir,a.run_side,a.run_lat,a.hk_goal,a.hk_wait,a.hk_on,a.hk_trail,a.hk_s,a.hk_side,a.hk_dir,a.hk_with,a.cm_from,a.cm_state,
         a.cm_stop,a.cm_place,a.cm_to,a.cm_bus,a.cm_seat,a.cm_leg,a.cm_t,a.cm_spot,a.cm_work,
         a.stall_t,a.stall_d,a.fallen,a.aside,a.aside_dir,a.aside_go,a.fight,a.fight_back,a.fight_crouch,
         a.fight_homed,a.fight_to,a.fight_face,a.fight_home,a.fight_v,a.fight_home_yaw,a.fight_home_style,
@@ -64,7 +64,7 @@ std::vector<uint8_t> World::save_handoff() const {
     if(w.is_replica || w.agents.empty()) return {};
     try {
         live::Writer out;
-        uint32_t version=2;
+        uint32_t version=3;
         out(version,w.population.seed,w.road.length,w.clock,w.steps,w.rng.s,w.hrng.s,w.hours);
         out.list(w.agents,kMaxAgents,[&](const auto& a){decisions(out,a);});
         auto owners=[&](const auto& list) {
@@ -90,7 +90,7 @@ bool World::Impl::restore_handoff(const std::vector<uint8_t>& data) {
         float length=0,at=0,hour=0;
         int tick=0;
         in(version,seed,length,at,tick,r,h,hour);
-        live::check((version==2 || (version==1 && matches.empty())) && seed==population.seed && std::abs(length-road.length)<.1f &&
+        live::check((version==3) && seed==population.seed && std::abs(length-road.length)<.1f &&
             at>=0 && tick>=0 && tick<2000000000 && hour>=0 && hour<=24);
         std::vector<Agent> next;
         in.list(next,kMaxAgents,[&](auto& a){decisions(in,a);});
@@ -102,7 +102,7 @@ bool World::Impl::restore_handoff(const std::vector<uint8_t>& data) {
                 a.act<=uint8_t(Act::PickUp) && a.mood<=Mood::Gather && glm::length(a.pos)<1.e6f &&
                 std::abs(a.speed)<250 && ref(a.seat,seats.size()) && ref(a.spot,spots.size()) &&
                 ref(a.at_node,nodes.size()) && ref(a.home_seat,seats.size()) && ref(a.home_spot,spots.size()) &&
-                agent(a.tennis_partner) && agent(a.car) && agent(a.officer) &&
+                agent(a.tennis_partner) && agent(a.hk_with) && a.hk_trail>=-1 && std::isfinite(a.hk_s+a.hk_side) && agent(a.car) && agent(a.officer) &&
                 a.zone<=zones.size() && ref(a.resident,population.history.size()) &&
                 ref(a.bay,bays.size()) && ref(a.stop,stops.size()) &&
                 a.cs<=OnRoute && a.cls<=Police && a.legs.size()==a.legs_rev.size() &&
@@ -135,7 +135,7 @@ bool World::Impl::restore_handoff(const std::vector<uint8_t>& data) {
         std::string residentsData,cars;
         in(residentsData,cars);
         auto games=matches;
-        if (version==2) {
+        if (version==3) {
             live::check(in.count(0,kMaxAgents)==games.size());
             for (auto& m:games) {
                 live::check(m.first+2*m.side<=int(next.size()));

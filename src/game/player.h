@@ -58,6 +58,7 @@ struct Player {
     // Hitbox is intentionally NOT scaled — avoids the "uncrouch into a low
     // ceiling" trap that needs explicit clearance checks to handle safely.
     float crouch_factor = 0.0f;
+    float crouch_vel = 0.0f;             // its rate (player.cpp: a critically damped spring)
     // Smoothing offset for stair step-ups. When slide_move snaps the player
     // up by a step's height, the physics position jumps instantly but the
     // eye is rendered at `position.y + eye_offset_y - step_smooth_offset`

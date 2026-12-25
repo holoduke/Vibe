@@ -1,0 +1,13 @@
+# WHERE PARTS OF THE WORLD COME FROM, besides the game's own.
+#
+# A part of the world is a folder with a place.pkg in it: its model, its textures and materials, its walls, doors,
+# lamps, roads, the shape of the ground under it, its people. The game reads this file when it starts.
+#
+# The simplest way needs no line here: make a folder  worlds  beside this file and drop the place's folder into it.
+#
+#   folder D:/my_worlds               another folder with places in it
+#   remote https://host/places        places that are fetched when you come near them (or file:///D:/places, http://host:port/places)
+#   without gallery                   leave one of the places out
+#
+# Of two copies of one place the higher version is used. To make one: docs/systems/places.md "Places as packages";
+# an example: perl tools/place_pkg/make_demo.pl worlds/pavilion <x> <y> <z>

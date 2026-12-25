@@ -3,6 +3,7 @@
 #include "engine/place_fetch.h"
 
 #include "engine/log.h"
+#include "engine/world_sources.h"
 
 #include <cmath>
 #include <cstdio>
@@ -503,10 +504,14 @@ std::vector<std::string> folders(const std::string& dir) {
     return v;
 }
 
+// VIBE_NO_PLACE=<id>[,<id>..] or a `without` line of world_sources.txt
+static bool left_out(const std::string& id) { return hook_names(std::getenv("VIBE_NO_PLACE"), id) || world_sources::get().leaves_out(id); }
+
 std::vector<Package> discover() {
     std::vector<std::pair<std::string, int>> where;      // folder, rank (0 shipped, 1 fetched, 2 named by the hook)
     for (const std::string& f : folders(res::where("asset:places"))) where.push_back({ f, 0 });
     for (const std::string& f : folders(res::where("cache:places"))) where.push_back({ f, 1 });
+    for (const std::string& d : world_sources::get().folders) for (const std::string& f : folders(d)) where.push_back({ f, 2 });
     if (const char* e = std::getenv("VIBE_PLACE_PACKAGES")) {      // VIBE_PLACE_PACKAGES=<folder>[;<folder>...]: place packages from outside assets/ (engine/place_package.h)
         std::string s = e;
         size_t a = 0;
@@ -525,7 +530,7 @@ std::vector<Package> discover() {
         // (read without mounting first: two copies of one id must not take each other's files)
         const res::Blob m = res::read("file:" + folder + "/place.pkg");
         if (!m.ok || !parse(m.text(), p, &err)) { log::warnf("[packages] %s: refused - %s", folder.c_str(), m.ok ? err.c_str() : m.error.c_str()); continue; }
-        if (hook_names(std::getenv("VIBE_NO_PLACE"), p.id)) { log::infof("[packages] %s: left out (VIBE_NO_PLACE)", p.id.c_str()); continue; }      // VIBE_NO_PLACE=<id>[,<id>..]: those place packages are not there at all - no ground shape, no model, no road (`all`: none)
+        if (left_out(p.id)) { log::infof("[packages] %s: left out (VIBE_NO_PLACE or world_sources.txt)", p.id.c_str()); continue; }      // VIBE_NO_PLACE=<id>[,<id>..]: those place packages are not there at all - no ground shape, no model, no road (`all`: none)
         const auto it = best.find(p.id);
         if (it != best.end() && (it->second.first.version > p.version || (it->second.first.version == p.version && it->second.second > rank))) continue;
         if (!load(folder, p, &err, false)) {
@@ -606,6 +611,7 @@ void make_records() {
     S.made = true;
     // the folders of packages, as discover's; one with a packed index gives its records without a manifest being read
     std::vector<std::pair<std::string, int>> dirs{ { res::where("asset:places"), 0 }, { res::where("cache:places"), 1 } };
+    for (const std::string& d : world_sources::get().folders) dirs.push_back({ d, 2 });      // (worlds/ and world_sources.txt)
     if (const char* e = std::getenv("VIBE_PLACE_PACKAGES")) {
         std::string s = e;
         size_t a = 0;
@@ -638,7 +644,7 @@ void make_records() {
                 for (Record& r : from_index) {
                     // (a remote's package cached at an older version than its index names: fetched again when wanted - place_fetch.h)
                     if (rank == 1 && place_fetch::on() && place_fetch::drop_if_stale(r.root, r.version)) log::infof("[fetch] %s: the cached copy is older than the remote's version %d - it is fetched again when the player comes near", r.id.c_str(), r.version);
-                    if (hook_names(std::getenv("VIBE_NO_PLACE"), r.id)) continue;
+                    if (left_out(r.id)) continue;
                     const auto it = best.find(r.id);
                     if (it != best.end() && (it->second.r.version > r.version || (it->second.r.version == r.version && it->second.rank > rank))) continue;
                     const std::string id = r.id;
@@ -654,7 +660,7 @@ void make_records() {
             auto p = std::make_unique<Package>();
             const res::Blob m = res::read("file:" + folder + "/place.pkg");
             if (!m.ok || !parse(m.text(), *p, &err)) { log::warnf("[packages] %s: refused - %s", folder.c_str(), m.ok ? err.c_str() : m.error.c_str()); continue; }
-            if (hook_names(std::getenv("VIBE_NO_PLACE"), p->id)) { log::infof("[packages] %s: left out (VIBE_NO_PLACE)", p->id.c_str()); continue; }
+            if (left_out(p->id)) { log::infof("[packages] %s: left out (VIBE_NO_PLACE or world_sources.txt)", p->id.c_str()); continue; }
             const auto it = best.find(p->id);
             if (it != best.end() && (it->second.r.version > p->version || (it->second.r.version == p->version && it->second.rank > rank))) continue;
             if (!load(folder, *p, &err, false)) {
@@ -677,6 +683,7 @@ void make_records() {
         S.by_id[kv.first] = &S.recs.back();
         if (kv.second.p) S.open[kv.first] = std::move(kv.second.p);
     }
+    S.list.reserve(S.recs.size() + 256);
     S.list.assign(S.recs.begin(), S.recs.end());
     if (indexed) log::infof("[packages] %zu packages, %zu of them known from a packed index only (their manifests are read when they come within reach)", S.list.size(), S.list.size() - S.open.size());
 }
@@ -707,7 +714,9 @@ const Package* open(std::string_view id) {
     const Record& r = *rit->second;
     auto p = std::make_unique<Package>();
     std::string err;
-    if (!load(r.root, *p, &err, false)) { log::warnf("[packages] %s (%s): refused when it was opened - %s", r.id.c_str(), r.root.c_str(), err.c_str()); p.reset(); }
+    if (!load(r.root, *p, &err, false)) { log::warnf("[packages] %s (%s): refused when it was opened - %s", r.id.c_str(), r.root.c_str(), err.c_str()); p.reset();
+        if (place_fetch::remote_package(r.root)) return nullptr;      // (not fetched yet: asked again when it is)
+    }
     else if (p->id != r.id || p->version != r.version)
         log::warnf("[packages] %s: its manifest says %s, version %d - the packed index says version %d: the index is out of date (vibe_placepack --index writes it again)", r.id.c_str(), p->id.c_str(), p->version, r.version);
     const Package* out = p.get();
@@ -830,6 +839,9 @@ const Record* add_folder(const std::string& folder, std::string* error) {
     res::mount(r.id, r.root);
     S.recs.push_back(std::move(r));
     S.by_id[S.recs.back().id] = &S.recs.back();
+    // (2026-12-25: records() is what the rest of the engine goes by - doors, traffic, the map; the arrival was missing from it)
+    // (within the room kept for it: readers of the list go on undisturbed)
+    if (S.list.size() < S.list.capacity()) S.list.push_back(S.recs.back());
     return &S.recs.back();
 }
 

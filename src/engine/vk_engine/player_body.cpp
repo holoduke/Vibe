@@ -795,7 +795,7 @@ void VulkanEngine::update_player_body(float dt) {
         in.grounded = kAir > 1e8f;
         in.swimming = false;
     }
-    if (walk_mode && !hooked && !story_stand) in.traversal = player_.traversal.pose();
+    if (walk_mode && !hooked && !story_stand) in.traversal = player_.traversal.pose(physics_accumulator_ * 120.0f);
     if (kFire > 0.0f) body_shot_seq_ = uint32_t(glfwGetTime() * double(kFire));
     if (kReload && body_reload_left_ <= 0.0f && std::fmod(glfwGetTime(), 3.0) < 0.1) { ++body_reload_seq_; body_reload_left_ = body_animator_->weapon.reload_time; }
     in.held = flashlight_on_ ? anim::HeldItem::Torch : holstered_ ? anim::HeldItem::None : (weapon_ == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle);
@@ -1312,6 +1312,7 @@ void VulkanEngine::update_player_body(float dt) {
     // arms and weapon are not drawn, nor their shadow (tools/splash/capture.sh). At a car's wheel
     // the driver stays: there the hands belong to the picture.
     if (static const bool kNoBody = std::getenv("VIBE_SHOT_NO_BODY") != nullptr; kNoBody && !body_seated_) body_drawn_ = false;
+    if (!tps && strongbox_look() > .12f) body_drawn_ = false;      // (first person, the camera over the metal box: his body has no head to be seen from there)
     if (story_active()) {           // (a story scene: the player is carried with its camera, unseen - story/story.cpp; seated in it, he is drawn there)
         body_drawn_ = false;
         if (story_sit && body_palette_ >= 0) story_body_after_pose(yaw);
@@ -2360,11 +2361,14 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
         // beach by day, its bar at night, the street, an office, a technician's work, a shop's till - and with it who of the cast he
         // is AND which of that identity's outfits he wears: one row of the table by a hash of the person. A context the table has
         // no rows for is as before (the place's identities above, the outfits' weights below).
+        // (a hiker: only of the NPC world's own people - a parked car's or a commuter's look byte is random bits - and not in other clothes)
+        const bool hiker = dress == uint8_t(npc::Dress::Civilian) && npc::is_hiker(uint8_t(lk)) && ((person - 1u) >> 8) < uint32_t(npc::kMaxAgents) && (g_mh_wear.ruled & mhp::kCtxHike);
         const uint32_t ctx = sport ? (court ? mhp::kCtxTennis : mhp::kCtxGym)
                            : dress_is_hotel(dress) && (g_mh_wear.ruled & mhp::kCtxHotel) ? mhp::kCtxHotel
                            : dress_is_club(dress) && (g_mh_wear.ruled & mhp::kCtxClub) ? mhp::kCtxClub
                            : d == npc::Dress::Beach ? (staff ? 0u : (lk & 0x08u) ? mhp::kCtxBar : mhp::kCtxBeach)
                            : d == npc::Dress::Office ? (npc::is_shop_staff(uint8_t(lk)) ? mhp::kCtxShop : npc::is_house_staff(uint8_t(lk)) ? mhp::kCtxHouse : mhp::kCtxOffice)
+                           : hiker ? mhp::kCtxHike
                            : d == npc::Dress::Technician ? mhp::kCtxTech : d == npc::Dress::Civilian ? mhp::kCtxStreet : 0u;
         int wear = -1;
         if (ctx && pick) {
@@ -2997,4 +3001,12 @@ void VulkanEngine::destroy_people() {
     people_ = nullptr;
 }
 
+}  // namespace vibe
+
+namespace vibe {
+std::string people_mh_wears(const PersonLook& L) {
+    if (L.mh < 0 || L.mh >= kMhIds) return {};
+    const auto& more = g_mh_cast[L.mh].outfits.more;
+    return g_mh_names[L.mh] + "@" + (L.mh_fit > 0 && size_t(L.mh_fit) <= more.size() ? more[size_t(L.mh_fit) - 1].name : std::string("own"));
+}
 }  // namespace vibe

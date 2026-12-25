@@ -58,6 +58,7 @@ add_executable(vibe_tests
     test_world_map.cpp
     test_air_traffic.cpp
     test_sleep.cpp
+    test_strongbox.cpp
     test_seat.cpp
     test_spotting.cpp
     test_police_station.cpp
@@ -213,6 +214,7 @@ add_executable(vibe_tests
     test_place_index_stale.cpp
     test_place_frame.cpp
     test_place_fetch.cpp
+    test_world_sources.cpp
     test_far_model.cpp
     test_power_line.cpp
     test_window_place.cpp

@@ -25,6 +25,7 @@
 #include "npc/pedestrian_contact.h"
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
+#include "engine/resource.h"
 #include "engine/ragdoll_joints.h"
 #include "engine/car_crashfx.h"
 #include "anim/vehicle_impact.h"

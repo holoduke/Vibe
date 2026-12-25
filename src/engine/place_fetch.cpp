@@ -1,6 +1,7 @@
 // Place packages fetched on demand: engine/place_fetch.h says what and why.
 #include "engine/place_fetch.h"
 #include "engine/place_package.h"
+#include "engine/world_sources.h"
 #include "engine/resource.h"
 
 #include <algorithm>
@@ -31,7 +32,7 @@ namespace fs = std::filesystem;
 namespace {
 std::string read_base() {
     const char* e = std::getenv("VIBE_PLACE_REMOTE");      // VIBE_PLACE_REMOTE=<base URL>: place packages fetched on demand from there (file:///<folder>, http://host[:port]/path or https://..) into cache:places - engine/place_fetch.h
-    std::string b = e ? e : "";
+    std::string b = e ? e : world_sources::get().remote.c_str();
     while (!b.empty() && (b.back() == '/' || b.back() == '\\')) b.pop_back();
     return b;
 }
@@ -330,6 +331,10 @@ uint64_t cache_limit() {
         T.limit = uint64_t((std::max)(mb, 0.0) * 1048576.0);
     }
     return T.limit;
+}
+bool from_outside(const std::string& id) {
+    std::error_code ec;
+    return !fs::is_regular_file(fs::u8path(res::where("asset:places") + "/" + id + "/place.pkg"), ec);
 }
 void set_cache_limit(uint64_t bytes) { Table& T = table(); std::lock_guard<std::mutex> lk(T.m); T.limit = bytes; T.limit_set = true; T.scanned = false; T.e.clear(); T.pinned.clear(); }
 void touch(const std::string& root) {

@@ -1590,10 +1590,117 @@ void World::Impl::respect_no_walk(Agent& a) const {
     }
 }
 
+glm::vec2 World::Impl::on_trail(const Trail& t, float s, glm::vec2* way) const {
+    s = std::clamp(s, 0.f, t.s.back());
+    size_t i = size_t(std::upper_bound(t.s.begin(), t.s.end(), s) - t.s.begin());
+    i = std::clamp(i, size_t(1), t.p.size() - 1);
+    const glm::vec2 d = t.p[i] - t.p[i - 1];
+    const float l = std::max(t.s[i] - t.s[i - 1], 1e-4f);
+    if (way) *way = d / l;
+    return t.p[i - 1] + d * ((s - t.s[i - 1]) / l);
+}
+
+// Where hiker `i` of the world is when it begins: every third walks with the one before him; the others are spread over all the
+// trails by their length, a good way from each other.
+void World::Impl::trail_begin(Agent& a, int i) {
+    if (i % 3 == 2 && !agents.empty() && agents.back().role == Hiker) {
+        const Agent& b = agents.back();
+        a.hk_trail = b.hk_trail; a.hk_s = b.hk_s; a.hk_dir = b.hk_dir; a.hk_side = b.hk_side; a.hk_with = int(agents.size()) - 1;
+    } else {
+        float all = 0.f, best = -1.f;
+        for (const Trail& t : trails) all += t.s.back();
+        for (int k = 0; k < 6; ++k) {
+            float at = hrng.range(0.f, all); int n = 0;
+            while (n + 1 < int(trails.size()) && at > trails[size_t(n)].s.back()) at -= trails[size_t(n++)].s.back();
+            const glm::vec2 p = on_trail(trails[size_t(n)], at);
+            float near_ = 1e9f;
+            for (const Agent& o : agents) if (o.role == Hiker && o.hk_trail >= 0) near_ = std::min(near_, glm::distance(p, on_trail(trails[size_t(o.hk_trail)], o.hk_s)));
+            if (near_ > best) { best = near_; a.hk_trail = n; a.hk_s = at; }
+        }
+        a.hk_dir = hrng.chance(.5f) ? 1 : -1; a.hk_side = hrng.range(.05f, .30f);
+    }
+    a.hk_wait = 0.f;
+}
+
+void World::Impl::step_trail_hiker(Agent& a, float dt) {
+    const Trail& T = trails[size_t(a.hk_trail) % trails.size()];
+    const float len = T.s.back();
+    const Agent* with = a.hk_with >= 0 && size_t(a.hk_with) < agents.size() ? &agents[size_t(a.hk_with)] : nullptr;
+    if (with && (with->gone > 0.f || with->hk_trail != a.hk_trail)) with = nullptr;
+    glm::vec2 way;
+    glm::vec2 mid = on_trail(T, a.hk_s, &way);
+    float dn = 1e9f;
+    for (const glm::vec3& e : eyes) dn = std::min(dn, glm::distance(glm::vec2(e.x, e.z), a.hk_on ? glm::vec2(a.pos.x, a.pos.z) : mid));
+    // Home before dark, out again by day: he comes and goes only where nobody sees it.
+    const float hour = std::fmod(hours, 24.f);
+    const bool day = hour > 7.f && hour < 20.5f;
+    if (a.hk_on ? dn > 420.f || (!day && dn > 130.f) : !(day && dn > 130.f && dn < 380.f)) {
+        // (nobody near: only his place along the trail goes on)
+        a.hk_on = false; a.hidden = true; a.speed = a.walk_v = 0.f; a.pose = Pose::Stand;
+        if (with) { a.hk_s = std::clamp(with->hk_s - 1.5f * float(with->hk_dir), 0.f, len); a.hk_dir = with->hk_dir; return; }
+        if (a.hk_wait > 0.f) { a.hk_wait -= dt; return; }
+        a.hk_s += float(a.hk_dir) * 1.2f * dt;
+        if (a.hk_s <= 0.f || a.hk_s >= len) { a.hk_s = std::clamp(a.hk_s, 0.f, len); a.hk_dir = -a.hk_dir; a.hk_wait = hrng.range(20.f, 90.f); }
+        return;
+    }
+    const auto place = [&](float s, float beside) {
+        glm::vec2 w; const glm::vec2 p = on_trail(T, s, &w);
+        w *= float(a.hk_dir);
+        return p + glm::vec2(-w.y, w.x) * beside;
+    };
+    // (two of them: one a step behind the other's shoulder)
+    const float beside = with ? -.32f : a.hk_side;
+    if (!a.hk_on) {
+        a.hk_on = true; a.hidden = false; a.style = 0; a.item = 0;
+        const glm::vec2 p = place(a.hk_s, beside);
+        a.pos = glm::vec3(p.x, ground_h(p.x, p.y), p.y);
+        a.yaw = yaw_of(way * float(a.hk_dir));
+    }
+    const glm::vec2 p(a.pos.x, a.pos.z);
+    if (with) a.hk_dir = with->hk_dir;
+    const float back = with ? (with->hk_s - a.hk_s) * float(a.hk_dir) : 0.f;      // how far the other is ahead
+    const bool rest = a.hk_wait > 0.f || (with && with->hk_wait > 0.f && back < 1.7f);
+    if (rest) {
+        a.hk_wait = std::max(0.f, a.hk_wait - dt); a.pose = Pose::Stand; a.speed = a.walk_v = 0.f; a.pos.y = ground_h(p.x, p.y);
+        return;
+    }
+    if (!with && (a.hk_dir > 0 ? a.hk_s >= len - .5f : a.hk_s <= .5f)) {
+        a.hk_dir = -a.hk_dir; a.hk_wait = hrng.range(20.f, 60.f);
+        return;
+    }
+    const glm::vec2 goal = place(a.hk_s + float(a.hk_dir) * 2.2f, beside);
+    glm::vec2 d = goal - p;
+    const float dl = glm::length(d);
+    d = dl > .05f ? d / dl : way * float(a.hk_dir);
+    float v = 1.22f * (.92f + .16f * float(a.look & 7u) / 7.f);
+    // Up a steep stretch they go slower, and a little down one.
+    const float rise = (ground_h(p.x + d.x, p.y + d.y) - ground_h(p.x, p.y));
+    v *= 1.f - .42f * std::clamp(rise / .5f, 0.f, 1.f) - .20f * std::clamp(-rise / .5f, 0.f, 1.f);
+    if (with) v = std::clamp(with->walk_v + .7f * (back - 1.4f), 0.f, 1.9f);
+    if (a.crowd) {
+        const auto desired = crowd_avoid(a, d * v, v * 1.15f);
+        v = glm::length(desired);
+        if (v > .05f) d = desired / v;
+    }
+    a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d) - a.yaw), -2.5f * dt, 2.5f * dt));
+    a.walk_v += std::clamp(v - a.walk_v, -3.f * dt, 2.2f * dt);
+    a.walk_v = a.foot_speed(a.walk_v);
+    const glm::vec2 dir(std::sin(a.yaw), -std::cos(a.yaw));
+    const float stride = player_stride(a, dir, a.walk_v * dt);
+    if (dt > 1e-4f) a.walk_v = stride / dt;
+    const glm::vec2 next = p + dir * stride;
+    a.pos = glm::vec3(next.x, ground_h(next.x, next.y), next.y);
+    a.hk_s = std::clamp(a.hk_s + glm::dot(next - mid, way), a.hk_s - 1.f, a.hk_s + 1.f);
+    a.hk_s = std::clamp(a.hk_s, 0.f, len);
+    a.speed = a.walk_v; a.pose = a.speed < .04f ? Pose::Stand : Pose::Walk; a.style = 0;
+    if (!with && hrng.chance(dt / 150.f)) a.hk_wait = hrng.range(6.f, 30.f);
+}
+
 void World::Impl::step_hiker(Agent& a, float dt) {
 
     if (a.gone > 0.0f) { a.gone -= dt; if (a.gone <= 0.0f) { a.hk_on = false; a.look = dressed(uint8_t(hrng.pick(256)), Hiker); } return; }
     if (!ground_h || eyes.empty()) { a.hidden = true; a.hk_on = false; return; }
+    if (a.hk_trail >= 0 && !trails.empty()) { step_trail_hiker(a, dt); return; }
     auto excluded = [&](glm::vec2 point) {
         return std::any_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.inside(point);});
     };

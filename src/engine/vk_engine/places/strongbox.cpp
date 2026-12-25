@@ -1,0 +1,258 @@
+// THE METAL BOX IN THE OLD CABIN (2026-12-25; the owner: "in the shed near the volcano make a metal box. we can open it. make an
+// animation when we open the box. a shot is shown from above, we see the contents. in this box is a pistol. use E to open it").
+// The rules - the latches, the lid, the camera's way, what Use does - are game/strongbox.h (tests/test_strongbox.cpp). This file:
+// where it stands, its moving parts, the camera over it, the pistol in it (the game's own model, taken like a stand's), the prompt.
+// The model: tools/shed/make_box.py -> assets/places/old_shed/box.mesh; its materials are the package's (place.pkg).
+// Each machine has its own: nothing of it goes over the network. The pistol taken is saved (game/inventory.h); the lid is not.
+// Hooks: VIBE_TEST_BOX=<frame>[,<frame of a second Use>] stands the player before it and presses Use at that frame.
+#include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/player/gun_fx_api.h"
+#include "engine/vk_engine/state/strongbox.h"
+#include "engine/vk_engine/state/lights.h"
+#include "engine/vk_engine/ui/hud_style.h"
+#include "engine/place_package.h"
+#include "engine/resource.h"
+#include "engine/world_places.h"
+#include "engine/log.h"
+#include "engine/audio.h"
+#include "engine/world_sound.h"
+#include "game/level.h"
+#include "game/strongbox.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <future>
+#include <vector>
+
+namespace vibe {
+namespace {
+constexpr const char* kPlace = "old_shed";
+constexpr float kDraw = 32.f, kRead = 90.f;                         // m: drawn, read (the cabin's `inside` goes out at 55, behind its walls)
+constexpr float kHingeZ = -.150f, kHingeY = .1905f;                 // make_box.py: the lid's line, the latches' line
+constexpr float kLatchZ = .158f, kLatchY = .212f;
+// On the wooden chest in the corner by the door, whose lid slopes 4 degrees (make_shed.py: at(-1.72,1.22), hinge (0,.20,.385)).
+glm::mat4 box_frame(glm::vec3 at) {
+    glm::mat4 m = glm::translate(glm::mat4(1.f), at + glm::vec3(-1.72f, .385f, -1.42f));
+    m = glm::rotate(m, glm::radians(-4.f), glm::vec3(1, 0, 0));
+    return glm::rotate(glm::translate(m, glm::vec3(0.f, .0245f, .200f)), glm::radians(3.f), glm::vec3(0, 1, 0));
+}
+glm::mat4 about(float y, float z, float deg) {
+    return glm::translate(glm::mat4(1.f), glm::vec3(0, y, z)) * glm::rotate(glm::mat4(1.f), glm::radians(deg), glm::vec3(1, 0, 0)) *
+           glm::translate(glm::mat4(1.f), glm::vec3(0, -y, -z));
+}
+}  // namespace
+
+struct VulkanEngine::StrongboxState {
+    enum Part : int { Body, Lid, Latch, In };
+    game::Strongbox box;
+    std::future<std::vector<game::MeshGroup>> reading;
+    bool asked = false, near_ = false, look = false;                 // look: he can use it now (the prompt)
+    std::vector<CastleMeshGpu> parts, draw;
+    std::vector<int> part;
+    glm::mat4 frame{1.f}, lid{1.f}, latch{1.f};
+    glm::vec3 at{0.f};
+    glm::vec3 eye{0.f}; float yaw = 0.f, pitch = 0.f;                // where he looked from: the camera leaves from there and comes back
+    bool away = false, was_holstered = false, took = false;
+};
+
+void VulkanEngine::strongbox_destroy() {
+    if (!strongbox_) return;
+    if (strongbox_->reading.valid()) strongbox_->reading.wait();
+    destroy_mesh_parts(strongbox_->parts);
+    delete strongbox_; strongbox_ = nullptr;
+}
+
+bool  VulkanEngine::strongbox_busy() const { return strongbox_ && strongbox_->box.busy(); }
+float VulkanEngine::strongbox_look() const { return strongbox_ ? strongbox_->box.view() : 0.f; }
+void  VulkanEngine::strongbox_walk_away() { if (strongbox_) strongbox_->away = true; }
+
+// While he looks in: a soft light as if the door stood behind him - the corner is the darkest place of the cabin, and the lens is over the box.
+static glm::vec3 g_box_light{0.f}, g_box_mid{0.f};
+void strongbox_light_add_(float look) {
+    LightIn L;
+    L.pos = g_box_light; L.reach = 2.6f; L.falloff = 2.f; L.size = .28f; L.flags = kVlShadow | kVlFine;
+    L.col = glm::vec3(1.f, .90f, .76f) * (1.5f * look);
+    L.dir = glm::normalize(g_box_mid - g_box_light); L.cos_outer = std::cos(glm::radians(48.f)); L.cos_inner = std::cos(glm::radians(20.f));
+    light_list_add(L);
+}
+
+void VulkanEngine::strongbox_tick(float dt) {
+    if (!globe::current().home) return;
+    static const places::Place* pl = places::home().find(kPlace);
+    if (!pl || !pl->has_at) return;
+    const glm::vec3 eye = player_.eye_position();
+    const float far_ = glm::distance(eye, pl->at);
+    if (!strongbox_) { if (far_ > kRead) return; strongbox_ = new StrongboxState(); }
+    StrongboxState& S = *strongbox_;
+    S.at = pl->at;
+    if (!S.asked && far_ < kRead) {
+        S.asked = true;
+        if (const auto* pk = place_package::open(kPlace))
+            S.reading = std::async(std::launch::async, [path = res::resolve(pk->uri("box.mesh"))] { return game::load_mesh_groups(path.c_str()); });
+    }
+    if (S.reading.valid() && S.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const auto* pk = place_package::open(kPlace);
+        for (auto& g : S.reading.get()) {
+            const size_t dot = g.name.find('.');
+            const std::string set = g.name.substr(0, dot), mat = dot == std::string::npos ? g.name : g.name.substr(dot + 1);
+            if (const auto* m = pk ? pk->material("", mat) : nullptr) {
+                g.mesh.tex_albedo = g.mesh.tex_normal = m->tex; g.mesh.tint = g.mesh.fallback = m->tint;
+            }
+            g.mesh.relief = 0.f;
+            S.parts.push_back(make_mesh_part(g.mesh));
+            S.parts.back().articulated = true;
+            S.part.push_back(set == "lid" ? StrongboxState::Lid : set == "latch" ? StrongboxState::Latch : set == "in" ? StrongboxState::In : StrongboxState::Body);
+        }
+        build_mesh_part_blas(S.parts);
+        if (S.parts.empty()) log::warn("[box] assets/places/old_shed/box.mesh missing (blender -b --python tools/shed/make_box.py)");
+    }
+    S.draw.clear(); S.look = false;
+    S.near_ = far_ < kDraw && !S.parts.empty();
+    if (!S.near_) { S.box.look = false; S.box.cam = 0.f; return; }
+
+    const bool was_busy = S.box.busy();
+    if (state_ == State::Playing && S.box.step(dt, S.away) && world_sound_) world_sound_->play_at(ClipID::Door2, S.at + glm::vec3(-1.72f, .6f, -1.2f), .55f);
+    S.away = false;
+    if (was_busy && !S.box.busy()) {                                  // back at his own eyes: what he took is in his hand
+        holstered_ = S.took ? false : S.was_holstered;
+        S.took = false;
+    }
+    S.frame = box_frame(S.at);
+    const glm::mat4 lid = S.frame * about(kHingeY, kHingeZ, -S.box.lid_deg());
+    // (the latches hang on the lid's rim: they go up with it)
+    const glm::mat4 latch = lid * about(kLatchY, kLatchZ, -S.box.latch_deg());
+    const glm::vec3 mid(S.frame * glm::vec4(0, .2f, 0, 1));
+    for (size_t i = 0; i < S.parts.size(); ++i) {
+        if (S.part[i] == StrongboxState::In && S.box.lid_deg() <= 0.f) continue;       // (shut: nobody sees it)
+        CastleMeshGpu g = S.parts[i];
+        const bool l = S.part[i] == StrongboxState::Lid, t = S.part[i] == StrongboxState::Latch;
+        g.xf = l ? lid : t ? latch : S.frame;
+        g.xf_prev = S.lid == glm::mat4(1.f) ? g.xf : l ? S.lid : t ? S.latch : S.frame;
+        g.bmin = mid - glm::vec3(.6f); g.bmax = mid + glm::vec3(.6f);
+        S.draw.push_back(g);
+    }
+    S.lid = lid; S.latch = latch;
+
+    g_box_mid = mid; g_box_light = glm::vec3(S.frame * glm::vec4(-.42f, .95f, .48f, 1.f));
+    // Within reach, looked at, and in the same room: the walls are 4 cm of board.
+    const glm::vec3 in = eye - S.at, to = mid - eye;
+    const float d = glm::length(to);
+    S.look = !S.box.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !boat_driving() && !fly_mode_ && !terrain_edit_mode_ && !seat_busy() && !sleep_busy() &&
+             std::abs(in.x) < 2.07f && std::abs(in.z) < 1.60f && in.y > 0.f && in.y < 2.4f && d < 2.1f && glm::dot(player_.forward(), to / std::max(d, 1e-3f)) > .80f;
+
+    static const char* test = std::getenv("VIBE_TEST_BOX");           // VIBE_TEST_BOX=<frame>[,<frame>]: tests - before the cabin's metal box, Use pressed at those frames
+    if (test) {
+        const int f = int(frame_number_), a = std::atoi(test);
+        const char* c = std::strchr(test, ',');
+        const int b = c ? std::atoi(c + 1) : -1;
+        if (f >= a - 30 && f <= a && !S.box.busy()) {
+            const glm::vec3 stand = S.at + glm::vec3(-1.05f, .95f, -.45f);
+            player_.position = prev_player_position_ = stand; player_.velocity = glm::vec3(0.f);
+            const glm::vec3 v = mid - player_.eye_position();
+            player_.yaw = std::atan2(v.x, -v.z); player_.pitch = std::atan2(v.y, glm::length(glm::vec2(v.x, v.z)));
+        }
+        if (f == a) S.look = true;
+        if (f == a || f == b) strongbox_use();
+    }
+    if (S.box.busy()) { player_.yaw = S.yaw; player_.pitch = S.pitch; }        // (his head waits where it was)
+}
+
+bool VulkanEngine::strongbox_use() {
+    if (!strongbox_ || state_ != State::Playing) return false;
+    StrongboxState& S = *strongbox_;
+    if (!S.box.busy() && !S.look) return false;
+    const bool began = !S.box.busy();
+    const auto did = S.box.use(inventory_.box_pistol());
+    const glm::vec3 mid(S.frame * glm::vec4(0, .2f, 0, 1));
+    using Did = game::Strongbox::Did;
+    if (did == Did::Opened || did == Did::Looked) {
+        if (began) { S.eye = player_.eye_position(); S.yaw = player_.yaw; S.pitch = player_.pitch; S.was_holstered = holstered_; S.took = false; }
+        holstered_ = true; airstrike_click_ = false;
+        if (did == Did::Opened && world_sound_) {
+            world_sound_->play_at(ClipID(int(ClipID::ReloadFirst) + 7), mid, .8f);         // (a catch springing: the pistol's bolt)
+            world_sound_->play_at(ClipID::Door1, mid, .35f);
+        }
+    } else if (did == Did::Took && inventory_.take_box_pistol()) {
+        weapon_ = 3; S.took = true; flashlight_on_ = false;
+        body_reload_left_ = fire_cooldown_ = recoil_timer_ = muzzle_flash_timer_ = 0.f;
+        auto& ammo = gunfx_player_ammo(gunfx::player_slot(3));
+        ammo.left = ammo.size;
+        if (audio_) audio_->play_local(ClipID(int(ClipID::ReloadFirst) + 6), .6f, .02f, 1.f);
+    }
+    static const char* const kSay[] = { "nothing", "opened", "looked into", "the pistol taken", "left", "shut" };
+    log::infof("[box] %s", kSay[int(did)]);
+    return true;
+}
+
+// Over the box, looking down into it, the lid at the top of the picture. True: `eye` and `view` are the frame's.
+bool VulkanEngine::strongbox_view(glm::vec3& eye, glm::mat4& view, float& fov) const {
+    if (!strongbox_busy()) return false;
+    const StrongboxState& S = *strongbox_;
+    const float k = S.box.view();
+    if (k <= 0.f) return false;
+    const glm::vec3 look(S.frame * glm::vec4(0.f, .06f, -.012f, 1.f));
+    // It sinks a little nearer while the lid goes up.
+    const float settle = 1.f - std::exp(-1.1f * std::min(S.box.t, 6.f));
+    const glm::vec3 over(S.frame * glm::vec4(.03f, 1.02f - .13f * settle, .22f, 1.f));
+    const glm::mat4 from = glm::inverse(view);
+    const glm::quat q0 = glm::quat_cast(glm::mat3(from));
+    const glm::quat q1 = glm::quatLookAt(glm::normalize(look - over), glm::vec3(S.frame * glm::vec4(0, 0, -1, 0)));
+    eye = glm::mix(eye, over, k) + glm::vec3(0.f, .10f * std::sin(3.14159265f * k), 0.f);
+    view = glm::inverse(glm::translate(glm::mat4(1.f), eye) * glm::mat4_cast(glm::slerp(q0, q1, k)));
+    fov = glm::mix(fov, 34.f, k);
+    return true;
+}
+
+void VulkanEngine::strongbox_parts(std::vector<const CastleMeshGpu*>& out) const {
+    if (strongbox_) for (const CastleMeshGpu& g : strongbox_->draw) out.push_back(&g);
+}
+uint64_t VulkanEngine::strongbox_signature() const {
+    if (!strongbox_ || strongbox_->draw.empty()) return 0;
+    return 1u + uint64_t(strongbox_->box.lid_deg() * 64.f) + (uint64_t(strongbox_->box.latch_deg() * 16.f + 256.f) << 20);
+}
+
+// The pistol on its cloth, until it is taken: on its right side, its barrel to the left.
+void VulkanEngine::strongbox_draw(VkCommandBuffer cmd, const glm::mat4& vp) {
+    if (!strongbox_ || strongbox_->draw.empty() || !strongbox_->box.open || !inventory_.box_pistol()) return;
+    const StrongboxState& S = *strongbox_;
+    glm::mat4 lay(1.f);
+    lay[0] = glm::vec4(0, -1, 0, 0); lay[1] = glm::vec4(0, 0, -1, 0); lay[2] = glm::vec4(1, 0, 0, 0);
+    const glm::mat4 m = S.frame * glm::translate(glm::mat4(1.f), glm::vec3(-.045f, .0185f, .030f)) *
+                        glm::rotate(glm::mat4(1.f), glm::radians(14.f), glm::vec3(0, 1, 0)) * lay * weapon_pad_root(3);
+    for (const auto& p : pistol_gltf_[0]) {
+        if (p.sight_dot) continue;
+        VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(cmd, 0, 1, &p.mesh.vertex_buffer, &offset);
+        vkCmdBindIndexBuffer(cmd, p.mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+        PushConstants pc{};
+        pc.model = m; pc.mvp = vp * m; pc.prev_mvp = prev_view_proj_ * m;
+        pc.color = p.base_color; pc.tex_params = glm::vec4(-1.f, -1.f, 1.f, -1.f);
+        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(pc), &pc);
+        vkCmdDrawIndexed(cmd, p.mesh.index_count, 1, 0, 0, 0);
+    }
+}
+
+void VulkanEngine::strongbox_hud() {
+    if (!strongbox_ || state_ != State::Playing) return;
+    const StrongboxState& S = *strongbox_;
+    const bool pistol = inventory_.box_pistol();
+    const char* t = nullptr;
+    if (S.box.look) { if (S.box.shown() && S.box.leave < 0.f && S.box.cam >= 1.f) t = pistol ? "TAKE THE PISTOL" : "STEP BACK"; }
+    else if (S.look) t = !S.box.open ? "OPEN THE BOX" : pistol ? "LOOK IN THE BOX" : "SHUT THE BOX";
+    if (!t) return;
+    const ImGuiIO& io = ImGui::GetIO();
+    hud::key_prompt(ImGui::GetForegroundDrawList(), font_hud_ ? font_hud_ : ImGui::GetFont(), hud::scale(io.DisplaySize.y), io.DisplaySize.x * .5f,
+                    io.DisplaySize.y * (S.box.look ? .86f : .62f), bind_label(Action::Use).c_str(), t);
+}
+
+}  // namespace vibe
+void strongbox_light_add(float look) { vibe::strongbox_light_add_(look); }      // (lights.cpp declares it at file scope)

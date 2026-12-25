@@ -178,7 +178,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     const bool may_edit = editor_allowed(game_);
     if (!may_edit && terrain_edit_mode_) terrain_edit_mode_ = false;
     if (ar_vehicle_input(edit_edge, in.edit_key, frame_dt)) edit_edge = false;
-    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || weapon_pickup_use() || talk_use() || seat_use() || spot_use() || party_use() || boat_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
+    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || weapon_pickup_use() || strongbox_use() || talk_use() || seat_use() || spot_use() || party_use() || boat_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
         terrain_edit_mode_ = !terrain_edit_mode_;
         log::infof("[terrain] edit mode %s (E)",
                    terrain_edit_mode_ ? "ON" : "OFF");
@@ -457,7 +457,7 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
             airstrike_click_ = false;
         } else if (!game_.weapons_enabled) {
             airstrike_click_ = false;            // game setting: player weapons off
-        } else if (!inventory_.has(weapon_) || holstered_ || sleep_busy() || seat_busy()) {
+        } else if (!inventory_.has(weapon_) || holstered_ || sleep_busy() || seat_busy() || strongbox_busy()) {
             airstrike_click_ = false;            // empty hands, or lying in a bed: nothing to fire (game/weapon_select.h)
             fire_cooldown_ = 0.0f;
         } else if (weapon_ == 1) {
@@ -573,7 +573,8 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             pin.crawl = in.crawl;
             pin.aiming = body_aim_;
             pin.gravity = game_.gravity;
-            if (sleep_busy() || seat_busy()) { pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false; pin.ax = pin.ay = 0.0f; }      // (in a bed: player/sleep.cpp; on a seat: player/seat.cpp)
+            if (strongbox_busy() && (pin.fwd || pin.back || pin.left || pin.right || pin.jump || std::abs(pin.ax) + std::abs(pin.ay) > .4f)) strongbox_walk_away();
+            if (sleep_busy() || seat_busy() || strongbox_busy()) { pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false; pin.ax = pin.ay = 0.0f; }      // (in a bed: player/sleep.cpp; on a seat: player/seat.cpp)
             if (fly_mode_ || seat_busy() || sleep_busy()) player_.traversal = {};
             if (player_.traversal.bracing()) {
                 pin.fwd = pin.back = pin.left = pin.right = pin.sprint = false;
@@ -1105,6 +1106,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("place packages"); pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
     { CPU_SCOPE("power"); power_poll(); }                             // (the power station streamed in near it, the lines' nearest wires: power_station.cpp, power_lines.cpp)
     { CPU_SCOPE("doors"); wdoor_tick(frame_dt); }                      // (every door of the world: doors.cpp)
+    { CPU_SCOPE("metal box"); strongbox_tick(frame_dt); }              // (the old cabin's metal box: places/strongbox.cpp)
     { CPU_SCOPE("tower"); tower_tick(frame_dt); }                      // (the tower's lifts, the apartment as home: places/tower.cpp)
     { CPU_SCOPE("sleep"); sleep_tick(frame_dt); }                      // (a bed: lying down, the night, getting up - player/sleep.cpp)
     { CPU_SCOPE("station-detail"); stdet_poll(); }                    // (the service station's fine detail by zone, its jukebox and radio: station_detail.cpp)

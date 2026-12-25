@@ -1,6 +1,6 @@
 vibe-place 2
 id old_shed
-version 2
+version 3
 places old_shed.places
 # what stands outside; what lies inside is a model of its own, read from close by and drawn within 45 m
 stream main old_shed.mesh read 420 free 520
@@ -88,3 +88,9 @@ material glass_b -3 .16 .08 .03
 material globe -3 .20 .21 .19
 material water -4 .03 .05 .045
 material lamp -1 .16 .14 .12 glow 3 1.7 .5 night lamp 0 3
+# the metal box (box.mesh, tools/shed/make_box.py; vk_engine/places/strongbox.cpp moves its lid)
+material box_paint -86 .062 .088 .050
+material box_in -86 .120 .140 .105
+material box_cloth -85 .205 .150 .085
+material box_lead -83 .230 .225 .220
+material box_steel -83 .120 .122 .128

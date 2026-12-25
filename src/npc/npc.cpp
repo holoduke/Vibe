@@ -678,6 +678,7 @@ void World::populate(uint32_t seed, int traffic) {
         for (int i = 0; i < 14 && int(w.agents.size()) < crowdLimit; ++i) {
             Agent a; a.kind = Kind::Person; a.role = Hiker; a.look = dressed(uint8_t(w.hrng.pick(256)), Hiker);
             a.hidden = true; a.hk_wait = 0.7f * float(i); a.pos = glm::vec3(0.0f, -20000.0f, 0.0f);
+            if (!w.trails.empty()) w.trail_begin(a, i);
             w.agents.push_back(a);
         }
     }
@@ -962,6 +963,16 @@ std::string World::bus_census() const {
     return o.str();
 }
 void World::set_ground(std::function<float(float, float)> height, std::function<bool(float, float)> walkable) { d_->ground_h = std::move(height); d_->ground_ok = std::move(walkable); }
+
+void World::set_trails(std::vector<std::vector<glm::vec2>> lines) {
+    d_->trails.clear();
+    for (auto& l : lines) {
+        if (l.size() < 2) continue;
+        Impl::Trail t; t.p = std::move(l); t.s.push_back(0.f);
+        for (size_t i = 1; i < t.p.size(); ++i) t.s.push_back(t.s.back() + glm::distance(t.p[i - 1], t.p[i]));
+        if (t.s.back() > 60.f) d_->trails.push_back(std::move(t));
+    }
+}
 
 void World::set_run_path(
 std::vector<glm::vec3> pts) { source_.run = pts; d_->run_path = std::move(pts); d_->run_len = poly_len(d_->run_path); }

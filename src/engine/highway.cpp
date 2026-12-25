@@ -19,6 +19,7 @@
 #include "engine/place_package.h"   // (the place packages' roads: build_package_roads)
 #include "engine/place_roads.h"
 #include "engine/resource.h"
+#include "engine/world_sources.h"
 #include "engine/log.h"
 
 #include <glm/glm.hpp>
@@ -29,6 +30,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #include <string_view>
 #include <type_traits>
 #include <mutex>
@@ -1723,6 +1727,7 @@ void add_line(const std::vector<glm::vec3>& pts, float s0, float width) {
 }
 
 static void search_network(float water_level);
+static constexpr const char* kOwnBake = "cache:home.roadnet";
 
 // THE NETWORK AT START-UP (2026-12-10): read from the bake (engine/highway_roadnet.h) when it was made from today's inputs,
 // else searched as before - with a line in the log that says why.
@@ -1731,6 +1736,7 @@ void build(float water_level) {
     if (g_ready.load()) return;
     const char* use = std::getenv("VIBE_ROAD_BAKE");          // VIBE_ROAD_BAKE=0: the road network is always searched, the baked file (assets/world/home.roadnet) is not read
     const bool verify = std::getenv("VIBE_ROAD_BAKE_VERIFY") != nullptr;      // VIBE_ROAD_BAKE_VERIFY=1: the roads are searched (timed), then read from the baked file as usual (timed) and the two states compared bit for bit in the log; the game goes on with the file's
+    const bool outside = !world_sources::get().folders.empty() || !world_sources::get().remote.empty();
     std::string searched;
     if (verify) {
         search_network(water_level);
@@ -1739,9 +1745,13 @@ void build(float water_level) {
     }
     if (!(use && use[0] == '0')) {
         const auto t0 = std::chrono::steady_clock::now();
-        const res::Blob b = res::read(roadnet::kFile);
+        res::Blob b = res::read(roadnet::kFile);
         std::string why = b.ok ? std::string() : "not there";
-        if (b.ok && load_bake(b.bytes, water_level, &why)) {
+        bool read = b.ok && load_bake(b.bytes, water_level, &why);
+        if (!read && outside) {      // (what this machine searched before for the same land: OUR OWN BAKE, below)
+            if (res::Blob own = res::read(kOwnBake); own.ok && load_bake(own.bytes, water_level, nullptr)) { read = true; b = std::move(own); }
+        }
+        if (read) {
             index_all();
             g_source = "bake";
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -1766,6 +1776,17 @@ void build(float water_level) {
     search_network(water_level);
     g_source = "search";
     g_ready.store(true, std::memory_order_release);
+    // OUR OWN BAKE (2026-12-25). A place from outside (engine/world_sources.h) shapes the land and may bring roads: the shipped file does not
+    // hold for it, and the roads were searched at every start. What was found is kept beside the fetched places and read the next time.
+    if (outside && !verify && !(use && use[0] == '0')) {
+        const std::vector<uint8_t> file = roadnet::save(water_level);
+        const std::filesystem::path p = std::filesystem::u8path(res::where(kOwnBake)), tmp = std::filesystem::path(p).concat(".new");
+        std::error_code ec;
+        std::filesystem::create_directories(p.parent_path(), ec);
+        { std::ofstream f(tmp, std::ios::binary); f.write(reinterpret_cast<const char*>(file.data()), std::streamsize(file.size())); if (!f) ec = std::make_error_code(std::errc::io_error); }
+        if (!ec) std::filesystem::rename(tmp, p, ec);
+        if (ec) log::warnf("[highway] the searched roads could not be kept in %s", p.string().c_str());
+    }
 }
 
 static void search_network(float water_level) {

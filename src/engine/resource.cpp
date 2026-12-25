@@ -39,8 +39,23 @@ std::string asset_path(std::string_view rel, bool must_exist) {
     return std::string("assets/") + r;
 }
 
+// A SHIPPED PLACE'S FILE BY ITS OWN PATH ("asset:places/<id>/x", "assets/places/<id>/x"): when a newer copy of that place is mounted from
+// elsewhere (the cache, worlds/, world_sources.txt), that copy's file. Until 2026-12-25 only pkg: did this: a newer copy brought its
+// walls and not its people.
+std::string newer_copy(std::string_view rest) {      // "<id>/x"
+    const size_t slash = rest.find('/');
+    if (slash == std::string_view::npos) return {};
+    std::string root;
+    { std::lock_guard<std::mutex> lk(g_mx); if (const auto it = g_mounts.find(std::string(rest.substr(0, slash))); it != g_mounts.end()) root = it->second; }
+    if (root.empty() || root.find("assets/places/") != std::string::npos) return {};
+    const std::string p = root + "/" + std::string(rest.substr(slash + 1));
+    return is_file(p) ? p : std::string();
+}
+
 std::string local(std::string_view uri, bool must_exist) {
     const auto starts = [&](std::string_view p) { return uri.substr(0, p.size()) == p; };
+    for (std::string_view own : { std::string_view("asset:places/"), std::string_view("assets/places/") })
+        if (starts(own)) if (std::string n = newer_copy(uri.substr(own.size())); !n.empty()) return n;
     if (starts("asset:")) return asset_path(uri.substr(6), must_exist);
     if (starts("cache:")) {
         std::lock_guard<std::mutex> lk(g_mx);

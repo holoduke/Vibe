@@ -445,6 +445,8 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     src("landmarks");
     const size_t n_before_bus = mesh_parts_now_.size();
     wdoor_parts(mesh_parts_now_);                                                               // (the doors' leaves near the eye: doors.cpp)
+    strongbox_parts(mesh_parts_now_);                                                           // (the old cabin's metal box: strongbox.cpp)
+    hiker_gear_parts(mesh_parts_now_);                                                          // (the hikers' rucksacks: people/hiker_gear.cpp)
     src("doors");
     signals_parts(mesh_parts_now_);                                                             // (traffic lights: signals.cpp)
     src("signals");
@@ -529,6 +531,8 @@ void VulkanEngine::destroy_castle_meshes() {
     airfield_destroy();
     pkg_stream_destroy();
     sleep_destroy();                     // (the beds came with the place packages' sidecars)
+    strongbox_destroy();
+    hiker_gear_destroy();
     quarry_destroy();
     works_destroy();
     power_destroy();

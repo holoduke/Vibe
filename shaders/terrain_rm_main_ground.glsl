@@ -67,7 +67,11 @@
     SwBank rm_bank = SwBank(scene.water_params.y, -1e9, -1e9, 0.0);
     float sw_line = -1e9, sw_swash_edge = 0.0, wash_film = 0.0, sw_w = -1.0;
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
-    if (g_bake_t0 > 0.0 && g_patch_steep <= 0.0) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
+    // THE GROUND BEFORE THE FEET (2026-12-25; the owner: "the floor texture closeby <3m more detailed and less blurry"): the baked picture's
+    // texel is 7.5 mm there, two to four pixels of the screen. Within three metres it is worked out per pixel - the scans at their own
+    // sharpness - and hands over to the picture in a dither from 2.7 to 3.7 m, which the frames' gathering makes a fade: no pixel does both.
+    bool gnd_near = t < 2.7 + vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 41.0) && !RMDBG(2);
+    if (g_bake_t0 > 0.0 && g_patch_steep <= 0.0 && !gnd_near) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
     // (a baked pixel takes the low-resolution pass's sun shadows too, as the per-pixel path does below:
     //  without them its own full-resolution march put hard shadows of the sand's lumps on it, dark
     //  stains the per-pixel path - softened by that pass - never showed)

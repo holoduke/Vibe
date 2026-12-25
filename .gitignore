@@ -7,6 +7,8 @@ out/
 .vs/
 .vscode/
 *.user
+# places dropped in beside the game (world_sources.txt)
+/worlds/
 CMakeUserPresets.json
 
 # runtime-generated files

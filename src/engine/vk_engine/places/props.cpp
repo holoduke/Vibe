@@ -67,6 +67,8 @@ glm::mat4 on_pad(glm::vec3 lo, glm::vec3 hi) {
 }
 }
 
+glm::mat4 weapon_pad_root(int slot) { return stand_root[slot]; }      // (state/strongbox.h)
+
 void VulkanEngine::init_viewmodel() {
     // The Blender export is already in metres about the palm. Never centre
     // individual primitives, as their hinge and socket locations must agree.

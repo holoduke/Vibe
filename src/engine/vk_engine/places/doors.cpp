@@ -40,6 +40,7 @@
 #include "engine/residential.h"
 #include "engine/world_places.h"
 #include "engine/place_package.h"
+#include "engine/place_fetch.h"
 #include "engine/resource.h"
 #include "engine/world_sound.h"
 #include "game/collision.h"
@@ -237,6 +238,8 @@ void VulkanEngine::wdoor_tick(float dt) {
         int total = 0;
         for (const place_package::Record& rec : place_package::records()) {
             if (!rec.doors || (only && rec.id != *only)) continue;      // (only a package with doors is opened for them)
+            // (a remote's package that is not here yet: hung when it has arrived - asked for now, its missing manifest was kept as "refused")
+            if (place_fetch::remote_package(rec.root) && !place_fetch::complete(rec.root, rec.version)) continue;
             const place_package::Package* pkp = place_package::open(rec.id);
             const places::Place* pl = pkp ? places::home().find(pkp->id) : nullptr;
             if (!pkp || !pl || !pl->has_at) continue;

@@ -474,7 +474,7 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     mhp::Wardrobe w;
     mhp::parse_wear(wear_txt, names, cast, ok, w);
     for (const std::string& f : w.faults) FAIL_CHECK("wear.txt " << f);
-    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis | mhp::kCtxHouse | mhp::kCtxHotel | mhp::kCtxClub));
+    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis | mhp::kCtxHouse | mhp::kCtxHotel | mhp::kCtxClub | mhp::kCtxHike));
     bool street[mhp::kMaxIds]{};
     bool sports_checked[mhp::kMaxIds]{};
     uint32_t fabrics = 0;
@@ -511,7 +511,7 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     CHECK(std::count(std::begin(street), std::end(street), true) >= 28);
     CHECK((fabrics & 0xfeu) == 0xfeu); // all seven fabrics
     // every context has somebody of both sexes
-    for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis, mhp::kCtxHouse, mhp::kCtxHotel, mhp::kCtxClub }) {
+    for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis, mhp::kCtxHouse, mhp::kCtxHotel, mhp::kCtxClub, mhp::kCtxHike }) {
         int n[2] = {};
         for (const mhp::Wear& r : w.rows) if (r.ctx == c) ++n[cast[size_t(r.id)].female ? 1 : 0];
         INFO(mhp::ctx_name(c));

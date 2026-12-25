@@ -39,6 +39,7 @@ namespace vibe { glm::vec3 places_origin_power(); }      // (power_station.cpp)
 namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VIBE_LOG_LYING: player_body.cpp)
 #include "engine/world_places.h"
 #include "engine/place_package.h"
+#include "engine/place_fetch.h"
 #include "engine/resource.h"
 #include "engine/spotting.h"
 #include "engine/vk_engine/people/gallery_pose.h"
@@ -106,6 +107,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/state/medic.h"
 #include "engine/bar_crowd.h"                         // (the bar's crowd: dance clips on the beat, groups that talk)
 #include "engine/vk_engine/state/talk.h"              // (the person talked to: people/talk.cpp)
+#include "engine/trails.h"
 #include "npc/face_life.h"                            // (resting faces, moments, chats)
 #include "npc/hand_habits.h"                          // (what people do with both hands)
 #include "engine/beach_dress.h"                       // (a beach guest's clothes on the way home)
@@ -740,6 +742,11 @@ void VulkanEngine::npc_set_ground() {
                 if (x > s.lo.x - 2.0f && x < s.hi.x + 2.0f && z > s.lo.y - 2.0f && z < s.hi.y + 2.0f) return false;
             return true;
         });
+    {   // (the walking trails: the hikers keep to them)
+        std::vector<std::vector<glm::vec2>> ways;
+        for (const auto& l : trails::lines(trails::home())) { ways.emplace_back(); for (const auto& [x, z] : l) ways.back().emplace_back(x, z); }
+        npc_->set_trails(std::move(ways));
+    }
     // (what a walker on a navmesh path stands on beside the ground: the same ray as npc_feet_on_ground_impl's)
     npc_->set_floor([this](glm::vec3 feet) { return npc_solid_under(physics_.get(), feet); });
     // The shuttle bus (npc.cpp "THE BUS"): a stop where the airfield's road meets the coast road and
@@ -845,7 +852,7 @@ void VulkanEngine::npc_tick(float dt) {
             const auto dir=ray/length;
             return physics_->raycast_static(head+dir*.1f,dir,length-.45f).hit;
         });
-        if (!npc_->load_site("assets/places/service_station/gasstation.nav", station_pos_))
+        if (!npc_->load_site(res::resolve("assets/places/service_station/gasstation.nav"), station_pos_))
             log::warnf("[npc] assets/places/service_station/gasstation.nav missing - no people at the station (blender -b --python tools/gasstation/make_gasstation.py)");
         npc::Road road;
         road.length = highway::course_length();
@@ -864,33 +871,33 @@ void VulkanEngine::npc_tick(float dt) {
         // there while a player is near (npc.cpp "THE ADDED SITES"). VIBE_NO_CROWD=1: without them.
         vibe::fn_part([&] {
         if (!std::getenv("VIBE_NO_CROWD") && launch_site_placed_) {
-            const bool office = office_pos_ != glm::vec3(0.0f) && npc_->add_site("assets/places/office/office.nav", office_pos_);
-            const bool pad = npc_->add_site("assets/places/launch_site/site.nav", launch_pad_);
+            const bool office = office_pos_ != glm::vec3(0.0f) && npc_->add_site(res::resolve("assets/places/office/office.nav"), office_pos_);
+            const bool pad = npc_->add_site(res::resolve("assets/places/launch_site/site.nav"), launch_pad_);
             if (!office) log::warnf("[npc] assets/places/office/office.nav missing - nobody in the pavilion (blender -b --python tools/office/make_office.py)");
             if (!pad) log::warnf("[npc] assets/places/launch_site/site.nav missing - nobody on the launch pad");
             // the launch site's gate (rocket.cpp place_parking): its guards
-            if (launch_gate_ != glm::vec3(0.0f) && !npc_->add_site("assets/places/launch_gate/gate.nav", launch_gate_)) log::warnf("[npc] assets/places/launch_gate/gate.nav missing - nobody at the launch site's gate");
+            if (launch_gate_ != glm::vec3(0.0f) && !npc_->add_site(res::resolve("assets/places/launch_gate/gate.nav"), launch_gate_)) log::warnf("[npc] assets/places/launch_gate/gate.nav missing - nobody at the launch site's gate");
             // The airfield's people (tools/airfield/make_airfield.py writes its nav): guards at the gate,
             // ground crew, pilots in the briefing room. VIBE_NO_AIRFIELD=1: none.
-            if (!std::getenv("VIBE_NO_AIRFIELD") && !npc_->add_site("assets/places/airfield/airfield.nav", glm::vec3(airfield::kOriginX, airfield::kLevel, airfield::kOriginZ)))
+            if (!std::getenv("VIBE_NO_AIRFIELD") && !npc_->add_site(res::resolve("assets/places/airfield/airfield.nav"), glm::vec3(airfield::kOriginX, airfield::kLevel, airfield::kOriginZ)))
                 log::warnf("[npc] the package airfield's airfield.nav missing - nobody on the airfield");
             // The quarry's workers (tools/quarry/make_quarry.py writes its nav; "dress worker": high-vis and hard hats).
-            if (!std::getenv("VIBE_NO_QUARRY") && !npc_->add_site("assets/places/quarry/quarry.nav", glm::vec3(quarry::kOriginX, quarry::kF, quarry::kOriginZ)))
+            if (!std::getenv("VIBE_NO_QUARRY") && !npc_->add_site(res::resolve("assets/places/quarry/quarry.nav"), glm::vec3(quarry::kOriginX, quarry::kF, quarry::kOriginZ)))
                 log::warnf("[npc] assets/places/quarry/quarry.nav missing - nobody at the quarry");
             // The road works depot's people (tools/works/make_depot.py writes its nav; "dress worker"). VIBE_NO_WORKS_DEPOT=1: none.
-            if (!std::getenv("VIBE_NO_WORKS_DEPOT") && !npc_->add_site("assets/places/works_depot/depot.nav", places::home().origin("works_depot", glm::vec3(works_depot::kOriginX, works_depot::kOriginY, works_depot::kOriginZ))))
+            if (!std::getenv("VIBE_NO_WORKS_DEPOT") && !npc_->add_site(res::resolve("assets/places/works_depot/depot.nav"), places::home().origin("works_depot", glm::vec3(works_depot::kOriginX, works_depot::kOriginY, works_depot::kOriginZ))))
                 log::warnf("[npc] assets/places/works_depot/depot.nav missing - nobody at the road works depot");
             // Shoreside's residents (tools/residential/make_shoreside.py writes its nav): on the green's benches, standing
             // talking, walking the pavements - there only while a player is near, as every added site's. VIBE_NO_SHORESIDE=1: none.
-            if (!std::getenv("VIBE_NO_SHORESIDE") && !npc_->add_site("assets/places/shoreside/shoreside.nav", places::home().origin("shoreside", glm::vec3(resi::kOriginX, resi::kOriginY, resi::kOriginZ))))
+            if (!std::getenv("VIBE_NO_SHORESIDE") && !npc_->add_site(res::resolve("assets/places/shoreside/shoreside.nav"), places::home().origin("shoreside", glm::vec3(resi::kOriginX, resi::kOriginY, resi::kOriginZ))))
                 log::warnf("[npc] assets/places/shoreside/shoreside.nav missing - nobody in the residential quarter");
             // The beach's people (tools/beach/make_beach.py writes its nav; npc/beach_day.h: who is there at which hour). VIBE_NO_BEACH=1: none.
-            if (!std::getenv("VIBE_NO_BEACH") && !npc_->add_site("assets/places/beach/beach.nav", places::home().origin("beach", glm::vec3(beach::kOriginX, beach::kOriginY, beach::kOriginZ))))
+            if (!std::getenv("VIBE_NO_BEACH") && !npc_->add_site(res::resolve("assets/places/beach/beach.nav"), places::home().origin("beach", glm::vec3(beach::kOriginX, beach::kOriginY, beach::kOriginZ))))
                 log::warnf("[npc] assets/places/beach/beach.nav missing - nobody on the beach");
             // The power station's guards and staff (tools/power/make_station.py writes its nav): soldiers at the gate's lock,
             // under the guard towers and along the ring road inside the fence. VIBE_NO_POWER=1: none.
             // LAST: a site's people are made in the order the sites are added - everybody else keeps the number he had.
-            if (!std::getenv("VIBE_NO_POWER") && !npc_->add_site("assets/places/power_station/station.nav", places_origin_power()))
+            if (!std::getenv("VIBE_NO_POWER") && !npc_->add_site(res::resolve("assets/places/power_station/station.nav"), places_origin_power()))
                 log::warnf("[npc] the package power_station's station.nav missing - nobody at the power station");
             // THE SPOTTERS' VIEWPOINT (2026-12-07; a place package, assets/places/spotting - its nav is the package's): the caravan's
             // vendor, spotters with binoculars and cameras at the fence and on the ladders, people at the tables. After the power
@@ -922,7 +929,7 @@ void VulkanEngine::npc_tick(float dt) {
             // everybody before keeps his number. VIBE_NO_HOSPITAL=1: none.
             if (!std::getenv("VIBE_NO_HOSPITAL") && place_package::record("hospital")) {
                 const glm::vec3 at = places::home().origin("hospital", glm::vec3(0.0f));
-                if (at == glm::vec3(0.0f) || !npc_->add_site("assets/places/hospital/people.nav", at)) log::warnf("[npc] assets/places/hospital/people.nav missing - no staff at the hospital");
+                if (at == glm::vec3(0.0f) || !npc_->add_site(res::resolve("assets/places/hospital/people.nav"), at)) log::warnf("[npc] assets/places/hospital/people.nav missing - no staff at the hospital");
             }
             // THE POLICE STATION AND THE PRISON (2026-12-13, agent stationplay; people/custody_world.cpp): its people (the site
             // assets/police/station_people.nav, made of the package's anchors) and its police cars' home (npc_station.cpp). After
@@ -935,6 +942,20 @@ void VulkanEngine::npc_tick(float dt) {
                 if (site && site->has_at && (path.empty() || !npc_->add_site(path, site->at)))
                     log::warnf("[npc] missing people navigation for %s", id);
             }
+            // THE PEOPLE OF PLACES FROM OUTSIDE (2026-12-25; engine/world_sources.h): the lists above name the game's own places. One from
+            // worlds/, a listed folder or a remote brings its people with its `nav` line. Last: everybody before keeps his number.
+            if (!std::getenv("VIBE_NO_PLACE_PACKAGES"))
+                for (const place_package::Record& r : place_package::records()) {
+                    if (!place_fetch::from_outside(r.id) || (place_fetch::remote_package(r.root) && place_fetch::have(r.root, r.version) == place_fetch::kNothing)) continue;
+                    const place_package::Package* p = place_package::open(r.id);
+                    const places::Place* at = p ? places::home().find(r.id) : nullptr;
+                    const std::string nav = p ? p->file_of("nav") : std::string();
+                    if (nav.empty() || !at || !at->has_at) continue;
+                    glm::vec3 o = at->at;
+                    if (at->at_stored) o.y = sample_terrain_height(o.x, o.z);
+                    if (npc_->add_site(res::resolve(p->uri(nav)), o)) log::infof("[npc] %s brings its own people (%s)", r.id.c_str(), nav.c_str());
+                    else log::warnf("[npc] %s: its nav %s is not used", r.id.c_str(), nav.c_str());
+                }
         }
         });
         // The soldiers' run: from the launch pad along the coast road (on its edge, the side the
@@ -1791,6 +1812,7 @@ void VulkanEngine::npc_tick(float dt) {
             if (w == "tech") return v.pose == npc::Pose::Work && v.style == 0 && v.car == npc::kNoCar && glm::distance(v.pos, launch_pad_) < 120.0f;
             if (w == "wait") return v.pose == npc::Pose::Stand && v.style == 0;          // (at a bus stop)
             if (w == "run") return v.pose == npc::Pose::Run;
+            if (w == "hiker") return v.kind == npc::Kind::Person && !v.hidden && npc::is_hiker(v.look);      // (somebody on a trail: THE HIKERS)
             if (w == "homeward") return v.kind == npc::Kind::Person && !v.hidden && v.pose == npc::Pose::Walk && v.id < npc::kMaxViews && g_bd_look[v.id] >= 0 && g_bd_state[v.id].street;      // (a beach day guest on the way home in street clothes: engine/beach_dress.h)
             if (w == "guard") return v.style == npc::kStyleGuard && npc::dress_of(v.look) == npc::Dress::Soldier && v.car == npc::kNoCar;      // (a guard at his post: ARMED GUARDS)
             if (w == "officer") return npc::is_police(v.look) && v.car == npc::kNoCar && v.pose != npc::Pose::Sit;      // (a police officer on foot)

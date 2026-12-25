@@ -61,9 +61,12 @@ void update_player(Player& p, const PlayerInput& in,
     {
         static const bool test_crawl = std::getenv("VIBE_TEST_CRAWL") != nullptr;   // capture hook
         float target = ((in.crawl && !in.swim) || sliding || travel.recovery > .65f || test_crawl) ? 1.0f : 0.0f;
-        float k = std::min(1.0f, 8.0f * dt);
-        p.crouch_factor += (target - p.crouch_factor) * k;
-        p.crouch_factor = std::clamp(p.crouch_factor, 0.0f, 1.0f);
+        // (2026-12-25: a critically damped spring - a first-order ease set off at 5 m/s the moment the key went down, or he landed)
+        constexpr float w = 15.f;
+        const float x = p.crouch_factor - target, c = p.crouch_vel + w * x, e = std::exp(-w * dt);
+        p.crouch_factor = target + (x + c * dt) * e;
+        p.crouch_vel = (p.crouch_vel - w * c * dt) * e;
+        if (p.crouch_factor <= 0.f || p.crouch_factor >= 1.f) { p.crouch_factor = std::clamp(p.crouch_factor, 0.f, 1.f); p.crouch_vel = 0.f; }
     }
 
     if (in.swim) {

@@ -16,8 +16,11 @@ struct TraversalPose {
 // provider has run. The animation never supplies collision or root travel.
 struct Traversal {
     static constexpr float stride_length = 1.04f;
-    static constexpr float slide_time = .94f, recovery_time = 1.30f;
+    static constexpr float slide_time = .94f, recovery_time = 1.30f;      // (recovery_time: from some seven metres; recovery_len is this landing's)
     float slide = 0, recovery = 0, step = 0, drop = 0, falling = 0;
+    float recovery_len = recovery_time;      // how long this landing takes to get up from: by the height fallen
+    float air = 0;                           // s off the ground: a stone's edge under a crouched man is not a new fall
+    TraversalPose before;                    // the pose at the tick before: what is drawn lies between the two (pose(alpha))
     float climb = 0, cycle = 0, steep_time = 0, grade = 0;
     float tilt = 0;      // the ground's slope along the way, eased over a stride: + up, - down (rise over run)
     bool crouch_held = false, right = false, jumping = false;
@@ -43,6 +46,7 @@ struct Traversal {
     bool allow_landing_plan() const { return !jumping || falling > 0.f; }
 
     void begin(bool crouch, bool grounded, float forward, bool jump, float dt) {
+        before = pose();
         if (!grounded || jump || recovery > 0) slide = 0;
         else if (crouch && !crouch_held && forward > 3.45f && climb < .1f && slide <= 0)
             slide = slide_time;
@@ -60,14 +64,15 @@ struct Traversal {
         else if (grounded || vy < -1.f) drop += std::max(0.f, -dy);
         else drop = 0.f;
         if (!grounded) {
-            slide = step = recovery = 0;
+            slide = step = 0;
+            if ((air += dt) > .10f) recovery = 0;
             if (drop >= 2.4f && vy < -1.f) falling += dt;
             else falling = 0;
         } else {
             // (from 4.4 m: a storey and a half. Less is taken in the knees and the run goes on.)
-            if (drop >= 4.4f && vy < -12.f) recovery = recovery_time;
+            if (drop >= 4.4f && vy < -12.f) recovery = recovery_len = 1.06f + .48f * std::clamp((drop - 4.4f) / 5.f, 0.f, 1.f);
             jumping = false;
-            drop = falling = 0;
+            drop = falling = air = 0;
             if (dy > .21f && dy <= .51f && distance > .001f && step <= 0 && !recovery && !slide) {
                 step = .43f;
                 right = !right;
@@ -96,12 +101,26 @@ struct Traversal {
     }
 
     TraversalPose pose() const {
-        if (recovery > 0) return {Traverse::Recover, 1.f-recovery/recovery_time, std::min(1.f,recovery/.24f)};
-        if (falling > 0) return {Traverse::Fall, std::fmod(falling*.5f,1.f), std::min(1.f,falling/.16f)};
+        if (recovery > 0) return {Traverse::Recover, 1.f-recovery/recovery_len, std::min(1.f,recovery/.42f)};
+        if (falling > 0) return {Traverse::Fall, .5f-.5f*std::cos(1.9f*falling), std::min(1.f,falling/.16f)};
         if (slide > 0) return {Traverse::Slide, 1.f-slide/slide_time, std::min(1.f,slide/.17f)};
         if (climb > 0) return {Traverse::Climb, cycle, climb};
         if (step > 0) return {Traverse::Step, 1.f-step/.43f, std::min(1.f,step/.16f), right};
         return {};
+    }
+    // Between two ticks (2026-12-25; the owner: "fall over etc. i find it a bit jerky"): the world steps 120 times a second and the picture at its own
+    // rate, so the phase moved by none, one or two ticks a frame while the body itself was drawn between them.
+    TraversalPose pose(float alpha) const {
+        TraversalPose p = pose();
+        if (p.move != before.move || p.mirror != before.mirror) return p;
+        float d = p.phase - before.phase;
+        if (p.move == Traverse::Climb) d -= std::round(d);
+        if (std::abs(d) > .25f) return p;
+        const float k = 1.f - std::clamp(alpha, 0.f, 1.f);
+        p.phase -= d*k;
+        if (p.move == Traverse::Climb) p.phase -= std::floor(p.phase);
+        p.weight += (before.weight - p.weight)*k;
+        return p;
     }
 };
 } // namespace vibe::game

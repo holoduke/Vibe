@@ -416,12 +416,13 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
         sole_planted_[0] = sole_planted_[1] = false;
     }
     if (active) {
-        if (travel_.move != request.move && !(travel_.move == Traverse::Fall && request.move == Traverse::Recover))
-            travel_blend_ = 0.f;
+        // One clip laid over the body gives way to another: what was shown is carried into the new one (post_, below). Until 2026-12-25 the
+        // weight went to nothing in one frame - the body stood in its walk for that frame - and came up again over the next eight.
+        if (travel_.move != request.move && travel_blend_ > .05f) travel_cut_ = true;
         travel_ = request;
     }
     travel_blend_ = std::clamp(travel_blend_ + (active ? 9.f : -8.f)*dt, 0.f, 1.f);
-    if (travel_blend_ <= 0.f || travel_.move == Traverse::None) return;
+    if (travel_blend_ <= 0.f || travel_.move == Traverse::None) { if (travel_blend_ <= 0.f) travel_.move = Traverse::None; return; }
     const bool climb = travel_.move == Traverse::Climb;
     const bool step = travel_.move == Traverse::Step;
     const bool brace = travel_.move == Traverse::Recover;
@@ -846,8 +847,9 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     // shown to carry over from.)
     // A matched walk has foot plants and a stride warp that the loop
     // doesn't. Carry their final correction across the change of source.
-    if (started_ && post_lod_>=0 && post_lod_<3 && (post_lod_!=in.lod || change_source) && !in.teleported)
+    if (started_ && post_lod_>=0 && post_lod_<3 && (post_lod_!=in.lod || change_source || travel_cut_) && !in.teleported)
         post_.transition_still(pose_);
+    travel_cut_ = false;
     post_.apply(pose_, dt, tuning.lod_halflife, pose_);
     if (post_.active()) rt.local_to_model(*ctx_, pose_, model_);
     post_lod_ = in.lod;

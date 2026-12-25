@@ -32,6 +32,10 @@ struct VulkanEngine::TpsState {
     glm::vec3 aim_smooth{0.0f};
     float     depth_log = 0.0f, depth_v = 0.0f;
     bool      depth_set = false;
+    // A LANDING (2026-12-25; the owner: "fall over etc. i find it a bit jerky"): the camera fell with him at 12 m/s and stood still in one
+    // tick. It keeps part of that speed now and is taken back by a critically damped spring - it sinks 10 to 20 cm and comes up.
+    float     land_off = 0.0f, land_v = 0.0f, air_v = 0.0f;
+    bool      was_air = false;
     // the aim's angles, which way the hips face, how far the body is on the aim, a fresh shot: engine/body_drive.h Facing -
     // the rule every other player's copy of this body runs too (net_anim.h remote_body_input)
     body_drive::Facing f;

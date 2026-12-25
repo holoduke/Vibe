@@ -10,6 +10,7 @@
 # are added up and held against the list. Prints one line when all is well; the failures in full when not. Exit code 1 then.
 # It builds nothing (bld.sh) and starts no game, so it needs no lock: run it NEXT TO a game check, not after it.
 cd "$(dirname "$0")/../.." || exit 1
+export VIBE_WORLD_SOURCES=0          # (the game as it is shipped: no worlds/, no world_sources.txt - engine/world_sources.h)
 name=""; tags=""; all=0; jobs=0
 for a in "$@"; do case "$a" in --all) all=1 ;; --jobs=*) jobs=${a#--jobs=} ;; -*) echo "unknown switch $a"; exit 2 ;; *) if [ -z "$name" ]; then name=$a; else tags=$a; fi ;; esac; done
 dir=build; [ -n "$name" ] && [ "$name" != "build" ] && dir="build_$name"

@@ -872,6 +872,7 @@ private:
     game::TraversalPose travel_{};
     float hill_ = 0.f, hill_v_ = 0.f;      // the slope along the way under the player, eased (rise over run): the trunk leans into it
     float travel_blend_ = 0.f;
+    bool  travel_cut_ = false;           // another clip was laid over the body this frame: carried over at the end (post_)
     float motion_time_[2]{}, motion_weight_[2]{}, moving_blend_ = 0.f;
     float thigh_lead_ = 0.f;
     ClipId aim_clip_ = -2;                     // (-2: not looked up yet)

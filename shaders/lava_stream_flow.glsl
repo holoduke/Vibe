@@ -18,9 +18,10 @@ struct LavaStream {
     float width;     // half the width here (m)
     float fall;      // how far it drops a metre
     vec2 dir;        // downstream
+    int seg;         // the piece of the path it was read from (its first node)
 };
 STREAM_FN LavaStream lavaStream(vec2 d) {
-    LavaStream r = LavaStream(1000.f, 0.f, 0.f, 0.f, 0.f, 0.f, vec2(1.f, 0.f));
+    LavaStream r = LavaStream(1000.f, 0.f, 0.f, 0.f, 0.f, 0.f, vec2(1.f, 0.f), 0);
     for (int k = 0; k < kStreams; ++k) {
         vec2 c = d - vec2(kStreamBound[k].x, kStreamBound[k].y);
         if (dot(c, c) > kStreamBound[k].z * kStreamBound[k].z) continue;
@@ -37,7 +38,7 @@ STREAM_FN LavaStream lavaStream(vec2 d) {
             float e = length(o - u * v) - w;
             if (e >= r.edge) continue;
             vec2 t = v / len;
-            r = LavaStream(e, (float(i) + u) * kStreamStep, o.y * t.x - o.x * t.y, mix(a.z, b.z, u), max(w, .5f), (a.z - b.z) / len, t);
+            r = LavaStream(e, (float(i) + u) * kStreamStep, o.y * t.x - o.x * t.y, mix(a.z, b.z, u), max(w, .5f), (a.z - b.z) / len, t, k * kStreamNodes + i);
         }
     }
     return r;

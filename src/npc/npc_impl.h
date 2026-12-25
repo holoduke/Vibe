@@ -127,6 +127,8 @@ inline uint8_t dressed(uint8_t look, Role role) {
     if (d == Dress::Garrison) out = role == Pilot ? uint8_t((out | kLookPilot) & ~0x08u) : uint8_t(out & ~kLookPilot);
     // (the shops' staff: a clerk has both bits, no other office person - npc.h is_shop_staff)
     if (role == Copper) out = uint8_t(out | kLookPolice);      // (npc.h is_police: the police cars' officers and the station's)
+    if (role == Hiker) out = uint8_t(out | kLookPolice);       // (npc.h is_hiker)
+    else if (d == Dress::Civilian && (out & kLookPolice) == kLookPolice) out = uint8_t(out & ~0x80u);
     if (role == Clerk) out = uint8_t(out | kLookPolice);
     else if (d == Dress::Office) out = uint8_t(out & ~0x80u);      // (neither the shops' staff nor a night place's: is_house_staff)
     return out;
@@ -172,6 +174,9 @@ struct Agent {
     glm::vec2 hk_goal{0.0f};             // a hiker: where it is walking to (x, z)
     float hk_wait = 0.0f;                // ... standing still for this long (a rest, a look round)
     bool  hk_on = false;                 // ... it is somewhere in the land (not waiting to be put there)
+    int   hk_trail = -1;                 // ... the walking trail he is on (World::set_trails; -1: over the open land),
+    float hk_s = 0.0f, hk_side = 0.0f;   // how far along it, how far right of its middle he keeps
+    int   hk_dir = 1, hk_with = -1;      // which way; who he walks with (an agent: a step behind him)
     // a commuter (THE BUS): 0 waits at its stop, 1 walks to the bus's door, 2 rides, 3 walks to its
     // work, 4 is at work, 5 walks back to the stop
     int cm_from = -1; uint8_t cm_state = 0; int cm_stop = 0, cm_place = 0, cm_to = 0, cm_bus = -1, cm_seat = -1, cm_leg = 0; float cm_t = 0.0f; glm::vec3 cm_spot{0.0f}, cm_work{0.0f};
@@ -712,6 +717,7 @@ struct World::Impl {
     // A soldier on the run: along the path at a steady pace, in two files, there and back.
     void step_runner(Agent& a, float dt);
     void respawn(Agent& a);
+    // (2026-12-25: with trails known they walk those - step_trail_hiker; what follows is the way of a world without any)
     // HIKERS (2026-11-29, the owner: "add random hikers in the environment"). People who walk the
     // open land, not a site: no nav graph, no seats, no tasks. One is put on walkable ground 140
     // to 320 m from a player, out of sight more often than not, with somewhere to walk to a few
@@ -773,10 +779,19 @@ struct World::Impl {
     void commuter_plan(Agent& a);      // (he has arrived at cm_place: where his work is there, and where he waits afterwards)
     void step_commuter(Agent& a, float dt);
     void step_hiker(Agent& a, float dt);
+    // ON THE WALKING TRAILS (2026-12-25, the owner: "random people very far away in the forest. not realistic"): with trails known,
+    // nobody crosses the wild. Each hiker, or two together, has a trail of the net and walks it from end to end and back, all day,
+    // whether a player is near or not (far off only his place along it moves on); at its ends and now and then he rests. At night
+    // they are gone. Dressed and laden for it: npc.h is_hiker.
+    struct Trail { std::vector<glm::vec2> p; std::vector<float> s; };      // (its points, and how far along it each is)
+    std::vector<Trail> trails;
+    glm::vec2 on_trail(const Trail& t, float s, glm::vec2* way = nullptr) const;
+    void trail_begin(Agent& a, int i);
+    void step_trail_hiker(Agent& a, float dt);
     bool idles(const Agent& a) const;             // (npc/pastime.h: what somebody does while he stands about)
     bool in_open(const Agent& a) const;
     // Two of every seven who go over the land go at a run, in sports clothes, with rests to stretch.
-    static bool jogs(const Agent& a) { return a.role == Hiker && a.look % 7u < 2u; }
+    static bool jogs(const Agent& a) { return a.role == Hiker && a.hk_trail < 0 && a.look % 7u < 2u; }
     void step_person(Agent& a, float dt);
 
     // ---------------------------------------------------------------- cars

@@ -365,3 +365,45 @@ TEST_CASE("A hill costs pace gradually, whatever the frame rate", "[traversal]")
     for (int i=0; i<120; ++i) t.finish(true,0.f,.03f,0.f,1.f/120);
     CHECK(t.uphill_speed() > .99f);
 }
+
+TEST_CASE("Getting up: longer from higher, kept over a stone's edge, drawn between two ticks", "[traversal]") {
+    constexpr float dt = 1.f/120;
+    const auto land = [&](float height) {
+        game::Traversal t;
+        for (float h = 0; h < height; h += .1f) t.finish(false, -.1f, .02f, -13, dt);
+        t.finish(true, 0, 0, -13, dt);
+        return t;
+    };
+    auto low = land(4.6f), high = land(12.f);
+    REQUIRE(low.bracing()); REQUIRE(high.bracing());
+    CHECK(high.recovery > low.recovery + .3f);
+    // a tenth of a second off the ground does not end it; a real fall does
+    for (int i = 0; i < 10; ++i) low.finish(false, -.005f, .01f, -.5f, dt);
+    CHECK(low.pose().move == game::Traverse::Recover);
+    for (int i = 0; i < 10; ++i) low.finish(false, -.005f, .01f, -.5f, dt);
+    CHECK(low.pose().move != game::Traverse::Recover);
+    // between two ticks the pose lies between their poses
+    for (int i = 0; i < 20; ++i) { high.begin(false, true, 0, false, dt); high.finish(true, 0, 0, 0, dt); }
+    const auto a = high.pose(0.f), m = high.pose(.5f), b = high.pose(1.f);
+    CHECK(a.phase < m.phase); CHECK(m.phase < b.phase);
+    CHECK(std::abs(m.phase - .5f*(a.phase + b.phase)) < 1e-5f);
+    CHECK(b.phase == high.pose().phase);
+}
+
+TEST_CASE("Crouching starts and ends softly", "[traversal]") {
+    const std::vector<collision::AABB> world{{{-10,-1,-10},{10,0,10}}};
+    game::Player p;
+    p.position = {0,game::Player::kHalfExtents.y,0};
+    game::PlayerInput in{};
+    for (int i = 0; i < 10; ++i) game::update_player(p, in, world, 1.f/120);
+    in.crawl = true;
+    float was = p.crouch_factor, rate = 0, jump = 0;
+    for (int i = 0; i < 120; ++i) {
+        game::update_player(p, in, world, 1.f/120);
+        const float v = (p.crouch_factor - was)*120;
+        jump = std::max(jump, std::abs(v - rate));
+        rate = v; was = p.crouch_factor;
+    }
+    CHECK(p.crouch_factor > .99f);
+    CHECK(jump < 2.f);        // (1/s a tick; the first-order ease set off with 8)
+}

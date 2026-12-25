@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace vibe::trails {
@@ -54,6 +55,22 @@ struct Net {
         return false;
     }
 };
+
+// The trails as lines of points, home coordinates, for whoever walks them (npc.h set_trails). A trail's stretches follow each other
+// in the file; a break in the line begins a new one.
+inline std::vector<std::vector<std::pair<float, float>>> lines(const Net& n) {
+    std::vector<std::vector<std::pair<float, float>>> out;
+    if (n.w.empty()) return out;
+    uint32_t last = ~0u;
+    for (uint32_t i = 0; i < n.w[3]; ++i) {
+        const size_t s = n.w[9] + 8u * size_t(i);
+        const std::pair<float, float> a{ n.f(s), n.f(s + 1) }, b{ n.f(s + 2), n.f(s + 3) };
+        if (n.w[s + 6] != last || out.empty() || std::hypot(out.back().back().first - a.first, out.back().back().second - a.second) > 0.05f) out.push_back({ a });
+        last = n.w[s + 6];
+        out.back().push_back(b);
+    }
+    return out;
+}
 
 // Home's trails, read once (trails.cpp). VIBE_NO_TRAILS=1: none.
 const Net& home();
