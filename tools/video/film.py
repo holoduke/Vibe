@@ -1,0 +1,114 @@
+# The trailer, cut and mixed: docs/video/trailer.mp4 and its poster (2026-12-25; docs/systems/build-and-release.md "The trailer").
+#   python tools/video/film.py sheet      two pictures of every piece (build/trshot/video/cut.jpg): is each what it should be
+#   python tools/video/film.py sound      the sound alone (build/trshot/video/mix.wav)
+#   python tools/video/film.py film       sound and picture, two passes, under GitHub's 100 MiB a file
+#   python tools/video/film.py times      where the chapters begin
+# The clips are tools/video/capture.sh's of tools/video/shots.txt. Every shot plays at the speed it was recorded.
+# Needs numpy, scipy, ffmpeg. The score (music.mp3, 120 a minute) is not in the repository: VIDEO_MUSIC=<file>.
+import os, subprocess, sys
+import numpy as np
+
+W = 'build/trshot/video/'; C = W + 'clips/'; SR = 48000
+MUSIC = os.environ.get('VIDEO_MUSIC', '../quake-like/build/trshot/video/music.mp3')
+OUT = 'docs/video/trailer.mp4'; LIMIT = 98_500_000
+
+exec(open('tools/video/cut.py', encoding='utf8').read())      # CUT: the pieces and their sounds; INTRO; CLUB, the club's music
+
+def ff(*a): subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-v', 'error', '-y', *map(str, a)], check=True)
+_c = {}
+def load(p):
+    if p not in _c:
+        r = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', p, '-ac', '2', '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True)
+        _c[p] = np.frombuffer(r.stdout, np.float32).reshape(-1, 2).astype(np.float64)
+    return _c[p]
+def find(n):
+    if n[0] == '@': return f'assets/story/{n[1:]}.ogg'
+    for e in ('', '.wav', '.ogg', '.mp3'):
+        if os.path.isfile(f'assets/sounds/{n}{e}'): return f'assets/sounds/{n}{e}'
+    raise SystemExit('no sound ' + n)
+
+def pieces():
+    t = 0.0
+    for name, at, n, *snd in CUT:
+        if name == '#': yield ('#', t, at, n, []); continue
+        yield (name, t, at, n, snd); t += n
+def total(): return sum(p[2] for p in CUT if p[0] != '#')
+
+def put(out, x, t, gain, fi=.01, fo=.05):
+    i = int(round(t * SR)); x = x[max(-i, 0):]; i = max(i, 0); x = x[:max(len(out) - i, 0)].copy()
+    if not len(x): return
+    a, b = min(int(fi * SR), len(x)), min(int(fo * SR), len(x))
+    if a: x[:a] *= np.linspace(0, 1, a)[:, None]
+    if b: x[-b:] *= np.linspace(1, 0, b)[:, None]
+    out[i:i + len(x)] += x * 10 ** (gain / 20)
+
+def sound():
+    # A piece's sounds: "name level" runs the whole piece (looped, blending over the cuts); "name level @from[+length]" once.
+    N = int(round(total() * SR)); out = np.zeros((N, 2)); start = {}
+    for name, t, at, n, snd in pieces():
+        if name == '#': start[at] = t; continue
+        for s in snd:
+            w = s.split(); x = load(find(w[0])); g = float(w[1])
+            if len(w) > 2:
+                f, _, l = w[2][1:].partition('+'); put(out, x[:int(float(l) * SR)] if l else x, t + float(f), g, .003, .25 if l else .02)
+            else:
+                k = int((n + .3) * SR); y = np.tile(x, (k // len(x) + 1, 1))[:k]; put(out, y, t - .15, g, .3, .3)
+    intro = load(INTRO)[:int(FILM0 * SR)]; f = int(.2 * SR); intro = intro.copy(); intro[-f:] *= np.linspace(1, 0, f)[:, None]
+    out[:len(intro)] += intro
+    # The score: its drop at 9.23 s falls on the first picture of the island; bars of 2 s are repeated until the club's music takes over.
+    m = load(MUSIC); a, b = int(42.005 * SR), int(66.005 * SR); x = int(.1 * SR); end = start[CLUB[1]]
+    score = m[:b + x].copy(); need = int((end - FILM0 + 9.23 + 1) * SR)
+    while len(score) < need:
+        tail = m[a:] if len(score) + (len(m) - a) >= need else m[a:b + x]
+        tail = tail.copy(); r = np.linspace(0, 1, x)[:, None]; score[-x:] = score[-x:] * (1 - r) + tail[:x] * r; score = np.concatenate([score, tail[x:]])
+    put(out, score[:need], FILM0 - 9.23, -3.3, 9.0, 1.2)
+    k = load(CLUB[0]); put(out, k[int(CLUB[2] * SR):][:int((total() - end) * SR)], end, CLUB[3], .4, 1.8)
+    # A soft ceiling: what is over it is bent, not cut.
+    p = np.abs(out); lim = .72; over = p > lim
+    out[over] = np.sign(out[over]) * (lim + (.93 - lim) * np.tanh((p[over] - lim) / (.93 - lim)))
+    from scipy.io import wavfile
+    wavfile.write(W + 'mix.wav', SR, out.astype(np.float32))
+    r = subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-i', W + 'mix.wav', '-af', 'ebur128=peak=true', '-f', 'null', '-'], capture_output=True, text=True).stderr
+    print('\n'.join(l.strip() for l in r.splitlines()[-14:] if any(q in l for q in ('I:', 'LRA:', 'Peak:'))))
+
+def film():
+    seg = [p for p in pieces() if p[0] != '#']; names = list(dict.fromkeys(p[0] for p in seg if p[0] != 'title'))
+    inp = [q for n in names for q in ('-i', f'{C}{n}.mp4')] + ['-loop', '1', '-r', '60', '-t', '6', '-i', 'tools/video/title.png']
+    g = []; use = {n: sum(p[0] == n for p in seg) for n in names}; seen = dict.fromkeys(names, 0)
+    for i, n in enumerate(names): g.append(f'[{i}:v]split={use[n]}' + ''.join(f'[{n}_{k}]' for k in range(use[n])))
+    for j, (n, t, at, l, _) in enumerate(seg):
+        a, b = round(at * 60), round((at + l) * 60); src = f'[{len(names)}:v]' if n == 'title' else f'[{n}_{seen[n]}]'
+        if n != 'title': seen[n] += 1
+        fx = ',fade=t=in:st=0:d=0.5' if j == 0 else ''
+        if n == 'title': fx = f',fade=t=in:st=0:d=0.35,fade=t=out:st={l - .8}:d=0.75'
+        look = ',' + LOOK.get(n, '') if LOOK.get(n) else ''
+        g.append(f'{src}trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,fps=60,scale=1920:1080,format=yuv420p,setsar=1{look}{fx}[s{j}]')
+    g.append(''.join(f'[s{j}]' for j in range(len(seg))) + f'concat=n={len(seg)}:v=1[v]')
+    open(W + 'film.graph', 'w').write(';\n'.join(g))
+    kb = int((LIMIT * 8 / total() / 1000 - 164) * .985)
+    enc = ['-c:v', 'libx264', '-preset', 'slow', '-b:v', f'{kb}k', '-maxrate', '9000k', '-bufsize', '18M', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-r', '60',
+           '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-passlogfile', W + 'pass']
+    ff(*inp, '-/filter_complex', W + 'film.graph', '-map', '[v]', *enc, '-pass', '1', '-an', '-f', 'null', '-')
+    ff(*inp, '-i', W + 'mix.wav', '-/filter_complex', W + 'film.graph', '-map', '[v]', '-map', f'{len(names) + 1}:a', *enc, '-pass', '2', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', W + 'trailer.mp4')
+    print(os.path.getsize(W + 'trailer.mp4'), 'bytes,', kb, 'kbit/s,', total(), 's')
+
+def sheet():
+    seg = [p for p in pieces() if p[0] not in ('#', 'title', 'intro')]; os.makedirs(W + 'cut', exist_ok=True)
+    from concurrent.futures import ThreadPoolExecutor
+    def one(k):
+        j, e = divmod(k, 2); n, t, at, l, _ = seg[j]; o = f'{W}cut/{k:03d}.jpg'
+        if os.path.exists(o): os.remove(o)
+        if os.path.exists(f'{C}{n}.mp4'): ff('-ss', at + (l - .1 if e else .02), '-i', f'{C}{n}.mp4', '-frames:v', '1', '-vf', f"scale=384:-1,drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='{n} {t:.1f}':fontcolor=yellow:fontsize=20:x=5:y=4", o)
+    with ThreadPoolExecutor(6) as p: list(p.map(one, range(2 * len(seg))))
+    from PIL import Image
+    s = Image.new('RGB', (384 * 6, 216 * ((2 * len(seg) + 5) // 6)))
+    for k in range(2 * len(seg)):
+        if os.path.exists(o := f'{W}cut/{k:03d}.jpg'): s.paste(Image.open(o), (k % 6 * 384, k // 6 * 216))
+    s.save(W + 'cut.jpg', quality=85)
+
+def times():
+    for name, t, at, n, _ in pieces():
+        if name == '#': print(f'{int(t // 60)}:{t % 60:04.1f}  t={t:g}  {at}')
+    print('total', total())
+
+{'sheet': sheet, 'sound': sound, 'film': lambda: (sound(), film()), 'times': times}[sys.argv[1] if len(sys.argv) > 1 else 'times']()

@@ -1493,6 +1493,8 @@ private:
     void alloc_private_state();
     void free_private_state();
     // One turn of the main loop, in the order run() calls them (vk_engine/game_loop.cpp).
+    bool film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, float& fov);      // the film camera: film_view.cpp
+    void film_tick(InputFrame& in, bool held);
     void loop_test_input(InputFrame& in, float frame_dt, bool autodemo, bool headless,
                          std::chrono::steady_clock::time_point now,
                          std::chrono::steady_clock::time_point demo_start);

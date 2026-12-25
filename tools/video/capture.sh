@@ -2,9 +2,9 @@
 # The trailer's shots (docs/video/trailer.mp4): each a run of the game through the run lock (one game copy at
 # a time, as build/trshot/run.sh), N consecutive frames of 1920 x 1080 at the fixed 60 Hz step of a --frames run,
 # written straight into build/trshot/video/clips/<name>.mp4 (--screenshot <file>.mp4 --screenshot-burst: the game feeds an ffmpeg).
-# VIDEO_CFG=<file>: the settings to film with (default build/trshot/jam2.cfg). A piece of a story scene: VIBE_STORY=intro;VIBE_STORY_FILM=<from>,<to>.
+# VIDEO_CFG=<file>: the settings to film with (a settings file with a sunny day; default build/trshot/jam2.cfg). A piece of a story scene: VIBE_STORY=intro;VIBE_STORY_FILM=<from>,<to>.
 #   bash tools/video/capture.sh [name ...]          (no name: every shot of tools/video/shots.txt)
-# VIDEO_BUILD=<name>: the exe of build_<name> (default: build\vibe.exe). The cut: tools/video/edit.sh.
+# VIDEO_BUILD=<name>: the exe of build_<name> (default: build\vibe.exe). The cut: tools/video/film.py.
 # REAL TIME: a frame of the burst takes ~0.4 s to write, and the game's clock for water, wind, clouds and lamps is the
 #   wall clock - so VIBE_SHOT_CLOCK=1 is always set here: that clock then goes a 60th of a second a frame like the
 #   simulation, and the clip played at 60 fps shows everything at the game's own speed (v1 ran them ~24 x too fast).
@@ -14,6 +14,7 @@
 # "HUD=1": the game's HUD stays in the picture (the aircraft's head-up display).
 # shots.txt: name x y z yaw pitch first-frame frames hold more   (as tools/splash/capture.sh: yaw, pitch in
 #   radians, forward = (sin yaw, ., -cos yaw); hold 1: the held camera (VIBE_TEST_HOLD); more: VAR=val;...
+#   "every VAR=val;cfg:<key>=<value>;...": what every shot after it has too (a shot's own come last and win).
 #   or - (a ";" inside one value is written "|"); cfg:<key>=<value> sets a line of the settings file; the time of day is 15 h unless a cfg: says else)
 cd "$(dirname "$0")/../.." || exit 1
 export PATH="$PATH:$LOCALAPPDATA/Microsoft/WinGet/Links"
@@ -23,14 +24,17 @@ B=${VIDEO_BUILD:+build_$VIDEO_BUILD}; B=${B:-build}; EXE=${VIDEO_EXE:-$B/vibe.ex
 BL=build/trshot/.buildlock${VIDEO_BUILD:+_$VIDEO_BUILD}
 W=build/trshot/video
 mkdir -p $W/clips $W/raw $W/look
+every=""
 grep -v '^#' ${SHOTS:-tools/video/shots.txt} | while read n x y z yaw pitch after frames hold more; do
   [ -z "$n" ] && continue
+  if [ "$n" = every ]; then every=$x; continue; fi
+  [ "$more" = - ] && more=""; more="$every;$more"
   if [ -n "$want" ] && ! echo " $want " | grep -q " $n "; then continue; fi
   cfg=$W/v_$n.cfg
   sed -e "s/^player_pos_x = .*/player_pos_x = $x/" -e "s/^player_pos_y = .*/player_pos_y = $y/" \
       -e "s/^player_pos_z = .*/player_pos_z = $z/" -e "s/^player_yaw = .*/player_yaw = $yaw/" \
       -e "s/^player_pitch = .*/player_pitch = $pitch/" -e "s/^time_of_day = .*/time_of_day = 15/" \
-      -e "s/^day_night_enabled = .*/day_night_enabled = 0/" -e "s/^weapons_enabled = .*/weapons_enabled = 0/" \
+      -e "s/^day_night_enabled = .*/day_night_enabled = 1/" -e "s/^day_length_minutes = .*/day_length_minutes = 1440/" -e "s/^weapons_enabled = .*/weapons_enabled = 0/" \
       ${VIDEO_CFG:-build/trshot/jam2.cfg} > $cfg
   for kv in $(echo "$more" | tr ';' ' '); do case "$kv" in cfg:*=*) k=${kv#cfg:}; k=${k%%=*}; v=${kv#*=}
       if grep -q "^$k = " $cfg; then sed -i "s/^$k = .*/$k = $v/" $cfg; else echo "$k = $v" >> $cfg; fi ;; esac; done
@@ -52,7 +56,7 @@ grep -v '^#' ${SHOTS:-tools/video/shots.txt} | while read n x y z yaw pitch afte
         $EXE --frames $((after + frames + 60)) --screenshot $out/f.mp4 --screenshot-after $after --screenshot-burst $frames \
         --log $W/v_$n.log > /dev/null 2>&1 < /dev/null
     got=$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets -of csv=p=0 $out/f.mp4 2>/dev/null | tr -d '\r'); got=${got:-0}
-    [ "$got" -ge "$frames" ] && break
+    [ "$got" -ge $((frames - 2)) ] && break
     rmdir "$R" 2>/dev/null; ping -n 60 127.0.0.1 > /dev/null
     until mkdir "$R" 2>/dev/null; do ping -n 6 127.0.0.1 > /dev/null; done
   done
@@ -64,4 +68,5 @@ grep -v '^#' ${SHOTS:-tools/video/shots.txt} | while read n x y z yaw pitch afte
   fi
   rm -rf $out
   echo "$n: $got frames"
+  sleep ${VIDEO_GAP:-20}      # the others waiting for the run lock get their turn
 done

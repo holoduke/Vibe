@@ -835,6 +835,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/face_morph.cpp
     src/engine/vk_engine/places/doors.cpp
     src/engine/vk_engine/places/strongbox.cpp
+    src/engine/vk_engine/film_view.cpp
     src/engine/vk_engine/people/hiker_gear.cpp
     src/engine/vk_engine/render/post.cpp
     src/engine/vk_engine/render/post_fx.cpp

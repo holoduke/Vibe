@@ -130,6 +130,12 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     const bool box_cam = !story_cam && strongbox_view(fv.eye_pos, fv.view, box_fov);
     gore_cam(fv.eye_pos, fv.view);                // (VIBE_GORE_CAM: people/gore.cpp)
     if (glm::vec3 lab_eye; !story_cam && animlab_view(fv.render_pos, lab_eye, fv.view)) fv.eye_pos = lab_eye;      // (the animation lab's side, top and orbit cameras: player/animlab.cpp)
+    // THE FILM CAMERA (film_view.cpp; the trailer's captures): over everything but a story scene.
+    float film_fov = 0.0f;
+    glm::vec3 film_eye(0.0f), film_look(0.0f);
+    static const bool filming = std::getenv("VIBE_FILM_CAM") != nullptr;
+    const bool film_cam = filming && !story_cam && film_view(fv.render_pos, film_eye, film_look, film_fov);
+    if (film_cam) { fv.eye_pos = film_eye; const glm::dvec3 e(film_eye); fv.view = glm::mat4(glm::lookAt(e, glm::dvec3(film_look), glm::dvec3(0.0, 1.0, 0.0))); }
     player_.position = saved;
     player_.step_smooth_offset = saved_ease;
     // From the air the far plane moves out (the near plane stays: the weapon in the hand).
@@ -170,6 +176,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
         if (tps_view) { glm::vec3 te; glm::mat4 tv; float tf = 0.0f; if (talk_view(te, tv, tf)) view_fov_deg_ = tf; }      // (a talk's film camera: its lens - people/talk.cpp)
         if (story_cam) view_fov_deg_ = story_fov;
         if (box_cam) view_fov_deg_ = box_fov;
+        if (film_cam && film_fov > 1.0f) view_fov_deg_ = glm::degrees(2.0f * std::atan(std::tan(glm::radians(film_fov) * 0.5f) * (9.0f / 16.0f)));
     }
 #ifdef VIBE_REVZ
     // (reversed depth: the same two planes the other way round - the near plane at 1, the far at 0. The
