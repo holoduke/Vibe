@@ -1913,6 +1913,7 @@ void place_giants(const Env& env) {
     int piece[giants::KindCount];
     for (int k = 0; k < giants::KindCount; ++k) if ((piece[k] = find(giants::name(k))) < 0) return;
     const auto t0 = std::chrono::steady_clock::now();
+    static const bool verbose = std::getenv("VIBE_LOG_ROCKS") != nullptr;
     const auto stand = [&](const giants::Boulder& b) {
         const Piece& P = g_kit[size_t(piece[b.kind])];
         const float r = b.size * giants::reach(b.kind);
@@ -1923,6 +1924,7 @@ void place_giants(const Env& env) {
             if (o.why != 14 && b.at.x > o.lo.x - r && b.at.x < o.hi.x + r && b.at.y > o.lo.z - r && b.at.y < o.hi.z + r) return false;
         Inst in;
         in.piece = piece[b.kind]; in.yaw = b.yaw; in.tilt = b.tilt; in.scale = b.size; in.why = 14;
+        if (giants::fresh(b)) in.look = b.kind == giants::Split ? 4 : 5;
         in.pos = glm::vec3(b.at.x, giants::seat(env.ground, b, -P.bmin.y), b.at.y);
         const glm::mat4 M = transform(in);
         in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
@@ -1932,6 +1934,8 @@ void place_giants(const Env& env) {
         }
         in.reach = glm::clamp((in.hi.y - in.lo.y) / 9.f, 1.f, 3.f);         // (one alone on an open slope: its near level is held further out)
         if (!clear_of_roads(in, 2.f)) return false;
+        if (verbose && (in.look >= 4 || b.size > 1.4f))
+            log::infof("[rocks]   %s x %.2f at (%.0f, %.1f, %.0f) yaw %.2f%s", giants::name(b.kind), double(b.size), double(in.pos.x), double(in.pos.y), double(in.pos.z), double(in.yaw), in.look >= 4 ? " fresh" : "");
         g_inst.push_back(in);
         return true;
     };
@@ -1946,7 +1950,7 @@ void place_giants(const Env& env) {
     const auto free = [&](glm::vec2 p, float) {
         return volcano::sample(p.x, p.y, false).weight <= 0.f && env.ground(p.x, p.y) > (env.level ? env.level(p.x, p.y) : env.water) + 2.f;
     };
-    for (const giants::Boulder& b : giants::place({ 2, 16, 40, 0x6E11u }, env.ground, start, free)) else_where += stand(b);
+    for (const giants::Boulder& b : giants::place({ 8, 34, 40, 0x6E11u, 5, 140, .35f }, env.ground, start, free)) else_where += stand(b);
     log::infof("[rocks] giant boulders: %d on the volcano, %d below other mountains (%.0f ms)", cone, else_where,
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }

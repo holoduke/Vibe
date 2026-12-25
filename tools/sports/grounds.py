@@ -49,11 +49,36 @@ def court_yard():
             for x in (-4.47,0,4.47):
                 beam('steel',(x,.46,1.49),(x,-1.34,2.59),.075,.127)
             with close():
-                for x in (-2.28,2.28):
-                    bench(x,-.35,0,4.09)
+                # Two rows of team seats on one rail, behind a clear side panel.
+                for i in range(13):
+                    x = (i-6)*.67
+                    shell_seat('blue' if i%4 else 'seat',x,.16,.44,.54)
+                    block('iron',x,.16,.30,.05,.16,.11)
+                block('iron',0,.16,.26,8.7,.07,.06,.01)
+                for x in (-3.4,-1.13,1.13,3.4):
+                    block('iron',x,.16,0,.09,.42,.26,.014)
+                for s in (-1,1):
+                    block('glass',s*4.55,-.35,.3,.02,1.5,1.9)
+                    for y in (-1.1,.4):
+                        block('steel',s*4.55,y,.02,.04,.04,2.4,.008)
+                towel('paint',-2.01,.40,.80)
+                towel('orange',2.68,.40,.80)
+            BOX((-4.4,-.12,0),(4.4,.42,.84))
+
+
+def arrivals():
+    # Bicycle stands, litter bins and drinking water on the way in.
+    for y in (-50.2,-3.4):
+        with at(72.2,y,0,90):
+            bike_rack()
+    for x,y in ((64.9,-22.2),(64.9,-31.8),(64.9,4.5),(-4.2,-4.5),(-4.2,20.4)):
+        bin_(x,y)
+    fountain(64.7,-20.8,90)
+    fountain(-4.0,6.6,90)
 
 
 def walk():
+    arrivals()
     # A dark band of stone continues the hotel's walk. Garden beds sit between the paths.
     flat('stone',68,-27,23.91,8,.014)
     flat('stone',67,0,6.68,142,.012)

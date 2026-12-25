@@ -973,6 +973,13 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  gets there - lit as an outside it was a row of white specks along the hem against a bright room)
         if (part != 11 && !gl_FrontFacing) c.rgb *= 0.22;
         g_people_rough = clamp(nm.b, 0.3, 0.95);
+        // (THREADS, 2026-12-25: under a light that only grazes the cloth - somebody before a lit window - each thread of a coarse
+        //  linen was lit on one flank and black on the other: smears down pale trousers. A yarn is round and furry and passes light
+        //  on. What is finer than ~8 texels of the map counts for less than half; folds and seams are as they were.)
+        if (part != 11) {
+            vec2 broad = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1 * 8.0 + vec2(0.0015, 0.0), pdu2 * 8.0 + vec2(0.0, 0.0015)).rg;
+            nm.rg = mix(broad, nm.rg, 0.42);
+        }
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
         if (!gl_FrontFacing) N = -N;
         if (L3.a>1.5 && part==11)

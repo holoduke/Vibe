@@ -30,7 +30,7 @@ material key -70 0.065 0.50 0.63 own 0.002 0.018 0.022 nolod
 material paint -1 0.95 0.94 0.83 nolod
 material lines -1 1 0.94 0.79 own 0.16 0.13 0.096 nolod
 material lemon -1 1 0.84 0.13
-material net -1 0.48 0.52 0.48 nolod
+material net -1 0.72 0.75 0.72 nolod
 material wire -2 0.078 0.105 0.115 nolod
 material cord -1 0.025 0.040 0.044 nolod
 material oak 26 1.10 0.82 0.55 tile 2.45 own 0.032 0.014 0.005
@@ -49,6 +49,9 @@ material blue 50 0.038 0.27 0.41 tile 0.7
 material seat 50 0.8 0.2 0.056 tile 0.8
 material orange -1 0.89 0.155 0.033
 material teal -1 0.018 0.194 0.189
+material screenet 50 0.020 0.115 0.098 tile 0.5 own 0.002 0.009 0.008
+material canvas 50 0.88 0.84 0.74 tile 0.6
+material canvas2 50 0.74 0.15 0.045 tile 0.6
 material ink -1 0.012 0.026 0.034
 material steel -2 0.55 0.62 0.64
 material bronze -2 0.79 0.43 0.109

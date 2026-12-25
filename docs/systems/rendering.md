@@ -442,7 +442,7 @@ GPU time for the combined FX pass was 0.12 ms before and after the change.
 
 ## Graphics quality rows (2026-11-23)
 
-`gfx_quality.cpp`: 25 rows, each low / medium / high / ultra / insane, and "Everything" that sets them all; first in the settings window's Game tab; saved as `gfx_<key>` and `gfx_all`. `VIBE_TEST_GFX="all=2,forest=4"` sets levels by key at start-up.
+`gfx_quality.cpp`: 28 rows (2026-12-25: "Cloud quality", `cloud_res`; the row shows the level the value really is), each low / medium / high / ultra / insane, and "Everything" that sets them all; first in the settings window's Game tab; saved as `gfx_<key>` and `gfx_all`. `VIBE_TEST_GFX="all=2,forest=4"` sets levels by key at start-up.
 
 Measured on the RTX 4080 at 3440x1440 with Ray Reconstruction (GPU ms a frame, before frame generation), everything at one level:
 
@@ -1671,3 +1671,8 @@ says how it is switched, so that a look can be taken before it is relied on.
 average as displayed): shadows up to 1.5 stops deeper, highlights up to 0.95 brighter, rolling into white from 0.72. The shadows' part fades out in a dark scene (displayed average 0.06 -> 0.006), or a night's fields
 turn black. Setting `film_contrast` (menu: "contrast (deep shadows, bright highlights)", 0 .. 2, default 1; `VIBE_PFX_CONTRAST`). `ltm_strength` went from 0.5 to 0.2 with it: exposure fusion lifts shadows and dims lights.
 On an HDR display the highlights now reach above paper white (`hdr_display_nits` opens up over 0.7).
+
+## Clouds in fast flight, tree shadows far off, rocks at the first picture (2026-12-24)
+- **Clouds.** The history was looked up as if every cloud were infinitely far away, and thrown away when the eye moved fast: in fast flight the picture was made anew from a few samples, and trembled. `clouds.comp` now writes how far each cloud is (`cloud_->near_map`, one over the distance), finds last frame's place of it with that distance, and `compose.frag` gives clouds their true motion. The history is kept up to 25 m a frame (`render_budget.h`). The rim of a cloud still twinkled in motion: the history was dropped wherever its opacity differed from this frame's, which is every hard edge. Mode 10 (`cloud_resolve`) keeps it, held within what the pixel's neighbours show this frame; `compose.frag` `sky_cloud` then makes the rim steeper, never past its neighbours. Flicker round a cloud at 280 m/s (second difference in time, black level taken off): 53 before, 34 with the resolve, 36 with the crisp rim.
+- **Tree shadows** (`tree_shadow_grid.glsl`): levels of falling resolution, each covering more ground, so far trees' shadows are there from the start instead of appearing at a few hundred metres.
+- **Rocks missing for the first 20 seconds.** Fields of loose rocks are drawn by the batched mesh-part pipelines and by nothing else. Those were asked for at the first frame; where the driver had nothing cached (a new version, a new driver) the colour one took 22 s, and each rock was a black patch: its shadow, and no rock. `part_batch_build_early` (`render/mesh_part_cull.cpp`) builds them behind the loading screen.

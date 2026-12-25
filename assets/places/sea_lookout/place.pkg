@@ -1,0 +1,42 @@
+# THE SEA LOOKOUT - a place package (engine/place_package.h), made by tools/lookout/make_sea_lookout.py
+vibe-place 2
+id sea_lookout
+version 1
+places lookout.places
+stream far distant.mesh read 2300 free 2600
+stream main lookout.mesh read 600 free 740
+stream close fittings.mesh read 230 free 290
+level near in 120 out 150 draw main:* close:*
+level middle in 420 out 490 draw main:*
+level far draw far:*
+col lookout.col
+material plank 26 0.52 0.65 1.10 tile 1.1 nolod
+material plank_b 26 0.42 0.53 0.92 tile 1.1 nolod
+material beamwood 26 0.38 0.44 0.68 tile 1.2
+material oak 26 0.66 0.72 0.98 tile 1.2
+material slat 26 0.60 0.67 0.96 tile 1.0
+material shade -1 0.022 0.020 0.018 nolod
+material stone 27 0.78 0.74 0.67 tile 1.9
+material stone_b 27 0.66 0.62 0.57 tile 1.7
+material rock 7 0.80 0.77 0.72 tile 3.4
+material paver 41 0.94 0.90 0.84 tile 1.8
+material soil 9 0.50 0.40 0.30 tile 1.2
+material dark -2 0.070 0.082 0.088
+material steel -2 0.60 0.62 0.63
+material bronze -2 0.42 0.27 0.11
+material brass -2 0.92 0.66 0.27
+material engrave -1 0.035 0.026 0.016
+material teal -6 0.030 0.185 0.195
+material lens -4 0.10 0.14 0.17
+material rubber -1 0.016 0.016 0.017
+material white -6 0.88 0.88 0.85
+material red -6 0.66 0.055 0.035
+material print -1 0.90 0.87 0.78
+material ink -1 0.030 0.085 0.105
+material wave_a -1 0.12 0.42 0.47
+material wave_b -1 0.045 0.235 0.30
+material letters -1 0.95 0.92 0.82 glow 0.9 0.8 0.6 night lamp 0 1
+material strip -1 1 0.86 0.60 glow 2.2 1.6 0.85 night lamp 0 2
+material bulb -1 1 0.88 0.62 glow 3.2 2.4 1.3 night lamp 0.3 3
+material lampbody -1 0.98 0.93 0.80 glow 3.0 2.3 1.3 night lamp 0.4 3
+material lampglass -1 0.98 0.93 0.80 glow 2.6 2.0 1.1 night lamp 0.3 3

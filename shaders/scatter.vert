@@ -245,6 +245,17 @@ void main() {
         vec3  up = normalize(vec3(oe.x, max(1.0 - abs(oe.x) - abs(oe.y), 0.05), oe.y));
         float bw = inRotTint.w;
         float bury = mod(bw, 256.0) / 255.0 * 1.05;
+        // Winter's snow lies deeper than most of these stand out of the ground: only a stone well over it is there. (One that
+        // just broke the surface was a bright flat chip on the snow, its foot cut off by a sheet with no trace of it.)
+        if (2.0 * inUv.y * scale * (1.0 - bury) < scene_snow() * 0.42) {
+            vCullKill = 1.0;
+            gl_Position = vec4(2.0, 2.0, dz_buf(2.0), 1.0);
+            vPrevClip   = gl_Position;
+            vNormal = vec3(0, 1, 0); vColor = vec3(0);
+            vWorldPos = vec3(0); vSunShadow = 0.0; vDistToCam = 0.0;
+            vUv = vec2(0.0);
+            return;
+        }
         vec3  lp = inPos;
         lp.y += inUv.y * (1.0 - 2.0 * bury);
         vec3 gt = normalize(cross(up, vec3(0.0, 0.0, 1.0)));

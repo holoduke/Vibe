@@ -35,6 +35,10 @@ template <class T> T pick(int level, T a, T b, T c, T d, T e) {
     return v[std::clamp(level, 0, 4)];
 }
 
+// The cloud layer's points against the screen's, a side (RtSettings::cloud_res), by level. The layer is never finer than the
+// rendered picture: at a render resolution of a half, Ultra and Insane are the same.
+constexpr float kCloudRes[5] = { 0.25f, 0.33f, 0.42f, 0.50f, 1.00f };
+
 }  // namespace
 
 const std::vector<VulkanEngine::GfxRow>& VulkanEngine::gfx_rows() {
@@ -109,6 +113,8 @@ const std::vector<VulkanEngine::GfxRow>& VulkanEngine::gfx_rows() {
           [](E& e, int l) { e.rt_.water_river_detail = pick(l, 0.4f, 0.7f, 1.0f, 1.3f, 1.6f); e.rt_.water_shadows_enabled = l >= 1; e.rt_.water_lake_bump_dist = pick(l, 25.0f, 40.0f, 60.0f, 90.0f, 140.0f); } },
         { "clouds", "Clouds", "Low: a painted sky. From medium: clouds with depth, lit by the sun.",
           [](E& e, int l) { e.rt_.clouds_enabled = l >= 1 ? 1 : 0; } },
+        { "cloud_quality", "Cloud quality", "How finely the clouds are drawn: more detail in their shapes and edges.\nLow costs least. Ultra takes about four times the samples of Low. Insane goes further only\nwhen the render resolution is above half the screen's.",
+          [](E& e, int l) { e.rt_.cloud_res = kCloudRes[std::clamp(l, 0, 4)]; } },
         { "lens", "Lens effects", "Bloom round bright lights, lens flares and the sun's shafts.",
           [](E& e, int l) { e.rt_.bloom_enabled = l >= 1; e.rt_.bloom_radius = pick(l, 12.0f, 16.0f, 24.0f, 28.0f, 32.0f); e.rt_.lens_flare_enabled = l >= 2; e.rt_.lens_flare_ghosts = pick(l, 0, 0, 3, 4, 5); } },
         // ---- objects (the last row: the rows' saved levels go by their place in this list) ----
@@ -362,6 +368,11 @@ void VulkanEngine::gfx_quality_ui() {
                 ImGui::TableNextColumn();
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 int cur = rt_.gfx[i];
+                // (the presets and the slider on the Weather tab set the same value: show the level it really is)
+                if (std::strcmp(rows[i].key, "cloud_quality") == 0) {
+                    cur = -1;
+                    for (int l = 0; l < 5; ++l) if (std::abs(rt_.cloud_res - kCloudRes[l]) < 0.005f) cur = l;
+                }
                 const char* shown = (cur >= 0 && cur < 5) ? kLevel[cur] : "(set by hand)";
                 if (ImGui::BeginCombo((std::string("##gfx_") + rows[i].key).c_str(), shown)) {
                     for (int l = 0; l < 5; ++l)

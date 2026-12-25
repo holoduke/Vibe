@@ -137,6 +137,12 @@ vec3 stone_coat(vec3 base, vec4 soil) {
     return base + kGrCover * (soil.rgb - base * soil.a);
 }
 
+// The winter snow's depth at full winter (m): terrain_rm_heightfield.glsl snow_layer_h - KEEP IN STEP. noise2: road_field.glsl.
+float gp_snow_depth(vec2 wp) {
+    float d1 = noise2(wp * 0.15 + 31.0), d2 = noise2(wp * 0.50 + 7.0);
+    return 0.075 + 0.26 * d1 * d1 + 0.09 * d2;
+}
+
 // The ground's own material at the point's xz, for a rock's top that wears it (the rock branch
 // of cube_main_surfaces.glsl): the baked ground texture, else the soil scan in an earth tone.
 // n: the baked world normal or the fallback soil normal on level ground.

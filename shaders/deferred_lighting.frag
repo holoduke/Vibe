@@ -1076,8 +1076,12 @@ void dl_main(ivec2 frag, float z_buf) {
     // what they stand, sit or lean on - from the capsules of this frame's pose, in closed form: smooth, steady, for
     // the twelve nearest (the occlusion rays above see only the ten traced copies, and as a hit or a miss).
     float pcap = 1.0, sole_contact = 0.0;
+    // (cloth by its surface, not by its weave, 2026-12-25: with a normal that a coarse linen's threads tilt, the flat cloth round
+    //  the pixel rose over its own plane and the leg's own capsule went in and out of view from thread to thread - black smears
+    //  along the threads of pale trousers)
+    vec3 Nao = material_id == 11 ? normalize(Ng + 0.25 * N) : N;
     if (scene.people_info.w > 0.5 && scene.people_info.z > 0.5 && cam_dist < 32.0) {
-        pcap = people_caps_ambient(world_pos + N * 0.004, N, person ? 0.9 : 0.75,
+        pcap = people_caps_ambient(world_pos + Nao * 0.004, Nao, person ? 0.9 : 0.75,
                                   p2 && !person && !foliage && N.y > 0.35, sole_contact);
         pcap = mix(1.0, max(pcap, 0.12), 1.0 - smoothstep(22.0, 32.0, cam_dist));
         ao *= pcap;
@@ -1090,7 +1094,7 @@ void dl_main(ivec2 frag, float z_buf) {
     if (pfx && p2 && cam_dist < 20.0) {
         person_px = people_radius_px(z);
         float fade = 1.0 - smoothstep(16.0,20.0,cam_dist);
-        p2_fao = people_fine_ao(world_pos, N, uv, (material_id == 9 ? 0.6 : 1.0) * fade, person_px);
+        p2_fao = people_fine_ao(world_pos, Nao, uv, (material_id == 9 ? 0.6 : 1.0) * fade, person_px);
         ao *= p2_fao;
         pcap *= p2_fao;
     }
@@ -2311,7 +2315,11 @@ void dl_main(ivec2 frag, float z_buf) {
         if (person_px > 4.0 && cam_dist < 16.0) {
             float detail = smoothstep(4.0,12.0,person_px) * (1.0 - smoothstep(12.0,16.0,cam_dist));
             vec3 close_p = world_pos + Ng * .003 + Vv * .001;
-            cs_occ = people_contact(mix(cs_p, close_p, detail), L, cs_len, cs_j,
+            // (2026-12-25: the start of the march by 5 cm blocks of the WORLD is calm on the ground, but on a face it cut the
+            //  grazing sun into hard squares on nose, cheek and forehead, which slid over whoever walked. Here it goes by the
+            //  pixel and the frame, over a whole step: the skin's filter and the temporal one make a soft edge of it.)
+            float pj = mix(cs_j, ign(gl_FragCoord.xy + 5.588238 * float(scene.rt_flags.w & 63)), detail);
+            cs_occ = people_contact(mix(cs_p, close_p, detail), L, cs_len, pj,
                                     detail, people_contact_count(detail), cs_uv);
         } else cs_occ = contact_shadow(u_depth, cs_p, L, cs_len, cs_j, cs_uv);
         if (cs_occ > 0.0) {
@@ -2967,7 +2975,7 @@ void dl_main(ivec2 frag, float z_buf) {
         float day = smoothstep(0.10, 0.45, scene.sun_color.a * sun_gate) * smoothstep(0.02, 0.25, sky_factor);
         float out_of_sun = 1.0 - (1.0 - shadow) * smoothstep(-0.1, 0.35, ndl_raw);
         float dark = 1.0 - smoothstep(0.04, 0.22, dot(diff_albedo, vec3(0.2126, 0.7152, 0.0722)));
-        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 0.75 + 0.55 * dark : material_id == 9 ? 0.45 : 0.35);
+        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 0.75 + 0.55 * dark : material_id == 9 ? 0.45 + 0.75 * dark : 0.35);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
         vec3 warm = mix(vec3(1.0), vec3(1.07, 1.0, 0.91), clamp(k - 1.0, 0.0, 1.0));      // (off sunlit ground: warmer than the sky)
         ambient_term *= k * warm;
         // (not the bounced light: on somebody who moves it has little history and is grainy - lifted 2.3 times, dark arms and necks in

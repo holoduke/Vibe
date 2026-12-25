@@ -166,6 +166,7 @@ void VulkanEngine::init_pipeline() {
     dcfg.depth_compare = VK_COMPARE_OP_LESS;
     vkpipe::build_graphics_pipeline_startup(device_, dcfg, &depth_pipeline_);
     part_batch_keep_configs(cfg, dcfg);      // (the batched mesh parts' builds of these: mesh_part_cull.cpp)
+    part_batch_build_early(device_, frag_gbuf_module_ && !startup_shaders_.forward ? 2 : 1);
     part_imp_keep_configs(cfg, dcfg);        // (the far mesh-part cards' pipelines: part_impostor.cpp)
     log::info("graphics + depth-prepass pipelines queued");
 }

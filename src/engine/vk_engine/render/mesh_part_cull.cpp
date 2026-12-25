@@ -205,6 +205,31 @@ void part_batch_keep_configs(const vkpipe::GraphicsPipelineConfig& colour, const
     g_have_cfg = true;
 }
 
+// READY BEFORE THE FIRST PICTURE (2026-12-24). The fields of loose rocks (objects.cpp) are drawn by the batched pipelines
+// and by nothing else. Asked for at the first frame, the colour one took 22 s wherever the driver's cache was empty (a new
+// version of the game, a new driver): until then every such rock was a black patch - its shadow on the ground, and no rock.
+// Built with the start's other pipelines now; the state takes them over at its first frame.
+namespace {
+struct EarlyBatch { VkShaderModule vert = VK_NULL_HANDLE, frag[3] = {}; VkPipeline p[3] = {}; bool asked[3] = {}; } g_early;
+}
+void part_batch_build_early(VkDevice device, int colour) {
+    if (kNoBatch || !g_have_cfg) return;
+    const std::string sd = VIBE_SHADER_DIR;
+    static const char* const kFrag[3] = { "/cube_depth_batch.frag.spv", "/cube_batch.frag.spv", "/cube_gbuf_batch.frag.spv" };
+    g_early.vert = vkpipe::load_shader_module(device, sd + "/cube_batch.vert.spv");
+    if (!g_early.vert) return;
+    for (int k : { 0, colour }) {
+        g_early.frag[k] = vkpipe::load_shader_module(device, sd + kFrag[k]);
+        if (!g_early.frag[k]) continue;                 // (the first frame's way tries again)
+        vkpipe::GraphicsPipelineConfig c = k == 0 ? g_depth_cfg : g_colour_cfg;
+        c.vert = g_early.vert;
+        c.frag = g_early.frag[k];
+        c.vbindings.clear(); c.vattrs.clear();
+        g_early.asked[k] = true;
+        vkpipe::build_graphics_pipeline_startup(device, c, &g_early.p[k]);
+    }
+}
+
 // (a template: the state's type is private to VulkanEngine, named only by its members)
 template <class PS>
 static bool part_cull_init(VkDevice dev, VmaAllocator al, PS& S) {
@@ -398,6 +423,12 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
     bool batch_on = false;
     if (!kNoBatch && S.arena_ok && g_have_cfg) {
         const std::string sd = VIBE_SHADER_DIR;
+        if (g_early.vert && !S.bvert) {                 // (the start's own: part_batch_build_early)
+            S.bvert = g_early.vert;
+            S.bfrag_depth = g_early.frag[0]; S.bfrag = g_early.frag[1]; S.bfrag_gbuf = g_early.frag[2];
+            for (int k = 0; k < 3; ++k) { S.bp[k] = g_early.p[k]; S.bp_asked[k] = g_early.asked[k] && g_early.p[k]; }
+            g_early = {};
+        }
         if (!S.bvert) S.bvert = vkpipe::load_shader_module(device_, sd + "/cube_batch.vert.spv");
         auto ask = [&](int k) {
             if (S.bp[k] || S.bp_asked[k] || !S.bvert) return;

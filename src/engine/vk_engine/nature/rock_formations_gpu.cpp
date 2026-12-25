@@ -480,6 +480,7 @@ void VulkanEngine::rockf_poll() {
                 if (in.look == 1) { g.tex_normal = -10; g.ssdm = 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
                 if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
                 if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
+                if (in.look >= 4) { g.tex_normal = in.look == 4 ? -18 : -19; }  // (a giant boulder broken not long ago: a clean face where it split / where its half fell away)
                 // (each formation a shade of its own: warmer or cooler, lighter or darker by a few percent)
                 const uint32_t h = uint32_t(i) * 2654435761u;
                 const float t0 = float(h & 255u) / 255.0f, t1 = float((h >> 8) & 255u) / 255.0f;

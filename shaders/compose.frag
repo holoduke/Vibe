@@ -40,7 +40,7 @@ layout(std430, set = 0, binding = 4) readonly buffer Exposure {
     // motion in three fields the sky fill does not use). Written with the rest (frame.cpp).
     vec4 grade;        // x: white balance -1 cool .. +1 warm, y: saturation 0 .. 2, z: vibrance 0 .. 1, w: frame number mod 64 (grain, dither)
     vec4 grade2;       // x: split toning 0 .. 1, y: film grain 0 .. 1, z: vignette 0 .. 1, w: contrast 0 .. 2 (film_contrast)
-    vec4 sky_prev0; vec4 sky_prev1; vec4 sky_prev2;   // last frame's view-projection, columns 0 .. 2, the two frames' sub-pixel offsets taken out (the sky's motion: sky fill)
+    vec4 sky_prev0; vec4 sky_prev1; vec4 sky_prev2; vec4 sky_prev3;   // last frame's view-projection, columns 0 .. 2, the two frames' sub-pixel offsets taken out (the sky's motion: sky fill); 3: this frame's eye through it (a cloud at a distance)
     RiverTable river;
 } u_exposure;
 // Mip 0 of the bloom chain (Karis-prefiltered downsample → upsample). The
@@ -90,6 +90,7 @@ layout(set = 0, binding = 6) uniform sampler2D u_atmo_sky;
 layout(set = 0, binding = 7) uniform sampler3D u_atmo_ap;
 // Volumetric cloud layer (clouds.comp, premultiplied: rgb in-scatter, a = coverage).
 layout(set = 0, binding = 8) uniform sampler2D u_clouds;
+layout(set = 0, binding = 16) uniform sampler2D u_cloud_near;    // 1 / the clouds' distance along the view's axis (clouds.comp)
 // Froxel volumetric fog, integrated (rgb in-scatter, a transmittance).
 layout(set = 0, binding = 9) uniform sampler3D u_fog;
 // Post-processing parameters + the metered exposure (vk_engine/post_fx.cpp, shaders/post_fx.glsl).
@@ -676,9 +677,10 @@ float uw_caustic(vec2 uv, float t) {
     return clamp(pow(abs(c), 8.0), 0.0, 1.5);
 }
 
-// A cloud edge can have an isolated bright or dark ray. Smooth along
-// the contour where opposite neighbours agree, leaving broad shading
-// and the silhouette across a sharp edge alone. Keep RGB premultiplied.
+// THE CLOUDS' EDGE MADE CRISP (2026-12-25). The layer has a quarter to half of the picture's points a side: read with a plain
+// filter its rim is a ramp several pixels wide. Steepen that ramp - away from the mean of the four neighbours, never past what
+// they show: no halo, and an isolated bright or dark ray is brought back among them. The soft shading inside a cloud gets a
+// little of it, a veil without an edge nothing. RGB stays premultiplied.
 vec4 sky_cloud(vec2 uv) {
     vec4 c = textureLod(u_clouds, uv, 0.0);
     vec2 h = 1.0 / vec2(textureSize(u_clouds, 0));
@@ -687,9 +689,16 @@ vec4 sky_cloud(vec2 uv) {
     vec4 r = textureLodOffset(u_clouds, uv, 0.0, ivec2( 1,0));
     vec4 u = textureLodOffset(u_clouds, uv, 0.0, ivec2(0,-1));
     vec4 d = textureLodOffset(u_clouds, uv, 0.0, ivec2(0, 1));
-    vec2 w = 1.0 - smoothstep(vec2(.06),vec2(.38),abs(vec2(l.a-r.a,u.a-d.a)));
-    vec4 avg = (c + .5*w.x*(l+r) + .5*w.y*(u+d)) / (1.0+w.x+w.y);
-    return mix(c,avg,smoothstep(.018,.15,abs(avg.a-c.a)));
+    vec4 lo = min(min(l,r),min(u,d)), hi = max(max(l,r),max(u,d));
+    float edge = smoothstep(.10,.45,hi.a-lo.a);
+    float body = .5*smoothstep(.5,.9,lo.a);
+    // (the difference from the mean is all but nothing halfway up the ramp: there the ramp itself is made steeper)
+    vec4 wide = c + 2.2*(c - .25*(l+r+u+d));
+    float mid = .5*(lo.a+hi.a), span = max(hi.a-lo.a,1e-3);
+    float steep = clamp((c.a-mid)*2.0 + mid, lo.a, hi.a);
+    vec4 ramp = mix(lo, hi, (steep-lo.a)/span);
+    vec4 crisp = clamp(mix(wide, ramp, .6*edge), lo, hi);
+    return mix(c, crisp, max(edge,body));
 }
 
 vec3 scene_sky(vec3 dir, vec2 uv) {
@@ -758,6 +767,12 @@ void main() {
     // in the per-frame block: u_exposure.sky_prev*).
     {
         vec4 pclip = u_exposure.sky_prev0 * dir.x + u_exposure.sky_prev1 * dir.y + u_exposure.sky_prev2 * dir.z;
+        // A cloud is somewhere: flying past it, it moves on the screen like land does (told "infinitely far", the upscaler and
+        // the generated frames put it where it was - the clouds jerked at speed). Thin veils keep the sky's motion.
+        if (pc.atmo.x > 1.5) {
+            float near_ = textureLod(u_cloud_near, uv, 0.0).r * dot(dir, view_ray(vec2(0.5)));
+            pclip += u_exposure.sky_prev3 * (near_ * smoothstep(0.04, 0.25, textureLod(u_clouds, uv, 0.0).a));
+        }
         outSkyMotion = pclip.w > 1e-6 ? uv - (pclip.xy / pclip.w * 0.5 + 0.5) : vec2(0.0);
     }
     vec3 sky_rad = scene_sky(dir, uv);

@@ -494,7 +494,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
                 int32_t cells[globe::kOctaves][4];
                 float fracs[globe::kOctaves][4];
                 glm::vec4 solar, daylight, skylight;
-                glm::vec4 grade, grade2, sky_prev[3];
+                glm::vec4 grade, grade2, sky_prev[4];
             } gb{};
             // The grade, as numbers (compose.frag u_exposure.grade; they rode in the push constants'
             // viewport.xy six bits each while that block was full).
@@ -510,6 +510,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
                 T[3][1] = -current_frame_view_.motion_jitter.y;
                 const glm::mat4 P = T * prev_view_proj_;
                 gb.sky_prev[0] = P[0]; gb.sky_prev[1] = P[1]; gb.sky_prev[2] = P[2];
+                gb.sky_prev[3] = glm::vec4(glm::dmat4(P) * glm::dvec4(glm::dvec3(current_frame_view_.eye_pos), 1.0));
             }
             const globe::Chart& gc = globe::current();
             const glm::dmat3 fc = globe::frame_at(gc, double(current_frame_view_.eye_pos.x), double(current_frame_view_.eye_pos.z));

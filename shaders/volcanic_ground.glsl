@@ -119,6 +119,10 @@ void brunaDetail(vec3 p,float t,vec3 rd,vec3 gm,inout vec3 albedo,inout vec3 n) 
     vec3 tangent=abs(gm.x)<.9999 ? normalize(vec3(1.,0.,0.)-gm*gm.x) : vec3(0.,0.,1.);
     n=normalize(n+1.38*gain*(1.-.77*turf)*(tangent*(rock.x-.5)+cross(gm,tangent)*(rock.y-.5)));
 }
+#include "lava_stream_flow.glsl"
+// How far a lava stream has burnt the ground beside it, 0..1: bare black clinker, wider in places. d: metres from the vent.
+float brunaBurnt(vec2 d,float edge,float t) { return 1.-smoothstep(7.,30.,edge+14.*(brunaRock(d,57.,t).r-.5)); }
+float g_bruna_drift=0.;      // the old snow brunaGround laid on this pixel, 0..1 (old_snow_prints)
 void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec3 n) {
     if (f.z < .001) return;
     vec2 d = p.xz-brunaCentre;
@@ -208,6 +212,9 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
         float shelter=basin.g+.34*(crag.r-.54)+.22*(chip.r-.54);
         drift=brunaRetention(summer,slope.y,slope.z,vent,f.y,drainage,shelter);
         drift=brunaCover(drift,p.y,slope.y,slope.z,vent,f.y,drainage,shelter);
+        // (no snow in the ground itself where the lava has burnt it: what is drawn from this ground - the tops of rocks, stones,
+        //  pebbles, out of the baked texture - wore white caps on the black banks, which are only laid over it later)
+        if (drift>.004) { vec2 fromVent=d+vec2(56.,28.); float e=lavaStream(fromVent).edge; if (e<40.) drift*=1.-brunaBurnt(fromVent,e,t); }
 #ifndef VIBE_WATER
         float spx=t*1.5*scene.viewport.w;
         drift=snow_edge(drift,p.xz,spx,1.1*(drainage-.35));
@@ -245,10 +252,10 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
         n=normalize(n-1.22*grad*w*(1.-.72*drift)*(1.-.91*paved)*(1.-smoothstep(60.,190.,t)));
     }
     n=normalize(mix(n,firn,.85*drift*w*(1.-paved)));
+    g_bruna_drift=drift*w*(1.-paved);
 }
 
 #include "lava_flow.glsl"
-#include "lava_stream_flow.glsl"
 #include "bruna_activity.glsl"
 
 // Radiance is in linear scene space. Cooling rapidly suppresses green
@@ -335,7 +342,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     float facing=max(0.,dot(n,normalize(to)));
     float flick=1.+.07*sin(sec*1.9+s.along*.11)+.05*sin(sec*4.3+s.along*.31);
     // No snow and no soil lasts beside it: bare black clinker, wider in places.
-    float burnt=1.-smoothstep(7.,30.,s.edge+14.*(brunaRock(d,57.,t).r-.5));
+    float burnt=brunaBurnt(d,s.edge,t);
     col=mix(col,col*(.34/(1.+4.*dot(col,vec3(.2126,.7152,.0722)))),burnt);
     col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*lavaSeen(t)*mix(1.,.16,scene.sun_direction.w)*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
     if (s.edge>2.+px) return;
