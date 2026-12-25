@@ -44,6 +44,7 @@ road quarry_road    speed 30   mouth stop   bends auto
 road tower_road     speed 30   mouth none   walk 2.0       # (traffic lights: signals.cpp; walk: a pavement each side - bridges.cpp place_road_walks)
 road hospital_road  speed 30   mouth giveway
 road harbor/access  speed 40   mouth giveway   walk 2.0
+road russet_point/access  speed 40   mouth giveway   bends auto
 
 dest airfield   place airfield          "Airfield"         turn 1534.8 -430   advance 400
 dest launch     place launch_site       "Launch Site"      turn 1685 734
@@ -65,6 +66,7 @@ dest fire       place fire_station      "Fire Station"
 dest garage     place south_garage      "Auto Repair"     advance 65
 dest track      place track_paddock     "Race Track"
 dest power      place power_station     "Power Station"    name
+dest russet     place russet_point      "Russet Point"     advance 170
 dest recycling  place recycling         "Westvale Recycling" advance 150
 dest northbank  at 849 -3549            "Northbank Circuit" advance 170
 dest hilltrack  at 1069 -163            "Hill Track"
@@ -82,6 +84,7 @@ ahead hospital  place hospital   250
 
 ahead services  place bruna_fuel     180
 ahead parking   place bruna_lookout  200
+ahead parking   place russet_point   180
 enter deadend   bruna_pass  110  "Bruna Pass"
 end   warning   bruna_pass  150  "Road ends"
 

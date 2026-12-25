@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-25. [Russet Point, the viewpoint on the sea cliffs](systems/places.md#russet-point-the-viewpoint-on-the-sea-cliffs-2026-12-25): `assets/places/russet_point/`, `tools/clifftop/`, `world_sea_cliffs_delta` (`engine/terrain.h`).
 - 2026-12-25. [The film camera, a walk by script, the trailer from the repository](systems/build-and-release.md#the-trailer) (`film_cam.h`, `vk_engine/film_view.cpp`, `tools/video/`).
 - 2026-12-25. [Cloth that stays outside the leg, the leg under a hem](systems/characters.md) (`engine/sway.cpp` `lie_on_body`, `tools/character/graft_skin.py`); the film camera in the megalodon's mouth (`film_view.cpp`, `sharks.cpp` `shark_eats`).
 - 2026-12-25. [Work clothes, an overall, a hard hat, brow ends](systems/characters.md) (`people.glsl` `work_dye`, `garments/wardrobe.json` `overall`, `mh_kit.py` `hardhat`, `tools/character/swap_hardhat.py`).

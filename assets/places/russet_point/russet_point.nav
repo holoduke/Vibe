@@ -1,0 +1,87 @@
+# the people's places of Russet Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
+# kinds: spotter / spotter_hi (at the rail, on the skywalk), vendor (in the kiosk), counter (before it), spotseat, group
+late
+seat spotseat 23.137 0.460 7.535 1.8151
+seat spotseat 23.302 0.460 6.875 1.8151
+seat spotseat 23.590 0.460 4.040 1.6581
+seat spotseat 23.650 0.460 3.363 1.6581
+seat spotseat 23.650 0.460 -3.363 1.4835
+seat spotseat 23.590 0.460 -4.040 1.4835
+seat spotseat 23.302 0.460 -6.875 1.3265
+seat spotseat 23.137 0.460 -7.535 1.3265
+seat spotseat 12.893 0.460 -10.226 0.5934
+seat spotseat 12.329 0.460 -10.607 0.5934
+seat spotseat -19.910 1.460 -8.042 -2.6529
+seat spotseat -19.309 1.460 -7.723 -2.6529
+seat spotseat -18.772 1.470 5.763 -0.1047
+seat spotseat -17.877 1.470 5.669 -0.1047
+seat spotseat -18.923 1.470 4.331 3.0369
+seat spotseat -18.028 1.470 4.237 3.0369
+seat spotseat -11.746 1.470 5.550 0.1396
+seat spotseat -10.855 1.470 5.676 0.1396
+seat spotseat -11.545 1.470 4.124 -3.0020
+seat spotseat -10.654 1.470 4.250 -3.0020
+seat spotseat -1.160 1.004 2.330 0.0000
+seat spotseat -1.840 1.004 2.330 0.0000
+seat spotseat -1.840 1.004 -2.330 3.1416
+seat spotseat -1.160 1.004 -2.330 3.1416
+node in -48.000 1.600 -0.000
+node exit -35.000 1.600 -0.000
+node p1 -22.500 1.120 -0.000
+node plaza -15.000 1.000 -1.500
+node hatch -15.000 1.000 -3.900
+node tables -15.000 1.000 1.600
+node p2 -7.500 0.969 -0.000
+node ter 8.400 0.000 -0.000
+node mid 18.500 0.000 -0.000
+node front 27.000 0.000 -0.000
+node fn 27.000 0.000 -6.500
+node fs 27.000 0.000 6.500
+node north 18.000 0.000 -9.500
+node south 17.500 0.000 8.600
+node sky 32.000 0.000 -0.000
+node nose 38.600 0.000 -0.000
+link exit in
+link p1 exit
+link plaza p1
+link hatch plaza
+link tables plaza
+link p2 plaza
+link ter p2
+link mid ter
+link front mid
+link fn front
+link fs front
+link north fn
+link north mid
+link south fs
+link south mid
+link sky front
+link nose sky
+spot vendor -14.950 1.180 -6.950 3.1416
+spot counter -15.850 1.000 -4.950 0.0000
+spot counter -14.950 1.000 -4.950 0.0000
+spot counter -14.000 1.000 -4.950 0.0000
+spot spotter_hi 40.100 0.000 -0.250 1.4711 240.100 -30.000 -20.250
+spot spotter_hi 37.400 0.000 1.350 2.9927 67.400 -30.000 201.350
+spot spotter 36.000 0.000 -1.350 0.1974 76.000 -30.000 -201.350
+spot spotter 30.400 0.000 2.450 1.6705 230.400 -30.000 22.450
+spot spotter 28.700 0.000 8.100 2.2925 178.700 -30.000 140.100
+spot spotter 27.000 0.000 9.600 2.4981 147.000 -30.000 169.600
+spot spotter 29.000 0.000 -7.800 0.9273 189.000 -30.000 -127.800
+spot spotter 25.400 0.000 -11.100 0.5266 125.400 -30.000 -183.100
+spot spotter 18.400 0.000 -12.400 0.0997 38.400 -30.000 -212.400
+spot spotter 15.900 0.000 -12.400 -0.0997 -4.100 -30.000 -212.400
+spot spotter 24.000 0.000 12.300 2.9442 64.000 -30.000 212.300
+spot spotter 30.400 0.000 -6.350 1.3734 230.400 -30.000 -46.350
+spot spotter 29.400 0.000 3.300 1.5708 229.400 -30.000 3.300
+spot spotter 19.300 0.000 8.200 2.8990 67.300 -30.000 202.200
+spot group 14.571 0.000 -5.841 -1.9708
+spot group 13.505 0.000 -5.974 2.2180
+spot group 13.924 0.000 -4.985 0.1236
+spot group 21.571 0.000 8.759 -1.9708
+spot group 20.505 0.000 8.626 2.2180
+spot group 20.924 0.000 9.615 0.1236
+spot group -18.029 1.000 -0.041 -1.9708
+spot group -19.095 1.000 -0.174 2.2180
+spot group -18.676 1.000 0.815 0.1236

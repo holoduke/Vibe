@@ -126,6 +126,8 @@ static bool in_shoreside(float x, float z) {
     }
     // Bruna Fishing Club, including its shore steps, pier and query margins.
     if (x>=-2529 && x<=-2485 && z>=5012 && z<=5071) return true;
+    // Russet Point on the sea cliffs: car park, path and terrace with their blends and the reach of the queries.
+    if (x>=1520 && x<=1672 && z>=-2020 && z<=-1934) return true;
     // Mount Bruna's parking terrace, including the rock and query margins.
     if (x>=-2557 && x<=-2488 && z>=3155 && z<=3235) return true;
     // West Court and the 34 m transition from the hotel terrace to the west slope.

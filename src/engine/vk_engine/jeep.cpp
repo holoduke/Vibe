@@ -92,6 +92,7 @@
 #include "engine/northbank_surface.h"
 #include "engine/volcano.h"
 #include "engine/bruna_parking.h"
+#include "engine/russet_point.h"
 #include "engine/ramp_wall.h"
 #include "engine/driving_wheel.h"
 namespace vibe { bool circuit_driver_controls(); }
@@ -1702,6 +1703,14 @@ void VulkanEngine::init_jeep() {
                             -1.f, car_paint::metallic);
             if (car) g_spot_cars.emplace_back(car, coastal_vans::parking(tower,model));
         }
+    }
+    // The cliff viewpoint's pair, after everything before them: no older car changes its save slot or network ID.
+    if (places::home().find("russet_point")) {
+        const auto at = places::home().origin("russet_point");
+        const glm::vec3 offset{at.x, at.z, 0.f};
+        auto park = [&](JeepState* car, glm::vec3 bay) { if (car) g_spot_cars.emplace_back(car, offset + bay); };
+        park(add("assets/suv", {{.58f,.47f,.29f},car_colour::dune}, suv, -1.f, -13), russet_point::offroader);
+        park(add("assets/roadster", {{.035f,.16f,.39f},car_colour::fjord}, roadster, -1.f, -13), russet_point::open_car);
     }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
     g_car_reads.clear();

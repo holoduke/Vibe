@@ -8,6 +8,7 @@
 #include "engine/quarry.h"        // (the sandstone quarry's pit and yard: quarry::ground - shaders/quarry_region.glsl)
 #include "engine/globe.h"
 #include "engine/region_tile.h"
+#include "engine/sea_cliffs.h"
 #include "engine/range.h"
 #include "engine/volcano.h"
 #include "engine/bruna_trees.h"
@@ -621,6 +622,12 @@ float world_ground_height(float x, float z, float water_level, int octaves) {
     // Stored ground (the regions' height tiles: engine/region_tile.h) is added last, as the
     // shader adds it (sampleHeightDelta after rm_world_h).
     return ((highway::ready() && home_coords(x, z, hp)) ? highway::ground(h, float(hp.x), float(hp.y)) : h) + region::ground_delta(x, z);
+}
+
+float world_sea_cliffs_delta(float x, float z, float water_level) {
+    const auto over = [&](float h) { return highway::ready() ? highway::ground(h, x, z) : h; };
+    const float nat = world_ground_height_impl(x, z, water_level, 9);
+    return over(sea_cliffs::ground(nat, x, z)) - over(nat);
 }
 
 float world_drawn_ground_height(float x, float z, float water_level, int octaves) {

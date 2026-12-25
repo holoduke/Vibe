@@ -15,6 +15,8 @@
 
 #include "engine/sea_cliffs.h"
 #include "engine/terrain.h"
+#include "engine/highway.h"
+#include "engine/highway_roadnet.h"
 #include "engine/region_tile.h"
 #include "engine/sector.h"
 #include "engine/globe.h"
@@ -94,6 +96,13 @@ TEST_CASE("sea cliffs: the shader's numbers are the header's", "[seacliff]") {
 // level-14 tiles that lie on the cliffs holds the rule's delta over the land, to a few centimetres.
 TEST_CASE("sea cliffs: deterministic, and the shipped height tiles hold the rule's delta", "[seacliff]") {
     REQUIRE(sc::ground(10.0f, 1640.0f, -1900.0f) == sc::ground(10.0f, 1640.0f, -1900.0f));
+    // The tiles are added over everything else, so on the clifftop's road and on Russet Point's terraces they hold what is left
+    // of the rule there (nothing): terrain.h world_sea_cliffs_delta, the function the tool writes them with.
+    std::ifstream net(VIBE_SOURCE_DIR "/assets/world/home.roadnet", std::ios::binary);
+    highway::roadnet::reset();
+    struct Reset { ~Reset() { highway::roadnet::reset(); } } reset;
+    REQUIRE(highway::roadnet::load(std::vector<uint8_t>((std::istreambuf_iterator<char>(net)), std::istreambuf_iterator<char>()), 20.9f));
+    REQUIRE(highway::ready());
     namespace fs = std::filesystem;
     int tiles = 0; size_t raised = 0, off = 0;
     float top = 0.0f;
@@ -114,8 +123,7 @@ TEST_CASE("sea cliffs: deterministic, and the shipped height tiles hold the rule
                 const float x = float(q.x), z = float(q.y);
                 float want = 0.0f;
                 if (x >= sc::kBox[0] && x <= sc::kBox[2] && z >= sc::kBox[1] && z <= sc::kBox[3]) {
-                    const float h = vibe::world_ground_height(x, z, 20.9f, 9);
-                    want = sc::ground(h, x, z) - h;
+                    want = vibe::world_sea_cliffs_delta(x, z, 20.9f);
                     if (want < 0.01f) want = 0.0f;
                 }
                 const float got = float(t.at(ia, ib)) * t.unit_m;

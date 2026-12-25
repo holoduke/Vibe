@@ -182,7 +182,7 @@ bool Continuity::read(std::istream& s,Director& d,int n,int time) {
             Stay a;
             if (!(s>>slot>>a.id>>a.zone>>a.role>>a.place>>a.look>>a.item>>a.placed>>a.seated
                   >>a.x>>a.y>>a.z>>a.remaining) || slot<0 || slot>=kMaxAgents || a.id<0 || a.id>=n ||
-                (a.id%kMaxAgents!=slot && a.id%kPreFootballSlots!=slot) ||
+                (a.id%kMaxAgents!=slot && a.id%kPreRussetSlots!=slot && a.id%kPreFootballSlots!=slot) ||
                 a.zone<1 || !zone(a.zone) || a.role<0 || a.role>255 ||
                 a.place<0 || a.look<0 || a.look>255 || a.item<0 || a.item>15 || a.placed<0 || a.placed>15 ||
                 !std::isfinite(a.x+a.y+a.z) || !(a.remaining>0 && a.remaining<=3600) ||

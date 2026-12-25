@@ -2,6 +2,20 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Russet Point, the viewpoint on the sea cliffs (2026-12-25)
+
+The owner: "add a touristic spot at the cliffs at sea. also a road to it and a small parking lot."
+
+- **Where**: on the red sandstone cliffs, home (1610, 73.2, -1977), 52 m over the sea. `spot russet` in the travel menu, a P on the map.
+- **Package** `assets/places/russet_point/`. `tools/clifftop/make_viewpoint.py` (shapes: `kit.py`) writes the two models, sidecar, paint, ground and people's places. `place.pkg` and `access.roads` are written by hand.
+- **What is there**: 13 bays (two wide ones by the path), bicycle hoops, toilets, the coffee kiosk The Ledge with picnic tables, a stone terrace with three coin telescopes, benches, a drawn panorama and a photo frame, and a steel skywalk with a glass floor 7 m out past the lip. Nine small lamps.
+- **The road** `russet_point/access`: 6 m wide, off the power station's road. Its plan is searched.
+- **The ground**: four levels stepping down to the edge. The cliffs' height tiles are added over places and roads, so they would have buried both. `world_sea_cliffs_delta` (`engine/terrain.h`) now gives what the tiles hold: nothing on a road or a terrace. The road builder reads the cliffs too (`highway.cpp`, `kBuilderVersion` 8).
+- **People** (`russet_point.nav`): the plane spotters' roles, a vendor and guests at the counter. All 672 slots were in use, so `npc::kMaxAgents` is 704 (protocol 77). `late` in a `.nav` adds a site's people after everybody else's, who keep their numbers. Two cars to drive stand in kept bays (`engine/russet_point.h`), last in the fleet, so older cars keep their save slots.
+- **After a change**, in this order: the Blender script; `vibe_roadbake`; `vibe_placeauthor sea_cliffs`; `vibe_placepack assets/places/russet_point --far 480 --out distant.mesh`; `vibe_navbake assets/places/russet_point`; `vibe_roadbake --check` and `--junctions --strict`.
+- **Tests** `[russet]`: a rail without a gap round the terrace and skywalk, the bays, the road's grade and end, no turf through the paving.
+- Commuters do not drive to this car park; its cars are parked scenery and the two to drive.
+
 ## The sea lookout and Shoreside close up (2026-12-24)
 
 - **The river jetty** (`assets/places/river_jetty/`, model `tools/river_jetty/make_river_jetty.py`): a small timber jetty with an open shelter where the station river meets the sea, a speedboat beside it (`src/engine/speedboat.h` kRiver).
@@ -269,7 +283,7 @@ stars. The docks and lighthouse stay public. The approach follows the slope in
 `gannet.nav` places eleven soldiers at the docks, checkpoint, upper gate, courtyard and rear wall.
 Each `spot sentry` makes one armed guard with a permanent post. The NPC world activates the site
 near a player and the wanted system controls the soldiers in combat. The server loads the same
-posts from `assets/world/home.server.level`. The current capacity of 672 agents leaves slots for
+posts from `assets/world/home.server.level`. The current capacity of 704 agents leaves slots for
 the other sites, hikers and airport passengers. Both peers must agree on the first commuter's ID.
 
 `assets/places/gannet/gannet.places` raises the headlands, grades the lighthouse path and cuts

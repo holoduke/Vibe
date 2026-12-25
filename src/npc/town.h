@@ -13,6 +13,7 @@
 
 namespace vibe::npc::town {
 constexpr int kPreFootballSlots=640; // town7 files written before the West Court teams
+constexpr int kPreRussetSlots=672;   // ... and before Russet Point's visitors
 enum class Routine : uint8_t { Home, Work, Lunch, Outdoors, Indoors, Meet, Count };
 enum class Event : uint8_t { None, Coffee, Walk, Sunset, Shelter, Winter, Market, Reunion };
 enum class Phase : uint8_t { Quiet, Invite, Active, Disperse };
