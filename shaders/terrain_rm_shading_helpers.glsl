@@ -90,14 +90,7 @@ vec3 calcNormal(vec3 pos, float t) {
     g_peb_mode = -1;
     // (the landscape and the relief on it apart: see terrainB_lod_pw)
     float bC, bR, bU;
-    if (RMDBG(2048)) {         // profiling / comparison: the three passes this replaced
-        RM_ONE_COPY for (int i = 0; i < 3; ++i) {      // (one copy of the height in the code)
-            float b = terrainB_lod_pw(pos.xz + (i == 1 ? vec2(eps, 0.0) : i == 2 ? vec2(0.0, eps) : vec2(0.0)), t, tpl);
-            if (i == 0) bC = b; else if (i == 1) bR = b; else bU = b;
-        }
-    } else {
-        bC = terrainB_slope(pos.xz, t, tpl, eps, bR, bU);
-    }
+    bC = terrainB_slope(pos.xz, t, tpl, eps, bR, bU);
     g_nb = vec2(bC - bR, bC - bU) / eps; g_nb_h = bC; g_nb_ok = true;
     // STEEP GROUND KEEPS ONLY WHAT IS LAID ALONG IT (2026-12-12, agent "ground", round 6): the close relief, the pebbles and the
     // micro-bump below are 2D patterns read from above - on a slope each is stretched down the fall line by 1 / ny, and on
@@ -650,16 +643,15 @@ void snow_ground(vec2 p, bool old_snow) {      // (winter's sheet lies everywher
     RM_ONE_COPY for (int i = 0; i < (old_snow ? 3 : 1); ++i) {
         float e = i == 0 ? (old_snow ? 6.0 : 1.6) : i == 1 ? 28.0 : 0.9;
         vec2 q = i == 1 ? p - 14.0 : p;
-        vec3 h3;
+        vec3 h3 = vec3(-1e9);
 #ifndef VIBE_BAKE
         // (per pixel, on the mountains' steep faces: the land's slope over 6 m and the hollow over 28 m from the near-field bake -
         //  the formula nine times a pixel was 2.5 ms on the range at 2305 x 917. The metre-wide slope, the snow's edge, stays exact.)
         if (old_snow && i < 2 && !RMDBG(536870912)) {
             h3 = vec3(nf_height_lin(q), nf_height_lin(q + vec2(e, 0.0)), nf_height_lin(q + vec2(0.0, e)));
-            if (min(h3.x, min(h3.y, h3.z)) < -1e8) h3 = rm_m3_corner(q, e, 3000.0);
-        } else
+        }
 #endif
-        h3 = rm_m3_corner(q, e, 3000.0);
+        if (min(h3.x, min(h3.y, h3.z)) < -1e8) h3 = rm_m3_corner(q, e, 3000.0);
         vec3 n = normalize(vec3(h3.x - h3.y, e, h3.x - h3.z));
         if (i == 0) { g_mat_nm = g_snow_n = n; mid = h3.x; }
         else if (i == 1) g_snow_fill = clamp((0.5 * (h3.y + h3.z) - mid) * 0.45, -1.0, 1.0);

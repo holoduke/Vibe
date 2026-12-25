@@ -589,6 +589,7 @@ bool VulkanEngine::dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, boo
     const bool burst = who->av.head_damage.strike(site);
     if (!burst) avatar_wound(who->av, hit, dir, site, true);
     who->av.loss.strike(site);
+    body_hit_sound(hit, site, false);
     spawn_blood(hit, dir, true, site, burst);
     return true;
 }

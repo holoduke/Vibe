@@ -190,9 +190,9 @@ const Mat kMats[] = {
     { "g_asphalt",   38, { 0.85f, 0.85f, 0.87f }, 3.0f, {}, false },
     { "g_checker",   39, { 1.05f, 1.05f, 1.05f }, 2.4f, { 0.05f, 0.05f, 0.05f }, false },
     { "g_clad",      40, { 1.05f, 1.04f, 1.00f }, 2.0f, {}, false },
-    { "g_paver",     41, { 1.00f, 1.00f, 1.00f }, 1.8f, {}, false },
+    { "g_paver",     41, { 0.52f, 0.55f, 0.58f }, 1.8f, {}, false },
     { "g_subway",    42, { 1.05f, 1.05f, 1.05f }, 1.2f, { 0.10f, 0.10f, 0.10f }, false },
-    { "g_kerb",      -1, { 0.40f, 0.40f, 0.385f }, 1.0f, {}, false },     // (2026-12-05: concrete is ~0.40 - at 0.52 the kerb in a car's head lamps burnt out white at night)
+    { "g_kerb",      -1, { 0.29f, 0.29f, 0.28f }, 1.0f, {}, false },     // (2026-12-05: concrete is ~0.40 - at 0.52 the kerb in a car's head lamps burnt out white at night)
     { "g_conc",      -1, { 0.40f, 0.40f, 0.385f }, 1.0f, {}, false },     // (2026-12-05: concrete, ~0.40)
     { "g_line",      -1, { 0.82f, 0.82f, 0.80f }, 1.0f, {}, false },
     { "g_steel",     -1, { 0.050f, 0.052f, 0.058f }, 1.0f, {}, false },

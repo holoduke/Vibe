@@ -279,6 +279,8 @@ struct BeachCarSetup {
     std::vector<glm::vec4> bays;                 // x, y, z, yaw: the bays the guests' cars may stand in
 };
 
+struct CoverPoint;      // npc/nav_query.h
+
 class World {
 public:
     World();
@@ -478,6 +480,8 @@ public:
     // or npc::kNoSolid (npc/foot_height.h): a walker on a navmesh path stands on it or on the ground (set_ground),
     // whichever is under him on his level - path_height. Unset: the ground only.
     void set_floor(std::function<float(glm::vec3 feet)> solid_top);
+    // Places to hide within r of a person (npc/nav_query.h CoverPoint): who runs from a shot may get behind one.
+    void set_cover_spots(std::function<void(glm::vec3, float, std::vector<CoverPoint>&)> spots);
     // What moves somebody on foot now, in words (logs: VIBE_LOG_NPC_FLOAT=walk): his task, the kind of way, his own height.
     std::string walk_state(int id) const;
     bool nav_site(const std::string& nav_file, bool on = true);

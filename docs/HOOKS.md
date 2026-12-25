@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1414 hooks.
+1418 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -454,7 +454,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_WANTED` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_LOG_WANTED=1: every 2 s each wanted player, the units, the shots | Military response |
 | `VIBE_LOG_WATER` | `engine/vk_engine/water/water_fx.cpp` |  | The water reviewed (2026-11-26, late) |
 | `VIBE_LOG_WATER_SIM` | `engine/vk_engine/water/water_sim.cpp` |  |  |
-| `VIBE_LOG_WEATHER` | `engine/vk_engine/places/weather_shelter.cpp`, `engine/vk_engine/render/environment.cpp` | VIBE_LOG_WEATHER=1: the weather on surfaces once a second | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
+| `VIBE_LOG_WEATHER` | `engine/vk_engine/render/environment.cpp`, `engine/vk_engine/places/weather_shelter.cpp` | VIBE_LOG_WEATHER=1: the weather on surfaces once a second | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_LOG_WILD` | `engine/vk_engine/people/wildlife.cpp` |  |  |
 | `VIBE_LOG_WM_CACHE` | `engine/vk_engine/core/wm_cache.cpp` |  |  |
 | `VIBE_LOG_WORKS` | `engine/vk_engine/people/works_world.cpp` |  | Wrecks, recovery trucks, works vehicles that pass, engines that last (2026-12-05) |
@@ -1143,6 +1143,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_ENTRY_AT` | `engine/vk_engine/car_entry.cpp` |  | Getting in and out of a car; a passenger who shoots (2026-11-27) |
 | `VIBE_TEST_ENTRY_CAM` | `engine/vk_engine/car_entry.cpp`, `engine/vk_engine/player_body.cpp` | VIBE_TEST_ENTRY_CAM: from outside, at a place in the car's frame, at the body's middle | Getting in and out of a car; a passenger who shoots (2026-11-27) |
 | `VIBE_TEST_ENTRY_SIDE` | `engine/vk_engine/car_entry.cpp` |  | Getting in and out of a car; a passenger who shoots (2026-11-27) |
+| `VIBE_TEST_FAR_RAIN` | `engine/vk_engine/render/environment.cpp` | now and then. (VIBE_TEST_RAINBOW=<0..1>, VIBE_TEST_FAR_RAIN=<0..1>: held) | Weather that changes by itself (2026-12-25) |
 | `VIBE_TEST_FG_AUTO_OFF` | `engine/vk_engine/render/frame.cpp` |  | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
 | `VIBE_TEST_FG_TEARDOWN` | `engine/vk_engine.cpp` |  | RX 9070 XT, 20 December 2026 |
 | `VIBE_TEST_FILL` | `engine/vk_engine/people/security_world.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
@@ -1157,7 +1158,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_FLOAT_BOX` | `engine/vk_engine/water/water_fx.cpp` |  |  |
 | `VIBE_TEST_FLOAT_STONE` | `engine/vk_engine/water/water_fx.cpp` |  |  |
 | `VIBE_TEST_FLORA` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_TEST_FLORA=<0..6>: the wild flora's community forced everywhere (0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch) - to look at one | The wild flora: plant communities over the procedural world (2026-12-13, agent "flora") |
-| `VIBE_TEST_FLY` | `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_FLY=<degrees up>: from frame 60 the fly key is pressed once and forward held, the view that many degrees above level - the player's own free flight... | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
+| `VIBE_TEST_FLY` | `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_FLY=<degrees up>[,<frame to turn back>]: from frame 60 the fly key is pressed once and forward held, the view that many degrees above level - the p... | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
 | `VIBE_TEST_FOCUS_AT` | `engine/vk_engine/render/frame.cpp` |  | RX 9070 XT, 20 December 2026 |
 | `VIBE_TEST_FOLIAGE` | `engine/vk_engine/core/settings.cpp` | VIBE_TEST_FOLIAGE=<0..4>, VIBE_TEST_SHADOWS=<0..2>: a level, whatever the file says - measurements | Round of 2026-11-22, evening: car park, bridge, lights, screens, quality levels |
 | `VIBE_TEST_FOOTPRINTS` | `engine/vk_engine/render/environment.cpp` |  |  |
@@ -1271,6 +1272,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_RAGDOLL_N` | `engine/vk_engine/player_body.cpp` | VIBE_TEST_RAGDOLL_N=<n> (at most 6): that many bodies in a row across the view, 2.6 m apart (a fallen body must not land on its neighbour), each shot from an... | Animation round 4 (2026-12-09, agent "anim4"): into and out of a high cab, a shot body that ended squatting |
 | `VIBE_TEST_RAGDOLL_POWER` | `engine/vk_engine/player_body.cpp` |  |  |
 | `VIBE_TEST_RAGDOLL_Y` | `engine/vk_engine/player_body.cpp` |  |  |
+| `VIBE_TEST_RAINBOW` | `engine/vk_engine/render/environment.cpp` | now and then. (VIBE_TEST_RAINBOW=<0..1>, VIBE_TEST_FAR_RAIN=<0..1>: held) | Weather that changes by itself (2026-12-25) |
 | `VIBE_TEST_RAIN_LENS` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_REALTIME` | `engine/vk_engine.cpp`, `engine/vk_engine/player/mbricks_player.cpp` |  | `src/engine/vk_engine/` by topic |
 | `VIBE_TEST_REC` | `engine/video_rec.cpp` | VIBE_TEST_REC="<frame>:f6,<seconds>s:f7,...": the movie recorder's keys at those frames / seconds after the first frame (F6 record / continue, F7 pause / save) | Movie recorder (F6 / F7, 2026-12-14, agent "rec") |
@@ -1367,6 +1369,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_WIND` | `engine/vk_engine/terrain/wind_fluid.cpp` | VIBE_TEST_WIND=<power>: a vortex about the vertical 6 m in front of the camera | GPU timings on 18 December 2026 |
 | `VIBE_TEST_WIND_MS` | `engine/smoke_volume.h` | VIBE_TEST_WIND_MS=<m/s>: the wind the SMOKE takes held at that speed, its own direction (0.3: all but still air) | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_WX` | `engine/vk_engine/net/multiplayer.cpp` | VIBE_TEST_WX=<seconds>:<type>: pick that weather type after that many seconds (sync tests). |  |
+| `VIBE_TEST_WX_DAY` | `engine/vk_engine/render/environment.cpp` |  | Weather that changes by itself (2026-12-25) |
 | `VIBE_TEST_YIELD` | `engine/vk_engine/people/vehicle_space_world.cpp` |  | One space for every vehicle: no vehicle passes through another (2026-12-01) |
 | `VIBE_TEST_ZONE` | `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/core/settings.cpp` |  | Working on it |
 | `VIBE_TEX_BUDGET_TEST` | `engine/texture.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
@@ -1424,3 +1427,4 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_WORKS_TEAMS` | `engine/vk_engine/people/works_world.cpp` |  | The road works: the depot, the repair teams (2026-12-04) |
 | `VIBE_WORLD_SOURCES` | `engine/world_sources.cpp` | VIBE_WORLD_SOURCES=0: without worlds/ and world_sources.txt (the unit tests: tools/dev/test.sh) |  |
 | `VIBE_WVEG_OUTRUN` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_WVEG_OUTRUN=<m/s>: the speed the streamed woods are given up at (900: as before 2026-12-25) | Popping in fast flight, far shadows and skylines (2026-12-25) |
+| `VIBE_WX_STEADY` | `engine/vk_engine/render/environment.cpp` | the story, the animation clock held, VIBE_WX_STEADY=1. VIBE_TEST_WX_DAY=<0..1>: that moment, held. | Weather that changes by itself (2026-12-25) |

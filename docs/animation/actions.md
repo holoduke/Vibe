@@ -588,3 +588,17 @@ What was learnt: text alone gives a vague swing, a hand's place alone gives a be
 heading of the hips together at five or six moments give the stroke. A grip that is wrong for the stroke shows as a wrist
 over 80 degrees at the contact - turn the grip (`STROKES`), not the wrist. `tests/anim/test_tennis_motion.cpp` holds the numbers
 (`VIBE_TENNIS_REPORT=1` prints them).
+
+## A heavy bag in one hand (2026-12-25)
+
+The owner, about John Vibe getting off the bus in the intro: "too robot like. his hands are not correct. it feels off. redo it". What was wrong: his body slid from the
+bus to the pavement on a standing pose, the hand with the bag was held at a fixed place beside him with a kinked wrist and the thumb sticking out, the free hand swung over his belly.
+
+- `assets/character/bag_motion.qanim`: `kimodo_bag_off` (6 s: standing with the bag, two steps, down 0.41 m, a last step, the head up) and `kimodo_bag_walk` (four
+  cycles at 1.67 m/s, a loop). Made by `tools/anim/kimodo_bag.py` (the generator given the hips, the standing feet and the hands), converted with `tools/anim/soma_to_smplh.pl`, cooked with `vibe_animcook --kimodo-pack`.
+- A scene plays a whole motion with `act <t> take <clip> <place> [yaw <deg>] <s>` (`story_seq.h take_at`): the clip ENDS at the place. The walk is used by itself while he
+  carries the bag in the left hand at over 1.25 m/s, its time by the metres walked (`story.cpp story_player_clip`).
+- `CharacterAnimationInput::hold_hang` (`hold_layer.cpp`): an arm that hangs from its own shoulder with a weight - nearly straight, the hand in the forearm's line -
+  instead of a hand taken to a point. The bag hangs in the hand that is DRAWN (`carry_bag::grip_of_hand`, `story.cpp story_bag_place`): his own hand is 3.4 cm shorter than the animator's.
+- The cook puts right what the generator does wrong in these two (`raw_clip.h`): `settle_stances` (feet that stand), `upright_trunk` (he leant back 16 degrees), `swing_free_arm` (a hand on the hip in every take).
+- Tests: `tests/anim/test_duffel.cpp` (elbow, wrist, thumb, standing feet), `tests/test_story.cpp`.

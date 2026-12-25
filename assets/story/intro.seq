@@ -143,10 +143,11 @@ shot 38.5 handheld 0.35
 #      ROUND 10 (the owner: "don't show the feet when he steps out - makes animation quirks"): a medium shot now, 50 mm from
 #      eye height looking a little up - the picture's foot is at his belt in the doorway and stays over his knees while he
 #      steps down; the door's top and the bus's roof line stay in it
+#      2026-12-25: 36 mm, so that the bag and the hand that holds it are in it (the feet still are not)
 shot 41.0 handheld 0.25 fill 0.9
-  key 41.0 pos @tower -0.6 1.72 2.6    look @tower 4.9 1.95 0.0   mm 50 focus @ritler fstop 2.8
-  key 43.2 pos @tower -0.6 1.72 2.6    look @tower 4.9 1.95 0.0   mm 50 focus @ritler fstop 2.8
-  key 46.5 pos @tower -0.5 1.74 2.5    look @tower 4.2 1.80 0.0   mm 50 focus @ritler fstop 2.8
+  key 41.0 pos @tower -0.6 1.55 2.6    look @tower 4.9 1.72 0.0   mm 36 focus @ritler fstop 2.8
+  key 43.2 pos @tower -0.6 1.55 2.6    look @tower 4.9 1.72 0.0   mm 36 focus @ritler fstop 2.8
+  key 46.5 pos @tower -0.5 1.55 2.5    look @tower 4.0 1.45 0.0   mm 36 focus @ritler fstop 2.8
 
 # ---- shot 10: ON THE PAVEMENT (50 mm, f/2.8) - from the tower's side: he stands where he got off, the bus a wall behind
 #      him; it shuts its doors and pulls away to the right; he looks up. A bounce card from the lens's side ----
@@ -370,8 +371,10 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
 # across the forecourt (shot 16), in through the doors (17) and up to the lift (18), a cut between each.
   act 33.5 seat @bus3 0.82 1.06 0.66 yaw 14
   act 40.6 gaze off 0.3
-  act 40.9 stand @bus3 0.50 0.62 2.65 yaw 90
-  act 43.2 step_out @tower 3.5 0.21 0 yaw -90 2.2
+# (2026-12-25, the owner: "too robot like. his hands are not correct. redo it") One recorded motion now, from the closed doors to
+# standing on the pavement: the weight on one leg, two steps, down off the bus's floor, a last step, his head coming up. It ENDS at
+# the place where he stood before; the clip's own way back from there is where he waits in the bus.
+  act 40.9 take bag_off @tower 3.5 0.21 0 yaw -90 5.95
   act 46.7 gaze 0 26 1.5
   act 64.5 gaze 0 2 1.7
 # ROUND 10 (the owner: "Ritler starts from still position each new scene. Weird."): at every cut into a shot he walks in he
@@ -479,9 +482,9 @@ music 15.8 assets/story/intro_score.ogg vol 0.75 fade 5
 # (round 4, measured on the recorded mix: inside the bus its engine, and in the flashback the rain, stood 7 - 9 dB over the
 #  voice. So from 16 s the WHOLE mix is ducked to 0.3 and the scene's own sounds - voice, score, thunder, the flash - are
 #  given 1 / 0.3 by their `vol`: the world goes down 10 dB under him, they stay where they were.)
-duck 13.9 0.3 fade 0.95
+duck 14.6 0.3 fade 0.95
 music_vol 16.0 1.0 fade 1.2
-sound 14.89 assets/story/intro_voice.ogg vol 3.3
+sound 15.62 assets/story/intro_voice.ogg vol 3.3
 sound 23.3 tyre_roll follow @busc vol 0.6 ref 24 loop until 33.4
 sound 41.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.2
 sound 46.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.0

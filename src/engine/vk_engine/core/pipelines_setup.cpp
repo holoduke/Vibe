@@ -368,8 +368,11 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     // No fragment modules for unused variants. The large builds own their
     // SPIR-V and module only while they are actually compiling.
     init_terrain_water_pass();
-    terrain_rm_build_[0] = vkpipe::build_graphics_pipeline_async(device_, cfg, 0,
-        {sd + "/terrain_raymarch.frag.spv", 7358572});
+    // THE GROUND SHADER THIS WEATHER DRAWS FIRST (2026-12-25: without snow the full one, winter and all, was compiled for minutes
+    // before the summer one the picture was waiting for). The other comes last, for when the weather turns.
+    const bool snow = rt_.season == 3 || std::getenv("VIBE_NO_SUMMER_SHADER");
+    terrain_rm_build_[0] = vkpipe::build_graphics_pipeline_async(device_, cfg, snow ? 0 : 2,
+        {sd + "/terrain_raymarch.frag.spv", 5548824});
     g_rm_variant_cfg[1] = cfg;
     auto reduced = cfg;
     reduced.color_formats = { scene_color_format_, motion_vec_format_ };
@@ -380,8 +383,9 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     reduced.enable_vrs = vrs_supported_;
     g_rm_variant_cfg[3] = reduced;
     g_rm_variant_ok[1] = g_rm_variant_ok[2] = g_rm_variant_ok[3] = true;
-    // (the summer and the low-resolution builds are not compiled at start: only when a frame asks
-    //  for them - terrain_rm_request_variant - so a first start compiles what the settings use)
+    if (!snow) terrain_rm_request_variant(1);
+    // (the low-resolution build, and with snow the summer one, are not compiled at start: only when a frame
+    //  asks for them - terrain_rm_request_variant - so a first start compiles what the settings use)
 }
 
 // A variant of the ground shader (1 summer, 2 low-resolution, 3 patch shading) is wanted by this frame: queued once,
@@ -392,9 +396,9 @@ void VulkanEngine::terrain_rm_request_variant(int i) {
         (i == 3 && tr_->grid_pipeline)) return;
     g_rm_variant_ok[i] = false;
     const std::string sd = VIBE_SHADER_DIR;
-    terrain_rm_build_[i] = vkpipe::build_graphics_pipeline_async(device_, g_rm_variant_cfg[i], i == 1 ? 1 : 0,
-        i == 1 ? vkpipe::FragmentFile{sd + "/terrain_raymarch_summer.frag.spv",5647248}
-               : vkpipe::FragmentFile{sd + "/terrain_reduced.frag.spv",7356212});
+    terrain_rm_build_[i] = vkpipe::build_graphics_pipeline_async(device_, g_rm_variant_cfg[i], 0,
+        i == 1 ? vkpipe::FragmentFile{sd + "/terrain_raymarch_summer.frag.spv",4745892}
+               : vkpipe::FragmentFile{sd + "/terrain_reduced.frag.spv",5546464});
 }
 
 // The small variant writes exactly the same distance and zero shade

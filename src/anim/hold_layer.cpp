@@ -172,12 +172,22 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
             const int f = std::min(int(hold_on_), 3); grip += glm::mix(end(f), end(std::min(f + 1, 3)), std::clamp(hold_on_ - float(f), 0.0f, 1.0f));
         }
         glm::vec3 wrist = grip - a1 * (H.palm * 0.80f) - n1 * 0.028f;
+        const float hang = std::clamp(in.hold_hang[side], 0.0f, 1.0f);
+        if (hang > 0.0f) {
+            const glm::vec3 sh(model_[size_t(ua)][3]), way = glm::normalize(in.hold_hang_way[side]);
+            const float arm = glm::length(pose_[size_t(fa)].t) + glm::length(pose_[size_t(hd)].t);
+            wrist = glm::mix(wrist, sh + way * (0.982f * arm), hang);
+            a1 = glm::normalize(glm::mix(a1, glm::normalize(way + glm::vec3(-0.05f * sx, 0.0f, 0.02f)), hang));
+            glm::vec3 to_leg(-sx, 0.0f, 0.22f);                       // (the palm to the thigh and a little back: the thumb's side forward and in)
+            to_leg -= a1 * glm::dot(to_leg, a1); n1 -= a1 * glm::dot(n1, a1);
+            n1 = glm::normalize(glm::mix(glm::normalize(n1), glm::normalize(to_leg), hang)); n1 = glm::normalize(n1 - a1 * glm::dot(n1, a1));
+        }
         // The normal outward/back pole becomes parallel to the reach when
         // a bent arm brings a drink to the face. Keep the elbow below
         // the wrist and slightly ahead of the ribs through that arc.
         const glm::vec3 pole = glm::mix(glm::vec3(sx * .9f, -1.f, .5f),
                                         glm::vec3(sx * .38f, -1.f, -.53f),
-                                        std::clamp(in.hold_tuck[side], 0.f, 1.f));
+                                        std::clamp(in.hold_tuck[side], 0.f, 1.f)) + hang * glm::vec3(-sx * .65f, 0.f, .7f);      // (hanging: the elbow back, not out)
         const glm::mat3 F0(H.a0, H.n0, H.b0), F1(a1, n1, glm::cross(a1, n1));
         const glm::quat G = glm::quat_cast(F1 * glm::transpose(F0));
         glm::quat f_was[4][3], t_was[3];

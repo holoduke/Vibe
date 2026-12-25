@@ -1,5 +1,5 @@
 # the duffel bag (tools/props/make_duffel.py): game space - x along the bag, y up, z across; its origin on the floor under its middle
-size 0.620 0.300 0.300
+size 0.620 0.300 0.260
 colour canvas 0.085 0.100 0.075
 colour canvas_d 0.050 0.060 0.045
 colour strap 0.020 0.020 0.022

@@ -52,6 +52,8 @@ struct TakeSource {
     bool        separate_arms = false; // forearms / hands of the two arms out of each other (separate_arms, raw_clip.h; 2026-12-08)
     bool        ease_knees = false;   // a knee that snaps in the swing bent and stretched evenly (ease_knees, raw_clip.h; 2026-12-25)
     bool        plant_toes = false;   // a loop whose stances are held by the ball of the foot, on the floor (plant_toes, raw_clip.h; 2026-12-25)
+    int         free_arm = -1;        // with settle_feet: this arm (0 left, 1 right) hangs and swings (swing_free_arm, raw_clip.h)
+    bool        settle_feet = false;  // a take that travels: its stances held still (settle_stances, raw_clip.h), its seam closed if it is a loop
     SkateCleanupParams skate{};       // with clean_skate: how a stance is found (actions: slower feet only - a shuffling step is no stance)
 };
 // The runs of the CMU Graphics Lab Motion Capture Database (subjects 9, 16, 35): 2.3 - 4.1 m/s,

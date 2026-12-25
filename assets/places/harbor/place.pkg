@@ -25,7 +25,7 @@ material rescue -1 1 0.18 0.035
 material rock 7 0.88 0.85 0.78 tile 2
 material slate 7 0.58 0.61 0.65 tile 2
 material pave 38 0.79 0.81 0.83 tile 3
-material tile 41 1.03 0.97 0.88 tile 1.8
+material tile 41 0.54 0.53 0.51 tile 1.8
 material deck -77 0.40 0.32 0.235
 material seam -1 0.24 0.23 0.22
 material ivory -73 0.86 0.85 0.78

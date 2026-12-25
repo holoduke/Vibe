@@ -88,9 +88,13 @@ that compiles in 5-12 s: "The terrain in passes" below. The text here was writte
 The terrain shader is ~10 MB of SPIR-V; a driver needs a minute or more to compile it the first
 time (afterwards it comes from `vibe_pipeline.cache` / the driver's cache). The game does not wait:
 
-- `terrain_raymarch_lite.frag.spv` (`-DVIBE_LITE`, built from the same source): the same march and
-  normal, so the ground is where it belongs, with the simplest shading (`lite_out`, the two
-  `#ifdef VIBE_LITE` blocks in `main`). Compiles in ~5 s. Drawn until the full one is ready.
+- `terrain_raymarch_lite.frag.spv` (`-DVIBE_LITE`): a small `main()` of its own, `shaders/terrain_rm_lite.glsl` (2026-12-25).
+  The ground is where the full shader puts it (the patches' depth picture, else one walk along the ray); one colour by slope,
+  height and snow, sun and sky, flat water, the volcano's own colours. Drawn until the full one is ready.
+  **Size is compile time, and copies are size**: a driver pastes every call in, and the height formula is some 48 000
+  instructions. The lite build used to run the full passes' five searches - 928 000 instructions, 4.7 MB, 116 s on an RTX 4080,
+  while the game could not start. Now ONE call of `terrainM_lod` in one loop: 85 000 instructions, 0.5 MB, **2.2 s**; a cold
+  start (`VIBE_TEST_COLD_COMPILE=1 VIBE_NO_PIPELINE_CACHE=1`) shows its first frame after 47 s, not 166. Never add a second call of it, or of `wc_stream_at`, there.
 - The full pipeline and its two variants (summer, low-res) build in the background from
   `init_terrain_raymarch_pipeline`; `finish_terrain_raymarch_pipeline(0)` polls them every frame and
   the draw switches the moment the main one arrives. A HUD line says so meanwhile.
@@ -105,13 +109,20 @@ time (afterwards it comes from `vibe_pipeline.cache` / the driver's cache). The 
   the builds not yet started are dropped (`cancel_queued_builds`).
 - **Three at a time again, with a memory guard** (2026-11-27, `vk_pipelines.cpp`): since the terrain is split into passes each build is small, so `compile_jobs()` defaults to 3. A second or third build starts only while the process's working set + 1.5 GB stays under `VIBE_PIPELINE_COMPILE_BUDGET_GB` (default 6); a build waiting for room looks again every 0.5 s (`memory_allows_another`, working set from `process_memory_mb`, `mem_log.cpp`). Measured cold (`VIBE_TEST_COLD_COMPILE=1 VIBE_NO_PIPELINE_CACHE=1`, RTX 4080, the owner's game running on the same PC; peak by `memwatch.ps1`): one at a time - all 5 builds done 119.5 s after the first started, the full ground shader in use after 101 s, peak working set 2.8 GB, private 8.4 GB; three at a time - all done after 62.2 s, the full ground in use after 62 s, peak working set 4.5 GB, private 10.1 GB. Meanwhile the game runs on the lite build (unchanged: the run's first frame came 31 s into the compile; the frame switches to each full build the frame it arrives).
 - **A second landscape shader only where there is room** (2026-12-25, `shader_schedule.h` `starts_beside`, test `[startup]`
-  "A second big shader build waits"): the landscape's passes have grown to 5 - 7.5 MB of SPIR-V each, and one build takes the
-  driver about 6 GB, not the 1.5 GB the guard above reserved: a first start with an empty driver cache reached 17 GB in use.
-  A shader of 4.7 MB and more (`is_big`) now starts beside another big one only with 6 GB free for each and 4 GB to spare
-  (two at a time on a 32 GB machine with little else open, one at a time on 16 GB). One at a time takes about twice as long
-  until the full picture (some 14 minutes against 7); the lite build is drawn meanwhile. Sizes passed by hand
-  (`FragmentFile::estimated_bytes`) must be the shader's real size: four were out of date, so the guard took them for small ones
-  and the notice said 50 s for a build of 150.
+  "A second big shader build waits"): a shader of 2.8 MB and more (`is_big`) starts beside other big ones only with 3 GB free for each
+  and 4 GB to spare; with that much free the budget above does not count. Sizes passed by hand (`FragmentFile::estimated_bytes`) must be
+  the shader's real size. (Earlier that day each took 6 GB and a first start reached 17 GB: the copies below.)
+- **One copy of the height formula per search** (2026-12-25; the owner: "building shaders take a long time. is that because of terrain?").
+  A driver pastes every call in, so a pass's compile time goes by how often it CALLS the height (`terrainM_lod` and what calls it,
+  48 - 56 000 instructions each) and the stream (`wc_stream_at`, 20 000), not by how often they run. Two calls become one in a
+  loop marked `RM_ONE_COPY` that is asked for the next point (`raymarch_far`, `rm_patch_hit`, `rm_bed3_corner`, the stream's searches).
+  Same points, same maths, same picture; compile times on the RTX 4080: hit 164 -> 55 s, bake 140 -> 80, water 195 -> 120, summer 133 -> 92.
+  `terrain_hit_patches.frag` (`-DVIBE_PATCHES_ONLY`) is the hit pass without the march from the eye, bound while the patches draw the
+  ground (`terrain_water_pass.cpp tp_hit`); the full one is built only after 60 frames without them. On the GPU it is the faster of the two.
+  The ground shader the weather needs is compiled before the other one (`init_terrain_raymarch_pipeline`): the summer build, or with
+  winter set the full one. A build now takes the driver 2 - 2.5 GB, so three run side by side where 13 GB are free. Cold start:
+  first frame 46 s (was 166), the finished landscape 3.5 minutes after the launch (was 11), RAM at most 12.4 GB.
+- **After a build: `bash tools/dev/warm.sh [<build>]`** compiles every shader into the tree's `vibe_pipeline.cache` with the player's settings, so nobody waits for them in the game.
 - **The driver compiles again after EVERY start** (measured 2026-12-25, driver 621.01, RTX 4080): with every pipeline a hit in
   our cache (`VIBE_LOG_PIPELINES=1`), one of its threads is busy for the first four minutes or so in most runs, from the first
   drawn frame on, and the RAM in use goes up and down between 2.4 and 5.5 GB meanwhile; the game's own heaps stay at 1.2 GB.

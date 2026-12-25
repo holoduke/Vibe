@@ -19,7 +19,7 @@ material shade -1 0.022 0.020 0.018 nolod
 material stone 27 0.78 0.74 0.67 tile 1.9
 material stone_b 27 0.66 0.62 0.57 tile 1.7
 material rock 7 0.80 0.77 0.72 tile 3.4
-material paver 41 0.94 0.90 0.84 tile 1.8
+material paver 41 0.49 0.50 0.49 tile 1.8
 material soil 9 0.50 0.40 0.30 tile 1.2
 material dark -2 0.070 0.082 0.088
 material steel -2 0.60 0.62 0.63

@@ -53,6 +53,7 @@ struct VulkanEngine::StoryState {
         std::vector<game::story::LizardAct> acts;
         float dust_acc = 0.0f;
         game::story::Carry carry;       // the player: the duffel (story_seq.h carry_at; agent "duffel")
+        std::string take; float take_t = 0.0f, walked = 0.0f;      // the player: a whole recorded motion now (`act t take`: its clip, "" none) and how far into it; metres of this walk
         glm::vec3 put_at{0.0f}; float put_yaw = 0.0f;       // ... its put_down's place (the bag's bottom) and yaw, world
     };
     // (agent "duffel") THE DUFFEL BAG the player carries (engine/carry_bag.h): its model (assets/props/duffel, loaded on first

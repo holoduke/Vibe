@@ -4,10 +4,14 @@
 #include <cstdint>
 
 namespace vibe::impact_audio {
-enum Surface { Dirt, Metal, Plastic, Stone, Wood, Concrete, Sand, Glass, Asphalt, Water, Count };
+enum Surface { Dirt, Metal, Plastic, Stone, Wood, Concrete, Sand, Glass, Asphalt, Water,
+    Flesh, Head, Vest, Panel, Ricochet, Tyre, Count };      // (somebody hit; a car's sheet metal, its tyre; a bullet that flies on)
 constexpr int variants = 5;
 constexpr int files = Count * variants;
-constexpr const char* names[Count] = {"earth","metal","plastic","stone","wood","concrete","sand","glass","asphalt","water"};
+constexpr const char* names[Count] = {"earth","metal","plastic","stone","wood","concrete","sand","glass","asphalt","water",
+    "flesh","head","vest","panel","ricochet","tyre"};
+// What somebody hit sounds like: the skull, a plate carrier over the trunk, else flesh through cloth.
+inline Surface body(bool head, bool trunk, bool plated) { return head ? Head : trunk && plated ? Vest : Flesh; }
 struct Voice { int sample; float gain, pitch, delay, cutoff; };
 
 // Each surface has its own shuffle bag and cooldown. A burst of fragments
@@ -28,7 +32,8 @@ struct Bank {
             v = (v + 1) % variants;
         used[m] |= 1u << v;
         last[m] = v + 1;
-        constexpr float trim[Count] = {.72f,.96f,.80f,.93f,.87f,.9f,.62f,.85f,.85f,.74f};
+        constexpr float trim[Count] = {.72f,.96f,.80f,.93f,.87f,.9f,.62f,.85f,.85f,.74f,
+                                           .92f,.95f,.95f,.96f,.42f,.80f};
         const float h = std::clamp(incidence, 0.f, 1.f);
         const float air = std::min(1.f, (190.f - d) / 55.f);
         const float level = trim[m] * (.68f + .32f*h) * air / (1.f + .041f*d);

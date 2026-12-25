@@ -695,7 +695,7 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     REQUIRE(set.moving_aim[1] < 0);
     REQUIRE(set.load(base.c_str(), &why, pack.c_str()));
     int places = 0;      // the packs of the beach, the party centre and what people do while they wait
-    for (const char* file : {"beach_motion.qanim", "tennis_motion.qanim", "party_motion.qanim", "life_motion.qanim", "live_motion.qanim", "seat_motion.qanim", "club_motion.qanim"}) {
+    for (const char* file : {"beach_motion.qanim", "tennis_motion.qanim", "party_motion.qanim", "life_motion.qanim", "live_motion.qanim", "seat_motion.qanim", "club_motion.qanim", "bag_motion.qanim"}) {
         AnimAsset pack_of;
         REQUIRE(pack_of.load((dir+file).c_str(), &why));
         REQUIRE_FALSE(pack_of.clips.empty());

@@ -521,6 +521,20 @@ TEST_CASE("story: the player gets up from his seat and steps out to a place", "[
     CHECK(step_out_time(*mid.step) == 2.0f);       // (step_out's own seconds read as its time)
 }
 
+TEST_CASE("story: a recorded motion ends at its place and he stands there", "[story]") {
+    // (2026-12-25: `act t take <clip> <place> [yaw <deg>] <s>`)
+    const Seq T = parse("scene t\nlength 20\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor m mark at 5 0 0\nactor r player at 0 0 0\n act 2 take bag_off @m 1 0 0 yaw 90 6\n act 12 walk 2 2\n");
+    CHECK(T.errors.empty());
+    const Actor& R = T.actors[1];
+    CHECK(take_at(R, 1.9f) == nullptr);
+    REQUIRE(take_at(R, 5.0f) != nullptr);
+    CHECK((take_at(R, 5.0f)->word == "bag_off" && take_at(R, 5.0f)->a == 6.0f));
+    CHECK(take_at(R, 8.1f) == nullptr);
+    CHECK((stance_at(R, 5.0f).mode == 2 && stance_at(R, 9.0f).mode == 2 && stance_at(R, 9.0f).at->what == "take"));
+    CHECK(stance_at(R, 13.0f).walked > 0.5f);
+    CHECK(!parse("scene t\nlength 9\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor r player at 0 0 0\n act 1 take bag_off 1 0 0\n").errors.empty());      // (its seconds are needed)
+}
+
 TEST_CASE("story: he carries the duffel, puts it down at a place and picks it up again", "[story][duffel]") {
     // (2026-12-13, agent "duffel": `act t carry duffel`, `act t put_down <place> [yaw <deg>] [<s>]`, `act t pick_up [<s>]`)
     const Seq S = parse("scene t\nlength 40\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"

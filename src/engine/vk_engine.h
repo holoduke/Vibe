@@ -71,7 +71,7 @@ namespace vibe::net { struct PlaneState; }      // (engine/net/net_state.h)
 struct ImFont;      // Dear ImGui (HUD fonts)
 namespace vibe::vegrt { struct Slots; }
 namespace vibe::roadside::stops { struct Hit; }
-namespace vibe::npc { class World; struct View; struct Obstacle; class VehicleSpace; class Works; class NavQuery; }
+namespace vibe::npc { class World; struct View; struct Obstacle; class VehicleSpace; class Works; class NavQuery; struct CoverPoint; }
 namespace vibe::game::story { struct Place; struct Clear; }    // (game/story_seq.h)
 namespace vibe::game::custody { struct Verdict; }    // (game/custody.h)
 namespace vibe::anim { struct AnimationSet; class CharacterAnimator; struct CharacterAnimationInput; struct AnimTuning; struct WeaponDef; struct SeatExtras; }
@@ -2091,7 +2091,7 @@ private:
     struct Wx { float cover = 0.05f, overcast = 0.0f, rain = 0.0f, thunder = 0.0f, wind = 0.1f, fog = 0.0f,
                       snow = 0.0f, snowfall = 0.0f, dark = 0.0f; };
     struct WxPreset { const char* name; Wx wx; float hour; };
-    static constexpr int kWxPresetCount = 11;
+    static constexpr int kWxPresetCount = 18;      // (weather::Kind, engine/weather_forecast.h)
     static const WxPreset kWxPresets[kWxPresetCount];
     Wx    wx_cur_{}, wx_tgt_{};
     // Seasons: how much of each is showing (they cross-fade over the transition time).
@@ -2222,6 +2222,7 @@ private:
     // thread, fed the players, the tiles' ground, the packages' bakes and the obstacles; the host's (or a game alone).
     void nav_tick(float dt);                                               // (npc_tick) feed it, the debug view's snapshot, its log
     void nav_debug_draw();                                                 // (the HUD's pass) VIBE_NAV_DEBUG: the mesh, the paths, cover
+    void cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out);      // places to hide within r: walls, cars, trees
     npc::NavQuery* nav_query();                                            // the navmesh's queries (null: none yet) - the fight's, the people's
     struct PkgNav { std::string id, root, navmesh; glm::mat4 X{1.0f}; glm::vec4 plot{0.0f}; std::vector<glm::vec4> cars; std::vector<glm::vec3> probes; };      // (probes: the tops of its widest floors, in the chart - the bake's line-up check)      // (cars: x, y, z, yaw in the package's frame; w the yaw)
     void pkg_nav_list(std::vector<PkgNav>& out, bool probes = false) const;                    // (package_stream.cpp) the packages whose sidecar is in, with a baked navmesh
@@ -3214,6 +3215,7 @@ private:
     void      story_bag_place(float yaw);                    // (story.cpp) ... the bag's frame, after his pose
     bool      story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw, int* hand = nullptr, float* sw = nullptr) const;      // (player_body.cpp, agent "duffel") ... the duffel: game::story::Carry's phase and u, where it stands / goes (its bottom) and its yaw; the hand (1 right, 0 left) and switching (0 .. 1, < 0 none)
     bool      story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const;      // ("press") ... pressing a tower button now: its face point, normal, the press's share and seconds
+    int       story_player_clip(float& time) const;                                         // the clip that is his whole motion now (`act t take`, the walk with the bag), -1 none
     bool      story_player_presses() const;                                                 // ("press") ... the scene has him press buttons (the story lift's doors are theirs)
     float     story_player_next_place() const;                                              // ("press2") ... seconds until the scene next places him (-1 none): a scene's lift ride's length
     bool      story_player_stands(glm::vec3& vel) const;      // (player_body.cpp) ... he is on his feet there (story_player_seat's place is where they are), walking at vel
@@ -3380,6 +3382,7 @@ private:
     void      npc_car_test(InputFrame& in);       // (jeep.cpp) VIBE_TEST_NPC_CAR: into an NPC car, and away
     void      npc_car_add(const JeepState& kind); // (jeep.cpp) one more car without physics of that kind in the pool lent to the NPC cars
     void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false, bodyhit::Site site = {}, bool cabin_fire = false);
+    void      body_hit_sound(glm::vec3 at, bodyhit::Site site, bool plated);
     // ---- Cars that strike people, blasts that throw them (car_hits.cpp; the maths: npc/hit_physics.h) ----
     void      car_hits_tick(float dt);                                    // (npc_tick, after the systems stepped) the NPC cars' strikes, the driven car against people
     bool      npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell, uint32_t driver=1, uint32_t car=0);   // somebody of the NPC world struck by a car: down, hurt or dead

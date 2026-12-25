@@ -60,7 +60,7 @@ roomlights 60 90 from building
 # the car park
 # (2026-12-10, agent "mall3": 0.78 0.78 0.80 read darker than the roads at both gates - the ground's asphalt carries the sky's sheen)
 material asph        38 0.86 0.87 0.90 tile 3.0
-material paver       41 0.96 0.94 0.90 tile 1.8
+material paver       41 0.50 0.52 0.52 tile 1.8
 material kerb        24 0.92 0.92 0.90 tile 2.0
 material conc        24 0.88 0.88 0.86 tile 2.5
 material conc_p      24 1.05 1.03 0.98 tile 1.5

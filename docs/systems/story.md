@@ -439,6 +439,9 @@ game's picture only - the bars, the fades to black and white and the title are t
   on the sheet with the car's flank behind, lightning at 60.5 - white; 63.3 - 66.6 his face again, his eyes come down;
   66.6 - 78 BEFORE THE TOWER from behind him, the lobby ahead, the title "VIBE" (70.2 - 76.6), black from 75.4. The
   player then stands before the tower's door (`handover`).
+- (2026-12-25, the owner: "are you sure you used the same one as the other?") The first line, "My name is Vibe. John Vibe.", was
+  made with the right voice (Gideon) but sounded thinner than the recording it is joined to. Compared by the SPECTRUM, not by pitch
+  only: the recording's own parts differ 0.06 - 0.17 from each other, the old line 0.28, the new one 0.20 (best of eight takes).
 - **The voice-over** is the owner's own recording (58.4 s; `assets/story/intro_voice.ogg`, mono, -18 LUFS), laid BY TIME -
   there is no text of it in the repo, so no subtitles and no cut is tied to a word. It starts at 16.5 s (after the bus has
   passed the stone) and ends at 74.9. The cuts are put in its pauses (found with a silence detector; scene seconds

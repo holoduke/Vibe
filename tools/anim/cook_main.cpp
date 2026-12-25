@@ -127,9 +127,11 @@ static int kimodo_main(int argc, char** argv) {
         src.close_loop = false;
         // (the beach's clips go round and round: their seam closed. Not the ways down to the sand and up)
         if (src.name.starts_with("kimodo_beach_") && !src.name.ends_with("_down") && !src.name.ends_with("_up")) src.close_loop = true;
-        if (src.name.starts_with("kimodo_party_tech_") || src.name.starts_with("kimodo_live_") || src.name.starts_with("kimodo_seat_")) src.close_loop = true;
+        if (src.name.starts_with("kimodo_party_tech_") || src.name.starts_with("kimodo_live_") || src.name=="kimodo_bag_walk" || src.name.starts_with("kimodo_seat_")) src.close_loop = true;
         // (tennis: two fists on one handle are no crossed arms, and a blow that lasts three frames is no spike)
         if (src.name.starts_with("kimodo_tennis_")) { src.close_loop = src.plant_toes = true; src.separate_arms = src.despike = src.clean_skate = false; }
+        src.settle_feet = src.name.starts_with("kimodo_bag_");      // (the bag is in his left hand)
+        src.free_arm = src.settle_feet ? 1 : -1;
         sources.push_back(src);
     }
     if (sources.empty() || ec) { std::fprintf(stderr,"Expected kimodo_*.bvh files\n"); return 1; }

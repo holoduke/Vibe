@@ -1694,3 +1694,12 @@ On an HDR display the highlights now reach above paper white (`hdr_display_nits`
   wide (`RM_SH_EDGE`); the speckle of small dark patches on the range went with it.
 - **The skyline**: the outermost pixels of what is over 250 m away take some of the sky beside them (`compose.frag` "THE SKY WRAPS ROUND A
   FAR EDGE").
+
+## Weather that changes by itself (2026-12-25)
+
+`src/engine/weather_forecast.h` (plain arithmetic, tests `[weather]`) picks what comes next: fronts pass (fair, building, bad, clearing) through 18 types, and within a type showers, swells of cloud, gusts and fog banks come and go by the shared day clock, so players on one network see the same. `render/environment.cpp` turns it into light, wind and rain; `sound_env.cpp` lets the gusts be heard.
+
+- **Rainbow**: sun low enough and rain of the last minute; `compose.frag`, amount in `moon_misc.w` (above 0).
+- **Rain far off**: dark curtains under single clouds, `clouds.comp rain_shafts`; packed in `light_col.w`.
+- **Fog**: `haze_k` up to 40 (`ground_haze.glsl`), and the sky behind goes into the same air (`compose.frag`, `fog_veil`, `moon_misc.w` below 0).
+- Hooks: `VIBE_WX_STEADY`, `VIBE_TEST_WX_DAY`, `VIBE_TEST_RAINBOW`, `VIBE_TEST_FAR_RAIN`, `VIBE_LOG_WEATHER`.

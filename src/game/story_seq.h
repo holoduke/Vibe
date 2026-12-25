@@ -379,12 +379,14 @@ inline Seq parse(const std::string& text) {
             if (S.actors.empty()) { err("act before any actor"); continue; }
             Act X; X.t = a; X.what = w[2];
             size_t i = 3;
-            if (X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out" || X.what == "put_down") {
+            if (X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out" || X.what == "put_down" || X.what == "take") {
+                if (X.what == "take") { if (i >= w.size()) { err("act take: <clip> <place> [yaw <deg>] <s>"); continue; } X.word = w[i++]; }
                 if (!place(w, i, X.at)) { err("act " + X.what + ": needs a place"); continue; }
                 X.has_at = true;
                 if (i + 1 < w.size() && w[i] == "yaw" && num(w[i + 1], X.yaw)) X.has_yaw = true;
                 // (step_out <place> [yaw <deg>] [<s>]: its seconds - "scenewalk")
-                if (const size_t j = X.has_yaw ? i + 2 : i; (X.what == "step_out" || X.what == "put_down") && j < w.size() && num(w[j], X.a)) X.n = 1;
+                if (const size_t j = X.has_yaw ? i + 2 : i; (X.what == "step_out" || X.what == "put_down" || X.what == "take") && j < w.size() && num(w[j], X.a)) X.n = 1;
+                if (X.what == "take" && (X.n < 1 || X.a < 0.1f)) { err("act take: <clip> <place> [yaw <deg>] <s>"); continue; }
             } else if (X.what == "carry") {          // (carry duffel: the bag in his right hand - agent "duffel", carry_at below)
                 // (duffel4: [left|right] - the hand, right when not said; X.a 1 right, 0 left)
                 const bool hand_ok = i + 1 == w.size() || (i + 2 == w.size() && (w[i + 1] == "left" || w[i + 1] == "right"));
@@ -566,11 +568,11 @@ inline Stance stance_at(const Actor& A, float t) {
     Stance z;
     std::vector<const Act*> acts;
     for (const Act& X : A.acts)
-        if ((X.what == "seat" || X.what == "stand" || X.what == "walk" || X.what == "stand_up" || X.what == "step_out" || X.what == "turn") && X.t <= t) acts.push_back(&X);
+        if ((X.what == "seat" || X.what == "stand" || X.what == "walk" || X.what == "stand_up" || X.what == "step_out" || X.what == "turn" || X.what == "take") && X.t <= t) acts.push_back(&X);
     std::stable_sort(acts.begin(), acts.end(), [](const Act* x, const Act* y) { return x->t < y->t; });
     for (const Act* X : acts) {
         if (X->what == "seat") { z = Stance{}; z.mode = 1; z.at = X; }
-        else if (X->what == "stand") { z = Stance{}; z.mode = 2; z.at = X; }
+        else if (X->what == "stand" || X->what == "take") { z = Stance{}; z.mode = 2; z.at = X; }
         else if (X->what == "stand_up") {
             if (z.mode == 2) continue;                    // (already on his feet)
             const float u = (t - X->t) / stand_up_time(*X);
@@ -604,6 +606,15 @@ inline Stance stance_at(const Actor& A, float t) {
         }
     }
     return z;
+}
+
+// `act t take <clip> <place> [yaw <deg>] <s>` (2026-12-25, the owner: off the bus with the bag "is too robot like"): a whole
+// recorded motion - the clip `kimodo_<clip>` - from t for s seconds, that ENDS standing at the place, facing the yaw; from then
+// on he stands there. Where he is on the way is the clip's own travel (story.cpp).
+inline const Act* take_at(const Actor& A, float t) {
+    const Act* at = nullptr;
+    for (const Act& X : A.acts) if (X.what == "take" && X.t <= t && t < X.t + X.a && (!at || X.t >= at->t)) at = &X;
+    return at;
 }
 
 // ---- what he carries (2026-12-13, agent "duffel") -------------------------------------------------------------------
@@ -677,7 +688,7 @@ inline Press press_at(const Actor& A, float t) {
 inline float next_place_in(const Actor& A, float t) {
     float best = -1.0f;
     for (const Act& X : A.acts)
-        if ((X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out") && X.t > t + 1e-4f && (best < 0.0f || X.t - t < best)) best = X.t - t;
+        if ((X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out" || X.what == "take") && X.t > t + 1e-4f && (best < 0.0f || X.t - t < best)) best = X.t - t;
     return best;
 }
 inline bool presses(const Actor& A) { for (const Act& X : A.acts) if (X.what == "press") return true; return false; }

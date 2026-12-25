@@ -90,10 +90,10 @@ vec3 ground_haze_air(vec3 rd, vec3 sun_dir) {
 // visibility of 6 - 8 km, a hazy day; a clear day sees 20 km and more, which is why a glass tower
 // 1.5 km off reads as a solid building. So in clear weather it is half that, and less blue (an
 // aerosol haze dims all colours nearly alike): 0.00019 x (1, 1.12, 1.3). The weather thickens it
-// (scene.atmo_params.z, environment.cpp haze_k: overcast, rain, fog, snowfall - up to 8 x in fog).
+// (scene.atmo_params.z, environment.cpp haze_k: overcast, rain, fog, snowfall - up to 40 x in thick fog).
 const vec3 kGroundHazeClear = vec3(0.00019, 0.000213, 0.000247);
 vec3 ground_haze_ext(float t) {
-    return exp(-ground_haze_dist(t) * kGroundHazeClear * clamp(scene.atmo_params.z, 1.0, 8.0));
+    return exp(-ground_haze_dist(t) * kGroundHazeClear * clamp(scene.atmo_params.z, 1.0, 40.0));
 }
 
 // col seen through t metres of air along rd: toward the colour of the sky just over the horizon

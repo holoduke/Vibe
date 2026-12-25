@@ -457,6 +457,17 @@ void VulkanEngine::story_actors(float dt) {
         put(z, L.pos, L.yaw, L.speed);
         L.standing = z.mode == 2;
         L.rising = z.rising; L.rise_u = z.rise_u;
+        L.walked = z.mode == 2 && !z.step && !z.turn && z.legs.empty() ? z.walked : 0.0f;
+        L.take.clear();
+        if (const st::Act* T = L.kind == 4 && body_animator_ ? st::take_at(A, S.t) : nullptr) {
+            // (a recorded motion that ends at its place: back from there by what is left of the clip's own travel)
+            if (const anim::ClipId id = anim_set_.runtime->find_clip("kimodo_" + T->word); id >= 0) {
+                L.take = "kimodo_" + T->word; L.take_t = S.t - T->t;
+                const float dur = anim_set_.runtime->clip(id).duration;
+                const glm::vec3 d = body_animator_->action_root(id, dur).t - body_animator_->action_root(id, std::min(L.take_t, dur)).t;
+                L.pos -= glm::vec3(std::cos(L.yaw), 0.0f, std::sin(L.yaw)) * d.x + glm::vec3(-std::sin(L.yaw), 0.0f, std::cos(L.yaw)) * d.z;
+            }
+        }
         // ("duffel") what he carries, and where a put_down sets it
         if (L.kind == 4) {
             L.carry = st::carry_at(A, S.t);
@@ -992,6 +1003,24 @@ bool VulkanEngine::story_player_carry(int& phase, float& u, glm::vec3& base, flo
     }
     return false;
 }
+// ... his whole motion now, if a recording has it: a `take`, or - at his full pace with the bag in the left hand - the walk made
+// with it, its time by the metres walked, so the feet stay where they stand.
+int VulkanEngine::story_player_clip(float& time) const {
+    if (!story_active() || !body_animator_) return -1;
+    for (const StoryState::Live& L : story_->live) {
+        if (L.kind != 4) continue;
+        const auto& rt = *anim_set_.runtime;
+        if (!L.take.empty()) { time = L.take_t; return rt.find_clip(L.take); }
+        if (L.carry.phase != st::Carry::InHand || L.carry.hand != 0 || L.carry.sw >= 0.0f || !L.standing || L.walked <= 0.0f || L.speed < 1.25f) return -1;
+        const anim::ClipId id = rt.find_clip("kimodo_bag_walk");
+        if (id < 0) return -1;
+        const float dur = rt.clip(id).duration, far_ = std::abs(body_animator_->action_root(id, dur).t.z);
+        if (far_ < 1.0f) return -1;
+        time = std::fmod(L.walked / far_, 1.0f) * dur;
+        return id;
+    }
+    return -1;
+}
 // ... pressing a button ("press": `act t press <button>`, st::press_at) - the button's face point and normal (the tower's
 // anchor), the press's share u and its seconds; player_body.cpp hands it to the animator (engine/press_motion.h).
 bool VulkanEngine::story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const {
@@ -1098,8 +1127,12 @@ void VulkanEngine::story_bag_place(float yaw) {
     if (held) {
         // (duffel4: from the hand it is in - the right or the left; switching, from the one hand and then the other)
         auto palm_mid = [&](int k) {
-            const int hd = anim_set_.runtime->rig()[k == 0 ? anim::Role::LeftHand : anim::Role::RightHand];
-            return hd < 0 ? glm::vec3(0.0f) : cb::grip_of_wrist(glm::vec3(body_animator_->model()[size_t(hd)][3]), cb::side_hold(anim_set_, k), cb::palm_of(anim_set_, k));
+            // (2026-12-25: the hand that is DRAWN - his body's own hand is 8 cm from wrist to knuckle, the animator's 11.5, and the bag hung 3 cm under the fist.
+            //  Placed right after his pose was pushed - tps_after_pose -, so the scratch joints are his)
+            const auto& H = anim_set_.hand[k]; const int hd = anim_set_.runtime->rig()[k ? anim::Role::RightHand : anim::Role::LeftHand], kn = H.finger[1][0];
+            if (H.ok && hd >= 0 && kn >= 0 && size_t(std::max(hd, kn)) < std::min(body_Pb_.size(), body_R_.size()))
+                return cb::grip_of_hand(body_Pb_[size_t(hd)], body_R_[size_t(hd)] * H.a0, body_R_[size_t(hd)] * H.n0, glm::distance(body_Pb_[size_t(hd)], body_Pb_[size_t(kn)]));
+            return cb::grip_in_hand(*body_animator_, anim_set_, k);
         };
         glm::vec3 pm = palm_mid(hand);
         int sx_hand = hand;

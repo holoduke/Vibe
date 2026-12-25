@@ -446,7 +446,7 @@ TEST_CASE("fight: not hostile, nothing; seen, he asks for cover, runs there and 
     o = b.tick(sense(me, foe, true), 0.0f);
     CHECK(o.st == cb::State::TakeCover);
     CHECK(o.move);
-    CHECK(o.speed == cb::kRunV);
+    CHECK(o.speed == cb::kSprintV);
     CHECK_FALSE(o.may_fire);                                     // (no shots on the run)
     CHECK(glm::distance(o.go, c.pos) < 1e-3f);
     // there: down first, then up and firing, by turns

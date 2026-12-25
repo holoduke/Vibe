@@ -70,9 +70,9 @@ material g_brick         37 1.05 1.00 0.97 tile 1.6
 material g_asphalt       38 0.85 0.85 0.87 tile 3.0
 material g_checker       39 1.05 1.05 1.05 tile 2.4 own 0.05 0.05 0.05
 material g_clad          40 1.05 1.04 1.00 tile 2.0
-material g_paver         41 1.00 1.00 1.00 tile 1.8
+material g_paver         41 0.52 0.55 0.58 tile 1.8
 material g_subway        42 1.05 1.05 1.05 tile 1.2 own 0.10 0.10 0.10
-material g_kerb          -1 0.40 0.40 0.385
+material g_kerb          -1 0.29 0.29 0.28
 material g_conc          -1 0.40 0.40 0.385
 material g_brushed      -21 0.60 0.61 0.62
 material g_brushed_u    -22 0.60 0.61 0.62

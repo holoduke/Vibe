@@ -84,10 +84,32 @@ void place_ramp_gores(game::LevelMesh& m, float wl) {
         }
         if (P.size() >= 2) { plans.push_back(std::move(P)); plan_line.push_back(li); }
     }
+    // (the ramps with the roads they run into: ramp_taper.h)
+    std::vector<glm::vec2> road_pts[2]; std::vector<ramp_taper::Road> road_of;
+    for (int q = 0; q < 2; ++q) if (const int rl = highway::road_line(q ? "south" : "course"); rl >= 0) {
+        for (const glm::vec3& p : highway::line_points(rl)) road_pts[q].push_back(xz(p));
+        road_of.push_back({ &road_pts[q], highway::kPaved * highway::line_width(rl), highway::line_width(rl) });
+    }
+    ramp_taper::Ramp tapers[4];
+    for (int r = 0; r < 4; ++r) if (const int li = highway::ramp_line(r); li >= 0) {
+        std::vector<glm::vec2> P;
+        for (const glm::vec3& p : highway::line_points(li)) P.push_back(xz(p));
+        tapers[r] = ramp_taper::make(P, highway::kPaved * highway::line_width(li), road_of);
+    }
     // the surface on a line at (x, z): its own crown and fall; a ramp's sheet lies 5 cm over it (bridges' slab)
     auto surf = [&](int li, glm::vec2 q, float& h) {
         if (!highway::line_surface(li, q.x, q.y, h)) return false;
-        if (highway::line_is_ramp(li)) h += 0.05f;
+        if (highway::line_is_ramp(li)) {
+            float lift = 0.05f;
+            for (int r = 0; r < 4; ++r) if (highway::ramp_line(r) == li) {      // (where it becomes a lane of the highway: as its sheet lies - bridges' St::dy)
+                ramp_taper::Merge mg; float mu = 0.0f;
+                if (const float mw = tapers[r].merged(q, mg, mu); mw > 0.0f) {
+                    h += mw * (highway::cross_fall(highway::kPaved) - highway::cross_fall(std::max(mg.d - tapers[r].half, 0.0f)));
+                    lift = 0.05f * glm::clamp(mu / 8.0f, 0.2f, 1.0f) + 0.012f;      // (the chord across the crown between the two lanes)
+                }
+            }
+            h += lift;
+        }
         else h = highway::ground(world_ground_height_natural(q.x, q.y, wl, 9), q.x, q.y) + 0.01f;      // (the road in the ground: as drawn)
         return true;
     };
@@ -563,7 +585,7 @@ void VulkanEngine::place_bridges() {
         quad(m, c + ay - ax - az, c + ay - ax + az, c + ay + ax + az, c + ay + ax - az, ay, u0, glm::vec2(u2.x, u1.x));
         quad(m, c - ay - ax - az, c - ay - ax + az, c - ay + ax + az, c - ay + ax - az, -ay, u0, glm::vec2(u2.x, u1.x));
     };
-    struct St { glm::vec3 p; glm::vec3 t, r; float s; float w = 1.0f; float f[2] = { 1.0f, 1.0f }; };      // w: a deck's end taper (bridge_deck::end_taper);      // f: a slip lane's taper - the share of its half width paved on the -r / +r side (engine/ramp_taper.h)
+    struct St { glm::vec3 p; glm::vec3 t, r; float s; float w = 1.0f; float f[2] = { 1.0f, 1.0f }; float dy[3] = { 0.0f, 0.0f, 0.0f }; };      // w: a deck's end taper (bridge_deck::end_taper);      // f: a slip lane's taper - the share of its half width paved on the -r / +r side (engine/ramp_taper.h)
     // THE TAPERS (2026-12-12; engine/ramp_taper.h): where a ramp begins or ends as a lane on the course's or the south
     // highway's shoulder its sheet's outer edge runs out from the road's edge line over 50 m (it began square).
     // VIBE_NO_RAMP_TAPER=1: square ends, as before.
@@ -645,6 +667,14 @@ void VulkanEngine::place_bridges() {
             std::vector<glm::vec2> rp;
             for (const glm::vec3& p : highway::line_points(line)) rp.push_back(glm::vec2(p.x, p.z));
             const ramp_taper::Ramp tp = ramp_taper::make(rp, kPave, taper_roads);
+            // (a ramp that becomes a lane of the highway lies as the highway does: ramp_taper.h Merge)
+            for (St& S : st) {
+                ramp_taper::Merge mg; float mu = 0.0f;
+                const float mw = tp.merged(glm::vec2(S.p.x, S.p.z), mg, mu);
+                if (mw <= 0.0f) continue;
+                S.dy[0] = -mw * highway::cross_fall(mg.d);
+                for (int q = 0; q < 2; ++q) S.dy[1 + q] = mw * (cf - highway::cross_fall(std::abs(mg.d - kPave * ((q ? 1.0f : -1.0f) == mg.side ? 1.0f : -1.0f))));
+            }
             if (tp.end[0].on || tp.end[1].on)
                 for (St& S : st) for (int q = 0; q < 2; ++q) S.f[q] = tp.half_at(glm::vec2(S.p.x, S.p.z), q ? 1.0f : -1.0f) / kPave;
         }
@@ -693,8 +723,9 @@ void VulkanEngine::place_bridges() {
                 const float fa = A.f[hs], fb = B.f[hs];
                 auto ty = [&](float y, float f) { return y == 0.0f ? 0.0f : y + cf * (1.0f - f); };
                 // (... and a deck's end: each station its own section - ga, gb)
-                const glm::vec3 a0 = A.p + A.r * (ga.o0 * fa) + up * ty(ga.y0, fa), a1 = A.p + A.r * (ga.o1 * fa) + up * ty(ga.y1, fa);
-                const glm::vec3 b0 = B.p + B.r * (gb.o0 * fb) + up * ty(gb.y0, fb), b1 = B.p + B.r * (gb.o1 * fb) + up * ty(gb.y1, fb);
+                auto dy = [&](const St& S, float o) { return S.dy[o == 0.0f ? 0 : o < 0.0f ? 1 : 2]; };
+                const glm::vec3 a0 = A.p + A.r * (ga.o0 * fa) + up * (ty(ga.y0, fa) + dy(A, ga.o0)), a1 = A.p + A.r * (ga.o1 * fa) + up * (ty(ga.y1, fa) + dy(A, ga.o1));
+                const glm::vec3 b0 = B.p + B.r * (gb.o0 * fb) + up * (ty(gb.y0, fb) + dy(B, gb.o0)), b1 = B.p + B.r * (gb.o1 * fb) + up * (ty(gb.y1, fb) + dy(B, gb.o1));
                 const float w0 = (std::abs(g.o0) + std::abs(g.y0)) / g.tile, w1 = w0 + glm::distance(a0, a1) / g.tile;
                 quad(m, a0, b0, b1, a1, A.r * g.out.x + up * g.out.y, glm::vec2(w0, A.s / g.tile), glm::vec2(w1, B.s / g.tile));
             }
@@ -702,7 +733,9 @@ void VulkanEngine::place_bridges() {
             for (float sd : { -1.0f, 1.0f }) {
                 if (cut || (ramps_painted && highway::line_is_ramp(line))) break;
                 if (const float inner = inner_at(A); inner != 0.0f && sd == inner && (i % 3) != 0) continue;
-                const float o0 = sd * (lane ? kPave - 0.31f : 5.02f), o1 = sd * (lane ? kPave - 0.21f : 5.17f), y = -highway::cross_fall(5.1f) + 0.012f;
+                // (where the road in the ground has it: at 5.1 m, as it was, every bridge's edge lines stood 1.35 m beside the road's)
+                const float ln = ramp_taper::kRoadLine * wk;
+                const float o0 = sd * (lane ? kPave - 0.31f : ln - 0.075f), o1 = sd * (lane ? kPave - 0.21f : ln + 0.075f), y = -highway::cross_fall(lane ? 5.1f : ramp_taper::kRoadLine) + 0.012f;
                 quad(paint, A.p + A.r * o0 + up * y, B.p + B.r * o0 + up * y, B.p + B.r * o1 + up * y, A.p + A.r * o1 + up * y, up, glm::vec2(0.0f), glm::vec2(1.0f));
             }
             // Clip paint to the same three metres in twelve as the ground shader.
@@ -902,7 +935,7 @@ void VulkanEngine::place_bridges() {
     place_ramp_walls(kits.back().cast, world_.aabbs, rt_.water_level, kits.back().steel, paint, obox);
     ramp_wall::walk_boxes.end=world_.aabbs.size();
     place_ramp_gores(sheet_asphalt, rt_.water_level);
-    game::LevelMesh paver = start(41, glm::vec3(1.0f));      // (the tower's paving: its package's g_paver)
+    game::LevelMesh paver = start(41, glm::vec3(0.52f, 0.55f, 0.58f));      // (the tower's paving: rocket.cpp's g_paver. 2026-12-25: at 1.0 the scan's 0.39 of warm grey burnt out to white in the sun beside the asphalt; a weathered pavement is 0.2)
     game::LevelMesh throat = start(-1,glm::vec3(.035f,.038f,.04f));
     place_road_walks(concrete, paver, steel, throat, rt_.water_level, obox);
     std::vector<game::LevelMesh*> made{ &asphalt, &sheet_asphalt, &concrete, &paint, &steel, &lamp, &amber, &paver, &throat };

@@ -1241,7 +1241,37 @@ void main() {
             }
         }
     }
+    // FOG BEFORE THE SKY (2026-12-25): the haze on things (ground_haze.glsl) goes to the colour of the air, but the sky and its
+    // clouds stood clear behind them - trees faded to white against a dark deck. In fog the air stands before the sky
+    // too: a bank some way up, thin overhead in a morning mist, closed under a grey sky. moon_misc.w below 0
+    // (environment.cpp fog_veil): whole part 32 x how much, the rest 0.98 x how overcast.
+    if (lfx.moon_misc.w < 0.0 && !uw && pc.atmo.x > 0.5) {
+        float pk = -lfx.moon_misc.w, v = floor(pk) / 32.0, ov = fract(pk) / 0.98;
+        vec3  fd = view_ray(uvp);
+        float up = max(fd.y, 0.0);
+        v *= 1.0 - smoothstep(150.0, 900.0, (pc.atmo.z - 6360.0) * 1000.0);
+        float T = exp(-mix(0.10, 1.5, ov * ov) * v / (up + 0.05));
+        vec2  sh = normalize(pc.sun_dir.xz + vec2(1e-5, 0.0)), fh = normalize(fd.xz + vec2(1e-5, 0.0));
+        float faz = max(acos(clamp(dot(sh, fh), -1.0, 1.0)), 0.70);      // (not the glow round the sun: ground_haze_air)
+        vec3  fa = textureLod(u_atmo_sky, skyview_uv(clamp(up, 0.025, 0.30), faz), 0.0).rgb * atmo_sun_illum();
+        fa = mix(fa, vec3(dot(fa, vec3(0.2126, 0.7152, 0.0722))) * mix(vec3(1.0), vec3(0.92, 0.96, 1.04), ov), mix(0.25, 0.85, ov));      // (as ground_haze_colour)
+        hdr_sky = mix(fa * (1.0 - obj_w), hdr_sky, T);
+    }
     hdr = hdr_obj + hdr_sky;
+    // A RAINBOW (2026-12-25; weather_forecast.h rainbow, amount in moon_misc.w): 42 degrees round the point opposite the sun,
+    // red outside, the sky brighter within it; the second one at 51 with its colours turned about. In the air: it stands
+    // before far land and not before what is near.
+    if (lfx.moon_misc.w > 0.002 && !uw) {
+        float ang = degrees(acos(clamp(-dot(view_ray(uvp), normalize(lfx.sun_true.xyz)), -1.0, 1.0)));
+        if (ang < 56.0) {
+            float far_k = depth < 0.9999999 ? smoothstep(120.0, 1400.0, eye_dist(sample_uv, depth)) : 1.0;
+            vec3 b1 = exp(-pow((vec3(ang) - vec3(42.1, 41.35, 40.6)) / 0.62, vec3(2.0)));
+            vec3 b2 = exp(-pow((vec3(ang) - vec3(50.5, 51.8, 53.1)) / 1.05, vec3(2.0))) * 0.28;
+            float within = 0.10 * smoothstep(41.0, 38.5, ang) * smoothstep(8.0, 38.0, ang);
+            vec3 sunl = pc.sun_color.rgb * pc.sun_color.a;
+            hdr += sunl * (b1 + b2 + within) * (0.095 * lfx.moon_misc.w * far_k);
+        }
+    }
     // Rain on the lens: the drops' rims bend light away (darker), their tops catch a highlight.
     if (lens_spec + lens_rim > 0.0) {
         float hl = dot(hdr, vec3(0.2126, 0.7152, 0.0722));

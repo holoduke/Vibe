@@ -149,6 +149,22 @@ void World::Impl::crowd_flee(Agent& a) {
         if (cover) return cover(a.threat,head) ? 29.f : 0.f;
         return std::clamp(hearing(a.threat,head),0.f,29.f);
     };
+    // Two in three make for something to hide behind when there is one near;
+    // the others, and whoever is close to the gun or was barred, run.
+    a.hidden_from={0,0};
+    if (cover_spots && !retry && probes_left>4 && plan.initial>8.f && crowd::hash01(me,uint32_t(n_threats)*7u+3u)<.67f) {
+        hide_spots.clear();
+        cover_spots(a.pos,escape::kSpotReach,hide_spots);
+        const int k=escape::hiding_spot(plan,a.pos,hide_spots,[&](glm::vec3 from,glm::vec3 to) {
+            for (const auto& area:no_walk) if (area.crosses(p,escape::flat(to))) return false;
+            return (!ground_ok || ground_ok(to.x,to.z)) && (!nav || nav->raycast_walkable(from,to)) && (!solid || !solid(to,.25f));
+        },[&](const CoverPoint& c) { return c.vehicle>=0 || shelter(c.pos)>=20.f; });
+        if (k>=0) {
+            a.safe=hide_spots[size_t(k)].pos; a.free_run=true;
+            a.hidden_from=escape::flat(hide_spots[size_t(k)].normal);
+            return;
+        }
+    }
     if (a.role==Commuter && size_t(a.cm_stop)<bus_stops.size() && ground_h) {
         const auto& stop=bus_stops[a.cm_stop];
         const escape::Platform platform(stop.kerb,stop.fwd);
@@ -480,6 +496,7 @@ void World::Impl::crowd_threats() {
             const Mood m = crowd::react(a.fear, a.mood == Mood::Gather ? Mood::Calm : a.mood);
             // Another shot from behind the same wall renews the fear
             // without making the person abandon a good hiding place.
+            if (const auto to=escape::flat(t.pos-a.pos); a.mood==Mood::Hide && near[k].first>4.f && glm::dot(a.hidden_from,to)>.6f*glm::length(to)) continue;      // (still behind his car, his tree)
             if (a.mood==Mood::Hide && m==Mood::Flee && t.kind==ThreatKind::Shot &&
                 cover && probes_left>0 && near[k].first>4.f) {
                 ++probes; --probes_left;

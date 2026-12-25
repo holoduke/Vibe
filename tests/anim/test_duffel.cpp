@@ -9,6 +9,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -52,19 +53,35 @@ TEST_CASE("duffel: the hand stays on the handles walking and standing, the trunk
         const carry_bag::Hold h = carry_bag::side_hold(set, side);
         const float free_side = side == 1 ? 1.0f : -1.0f;
         CharacterAnimator a(set), bare(set);
-        float worst = 0.0f, lean_max = -90.0f, lean_sum = 0.0f, bare_sum = 0.0f; int n = 0;
+        float splay = 0.0f, bent = 0.0f, wrist = 0.0f, thumb = 0.0f, tilt = 0.0f, lean_max = -90.0f, lean_sum = 0.0f, bare_sum = 0.0f; int n = 0;
+        const Rig& rig = set.runtime->rig(); const auto& H = set.hand[side];
+        const int ua = rig[side ? Role::RightArm : Role::LeftArm], fa = rig[side ? Role::RightForeArm : Role::LeftForeArm], hd = rig[side ? Role::RightHand : Role::LeftHand];
+        REQUIRE((H.ok && ua >= 0 && fa >= 0 && hd >= 0 && H.thumb[2] >= 0 && H.finger[1][1] >= 0));
         for (int i = 0; i < 300; ++i) {
             CharacterAnimationInput in = walker(speed, dt), b = in;
             carry_bag::apply(in, h, h.grip, carry_bag::Motion{});
             a.update(in); bare.update(b);
             if (i < 60) continue;
-            worst = std::max(worst, glm::length(palm_mid(a, set, h) - h.grip));
+            // (2026-12-25, "his hands are not correct": the arm hangs from its shoulder, the hand goes on in its line, the thumb closes over the fingers)
+            const auto at = [&](int j) { return glm::vec3(a.model()[size_t(j)][3]); };
+            const auto apart = [](glm::vec3 x, glm::vec3 y) { return glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(x), glm::normalize(y)), -1.0f, 1.0f))); };
+            const glm::vec3 fore = at(hd) - at(fa), along = glm::mat3(a.model()[size_t(hd)]) * H.a0;
+            bent = std::max(bent, apart(at(fa) - at(ua), fore)); wrist = std::max(wrist, apart(fore, along)); tilt = std::max(tilt, apart(at(hd) - at(ua), glm::vec3(0.0f, -1.0f, 0.0f)));
+            const glm::vec3 across = glm::normalize(glm::mat3(a.model()[size_t(hd)]) * H.b0);
+            splay = std::max(splay, std::abs(glm::dot(at(H.finger[3][2]) - at(H.finger[3][0]), across)));
+            const glm::vec3 t2 = at(H.thumb[2]), end = t2 + 0.8f * (t2 - at(H.thumb[1]));
+            float near_ = 1.0f; for (int f = 0; f < 3; ++f) for (int j = 1; j < 3; ++j) near_ = std::min(near_, glm::length(end - at(H.finger[f][j])));
+            thumb = std::max(thumb, near_);
             const float l = free_side * lean_left(a, set);
             lean_max = std::max(lean_max, l); lean_sum += l; bare_sum += free_side * lean_left(bare, set); ++n;
         }
-        INFO((side == 1 ? "right" : "left") << " hand, speed " << speed << ": the palm at most " << worst * 100.0f << " cm from the handles; lean towards the free side up to "
+        INFO((side == 1 ? "right" : "left") << " hand, speed " << speed << ": elbow bent " << bent << ", wrist " << wrist << ", the arm " << tilt << " deg off the vertical, the thumb's end " << thumb * 100.0f << " cm from a finger; lean towards the free side up to "
              << lean_max << " deg, mean " << lean_sum / float(n) << " (without the bag " << bare_sum / float(n) << ")");
-        CHECK(worst < 0.03f);
+        CHECK(bent < 32.0f);
+        CHECK(wrist < 25.0f);
+        CHECK(tilt < 16.0f);
+        CHECK(splay < 0.007f);      // (the little finger, knuckle to last joint: 15 mm outward before)
+        CHECK(thumb < 0.042f)      /* (5.0 when it stood out) */;
         CHECK(lean_max < 6.0f);
         CHECK(lean_sum / float(n) > bare_sum / float(n) + 0.5f);      // (it does lean away from the weight)
     }
@@ -242,5 +259,70 @@ TEST_CASE("duffel: in the left hand it swings the same, mirrored, and never into
         anim::CharacterAnimationInput in;
         apply_switch(in, a, b, 0.5f);
         CHECK(in.hold_hands == 3);
+    }
+}
+
+TEST_CASE("duffel: off the bus and the walk with the bag are recordings whose feet stand and whose ends fit", "[duffel][anim][asset]") {
+    AnimationSet set; std::string why;
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/";
+    if (!set.load((dir + "soldier.qanim").c_str(), &why, (dir + "player_motion.qanim").c_str())) { WARN("soldier.qanim not loaded: skipped"); return; }
+    const auto& rt = *set.runtime; const Rig& rig = rt.rig();
+    const ClipId off = rt.find_clip("kimodo_bag_off"), walk = rt.find_clip("kimodo_bag_walk");
+    REQUIRE((off >= 0 && walk >= 0));
+    CharacterAnimator a(set);
+    const auto feet = [&](ClipId id, float t, glm::vec3* out, float* hips, glm::vec3* toes = nullptr) {
+        CharacterAnimationInput in = walker(0.0f, 1.0f / 60.0f); in.action_clip = id; in.action_time = t; in.action_in_place = true; in.teleported = true; a.update(in);
+        const glm::vec3 r = a.action_root(id, t).t;
+        out[0] = glm::vec3(a.model()[size_t(rig[Role::LeftFoot])][3]) + glm::vec3(r.x, 0.0f, r.z); out[1] = glm::vec3(a.model()[size_t(rig[Role::RightFoot])][3]) + glm::vec3(r.x, 0.0f, r.z);
+        if (toes) for (int s = 0; s < 2; ++s) toes[s] = glm::vec3(a.model()[size_t(rig[s ? Role::RightToe : Role::LeftToe])][3]) + glm::vec3(r.x, 0.0f, r.z);
+        if (hips) *hips = a.model()[size_t(rig[Role::Hips])][3].y;
+    };
+    float back = -90.0f;      // (the trunk over the feet: the take leant back 16 degrees on the way down)
+    for (float t = 0.0f; t < rt.clip(off).duration; t += 0.1f) {
+        glm::vec3 f[2]; feet(off, t, f, nullptr);
+        const glm::vec3 d = glm::vec3(a.model()[size_t(rig[Role::Neck])][3] - a.model()[size_t(rig[Role::Hips])][3]); back = std::max(back, glm::degrees(std::atan2(d.z, d.y)));
+    }
+    CHECK(back < 5.0f);
+    for (const ClipId id : { off, walk }) {      // his other arm hangs and swings: no hand on the hip, no elbow stuck out
+        float swing[2] = { 90.0f, -90.0f }, bend = 0.0f, aside = 0.0f;
+        for (float t = 0.0f; t < rt.clip(id).duration; t += 0.05f) {
+            glm::vec3 f[2]; feet(id, t, f, nullptr);
+            const auto at = [&](Role r) { return glm::vec3(a.model()[size_t(rig[r])][3]); };
+            const glm::vec3 up = at(Role::RightForeArm) - at(Role::RightArm), fore = at(Role::RightHand) - at(Role::RightForeArm);
+            const float sw = glm::degrees(std::atan2(-up.z, -up.y)); swing[0] = std::min(swing[0], sw); swing[1] = std::max(swing[1], sw);
+            bend = std::max(bend, glm::degrees(std::acos(glm::dot(glm::normalize(up), glm::normalize(fore))))); aside = std::max(aside, glm::degrees(std::atan2(std::abs(up.x), -up.y)));
+        }
+        INFO((id == off ? "off" : "walk") << ": the free arm swings " << swing[0] << " to " << swing[1] << ", elbow up to " << bend << ", out up to " << aside);
+        CHECK((bend > 12.0f && bend < 45.0f));
+        CHECK(aside < 20.0f);
+        if (id == walk) CHECK((swing[1] - swing[0] > 15.0f && swing[1] - swing[0] < 55.0f));
+    }
+    {   // from the bus's floor, 0.41 m up, to the pavement, 2.2 m on
+        glm::vec3 f0[2], f1[2]; float h0, h1; const float dur = rt.clip(off).duration;
+        feet(off, 0.0f, f0, &h0); feet(off, dur - 0.01f, f1, &h1);
+        const glm::vec3 far_ = a.action_root(off, dur).t;
+        INFO("goes " << -far_.z << " m, the feet from " << f0[0].y << " / " << f0[1].y << " to " << f1[0].y << " / " << f1[1].y << ", hips " << h0 << " to " << h1);
+        CHECK(std::abs(-far_.z - 2.2f) < 0.12f);
+        CHECK(std::abs(f0[0].y - f1[0].y - 0.41f) < 0.06f);
+        CHECK((f1[0].y > 0.04f && f1[0].y < 0.13f && f1[1].y > 0.04f && f1[1].y < 0.13f));       // (on the pavement, not in it)
+        CHECK(std::abs(f0[1].y - f1[1].y - 0.41f) < 0.06f);
+    }
+    for (const ClipId id : { off, walk }) {      // a foot that stands does not slide (its ankle or its toes, whichever it rolls about)
+        const float dt = 1.0f / 30.0f; std::vector<std::array<glm::vec3, 4>> all; float ground = 1e9f;
+        for (float t = 0.0f; t < rt.clip(id).duration - dt; t += dt) { std::array<glm::vec3, 4> f; feet(id, t, f.data(), nullptr, f.data() + 2); all.push_back(f); ground = std::min({ ground, f[2].y, f[3].y }); }
+        float slide = 0.0f, worst = 0.0f; int n = 0; std::vector<float> each;
+        constexpr size_t kSpan = 5;      // (over a sixth of a second: a millimetre's tremble is not a slide)
+        for (size_t i = kSpan; i < all.size(); ++i) for (int s = 0; s < 2; ++s) {
+            const auto over = [&](size_t k) { const float h = all[k][size_t(s) + 2].y - ground; return id == off && h > 0.3f ? h - 0.41f : h; };
+            const auto v = [&](size_t k) { return glm::length(all[i][k] - all[i - kSpan][k]) / (dt * float(kSpan)); };
+            const float u = std::min(v(size_t(s)), v(size_t(s) + 2));
+            if (std::abs(over(i)) < 0.03f && std::abs(over(i - kSpan)) < 0.03f && u < 0.35f) { slide += u; worst = std::max(worst, u); ++n; each.push_back(u); }
+        }
+        std::sort(each.begin(), each.end()); const float mid = each.empty() ? 1.0f : each[each.size() / 2];     // (the mean has the landing and the lifting in it)
+        INFO("median " << 100.0f * mid);
+        INFO((id == off ? "off the bus" : "walking") << ": standing feet slide " << 100.0f * slide / float(std::max(n, 1)) << " cm/s in the mean over " << n << " samples, most " << 100.0f * worst);
+        CHECK(n > 40);
+        CHECK(mid < 0.06f);
+        CHECK(slide / float(std::max(n, 1)) < 0.10f);
     }
 }

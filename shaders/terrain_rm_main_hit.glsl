@@ -139,6 +139,7 @@
     //  a strip of far field drawn in FRONT of the wood beyond it, over the trunks. Started
     //  where the low-resolution march got to, it has those steps left for the ground it is
     //  really going to. Its pixels are not the picture's: the place is taken from vNDC.)
+#ifndef VIBE_PATCHES_ONLY
     float t_start = 0.0;
     bool  lr_start = pc.emissive.x > 0.0 && (scene.rm_perf.flags & 32) != 0;
     if ((scene.rm_perf.flags & 1) != 0 && (pc.emissive.x < 0.0 || lr_start) && !water_only && !air) {
@@ -165,15 +166,21 @@
             }
         }
     }
+#endif /* ! VIBE_PATCHES_ONLY */
     g_bake_t0 = patch_mode ? pc.grass_params.y : (air && pc.grass_params.y < 0.0) ? -pc.grass_params.y : 0.0;       // (the baked ground texture: with the patches only - terrain_rm_bake.glsl)
     if (RMDBG(1073741824) && RMDBG(268435456) && RMDBG(134217728)) g_bake_t0 = 0.0;      // (road_probe.glsl with 134217728 as well: the ground worked out per pixel, not from its baked texture)
     if (g_bake_t0 >= 128.0) { g_bake_t0 -= 128.0; g_bake_fill = true; }      // (a fill under way: terrain_bake.cpp)
     g_bake_lmin = floor(g_bake_t0 / 8.0);                   // (its first level in use rides in the eights)
     g_bake_t0 -= 8.0 * g_bake_lmin;
     if (g_bake_t0 >= 4.0) { g_bake_t0 -= 4.0; g_bake_top = 6.0; }   // (4 more: no far levels, VIBE_NO_GROUND_VT=1)
+#ifdef VIBE_PATCHES_ONLY
+    // (terrain_hit_patches.frag, bound while the patches draw the ground: the march from the eye never runs then and is not in it)
+    float t = air || !patch_mode ? -1.0 : rm_patch_hit(ro, rd, t_stop);
+#else
     float t = water_only ? raymarchMesh(ro, rd, t_water_plane)
                          : (air ? -1.0 : patch_mode ? rm_patch_hit(ro, rd, t_stop)
                                 : (t_start > 1e8 ? -1.0 : raymarch(ro, rd, t_stop, t_start)));
+#endif
     // The near pass only covers the first 1500 m. A more distant object
     // (e.g. the cooling towers behind Bruna) still has terrain in front
     // of it to test, even when the camera is close to the ground.
@@ -253,18 +260,19 @@
     // the surface from underneath (Snell's window: cam_under, water_swell.x being the stream's
     // surface at the eye - water_fx.cpp water_surface_y).
     float wt_under_t = -1.0, wt_under_y = -1e9;
-    if (scene.stream_info.x > 1.5 && wr_stream_surface(ro.xz) > ro.y) {
-        float te = t > 0.0 ? t : 60.0;
-        vec3  Pe = ro + rd * te;
-        float Sc = wr_stream_surface(Pe.xz);
-        if (Pe.y > Sc) {
-            float ta = 0.0, tb = te;
-            for (int i = 0; i < 14; ++i) {
-                float tm = 0.5 * (ta + tb);
-                vec3  Pm = ro + rd * tm;
-                float Sm = wr_stream_surface(Pm.xz);
-                if (Pm.y > Sm) { tb = tm; Sc = Sm; } else ta = tm;
-            }
+    if (scene.stream_info.x > 1.5) {
+        // (one copy of the stream in the code: the eye, the ray's end, then 14 halvings)
+        float ta = 0.0, tb = t > 0.0 ? t : 60.0, tm = 0.0, Sc = 0.0;
+        bool  found = false;
+        RM_ONE_COPY for (int i = 0; i < 16; ++i) {
+            vec3  Pm = ro + rd * tm;
+            float Sm = wr_stream_surface(Pm.xz);
+            if (i == 0) { if (!(Sm > Pm.y)) break; tm = tb; continue; }
+            if (i == 1) { if (!(Pm.y > Sm)) break; Sc = Sm; found = true; }
+            else if (Pm.y > Sm) { tb = tm; Sc = Sm; } else ta = tm;
+            tm = 0.5 * (ta + tb);
+        }
+        if (found) {
             vec3  Pc = ro + rd * tb;
             if (abs(Pc.y - Sc) < 0.08) { wt_under_t = tb; wt_under_y = Sc; t_water = tb; }
         }
@@ -368,24 +376,31 @@
     if (wt_under_y > -1e8) { t_water = wt_under_t; wt_stream_y = wt_under_y; }      // (the eye under the stream's surface: found above, before the sky's pixels were let go)
     else if (t_wend > 0.0 && scene.stream_info.x > 1.5) {
         vec3 Pb = ro + rd * t_wend;
-        float Sb = obj_stream ? obj_stream_y : wr_stream_surface(Pb.xz);
+        // (one copy of the stream in the code: the ray's end, the point the walk back starts from, then the halvings)
+        float Sb = obj_stream_y, ta = 0.0, tb = t_wend, ta0 = 0.0, Sc = 0.0, tm = t_wend;
+        bool  over_water = false;
+        RM_ONE_COPY for (int i = obj_stream ? -1 : 0; i < 20; ++i) {
+            vec3  Pm = ro + rd * tm;
+            float Sm = i < 0 ? obj_stream_y : wr_stream_surface(Pm.xz);
+            if (i <= 0) {
+                Sb = Sc = Sm;
+                if (!(Sb > Pb.y + 0.002)) break;
+                ta = ta0 = tm = max(0.0, t_wend - (Sb - Pb.y + 2.0) / max(-rd.y, 0.04));
+                i = 0;
+                continue;
+            }
+            if (i == 1) { if (!(Pm.y > Sm)) break; over_water = true; }
+            else if (Pm.y > Sm) ta = tm; else { tb = tm; Sc = Sm; }
+            // (2026-12-24: down to 3 mm, not a fixed 10 halvings. A flat ray's interval is 50 m and more: ten left 5 cm
+            //  along it, which on a river fall's sheer face is over the 8 cm asked for below - every other band of
+            //  the face was thrown away, rings like the grain of wood over the whole fall)
+            if (i >= 11 && tb - ta <= 0.003) break;
+            tm = 0.5 * (ta + tb);
+        }
         // (the eye need not be above THIS point's surface - looking up at a fall from its foot,
         //  the face stands above the eye; the walk back below starts above the water, or no water)
         if (Sb > Pb.y + 0.002) {
-            float ta = max(0.0, t_wend - (Sb - Pb.y + 2.0) / max(-rd.y, 0.04)), tb = t_wend;
-            float ta0 = ta;
-            vec3  Pa = ro + rd * ta;
-            if (Pa.y > wr_stream_surface(Pa.xz)) {
-                float Sc = Sb;
-                // (2026-12-24: down to 3 mm, not a fixed 10 halvings. A flat ray's interval is 50 m and more: ten left 5 cm
-                //  along it, which on a river fall's sheer face is over the 8 cm asked for below - every other band of
-                //  the face was thrown away, rings like the grain of wood over the whole fall)
-                for (int i = 0; i < 18 && (i < 10 || tb - ta > 0.003); ++i) {
-                    float tm = 0.5 * (ta + tb);
-                    vec3  Pm = ro + rd * tm;
-                    float Sm = wr_stream_surface(Pm.xz);
-                    if (Pm.y > Sm) ta = tm; else { tb = tm; Sc = Sm; }
-                }
+            if (over_water) {
                 // (a crossing at the edge of the stream's water - where its surface stops - is no
                 //  surface: the ray came in from the side under a bank. No water drawn there.)
                 vec3  Pc = ro + rd * tb;
@@ -578,6 +593,7 @@
     // 4 the surface stands over the ground but the walk back started under the water, 5 the
     // crossing was found at the water's edge (|y - surface| >= 8 cm). w = the holding segment.
     float wt_dbg_r = 0.0, wt_dbg_s = 0.0;
+#ifndef VIBE_PATCHES_ONLY      /* (VIBE_DEBUG_STREAM_EDGE binds the other build: terrain_water_pass.cpp) */
     if (SW_ON(2048) && t_water <= 0.0 && t > 0.0 && scene.stream_info.x > 1.5) {
         vec3 Pd = ro + rd * t;
         WcAt Ad = wc_stream_at(Pd.xz);
@@ -596,6 +612,7 @@
             }
         }
     }
+#endif
     vec4 hit = t_water > 0.0
         ? water_hit_record(t_water, water_y, wt_stream_y, wt_sw_k, wt_fft_k, wt_shore_d)
         : vec4(t, 3.0 + 0.5 * g_patch_steep, wt_dbg_r, wt_dbg_s);
