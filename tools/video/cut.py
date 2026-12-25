@@ -42,7 +42,7 @@ CUT = [
  ('carHighway', 2.9, 2, 'engines/apex8_05950_on -9', 'tyre_roll -11'),
  ('carHighway', 5.6, 2.5, 'engines/apex8_04950_on -10', 'tyre_roll -13'),
  ('carHighway', 8.5, 2, 'engines/apex8_05950_on -12', 'tyre_roll -15'),
- ('carDusk', 1.0, 2.0, 'engines/apex8_04950_on -11', 'tyre_roll -13'),
+ ('carDusk', .6, 2, 'engines/apex8_04950_on -11', 'tyre_roll -13'),
  ('junction', 1.0, 3, '@city_air -8'),
  ('dirtRace', .6, 2.5, 'engines/jeep_03886_on -9', 'tyre_roll -11'),
  ('dirtJump', .4, 2.5, 'engines/jeep_03886_on -9'),
