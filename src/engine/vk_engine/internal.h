@@ -33,6 +33,8 @@
 #define vkDestroyPipeline(...)        ::vibe::hot::destroy_pipeline(__VA_ARGS__)
 #define vkCreateComputePipelines(...) ::vibe::hot::create_compute_pipelines(__VA_ARGS__)
 
+struct ImFont;      // Dear ImGui (HUD fonts)
+
 namespace vibe {
 
 // A level paved pad (a .col file's `pad` line, place-local) as solid boxes in `out`: from `deep` under
@@ -217,7 +219,7 @@ void light_vis_destroy(VkDevice dev, VmaAllocator al);
 // The notice while background pipelines compile (loader_screen.cpp; from vkpipe::compile_status):
 // what is happening, n of m, which one, the estimated time left; fades out when done. Call
 // between ImGui::NewFrame and ImGui::Render.
-void draw_compile_notice();
+void draw_compile_notice(::ImFont* font);
 void pipeline_cache_checkpoint();       // (pipelines_setup.cpp) the driver's compiled pipelines to disk now, when there are new ones
 
 // ---- KHR ray tracing entry points ----

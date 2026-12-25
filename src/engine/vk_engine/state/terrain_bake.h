@@ -19,7 +19,9 @@ struct VulkanEngine::TerrainBakeState {
     // Levels 0..6 are the near ground (7.5 mm .. 48 cm a texel); 7..9 the far ground (0.96 .. 3.84 m,
     // read out to 512 x t0 = 1.6 km). VIBE_NO_GROUND_VT=1 leaves the far three out (`levels` = 7: the
     // terrain pass then works the material out per pixel beyond 64 x t0, as before).
-    static constexpr int   kLevels = 10;
+    // 10 and 11 (2026-12-25): 7.68 and 15.36 m a texel, windows of 16 and 31 km: the ground beyond 3.5 km, which was worked
+    // out per pixel with the whole material - a third of the picture from the air -, from the cache too (12 MB a level).
+    static constexpr int   kLevels = 12;
     static constexpr int   kNearLevels = 7;
     static constexpr int   kSize   = 2048;
     static constexpr float kTexel0 = 0.0075f;
@@ -80,7 +82,7 @@ struct VulkanEngine::TerrainBakeState {
     // now, and as its pictures were made. A level whose count changed is drawn again IN PLACE, a sixteenth a frame, and
     // stays in use meanwhile (it was: every level thrown away - the ground worked out per pixel - and all ten made again).
     std::array<int16_t, 3> okey_now[kLevels]{}, okey_baked[kLevels]{};
-    int      okey_redo[kLevels] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };      // tiles redrawn, of 64 (-1: none under way)
+    std::array<int, kLevels> okey_redo = [] { std::array<int, kLevels> a{}; a.fill(-1); return a; }();      // tiles redrawn, of 64 (-1: none under way)
     uint32_t okey_redraws = 0;  // levels redrawn so (for the log)
 };
 

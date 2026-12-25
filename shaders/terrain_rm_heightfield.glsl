@@ -500,16 +500,6 @@ float terrainH_lod_pw(vec2 p, float ray_t, float tpl) {
 }
 // Several taps of the height in ONE loop, so the (very large) height function is in the compiled
 // shader once instead of once per tap - a driver compiles every call site as a copy of it.
-// (x, y, z, w) = h(p - (e,0)), h(p + (e,0)), h(p - (0,e)), h(p + (0,e)).
-vec4 rm_h4_cross(vec2 p, float e, float ray_t, float tpl) {
-    vec4 r = vec4(0.0);
-    RM_ONE_COPY for (int i = 0; i < 4; ++i) {
-        vec2 o = i < 2 ? vec2(e, 0.0) : vec2(0.0, e);
-        float h = terrainH_lod_pw((i & 1) == 0 ? p - o : p + o, ray_t, tpl);
-        if (i == 0) r.x = h; else if (i == 1) r.y = h; else if (i == 2) r.z = h; else r.w = h;
-    }
-    return r;
-}
 // (x, y, z) = terrainM_lod at p, p + (e,0), p + (0,e).
 vec3 rm_m3_corner(vec2 p, float e, float ray_t) {
     vec3 r = vec3(0.0);

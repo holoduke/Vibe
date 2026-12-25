@@ -670,10 +670,12 @@ private:
     void water_history_fill(SceneUBO& data);
     void terrain_water_pass_prepare();                   // (per frame, before recording: the hit picture's size)
     bool terrain_detail_ready();                       // full procedural ground, hit and water for this frame
+    bool terrain_split_ready() const;                    // (... be it with the stand-in water: the native terrain may be drawn in passes)
+    VkPipeline terrain_ground_read() const;              // (the build that only reads the baked ground; null: not this frame)
     bool terrain_water_pass_ready(bool lr);              // (hit and water pass built: the ground builds may be drawn)
     void render_terrain_hit(VkCommandBuffer cmd, bool lr);   // (a pass of its own, before the terrain's draw)
     void draw_terrain_water_pass(VkCommandBuffer cmd, bool lr);   // (inside the terrain's pass, after the ground)
-    void terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid = false);  // (world_render.cpp: the terrain passes' push constants)
+    void terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid = false, int whose = 0);  // (world_render.cpp: the terrain passes' push constants)
 
     // Rasterised water plane (mesh-terrain mode). A real plane mesh at
     // the water level drawn in the main pass with the verbatim ocean
@@ -3688,7 +3690,7 @@ private:
     bool veg_split_cards_ = false;
     bool veg_flat_cards_ready() const;
     VkPipeline veg_mesh_depth_pipeline_ = VK_NULL_HANDLE, veg_mesh_gbuf_pipeline_ = VK_NULL_HANDLE;
-    VkShaderModule veg_mesh_depth_module_ = VK_NULL_HANDLE, veg_mesh_gbuf_module_ = VK_NULL_HANDLE;
+    VkShaderModule veg_mesh_depth_module_ = VK_NULL_HANDLE, veg_mesh_gbuf_module_ = VK_NULL_HANDLE, veg_gbuf_module_ = VK_NULL_HANDLE;
     VkShaderModule veg_vert_module_ = VK_NULL_HANDLE, veg_cull_module_ = VK_NULL_HANDLE;
     struct VegBlas { VkAccelerationStructureKHR as = VK_NULL_HANDLE; VkBuffer buf = VK_NULL_HANDLE;
                      VmaAllocation alloc = nullptr; VkDeviceAddress addr = 0; };

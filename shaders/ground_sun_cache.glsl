@@ -17,6 +17,7 @@
 #ifndef VIBE_GROUND_SUN_CACHE_GLSL
 #define VIBE_GROUND_SUN_CACHE_GLSL
 
+const int kGscTop = 9;          // the last level it is kept for (the ground's pictures go on to 11; ground_sun.h kLevels)
 const int kGscL0 = 4;           // (vk_engine/state/ground_sun.h kL0 - keep them the same)
 
 #ifdef VIBE_SUN_CACHE
@@ -45,7 +46,7 @@ bool g_rm_sun_cache_ok = false;
 float gsc_read(vec3 pos, float t) {
     if (!g_rm_sun_cache_ok || g_bake_t0 <= 0.0) return -1.0;
     float lf = log2(max(t / g_bake_t0, 1.0));
-    float l  = clamp(floor(lf + 0.5), float(kGscL0), float(kBakeLevels - 1));
+    float l  = clamp(floor(lf + 0.5), float(kGscL0), float(kGscTop));
     float span = float(kBakeSize) * kBakeTexel0 * exp2(l);
     // (inside the level's window: it is +- half a picture round the camera, snapped by 16 texels)
     if (max(abs(pos.x - scene.camera_pos.x), abs(pos.z - scene.camera_pos.z)) > 0.47 * span) return -1.0;

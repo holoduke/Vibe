@@ -508,7 +508,7 @@ void VulkanEngine::prepare_vegetation_draw_pipelines() {
     if (startup_shaders_.forward)
         vkpipe::build_graphics_pipeline_startup(device_, cfg, &veg_color_pipeline_);
     if (frag_gbuf_module_) {
-        auto g = cfg; g.frag = frag_gbuf_module_;
+        auto g = cfg; g.frag = veg_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_gbuf.frag.spv");      // (cube.frag without what is never a plant)
         // The depth pre-pass has already laid down exactly these surfaces (same
         // vertex shader, `invariant gl_Position`): draw only the pixels that
         // ARE them. Before, every cut-out leaf pixel and every pixel of a
@@ -1505,7 +1505,7 @@ void VulkanEngine::destroy_vegetation() {
     destroy_veg_hiz();
     destroy_veg_hiz_pipeline();
     if (veg_fade_buf_) { vmaDestroyBuffer(allocator_, veg_fade_buf_, veg_fade_alloc_); veg_fade_buf_ = VK_NULL_HANDLE; }
-    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_card_gbuf_module_, &veg_mesh_depth_module_, &veg_mesh_gbuf_module_, &veg_imp_depth_frag_module_,
+    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_card_gbuf_module_, &veg_gbuf_module_, &veg_mesh_depth_module_, &veg_mesh_gbuf_module_, &veg_imp_depth_frag_module_,
                                &veg_flat_depth_module_, &veg_flat_gbuf_module_ })
         if (*m) { vkDestroyShaderModule(device_, *m, nullptr); *m = VK_NULL_HANDLE; }
     if (veg_pool_) vkDestroyDescriptorPool(device_, veg_pool_, nullptr);

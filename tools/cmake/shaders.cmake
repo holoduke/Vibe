@@ -166,6 +166,7 @@ vibe_shader(terrain_patch.mesh terrain_patch.vert STAGE mesh DEFS -DVIBE_PATCH_M
 vibe_shader(veg_card_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_VEG_CARD=1 NOTE "Baked tree impostors")
 vibe_shader(veg_flat_depth.frag veg_imp_depth.frag STAGE frag DEFS -DVIBE_VEG_FLAT_CARD=1 NOTE "Baked tree coverage at raster depth")
 vibe_shader(veg_flat_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_VEG_CARD=1 -DVIBE_VEG_FLAT_CARD=1 NOTE "Early depth for distant trees")
+vibe_shader(veg_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_VEG_ONLY=1 NOTE "plants of any kind")
 vibe_shader(veg_mesh_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_VEG_MESH=1 NOTE "Early depth for vegetation meshes")
 vibe_shader(veg_mesh_depth.frag veg_depth.frag STAGE frag DEFS -DVIBE_VEG_MESH=1 NOTE "Matching vegetation raster depth")
 # G-buffer-only cube.frag: all forward lighting (RT shadows, path-traced GI, AO, fog) compiled out. For
@@ -214,6 +215,8 @@ vibe_shader(sky_fill.frag compose.frag STAGE frag DEFS -DSKY_FILL=1 NOTE "compos
 #   water    the mesh terrain's water; water pass / hit: the passes of vk_engine/water/terrain_water_pass.cpp
 vibe_shader(terrain_reduced.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_GROUND=1 -DVIBE_REDUCED=1 NOTE "reduced shading without grid reads")
 vibe_shader(terrain_raymarch_summer.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_SUMMER=1 -DVIBE_GROUND=1 NOTE "no winter code")
+vibe_shader(terrain_ground_read.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_SUMMER=1 -DVIBE_GROUND=1 -DVIBE_GROUND_READ=1 NOTE "the ground read from its baked picture")
+vibe_shader(terrain_water_lite.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_LITE=1 -DVIBE_LITE_MASK=65023 -DVIBE_LITE_WATER=1 NOTE "flat water until the water pass is compiled")
 vibe_shader(terrain_raymarch_lite.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_LITE=1 -DVIBE_LITE_MASK=65023 NOTE "first-start variant")
 vibe_shader(terrain_bake.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_BAKE=1 NOTE "baked ground texture variant")
 vibe_shader(ground_sun_cache.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_BAKE=1 -DVIBE_SUN_CACHE=1 NOTE "the ground's cached sun visibility")

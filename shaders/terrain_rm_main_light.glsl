@@ -322,6 +322,7 @@
 
 #endif /* RM_PART == 4 */
 #if RM_PART == 2
+#ifndef VIBE_GROUND_READ
     g_sw_mat_h = clamp(gnd_det_h, 0.0, 1.0);       // (the puddles' hollows where the displacement has no height: terrain_rm_main_gi.glsl)
     // Beyond the close blend the cone replaces the entire base colour.
     // Even the lowest possible barren weight is one above 142 + 35 * .55 m.
@@ -1130,6 +1131,7 @@
 #endif
 
     trk_rock = max(max(gnd_rockw, rm_cliff), peb_cover);
+#endif /* ! VIBE_GROUND_READ */
     }   // (!rm_baked: opened in terrain_rm_main_ground.glsl)
 #if !defined(VIBE_BAKE)
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_MARCH_ONLY)
