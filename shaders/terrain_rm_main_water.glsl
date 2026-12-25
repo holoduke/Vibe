@@ -1756,9 +1756,10 @@
                     //  object with no colour of its own, and every hillside was mirrored as a slab of pale stone. What is
                     //  grey and lies on the ground is land: turf where it is flat, dark rock where it is steep.)
                     if (wt_in_stream && wt_st.big && max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b)) < 0.10) {
-                        float lg = terrain_bed_lod(hit_pos.xz, 200.0, true);
+                        vec3  lg3 = rm_bed3_corner(hit_pos.xz, 3.0, 200.0, true);
+                        float lg = lg3.x;
                         if (abs(hit_pos.y - lg) < 2.5) {
-                            float lsl = length(vec2(terrain_bed_lod(hit_pos.xz + vec2(3.0, 0.0), 200.0, true), terrain_bed_lod(hit_pos.xz + vec2(0.0, 3.0), 200.0, true)) - lg) / 3.0;
+                            float lsl = length(lg3.yz - lg) / 3.0;
                             float ln = noise2(hit_pos.xz * 0.23);
                             albedo = mix(mix(vec3(0.042, 0.058, 0.022), vec3(0.085, 0.082, 0.040), ln), vec3(0.10, 0.095, 0.085) * (0.6 + 0.7 * ln), smoothstep(0.7, 1.2, lsl));
                         } else albedo *= materials[r_mi].tex.x >= 0.0 ? 0.24 : 0.55;      // (a crag, a boulder: its colour is in its picture, white here - real rock gives back an eighth)
@@ -2361,6 +2362,7 @@
 #endif
                 vec3 u_nor = vec3(0.0, 1.0, 0.0);
                 bool u_nor_set = false;
+                vec3 u_bake_n = vec3(0.0);      // (the baked normal while 30 % of the formula's is still to come)
                 vec3 u_mat;
                 bool u_baked = false;
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
@@ -2389,13 +2391,16 @@
                             float hz0 = nf_height_lin(u_pos.xz - vec2(0.0, 1.5)), hz1 = nf_height_lin(u_pos.xz + vec2(0.0, 1.5));
                             if (min(min(hx0, hx1), min(hz0, hz1)) > -1e8) fn30 = normalize(vec3(hx0 - hx1, 3.0, hz0 - hz1));
                         }
-                        if (fn30.y == 0.0) fn30 = calcNormal(u_pos, t_water);
-                        u_nor = normalize(mix(fn30, bn, 0.7));
-                        u_nor_set = true;
+                        // (none of the two: the formula's, asked for below - the one place in the code that does)
+                        u_bake_n = bn;
+                        if (fn30.y != 0.0) { u_nor = normalize(mix(fn30, bn, 0.7)); u_nor_set = true; }
                     }
                 }
 #endif
-                if (!u_nor_set) u_nor = water_only ? meshNormal(u_pos.xz) : calcNormal(u_pos, t_water);
+                if (!u_nor_set) {
+                    u_nor = water_only ? meshNormal(u_pos.xz) : calcNormal(u_pos, t_water);
+                    if (u_bake_n.y > 0.0) u_nor = normalize(mix(u_nor, u_bake_n, 0.7));
+                }
 #ifndef VIBE_WATER
                 // Keep the baked and geometric normals even under a fully opaque bed.
                 // Only the base colour (including its grass tint) disappears at bk == 1.

@@ -130,9 +130,9 @@ float sw_terrain_band(vec3 p, SwBank bank, out float line, out float swash_edge,
                 // the foam line rides the sheet's edge, and a little foam is left at the mark.
                 float Ws = su_wind();
                 float tl = distance(p, scene.camera_pos.xyz);
-                float b0 = terrain_bed_lod(p.xz, tl, true);
-                vec2 g = 0.5 * (vec2(terrain_bed_lod(p.xz + vec2(2.0, 0.0), tl, true),
-                                     terrain_bed_lod(p.xz + vec2(0.0, 2.0), tl, true)) - b0);
+                vec3  bed3 = rm_bed3_corner(p.xz, 2.0, tl, true);
+                float b0 = bed3.x;
+                vec2  g = 0.5 * (bed3.yz - b0);
                 SuAt  S  = su_at(b0 - wl, length(g), scene.water_params.w, su_place(p.xz), Ws);
                 sk *= wt_surf_k(p.xz);      // (no surf, so no swash, on the river mouth's banks)
                 // Sand retains water in pockets between waves. Keep the actual sheet edge

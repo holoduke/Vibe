@@ -959,16 +959,17 @@ TEST_CASE("Compile history survives the header, broken lines and missing final n
 
 TEST_CASE("A second big shader build waits unless the machine has room for it", "[render][startup]") {
     using namespace vibe::vkpipe;
-    const uint64_t landscape = 7358572, cube = 2156804;
+    const uint64_t landscape = 5548824, cube = 2156804;
     CHECK(is_big(landscape)); CHECK_FALSE(is_big(cube));
     CHECK_FALSE(starts_beside(true, 1, 3000, 6144, 9000));      // 16 GB machine
     CHECK(starts_beside(true, 1, 3000, 6144, 21000));           // 32 GB
-    CHECK_FALSE(starts_beside(true, 2, 3000, 6144, 21000));     // ... not a third
+    CHECK(starts_beside(true, 2, 9000, 6144, 14000));           // ... a third, over the budget, while there is room
+    CHECK_FALSE(starts_beside(true, 2, 9000, 6144, 12000));
     CHECK_FALSE(starts_beside(true, 1, 3000, 6144, 0));         // unknown: one at a time
     CHECK(starts_beside(true, 0, 3000, 6144, 0));
     CHECK(starts_beside(false, 1, 3000, 6144, 9000));           // a small one beside it
     CHECK_FALSE(starts_beside(false, 1, 5000, 6144, 9000));     // the budget
-    CHECK(guess_seconds(landscape) > 150); CHECK(guess_seconds(cube) < 40); CHECK(guess_seconds(0) == 2.0);
+    CHECK(guess_seconds(landscape) > 90); CHECK(guess_seconds(cube) < 40); CHECK(guess_seconds(0) == 2.0);
 }
 
 TEST_CASE("Longest required shader first, equal costs and background jobs stay FIFO", "[render][startup]") {

@@ -814,7 +814,8 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
 
 bool VulkanEngine::terrain_detail_ready() {
     static const bool force_lite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
-    return rt_.terrain_raymarch_enabled && !tr_use_lowres() && terrain_raymarch_pipeline_ &&
+    return rt_.terrain_raymarch_enabled && !tr_use_lowres() &&
+           (terrain_raymarch_pipeline_ || (terrain_raymarch_summer_pipeline_ && env_->snow * 255.0f < 1.0f)) &&
            !force_lite && !simple_shading_ && terrain_water_pass_ready(false);
 }
 

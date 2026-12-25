@@ -519,6 +519,15 @@ vec3 rm_m3_corner(vec2 p, float e, float ray_t) {
     }
     return r;
 }
+// The same of the water's bed (terrain_bed_lod).
+vec3 rm_bed3_corner(vec2 p, float e, float ray_t, bool surf) {
+    vec3 r = vec3(0.0);
+    RM_ONE_COPY for (int i = 0; i < 3; ++i) {
+        float h = terrain_bed_lod(i == 0 ? p : p + (i == 1 ? vec2(e, 0.0) : vec2(0.0, e)), ray_t, surf);
+        if (i == 0) r.x = h; else if (i == 1) r.y = h; else r.z = h;
+    }
+    return r;
+}
 // The slope of the landscape under the relief at the pixel being shaded, left by calcNormal:
 // (-dh/dx, -dh/dz), its height, and whether it is valid for this pixel.
 vec2  g_nb = vec2(0.0);
@@ -1072,20 +1081,43 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
     // From the ground a level ray runs a long way close over the land: more steps, and strides
     // that lengthen with distance (the bisection below catches what a stride steps into).
     int n_steps = (whole && ro.y <= maxH) || range ? 300 : 160;
-    for (int i = 0; i < n_steps; ++i) {
-        // The end of the range (the water plane, an object, the far limit): look AT it before
-        // giving up. A stride may pass the ground and the end in one go - low land just above
-        // the water, seen from steeply above, was stepped over and the water showed through it
-        // as a round hole under the camera that grew and shrank with the camera's height.
-        bool last = false;
-        if (t > t_end) {
-            if (t_prev >= t_end) return -1.0;
-            t = t_end; last = true;
+    // ONE copy of the height in the code (2026-12-25: there were four, and the driver compiles each): a loop that asks for the
+    // height at the next point, and what it does with it goes by `mode`. The same points in the same order as before.
+    const int kWalk = 0, kCross = 1, kDown = 2, kOut = 3;
+    int   mode = kWalk, i = 0, k = 0, side = 0;
+    float ta = 0.0, tb = 0.0, ha = 0.0, hb = 0.0, tq = t;
+    bool  last = false;
+    RM_ONE_COPY for (int guard = 0; guard < 312; ++guard) {
+        if (mode == kWalk) {
+            // The end of the range (the water plane, an object, the far limit): look AT it before
+            // giving up. A stride may pass the ground and the end in one go - low land just above
+            // the water, seen from steeply above, was stepped over and the water showed through it
+            // as a round hole under the camera that grew and shrank with the camera's height.
+            last = false;
+            if (t > t_end) {
+                if (t_prev >= t_end) return -1.0;
+                t = t_end; last = true;
+            }
+            tq = t;
         }
-        vec3 p = ro + rd * t;
-        if (rd.y > 0.0 && p.y > maxH) return -1.0;
-        float h = p.y - terrainM_lod(p.xz, t);
-        if (last && h >= 0.0) return -1.0;   // as much detail as a pixel resolves there: with all of it, the part finer than a pixel showed as ruled lines
+        vec3 p = ro + rd * tq;
+        if (mode == kWalk && rd.y > 0.0 && p.y > maxH) return -1.0;
+        float h = p.y - terrainM_lod(p.xz, tq);      // as much detail as a pixel resolves there: with all of it, the part finer than a pixel showed as ruled lines
+        if (mode == kCross) {
+            if (h > 0.0) { ta = tq; ha = h; if (side > 0) hb *= 0.5; side = k < 2 ? 0 : 1; }
+            else         { tb = tq; hb = h; if (side < 0) ha *= 0.5; side = k < 2 ? 0 : -1; }
+            if (++k == 6) return (ta * hb - tb * ha) / min(hb - ha, -1e-6);
+            tq = k < 2 ? 0.5 * (ta + tb) : (ta * hb - tb * ha) / min(hb - ha, -1e-6);
+            continue;
+        }
+        if (mode == kDown) {
+            if (++k == 4) return t;
+            t += h * 0.8 / max(-rd.y, 0.3);
+            tq = t;
+            continue;
+        }
+        if (mode == kOut) return rd.y > -0.02 && h > 0.02 * t ? -1.0 : t;
+        if (last && h >= 0.0) return -1.0;
         if (h < 0.0012 * t) {
             if (h < 0.0) {
                 // (to the millimetre: the stride that stepped in can be metres long, and six halvings
@@ -1096,29 +1128,19 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
                 // the ground over a quarter stride is close to a straight line, and this closes on
                 // the crossing as fast as the heights let it: 6 evaluations of the formula where 14
                 // halvings took 14 (2026-12-08; the same picture. Measured: docs/ARCHITECTURE.md
-                // "The terrain in passes").
-                float ta = t_prev, tb = t, ha = h_prev, hb = h;
-                // One copy of the terrain evaluator. Start the Illinois
-                // side history only after the two bisections.
-                int side = 0;
-                RM_ONE_COPY for (int k = 0; k < 6; ++k) {
-                    float tm = k < 2 ? 0.5 * (ta + tb) : (ta * hb - tb * ha) / min(hb - ha, -1e-6);
-                    vec3 pm = ro + tm * rd;
-                    float hm = pm.y - terrainM_lod(pm.xz, tm);
-                    if (hm > 0.0) { ta = tm; ha = hm; if (side > 0) hb *= 0.5; side = k < 2 ? 0 : 1; }
-                    else          { tb = tm; hb = hm; if (side < 0) ha *= 0.5; side = k < 2 ? 0 : -1; }
-                }
-                return (ta * hb - tb * ha) / min(hb - ha, -1e-6);
-            }
-            // Accepted a little above the ground (within the tolerance): walk the rest of the way
-            // down. Left as it was, each ray stopped at its own height above the surface and the
-            // ground's pattern was smeared into straight streaks along the line of sight.
-            for (int k = 0; k < 4; ++k) {
+                // "The terrain in passes"). The Illinois side history starts only after the two halvings.
+                mode = kCross; k = 0; side = 0;
+                ta = t_prev; tb = t; ha = h_prev; hb = h;
+                tq = 0.5 * (ta + tb);
+            } else {
+                // Accepted a little above the ground (within the tolerance): walk the rest of the way
+                // down. Left as it was, each ray stopped at its own height above the surface and the
+                // ground's pattern was smeared into straight streaks along the line of sight.
+                mode = kDown; k = 0;
                 t += h * 0.8 / max(-rd.y, 0.3);            // (h is height; along a slanting ray it is further)
-                vec3 pr = ro + rd * t;
-                h = pr.y - terrainM_lod(pr.xz, t);
+                tq = t;
             }
-            return t;
+            continue;
         }
         t_prev = t; h_prev = h;
         float stride = max(h * 0.55 * (1.0 + min(t * 0.006, 2.5)), 0.0025 * t);
@@ -1144,12 +1166,9 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
         // from under the plain's ceiling to over it: straight on to the range
         if (range && !cone && rd.y > 0.0 && p.y > terrainBaseCap() && t + stride < range_t) stride = range_t - t;
         t+=stride;
-    }
-    // Out of steps. Just above the ground: that is where it is (never a hole to the water
-    // plane). Still well clear of it (a level ray from the ground): open air.
-    {
-        vec3 p = ro + rd * t;
-        if (rd.y > -0.02 && p.y - terrainM_lod(p.xz, t) > 0.02 * t) return -1.0;
+        // Out of steps. Just above the ground: that is where it is (never a hole to the water
+        // plane). Still well clear of it (a level ray from the ground): open air.
+        if (++i == n_steps) { mode = kOut; tq = t; }
     }
     return t;
 }
@@ -1217,10 +1236,6 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float t = (kPatchNear / zg) / max(dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), rd), 1e-4);
     if (t > 1500.0 || (t_max > 0.0 && t > t_max)) return -1.0;
     vec3 p = ro + rd * t;
-    float hp = rm_patch_height(p.xz, t, false);
-    // (the ground's slope here from its neighbours on the screen: for the stones' march at the end)
-    vec2  sdx = dFdx(p.xz), sdy = dFdy(p.xz);
-    float shx = dFdx(hp), shy = dFdy(hp);
     // (2026-11-27, the "streaky cliff" under the castle lane's wall. Where the formula is steeper than
     //  the mesh's vertices can follow - a bank cut sheer, a road's shelf - the mesh draws the face as a
     //  slope a vertex spacing wide, and every pixel on it was put on the formula straight above or
@@ -1236,18 +1251,25 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     //  (0..1, per pixel: how far off the mesh is, how steep its ground): the normal is blended by it,
     //  so the rule comes in without an edge.)
     g_patch_steep = 0.0;
-    float mis = abs(p.y - hp);
-    if (mis > 0.3) g_patch_steep = smoothstep(0.3, 0.8, mis) * (1.0 - smoothstep(0.62, 0.78, rm_patch_coarse_n(p.xz, t).y));
-    if (g_patch_steep > 0.0) {
+    float hp = 0.0, shx = 0.0, shy = 0.0;
+    vec2  sdx = vec2(0.0), sdy = vec2(0.0);
+    // (one copy of the height in the code: the first round is the pixel's own point, the others back out of a steep face)
+    RM_ONE_COPY for (int i = 0; i < 13; ++i) {
+        hp = rm_patch_height(p.xz, t, false);
+        if (i == 0) {
+            // (the ground's slope here from its neighbours on the screen: for the stones' march at the end)
+            sdx = dFdx(p.xz); sdy = dFdy(p.xz);
+            shx = dFdx(hp); shy = dFdy(hp);
+            float mis = abs(p.y - hp);
+            if (mis > 0.3) g_patch_steep = smoothstep(0.3, 0.8, mis) * (1.0 - smoothstep(0.62, 0.78, rm_patch_coarse_n(p.xz, t).y));
+            if (g_patch_steep <= 0.0) break;
+        }
         // (out of the formula's ground, back along the ray: a point inside it read as buried - black
         //  under the occlusion and the light it gathers. Only the position: its normal and material
         //  stay the mesh's, so the face's own relief does not come back as stripes.)
-        for (int i = 0; i < 12 && p.y < hp + 0.05; ++i) {
-            t = max(t - 0.25, kPatchNear);
-            p = ro + rd * t;
-            hp = rm_patch_height(p.xz, t, false);
-        }
-        return t;
+        if (i == 12 || p.y >= hp + 0.05) return t;
+        t = max(t - 0.25, kPatchNear);
+        p = ro + rd * t;
     }
     p.y = hp;
     vec3 d = p - ro;

@@ -977,8 +977,12 @@ void main() {
         float land_ny;
         {
             float le = max(pc.model[0].z * 2.0, 0.5);
-            float lx = rm_patch_height(bake_xz + vec2(le, 0.0), pc.model[0].w, false) - rm_patch_height(bake_xz - vec2(le, 0.0), pc.model[0].w, false);
-            float lz = rm_patch_height(bake_xz + vec2(0.0, le), pc.model[0].w, false) - rm_patch_height(bake_xz - vec2(0.0, le), pc.model[0].w, false);
+            float lx = 0.0, lz = 0.0;
+            RM_ONE_COPY for (int i = 0; i < 4; ++i) {      // (one copy of the height in the code)
+                float s = (i & 1) == 0 ? le : -le;
+                float lh = rm_patch_height(bake_xz + (i < 2 ? vec2(s, 0.0) : vec2(0.0, s)), pc.model[0].w, false) * sign(s);
+                if (i < 2) lx += lh; else lz += lh;
+            }
             land_ny = 2.0 * le * inversesqrt(4.0 * le * le + lx * lx + lz * lz);
         }
         // (round 6, 2026-12-12: the NEAR levels - texels under 10 cm - leave rocky ground steeper than ~44 degrees (texels stretched 1.4 x and more) to the per-pixel
