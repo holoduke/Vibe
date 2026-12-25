@@ -63,6 +63,7 @@ bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, fl
         if (over < 0.6f) k.eye.y += 0.6f * std::exp(std::min(over / 0.6f, 1.0f) - 1.0f) - over;
     }
     eye = k.eye; look = k.look; fov = k.fov;
+    shark_eats(eye, look);
     return true;
 }
 

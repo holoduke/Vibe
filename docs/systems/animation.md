@@ -1474,6 +1474,12 @@ stays out of the person's own legs, neck and shoulders. Tight clothes are untouc
   `sway_ponytail_turn.mp4` (Nadia, outfit `bar`), strips `sway_*_strip.png` (the long-hair one with the first, stiffer
   springs); left half rigid, right half sway. No clip of the long T-shirt's hem alone and none in wind only.
 
+- **A garment lies on the body (2026-12-25).** On the club's floor the hems were torn: the cloth lagged so far behind a dancing leg that
+  the leg came out through it. A joint of a garment chain may now stand off the body (`kStand`, more down the chain) but not get inside
+  its own rest place, not ride up it (`kRise`) and not slide more than `kSide` round it (`sway.cpp lie_on_body`, before the capsules, and in
+  the ties). It still swings outward and lags; what it no longer does is pass through the leg. Test: "a garment stays outside the leg it
+  hangs on". `VIBE_NO_SWAY=1` shows the cloth without any swing: if a hem is torn there too, the cause is the mesh, not this.
+
 ## Shoulders at their height: the collarbones never sink to a held hand (2026-12-10, agent "shoulder")
 The owner, on a guard at the low ready with the MR-7: "The shoulders of that soldier are way too low. You can see it at the
 clothing: there is floating." Then: "With some NPCs the shoulders are too low as well. Not natural. Some of the older women."

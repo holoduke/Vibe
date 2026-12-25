@@ -1781,3 +1781,12 @@ own shirt), drawn on the skeleton by `people/hiker_gear.cpp`. The straps are fit
 - **Brows** ended by the nose in a straight cut. They round off there and thin out over 8 mm (`make_mh_people.py brow_under_cards`). The skin
   atlas now holds `mh_raw/_tiles_ends`: those are the old tiles for the next `skin_patch.py`.
 - **To see them**: `VIBE_NPC_CAM=clerk,...` and `technician,...` (with `w-` in front: a woman).
+
+## Under a skirt the leg goes on; a sleeve that was never on the arm (2026-12-25)
+- **The leg under a hem** was cut off 2 cm above it: a step or a dance showed the jagged end. In `make_mh_people.py` the skin goes on 9 cm
+  under a skirt's hem (`HEM_MARGIN`) and lies 6 mm deeper there (`HEM_CLEAR`). Only the skin of the 30 skirt and dress outfits changed, so
+  only that went into the cast's files: `tools/character/graft_skin.py` (a whole recooked file would carry the texture places of the tiles
+  on this disk, which may differ from the packed picture's).
+- **Lukas's rolled shirt** (the DJ, and his linen outfit) had its sleeves crumpled ON the arm: the drape's log said SEAM NOT CLOSED under both
+  arms, and it was cooked all the same. Sewn again with the sleeve set higher (`au` 9.5, `ac` 13 in the variant's `vars`, on him only). A
+  drape whose log says SEAM NOT CLOSED with more than about 2 cm is not to be cooked: look at the garment standing still first.

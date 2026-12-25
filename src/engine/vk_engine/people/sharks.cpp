@@ -29,7 +29,9 @@
 //   THE GIANT    the megalodon (kind 2): its own model (assets/shark/mega_lod*.qsk, tools/shark/make_megalodon.py) and skin
 //                (shark_skin.glsl mega_skin); how it comes and what it does: npc/shark.h; its wake, breach and sound:
 //                people/megalodon_fx.cpp. VIBE_TEST_MEGALODON=<n>: it comes at once - over water of 32 m and more -
-//                0 the whole visit, 1 it circles already, 2 it is about to sink under the camera, 3 it strikes.
+//                0 the whole visit, 1 it circles already, 2 it is about to sink under the camera, 3 it strikes;
+//                "3,640,26,5,0.1": from that frame, that far off, so deep under the eye, at that bearing. VIBE_TEST_SHARK_EATS=1: from
+//                its bite on the film camera (film_view.cpp) is in its mouth, looking out between the closing jaws.
 //
 // VIBE_NO_SHARKS=1: none. VIBE_LOG_SHARKS=1: every two seconds each one's kind, mood, place, depth,
 // speed and the step's cost. VIBE_TEST_SHARK="dist[,turn,phase,jaw,kind,up]": one HELD in front of the
@@ -54,6 +56,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -109,6 +112,7 @@ struct Sharks {
     VkPipeline depth_pipeline = VK_NULL_HANDLE;
     bool depth_failed = false;
     bool test_made = false, test_mega = false;
+    uint32_t ate = 0;           // the giant that has had its bite (shark_eats: the film's cameraman)
     float test_phase = -1.0f;
     float log_t = 0.0f, ms_acc = 0.0f; int ms_n = 0;
     std::vector<glm::vec4> rows;
@@ -320,6 +324,23 @@ void VulkanEngine::destroy_sharks() {
     S.draw.clear();
 }
 
+// THE CAMERAMAN IS EATEN (film_view.cpp): from the giant's bite on the eye goes with it, in its mouth behind the teeth, looking out
+// the way it swims. (A frame ahead of where it was posed: the camera is asked before the sharks' step.) False: nobody was bitten.
+bool VulkanEngine::shark_eats(glm::vec3& eye, glm::vec3& look) {
+    static const char* e = std::getenv("VIBE_TEST_SHARK_EATS");      // VIBE_TEST_SHARK_EATS="1[,back,down,tilt]": the film camera is in the megalodon's mouth from its bite on (metres behind and under its mouth's point, the look's tilt)
+    if (!e || sharks_off() || !SH().ate) return false;
+    static const auto v = [] { std::array<float, 4> q{ 1.0f, 0.6f, 0.7f, 0.0f }; const char* p = e; for (float& x : q) { if (!p) break; x = float(std::atof(p)); p = std::strchr(p, ','); if (p) ++p; } return q; }();
+    for (const sk::Shark& s : SH().world.s) {
+        if (s.id != SH().ate) continue;
+        const glm::mat3 M = glm::mat3(model_of(s)) / sk::scale_of(s);
+        const glm::vec3 f = sk::fwd3(s), up = M[1];
+        eye = sk::mouth(s) + f * (s.speed * last_frame_dt_ - v[1]) - up * v[2];
+        look = eye + f * 4.0f + up * v[3];
+        return true;
+    }
+    return false;
+}
+
 // A loud noise (a blast: fx.cpp spawn_explosion): those within `reach` bolt.
 void VulkanEngine::sharks_noise(glm::vec3 at, float reach) {
     if (sharks_off()) return;
@@ -451,14 +472,20 @@ void VulkanEngine::sharks_tick(float dt) {
     if (t_near > 0.0f) { rule.r_in = t_near; rule.r_out = t_near * 2.0f; }
     rule.giant = !S.mega.bad;
     static const char* t_mega = std::getenv("VIBE_TEST_MEGALODON");
-    if (t_mega && !S.mega.bad && !shown && !S.test_mega && frame_number_ > 30 && sk::send_giant(S.world, sea, eye, rule)) {
+    static const auto t_from = [] {      // (",frame,metres off,metres under the eye,bearing from the look in rad": a film shot's)
+        std::array<float, 4> v{ 30.0f, 34.0f, 0.0f, 0.5f };
+        const char* p = t_mega ? std::strchr(t_mega, ',') : nullptr;
+        for (float& x : v) { if (!p) break; x = float(std::atof(p + 1)); p = std::strchr(p + 1, ','); }
+        return v;
+    }();
+    if (t_mega && !S.mega.bad && !shown && !S.test_mega && float(frame_number_) > t_from[0] && sk::send_giant(S.world, sea, eye, rule)) {
         S.test_mega = true;
         sk::Shark& g = S.world.s.back();
         const int act = std::atoi(t_mega);
         if (act > 0) {      // (begun later in the visit: 34 m off, at his depth)
-            const glm::vec2 h = sk::fwd2(player_.yaw + 0.5f);
-            g.pos = glm::vec3(eye.x + h.x * 34.0f, act >= 3 ? g.top - 34.0f : std::min(eye.y, g.top - 6.0f), eye.z + h.y * 34.0f);
-            g.yaw = player_.yaw + 1.6f;
+            const glm::vec2 h = sk::fwd2(player_.yaw + t_from[3]);
+            g.pos = glm::vec3(eye.x + h.x * t_from[1], t_from[2] != 0.0f ? eye.y - t_from[2] : act >= 3 ? g.top - 34.0f : std::min(eye.y, g.top - 6.0f), eye.z + h.y * t_from[1]);
+            g.yaw = act >= 3 && t_from[2] != 0.0f ? sk::yaw_to(-h) : player_.yaw + 1.6f;
             g.act = sk::Act(std::min(act, 3));
             sk::set_mood(g, act == 1 ? sk::Mood::Circle : act == 2 ? sk::Mood::Stalk : sk::Mood::Attack, act == 1 ? 45.0f : act == 2 ? 8.0f : 10.0f);
             g.goal = glm::vec2(eye.x, eye.z) + sk::fwd2(player_.yaw) * 34.0f;
@@ -508,6 +535,7 @@ void VulkanEngine::sharks_tick(float dt) {
             player_.velocity += dir * 2.5f;
         }
         if (audio_) audio_->play_local(ClipID::Impact, 1.0f);
+        if (b.damage > 80.0f) S.ate = b.shark;
         log::infof("[sharks] %u bit the player at (%.1f, %.1f, %.1f): hurt %.0f, health left %.0f", b.shark, b.at.x, b.at.y, b.at.z, b.damage, std::max(mp_->health, 0.0f));
         if (mp_->health > 0.0f) continue;
         if (net_) {
