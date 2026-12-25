@@ -830,6 +830,9 @@ void lite_out(vec3 p, vec3 col) {
 #ifdef VIBE_GROUND
 #include "terrain_patch_grid.glsl"
 #endif
+#ifdef VIBE_LITE
+#include "terrain_rm_lite.glsl"   // the first-start build: its own, small main()
+#else
 void main() {
     g_far_chart = scene.globe_info.x > 0.5;
     nf_setup();
@@ -1099,3 +1102,4 @@ void main() {
 #endif /* ! VIBE_BAKE */
 #endif /* ! VIBE_WATER_PASS && ! VIBE_HIT */
 }
+#endif /* ! VIBE_LITE */

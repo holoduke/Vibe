@@ -88,9 +88,13 @@ that compiles in 5-12 s: "The terrain in passes" below. The text here was writte
 The terrain shader is ~10 MB of SPIR-V; a driver needs a minute or more to compile it the first
 time (afterwards it comes from `vibe_pipeline.cache` / the driver's cache). The game does not wait:
 
-- `terrain_raymarch_lite.frag.spv` (`-DVIBE_LITE`, built from the same source): the same march and
-  normal, so the ground is where it belongs, with the simplest shading (`lite_out`, the two
-  `#ifdef VIBE_LITE` blocks in `main`). Compiles in ~5 s. Drawn until the full one is ready.
+- `terrain_raymarch_lite.frag.spv` (`-DVIBE_LITE`): a small `main()` of its own, `shaders/terrain_rm_lite.glsl` (2026-12-25).
+  The ground is where the full shader puts it (the patches' depth picture, else one walk along the ray); one colour by slope,
+  height and snow, sun and sky, flat water, the volcano's own colours. Drawn until the full one is ready.
+  **Size is compile time, and copies are size**: a driver pastes every call in, and the height formula is some 48 000
+  instructions. The lite build used to run the full passes' five searches - 928 000 instructions, 4.7 MB, 116 s on an RTX 4080,
+  while the game could not start. Now ONE call of `terrainM_lod` in one loop: 85 000 instructions, 0.5 MB, **2.2 s**; a cold
+  start (`VIBE_TEST_COLD_COMPILE=1 VIBE_NO_PIPELINE_CACHE=1`) shows its first frame after 47 s, not 166. Never add a second call of it, or of `wc_stream_at`, there.
 - The full pipeline and its two variants (summer, low-res) build in the background from
   `init_terrain_raymarch_pipeline`; `finish_terrain_raymarch_pipeline(0)` polls them every frame and
   the draw switches the moment the main one arrives. A HUD line says so meanwhile.

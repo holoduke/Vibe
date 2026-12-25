@@ -183,6 +183,7 @@ struct Brain {
         // One alternate for a blocked first approach. Reposition remembers
         // the failed goal and cannot enter this retry a second time.
         if (retry_cover && st == State::TakeCover && has_cover) { reposition(true); return; }
+        if (has_cover) been[been_n++ % 3] = cover_at.pos;      // (nor picks the place he could not reach again)
         if (st == State::TakeCover || st == State::Reposition || (st == State::Fire && has_cover)) { enter(State::Fire); has_cover = false; up = true; open_s = 15.0f; }
         else if (st == State::Chase) { enter(State::Search); search_to = last; }
     }

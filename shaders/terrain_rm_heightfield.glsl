@@ -367,11 +367,13 @@ float terrainM_lod(vec2 p, float ray_t) {
     // ring. Skip the texture tap on far raymarch steps — biggest
     // single texture-bandwidth win on terrain pixels.
     h += sampleHeightDelta(wp);   // (reverted 80 m gate — no near/far seam)
+#ifndef VIBE_LITE      /* (the first-start build: the relief of a few centimetres is a fifth of its size) */
     if (g_rm_ray_y - h > 0.34) {
         if (!g_rm_no_relief) h += 0.30 * (1.0 - smoothstep(10.0, 26.0, ray_t)) * (1.0 - tpl);   // conservative bound
     } else {
         h += rm_ground_detail(wp, ray_t, h) * (1.0 - tpl);
     }
+#endif
     return h;
 }
 
