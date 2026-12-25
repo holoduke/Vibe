@@ -36,7 +36,8 @@ vec3 hit_person(vec2 vuv, HitTable t, uint look, float lod_uv) {
     if (part == 9) return L1.rgb * 0.85;      // (the hair's shell)
     const vec2 tile = vec2(2048.0, 1024.0);
     vec2 as = vec2(textureSize(u_lp_albedo[kHitSkinSlot], 0));
-    int  id = int(L0.a + 0.5), cols = max(int(as.x / tile.x), 1);
+    as *= 8192.0 / as.x;                 // (half the size at the first start after a new atlas: people.glsl people_mh_surface)
+    int  id = int(L0.a + 0.5), cols = 4;
     vec2 corner = vec2(float(id % cols), float(id / cols));
     vec2 s = tile / as;
     if (part <= 1) {

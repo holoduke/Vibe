@@ -18,6 +18,7 @@
                     ("outfit <name> <weight>" + its "tint" lines; "own <weight>": the identity's first outfit). The head, the
                     hair, the rig, the skin tile and the cast list are not touched. game.json "weight" / "own_weight": how
                     often it is worn (engine/mh_people.h pick_outfit).
+    --skin-only     only the identity's skin tile (in --tiles); tools/character/skin_patch.py puts it in the atlas
     --portrait      use Unreal's finest matched head, body and clothing meshes at near range
     --body-only     only the body files of the first outfit (and its .sway): a cook change that touches bodies alone
                     (tools/character/recook_bodies.sh; 2026-12-10, agent clip)
@@ -944,15 +945,21 @@ def beard_fn(up, f, side, W):
     return m * (~lips)
 
 
-def paint_hair(mask, dens, grain, rough, tone=1.0, speckle=1.0, edge=0.9, col_grain=1.0):
+def paint_hair(mask, dens, grain, rough, tone=1.0, speckle=1.0, edge=0.9, col_grain=1.0, stroke=None, slant=0.0):
     """Fine grain in the hair's colour over the head picture where mask says, `dens` of the skin covered (edge: how much the
-    coarse noise breaks the mask's edge; col_grain: how much the fine noise varies the colour - a person's own brows)."""
+    coarse noise breaks the mask's edge; col_grain: how much the fine noise varies the colour - a person's own brows).
+    stroke (across, along; texels, picture x and y): HAIRS INSTEAD OF DOTS (2026-12-25) - round grains read as pepper on the
+    forehead and as a stippled brow; drawn long and thin they are roots, and the edge ends hair by hair. slant: how far
+    they rise a texel outward from the middle line, both halves alike."""
     rng = np.random.default_rng(int(hashlib.md5(WHO.encode()).hexdigest()[:8], 16))
-    nz = blur(rng.random((1024, 1024)).astype(np.float32), grain, grain)
+    nz = blur(rng.random((1024, 1024)).astype(np.float32), *(stroke or (grain, grain)))
+    if slant:
+        yy, xx = np.mgrid[0:1024, 0:1024]
+        nz = nz[(yy + np.rint(slant * np.abs(xx - 511.5)).astype(np.int32)) % 1024, xx]
     nz = (nz - nz.mean()) / max(float(nz.std()), 1e-6)
     # (2026-12-08, mh6c: the edge - a hairline, the beard's line on the cheeks - broken up by a coarser noise, so it thins out
     #  irregularly over a centimetre instead of a painted line; the grain itself a little stronger)
-    nc = blur(rng.random((1024, 1024)).astype(np.float32), 4.0, 4.0)
+    nc = blur(rng.random((1024, 1024)).astype(np.float32), *((1.6 * stroke[0], 1.6 * stroke[1]) if stroke else (4.0, 4.0)))
     nc = (nc - nc.mean()) / max(float(nc.std()), 1e-6)
     m = np.clip(mask + edge * nc * mask * (1.0 - mask), 0.0, 1.0)
     cover = np.clip(m * dens * (1.0 + 0.5 * speckle * nz), 0.0, 1.0)[..., None]      # (speckle < 1: an even shade - the brows)
@@ -1221,13 +1228,16 @@ def brow_under_cards(cards, reach=BROW_REACH):
     if BROW_TAPER:
         s0, s1 = float(np.abs(A[:, 0]).min()), float(np.abs(A[:, 0]).max())
         m *= np.interp((side - s0) / max(s1 - s0, 1e-4), [BROW_TAPER[0], 1.0], [1.0, BROW_TAPER[1]]).astype(np.float32)
-    return np.clip(blur(m, 0.8, 0.8), 0.0, 1.0) * zone, inside
+    # (2026-12-25: a bite was missing from one of Ilse's brows, where the head's triangles fold; the face's picture is the
+    #  same left and right, so each brow fills what the other has)
+    m = np.maximum(m, m[:, ::-1])
+    return np.clip(blur(m, 0.8, 0.8), 0.0, 1.0) * np.maximum(zone, zone[:, ::-1]), inside
 
 
 if HAIR_NAME and 1 in HAIR and SCALP_DENS > 0.0:
     _m, _s = scalp_under_cards(HAIR[1])
     PAINT_ZONES.append(head_mask(scalp_zone))
-    paint_hair(_m, SCALP_DENS, 0.7, 0.72)
+    paint_hair(_m, SCALP_DENS, 0.7, 0.72, speckle=0.45, edge=1.5, stroke=(0.55, 5.0))
     log(f"scalp under the hair painted ({HAIR_NAME}, {_s['pieces']} cards: {_s['cards'] * 100:.0f} % of the head's vertices within "
         f"{SCALP_REACH * 100:.1f} cm of a card, {_s['rooted'] * 100:.0f} % also near a root - roots {_s['d_root'] * 1000:.1f} mm off the "
         f"head, tips {_s['d_tip'] * 1000:.1f}; {float(_m.mean()) * 100:.1f} % of the head picture)")
@@ -1236,7 +1246,7 @@ if BROW_NAME and 1 in BROWS and BROW_DENS > 0.0:
     PAINT_ZONES.append(head_pos()[1] & brow_zone(*head_pos()[2:5]))
     if BROW_BLUR > 0.0:
         _m = np.clip(blur(_m, BROW_BLUR, BROW_BLUR), 0.0, 1.0) * (head_pos()[1] & brow_zone(*head_pos()[2:5]))
-    paint_hair(_m, BROW_DENS, 0.7, 0.7, tone=BROW_TONE, speckle=0.3, edge=BROW_EDGE, col_grain=BROW_GRAIN)
+    paint_hair(_m, BROW_DENS, 0.7, 0.7, tone=BROW_TONE, speckle=0.45, edge=BROW_EDGE, col_grain=BROW_GRAIN, stroke=(3.0, 0.6), slant=0.45)
     log(f"brows painted under their cards ({BROW_NAME}: {float(_m.mean()) * 100:.2f} % of the head picture; {_in * 100:.0f} % of "
         f"the cards inside the brows' zone)")
     if _in < 0.85:
@@ -1270,6 +1280,9 @@ if PAINT_ZONES:
         sys.exit(4)
 if not SKIN_OF and not OUTFIT:
     tile_save(f"skin_{WHO}", u8(skin_c), u8(skin_n))
+if "--skin-only" in FLAGS:
+    log("skin only: done", WHO)
+    sys.exit(0)
 _so = json.load(open(SKIN_OF_PATH)) if os.path.exists(SKIN_OF_PATH) else {}
 if _so.get(WHO) != SKIN_OF and not OUTFIT:
     if SKIN_OF:

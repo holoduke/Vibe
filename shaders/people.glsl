@@ -912,8 +912,11 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     if (part <= 1) {                           // skin: the head's, the body's - the identity's tile of the skin atlas
         if (L3.a>3.5 && part==1 && g_people_rest.y<.37) return football_sock(L3.rgb,L2.rgb);
         int  id = int(L0.a + 0.5);
+        // (the atlas is always 8192 wide by what the cook wrote; the picture here may be half of it: the first start after a new
+        //  atlas shows it at half size, and with the columns counted from that everybody wore pieces of somebody else, 2026-12-25)
         vec2 as = vec2(textureSize(u_albedo[kPeopleMhSlot], 0));
-        int  cols = max(int(as.x / kMhSkinTile.x), 1);
+        as *= 8192.0 / as.x;
+        const int cols = 4;
         vec2 s = kMhSkinTile / as;
         vec2 auv = (vec2(float(id % cols), float(id / cols)) + uv) * s;
         vec4 c = textureGrad(u_albedo[kPeopleMhSlot], auv, pdu1 * s, pdu2 * s);
@@ -969,6 +972,13 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  gets there - lit as an outside it was a row of white specks along the hem against a bright room)
         if (part != 11 && !gl_FrontFacing) c.rgb *= 0.22;
         g_people_rough = clamp(nm.b, 0.3, 0.95);
+        // (THREADS, 2026-12-25: under a light that only grazes the cloth - somebody before a lit window - each thread of a coarse
+        //  linen was lit on one flank and black on the other: smears down pale trousers. A yarn is round and furry and passes light
+        //  on. What is finer than ~8 texels of the map counts for less than half; folds and seams are as they were.)
+        if (part != 11) {
+            vec2 broad = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1 * 8.0 + vec2(0.0015, 0.0), pdu2 * 8.0 + vec2(0.0, 0.0015)).rg;
+            nm.rg = mix(broad, nm.rg, 0.42);
+        }
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
         if (!gl_FrontFacing) N = -N;
         if (L3.a>1.5 && part==11)

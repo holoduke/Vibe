@@ -1727,3 +1727,20 @@ Nothing was cooked again. `VIBE_OLD_SHOES=1`: as before.
 - **Spots on moving people** (same day): "A FACE IN THE SHADE" (`deferred_lighting.frag`) lifted the bounced light as much as the sky's. On somebody
   who moves that light has little history and is grainy: dark arms, legs and necks out of the sun were covered in spots. It is no longer lifted (a quarter of the lift still showed them faintly).
 - **Beards and moustaches** (`people.glsl`, `beard`): thinner close by, whoever wears them, and in several shades from hair to hair and tuft to tuft.
+
+## Roots at the hairline, light on a face (2026-12-25)
+
+- **Hard squares of light on faces**: the contact shadow's march (`deferred_lighting.frag`, `people_contact`) began at a place chosen by 5 cm
+  blocks of the world. Calm on the ground; on a face a grazing sun was cut into squares on nose, cheek and forehead that slid over whoever
+  walked. On people near the camera the start now goes by the pixel and the frame.
+- **Roots instead of pepper** (`make_mh_people.py paint_hair`, `stroke`, `slant`): the hair painted on the skin under the hairline and
+  under the brow cards was round grains. It is now thin strokes, the hairline ends hair by hair, and brow hairs rise outward. A brow with a
+  bite out of it (Ilse, Kelvin, Grace: folded triangles) takes the missing piece from the other one.
+- **Only the skins again**: `tools/character/recook_skins.sh <tiles dir> [<who> ...]` (`--skin-only`, 10 - 60 s a person, four at a time), then
+  `tools/character/skin_patch.py <new tiles> <old tiles> [<people dir>] --write`. It touches the two skin atlases alone and never
+  overwrites work done on the atlas after a cook. The old tiles are `mh_raw/_tiles`, the new ones `mh_raw/_tiles_roots`.
+- **Everybody in pieces of somebody else at the first start after a new atlas**: that start shows the skin atlas at half size while its packed
+  copy is made, and `people.glsl` / `hit_surface.glsl` counted the columns from the picture's width (2 instead of 4). They no longer do.
+- **Hair in the shade** ("A FACE IN THE SHADE"): dark hair takes more of the place's light; a brown sideburn in the shade of the hair over it was black.
+- **Pale linen with black smears**: occlusion (the fine one and the capsules) goes by the cloth's surface, not by its threads, and what is finer
+  than ~8 texels in a garment's normal map counts for less than half.
