@@ -346,6 +346,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             if (frame_number_ % 60 == 0)
                 log::infof("[walk] pos (%.2f, %.2f, %.2f)", double(player_.position.x), double(player_.position.y), double(player_.position.z));
         }
+        if (static const bool film_walk = std::getenv("VIBE_FILM_WALK") != nullptr; film_walk && state_ == State::Playing) film_tick(in, false);
         // VIBE_LOG_FEET=1 (2026-12-01, "in the hospital's car park I walk inside the concrete"): every 60 frames
         // from frame 120 the player's feet against what is under them - the terrain, the paved pads' top (the
         // drawn slab: the pads are written from the same boxes as the mesh), the top of the highest collider
@@ -778,6 +779,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 if (frame_number_ % 120 == 0) log::infof("[shotcam] %s frame %llu t %.2f pos (%.1f %.1f %.1f) yaw %.3f pitch %.3f", kind, (unsigned long long)frame_number_, double(t), double(player_.position.x), double(player_.position.y), double(player_.position.z), double(player_.yaw), double(player_.pitch));
             }
 
+            if (std::getenv("VIBE_FILM_CAM")) { film_tick(in, true); hold_pos = player_.position; }      // (the film camera: film_view.cpp)
             player_.velocity = glm::vec3(0.0f);
             // VIBE_TEST_PAN=<rad/s>: steady yaw pan (motion artefact captures).
             static const char* test_pan = std::getenv("VIBE_TEST_PAN");

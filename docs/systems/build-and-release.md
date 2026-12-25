@@ -419,3 +419,19 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
 - Tracked files nothing reads (the owner's or their makers' to remove; all are left out of a release already): `assets/tex/Bricks067`, `Bricks076A`, `PaintedPlaster017` and `assets/terrain_pbr/PavingStones131` (51 MB, named only in comments), 152 `preview_*.png` model pictures (156 MB), `rocket.blend1` / `graves.blend1` (12 MB), `rocket.blend` (8 MB).
 - `docs/video/trailer.mp4` is 87 MB (over the host's 50 MB advice; another session's file) and the pack still holds 89 MB of its earlier version. Only rewriting the history gives the pack's 738 MB of old versions back - every clone and every open session would have to start again from the new history.
 - Not looked into: the loader's clips (`assets/loader/splash_clips.bin`, 77 MB), `soldier.qanim` (38 MB), the tree impostors' colour (108 MB of video memory), the DLL set (192 MB: which of the frame-generation DLLs a release needs).
+
+## The trailer
+
+(2026-12-25.) `docs/video/trailer.mp4`, what the README and `docs/video/index.html` play, can be made again from the repository:
+
+1. **The shots**: `tools/video/shots.txt`, filmed by `tools/video/capture.sh` (hidden, through the run lock, a 60th of a second a frame,
+   at the normal speed of things). `VIDEO_SIZE=640x360` for a quick look; a sheet of each take lands in `build/trshot/video/look`.
+2. **The film camera** (`src/engine/film_cam.h`, `src/engine/vk_engine/film_view.cpp`): `VIBE_FILM_CAM` holds one or more shots, each a
+   few keys - the eye, what it looks at, the lens - flown through as one smooth, eased move. Keys are places of the world (`w`), heights
+   over the ground (`g`), or seats round the player (`p`: right, up, ahead of the way he goes; also when he steers a boat).
+   `VIBE_FILM_WALK` walks the player along a line of places, so that one walk is filmed by several cameras in one run.
+3. **The cut and the sound**: `tools/video/cut.py` (pieces, sounds, chapters), `python tools/video/film.py sheet | sound | film | times`.
+   A file in the repository's host stays under 100 MiB, so the bitrate follows from the length.
+4. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.
+
+Then: a new `?v=` tag, the length and the chapters' seconds in `README.md` and `docs/video/index.html`.
