@@ -1154,10 +1154,17 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
     const float speed = S.last_eye.x > 1e8f ? 0.0f : glm::distance(eye, S.last_eye) / step;
     S.last_eye = eye; S.last_t = now;
     static float fast_s = 0.0f;
-    fast_s = speed > 900.0f ? fast_s + step : 0.0f;
+    // (2026-12-25, the owner: "when flying fast ... all removed and then added again", his log: "the woods given up: height 765 m,
+    //  speed 1378 m/s". The free flight does 1400 m/s, so 900 was no limit for space but one the player crosses: the far cells
+    //  cost a fraction of a millisecond each and what is in range stays while new ones come. Only what crosses the whole circle
+    //  of trees in under a second outruns them.)
+    static const float kOutrun = [] { const char* e = std::getenv("VIBE_WVEG_OUTRUN"); return e ? float(std::atof(e)) : 5000.0f; }();      // VIBE_WVEG_OUTRUN=<m/s>: the speed the streamed woods are given up at (900: as before 2026-12-25)
+    fast_s = speed > kOutrun ? fast_s + step : 0.0f;
     const float eye_h = volcano::snags::eye_height(eye,rt_.water_level);
     const float height = eye_h+60.f;
-    if (height > far_m + 400.0f || fast_s > 0.5f) {
+    // (given up well above where the last tree fades, taken up again lower: going up and down through one height does not
+    //  plant the whole circle anew each time)
+    if (height > far_m + (S.parked ? 400.0f : 900.0f) || fast_s > 0.5f) {
         if (!S.parked) {
             {
                 std::lock_guard<std::mutex> lk(S.mu);

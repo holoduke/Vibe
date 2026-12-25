@@ -743,6 +743,10 @@ struct CharacterAnimationInput {
     // right side in the trigger hand, its muzzle to the ground, the support arm free (as the clip has it); in the player's
     // own view it goes down out of the picture. Eased (AnimTuning::stow_halflife).
     bool      stow = false;
+    // A HANDGUN IN ONE HAND (2026-12-25, the owner: "arm is inside body. maybe when not aiming should wear pistol with just one hand. maybe few
+    // variations"): seen from outside and neither aimed, fired in the last kOneHandAfter seconds nor reloaded, a gun without a stock is held in the
+    // trigger hand alone and the other arm is the clip's. Which way: carry_hold(), another each time and now and then while he stands.
+    bool      one_hand = false;
     bool      first_person = false;
     bool      teleported = false;        // position jumped: drop every world-space memory
     // THE FRAME MOVED (2026-12-02): the caller placed the model somewhere else than it would have by the motion
@@ -951,6 +955,15 @@ private:
     float elbow_weight_ = 0.0f; // fades both elbow constraints with the pose
     float inline_w_[2] = { 0.0f, 0.0f }, inline_top_[2] = { 0.0f, 0.0f };
     float stow_w_ = 0.0f, stow_v_ = 0.0f;     // (the weapon stowed, eased: in.stow)
+    // THE GUN COMES DOWN AS IT WENT UP (2026-12-25): who gives the sight's aim only while he aims (an officer: npc_world.cpp) keeps the
+    // last one here until the aim's weight is out - the whole upper body jumped 30 cm in the frame he stopped aiming.
+    void  update_now(const CharacterAnimationInput& in);
+    struct { bool on = false, point = false; float pitch = 0.0f, yaw = 0.0f; glm::vec3 at{ 0.0f }; } aimed_;
+    float one_w_ = 0.0f;                      // (of that, the handgun in one hand: in.one_hand)
+    float one_way_[2] = { 0.0f, 0.0f };        // (its ways, eased: 0 low in front, 1 up by the shoulder; what is left: along the leg)
+    float one_t_ = 0.0f; int one_pick_ = 0; uint32_t one_n_ = 0;      // (the way it is held now, the seconds until another)
+    void  one_hand(const CharacterAnimationInput& in, float speed, float dt);
+    glm::mat4 one_hand_frame(const glm::vec3& shoulder, float arm, float palm, const CharacterAnimationInput& in) const;
     float l_roll_s_ = 0.0f, l_roll_v_ = 0.0f; bool l_roll_init_ = false; int l_roll_pick_ = -1;      // (the support hand's place round the fore-end, eased: arms())
     glm::vec3 gun_mov_s_{0.0f}, gun_mov_v_{0.0f}, gun_rot_s_{0.0f}, gun_rot_v_{0.0f}; bool gun_init_ = false;      // (the gun brought to the arms, eased: arms())
     glm::vec3 pole_prev_[2]{}; bool pole_prev_ok_[2] = { false, false };      // (each rifle arm's elbow side last frame: arm_pole's hint)
@@ -959,6 +972,9 @@ private:
     float draw_u_ = 1.0f;                    // (WeaponDef::holster: 0 holstered .. 1 drawn)
 public:
     float stow_weight() const { return stow_w_; }
+    static constexpr float kOneHandAfter = 2.5f;      // seconds after a shot or an aim before the second hand lets go
+    // The handgun in one hand: 0 along the leg, 1 low in front of the hip, 2 up by the shoulder; -1: both hands have it
+    int   carry_hold() const { return one_w_ > 0.5f ? one_pick_ : -1; }
     // A holstered handgun (WeaponDef::holster): 0 in the holster, the hands free .. 1 drawn, both hands on it (eased over draw_time)
     float draw_weight() const { return draw_u_; }
     bool  reloading_now() const { return reload_t_ >= 0.0f; }

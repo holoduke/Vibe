@@ -296,3 +296,53 @@ TEST_CASE("real asset: the pistol's reload takes the support hand to the belt an
     CHECK(h.wg[0] < kOnGrip);
     CHECK(h.barrel < 0.5f);
 }
+
+TEST_CASE("real asset: a pistol not in use is held in one hand, in several ways, and comes up in both without a jump", "[anim][animator][pistol][asset]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const Rig& rig = set.runtime->rig();
+    CharacterAnimator an(set);
+    an.weapon = pistol::def();
+    const int hr = rig[Role::RightHand], hl = rig[Role::LeftHand], er = rig[Role::RightForeArm], sr = rig[Role::RightArm];
+    glm::vec3 pr(0.0f), pl(0.0f);
+    float step = 0.0f, off = 0.0f;
+    bool seen[3] = { false, false, false };
+    int frame = 0;
+    auto run = [&](int n, bool aim, bool one) {
+        for (int i = 0; i < n; ++i, ++frame) {
+            CharacterAnimationInput in = officer(aim);
+            in.one_hand = one;
+            an.update(in);
+            const auto m = an.model();
+            const glm::vec3 r(m[size_t(hr)][3]), l(m[size_t(hl)][3]);
+            const float now = std::max(glm::distance(r, pr), glm::distance(l, pl));
+            if (frame > 30) step = std::max(step, now);
+            pr = r; pl = l;
+            const int h = an.carry_hold();
+            if (h >= 0) seen[h] = true;
+            if (h >= 0 && an.stow_weight() > 0.99f) {
+                const Held g = held(an, in);
+
+                off = std::max(off, g.wg[1]);
+                CHECK(g.wg[0] > 0.12f);                                                           // (the other hand is off the gun)
+                CHECK(m[size_t(er)][3].x > m[size_t(sr)][3].x - 0.03f);                             // (the elbow not in the trunk)
+            }
+        }
+    };
+    run(90 * 60, false, true);
+    CHECK(step < 0.07f);
+    CHECK(seen[0]); CHECK(seen[1]); CHECK(seen[2]);
+    run(60, true, true);
+    CHECK(an.carry_hold() == -1);
+    const CharacterAnimationInput in = officer(true);
+    CHECK(held(an, in).wg[0] < kOnGrip);
+    run(400, false, true);
+    CHECK(an.carry_hold() >= 0);
+    INFO("largest step of a hand " << step << " m a frame, the trigger hand off its grip " << off);
+    CHECK(step < 0.15f);      // (up to the eye in a quarter of a second is 13 cm a frame at its fastest)
+    CHECK(off < kOnGrip);
+    // nobody who does not ask for it
+    CharacterAnimator b(set); b.weapon = pistol::def();
+    for (int i = 0; i < 300; ++i) b.update(officer(false));
+    CHECK(b.carry_hold() == -1);
+}

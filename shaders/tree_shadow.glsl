@@ -106,6 +106,43 @@ float terrain_crown_shadow(vec3 world_pos, float d2) {
     float b = w > 0.0 ? tree_shadow_level(pos, true) : 0.0;
     return min(1.0, mix(a, b, w) * amount * scene.rt_params.w);
 }
+// THE SAME CROWNS ON EACH OTHER AND ON THEMSELVES (2026-12-25, the owner: "shadows are popping in when flying over terrain,
+// specially tree shadows or self shadows on trees themselves"). Leaves got their sun from rays alone, and the ray scene holds
+// the trees nearest the camera: past its rim (at most 820 m) a wood had no shade in it at all and took it on in a ring round
+// the camera. Past the same border as the ground's, a leaf asks the grid. A crown is one depth there, its middle's: what
+// lies behind it from the sun is shaded over some metres, not at a step, so a crown's far side darkens and its lit side stays.
+float crown_tap_soft(uint packed, float receiver, float soft) {
+    float over = (float(packed >> 16) - receiver) / soft;
+    return packed == 0u ? 0.0 : float(packed & 65535u) / 65535.0 * smoothstep(-0.4, 1.0, over);
+}
+float crown_level_soft(vec3 pos, bool outer) {
+    vec2 uv = tree_grid_xy(pos.xy, outer);
+    ivec2 cell = ivec2(floor(uv));
+    int width = outer ? TREE_FAR : TREE_NEAR;
+    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(width - 1)))) return 0.0;
+    TreeRead src = TreeRead(scene.tree_shadow_map.xy);
+    int i = tree_grid_index(cell, outer);
+    vec2 f = fract(uv);
+    float z = tree_grid_depth(pos.z), soft = outer ? 24.0 : 18.0;      // (the grid's depth: 6 steps a metre)
+    return mix(mix(crown_tap_soft(src.val[i], z, soft), crown_tap_soft(src.val[i+1], z, soft), f.x),
+               mix(crown_tap_soft(src.val[i+width], z, soft), crown_tap_soft(src.val[i+width+1], z, soft), f.x), f.y);
+}
+float foliage_crown_shadow(vec3 world_pos) {
+    if (all(equal(scene.tree_shadow_map.xy, uvec2(0)))) return 0.0;
+    float rim = uintBitsToFloat(scene.tree_shadow_map.w&0x7fffffffu);
+    float d = distance(world_pos, scene.camera_pos.xyz);
+    float range = uintBitsToFloat(scene.tree_shadow_map.z);
+    // (each tree enters the grid over 0.70 - 0.96 of the rim as its traced shape goes: the same band)
+    float amount = rim > 0.0 ? smoothstep(0.70 * rim, 0.96 * rim, d) : 1.0;
+    if (amount <= 0.0 || d >= range + 120.0) return 0.0;
+    vec3 pos = tree_light_position(world_pos, scene.tree_shadow_right, scene.tree_shadow_up, scene.tree_shadow_sun);
+    float edge = max(abs(pos.x), abs(pos.y));
+    if (edge >= 4020.0) return 0.0;
+    float w = smoothstep(780.0, 920.0, edge);
+    float a = w < 1.0 ? crown_level_soft(pos, false) : 0.0;
+    float b = w > 0.0 ? crown_level_soft(pos, true) : 0.0;
+    return min(1.0, mix(a, b, w) * amount * scene.rt_params.w);
+}
 // The cached far sun shadow on the ground: the distant crowns and, past the ground's far ray, still objects.
 // `crowns`: the trees' part alone (leaves hide the sky; a far building's shadow takes none: terrain_rm_main_light.glsl).
 float terrain_tree_shadow(vec3 world_pos, out float crowns) {
