@@ -13,6 +13,7 @@
 #include "engine/body_drive.h"
 #include "game/player.h"
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
@@ -50,7 +51,8 @@ const AnimationSet* lafan() {
             const std::string n = e.path().filename().string();
             if (n.rfind("soldier_lafan_v", 0) != 0) continue;
             const int v = std::atoi(n.c_str() + 15);
-            if (v > best_v) { best_v = v; best = e.path(); }
+            // (of one version the newest: a changed soldier.qanim gives a cook of another name beside the old one)
+            if (v > best_v || (v == best_v && e.last_write_time(ec) > std::filesystem::last_write_time(best, ec))) { best_v = v; best = e.path(); }
         }
         std::string why;
         ok = best_v >= 0 && set.load(best.string().c_str(), &why);
@@ -1656,4 +1658,33 @@ TEST_CASE("A body carries on a little at a stop, and its head goes first into a 
     }
     INFO("lead " << lead);
     CHECK(lead > 0.10f); CHECK(lead < with.tuning.turn_lead_max + 0.05f);
+}
+
+TEST_CASE("gait: a sprint's knees flow through the push-off, on the flat and uphill", "[anim][gait][sprint]") {
+    // (2026-12-25, offline ease_knees: the generated sprints locked the knee straight for two frames and had it 57 degrees bent in the
+    //  next. A drawn frame's step differed from the one before by 18.8 degrees, on the flat and uphill; now 9.1 and 12.2)
+    for (const AnimationSet* set : { shipped(), lafan() }) {
+        if (!set) continue;
+        for (const char* name : { "sprint", "hill30_up_sprint" }) {
+            const gait::Scenario* sc = gait::find_scenario(name);
+            REQUIRE(sc);
+            std::vector<gait::Frame> frames;
+            gait::run(*set, *sc, &frames);
+            const Rig& rig = set->runtime->rig();
+            const float worst = [&] {
+                float w = 0.0f;
+                for (size_t f = 122; f < frames.size(); ++f)
+                    for (const auto& r : { std::array{ Role::LeftUpLeg, Role::LeftLeg, Role::LeftFoot }, std::array{ Role::RightUpLeg, Role::RightLeg, Role::RightFoot } }) {
+                        auto bend = [&](const gait::Frame& q) {
+                            const glm::vec3 a = q.model[size_t(rig[r[0]])], b = q.model[size_t(rig[r[1]])], c = q.model[size_t(rig[r[2]])];
+                            return glm::degrees(std::acos(glm::clamp(glm::dot(glm::normalize(b - a), glm::normalize(c - b)), -1.0f, 1.0f)));
+                        };
+                        w = std::max(w, std::abs(bend(frames[f]) - 2.0f * bend(frames[f - 1]) + bend(frames[f - 2])));      // (how much its step changes from one to the next)
+                    }
+                return w;
+            }();
+            CAPTURE(name, set == lafan(), worst);
+            CHECK(worst < 14.0f);
+        }
+    }
 }

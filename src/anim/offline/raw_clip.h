@@ -18,6 +18,16 @@ struct RawClip {
     float            time_of(int f) const { return float(f) / info.sample_rate; }
 };
 
+// A KNEE THAT SNAPS (2026-12-25): the generated sprints push off onto a leg locked straight for two frames, and in the next the knee is
+// 40 - 57 degrees bent (1200 - 1700 degrees a second from nothing). Each knee's bend over the take becomes the smoothest curve near it -
+// the frames its foot stands in hold on to theirs `stand_weight` times as hard - and the ankle goes with it on its line from the hip.
+struct KneeEaseParams { float smooth = 1.0f, stand_weight = 12.0f, least_deg = 6.0f; };
+struct KneeEase { float moved = 0.0f, stand_moved = 0.0f; };      // metres an ankle moved at most: in the air, standing
+KneeEase ease_knees(const SkeletonDef& s, RawClip& c, const KneeEaseParams& p = {});
+
+// Every frame's knee bends (degrees), their step to the next frame, the ankles' height (cm) and the contacts, printed (a cook's --trace).
+void print_knees(const SkeletonDef& s, const RawClip& c);
+
 // Model-space joint rotations and positions of one frame, the root's travel included
 // ("clip space": where the performer was in the capture volume, re-based to start at the origin).
 void clip_fk(const SkeletonDef& s, const RawClip& c, int frame, std::vector<glm::quat>& rot, std::vector<glm::vec3>& pos);

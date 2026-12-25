@@ -312,7 +312,7 @@ The LaFAN set, the one the player plays on a machine that has it. Its 15 worst b
 | lab_turn90 | 10.4 | 12.7 | 0.7 | 2.0 | 21.6 | 28.4 | 3.0 | 3.0 |
 | lab_ramp20 | 12.4 | 6.1 | 2.7 | 3.5 | 25.4 | 20.1 | 2.5 | 2.5 |
 
-Why: a sprint now stays in one take (`hy_sprint_s37`), and the takes have a few frames in which the knee itself snaps by up to 25 degrees; the hopping happened to pass them by. They show most uphill. Cleaning those frames in the take is the real cure. The two step-asides of the scenes (`scene_aside14*`) lift the foot higher, still under 6 cm. The other slides are a frame or two. On the LaFAN set `turn180` and `lab_turn90` pop 2 cm more, one frame each as the turn's take comes in.
+Why: a sprint now stays in one take (`hy_sprint_s37`), and the takes have a few frames in which the knee itself snaps by up to 25 degrees; the hopping happened to pass them by. They show most uphill. Cleaning those frames in the take is the real cure. (Done later the same day: "The sprint's knees" at the end.) The two step-asides of the scenes (`scene_aside14*`) lift the foot higher, still under 6 cm. The other slides are a frame or two. On the LaFAN set `turn180` and `lab_turn90` pop 2 cm more, one frame each as the turn's take comes in.
 
 All scenarios:
 
@@ -423,3 +423,24 @@ All scenarios:
 | lab_ramp10 | 15.2 | 8.6 | 4.8 | 3.2 | 24.4 | 20.3 | 2.9 | 2.9 |
 | lab_ramp20 | 18.1 | 6.4 | 8.0 | 1.2 | 35.9 | 15.8 | 2.8 | 3.0 |
 | lab_stairs | 13.4 | 9.1 | 2.6 | 3.2 | 25.7 | 23.6 | 2.4 | 2.5 |
+
+## The sprint's knees (2026-12-25)
+
+The generated sprint takes push off onto a knee locked at 5 degrees for two frames of the take (30 a second) and have it 40 - 57 degrees
+bent in the next one. `ease_knees` (`src/anim/offline/raw_clip.h`) makes each knee's bend over a take the smoothest curve near it, the
+frames its foot stands in held 12 times as hard; the ankle goes along on its line from the hip and never lower than a standing one.
+In the takes: the largest step from one frame to the next 57 -> 32 degrees (a real sprint's own pace), the largest change of that step
+71 -> 27; an ankle moves at most 5.5 cm in the air, 0.4 standing.
+
+`vibe_animcook --sprints <hy_loco dir> <base.qanim> <out.qanim>` makes only the seven `hy_sprint*` clips again; every other clip and
+the search's database stay byte for byte (`--as-before` proves the sources still give the bytes in the base, `--trace` prints the
+knees). `soldier.qanim` was changed with it, so the LaFAN set is cooked again at the next start (a few seconds).
+
+| both sets, worst of a scenario | before | now |
+|---|---|---|
+| sprint: pop, turn in a frame | 8.4 cm, 18.9 deg | 6.2, 10.1 |
+| uphill sprints: pop, turn | 9.2 - 10.2 cm, 21.9 - 23.7 deg | 6.1 - 6.4, 9.0 - 15.5 |
+| downhill sprints: pop, turn | 7.6 - 8.7 cm, 16.8 - 20.9 deg | 6.4 - 8.6, 9.6 - 18.4 |
+| mean of all 105: pop, turn | 6.4 cm, 16.4 deg | 6.0, 15.1 |
+
+Nothing got worse by more than 0.1 cm. Test: `[sprint]` in `tests/anim/test_gait.cpp`.
