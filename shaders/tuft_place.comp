@@ -1723,8 +1723,8 @@ void main() {
         col.b += 2.0;
     } else if (far_ring && dkind < 0 && heath_k <= 0.35 && par[0].w > 0.5 && (home || fl_grid_inside(xz))) {      // (round 2: only where the forest is known - the home tile's cover picture, or the flora grid; beyond, a wood's far turf got meadow colours)
         // THE WILD FLORA FROM AFAR (2026-12-13): the far turf takes the colour of the flowers its ground's community grows - the
-        // same rule and dice as flora_place (flora_community.glsl), so a poppy drift reads red from 300 m, a thrift slope pink,
-        // the heath's gorse yellow. A share of the clumps (the flowers' own density), half way to the flower's colour.
+        // same rule and dice as flora_place (flora_community.glsl), so a poppy drift reads red from 300 m, a thrift slope pink.
+        // A share of the clumps (the flowers' own density), half way to the flower's colour.
         FlGround G = fl_ground(PB, xz, h, Nn, home);
         vec4 season = vec4(0.0, 1.0, 0.0, 0.0) * (1.0 - par[1].w - par[2].w) + vec4(0.0, 0.0, par[1].w, par[2].w);
         int  comm;

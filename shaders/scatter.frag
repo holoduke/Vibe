@@ -715,6 +715,8 @@ void main() {
                 if (reed) albedo = mix(albedo, vColor * 0.55, 0.6) * mix(1.0, 1.25, smoothstep(0.75, 1.0, t)) +
                                    vec3(0.10, 0.08, 0.02) * smoothstep(0.82, 1.0, t);
             }
+            // (the alpine rose, by its crimson-pink bells: a dark evergreen leaf - engine/scatter_flora_meshes.inl)
+            if (vColor.r > 0.55 && vColor.g < 0.32 && vColor.b > 0.22 && vColor.b < 0.52) albedo *= vec3(0.46, 0.56, 0.72);
             // Relief: the blade bulges between the veins.
             vec3 across = normalize(cross(N, vec3(0.0, 1.0, 0.0)) + vec3(1e-4));
             float bump = (fract(vph) - 0.5) * (1.0 - vein) * (1.0 - smoothstep(0.25, 0.9, vfw));

@@ -139,6 +139,18 @@ TEST_CASE("flora: species by community and season - drifts of one flower", "[flo
     REQUIRE(differ >= 2);
 }
 
+TEST_CASE("flora: the alpine rose grows on the hills and not by the sea", "[flora]") {
+    int hills = 0, coast = 0;
+    for (int i = 0; i < 20000; ++i) {
+        const auto g = at(u01(i, 1) * 6000.0f - 3000.0f, u01(i, 2) * 6000.0f - 3000.0f, 60.0f, 20.0f);
+        const int h = fl::pick_in(g, kSummer, fl::kHill, u01(i, 3), u01(i, 4)), c = fl::pick_in(g, kSummer, fl::kCoast, u01(i, 3), u01(i, 4));
+        hills += h >= 0 && fl::kMesh[h] == 46;
+        coast += c >= 0 && fl::kMesh[c] == 46;
+    }
+    CHECK(hills > 200);
+    CHECK(coast == 0);
+}
+
 TEST_CASE("flora: river banks favour clover, sun-facing meadows favour poppies", "[flora]") {
     int flowers[2]{}, damp[2]{};
     for (int i=0; i<12000; ++i) {
