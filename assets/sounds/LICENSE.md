@@ -16,3 +16,6 @@ CC0 license text: https://creativecommons.org/publicdomain/zero/1.0/
 
 `party/` (the party centre: ball, pins, machine, crowd, 2026-12-22) and `../music/afterglow_*.ogg` (its club, lanes and roof
 music) were generated for this game: no recordings of others.
+
+`impact_reports/` (what a bullet hits, 2026-12-25): generated from text descriptions for this game, then cut and levelled by
+`tools/sound/bullet_hits.py`; the ricochets are computed there. No recordings of others.

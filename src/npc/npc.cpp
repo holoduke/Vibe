@@ -1081,6 +1081,7 @@ void World::set_walkers(const std::vector<glm::vec3>& feet, const std::vector<Wa
 void World::set_obstacles(const std::vector<Obstacle>& obs) { d_->obstacles = obs; }
 void World::set_scene_clear(const std::vector<SceneClear>& boxes) { d_->scene_clear = boxes; }
 void World::set_nav(NavQuery* nav) { d_->nav = nav; }
+void World::set_cover_spots(std::function<void(glm::vec3, float, std::vector<CoverPoint>&)> spots) { d_->cover_spots = std::move(spots); }
 void World::set_floor(std::function<float(glm::vec3)> solid_top) { d_->floor_top = std::move(solid_top); }
 bool World::nav_site(const std::string& nav_file, bool on) {
     for (size_t i = 0; i < d_->site_files.size() && i < 64; ++i)

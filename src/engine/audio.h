@@ -62,7 +62,7 @@ enum class ClipID : uint16_t {
     NpcPoliceFirst = CasingFirst + 6,
     NpcSoldierFirst = NpcPoliceFirst + 25,
     ImpactFirst = NpcSoldierFirst + 25,
-    ReactionFirst = ImpactFirst + 50,
+    ReactionFirst = ImpactFirst + 80,
     FootballFirst = ReactionFirst + 70,
     TennisFirst = FootballFirst + 58,
     // PORT SHORESIDE (assets/sounds/harbor/; loaded near it: places/harbor_life.cpp) - in its file order

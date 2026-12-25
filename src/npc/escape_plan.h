@@ -95,6 +95,34 @@ struct Choice {
     }
 };
 
+// BEHIND SOMETHING (2026-12-25, the owner: "run from one place to another to hide, behind cars or trees"): the nearest of `spots`
+// (npc/nav_query.h) with something between it and the threat that he reaches without running at the threat, that nobody else has,
+// and that hides him (`hides`, asked of the best few only). Its number, or -1.
+constexpr float kSpotReach=26.f;
+template<class Spots,class Walkable,class Hides>
+int hiding_spot(const Choice& plan,glm::vec3 feet,const Spots& spots,Walkable walkable,Hides hides) {
+    struct Best { float score; int id; };
+    std::array<Best,4> best;
+    best.fill({-1e9f,-1});
+    for (int i=0;i<int(spots.size());++i) {
+        const auto& s=spots[size_t(i)];
+        const auto q=flat(s.pos);
+        const auto to=plan.danger-q;
+        const float far_off=glm::length(to),run=glm::distance(q,plan.start);
+        if (far_off<7.f || run>kSpotReach || std::abs(s.pos.y-feet.y)>2.5f) continue;
+        const float between=glm::dot(flat(s.normal),to)/far_off;
+        if (between<.75f || plan.exposure(plan.start,q)>2.f) continue;
+        bool taken=false;
+        for (int k=0;k<plan.count;++k) taken|=glm::distance(q,plan.claims[size_t(k)].shelter)<1.3f;
+        if (taken) continue;
+        Best b{8.f*between-run+.2f*std::min(far_off,40.f),i};
+        for (auto& have:best) if (b.score>have.score) std::swap(b,have);
+    }
+    for (const auto& b:best)
+        if (b.id>=0 && walkable(feet,spots[size_t(b.id)].pos) && hides(spots[size_t(b.id)])) return b.id;
+    return -1;
+}
+
 // A workbench or loading bay may have only one link, back toward the
 // shooter. Look for an escape along the building or across the yard.
 // A candidate needs a walkable segment, not just an empty endpoint.

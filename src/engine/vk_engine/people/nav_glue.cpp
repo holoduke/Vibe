@@ -108,6 +108,20 @@ void nav_shutdown() {
     if (G.w) G.w->stop();
 }
 
+// Where somebody can hide within r of c: what the navmesh knows (walls, low things, standing cars) and behind the trees near him.
+void VulkanEngine::cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) {
+    if (auto* q = nav_query()) q->cover_candidates(c, r, out);
+    int trees = 0;
+    for (const auto& a : wv_cols_) {
+        const float x = 0.5f * (a.min.x + a.max.x), z = 0.5f * (a.min.z + a.max.z);
+        if ((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) > r * r) continue;
+        const float half = 0.25f * (a.max.x - a.min.x + a.max.z - a.min.z), y = car_ground(x, z);
+        if (half < 0.16f || half > 1.2f || a.max.y - y < 1.8f || std::abs(y - c.y) > 4.0f) continue;      // (a sapling hides nobody)
+        npc::trunk_cover(glm::vec3(x, y, z), half, out);
+        if (++trees == 24) break;
+    }
+}
+
 npc::NavQuery* VulkanEngine::nav_query() {
     NavGlue& G = ng();
     return G.w ? static_cast<npc::NavQuery*>(G.w.get()) : nullptr;
@@ -372,6 +386,7 @@ void VulkanEngine::nav_tick(float dt) {
     if (npc_ && !G.npc_wired && !npc_->replica()) {
         G.npc_wired = true;
         npc_->set_nav(&G.strict);
+        npc_->set_cover_spots([this](glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) { cover_spots(c, r, out); });
         // (the site files as npc_world.cpp gave them to add_site / load_site)
         static const char* kSiteNavs[] = { "assets/places/service_station/gasstation.nav", "assets/places/beach/beach.nav", "assets/places/office/office.nav", "assets/places/launch_site/site.nav",
             "assets/places/launch_gate/gate.nav", "assets/places/airfield/airfield.nav", "assets/places/quarry/quarry.nav", "assets/places/works_depot/depot.nav",

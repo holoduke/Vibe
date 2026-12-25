@@ -299,7 +299,9 @@
         rm_road_uv += rm_road_warp(pos.xz);      // (terrain_rm_noise_road.glsl: the relief march round the eye adds the same)
     }
     nor = calcNormal(pos, t);
+#ifndef VIBE_BAKE      /* (a texel of the bake is never on such a face) */
     if (g_patch_steep > 0.0) nor = normalize(mix(nor, rm_patch_coarse_n(pos.xz, t), g_patch_steep));       // (a face the patch mesh cannot follow: shaded as the mesh draws it - terrain_rm_heightfield.glsl rm_patch_hit)
+#endif
     // The sun-shadow terms from the low-resolution pass (settings: 'sun shadows at low
     // resolution'): the four blocks round this pixel, each used only if its hit lies on this
     // pixel's own surface - its distance must be what a neighbouring ray would find on the
@@ -1073,8 +1075,10 @@
     // (2026-12-23, the owner on the long range: "low detail snow and high detail changing when I am moving". A steep face is worked
     //  out here, per pixel, beside baked ground. Without this it asked its own fine normal where snow lies - speckles - where the
     //  baked texel beside it asks the land's slope - a clean rim -, and the border between the two moved with the eye.)
-    if (g_snow > 0.01 && t < 60.0 && (g_bake_why == 2 || g_bake_why == 3)) snow_ground(pos.xz, pos.y > kSnowLowest - 1.0);
-    else if (g_snow <= 0.01 && t < 2500.0 && pos.y > kSnowLowest - 1.0 && rangeClimateY(pos.y, pos.xz) > kSnowLowest - 1.0) snow_ground(pos.xz, true);
+    // (one call: each is a copy of the ground's height in the compiled shader)
+    bool snow_high = pos.y > kSnowLowest - 1.0;
+    if (g_snow > 0.01 ? t < 60.0 && (g_bake_why == 2 || g_bake_why == 3)
+                      : t < 2500.0 && snow_high && rangeClimateY(pos.y, pos.xz) > kSnowLowest - 1.0) snow_ground(pos.xz, snow_high);
 #endif
     if (!g_mat_nm_ok && g_nb_ok) g_mat_nm = g_snow_n = normalize(vec3(g_nb.x, 1.0, g_nb.y));
     else if (!g_mat_nm_ok) g_mat_nm = g_snow_n = nor;

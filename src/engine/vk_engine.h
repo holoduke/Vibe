@@ -71,7 +71,7 @@ namespace vibe::net { struct PlaneState; }      // (engine/net/net_state.h)
 struct ImFont;      // Dear ImGui (HUD fonts)
 namespace vibe::vegrt { struct Slots; }
 namespace vibe::roadside::stops { struct Hit; }
-namespace vibe::npc { class World; struct View; struct Obstacle; class VehicleSpace; class Works; class NavQuery; }
+namespace vibe::npc { class World; struct View; struct Obstacle; class VehicleSpace; class Works; class NavQuery; struct CoverPoint; }
 namespace vibe::game::story { struct Place; struct Clear; }    // (game/story_seq.h)
 namespace vibe::game::custody { struct Verdict; }    // (game/custody.h)
 namespace vibe::anim { struct AnimationSet; class CharacterAnimator; struct CharacterAnimationInput; struct AnimTuning; struct WeaponDef; struct SeatExtras; }
@@ -2222,6 +2222,7 @@ private:
     // thread, fed the players, the tiles' ground, the packages' bakes and the obstacles; the host's (or a game alone).
     void nav_tick(float dt);                                               // (npc_tick) feed it, the debug view's snapshot, its log
     void nav_debug_draw();                                                 // (the HUD's pass) VIBE_NAV_DEBUG: the mesh, the paths, cover
+    void cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out);      // places to hide within r: walls, cars, trees
     npc::NavQuery* nav_query();                                            // the navmesh's queries (null: none yet) - the fight's, the people's
     struct PkgNav { std::string id, root, navmesh; glm::mat4 X{1.0f}; glm::vec4 plot{0.0f}; std::vector<glm::vec4> cars; std::vector<glm::vec3> probes; };      // (probes: the tops of its widest floors, in the chart - the bake's line-up check)      // (cars: x, y, z, yaw in the package's frame; w the yaw)
     void pkg_nav_list(std::vector<PkgNav>& out, bool probes = false) const;                    // (package_stream.cpp) the packages whose sidecar is in, with a baked navmesh
@@ -3381,6 +3382,7 @@ private:
     void      npc_car_test(InputFrame& in);       // (jeep.cpp) VIBE_TEST_NPC_CAR: into an NPC car, and away
     void      npc_car_add(const JeepState& kind); // (jeep.cpp) one more car without physics of that kind in the pool lent to the NPC cars
     void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false, bodyhit::Site site = {}, bool cabin_fire = false);
+    void      body_hit_sound(glm::vec3 at, bodyhit::Site site, bool plated);
     // ---- Cars that strike people, blasts that throw them (car_hits.cpp; the maths: npc/hit_physics.h) ----
     void      car_hits_tick(float dt);                                    // (npc_tick, after the systems stepped) the NPC cars' strikes, the driven car against people
     bool      npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell, uint32_t driver=1, uint32_t car=0);   // somebody of the NPC world struck by a car: down, hurt or dead

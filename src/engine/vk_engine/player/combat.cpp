@@ -1110,8 +1110,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     if (world_sound_) world_sound_->impact(impact_audio::Water, hit_pos);
                     spawn_water_splash(hit_pos, 1.0f);
                 } else if (was_car_hit) {
-                    if (world_sound_) world_sound_->impact(impact_audio::Metal, hit_pos);
-                    // (car_shot_apply: the car's own scorch, sparks and knock - no decal in the world behind it)
+                    // (car_shot_apply: the sound of what was struck, the car's own scorch, sparks and knock - no decal in the world behind it)
                 } else {
                 // (GPU particles: a hit in the earth throws up chips and a puff of dust, no sparks;
                 //  anything harder sparks - engine/gpu_particles.h)
@@ -1190,7 +1189,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     }
                     // (a strike's flash, chips and a lingering puff on stone, splinters on wood: gun_fx.cpp)
                     if (gunfx_impact(hit_pos, glm::normalize(fwd - glm::normalize(saved_dir + glm::vec3(1e-5f)) + glm::vec3(0.0f, 1e-4f, 0.0f)), saved_dir, int(hit_mat), sample_terrain_height(hit_pos.x, hit_pos.z) - 0.02f) && audio_)
-                        world_sound_->play_at(ClipID::BulletPass3, hit_pos, 0.35f, 0.12f, 0.1f);      // (a ricochet: its whine - the whiz of a passing round)
+                        world_sound_->impact(impact_audio::Ricochet, hit_pos);
                     if (static const bool lg = std::getenv("VIBE_LOG_SPARKS") != nullptr; lg)      // VIBE_LOG_SPARKS=1: each strike's sparks (material, count, speed, streak length)
                         log::infof("[sparks] material %d, struck at %.0f m/s, head-on %.2f: %d + %d flecks at %.1f m/s, r %.1f mm, %.2f s, streak %.0f mm",
                                    int(hit_mat), double(it->initial_speed), double(head_on), sp.count, sp.fast, double(sp.speed), double(sp.radius * 1000.0f), double(sp.life),

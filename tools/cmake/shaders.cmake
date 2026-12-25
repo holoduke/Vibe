@@ -222,6 +222,7 @@ vibe_shader(terrain_march_lo.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_M
 vibe_shader(water.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_WATER=1 NOTE "terrain_raymarch water variant")
 vibe_shader(terrain_water_pass.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_WATER_PASS=1 NOTE "the terrain's water pass")
 vibe_shader(terrain_hit.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_HIT=1 NOTE "the terrain's hit pass")
+vibe_shader(terrain_hit_patches.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_HIT=1 -DVIBE_PATCHES_ONLY=1 NOTE "the hit pass while the patches draw the ground")
 
 file(GENERATE OUTPUT "${SHADER_OUTPUT_DIR}/hot_manifest.txt" CONTENT "${VIBE_HOT_MANIFEST}")
 

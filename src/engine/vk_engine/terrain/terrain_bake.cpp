@@ -247,7 +247,7 @@ void VulkanEngine::init_terrain_bake() {
         // (in the queue of the large builds, vk_pipelines.h: first - the smallest, and the ground's
         // look waits for it)
         S.build = vkpipe::build_graphics_pipeline_async(device_, cfg, -1,
-            {std::string(VIBE_SHADER_DIR) + "/terrain_bake.frag.spv",6039288});
+            {std::string(VIBE_SHADER_DIR) + "/terrain_bake.frag.spv",4454148});
     }
     const double mtex = double(TerrainBakeState::kSize) * TerrainBakeState::kSize / (1024.0 * 1024.0);
     log::infof("[terrain] baked ground texture: %d levels of %d x %d texels (3 pictures, %.0f MB%s), level 0 at %.2f cm a texel",

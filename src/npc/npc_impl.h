@@ -304,6 +304,7 @@ struct Agent {
     float pass_time = 0.f;               // time left to rejoin the path after avoiding somebody
     foot_traffic::Choice foot_pass;
     glm::vec3 threat{0.0f};                            // where that was
+    glm::vec2 hidden_from{0.0f};      // behind something (World::set_cover_spots): the way from there to it, level; 0: not
     glm::vec3 safe{0.0f}; bool free_run = false;       // fleeing: where to (along `route` first, or straight over the land)
     uint32_t body = 0; int ring = -1; float stay = 0.0f;      // gathering: round which body, at which place of its ring, how long yet
     uint32_t looked = 0;                               // the body it last stood round (it does not come back to it)
@@ -494,6 +495,7 @@ struct World::Impl {
     struct Src { glm::vec3 p; float t0, full, last; ThreatKind kind; };      // where threats came from lately (crowd_threats: a burst, a gun that goes on)
     std::vector<Src> srcs;
     int n_threats = 0, n_probes = 0;
+    std::function<void(glm::vec3,float,std::vector<CoverPoint>&)> cover_spots; std::vector<CoverPoint> hide_spots;      // (World::set_cover_spots)
     std::function<bool(glm::vec3,glm::vec3)> cover; // static obstruction between a threat and a crouching head
     // (crowd_flee: what is between the threat and a hiding place, asked once a step per place - all who flee the same
     //  blast share it; it was asked again for each of them: 70 people at the station, 4 places each, a 25 - 33 ms frame)

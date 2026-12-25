@@ -19,6 +19,7 @@
 // (the player turns to that car - jeep_all_ index, or -1: the nearest NPC car - and fires n laser
 // shots 8 frames apart at what: 0 its front left tyre, 1 its engine bay, 2 its fuel tank; ,0 at the end: the
 // player does not turn - the shot goes off to the side of the view, for a picture of the beam).
+#include "engine/world_sound.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/rolling_tyre.h"
 #include "engine/vk_engine/state/car_damage.h"
@@ -181,7 +182,7 @@ void VulkanEngine::car_shot_apply(JeepState& J, glm::vec3 hit, glm::vec3 dir, bo
     const float burn0 = C->st.burn;
     const car_damage::ShotOut o = car_damage::shot(C->st, C->model->pieces, lp, ld, C->model->toughness, scale);
     ++C->changes; C->placed_dirty = true;
-    if (cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ hit, 2.0f, 0.0f });       // (a knock where it hit: CarDamageState::sound)
+    if (world_sound_) world_sound_->impact(o.tyre >= 0 ? impact_audio::Tyre : impact_audio::Panel, hit);
     // sparks off the metal (a tyre: a puff of rubber dust instead)
     if (gpup::on()) {
         gpup::Burst s; s.kind = o.tyre >= 0 ? gpup::Smoke : gpup::Spark;
