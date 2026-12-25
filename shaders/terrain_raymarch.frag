@@ -136,7 +136,7 @@ layout(set = 0, binding = 75) uniform sampler2D u_stop_depth;
 layout(set = 0, binding = 34) uniform sampler2D u_march_lo;
 // ... and the sun-shadow terms at those blocks' hits (binding 35, RGBA16F; see outShadeLo).
 layout(set = 0, binding = 35) uniform sampler2D u_shade_lo;
-#if defined(VIBE_GROUND) || defined(VIBE_WATER_PASS) || defined(VIBE_HIT)
+#if defined(VIBE_GROUND) || defined(VIBE_WATER_PASS) || defined(VIBE_HIT) || defined(VIBE_LITE_WATER)
 // The surface's hit, handed from the hit pass (VIBE_HIT) to the ground pass (VIBE_GROUND) and the
 // water pass (VIBE_WATER_PASS) - binding 64, RGBA32F, written for every pixel by the hit pass;
 // vk_engine/terrain_water_pass.cpp. y = 0: no surface (sky, or an object in front); y = 3: the
@@ -232,6 +232,14 @@ bool g_rq_leaf_solid = false;
 // derivatives whole): it traces no ray. Before, such a pixel went on as the quad's helper and traced every ray set
 // of the lighting from a place that is not on the ground - seen by nobody, paid in full.
 bool g_rm_dead = false;
+// This pixel is another build's (terrain_rm_main_ground.glsl): dropped, or - in a 2 x 2 quad that has one of ours - demoted.
+#ifdef RM_QUAD_SHARE
+#define RM_YIELD(mine_) { bool m_ = (mine_) && !g_rm_dead; \
+    if (!(subgroupQuadBroadcast(m_, 0u) || subgroupQuadBroadcast(m_, 1u) || subgroupQuadBroadcast(m_, 2u) || subgroupQuadBroadcast(m_, 3u))) discard; \
+    if (!m_) { g_rm_dead = true; demote; } }
+#else
+#define RM_YIELD(mine_) { if (!(mine_)) discard; }
+#endif
 // Leaf-coloured sun shadows (scene.lp_flags bit 4; as deferred_lighting.frag g_rq_leaf_tint):
 // while set, a leaf lets 25 % of the light by in its own hue and g_rq_T keeps the product.
 bool g_rq_leaf_tint = false;
@@ -974,17 +982,7 @@ void main() {
         //  down a wall -, not by the material's own normal: a pebble's or a clod's steep side made single
         //  texels unusable and left speckles and whole banks to the per-pixel path)
         // (the slope of the surface the patch mesh draws, over a metre or two texels)
-        float land_ny;
-        {
-            float le = max(pc.model[0].z * 2.0, 0.5);
-            float lx = 0.0, lz = 0.0;
-            RM_ONE_COPY for (int i = 0; i < 4; ++i) {      // (one copy of the height in the code)
-                float s = (i & 1) == 0 ? le : -le;
-                float lh = rm_patch_height(bake_xz + (i < 2 ? vec2(s, 0.0) : vec2(0.0, s)), pc.model[0].w, false) * sign(s);
-                if (i < 2) lx += lh; else lz += lh;
-            }
-            land_ny = 2.0 * le * inversesqrt(4.0 * le * le + lx * lx + lz * lz);
-        }
+        float land_ny = 2.0 * bake_le * inversesqrt(4.0 * bake_le * bake_le + dot(bake_sl, bake_sl));      // (terrain_rm_main_bake.glsl)
         // (round 6, 2026-12-12: the NEAR levels - texels under 10 cm - leave rocky ground steeper than ~44 degrees (texels stretched 1.4 x and more) to the per-pixel
         //  path, which lays the rock along the slope: a picture from above has 1 / ny too few texels down a slope, and its
         //  rock and scree were smeared and streaked down every rocky slope - the path debug view, VIBE_RM_SKIP=134217728,

@@ -5,6 +5,8 @@
 // Before the include: `scene` (scene_ubo.glsl), `topLevelAS`, and LEAF_ATLAS (the foliage atlas' sampler).
 #ifndef DL_RAYS_GLSL
 #define DL_RAYS_GLSL
+#extension GL_EXT_control_flow_attributes : enable
+#define DL_ONE_COPY [[dont_unroll]]
 
 // 32-tap Vogel disk — same one cube.frag uses for PCSS sample placement.
 const vec2 kVogel[32] = vec2[32](
@@ -104,29 +106,34 @@ bool any_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float t_hit
     g_rq_body = t_hit < 0.30 && rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) == kBodyRayTag;
     return true;
 }
+// ONE COPY OF THE RAY (2026-12-25): a driver pastes every call in, so a ray that may be carried on is a loop round one
+// call, not a call per case (docs/systems/loading-and-streaming.md "One copy"). A person's pixel in the sun
+// (g_rq_body_faces) is carried on up to three times - a shoulder's copy inside the chest's; any other once:
+//  - from the receiver's own face (g_rq_from_solid);
+//  - through a person's coarse traced copy within 15 cm of the start (2026-11-29, the owner: "black patches sometimes" on
+//    people. A person is traced as its coarsest level (body_rt.cpp) while drawn finer, with clothes: where the coarse copy
+//    stands out of the drawn skin a ray leaving the skin met it at once, front or back - dark blotches that moved with the
+//    pose. Further off it still casts.)
 bool any_hit_m(vec3 origin, vec3 dir, float t_max, uint mask) {
     g_rq_crossed_card = false;
-    float t; bool behind;
-    if (g_rq_body_faces) {      // (a person's pixel, the sun: see g_rq_body_faces)
-        vec3 T0 = g_rq_T;
-        for (int k = 0; k < 3; ++k) {      // (a shoulder's copy inside the chest's: up to three faces from behind)
-            if (!any_hit_once(origin, dir, t_max, mask, t, behind)) return false;
-            if (!(behind && t < 0.30 && (g_rq_body || g_rq_from_solid))) return true;
-            origin += dir * (t + 0.004); t_max = max(t_max - t - 0.004, 0.01);
+    vec3 T0 = g_rq_T;
+    bool near_body = false;
+    DL_ONE_COPY for (int k = 0; k < 4; ++k) {
+        float t; bool behind;
+        if (!any_hit_once(origin, dir, t_max, mask, t, behind)) return false;
+        bool own_face = behind && t < 0.30;
+        if (g_rq_body_faces) {
+            if (k == 3 || !(own_face && (g_rq_body || g_rq_from_solid))) return true;
             g_rq_T = T0;                   // (the leaves are counted again by the ray carried on)
+        } else {
+            bool body = g_rq_body && t < 0.15;
+            if (k == 1) return !(near_body && body);
+            if (!body && !(g_rq_from_solid && own_face)) return true;
+            near_body = body;
         }
-        return any_hit_once(origin, dir, t_max, mask, t, behind);
+        origin += dir * (t + 0.004); t_max = max(t_max - t - 0.004, 0.01);
     }
-    if (!any_hit_once(origin, dir, t_max, mask, t, behind)) return false;
-    // (2026-11-29, the owner: "black patches sometimes" on people. A person is traced as its coarsest level
-    //  (body_rt.cpp) while drawn finer, with clothes: where the coarse copy stands out of the drawn skin a
-    //  ray leaving the skin met it at once, front or back - dark blotches that moved with the pose. A body's
-    //  copy met within 15 cm of the ray's start is looked through; further off it still casts.)
-    if (g_rq_body && t < 0.15)
-        return any_hit_once(origin + dir * (t + 0.004), dir, max(t_max - t - 0.004, 0.01), mask, t, behind) && !(g_rq_body && t < 0.15);
-    if (!(g_rq_from_solid && behind && t < 0.30)) return true;
-    // (carried on from the receiver's own face)
-    return any_hit_once(origin + dir * (t + 0.004), dir, max(t_max - t - 0.004, 0.01), mask, t, behind);
+    return true;
 }
 
 bool any_hit(vec3 origin, vec3 dir, float t_max) {
@@ -202,34 +209,30 @@ bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float o
     }
     return false;
 }
+// (carried on by the rules of any_hit_m, round one call)
 bool closest_hit_m(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t, bool surface) {
-    bool behind;
     g_rq_body = false;
-    if (!closest_hit_once(origin, dir, t_max, mask, out_t, behind, surface)) return false;
-    if (g_rq_body_faces) {      // (a person's pixel, the sun: a body's copy counts by its face - g_rq_body_faces)
-        float tb = 0.0;
-        for (int k = 0; k < 3 && behind && out_t < 0.30 && (g_rq_body || g_rq_from_solid); ++k) {
-            tb += out_t + 0.004;
-            if (!closest_hit_once(origin + dir * tb, dir, max(t_max - tb, 0.01), mask, out_t, behind, surface)) return false;
+    out_t = 0.0;
+    float base = 0.0;
+    bool near_body = false;
+    DL_ONE_COPY for (int k = 0; k < 4; ++k) {
+        float t; bool behind;
+        if (!closest_hit_once(origin + dir * base, dir, k == 0 ? t_max : max(t_max - base, 0.01), mask, t, behind, surface)) return false;
+        bool own_face = behind && t < 0.30, on = false;
+        if (g_rq_body_faces) on = k < 3 && own_face && (g_rq_body || g_rq_from_solid);
+        else {
+            bool body = g_rq_body && t < 0.15;
+            if (k == 0) { on = body || (g_rq_from_solid && own_face); near_body = body; }
+            else if (near_body && body) return false;
         }
-        g_rq_card_t += tb;
-        out_t += tb;
-        return true;
+        if (!on) {
+            g_rq_card_t += base;
+            out_t = base + t;
+            return true;
+        }
+        base += t + 0.004;
     }
-    if (g_rq_body && out_t < 0.15) {      // (a person's coarse traced copy at the ray's start: looked through - any_hit_m)
-        float tb = out_t + 0.004, tn;
-        if (!closest_hit_once(origin + dir * tb, dir, max(t_max - tb, 0.01), mask, tn, behind, surface) || (g_rq_body && tn < 0.15)) return false;
-        g_rq_card_t += tb + 0.004;
-        out_t = tb + tn;
-        return true;
-    }
-    if (!(g_rq_from_solid && behind && out_t < 0.30)) return true;
-    // (started inside the receiver's own traced shape - see g_rq_from_solid: carried on from its face)
-    float t0 = out_t + 0.004, t1;
-    if (!closest_hit_once(origin + dir * t0, dir, max(t_max - t0, 0.01), mask, t1, behind, surface)) return false;
-    g_rq_card_t += t0;
-    out_t = t0 + t1;
-    return true;
+    return false;
 }
 
 bool closest_hit_m(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t) {

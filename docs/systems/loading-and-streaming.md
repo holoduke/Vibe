@@ -122,6 +122,12 @@ time (afterwards it comes from `vibe_pipeline.cache` / the driver's cache). The 
   The ground shader the weather needs is compiled before the other one (`init_terrain_raymarch_pipeline`): the summer build, or with
   winter set the full one. A build now takes the driver 2 - 2.5 GB, so three run side by side where 13 GB are free. Cold start:
   first frame 46 s (was 166), the finished landscape 3.5 minutes after the launch (was 11), RAM at most 12.4 GB.
+- **Smaller shaders, second round** (2026-12-25, evening): the same rule in the other big ones. Instructions with every call pasted in:
+  `compose` 719 000 -> 101 000 (the planet the sky needs worked out once), lighting 228 000 -> 134 000 (`dl_rays.glsl`: one ray call in a loop),
+  trees 277 000 -> 141 000 (`VIBE_VEG_MESH` / `VIBE_VEG_ONLY`: no roads, people, ships in a plant's shader), the ground's bake
+  729 000 -> 567 000, the ground 893 000 -> 723 000. The ground also has a small build of its own that only reads the baked picture
+  (terrain.md "Ground, read only"). The start no longer waits for the low-resolution march, which nothing used.
+- **The notice while shaders compile** (`loader_screen.cpp draw_compile_notice`): a small HUD card with a ring; `VIBE_TEST_COMPILE_NOTICE=1` shows its whole life in 24 s.
 - **After a build: `bash tools/dev/warm.sh [<build>]`** compiles every shader into the tree's `vibe_pipeline.cache` with the player's settings, so nobody waits for them in the game.
 - **The driver compiles again after EVERY start** (measured 2026-12-25, driver 621.01, RTX 4080): with every pipeline a hit in
   our cache (`VIBE_LOG_PIPELINES=1`), one of its threads is busy for the first four minutes or so in most runs, from the first

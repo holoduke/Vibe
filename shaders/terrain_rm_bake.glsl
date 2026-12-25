@@ -23,11 +23,11 @@
 // The level goes by the DISTANCE (level 0 to g_bake_t0, each further level twice as far, the
 // two nearest blended): everything in the material that fades with distance is then read at
 // very nearly the distance it was baked for.
-// Levels 0..6 are the near ground, 7..9 the far ground (0.96 .. 3.84 m a texel, read out to
-// 512 x t0 = 1.6 km - the reference game keeps its ground in a cache out to the far terrain too).
+// Levels 0..6 are the near ground, 7..11 the far ground (0.96 .. 15.36 m a texel, read out to
+// 2048 x t0 = 6.5 km and, the last one stretched, to 14 km - the reference game keeps its ground in a cache out to the far terrain too).
 // Without them (VIBE_NO_GROUND_VT=1: t0 arrives with 4 added, terrain_raymarch.frag) g_bake_top
 // is 6 and the ground beyond 64 x t0 is worked out per pixel, as before.
-const int   kBakeLevels = 10;
+const int   kBakeLevels = 12;
 const int   kBakeSize   = 2048;
 const float kBakeTexel0 = 0.0075;
 float g_bake_t0 = 0.0;          // the distance level 0 is made for (0 = no baked texture this frame); main()
