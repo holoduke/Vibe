@@ -51,6 +51,13 @@ inline bool wake_source(const Boat& b, WakeSource& out) {
     return true;
 }
 
+// The cargo ship (vehicles/cargo_ship.cpp): bow to the west, `speed` to the east. The half length tells the shader what it is.
+inline WakeSource ship_source(glm::vec2 at, float speed, float half_length, float half_beam) {
+    WakeSource s{};
+    s.hull=glm::vec4(at,-1.f,0.f); s.motion=glm::vec4(speed,0.f,1.f,0.f); s.shape=glm::vec4(half_length,half_beam,0.f,0.f);
+    return s;
+}
+
 // Deep water normally sleeps. Activate 16x16 workgroups along the recent
 // world-space track, allowing the pressure waves to spread after a turn.
 // The mask only selects cells. Height, current and foam stay in the solver.
@@ -60,8 +67,9 @@ struct WakeArea {
     static_assert(n==32);
     static constexpr float kLast=7.f;      // seconds of track (2026-12-23: it was 4 - the trail ended 50 m behind a boat at speed)
     static constexpr int kSamples=40;
+    static constexpr int kShip=7;          // (points along the cargo ship, each with its own track)
     struct Sample { glm::vec2 p{}; float age=kLast+1.f; };
-    struct Trail { Sample samples[kSamples]; int head=0; } trails[kCount];
+    struct Trail { Sample samples[kSamples]; int head=0; } trails[kCount + kShip];
     std::array<glm::vec4,n*n/4> mask{};
     bool active=false;
 

@@ -27,6 +27,7 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/speedboat.h"
 #include "engine/speedboat_wake.h"
+#include "engine/cargo_ship.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 #include "engine/globe.h"
@@ -59,7 +60,7 @@ struct Params {
     glm::vec4 obs[kObs];
     glm::vec4 body_a[kBodies], body_b[kBodies];
     glm::vec4 flow[kFlowN * kFlowN];
-    speedboat::WakeSource boats[speedboat::kHulls];
+    speedboat::WakeSource boats[speedboat::kHulls + 1];      // (the last one: the cargo ship)
     glm::vec4 wake_tiles[256];
 };
 static_assert(sizeof(Params)<=65536 && sizeof(Params)%16==0);
@@ -71,7 +72,7 @@ struct Buf { VkBuffer buf = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; void*
 
 struct Solver {
     speedboat::WakeArea wake;
-    speedboat::WakeSource boats[speedboat::kHulls]{};
+    speedboat::WakeSource boats[speedboat::kHulls + 1]{};
     int boat_count=0;
     Img s0, s1, f0, f1, in, r, splat;
     VkSampler samp = VK_NULL_HANDLE;
@@ -401,6 +402,17 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
                 if (std::max(del.x,del.y)>.5f*kN*kCell+8.f) continue;
                 W.wake.mark(i,p);
                 ++W.boat_count;
+            }
+            // the cargo ship, while a part of her is in the window
+            if (const glm::vec4 ship = cargo_ship_at(); std::abs(ship.w) > 0.15f) {
+                bool in = false;
+                for (int j = 0; j < speedboat::WakeArea::kShip; ++j) {
+                    const glm::vec2 p(ship.x + (float(j) - 3.0f) * 17.0f, ship.z);      // (her length and a little more, both ways)
+                    const auto del = glm::abs(p - org - glm::vec2(.5f*kN*kCell));
+                    if (std::max(del.x, del.y) > .5f*kN*kCell + 12.f) continue;
+                    W.wake.mark(speedboat::kCount + j, p); in = true;
+                }
+                if (in) W.boats[W.boat_count++] = speedboat::ship_source(glm::vec2(ship.x, ship.z), ship.w, cargo_ship::kHalfLength, cargo_ship::kHalfBeam);
             }
             W.wake.cover(org);
         }

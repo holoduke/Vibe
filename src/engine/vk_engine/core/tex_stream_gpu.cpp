@@ -364,6 +364,7 @@ void VulkanEngine::tex_stream_tick() {
             // (texel density: the mesh's own where it was measured; 2 repeats a metre where not)
             const float upm = g.triplanar ? std::max(g.uv_scale, 0.01f) : (g.uv_per_m > 0.0f ? g.uv_per_m : 2.0f) * std::max(g.uv_scale, 0.01f);
             demand.touch(g.tex_albedo, g.tex_normal, d * upm);
+            if (g.tex_albedo == kTexShip) demand.touch(kTexShip + 1, -1, d * upm);      // (the ship's paint reads the rust's picture beside its own: naval_finish.glsl)
         }
         if (globe::current().home) {
             for (const auto& b : world_.brushes) {

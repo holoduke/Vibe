@@ -4,7 +4,7 @@
 //   the quay       water, gulls, ropes: a bed at the water's edge nearest the listener
 //   the crane      its motors and wheels with the trolley's and the hoist's speed; the box set down
 //   the forklifts  with their speed
-//   the feeder     its horn as it comes in through the heads and before it leaves
+//   the cargo ship her horn as she comes in through the heads and before she leaves
 //   the trades     the nearest welder (npc.h kWorkWeld) and his sparks, the nearest fitter with a hammer
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/speedboat.h"
@@ -106,10 +106,9 @@ void VulkanEngine::harbor_life_tick(float dt) {
         voice(L.lift[i], ClipID::QuayForklift, { 5.0f, 6000.0f, 150.0f }, close_by, kPort + glm::vec3(i ? 15.0f : 2.0f, 1.0f, -20.0f + a.south), { 0.0f, 0.0f, v },
               0.14f + 0.42f * std::clamp(std::abs(v) / 4.5f, 0.0f, 1.0f), 0.82f + 0.07f * std::abs(v));
     }
-    // ---- the feeder's horn: coming up to the heads, and a quarter of a minute before she backs out
-    const auto ship = harbor_crane::shuttle(Part::Feeder, t);
+    // ---- the cargo ship's horn: coming up to the heads, and a quarter of a minute before she backs out
     if (globe::current().home && away < 1500.0f && (passed(300.0f, 66.0f) || passed(300.0f, 172.0f)))
-        world_sound_->play_at(ClipID::QuayHorn, kPort + glm::vec3(84.0f + ship.east, 9.0f, -10.0f), 2.6f, 0.0f, 0.0f);
+        world_sound_->play_at(ClipID::QuayHorn, glm::vec3(cargo_ship_at()) + glm::vec3(26.0f, 20.0f, 0.0f), 2.6f, 0.0f, 0.0f);
     L.last = t;
     // ---- the trades
     const npc::View *weld = nullptr, *fit = nullptr; float wd = 160.0f, fd = 160.0f;
