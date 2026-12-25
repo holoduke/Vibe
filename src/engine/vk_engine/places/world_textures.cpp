@@ -1340,6 +1340,9 @@ void VulkanEngine::load_foliage_textures() {
         { kTexTower + 3, "tower", "onyx", 0.0f }, { kTexTower + 4, "tower", "lounge", 1.6f }, { kTexCase, "tower", "case", 0.0f },
         { kTexParty + 0, "afterglow", "lane", 0.0f }, { kTexParty + 1, "afterglow", "carpet", 1.2f }, { kTexParty + 2, "afterglow", "tile", 1.4f },
         { kTexParty + 3, "afterglow", "velvet", 2.6f }, { kTexParty + 4, "afterglow", "murals", 0.0f }, { kTexParty + 5, "afterglow", "cells", 0.0f }, { kTexParty + 6, "afterglow", "gallery", 0.0f },
+        // THE CARGO SHIP (2026-12-25; tools/harbor/make_ship_tex.py), kTexShip + 0 .. 7.
+        { kTexShip + 0, "cargo_ship", "paint", 0.7f }, { kTexShip + 1, "cargo_ship", "rust", 0.0f }, { kTexShip + 2, "cargo_ship", "deck", 1.6f }, { kTexShip + 3, "cargo_ship", "foul", 1.6f },
+        { kTexShip + 4, "cargo_ship", "lining", 0.6f }, { kTexShip + 5, "cargo_ship", "floor", 0.25f }, { kTexShip + 6, "cargo_ship", "sheet", 0.0f }, { kTexShip + 7, "cargo_ship", "canvas", 1.8f },
     };
     for (const Own& own : kOwn) {
         const std::string p = resolve(std::string("../places/") + own.place + "/tex/" + own.name + ".jpg");
@@ -2165,6 +2168,14 @@ void VulkanEngine::bake_terrain_materials() {
         { TM_ROCK,  kTexParty + 4, "party/placeholder" },
         { TM_ROCK,  kTexParty + 5, "party/placeholder" },
         { TM_ROCK,  kTexParty + 6, "party/placeholder" },
+        { TM_ROCK,  kTexShip + 0, "ship/placeholder" },
+        { TM_ROCK,  kTexShip + 1, "ship/placeholder" },
+        { TM_ROCK,  kTexShip + 2, "ship/placeholder" },
+        { TM_ROCK,  kTexShip + 3, "ship/placeholder" },
+        { TM_ROCK,  kTexShip + 4, "ship/placeholder" },
+        { TM_ROCK,  kTexShip + 5, "ship/placeholder" },
+        { TM_ROCK,  kTexShip + 6, "ship/placeholder" },
+        { TM_ROCK,  kTexShip + 7, "ship/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

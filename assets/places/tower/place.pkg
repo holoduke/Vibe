@@ -104,8 +104,8 @@ material g_neon_r        -1 1.0 0.12 0.08 glow 3.2 0.22 0.12 day
 material g_l_panel       -2 0.55 0.56 0.58
 material g_l_mirror      -4 0.70 0.71 0.73
 # THE CORNER SALON (2026-12-25, tools/tower/salon.py: salon.mesh, set `salon`): walnut, travertine, bronze, saddle leather; the
-# evidence wall's pictures and the art are one sheet, slot 80 (tex/case.jpg, tools/tower/make_case_tex.py)
-material g_s_case         80 0.90 0.89 0.86 tile 1.0 own 0.03 0.03 0.03 nolod
+# evidence wall's pictures and the art are one sheet, slot 88 (tex/case.jpg, tools/tower/make_case_tex.py)
+material g_s_case         88 0.90 0.89 0.86 tile 1.0 own 0.03 0.03 0.03 nolod
 material g_s_walnut       69 0.95 0.86 0.78 tile 1.6
 material g_s_back         69 0.55 0.48 0.42 tile 1.6 own 0.02 0.013 0.007
 material g_s_trav         67 1.02 0.92 0.78 tile 1.8

@@ -1,4 +1,5 @@
 # detail.mesh (tools/harbor/harbor_kit.py `fine`): zone <name> <x0 y0 z0 x1 y1 z1> <shown within this many metres of the box>
+zone berth03 52.650 -5.200 0.878 110.957 1.100 6.240 60
 zone boxes1_1 -14.955 0.100 62.886 -12.725 5.090 75.114 60
 zone boxes1_2 -14.955 0.100 42.886 -12.725 7.680 55.114 60
 zone boxes1_3 -14.955 0.100 20.886 -12.725 2.500 33.114 60

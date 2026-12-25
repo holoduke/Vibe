@@ -224,7 +224,7 @@ void p_cut_blocks(PItem&& it, std::vector<PItem>& out) {
     constexpr size_t kBlockTris = 6000;
     constexpr float  kBlockM = 10.0f;
     const auto wide = [](glm::vec3 e) { return std::max(e.x, std::max(e.y, e.z)); };
-    static const char* const kMoves[] = { "lift", "pallet", "feeder", "trolley", "hoist", "freight" };
+    static const char* const kMoves[] = { "lift", "pallet", "trolley", "hoist", "freight" };
     bool keep = off || it.mesh.sway || it.mesh.tex_albedo == -3 || it.mesh.idx.size() / 3 < 2 * kBlockTris || wide(it.mesh.bmax - it.mesh.bmin) < 2.0f * kBlockM;
     for (const char* s : kMoves) keep = keep || it.set.rfind(s, 0) == 0;
     if (keep) { out.push_back(std::move(it)); return; }
@@ -1442,7 +1442,6 @@ void VulkanEngine::pkg_stream_poll() {
                         if (it.set == "lift1") rig=Rig::LiftB;
                         if (it.set == "pallet0") rig=Rig::PalletA;
                         if (it.set == "pallet1") rig=Rig::PalletB;
-                        if (it.set == "feeder") rig=Rig::Feeder;
                         if (it.set == "trolley") rig = harbor_crane::Part::Trolley;
                         if (it.set == "hoist") rig = harbor_crane::Part::Hoist;
                         if (it.set == "freight") rig = harbor_crane::Part::Freight;
@@ -2185,6 +2184,7 @@ void VulkanEngine::pkg_stream_destroy() {
         if (pkgs_->drops[id].body) pkgs_->drops[id].stop(physics_.get(),gallery_targets::session().panels[id]);
     gallery_targets::session().active=false;
     boats_destroy();
+    cargo_ship_destroy();
     if (env_) for (auto* port : {&env_->yachts}) {
         if (physics_ && *port) (*port)->release(*physics_);
         port->reset();

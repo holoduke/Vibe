@@ -17,7 +17,7 @@
 #include "engine/net/net.h"
 #include "engine/globe.h"
 #include "engine/gpu_particles.h"
-#include "engine/harbor_crane.h"
+#include "engine/cargo_ship.h"
 #include "engine/log.h"
 #include "engine/world_sound.h"
 #include "engine/window.h"
@@ -144,6 +144,20 @@ void VulkanEngine::boat_load() {
     log::infof("[boat] the model: %zu parts, %d boats", S.model.size(), kCount);
 }
 
+void VulkanEngine::boat_unload() {
+    SpeedboatState& S = *speedboats_;
+    if (S.loading.valid()) {                                  // (still being read: let go of once it is there)
+        if (S.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        S.loading.get();
+    }
+    for (auto& o : S.boats) o.parts.clear();                  // (records only: the geometry is the model's)
+    const size_t n = S.model.size();
+    destroy_mesh_parts(S.model);                              // (freed once the frames that may still use it are done)
+    S.model.clear(); S.groups = {}; S.lods.clear(); S.next = 0;
+    S.asked = S.made = false;
+    log::infof("[boat] the model given back: %zu parts", n);
+}
+
 void VulkanEngine::boats_destroy() {
     if (!speedboats_) return;
     if (speedboats_->loading.valid()) speedboats_->loading.wait();
@@ -220,8 +234,12 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
         }
     }
     SpeedboatState& S = *speedboats_;
-    if (globe::current().home && !S.made)
-        for (const auto& o : S.boats) if (glm::distance(player_.position, glm::vec3(o.b.body[3])) < kDrawn) { boat_load(); break; }
+    {   // (streamed: read as somebody comes near a boat, given back when he has left them all - half as far again, so that it never flickers)
+        float nearest = 1e9f;
+        if (globe::current().home) for (const auto& o : S.boats) nearest = std::min(nearest, glm::distance(player_.position, glm::vec3(o.b.body[3])));
+        if (nearest < kDrawn) boat_load();
+        else if (S.asked && S.at < 0 && nearest > 1.5f * kDrawn) boat_unload();
+    }
     // VIBE_TEST_BOAT: beside the boat at that frame, aboard on the first one it can be
     const Test& T = test();
     if (T.frame >= 0 && int(frame_number_) >= T.frame && S.at < 0 && int(frame_number_) < T.frame + 600) {
@@ -291,9 +309,9 @@ void VulkanEngine::boat_physics(float dt) {
             continue;
         }
         o.b.step(*physics_, dt, [&](float x, float z) { return Sea{ water_surface_live(x, z), water_flow_at(x, z), car_ground(x, z) }; }, away);
-        // the feeder under way: it gives way to nobody
-        const auto d = harbor_crane::shuttle(harbor_crane::Part::Feeder, anim_time_), e = harbor_crane::shuttle(harbor_crane::Part::Feeder, anim_time_ + 0.1f);
-        o.b.keep_out(*physics_, dt, kPlace + glm::vec3(84.0f + d.east, 0.0f, -10.0f + d.south), { 20.5f, 5.4f }, { (e.east - d.east) * 10.0f, (e.south - d.south) * 10.0f });
+        // the cargo ship under way: she gives way to nobody
+        const glm::vec4 ship = cargo_ship_at();
+        o.b.keep_out(*physics_, dt, glm::vec3(ship), { cargo_ship::kHalfLength + 0.8f, cargo_ship::kHalfBeam + 0.4f }, { ship.w, 0.0f });
     }
 }
 

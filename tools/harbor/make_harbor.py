@@ -177,26 +177,8 @@ for lane,x in enumerate((2,15)):
         solid('steel',(a-.06,16,.51),(a+.06,76,.64))
     with at(x,20): forklift(lane,('orange','blue')[lane])
 
-# Shallow-draft feeder runs bow first through the breakwater opening.
-with zone('feeder'), at(84,10,0,90):
-    hull=[(-5,-19),(5,-19),(5,13),(3,17),(0,20),(-3,17),(-5,13)]
-    for i,(x,y) in enumerate(hull):
-        a,b=hull[i-1]
-        quad('red',(a,b,-6),(x,y,-6),(x,y,-3.6),(a,b,-3.6))
-        quad('hull',(a,b,-3.6),(x,y,-3.6),(x,y,.9),(a,b,.9))
-        tri('deckplate',(0,0,.9),(a,b,.9),(x,y,.9))
-        tube('ivory',(a,b,.93),(x,y,.93),.13)
-    for x in (-2.62,0,2.62):
-        for j,y in enumerate((-4,8)): container(x,y,.91,paint[(int(x)+j)%4],moving=True)
-    box('ivory',(-4,-18,.9),(4,-11,5.1))
-    box('window',(-4.2,-18.22,5.1),(4.2,-10.78,6.6))
-    box('ivory',(-4.5,-18.5,6.6),(4.5,-10.5,6.94))
-    tube('iron',(0,-14,6.9),(0,-14,11),.14)
-    tube('light',(0,-14,11),(0,-14,11.31),.22)
-    for s in (-1,1):
-        tube('iron',(s*2.7,-17,6.9),(s*2.7,-17,8.3),.55)
-        tube('signalgreen' if s>0 else 'signalred',(s*4,-11,6.95),(s*4,-11,7.3),.19)
-    letters('COVE',0,-18.04,3.54,1.05)
+# Berth 03: the jetty the military cargo ship comes to. She is no part of this package (make_cargo_ship.py, engine/cargo_ship.h).
+ship_jetty()
 # The workplaces on the promenade (x 26 .. 39) and the lanes; the people's places in harbor.nav stand by them.
 office(9,87.5,0)
 weld_place(30,-28.5,0)

@@ -311,9 +311,13 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
         // VIBE_TEST_WALK=1: the forward key held (walk into something; with it the player's
         // place is logged once a second).
         static const bool test_walk = std::getenv("VIBE_TEST_WALK") != nullptr;
-        if (static const char* test_fly = std::getenv("VIBE_TEST_FLY"); test_fly) {      // VIBE_TEST_FLY=<degrees up>: from frame 60 the fly key is pressed once and forward held, the view that many degrees above level - the player's own free flight, faster the higher (a climb to space; the camera's hold is off with it)
+        if (static const char* test_fly = std::getenv("VIBE_TEST_FLY"); test_fly) {      // VIBE_TEST_FLY=<degrees up>[,<frame to turn back>]: from frame 60 the fly key is pressed once and forward held, the view that many degrees above level - the player's own free flight, faster the higher (a climb to space; the camera's hold is off with it)
             in.fly_key = frame_number_ == 60;
             if (frame_number_ >= 60) { in.fwd = true; player_.pitch = glm::radians(float(std::atof(test_fly))); }
+            // ("<degrees up>,<frame>": from that frame back along the same line - what is streamed goes and comes again)
+            static const uint64_t back = std::strchr(test_fly, ',') ? uint64_t(std::atoi(std::strchr(test_fly, ',') + 1)) : 0;
+            if (back && uint64_t(frame_number_) == back) player_.yaw += 3.14159265f;
+            if (back && uint64_t(frame_number_) >= back) player_.pitch = -player_.pitch;
         }
         static const char* drop = std::getenv("VIBE_TEST_DROP"); // VIBE_TEST_DROP=<metres>: drop the player above the current site at frame 40, press Use on the way down
         if (drop && state_ == State::Playing) {

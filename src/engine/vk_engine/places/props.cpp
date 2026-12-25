@@ -895,6 +895,7 @@ void VulkanEngine::rebuild_tick_aabbs() {
     // Rebuild these outside the scenery cache so they leave with the plane.
     if (airfield_ && globe::current().home && glm::distance(player_.position,airfield_->regional.p)<18.f)
         airfield_->regional.walk_boxes([&](glm::vec3 lo,glm::vec3 hi) { tick_aabbs_.push_back({lo,hi}); });
+    cargo_ship_boxes(tick_aabbs_);               // the cargo ship's decks, walls and stairs (cargo_ship.cpp): in the static prefix, so he steps up her treads
     tick_static_count_ = tick_aabbs_.size();
     if (!physics_) return;
     if (dyn_tick_aabb_cache_.size() != dyn_props_.size()) {
@@ -942,6 +943,7 @@ void VulkanEngine::rebuild_tick_aabbs() {
             port->walk(tick_aabbs_,player_.position,player_.position+glm::vec3(0,player_.shape().min.y,0),
                        player_.on_ground && !fly_mode_,platform::pending());
     }
+    cargo_ship_carry();                          // (who stands on her goes with her)
     boat_player_colliders(tick_aabbs_);          // the speedboats (not the one he sits in)
     wdoor_player_colliders(tick_aabbs_);         // the doors' leaves as they stand now (doors.cpp)
     glass_player_colliders(tick_aabbs_);         // the panes still standing in a sheet of glass that has lost one (glass.cpp)

@@ -496,7 +496,7 @@ bash tools/dev/bld.sh --tests=tower
 
 - `salon_shell()` makes walls, floor, ceiling, sill and colliders. They are in `tower.mesh` and `tower.col`, because the glass shows them from outside. `APT_BAYS` (`tower_inside.py`) names the bays with real glass, now 9 to 21.
 - `build_salon()` makes what stands in it: `salon.mesh` and `salon.col`, a stream of its own (`stream salon`, `detail corner` in `place.pkg`, zone `salon`, 70 m). 157,000 triangles; the limit is 260,000. `make_tower.py -- --salon-only` rebuilds only this file, in four seconds.
-- **The evidence wall** hangs on the south wall: cork in a steel frame, photographs, papers, the island's map, notes, pins and red thread. All its pictures and the framed art are one sheet, texture slot 80 (`kTexCase`, `tex/case.jpg`), made by `tools/tower/make_case_tex.py` from pictures of the game (`tools/tower/case_src`). `case_cells.json` says where each picture lies. A thread runs from pin to pin by name; a place on the map gets a pin through `_marks`.
+- **The evidence wall** hangs on the south wall: cork in a steel frame, photographs, papers, the island's map, notes, pins and red thread. All its pictures and the framed art are one sheet, texture slot 88 (`kTexCase`, `tex/case.jpg`), made by `tools/tower/make_case_tex.py` from pictures of the game (`tools/tower/case_src`). `case_cells.json` says where each picture lies. A thread runs from pin to pin by name; a place on the map gets a pin through `_marks`.
 - Real names of people, firms or other games do not belong on the wall.
 - **Light.** By day the sky lamps at the glass, two weak spots on the evidence wall and the lines of light in the shelves; every other lamp is `night`.
 
