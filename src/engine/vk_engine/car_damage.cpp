@@ -113,14 +113,54 @@ void VulkanEngine::CarDamageState::Car::replay_geometry(std::vector<CastleMeshGp
     }
 }
 
+void VulkanEngine::CarDamageState::Model::pack_spare() {
+    settle();
+    packing = std::async(std::launch::async, [this] {
+        for (Part& P : parts) {
+            if (!P.spare.empty() || P.verts.empty()) continue;
+            P.spare.pack(P.verts, P.idx);
+            std::vector<Vertex>().swap(P.verts); std::vector<uint32_t>().swap(P.idx);
+        }
+    });
+}
+
+void VulkanEngine::CarDamageState::Model::unpack_parts() {
+    for (Part& P : parts) if (P.verts.empty()) P.spare.unpack(P.verts, P.idx);
+}
+
+const std::vector<bullet_mark::Panel>& VulkanEngine::CarDamageState::Model::sheets() {
+    if (panels_made) return panels;
+    settle();
+    panels_made = true;
+    const auto t0 = Clock::now();
+    std::vector<Vertex> verts;
+    for (const Part& P : parts) {
+        if (!P.sheet || P.spare.empty()) continue;
+        auto& panel = panels.emplace_back();
+        panel.offset = P.offset;
+        P.spare.unpack(verts, panel.indices);
+        panel.positions.reserve(verts.size());
+        for (const Vertex& v : verts) panel.positions.push_back(v.position);
+        panel.build();
+    }
+    if (g_log()) log::infof("[car damage] %zu panels to shoot at, unpacked in %.1f ms", panels.size(), ms_since(t0));
+    return panels;
+}
+
 const car_damage::Cage* VulkanEngine::CarDamageState::cage_of(const std::string& dir) {
     auto mit = models.find(dir);
     if (mit == models.end() || !mit->second || mit->second->parts.empty()) return nullptr;
     auto& M = *mit->second;
     if (!M.cage.valid()) {
         const auto t0 = Clock::now();
+        M.settle();
         std::vector<glm::vec3> pts;
-        for (const auto& P : M.parts) if (!P.inner) for (const Vertex& v : P.verts) pts.push_back(v.position);      // (the parts behind the pieces are inside the outline: not the cage's)
+        std::vector<Vertex> spare; std::vector<uint32_t> spare_idx;
+        for (const auto& P : M.parts) {
+            if (P.inner) continue;
+            if (P.verts.empty()) P.spare.unpack(spare, spare_idx);
+            for (const Vertex& v : P.verts.empty() ? spare : P.verts) pts.push_back(v.position);
+        }      // (the parts behind the pieces are inside the outline: not the cage's)
         northbank::tyre_shoulders(dir,pts,M.shape.wheel,M.shape.wheel_r);
         M.cage = car_damage::build_cage(pts.data(), pts.size(), M.shape.lo, M.shape.hi);
         car_damage::frames(M.cage, true, M.rest_f);
@@ -143,7 +183,9 @@ VulkanEngine::CarDamageState::Car* VulkanEngine::CarDamageState::car(const JeepS
         // (the skin's binding: every vertex against the cage's triangles - a tenth of a second or
         //  so for a whole car, so on a worker thread; the body is bent once it is there)
         VulkanEngine::CarDamageState::Model* mp = &M;
+        M.settle();
         M.binding = std::async(std::launch::async, [mp]() {
+            mp->unpack_parts();
             std::vector<std::vector<car_damage::Bind>> out(mp->parts.size());
             for (size_t i = 0; i < mp->parts.size(); ++i) {
                 auto& part=mp->parts[i];

@@ -744,12 +744,12 @@ void VulkanEngine::regions_refresh_home() {
             float* full = static_cast<float*>(sai.pMappedData);
             float* dlt = full + size_t(rw) * size_t(rh);
             auto* vtx = reinterpret_cast<Vertex*>(dlt + size_t(rw) * size_t(rh));
-            const bool has_base = terrain_baseline_heights_.size() == td.heights.size();
+            const bool has_base = terrain_base_.fits(td.heights);
             for (int z = 0; z < rh; ++z)
                 for (int x = 0; x < rw; ++x) {
                     const size_t i = size_t(z0 + z) * size_t(W) + size_t(x0 + x);
                     full[size_t(z) * rw + x] = Hm(x0 + x, z0 + z);
-                    dlt[size_t(z) * rw + x] = has_base ? td.heights[i] - terrain_baseline_heights_[i] : td.heights[i];
+                    dlt[size_t(z) * rw + x] = has_base ? td.heights[i] - terrain_base_.at(i, td.heights[i]) : td.heights[i];
                 }
             for (int z = 0; z < vh; ++z)
                 for (int x = 0; x < vw; ++x) {

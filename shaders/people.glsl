@@ -710,6 +710,10 @@ void people_in_mouth(float c, inout vec3 alb) {
 // colour itself is the identity's hair colour (L1, from its melanin). people_gbuf / the deferred pass light it as hair.
 const int kPeopleMhSlot = 55;                  // (vk_engine.h kTexMetaHuman: 55 the skin, 56 the wardrobe)
 const vec2 kMhSkinTile = vec2(2048.0, 1024.0);
+// The atlases STREAM (tex_stream_gpu.cpp, 2026-12-24): the picture in the slot may be without its largest levels. Its size whole
+// (cooked 8192 wide, the wardrobe's normals 4096) - tiles, repeats and fades count in it.
+const float kMhAtlasW = 8192.0;
+vec2 mh_atlas_size(ivec2 now, float w) { return vec2(now) * (w / float(now.x)); }
 // SKIN'S MICRO DETAIL (2026-12-08 "skinlit"; the data comes from the cook, make_mh_people.py): the MetaHuman material's
 // tiling micro normal - pores and fine lines finer than the skin picture's texels - repeated kMhMicroTiles times over
 // each half of a skin tile (head picture, body picture), laid over the picture's normal close by and faded out before
@@ -724,7 +728,7 @@ vec3 people_mh_micro(vec2 uv, vec3 N, vec3 gu, vec3 gv, vec2 du1, vec2 du2) {
     if (kMhMicroRect.z <= 0.0) return N;
     vec2  t  = uv * vec2(2.0, 1.0) * kMhMicroTiles;              // (each half of the tile its own repeats)
     vec2  g1 = du1 * vec2(2.0, 1.0) * kMhMicroTiles, g2 = du2 * vec2(2.0, 1.0) * kMhMicroTiles;
-    vec2  ws = vec2(textureSize(u_normal[kPeopleMhSlot + 1], 0));
+    vec2  ws = mh_atlas_size(textureSize(u_normal[kPeopleMhSlot + 1], 0), 4096.0);
     vec4  mr = kMhMicroRect * vec4(1.0, ws.x / ws.y, 1.0, ws.x / ws.y);      // (v in the atlas' width: THE WARDROBE'S SECOND PAGE)
     vec2  tx = ws * mr.zw;                                      // (the micro tile's texels a repeat)
     float fw = max(length(g1 * tx), length(g2 * tx));           // (... the texels a pixel covers)
@@ -912,7 +916,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     if (part <= 1) {                           // skin: the head's, the body's - the identity's tile of the skin atlas
         if (L3.a>3.5 && part==1 && g_people_rest.y<.37) return football_sock(L3.rgb,L2.rgb);
         int  id = int(L0.a + 0.5);
-        vec2 as = vec2(textureSize(u_albedo[kPeopleMhSlot], 0));
+        vec2 as = mh_atlas_size(textureSize(u_albedo[kPeopleMhSlot], 0), kMhAtlasW);
         int  cols = max(int(as.x / kMhSkinTile.x), 1);
         vec2 s = kMhSkinTile / as;
         vec2 auv = (vec2(float(id % cols), float(id / cols)) + uv) * s;
@@ -969,6 +973,13 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  gets there - lit as an outside it was a row of white specks along the hem against a bright room)
         if (part != 11 && !gl_FrontFacing) c.rgb *= 0.22;
         g_people_rough = clamp(nm.b, 0.3, 0.95);
+        // (THREADS, 2026-12-25: under a light that only grazes the cloth - somebody before a lit window - each thread of a coarse
+        //  linen was lit on one flank and black on the other: smears down pale trousers. A yarn is round and furry and passes light
+        //  on. What is finer than ~8 texels of the map counts for less than half; folds and seams are as they were.)
+        if (part != 11) {
+            vec2 broad = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1 * 8.0 + vec2(0.0015, 0.0), pdu2 * 8.0 + vec2(0.0, 0.0015)).rg;
+            nm.rg = mix(broad, nm.rg, 0.42);
+        }
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
         if (!gl_FrontFacing) N = -N;
         if (L3.a>1.5 && part==11)

@@ -83,6 +83,7 @@ namespace vibe::net { class Session; struct Event; struct NpcCarTaken; }      //
 namespace vibe::pebbles { struct Wheel; }                                      // (engine/pebbles.h)
 
 #include "engine/object_field.h"
+#include "engine/terrain_baseline.h"
 #include <functional>
 namespace vibe::game::story { struct LizardPose; }      // (story/lizard_skin.cpp)
 namespace vibe {
@@ -909,6 +910,7 @@ private:
     void tex_stream_opt_in();                       // before any texture is decoded: which start with their small levels only
     void tex_stream_register();                     // after the slots are filled, before the scene set is written
     void tex_stream_tick();                         // once a frame, in the frame's draw
+    float people_nearest_m(glm::vec3 eye) const;      // (tex_stream_gpu.cpp) metres to the nearest person drawn
     void tex_stream_shutdown();                     // before destroy_textures
     VkImageView tex_stream_tail_view(int albedo_slot) const;   // a view that stays while the slot's image is swapped (null: not streamed)
     // Async-decode handle owned for the brief window between
@@ -1615,6 +1617,7 @@ private:
     struct FaceMorphState;
     FaceMorphState* face_morph_ = nullptr;
     bool face_morph_async_ = false;  // fixed at output creation, determines queue sharing
+    void face_morph_stream(std::vector<std::pair<float, int>>& want);      // (whose face shapes are in memory: the nearest people's)
     void face_morph_create_output();                  // (descriptors.cpp) the state, the output buffer, binding 77
     void face_morph_destroy_output();
     void init_face_morph();                           // (init_people) the heads' shapes from their files, the pass
@@ -1636,7 +1639,7 @@ private:
                     VmaAllocation alloc = nullptr, scratch_alloc = nullptr; VkDeviceAddress addr = 0, scratch_addr = 0; };
     struct RtBodyInstance { glm::mat4 model, prev_model; VkDeviceAddress blas; glm::vec3 color{0.23f, 0.26f, 0.17f}; VkDeviceAddress rest = 0, indices = 0; glm::vec4 look[6]{}; };      // (color: what a reflection or a bounce ray sees it as - rt.cpp; the default is the soldier atlas' mean)
     std::vector<Vertex>   body_rt_rest_, body_rt_skin_;      // the level 2 body + head, merged (CPU copy for the upload)
-    std::vector<uint32_t> body_rt_idx_;
+    std::vector<uint32_t> body_rt_idx_;                      // (all three are given back once the card has them: rt_body_points())
     uint32_t      body_rt_verts_ = 0, body_rt_tris_ = 0;
     VkBuffer      body_rt_rest_buf_ = VK_NULL_HANDLE, body_rt_skin_buf_ = VK_NULL_HANDLE, body_rt_index_buf_ = VK_NULL_HANDLE;
     VmaAllocation body_rt_rest_alloc_ = nullptr, body_rt_skin_alloc_ = nullptr, body_rt_index_alloc_ = nullptr;
@@ -3897,8 +3900,9 @@ private:
     // step.
     bool terrain_height_dirty_ = false;
     // Procedural baseline captured at init_world. delta_to_upload =
-    // terrain_data_.heights[i] - terrain_baseline_heights_[i].
-    std::vector<float> terrain_baseline_heights_;
+    // terrain_data_.heights[i] - terrain_base_.at(i, terrain_data_.heights[i]). Whoever changes terrain_data_.heights
+    // calls terrain_base_.before_edit first (terrain_baseline.h).
+    TerrainBaseline terrain_base_;
     // Directional bounds of the last full height texture uploaded (water_work.h).
     std::array<float, 1024> terrain_max_grid_{};
     bool terrain_max_grid_ready_ = false;
@@ -3947,6 +3951,7 @@ private:
         glm::vec3 sun_dir;
         std::vector<uint8_t> data;
     };
+    bool terrain_shadow_stand_in_ = false;      // one lit texel: nothing reads the map now (rebuild_terrain_shadow_texture)
     int terrain_shadow_active_ss_ = 1;  // current texture's supersample factor
     glm::vec3 terrain_shadow_target_sun_dir_ = glm::vec3(0.0f);
     static constexpr int kShadowTileSize           = 64;

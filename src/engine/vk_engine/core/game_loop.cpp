@@ -1159,7 +1159,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     // Heightmap-bake supersample changed → recreate texture and
     // restart the worker so subsequent jobs run at the new ss.
     // The user can flip 1x/2x/4x freely; texture realloc is cheap.
-    if (rt_.terrain_bake_supersample != terrain_shadow_active_ss_) {
+    if (rt_.terrain_bake_supersample != terrain_shadow_active_ss_ || (terrain_shadow_stand_in_ && needs_heightmap_shadow())) {
         vkDeviceWaitIdle(device_);
         stop_terrain_shadow_worker();
         destroy_terrain_shadow_texture();

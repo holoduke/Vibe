@@ -105,6 +105,7 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
     const int z0 = std::clamp(to_ix(pos.z - Rmax, td.origin_z) - 1, 0, W - 1);
     const int z1 = std::clamp(to_ix(pos.z + Rmax, td.origin_z) + 2, 0, W - 1);
     const float floor_h = rt_.water_level + 0.15f;   // never dig below the water plane
+    terrain_base_.before_edit(td.heights, x0, z0, x1, z1);
     for (int iz = z0; iz <= z1; ++iz)
         for (int ix = x0; ix <= x1; ++ix) {
             const float wx = td.origin_x + float(ix) * td.cell, wz = td.origin_z + float(iz) * td.cell;
@@ -141,12 +142,12 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
     auto* full = static_cast<float*>(sai.pMappedData);
     float* dlt = full + size_t(rw) * size_t(rh);
     auto* vtx = reinterpret_cast<Vertex*>(dlt + size_t(rw) * size_t(rh));
-    const bool has_base = terrain_baseline_heights_.size() == td.heights.size();
+    const bool has_base = terrain_base_.fits(td.heights);
     for (int z = 0; z < rh; ++z)
         for (int x = 0; x < rw; ++x) {
             const size_t i = size_t(z0 + z) * size_t(W) + size_t(x0 + x);
             full[size_t(z) * rw + x] = td.heights[i];
-            dlt[size_t(z) * rw + x] = has_base ? td.heights[i] - terrain_baseline_heights_[i] : td.heights[i];
+            dlt[size_t(z) * rw + x] = has_base ? td.heights[i] - terrain_base_.at(i, td.heights[i]) : td.heights[i];
         }
     // Same layout as gen_chunk_verts (interior grid, row-major, 1-cell
     // central-difference normal, uv = world xz).

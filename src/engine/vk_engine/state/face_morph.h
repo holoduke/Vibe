@@ -11,6 +11,9 @@
 #include "engine/face_morph_cache.h"
 #include "engine/vk_engine/state/people.h"
 
+#include "engine/jobs.h"
+
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -27,7 +30,7 @@ struct VulkanEngine::FaceMorphState {
     static constexpr int kMhLevels = 2;
     static constexpr int kHeads = kPeopleHeads + kMhIds * kMhLevels;
     static constexpr int mh_head_key(int mh, int level) { return kPeopleHeads + mh * kMhLevels + level; }
-    Head heads[kHeads];
+    Head heads[kHeads];                            // (ok: it has shapes; where they are: its pack's)
     // FACIAL HAIR (2026-12-08, MetaHumans stage 5): the hair draw of a shaped MetaHuman takes its head's deltas at the skin
     // vertices each card vertex is bound to (mh_<who>_hair_lod<n>.qfb, engine/face_morph_data.h FaceBind). The bindings of
     // all identities sit at the START of the output buffer (kBindUints u32, uploaded once: per hair file its first facial
@@ -39,13 +42,34 @@ struct VulkanEngine::FaceMorphState {
     struct Beard { uint32_t table = 0; bool ok = false; };
     Beard beards[kMhIds * kMhLevels];              // per identity x level (as the heads past kPeopleHeads)
     size_t bind_uints = 0;                         // (log)
-    size_t entries = 0, bytes = 0;                 // all heads' (log)
-    VkBuffer      off_buf = VK_NULL_HANDLE, ent_buf = VK_NULL_HANDLE, w_buf = VK_NULL_HANDLE, out_buf = VK_NULL_HANDLE;
-    VmaAllocation off_alloc = nullptr, ent_alloc = nullptr, w_alloc = nullptr, out_alloc = nullptr;
+    // THE SHAPES STREAM (2026-12-24): 54 people's shapes were 97 MB on the card and 260 MB of RAM while starting, for the four
+    // faces that move. Now a person's shapes (both levels) are read by a worker when he is among the nearest kPacks drawn
+    // with a detailed head, and make room for somebody else's when he is not. Until they are in, the face is as from
+    // further away (bones only): they are asked for well before a face is large.
+    static constexpr int kPacks = 10;
+    static constexpr int group_of(int head) { return head < kPeopleHeads ? head : kPeopleHeads + (head - kPeopleHeads) / kMhLevels; }
+    struct Pack {
+        enum St { Free, Reading, Copying, In } st = Free;
+        int group = -1;
+        uint64_t used = 0;                         // the last frame it was wanted
+        jobs::Group job;
+        std::atomic<bool> copied{ false };         // (the GPU has it: gpu_async_submit's release)
+        std::vector<uint32_t> off, packed;         // what the worker read; gone once it is staged
+        std::string fault;
+        Head heads[kMhLevels];
+        VkBuffer off_buf = VK_NULL_HANDLE, ent_buf = VK_NULL_HANDLE;
+        VmaAllocation off_alloc = nullptr, ent_alloc = nullptr;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        size_t bytes = 0;
+    };
+    Pack packs[kPacks];
+    Pack* pack_of(int head) { for (Pack& p : packs) if (p.st == Pack::In && p.group == group_of(head)) return &p; return nullptr; }
+    std::string files[kHeads];                     // each head's file ("": none)
+    VkBuffer      w_buf = VK_NULL_HANDLE, out_buf = VK_NULL_HANDLE;
+    VmaAllocation w_alloc = nullptr, out_alloc = nullptr;
     float*        w_map = nullptr;
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet  set = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline       pipe = VK_NULL_HANDLE;
     VkShaderModule   module = VK_NULL_HANDLE;

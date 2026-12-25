@@ -278,6 +278,9 @@ AudioEngine::AudioEngine() : impl_(std::make_unique<Impl>()) {
         return;
     }
     impl_->ok = true;
+    // The sounds kept decoded in memory: 16 bits a sample, as their files have them, not 32 (the mixer converts
+    // what it reads: 127 MB -> 64). Set on the engine's own manager, so that they still have the device's rate.
+    if (ma_resource_manager* rm = ma_engine_get_resource_manager(&impl_->engine)) rm->config.decodedFormat = ma_format_s16;
     impl_->sr = float(ma_engine_get_sample_rate(&impl_->engine));
     impl_->ch = int(ma_engine_get_channels(&impl_->engine));
     if (const char* rec = std::getenv("VIBE_AUDIO_RECORD"); rec && *rec) {      // VIBE_AUDIO_RECORD=<file.wav>: the game's whole mix is written to that file too (a video's soundtrack)

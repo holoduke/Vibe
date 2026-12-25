@@ -145,6 +145,8 @@ add_executable(vibe_tests
     test_speedboat.cpp
     test_gore.cpp
     test_mesh_lod.cpp
+    test_terrain_baseline.cpp
+    test_packed_mesh.cpp
     test_veg_lod.cpp
     test_forest_settings.cpp
     test_plants_first.cpp

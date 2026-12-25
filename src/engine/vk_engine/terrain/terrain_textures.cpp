@@ -157,10 +157,10 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
     // top of its own GLSL FBM. On first launch baseline == current →
     // delta is all zeros → no change to the procedural look.
     const size_t n = static_cast<size_t>(W) * static_cast<size_t>(H);
-    if (terrain_baseline_heights_.size() == n) {
+    if (terrain_base_.fits(terrain_data_.heights)) {
         std::vector<float> delta(n);
         for (size_t i = 0; i < n; ++i) {
-            delta[i] = terrain_data_.heights[i] - terrain_baseline_heights_[i];
+            delta[i] = terrain_data_.heights[i] - terrain_base_.at(i, terrain_data_.heights[i]);
         }
         // With the video memory report (VIBE_LOG_VRAM): what this map would lose as half floats (64 -> 32 MB) -
         // the largest and the mean error over the texels that are not zero. Measured, not done: see

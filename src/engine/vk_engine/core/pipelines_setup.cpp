@@ -1672,7 +1672,8 @@ namespace {
 const std::string kCachePathStr = cache_sibling("vibe_pipeline.cache"), kCacheStampPathStr = cache_sibling("vibe_pipeline.cache.stamp");
 const char* const kCachePath = kCachePathStr.c_str();
 const char* const kCacheStampPath = kCacheStampPathStr.c_str();
-constexpr uintmax_t   kPipelineCacheCap = 400ull * 1024 * 1024;
+// (400 MB until 2026-12-24. The driver unpacks it all: a file of 283 MB, most of it shaders of older builds, held over a gigabyte of RAM.)
+constexpr uintmax_t   kPipelineCacheCap = 128ull * 1024 * 1024;
 size_t   g_cache_loaded_size = 0;     // what the driver reported right after loading
 uint64_t g_cache_shader_stamp = 0;    // this build's shaders (see shader_set_stamp)
 VkDevice g_cache_device = VK_NULL_HANDLE;

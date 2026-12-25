@@ -134,13 +134,17 @@ void ensure_shadow_resources(VkDevice device, VmaAllocator alloc,
 
 void VulkanEngine::rebuild_terrain_shadow_texture(bool defer_bake) {
     if (terrain_data_.heights.empty()) return;
+    // Nothing reads the map while the ground is ray-marched and no raster grass is drawn (needs_heightmap_shadow): one lit
+    // texel stands in for it (33 MB, and 64 MB of heights for the bake's threads). The game loop makes the real one when a
+    // setting asks for it.
+    terrain_shadow_stand_in_ = !needs_heightmap_shadow();
     // Reconstruct a Heightmap view over the cached data.
     Heightmap hm{};
     hm.dim       = terrain_data_.dim;
     hm.cell      = terrain_data_.cell;
     hm.origin_x  = terrain_data_.origin_x;
     hm.origin_z  = terrain_data_.origin_z;
-    hm.heights   = terrain_data_.heights;
+    if (!terrain_shadow_stand_in_) hm.heights = terrain_data_.heights;
 
     // Sun direction from the user settings (matches what cube.frag uses).
     float p = glm::radians(rt_.sun_pitch_deg);
@@ -174,11 +178,11 @@ void VulkanEngine::rebuild_terrain_shadow_texture(bool defer_bake) {
         }
     }
     terrain_shadow_active_ss_ = ss;
-    const int W = hm.width()*ss, H = hm.height()*ss;
+    const int W = terrain_shadow_stand_in_ ? 1 : hm.width()*ss, H = terrain_shadow_stand_in_ ? 1 : hm.height()*ss;
     std::vector<uint8_t> shadow;
     shadow_restored_ = false;
     initial_shadow_.reset();
-    if (defer_bake && startup::enabled() && size_t(W)*H*2 <= 40u*1024*1024) {
+    if (defer_bake && !terrain_shadow_stand_in_ && startup::enabled() && size_t(W)*H*2 <= 40u*1024*1024) {
         startup::Key key;
         key.add(hm.dim); key.add(hm.cell); key.add(hm.heights); key.add(sun_dir); key.add(ss);
         initial_shadow_ = std::make_shared<ShadowSnapshot>(key,W,H);
@@ -190,7 +194,7 @@ void VulkanEngine::rebuild_terrain_shadow_texture(bool defer_bake) {
     }
     if (!shadow_restored_) {
         shadow.resize(size_t(W)*H*2);
-        if (defer_bake) {
+        if (defer_bake || terrain_shadow_stand_in_) {
             for (size_t i=0; i<shadow.size(); i+=2) shadow[i+1]=255;
         } else {
             auto base = bake_heightmap_shadow(hm,sun_dir);
@@ -287,7 +291,7 @@ void VulkanEngine::rebuild_terrain_shadow_texture(bool defer_bake) {
 // refresh if/when needed).
 
 void VulkanEngine::start_terrain_shadow_worker() {
-    if (terrain_data_.heights.empty()) return;
+    if (terrain_data_.heights.empty() || terrain_shadow_stand_in_) return;
     if (terrain_shadow_worker_.joinable()) return;     // already running
     // Snapshot the heightmap into a Heightmap struct the worker can read
     // without locks. Future sculpt edits won't propagate; if/when we
@@ -361,7 +365,7 @@ void VulkanEngine::terrain_shadow_worker_loop() {
 }
 
 void VulkanEngine::enqueue_terrain_shadow_rebake(glm::vec3 target_sun) {
-    if (terrain_data_.heights.empty()) return;
+    if (terrain_data_.heights.empty() || terrain_shadow_stand_in_) return;
     terrain_shadow_target_sun_dir_ = target_sun;
 
     // Tile coordinates are in TEXTURE space (heightmap_dim+1 × ss).

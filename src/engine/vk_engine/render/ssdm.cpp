@@ -365,8 +365,11 @@ void VulkanEngine::create_ssdm_targets() {
     make(VK_FORMAT_R32_SFLOAT, ST | TD, C, ssdm_->half, ssdm_->b_mask);
     make(VK_FORMAT_R32_UINT, ST | TD, C, ssdm_->tiles, ssdm_->b_tiles);
     make(VK_FORMAT_R32_SFLOAT, ST | S | TD, C, ssdm_->half, ssdm_->b_weight);
-    make_buf(VkDeviceSize(W) * H * 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, ssdm_->raster, ssdm_->raster_alloc);
-    make_buf(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, ssdm_->hw_list, ssdm_->hw_list_alloc);
+    // (one row and one column more than the picture: fragments are shaded in blocks of 2 x 2, and at an odd size the resolve's
+    //  helper invocations of the last row read the row below it - past the buffer's end, which lost the device at 3440 x 1369)
+    make_buf(VkDeviceSize(W + 1) * (H + 1) * 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, ssdm_->raster, ssdm_->raster_alloc);
+    // (and the cells left to the hardware path: up to 256 of every group of 16 x 16 the rasterizer runs)
+    make_buf(VkDeviceSize((W + 15) & ~15u) * ((H + 15) & ~15u) * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, ssdm_->hw_list, ssdm_->hw_list_alloc);
     make_buf(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
              ssdm_->hw_ctl, ssdm_->hw_ctl_alloc);
     ssdm_->extent = render_extent_;

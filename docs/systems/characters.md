@@ -1738,4 +1738,22 @@ the old way stays. `npc_people.cpp step_trail_hiker`; tests `[hikers]`.
 
 `npc::is_hiker(look)` tells them from other civilians; they are dressed from the `hike` rows of `assets/people_mh/wear.txt`. Their
 rucksacks, mats, bottles and poles are `assets/hiking/gear.mesh` (`tools/hiking/make_gear.py`: the straps are laid over each outfit's
-own shirt), drawn on the skeleton by `people/hiker_gear.cpp`.
+own shirt), drawn on the skeleton by `people/hiker_gear.cpp`. The straps are fitted to the pose people walk in, not to the pose at rest
+(`tools/hiking/walk_pose.txt`, written by the game: `VIBE_DUMP_HIKER_POSE`).
+
+## Roots at the hairline, light on a face (2026-12-25)
+
+- **Hard squares of light on faces**: the contact shadow's march (`deferred_lighting.frag`, `people_contact`) began at a place chosen by 5 cm
+  blocks of the world. Calm on the ground; on a face a grazing sun was cut into squares on nose, cheek and forehead that slid over whoever
+  walked. On people near the camera the start now goes by the pixel and the frame.
+- **Roots instead of pepper** (`make_mh_people.py paint_hair`, `stroke`, `slant`): the hair painted on the skin under the hairline and
+  under the brow cards was round grains. It is now thin strokes, the hairline ends hair by hair, and brow hairs rise outward. A brow with a
+  bite out of it (Ilse, Kelvin, Grace: folded triangles) takes the missing piece from the other one.
+- **Only the skins again**: `tools/character/recook_skins.sh <tiles dir> [<who> ...]` (`--skin-only`, 10 - 60 s a person, four at a time), then
+  `tools/character/skin_patch.py <new tiles> <old tiles> [<people dir>] --write`. It touches the two skin atlases alone and never
+  overwrites work done on the atlas after a cook. The old tiles are `mh_raw/_tiles`, the new ones `mh_raw/_tiles_roots`.
+- **Everybody in pieces of somebody else at the first start after a new atlas**: that start shows the skin atlas at half size while its packed
+  copy is made, and `people.glsl` / `hit_surface.glsl` counted the columns from the picture's width (2 instead of 4). They no longer do.
+- **Hair in the shade** ("A FACE IN THE SHADE"): dark hair takes more of the place's light; a brown sideburn in the shade of the hair over it was black.
+- **Pale linen with black smears**: occlusion (the fine one and the capsules) goes by the cloth's surface, not by its threads, and what is finer
+  than ~8 texels in a garment's normal map counts for less than half.

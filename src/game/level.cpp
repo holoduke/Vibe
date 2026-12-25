@@ -1229,6 +1229,7 @@ int append_graves(Level& lv, const std::vector<GravePlace>& stones, const std::f
     }
     for (size_t i = loose_first; i < lv.loose.size(); ++i)
         if (lv.loose[i].mesh[0] == -2) lv.loose[i].mesh[0] = mesh.idx.empty() ? -1 : int(lv.meshes.size());
+    mesh.verts.shrink_to_fit(); mesh.idx.shrink_to_fit();
     if (!mesh.idx.empty()) lv.meshes.push_back(std::move(mesh));
     return placed;
 }

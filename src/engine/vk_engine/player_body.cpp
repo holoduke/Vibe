@@ -353,6 +353,20 @@ void VulkanEngine::init_player_body() {
     init_people();
     sway_init();
     init_body_rt();
+    {   // (the card has the ray-traced copies, or nothing is traced: what the bodies on the ground need of them stays)
+        std::vector<RtBodyPoint>& points = rt_body_points();
+        points.assign(std::min(body_rt_rest_.size(), body_rt_skin_.size()), RtBodyPoint{});
+        for (size_t i = 0; i < points.size(); ++i) {
+            const Vertex& s = body_rt_skin_[i];
+            const float bone[4] = { s.position.x, s.position.y, s.position.z, s.normal.x }, w[4] = { s.normal.y, s.normal.z, s.uv.x, s.uv.y };
+            points[i].position = body_rt_rest_[i].position;
+            for (int k = 0; k < 4; ++k) {
+                points[i].bone[k] = uint16_t(std::clamp(bone[k] + 0.5f, 0.0f, 65535.0f));
+                points[i].part[k] = uint16_t(std::clamp(w[k], 0.0f, 1.0f) * 65535.0f + 0.5f);
+            }
+        }
+        std::vector<Vertex>().swap(body_rt_rest_); std::vector<Vertex>().swap(body_rt_skin_); std::vector<uint32_t>().swap(body_rt_idx_);
+    }
     log::infof("[body] triangles by level of detail: body %u / %u / %u, head %u / %u / %u (0 = file missing: the level before is drawn)",
                body_lod_[0].index_count / 3, body_lod_[1].index_count / 3, body_lod_[2].index_count / 3,
                head_lod_[0].index_count / 3, head_lod_[1].index_count / 3, head_lod_[2].index_count / 3);

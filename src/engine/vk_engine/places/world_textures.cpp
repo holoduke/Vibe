@@ -781,7 +781,7 @@ std::string foliage_path(const std::string& tail) {
     return std::string();
 }
 // The leaf atlas as it is uploaded, and the tree impostors baked from it (see load_foliage_textures).
-struct LeafPrep { std::vector<unsigned char> wide; int w = 0, h = 0; VegImpostorAtlas ia; forest_filter::Mips mips; double bake_ms = 0.0, filter_ms = 0.0; };
+struct LeafPrep { std::vector<unsigned char> wide; int w = 0, h = 0; VegImpostorAtlas ia; forest_filter::Mips mips; int normal_top = 0; double bake_ms = 0.0, filter_ms = 0.0; };      // (normal_top: mips of ia.normal let go)
 std::future<LeafPrep> g_leaf_prep;
 std::future<LeafPrep> g_leaf_sheet;      // the sheet alone, begun at the game's start (early_texture_prep)
 template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
@@ -883,6 +883,15 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
         if (forest_omm::enabled) {
             const auto start = std::chrono::steady_clock::now();
             r.mips = forest_filter::build(r.ia.w, r.ia.h, r.ia.rows, r.ia.color, r.ia.normal);
+            // Its largest mip is let go (124 MB of video memory, 2026-12-24): a tree is a card below 56 px (tree_impostor_px) and
+            // its tile here is 48 texels then - the outline and the colour come from the colour atlas, which stays whole; the
+            // shaders ask for this atlas' first mip by its width (tree_atlas.glsl tree_first_mip). VIBE_TREE_NORMAL_FULL=1: whole.
+            static const bool whole = std::getenv("VIBE_TREE_NORMAL_FULL") != nullptr;
+            if (!whole && r.mips.levels > 1) {
+                const size_t top = size_t(r.ia.w) * r.ia.h * 4;
+                std::vector<unsigned char>(r.ia.normal.begin() + std::ptrdiff_t(top), r.ia.normal.end()).swap(r.ia.normal);
+                r.normal_top = 1;
+            }
             r.filter_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         }
     }
@@ -1524,11 +1533,11 @@ void VulkanEngine::load_foliage_textures() {
             // across the 96 px tiles in the mips: it stays RGBA8, never block-compressed.
             if (lp.mips.levels) {
                 TextureCpuPixels cpu;
-                cpu.width = ia.w; cpu.height = ia.h;
+                cpu.width = std::max(1, ia.w >> lp.normal_top); cpu.height = std::max(1, ia.h >> lp.normal_top);
                 cpu.debug_path = "tree impostors (normal)";
                 cpu.packed = std::move(ia.normal);
                 cpu.packed_format = texpack::kFormatRGBA8;
-                cpu.packed_mips = lp.mips.levels;
+                cpu.packed_mips = lp.mips.levels - lp.normal_top;
                 Texture2D filtered = upload_decoded_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
                                                            std::move(cpu), VK_FORMAT_R8G8B8A8_UNORM);
                 install(normal_textures_[kTexPlant], filtered);

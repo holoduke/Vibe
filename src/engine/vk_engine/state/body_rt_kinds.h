@@ -11,6 +11,8 @@
 //                     shorts, 3 4 5 the women's in a bikini
 // A kind whose files are missing has no vertices: kind 0 is used.
 
+#include <glm/glm.hpp>
+
 #include <cstdint>
 #include <vector>
 
@@ -18,6 +20,17 @@ namespace vibe {
 
 struct RtBodyKind { uint32_t vfirst = 0, vcount = 0, ifirst = 0, icount = 0; };
 std::vector<RtBodyKind>& rt_body_kinds();      // (body_rt.cpp; filled by player_body.cpp as the meshes are read)
+struct RtBodyPoint;
+std::vector<RtBodyPoint>& rt_body_points();    // (by the kinds' vfirst / vcount; body_rt.cpp)
+
+// What main memory keeps of the copies once the card has them, for the bodies on the ground (ragdoll.cpp fits their
+// boxes to it and finds what they lie on): 28 bytes a vertex; the two vertices it is read from are 64.
+struct RtBodyPoint {
+    glm::vec3 position{0.0f};
+    uint16_t  bone[4]{};
+    uint16_t  part[4]{};      // the bones' weights, 65535 = 1
+    float weight(int k) const { return float(part[k]) * (1.0f / 65535.0f); }
+};
 
 // The same rest mesh is used for appearance, contact fitting and pose checks.
 struct PersonLook;

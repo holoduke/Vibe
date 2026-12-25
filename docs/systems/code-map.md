@@ -86,7 +86,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Sky, clouds, froxel fog (incl. lake mist) | `atmosphere.cpp` |
 | Day / night, weather, rain, lightning | `environment.cpp` |
 | Sun shadows (16-bit depth maps: `engine/shadow_map_format.h`, tests `[shadow][format]`) | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached), `far_object_shadow.cpp` (still objects' shadows past 620 m, in the tree grid's third square: `engine/tree_shadow.h`, `shaders/far_object_shadow.comp`, `tree_shadow.glsl`) |
-| Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp` |
+| Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp`, `engine/terrain_baseline.h` (the ground before an edit, kept only for tiles that were edited) |
 | Trees and bushes (GPU culled) | `vegetation.cpp` |
 | Stones on rocky ground (the stone carpet, GPU-placed round the eye) | rules + meshes `engine/stone_carpet.h` (tests `[stone_carpet]`), `shaders/stone_carpet.glsl`, `tuft_place.comp carpet_place`, `plant_gpu.cpp` kind 13 (species 37..44); drawn by `scatter.vert/.frag` part 40 ("round 7: the stone carpet") |
 | Far trees as baked cards (octahedral impostors with depth, 64 views per tree type, baked at start-up) | `veg_impostor.cpp` (bake), `veg_leaf.glsl` `veg_imp_uv` (lookup), setting `tree_impostor_px` |
@@ -116,6 +116,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | The minimap and the full map (M): the picture baked from the world, roads, points of interest, waypoint | rules `game/world_map.h` (tests `[map]`); `vk_engine/ui/ui_map.cpp` ("The map" below) |
 | Settings: load / save / presets / types | `settings.cpp`, `settings_types.h` |
 | Loading screen, screenshots | `loader_screen.cpp`, `loader_early.cpp` (its own thread), `engine/load_progress.h`, `screenshot.cpp` |
+| Meshes kept small in RAM (cars, rocks), who holds the RAM | `engine/packed_mesh.h` (lossless, unpacked when used), `engine/big_alloc_log.cpp` (`VIBE_LOG_RAM_OWNERS`) |
 | Movie recorder (F6 record / continue, F7 pause / save -> `videos/*.mp4`) | `engine/video_rec.h` + `engine/video_rec.cpp` (readback ring, writer thread, ffmpeg child); the rules in `engine/video_rec_logic.h` (tests `[video_rec]`); the copy in `render/frame.cpp record_compose_and_ui`. "Movie recorder" below |
 | Voxel tower | `voxel.cpp`, `../voxel/` |
 
