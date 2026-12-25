@@ -29,6 +29,8 @@ struct Metrics {
     float switches_ps = 0.0f, flips_ps = 0.0f;           // (Rate)
     float pop_cm = 0.0f;                                 // (PosePop, the lab's joints)
     std::string pop_joint;
+    float pop_time = 0.0f;                               // (when, s)
+    int   pop_frames = 0;                                // frames with a pop over kPopFrame
     float turn_pop = 0.0f, turn_pop_p99 = 0.0f;          // degrees (above)
     std::string turn_pop_joint;
     float turn_pop_time = 0.0f;
@@ -54,6 +56,7 @@ struct Metrics {
 
 class GaitMeter {
 public:
+    static constexpr float kPopFrame = 7.0f;             // cm: over it a frame is one an eye catches (one worst frame says little about a whole run)
     using GroundFn = float (*)(void* user, float x, float z);
 
     explicit GaitMeter(const IAnimationRuntime& rt) : rt_(rt) {
@@ -167,7 +170,7 @@ public:
         }
         R_.switches.add_count(g.switches, dt);
         R_.flips.add_flag(g.mirrored, dt);
-        R_.pop.add(joints_, dt);
+        { const float was = R_.pop.worst; R_.pop.add(joints_, dt); if (R_.pop.worst > was) contact_stats_.pop_time = t; contact_stats_.pop_frames += R_.pop.last > kPopFrame; }
         R_.mbricks.add(mbricks);
         // ---- and the harness's own ----
         if (last_pop_joint_ >= 0 && last_pop_ > turn_pop_) { turn_pop_ = last_pop_; turn_pop_joint_ = last_pop_joint_; turn_pop_time_ = t; }
@@ -195,6 +198,8 @@ public:
 
     float last_pop() const { return last_pop_; }
     float last_turn() const { return last_turn_; }
+    float last_pop_cm() const { return R_.pop.last; }
+    const char* last_pop_cm_joint() const { return R_.pop.last_joint >= 0 && size_t(R_.pop.last_joint) < pop_j_.size() ? rt_.skeleton().names[size_t(pop_j_[size_t(R_.pop.last_joint)])].c_str() : "-"; }
     int   last_pop_joint() const { return last_pop_joint_; }
     float last_knee() const { return last_knee_; }
     float last_slide(int k) const { return last_slide_[k]; }      // cm/s of planted slide this frame (traces)

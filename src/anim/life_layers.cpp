@@ -154,18 +154,35 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
             rotate_in_model(rig[Role::Neck], rot_z(0.030f * shift_ * sw));
         }
         if (st > 1e-3f) {
-            pose_[size_t(rig[Role::Hips])].t.x += 0.022f * shift_ * st;      // (the feet stay: they are held, or solved again)
-            hips_shift_ += 0.022f * shift_ * st;
+            pose_[size_t(rig[Role::Hips])].t.x += tuning.shift_hips * shift_ * st;      // (the feet stay: they are held, or solved again)
+            hips_shift_ += tuning.shift_hips * shift_ * st;
             rotate_in_model(rig[Role::Hips], rot_z(-0.035f * shift_ * st));
             rotate_in_model(rig[Role::Spine1], rot_z(0.045f * shift_ * st));
         }
     }
+    // THE MASS CARRIES ON (AnimTuning::settle): a light spring the body's own acceleration pulls at. A stop goes a centimetre
+    // past its place and comes back once; the head stays level. (The player's own body has player_motion.h for it.)
+    if (base == 0 && !in.player_motion && !in.first_person && tuning.settle > 0.0f && dt > 0.0f) {
+        constexpr float w0 = 8.0f, damp = 0.5f;
+        const glm::vec2 a = world_to_facing(glm::vec2(accel_.x, accel_.z), in.facing_yaw);
+        const glm::vec2 pull = -a * std::min(1.0f, 6.0f / std::max(glm::length(a), 1e-3f)) * 0.13f;
+        settle_v_ += (pull - w0 * w0 * settle_ - 2.0f * damp * w0 * settle_v_) * dt;      // (semi-implicit: stable to dt 0.1)
+        settle_ += settle_v_ * dt;
+        const float k = tuning.settle * gaze_w_ * (1.0f - sit_w_);
+        const glm::vec2 s = settle_ * k;
+        if (glm::length(s) > 1e-4f) {
+            pose_[size_t(rig[Role::Hips])].t += glm::vec3(s.x, 0.0f, s.y);
+            rotate_in_model(rig[Role::Spine1], rot_x(1.6f * s.y) * rot_z(-1.2f * s.x));
+            rotate_in_model(rig[Role::Neck], rot_x(-1.2f * s.y) * rot_z(0.9f * s.x));
+        }
+    } else settle_ = settle_v_ = glm::vec2(0.0f);
     {
         // (walking, only somebody in particular breathes visibly: the players' soldiers are as they were)
         const float w = gaze_w_ * tuning.idle_sway * glm::mix(1.f,.5f*own,walking);
         if (w > 1e-3f) {
             // (nobody in particular breathes as everybody did: the traits count as far as `individuality` says)
-            const float phase = (time_ + style_.clock * own) * glm::mix(1.7f, style_.breath_rate, own) + float(in.variation & 7u);
+            breath_run_ = std::fmod(breath_run_ + 1.5f * effort_ * dt, 6.2831853f * 100.0f);      // (out of breath: quicker, easing back as effort_ does)
+            const float phase = (time_ + style_.clock * own) * glm::mix(1.7f, style_.breath_rate, own) + float(in.variation & 7u) + breath_run_;
             // Quicker inhale, longer release. A slow modulation varies the
             // breath length without consuming gesture RNG or drifting in time.
             const float breath = phase + std::max(rest,own)*(.21f*std::sin(phase)+.16f*std::sin(.23f*phase));
@@ -732,6 +749,10 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
         ty = glm::mix(ty,std::copysign(.68f,glance)-own_yaw,std::abs(glance));
         tp = glm::mix(tp,-base_pitch,std::abs(glance));
     }
+    // THE HEAD GOES FIRST INTO A TURN (AnimTuning::turn_lead), standing or on foot, unless it has something to look at.
+    // (+ look = right, yaw_rate_ + = right)
+    if (!busy && !sitting && gaze_mode_ != 2 && !in.has_look_at)
+        ty += std::clamp(tuning.turn_lead * yaw_rate_, -tuning.turn_lead_max, tuning.turn_lead_max);
     // (never quite still: a degree or two of drift)
     const float ph = float(in.variation & 15u);
     ty += 0.022f * std::sin(time_ * 0.31f + ph) + 0.012f * std::sin(time_ * 0.73f + 2.0f * ph);
