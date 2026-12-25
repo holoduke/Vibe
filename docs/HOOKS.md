@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1407 hooks.
+1409 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -191,6 +191,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_GUNFX_OLD` | `engine/vk_engine/player/gun_fx.cpp` | VIBE_GUNFX_OLD=1: the gunfire's look as it was before 2026-12-13 (cube flash, one light at the eye, no casings) | Gunfire's look and reloading (2026-12-13, agent "gunfx") |
 | `VIBE_GUNFX_SHADOW` | `engine/vk_engine/player/gun_fx.cpp` | VIBE_GUNFX_SHADOW=<n>: the nearest n muzzle lights cast a shadow ray (default 0) | Gunfire's look and reloading (2026-12-13, agent "gunfx") |
 | `VIBE_HANG_DUMP` | `engine/crash_handler.cpp` | VIBE_HANG_DUMP=<s>: a run still going after <s> seconds logs every thread's stack and ends | Defects of the picture tour, second half (2026-12-10, agent "tourB") |
+| `VIBE_HEIGHT_MAPS_WHOLE` | (not committed yet) `engine/vk_engine/terrain/height_maps.cpp` | VIBE_HEIGHT_MAPS_WHOLE=1: the home tile's two height maps whole on the card, as before | One director for all streamers, and models in tiers of detail (2026-12-25) |
 | `VIBE_HIZ_OLD` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/terrain/terrain_patches.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_HIZ_SINGLE` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` | Build one depth level per dispatch. |  |
 | `VIBE_HOME` | `engine/vk_engine/places/tower.cpp` |  | The player's uniform; a held look (2026-12-11, agent "uniform"; protocol 54) |
@@ -292,6 +293,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_GARDEN` | `engine/vk_engine/places/garden_world.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_GATES` | `engine/vk_engine/places/gates.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_GEOM` | `engine/vk_engine/places/castle_mesh.cpp` | VIBE_LOG_GEOM=<n>: every n frames, how much of the geometry on the card is finer than the picture asks for | One director for all streamers, and models in tiers of detail (2026-12-25) |
+| `VIBE_LOG_GEOM_TOP` | (not committed yet) `engine/vk_engine/places/castle_mesh.cpp` | VIBE_LOG_GEOM_TOP=<n>: with VIBE_LOG_GEOM, each source's n meshes that hold the most over what they need |  |
 | `VIBE_LOG_GLASS` | `engine/vk_engine/render/glass.cpp` |  | Breakable glass, and the lenses of the sights (2026-11-26) |
 | `VIBE_LOG_GPU_HITCH` | `engine/vk_engine/core/setup.cpp` |  | Woods and fast travel (2026-12-05, "forest"): measured on the owner's path, then fixed where the time was |
 | `VIBE_LOG_GRASS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_LOG_GRASS=1: the GPU grass's lists (every 60 frames) | Enhanced shrub rendering |

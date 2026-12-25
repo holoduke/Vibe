@@ -47,6 +47,10 @@ struct Source { const Vertex* verts; size_t vertex_count; const uint32_t* idx; s
 // One tier's arrays, from the block itself. False: there is no such tier (not smaller enough to be worth it).
 bool make_tier(const Source& s, int tier, Arrays& out, int* first = nullptr);
 
+// What the table says of a block (its chain, the tiers it has and the level each starts at), without a file: for geometry
+// that is made, not read (the roadside). `keep`: the tiers' arrays, when they are wanted.
+Chunk plan(const Source& s, Arrays keep[kTiers] = nullptr);
+
 struct Store {
     std::string path;                         // empty: nothing to read
     std::vector<Chunk> chunks;                // by the caller's block number

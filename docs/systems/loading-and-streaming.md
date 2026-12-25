@@ -285,7 +285,17 @@ in `engine/stream_director.h` (no Vulkan; tests `[director]`); a streamer still 
   7.2 / 7.9 ms, worst 72 / 91 -> 34 / 39 ms, frames over 25 ms 8 / 14 -> 3 / 7. At 250 m/s: worst 27 ms, the castle's grounds loaded once.
   With `VIBE_VRAM_LIMIT=4600` the engine stays under 3.2 GB (4.3 without). The engine's PEAK is the same with and without tiers
   (4.26-4.28 GB, in town): what is there is not in tiers yet.
-- **Not in tiers yet:** the level's own meshes, the roadside, the aircraft, the plots' houses.
+- **Also in tiers (the same day, second part):** the ROADSIDE (`highway_furniture.cpp`: a stretch is made again at other tiers and
+  exchanged as a whole, 20-43 MB held instead of 53-79), the PARKED CARS of the places (a kind's model by its nearest car),
+  the AIRCRAFT (`state/tier_pool.h`: templates drawn through copies, each copy says how far off it is; 12.6 -> 2-3 MB), and the level's
+  heavy meshes that stand in no place - the bridges - which stream as a place of their own each (43 -> 32 MB on average). A structure that
+  copies take field by field (parked cars, aircraft) is not compacted (`state/part_blas.h`). The plots' houses were measured: nothing to win.
+- **Not in tiers:** the driven car kinds (two versions, whole within 140-190 m: `vehicle_stream_rule.h`), the largest rest.
+- **The home tile's two height maps** (`state/height_maps.h`, 64 MB each when whole): the delta is a SPARSE image with memory only for the
+  64 m blocks where something was dug or sculpted (17 of 1089: 1.1 MB); a block gets its memory with its first crater. The full
+  heights are held at a quarter of the resolution (4 MB) while the camera is over 700 m from the tile, whole again from 450 m. The shaders know nothing
+  of it. Half floats were measured before and are not good enough (errors of 8 mm show as dark patches).
+  `VIBE_HEIGHT_MAPS_WHOLE=1`: both whole.
 - Switches: `VIBE_NO_DIRECTOR=1`, `VIBE_NO_CHUNK_TIERS=1`; `VIBE_LOG_PLACES=1` counts the blocks in each tier;
   `VIBE_LOG_GEOM=<n>` says every n frames, by source, how much geometry is held and how much this distance needs.
 

@@ -44,7 +44,8 @@ struct VulkanEngine::PlantGpuState {
     VkImage        tuft_img = VK_NULL_HANDLE;
     VmaAllocation  tuft_img_alloc = nullptr;
     VkImageView    tuft_view = VK_NULL_HANDLE;
-    VkImageView    ground_view = VK_NULL_HANDLE, lawn_view = VK_NULL_HANDLE;
+    uint32_t       ground_gen = 0;           // (which exchange of the full height map it has: height_full_gen_)
+    VkImageView    lawn_view = VK_NULL_HANDLE;
     VkSampler      tuft_sampler = VK_NULL_HANDLE;
     VkPipeline     tuft_pipeline = VK_NULL_HANDLE;
     VkShaderModule tuft_module = VK_NULL_HANDLE;

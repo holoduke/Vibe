@@ -79,7 +79,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Ray-tracing buffers, terrain refits and static geometry | `rt_setup.cpp` |
 | Per-frame ray-tracing scene, instance masks and capacity | `rt.cpp`, `tlas_parts.h` |
 | What all streamers share: the way ahead, the frame's budget, the room left on the card | `engine/stream_director.h` (tests `[director]`), begun each frame in `vk_engine.cpp` |
-| A place's model in blocks and tiers of detail, on disk | `engine/chunk_store.h/.cpp` (tests `[chunks]`), `places/package_stream.cpp` `pkg_tiers_tick` |
+| A place's model in blocks and tiers of detail, on disk | `engine/chunk_store.h/.cpp` (tests `[chunks]`), `places/package_stream.cpp` `pkg_tiers_tick`, `highway_furniture.cpp` (the roadside), `state/tier_pool.h` + `places/tier_pool.cpp` (the aircraft), `state/chunk_view.h` (which tier at which distance) |
 | When a car kind's geometry is on the card, and in which version | `engine/vehicle_stream_rule.h` (tests `[vehicle_stream]`), `jeep.cpp` "THE CAR KINDS' GEOMETRY STREAMS", `engine/mesh_lod.h far_version` |
 | Compacted ray-tracing structures of the mesh parts (a number per structure, a table to its copy) | `part_blas.cpp`, `../state/part_blas.h`, rule `engine/part_blas_rule.h` (tests `[part_blas]`) |
 | Mesh visibility, shared geometry uploads and retirement | `mesh_part_cull.cpp`, `../state/mesh_part_cull.h` |
@@ -89,7 +89,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Sky, clouds, froxel fog (incl. lake mist) | `atmosphere.cpp` |
 | Day / night, weather, rain, lightning | `environment.cpp` |
 | Sun shadows (16-bit depth maps: `engine/shadow_map_format.h`, tests `[shadow][format]`) | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached), `far_object_shadow.cpp` (still objects' shadows past 620 m, in the tree grid's third square: `engine/tree_shadow.h`, `shaders/far_object_shadow.comp`, `tree_shadow.glsl`) |
-| Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp`, `engine/terrain_baseline.h` (the ground before an edit, kept only for tiles that were edited) |
+| Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `state/height_maps.h` + `height_maps.cpp` (how much of the two height maps is on the card), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp`, `engine/terrain_baseline.h` (the ground before an edit, kept only for tiles that were edited) |
 | Trees and bushes (GPU culled) | `vegetation.cpp` |
 | Stones on rocky ground (the stone carpet, GPU-placed round the eye) | rules + meshes `engine/stone_carpet.h` (tests `[stone_carpet]`), `shaders/stone_carpet.glsl`, `tuft_place.comp carpet_place`, `plant_gpu.cpp` kind 13 (species 37..44); drawn by `scatter.vert/.frag` part 40 ("round 7: the stone carpet") |
 | Far trees as baked cards (octahedral impostors with depth, 64 views per tree type, baked at start-up) | `veg_impostor.cpp` (bake), `veg_leaf.glsl` `veg_imp_uv` (lookup), setting `tree_impostor_px` |

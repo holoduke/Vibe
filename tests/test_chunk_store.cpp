@@ -95,3 +95,19 @@ TEST_CASE("a block's tier follows the level it is drawn at, without going back a
     CHECK(chunks::wanted(c, 2, -1, -1) == 0);
     CHECK(chunks::wanted(c, 1, 7, 6) == 2);
 }
+
+TEST_CASE("a plan without a file is the table the file would have", "[chunks]") {
+    std::vector<Vertex> v; std::vector<uint32_t> ix;
+    hilly(60, 1.0f, v, ix);
+    const MeshLods L = build_mesh_lods(v.data(), v.size(), ix.data(), ix.size());
+    const chunks::Source s{ v.data(), v.size(), ix.data(), ix.size(), &L };
+    const std::string dir = (fs::temp_directory_path() / "vibe_test_chunk_plan").string();
+    std::error_code ec; fs::remove_all(dir, ec);
+    chunks::Store S;
+    REQUIRE(chunks::open_or_make(dir, "one", { s }, S));
+    const chunks::Chunk &a = S.chunks[0], b = chunks::plan(s);
+    REQUIRE(a.tiers == b.tiers);
+    CHECK(a.whole == b.whole);
+    for (int t = 0; t < a.tiers; ++t) CHECK(a.tier[t].first == b.tier[t].first);
+    fs::remove_all(dir, ec);
+}

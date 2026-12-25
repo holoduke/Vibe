@@ -320,7 +320,7 @@ void VulkanEngine::init_plant_gpu() {
         vci.format = VK_FORMAT_R8G8B8A8_UNORM;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         vk_check(vkCreateImageView(device_, &vci, nullptr, &pg_->tuft_view), "tuft rules view");
-        pg_->ground_view = VK_NULL_HANDLE; pg_->lawn_view = VK_NULL_HANDLE; pg_->near_view = VK_NULL_HANDLE;
+        pg_->ground_gen = 0; pg_->lawn_view = VK_NULL_HANDLE; pg_->near_view = VK_NULL_HANDLE;
         write_tuft_ground_bindings();
         pg_->tuft_gen = 0;
         upload_tuft_ground(true);
@@ -376,7 +376,7 @@ void VulkanEngine::write_tuft_ground_bindings() {
             pg_->tops_view = tops_v;
         }
     }
-    if (pg_->ground_view == terrain_height_full_view_ && pg_->lawn_view == grass_mask_.view && pg_->near_view == near_v && pg_->shade_view == shade_v) return;
+    if (pg_->ground_gen == height_full_gen_ && pg_->lawn_view == grass_mask_.view && pg_->near_view == near_v && pg_->shade_view == shade_v) return;
     VkDescriptorImageInfo ii[5] = {
         { pg_->tuft_sampler, pg_->tuft_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { terrain_height_full_sampler_, terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
@@ -391,13 +391,13 @@ void VulkanEngine::write_tuft_ground_bindings() {
         w[i].pImageInfo = &ii[i];
     }
     vkUpdateDescriptorSets(device_, 5, w, 0, nullptr);
-    pg_->ground_view = terrain_height_full_view_; pg_->lawn_view = grass_mask_.view; pg_->near_view = near_v; pg_->shade_view = shade_v;
+    pg_->ground_gen = height_full_gen_; pg_->lawn_view = grass_mask_.view; pg_->near_view = near_v; pg_->shade_view = shade_v;
 }
 
 // Is the ground's short grass drawn as turf clumps this frame (and the raymarched lawn left out)?
 bool VulkanEngine::turf_on() const {
     static const bool off = std::getenv("VIBE_NO_TUFTS") != nullptr;
-    return pg_->tuft_pipeline && pg_->ground_view && pg_->turf_room > 0 && pg_->drawn && !off && globe::current().home;
+    return pg_->tuft_pipeline && pg_->ground_gen && pg_->turf_room > 0 && pg_->drawn && !off && globe::current().home;
 }
 
 // The rules picture the placement reads, sent to the GPU: when it is made and when a crater
@@ -597,7 +597,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     }
     const FrameView& fv = current_frame_view_;
     static const bool tufts_off = std::getenv("VIBE_NO_TUFTS") != nullptr;
-    const bool place = pg_->tuft_pipeline && pg_->ground_view && !tufts_off && pg_->bruna_bound && globe::current().home;      // (bound: the height map and the lawn mask exist)
+    const bool place = pg_->tuft_pipeline && pg_->ground_gen && !tufts_off && pg_->bruna_bound && globe::current().home;      // (bound: the height map and the lawn mask exist)
     // VIBE_FIND_STONY=<x>,<z>,<radius>: once, the stoniest ground round (x, z) by THE STONE CARPET's rule on the CPU's heights - the
     // best spots of scree, of rock and of stony level ground, with their slope and which way they face (test pictures)
     if (static const char* fs = std::getenv("VIBE_FIND_STONY"); fs && place) {      // VIBE_FIND_STONY=<x>,<z>,<radius>: log the stoniest scree / rock / level spots round (x, z) by the stone carpet's rule (test pictures)

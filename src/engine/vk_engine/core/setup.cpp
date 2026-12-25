@@ -4,6 +4,7 @@
 // used to live here moved to pipelines_setup.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/height_maps.h"
 #include "engine/vk_engine/state/branch_shadows.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/descriptor_layout.h"
@@ -248,6 +249,18 @@ void VulkanEngine::init_vulkan() {
                                             phys_ret.error().message());
     auto vkb_phys = phys_ret.value();
     physical_device_ = vkb_phys.physical_device;
+    {   // Sparse images, where what has no memory reads as zero (the height delta map: state/height_maps.h). Optional.
+        VkPhysicalDeviceFeatures want{};
+        want.sparseBinding = want.sparseResidencyImage2D = VK_TRUE;
+        uint32_t n = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(physical_device_, &n, nullptr);
+        std::vector<VkQueueFamilyProperties> q(n);
+        vkGetPhysicalDeviceQueueFamilyProperties(physical_device_, &n, q.data());
+        bool binds = false;      // (the first family that draws is the one the engine takes)
+        for (const auto& f : q) if (f.queueFlags & VK_QUEUE_GRAPHICS_BIT) { binds = f.queueFlags & VK_QUEUE_SPARSE_BINDING_BIT; break; }
+        HeightMaps::sparse_ok = binds && vkb_phys.properties.sparseProperties.residencyNonResidentStrict && vkb_phys.enable_features_if_present(want);
+        log::infof("[gpu] sparse images: %s", HeightMaps::sparse_ok ? "in use" : "not here");
+    }
     log::infof("vk physical device: %s", vkb_phys.properties.deviceName);
     {
         // The two blocks that are larger than Vulkan promises everywhere (engine/device_limits.h): said in

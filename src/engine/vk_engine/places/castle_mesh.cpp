@@ -479,9 +479,10 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     // its parts would take if each held only the level it is drawn at and the coarser ones; and how much sits in big
     // parts (over 40 m and 5000 triangles) that are drawn whole for their nearest corner only.
     if (geom_at > 0 && frame_number_ % uint64_t(geom_at) == 0) {
-        struct Hold { double held = 0, need = 0, big = 0; };
+        struct Hold { double held = 0, need = 0, big = 0; const CastleMeshGpu* g = nullptr; int lod = -1; };
         const glm::vec3 eye = current_frame_view_.eye_pos;
         const float px_m = 0.5f * float(render_extent_.height) * std::abs(current_frame_view_.proj[1][1]);
+        static const int top_n = [] { const char* e = std::getenv("VIBE_LOG_GEOM_TOP"); return e ? std::atoi(e) : 0; }();      // VIBE_LOG_GEOM_TOP=<n>: with VIBE_LOG_GEOM, each source's n meshes that hold the most over what they need
         size_t at = 0; double all_h = 0, all_n = 0, all_b = 0;
         std::unordered_set<VkBuffer> done;
         for (const SrcEnd& e : src_ends) {
@@ -501,12 +502,23 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
                     need = std::min(vb, vb * share * 1.4) + (cap - double(g.lod_first[lod])) * 4.0 + rt * share;
                 }
                 Hold& h = of[g.mesh.vertex_buffer];
-                h.held = held; h.need = std::max(h.need, need);
+                h.held = held; if (need >= h.need) { h.need = need; h.g = &g; h.lod = lod; }
                 if (lod < 0 && glm::length(g.bmax - g.bmin) > 40.0f && g.mesh.index_count > 15000) h.big = held;
             }
             double h = 0, n = 0, b = 0;
             for (const auto& [vk, x] : of) { h += x.held; n += x.need; b += x.big; done.insert(vk); }
             if (h > 1e6) log::infof("[geom] %-16s %7.1f MB held, %7.1f MB needed at this distance; %6.1f MB in big parts drawn whole (%zu meshes)", e.name, h / 1048576.0, n / 1048576.0, b / 1048576.0, of.size());
+            if (top_n > 0) {
+                std::vector<Hold> v;
+                for (const auto& [vk, x] : of) if (x.g) v.push_back(x);
+                std::sort(v.begin(), v.end(), [](const Hold& a, const Hold& b) { return a.held - a.need > b.held - b.need; });
+                for (size_t i = 0; i < v.size() && i < size_t(top_n) && v[i].held - v[i].need > 1e5; ++i) {
+                    const CastleMeshGpu& g = *v[i].g;
+                    const glm::vec3 s = g.bmax - g.bmin, c = 0.5f * (g.bmin + g.bmax);
+                    log::infof("[geom]    %s: %.2f MB held, %.2f needed; %u triangles, drawn at level %d of %d, texture %d, %.0f x %.0f x %.0f m at (%.0f, %.0f, %.0f), %.0f m off", e.name, v[i].held / 1048576.0, v[i].need / 1048576.0,
+                               g.mesh.index_count / 3, v[i].lod, g.lod_levels, g.tex_albedo, double(s.x), double(s.y), double(s.z), double(c.x), double(c.y), double(c.z), double(glm::distance(eye, glm::clamp(eye, g.bmin, g.bmax))));
+                }
+            }
             all_h += h; all_n += n; all_b += b; at = e.end;
         }
         log::infof("[geom] ALL              %7.1f MB held, %7.1f MB needed; %6.1f MB in big parts drawn whole", all_h / 1048576.0, all_n / 1048576.0, all_b / 1048576.0);
@@ -831,7 +843,16 @@ void VulkanEngine::PlaceStreamState::setup(VulkanEngine& E) {
             const float a = ps_outline_area(p);
             if (a < best_area && ps_in_outline(p, c.x, c.z)) { best = &p; best_area = a; }
         }
-        if (!best) continue;
+        if (!best) {
+            // IN NO PLACE (2026-12-25): the bridges and other heavy meshes each stream as a place of their own - two bridges
+            // were 29 of the 43 MB the level held wherever the player was. Not the loose ones (they move).
+            static const bool as_before = std::getenv("VIBE_NO_CHUNK_TIERS") != nullptr;
+            const bool moves = std::any_of(E.world_.loose.begin(), E.world_.loose.end(), [&](const auto& l) { return l.mesh[0] == int(lmi) || l.mesh[1] == int(lmi) || l.mesh[2] == int(lmi); });
+            if (as_before || moves || lm.full_emissive || lm.idx.size() < 3 * 1500) continue;
+            S.lm_place[lmi] = int(S.places.size());
+            S.places.emplace_back(); S.places.back().id = "mesh " + std::to_string(lmi);
+            continue;
+        }
         auto it = slot.find(best);
         if (it == slot.end()) { it = slot.emplace(best, int(S.places.size())).first; S.places.emplace_back(); S.places.back().id = best->id; }
         S.lm_place[lmi] = it->second;

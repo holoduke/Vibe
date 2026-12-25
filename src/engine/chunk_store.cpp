@@ -81,6 +81,25 @@ bool make_tier(const Source& s, int tier, Arrays& out, int* first) {
     return false;
 }
 
+Chunk plan(const Source& s, Arrays keep[kTiers]) {
+    Chunk c;
+    if (!s.lods || s.lods->levels <= 0 || s.index_count < kLeastTris * 3 || s.index_count % 3) return c;
+    c.whole = uint32_t(s.index_count); c.levels = s.lods->levels;
+    std::memcpy(c.count, s.lods->count, sizeof c.count); std::memcpy(c.error, s.lods->error, sizeof c.error);
+    c.tier[0].verts = uint32_t(s.vertex_count); c.tier[0].idx = uint32_t(s.index_count);
+    c.tiers = 1;
+    Arrays a;
+    for (int t = 1; t < kTiers; ++t) {
+        int first = -1;
+        if (!make_tier(s, t, a, &first) || a.verts.size() >= c.tier[t - 1].verts) break;
+        c.tier[t].verts = uint32_t(a.verts.size()); c.tier[t].idx = uint32_t(a.idx.size()); c.tier[t].first = first;
+        ++c.tiers;
+        if (keep) keep[t] = std::move(a);
+    }
+    if (c.tiers < 2) c = Chunk{};
+    return c;
+}
+
 bool open_or_make(const std::string& dir, const std::string& name, const std::vector<Source>& blocks, Store& out) {
     namespace fs = std::filesystem;
     out = Store{};
