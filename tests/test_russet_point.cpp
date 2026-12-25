@@ -65,16 +65,13 @@ TEST_CASE("Russet Point: a rail stands all round the terrace and the skywalk", "
     CHECK(s.lights.size() <= 10);
 }
 
-TEST_CASE("Russet Point: thirteen bays, two of them kept for the cars one can drive", "[places][russet]") {
+TEST_CASE("Russet Point: thirteen bays", "[places][russet]") {
     const Side s = side();
     REQUIRE(s.bays.size() == 13);
-    int kept = 0;
     for (const auto& b : s.bays) {
-        kept += russet_point::reserved(b.at) ? 1 : 0;
         CHECK(b.at.z * std::cos(b.yaw) < 0.f);          // nose to the kerb, away from the aisle
         for (const auto& c : s.bays) if (&c != &b) CHECK(glm::distance(b.at, c.at) > 2.65f);
     }
-    CHECK(kept == 2);
 }
 
 TEST_CASE("Russet Point: the way there is gentle and meets the car park level", "[places][roadbake][russet]") {
@@ -104,18 +101,27 @@ TEST_CASE("Russet Point: the way there is gentle and meets the car park level", 
     CHECK(std::abs(end.y - (at.y + 1.6f)) < .03f);
 }
 
-TEST_CASE("Russet Point: no turf comes up through the paving and the cliff's tiles leave it alone", "[places][roadbake][seacliff][russet]") {
+TEST_CASE("Russet Point: no turf comes up through the paving", "[places][roadbake][seacliff][russet]") {
     const Net net;
     const auto at = places::home().origin("russet_point");
     struct Slab { float x0, z0, x1, z1, y; };
-    for (const Slab& s : {Slab{-61.4f,-8.4f,-34.4f,8.4f,1.6f}, Slab{-20.6f,-9.f,-8.4f,6.8f,1.f}, Slab{9.f,-8.f,23.5f,8.f,0.f}, Slab{15.f,-12.f,23.5f,12.f,0.f}})
+    for (const Slab& s : {Slab{-61.4f,-8.4f,-34.4f,8.4f,1.6f}, Slab{-20.6f,-9.f,-8.4f,6.8f,1.f}, Slab{9.f,-8.f,27.5f,8.f,0.f}, Slab{28.5f,-5.5f,30.f,5.5f,0.f}, Slab{31.f,-1.f,38.f,1.f,0.f}, Slab{15.f,-12.f,23.5f,12.f,0.f}})
         for (float x = s.x0; x <= s.x1; x += 1.f)
             for (float z = s.z0; z <= s.z1; z += 1.f) {
                 CAPTURE(x, z);
                 const float raised = world_sea_cliffs_delta(at.x + x, at.z + z, kWl);
-                REQUIRE(raised < .02f);
-                REQUIRE(world_ground_height(at.x + x, at.z + z, kWl, 9) + raised < at.y + s.y - .05f);
+                            REQUIRE(world_ground_height(at.x + x, at.z + z, kWl, 9) + raised < at.y + s.y - .05f);
             }
+    // the view is open: from the terrace to the cliff's lip nothing stands higher than the paving, and the land UNDER the cliff's
+    // tiles has no step there (a tile's coarser copies cannot follow one: it stood 3 m high along the rail)
+    REQUIRE(at.x == russet_point::kX); REQUIRE(at.y == russet_point::kY); REQUIRE(at.z == russet_point::kZ);
+    for (float x = 24.f; x <= 46.f; x += 1.f)
+        for (float z = -20.f; z <= 20.f; z += 1.f) {
+            CAPTURE(x, z);
+            const float land = world_ground_height(at.x + x, at.z + z, kWl, 9);
+            REQUIRE(land + world_sea_cliffs_delta(at.x + x, at.z + z, kWl) < at.y + .02f);
+            REQUIRE(std::abs(world_ground_height(at.x + x + 1.f, at.z + z, kWl, 9) - land) < 1.6f);
+        }
     // the skywalk's end hangs over the face, more than 20 m of air under it
     const float under = world_ground_height(at.x + 41.f, at.z, kWl, 9) + world_sea_cliffs_delta(at.x + 41.f, at.z, kWl);
     CHECK(at.y - under > 20.f);

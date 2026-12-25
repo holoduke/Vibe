@@ -22,6 +22,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -626,7 +627,10 @@ float world_ground_height(float x, float z, float water_level, int octaves) {
 
 float world_sea_cliffs_delta(float x, float z, float water_level) {
     const auto over = [&](float h) { return highway::ready() ? highway::ground(h, x, z) : h; };
+    // (without the dip under the places' paving: the dip is the formula's own, the tiles must not fill it)
+    const bool dip = std::exchange(airfield::t_no_dip, true);
     const float nat = world_ground_height_impl(x, z, water_level, 9);
+    airfield::t_no_dip = dip;
     return over(sea_cliffs::ground(nat, x, z)) - over(nat);
 }
 

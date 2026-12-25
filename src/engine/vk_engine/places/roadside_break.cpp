@@ -53,6 +53,8 @@
 #include "engine/log.h"
 #include "engine/resource.h"
 #include "engine/world_places.h"
+#include "engine/place_package.h"
+#include "engine/place_plots.h"
 #include <sstream>
 #include "engine/net/net.h"
 #include "engine/net/debris_rest.h"
@@ -167,7 +169,7 @@ void hole_meshes(const roadside::Item& it, const prop_break::State* st, std::vec
 }
 
 // ---------------------------------------------------------------- THE RACE TRACK'S PIECES
-struct TrackThing { uint32_t id; Kind kind; int kit; glm::vec3 base, ax, az; int cell; int col; float lift; bool fixed_base; };      // (col: its walkers' box in Level::aabbs, -1 none; lift: what of base.y is over the ground)
+struct TrackThing { uint32_t id; Kind kind; int kit; glm::vec3 base, ax, az; int cell; int col; float lift; bool fixed_base; bool own_draw = false; };      // (col: its walkers' box in Level::aabbs, -1 none; lift: what of base.y is over the ground)
 struct TrackCell { int cx, cz; std::vector<int> things; };
 std::vector<TrackThing> g_tt;
 // Either half post identifies the two ends of its fence span.
@@ -299,6 +301,66 @@ void garden_panels(game::Level& world) {
     log::infof("[break] %d garden panels, %d breakable sections in %zu sizes",count,3*count,kits.size()/3);
 }
 
+// THE WHEELIE BINS (2026-12-25, the owner: "garbage bins are not possible to hit with car"). They were part of the houses' models, solid
+// as a wall, and the ones along the collection rounds had no body at all. Now each stands loose, as the track's barrels do: a car, a
+// blast or a shot sends it over, and it lies where it came to rest on every machine. The model is the collection lorry's own bin.
+static const std::vector<game::LevelMesh>& bin_kit(bool blue) {
+    static std::vector<game::LevelMesh> kit[2];
+    if (kit[0].empty()) for (auto& g : game::load_mesh_groups(res::resolve("pkg:recycling/collection.mesh").c_str())) {
+        const bool lid = g.name.rfind("lid.", 0) == 0;
+        if (!lid && g.name.rfind("bin.", 0) != 0) continue;
+        const std::string m = g.name.substr(4);
+        glm::vec3 col(.024f, .028f, .031f);                                   // (the paints of collection_draw.inl)
+        if (m == "plastic") col = { .036f, .105f, .088f };
+        if (m == "paper") col = { .925f, .953f, .88f };
+        if (m == "metal" || m == "iron") col = { .20f, .21f, .22f };
+        g.mesh.tex_albedo = g.mesh.tex_normal = -1; g.mesh.relief = 0.f; g.mesh.clean = true;
+        for (int b = 0; b < 2; ++b) {
+            g.mesh.tint = g.mesh.fallback = lid && m == "lid" ? (b ? glm::vec3(.023f, .205f, .568f) : glm::vec3(.086f, .452f, .093f)) : col;
+            kit[b].push_back(g.mesh);
+        }
+    }
+    return kit[blue];
+}
+void loose_bins(game::Level& world) {
+    const auto* pk = place_package::open("shoreside");
+    const auto* plot = places::home().find("shoreside");
+    if (!pk || !plot || !plot->has_at || bin_kit(false).empty() || std::getenv("VIBE_NO_SHORESIDE")) return;
+    std::vector<std::vector<std::pair<glm::vec3, glm::vec3>>> stand(pk->designs.size());
+    for (size_t d = 0; d < pk->designs.size(); ++d) {
+        const auto side = res::read(pk->uri(pk->designs[d].col));
+        std::istringstream input{ std::string(side.text()) };
+        for (std::string line; std::getline(input, line);) {
+            glm::vec3 a, b;
+            if (line.find(" wheelie_bins") != std::string::npos && std::sscanf(line.c_str(), "box %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) == 6) stand[d].push_back({ a, b });
+        }
+    }
+    int n = 0;
+    for (const auto& pp : pk->plots) {
+        const plots::Placement L{ pp.at, pp.turns, pp.mirror };
+        for (const auto& [a, b] : stand[size_t(pp.design)]) for (int k = 0; k < 2; ++k) {
+            // (side by side along the box, their fronts to the street, one a little askew)
+            const glm::vec3 foot = plot->at + plots::to_site(L, { a.x + .30f + .64f * float(k), a.y, .5f * (a.z + b.z) });
+            const glm::vec3 f = -plots::front(L);
+            const float turn = std::atan2(f.z, f.x) + .10f * std::sin(float(n) * 2.4f);
+            const glm::vec3 ax(std::cos(turn), 0.f, std::sin(turn)), az(-ax.z, 0.f, ax.x);
+            const int col = int(world.aabbs.size());
+            world.aabbs.push_back({ foot - glm::vec3(.30f, 0.f, .30f), foot + glm::vec3(.30f, 1.05f, .30f) });
+            track_add(Source::TrackBale, Kind::WheelieBin, k ? "wheelie_blue" : "wheelie_green", bin_kit(k != 0), foot, ax, az, col, 0.f, true);
+            ++n;
+        }
+    }
+    log::infof("[break] %d wheelie bins stand loose by the houses", n);
+}
+uint32_t street_bin(glm::vec3 foot, float yaw, bool blue) {
+    if (bin_kit(blue).empty()) return 0;
+    const glm::vec3 ax(std::cos(yaw), 0.f, std::sin(yaw));
+    track_add(Source::TrackBale, Kind::WheelieBin, blue ? "wheelie_blue" : "wheelie_green", bin_kit(blue), foot, ax, glm::vec3(-ax.z, 0.f, ax.x), -1, 0.f, true);
+    g_tt.back().own_draw = true;                                              // (whole, the collection round draws it: its lid, its bag, the lorry's arm)
+    return g_tt.back().id;
+}
+bool street_bin_stands(uint32_t id) { return !id || prop_break::session_read().standing_whole(id); }
+
 static const TrackThing* track_thing(uint32_t id) {
     for (const TrackThing& t : g_tt) if (t.id == id) return &t;
     return nullptr;
@@ -384,7 +446,7 @@ void track_cell_meshes(int c, std::vector<game::LevelMesh>& out) {
     std::map<MatKey, size_t> slot;
     for (int ti : g_tcells[size_t(c)].things) {
         const TrackThing& t = g_tt[size_t(ti)];
-        if (!prop_break::session_read().standing_whole(t.id)) continue;
+        if (t.own_draw || !prop_break::session_read().standing_whole(t.id)) continue;
         const std::vector<game::LevelMesh>& K = g_tkit[size_t(t.kit)];
         for (size_t mi = 0; mi < K.size(); ++mi) {
             const game::LevelMesh& src = K[mi];
@@ -1652,7 +1714,7 @@ void VulkanEngine::rbreak_tick(float dt) {
 static impact_sparks::Mat struck_material(Kind k, int part) {
     if (k==Kind::StopGlass) return impact_sparks::Mat::Glass;
     if (k==Kind::Pickets || k==Kind::StopBench) return impact_sparks::Mat::Wood;
-    if (k == Kind::MarkerPost || k == Kind::ReflectorPost || k == Kind::Cone) return impact_sparks::Mat::Plastic;
+    if (k == Kind::MarkerPost || k == Kind::ReflectorPost || k == Kind::Cone || k == Kind::WheelieBin) return impact_sparks::Mat::Plastic;
     if (k == Kind::Bale || k == Kind::StrawBale) return impact_sparks::Mat::Earth;
     if (k == Kind::Crate || k == Kind::Pallet || k == Kind::Hoarding || k == Kind::FencePanel || k == Kind::FlagPole) return impact_sparks::Mat::Wood;
     if (k == Kind::LightPole) return part == 0 ? impact_sparks::Mat::Wood : impact_sparks::Mat::Metal;

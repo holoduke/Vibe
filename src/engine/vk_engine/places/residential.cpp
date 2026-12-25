@@ -13,7 +13,6 @@
 #include "engine/resource.h"
 #include "engine/mall_park.h"
 #include "engine/bruna_parking.h"
-#include "engine/russet_point.h"
 #include "engine/north_commute.h"
 #include "engine/place_package.h"
 #include "engine/place_plots.h"
@@ -146,7 +145,6 @@ void  resi_read_car_parts(int kind, std::vector<std::pair<std::string, game::Lev
 // them (npc/beach_cars.h, residential.h THE CAR PARK). `base`: the package's origin; `bay`: in the world.
 bool place_bay_reserved(const std::string& id, glm::vec3 base, glm::vec3 bay) {
     if (id == "bruna_lookout") return volcano::parking::reserved(bay - base);
-    if (id == "russet_point") return russet_point::reserved(bay - base);
     if (id=="power_station" || id=="northbank") {
         const char* count=std::getenv("VIBE_COMMUTERS");
         if (std::getenv("VIBE_NO_COMMUTE") || std::getenv("VIBE_NO_POWER") ||

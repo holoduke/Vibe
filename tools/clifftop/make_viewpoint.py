@@ -88,7 +88,7 @@ def car_park():
     a, b = north[-1][1], CX1-.4
     P = [(a+.15, AISLE), (b, AISLE), (b, CY-.35), (a+.15, CY-.35)]
     # the corners by the path stay free: hatched; the north one holds the bicycles
-    paint.append('hatch 0.12 0.75 45 white wear 0.3 4 '+' '.join('%.3f %.3f %.3f' % (px, PARK, -py) for px, py in [(south[-1][1]+.15, -AISLE), (b, -AISLE), (b, -CY+.35), (south[-1][1]+.15, -CY+.35)]))
+    paint.append('hatch 0.12 0.75 45 white wear 0.3 n 4 '+' '.join('%.3f %.3f %.3f' % (px, PARK, -py) for px, py in [(south[-1][1]+.15, -AISLE), (b, -AISLE), (b, -CY+.35), (south[-1][1]+.15, -CY+.35)]))
     paint.append('arrow -59.6 %.3f 1.7 1.5708 ahead 2.4 white wear 0.35' % PARK)
     paint.append('arrow -59.6 %.3f -1.7 -1.5708 ahead 2.4 white wear 0.35' % PARK)
     pline((CX0+.25, 0), (CX0+.25, GATE-.4), .3, 'white', .3)
@@ -584,9 +584,9 @@ put('russet_point.nav', "the people's places", nav)
 # ---------------------------------------------------------------- the ground
 def rect(x0, y0, x1, y1): return '  shape rect %.2f %.2f %.2f %.2f\n' % (AT[0]+x0, AT[2]-y1, AT[0]+x1, AT[2]-y0)
 T = AT[1]
-(OUT/'viewpoint.places').write_text(HEAD % 'the ground'+f'''# Four levels on the clifftop, each a little over the turf (72 - 74 m there): the cliffs' own height is stored in
-# assets/regions and laid UNDER them (vibe_placeauthor sea_cliffs, after any change here). Sea side: short banks, so
-# that the cliff's face stays as it is.
+(OUT/'viewpoint.places').write_text(HEAD % 'the ground'+f'''# The levels - car park, plaza, terrace and the ramps between them - are in the sea cliffs' rule (engine/russet_point.h:
+# the clifftop is stored in assets/regions, vibe_placeauthor sea_cliffs). Here is what stands clear of the place, and
+# the dip under its paving.
 place russet_point
   order 340
 {rect(CX0-.4, -CY-1.2, CX1+.4, CY+1.2)}{rect(CX1-.5, -HALF-.5, PX[0], CY+1.0)}  clear rocks 6
@@ -594,7 +594,6 @@ place russet_point
   clear trees 9
   at {AT[0]:.1f} {T:.2f} {AT[2]:.1f}
   tag roadside
-  ground flat {T+PARK-.02:.2f} blend 13 east 7
   woods 8 26
 place russet_point_ramp
   order 341
@@ -602,32 +601,28 @@ place russet_point_ramp
   clear props 2
   clear rocks 3
   tag roadside
-  ground slope {T+PARK-.02:.2f} at {AT[0]+PX[0]:.1f} {AT[2]:.1f} to {T+PLAZA-.02:.2f} at {AT[0]+PX[1]:.1f} {AT[2]:.1f} blend 6
 place russet_point_plaza
   order 342
 {rect(PX[1], PLAZA_Y[0]-.4, PX[2], PLAZA_Y[1]+.4)}  clear trees 9
   clear props 2
   clear rocks 3
   tag roadside
-  ground flat {T+PLAZA-.02:.2f} blend 7 west 5 east 5
 place russet_point_walk
   order 343
 {rect(PX[2], -HALF-.5, PX[3], HALF+.5)}  clear trees 9
   clear props 2
   clear rocks 3
   tag roadside
-  ground slope {T+PLAZA-.02:.2f} at {AT[0]+PX[2]:.1f} {AT[2]:.1f} to {T-.02:.2f} at {AT[0]+PX[3]:.1f} {AT[2]:.1f} blend 6
 place russet_point_terrace
   order 344
-{rect(8, -8.8, 24, 8.8)}{rect(13.5, -12.6, 24, 12.6)}  clear trees 14
+{rect(8, -8.8, 31.2, 8.8)}{rect(13.5, -12.6, 24, 12.6)}  clear trees 14
   clear props 2
   clear rocks 3
   tag roadside
-  ground flat {T-.02:.2f} blend 6 east 2 west 5
 # ... and under the paving the ground lies 35 cm lower
 place russet_point_paving
   order 345
-{rect(CX0+.2, -CY+.1, CX1, CY-.1)}{rect(CX1-.1, -HALF, PX[1]+.1, HALF)}{rect(PX[1], PLAZA_Y[0], PX[2], PLAZA_Y[1])}{rect(PX[2]-.1, -HALF, 8.6, HALF)}{rect(-33.9, HALF, PX[0], 8.5)}{rect(8.2, -8.6, 24, 8.6)}{rect(14, -12.6, 24, 12.6)}  tag roadside
+{rect(CX0+.2, -CY+.1, CX1, CY-.1)}{rect(CX1-.1, -HALF, PX[1]+.1, HALF)}{rect(PX[1], PLAZA_Y[0], PX[2], PLAZA_Y[1])}{rect(PX[2]-.1, -HALF, 8.6, HALF)}{rect(-33.9, HALF, PX[0], 8.5)}{rect(8.2, -8.6, 28, 8.6)}{rect(27.9, -6.2, 30.8, 6.2)}{rect(30.7, -1.75, 39, 1.75)}{rect(14, -12.6, 24, 12.6)}  tag roadside
   tag paving
   ground sink 0.35 feather -0.4 0.0
 ''', newline='\n')

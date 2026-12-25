@@ -101,7 +101,9 @@ if (Q.collection.ready) vibe::fn_part([&] {
         } else if (home && part.bin>=0) {
             const auto& bin=t.route.bins[part.bin];
             const bool held=present && pose.bin==part.bin;
-            if (held || glm::distance(player_.position,bin.at)<160.f) {
+            const auto& ids=Q.bin_id[part.truck];
+            const bool up=size_t(part.bin)>=ids.size() || roadside::street_bin_stands(ids[size_t(part.bin)]);      // (knocked over: it lies elsewhere now)
+            if (up && (held || glm::distance(player_.position,bin.at)<160.f)) {
                 if (held) {
                     if (part.joint!=cc::Bag || pose.cycle<.558f) transform=rig.xf[part.joint];
                 } else if (part.joint!=cc::Bag) {

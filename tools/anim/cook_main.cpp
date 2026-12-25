@@ -128,6 +128,8 @@ static int kimodo_main(int argc, char** argv) {
         // (the beach's clips go round and round: their seam closed. Not the ways down to the sand and up)
         if (src.name.starts_with("kimodo_beach_") && !src.name.ends_with("_down") && !src.name.ends_with("_up")) src.close_loop = true;
         if (src.name.starts_with("kimodo_party_tech_") || src.name.starts_with("kimodo_live_") || src.name=="kimodo_bag_walk" || src.name.starts_with("kimodo_seat_")) src.close_loop = true;
+        // (tennis: two fists on one handle are no crossed arms, and a blow that lasts three frames is no spike)
+        if (src.name.starts_with("kimodo_tennis_")) { src.close_loop = src.plant_toes = true; src.separate_arms = src.despike = src.clean_skate = false; }
         src.settle_feet = src.name.starts_with("kimodo_bag_");      // (the bag is in his left hand)
         src.free_arm = src.settle_feet ? 1 : -1;
         sources.push_back(src);
@@ -136,7 +138,11 @@ static int kimodo_main(int argc, char** argv) {
     std::sort(sources.begin(), sources.end(), [](const auto& a, const auto& b){ return a.name < b.name; });
     anim::offline::CookedClips cooked;
     const auto log = [](const std::string& msg){ std::puts(msg.c_str()); };
-    if (!anim::offline::cook_takes(argv[2], sources, asset.skeleton, anim::offline::smplh_params(), {},
+    anim::offline::RetargetParams rp = anim::offline::smplh_params();
+    anim::offline::CompressParams cp;
+    // (tennis, a pack of its own: 60 pictures a second and a finer hand with the keys - a shoe on the ground does not tremble)
+    if (std::all_of(sources.begin(), sources.end(), [](const auto& t) { return t.plant_toes; })) { rp.out_rate = 60.0f; cp.tolerance = 0.0001f; }
+    if (!anim::offline::cook_takes(argv[2], sources, asset.skeleton, rp, cp,
             "NVIDIA Kimodo SOMA, generated locally", pack ? "Local player motion" : "Local animation test", asset, cooked, log, &why)
         || cooked.raw.size()!=sources.size() || !asset.save(argv[4], &why)) {
         std::fprintf(stderr,"Kimodo import failed: %s\n",why.c_str());

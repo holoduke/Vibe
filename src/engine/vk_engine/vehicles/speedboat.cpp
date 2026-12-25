@@ -16,6 +16,7 @@
 #include "anim/seat_extras.h"
 #include "engine/net/net.h"
 #include "engine/globe.h"
+#include "engine/highway.h"
 #include "engine/gpu_particles.h"
 #include "engine/cargo_ship.h"
 #include "engine/log.h"
@@ -78,6 +79,14 @@ struct Test { int frame = -1, boat = 0, cam = 0; float throttle = 0.0f, steer = 
 const Test& test() {
     static const Test t = [] { Test q; if (const char* e = std::getenv("VIBE_TEST_BOAT")) std::sscanf(e, "%d,%d,%f,%f,%d", &q.frame, &q.boat, &q.throttle, &q.steer, &q.cam); q.boat = std::clamp(q.boat, 0, kCount - 1); return q; }();
     return t;
+}
+// THE BED UNDER THE BOAT (2026-12-25; the owner: "tryting to go with boat into the river near nuclear center. there seems to be a wall
+// under the bridge. invisible wall"). `ground` is what a car stands on there (car_ground), and under a bridge that is its deck: the
+// boat took a road 15 m over it for the river's bed, ran aground on it and was thrown back.
+float under_bridge(float ground, float x, float z, float water) {
+    float deck = 0.0f;
+    if (!highway::deck(x, z, deck) || deck < water + 1.5f || ground < deck - 0.05f) return ground;
+    return world_ground_height(x, z, water, 9);
 }
 } // namespace
 
@@ -180,7 +189,7 @@ bool VulkanEngine::boat_use() {
             for (float side : { -2.1f, 2.1f, -3.1f, 3.1f, 0.0f }) {
                 if (found || (side == 0.0f && std::abs(along) < 4.0f)) continue;
                 const glm::vec3 p = c + right * side + fwd * along;
-                float y = car_ground(p.x, p.z);
+                float y = under_bridge(car_ground(p.x, p.z), p.x, p.z, rt_.water_level);
                 if (physics_) if (const auto h = physics_->raycast_static(glm::vec3(p.x, c.y + 5.6f, p.z), glm::vec3(0, -1, 0), 6.9f); h.hit) y = std::max(y, h.position.y);
                 if (y < sea - 0.45f || y > c.y + 5.0f) continue;
                 out = glm::vec3(p.x, y, p.z); found = true;
@@ -229,6 +238,8 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
                 b.berth=glm::vec3(2350.f,0.f,4460.f);
                 b.berth_yaw=1.57079633f;
             }
+            // VIBE_TEST_BOAT_AT=<x>,<z>,<yaw>: with VIBE_TEST_BOAT, that boat starts there
+            if (const char* e = std::getenv("VIBE_TEST_BOAT_AT"); e && test().frame >= 0 && test().boat == i) std::sscanf(e, "%f,%f,%f", &b.berth.x, &b.berth.z, &b.berth_yaw);
             b.go_home(rt_.water_level);
             speedboats_->boats[i].drawn = speedboats_->boats[i].drawn_prev = b.body;
         }
@@ -303,12 +314,12 @@ void VulkanEngine::boat_physics(float dt) {
             const glm::vec3 at = glm::mix(p + o.net_v * dt, want, k);
             const glm::quat q = glm::normalize(glm::slerp(glm::quat_cast(o.b.body), o.net_q, k));
             o.b.previous = o.b.body; o.b.body = glm::mat4_cast(q); o.b.body[3] = glm::vec4(at, 1.0f); o.b.v = o.net_v;
-            o.b.sample_props([&](float x,float z) { return Sea{water_surface_live(x,z),water_flow_at(x,z),car_ground(x,z)}; }, (o.b.tick&1)==0);
+            o.b.sample_props([&](float x,float z) { return Sea{water_surface_live(x,z),water_flow_at(x,z),under_bridge(car_ground(x,z),x,z,rt_.water_level)}; }, (o.b.tick&1)==0);
             o.b.tick=(o.b.tick+1)%120;
             physics_->set_body_pose_h(o.b.handle, at, q, true); physics_->set_body_motion_h(o.b.handle, o.net_v, glm::vec3(0.0f));
             continue;
         }
-        o.b.step(*physics_, dt, [&](float x, float z) { return Sea{ water_surface_live(x, z), water_flow_at(x, z), car_ground(x, z) }; }, away);
+        o.b.step(*physics_, dt, [&](float x, float z) { return Sea{ water_surface_live(x, z), water_flow_at(x, z), under_bridge(car_ground(x, z), x, z, rt_.water_level) }; }, away);
         // the cargo ship under way: she gives way to nobody
         const glm::vec4 ship = cargo_ship_at();
         o.b.keep_out(*physics_, dt, glm::vec3(ship), { cargo_ship::kHalfLength + 0.8f, cargo_ship::kHalfBeam + 0.4f }, { ship.w, 0.0f });
@@ -469,7 +480,7 @@ void VulkanEngine::boat_after(float dt) {
         const float back = S.cam==2 ? 24.f : 8.6f + 0.06f * v;
         eye = S.eye - look * back;
         if (physics_) if (const auto h = physics_->raycast_static(S.eye, -look, back + 0.3f); h.hit) eye = S.eye - look * std::max(2.2f, glm::distance(h.position, S.eye) - 0.3f);
-        eye.y = std::max(eye.y, std::max(water_surface_live(eye.x, eye.z), car_ground(eye.x, eye.z)) + 0.55f);
+        eye.y = std::max(eye.y, std::max(water_surface_live(eye.x, eye.z), under_bridge(car_ground(eye.x, eye.z), eye.x, eye.z, rt_.water_level)) + 0.55f);
     }
     S.view_set = true;
     S.fov += (7.0f * glm::smoothstep(8.0f, 26.0f, v) - S.fov) * std::min(1.0f, dt * 2.0f);

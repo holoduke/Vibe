@@ -538,7 +538,14 @@ in the one-second sample. The grid coverage checks are in `tests/test_car_smoke.
 
 Toggle the glasses with the grave accent key. The vehicle card shows a green open lock for immediate entry, an amber lock and progress bar for a hackable car, or a red lock with the reason entry is blocked. A remote driver can offer a passenger seat. The displayed action follows the player's Use binding.
 
-- `engine/car_access.h` assigns a stable lock to civilian traffic by view slot and appearance. Two out of five hash buckets are open, two are hackable and one stays locked. Service vehicles keep their own availability rules. Static scenery has no drive model and stays locked.
+- `engine/car_access.h` assigns a stable lock to civilian traffic by view slot and appearance. Seven of ten hash buckets are open, two are hackable and one stays locked (2026-12-25; before, two of five were open). Service vehicles keep their own availability rules. Static scenery has no drive model and stays locked.
+- **Cars in a place's bays can be driven** (2026-12-25, the owner: "in some places i cannot find a car to drive in"). They were scenery drawn by
+  `package_stream.cpp`. `pkg_parked` finds the one next to the player, `jeep.cpp` `take_parked` makes a players' car of the same kind and colour in its
+  place (a client asks the host) and the bay stays empty. Somebody who joins later still sees the scenery car in that bay. `VIBE_TEST_NPC_CAR` mode 2 tries it.
+- **Speedboats pass under bridges** (2026-12-25): `car_ground` answers with a bridge's deck, which the boat took for the river's bed; `speedboat.cpp`
+  `under_bridge` asks again below the deck. `VIBE_TEST_BOAT_AT=<x>,<z>,<yaw>` starts the test boat elsewhere.
+- **Wheelie bins are loose things** (2026-12-25): `prop_break.h` `WheelieBin`, 22 kg, stood at the houses of Shoreside and on the refuse lorry's round by
+  `roadside_break.cpp` `loose_bins`; `tools/residential/make_shoreside.py` writes their places into the `.col` files (`wheelie_bins`).
 - In the starting bays the red sports car is open, the black one and green pickup are hackable, and the dark blue saloon is locked. The first example of each driveable model remains available. A hacked car stays open for the local session. The saved active car opens on resume.
 - `ui/ui_gamehud.cpp` passes the visible target to the next input frame. `jeep.cpp` checks the entry distance from the player's eye to the vehicle's centre line, including long trucks and buses. Keep the same car in sight and within 3.6 m while holding Use for 1.5 seconds. Release, lost sight, menus, a different vehicle or a car driving away cancel the attempt. Completing it starts the normal boarding animation.
 - NPC transfers use `NpcCarTake`. Its first two payload values carry the phase (0 for direct entry, 1 for start, 2 for finish) and the look byte. For a hack, the host checks the same car, elapsed time, proximity at both messages and its own simulation before allocating a slot. The client enters that exact slot after confirmation. The local view checks line of sight.

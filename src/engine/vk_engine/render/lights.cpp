@@ -427,7 +427,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     //  beach bar's lamps were added only while some car backed. A talk's lights and a story scene's fill are lit by day too)
     { void talk_lights_add(); talk_lights_add(); }      // (a talk: a soft key and fill on the face talked to - people/talk.cpp)
     { void story_lights_add(); story_lights_add(); }    // (a story scene: a soft fill on what the lens looks at - story/story.cpp)
-    if (const float k = strongbox_look(); k > 0.01f) { void strongbox_light_add(float look); strongbox_light_add(k); }      // (the metal box looked into: places/strongbox.cpp)
+    { void strongbox_light_add(float look); strongbox_light_add(strongbox_look()); }      // (the old cabin: its lantern, and the metal box looked into - places/strongbox.cpp)
     if (globe::current().home) {
         volcano::hot_sources(eye,anim_time_,[](glm::vec3 p,float radius,float heat) {
             LightIn light;

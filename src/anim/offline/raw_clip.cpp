@@ -717,6 +717,91 @@ float lift_to_floor(const SkeletonDef& s, RawClip& c, float share) {
     return under;
 }
 
+int plant_toes(const SkeletonDef& s, RawClip& c, float max_height, float max_speed) {
+    const int hips = s.find("Hips"), root = 0;
+    const int foot[2] = { s.find("LeftFoot"), s.find("RightFoot") }, toe[2] = { s.find("LeftToeBase"), s.find("RightToeBase") };
+    const int legs[2][2] = { { s.find("LeftUpLeg"), s.find("LeftLeg") }, { s.find("RightUpLeg"), s.find("RightLeg") } };
+    if (hips < 0 || c.frames < 12) return 0;
+    for (int k = 0; k < 2; ++k) if (foot[k] < 0 || toe[k] < 0 || legs[k][0] < 0 || legs[k][1] < 0) return 0;
+    const int n = c.frames - 1;      // (the last frame is the first)
+    std::vector<glm::quat> rot;
+    std::vector<glm::vec3> pos;
+    std::vector<glm::vec3> ball[2], want[2], hip[2];
+    for (int k = 0; k < 2; ++k) { ball[k].resize(size_t(n)); want[k].resize(size_t(n)); hip[k].resize(size_t(n)); }
+    for (int f = 0; f < n; ++f) {
+        clip_fk(s, c, f, rot, pos);
+        for (int k = 0; k < 2; ++k) { ball[k][size_t(f)] = pos[size_t(toe[k])]; want[k][size_t(f)] = pos[size_t(foot[k])]; hip[k][size_t(f)] = pos[size_t(legs[k][0])]; }
+    }
+    // the ground: where the balls of the feet mostly are at their lowest
+    std::vector<float> low;
+    for (int k = 0; k < 2; ++k) for (const auto& b : ball[k]) low.push_back(b.y - s.rest_pos[size_t(toe[k])].y);
+    std::sort(low.begin(), low.end());
+    const float ground = low[low.size() / 4];
+    int stances = 0;
+    std::vector<float> sink(static_cast<size_t>(n), 0.0f);
+    for (int k = 0; k < 2; ++k) {
+        const float rest_toe = s.rest_pos[size_t(toe[k])].y, rest_foot = s.rest_pos[size_t(foot[k])].y;
+        const auto at = [&](int f) { return ball[k][size_t((f % n + n) % n)]; };
+        std::vector<char> down(static_cast<size_t>(n), 0);
+        for (int f = 0; f < n; ++f) {
+            const glm::vec3 d = at(f + 1) - at(f - 1);
+            down[size_t(f)] = std::sqrt(d.x * d.x + d.z * d.z) * 0.5f * c.info.sample_rate < max_speed && at(f).y - rest_toe - ground < max_height;
+        }
+        struct Stance { int from, frames; glm::vec3 first, last; };
+        std::vector<Stance> list;
+        std::vector<glm::vec3> go(static_cast<size_t>(n), glm::vec3(0.0f, -ground, 0.0f));
+        for (int f = 0; f < n; ++f) {
+            if (!down[size_t(f)] || down[size_t((f + n - 1) % n)]) continue;
+            int m = 1;
+            while (m < n && down[size_t((f + m) % n)]) ++m;
+            if (m < 3) continue;
+            std::vector<float> xs, zs;
+            for (int i = 0; i < m; ++i) { xs.push_back(at(f + i).x); zs.push_back(at(f + i).z); }
+            std::nth_element(xs.begin(), xs.begin() + m / 2, xs.end()); std::nth_element(zs.begin(), zs.begin() + m / 2, zs.end());
+            const glm::vec3 spot(xs[size_t(m / 2)], rest_toe, zs[size_t(m / 2)]);
+            for (int i = 0; i < m; ++i) go[size_t((f + i) % n)] = spot - at(f + i);
+            list.push_back({ f, m, spot - at(f), spot - at(f + m - 1) });
+            ++stances;
+        }
+        for (size_t i = 0; i < list.size(); ++i) {
+            const Stance &a = list[i], &b = list[(i + 1) % list.size()];
+            const int from = a.from + a.frames - 1, gap = ((b.from - from) % n + n) % n;
+            for (int j = 1; j < gap; ++j) { const float u = float(j) / float(gap); go[size_t((from + j) % n)] = glm::mix(a.last, b.first, u * u * (3.0f - 2.0f * u)); }
+            for (int j = 1; j < gap; ++j) {      // (a step is lifted, not dragged: as high as it is still far from where it stood and where it lands)
+                const int f = (from + j) % n;
+                const auto spot = [&](int q) { const glm::vec3 v = at(q) + go[size_t((q % n + n) % n)]; return glm::vec2(v.x, v.z); };
+                const float away = std::min(glm::distance(spot(f), spot(from)), glm::distance(spot(f), spot(b.from)));
+                const float clear = std::min(at(f).y - rest_toe, want[k][size_t(f)].y - rest_foot) + go[size_t(f)].y;
+                go[size_t(f)].y += std::max(0.0f, std::min(0.045f, 0.008f + 0.4f * away) - clear);
+            }
+        }
+        const float leg = glm::length(s.rest_pos[size_t(legs[k][1])] - s.rest_pos[size_t(legs[k][0])]) + glm::length(s.rest_pos[size_t(foot[k])] - s.rest_pos[size_t(legs[k][1])]) - 0.004f;
+        for (int f = 0; f < n; ++f) {
+            glm::vec3& w = want[k][size_t(f)];
+            w += go[size_t(f)];
+            w.y = std::max(w.y + std::max(0.0f, rest_toe - at(f).y - go[size_t(f)].y), rest_foot);
+            const glm::vec3 d = hip[k][size_t(f)] - w;
+            sink[size_t(f)] = std::max(sink[size_t(f)], d.y - std::sqrt(std::max(0.01f, leg * leg - d.x * d.x - d.z * d.z)));
+        }
+    }
+    for (int f = 0; f < n; ++f) {
+        float most = 0.0f;      // (the hips go down and come up over a few frames)
+        for (int i = -5; i <= 5; ++i) { const float u = 1.0f - float(std::abs(i)) / 6.0f; most = std::max(most, sink[size_t((f + i + n) % n)] * u * u * (3.0f - 2.0f * u)); }
+        if (hips != root) {
+            clip_fk(s, c, f, rot, pos);
+            c.at(f, hips).t += glm::inverse(rot[size_t(s.parents[size_t(hips)])]) * glm::vec3(0.0f, -most, 0.0f);
+        } else c.at(f, hips).t.y -= most;
+        for (int k = 0; k < 2; ++k) {
+            clip_fk(s, c, f, rot, pos);
+            solve_leg(s, c, f, legs[k][0], legs[k][1], foot[k], want[k][size_t(f)], rot, pos);
+        }
+    }
+    const glm::vec3 travel = c.at(n, root).t - c.at(0, root).t;
+    for (int j = 0; j < c.joints; ++j) c.at(n, j) = c.at(0, j);
+    c.at(n, root).t += glm::vec3(travel.x, 0.0f, travel.z);
+    return stances;
+}
+
 float fix_climb(const SkeletonDef& s, RawClip& c, bool down, float max_height) {
     const int hips = s.find("Hips");
     const int feet[2] = { s.find("LeftFoot"), s.find("RightFoot") };

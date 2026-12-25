@@ -16,8 +16,8 @@ CUT = [
  ('isleDay', 6.8, 3.5, SEA),                                                   # the harbour
  ('isleDay', 35.4, 3, 'party/crowd -22', 'football/03 -12 @1.1'),              # football
  ('#', 'tennis', 'Tennis'),
- ('isleDay', 41.9, 2.5, 'tennis/00 -17 @.62', 'tennis/17 -19 @2.1'),
- ('tennisRally', 4.0, 5.0, 'tennis/04 -14 @.05+.4', 'tennis/23 -17 @1.2', 'tennis/00 -6 @1.55', 'tennis/17 -15 @3.05', 'tennis/23 -16 @4.2', 'tennis/01 -6 @4.55+.45'),
+ ('tennisServe', 1.2, 2.5, 'tennis/04 -9 @1.35+.4'),
+ ('tennisRally', 4.1, 5.0, 'tennis/04 -14 @.2+.4', 'tennis/23 -17 @1.32', 'tennis/00 -6 @1.7', 'tennis/23 -19 @2.78', 'tennis/17 -15 @3.2', 'tennis/23 -16 @4.3', 'tennis/01 -6 @4.7+.3'),
  ('#', 'boat', 'Speedboat'),
  ('boat', 1.3, 3, 'harbor/boat_run -9', 'harbor/boat_wash -11'),
  ('boat', 7.1, 2, 'harbor/boat_run -11', 'harbor/boat_wash -12'),

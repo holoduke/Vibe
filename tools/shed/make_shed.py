@@ -289,7 +289,7 @@ with zone('room'):
         for i in range(11): z = .07+.075*(i//4); x = -.115+.075*(i%4)+.02*(i//4); log_piece((x,-.19+rng.uniform(-.01,.03),z),(x+rng.uniform(-.02,.02),.17+rng.uniform(-.03,.04),z+rng.uniform(-.008,.02)),rng.uniform(.034,.046),rng.choice((0,2,4)))
         for i in range(9): p = V(rng.uniform(-.12,.12),-.15,.30+rng.uniform(0,.02)); plank(p,p+V(rng.uniform(-.05,.05),rng.uniform(.24,.34),rng.uniform(-.01,.02)),.016,.010,(0,0,1),'split',seg=1)
         BOX((-.18,-.22,0),(.18,.22,.33))
-    # The lantern on the tie beam: base, burner, globe in its wire guard, chimney, bail. Lit at night only (place.pkg).
+    # The lantern on the tie beam: base, burner, globe in its wire guard, chimney, bail. Lit with E (places/strongbox.cpp).
     with at(-.15,.02,1.60):
         turn('lantern',[(.074,-.02),(.080,-.014),(.080,.030),(.072,.040),(.046,.048),(.040,.054),(.040,.066),(.050,.070),(.0505,.076),(.034,.078)],28,.75)
         turn('brass',[(.022,.074),(.026,.082),(.026,.094),(.014,.104),(.012,.112)],18); turn('lamp',[(.006,.110),(.0125,.124),(.0105,.142),(.0045,.162),(0,.176)],14,.2,caps=False)
@@ -315,8 +315,6 @@ put('old_shed.mesh',{g: v for g,v in ALL.items() if g not in INSIDE}); put('insi
 with (out/'old_shed.col').open('w',newline='\n') as f:
     f.write('# Written by tools/shed/make_shed.py.\nnograss -2.3 -1.8 2.3 1.8\n')
     for x,y,z,a,b,c in BOXES: f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
-    for x,y,z,k in LIGHTS: f.write('lightin %.3f %.3f %.3f %.2f night\n'%(x,z,-y,k))
-    # The sky at the window, at the door and through the open eaves, by day only: a soft light just inside each, as bright as the day.
-    f.write('lightin 1.95 1.42 0 .34 spot -1 -.35 0 40 80 sky\nlightin -.50 1.35 -1.50 .40 spot .12 -.35 1 40 80 sky cast\nlightin 0 2.80 0 .10 spot 0 -1 0 50 85 sky\n')
+    # No lights: the cabin is dark (2026-12-25, the owner). Its lantern is lit by hand - places/strongbox.cpp.
 print(len(BOXES),'boxes',KN[0],'pieces')
 for g in sorted(ALL, key=lambda g: -len(ALL[g]))[:14]: print('  ',g,len(ALL[g])//3)

@@ -208,7 +208,7 @@ void VulkanEngine::draw_game_hud() {
                     data=arhud::vehicle(vehicle);
                     const auto access = t.fleet >= 0 ? fleet_access(t.fleet) :
                                         t.vehicle_id >= 0 ? npc_access(t.vehicle_id) :
-                                        car_access::Target{car_access::Mode::Locked,-1,-1,0,t.distance};
+                                        parked_access(t.point);
                     const bool on_foot = hud_mode()==HudMode::OnFoot && !terrain_edit_mode_ &&
                                          !io.WantTextInput && !ImGui::IsAnyItemActive();
                     if (on_foot) {

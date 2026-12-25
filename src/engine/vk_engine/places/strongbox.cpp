@@ -3,8 +3,14 @@
 // The rules - the latches, the lid, the camera's way, what Use does - are game/strongbox.h (tests/test_strongbox.cpp). This file:
 // where it stands, its moving parts, the camera over it, the pistol in it (the game's own model, taken like a stand's), the prompt.
 // The model: tools/shed/make_box.py -> assets/places/old_shed/box.mesh; its materials are the package's (place.pkg).
+//
+// THE LANTERN (2026-12-25, the owner: "in the shed near volcano there is light. but under the shed the light is there as well. if we are
+// further away it suddently goes away. make it just dark in the shed. add a small lantarr which we can turn on with e"). The cabin has no
+// lights of its own any more. The lantern on its tie beam (make_shed.py) is lit and put out with Use: one small lamp with real shadows, so
+// the boards hold its light in; it dims over 60 .. 130 m instead of going out, and stays lit when he walks away.
 // Each machine has its own: nothing of it goes over the network. The pistol taken is saved (game/inventory.h); the lid is not.
-// Hooks: VIBE_TEST_BOX=<frame>[,<frame of a second Use>] stands the player before it and presses Use at that frame.
+// Hooks: VIBE_TEST_LANTERN=<frame> lights the lantern at that frame.
+//        VIBE_TEST_BOX=<frame>[,<frame of a second Use>] stands the player before it and presses Use at that frame.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -62,12 +68,38 @@ struct VulkanEngine::StrongboxState {
     glm::vec3 at{0.f};
     glm::vec3 eye{0.f}; float yaw = 0.f, pitch = 0.f;                // where he looked from: the camera leaves from there and comes back
     bool away = false, was_holstered = false, took = false;
+    // the lantern
+    bool lit = false, at_lantern = false;                            // at_lantern: he can use it now
+    float glow = 0.f, flicker = 1.f, far_k = 1.f;                    // glow: 0 out .. 1 burning
+    std::vector<CastleMeshGpu> flame;                                // made when it is first lit
 };
+constexpr glm::vec3 kFlame{ -.15f, 1.735f, -.02f };                 // make_shed.py: the lantern at (-.15, .02, 1.60), its burner 11 cm up
+
+// The flame: a drop 5 cm high, bright in the middle.
+static game::LevelMesh flame_mesh() {
+    game::LevelMesh m;
+    const float r[] = { .0035f, .0085f, .0105f, .0085f, .0045f, .0004f }, y[] = { 0.f, .007f, .016f, .028f, .040f, .052f };
+    m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
+    for (int i = 0; i < 6; ++i) for (int k = 0; k < 12; ++k) {
+        const float a = 6.2831853f * float(k) / 12.f;
+        const glm::vec3 n(std::cos(a), .2f, std::sin(a)), p(std::cos(a) * r[i], y[i], std::sin(a) * r[i] * .55f);
+        m.verts.push_back({ p, glm::normalize(n), 0.f, 0.f });
+        m.bmin = glm::min(m.bmin, p); m.bmax = glm::max(m.bmax, p);
+    }
+    for (uint32_t i = 0; i < 5; ++i) for (uint32_t k = 0; k < 12; ++k) {
+        const uint32_t a = i * 12 + k, b = i * 12 + (k + 1) % 12;
+        m.idx.insert(m.idx.end(), { a, a + 12, b, b, a + 12, b + 12 });
+    }
+    m.tex_albedo = m.tex_normal = -1; m.relief = 0.f; m.clean = true;
+    m.tint = m.fallback = glm::vec3(1.f, .62f, .24f);
+    m.emissive = glm::vec3(9.f, 5.0f, 1.7f); m.full_emissive = m.lit_by_day = true;
+    return m;
+}
 
 void VulkanEngine::strongbox_destroy() {
     if (!strongbox_) return;
     if (strongbox_->reading.valid()) strongbox_->reading.wait();
-    destroy_mesh_parts(strongbox_->parts);
+    destroy_mesh_parts(strongbox_->parts); destroy_mesh_parts(strongbox_->flame);
     delete strongbox_; strongbox_ = nullptr;
 }
 
@@ -77,7 +109,15 @@ void  VulkanEngine::strongbox_walk_away() { if (strongbox_) strongbox_->away = t
 
 // While he looks in: a soft light as if the door stood behind him - the corner is the darkest place of the cabin, and the lens is over the box.
 static glm::vec3 g_box_light{0.f}, g_box_mid{0.f};
+static glm::vec4 g_lantern{0.f};                                     // where it burns, and how strongly (0: out)
 void strongbox_light_add_(float look) {
+    if (g_lantern.w > .002f) {
+        LightIn L;
+        L.pos = glm::vec3(g_lantern); L.reach = 7.f; L.falloff = 3.f; L.size = .035f; L.flags = kVlShadow | kVlFine;
+        L.col = glm::vec3(1.f, .60f, .27f) * (3.4f * g_lantern.w);
+        light_list_add(L);
+    }
+    if (look <= .01f) return;
     LightIn L;
     L.pos = g_box_light; L.reach = 2.6f; L.falloff = 2.f; L.size = .28f; L.flags = kVlShadow | kVlFine;
     L.col = glm::vec3(1.f, .90f, .76f) * (5.0f * look);
@@ -86,6 +126,7 @@ void strongbox_light_add_(float look) {
 }
 
 void VulkanEngine::strongbox_tick(float dt) {
+    g_lantern.w = 0.f;
     if (!globe::current().home) return;
     static const places::Place* pl = places::home().find(kPlace);
     if (!pl || !pl->has_at) return;
@@ -115,7 +156,20 @@ void VulkanEngine::strongbox_tick(float dt) {
         build_mesh_part_blas(S.parts);
         if (S.parts.empty()) log::warn("[box] assets/places/old_shed/box.mesh missing (blender -b --python tools/shed/make_box.py)");
     }
-    S.draw.clear(); S.look = false;
+    static const char* light_at = std::getenv("VIBE_TEST_LANTERN");  // VIBE_TEST_LANTERN=<frame>: tests - the old cabin's lantern is lit at that frame
+    if (light_at && int(frame_number_) == std::atoi(light_at)) S.lit = true;
+    S.glow += glm::clamp((S.lit ? 1.f : 0.f) - S.glow, -5.f * dt, 2.2f * dt);
+    S.flicker = 1.f + .035f * std::sin(anim_time_ * 7.3f) * std::sin(anim_time_ * 3.1f + 1.f) + .02f * std::sin(anim_time_ * 19.f);
+    S.far_k = 1.f - glm::smoothstep(60.f, 130.f, far_);
+    g_lantern = glm::vec4(S.at + kFlame, S.glow * S.flicker * S.far_k);
+    if (S.lit && S.flame.empty()) { S.flame.push_back(make_mesh_part(flame_mesh())); S.flame[0].articulated = true; }
+    if (!S.flame.empty()) {
+        auto& f = S.flame[0];
+        f.xf_prev = f.xf;
+        f.xf = glm::scale(glm::translate(glm::mat4(1.f), S.at + kFlame - glm::vec3(0.f, .018f, 0.f)), glm::vec3(.6f + .4f * S.glow, (.25f + .75f * S.glow) * (2.f - S.flicker), .6f + .4f * S.glow));
+        f.bmin = S.at + kFlame - glm::vec3(.1f); f.bmax = S.at + kFlame + glm::vec3(.1f);
+    }
+    S.draw.clear(); S.look = false; S.at_lantern = false;
     S.near_ = far_ < kDraw && !S.parts.empty();
     if (!S.near_) { S.box.look = false; S.box.cam = 0.f; return; }
 
@@ -149,6 +203,11 @@ void VulkanEngine::strongbox_tick(float dt) {
     S.look = !S.box.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !boat_driving() && !fly_mode_ && !terrain_edit_mode_ && !seat_busy() && !sleep_busy() &&
              std::abs(in.x) < 2.07f && std::abs(in.z) < 1.60f && in.y > 0.f && in.y < 2.4f && d < 2.1f && glm::dot(player_.forward(), to / std::max(d, 1e-3f)) > .80f;
 
+    const glm::vec3 up = S.at + kFlame - eye;
+    const float ld = glm::length(up);
+    S.at_lantern = !S.look && !S.box.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !boat_driving() && !fly_mode_ && !terrain_edit_mode_ && !seat_busy() && !sleep_busy() &&
+                   std::abs(in.x) < 2.07f && std::abs(in.z) < 1.60f && in.y > 0.f && in.y < 2.4f && ld < 2.0f && glm::dot(player_.forward(), up / std::max(ld, 1e-3f)) > .80f;
+
     static const char* test = std::getenv("VIBE_TEST_BOX");           // VIBE_TEST_BOX=<frame>[,<frame>]: tests - before the cabin's metal box, Use pressed at those frames
     if (test) {
         const int f = int(frame_number_), a = std::atoi(test);
@@ -169,6 +228,12 @@ void VulkanEngine::strongbox_tick(float dt) {
 bool VulkanEngine::strongbox_use() {
     if (!strongbox_ || state_ != State::Playing) return false;
     StrongboxState& S = *strongbox_;
+    if (S.at_lantern) {
+        S.lit = !S.lit;
+        if (world_sound_) world_sound_->play_at(ClipID(int(ClipID::ReloadFirst) + 7), S.at + kFlame, .22f);
+        log::infof("[box] the lantern %s", S.lit ? "lit" : "out");
+        return true;
+    }
     if (!S.box.busy() && !S.look) return false;
     const bool began = !S.box.busy();
     const auto did = S.box.use(inventory_.box_pistol());
@@ -213,7 +278,9 @@ bool VulkanEngine::strongbox_view(glm::vec3& eye, glm::mat4& view, float& fov) c
 }
 
 void VulkanEngine::strongbox_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (strongbox_) for (const CastleMeshGpu& g : strongbox_->draw) out.push_back(&g);
+    if (!strongbox_) return;
+    for (const CastleMeshGpu& g : strongbox_->draw) out.push_back(&g);
+    if (strongbox_->glow > .02f && strongbox_->far_k > .02f) for (const CastleMeshGpu& g : strongbox_->flame) out.push_back(&g);
 }
 uint64_t VulkanEngine::strongbox_signature() const {
     if (!strongbox_ || strongbox_->draw.empty()) return 0;
@@ -247,6 +314,7 @@ void VulkanEngine::strongbox_hud() {
     const bool pistol = inventory_.box_pistol();
     const char* t = nullptr;
     if (S.box.look) { if (S.box.shown() && S.box.leave < 0.f && S.box.cam >= 1.f) t = pistol ? "TAKE THE PISTOL" : "STEP BACK"; }
+    else if (S.at_lantern) t = S.lit ? "PUT OUT THE LANTERN" : "LIGHT THE LANTERN";
     else if (S.look) t = !S.box.open ? "OPEN THE BOX" : pistol ? "LOOK IN THE BOX" : "SHUT THE BOX";
     if (!t) return;
     const ImGuiIO& io = ImGui::GetIO();

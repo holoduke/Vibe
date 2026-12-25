@@ -17,9 +17,9 @@ paint viewpoint.paint
 nav russet_point.nav
 roomlights 60 80
 # the cliff's own stone, sawn and split
-material sand 37 0.98 0.72 0.55 tile 1.7 clean
-material sand_b 37 0.84 0.57 0.42 tile 1.5 clean
-material sand_c 37 1.06 0.84 0.67 tile 1.9 clean
+material sand 27 1.00 0.78 0.60 tile 2.3 clean
+material sand_b 27 0.84 0.60 0.45 tile 1.9 clean
+material sand_c 27 1.10 0.93 0.76 tile 2.7 clean
 material joint 24 0.40 0.33 0.27 tile 1.2 clean
 material mortar 24 0.46 0.37 0.30 tile 1.4
 material rock 7 0.92 0.66 0.52 tile 3.0
