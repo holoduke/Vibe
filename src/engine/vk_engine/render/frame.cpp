@@ -1832,7 +1832,9 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
             const glm::vec3 ueye = current_frame_view_.eye_pos;
             const float usurf = water_surface_live(ueye.x, ueye.z);      // (the sea's swell: water_fx.cpp; the solver's wave as drawn)
             static const bool no_motes = std::getenv("VIBE_NO_SEA_LIFE") != nullptr;      // (w -2: no suspended sediment - compose.frag)
-            if (rt_.water_enabled && ueye.y < usurf && water_at(ueye.x, ueye.z))
+            // (2026-12-25: also while the eye is less than the lens's radius over the surface - underwater.glsl kUwLens: the
+            //  pixels below the line see the water from inside; x is negative then. The waves lean and ripple: 10 cm more)
+            if (rt_.water_enabled && ueye.y < usurf + 0.34f && water_at(ueye.x, ueye.z))
                 pc_data.brush_indicator = glm::vec4(usurf - ueye.y, anim_time_,
                                                      rt_.underwater_turbidity, no_motes ? -2.0f : -1.0f);
         }

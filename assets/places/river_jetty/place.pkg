@@ -1,0 +1,24 @@
+# THE RIVER JETTY - a place package (engine/place_package.h), made by tools/river_jetty/make_river_jetty.py
+vibe-place 2
+id river_jetty
+version 1
+places jetty.places
+stream far distant.mesh read 1800 free 2100
+stream main jetty.mesh read 420 free 540
+level near in 160 out 190 draw main:*
+level far draw far:*
+col jetty.col
+material plank 26 0.50 0.60 0.98 tile 1.1 nolod
+material plank_b 26 0.40 0.49 0.82 tile 1.1 nolod
+material beamwood 26 0.36 0.41 0.62 tile 1.2
+material weed 26 0.10 0.14 0.13 tile 0.8
+material slat 26 0.56 0.62 0.90 tile 1.0 nolod
+material shingle 26 0.34 0.38 0.56 tile 0.7 nolod
+material shingle_b 26 0.27 0.31 0.48 tile 0.7 nolod
+material dark -2 0.070 0.082 0.088
+material steel -2 0.60 0.62 0.63
+material white -6 0.88 0.88 0.85
+material red -6 0.66 0.055 0.035
+material orange -1 0.80 0.24 0.03
+material line -1 0.62 0.57 0.46
+material lampglass -1 0.98 0.93 0.80 glow 2.6 2.0 1.1 night lamp 0.3 3

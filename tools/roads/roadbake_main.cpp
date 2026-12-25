@@ -16,7 +16,7 @@
 //                 <way z> <width m> <road id>`). For whoever lays something out along a road at his desk (a place's
 //                 model: tools/mall/make_mall.py reads it).
 //   --at <file>   write nothing: the file holds `<x> <z>` a line; prints `<x> <z> <the land's own height> <the ground's
-//                 height with the places' shapes and the roads>` for each
+//                 height with the places' shapes and the roads>` for each; with --rivers a fifth: that height with the big rivers' valleys cut
 //   --junctions   write nothing: every junction's arm measured (engine/junction_check.h) - one line each with its
 //                 numbers, and what it breaks; with --strict the exit code is 1 when any arm breaks a limit
 //   --picture <x> <z> <half> <px> <file.png> [<x> <z> <half> <px> <file.png> ..]
@@ -238,6 +238,7 @@ int main(int argc, char** argv) {
     std::string out;
     bool check = false, print = false;
     std::string at_file;
+    bool rivers = false;
     bool junctions = false, strict = false, baked = false, avoid = false;
     struct Pic { float x, z, half; int px; std::string file; };
     std::vector<Pic> pics;
@@ -247,6 +248,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--check")) check = true;
         else if (!std::strcmp(argv[i], "--print")) print = true;
         else if (!std::strcmp(argv[i], "--at") && i + 1 < argc) at_file = argv[++i];
+        else if (!std::strcmp(argv[i], "--rivers")) rivers = true;
         else if (!std::strcmp(argv[i], "--junctions")) junctions = true;
         else if (!std::strcmp(argv[i], "--strict")) strict = true;
         else if (!std::strcmp(argv[i], "--baked")) baked = true;
@@ -309,6 +311,7 @@ int main(int argc, char** argv) {
             while (f >> x >> z) {
                 const float h = world_ground_height(x, z, water, 9);
                 std::printf("%.3f %.3f %.3f %.3f", double(x), double(z), double(world_ground_height_natural(x, z, water, 9)), double(h));
+                if (rivers) std::printf(" %.3f", double(wc::carve(wc::rivers(), h, glm::vec2(x, z))));
                 if (avoid) std::printf(" %d", (volcano::touches_lava(x, z, 5.0f) ? 1 : 0) | (wc::stream_distance(glm::vec2(x, z), water) < 1.5f || h < water + 0.6f ? 2 : 0) |
                                               (road_clear::on_road(x, z, 0.5f) ? 4 : 0) | (volcano::in_giant(x, z, 1.5f) ? 8 : 0));
                 std::printf("\n");

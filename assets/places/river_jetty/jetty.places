@@ -1,0 +1,10 @@
+# THE RIVER JETTY where the station river meets the sea (its model: tools/river_jetty/make_river_jetty.py): a small timber
+# jetty with an open shelter on the shelf of the south bank, a speedboat beside it (src/engine/speedboat.h kRiver). It moves no ground.
+place river_jetty
+  order 77
+  shape rect 1417 -3070 1440 -3061
+  clear rocks 5
+  clear props 2
+  clear trees 6
+  at 1420 21.55 -3066
+  tag roadside

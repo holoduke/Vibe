@@ -70,6 +70,7 @@ enum class ClipID : uint16_t {
     QuayCrane, QuayContainer, QuayHorn, QuayAmbience, QuayForklift, QuayWeld, QuayHammer,
     // THE PARTY CENTRE (assets/sounds/party/; loaded near it: places/party_centre.cpp)
     PartyStrike, PartyPins, PartyRoll, PartyDrop, PartyMachine, PartyReturn, PartyCrowd,
+    MegaDread, MegaRush, MegaCrash, MegaHeart,      // the megalodon (assets/sounds/mega_*.wav, synthesised: engine/mega_synth.h; vk_engine/people/megalodon_fx.cpp)
     Waterfall,                  // a river's big fall, 16 s that loop (assets/sounds/waterfall_loop.wav, synthesised: engine/river_synth.h make_fall)
     Count
 };
@@ -250,6 +251,7 @@ public:
     // keeps its loudness. The output's peak limiter (audio.cpp, -1 dBFS) is the last guard:
     // limiter_take() = the lowest gain it used since the last call (1 = it did nothing).
     void  set_duck(float g);
+    void  set_under_water(bool under);      // the listener's ears are under the surface: the mix dull, the sea's murmur in it
     float duck() const;
     float limiter_take();
 

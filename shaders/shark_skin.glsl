@@ -17,6 +17,145 @@ float sk_fbm(vec2 p) {
     return 0.5 * sk_noise(p) + 0.25 * sk_noise(p * 2.03 + 7.1) + 0.125 * sk_noise(p * 4.1 + 3.3) + 0.0625 * sk_noise(p * 8.3 + 1.7);
 }
 
+// ---- THE MEGALODON (2026-12-25; tools/shark/make_megalodon.py: gills, mouth and eye stand where its GILL_Z, MOUTH_*, EYE_* say) ----
+// 17 m and old: a back near black, a dirty belly, the line between them torn; rakes of parallel scars, healed bites, pits
+// and pale growths. Its patterns are as fine as skin on something 3.8 times the great white's size. `side`: the rest
+// position's x - the two flanks have scars of their own. mega_h is the relief (metres, about), mega_skin the colour.
+float mk_seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0.0, 1.0)); }
+// (z in the model's metres, v 0 .. 1 is about 1.1 m round the flank: distances are taken in metres)
+float mega_scars(vec2 uv, float side, float fw) {
+    vec2 p = vec2(uv.x * 4.6, uv.y * 1.1);
+    float s = 0.0;
+    float w = max(0.0035, fw);
+    if (side > 0.0) {
+        for (int i = 0; i < 4; ++i) { float f = float(i); s = max(s, (1.0 - smoothstep(w * 0.4, w * 1.6, mk_seg(p, vec2(1.62 + 0.050 * f, 0.82 - 0.02 * f), vec2(2.05 + 0.055 * f, 0.56 - 0.015 * f)) + 0.0016 * sk_noise(p * 60.0)))); }
+        s = max(s, 1.0 - smoothstep(w * 0.4, w * 1.8, mk_seg(p, vec2(0.30, 0.60), vec2(0.62, 0.74)) + 0.002 * sk_noise(p * 50.0)));
+        s = max(s, 0.8 * (1.0 - smoothstep(w * 0.4, w * 1.6, mk_seg(p, vec2(2.7, 0.75), vec2(3.05, 0.62)))));
+    } else {
+        // a bite's half circle of tooth marks round the hollow in the left flank
+        vec2 q = p - vec2(2.05, 0.66);
+        float a = atan(q.y, q.x), r = length(q * vec2(1.0, 1.25));
+        float mark = 1.0 - smoothstep(0.10, 0.24, abs(fract(a * 3.5) - 0.5));
+        s = max(s, mark * (1.0 - smoothstep(0.008, 0.020, abs(r - 0.155))));
+        for (int i = 0; i < 3; ++i) { float f = float(i); s = max(s, (1.0 - smoothstep(w * 0.4, w * 1.6, mk_seg(p, vec2(0.42 + 0.04 * f, 0.78), vec2(0.60 + 0.045 * f, 0.50)) + 0.0016 * sk_noise(p * 60.0)))); }
+        s = max(s, 0.8 * (1.0 - smoothstep(w * 0.4, w * 1.8, mk_seg(p, vec2(1.35, 0.90), vec2(1.95, 0.98)))));
+    }
+    // and the many small ones: short scratches lying every way
+    for (int k = 0; k < 2; ++k) {
+        vec2 g = p * (k == 0 ? 5.0 : 11.0) + float(k) * 17.3 + step(0.0, side) * 41.0, c = floor(g);
+        float h = sk_hash(c), an = 6.28 * sk_hash(c + 5.0);
+        vec2 q = fract(g) - 0.5 - 0.3 * (vec2(sk_hash(c + 2.0), sk_hash(c + 3.0)) - 0.5), d = vec2(cos(an), 0.5 * sin(an));
+        float l = length(q - d * clamp(dot(q, d) / dot(d, d), -0.35, 0.35)) / (k == 0 ? 5.0 : 11.0);
+        // (few, in patches where it fought, each its own length and depth, thinning to its ends)
+        float len = 0.10 + 0.25 * sk_hash(c + 7.0), along = clamp(dot(q, d) / dot(d, d), -len, len);
+        l = length(q - d * along) / (k == 0 ? 5.0 : 11.0);
+        float thin = 1.0 - 0.75 * abs(along) / len, much = smoothstep(0.50, 0.66, sk_fbm(p * 2.1 + 13.0 + float(k) * 5.0));
+        s = max(s, step(0.80 - 0.25 * much, h) * (0.15 + 0.45 * sk_hash(c + 11.0)) * (1.0 - smoothstep(w * 0.2 * thin, w * 0.9 * thin + 0.0004, l)));
+    }
+    return s;
+}
+float mega_gills(float z, float v) {
+    float gl = 0.0;
+    for (int k = 0; k < 5; ++k) gl = max(gl, 1.0 - smoothstep(0.004, 0.013, abs(z - (0.93 + 0.075 * float(k) + 0.09 * (v - 0.45)) - 0.004)));
+    return gl * smoothstep(0.17, 0.24, v) * (1.0 - smoothstep(0.68, 0.76, v));
+}
+// (`P`: the rest position, model metres. A fin's v says only how dark it is, so what is drawn on a fin goes by the place)
+vec2 mega_fin_p(vec3 P) { return vec2(P.z + 0.35 * P.x, P.y + 0.75 * P.x); }
+float mega_h(vec2 uv, vec3 P) {
+    float side = P.x;
+    float part = floor(uv.y * 0.5 + 1e-4), v = clamp(uv.y - 2.0 * part, 0.0, 1.0), z = uv.x * 4.6;
+    if (part > 0.5) return part < 1.5 ? 0.0035 * sk_fbm(mega_fin_p(P) * 14.0) : 0.0;
+    vec2 p = vec2(z, v * 1.1);
+    // a smooth heavy hide, a little uneven; a few long creases behind the head; the scars are shallow grooves
+    float uneven = sk_fbm(p * 6.0), crease = 1.0 - smoothstep(0.02, 0.10, abs(sk_noise(vec2(z * 3.0, v * 17.0)) - 0.5));
+    float grain = sk_noise(p * vec2(120.0, 160.0));
+    float sc = mega_scars(vec2(uv.x, v), side, 0.0);
+    return 0.0075 * uneven - 0.0012 * crease * smoothstep(0.5, 0.9, z) * (1.0 - smoothstep(1.3, 1.9, z)) + 0.0007 * grain - 0.0042 * sc - 0.020 * mega_gills(z, v);
+}
+vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
+    float side = P.x;
+    float fw = fwidth(uv.y);
+    float part = floor(uv.y * 0.5 + 1e-4), v = clamp(uv.y - 2.0 * part, 0.0, 1.0), z = uv.x * 4.6;
+    const vec3 back = vec3(0.100, 0.108, 0.120), ridge = vec3(0.046, 0.050, 0.058), belly = vec3(0.66, 0.65, 0.60);
+    vec3 col; float rough = 0.60;
+    if (part < 0.5) {
+        vec2 p = vec2(z, v * 1.1) + step(0.0, side) * vec2(3.7, 1.9);
+        float line = 0.42 + 0.035 * sin(z * 1.9 + 0.6) + (sk_fbm(vec2(p.x * 3.1, 1.0)) - 0.47) * 0.26 + (sk_fbm(vec2(p.x * 15.0, 5.0)) - 0.47) * 0.12 + (sk_noise(p * vec2(48.0, 30.0)) - 0.5) * 0.05;
+        float w = max(fw * 1.2, 0.012);
+        float dark = smoothstep(line - w, line + w, v);
+        float mott = sk_fbm(p * 5.0), fine = sk_fbm(p * 23.0);
+        vec3 up = mix(back, ridge, smoothstep(0.55, 1.0, v)) * (0.55 + 0.60 * mott + 0.38 * fine);
+        up = mix(up, up * vec3(1.05, 1.02, 0.80), smoothstep(0.45, 0.65, sk_fbm(p * 2.2 + 9.0)));      // (a brown-green bloom of age)
+        vec3 dn = belly * (0.62 + 0.40 * mott + 0.16 * fine) * mix(1.0, 0.72, smoothstep(line - 0.20, line, v));
+        dn = mix(dn, vec3(0.30, 0.29, 0.24), 0.45 * smoothstep(0.50, 0.68, sk_fbm(p * 8.0 + 3.0)));      // (stained)
+        col = mix(dn, up, dark);
+        // pale spots where the dark reaches into the white, and the other way
+        col = mix(col, mix(back, belly * 0.8, dark), 0.65 * smoothstep(0.70, 0.76, sk_noise(p * 30.0)) * (1.0 - smoothstep(0.03, 0.14, abs(v - line))));
+        float sc = mega_scars(vec2(uv.x, v), side, fw * 0.8);
+        col = mix(col, mix(vec3(0.25, 0.235, 0.23), vec3(0.42, 0.36, 0.34), sk_noise(p * 40.0)), sc * mix(0.35, 0.72, dark));
+        // healed patches, and small pale growths on the head and along the back
+        col = mix(col, vec3(0.17, 0.165, 0.165), 0.55 * dark * smoothstep(0.66, 0.74, sk_fbm(p * 3.4 + 21.0)));
+        vec2 bc = p * 34.0, bi = floor(bc);
+        float br = length(fract(bc) - 0.5 - 0.4 * (vec2(sk_hash(bi), sk_hash(bi + 9.0)) - 0.5));
+        float grown = step(0.80, sk_hash(bi + 4.0)) * smoothstep(0.52, 0.62, sk_fbm(p * 2.7 + 31.0)) * (1.0 - smoothstep(0.10, 0.22, br));
+        col = mix(col, vec3(0.40, 0.38, 0.32), 0.8 * grown);
+        rough = mix(rough, 0.75, grown);
+        float gl = mega_gills(z, v);
+        col = mix(col, vec3(0.030, 0.008, 0.010), 0.88 * gl);
+        // the nostrils; the snout's pores; the lips' edge is dark and raw
+        vec2 nd = vec2((z - 0.095) / 0.022, (v - 0.33) / 0.050);
+        col *= 1.0 - 0.85 * (1.0 - smoothstep(0.55, 1.0, length(nd)));
+        if (z < 0.5) {
+            vec2 pc = vec2(z * 95.0, v * 70.0), pi = floor(pc);
+            float pore = 1.0 - smoothstep(0.12, 0.24, length(fract(pc) - 0.5 - (vec2(sk_hash(pi), sk_hash(pi + 9.0)) - 0.5) * 0.5));
+            col *= 1.0 - 0.45 * pore * step(0.5, sk_hash(pi + 3.0)) * smoothstep(0.5, 0.25, z) * (1.0 - smoothstep(0.25, 0.6, fw * 70.0));
+        }
+        rough = mix(rough, mix(0.62, 0.56, dark), 1.0 - grown);
+    } else if (part < 1.5) {
+        vec2 q = mega_fin_p(P);
+        float mott = sk_fbm(q * 5.0 + 5.0), fine = sk_fbm(q * 23.0);
+        col = mix(belly * 0.72, back * 0.62, smoothstep(0.25, 0.75, v)) * (0.55 + 0.6 * mott + 0.35 * fine);
+        col = mix(col, vec3(0.24, 0.23, 0.22), 0.30 * smoothstep(0.60, 0.78, sk_fbm(q * 17.0 + 3.0)));
+        rough = 0.58;
+    } else if (part < 2.5) {
+        // the eye: a black that swallows the light, a thread of dark iris; its back - when it rolls - veined white
+        col = v < 0.40 ? mix(vec3(0.004), vec3(0.030, 0.034, 0.042), smoothstep(0.20, 0.27, v) * (1.0 - smoothstep(0.33, 0.40, v)))
+                       : mix(vec3(0.006), vec3(0.52, 0.47, 0.43), smoothstep(0.46, 0.54, v));
+        rough = 0.07;
+    } else if (part < 3.5) {
+        // the mouth: raw at the gums, black within; the skin stretched at its corners is hide
+        float veins = sk_fbm(vec2(z * 40.0, v * 14.0));
+        col = mix(vec3(0.012, 0.003, 0.004), vec3(0.34, 0.095, 0.095), pow(v, 2.6)) * (0.65 + 0.7 * veins);
+        col = mix(col, vec3(0.085, 0.050, 0.050), smoothstep(0.60, 0.72, z) * v);
+        rough = 0.22;
+    } else {
+        // teeth: old ivory, brown at the root, dark in the fine grooves, the saw along the edges, a stain here and there
+        float edge = abs(uv.x * 2.0 - 1.0);
+        col = mix(vec3(0.27, 0.19, 0.12), vec3(0.72, 0.67, 0.55), smoothstep(0.0, 0.34, v));
+        col *= 0.86 + 0.20 * sk_noise(vec2(uv.x * 26.0, v * 3.0));
+        col *= 1.0 - 0.45 * smoothstep(0.86, 0.97, edge) * step(0.5, fract(v * 34.0)) * (1.0 - smoothstep(0.3, 0.9, fw * 34.0));
+        col = mix(col, vec3(0.33, 0.13, 0.10), 0.40 * smoothstep(0.24, 0.0, v));
+        rough = 0.20;
+    }
+    g_people_mat = 1;
+    g_people_rough = rough;
+    return col * tint;
+}
+// the relief as a tilt of the normal: the heights a pixel over and a pixel up (their real steps from the derivatives)
+vec3 mega_normal(vec3 N, vec2 uv, vec3 R, vec3 P) {
+    vec2 ux = dFdx(uv), uy = dFdy(uv);
+    if (max(abs(ux.y), abs(uy.y)) > 0.4) return N;             // (the seam between two parts)
+    vec3 dx = dFdx(P), dy = dFdy(P);
+    float h = mega_h(uv, R), hx = (mega_h(uv + ux, R + dFdx(R)) - h) * 3.8, hy = (mega_h(uv + uy, R + dFdy(R)) - h) * 3.8;
+    vec3 r1 = cross(dy, N), r2 = cross(N, dx);
+    float det = dot(dx, r1);
+    if (abs(det) < 1e-12) return N;
+    vec3 g = (r1 * hx + r2 * hy) * sign(det);
+    vec3 b = abs(det) * N - g;
+    vec3 n = normalize(b);
+    return dot(n, N) > 0.35 ? n : normalize(mix(n, N, 0.5));
+}
+
 vec3 shark_skin(vec2 uv, vec3 tint) {
     float fw = fwidth(uv.y);
     float part = floor(uv.y * 0.5 + 1e-4);

@@ -180,3 +180,110 @@ TEST_CASE("the population: made in deep water round the eye, freed far off, the 
     for (int i = 0; i < 60; ++i) stream(A, sea, &eye, 1, 1.0f / 30.0f);
     for (const Shark& s : A.s) CHECK(std::abs(s.pos.x - 5000.0f) < 300.0f);
 }
+
+// ---- the megalodon (kind 2) ----
+namespace {
+float deep_bed(void*, float x, float) { return x < 0.0f ? 5.0f : std::max(-x * 0.4f, -65.0f); }
+Sea deep() { Sea s; s.bed = deep_bed; s.top = top_fn; return s; }
+struct Visit { bool act[6] = {}; int bites = 0; float high = -1e9f, near_ = 1e9f, jump = 0.0f, turn = 0.0f, gone = -1.0f, damage = 0.0f, nose = -1e9f; };
+Visit visit(uint32_t seed, Prey q, const Sea& sea) {
+    World W; W.rng = seed; StreamRule R;
+    for (int i = 0; i < 40 && W.s.empty(); ++i) send_giant(W, sea, q.pos, R);
+    REQUIRE(W.s.size() == 1);
+    Visit v; const float dt = 1.0f / 60.0f;
+    glm::vec3 was = W.s[0].pos, wv(0.0f); float wp = W.s[0].pitch, wy = W.s[0].yaw;
+    for (int i = 0; i < 60 * 420; ++i) {
+        Events ev; step(W, sea, &q, 1, dt, ev);
+        const Shark& s = W.s[0];
+        v.act[int(s.act)] = true; v.bites += int(ev.bites.size());
+        for (const Bite& b : ev.bites) v.damage = std::max(v.damage, b.damage);
+        v.high = std::max(v.high, s.pos.y);
+        v.nose = std::max(v.nose, (s.pos + fwd3(s) * 5.1f).y);
+        v.near_ = std::min(v.near_, glm::distance(s.pos, q.pos));
+        const glm::vec3 vel = (s.pos - was) / dt;
+        if (i > 1) v.jump = std::max(v.jump, glm::length(vel - wv));
+        v.turn = std::max(v.turn, std::max(std::abs(s.pitch - wp), std::abs(wrap_pi(s.yaw - wy))) / dt);
+        was = s.pos; wv = vel; wp = s.pitch; wy = s.yaw;
+        CHECK(s.pos.y >= deep_bed(nullptr, s.pos.x, s.pos.z) + 1.0f);
+        if (s.act != Act::Breach && s.act != Act::Away && s.act != Act::Strike) CHECK(s.pos.y < -0.9f);
+        const glm::vec3 e = q.pos;
+        stream(W, sea, &e, 1, dt, [] { StreamRule r; r.want = 0; r.giant = false; return r; }());
+        if (W.s.empty()) { v.gone = float(i) * dt; break; }
+    }
+    return v;
+}
+}  // namespace
+
+TEST_CASE("the megalodon visits a swimmer: passes, circles, vanishes, strikes from below, and is gone", "[shark]") {
+    const Sea sea = deep();
+    int bites = 0, breaches = 0;
+    for (uint32_t seed : { 11u, 222u, 3333u, 44444u, 98765u, 1234567u }) {
+        Prey q; q.pos = { 600.0f, -1.5f, 40.0f }; q.in_water = true;
+        const Visit v = visit(seed, q, sea);
+        INFO("seed " << seed << ": bites " << v.bites << ", highest " << v.high << ", nearest " << v.near_ << ", jolt " << v.jump << ", turn " << v.turn << ", gone after " << v.gone);
+        CHECK(v.act[0]); CHECK(v.act[1]); CHECK(v.act[2]); CHECK(v.act[3]); CHECK(v.act[5]);
+        CHECK(v.near_ < 8.0f);
+        CHECK(v.damage < 100.0f);              // one bite leaves a healthy swimmer alive
+        CHECK(v.jump < 1.6f);                  // no jolt: its speed never changes by more in a frame
+        CHECK(v.turn < 2.0f);
+        CHECK(v.gone > 60.0f);
+        bites += v.bites; breaches += v.act[4];
+    }
+    CHECK(bites >= 4);
+    CHECK(breaches >= 4);
+}
+
+TEST_CASE("the megalodon and a boat: under it, round it with the fin out, a breach beside it, never a bite", "[shark]") {
+    const Sea sea = deep();
+    int breaches = 0;
+    for (uint32_t seed : { 5u, 66u, 777u, 8888u }) {
+        Prey q; q.pos = { 700.0f, 1.2f, 0.0f }; q.in_water = false;
+        const Visit v = visit(seed, q, sea);
+        INFO("seed " << seed << ": highest " << v.high << ", its nose " << v.nose << ", nearest " << v.near_ << ", gone after " << v.gone);
+        CHECK(v.bites == 0);
+        CHECK(v.gone > 60.0f);
+        CHECK(v.near_ > 6.0f);
+        if (v.act[4]) { ++breaches; CHECK(v.nose > 7.0f); CHECK(v.high < 14.0f); }
+    }
+    CHECK(breaches >= 3);
+}
+
+TEST_CASE("the megalodon is rare: never near the shore, some minutes over deep water, one at a time; the others flee", "[shark]") {
+    const Sea sea = deep(); const glm::vec3 shore(30.0f, 0.5f, 0.0f), out(900.0f, 1.0f, 0.0f), high(900.0f, 200.0f, 0.0f);
+    auto first = [&](uint32_t seed, glm::vec3 eye, float secs) {
+        World W; W.rng = seed; Events ev; Prey q; q.pos = eye;
+        for (float t = 0.0f; t < secs; t += 0.1f) {
+            stream(W, sea, &eye, 1, 0.1f); step(W, sea, &q, 1, 0.1f, ev);
+            int n = 0; for (const Shark& s : W.s) n += s.kind == kGiant;
+            CHECK(n <= 1);
+            if (n) return t;
+        }
+        return -1.0f;
+    };
+    CHECK(first(7u, shore, 1500.0f) < 0.0f);
+    CHECK(first(7u, high, 1500.0f) < 0.0f);
+    for (uint32_t s : { 1u, 22u, 333u, 4444u }) { const float t = first(s, out, 800.0f); INFO("came after " << t); CHECK(t > 230.0f); CHECK(t < 760.0f); }
+    World W; at(W, 0, 500.0f, 0.0f); at(W, 1, 520.0f, 10.0f);
+    Shark g = make(W, kGiant, { 540.0f, -30.0f, 0.0f }, 0.0f); W.s.push_back(g);
+    Events ev; step(W, sea, nullptr, 0, 0.05f, ev);
+    CHECK(W.s[0].mood == Mood::Flee); CHECK(W.s[1].mood == Mood::Flee);
+    scare(W, W.s[2].pos, 100.0f); CHECK(W.s[2].mood != Mood::Flee);
+    hurt(W, 2, 50.0f, { 0, 0, 0 }); CHECK(W.s[2].act != Act::Pass);
+}
+
+TEST_CASE("sharks on land cost nothing: no animal, no step, one look for the sea every two seconds", "[shark]") {
+    static int looks; looks = 0;
+    Sea sea; sea.top = [](void*, float, float) { return 0.0f; };
+    sea.bed = [](void*, float x, float) { ++looks; return x < 0.0f ? 40.0f : -40.0f; };
+    World W; const glm::vec3 inland(-3000.0f, 41.0f, 0.0f), beach(-150.0f, 41.0f, 0.0f);
+    for (int i = 0; i < 60 * 600; ++i) { stream(W, sea, &inland, 1, 1.0f / 60.0f); REQUIRE(W.s.empty()); }
+    CHECK_FALSE(W.near_sea);
+    CHECK(looks <= 300 * 27);                // ten minutes: 300 looks, not 36000 frames' worth
+    for (int i = 0; i < 60 * 3 && !W.near_sea; ++i) stream(W, sea, &beach, 1, 1.0f / 60.0f);
+    CHECK(W.near_sea);                       // and awake within two seconds of the coast coming near
+    // back inland: what swims there is freed, and it sleeps again
+    for (int i = 0; i < 60 * 30; ++i) stream(W, sea, &beach, 1, 1.0f / 60.0f);
+    CHECK_FALSE(W.s.empty());
+    for (int i = 0; i < 60 * 5; ++i) stream(W, sea, &inland, 1, 1.0f / 60.0f);
+    CHECK(W.s.empty()); CHECK_FALSE(W.near_sea);
+}

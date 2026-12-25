@@ -578,7 +578,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
             int first = 0, last = NC - 1;      // (the sheet's own sides: where it has water)
             while (first < NC - 1 && !col[size_t(first)].ok) ++first;
             while (last > first && !col[size_t(last)].ok) --last;
-            auto u_of = [&](int ci) { return std::clamp(float(ci - first) / float(std::max(last - first, 1)), 0.0f, 1.0f); };
+            auto u_of = [&](int ci) { return dx * float(std::min(ci - first, last - ci)); };      // (metres to the sheet's nearer side)
             // (row by row, from the bend down: drawn back to front - see below - as nothing here writes depth)
             const int nr = NO + NR;
             for (int r = 0; r + 1 < nr; ++r) {

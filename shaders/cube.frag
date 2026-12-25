@@ -1024,7 +1024,10 @@ void main() {
                   && (gl_FrontFacing ? 1.0 : -1.0) * normalize(vNormal).y > 0.7;
     vec3 albedo = vColor;
     if (int(vTexParams.y - 0.5) == -7) albedo = army_paint(vObjectPos, normalize(vObjectNormal), albedo);
-    else if (int(vTexParams.y - 0.5) == -17) albedo = shark_skin(vUv, albedo);
+    else if (int(vTexParams.y - 0.5) == -17) {
+        if (vTexParams.z > 1.5) { albedo = mega_skin(vUv, albedo, vShellBase); N = mega_normal(N, vUv, vShellBase, vWorldPos); }
+        else albedo = shark_skin(vUv, albedo);
+    }
     else if (normal_idx_raw == -20 && albedo_idx_raw == -19) albedo = registrationPlate(vUv, uint(vTexParams.z));
     else if (int(vTexParams.y - 0.5) == -9) albedo = jet_livery(vObjectPos, normalize(vObjectNormal), albedo);      // (the aircraft's paint: cube_surface_helpers.glsl)
     // Baked sky visibility for terrain pixels (set in the is_terrain

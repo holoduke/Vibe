@@ -1467,7 +1467,8 @@ void VulkanEngine::update_scene_ubo() {
     light_port_fill(data);                                   // (light_port.cpp: scene_ubo.glsl lp_*)
     // The wind on the water and the swell at the eye (environment.cpp, water_fx.cpp).
     data.water_wind = env_->water_wind;
-    data.water_swell = glm::vec4(water_surface_y(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z) - rt_.water_level, env_->water_drift.x, env_->water_drift.y, 0.0f);
+    // (2026-12-25: with the solver's wave, as frame.cpp gives it to compose - the line on the lens is one line)
+    data.water_swell = glm::vec4(water_surface_live(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z) - rt_.water_level, env_->water_drift.x, env_->water_drift.y, 0.0f);
     const int piers = river_piers_fill(data.river_piers, data.river_piers_u, current_frame_view_.eye_pos, rt_.water_level);
     data.water_swell.w = float(piers);
     static const bool pier_grid = !std::getenv("VIBE_NO_PIER_GRID");
@@ -1563,7 +1564,7 @@ void VulkanEngine::update_scene_ubo() {
             data.render_budget.y=1.f;
         }
     }
-    data.water_body = glm::vec4(player_.position, 0.0f);      // (the lilies part round the body, not the camera: scatter.vert)
+    data.water_body = glm::vec4(player_.position, water_lens_slope(current_frame_view_.eye_pos));      // (the lilies part round the body, not the camera: scatter.vert)
     water_sim_fill(data);                                    // (water_sim.cpp: the wind sea's cascades, the ripple field, the water's switches)
     water_solver_fill(data);                                 // (water_solver.cpp: the shallow-water solver's window and this frame's steps)
     water_wet_fill(data);                                    // (water_wet.cpp: materials at the water, the sea's grid and its switches)

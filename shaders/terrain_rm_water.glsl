@@ -743,6 +743,7 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // 
 // length (the fall passes its time of flight x 2.6, a chute its carried metres x 0.35). Three sizes
 // of strand, each ~10x longer than wide (30, 8 and 3 cm across); `px` = metres per pixel - a size a
 // pixel is wider than goes to its mean (no sparkle far off; 0 = no fade). 0..1, mean ~0.5.
+#include "falling_water.glsl"
 float wt_flow_streaks(float across, float along, float px) {
     float s1 = noise2(vec2(across * 4.5, along) + 7.0);
     float s2 = noise2(vec2(across * 13.0, along * 2.5) + 2.0);

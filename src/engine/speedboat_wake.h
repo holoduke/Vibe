@@ -9,10 +9,10 @@ bool has_local_wake(glm::vec2 stern);
 
 // Use the very same interpolated transform as boat_parts, even when tied
 // up or the solver is asleep. The first three w's bound the water search.
-inline void add_drawn_hull(glm::vec4 (&frames)[3*kCount], const mat4& drawn, vec3 eye) {
+inline void add_drawn_hull(glm::vec4 (&frames)[3*kHulls], const mat4& drawn, vec3 eye) {
     const int n=int(frames[0].w);
     const float d=glm::distance(eye,vec3(drawn[3]));
-    if (n>=kCount || d>kDrawn) return;
+    if (n>=kHulls || d>kDrawn) return;
     frames[3*n]=glm::vec4(vec3(drawn[3]),0.f);
     frames[3*n+1]=drawn[0];
     frames[3*n+2]=drawn[1];
@@ -29,7 +29,7 @@ struct WakeSource {
     glm::vec4 shape;    // half length, half beam, projected aft shaft axis xz
     glm::vec4 props[2]; // hub offset from hull in world xz, signed loaded drive, immersed disc fraction
 };
-static_assert(sizeof(WakeSource)==80 && kCount==5);
+static_assert(sizeof(WakeSource)==80 && kHulls==5);
 
 inline bool wake_source(const Boat& b, WakeSource& out) {
     if (!b.id || b.moored) return false;

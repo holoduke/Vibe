@@ -104,7 +104,7 @@ TEST_CASE("Small debris stays grounded and preserves its material at all three L
 
 TEST_CASE("Woodland ground objects keep their material boundaries and fit the culling spheres", "[plants][plant_lists]") {
     using namespace vibe;
-    STATIC_CHECK(PL_DRAWS == (PL_SCRAP_FIRST + PL_SCRAP_COUNT)*3+8);
+    STATIC_CHECK(PL_DRAWS == (PL_REEF_FIRST + PL_REEF_COUNT)*3+8);
     for (int kind=0;kind<PL_FLOOR_COUNT;++kind) {
         size_t previous=10000;
         for (int lod=0;lod<3;++lod) {

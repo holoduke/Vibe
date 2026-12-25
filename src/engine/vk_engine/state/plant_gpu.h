@@ -63,6 +63,8 @@ struct VulkanEngine::PlantGpuState {
     // depth pre-pass pipeline that puts what lives under water into the pre-pass depth, so the water's
     // cut-out over objects in it shows them (terrain_rm_main_water.glsl wt_ob_t).
     uint32_t       sea_room[5] = {};
+    uint32_t       reef_room[14] = {};      // (THE REEF: room in the lists of species 58..71, scatter.h kReef)
+    glm::vec4      puffs[6] = { {0,0,0,-1}, {0,0,0,-1}, {0,0,0,-1}, {0,0,0,-1}, {0,0,0,-1}, {0,0,0,-1} };      // a diver's breath: where, the clock then (-1 none; water_fx.cpp tick_under_water)
     uint32_t       carpet_room = 0;                 // THE STONE CARPET (2026-12-13): room in each list of its species 37..44 (engine/stone_carpet.h; 0 with VIBE_NO_STONE_CARPET)
     uint32_t       flora_room = 0;                  // THE WILD FLORA (2026-12-13): room in each list of species 0..14, 45..48 (engine/flora_community.h; 0 with VIBE_NO_FLORA)
     std::vector<glm::vec4> flora_cache;             // the flora grid's nodes (x, z, forest, river distance), 64 x 64 toroidal; x = 1e9: not worked out yet

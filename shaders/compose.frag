@@ -659,23 +659,8 @@ vec4 fog_at(vec2 uvp, float dm) {
     return (s < 0.0) ? mix(vec4(0.0, 0.0, 0.0, 1.0), fs, clamp(s + 1.0, 0.0, 1.0)) : fs;
 }
 
-// Underwater caustic pattern (tileable iterated sin/cos network, after
-// Dave Hoskins' "Tileable Water Caustic"): thin bright lines, ~0..1.
-float uw_caustic(vec2 uv, float t) {
-    const float TAU = 6.28318530718;
-    vec2 p = mod(uv * TAU, TAU) - 250.0;
-    vec2 i = p;
-    float c = 1.0;
-    const float inten = 0.005;
-    for (int n = 0; n < 4; ++n) {
-        float tt = t * (1.0 - (3.5 / float(n + 1)));
-        i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
-        c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / inten), p.y / (cos(i.y + tt) / inten)));
-    }
-    c /= 4.0;
-    c = 1.17 - pow(c, 1.4);
-    return clamp(pow(abs(c), 8.0), 0.0, 1.5);
-}
+#include "underwater.glsl"      // the light under water, the line where the surface cuts the lens
+float uw_caustic(vec2 uv, float t) { return uw_lines(uv, t, 4, 8.0); }
 
 // THE CLOUDS' EDGE MADE CRISP (2026-12-25). The layer has a quarter to half of the picture's points a side: read with a plain
 // filter its rim is a ramp several pixels wide. Steepen that ramp - away from the mean of the four neighbours, never past what
@@ -841,14 +826,39 @@ void main() {
     // Camera under water (brush_indicator.w = -1: x = eye depth below the
     // surface (m), y = time, z = turbidity). The image swims a little:
     // slow refraction wobble, stronger toward the screen edge.
+    // THE WATER LINE (2026-12-25; underwater.glsl THE LENS): under or over the surface is asked for each pixel, x is negative
+    // while the eye is over it. uw_line: the film of water that climbs the glass along the line, uw_edge the light on its rim.
     bool uw = pc.brush_indicator.w < -0.5;
+    float uw_h = 0.0, uw_line = 0.0, uw_edge = 0.0;
+    if (uw) {
+        vec4  le = pc.inv_view_proj * vec4(sample_uv * 2.0 - 1.0, dz_buf(0.0), 1.0);
+        vec3  ld = view_ray(sample_uv);
+        vec2  ls = uw_unpack_slope(lfx.sh_info.w), lx = le.xz / le.w;
+        float up = -pc.brush_indicator.x, ut = pc.brush_indicator.y;
+        uw_h = uw_lens_height(up, lx, ld, ls, ut);
+        if (abs(up) < 0.6) {
+            // (in shares of the picture's height: the film is as wide as a meniscus on a lens a hand across)
+            vec2  px = vec2(pc.viewport.z, pc.viewport.w) * 2.0;
+            vec2  gh = vec2(uw_lens_height(up, lx, view_ray(sample_uv + vec2(px.x, 0.0)), ls, ut), uw_lens_height(up, lx, view_ray(sample_uv + vec2(0.0, px.y)), ls, ut)) - uw_h;
+            vec2  g = gh / (px * vec2(pc.viewport.x / pc.viewport.y, 1.0));
+            float sd = uw_h / max(length(g), 1e-4);                          // (signed distance from the line, over it +)
+            float w = 0.012;
+            uw_line = (1.0 - smoothstep(0.0, w, sd)) * step(0.0, sd) + (1.0 - smoothstep(0.0, 0.35 * w, -sd)) * step(sd, 0.0);
+            uw_edge = exp(-pow((sd - 0.55 * w) / (0.16 * w), 2.0));
+            // (the film is a thin lens: it shows what lies beyond the line, upside down and squeezed)
+            vec2  gn = g / max(length(g), 1e-4);
+            float bend = 0.050 * uw_line * uw_line * (sd >= 0.0 ? 1.0 : -0.6);
+            sample_uv = clamp(sample_uv + gn * bend * vec2(pc.viewport.y / pc.viewport.x, 1.0), vec2(0.002), vec2(0.998));
+        }
+        uw = uw_h < 0.0;
+    }
     if (uw) {
         float ut = pc.brush_indicator.y;
         vec2 q = sample_uv * vec2(pc.viewport.w / pc.viewport.z, 1.0);
         vec2 wob = vec2(sin(q.y * 9.0 + ut * 1.7) + 0.5 * sin(q.y * 23.0 - ut * 2.3),
                         cos(q.x * 8.0 + ut * 1.3) + 0.5 * cos(q.x * 19.0 + ut * 2.1));
         vec2 cq = sample_uv - 0.5;
-        sample_uv = clamp(sample_uv + wob * (0.0016 + 0.006 * dot(cq, cq)), vec2(0.002), vec2(0.998));
+        sample_uv = clamp(sample_uv + wob * smoothstep(0.0, 0.25, -uw_h) * (0.0016 + 0.006 * dot(cq, cq)), vec2(0.002), vec2(0.998));
     }
     // Rain on the lens and heat shimmer (lens_fx.cpp): the picture is looked up through the
     // water's surface on the glass (its slope bends the view) and through the hot air's offsets.
@@ -1209,60 +1219,78 @@ void main() {
     }
 
     // ---- Underwater ----
-    // Water absorbs red within a few metres and green / blue more slowly,
-    // and scatters the daylight coming down from the surface back at the
-    // eye: everything fades into a blue-green veil with distance. On top:
-    // caustics (the wave-focused sun pattern) on lit surfaces and soft
-    // light shafts in the water itself.
+    // Water takes red within a few metres, green and blue more slowly, and scatters the daylight that comes down through
+    // the surface toward the eye: near things keep their colours, far ones sink into blue-green that is bright toward the
+    // surface and the sun and dark toward the deep (underwater.glsl uw_veil). On top: the waves' caustics on what faces up,
+    // shafts of light in the water, specks drifting in it.
     if (uw) {
-        float cam_d = max(pc.brush_indicator.x, 0.0);
         float ut    = pc.brush_indicator.y;
         float turb  = max(pc.brush_indicator.z, 0.05);
         vec4  eh    = pc.inv_view_proj * vec4(uvp * 2.0 - 1.0, dz_buf(0.0), 1.0);
         vec3  eye   = eh.xyz / eh.w;
         vec3  dir   = view_ray(uvp);
-        float dist  = (depth < 0.9999999) ? eye_dist(sample_uv, depth) : 600.0;
-        float water_y = eye.y + cam_d;
-        float t_surf = (dir.y > 1e-3) ? cam_d / dir.y : 1e9;      // where the ray leaves the water
-        float dw = min(dist, t_surf);
-        vec3  sun = normalize(pc.sun_dir.xyz);
-        float sun_up = clamp(sun.y * 1.4, 0.0, 1.0);
+        float water_y = eye.y + pc.brush_indicator.x;
+        float cam_d = max(-uw_h, 0.0);                             // (this pixel's own depth: its place on the lens)
+        float dist  = (depth < 0.9999999) ? eye_dist(sample_uv, depth) : 1e9;
+        float t_surf = (dir.y > 1e-3) ? max(cam_d, 0.02) / dir.y : 1e9;      // where the ray leaves still water
+        float dw = min(dist, depth < 0.9999999 ? 400.0 : min(t_surf, 400.0));
+        vec3  sun = normalize(pc.sun_dir.xyz), usun = uw_sun_dir(sun);
+        float sun_up = clamp(sun.y * 1.6, 0.0, 1.0);
         vec3  sunc = pc.sun_color.rgb * pc.sun_color.a;
-        vec3  sig = vec3(0.30, 0.095, 0.060) * turb;              // extinction per metre
-        vec2  sun_slope = sun.xz / max(sun.y, 0.25);
-        if (depth < 0.9999999 && dist < t_surf) {
+        vec3  sig = uw_sigma(turb);
+        vec2  sun_slope = usun.xz / usun.y;
+        if (depth < 0.9999999) {
             vec3  P  = eye + dir * dist;
             float pd = max(water_y - P.y, 0.0);                    // depth of the surface point
-            float c  = uw_caustic((P.xz + sun_slope * pd) * 0.42, ut * 0.9 + 23.0);
-            float ck = sun_up * exp(-pd * 0.16) * exp(-dist * 0.05) * smoothstep(0.0, 0.25, pd);
-            hdr *= 1.0 + (c * 2.4 - 0.30) * ck;
-            hdr *= exp(-sig * pd * 0.5);                           // daylight filtered on the way down
+            if (dist < 45.0) {
+                vec3  nn = cross(dFdx(P), dFdy(P));
+                float up = clamp(abs(nn.y) / max(length(nn), 1e-9) * 1.3 - 0.15, 0.55, 1.0);      // (the light comes from above)
+                vec2  cq = P.xz + sun_slope * pd;
+                // (two nets of lines that drift over each other; softer the deeper - the waves' focus spreads)
+                float c  = uw_caustic(cq * 0.42, ut * 0.9 + 23.0) + 0.6 * uw_lines(cq * 0.23 + 3.1, ut * 0.6, 3, mix(7.0, 3.5, clamp(pd / 12.0, 0.0, 1.0)));
+                float ck = sun_up * up * exp(-pd * 0.10) * exp(-dist * 0.045) * smoothstep(0.10, 0.60, pd);
+                hdr *= 1.0 + (c * 2.1 - 0.35) * ck;
+            }
+            hdr *= exp(-sig * kUwDown * pd * 0.45) * mix(1.0, 1.65, smoothstep(0.3, 3.0, pd));      // daylight filtered on the way down; the eye opens to it
         }
-        // Veil: daylight scattered in the water column, dimmer the deeper
-        // the eye is.
-        vec3 amb = sunc * 0.22 * sun_up + pc.sky_color.rgb * 0.30;
-        vec3 veil = vec3(0.07, 0.36, 0.44) * amb * exp(-sig * cam_d * 0.45);
-        // Light shafts: the caustic pattern extruded down the sun direction.
-        if (sun_up > 0.02) {
-            float smax = min(dw, 22.0);
-            float acc = 0.0;
+        // (an edge pixel holds a near thing and the far water behind it, as the upscaled colour does: the four depths round it are
+        //  mixed by what the water lets through - one depth alone drew a pale outline round everything near)
+        {
+            vec2  ff = fract(sample_uv * vec2(textureSize(history_depth, 0)) - 0.5);
+            vec4  bw4 = vec4((1.0 - ff.x) * ff.y, ff.x * ff.y, ff.x * (1.0 - ff.y), (1.0 - ff.x) * (1.0 - ff.y)), T4;
+            float far_d = min(t_surf, 400.0);
+            // (past some 50 m a thing is gone for good: what is left of its outline against the open water behind it - two parts in a hundred -
+            //  drew a ruled line where the far floor ends)
+            for (int i = 0; i < 4; ++i) T4[i] = exp(-sig.g * (center_depth[i] < 0.9999999 ? min(eye_dist(sample_uv, center_depth[i]), 400.0) : far_d));
+            dw = -log(max(dot(bw4, T4), 1e-9)) / sig.g;
+            dw *= 1.0 + pow(min(dw, 200.0) / 48.0, 4.0);
+        }
+        vec3 veil = uw_veil(dir, dw, cam_d, sun, sunc, pc.sky_color.rgb, turb);
+        // Light shafts: the caustics' soft pattern carried down along the sun's way through the water, brightest looking
+        // toward the sun. 14 steps, longer with distance.
+        if (sun_up > 0.02 && turb < 3.5) {
+            float smax = min(dw, 26.0), acc = 0.0, wsum = 0.0;
             float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-            for (int k = 0; k < 8; ++k) {
-                float sk = smax * (float(k) + jit) / 8.0;
+            for (int k = 0; k < 14; ++k) {
+                float u0 = (float(k) + 0.35 + 0.3 * jit) / 14.0, sk = smax * u0 * (0.3 + 0.7 * u0);
                 vec3  q  = eye + dir * sk;
                 float qd = max(water_y - q.y, 0.0);
-                acc += uw_caustic((q.xz + sun_slope * qd) * 0.11, ut * 0.45 + 7.0) * exp(-qd * 0.10) * exp(-sk * 0.07);
+                vec2  qx = q.xz + sun_slope * qd;
+                float wk = (0.3 + 1.4 * u0) * exp(-qd * 0.07 - sk * 0.055);
+                acc += wk * uw_lines(qx * 0.085, ut * 0.35 + 7.0, 3, 2.6);
+                wsum += wk;
             }
-            veil *= 1.0 + acc * (1.0 / 8.0) * 3.0 * sun_up * clamp(smax / 6.0, 0.0, 1.0);
+            acc /= max(wsum, 1e-4);
+            float toward = max(dot(dir, usun), 0.0);
+            veil *= 1.0 + (acc - 0.33) * (0.75 + 1.5 * toward * toward) * sun_up * clamp(smax / 5.0, 0.0, 1.0);
         }
-        vec3 T = exp(-sig * dw);
-        hdr = hdr * T + veil * (1.0 - T);
+        hdr = hdr * exp(-sig * dw) + max(veil, vec3(0.0));
         // SUSPENDED SEDIMENT (2026-12-01, "marine snow"; brush_indicator.w -2 = off: VIBE_NO_SEA_LIFE):
         // motes fixed in the water, drifting with it and sinking slowly. The view ray crosses slabs
         // 0.45 m apart across the axis it runs most along (world-fixed planes, so the motes keep their
-        // place as the eye moves); in each slab a cell of 0.32 m holds a mote by a hash - a speck of
-        // 1 - 4 mm lit by the water's light (forward-scattered sun), soft at its pixel's footprint,
-        // fogged by the water in front of it. The first 12 slabs (to ~5 m).
+        // place as the eye moves); in each slab a cell of 0.32 m holds a mote by a hash.
+        // (2026-12-25: flakes, not white dots - under a millimetre, soft, some brighter; those close to the glass are out of
+        //  focus: wide and faint.)
         if (pc.brush_indicator.w > -1.5) {
             vec3  drift = vec3(0.25 * sin(0.21 * ut), -0.012 * ut, 0.25 * cos(0.17 * ut + 1.0)) + vec3(0.06 * sin(0.9 * ut), 0.03 * sin(0.7 * ut + 2.0), 0.06 * cos(1.1 * ut));
             vec3  ad = abs(dir);
@@ -1273,28 +1301,37 @@ void main() {
             float first = dax > 0.0 ? (floor(e0[ax] / S) + 1.0) * S : (ceil(e0[ax] / S) - 1.0) * S;
             float pix = max(length(fwidth(dir)), 1e-5);                       // (the angle a pixel spans)
             float mote = 0.0;
-            float hg = 1.0 + 1.6 * max(dot(dir, sun), 0.0);                    // (forward scattering: brighter looking toward the sun)
-            for (int i = 0; i < 12; ++i) {
+            float hg = 0.6 + 2.2 * pow(max(dot(dir, usun), 0.0), 3.0);         // (forward scattering: brighter looking toward the sun)
+            for (int i = 0; i < 14; ++i) {
                 float plane = first + sign(dax) * S * float(i);
                 float tt = (plane - e0[ax]) / dax;
-                if (tt > dw || tt <= 0.05) { if (tt > dw) break; continue; }
+                if (tt > dw || tt <= 0.10) { if (tt > dw) break; continue; }
                 vec3  q = e0 + dir * tt;
+                if (q.y + drift.y > water_y - 0.03) break;                       // (out of the water)
                 vec2  uv2 = ax == 0 ? q.yz : (ax == 1 ? q.xz : q.xy);
                 vec2  cid = floor(uv2 / C);
                 vec3  hsh = fract(sin(vec3(dot(cid, vec2(127.1, 311.7)), dot(cid, vec2(269.5, 183.3)), dot(cid, vec2(419.2, 371.9))) + plane * 17.13) * 43758.5453);
-                if (hsh.z > 0.38) continue;
+                if (hsh.z > 0.55) continue;
                 vec2  mp = (cid + 0.15 + 0.7 * hsh.xy) * C;
-                float r  = 0.001 + 0.002 * hsh.z / 0.38;
-                float d  = length(uv2 - mp);
-                float fp = pix * tt * 0.7;
-                float cov = (1.0 - smoothstep(r, r + fp, d)) * min(1.0, (r * r) / max(fp * fp, 1e-12));
-                mote += cov * exp(-0.12 * tt);
+                float sz = hsh.z / 0.55;
+                float r  = 0.0004 + 0.0011 * sz * sz * sz;
+                float bl = 0.0022 * max(1.2 - tt, 0.0) + pix * tt * 0.75;       // (blur: out of focus near the glass, the pixel's footprint)
+                vec2  dd = uv2 - mp;
+                float an = hsh.x * 6.28;                                         // (a flake is longer one way)
+                dd = vec2(dot(dd, vec2(cos(an), sin(an))) * 0.6, dot(dd, vec2(-sin(an), cos(an))));
+                float s2 = r * r + bl * bl;
+                mote += exp(-dot(dd, dd) / s2) * min(r * r / s2 * 1.6, 1.0) * exp(-0.12 * tt) * (0.5 + sz);
             }
-            vec3 mlight = (sunc * 0.25 * sun_up * hg + pc.sky_color.rgb * 0.25) * exp(-sig * cam_d * 0.5) * vec3(0.75, 0.95, 0.9);
+            vec3 mlight = (sunc * 0.20 * sun_up * hg + pc.sky_color.rgb * 0.22) * exp(-sig * kUwDown * cam_d) * vec3(0.78, 0.95, 0.90);
             hdr += mlight * clamp(mote, 0.0, 1.0);
         }
         vec2 vq = uvp - 0.5;
-        hdr *= 1.0 - 0.9 * dot(vq, vq);                            // mask-like vignette
+        hdr *= 1.0 - 0.35 * dot(vq, vq);
+    }
+    // The film of water along the line: a little darker than what it shows, a thin bright rim where it catches the sky.
+    if (uw_line > 0.0) {
+        hdr *= 1.0 - 0.38 * uw_line;
+        hdr += (pc.sky_color.rgb * 0.5 + pc.sun_color.rgb * pc.sun_color.a * 0.10 * clamp(pc.sun_dir.y * 1.6, 0.0, 1.0)) * vec3(0.85, 1.0, 1.0) * (0.55 * uw_edge);
     }
 
     // Screen-space sun shafts (crepuscular rays). 24 fixed taps along
@@ -1312,7 +1349,8 @@ void main() {
     // the user looks into it (every tap is sky, occ saturates to 1).
     // Shafts are a "light streaks through silhouettes onto geometry"
     // effect; the sky already has its own sun disc + bloom + halo.
-    if (pc.sun_dir.w > 0.001 && pc.sun_screen.z > 0.5 && depth < 0.9999999) {
+    // (2026-12-25: not under water - they are the air's, and laid on what is solid only they drew a line along the horizon down there)
+    if (!uw && pc.sun_dir.w > 0.001 && pc.sun_screen.z > 0.5 && depth < 0.9999999) {
         vec3 shaft_col = sun_shafts(gl_FragCoord.xy * pc.viewport.zw, depth, 0.0);
         // Only the geometry fraction receives shafts at sky silhouettes.
         shaft_col *= smoothstep(0.15, 0.85, 1.0 - sky_w);
@@ -1362,6 +1400,7 @@ void main() {
     }
 
     ltm_strength *= local_tone_weight(before_glow, dot(hdr, luma709));
+    if (uw) ltm_strength = 0.0;      // (under water the open water has the sky's depth and got the sky's gain: a line along the horizon. Its contrast is even as it is)
 
     // Auto-exposure (eye adaptation). The smallest bloom mip is
     // textureLod-sampled at uv=(0.5, 0.5) — that pixel is roughly the

@@ -1,6 +1,6 @@
 #pragma once
 // THE SPEEDBOATS (2026-12-22; the owner: "add a few speedboats that we can use"): how one floats, planes, turns and
-// comes to rest. Three lie at Port Shoreside's middle pontoon, two at Gannet Rock's piers (kBerth); the engine side - boarding, controls, camera,
+// comes to rest. Three lie at Port Shoreside's middle pontoon, two at Gannet Rock's piers, one at the river jetty (kBerth); the engine side - boarding, controls, camera,
 // spray, sound, the network - is vk_engine/vehicles/speedboat.cpp, the model tools/harbor/make_speedboat.py.
 // The boat's frame: x right, y up, -z ahead, the origin on the waterline at rest. SI units throughout; the game's own
 // stronger gravity (made for jumps) is taken off. Tests: tests/test_speedboat.cpp.
@@ -14,7 +14,8 @@
 namespace vibe::speedboat {
 using glm::vec2; using glm::vec3; using glm::mat4;
 
-constexpr int   kCount   = 5;
+constexpr int   kCount   = 6;
+constexpr int   kHulls   = 5;            // as many are kept dry / stir the water at once (the scene block's and the solver's room; the berths lie kilometres apart)
 constexpr float kDrawn   = 1100.f;
 constexpr float kMass    = 1450.0f;
 constexpr float kDraft   = 0.42f;            // the hull's depth in the water at rest
@@ -54,12 +55,14 @@ inline float beside(const glm::mat4& body, glm::vec3 p) {
 // The berths, from the origin of the package they lie in (east, south), and the way the bows point (the game's yaw).
 constexpr vec3  kPlace { 2200.0f, 24.08f, 4470.0f };          // (assets/places/harbor/harbor.places `at`)
 constexpr vec3  kGannet{ 3500.0f, 22.20f,  830.0f };          // (assets/places/gannet/gannet.places `at`)
+constexpr vec3  kRiver { 1420.0f, 21.55f, -3066.0f };         // (assets/places/river_jetty/jetty.places `at`)
 struct Berth {
     vec3 port; float x, z, yaw;
     constexpr vec3 at() const { return { port.x + x, 0.0f, port.z + z }; }      // (its height is the water's)
 };
 constexpr Berth kBerth[kCount] = { { kPlace, 59.1f, 30.75f, 0.0f }, { kPlace, 63.3f, 30.75f, 0.0f }, { kPlace, 67.5f, 30.75f, 0.0f },
-                                   { kGannet, -70.0f, -12.55f, -1.57079633f }, { kGannet, -73.0f, 12.55f, -1.57079633f } };      // (inside the two piers, bows to the channel)
+                                   { kGannet, -70.0f, -12.55f, -1.57079633f }, { kGannet, -73.0f, 12.55f, -1.57079633f },      // (inside the two piers, bows to the channel)
+                                   { kRiver, 14.0f, -2.75f, 1.57079633f } };      // (along the jetty's north side, bows to the sea)
 
 struct Sea { float y; vec2 current; float bed; };             // the surface there, the water's own motion, the ground under it
 struct Controls { float throttle = 0.0f, steer = 0.0f; };     // -1 (astern) .. 1, -1 (left) .. 1

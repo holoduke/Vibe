@@ -56,11 +56,14 @@ static_assert(ScatterSet::kStoneSpecies0 == scarpet::kSpecies0 &&
               ScatterSet::kStoneSpecies1 + 1 == scarpet::kSpecies0 + scarpet::kShapes);
 // The kinds of grass tuft_place.comp places (the game: the objects of a placement group), and
 // how many vec4 each has after the species table in the buffer at binding 3.
-constexpr int kGrassKinds = 15;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
+constexpr int kGrassKinds = 18;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
                                          // 4..8 = the sea's life (species 30..34: sea grass, kelp, fish shoals, gulls, kelp rafts - tuft_place.comp "THE SEA"), 9 = the far turf (species 17 again: THE FAR TURF),
                                          // 10..12 = THE HEATH (engine/heath.h): plume grass (species 35), heather (36), rusty tussocks (the long tuft's mesh, 15)
                                          // 13 = THE STONE CARPET (engine/stone_carpet.h): stones on rocky ground (species 37..44, one per shape)
                                          // 14 = THE WILD FLORA (engine/flora_community.h): the plant communities - species 0..14, 45..48 (+ 15, 36), one per slot
+                                         // 15..17 = THE REEF (2026-12-25): what grows on the sea's bed (species 59..65), what swims (66..70), giant kelp (58)
+constexpr uint32_t kReefRoom[ScatterSet::kReefKinds] = { 14000u, 5000u, 7000u, 6000u, 4000u, 4000u, 3000u, 3000u, 200u, 600u, 200u, 200u, 100u, 16u };
+const float kReefShape[3][4] = { { 0.8f, 0.0f, 0.8f, 0.0f }, { 1.0f, 0.0f, 7.0f, 0.0f }, { 6.0f, 0.0f, 1.6f, 0.0f } };      // (height and reach at size 1; reef_place culls by its own spheres)
 constexpr int kGrassParams = 17 + grass_lod::kCells; // P_* rows through P_FAR, then the visible cell centres and rotations
 constexpr uint32_t kTuftRoom = 60000u, kTurfRoom = 150000u, kMeadowRoom = 120000u, kDebrisRoom = 16000u, kPlumeRoom = 30000u, kHeatherRoom = 90000u;      // room in each list of the species
 constexpr uint32_t kSeaRoom[5] = { 40000u, 12000u, 2000u, 256u, 512u };      // sea grass, kelp, fish shoals, gulls, kelp rafts
@@ -170,6 +173,8 @@ void VulkanEngine::init_plant_gpu() {
         const bool no_weed = std::getenv("VIBE_NO_SEAWEED") != nullptr, no_life = std::getenv("VIBE_NO_SEA_LIFE") != nullptr;
         for (int k = 0; k < 5; ++k)
             pg_->sea_room[k] = tufts_gpu && !((k == 0 || k == 1 || k == 4) ? no_weed : no_life) ? kSeaRoom[k] : 0u;
+        for (int k = 0; k < ScatterSet::kReefKinds; ++k)      // (THE REEF: the plants and corals by the first, the animals that swim by the second)
+            pg_->reef_room[k] = tufts_gpu && !(k < 8 ? no_weed : no_life) ? kReefRoom[k] : 0u;
     }
     if (total == 0 && !tufts_gpu) return;
     pg_->total = total;
@@ -190,6 +195,7 @@ void VulkanEngine::init_plant_gpu() {
             pg_->list_worst[size_t(sp) * kLevels + size_t(l)] =
                 scatter_.plant_count[sp] + (sp == 15 ? pg_->tuft_room : sp == 17 ? pg_->turf_room : sp == 18 ? pg_->meadow_room :
                                             sp == ScatterSet::kPlumeSpecies ? pg_->plume_room : sp == ScatterSet::kHeatherSpecies ? pg_->heather_room :
+                                            sp >= ScatterSet::kReef ? pg_->reef_room[sp - ScatterSet::kReef] :
                                             sp >= ScatterSet::kForestFloor ? pg_->debris_room :
                                             (sp >= 45 || sp < 15) ? pg_->flora_room : sp >= scarpet::kSpecies0 ? pg_->carpet_room : sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
         }
@@ -817,6 +823,21 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
               1.0f, 0.0f, 0.0f, 42.0f,
               1.0f, 1.0f, 0.0f, 0.25f, 0.10f, 0.20f, 0.85f, kFloraShape, 10,
               glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
+            // THE REEF (2026-12-25; tuft_place.comp reef_place - every candidate picks its species there). What grows on the
+            // bed; what swims (`density`: the share of candidates kept, 12 animals or groups on 1000 m2 before the rules);
+            // giant kelp in forests.
+            { ScatterSet::kReef + 1, float(pg_->reef_room[1]), 46.0f, 2.6f,
+              1.0f, 0.0f, 0.0f, 60.0f,
+              1.0f, 1.0f, 0.0f, 0.15f, 0.0f, 0.6f, 1.0f, kReefShape[0], 11,
+              glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
+            { ScatterSet::kReef + 8, float(pg_->reef_room[8]), 60.0f, 0.20f,
+              0.06f, 0.0f, 0.0f, 90.0f,
+              1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.8f, 1.0f, kReefShape[1], 12,
+              glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
+            { ScatterSet::kReef, float(pg_->reef_room[0]), 80.0f, 0.26f,
+              1.0f, 0.0f, 0.0f, 60.0f,
+              1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.8f, 1.0f, kReefShape[2], 13,
+              glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
         };
         const int kFarTurf = 9;
         const int kFlora = 14;
@@ -1107,7 +1128,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // all round a test camera in the water
             if (K.lawn == 6) { static const char* tf = std::getenv("VIBE_TEST_FISH"); if (tf) P[2].x = std::clamp(float(std::atof(tf)), 0.0f, 1.0f); }
             // VIBE_TEST_KELP=1: kelp on any bed of its depth (not only rock) - a kelp forest to look at
-            if (K.lawn == 5) { static const bool tk = std::getenv("VIBE_TEST_KELP") != nullptr; if (tk) P[2].z = 1.0f; }
+            if (K.lawn == 5 || K.lawn == 13) { static const bool tk = std::getenv("VIBE_TEST_KELP") != nullptr; if (tk) P[2].z = 1.0f; }
             if (K.lawn == 9) { static const bool ts = std::getenv("VIBE_TEST_STONE_CARPET") != nullptr; if (ts) P[2].z = 1.0f; }
             if (K.lawn == 9) { static const bool r1 = std::getenv("VIBE_STONE_CARPET_R1") != nullptr; if (r1) P[2].y = 1.0f; }      // VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) and without round 3's hard ground - the floating pebbles, to compare      // VIBE_TEST_STONE_CARPET=1: the stone carpet on any ground (not roads, water) - its placement without the ground's material rule
             P[3] = glm::vec4(K.size0, K.size1, K.grow, 1.0f);
@@ -1121,6 +1142,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             //  FIELD" - while the meadow is drawn; not with VIBE_GRASS_OLD_TURF)
             const bool fields = (K.lawn == 2 && !K.heath) || (K.lawn == 1 && pg_->meadow_room > 0 && !veglod::hook_old_turf());
             for (size_t i = 0; i < 4; ++i) P[9 + i] = fields && i < flower_fields_.size() ? flower_fields_[i] : glm::vec4(0.0f);
+            if (K.lawn == 12) for (int i = 0; i < 3; ++i) { P[6 + i] = pg_->puffs[i]; P[9 + i] = pg_->puffs[3 + i]; }      // (a diver's bubbles)
             if (K.lawn == 3) {
                 // (the debris: where litter lies - the service station and the castle car park, terrain.h)
                 // As rectangles (x0, z0, x1, z1) on the paving itself - the forecourt stops short
@@ -1335,7 +1357,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
 bool VulkanEngine::draw_plants_gpu(VkCommandBuffer cmd, int sp, int levels) {
     if (!pg_->drawn) return false;
     // VIBE_SKIP_SP=<bit mask>: leave species out (to see which plant is which).
-    { static const char* sk = std::getenv("VIBE_SKIP_SP"); if (sk && ((std::atoll(sk) >> sp) & 1)) return true; }
+    { static const char* sk = std::getenv("VIBE_SKIP_SP"); 
+    if (sk && sp < 64 && ((std::atoll(sk) >> sp) & 1)) return true; }
     const Mesh* lods[kLevels] = { &scatter_.plant_mesh[sp], &scatter_.plant_mesh_far[sp], &scatter_.plant_mesh_far2[sp] };
     if (!lods[1]->vertex_buffer) lods[1] = lods[0];
     if (!lods[2]->vertex_buffer) lods[2] = lods[1];
@@ -1411,6 +1434,14 @@ void VulkanEngine::draw_sea_life_depth(VkCommandBuffer cmd) {
         vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &ppc);
         draw_plants_gpu(cmd, sp);
     }
+    // (THE REEF too, but the jellyfish and the bubbles: glass, drawn through a screen of pixels - its gaps would be holes in the water)
+    if (pg_->sea_near)
+        for (int k = 0; k < ScatterSet::kReefKinds; ++k) {
+            if (k == 11 || k == 13 || pg_->reef_room[k] == 0) continue;
+            ppc.grass_params.x = plant_max_d(ScatterSet::kReef + k);
+            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &ppc);
+            draw_plants_gpu(cmd, ScatterSet::kReef + k);
+        }
 }
 
 }  // namespace vibe

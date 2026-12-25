@@ -59,7 +59,7 @@ struct Params {
     glm::vec4 obs[kObs];
     glm::vec4 body_a[kBodies], body_b[kBodies];
     glm::vec4 flow[kFlowN * kFlowN];
-    speedboat::WakeSource boats[speedboat::kCount];
+    speedboat::WakeSource boats[speedboat::kHulls];
     glm::vec4 wake_tiles[256];
 };
 static_assert(sizeof(Params)<=65536 && sizeof(Params)%16==0);
@@ -71,7 +71,7 @@ struct Buf { VkBuffer buf = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; void*
 
 struct Solver {
     speedboat::WakeArea wake;
-    speedboat::WakeSource boats[speedboat::kCount]{};
+    speedboat::WakeSource boats[speedboat::kHulls]{};
     int boat_count=0;
     Img s0, s1, f0, f1, in, r, splat;
     VkSampler samp = VK_NULL_HANDLE;
@@ -381,6 +381,7 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
             W.wake.begin(W.reset_all ? speedboat::WakeArea::kLast+1.f : steps*sw::kStep);
             const auto org=glm::vec2(corner)*kCell;
             if (speedboats_) for (int i=0;i<speedboat::kCount;++i) {
+                if (W.boat_count>=speedboat::kHulls) break;
                 auto& source=W.boats[W.boat_count];
                 static float held[speedboat::kCount][3]{};
                 static speedboat::WakeSource last[speedboat::kCount]{};
