@@ -232,7 +232,7 @@ def furnish(A, P, fb, soft, desk, door, width):
     skirt((3.5,0),(door-.96,.012))
     skirt((9.02,0),(9.008,1.68)); skirt((9.02,2.72),(9.008,2.90))
     skirt((0,5.99),(.012,6.50))
-    skirt((width,3.5),(width-.012,4.0)); skirt((width,7.84),(width-.012,10.50))
+    skirt((width,3.5),(width-.012,4.0)); skirt((width,7.84),(width-.012,7.94))
     # THE SOUTH SOFFIT: a dropped plaster band over the kitchen run and the entrance, its lip carrying a line of light
     # that washes the ceiling. It stops at the bathroom's block.
     box(A+'g_b_ceil',P(0,0,3.30),P(9.02,.50,3.58))

@@ -492,6 +492,17 @@ bash tools/dev/bld.sh --tests=tower
 
 ### Apartment 3304
 
+**The corner salon (25 December 2026).** The flat now has the tower's north-east corner as well: a room of about 12 by 11 m whose glass turns from north to east, over the open sea. The two rooms meet in an opening along the window (`SAL_OPEN`, 7.95 m north of the flat's south wall; 3.0 m high, lined in walnut). Everything is in `tools/tower/salon.py`:
+
+- `salon_shell()` makes walls, floor, ceiling, sill and colliders. They are in `tower.mesh` and `tower.col`, because the glass shows them from outside. `APT_BAYS` (`tower_inside.py`) names the bays with real glass, now 9 to 21.
+- `build_salon()` makes what stands in it: `salon.mesh` and `salon.col`, a stream of its own (`stream salon`, `detail corner` in `place.pkg`, zone `salon`, 70 m). 157,000 triangles; the limit is 260,000. `make_tower.py -- --salon-only` rebuilds only this file, in four seconds.
+- **The evidence wall** hangs on the south wall: cork in a steel frame, photographs, papers, the island's map, notes, pins and red thread. All its pictures and the framed art are one sheet, texture slot 88 (`kTexCase`, `tex/case.jpg`), made by `tools/tower/make_case_tex.py` from pictures of the game (`tools/tower/case_src`). `case_cells.json` says where each picture lies. A thread runs from pin to pin by name; a place on the map gets a pin through `_marks`.
+- Real names of people, firms or other games do not belong on the wall.
+- **Light.** By day the sky lamps at the glass, two weak spots on the evidence wall and the lines of light in the shelves; every other lamp is `night`.
+
+The same day, for both rooms: the oak floor is laid in herringbone (`herringbone()`, one origin, so the pattern runs through the opening); on floor 33 the facade's fins are 10 cm deep instead of 45 and the sunshade blades are left out, because from the room they stood before the view as black slabs; each bay has two panes instead of three; the ceiling and walls have more daylight of their own and the sky lamps less. **A room behind a window wall is not a dark room:** while the eye is in a zone that has a `sky cast` lamp, by day, the exposure's indoor darkening is off (`PostFxState::day_room`, set in `package_stream.cpp`, used in `post_fx.cpp`).
+
+
 The player's flat on floor 33 is built by `apartment_floor()` in `tools/tower/tower_inside.py`. Joinery, floor and rugs are in `floor33.py`, the furniture and decor in `apt_furniture.py`, the kitchen's small things, the laptop and the night stands in `suite.py`, and the bathroom in `bath33.py`. Positions are written as `P(ax, ay, z)`: metres east of the flat's west wall, north of its south wall and above the finished floor. The older dated notes further down describe the flat as it was before 21 December 2026.
 
 **Layout.** The zones are unchanged: kitchen in the south-west, living area in the west, dining in the middle, desk at the glass, bed at the east wall, bathroom in the south-east corner with the wardrobe on its north wall. No anchor moved. Keep these areas free of colliders and tall objects:

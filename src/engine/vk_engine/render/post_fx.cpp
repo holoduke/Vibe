@@ -584,6 +584,7 @@ void VulkanEngine::post_fx_prepare() {
             for (const Shelter& s : *list)
                 if (eye.x > s.lo.x && eye.x < s.hi.x && eye.z > s.lo.y && eye.z < s.hi.y && eye.y < s.top) raw = 1.0f;
         P.enclosed += (raw - P.enclosed) * (1.0f - std::exp(-dt * 2.0f));
+        P.day_room += (P.day_room_now - P.day_room) * (1.0f - std::exp(-dt * 2.0f));
     } else {
         P.enclosed = 0.0f;
     }
@@ -645,7 +646,7 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
         g.look = glm::vec4(rt_.tonemap_mode == 1 && rt_.agx_look ? 1.0f : 0.0f, n, kLookLAtDay / kDayAvg,
                            float(rt_.colorblind_mode));
     }
-    const float indoor = glm::smoothstep(0.30f, 0.70f, P.enclosed) * rt_.exposure_indoor;
+    const float indoor = glm::smoothstep(0.30f, 0.70f, P.enclosed) * rt_.exposure_indoor * (1.0f - P.day_room);      // (a room behind a window wall is not a dark room)
     g.expo = glm::vec4(rt_.auto_exposure_strength, std::exp2(rt_.exposure_comp_ev), indoor, kRefAtDay / kDayAvg);
     g.expo2 = glm::vec4(0.40f, 0.95f, rt_.exposure_speed_up, rt_.exposure_speed_down);
     {

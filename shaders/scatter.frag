@@ -43,7 +43,7 @@ layout(location = 1) out vec2 outMotion;
 layout(location = 2) out vec4 outGBuffer0;
 layout(location = 3) out vec4 outGBuffer1;
 
-const int kTextureCount = 88;      // (the whole set, cube.frag's: 45 = the rock scan for THE STONE CARPET)
+const int kTextureCount = 89;      // (the whole set, cube.frag's: 45 = the rock scan for THE STONE CARPET)
 layout(set = 0, binding = 3) uniform sampler2D u_albedo[kTextureCount];
 layout(set = 0, binding = 4) uniform sampler2D u_normal[kTextureCount];
 

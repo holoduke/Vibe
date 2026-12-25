@@ -15,7 +15,7 @@
 APT_F = 33                                   # the floor
 Z0 = APT_F * FLOOR                           # 132.0: its slab's level, as the lobby's 0.0
 FLZ = Z0 + FL                                # its finished floor
-APT_BAYS = set(range(17, 22))                # the north face's bays 1..5 (posts 1..6): real glass
+APT_BAYS = set(range(9, 22))                 # real glass: the north face's bays 1..5 (posts 1..6) and round the corner to the east (the salon: salon.py)
 LIFT_Y = [-17.5, -13.9, -10.3, 10.3, 13.9, 17.5]     # the six fronts' south edges (each 2.2 m wide)
 LIFT_ON = (2, 3)                             # the two working lifts (either side of the desk); 3 is the story's
 CAR_D = 2.6                                  # the slab the fronts stand in / a car's depth
@@ -60,8 +60,8 @@ def apt_bay(a0, b0, b1, a1, last):
     t = (b0 - a0); t.z = 0.0; t.normalize()
     nin = Vector((t.y, -t.x, 0.0))
     if nin.dot(Vector((TX, TY, 0.0)) - Vector((a0.x, a0.y, 0.0))) < 0.0: nin = -nin
-    cuts = [z0, zf + 2.075, zf + 3.075, zt]
-    for k in range(3):                                      # the panes
+    cuts = [z0, zf + 3.075, zt]                              # (two panes since 2026-12-25: nothing across the view at the eye's height)
+    for k in range(2):                                      # the panes
         quad2('g_t_glass', L(a0, a1, cuts[k]), L(b0, b1, cuts[k]), L(b0, b1, cuts[k + 1]), L(a0, a1, cuts[k + 1]))
     G_ = 'g_t_frame'
     def piece(u0, u1, za, zb, d0, d1):
@@ -77,7 +77,7 @@ def apt_bay(a0, b0, b1, a1, last):
     piece(-0.035, 0.035, zlo, ztop, 0.005, 0.085)           # the mullion at post a
     if last: piece(W - 0.035, W + 0.035, zlo, ztop, 0.005, 0.085)
     piece(0.0, W, zlo, z0 + 0.06, 0.005, 0.065)             # the bottom rail
-    for zc in (zf + 2.075, zf + 3.075):                     # the transoms
+    for zc in (zf + 3.075,):                     # the transoms
         piece(0.0, W, zc - 0.035, zc + 0.035, 0.005, 0.065)
     piece(0.0, W, APT_TOP - 0.07, ztop, 0.005, 0.07)        # the head
     # the top light's opening sash: its frame 4 cm, 2 cm proud of the frame's plane, a lever at its foot's middle
@@ -192,6 +192,7 @@ def room_door(st, design, flags, x, y, z, yaw, w, h, travel, paint='door_in'):
 
 exec(open(os.path.join(HERE, 'suite.py'), encoding='utf-8').read())
 exec(open(os.path.join(HERE, 'floor33.py'), encoding='utf-8').read())
+exec(open(os.path.join(HERE, 'salon.py'), encoding='utf-8').read())      # (the corner room beside the flat, 2026-12-25)
 exec(open(os.path.join(HERE, 'bath33.py'), encoding='utf-8').read())      # (the flat's bathroom: a real room behind a door that opens)
 exec(open(os.path.join(HERE, 'apt_furniture.py'), encoding='utf-8').read())      # (the flat's furniture and decor: modelled pieces, each in its own frame)
 
@@ -452,14 +453,15 @@ def apartment_floor():
     quad2('g_a_floor', (x0, ay0, FLZ), (x1, ay0, FLZ), (x1, f1, FLZ), (x0, f0, FLZ))
     quad2('g_a_ceil', (x0, fy(x0, APT_TOP), APT_TOP), (x1, fy(x1, APT_TOP), APT_TOP), (x1, ay0, APT_TOP), (x0, ay0, APT_TOP))            # the ceiling (its own plaster: a touch cooler than the walls)
     quad2('g_a_wall', (x0, f0 + 0.15, FLZ), (x0, ay0, FLZ), (x0, ay0, APT_TOP), (x0, fy(x0, APT_TOP) + 0.15, APT_TOP))                   # west wall
-    quad2('g_a_wall', (x1, ay0, FLZ), (x1, f1 + 0.15, FLZ), (x1, fy(x1, APT_TOP) + 0.15, APT_TOP), (x1, ay0, APT_TOP))                   # east wall
+    quad2('g_a_wall', (x1, ay0, FLZ), (x1, ay0 + SAL_OPEN, FLZ), (x1, ay0 + SAL_OPEN, APT_TOP), (x1, ay0, APT_TOP))                     # east wall, up to the opening to the salon
+    salon_shell()
     dx0, dx1 = TX - 2.8, TX - 1.2                                                                    # the door's opening
     for (a, b, za) in ((x0, dx0, FLZ), (dx1, x1, FLZ), (dx0, dx1, FLZ + 2.1)):
         # (4 mm proud of the hall wall's back face, which lies in the same plane up to the hall's ceiling at 2.78 m: the two
         #  walls' paints fought there and left a tone step along the south wall half a metre under the soffit)
         quad2('g_a_wall', (a, ay0 + 0.004, za), (b, ay0 + 0.004, za), (b, ay0 + 0.004, APT_TOP), (a, ay0 + 0.004, APT_TOP))
     # (the inner walls are the hall's boxes south of it; west and east the neighbours': colliders only)
-    collide((x0 - T, ay0 - T, FLZ), (x0, f0 + 0.3, APT_TOP)); collide((x1, ay0 - T, FLZ), (x1 + T, f1 + 0.3, APT_TOP))
+    collide((x0 - T, ay0 - T, FLZ), (x0, f0 + 0.3, APT_TOP))
     collide((x0 - T, ay0 - T, APT_TOP), (x1 + T, f1 + 0.3, APT_TOP + 0.2))
     # the sill along the glass: a lining from the floor to the spandrel's top, a ledge of oak on it; the strip over the ceiling
     zs = Z0 + 0.97
@@ -485,7 +487,8 @@ def apartment_floor():
             if col: collide(P(*a),P(*b))
         else:
             box(A + g, P(*a), P(*b), col)
-    parquet(A,P,x1-x0,f0-ay0,f1-ay0)
+    herringbone(A, P, [(0.0, 0.0), (9.0, 0.0), (9.0, fy(x0 + 9.0, FLZ) - ay0 - 0.28), (0.0, f0 - ay0 - 0.28)], random.Random(3304))      # (2026-12-25: the oak blocks of the salon run through the flat; they were wide planks)
+    herringbone(A, P, [(9.0, 2.9), (x1 - x0, 2.9), (x1 - x0, f1 - ay0 - 0.28), (9.0, fy(x0 + 9.0, FLZ) - ay0 - 0.28)], random.Random(3305))
     # the kitchen corner: an L of cabinets along the south and west walls, a stone top, a hob, a sink, wall cabinets,
     # a tall fridge, a breakfast bar with two stools
     # (the south run with its sink - "aptfix" 2026-12-14, the owner: "no sink hole and the tap is wrongly oriented": the sink
@@ -608,7 +611,7 @@ def apartment_floor():
     #  1.1. The light is full along the glass and has faded out by the entrance: the floor near the window is the brightest
     #  thing in the room, the back of the flat is lit by what bounces. The wide cones lit the whole floor alike - no
     #  gradient to say where the light comes from - and held the room's level so high that the exposure dimmed the sky.)
-    SKY_DOWN, SKY_UP, SKY_CAST = 0.55, 0.45, 1.40
+    SKY_DOWN, SKY_UP, SKY_CAST = 0.34, 0.22, 0.95
     SKY_BAYS = ((-57.39, -20.61), (-54.92, -21.42), (-52.45, -22.23), (-49.98, -23.04), (-47.51, -23.85))      # (game axes: 40 cm inside the middle of each bay)
     for k, (gx, gz) in enumerate(SKY_BAYS):
         LAMPS_IN.append((gx, -gz, 135.2, SKY_DOWN, 'spot 0.10 -0.97 0.22 12 60' if k < 3 else 'spot -0.05 -0.97 0.22 12 50', 'sky'))

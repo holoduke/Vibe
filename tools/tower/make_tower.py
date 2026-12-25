@@ -139,10 +139,11 @@ def shaft():
             p0, n0 = A[i]; p1, n1 = B[i]
             t0 = Vector((-n0.y, n0.x, 0.0)); t1 = Vector((-n1.y, n1.x, 0.0))
             def post(p, n, t, d, w): return p + n * d + t * w
-            for (da, wa, db, wb) in ((0.0, -0.07, 0.36, -0.07), (0.36, -0.07, 0.45, -0.02), (0.45, -0.02, 0.45, 0.02), (0.45, 0.02, 0.36, 0.07), (0.36, 0.07, 0.0, 0.07)):
+            own = f == APT_F and (i in APT_BAYS or i - 1 in APT_BAYS)      # (floor 33's real windows: slim fins and no blades - seen from the room the deep ones stood before the view as black slabs; 2026-12-25)
+            for (da, wa, db, wb) in (((0.0, -0.035, 0.10, -0.035), (0.10, -0.035, 0.10, 0.035), (0.10, 0.035, 0.0, 0.035)) if own else ((0.0, -0.07, 0.36, -0.07), (0.36, -0.07, 0.45, -0.02), (0.45, -0.02, 0.45, 0.02), (0.45, 0.02, 0.36, 0.07), (0.36, 0.07, 0.0, 0.07))):
                 quad('g_t_frame', post(p0, n0, t0, db, wb), post(p0, n0, t0, da, wa), post(p1, n1, t1, da, wa), post(p1, n1, t1, db, wb))
             # two sunshade blades across the bay, at a third and two thirds of the glass
-            for zk in (z0 + 2.05, z0 + 3.05):
+            for zk in () if own else (z0 + 2.05, z0 + 3.05):
                 La, Lb = ring(zk), ring(zk + 0.05)
                 a0, an = La[i]; b0, bn = La[j]
                 a1 = Lb[i][0]; b1 = Lb[j][0]
@@ -388,6 +389,9 @@ def export_mesh(name):
 
 # Lobby details stream from the podium. Build them in an empty scene before
 # the shaft so --lobby-only never rewrites the tower, apartments or doors.
+if '--lobby-only' not in sys.argv: build_salon()      # (floor 33's corner room: salon.py, a file of its own as well)
+if '--salon-only' in sys.argv:
+    sys.exit(0)
 exec(open(os.path.join(HERE, 'lobby.py'), encoding='utf-8').read())
 build_lobby()
 if '--lobby-only' in sys.argv:

@@ -11,11 +11,15 @@ stream far  tower_far.mesh read 20000 free 23333
 stream main tower.mesh read 1200 free 1500 joins
 box podium -61 -22  -28 23 top 11.2
 stream lobby lobby.mesh read 155 free 210 from podium below 90 after main
+box corner33 -46 -27 -26 -13
+stream salon salon.mesh read 190 free 240 from corner33 after main
 level near in 1020 out 1100 draw main:*
 level far draw far:*
 detail reception in 70 out 88 from podium with near draw lobby:*
+detail corner in 95 out 115 from corner33 with near draw salon:*
 col tower.col
 col lobby.col
+col salon.col
 # Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
 # its doors (vk_engine/places/doors.cpp) - tools/tower/make_tower.py.
 doors tower.doors
@@ -99,6 +103,30 @@ material g_neon_r        -1 1.0 0.12 0.08 glow 3.2 0.22 0.12 day
 # `night room`), its furniture is the set `apt` (within 90 m).
 material g_l_panel       -2 0.55 0.56 0.58
 material g_l_mirror      -4 0.70 0.71 0.73
+# THE CORNER SALON (2026-12-25, tools/tower/salon.py: salon.mesh, set `salon`): walnut, travertine, bronze, saddle leather; the
+# evidence wall's pictures and the art are one sheet, slot 88 (tex/case.jpg, tools/tower/make_case_tex.py)
+material g_s_case         88 0.90 0.89 0.86 tile 1.0 own 0.03 0.03 0.03 nolod
+material g_s_walnut       69 0.95 0.86 0.78 tile 1.6
+material g_s_back         69 0.55 0.48 0.42 tile 1.6 own 0.02 0.013 0.007
+material g_s_trav         67 1.02 0.92 0.78 tile 1.8
+material g_s_bronze       -2 0.34 0.24 0.15
+material g_s_cognac       50 0.62 0.27 0.105 tile 0.8
+material g_s_rust         29 0.66 0.235 0.09 tile 0.3
+material g_s_navy         -1 0.045 0.075 0.13
+material g_s_oxblood      -1 0.20 0.035 0.03
+material g_s_box          50 0.10 0.085 0.075 tile 0.6
+material g_s_kraft        -1 0.50 0.36 0.21
+material g_s_tape         -1 0.80 0.74 0.56
+material g_s_pin          -1 0.72 0.035 0.03
+material g_s_thread       -1 0.62 0.02 0.02 nolod
+material g_s_lemon        -1 0.86 0.62 0.06
+material g_s_clay         -1 0.52 0.33 0.22
+material g_s_bark         -1 0.17 0.13 0.10
+material g_s_olive        -1 0.17 0.215 0.115
+material g_s_olive2       -1 0.285 0.33 0.22
+material g_s_dial         -1 1.0 0.62 0.22 glow 1.1 0.55 0.14 day
+material g_s_valve        -1 1.0 0.50 0.16 glow 1.6 0.62 0.14 day
+material g_s_ring         -1 1.0 0.88 0.68 glow 3.0 2.3 1.4 day
 # (the cars' ceiling panel: a diffuser lit to read as a panel, a third of g_light's glow - at full glow it bloomed over the actor's head)
 material g_l_ceil        -1 1.0 0.97 0.92 glow 0.85 0.82 0.74 day
 material g_h_carpet      29 0.10 0.12 0.20 tile 1.2 own 0.004 0.005 0.008
@@ -109,7 +137,7 @@ material g_walnut        69 1.25 1.15 1.05 tile 2.2
 material g_glaze         -1 0.055 0.20 0.20
 material g_tile          -1 0.081 0.26 0.24
 material g_a_floor        26 0.60 0.68 1.05 tile 1.6 night room 0.14 0.10 0.055
-material g_a_wall        48 0.88 0.84 0.77 tile 2.0 own 0.055 0.060 0.068 night room 0.205 0.138 0.056
+material g_a_wall        48 0.88 0.84 0.77 tile 2.0 own 0.085 0.090 0.098 night room 0.175 0.108 0.026
 material g_a_wood         26 0.52 0.54 0.70 tile 1.2
 material g_a_dark        -1 0.035 0.040 0.050
 material g_a_linen        29 1.60 1.57 1.50 tile 0.30
@@ -140,11 +168,11 @@ material g_a_oven        -1 0.012 0.012 0.014
 #  shell's self-light is low (g_a_floor, g_a_wall above); a ceiling of its own; wide oak planks in three close tones;
 #  veneer, stone, boucle, leather and steel for the joinery and furniture; the bathroom's porcelain, grout, green tile,
 #  plaster and white ceramic. All on existing texture slots and material ids.)
-material g_a_ceil        48 0.93 0.92 0.90 tile 2.0 own 0.070 0.078 0.090 night room 0.190 0.120 0.034
+material g_a_ceil        48 0.93 0.92 0.90 tile 2.0 own 0.120 0.128 0.140 night room 0.140 0.070 0.0
 material g_a_plank        26 0.60 0.68 1.05 tile 1.6
 material g_a_plank2       26 0.65 0.73 1.12 tile 1.6
 material g_a_plank3       26 0.55 0.63 0.98 tile 1.6
-material g_a_veneer      52 0.36 0.26 0.18 tile 1.0
+material g_a_veneer      69 0.80 0.72 0.65 tile 1.6
 material g_a_boucle       29 1.30 1.24 1.12 tile 0.30
 material g_a_leather     50 0.36 0.19 0.09 tile 0.8
 material g_a_stone       27 0.20 0.20 0.21 tile 1.6
