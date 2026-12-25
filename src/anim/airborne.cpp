@@ -86,6 +86,9 @@ AirborneOutput update_airborne(const MotionDatabase& db, AirborneState& st, cons
                 target = glm::mix(float(j.apex), last, u);
                 st.phase = reach > 0.0f ? AirPhase::Reach : (depth > 0.15f ? AirPhase::Fall : AirPhase::Apex);
             }
+            // (2026-12-25: the first pose of a flight IS where its speed puts it. Begun at the top and hurried along from there it
+            //  moved a foot 14 cm in the frame after the change, a speed the blend into it knew nothing of)
+            if (o.started) st.frame = target;
             const float max_step = p.max_scrub_rate * db.sample_rate() * dt;
             if (boosted && !o.started) { st.frame = target; o.started = true; }      // (a jump in the pose: inertialise)
             st.frame += std::clamp(target - st.frame, -max_step, max_step);

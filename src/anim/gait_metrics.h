@@ -109,9 +109,10 @@ struct Rate {
 struct PosePop {
     std::vector<glm::vec3> p0, v0;
     bool have_p = false, have_v = false;
-    float worst = 0.0f;
-    int worst_joint = -1;
+    float worst = 0.0f, last = 0.0f;      // (last: this frame's largest, and whose)
+    int worst_joint = -1, last_joint = -1;
     void add(std::span<const glm::vec3> joints, float dt) {
+        last = 0.0f; last_joint = -1;
         if (!dt_ok(dt) || joints.size() != p0.size()) {     // (a hitch or the first frame: start again from here)
             p0.assign(joints.begin(), joints.end()); have_p = true; have_v = false; return;
         }
@@ -120,6 +121,7 @@ struct PosePop {
         if (have_v)
             for (size_t i = 0; i < joints.size(); ++i) {
                 const float pop = glm::length(v[i] - v0[i]) / 60.0f * 100.0f;
+                if (pop > last) { last = pop; last_joint = int(i); }
                 if (pop > worst) { worst = pop; worst_joint = int(i); }
             }
         v0 = std::move(v); have_v = true;

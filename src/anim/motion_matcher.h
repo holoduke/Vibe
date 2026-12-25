@@ -47,6 +47,14 @@ struct MatcherParams {
     // A best match whose path cost is above this did not really fit: the request is outside
     // what was captured. The search is then repeated by path alone (directional fallback).
     float fallback_traj_cost = 9.0f;
+    // (2026-12-25) THAT SEARCH KEEPS A HAND ON THE POSE. By the path alone (0, as it was) every search through a running turn
+    // about jumped to whatever leg came with the nearest path - five jumps in a third of a second, each a leg thrown across.
+    // Nothing fits there, so a little of the path is given for a step that goes on.
+    float fallback_pose_weight = 0.5f;
+    // A SPRINT IS A SPRINT (2026-12-25): at fast_speed and over, a request held steady for steady_time keeps the take it is
+    // in unless another costs less than this share of it. Sprinting straight on, three six-second takes gave way to each other
+    // every quarter second for a cost of 2.2 against 3.0 - the same stride from another performance, a blend of the whole body.
+    float sprint_keep_ratio = 0.55f;
 };
 
 struct MatcherInput {

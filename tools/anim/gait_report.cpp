@@ -88,6 +88,8 @@ int main(int argc, char** argv) {
         else if (arg=="--raw-action") options.raw_action=true;
         else if (arg=="--details") details=true;
         else if (arg=="--raw-contact") options.walk_contact=false;
+        else if (arg=="--npc") options.player_tuning=options.player_layers=false;      // (what the NPC world's people run on)
+        else if (arg=="--player") options.player_layers=true;      // (with the game's own player's weight layers)
         else if (arg.starts_with("--only=")) only=arg.substr(7);
         else if (arg.starts_with("--pivot=")) options.tune.emplace_back("turn_pivot_time",std::atof(argv[i]+8));
         else if (arg.starts_with("--blend=")) options.inertial_halflife=std::atof(argv[i]+8);
@@ -98,7 +100,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("scenario,slide_cm_s,switches_s,flips_s,pop_cm,turn_peak_deg,turn_p99_deg,flights,air_s,off_ground_s,max_drop_m,pop_joint,turn_joint,top_clip%s\n",
-        details ? ",slide_pairs,planted_pct,slide_peak_cm_s,turn_peak_s,hip_rms_cm,step_width_cm,cross_pct,landings,longest_off_ground_s,peak_s,peak_side,peak_clip,peak_clip_s,ground_delta_m,contact_conflicts,contact_claims,heel_pairs,heel_cm_s,toe_pairs,toe_cm_s,cpu_ms" : "");
+        details ? ",slide_pairs,planted_pct,slide_peak_cm_s,turn_peak_s,hip_rms_cm,step_width_cm,cross_pct,landings,longest_off_ground_s,peak_s,peak_side,peak_clip,peak_clip_s,ground_delta_m,contact_conflicts,contact_claims,heel_pairs,heel_cm_s,toe_pairs,toe_cm_s,cpu_ms,pop_s,pop_frames" : "");
     bool found=false;
     std::vector<gait::Scenario> preview;
     if (only.starts_with("kimodo_")) {
@@ -139,9 +141,9 @@ int main(int argc, char** argv) {
             std::printf(",%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f", m.slide_pairs, m.planted,
                         m.slide_worst, m.turn_pop_time, m.hip_rms, m.step_width, m.cross_pct, m.landings, m.off_ground_longest);
         if (details)
-            std::printf(",%.4f,%d,%d,%.4f,%.4f,%d,%d,%d,%.3f,%d,%.3f,%.3f",
+            std::printf(",%.4f,%d,%d,%.4f,%.4f,%d,%d,%d,%.3f,%d,%.3f,%.3f,%.3f,%d",
                         m.peak_time,m.peak_side,m.peak_clip,m.peak_clip_time,m.peak_ground_delta,
-                        m.conflicts,m.claims,m.heel_pairs,m.heel_speed,m.toe_pairs,m.toe_speed,ms);
+                        m.conflicts,m.claims,m.heel_pairs,m.heel_speed,m.toe_pairs,m.toe_speed,ms,m.pop_time,m.pop_frames);
         std::putchar('\n');
     }
     if (!found) { std::cerr << "No matching scenario. --frames requires an exact --only name.\n"; return 1; }

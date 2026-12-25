@@ -366,6 +366,17 @@ struct AnimTuning {
     // the walk - 0.03 halves the pops further but gives 4). 0: the old dead stop.
     float leg_soft = 0.02f;
     float recover_step_min = 0.20f;      // metres: a held foot let go further than this from its place steps there (lifted), not slides
+    // THE FREE FOOT IS CARRIED (2026-12-25): what a held foot, a stride, a warp and the ground ask of a leg can jump from one
+    // frame to the next - a hold let go, a clip changed. A foot off the ground answers with no more than this acceleration
+    // (m/s^2, at a walk and at a sprint; a captured swing stays under it), and what it could not follow is an offset with its
+    // own speed that dies away over carry_halflife (as the inertializer does for the joints). 0: off.
+    float carry_accel_walk = 130.0f, carry_accel_run = 220.0f, carry_halflife = 0.06f;
+    float free_leg = 1.2f;               // share of a leg's length a foot that is not held may be from its hip, unless the pose has it further: past it the foot comes UP (toe-off), the knee keeps a bend
+    float heel_ground = 0.9f;            // share of the higher ground behind the body a heel swung up there is not lifted by (downhill it went into the sprinter's hip)
+    float leg_soft_run = 0.03f;          // leg_soft more at a run
+    float step_plant = 0.84f;            // share of a step at which the foot is down: held in the world from there (1: as before, dragged along with the body for the rest of it)
+    float slow_clip_stride = 1.35f;      // the stride a take that hardly travels (a pivot, a stop's last step) is stretched to at most (max_stride from 2 m/s on)
+    float warp_halflife = 0.08f, warp_max_rate = 9.0f;      // the legs' turn to the travel: a spring, and no faster than this (rad/s)
     float step_half_min = 0.0f;          // (gait6) metres: at a run each foot at least this far out from the hips' line of travel, its own side (0: off)
     float recover_step_time = 0.16f;     // seconds such a step takes (at least; and no faster than recover_step_speed)
     float recover_step_speed = 3.0f;     // m/s a recovery step covers its way at most on average (a 0.5 m step in 0.16 s bent the knee at 44 rad/s)
@@ -1028,7 +1039,7 @@ private:
     bool   started_ = false, have_good_ = false;
     float  prev_yaw_ = 0.0f, yaw_rate_ = 0.0f;
     glm::vec3 prev_vel_{0.0f}, accel_{0.0f};
-    float  rate_ = 1.0f, stride_ = 1.0f, warp_ = 0.0f;
+    float  rate_ = 1.0f, stride_ = 1.0f, warp_ = 0.0f, warp_v_ = 0.0f, warp_want_ = 0.0f;
     float  hips_warp_ = 0.0f, foot_warp_ = 0.0f;   // the orientation warp split: the hips' share (<= max_hips_warp) and the feet's rest
     float  pelvis_ik_target_ = 0.0f;    // the hips' ground offset last asked for by a standing foot
     float  pelvis_drop_ = 0.0f;         // metres the hips were lowered for a crouch or a landing this frame (feet() keeps the feet on the ground)
@@ -1089,7 +1100,10 @@ private:
     bool lost_support_=false;
     struct Lock { bool on = false, broken = false; glm::vec3 world{0.0f}, off{0.0f}, off_v{0.0f}; float ground = 0.0f, ground_v = 0.0f;
         glm::vec3 previous_target{}, previous_delta{};
+        glm::vec3 carry{}, carry_v{};      // (AnimTuning::carry_accel_*)
+        float free_w = 1.f, free_v = 0.f;  // (0 held .. 1 free: how the leg's reach is judged)
         float interrupted=0.f;
+        bool  carried=false;               // (previous_target is last frame's)
         bool from_rest=false;
         float surface_y=0.f, last_lift=0.f, landing_lift=0.f;
         bool surface_valid=false;

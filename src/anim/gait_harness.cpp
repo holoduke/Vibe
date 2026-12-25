@@ -244,6 +244,27 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "pivot_step_min") tu.pivot_step_min = v;
     else if (k == "foot_lock_break_fast") tu.foot_lock_break_fast = v;
     else if (k == "pivot_warp_rate") tu.pivot_warp_rate = v;
+    else if (k == "keep_ratio") tu.matcher.keep_ratio = v;
+    else if (k == "search_interval") tu.matcher.search_interval = v;
+    else if (k == "min_switch_interval") tu.matcher.min_switch_interval = v;
+    else if (k == "fallback_traj_cost") tu.matcher.fallback_traj_cost = v;
+    else if (k == "fallback_pose_weight") tu.matcher.fallback_pose_weight = v;
+    else if (k == "sprint_keep_ratio") tu.matcher.sprint_keep_ratio = v;
+    else if (k == "run_keep_ratio") tu.matcher.run_keep_ratio = v;
+    else if (k == "inertial_halflife") tu.inertial_halflife = v;
+    else if (k == "carry_accel_walk") tu.carry_accel_walk = v;
+    else if (k == "carry_accel_run") tu.carry_accel_run = v;
+    else if (k == "carry_halflife") tu.carry_halflife = v;
+    else if (k == "free_leg") tu.free_leg = v;
+    else if (k == "heel_ground") tu.heel_ground = v;
+    else if (k == "leg_soft_run") tu.leg_soft_run = v;
+    else if (k == "step_plant") tu.step_plant = v;
+    else if (k == "slow_clip_stride") tu.slow_clip_stride = v;
+    else if (k == "warp_halflife") tu.warp_halflife = v;
+    else if (k == "warp_max_rate") tu.warp_max_rate = v;
+    else if (k == "max_stride") tu.max_stride = v;
+    else if (k == "recover_step_time") tu.recover_step_time = v;
+    else if (k == "recover_step_speed") tu.recover_step_speed = v;
     else std::fprintf(stderr, "gait: unknown tuning %s\n", k.c_str());
 }
 
@@ -574,8 +595,8 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                 const MotionRange& r = set.db.range_of(uint32_t(g.match.frame));
                 std::printf("  best %d left %d tail %u cost %.2f cur %.2f%s", g.match.frame, int(r.first + r.count) - g.match.frame, r.tail, double(g.match.cost), double(g.current_cost), g.fallback ? " FB" : "");
             }
-            std::printf("  t %.3f pop %5.1f %-12s turn %5.1f | %s %.2f%s%s%s%s | lock %d%d contact %d%d lag %.3f %.3f ext %.3f %.3f knee %.1f slide %.0f %.0f | rate %.2f stride %.2f warp %.2f | v %.2f anim %.2f e %.3f\n",
-                        double(t), double(meter.last_pop()), pj >= 0 ? sk.names[size_t(pj)].c_str() : "-", double(meter.last_turn()), g.clip >= 0 ? rt.clip(g.clip).name.c_str() : "-",
+            std::printf("  t %.3f cm %5.1f %-12s pop %5.1f %-12s turn %5.1f | %s %.2f%s%s%s%s | lock %d%d contact %d%d lag %.3f %.3f ext %.3f %.3f knee %.1f slide %.0f %.0f | rate %.2f stride %.2f warp %.2f | v %.2f anim %.2f e %.3f\n",
+                        double(t), double(meter.last_pop_cm()), meter.last_pop_cm_joint(), double(meter.last_pop()), pj >= 0 ? sk.names[size_t(pj)].c_str() : "-", double(meter.last_turn()), g.clip >= 0 ? rt.clip(g.clip).name.c_str() : "-",
                         double(g.clip_time), g.mirrored ? " M" : "", sw ? " SWITCH" : "", g.stop_match ? " STOPMATCH" : "", g.pivot ? " PIVOT" : "", int(g.locked[0]), int(g.locked[1]), int(g.contact[0]), int(g.contact[1]),
                         double(g.lock_lag[0]), double(g.lock_lag[1]), double(ext[0]), double(ext[1]), double(meter.last_knee()), double(meter.last_slide(0)), double(meter.last_slide(1)),
                         double(g.rate), double(g.stride), double(g.warp), double(g.speed),
