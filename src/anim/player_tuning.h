@@ -40,6 +40,10 @@ inline void apply_player_tuning(AnimTuning& t, const MotionDatabase& db) {
     // The alternate capture set already holds long runs through its pivot.
     const bool captured = lafan_set(db);
     t.matcher.run_keep_ratio = captured ? 1.f : .78f;
+    // Where no take fits the path, the captured set has a run for nearly every way to go: the nearest path is right, and a hand
+    // kept on the pose held on to takes going the wrong way (its strafe slid 8 cm/s, a stop looked up at the sky). The shipped
+    // set has none, and there it threw a leg across at every search.
+    t.matcher.fallback_pose_weight = captured ? 0.f : .5f;
     t.support_shift = captured ? 0.f : .20f;
     t.moving_aim = 1.f;
     t.aim_performer = 3;  // v6 local capture, with legacy and procedural fallbacks

@@ -259,6 +259,9 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "carry_accel_run") tu.carry_accel_run = v;
     else if (k == "carry_halflife") tu.carry_halflife = v;
     else if (k == "carry_max") tu.carry_max = v;
+    else if (k == "carry_plant") tu.carry_plant = v;
+    else if (k == "step_clear") tu.step_clear = v;
+    else if (k == "step_height") tu.step_height = v;
     else if (k == "sink_reach") tu.sink_reach = v;
     else if (k == "sink_max") tu.sink_max = v;
     else if (k == "free_leg") tu.free_leg = v;

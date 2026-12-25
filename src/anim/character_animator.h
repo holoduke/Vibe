@@ -368,17 +368,22 @@ struct AnimTuning {
     // largest change of a joint's turn between frames): walk 18.8 -> 11.6, run 18 -> 10.1, a start and stop 22 -> 10.9, the
     // slope 16.6 -> 10.3 degrees; the feet slide no more; the carrying knee 2 degrees more bent on average (16.3 -> 18.4 at
     // the walk - 0.03 halves the pops further but gives 4). 0: the old dead stop.
-    float leg_soft = 0.02f;
-    float recover_step_min = 0.20f;      // metres: a held foot let go further than this from its place steps there (lifted), not slides
+    float leg_soft = 0.018f;
+    float recover_step_min = 0.15f;      // (0.20 until 2026-12-25: at a run a hold lets go at 17 cm, and that foot was dragged for three frames before it stepped) metres: a held foot let go further than this from its place steps there (lifted), not slides
     // THE FREE FOOT IS CARRIED (2026-12-25): what a held foot, a stride, a warp and the ground ask of a leg can jump from one
     // frame to the next - a hold let go, a clip changed. A foot off the ground answers with no more than this acceleration
     // (m/s^2, at a walk and at a sprint; a captured swing stays under it), and what it could not follow is an offset with its
     // own speed that dies away over carry_halflife (as the inertializer does for the joints). 0: off.
-    float carry_accel_walk = 130.0f, carry_accel_run = 220.0f, carry_halflife = 0.06f, carry_max = 0.20f;      // (carry_max: metres it may be behind)
+    float carry_accel_walk = 130.0f, carry_accel_run = 220.0f, carry_halflife = 0.06f, carry_max = 0.20f, carry_plant = 0.10f;      // (carry_max: metres it may be behind)
+    // (carry_plant: a carried foot that lands stands where it is drawn, up to this far (m) beyond what it carries: through a turn
+    //  about the pose's own foot has moved on as well, and the plant slid after it)
+    // A STEPPING FOOT IS AS HIGH AS ITS WAY ASKS FOR: metres of lift per metre from where it stood or to where it lands (the
+    // nearer of the two), at most step_height. The leg's reach may pull it off its place before the step's own lift has come.
+    float step_clear = 1.35f;
     float free_leg = 1.2f;               // share of a leg's length a foot that is not held may be from its hip, unless the pose has it further: past it the foot comes UP (toe-off), the knee keeps a bend
     float heel_ground = 0.9f;            // share of the higher ground behind the body a heel swung up there is not lifted by (downhill it went into the sprinter's hip)
-    float sink_reach = 0.965f, sink_max = 0.08f;      // a held foot further off than this share of its leg brings the hips down to it (at most sink_max metres), up to a slow run
-    float leg_soft_run = 0.03f;          // leg_soft more at a run
+    float sink_reach = 0.965f, sink_max = 0.06f;      // a held foot further off than this share of its leg brings the hips down to it (at most sink_max metres), up to a slow run
+    float leg_soft_run = 0.02f;          // leg_soft more at a run
     float step_plant = 0.84f;            // share of a step at which the foot is down: held in the world from there (1: as before, dragged along with the body for the rest of it)
     float slow_clip_stride = 1.35f;      // the stride a take that hardly travels (a pivot, a stop's last step) is stretched to at most (max_stride from 2 m/s on)
     float warp_halflife = 0.08f, warp_max_rate = 5.5f;      // the legs' turn to the travel: a spring, and no faster than this (rad/s)
@@ -399,7 +404,7 @@ struct AnimTuning {
     float turn_rate = 4.5f;              // radians a second the hips turn in place
     float step_trigger = 0.10f;          // metres a held foot may be off its place, standing, before it steps
     float step_time = 0.26f;             // seconds a step takes
-    float step_height = 0.07f;           // metres a stepping foot is lifted at most
+    float step_height = 0.08f;           // metres a stepping foot is lifted at most
     // FIRST-PERSON WEAPON MOTION (2026-12-01): what the player's own weapon (and the hands on it) does
     // with the body - lag behind a turn of the view and behind a change of speed, a bob in step with
     // the hips of the gait (so with the footfalls), the sprint pose, the jump and the landing. 0 = none.

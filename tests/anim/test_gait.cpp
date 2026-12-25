@@ -227,7 +227,7 @@ TEST_CASE("gait: soft legs - a held foot does not snap the knee when it lets go"
         hard.tune.push_back({ "leg_soft", 0.0f });
         const gait::Metrics h = gait::run(*set, *gait::find_scenario(name), nullptr, hard), s = gait::run(*set, *gait::find_scenario(name));
         INFO("turn pop " << h.turn_pop << " -> " << s.turn_pop << " degrees, knee " << h.knee_deg << " -> " << s.knee_deg);
-        CHECK(s.turn_pop < 0.95f * h.turn_pop);         // (measured 33 -> 25 and 32 -> 25; since 2026-12-25 the hard leg is better too: 18.4 -> 16.7)
+        CHECK(s.turn_pop < 0.9f * h.turn_pop);          // (measured 33 -> 25 and 32 -> 25)
         CHECK(s.knee_deg < h.knee_deg + 4.0f);          // (and the knees no more than a few degrees more bent)
         CHECK(s.slide < h.slide + 1.0f);
     }
@@ -480,7 +480,7 @@ TEST_CASE("ordinary starts keep the head up through the first stride", "[anim][g
             }
             CAPTURE(run, pitch, drop);
             CHECK(pitch < (run ? 24.0f : 15.0f));
-            CHECK(drop < (run ? 0.26f : 0.215f));      // (0.21 until the hips gave in to a foot held far off, 2026-12-25: 0.212)
+            CHECK(drop < (run ? 0.26f : 0.21f));
         }
     }
 }
@@ -542,8 +542,10 @@ TEST_CASE("gait: a scene's turn in place and its step aside with a turn - feet t
          << " cm/s, pop " << slow.pop_cm << " cm, turn pop " << slow.turn_pop << "; over 1.0 s: slide " << fast.slide);
     CHECK(turn.slide < 3.0f);
     CHECK(turn.pop_cm < 6.0f);
-    CHECK(slow.slide < 3.0f);
-    CHECK(slow.slide < fast.slide);
+    CHECK(slow.slide < 1.0f);
+    // (the slower step aside is there to slide less than the quick one: 0.44 against 0.85 cm/s when this was written. Both stand
+    //  still now, 0.22 and 0.15: which of two feet that do not move moves less says nothing. Over half a cm/s it does again.)
+    CHECK(slow.slide < std::max(fast.slide, 0.5f));
     CHECK(slow.pop_cm < 8.0f);
     CHECK(slow.turn_pop < 15.0f);
 }
@@ -992,10 +994,10 @@ TEST_CASE("Gait keeps the support during a reversing start without a bigger swin
         CHECK(m.heel_pairs>0);
         CHECK(m.toe_pairs>0);
         if (std::string(name)=="lab_turn180") {
-            CHECK(m.slide<1.6f);      // (2026-12-25: .5 -> 1.3, one frame at 31 cm/s as it comes to rest; the worst pop went 22 -> 8 cm)
+            CHECK(m.slide<.6f);
             CHECK(m.pop_cm<12.f);
         } else {
-            CHECK(m.slide<(std::string(name)=="lab_ramp10" ? 8.f : 5.f));      // (2026-12-25: 4.8 -> 7.2 and 2.6 -> 4.8, a few frames of one step that lands as the body sets off again; the worst pops 15 -> 8 and 13 -> 8)
+            CHECK(m.slide<(std::string(name)=="lab_ramp10" ? 7.f : 4.f));
             CHECK(m.pop_cm<12.f);
         }
     }
@@ -1599,6 +1601,20 @@ TEST_CASE("Running about, sprinting and running downhill throw no leg", "[anim][
         INFO(b.name << ": " << m.pop_cm << " cm, " << m.switches_ps << " takes a second");
         CHECK(m.pop_cm < b.pop);
         CHECK(m.switches_ps < b.switches);
+    }
+}
+
+TEST_CASE("gait: a stepping foot clears the ground and a turn about stands on its foot, on the captured set", "[anim][gait]") {
+    const AnimationSet* set = lafan();
+    if (!set) { WARN("no LaFAN1 cook on this machine: skipped"); return; }
+    // (cm/s; what each slid when a recovery step rose by its clock instead of by its way, and a carried plant was let drift: 6.1, 1.4, 8.0)
+    struct { const char* name; float slide, pop; } const bounds[] = {
+        { "lab_stairs", 3.0f, 12.0f }, { "lab_turn180", 1.0f, 12.5f }, { "strafe_run", 1.5f, 12.0f } };
+    for (const auto& b : bounds) {
+        const auto m = gait::run(*set, *gait::find_scenario(b.name));
+        INFO(b.name << ": slide " << m.slide << " cm/s, " << m.pop_cm << " cm");
+        CHECK(m.slide < b.slide);
+        CHECK(m.pop_cm < b.pop);
     }
 }
 
