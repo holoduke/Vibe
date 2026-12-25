@@ -5,6 +5,7 @@
 // (a tall and a short player hit the same ball), the racket in the fist, the free hand on it where it belongs, eyes on the ball.
 #include "sports_pose.h"
 #include "anim/runtime.h"
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -122,10 +123,15 @@ inline bool solve(Body b,vec3 scale,std::span<const mat4> clip,int style,float c
         return sum*.2f;
     }();
     const vec3 seen=vec3(end*ball.x,ball.y,end*ball.z)-vec3(base.x,0,way.y);
-    for (int i=0;i<sk.size();++i) {
+    std::array<bool,256> of_face{};
+    for (int i=0;i<sk.size() && i<256;++i) {
         b.inherit(i);
         if (i==0) continue;
         if (i==hips) b.p[size_t(i)]=pelvis;
+        // (the face is not the clip's: the generator moves the jaw as it likes, and a server gaped after his stroke)
+        const int parent=sk.parents[size_t(i)];
+        if (parent>=0) of_face[size_t(i)]=parent==role(Role::Head) || of_face[size_t(parent)];
+        if (of_face[size_t(i)]) continue;
         b.r[size_t(i)]=turned(i);
         if (i==role(Role::Neck) || i==role(Role::Head)) {
             const vec3 from=turned(i)*vec3(0,0,-1), chest=turned(role(Role::Spine2))*vec3(0,0,-1);

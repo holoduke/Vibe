@@ -260,6 +260,26 @@ TEST_CASE("Tennis on other bodies: short and tall, women and men", "[tennismotio
     }
 }
 
+TEST_CASE("Tennis: the clips leave the face alone", "[tennismotion][sports]") {
+    // (2026-12-25: the motion generator moves the jaw as it likes; a server's mouth hung open after his stroke)
+    const auto* set = packed();
+    REQUIRE(set);
+    auto man = soldier(*set);
+    const auto& sk = set->runtime->skeleton();
+    const size_t head = size_t(set->runtime->rig()[anim::Role::Head]);
+    int seen = 0;
+    for (size_t j = 0; j < sk.parents.size(); ++j) if (sk.names[j] == "Jaw" || sk.names[j].find("Eye") != std::string::npos) {
+        ++seen;
+        for (int c = sp::court; c <= sp::net_court; ++c) for (float end : ends) for (float t = 0.0f; t < sp::loop; t += 0.1f) {
+            REQUIRE(man.at(c, t, end));
+            float off = 0.0f;
+            for (int k = 0; k < 3; ++k) off = std::max(off, glm::distance(man.r[j][k], man.r[head][k]));
+            CHECK(off < 1e-4f);
+        }
+    }
+    CHECK(seen > 0);
+}
+
 TEST_CASE("Tennis: the strokes are the ones the strike list names", "[tennismotion][sports]") {
     // (a forehand on the right of the body, a backhand on the left, the serve and the smash over the head, all in front)
     const auto* set = packed();
