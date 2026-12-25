@@ -536,7 +536,10 @@ beats long: `party::kDances`), a throw by its lane's clock. The bowler's right h
 
 `src/npc/pastime.h` decides from a person's number and the clock who smokes, phones, takes a picture, searches the ground or their pockets, ties a shoe, warms their hands or stretches. Nobody smokes indoors, and searching is rare. Two hikers in seven jog. The kind travels in `act_t` while the person has no other act. Over the network it goes in the byte of the hands (`src/server/views.cpp`).
 
-The thirteen clips are in `assets/character/life_motion.qanim`, made with the local motion generator, best of three takes each, and cooked with `vibe_animcook --kimodo-pack`. `npc_world.cpp` gives each its item (cigarette, phone) and `fx.cpp` the smoke, the ember and the breath.
+The thirteen clips are in `assets/character/life_motion.qanim`, made with the local motion generator, best of three takes each, and cooked with `vibe_animcook --kimodo-pack`.
+  The generator let both shoulders hang (collar bones 25 - 32 degrees under the trunk's across; standing 8 - 10): the cook puts them back
+  (`level_shoulders`, `src/anim/offline/raw_clip.cpp`: the rest height and a quarter of the take's movement, the arms' directions kept), and
+  `hold_layer.cpp` lets the bag's side sink by 0.3 of the lean instead of 1.2. Test `[shoulders]` in `tests/anim/test_duffel.cpp`. `npc_world.cpp` gives each its item (cigarette, phone) and `fx.cpp` the smoke, the ember and the breath.
 
 ## Techno on the dance floor (2026-12-23)
 
