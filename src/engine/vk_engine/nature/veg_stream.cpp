@@ -37,6 +37,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/trails.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/plant_gpu.h"
 #include "engine/jobs.h"
 #include "engine/world_places.h"
 #include "engine/vk_initializers.h"
@@ -152,6 +153,9 @@ struct VulkanEngine::WvState {
     std::future<std::vector<unsigned char>> nf_job;
     bool      nf_active = false, nf_valid = false;
     glm::vec2 nf_job_center{0.0f}, nf_center{0.0f};
+    glm::vec2 eye_v{0.0f};                    // the eye's way over the ground, m/s, eased (wv_update)
+    std::chrono::steady_clock::time_point nf_t0{};
+    float     nf_took = 1.0f;                 // s a bake takes, from its asking to its landing (eased)
     uint32_t  nf_cover_serial = 0;            // the footprint registries (engine/ground_cover.h) as the last bake was asked for
     const globe::Chart* nf_chart = nullptr;     // the chart the bake (or the job) was made in
     const globe::Chart* nf_job_chart = nullptr;
@@ -843,11 +847,13 @@ void VulkanEngine::wv_nf_poll() {
     if (S.nf_active && S.nf_job.valid() && S.nf_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const std::vector<unsigned char> px = S.nf_job.get();
         S.nf_active = false;
+        S.nf_took += 0.4f * (std::min(std::chrono::duration<float>(std::chrono::steady_clock::now() - S.nf_t0).count(), 6.0f) - S.nf_took);
         if (static const bool lg = std::getenv("VIBE_LOG_NF") != nullptr; lg) {
             size_t cut = 0;
             for (size_t k = size_t(N) * 4; k + 3 < px.size(); k += 4) cut += px[k + 3] < 128 ? 1 : 0;
-            log::infof("[near-field] bake round (%.0f, %.0f) landed: %zu of %d texels without grass; %zu cut boxes known at home",
-                       S.nf_job_center.x, S.nf_job_center.y, cut, N * N, home_grass_cuts_.size());
+            log::infof("[near-field] bake round (%.0f, %.0f) landed: %zu of %d texels without grass; %zu cut boxes known at home; %.2f s a bake, its middle %.0f m from the eye at %.0f m/s",
+                       S.nf_job_center.x, S.nf_job_center.y, cut, N * N, home_grass_cuts_.size(), double(S.nf_took),
+                       double(glm::distance(S.nf_job_center, glm::vec2(eye.x, eye.z))), double(glm::length(S.eye_v)));
         }
         if (S.nf_job_chart != &globe::current()) return;      // (baked for another part of the planet: re-anchored meanwhile)
         if (!S.nf_image) return;
@@ -871,12 +877,30 @@ void VulkanEngine::wv_nf_poll() {
         S.nf_chart = S.nf_job_chart;
         S.nf_valid = true;
     }
+    // THE EDGE GLIDES (2026-12-25): the window moves by 64 m and more at once, and a strip of grass that wide stood up in
+    // one frame. What ends the grass is a second window of the same size whose middle follows at a pace (tuft_place.comp nf_rim).
+    if (pg_ && S.nf_valid) {
+        glm::vec2& m = pg_->near_middle;
+        const glm::vec2 to = S.nf_center - m;
+        const float d = glm::length(to), go = std::max(25.0f, 1.4f * glm::length(S.eye_v)) * std::max(last_frame_dt_, 0.0f);
+        m = cut || d > 400.0f || d <= go || pg_->near_chart != S.nf_chart ? S.nf_center : m + to * (go / d);
+        pg_->near_chart = S.nf_chart;
+    }
     // eye_height uses water + 60 m off the cone, retaining the 450 m
     // lowland cutoff. A high switchback can still be just under our feet.
     const bool want = std::max(std::abs(eye.x), std::abs(eye.z)) > 1024.0f - (kNfHalf + 4.0f) &&
-        volcano::snags::eye_height(eye,rt_.water_level) < 390.f;
+        volcano::snags::eye_height(eye,rt_.water_level) < 700.f;      // (was 390: coming down, the grass was asked for when it could be seen already)
     if (S.nf_active || !want) return;
-    const glm::vec2 e2(eye.x, eye.z);
+    // AHEAD OF WHO FLIES (2026-12-25, the owner: "popping in of grass is also noticeable when flying over terrain"). The window was made
+    // round where the eye stood when its bake was asked for: at 120 m/s its front edge lay a hundred metres and more
+    // nearer than on foot by the time it landed, and the grass came in blocks in full view. Its middle goes where the eye will be
+    // half way through the bake's use; never so far that the ground under the eye leaves it.
+    glm::vec2 e2(eye.x, eye.z);
+    if (!cut) {
+        glm::vec2 lead = S.eye_v * (1.5f * S.nf_took + 0.3f);
+        if (const float l = glm::length(lead); l > 260.0f) lead *= 260.0f / l;
+        if (glm::length(S.eye_v) > 12.0f) e2 += lead;
+    }
     if (S.nf_chart != &globe::current()) S.nf_valid = false;
     // VIBE_TEST_NF_REBAKE=1: bake again every few seconds (the in-frame upload path, without having to move).
     { static const bool rb = std::getenv("VIBE_TEST_NF_REBAKE") != nullptr; if (rb && frame_number_ % 200 == 0) S.nf_valid = false; }
@@ -887,6 +911,7 @@ void VulkanEngine::wv_nf_poll() {
     S.nf_job_center = c;
     S.nf_job_chart = &globe::current();
     S.nf_active = true;
+    S.nf_t0 = std::chrono::steady_clock::now();
     const float wl = S.water_level;
     // At a site (sites.cpp): no grass on its street nor inside what stands there - the bake's
     // alpha carries that (grass_raymarch.frag nf_grass; 255 = grass may grow).
@@ -1152,6 +1177,10 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
     // the game's step, and "too fast" only when it has been so for half a second on end.
     const float step = std::max(last_frame_dt_, 1e-3f);
     const float speed = S.last_eye.x > 1e8f ? 0.0f : glm::distance(eye, S.last_eye) / step;
+    {   // (a jump - a seat, a chart, a cut - is no speed)
+        const glm::vec2 v = S.last_eye.x > 1e8f || speed > 2500.0f ? glm::vec2(0.0f) : glm::vec2(eye.x - S.last_eye.x, eye.z - S.last_eye.z) / step;
+        S.eye_v += (v - S.eye_v) * (1.0f - std::exp(-step / 0.25f));
+    }
     S.last_eye = eye; S.last_t = now;
     static float fast_s = 0.0f;
     // (2026-12-25, the owner: "when flying fast ... all removed and then added again", his log: "the woods given up: height 765 m,

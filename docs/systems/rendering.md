@@ -1676,3 +1676,21 @@ On an HDR display the highlights now reach above paper white (`hdr_display_nits`
 - **Clouds.** The history was looked up as if every cloud were infinitely far away, and thrown away when the eye moved fast: in fast flight the picture was made anew from a few samples, and trembled. `clouds.comp` now writes how far each cloud is (`cloud_->near_map`, one over the distance), finds last frame's place of it with that distance, and `compose.frag` gives clouds their true motion. The history is kept up to 25 m a frame (`render_budget.h`). The rim of a cloud still twinkled in motion: the history was dropped wherever its opacity differed from this frame's, which is every hard edge. Mode 10 (`cloud_resolve`) keeps it, held within what the pixel's neighbours show this frame; `compose.frag` `sky_cloud` then makes the rim steeper, never past its neighbours. Flicker round a cloud at 280 m/s (second difference in time, black level taken off): 53 before, 34 with the resolve, 36 with the crisp rim.
 - **Tree shadows** (`tree_shadow_grid.glsl`): levels of falling resolution, each covering more ground, so far trees' shadows are there from the start instead of appearing at a few hundred metres.
 - **Rocks missing for the first 20 seconds.** Fields of loose rocks are drawn by the batched mesh-part pipelines and by nothing else. Those were asked for at the first frame; where the driver had nothing cached (a new version, a new driver) the colour one took 22 s, and each rock was a black patch: its shadow, and no rock. `part_batch_build_early` (`render/mesh_part_cull.cpp`) builds them behind the loading screen.
+
+## Popping in fast flight, far shadows and skylines (2026-12-25)
+
+- **All trees gone and back** (the owner: "when flying fast ... all removed and then added again"): `veg_stream.cpp wv_update` gave the
+  streamed woods up at 900 m/s for half a second. The free flight goes faster with its height (40 or 120 m/s x height / 60 m), so shift above
+  450 m crossed it. Now 5000 m/s (`VIBE_WVEG_OUTRUN`), and the height at which they are given up lies 500 m above the one they
+  come back at.
+- **Grass in blocks**: beyond the home tile grass stands only inside the near ground's bake (1 km), whose middle was the eye's place when the bake was
+  asked for. The middle now lies ahead by the way flown while a bake is made (`nf_took`, measured; at most 260 m), and it is asked for
+  from 700 m up (390). Its edge, which moved by 64 m and more in one frame, is
+  now ended by a second window that glides after it (25 m/s, or 1.4 x the flight; `tuft_place.comp nf_rim`, `PlantGpuState::near_middle`),
+  over 119 m instead of 45.
+- **Trees without shade far off**: leaves had the sun from rays only, and the traced trees end at 820 m at most. Past that rim they read the
+  ground's far crown grid (`tree_shadow.glsl foliage_crown_shadow`), over the same band.
+- **Mountains cut out with a knife**: `calcShadow` was lit or dark in one step. From some hundred metres on its edge is at least three pixels
+  wide (`RM_SH_EDGE`); the speckle of small dark patches on the range went with it.
+- **The skyline**: the outermost pixels of what is over 250 m away take some of the sky beside them (`compose.frag` "THE SKY WRAPS ROUND A
+  FAR EDGE").

@@ -77,7 +77,7 @@ layout(push_constant) uniform PC {
 } pc;
 
 // This kind of grass (plant_gpu.cpp fills these in).
-#define P_CELL  par[PB + 0]   // .x a cell's half side (m), .yz the stone carpet's camera cell, .w points a cell
+#define P_CELL  par[PB + 0]   // .x a cell's half side (m), .yz the stone carpet's camera cell (the other kinds: the middle of the near ground's gliding window, nf_rim), .w points a cell
 #define P_FADE  par[PB + 1]   // .x where the shrinking starts, .y where it ends, .z share that keeps its size, .w seed
 #define P_OBJ   par[PB + 2]   // .x density, .y clustering noise size (1/m), .z cluster size, .w steepest slope (degrees)
 #define P_OBJ2  par[PB + 3]   // .x smallest size, .y largest, .z growth with distance, .w turn variability 0..1
@@ -129,6 +129,12 @@ bool nf_range() { return g_nf_ok && abs(texelFetch(u_near, ivec2(3, 0), 0).r * 2
 bool nf_inside(vec2 wp) {
     vec2 l = wp - g_nf_org;
     return g_nf_ok && all(greaterThan(l, vec2(3.0))) && all(lessThan(l, vec2(kNfSide - 4.0)));
+}
+// Where the grass dissolves out toward the window's edge: 1 inside. The window moves by 64 m and more at once; a second
+// one of its size glides after it (veg_stream.cpp "THE EDGE GLIDES"), so no strip of grass stands up in one frame.
+float nf_rim(vec2 wp, vec2 mid) {
+    vec2 a = max(abs(wp - g_nf_org - 0.5 * kNfSide), abs(wp - mid));
+    return 1.0 - smoothstep(0.5 * kNfSide - 130.0, 0.5 * kNfSide - 11.0, max(a.x, a.y));
 }
 float nf_height(vec2 wp) {
     vec3 c = textureLod(u_near, (wp - g_nf_org + 0.5) / kNfSide, 0.0).rgb;
@@ -1031,10 +1037,9 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     if (home) {
         grows = textureLod(u_lawn, xz / kSide + 0.5, 0.0).r * (1.0 - textureLod(u_shade, xz / kSide + 0.5, 0.0).b);
     } else {
-        vec2  lc = abs(xz - g_nf_org - 0.5 * kNfSide);
         float nfa = textureLod(u_near, (xz - g_nf_org + 0.5) / kNfSide, 0.0).a;
         float mown = smoothstep(0.80, 0.85, nfa) * (1.0 - smoothstep(0.89, 0.94, nfa));      // (a mown lawn: no wild flowers)
-        nf_edge = 1.0 - smoothstep(0.5 * kNfSide - 56.0, 0.5 * kNfSide - 11.0, max(lc.x, lc.y));
+        nf_edge = nf_rim(xz, P_CELL.yz);
         if (nf_edge <= 0.004) return;
         grows = smoothstep(0.25, 0.75, nfa) * (1.0 - mown);
     }
@@ -1522,12 +1527,11 @@ void main() {
         // round the pad stood here as well - a bare ring in the yellow field beyond the square
         // apron's edges, the owner's "circle". The footprints alone now.)
         float h0 = nf_height(xz);
-        vec2  lc = abs(xz - g_nf_org - 0.5 * kNfSide);
         float nfa = textureLod(u_near, (xz - g_nf_org + 0.5) / kNfSide, 0.0).a;
         mown = smoothstep(0.80, 0.85, nfa) * (1.0 - smoothstep(0.89, 0.94, nfa));
         // (the heath climbs past the turf's line, to the snow: heath_cover and the snow rule below end it)
         // (the window's edge: a dissolve (step 7), not fewer clumps - those stood up whole as the window moved)
-        nf_edge = 1.0 - smoothstep(0.5 * kNfSide - 56.0, 0.5 * kNfSide - 11.0, max(lc.x, lc.y));
+        nf_edge = nf_rim(xz, P_CELL.yz);
         if (nf_edge <= 0.004) return;
         if (hkind==0 && h0>65. && xz.x< -360. && xz.y>340.)
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);

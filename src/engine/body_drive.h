@@ -207,6 +207,7 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
     }
     in.aim_point_always = false;            // (at the low ready the rifle points at the crosshair only when fired from the hip - the animator's `level`)
     in.sight_aim = third_person;            // (aiming: the shouldered pose - butt in the shoulder, the eye behind the sight)
+    in.one_hand = third_person;             // (a handgun not in use: in one hand - CharacterAnimator::one_hand)
     in.grounded = d.grounded && !d.swimming;
     in.swimming = d.swimming;
     in.wants_jump = d.jump;

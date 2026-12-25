@@ -1577,7 +1577,7 @@ support of their own). Tests `[mbricks]`, `[airborne]` (tests/anim/test_floor_gr
 and the lookup under and ahead of him.
 
 The story's Ritler (the player's own MetaHuman, identity `hero`) in an army field uniform with a name tape reading
-RITLER, as an ADDITIONAL outfit (his long sleeves and jeans stay his first), and his head turned to look out of the bus's
+VIBE (RITLER until 2026-12-25), as an ADDITIONAL outfit (his long sleeves and jeans stay his first), and his head turned to look out of the bus's
 window.
 - **The outfit** (`tools/character/garments/wardrobe.json` outfit `uniform`, worn by `hero` / `c_hero`): the made FIELD
   JACKET (`patterns/field_jacket.json` - the fitted shirt's draft with the `long` sleeve's cut, 2 cm more ease, a second

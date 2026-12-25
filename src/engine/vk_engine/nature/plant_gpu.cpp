@@ -1120,7 +1120,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 placement_rows[k] = grass_lod::visible_cells(P + 17, fv.eye_pos, fv.frustum.planes[0],
                     fv.frustum.planes[1], cs, range, 2.5f * std::max(K.size1, 1.f), K.lawn < 4, k * 977u);
                 placement_threads[k] = points * 5u;
-                P[0] = glm::vec4(cs, 0.f, 0.f, float(points));
+                P[0] = glm::vec4(cs, pg_->near_middle.x, pg_->near_middle.y, float(points));      // (.yz: where the near ground's gliding window has its middle)
             }
             P[1] = glm::vec4(K.fade0 * K.range, K.fade1 * K.range, K.share, float(k) * 977.0f);
             P[2] = glm::vec4(K.density, K.noise, K.cluster, K.slope);
