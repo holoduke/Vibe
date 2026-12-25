@@ -12,6 +12,7 @@
 #include "engine/airfield.h"
 #include "engine/ground_cover.h"
 #include "engine/vk_engine/state/fog.h"
+#include "engine/vk_engine/state/height_maps.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/gltf_loader.h"
 #include "engine/grass.h"
@@ -72,7 +73,8 @@ void VulkanEngine::init_terrain_height_texture() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci,
+    const bool sparse = HeightMaps::make_delta_image(*this, W);      // (memory only where something was dug: state/height_maps.h)
+    if (!sparse) vk_check(vmaCreateImage(allocator_, &ici, &aci,
                              &terrain_height_image_,
                              &terrain_height_alloc_, nullptr),
              "terrain height image");
@@ -117,8 +119,11 @@ void VulkanEngine::init_terrain_height_texture() {
     w.pImageInfo = &dii;
     vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
 
-    log::infof("heightmap texture uploaded (%dx%d, %.1f MB)", W, H,
-               static_cast<double>(W) * H * sizeof(float) / (1024.0 * 1024.0));
+    const double whole = double(W) * H * sizeof(float) / (1024.0 * 1024.0);
+    if (sparse) {
+        const HeightMaps& M = HeightMaps::of(*this);
+        log::infof("heightmap texture uploaded (%dx%d, %.1f MB held of %.1f: %d of %zu blocks)", W, H, double(M.page) * M.held_n / (1024.0 * 1024.0), whole, M.held_n, M.held.size());
+    } else log::infof("heightmap texture uploaded (%dx%d, %.1f MB)", W, H, whole);
 }
 
 void VulkanEngine::refresh_terrain_height_texture() {
@@ -137,28 +142,13 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(W) *
                                 static_cast<VkDeviceSize>(H) * sizeof(float);
 
-    VkBuffer stage = VK_NULL_HANDLE;
-    VmaAllocation stage_alloc = nullptr;
-    VkBufferCreateInfo bci{
-        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .pNext = nullptr, .flags = 0, .size = bytes,
-        .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .queueFamilyIndexCount = 0, .pQueueFamilyIndices = nullptr,
-    };
-    VmaAllocationCreateInfo bac{};
-    bac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-    bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    vmaCreateBuffer(allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
-    VmaAllocationInfo ai{};
-    vmaGetAllocationInfo(allocator_, stage_alloc, &ai);
     // DELTA from baseline so the raymarch shader can layer sculpt edits on
     // top of its own GLSL FBM. On first launch baseline == current →
     // delta is all zeros → no change to the procedural look.
     const size_t n = static_cast<size_t>(W) * static_cast<size_t>(H);
+    std::vector<float> delta;
     if (terrain_base_.fits(terrain_data_.heights)) {
-        std::vector<float> delta(n);
+        delta.resize(n);
         for (size_t i = 0; i < n; ++i) {
             delta[i] = terrain_data_.heights[i] - terrain_base_.at(i, terrain_data_.heights[i]);
         }
@@ -194,11 +184,26 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
                 log::infof("[delta] z %+3d m:%s", j * 3, row.c_str());
             }
         }
-        std::memcpy(ai.pMappedData, delta.data(), static_cast<size_t>(bytes));
-    } else {
-        std::memcpy(ai.pMappedData, terrain_data_.heights.data(),
-                    static_cast<size_t>(bytes));
     }
+    const std::vector<float>& sent = delta.empty() ? terrain_data_.heights : delta;
+    if (HeightMaps::of(*this).sparse) { HeightMaps::upload_delta(*this, sent, src_layout); return; }
+    VkBuffer stage = VK_NULL_HANDLE;
+    VmaAllocation stage_alloc = nullptr;
+    VkBufferCreateInfo bci{
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .pNext = nullptr, .flags = 0, .size = bytes,
+        .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .queueFamilyIndexCount = 0, .pQueueFamilyIndices = nullptr,
+    };
+    VmaAllocationCreateInfo bac{};
+    bac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    vmaCreateBuffer(allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
+    VmaAllocationInfo ai{};
+    vmaGetAllocationInfo(allocator_, stage_alloc, &ai);
+    std::memcpy(ai.pMappedData, sent.data(), static_cast<size_t>(bytes));
 
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
@@ -222,6 +227,7 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
 
 
 void VulkanEngine::destroy_terrain_height_texture() {
+    HeightMaps::destroy(*this);
     if (terrain_height_view_) {
         vkDestroyImageView(device_, terrain_height_view_, nullptr);
         terrain_height_view_ = VK_NULL_HANDLE;
@@ -259,8 +265,10 @@ void VulkanEngine::destroy_terrain_height_texture() {
 void VulkanEngine::upload_terrain_height_full_payload(VkImageLayout src_layout) {
     const int W = terrain_data_.dim + 1;
     const int H = terrain_data_.dim + 1;
-    const VkDeviceSize bytes = static_cast<VkDeviceSize>(W) *
-                                static_cast<VkDeviceSize>(H) * sizeof(float);
+    const int step = HeightMaps::of(*this).reduced ? HeightMaps::kStep : 1;      // (the small one is bound: state/height_maps.h)
+    const int w = (W - 1) / step + 1, h = (H - 1) / step + 1;
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) *
+                                static_cast<VkDeviceSize>(h) * sizeof(float);
     VkBuffer stage = VK_NULL_HANDLE;
     VmaAllocation stage_alloc = nullptr;
     VkBufferCreateInfo bci{
@@ -280,7 +288,8 @@ void VulkanEngine::upload_terrain_height_full_payload(VkImageLayout src_layout) 
     // (with the regions' height tiles that lie over home added: regions.cpp)
     std::vector<float> with_regions;
     const auto& uploaded = regions_home_heights(with_regions);
-    std::memcpy(ai.pMappedData, uploaded.data(), static_cast<size_t>(bytes));
+    if (step == 1) std::memcpy(ai.pMappedData, uploaded.data(), static_cast<size_t>(bytes));
+    else for (int z = 0; z < h; ++z) for (int x = 0; x < w; ++x) static_cast<float*>(ai.pMappedData)[size_t(z) * w + x] = uploaded[size_t(z) * step * W + size_t(x) * step];
     // Include region overlays and edits, on exactly the same upload as binding 17.
     static const bool bounds = !std::getenv("VIBE_NO_REFLECTION_BOUNDS");
     if (bounds) water_work::reflection_bounds(terrain_max_grid_, uploaded.data(), W);
@@ -294,8 +303,8 @@ void VulkanEngine::upload_terrain_height_full_payload(VkImageLayout src_layout) 
         VkBufferImageCopy region{};
         region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         region.imageSubresource.layerCount = 1;
-        region.imageExtent = { static_cast<uint32_t>(W),
-                               static_cast<uint32_t>(H), 1 };
+        region.imageExtent = { static_cast<uint32_t>(w),
+                               static_cast<uint32_t>(h), 1 };
         vkCmdCopyBufferToImage(cb, stage, terrain_height_full_image_,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                1, &region);
@@ -406,6 +415,30 @@ void VulkanEngine::update_terrain_clod_instances() {
     }
 }
 
+// Whoever reads the full height map: the scene's set and the deferred pass's. No frame may be running.
+void VulkanEngine::write_height_full_bindings() {
+    // Write binding 17.
+    VkDescriptorImageInfo dii{};
+    dii.sampler = terrain_height_full_sampler_;
+    dii.imageView = terrain_height_full_view_;
+    dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet w{};
+    w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w.dstSet = scene_desc_set_;
+    w.dstBinding = 17;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w.pImageInfo = &dii;
+    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    // (the deferred pass's own set: made later than this at start, written again when the map is exchanged. The others -
+    //  particles, tufts, the water's two - compare the view and follow by themselves.)
+    if (deferred_lighting_desc_set_) {
+        w.dstSet = deferred_lighting_desc_set_;
+        w.dstBinding = 21;
+        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    }
+}
+
 void VulkanEngine::init_terrain_height_full_texture() {
     if (terrain_data_.heights.empty()) {
         log::warn("init_terrain_height_full_texture: heightmap empty, skipping");
@@ -460,19 +493,7 @@ void VulkanEngine::init_terrain_height_full_texture() {
 
     upload_terrain_height_full_payload(VK_IMAGE_LAYOUT_UNDEFINED);
 
-    // Write binding 17.
-    VkDescriptorImageInfo dii{};
-    dii.sampler = terrain_height_full_sampler_;
-    dii.imageView = terrain_height_full_view_;
-    dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet w{};
-    w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = scene_desc_set_;
-    w.dstBinding = 17;
-    w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    w.pImageInfo = &dii;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    write_height_full_bindings();
 
     log::infof("full heightmap texture uploaded (%dx%d, %.1f MB)", W, H,
                static_cast<double>(W) * H * sizeof(float) / (1024.0 * 1024.0));
@@ -480,6 +501,7 @@ void VulkanEngine::init_terrain_height_full_texture() {
 
 void VulkanEngine::refresh_terrain_height_full_texture() {
     if (!terrain_height_full_image_ || terrain_data_.heights.empty()) return;
+    ++HeightMaps::of(*this).changes;
     upload_terrain_height_full_payload(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 

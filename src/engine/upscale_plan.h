@@ -166,8 +166,10 @@ constexpr ScaleSteps scale_steps(Size output, Size input, float minimum, float g
         if (target == input) continue;
         const float estimate = gpu * (0.25f + 0.75f * float(target.pixels()) / float(input.pixels()));
         if (target.pixels() > input.pixels()) {
+            // (the next size; or straight to the largest that fits well - every change costs two bad frames, however far it goes)
+            if (steps.up.scale && estimate >= budget * 0.9f) break;
             steps.up = {scale, estimate};
-            break;
+            continue;
         }
         if (!steps.down.scale || estimate <= budget) steps.down = {scale, estimate};
     }

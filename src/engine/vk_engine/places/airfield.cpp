@@ -27,6 +27,8 @@
 #include "engine/place_package.h"
 #include "engine/world_places.h"
 #include "engine/vk_engine/state/airfield.h"
+#include "engine/vk_engine/state/tier_pool.h"
+#include "engine/stream_director.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/airfield.h"
 #include "engine/terrain.h"
@@ -423,6 +425,7 @@ void VulkanEngine::airfield_lamps_near(glm::vec3 eye, float reach, std::vector<g
 }
 
 void VulkanEngine::airfield_destroy() {
+    TierPool::destroy(*this);
     if (!airfield_) return;
     for (auto& p : airfield_->gear) { std::vector<CastleMeshGpu> one{ p.part }; destroy_mesh_parts(one); }
     airfield_->gear.clear();
@@ -840,6 +843,8 @@ void VulkanEngine::airfield_jet_parts_make() {
     AirfieldState& A = *airfield_;
     if (A.gear_tried) return;
     A.gear_tried = true;
+    int nth = 0;
+    const auto made = [&](const char* of, const game::LevelMesh& m) { return TierPool::add(*this, std::string("aircraft_") + of + "_" + std::to_string(nth++), m); };      // (its coarsest tier now, the rest when one is near)
     auto& t = A.trainer;
     for (auto& g : game::load_mesh_groups(res::where("asset:aircraft/trainer.mesh").c_str())) {
         if (g.mesh.idx.empty()) continue;
@@ -856,7 +861,7 @@ void VulkanEngine::airfield_jet_parts_make() {
         m.tex_albedo = m.tex_normal = -1;
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-        dst.push_back(make_mesh_part(m));
+        dst.push_back(made("trainer", m));
     }
     for (auto* parts : t.groups())
         if (!parts->empty()) build_mesh_part_blas(*parts);
@@ -875,7 +880,7 @@ void VulkanEngine::airfield_jet_parts_make() {
         for (auto& v:g.mesh.verts) {
             g.mesh.bmin=glm::min(g.mesh.bmin,v.p); g.mesh.bmax=glm::max(g.mesh.bmax,v.p);
         }
-        dst.push_back(make_mesh_part(g.mesh));
+        dst.push_back(made("regional", g.mesh));
     }
     for (auto* parts:{&A.regional_body,&A.regional_gear,&A.regional_steps,&A.regional_door})
         if (!parts->empty()) build_mesh_part_blas(*parts);
@@ -893,7 +898,7 @@ void VulkanEngine::airfield_jet_parts_make() {
         m.fallback = m.tint;
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-        std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
+        std::vector<CastleMeshGpu> one{ made("gear", m) };
         build_mesh_part_blas(one);
         p.part = one[0];
         A.gear.push_back(p);
@@ -919,9 +924,14 @@ void VulkanEngine::airfield_jet_parts_make() {
         m.tint = m.fallback = glm::vec3(pr.base_color);
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-        std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
+        std::vector<CastleMeshGpu> one{ made("jet", m) };
         build_mesh_part_blas(one);
         A.jet_body.push_back(one[0]);
+    }
+    if (tier_pool_) {      // (the lists are complete: their templates stay where they are)
+        for (auto* v : t.groups()) for (auto& g : *v) tier_pool_->bind(g);
+        for (auto* v : { &A.regional_body, &A.regional_gear, &A.regional_steps, &A.regional_door, &A.jet_body }) for (auto& g : *v) tier_pool_->bind(g);
+        for (auto& p : A.gear) tier_pool_->bind(p.part);
     }
     log::infof("[airfield] the aircraft as parts: %zu of the model, %zu of the gear (axles: nose %.2f, mains %.2f model units)",
                A.jet_body.size(), A.gear.size(), double(A.axle[0].z), double(A.axle[1].z));
@@ -1053,6 +1063,8 @@ void VulkanEngine::airfield_jet_instances() {
     if (A.inst_frame == frame_number_) return;
     A.inst_frame = frame_number_;
     A.jet_inst.clear();
+    // (each copy says how far off it is: which tier of the model is on the card - state/tier_pool.h)
+    const auto told = [&](const CastleMeshGpu& g) { if (tier_pool_) tier_pool_->near_by(g, director::swept_box(player_.eye_position(), director::the().lead, g.bmin, g.bmax), frame_number_); };
     const auto& r=A.regional;
     if (r.phase!=npc::Regional::Away) {
         glm::mat4 m=glm::translate(glm::mat4(1),r.p);
@@ -1063,7 +1075,7 @@ void VulkanEngine::airfield_jet_instances() {
                 g.xf=m;
                 g.xf_prev=glm::distance(glm::vec3(A.regional_prev[3]),r.p)<50 ? A.regional_prev : m;
                 g.bmin=r.p-glm::vec3(12); g.bmax=r.p+glm::vec3(12);
-                A.jet_inst.push_back(g);
+                A.jet_inst.push_back(g); told(g);
             }
         };
         add(A.regional_body);
@@ -1095,7 +1107,7 @@ void VulkanEngine::airfield_jet_instances() {
                     }
                     g.bmin = f.pos - glm::vec3(5.4f);
                     g.bmax = f.pos + glm::vec3(5.4f);
-                    A.jet_inst.push_back(g);
+                    A.jet_inst.push_back(g); told(g);
                 }
             };
             auto skin = [&](const auto& parts, const glm::mat4& now, const glm::mat4& last) {
@@ -1121,7 +1133,7 @@ void VulkanEngine::airfield_jet_instances() {
                                                       angle, glm::vec3(0,0,1));
                         g.xf = m * dial; g.xf_prev = prev * dial;
                         g.bmin = f.pos - glm::vec3(1); g.bmax = f.pos + glm::vec3(1);
-                        A.jet_inst.push_back(g);
+                        A.jet_inst.push_back(g); told(g);
                     }
                 }
             }
@@ -1149,7 +1161,7 @@ void VulkanEngine::airfield_jet_instances() {
                 lo = glm::min(lo, w); hi = glm::max(hi, w);
             }
             g.bmin = lo; g.bmax = hi;
-            A.jet_inst.push_back(g);
+            A.jet_inst.push_back(g); told(g);
         };
         const glm::mat4 B = (f.home_base || f.flyable) ? airfield_body_xf(f, S) : glm::mat4(1.0f);
         for (const CastleMeshGpu& p : A.jet_body) place(p, B);

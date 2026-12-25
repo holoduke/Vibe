@@ -2874,6 +2874,8 @@ private:
     // airfield.h): the model streamed in near it, its colliders and lights, the aircraft based there.
     struct AirfieldState;
     AirfieldState* airfield_ = nullptr;
+    struct TierPool;                         // (state/tier_pool.h: the aircraft's geometry at the detail their distance needs)
+    TierPool* tier_pool_ = nullptr;
     void      airfield_init();
     void      airfield_poll();
     void      airfield_parts(std::vector<const CastleMeshGpu*>& out) const;
@@ -3521,6 +3523,7 @@ private:
     uint64_t  jeep_signature() const;
     void      hw_objects_shift(glm::dvec2 s);    // after a shift by whole tiles (old = new + s): the parts are moved, in the same step
     std::vector<std::pair<int, std::vector<CastleMeshGpu>>> hw_chunks_;      // stretch index, its parts
+    std::vector<CastleMeshGpu> hw_coming_;       // a stretch made again at other tiers of detail, its ray-tracing structures still being built
     std::vector<std::pair<int, std::vector<CastleMeshGpu>>> hw_retired_;     // frames left, parts waiting to be destroyed
     uint32_t  hw_gen_ = 0;                       // counts the changes (the ray-tracing structure is rebuilt on one)
     glm::vec4 hw_info_{0.0f};      // window centre x, z; 1 = there is road in it; the window's side (m)
@@ -3902,6 +3905,10 @@ private:
     VmaAllocation     terrain_height_full_alloc_   = nullptr;
     VkImageView       terrain_height_full_view_    = VK_NULL_HANDLE;
     VkSampler         terrain_height_full_sampler_ = VK_NULL_HANDLE;
+    struct HeightMaps;                       // (state/height_maps.h: how much of the two maps is on the card)
+    HeightMaps* height_maps_ = nullptr;
+    void write_height_full_bindings();
+    uint32_t height_full_gen_ = 1;           // (one up with every exchange: a new view may have the handle of one that was freed)
     void init_terrain_height_full_texture();
     void refresh_terrain_height_full_texture();
     void upload_terrain_height_full_payload(VkImageLayout src_layout);

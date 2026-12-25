@@ -17,6 +17,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/height_maps.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/regions.h"
@@ -174,6 +175,7 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
         pcr.vx0 = vx0; pcr.vz0 = vz0; pcr.vw = vw; pcr.vh = vh; pcr.W = W;
         pcr.tex_bytes = tex_bytes;
         pending_craters_.push_back(pcr);
+        HeightMaps::dug(*this, x0, z0, x1, z1);
     }
     tp[2] = lap();   // staging + GPU copies + BLAS refit (blocking submit)
     // ---- Physics: heightfield region in place ----
@@ -427,7 +429,8 @@ void VulkanEngine::flush_pending_craters(VkCommandBuffer cb) {
             vkinit::transition_image(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         };
-        copy_tex(terrain_height_full_image_, c.stage, 0, c.x0, c.z0, c.rw, c.rh);
+        // (the small map in place of the whole one: the tile is far; the whole one brings the crater when it comes)
+        if (HeightMaps& M = HeightMaps::of(*this); ++M.changes && !M.reduced) copy_tex(terrain_height_full_image_, c.stage, 0, c.x0, c.z0, c.rw, c.rh);
         copy_tex(terrain_height_image_, c.stage, c.tex_bytes, c.x0, c.z0, c.rw, c.rh);
         if (c.mask_stage) copy_tex(grass_mask_.image, c.mask_stage, 0, c.mx0, c.mz0, c.mw, c.mh);
         if (terrain_mesh_.vertex_buffer) {

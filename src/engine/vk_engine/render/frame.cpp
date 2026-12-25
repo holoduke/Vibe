@@ -7,6 +7,7 @@
 #include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/height_maps.h"
 #include "engine/river_table.h"
 #include "engine/vk_engine/state/atmosphere.h"
 #include "engine/vk_engine/state/fsr2.h"
@@ -325,6 +326,7 @@ void VulkanEngine::draw(uint32_t img_index) {
 // their copies are skinned from this frame's poses.
 void VulkanEngine::pose_characters_for_frame() {
     current_frame_view_ = compute_frame_view();
+    HeightMaps::tick(*this, current_frame_view_.eye_pos);
     if (flashlight_on_) flash_pos_ = player_eye_drawn_ + flash_off_;   // ride on the interpolated eye (the camera's, except in third person: tps.cpp)
     { CPU_SCOPE("+pose-player"); update_player_body(last_frame_dt_); }
     seat_after_body();                 // (player/seat.cpp: first person low in a seat with no seated pose - no standing body round the eye)

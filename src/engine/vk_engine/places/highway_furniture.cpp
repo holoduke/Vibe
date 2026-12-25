@@ -14,6 +14,8 @@
 // What of it breaks (signs, lamps, reflector posts: 2026-12-04) is listed for roadside_break.cpp at "WHAT BREAKS".
 #include "engine/vk_engine/internal.h"
 #include "engine/stream_director.h"
+#include "engine/vk_engine/state/chunk_view.h"
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/highway.h"
 #include "engine/volcano.h"
@@ -43,6 +45,7 @@
 #include <functional>
 #include <future>
 #include <sstream>
+#include <unordered_map>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -1249,10 +1252,16 @@ static void hw_build_chunk(int id, std::vector<game::LevelMesh>& lms, const glob
 // result made before something broke - the session's gen() moved on - or for another chart is
 // dropped and made again. A chunk remade because something in it broke (roadside_break.cpp) is still
 // made at once: hw_chunk_remake without a prepared result.
+// IN TIERS (2026-12-25): a stretch is 300 m long and held to 1900 m, so nearly all of them are far - and each was on the
+// card whole. Now the worker makes each mesh at the tier its distance asks for (engine/chunk_store.h: whole, from its
+// quarter level on, from its sixteenth on), and makes the stretch again when that changes; there is no file, the meshes
+// come from the road's line. The new one waits beside the old until its ray-tracing structures are built (g_hw_coming).
+struct HwChain { chunks::Chunk c; int tier = 0; float ssdm = 0.0f; };      // (one a mesh; c.tiers 0: held whole always)
 struct HwBuilt {
     int id = -1;
     std::vector<game::LevelMesh> lms;
     std::vector<MeshLods> lods;            // (one per mesh; levels 0: none)
+    std::vector<HwChain> chain;
     glm::vec3 org{0.0f};
     uint32_t serial = 0, gen = 0;
     float ms = 0.0f;                       // (the worker's time: VIBE_LOG_HIGHWAY)
@@ -1266,9 +1275,13 @@ HwBuilt* g_hw_ready = nullptr;             // (hw_chunk_remake takes this one wh
 //  nothing there) and queued here; the worker makes it again with its levels and that one takes its place.)
 std::vector<int> g_hw_relod;
 int g_hw_relod_job = -1;                    // (the chunk the worker is making again for its levels)
+std::unordered_map<int, std::vector<HwChain>> g_hw_chain;      // (by chunk: what each of its parts holds)
+struct HwComing { int id = -1; std::vector<HwChain> chain; };      // (its parts: hw_coming_)
+HwComing g_hw_coming;                       // (made again at other tiers, its ray-tracing structures still being built)
+size_t g_hw_tier_swaps = 0;
 }
 static HwBuilt hw_build_async(int id, globe::Ring rg, lane_edge::Ground lane_ground, std::shared_ptr<const prop_break::Session> view,
-                              uint32_t serial, uint32_t gen) {
+                              uint32_t serial, uint32_t gen, PView cam, glm::vec3 lead, float reach) {
     jobs::Background bg;
     CPU_SCOPE("+hw-build");
     const auto t0 = std::chrono::steady_clock::now();
@@ -1280,7 +1293,8 @@ static HwBuilt hw_build_async(int id, globe::Ring rg, lane_edge::Ground lane_gro
     // (the vertices relative to a point of the chunk's own: see hw_chunk_remake)
     if (!b.lms.empty() && !b.lms[0].verts.empty()) b.org = glm::round(b.lms[0].verts[0].p);
     static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
-    b.lods.resize(b.lms.size());
+    static const bool no_tiers = std::getenv("VIBE_NO_CHUNK_TIERS") != nullptr;
+    b.lods.resize(b.lms.size()); b.chain.resize(b.lms.size());
     for (size_t k = 0; k < b.lms.size(); ++k) {
         game::LevelMesh& lm = b.lms[k];
         for (auto& v : lm.verts) v.p -= b.org;
@@ -1288,6 +1302,21 @@ static HwBuilt hw_build_async(int id, globe::Ring rg, lane_edge::Ground lane_gro
         // (the same test make_mesh_part makes before it asks for levels; a sign cell is drawn whole: none)
         if (!(id >= kSignId && id < kTrackId) && !no_lod && !lm.sway && lm.tex_albedo != -3 && !lm.verts.empty() && !lm.idx.empty())
             b.lods[k] = build_mesh_lods_cached(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size());
+        if (no_tiers || no_lod || b.lods[k].levels <= 0 || lm.tex_albedo == -7 || lm.full_emissive) continue;
+        const chunks::Source src{ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size(), &b.lods[k] };
+        chunks::Arrays at[chunks::kTiers];
+        HwChain& C = b.chain[k];
+        C.c = chunks::plan(src, at); C.ssdm = lm.ssdm;
+        if (!C.c.tiers) continue;
+        const glm::vec3 lo = lm.bmin + b.org, hi = lm.bmax + b.org;
+        C.tier = p_tier_at(C.c, -1, C.ssdm, lo, hi, director::swept_box(cam.eye, lead, lo, hi) / reach, cam);
+        if (C.tier <= 0) continue;
+        chunks::Arrays& a = at[C.tier];
+        static_assert(sizeof(game::LevelVertex) == sizeof(Vertex));
+        lm.verts.resize(a.verts.size());
+        std::memcpy(lm.verts.data(), a.verts.data(), a.verts.size() * sizeof(Vertex));
+        lm.idx = std::move(a.idx);
+        b.lods[k] = std::move(a.lods);
     }
     b.ms = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     return b;
@@ -1304,6 +1333,7 @@ void VulkanEngine::hw_objects_shift(glm::dvec2 s) {
                 g.xf_prev = g.xf;
                 g.bmin += sh; g.bmax += sh;
             }
+        for (CastleMeshGpu& g : hw_coming_) { g.xf = glm::translate(glm::mat4(1.0f), sh) * g.xf; g.xf_prev = g.xf; g.bmin += sh; g.bmax += sh; }
         ++hw_gen_;                             // (the ray-tracing structure takes the new places)
     }
     g_serial = globe::chart_serial();
@@ -1410,12 +1440,38 @@ void VulkanEngine::hw_objects_poll() {
             const glm::vec3 m = track ? roadside::track_cell_middle(id - kTrackId) : sign ? sign_cell_middle(size_t(id - kSignId)) : lane ? lane_edge::stretch_middle(size_t(id - kLaneId)) : stretch_middle(size_t(id));
             if ((lane || track ? lane_here : here) && !rechart && glm::distance(glm::vec2(m.x, m.z), glm::vec2(eye.x, eye.z)) < (track ? kTrackFree : sign ? kSignFree : lane ? kLaneFree : kFree) && eye.y - m.y < 2500.0f) { ++k; continue; }
         }
+        g_hw_chain.erase(id);
+        if (g_hw_coming.id == id) { hw_retired_.emplace_back(12, std::move(hw_coming_)); g_hw_coming = {}; hw_coming_.clear(); }
         hw_retired_.emplace_back(12, std::move(hw_chunks_[k].second));
         hw_chunks_.erase(hw_chunks_.begin() + ptrdiff_t(k));
         ++hw_gen_;
     }
     director::the().turns.idle(director::kRoadside);      // (until a finished stretch waits, below)
     if ((!here && !lane_here) || !hw_retired_.empty()) return;
+    // Made at other tiers and its ray-tracing structures built: it takes the place of the one before it.
+    if (g_hw_coming.id >= 0) {
+        const auto busy = [](const CastleMeshGpu& g) { return partblas::pending(g) || gpu_async_as_pending(uint64_t(g.mesh.vertex_buffer)) || gpu_async_as_pending(uint64_t(g.mesh.index_buffer)); };
+        if (std::any_of(hw_coming_.begin(), hw_coming_.end(), busy)) return;
+        for (auto& ch : hw_chunks_) {
+            if (ch.first != g_hw_coming.id) continue;
+            const auto was = g_hw_chain.find(ch.first);
+            if (was != g_hw_chain.end() && was->second.size() == ch.second.size() && ch.second.size() == hw_coming_.size())
+                for (size_t k = 0; k < ch.second.size(); ++k) {      // (the level on the screen keeps its place in the chain: no fade from another)
+                    CastleMeshGpu& n = hw_coming_[k];
+                    const chunks::Chunk& c = g_hw_coming.chain[k].c;
+                    if (ch.second[k].lod_shown < -1 || !c.tiers || !was->second[k].c.tiers) continue;
+                    const int in_chain = ch.second[k].lod_shown + c.tier[was->second[k].tier].first + 1;
+                    n.lod_shown = n.lod_from = std::clamp(in_chain - (c.tier[g_hw_coming.chain[k].tier].first + 1), -1, n.lod_levels - 1);
+                }
+            hw_retired_.emplace_back(12, std::move(ch.second));
+            ch.second = std::move(hw_coming_);
+            g_hw_chain[ch.first] = std::move(g_hw_coming.chain);
+            ++hw_gen_; ++g_hw_tier_swaps;
+            break;
+        }
+        g_hw_coming = {}; hw_coming_.clear();
+        return;
+    }
     // Make: the nearest missing stretch within kLoad, one a frame.
     int want = -1; float best = kLoad;
     const size_t n = here ? stretch_count() : 0;
@@ -1510,13 +1566,42 @@ void VulkanEngine::hw_objects_poll() {
         g_hw_relod.erase(g_hw_relod.begin());
         for (const auto& ch : hw_chunks_) if (ch.first == id) { want = id; g_hw_relod_job = id; break; }
     }
+    // Nothing missing: a stretch that should be finer - the nearest first - else the one with the most to give back.
+    const director::Director& dir = director::the();
+    PView view;
+    view.eye = player_.eye_position();
+    view.half_h = 0.5f * float(render_extent_.height); view.px_m = view.half_h * std::max(std::abs(current_frame_view_.proj[1][1]), 0.1f);
+    if (want < 0 && !sync && frame_number_ % 6 == 0) {
+        float near_d = 1e9f; size_t most = 256 * 1024; int finer = -1, coarser = -1;
+        size_t n_tier[chunks::kTiers] = {};
+        for (const auto& ch : hw_chunks_) {
+            const auto it = g_hw_chain.find(ch.first);
+            if (it == g_hw_chain.end() || it->second.size() != ch.second.size()) continue;
+            size_t gain = 0;
+            for (size_t k = 0; k < ch.second.size(); ++k) {
+                const HwChain& C = it->second[k];
+                if (!C.c.tiers) continue;
+                ++n_tier[C.tier];
+                const CastleMeshGpu& g = ch.second[k];
+                const float d = director::swept_box(view.eye, dir.lead, g.bmin, g.bmax) / dir.room.scale;
+                const int t = p_tier_at(C.c, C.tier, C.ssdm, g.bmin, g.bmax, d, view);
+                if (t < C.tier && d < near_d) { near_d = d; finer = ch.first; }
+                if (t > C.tier) gain += size_t(C.c.tier[C.tier].verts - C.c.tier[t].verts) * sizeof(Vertex) + size_t(C.c.tier[C.tier].idx - C.c.tier[t].idx) * (4 + 15);
+            }
+            if (gain > most) { most = gain; coarser = ch.first; }
+        }
+        want = finer >= 0 ? finer : coarser;
+        g_hw_relod_job = want;
+        if (static const bool lg = std::getenv("VIBE_LOG_PLACES") != nullptr; lg && frame_number_ % 600 == 0)
+            log::infof("[chunks] roadside: meshes whole %zu, at a quarter %zu, at a sixteenth %zu; %zu stretches made again so far", n_tier[0], n_tier[1], n_tier[2], g_hw_tier_swaps);
+    }
     if (want < 0) return;
     if (sync) { hw_chunk_remake(want); return; }
     const lane_edge::Ground lg = [this](float x, float z) {
         return (!terrain_data_.heights.empty() && std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_ground_height(x, z, rt_.water_level, 9);
     };
     g_hw_job = std::async(std::launch::async, hw_build_async, want, rg, lg, std::make_shared<const prop_break::Session>(prop_break::session()),
-                          globe::chart_serial(), prop_break::session().gen());
+                          globe::chart_serial(), prop_break::session().gen(), view, dir.lead, dir.room.scale);
 }
 
 // Makes roadside chunk `id` (hw_build_chunk) and puts it in: in the place of the one that has that id (that one
@@ -1552,18 +1637,27 @@ void VulkanEngine::hw_chunk_remake(int want) {
             for (auto& v : lm.verts) v.p -= org;
             lm.bmin -= org; lm.bmax -= org;
             if ((quick || sign_cell) && asks_levels(lm)) stash_mesh_lods(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size(), MeshLods{});
-        } else if (k < pre->lods.size() && (pre->lods[k].levels > 0 || sign_cell) && asks_levels(lm))
+        } else if (k < pre->lods.size() && (pre->lods[k].levels > 0 || sign_cell || pre->chain[k].tier > 0) && asks_levels(lm))
             stash_mesh_lods(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size(), std::move(pre->lods[k]));
         CastleMeshGpu g = make_mesh_part(lm);
         // (signs round 2: a sign is drawn whole at any distance - its lettering is geometry, and the coarser index
         //  levels of mesh_lod.h took triangles out of the letters from 18 m: boards could not be read)
         if (want >= kSignId && want < kTrackId) g.lod_levels = 0;
+        if (pre && pre->chain[k].c.tiers) {
+            g.chunk_key = (uint64_t(1) << 60) | (uint64_t(pre->gen & 0xFFFFFu) << 40) | (uint64_t(uint32_t(want)) << 12) | uint64_t(k);
+            if (pre->chain[k].tier > 0) g.lod_whole = pre->chain[k].c.whole;
+        }
         g.xf = glm::translate(glm::mat4(1.0f), org);
         g.xf_prev = g.xf;
         g.bmin += org; g.bmax += org;
         parts.push_back(std::move(g));
     }
-    { CPU_SCOPE("+hw-remake-blas"); build_mesh_part_blas(parts); }
+    { CPU_SCOPE("+hw-remake-blas"); build_mesh_part_blas(parts, true); }
+    std::vector<HwChain> chain;
+    if (pre) chain = std::move(pre->chain);
+    if (g_hw_coming.id == want) { hw_retired_.emplace_back(12, std::move(hw_coming_)); g_hw_coming = {}; hw_coming_.clear(); }
+    if (pre && present) { hw_coming_ = std::move(parts); g_hw_coming = { want, std::move(chain) }; return; }      // (hw_objects_poll puts it in once its ray-tracing structures are built)
+    if (pre) g_hw_chain[want] = std::move(chain); else g_hw_chain.erase(want);
     bool swapped = false;
     for (auto& ch : hw_chunks_)
         if (ch.first == want) { hw_retired_.emplace_back(12, std::move(ch.second)); ch.second = std::move(parts); swapped = true; break; }
@@ -1657,6 +1751,7 @@ void VulkanEngine::hw_objects_destroy() {
     if (g_hw_job.valid()) g_hw_job.wait();       // (a chunk still being made: its result is let go)
     g_hw_job = {};
     g_hw_relod.clear(); g_hw_relod_job = -1;
+    destroy_mesh_parts(hw_coming_); hw_coming_.clear(); g_hw_coming = {}; hw_coming_.clear(); g_hw_chain.clear();
     rbreak_destroy();         // (the loose pieces: roadside_break.cpp)
 
     for (auto& r : hw_retired_) destroy_mesh_parts(r.second);

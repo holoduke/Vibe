@@ -245,6 +245,25 @@ int VulkanEngine::glass_take(void* prep_out, const CastleMeshGpu* gpu, glm::vec3
     // sheet's. The physics' copy of it goes (bolts fly through glass); the walker's stays
     // until a pane is out.
     int cols = 0, bodies = 0;
+    const std::vector<collision::AABB>& list = pkg ? pkg_colliders_own() : world_.aabbs;
+    // (the thin boxes near the part, found once: every sheet through every building's boxes was 10 - 13 ms of the frame a
+    //  shopping centre of 320 panes came in - 2026-12-25)
+    std::vector<size_t> thin;
+    {
+        glm::vec3 lo(1e30f), hi(-1e30f);
+        for (const GlassState::Sheet& S : P->sheets) {
+            const glm::vec3 c = S.origin + S.u * S.size.x + S.v * S.size.y;
+            lo = glm::min(lo, glm::min(S.origin, c)); hi = glm::max(hi, glm::max(S.origin, c));
+        }
+        const glm::vec3 off = pkg ? P->base : glm::vec3(0.0f);
+        lo += off - 0.6f; hi += off + 0.6f;
+        for (size_t ai = pkg ? 0 : world_.brushes.size(); ai < list.size(); ++ai) {
+            const collision::AABB& a = list[ai];
+            if (a.max.x < lo.x || a.min.x > hi.x || a.max.y < lo.y || a.min.y > hi.y || a.max.z < lo.z || a.min.z > hi.z) continue;
+            const glm::vec3 d = a.max - a.min;
+            if (std::min({ d.x, d.y, d.z }) <= 0.51f) thin.push_back(ai);
+        }
+    }
     for (GlassState::Sheet& S : P->sheets) {
         const glm::vec3 an = glm::abs(S.n);
         const int k = an.x > 0.98f ? 0 : an.y > 0.98f ? 1 : an.z > 0.98f ? 2 : -1;
@@ -253,8 +272,7 @@ int VulkanEngine::glass_take(void* prep_out, const CastleMeshGpu* gpu, glm::vec3
         const glm::vec3 smin = glm::min(S.origin, far_corner), smax = glm::max(S.origin, far_corner);
         const int k1 = (k + 1) % 3, k2 = (k + 2) % 3;
         const float sheet_area = S.size.x * S.size.y;
-        const std::vector<collision::AABB>& list = pkg ? pkg_colliders_own() : world_.aabbs;
-        for (size_t ai = pkg ? 0 : world_.brushes.size(); ai < list.size(); ++ai) {
+        for (size_t ai : thin) {
             collision::AABB a = list[ai];
             if (pkg) { a.min -= P->base; a.max -= P->base; }      // (the packages' boxes are home coordinates; the sheet is from the base)
             if (a.max[k] - a.min[k] > 0.5f) continue;

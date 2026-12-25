@@ -86,7 +86,7 @@ struct WaterSim {
     VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkDescriptorSet set[2] = {};
-    VkImageView set_hview[2] = {};
+    uint32_t set_hgen[2] = {};      // (which exchange of the height map the set has: height_full_gen_)
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pipe = VK_NULL_HANDLE;
     bool ok = false;
@@ -543,15 +543,15 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
     barrier_all(cmd);       // (last frame's readers of the pictures and the parameters are done)
     vkCmdUpdateBuffer(cmd, W.params, 0, sizeof(P), &P);
     // the home tile's ground for the banks (its view changes when the ground is baked again)
-    if (W.set_hview[fset] != terrain_height_full_view_ && terrain_height_full_view_) {
+    if (W.set_hgen[fset] != height_full_gen_ && terrain_height_full_view_) {
         VkDescriptorImageInfo hi{ terrain_height_full_sampler_, terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = W.set[fset]; w.dstBinding = 8; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &hi;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-        W.set_hview[fset] = terrain_height_full_view_;
+        W.set_hgen[fset] = height_full_gen_;
     }
-    if (!W.set_hview[fset]) return;
+    if (!W.set_hgen[fset]) return;
     barrier_all(cmd);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, W.pipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, W.layout, 0, 1, &W.set[fset], 0, nullptr);

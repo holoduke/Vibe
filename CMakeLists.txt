@@ -924,6 +924,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/works_world.cpp
     src/engine/vk_engine/places/station_detail.cpp
     src/engine/vk_engine/places/residential.cpp
+    src/engine/vk_engine/places/tier_pool.cpp
     src/engine/vk_engine/places/package_stream.cpp
     src/engine/vk_engine/people/npc_hits.cpp
     src/engine/vk_engine/ui/ui_gamehud.cpp
@@ -949,6 +950,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/world_textures.cpp
     src/engine/vk_engine/terrain/terrain_edit.cpp
     src/engine/vk_engine/render/terrain_shadow_bake.cpp
+    src/engine/vk_engine/terrain/height_maps.cpp
     src/engine/vk_engine/terrain/terrain_textures.cpp
     src/engine/vk_engine/places/props.cpp
     src/engine/vk_engine/vehicles/spacejets.cpp

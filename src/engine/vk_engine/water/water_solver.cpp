@@ -82,7 +82,7 @@ struct Solver {
     VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkDescriptorSet set = VK_NULL_HANDLE;
-    VkImageView set_hview = VK_NULL_HANDLE;
+    uint32_t set_hgen = 0;      // (height_full_gen_)
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pipe = VK_NULL_HANDLE, draw = VK_NULL_HANDLE;
     bool ok = false;
@@ -492,7 +492,7 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
     }
     W.parts_drawn = false;
     if (W.steps <= 0 || !W.have_state) return;
-    if (W.set_hview != terrain_height_full_view_) {
+    if (W.set_hgen != height_full_gen_) {
         VkDescriptorImageInfo hi{ terrain_height_full_sampler_, terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = W.set; w.dstBinding = 8; w.descriptorCount = 1;
@@ -500,7 +500,7 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
         // (the set is used by this frame's commands only after this point; the previous frame's are done
         //  with it when the view changes - the ground is baked again between frames)
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-        W.set_hview = terrain_height_full_view_;
+        W.set_hgen = height_full_gen_;
     }
     // 13: the ground round the camera beyond the home tile (veg_stream.cpp's near-field bake, texture slot
     // kTexVegShade - replaced when its first bake lands): the solver's bed there (THE SEA BY THE SHORE)
