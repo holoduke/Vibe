@@ -168,13 +168,18 @@ contacts into the time the first court takes for eight. Use `interval(style)`
 for the spacing. The two flight arcs meet at a bounce unless the player
 intercepts the ball in the air.
 
-Players split-step on the opponent's hit and plant before their own. The feet
+Players split-step on the opponent's hit and plant before their own. Since 2026-12-25 each
+of the six is a clip of its own, 12 s long ([how they are made](../animation/actions.md)). The
+way they run, the places where the strings meet the ball and the server's hand under it are
+written from those clips into `npc/tennis_paths.inl`, so body, ball and network position agree. The feet
 and the network position sample the same path from `root`. Interrupting one player
 pauses that pair. Both resume when back in position. Multiplayer clients recover
 the drill from the station in the aim field and the clock in the idle action timer.
 
-`people/sports_pose.h` solves each body against its own skeleton. The hands position the
-racket or dumbbells, and the feet follow the treadmill belt or court. The renderer shares
+`people/sports_pose.h` solves gym members, footballers and anglers against their own skeleton. The hands position the
+dumbbells, and the feet follow the treadmill belt. `people/tennis_pose.h` puts the tennis clips on
+the wearer: shoes and strings where the clip has them whatever the size, the racket in the fist, the
+free hand on it where the clip has it there, the eyes on the ball. A short arm leans into the ball. The renderer shares
 one equipment mesh and draws one moving ball per active court. Run `--tests=sports,anim`
 to check placement, interruptions, multiplayer timing, ball flight and racket contact.
 

@@ -46,6 +46,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/people/eye_contact.h"
 #include "engine/vk_engine/people/fishing_kit.h"
 #include "engine/vk_engine/people/beach_play.h"      // (friends on the beach: their clips, the ball, the disc)
+#include "engine/vk_engine/people/tennis_pose.h"
 #include "engine/vk_engine/people/party_play.h"      // (the party centre's guests and staff: their clips, the bowler's hand, the cue)
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
@@ -4363,8 +4364,13 @@ void VulkanEngine::npc_pose(float dt) {
                     float end=npc::sports::side(lv->yaw);
                     bool football=npc::football::playing(lv->style);
                     glm::vec3 ball=football ? sports_pose::turn(0,lv->yaw,0)*(lv->aim-lv->pos) : glm::vec3(0);
-                    fitted=sports_pose::solve({art.skeleton(),art.rig(),rest_points,body_P_,body_R_},
-                        {look.width,look.height,look.width},lv->style,lv->act_t,end,lv->id,gear,
+                    const sports_pose::Body wearer{art.skeleton(),art.rig(),rest_points,body_P_,body_R_};
+                    const glm::vec3 size{look.width,look.height,look.width};
+                    if (npc::sports::tennis(lv->style)) {
+                        static tennis_pose::Sampler takes;
+                        const float t=npc::sports::time(lv->style,lv->act_t);
+                        fitted=tennis_pose::solve(wearer,size,takes.at(*anim_set_.runtime,lv->style,t,end),lv->style,lv->act_t,end,gear);
+                    } else fitted=sports_pose::solve(wearer,size,lv->style,lv->act_t,lv->id,gear,
                         lv->speed,(lv->seat&2)!=0,ball,&athlete.football,dt);
                     if (fitted) {
                         if (football) gear.ball=lv->aim;

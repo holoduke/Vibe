@@ -315,12 +315,16 @@ bool cook_takes(const std::string& dir, const std::vector<TakeSource>& sources, 
             if (!travels) {
                 const float seam = close_loop_seam(clip);
                 if (log) { char b[96]; std::snprintf(b, sizeof(b), seam < 0.0f ? ": loop seam %.0f deg NOT closed (no loop)" : ": loop seam %.0f deg closed", double(std::fabs(seam))); log(src.name + b); }
-                if (const float up = lift_to_floor(skel, clip); up > 0.0f && log) { char b[96]; std::snprintf(b, sizeof(b), ": lifted %.1f cm to the floor", double(up) * 100.0); log(src.name + b); }
+                if (const float up = src.plant_toes ? 0.0f : lift_to_floor(skel, clip); up > 0.0f && log) { char b[96]; std::snprintf(b, sizeof(b), ": lifted %.1f cm to the floor", double(up) * 100.0); log(src.name + b); }
             }
         }
         if (src.stride_scale != 1.0f) {
             const int n = stretch_stride(skel, clip, src.stride_scale);
             if (log) log(src.name + ": steps x" + std::to_string(src.stride_scale) + ", hips lowered up to " + std::to_string(n) + " mm (stride stretch)");
+        }
+        if (src.plant_toes) {
+            const int n = plant_toes(skel, clip);
+            if (log) log(src.name + ": " + std::to_string(n) + " stances held by the ball of the foot");
         }
         limit_and_log(skel, clip, cp, src.name, log);     // (after every pass that moves joints)
         relabel_contacts_strict(skel, clip);

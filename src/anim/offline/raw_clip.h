@@ -115,6 +115,12 @@ int remove_spikes(RawClip& c, float min_deg = 6.0f);
 // heights). Returns how far it was lifted (metres; 0 = within a centimetre already).
 float lift_to_floor(const SkeletonDef& s, RawClip& c, float share = 0.05f);
 
+// SHOES THAT STAND ON THEIR BALLS (2026-12-25, tennis): clean_foot_skate holds the ankle, and a heel that comes up then drags
+// the toes along. Here a stance (toes low and slow, in a loop also across its seam) is held by the ball of the foot, at the
+// height it has at rest; the swing between two stances carries the difference over, the hips come down where a leg is too
+// short. For a loop whose last frame is its first. Returns the number of stances.
+int plant_toes(const SkeletonDef& s, RawClip& c, float max_height = 0.07f, float max_speed = 0.9f);
+
 // A CLIMB (2026-12-09; car_in_high, car_out_high - getting into and out of a high cab). Two faults of these generated takes:
 // (1) the retarget's ground is the lower ankle's MIDDLE height over the take, and a take that climbs spends most of its time
 // up on the step - the step became the ground and the first two fifths of car_in_high stood half a metre IN the road;
