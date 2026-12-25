@@ -1773,6 +1773,8 @@ own shirt), drawn on the skeleton by `people/hiker_gear.cpp`. The straps are fit
   NO_PACK=1`, `wardrobe.py -- sew|cook <who>@overall`, then `hide_covered.py --write <who>_body_overall` once. That
   also draws the upper half in behind the waistband (`draw_in`) and presses the gathers under it flat (`press`; one that had folded back looked
   like a hole). Both only for `kOveralls`. The reflective band at waist height is left out on an overall.
+  The job `worker` (road works, quarry, pit) wears the same overall in high-vis orange (`.outfits` `for tech,worker`; `player_body.cpp` gives it the
+  zip and pockets); the outfits `worker` and `worker_f` are no longer listed, their files are still in `assets/people_mh`.
 - **The hard hat** was the soldier's netted helmet in white paint (21,687 triangles near by). `mh_kit.py hardhat` makes a smooth shell with
   three ridges, a lip and a peak: about 3,300, 700 and 180. `people.glsl` draws it as plastic (part 12 of somebody with a worker's bands).
   `tools/character/swap_hardhat.py` puts it into cooked bodies and leaves the hair under it out; a full cook makes the same hat.

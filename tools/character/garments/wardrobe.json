@@ -495,9 +495,9 @@
    }
   },
   "overall": {
-   "about": "(2026-12-26) A technician's overall: the upper half (long sleeves) ends under the waistband of the straight work trousers, both in one colour (wear.txt `tech`, fabric coverall). With the hard hat. The trousers are sewn on the body itself (over the upper half its hem pressed through as a ledge); hide_covered.py then takes the upper half away below the waistband. On tiles the atlas has already: cook with NO_PACK=1.",
+   "about": "(2026-12-26) A technician's overall: the upper half (long sleeves) ends under the waistband of the straight work trousers, both in one colour (wear.txt `tech`, fabric coverall); in high-vis orange for the job \"worker\" (road works, quarry, pit), in place of the outfits worker and worker_f. With the hard hat. The trousers are sewn on the body itself (over the upper half its hem pressed through as a ledge); hide_covered.py then takes the upper half away below the waistband. On tiles the atlas has already: cook with NO_PACK=1.",
    "weight": 1,
-   "for": "tech",
+   "for": "tech,worker",
    "hardhat": true,
    "palette": {
     "third": "hardhat"
@@ -512,7 +512,7 @@
      "variant": "overall",
      "print": "plain",
      "kind": "top",
-     "palette": "work_trousers",
+     "palette": "hivis_orange",
      "tile_of": "shirt_long/fitted_shirt_long",
      "tint": "0.06,0.11,0.22"
     },
@@ -520,7 +520,7 @@
      "pattern": "linen_shorts",
      "variant": "overall",
      "kind": "bottom",
-     "palette": "work_trousers",
+     "palette": "hivis_orange",
      "tile_of": "linen_m/linen_shorts_trousers",
      "tint": "0.06,0.11,0.22"
     }
@@ -918,16 +918,6 @@
    "outfit": "medic"
   },
   {
-   "who": "orlando",
-   "raw": "c_orlando",
-   "outfit": "worker"
-  },
-  {
-   "who": "victor",
-   "raw": "c_victor",
-   "outfit": "worker"
-  },
-  {
    "who": "walter",
    "raw": "c_walter",
    "outfit": "police",
@@ -973,22 +963,6 @@
    "outfit": "pilot",
    "set": {
     "bottom": "khaosmdf503"
-   }
-  },
-  {
-   "who": "etta",
-   "raw": "c_etta2",
-   "outfit": "worker_f",
-   "set": {
-    "bottom": "sweatpants"
-   }
-  },
-  {
-   "who": "sanne",
-   "raw": "c_sanne",
-   "outfit": "worker_f",
-   "set": {
-    "bottom": "yogapants"
    }
   },
   {

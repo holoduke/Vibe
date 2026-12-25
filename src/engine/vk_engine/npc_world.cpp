@@ -1790,6 +1790,7 @@ void VulkanEngine::npc_tick(float dt) {
             // (somebody at work by his clothes: the shops' staff, a technician - wear.txt `shop`, `tech`)
             if (w == "clerk") return v.kind == npc::Kind::Person && v.car == npc::kNoCar && npc::is_shop_staff(uint8_t(v.look));
             if (w == "technician") return v.kind == npc::Kind::Person && v.car == npc::kNoCar && npc::dress_of(v.look) == npc::Dress::Technician;
+            if (w == "worker") return v.kind == npc::Kind::Person && v.car == npc::kNoCar && npc::dress_of(v.look) == npc::Dress::Worker;
             if (v.act != npc::Act::None) return false;
             if (w == "bar") return v.pose == npc::Pose::Sit && v.style == 1;
             if (w == "table") return v.pose == npc::Pose::Sit && (v.style == 2 || v.style == 3);
