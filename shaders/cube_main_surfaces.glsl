@@ -1064,6 +1064,7 @@
                 vec3 tint = masonry ? vec3(.34,.18,.09) : vec3(.23,.20,.15);
                 albedo *= vec3(1.0) + amount * (age * tint + wear * (panels ? .21 : .145));
                 g_rf_rough *= 1.0 + amount * (.095 * age - .11 * wear);
+                if (ai == 41 && !wall) g_rf_rough *= 1.9;      // (trodden paving is matt: toward the sun it glared white beside the road, 2026-12-25)
             }
             // The castle road's paving set (slot 14 - only the stone bridge's deck carries it as a mesh):
             // the same sandy limestone as the road it carries on (road_paving.glsl; the scan's own

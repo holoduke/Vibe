@@ -15,7 +15,7 @@ level far draw far:*
 col gate.col
 nav gate.nav
 # materials: what the level's table said (vk_engine/places/rocket.cpp kMats) for the rows this model uses
-material g_kerb -1 0.4 0.4 0.385
+material g_kerb -1 0.29 0.29 0.28
 material o_concrete 28 1.12 1.1 1.07 tile 3.6
 material g_steel -1 0.05 0.052 0.058
 material o_soil -1 0.05 0.038 0.028

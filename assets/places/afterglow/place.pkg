@@ -31,7 +31,7 @@ roomlights 70 95 from building
 # 79 the wall pictures (gallery: eight upright, two wide), 78 the cells (posters, arcade screens, food) - tools/party/make_party_tex.py. A name bare: indoors, as bright by day.
 # `s.` / `p.`: outside - lit at night.
 material asph        38 0.80 0.81 0.84 tile 3.0
-material paver       41 0.96 0.93 0.88 tile 1.8
+material paver       41 0.50 0.51 0.51 tile 1.8
 material kerb        24 0.92 0.92 0.90 tile 2.0
 material soil        -1 0.060 0.042 0.030
 material stone_k     57 0.90 0.90 0.95 tile 2.4

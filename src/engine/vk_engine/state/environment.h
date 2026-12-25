@@ -7,6 +7,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/weather_surface.h"
+#include "engine/weather_forecast.h"
 #include "engine/rain_runoff.h"
 
 namespace vibe {
@@ -55,6 +56,14 @@ struct VulkanEngine::EnvState {
     bool  moon_light = false;     // the night sky model in use: moon (true) or the glow of the sun under the horizon
     float amb_k = 1.0f;          // night fill-light factor (1 by day and on a clear full-moon night)
     float overcast = 0.0f;       // the closed deck, 0..1, as the light sees it (core/descriptors.cpp "ONE SKY LIGHT")
+    weather::Forecast forecast;  // the weather that changes by itself (weather_forecast.h)
+    double live_day = 0.0;       // turns of the clock the showers go by, without the day clock
+    double gust_t = 0.0;         // seconds, for the gusts
+    float gust = 1.0f;           // the wind now against the weather's own (a gust > 1)
+    float recent_rain = 0.0f;    // the rain of the last minute (the drops a rainbow stands in)
+    float fog_veil = 0.0f;       // fog before the sky, packed for compose.frag (0: none)
+    float rainbow = 0.0f;        // 0..1 (compose.frag, through lens_fx.cpp)
+    float far_rain = 0.0f;       // 0..1: curtains of rain under the clouds far off (clouds.comp)
     float haze_k = 1.0f;         // the weather's thickening of the distance haze (1 clear; ground_haze.glsl via scene.atmo_params.z)
     float moon_vis = 1.0f;       // moon not hidden by terrain from the player (eased 0..1)
     float moon = 1.0f;           // moonlight in the sky right now, 0..1 (phase, height, setting)

@@ -434,7 +434,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
     vec3 sky_fill = cloud_sky_fill(elevation,daylight);
     amb = mix(amb, sky_fill, orbital);
     // An overcast or rain deck is lit from above through cloud: grey, not the blue of open sky.
-    amb = mix(amb, vec3(dot(amb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.02, 1.0, 0.98), 0.9 * clamp(pc.light_col.a, 0.0, 1.0));
+    amb = mix(amb, vec3(dot(amb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.02, 1.0, 0.98), 0.9 * clamp(mod(pc.light_col.a, 2.0), 0.0, 1.0));
     // What far clouds fade into: the sky in this direction.
     float elev = asin(clamp(rd.y, -1.0, 1.0));
     float az = 0.0;
@@ -694,6 +694,48 @@ void reproject(ivec2 px) {
     }
     imageStore(previous_clouds,px,c);
 }
+// RAIN SEEN FROM AFAR (2026-12-25): grey curtains that hang from the thickest clouds down to the land, streaked, leaning
+// with the wind. Ten steps along the ray under the cloud base, from 1.5 to 26 km; the weather map says where it rains, so
+// a curtain stands under its own cloud and moves on with it. Only against the sky, only while there are showers about.
+vec4 rain_shafts(ivec2 px) {
+    vec3 ro = pc.eye.xyz, rd = cloud_ray((vec2(px) + .5) / vec2(imageSize(o_clouds)));
+    float base = pc.params3.x;
+    if (ro.y > base || rd.y < -.03) return vec4(0.);
+    float amount = floor(pc.light_col.a * .5) / 16.;
+    float t1 = min(26000., hit_shell(ro, rd, base).y), t0 = 1500.;
+    if (t1 <= t0) return vec4(0.);
+    float size = max(pc.params2.w, .2);
+    float jit = fract(52.9829189 * fract(dot(vec2(px) + 5.588238 * mod(pc.params2.x, 64.), vec2(.06711056, .00583715))));
+    float od = 0.;
+    const int N = 10;
+    float prev = t0;
+    for (int i = 0; i < N; ++i) {
+        float next = t0 * pow(t1 / t0, float(i + 1) / float(N));
+        float t = mix(prev, next, jit), seg = next - prev;
+        prev = next;
+        vec3 p = ro + rd * t;
+        float alt = altitude(p), h = clamp(alt / base, 0., 1.);
+        // (what is low fell from the cloud a while ago: the cloud has gone on, the curtain leans back)
+        vec2 ho = home_off(p) + vec2(1., .35) * (1. - h) * 650.;
+        vec2 wl = ho / (kWeatherCell * size);
+        vec4 w = read_weather(pc.wx_a.zw + wl, wl);
+        float k = smoothstep(.07, .20, w.x + .35 * w.y);
+        if (k <= 0.) continue;
+        vec2 n = pc.shape0.xz + ho / (kShapePeriod * size);
+        float streak = textureLod(u_shape, vec3(n.x * 5., .37, n.y * 5.), 0.).r;
+        od += seg * k * (.35 + 1.3 * smoothstep(.25, .75, streak)) * mix(1., .75, h);
+    }
+    float a = 1. - exp(-od * amount / 1500.);
+    a *= .82 * smoothstep(-.03, .0, rd.y);
+    if (a < .004) return vec4(0.);
+    // The colour: the deck's shade in the sky behind it, brighter toward the sun.
+    float el = asin(clamp(rd.y, -1., 1.)), az = 0.;
+    vec2 s = pc.sun.xz;
+    if (dot(s, s) > 1e-8) az = acos(clamp(dot(normalize(rd.xz), normalize(s)), -1., 1.));
+    vec3 sky = textureLod(u_skyview, skyview_uv(max(el, .06), az), 0.).rgb * pc.params.w;
+    float lum = dot(sky, vec3(.2126, .7152, .0722));
+    return vec4(mix(sky, vec3(lum) * vec3(.95, 1., 1.05), .85) * .15 * a, a);
+}
 void render(ivec2 px) {
     ivec2 sz = imageSize(o_clouds);
     if (any(greaterThanEqual(px, sz))) return;
@@ -712,6 +754,7 @@ void render(ivec2 px) {
             c = ice + (1.0 - ice.a) * c;
         }
     } else if (sky && c.a < 0.995) c += (1.0 - c.a) * cirrus(px);
+    if (sky && pc.light_col.a >= 2.0) { vec4 r = rain_shafts(px); c = r + (1.0 - r.a) * c; }
     if (pc.params2.x>=64.) imageStore(raw_clouds, px, c); else imageStore(o_clouds, px, c);
 }
 // Mode 10: this frame's rays and the history make the layer. The history used to be dropped wherever its opacity was not

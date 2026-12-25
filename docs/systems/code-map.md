@@ -87,7 +87,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Upscaling / frame generation | `dlss.cpp`, `fsr2.cpp`, `fsr3.cpp`, `taa.cpp` |
 | Post: bloom, exposure, compose | `bloom.cpp`, `post.cpp`; metering, AgX look, local tone mapping, glare, motion blur, depth of field, colour-blind view, smoke from the fog volume, tracks in snow: `post_fx.cpp` ("Post effects" below) |
 | Sky, clouds, froxel fog (incl. lake mist) | `atmosphere.cpp` |
-| Day / night, weather, rain, lightning | `environment.cpp` |
+| Day / night, weather, rain, lightning | `environment.cpp`; what weather comes next: `engine/weather_forecast.h` |
 | Sun shadows (16-bit depth maps: `engine/shadow_map_format.h`, tests `[shadow][format]`) | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached), `far_object_shadow.cpp` (still objects' shadows past 620 m, in the tree grid's third square: `engine/tree_shadow.h`, `shaders/far_object_shadow.comp`, `tree_shadow.glsl`) |
 | Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `state/height_maps.h` + `height_maps.cpp` (how much of the two height maps is on the card), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp`, `engine/terrain_baseline.h` (the ground before an edit, kept only for tiles that were edited) |
 | Trees and bushes (GPU culled) | `vegetation.cpp` |

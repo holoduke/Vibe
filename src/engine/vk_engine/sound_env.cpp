@@ -514,7 +514,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
                 }
             }
         }
-        const float wind_ms = env_->water_wind.z;
+        const float wind_ms = env_->water_wind.z * env_->gust;      // (a gust is heard; the sea does not follow one)
         const float wind01 = std::clamp((wind_ms - 1.0f) / 17.0f, 0.0f, 1.0f);
         const float high = sound_space::smooth01((A.agl - 30.0f) / 170.0f);
         const float rain = std::clamp(env_->rain, 0.0f, 1.0f), snow = std::clamp(env_->snow, 0.0f, 1.0f);

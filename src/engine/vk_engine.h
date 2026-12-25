@@ -2091,7 +2091,7 @@ private:
     struct Wx { float cover = 0.05f, overcast = 0.0f, rain = 0.0f, thunder = 0.0f, wind = 0.1f, fog = 0.0f,
                       snow = 0.0f, snowfall = 0.0f, dark = 0.0f; };
     struct WxPreset { const char* name; Wx wx; float hour; };
-    static constexpr int kWxPresetCount = 11;
+    static constexpr int kWxPresetCount = 18;      // (weather::Kind, engine/weather_forecast.h)
     static const WxPreset kWxPresets[kWxPresetCount];
     Wx    wx_cur_{}, wx_tgt_{};
     // Seasons: how much of each is showing (they cross-fade over the transition time).
