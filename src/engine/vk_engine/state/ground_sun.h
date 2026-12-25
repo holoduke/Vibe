@@ -18,7 +18,7 @@ struct VulkanEngine::GroundSunState {
     // each. 0 = not made (the terrain pass traces its ray there), else 1/255 (in the shadow of a
     // still object) .. 1 (lit). (shaders/ground_sun_cache.glsl kGscL0 / the bake's constants - keep them the same)
     static constexpr int   kL0     = 4;
-    static constexpr int   kTop    = 9;                 // the last level (terrain_bake.h kLevels - 1)
+    static constexpr int   kTop    = 9;                 // the last level it is kept for (the pictures go on to 11)
     static constexpr int   kLayers = kTop - kL0 + 1;
     static constexpr int   kSize   = 2048;
     static constexpr float kTexel0 = 0.0075f;

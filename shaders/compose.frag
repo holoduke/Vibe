@@ -170,7 +170,9 @@ vec3 atmo_moon(vec3 dir) {
     return vec3(1.0, 0.97, 0.92) * (alb * (lit + earth) * edge * k) * ts;
 }
 
-vec3 atmo_sky(vec3 dir) {
+// `pl`: the planet in that direction (planet_surface: 77 000 instructions a call, the driver pastes every call in - so main()
+// asks for it once, at planet_once). Nothing for a direction above the horizon.
+vec3 atmo_sky_on(vec3 dir, vec4 pl) {
     vec3 sun = normalize(pc.sun_dir.xyz);
     float elev = asin(clamp(dir.y, -1.0, 1.0));
     vec2 dxz = dir.xz, sxz = sun.xz;
@@ -190,7 +192,6 @@ vec3 atmo_sky(vec3 dir) {
     }
     vec3 sky = L * atmo_sun_illum() + atmo_moon(dir);
     // From high up: the planet below (0 at ground level - nothing changes there).
-    vec4 pl = planet_surface(dir, sun);
     // Above the atmosphere the sky-view LUT no longer applies (it is made for a
     // camera inside the air): space is black, the air is a thin blue shell
     // seen from outside - a veil over the day side and a glow along the limb.
@@ -238,6 +239,7 @@ vec3 atmo_sky(vec3 dir) {
     }
     return sky;
 }
+vec3 atmo_sky(vec3 dir) { return atmo_sky_on(dir, planet_surface(dir, normalize(pc.sun_dir.xyz))); }
 
 // ---- Stars ----------------------------------------------------------
 // Drawn in the final (output-resolution) pass, never through the upscaler:
@@ -686,15 +688,16 @@ vec4 sky_cloud(vec2 uv) {
     return mix(c, crisp, max(edge,body));
 }
 
-vec3 scene_sky(vec3 dir, vec2 uv) {
+vec3 scene_sky_on(vec3 dir, vec2 uv, vec4 pl) {
     if (pc.atmo.x < 0.5) return sample_sky(dir);
-    vec3 sky = atmo_sky(dir);
+    vec3 sky = atmo_sky_on(dir, pl);
     if (pc.atmo.x > 1.5) {
         vec4 cl = sky_cloud(uv);
         sky = sky * (1.0 - cl.a) + cl.rgb;
     }
     return sky;
 }
+vec3 scene_sky(vec3 dir, vec2 uv) { return scene_sky_on(dir, uv, pc.atmo.x < 0.5 ? vec4(0.0) : planet_surface(dir, normalize(pc.sun_dir.xyz))); }
 
 // Share the distance fade across the pre-upscale and late passes. Nearby
 // silhouettes should not receive the full column of scattered sunlight.
@@ -923,6 +926,19 @@ void main() {
     // (the sky radiance already contains the atmosphere): a dark rim
     // around everything in front of the sky, worst looking into the sun.
     float edge_w = (depth >= 0.9999999) ? 1.0 : 0.0;
+    // THE PLANET BEHIND THIS PIXEL, ONCE (planet_once): the sky, the wrap round a far edge and the far fade all look along
+    // the pixel's own ray. Only where one of them can want it: sky among the depth taps, or land that far off.
+    vec3 px_dir = view_ray(gl_FragCoord.xy * pc.viewport.zw);
+    vec4 px_planet = vec4(0.0);
+    {
+        vec4 dg = dz_std(textureGather(history_depth, sample_uv, 0));
+        float dg_far = max(max(dg.x, dg.y), max(dg.z, dg.w)), up_m = (pc.atmo.z - 6360.0) * 1000.0;
+        // (the far fade's own reach, a little early: `range` below, and the long range's `gone`)
+        float fade_m = 0.45 * clamp(1500.0 + up_m * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, up_m));
+        bool fades = dg_far > 0.9995 && up_m > fade_m * -px_dir.y;
+        if (pc.atmo.x > 0.5 && px_dir.y < 0.0 && (fades || dg_far >= 0.9999999))
+            px_planet = planet_surface(px_dir, normalize(pc.sun_dir.xyz));
+    }
     vec3  edge_sky = vec3(0.0);
     float obj_depth = depth;
     float sky_w;
@@ -961,7 +977,7 @@ void main() {
                 // its radiance again to separate fog from the background.
                 if (sky_w < 0.999) {
                     vec3 dir = view_ray(gl_FragCoord.xy * pc.viewport.zw);
-                    vec3 sky_rad = scene_sky(dir, sample_uv);
+                    vec3 sky_rad = scene_sky_on(dir, sample_uv, px_planet);
                     edge_w = a;
                     edge_sky = sky_rad * a;
                 }
@@ -984,7 +1000,7 @@ void main() {
             // bilinear weights, so only a bilinear base cancels the clear
             // colour exactly (EASU weights left light / dark edge dots).
             vec3 base = source.rgb;
-            vec3 sky_rad = scene_sky(dir, sample_uv);
+            vec3 sky_rad = scene_sky_on(dir, sample_uv, px_planet);
             hdr = base + (sky_rad - kClear) * T;
             if (sky_w < 0.999) {
                 edge_w = sky_w;
@@ -1048,7 +1064,7 @@ void main() {
                 if (has_sky) sky_sum += w * textureLod(history_color, q, 0.0).rgb;
             }
             if (n_sky > 0.0) {
-                vec3 sky_c = has_sky ? sky_sum / n_sky : scene_sky(view_ray(gl_FragCoord.xy * pc.viewport.zw), sample_uv);
+                vec3 sky_c = has_sky ? sky_sum / n_sky : scene_sky_on(px_dir, sample_uv, px_planet);
                 // (no more than twice as bright as a plain sky: the sun's own disc behind a ridge is not smeared over it)
                 hdr = mix(hdr, sky_c, wrap_far * min(0.75 * n_sky / 6.4, 0.42));
             }
@@ -1113,8 +1129,8 @@ void main() {
                 float reach = clamp(1500.0 + alt_m * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, alt_m));
                 float gone = on_range * smoothstep(max(22000.0, 0.45 * reach), max(31000.0, 0.92 * reach), land.x);
                 if (gone > 0.0 && pc.atmo.x > 0.5) {
-                    vec3 over = atmo_sky(normalize(vec3(dir.x, max(dir.y, 0.004), dir.z)));
-                    if (dir.y < 0.0 && alt_m > 220.0) over = mix(over, atmo_sky(dir), smoothstep(220.0, 700.0, alt_m));
+                    vec3 over = atmo_sky_on(normalize(vec3(dir.x, max(dir.y, 0.004), dir.z)), vec4(0.0));
+                    if (dir.y < 0.0 && alt_m > 220.0) over = mix(over, atmo_sky_on(dir, px_planet), smoothstep(220.0, 700.0, alt_m));
                     hdr_obj = mix(hdr_obj, over * obj_w, gone);
                     planet_w = gone * obj_w;
                 }
@@ -1168,12 +1184,12 @@ void main() {
                     // distance washed out to a white band between 100 and 300 m.
                     vec3 tgt;
                     if (alt_m < 700.) {
-                        vec4 plc = planet_surface(pdir, normalize(pc.sun_dir.xyz));
+                        vec4 plc = px_planet;
                         wf *= plc.a;
                         tgt = plc.rgb;
-                        if (plc.a >= .999) tgt = mix(plc.rgb,atmo_sky(pdir),smoothstep(220.,700.,alt_m));
+                        if (plc.a >= .999) tgt = mix(plc.rgb,atmo_sky_on(pdir, px_planet),smoothstep(220.,700.,alt_m));
                     } else {
-                        tgt = atmo_sky(pdir);
+                        tgt = atmo_sky_on(pdir, px_planet);
                     }
                     // The near side of the terrain fade already contains
                     // clouds. Carry them on the far side at the same UV.
@@ -1201,7 +1217,7 @@ void main() {
             // Test the geometric horizon first. The planet already fills
             // those pixels, and sampling the sky there shades it again.
             float y_rel = sdir.y - planet_skyline(pc.atmo.z,6360.);
-            float sky_l = y_rel > 0. ? dot(atmo_sky(sdir), vec3(0.2126, 0.7152, 0.0722)) : 1.;
+            float sky_l = y_rel > 0. ? dot(atmo_sky_on(sdir, vec4(0.0)), vec3(0.2126, 0.7152, 0.0722)) : 1.;
             float night_k = 1.0 - smoothstep(0.004, 0.05, sky_l);
             if (night_k > 0.0) {
                 float cla = pc.atmo.x > 1.5 ? textureLod(u_clouds, sample_uv, 0.0).a : 0.0;

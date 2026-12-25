@@ -397,6 +397,7 @@ struct SceneUBO {
     glm::vec4  sky_ground;       // rgb the open land's bounce, a the sky's gain
     glm::vec4  sky_canopy;       // rgb the light under a closed canopy of leaves (engine/sky_light.h canopy_fill)
     glm::vec4  boat_hulls[15];  // drawn centre, right and up per speedboat (speedboat_hull.glsl)
+    glm::uvec4 water_tiles;     // the blocks the water pass is drawn in (shaders/water_tiles.glsl): buffer address, picture size, frame number
     glm::vec4  layout_end;      // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 
