@@ -10,6 +10,7 @@ import numpy as np
 
 W = 'build/trshot/video/'; C = W + 'clips/'; SR = 48000
 MUSIC = os.environ.get('VIDEO_MUSIC', '../quake-like/build/trshot/video/music.mp3')
+CARDS = ('logo', 'title')      # (still pictures: cards.py; each once in the film)
 OUT = 'docs/video/trailer.mp4'; LIMIT = 98_500_000
 
 exec(open('tools/video/cut.py', encoding='utf8').read())      # CUT: the pieces and their sounds; INTRO; CLUB, the club's music
@@ -76,15 +77,15 @@ def sound():
     print('\n'.join(l.strip() for l in r.splitlines()[-14:] if any(q in l for q in ('I:', 'LRA:', 'Peak:'))))
 
 def film():
-    seg = [p for p in pieces() if p[0] != '#']; names = list(dict.fromkeys(p[0] for p in seg if p[0] != 'title'))
-    inp = [q for n in names for q in ('-i', f'{C}{n}.mp4')] + ['-loop', '1', '-r', '60', '-t', '6', '-i', 'tools/video/title.png']
+    seg = [p for p in pieces() if p[0] != '#']; names = list(dict.fromkeys(p[0] for p in seg if p[0] not in CARDS))
+    inp = [q for n in names for q in ('-i', f'{C}{n}.mp4')] + [q for n in CARDS for q in ('-loop', '1', '-r', '60', '-t', '6', '-i', f'tools/video/{n}.png')]
     g = []; use = {n: sum(p[0] == n for p in seg) for n in names}; seen = dict.fromkeys(names, 0)
     for i, n in enumerate(names): g.append(f'[{i}:v]split={use[n]}' + ''.join(f'[{n}_{k}]' for k in range(use[n])))
     for j, (n, t, at, l, _) in enumerate(seg):
-        a, b = round(at * 60), round((at + l) * 60); src = f'[{len(names)}:v]' if n == 'title' else f'[{n}_{seen[n]}]'
-        if n != 'title': seen[n] += 1
+        a, b = round(at * 60), round((at + l) * 60); src = f'[{len(names) + CARDS.index(n)}:v]' if n in CARDS else f'[{n}_{seen[n]}]'
+        if n not in CARDS: seen[n] += 1
         fx = ',fade=t=in:st=0:d=0.5' if j == 0 else ''
-        if n == 'title': fx = f',fade=t=in:st=0:d=0.35,fade=t=out:st={l - .8}:d=0.75'
+        if n in CARDS: fx = f',fade=t=in:st=0:d=0.35,fade=t=out:st={l - .8}:d=0.75'
         look = ',' + LOOK.get(n, '') if LOOK.get(n) else ''
         g.append(f'{src}trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,fps=60,scale=1920:1080,format=yuv420p,setsar=1{look}{fx}[s{j}]')
     g.append(''.join(f'[s{j}]' for j in range(len(seg))) + f'concat=n={len(seg)}:v=1[v]')
@@ -93,11 +94,11 @@ def film():
     enc = ['-c:v', 'libx264', '-preset', 'slow', '-b:v', f'{kb}k', '-maxrate', '9000k', '-bufsize', '18M', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-r', '60',
            '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-passlogfile', W + 'pass']
     ff(*inp, '-/filter_complex', W + 'film.graph', '-map', '[v]', *enc, '-pass', '1', '-an', '-f', 'null', '-')
-    ff(*inp, '-i', W + 'mix.wav', '-/filter_complex', W + 'film.graph', '-map', '[v]', '-map', f'{len(names) + 1}:a', *enc, '-pass', '2', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', W + 'trailer.mp4')
+    ff(*inp, '-i', W + 'mix.wav', '-/filter_complex', W + 'film.graph', '-map', '[v]', '-map', f'{len(names) + len(CARDS)}:a', *enc, '-pass', '2', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', W + 'trailer.mp4')
     print(os.path.getsize(W + 'trailer.mp4'), 'bytes,', kb, 'kbit/s,', total(), 's')
 
 def sheet():
-    seg = [p for p in pieces() if p[0] not in ('#', 'title', 'intro')]; os.makedirs(W + 'cut', exist_ok=True)
+    seg = [p for p in pieces() if p[0] not in ('#', *CARDS, 'intro')]; os.makedirs(W + 'cut', exist_ok=True)
     from concurrent.futures import ThreadPoolExecutor
     def one(k):
         j, e = divmod(k, 2); n, t, at, l, _ = seg[j]; o = f'{W}cut/{k:03d}.jpg'

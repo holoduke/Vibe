@@ -1,5 +1,6 @@
 # The trailer's still pictures: the closing card (tools/video/title.png) and the cover (docs/video/poster.png).
 #   python tools/video/cards.py title
+#   python tools/video/cards.py logo                            the wordmark alone on black (tools/video/logo.png)
 #   python tools/video/cards.py poster <frame.png> <m:ss>       a picture of the film, the wordmark and the button with the film's length
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -13,6 +14,8 @@ if sys.argv[1] == 'title':
     im.paste(l, (960 - l.width // 2, y), l)
     ImageDraw.Draw(im).text((960, y + l.height + 90), 'github.com/holoduke/Vibe', font=font('segoeui', 40), fill=(214, 214, 220), anchor='mm')
     im.save('tools/video/title.png', optimize=True)
+elif sys.argv[1] == 'logo':
+    im = Image.new('RGB', (1920, 1080)); l = logo(980); im.paste(l, (960 - l.width // 2, 540 - l.height // 2), l); im.save('tools/video/logo.png', optimize=True)
 else:
     S = 2; W, H = 1024 * S, 576 * S                             # drawn at twice the size: smooth edges
     im = Image.open(sys.argv[2]).convert('RGB').resize((W, H), Image.LANCZOS)
