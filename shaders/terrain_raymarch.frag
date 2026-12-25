@@ -387,6 +387,9 @@ float rmRand(uvec3 seed) {
 layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#ifdef VIBE_HIT
+#include "water_tiles.glsl"
+#endif
 #include "sky_light.glsl"       // the sky's light on a surface: ONE source for every lit shader
 #include "surface_light.glsl"   // the formulas this ground and the deferred pass share: sun, shadow union, penumbra, sky, wet film
 #include "tower_sun.glsl"

@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1421 hooks.
+1422 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -819,6 +819,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_WATER_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp` |  | The stream, running water, rocks in the water (2026-11-26, later) |
 | `VIBE_NO_WATER_SKY_AMB` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_WATER_TAA` | `engine/vk_engine/render/frame.cpp`, `engine/vk_engine/render/rr_guides.cpp` | z: water keeps less history, taau.frag | World sound and live engines (2026-11-30) |
+| `VIBE_NO_WATER_TILES` | `engine/vk_engine/water/terrain_water_pass.cpp` |  | The terrain in passes: hit, ground, water (2026-11-27) |
 | `VIBE_NO_WET_BAND` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_NO_WET_SNOW_RULE` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_NO_WILDLIFE` | `engine/vk_engine/people/wildlife.cpp` |  |  |

@@ -93,6 +93,22 @@ vec4 pm_flowing_normal(vec2 uv, vec2 flow_rate, float foam, float time) {
     float foam_tex = mix(d0.z, d1.z, w) * fade;
     return vec4(n, foam_tex);
 }
+// THE GROUND FROM THE STORED HEIGHTS (2026-12-25), for the water's side questions - what the bent ray lands on, whether something
+// stands on the bed, the slope of the bed and of a hill in the mirror: the home map, else the ground baked round the camera
+// (1 km, a metre a texel); -1e9 where neither has it (over 500 m off: the caller has an answer that will do there). Each of
+// these asked the whole landscape formula, 50 000 instructions a copy, eight copies: the water took 131 s to compile of a
+// first start's 175. The bed straight under the pixel (wt_bed_y) still comes from the formula.
+bool wt_on_home(vec2 p) { return all(lessThan(abs(p), vec2(kHeightmapSide * 0.5 - 4.0))); }
+float wt_stored_h(vec2 p) { return wt_on_home(p) ? meshHeight(p) : nf_height_lin(p); }
+// Its normal, central differences over 3 m; y = 0: not stored there.
+vec3 wt_stored_n(vec2 p) {
+    vec4 h;
+    RM_ONE_COPY for (int i = 0; i < 4; ++i) {
+        float s = (i & 1) == 0 ? -1.5 : 1.5;
+        h[i] = wt_stored_h(p + (i < 2 ? vec2(s, 0.0) : vec2(0.0, s)));
+    }
+    return min(min(h.x, h.y), min(h.z, h.w)) > -1e8 ? normalize(vec3(h.x - h.y, 3.0, h.z - h.w)) : vec3(0.0);
+}
 // Underwater depth at world XZ (P_Malin's GetFlowDistance, adapted).
 // Returns 0 outside the water plane; positive metres below the surface.
 float pm_flow_depth(vec2 wp, float water_y, float ray_t) {
@@ -100,7 +116,8 @@ float pm_flow_depth(vec2 wp, float water_y, float ray_t) {
     // lookup) instead of the FBM, so flow/foam agree with the ground.
     if (scene.terrain_local_info.x > 0.5)
         return max(0.0, water_y - meshHeight(wp));
-    return max(0.0, water_y - terrainM_lod(wp, ray_t));
+    float h = wt_stored_h(wp);
+    return h > -1e8 ? max(0.0, water_y - h) : 2.0;
 }
 // Full P_Malin GetFlowRate port. Returns vec3(flow.x, flow.y, foam).
 // Flow is the local water velocity in XZ; foam is a 0..1 amount that
