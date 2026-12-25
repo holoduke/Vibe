@@ -1571,7 +1571,7 @@ void build_northbank() {
 // same inputs - the shipped bake is then not used until `vibe_roadbake` has written it again (the test
 // [roadbake] "the shipped bake" fails while a bake that claims today's inputs is not today's search).
 // 6 adds the paved circuit and access roads branching off the power station road.
-constexpr uint32_t kBuilderVersion = 6;          // ( 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
+constexpr uint32_t kBuilderVersion = 7;          // ( 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
 constexpr uint32_t kBakeMagic = 0x42525656u;          // "VVRB"
 constexpr uint32_t kBakeFormat = 1;
 const char* g_source = "";                             // roadnet::source()
@@ -2756,6 +2756,16 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
     }
     if (!any) return false;
     const float s_ref = std::round(s_near / 12.0f) * 12.0f;               // (a whole number of dash periods: the pattern keeps its place)
+    // EACH LINE'S METRES FROM ITS OWN MIDDLE (2026-12-25): the texel holds 24 bits of millimetres, +-8.4 km. Counted from
+    // the course's metres at the window, a road whose count starts at 40000 (the south highway) or more was cut off at the
+    // end of the range: one value all along it - its centre line's dashes ran together into a solid line and its
+    // wear had no change along the road. A line's middle is also the same wherever the window lies. (Longer than
+    // the range holds: from the window, as before.)
+    auto ref_of = [&](int li) {
+        if (li < 0 || size_t(li) >= g_lines.size() || g_lines[size_t(li)].s.empty()) return s_ref;
+        const std::vector<float>& S = g_lines[size_t(li)].s;
+        return S.back() - S.front() < 16700.0f ? std::round(0.5f * (S.front() + S.back()) / 12.0f) * 12.0f : s_ref;
+    };
     // The records (highway.h Junction; scene_ubo.glsl hw_jn): [0] J and the way out, [1] kind, width,
     // the side road's metres at J as the field counts them, the stop line's side; [2], [3] its heights.
     for (size_t r = 0; jn && r < g_jns.size() && r < size_t(kJnMax); ++r) {
@@ -2768,7 +2778,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
         }
         glm::vec4* o = jn + 4 * r;
         o[0] = glm::vec4(rj, rw);
-        o[1] = glm::vec4(float(J.kind), J.k, J.kind == Junction::kLane ? J.s0 - s_ref : (J.kind == Junction::kEnd ? J.flare : 0.0f), J.stop_side);      // ([1].z: a road end's bell mouth - road_field.glsl rm_hw_ad)
+        o[1] = glm::vec4(float(J.kind), J.k, J.kind == Junction::kLane ? J.s0 - ref_of(J.line) : (J.kind == Junction::kEnd ? J.flare : 0.0f), J.stop_side);      // ([1].z: a road end's bell mouth - road_field.glsl rm_hw_ad)
         o[2] = glm::vec4(J.hs[0], J.hs[1], J.hs[2], J.hs[3]);
         o[3] = glm::vec4(J.hs[4], J.hs[5], J.hs[6], J.hs[7]);
         if (J.kind == Junction::kDirtMouth || J.kind == Junction::kSideMouth) {
@@ -2778,9 +2788,9 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
             // (asked of the lines as the field's texels are: nearest_but + Line::flip, the side road left out)
             const glm::vec2 side(-J.w.y, J.w.x);
             float d = 0.0f, h = 0.0f, s = 0.0f, sj = 0.0f, sv = 0.0f; int li = 0;
-            float sg = 1.0f, dir = 1.0f;
+            float sg = 1.0f, dir = 1.0f; int main_li = -1;
             if (nearest_but(J.j.x + J.w.x * 3.0f, J.j.y + J.w.y * 3.0f, kFieldMaxD, d, h, s, li, J.line)) sg = (d < 0.0f) != g_lines[size_t(li)].flip ? -1.0f : 1.0f;
-            if (nearest_but(J.j.x, J.j.y, kFieldMaxD, d, h, sj, li, J.line) && nearest_but(J.j.x + side.x * 4.0f, J.j.y + side.y * 4.0f, kFieldMaxD, d, h, sv, li, J.line)) dir = sv < sj ? -1.0f : 1.0f;
+            if (nearest_but(J.j.x, J.j.y, kFieldMaxD, d, h, sj, main_li, J.line) && nearest_but(J.j.x + side.x * 4.0f, J.j.y + side.y * 4.0f, kFieldMaxD, d, h, sv, li, J.line)) dir = sv < sj ? -1.0f : 1.0f;
             o[1].w = sg;
             // [2].w (2026-12-12, agent "exits"): THE BEND OF THE ROAD IT LEAVES, as u = [2].w v^2 / 2 - the shader lays that
             // road's lines in the mouth from the record, as a STRAIGHT line through J; on a bend it was a chord 30 m long that
@@ -2799,7 +2809,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                 }
                 if (ok) bend = std::clamp((uu[0] + uu[2] - 2.0f * uu[1]) / 100.0f, -0.02f, 0.02f);
             }
-            o[2] = glm::vec4(sj - s_ref, dir, J.s0 - s_ref, bend);
+            o[2] = glm::vec4(sj - ref_of(main_li), dir, J.s0 - ref_of(J.line), bend);
             // Opposite arms at one station form a crossroads. Give both records the same
             // centre-line break and let each own its half of the paving (road_field.glsl).
             float crossing = 0.0f;
@@ -2818,7 +2828,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
     for (int j = 0; j < N; ++j)
         for (int i = 0; i < N; ++i) {
             const size_t k = size_t(j) * N + size_t(i);
-            float d = kFieldMaxD, h = 0.0f, s = s_ref, wk = 1.0f;
+            float d = kFieldMaxD, h = 0.0f, s = 0.0f, sr = 0.0f, wk = 1.0f;
             // (a ramp has the texel where no road is within kMainFirst: Line::ramp. `main_sign`: the side of the
             //  nearest road this texel is on - the ramp's distance is written with that sign, so the shader's
             //  blend between this texel and the road's beside it does not pass through zero)
@@ -2835,6 +2845,19 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                     if (std::sqrt(D2[k]) * M.k > 24.0f) main_sign = 0.0f;      // (only a road close by: its texels are this one's neighbours)
                     take = D2r[k] < D2[k] && std::sqrt(D2[k]) * M.k > kMainFirst;
                 }
+                // (behind the first point of a road that begins square - square0: the south highway - the texels next to its own
+                //  have ITS sign, by the side of its line they lie on: with the course's, the read between the two went
+                //  through zero beside the road's corner - a scrap of asphalt with lines on it in the grass)
+                if (take && main_sign == 0.0f)
+                    for (const Line& S : lines) {
+                        if (!S.square0 || S.p.size() < 2) continue;
+                        const glm::vec2 q = org + (glm::vec2(float(i), float(j)) + 0.5f) * kFieldCell;
+                        const glm::vec2 a(S.p[0].x, S.p[0].z), t = glm::normalize(glm::vec2(S.p[1].x, S.p[1].z) - a), rel = q - a;
+                        const float back = glm::dot(rel, t);
+                        if (back > 0.0f || back < -10.0f || std::abs(t.x * rel.y - t.y * rel.x) > 24.0f) continue;
+                        main_sign = (t.x * rel.y - t.y * rel.x) < 0.0f ? -1.0f : 1.0f;
+                        if (S.flip) main_sign = -main_sign;
+                    }
                 if (take) { W[k] = Wr[k]; D2[k] = D2r[k]; }
             }
             if (W[k]) {
@@ -2846,6 +2869,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                 resolve(lines, q, hit, d, h, s);
                 d = std::clamp(d, -kFieldMaxD, kFieldMaxD);
                 wk = L.k;
+                sr = ref_of(int(hit.li));
                 // A RAMP IN THE FIELD IS A SHELF ONLY (Line::ramp): its distance is written as the verge's
                 // (5.7 .. 8 m for 0 .. 4.5 m from its line: level gravel, never asphalt or paint - the sheet over it is
                 // the road), and WITHOUT A SIGN OF ITS OWN: a ramp's texel has the sign of the side of the course
@@ -2883,7 +2907,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
             }
             const uint32_t dv = uint32_t(std::clamp((d + kFieldMaxD) / (2.0f * kFieldMaxD), 0.0f, 1.0f) * 65535.0f + 0.5f);
             const uint32_t hv = uint32_t(std::clamp((h - kFieldHLo) / kFieldHSpan, 0.0f, 1.0f) * 65535.0f + 0.5f);
-            const uint32_t sv = uint32_t(std::clamp((s - s_ref) * 1000.0f + 8388608.0f, 0.0f, 16777215.0f));
+            const uint32_t sv = uint32_t(std::clamp((s - sr) * 1000.0f + 8388608.0f, 0.0f, 16777215.0f));
             uint8_t* pa = &A[k * 4]; uint8_t* pb = &B[k * 4];
             pa[0] = uint8_t(dv >> 8); pa[1] = uint8_t(dv); pa[2] = uint8_t(hv >> 8); pa[3] = uint8_t(hv);
             pb[0] = uint8_t(sv >> 16); pb[1] = uint8_t(sv >> 8); pb[2] = uint8_t(sv); pb[3] = uint8_t(std::clamp(wk, 0.0f, 1.0f) * 255.0f + 0.5f);

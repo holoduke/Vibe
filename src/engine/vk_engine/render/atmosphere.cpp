@@ -529,7 +529,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
                            direct, glm::clamp(rt_.cloud_scale, 0.3f, 4.0f));
     pc.params3 = glm::vec4(glm::clamp(rt_.cloud_base_m, 400.0f, 8000.0f), glm::clamp(rt_.cloud_tower_m, 300.0f, 12000.0f),
                            glm::clamp(rt_.cloud_softness, 0.01f, 1.0f), glm::clamp(rt_.cloud_erosion, 0.0f, 1.0f));
-    pc.light_col = glm::vec4(rt_.sun_color, wx_cur_.overcast);   // w: how grey the deck is (rain clouds are grey, not sky-blue)
+    pc.light_col = glm::vec4(rt_.sun_color, std::min(env_->overcast, 0.999f) + 2.0f * std::floor(16.0f * glm::clamp(env_->far_rain, 0.0f, 1.0f) + 0.5f));   // w: how grey the deck is (rain clouds are grey, not sky-blue), + 2 x sixteenths of rain curtains far off
     {
         // The cloud field is a function of home coordinates (m east / south of home) plus the
         // wind's travel, the same on every chart and in orbit.

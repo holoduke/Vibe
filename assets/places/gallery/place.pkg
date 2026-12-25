@@ -13,7 +13,7 @@ col gallery.col
 roomlights 36 58
 nav gallery.nav
 material pavement 38 0.70 0.72 0.73 tile 3.2
-material tile 41 0.87 0.84 0.78 tile 2.45
+material tile 41 0.45 0.46 0.45 tile 2.45
 material base 24 0.69 0.66 0.59 tile 2
 material stone 24 0.93 0.9 0.84 tile 2.7
 material soil 9 0.29 0.23 0.17 tile 1.15

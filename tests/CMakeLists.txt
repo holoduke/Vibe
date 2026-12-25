@@ -199,6 +199,7 @@ add_executable(vibe_tests
     test_pebbles.cpp
     test_blood_fluid.cpp
     test_weather_surface.cpp
+    test_weather_forecast.cpp
     test_rain_params.cpp
     test_meadow_dry.cpp
     test_heath.cpp

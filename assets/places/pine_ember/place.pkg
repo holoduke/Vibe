@@ -32,7 +32,7 @@ material letter -1 1 .87 .61 glow 1.6 1.23 .76 day
 material linen -1 .99 .82 .56 nolod
 material neon -1 1 .46 .10 glow 1 .46 .10 day
 material oak 26 1.12 .89 .67 tile 1.45
-material pavers 41 .97 .93 .86 tile 1.8
+material pavers 41 0.50 0.51 0.50 tile 1.8
 material sage -1 .24 .41 .094
 material shade -1 .02 .061 .045
 material slate -5 .055 .071 .079

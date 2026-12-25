@@ -137,21 +137,30 @@ const VulkanEngine::WxPreset VulkanEngine::kWxPresets[VulkanEngine::kWxPresetCou
     { "Sunny, cloudy", { 0.45f, 0.12f, 0.00f, 0.0f, 0.25f, 0.00f, 0.0f, 0.0f, 0.0f }, 13.0f },
     { "Sunny, windy",  { 0.22f, 0.05f, 0.00f, 0.0f, 1.00f, 0.00f, 0.0f, 0.0f, 0.0f }, 13.0f },
     { "Overcast",      { 0.90f, 0.85f, 0.00f, 0.0f, 0.35f, 0.15f, 0.0f, 0.0f, 0.0f }, -1.0f },
-    { "Fog",           { 0.70f, 0.60f, 0.00f, 0.0f, 0.05f, 1.00f, 0.0f, 0.0f, 0.0f }, -1.0f },
+    { "Fog",           { 0.95f, 0.80f, 0.00f, 0.0f, 0.05f, 1.00f, 0.0f, 0.0f, 0.0f }, -1.0f },
     { "Rain",          { 0.97f, 1.00f, 0.65f, 0.0f, 0.45f, 0.35f, 0.0f, 0.0f, 0.0f }, -1.0f },
     { "Stormy",        { 1.00f, 1.00f, 1.00f, 1.0f, 1.00f, 0.50f, 0.0f, 0.0f, 0.0f }, -1.0f },
     { "Dry thunder",   { 0.97f, 1.00f, 0.00f, 1.0f, 0.80f, 0.10f, 0.0f, 0.0f, 0.0f }, -1.0f },
     { "Night thunder", { 1.00f, 1.00f, 0.80f, 1.0f, 0.90f, 0.30f, 0.0f, 0.0f, 0.0f }, 23.5f },
     { "Pitch black",   { 1.00f, 1.00f, 0.00f, 0.0f, 0.20f, 0.20f, 0.0f, 0.0f, 1.0f },  1.0f },
     { "Snow",          { 0.92f, 0.80f, 0.00f, 0.0f, 0.25f, 0.35f, 0.0f, 1.0f, 0.0f }, -1.0f },
+    { "Hazy sun",      { 0.18f, 0.10f, 0.00f, 0.0f, 0.08f, 0.45f, 0.0f, 0.0f, 0.0f }, -1.0f },
+    { "Morning mist",  { 0.12f, 0.05f, 0.00f, 0.0f, 0.03f, 0.90f, 0.0f, 0.0f, 0.0f },  7.0f },
+    { "Light rain",    { 0.93f, 0.85f, 0.22f, 0.0f, 0.20f, 0.30f, 0.0f, 0.0f, 0.0f }, -1.0f },
+    { "Showers",       { 0.56f, 0.26f, 0.60f, 0.0f, 0.50f, 0.05f, 0.0f, 0.0f, 0.0f }, -1.0f },
+    { "Downpour",      { 1.00f, 1.00f, 1.00f, 0.0f, 0.30f, 0.55f, 0.0f, 0.0f, 0.0f }, -1.0f },
+    { "Blizzard",      { 1.00f, 0.95f, 0.00f, 0.0f, 1.00f, 0.75f, 0.0f, 1.0f, 0.0f }, -1.0f },
+    { "Bright, windy", { 0.60f, 0.25f, 0.00f, 0.0f, 0.75f, 0.00f, 0.0f, 0.0f, 0.0f }, -1.0f },
 };
 
 const char* VulkanEngine::weather_name() const {
     const Wx& c = wx_cur_;
-    if (c.snowfall > 0.3f) return "snow";
+    if (c.snowfall > 0.3f) return c.wind > 0.7f ? "blizzard" : "snow";
     if (c.dark > 0.5f) return "pitch black";
     if (c.thunder > 0.5f) return c.rain > 0.2f ? "thunderstorm" : "dry thunderstorm";
-    if (c.rain > 0.2f) return "rain";
+    if (c.rain > 0.1f && c.overcast < 0.6f) return "showers";
+    if (c.rain > 0.85f) return "downpour";
+    if (c.rain > 0.1f) return c.rain < 0.4f ? "light rain" : "rain";
     if (c.fog > 0.5f) return "fog";
     if (c.overcast > 0.5f) return "overcast";
     if (c.wind > 0.7f) return "windy";
@@ -292,32 +301,36 @@ void VulkanEngine::apply_environment(float dt) {
                 wx_tgt_ = mp_->host_tgt;            // multiplayer client: the host picks the weather
                 weather_timer_ = 5.0f;
             } else if (weather_timer_ <= 0.0f) {
-                const float bad = glm::clamp(rt_.weather_bad_chance, 0.0f, 1.0f);
-                const float r = frand(rng);
-                static const int kBad[4] = { 5, 5, 6, 7 }, kMid[2] = { 3, 4 }, kFair[4] = { 0, 0, 1, 2 };
-                int pick;
-                if (r < bad)                              pick = kBad[int(frand(rng) * 3.99f)];     // rain, storm, dry thunder
-                else if (r < bad + (1.0f - bad) * 0.30f)  pick = kMid[frand(rng) < 0.75f ? 0 : 1];  // overcast, fog
-                else                                      pick = kFair[int(frand(rng) * 3.99f)];    // clear, some cloud, windy
+                // (one after the other as fronts go: weather_forecast.h)
+                const weather::Step st = env_->forecast.next(rt_.weather_bad_chance, { rt_.season, rt_.time_of_day }, [&] { return frand(rng); });
+                const int pick = st.kind;
                 wx_tgt_ = kWxPresets[pick].wx;
-                weather_timer_ = std::max(0.2f, rt_.weather_change_minutes) * 60.0f * frand_range(rng, 0.6f, 1.4f);
+                // (no two days of a kind the same: each amount up to a seventh more or less)
+                for (float* a : { &wx_tgt_.cover, &wx_tgt_.rain, &wx_tgt_.wind, &wx_tgt_.fog, &wx_tgt_.snowfall })
+                    *a = glm::clamp(*a * frand_range(rng, 0.86f, 1.14f), 0.0f, 1.0f);
+                weather_timer_ = std::max(0.2f, rt_.weather_change_minutes) * 60.0f * st.length * frand_range(rng, 0.7f, 1.3f);
                 log::infof("[weather] next: %s (for %.0f s)", kWxPresets[pick].name, weather_timer_);
             }
             // A front takes about a quarter of the change interval to move in.
             swing = std::max(0.2f, rt_.weather_change_minutes) * 60.0f * 0.25f;
         }
         // Rain needs a thick dark deck, whatever was asked for.
+        // (But for showers: rain and a broken sky asked for together. The clouds that bring those are weather::live's.)
+        const bool showers = wx_tgt_.rain > 0.05f && wx_tgt_.overcast < 0.5f && rt_.weather_manual < 0.0f;
         const float wet_tgt = std::max(wx_tgt_.rain, wx_tgt_.snowfall * 0.8f);
-        wx_tgt_.cover = std::max(wx_tgt_.cover, 0.97f * glm::smoothstep(0.0f, 0.2f, wet_tgt));
-        wx_tgt_.overcast = std::max(wx_tgt_.overcast, glm::smoothstep(0.0f, 0.2f, wx_tgt_.rain));
+        if (!showers) {
+            wx_tgt_.cover = std::max(wx_tgt_.cover, 0.90f * glm::smoothstep(0.0f, 0.2f, wet_tgt));
+            wx_tgt_.overcast = std::max(wx_tgt_.overcast, 0.85f * glm::smoothstep(0.0f, 0.2f, wx_tgt_.rain));
+        }
         const float step = weather_init_ ? dt / swing : 1.0f;
         auto ease = [&](float& c, float t, float rate) { c += glm::clamp(t - c, -step * rate, step * rate); };
         // Clouds come first and leave last: rain only starts under a closed
         // deck, and the deck only opens once the rain has stopped.
-        const float deck = glm::smoothstep(0.75f, 0.93f, wx_cur_.cover) * glm::smoothstep(0.6f, 0.9f, wx_cur_.overcast);
+        const float deck = showers ? glm::smoothstep(0.35f, 0.52f, wx_cur_.cover)
+                                   : glm::smoothstep(0.75f, 0.89f, wx_cur_.cover) * glm::smoothstep(0.6f, 0.84f, wx_cur_.overcast);
         const bool raining = wx_cur_.rain > 0.03f;
-        ease(wx_cur_.cover, raining ? std::max(wx_tgt_.cover, 0.97f) : wx_tgt_.cover, 1.6f);
-        ease(wx_cur_.overcast, raining ? std::max(wx_tgt_.overcast, 1.0f) : wx_tgt_.overcast, 1.6f);
+        ease(wx_cur_.cover, raining && !showers ? std::max(wx_tgt_.cover, wx_cur_.cover) : wx_tgt_.cover, 1.6f);
+        ease(wx_cur_.overcast, raining && !showers ? std::max(wx_tgt_.overcast, wx_cur_.overcast) : wx_tgt_.overcast, 1.6f);
         ease(wx_cur_.rain, wx_tgt_.rain * (weather_init_ ? deck : 1.0f), 1.3f);
         ease(wx_cur_.thunder, wx_tgt_.thunder * (weather_init_ ? glm::smoothstep(0.5f, 0.9f, wx_cur_.overcast) : 1.0f), 1.0f);
         ease(wx_cur_.wind, wx_tgt_.wind, 1.0f);
@@ -372,12 +385,27 @@ void VulkanEngine::apply_environment(float dt) {
         if (env_->ws.snow > cap) { env_->ws.snow = cap; wx_cur_.snow = cap; }
     }
     const float winter = season_w_[3];
-    const float overcast = wx_cur_.overcast;
+    // THE WEATHER THIS MOMENT (weather_forecast.h live): showers that pass, rain that swells, gusts, banks of fog. By the
+    // day's clock, which every player shares. Held still where a picture or a scene has to be the same every time:
+    // the story, the animation clock held, VIBE_WX_STEADY=1. VIBE_TEST_WX_DAY=<0..1>: that moment, held.
+    static const bool wx_steady = held_clock || std::getenv("VIBE_WX_STEADY") != nullptr;
+    static const char* wx_day = std::getenv("VIBE_TEST_WX_DAY");
+    const float day_min = rt_.day_length_minutes;
+    env_->live_day = std::fmod(env_->live_day + dt / 3600.0, 1.0);
+    env_->gust_t += dt;
+    const bool by_clock = rt_.day_night_enabled && day_min > 0.01f;
+    weather::Live now{ wx_cur_.cover, wx_cur_.overcast, wx_cur_.rain, wx_cur_.snowfall, wx_cur_.fog, wx_cur_.wind, 0.0f };
+    if (rt_.weather_enabled && ((!wx_steady && !story_active()) || wx_day))
+        now = weather::live(now.cover, now.overcast, now.rain, now.snowfall, now.fog, now.wind,
+                            wx_day ? std::atof(wx_day) : by_clock ? double(rt_.time_of_day) / 24.0 : env_->live_day,
+                            by_clock ? std::clamp(int(day_min / 2.5f + 0.5f), 4, 2000) : 24, env_->gust_t);
+    env_->gust = now.wind / std::max(wx_cur_.wind, 0.02f);
+    const float overcast = now.overcast;
     // (in winter the rain comes down as snow, in summer the snow as rain: weather_surface.h season_precip)
     float rain = 0.0f, snowfall_now = 0.0f;
-    season_precip(season_w_, wx_cur_.rain, wx_cur_.snowfall, rain, snowfall_now);
+    season_precip(season_w_, now.rain, now.snowfall, rain, snowfall_now);
     const float storm    = wx_cur_.thunder;
-    const float wind_k   = wx_cur_.wind;
+    const float wind_k   = std::min(now.wind, 1.3f);
     // (the single 0..1 "how bad" number some displays still use)
     weather_state_ = glm::clamp(std::max({ 0.5f * overcast, rain > 0.02f ? 0.6f + 0.25f * rain : 0.0f, storm > 0.3f ? 0.9f + 0.1f * storm : 0.0f }), 0.0f, 1.0f);
     env_->rain = rain;
@@ -635,6 +663,18 @@ void VulkanEngine::apply_environment(float dt) {
     rt_.sky_color = glm::mix(base.sky_color, glm::vec3(0.92f, 0.96f, 1.04f) * sky_lum, overcast * 0.85f) * amb_k;
     env_->amb_k = amb_k;
     env_->overcast = overcast;
+    // A rainbow while the sun shines on rain that is or was here a moment ago; curtains of rain far off wherever it rains
+    // now and then. (VIBE_TEST_RAINBOW=<0..1>, VIBE_TEST_FAR_RAIN=<0..1>: held)
+    static const char* bow_env = std::getenv("VIBE_TEST_RAINBOW"), *far_env = std::getenv("VIBE_TEST_FAR_RAIN");
+    env_->recent_rain = std::max(rain, env_->recent_rain * std::exp(-dt / 45.0f));
+    env_->rainbow = bow_env ? float(std::atof(bow_env)) : weather::rainbow(env_->recent_rain, overcast, env_->light_is_sun ? env_->sun_elev : -90.0f);
+    static const bool log_live = std::getenv("VIBE_LOG_WEATHER") != nullptr;
+    static float log_live_t = 0.0f;
+    if (log_live && (log_live_t += dt) > 1.0f) {
+        log_live_t = 0.0f;
+        log::infof("[weather] now: cover %.2f overcast %.2f rain %.2f (type %.2f) shower %.2f gust %.2f | rainbow %.2f far rain %.2f", now.cover, overcast, rain, wx_cur_.rain, now.shower, env_->gust, env_->rainbow, env_->far_rain);
+    }
+    env_->far_rain = far_env ? float(std::atof(far_env)) : glm::smoothstep(0.02f, 0.35f, std::max(wx_cur_.rain, 0.7f * wx_cur_.snowfall));
     // Lightning: for the length of the flash the whole landscape is lit
     // blue-white from the sky (strongest at night, a flicker by day).
     if (env_->lightning > 0.01f) {
@@ -642,22 +682,27 @@ void VulkanEngine::apply_environment(float dt) {
         rt_.sky_color += glm::vec3(0.78f, 0.86f, 1.0f) * (2.4f * fl * std::max(sky_lum, 0.35f));
         env_->amb_k = std::max(env_->amb_k, std::min(1.0f, 0.9f * fl));
     }
-    rt_.cloud_coverage = glm::mix(std::min(base.cloud_coverage, 0.30f), 0.97f, wx_cur_.cover);
+    rt_.cloud_coverage = glm::mix(std::min(base.cloud_coverage, 0.30f), 0.97f, now.cover);
     if (!rt_.weather_enabled) rt_.cloud_coverage = base.cloud_coverage;
     // Rain clouds are thicker than a dry overcast.
     rt_.cloud_density = base.cloud_density * glm::mix(1.0f, 2.4f, overcast) * (1.0f + 0.6f * rain);
     rt_.cloud_speed = base.cloud_speed * glm::mix(1.0f, 3.2f, wind_k);
-    rt_.fog_density = base.fog_density * (1.0f + 0.6f * overcast + 2.0f * rain + 6.0f * wx_cur_.fog + 1.5f * wx_cur_.snowfall);
+    // (a little fog is haze, a full one takes the hills away: more than in proportion, 2026-12-25)
+    const float fog_k = 6.0f * now.fog + 30.0f * now.fog * now.fog * now.fog;
+    rt_.fog_density = base.fog_density * (1.0f + 0.6f * overcast + 2.0f * rain + fog_k + 1.5f * wx_cur_.snowfall);
     // The distance haze thickens with the same weather (ground_haze.glsl: a clear day sees 20 km and more,
     // fog a few) - 2026-12-01, one haze, thinned for clear weather.
-    env_->haze_k = std::clamp(1.0f + 0.6f * overcast + 2.0f * rain + 6.0f * wx_cur_.fog + 1.5f * wx_cur_.snowfall, 1.0f, 8.0f);
+    env_->haze_k = std::clamp(1.0f + 0.6f * overcast + 2.0f * rain + fog_k + 1.5f * wx_cur_.snowfall, 1.0f, 40.0f);
+    // (the sky's share of it: only real fog, not haze; the shader reads whole 32nds and the overcast)
+    const float veil = std::floor(32.0f * glm::smoothstep(0.45f, 0.95f, now.fog) + 0.5f);
+    env_->fog_veil = rt_.weather_enabled && veil > 0.0f ? veil + 0.98f * glm::clamp(overcast, 0.0f, 1.0f) : 0.0f;
     rt_.grass_wind = base.grass_wind * glm::mix(1.0f, 2.6f, wind_k);
     env_->wind_scale = glm::mix(1.0f, 2.4f, wind_k);
 
     // Weather on surfaces: the sun that dries is the real sun's direct light on open ground.
     {
         const float sun_dry = (!rt_.day_night_enabled || env_->light_is_sun) ? glm::clamp(sun_k * cloud_sun * dark_k, 0.0f, 1.0f) : 0.0f;
-        ws_tick(dt, rain, env_->snowfall, sun_dry, wind_k, std::max(wx_cur_.fog, 0.6f * overcast), overcast);
+        ws_tick(dt, rain, env_->snowfall, sun_dry, wind_k, std::max(now.fog, 0.6f * overcast), overcast);
         if (test_wet) { env_->ws.film = env_->wet = glm::clamp(float(std::atof(test_wet)), 0.0f, 1.0f); env_->ws.puddle = env_->wet; env_->ws.dry_air = env_->ws.dry_sun = 0.0f; }
     }
 

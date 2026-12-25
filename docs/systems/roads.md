@@ -796,3 +796,14 @@ the mall's main road in its 14 m cutting by the power line's tower. **Open**: th
 between a taper and the old square end is the field's shelf (level, 5 cm under the sheet) - if it reads as a patch,
 narrow the ramp's shelf in the field by the same rule; the paving's edge in a mouth on a bend still follows the chord
 (6 - 29 cm against the lines); arrows on the lanes and a board AT the gore (signs keep off ramps: `road_signs.h`).
+
+## Lines that run through (2026-12-25)
+
+The owner: "check if lines have no jitter at junctions (i see sometimes small bends and distortions)". What was wrong, and the rules now:
+
+- **One place for the edge line**: 3.75 m from the centre line (x the road's width class), `ramp_taper::kRoadLine`, as `road_field.glsl rm_hw_asphalt` paints it. Bridge decks and ramps had it at 5.1 m: every bridge's edge lines stood 1.35 m beside the road's.
+- **A ramp that becomes a lane of a road** (`ramp_taper.h Merge`: R1 and R4 where the south highway begins): its lines run in to the road's edge line and centre line over 34 m, solid, and its sheet and the gore between the two lie by the ROAD's cross fall (the sheets' inner edges lay under the ground). `kBuilderVersion` 7.
+- **A square start** (`Line::square0`): the field's texels just behind it carry the road's own sign, or the shader's blend draws a scrap of road beside its corner.
+- **Metres along a road** are written in the field from the MIDDLE of that road (`bake_field ref_of`): 24 bits of millimetres reach 8.4 km, and a road whose count starts at 40000 was cut off to one value - a solid centre line, no wear along it.
+- **A side road's mouth**: its edge lines end short of the give-way dashes; its edge dust fades in beyond the mouth.
+- **Pavements**: pavers (texture 41) are tinted 0.52 0.55 0.58 (an albedo of 0.2) in every `place.pkg` and in code, and matt underfoot; at 1.0 they burnt out to white beside the asphalt.

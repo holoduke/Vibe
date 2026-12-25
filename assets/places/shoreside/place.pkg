@@ -112,7 +112,7 @@ colour 3 balcony_stripe 29 0.57 0.19 0.32 tile 0.55
 # -1 painted, -2 bare steel, -3 glass, -4 chrome.
 # the street
 material asph       38 0.80 0.80 0.82 tile 3.0
-material paver      41 0.96 0.94 0.90 tile 1.8
+material paver      41 0.50 0.52 0.52 tile 1.8
 material kerb       24 0.92 0.92 0.90 tile 2.0
 material line       -1 0.78 0.78 0.74
 material conc       24 0.90 0.90 0.88 tile 2.5

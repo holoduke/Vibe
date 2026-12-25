@@ -397,8 +397,8 @@ TEST_CASE("a slip lane opens over a taper from the road's edge line", "[roads][t
     // the road lies toward -z: with the points running +x the left normal is (0, 1), so the road is on the right hand
     CHECK(R.end[0].side == -1.0f);
     bool tapered = false;
-    // at the tip: the line on the road's edge line (5.1 m from its centre), the asphalt 26 cm beyond - never under kMinHalf
-    CHECK(5.8f + R.line_at(glm::vec2(0.0f, 5.8f), 1.0f, &tapered) == Catch::Approx(5.1f).margin(0.01f));
+    // at the tip: the line on the road's edge line (3.75 m from its centre), the asphalt 26 cm beyond - never under kMinHalf
+    CHECK(5.8f + R.line_at(glm::vec2(0.0f, 5.8f), 1.0f, &tapered) == Catch::Approx(ramp_taper::kRoadLine).margin(0.01f));
     CHECK(tapered);
     CHECK(R.half_at(glm::vec2(0.0f, 5.8f), 1.0f) == Catch::Approx(ramp_taper::kMinHalf).margin(0.001f));
     // it only widens, and is at full width from kLen on

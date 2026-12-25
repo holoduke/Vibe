@@ -35,7 +35,7 @@ material g_neon_w       -1 1.0 0.98 0.94 glow 2.4 2.35 2.2 day
 material g_neon_g       -1 0.2 1.0 0.3 glow 0.2 2.6 0.4 day
 material g_neon_y       -1 1.0 0.85 0.2 glow 2.8 2.1 0.2 day
 material g_asphalt       38 0.85 0.85 0.87 tile 3.0
-material g_kerb          -1 0.40 0.40 0.385
+material g_kerb          -1 0.29 0.29 0.28
 material g_brushed_u    -22 0.60 0.61 0.62
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh bruna_fuel.navtiles

@@ -153,7 +153,10 @@ std::string paint_text(PaintStats* stats) {
                     const glm::vec2 c(p.x, p.z);
                     const glm::vec2 normal = k == 0 ? A[i].nrm : glm::normalize(glm::mix(A[i].nrm, A[i+1].nrm, f));
                     const glm::vec2 q = c + normal * (sd * taper.line_at(c, sd));
-                    const bool lane = A[i].road >= 0 && A[i].gap < kBeside && A[i].side == sd;
+                    // (a ramp that becomes a lane of the road: its two lines run in to the road's own, solid - ramp_taper.h Merge)
+                    ramp_taper::Merge mg; float mu = 0.0f;
+                    const bool merged = taper.merged(c, mg, mu) > 0.0f;
+                    const bool lane = !merged && A[i].road >= 0 && A[i].gap < kBeside && A[i].side == sd;
                     const int s = lane ? 1 : in_mouth(q) ? 2 : 0;
                     if (!run.empty() && s != style) { const glm::vec3 last = run.back(); flush(); run.push_back(last); }
                     style = s;
