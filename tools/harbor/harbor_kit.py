@@ -740,6 +740,44 @@ def pontoon(y):
     for s in (-1, 1): rail([(39.6, y + s*1.25, 0), (42.2, y + s*1.25, 0)], 1.05, 1.3, 'steel', .024)
 # ------------------------------------------------------------------ the floating stages (the owner: "smaller entry structures for the smaller boats")
 FLOAT = -3.62                                  # their deck: half a metre over the mean sea
+def ship_jetty():
+    """Berth 03, for the military cargo ship: a brow down from the quay, a jetty on steel piles along her port side, 1.3 m under the
+    quay's level (engine/cargo_ship.h kJettyTop, kJettyEdge), dolphins with fenders, lamps, and a gap in the rail where her ramp lands."""
+    T, y0, y1, X0, X1 = -1.30, -4.2, -1.2, 52.0, 112.0
+    n = 26                                                  # the brow: twelve metres, one in nine
+    for k in range(n):
+        a, b = 40 + 12*k/n, 40 + 12*(k + 1)/n; z = T*(k + .5)/n; BOX((a, y0, z - .3), (b, y1, z))
+        if k % 2 == 0: beam('yellow' if k in (0, 24) else 'iron', (a + .23, y0 + .15, z + .012), (a + .23, y1 - .15, z + .012), .05, .018, .003)
+    quad('concrete', (40, y0, 0), (52, y0, T), (52, y1, T), (40, y1, 0)); quad('concrete', (40, y1, -.35), (52, y1, T - .35), (52, y0, T - .35), (40, y0, -.35))
+    for s, y in ((-1, y0), (1, y1)): beam('grey', (40, y, -.2), (52, y, T - .2), .14, .42)
+    for i in range(15):
+        a = X0 + 4*i; cbox('concrete', (a + .008, y0, T - .38), (a + 3.992, y1, T), .02)
+        for y in (y0 - .02, y1 + .02): cbox('grey', (a, y - .05, T - .34), (a + 4, y + .05, T + .06), .012)
+    BOX((X0, y0, T - .38), (X1, y1, T))
+    cbox('concrete', (94, y0 - 2.2, T - .38), (X1, y0 - .01, T), .02); BOX((94, y0 - 2.2, T - .38), (X1, y0, T))          # the head, where lorries turn
+    for x in (53, 60.5, 68, 75.5, 83, 90.5, 97, 104, 110.8):
+        cbox('concrete', (x - .4, y0 - .1, T - .95), (x + .4, y1 + .1, T - .38), .04)
+        for y in (y0 + .45, y1 - .45) + ((y0 - 1.8,) if x > 95 else ()):
+            tube('rust', (x, y, -13), (x, y, T - .9), .30, seg=22); tube('weed', (x, y, -5.4), (x, y, -3.5), .306, seg=22); BOX((x - .25, y - .25, -12), (x + .25, y + .25, T - .4))
+    for x in (66, 78, 92, 100, 108):                         # fender dolphins on her side: a pile pair, a frame, a panel
+        for d in (-.8, .8): tube('rust', (x + d, y1 + .55, -13), (x + d, y1 + .55, T - .1), .24, seg=20); tube('weed', (x + d, y1 + .55, -5.4), (x + d, y1 + .55, -3.5), .246, seg=20)
+        if x != 100: cbox('rubber', (x - 1.1, y1 + .82, -4.6), (x + 1.1, y1 + 1.35, T - .25), .08); [cbox('steel', (x - 1.05, y1 + 1.30, z), (x + 1.05, y1 + 1.37, z + .5), .01) for z in (-4.3, -3.3, -2.3)]
+        BOX((x - 1.1, y1 + .3, -9), (x + 1.1, y1 + 1.37, T - .25))
+    for x in (56, 72, 88, 111):
+        with at(x, y0 + .9 if x < 94 else y0 - 1.4, T): lathe('black', (0, 0, 0), [(.40, 0), (.40, .05), (.30, .09), (.205, .37), (.235, .48), (.375, .59), (.35, .66), (0, .72)], 26, False, False); lathe('yellow', (0, 0, 0), [(.225, .26), (.212, .34)], 26, False, False); BOX((-.4, -.4, 0), (.4, .4, .72))
+    R = lambda pts, **k: (rail([(x, y, T) for x, y in pts], 1.1, 2.0, 'yellow', .024), [BOX((min(a[0], b[0]) - .04, min(a[1], b[1]) - .04, T), (max(a[0], b[0]) + .04, max(a[1], b[1]) + .04, T + 1.1)) for a, b in zip(pts, pts[1:])])
+    R([(X0, y0 + .08), (93.9, y0 + .08), (93.9, y0 - 2.1), (X1 - .08, y0 - 2.1), (X1 - .08, y1 - .08), (105.8, y1 - .08)]); R([(98.2, y1 - .08), (X0, y1 - .08)])
+    for y in (y0 + .08, y1 - .08): rail([(40.2, y, 0), (X0, y, T)], 1.1, 2.0, 'yellow', .024); [BOX((40.2 + k*2, y - .04, T*(k + 1)/6), (42.2 + k*2, y + .04, T*k/6 + 1.1)) for k in range(6)]
+    for i in range(10): box('yellow' if i % 2 else 'black', (98.4 + i*.72, y1 - .5, T + .001), (99.12 + i*.72, y1 - .12, T + .005))
+    for x in (62, 82, 103):
+        y = y0 + .3 if x < 94 else y0 - 1.9; tube('grey', (x, y, T), (x, y, T + 5.2), .065, .045, 14); beam('grey', (x, y, T + 5.15), (x, y + 1.0, T + 5.35), .06, .06); cbox('grey', (x - .16, y + .7, T + 5.26), (x + .16, y + 1.35, T + 5.38), .03); box('bulb', (x - .12, y + .75, T + 5.235), (x + .12, y + 1.3, T + 5.262)); LIGHT((x, y + 1.0, T + 5.1)); BOX((x - .08, y - .08, T), (x + .08, y + .08, T + 5))
+    with fine('berth03', 60):
+        with at(53.2, y0 + .3, T, 0): tube('grey', (0, 0, 0), (0, 0, 2.4), .03, seg=8); cbox('blue', (-.55, -.03, 1.75), (.55, 0, 2.3), .01); letters_in('ivory', 'BERTH 03', 0, -.035, 2.05, .19)
+        for x in (74, 107): buoyring(x, y0 + .22 if x < 94 else y0 - 1.95, T, 180)
+        for x in (58, 90, 110): coil(x, y0 + 1.0, T, .36, .03, 4)
+        for x in (70, 94.5): ladder(x, y1 + .12, -5.2, T, 180, False, 'yellow', .46)
+        for x, y in ((109.6, y0 - 1.1), (108.7, y0 - 1.2)): drum(x, y, T, 'green'); BOX((x - .3, y - .3, T), (x + .3, y + .3, T + .9))
+        pallet_(96.4, y0 - 1.2, T, 4); pallet_(96.4, y0 - 1.2, T + .144, -3)
 def float_deck(x0, y0, x1, y1, planks_x, bump=(1, 1, 1, 1)):
     """A floating pontoon: grey float boxes, an aluminium frame, a planked deck, a rubber D round it (sides W, E, S, N)."""
     lx, ly = x1 - x0, y1 - y0; n = max(1, int(round((lx if lx > ly else ly)/2.4)))

@@ -562,6 +562,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     }
                 }
             }
+            cargo_ship_step(kFixedDt);       // (the cargo ship, before the boats that keep clear of her: vehicles/cargo_ship.cpp)
             boat_physics(kFixedDt);          // (the speedboats: vehicles/speedboat.cpp)
             player_.step_smooth_prev = player_.step_smooth_offset;      // (drawn between the ticks as the position is: compute_frame_view)
             game::PlayerInput pin{};

@@ -17,7 +17,7 @@
 #include "engine/net/net.h"
 #include "engine/globe.h"
 #include "engine/gpu_particles.h"
-#include "engine/harbor_crane.h"
+#include "engine/cargo_ship.h"
 #include "engine/log.h"
 #include "engine/world_sound.h"
 #include "engine/window.h"
@@ -291,9 +291,9 @@ void VulkanEngine::boat_physics(float dt) {
             continue;
         }
         o.b.step(*physics_, dt, [&](float x, float z) { return Sea{ water_surface_live(x, z), water_flow_at(x, z), car_ground(x, z) }; }, away);
-        // the feeder under way: it gives way to nobody
-        const auto d = harbor_crane::shuttle(harbor_crane::Part::Feeder, anim_time_), e = harbor_crane::shuttle(harbor_crane::Part::Feeder, anim_time_ + 0.1f);
-        o.b.keep_out(*physics_, dt, kPlace + glm::vec3(84.0f + d.east, 0.0f, -10.0f + d.south), { 20.5f, 5.4f }, { (e.east - d.east) * 10.0f, (e.south - d.south) * 10.0f });
+        // the cargo ship under way: she gives way to nobody
+        const glm::vec4 ship = cargo_ship_at();
+        o.b.keep_out(*physics_, dt, glm::vec3(ship), { cargo_ship::kHalfLength + 0.8f, cargo_ship::kHalfBeam + 0.4f }, { ship.w, 0.0f });
     }
 }
 

@@ -859,7 +859,8 @@ private:
     static constexpr int kTexTower           = 67;    // the hotel lobby (2026-12-22; assets/places/tower/tex, tools/tower/make_lobby_tex.py): 67 ivory marble, 68 dark green marble, 69 walnut veneer, 70 onyx (lit from behind), 71 the lounge's rug over its painting
     static constexpr int kTexForecourt       = 72;    // the service station's printed sheet: pump faces, labels, signs, machine fronts (2026-12-22; tools/gasstation/make_forecourt_tex.ps1)
     static constexpr int kTexParty           = 73;    // the party centre (2026-12-22; assets/places/afterglow/tex, tools/party/make_party_tex.py): 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 wall paintings, 78 posters, screens, food, 79 the wall pictures
-    static constexpr int kTerrainMatCount    = 73;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexShip            = 80;    // the cargo ship (2026-12-25; assets/places/cargo_ship/tex, tools/harbor/make_ship_tex.py): 80 grey paint, 81 rust that runs down, 82 non-skid, 83 antifouling, 84 wall lining, 85 linoleum, 86 its sheet (consoles, screens, a chart), 87 canvas
+    static constexpr int kTerrainMatCount    = 81;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.
@@ -3053,6 +3054,18 @@ private:
     void      boat_net_send(float dt);
     void      boat_net_take(const net::PlaneState& s, uint32_t from);
     void      boat_hud();
+    // THE CARGO SHIP that calls at Port Shoreside (vehicles/cargo_ship.cpp; the rules: engine/cargo_ship.h).
+    struct CargoShipState;
+    CargoShipState* cargo_ship_ = nullptr;
+    void      cargo_ship_load();
+    void      cargo_ship_destroy();
+    void      cargo_ship_step(float dt);            // one fixed step
+    void      cargo_ship_boxes(std::vector<collision::AABB>& out) const;
+    void      cargo_ship_carry();                   // who stands on her goes with her
+    void      cargo_ship_after(float dt);
+    void      cargo_ship_parts(std::vector<const CastleMeshGpu*>& out) const;
+    void      cargo_ship_lamps(glm::vec3 eye, float night) const;
+    glm::vec4 cargo_ship_at() const;                // xyz amidships at the waterline, w m/s to the east
     // THE HARBOUR'S OWN LIFE (places/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
     void      harbor_life_tick(float dt);
     void      harbor_people_views(std::vector<npc::View>& views) const;      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's

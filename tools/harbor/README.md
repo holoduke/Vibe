@@ -17,7 +17,7 @@ build/vibe_roadbake.exe
 build/vibe_roadbake.exe --check
 ```
 
-The gantry shuttles one red container between the ship and the quay on a 60-second loop. The main mesh groups trolley, hoist and freight are animated in package_stream.cpp. Keep their anchor heights and stack positions in sync with src/engine/harbor_crane.h. The shore stacks and trailer stay fixed. Marea carries its own stack colliders. The two sailboats ride the waves alongside their landings. The smaller feeder approaches through the entrance and backs out on a five-minute cycle. Two electric forklifts carry pallets in fenced lanes. The forklifts and hoisted load are visual scenery. Parking uses the game's parked car system. The quayside counters face north towards the hotel. Walk around either side of a counter to enter the dining room. Waiters visit occupied tables. Changes to the generated seats and checkout anchors require a fresh navigation bake.
+The gantry shuttles one red container between the ship and the quay on a 60-second loop. The main mesh groups trolley, hoist and freight are animated in package_stream.cpp. Keep their anchor heights and stack positions in sync with src/engine/harbor_crane.h. The shore stacks and trailer stay fixed. Marea carries its own stack colliders. The two sailboats ride the waves alongside their landings. The military cargo ship comes in through the entrance and backs out on a five-minute cycle ([below](#the-military-cargo-ship-at-berth-03-2026-12-25)). Two electric forklifts carry pallets in fenced lanes. The forklifts and hoisted load are visual scenery. Parking uses the game's parked car system. The quayside counters face north towards the hotel. Walk around either side of a counter to enter the dining room. Waiters visit occupied tables. Changes to the generated seats and checkout anchors require a fresh navigation bake.
 
 The four paint schemes are horizontal strips in harbor/cargo.png. The two Higgsfield sheets in quayside/art.png and quayside/shelves.png are indexed in reading order, with the upper 30 percent of each art quadrant used above the counter. Material slots 60 to 62 use the UVs exported by the Blender scripts.
 
@@ -41,6 +41,26 @@ The hull uses [ship paint](../../shaders/ship_paint.glsl) at material index -78.
 The ship samples six pairs of points along its waterline. The spring and damping forces at these points let long swells lift the ship while short chop largely cancels out. A pair of horizontal restraints models the combined moorings. The four rendered lines and gangway follow the ship at one end and stay pinned to the quay at the other. The crane load follows the ship until lifted clear. Its wires stay anchored to the trolley.
 
 The ship and the two yachts share the [distance rules for physics](../../docs/systems/places.md#distance-and-physics-work). Outside the interaction range the ships follow low-rate swell without rigid bodies. It runs locally on each peer. Only the two yachts use the mooring network packet. The [boat tests](../../tests/test_gannet_boats.cpp) cover wave response, deck motion, anchored endpoints, transfer and unloading.
+
+## The military cargo ship at berth 03 (2026-12-25)
+
+"Stannard", L 417: the ship that comes in through the heads every five minutes. She took the place of the small feeder, keeps its clock (`harbor_crane::shuttle`, `Part::Feeder`) and lies at rest for seventy seconds with her bow where the feeder's was. She is not in the harbour's package: her model and her rules are files of their own.
+
+```powershell
+blender -b -t 4 --python-exit-code 1 --python tools/harbor/make_cargo_ship.py    # assets/boats/cargo_ship.mesh, .2.mesh, .col (seconds)
+blender -b --python tools/harbor/make_ship_tex.py -- <folder of the raw pictures>   # assets/places/cargo_ship/tex (only for new pictures)
+```
+
+- **Model**: `make_cargo_ship.py` runs `cargo_ship_kit.py` (shapes, walls with openings, stairs, the writer), `_hull.py` (the lines, the shell, what is fixed to it), `_deck.py` (the deck, cranes, cargo, vehicles, the gun, the flight deck), `_house.py` (the superstructure, funnel, mast, boats) and `_inside.py` (vehicle hold, engine control room, mess with galley, crew cabin, wheelhouse, chart corner). Metres in her own frame: x to the bow, y to port, z up from the waterline; the game gets x, z, -y. 96 m long, 16.4 m broad, 4.6 m deep, four decks at 2.6, 7.0, 9.8 and 12.6 m.
+- **Detail zones**: a group is `<zone>.<material>`; `d<metres>_<name>` is drawn within that many metres only. Everything else has its own levels of detail (`mesh_lod.h`). `ramp`, `scan1` and `scan2` are modelled round their pivots.
+- **`cargo_ship.col`**: `box` what one walks on and against, `lamp` a light (`room` burns by day too, `deck` at night), `pivot` a radar scanner's axle.
+- **Rules** (`src/engine/cargo_ship.h`, pure): her pose from the harbour's clock with a slow heave and roll, the ramp's angle for any tide, the boxes in the world. **Engine** (`src/engine/vk_engine/vehicles/cargo_ship.cpp`): loading, drawing, the kinematic body for shots, crates and boats, the player's floor and carry, wash, exhaust, lamps.
+- **Getting aboard**: `ship_jetty()` in `harbor_kit.py` is a jetty from the quay along her port side. Her vehicle door comes down onto it at 117 to 126 s of the clock and is up again at 179 s, six seconds before she moves. The horn sounds at 172 s. Who is aboard then sails with her.
+- **Paint**: texture slots 80 to 87 (`kTexShip`); `shaders/naval_finish.glsl` adds plates, welds, frames, runs of rust and the waterline from the UVs, which are ship metres.
+- **Pictures**: `VIBE_TEST_ANIM_TIME` holds the harbour's clock: 150 at the jetty, 60 to 90 on the way in, 0 out at sea; `VIBE_TEST_ANIM_FROM` lets it run from there.
+- **Tests**: `vibe_tests "[cargo_ship]"` (the opening, Marea, the ramp at every tide, the decks against the mesh, the walk from the ramp to the bridge).
+
+Change her size only together with `kHalfLength`, `kHalfBeam`, the jetty and the tests: the breakwater's opening is 40 m, Marea's stern lies 5 m from her bow.
 
 ## Moored yachts
 

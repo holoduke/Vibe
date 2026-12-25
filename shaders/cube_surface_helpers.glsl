@@ -587,6 +587,13 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
         case 78: return vec2(0.30, 0.0);   // posters, arcade screens, food
         case 79: return vec2(0.55, 0.0);   // its framed pictures
         case 71: return vec2(0.92, 0.0);   // the rug, the painting
+        case 80: return vec2(0.50, 0.0);   // the cargo ship (2026-12-25): grey paint (naval_finish.glsl sets its own where the mesh pass draws)
+        case 82: return vec2(0.84, 0.0);   // non-skid deck
+        case 83: return vec2(0.74, 0.0);   // antifouling
+        case 84: return vec2(0.46, 0.0);   // wall laminate
+        case 85: return vec2(0.27, 0.0);   // polished linoleum
+        case 86: return vec2(0.42, 0.0);   // consoles, screens, a chart
+        case 87: return vec2(0.92, 0.0);   // canvas
         default: return vec2(0.78, 0.0);   // rock / stone clutter etc.
     }
 }

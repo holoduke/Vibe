@@ -956,6 +956,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/vehicles/spacejets.cpp
     src/engine/vk_engine/vehicles/pilot.cpp
     src/engine/vk_engine/vehicles/speedboat.cpp
+    src/engine/vk_engine/vehicles/cargo_ship.cpp
     src/engine/vk_engine/places/harbor_life.cpp
     src/engine/vk_engine/places/party_centre.cpp
     src/engine/vk_engine/vehicles/air_combat.cpp
