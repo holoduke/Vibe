@@ -120,6 +120,9 @@ extern "C" __declspec(dllimport) int __stdcall TerminateProcess(void*, unsigned 
 namespace vibe {
 unsigned free_memory_mib();
 void process_memory_mb(double& working, double& committed);      // (mem_log.cpp)
+void heap_memory_mb(double& in_use, double& committed);
+void region_growth_log();
+void thread_time_log();
 void vram_report(VmaAllocator allocator, const char* where);       // (mem_log.cpp)
 void gpu_map_frame(uint64_t frame);                                  // (mem_log.cpp: the map of GPU addresses)
 void gpu_map_explain(uint64_t addr, uint64_t precision);
@@ -1306,10 +1309,12 @@ void VulkanEngine::run() {
                 }
                 double ws = 0.0, pv = 0.0;
                 process_memory_mb(ws, pv);
-                log::infof("[mem] frame %llu at (%.0f, %.0f): vram %.0f MB (engine %.0f MB, %llu allocations in %llu blocks), host-visible system memory %.0f MB (engine %.0f MB), ram %.0f MB in use, %.0f MB committed | road stretches %zu, mesh parts %zu, boxes %zu, frame %.2f ms",
+                double hu = 0.0, hc = 0.0;
+                if (std::getenv("VIBE_LOG_MEM")) { heap_memory_mb(hu, hc); region_growth_log(); thread_time_log(); }      // (it walks the heaps: 140 ms - for a test only)
+                log::infof("[mem] frame %llu at (%.0f, %.0f): vram %.0f MB (engine %.0f MB, %llu allocations in %llu blocks), host-visible system memory %.0f MB (engine %.0f MB), ram %.0f MB in use, %.0f MB committed (heaps %.0f of %.0f, the driver and the rest %.0f) | road stretches %zu, mesh parts %zu, boxes %zu, frame %.2f ms",
                            static_cast<unsigned long long>(frame_number_), double(player_.position.x), double(player_.position.z),
                            used / 1048576.0, ours / 1048576.0, static_cast<unsigned long long>(allocs), static_cast<unsigned long long>(blocks),
-                           host_used / 1048576.0, host_ours / 1048576.0, ws, pv, hw_chunks_.size(), mesh_parts_now().size(), world_.aabbs.size() + wv_cols_.size(), double(frame_dt) * 1000.0);
+                           host_used / 1048576.0, host_ours / 1048576.0, ws, pv, hu, hc, pv - hc, hw_chunks_.size(), mesh_parts_now().size(), world_.aabbs.size() + wv_cols_.size(), double(frame_dt) * 1000.0);
             }
             // VIBE_SHOT_WAIT_FULL=1: a test copy's frame count and screenshot wait while the full
             // terrain shader is still compiling (the lite build is drawn meanwhile; how long that takes

@@ -7,11 +7,14 @@
 #define NOMINMAX
 #include <windows.h>
 #include <psapi.h>
+#include <tlhelp32.h>
 #endif
 
 #include <vk_mem_alloc.h>
 
 #include <algorithm>
+#include <chrono>
+#include <map>
 #include <atomic>
 #include <mutex>
 #include <unordered_map>
@@ -48,6 +51,134 @@ void process_memory_mb(double& working, double& committed) {
     if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
         working = double(pmc.WorkingSetSize) / 1048576.0;
         committed = double(pmc.PrivateUsage) / 1048576.0;
+    }
+#endif
+}
+
+// Of that, the heaps' (new / malloc: the game's own data and the libraries'), in use and committed. The rest is the graphics
+// driver's, thread stacks and the like: a jump that is not in the heaps is not the game's data.
+void heap_memory_mb(double& in_use, double& committed) {
+    in_use = committed = 0.0;
+#ifdef _WIN32
+    HANDLE heaps[64];
+    const DWORD n = GetProcessHeaps(64, heaps);
+    for (DWORD i = 0; i < n && i < 64; ++i) {
+        HEAP_SUMMARY hs{};
+        hs.cb = sizeof(hs);
+        if (HeapSummary(heaps[i], 0, &hs)) { committed += double(hs.cbCommitted) / 1048576.0; in_use += double(hs.cbAllocated) / 1048576.0; }
+    }
+#endif
+}
+
+// VIBE_LOG_MEM: the processor time every module's threads took since the last call (by where a thread started).
+void thread_time_log() {
+#ifdef _WIN32
+    using Query = LONG(WINAPI*)(HANDLE, int, PVOID, ULONG, PULONG);
+    static const Query query = reinterpret_cast<Query>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationThread")));
+    static std::map<DWORD, double> last;
+    static auto t_last = std::chrono::steady_clock::now();
+    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_last).count();
+    t_last = std::chrono::steady_clock::now();
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE || !query) return;
+    std::map<std::string, std::pair<double, int>> by;
+    std::string drv;
+    THREADENTRY32 te{}; te.dwSize = sizeof(te);
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != GetCurrentProcessId()) continue;
+        const HANDLE h = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+        if (!h) continue;
+        FILETIME c, e, k, u; void* start = nullptr;
+        if (GetThreadTimes(h, &c, &e, &k, &u)) {
+            const auto s = [](const FILETIME& f) { return double((uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) * 1e-7; };
+            const double t = s(k) + s(u), d = t - last[te.th32ThreadID];
+            last[te.th32ThreadID] = t;
+            query(h, 9, &start, sizeof(start), nullptr);      // (9: where it started)
+            HMODULE m = nullptr; char name[64] = "?";
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<const char*>(start), &m)) GetModuleBaseNameA(GetCurrentProcess(), m, name, sizeof(name));
+            auto& q = by[name]; q.first += d; ++q.second;
+            if (d > 0.05 * wall && std::strstr(name, "nvoglv")) {      // (the driver's threads one by one: name)
+                PWSTR desc = nullptr; char dn[40] = "";
+                if (SUCCEEDED(GetThreadDescription(h, &desc)) && desc) { WideCharToMultiByte(CP_UTF8, 0, desc, -1, dn, sizeof(dn), nullptr, nullptr); LocalFree(desc); }
+                char o[96]; std::snprintf(o, sizeof(o), " [%lu '%s' +%llx: %.0f%%]", te.th32ThreadID, dn, static_cast<unsigned long long>(m ? uintptr_t(start) - uintptr_t(m) : 0), wall > 0.0 ? 100.0 * d / wall : 0.0);
+                drv += o;
+            }
+        }
+        CloseHandle(h);
+    }
+    CloseHandle(snap);
+    std::string line; char b[96];
+    for (const auto& [n, q] : by) if (q.first > 0.02) { std::snprintf(b, sizeof(b), " %s %.0f%% (%d)", n.c_str(), wall > 0.0 ? 100.0 * q.first / wall : 0.0, q.second); line += b; }
+    log::infof("[mem-threads] %.1f s, processor time by where threads started (100%% = one core):%s |%s", wall, line.c_str(), drv.c_str());
+#endif
+}
+// VIBE_LOG_MEM: the private memory by kind of region (protection, size of the allocation) against the first call: what a jump is made of.
+void region_growth_log() {
+#ifdef _WIN32
+    struct Kind { double mb = 0.0; int n = 0; };
+    using Map = std::map<std::pair<DWORD, long long>, Kind>;
+    static Map first;
+    Map now;
+    MEMORY_BASIC_INFORMATION mbi{};
+    const void* base = nullptr; double sum = 0.0; DWORD prot = 0;
+    const auto close = [&] { if (!base) return; const long long k = std::llround(sum * 16.0); Kind& q = now[{ prot, k }]; q.mb += sum; ++q.n; };
+    for (const char* a = nullptr; VirtualQuery(a, &mbi, sizeof(mbi)) == sizeof(mbi); a = static_cast<const char*>(mbi.BaseAddress) + mbi.RegionSize) {
+        if (mbi.State != MEM_COMMIT || mbi.Type != MEM_PRIVATE) continue;
+        if (mbi.AllocationBase != base) { close(); base = mbi.AllocationBase; sum = 0.0; prot = mbi.Protect; }
+        sum += double(mbi.RegionSize) / 1048576.0;
+    }
+    close();
+    if (first.empty()) { first = std::move(now); return; }
+    std::vector<std::pair<std::pair<DWORD, long long>, Kind>> d;
+    std::map<DWORD, double> by_prot;
+    for (const auto& [k, q] : now) { const auto f = first.find(k); Kind e = q; if (f != first.end()) { e.mb -= f->second.mb; e.n -= f->second.n; } d.push_back({ k, e }); by_prot[k.first] += e.mb; }
+    for (const auto& [k, q] : first) if (!now.count(k)) { d.push_back({ k, { -q.mb, -q.n } }); by_prot[k.first] -= q.mb; }
+    std::sort(d.begin(), d.end(), [](const auto& a, const auto& b) { return std::abs(a.second.mb) > std::abs(b.second.mb); });
+    std::string line; char b[96];
+    for (const auto& [p, mb] : by_prot) { std::snprintf(b, sizeof(b), " 0x%lx %+.0f", static_cast<unsigned long>(p), mb); line += b; }
+    line += " |";
+    for (size_t i = 0; i < d.size() && i < 10; ++i) { std::snprintf(b, sizeof(b), " %+d x %.2f MB (0x%lx)", d[i].second.n, double(d[i].first.second) / 16.0, static_cast<unsigned long>(d[i].first.first)); line += b; }
+    log::infof("[mem-regions] MB by protection against the first:%s", line.c_str());
+    // Whose the largest are: words out of them that point into a module (tables of functions, return addresses) name it.
+    struct Mod { uintptr_t lo, hi; char name[64]; };
+    std::vector<Mod> mods;
+    HMODULE hm[512]; DWORD need = 0;
+    if (EnumProcessModules(GetCurrentProcess(), hm, sizeof(hm), &need))
+        for (DWORD i = 0; i < need / sizeof(HMODULE) && i < 512; ++i) {
+            MODULEINFO mi{}; Mod m{};
+            if (!GetModuleInformation(GetCurrentProcess(), hm[i], &mi, sizeof(mi))) continue;
+            m.lo = uintptr_t(mi.lpBaseOfDll); m.hi = m.lo + mi.SizeOfImage;
+            GetModuleBaseNameA(GetCurrentProcess(), hm[i], m.name, sizeof(m.name));
+            mods.push_back(m);
+        }
+    struct Big { const char* base; double mb; std::vector<std::pair<const char*, size_t>> part; };
+    std::vector<Big> big;
+    for (const char* a = nullptr; VirtualQuery(a, &mbi, sizeof(mbi)) == sizeof(mbi); a = static_cast<const char*>(mbi.BaseAddress) + mbi.RegionSize) {
+        if (mbi.State != MEM_COMMIT || mbi.Type != MEM_PRIVATE || mbi.Protect != PAGE_READWRITE) continue;
+        const char* b0 = static_cast<const char*>(mbi.AllocationBase);
+        if (big.empty() || big.back().base != b0) big.push_back({ b0, 0.0, {} });
+        big.back().mb += double(mbi.RegionSize) / 1048576.0;
+        big.back().part.push_back({ static_cast<const char*>(mbi.BaseAddress), mbi.RegionSize });
+    }
+    std::sort(big.begin(), big.end(), [](const Big& x, const Big& y) { return x.mb > y.mb; });
+    for (size_t i = 0; i < big.size() && i < 6; ++i) {
+        std::map<std::string, int> hit; int pages = 0, zero = 0; size_t skip = 0;
+        const size_t step = (std::max)(size_t(4096), (size_t(big[i].mb * 1048576.0) / 3000) & ~size_t(4095));
+        for (const auto& [p, n] : big[i].part) {
+            for (; skip < n; skip += step) {
+                uint64_t w[512]; SIZE_T got = 0;
+                if (!ReadProcessMemory(GetCurrentProcess(), p + skip, w, sizeof(w), &got) || got != sizeof(w)) continue;
+                ++pages; bool any = false;
+                for (uint64_t v : w) { any = any || v; for (const Mod& m : mods) if (v >= m.lo && v < m.hi) { ++hit[m.name]; break; } }
+                zero += !any;
+            }
+            skip -= n;
+        }
+        std::vector<std::pair<std::string, int>> h(hit.begin(), hit.end());
+        std::sort(h.begin(), h.end(), [](const auto& x, const auto& y) { return x.second > y.second; });
+        std::string who;
+        for (size_t k = 0; k < h.size() && k < 6; ++k) { std::snprintf(b, sizeof(b), " %s %d", h[k].first.c_str(), h[k].second); who += b; }
+        log::infof("[mem-regions]   %.0f MB at %p: %d pages looked at, %d all zero; words into:%s", big[i].mb, static_cast<const void*>(big[i].base), pages, zero, who.c_str());
     }
 #endif
 }

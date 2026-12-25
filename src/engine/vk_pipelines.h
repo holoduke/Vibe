@@ -208,6 +208,14 @@ bool take_batch_done();
 // (VIBE_SHADER_OVERRIDE_DIR=<dir> first: a shader of the same name there is taken instead).
 const std::string& shader_dir();
 // The file name (no folder, no ".spv") a module made by load_shader_module came from; "" when unknown.
+// VIBE_LOG_PIPELINES=1: every pipeline the driver had to build itself (not in the cache), with the time it took.
+struct FeedbackLog {
+    explicit FeedbackLog(const void*& next);      // hangs itself in the create info's chain, when the switch is on
+    void done(const std::string& name) const;
+    VkPipelineCreationFeedback whole{};
+    VkPipelineCreationFeedbackCreateInfo info{};
+    bool on = false;
+};
 std::string module_name(VkShaderModule m);
 
 // Shader modules read so far (the loading screen's "Preparing shaders 83 / 133").

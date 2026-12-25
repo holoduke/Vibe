@@ -338,9 +338,11 @@ VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig
     };
 
     VkPipeline pipeline = VK_NULL_HANDLE;
+    const FeedbackLog fb(pci.pNext);
     if (vkCreateGraphicsPipelines(device, g_pipeline_cache, 1, &pci, nullptr, &pipeline) != VK_SUCCESS) {
         throw std::runtime_error("vkCreateGraphicsPipelines failed");
     }
+    if (fb.on) fb.done(module_name(cfg.vert) + " + " + module_name(cfg.frag));
     loader::pump();
     if (hot::enabled()) {
         const std::string names[4] = { module_name(cfg.vert), use_tess ? module_name(cfg.tesc) : std::string(),
@@ -348,6 +350,22 @@ VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig
         hot::note_graphics(pipeline, cfg, names);
     }
     return pipeline;
+}
+
+FeedbackLog::FeedbackLog(const void*& next) {
+    static const bool wanted = std::getenv("VIBE_LOG_PIPELINES") != nullptr;
+    on = wanted;
+    if (!on) return;
+    info.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO;
+    info.pNext = next;
+    info.pPipelineCreationFeedback = &whole;
+    next = &info;
+}
+void FeedbackLog::done(const std::string& name) const {
+    if (!on) return;
+    const bool valid = whole.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT;
+    const bool hit = whole.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
+    log::infof("[pipeline-cache] %s %s, %.1f ms", !valid ? "unknown" : hit ? "hit" : "MISS", name.c_str(), double(whole.duration) * 1e-6);
 }
 
 int shaders_loaded() { return g_shaders_loaded.load(std::memory_order_relaxed); }

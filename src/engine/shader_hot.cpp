@@ -328,7 +328,10 @@ void note_graphics(VkPipeline p, const vkpipe::GraphicsPipelineConfig& cfg, cons
 VkResult create_compute_pipelines(VkDevice device, VkPipelineCache cache, uint32_t count,
                                   const VkComputePipelineCreateInfo* infos, const VkAllocationCallbacks* alloc,
                                   VkPipeline* out) {
-    const VkResult res = vkCreateComputePipelines(device, cache, count, infos, alloc, out);
+    VkComputePipelineCreateInfo one = infos[0];
+    const vkpipe::FeedbackLog fb(one.pNext);
+    const VkResult res = vkCreateComputePipelines(device, cache, count, fb.on && count == 1 ? &one : infos, alloc, out);
+    if (fb.on && count == 1) fb.done(vkpipe::module_name(one.stage.module));
     if (res != VK_SUCCESS || !g_on.load(std::memory_order_relaxed) || t_internal) return res;
     for (uint32_t i = 0; i < count; ++i) {
         const std::string name = vkpipe::module_name(infos[i].stage.module);
