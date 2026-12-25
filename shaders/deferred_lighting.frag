@@ -937,6 +937,9 @@ void dl_main(ivec2 frag, float z_buf) {
         } else dl_sun_trace(dls, ndl_raw, false, -1.0, shadow, sun_tint);      // (dl_vis.glsl: the blocker search and the shadow rays)
     }
 
+    // (past the traced trees' rim: the crowns' shade on each other, from the ground's own far grid)
+    if (shadow_on && (foliage || bark)) shadow = max(shadow, foliage_crown_shadow(world_pos));
+
     // Terrain receivers: sample the baked terrain shadow texture (covers
     // castle / static-brush shadows on the open plateau) and MAX with
     // the inline-RT result. cube.frag does the same — without this,

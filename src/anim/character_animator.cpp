@@ -554,6 +554,19 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
 }
 
 void CharacterAnimator::update(const CharacterAnimationInput& in) {
+    if (in.aiming && in.sight_aim) aimed_ = { true, in.has_aim_point, in.aim_pitch, in.aim_yaw, in.aim_point };
+    else if (aimed_.on && (in.aiming || in.sight_aim || in.first_person || in.held != held_ || in.teleported || in.dying > 0.0f || aim_w_ < 0.004f)) aimed_.on = false;
+    if (in.aiming || !aimed_.on) { update_now(in); return; }
+    CharacterAnimationInput down = in;
+    const float k = smooth01(aim_w_);
+    down.sight_aim = true;
+    down.has_aim_point = aimed_.point; down.aim_point = aimed_.at;
+    down.aim_pitch = glm::mix(in.aim_pitch, aimed_.pitch, k);
+    down.aim_yaw = glm::mix(in.aim_yaw, aimed_.yaw, k);
+    update_now(down);
+}
+
+void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
     const double t0 = now_ms();
     const IAnimationRuntime& rt = *set_.runtime;
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
@@ -683,6 +696,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         if (in.held != held_ && hol) { held_ = in.held; equip_t_ = 1.0f; }
     }
     if (in.held != held_) { held_ = in.held; equip_t_ = 0.0f; }
+    one_hand(in, speed, dt);
     equip_t_ = std::min(equip_t_ + dt / 0.22f, 1.0f);
 
     const float climb=in.traversal.move==game::Traverse::Climb ? in.traversal.weight : 0.f;
@@ -3396,7 +3410,9 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         return h;
     };
     // STOWED (in.stow; 2026-12-10, agent "guns2"): eased; the left arm as the layers below have it is kept, to be given back
-    spring_to(stow_w_, stow_v_, in.stow && held_ != HeldItem::None ? 1.0f : 0.0f, tuning.stow_halflife, std::clamp(in.dt, 0.0f, 0.1f));
+    const bool one = one_w_ > 0.5f && !in.stow;
+    // (into one hand unhurried, up to both at once)
+    spring_to(stow_w_, stow_v_, (in.stow || one) && held_ != HeldItem::None ? 1.0f : 0.0f, one ? 0.15f : tuning.stow_halflife, std::clamp(in.dt, 0.0f, 0.1f));
     stow_w_ = std::clamp(stow_w_, 0.0f, 1.0f);
     const float stow = smooth01(stow_w_);
     if (left_arm_.empty() && rig[Role::LeftShoulder] >= 0)
@@ -3986,6 +4002,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         const glm::vec3 wrist = own_pos(rig[Role::RightArm]) + glm::vec3(0.055f, -(own_l1[1] + own_l2[1]) * 0.95f, -0.035f);
         const glm::vec3 grip = wrist + a1 * (set_.hand[1].palm * own_palm[1] * 0.80f) + n1 * 0.028f;
         A[3] = glm::vec4(grip - q * weapon.grip_r, 1.0f);
+        if (in.one_hand && weapon.stock < 0.5f) A = one_hand_frame(own_pos(rig[Role::RightArm]), own_l1[1] + own_l2[1], set_.hand[1].palm * own_palm[1], in);
         W = blend_frames(W, A, stow);
         off = glm::inverse(V) * W;
     }
@@ -4570,6 +4587,64 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 if (hd >= 0) dbg_.hand_target[s] = glm::mix(glm::vec3(model_[size_t(hd)][3]), dbg_.hand_target[s], arm_k[s]);
             }
     });
+}
+
+// A HANDGUN IN ONE HAND (CharacterAnimationInput::one_hand): when, and which of its three ways.
+void CharacterAnimator::one_hand(const CharacterAnimationInput& in, float speed, float dt) {
+    const bool can = in.one_hand && !in.first_person && in.held == HeldItem::Rifle && weapon.stock < 0.5f && !in.stow && !in.aiming &&
+                     !in.holstered && reload_t_ < 0.0f && since_shot_ > kOneHandAfter && draw_u_ > 0.99f;
+    if (in.aiming) one_t_ = 0.0f;
+    if (can) one_t_ += dt;
+    // (after an aim the second hand stays on for a moment: he may aim again)
+    const bool on = can && (one_w_ > 0.5f || one_t_ > (started_ ? 0.9f : 0.0f));
+    if (!on) {
+        if (one_w_ > 0.5f) { ++one_n_; one_t_ = 0.0f; }
+        one_w_ = 0.0f;
+        if (in.stow) for (float& w : one_way_) w *= std::exp(-dt / 0.22f);      // (put down for a talk: along the leg)
+        return;
+    }
+    const bool moving = speed > 0.4f;
+    static constexpr int kTurn[8] = { 0, 1, 0, 2, 0, 1, 2, 1 };      // (along the leg most often)
+    if (one_w_ < 0.5f) {
+        one_pick_ = kTurn[one_n_ & 7u]; one_t_ = 0.0f;
+    } else if (!moving && one_t_ > 9.0f + float((one_n_ * 5u) % 7u)) {      // (standing about: another way every 9 - 15 s)
+        ++one_n_; one_pick_ = kTurn[one_n_ & 7u]; one_t_ = 0.0f;
+    }
+    one_w_ = 1.0f;
+    // (at a run it is in the swinging hand, whatever it was before)
+    const float run = smooth01(std::clamp((speed - 2.2f) / 1.2f, 0.0f, 1.0f)), k = 1.0f - std::exp(-dt / 0.22f);
+    for (int i = 0; i < 2; ++i) one_way_[i] += ((one_pick_ == i + 1 ? 1.0f - run : 0.0f) - one_way_[i]) * k;
+}
+
+// The gun's frame for it. ALONG THE LEG it is in the hand the clip swings: the hand's place is the clip's own, a little further out so that
+// it clears the leg, and the bore goes on along the forearm (down while the arm hangs, forward at a run). The other two are places from
+// this body's own shoulder: low in front of the hip, the muzzle down and ahead; and up by the shoulder, the muzzle to the sky.
+glm::mat4 CharacterAnimator::one_hand_frame(const glm::vec3& shoulder, float arm, float palm, const CharacterAnimationInput&) const {
+    const Rig& rig = set_.runtime->rig();
+    auto at = [&](Role r) { return glm::vec3(model_[size_t(rig[r])][3]); };
+    const glm::vec3 kFwd(0.0f, 0.0f, -1.0f), kUp(0.0f, 1.0f, 0.0f);
+    const glm::vec3 cs = at(Role::RightArm), cw = at(Role::RightHand), ce = at(Role::RightForeArm);
+    const float clip_arm = std::max(glm::distance(cs, ce) + glm::distance(ce, cw), 0.1f);
+    struct Way { glm::vec3 wrist, bore; } w[3];
+    glm::vec3 down = glm::normalize(cw - ce); down.x = std::clamp(down.x, -0.12f, 0.20f);
+    w[0] = { shoulder + (cw - cs) * (arm / clip_arm), glm::normalize(down) };
+    w[0].wrist.x = std::max(w[0].wrist.x, shoulder.x + 0.045f);
+    w[1] = { shoulder + arm * glm::vec3(0.02f, -0.66f, -0.36f), glm::normalize(glm::vec3(-0.18f, -0.62f, -0.76f)) };
+    w[2] = { shoulder + arm * glm::vec3(0.22f, -0.10f, -0.42f), glm::normalize(glm::vec3(0.06f, 0.93f, -0.36f)) };
+    const float k[3] = { std::max(0.0f, 1.0f - one_way_[0] - one_way_[1]), one_way_[0], one_way_[1] };
+    glm::vec3 wrist(0.0f), bore(0.0f);
+    for (int i = 0; i < 3; ++i) { wrist += w[i].wrist * k[i]; bore += w[i].bore * k[i]; }
+    bore = glm::length(bore) > 0.2f ? glm::normalize(bore) : kFwd;
+    // (its top: up while it points ahead, forward while it points down, back while it points up)
+    glm::vec3 top = kUp * glm::dot(bore, kFwd) + kFwd * -bore.y;
+    top = glm::normalize(top - bore * glm::dot(top, bore));
+    glm::mat3 G; G[2] = -bore; G[1] = top; G[0] = glm::cross(G[1], G[2]);
+    const glm::vec3 a1 = glm::normalize(G * weapon.r_fingers);
+    glm::vec3 n1 = glm::normalize(G * weapon.r_palm);
+    n1 = glm::normalize(n1 - a1 * glm::dot(n1, a1));
+    glm::mat4 A(G);
+    A[3] = glm::vec4(wrist + a1 * (palm * 0.80f) + n1 * 0.028f - G * weapon.grip_r, 1.0f);
+    return A;
 }
 
 }  // namespace vibe::anim

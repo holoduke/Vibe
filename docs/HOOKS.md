@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1413 hooks.
+1414 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1423,3 +1423,4 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_WORKS_SHOTS` | `engine/vk_engine/people/works_world.cpp` |  | Wrecks, recovery trucks, works vehicles that pass, engines that last (2026-12-05) |
 | `VIBE_WORKS_TEAMS` | `engine/vk_engine/people/works_world.cpp` |  | The road works: the depot, the repair teams (2026-12-04) |
 | `VIBE_WORLD_SOURCES` | `engine/world_sources.cpp` | VIBE_WORLD_SOURCES=0: without worlds/ and world_sources.txt (the unit tests: tools/dev/test.sh) |  |
+| `VIBE_WVEG_OUTRUN` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_WVEG_OUTRUN=<m/s>: the speed the streamed woods are given up at (900: as before 2026-12-25) | Popping in fast flight, far shadows and skylines (2026-12-25) |

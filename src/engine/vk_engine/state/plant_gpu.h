@@ -71,6 +71,8 @@ struct VulkanEngine::PlantGpuState {
     std::vector<glm::vec4> flora_cache;             // the flora grid's nodes (x, z, forest, river distance), 64 x 64 toroidal; x = 1e9: not worked out yet
     std::vector<glm::vec4> sea_cache;               // 32 x 32 nodes, toroidal
     bool           sea_near = false;                // some sea within the grid this frame
+    glm::vec2      near_middle{0.0f};               // the middle of the near ground's gliding window (veg_stream.cpp wv_nf_poll)
+    const void*    near_chart = nullptr;            // ... and the chart it is in
     VkPipeline     sea_depth_pipeline = VK_NULL_HANDLE;
     VkShaderModule sea_depth_frag = VK_NULL_HANDLE;
     bool           sea_depth_failed = false;

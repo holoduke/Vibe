@@ -444,6 +444,10 @@ game's picture only - the bars, the fades to black and white and the title are t
   passed the stone) and ends at 74.9. The cuts are put in its pauses (found with a silence detector; scene seconds
   33.5 - 35.2, 42.7 - 44.6, 52.5 - 53.5, 60.1 - 61.0, 65.3 - 66.9): the cut to the tower, Ritler on the pavement, both
   strikes of lightning, the last shot. The score is held under it (`music_vol 16.0 0.36`, the voice at 1.25).
+  (2026-12-25, the owner: "change our name ritler to Vibe. My name is Vibe, John Vibe": its first words are now "My name is
+  Vibe. John Vibe.", made with his fixed voice (gameplay.md "The player's fixed voice") and joined to the recording before its second
+  sentence. The new words are longer, so the file starts 1.61 s earlier, at 14.89 s: every word after the name lies where it
+  did. The actor in the .seq files, the tests and this text keep the id `ritler`; what is seen or heard says Vibe.)
 - **New in the grammar** (`game/story_seq.h`, tests `[story]`):
   - `env at <t> hour .. [sun ..] [clouds ..] [haze ..] [dry] [rain <k>] [exposure <EV>]` - the light and weather from t on
     (`env_index`, `env_now`); `lightning <t>`; `music_vol <t> <v> [fade <s>]`; `handover <place> [yaw]`.

@@ -180,7 +180,10 @@ TEST_CASE("nav: a baked package reads back and is placed by its frame", "[nav]")
     REQUIRE(p.size() >= 3);
     REQUIRE(glm::distance(p.back(), b) < 0.3f);
     REQUIRE(length(p) > 34.0f);                                  // (two diagonals up past the wall's end at z 24 and back down: 36.9 m; straight 16)
-    REQUIRE_FALSE(w.raycast_walkable(a, b));
+    // (it never waits for the mesh's lock: while the worker still holds it the answer is the fallback's "walkable" - asked again)
+    bool open = true;
+    for (int i = 0; i < 200 && open; ++i) { open = w.raycast_walkable(a, b); if (open) std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+    REQUIRE_FALSE(open);
     std::vector<npc::CoverPoint> cv;
     w.cover_candidates(to_chart(glm::vec3(8.0f, 0.0f, 20.0f)), 6.0f, cv);
     REQUIRE(!cv.empty());

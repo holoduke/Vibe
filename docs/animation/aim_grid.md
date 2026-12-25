@@ -443,3 +443,17 @@ outside the pistol's trigger elbow has one 3.1 cm step at -34 (a valley change o
 ## Upright behind a long gun (2026-12-24)
 
 `AnimTuning::stock_weld` 0 (0.3): the neck leans 15 degrees (27), the trunk 4 (9). `WeaponDef::shoulder_pocket` (-0.08, 0.055, -0.09), third person `eye_relief` 0.12 (0.09). Of the pairs tried this is the one that keeps every body's wrists under 25 degrees and the aimed walk without a turn pop. At the ready the player's face is lifted to where they look (`ready_face`).
+
+## The pistol in one hand (2026-12-25)
+
+The owner: "pistol arm position is weird. arm is inside body. maybe when not aiming should wear pistol with just one hand. maybe few
+variations". The two-hand low ready drew the upper arms into the chest of a real body. `CharacterAnimationInput::one_hand`
+(the player, seen from outside; officers keep both hands on the gun): 0.9 s after an aim, 2.5 s after a shot
+(`kOneHandAfter`), never while reloading, the gun is in the trigger hand alone and the other arm is the clip's. Three ways
+(`CharacterAnimator::one_hand`, `one_hand_frame`, `carry_hold()`): along the leg in the hand the clip swings (always at a run), low
+in front of the hip, up by the shoulder; another each time, and every 9 - 15 s standing. The two-hand ready lies 9 cm
+further out (`pistol_hold.h ready_shift`).
+
+THE GUN COMES DOWN AS IT WENT UP: who gives `sight_aim` only while he aims (officers) lost the aim grid and the sight pose in one frame when he
+stopped: hands and gun jumped 30 cm. `update()` keeps the last aim until its weight is out and hands it to `update_now()`.
+Tests: `[pistol]`. Pictures: `VIBE_TEST_STAGES=0,1300:4t150,2.2,0.2/4t60,2.2,0.2` (the orbit in degrees) with `VIBE_SHOT_SEQ=200,14`.

@@ -216,6 +216,15 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // the same number, so collapse to one.
     float min_step = mix(0.5, 4.0, smoothstep(100.0, 500.0, recv_dist));
     float t   = max(0.5, min_step);
+    // A FAR MOUNTAIN'S SHADOW HAS A SOFT EDGE (2026-12-25, the owner: "edges ... make it less sharp but realistic"). Lit or dark in one
+    // step, the shadows of a range five kilometres off were cut out with a knife: one pixel there is ten metres of slope, and no upscaler
+    // finds the edge's in-between. From some hundred metres on an edge is at least three pixels wide (`wide`, metres), half of it on each
+    // side of where the hard one lay; as an angle never over 0.3, so a slope that faces the sun does not shade itself.
+    float far_soft = waterReceiver ? 0.0 : smoothstep(250.0, 900.0, recv_dist);
+    float wide = far_soft * 3.0 * recv_dist * 2.0 * scene.viewport.w;
+    if (far_soft > 0.0) t = max(t, min(wide, 24.0));
+#define RM_SH_EDGE(hh, tt) { float w_ = max((tt) / k, min(wide, 0.3 * (tt))), o_ = 0.5 * min(wide, 0.3 * (tt)); \
+        if ((hh) < 0.001 - o_) { res = 0.0; break; } res = min(res, ((hh) + o_) / w_); }
     // Open air: while the baked heightmap proves the ray is far enough
     // above the ground that this step cannot lower `res` (k * h / t >= 1
     // even with the bake's 2 m margin), one texture fetch replaces the full
@@ -257,8 +266,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         if (all(lessThan(abs(p.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) {
             if (hm_recv) {
                 float hn = p.y - hm_d0 - meshHeight(p.xz);
-                if (hn < 0.001) { res = 0.0; break; }
-                res = min(res, k * hn / t);
+                RM_SH_EDGE(hn, t)
                 t += clamp(hn, min_step, 100.0);
                 if (t > 800.0 || res < 0.001) break;
                 continue;
@@ -276,8 +284,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
             float nh = nf_shadow_h(p.xz, high);
             if (nh > -1e8) {
                 float hn = p.y - nf_d0 - nh;
-                if (hn < 0.001) { res = 0.0; break; }
-                res = min(res, k * hn / t);
+                RM_SH_EDGE(hn, t)
                 t += clamp(hn, min_step, 100.0);
                 if (t > 800.0 || res < 0.001) break;
                 continue;
@@ -293,8 +300,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         // (the detail of the ground that casts: as fine as the ground it falls on is drawn -
         // a far hillside is drawn with few octaves, and its shadow was marched with all of them)
         float h = p.y - terrainM_shadow(p.xz, max(t, recv_dist));
-        if (h < 0.001) { res = 0.0; break; }
-        res = min(res, k * h / t);
+        RM_SH_EDGE(h, t)
         // Bigger min-step and lower hard-cap at distance — same logic
         // as the primary march. Combined with the receiver-distance
         // step budget above, distant shadow contributions converge in
@@ -307,6 +313,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         t += clamp(h, min_step, 100.0);
         if (t > 800.0 || res < 0.001) break;
     }
+#undef RM_SH_EDGE
     res = clamp(res, 0.0, 1.0);
     return res * res * (3.0 - 2.0 * res);
 }
