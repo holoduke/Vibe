@@ -574,6 +574,6 @@ bus to the pavement on a standing pose, the hand with the bag was held at a fixe
 - A scene plays a whole motion with `act <t> take <clip> <place> [yaw <deg>] <s>` (`story_seq.h take_at`): the clip ENDS at the place. The walk is used by itself while he
   carries the bag in the left hand at over 1.25 m/s, its time by the metres walked (`story.cpp story_player_clip`).
 - `CharacterAnimationInput::hold_hang` (`hold_layer.cpp`): an arm that hangs from its own shoulder with a weight - nearly straight, the hand in the forearm's line -
-  instead of a hand taken to a point. `carry_bag::grip_in_hand` hangs the bag in the hand as it is posed.
+  instead of a hand taken to a point. The bag hangs in the hand that is DRAWN (`carry_bag::grip_of_hand`, `story.cpp story_bag_place`): his own hand is 3.4 cm shorter than the animator's.
 - The cook puts right what the generator does wrong in these two (`raw_clip.h`): `settle_stances` (feet that stand), `upright_trunk` (he leant back 16 degrees), `swing_free_arm` (a hand on the hip in every take).
 - Tests: `tests/anim/test_duffel.cpp` (elbow, wrist, thumb, standing feet), `tests/test_story.cpp`.

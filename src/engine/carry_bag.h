@@ -37,13 +37,15 @@ inline float smooth(float a, float b, float x) { const float t = std::clamp((x -
 // along the fingers and off the surface).
 inline glm::vec3 grip_of_wrist(glm::vec3 wrist, const Hold& h, float palm_len) { return wrist + h.fingers * (palm_len * 0.80f) + h.palm * 0.028f; }
 inline glm::vec3 wrist_of_grip(glm::vec3 grip, const Hold& h, float palm_len) { return grip - h.fingers * (palm_len * 0.80f) - h.palm * 0.028f; }
+// ... in the hook of the closed fingers of ANY hand: its wrist, its ways along the fingers and out of the palm, wrist to middle knuckle.
+inline glm::vec3 grip_of_hand(glm::vec3 wrist, glm::vec3 along, glm::vec3 out, float palm) { return wrist + glm::normalize(along) * (palm * 0.86f) + glm::normalize(out) * 0.022f; }
 // ... in the hand as it is posed now: the handles lie across the fingers' roots, whichever way the hand has turned.
 inline glm::vec3 grip_in_hand(const anim::CharacterAnimator& a, const anim::AnimationSet& set, int side) {
     const int hd = set.runtime->rig()[side == 0 ? anim::Role::LeftHand : anim::Role::RightHand];
     if (hd < 0) return glm::vec3(0.0f);
     const glm::mat4& M = a.model()[size_t(hd)]; const auto& H = set.hand[side & 1];
     if (!H.ok) return glm::vec3(M[3]);
-    return glm::vec3(M[3]) + glm::normalize(glm::mat3(M) * H.a0) * (H.palm * 0.86f) + glm::normalize(glm::mat3(M) * H.n0) * 0.022f;      // (a wrap 14 mm thick in the hook of the closed fingers; at 0.98 it lay under them)
+    return grip_of_hand(glm::vec3(M[3]), glm::mat3(M) * H.a0, glm::mat3(M) * H.n0, H.palm);      // (a wrap 14 mm thick in the hook of the closed fingers; at 0.98 it lay under them)
 }
 inline float palm_of(const anim::AnimationSet& set, int side) { return set.hand[side & 1].ok ? set.hand[side & 1].palm : 0.08f; }
 

@@ -1127,6 +1127,11 @@ void VulkanEngine::story_bag_place(float yaw) {
     if (held) {
         // (duffel4: from the hand it is in - the right or the left; switching, from the one hand and then the other)
         auto palm_mid = [&](int k) {
+            // (2026-12-25: the hand that is DRAWN - his body's own hand is 8 cm from wrist to knuckle, the animator's 11.5, and the bag hung 3 cm under the fist.
+            //  Placed right after his pose was pushed - tps_after_pose -, so the scratch joints are his)
+            const auto& H = anim_set_.hand[k]; const int hd = anim_set_.runtime->rig()[k ? anim::Role::RightHand : anim::Role::LeftHand], kn = H.finger[1][0];
+            if (H.ok && hd >= 0 && kn >= 0 && size_t(std::max(hd, kn)) < std::min(body_Pb_.size(), body_R_.size()))
+                return cb::grip_of_hand(body_Pb_[size_t(hd)], body_R_[size_t(hd)] * H.a0, body_R_[size_t(hd)] * H.n0, glm::distance(body_Pb_[size_t(hd)], body_Pb_[size_t(kn)]));
             return cb::grip_in_hand(*body_animator_, anim_set_, k);
         };
         glm::vec3 pm = palm_mid(hand);

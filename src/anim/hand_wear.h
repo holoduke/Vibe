@@ -13,7 +13,11 @@
 
 namespace vibe::anim {
 inline glm::quat finger_turn(const AnimationSet::Hand& H, const HandPose& p, int f, int j) {
-    const glm::quat bend = glm::angleAxis(p.curl[f][j], H.b0);
+    glm::quat bend = glm::angleAxis(p.curl[f][j], H.b0);
+    if (j == 0) {      // (closing, a finger comes in line with the others: bent as splayed as it rests, the little one stood out of every fist)
+        const float in = std::clamp((p.curl[f][0] - 0.45f) / 0.55f, 0.0f, 1.0f);
+        bend = bend * glm::angleAxis((f == 3 ? 1.9f : 0.9f) * in * in * (3.0f - 2.0f * in) * H.splay[f], H.n0);
+    }
     return j ? bend : glm::angleAxis((f < 2 ? 1.0f : -1.0f) * H.index_side * p.spread[f], H.n0) * bend;
 }
 inline glm::quat thumb_turn(const AnimationSet::Hand& H, const HandPose& p, int side, int j) {

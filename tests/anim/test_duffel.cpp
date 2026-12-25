@@ -53,7 +53,7 @@ TEST_CASE("duffel: the hand stays on the handles walking and standing, the trunk
         const carry_bag::Hold h = carry_bag::side_hold(set, side);
         const float free_side = side == 1 ? 1.0f : -1.0f;
         CharacterAnimator a(set), bare(set);
-        float bent = 0.0f, wrist = 0.0f, thumb = 0.0f, tilt = 0.0f, lean_max = -90.0f, lean_sum = 0.0f, bare_sum = 0.0f; int n = 0;
+        float splay = 0.0f, bent = 0.0f, wrist = 0.0f, thumb = 0.0f, tilt = 0.0f, lean_max = -90.0f, lean_sum = 0.0f, bare_sum = 0.0f; int n = 0;
         const Rig& rig = set.runtime->rig(); const auto& H = set.hand[side];
         const int ua = rig[side ? Role::RightArm : Role::LeftArm], fa = rig[side ? Role::RightForeArm : Role::LeftForeArm], hd = rig[side ? Role::RightHand : Role::LeftHand];
         REQUIRE((H.ok && ua >= 0 && fa >= 0 && hd >= 0 && H.thumb[2] >= 0 && H.finger[1][1] >= 0));
@@ -67,6 +67,8 @@ TEST_CASE("duffel: the hand stays on the handles walking and standing, the trunk
             const auto apart = [](glm::vec3 x, glm::vec3 y) { return glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(x), glm::normalize(y)), -1.0f, 1.0f))); };
             const glm::vec3 fore = at(hd) - at(fa), along = glm::mat3(a.model()[size_t(hd)]) * H.a0;
             bent = std::max(bent, apart(at(fa) - at(ua), fore)); wrist = std::max(wrist, apart(fore, along)); tilt = std::max(tilt, apart(at(hd) - at(ua), glm::vec3(0.0f, -1.0f, 0.0f)));
+            const glm::vec3 across = glm::normalize(glm::mat3(a.model()[size_t(hd)]) * H.b0);
+            splay = std::max(splay, std::abs(glm::dot(at(H.finger[3][2]) - at(H.finger[3][0]), across)));
             const glm::vec3 t2 = at(H.thumb[2]), end = t2 + 0.8f * (t2 - at(H.thumb[1]));
             float near_ = 1.0f; for (int f = 0; f < 3; ++f) for (int j = 1; j < 3; ++j) near_ = std::min(near_, glm::length(end - at(H.finger[f][j])));
             thumb = std::max(thumb, near_);
@@ -78,6 +80,7 @@ TEST_CASE("duffel: the hand stays on the handles walking and standing, the trunk
         CHECK(bent < 32.0f);
         CHECK(wrist < 25.0f);
         CHECK(tilt < 16.0f);
+        CHECK(splay < 0.007f);      // (the little finger, knuckle to last joint: 15 mm outward before)
         CHECK(thumb < 0.042f)      /* (5.0 when it stood out) */;
         CHECK(lean_max < 6.0f);
         CHECK(lean_sum / float(n) > bare_sum / float(n) + 0.5f);      // (it does lean away from the weight)
