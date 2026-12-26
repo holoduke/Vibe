@@ -628,9 +628,9 @@ def lockers():
 
 # ------------------------------------------------------------------ the cafe at the window
 BARX, STOOLX = EX - 0.02, -9.42
-BAR_Y = (-9.45, -8.35, -7.25, -6.15, -5.05, -3.95)
+BAR_Y = (-9.45, -8.35, -7.25, -6.15, -5.05)      # (none by the last bistro table: its chair needs the room to get up)
 def window_bar():
-    """A board of oak along the glass on steel brackets, six stools of leather and walnut, sockets, a shelf's light."""
+    """A board of oak along the glass on steel brackets, five stools of leather and walnut, sockets, a shelf's light."""
     fr = at(BARX, 0.0, 'W'); a, b = 3.30, 10.05                     # (in the frame x is the world's -y)
     if M:
         slab(Frame(*fr((0.5 * (a + b), -0.23, 0.0)), math.atan2(fr.s, fr.c)), OAK, rounded(0.5 * (b - a), 0.23, 0.03), 1.045, 1.09, 0.008); strip_light(fr, a + 0.06, b - 0.06, -0.40, 1.045)
