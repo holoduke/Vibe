@@ -974,6 +974,7 @@
     vec4 tr = vec4(0.0);
     vec2 tr_g = vec2(0.0);
     float tr_lift = 0.0;
+    vec2 tr_lie = vec2(0.0);      // (what it lies in: a wood, mud)
     if (scene.globe_info.x < 0.5 && !water_only && t < 1500.0) {
         float fp = t * 1.5 * scene.viewport.w;
         tr = trail_at(pos.xz, fp, true);
@@ -983,7 +984,7 @@
                 tr_lift = 0.12 * (1.0 - smoothstep(1.3, 3.7, g_trail_d)) * off;
                 tr_g = g_trail_g * off * (1.0 - smoothstep(50.0, 90.0, t));
             }
-            tr *= off;
+            tr *= off; tr_lie = g_trail_lie * off;
         }
     }
     // ---- THE OPEN GROUND CLOSE UP (2026-12-12, agent "ground"; terrain_rm_ground_relief.glsl) ----

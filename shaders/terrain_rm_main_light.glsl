@@ -1061,6 +1061,21 @@
         // (on lava and dark rock the feet grind the land's own stone: a track of ash, a little paler than what lies beside it)
         float mx = max(mate.r, max(mate.g, mate.b)), ash = (1.0 - smoothstep(0.045, 0.110, mx)) * (1.0 - smoothstep(0.25, 0.45, (mx - min(mate.r, min(mate.g, mate.b))) / max(mx, 1e-3)));
         soil = mix(soil, soil * 0.10 + mate * vec3(1.45, 1.36, 1.27), ash);
+        // (in a wood, 2026-12-26: needles and leaves drift over the path from its sides - the middle, where the feet go, stays bare and paler
+        //  than the floor beside it, so that the way shows in the shade)
+        if (tr_lie.x > 0.01) {
+            float strew = mix(tile_noise2_rot(pos.xz, vec3(4, 3, 5), vec2(5.2), vec2(3.0)), 0.5, far), bits = mix(tile_noise2(pos.xz, 34.0, vec2(71.0)), 0.5, smoothstep(5.0, 13.0, t));
+            vec3 leaf = mix(vec3(0.112, 0.066, 0.034), vec3(0.205, 0.128, 0.056), bits) * mix(0.72, 1.12, n2);
+            leaf = mix(leaf, vec3(0.052, 0.070, 0.028), 0.55 * smoothstep(0.62, 0.80, n1) * (1.0 - smoothstep(0.4, 0.8, tr.x)));      // (moss at the edge)
+            float lies = smoothstep(0.30, 0.62, strew + 0.42 * (1.0 - smoothstep(0.35, 0.95, tr.x)) - 0.12) * smoothstep(0.24, 0.52, bits + 0.30 * strew);
+            soil = mix(soil * mix(1.0, 1.30, tr_lie.x * smoothstep(0.55, 0.95, tr.x)), leaf, 0.86 * lies * tr_lie.x * (1.0 - 0.7 * tr.z) * (1.0 - tr_lie.y));
+        }
+        // (mud: by the water and in hollows - nearly black, smooth, with a shine where it stands wet; the stones in it sink)
+        if (tr_lie.y > 0.01) {
+            float pool = smoothstep(0.40, 0.68, 0.7 * n1 + 0.3 * mix(tile_noise2(pos.xz, 4.3, vec2(66.0)), 0.5, far)), mud = tr_lie.y * smoothstep(0.15, 0.55, tr.x);
+            soil = mix(soil, vec3(0.060, 0.046, 0.033) * mix(1.25, 0.70, pool) * (0.90 + 0.20 * fine), 0.88 * mud);
+            hw_gloss = max(hw_gloss, mud * mix(0.05, 0.30, pool) * (1.0 - hw_pave));
+        }
         float edge = t < 45.0 ? mix(rm_height_blend(0.35 + 0.5 * n1, 0.45, tr.x), tr.x, smoothstep(20.0, 45.0, t)) : tr.x;
         mate = mix(mate, mate * vec3(0.98, 0.86, 0.72), 0.7 * smoothstep(0.0, 0.25, tr.x) * (1.0 - edge));
         mate = mix(mate, soil, clamp(edge, 0.0, 1.0));

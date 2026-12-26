@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1440 hooks.
+1441 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -132,6 +132,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_DUMP_MAP` | `engine/vk_engine/places/power_lines.cpp`, `engine/vk_engine/places/world.cpp` |  | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |
 | `VIBE_DUMP_PLAN` | `npc/commute.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_DUMP_SOLIDS` | `engine/vk_engine/game_loop_test.cpp` |  | Step P: the places that were built in code at every start are packages (2026-12-13, agent "pkg2") |
+| `VIBE_DUMP_STREAMS` | (not committed yet) `engine/vk_engine/places/world.cpp` |  |  |
 | `VIBE_DUSK_SKY` | `engine/vk_engine/render/environment.cpp` | 2 - 5 degrees under, gone at 9 (where the night's own sky takes over). VIBE_DUSK_SKY=<x>. | World sound and live engines (2026-11-30) |
 | `VIBE_DUST_SPRITES` | `engine/vk_engine/car_smoke.cpp` | VIBE_DUST_SPRITES=1: every wheel's dust as GPU particles (the way before 2026-12-04), not into the volume | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_DYING` | `engine/vk_engine/net/multiplayer.cpp` |  |  |

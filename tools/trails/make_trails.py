@@ -13,12 +13,12 @@
 #   0 'TRL1'  1 cells x  2 cells z  3 segments  4 x0 (float)  5 z0  6 a cell's side  7 first word of the cells
 #   8 of the lists  9 of the segments  10 of the strips  11 texels across  12 metres a texel across  13 along  14 rows  15 words
 #   a cell: first entry << 8 | how many; an entry: a segment's number; a segment (8 words, floats): a.xz, b.xz, row at a,
-#   row at b, trail's number, 0; a texel: r bare earth, g height (-0.36 .. +0.12 m), b stones washed clean, a silt
+#   row at b, trail's number, what lies round it (bytes: woods at a, at b, mud at a, at b); a texel: r bare earth, g height (-0.36 .. +0.12 m), b stones washed clean, a silt
 import sys, os, subprocess, tempfile, numpy as np
 from concurrent.futures import ProcessPoolExecutor
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
-from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
+from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates, distance_transform_edt
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 args = sys.argv[1:]
@@ -29,6 +29,13 @@ EXE = os.path.join(ROOT, args[0] if args else 'build', 'vibe_roadbake.exe')
 DS, DD, NA, SEG = 0.25, 0.125, 64, 2.0
 LO, HI = -0.36, 0.12
 POSTS, CAIRNS, BENCHES, THINGS = [], [], [], []
+
+def near(p):
+    """At points: height, then find_trails.py ground()'s: metres to a stream's edge, its surface, half width, flow x, z, metres across, river, woods."""
+    fd, f = tempfile.mkstemp(); os.close(fd); np.savetxt(f, p, fmt='%.3f')
+    o = subprocess.run([EXE, '--baked', '--at', f, '--near'], capture_output=True, text=True, cwd=ROOT).stdout; os.remove(f)
+    v = np.array([l.split()[3:4] + l.split()[5:] for l in o.splitlines() if l.count(' ') == 12 and l[0] in '-0123456789'], float); assert len(v) == len(p)
+    return v
 
 def heights(x, z, avoid=False):
     fd, f = tempfile.mkstemp(); os.close(fd)
@@ -48,13 +55,14 @@ def read(path):
         if w[0] == 'find': rule = True; continue        # (find_trails.py's rules, up to the next block)
         if w[0] in ('trail', 'post', 'cairn', 'bench'): rule = False
         if rule: continue
-        if w[0] == 'trail': out.append(dict(name=w[1], grade=.14, use=.7, above=-1e9, box=120., cairns=0., stone=0., found=0., at=[]))
+        if w[0] == 'trail': out.append(dict(name=w[1], grade=.14, use=.7, above=-1e9, box=120., cairns=0., stone=0., found=0., river=0., at=[], over=[]))
         elif w[0] == 'post': POSTS.append(dict(name=w[1], at=(float(w[2]), float(w[3])), side=float(w[4]), arms=[]))
         elif w[0] == 'arm': POSTS[-1]['arms'].append((w[1], 1 if w[2] == '+' else -1, float(w[3]), ' '.join(w[4:])))
         elif w[0] == 'bench': BENCHES.append(tuple(map(float, w[1:5])))
         elif w[0] == 'cairn': CAIRNS.append(tuple(map(float, w[1:4])))
         elif w[0] == 'at': out[-1]['at'].append((float(w[1]), float(w[2])))
-        elif w[0] in ('grade', 'use', 'above', 'box', 'cairns', 'stone', 'found'): out[-1][w[0]] = float(w[1])
+        elif w[0] == 'over': out[-1]['over'].append((len(out[-1]['at']), *map(float, w[1:7]), w[7])); out[-1]['at'] += [(float(w[1]), float(w[2])), (float(w[3]), float(w[4]))]
+        elif w[0] in ('grade', 'use', 'above', 'box', 'cairns', 'stone', 'found', 'river'): out[-1][w[0]] = float(w[1])
         else: raise SystemExit('home.trails: ' + l)
     return out
 
@@ -82,6 +90,13 @@ def way(T):
     h, no = heights(*np.meshgrid(xs, zs), True); bar = 1 + 60. * (no & 11 > 0) + 25. * (no & 4 > 0)
     if T['found']:
         for a, b, c, d in built(): bar[np.ix_((zs > b - 3) & (zs < d + 3), (xs > a - 3) & (xs < c + 3))] = 60.
+    if T['river']:
+        bar[no & 2 > 0] = 900.                     # (a riverside walk keeps to the water, but not in the wet of its edge)
+        gx, gz = np.meshgrid(xs, zs); D = near(np.column_stack([gx.ravel(), gz.ravel()]))[:, 1].reshape(h.shape)
+        bar *= np.where(D < 1.6, 4., np.where(D < 13, .45, np.where(D < 26, .7, 1.)))
+        for _, ax, az, bx, bz, *_r in T['over']:      # (... but down to a way over, on its own bank, and nowhere else)
+            for x, z, tx, tz in ((ax, az, bx, bz), (bx, bz, ax, az)):
+                mine = (np.hypot(gx - x, gz - z) < 9) & ((gx - x) * (tx - x) + (gz - z) * (tz - z) < 1.5 * np.hypot(tx - x, tz - z)); bar[mine] = np.where(np.abs(h - _r[1])[mine] < 4, 1., bar[mine])
     nz, nx = h.shape; idx = np.arange(nx * nz).reshape(nz, nx)
     rows, cols, cost = [], [], []
     for dz in range(-3, 4):
@@ -91,12 +106,18 @@ def way(T):
             b = (slice(max(0, dz), nz - max(0, -dz)), slice(max(0, dx), nx - max(0, -dx)))
             L = st * np.hypot(dx, dz); g = np.abs(h[b] - h[a]) / L
             c = L * (1 + (g / T['grade']) ** 2 + 12 * np.maximum(g - 1.6 * T['grade'], 0) / T['grade'])
-            c = c * np.where((h[a] < T['above']) | (h[b] < T['above']), 60, 1) * np.maximum(bar[a], bar[b])
+            c = c * np.where((h[a] < T['above']) | (h[b] < T['above']), 60, 1); most = np.maximum(bar[a], bar[b])
+            if T['found'] and max(abs(dx), abs(dz)) > 1:         # (what a long step goes over counts too: a brook is narrower than three stations)
+                j0, i0 = np.mgrid[a[0], a[1]]
+                for u in (.25, .5, .75): most = np.maximum(most, bar[np.rint(j0 + u * dz).astype(int), np.rint(i0 + u * dx).astype(int)])
+            c = c * most
             rows.append(idx[a].ravel()); cols.append(idx[b].ravel()); cost.append(c.ravel())
     G = coo_matrix((np.concatenate(cost), (np.concatenate(rows), np.concatenate(cols))), shape=(nx * nz,) * 2).tocsr()
     node = lambda p: int(round((p[1] - lo[1]) / st)) * nx + int(round((p[0] - lo[0]) / st))
     line = []
-    for a, b in zip(P[:-1], P[1:]):
+    straight = {o[0] for o in T['over']}
+    for i_, (a, b) in enumerate(zip(P[:-1], P[1:])):
+        if i_ in straight: line += [tuple(a + (b - a) * u) for u in np.linspace(0, 1, 9)[:-1]]; continue
         _, pred = dijkstra(G, indices=node(a), return_predecessors=True)
         n, leg = node(b), []
         while n >= 0 and n != node(a): leg.append((xs[n % nx], zs[n // nx])); n = pred[n]
@@ -111,16 +132,39 @@ def way(T):
     e = np.minimum(1, np.minimum(np.arange(len(p)), np.arange(len(p))[::-1]) / 12)[:, None]
     c = heights(q[:, 0], q[:, 1], True)[1] & 11 > 0
     if c.any(): k = np.clip(gaussian_filter1d(c.astype(float), 10) * 4, 0, 1)[:, None]; q = q * (1 - k) + k * np.column_stack([gaussian_filter1d(p[:, j], 1.5, mode='nearest') for j in (0, 1)])
+    if T['found']:                               # (up a slope the turns stay tight, as people tread them: smoothed away they were one lazy curve)
+        g = np.abs(gaussian_filter1d(np.gradient(heights(p[:, 0], p[:, 1])), 8)); k = np.clip(gaussian_filter1d(np.clip((g - .10) / .06, 0, 1), 5), 0, 1)[:, None]
+        q = q * (1 - k) + k * np.column_stack([gaussian_filter1d(p[:, c_], 1.7, mode='nearest') for c_ in (0, 1)])
     p = q * e + p * (1 - e)
     # (nobody walks a drawn curve: half a metre this way and that)
     t = np.gradient(p, axis=0); t /= np.hypot(*t.T)[:, None] + 1e-9; s = np.arange(len(p))
     w = (vn(s / 11, 5) - .5) * 1.5 + (vn(s / 4.3, 6) - .5) * .45
     p = p + np.column_stack([-t[:, 1], t[:, 0]]) * (gaussian_filter1d(w, 1.2) * e[:, 0])[:, None]
+    for _, ax, az, bx, bz, *_r in T['over']:    # (over a brook: straight, from bank to bank)
+        a, b = np.array([ax, az]), np.array([bx, bz]); i, j = np.argmin(np.hypot(*(p - a).T)), np.argmin(np.hypot(*(p - b).T)); u = (b - a) / np.hypot(*(b - a)); off = a + np.outer((p - a) @ u, u) - p
+        off[:i] = (a - p[i]); off[j:] = (b - p[j]); off[i] = a - p[i]; off[j] = b - p[j]; k = np.arange(len(p)); p = p + off * np.clip(1 - np.maximum(i - k, k - j) / 6, 0, 1)[:, None]
     p = even(p, DS); c = heights(p[8:-8:4, 0], p[8:-8:4, 1], True)[1]
     for bit, what in ((1, 'lava'), (2, 'water'), (4, 'a road'), (8, 'a giant boulder')):
         if (c & bit).any(): i = np.nonzero(c & bit)[0]; print('  !! %s: %d m over %s, first at %.0f %.0f' % (T['name'], i.size, what, *p[8 + 4 * i[0]]))
     n = (len(p) - 1) // int(SEG / DS) * int(SEG / DS) + 1
     return p[:n]
+
+def cuts(T, p):
+    """The short cuts: at a sharp turn on a slope those in a hurry go straight from leg to leg, and rain follows them."""
+    out = []; r = np.random.default_rng(int(abs(p[0, 0])) + 3); w = int(8 / DS); i = 2 * w; g = lambda a, b: np.subtract(*heights(np.array([b[0], a[0]]), np.array([b[1], a[1]])))
+    while i < len(p) - 2 * w and len(out) < 7:
+        a, b = p[i] - p[i - w], p[i + w] - p[i]; c = (a @ b) / (np.hypot(*a) * np.hypot(*b) + 1e-9)
+        if c > -.25: i += 4; continue
+        j = i + int(np.argmin([((p[k] - p[k - w]) @ (p[k + w] - p[k])) for k in range(i, min(i + w, len(p) - w))])); i = j + 2 * w     # (the turn itself)
+        l0, l1 = int(r.uniform(6.5, 11) / DS), int(r.uniform(6.5, 11) / DS)
+        if j - l0 < 8 or j + l1 > len(p) - 9 or r.random() < .2: continue
+        A, B = p[j - l0], p[j + l1]; L = np.hypot(*(B - A))
+        if not 4.5 < L < 18 or not .19 < abs(g(A, B)) / L < .80: continue
+        u = (B - A) / L; m = np.array([-u[1], u[0]]); t = np.linspace(.35 / L, 1 - .35 / L, max(3, int((L - .7) / DS) + 1)); q = A + np.outer(t, B - A) + np.outer(np.sin(np.pi * t) * r.uniform(-.6, .6) + (vn(t * L / 2.1, 9 + j % 90) - .5) * .5 * np.sin(np.pi * t), m)
+        n = (len(q) - 1) // int(SEG / DS) * int(SEG / DS) + 1
+        if n < 17: continue
+        out.append((dict(T, name='%s_c%d' % (T['name'], len(out)), use=float(r.uniform(.16, .34)), cairns=0., over=[], cut=1), q[:n]))
+    return out
 
 def rain(H, bare, per, side, rng):
     # H: heights (rows along at DS, columns across at DD); returns what was cut (-) and laid (+), and the water that ran
@@ -162,14 +206,53 @@ def rain(H, bare, per, side, rng):
         H[:] = H0 + np.clip(E, LO + .06, .10)
     return H - H0, flow
 
-def logs(p, nrm, H, press, bare, half, use, seed, stone):
+def around(p, T, line, dry, seed):
+    """What the trail lies in, a row each: how much of a wood (needles and leaves on it), how muddy (by water, in a hollow)."""
+    k = np.arange(0, len(p), int(SEG / DS)); v = near(p[k]); s = np.arange(len(p)) * DS; at = lambda c: np.interp(np.arange(len(p)), k, c); st = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+    wood = gaussian_filter1d(at(st(.22, .62, v[:, 8])), 12)
+    by = st(17., 5., v[:, 1]) * st(3.6, 1.2, v[:, 0] - v[:, 2]); low = line - gaussian_filter1d(line, 14 / DS, mode='nearest'); hollow = st(-.05, -.26, low) * st(.15, .06, np.abs(gaussian_filter1d(np.gradient(line, DS), 6))) * (.35 + .65 * wood)
+    mud = np.maximum(at(by), .8 * hollow) * st(.28, .58, .6 * vn(s / 7.5, seed + 21) + .4 * vn(s / 2.2, seed + 22) + .22 * at(by))
+    if T['over']: mud = np.maximum(mud, st(3.2, .4, distance_transform_edt(dry > .5) * DS))
+    return np.column_stack([wood, gaussian_filter1d(mud, 3)])
+
+def roots(p, nrm, rel, bare, lie, dry, along, seed):
+    """Roots the feet have laid bare: over the tread, a few near each other, where trees stand close."""
+    r = np.random.default_rng(seed + 90); s = r.uniform(3, 12); c = NA // 2; n0 = len(THINGS); taken = np.array([t[1:3] for t in THINGS] or [(1e9, 1e9)], float)
+    while s < len(p) * DS - 4:
+        for _ in range(r.choice((1, 1, 2, 3))):
+            i = int(s / DS); s += r.uniform(.55, 1.5)
+            if i > len(p) - 16 or r.random() > (lie[i, 0] - .35) * 1.5 or dry[max(i - 8, 0):i + 8].min() < 1 or bare[i, c - 2:c + 2].max() < .3 or along[i] > .30: continue
+            q = p[i] + nrm[i] * r.uniform(-.25, .25)
+            if np.hypot(*(taken - q).T).min() < .55: continue
+            t = p[min(i + 2, len(p) - 1)] - p[max(i - 2, 0)]; yaw = np.arctan2(-t[0], -t[1]) + r.uniform(-.6, .6) + (np.pi if r.random() < .5 else 0)
+            THINGS.append(('root_%d' % r.integers(6), *q, yaw, r.uniform(.7, 1.2), float(rel[max(i - 1, 0):i + 2, c - 4:c + 4].mean()) + .004))
+        s += r.uniform(3.5, 15)
+    if len(THINGS) > n0: print('  %d roots' % (len(THINGS) - n0))
+
+def overs(T):
+    """A brook's planks or stones. These stand at a height of their own (metres), not at the ground's. `over`: the walkers' floor (engine/trails.h)."""
+    out = []; r = np.random.default_rng(71)
+    for _, ax, az, bx, bz, w, h, how in T['over']:
+        a, b = np.array([ax, az]), np.array([bx, bz]); L = np.hypot(*(b - a)); u = (b - a) / L; m = np.array([-u[1], u[0]]); yaw = np.arctan2(-u[0], -u[1])
+        if how == 'bridge':
+            top = h + .10; n = int(np.ceil((L + .9) / .5)); f = (L + .9) / (n * .5)
+            for k in range(n):
+                x = -.45 + (k + .5) * .5 * f; q = a + u * x; y = top - .05 * np.sin(np.pi * (k + .5) / n); out.append(('deck_%d' % r.integers(5), *q, yaw, f, y)); out.append(('rail_%d' % (1 if k % 4 == 1 or k == n - 1 else 0), *q, yaw, f, y))
+            out.append('over %.3f %.3f %.3f %.3f %.2f %.3f' % (*(a - u * .45), *(b + u * .45), .55, top - .02))
+        else:
+            top = w + .11; n = int(round((L - .5) / .74))
+            for k in range(n): q = a + u * (.25 + (k + .5) * (L - .5) / n) + m * (.10 if k % 2 else -.10) + r.uniform(-.05, .05, 2); out.append(('ford_%d' % r.integers(5), *q, r.uniform(0, 6.28), r.uniform(.88, 1.12), top + r.uniform(-.03, .03)))
+            out.append('over %.3f %.3f %.3f %.3f %.2f %.3f' % (*a, *b, .5, top))
+    return out
+
+def logs(p, nrm, H, press, bare, half, use, seed, stone, dry, riv=0):      # riv: 1 a found trail, 2 a riverside one - nobody lays a log where it would hang out of the bank
     """Logs laid across the steep parts, before the rain: they hold the earth above them and the drops scour below them."""
     c = NA // 2; line = H[:, c - 1:c + 1].mean(1); g = gaussian_filter1d(np.gradient(line, DS), 5, mode='nearest')
     tilt = gaussian_filter1d((H[:, c + 5] - H[:, c - 6]) / (11 * DD), 2, mode='nearest')
     r = np.random.default_rng(seed + 70); i = int(8 / DS); n0 = len(THINGS); x = np.arange(len(p)) * DS; press = press.copy()
     long_ = gaussian_filter1d((np.abs(g) > .19).astype(float), 10)          # (a flight, never one log by itself)
     while i < len(p) - int(8 / DS):
-        if abs(g[i]) < .19 or long_[i] < .6 or abs(tilt[i]) > .36: i += 1; continue
+        if abs(g[i]) < .19 or long_[i] < .6 or abs(tilt[i]) > (.36, .30, .20)[riv] or (riv and abs(g[i]) > .46) or dry[max(i - 3, 0):i + 4].min() < 1: i += 1; continue
         o = i // int(SEG / DS) * int(SEG / DS); e = p[min(o + int(SEG / DS), len(p) - 1)] - p[o]; q = p[i] - p[o]
         if abs(e[0] * q[1] - e[1] * q[0]) / (np.hypot(*e) + 1e-9) > .15: i += 1; continue      # (not in a hairpin, where the drawn tread cuts the corner)
         up = np.sign(g[i]); gap = float(np.clip(.34 / abs(g[i]), .95, 1.9)) * (1.3 if stone else 1) * r.uniform(.88, 1.14)
@@ -185,7 +268,7 @@ def logs(p, nrm, H, press, bare, half, use, seed, stone):
 
 def things(shown):
     """The posts at the trails' heads and meetings, and the cairns: beside the tread. All of it, with the logs, into home.trailthings."""
-    P = {T['name']: p for T, p, _, _ in shown}; out = []
+    P = {T['name']: p for T, p, _, _ in shown}; out = []      # (kinds deck, rail, ford: the last number is a height, not over the ground)
     def spot(p, q, side, off):
         i = int(np.argmin(np.hypot(*(p - q).T))); j, k = max(i - 6, 0), min(i + 6, len(p) - 1); t = (p[k] - p[j]) / np.hypot(*(p[k] - p[j]))
         return i, p[i] + np.array([-t[1], t[0]]) * side * off
@@ -211,6 +294,7 @@ def things(shown):
             i = int((s + r.uniform(-8, 8)) / DS); cairn(spot(p, p[i], r.choice([-1, 1]), 1.35)[1], r.uniform(.75, 1.05))
     with open(os.path.join(ROOT, 'assets/world/home.trailthings'), 'w', newline='\n') as f:
         f.write('# Written by tools/trails/make_trails.py. What stands on the trails: kind x z yaw scale over-the-ground; `arm` lines are for make_things.py.\n')
+        for T, *_ in shown: out += overs(T)
         for q in out + THINGS: f.write(q + '\n' if isinstance(q, str) else '%s %.3f %.3f %.4f %.3f %.3f\n' % tuple(q))
     print('home.trailthings: %d steps, %d posts, %d cairns' % (len(THINGS), len(POSTS), sum(1 for q in out if q[0].startswith('cairn'))))
 
@@ -218,10 +302,11 @@ def strip(p, T, seed):
     n = len(p); t = np.gradient(p, axis=0); t = gaussian_filter1d(t, 3, axis=0, mode='nearest'); t /= np.hypot(*t.T)[:, None]
     nrm = np.column_stack([-t[:, 1], t[:, 0]]); d = (np.arange(NA) + .5 - NA / 2) * DD; s = np.arange(n) * DS
     X = p[:, :1] + nrm[:, :1] * d; Z = p[:, 1:] + nrm[:, 1:] * d
-    H = heights(X, Z)
+    H = heights(X, Z); wood = np.interp(np.arange(n), np.arange(0, n, 8), near(p[::8])[:, 8]) if T['found'] else np.zeros(n)
     along = np.abs(gaussian_filter1d(np.gradient(H[:, NA // 2 - 1:NA // 2 + 1].mean(1), DS), 12)); use = T['use']
     # the feet
     half = .25 + .18 * use + 1.3 * np.clip(along - .08, 0, .28) + .26 * (vn(s / 6, seed) - .5)
+    half = half + .10 * np.clip((wood - .3) / .3, 0, 1)      # (in the dark of a wood people walk less exactly)
     # (each side frays on its own: bays where a foot stepped wide, tongues of sod where none did)
     side_ = lambda L, a, k: np.where(d[None] < 0, vn(s / L, seed + k)[:, None], vn(s / L, seed + k + 40)[:, None]) * a - a / 2
     edge = np.maximum(half[:, None] + side_(2.7, .34, 1) + side_(.9, .24, 2) + side_(.45, .10, 6), .12)
@@ -234,16 +319,22 @@ def strip(p, T, seed):
     press = -bare * (.030 + .035 * use) * (1 - .35 * np.exp(-(d / .5) ** 2)[None] * 0)
     # (between the feet and the sod the kicked-out earth lies a finger high)
     press += .012 * np.exp(-((np.abs(d) - half[:, None] - .16) / .09) ** 2)
-    press = logs(p, nrm, H, press, bare, half, use, seed, T['stone'])
+    dry = np.ones(n)                             # (0 where a brook is gone over: no tread there)
+    for _, ax, az, bx, bz, *_r in T['over']:
+        i, j = np.argmin(np.hypot(*(p - (ax, az)).T)), np.argmin(np.hypot(*(p - (bx, bz)).T)); dry = np.minimum(dry, np.clip(np.maximum(i - np.arange(n), np.arange(n) - j) * DS / .7, 0, 1))
+    if not T.get('cut'): press = logs(p, nrm, H, press, bare, half, use, seed, T['stone'], dry, 2 if T['river'] else 1 if T['found'] else 0)
     cut, flow = rain(H + press, bare, 22, .55, np.random.default_rng(seed))
     rel = press + cut
     wash = np.clip((-cut - .015) / .075, 0, 1); silt = np.clip((cut - .005) / .022, 0, 1)
     bare = np.clip(np.maximum(bare, np.maximum(1.15 * np.clip(-cut / .07, 0, 1), .70 * silt)), 0, 1)
     taper = np.clip((3.9 - np.abs(d) - .9 * vn(s / 1.3, seed + 9)[:, None]) / 1.1, 0, 1)      # (nothing ends in a ruled line)
     rel *= taper; bare *= taper; wash *= taper; silt *= taper
+    if T['over']: k = dry[:, None]; rel *= k; bare *= k; wash *= k; silt *= k
+    lie = around(p, T, H[:, NA // 2 - 1:NA // 2 + 1].mean(1), dry, seed)
+    if not T.get('cut'): roots(p, nrm, rel, bare, lie, dry, along, seed)
     q = np.stack([bare, (np.clip(rel, LO, HI) - LO) / (HI - LO), wash, silt], -1)
     print('  %-6s %5.0f m, climbs %4.0f m, steepest 6 m %.0f %%, deepest gully %.0f cm, thickest silt %.0f cm' % (T['name'], s[-1], H[:, NA // 2].max() - H[:, NA // 2].min(), 100 * along.max(), -100 * rel.min(), 100 * rel.max()))
-    return (q * 255 + .5).astype(np.uint8), H
+    return (q * 255 + .5).astype(np.uint8), H, lie
 
 def join(p, q):
     """A way back whose ends lie on the way out: both drawn onto its middle over their last 15 m."""
@@ -253,22 +344,24 @@ def join(p, q):
     return p
 
 def one(ti, T, p):
-    THINGS.clear(); q, H = strip(p, T, 100 * ti + 7); return T, p, q, H, list(THINGS)
+    THINGS.clear(); q, H, lie = strip(p, T, 100 * ti + 7); return T, p, q, H, list(THINGS), lie
 
 def main():
     TR = read(os.path.join(ROOT, 'assets/world/home.trails')); f = os.path.join(ROOT, 'assets/world/home.trails.found')
     if os.path.exists(f): TR += read(f)
-    segs, texels, row = [], [], 0; shown = []
+    segs, texels, row = [], [], 0; shown = []; LIES = []
     with ProcessPoolExecutor(5) as ex:
         W = list(ex.map(way, TR)); by = {T['name']: p for T, p in zip(TR, W)}
         W = [join(p, by[T['name'][:-2]]) if T['found'] and T['name'].endswith('_b') else p for T, p in zip(TR, W)]
+        for T, p in [x for x in zip(TR, W) if x[0]['found'] and not x[0]['river']]:
+            for t, q in cuts(T, p): TR.append(t); W.append(q)
         made = list(ex.map(one, range(len(TR)), TR, W))
     THINGS[:] = [t for r in made for t in r[4]]
-    for ti, (T, p, q, H, _) in enumerate(made):
+    for ti, (T, p, q, H, _, lie) in enumerate(made):
         k = int(SEG / DS)
-        for i in range(0, len(p) - 1, k): segs.append([*p[i], *p[i + k], row + i, row + i + k, ti, 0])
+        for i in range(0, len(p) - 1, k): segs.append([*p[i], *p[i + k], row + i, row + i + k, ti, 0]); by = np.clip([lie[i, 0], lie[i + k, 0], lie[i, 1], lie[i + k, 1]], 0, 1) * 255 + .5; LIES.append(int(by[0]) | int(by[1]) << 8 | int(by[2]) << 16 | int(by[3]) << 24)
         texels.append(q); row += len(p); shown.append((T, p, q, H))
-    S = np.array(segs, np.float32); C, R = 16.0, NA * DD / 2 + .1
+    S = np.array(segs, np.float32); SW = S.view(np.uint32).copy(); SW[:, 7] = np.array(LIES, np.uint32); C, R = 16.0, NA * DD / 2 + .1
     lo = np.floor((np.minimum(S[:, :2], S[:, 2:4]).min(0) - 8) / C) * C; hi = np.maximum(S[:, :2], S[:, 2:4]).max(0) + 8
     nx, nz = (np.ceil((hi - lo) / C)).astype(int); cells = [[] for _ in range(nx * nz)]
     for i, g in enumerate(S):
@@ -281,7 +374,7 @@ def main():
     o = [16, 16 + grid.size, 16 + grid.size + lst.size]; o.append(o[2] + S.size); total = o[3] + tex.size
     fl = lambda v: np.array([v], np.float32).view(np.uint32)[0]
     head = np.array([0x314c5254, nx, nz, len(S), fl(lo[0]), fl(lo[1]), fl(C), *o, NA, fl(DD), fl(DS), row, total], np.uint32)
-    np.concatenate([head, grid, lst, S.view(np.uint32).ravel(), tex]).astype('<u4').tofile(os.path.join(ROOT, 'assets/world/home.trailnet'))
+    np.concatenate([head, grid, lst, SW.ravel(), tex]).astype('<u4').tofile(os.path.join(ROOT, 'assets/world/home.trailnet'))
     print('home.trailnet: %.1f MB, %.2f km, %d cells of which %d with a trail, at most %d segments in one' % (total * 4 / 1e6, row * DS / 1000, nx * nz, sum(1 for c in cells if c), max(map(len, cells))))
     things(shown)
     if PIC: picture(shown)

@@ -1,149 +1,207 @@
 # Written by tools/trails/find_trails.py from the `find` block of home.trails: the footpaths the world found by itself.
 # Same words as home.trails; read after it by make_trails.py. Do not edit: change the rules, or give a trail of your own there.
 
-# Poppy cafe, a round: 837 m, climbs 111 m
-trail f_poppy_cafe
-  found 1
-  use 0.62
-  grade 0.17
-  box 60
-  at -1820.0 160.0
-  at -1600.0 84.0
-  at -1344.0 260.0
-  at -1312.0 292.0
-trail f_poppy_cafe_b
-  found 1
-  use 0.50
-  grade 0.17
-  box 60
-  at -1312.0 292.0
-  at -1360.0 308.0
-  at -1488.0 308.0
-  at -1728.0 116.0
-post f_poppy_cafe -1809.0 157.0 1
-  arm f_poppy_cafe + 0 Viewpoint
-cairn -1309.8 292.6 1.4
-
-# Afterglow, there and back: 1348 m, climbs 121 m
-trail f_afterglow
-  found 1
-  use 0.62
-  grade 0.17
-  box 60
-  at 573.0 1612.0
-  at 576.0 1412.0
-  at 608.0 1060.0
-  at 656.0 756.0
-  at 672.0 676.0
-post f_afterglow 573.8 1606.0 1
-  arm f_afterglow + 0 Viewpoint
-cairn 674.2 676.6 1.4
-
-# Sports centre, a round: 977 m, climbs 24 m
-trail f_sports_centre
+# Sports centre, a round: 938 m, climbs 24 m
+trail f_sports
   found 1
   use 0.62
   grade 0.17
   box 60
   at 1678.0 4172.0
-  at 1776.0 4308.0
-  at 1824.0 4612.0
-  at 1952.0 4964.0
-trail f_sports_centre_b
+  at 1760.0 4316.0
+  at 1776.0 4556.0
+  at 1968.0 4972.0
+trail f_sports_b
   found 1
   use 0.50
   grade 0.17
   box 60
-  at 1952.0 4964.0
-  at 1776.0 4884.0
-  at 1488.0 4596.0
-  at 1520.0 4276.0
-  at 1744.0 4196.0
-post f_sports_centre 1686.5 4178.0 1
-  arm f_sports_centre + 0 Viewpoint
-cairn 1954.2 4964.6 1.4
+  at 1968.0 4972.0
+  at 1776.0 4876.0
+  at 1488.0 4572.0
+  at 1536.0 4268.0
+  at 1728.0 4188.0
+post f_sports 1682.5 4176.0 1
+  arm f_sports + 0 Viewpoint
+cairn 1970.2 4972.6 1.4
 
-# Sea lookout, a round: 859 m, climbs 13 m
+# Poppy cafe, a round: 817 m, climbs 113 m
+trail f_poppy_cafe
+  found 1
+  use 0.62
+  grade 0.17
+  box 60
+  at -1838.0 160.0
+  at -1616.0 140.0
+  at -1344.0 252.0
+  at -1312.0 300.0
+trail f_poppy_cafe_b
+  found 1
+  use 0.50
+  grade 0.17
+  box 60
+  at -1312.0 300.0
+  at -1280.0 348.0
+  at -1504.0 396.0
+  at -1760.0 140.0
+post f_poppy_cafe -1830.5 155.0 1
+  arm f_poppy_cafe + 0 Viewpoint
+cairn -1309.8 300.6 1.4
+
+# Afterglow, there and back: 1434 m, climbs 120 m
+trail f_afterglow
+  found 1
+  use 0.62
+  grade 0.17
+  box 60
+  at 559.0 1612.0
+  at 624.0 1372.0
+  at 640.0 972.0
+  at 752.0 700.0
+  at 672.0 684.0
+post f_afterglow 559.2 1604.0 1
+  arm f_afterglow + 0 Viewpoint
+cairn 674.2 684.6 1.4
+
+# Sea lookout, a round: 792 m, climbs 11 m
 trail f_sea_lookout
   found 1
   use 0.62
   grade 0.17
   box 60
-  at 1972.4 2632.0
-  at 2000.0 2708.0
-  at 2000.0 2932.0
-  at 2000.0 3156.0
-  at 2032.0 3412.0
+  at 1989.0 2636.0
+  at 2000.0 2764.0
+  at 2000.0 2988.0
+  at 2000.0 3212.0
+  at 2032.0 3420.0
 trail f_sea_lookout_b
   found 1
   use 0.50
   grade 0.17
   box 60
-  at 2032.0 3412.0
-  at 1888.0 3252.0
-  at 1888.0 2996.0
-  at 1968.0 2804.0
-  at 2000.0 2628.0
-post f_sea_lookout 1979.3 2623.0 1
+  at 2032.0 3420.0
+  at 1888.0 3244.0
+  at 1888.0 2988.0
+  at 1984.0 2748.0
+  at 2000.0 2684.0
+post f_sea_lookout 1991.8 2640.0 1
   arm f_sea_lookout + 0 Water's edge
 
-# Raven Point, a round: 840 m, climbs 42 m
+# Raven Point, a round: 792 m, climbs 33 m
 trail f_raven_point
   found 1
   use 0.62
   grade 0.17
   box 60
-  at 1547.6 -1991.1
-  at 1552.0 -2156.0
-  at 1552.0 -2460.0
-  at 1584.0 -2780.0
+  at 1543.6 -1987.1
+  at 1552.0 -2164.0
+  at 1552.0 -2484.0
+  at 1600.0 -2740.0
 trail f_raven_point_b
   found 1
   use 0.50
   grade 0.17
   box 60
-  at 1584.0 -2780.0
-  at 1472.0 -2684.0
-  at 1328.0 -2348.0
-  at 1408.0 -2044.0
-  at 1552.0 -2076.0
-post f_raven_point 1544.7 -2000.3 1
+  at 1600.0 -2740.0
+  at 1424.0 -2628.0
+  at 1296.0 -2260.0
+  at 1552.0 -2084.0
+post f_raven_point 1545.7 -1995.3 1
   arm f_raven_point + 0 Water's edge
 
-# Coast road, there and back: 784 m, climbs 101 m
+# Service station, there and back: 863 m, climbs 103 m
+trail f_service
+  found 1
+  use 0.62
+  grade 0.17
+  box 60
+  at 1582.0 507.0
+  at 1488.0 444.0
+  at 1328.0 220.0
+  at 1328.0 28.0
+post f_service 1574.5 507.2 1
+  arm f_service + 0 Viewpoint
+cairn 1330.2 28.6 1.4
+
+# Coast road, a round: 959 m, climbs 54 m
 trail f_coast_road
   found 1
   use 0.42
   grade 0.17
   box 60
-  at 1560.2 -247.2
-  at 1440.0 -60.0
-  at 1504.0 244.0
-  at 1488.0 340.0
-post f_coast_road 1554.2 -236.4 1
-  arm f_coast_road + 0 Viewpoint
-cairn 1490.2 340.6 1.4
-
-# Coast road, a round: 937 m, climbs 54 m
-trail f_coast_road2
-  found 1
-  use 0.42
-  grade 0.17
-  box 60
-  at -485.0 1926.6
-  at -464.0 2084.0
-  at -560.0 2388.0
-  at -656.0 2644.0
-trail f_coast_road2_b
+  at -783.6 1887.1
+  at -784.0 2076.0
+  at -736.0 2380.0
+  at -704.0 2668.0
+  at -656.0 2652.0
+trail f_coast_road_b
   found 1
   use 0.30
   grade 0.17
   box 60
-  at -656.0 2644.0
-  at -752.0 2596.0
-  at -784.0 2292.0
-  at -608.0 2036.0
-  at -464.0 2004.0
-post f_coast_road2 -483.8 1934.0 1
-  arm f_coast_road2 + 0 Viewpoint
-cairn -653.8 2644.6 1.4
+  at -656.0 2652.0
+  at -640.0 2604.0
+  at -608.0 2348.0
+  at -672.0 1948.0
+  at -768.0 1980.0
+post f_coast_road -787.7 1894.3 1
+  arm f_coast_road + 0 Viewpoint
+cairn -653.8 2652.6 1.4
+
+# Quarry road, there and back: 989 m, climbs 73 m
+trail f_quarry_road
+  found 1
+  use 0.42
+  grade 0.17
+  box 60
+  river 1
+  at -202.5 1043.5
+  at -112.0 1004.0
+  at -80.0 860.0
+  at 0.0 764.0
+  at 144.0 780.0
+  at 224.0 780.0
+  over 265.89 787.75 273.78 780.25 33.065 33.684 bridge
+  at 352.0 684.0
+  at 384.0 636.0
+post f_quarry_road -191.9 1037.6 1
+  arm f_quarry_road + 0 River walk
+
+# Quarry road, there and back: 621 m, climbs 69 m
+trail f_quarry_road2
+  found 1
+  use 0.42
+  grade 0.17
+  box 60
+  river 1
+  at -263.6 474.2
+  at -240.0 556.0
+  at -208.0 620.0
+  over -144.97 578.95 -137.36 578.97 36.526 36.806 stones
+  at -64.0 476.0
+  at -80.0 460.0
+post f_quarry_road2 -257.7 478.6 1
+  arm f_quarry_road2 + 0 River walk
+
+# River road, there and back: 1442 m, climbs 41 m
+trail f_river_road
+  found 1
+  use 0.42
+  grade 0.17
+  box 60
+  river 1
+  at 1402.2 -2716.5
+  at 1360.0 -2836.0
+  at 1360.0 -2948.0
+  at 1344.0 -3044.0
+  at 1200.0 -3108.0
+  at 1072.0 -3188.0
+  at 976.0 -3268.0
+  at 864.0 -3348.0
+  at 736.0 -3396.0
+  at 656.0 -3396.0
+  at 560.0 -3380.0
+  at 480.0 -3380.0
+  at 368.0 -3428.0
+post f_river_road 1399.7 -2722.4 1
+  arm f_river_road + 0 River walk

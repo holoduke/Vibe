@@ -28,8 +28,10 @@
 #     area <x0> <z0> <x1> <z1>
 #     from <place> <name>    where cars are left (a place's outline: home.places and the packages')
 #     road <road> <name>     a road with a verge one can stop at
+#     river <n>              so many more that follow a river or a brook; river_from, river_road, river_length, river_area: as above, for these
+# (made by the script: `over <x> <z> <x> <z> <water> <bank> stones | bridge` - where a riverside walk goes over a brook)
 find
-  paths 9
+  paths 7
   apart 900
   clear 300
   length 350 1500
@@ -49,6 +51,18 @@ find
   road course Coast road
   road castle_lane Castle lane
   road hill_track Hill track
+  river 4
+  river_length 320 1500
+  river_area -4000 -4100 2300 5300
+  river_from castle_car_park Castle car park
+  river_from service_station Service station
+  river_from river_jetty River jetty
+  river_road castle_lane Castle lane
+  river_road hill_track Hill track
+  river_road quarry/haul Quarry road
+  river_road course Coast road
+  river_road power_station/access River road
+  river_road northbank/access North bank
 
 trail cabin
   use 0.75

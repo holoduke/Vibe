@@ -1,6 +1,7 @@
 // A car on the ground: the height under it, how it settles, where it is set down, the ground patches given to the physics.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/trails.h"
 
 namespace vibe {
 namespace {
@@ -59,6 +60,8 @@ float VulkanEngine::people_ground(float x, float z) const {
     if (float dh = 0.0f; highway::deck(x, z, dh) && dh < land + 1.2f) gh = std::max(gh, dh);
     // (a road's pavement - engine/road_walk.h Floor, laid by bridges.cpp place_road_walks: the kerb and the footway as drawn)
     if (float wh = 0.0f; road_walk_floor().at(x, z, wh)) gh = std::max(gh, wh);
+    // (a walking trail's plank bridge or stepping stones over a brook: engine/trails.h)
+    if (float th = 0.0f; globe::current().home && trails::over_at(trails::home_overs(), x, z, th)) gh = std::max(gh, th);
     return npc_ ? npc_->bus_floor({x,z},gh) : gh;
 }
 

@@ -87,6 +87,35 @@ for x in (-.56,.56):
     R = [.135,.128,.130,.137]; hose('bark',[(x,0,-.25),(x+.004,0,0),(x,.003,.15),(x-.003,0,.405)],R,14,caps=False)
 done('bench')
 
+for i in range(6):                       # roots laid bare: one or two thick ones from X-, forking, thinner to X+, half in the earth, up and down like a snake
+    r = random.Random(140+i)
+    def root(p, a, rad, L, deep):
+        n = max(5,int(L/.09)); P,R = [],[]; ph = r.uniform(0,TAU); turn = r.uniform(-.9,.9); x,y = p
+        for k in range(n+1):
+            q = k/n; w = rad*(1-.80*q)+.004; z = -.25*w+.55*w*sin(ph+q*L*5.2)-(.05*max(0,.12-q)/.12 if not deep else 0)-.055*max(0,q-.82)/.18
+            P.append(V(x,y,z)); R.append(w*(1+.10*sin(k*2.3+ph))); a += turn*L/n+r.uniform(-.16,.16); x += cos(a)*L/n; y += sin(a)*L/n
+            if deep < 2 and 2 < k < n-3 and r.random() < (.17 if deep == 0 else .08): root((x,y),a+r.choice((-1,1))*r.uniform(.45,.95),w*.72,L*(1-q)*r.uniform(.55,.9),deep+1)
+        hose('bark',P,R,9 if deep == 0 else 7,caps=False)
+    for k in range(r.choice((1,1,2))): root((-1.05,r.uniform(-.25,.25)),r.uniform(-.25,.25),r.uniform(.036,.056),r.uniform(1.8,2.3),0)
+    done('root_%d'%i)
+
+for i in range(5):                       # half a metre of a plank bridge, its top at 0: three worn boards over two logs. One walks along Y
+    r = random.Random(170+i); y = -.25
+    for k in range(3):
+        w = .5/3; plank((-.55+r.uniform(-.03,.03),y+w/2,-.045+r.uniform(-.004,.003)),(.55+r.uniform(-.03,.03),y+w/2+r.uniform(-.006,.006),-.045+r.uniform(-.004,.003)),w-.014,.042,(0,0,1),'split',seg=6,bow=.004,cup=.002,rough=.0025); y += w
+        for x in (-.36,.36): nailhead(V(x+r.uniform(-.01,.01),y-w/2+.03,.0),V(0,0,1),.006)
+    for x in (-.36,.36): hose('bark',[(x,-.255,-.16),(x+.004,0,-.163),(x,.255,-.16)],[.112,.115,.112],14,caps=False)
+    done('deck_%d'%i)
+for i in range(2):                       # its one hand rail, on X-: a peeled pole; on every fourth piece a post holds it
+    hose('split',[(-.60,-.255,.93),(-.602,0,.932),(-.60,.255,.93)],[.036,.037,.036],10,caps=False)
+    if i: hose('split',[(-.60,0,-.34),(-.603,0,.3),(-.60,0,.98)],[.046,.044,.042],10,caps=True)
+    done('rail_%d'%i)
+
+for i in range(5):                       # a stepping stone, its worn top at 0, standing deep in the brook's bed
+    r = random.Random(200+i); slab('stone' if i%2 else 'stone2',V(0,0,-.40),r.uniform(.34,.42),r.uniform(.29,.36),.42,r,1.5)
+    for k in range(r.choice((1,2))): a = r.uniform(0,TAU); slab('stone2',V(cos(a)*.40,sin(a)*.36,-.46),.17,.14,.22,r,10)
+    done('ford_%d'%i)
+
 def words(text, size, align):
     cu = bpy.data.curves.new('t','FONT'); cu.body = text; cu.size = size; cu.resolution_u = 2; cu.align_x = align; cu.align_y = 'CENTER'
     ob = bpy.data.objects.new('t',cu); bpy.context.scene.collection.objects.link(ob); bpy.context.view_layer.update()

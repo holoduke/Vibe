@@ -20,10 +20,11 @@ vec4 trail_strip(float row, float d) {
     return mix(mix(trail_texel(r0, c0), trail_texel(r0, c0 + 1), f.y), mix(trail_texel(r0 + 1, c0), trail_texel(r0 + 1, c0 + 1), f.y), f.x);
 }
 float g_trail_d = 4.0;             // how far the last answer's trail is (m; 4: none)
+vec2  g_trail_lie = vec2(0.0);     // ... what it lies in there: x a wood (0..1), y mud
 vec2  g_trail_g = vec2(0.0);       // ... and the slope of its height there (chart x, z)
 // slope: work that out too (constant at every call: the look-up is done once, whatever is asked)
 vec4 trail_at(vec2 p, float fp, const bool slope) {
-    g_trail_d = 4.0; g_trail_g = vec2(0.0);
+    g_trail_d = 4.0; g_trail_g = vec2(0.0); g_trail_lie = vec2(0.0);
     uint nx = u_tr.w[1];
     if (nx == 0u) return vec4(0.0);
     vec2 q = (p - uintBitsToFloat(uvec2(u_tr.w[4], u_tr.w[5]))) / uintBitsToFloat(u_tr.w[6]);
@@ -43,6 +44,8 @@ vec4 trail_at(vec2 p, float fp, const bool slope) {
         vec2 r = uintBitsToFloat(uvec2(u_tr.w[s + 4u], u_tr.w[s + 5u]));
         a = vec3(d, mix(r.x, r.y, t), v.x * o.y - v.y * o.x < 0.0 ? -1.0 : 1.0);
         way = v;
+        vec4 lie = unpackUnorm4x8(u_tr.w[s + 7u]);
+        g_trail_lie = vec2(mix(lie.x, lie.y, t), mix(lie.z, lie.w, t));
     }
     if (a.x >= 4.0) return vec4(0.0);
     g_trail_d = a.x;

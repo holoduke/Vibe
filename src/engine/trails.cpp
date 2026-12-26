@@ -23,6 +23,11 @@ const Net& home() {
     return net;
 }
 
+const std::vector<Over>& home_overs() {
+    static const std::vector<Over> all = home().w.empty() ? std::vector<Over>{} : overs(std::string(res::read("assets/world/home.trailthings").text()));
+    return all;
+}
+
 std::vector<uint32_t> take_words() {
     home();
     return std::exchange(g_words, {});
