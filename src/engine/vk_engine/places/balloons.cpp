@@ -101,7 +101,7 @@ void VulkanEngine::balloons_glows(glm::vec3, float night, const std::function<vo
                 const float u = float(n) / 10.0f, lick = 0.05f * u * std::sin(now * 23.0f - 7.0f * u + float(side));
                 const float w = 0.07f + 0.20f * std::sin(3.14159f * std::pow(u, 0.6f) * 0.92f);
                 const glm::vec3 col = u < 0.15f ? glm::vec3(0.12f, 0.25f, 0.9f) : glm::mix(glm::vec3(1.5f, 0.75f, 0.22f), glm::vec3(0.8f, 0.20f, 0.04f), u);
-                glow(glm::vec3(B.M * glm::vec4(balloons::kBurner + glm::vec3(lick, 0.05f + len * u, 0.16f * float(side)), 1.0f)), w, 0.0f, 500.0f, col * (0.75f * B.burn));
+                glow(glm::vec3(B.M * glm::vec4(balloons::kBurner + glm::vec3(lick, 0.05f + len * u, 0.16f * float(side)), 1.0f)), w, 0.0f, 500.0f, col * (0.5f * B.burn));
             }
     }
 }
