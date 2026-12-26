@@ -1,0 +1,25 @@
+# the service station: shop, diner, forecourt
+origin 1616 41.825 545
+case counter_sprint -17.0 0.22 6.0 90 fs 9 2.2 90,4.0,0.6,0.5 8
+case counter_run -17.0 0.22 6.0 90 f 0.7 2.4
+case counter_walk -14.5 0.22 6.0 90 w 0.7 2.4
+case goods_sprint -16.0 0.22 17.0 90 fs 0.7 2.0 90,4.0,0.6,0.5 8
+case goods_run -16.0 0.22 17.0 90 f 0.7 2.0
+case goods_edge -16.0 0.22 16.45 90 fs 0.7 2.0
+case table_sprint -14.4 0.22 -0.6 0 fs 0.7 2.2 90,4.0,0.6,0.5 8
+case table_run -14.4 0.22 -0.6 0 f 0.7 2.2
+case bench_sprint -18.1 0.22 0.3 0 fs 0.7 1.8 90,4.0,0.6,0.5 8
+case bench_run -18.1 0.22 0.3 0 f 0.7 1.8 90,4.0,0.6,0.5 10
+case bench_walk -18.1 0.22 -1.6 0 w 0.7 2.4 90,3.0,0.9,0.3 14
+case bench_glance -21.0 0.22 -2.2 65 f 0.7 1.6
+case stool_run -15.5 0.22 -6.3 270 f 0.7 1.6
+case stool_sprint -13.0 0.22 -7.56 270 fs 0.7 1.8 180,4.0,0.6,0.5 10
+case crate_run -4.2 0.2 9.2 270 f 0.7 1.6
+case crate_sprint -4.2 0.2 9.2 270 fs 0.7 1.6
+case island_run 4.0 0.06 1.0 90 f 0.7 2.2 90,4.0,0.6,0.5 14
+case planter_run -4.75 0.2 16.5 180 f 0.7 2.2
+case planter_sprint -4.75 0.2 15.2 180 fs 0.7 2.2 90,4.5,0.6,0.5 6
+case wall_sprint -20 0.2 -28.0 0 fs 0.7 2.4 90,4.5,0.6,0.5 6
+case wall_run -20 0.2 -31.0 0 f 0.7 2.0
+case wall_jump -20 0.2 -31.0 0 fj0.4 0.7 2.0 90,4.5,0.6,0.5 8
+case wall_slant -21 0.2 -29.5 50 fs 0.7 2.4

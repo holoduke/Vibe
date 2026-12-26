@@ -3,8 +3,7 @@
 // The owner: "my character walks like a drunk now. Legs are flying and erratic movements. Strafing and just walking is weird."
 // Measured side by side with motion matching (section 6d): on plain walking, jogging, strafing and turning the model's body
 // leans and sways 1.5 - 3x as much (trunk tilt), its feet slide up to twice as much sideways and its hips jump 2 - 4x as
-// much - so plain locomotion is motion matching's again, and the model keeps what it does better: the vault (motion matching
-// has none), the landing (read from the fall: the knees bend), stairs and steep slopes (the owner's choice: the targets stand on
+// much - so plain locomotion is motion matching's again, and the model keeps what it does better: the landing (read from the fall: the knees bend), stairs and steep slopes (the owner's choice: the targets stand on
 // the treads), and walking up to a seat and sitting down on it.
 // ONE TABLE (kPolicy) says which state is whose; the settings key `player_mbricks` picks the mode: 0 never the model,
 // 1 selective (the table; the default), 2 the model for every state on foot (as 2026-12-10 - 12-11). VIBE_NO_MBRICKS=1: 0.
@@ -83,7 +82,7 @@ inline constexpr PolicyRow kPolicy[] = {
     { Loco::Backpedal, false, "no better than the matcher (equal slide, hips jumping 2x)" },
     { Loco::Crouch,    false, "an arm rises to the head at times (step 1); no gain over the matcher" },
     { Loco::Stairs,    true,  "the owner's choice (2026-12-11): the model on flights and steep slopes; step 2 offline: feet slide 37 vs 28 cm/s, trunk lean 2.5x on a run up a flight - the hips band and foot fit hold it" },
-    { Loco::Vault,     true,  "the hand on the box and the legs swung over; the matcher has no vault" },
+    { Loco::Vault,     false, "the clip itself on the leap's path (game/vault.h, 2026-12-26): the model needed 0.85 s of lead, and ran at the box on its knees" },
     { Loco::Landing,   true,  "the landing read from the fall (a deep knee bend from 2 m); the matcher lands upright" },
     { Loco::Seat,      true,  "walks up, turns round and sits on the seat in one motion" },
 };

@@ -201,6 +201,7 @@ its local variables and are not self-contained.
 | A place's far stand-in made by rule (coarse levels merged by material) | `engine/far_model.h` (tests `[farmodel]`); used by `airfield.cpp`, `quarry.cpp`, `works_depot.cpp` (`far_parts`) |
 | Where the ground is shaded coarsely | `shaders/terrain_vrs.frag`, `world_render.cpp` `tr_vrs_near_m` |
 | Player speed, jump, crouch | `src/game/player.cpp` |
+| Going over low things (step, vault or stop): the rule and the path; the test course | `src/game/vault.h`, `src/engine/vk_engine/player/walk_course.h` |
 | Stairs: step down, the eye eased over steps | `src/game/collision.cpp step_down`, `src/game/step_ease.h` ("Stairs: the eye over steps", 2026-12-08) |
 | Anti-aircraft vehicles | `aa.cpp` |
 | The streams and small rivers running into the big river (where they run, how wide and deep) | data: `assets/world/home.streams` (one `stream` block each: guide line, widths, depth, bends; a `river` block gives every point: "The station river", 2026-12-24); laid out by `engine/water_course.cpp build_streams`, GPU twin `shaders/water_course.glsl` ("Streams as data", 2026-12-10) |

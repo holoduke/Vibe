@@ -1,0 +1,8 @@
+# the race circuit's wall between the pit lane and the track (0.93 m high, 0.6 m deep), open on both sides
+origin 680 60 -3600
+case pit_sprint -100 0 18.5 0 fs 10 2.0 90,4.2,0.5,0.4 3
+case pit_behind -100 0 18.5 0 fs 0.7 2.0 0,4.2,0.4,1.0 3
+case pit_other -100 0 2 180 fs 0.7 2.0 135,4.2,0.6,0.4 3
+case pit_jump -100 0 16 0 fj0.75 0.7 2.2 90,4.2,0.6,0.4 3
+case pit_run -100 0 16 0 f 0.7 1.8
+case pit_slant -95 0 16 320 fs 0.7 2.0
