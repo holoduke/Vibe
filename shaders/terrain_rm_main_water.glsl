@@ -2161,6 +2161,7 @@
         wt_alb = mix(wt_alb, vec3(0.62, 0.70, 0.68), 0.75 * clamp(wt_aer, 0.0, 1.0));
         wt_sig *= 1.0 + 12.0 * clamp(wt_aer, 0.0, 1.0);
         wt_ext *= wt_sig;
+        if (wt_riv_k > 0.0) sw_far_shallows(wt_alb, wt_ext, wt_depth, wt_riv_k, t_water);      // (the pale margin from afar: shore_wet.glsl)
         vec3  wt_refr = refract(rd, wnor, 1.0 / 1.33);
         float wt_d = (dot(wt_refr, wt_refr) > 1e-6) ? depth_clean / max(-wt_refr.y, 0.15) : depth_clean;
         if (wt_ob_t > 0.0) wt_d = min(wt_d, wt_ob_t);      // (an object in the water: the light goes no further than it)

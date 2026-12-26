@@ -832,6 +832,19 @@ seven falls in a gorge, under the station's road and into the bay.
 - **Limits**: 1024 points, 128 boxes of 8 segments in the scene block. The surface's current is 1.15 m/s but for the
   falls. Tests: `[station_river]`. Views: `VIBE_TEST_VIEWS` with `S4` (the river), `S5`, `S6` (the arms).
 
+### A river's edge from afar (2026-12-25)
+
+The owner: "the river edge to terrain is nice closeup but in further distance its a very hard border". Near by a bank is gravel, mud, reeds and scrub.
+All of that ended early: the scrub at 200 - 260 m, reeds and bank plants at 260 - 340 m, the ground's gravel strip at 400 m, the water's own
+shallows at 260 - 520 m. Beyond, turf met dark water in one line.
+
+- **Scrub that lasts**: Up to three quarters of a river's larger bushes stand in the trees' ranked list (`veg_stream.cpp` `river_scrub`), each with a reach of its own of
+  700 - 2300 m, also in the lightweight far cells. `VIBE_NO_RIVER_FAR_SCRUB=1`: as before.
+- **The bank's mean colour** (`shore_wet.glsl` `sw_far_bank`, from 110 m, whole at 300): mud at the line, gravel over it, thickets, by the height over
+  the river. **The shallow margin** (`sw_far_shallows`): paler and sandy over the last 3 m of depth. Both take only values the caller already has:
+  no search of the course and no height is asked again.
+- Only the level file's rivers (`wc::Run::big`) have the tint; the old river's gravel bars are in the ground itself.
+
 ### The river's bluff below the race circuit (2026-12-25)
 
 The owner: "the river banks near circuit are super ugly. make it nice. with actual sediments visible. create blender objects for that. horizontal.
