@@ -1468,7 +1468,10 @@ void VulkanEngine::update_scene_ubo() {
     // The wind on the water and the swell at the eye (environment.cpp, water_fx.cpp).
     data.water_wind = env_->water_wind;
     // (2026-12-25: with the solver's wave, as frame.cpp gives it to compose - the line on the lens is one line)
-    data.water_swell = glm::vec4(water_surface_live(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z) - rt_.water_level, env_->water_drift.x, env_->water_drift.y, 0.0f);
+    // (2026-12-26: asked ONCE a frame, here, and as drawn: compose asked again after the solver's read-back had moved it on, and a swimmer's own
+    //  ripples put the two lines centimetres apart - between them the lake's bed lay dry)
+    water_lens_y_ = water_surface_drawn(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z);
+    data.water_swell = glm::vec4(water_lens_y_ - rt_.water_level, env_->water_drift.x, env_->water_drift.y, 0.0f);
     const int piers = river_piers_fill(data.river_piers, data.river_piers_u, current_frame_view_.eye_pos, rt_.water_level);
     data.water_swell.w = float(piers);
     static const bool pier_grid = !std::getenv("VIBE_NO_PIER_GRID");

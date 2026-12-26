@@ -2058,6 +2058,7 @@ private:
     // water the body itself drags along (a wader was carried by his own wake).
     glm::vec2 water_flow_at(float x, float z, float ring = 0.0f) const;
     float water_surface_live(float x, float z) const;      // water_surface_y + the solver's wave there, as drawn (water_solver.cpp)
+    float water_lens_y_ = 0.0f;                           // ... at this frame's eye, asked once (descriptors.cpp): the line on the lens
     float water_surface_drawn(float x, float z) const;     // ... as the shader draws it, to the hand: what swims (water_fx.cpp)
     // Spray and mist at the stream's falls, at rocks the water hits hard, off the sea's whitecaps
     // in a strong wind (water_spray.cpp; drawn by render_fx: droplets kind 4, mist kind 8).

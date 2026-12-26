@@ -787,7 +787,7 @@ void VulkanEngine::swim_drops(glm::vec3 pos, glm::vec3 velocity, float k) {
 // tuft_place.comp, sea_life.glsl sl_bubble moves them (each bubble wobbles up and is gone at the surface).
 void VulkanEngine::tick_under_water(float dt) {
     const glm::vec3 eye = current_frame_view_.eye_pos;
-    if (audio_) audio_->set_under_water(rt_.water_enabled && water_at(eye.x, eye.z) && eye.y < water_surface_live(eye.x, eye.z) - 0.02f);
+    if (audio_) audio_->set_under_water(rt_.water_enabled && water_at(eye.x, eye.z) && eye.y < water_surface_drawn(eye.x, eye.z) - 0.02f);
     if (!pg_) return;
     static float next = 0.0f;
     static bool was_under = false;
