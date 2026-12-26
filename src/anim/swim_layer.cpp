@@ -46,7 +46,7 @@ void CharacterAnimator::swim(const CharacterAnimationInput& in) {
     // (under water the body lies along its way; in his own view along the view, so that his arms stay where he looks)
     spring_to(w.slope, w.slope_v, under_now * (in.first_person ? std::clamp(in.aim_pitch, -1.2f, 1.2f) : std::atan2(in.velocity.y, std::max(flat, 0.35f)) * ease(speed / 0.8f)), 0.16f, dt);
     // (a body a man long and as heavy as the water does not follow every ripple)
-    spring_to(w.level, w.level_v, in.position.y + in.swim.surface, 0.035f, dt);
+    spring_to(w.level, w.level_v, in.position.y + in.swim.surface, 0.05f, dt);
     spring_to(w.tilt, w.tilt_v, std::clamp(in.swim.slope, -0.40f, 0.40f), 0.07f, dt);
     const float surface = w.level - in.position.y;
     const float prone = std::clamp(w.prone, 0.0f, 1.0f), fast = std::clamp(w.crawl, 0.0f, 1.0f), deep = std::clamp(w.under, 0.0f, 1.0f);

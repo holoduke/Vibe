@@ -173,6 +173,7 @@ int  river_piers_fill(glm::vec4* out, glm::vec4* out_u, glm::vec3 eye, float wat
 uint64_t water_bed_obstacles(glm::vec2 c, float reach, std::vector<glm::vec4>& out);
 // The open sea's weight at (x, z) (0 inland, 1 out at sea; water_fx.cpp - the shader's wt_sea_k).
 float water_sea_weight(float x, float z);
+float water_solver_rise(float x, float z, float top, bool& wake);      // water_solver.cpp
 // The surf's height over the sea's level at (x, z) for the bed z0 over that level and its slope
 // (water_fx.cpp, the CPU twin of shaders/water_surf.glsl su_at); brk (may be null): how hard a
 // front breaks there now, 0..1 (the spray off the breakers, water_spray.cpp).

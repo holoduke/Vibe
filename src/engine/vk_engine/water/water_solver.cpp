@@ -478,19 +478,14 @@ float VulkanEngine::water_surface_live(float x, float z) const {
     return ws + std::clamp(h - top, -0.15f, 0.3f) * fade;
 }
 
-// The surface as the picture has it (2026-12-26). On a stream that is water_surface_live. The sea is lifted by the solver only
-// while a boat's wake runs in it (water_sw.w 2), then between -0.32 and 0.55 m, faded over its last half metre of depth (water_solver.glsl ws_wake_height, terrain_rm_main_hit.glsl wake_k: KEEP IN STEP),
-// not -0.15 .. 0.3; a lake is not lifted by it at all, only shaded. A swimmer half under water shows the difference.
-float VulkanEngine::water_surface_drawn(float x, float z) const {
-    if (wc::stream_surface(glm::vec2(x, z), rt_.water_level) > -1e8f) return water_surface_live(x, z);
-    const float ws = water_surface_y(x, z), sea = water_sea_weight(x, z);
+// The solver's surface over `top` at (x, z), faded at the window's edge; `wake`: a boat's wave runs in it (what is drawn of it then: water_fx.cpp water_surface_drawn).
+float water_solver_rise(float x, float z, float top, bool& wake) {
     const Solver& W = g_sw;
-    if (sea <= 0.0f || !W.wake.active || !W.cpu.valid || !W.have_state) return ws;
+    wake = W.wake.active;
     float h = 0.0f, fade = 0.0f;
     glm::vec2 v(0.0f);
-    if (!W.cpu.sample(x, z, h, v, &fade)) return ws;
-    const float top = rt_.water_level + water_level_off(x, z);
-    return ws + sea * glm::smoothstep(0.05f, 0.55f, top - sample_terrain_height(x, z)) * fade * std::clamp(h - top, -0.32f, 0.55f);
+    if (!W.cpu.valid || !W.have_state || !W.cpu.sample(x, z, h, v, &fade)) return 0.0f;
+    return (h - top) * fade;
 }
 
 bool VulkanEngine::water_solver_drawing() const { return g_sw.parts_drawn; }

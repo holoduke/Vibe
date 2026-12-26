@@ -48,7 +48,7 @@ constexpr size_t kMaxRipples = 16;
 constexpr size_t kMaxDrops = 1400;
 }
 
-namespace { float stream_relief(glm::vec2 p, const wc::At& A); }
+namespace { float stream_relief(glm::vec2 p, const wc::At& A); float sea_weight(float x, float z); }
 float VulkanEngine::water_surface_y(float x, float z) const {
     float s = wc::stream_surface(glm::vec2(x, z), rt_.water_level);
     if (s > -1e8f) {
@@ -56,6 +56,31 @@ float VulkanEngine::water_surface_y(float x, float z) const {
         if (A.on && A.dist < wc::wet_reach(A)) s += stream_relief(glm::vec2(x, z), A);
     }
     return std::max(rt_.water_level + water_level_off(x, z) + water_swell_height(x, z), s);
+}
+
+// The surface as the picture has it (2026-12-26): what floats half under it - a swimmer - shows every difference. KEEP IN STEP with
+// terrain_rm_main_hit.glsl (the stream's walk back, wake_k) and water_relief.glsl (wr_stream_surface): a stream is drawn only where it
+// stands over the sea's FLAT level; the sea has its own waves, and the solver's only while a boat's wake runs; a lake has none of it.
+// (water_surface_live adds the solver's everywhere and takes the higher of the two: in the station river's mouth up to 0.35 m off.)
+float VulkanEngine::water_surface_drawn(float x, float z) const {
+    const glm::vec2 p(x, z);
+    const float level = rt_.water_level + water_level_off(x, z);
+    bool wake = false;
+    if (float s = wc::stream_surface(p, rt_.water_level); s > -1e8f) {
+        const wc::At A = wc::at(wc::stream(rt_.water_level), p);
+        const float reach = wc::wet_reach(A), over = A.dist - reach, d = water_solver_rise(x, z, std::max(s, level), wake);
+        const float k = A.relief * (1.0f - 0.85f * glm::smoothstep(0.02f, 0.40f, A.foot));
+        if (A.on && over < 0.0f) s += stream_relief(p, A);
+        if (wake) s += std::clamp(d, -0.32f, 0.55f) * k * (1.0f - glm::smoothstep(0.2f, 1.4f, over));
+        else if (over < 0.0f) s += std::clamp(d, -0.15f, 0.3f) * k * (1.0f - glm::smoothstep(0.65f, 1.0f, A.dist / std::max(reach, 0.1f)));
+        if (s > level + 0.002f) return s;
+    }
+    float h = level + water_swell_height(x, z);
+    if (const float d = water_solver_rise(x, z, level, wake); wake) {
+        const float sea = sea_weight(x, z);
+        h += (sea < 0.5f ? 1.0f : sea) * glm::smoothstep(0.0f, 0.40f, level - sample_terrain_height(x, z)) * std::clamp(d, -0.32f, 0.55f);
+    }
+    return h;
 }
 
 // The lean of the surface round the eye (m a metre along x and z), for the line where it cuts the lens
