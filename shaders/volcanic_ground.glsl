@@ -121,7 +121,8 @@ void brunaDetail(vec3 p,float t,vec3 rd,vec3 gm,inout vec3 albedo,inout vec3 n) 
 }
 #include "lava_stream_flow.glsl"
 // How far a lava stream has burnt the ground beside it, 0..1: bare black clinker, wider in places. d: metres from the vent.
-float brunaBurnt(vec2 d,float edge,float t) { return 1.-smoothstep(1.5,10.,edge+7.*(brunaRock(d,57.,t).r-.5)); }      // (2026-12-26: 30 m of black on either side made a thin stream a broad dark band from afar)
+// (that evening, the owner: "this black thick stroke is not nice" - from afar the snow and the slope go up to the thread of light itself)
+float brunaBurnt(vec2 d,float edge,float t) { return (1.-smoothstep(250.,900.,t))*(1.-smoothstep(1.5,10.,edge+7.*(brunaRock(d,57.,t).r-.5))); }      // (2026-12-26: 30 m of black on either side made a thin stream a broad dark band from afar)
 float g_bruna_drift=0.;      // the old snow brunaGround laid on this pixel, 0..1 (old_snow_prints)
 void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec3 n) {
     if (f.z < .001) return;
@@ -384,6 +385,9 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     float px=t*max(.0012,1.15*scene.viewport.w);         // (a pixel's width there: far off it stays a bright thread)
     vec2 across=vec2(-s.dir.y,s.dir.x);
     float old=smoothstep(60.,760.,s.along);
+    // FROM AFAR (2026-12-26, the owner: "during the day it's hardly visible ... only in the night a thin glow red strip, but really thin"):
+    // `far_` the hair-thin thread in the middle takes over from the stream as it is, `faint` how little of it the daylight leaves.
+    float far_=smoothstep(300.,1100.,t), faint=1.-.90*far_*scene.sun_direction.w;
     // Its light on the banks and on the slope beside it.
     float dy=p.y-s.level;
     float e=max(s.edge,0.);
@@ -393,13 +397,16 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     // No snow and no soil lasts beside it: bare black clinker, wider in places.
     float burnt=brunaBurnt(d,s.edge,t);
     col=mix(col,col*(.34/(1.+4.*dot(col,vec3(.2126,.7152,.0722)))),burnt);
-    col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*lavaSeen(t)*mix(1.,.16,scene.sun_direction.w)*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
+    col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*lavaSeen(t)*mix(1.,.16,scene.sun_direction.w)*faint*(1.-.75*far_)*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
     if (s.edge>2.+px) return;
     lavaCurve(d,s); across=vec2(-s.dir.y,s.dir.x);
     vec4 bank=brunaRock(d,21.,t);
     float thin=clamp(s.width/4.5,.3,1.);                  // (everything on it is as small as it is narrow)
-    float margin=s.edge+(1.7*(bank.r-.49)+.5*(bank.g-.48))*thin-.7*px*smoothstep(300.,1200.,t);      // (never narrower than a pixel or two: no string of dots)
+    float margin=s.edge+(1.7*(bank.r-.49)+.5*(bank.g-.48))*thin;
     float wet=1.-smoothstep(-.5*thin-px,.35*thin+px,margin);
+    // (a pixel and a half at least, dimmer where the stream is less than that: no string of dots)
+    float hair=max(.24*s.width,.70*px);
+    wet=mix(wet,(1.-smoothstep(.35*hair,1.3*hair,s.edge+s.width))*clamp(s.width/px,.35,1.),far_)*faint;
     if (wet<=0.) return;
     float inside=clamp(-margin/s.width,0.,1.), mid=smoothstep(.12,.88,inside);
     // Coordinates that run with the liquid: the middle fastest. Two traces half a period apart, each begun anew when
@@ -426,7 +433,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     hot*=mix(.62,1.10,mid);
     // (from afar the eye takes the seams' light, not the mean of seam and crust: a pixel that holds both glows as the brighter)
     // (and what is left of it over kilometres is red: a thread of melt between dark skins, 2026-12-26)
-    hot=mix(hot,mix(.92,.74,old)*(.90+.10*surge)*mix(.86,1.,mid),.85*smoothstep(160.,1100.,t));
+    hot=mix(hot,mix(mix(.92,.74,old)*mix(.86,1.,mid),mix(.57,.47,old),far_)*(.90+.10*surge),mix(.85*smoothstep(160.,1100.,t),1.,far_));
     // the plates are stone and glass: the sun on their relief, the sky in their skin
     vec3 cn=normalize(up3-fall3*slope.x-side3*slope.y+(plate.rgb-.5)*.55*top);
     vec3 L3=normalize(scene.sun_direction.xyz); float sunk=max(dot(cn,L3),0.);

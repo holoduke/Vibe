@@ -69,6 +69,7 @@ bright patches*: the ray went through the crust in 12 even steps, each drawn as 
 and frame, and halves in on the crossing. The hottest melt is orange to yellow now; it went to pink on the screen.
 
 [lava_streams.py](../../tools/volcano/lava_streams.py) follows the slope from places below the rim and writes the streams' courses to `shaders/lava_streams.glsl`. Each comes out of the rock and goes back into it before the foot of the cone. `lava_stream_flow.glsl` draws crust plates that ride on the melt, `volcanic_ground.glsl` the burnt ground beside it. The same courses feed the lamps (`render/lights.cpp`), the glow and fumes (`fx.cpp`) and the heat haze (`render/lens_fx.cpp`). Stones and tufts keep off them.
+- **The flank streams from afar** (2026-12-26): between 300 and 1100 m a hair-thin red thread takes over from the stream as it is, the burnt bank fades out (250 - 900 m), and full daylight leaves a tenth of it (`shaders/volcanic_ground.glsl` `brunaStreams`, `brunaBurnt`; the haze's glow: `fx.cpp` `thread`).
 
 **Thickness** (2026-12-23, evening). `volcano.cpp stream_beds` gives a stream a bulge, so the land itself stands up between the banks. On it `lavaBody()` (`volcanic_ground.glsl`) follows the eye's ray down through a layer of crust plates to the melt. A place glows by how deep it lies in that layer. The layer flattens out between 45 and 110 m. By day the liquid keeps a red thread out to kilometres (`lavaSeen`), while its haze stays off (`fx.cpp`) and its light on the banks is small.
 
