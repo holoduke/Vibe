@@ -17,7 +17,7 @@ uint8_t party_dance_net();                               // the same for the net
 PlayerDance party_dance_of(uint8_t dance, uint32_t who); // ... and what another player who sent that does, on the beat heard here: net/multiplayer.cpp
 bool party_dressed(int id);                              // is view `id` one of its guests who dressed up (club, restaurant, the queue): npc_world.cpp, wear.txt "club"
 bool party_indoors();                                    // the eye is inside the building, on any floor: sound_env.cpp
-bool party_sealed();                                     // the eye is in the cellar where no window, door or stair shows the outside: what grows, the sea and the clouds are not drawn (nature/vegetation.cpp, water/water_grid.cpp, render/atmosphere.cpp)
+bool party_sealed();                                     // the eye is in the cellar where no window, door or stair shows the outside: what grows, the ground, the sea and the clouds are not drawn (nature/vegetation.cpp, nature/plant_gpu.cpp, terrain/terrain_patches.cpp, water/water_grid.cpp, render/atmosphere.cpp)
 bool party_crowd();                                      // the eye is among a crowd there: npc_world.cpp shows more bodies
 void party_frighten(glm::vec3 at);                       // a shot: whoever of its people is near makes for the doors
 void party_lights_add_all(glm::vec3 eye, float night);   // render/lights.cpp, each frame

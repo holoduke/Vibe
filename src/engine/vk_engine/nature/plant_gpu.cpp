@@ -14,6 +14,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/veg_lod.h"
 #include "engine/world_places.h"
 #include "engine/grass_dispatch.h"
@@ -468,6 +469,7 @@ void VulkanEngine::destroy_plant_gpu() {
 // Each frame, after cull_vegetation (it decides whether the depth pyramid may be used).
 void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     pg_->drawn = false;
+    if (party_sealed()) return;      // (no plant to be seen from a cellar)
     if (!pg_->pipeline || !pg_->hiz_bound || (pg_->total == 0 && !pg_->tuft_pipeline) || !pg_->spec_buf) return;
     static const bool log_lists = std::getenv("VIBE_LOG_PLANT_LISTS") != nullptr;
     // ---- THE LISTS' ROOM (plant_lists_check): the command buffer of an earlier frame, read back (its slot's fence

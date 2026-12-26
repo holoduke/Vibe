@@ -30,6 +30,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/stream_director.h"
 #include "engine/chunk_store.h"
+#include "engine/vk_engine/state/package_whole.h"
 #include "engine/vk_engine/state/post_fx.h"
 #include "engine/vk_engine/state/chunk_view.h"
 #include "engine/vk_engine/state/tier_pool.h"
@@ -91,6 +92,7 @@
 #include <unordered_set>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -109,6 +111,7 @@ namespace {
 using place_package::Material;
 using place_package::Package;
 
+std::set<std::string>& whole_now() { static std::set<std::string> s; return s; }      // the packages that are all there (package_whole)
 bool p_log(const Package& p) { return place_package::hook_names(std::getenv("VIBE_LOG_PLACE"), p.id); }               // VIBE_LOG_PLACE=<id>[,<id>..]: those streamed place packages' streaming and every change of what is drawn of them, with part and triangle counts (`all`: every one)
 bool p_no_detail(const Package& p) { return place_package::hook_names(std::getenv("VIBE_PLACE_NO_DETAIL"), p.id); }   // VIBE_PLACE_NO_DETAIL=<id>[,<id>..]: those packages' `detail` files (a building's dressing) are never read
 bool p_no_cars(const Package& p) { return place_package::hook_names(std::getenv("VIBE_PLACE_NO_CARS"), p.id); }       // VIBE_PLACE_NO_CARS=<id>[,<id>..]: no parked cars in those packages' bays
@@ -1799,6 +1802,10 @@ void VulkanEngine::pkg_stream_poll() {
             if (in && pkg_levels::shown((P.details_on >> k) & 1u, home ? PackageStreamState::box_distance(P, D.box, pe) : 1e9f, D.in, D.out)) det |= 1u << k;
         }
         if (drawn != P.drawn || det != P.details_on) { P.drawn = drawn; P.details_on = det; changed = true; }
+        bool whole = home && drawn == 0;      // (state/package_whole.h)
+        for (size_t k = 0; k < pk.details.size() && whole; ++k)
+            whole = pk.details[k].with != 0 || pk.details[k].draw.empty() || ((det >> k) & 1u) || PackageStreamState::box_distance(P, pk.details[k].box, pe) >= pk.details[k].in;
+        if (whole) whole_now().insert(pk.id); else whole_now().erase(pk.id);
         // DESIGNS ON PLOTS: what is drawn of each plot, by the distance to its own box (slack both ways)
         const bool plots_on = drawn >= 0 && pk.levels[size_t(drawn)].plots && P.plots_stream >= 0 && P.streams[size_t(P.plots_stream)].stage == Stage::In;
         if (!P.plots.empty()) {
@@ -2143,6 +2150,8 @@ void VulkanEngine::pkg_stream_lamps_near(glm::vec3 eye_c, float reach, std::vect
 
 // The lamps inside (`roomlights`), day and night, while the nearest level is drawn: each fades out between the
 // manifest's two distances. Returns whether it added any to `out` (a spot goes into the lamp list itself).
+bool package_whole(const std::string& id) { return whole_now().count(id) != 0; }
+
 bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>& out) const {
     if (!pkgs_) return false;
     if (pfx_) pfx_->day_room_now = 0.0f;

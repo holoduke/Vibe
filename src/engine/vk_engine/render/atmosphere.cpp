@@ -489,8 +489,8 @@ void VulkanEngine::destroy_clouds() {
 }
 
 void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
-    if (!early && party_sealed()) return;      // (no sky from a cellar)
     if (!cloud_->pipeline || !depth_view_) return;
+    if (party_sealed() && (!early || cloud_->noise_ready)) return;      // (no sky from a cellar, and no cloud's shadow in it; the noise is made once wherever the game starts)
     if (cloud_->depth_bound != depth_view_) {   // depth view changes only on resize
         wait_gpu_frames_idle();
         cloud_->depth_bound = depth_view_;

@@ -33,6 +33,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/state/terrain_patches.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 
@@ -516,12 +517,14 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
     if (!tp_ || !tp_->active || tp_->count == 0 || tp_->drawn) return;
     TerrainPatchState& S = *tp_;
     S.drawn = true;
+    // (from a cellar no ground is to be seen: the picture says "nothing anywhere", and the GPU is not asked about a single patch)
+    const bool sealed = party_sealed();
     // Occlusion (VIBE_NO_PATCH_OCCL=1: off): the patches hidden behind last frame's depth are
     // left out of the list on the GPU, and the list is drawn with one indirect draw. On a camera
     // cut only the current frustum is used. The mesh path passes a nine-tile mask per patch.
     static const bool no_occl = std::getenv("VIBE_NO_PATCH_OCCL") != nullptr;
     const uint32_t slot = uint32_t(S.inst_offset / (TerrainPatchState::kMaxPatches * sizeof(TerrainPatchState::Instance)));
-    if (!no_occl && S.cull_pipeline && S.hiz_bound) {
+    if (!sealed && !no_occl && S.cull_pipeline && S.hiz_bound) {
         static const bool kLog = std::getenv("VIBE_LOG_TERRAIN_PATCHES") != nullptr;
         if (kLog && (frame_number_ % 120) == 100) {
             // (the command this slot held: kFrameOverlap frames ago, finished - the fence waited for it)
@@ -611,7 +614,9 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         static_cast<float>(std::clamp(rt_.terrain_raymarch_shadow_steps, 16, 96)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_octaves, 4, 24)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_normal_octaves, 4, 32)));
-    if (S.culled && S.mesh_pipeline) {
+    if (sealed) {
+        // (cleared, no more)
+    } else if (S.culled && S.mesh_pipeline) {
         VkDescriptorSet sets[] = {scene_desc_set_, S.cull_set};
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.mesh_pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.mesh_layout, 0, 2, sets, 0, nullptr);
@@ -669,7 +674,7 @@ void VulkanEngine::terrain_patches_early(VkCommandBuffer cmd) {
     wm_cache_bake(cmd);
     render_terrain_patch_depth(cmd);
     tp_->drawn_early = true;
-    build_terrain_hiz(cmd);
+    if (!party_sealed()) build_terrain_hiz(cmd);      // (no ground drawn: nothing it could hide)
 }
 
 bool VulkanEngine::terrain_patches_active() const { return tp_ && tp_->active && tp_->count > 0; }

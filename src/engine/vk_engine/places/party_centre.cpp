@@ -22,6 +22,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/people/party_play.h"
 #include "engine/vk_engine/state/lights.h"
+#include "engine/vk_engine/state/package_whole.h"
 #include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -118,6 +119,7 @@ struct Use { What what; int n = 0, m = 0; };
 
 struct Centre {
     bool read = false, there = false; glm::vec3 at{ 0.0f }; party::Rig rig; std::vector<char> thrown_on;      // (which lanes a guest bowls on)
+    bool whole = false;      // the building is all on the card: until then its cellar hides nothing (party_sealed)
     double beats = 0.0; float hours = 12.0f, night = 0.0f, show = 0.0f, club = 0.0f, hall = 0.0f; Zone eye = Zone::Street; bool indoors = false; float away = 1e9f;
     std::vector<party::Lane> lanes; std::vector<party::Roll> rolls; std::vector<float> last_t;
     glm::vec3 head_dir[12]{}, head_col[12]{}, head_hit[12]{}, par_col[8]{}, speck[kDrops]{}, eyep{ 0.0f };
@@ -258,7 +260,7 @@ bool party_dressed(int id) {
 }
 bool party_indoors() { const Centre& P = S(); return P.there && P.indoors; }
 // (east of x 21.5 is the foot of the stair up to the street doors: from there the outside may show)
-bool party_sealed() { static const bool no = std::getenv("VIBE_NO_CELLAR_SKIP") != nullptr; const Centre& P = S(); return !no && P.there && P.eye == Zone::Club && P.eyep.y - P.at.y < -1.5f && P.eyep.x - P.at.x < 21.5f; }      // VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare)
+bool party_sealed() { static const bool no = std::getenv("VIBE_NO_CELLAR_SKIP") != nullptr; const Centre& P = S(); return !no && P.there && P.whole && P.eye == Zone::Club && P.eyep.y - P.at.y < -1.5f && P.eyep.x - P.at.x < 21.5f; }      // VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare)
 float party_cellar_lamps(const glm::vec3& at) {
     const Centre& P = S(); const glm::vec3 p = at - P.at;
     if (!P.there || P.club < 0.02f || p.y > -0.6f || p.y < -7.0f || p.x < -10.6f || p.x > 18.0f || p.z > -17.6f || p.z < -49.8f) return 1.0f;
@@ -450,6 +452,7 @@ void VulkanEngine::party_tick(float dt) {
     const glm::vec3 e = P.eyep - P.at;
     P.away = glm::length(glm::max(glm::abs(glm::vec3(e.x + 2.0f, 0.0f, e.z + 32.0f)) - glm::vec3(32.0f, 0.0f, 18.0f), glm::vec3(0.0f)));
     P.there = globe::current().home && P.away < 190.0f;
+    P.whole = P.there && package_whole("afterglow");
     using Parts = std::vector<CastleMeshGpu>;
     Parts* protos = static_cast<Parts*>(P.protos); Parts* parts = static_cast<Parts*>(P.parts);
     if (!P.there) {

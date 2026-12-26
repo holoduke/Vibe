@@ -6,7 +6,7 @@
 Station 11.1 / 14.9, forest 16.5 / 15.1, beach 9.5 / 12.0, airfield 9.2 / 10.9, from the air 14.1 / 13.8. In play the frame waits for the GPU (`present` in `[cpuprof]`; "record+submit" 14 - 19 ms is that wait).
 - Mesh levels are not the cost: an allowed error of 4 px instead of 1 saves 0.05 ms at the station.
 - The rocket's vapour kept the smoke grids stepping within 340 m of the pad: now 150 m, wind-driven puffs beyond (`places/rocket.cpp`); a burning engine likewise (`car_smoke.cpp`). Station 14.8 -> 14.15.
-- In the club's cellar nothing that grows, no sea and no clouds are drawn (`party_sealed()`, state/party.h; `VIBE_NO_CELLAR_SKIP=1` to compare), its fog is marched at every second pixel: 19.9 -> 16.7.
+- In the club's cellar nothing that grows, no sea and no clouds are drawn (`party_sealed()`, state/party.h; `VIBE_NO_CELLAR_SKIP=1` to compare), its fog is marched at every second pixel: 19.9 -> 16.7. Since 2026-12-26 the ground's own depth picture is only cleared there, the plants' cull and the clouds' shadow left out too: the three stood at 1.1 ms in the list, the frame got 0.24 shorter (12.70 -> 12.46) - the card did them beside the build of the ray-tracing scene, which now shows its own time. The cellar counts as closed only when the building is all there (`package_whole`, state/package_whole.h): started inside it, its walls come some frames later, and without the ground one looked out over the land.
 
 ## Audio mixer cost
 
