@@ -2,6 +2,15 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## The intro's opening and the night at the castle, again (2026-12-26)
+
+The owner: "make one shot. Salamander comes. Bus comes. Salamander goes away. Camera focuses on the bus", "don't let the salamander make that sound", "the killing scene's shots are too quick".
+
+- **One shot from the start to the cut into the bus** (0 - 15.8 s). The lens stands at the stone's north end and looks south down the road. The lizard comes up over the far end, walks up, hears the bus behind it and is gone; the focus goes to the bus, which grows and passes the lens at 15.25 s. That bus is an actor of its own, `busa`; the one the people sit in (`bus`) starts at 15.8 s where it was before.
+- **Sound**: `morning_air.ogg`, one passing bus (`bus_pass.ogg`, its loudest moment 5.0 s in) and a little grit under the lizard's feet (`grit.ogg`). The title fades in; it is no longer typed, because the key clicks read as the animal's.
+- **The night** (51.0 - 63.3 s) is three shots: she walks to her car; the lens follows her, she turns round, a scream, a white flash, a shot; black for a second; then from straight above, turning and rising, she lies beside her car in the dark. No killer, no wound.
+- **New acts for a `passenger`**: `lie <place> [yaw <deg>]` (on the ground, still, eyes shut: `npc::View::still`) and `scared` (the faces of `npc::Mood::Flee`).
+
 ## The lizard's body and the flashback (2026-12-23)
 
 This replaces the older notes below where they speak of twelve rigid parts and of feet that do not plant.

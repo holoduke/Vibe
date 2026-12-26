@@ -125,6 +125,7 @@ struct View {
     game::TrafficPose traffic{};
     game::RecoveryCue recovery{};
     social::Cue pedestrian{};     // local animation and diagnostics, not on the wire
+    bool      still = false;     // a story scene's person lying dead (style 6): no breath, no shift of a hand or a knee (not on the wire)
     uint8_t   mood = 0;          // a person: THE CROWD (npc/crowd.h) - Mood in the low three bits, its manner in the next three (mood_of, manner_of)
 };
 
