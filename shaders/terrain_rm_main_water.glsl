@@ -1588,7 +1588,7 @@
                     vec3 h3 = vec3(0.0);
                     RM_ONE_COPY for (int i = 0; i < 3; ++i) h3[i] = brunaField(r_pos.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0))).x;
                     r_nor = normalize(vec3(h3.x - h3.y, e, h3.x - h3.z));
-                } else r_nor = meshNormal(r_pos.xz);
+                } else r_nor = water_only ? meshNormal(r_pos.xz) : mirrorNormal(r_pos.xz, t_r);
                 // Lambert + sky ambient. No shadow march in the
                 // reflection — too expensive for a free-running
                 // surface effect, and the missing self-shadow is
