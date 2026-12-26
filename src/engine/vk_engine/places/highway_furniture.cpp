@@ -1427,18 +1427,22 @@ void VulkanEngine::hw_objects_poll() {
     // other change (a site's chart, a high one): what was made is freed and made again.
     const bool rechart = g_serial != globe::chart_serial();
     g_serial = globe::chart_serial();
+    // (from the eye, or from a scene's next shot: engine/stream_director.h Second)
+    const director::Second& second = director::the().second;
+    const auto off_by = [&](const glm::vec3& m) { return second.nearest(eye, [&](glm::vec3 e) { return glm::distance(glm::vec2(m.x, m.z), glm::vec2(e.x, e.z)); }); };
+    const float low = second.on ? std::min(eye.y, second.at.y) : eye.y;
     // Free: everything when home is left, otherwise what is beyond kFree.
     for (size_t k = 0; k < hw_chunks_.size();) {
         const int id = hw_chunks_[k].first;
         if (id>=kPassId) {
-            if (!rechart && globe::current().home && pass_runs()[size_t(id-kPassId)].distance(eye)<860.f) { ++k; continue; }
+            if (!rechart && globe::current().home && second.nearest(eye,[&](glm::vec3 e){return pass_runs()[size_t(id-kPassId)].distance(e);})<860.f) { ++k; continue; }
         } else if (id>=kCircuitId) {
             const auto& run=northbank::rails().runs[size_t(id-kCircuitId)];
-            if (!rechart && globe::current().home && run.near_xz(eye,1150.f) && eye.y-run.hi.y<1400.f) { ++k; continue; }
+            if (!rechart && globe::current().home && (run.near_xz(eye,1150.f) || (second.on && run.near_xz(second.at,1150.f))) && low-run.hi.y<1400.f) { ++k; continue; }
         } else {
             const bool track = id >= kTrackId, sign = !track && id >= kSignId, lane = !sign && !track && id >= kLaneId;
             const glm::vec3 m = track ? roadside::track_cell_middle(id - kTrackId) : sign ? sign_cell_middle(size_t(id - kSignId)) : lane ? lane_edge::stretch_middle(size_t(id - kLaneId)) : stretch_middle(size_t(id));
-            if ((lane || track ? lane_here : here) && !rechart && glm::distance(glm::vec2(m.x, m.z), glm::vec2(eye.x, eye.z)) < (track ? kTrackFree : sign ? kSignFree : lane ? kLaneFree : kFree) && eye.y - m.y < 2500.0f) { ++k; continue; }
+            if ((lane || track ? lane_here : here) && !rechart && off_by(m) < (track ? kTrackFree : sign ? kSignFree : lane ? kLaneFree : kFree) && low - m.y < 2500.0f) { ++k; continue; }
         }
         g_hw_chain.erase(id);
         if (g_hw_coming.id == id) { hw_retired_.emplace_back(12, std::move(hw_coming_)); g_hw_coming = {}; hw_coming_.clear(); }
@@ -1479,26 +1483,26 @@ void VulkanEngine::hw_objects_poll() {
     for (size_t c = 0; lane_here && c < lane_edge::stretch_count(); ++c) {
         if (!lane_edge::stretch_has_wall(c)) continue;
         const glm::vec3 m = lane_edge::stretch_middle(c);
-        const float d = glm::distance(glm::vec2(m.x, m.z), glm::vec2(eye.x, eye.z));
-        if (d >= std::min(best, kLaneLoad) || eye.y - m.y > 600.0f) continue;
+        const float d = off_by(m);
+        if (d >= std::min(best, kLaneLoad) || low - m.y > 600.0f) continue;
         bool have = false;
         for (const auto& ch : hw_chunks_) if (ch.first == kLaneId + int(c)) { have = true; break; }
         if (!have) { want = kLaneId + int(c); best = d; }
     }
     for (size_t c = 0; want < 0 && c < n; ++c) {
         const glm::vec3 m = stretch_middle(c);
-        if (eye.y - m.y > 2000.0f) break;
-        const float d = glm::distance(glm::vec2(m.x, m.z), glm::vec2(eye.x, eye.z));
+        if (low - m.y > 2000.0f) break;
+        const float d = off_by(m);
         if (d >= best) continue;
         bool have = false;
         for (const auto& ch : hw_chunks_) if (ch.first == int(c)) { have = true; break; }
         if (!have) { want = int(c); best = d; }
     }
     if (globe::current().home) {
-        if (volcano::sample(eye.x,eye.z).weight>0.f || glm::distance(eye,glm::vec3(volcano::x,920.f,volcano::z))<3900.f) {
+        if (second.on || volcano::sample(eye.x,eye.z).weight>0.f || glm::distance(eye,glm::vec3(volcano::x,920.f,volcano::z))<3900.f) {
             const auto& pass=pass_runs();
             for(size_t i=0;i<pass.size();++i) {
-                const float d=pass[i].distance(eye);
+                const float d=second.nearest(eye,[&](glm::vec3 e){return pass[i].distance(e);});
                 if (d>=std::min(best,640.f)) continue;
                 const int id=kPassId+int(i);
                 if (std::any_of(hw_chunks_.begin(),hw_chunks_.end(),[&](const auto& ch){return ch.first==id;})) continue;
@@ -1508,8 +1512,8 @@ void VulkanEngine::hw_objects_poll() {
         const auto& runs=northbank::rails().runs;
         for (size_t i=0;i<runs.size();++i) {
             const auto& run=runs[i];
-            if (!run.near_xz(eye,940.f) || eye.y-run.hi.y>1100.f) continue;
-            const float d=glm::distance(eye,glm::clamp(eye,run.lo,run.hi));
+            if (!(run.near_xz(eye,940.f) || (second.on && run.near_xz(second.at,940.f))) || low-run.hi.y>1100.f) continue;
+            const float d=second.nearest(eye,[&](glm::vec3 e){return glm::distance(e,glm::clamp(e,run.lo,run.hi));});
             if (d>=best) continue;
             const int id=kCircuitId+int(i);
             if (std::any_of(hw_chunks_.begin(),hw_chunks_.end(),[&](const auto& ch){return ch.first==id;})) continue;
@@ -1519,8 +1523,8 @@ void VulkanEngine::hw_objects_poll() {
     // (a cell of road signs: when no stretch is wanted - they are read from near by)
     for (size_t c = 0; want < 0 && here && c < g_rs_cells.size(); ++c) {
         const glm::vec3 m = sign_cell_middle(c);
-        const float d = glm::distance(glm::vec2(m.x, m.z), glm::vec2(eye.x, eye.z));
-        if (d >= std::min(best, kSignLoad) || eye.y - m.y > 1200.0f) continue;
+        const float d = off_by(m);
+        if (d >= std::min(best, kSignLoad) || low - m.y > 1200.0f) continue;
         bool have = false;
         for (const auto& ch : hw_chunks_) if (ch.first == kSignId + int(c)) { have = true; break; }
         if (!have) { want = kSignId + int(c); best = d; }
@@ -1528,8 +1532,8 @@ void VulkanEngine::hw_objects_poll() {
     // (a cell of the race track's breakable pieces - the track's posts, boards, bales: roadside_break.cpp)
     for (int c = 0; want < 0 && globe::current().home && c < roadside::track_cells(); ++c) {
         const glm::vec3 m = roadside::track_cell_middle(c);
-        const float d = glm::distance(glm::vec2(m.x, m.z), glm::vec2(eye.x, eye.z));
-        if (d >= std::min(best, kTrackLoad) || eye.y - m.y > 800.0f) continue;
+        const float d = off_by(m);
+        if (d >= std::min(best, kTrackLoad) || low - m.y > 800.0f) continue;
         bool have = false;
         for (const auto& ch : hw_chunks_) if (ch.first == kTrackId + c) { have = true; break; }
         if (!have) { want = kTrackId + c; best = d; }
@@ -1583,7 +1587,7 @@ void VulkanEngine::hw_objects_poll() {
                 if (!C.c.tiers) continue;
                 ++n_tier[C.tier];
                 const CastleMeshGpu& g = ch.second[k];
-                const float d = director::swept_box(view.eye, dir.lead, g.bmin, g.bmax) / dir.room.scale;
+                const float d = std::min(director::swept_box(view.eye, dir.lead, g.bmin, g.bmax), dir.second.on ? director::box_distance(dir.second.at, g.bmin, g.bmax) : 1e9f) / dir.room.scale;
                 const int t = p_tier_at(C.c, C.tier, C.ssdm, g.bmin, g.bmax, d, view);
                 if (t < C.tier && d < near_d) { near_d = d; finer = ch.first; }
                 if (t > C.tier) gain += size_t(C.c.tier[C.tier].verts - C.c.tier[t].verts) * sizeof(Vertex) + size_t(C.c.tier[C.tier].idx - C.c.tier[t].idx) * (4 + 15);

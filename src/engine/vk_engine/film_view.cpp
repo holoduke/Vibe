@@ -2,6 +2,7 @@
 // With VIBE_TEST_HOLD=1 the held player stands at the camera, so that the world loads round it; without it he goes his own
 // way (VIBE_TEST_TPS=1 draws him, VIBE_FILM_WALK walks him) and the camera flies round him.
 #include "engine/film_cam.h"
+#include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/log.h"
@@ -14,7 +15,7 @@ namespace vibe {
 namespace {
 const std::vector<film::Shot>& shots() {
     static const std::vector<film::Shot> s = [] {
-        const char* e = std::getenv("VIBE_FILM_CAM");      // VIBE_FILM_CAM="<frame>:<seconds>:<w|g|p|c>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h)
+        const char* e = std::getenv("VIBE_FILM_CAM");      // VIBE_FILM_CAM="<frame>:<seconds>:<w|g|p|c|r>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h)
         int bad = 0;
         auto v = film::parse(e, &bad);
         if (bad) log::warnf("[film] %d shot(s) of VIBE_FILM_CAM cannot be read", bad);
@@ -51,18 +52,19 @@ bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, fl
         const glm::vec3 right(-dir.z, 0.0f, dir.x);
         auto put = [&](const glm::vec3& p) { return at + right * p.x + glm::vec3(0.0f, p.y, 0.0f) + dir * p.z; };
         k.eye = put(k.eye); k.look = put(k.look);
-    } else if (s.mode == 'c') {
+    } else if (s.mode == 'c' || s.mode == 'r') {
         // (one car for the whole run, found once; its heading eased, so that a lane change is seen and not swung with)
         static int car = -1;
         static glm::vec3 at{ 0.0f }, dir{ 0.0f, 0.0f, -1.0f };
         static uint64_t last = 0;
-        const auto runs = [&](const npc::View& v) { return v.kind == npc::Kind::Car && !v.hidden && (v.style & npc::kCarPolice) && (v.style & npc::kCarSiren) && !(v.style & npc::kCarCarried); };
+        const bool men = s.mode == 'r';
+        const auto runs = [&](const npc::View& v) { return men ? v.kind == npc::Kind::Person && !v.hidden && v.pose == npc::Pose::Run && npc::dress_of(v.look) == npc::Dress::Soldier : v.kind == npc::Kind::Car && !v.hidden && (v.style & npc::kCarPolice) && (v.style & npc::kCarSiren) && !(v.style & npc::kCarCarried); };
         if (car < 0) {
             float best = 1e9f;
             for (size_t n = 0; n < npc_views_.size(); ++n)
-                if (runs(npc_views_[n]) && npc_views_[n].speed > 12.0f)
+                if (runs(npc_views_[n]) && npc_views_[n].speed > (men ? 2.0f : 12.0f))
                     if (const float d = glm::distance(npc_views_[n].pos, player_.position); d < best) { best = d; car = int(n); }
-            if (car >= 0) log::infof("[film] rides with police car %d, %.0f m away", car, double(best));
+            if (car >= 0) log::infof("[film] rides with %s %d, %.0f m away, at (%.0f, %.0f)", men ? "soldier" : "police car", car, double(best), double(npc_views_[size_t(car)].pos.x), double(npc_views_[size_t(car)].pos.z));
         }
         if (car < 0 || size_t(car) >= npc_views_.size()) return false;
         if (last != frame_number_) {
@@ -88,6 +90,7 @@ bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, fl
         if (over < 0.6f) k.eye.y += 0.6f * std::exp(std::min(over / 0.6f, 1.0f) - 1.0f) - over;
     }
     eye = k.eye; look = k.look; fov = k.fov;
+    director::the().cinema = true;
     shark_eats(eye, look);
     return true;
 }
@@ -101,6 +104,16 @@ void VulkanEngine::film_tick(InputFrame& in, bool held) {
         player_.position = eye - (player_.eye_position() - player_.position);
         player_.yaw = std::atan2(d.x, -d.z);
         player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+        // (the world round the next shot's first place comes in before the cut to it: stream_director.h Second)
+        director::Second& second = director::the().second;
+        second.on = false;
+        const auto& S = shots();
+        const size_t n = size_t(film::shot_at(S, float(frame_number_)) + 1);
+        if (n < S.size() && S[n].from - float(frame_number_) < 240.0f && (S[n].mode == 'w' || S[n].mode == 'g')) {
+            glm::vec3 at = S[n].keys[0].eye;
+            if (S[n].mode == 'g') at.y += std::max(sample_terrain_height(at.x, at.z), rt_.water_level);
+            if (glm::distance(at, eye) > 25.0f) second = { true, at };
+        }
         return;
     }
     static film::Walk w = film::parse_walk(std::getenv("VIBE_FILM_WALK"));      // VIBE_FILM_WALK="<frame>:<walk|run|0..1>:<x>,<z>/<x>,<z>/...": the player walks through those places (film captures)

@@ -10,6 +10,7 @@
 //
 // The plants' shadow map (clutter_shadow.cpp) still uses the CPU cells: it
 // is drawn from the light, which this camera-side selection knows nothing of.
+#include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -819,7 +820,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // thinned with distance as the meadow is (close by every plant, from a fifth of the range a growing share
             // shrinks away and the quarter that stays grows). Species, colours and sizes: the rule's slots.
             // (in a film scene twice as far: its lenses are longer than the player's eye, and plants came up as a drone neared them)
-            { 0, float(pg_->flora_room), flora::kRange * (story_active() ? 2.0f : 1.0f), flora::kCandidates * gdens,
+            { 0, float(pg_->flora_room), flora::kRange * (director::the().room.most > 1.0f ? 2.0f : 1.0f), flora::kCandidates * gdens,
               1.0f, 0.0f, 0.0f, 42.0f,
               1.0f, 1.0f, 0.0f, 0.25f, 0.10f, 0.20f, 0.85f, kFloraShape, 10,
               glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },

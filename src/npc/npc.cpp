@@ -430,11 +430,12 @@ void World::populate(uint32_t seed, int traffic) {
     if (w.run_len > 60.0f) {
         // Spread the same twelve runners along the island route in pairs.
         const bool pairs = w.stn_on && w.run_len > 600.0f;
-        for (int q = 0; q < (pairs ? 6 : 2); ++q)
-            for (int i = 0; i < (pairs ? 2 : 6); ++i) {
+        static const bool column = std::getenv("VIBE_TEST_SQUAD") != nullptr;      // VIBE_TEST_SQUAD=1: the runners as one column of twelve, two abreast (the trailer)
+        for (int q = 0; q < (column ? 1 : pairs ? 6 : 2); ++q)
+            for (int i = 0; i < (column ? 12 : pairs ? 2 : 6); ++i) {
                 Agent* a = person(Runner); if (!a) break;
                 a->run_dir = (q & 1) ? -1 : 1;
-                a->run_s = std::clamp(w.run_len * (pairs ? (float(q) + 0.5f) / 6.0f : (q ? 0.72f : 0.18f)) - float(a->run_dir) * float(i / 2) * 1.9f, 3.0f, w.run_len - 3.0f);
+                a->run_s = std::clamp(w.run_len * (column ? 0.35f : pairs ? (float(q) + 0.5f) / 6.0f : (q ? 0.72f : 0.18f)) - float(a->run_dir) * float(i / 2) * 1.9f, 3.0f, w.run_len - 3.0f);
                 a->run_side = (i % 2) ? 1.25f : 0.35f;
                 a->pose = Pose::Run;
                 w.step_runner(*a, 0.0f);

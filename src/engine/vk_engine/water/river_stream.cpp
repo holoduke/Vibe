@@ -9,6 +9,7 @@
 //
 // VIBE_NO_RIVER_PLANTS=1: none (also not the home tile's: scatter.cpp). VIBE_LOG_RIVER=1: logs
 // every stretch made and freed.
+#include "engine/stream_director.h"
 #include "engine/vk_engine/river_stream.h"
 #include "engine/jobs.h"
 #include "engine/river_plants.h"
@@ -194,11 +195,12 @@ void poll(VmaAllocator alloc, glm::vec3 eye, bool here, float water_level, int o
     const float wl_now = water_level;
     if (g_stretches < 0) count_stretches(wl_now);
     for (Slot& s : g_slot) if (s.rest > 0) --s.rest;
+    const auto off_by = [&](glm::vec2 m) { return director::the().second.nearest(eye, [&](glm::vec3 e) { return glm::distance(m, glm::vec2(e.x, e.z)); }); };
     // Free: beyond kFree, or the engine has left home's chart.
     for (Slot& s : g_slot) {
         if (s.stretch < 0) continue;
         const glm::vec2 m = g_mid[size_t(s.stretch)];
-        if (here && glm::distance(m, glm::vec2(eye.x, eye.z)) < kFree && eye.y < 900.0f) continue;
+        if (here && off_by(m) < kFree && eye.y < 900.0f) continue;
         if (kLog) log::infof("[river] stretch %d freed", s.stretch);
         s.stretch = -1; s.rest = kRest;
     }
@@ -248,7 +250,7 @@ void poll(VmaAllocator alloc, glm::vec3 eye, bool here, float water_level, int o
     int want = -1; float best = kLoad;
     for (int s = 0; s < g_stretches; ++s) {
         if (!g_wanted[size_t(s)] || g_empty[size_t(s)]) continue;
-        const float d = glm::distance(g_mid[size_t(s)], glm::vec2(eye.x, eye.z));
+        const float d = off_by(g_mid[size_t(s)]);
         if (d >= best) continue;
         bool have = false;
         for (const Slot& sl : g_slot) if (sl.stretch == s) { have = true; break; }

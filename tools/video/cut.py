@@ -2,11 +2,11 @@
 # A sound: "<file> <dB>" the whole piece through, "<file> <dB> @<from s>[+<length>]" once. '@name': assets/story. Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
-LOOK = {'carDusk': 'eq=gamma=1.15', 'castleRiver': 'eq=gamma=1.1:saturation=1.12', 'megaBite': 'eq=gamma=1.08', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
+LOOK = {'castleRiver': 'eq=gamma=1.1:saturation=1.12', 'megaBite': 'eq=gamma=1.08', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
 def crash(at, *s): return [f'crash/{n} {g} @{at + d:.2f}' for n, d, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
-FX = -6; SOFT = {'megaBite': -3}                          # dB on all the pieces' sounds, and where another figure holds (the owner: "effect sounds lower")
+FX = -6; SOFT = {'megaBite': -3, 'tennisServe': -9, 'tennisRally': -9}                          # dB on all the pieces' sounds, and where another figure holds (the owner: "effect sounds lower")
 DUCK = {'megaBite': .12}                                  # how much of the score is left under a piece
 # The film ends to the club's own music (132 a minute, 72 bars). It comes up out of the black with the two bars before its drop, the drop is
 # the first picture of the dance floor, the cuts fall on its bars, and it stops on the first beat of a bar with an echo (film.py ending).
@@ -24,8 +24,12 @@ CUT = [
  ('intro', 0, 72.5),
  ('#', 'island', 'Island life'),
  ('isleMore', 14.2, 3.5),                                                        # the tower, the volcano behind it
+ ('apartment', 1.0, 3),                                                          # the hero's flat on floor 33
+ ('apartment', 6.0, 2.5),                                                        # and what hangs on his wall
  ('isleDay', 13.6, 3, SEA),                                                    # the beach
  ('isleDay', 6.8, 3.5, SEA),                                                   # the harbour
+ ('quay', .3, 2.5, 'harbor/crane -12', 'harbor/quay -15'),                       # under the crane, a box comes down
+ ('quay', 7.0, 2, 'harbor/crane -13', 'harbor/forklift -13'),
  ('isleDay', 35.4, 3, 'party/crowd -22', 'football/03 -12 @1.1'),              # football
  ('#', 'tennis', 'Tennis'),
  ('tennisServe', 1.2, 2.5, 'tennis/04 -9 @1.35+.4'),
@@ -52,14 +56,15 @@ CUT = [
  ('carHighway', 2.6, 2, 'engines/apex8_05950_on -9', 'tyre_roll -11'),
  ('carHighway', 5.6, 2.5, 'engines/apex8_04950_on -10', 'tyre_roll -13'),
  ('carHighway', 8.5, 2, 'engines/apex8_05950_on -12', 'tyre_roll -15'),
- ('carDusk', 2.8, 2.5, 'engines/apex8_04950_on -11', 'tyre_roll -13'),
  ('junction', 1.0, 3.5, '@city_air -8'),
  ('crashJunction', 0, 2, 'engines/apex8_08950_on -9 @0+.35', *crash(.3, ('heavy_2', 0, -2), ('heavy_1', .025, -4), ('mid_7', 0, -6), ('mid_4', .95, -11))),
  ('dirtJump', .4, 2.5, 'engines/jeep_03886_on -9'),
  ('crashHigh', .9, 2, 'engines/jeep_03886_on -12 @0+1', *crash(1.01, ('heavy_7', 0, -3), ('heavy_4', .02, -6), ('scrape_1', .35, -11), ('scrape_3', .65, -13))),
  ('isleMorning', 41.8, 2.5),                                                   # the airfield
+ ('squad', .1, 3, *steps('hard', 9, -13, .1, .34)),                            # soldiers on the run
  ('carNight', 2.6, 2.0, 'engines/apex8_03950_on -11', 'tyre_roll -13'),
- ('#', 'night', 'Bowling'),
+ ('#', 'night', 'The night'),
+ ('barEve', .5, 3.5, 'party/crowd -14', SEA),                                      # an evening at the beach bar
  ('bowling', 5.1, 3, 'party/roll -6', 'party/crowd -18', 'party/strike -10 @2.2'),
  ('#', 'race', 'Northbank Park'),
  ('formula', .4, 2.5, 'engines/apex8_08950_on -9', 'engines/apex8_05950_on -12'),      # off the grid, the single-seaters
@@ -68,6 +73,7 @@ CUT = [
  ('formula', 10.6, 2, 'engines/apex8_08950_on -8', 'tyre_squeal -17 @.6+1.0'),   # behind it, up to the kerb
  ('race', 12.3, 2.5, 'engines/apex8_08950_on -8', 'tyre_squeal -16 @.9+1.2'),
  ('#', 'flight', 'Flight and launch'),
+ ('boardA', 3.5, 3, '@city_air -12'),                                           # up the stairs, the volcano behind
  ('jetBeacon', .8, 2.5, 'jet_flyby_1 -9 @0'),
  ('jetSide', .5, 2.5, 'jet_flyby_3 -10 @0'),                                    # from beside it, the volcano far behind
  ('jetLake', .8, 2),

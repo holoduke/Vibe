@@ -30,6 +30,7 @@
 // barrel, boulder, post), out to VIBE_TEST_OBJECTS_R metres (default 1500). VIBE_LOG_OBJECTS=1:
 // every 2 s what is loaded, what was drawn and what it cost. VIBE_NO_OBJECTS=1: none.
 
+#include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -728,6 +729,10 @@ void VulkanEngine::objects_poll() {
     if (O.layers.empty() || !globe::current().home) { obj_cols_.clear(); O.near_rt.clear(); O.near_changed = ~0ull; return; }
     const glm::vec3 eye = player_.eye_position();
     const glm::vec2 e2(eye.x, eye.z);
+    const director::Second& second = director::the().second;      // (a scene's next shot: its boulders too)
+    const glm::vec2 s2(second.at.x, second.at.z), *sp = second.on ? &s2 : nullptr;
+    static glm::vec4 second_was(0.0f);
+    if (second_was != second.key()) { second_was = second.key(); for (ObjectsState::Layer& L : O.layers) L.rock_ring_full = false; }
     objects_craters();
     for (ObjectsState::Layer& L : O.layers) {
         // Once the prefetched ring is full, a few metres of camera motion
@@ -748,13 +753,14 @@ void VulkanEngine::objects_poll() {
                     C.inst.erase(std::remove_if(C.inst.begin(), C.inst.end(), [&](const objf::Inst& I) { return O.crater_gone(I); }), C.inst.end());
                     if (C.inst.size() != before) objf::finish_cell(C, O.kinfo);
                 }
-                if (L.field.add(std::move(C), e2)) ++O.changed;
+                if (L.field.add(std::move(C), e2, sp)) ++O.changed;
             }
             L.pending.clear();
         }
-        if (L.field.drop_far(e2) > 0) ++O.changed;
+        if (L.field.drop_far(e2, sp) > 0) ++O.changed;
         if (!L.job.valid()) {
             L.pending = L.field.missing(e2, 48);
+            if (L.pending.empty() && sp) L.pending = L.field.missing(s2, 48);
             if (L.pending.empty() && L.rock_limit > 0.f) {
                 L.rock_ring_full = true;
                 L.filled_at = e2;

@@ -83,3 +83,29 @@ TEST_CASE("distances shrink when memory is short and come back slowly", "[direct
     for (int i = 0; i < 1000; ++i) r.update(MB(15000), MB(5000), MB(1700), 0.1f);
     CHECK(r.scale == 1.0f);
 }
+
+TEST_CASE("a cinematic scene sees twice as far while there is plenty of memory", "[director]") {
+    const auto MB = [](uint64_t v) { return v << 20; };
+    Room r;
+    r.most = Room::kFilm;
+    for (int i = 0; i < 10; ++i) r.update(MB(15000), MB(5000), MB(1700), 0.1f);      // (there within a second)
+    CHECK(r.scale == Room::kFilm);
+    for (int i = 0; i < 10; ++i) r.update(MB(4000), MB(3600), MB(600), 0.1f);        // short: the extra goes first, and fast
+    CHECK(r.scale <= 1.0f);
+    CHECK(r.scale > 0.85f);
+    for (int i = 0; i < 100; ++i) r.update(MB(15000), MB(5000), MB(1700), 0.1f);
+    r.most = 1.0f;                                                                  // the scene is over
+    r.update(MB(15000), MB(5000), MB(1700), 0.1f);
+    CHECK(r.scale == 1.0f);
+}
+
+TEST_CASE("before a cut both this shot's places and the next one's are near", "[director]") {
+    Second s;
+    const auto from = [](glm::vec3 e) { return glm::distance(e, glm::vec3(1000.0f, 0.0f, 0.0f)); };
+    CHECK(s.nearest(glm::vec3(0.0f), from) == 1000.0f);
+    const auto was = s.key();
+    s = { true, glm::vec3(990.0f, 0.0f, 0.0f) };
+    CHECK(s.nearest(glm::vec3(0.0f), from) == 10.0f);
+    CHECK(s.nearest(glm::vec3(1005.0f, 0.0f, 0.0f), from) == 5.0f);
+    CHECK(s.key() != was);
+}

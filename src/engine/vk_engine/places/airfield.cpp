@@ -393,7 +393,7 @@ void VulkanEngine::airfield_poll() {
     airfield_jet_parts_make();                 // (the aircraft's parts and gear: once, on the first frame - airfield.cpp below)
     // THE ROAD'S LAST STRETCH (two small meshes made at start-up from the ground function): on the card while the
     // field is within kIn, given back beyond kOut.
-    const float d = globe::current().home ? box_dist(player_.eye_position()) : 1e9f;
+    const float d = globe::current().home ? director::the().second.nearest(player_.eye_position(), [](glm::vec3 e) { return box_dist(e); }) : 1e9f;
     if (A.mouth_parts.empty() && d < kIn && !A.mouth.empty()) {
         if (A.stands.size() > size_t(airfield_flyable_count()))
             log::warnf("[airfield] %zu aircraft stands, %d flyable (net::kMaxPlanes): the rest stay empty", A.stands.size(), airfield_flyable_count());

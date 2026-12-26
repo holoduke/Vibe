@@ -1036,7 +1036,7 @@ void VulkanEngine::PlaceStreamState::tick(VulkanEngine& E) {
     size_t pending = 0;
     for (Place& P : S.places) {
         if (P.parts.empty()) continue;
-        const float d = home ? director::swept_box(eye, dir.lead, P.bmin, P.bmax) / dir.room.scale : 1e9f;      // (to the way of the next seconds; farther when memory is short)
+        const float d = home ? std::min(director::swept_box(eye, dir.lead, P.bmin, P.bmax), dir.second.on ? director::box_distance(dir.second.at, P.bmin, P.bmax) : 1e9f) / dir.room.scale : 1e9f;      // (to the way of the next seconds; farther when memory is short)
         if (P.stage == Out && d >= S.r_in) continue;
         if (P.stage == In && d <= S.r_out) continue;
         if (P.stage == Preparing || P.stage == Building) ++pending;

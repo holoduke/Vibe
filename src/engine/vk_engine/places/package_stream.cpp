@@ -1224,12 +1224,21 @@ void VulkanEngine::pkg_stream_poll() {
     // polled once more as "out of reach", so that whatever they still hold is given back (a jump by the travel menu).
     // IN ANY CHART (2026-12-10): the index is by sector, and each package is carried into the chart by its own frame
     // (PackageStreamState::frame) - a place 150 km out is drawn there as at home.
-    if (serial != S.asked_serial || glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(S.asked_at.x, S.asked_at.z)) > place_index::kStride) {
+    // (and round a scene's next shot, before the cut to it: engine/stream_director.h Second)
+    const director::Second& second = director::the().second;
+    static glm::vec4 second_was(0.0f);
+    if (serial != S.asked_serial || second_was != second.key() || glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(S.asked_at.x, S.asked_at.z)) > place_index::kStride) {
+        second_was = second.key();
         S.asked_serial = serial; S.asked_at = eye;
         std::vector<uint32_t> old;
         old.swap(S.active);
         std::vector<uint32_t> hits;
         S.index.within(globe::current(), double(eye.x), double(eye.z), hits);
+        if (second.on) {
+            std::vector<uint32_t> more;
+            S.index.within(globe::current(), double(second.at.x), double(second.at.z), more);
+            for (const uint32_t k : more) if (std::find(hits.begin(), hits.end(), k) == hits.end()) hits.push_back(k);
+        }
         for (const uint32_t k : hits) S.active.push_back(uint32_t(S.index.at(k).ref));
         // (forced levels are active wherever the eye is: VIBE_PLACE_LOD)
         for (size_t i = 0; i < S.pkgs.size() && i < 64; ++i) if (S.pkgs[i].force >= 0 && std::find(S.active.begin(), S.active.end(), uint32_t(i)) == S.active.end()) S.active.push_back(uint32_t(i));
@@ -1562,6 +1571,7 @@ void VulkanEngine::pkg_stream_poll() {
             float dist = M.box == 0 ? d : (home ? PackageStreamState::box_distance(P, M.box, pe) : 1e9f);
             if (home && dist > 0.0f)      // (its files: by the way of the next seconds, and nearer by when memory is short; what is DRAWN goes by where the eye is)
                 dist = director::swept(p_lead, [&](float t) { return PackageStreamState::box_distance(P, M.box, pe + p_lead * t); }) / (skyline(si) ? 1.0f : dir.room.scale);
+            if (home && second.on) dist = std::min(dist, PackageStreamState::box_distance(P, M.box, P.to_home(second.at)));
             if (M.below > 0.0f && home) dist = pkg_levels::read_distance(dist, pe.y - (P.base.y + pk.boxes[size_t(M.box)].top), M.below, M.read);      // (not read from the air: `below`)
             if (M.after >= 0 && (P.streams[size_t(M.after)].stage != Stage::In || P.no_detail || P.force > 0)) dist = 1e9f;
             const bool ch = step(si, dist);
@@ -2394,7 +2404,7 @@ void VulkanEngine::pkg_tiers_tick(double& ms) {
         if (!P.cars.empty()) {
             const glm::vec3 pe = P.to_home(eye);
             const glm::vec3 way = P.to_home(eye + dir.lead) - pe;
-            for (const auto& c : P.cars) if (c.on) { float& kd = kind_d[size_t(c.kind) % kind_d.size()]; kd = std::min(kd, director::swept_box(pe, way, c.lo, c.hi)); }
+            for (const auto& c : P.cars) if (c.on) { float& kd = kind_d[size_t(c.kind) % kind_d.size()]; kd = std::min(kd, director::swept_box(pe, way, c.lo, c.hi)); if (dir.second.on) kd = std::min(kd, director::box_distance(P.to_home(dir.second.at), c.lo, c.hi)); }
         }
         for (size_t si = 0; si < P.streams.size(); ++si) {
             auto& T = P.streams[si];
@@ -2404,7 +2414,7 @@ void VulkanEngine::pkg_tiers_tick(double& ms) {
                 if (p.chunk < 0) continue;
                 ++n_tier[p.tier];
                 if (p.coming) continue;
-                const float d = (p.car >= 0 ? kind_d[size_t(p.car) % kind_d.size()] : director::swept_box(eye, dir.lead, p.g.bmin, p.g.bmax)) / dir.room.scale;
+                const float d = (p.car >= 0 ? kind_d[size_t(p.car) % kind_d.size()] : std::min(director::swept_box(eye, dir.lead, p.g.bmin, p.g.bmax), dir.second.on ? director::box_distance(dir.second.at, p.g.bmin, p.g.bmax) : 1e9f)) / dir.room.scale;
                 const int t = p_tier_at(T.store->chunks[size_t(p.chunk)], p.tier, p.g.ssdm, p.g.bmin, p.g.bmax, d, view);
                 if (t == p.tier) continue;
                 (t < p.tier ? finer : coarser).push_back({ slot, uint32_t(si), uint32_t(j), T.epoch, t, d, T.store, p.chunk, {}, false });

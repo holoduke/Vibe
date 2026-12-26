@@ -122,6 +122,10 @@ struct Room {
     static constexpr uint64_t kPlenty = uint64_t(1100) << 20;           // over this much it comes back
     static constexpr float kLeast = 0.45f, kDownPerS = 0.10f, kUpPerS = 0.03f;
     float scale = 1.0f;
+    // A cinematic scene (the story's, the film camera) may have more than 1: its lenses are longer than the player's eye, and
+    // nothing may come up in view. Only while there is plenty of memory; it goes up at once and is given back as it ends.
+    static constexpr float kFilm = 2.0f, kFilmUpPerS = 2.0f;
+    float most = 1.0f;
 
     // What would be left for the textures: the driver's budget less everything else.
     static uint64_t for_textures(uint64_t budget, uint64_t used, uint64_t textures) {
@@ -129,10 +133,11 @@ struct Room {
         return budget > others + kReserve ? budget - others - kReserve : 0;
     }
     void update(uint64_t budget, uint64_t used, uint64_t textures, float dt) {
+        scale = std::min(scale, most);
         if (budget == 0) return;
         const uint64_t t = for_textures(budget, used, textures);
-        if (t < kTextureFloor) scale = std::max(scale - kDownPerS * dt, kLeast);
-        else if (t > kPlenty)  scale = std::min(scale + kUpPerS * dt, 1.0f);
+        if (t < kTextureFloor) scale = std::max(scale - (scale > 1.0f ? kFilmUpPerS : kDownPerS) * dt, kLeast);
+        else if (t > kPlenty)  scale = std::min(scale + (most > 1.0f ? kFilmUpPerS : kUpPerS) * dt, most);
     }
 };
 
@@ -141,7 +146,21 @@ struct Room {
 constexpr double kStayS = 8.0;
 inline bool may_leave(double in_for_s, float room_scale) { return in_for_s >= kStayS || room_scale < 1.0f; }
 
+// THE SECOND EYE of a cinematic scene: where the next shot's lens will stand, from a few seconds before the cut. A streamer
+// loads round both and lets go of nothing near either, so the shot that is on keeps its rocks and houses while the next
+// one's come in. (Before 2026-12-26 the one eye was moved to the next shot, and rocks went out in plain view.)
+struct Second {
+    bool on = false;
+    glm::vec3 at{0.0f};
+    // A distance as the streamers should see it: `f(eye)` from the camera, or from the next shot's if that is less.
+    template <class F> float nearest(glm::vec3 eye, F f) const { const float d = f(eye); return on ? std::min(d, float(f(at))) : d; }
+    // Has it come, gone or moved since `was` (an eye remembered with `key`)?
+    glm::vec4 key() const { return on ? glm::vec4(at, 1.0f) : glm::vec4(0.0f); }
+};
+
 struct Director {
+    Second second;
+    bool cinema = false;       // a scene or the film camera had the picture in the last frame (who does sets it, every frame)
     Motion motion;
     Turns  turns;
     Room   room;

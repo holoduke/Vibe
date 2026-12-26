@@ -25,6 +25,7 @@
 // gain in dB, low-pass, what is between, what it puts into an ear in dBFS), VIBE_TEST_JUKE_SKIP=<s> (the next record
 // every s seconds). The detail's own: VIBE_NO_PLACE=service_station (none), VIBE_LOG_PLACE=service_station (streaming,
 // zones going on and off), VIBE_PLACE_LOD=service_station:0 (every zone whatever the distance: to measure).
+#include "engine/stream_director.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/jobs.h"
@@ -192,7 +193,8 @@ void VulkanEngine::stdet_poll() {
     D.last_t = now;
     D.local_ms += double(dt) * 1000.0;
     const bool home = globe::current().home;
-    const glm::vec3 eye = player_.eye_position();
+    glm::vec3 eye = player_.eye_position();
+    if (const director::Second& second = director::the().second; second.on && box_distance(eye, D.plot_lo, D.plot_hi) > 60.0f && box_distance(second.at, D.plot_lo, D.plot_hi) < box_distance(eye, D.plot_lo, D.plot_hi)) eye = second.at;      // (a scene's next shot is here: in before the cut)
     const float d = home ? box_distance(eye, D.plot_lo, D.plot_hi) : 1e9f;
 
     // ------------------------------------------------------------------ the music

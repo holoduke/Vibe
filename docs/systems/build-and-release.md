@@ -429,7 +429,9 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
 2. **The film camera** (`src/engine/film_cam.h`, `src/engine/vk_engine/film_view.cpp`): `VIBE_FILM_CAM` holds one or more shots, each a
    few keys - the eye, what it looks at, the lens - flown through as one smooth, eased move. Keys are places of the world (`w`), heights
    over the ground (`g`), or seats round the player (`p`: right, up, ahead of the way he goes; also when he steers a boat),
-   or round a police car on a call (`c`, with `VIBE_TEST_SIREN=1`).
+   or round a police car on a call (`c`, with `VIBE_TEST_SIREN=1`) or a running soldier (`r`, with `VIBE_TEST_SQUAD=1`: twelve in one column).
+   While it films, the world loads as in a story scene: twice as far, and round the next shot before the cut to it
+   (loading-and-streaming.md "Cinematic scenes"). `capture.sh` sets `VIBE_TEST_CINEMA=1`, so the shots by the car's and the aircraft's cameras do too.
    `VIBE_FILM_WALK` walks the player along a line of places, so that one walk is filmed by several cameras in one run.
 3. **The cut and the sound**: `tools/video/cut.py` (pieces, sounds, chapters), `python tools/video/film.py sheet | sound | film | times`.
    The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the

@@ -33,6 +33,7 @@
 // copy of the world's keep-out boxes. The main thread assigns the results
 // to stable slots until the camera is beyond their release distance.
 // The engine draws, traces and collides with the slots as with the fixed list.
+#include "engine/stream_director.h"
 #include "engine/vk_engine/rock_formations.h"
 #include "engine/water_course.h"
 #include "engine/jobs.h"
@@ -89,6 +90,7 @@ struct Job {
 // A cell denied slots at long range must be reconsidered as it approaches.
 std::unordered_map<uint64_t, float> g_deferred;
 glm::vec2 g_settled(1e9f);
+glm::vec4 g_settled_second(0.0f);      // (the next shot's eye it was settled with)
 Job g_job;
 bool g_dropped = false;                                   // (cliff_ground_changed gave cells up: the slots changed)
 
@@ -569,8 +571,9 @@ bool coastal_cell(int cx, int cz) {
 }
 float release_range(int cx, int cz) { return rock_lod::wall_free(coastal_cell(cx, cz)); }
 
-float cell_dist(int cx, int cz, glm::vec3 eye) {
-    return glm::distance(glm::vec2((float(cx) + 0.5f) * kCell, (float(cz) + 0.5f) * kCell), glm::vec2(eye.x, eye.z));
+float cell_dist(int cx, int cz, glm::vec3 eye) {      // (from the eye, or from a scene's next shot: stream_director.h Second)
+    const glm::vec2 m((float(cx) + 0.5f) * kCell, (float(cz) + 0.5f) * kCell);
+    return director::the().second.nearest(eye, [&](glm::vec3 e) { return glm::distance(m, glm::vec2(e.x, e.z)); });
 }
 
 }  // namespace
@@ -654,7 +657,8 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     bool changed = false;
     if (g_dropped) { changed = true; g_dropped = false; }
     const glm::vec2 here(eye.x, eye.z);
-    if (!g_job.live && glm::distance(here, g_settled) < 12.f) return changed;
+    const director::Second& second = director::the().second;
+    if (!g_job.live && glm::distance(here, g_settled) < 12.f && g_settled_second == second.key()) return changed;
     for (auto it = g_deferred.begin(); it != g_deferred.end();) {
         const int cx = int(int32_t(it->first >> 32)), cz = int(int32_t(it->first));
         const float d = cell_dist(cx, cz, eye);
@@ -727,13 +731,15 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     }
     // Give the nearby cells first use of the worker. Farther away, take
     // adjacent missing cells in the same 128 m square in one pass.
-    const int ex = int(std::floor(eye.x / kCell)), ez = int(std::floor(eye.z / kCell));
     const int radius = int(std::ceil(kHeadlandLoad / kCell)) + 1;
     auto missing = [](int x, int z) {
         const auto key = cell_key(x, z);
         return !g_cells.contains(key) && !g_deferred.contains(key);
     };
     float best = 1e30f; int bx = 0, bz = 0;
+    for (const glm::vec3 from : { eye, second.on ? second.at : eye }) {
+    if (best < 1e29f) break;      // (round the camera first)
+    const int ex = int(std::floor(from.x / kCell)), ez = int(std::floor(from.z / kCell));
     for (int dz = -radius; dz <= radius; ++dz)
         for (int dx = -radius; dx <= radius; ++dx) {
             const int cx = ex + dx, cz = ez + dz;
@@ -747,7 +753,8 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
             if (score >= best || !missing(cx, cz)) continue;
             best = score; bx = cx; bz = cz;
         }
-    if (best > 1e29f) { g_settled = here; return changed; }
+    }
+    if (best > 1e29f) { g_settled = here; g_settled_second = second.key(); return changed; }
     g_settled = glm::vec2(1e9f);
     g_job.cells = {{bx, bz}};
     const int side = best < 224.f ? 1 : 2;

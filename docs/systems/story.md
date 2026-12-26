@@ -2,9 +2,15 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Laura's face half a second shorter, the next shot loaded beside this one (2026-12-26, night)
+
+The owner: "shot of Laura's face slightly too long". The flash and the shot are at 54.1, the black and the view from above at 54.25; that view is half a second longer and nothing after it moved.
+
+The owner: "still a bit of popping in at some scenes ... we need some preload". Before a far cut the streams used to load round the next shot's lens INSTEAD of this one (`StoryState::lead`, 2026-12-13), and this shot's rocks went out in its last seconds. Now they load round both: loading-and-streaming.md "Cinematic scenes".
+
 ## The night 3 seconds sooner, no scream (2026-12-26, evening)
 
-The owner: "remove the scream sound", "start the Laura scene 3 seconds sooner". The shot of Ritler looking up on the pavement is out and the look up the tower is a little shorter, so the white-out comes at 47.6 s and the night at 48.0 s. She turns at 52.75; the flash and the shot are at 54.6. The view from above stays two seconds longer and the morning is back at 62.3 s, so everything after it, the voice and the score are where they were.
+The owner: "remove the scream sound", "start the Laura scene 3 seconds sooner". The shot of Ritler looking up on the pavement is out and the look up the tower is a little shorter, so the white-out comes at 47.6 s and the night at 48.0 s. She turns at 52.75; the flash and the shot were at 54.6. The view from above stays two seconds longer and the morning is back at 62.3 s, so everything after it, the voice and the score are where they were.
 
 The film camera (`engine/film_cam.h`) can also ride with a police car: mode `c`, with `VIBE_TEST_SIREN=1`.
 
@@ -805,7 +811,7 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
 - **Pop-in after the cut to the coast (23.3)**: the scene's lens jumps 3.5 km there, and the world's streams (the road's
   mesh, the cliff walls, the roadside posts and signs, the rocks, the grass's height tiles) follow the PLAYER, whom the scene
   carries with its lens - so they began loading at the cut and came in over the first 1.5 s of the shot (r9's frames).
-  **Fix** (`story.cpp`, `StoryState::lead`): within `kStreamLead` (3 s) of a cut to a lens more than `kStreamJump` (200 m)
+  **Fix** (replaced 2026-12-26 by `director::Second`, see the top; then `story.cpp`, `StoryState::lead`): within `kStreamLead` (3 s) of a cut to a lens more than `kStreamJump` (200 m)
   away, `story_tick` puts the player at the NEXT shot's first lens; `loop_upkeep`'s stream polls (regions, highway, its
   objects, rock formations, objects, packages, power, the station, scree, the river) load round it; then
   `story_stream_lead_end()` (game_loop.cpp, right after those polls) puts him back at this shot's lens - the sun's shadow

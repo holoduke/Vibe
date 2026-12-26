@@ -9,6 +9,7 @@
 // and its shadow pass, toned by the baked ground under them (scatter.frag sc_ground_colour).
 // VIBE_NO_SCREE=1: none. VIBE_LOG_ROCKS=1: the count each time the set changes.
 
+#include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -331,25 +332,30 @@ void VulkanEngine::scree_poll() {
     const glm::vec3 eye = player_.eye_position();
     const float chunk = kScreeCell * float(ScreeState::kChunkCells);
     const float range = std::max(60.0f, rt_.grass_distance * 1.6f) * 0.85f + 10.0f;      // (scatter.vert: scree is seen to 85 % of the clutter's range)
+    const director::Second& second = director::the().second;      // (a scene's next shot: its stones too)
+    const auto off_by = [&](glm::vec2 c) { return second.nearest(eye, [&](glm::vec3 e) { return glm::distance(c, glm::vec2(e.x, e.z)); }); };
     // free what is out of range (or everything away from home)
     for (auto it = S.chunks.begin(); it != S.chunks.end();) {
         const glm::vec2 c = (glm::vec2(float(it->first.first), float(it->first.second)) + 0.5f) * chunk;
-        if (!home || glm::length(c - glm::vec2(eye.x, eye.z)) > range + chunk * 1.5f) { it = S.chunks.erase(it); S.dirty = true; }
+        if (!home || off_by(c) > range + chunk * 1.5f) { it = S.chunks.erase(it); S.dirty = true; }
         else ++it;
     }
     // make up to 6 missing chunks a frame, nearest first
     if (home) {
         const int r = int(std::ceil(range / chunk)) + 1;
-        const int ex = int(std::floor(eye.x / chunk)), ez = int(std::floor(eye.z / chunk));
         std::vector<std::pair<float, std::pair<int, int>>> want;
+        for (const glm::vec3 from : { eye, second.on ? second.at : eye }) {
+        if (!want.empty()) break;      // (round the camera first)
+        const int ex = int(std::floor(from.x / chunk)), ez = int(std::floor(from.z / chunk));
         for (int dz = -r; dz <= r; ++dz)
             for (int dx = -r; dx <= r; ++dx) {
                 const std::pair<int, int> key(ex + dx, ez + dz);
                 const glm::vec2 c = (glm::vec2(float(key.first), float(key.second)) + 0.5f) * chunk;
-                const float d = glm::length(c - glm::vec2(eye.x, eye.z));
+                const float d = off_by(c);
                 if (d > range + chunk * 0.75f || S.chunks.count(key)) continue;
                 want.push_back({ d, key });
             }
+        }
         std::sort(want.begin(), want.end());
         const auto h_at = [this](float x, float z) { return sample_terrain_height(x, z); };
         // (2026-12-05 "forest": and no more than 1.5 ms of the frame - a chunk on a rocky slope takes ~2 ms, and six

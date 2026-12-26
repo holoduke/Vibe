@@ -346,6 +346,17 @@ in `engine/stream_director.h` (no Vulkan; tests `[director]`); a streamer still 
 - Switches: `VIBE_NO_DIRECTOR=1`, `VIBE_NO_CHUNK_TIERS=1`; `VIBE_LOG_PLACES=1` counts the blocks in each tier;
   `VIBE_LOG_GEOM=<n>` says every n frames, by source, how much geometry is held and how much this distance needs.
 
+### Cinematic scenes: nothing comes up in view (2026-12-26)
+A story scene and the film camera cut between places and use longer lenses than the player's eye, so what loads late is seen. While one has
+the picture (`Director::cinema`, set every frame by whoever does):
+- **Twice as far** (`Room::most` = `kFilm`): places, packages, tiers and roadside are asked for at half the distance they have. Only with over
+  1100 MB to spare for the textures; it goes back at 700 MB, and at once when the scene ends. The wild plants stand twice as far too.
+- **The next shot as well** (`director::Second`): from 3 s (story) or 4 s (film camera) before a cut of more than 25 m, every streamer - places,
+  packages, roadside, cliffs, sandstone, loose stones, boulders, river plants, the service station - measures to the camera or to the next shot's
+  lens, whichever is nearer: it loads round both and lets go of nothing near either. What is missing round the camera comes first.
+  A new streamer that goes by the eye should ask `the().second.nearest(...)`. Not in it: the road field and the regions' height tiles, which are one window round the eye.
+- In play neither costs anything. `VIBE_TEST_CINEMA=1` gives the first to any camera; `VIBE_NO_DIRECTOR=1` turns both off.
+
 ### The optimisation round: what the reference game does and what we do
 Read from the reference game's shaders (`dev/cd-shaders` notes). Already here before this round: depth pre-pass, the
 occlusion pyramid, GPU culling with indirect draws, the light grid, dynamic resolution, shadow maps drawn in turns, a

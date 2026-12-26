@@ -24,6 +24,7 @@
 // thread at once - and given back beyond 1.65 km.
 // Hooks: VIBE_NO_SANDSTONE=1 (no kit, no formations - the ground keeps its sandy colour),
 // VIBE_LOG_SANDSTONE=1 (per cell: candidates, formations, why not, ms; each formation's place).
+#include "engine/stream_director.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/jobs.h"
 #include "engine/water_course.h"
@@ -89,8 +90,9 @@ float sg_vn(glm::vec2 p) {
 float sstep(float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 
 uint64_t cell_key(int cx, int cz) { return (uint64_t(uint32_t(cx)) << 32) | uint64_t(uint32_t(cz)); }
-float cell_dist(int cx, int cz, glm::vec3 eye) {
-    return glm::distance(glm::vec2((float(cx) + 0.5f) * kCell, (float(cz) + 0.5f) * kCell), glm::vec2(eye.x, eye.z));
+float cell_dist(int cx, int cz, glm::vec3 eye) {      // (from the eye, or from a scene's next shot: stream_director.h Second)
+    const glm::vec2 m((float(cx) + 0.5f) * kCell, (float(cz) + 0.5f) * kCell);
+    return director::the().second.nearest(eye, [&](glm::vec3 e) { return glm::distance(m, glm::vec2(e.x, e.z)); });
 }
 float radius_of(const Piece& P, float s) { return 0.5f * s * std::max(P.bmax.x - P.bmin.x, P.bmax.z - P.bmin.z); }
 
@@ -303,10 +305,13 @@ bool sand_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
         }
     }
     // the next: the nearest cell within kLoad not made yet (cells without sandstone are passed at once, a few a frame)
-    const int ex = int(std::floor(eye.x / kCell)), ez = int(std::floor(eye.z / kCell));
+    const director::Second& second = director::the().second;
     const int R = int(std::ceil(kLoad / kCell)) + 1;
     for (int tries = 0; tries < 24; ++tries) {
         float best = 1e30f; int bx = 0, bz = 0;
+        for (const glm::vec3 from : { eye, second.on ? second.at : eye }) {
+        if (best < 1e29f) break;      // (round the camera first)
+        const int ex = int(std::floor(from.x / kCell)), ez = int(std::floor(from.z / kCell));
         for (int dz = -R; dz <= R; ++dz)
             for (int dx = -R; dx <= R; ++dx) {
                 const int cx = ex + dx, cz = ez + dz;
@@ -314,6 +319,7 @@ bool sand_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
                 if (d > kLoad || d >= best || g_cells.count(cell_key(cx, cz))) continue;
                 best = d; bx = cx; bz = cz;
             }
+        }
         if (best > 1e29f) return changed;
         if (!cell_has_sand(bx, bz)) { g_cells[cell_key(bx, bz)]; continue; }      // (nothing there: done)
         const float pad = kMargin + 30.0f;

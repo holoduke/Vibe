@@ -122,8 +122,9 @@ public:
     }
 
     // A made cell joins the field (one that is there already, or that is out of reach by now, is dropped).
-    bool add(Cell&& C, glm::vec2 eye) {
-        if (has(C.c) || cell_dist(C.c, eye) > load_r + free_margin) return false;
+    // (`second`: a scene's next shot, kept and loaded round as well)
+    bool add(Cell&& C, glm::vec2 eye, const glm::vec2* second = nullptr) {
+        if (has(C.c) || far_of(C.c, eye, second)) return false;
         index_[cell_key(C.c)] = uint32_t(cells_.size());
         n_inst_ += C.inst.size();
         cells_.push_back(std::move(C));
@@ -131,9 +132,13 @@ public:
     }
 
     // Lets go of the cells beyond load_r + free_margin; returns how many.
-    size_t drop_far(glm::vec2 eye) { return drop_if([&](glm::ivec2 c) { return cell_dist(c, eye) > load_r + free_margin; }); }
+    size_t drop_far(glm::vec2 eye, const glm::vec2* second = nullptr) { return drop_if([&](glm::ivec2 c) { return far_of(c, eye, second); }); }
 
 private:
+    bool far_of(glm::ivec2 c, glm::vec2 eye, const glm::vec2* second) const {
+        const float r = load_r + free_margin;
+        return cell_dist(c, eye) > r && !(second && cell_dist(c, *second) <= r);
+    }
     bool touches(glm::ivec2 c, glm::vec2 lo, glm::vec2 hi) const {
         const glm::vec2 a = glm::vec2(c) * cell_m, b = a + glm::vec2(cell_m);
         return a.x < hi.x && b.x > lo.x && a.y < hi.y && b.y > lo.y;
