@@ -50,7 +50,7 @@ void update_player(Player& p, const PlayerInput& in,
     }
 
     auto& travel = p.traversal;
-    if (in.swim || p.vault.active) travel = {};
+    if (in.swim || p.swim_out.active || p.vault.active) travel = {};
     else travel.begin(in.crawl, p.on_ground,
                       p.velocity.x * std::sin(p.yaw) - p.velocity.z * std::cos(p.yaw),
                       in.jump && !p.jump_edge, dt);
@@ -69,68 +69,78 @@ void update_player(Player& p, const PlayerInput& in,
         if (p.crouch_factor <= 0.f || p.crouch_factor >= 1.f) { p.crouch_factor = std::clamp(p.crouch_factor, 0.f, 1.f); p.crouch_vel = 0.f; }
     }
 
-    if (in.swim) {
-        // ---- Swimming ----
-        // Wish direction in 3D: forward follows the view (look down and
-        // swim forward = dive), strafe stays horizontal, Space rises,
-        // Ctrl sinks.
-        const glm::vec3 f3 = p.forward();
-        const glm::vec3 r3(std::cos(p.yaw), 0.0f, std::sin(p.yaw));
-        glm::vec3 wish3(0.0f);
-        const glm::vec2 axis3 = in.move_axis();
-        wish3 += f3 * axis3.y + r3 * axis3.x;
-        if (in.jump)  wish3.y += 1.0f;
-        if (in.crawl) wish3.y -= 1.0f;
-        const float wl2 = glm::dot(wish3, wish3);
-        const float eye_y = p.position.y + Player::kEyeOffsetStand;
-        const float head_out = eye_y - in.water_y;            // > 0: eyes above the surface
-        // Water drag (quadratic-ish feel: strong at speed, gentle when slow).
-        {
-            const float sp = glm::length(p.velocity);
-            const float k = 1.6f + 0.35f * sp;
-            p.velocity *= 1.0f / (1.0f + k * dt);
-        }
-        if (wl2 > 1e-6f) {
-            const glm::vec3 wd = wish3 / std::sqrt(wl2);
-            const float speed = in.sprint ? 5.2f : 3.4f;           // m/s (a strong crawl is ~2)
-            p.velocity = physics::accelerate(p.velocity, wd, speed, 7.0f, dt);
-        }
-        // Buoyancy. The body floats with the eyes ~12 cm above the
-        // surface: near the surface a damped spring holds that level
-        // (unless the player is actively diving); deeper down the body
-        // is almost neutral with a slow rise; anything lifted out of the
-        // water falls back under gravity.
-        const bool diving = in.crawl || (wl2 > 1e-6f && wish3.y < -0.25f * std::sqrt(wl2));
-        const float float_eye = 0.12f;
-        if (head_out > float_eye) {
-            const float out = std::min(1.0f, (head_out - float_eye) / 0.55f);
-            p.velocity.y -= in.gravity * out * dt;
-        } else if (!diving) {
-            const float below = float_eye - head_out;              // metres under the floating level
-            if (below < 0.7f) {
-                p.velocity.y += (below * 14.0f - p.velocity.y * 3.0f) * dt;
-            } else {
-                p.velocity.y += 1.7f * dt;                         // slow natural rise
-            }
-        }
-        // Water jump: Space at the surface kicks the body up far enough
-        // to clear a bank or a pier edge.
-        const bool jp = in.jump && !p.jump_edge;
-        if (jp && head_out > -0.15f) p.velocity.y = std::max(p.velocity.y, 5.2f);
-        p.jump_edge = in.jump;
-        p.air_jumps_left = Player::kAirJumps;
-
-        auto mv = collision::slide_move(p.shape(), p.position, p.velocity,
-                                        world_aabbs, dt, 4, static_count);
-        p.position = mv.position;
-        p.velocity = mv.velocity;
+    if (in.swim || p.swim_out.active) {
+        // ---- Swimming (game/swim.h) ----
+        p.vault.active = false;
         p.on_ground = false;
+        p.air_jumps_left = Player::kAirJumps;
+        const bool jp = in.jump && !p.jump_edge;
+        p.jump_edge = in.jump;
         step_ease::State se{ p.step_smooth_offset, p.step_smooth_vel };
-        step_ease::add(se, mv.step_amount);
         step_ease::tick(se, dt);
         p.step_smooth_offset = se.off; p.step_smooth_vel = se.vel;
+
+        swim::Out& o = p.swim_out;
+        if (o.active) {
+            const glm::vec3 a = o.centre(o.t), c = o.centre(o.t + dt);
+            o.t += dt;
+            p.position += c - a;      // (added on: whatever carries him - a boat - keeps doing so)
+            p.velocity = (c - a) / std::max(dt, 1e-4f);
+            if (o.t >= o.secs) { o.active = false; o.rest = 0.4f; p.velocity = glm::vec3(o.dir.x, 0.0f, o.dir.y) * 0.4f; p.on_ground = true; }
+            return;
+        }
+        const glm::vec2 axis = in.move_axis();
+        const float amount = std::min(glm::length(axis), 1.0f);
+        const glm::vec3 r3(std::cos(p.yaw), 0.0f, std::sin(p.yaw)), level(std::sin(p.yaw), 0.0f, -std::cos(p.yaw));
+        const float head_out = p.position.y + Player::kEyeOffsetStand - in.water_y;            // > 0: the eye over the water
+        // Under water the way ahead is the view's; at the surface it is level.
+        const float under = glm::smoothstep(0.10f, 0.45f, -head_out);
+        const glm::vec3 fwd = glm::normalize(glm::mix(level, p.forward(), under) + level * 1e-4f);
+        glm::vec3 wish = fwd * axis.y + r3 * axis.x;
+        if (const float l = glm::length(wish); l > 1e-4f) wish *= amount / l;
+
+        // An edge to get out on: swum against for a moment, or Space.
+        o.rest = std::max(0.0f, o.rest - dt);
+        glm::vec2 way(wish.x, wish.z);
+        const bool meant = glm::length(way) > 0.5f;
+        way = meant ? glm::normalize(way) : glm::vec2(level.x, level.z);
+        const float going = glm::dot(glm::vec2(p.velocity.x, p.velocity.z), way);
+        o.push = meant && head_out > -0.3f && going < 0.45f ? o.push + dt : 0.0f;
+        if (o.rest <= 0.0f && head_out > -0.3f && (jp || (o.push > 0.25f && std::fmod(o.push, 0.1f) < dt)) &&
+            swim::find_edge(p.position, Player::kHalfExtents, in.water_y, way, world_aabbs, in.around, o, jp ? swim::kHighJump : swim::kHigh)) {
+            p.velocity = glm::vec3(0.0f);
+            return;
+        }
+
+        // Along the water: he gets going in half a second and glides out slowly; a dive or a run into it is braked hard at first.
+        const float top = glm::mix(in.sprint ? swim::kFast : swim::kCalm, in.sprint ? 1.25f * swim::kDive : swim::kDive, under);
+        glm::vec3 want = wish * top;
+        if (in.jump) want.y += swim::kDive * under;
+        if (in.crawl) want.y -= swim::kDive;
+        glm::vec2 h(p.velocity.x, p.velocity.z);
+        const float rate = (amount > 0.05f ? 2.6f : 1.1f) + 0.9f * std::max(glm::length(h) - swim::kFast, 0.0f);
+        h += (glm::vec2(want.x, want.z) - h) * (1.0f - std::exp(-rate * dt));
+        p.velocity.x = h.x; p.velocity.z = h.y;
+
+        // Up and down: at the surface he rides the water with the eye just over it; thrown out of it he falls back; under it the wish, and a slow rise.
+        const float rise = p.swim_wet ? std::clamp((in.water_y - p.swim_water_y) / std::max(dt, 1e-4f), -2.0f, 2.0f) : 0.0f;
+        p.swim_water_y = in.water_y; p.swim_wet = true;
+        const float off = swim::kFloatEye - head_out;            // > 0: too deep
+        float& vy = p.velocity.y;
+        if (off < -0.30f) vy -= in.gravity * std::min(1.0f, (-0.30f - off) / 0.25f + 0.35f) * dt;
+        else if (in.crawl || off > 0.45f) {
+            const float to = in.crawl || want.y < -0.2f ? want.y : want.y + 0.45f;
+            vy += (to - vy) * (1.0f - std::exp(-3.2f * dt));
+        } else {
+            constexpr float w = 5.5f;                            // (critically damped, on the moving surface)
+            vy += (w * w * off - 2.0f * w * (vy - rise)) * dt;
+        }
+        auto mv = collision::slide_move(p.shape(), p.position, p.velocity, world_aabbs, dt, 4, static_count);
+        p.position = mv.position;
+        p.velocity = mv.velocity;
         return;
     }
+    p.swim_wet = false;
 
     // Build wish direction from input + horizontal axes (no pitch).
     glm::vec3 fwd_h(std::sin(p.yaw), 0.0f, -std::cos(p.yaw));
@@ -209,7 +219,7 @@ void update_player(Player& p, const PlayerInput& in,
         float speed_mult = pace_mult(in.sprint && !in.crawl, in.crawl, in.aiming);
         speed_mult *= travel.uphill_speed();
         // Wading: water around the legs / waist slows the walk.
-        speed_mult *= 1.0f - 0.55f * std::clamp(in.wade, 0.0f, 1.0f);
+        speed_mult *= in.wade_pace;
         wishspeed = kPlayerMove.max_walk_speed * speed_mult * amount;
     }
 

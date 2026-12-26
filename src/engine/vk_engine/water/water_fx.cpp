@@ -739,6 +739,24 @@ void VulkanEngine::spawn_water_splash(glm::vec3 pos, float scale) {
     }
 }
 
+// A hand or a foot of a swimmer through the surface: a dozen drops at most, low, and a small ring (player/swimming.cpp).
+void VulkanEngine::swim_drops(glm::vec3 pos, glm::vec3 velocity, float k) {
+    pos.y = water_surface_live(pos.x, pos.z);
+    uint32_t& rng = spacejet_->rng_state;
+    add_water_ripple(pos.x, pos.z, 0.006f + 0.007f * k);
+    const int n = int(12.0f * k * glm::clamp(1.2f - glm::distance(pos, player_.eye_position()) / 45.0f, 0.0f, 1.0f));
+    for (int i = 0; i < n && water_drops_.size() < kMaxDrops; ++i) {
+        const float a = frand(rng) * 6.2831853f, el = frand_range(rng, 0.7f, 1.3f), sp = frand_range(rng, 0.8f, 2.1f);
+        WaterDrop d{};
+        d.vel = glm::vec3(std::cos(a) * std::cos(el), std::sin(el), std::sin(a) * std::cos(el)) * sp + glm::vec3(velocity.x, 0.0f, velocity.z) * 0.6f;
+        d.pos = pos + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * 0.05f;
+        d.t = -frand_range(rng, 0.0f, 0.06f);
+        d.life = 3.0f;
+        d.size = frand_range(rng, 0.004f, 0.010f);
+        water_drops_.push_back(d);
+    }
+}
+
 // UNDER WATER (2026-12-25): the ears' sound, and the breath's bubbles - every few seconds a puff at the diver's mouth, three
 // at once as the head goes under. A puff is a place and the clock when it left; plant_gpu.cpp hands them to
 // tuft_place.comp, sea_life.glsl sl_bubble moves them (each bubble wobbles up and is gone at the surface).

@@ -2069,6 +2069,9 @@ private:
     void  spawn_water_splash(glm::vec3 pos, float scale);
     void  tick_water_fx(float dt);
     void  tick_under_water(float dt);      // the ears under water, the breath's bubbles (water_fx.cpp)
+    void  swim_hands();                    // (player/swimming.cpp) the weapon away while he swims
+    void  swim_stroke(const anim::CharacterAnimator& a, const glm::mat4& model, glm::vec3 velocity, bool own);      // ... what a stroke does to the water
+    void  swim_drops(glm::vec3 pos, glm::vec3 velocity, float k);      // (water_fx.cpp)
     bool  player_swimming_ = false;
     // Environment driver (environment.cpp): day / night clock + weather.
     struct EnvBase {

@@ -231,6 +231,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         if (gunfx::mag_size(selected_gun)) gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, selected_gun, player_.position.y - 0.9f, true);
     }
     prev_reload_key_ = in.brush_mode_next;
+    swim_hands();                      // (no weapon in the hands of somebody who swims: player/swimming.cpp)
     // Right mouse: aim. (Test hook: VIBE_TEST_AIM=1 holds it.)
     static const bool kTestAim = std::getenv("VIBE_TEST_AIM") != nullptr;
     body_aim_ = state_ == State::Playing && !terrain_edit_mode_ && gun_in_hand() && (in.alt_fire_held || kTestAim);
@@ -583,9 +584,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             }
             last_pin_ = pin;                 // (what the player wants: the animation's prediction reads it)
             // Water: how much of the 1.8 m body is under the surface.
-            // Swimming starts once the water reaches the chest (the
-            // feet no longer carry the body) and ends when it drops
-            // back to the waist; in between the player wades.
+            // When the feet no longer reach he swims, and wades before that: game/swim.h.
             {
                 const float wl = water_surface_live(player_.position.x, player_.position.z);     // (the sea's swell lifts and drops it, and the solver's wave - a car's wake - as drawn)
                 const float feet0 = player_.position.y - 0.9f;
@@ -594,11 +593,13 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 const bool frozen = season_w_[3] > 0.6f && !(wc::stream_surface(glm::vec2(player_.position.x, player_.position.z), rt_.water_level) > rt_.water_level + 0.005f);
                 const bool open_w = !frozen && !fly_mode_ && water_at(player_.position.x, player_.position.z);
                 const float sub = open_w ? glm::clamp((wl - feet0) / 1.8f, 0.0f, 1.0f) : 0.0f;
-                const bool was_swim = player_swimming_;
-                player_swimming_ = open_w && sub > (was_swim ? 0.52f : 0.64f);
+                static game::swim::Depth depth;
+                depth.afloat = player_swimming_;
+                player_swimming_ = depth.update(open_w, wl - feet0, kFixedDt) || player_.swim_out.active;
                 pin.swim = player_swimming_;
                 pin.water_y = wl;
                 pin.wade = player_swimming_ ? 0.0f : glm::smoothstep(0.08f, 0.6f, sub);
+                pin.wade_pace = open_w && !player_swimming_ ? game::swim::wade_pace(wl - feet0) : 1.0f;
                 // Entering the water: a splash sized by how hard we hit it.
                 const float prev_feet = prev_player_position_.y - 0.9f;
                 (void)prev_feet;
@@ -609,12 +610,12 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 // Moving through the surface leaves rings behind.
                 const float hsp = std::sqrt(player_.velocity.x * player_.velocity.x +
                                             player_.velocity.z * player_.velocity.z);
-                if (sub > 0.03f && sub < 0.97f) {
+                if (sub > 0.03f && sub < 0.97f && !player_.swim_out.active) {
                     swim_ripple_acc_ += kFixedDt * (0.6f + hsp);
                     if (swim_ripple_acc_ > 1.6f) {
                         swim_ripple_acc_ = 0.0f;
                         add_water_ripple(player_.position.x, player_.position.z,
-                                         hsp > 0.5f ? 0.022f : 0.012f);
+                                         player_swimming_ ? 0.009f : hsp > 0.5f ? 0.022f : 0.012f);
                     }
                 }
             }
@@ -778,11 +779,12 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             game::Player ref_player = player_;
             { CPU_SCOPE("+player");
             game::update_player(player_, pin, tick_aabbs_, kFixedDt, tick_static_count_); }
+            if (ref_player.swim_out.active && !player_.swim_out.active) player_swimming_ = false;      // (up and out: he stands from this tick on)
             const float box_y = player_.position.y;
             // The current carries a swimmer downstream (the river's and the stream's: water_fx.cpp
             // water_river_flow, the CPU twin of what the water shader draws); a wader is pushed by
             // the part of the body that is in it.
-            if (rt_.water_enabled && !fly_mode_ && (player_swimming_ || pin.wade > 0.0f)) {
+            if (rt_.water_enabled && !fly_mode_ && !player_.swim_out.active && (player_swimming_ || pin.wade > 0.0f)) {
                 const glm::vec2 fl = water_flow_at(player_.position.x, player_.position.z, 1.2f);     // (the shallow-water solver's current round the body where it runs: water_solver.cpp)
                 const float k = player_swimming_ ? 0.9f : 0.35f * pin.wade;
                 // (through the colliders: the current must not carry a body into a boulder or a pier)
@@ -1045,7 +1047,9 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     }
                     const auto surface=footsteps::surface(paved,feet-h,h-rt_.water_level,ny,season_w_[3]);
                     const float vol=glm::clamp(.132f+.022f*speed,.15f,.39f)*(1-.55f*player_.crouch_factor);
-                    audio_->play_local(ClipID(int(ClipID::StepFirst)+surface*footsteps::variants+variant),vol,.045f,.085f);
+                    const float wet = 1.0f - pin.wade_pace;      // (through water: the ground under it is dull, the leg splashes)
+                    audio_->play_local(ClipID(int(ClipID::StepFirst)+surface*footsteps::variants+variant),vol*(1.0f-0.9f*std::min(wet*4.0f,1.0f)),.045f,.085f);
+                    if (wet > 0.02f) world_sound_->play_effect(ClipID::Splash,glm::vec3(x,feet+0.1f,z),glm::clamp(.05f+.30f*wet,.05f,.20f)*glm::clamp(speed*.5f,.3f,1.0f),1.05f+.08f*float(variant),0.0f,3200.0f);
                     if (static const bool lg=std::getenv("VIBE_LOG_STEPS")!=nullptr; lg)
                         log::infof("[steps] %s %d at %.1f m/s",footsteps::names[surface],variant+1,double(speed));
                 }

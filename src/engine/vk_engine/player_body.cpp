@@ -845,9 +845,18 @@ void VulkanEngine::update_player_body(float dt) {
         in.torch_right = dir_to_model(flash_right_);
     }
     if (leaping) in.held = anim::HeldItem::None;      // (his hands are the leap's: tps.cpp puts the weapon away for it, as for a climb)
+    if (in.swimming && !leaping && !story_sit) {      // (the water as drawn, and an edge he gets up on: anim/swim_pose.h)
+        body_drive::water(in, water_surface_live(eye.x, eye.z), eye, feet);
+        in.held = anim::HeldItem::None;
+        if (const game::swim::Out& o = player_.swim_out; o.active) {
+            in.swim.climb = o.u();
+            const glm::vec3 across(-o.dir.y, 0.0f, o.dir.x);
+            for (int s = 0; s < 2; ++s) in.swim.edge[s] = to_model(o.edge + glm::vec3(o.dir.x, 0.0f, o.dir.y) * 0.07f + across * (s ? 0.24f : -0.24f));
+        }
+    }
     in.shot_seq = body_shot_seq_;
     in.reload_seq = body_reload_seq_;
-    in.aiming = body_aim_ && !leaping;
+    in.aiming = body_aim_ && !leaping && !in.swimming;
     if (!in.first_person && in.traversal.move != game::Traverse::None &&
         in.traversal.move != game::Traverse::Step && anim_set_.traversal[int(in.traversal.move)] >= 0) {
         in.aiming = false;
@@ -1177,6 +1186,7 @@ void VulkanEngine::update_player_body(float dt) {
         t_own_view = in.first_person && !in.seated;
         t_player_body = true;
         pose_finish(*body_animator_, in, &body_palette_, nullptr, player_build_, &lw);
+        if (in.swimming) swim_stroke(*body_animator_, body_model_, player_.velocity, true);
         mbricks_player::after_pose(anim_set_, *body_animator_, body_model_, in.desired_velocity, frame_number_);      // (VIBE_LOG_MBRICKS_HIPS)
         if (walk_course::on()) {      // (VIBE_TEST_COURSE)
             const anim::Rig& rg = anim_set_.runtime->rig();
@@ -1184,7 +1194,7 @@ void VulkanEngine::update_player_body(float dt) {
             const anim::AnimDebug& ad = body_animator_->debug();
             const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
             walk_course::after(player_, walk_course::Drawn{ w(anim::Role::Hips), { w(anim::Role::LeftFoot), w(anim::Role::RightFoot) }, { w(anim::Role::LeftHand), w(anim::Role::RightHand) },
-                                                            ad.clip >= 0 ? anim_set_.runtime->clip(ad.clip).name.c_str() : "-", mb.state, mb.model });
+                                                            in.swimming ? ad.mode : ad.clip >= 0 ? anim_set_.runtime->clip(ad.clip).name.c_str() : "-", mb.state, mb.model, water_surface_live(player_.position.x, player_.position.z) });
         }
         if (static const bool kLogSceneWalk = std::getenv("VIBE_LOG_SCENE_WALK") != nullptr; kLogSceneWalk && story_sit && frame_number_ % 5u == 0u) {      // VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pose and the drawn joints), the clip, MotionBricks, the ground under the feet
             const anim::Rig& rg = anim_set_.runtime->rig();

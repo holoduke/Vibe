@@ -143,6 +143,7 @@ inline Aim step(Facing& S, const Drive& d, float dt, float start_yaw, bool known
     } else {
         S.turning = false;
         if (moving) target = std::atan2(v.x, -v.y);
+        if (d.swimming) half = 0.26f;      // (in the water a turn takes a stroke)
     }
     spring_angle(S.body_yaw, S.body_yaw_v, target, half, dt);
     spring(S.aim_w, S.aim_w_v, aim ? 1.0f : 0.0f, aim ? 0.05f : 0.12f, dt);
@@ -225,6 +226,12 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
     in.shot_seq = d.shot_seq;
     in.reloading = d.reloading;
     in.aiming = d.aiming;
+}
+
+// Where the water is for a swimmer (anim/swim_pose.h): `surface` its height in the world over him, as drawn.
+inline void water(anim::CharacterAnimationInput& in, float surface, glm::vec3 eye, glm::vec3 feet, float scale = game::Player::kBodyScale) {
+    in.swim.surface = (surface - feet.y) / scale;
+    in.swim.under = glm::smoothstep(0.10f, 0.50f, surface - eye.y);
 }
 
 // A STORY SCENE'S BODY (2026-12-13, agent "scenewalk"; story.cpp story_player_seat / story_player_stands): the scene puts the

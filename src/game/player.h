@@ -3,6 +3,7 @@
 #include "game/collision.h"
 #include "game/level.h"
 #include "game/physics.h"
+#include "game/swim.h"
 #include "game/vault.h"
 #include "game/traversal.h"
 
@@ -33,14 +34,12 @@ struct PlayerInput {
     // RtSettings::gravity each tick so the menu slider can drive fall rate
     // without rebuilding the constexpr MoveParams.
     float gravity = 25.0f;
-    // Water. `swim`: the body is deep enough in open water to float -
-    // movement follows the view direction (Space up, Ctrl down), with
-    // water drag and buoyancy instead of ground friction / gravity.
-    // `water_y` is the surface height. `wade` (0..1) slows walking
-    // through shallows.
+    // Water (game/swim.h). `swim`: the feet no longer reach; `water_y` the surface as drawn; `wade_pace`: what the water round the legs
+    // leaves of the walk (1 on dry land).
     bool  swim = false;
     float water_y = 0.0f;
-    float wade = 0.0f;
+    float wade_pace = 1.0f;
+    float wade = 0.0f;           // 0..1, how deep he stands in it (the current's push)
     // What the boxes do not say of the way ahead (game/vault.h): is he indoors, the ground, the people about. Null: only the boxes.
     const VaultWorld* around = nullptr;
     // Indoors (collision::kFurnitureStep): what stands knee-high there is furniture, not a step.
@@ -84,6 +83,10 @@ struct Player {
     static constexpr int kAirJumps = 1;        // 1 = double-jump total
     // A vault over a low box (game/vault.h): while active the body follows its path (checked clear before it begins, and on the way).
     VaultPlan vault;
+    // Up out of the water over an edge, and the water's height the tick before (game/swim.h).
+    swim::Out swim_out;
+    float swim_water_y = 0.0f;
+    bool  swim_wet = false;
 
     // 0.6 m wide, 1.8 m tall — narrower than the previous 0.8 m so the player
     // can fit between closer obstacles (settled boxes, lantern posts, etc.).

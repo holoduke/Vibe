@@ -25,6 +25,7 @@ set(VIBE_ANIM_SOURCES
     src/anim/airborne.cpp
     src/anim/character_animator.cpp
     src/anim/life_layers.cpp
+    src/anim/swim_layer.cpp
     src/anim/hold_layer.cpp
     src/anim/injury_layer.cpp
     src/anim/limb_guard.cpp
@@ -875,6 +876,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/player/flashlight.cpp
     src/engine/vk_engine/player/sleep.cpp
     src/engine/vk_engine/player/seat.cpp
+    src/engine/vk_engine/player/swimming.cpp
     src/engine/vk_engine/player/aim_assist.cpp
     src/engine/vk_engine/player_body.cpp
     src/engine/vk_engine/people/ragdoll.cpp

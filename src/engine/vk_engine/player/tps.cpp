@@ -495,7 +495,7 @@ void VulkanEngine::body_drive_local(body_drive::Drive& d) {
         if (last_pin_.ax != 0.0f || last_pin_.ay != 0.0f) w = view_fwd * last_pin_.ay + view_right * last_pin_.ax;
         if (glm::dot(w, w) > 1e-6f && state_ == State::Playing && !fly_mode_)
             d.wish = glm::normalize(w) * game::kPlayerMove.max_walk_speed * game::pace_mult(last_pin_.sprint && !last_pin_.crawl, last_pin_.crawl, last_pin_.aiming)
-                   * std::min(glm::length(w), 1.0f) * (1.0f - 0.55f * glm::clamp(last_pin_.wade, 0.0f, 1.0f));
+                   * std::min(glm::length(w), 1.0f) * last_pin_.wade_pace;
     }
     d.wish_on = last_pin_.fwd || last_pin_.back || last_pin_.left || last_pin_.right || glm::length(glm::vec2(last_pin_.ax, last_pin_.ay)) > 0.1f;
     const auto& travel = player_.traversal;
