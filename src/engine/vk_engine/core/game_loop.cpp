@@ -916,6 +916,14 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     player_.on_ground = walkable;
                 }
             }
+            // Off a floor's edge onto the ground beside it, or up onto it (a terrace, a kerb's back, a step of a house): more in one tick than any
+            // slope gives, so a step - eased as the boxes' steps are. (Only beside rocks was it eased before 2026-12-26: elsewhere the
+            // whole picture dropped 0.4 m in a frame. The rocks' own rule below works the same tick out again from the start.)
+            if (!fly_mode_ && started_walking && player_.on_ground && !player_.vault.active && std::abs(player_.position.y - box_y) > 0.08f) {
+                const auto ease = game::step_ease::resolved_step(start_ease, player_.position.y - start_y, kFixedDt);
+                player_.step_smooth_offset = ease.off;
+                player_.step_smooth_vel = ease.vel;
+            }
             // Rock formations: their own surface (game/tri_collision.h), not boxes. The body is a
             // capsule pushed out of the rock's triangles: a face one can stand on is ground (lifted
             // straight onto it), a steep face is a wall that is slid down, an overhang a ceiling.
