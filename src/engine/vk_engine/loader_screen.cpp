@@ -4,6 +4,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/ui/hud_style.h"
 // Pulled in here (not in vk_engine.h) so the unique_ptr<voxel::VoxelWorld>
 // member's destructor can be generated in this TU where the type is
 // complete. Forward-declared in the header to keep its include surface tight.
@@ -66,11 +67,10 @@ namespace vibe {
 // ---------------------------------------------------------------------
 // THE LOADING SCREEN (2026-12-03; docs/ARCHITECTURE.md "The loading screen").
 //
-//   WHAT IS SHOWN   two pictures made by tools/splash/make_splash.py from the game's own test
-//                   shots: assets/loader/splash_panels.jpg (four inked panels, cut to the screen's
-//                   shape from the middle) and splash_logo.png (the wordmark, placed by the
-//                   screen so it is whole on a screen of any shape). Over them the stage in
-//                   words, a percentage, the bar, a tip that changes every few seconds and - on a
+//   WHAT IS SHOWN   (2026-12-26) real pictures of the game over the whole screen, one at a time, slowly moving and
+//                   dissolving into the next (assets/loader/pictures/*.jpg, a new order every start;
+//                   until then four drawn comic panels); at the lower left the wordmark (splash_logo.png), the stage in
+//                   words, a percentage, a thin bar, a tip that changes every few seconds and - on a
 //                   first start - the note that shaders are prepared once.
 //   WHO DRAWS IT    While the game loads: a thread of its own (loader_early.cpp), with GDI, 60
 //                   times a second whatever the main thread is busy with. It asks shown_now()
@@ -214,12 +214,15 @@ void draw_loading(ImDrawList* dl, ImVec2 disp, ImFont* font, float alpha, float 
         dl->AddImage(g_ld.id[0], ImVec2(0, 0), disp, ImVec2(c.u0, c.v0), ImVec2(c.u1, c.v1), col(255, 255, 255));
     }
     // Darker toward the foot, so the words read on any picture.
-    dl->AddRectFilledMultiColor(ImVec2(0, H * 0.58f), ImVec2(W, H), col(6, 7, 10, 0.0f), col(6, 7, 10, 0.0f),
-                                col(6, 7, 10, 0.86f), col(6, 7, 10, 0.86f));
+    for (int k = 0; k < 8; ++k) {      // (eased, as the painting thread's rows)
+        const float a0 = 0.84f * load_progress::smoothstep01(float(k) / 8.0f), a1 = 0.84f * load_progress::smoothstep01(float(k + 1) / 8.0f);
+        dl->AddRectFilledMultiColor(ImVec2(0, H * (0.5f + 0.0625f * float(k))), ImVec2(W, H * (0.5625f + 0.0625f * float(k))), col(6, 7, 10, a0), col(6, 7, 10, a0),
+                                    col(6, 7, 10, a1), col(6, 7, 10, a1));
+    }
 
     const float margin = std::max(40.0f, W / 18.0f);
     const float bar_w = W - 2.0f * margin;
-    const float bar_h = std::max(5.0f, H / 150.0f);
+    const float bar_h = std::max(3.0f, H / 270.0f);
     const float bar_y = H - std::max(64.0f, H / 9.0f);
     const float fs = std::clamp(H / 36.0f, 15.0f, 44.0f);         // the stage line
     const float fs_small = fs * 0.80f;
@@ -232,13 +235,13 @@ void draw_loading(ImDrawList* dl, ImVec2 disp, ImFont* font, float alpha, float 
     };
     const float line_y = bar_y - fs - std::max(10.0f, fs * 0.45f);
 
-    // The title (wordmark + chapter line): centred, above the stage line; it moves a little against the panels.
+    // The title (wordmark + chapter line): small, at the lower left above the stage line.
     if (g_ld.id[1] && g_ld.tex[1].height > 0) {
         const float asp = float(g_ld.tex[1].width) / float(g_ld.tex[1].height);
-        float lw = std::max(64.0f, std::min(W * 0.56f, H * 0.44f * asp));
+        float lw = std::max(64.0f, std::min(W * 0.27f, H * 0.22f * asp));
         const float lh = lw / asp;
         const float room = first_start ? fs_small * 1.9f : fs * 0.5f;
-        const float x0 = (W - lw) * 0.5f - pan_x * W * 0.0022f;
+        const float x0 = margin - lw / 24.0f - pan_x * W * 0.0022f;
         const float y0 = line_y - room - lh - pan_y * H * 0.0022f;
         dl->AddImage(g_ld.id[1], ImVec2(x0, y0), ImVec2(x0 + lw, y0 + lh), ImVec2(0, 0), ImVec2(1, 1), col(255, 255, 255));
     }
@@ -428,12 +431,12 @@ void VulkanEngine::loader_upload_art_() {
         }
     }
     pq_lut_for(std::max(80.0f, rt_.hdr_paper_nits));
-    static const char* const kNames[2] = { "loader/splash_panels", "loader/splash_logo" };
+    static const char* const kNames[2] = { "loader/pictures", "loader/splash_logo" };
     for (int i = 0; i < 2; ++i) {
         int w = 0, h = 0;
         const unsigned char* px = loader::art_pixels(i, w, h);
         if (!px || w <= 0 || h <= 0) {
-            log::warnf("[loader] assets/loader/%s missing: the loading screen goes without it", i == 0 ? "splash_panels.jpg" : "splash_logo.png");
+            log::warnf("[loader] assets/loader/%s missing: the loading screen goes without it", i == 0 ? "pictures" : "splash_logo.png");
             continue;
         }
         std::vector<unsigned char> pq;
@@ -606,9 +609,9 @@ void VulkanEngine::loader_finish_() {
     loader::paint_stats(ps);
     const int paint_frames = ps.frames;
     if (paint_frames > 0) { g_ld.frames = paint_frames; g_ld.longest_gap = ps.longest_gap_s; g_ld.first_frame_s = ps.first_paint_s; }
-    if (ps.clips > 0)
-        log::infof("[loader] %d clips: playing from %.2f s, %d of them shown during this start, %d with a picture that failed; the panels set %d times (%.0f a second)", ps.clips, ps.clips_first_s, ps.clips_shown, ps.clips_failed, ps.clip_updates,
-                   ps.clips_first_s >= 0.0 ? double(ps.clip_updates) / std::max(loader::anim_seconds() - ps.clips_first_s, 0.1) : 0.0);
+    if (ps.pictures > 0)
+        log::infof("[loader] %d pictures: moving from %.2f s, %d of them shown during this start, %d not read; the picture set %d times (%.0f a second)", ps.pictures, ps.moves_from_s, ps.shown, ps.failed, ps.moves,
+                   ps.moves_from_s >= 0.0 ? double(ps.moves) / std::max(loader::anim_seconds() - ps.moves_from_s, 0.1) : 0.0);
     const double total = std::chrono::duration<double>(Clock::now() - g_ld.t_init).count();
     const int shaders = vkpipe::shaders_loaded();
     log::infof("[loader] start-up %.2f s: first picture after %.2f s, %d frames (%s), longest time without one %.0f ms; %d shaders%s",
@@ -651,7 +654,7 @@ void VulkanEngine::loader_fade_draw_() {
             int w = 0, h = 0;
             const uint32_t* px = loader::last_frame(w, h);
             // VIBE_LOADER_SHOT=<file.ppm>: the painter's last picture, as the window showed it, to a file (pictures of the
-            // loading screen with its clips - with VIBE_LOADER_LINGER, VIBE_LOADER_SEED; tools/splash/README.txt)
+            // loading screen - with VIBE_LOADER_LINGER, VIBE_LOADER_SEED; tools/splash/README.txt)
             if (const char* shot = std::getenv("VIBE_LOADER_SHOT"); shot && px && w > 0 && h > 0) {      // VIBE_LOADER_SHOT=<file.ppm>: the loading screen's last picture to a file
                 if (std::FILE* f = std::fopen(shot, "wb")) {
                     std::fprintf(f, "P6\n%d %d\n255\n", w, h);
@@ -736,30 +739,35 @@ void VulkanEngine::loader_fade_draw_() {
 namespace {
 std::string compile_time_words(double s) {
     char b[64];
-    if (s < 4.0) return "almost done";
-    if (s < 60.0) { std::snprintf(b, sizeof(b), "about %d s left", int(std::ceil(s / 5.0) * 5.0)); return b; }
-    const int t = int(std::ceil(s / 10.0) * 10.0);
-    if (t % 60 == 0) std::snprintf(b, sizeof(b), "about %d min left", t / 60);
-    else std::snprintf(b, sizeof(b), "about %d min %02d s left", t / 60, t % 60);
+    if (s < 8.0) return "Almost done";
+    if (s < 55.0) { std::snprintf(b, sizeof(b), "About %d seconds left", int(std::ceil(s / 10.0) * 10.0)); return b; }
+    const int m = std::max(1, int(s / 60.0 + 0.5));
+    std::snprintf(b, sizeof(b), m == 1 ? "About a minute left" : "About %d minutes left", m);
     return b;
 }
 }  // namespace
 
-void draw_compile_notice() {
+// THE LOOK (2026-12-25, the owner: "much nicer. its ugly right now"): a small card of the HUD's own (ui/hud_style.h) at the top -
+// a ring that fills with the share done in it, one title, the time left. It slides in, says for a while that the game can be
+// played meanwhile, then draws in to the short form; done: the ring closes in green with a tick, and it slides away. No
+// names of passes and no counts: those are in the log.
+void draw_compile_notice(ImFont* font) {
     static const bool fake = std::getenv("VIBE_TEST_COMPILE_NOTICE") != nullptr;
+    const double now = ImGui::GetTime();
     vkpipe::CompileStatus st = vkpipe::compile_status();
     if (fake) {
-        st.total = 5; st.done = 1; st.running = 1; st.active = true;
-        st.current = "the landscape"; st.current_elapsed = 41.0; st.current_estimate = 124.0;
-        st.remaining = 97.0; st.fraction = 0.38; st.batch_elapsed = 55.0;
+        // (its whole life in 24 s, over and over)
+        const double u = std::fmod(now, 24.0);
+        st.total = 5; st.running = 1; st.active = u < 20.0; st.batch_elapsed = u + 1.1;
+        st.fraction = std::min(1.0, 0.30 + u / 28.0); st.remaining = (20.0 - u) * 7.0;
     }
     static bool shown = false;
-    static double done_at = -1.0;
-    const double now = ImGui::GetTime();
+    static double shown_at = 0.0, done_at = -1.0;
+    static float share = 0.0f, width = 0.0f;       // eased: the ring's fill, the card's width
     if (st.active) {
         done_at = -1.0;
         if (!shown && (st.batch_elapsed > 1.0 || st.current_elapsed > 1.0)) {
-            shown = true;
+            shown = true; shown_at = now; share = width = 0.0f;
             log::infof("[pipeline] notice: preparing shaders, %d of %d, %s", st.done + 1, st.total, compile_time_words(st.remaining).c_str());
         }
     } else if (shown && done_at < 0.0) {
@@ -767,54 +775,71 @@ void draw_compile_notice() {
         log::info("[pipeline] notice: shaders ready");
     }
     if (!shown) return;
-    float alpha = 1.0f;
+    constexpr double kReady = 2.6, kLeave = 0.45, kHint = 9.0;      // seconds: "ready" stays, the way out, the hint's stay
+    const float in = load_progress::ease_out_cubic(float(std::min(1.0, (now - shown_at) / 0.5)));
+    float out = 0.0f;
     if (!st.active) {
         const double t = now - done_at;
-        if (t > 2.5) { shown = false; done_at = -1.0; return; }
-        alpha = t < 1.5 ? 1.0f : float(1.0 - (t - 1.5));       // "ready" for 1.5 s, then a 1 s fade
+        if (t > kReady + kLeave) { shown = false; done_at = -1.0; return; }
+        out = load_progress::smoothstep01(float((t - kReady) / kLeave));
     }
+    const float a = in * (1.0f - out);
+    const float dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
+    const float want = st.active ? float(std::clamp(st.fraction, 0.0, 0.99)) : 1.0f;
+    share += (want - share) * (1.0f - std::exp(-dt * (st.active ? 2.5f : 9.0f)));
+
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
-    const float fs = ImGui::GetFontSize();
-    auto col = [alpha](int r, int g, int b, float a) { return IM_COL32(r, g, b, int(255.0f * a * alpha)); };
-    const char* title = st.active ? "Preparing shaders for your graphics card" : "Shaders ready";
-    const char* sub = "This happens once after an update or a driver change. You can play meanwhile;\nthe landscape looks simpler until it is done.";
-    char info[256];
+    const float s = hud::scale(disp.y);
+    ImFont* f = font ? font : ImGui::GetFont();
+    const bool hint = st.active && now - shown_at < kHint;
+    const std::string left = compile_time_words(st.remaining);
+    const char* title = st.active ? "Preparing the graphics" : "Graphics ready";
+    const char* line = !st.active ? "Everything is in full detail now" : hint ? "You can play on, the view gets sharper" : left.c_str();
+    const float px_t = 23.0f * s, px_l = 18.0f * s, r = 21.0f * s, pad = 14.0f * s, gap = 15.0f * s;
+    const ImVec2 ts = hud::size(f, px_t, title), ls = hud::size(f, px_l, line);
+    const float w_want = pad + 2.0f * r + gap + std::max(ts.x, ls.x) + pad * 1.5f, h = 2.0f * (r + pad);
+    width = width <= 0.0f ? w_want : width + (w_want - width) * (1.0f - std::exp(-dt * 10.0f));
+    const ImVec2 p0(std::floor(0.5f * (disp.x - width)), std::floor(26.0f * s - (1.0f - a) * 24.0f * s)), p1(p0.x + width, p0.y + h);
+
+    // The card: a soft shadow, the ground, a hairline.
+    for (int k = 6; k >= 1; --k) {
+        const float g = 2.0f * s * float(k);
+        dl->AddRectFilled(ImVec2(p0.x - g, p0.y - g + 3.0f * s), ImVec2(p1.x + g, p1.y + g + 3.0f * s), hud::fade(IM_COL32(0, 0, 0, 9), a), 0.5f * h + g);
+    }
+    dl->AddRectFilled(p0, p1, hud::fade(IM_COL32(12, 14, 18, 205), a), 0.5f * h);
+    dl->AddRect(p0, p1, hud::fade(hud::kLine, a), 0.5f * h, 0, std::max(1.0f, s));
+
+    // The ring, from the top clockwise; a light runs round it while there is work.
+    const ImVec2 c(p0.x + pad + r, p0.y + 0.5f * h);
+    const float th = 3.5f * s, top = -0.5f * 3.14159265f, turn = 2.0f * 3.14159265f;
+    const ImU32 ink = st.active ? hud::kText : hud::kGood;
+    dl->AddCircle(c, r, hud::fade(hud::kLine, a), 64, th);
+    if (share > 0.004f) {
+        dl->PathArcTo(c, r, top, top + turn * std::min(share, 1.0f), 64);
+        dl->PathStroke(hud::fade(ink, a), 0, th);
+    }
     if (st.active) {
-        const int n = std::min(st.total, st.done + std::max(st.running, 1));
-        std::snprintf(info, sizeof(info), "%d of %d:  %s  -  %s", n, st.total,
-                      st.current.empty() ? "waiting for its turn" : st.current.c_str(), compile_time_words(st.remaining).c_str());
+        const float at = top + turn * float(std::fmod(now * 0.55, 1.0));
+        for (int k = 0; k < 6; ++k) {
+            dl->PathArcTo(c, r, at - 0.16f * float(k + 1), at - 0.16f * float(k), 6);
+            dl->PathStroke(hud::fade(IM_COL32(255, 255, 255, 120), a * (1.0f - float(k) / 6.0f)), 0, th);
+        }
+        char pct[8];
+        std::snprintf(pct, sizeof(pct), "%d", int(share * 100.0f + 0.5f));
+        const ImVec2 ps = hud::size(f, 18.0f * s, pct);
+        dl->AddText(f, 18.0f * s, ImVec2(c.x - 0.5f * ps.x, c.y - 0.5f * ps.y), hud::fade(hud::kText, a), pct);
     } else {
-        std::snprintf(info, sizeof(info), "All %d done in %d s - full detail from now on", st.total, int(st.batch_elapsed + 0.5));
+        const ImVec2 tick[3] = { ImVec2(c.x - 0.38f * r, c.y + 0.02f * r), ImVec2(c.x - 0.10f * r, c.y + 0.30f * r), ImVec2(c.x + 0.42f * r, c.y - 0.28f * r) };
+        dl->AddPolyline(tick, 3, hud::fade(hud::kGood, a), 0, th);
     }
-    const ImVec2 ts_title = ImGui::CalcTextSize(title), ts_sub = ImGui::CalcTextSize(sub), ts_info = ImGui::CalcTextSize(info);
-    const float pad = fs * 0.9f;
-    const float w = std::max({ ts_title.x, ts_sub.x, ts_info.x, fs * 26.0f }) + pad * 2.0f;
-    const float bar_h = std::max(4.0f, fs * 0.35f);
-    const float h = pad + ts_title.y + fs * 0.35f + ts_sub.y + fs * 0.6f + bar_h + fs * 0.5f + ts_info.y + pad;
-    const ImVec2 p0((disp.x - w) * 0.5f, disp.y * 0.05f);
-    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col(12, 14, 18, 0.78f), fs * 0.5f);
-    dl->AddRect(p0, ImVec2(p0.x + w, p0.y + h), col(255, 255, 255, 0.10f), fs * 0.5f);
-    float y = p0.y + pad;
-    dl->AddText(ImVec2(p0.x + pad, y), col(255, 255, 255, 0.95f), title);
-    y += ts_title.y + fs * 0.35f;
-    dl->AddText(ImVec2(p0.x + pad, y), col(200, 205, 215, 0.80f), sub);
-    y += ts_sub.y + fs * 0.6f;
-    // The bar: by estimated time (done builds + the running one's share).
-    const float bx0 = p0.x + pad, bx1 = p0.x + w - pad;
-    const float f = float(std::clamp(st.fraction, 0.0, 1.0));
-    dl->AddRectFilled(ImVec2(bx0, y), ImVec2(bx1, y + bar_h), col(255, 255, 255, 0.12f), bar_h * 0.5f);
-    if (f > 0.0f) dl->AddRectFilled(ImVec2(bx0, y), ImVec2(bx0 + (bx1 - bx0) * f, y + bar_h),
-                                    st.active ? col(120, 190, 255, 0.90f) : col(130, 220, 150, 0.90f), bar_h * 0.5f);
-    if (st.active) {
-        // (a soft light running along the filled part: it is working, even while a fraction barely moves)
-        const float ph = float(std::fmod(now * 0.6, 1.0));
-        const float cx = bx0 + (bx1 - bx0) * f * ph;
-        dl->AddRectFilled(ImVec2(std::max(bx0, cx - fs), y), ImVec2(std::min(bx0 + (bx1 - bx0) * f, cx + fs), y + bar_h),
-                          col(255, 255, 255, 0.25f), bar_h * 0.5f);
-    }
-    y += bar_h + fs * 0.5f;
-    dl->AddText(ImVec2(p0.x + pad, y), col(225, 230, 240, 0.90f), info);
+
+    // The words (clipped to the card while its width eases).
+    const float x = c.x + r + gap, y = p0.y + 0.5f * (h - ts.y - 2.0f * s - ls.y);
+    dl->PushClipRect(p0, ImVec2(p1.x - 0.5f * pad, p1.y), true);
+    dl->AddText(f, px_t, ImVec2(x, y), hud::fade(hud::kText, a), title);
+    dl->AddText(f, px_l, ImVec2(x, y + ts.y + 2.0f * s), hud::fade(hud::kSoft, a), line);
+    dl->PopClipRect();
 }
 
 } // namespace vibe

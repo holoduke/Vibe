@@ -571,7 +571,9 @@ void VulkanEngine::init(const RunOptions& opts) {
     mem_mark("veg + ui (init done)");
     // (The terrain shaders go on compiling in the background; the game starts on the lite build:
     // finish_terrain_raymarch_pipeline(0) in the frame takes them over when they are ready.)
-    if (terrain_march_wanted()) request_terrain_march(true);
+    // (The low-resolution march is asked for in init_terrain_raymarch_pipeline where the settings need it. Not again here with
+    //  terrain_march_wanted(): turf_on() is false until the turf has been drawn once, so the start waited 2.4 - 6.3 s for a
+    //  pass nothing used (2026-12-25). Should a frame want it after all: finish_terrain_raymarch_pipeline, in the background.)
     // Publish the graphics handles required for the first frame.
     tm("remaining resources");
     { loader::note("Preparing shaders"); vkpipe::startup_builds_finish(); }
@@ -1069,7 +1071,7 @@ void VulkanEngine::run() {
             nav_debug_draw();                  // (VIBE_NAV_DEBUG: the navmesh, paths, cover, obstacles - people/nav_glue.cpp)
             // First start after a shader or driver change: what is compiling, how far, how long
             // (loader_screen.cpp; from the background build queue, vk_pipelines.cpp).
-            draw_compile_notice();
+            draw_compile_notice(font_hud_);
             hot::draw_notice();          // (engine/shader_hot.h: VIBE_HOT=1 - what was reloaded, or the compile error)
             loader_fade_draw_();               // (the loading screen fading away over the first frames: loader_screen.cpp)
             { CPU_SCOPE("+ui-map"); build_map_ui(); }                    // the full map on M (ui/ui_map.cpp; over the HUD, under the menu and its fade)

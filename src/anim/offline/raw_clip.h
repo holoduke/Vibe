@@ -77,6 +77,10 @@ int settle_stances(const SkeletonDef& s, RawClip& c, bool loop);
 // hung behind his own hips). What leans back more than 2 degrees is turned forward at the base of the spine, the further back the further
 // forward; the head keeps half. A clip that goes one way. Returns the most it leant back, degrees.
 float upright_trunk(const SkeletonDef& s, RawClip& c);
+// THE SHOULDERS AT THEIR HEIGHT (2026-12-25, the owner on John off the bus: "his shoulders are too low hanging"): in the takes with the bag
+// both collar bones sank 14 - 30 degrees under the chest's across (standing without it: 8 - 10), a neck without shoulders. Each is brought to
+// the body's own rest height with a quarter of the take's movement left; forward and back stay, and so does the arm. Returns the most one hung, degrees.
+float level_shoulders(const SkeletonDef& s, RawClip& c);
 // THE FREE ARM HANGS AND SWINGS (2026-12-25): the generator walked every take of the man with the bag with his other hand on his hip. That arm
 // (right: 1) made anew - from its shoulder down, forward with the other side's leg, the elbow a little more bent in front, the palm to the thigh.
 void swing_free_arm(const SkeletonDef& s, RawClip& c, int side, bool loop);

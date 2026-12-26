@@ -67,6 +67,8 @@
 //                                      | seat <place> [yaw <deg>] - from t he sits there | stand <place> [yaw <deg>] - from t he
 //                                      STANDS there, his feet at the place | walk <m> <s> [moving] - he walks that far ahead in s seconds
 //                                      (`moving`: already at his pace at t - a cut on the move; only the stop eased)
+//                                      a passenger: lie <place> [yaw <deg>] - from t on the ground there, on the back and still, the feet
+//                                      toward the yaw | scared - from t frightened (npc::Mood::Flee's faces) (both 2026-12-26)
 //                                      a bus: speed <m/s> [<s>] - its speed changes to that over s seconds (0 stops it: rail_run)
 //                                      | doors <0|1> - its doors shut / open
 //                                      | dust <k> - the dust in its wake x k from t on (0: none - on a clean road)
@@ -379,7 +381,7 @@ inline Seq parse(const std::string& text) {
             if (S.actors.empty()) { err("act before any actor"); continue; }
             Act X; X.t = a; X.what = w[2];
             size_t i = 3;
-            if (X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out" || X.what == "put_down" || X.what == "take") {
+            if (X.what == "at" || X.what == "seat" || X.what == "lie" || X.what == "stand" || X.what == "step_out" || X.what == "put_down" || X.what == "take") {
                 if (X.what == "take") { if (i >= w.size()) { err("act take: <clip> <place> [yaw <deg>] <s>"); continue; } X.word = w[i++]; }
                 if (!place(w, i, X.at)) { err("act " + X.what + ": needs a place"); continue; }
                 X.has_at = true;
@@ -555,6 +557,7 @@ struct Stance {
     // the walks before the first turn are `walked`, along the place's own yaw.
     struct Leg { float yaw_deg = 0.0f, walked = 0.0f; };
     std::vector<Leg> legs;
+    bool lying = false;                                   // (`lie`: on the back on the ground at the place, the feet toward the yaw, and still)
     const Act* turn = nullptr; float turn_u = 0.0f;       // (turning now, 0 .. 1)
     bool turn_from_own = true; float turn_from_deg = 0.0f; // (... from the place's own yaw, or a turned one)
 };
@@ -568,10 +571,10 @@ inline Stance stance_at(const Actor& A, float t) {
     Stance z;
     std::vector<const Act*> acts;
     for (const Act& X : A.acts)
-        if ((X.what == "seat" || X.what == "stand" || X.what == "walk" || X.what == "stand_up" || X.what == "step_out" || X.what == "turn" || X.what == "take") && X.t <= t) acts.push_back(&X);
+        if ((X.what == "seat" || X.what == "lie" || X.what == "stand" || X.what == "walk" || X.what == "stand_up" || X.what == "step_out" || X.what == "turn" || X.what == "take") && X.t <= t) acts.push_back(&X);
     std::stable_sort(acts.begin(), acts.end(), [](const Act* x, const Act* y) { return x->t < y->t; });
     for (const Act* X : acts) {
-        if (X->what == "seat") { z = Stance{}; z.mode = 1; z.at = X; }
+        if (X->what == "seat" || X->what == "lie") { z = Stance{}; z.mode = 1; z.at = X; z.lying = X->what == "lie"; }
         else if (X->what == "stand" || X->what == "take") { z = Stance{}; z.mode = 2; z.at = X; }
         else if (X->what == "stand_up") {
             if (z.mode == 2) continue;                    // (already on his feet)
@@ -688,7 +691,7 @@ inline Press press_at(const Actor& A, float t) {
 inline float next_place_in(const Actor& A, float t) {
     float best = -1.0f;
     for (const Act& X : A.acts)
-        if ((X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out" || X.what == "take") && X.t > t + 1e-4f && (best < 0.0f || X.t - t < best)) best = X.t - t;
+        if ((X.what == "at" || X.what == "seat" || X.what == "lie" || X.what == "stand" || X.what == "step_out" || X.what == "take") && X.t > t + 1e-4f && (best < 0.0f || X.t - t < best)) best = X.t - t;
     return best;
 }
 inline bool presses(const Actor& A) { for (const Act& X : A.acts) if (X.what == "press") return true; return false; }

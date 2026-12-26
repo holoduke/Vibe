@@ -976,9 +976,15 @@
                         // little apart (not the solver's part: its slope is in the normal below, ws_at).
                         if (SW_ON(4096)) {
                             float re = max(0.12, max(t_water, 0.05) * 2.0 * scene.viewport.w);
-                            float r0 = wr_relief(wpos.xz, wt_st, false);
-                            vec2  px = wpos.xz + vec2(re, 0.0), pz = wpos.xz + vec2(0.0, re);
-                            vec2  rg = vec2(wr_relief(px, wc_stream_at(px), false) - r0, wr_relief(pz, wc_stream_at(pz), false) - r0) / re;
+                            float r0 = 0.0;
+                            vec2  rg = vec2(0.0);
+                            RM_ONE_COPY for (int i = 0; i < 3; ++i) {      // (one copy of the stream and its relief in the code)
+                                vec2 p = wpos.xz + (i == 1 ? vec2(re, 0.0) : i == 2 ? vec2(0.0, re) : vec2(0.0));
+                                WcAt A = wt_st;
+                                if (i > 0) A = wc_stream_at(p);
+                                float r = wr_relief(p, A, false);
+                                if (i == 0) r0 = r; else rg[i - 1] = (r - r0) / re;
+                            }
                             rg *= 1.0 / max(1.0, length(rg) / 0.8);
                             wt_dbg_rel = vec3(r0 * 2.0 + 0.5, rg * 0.5 + 0.5);
                             wnor = normalize(vec3(wnor.x - rg.x, wnor.y, wnor.z - rg.y));
@@ -1575,8 +1581,14 @@
             if (t_r > 0.0) {
                 refl_terrain_t = t_r;
                 vec3 r_pos = r_ro + refl * t_r;
-                vec3 r_nor = water_only ? meshNormal(r_pos.xz)
-                                        : calcNormal(r_pos, t_r);
+                // (the slope of what the march met: the heights it marched over)
+                vec3 r_nor;
+                if (highLake) {
+                    float e = max(4.0, 0.01 * t_r);
+                    vec3 h3 = vec3(0.0);
+                    RM_ONE_COPY for (int i = 0; i < 3; ++i) h3[i] = brunaField(r_pos.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0))).x;
+                    r_nor = normalize(vec3(h3.x - h3.y, e, h3.x - h3.z));
+                } else r_nor = meshNormal(r_pos.xz);
                 // Lambert + sky ambient. No shadow march in the
                 // reflection — too expensive for a free-running
                 // surface effect, and the missing self-shadow is
@@ -1756,10 +1768,11 @@
                     //  object with no colour of its own, and every hillside was mirrored as a slab of pale stone. What is
                     //  grey and lies on the ground is land: turf where it is flat, dark rock where it is steep.)
                     if (wt_in_stream && wt_st.big && max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b)) < 0.10) {
-                        vec3  lg3 = rm_bed3_corner(hit_pos.xz, 3.0, 200.0, true);
-                        float lg = lg3.x;
+                        float lg = wt_stored_h(hit_pos.xz);
+                        vec3  ln3 = wt_stored_n(hit_pos.xz);
+                        if (lg < -1e8 || ln3.y == 0.0) { lg = hit_pos.y; ln3 = vec3(0.0, 1.0, 0.0); }      // (over 500 m off: taken for land)
                         if (abs(hit_pos.y - lg) < 2.5) {
-                            float lsl = length(lg3.yz - lg) / 3.0;
+                            float lsl = length(ln3.xz) / ln3.y;
                             float ln = noise2(hit_pos.xz * 0.23);
                             albedo = mix(mix(vec3(0.042, 0.058, 0.022), vec3(0.085, 0.082, 0.040), ln), vec3(0.10, 0.095, 0.085) * (0.6 + 0.7 * ln), smoothstep(0.7, 1.2, lsl));
                         } else albedo *= materials[r_mi].tex.x >= 0.0 ? 0.24 : 0.55;      // (a crag, a boulder: its colour is in its picture, white here - real rock gives back an eighth)
@@ -2104,7 +2117,12 @@
 #else
                 const bool behind_patch = false;
 #endif
-                if (ob_near && Po.y > (water_only ? meshHeight(Po.xz) : terrainM_lod(Po.xz, to)) + 0.3 && !behind_patch) {
+                float bed_o = wt_bed_y;      // (the bed under that point: the bed here + the stored heights' change to there)
+                if (ob_near) {
+                    float so0 = wt_stored_h(wpos.xz), so1 = wt_stored_h(Po.xz);
+                    if (min(so0, so1) > -1e8) bed_o += so1 - so0;
+                }
+                if (ob_near && Po.y > bed_o + 0.3 && !behind_patch) {
                     wt_ob_t = to - t_water;
                     wt_ob_d = max(wpos.y - Po.y, 0.0);
                 }
@@ -2161,6 +2179,7 @@
         wt_alb = mix(wt_alb, vec3(0.62, 0.70, 0.68), 0.75 * clamp(wt_aer, 0.0, 1.0));
         wt_sig *= 1.0 + 12.0 * clamp(wt_aer, 0.0, 1.0);
         wt_ext *= wt_sig;
+        if (wt_riv_k > 0.0) sw_far_shallows(wt_alb, wt_ext, wt_depth, wt_riv_k, t_water);      // (the pale margin from afar: shore_wet.glsl)
         vec3  wt_refr = refract(rd, wnor, 1.0 / 1.33);
         float wt_d = (dot(wt_refr, wt_refr) > 1e-6) ? depth_clean / max(-wt_refr.y, 0.15) : depth_clean;
         if (wt_ob_t > 0.0) wt_d = min(wt_d, wt_ob_t);      // (an object in the water: the light goes no further than it)
@@ -2200,14 +2219,13 @@
                 vec2  hz_uv0 = wpos.xz / 2048.0 + 0.5;
                 bool  bake_d = !water_only && all(greaterThan(hz_uv0, vec2(0.002))) && all(lessThan(hz_uv0, vec2(0.998)));
                 // (2026-12-05: off the home map the same rule on the ground baked round the camera, nf_height_lin -
-                //  the river's mouth by the coast road: refraction + bed 5.1 of the water pass's 8.9 ms close by.
-                //  VIBE_OLD_WATER_PASS=1: the formula there, as before.)
-                float hb0 = bake_d ? meshHeight(wpos.xz) : (WOPT && !water_only) ? nf_height_lin(wpos.xz) : -1e9;
+                //  the river's mouth by the coast road: refraction + bed 5.1 of the water pass's 8.9 ms close by.)
+                float hb0 = bake_d ? meshHeight(wpos.xz) : !water_only ? nf_height_lin(wpos.xz) : -1e9;
                 RM_ONE_COPY for (int i = 0; i < 2; ++i) {      // (twice: the second time to the bed where the ray got to - one copy of the height in the code)
                     pb = wpos + rr * tb;
                     float hn = (!bake_d && hb0 > -1e8) ? nf_height_lin(pb.xz) : -1e9;
                     hb = water_only ? meshHeight(pb.xz) : bake_d ? wt_bed_y + (meshHeight(pb.xz) - hb0)
-                       : hn > -1e8 ? wt_bed_y + (hn - hb0) : terrainM_lod(pb.xz, t_water);
+                       : hn > -1e8 ? wt_bed_y + (hn - hb0) : wt_bed_y;      // (not stored: 500 m off and more, a flat bed)
                     if (i == 0) tb = max(wpos.y - hb, 0.0) / -rr.y;
                 }
                 if (hb < water_y - 0.01) {
@@ -2362,7 +2380,7 @@
 #endif
                 vec3 u_nor = vec3(0.0, 1.0, 0.0);
                 bool u_nor_set = false;
-                vec3 u_bake_n = vec3(0.0);      // (the baked normal while 30 % of the formula's is still to come)
+                vec3 u_bake_n = vec3(0.0);      // (the baked normal while 30 % of the stored heights' is still to come)
                 vec3 u_mat;
                 bool u_baked = false;
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
@@ -2380,25 +2398,15 @@
                     u_baked = rm_bake_fetch_a(u_pos, t_water + wt_d, 0.45, bn, u_mat, bp0, bp1, bp2);
                     g_gnd_ssdm_h = gsv;
                     // (2026-12-05: where the baked texture gives the bed, 70 % of its normal is the bake's; the other 30 %
-                    //  now comes from the baked height too (one fetch) instead of the formula's normal - several
-                    //  evaluations of the whole ground a pixel; VIBE_OLD_WATER_PASS=1: the formula's)
+                    //  from the stored heights, below)
                     if (u_baked) {
-                        bool on_hm = all(lessThan(abs(u_pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)));
-                        vec3 fn30 = vec3(0.0);
-                        if (WOPT && on_hm) fn30 = meshNormal(u_pos.xz);
-                        else if (WOPT) {      // (off the home map: the ground baked round the camera, central differences 1.5 m)
-                            float hx0 = nf_height_lin(u_pos.xz - vec2(1.5, 0.0)), hx1 = nf_height_lin(u_pos.xz + vec2(1.5, 0.0));
-                            float hz0 = nf_height_lin(u_pos.xz - vec2(0.0, 1.5)), hz1 = nf_height_lin(u_pos.xz + vec2(0.0, 1.5));
-                            if (min(min(hx0, hx1), min(hz0, hz1)) > -1e8) fn30 = normalize(vec3(hx0 - hx1, 3.0, hz0 - hz1));
-                        }
-                        // (none of the two: the formula's, asked for below - the one place in the code that does)
                         u_bake_n = bn;
-                        if (fn30.y != 0.0) { u_nor = normalize(mix(fn30, bn, 0.7)); u_nor_set = true; }
                     }
                 }
 #endif
                 if (!u_nor_set) {
-                    u_nor = water_only ? meshNormal(u_pos.xz) : calcNormal(u_pos, t_water);
+                    u_nor = water_only ? meshNormal(u_pos.xz) : wt_stored_n(u_pos.xz);
+                    if (u_nor.y == 0.0) u_nor = u_bake_n.y > 0.0 ? u_bake_n : vec3(0.0, 1.0, 0.0);
                     if (u_bake_n.y > 0.0) u_nor = normalize(mix(u_nor, u_bake_n, 0.7));
                 }
 #ifndef VIBE_WATER

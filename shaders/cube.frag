@@ -4,6 +4,10 @@
 #extension GL_ARB_conservative_depth : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+// (VIBE_VEG_ONLY: every pixel of this build is a plant or its rock, bark or card, drawn by veg.vert)
+#if defined(VIBE_VEG_MESH) && !defined(VIBE_VEG_ONLY)
+#define VIBE_VEG_ONLY 1
+#endif
 #include "depth_conv.glsl"
 #include "wheel_blur.glsl"
 
@@ -49,6 +53,11 @@ layout(location = 4) in vec2 vUv;
 // Material 5 in veg.vert uses this tuple even with the LOD debug tint.
 // Make the material known here so other mesh finishes can be eliminated.
 const vec4 vTexParams = vec4(-1.0, -1.0, 1.0, 0.0);
+#elif defined(VIBE_VEG_ONLY)
+// veg.vert writes one of three tuples: none, bark (16) or rock (7). Saying so here lets every other mesh finish
+// (roads, people, cabins, ships, paint) drop out of this build: compile time (2026-12-25).
+layout(location = 5) flat in vec4 vTexParamsIn;
+#define vTexParams (vTexParamsIn.x > 12.0 ? vec4(16.0, 16.0, 0.55, 0.0) : vTexParamsIn.x > 3.0 ? vec4(7.0, 7.0, 0.22, 0.0) : vec4(-1.0, -1.0, 1.0, 0.0))
 #else
 layout(location = 5) flat in vec4 vTexParams;  // x: albedo idx, y: normal idx,
                                                // z: uv scale,
@@ -786,7 +795,7 @@ void main() {
 
 #ifdef VIBE_TERRAIN_ONLY
     const bool is_terrain_pre = true;    // cube_gbuf_terrain variant (mesh terrain pipeline)
-#elif defined(VIBE_VEG_MESH) || defined(VIBE_VEG_CARD)
+#elif defined(VIBE_VEG_ONLY) || defined(VIBE_VEG_CARD)
     const bool is_terrain_pre = false;
 #else
     bool is_terrain_pre = vTexParams.w > 1.5;
@@ -955,7 +964,7 @@ void main() {
     //       detail multiplied on top.
 #ifdef VIBE_TERRAIN_ONLY
     const bool is_terrain = true;
-#elif defined(VIBE_VEG_MESH) || defined(VIBE_VEG_CARD)
+#elif defined(VIBE_VEG_ONLY) || defined(VIBE_VEG_CARD)
     const bool is_terrain = false;
 #else
     bool  is_terrain     = vTexParams.w > 1.5;
@@ -1024,13 +1033,20 @@ void main() {
                   && vTexParams.w > -1.5 && vEmissive.a < 0.5 && SW_ON(524288)
                   && (gl_FrontFacing ? 1.0 : -1.0) * normalize(vNormal).y > 0.7;
     vec3 albedo = vColor;
+#ifdef VIBE_VEG_ONLY
+    road_mesh = false;
+#else
     if (int(vTexParams.y - 0.5) == -7) albedo = army_paint(vObjectPos, normalize(vObjectNormal), albedo);
     else if (int(vTexParams.y - 0.5) == -17) {
-        if (vTexParams.z > 1.5) { albedo = mega_skin(vUv, albedo, vShellBase); N = mega_normal(N, vUv, vShellBase, vWorldPos); }
+        if (vTexParams.z > 1.5) {
+            albedo = mega_skin(vUv, albedo, vShellBase); N = mega_normal(N, vUv, vShellBase, vWorldPos);
+            albedo = mega_in_water(albedo, scene.water_params.y - vWorldPos.y);
+        }
         else albedo = shark_skin(vUv, albedo);
     }
     else if (normal_idx_raw == -20 && albedo_idx_raw == -19) albedo = registrationPlate(vUv, uint(vTexParams.z));
     else if (int(vTexParams.y - 0.5) == -9) albedo = jet_livery(vObjectPos, normalize(vObjectNormal), albedo);      // (the aircraft's paint: cube_surface_helpers.glsl)
+#endif
     // Baked sky visibility for terrain pixels (set in the is_terrain
     // block, multiplied into the ambient terms downstream — Phase 5).
     float terrain_sky_vis = 1.0;
@@ -1046,6 +1062,7 @@ void main() {
     } else if (wood_uv) {
         if (vUv.x > 2.5) albedo = vColor * veg_root_bark(vObjectNormal, plant_dx, plant_dy, vObjectPos, world_dx, world_dy, clamp(vUv.x - 3.0, 0.0, 1.0), N);
         else albedo = vColor * veg_bark_surface(vObjectNormal, plant_dx, plant_dy, world_dx, world_dy, N);
+#ifndef VIBE_VEG_ONLY
     } else if (albedo_idx_raw == -67) {
         // Rook: use part-local coordinates so the finish follows the hinge.
         vec3 p = vObjectPos;
@@ -1083,6 +1100,7 @@ void main() {
             float tufts = rk_vnoise(grain * vec3(250.0, 302.0, 68.0));
             albedo *= 1.0 + detail * ((fibres - 0.5) * 0.79 + (tufts - 0.5) * 0.36);
         }
+#endif
     } else if (!road_mesh) {
 #include "cube_main_surfaces.glsl"   // main(): non-terrain surfaces (wall box relief march, castle meshes / towers, props)
     }
@@ -1506,6 +1524,7 @@ void main() {
         // ground's own road surface at this place in the world, so the paving is one across the line where a mesh
         // meets the road the ground draws. Up-facing faces of the two asphalt sets (32, 38); material 16.
         float road_gloss = 0.0;
+#ifndef VIBE_VEG_ONLY
         if (road_mesh) {
             vec3 ng = normalize(vNormal);
             albedo = road_mesh_surface(vWorldPos, gl_FrontFacing ? ng : -ng, N, road_gloss);
@@ -1531,6 +1550,7 @@ void main() {
         if (is_mesh_draw && sk_any(albedo_idx_raw) && g_people_mat <= 0) sk_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);       // (skin_finish.glsl)
         if (is_mesh_draw && nk_any(albedo_idx_raw)) nk_surface(albedo_idx_raw, vWorldPos, N, albedo);                                   // (nuke_finish.glsl)
         if (is_mesh_draw && ns_any(albedo_idx_raw)) ns_surface(albedo_idx_raw, vUv, N, albedo);                                                  // (naval_finish.glsl)
+#endif
         // The story sheet uses the wind channel with five extra phase cycles.
         bool sheet_fabric = is_mesh_draw && DRAW_GRASS.y > 0.5 && albedo_idx_raw == -1 && vUv.y > 20.0;
         if (sheet_fabric) {
@@ -1552,11 +1572,13 @@ void main() {
         // distance; a far card 0.9)
         bool cd_leaf = is_foliage_px && !g_veg_solid;
         // THE TIDAL ZONE (shore_tidal.glsl, 2026-12-01): rock, piers, walls at the open sea - wrack, green
+#ifndef VIBE_VEG_ONLY
         if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vTexParams.w < -1.2 && vTexParams.w > -1.5 ? vec3(vUv, 0.37) : vWorldPos, N, albedo);      // (forecourt_finish.glsl; a boat's by its own metres: by the world's the grain crawled over it)
         if (is_mesh_draw && albedo_idx_raw == -78) ship_paint(vUv, N, albedo);
         if (is_mesh_draw && tf_any(albedo_idx_raw) && g_people_mat <= 0) tf_surface(vWorldPos, vUv, N, albedo);      // (timber_finish.glsl)
         if (is_mesh_draw && cb_any(albedo_idx_raw) && g_people_mat <= 0) cb_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (cabin_finish.glsl)
         if (is_mesh_draw && bf_any(albedo_idx_raw) && g_people_mat <= 0) bf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (bridge_finish.glsl)
+#endif
         // weed, barnacles, lichen by height over the sea's mean level, rock pools in the splash zone. Not
         // people, not cars (tex_params.w <= -2). BEFORE the water's own rules below, so what lies under
         // the surface gets the tint by depth like the rest (laid on after it, the bright bands under
@@ -1583,7 +1605,8 @@ void main() {
         // water_level.glsl; with the shore's detail on: it was the datum, so sea rocks were wet and
         // tinted a metre above the water).
         float sw_v = 0.0, sw_m = 0.0, sw_g = 0.0;
-        if (!is_terrain_pre && !cd_leaf && scene.water_params.x > 0.5 && SW_ON(1)) {
+        // (not a shark: a hide does not soak up water like rock - its white belly came out dark and the bed's green)
+        if (!is_terrain_pre && !cd_leaf && normal_idx_raw != -17 && scene.water_params.x > 0.5 && SW_ON(1)) {
             float st = wc_stream_surface(vWorldPos.xz);
             float wl0 = scene.water_params.y;
             if (SW_ON(131072) && SW_ON(8192)) wl0 = mix(wl0, wl0 - 1.0 + scene.water_sw2.z, sw_sea_k_cheap(vWorldPos.xz));

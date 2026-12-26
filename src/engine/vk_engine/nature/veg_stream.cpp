@@ -425,7 +425,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
     static const int trees_layer = PL.layer("trees");
     auto in_home = [&PL](float x, float z) { return PL.blocked(trees_layer, x, z, 0.0f); };
 
-    struct Ranked { float rank; VegInstance vi; collision::AABB col; };
+    struct Ranked { float rank; VegInstance vi; collision::AABB col; float reach = 0.0f; };      // (reach: its own, m; 0: by its place in the order)
     std::vector<Ranked> trees;
     // (the drawn ground's rise round a tree's foot: tree_roots.h encode_lift)
     auto lift_foot = [&](Ranked& r, int ai, float h, float scale) {
@@ -571,6 +571,64 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 lift_foot(r, ai, h, p.scale);
                 trees.push_back(r);
             }
+    // (2026-12-25, the owner: "far away we miss something": every bush ended at 260 m, so from there on a river's edge was
+    //  a bare line between turf and water. kRiverFarShare of its scrub, the larger ones, now stand in the trees' ranked list:
+    //  they thin out with the wood, one by one, over kilometres - each with its own reach, as every tree.)
+    constexpr float kRiverFarShare = 0.75f;
+    auto river_scrub = [&](bool far_part, auto&& emit) {
+        // THE LEVEL FILE'S RIVERS (home.streams `river`, 2026-12-24): willow scrub in thickets along the water's edge, leaning over it,
+        // with open bank between them, and on the backs of the gravel islands. Not in the gorge's rock.
+        if (S.river_shrubs.empty() || !globe::current().home) return;
+        static const bool no_far = std::getenv("VIBE_NO_RIVER_FAR_SCRUB") != nullptr;      // (VIBE_NO_RIVER_FAR_SCRUB=1: all of a river's scrub ends at 260 m, as before 2026-12-25)
+        {
+            const wc::Course& C = wc::stream(wl);
+            const glm::vec2 mid(cx_of(0.5f * kCell, 0.5f * kCell), cz_of(0.5f * kCell, 0.5f * kCell));
+            bool near_river = false;
+            for (const wc::Run& R : C.runs) {
+                if (!R.big() || mid.x < R.bb.x - kCell || mid.y < R.bb.y - kCell || mid.x > R.bb.z + kCell || mid.y > R.bb.w + kCell) continue;
+                for (int k = R.first; k <= R.last && !near_river; ++k) near_river = glm::distance(glm::vec2(C.pts[size_t(k)]), mid) < 0.72f * kCell + 55.0f;
+            }
+            constexpr int kGrid = 48;                                   // 2.7 m cells: one try each
+            const float cell = kCell / float(kGrid);
+            for (int j = 0; near_river && j < kGrid; ++j)
+                for (int i = 0; i < kGrid; ++i) {
+                    uint32_t rs = hash3(uint32_t(key.x) + 0xA1DEu, uint32_t(key.z), uint32_t(j * kGrid + i));
+                    auto u = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
+                    const float lx = (float(i) + u()) * cell, lz = (float(j) + u()) * cell;
+                    const float x = cx_of(lx, lz), z = cz_of(lx, lz);
+                    const float pick = u(), size = u(), rot = u(), phase = u(), which = u();
+                    const float far_u = u();
+                    const bool  far_one = size > 0.18f && far_u < kRiverFarShare && !no_far;
+                    if (far_one != far_part) continue;
+                    if (in_home(x0 + lx, z0 + lz)) continue;
+                    const wc::At A = wc::at(C, glm::vec2(x, z));
+                    if (!A.on || !A.big) continue;
+                    const float e = A.dist - wc::wet_reach(A);
+                    const bool island = e < -4.0f;
+                    if (e > 9.0f || (island && !wc::river_island(C, glm::vec2(x, z), 0.28f)) || (!island && e < -0.3f)) continue;
+                    const float thicket = 0.6f * stand::vnoise(x / 31.0f + 17.0f, z / 31.0f - 5.0f) + 0.4f * stand::vnoise(x / 9.0f - 3.0f, z / 9.0f + 44.0f);
+                    const float d = island ? 0.30f : 0.62f * stand::smoothstep(0.44f, 0.66f, thicket) * (1.0f - stand::smoothstep(3.0f, 9.0f, e));
+                    if (pick > d * std::min(S.bush_density, 1.5f)) continue;
+                    if (world_highway_distance(x, z) < 11.0f || world_site_clearing(x, z) || world_track_works(x, z, 1.0f)) continue;
+                    const float h = world_drawn_ground_height(x, z, wl, S.octaves);
+                    if (h < A.surf + 0.12f || h > A.surf + 3.5f || ny_at(lx, lz) < 0.62f) continue;
+                    const int ai = S.river_shrubs[size_t(which * float(S.river_shrubs.size())) % S.river_shrubs.size()];
+                    VegInstance vi{};
+                    vi.pos_scale = glm::vec4(x, h - 0.08f, z, (island ? 0.45f : 0.70f) + 0.65f * size);
+                    vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, float(ai), phase * 6.2831853f, 0.0f);
+                    emit(vi, glm::fract(phase * 5.37f + which), far_u / kRiverFarShare);
+                }
+        }
+    };
+    river_scrub(true, [&](const VegInstance& vi, float, float order) {
+        Ranked r;
+        r.rank = kFarRank[0] * (0.02f + 0.97f * order);
+        r.vi = vi;
+        r.reach = veglod::lerp(2300.0f, 700.0f, std::sqrt(order));
+        const glm::vec3 p(vi.pos_scale);
+        r.col = { p - glm::vec3(0.01f, 3.02f, 0.01f), p - glm::vec3(-0.01f, 3.0f, -0.01f), 1 };      // (a bush is walked through: a speck under the ground)
+        trees.push_back(r);
+    });
     std::sort(trees.begin(), trees.end(), [](const Ranked& a, const Ranked& b) { return a.rank < b.rank; });
     out->trees = uint32_t(trees.size());
     out->items.reserve(trees.size() + 64);
@@ -584,7 +642,8 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
     // fraction of the archetype's number - veg_cull.comp fades the tree out toward it).
     for (uint32_t i = 0; i < out->trees; ++i) {
         glm::vec4& r = out->items[i].rot_arch_phase;
-        r.y = veglod::encode_reach(veglod::decode_arch(r.y), veglod::tree_reach(i, out->trees, out->n_far));
+        const float whole = veglod::tree_reach(i, out->trees, out->n_far), own = trees[i].reach;
+        r.y = veglod::encode_reach(veglod::decode_arch(r.y), own <= 0.0f ? whole : (whole > 0.0f ? std::min(whole, own) : own));
     }
     if (lite) return out;
     if (!kNoWild)
@@ -694,44 +753,12 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 out->items.push_back(vi);
             }
     }
-    // THE LEVEL FILE'S RIVERS (home.streams `river`, 2026-12-24): willow scrub in thickets along the water's edge, leaning over it,
-    // with open bank between them, and on the backs of the gravel islands. Not in the gorge's rock.
-    if (!S.river_shrubs.empty() && globe::current().home) {
-        const wc::Course& C = wc::stream(wl);
-        const glm::vec2 mid(cx_of(0.5f * kCell, 0.5f * kCell), cz_of(0.5f * kCell, 0.5f * kCell));
-        bool near_river = false;
-        for (const wc::Run& R : C.runs) {
-            if (!R.big() || mid.x < R.bb.x - kCell || mid.y < R.bb.y - kCell || mid.x > R.bb.z + kCell || mid.y > R.bb.w + kCell) continue;
-            for (int k = R.first; k <= R.last && !near_river; ++k) near_river = glm::distance(glm::vec2(C.pts[size_t(k)]), mid) < 0.72f * kCell + 55.0f;
-        }
-        constexpr int kGrid = 48;                                   // 2.7 m cells: one try each
-        const float cell = kCell / float(kGrid);
-        for (int j = 0; near_river && j < kGrid; ++j)
-            for (int i = 0; i < kGrid; ++i) {
-                uint32_t rs = hash3(uint32_t(key.x) + 0xA1DEu, uint32_t(key.z), uint32_t(j * kGrid + i));
-                auto u = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
-                const float lx = (float(i) + u()) * cell, lz = (float(j) + u()) * cell;
-                const float x = cx_of(lx, lz), z = cz_of(lx, lz);
-                const float pick = u(), size = u(), rot = u(), phase = u(), which = u();
-                if (in_home(x0 + lx, z0 + lz)) continue;
-                const wc::At A = wc::at(C, glm::vec2(x, z));
-                if (!A.on || !A.big) continue;
-                const float e = A.dist - wc::wet_reach(A);
-                const bool island = e < -4.0f;
-                if (e > 9.0f || (island && !wc::river_island(C, glm::vec2(x, z), 0.28f)) || (!island && e < -0.3f)) continue;
-                const float thicket = 0.6f * stand::vnoise(x / 31.0f + 17.0f, z / 31.0f - 5.0f) + 0.4f * stand::vnoise(x / 9.0f - 3.0f, z / 9.0f + 44.0f);
-                const float d = island ? 0.30f : 0.62f * stand::smoothstep(0.44f, 0.66f, thicket) * (1.0f - stand::smoothstep(3.0f, 9.0f, e));
-                if (pick > d * std::min(S.bush_density, 1.5f)) continue;
-                if (world_highway_distance(x, z) < 11.0f || world_site_clearing(x, z) || world_track_works(x, z, 1.0f)) continue;
-                const float h = world_drawn_ground_height(x, z, wl, S.octaves);
-                if (h < A.surf + 0.12f || h > A.surf + 3.5f || ny_at(lx, lz) < 0.62f) continue;
-                const int ai = S.river_shrubs[size_t(which * float(S.river_shrubs.size())) % S.river_shrubs.size()];
-                VegInstance vi{};
-                vi.pos_scale = glm::vec4(x, h - 0.08f, z, (island ? 0.45f : 0.70f) + 0.65f * size);
-                vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, veglod::encode_reach(ai, veglod::bush_reach(glm::fract(phase * 5.37f + which))), phase * 6.2831853f, 0.0f);
-                out->items.push_back(vi);
-            }
-    }
+    // (the level file's rivers: the scrub that is seen from close by only; the rest of it is among the trees above)
+    river_scrub(false, [&](const VegInstance& vi, float reach_u, float) {
+        out->items.push_back(vi);
+        glm::vec4& r = out->items.back().rot_arch_phase;
+        r.y = veglod::encode_reach(veglod::decode_arch(r.y), veglod::bush_reach(reach_u));
+    });
     return out;
 }
 

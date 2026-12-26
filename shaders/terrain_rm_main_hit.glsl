@@ -617,6 +617,10 @@
         ? water_hit_record(t_water, water_y, wt_stream_y, wt_sw_k, wt_fft_k, wt_shore_d)
         : vec4(t, 3.0 + 0.5 * g_patch_steep, wt_dbg_r, wt_dbg_s);
     imageStore(u_water_hit, ivec2(gl_FragCoord.xy), hit);
+    if (t_water > 0.0 && scene.water_tiles.w != 0u) {
+        ivec2 b = ivec2(gl_FragCoord.xy) / kWaterTile;
+        WaterTiles(scene.water_tiles.xy).tile[b.y * water_tiles_columns() + b.x] = scene.water_tiles.w;
+    }
     return;
 #endif
 #endif /* ! VIBE_WATER_PASS && ! VIBE_GROUND */

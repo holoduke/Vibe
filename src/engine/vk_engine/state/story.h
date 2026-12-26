@@ -41,6 +41,7 @@ struct VulkanEngine::StoryState {
     struct Live {
         int kind = 0;                   // 0 other, 1 bus, 2 lizard, 3 stone, 4 the player (seated or standing), 5 a seated passenger, 6 a mark (a frame, nothing drawn), 7 a parked car, 8 a covered shape on the ground
         bool standing = false;          // the player: on his feet (story_seq.h stance_at mode 2) - pos is where his feet are
+        bool lying = false, scared = false;      // a passenger: on the ground and still (`act t lie`); frightened (`act t scared`)
         bool rising = false; float rise_u = 0.0f;      // the player: getting up from his seat (`act t stand_up`), 0 .. 1 - player_body.cpp: a seat being left ("scenewalk")
         bool doors = false;             // a bus: its doors are open
         glm::vec3 pos{0.0f}; float yaw = 0.0f; float speed = 0.0f;

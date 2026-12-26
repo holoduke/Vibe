@@ -1,6 +1,6 @@
 // sea_cliffs.glsl - THE SEA CLIFFS (2026-12-13): the land itself is the cliff along the coast south-east of home - its
 // ground ships as height tiles (assets/regions, written by `vibe_placeauthor sea_cliffs` from src/engine/sea_cliffs.h) -
-// and here are where they are (scl_zone) and their greywacke colour (scl_colour: the terrain's steep face there, the cliff walls and stacks in the sea cliff's look).
+// and here are where they are (scl_zone) and their colour, black basalt since 2026-12-25 (scl_colour: the terrain's steep face there, the cliff walls and stacks in the sea cliff's look).
 // CPU twin: src/engine/sea_cliffs.h - KEEP IN STEP (the line, the height, the zone).
 #ifndef SEA_CLIFFS_GLSL
 #define SEA_CLIFFS_GLSL
@@ -53,9 +53,10 @@ vec3 scl_colour(vec3 wp, float face) {
     float fissure = sin(1.86*bed + .72*sin(3.47*bed));
     float seep = sin(.57*x + .18*h + 1.7*fold) * sin(.22*x - .042*h);
     float band = .5 + .31*sin(.91*bed + .27*seep) + .19*fissure;
-    vec3 stone = mix(vec3(.175,.191,.200), vec3(.38,.354,.30), band);
-    // Buff quartz seams along the dip and cool, wet recesses.
-    stone = mix(stone, vec3(.51,.48,.41), .39*smoothstep(.86,1.0,fissure)*smoothstep(-.8,.65,fold));
+    // Black basalt: charcoal beds, a little warmer where they weather.
+    vec3 stone = mix(vec3(.052,.055,.061), vec3(.128,.121,.115), band);
+    // Thin grey seams along the dip and cool, wet recesses.
+    stone = mix(stone, vec3(.235,.225,.205), .32*smoothstep(.86,1.0,fissure)*smoothstep(-.8,.65,fold));
     stone *= 1.0 - .29*face*smoothstep(.23,.89,seep);
     float splash = h - .64*fold - .34*seep;
     stone *= mix(.45,1.0 + .11*face,smoothstep(.2,4.7,splash));

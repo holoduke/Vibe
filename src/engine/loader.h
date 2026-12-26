@@ -52,7 +52,7 @@ struct Shown {
     float tip_alpha = 0.0f;
 };
 Shown shown_now();
-// The pictures as read (RGBA8; nullptr when the file is missing). which: 0 panels, 1 wordmark.
+// The pictures as read (RGBA8; nullptr when the file is missing). which: 0 the first picture, 1 wordmark.
 // Valid until art_free().
 const unsigned char* art_pixels(int which, int& w, int& h);
 void art_free();
@@ -64,11 +64,10 @@ struct PaintStats {
     double first_paint_s = -1.0;      // from early_begin to the first picture in the window (-1: none)
     int    frames = 0;                // pictures painted
     double longest_gap_s = 0.0;       // the longest time between two
-    int    clips = 0;                 // moving clips read
-    double clips_first_s = -1.0;      // when they began to play
-    int    clip_updates = 0;          // times the panels were set anew
-    int    clips_shown = 0;           // different clips that have had a panel
-    int    clips_failed = 0;          // clips with a picture that could not be read (each is in the log)
+    int    pictures = 0;              // the pictures there are (assets/loader/pictures)
+    double moves_from_s = -1.0;       // when the first began to move
+    int    moves = 0;                 // times the picture was set anew
+    int    shown = 0, failed = 0;     // different pictures that have been on; that could not be read
 };
 void paint_stats(PaintStats& s);
 

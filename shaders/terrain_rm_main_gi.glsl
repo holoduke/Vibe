@@ -29,6 +29,7 @@
     // sample and, when snow already tested it, the full wet band.
     if (rm_baked && SW_ON(1)) rm_bank = sw_bank(pos, false, true);
     if (sw_w < 0.0) sw_w = sw_terrain_band(pos, rm_bank, sw_line, sw_swash_edge, wash_film);
+    if (SW_ON(1)) mate = sw_far_bank(mate, pos, t, rm_bank);      // (a river's gravel, mud and scrub from afar: shore_wet.glsl)
     if (sw_w > 0.0) mate = sw_wet_albedo(mate, sw_wet_m(sw_w));
     vec3 gi_indirect = vec3(0.0);
     float rm_gi_sv = 1.0;      // (the share of the bounce rays that reached the sky: the sky light's visibility below)

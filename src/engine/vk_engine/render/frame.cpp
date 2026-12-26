@@ -815,8 +815,8 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
 bool VulkanEngine::terrain_detail_ready() {
     static const bool force_lite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
     return rt_.terrain_raymarch_enabled && !tr_use_lowres() &&
-           (terrain_raymarch_pipeline_ || (terrain_raymarch_summer_pipeline_ && env_->snow * 255.0f < 1.0f)) &&
-           !force_lite && !simple_shading_ && terrain_water_pass_ready(false);
+           (terrain_raymarch_pipeline_ || (env_->snow * 255.0f < 1.0f && (terrain_raymarch_summer_pipeline_ || terrain_ground_read()))) &&
+           !force_lite && !simple_shading_ && terrain_split_ready();
 }
 
 void VulkanEngine::record_terrain_and_world(FrameData& frame) {

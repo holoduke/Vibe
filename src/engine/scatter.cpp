@@ -47,7 +47,7 @@ void water_boulder_add(glm::vec2 p, float ground, float r);     // (vk_engine/wa
 // turns added to the rotation (scatter.vert / scatter.frag: rot > 8 pi = an angular scree mesh
 // of its own, drawn as it is). out[k]: the rocks of scree mesh k (kScreeMeshes of them).
 int scree_place(const ScatterParams& params, const std::function<float(float, float)>& h_at,
-                int cx0, int cx1, int cz0, int cz1, std::vector<ScatterInstance>* out, int* at_cliff_out) {
+                int cx0, int cx1, int cz0, int cz1, std::vector<ScatterInstance>* out, int* at_cliff_out, const ScreeWide* wide) {
     auto n_y_at = [&](float wx, float wz) {
         float e = 1.0f;
         float dx = h_at(wx + e, wz) - h_at(wx - e, wz);
@@ -76,21 +76,24 @@ int scree_place(const ScatterParams& params, const std::function<float(float, fl
             // (a quick look at the cell's middle: level open ground far from any cliff has none)
             const float mx = (float(cx) + 0.5f) * cell, mz = (float(cz) + 0.5f) * cell;
             const float mh = h_at(mx, mz);
-            if (mh < params.water_level + 0.3f) continue;
-            // (the sea cliffs' sand strip: kept clear - the grey stones on it read as gravel; the fallen blocks are there.
-            //  engine/sea_cliffs.h, 2026-12-13 round 2)
-            if (mh < params.water_level + 4.0f && sea_cliffs::zone(mx, mz) > 0.5f) continue;
+            // (2026-12-25: a black cliff stands in its own broken rock, down into the shallows; until then the sea cliffs'
+            //  strip of sand was kept clear, because the stones were grey and read as gravel)
+            const float wl = wide && wide->level ? wide->level(mx, mz) : params.water_level;
+            const float dry = wide && sea_cliffs::zone(mx, mz) > 0.5f ? wl - 0.7f : wl + 0.3f;
+            if (mh < dry) continue;
             {
                 float steepest = n_y_at(mx, mz);
                 for (int k = 0; k < 4; ++k) steepest = (std::min)(steepest, n_y_at(mx + (k < 2 ? (k == 0 ? -12.0f : 12.0f) : 0.0f), mz + (k >= 2 ? (k == 2 ? -12.0f : 12.0f) : 0.0f)));
                 if (steepest > 0.88f) continue;
             }
-            for (int k = 0; k < 5; ++k) {
+            // (five a cell anywhere; the other nine only by a cliff)
+            for (int k = 0; k < 14; ++k) {
+                const int id = k < 5 ? cx * 5 + k : 100003 + cx * 9 + k;
                 // (the R2 sequence, shifted per cell)
                 const float fx = glm::fract(0.7548776f * float(k + 1) + hh(cx, cz, 1)), fz = glm::fract(0.5698403f * float(k + 1) + hh(cx, cz, 2));
                 const float wx = (float(cx) + fx) * cell, wz = (float(cz) + fz) * cell;
                 const float h = h_at(wx, wz);
-                if (h < params.water_level + 0.3f) continue;
+                if (h < dry) continue;
                 const float ny = n_y_at(wx, wz);
                 if (90.0f - 90.0f * ny > 38.0f) continue;                      // the slope limit
                 // uphill, and whether a cliff stands there
@@ -103,19 +106,27 @@ int scree_place(const ScatterParams& params, const std::function<float(float, fl
                     for (float d = 3.0f; d <= 14.1f; d += 2.75f)
                         if (n_y_at(wx + up.x * d, wz + up.y * d) < 0.55f) { cliff_d = d; break; }
                 }
+                // the rim of a cliff: a face falls away close by
+                bool rim = false;
+                if (ul > 1e-4f)
+                    for (float d = 3.0f; d <= 8.6f && !rim; d += 2.75f) rim = n_y_at(wx - up.x * d, wz - up.y * d) < 0.55f;
+                const bool cliff = cliff_d < 1e8f || rim;
+                if (k >= 5 && !cliff) continue;
                 const float w_steep = 0.55f * (1.0f - glm::smoothstep(0.76f, 0.90f, ny)) * (h > params.rock_band_h - 25.0f ? 1.0f : 0.45f);
                 const float w_cliff = cliff_d < 1e8f ? 1.0f - 0.45f * cliff_d / 14.0f : 0.0f;
-                const float w = (std::max)(w_steep, w_cliff);
+                const float w = (std::max)((std::max)(w_steep, w_cliff), rim ? 0.55f : 0.0f);
                 if (w < 0.04f) continue;
-                const float clump = glm::clamp(0.45f + 2.4f * fbm6(glm::vec2(wx, wz) * 0.045f), 0.03f, 1.0f);
-                if (hh(cx * 5 + k, cz, 3) > w * clump) continue;
+                const float clump = glm::clamp((cliff ? 0.62f : 0.45f) + 2.4f * fbm6(glm::vec2(wx, wz) * 0.045f), cliff ? 0.15f : 0.03f, 1.0f);
+                if (hh(id, cz, 3) > w * clump) continue;
+                if (wide && wide->blocked ? wide->blocked(wx, wz, 0.8f) : false) continue;
                 if (params.blocked(wx, wz) || trails::home().within(wx, wz, 0.55f)) continue;
                 if (params.road && wx > params.road->bb_min.x && wx < params.road->bb_max.x &&
                     wz > params.road->bb_min.y && wz < params.road->bb_max.y &&
                     params.road->distance(wx, wz) < params.road->half_width + params.road->shoulder + 1.2f) continue;
-                const float r1 = hh(cx * 5 + k, cz, 4), r2 = hh(cx * 5 + k, cz, 5), r3 = hh(cx * 5 + k, cz, 6), r4 = hh(cx * 5 + k, cz, 7);
+                const float r1 = hh(id, cz, 4), r2 = hh(id, cz, 5), r3 = hh(id, cz, 6), r4 = hh(id, cz, 7);
                 float sc = glm::mix(0.07f, 0.55f, r1 * r1 * r1);
                 if (cliff_d < 1e8f) sc *= glm::mix(0.8f, 1.9f, cliff_d / 14.0f * r2);      // the big blocks roll furthest
+                if (k >= 5) sc = glm::mix(0.10f, 0.62f, r1 * r1) * (rim ? 0.75f : 1.0f);      // (more of the middle sizes)
                 ScatterInstance si{};
                 // Its flat bed lies level and the ground falls away under it (to 38 degrees, and the
                 // stone is drawn up to 1.5 x larger far off: scatter.vert): sunk by the sink drawn
@@ -128,19 +139,22 @@ int scree_place(const ScatterParams& params, const std::function<float(float, fl
                 if (params.road && params.road->touches_paving(wx, wz, R)) continue;
                 // (off every road by its whole outline, not only the castle lane's box: road_clear.h)
                 if (road_clear::on_road(wx, wz, R, h - sc, h + sc)) { road_clear::count(road_clear::kScree); if (!road_clear::keep()) continue; }
-                float gmin = h;
+                const auto& bed_at = wide && wide->exact ? wide->exact : h_at;
+                const float hx = wide && wide->exact ? bed_at(wx, wz) : h;
+                float gmin = hx;
                 for (int a = 0; a < 8; ++a) {
                     const float t = float(a) * 0.78539816f;
-                    gmin = (std::min)(gmin, h_at(wx + R * std::cos(t), wz + R * std::sin(t)));
+                    gmin = (std::min)(gmin, bed_at(wx + R * std::cos(t), wz + R * std::sin(t)));
                 }
-                const float y_sink = h - sc * (0.12f + 0.42f * r2);
+                const float y_sink = hx - sc * (0.12f + 0.42f * r2);
                 const float y_bed = gmin - ext.bed * sc - 0.03f;            // (bed: the mesh's lowest point, < 0)
                 si.pos_scale = glm::vec4(wx, (std::min)(y_sink, y_bed), wz, sc);
-                const float tint = 0.86f + 0.26f * r3;
+                // (by a cliff its own black rock: a value under 0.6 tells scatter.frag so)
+                const float tint = cliff ? 0.30f + 0.24f * r3 : 0.86f + 0.26f * r3;
                 si.rot_tint = glm::vec4(r3 * glm::two_pi<float>() + 4.0f * glm::two_pi<float>(), tint * 1.02f, tint, tint * 0.95f);
                 out[kind].push_back(si);
                 ++placed;
-                if (cliff_d < 1e8f) ++at_cliff;
+                if (cliff) ++at_cliff;
             }
         }
     if (at_cliff_out) *at_cliff_out += at_cliff;

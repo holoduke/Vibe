@@ -311,6 +311,7 @@ bool cook_takes(const std::string& dir, const std::vector<TakeSource>& sources, 
         if (src.settle_feet && travels) {
             const float seam = src.close_loop ? close_travel_loop(clip) : 0.0f;
             const int n = settle_stances(skel, clip, src.close_loop);
+            if (const float low = src.free_arm >= 0 ? level_shoulders(skel, clip) : 0.0f; low > 0.0f && log) { char b[96]; std::snprintf(b, sizeof(b), ": the shoulders hung up to %.0f deg under their rest - level now", double(low)); log(src.name + b); }
             if (src.free_arm >= 0) swing_free_arm(skel, clip, src.free_arm, src.close_loop);
             if (const float back = src.close_loop ? 0.0f : upright_trunk(skel, clip); back > 0.0f && log) { char b[96]; std::snprintf(b, sizeof(b), ": the trunk leant back up to %.0f deg - over the feet now", double(back)); log(src.name + b); }
             if (log) { char b[96]; std::snprintf(b, sizeof(b), ": %d stances settled, seam %.0f deg closed", n, double(seam)); log(src.name + b); }
