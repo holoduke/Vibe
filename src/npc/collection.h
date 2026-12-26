@@ -237,6 +237,13 @@ struct Truck {
     bool empty(int bin) const {
         return elapsed>=route.bins[bin].start+pickupTime*.52f;
     }
+    // PARKED (vehicle_space.h: the others drive round it, the traffic lights do
+    // not count it) is only the truck at its work or in its yard. One that waits
+    // on the road is traffic: standing at a red light it was overtaken into what
+    // came the other way, and the light never saw it.
+    bool parked(const Pose& p) const {
+        return p.bin>=0 || (p.unload>0 && p.unload<1) || elapsed<0 || elapsed>=route.duration;
+    }
     VBox box(int id,const Pose& p) const {
         VBox b;
         // The extra heavy service vehicles occupy a disjoint range after
@@ -244,7 +251,7 @@ struct Truck {
         b.key=vs_key(VSys::Quarry,40+id);
         b.c=flat(p.at-forward(p.yaw)*.26f); b.y=p.at.y; b.yaw=p.yaw;
         b.hw=1.22f; b.hl=3.24f; b.vel=flat(forward(p.yaw))*p.speed;
-        b.flags=std::abs(p.speed)<.01f?kVsParked:0;
+        b.flags=std::abs(p.speed)<.01f && parked(p)?kVsParked:0;
         return b;
     }
 

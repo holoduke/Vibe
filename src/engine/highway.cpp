@@ -670,11 +670,11 @@ void build_south_highway(float wl) {
     // a 22 m bend on a 100 km/h road just past the merge, and R2's lane beside it turns with it.
     // The rule: a round bend between the two straights - an arc from kSouthBendFrom metres after the start (the ramps'
     // lips and R3's crossing lie before it and do not move) to as far past the corner, some 105 m of radius.
-    // NOT ON YET - VIBE_SOUTH_BEND=1 lays it (the game then searches instead of reading the bake): it shortens the highway
-    // by ~3 m, so R3's landing and with it the last metres of its flyover's deck move by decimetres, and the ground
-    // round that deck was being worked on the day this was found. To turn it on for good: make it the default here,
-    // bump kBuilderVersion, bake again (vibe_roadbake), take interchange/r2 out of junction_check.cpp known().
-    if (std::getenv("VIBE_SOUTH_BEND")) {      // VIBE_SOUTH_BEND=1: the south highway's corner 85 m after its start is laid as a round bend of ~100 m (off by default: it moves R3's landing; a bake hook)
+    // On since 2026-12-26: in the rush hour a car that stood in the corner on R2's lane was clipped by the one behind it
+    // turning in, and the two held each other (8 of the 19 stood there). The bend is ~3 m shorter than the corner; the
+    // points after it stay WHERE THEY ARE (only the first stretch is spaced anew), so every junction further on keeps
+    // its place on the line.
+    {
         constexpr float kSouthBendFrom = 45.0f;
         const glm::vec2 a0 = pts[0], d0 = glm::normalize(pts[4] - pts[0]);
         size_t i1 = 0, i2 = 0;
@@ -697,9 +697,17 @@ void build_south_highway(float wl) {
                         const glm::vec2 r0 = A - C;
                         out.push_back(C + glm::vec2(r0.x * cs - r0.y * sn, r0.x * sn + r0.y * cs));
                     }
-                    bool past = false;
-                    for (const glm::vec2& p : pts) { past = past || (glm::distance(p, a0) > ta && glm::dot(p - V, d1) > T + 2.0f); if (past) out.push_back(p); }
-                    pts = resample(out, 8.0f);
+                    size_t it = 0;
+                    while (it < pts.size() && !(glm::distance(pts[it], a0) > ta && glm::dot(pts[it] - V, d1) > T + 2.0f)) ++it;
+                    if (it < pts.size()) {
+                        out.push_back(pts[it]);
+                        float len = 0.0f;
+                        for (size_t i = 1; i < out.size(); ++i) len += glm::distance(out[i], out[i - 1]);
+                        std::vector<glm::vec2> front = resample(out, len / std::max(1.0f, std::round(len / 8.0f)));
+                        if (glm::distance(front.back(), pts[it]) < 4.0f) front.pop_back();      // (its last point is the first of those that stay)
+                        front.insert(front.end(), pts.begin() + long(it), pts.end());
+                        pts = std::move(front);
+                    }
                     log::infof("[highway] the south highway's first corner (%.0f deg, %.0f m from its start) is a bend of %.0f m radius", double(th * 57.29578f), double(ta), double(R));
                 }
             }
@@ -1426,7 +1434,15 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
     bend(j0 - t * 38.0f + w * 105.0f, t * 0.35f + w * 0.94f, way[3]);
     bend(line_at(B, S0 + 45.0f).p + t * 2.0f, t * 0.30f + w * 0.95f, way[3]);
     mark[3] = way[3].size() - 1;
-    bend(side_pt(B, S0 + 285.0f, kEdge, t), tB, way[3]);          // (one bend into the edge: a taper after it made a kink)
+    // (Over the highway it swings out beside it, comes down THERE - its height is the highway's again 180 m after the
+    //  crossing, `up` below - and only then moves over onto the edge. Until 2026-12-26 it was one bend from the crossing
+    //  to the edge that arrived the way the highway runs at its START, 41 degrees off: the last metres swung round on a
+    //  radius of 6 m. The same bend with the right end would come down across the highway's lanes.)
+    //  (15 m out while it is up: one deck, then the ground behind ONE retaining wall. At 10.5 and 12 m the deck came down,
+    //   went up and came down again over the cutting's edge, and its foot stood by the highway's edge line.)
+    constexpr float kFar = 15.0f;
+    bend(side_pt(B, S0 + 125.0f, kFar, t), line_at(B, S0 + 125.0f).t, way[3]);
+    for (float s = S0 + 129.0f; s <= S0 + 285.0f; s += 4.0f) way[3].push_back(side_pt(B, s, glm::mix(kFar, kEdge, sstep(S0 + 160.0f, S0 + 262.0f, s)), t));
     beside(B, S0 + 285.0f, S0 + 345.0f, kEdge, kIn, t, way[3]);
 
     for (int r = 0; r < 4; ++r) {
@@ -1574,7 +1590,7 @@ void build_northbank() {
 // same inputs - the shipped bake is then not used until `vibe_roadbake` has written it again (the test
 // [roadbake] "the shipped bake" fails while a bake that claims today's inputs is not today's search).
 // 6 adds the paved circuit and access roads branching off the power station road.
-constexpr uint32_t kBuilderVersion = 8;          // ( 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
+constexpr uint32_t kBuilderVersion = 9;          // ( 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
 constexpr uint32_t kBakeMagic = 0x42525656u;          // "VVRB"
 constexpr uint32_t kBakeFormat = 1;
 const char* g_source = "";                             // roadnet::source()
@@ -1665,7 +1681,7 @@ const std::vector<const char*> kBakeHooks = {
     "VIBE_NO_AIRFIELD", "VIBE_NO_BRIDGES", "VIBE_NO_BUS_BAY", "VIBE_NO_DIRT_MOUTH", "VIBE_NO_GATE_ROAD", "VIBE_NO_HILL_PULLOUT",
     "VIBE_NO_HILL_TRACK", "VIBE_NO_HOSPITAL", "VIBE_NO_INTERCHANGE", "VIBE_NO_JUNCTION", "VIBE_NO_LANE", "VIBE_NO_LAUNCH_MOUTH",
     "VIBE_NO_MINE_STOP", "VIBE_NO_PIT_LANE", "VIBE_NO_POWER", "VIBE_NO_QUARRY_ROAD", "VIBE_NO_ROAD_END", "VIBE_NO_SHORESIDE",
-    "VIBE_NO_SIDE_MOUTH", "VIBE_NO_SOUTH_HIGHWAY", "VIBE_SOUTH_BEND", "VIBE_NO_STATION_GAP", "VIBE_NO_WORKS_DEPOT", "VIBE_NO_TRACK",
+    "VIBE_NO_SIDE_MOUTH", "VIBE_NO_SOUTH_HIGHWAY", "VIBE_NO_STATION_GAP", "VIBE_NO_WORKS_DEPOT", "VIBE_NO_TRACK",
 };
 // (not in it: VIBE_OLD_BRIDGE_ENDS - read by the queries, not by build; VIBE_ROAD_BAKE / _VERIFY - this file's own)
 
@@ -2098,6 +2114,7 @@ static void search_network(float water_level) {
             const glm::vec2 p0(S.p[0].x, S.p[0].z), p1(S.p[1].x, S.p[1].z);
             Junction J;
             J.on = true; J.kind = Junction::kSideMouth; J.line = g_shoreside_road;
+            J.stop_side = 2.0f;                                         // (traffic lights since 2026-12-26 - signals.cpp paints their stop line: no give-way dashes)
             J.w = glm::normalize(p1 - p0); J.j = p0 - J.w * 7.0f;       // (its line starts 7 m from the highway's centre line, square to it)
             J.k = S.k; J.s0 = S.s[0] - 7.0f;
             for (float& h : J.hs) h = S.p[0].y;

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "npc/medic.h"
+#include "npc/collection.h"
 #include "npc/fire_response.h"
 
 TEST_CASE("A water monitor accounts for flight time, wind, obstructions and tank capacity", "[fire]") {
@@ -76,6 +77,34 @@ TEST_CASE("The engines reserve separate calls, stop for people, pump and return 
         CHECK(glm::distance(t.bay,t.p)<.2f);
         CHECK(t.tank==FireService::capacity);
     }
+}
+// (2026-12-26: a refuse lorry at a red light was "parked" to everybody: the cars behind it pulled out round it into
+//  what came the other way, and the light never counted it.)
+TEST_CASE("a service vehicle that waits on the road is traffic, not a parked one", "[fire][collection]") {
+    using namespace vibe::npc;
+    collection::Truck t;
+    t.route.duration = 600.0f;
+    t.elapsed = 100.0f;
+    collection::Pose p;
+    p.speed = 0.0f;
+    CHECK((t.box(0, p).flags & kVsParked) == 0);      // stands in a queue on its round
+    p.bin = 2;
+    CHECK((t.box(0, p).flags & kVsParked) != 0);      // at a bin: the others may go round
+    p.bin = -1; p.unload = 0.5f;
+    CHECK((t.box(0, p).flags & kVsParked) != 0);      // tipping
+    p.unload = 1.0f;
+    CHECK((t.box(0, p).flags & kVsParked) == 0);      // done, on its way again
+    t.elapsed = -1.0f;
+    CHECK((t.box(0, p).flags & kVsParked) != 0);      // in its yard
+    p.speed = 8.0f;
+    CHECK((t.box(0, p).flags & kVsParked) == 0);
+
+    FireService::Truck f;
+    f.speed = 0.0f;
+    for (auto ph : { FireService::Ready, FireService::Pump, FireService::Refill }) { f.phase = ph; CHECK((FireService::box(f, 0).flags & kVsParked) != 0); }
+    for (auto ph : { FireService::Return, FireService::Reverse }) { f.phase = ph; CHECK(FireService::box(f, 0).flags == 0); }
+    f.phase = FireService::Respond;
+    CHECK(FireService::box(f, 0).flags == kVsSiren);
 }
 TEST_CASE("Fire engines recover behind a stationary car and rejoin the road", "[fire]") {
     using namespace vibe::npc;

@@ -462,6 +462,58 @@ TEST_CASE("Roadside cafes have a clear entrance and meet the road along the full
     highway::roadnet::reset();
 }
 
+// A ramp that comes in beside a road joined it by a step at right angles, 3 to 6 m to the side: cars on their way back to the
+// coast road, police cars and lorries stood across the ramp's mouth there (npc/road_graph.cpp merge).
+TEST_CASE("no way over the home roads steps sideways where a ramp joins a road", "[roadbake][roadgraph]") {
+    wc::build_streams({}, kWl, [](float,float){return 0.f;}, [](float,float){return kWl;});
+    highway::roadnet::reset();
+    highway::roadnet::search(kWl);
+    std::vector<npc::RoadGraph::LineIn> lines;
+    for(int i=0;i<highway::line_count();++i) {
+        npc::RoadGraph::LineIn l;
+        l.pts=highway::line_points(i);
+        l.closed=i==0;
+        float w=highway::line_width(i);
+        l.lane=highway::line_is_ramp(i)?0.f:(w<.45f?1.5f:w<.9f?1.4f:1.9f);
+        l.half_w=5.5f*w;
+        for(int r=0;r<4;++r) if(highway::ramp_line(r)==i) {
+            l.oneway=true;
+            if(r>=2) std::reverse(l.pts.begin(),l.pts.end());
+        }
+        lines.push_back(std::move(l));
+    }
+    npc::RoadGraph graph;
+    graph.build(lines);
+    glm::vec3 where;
+    const float off=graph.off_road(&where);
+    CAPTURE(where.x,where.z);
+    CHECK(off<.25f);        // (21 cm at one square mouth of a narrow road, in its corner)
+    std::vector<int> ends;
+    for(size_t i=0;i<lines.size();++i) ends.push_back(graph.nearest(lines[i].pts[lines[i].pts.size()/2]));
+    int ways=0;
+    for(int from:ends) for(int to:ends) {
+        std::vector<int> path;
+        if(from==to || !graph.route(from,to,path)) continue;
+        ++ways;
+        const auto pts=graph.lane_points(path);
+        glm::vec2 last(0.f);
+        for(size_t k=1;k<pts.size();++k) {
+            const glm::vec2 d(pts[k].x-pts[k-1].x,pts[k].z-pts[k-1].z);
+            if(glm::length(d)<.2f) continue;
+            const glm::vec2 t=glm::normalize(d);
+            CAPTURE(from,to,pts[k].x,pts[k].z);
+            // (where the way turns back on the road - a goal the other way with nowhere else to turn - it may)
+            const auto step=[&](size_t j){ const auto a=graph.node(path[j]).p,b=graph.node(path[j-1]).p; return glm::vec2(a.x-b.x,a.z-b.z); };
+            bool back=false;
+            for(size_t j=k>5?k-3:2;j<std::min(path.size(),k+3);++j) back=back || glm::dot(step(j),step(j-1))<0;
+            if(!back && last!=glm::vec2(0.f)) REQUIRE(glm::dot(last,t)>.5f);
+            last=t;
+        }
+    }
+    CHECK(ways>100);
+    highway::roadnet::reset();
+}
+
 TEST_CASE("Westvale dispatches two daily collection rounds over home roads", "[collection][roadbake]") {
     using namespace npc::collection;
     wc::build_streams({}, kWl, [](float,float){return 0.f;}, [](float,float){return kWl;});

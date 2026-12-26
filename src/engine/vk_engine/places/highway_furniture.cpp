@@ -408,7 +408,21 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
     in.keep_clear.push_back(glm::vec3(kStationX + 42.7f, kStationZ, 24.0f));           // (the service station's way in: terrain.h)
     const auto& sites = places::home();
     const int posts = sites.layer("road_posts");
+    // (between a road and a ramp that climbs beside it stands the ramp's retaining wall, 6.2 m from the road's middle:
+    //  ramp_wall.h. A board there stood IN the wall, its back across the ramp's shoulder - 2026-12-26)
+    auto in_ramp_wall = [](const road_signs::Sign& s) {
+        for (int r = 0; r < 4; ++r) {
+            const int li = highway::ramp_line(r);
+            if (li < 0 || li == s.road) continue;
+            for (const glm::vec3& p : highway::line_points(li)) {
+                const float d = glm::distance(glm::vec2(p.x, p.z), glm::vec2(s.foot.x, s.foot.z));
+                if (d < 12.0f && p.y > s.foot.y + 0.4f) return true;
+            }
+        }
+        return false;
+    };
     auto ground_sign = [&](const road_signs::Sign& s, SignRec& q) {
+        if (in_ramp_wall(s)) return false;
         q.L = sign_kit::layout(s);
         const glm::vec2 right(s.face.y,-s.face.x);
         const float spread = q.L.posts == 2 ? q.L.post_x[1] : 0.f;

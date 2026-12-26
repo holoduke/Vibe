@@ -222,6 +222,8 @@ For nearby unarmed walkers, `CharacterAnimator::free_motion` reads the distance 
 
 The `[follow]` test compares hand movement and foot positions with `AnimTuning::follow_through` on and off at 30, 60 and 120 Hz. The `[hold]` tests exercise grips, including raising and lowering a phone while walking.
 
+**The shoulder over a hanging arm** (2026-12-26, `CharacterAnimator::shoulder_up`, `AnimTuning::shoulder_up` 0.16 rad). The bodies were modelled with half raised arms and low collarbones; with the arm down their shoulders sloped from the neck. The collarbone is raised as far as the upper arm hangs, and the arm goes on hanging as the pose has it. It runs in `arms()` and over an action clip, there only for an arm that hangs all the way down (a hand on a table stays there) or carries a heavy bag. Not with a rifle in the hands, whose hold is fitted to the shoulders as they are, nor seen from inside. The right collarbone is no longer held 12 degrees under the left on every walk: only under a rifle's butt.
+
 ## Vehicle impacts on pedestrians
 
 For a light bump, `TrafficStep` keeps the initial push in world space while the feet turn away. `traffic_layer` lets the shoulders lag behind the hips, then swings the arms out to balance the recovery step. A near miss keeps its own pose.

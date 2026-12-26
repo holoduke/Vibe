@@ -130,6 +130,11 @@ TEST_CASE("lives: asked about it, a resident tells", "[lives]") {
 
 #include "npc/outings.h"
 
+TEST_CASE("outings: few go out for themselves in the rush hours", "[lives][outings]") {
+    CHECK(npc::outings::most_out(8.0f) < npc::outings::most_out(11.0f) / 3);
+    CHECK(npc::outings::most_out(17.0f) < npc::outings::most_out(18.5f) / 3);
+}
+
 TEST_CASE("outings: some drive out in their free hours, nobody from his work or his bed, and not to a closed door", "[lives][outings]") {
     Population p;
     p.init(98, 900, 4);

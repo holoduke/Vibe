@@ -428,6 +428,24 @@ TEST_CASE("roadfit: the road graph of the ambulances and lorries lies on the bak
     highway::roadnet::reset();
 }
 
+TEST_CASE("signal plan: Shoreside's lights hold the highway and the way out at lines on their lanes", "[signals][roadfit]") {
+    roads();
+    REQUIRE(highway::ready());
+    highway::Junction M;
+    REQUIRE(signal_plan::mouth_of(highway::shoreside_road_line(), M));
+    CHECK(M.stop_side > 1.5f);                                     // (its mouth has no give-way dashes)
+    const signal_plan::T P = signal_plan::plan(M, 1.5f, 0.0f);
+    float len = 0, lo = 0, hi = 0, steep = 0; int bl = -1;
+    REQUIRE(highway::south_highway(len, lo, hi, steep, bl));
+    for (int a = 0; a < 2; ++a) CHECK(std::abs(off_line(highway::line_points(bl), P.app[a].stop) - signal_plan::kMainLane) < 0.4f);
+    CHECK(std::abs(off_line(highway::line_points(highway::shoreside_road_line()), P.app[2].stop) - 1.5f) < 0.3f);
+    // the quarter lies east of the highway: who drives south turns left into it, across the oncoming lane
+    CHECK(P.out.x > 0.7f);
+    CHECK(signal_plan::turner(P) == 0);
+    CHECK(P.app[0].f.y > 0.7f);
+    highway::roadnet::reset();
+}
+
 TEST_CASE("roadfit: all signal bases and cabinets clear the paving and slip lanes", "[signals][roadfit]") {
     roads();
     REQUIRE(highway::ready());
@@ -459,6 +477,8 @@ TEST_CASE("roadfit: all signal bases and cabinets clear the paving and slip lane
     for (const auto& a:T.app) verify("tower",a.foot,a.f);
     REQUIRE(T.zebra.on);
     for (const auto& p:T.zebra.head) verify("tower:walk",p,T.zebra.walk,true);
+    REQUIRE(signal_plan::mouth_of(highway::shoreside_road_line(), M));
+    for (const auto& a:signal_plan::plan(M,1.5f,0.f).app) verify("shoreside",a.foot,a.f);
     for (const auto& J:highway::junctions()) {
         if (!J.on || J.kind!=highway::Junction::kMouth || J.tag!=highway::Junction::kTagAirfield) continue;
         const auto& P = highway::line_points(0);
@@ -470,7 +490,7 @@ TEST_CASE("roadfit: all signal bases and cabinets clear the paving and slip lane
         for (const auto& a:signal_plan::approaches(J.j,d,J.j-f*11.f,f,2.5f))
             verify("airfield",a.foot,a.f);
     }
-    CHECK(checked==29);
+    CHECK(checked==32);
 
     // From Bruna Pass the old mast cleared the two through lanes but sat
     // almost on the centre of the Kestrel Court exit lane.

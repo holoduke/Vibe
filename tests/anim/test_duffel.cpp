@@ -349,7 +349,8 @@ TEST_CASE("duffel: with the bag his shoulders stand as they do without it", "[du
             for (int s = 0; s < 2; ++s) { const float r = rise(a, s); lo[s] = std::min(lo[s], r); sum[s] += r; } ++n;
         }
         INFO(what << ": left mean " << sum[0] / float(n) << " lowest " << lo[0] << ", right mean " << sum[1] / float(n) << " lowest " << lo[1]);
-        for (int s = 0; s < 2; ++s) { CHECK(sum[s] / float(n) > -13.0f); CHECK(lo[s] > -17.0f); CHECK(sum[s] / float(n) < -2.0f); }
+        const float low = clip && !bag ? -13.0f : -6.0f;      // (the takes with nothing in the bent hand - never played so - keep their own height)
+        for (int s = 0; s < 2; ++s) { CHECK(sum[s] / float(n) > low); CHECK(lo[s] > -12.0f); CHECK(sum[s] / float(n) < 6.0f); }      // (2026-12-26: 11 degrees higher than before, AnimTuning::shoulder_up)
     };
     // (the takes hung to 26 and 32 degrees: "his shoulders are too low hanging")
     run(nullptr, false, 0.0f, "stand"); run(nullptr, false, 1.4f, "walk"); run(nullptr, true, 0.0f, "stand+bag"); run(nullptr, true, 1.4f, "walk+bag");

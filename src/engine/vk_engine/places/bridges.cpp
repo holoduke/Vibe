@@ -359,7 +359,7 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::Le
 // VIBE_NO_RAMP_WALLS=1: none (the bank as the ground draws it, to compare).
 template <class Boxes, class Box>
 void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
-                      game::LevelMesh& steel, game::LevelMesh& paint, Box&& obox) {
+                      game::LevelMesh& steel, game::LevelMesh& paint, game::LevelMesh& asphalt, Box&& obox) {
     ramp_wall::slide_line={};
     if (std::getenv("VIBE_NO_RAMP_WALLS")) return;      // VIBE_NO_RAMP_WALLS=1: no retaining walls along the interchange's ramps (the bank the ground draws, to compare)
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
@@ -401,8 +401,23 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
         };
         struct St { glm::vec3 p; glm::vec3 rr, t; ramp_wall::Wall w; };
         for (float sd : { -1.0f, 1.0f }) {
-            std::vector<St> run;
+            std::vector<St> run, missed;      // (missed: one or two stations without a wall between two that have one - the wall goes on across them, not a slit in it)
             auto flush = [&]() {
+                missed.clear();
+                // (one or two stations where the wall jumps to the ramp's edge and back: its parapet stood across the shoulder)
+                for (size_t i = 1; i + 1 < run.size(); ++i) {
+                    const ramp_wall::Wall a = run[i - 1].w;
+                    if (std::abs(run[i].w.face - a.face) < 1.5f) continue;
+                    for (size_t j = i + 1; j <= i + 2 && j < run.size(); ++j) {
+                        const ramp_wall::Wall b = run[j].w;
+                        if (std::abs(b.face - a.face) > 1.0f) continue;
+                        for (size_t k = i; k < j; ++k) {
+                            const float f = float(k + 1 - i) / float(j + 1 - i);
+                            run[k].w = { true, glm::mix(a.face, b.face, f), glm::mix(a.top, b.top, f), std::min(a.foot, b.foot) };
+                        }
+                        break;
+                    }
+                }
                 if (run.size() >= 2) {
                     ++n_walls;
                     for (size_t i = 0; i < run.size(); ++i) {
@@ -451,6 +466,22 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                         const St& B = run[i + 1];
                         const glm::vec3 in_b = B.p + B.rr * (edge - 0.05f), out_b = B.p + B.rr * B.w.face, par_b = B.p + B.rr * (B.w.face - ramp_wall::kParapetW);
                         section.join({in_b,par_b,out_b,B.w.foot,B.w.top},A.rr,quad);
+                        // A WIDE TOP IS A HARD SHOULDER (2026-12-26): where the wall stands well out from the ramp the slab
+                        // between them was a white terrace. Asphalt on it, a metre of concrete left before the parapet.
+                        {
+                            const float wa = A.w.face - edge, wb = B.w.face - edge;
+                            if (std::min(wa, wb) > 3.0f) {
+                                const float lift = 0.015f, oa = A.w.face - 1.35f, ob = B.w.face - 1.35f;
+                                const glm::vec3 v[4] = { ramp_wall::Section::at(in_a, A.w.top + lift), ramp_wall::Section::at(in_b, B.w.top + lift),
+                                                         ramp_wall::Section::at(B.p + B.rr * ob, B.w.top + lift), ramp_wall::Section::at(A.p + A.rr * oa, A.w.top + lift) };
+                                const float u0 = 2.0f * float(i) / 3.0f, u1 = u0 + fr.len / 3.0f;
+                                const glm::vec2 t[4] = { { edge / 3.0f, u0 }, { edge / 3.0f, u1 }, { ob / 3.0f, u1 }, { oa / 3.0f, u0 } };
+                                const uint32_t i0 = uint32_t(asphalt.verts.size());
+                                for (int k4 = 0; k4 < 4; ++k4) asphalt.verts.push_back({ v[k4], up, t[k4].x, t[k4].y });
+                                if (glm::cross(v[1] - v[0], v[3] - v[0]).y > 0.0f) asphalt.idx.insert(asphalt.idx.end(), { i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3 });
+                                else asphalt.idx.insert(asphalt.idx.end(), { i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2 });
+                            }
+                        }
                         // THE COPING AND ITS RAIL (2026-12-22): a cap that stands out 5 cm over both faces - its shadow line
                         // and its drip are what a parapet reads by - and a tube on the posts. Drawn only: the wall's own
                         // faces hold a car, its boxes a walker.
@@ -518,7 +549,17 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                     }
                     if (clear) w = { true, edge + 0.86f, y - 0.02f, std::min(y, g[1]) - 0.45f };
                 }
-                if (!w.on) { flush(); continue; }
+                if (!w.on) {
+                    if (!run.empty() && missed.size() < 2) missed.push_back({ p, rr, t, w }); else flush();
+                    continue;
+                }
+                const ramp_wall::Wall w0 = run.empty() ? w : run.back().w;
+                for (size_t k = 0; k < missed.size(); ++k) {
+                    const float f = float(k + 1) / float(missed.size() + 1);
+                    missed[k].w = { true, glm::mix(w0.face, w.face, f), glm::mix(w0.top, w.top, f), std::min(w0.foot, w.foot) };
+                    run.push_back(missed[k]);
+                }
+                missed.clear();
                 run.push_back({ p, rr, t, w });
             }
             flush();
@@ -807,6 +848,7 @@ void VulkanEngine::place_bridges() {
             const float hw = std::max(kHalf + 0.5f, 4.5f + bridge_deck::kAbutSide);      // (a ramp's shelf is level 4.5 m from its line: highway.cpp bake)
             struct Ab { glm::vec3 p, r; float top; };
             std::vector<Ab> ab;
+            float side[2] = { hw, hw };      // (left, right: never within 1.5 m of another road's asphalt - it is solid)
             float g_lo = 1e9f, g_back = -1e9f, g_in = 1e9f;
             for (float a = -bridge_deck::kAbutBack; a <= bridge_deck::kAbutIn + 0.01f; a += 1.0f) {
                 glm::vec3 p; glm::vec2 d;
@@ -818,6 +860,12 @@ void VulkanEngine::place_bridges() {
                     if (a < 0.0f && std::abs(o) < 0.1f) g_back = std::max(g_back, g);
                     if (a > bridge_deck::kAbutIn - 1.5f) g_in = std::min(g_in, g);
                 }
+                for (int k = 0; k < 2; ++k)
+                    for (float o = kHalf; o < side[k]; o += 0.25f) {
+                        const glm::vec3 q = p + r * ((k ? 1.0f : -1.0f) * (o + 1.5f));
+                        float d, h, s; int li = -1;
+                        if (highway::nearest(q.x, q.z, 8.0f, d, h, s, li) && li != line && std::abs(d) * highway::line_width(li) < highway::kPaved) { side[k] = o; break; }
+                    }
                 ab.push_back({ p, r, p.y - 0.64f });
             }
             if (ab.size() < 3 || g_back - g_in < 0.8f) continue;
@@ -835,16 +883,18 @@ void VulkanEngine::place_bridges() {
             auto at = [](const Ab& A, float o, float y) { return glm::vec3(A.p.x + A.r.x * o, y, A.p.z + A.r.z * o); };
             for (size_t k = 0; k + 1 < ab.size(); ++k) {
                 const Ab& A = ab[k]; const Ab& B = ab[k + 1];
-                face(at(A, -hw, A.top), at(B, -hw, B.top), at(B, hw, B.top), at(A, hw, A.top), up);                  // the top, under the deck
-                for (float sd : { -1.0f, 1.0f })
-                    face(at(A, sd * hw, bot), at(B, sd * hw, bot), at(B, sd * hw, B.top), at(A, sd * hw, A.top), A.r * sd);      // the sides
+                face(at(A, -side[0], A.top), at(B, -side[0], B.top), at(B, side[1], B.top), at(A, side[1], A.top), up);                  // the top, under the deck
+                for (int k2 = 0; k2 < 2; ++k2) {
+                    const float sd = k2 ? 1.0f : -1.0f, o = sd * side[k2];
+                    face(at(A, o, bot), at(B, o, bot), at(B, o, B.top), at(A, o, A.top), A.r * sd);      // the sides
+                }
             }
             for (const Ab* E : { &ab.front(), &ab.back() }) {
                 const glm::vec3 t = glm::normalize(ab.back().p - ab.front().p) * (E == &ab.front() ? -1.0f : 1.0f);
-                face(at(*E, -hw, bot), at(*E, hw, bot), at(*E, hw, E->top), at(*E, -hw, E->top), glm::vec3(t.x, 0.0f, t.z));      // the two faces across
+                face(at(*E, -side[0], bot), at(*E, side[1], bot), at(*E, side[1], E->top), at(*E, -side[0], E->top), glm::vec3(t.x, 0.0f, t.z));      // the two faces across
             }
             log::infof("[bridge] %d: a flyover's abutment at (%.0f, %.1f, %.0f): %.1f m wide, the ground falls %.1f m under the deck's first %.0f m",
-                       b, double(ab.front().p.x), double(ab.front().top), double(ab.front().p.z), double(2.0f * hw), double(g_back - g_in), double(bridge_deck::kAbutIn));
+                       b, double(ab.front().p.x), double(ab.front().top), double(ab.front().p.z), double(side[0] + side[1]), double(g_back - g_in), double(bridge_deck::kAbutIn));
         }
         const float len = st.back().s - st.front().s;
         const int   n_piers = slab ? 0 : std::max(0, int(std::round(len / (lane ? 22.0f : 30.0f))) - 1);
@@ -937,7 +987,7 @@ void VulkanEngine::place_bridges() {
     }
     ramp_wall::walk_boxes.begin=world_.aabbs.size();
     kits.push_back(new_kit());
-    place_ramp_walls(kits.back().cast, world_.aabbs, rt_.water_level, kits.back().steel, paint, obox);
+    place_ramp_walls(kits.back().cast, world_.aabbs, rt_.water_level, kits.back().steel, paint, sheet_asphalt, obox);
     ramp_wall::walk_boxes.end=world_.aabbs.size();
     place_ramp_gores(sheet_asphalt, rt_.water_level);
     game::LevelMesh paver = start(41, glm::vec3(0.52f, 0.55f, 0.58f));      // (the tower's paving: rocket.cpp's g_paver. 2026-12-25: at 1.0 the scan's 0.39 of warm grey burnt out to white in the sun beside the asphalt; a weathered pavement is 0.2)

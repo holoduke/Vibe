@@ -347,7 +347,9 @@ void VulkanEngine::signals_setup() {
         return q;
     };
     // `ins`: each approach's stop line (the lane's middle there), its way, its pole - southbound, northbound, out of the side road.
-    auto junction = [&](const char* name, glm::vec2 jc, signal_plan::Approaches ins, const int (&group)[3]) {
+    // `turner` (-1: none): the approach whose turn into the side road crosses the oncoming lane - it gets the protected turn of the
+    // shopping centre's lights (npc/crossing.h: the main road, that way alone, the side road).
+    auto junction = [&](const char* name, glm::vec2 jc, signal_plan::Approaches ins, const int (&group)[3], int turner = -1) {
     for (auto& in : ins) {
         const auto q = site(in.foot,in.f,right_of(in.f));
         if (!q) return -1;
@@ -357,6 +359,12 @@ void VulkanEngine::signals_setup() {
     for (int a = 0; a < 3; ++a) {
         npc::TcApproach A; A.name = an[a]; A.dir = ins[size_t(a)].f; A.phase = group[a];
         A.stop = ins[size_t(a)].stop;
+        if (turner >= 0) {
+            A.phase = a == 2 ? npc::kPhSide : npc::kPhMain;
+            if (a == turner) { A.also = 1u << npc::kPhTurn; A.turn = npc::kPhTurn; }
+            A.keep_clear = a < 2;
+            J.n_phase = 3;
+        }
         J.app.push_back(A);
     }
     const int ji = G.centre.add(J);
@@ -500,6 +508,16 @@ void VulkanEngine::signals_setup() {
             junction("airfield", M.j, signal_plan::approaches(M.j, sb, M.j - into * 11.0f, into, 2.5f), tower_like ? kTower : kSplit);
             break;
         }
+    // SHORESIDE'S MOUTH on the south highway (2026-12-26, the owner: "fix rush hour, improve road works"). A third of the commuters
+    // live down that road. On give-way rules alone a car that turned left into it stood in the one southbound lane until the
+    // northbound rush had a gap, the whole highway behind it, and the way out needed a gap in both ways: its head stood 40 s and
+    // more with up to eight behind it. The shopping centre's phases: the highway both ways, the left turn in alone when somebody
+    // waits for it, the side road when somebody waits there. VIBE_NO_SHORE_SIGNALS=1: no lights there.
+    if (highway::Junction M; !std::getenv("VIBE_NO_SHORE_SIGNALS") && !std::getenv("VIBE_NO_SHORESIDE") && signal_plan::mouth_of(highway::shoreside_road_line(), M)) {
+        const signal_plan::T P = signal_plan::plan(M, 1.5f, 0.0f);
+        static const int kPh[3] = { 0, 0, 1 };
+        junction("shoreside", P.jc, { P.app[0], P.app[1], P.app[2] }, kPh, signal_plan::turner(P));
+    }
     // THE SHOPPING CENTRE'S TWO JUNCTIONS (2026-12-10, the owner: "the entrance to the shopping mall must be much more
     // serious, also from the other side ... including stoplights"): mall/main on the coast road, mall/east on the south
     // highway. The poles stand at the marks of the place's sidecar (engine/place_marks.h; the way out's stop line is

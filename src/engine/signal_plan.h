@@ -140,6 +140,9 @@ inline T plan(const highway::Junction& M, float side_lane, float walk) {
     return P;
 }
 
+// The main road's approach whose turn into the side road crosses the oncoming lane (0, 1): the side road leaves on its left.
+inline int turner(const T& P) { return glm::dot(P.out, right_of(P.app[0].f)) < 0.0f ? 0 : 1; }
+
 // The record of the side road `line` (false: none - VIBE_NO_SIDE_MOUTH, or the road is not there).
 inline bool mouth_of(int line, highway::Junction& out) {
     if (line < 0) return false;

@@ -298,6 +298,7 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
                 auto dmin = [&](const std::vector<glm::vec3>& L) { float d = 1e9f; for (const glm::vec3& p : L) d = std::min(d, glm::distance(xz2(p), q)); return d; };
                 const bool sb_near = dmin(sb) < dmin(nb);
                 mouth("mall-main", sb_near ? sb : nb, sb_near ? nb : sb, m_in, m_out, xz2(M.front()), lights);
+                // (LIGHTS THERE SINCE 2026-12-26, the owner: "fix rush hour": signals.cpp. VIBE_NO_SHORE_SIGNALS=1: its turns give way as before.)
                 // SHORESIDE, A THIRD HOME (the owner: "also from the other side (direction residential town)"): some of the
                 // commuters live in the quarter 900 m down the south highway. They leave by its road (a lane each way, the turns
                 // at its mouth give way - no lights there) for the tower, or north for the shopping centre, which they enter by
@@ -310,7 +311,7 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
                         const glm::vec2 sq = xz2(SR[3]);
                         auto sdmin = [&](const std::vector<glm::vec3>& L) { float d = 1e9f; for (const glm::vec3& p : L) d = std::min(d, glm::distance(xz2(p), sq)); return d; };
                         const bool s_near = sdmin(sb) < sdmin(nb);
-                        mouth("shore", s_near ? sb : nb, s_near ? nb : sb, s_in, s_out, xz2(SR.front()), false, true);      // (cornered turns: they stay on the mouth's paving)
+                        mouth("shore", s_near ? sb : nb, s_near ? nb : sb, s_in, s_out, xz2(SR.front()), !std::getenv("VIBE_NO_SIGNALS") && !std::getenv("VIBE_NO_SHORE_SIGNALS"), true);      // (cornered turns: they stay on the mouth's paving)
                         shore_home=int(S.homes.size());
                         S.homes.push_back({ "shoreside", l_out, l_in, 0.3f });
                     }

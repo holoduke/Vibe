@@ -132,7 +132,9 @@ public:
         const glm::vec2 f(std::sin(t.yaw),-std::cos(t.yaw));
         b.c=glm::vec2(t.p.x,t.p.z)-bodyOffset*f;
         b.vel=t.speed*f;
-        b.flags=t.phase==Respond ? kVsSiren : t.speed==0 ? kVsParked : 0;
+        // (on its way back it is traffic, also where it stands: at a red light it was driven round as if nobody sat in it)
+        const bool onRoad=t.phase==Return || t.phase==Reverse;
+        b.flags=t.phase==Respond ? kVsSiren : t.speed==0 && !onRoad ? kVsParked : 0;
         return b;
     }
     static float distance(glm::vec3 a,glm::vec3 b){return glm::length(glm::vec2(a.x-b.x,a.z-b.z));}

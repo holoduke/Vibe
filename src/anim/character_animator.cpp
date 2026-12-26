@@ -815,7 +815,7 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
                 }
             }
             rt.local_to_model(*ctx_, pose_, model_);
-        }
+        } else if (!in.seated && !swims) for (int s = 0; s < 2; ++s) shoulder_up(in, s);      // (arms() does it for the others)
     }
     else {
     float ground_dist = 1e9f;
@@ -3346,6 +3346,35 @@ glm::mat4 CharacterAnimator::fp_weapon_motion(const CharacterAnimationInput& in)
     return glm::translate(glm::mat4(1.0f), tr * k) * glm::translate(glm::mat4(1.0f), pv) * glm::mat4_cast(q) * glm::translate(glm::mat4(1.0f), -pv);
 }
 
+// THE SHOULDER STAYS UP OVER A HANGING ARM (2026-12-26, the owner: "our character has lowered shoulders too much"). The bodies
+// were made with the arms half raised and their collarbones as low as that pose has them; with the arm down the flesh over the
+// joint comes down with it and the shoulders slope from the neck. So the collarbone of side s is raised by tuning.shoulder_up
+// as far as the upper arm hangs, and the arm goes on hanging as the pose has it. Over a moving body (arms()) and over an action
+// clip that hangs its arm all the way down - so nobody's shoulders change height between the two. True: the arm was moved.
+bool CharacterAnimator::shoulder_up(const CharacterAnimationInput& in, int s) {
+    const Rig& rig = set_.runtime->rig();
+    const int c = rig[s == 0 ? Role::LeftShoulder : Role::RightShoulder], u = rig[s == 0 ? Role::LeftArm : Role::RightArm];
+    const int fa = rig[s == 0 ? Role::LeftForeArm : Role::RightForeArm], hd = rig[s == 0 ? Role::LeftHand : Role::RightHand];
+    if (tuning.shoulder_up == 0.0f || in.first_person || in.seated || c < 0 || u < 0 || fa < 0 || hd < 0) return false;
+    const auto at = [&](int j) { return glm::vec3(model_[size_t(j)][3]); };
+    // (none at 29 degrees under level - an aim, a reach -, all of it from 63; none with a rifle in the hands: its hold is
+    //  fitted to the shoulders as they are)
+    float hang = smooth01((-girdle::elevation(at(fa) - at(u)) - 0.5f) / 0.6f);
+    // (an action's hands may lie on something - a table, a hip, a phone: they stay there. Only an arm that hangs all the way down)
+    if (in.action_clip >= 0) hang *= smooth01((-girdle::elevation(at(hd) - at(fa)) - 0.6f) / 0.5f);
+    // (an arm with a heavy bag in its hand is hung straight down afterwards, whatever the clip has it do: hold_layer.cpp)
+    hang = std::max(hang, std::clamp(in.hold_hang[s], 0.0f, 1.0f) * hold_w_[s]);
+    const float up = tuning.shoulder_up * hang * (held_ == HeldItem::Rifle ? 1.0f - smooth01(equip_t_) : 1.0f);
+    if (up < 1e-4f) return false;
+    const glm::vec3 from = glm::normalize(at(u) - at(c));
+    const glm::quat q = quat_from_to(from, girdle::limit_drop(from, from, girdle::elevation(from) + up));
+    rotate_in_model(c, q);
+    set_.runtime->local_to_model(*ctx_, pose_, model_, c);
+    rotate_in_model(u, glm::inverse(q));
+    set_.runtime->local_to_model(*ctx_, pose_, model_, u);
+    return true;
+}
+
 void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     const IAnimationRuntime& rt = *set_.runtime;
     const Rig& rig = rt.rig();
@@ -3372,7 +3401,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             const float elevation = girdle::elevation(d);
             // In radians, leave more room for the right side's subsequent lift.
             const float neutral = in.arms_over_clip ? (s == 0 ? -0.12f : -0.22f)
-                                                    : (s == 0 ? -0.09f : -0.30f);
+                                                    : (s == 0 ? -0.09f : held_ == HeldItem::Rifle ? -0.30f : -0.09f);      // (2026-12-26: the right one lower only under a rifle's butt - it hung 8 degrees under the left at every walk)
             const float target = neutral + 0.075f * std::tanh((elevation - neutral) / 0.075f);
             const float angle = glm::mix(elevation, target, relax);
             if (std::abs(angle - elevation) > 1e-5f) {
@@ -3384,6 +3413,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 d = glm::vec3(model_[size_t(u)][3]) - glm::vec3(model_[size_t(c)][3]);
             }
         }
+        if (shoulder_up(in, s)) d = glm::vec3(model_[size_t(u)][3]) - glm::vec3(model_[size_t(c)][3]);
         dbg_.clav_e0[s] = girdle::elevation(d);
         if (tuning.clav_drop_max >= 0.0f) clav_floor[s] = dbg_.clav_e0[s] - tuning.clav_drop_max;
         if (tuning.clav_lift_max >= 0.0f) {

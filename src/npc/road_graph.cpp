@@ -57,13 +57,37 @@ float foot_on(const std::vector<glm::vec3>& P, const Arc& A, bool closed, glm::v
 }
 }  // namespace
 
-void RoadGraph::build(const std::vector<LineIn>& lines, float step) {
+void RoadGraph::build(const std::vector<LineIn>& given, float step) {
+    // (2026-12-26: a side road whose last point lies in the MIDDLE of the road it meets - the castle lane on the coast road -
+    //  sent whoever left it to that middle and only then round: it is cut back to that road's edge, as every other mouth is)
+    std::vector<LineIn> lines = given;
+    for (size_t li = 0; li < lines.size(); ++li) for (int e = 0; e < 2; ++e) {
+        std::vector<glm::vec3>& P = lines[li].pts;
+        if (lines[li].closed || P.size() < 4) continue;
+        const Arc A = arc_of(P, false);
+        if (A.total < 40.0f) continue;
+        const glm::vec3 E = e == 0 ? P.front() : P.back();
+        const glm::vec2 d = xz(E) - xz(point_at(P, A, false, e == 0 ? 4.0f : A.total - 4.0f));
+        for (size_t lj = 0; lj < given.size(); ++lj) {
+            if (lj == li || given[lj].pts.size() < 2) continue;
+            float s; glm::vec3 p; glm::vec2 t;
+            const float off = foot_on(given[lj].pts, arc_of(given[lj].pts, given[lj].closed), given[lj].closed, xz(E), s, p, t);
+            if (off > 0.6f * given[lj].half_w || std::abs(p.y - E.y) > 3.5f || std::abs(d.x * t.y - d.y * t.x) < 0.7f * glm::length(d)) continue;
+            const float cut = given[lj].half_w + 1.5f - off;
+            const glm::vec3 at = point_at(P, A, false, e == 0 ? cut : A.total - cut);
+            std::vector<glm::vec3> q;
+            if (e == 0) { q.push_back(at); for (size_t i = 0; i < P.size(); ++i) if (A.s[i] > cut + 0.3f) q.push_back(P[i]); }
+            else { for (size_t i = 0; i < P.size(); ++i) if (A.s[i] < A.total - cut - 0.3f) q.push_back(P[i]); q.push_back(at); }
+            if (q.size() >= 2) P = std::move(q);
+            break;
+        }
+    }
     nodes_.clear(); adj_.clear(); lines_.clear(); joins_ = 0; turns_ = 0; join_log_.clear();
     const int NL = int(lines.size());
     std::vector<Arc> arcs; arcs.resize(size_t(NL));
     for (int li = 0; li < NL; ++li) {
         arcs[size_t(li)] = arc_of(lines[size_t(li)].pts, lines[size_t(li)].closed);
-        lines_.push_back({ lines[size_t(li)].pts, lines[size_t(li)].closed, lines[size_t(li)].half_w, lines[size_t(li)].oneway });
+        lines_.push_back({ given[size_t(li)].pts, lines[size_t(li)].closed, lines[size_t(li)].half_w, lines[size_t(li)].oneway });
     }
     auto usable = [&](int li) { return lines[size_t(li)].pts.size() >= 2; };
 
@@ -76,6 +100,8 @@ void RoadGraph::build(const std::vector<LineIn>& lines, float step) {
         bool straight = false;      // (end to end: a plain edge)
         bool out = true, in = true; // may be driven end -> other (out of this line), other -> end (into it)
         float lane_self = 0.0f, lane_other = 0.0f;
+        bool merge = false;         // (it comes in beside the other road, not across it: an S from one direction into the other)
+        glm::vec2 d{0.0f}, o{0.0f}; // (merge: the way out of this line at its end, and the other road's on from there)
     };
     std::vector<Attach> att;
     std::vector<Turn> turns;
@@ -126,7 +152,8 @@ void RoadGraph::build(const std::vector<LineIn>& lines, float step) {
                 continue;
             }
             const float cr = std::abs(d.x * bt.y - d.y * bt.x);                  // (1: a square T, 0: a merge)
-            const float R = 30.0f + (10.0f - 30.0f) * cr;
+            // (a merge: six metres along for every metre it lies to the side - on a road that bends, a longer one cut the bend)
+            const float R = cr < 0.5f ? std::clamp(6.0f * (bd + O.half_w), 16.0f, 30.0f + (10.0f - 30.0f) * cr) : 30.0f + (10.0f - 30.0f) * cr;
             std::string what;
             for (int sg = -1; sg <= 1; sg += 2) {
                 const float sigma = float(sg);
@@ -140,6 +167,12 @@ void RoadGraph::build(const std::vector<LineIn>& lines, float step) {
                 T.in = self_in && (!O.oneway || sg < 0);
                 if (!T.out && !T.in) continue;
                 T.lane_self = L.lane; T.lane_other = O.lane;
+                T.merge = cr < 0.5f; T.d = d;
+                {
+                    const glm::vec2 on = xz(point_at(O.pts, OA, O.closed, O.closed ? std::fmod(sa + 2.0f + OA.total, OA.total) : std::min(sa + 2.0f, OA.total)))
+                                       - xz(point_at(O.pts, OA, O.closed, O.closed ? std::fmod(sa - 2.0f + OA.total, OA.total) : std::max(sa - 2.0f, 0.0f)));
+                    T.o = (glm::length(on) > 1e-3f ? glm::normalize(on) : bt) * sigma;
+                }
                 T.att = int(att.size()); att.push_back({ best, O.closed ? std::fmod(sa + OA.total, OA.total) : sa });
                 turns.push_back(T);
                 what += sg > 0 ? " +" : " -";
@@ -186,6 +219,9 @@ void RoadGraph::build(const std::vector<LineIn>& lines, float step) {
             nodes_.push_back({ items[i].p, li, L.lane });
             last_s = items[i].s;
         }
+        // (a closed road's last point on its first: one node, not two - the step of no length between them has no direction,
+        //  and a way could turn back over it for nothing)
+        if (L.closed && int(nodes_.size()) - sp.first > 3 && items.back().atts.empty() && flat_dist(nodes_.back().p, nodes_[size_t(sp.first)].p) < 0.25f) nodes_.pop_back();
         sp.count = int(nodes_.size()) - sp.first;
         spans.push_back(sp);
     }
@@ -218,10 +254,18 @@ void RoadGraph::build(const std::vector<LineIn>& lines, float step) {
             // Hold the approach tangent longer on square corners so the
             // vehicle clears the signal before turning. Preserve straight merges.
             const glm::vec3 a = P1-P0, b = P2-P1;
-            const float bend = std::abs(a.x*b.z-a.z*b.x) / std::max(.001f, glm::length(a)*glm::length(b));
+            const float bend = T.merge ? 0.0f : std::abs(a.x*b.z-a.z*b.x) / std::max(.001f, glm::length(a)*glm::length(b));
             const float v = 1.f-u;
-            const glm::vec3 q = v*v*P0 + 2.f*u*v*P1 + u*u*P2 +
-                                .22f*bend*u*v*(v*a-u*b);
+            glm::vec3 q = v*v*P0 + 2.f*u*v*P1 + u*u*P2 +
+                          .22f*bend*u*v*(v*a-u*b);
+            // (2026-12-26: a ramp beside the road it joins has the corner - its end's foot on that road's middle - at its
+            //  SIDE, 3 to 6 m off: the way began with a step at right angles, and whoever drove it at a crawl stood there for
+            //  good, across the ramp's mouth. Out along the ramp and in along the road instead.)
+            if (T.merge) {
+                const float len = flat_dist(P0, P2), h0 = u*u*(2.f*u-3.f)+1.f, h1 = u*v*v*len, h3 = -u*u*v*len;
+                const glm::vec2 s = h0*xz(P0) + h1*T.d + (1.f-h0)*xz(P2) + h3*T.o;
+                q = glm::vec3(s.x, glm::mix(P0.y, P2.y, u), s.y);
+            }
             // Reserve inside wheel clearance on bends, blending back into
             // the normal lane offset at both ends.
             const float lane = T.lane_self + (T.lane_other - T.lane_self) * u;
@@ -246,20 +290,34 @@ int RoadGraph::nearest(glm::vec3 p, float* d) const {
     return best;
 }
 
+// The search goes over the graph's STEPS (from one node to the next), not its nodes: what a step costs depends on the one
+// before it. A TURN BACK ON THE ROAD - more than about 107 degrees at a node - costs kTurnBack metres on top (2026-12-26):
+// by nodes alone the shortest way onto a ramp from the wrong side was past its mouth and round on the spot into it, and a
+// car on such a way stood across the highway. It is still found where there is no other (a dead end).
 bool RoadGraph::route(int from, int to, std::vector<int>& path, float* length, const Obstruction* avoid) const {
+    constexpr float kTurnBack = 1500.0f;
     path.clear();
     const int n = int(nodes_.size());
     if (from < 0 || to < 0 || from >= n || to >= n) return false;
-    std::vector<float> dist(size_t(n), std::numeric_limits<float>::max());
-    std::vector<int> prev(size_t(n), -1);
-    using QE = std::pair<float, int>;
+    // (a step's number: its node's first plus its place among that node's edges)
+    std::vector<int> first(size_t(n) + 1, 0);
+    for (int i = 0; i < n; ++i) first[size_t(i) + 1] = first[size_t(i)] + int(adj_[size_t(i)].size());
+    const size_t ns = size_t(first[size_t(n)]);
+    std::vector<float> dist(ns, std::numeric_limits<float>::max());
+    std::vector<int> prev(ns, -1), tail(ns, -1);
+    struct QE { float d; int step, node; bool operator>(const QE& o) const { return d > o.d; } };
     std::priority_queue<QE, std::vector<QE>, std::greater<QE>> q;
-    dist[size_t(from)] = 0.0f; q.push({ 0.0f, from });
-    while (!q.empty()) {
-        const auto [d, u] = q.top(); q.pop();
-        if (d > dist[size_t(u)]) continue;
-        if (u == to) break;
-        for (const Edge& e : adj_[size_t(u)]) {
+    q.push({ 0.0f, -1, from });
+    int last = -1; bool found = from == to;
+    while (!q.empty() && !found) {
+        const QE at = q.top(); q.pop();
+        const int u = at.node;
+        if (at.step >= 0 && at.d > dist[size_t(at.step)]) continue;
+        if (u == to) { last = at.step; found = true; break; }
+        const glm::vec2 in = at.step >= 0 ? xz(nodes_[size_t(u)].p) - xz(nodes_[size_t(tail[size_t(at.step)])].p) : glm::vec2(0.0f);
+        const float inl = glm::length(in);
+        for (size_t k = 0; k < adj_[size_t(u)].size(); ++k) {
+            const Edge& e = adj_[size_t(u)][k];
             if (avoid) {
                 const auto a = nodes_[size_t(u)].p;
                 const auto ab = nodes_[size_t(e.to)].p - a;
@@ -268,12 +326,15 @@ bool RoadGraph::route(int from, int to, std::vector<int>& path, float* length, c
                 const auto delta = a + ab*f - avoid->at;
                 if (std::abs(delta.y) <= 3.f && glm::dot(xz(delta), xz(delta)) < avoid->radius*avoid->radius) continue;
             }
-            const float nd = d + e.len;
-            if (nd < dist[size_t(e.to)]) { dist[size_t(e.to)] = nd; prev[size_t(e.to)] = u; q.push({ nd, e.to }); }
+            const glm::vec2 out = xz(nodes_[size_t(e.to)].p) - xz(nodes_[size_t(u)].p);
+            const bool back = glm::dot(in, out) < -0.3f * inl * glm::length(out);
+            const float nd = at.d + e.len + (back ? kTurnBack : 0.0f);
+            const size_t s = size_t(first[size_t(u)]) + k;
+            if (nd < dist[s]) { dist[s] = nd; prev[s] = at.step; tail[s] = u; q.push({ nd, int(s), e.to }); }
         }
     }
     ++routes_;
-    if (from != to && prev[size_t(to)] < 0) {
+    if (!found) {
         if (avoid) return false; // No bypass is normal on a single access road.
         ++no_route_;
         char b[200];
@@ -282,10 +343,15 @@ bool RoadGraph::route(int from, int to, std::vector<int>& path, float* length, c
         if (route_log_.size() < 4000) route_log_ += b;
         return false;
     }
-    for (int v = to; v >= 0; v = (v == from ? -1 : prev[size_t(v)])) path.push_back(v);
+    path.push_back(to);
+    float len = 0.0f;
+    for (int s = last; s >= 0; s = prev[size_t(s)]) {
+        path.push_back(tail[size_t(s)]);
+        len += flat_dist(nodes_[size_t(path[path.size() - 2])].p, nodes_[size_t(path.back())].p);
+    }
     std::reverse(path.begin(), path.end());
     backwards_ += backwards(path);
-    if (length) *length = dist[size_t(to)];
+    if (length) *length = len;
     return true;
 }
 
@@ -338,7 +404,12 @@ std::vector<glm::vec3> RoadGraph::lane_points(const std::vector<int>& path) cons
     out.reserve(path.size());
     for (size_t i = 0; i < path.size(); ++i) {
         const Node& N = nodes_[size_t(path[i])];
-        const glm::vec3 a = nodes_[size_t(path[i > 0 ? i - 1 : i])].p, b = nodes_[size_t(path[i + 1 < path.size() ? i + 1 : i])].p;
+        // (the way there: from a point at least half a metre before to one as far after - where the course closes two of its
+        //  points lie on each other, and the lane went to the road's middle and back there)
+        size_t i0 = i, i1 = i;
+        while (i0 > 0 && flat_dist(nodes_[size_t(path[i0])].p, N.p) < 0.5f) --i0;
+        while (i1 + 1 < path.size() && flat_dist(nodes_[size_t(path[i1])].p, N.p) < 0.5f) ++i1;
+        const glm::vec3 a = nodes_[size_t(path[i0])].p, b = nodes_[size_t(path[i1])].p;
         glm::vec2 f(b.x - a.x, b.z - a.z);
         const float fl = glm::length(f);
         if (fl < 1e-3f) { out.push_back(N.p); continue; }

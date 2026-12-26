@@ -43,6 +43,7 @@ road castle_lane    speed 40   mouth none   bends auto      # (its stop sign is 
 road quarry_road    speed 30   mouth stop   bends auto
 road tower_road     speed 30   mouth none   walk 2.0       # (traffic lights: signals.cpp; walk: a pavement each side - bridges.cpp place_road_walks)
 road hospital_road  speed 30   mouth giveway
+road shoreside/access  speed 50   mouth none       # (traffic lights: signals.cpp)
 road harbor/access  speed 40   mouth giveway   walk 2.0
 road russet_point/access  speed 40   mouth giveway   bends auto
 

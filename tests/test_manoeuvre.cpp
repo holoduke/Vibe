@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "npc/manoeuvre.h"
+#include "npc/bay_turn.h"
 #include "npc/vehicle_space.h"
 
 using namespace vibe;
@@ -694,4 +695,30 @@ TEST_CASE("plan: the land laid on several threads is the land laid on one", "[pl
     CHECK(differ == 0);
     CHECK(kinds[kSurfNoGo] > 0);          // (the slopes and the water did shut some of it)
     CHECK(kinds[kSurfGrass] > 0);
+}
+
+// The race circuit's car park: the aisle 4.75 m from the bays' middles, a bay every 2.9 m. The one curve every car took
+// went through the car in the bay before, and five cars stood there in every rush hour.
+TEST_CASE("a car turns into a bay clear of the cars parked beside it", "[npc][commute][bayturn]") {
+    using namespace vibe::npc;
+    const float hl = 2.40f * kVsBodyL, hw = 1.02f * kVsBodyW;
+    const glm::vec3 bay(0.0f); const glm::vec2 nose(0.0f, -1.0f);
+    for (const float row : { 4.75f, 5.25f, 6.0f }) for (const float way_x : { -1.0f, 1.0f }) {
+        CAPTURE(row, way_x);
+        std::vector<VBox> beside;
+        for (const float x : { -5.8f, -2.9f, 2.9f, 5.8f }) beside.push_back(vs_box(1, glm::vec3(x, 0.0f, 0.0f), 0.0f, hl, hw));
+        auto at = [&](float off, glm::vec3& p, glm::vec2& t) { p = glm::vec3(-way_x * off, 0.0f, row); t = glm::vec2(way_x, 0.0f); return true; };
+        glm::vec3 a; glm::vec2 t; at(6.0f, a, t);
+        // (usual: 6 m before the bay)
+        const float before = bay_turn::room(bay_turn::way(a, t, bay, nose, bay_turn::Turn{}), hl, hw, beside);
+        const bay_turn::Turn w = bay_turn::choose(at, 6.0f, bay, nose, hl, hw, beside);
+        CAPTURE(before, w.off, w.straight);
+        CHECK(w.room >= std::min(before, bay_turn::kRoom) - 0.01f);
+        CHECK(w.room > 0.1f);
+        if (row < 5.0f) CHECK(before < 0.0f);
+        at(w.off, a, t);
+        const auto line = bay_turn::way(a, t, bay, nose, w);
+        CHECK(glm::distance(line.front(), a) < 1e-3f);
+        CHECK(glm::distance(line.back(), bay) < 1e-3f);
+    }
 }

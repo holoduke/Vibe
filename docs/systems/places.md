@@ -1854,7 +1854,10 @@ called in the frame before `jeep_tick`).
   spread std/mean, least and most over 120 frames).
 - **The road graph** (`npc/road_graph.h|.cpp`): every highway line (the course closed, the castle lane, the south highway, the
   ramps, the side roads) as nodes ~8 m apart, joined where a line's open end lies within 25 m of another (160 m when nothing is
-  nearer); Dijkstra; `lane_points` puts a route on the right-hand lane (1.9 m on the highways, 1.4 on the side roads, the middle
+  nearer); Dijkstra; (2026-12-26: over the STEPS from node to node, so that turning back on the road can cost 1500 m extra - by nodes alone the
+  shortest way onto a ramp was past its mouth and round on the spot; a line that comes in BESIDE a road, a ramp, joins it by an
+  S and not by a corner 3 to 6 m to its side; a side road drawn to the middle of the road it meets is cut back to that road's
+  edge; test `[roadgraph]`: no way over the home roads steps sideways) `lane_points` puts a route on the right-hand lane (1.9 m on the highways, 1.4 on the side roads, the middle
   of a ramp or the one-lane castle lane). Ramps are ONE-WAY (2026-12-01; `medic_world.cpp` / `quarry.cpp` give them in their
   driving order from `highway::ramp_line`, R4 and R3 reversed): no route takes one against the traffic. For
   anything else that must drive somewhere by road.
@@ -3101,8 +3104,8 @@ cross the road when possible."
   aisle), the east half's the middle lane to the crossing before the doors.
 - Of every five bays along a row three are kept free of the package's own parked cars (`place_bay_reserved`, id `mall`):
   the middle one is a visitor's, its neighbours stay empty.
-- **Shoreside is a third home** (`shore-in / -out` on its road, the four turns at its mouth giving way - no lights
-  there; share 0.3 against the airfield's 0.8 and the station's 0.2): its people drive south to the tower or north to
+- **Shoreside is a third home** (`shore-in / -out` on its road, the four turns at its mouth; traffic lights
+  there since 2026-12-26; share 0.3 against the airfield's 0.8 and the station's 0.2): its people drive south to the tower or north to
   the shopping centre, which they enter by the east road and leave by it - the east junction's traffic. If the graph
   is not usable with it, the commuters are set up without it (`npc_commute_set`). `VIBE_NO_SHORE_COMMUTE=1`.
 - Two things learnt in the runs: two turn lanes that END AT ONE POINT of a lane join each other's end, not the lane

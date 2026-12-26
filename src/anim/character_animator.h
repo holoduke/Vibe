@@ -418,6 +418,7 @@ struct AnimTuning {
     float airborne_pose_strength = 1.0f; // 0 = keep standing pose in the air (comparison)
     float air_sway = 1.0f;               // movement of the limbs through a long fall
     bool  shoulder_weapon = true;        // seen from outside, the rifle's butt is in the shoulder (off: where the player's own view has it)
+    float shoulder_up = 0.16f;           // radians a collarbone is raised over the bodies' own low one while its arm hangs, seen from outside (arms() THE SHOULDER STAYS UP; 0: off)
     float clav_drop_max = 0.05f;         // radians a collarbone may sink under the pose's own when a reach turns it (anim/shoulder_girdle.h kMaxDrop; < 0: no floor, as before 2026-12-10)
     // (2026-12-12, agent "aimgrid2"; docs/animation/aim_grid.md "The shoulder") radians a collarbone may RISE over the pose's own
     // when arms() turns it - to the butt (shouldered) or toward a far hand (the girdle). < 0: no ceiling (as before: 25 - 50
@@ -916,6 +917,7 @@ private:
     std::vector<glm::mat4> aim_model_;         // (scratch: the aim clip in model space)
     float  aim_delta_ = 0.0f;                  // (the clip's gun line against its root's facing, radians: taken off)
     void feet(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float accel);
+    bool shoulder_up(const CharacterAnimationInput& in, int s);
     void arms(const CharacterAnimationInput& in);
     void seated(const CharacterAnimationInput& in);
     void swim(const CharacterAnimationInput& in);                       // in deep water (swim_layer.cpp)

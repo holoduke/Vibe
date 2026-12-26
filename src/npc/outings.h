@@ -19,6 +19,9 @@ enum Site : int { None = -1, Tower = 0, Shops = 1, Circuit = 3 };       // (as C
 struct Hours { float from, to; };
 inline Hours hours(int site) { return site == Shops ? Hours{ 8.5f, 20.0f } : site == Circuit ? Hours{ 10.0f, 19.0f } : Hours{ 8.0f, 22.0f }; }
 inline bool open(int site, float hour) { const Hours h = hours(site); return hour >= h.from && hour < h.to; }
+// How many of the drivers may be out for themselves at once: few while the others drive to work and home - nobody goes to the
+// shops for fun through the evening's queue (2026-12-26: with 28 out at 17 h the way out of Shoreside stood twice as often).
+inline int most_out(float hour) { return (hour >= 6.5f && hour < 9.5f) || (hour >= 15.5f && hour < 18.0f) ? 6 : 28; }
 
 constexpr int kWindow = 60;             // game minutes one decision holds
 constexpr float kCarWalk = 900.0f;      // m: further than this nobody walks who has a car (rain: a third of it)

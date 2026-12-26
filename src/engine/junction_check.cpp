@@ -137,20 +137,13 @@ const Limits& limits(Kind k) {
 const std::vector<Known>& known() {
     // (2026-12-11: the shopping centre's three arms - mall/main at the crossroads, mall/west at the coast road and at its
     //  gate - were listed here; their roads and the centre's model were changed together, the strict check covers them.)
-    // (2026-12-12, agent "exits": the lane by which R3 - the flyover from the course's westbound side - joins the south
-    //  highway is 63 m, taper included. It ends 100 m before the crossroads of the shopping centre and the road works
-    //  depot (traffic lights, a stop line 20 m before the mouth): 40 m longer and it would end in that junction's
-    //  approach. Longer needs the flyover to come down further north - its deck and the ground under it.)
-    //  Where it comes down onto that lane its line has a kink: a 6.5 m bend 60 m from its end - highway.cpp
-    //  build_interchange `bend()`, a cubic whose two ends are pulled by the whole chord: its last metres swing in sharply.
-    //  The same flyover's last bend; a rounder one moves the deck's end.
-    //  R2 (the south highway northbound -> the course) lies beside the south highway where that road has a CORNER: 42
-    //  degrees in 16 m, 76 - 92 m from its start (highway.cpp build_south_highway: the square start meets the searched
-    //  way; the running mean begins after it). The fix is written and off: VIBE_SOUTH_BEND=1 (a 105 m bend; see there
-    //  for what it moves and how to turn it on).)
+    // (R3 - the flyover from the course's westbound side - was listed here until 2026-12-26: 63 m of lane and a 6 m bend at
+    //  its landing. It comes down BESIDE the south highway now and then moves over: 107 m of lane, 90 m of radius.)
+    // (R2 (the south highway northbound -> the course) lies beside the south highway where that road turns 41 degrees,
+    //  between the ramps' lips and the searched way: a bend of ~100 m radius (until 2026-12-26 a corner of 22 m; highway.cpp
+    //  build_south_highway). Rounder needs the ramps' lips to move.)
     static const std::vector<Known> k = {
-        { "interchange/r3", true, "its merge lane ends 100 m before the crossroads' lights, and its last bend onto it is a kink (highway.cpp bend()); both need the flyover to land further north / rounder: the deck's and the ground's matter" },
-        { "interchange/r2", true, "the south highway has a corner 76 - 92 m from its start (42 deg in 16 m) and R2's lane lies beside it: VIBE_SOUTH_BEND=1 rounds it (highway.cpp build_south_highway) - off until the ground at the flyover is settled" },
+        { "interchange/r2", true, "the south highway turns 41 degrees beside R2's lane on ~100 m of radius (highway.cpp build_south_highway): rounder needs the ramps' lips to move" },
     };
     return k;
 }

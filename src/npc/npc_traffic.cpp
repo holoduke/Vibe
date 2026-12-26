@@ -111,7 +111,7 @@ void World::Impl::build_things() {
     // each was found is kept: one that has moved is looked for near there, one that stands
     // away from the road is not looked for again until it moves.
     std::map<uint32_t, ObsAt> seen;
-    for (const Obstacle& o : obstacles) {
+    const auto beside = [&](const Obstacle& o, int key) {
         ObsAt at; bool have = false;
         if (auto it = obs_at.find(o.id); it != obs_at.end()) { at = it->second; have = true; }
         const float moved = have ? glm::distance(at.pos, o.pos) : 1e9f;
@@ -123,19 +123,32 @@ void World::Impl::build_things() {
         const float far_free = std::max(3.0f, at.dist - 40.0f);
         if (!have || (at.near_road ? moved > 0.02f : moved > far_free)) {
             float s = 0.0f, g = 0.0f, d = 1e9f;
-            if (!locate(o.pos, have && at.near_road && moved <= 60.0f ? at.s : -1.0f, s, g, d)) continue;
+            if (!locate(o.pos, have && at.near_road && moved <= 60.0f ? at.s : -1.0f, s, g, d)) return;
             at.pos = o.pos; at.s = s; at.goff = g; at.near_road = d < 30.0f; at.dist = d;
         }
         seen[o.id] = at;
-        if (!at.near_road || std::abs(at.goff) > 7.5f + (o.hole ? o.half_w : 0.0f)) continue;
+        if (!at.near_road || std::abs(at.goff) > 7.5f + (o.hole ? o.half_w : 0.0f)) return;
         glm::vec3 q; glm::vec2 d;
-        if (!road.at(wrap_s(at.s), q, d)) continue;
+        if (!road.at(wrap_s(at.s), q, d)) return;
+        if (!o.hole && std::abs(q.y - o.pos.y) > kVsHeight) return;      // (on a bridge over it, or under one)
         // (as it lies on the road: across it a car is 4.7 m wide and 2 m long)
         const glm::vec2 f(std::sin(o.yaw), -std::cos(o.yaw));
         const float ca = std::abs(glm::dot(f, d)), sa = std::sqrt(std::max(0.0f, 1.0f - ca * ca));
-        things.push_back({ at.s, at.goff, glm::dot(glm::vec2(o.vel.x, o.vel.z), d), ca * o.half_l + sa * o.half_w, ca * o.half_w + sa * o.half_l, 1000 + int(o.id % 100000u), false, o.hole });
+        things.push_back({ at.s, at.goff, glm::dot(glm::vec2(o.vel.x, o.vel.z), d), ca * o.half_l + sa * o.half_w, ca * o.half_w + sa * o.half_l, key, false, o.hole });
         things.back().forgood = o.hole || (o.id >= 50000u && o.id < 60000u);      // (a hole; a body lying on the road: jeep.cpp npc_feed_obstacles)
         things.back().across = glm::dot(glm::vec2(o.vel.x, o.vel.z), glm::vec2(-d.y, d.x));
+    };
+    for (const Obstacle& o : obstacles) beside(o, 1000 + int(o.id % 100000u));
+    // (2026-12-26: and this world's own that drive a planned way - a detour, a call, to the station's bays. They were nobody's
+    //  leader: a bus drove up to a police car that was turning in the road before it until the guard stopped it with the two
+    //  touching; neither had room to go on, and nine cars stood behind them)
+    for (size_t i = 0; i < agents.size(); ++i) {
+        const Agent& a = agents[i];
+        if (a.kind != Kind::Car || a.gone > 0.0f || a.hidden || a.cs != OnRoute) continue;
+        const glm::vec3 f(std::sin(a.yaw), 0.0f, -std::cos(a.yaw));
+        const size_t before = things.size();
+        beside({ .id = 0xFA000000u + uint32_t(i), .pos = a.pos, .yaw = a.yaw, .vel = f * a.speed, .half_w = kCarKind[car_kind(a.look)].half_w, .half_l = kCarKind[car_kind(a.look)].half_l }, int(i));
+        if (things.size() > before) { things.back().siren = a.siren; things.back().forgood = a.driverless; }
     }
     obs_at.swap(seen);
     // (THE COURSE CLOSED AT A PLACE: open again when the thing is gone, or nobody has failed there for 90 s)
@@ -1183,6 +1196,15 @@ void World::Impl::step_route(Agent& c, float dt) {
     //  for the hold, the queue behind it. In a queue it stays one of the queue and gets there with it.)
     const bool in_queue = queued && c.call_route == 2 && c.call == 1;
     c.route_held = (std::abs(c.speed) < 0.2f && left > 1.5f && c.call_route != 3 && !in_queue) ? c.route_held + dt : std::max(0.0f, c.route_held - 2.0f * dt);
+    if (planner.logging() && c.route_held > 12.0f && c.route_held - dt <= 12.0f) {      // (once a hold: what stands in its way, and how each lies to its way)
+        const VBox* o = space && route_blocker ? space->get(route_blocker) : nullptr;
+        glm::vec3 d0; const glm::vec3 on = poly_at(c.path, c.along, d0);
+        char b[300];
+        std::snprintf(b, sizeof(b), "[plan] %s (route %d, depot %d) held 12 s at (%.1f, %.1f), %.1f m right of its way, by %s at (%.1f, %.1f), gap %.2f, yaw %.2f against its %.2f",
+                      VehicleSpace::name(vs_key_of(c)).c_str(), int(c.call_route), int(c.depot), double(c.pos.x), double(c.pos.z), double((c.pos.x - on.x) * -d0.z + (c.pos.z - on.z) * d0.x),
+                      o ? VehicleSpace::name(route_blocker).c_str() : "nothing on it", o ? double(o->c.x) : 0.0, o ? double(o->c.y) : 0.0, o ? double(vs_gap(vs_box_of(c), *o)) : 0.0, o ? double(o->yaw) : 0.0, double(c.yaw));
+        planner.say(b);
+    }
     const bool there = (left <= 0.7f && std::abs(c.speed) < 0.3f) || c.route_held > 45.0f;
     if (c.depot) {      // (THE POLICE STATION: at the end of its way it is in its bay, or backed out of it - never "at a scene")
         const bool at_end = left <= 0.7f && std::abs(c.speed) < 0.3f;
@@ -1285,7 +1307,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         // A driver passing an oncoming car needs more lateral room
         // than one creeping around a stationary obstruction. Remember
         // opposing traffic even while both drivers have braked to a stop.
-        const bool opposed=t.key>=0 && t.key<int(agents.size()) && agents[t.key].dir!=c.dir;
+        const bool opposed=t.key>=0 && t.key<int(agents.size()) && agents[t.key].cs!=OnRoute && agents[t.key].dir!=c.dir;
         const float corridor=w+(opposed || r.v<-.5f ? .3f : 0.f);
         if (r.lat < std::min(lat_then, c.lat_cmd) - corridor ||
             r.lat > std::max(lat_then, c.lat_cmd) + corridor) {
@@ -1331,10 +1353,26 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         const bool jammed = may && c.ov == 0 && !c.turning && me_v < 4.0f && lead && lead_r.v < 1.0f && lead_r.gap < 40.0f;
         if (glm::distance(c.pos, c.still_p) > 2.0f) { c.still_p = c.pos; c.still_t = 0.0f; c.park_fail = 0; } else c.still_t += dt;      // (THE JAM LADDER: how long since it last made two metres)
         if (planner.logging() && c.still_t >= 200.0f && c.still_t - dt < 200.0f) {      // (VIBE_LOG_PLAN: what a car that stood 200 s is held by)
-            char b[260]; std::snprintf(b, sizeof(b), "[jam] traffic %d at (%.0f, %.0f) has stood 200 s: cs %d ov %d lead %s (v %.1f gap %.1f%s) jammed %d turning %d round %d bus %d siren %d call %d park_cool %.0f fails %d guard %.0f s",
+            // (what the guard has it stop for: whatever its outline meets half a metre on)
+            uint32_t by = 0; glm::vec2 by_p(0.0f);
+            if (space) {
+                VBox on = vs_box_of(c); on.c += on.fwd() * 0.5f;
+                if (!space->may_move(on, &by)) if (const VBox* o = space->get(by)) by_p = o->c;
+            }
+            char b[420]; std::snprintf(b, sizeof(b), "[jam] traffic %d at (%.0f, %.0f) has stood 200 s: cs %d ov %d lead %s (v %.1f gap %.1f%s) jammed %d turning %d round %d bus %d siren %d call %d park_cool %.0f fails %d guard %.0f s, half a metre on: %s at (%.0f, %.0f); wants %.1f m/s, yield %.1f, lat %.1f",
                 int(&c - agents.data()), double(c.pos.x), double(c.pos.z), int(c.cs), int(c.ov), lead ? "yes" : "none", lead ? double(lead_r.v) : 0.0, lead ? double(lead_r.gap) : 0.0, lead && lead->forgood ? ", for good" : "",
-                int(jammed), int(c.turning), int(c.round_on), int(c.bus), int(c.siren), int(c.call), double(c.park_cool), int(c.park_fail), space ? double(space->blocked_for(vs_key_of(c))) : 0.0);
+                int(jammed), int(c.turning), int(c.round_on), int(c.bus), int(c.siren), int(c.call), double(c.park_cool), int(c.park_fail), space ? double(space->blocked_for(vs_key_of(c))) : 0.0,
+                by ? VehicleSpace::name(by).c_str() : "nothing", double(by_p.x), double(by_p.y), double(v), double(c.yield), double(c.lat));
             planner.say(b);
+            if (by && vs_sys(by) == VSys::Traffic && vs_index(by) < agents.size()) {      // (... and what that one is held by itself)
+                const Agent& o = agents[vs_index(by)];
+                VBox on = vs_box_of(o); on.c += on.fwd() * 0.5f;
+                uint32_t his = 0; space->may_move(on, &his);
+                std::snprintf(b, sizeof(b), "[jam] ... that one: at (%.1f, %.1f) yaw %.2f (this one's %.2f), stood %.0f s, %.1f m/s, cs %d route %d depot %d ov %d turning %d round %d man %d driverless %d park %d lead %d gap %.1f, dir %d lat %.1f, half a metre on: %s",
+                    double(o.pos.x), double(o.pos.z), double(o.yaw), double(c.yaw), double(o.still_t), double(o.speed), int(o.cs), int(o.call_route), int(o.depot), int(o.ov), int(o.turning), int(o.round_on), int(o.man.on), int(o.driverless), int(o.pose == Pose::Park),
+                    int(o.lead_key), double(o.lead_gap), int(o.dir), double(o.lat), his ? VehicleSpace::name(his).c_str() : "nothing");
+                planner.say(b);
+            }
         }
         c.jam = jammed ? c.jam + dt : std::max(0.0f, c.jam - 4.0f * dt);
         if (c.turning) {
