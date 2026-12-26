@@ -176,6 +176,9 @@ void VulkanEngine::rockf_poll() {
             // the volcano's giant boulders as an eighth (--set giants; place_giants): its bake follows the sea's
             else if (!std::getenv("VIBE_NO_GIANT_BOULDERS") && !rockf::load_kit("assets/rocks/giants.rockf", true, &sb))
                 log::warnf("[rocks] assets/rocks/giants.rockf missing or not understood - no giant boulders (tools/rocks/make_formations.py --set giants makes it)");
+            // the river's bluff as a ninth (--set banks; river_bluff.h): its bake follows the giants'
+            else if (!std::getenv("VIBE_NO_GIANT_BOULDERS") && !rockf::load_bluff_kit("assets/river/banks.rockf"))
+                log::warnf("[rocks] assets/river/banks.rockf missing or not understood - no bluff below the race circuit (tools/rocks/make_formations.py --set banks makes it)");
         }
     }
     if (!R.ok) return;
@@ -196,6 +199,7 @@ void VulkanEngine::rockf_poll() {
             // (the hand-made places that keep rocks off: assets/world/home.places, layer "rocks" -
             //  the castle, its car park, the station, the launch site, the airfield, the quarry
             //  were named here one by one; engine/world_places.h)
+            if (rockf::bluff_covers(x, z, r)) return true;                     // (the river's bluff is a wall of its own)
             const places::Registry& PL = places::home();
             static const int rocks_layer = PL.layer("rocks");
             if (PL.blocked(rocks_layer, x, z, r)) return true;
@@ -221,7 +225,7 @@ void VulkanEngine::rockf_poll() {
             // (2026-11-28, the owner: "make sure the water streams round the rocks, small ones too":
             //  any formation with its foot in the stream's water - the worn whalebacks by the bank, the
             //  small stones of the scree - not only those placed AS stream rocks)
-            if (in.why == 13) continue;  // follows the shoreline, never a circular pier in the channel
+            if (in.why == 13 || in.why == 15) continue;  // follows the shoreline, never a circular pier in the channel
             const float s_here = (in.why == 5 || in.why == 6) ? -1e9f : wc::stream_surface(glm::vec2(in.pos.x, in.pos.z), rt_.water_level);
             const bool in_stream = s_here > -1e8f && in.lo.y < s_here - 0.05f;
             if (in.why == 8 || (in.why == 9 && in.lo.y < rt_.water_level - 0.05f) || in_stream) {      // (a boulder at the edge with its feet in the river too)
@@ -481,7 +485,8 @@ void VulkanEngine::rockf_poll() {
                 if (in.look == 1) { g.tex_normal = -10; g.ssdm = 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
                 if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
                 if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
-                if (in.look >= 4) { g.tex_normal = in.look == 4 ? -18 : -19; }  // (a giant boulder broken not long ago: a clean face where it split / where its half fell away)
+                if (in.look == 6) { g.tex_normal = -11; g.tex_albedo = 9; g.ssdm = 0.03f; }      // (the river's bluff: rf_sand_colour tells it by the soil's index - rf_bank_colour)
+                else if (in.look >= 4) { g.tex_normal = in.look == 4 ? -18 : -19; }  // (a giant boulder broken not long ago: a clean face where it split / where its half fell away)
                 // (each formation a shade of its own: warmer or cooler, lighter or darker by a few percent)
                 const uint32_t h = uint32_t(i) * 2654435761u;
                 const float t0 = float(h & 255u) / 255.0f, t1 = float((h >> 8) & 255u) / 255.0f;
@@ -636,7 +641,7 @@ void VulkanEngine::rockf_tops_poll() {
     const bool home_rocks = !no_home_rocks && globe::current().home && !veg_arch_.empty();
     if (home_rocks) sig = (sig ^ uint64_t(veg_inst_cpu_.size() + 7u)) * 1099511628211ull;
     if (c == R.tops_c && sig == R.tops_sig) return;
-    struct Item { const game::LevelMesh* m; glm::mat4 M; bool washed; bool wide; const rockf::Lod* rock = nullptr; };      // (rock: a piece of the kit, unpacked by the job)
+    struct Item { const game::LevelMesh* m; glm::mat4 M; bool washed; bool wide; const rockf::Lod* rock = nullptr; bool turf = false; };      // (rock: a piece of the kit, unpacked by the job)
     std::vector<Item> items;
     if (home_rocks)
         for (const VegInstance& V : veg_inst_cpu_) {
@@ -659,7 +664,7 @@ void VulkanEngine::rockf_tops_poll() {
     R.tops_c = c; R.tops_sig = sig; R.tops_empty = nothing;
     if (nothing && was_empty && !R.tops_px.empty()) return;        // (nothing there before, nothing now: the picture on the GPU is still empty)
     items.reserve(items.size() + in_win.size());
-    for (size_t idx : in_win) items.push_back({ nullptr, rockf::transform(I[idx]), I[idx].why == 8 || I[idx].look >= 2, false, &rockf::kit()[size_t(I[idx].piece)].lod[1] });      // (the sandstone's slickrock and cliff walls: bare, no grass on them)
+    for (size_t idx : in_win) items.push_back({ nullptr, rockf::transform(I[idx]), I[idx].why == 8 || (I[idx].look >= 2 && I[idx].look != 6), false, &rockf::kit()[size_t(I[idx].piece)].lod[1], I[idx].look == 6 });      // (the sandstone's slickrock and cliff walls: bare, no grass on them)
     job = std::async(std::launch::async, [items = std::move(items), N, T, org, n_in = in_win.size()]() { jobs::Background bg;
     std::vector<float> P(size_t(N) * N * 2, 0.0f);
     bool cut_banks = false;
@@ -667,7 +672,7 @@ void VulkanEngine::rockf_tops_poll() {
     for (const Item& it : items) {
         if (it.rock && !rocks.count(it.rock)) rocks.emplace(it.rock, it.rock->whole());
         const game::LevelMesh& m = it.rock ? rocks[it.rock] : *it.m;
-        const bool bank = m.tex_normal == -14;
+        const bool bank = m.tex_normal == -14 || it.turf;
         cut_banks |= bank;
         const glm::mat4& M = it.M;
         // (2026-11-27: the stones in the river (why 8) are washed bare - no turf or grass on their tops)

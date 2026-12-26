@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1422 hooks.
+1424 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -390,14 +390,14 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_ROADFIT` | `engine/vk_engine/people/medic_world.cpp` | VIBE_LOG_MEDIC / VIBE_LOG_ROADFIT: every line end and what it joins, and the check that every edge lies on asphalt | The hospital and the ambulances (2026-12-01) |
 | `VIBE_LOG_ROAD_PROBE` | `engine/vk_engine/places/highway_furniture.cpp` | VIBE_LOG_ROAD_PROBE=1: once, every road walked - the land as drawn against the road's surface, and steps under a car's wheels (bridges.cpp road_probe_log) | Roads round of 2026-12-05: bridge ends, decks as the physics feels them, the ramps' gaps, dirt roads, tyre tracks |
 | `VIBE_LOG_ROCKET_NET` | `engine/vk_engine/places/rocket.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
-| `VIBE_LOG_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/scree_stream.cpp` +3 | Test aid: VIBE_LOG_ROCKS=1 lists the larger boulders near the castle. | Kestrel Court: marks, paint, the west gate (2026-12-11, agent "mall5") |
+| `VIBE_LOG_ROCKS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/scree_stream.cpp`, `engine/vk_engine/nature/rock_cliffs.cpp` +2 | Test aid: VIBE_LOG_ROCKS=1 lists the larger boulders near the castle. | Kestrel Court: marks, paint, the west gate (2026-12-11, agent "mall5") |
 | `VIBE_LOG_SANDSTONE` | `engine/vk_engine/nature/rock_sandstone.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_LOG_SCENE_WALK` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pos... | The intro, part 2: the tower, the flashback (2026-12-13, agent "story2") |
 | `VIBE_LOG_SCREE` | `engine/vk_engine/nature/scree_stream.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
 | `VIBE_LOG_SEATED` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_SEATED=1 ("passenger"): once a second, every seated person within 8 m of the player - style, loop, layer, fidgets | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_LOG_SEA_GRID` | `engine/vk_engine/water/water_grid.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_LOG_SEA_LIFE` | `engine/vk_engine/nature/plant_gpu.cpp` |  | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
-| `VIBE_LOG_SEA_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_LOG_SEA_ROCKS` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_LOG_SECURITY` | `engine/vk_engine/people/security_world.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_SHADOW_CACHE` | `engine/vk_engine/render/sun_shadow.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_LOG_SHADOW_CUT` | `engine/vk_engine/render/sun_shadow.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
@@ -544,13 +544,13 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_CHR_OCCL` | `engine/vk_engine/render/chr_occl.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` | VIBE_NO_CHR_OCCL=1: as before (only what stands still is tested). | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CHUNK_TIERS` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/places/highway_furniture.cpp`, `engine/vk_engine/places/package_stream.cpp` +1 | VIBE_NO_CHUNK_TIERS=1: a place's blocks are held whole, as before the chunk store | One director for all streamers, and models in tiers of detail (2026-12-25) |
 | `VIBE_NO_CLEAN_SEAMS` | `engine/vk_engine/jeep.cpp` | and the hole it leaves - has a straight edge. VIBE_NO_CLEAN_SEAMS=1: the triangles as they are) | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
-| `VIBE_NO_CLIFF_FORMATIONS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_CLIFF_FORMATIONS` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_CLIFF_WALLS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_cliffs.cpp` +1 |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_CLUSTERS` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CLUSTER_OCCL` | `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CLUTTER_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` | A/B test hook |  |
 | `VIBE_NO_COMMUTE` | `engine/island_traffic.cpp`, `engine/vk_engine/places/residential.cpp`, `engine/vk_engine/player/animlab.cpp` |  | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
-| `VIBE_NO_CRAG_BANDS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_CRAG_BANDS` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_CRASHFX` | `engine/vk_engine/car_crashfx.cpp` | no scrape sparks, no engine fires (the damage's glass and wheels stay) | Crash spectacle: wheels off, glass, sparks, engine fires (2026-12-05) |
 | `VIBE_NO_CRASH_SOUND` | `engine/vk_engine/car_damage.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_CROSSINGS` | `engine/vk_engine/places/crossings.cpp` | VIBE_NO_CROSSINGS=1: no crossing is controlled - nobody waits at a kerb, no car is held for a walker | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
@@ -583,11 +583,11 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_FP_BODY` | `engine/vk_engine/player_body.cpp` | VIBE_NO_FP_BODY=1: the player's own view draws the body everybody sees, not the one with the sleeves' ends pulled back (mh_<who>_body_fp_lod0) | People's kit leftovers: a police cap, pilots, women workers, the service pistol, the hero's wrist (2026-12-10, agent "kit") |
 | `VIBE_NO_FP_CONVERGE` | `engine/vk_engine/player/tps.cpp` | VIBE_NO_FP_CONVERGE=1: the weapon in the player's own view is held parallel to the view (as before 2026-12-10), its bore not through the crosshair's point | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_NO_FX_FOG` | `engine/vk_engine/render/post_fx.cpp` | VIBE_NO_FX_FOG=1: off for this run without touching the saved setting | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
-| `VIBE_NO_GANNET_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp` | VIBE_NO_GANNET_ROCKS=1: without its stacks, blocks and armour stone | Island geology |
+| `VIBE_NO_GANNET_ROCKS` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` | VIBE_NO_GANNET_ROCKS=1: without its stacks, blocks and armour stone | Island geology |
 | `VIBE_NO_GARDEN` | `engine/vk_engine/places/garden_world.cpp`, `engine/vk_engine/player/animlab.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_GATES` | `engine/vk_engine/places/gates.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_GATE_ROAD` | `engine/highway.cpp` |  | Road joins, third look (2026-12-04) |
-| `VIBE_NO_GIANT_BOULDERS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Giant boulders (2026-12-24) |
+| `VIBE_NO_GIANT_BOULDERS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Giant boulders (2026-12-24) |
 | `VIBE_NO_GORE_PAVING` | `engine/vk_engine/places/bridges.cpp` |  | Junctions, measured: every mouth by rule, the tower's T, gores, pavements (2026-12-11, agent "junctions") |
 | `VIBE_NO_GPU_DECALS` | `engine/vk_engine/render/gpu_decals.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_NO_GPU_MAP` | `engine/vk_engine/core/mem_log.cpp` | VIBE_NO_GPU_MAP=1: no table of what is where in video memory (the device-fault dump then names nothing) | The second machine (AMD): revalidation and the checklist (2026-12-04) |
@@ -634,7 +634,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_LAMP_STREAK` | `engine/vk_engine/car_lamps.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_LANDMARKS` | `engine/vk_engine/places/landmarks.cpp`, `engine/vk_engine/player/animlab.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_LANE` | `engine/highway.cpp` |  | Round of 2026-11-25, late: actions from text, the lane's end, the bridge-end strip, cliffs |
-| `VIBE_NO_LANE_FORMATIONS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_LANE_FORMATIONS` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_LANE_ROCKS` | `engine/vk_engine/places/lane_edge.cpp` |  | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |
 | `VIBE_NO_LAUNCH_MOUTH` | `engine/highway.cpp` | VIBE_NO_LAUNCH_MOUTH=1: none (as before). | Road joins, second look (2026-12-04) |
 | `VIBE_NO_LAYOUT_CHECK` | `engine/vk_engine/core/descriptors.cpp` |  | The second machine (AMD): revalidation and the checklist (2026-12-04) |
@@ -707,7 +707,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_RAG_RAISE` | `engine/vk_engine/people/ragdoll.cpp` | up while it falls: nothing jumps. VIBE_NO_RAG_RAISE=1: as before. | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
 | `VIBE_NO_RAMP_TAPER` | `engine/vk_engine/places/bridges.cpp` | VIBE_NO_RAMP_TAPER=1: a slip lane's sheet begins and ends square at full width, as before 2026-12-12 (a before / after picture) | Exits and junctions: the standard, an inventory, what the bake now refuses (2026-12-12, agent "exits") |
 | `VIBE_NO_RAMP_WALLS` | `engine/vk_engine/places/bridges.cpp` | VIBE_NO_RAMP_WALLS=1: no retaining walls along the interchange's ramps (the bank the ground draws, to compare) | Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3") |
-| `VIBE_NO_RAPID_LEDGES` | `engine/vk_engine/nature/rock_formations.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
+| `VIBE_NO_RAPID_LEDGES` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
 | `VIBE_NO_REASSESS` | `npc/commute.cpp` | VIBE_NO_REASSESS=1: a plan is driven as it was made, and asked standing - for a count without | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_NO_RECOIL` | `engine/vk_engine/player/combat.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
 | `VIBE_NO_REFLECTION_BOUNDS` | `engine/vk_engine/terrain/terrain_textures.cpp` |  |  |
@@ -716,8 +716,10 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_REROUTE` | `npc/commute.cpp` | VIBE_NO_REROUTE=1: commuters in a long queue never look for another route (the behaviour before 2026-12-09) |  |
 | `VIBE_NO_RETRO` | `engine/vk_engine/people/works_world.cpp`, `engine/vk_engine/places/highway_furniture.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_RIPPLE_FIELD` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
-| `VIBE_NO_RIVER_BIG_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
-| `VIBE_NO_RIVER_BOULDERS` | `engine/vk_engine/nature/rock_formations.cpp` |  |  |
+| `VIBE_NO_RIVER_BIG_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
+| `VIBE_NO_RIVER_BLUFF` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` | VIBE_NO_RIVER_BLUFF=1: without the bluff below the race circuit | The river's bluff below the race circuit (2026-12-25) |
+| `VIBE_NO_RIVER_BOULDERS` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  |  |
+| `VIBE_NO_RIVER_FAR_SCRUB` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_NO_RIVER_FAR_SCRUB=1: all of a river's scrub ends at 260 m, as before 2026-12-25 | A river's edge from afar (2026-12-25) |
 | `VIBE_NO_RIVER_PLANTS` | `engine/scatter.cpp`, `engine/vk_engine/water/river_stream.cpp` |  | The lane's dry-stone wall and the river's plants (2026-11-25, late) |
 | `VIBE_NO_ROAD_END` | `engine/highway.cpp` | and the slab dives under it there (road_joins fit_mesh). VIBE_NO_ROAD_END=1: none. | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |
 | `VIBE_NO_ROAD_MESH` | `engine/vk_engine/water/water_wet.cpp` | cube.frag ASPHALT ON A MESH, road_mesh.glsl: material 16 - 2026-12-04 | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
@@ -741,10 +743,10 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SEAT_RULE` | `engine/vk_engine/player_body.cpp` | VIBE_NO_SEAT_RULE=1: a seated build keeps its own hip height and the drawn scale about the model's origin (as before 2026-12-08, to compare) | Skeleton round (2026-12-08, agent "skel2"): seats, the women's arms, a shoulder, the ragdoll on its own joints, free arms |
 | `VIBE_NO_SEAWEED` | `engine/vk_engine/nature/plant_gpu.cpp` |  | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
 | `VIBE_NO_SEA_BREEZE` | `engine/vk_engine/render/environment.cpp` | VIBE_NO_SEA_BREEZE=1: the sea takes the local wind as before. | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
-| `VIBE_NO_SEA_CLIFF` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_SEA_CLIFF` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_SEA_GRID` | `engine/vk_engine/water/water_grid.cpp` |  | The renderer round of 2026-12-04: measured first, then three fixes |
 | `VIBE_NO_SEA_LIFE` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/render/frame.cpp` | w -2: no suspended sediment - compose.frag | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
-| `VIBE_NO_SEA_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_SEA_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_SEA_SOLVER` | `engine/vk_engine/water/water_solver.cpp` | w: the solver runs on the sea by the shore too - water_solver.comp THE SEA BY THE SHORE; VIBE_NO_SEA_SOLVER=1: off |  |
 | `VIBE_NO_SEA_SWASH` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_NO_SECURITY` | `engine/vk_engine/people/security_world.cpp` |  | World sound and live engines (2026-11-30) |
@@ -757,7 +759,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SHORESIDE` | `engine/highway.cpp`, `engine/island_traffic.cpp`, `engine/vk_engine/places/roadside_break.cpp` +1 | talking, walking the pavements - there only while a player is near, as every added site's. VIBE_NO_SHORESIDE=1: none. | World sound and live engines (2026-11-30) |
 | `VIBE_NO_SHORE_COMMUTE` | `engine/island_traffic.cpp` | its main road at the crossroads (a left turn across the southbound lane - its protected turn: signals.cpp). Home is the road's end at the quarter's gate. VIB... | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_NO_SHORE_DETAIL` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/water/water_wet.cpp` | shore_tidal.glsl: the tidal zone on rock at the sea, rock pools; the strand line is tuft_place.comp's)    // (terrain_rm_main_water.glsl TUMBLING WATER: rapi... | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
-| `VIBE_NO_SHORE_KIT` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
+| `VIBE_NO_SHORE_KIT` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
 | `VIBE_NO_SHORE_SDF` | `engine/vk_engine/water/water_fx.cpp`, `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_SIDE_MOUTH` | `engine/highway.cpp` | ... and Shoreside's road on the south highway (highway.h Junction kSideMouth; VIBE_NO_SIDE_MOUTH=1: the field's raw union). | Kestrel Court: the shopping centre by the interchange (2026-12-09) |
 | `VIBE_NO_SIGNALS` | `engine/island_traffic.cpp`, `engine/vk_engine/places/signals.cpp` | nobody. Without the lights, VIBE_NO_SIGNALS, it gives way as before.) | World sound and live engines (2026-11-30) |
@@ -786,7 +788,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_STONE_CARPET` | `engine/stone_carpet.h` | VIBE_NO_STONE_CARPET=1: no GPU stone carpet on rocky ground (2026-12-13; the "before" pictures) | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |
 | `VIBE_NO_STONE_SKY` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_STONE_SKY=1: stones and mesh feet near the ground keep their own open sky light instead of the ground's baked horizon visibility, and the stones' ble... | Stones blend with the ground: sky light, contact shade, dust and rain (2026-12-14, agent "stoneblend") |
 | `VIBE_NO_STONY_BANKS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/terrain/terrain_textures.cpp` | VIBE_NO_STONY_BANKS=1: no stony band along the streams (grass to the water, as before 2026-12-14) | Stony stream banks (2026-12-14, agent "riverbank") |
-| `VIBE_NO_STREAM_BOULDERS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
+| `VIBE_NO_STREAM_BOULDERS` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
 | `VIBE_NO_STREAM_RELIEF` | `engine/vk_engine/water/water_fx.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | Render review, round of 2026-12-06 evening |
 | `VIBE_NO_STREAM_SEAM_FIX` | `engine/vk_engine/water/water_wet.cpp`, `engine/water_course.cpp` | water_course.glsl wc_stream_at: the segment by reach, not by distance | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
 | `VIBE_NO_STREET_MUSIC` | `engine/vk_engine/npc_world.cpp` |  | Occupancy, deliveries and public events |
@@ -816,7 +818,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_WATER_FROXEL` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_NO_WATER_GROWTH` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_NO_WATER_REFRACT` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
-| `VIBE_NO_WATER_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp` |  | The stream, running water, rocks in the water (2026-11-26, later) |
+| `VIBE_NO_WATER_ROCKS` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | The stream, running water, rocks in the water (2026-11-26, later) |
 | `VIBE_NO_WATER_SKY_AMB` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_WATER_TAA` | `engine/vk_engine/render/frame.cpp`, `engine/vk_engine/render/rr_guides.cpp` | z: water keeps less history, taau.frag | World sound and live engines (2026-11-30) |
 | `VIBE_NO_WATER_TILES` | `engine/vk_engine/water/terrain_water_pass.cpp` |  | The terrain in passes: hit, ground, water (2026-11-27) |
@@ -828,7 +830,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_WORKS` | `engine/vk_engine/people/works_world.cpp` |  | The road works: the depot, the repair teams (2026-12-04) |
 | `VIBE_NO_WORKS_DEPOT` | `engine/highway.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/works_world.cpp` +1 | The road works depot's people (tools/works/make_depot.py writes its nav; "dress worker"). VIBE_NO_WORKS_DEPOT=1: none. | The road works: the depot, the repair teams (2026-12-04) |
 | `VIBE_NO_WORLD_VEG` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Levels of detail and shader builds |
-| `VIBE_NO_WORN_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  |  |
+| `VIBE_NO_WORN_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  |  |
 | `VIBE_NPC_ACT` | `engine/vk_engine/npc_world.cpp` |  |  |
 | `VIBE_NPC_BRAIN` | `engine/vk_engine/npc_world.cpp` |  | The brain: one scheduler for every NPC agent's level of simulation (2026-12-04) |
 | `VIBE_NPC_CAM` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player_body.cpp` |  | Gestures around town |
@@ -872,7 +874,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_PASSENGERS` | `engine/vk_engine/story/story.cpp` | "passenger": riding - hands on the lap; VIBE_OLD_PASSENGERS=1 as before 2026-12-14 | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_OLD_PEOPLE_LIGHT` | `engine/vk_engine/people/people_caps.cpp` | VIBE_OLD_PEOPLE_LIGHT=1: people lit as after round one of 2026-12-07 (to compare round two) | People's light, round two: hair, fine shade, materials, lamp shade, tee (2026-12-07, agent "plight2") |
 | `VIBE_OLD_REVERSE` | `engine/vk_engine/jeep.cpp` | clutch home by the time it stands. VIBE_OLD_REVERSE=1: as before. |  |
-| `VIBE_OLD_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp`, `engine/world_props.cpp` | stack becomes a boulder, not the upright pillars. VIBE_OLD_ROCKS=1: as before. | World sound and live engines (2026-11-30) |
+| `VIBE_OLD_ROCKS` | `engine/world_props.cpp` | cluster's rule below thins and spreads its members. VIBE_OLD_ROCKS=1: as before. | World sound and live engines (2026-11-30) |
 | `VIBE_OLD_ROLLING` | `engine/cage_car.cpp` | VIBE_OLD_ROLLING=1: no rolling resistance on the road (as before 2026-12-05) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |
 | `VIBE_OLD_ROOTS` | `engine/eztree.cpp` | VIBE_OLD_ROOTS=1: trees grow the roots of before 2026-12-12 (a sleeve and a few 6-sided tubes) and their 8-10 sided trunk - a before picture | Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots") |
 | `VIBE_OLD_SEA` | `engine/vk_engine/water/water_sim.cpp` | slope variance in the glint (2026-12-01; terrain_raymarch.frag wt_sea_new); VIBE_OLD_SEA=1: 1, as before) | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
@@ -983,7 +985,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_ROCK_BAKE_HALF` | `engine/vk_engine/nature/rock_bake.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
 | `VIBE_ROCK_BAKE_ONE_ARRAY` | `engine/vk_engine/nature/rock_bake.cpp` | one array for every kit, the 512 bakes doubled (A/B of the memory round) | File sizes and memory, third round (2026-12-06) |
 | `VIBE_ROCK_FAR` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | trees': object_far_, 3.8 km). VIBE_ROCK_FAR=<m> caps it (900 = as before). | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
-| `VIBE_ROCK_NO_ROAD_GATE` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_ROCK_NO_ROAD_GATE` | (not committed yet) `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_ROCK_WALK_OLD` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | The drive's hitches (2026-12-03) |
 | `VIBE_ROOM_LAMPS_ROUND` | `engine/vk_engine/render/lights.cpp` | VIBE_ROOM_LAMPS_ROUND=1: all round, as before. | World sound and live engines (2026-11-30) |
 | `VIBE_RT_PARKED_ALL` | `engine/vk_engine/render/rt.cpp` | VIBE_RT_PARKED_ALL=1: every part of them as before (to compare). | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
@@ -1294,7 +1296,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_ROCKET` | `engine/vk_engine/places/rocket.cpp`, `main.cpp` | VIBE_TEST_ROCKET=<s>: press the button after that many seconds (captures). | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_ROCKET_CAM` | `engine/vk_engine/places/rocket.cpp` |  | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_ROCKET_T` | `engine/vk_engine/places/rocket.cpp` |  | Leaving the planet (state: 2026-11-18) |
-| `VIBE_TEST_ROCKS` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/world_props.cpp` | VIBE_TEST_ROCKS=x,z: the whole kit in a row from there, along the hillside, fronts down the slope. | Rock contacts |
+| `VIBE_TEST_ROCKS` | `engine/vk_engine/core/settings.cpp`, `engine/world_props.cpp` |  | Rock contacts |
 | `VIBE_TEST_ROCK_DROP` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_TEST_ROCK_ROADS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_TEST_ROUTE` | `engine/vk_engine/game_loop_test.cpp` |  | Streaming gardens and vehicle ground |

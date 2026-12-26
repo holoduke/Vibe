@@ -268,7 +268,59 @@ vec3 rf_chalk_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, f
 // the sandstone country - rock_cliffs.cpp): the key from the level strata in the world instead
 // (sandstone_region.glsl sand_strata_key).
 vec3 rf_sand_key(float t) { return sand_key_colour(t); }
+
+// ---- THE RIVER'S BLUFF (2026-12-25; make_formations.py --set banks, engine/river_bluff.h) ------------
+// The beds of the river's old plain. The same branch as the white sandstone (the key is in the bake); told from it by the
+// albedo's index, the soil's (rock_formations_gpu.cpp look 6).
+const int kRfBluffSoil = 9;
+const float kRfBluffPlain = 60.0;      // (the level it hangs from: river_bluff.h kPlain - a test compares them)
+bool rf_is_bluff() { return int(vTexParams.x + 0.5) == kRfBluffSoil && int(vTexParams.y - 0.5) == -11; }
+bool gp_top_material(vec3 wp, float dist, out vec3 col, out float h, out vec3 n);      // (ground_paste.glsl, after this file)
+vec3 rf_bank_key(float k) {
+    // (make_formations.py K_SOD .. K_PALE: sod, topsoil, clay, silt, gravel, iron pan, sand, pale sand)
+    const float t[8] = float[8](0.06, 0.10, 0.22, 0.37, 0.53, 0.69, 0.85, 0.98);
+    const vec3  c[8] = vec3[8](vec3(0.060, 0.068, 0.026), vec3(0.055, 0.038, 0.025), vec3(0.118, 0.112, 0.104), vec3(0.210, 0.160, 0.108),
+                               vec3(0.285, 0.248, 0.200), vec3(0.330, 0.178, 0.078), vec3(0.450, 0.325, 0.185), vec3(0.560, 0.465, 0.330));
+    vec3 r = c[0];
+    for (int i = 1; i < 8; ++i) r = mix(r, c[i], clamp((k - t[i - 1]) / (t[i] - t[i - 1]), 0.0, 1.0));
+    return r;
+}
+vec3 rf_bank_colour(float key, vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, float hgt) {
+    float dist = distance(wp, scene.camera_pos.xyz);
+    vec3  soil = max(textureLod(u_albedo[kRfBluffSoil], vec2(0.5), 12.0).rgb, vec3(0.02));
+    // (the soil scan on the face itself, laid on by the plane it lies in: grain, not colour)
+    vec2  guv = abs(Ng.y) > 0.7 ? wp.xz : vec2(dot(wp.xz, normalize(vec2(-Ng.z, Ng.x) + vec2(1e-4, 0.0))), wp.y);
+    vec3  gs = textureGrad(u_albedo[kRfBluffSoil], guv * 0.8, dFdx(guv) * 0.8, dFdy(guv) * 0.8).rgb / soil;
+    float grain = clamp(dot(gs, vec3(0.333)), 0.5, 1.6);
+    key = clamp(key, 0.0, 1.0);
+    vec3 c = rf_bank_key(key) * mix(1.0, grain, 0.55);
+    // damp seeps out over the clay
+    float seep = smoothstep(0.55, 0.80, rf_vn(vec2(dot(wp.xz, vec2(0.21, 0.27)), wp.y * 0.05)));
+    c *= 1.0 - 0.30 * seep * (1.0 - smoothstep(0.24, 0.42, key));
+    float occ = 1.0 - clamp(ao, 0.0, 1.0);
+    c *= mix(1.0, 0.72, smoothstep(0.15, 0.85, occ));
+    float edge = smoothstep(0.58, 0.85, curv) * (1.0 - occ);
+    c = mix(c, min(c * 1.15 + vec3(0.012), vec3(0.85)), 0.5 * edge);
+    // The benches and the apron: what ran out of the beds, darker for the damp in it, and turf that has taken hold of it - more
+    // of it toward the foot, where it goes over into the land's. By noise in the world, not by the key (its borders had a dark line).
+    float lies = smoothstep(0.48, 0.68, Ng.y) * step(wp.y, kRfBluffPlain - 1.5);
+    c *= 1.0 - 0.22 * lies;
+    float tn = 0.46 * rf_vn(wp.xz * 0.14) + 0.32 * rf_vn(wp.xz * 0.47 + 7.0) + 0.22 * rf_vn(wp.xz * 1.9 + 3.0);
+    float low = 1.0 - smoothstep(kRfBluffPlain - 24.0, kRfBluffPlain - 14.0, wp.y);
+    float turf = lies * smoothstep(0.42, 0.60, tn + 0.20 * low + 0.16 * (grain - 1.0));
+    // turf: the ground's own colour where it lies, so the plain runs out over the edge without a line
+    float sod = max(1.0 - smoothstep(0.035, 0.075, key), turf);
+    if (sod > 0.004) {
+        vec3 tc, tn; float th;
+        vec3 hang = vec3(0.052, 0.074, 0.024) * mix(0.7, 1.2, grain);
+        // (no ground bake there - it lies round the player: a mean turf, or the foot was bare brown loam from a fast plane)
+        if (!gp_top_material(wp, dist, tc, th, tn)) tc = vec3(0.066, 0.080, 0.030) * mix(0.75, 1.2, grain);
+        c = mix(c, mix(hang, tc, smoothstep(0.35, 0.75, Ng.y)), sod);
+    }
+    return c;
+}
 vec3 rf_sand_colour(float key, vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, float hgt) {
+    if (rf_is_bluff()) return rf_bank_colour(key, wp, Ng, Nd, m, ao, curv, hgt);
     vec3  mR  = max(textureLod(u_albedo[kRfRock], vec2(0.5), 12.0).rgb, vec3(0.02));
     float lum = clamp(dot(m.alb / mR, vec3(0.333)), 0.55, 1.5);
     vec3  c   = rf_sand_key(clamp(key, 0.0, 1.0)) * mix(1.0, lum, 0.2);

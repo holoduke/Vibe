@@ -60,8 +60,8 @@ struct Inst {
     float     tilt = 0.0f;                  // then turned about its own x: + brings its top forward (the cliff walls: from their 65-degree slope to the ground's)
     float     scale = 1.0f;
     glm::vec3 lo{0.0f}, hi{0.0f};           // its box in the world
-    int       why = 0;                      // 0 a cut beside the road, 1 the foot of a slope, 2 beside the road, 3 a gate, 4 a cliff, 5 the test row, 6 the sea cliff, 7 a crag band, 8 in the water, 9 a river boulder (place_river_boulders), 10 the shore kit, 11 a cliff wall (rock_cliffs.cpp), 12 white sandstone (rock_sandstone.cpp)
-    int       look = 0;                     // (4 / 5: a giant boulder freshly split / its half fallen away) 0 the landscape's dark rock, 1 white chalk, 2 white sandstone - its colour in the bake (rock_form.glsl), 3 white sandstone by level strata (a cliff wall / scree there: rock_cliffs.cpp)
+    int       why = 0;                      // (15: the river's bluff) 0 a cut beside the road, 1 the foot of a slope, 2 beside the road, 3 a gate, 4 a cliff, 5 the test row, 6 the sea cliff, 7 a crag band, 8 in the water, 9 a river boulder (place_river_boulders), 10 the shore kit, 11 a cliff wall (rock_cliffs.cpp), 12 white sandstone (rock_sandstone.cpp)
+    int       look = 0;                     // (6: the river's bluff, its colour in the bake: rf_bank_colour) (4 / 5: a giant boulder freshly split / its half fallen away) 0 the landscape's dark rock, 1 white chalk, 2 white sandstone - its colour in the bake (rock_form.glsl), 3 white sandstone by level strata (a cliff wall / scree there: rock_cliffs.cpp)
     float     reach = 1.0f;                 // its levels of detail are held this many times further out (tall pieces)
     float     wall_far = 0.f;               // streamed wall or scree, in metres from the box
 };
@@ -84,6 +84,10 @@ struct Env {
 // follow the first's the same way (rock_bake.cpp). Its first piece's index: shore_base().
 bool load_kit(const char* path, bool append = false, int* base = nullptr);   // (base: where an appended kit's first piece is - else it is the shore kit's)
 int  shore_base();                          // -1: no shore kit
+// The river's bluff below the race circuit (assets/river/banks.rockf, the last kit; engine/river_bluff.h: the rule), and whether
+// a circle touches its footprint (thread-safe once place() has run).
+bool load_bluff_kit(const char* path);
+bool bluff_covers(float x, float z, float r);
 
 // THE CLIFF WALLS (rock_cliffs.cpp): a third kit, assets/cliffs/cliffs.rockf (24 rock walls made for
 // a 65-degree slope: tools/rocks/make_formations.py --set cliffs), laid over the ground wherever it
