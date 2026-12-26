@@ -487,6 +487,11 @@ void VulkanEngine::mp_pose_avatars(float dt) {
             else if (s.pistol) held_pistol_def(a.animator->weapon);
             else held_weapon_def(a.animator->weapon, rifle_held, true);      // (2026-12-10: also the fore-end of the gun they hold - tps.cpp)
         }
+        if (in.swimming) {      // (the water over them as it is drawn here; well over it they are on their way out: game/swim.h)
+            const glm::vec2 wl = swim_surface(rf.eye, glm::vec3(std::sin(in.facing_yaw), 0.0f, -std::cos(in.facing_yaw)));
+            if (rf.eye.y - wl.x > 0.85f) in.swimming = false;
+            else body_drive::water(in, wl.x, wl.y, rf.eye, glm::vec3(rf.model[3]));
+        }
         if (dying) in.dying = glm::clamp(a.dying_t / std::max(kDying, 1e-3f), 0.0f, 1.0f);
         // At the wheel of a car: in its seat, hands on the wheel, as the local driver is posed
         // (player_body.cpp). The car is where its own states put it (jeep_net_receive), so the
@@ -684,6 +689,7 @@ void VulkanEngine::mp_pose_avatars(float dt) {
             a.weapon_offset = net::held_offset_scaled(a.animator->weapon_offset());
             a.fire_offset = net::held_offset_scaled(a.animator->weapon_fire_offset());
         }
+        if (in.swimming && !r.skip) swim_stroke(*a.animator, model, in.velocity, false);
         a.prev_model = a.fresh_pose ? model : a.model;
         a.fresh_pose = false;
         a.model = model;

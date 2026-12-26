@@ -907,7 +907,7 @@ TEST_CASE("animator: teleport drops world-space memory; swimming and no ground c
     CHECK(glm::length(glm::vec2(a.model()[size_t(rig[Role::LeftFoot])][3].x, a.model()[size_t(rig[Role::LeftFoot])][3].z)) < 0.4f);
     in.swimming = true; in.grounded = false; in.velocity = glm::vec3(0.0f, 0.0f, -3.0f);
     for (int i = 0; i < 60; ++i) { a.update(in); REQUIRE(pose_is_valid(a.model())); }
-    CHECK(std::string(a.debug().mode) == "swim");
+    CHECK(std::string(a.debug().mode) == "crawl");
     CHECK(a.debug().air_phase == AirPhase::Ground);              // swimming is not falling
     in.swimming = false; in.ground_height = nullptr; in.velocity = glm::vec3(0.0f, -5.0f, 0.0f);
     for (int i = 0; i < 60; ++i) { a.update(in); REQUIRE(pose_is_valid(a.model())); }

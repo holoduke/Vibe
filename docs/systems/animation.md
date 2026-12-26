@@ -425,7 +425,7 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
     (`kEyeOffsetCrawl`), the animator lowers the hips to match, and the feet end up ~0.5 m under the
     ground (`vibe_animbench slide`, `SLIDE_TRACE="crawl key/forward"`: foot y -0.45 .. -0.52). It
     needs a prone / crawl capture (or a crouch that does not go that low).
-  - *Swimming*: the ground clips with the body stretched along the stroke - no swim capture.
+  - *Swimming* (since 2026-12-26): posed in code, no capture - `anim/swim_pose.h` has the strokes as closed curves in the body's own axes (hands, elbows, palms, feet, roll, breath), `swim_layer.cpp` puts them on the skeleton and lays the body on the water by its head's height and the water's slope from feet to head; `[.swimdump]` prints a cycle. gameplay.md "Swimming".
     No ladders or vaults in the game.
   - *First person*: **new** `fp_weapon_motion`: the weapon (and the hands fitted to it) lags a turn of
     the view (both axes, critically damped, 0.07 s), lags the body's acceleration, bobs with the

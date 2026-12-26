@@ -6,8 +6,8 @@
 //   origin <x> <y> <z>                           what the cases' places are measured from (a place's own origin)
 //   case <name> <x> <y> <z> <yaw deg> <keys> <wait s> <keys s> [<picture camera, as VIBE_TEST_TPS_ORBIT> [<frames a picture>]]
 // y: the feet; `g`: on the ground there. Yaw 0 looks at -z, 90 at +x. The keys: f b l r, s sprint, w a walk (the stick at 45 %),
-// c crouched, j<s> jump at that second (`fsj0.4`). `wait`: standing there first (a place far off streams in).
-// The table (default build/trshot/course.tsv): case, second, feet, speed, grounded, vault, drawn hips, ankles and hands (world).
+// c crouched, j<s> jump at that second (`fsj0.4`), t<deg/s> turning all the while (`ft40`). `wait`: standing there first (a place far off streams in).
+// The table (default build/trshot/course.tsv): case, second, feet, speed, grounded, vault, drawn hips, ankles and hands (world), the water there.
 
 #include <glm/glm.hpp>
 #include <cstdint>
@@ -23,7 +23,7 @@ bool on();
 // `ground(x, z)`: the ground for `g`. `shot`: a picture asked for this frame (else empty)
 bool keys(InputFrame& in, game::Player& p, uint64_t frame, std::string& orbit, std::string& shot, float (*ground)(void*, float, float), void* user);
 // After the pose: the drawn joints' places in the world
-struct Drawn { glm::vec3 hips{0}, ankle[2]{}, hand[2]{}; const char* clip = "-"; int mb_state = 0; bool mb_model = false; };
+struct Drawn { glm::vec3 hips{0}, ankle[2]{}, hand[2]{}; const char* clip = "-"; int mb_state = 0; bool mb_model = false; float water = 0.0f; };
 void after(const game::Player& p, const Drawn& d);
 
 }  // namespace vibe::walk_course

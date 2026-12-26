@@ -40,6 +40,7 @@
 #include "anim/runtime.h"
 #include "anim/distant_pose.h"
 #include "anim/seat_extras.h"
+#include "anim/swim_pose.h"
 #include "game/physics.h"
 #include "game/traversal.h"
 #include "game/injury_motion.h"
@@ -519,6 +520,7 @@ struct CharacterAnimationInput {
 
     bool      grounded = true;
     bool      swimming = false;
+    swim::Input swim;                    // ... and where the water is (anim/swim_pose.h, swim_layer.cpp)
     bool      wants_jump = false;
     float     crouch = 0.0f;             // 0 standing .. 1 lowest
     float     gravity = 25.0f;
@@ -913,6 +915,7 @@ private:
     void feet(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float accel);
     void arms(const CharacterAnimationInput& in);
     void seated(const CharacterAnimationInput& in);
+    void swim(const CharacterAnimationInput& in);                       // in deep water (swim_layer.cpp)
     void action(const CharacterAnimationInput& in);
     // The life layers: `base` 0 locomotion, 1 the seat pose, 2 an action clip.
     void pedestrian_layer(const CharacterAnimationInput& in, float dt);
@@ -1007,6 +1010,7 @@ public:
     // The running reload's phase and how far it is, 0 .. 1 of weapon.reload_time (None / 0 when none runs or it was
     // interrupted). The phase ends are the weapon's: reload_times(weapon) - to schedule sounds without polling.
     ReloadPhase reload_phase() const { return reload_t_ >= 0.0f ? reload_phase_at(weapon, reload_u_) : ReloadPhase::None; }
+    const swim::State& swimming() const { return swim_; }      // (the stroke that began this frame, the hands: for the splash and its sound)
     float reload_progress() const { return reload_t_ >= 0.0f ? reload_u_ : 0.0f; }
     // (2026-12-13, agent "magpart") Whether the gun shows its magazine: not from the end of MagOut (the old one let go) to the
     // end of MagIn (the fresh one seated). An interrupted reload puts it back at once (the game's ammunition is its own).
@@ -1038,7 +1042,8 @@ private:
     bool      warp_had_ = false;
     bool      frame_jump_ = false;             // this update: the caller's frame moved (CharacterAnimationInput::frame_shift)
     std::vector<int> root_children_;
-    int       last_mode_ = 0;                  // what made the last pose: 0 locomotion, 1 the seat, 2 an action
+    int       last_mode_ = 0;                  // what made the last pose: 0 locomotion, 1 the seat, 2 an action, 3 the water
+    swim::State swim_{};
     ClipId    action_clip_ = kNoClip;          // the action playing
     float     action_last_t_ = 0.0f;           // its time last frame (a jump back = it loops: blended)
     bool      was_calm_ = false, rises_ = false;   // the clip before was one of somebody who stays; he gets up from it now (action())

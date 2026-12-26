@@ -1,0 +1,6 @@
+# first person (VIBE_TEST_TPS=0): treading, the two strokes, a dive
+origin 0 20.9 0
+case fp_tread 50 -1.56 0 90 - 10 2.0 - 20
+case fp_breast 50 -1.56 0 90 f 1.0 4 - 12
+case fp_crawl 50 -1.56 0 90 fs 1.0 3.5 - 7
+case fp_dive 50 -1.56 0 90 fc 1.0 3 - 18

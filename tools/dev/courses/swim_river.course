@@ -1,0 +1,4 @@
+# the river below the castle: the current carries who treads, and who swims against it gets on slowly
+origin 948 23 492
+case river_across 0 0 -26 0 f 2 4 90,4.2,0.2,0.8 24
+case river_tread 0 0 -26 90 - 2 5 90,4.0,0.3,0.8 20

@@ -706,7 +706,8 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
     const float climb=in.traversal.move==game::Traverse::Climb ? in.traversal.weight : 0.f;
     const float exertion=std::clamp(std::max(climb,(speed-3.f)*.2f),0.f,1.f);
     effort_+=(exertion-effort_)*(1.f-std::exp(-dt*(exertion>effort_ ? .55f : .19f)));
-    const bool authored = in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips());
+    const bool swims = in.swimming && !in.seated && in.action_clip < 0;      // (a pose of its own: swim_layer.cpp)
+    const bool authored = in.seated || swims || (in.action_clip >= 0 && in.action_clip < rt.num_clips());
     const bool controlled=(in.player_motion || in.first_person) && in.lod<=1 && !authored &&
         !in.swimming && in.dying<=0.f && in.injury.weight<=0.f && in.fall_take<0 &&
         (in.traversal.move==game::Traverse::None || in.traversal.move==game::Traverse::Step) &&
@@ -788,6 +789,7 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
         const bool continuous = have_good_ && !in.teleported && last_mode_==2 &&
             action_clip_==in.action_clip && std::abs(in.action_time-action_last_t_)<.1f;
         if (in.seated) seated(in);
+        else if (swims) swim(in);
         else action(in);
         // Keep the response running through clip changes. Resolve the weapon
         // and any held props against the displaced shoulders on this tick.
@@ -1659,7 +1661,7 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         dbg_.shared_sample=set_.distant->sample(rt,*ctx_,cur_.clip,cur_.time,src_);
     else rt.sample(*ctx_, 0, cur_.clip, cur_.time, src_);
     prepare(src_);
-    const bool interrupted=last_mode_==1 || last_mode_==2;
+    const bool interrupted=last_mode_>=1;
     const bool from_warp = last_mode_ == 2 && warp_had_;
     if (frame_jump_) switched = true;
     if (interrupted) {

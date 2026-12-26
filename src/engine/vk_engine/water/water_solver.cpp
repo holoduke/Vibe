@@ -478,6 +478,16 @@ float VulkanEngine::water_surface_live(float x, float z) const {
     return ws + std::clamp(h - top, -0.15f, 0.3f) * fade;
 }
 
+// The solver's surface over `top` at (x, z), faded at the window's edge; `wake`: a boat's wave runs in it (what is drawn of it then: water_fx.cpp water_surface_drawn).
+float water_solver_rise(float x, float z, float top, bool& wake) {
+    const Solver& W = g_sw;
+    wake = W.wake.active;
+    float h = 0.0f, fade = 0.0f;
+    glm::vec2 v(0.0f);
+    if (!W.cpu.valid || !W.have_state || !W.cpu.sample(x, z, h, v, &fade)) return 0.0f;
+    return (h - top) * fade;
+}
+
 bool VulkanEngine::water_solver_drawing() const { return g_sw.parts_drawn; }
 
 void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {

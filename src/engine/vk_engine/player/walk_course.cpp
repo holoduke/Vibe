@@ -94,6 +94,7 @@ bool keys(InputFrame& in, game::Player& p, uint64_t frame, std::string& orbit, s
         if (*k == 's') in.sprint = true;
         if (*k == 'c') in.crawl = true;
         if (*k == 'w') in.move_y = 0.45f;
+        if (*k == 't') { char* e = nullptr; const float rate = std::strtof(k + 1, &e); p.yaw += glm::radians(rate) / 60.0f; if (e > k + 1) k = e - 1; }
         if (*k == 'j') { char* e = nullptr; const float at = std::strtof(k + 1, &e); if (C.s >= at && C.s < at + 0.1f) in.jump = true; if (e > k + 1) k = e - 1; }
     }
     if (const int n = int(frame) - C.start - int(c.wait * 60.0f); c.every > 0 && n % c.every == 0) {
@@ -110,13 +111,13 @@ void after(const game::Player& p, const Drawn& d) {
     if (!C.out) {
         C.out = std::fopen(C.table.c_str(), "w");
         if (!C.out) return;
-        std::fprintf(C.out, "case\ts\tx\tfeet\tz\tspeed\tvy\tground\tvault\ttrav\teye\thipx\thipy\thipz\tlax\tlay\tlaz\trax\tray\traz\tlhx\tlhy\tlhz\trhx\trhy\trhz\tclip\tmb\tmodel\n");
+        std::fprintf(C.out, "case\ts\tx\tfeet\tz\tspeed\tvy\tground\tvault\ttrav\teye\thipx\thipy\thipz\tlax\tlay\tlaz\trax\tray\traz\tlhx\tlhy\tlhz\trhx\trhy\trhz\tclip\tmb\tmodel\twater\n");
     }
     const float feet = p.position.y - game::Player::kHalfExtents.y;
     std::fprintf(C.out, "%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.2f\t%.2f\t%d\t%d\t%d\t%.3f", C.cases[size_t(C.i)].name.c_str(), double(C.s), double(p.position.x), double(feet), double(p.position.z),
                  double(glm::length(glm::vec2(p.velocity.x, p.velocity.z))), double(p.velocity.y), int(p.on_ground), int(p.vault.active), int(p.traversal.pose().move), double(p.eye_position().y));
     for (const glm::vec3& v : { d.hips, d.ankle[0], d.ankle[1], d.hand[0], d.hand[1] }) std::fprintf(C.out, "\t%.3f\t%.3f\t%.3f", double(v.x), double(v.y), double(v.z));
-    std::fprintf(C.out, "\t%s\t%d\t%d\n", d.clip, d.mb_state, int(d.mb_model));
+    std::fprintf(C.out, "\t%s\t%d\t%d\t%.3f\n", d.clip, d.mb_state, int(d.mb_model), double(d.water));
 }
 
 }  // namespace vibe::walk_course

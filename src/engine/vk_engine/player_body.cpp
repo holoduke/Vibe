@@ -803,6 +803,7 @@ void VulkanEngine::update_player_body(float dt) {
         body_drive::fill(in, drv, body_drive::Aim{ yaw, pitch, tps_aim_yaw }, feet, back, tps, !tps || tps_faces_view(), !tps || tps_aim_target(ap) ? 1.0f : 0.0f, view_rate);
     }
     in.first_person = std::getenv("VIBE_BODY_FRONT") == nullptr && !tps && !story_sit;      // (looked at from outside by the test hook or in third person: as others see it)
+    if (in.first_person && player_.vault.active) in.grounded = true;      // (over an obstacle in his own view: the legs go on under him - in the air they came up into the picture)
     // (a story scene's `gaze`: his head held turned - out of the bus's window - by the animator's held look, 2026-12-11 "uniform")
     if (float gy = 0.0f, gp = 0.0f, gw = 0.0f; story_sit && story_player_look(gy, gp, gw)) {
         in.head_look_w = gw; in.head_look_yaw = glm::radians(gy); in.head_look_pitch = glm::radians(gp);
@@ -845,9 +846,20 @@ void VulkanEngine::update_player_body(float dt) {
         in.torch_right = dir_to_model(flash_right_);
     }
     if (leaping) in.held = anim::HeldItem::None;      // (his hands are the leap's: tps.cpp puts the weapon away for it, as for a climb)
+    if (in.swimming && !leaping && !story_sit) {      // (the water as drawn, and an edge he gets up on: anim/swim_pose.h)
+        const glm::vec2 wl = swim_surface(eye, fwd);
+        body_drive::water(in, wl.x, wl.y, eye, feet);
+        in.held = anim::HeldItem::None;
+        if (const game::swim::Out& o = player_.swim_out; o.active) {
+            in.swim.climb = o.u();
+            const glm::vec3 across(-o.dir.y, 0.0f, o.dir.x);
+            for (int s = 0; s < 2; ++s) in.swim.edge[s] = to_model(o.edge + glm::vec3(o.dir.x, 0.0f, o.dir.y) * 0.07f + across * (s ? 0.24f : -0.24f));
+            for (int s = 0; s < 2; ++s) in.swim.stand[s] = to_model(o.edge + glm::vec3(o.dir.x, 0.0f, o.dir.y) * (s ? 0.27f : 0.34f) + across * (s ? 0.10f : -0.10f)) + glm::vec3(0.0f, 0.10f, 0.0f);
+        }
+    }
     in.shot_seq = body_shot_seq_;
     in.reload_seq = body_reload_seq_;
-    in.aiming = body_aim_ && !leaping;
+    in.aiming = body_aim_ && !leaping && !in.swimming;
     if (!in.first_person && in.traversal.move != game::Traverse::None &&
         in.traversal.move != game::Traverse::Step && anim_set_.traversal[int(in.traversal.move)] >= 0) {
         in.aiming = false;
@@ -1177,6 +1189,7 @@ void VulkanEngine::update_player_body(float dt) {
         t_own_view = in.first_person && !in.seated;
         t_player_body = true;
         pose_finish(*body_animator_, in, &body_palette_, nullptr, player_build_, &lw);
+        if (in.swimming) swim_stroke(*body_animator_, body_model_, player_.velocity, true);
         mbricks_player::after_pose(anim_set_, *body_animator_, body_model_, in.desired_velocity, frame_number_);      // (VIBE_LOG_MBRICKS_HIPS)
         if (walk_course::on()) {      // (VIBE_TEST_COURSE)
             const anim::Rig& rg = anim_set_.runtime->rig();
@@ -1184,7 +1197,7 @@ void VulkanEngine::update_player_body(float dt) {
             const anim::AnimDebug& ad = body_animator_->debug();
             const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
             walk_course::after(player_, walk_course::Drawn{ w(anim::Role::Hips), { w(anim::Role::LeftFoot), w(anim::Role::RightFoot) }, { w(anim::Role::LeftHand), w(anim::Role::RightHand) },
-                                                            ad.clip >= 0 ? anim_set_.runtime->clip(ad.clip).name.c_str() : "-", mb.state, mb.model });
+                                                            in.swimming ? ad.mode : ad.clip >= 0 ? anim_set_.runtime->clip(ad.clip).name.c_str() : "-", mb.state, mb.model, water_surface_drawn(player_.position.x, player_.position.z) });
         }
         if (static const bool kLogSceneWalk = std::getenv("VIBE_LOG_SCENE_WALK") != nullptr; kLogSceneWalk && story_sit && frame_number_ % 5u == 0u) {      // VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pose and the drawn joints), the clip, MotionBricks, the ground under the feet
             const anim::Rig& rg = anim_set_.runtime->rig();
