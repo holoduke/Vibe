@@ -129,7 +129,7 @@ float plume_open(vec3 dir) {
         if (k <= 0.0) continue;
         float t0 = max((-b - sqrt(k)) / a, 0.0), t1 = (-b + sqrt(k)) / a, tau = 0.0;
         if (t1 <= t0) continue;
-        for (int j = 0; j < 5; ++j) tau += smoothstep(0.08, 0.94, 2.65 * (1.0 - length(o + d * mix(t0, t1, (float(j) + 0.5) * 0.2))) - 0.72);
+        for (int j = 0; j < 5; ++j) tau += smoothstep(0.08, 0.94, 2.65 * (1.0 - length(o + d * mix(t0, t1, (float(j) + 0.5) * 0.2))) - 0.34);      // (the noise carries it out to 0.85 of the radius: with its mean, 0.72, the line stood in both edges)
         T *= 1.0 - lfx.plume[2 * i + 1].y * (1.0 - exp(-tau * 0.2 * (t1 - t0) * 6.0 * lfx.plume[2 * i + 1].x / q.w));
     }
     return T;
