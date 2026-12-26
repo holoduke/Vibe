@@ -33,6 +33,7 @@ const glm::vec3 kCloth[balloons::kCount][3] = { { { 0.60f, 0.050f, 0.035f }, { 0
                                                 { { 0.04f, 0.26f, 0.16f }, { 0.62f, 0.66f, 0.60f }, { 0.58f, 0.10f, 0.12f } } };
 } // namespace
 
+static constexpr float kSoftFlame = 120.0f;      // (m: nearer than this the burner's flame is soft discs, further off the model's)
 void VulkanEngine::balloons_tick(float) {
     static const bool off = std::getenv("VIBE_NO_BALLOONS") != nullptr;      // VIBE_NO_BALLOONS=1: none 
     if (off) return;
@@ -68,7 +69,7 @@ void VulkanEngine::balloons_tick(float) {
         const float day = 1.0f - night, shine = 0.62f * day + 0.02f + B.burn * (0.25f + 1.1f * night);
         for (size_t j = 0; j < S.model.parts.size(); ++j) {
             const OutdoorState::Part& p = S.model.parts[j]; const bool fl = p.set == "flame";
-            if (fl && B.burn < 0.05f) { B.copy.show[j] = 0; continue; }
+            if (fl && (B.burn < 0.05f || B.away < kSoftFlame)) { B.copy.show[j] = 0; continue; }      // (near by the flame is soft discs of light: balloons_glows)
             OutdoorState::put(S.model, B.copy, j, fl ? flame : M, B.away, 1.0f);
             if (!B.copy.show[j]) continue;
             if (p.glow != glm::vec3(0.0f)) B.copy.g[j].emissive = glm::vec4(p.set == "inside" ? B.copy.g[j].tint * shine : p.glow, 2.0f);
@@ -89,6 +90,20 @@ void VulkanEngine::balloons_glows(glm::vec3, float night, const std::function<vo
     if (!outdoor_->balloons) return;
     for (const auto& B : outdoor_->balloons->b)
         if (B.out.on && B.copy.placed && B.burn > 0.05f) glow(glm::vec3(B.M * glm::vec4(balloons::kBurner + glm::vec3(0, 0.9f, 0), 1.0f)), 0.75f, 2.0f, 500.0f, glm::vec3(1.1f, 0.50f, 0.14f) * (B.burn * (0.12f + 0.55f * night)));
+    // THE FLAME NEAR BY: a row of soft discs up each burner's jet, blue at the foot, wide and orange in the middle, thin and
+    // red at the tip, licking a little from side to side. (The model's own flame is a turned solid with a hard edge: only from afar.)
+    const float now = anim_time_;
+    for (const auto& B : outdoor_->balloons->b) {
+        if (!B.out.on || !B.copy.placed || B.burn < 0.05f || B.away >= kSoftFlame) continue;
+        const float len = 2.5f * B.burn * (1.0f + 0.10f * std::sin(now * 71.0f) + 0.07f * std::sin(now * 113.0f + 1.0f));
+        for (int side = -1; side <= 1; side += 2)
+            for (int n = 0; n < 11; ++n) {
+                const float u = float(n) / 10.0f, lick = 0.05f * u * std::sin(now * 23.0f - 7.0f * u + float(side));
+                const float w = 0.07f + 0.20f * std::sin(3.14159f * std::pow(u, 0.6f) * 0.92f);
+                const glm::vec3 col = u < 0.15f ? glm::vec3(0.12f, 0.25f, 0.9f) : glm::mix(glm::vec3(1.5f, 0.75f, 0.22f), glm::vec3(0.8f, 0.20f, 0.04f), u);
+                glow(glm::vec3(B.M * glm::vec4(balloons::kBurner + glm::vec3(lick, 0.05f + len * u, 0.16f * float(side)), 1.0f)), w, 0.0f, 500.0f, col * (0.75f * B.burn));
+            }
+    }
 }
 // Three in the basket: real people in the nearest one while it is near (the model carries stand-ins from 80 m on), where make_balloon.py has them.
 namespace {
