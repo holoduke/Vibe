@@ -171,6 +171,8 @@ def path():
         for a, b in zip(L[:-1], L[1:]):
             c, d = Vector((*a, PLAZA-.09)), Vector((*b, PLAZA-.09)); n = max(1, round((d-c).length/.85))
             for i in range(n): beam('sand_b', c.lerp(d, i/n)+(d-c).normalized()*.004, c.lerp(d, (i+1)/n)-(d-c).normalized()*.004, .15, .24, .015)
+    for y in (-.62, .62):                                # no car past here: one drove over the terrace onto the skywalk
+        bollard(CX1+.7, y, PARK, False)
     for x, s in ((-28, 1), (-3.5, -1), (3.8, 1)): bollard(x, s*(HALF+.45), level(x))
     for x, y, r, k in ((-24.2, -3.6, .75, 1), (-23.2, -4.9, .45, 2), (-6.3, 3.3, .62, 3), (-5.0, 4.2, .9, 4), (2.0, -3.9, .8, 5), (3.6, -3.1, .42, 6), (5.3, 5.4, .7, 7), (-32.2, -4.0, .55, 8)): boulder(x, y, level(x)-.12, r, 40+k)
 
