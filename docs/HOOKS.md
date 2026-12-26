@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1439 hooks.
+1440 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -102,6 +102,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_CLUTTER_NO_STILL` | `engine/vk_engine/render/clutter_shadow.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_COCKPIT_EYE` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
 | `VIBE_COCKPIT_LEVEL` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
+| `VIBE_COCKPIT_RAW` | `engine/vk_engine/jeep.cpp` | driver has a neck: engine/driver_head.h. VIBE_COCKPIT_RAW=1: the body's own movement, as a comparison) | The view from the driver's seat (2026-12-26) |
 | `VIBE_COMMUTERS` | `engine/island_traffic.cpp`, `engine/vk_engine/places/residential.cpp` | Total including site staff. Default 294 with both coastal roads available. Zero disables commuting. | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_COOK_CONTACT_TRACE` | `anim/offline/raw_clip.cpp` | diagnosis: what the rule saw in this foot | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_CRASH_CAGE7` | `engine/vk_engine/jeep.cpp` | VIBE_CRASH_CAGE7=1: a struck car folds by a beam cage of its own (crashes round 7); off by default since round 9 - its drawn crush is the footprint's (exact)... | Crashes round 7: front structures, struck cars with cages of their own, what rolls a car, damage from bent mounts (2026-12-14, agent "crash6") |
@@ -314,7 +315,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_INIT` | `engine/vk_engine.cpp`, `engine/vk_engine/jeep.cpp`, `engine/vk_engine/loader_screen.cpp` +3 |  | The loading screen (2026-12-03) |
 | `VIBE_LOG_JAM` | `engine/vk_engine/people/vehicle_space_world.cpp` | VIBE_LOG_JAM=1: the jam meter's line every 10 s of NPC time ([jam] hole at ...: queue, longest wait now, longest ever) | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_LOG_JEEP` | `engine/vk_engine/jeep.cpp` | VIBE_LOG_JEEP: every change of gear - from which engine speed, at what road speed, how hard the pedal was down | Engines and gearboxes: each kind of car its own (2026-11-25) |
-| `VIBE_LOG_JEEP_CAM` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
+| `VIBE_LOG_JEEP_CAM` | `engine/vk_engine/jeep.cpp` |  | The view from the driver's seat (2026-12-26) |
 | `VIBE_LOG_JEEP_NET` | `engine/vk_engine/jeep.cpp` |  | Cars: drawn between physics steps, and on the network (2026-11-23, night) |
 | `VIBE_LOG_JETS_EVERY` | `engine/vk_engine/vehicles/spacejets.cpp` | VIBE_LOG_JETS_EVERY=<s>: the [jets] trace of every aircraft in the air this often (default 10 s) | Air traffic: a plane once in a while (2026-12-08) |
 | `VIBE_LOG_JET_MIX` | `engine/vk_engine/vehicles/pilot.cpp` |  | World sound and live engines (2026-11-30) |
@@ -328,7 +329,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_LIMBS` | `engine/vk_engine/people/limb_guard.cpp` | VIBE_LOG_LIMBS=1: the limb guard's cost and work, every 600 frames | Shoulders, and no limb inside a body or what it touches (2026-12-07, agent "limbs") |
 | `VIBE_LOG_LOADER` | `engine/vk_engine/loader_early.cpp` | VIBE_LOG_LOADER=1: a log line for every picture that comes on | The loading screen (2026-12-03) |
 | `VIBE_LOG_LOD_AUDIT` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_LOG_LOD_AUDIT=1: every 1200 frames, per building / list: parts, levels, triangles whole and coarsest, far-card candidates | World sound and live engines (2026-11-30) |
-| `VIBE_LOG_LOOK` | `engine/vk_engine/game_loop_test.cpp` | VIBE_LOG_LOOK=<metres>: the spacing of the grid of ground heights; 20 m when it is just set | The service station on the coast highway (2026-11-24) |
+| `VIBE_LOG_LOOK` | `engine/vk_engine/game_loop_test.cpp` | VIBE_LOG_LOOK=<metres>: the spacing of the grid of ground heights; 20 m when it is just set | The station's shop: a new interior and its people (2026-12-26) |
 | `VIBE_LOG_LP` | `engine/vk_engine/render/light_port.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_LOG_LYING` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_LYING=1: who lies on a sunbed or a towel near the eye, every 300 frames - the elbows and wrists after each step of the drawn pose, in the bed's fram... | People: the plate at the neck, flickering skin, lying down (2026-12-06, night) |
 | `VIBE_LOG_MAP` | `engine/vk_engine/ui/ui_map.cpp` | VIBE_LOG_MAP=1: the map's bakes (how long, how large) and what it gathered from the world | The map: a minimap and the full map on M (2026-12-07) |
@@ -526,7 +527,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_BODY_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` |  | MetaHuman people, stage 3c: the close-up flaws of the cast (2026-12-08, agent "mh6c") |
 | `VIBE_NO_BODY_STOP` | `engine/vk_engine/car_hits.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_NO_BOOT_PREFETCH` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/player_body.cpp` |  |  |
-| `VIBE_NO_BREAK` | `engine/vk_engine/places/roadside_break.cpp` | VIBE_NO_BREAK=1: nothing breaks (as before) | What breaks beside the road: signs, lamps, posts, the track's boards and bales (2026-12-04) |
+| `VIBE_NO_BREAK` | `engine/vk_engine/places/roadside_break.cpp`, `engine/vk_engine/places/bridges.cpp`, `engine/vk_engine/places/package_stream.cpp` +1 | VIBE_NO_BREAK=1: nothing breaks (as before) | What breaks beside the road: signs, lamps, posts, the track's boards and bales (2026-12-04) |
 | `VIBE_NO_BRIDGES` | `engine/highway.cpp` |  | Round of 2026-11-25, late: actions from text, the lane's end, the bridge-end strip, cliffs |
 | `VIBE_NO_BRUNA_LITTER` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_NO_BRUNA_LITTER=1: Mount Bruna without its loose stones and high plants, to compare | Loose stone and high plants on Bruna |
 | `VIBE_NO_BUS_BAY` | `engine/highway.cpp` |  | Highways: roads from a line (2026-11-22) |

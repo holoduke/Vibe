@@ -64,7 +64,7 @@
     float peb0_h = -1.0, rm_road_vis = 1.0, sand_cov = 0.0, hw_pave = 0.0, hw_gloss = 0.0;
     float trk_rock = 0.0;
     bool  rm_baked = false;
-    SwBank rm_bank = SwBank(scene.water_params.y, -1e9, -1e9, 0.0);
+    SwBank rm_bank = SwBank(scene.water_params.y, -1e9, -1e9, 0.0, 0.0);
     float sw_line = -1e9, sw_swash_edge = 0.0, wash_film = 0.0, sw_w = -1.0;
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
     // THE GROUND BEFORE THE FEET (2026-12-25; the owner: "the floor texture closeby <3m more detailed and less blurry"): the baked picture's

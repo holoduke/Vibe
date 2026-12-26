@@ -918,6 +918,30 @@ The Bruna Fuel test in `tests/test_volcano.cpp` checks the lane clearances, cano
 
 ## The service station on the coast highway (2026-11-24)
 
+### The station's shop: a new interior and its people (2026-12-26)
+
+The owner: "people in the fuel station are when entering all standing still. also clipped in the bar" and "the shop at fuel station can have a upgrade. make it much nicer. different setup. make all objects high quality".
+
+**The interior** is `tools/gasstation/shop_kit.py`, run by both station scripts after `forecourt_kit.py` (bodies, colliders, shelves, lamps, seats and spots into the main files; small parts into `detail.mesh`, zones `shop_s` / `shop_n`, within 38 m). One function makes one thing.
+
+- West: six pairs of lit glass-door fridges. South: bakery and kitchen wall (two coffee machines, pastry case, warm case), the open chiller, magazines, the cash point. Middle: three low gondolas, the fruit table, the ice-cream chest. North: the coffee and pay counter of the shop's own brand GULL & GRAIN with espresso machine, pastry case, two tills, and a low unit that forms the queue. North-east: the cafe - six stools at a window board, a bench, two tables, two armchairs, a planter. Parcel lockers in the corner.
+- The floor is slabs of stone, each cut from another part of the picture (`stone_floor`, UVs pushed through `UVQ`). The ceiling is battens and black profiles under the dark deck. The old ducts and trays (`services()`) now run over the diner alone.
+- Lamps: `shop_lamps()` writes `lightin` lines - ten soft round ones for an even light, spots for the pools. Printed things: the lower half of `forecourt.png` (now 4096 x 4096), drawn by `tools/gasstation/shop_cells.ps1`; cells in `forecourt_cells.txt`. The kit divides by 4096, so sheet and BOTH meshes are made together.
+- `mart()` first burns 11437 random numbers, what the old mart drew: everything made after it (outside) stays where it was.
+- To look at it without the game: `blender -b --python tools/gasstation/preview_shop.py -- <folder> [view ...]` (`count`: triangles per material).
+- After a change: `make_gasstation.py`, `make_station_detail.py`, `vibe_navbake assets/places/service_station`, `vibe_placepack assets/places/service_station --far 600`, then the tests `[station_shop]` and `[pkgside]`.
+
+**Why everybody stood still.** Four causes, found by running the site in a test for half an hour with a player at the door:
+
+1. *Two people in an aisle waited for each other for ever.* Near a player, people walk by the avoidance solver (`crowd_avoid`, the 64 nearest). Between shelves neither side is open, so it told both to wait, and nothing ended the wait. More joined behind them. Now nobody waits longer than one to two and a half seconds: he goes past with a shoulder turned (`Agent::tight` / `squeeze`, 0.40 m instead of 0.68 m apart), and after four seconds without the push at all. This holds everywhere people walk by the solver, not only here.
+2. *Nobody had anything to do.* A visitor got one place at a shelf, stood there in a waiting stance and left; payers shared one point. Now there is a visit (`src/npc/npc_shop.cpp`): shelves or the coffee machine, the queue place by place, the till, perhaps a seat with a cup, out. Eight of the station's locals make such visits, one works the coffee counter. A shot cashier is replaced.
+3. *A few walked through the shelves.* A path that ended short was finished in a straight line, whatever stood there; and `keep_apart` could push a body into a counter. Now a path that ends more than 3 m short is not taken, a straight step is asked of the mesh first (both: the station's site only), and nobody near a player is pushed off the mesh. Off the mesh (his curve rounds a corner a little outside it) he keeps to his curve, and nobody begins on a place somebody else has.
+4. *A taken stool stopped people for good.* Somebody seated never moves, and "stand still" counted as a way that is open: whoever had to pass close by a sitter stood there until the sitter left. A squeeze now passes sitters closer too
+
+**In the site file**: spots `browse` (aim: what is looked at), `brew`, `queue` (in order, the first at the till), `cashier`, `barista`; seats `cafe` (stool), `lounge` (soft chair, from the front) and `bistro` (chair at a table, from the side). A site without `queue` spots keeps the old behaviour.
+
+**Tests** (`tests/test_station_shop.cpp`, `[station_shop]`): every place, node and link is clear of `gasstation.col` + `detail.col` and can be walked to; four crowds of ten minutes each with nobody more than 3 cm in a box, nobody stuck, people queueing, sitting, coming and going. `[station_shop_look]` (hidden) prints who does what; `VIBE_SHOP_TEST_DIR` points both at another layout's files.
+
 **The forecourt's things, made again (22 December 2026).** The owner asked for richer models and textures. `tools/gasstation/forecourt_kit.py` now makes the pumps, islands, canopy trim, bins, bollards, light masts, price sign, air and vacuum posts, chargers, ice freezer, gas cage, newspaper boxes, benches, picnic tables, parasols, vending machines, waste store and the worn ground.
 
 - Both station scripts run this file. Each function makes one object: its body goes into `gasstation.mesh`, its small parts into `detail.mesh`. Change an object there, then run both scripts.
@@ -4514,7 +4538,7 @@ batch 1 of 6, the loose files. **The package format's number stays 2** - three m
 
   | package | `doors` | `nav` | `shelf` | `lights` |
   |---|---|---|---|---|
-  | `service_station` | `station.doors` (9) | `gasstation.nav` | `gasstation.shelf` (110) | |
+  | `service_station` | `station.doors` (9) | `gasstation.nav` | `gasstation.shelf` (86) | |
   | `office` | `office.doors` (4) | `office.nav` | | |
   | `houses` | `villas.doors` (4) | | | |
   | `launch_site` | `site.doors` (1) | `site.nav` | | `site.lights` (72) |

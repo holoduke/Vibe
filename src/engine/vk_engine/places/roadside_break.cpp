@@ -73,6 +73,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include <chrono>
 #include <thread>
@@ -171,6 +173,7 @@ void hole_meshes(const roadside::Item& it, const prop_break::State* st, std::vec
 // ---------------------------------------------------------------- THE RACE TRACK'S PIECES
 struct TrackThing { uint32_t id; Kind kind; int kit; glm::vec3 base, ax, az; int cell; int col; float lift; bool fixed_base; bool own_draw = false; };      // (col: its walkers' box in Level::aabbs, -1 none; lift: what of base.y is over the ground)
 struct TrackCell { int cx, cz; std::vector<int> things; };
+std::unordered_map<uint32_t, glm::vec3> g_lamp_of;      // (level_lamp: where its light is in the engine's list)
 std::vector<TrackThing> g_tt;
 // Either half post identifies the two ends of its fence span.
 std::map<uint32_t,uint32_t> garden_ends;
@@ -352,6 +355,22 @@ void loose_bins(game::Level& world) {
     }
     log::infof("[break] %d wheelie bins stand loose by the houses", n);
 }
+// A LAMP POST THE LEVEL ITSELF BUILDS (the castle road's timber ones, the bridges'): its meshes as made, in the world.
+void level_lamp(std::vector<game::LevelMesh> meshes, glm::vec3 foot, glm::vec3 light, int walk_col) {
+    glm::vec3 az(light.x - foot.x, 0.0f, light.z - foot.z);
+    az = glm::length(az) > 0.05f ? glm::normalize(az) : glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec3 ax(az.z, 0.0f, -az.x);
+    for (game::LevelMesh& m : meshes) {
+        m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
+        for (game::LevelVertex& v : m.verts) {
+            const glm::vec3 p = v.p - foot, n = v.n;
+            v.p = { glm::dot(p, ax), p.y, glm::dot(p, az) }; v.n = { glm::dot(n, ax), n.y, glm::dot(n, az) };
+            m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
+        }
+    }
+    track_add(Source::TrackPost, Kind::LampPost, "level_lamp_" + std::to_string(g_tt.size()), meshes, foot, ax, az, walk_col, 0.0f, true);
+    g_lamp_of[g_tt.back().id] = light;
+}
 uint32_t street_bin(glm::vec3 foot, float yaw, bool blue) {
     if (bin_kit(blue).empty()) return 0;
     const glm::vec3 ax(std::cos(yaw), 0.f, std::sin(yaw));
@@ -361,6 +380,50 @@ uint32_t street_bin(glm::vec3 foot, float yaw, bool blue) {
 }
 bool street_bin_stands(uint32_t id) { return !id || prop_break::session_read().standing_whole(id); }
 
+// ---- the places' lamp posts (roadside_props.h pole_set)
+struct PlacePole { Item it; std::map<int, std::vector<game::LevelMesh>> parts; };
+static std::unordered_map<uint32_t, PlacePole> g_poles;
+void pole_set(uint32_t id, glm::vec3 foot, glm::vec3 light, float half, float height) {
+    PlacePole& P = g_poles[id];
+    Item& it = P.it;
+    it = {}; it.id = id; it.kind = Kind::LampPost; it.o = foot;
+    const glm::vec2 arm(light.x - foot.x, light.z - foot.z);
+    const float a = glm::length(arm);
+    if (a > 0.3f) it.az = glm::vec3(arm.x / a, 0.0f, arm.y / a);      // (its own z along the arm, as a road lamp's)
+    it.ax = glm::vec3(it.az.z, 0.0f, -it.az.x);
+    it.posts = 1; it.post_r = std::clamp(half, 0.05f, 0.2f); it.post_y1 = height;
+    it.head_c = { 0.0f, light.y - foot.y, a }; it.head_h = { 0.25f, 0.12f, 0.35f };
+    it.com_h = 0.5f * height; it.len = height;
+}
+void pole_mesh(uint32_t id, int stream, glm::vec3 base, std::vector<game::LevelMesh> parts) {
+    const auto f = g_poles.find(id);
+    if (f == g_poles.end()) return;
+    const Item& it = f->second.it;
+    for (game::LevelMesh& m : parts) {
+        m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f); m.show_m = 0.0f;
+        for (game::LevelVertex& v : m.verts) {
+            const glm::vec3 p = v.p + (base - it.o), n = v.n;
+            v.p = { glm::dot(p, it.ax), p.y, glm::dot(p, it.az) }; v.n = { glm::dot(n, it.ax), n.y, glm::dot(n, it.az) };
+            m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
+        }
+    }
+    f->second.parts[stream] = std::move(parts);
+}
+static std::unordered_set<size_t> g_pole_cols;
+bool pole_col_add(size_t i) { return g_pole_cols.insert(i).second; }
+bool pole_col(size_t i) { return globe::current().home && g_pole_cols.count(i) != 0; }
+static bool pole_piece(uint32_t id, std::vector<game::LevelMesh>& meshes, std::vector<PhysicsWorld::StaticBox>& boxes) {
+    const auto f = g_poles.find(id);
+    if (f == g_poles.end()) return false;
+    const std::vector<game::LevelMesh>* best = nullptr; size_t most = 0;
+    for (const auto& [s, v] : f->second.parts) { size_t n = 0; for (const auto& m : v) n += m.idx.size(); if (n > most) { most = n; best = &v; } }
+    if (best) meshes = *best;
+    const Item& it = f->second.it;
+    boxes.push_back({ glm::vec3(0.0f, 0.5f * it.post_y1, 0.0f), glm::vec3(it.post_r, 0.5f * it.post_y1, it.post_r) });
+    if (it.head_c.z > 0.4f) boxes.push_back({ glm::vec3(0.0f, it.head_c.y, 0.5f * it.head_c.z), glm::vec3(0.06f, 0.06f, 0.5f * it.head_c.z) });
+    return true;
+}
+
 static const TrackThing* track_thing(uint32_t id) {
     for (const TrackThing& t : g_tt) if (t.id == id) return &t;
     return nullptr;
@@ -369,10 +432,10 @@ static const TrackThing* track_thing(uint32_t id) {
 static Item track_item_of(const TrackThing& t) {
     Item it; it.id = t.id; it.kind = t.kind; it.o = t.base; it.ax = t.ax; it.az = t.az;
     const glm::vec3 lo = g_tkit_lo[size_t(t.kit)], hi = g_tkit_hi[size_t(t.kit)];
-    if (prop_break::is_post(t.kind)) {
+    if (prop_break::is_post(t.kind) || t.kind == Kind::LampPost) {
         // (a flag pole's pennant and a light pole's arm are not its post: those two by their kit's numbers)
         it.posts = 1; it.post_x[0] = t.kind == Kind::MarkerPost ? 0.5f * (lo.x + hi.x) : 0.0f;
-        it.post_r = t.kind == Kind::FlagPole ? 0.03f : t.kind == Kind::LightPole ? 0.09f : std::max(0.03f, 0.5f * std::min(hi.x - lo.x, hi.z - lo.z));
+        it.post_r = t.kind == Kind::FlagPole ? 0.03f : t.kind == Kind::LightPole || t.kind == Kind::LampPost ? 0.09f : std::max(0.03f, 0.5f * std::min(hi.x - lo.x, hi.z - lo.z));
         it.post_y0 = 0.0f; it.post_y1 = hi.y;
     } else {
         it.posts = 0;
@@ -401,9 +464,11 @@ void track_items_near(glm::vec3 at, float reach, std::vector<Item>& out) {
     if (!globe::current().home) return;
     stops::nearby(at,reach,[&](const Item& it) { out.push_back(it); });
     track_near(at,reach,[&](const TrackThing& t) { out.push_back(track_item_of(t)); });
+    for (const auto& [id, P] : g_poles) if (!P.parts.empty() && std::abs(P.it.o.x - at.x) < reach && std::abs(P.it.o.z - at.z) < reach) out.push_back(P.it);
 }
 bool track_item(uint32_t id, Item& out) {
     if (const auto* it=stops::find(id)) { out=*it; return globe::current().home; }
+    if (const auto f = g_poles.find(id); f != g_poles.end() && !f->second.parts.empty()) { out = f->second.it; return globe::current().home; }
     const TrackThing* t = track_thing(id);
     if (!t || !globe::current().home) return false;
     out = track_item_of(*t);
@@ -416,6 +481,7 @@ void track_piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& meshes, 
         boxes = a.boxes;
         return;
     }
+    if (pole_piece(id, meshes, boxes)) return;
     const TrackThing* t = track_thing(id);
     if (!t) return;
     for (const game::LevelMesh& m : g_tkit[size_t(t->kit)]) meshes.push_back(m);
@@ -477,6 +543,11 @@ void track_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBo
         if (!prop_break::session().solid_for_cars(it.id)) return;
         out.push_back({it.o+it.plate_c,it.plate_h,std::atan2(it.az.x,it.az.z)});
     });
+    for (const auto& [id, P] : g_poles) {
+        const Item& it = P.it;
+        if (P.parts.empty() || std::abs(it.o.x - at.x) > reach || std::abs(it.o.z - at.z) > reach || !prop_break::session().solid_for_cars(id)) continue;
+        out.push_back({ it.o + glm::vec3(0.0f, 0.5f * it.post_y1, 0.0f), { kCarLampHalf, 0.5f * it.post_y1, kCarLampHalf }, 0.0f, ObstacleMaterial::Steel });
+    }
     track_near(at,reach,[&](const TrackThing& t) {
         if (t.kind==Kind::MarkerPost || t.kind==Kind::FlagPole || !prop_break::session().solid_for_cars(t.id)) return;
         const Item it = track_item_of(t);
@@ -594,7 +665,9 @@ VulkanEngine::RoadBreakState::Piece* VulkanEngine::RoadBreakState::piece_of(Road
 // out of the physics' static world, which world.cpp filled from the level's boxes at load: left there, a fallen
 // bale's or corner board's box still met the car's body as a wall where nothing stood (2026-12-05; tyre_walls.cpp
 // does the same for its stacks).
-template <class Boxes> static void walk_box_off(Boxes& aabbs, uint32_t id, PhysicsWorld* phys) {
+template <class Boxes> static void walk_box_off(Boxes& aabbs, uint32_t id, PhysicsWorld* phys, std::vector<glm::vec3>& lights) {
+    if (const auto f = g_lamp_of.find(id); f != g_lamp_of.end())      // (its lantern goes out: as craters.cpp puts one out)
+        for (glm::vec3& l : lights) if (glm::distance(l, f->second) < 0.05f) l.y = -9000.0f;
     const int c = roadside::is_track(id) ? roadside::track_walk_col(id) : -1;
     if (c >= 0 && size_t(c) < aabbs.size() && aabbs[size_t(c)].min.y > -1000.0f) {
         if (phys) phys->remove_static_box(0.5f * (aabbs[size_t(c)].min + aabbs[size_t(c)].max), 0.5f * (aabbs[size_t(c)].max - aabbs[size_t(c)].min));
@@ -650,7 +723,7 @@ void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 
     // an impact without a prepared piece starts in the distant rest pose.
     Piece* P = piece_of(R, id, true);
     if (!prop_break::session().fall(id)) return;
-    walk_box_off(E.world_.aabbs, id, phys);
+    walk_box_off(E.world_.aabbs, id, phys, E.lamp_lights_);
     if (roadside::is_track(id)) for (JeepState* c : E.jeep_all_) if (c) c->obst_sig = ~size_t(0);      // (the cars' obstacles gathered again: that box is gone)
     if (P && why==1 && P->it.kind==Kind::StopPost) {
         if (tell) stop_damage::tip_post(stop_damage::part(id),P->it.ax,P->it.az,v,spin);
@@ -1952,7 +2025,7 @@ void VulkanEngine::rbreak_told(uint32_t to, const float* a, const float* b, floa
     roadside::Item it;
     if (!globe::current().home || !roadside::item(t.id, it) || glm::distance(glm::vec2(it.o.x, it.o.z), glm::vec2(player_.eye_position().x, player_.eye_position().z)) > kKeep) {
         if (prop_break::session().fall(t.id) && roadside::road_chunk_of(t.id) >= 0) R.remake.push_back(roadside::road_chunk_of(t.id));
-        walk_box_off(world_.aabbs, t.id, physics_.get());
+        walk_box_off(world_.aabbs, t.id, physics_.get(), lamp_lights_);
         if (roadside::is_track(t.id)) for (JeepState* c : jeep_all_) if (c) c->obst_sig = ~size_t(0);
         return;
     }
@@ -1989,7 +2062,7 @@ void VulkanEngine::rbreak_join_apply(const join_state::Extra& x) {
             // (as one told far away: noted, its box out of the way, brought back lying where the host has it)
             if (p.rest_known && std::isfinite(p.p.x + p.p.y + p.p.z)) prop_break::session().rest(p.id, p.p, p.q);
             if (prop_break::session().fall(p.id)) { ++fell; if (ch >= 0) R.remake.push_back(ch); }
-            walk_box_off(world_.aabbs, p.id, physics_.get());
+            walk_box_off(world_.aabbs, p.id, physics_.get(), lamp_lights_);
             if (roadside::is_track(p.id)) for (JeepState* c : jeep_all_) if (c) c->obst_sig = ~size_t(0);
         } else if (p.dark) {
             prop_break::State& st = prop_break::session().at(p.id);

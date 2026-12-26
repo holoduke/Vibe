@@ -953,39 +953,68 @@ float raymarchMesh(vec3 ro, vec3 rd, float t_max) {
 // pixel of water 300 m off covers a metre or more of surface, and what it mirrors is seen
 // through that blur: the march takes steps up to four times as long, at most a third as many,
 // and three bisections. 0: as it was.
+// THE LAND A RIVER MIRRORS (2026-12-26, the owner: "rivers are not reflecting terrain always"). It was the home tile's map alone, and a ray
+// that left it, or began beyond it, met nothing: a river 2 km out showed the sky where its banks stand. Every STORED height now, one
+// or a few reads each (never the landscape formula: it costs a minute of compiling a call): the home tile, the ground baked round the
+// camera (512 m each way), and past those the volcano's survey and the long range. -1e9: nothing is stored there, the ray goes on.
+float mirrorLand(vec2 p) {
+    if (scene.globe_info.x < 0.5 && all(lessThan(abs(p), vec2(kHeightmapSide * 0.5 - 2.0)))) return meshHeight(p);
+#ifndef VIBE_WATER
+    float h = nf_height_lin(p);
+    if (h > -1e8) return h;
+    if (!rm_far_chart()) { vec3 cone = brunaField(p); if (cone.z > 0.5) return cone.x; }
+    vec2 P0, P1;
+    if (range_at(p, P0, P1)) { float R = range_read(textureLod(u_range, (P0 + P1) / (kRangeCell * kRangeSize), 0.0).rg); if (R > 40.0) return R + 30.0; }
+#endif
+    return -1e9;
+}
+vec3 mirrorNormal(vec2 p, float t) {
+    float e = max(1.5, 0.008 * t);
+    vec4 h;
+    RM_ONE_COPY for (int i = 0; i < 4; ++i) {
+        float s = (i & 1) == 0 ? -e : e;
+        h[i] = mirrorLand(p + (i < 2 ? vec2(s, 0.0) : vec2(0.0, s)));
+    }
+    return min(min(h.x, h.y), min(h.z, h.w)) > -1e8 ? normalize(vec3(h.x - h.y, 2.0 * e, h.z - h.w)) : vec3(0.0, 1.0, 0.0);
+}
 float raymarchReflectHM(vec3 ro, vec3 rd, float lod) {
-    float maxH = terrainMaxHeight();
-    if (rd.y >= 0.0 && ro.y > maxH) return -1.0;
+    float ceil_ = scene.globe_info.x > 0.5 ? terrainMaxHeight() : brunaCeiling;
+    if (rd.y >= 0.0 && ro.y > ceil_) return -1.0;
     float t = 0.5 + 2.0 * lod, t_prev = 0.0;
     float stride = 1.0 + 3.0 * lod;
-    int n_max = int(mix(96.0, 30.0, lod)), n_bis = lod > 0.5 ? 3 : 5;
-    // Bound a rising ray by every texel ahead, including off-axis
-    // peaks and bilinear neighbours. Tighten the existing exit once,
-    // keeping the march and all bisections free of extra samples.
-    if (rd.y >= 0.0) {
+    int n_max = int(mix(128.0, 56.0, lod)), n_bis = lod > 0.5 ? 3 : 5;
+    // Over the home tile a rising ray is bounded by every texel ahead, off-axis peaks and bilinear neighbours with them: above
+    // that it goes to the tile's edge in one step.
+    const float kHomeHalf = kHeightmapSide * 0.5 - 2.0;
+    float homeMax = 1e9, homeOut = 0.0;
+    if (scene.globe_info.x < 0.5 && rd.y >= 0.0 && all(lessThan(abs(ro.xz), vec2(kHomeHalf)))) {
         ivec2 c = ivec2(clamp((ro.xz / kHeightmapSide + 0.5) * 16.0, vec2(0), vec2(15)));
         int q = (rd.x < 0.0 ? 1 : 0) + (rd.z < 0.0 ? 2 : 0);
-        maxH = min(maxH, scene.terrain_max_grid[c.y * 16 + c.x][q]);
+        homeMax = scene.terrain_max_grid[c.y * 16 + c.x][q];
+        vec2 o = (kHomeHalf + 0.5 - ro.xz * sign(rd.xz)) / max(abs(rd.xz), vec2(1e-5));
+        homeOut = min(o.x, o.y);
     }
-    for (int i = 0; i < n_max; ++i) {
-        vec3 p = ro + rd * t;
-        if (p.y > maxH && rd.y >= 0.0) return -1.0;
-        if (any(greaterThan(abs(p.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) return -1.0;
-        float h = p.y - meshHeight(p.xz);
-        if (h < 0.0) {
-            float a = t_prev, b = t;
-            for (int k = 0; k < n_bis; ++k) {
-                float m = 0.5 * (a + b);
-                vec3 q = ro + rd * m;
-                if (q.y - meshHeight(q.xz) > 0.0) a = m; else b = m;
-            }
-            return a;
+    // (crossing k: the march and its bisection read the land at one place in the code)
+    float a = 0.0, b = 0.0;
+    int bis = -1;
+    RM_ONE_COPY for (int i = 0; i < n_max + 8; ++i) {
+        float tt = bis >= 0 ? 0.5 * (a + b) : t;
+        vec3 p = ro + rd * tt;
+        if (bis < 0) {
+            if (i >= n_max || t > 14000.0 || (p.y > ceil_ && rd.y >= 0.0)) return -1.0;
+            if (t < homeOut && p.y > homeMax) { t_prev = t; t = homeOut; continue; }
         }
+        float g = mirrorLand(p.xz), h = p.y - g;
+        if (bis >= 0) {
+            if (h > 0.0) a = tt; else b = tt;
+            if (++bis >= n_bis) return a;
+            continue;
+        }
+        if (h < 0.0) { a = t_prev; b = t; bis = 0; continue; }
         t_prev = t;
-        t += max((0.6 + t * 0.03) * stride, h * 0.6);
-        if (t > 1600.0) break;
+        t += g < -1e8 ? 6.0 + 0.09 * t : max((0.6 + t * 0.03) * stride, h * 0.6);
     }
-    return -1.0;
+    return bis >= 0 ? a : -1.0;
 }
 float raymarchReflectHM(vec3 ro, vec3 rd) { return raymarchReflectHM(ro, rd, 0.0); }
 float raymarchReflectMesh(vec3 ro, vec3 rd) {

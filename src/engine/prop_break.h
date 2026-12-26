@@ -259,8 +259,8 @@ inline ShotOut shot(State& st, Kind k, bool on_post, bool on_head = false) {
 }
 
 // ---- ids: where a thing comes from and its number there - the same on every machine
-enum class Source : uint8_t { RoadSign = 1, StopSign = 2, Lamp = 3, Reflector = 4, TrackPost = 5, TrackBoard = 6, TrackBale = 7, Shelter = 11 };
-constexpr bool known_source(Source s) { return (uint8_t(s) >= 1 && uint8_t(s) <= 7) || s == Source::Shelter; }
+enum class Source : uint8_t { RoadSign = 1, StopSign = 2, Lamp = 3, Reflector = 4, TrackPost = 5, TrackBoard = 6, TrackBale = 7, PlacePole = 8, Shelter = 11 };      // (PlacePole: engine/place_poles.h)
+constexpr bool known_source(Source s) { return (uint8_t(s) >= 1 && uint8_t(s) <= 8) || s == Source::Shelter; }
 constexpr uint32_t make_id(Source s, uint32_t index) { return (uint32_t(s) << 24) | (index & 0xFFFFFFu); }
 constexpr Source source_of(uint32_t id) { return Source(id >> 24); }
 constexpr uint32_t index_of(uint32_t id) { return id & 0xFFFFFFu; }

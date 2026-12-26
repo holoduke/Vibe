@@ -46,7 +46,10 @@ vec2 rb_at(vec2 xz, float h, float ny) {
         inner = clamp(S2.x * 120.0 * side, -1.0, 1.0);
         float F = (0.30 + 0.55 * nz + 0.35 * max(inner, 0.0)) * (1.0 - 0.6 * max(-inner, 0.0));
         float s = (1.0 - smoothstep(F - 0.15, F + 0.15, hab)) * smoothstep(-0.7, -0.15, hab) * smoothstep(0.45, 0.75, ny);
-        return vec2(clamp(s, 0.0, 1.0) * (0.55 + 0.45 * smoothstep(0.25, 0.55, scp_noise(xz, 0.09, vec2(17.0, 43.0)))), max(hab / 0.35, -3.0));
+        s = clamp(s, 0.0, 1.0) * (0.55 + 0.45 * smoothstep(0.25, 0.55, scp_noise(xz, 0.09, vec2(17.0, 43.0))));
+        // (an island in the channel is stones all over: 2026-12-26)
+        float isl = (1.0 - smoothstep(0.74, 0.90, bd / max(S1.z, 0.1))) * smoothstep(-0.6, -0.1, hab) * smoothstep(0.35, 0.6, ny);
+        return vec2(max(s, isl), max(hab / 0.35, -3.0));
     }
     return vec2(rb_stony(e, hab, S1.z, inner, S2.y, ny, nz), e);
 }

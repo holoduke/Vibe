@@ -18,10 +18,10 @@ enum Kind : int { Chair = 0, Stool = 1, Sunbed = 2, Towel = 3 };
 // A site file's seat kind ("seat <kind> x y z yaw" of the .nav files) as a player's seat; -1: not one for a player (a desk at
 // work, a guard's seat, the spotters' benches at their scopes).
 inline int kind_of(const std::string& k) {
-    if (k == "stool") return Stool;
+    if (k == "stool" || k == "cafe") return Stool;
     if (k == "sunbed") return Sunbed;
     if (k == "towel") return Towel;
-    if (k == "chair" || k == "bench" || k == "booth" || k == "picnic" || k == "sofa" || k == "wait" || k == "meet" || k == "brief") return Chair;
+    if (k == "chair" || k == "bench" || k == "booth" || k == "picnic" || k == "sofa" || k == "lounge" || k == "bistro" || k == "wait" || k == "meet" || k == "brief") return Chair;
     return -1;
 }
 inline bool lying(int kind) { return kind == Sunbed || kind == Towel; }

@@ -91,6 +91,7 @@ const float DT = 0.01;
 int   NN()   { return int(P.grid.w); }
 float DX()   { return P.grid.z; }
 float S1f(float x) { return smoothstep(0.0, 1.0, x); }
+bool away_from_home(vec2 wp) { return scene.globe_info.x > 0.5 || any(greaterThan(abs(wp), vec2(1019.0))); }
 float wake_tile(ivec2 c) {
     if (scene.water_sw.w < 1.5) return 0.0;
     ivec2 tile = c / 16;
@@ -172,6 +173,9 @@ void mode_inputs(ivec2 c, uint li) {
             }
         }
     }
+    // A RIVER BEYOND THE HOME TILE (2026-12-26, the owner: "in river the speedboat is not making a nice trail and displacement; real waves
+    // that hit the shore"): the station river lies kilometres out, and there was no solver there at all. Its cells wake with a boat.
+    if (nf && fl.z < 0.5 && scene.water_params.x > 0.5 && wake_tile(c) > 0.0 && top - g > -1.5) is_on = true;
     imageStore(u_in, c, uvec4(floatBitsToUint(b), floatBitsToUint(is_on ? top : -1e9), packHalf2x16(tgt), floatBitsToUint(g)));
 }
 
@@ -303,8 +307,10 @@ void mode_height(ivec2 c) {
                 In J = in_at(c + ivec2(i, j));
                 if (J.on && J.g > J.top) dry8 = true;
             }
-        if (dry8) { hn = I.top; done = true; }
-        else hn = bp + d;
+        // (a boat's wave is not held flat at the bank: it runs up it and back - 2026-12-26)
+        float run = dry8 ? 1.0 - smoothstep(0.0, 0.5, wake_tile(c)) : 0.0;
+        if (run >= 1.0) { hn = I.top; done = true; }
+        else hn = mix(bp + d, I.top, run);
     } else {
         // continuity, flux form: dd/dt = -div(u d), the velocities taken at the backtraced point
         vec2 sp = vec2(s) + 0.5;
@@ -317,7 +323,7 @@ void mode_height(ivec2 c) {
         if (d > dN[3] && d - dN[2] > 2.0 * dx) spill += 0.45 * (max(0.0, 0.5 * (d + dN[3])) - d);
         // the slow pull toward the authored top: a fixed rate per cell (0..1 /s, ~2 s on average)
         vec2 wc = floor(P.grid.xy / dx + 0.5) + vec2(c);
-        float relax = DT * clamp(hash2(0.1 * wc) * clamp(I.top - h, -0.1, 1.0), -10.0, 10.0);
+        float relax = DT * clamp(hash2(0.1 * wc) * clamp(I.top - h, -0.1, 1.0), -10.0, 10.0) * (1.0 - 0.8 * wake_tile(c));      // (a boat's wave must live to the bank)
         float dd = d - DT * clamp(div, -10.0, 10.0) + relax + spill;
         // a drop-off: our bed is a cliff above a neighbour's surface - drained
         bool drop = false;
@@ -458,7 +464,7 @@ void mode_pressure(ivec2 c) {
     // Vibe's level river: the velocity is pulled toward the course's current (the reference's
     // rivers slope and need none; here the solver adds the bending round obstacles, wakes and banks)
     bool tgt_on = dot(I.tgt, I.tgt) > 1e-6 && d > 0.005;
-    if (tgt_on) ua += (DT / 2.0) * (I.tgt - ua);
+    if (tgt_on) ua += (DT / 2.0) * (1.0 - 0.8 * wake_tile(c)) * (I.tgt - ua);
     const ivec2 off[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
     float hN[4], bN[4];
     vec2  vN[4];
@@ -653,8 +659,9 @@ void mode_pressure(ivec2 c) {
         if (coverage > 0.0) {
             // Absorb outgoing waves at the edge of the active deep water,
             // leaving the existing shore and river boundary conditions intact.
-            if (I.top-I.g >= 1.2 && flow_at(wp).z >= 0.5) {
-                if (coverage < 1.0) {
+            bool open_sea = I.top-I.g >= 1.2 && flow_at(wp).z >= 0.5, river = flow_at(wp).z < 0.5 && I.top-I.g > 0.02;
+            if (open_sea || river) {
+                if (coverage < 1.0 && (open_sea || away_from_home(wp))) {
                     float absorb = 0.16 * (1.0-coverage)*(1.0-coverage);
                     h = mix(h,I.top,absorb);
                     vel *= 1.0-absorb;

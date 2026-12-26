@@ -897,18 +897,10 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         const float sun_up = glm::smoothstep(-4.f,3.f,env_->sun_elev>-500.f ? env_->sun_elev : rt_.sun_pitch_deg);      // (the pitch is the moon's by night)
         const float vis = 1.f-glm::smoothstep(8000.f,11000.f,range);
         const auto& wind = env_->water_wind;
-        for (int i=0; i<17; ++i) {
-            const float phase = anim_time_/72.f+float(i)/17.f;
-            const float u = glm::fract(phase);
-            const float seed = 12.3f*i+4.1f*std::fmod(std::floor(phase),50.f);
-            // Dense plugs keep their identity as the plume rises.
-            const float ash = plume::brunaBurst(anim_time_-72.f*u).pulse;
-            const float r = (12.f+126.f*u)*(.97f+.11f*std::sin(seed)+.12f*ash);
-            glm::vec3 p = origin + plume::plume_offset(u,wind)
-                        + glm::vec3(19.f*u*std::sin(seed),0,17.f*u*std::cos(seed));
-            const float fade = vis*glm::smoothstep(.012f,.105f,u)*(1.f-glm::smoothstep(.62f,1.f,u));
-            const float heat = (1.f-.92f*sun_up*glm::smoothstep(250.f,1200.f,range))*(.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,u));
-            psteam.push_back({p,r,1.22f,night,seed,(.76f+.62f*ash)*(1.f-.61f*u),fade,u*11.f,heat,4.f});
+        for (int i=0; i<plume::kPuffs; ++i) {
+            const auto q = plume::puff(i,anim_time_,wind);
+            const float heat = (1.f-.92f*sun_up*glm::smoothstep(250.f,1200.f,range))*(.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,q.u));
+            psteam.push_back({q.p,q.r,1.22f,night,q.seed,q.dens,vis*q.fade,q.u*11.f,heat,4.f});
         }
         // The flank streams: the fumes over them, lit from below, and their glow in the haze - faint by day, wide at night.
         volcano::stream_points(eye,5200.f,1,[&](glm::vec3 p,float w,float s,float k) {

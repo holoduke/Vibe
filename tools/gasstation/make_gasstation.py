@@ -257,13 +257,13 @@ def tube(g, pts, r, seg=6):
     for p in pts[1:-1]: ball(g, p, r, seg=seg, rings=3)
 
 
-def text(g, body, size, pos, face, depth=0.03, align='CENTER', squeeze=1.0):
+def text(g, body, size, pos, face, depth=0.03, align='CENTER', squeeze=1.0, space=1.0):
     """Raised letters (Blender's own font) on an upright plane. `face`: the way the letters
     look - 'E', 'W', 'N', 'S' - or 'U' for letters lying on the ground, read from the south.
     pos: the middle of the baseline (CENTER) or its left end (LEFT)."""
     try:
         cu = bpy.data.curves.new('t', 'FONT')
-        cu.body = body; cu.size = size; cu.extrude = depth; cu.align_x = align
+        cu.body = body; cu.size = size; cu.extrude = depth; cu.align_x = align; cu.space_character = space
         ob = bpy.data.objects.new('t', cu)
         bpy.context.scene.collection.objects.link(ob)
         dg = bpy.context.evaluated_depsgraph_get()
@@ -736,7 +736,7 @@ def shell():
     t = 0.3
     # floor slabs: checker in the diner, polished concrete in the mart, tile in the wet rooms
     box('g_checker', (BX0 + t, PARTY + 0.15, WALK - 0.1), (BX1 - t, BY1 - t, FL))
-    box('o_floor', (BX0 + t, BY0 + t, WALK - 0.1), (BX1 - t, PARTY - 0.15, FL))
+    box('k_floor', (BX0 + t, BY0 + t, WALK - 0.1), (BX1 - t, PARTY - 0.15, FL))
     collide((BX0, BY0, 0.0), (BX1, BY1, FL))
     SHELTERS.append((BX0, BY0, BX1, BY1, PARA))
     # ---- east front (to the forecourt)
@@ -984,208 +984,19 @@ def diner():
 
 
 # ------------------------------------------------------------------ the food mart
-# THE GOODS are not modelled here any more: every shelf records where its goods stand
-# (SHELVES -> gasstation.shelf) and the engine fills it from the goods kit (tools/shop/
-# make_goods.py, src/engine/vk_engine/shop_goods.cpp). The old placeholder boxes are still
-# "made" by gbox / gcyl / gobox, which draw nothing - so the seeded RNG is called exactly as
-# before and the rest of the station's small disorder stays where it was.
+# The shop's interior is shop_kit.py's (2026-12-26; before it a plain mart stood here). THE GOODS are not modelled: every shelf
+# records where its goods stand (SHELVES -> gasstation.shelf) and the engine fills it from the goods kit (tools/shop/
+# make_goods.py, src/engine/vk_engine/places/shop_goods.cpp).
 SHELVES = []    # (kind, (ax, ay, az), (bx, by, bz), (ox, oy), depth, height): front edge a -> b, facing o
-
-
-def gbox(*a, **k): pass
-def gcyl(*a, **k): pass
-def gobox(*a, **k): pass
 
 
 def shelf(kind, a, b, o, depth, height):
     SHELVES.append((kind, a, b, o, depth, height))
 
 
-def gondola(y, x0, x1):
-    """A shelving run along X at y: a base, a spine, four shelves each side, full of goods."""
-    box('g_steel', (x0, y - 0.45, FL), (x1, y + 0.45, FL + 0.14)); box(WHITE, (x0, y - 0.03, FL + 0.14), (x1, y + 0.03, FL + 1.62))
-    for x in (x0, x1): box(WHITE, (x - 0.03, y - 0.44, FL + 0.14), (x + 0.03, y + 0.44, FL + 1.62))
-    box(RED, (x0 - 0.035, y - 0.45, FL + 1.5), (x0 - 0.03, y + 0.45, FL + 1.62))
-    collide((x0 - 0.04, y - 0.46, FL), (x1 + 0.04, y + 0.46, FL + 1.62))
-    for lvl in range(4):
-        z = FL + 0.16 + 0.37 * lvl
-        for s in (-1.0, 1.0):
-            d = 0.42 - 0.04 * lvl
-            box(WHITE, (x0 + 0.03, y + s * 0.03, z - 0.02), (x1 - 0.03, y + s * d, z))
-            box(YELLOW if lvl == 1 else WHITE, (x0 + 0.03, y + s * d, z - 0.035), (x1 - 0.03, y + s * (d + 0.006), z + 0.005))     # the price strip
-            aisle = {-18.4: 'snacks', -14.8: 'grocery', -11.2: 'auto'}.get(round(y, 1), 'grocery')
-            shelf(aisle, (x0 + 0.06, y + s * (d - 0.005), z), (x1 - 0.06, y + s * (d - 0.005), z), (0.0, s), d - 0.06, 0.33 if lvl < 3 else 0.36)
-            x = x0 + 0.06
-            while x < x1 - 0.2:
-                w = RNG.uniform(0.09, 0.2); h = RNG.uniform(0.12, 0.3); g = RNG.choice(PRODUCTS)
-                n = RNG.randrange(2, 5)
-                for k in range(n):
-                    if x + w > x1 - 0.05: break
-                    if RNG.random() < 0.93:
-                        if RNG.random() < 0.3: gcyl(g, (x + w * 0.5, y + s * (d - 0.09), z), (x + w * 0.5, y + s * (d - 0.09), z + h), w * 0.42, 6)
-                        else: gbox(g, (x, y + s * (d - 0.17), z), (x + w - 0.012, y + s * (d - 0.03), z + h))
-                    x += w
-                x += RNG.uniform(0.0, 0.03)
-
-
-def fridge(y0, y1):
-    """A glass-doored drinks fridge on the west wall, from y0 to y1."""
-    W = BX0 + 0.3
-    box(BLACK, (W, y0, FL), (W + 0.72, y1, FL + 2.2)); box('g_fridge', (W + 0.06, y0 + 0.05, FL + 0.12), (W + 0.12, y1 - 0.05, FL + 2.08))
-    for yy in (y0 + 0.05, y1 - 0.07): box('g_fridge', (W + 0.12, yy, FL + 0.12), (W + 0.7, yy + 0.02, FL + 2.08))
-    box('g_light_c', (W + 0.62, y0 + 0.05, FL + 2.02), (W + 0.7, y1 - 0.05, FL + 2.08))
-    quad2(GLASS, (W + 0.73, y0 + 0.04, FL + 0.14), (W + 0.73, y1 - 0.04, FL + 0.14), (W + 0.73, y1 - 0.04, FL + 2.06), (W + 0.73, y0 + 0.04, FL + 2.06))
-    box('g_chrome', (W + 0.73, y1 - 0.12, FL + 0.9), (W + 0.77, y1 - 0.08, FL + 1.4)); box('g_brushed', (W + 0.72, y0, FL + 0.02), (W + 0.745, y1, FL + 0.14))
-    box('g_brushed', (W + 0.722, y0, FL + 2.06), (W + 0.745, y1, FL + 2.2))                              # the frame round the glass door: brushed steel
-    for yy in (y0, y1 - 0.04): box('g_brushed', (W + 0.722, yy, FL + 0.14), (W + 0.745, yy + 0.04, FL + 2.06))
-    for lvl in range(5):
-        z = FL + 0.16 + 0.37 * lvl
-        box('g_chrome', (W + 0.08, y0 + 0.05, z - 0.012), (W + 0.68, y1 - 0.05, z))
-        shelf('fridge', (W + 0.69, y0 + 0.07, z), (W + 0.69, y1 - 0.07, z), (1.0, 0.0), 0.58, 0.33 if lvl < 4 else 0.36)
-        g = PRODUCTS[(lvl + int(y0 * 3)) % 7]
-        y = y0 + 0.13
-        while y < y1 - 0.1:
-            for dx in (0.56, 0.42):
-                gcyl(g, (W + dx, y, z), (W + dx, y, z + 0.2), 0.034, 6); gcyl(WHITE if lvl % 2 else g, (W + dx, y, z + 0.2), (W + dx, y, z + 0.27), 0.014, 5)
-            y += 0.085
-            if RNG.random() < 0.15: g = RNG.choice(PRODUCTS)
-    collide((W, y0, FL), (W + 0.75, y1, FL + 2.2))
-
-
 def mart():
-    E = BX1 - 0.3; S = BY0 + 0.3; W = BX0 + 0.3
-    for y in (-18.4, -14.8, -11.2): gondola(y, -22.2, -13.2)
-    for k in range(6): fridge(-21.4 + 2.05 * k, -21.4 + 2.05 * (k + 1) - 0.05)
-    text('g_p_blue', 'COLD DRINKS', 0.3, (W + 0.02, -15.2, 2.85), 'E', depth=0.012)
-    # ---- the counter by the door, with everything a counter has
-    box(CLAD, (-11.9, -8.2, FL), (-11.3, -3.2, FL + 1.0)); box(CLAD, (-11.9, -8.2, FL), (-9.2, -7.6, FL + 1.0))
-    box('g_table', (-12.0, -8.3, FL + 1.0), (-11.2, -3.1, FL + 1.04)); box('g_table', (-12.0, -8.3, FL + 1.0), (-9.1, -7.5, FL + 1.04))
-    box(RED, (-11.91, -8.21, FL + 0.6), (-11.9, -3.2, FL + 0.75))
-    collide((-12.0, -8.3, FL), (-11.2, -3.1, FL + 1.04)); collide((-12.0, -8.3, FL), (-9.1, -7.5, FL + 1.04))
-    box('g_steel', (-11.8, -5.9, FL + 1.04), (-11.35, -5.3, FL + 1.22)); box('g_lcd', (-11.75, -5.85, FL + 1.22), (-11.7, -5.35, FL + 1.5))                       # the till
-    box(BLACK, (-11.7, -6.6, FL + 1.04), (-11.5, -6.4, FL + 1.12)); box('g_lcd', (-11.68, -6.58, FL + 1.12), (-11.52, -6.42, FL + 1.125))                         # card terminal
-    box(GLASS, (-11.85, -4.9, FL + 1.04), (-11.4, -3.5, FL + 1.38))                                                                                              # a glass case of pastries
-    for k in range(8): cyl('g_bun', (-11.7 + 0.13 * (k % 2), -4.75 + 0.17 * (k // 2) * 2, FL + 1.05), (-11.7 + 0.13 * (k % 2), -4.75 + 0.17 * (k // 2) * 2, FL + 1.1), 0.05, 8)
-    for k in range(10):                             # sweets on the counter front, in a rack
-        gbox(PRODUCTS[k % 7], (-12.08, -7.9 + 0.36 * k, FL + 0.3 + 0.0), (-12.0, -7.6 + 0.36 * k, FL + 0.42)); gbox(PRODUCTS[(k + 3) % 7], (-12.08, -7.9 + 0.36 * k, FL + 0.5), (-12.0, -7.6 + 0.36 * k, FL + 0.62))
-    box('g_steel', (-12.09, -8.0, FL + 0.26), (-12.07, -4.3, FL + 0.66))
-    for zz in (FL + 0.3, FL + 0.5): shelf('rack', (-12.1, -7.95, zz), (-12.1, -4.35, zz), (-1.0, 0.0), 0.06, 0.15)
-    # the wall of small things behind the counter
-    box('g_steel', (-11.0, PARTY - 0.5, FL), (-8.6, PARTY - 0.12, FL + 2.4), col=True)
-    for lvl in range(6):
-        z = FL + 1.05 + 0.22 * lvl
-        shelf('wall', (-10.92, PARTY - 0.57, z), (-8.68, PARTY - 0.57, z), (0.0, -1.0), 0.07, 0.2)
-        box(WHITE, (-10.95, PARTY - 0.52, z - 0.01), (-8.65, PARTY - 0.5, z))
-        x = -10.9
-        while x < -8.7:
-            g = RNG.choice(PRODUCTS)
-            for k in range(RNG.randrange(2, 6)):
-                if x > -8.75: break
-                gbox(g, (x, PARTY - 0.56, z), (x + 0.058, PARTY - 0.5, z + 0.1)); x += 0.062
-            x += 0.01
-    text(RED, 'PAY HERE', 0.22, (-10.0, PARTY - 0.53, FL + 2.48), 'S', depth=0.012)
-    # ---- the coffee bar on the south wall
-    box(WHITE, (-21.5, S, FL), (-12.5, S + 0.7, FL + 0.92), col=True); box('g_table', (-21.55, S, FL + 0.92), (-12.45, S + 0.75, FL + 0.96))
-    box('g_subway', (-21.6, S + 0.012, FL + 0.96), (-12.4, S + 0.026, FL + 2.4))
-    for k, x in enumerate((-20.6, -19.2)):          # bean-to-cup machines
-        box(BLACK, (x - 0.3, S + 0.08, FL + 0.96), (x + 0.3, S + 0.6, FL + 1.7)); box('g_lcd', (x - 0.2, S + 0.6, FL + 1.4), (x + 0.2, S + 0.605, FL + 1.62))
-        box('g_brushed_u', (x - 0.24, S + 0.6, FL + 0.98), (x + 0.24, S + 0.68, FL + 1.0)); box('g_brushed_u', (x - 0.31, S + 0.07, FL + 0.96), (x + 0.31, S + 0.6, FL + 0.98)); box('g_brushed_u', (x - 0.3, S + 0.595, FL + 1.0), (x + 0.3, S + 0.602, FL + 1.38)); cup(x, S + 0.63, FL + 1.0)
-    for j in range(4):                              # stacked cups and lids
-        for k in range(6): cyl(WHITE, (-18.3 + 0.13 * j, S + 0.3, FL + 0.96 + 0.035 * k), (-18.3 + 0.13 * j, S + 0.3, FL + 1.0 + 0.035 * k), 0.045, 8, r1=0.05)
-    for k, g in enumerate(('g_p_red', 'g_p_blue', 'g_p_green')):     # slush machine
-        x = -17.0 + 0.36 * k
-        box(BLACK, (x - 0.16, S + 0.12, FL + 0.96), (x + 0.16, S + 0.55, FL + 1.15)); cyl(g, (x, S + 0.34, FL + 1.15), (x, S + 0.34, FL + 1.5), 0.14, 10); cyl(BLACK, (x, S + 0.34, FL + 1.5), (x, S + 0.34, FL + 1.54), 0.15, 10)
-    box('g_brushed_u', (-15.6, S + 0.1, FL + 0.96), (-14.6, S + 0.6, FL + 1.12))                           # hot dog roller
-    for k in range(6): cyl('g_p_brown', (-15.55, S + 0.16 + 0.075 * k, FL + 1.14), (-14.65, S + 0.16 + 0.075 * k, FL + 1.14), 0.022, 6)
-    quad2(GLASS, (-15.65, S + 0.62, FL + 0.96), (-14.55, S + 0.62, FL + 0.96), (-14.55, S + 0.4, FL + 1.4), (-15.65, S + 0.4, FL + 1.4))
-    box(WHITE, (-14.2, S + 0.1, FL + 0.96), (-13.5, S + 0.55, FL + 1.3)); box(BLACK, (-14.15, S + 0.55, FL + 1.0), (-13.75, S + 0.555, FL + 1.26))     # microwave
-    text('g_p_brown', 'FRESH COFFEE', 0.28, (-17.0, S + 0.005, FL + 2.5), 'N', depth=0.012)
-    # ---- by the entrance: a cash machine, papers, an ice-cream chest, a rack of maps
-    box('g_p_blue', (E - 0.75, -20.6, FL), (E - 0.1, -19.8, FL + 1.75), col=True); box('g_lcd', (E - 0.76, -20.45, FL + 1.05), (E - 0.75, -19.95, FL + 1.4)); box('g_chrome', (E - 0.78, -20.4, FL + 0.82), (E - 0.75, -20.0, FL + 0.98))
-    text(WHITE, 'ATM', 0.16, (E - 0.755, -20.2, FL + 1.5), 'W', depth=0.006)
-    box(WHITE, (E - 1.3, -18.8, FL), (E - 0.15, -17.0, FL + 0.85), col=True); quad2(GLASS, (E - 1.28, -18.75, FL + 0.86), (E - 0.17, -18.75, FL + 0.86), (E - 0.17, -17.05, FL + 0.86), (E - 1.28, -17.05, FL + 0.86))
-    for k in range(18): gbox(PRODUCTS[k % 7], (E - 1.2 + 0.26 * (k % 4), -18.65 + 0.33 * (k // 4), FL + 0.6), (E - 1.0 + 0.26 * (k % 4), -18.4 + 0.33 * (k // 4), FL + 0.72))
-    shelf('chest', (E - 1.25, -18.72, FL + 0.6), (E - 0.2, -18.72, FL + 0.6), (0.0, -1.0), 1.6, 0.22)
-    for k in range(4):                              # newspapers, in a wire rack inside the door
-        box('g_steel', (E - 0.5, -9.6 + 0.0, FL + 0.2 + 0.32 * k), (E - 0.12, -8.6, FL + 0.22 + 0.32 * k)); box(WHITE, (E - 0.48, -9.55, FL + 0.22 + 0.32 * k), (E - 0.14, -8.65, FL + 0.3 + 0.32 * k))
-        box(BLACK, (E - 0.47, -9.5, FL + 0.3 + 0.32 * k), (E - 0.3, -8.7, FL + 0.302 + 0.32 * k))
-    collide((E - 0.5, -9.6, FL), (E - 0.12, -8.6, FL + 1.3))
-    # a rotating rack of sunglasses and a stack of baskets by the door
-    cyl('g_chrome', (-10.2, -14.6, FL), (-10.2, -14.6, FL + 1.7), 0.02, 6); cyl('g_chrome', (-10.2, -14.6, FL), (-10.2, -14.6, FL + 0.04), 0.22, 10)
-    for k in range(24):
-        a = TAU * (k % 6) / 6; z = FL + 0.6 + 0.26 * (k // 6)
-        obox(BLACK, -10.2 + 0.2 * math.cos(a), -14.6 + 0.2 * math.sin(a), a + math.pi / 2, (-0.07, -0.01, z), (0.07, 0.01, z + 0.05))
-    collide((-10.4, -14.8, FL), (-10.0, -14.4, FL + 1.7))
-    for k in range(5): box(RED, (-9.4, -10.4, FL + 0.02 + 0.06 * k), (-8.9, -10.05, FL + 0.07 + 0.06 * k))
-    # ---- an open chiller of sandwiches and salads against the party wall
-    cx0, cx1, cy0, cy1 = -21.0, -15.2, PARTY - 0.95, PARTY - 0.14
-    box(WHITE, (cx0, cy0, FL), (cx1, cy1, FL + 0.55), col=False); box(BLACK, (cx0, cy0, FL), (cx1, cy1, FL + 0.1)); box(WHITE, (cx0, cy1 - 0.08, FL + 0.55), (cx1, cy1, FL + 1.9))
-    box(RED, (cx0 - 0.005, cy0 - 0.005, FL + 0.38), (cx1 + 0.005, cy0, FL + 0.52))
-    for lvl in range(4):
-        z = FL + 0.56 + 0.34 * lvl; d = 0.72 - 0.13 * lvl
-        box('g_fridge', (cx0 + 0.03, cy1 - 0.08 - d, z - 0.012), (cx1 - 0.03, cy1 - 0.08, z))
-        x = cx0 + 0.08
-        while x < cx1 - 0.2:
-            g = RNG.choice(PRODUCTS); w = RNG.uniform(0.11, 0.17)
-            for k in range(RNG.randrange(2, 5)):
-                if x + w > cx1 - 0.05: break
-                if lvl < 2: obox(g, x + w * 0.5, cy1 - 0.08 - d + 0.1, 0.0, (-w * 0.45, -0.07, z), (w * 0.45, 0.07, z + 0.05)); obox(WHITE, x + w * 0.5, cy1 - 0.08 - d + 0.1, 0.0, (-w * 0.3, -0.05, z + 0.05), (w * 0.3, 0.05, z + 0.055))
-                else: cyl(g, (x + w * 0.5, cy1 - 0.08 - d + 0.09, z), (x + w * 0.5, cy1 - 0.08 - d + 0.09, z + 0.2), 0.035, 6)
-                x += w
-            x += 0.02
-    box('g_light_c', (cx0 + 0.03, cy1 - 0.3, FL + 1.86), (cx1 - 0.03, cy1 - 0.1, FL + 1.9))
-    text('g_p_green', 'FRESH  TO  GO', 0.24, (0.5 * (cx0 + cx1), cy1 - 0.085, FL + 2.05), 'S', depth=0.012)
-    collide((cx0, cy0, FL), (cx1, cy1, FL + 1.9))
-    # ---- pallet displays of drinks near the front, each with a price on a pole
-    for (px, py, ga, gb) in ((-10.0, -17.2, 'g_p_red', 'g_p_blue'), (-10.0, -12.4, 'g_p_green', 'g_p_orange'), (-13.0, -5.2, 'g_p_blue', 'g_p_yellow')):
-        for j in range(3): box('g_wood', (px - 0.6, py - 0.5 + 0.42 * j, FL), (px + 0.6, py - 0.38 + 0.42 * j, FL + 0.1))
-        for j in range(5): box('g_wood', (px - 0.6 + 0.27 * j, py - 0.5, FL + 0.1), (px - 0.48 + 0.27 * j, py + 0.46, FL + 0.125))
-        for lvl in range(4):
-            for i in range(3):
-                for j in range(2):
-                    if lvl == 3 and RNG.random() < 0.45: continue
-                    g = ga if (i + j + lvl) % 2 == 0 else gb
-                    x0 = px - 0.58 + 0.39 * i; y0 = py - 0.48 + 0.48 * j; z0 = FL + 0.125 + 0.26 * lvl
-                    gbox(g, (x0, y0, z0), (x0 + 0.37, y0 + 0.45, z0 + 0.25)); gbox(WHITE, (x0 + 0.06, y0 - 0.002, z0 + 0.07), (x0 + 0.31, y0, z0 + 0.18))
-        shelf('pallet', (px - 0.58, py - 0.48, FL + 0.125), (px + 0.58, py - 0.48, FL + 0.125), (0.0, -1.0), 0.94, 1.05)
-        cyl('g_steel', (px + 0.62, py + 0.5, FL), (px + 0.62, py + 0.5, FL + 1.75), 0.012, 5); box(YELLOW, (px + 0.3, py + 0.49, FL + 1.4), (px + 0.94, py + 0.51, FL + 1.8))
-        text(RED, '2 FOR 5', 0.13, (px + 0.62, py + 0.488, FL + 1.53), 'S', depth=0.006)
-        collide((px - 0.6, py - 0.5, FL), (px + 0.6, py + 0.46, FL + 1.2))
-    # ---- end caps on the shelving runs, facing the front
-    for k, y in enumerate((-18.4, -14.8, -11.2)):
-        x = -13.12
-        box(WHITE, (x, y - 0.44, FL + 0.14), (x + 0.04, y + 0.44, FL + 1.62))
-        for lvl in range(4):
-            z = FL + 0.2 + 0.36 * lvl
-            shelf('endcap', (x + 0.3, y - 0.41, z), (x + 0.3, y + 0.41, z), (1.0, 0.0), 0.24, 0.32)
-            box(WHITE, (x + 0.04, y - 0.42, z - 0.02), (x + 0.3, y + 0.42, z))
-            g = PRODUCTS[(k * 2 + lvl) % 7]
-            for j in range(6): gbox(g, (x + 0.06, y - 0.4 + 0.135 * j, z), (x + 0.26, y - 0.29 + 0.135 * j, z + RNG.uniform(0.18, 0.28)))
-        collide((x, y - 0.44, FL), (x + 0.3, y + 0.44, FL + 1.62))
-    # ---- a door mat, a wet-floor sign, a stand of crisps by the counter
-    box(BLACK, (E - 1.9, -13.1, FL), (E - 0.3, -10.9, FL + 0.012))
-    quad2(YELLOW, (-12.75, -9.75, FL), (-12.45, -9.75, FL), (-12.6, -9.6, FL + 0.62), (-12.6, -9.6, FL + 0.62)); quad2(YELLOW, (-12.75, -9.45, FL), (-12.45, -9.45, FL), (-12.6, -9.6, FL + 0.62), (-12.6, -9.6, FL + 0.62))
-    cyl('g_steel', (-12.4, -6.6, FL), (-12.4, -6.6, FL + 1.6), 0.014, 5)
-    for lvl in range(5):
-        for k in range(6):
-            a = TAU * k / 6 + 0.3 * lvl
-            gobox(PRODUCTS[(k + lvl) % 7], -12.4 + 0.16 * math.cos(a), -6.6 + 0.16 * math.sin(a), a + math.pi / 2, (-0.07, -0.02, FL + 0.3 + 0.27 * lvl), (0.07, 0.02, FL + 0.5 + 0.27 * lvl))
-    collide((-12.6, -6.8, FL), (-12.2, -6.4, FL + 1.6))
-    for lvl in range(5):
-        for k in range(6):
-            a = TAU * k / 6 + 0.3 * lvl; c, s_ = math.cos(a), math.sin(a)
-            shelf('clip', (-12.4 + 0.19 * c + 0.07 * s_, -6.6 + 0.19 * s_ - 0.07 * c, FL + 0.3 + 0.27 * lvl), (-12.4 + 0.19 * c - 0.07 * s_, -6.6 + 0.19 * s_ + 0.07 * c, FL + 0.3 + 0.27 * lvl), (c, s_), 0.04, 0.24)
-    # ---- back stock by the service door: stacks of cartons on the floor
-    for (sy0, sy1) in ((-7.0, -4.9), (-4.6, -2.6)):
-        shelf('stack', (-24.0, sy0, FL), (-24.0, sy1, FL), (1.0, 0.0), 1.55, 1.6)
-        collide((-25.7, sy0, FL), (-24.0, sy1, FL + 1.3))
-    # ceiling lights and signs over the aisles
-    for x in (-22.5, -19.0, -15.5, -12.0):
-        for y in (-19.8, -16.6, -13.0, -9.4, -5.6): ceiling_panel(x, y)
-    for k, (y, lab) in enumerate(((-18.4, 'SNACKS'), (-14.8, 'GROCERY'), (-11.2, 'AUTO'))):
-        box(WHITE, (-18.4, y - 0.02, 2.75), (-17.0, y + 0.02, 3.1)); text(RED, lab, 0.17, (-17.7, y - 0.025, 2.86), 'S', depth=0.006); text(RED, lab, 0.17, (-17.7, y + 0.025, 2.86), 'N', depth=0.006)
-        for x in (-18.3, -17.1): cyl('g_steel', (x, y, 3.1), (x, y, CEIL), 0.006, 4, caps=False)
-    for (x, y) in ((-20.0, -16.5), (-14.5, -16.5), (-17.0, -7.0), (-10.5, -6.0)): LIGHTS.append((x, y, 2.9))
+    for _ in range(11437): RNG.getrandbits(32)      # (the random numbers the old mart took: everything made after it stays where it was)
+    shop_kit()
 
 
 # ------------------------------------------------------------------ round the site
@@ -1302,7 +1113,7 @@ def nav():
     def node(name, x, y, z=FL): NODES.append((name, x, y, z))
     def link(*names):
         for a, b in zip(names[:-1], names[1:]): LINKS.append((a, b))
-    def spot(kind, x, y, z, fx, fy): SPOTS.append((kind, x, y, z, fx, fy))
+    def spot(kind, x, y, z, fx, fy, aim=None): SPOTS.append((kind, x, y, z, fx, fy) + ((aim,) if aim else ()))
     # ---- seats: the booths (two a bench), the benches outside, the picnic tables
     for k in range(7):
         yc = 3.6 + 2.5 * k
@@ -1332,22 +1143,8 @@ def nav():
     for (nm, x, y, fx) in (('pump13a', 10.0, 2.4, -1.0), ('pump13b', 10.0, -2.4, -1.0), ('pump20a', 18.0, 2.4, -1.0), ('pump20b', 18.0, -2.4, -1.0)):
         node(nm, x, y + 0.9, ASPH); link(nm, nm[4:6].join(['l', '_c']))
         spot(nm, x, y + 0.9, ASPH, fx, -0.4)
-    # ---- the mart
-    node('m_door', -8.15, -12.0); node('m_in', -8.95, -12.0); node('m_x', -11.7, -11.0); link('w_mart', 'm_door', 'm_in', 'm_x')
-    for (i, y) in enumerate((-20.0, -16.6, -13.0, -9.6)):
-        node('a%dw' % i, -23.3, y); node('a%de' % i, -12.3, y); link('a%dw' % i, 'a%de' % i)
-        for k in range(4):
-            x = -21.0 + 2.4 * k + RNG.uniform(-0.3, 0.3)
-            if i > 0: spot('browse', x, y + 0.55, FL, 0.0, 1.0)
-            if i < 3: spot('browse', x + 0.9, y - 0.55, FL, 0.0, -1.0)
-    link('a0w', 'a1w', 'a2w', 'a3w'); link('a0e', 'a1e', 'a2e', 'a3e'); link('m_x', 'a2e'); link('m_x', 'a3e')
-    for k in range(5): spot('browse', -24.6, -20.4 + 2.05 * k, FL, -1.0, 0.0)             # at the fridges
-    spot('browse', -19.9, -20.25, FL, 0.0, -1.0); spot('browse', -17.0, -20.25, FL, 0.0, -1.0)   # the coffee bar
-    node('m_n', -17.0, -4.6); link('a3w', 'm_n'); link('a3e', 'm_n')
-    spot('browse', -18.5, -3.3, FL, 0.0, 1.0); spot('browse', -16.2, -3.3, FL, 0.0, 1.0)          # the chiller
-    node('till_c', -12.85, -7.5); link('a3e', 'till_c'); spot('pay', -12.85, -7.5, FL, 1.0, 0.25)
-    spot('cashier', -10.5, -5.7, FL, -1.0, 0.0)
-    node('pd_s', -13.4, -3.0); node('pd_n', -13.4, -1.0); link('m_n', 'pd_s', 'pd_n')
+    # ---- the shop
+    shop_nav(node, link, spot)
     # ---- the diner
     node('d_door', -8.15, 0.1); node('d_in', -9.5, 0.1); link('w_diner', 'd_door', 'd_in')
     node('d_a', -12.0, 1.1); link('d_in', 'd_a'); link('pd_n', 'd_a')
@@ -1455,27 +1252,6 @@ def equipment_detail():
         cyl(BLACK, (-24.85, yy, FL + 0.80), (-24.82, yy, FL + 0.80), 0.028, 10); box('g_neon_r' if k % 5 == 0 else 'g_chrome', (-24.852, yy - 0.004, FL + 0.84), (-24.848, yy + 0.004, FL + 0.848))
     for y in (17.4, 19.55):                                                                        # the fridges' door handles and their feet
         box('g_steel', (-22.55, y, FL + 0.9), (-22.5, y + 0.04, FL + 1.5))
-    # ---- the mart: the counter's till, the two machines of the coffee bar, slush taps, microwave, cash machine
-    till(-11.58, -5.6, FL + 1.04, -1.0)
-    S = BY0 + 0.3; E = BX1 - 0.3
-    for x in (-20.6, -19.2): coffee(x, S + 0.60, FL + 0.96, 0.0, 1.0, 0.60, 0.74)
-    for k in range(3):
-        x = -17.0 + 0.36 * k
-        box('g_chrome', (x - 0.02, S + 0.55, FL + 1.10), (x + 0.02, S + 0.60, FL + 1.20)); cyl(BLACK, (x, S + 0.59, FL + 1.20), (x, S + 0.66, FL + 1.27), 0.012, 6)
-        box('g_steel', (x - 0.13, S + 0.55, FL + 0.96), (x + 0.13, S + 0.66, FL + 0.985))
-        cyl('g_chrome', (x, S + 0.34, FL + 1.18), (x, S + 0.34, FL + 1.48), 0.02, 6)                # the auger's shaft, seen through the bowl
-    box('g_chrome', (-13.72, S + 0.555, FL + 1.02), (-13.56, S + 0.56, FL + 1.24))                   # the microwave's panel, its handle, its feet
-    box('g_lcd', (-13.70, S + 0.56, FL + 1.19), (-13.58, S + 0.562, FL + 1.23))
-    box('g_steel', (-13.80, S + 0.555, FL + 1.02), (-13.77, S + 0.59, FL + 1.24))
-    for k in range(6): box('g_steel', (-13.70 + 0.045 * (k % 3), S + 0.56, FL + 1.06 + 0.05 * (k // 3)), (-13.67 + 0.045 * (k % 3), S + 0.564, FL + 1.09 + 0.05 * (k // 3)))
-    # the cash machine: a hood over the screen, side blinds, a keypad on a sloped shelf, card and cash slots, a light
-    ax = E - 0.75
-    box(BLACK, (ax - 0.10, -20.52, FL + 1.42), (ax, -19.88, FL + 1.46)); box(BLACK, (ax - 0.08, -20.52, FL + 1.02), (ax, -20.49, FL + 1.42)); box(BLACK, (ax - 0.08, -19.91, FL + 1.02), (ax, -19.88, FL + 1.42))
-    box('g_steel', (ax - 0.16, -20.45, FL + 0.90), (ax, -19.95, FL + 0.98))
-    for k in range(12): box('g_chrome', (ax - 0.14 + 0.03 * (k // 4), -20.36 + 0.07 * (k % 4), FL + 0.98), (ax - 0.12 + 0.03 * (k // 4), -20.31 + 0.07 * (k % 4), FL + 0.988))
-    box(BLACK, (ax - 0.012, -20.08, FL + 0.99), (ax, -19.98, FL + 1.0)); box('g_neon_g', (ax - 0.016, -20.08, FL + 1.005), (ax, -19.98, FL + 1.012))
-    box(BLACK, (ax - 0.012, -20.40, FL + 0.70), (ax, -20.0, FL + 0.74)); box('g_chrome', (ax - 0.018, -20.42, FL + 0.68), (ax, -19.98, FL + 0.70))
-    box('g_neon_b', (ax - 0.02, -20.6, FL + 1.70), (ax, -19.8, FL + 1.74))
 
 
 def services():
@@ -1484,53 +1260,58 @@ def services():
     sprinkler lines with heads, a cable tray, a pair of conduits - all on rods from the deck,
     in the gaps between the rows of light panels."""
     t = 0.25
-    y0, y1 = BY0 + t + 0.1, BY1 - t - 0.1
+    y0, y1 = BY0 + t + 0.1, BY1 - t - 0.1; ys = PARTY + 0.13      # (over the diner alone since 2026-12-26: the shop's ceiling is shop_kit.py's; the steps still count from the south wall)
     def rods(x, zt, step=2.6):
         y = y0 + 0.8
         while y < y1:
-            cyl('g_steel', (x, y, zt), (x, y, CEIL), 0.006, 4, caps=False)
+            if y > ys: cyl('g_steel', (x, y, zt), (x, y, CEIL), 0.006, 4, caps=False)
             y += step
     # the supply duct: a galvanised box, flanged every 1.5 m, an outlet grille every 4.4 m
-    box('g_metal', (-13.75, y0, 3.08), (-13.05, y1, 3.42))
+    box('g_metal', (-13.75, ys, 3.08), (-13.05, y1, 3.42))
     y = y0 + 0.2
     while y < y1:
-        box('g_chrome', (-13.78, y - 0.02, 3.06), (-13.02, y + 0.02, 3.44)); y += 1.5
+        if y > ys: box('g_chrome', (-13.78, y - 0.02, 3.06), (-13.02, y + 0.02, 3.44))
+        y += 1.5
     y = y0 + 2.2
     while y < y1 - 1.0:
-        box('g_black', (-13.65, y - 0.25, 3.065), (-13.15, y + 0.25, 3.08)); y += 4.4
+        if y > ys: box('g_black', (-13.65, y - 0.25, 3.065), (-13.15, y + 0.25, 3.08))
+        y += 4.4
     rods(-13.78, 3.42); rods(-13.02, 3.42)
     # a spiral duct with its ribs
-    cyl('g_metal', (-17.35, y0, 3.27), (-17.35, y1, 3.27), 0.16, 14)
+    cyl('g_metal', (-17.35, ys, 3.27), (-17.35, y1, 3.27), 0.16, 14)
     y = y0 + 0.3
     while y < y1:
-        cyl('g_chrome', (-17.35, y, 3.27), (-17.35, y + 0.025, 3.27), 0.168, 14, caps=False); y += 0.6
+        if y > ys: cyl('g_chrome', (-17.35, y, 3.27), (-17.35, y + 0.025, 3.27), 0.168, 14, caps=False)
+        y += 0.6
     rods(-17.35, 3.43, 3.0)
     # sprinklers: two red lines, a head every 3 m
     for x in (-10.2, -20.9):
-        cyl('g_red', (x, y0, 3.40), (x, y1, 3.40), 0.028, 8)
+        cyl('g_red', (x, ys, 3.40), (x, y1, 3.40), 0.028, 8)
         y = y0 + 1.5
         while y < y1:
-            cyl('g_chrome', (x, y, 3.30), (x, y, 3.38), 0.012, 6); cyl('g_chrome', (x, y, 3.285), (x, y, 3.30), 0.035, 8)
+            if y > ys: cyl('g_chrome', (x, y, 3.30), (x, y, 3.38), 0.012, 6); cyl('g_chrome', (x, y, 3.285), (x, y, 3.30), 0.035, 8)
             y += 3.0
         rods(x, 3.43, 3.4)
     # the cable tray: two rails and rungs, cables lying in it
-    for x in (-9.45, -9.15): box('g_metal', (x - 0.012, y0, 3.31), (x + 0.012, y1, 3.37))
+    for x in (-9.45, -9.15): box('g_metal', (x - 0.012, ys, 3.31), (x + 0.012, y1, 3.37))
     y = y0 + 0.2
     while y < y1:
-        box('g_metal', (-9.45, y - 0.012, 3.31), (-9.15, y + 0.012, 3.325)); y += 0.45
+        if y > ys: box('g_metal', (-9.45, y - 0.012, 3.31), (-9.15, y + 0.012, 3.325))
+        y += 0.45
     for (x, g) in ((-9.38, 'g_black'), (-9.31, 'g_black'), (-9.24, 'g_p_blue'), (-9.19, 'g_black')):
-        cyl(g, (x, y0, 3.34), (x, y1, 3.34), 0.014, 5, caps=False)
+        cyl(g, (x, ys, 3.34), (x, y1, 3.34), 0.014, 5, caps=False)
     rods(-9.3, 3.37, 3.2)
     # conduits
     for x in (-21.5, -21.38, -21.26):
-        cyl('g_chrome', (x, y0, 3.44), (x, y1, 3.44), 0.016, 6, caps=False)
+        cyl('g_chrome', (x, ys, 3.44), (x, y1, 3.44), 0.016, 6, caps=False)
     y = y0 + 1.0
     while y < y1:
-        box('g_steel', (-21.56, y - 0.015, 3.42), (-21.2, y + 0.015, 3.47)); y += 2.4
+        if y > ys: box('g_steel', (-21.56, y - 0.015, 3.42), (-21.2, y + 0.015, 3.47))
+        y += 2.4
     # cross runs over the party wall's side and the two ends: a duct branch and the sprinklers' feed
-    for y in (PARTY + 0.6, y0 + 0.5, y1 - 0.5):
+    for y in (PARTY + 0.6, y1 - 0.5):
         cyl('g_red', (-20.9, y, 3.40), (-10.2, y, 3.40), 0.028, 8)
-    for y in (PARTY - 4.0, PARTY + 9.0):
+    for y in (PARTY + 9.0,):
         cyl('g_metal', (-17.35, y, 3.27), (-13.75, y, 3.27), 0.12, 12)
 
 
@@ -1548,6 +1329,7 @@ def write_mesh(path):
 # go into the detail layer (make_station_detail.py runs the same file).
 LAYER = 'main'; HERE_KIT = os.path.dirname(os.path.abspath(__file__))
 exec(compile(open(os.path.join(HERE_KIT, 'forecourt_kit.py')).read(), 'forecourt_kit.py', 'exec'), globals())
+exec(compile(open(os.path.join(HERE_KIT, 'shop_kit.py')).read(), 'shop_kit.py', 'exec'), globals())      # (the shop's interior, both layers)
 
 if __name__ == '__main__':
     ground()
@@ -1574,6 +1356,7 @@ if __name__ == '__main__':
             f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
         for p in LIGHTS:      # (the rooms' lamps - west of x -8, under 3.2 m - are lit by day too: `lightin`, the manifest's `roomlights .. day`)
             f.write(('lightin %.3f %.3f %.3f 1.6\n' if (p[2] < 3.2 and p[0] < -8.0) else 'light %.3f %.3f %.3f\n') % (p[0], p[2], -p[1]))
+        for (x, y, z, s, d, i, o) in SHOPLAMPS: f.write('lightin %.3f %.3f %.3f %.2f' % (x, z, -y, s) + (' spot %.3f %.3f %.3f %g %g' % (d[0], d[2], -d[1], i, o) if d else '') + '\n')      # (the shop's lamps)
         for (x0, y0, x1, y1, top) in SHELTERS:      # (14 m round them kept clear of snow: the forecourt is ploughed)
             f.write('shelter %.3f %.3f %.3f %.3f %.3f 14\n' % (x0, -y1, x1, -y0, top))
         for (x0, y0, x1, y1) in NOGRASS:
@@ -1596,7 +1379,9 @@ if __name__ == '__main__':
             f.write('seat %s %.3f %.3f %.3f %.4f%s\n' % (k, x, z, -y, yaw(fx, fy), aim))
         for (nm, x, y, z) in NODES: f.write('node %s %.3f %.3f %.3f\n' % (nm, x, z, -y))
         for (a, b) in LINKS: f.write('link %s %s\n' % (a, b))
-        for (k, x, y, z, fx, fy) in SPOTS: f.write('spot %s %.3f %.3f %.3f %.4f\n' % (k, x, z, -y, yaw(fx, fy)))
+        for s in SPOTS:
+            (k, x, y, z, fx, fy) = s[:6]; aim = (' %.3f %.3f %.3f' % (s[6][0], s[6][2], -s[6][1])) if len(s) > 6 else ''      # (what is looked at, or worked on, there)
+            f.write('spot %s %.3f %.3f %.3f %.4f%s\n' % (k, x, z, -y, yaw(fx, fy), aim))
         for (x, y, z, fx, fy) in BAYS: f.write('bay %.3f %.3f %.3f %.4f\n' % (x, z, -y, yaw(fx, fy)))
         for (nm, x, y, z, fx, fy) in STOPS: f.write('stop %s %.3f %.3f %.3f %.4f\n' % (nm, x, z, -y, yaw(fx, fy)))
         for (nm, pts) in PATHS:

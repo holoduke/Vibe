@@ -54,6 +54,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Fuel station markings](systems/places.md#fuel-station-markings) describes projected paint on the coast forecourt, sloping approach and Bruna pump lanes.
 
 
+- 2026-12-26. [The station's shop](systems/places.md#the-stations-shop-a-new-interior-and-its-people-2026-12-26): the interior `tools/gasstation/shop_kit.py`; its people `npc/npc_shop.cpp` (visits, the queue, the coffee counter); people who meet in a tight aisle no longer wait for each other for ever (`npc_people.cpp walk_toward`, A TIGHT PLACE).
 - 2026-12-24. [The station river](systems/water-and-vegetation.md#the-station-river-2026-12-24): a wide river from two springs at the western range, past Northbank's start straight, through a gorge to the bay at the power station; `river` courses in `assets/world/home.streams`.
 - 2026-12-22. [The service station](systems/places.md#the-service-station-on-the-coast-highway-2026-11-24) covers the forecourt kit, its printed sheet and finishes.
 - 2026-12-22. [Flyovers, piers and walls](systems/roads.md#flyovers-piers-and-walls) covers the interchange's beams, barriers, piers and concrete.
