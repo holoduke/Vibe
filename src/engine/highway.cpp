@@ -16,6 +16,7 @@
 #include "engine/residential.h"   // (Shoreside's road: where it leaves, its way down, its gate)
 #include "engine/power_station.h" // (the power station's road: where it leaves the course, its way round the bay, its gate - build_power_road)
 #include "engine/works_depot.h"   // (the road works depot's road: where it leaves, its gate)
+#include "engine/sea_cliffs.h"      // (the clifftop the package roads are planned on)
 #include "engine/place_package.h"   // (the place packages' roads: build_package_roads)
 #include "engine/place_roads.h"
 #include "engine/resource.h"
@@ -907,7 +908,9 @@ bool road_off(const std::string& pkg, const std::string& id) {
 }
 void build_data_roads(const std::string& parent, float wl) {
     if (g_lines.empty()) return;
-    auto Hn = [&](glm::vec2 p) { return world_ground_height_natural(p.x, p.y, wl, 9); };
+    // (the land with the sea cliffs' clifftop on it: that is stored as height tiles, which the formula does not have - a road
+    //  planned on the formula would run under the clifftop. Outside the cliffs' box it is the formula: sea_cliffs.h ground)
+    auto Hn = [&](glm::vec2 p) { return sea_cliffs::ground(world_ground_height_natural(p.x, p.y, wl, 9), p.x, p.y); };
     for (const RoadDef& D : g_road_defs) {
         const place_roads::AccessRoad& R = D.r;
         if (R.from != parent) continue;
@@ -1571,7 +1574,7 @@ void build_northbank() {
 // same inputs - the shipped bake is then not used until `vibe_roadbake` has written it again (the test
 // [roadbake] "the shipped bake" fails while a bake that claims today's inputs is not today's search).
 // 6 adds the paved circuit and access roads branching off the power station road.
-constexpr uint32_t kBuilderVersion = 7;          // ( 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
+constexpr uint32_t kBuilderVersion = 8;          // ( 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
 constexpr uint32_t kBakeMagic = 0x42525656u;          // "VVRB"
 constexpr uint32_t kBakeFormat = 1;
 const char* g_source = "";                             // roadnet::source()
@@ -3071,6 +3074,8 @@ bool in_track_works(float x, float z, float margin) {
 bool on_dirt(float x, float z) {
     float d = 0.0f, h = 0.0f, s = 0.0f; int li = 0;
     if (!nearest_but(x, z, kFieldMaxD, d, h, s, li, -1)) return false;
+    // (a dirt track's BRIDGE is a deck, not earth: until 2026-12-26 a car threw up dust and stones on it)
+    if (float dh = 0.0f; deck(x, z, dh)) return false;
     if (std::abs(g_lines[size_t(li)].k - kTrackK) < 0.005f) return std::abs(d) < kVerge + 0.5f;      // (the race track: loose to its shelf's edge)
     if (std::abs(g_lines[size_t(li)].k - kCutK) < 0.005f && std::abs(d) > kVerge + 0.5f) return false;      // (a cut track: loose to its shoulder's edge)
     const bool cut = std::abs(g_lines[size_t(li)].k - kCutK) < 0.005f;

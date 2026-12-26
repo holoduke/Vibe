@@ -832,6 +832,39 @@ seven falls in a gorge, under the station's road and into the bay.
 - **Limits**: 1024 points, 128 boxes of 8 segments in the scene block. The surface's current is 1.15 m/s but for the
   falls. Tests: `[station_river]`. Views: `VIBE_TEST_VIEWS` with `S4` (the river), `S5`, `S6` (the arms).
 
+### A river's edge from afar (2026-12-25)
+
+The owner: "the river edge to terrain is nice closeup but in further distance its a very hard border". Near by a bank is gravel, mud, reeds and scrub.
+All of that ended early: the scrub at 200 - 260 m, reeds and bank plants at 260 - 340 m, the ground's gravel strip at 400 m, the water's own
+shallows at 260 - 520 m. Beyond, turf met dark water in one line.
+
+- **Scrub that lasts**: Up to three quarters of a river's larger bushes stand in the trees' ranked list (`veg_stream.cpp` `river_scrub`), each with a reach of its own of
+  700 - 2300 m, also in the lightweight far cells. `VIBE_NO_RIVER_FAR_SCRUB=1`: as before.
+- **The bank's mean colour** (`shore_wet.glsl` `sw_far_bank`, from 110 m, whole at 300): mud at the line, gravel over it, thickets, by the height over
+  the river. **The shallow margin** (`sw_far_shallows`): paler and sandy over the last 3 m of depth. Both take only values the caller already has:
+  no search of the course and no height is asked again.
+- Only the level file's rivers (`wc::Run::big`) have the tint; the old river's gravel bars are in the ground itself.
+
+### The river's bluff below the race circuit (2026-12-25)
+
+The owner: "the river banks near circuit are super ugly. make it nice. with actual sediments visible. create blender objects for that. horizontal.
+and wide enough". What was ugly is not the bank at the water but the wall over it: since the river's valley is deeper, the circuit's levelled plain
+(y 60) falls 23 m in 14 m along the river, some 57 degrees for 850 m, and wore the ground's flat texture stretched over it.
+
+- **The pieces**: `tools/rocks/make_formations.py --set banks` (Blender, 12 minutes) into `assets/river/banks.rockf` and `banks_bake.bin`: seven, each
+  30 m wide and 25 m high, 78,000 / 17,000 / 3,200 triangles. One column of 26 beds for all (`BANK_COLUMN`: clay, silt, sand, gravel, iron pan, 15 cm to
+  1.6 m thick), LEVEL, soft sand eaten back and clay and gravel standing out; three risers with benches between, rills, gullies, cones of what
+  ran out, slumped blocks with their turf on, stones, a turf lip with roots. Both ends of every piece are the same section (`BANK_SEC`), so any
+  piece joins any other.
+- **The rule**: `engine/river_bluff.h` (no engine types). `trace` follows the plain's edge, `lay` sets nodes along it, some 27 m apart and nearer
+  on a nose, so far out that the mean section covers the ground; neighbours share a node; no variant twice within three pieces; both ends of the
+  line are drawn back into the hill. All hang from `kPlain`, so the beds run on over the whole length. `rock_formations.cpp` `lay_bluff` finds the
+  start from the river, `place_bluff` stands them (`why` 15). Levels of detail, streaming, colliders and ray tracing are the formations' own.
+- **The look** (`look` 6): the white sandstone's branch (the colour's key is in the bake), told apart by the soil's texture index; colours in
+  `rock_form.glsl` `rf_bank_colour`. Turf on the lip, the benches and the apron takes the ground's own colour (on the last two by noise in the world, not by the
+  key: scaled over the key's range its border had a dark line), and grass grows on it (`rockf_tops_poll`).
+- After a change of `BANK_SEC` or `BANK_H` change `river_bluff.h` too (a test compares them). `VIBE_NO_RIVER_BLUFF=1`: without it. Tests: `[river_bluff]`.
+
 ## Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots")
 
 The owner: "the roots of trees are very low polygon. and we need more and more realistic. twisting, splitting, multiple.

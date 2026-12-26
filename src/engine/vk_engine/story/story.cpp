@@ -456,6 +456,8 @@ void VulkanEngine::story_actors(float dt) {
         };
         put(z, L.pos, L.yaw, L.speed);
         L.standing = z.mode == 2;
+        L.lying = z.lying; L.scared = false;
+        for (const st::Act& X : A.acts) L.scared = L.scared || (X.what == "scared" && X.t <= S.t && !z.lying);
         L.rising = z.rising; L.rise_u = z.rise_u;
         L.walked = z.mode == 2 && !z.step && !z.turn && z.legs.empty() ? z.walked : 0.0f;
         L.take.clear();
@@ -962,7 +964,10 @@ void VulkanEngine::story_people_views(std::vector<npc::View>& views) const {
             v.pose = npc::Pose::Stand;
             v.style = 0;
             v.look = uint8_t(npc::Dress::Civilian) << 4;
+        } else if (L.lying) {
+            v.pose = npc::Pose::Sit; v.style = 6; v.still = true;      // (as on a towel - and nothing moves)
         } else if (L.standing) {
+            if (L.scared) v.mood = uint8_t(npc::Mood::Flee);
             v.speed = L.speed;
             v.pose = L.speed > .02f ? npc::Pose::Walk : npc::Pose::Stand;
             v.style = 0;

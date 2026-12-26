@@ -113,6 +113,7 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
     if (zone == 0) { nodes.clear(); node_of.clear(); seats.clear(); spots.clear(); bays.clear(); stops.clear(); paths.clear(); zones.clear(); no_walk.clear(); worker_zones.clear(); medic_zones.clear(); zone_shoppers.clear(); }
     const size_t node0 = nodes.size();
     int cafe_guests = -1;
+    bool late = false;
     std::string line;
     std::vector<std::pair<std::string, std::string>> links;
     while (std::getline(in, line)) {
@@ -149,6 +150,8 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
             if (d == "medic" && zone > 0) medic_zones.push_back(zone);      // ("dress medic": the hospital's own people, in the paramedics' uniform)
         } else if (kw == "cafe") {
             if (!(ls >> cafe_guests) || cafe_guests < 0 || !zone) return false;
+        } else if (kw == "late") {              // (a site made after the others: its people come last, so everybody before keeps his number)
+            late = true;
         } else if (kw == "shoppers") {          // ("shoppers <n>": that many shoppers walk this site - the shopping centre)
             int n = 0; ls >> n; if (zone > 0 && n > 0) zone_shoppers[zone] = n;
         }
@@ -201,6 +204,7 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
     // Where it is and how far it reaches: its people are there while a player is near.
     if (nodes.size() > node0) {
         z.cafe_guests = cafe_guests;
+        z.late = late;
         for (size_t i = node0; i < nodes.size(); ++i) z.centre += nodes[i].p;
         z.centre /= float(nodes.size() - node0);
         for (size_t i = node0; i < nodes.size(); ++i) z.radius = std::max(z.radius, glm::distance(nodes[i].p, z.centre));
@@ -610,7 +614,7 @@ void World::populate(uint32_t seed, int traffic) {
         }
     };
     for (size_t zi=0; zi<w.zones.size(); ++zi)
-        if (w.zones[zi].cafe_guests<0) populate_zone(zi,crowdLimit);
+        if (w.zones[zi].cafe_guests<0 && !w.zones[zi].late) populate_zone(zi,crowdLimit);
     // THE ISLANDS: their places along the road (the course's point nearest each)
     w.islands.clear();
     if (w.road.at && w.road.length > 200.0f)
@@ -765,7 +769,7 @@ void World::populate(uint32_t seed, int traffic) {
     // Append roadside dining after the court pairs. This preserves existing
     // residents, hikers, bus passengers and athletes and their saved IDs.
     for (size_t zi=0; zi<w.zones.size(); ++zi)
-        if (w.zones[zi].cafe_guests>=0) populate_zone(zi,kMaxAgents);
+        if (w.zones[zi].cafe_guests>=0 && !w.zones[zi].late) populate_zone(zi,kMaxAgents);
     // Keep every existing resident's slot. Only field complete teams.
     for (int i=0;i<int(w.spots.size());++i) {
         const auto& spot=w.spots[i];
@@ -779,6 +783,8 @@ void World::populate(uint32_t seed, int traffic) {
     // Append the pier crew after the teams to preserve prior agent numbers.
     for (int i=0;i<int(w.spots.size()) && w.agents.size()<kMaxAgents;++i)
         if (w.spots[i].zone && sports::fishing(sports::station(w.spots[i].kind))) athlete(i,-1);
+    for (size_t zi=0; zi<w.zones.size(); ++zi)
+        if (w.zones[zi].late) populate_zone(zi,kMaxAgents);
     // Stable cohorts of adjacent slots with the same site and activity set.
     for (int i=0;i<int(w.agents.size());) {
         const auto& a=w.agents[i];

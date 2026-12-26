@@ -1,0 +1,19 @@
+# THE WAY OUT TO RAVEN POINT (engine/place_roads.h): two narrow lanes off the power station's road, along the back of
+# the ridge between two valleys to the car park behind the cliffs. Its plan is searched, its surface is held under 6 %.
+road access
+  from power_station/access
+  reach 60
+  width 6
+  chainage 236000
+  leave 1200 -2088
+  square 7 60
+  search grade 0.05
+  water 2.0 6000
+  via 1265 -2064
+  via 1400 -2020
+  via 1505 -1979
+  arrive 1548 74.66 -1977
+  end 8
+  mouth 6
+  bends 12 8 straight 14 60
+  profile clear 3.5 smooth 16 8 grade 0.055 pin 34

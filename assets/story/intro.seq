@@ -14,7 +14,9 @@ anchor 1385 -2996 0
 # just over the horizon, warm, every shadow long - 30 degrees right of the road, over the sea beside the power station;
 # a morning haze, mist lying on the bay, no clouds. (Not lower: under 2.3 degrees a level surface is past the lit
 # pixels' N.L 0.04 - the stone's top and the lizard's shadow on it went dark; the land kept its long shadows.)
-env hour 6.2 sun 2.4 30 clouds 0.04 haze 2.3 dry
+env hour 6.2 sun 2.4 30 clouds 0.04 haze 2.3 dry exposure 0.35
+# (the lizard's shot is lifted: the road behind it lies in the trees' shadow; from the bus on the look's own exposure)
+env at 15.8 hour 6.2 sun 2.4 30 clouds 0.04 haze 2.3 dry exposure -0.35
 # the camera profile: a film camera's motion blur, gentle flares, grain; the bus's dust; a bounce card on the stone (fill);
 # the sun's disc through the haze (sun_disc); a reflector that throws the low sun onto the stone and the lizard (key)
 look motion_blur 1.7 blur_reach 2.2 flare 0.55 sun_glare 0.6 glare 1.1 grain 0.24 vignette 0.42 exposure -0.35 shafts 1.3 bloom 0.30 dust 1.0 fill 1.6 key 1.0 sun_disc 0.45 mist 2.6
@@ -22,40 +24,24 @@ look motion_blur 1.7 blur_reach 2.2 flare 0.55 sun_glare 0.6 glare 1.1 grain 0.2
 letterbox 0 2.39
 fade 0 1.6 black in
 
-# ---- THE LIZARD, as a cold open is cut (2026-12-12, liz6): an insert, the hero shot, the pass, the aftermath ----
+# ---- THE LIZARD, ONE SHOT (2026-12-26, the owner: "make one shot. Salamander comes. Bus comes. Salamander goes away. Camera
+#      focuses on the bus.") ----
 #      Places are in the STONE'S OWN FRAME (`@stone right up forward`; the stone is turned yaw -90, so its right is north
-#      along the road, its forward west across it, and up is over the ground at its foot). The lens stays on the
-#      stone's east side throughout, the road behind the stone; the bus comes from the left (south), at 10.5 s.
-# ---- shot 1, the insert: earth and grit at the stone's foot from close above, a slow drift, f/4 ----
-shot 0
-  key 0    pos @stone 0.02 0.59 -0.87   look @stone -0.06 0.03 -0.27   mm 100 focus 0.79 fstop 4
-  key 3.0  pos @stone 0.08 0.59 -0.87   look @stone 0.00 0.03 -0.27    mm 100 focus 0.79 fstop 4
-# ---- shot 2, the hero shot: a long lens a few degrees over the stone's top, the lizard in profile, the road and the
-#      far bank a blur behind it; a slow push-in. Lit as a morning backlight: the shot's own light `back` stands low
-#      behind it (a rim along its back, the stone's top bright), the key is turned down, the fill from the lens's side
-#      keeps the flank's colour. The title types here. It looks about, flicks its tongue, does its push-ups - and at
-#      8.4 s its head snaps toward the sound: the bus is heard before it is seen ----
-shot 3.0 back 3.0 -110 20 key 0.5
-  key 3.0  pos @stone 0.03 0.17 -1.16    look @stone 0.03 0.125 -0.05   mm 100 focus @lizard fstop 5.6
-  key 9.6  pos @stone 0.05 0.165 -1.02   look @stone 0.03 0.125 -0.05   mm 100 focus @lizard fstop 5.6
-# the title, typed (~15 keys a second, an uneven hand, a breath after "2026" and after the dash)
-card 3.2 9.5 1.3 typed 15 December 2026 - North West Island
-# ---- shot 3, the pass and after, one take from the stone's south end looking north up the road. The lizard is three-
-#      quarters to the lens, its head toward the sound - behind the lens. The bus comes in past the lens on the left,
-#      a soft wipe, and drives away up the road into its dust; the lizard darts off; the dust drifts over the empty
-#      stone while the lens closes in (85 to 120 mm); the lizard comes back up over the north end; the focus is pulled
-#      from it to the bus - and the cut goes into the bus. (A low wide shot from the side was tried: at 2 m the
-#      bus's blur tears and the western sky is a dark slab - this lens keeps the bus soft until it is far.) ----
-shot 9.6 key 1.0 fill 1.9
-  key 9.6   pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.125 0.03   mm 85  focus @lizard fstop 8
-  key 10.85 pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.125 0.03   mm 85  focus 0.95 fstop 8
-  key 11.6  pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.137 0.03   mm 95  focus 1.00 fstop 8
-  key 12.4  pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.137 0.03   mm 104 focus 1.10 fstop 8
-  key 12.9  pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.137 0.03   mm 109 focus @lizard fstop 8
-  key 13.9  pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.137 0.03   mm 120 focus @lizard fstop 8
-  key 14.9  pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.137 0.03   mm 120 focus @lizard fstop 8
-  key 15.55 pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.137 0.03   mm 120 focus @bus fstop 8
-  key 15.8  pos @stone -0.87 0.172 -0.02   look @stone 0.02 0.137 0.03   mm 120 focus @bus fstop 8
+#      along the road, its forward west across it, and up is over the ground at its foot). The lens stands at the stone's
+#      north end, a hand over its top, looking SOUTH down the road, the low sun behind it. An empty stone; the lizard comes up
+#      over its far end and walks up to the lens; far behind it, soft, the bus's lamps come round into the road (`busa`);
+#      it turns its head to the sound and is gone; the focus goes from the empty stone to the bus, the picture opens a
+#      little; the bus grows, sharp, and goes past the lens - and the cut on that goes into the bus.
+shot 0 key 1.0 fill 1.6
+  key 0     pos @stone 0.80 0.166 -0.02  look @stone -0.02 0.148 -0.11  mm 60 focus 0.85 fstop 5.6
+  key 4.0   pos @stone 0.79 0.165 -0.02  look @stone -0.02 0.145 -0.14  mm 62 focus @lizard fstop 5.6
+  key 11.7  pos @stone 0.75 0.163 -0.02  look @stone -0.02 0.138 -0.15  mm 64 focus @lizard fstop 5.6
+  key 12.9  pos @stone 0.75 0.170 -0.02  look @stone -0.02 0.178 -0.06  mm 62 focus @busa fstop 5.6
+  key 15.0  pos @stone 0.77 0.195 -0.02  look @stone -0.02 0.220 0.09  mm 46 focus @busa fstop 8
+  key 15.8  pos @stone 0.78 0.200 -0.02  look @stone -0.02 0.225 0.11  mm 44 focus @busa fstop 8
+# the title fades in and out. (2026-12-26, the owner: "don't let the salamander make that sound": it was typed, a key's click a
+# letter, over the lizard's picture - the clicks read as the animal's.)
+card 3.2 9.5 1.3 15 December 2026 - North West Island
 
 # ---- shot 4: INSIDE THE BUS along the bay (2026-12-12, busin: reframed) - the establishing shot. From the aisle's edge a
 #      row and a half ahead, over the backs of the seats in front of him: Ritler left of the middle by his window, the
@@ -172,45 +158,29 @@ fade 50.6 0.4 white out
 #      nearly a second while the place comes in. Her saloon stands alone in the car park.
 env at 51.0 hour 23.4 clouds 1 haze 2.2 rain 1.0 exposure -3.2
 fade 51.9 0.9 white in
-# ---- shot 13: wide (35 mm) from the gate's corner across the wet asphalt toward the lamps; a slow push. (2026-12-23, the owner:
-#      no body under a sheet.) She is alive: she walks alone through the rain to her car, away from the lens. Lightning at 52.9 -
-#      and for that moment somebody stands beyond the car, where nobody was ----
+# ---- WHAT HAPPENED (2026-12-26, the owner: the shots were too quick - "Laura from behind; she turns around; a scream, a flash,
+#      a shot; then from above, the camera rotates and pans out; it is dark"). Three calm shots, no killer, no wound:
+# ---- shot 13: wide (35 mm) from the gate's corner across the wet asphalt toward the lamps: she walks alone through the rain
+#      to her car, away from the lens. Lightning at 52.9 - and for that moment somebody stands beyond the car ----
 shot 51.0
   key 51.0 pos @lot 4.6 1.55 3.6   look @lot -5.8 0.8 -7.6   mm 35
-  key 54.3 pos @lot 3.4 1.50 2.6   look @lot -5.8 0.8 -7.6   mm 35
+  key 53.6 pos @lot 3.5 1.50 2.7   look @lot -5.8 0.8 -7.6   mm 35
 lightning 52.9
-# ---- WHAT HAPPENED (54.3 - 57.75; 2026-12-23, the owner: "show the actual murder in quick flashes, never reveal the killer"): seven cuts of
-#      0.3 - 0.9 s, back in that night: she walks to her car; black shoes behind her; she turns round; a dark shape between
-#      her and the lamps, soft and cut off at the shoulders; white; the lens falls with her onto the asphalt; the shoes
-#      walk away. No blow, no wound, no face: only what she saw ----
-shot 54.3 handheld 1.6
-  key 54.3  pos @lot -2.5 1.52 -1.9    look @laura 0 1.25 0   mm 40 focus 2.6 fstop 2.8
-  key 54.85 pos @lot -2.75 1.50 -2.4   look @laura 0 1.25 0   mm 40 focus 2.6 fstop 2.8
-shot 54.85 handheld 0.8
-  key 54.85 pos @lot -2.35 0.10 -2.75  look @who 0 0.22 0     mm 62 focus @who fstop 4
-  key 55.2  pos @lot -2.45 0.10 -2.9   look @who 0 0.20 0     mm 62 focus @who fstop 4
-shot 55.2 handheld 1.8
-  key 55.2  pos @lot -3.2 1.55 -4.6    look @laura 0 1.52 0   mm 85 focus @laura fstop 2.8
-  key 55.65 pos @lot -3.35 1.55 -4.75  look @laura 0 1.53 0   mm 95 focus @laura fstop 2.8
-shot 55.65 handheld 1.4
-  key 55.65 pos @lot -5.45 1.30 -7.0   look @who 0 0.80 0     mm 58 focus 0.9 fstop 2
-  key 55.95 pos @lot -5.40 1.30 -6.9   look @who 0 0.80 0     mm 66 focus 0.9 fstop 2
-fade 55.92 0.10 white flash
-shot 55.95 handheld 2.2
-  key 55.95 pos @lot -4.95 1.50 -6.7   look @lot -3.6 0.86 -4.6    mm 42 focus 1.0 fstop 2.8 roll 4
-  key 56.12 pos @lot -4.98 1.20 -6.75  look @lot -3.7 0.62 -4.6    mm 42 focus 1.0 fstop 2.8 roll 20
-  key 56.36 pos @lot -5.05 0.13 -6.9   look @lot -3.8 0.17 -4.9    mm 36 focus 1.6 fstop 2.8 roll 78
-  key 56.46 pos @lot -5.05 0.17 -6.9   look @lot -3.8 0.19 -4.9    mm 36 focus 1.6 fstop 2.8 roll 71
-  key 56.6  pos @lot -5.05 0.14 -6.9   look @lot -3.8 0.17 -4.9    mm 36 focus 1.7 fstop 2.8 roll 74
-  key 57.75 pos @lot -5.05 0.14 -6.9   look @lot -3.75 0.17 -4.8   mm 38 focus 1.0 fstop 2 roll 74
-fade 57.3 0.45 black out
-fade 57.75 0.5 black in
-lightning 55.5
-# ---- shot 14: WHAT IS LEFT: her identity tags on the wet asphalt where she fell, the chain broken; her car's wheel and flank soft
-#      behind; the rain; a slow push-in until her name can be read. Lightning again at 60.5 - and white ----
-shot 57.75
-  key 57.75 pos @tag 0.040 0.300 -0.60   look @tag 0.022 0.020 0.004   mm 85 focus 0.66 fstop 11
-  key 63.3  pos @tag 0.012 0.235 -0.335  look @tag 0.008 0.004 -0.004  mm 85 focus 0.41 fstop 16
+# ---- shot 13b: behind her, following her at her own pace (45 mm, by hand), a little nearer all the while; she hears it, stops,
+#      turns round (56.0 - 56.75) and looks into the lens: the scream (56.55), the flash and the shot (57.15) ----
+shot 53.6 handheld 1.1
+  key 53.6  pos @lot -1.95 1.56 -0.75   look @laura 0 1.36 0   mm 45 focus @laura fstop 2.8
+  key 55.9  pos @lot -3.45 1.56 -3.50   look @laura 0 1.42 0   mm 45 focus @laura fstop 2.8
+  key 57.2  pos @lot -3.75 1.57 -4.00   look @laura 0 1.52 0   mm 52 focus @laura fstop 2.8
+fade 57.13 0.16 white flash
+fade 57.22 0.10 black out
+# ---- shot 14: FROM ABOVE: black for a second, the rain; then she lies on the wet asphalt beside her car, her tags by her, in what
+#      little light the lamps give. The lens looks straight down, turns slowly and rises until she is small in the dark ----
+env at 57.3 hour 23.4 clouds 1 haze 2.2 rain 1.0 exposure -4.1
+shot 57.3 smooth
+  key 57.3 pos @lot -4.75 2.7 -5.55   look @lot -4.80 0.1 -5.60   mm 32 roll -25
+  key 63.3 pos @lot -4.75 9.5 -5.55   look @lot -4.80 0.1 -5.60   mm 32 roll 40
+fade 58.2 1.1 black in
 lightning 60.5
 fade 62.95 0.35 white out
 
@@ -312,7 +282,9 @@ handover @tower -50.9 132.22 21.6 yaw 31
 
 # ---- actors ----
 # (part 2: its rails end where it is when the picture has gone black, 33.4 s - the journey goes on with `bus2`)
-actor bus bus road power_station/access 1.4 151000 151746 speed 24 start -7.8
+actor bus bus road power_station/access 1.4 151566.4 151746 speed 24 start 15.8
+# ... and as the lizard sees it come (its one shot): past the stone (s 151440) at 15.25
+actor busa bus road power_station/access 1.4 151000 151453 speed 24 start -3.08
 # ---- part 2's frames, buses, car and shape ----
 actor tower mark at 383 0 -7092 level 66
 actor lot mark at -1272 0 -3331 level 44.46
@@ -352,9 +324,9 @@ clear box 1676 36 886 25 20 80 cars
 clear box 1774.25 67 4120 2.2 6 48 cars
 clear box 1420 50 -2960 110 45 430 cars
 actor saloon car at @lot -6.6 0 -7.5 yaw 180
-actor tag tag at @lot -4.95 0 -6.75 yaw -82
+actor tag tag at @lot -4.28 0 -5.2 yaw -82
   act 0 show 0
-  act 57.75 show 1
+  act 57.3 show 1
 actor stone stone at 3.30 0 1.0 yaw -90
 # the people in the bus: seats are tools/bus/make_bus.py's (npc_people.cpp bus_seat): right +-0.40 / +-0.85, rows forward
 # 2.2 - 0.8 k, the cushion 1.06 over the road; `look` = how a passenger is dressed (npc::View::look: civilians 0x20..0x2F)
@@ -424,58 +396,43 @@ actor p5 passenger at @bus 0.85 1.06 -1.8 look 45
 # the night of the flashback (shots of 54.3 - 57.75): her, and somebody in the dark - seen from behind, from the knees down, or as
 # a soft shape without a head; `show`: only there while the flashes run. (After the bus's five: a person's face goes by its place in the row.)
 actor laura passenger at @lot -3.6 0 -3.6 look 36 cast woman 0
-# (the wide shot: 4.6 m at her own pace to where the flashes find her)
+# (the wide shot, then the one behind her: one walk, 1.33 m/s; she stops at 56.0 and turns to the lens)
   act 0 stand @lot -1.32 0 0.42 yaw -151
   act 0 show 0
   act 51.0 show 1
-  act 51.0 walk 4.6 3.45 moving
-  act 54.3 stand @lot -3.55 0 -3.6 yaw -151
-  act 54.3 walk 0.75 0.55 moving
-  act 54.9 stand @lot -5.0 0 -6.7 yaw -120
-  act 55.15 turn 45 0.55
-  act 55.95 show 0
+  act 51.0 walk 3.46 2.6 moving
+  act 53.6 stand @lot -3.0 0 -2.6 yaw -151
+  act 53.6 walk 3.05 2.4 moving
+  act 56.05 turn 20 0.7
+  act 56.45 scared
+  act 57.3 lie @lot -4.72 0 -5.75 yaw 62
+  act 63.3 show 0
 actor who passenger at @lot -1.6 0 -2.4 look 192 cast man 0
-# (52.88 - 53.2: seen by the lightning beyond the car)
+# (52.88 - 53.2: seen by the lightning beyond the car; he is not seen again)
   act 0 stand @lot -9.6 0 -10.6 yaw 40
   act 0 show 0
   act 52.88 show 1
   act 53.2 show 0
-  act 54.86 show 1
-  act 54.8 stand @lot -3.15 0 -4.15 yaw -151
-  act 54.8 walk 0.6 0.40 moving
-  act 55.6 stand @lot -3.6 0 -4.3 yaw -150
-  act 55.6 walk 0.45 0.33 moving
-  act 55.95 stand @lot -3.95 0 -5.0 yaw -150
-  act 56.45 turn 40 0.5
-  act 56.95 walk 1.0 0.8
-  act 57.75 show 0
-# the lizard (2026-12-12, liz6): on the stone's top, its head to the lens's left and 30 degrees toward it (yaw 150); it
-# looks about, flicks its tongue, does its push-ups; its head snaps toward the sound of the bus (8.4 s: to its right, south down the road) before
-# the bus is seen; it darts off the stone, away from the road, as the bus passes. After the bus it comes back up over the stone's north end.
-# (2026-12-23) it comes walking onto its place as the shot opens: 5 cm, two bursts, frozen in mid-step between them
-actor lizard lizard at @stone 0.025 0 -0.007 yaw 150
-  act 3.05 walk 0.05 1.25
-  act 4.32 head -8 0.10
-  act 4.6  tongue
-  act 5.2  bob 2 0.9
-  act 6.5  head -20 0.14
-  act 7.1  tongue
-  act 8.4  head 30 0.10
-  act 9.3  head 34 0.08
-  act 10.55 dart -100 0.9
-  act 12.2 at @stone 0.297 0 -0.08 yaw 200
-  act 12.2 head 0 0.1
-  act 12.2 peek 0.30 1.7
-  act 14.1 head 16 0.12
-  act 14.5 tongue
+actor lizard lizard at @stone -0.297 0 -0.06 yaw 12
+# (2026-12-26, one shot) up over the stone's far end, a few steps in bursts toward the lens, frozen between them; it looks about,
+# flicks its tongue, lifts its chest once; at 10.4 its head turns back toward the sound of the bus; gone at 11.55, away from the road
+  act 1.7  peek 0.30 1.9
+  act 4.1  head -14 0.12
+  act 4.8  tongue
+  act 5.8  walk 0.05 1.0
+  act 7.2  head 16 0.14
+  act 7.9  tongue
+  act 8.6  bob 1 0.9
+  act 10.4 head 34 0.10
+  act 11.55 dart 95 0.9
 
 # ---- sound: the bus's engine is its own (the shuttle's, with its Doppler); its tyres on the road; birds far off ----
-# (liz7: heard before it is seen - on the road the tyres carry further (`ref 24`) and are louder; from the cut into the
-#  bus on, as they were)
-sound 0    tyre_roll follow @bus vol 1.6 ref 24 loop until 15.8
+# (2026-12-26: the morning's own air, a little grit under the lizard's feet as it goes, and one real passing bus - heard from far
+#  off, past the lens at 15.25 (5.0 s into the file) and away; no birds, no clicks)
+sound 0    assets/story/morning_air.ogg vol 0.55 until 15.9
+sound 11.5 assets/story/grit.ogg vol 0.35
+sound 10.2 assets/story/bus_pass.ogg vol 1.0
 sound 15.8 tyre_roll follow @bus vol 0.55 loop until 23.3
-sound 4.6  bird_4 at -70 8 160 vol 0.45
-sound 13.9 bird_2 at 50 6 110 vol 0.40
 music 15.8 assets/story/intro_score.ogg vol 0.75 fade 5
 # ---- part 2: Ritler's voice-over (the owner's own recording, 58.4 s) from 16.5 s, the score held under it; the flashback's
 #      cuts (flash.ogg: a swell into a thump, the thump 1.05 s in - on the cut); thunder after each strike ----
@@ -491,8 +448,8 @@ sound 46.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.0
 sound 49.95 assets/story/flash.ogg vol 2.0
 sound 53.25 assets/sounds/thunder_1.mp3 vol 0.95
 sound 53.25 assets/story/flash.ogg vol 1.2
-sound 54.9 assets/story/flash.ogg vol 1.7
-sound 55.75 assets/sounds/thunder_3.mp3 vol 0.9
+sound 56.55 assets/story/scream.ogg vol 2.0
+sound 57.15 assets/story/night_shot.ogg vol 3.2
 sound 60.85 assets/sounds/thunder_3.mp3 vol 1.05
 sound 62.25 assets/story/flash.ogg vol 2.0
 duck 75.5 1.0 fade 2.0

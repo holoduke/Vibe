@@ -318,7 +318,9 @@ if __name__ == '__main__':
     # Preview a pair on adjacent stands.
     preview('motor_pool',(-121,44.5,1),(-107,37,8),27.2)
     groups.clear()
-    pose=M.Translation((-27.7875,-22.7071,.135))@M.Rotation(.23,4,'Z')
+    # Beside the castle road where it reaches the mainland, 7 m from its middle. The ground there is 24.0 m high (the place
+    # stands at 22) and falls 4 cm a metre to the east: the wreck leans with it. (Until 2026-12-26 it stood where the lake is.)
+    pose=M.Translation((-54.4,-64.4,2.09))@Z.rotation_difference(V((.041,.016,1))).to_matrix().to_4x4()@M.Rotation(1.42,4,'Z')
     wreck()
-    save('castle_grounds','rusted_coupe',[(-29.95,-.20,21.78,-25.87,.79,23.61),(-28.94,.79,22.02,-27.1,1.17,23.50)])
-    preview('rusted_coupe',(-27.7875,-22.7071,.49),(-23.3,-26.43,2.38),5.78)
+    save('castle_grounds','rusted_coupe',[(-55.45,1.76,62.35,-53.40,2.75,66.45),(-55.25,2.75,63.3,-53.6,3.13,65.2)])
+    preview('rusted_coupe',(-54.4,-64.4,2.45),(-49.9,-68.1,4.34),5.78)

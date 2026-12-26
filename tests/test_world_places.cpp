@@ -126,6 +126,8 @@ static bool in_shoreside(float x, float z) {
     }
     // Bruna Fishing Club, including its shore steps, pier and query margins.
     if (x>=-2529 && x<=-2485 && z>=5012 && z<=5071) return true;
+    // Raven Point on the sea cliffs: car park, path and terrace with their blends and the reach of the queries.
+    if (x>=1520 && x<=1672 && z>=-2020 && z<=-1934) return true;
     // Mount Bruna's parking terrace, including the rock and query margins.
     if (x>=-2557 && x<=-2488 && z>=3155 && z<=3235) return true;
     // West Court and the 34 m transition from the hotel terrace to the west slope.
@@ -1501,7 +1503,11 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(70.f,-1543.f,1541.f,R.tag("paving")) - 67.92f) < .001f);
     CHECK(R.blocked(R.layer("rocks"),-1543.f,1541.f,0.f));
     CHECK(R.ground(70.f,-1524.f,1541.f) == 70.f);
-    CHECK(print == 915355904461944831ull);
+    // Raven Point: the car park and the dip under the paving (the levels nearer the edge are in the sea cliffs' rule, engine/russet_point.h).
+    CHECK(std::abs(R.ground(40.f,1560.f,-1977.f) - 74.37f) < .001f);
+    CHECK(std::abs(R.ground(73.18f,1630.f,-1977.f) - 72.83f) < .001f);
+    CHECK(R.ground(73.18f,1645.f,-1965.f) == 73.18f);
+    CHECK(print == 12683168605378643988ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

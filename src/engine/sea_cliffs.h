@@ -19,6 +19,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/russet_point.h"
+
 namespace sea_cliffs {
 
 constexpr float kWater = 20.9f;                                 // (the sea's level the line was read at: settings water_level)
@@ -91,7 +93,7 @@ inline float ground(float h, float x, float z) {
         w = 1.0f - ss(F + 90.0f, F + 300.0f, u);
     }
     w *= ss(0.0f, 0.15f, along_w(z));
-    return h + (std::max(h, y) - h) * w;
+    return russet_point::ground(h + (std::max(h, y) - h) * w, x, z);
 }
 // Inside the cliff stretch (0..1) - what the shaders colour as sandstone and tint the sea by.
 inline float zone(float x, float z) {

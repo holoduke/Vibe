@@ -377,6 +377,7 @@ struct World::Impl {
         float radius = 0.0f;
         bool awake = false, daytime_gallery = false;
         int cafe_guests = -1;
+        bool late = false;                   // (`late` in its .nav: its people are added after everybody else's)
         std::vector<Gathering> gatherings;
     };
     std::vector<Zone> zones;
