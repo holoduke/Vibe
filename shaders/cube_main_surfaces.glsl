@@ -714,6 +714,7 @@
             float roots = 1.0-smoothstep(.085,.29,vUv.y-.12*grooves-.09*wash);
             sand = mix(sand,.55*soil+vec3(.052,.030,.014),roots);
             sand *= 1.0-.54*wet;
+            sand *= .80;                       // (as damp as the loam of the bank beside it)
             vec3 sod = texture(u_albedo[kMatGrass],p.xz*.47).rgb;
             float turf = smoothstep(.44,.84,N.y+.23*(grooves-.5)) * (1.0-smoothstep(.02,.13,vUv.y));
             albedo = mix(sand, sod*(.46+.36*wash),turf);
