@@ -395,7 +395,7 @@ struct SceneUBO {
     glm::uvec4 water_history;
     glm::vec4  sky_sh[9];        // the sky's light, nine coefficients (engine/sky_light.h, shaders/sky_light.glsl); .a of 0..2: its light on level ground, of 3: overcast
     glm::vec4  sky_ground;       // rgb the open land's bounce, a the sky's gain
-    glm::vec4  sky_canopy;       // rgb the light under a closed canopy of leaves (engine/sky_light.h canopy_fill)
+    glm::vec4  sky_canopy;       // rgb the light under a closed canopy of leaves (engine/sky_light.h canopy_fill), a = the eye is in a wood by day, 0..1 (sky_light.glsl wood_shade)
     glm::vec4  boat_hulls[15];  // drawn centre, right and up per speedboat (speedboat_hull.glsl)
     glm::uvec4 water_tiles;     // the blocks the water pass is drawn in (shaders/water_tiles.glsl): buffer address, picture size, frame number
     glm::vec4  ship_wake[20];   // the cargo ship's waves and white water (shaders/ship_wake.glsl; engine/cargo_ship_wake.h)

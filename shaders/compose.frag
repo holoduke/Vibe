@@ -1519,7 +1519,7 @@ void main() {
     // weighted 1 : 4, the dark-scene curve and the indoor term; see post_fx.cpp. The old
     // centre-weighted average and its 0.7 - 1.6 clamp are gone. Strength 0 = off: only the
     // manual compensation applies.)
-    if (pfx.d.valid > 0.5) hdr = night_eyes(hdr, pfx.d.avg * pfx.d.expo.w, pfx.d.expo.w);
+    if (pfx.d.valid > 0.5) hdr = night_eyes(hdr, pfx.d.avg * pfx.d.expo.w, pfx.d.expo.w, pfx.d.fog3.w);
     hdr *= pfx_exposure(pfx.d);
 
     // NaN / inf guard — any single corrupt pixel before tonemap (e.g. a
@@ -1579,7 +1579,7 @@ void main() {
         mapped = pfx_ltm_apply(mapped, lab, ltm_strength);
     }
     // One luminance gain for all channels, independent of the player's contrast pivot.
-    mapped *= 1.0 - 0.21 * wood;
+    mapped *= 1.0 - 0.08 * wood;
     // Tone controls applied post-tonemap, pre-sRGB. Order: brightness
     // (linear scale) -> contrast (pivot around 0.5) -> gamma curve.
     float brightness = max(pc.sharpen_params.w, 0.001);

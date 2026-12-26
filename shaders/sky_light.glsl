@@ -37,5 +37,14 @@ vec3 land_light(vec3 n) { return scene.sky_ground.rgb * (0.5 - 0.5 * n.y); }
 // The light under leaves: `hidden` = the share of the sky that foliage hides from the place (0..1). Leaves are no
 // wall - they pass and scatter the sun's and the sky's light down, green (engine/sky_light.h canopy_fill).
 vec3 canopy_light(float hidden) { return scene.sky_canopy.rgb * hidden; }
+// THE SHADE OF A WOOD (2026-12-26, the owner: "in under trees, too gray washed shadows"). Under the trees what reaches a
+// jumper, a trunk or a blade of grass through the gaps is not the open sky's blue: nearly all of it has been on leaves and on
+// the wood's floor first. With the blue on the dull greens and browns down there the whole shade went to one blue-grey.
+// scene.sky_canopy.a: 0 in the open .. 1 with trees all round the eye (engine/forest_depth.h, eased; by day only).
+float wood_shade(float dist) { return scene.sky_canopy.a * (1.0 - smoothstep(60.0, 140.0, dist)); }
+// ... the same brightness in the wood's hue, `k` of the way.
+vec3 wood_light(vec3 e, float k) {
+    return mix(e, vec3(1.01, 1.05, 0.54) * dot(e, vec3(0.2126, 0.7152, 0.0722)), 0.48 * k);
+}
 
 #endif

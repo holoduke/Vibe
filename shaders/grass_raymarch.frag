@@ -1026,7 +1026,7 @@ void main() {
     // a tree or hill shadow went near black. A little ground bounce too.
     // (2026-12-20, "rsky": ONE SKY LIGHT - sky_light.glsl - the sky on the ground's facing at weight 1, as the ground
     //  under the blades takes it; its visibility is in the line that sums the light. The bounce: the land's own.)
-    vec3 sky_term = sky_irradiance(N) + scene.sky_ground.rgb * 0.15;
+    vec3 sky_term = wood_light(sky_irradiance(N), wood_shade(0.0) * (leaf_hide ? sky_hide : 0.0)) + scene.sky_ground.rgb * 0.15;
     // Hand flashlight on the lawn, with a shadow ray.
     {
         vec3 fl_dir; float fl_dist;

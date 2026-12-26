@@ -35,13 +35,30 @@ The [post effects pass](../../src/engine/vk_engine/render/post_fx.cpp) smooths
 changes over a quarter of a second and resets on camera jumps of 12 m or more.
 Daylight and the existing indoor enclosure estimate scale the result in
 `ltm2.z`. The [compose shader](../../shaders/compose.frag) reduces exposure fusion
-by up to 30% and scales display-linear colour by at most 21% in the shaded
+by up to 30% and scales display-linear colour by at most 8% in the shaded
 midtones. It tapers off at both ends of the luminance range and over distances
 from 24 to 76 m. Sky and underwater pixels keep their usual treatment.
 
 Use `VIBE_LOG_VEGLOD=1` to see the raw shade estimate beside the detail coverage
 in the woods log. The estimate uses the existing tree pass and requires no
 additional ray queries or texture samples.
+
+**The colour of the shade (2026-12-26, "in under trees, too gray washed shadows").** Two things took it away:
+
+- *The eye's night* (`compose_response.glsl` `night_eyes`) went by the metered brightness alone. The shade of a wood at noon is
+  metered as dark as a field at night, so it lost up to 62 % of its colour to a blue-grey. It now takes `night`
+  (`PostFxData.fog3.w`): 0 by day in the open, 1 at night and in a closed dark room, eased over dusk. Measured in four woods:
+  the mean saturation of the shaded pixels went from 0.16 to 0.45; night, dusk and rooms are as they were.
+- *The sky's blue* came through the gaps as if nothing stood in between. `sky_light.glsl` `wood_light` turns the sky's light
+  part of the way to the hue of light that has been on leaves and on the wood's floor, at the same brightness, by `wood_shade(dist)`:
+  `scene.sky_canopy.a`, the forest shade above, fading out from 60 to 140 m. A clearing (a place that sees the whole sky)
+  keeps most of its blue. The sky's reflection on leaves, grass and bark is a third weaker there: they mirror the crowns.
+  `VIBE_WOOD_SHADE=<0..1>` sets how much of it is used; `VIBE_LOG_SKY_LIGHT=1` prints the wood's share.
+
+When something reads grey, look at the last step first: draw the surface's colour at a fixed brightness beside the lit result. Here
+the grass was a full green and its light nearly white, and the finished picture was grey all the same.
+
+For pictures on the ground: `VIBE_TEST_VIEWS=<frames>:G<x>,<metres over the ground>,<z>,<yaw>,<pitch>[,<hour>]`.
 
 ## High clouds and valley mist
 

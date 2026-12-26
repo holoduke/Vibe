@@ -285,6 +285,7 @@
             rm_fill = mix(rm_fill, kSandBounce * (skl / dot(kSandBounce, vec3(0.299, 0.587, 0.114))), sfw);
         }
     }
+    rm_fill = wood_light(rm_fill, wood_shade(length(pos - ro)) * tree_line * (1.0 - 0.7 * smoothstep(0.6, 1.0, rm_sky_open)));      // (sky_light.glsl "The shade of a wood")
     float bay_sky = 0.0;
     // THE BAY'S SAND IN THE SHADE (2026-12-22): blue sky alone on ochre sand is olive green. What stands over it (a deck, a
     // parasol, a wall) hides sky and shows the sunlit sand round it instead: warm. The brightness stays the sky's.

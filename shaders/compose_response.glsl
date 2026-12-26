@@ -73,9 +73,10 @@ float shaft_scatter(float openSky, bool volumetric) {
 
 // NIGHT EYES (2026-12-23): in the dark the eye's cones give up and its rods see on, without colour and most sensitive to
 // blue-green: a moonlit field is grey-blue, a red car nearly black, while a lamp beside it keeps its colour. col: the light
-// before exposure; scene_avg: the metered average in the reference units of exposure.comp (dark below 0.01).
-vec3 night_eyes(vec3 col, float scene_avg, float unit) {
-    float dark = 1.0f - smoothstep(0.0006f, 0.012f, scene_avg);
+// before exposure; scene_avg: the metered average in the reference units of exposure.comp (dark below 0.01); night: 0 by day in the
+// open - the shade of a wood is metered as dark as a field at night, and is nothing like it - .. 1 at night, in a closed dark room.
+vec3 night_eyes(vec3 col, float scene_avg, float unit, float night) {
+    float dark = night * (1.0f - smoothstep(0.0006f, 0.012f, scene_avg));
     if (dark <= 0.0f) return col;
     float y = dot(col, vec3(0.2126f, 0.7152f, 0.0722f)) * unit;
     float rods = 1.0f - smoothstep(0.0015f, 0.020f, y);           // (what is lit is seen by the cones)

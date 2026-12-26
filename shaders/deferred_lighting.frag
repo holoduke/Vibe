@@ -1886,6 +1886,9 @@ void dl_main(ivec2 frag, float z_buf) {
     //  against the bushes and the asphalt round him - pasted on; 0.05: a crack's leak, never plain black)
     float sky_share = max(clamp(sky_vis / (0.5 + 0.5 * clamp(N.y, -0.6, 1.0)), 0.0, 1.0), 0.05);
     if (person) sky_share = min(sky_factor, sky_share);
+    // (THE SHADE OF A WOOD, sky_light.glsl: a place there that still sees the whole sky - a clearing - keeps most of its blue)
+    float wood_k = wood_shade(cam_dist) * (1.0 - 0.7 * smoothstep(0.6, 1.0, sky_share));
+    ambient_sky = wood_light(ambient_sky, wood_k);
     vec3 ambient_combined = ambient_ground * ground_atten * (1.0 - up) + ambient_sky * sky_share;
     // THE LIGHT IN A CROWN IS NOT THE SKY'S BLUE (2026-11-30, "blue tint on distant forest"): the shaded side of
     // a wood, lit by the sky alone, came out teal - blue light on green leaves. What reaches a leaf in shade has
@@ -1965,6 +1968,8 @@ void dl_main(ivec2 frag, float z_buf) {
         // (the sky it mirrors: the same sky light as the diffuse term - sky_light.glsl sky_radiance in the mirrored
         //  direction - "rsky"; it was the fixed fill colour x ambient_strength, two thirds of the diffuse sky's level)
         vec3  env  = mix(ambient_ground * ground_atten, sky_radiance(Rr) * (open_k * sky_factor), up_r);
+        // (in a wood a leaf, a blade or bark mirrors the crowns over it, not the sky: a pale film over every dark green)
+        env = wood_light(env, wood_k) * (1.0 - 0.36 * wood_k);
         float rr_r = cpaint ? cc_r : roughness, rr_a = cpaint ? cc_a : a_r;      // (the lobe the ray takes: car paint's coat)
         float so   = spec_occlusion(NoV, ao_floored * sky_factor, rr_r);
         // Specular occlusion by the bent cone (scene.lp_flags bit 2): the open cone has the

@@ -26,7 +26,7 @@ struct PostFxData {
     vec4 fog0;          // rgb: the fog's sun (engine E x pi), w: its anisotropy g
     vec4 fog1;          // rgb: its ambient, w: its far end (m)
     vec4 fog2;          // xyz: the eye of that frame, w: 1 = on
-    vec4 fog3;          // xyz: the camera's forward (this frame)
+    vec4 fog3;          // xyz: the camera's forward (this frame), w: 0 by day in the open .. 1 at night or in a closed dark room (night_eyes)
     mat4 fog_vp;        // that frame's view-projection
     vec4 sun_d;         // xyz: toward the sun (or the moon at night), w: 1 = it is the sun, above the horizon (glare)
     vec4 mb_foe;        // motion blur: xy the uv the still world streams from (or into) as the eye travels - the image of its way; z: 1 = it travels (mblur.comp)

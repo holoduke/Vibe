@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1453 hooks.
+1454 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -677,7 +677,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_NPC` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/harbor_life.cpp`, `engine/vk_engine/places/outdoor.cpp` +4 |  | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
 | `VIBE_NO_OBJECTS` | `engine/vk_engine/places/objects.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_OUTCROP_ROCKS` | `engine/vk_engine/places/objects.cpp` | VIBE_NO_OUTCROP_ROCKS=1: the open ground's outcrops without their rock meshes (the earth collars, the grass's gaps and the stone rings stay) | The open ground close up, round 2: rocks as meshes, the turf on the hummocks, shapes round the eye (2026-12-12, agent "ground") |
-| `VIBE_NO_OUTINGS` | (not committed yet) `npc/commute.cpp` | VIBE_NO_OUTINGS=1: drivers only go to work and home, as before 2026-12-26 | Lives of their own: goals, people, outings (2026-12-26) |
+| `VIBE_NO_OUTINGS` | `npc/commute.cpp` | VIBE_NO_OUTINGS=1: drivers only go to work and home, as before 2026-12-26 | Lives of their own: goals, people, outings (2026-12-26) |
 | `VIBE_NO_PAINT` | `engine/vk_engine/places/signals.cpp`, `engine/vk_engine/render/paint.cpp`, `engine/vk_engine/places/bridges.cpp` | other decks' and sheets' lines are made. With VIBE_NO_PAINT=1, or without the file, the ramps keep their mesh lines. | Painted markings (2026-12-11) |
 | `VIBE_NO_PARTICLE_COLLIDE` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
 | `VIBE_NO_PARTICLE_HALF` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
@@ -824,7 +824,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_TUFTS_GPU` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUMBLE` | `engine/vk_engine/water/water_spray.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
 | `VIBE_NO_TYRE_SQUEAL` | `engine/vk_engine/vehicles/car_audio.cpp` | VIBE_NO_TYRE_SQUEAL=1: disable tyre scrub and squeal on both axles. | Tyres and race audio |
-| `VIBE_NO_UNEASE` | (not committed yet) `npc/npc_crowd.cpp` | VIBE_NO_UNEASE=1: nobody minds a gun that is only carried or aimed, or being followed | Lives of their own: goals, people, outings (2026-12-26) |
+| `VIBE_NO_UNEASE` | `npc/npc_crowd.cpp` | VIBE_NO_UNEASE=1: nobody minds a gun that is only carried or aimed, or being followed | Lives of their own: goals, people, outings (2026-12-26) |
 | `VIBE_NO_VAULT` | `game/player.cpp` | VIBE_NO_VAULT=1: the player never vaults over a low box (game/vault.h; jumping it as before) | `src/engine/vk_engine/` by topic |
 | `VIBE_NO_VOICE` | `engine/vk_engine/people/talk.cpp` | VIBE_NO_VOICE=1: a talk's recorded lines are not played (the mouth follows the text, as before the voices) | Talking to people (2026-12-07) |
 | `VIBE_NO_VSPACE` | `engine/vk_engine/people/vehicle_space_world.cpp` |  | One space for every vehicle: no vehicle passes through another (2026-12-01) |
@@ -1456,6 +1456,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_WATER_GROWTH` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_WATER_HISTORY` | `engine/vk_engine/water/terrain_water_pass.cpp` |  |  |
 | `VIBE_WINDOWED` | `engine/vk_engine.cpp` | VIBE_WINDOWED=1: a player's start as a window even when the game was left borderless | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
+| `VIBE_WOOD_SHADE` | (not committed yet) `engine/vk_engine/core/descriptors.cpp` | VIBE_WOOD_SHADE=<k>: how much of the wood's hue its shade gets, 0 none .. 1 |  |
 | `VIBE_WORKS_CAM` | `engine/vk_engine/people/works_world.cpp` |  | Wrecks, recovery trucks, works vehicles that pass, engines that last (2026-12-05) |
 | `VIBE_WORKS_FAST` | `engine/vk_engine/people/works_world.cpp` |  | Wrecks, recovery trucks, works vehicles that pass, engines that last (2026-12-05) |
 | `VIBE_WORKS_SHOTS` | `engine/vk_engine/people/works_world.cpp` |  | Wrecks, recovery trucks, works vehicles that pass, engines that last (2026-12-05) |

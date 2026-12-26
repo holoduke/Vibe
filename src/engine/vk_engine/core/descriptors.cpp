@@ -12,6 +12,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/state/compose.h"
+#include "engine/vk_engine/state/post_fx.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/state/join_shots.h"
@@ -1071,6 +1072,9 @@ void VulkanEngine::update_scene_ubo() {
         const glm::vec3 land = sky_light::ground_bounce(sun, sun_rgb * rt_.sun_intensity, up_l);
         data.sky_ground = glm::vec4(land, rt_.sky_light_gain);
         data.sky_canopy = glm::vec4(sky_light::canopy_fill(sun, sun_rgb * rt_.sun_intensity, up_l), 0.0f);
+        // (VIBE_WOOD_SHADE=<k>: how much of the wood's hue its shade gets, 0 none .. 1)
+        static const float wood_gain = [] { const char* e = std::getenv("VIBE_WOOD_SHADE"); return e ? glm::clamp(float(std::atof(e)), 0.0f, 1.0f) : 1.0f; }();
+        data.sky_canopy.a = pfx_ ? pfx_->wood_shade * wood_gain : 0.0f;
         // (the flat light off the ground - scene.ambient - follows the same light's LEVEL by day; its hue stays
         //  `ground_ambient`'s: with the land's green in it the inside of the concrete turbine hall went green-cyan)
         const glm::vec3 amb_day = rt_.ground_ambient * (glm::dot(land, kLumS) / std::max(glm::dot(glm::vec3(0.18f, 0.20f, 0.24f), kLumS), 1e-4f));
@@ -1078,7 +1082,7 @@ void VulkanEngine::update_scene_ubo() {
         const glm::vec3 old_fill = sky_rgb;      // (for the log: the fixed fill colour this replaces)
         sky_rgb = up_l * 2.0f;
         if (static const bool lg = std::getenv("VIBE_LOG_SKY_LIGHT") != nullptr; lg && frame_number_ % 240 == 0)
-            log::infof("[sky light] level ground %.3f %.3f %.3f, toward the sun's side %.3f, away %.3f, the land's bounce %.3f %.3f %.3f; the sun on level ground %.3f (ratio %.1f); overcast %.2f night %.2f; sun height %.3f, the old fill colour %.3f %.3f %.3f, scene.ambient %.3f",
+            log::infof("[sky light] level ground %.3f %.3f %.3f, toward the sun's side %.3f, away %.3f, the land's bounce %.3f %.3f %.3f; the sun on level ground %.3f (ratio %.1f); overcast %.2f night %.2f; sun height %.3f, the old fill colour %.3f %.3f %.3f, scene.ambient %.3f; in a wood %.2f",
                        double(up_l.r), double(up_l.g), double(up_l.b),
                        double(glm::dot(sky_light::eval(sh, glm::normalize(glm::vec3(sun.x, 0.0f, sun.z) + glm::vec3(1e-4f, 0.0f, 0.0f))), kLumS)),
                        double(glm::dot(sky_light::eval(sh, -glm::normalize(glm::vec3(sun.x, 0.0f, sun.z) + glm::vec3(1e-4f, 0.0f, 0.0f))), kLumS)),
@@ -1086,7 +1090,7 @@ void VulkanEngine::update_scene_ubo() {
                        double(glm::dot(sun_rgb, kLumS) * rt_.sun_intensity * std::max(sun.y, 0.0f)),
                        double(glm::dot(sun_rgb, kLumS) * rt_.sun_intensity * std::max(sun.y, 0.0f) / std::max(glm::dot(up_l, kLumS), 1e-5f)),
                        double(in.overcast), double(in.night), double(sun.y),
-                       double(old_fill.r), double(old_fill.g), double(old_fill.b), double(glm::dot(glm::vec3(data.ambient), kLumS)));
+                       double(old_fill.r), double(old_fill.g), double(old_fill.b), double(glm::dot(glm::vec3(data.ambient), kLumS)), double(data.sky_canopy.a));
     }
     last_sky_rgb_ = sky_rgb;
     data.sky_color     = glm::vec4(sky_rgb, 1.0f);

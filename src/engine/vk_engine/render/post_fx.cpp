@@ -739,6 +739,12 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
             // Preserve the indoor and night curves. The sun direction tracks the moon at night.
             g.ltm2.z = day ? P.adapted_canopy * glm::smoothstep(.015f,.29f,sd.y)
                          * (1.f - glm::smoothstep(.28f,.65f,P.enclosed)) : 0.f;
+            P.wood_shade = g.ltm2.z;
+            // How far the eye may go over to its rods (compose_response.glsl night_eyes): at night, at dusk and in a closed dark
+            // room - never under the open day. (2026-12-26, the owner: "in under trees, too gray washed shadows": the shade of a
+            // wood is metered as dark as a night's field, and lost six tenths of its colour to the eye's night.)
+            const float nk = env_ && env_->applied ? glm::clamp(env_->night, 0.0f, 1.0f) : 0.0f;
+            g.fog3.w = glm::max(nk, glm::max(1.0f - glm::smoothstep(-0.02f, 0.14f, sd.y), glm::smoothstep(.28f, .65f, P.enclosed)));
         }
     }
     // (the frame before read it in its compose / exposure passes: write after those)
