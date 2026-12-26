@@ -350,7 +350,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                                        deferred_gi_fast_view_[1],
                                        VK_IMAGE_LAYOUT_GENERAL };
         // Binding 30 is owned by ground_fx.cpp. The others are submitted together.
-        constexpr uint32_t base_writes = 32, visibility_writes = 12, filter_writes = 8;
+        constexpr uint32_t base_writes = 32, visibility_writes = 14, filter_writes = 8;
         constexpr uint32_t write_count = base_writes + visibility_writes + filter_writes;
         static_assert(write_count + 1 == descriptors::deferred_bindings(1).size());  // ground_fx owns binding 30
         VkWriteDescriptorSet w[write_count]{};
@@ -482,15 +482,19 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
             w[16 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             w[16 + i].pBufferInfo = &rc_bi[i];
         }
-        // (33..42: the visibility pass's pictures and tile list - light_vis.cpp)
-        VkImageView lv_views[9]; VkBuffer lv_list = VK_NULL_HANDLE;
+        // (33..42, 52, 53: the visibility pass's pictures and tile list - light_vis.cpp)
+        VkImageView lv_views[11]; VkBuffer lv_list = VK_NULL_HANDLE;
         light_vis_bindings(lv_views, lv_list);
-        VkDescriptorImageInfo lv_ii[9];
+        VkDescriptorImageInfo lv_ii[11];
         VkDescriptorBufferInfo lv_bi{ lv_list, 0, VK_WHOLE_SIZE };
         auto* lw = w + base_writes;
         for (int i = 0; i < 9; ++i) {
             lv_ii[i] = { VK_NULL_HANDLE, lv_views[i], VK_IMAGE_LAYOUT_GENERAL };
             lw[i] = w[9]; lw[i].dstBinding = uint32_t(i < 8 ? 33 + i : 42); lw[i].pImageInfo = &lv_ii[i];
+        }
+        for (int i = 9; i < 11; ++i) {
+            lv_ii[i] = { VK_NULL_HANDLE, lv_views[i], VK_IMAGE_LAYOUT_GENERAL };
+            lw[3 + i] = w[9]; lw[3 + i].dstBinding = uint32_t(43 + i); lw[3 + i].pImageInfo = &lv_ii[i];
         }
         lw[9] = w[25]; lw[9].dstBinding = 41; lw[9].pBufferInfo = &lv_bi;
         VkImageView sel_views[2];      // (43, 44: the lamps' pick - render/light_vis_lamps.h)

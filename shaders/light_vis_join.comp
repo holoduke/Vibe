@@ -35,6 +35,8 @@ layout(set = 0, binding = 38, rgba16f) uniform readonly image2D u_lv_raw_b;
 layout(set = 0, binding = 42, rgba16f) uniform readonly image2D u_lv_raw_k;   // a sample's view depth, its frame, its normal
 layout(set = 0, binding = 39, rgba16f) uniform image2D u_lv_k0;       // view depth, stamp, the normal (lv_oct)
 layout(set = 0, binding = 40, rgba16f) uniform image2D u_lv_k1;
+layout(set = 0, binding = 52, r8) uniform readonly image2D u_lv_raw_n;        // the shade under a car: the samples, and every pixel's
+layout(set = 0, binding = 53, r8) uniform writeonly image2D u_lv_near;
 layout(set = 0, binding = 41, std430) readonly buffer LvTiles {
     uint lv_dx, lv_dy, lv_dz, lv_count;
     uint lv_jx, lv_jy, lv_jz, lv_pad;
@@ -63,6 +65,7 @@ void main() {
     if (lv_traced(px, frame)) {
         ivec2 q = lv_sample_xy(px);
         vec4 k = imageLoad(u_lv_raw_k, q);
+        imageStore(u_lv_near, px, vec4(imageLoad(u_lv_raw_n, q).r));
         if (k.x > 0.0) put(set1, px, imageLoad(u_lv_raw_a, q), imageLoad(u_lv_raw_b, q), k);
         else put(set1, px, kNoneA, vec4(0.0), vec4(-1.0, lv_stamp(frame, 15.0), 0.0, 0.0));
         return;
@@ -75,6 +78,7 @@ void main() {
     bool person = mat == 4 || mat == 9 || mat == 10 || mat == 11 || mat == 18;
     float z_buf = texelFetch(u_depth, px, 0).r;
     if (person || !lv_lit_pixel(mat, g0.rgb, dz_std(z_buf)) || FLAT_OBJECTS) {
+        imageStore(u_lv_near, px, vec4(0.0));
         put(set1, px, kNoneA, vec4(0.0), vec4(-1.0, lv_stamp(frame, 15.0), 0.0, 0.0));
         return;
     }
@@ -90,7 +94,7 @@ void main() {
     // This frame's samples round the pixel (a lattice of step 2): their join, and their least and most.
     ivec2 q0 = lv_base(px, frame);
     vec4  ja = vec4(0.0), jb = vec4(0.0);
-    float jw = 0.0, jw_sun = 0.0, j_sh = 0.0;
+    float jw = 0.0, jw_sun = 0.0, j_sh = 0.0, j_near = 0.0;
     vec2  j_tint = vec2(0.0); float j_bt = 0.0;
     vec4  mn_a = vec4(1e9), mx_a = vec4(-1e9);
     vec3  mn_b = vec3(1e9), mx_b = vec3(-1e9);
@@ -111,6 +115,7 @@ void main() {
         vec2  d = abs(vec2(c - px)) * 0.5;
         float w = wg * (1.0 - d.x) * (1.0 - d.y) + 1e-4;
         ja.y += ra.y * w; jb.xyz += rb.xyz * w; jw += w; ++n_c;
+        j_near += lv_near_unpack(imageLoad(u_lv_raw_n, lv_sample_xy(c)).r) * w;
         mn_a.y = min(mn_a.y, ra.y); mx_a.y = max(mx_a.y, ra.y);
         mn_b = min(mn_b, rb.xyz); mx_b = max(mx_b, rb.xyz);
         if (ra.x >= 0.0) {
@@ -119,6 +124,11 @@ void main() {
             mn_a.zw = min(mn_a.zw, ra.zw); mx_a.zw = max(mx_a.zw, ra.zw);
         }
     }
+
+    // The shade under a car: the join of this frame's samples, no more - it is metres wide and soft. A pixel none of them
+    // is alike to takes the nearest in depth's; none at all: no record (the lighting pass sends the rays itself).
+    float near = jw > 1e-3 ? lv_near_pack(j_near / jw) : best_w > 0.05 ? imageLoad(u_lv_raw_n, lv_sample_xy(best_c)).r : 0.0;
+    imageStore(u_lv_near, px, vec4(near));
 
     // Last frame's value, where this surface was.
     bool  h_ok = false, moving = false;

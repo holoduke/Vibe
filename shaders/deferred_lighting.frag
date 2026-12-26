@@ -494,6 +494,7 @@ bool lv_fetch(ivec2 px, out vec4 a, out vec4 b) {
     else                                   { a = imageLoad(u_lv_a0, px); b = imageLoad(u_lv_b0, px); }
     return a.y >= 0.0;
 }
+layout(set = 0, binding = 53, r8) uniform readonly image2D u_lv_near;           // the shade under a car (dl_vis.glsl dl_near_occ), 0: no record
 // THE LAMPS' PICK (2026-12-05; light_vis_pick.comp): at the quarter rate the local lights are chosen (the light
 // tree's walk, the sprites' sum, the neighbour reuse) for one pixel of each 2 x 2 a frame. A pixel takes the choice
 // of the most alike of this frame's four traced pixels round it (lv_sel_w: depth and normal; near before far) and
@@ -1131,45 +1132,15 @@ void dl_main(ivec2 frag, float z_buf) {
         ao *= gca;
         albedo *= mix(1.0, gca, (scene.rm_perf.flags & 262144) == 0 ? 0.75 : 0.5);      // (stoneblend round 2: 0.75 - the soil at the foot darker, damp)
     }
-    // THE GROUND UNDER A CAR (2026-12-14, the owner: "in the shade a parked car's road is as light as next to it").
-    // In shade the light of a floor is the sky's and the bounce's, and none of their rays met a car: the occlusion rays
-    // within 18 m reach only ao_radius (0.1 m; a car's floor is 0.2 - 0.4 m up), the bounce rays (mask 0x04) and their
-    // cache (cells of 0.5 m and up) leave a standing car out (its body is 0x03: rt.cpp). Up-facing surfaces within 45 m
-    // (paving, a road, a floor; not the ground, 3, nor leaves or people) send four rays of 1.5 m, mask 0x02 (cars standing
-    // and moving, crates, bags, walls - not the ground's BLAS), the far occlusion rays' directions (dl_vis.glsl), fading
-    // out 18 - 45 m where those take over. near_occ darkens the sky's, the bounce's and the flat ambient light only -
-    // never the sun (a mesh road's whole-pixel occlusion below leaves it out). VIBE_NO_NEAR_OCC=1 (rm_perf bit 524288): off.
+    // THE GROUND UNDER A CAR (dl_vis.glsl dl_near_occ; its rays go with the visibility pass's, a quarter of the pixels a
+    // frame): near_occ darkens the sky's, the bounce's and the flat ambient light only - never the sun (a mesh road's
+    // whole-pixel occlusion below leaves it out).
     float near_occ = 1.0;
-    float near_dbg = -1.0, near_dbg_b = 0.0;      // (VIBE_DEBUG_NEAR_OCC=2: the share of the 4 rays that meet mask 0x02 with the default flags / mask 0x01)
-    bool  near_dbg_on = (scene.rm_perf.flags & (1048576 | 2097152)) != 0;
+    bool  near_own = false;      // (VIBE_DEBUG_NEAR_OCC=2: this pixel had no record and sent its own rays)
     {
-        float up_k = smoothstep(0.55, 0.8, dls.Ng.y) * (1.0 - smoothstep(18.0, 45.0, cam_dist));
-        if ((scene.rm_perf.flags & 524288) == 0 && scene.rt_flags2.w > 0 && scene.rt_flags.z > 0 && material_id != 3 &&
-            !foliage && !leafy && !person && !pfx && up_k > 0.0) {
-            vec3 t_u = abs(dls.Ng.y) < 0.999 ? normalize(cross(vec3(0.0, 1.0, 0.0), dls.Ng)) : vec3(1.0, 0.0, 0.0);
-            vec3 t_v = cross(dls.Ng, t_u);
-            vec3 no_o = dls.wp_safe + dls.Ng * (0.03 + cam_dist * 0.002);
-            // (the turn of the four: interleaved gradient noise over the pixel AND the frame - pao_ign, people_ao.glsl - so
-            //  that the temporal filter averages 4 x many directions; a fixed turn per pixel left a still grain of 0 .. 4 hits
-            //  in the shaded band without Ray Reconstruction)
-            float rot = 6.28318530718 * pao_ign(gl_FragCoord.xy, float(scene.rt_flags.w & 63) * 5.588238);
-            const float kNoR2[4] = float[4](0.30, 0.62, 0.45, 0.78);
-            float hits = 0.0;
-            for (int i = 0; i < 4; ++i) {
-                float phi = rot + (float(i) + 0.37) * (6.28318530718 / 4.0);
-                float ct = sqrt(kNoR2[i]), st = sqrt(1.0 - kNoR2[i]);
-                vec3 nd = normalize(t_u * (cos(phi) * st) + t_v * (sin(phi) * st) + dls.Ng * ct);
-                g_rq_leaf_solid = true;                 // (as the far occlusion rays: "is anything that way", a card is solid)
-                if (any_hit_m(no_o, nd, 1.5, 0x02u)) hits += 1.0;
-                g_rq_leaf_solid = false;
-                if (near_dbg_on) {      // (the debug picture: the same ray with the default flags, and against mask 0x01)
-                    near_dbg = max(near_dbg, 0.0);
-                    if (any_hit_m(no_o, nd, 1.5, 0x02u)) near_dbg += 0.25;
-                    if (any_hit_m(no_o, nd, 1.5, 0x01u)) near_dbg_b += 0.25;
-                }
-            }
-            near_occ = mix(1.0, 1.0 - 0.25 * hits, up_k);
-        }
+        float near_rec = lv_got ? imageLoad(u_lv_near, ivec2(gl_FragCoord.xy)).r : 0.0;
+        if (near_rec > 0.0) near_occ = lv_near_unpack(near_rec);
+        else { near_occ = dl_near_occ(dls, person); near_own = true; }
     }
     // The bent direction: the mean open direction, as a turn of the normal away from what the
     // rays found occluded (taken against the mean of all the rays' directions, so that a fully
@@ -3074,9 +3045,8 @@ void dl_main(ivec2 frag, float z_buf) {
         outColor = vec4(vec3(dv), 1.0);
         return;
     }
-    // VIBE_DEBUG_NEAR_OCC (rm_perf bits 1048576 / 2097152; THE GROUND UNDER A CAR): 2 = r 1 - near_occ, g the share of the same
-    // rays that meet mask 0x02 with the default ray flags, b the share that meet mask 0x01; where no rays were sent: dark
-    // blue (a mesh road brighter); 3 = the
+    // VIBE_DEBUG_NEAR_OCC (rm_perf bits 1048576 / 2097152; THE GROUND UNDER A CAR): 2 = r 1 - near_occ, g 1 where this
+    // pixel sent its own rays (no record from the visibility pass), b dark (a mesh road brighter); 3 = the
     // terms of this pixel (4: see below) (luminance x 8): r the sun, g the ambient term, b the bounce light (diffuse); alpha unused.
     if ((scene.rm_perf.flags & 3145728) == 3145728) {      // (4: r the specular ambient - the sky's reflection -, g the whole pixel as lit, b sky_fill; luminance x 8)
         const vec3 kYs = vec3(0.2126, 0.7152, 0.0722);
@@ -3084,7 +3054,7 @@ void dl_main(ivec2 frag, float z_buf) {
         return;
     }
     if ((scene.rm_perf.flags & 1048576) != 0) {
-        outColor = near_dbg < 0.0 ? vec4(0.0, 0.0, road_mesh ? 0.5 : 0.25, 1.0) : vec4(1.0 - near_occ, near_dbg, near_dbg_b, 1.0);
+        outColor = vec4(1.0 - near_occ, near_own ? 1.0 : 0.0, road_mesh ? 0.5 : 0.25, 1.0);
         return;
     }
     if ((scene.rm_perf.flags & 2097152) != 0) {

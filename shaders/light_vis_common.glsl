@@ -85,6 +85,10 @@ vec3 lv_unoct(vec2 e) {
 // to what blocks the sun.
 vec3 lv_tint_unpack(vec2 rb) { return vec3(rb.x, (1.0 - 0.2126 * rb.x - 0.0722 * rb.y) / 0.7152, rb.y); }
 
+// The shade under a car (dl_vis.glsl dl_near_occ), a picture of its own of 8 bits: 0 no record, else 1 .. 255 for 0 .. 1.
+float lv_near_pack(float v) { return (1.0 + 254.0 * clamp(v, 0.0, 1.0)) / 255.0; }
+float lv_near_unpack(float s) { return (s * 255.0 - 1.0) / 254.0; }
+
 // THE LAMPS' PICK, SHARED IN 2 x 2 (2026-12-05; light_vis_pick.comp writes it, deferred_lighting.frag lv_sel_take
 // reads it): the local lights picked for the traced pixel of each 2 x 2 (vl_select_ex + the neighbour reuse),
 // taken by the pixels round it. Their shadow rays stay in the lighting pass, every pixel, every frame.

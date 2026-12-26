@@ -14,7 +14,7 @@
 // once per pixel. At quarter rate, moving-camera GI also validates
 // history against the previous frame's key images at 39 and 40.
 // The passes use the lighting pass's descriptor set (deferred_lighting.cpp: bindings 33..44 are this
-// file's) and its pipeline layout.
+// file's; 52, 53 the shade under a car: dl_vis.glsl dl_near_occ) and its pipeline layout.
 //
 // Settings lv_tiles / lv_quarter (render menu); VIBE_LV_TILES / VIBE_LV_QUARTER = 0 / 1 override them.
 
@@ -40,7 +40,7 @@ struct LightVis {
     VkDevice   dev = VK_NULL_HANDLE;
     VkPipeline tiles = VK_NULL_HANDLE, trace = VK_NULL_HANDLE, join = VK_NULL_HANDLE, pick = VK_NULL_HANDLE;
     bool       failed = false;
-    Img        a[2], b[2], key[2], raw_a, raw_b, raw_k, sel, spr, dummy, dummy_u;
+    Img        a[2], b[2], key[2], raw_a, raw_b, raw_k, raw_n, near_occ, sel, spr, dummy, dummy_u;
     VkBuffer   list = VK_NULL_HANDLE, dummy_buf = VK_NULL_HANDLE;
     VmaAllocation list_alloc = nullptr, dummy_buf_alloc = nullptr;
     VkExtent2D ext{ 0, 0 };
@@ -92,6 +92,7 @@ bool make_buffer(VmaAllocator al, VkDeviceSize size, VkBuffer& b, VmaAllocation&
 void free_pictures(VmaAllocator al) {
     for (int i = 0; i < 2; ++i) { free_image(al, g.a[i]); free_image(al, g.b[i]); free_image(al, g.key[i]); }
     free_image(al, g.raw_a); free_image(al, g.raw_b); free_image(al, g.raw_k);
+    free_image(al, g.raw_n); free_image(al, g.near_occ);
     free_image(al, g.sel); free_image(al, g.spr);
     if (g.list) vmaDestroyBuffer(al, g.list, g.list_alloc);
     g.list = VK_NULL_HANDLE; g.list_alloc = nullptr;
@@ -176,11 +177,13 @@ void light_vis_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipe
         ok = ok && make_image(al, ext, g.a[i]) && make_image(al, ext, g.b[i]);
         if (g.mode == 2) ok = ok && make_image(al, ext, g.key[i]);
     }
+    ok = ok && make_image(al, ext, g.near_occ, VK_FORMAT_R8_UNORM);
     // One trace per 2x2 block. Only the six resolved history images above
     // need full resolution. Round up for the last phase on odd render sizes.
     if (g.mode == 2) {
         const VkExtent2D samples{ uint32_t(lv::sample_extent(int(ext.width))), uint32_t(lv::sample_extent(int(ext.height))) };
-        ok = ok && make_image(al, samples, g.raw_a) && make_image(al, samples, g.raw_b) && make_image(al, samples, g.raw_k);
+        ok = ok && make_image(al, samples, g.raw_a) && make_image(al, samples, g.raw_b) && make_image(al, samples, g.raw_k) &&
+             make_image(al, samples, g.raw_n, VK_FORMAT_R8_UNORM);
         ok = ok && make_image(al, samples, g.sel, VK_FORMAT_R32G32B32A32_UINT) && make_image(al, samples, g.spr);
     }
     const int shift = lv::tile_shift(g.mode == 2);
@@ -207,15 +210,17 @@ void light_vis_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipe
         init(g.raw_a, none); init(g.raw_b, none); init(g.raw_k, nokey);
         VkClearColorValue nosel{};      // (the choice: no stamp - never this frame's)
         init(g.sel, nosel); init(g.spr, nosel);
+        init(g.raw_n, nosel); init(g.near_occ, nosel);      // (0: no record)
     }
     log::infof("[light-vis] %s, %ux%u (%d-pixel tiles)", g.mode == 2 ? "quarter rate" : "full rate", ext.width, ext.height, g.mode == 2 ? 16 : 8);
 }
 
-// The views of bindings 33..40 and 42 and the buffer of 41 (a small stand-in where the mode has none).
-void light_vis_bindings(VkImageView views[9], VkBuffer& list) {
+// The views of bindings 33..40, 42, 52 and 53 and the buffer of 41 (a small stand-in where the mode has none).
+void light_vis_bindings(VkImageView views[11], VkBuffer& list) {
     auto v = [](const Img& im) { return im.view ? im.view : g.dummy.view; };
     views[0] = v(g.a[0]); views[1] = v(g.b[0]); views[2] = v(g.a[1]); views[3] = v(g.b[1]);
     views[4] = v(g.raw_a); views[5] = v(g.raw_b); views[6] = v(g.key[0]); views[7] = v(g.key[1]); views[8] = v(g.raw_k);
+    views[9] = v(g.raw_n); views[10] = v(g.near_occ);
     list = g.list ? g.list : g.dummy_buf;
 }
 

@@ -31,7 +31,7 @@ inline std::vector<VkDescriptorPoolSize> pool_sizes(std::span<const VkDescriptor
 // Visibility, lighting and both indirect filters use the same set. The last
 // record uses the scene's sparse binding number for weather_surface.glsl.
 constexpr auto deferred_bindings(uint32_t texture_count) {
-    std::array<VkDescriptorSetLayoutBinding, 53> b{};
+    std::array<VkDescriptorSetLayoutBinding, 55> b{};
     auto range = [&](uint32_t first, uint32_t last, VkDescriptorType type) {
         for (auto i = first; i <= last; ++i)
             b[i] = {i, type, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
@@ -58,7 +58,8 @@ constexpr auto deferred_bindings(uint32_t texture_count) {
     range(42, 44, image);    // visibility and lamp picks
     range(45, 48, image);    // lamp shadow filter
     range(49, 51, image);    // glossy reflection filter
-    b[52] = {kWeatherShelter, sampler, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    range(52, 53, image);    // the visibility pass: the shade under a car
+    b[54] = {kWeatherShelter, sampler, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     return b;
 }
 

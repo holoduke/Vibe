@@ -492,6 +492,44 @@ void dl_ao_trace(DlSurf S, out float ao, out vec3 ao_open, out vec3 ao_all, out 
     }
 }
 
+// THE GROUND UNDER A CAR (2026-12-14, the owner: "in the shade a parked car's road is as light as next to it").
+// In shade the light of a floor is the sky's and the bounce's, and none of their rays met a car: the occlusion rays
+// within 18 m reach only ao_radius (0.1 m; a car's floor is 0.2 - 0.4 m up), the bounce rays (mask 0x04) and their
+// cache (cells of 0.5 m and up) leave a standing car out (its body is 0x03: rt.cpp). Up-facing surfaces within 45 m
+// (paving, a road, a floor; not the ground, 3, nor leaves or people) send four rays of 1.5 m, mask 0x02 (cars standing
+// and moving, crates, bags, walls - not the ground's BLAS), in the far occlusion rays' directions, fading out 18 - 45 m
+// where those take over. VIBE_NO_NEAR_OCC=1 (rm_perf bit 524288): off.
+// Traced by the visibility pass, a quarter of the pixels a frame, joined up by light_vis_join.comp (2026-12-26: every
+// lit floor pixel sent the four itself, 0.6 - 0.8 ms of the lighting pass; the shade is a soft one, metres wide).
+float dl_near_share(DlSurf S, bool person) {      // (how much of it counts here; 0: no rays)
+    if ((scene.rm_perf.flags & 524288) != 0 || scene.rt_flags2.w <= 0 || scene.rt_flags.z <= 0 || S.material_id == 3 ||
+        S.foliage || S.leafy || person || S.pfx) return 0.0;
+    return smoothstep(0.55, 0.8, S.Ng.y) * (1.0 - smoothstep(18.0, 45.0, S.cam_dist));
+}
+float dl_near_occ(DlSurf S, bool person) {
+    float up_k = dl_near_share(S, person);
+    if (up_k <= 0.0) return 1.0;
+    vec3 t_u = abs(S.Ng.y) < 0.999 ? normalize(cross(vec3(0.0, 1.0, 0.0), S.Ng)) : vec3(1.0, 0.0, 0.0);
+    vec3 t_v = cross(S.Ng, t_u);
+    vec3 no_o = S.wp_safe + S.Ng * (0.03 + S.cam_dist * 0.002);
+    // (the turn of the four: interleaved gradient noise over the pixel AND the frame, so that the temporal filter averages
+    //  4 x many directions; a fixed turn per pixel left a still grain of 0 .. 4 hits in the shaded band without Ray
+    //  Reconstruction)
+    vec2  rp = S.fragc + float(scene.rt_flags.w & 63) * 5.588238;
+    float rot = 6.28318530718 * fract(52.9829189 * fract(dot(rp, vec2(0.06711056, 0.00583715))));
+    const float kNoR2[4] = float[4](0.30, 0.62, 0.45, 0.78);
+    float hits = 0.0;
+    g_rq_leaf_solid = true;                 // (as the far occlusion rays: "is anything that way", a card is solid)
+    DL_ONE_COPY for (int i = 0; i < 4; ++i) {
+        float phi = rot + (float(i) + 0.37) * (6.28318530718 / 4.0);
+        float ct = sqrt(kNoR2[i]), st = sqrt(1.0 - kNoR2[i]);
+        vec3 nd = normalize(t_u * (cos(phi) * st) + t_v * (sin(phi) * st) + S.Ng * ct);
+        if (any_hit_m(no_o, nd, 1.5, 0x02u)) hits += 1.0;
+    }
+    g_rq_leaf_solid = false;
+    return mix(1.0, 1.0 - 0.25 * hits, up_k);
+}
+
 // The bent cone's turn: the mean open direction against the mean of all the rays' directions (so that a
 // fully open surface keeps its normal whatever the fixed directions are). Zero: no turn. The lighting
 // pass bends its normal by 1.5 x this (scene.lp_flags bit 2).
