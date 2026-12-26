@@ -156,6 +156,7 @@ void VulkanEngine::outdoor_tick(float dt) {
     balloons_tick(dt); took();
     gliders_tick(dt); took();
     kites_tick(dt); took();
+    insects_tick(dt); took();
     if (player_.position != stood) prev_player_position_ = player_.position;      // (a test hook has put the player somewhere: no way between)
     if (!lg) return;
     S.cpu_ms += std::chrono::duration<float, std::milli>(Clock::now() - t0).count();
@@ -200,6 +201,7 @@ void VulkanEngine::outdoor_destroy() {
     balloons_destroy();
     gliders_destroy();
     kites_destroy();
+    insects_destroy();
     delete outdoor_; outdoor_ = nullptr;
 }
 } // namespace vibe

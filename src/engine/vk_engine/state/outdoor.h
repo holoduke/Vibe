@@ -49,6 +49,7 @@ struct VulkanEngine::OutdoorState {
     struct Balloons; Balloons* balloons = nullptr;
     struct Gliders;  Gliders*  gliders = nullptr;
     struct Kites;    Kites*    kites = nullptr;
+    struct Insects;  Insects*  insects = nullptr;
     std::vector<const CastleMeshGpu*> draw;      // this frame's
     float age = 0.0f;                            // s since the start
     float cpu_ms = 0.0f, kind_ms[5]{}; int cpu_n = 0;          // (VIBE_LOG_OUTDOOR)

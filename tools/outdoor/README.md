@@ -34,6 +34,13 @@ Three paragliders circle before the lookout on the upper hairpin (-2520, 3195) a
 
 - `VIBE_NO_GLIDERS=1`, `VIBE_TEST_GLIDER=<i>[,m]`; `VIBE_NO_KITES=1`, `VIBE_TEST_KITE=<i>[,m]` (m under 0: by the kite itself).
 
+## Butterflies and bumblebees
+
+One or none in every square of 8 m of flowering ground (the coast's meadow and the flower fields, by the very shapes the plants are set by), drawn within
+17 m of the eye, growing from nothing over the last four. `engine/butterflies.h`, `places/insects.cpp`, `make_insects.py` -> `insects.mesh`, tests `[butterflies]`.
+
+- `VIBE_NO_INSECTS=1`, `VIBE_TEST_INSECT=<k>[,m]` (0 orange, 1 white, 2 blue, 3 the bee).
+
 ## Looking at them
 `VIBE_TEST_OUTDOOR=<frame>:<KIND>=<spec>|..` goes through several in one run (KIND: YACHT, BALLOON, GLIDER, KITE, INSECT, DOG; the spec as that
 kind's own hook takes it). `VIBE_LOG_OUTDOOR=1`: every 300 frames the CPU time (all, then kind by kind) and the parts drawn.
