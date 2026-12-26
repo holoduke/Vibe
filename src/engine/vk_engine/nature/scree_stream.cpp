@@ -19,6 +19,8 @@
 #include "engine/smoke_volume.h"
 #include "engine/world_sound.h"
 #include "engine/globe.h"
+#include "engine/jobs.h"
+#include "engine/vk_engine/rock_formations.h"
 #include "engine/log.h"
 
 #include <algorithm>
@@ -30,6 +32,50 @@
 namespace vibe {
 
 namespace {
+
+void chunk_box(ScreeChunk& C) {
+    C.mn = glm::vec3(1e9f); C.mx = glm::vec3(-1e9f);
+    for (const auto& v : C.rocks)
+        for (const ScatterInstance& si : v) {
+            const glm::vec3 p(si.pos_scale), e(si.pos_scale.w * 2.0f + 0.5f);
+            C.mn = glm::min(C.mn, p - e); C.mx = glm::max(C.mx, p + e);
+        }
+}
+// A chunk beyond the home tile, on a worker: the rule asks for the ground thousands of times, so it reads a grid of it
+// made first (the chunk and the 16 m round it in which a cliff counts); only the bed of a stone that is placed is exact.
+ScreeChunk far_chunk(const ScatterParams& p, const rockf::Env& env, std::pair<int, int> key) {
+    constexpr float step = 1.25f, pad = 17.5f;
+    const float side = kScreeCell * float(kScreeChunkCells);
+    const float x0 = float(key.first) * side - pad, z0 = float(key.second) * side - pad;
+    const int   n = int((side + 2.0f * pad) / step) + 1;
+    ScreeChunk C;
+    // (most of the world is no cliff: a look every 5 m first)
+    std::vector<float> rough(size_t(n) * n, 0.0f);
+    bool steep = false;
+    for (int j = 0; j < n; j += 4)
+        for (int i = 0; i < n; i += 4) {
+            const float h = rough[size_t(j) * n + i] = env.ground(x0 + float(i) * step, z0 + float(j) * step);
+            if (i && std::abs(h - rough[size_t(j) * n + i - 4]) > 2.6f) steep = true;
+            if (j && std::abs(h - rough[size_t(j - 4) * n + i]) > 2.6f) steep = true;
+        }
+    if (steep) {
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i)
+                if ((i & 3) || (j & 3)) rough[size_t(j) * n + i] = env.ground(x0 + float(i) * step, z0 + float(j) * step);
+        const auto grid = [&](float x, float z) {
+            const float u = std::clamp((x - x0) / step, 0.0f, float(n) - 1.001f), v = std::clamp((z - z0) / step, 0.0f, float(n) - 1.001f);
+            const int i = int(u), j = int(v);
+            const float a = u - float(i), b = v - float(j);
+            const float* r = &rough[size_t(j) * n + i];
+            return glm::mix(glm::mix(r[0], r[1], a), glm::mix(r[n], r[n + 1], a), b);
+        };
+        ScreeWide wide{ env.ground, env.level, env.blocked };
+        const int cx = key.first * kScreeChunkCells, cz = key.second * kScreeChunkCells;
+        scree_place(p, grid, cx, cx + kScreeChunkCells, cz, cz + kScreeChunkCells, C.rocks, nullptr, &wide);
+    }
+    chunk_box(C);
+    return C;
+}
 const bool log_falls = std::getenv("VIBE_LOG_ROCKS") != nullptr;
 
 void stone_impact(WorldSound* sound, glm::vec3 at, glm::vec3 kick, float radius) {
@@ -235,6 +281,7 @@ void VulkanEngine::scree_set_params(const ScatterParams& p) {
     S.params = p;
     S.params.trees = nullptr;                 // (the caller's own list; the rule does not read it)
     S.have_params = true;
+    ++S.epoch;
     S.chunks.clear();                         // (the ground or the rule's inputs changed: start again)
     S.dirty = true;
 }
@@ -242,6 +289,7 @@ void VulkanEngine::scree_set_params(const ScatterParams& p) {
 // The ground within r of (x, z) has changed (a crater): the chunks there are made again on it.
 void VulkanEngine::scree_ground_changed(float x, float z, float r) {
     if (!scree_) return;
+    ++scree_->epoch;
     const float chunk = kScreeCell * float(ScreeState::kChunkCells);
     for (auto it = scree_->chunks.begin(); it != scree_->chunks.end();) {
         const float x0 = float(it->first.first) * chunk, z0 = float(it->first.second) * chunk;
@@ -298,7 +346,6 @@ void VulkanEngine::scree_poll() {
             for (int dx = -r; dx <= r; ++dx) {
                 const std::pair<int, int> key(ex + dx, ez + dz);
                 const glm::vec2 c = (glm::vec2(float(key.first), float(key.second)) + 0.5f) * chunk;
-                if (std::max(std::abs(c.x), std::abs(c.y)) > 1020.0f) continue;        // (the home tile's ground only)
                 const float d = glm::length(c - glm::vec2(eye.x, eye.z));
                 if (d > range + chunk * 0.75f || S.chunks.count(key)) continue;
                 want.push_back({ d, key });
@@ -308,18 +355,35 @@ void VulkanEngine::scree_poll() {
         // (2026-12-05 "forest": and no more than 1.5 ms of the frame - a chunk on a rocky slope takes ~2 ms, and six
         //  of them in one frame were a 13 ms hitch in low fast flight; one chunk a frame still keeps ahead of 80 m/s)
         const auto t0 = std::chrono::steady_clock::now();
+        if (S.job.valid() && S.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            ScreeState::Chunk made = S.job.get();
+            if (S.job_epoch == S.epoch) { S.chunks[S.job_key] = std::move(made); S.dirty = true; }
+        }
+        const auto far_off = [&](std::pair<int, int> k) {
+            return std::max(std::abs(float(k.first) + 0.5f), std::abs(float(k.second) + 0.5f)) * chunk > 1000.0f;
+        };
+        if (!S.job.valid() && rockf::worker_env())
+            for (const auto& w : want) {
+                if (!far_off(w.second) || S.chunks.count(w.second)) continue;
+                const glm::vec2 lo = glm::vec2(float(w.second.first), float(w.second.second)) * chunk - 20.0f;
+                rockf::Env env = rockf::worker_env()(lo, lo + chunk + 40.0f);
+                S.job_key = w.second; S.job_epoch = S.epoch;
+                ScatterParams p = S.params;
+                p.road = nullptr; p.rm_params = nullptr; p.paint = nullptr;      // (the home tile's own)
+                S.job = std::async(std::launch::async, [p = std::move(p), env = std::move(env), key = w.second] {
+                    jobs::Background bg;
+                    return far_chunk(p, env, key);
+                });
+                break;
+            }
+        std::erase_if(want, [&](const auto& w) { return far_off(w.second); });
         for (size_t i = 0; i < want.size() && i < 6; ++i) {
             if (i > 0 && std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count() > 1.5f) break;
             const auto key = want[i].second;
             ScreeState::Chunk& C = S.chunks[key];
             const int c0x = key.first * ScreeState::kChunkCells, c0z = key.second * ScreeState::kChunkCells;
             scree_place(S.params, h_at, c0x, c0x + ScreeState::kChunkCells, c0z, c0z + ScreeState::kChunkCells, C.rocks);
-            C.mn = glm::vec3(1e9f); C.mx = glm::vec3(-1e9f);
-            for (const auto& v : C.rocks)
-                for (const ScatterInstance& si : v) {
-                    const glm::vec3 p(si.pos_scale), e(si.pos_scale.w * 2.0f + 0.5f);
-                    C.mn = glm::min(C.mn, p - e); C.mx = glm::max(C.mx, p + e);
-                }
+            chunk_box(C);
             S.dirty = true;
         }
     }
@@ -393,6 +457,7 @@ void VulkanEngine::scree_draw(VkCommandBuffer cmd, const std::function<bool(cons
 void VulkanEngine::scree_destroy() {
     if (!scree_) return;
     ScreeState& S = *scree_;
+    if (S.job.valid()) S.job.wait();
     if (physics_) S.clear_fall(*physics_);
     for (int k = 0; k < kScreeMeshes; ++k) if (S.mesh[k].vertex_buffer) destroy_mesh(allocator_, S.mesh[k]);
     for (int b = 0; b < ScreeState::kBuffers; ++b) if (S.buf[b]) vmaDestroyBuffer(allocator_, S.buf[b], S.alloc[b]);

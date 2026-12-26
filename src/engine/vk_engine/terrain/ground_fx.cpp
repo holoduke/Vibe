@@ -275,6 +275,7 @@ void VulkanEngine::gfx_lsd_capture(VkCommandBuffer cmd) {
     auto mixh = [&](uint64_t x) { sig = (sig ^ x) * 1099511628211ull; };
     for (const CastleMeshGpu* gp : parts_all) {
         const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();
+        if (gp->tex_normal == -11 && gp->tex_albedo == 9) continue;      // (the river's bluff, rock_formations_gpu.cpp look 6: a wall seen from its side - in 4 m cells it was a white rim on the land round it)
         if (car || gp->car_mini || gp->tex_albedo == -3 || gp->emissive.a > 0.5f || !gp->mesh.vertex_buffer) continue;
         parts.push_back(gp);
         mixh((gp->chunk_key ? gp->chunk_key : uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer))));

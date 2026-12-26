@@ -108,6 +108,7 @@ void VulkanEngine::init_rock_bake() {
         {"assets/rocks/sand_bake.bin", "sandstone", sand},
         {"assets/rocks/sea_bake.bin", "sea rock", sand && !std::getenv("VIBE_NO_SEA_ROCKS")},
         {"assets/rocks/giants_bake.bin", "giant boulder", sand && !std::getenv("VIBE_NO_SEA_ROCKS") && !std::getenv("VIBE_NO_GIANT_BOULDERS")},
+        {"assets/river/banks_bake.bin", "river bluff", sand && !std::getenv("VIBE_NO_SEA_ROCKS") && !std::getenv("VIBE_NO_GIANT_BOULDERS")},
     };
     for (const auto& [bake_path, label, wanted] : kits) {
     bool merged = false;

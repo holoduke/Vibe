@@ -6,6 +6,7 @@
 //   - props.cpp              (viewmodel, spacejet, doors, box spawning)
 //   - world_render.cpp       (compute_frame_view + the raster render passes)
 
+#include "engine/castle_island.h"
 #include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
@@ -548,6 +549,18 @@ void VulkanEngine::init_world() {
                     float& hv = hm.heights[size_t(z) * Wv + x];
                     hv = (std::min)(hv, kSinkH);
                 }
+            }
+        } WTM();
+        // THE CASTLE'S ISLAND (2026-12-26, engine/castle_island.h): an irregular shore round the walls instead of the square pad's
+        // own - laid here, after the baseline, so that every reader of these heights has it and no shader needs to know.
+        for (int z = 0, Wv = hm.width(); z < Wv; ++z) {
+            const float wz = hm.origin_z + float(z) * hm.cell;
+            if (std::abs(wz) > castle_island::kReach) continue;
+            for (int x = 0; x < Wv; ++x) {
+                const float wx = hm.origin_x + float(x) * hm.cell;
+                if (std::abs(wx) > castle_island::kReach) continue;
+                float& hv = hm.heights[size_t(z) * Wv + x];
+                hv = castle_island::ground(hv, wx, wz);
             }
         } WTM();
         // Castle road: levelled spline from the gate into the valley.

@@ -937,7 +937,7 @@ void VulkanEngine::npc_tick(float dt) {
             // assets/police/station_people.nav, made of the package's anchors) and its police cars' home (npc_station.cpp). After
             // the hospital: everybody before keeps his number. VIBE_NO_STATION_PLAY=1 / VIBE_NO_PLACE=police_station: none.
             police_station_setup(*npc_);
-            for (const char* id : {"gallery", "recycling", "gannet", "sports", "poppy_cafe", "pine_ember", "tide_club", "bruna_anglers"}) {
+            for (const char* id : {"gallery", "recycling", "gannet", "sports", "poppy_cafe", "pine_ember", "tide_club", "bruna_anglers", "russet_point"}) {
                 if (!place_package::record(id) || place_package::hook_names(std::getenv("VIBE_NO_PLACE"), id)) continue;
                 const auto* site = places::home().find(id);
                 const auto path = res::resolve(std::string("pkg:") + id + "/" + id + ".nav");
@@ -3089,7 +3089,7 @@ void VulkanEngine::npc_pose(float dt) {
             // (VIBE_LYING_REST_FROM=<frame>: the hands rest on the body / the bed only from that frame on - before it the fixed
             //  places of before 2026-12-10; before / after pictures in one run)
             static const int kRestFrom = std::getenv("VIBE_LYING_REST_FROM") ? std::atoi(std::getenv("VIBE_LYING_REST_FROM")) : 0;      // VIBE_LYING_REST_FROM=<frame>: somebody lying has the hands resting on the body / the bed only from that frame on (before: as until 2026-12-10; before / after pictures in one run)
-            const lying::Pose lp = lying::living(v.pos, fwd, right, towel, uint32_t(v.id), life_now, int(frame_number_) >= kRestFrom);
+            const lying::Pose lp = v.still ? lying::pose(v.pos, fwd, right, towel, false, 0.16f) : lying::living(v.pos, fwd, right, towel, uint32_t(v.id), life_now, int(frame_number_) >= kRestFrom);
             lying_settle = lp.settle;
             sit(lp.hip, lp.hand[0], lp.hand[1], 1.0f);
             in.seat_back = lp.back;
@@ -4116,7 +4116,7 @@ void VulkanEngine::npc_pose(float dt) {
                 const float day = 1.0f - glm::clamp(env_->night, 0.0f, 1.0f);
                 const bool lies = v.pose == npc::Pose::Sit && (v.style == 5 || v.style == 6);
                 if (npc::dress_of(v.look) == npc::Dress::Beach) { f.lid = std::max(f.lid, 0.0f) + 0.15f * day; f.cheek += 0.12f * day; }
-                a.animator->tuning.blink_hold = lies && !chats ? fl::dozing(a.id, life_now) : 0.0f;
+                a.animator->tuning.blink_hold = v.still ? 1.0f : lies && !chats ? fl::dozing(a.id, life_now) : 0.0f;
                 face_toward(a, Emotion{ "", f.smile, f.wide, f.furrow, std::min(f.cheek, 1.0f), f.nose, f.jaw, f.brow, std::min(f.lid, 0.9f) }, std::max(dt, 1e-3f), chats && fchat.mine);
             }
             in.face_jaw = std::max(a.face[5], 0.0f); in.face_brow = a.face[6]; in.face_lid = a.face[7];

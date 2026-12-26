@@ -64,7 +64,6 @@ TEST_CASE("turf overhang and collision share a closed bank following the water",
     s.wear=.14f;
     CHECK(profile(s,.5f)[9].p.z < face[9].p.z);
     s.wear=.9f;
-    auto fine=mesh(s,0);
     for (int lod=0;lod<3;++lod) {
         const auto m=mesh(s,lod);
         std::map<std::pair<unsigned,unsigned>,int> edges;
@@ -79,15 +78,54 @@ TEST_CASE("turf overhang and collision share a closed bank following the water",
             REQUIRE(e.second==1);
             REQUIRE(edges.at({e.first.second,e.first.first})==1);
         }
+        if (lod==0) continue;
+        const auto coarse_fine = coarse(s,0);
         for (unsigned i=0;i<=(64u>>lod);++i) {
             auto& rim=m.verts[i*rows+11];
-            CHECK(rim.p == fine.verts[(i<<lod)*rows+11].p);
+            CHECK(rim.p == coarse_fine.verts[(i<<lod)*rows+11].p);
             CHECK(m.verts[i*rows+12].n.y > 0.f);
             CHECK(m.verts[i*rows+3].n.z > 0.f);
             CHECK(m.verts[i*rows].u < 0.f);
         }
         for (const auto& v : m.verts) REQUIRE(std::abs(glm::length(v.n)-1.f)<.001f);
     }
+}
+
+TEST_CASE("the close bank has relief and keeps the ground the feet are on", "[river_bank]") {
+    using namespace vibe::cutbank;
+    Survey s{6.f,.9f,2.4f,{}};
+    s.line.fill(Section{0.f,0.f,2.6f,2.9f});
+    float in=0.f, out=0.f, tongue_lo=9.f, tongue_hi=-9.f;
+    for (int i=20;i<=80;++i) {
+        const float t=float(i)*.01f;
+        const auto plain=profile(s,t);
+        const auto close_up=relief(s,t);
+        // where one stands is where the collision mesh is
+        CHECK(std::abs(close_up[face_rows-1].p.y-plain[11].p.y) < .02f);
+        CHECK(std::abs(close_up[face_rows-1].p.z-plain[11].p.z) < .30f);
+        CHECK(close_up[face_rows].p == plain[12].p);
+        CHECK(close_up[0].p.y < 0.f);
+        // the bare face: beds, rills and clods stand out and in by more than a hand's breadth
+        for (unsigned j=1;j+1<face_rows;++j) {
+            const auto& p=close_up[j];
+            if (p.p.y<.3f || p.depth<.5f) continue;
+            // against the straight line between its neighbours at half a metre
+            const float bed=bed_out((2.f*t-1.f)*s.half,p.p.y);
+            in=std::min(in,bed); out=std::max(out,bed);
+        }
+        float lip=-9.f;
+        for (unsigned j=face_rows/2;j<face_rows;++j) lip=std::max(lip,close_up[j].p.z);
+        tongue_lo=std::min(tongue_lo,lip); tongue_hi=std::max(tongue_hi,lip);
+    }
+    CHECK(in < -.6f);
+    CHECK(out > .6f);
+    CHECK(tongue_hi-tongue_lo > .25f);                 // no ruled edge
+    const auto m=close(s);
+    CHECK(m.verts.size() < 34000);
+    int stones=0, roots=0;
+    for (const auto& v : m.verts) { stones += v.v<-5.f; roots += v.v==-2.f; }
+    CHECK(stones > 200);
+    CHECK(roots > 200);
 }
 
 TEST_CASE("river bank: band width by stream size and bend side", "[river_bank]") {

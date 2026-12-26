@@ -63,6 +63,17 @@ vec3 sw_bed_tint(vec3 a, float d, vec3 water_alb, out float rough_k) {
 }
 
 #ifdef SW_TERRAIN
+// THE RIVER'S EDGE FROM AFAR (2026-12-25, the owner: "in further distance its a very hard border. in reality we have closeup
+// foliage, low water level at sides. far away we miss something"). Close by a bank is gravel, mud, reeds and scrub; the strip of
+// the ground's material stops at 400 m, the reeds at 300, the water's bed at 260 - 520: from there turf met deep water in a
+// line. These two carry the MEAN of what stands there on into the distance, from values the caller already has (no search of
+// the course and no height is asked again: docs/systems/loading-and-streaming.md "One copy of the height formula per search").
+// The water: over the shallow margin it is paler, sandy and lets the bed through. `depth` m, `riv` the share of river water.
+void sw_far_shallows(inout vec3 alb, inout vec3 ext, float depth, float riv, float t) {
+    float k = riv * smoothstep(110.0, 320.0, t) * (1.0 - smoothstep(0.20, 3.8, depth));
+    alb = mix(alb, vec3(0.225, 0.215, 0.125), 0.90 * k);
+    ext *= 1.0 + 2.5 * k;
+}
 // The sea's swash on the beach (m above the water level): the surf's four fronts on its 20 s
 // cycle (terrain_rm_main_water.glsl, the same mask and phase) run up the beach after they reach
 // the coast and fall back; 0.12 m in still air to ~0.6 m in a gale.
@@ -108,6 +119,24 @@ SwBank sw_bank(vec3 p, bool strip, bool wet) {
         if (a.big) { b.slope = max(b.slope, 0.14); b.island = 1.0 - smoothstep(0.74, 0.90, a.dist / max(a.hw, 0.1)); }      // (gravel and cobbles, not silt)
     }
     return b;
+}
+
+// The ground (after the material, before the wet band's darkening is lit): wet mud at the line, gravel over it, then the
+// thickets' shade, by the height over the river's surface - ragged by two noises, a bank here and turf down to the water there.
+vec3 sw_far_bank(vec3 a, vec3 p, float t, SwBank b) {
+    if (t < 110.0 || b.gravel < -1e8) return a;
+    float h = p.y - b.gravel;
+    if (h < -0.8 || h > 7.0) return a;
+    float k = smoothstep(110.0, 300.0, t);
+    float n0 = tile_noise2(p.xz, 0.021, vec2(3.0, 11.0)), n1 = tile_noise2(p.xz, 0.11, vec2(23.0, 7.0));
+    float ragged = h + 0.9 * (n1 - 0.5);
+    float stone = (1.0 - smoothstep(0.9, 2.3, ragged)) * smoothstep(0.24, 0.42, n0 * 0.7 + n1 * 0.3);
+    float mud   = 1.0 - smoothstep(0.15, 0.75, h + 0.35 * (n1 - 0.5));
+    float bush  = smoothstep(0.36, 0.56, 1.0 - n0 + 0.45 * (n1 - 0.5)) * smoothstep(0.3, 0.9, h) * (1.0 - smoothstep(2.4, 6.4, ragged));
+    vec3 c = mix(a, vec3(0.235, 0.205, 0.155) * mix(0.8, 1.15, n1), 0.85 * stone);
+    c = mix(c, vec3(0.034, 0.056, 0.016) * mix(0.7, 1.4, n1), 0.82 * bush);
+    c = mix(c, vec3(0.080, 0.066, 0.045), 0.8 * mud);
+    return mix(a, c, k);
 }
 
 // The wet band uses the higher of the authored top and the solver's surface

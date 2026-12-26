@@ -859,7 +859,7 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
                       gt_w * gt_strength * (1.0 - grass_amt));
         }
     }
-    // THE SEA CLIFFS (sea_cliffs.glsl). Match the exposed terrain to the shaded, displaced greywacke
+    // THE SEA CLIFFS (sea_cliffs.glsl). Match the exposed terrain to the shaded, displaced basalt
     // (scl_colour; the near face's own detail: terrain_rm_main_ground.glsl); the strip at their foot and the shelf under
     // the water warm pale sand weathered out of them - darker and wet at the waterline (laid after the shore tints, which
     // made it grey). The pale shelf is what makes the water over it turquoise.
@@ -868,11 +868,11 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
         if (sz > 0.001) {
             float stp = 1.0 - smoothstep(0.66, 0.84, slope);
 #ifdef VIBE_WATER
-            col = mix(col, vec3(0.135, 0.14, 0.138), sz * stp);
+            col = mix(col, vec3(0.066, 0.068, 0.070), sz * stp);
 #else
             // The ground has no baked occlusion, so pockets between
             // displaced meshes otherwise read as patches of bright chalk.
-            col = mix(col, 0.53 * scl_colour(pos, stp), sz * stp);
+            col = mix(col, 0.74 * scl_colour(pos, stp), sz * stp);
 #endif
             float hw = pos.y - scene.water_params.y;
             float sn = tile_noise2(pos.xz, 0.21, vec2(41.0));
