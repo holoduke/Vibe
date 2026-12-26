@@ -41,6 +41,7 @@
 #include "engine/window.h"
 #include "engine/log.h"
 #include "engine/vk_engine/player/mbricks_player.h"
+#include "engine/vk_engine/player/walk_course.h"
 #include "game/collision.h"
 
 #include <GLFW/glfw3.h>
@@ -152,6 +153,11 @@ void VulkanEngine::tps_keys(InputFrame& in) {
     if (bool third = true; state_ == State::Playing && mbricks_player::test_view(frame_number_, third)) game_.third_person = third;
     if (glm::vec3 tp; state_ == State::Playing && mbricks_player::test_teleport(frame_number_, tp, player_.yaw)) {      // (VIBE_TEST_MBRICKS2=<f>,mall: on to the beach stairway)
         player_.position = tp; player_.velocity = glm::vec3(0.0f); player_.on_ground = false; player_.vault = {};
+    }
+    if (state_ == State::Playing && walk_course::on()) {      // (VIBE_TEST_COURSE: player/walk_course.h)
+        std::string shot;
+        if (walk_course::keys(in, player_, frame_number_, S.test_orbit, shot, [](void* u, float x, float z) { return static_cast<const VulkanEngine*>(u)->sample_terrain_height(x, z); }, this)) player_.on_ground = false;
+        if (!shot.empty() && pending_screenshot_path_.empty()) pending_screenshot_path_ = shot;
     }
     if (static const char* tw = std::getenv("VIBE_TEST_TPS_WALK"); tw && state_ == State::Playing) {
         static const int from = std::strchr(tw, ',') ? std::atoi(std::strchr(tw, ',') + 1) : 120;
@@ -658,6 +664,7 @@ void VulkanEngine::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
     const auto move = player_.traversal.pose().move;
     if (move != game::Traverse::None && move != game::Traverse::Step && anim_set_.traversal[int(move)] >= 0)
         a.unarmed = true; // Hands are committed to the full-body animation.
+    if (player_.vault.active) a.unarmed = true;
     a.face_pack = 0.0f;
     a.drawn = body_palette_ >= 0;
     a.present = true;

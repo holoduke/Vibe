@@ -140,46 +140,62 @@ void update_player(Player& p, const PlayerInput& in,
     const glm::vec2 axis = in.move_axis();
     glm::vec3 wish = fwd_h * axis.y + right_h * axis.x;
 
-    // A VAULT begins (game/vault.h): on the ground, running at a waist-high box with the sprint key held or jump pressed,
-    // pushing that way (not crouched). VIBE_NO_VAULT=1: never (a box is jumped as before).
-    {
+    // OVER A LOW OBSTACLE (game/vault.h: the rule, the plan and its reasons). VIBE_NO_VAULT=1: never (a box is jumped as before).
+    VaultPlan& v = p.vault;
+    if (v.active) {
+        // Called off while his feet are still on the ground: the stick let go or turned away.
+        const float push = glm::dot(glm::vec2(wish.x, wish.z), v.dir);
+        if (!v.in_air() && push < 0.6f) { v.active = false; v.rest = VaultPlan::kRest; }
+    } else {
+        v.rest = std::max(0.0f, v.rest - dt);
         static const bool kNoVault = std::getenv("VIBE_NO_VAULT") != nullptr;      // VIBE_NO_VAULT=1: the player never vaults over a low box (game/vault.h; jumping it as before)
+        static std::FILE* const kLogVault = [] { const char* e = std::getenv("VIBE_LOG_VAULT"); return e ? std::fopen(e, "w") : nullptr; }();      // VIBE_LOG_VAULT=<file>: while sprinting or jumping, why the player's vault did or did not begin (game/vault.h over_choice's reason)
         const bool jp = in.jump && !p.jump_edge;
-        const glm::vec2 vh(p.velocity.x, p.velocity.z), wh(wish.x, wish.z);
-        const bool pushing = glm::length(wh) > 0.1f && glm::length(vh) > 1.0f && glm::dot(glm::normalize(wh), glm::normalize(vh)) > 0.7f;
-        VaultPlan plan;
-        const char* why = "";
-        if (!sliding && !recovering && !kNoVault && p.on_ground && !in.crawl && pushing && (in.sprint || jp) &&
-            find_vault(p.position, Player::kHalfExtents.y, p.velocity, world_aabbs, plan, {}, &why)) {
-            plan.seq = p.vault.seq + 1;
-            p.vault = plan;
+        if (!kNoVault && !sliding && !recovering && p.on_ground && !in.crawl && !in.aiming && v.rest <= 0.0f && (in.sprint || jp)) {
+            VaultPlan plan;
+            const char* why = "";
+            const bool go = find_vault(p.position, Player::kHalfExtents.y, p.velocity, glm::vec2(wish.x, wish.z), in.sprint, jp,
+                                       world_aabbs, std::min(static_count, world_aabbs.size()), in.around, plan, &why);
+            if (go) { plan.seq = v.seq + 1; v = plan; }
+            static int vlog = 0;
+            if (kLogVault && (go || jp || ++vlog % 10 == 0)) {
+                std::fprintf(kLogVault, "[vault] at %.2f %.2f %.2f v %.2f: %s%s\n", double(p.position.x), double(p.position.y), double(p.position.z),
+                             double(glm::length(glm::vec2(p.velocity.x, p.velocity.z))), why, go ? " - VAULT BEGINS" : "");
+                std::fflush(kLogVault);
+            }
         }
-        // VIBE_LOG_VAULT=1: with the sprint key held (or jump), every 10th tick why no vault began, and the one that did
-        static const bool kLogVault = std::getenv("VIBE_LOG_VAULT") != nullptr;      // VIBE_LOG_VAULT=1: on stderr, while sprinting, why the player's vault did or did not begin (game/vault.h find_vault's reason)
-        static int vlog = 0;
-        if (kLogVault && (in.sprint || jp) && (p.vault.active || ++vlog % 10 == 0 || *why == 'o'))
-            std::fprintf(stderr, "[vault] at %.2f %.2f %.2f v %.2f ground %d pushing %d: %s%s\n", double(p.position.x), double(p.position.y), double(p.position.z),
-                         double(glm::length(glm::vec2(p.velocity.x, p.velocity.z))), int(p.on_ground), int(pushing), *why ? why : "-",
-                         *why == 'o' ? " - VAULT BEGINS" : "");
     }
-
-    // A VAULT under way (game/vault.h): the body on its path; at its end on the ground, running on at its pace.
-    if (p.vault.active) {
-        p.vault.t += dt;
-        const glm::vec3 c = vault_center(p.vault, p.vault.t);
-        p.velocity = (c - p.position) / std::max(dt, 1e-4f);
-        p.position = c;
-        p.on_ground = false;
-        if (p.vault.t >= p.vault.duration()) {
-            p.vault.active = false;
-            p.velocity = glm::vec3(p.vault.dir.x, 0.0f, p.vault.dir.y) * p.vault.speed;
-            p.on_ground = true;
+    if (v.active) {
+        const float was = v.t;
+        const glm::vec3 a = vault_center(v, was);
+        v.t += dt;
+        const glm::vec3 c = vault_center(v, v.t);
+        // Something in the way that was not there: he does not go through it. (Not the thing itself: its top is under his feet
+        // over it, and beside the leap's foot his box is smaller by the corner he cuts.)
+        const collision::AABB me{ c - Player::kHalfExtents + glm::vec3(0.04f, 0.46f, 0.04f), c + Player::kHalfExtents - glm::vec3(0.04f, 0.0f, 0.04f) };
+        const float over = v.from.y - Player::kHalfExtents.y + v.top + 0.01f;
+        bool hit = false;
+        for (const collision::AABB& b : world_aabbs) hit = hit || (b.max.y > over && collision::aabb_overlap(me, b));
+        if (in.around) for (const collision::AABB& b : in.around->people) hit = hit || collision::aabb_overlap(me, b);
+        if (hit) {
+            v.active = false; v.rest = VaultPlan::kRest;
+            p.velocity = glm::vec3(0.0f);
+        } else {
+            p.position = c;
+            p.velocity = (c - a) / std::max(dt, 1e-4f);
+            p.on_ground = !v.in_air();
+            // (the eye goes up half as far as the body: a wave of the picture, not a hop)
+            p.step_smooth_offset = 0.55f * (v.lift(v.t) - v.floor(v.t)); p.step_smooth_vel = 0.0f;
+            if (v.t >= v.duration()) {
+                v.active = false; v.rest = VaultPlan::kRest;
+                p.velocity = glm::vec3(v.dir.x, 0.0f, v.dir.y) * v.speed;
+                p.on_ground = true;
+            }
+            p.jump_edge = in.jump;
+            p.air_jumps_left = Player::kAirJumps;
+            return;
         }
-        p.jump_edge = in.jump;
-        p.air_jumps_left = Player::kAirJumps;
-        return;
     }
-
 
     float wish_len_sq = glm::dot(wish, wish);
     glm::vec3 wishdir(0.0f);
@@ -272,7 +288,7 @@ void update_player(Player& p, const PlayerInput& in,
     p.jump_edge = in.jump;
 
     auto move = collision::slide_move(p.shape(), p.position, p.velocity,
-                                       world_aabbs, dt, 4, static_count);
+                                       world_aabbs, dt, 4, static_count, in.furniture_step);
     p.position = move.position;
     p.velocity = move.velocity;
     if (sliding && p.velocity.x*p.velocity.x + p.velocity.z*p.velocity.z < .25f)

@@ -41,6 +41,10 @@ struct PlayerInput {
     bool  swim = false;
     float water_y = 0.0f;
     float wade = 0.0f;
+    // What the boxes do not say of the way ahead (game/vault.h): is he indoors, the ground, the people about. Null: only the boxes.
+    const VaultWorld* around = nullptr;
+    // Indoors (collision::kFurnitureStep): what stands knee-high there is furniture, not a step.
+    float furniture_step = collision::kStepHeight;
 };
 
 struct Player {
@@ -78,7 +82,7 @@ struct Player {
     int  air_jumps_left = 0;
     bool jump_edge      = false;
     static constexpr int kAirJumps = 1;        // 1 = double-jump total
-    // A vault over a low box (game/vault.h): while active the body follows its path (collision off, checked clear).
+    // A vault over a low box (game/vault.h): while active the body follows its path (checked clear before it begins, and on the way).
     VaultPlan vault;
 
     // 0.6 m wide, 1.8 m tall — narrower than the previous 0.8 m so the player

@@ -706,7 +706,7 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
         }
     }
     const int hits = int(std::size(vibe::anim::hits::falls) + std::size(vibe::anim::hits::stands));
-    REQUIRE(set.runtime->num_clips() == count + 9 + hits + places);
+    REQUIRE(set.runtime->num_clips() == count + 9 + hits + places + 1);      // (+ 1: the vault, game/vault.h)
     for (const char* name : {"kimodo_guard_left", "kimodo_guard_right"}) {
         const auto id = set.runtime->find_clip(name);
         REQUIRE(id >= count+7);

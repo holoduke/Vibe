@@ -1,15 +1,20 @@
 #pragma once
-// VAULTING OVER A LOW OBSTACLE (2026-12-11, agent "mbricks2"; docs/animation/motionbricks.md section 6c).
-// The game had no vault: a waist-high box was jumped (1.45 m straight up) or walked round. Now running into one with the
-// sprint key held, or pressing jump while running at it, takes the body over it on a fixed path: on at the pace it ran,
-// the feet lifted over the box's top while the body is over it, down on the far side, and the run goes on. The path is
-// the CONTROLLER's (the camera follows it, collision is off while it lasts - the way was checked clear when it began);
-// the body's motion over it is the animation's (MotionBricks gets the vault's target poses: anim/mbricks_planner.h).
-//   What counts: an axis-aligned level box ahead in the way the body runs, its top 0.50 - 1.20 m over the feet, its depth
-//   along the way under 1.5 m, standing on the ground (no gap under it to pass), nothing above it in the body's way,
-//   nothing on the far side where the body comes down, and its near face 1.6 - 6.0 m ahead: the motion needs about
-//   0.85 s before the crossing to get there (a call of the model writes 0.6 s at least), so a box right in front is
-//   jumped as before. Pure functions: tests/test_vault.cpp ([vault]).
+// OVER A LOW OBSTACLE: WHEN, AND HOW (2026-12-11; the rule and the path new 2026-12-26, the owner: "many annoying situations that
+// our character jumps over objects weirdly. in the fuelstation shop it happens").
+// What was wrong: the sprint key alone sent him over any box 0.5 - 1.2 m high up to SIX METRES ahead - a shop's counter, a
+// table, a stand of goods - and took the stick out of the player's hands from there (the in-between model needed that lead).
+//
+// THE RULE (over_choice: numbers in, a choice out; tests/test_vault.cpp [vault]). What he meets is
+//   Step   low enough to be walked over (collision::slide_move does it): never more than that;
+//   Vault  only when it is meant - he runs AT it: the stick held, straight on; sprinting, or the jump key pressed on the run;
+//          under the open sky; a fixed, level, broad thing standing on the ground, of a height and depth for a hand and a leap;
+//          room over it, a floor and room beyond it; and he is AT it: one leap away, never seconds before;
+//   Block  anything else: he stops at it or slides along it (and the jump key is a plain jump).
+//
+// THE PATH (VaultPlan): on at the pace he ran; off the ground `rise` before the obstacle's middle, over its top while his box is over
+// it, down as long after. The motion is the clip `vault` (a hand on the top, both legs swung past: player_body.cpp), its crossing
+// at the path's (clip_time), its hand on the obstacle's real edge (hand_at). Until his feet leave the ground the stick let go or
+// something in the way calls it off; in the air anything in the way does (player.cpp).
 
 #include "game/collision.h"
 
@@ -21,126 +26,244 @@
 
 namespace vibe::game {
 
+enum class Over { Step, Vault, Block };
+
+// What is ahead, in numbers: metres, seconds, degrees; heights over the feet.
+struct Ahead {
+    float top = 0.0f;            // the obstacle's top
+    float depth = 0.0f;          // along the way
+    float side = 0.0f;           // how far it reaches past the body's middle, on its shorter side (across the way)
+    float angle = 0.0f;          // the way he goes against its face: 0 straight on
+    float cross = 0.0f;          // seconds until he is over its middle at his pace
+    float speed = 0.0f;
+    float stick = 0.0f;          // how far the stick is pushed along the way he goes (0 .. 1)
+    bool  sprint = false, jump = false;      // (jump: pressed this very tick)
+    bool  fixed = true;          // it stands still for good (no crate, car, door, person)
+    bool  level = true;          // a flat top on the ground (no boulder, no trunk, no gap to see through under it)
+    bool  roofed = false;        // he is indoors
+    bool  room = true;           // nothing before, over and beyond it in the body's way, nobody there
+    float landing = 0.0f;        // the floor beyond
+    float runout = 0.0f;         // ... and the lowest of it over the next strides
+};
+
+struct OverRules {
+    float step = 0.45f;                                  // walked over (collision::slide_move)
+    float min_top = 0.50f, max_top = 1.15f;
+    float max_depth = 1.30f, max_depth_high = 0.70f;     // (a high thing must be thin: from max_top, more depth the lower it is)
+    float min_side = 0.40f;                              // broad: a wall, a planter - not a bin, a bollard, a stand of goods
+    float max_angle = 30.0f;
+    float min_sprint = 4.6f, min_run = 3.0f;             // the pace with the sprint key alone, and with the jump key
+    float min_stick = 0.85f;
+    float max_step_down = 0.60f, max_step_up = 0.40f;    // the floor beyond against the one here
+    float max_drop = 1.20f;                              // ... and no edge right behind it
+    float early_sprint = 0.10f, early_jump = 0.40f;      // s before the take-off he may be when it is decided
+};
+
 struct VaultPlan {
     bool  active = false;
-    int   seq = 0;                    // counts vaults (the animation sees a new one)
-    glm::vec3 from{0.0f};             // the body's centre (AABB centre) when it began
+    int   seq = 0;                    // counts vaults
+    glm::vec3 from{0.0f};             // the body's centre when it began
     glm::vec2 dir{0.0f, -1.0f};       // the way, unit, horizontal (x, z)
-    float near_d = 0.0f, far_d = 0.0f;   // the box's near and far face along the way, from `from` (centre to face)
-    float top = 0.0f;                 // the box's top over the feet at `from` (m)
+    float near_d = 0.0f, far_d = 0.0f;   // the near and far face along the way, from `from`
+    float top = 0.0f;                 // the top over the feet at `from`
+    float land = 0.0f;                // the floor beyond over the feet at `from`
     float speed = 4.0f;               // m/s along the way, all through
-    float t = 0.0f;                   // seconds since it began
-    float ramp() const { return std::max(kLift - kHalf, 0.25f * speed); }      // the rise and the fall, m of the way (a quarter of a second at least)
-    float duration() const { return (far_d + kHalf + ramp() + 0.3f) / speed; }      // (down, then 0.3 m on the ground)
-    float cross_time() const { return 0.5f * (near_d + far_d) / speed; }      // the body over the box's middle
+    float rise = 0.42f;               // s from the take-off to the crossing (as long down again)
+    float t = 0.0f;                   // s since it began
+    float rest = 0.0f;                // (not active) s before the next may begin
     static constexpr float kHalf = 0.3f;        // the body's half width (Player::kHalfExtents.x)
-    static constexpr float kLift = 0.9f;        // the feet leave the ground this far before the near face (centre), come down as far past the far one
-    static constexpr float kClear = 0.08f;      // the feet this much over the top
+    static constexpr float kClear = 0.06f;      // the feet this much over the top
+    static constexpr float kClipCross = 1.20f, kClipAir = 0.42f;      // the clip: its crossing, and its take-off / touch-down that long before / after it
+    static constexpr float kRest = 0.45f;
+
+    float cross_time() const { return 0.5f * (near_d + far_d) / speed; }
+    float take_off() const { return std::max(cross_time() - rise, 0.0f); }
+    float duration() const { return cross_time() + rise; }
+    bool  in_air() const { return t > take_off(); }
+    // How long his box is over the obstacle, before and after the middle (s).
+    float over_time() const { return (0.5f * (far_d - near_d) + kHalf + 0.03f) / speed; }
+    // How far up the leap he is, 0 .. 1 .. 0 at time `at`.
+    float share(float at) const {
+        const float o = over_time(), ramp = std::max(rise - o, 0.05f), u = std::abs(at - cross_time());
+        const float x = std::clamp((rise - u) / ramp, 0.0f, 1.0f);
+        return x * x * (3.0f - 2.0f * x);
+    }
+    // The floor under the leap at time `at`, over the feet at `from`.
+    float floor(float at) const { const float x = std::clamp((at - take_off()) / (2.0f * rise), 0.0f, 1.0f); return land * x * x * (3.0f - 2.0f * x); }
+    float lift(float at) const { const float w = share(at), f = floor(at); return f + (top + kClear - f) * w; }
+    // The clip's time: its crossing at ours, its leap as long as ours.
+    float clip_time() const { return kClipCross + (t - cross_time()) * kClipAir / rise; }
 };
 
-struct VaultRules {
-    float min_top = 0.50f, max_top = 1.20f;     // the top over the feet (from just over a step - collision.cpp kStepHeight 0.45: the plaza's planters stand 0.55 m over its paving, at 0.60 they stopped the body dead)
-    float max_depth = 1.5f;
-    float min_near = 1.6f, max_near = 6.0f;     // the near face ahead of the body's centre
-    float min_speed = 2.5f, max_speed = 6.8f;   // the path's pace (slower than min: no vault)
-    float min_cross_s = 0.85f;                  // the crossing at least this long after it begins
+// The body's centre at time `at` of the plan.
+inline glm::vec3 vault_center(const VaultPlan& v, float at) {
+    at = std::clamp(at, 0.0f, v.duration());
+    const float s = v.speed * at;
+    return v.from + glm::vec3(v.dir.x * s, v.lift(at), v.dir.y * s);
+}
+
+// The supporting hand's place on the top (world): on its near edge or a little in, `aside` to the right of the way.
+inline glm::vec3 vault_hand(const VaultPlan& v, float half_h, float aside) {
+    const float s = v.near_d + std::min(0.12f, 0.5f * (v.far_d - v.near_d));
+    return v.from + glm::vec3(v.dir.x * s - v.dir.y * aside, v.top - half_h, v.dir.y * s + v.dir.x * aside);
+}
+
+// The leap for an obstacle: a low one is a shorter hop.
+inline float vault_rise(float top) { return glm::mix(0.32f, 0.42f, std::clamp((top - 0.5f) / 0.5f, 0.0f, 1.0f)); }
+
+// THE DECISION. `why`: the first reason against (VIBE_LOG_VAULT).
+inline Over over_choice(const Ahead& a, const OverRules& r = {}, const char** why = nullptr) {
+    auto no = [&](const char* w) { if (why) *why = w; return Over::Block; };
+    if (a.top <= r.step) { if (why) *why = "a step"; return Over::Step; }
+    if (!a.sprint && !a.jump) return no("not meant");
+    if (a.speed < (a.jump ? r.min_run : r.min_sprint)) return no("slow");
+    if (a.stick < r.min_stick) return no("stick");
+    if (a.roofed) return no("indoors");
+    if (!a.fixed) return no("moves");
+    if (!a.level) return no("not level");
+    if (a.top < r.min_top || a.top > r.max_top) return no("height");
+    const float deep = glm::mix(r.max_depth, r.max_depth_high, std::clamp((a.top - 0.6f) / (r.max_top - 0.6f), 0.0f, 1.0f));
+    if (a.depth > deep) return no("depth");
+    if (a.side < r.min_side) return no("narrow");
+    if (a.angle > r.max_angle) return no("slanted");
+    if (!a.room) return no("no room");
+    if (a.landing < -r.max_step_down || a.landing > r.max_step_up) return no("landing");
+    if (a.runout < -r.max_drop) return no("a drop");
+    const float rise = vault_rise(a.top), over = (0.5f * a.depth + VaultPlan::kHalf + 0.03f) / std::max(a.speed, 0.1f);
+    if (a.cross > std::max(rise, over + 0.16f) + (a.jump ? r.early_jump : r.early_sprint)) return no("far");
+    if (a.cross < over + 0.16f) return no("too near");
+    if (why) *why = "ok";
+    return Over::Vault;
+}
+
+// What the engine knows and the boxes do not say.
+struct VaultWorld {
+    bool  (*roofed)(void*) = nullptr;                           // is he indoors
+    float (*ground)(void*, float x, float z) = nullptr;         // the ground without the boxes
+    void* user = nullptr;
+    std::span<const collision::AABB> people;                    // whoever stands about: never leapt over, never landed on
 };
-
-// The feet's lift over the ground at distance s along the way (0 before the lift, top + clear over the box, back to 0).
-inline float vault_lift(const VaultPlan& v, float s) {
-    const float h = v.top + VaultPlan::kClear;
-    // (the rise and the fall take a quarter of a second at least: at a sprint 1.7 m of the way - a step's 0.6 m snapped the
-    //  camera up a metre in 0.09 s)
-    const float ramp = v.ramp();
-    const float a1 = v.near_d - VaultPlan::kHalf, a0 = std::max(0.0f, a1 - ramp);
-    const float b0 = v.far_d + VaultPlan::kHalf, b1 = b0 + ramp;
-    auto ease = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
-    if (s <= a0 || s >= b1) return 0.0f;
-    if (s < a1) return h * ease((s - a0) / (a1 - a0));
-    if (s <= b0) return h;
-    return h * (1.0f - ease((s - b0) / (b1 - b0)));
-}
-
-// The body's centre at time t of the plan.
-inline glm::vec3 vault_center(const VaultPlan& v, float t) {
-    const float s = v.speed * std::clamp(t, 0.0f, v.duration());
-    return v.from + glm::vec3(v.dir.x * s, vault_lift(v, s), v.dir.y * s);
-}
 
 namespace vault_detail {
 inline bool overlaps(const collision::AABB& a, glm::vec3 lo, glm::vec3 hi) {
     return a.min.x < hi.x && a.max.x > lo.x && a.min.y < hi.y && a.max.y > lo.y && a.min.z < hi.z && a.max.z > lo.z;
 }
-// The box swept by the body's footprint (half width kHalf) from s0 to s1 along the way, between heights y0 and y1.
-inline void corridor(glm::vec3 c, glm::vec2 d, float s0, float s1, float y0, float y1, glm::vec3& lo, glm::vec3& hi) {
-    const glm::vec2 p0 = glm::vec2(c.x, c.z) + d * s0, p1 = glm::vec2(c.x, c.z) + d * s1;
-    const float h = VaultPlan::kHalf;
-    lo = glm::vec3(std::min(p0.x, p1.x) - h, y0, std::min(p0.y, p1.y) - h);
-    hi = glm::vec3(std::max(p0.x, p1.x) + h, y1, std::max(p0.y, p1.y) + h);
+// Where the line from c along d meets the box widened by `w`: in [t0, t1]; `axis`: the face it comes in by (0 x, 1 z).
+inline bool slab(const collision::AABB& a, glm::vec3 c, glm::vec2 d, float w, float& t0, float& t1, int& axis) {
+    t0 = -1e9f; t1 = 1e9f; axis = 0;
+    const float o[2] = { c.x, c.z }, dd[2] = { d.x, d.y }, mn[2] = { a.min.x - w, a.min.z - w }, mx[2] = { a.max.x + w, a.max.z + w };
+    for (int k = 0; k < 2; ++k) {
+        if (std::abs(dd[k]) < 1e-6f) { if (o[k] < mn[k] || o[k] > mx[k]) return false; continue; }
+        float ta = (mn[k] - o[k]) / dd[k], tb = (mx[k] - o[k]) / dd[k];
+        if (ta > tb) std::swap(ta, tb);
+        if (ta > t0) { t0 = ta; axis = k; }
+        t1 = std::min(t1, tb);
+    }
+    return t1 >= t0;
+}
+// Anything in the body's box carried from s0 to s1 along the way, in steps, its feet at y0 .. y1. Boxes no higher than `skip` do not count.
+inline bool blocked(std::span<const collision::AABB> boxes, glm::vec3 c, glm::vec2 d, float s0, float s1, float y0, float y1, float skip) {
+    const float h = VaultPlan::kHalf - 0.02f;
+    for (float s = s0;; s = std::min(s + 0.25f, s1)) {
+        const glm::vec3 lo(c.x + d.x * s - h, y0, c.z + d.y * s - h), hi(c.x + d.x * s + h, y1, c.z + d.y * s + h);
+        for (const collision::AABB& a : boxes) if (a.max.y > skip && overlaps(a, lo, hi)) return true;
+        if (s >= s1) return false;
+    }
 }
 }  // namespace vault_detail
 
-// A vault for a body whose AABB centre is `center` (half height `half_h`), running horizontally at `vel`; false: none.
-// Boxes with `round` set (boulders, trunks) are not vaulted.
-inline bool find_vault(glm::vec3 center, float half_h, glm::vec3 vel, std::span<const collision::AABB> boxes,
-                       VaultPlan& out, const VaultRules& r = {}, const char** why = nullptr) {
+// The obstacle in his way, in the rule's numbers, and the plan for it; false: nothing in reach. `boxes`: the first `fixed` stand still.
+inline bool look_ahead(glm::vec3 center, float half_h, glm::vec3 vel, std::span<const collision::AABB> boxes, size_t fixed,
+                       const VaultWorld* world, Ahead& a, VaultPlan& p) {
     using namespace vault_detail;
-    auto no = [&](const char* w) { if (why) *why = w; return false; };      // (why: the reason a vault was refused - VIBE_LOG_VAULT)
     const glm::vec2 v(vel.x, vel.z);
     const float sp = glm::length(v);
-    if (sp < 1.0f) return no("slow");
+    if (sp < 1.0f) return false;
     const glm::vec2 d = v / sp;
-    const float feet = center.y - half_h;
-    const float h = VaultPlan::kHalf;
-    // the first box in the way at the body's height (above a step, below the head), nearest first
-    const collision::AABB* best = nullptr;
-    float bn = 1e9f, bf = 0.0f;
-    for (const collision::AABB& a : boxes) {
-        if (a.max.y <= feet + 0.45f || a.min.y >= feet + 2.0f * half_h) continue;
-        // the slab where the footprint's line meets the box (a ray from the centre along d, widened by the half width)
-        float t0 = -1e9f, t1 = 1e9f;
-        const float o[2] = { center.x, center.z }, dd[2] = { d.x, d.y };
-        const float mn[2] = { a.min.x - h, a.min.z - h }, mx[2] = { a.max.x + h, a.max.z + h };
-        bool miss = false;
-        for (int k = 0; k < 2 && !miss; ++k) {
-            if (std::abs(dd[k]) < 1e-6f) { if (o[k] < mn[k] || o[k] > mx[k]) miss = true; continue; }
-            float ta = (mn[k] - o[k]) / dd[k], tb = (mx[k] - o[k]) / dd[k];
-            if (ta > tb) std::swap(ta, tb);
-            t0 = std::max(t0, ta); t1 = std::min(t1, tb);
-        }
-        if (miss || t1 < t0 || t1 < 0.0f) continue;
-        if (t0 < bn) { bn = t0; bf = t1; best = &a; }
+    const float feet = center.y - half_h, h = VaultPlan::kHalf;
+    constexpr float kReach = 5.0f, kGap = 0.25f;
+    auto counts = [&](const collision::AABB& b) { return b.max.y > feet + 0.45f && b.min.y < feet + 2.0f * half_h; };
+    // the first thing his box meets, no matter how low (a kerb before a wall is walked over)
+    size_t first = boxes.size(); float bn = kReach; int axis = 0;
+    for (size_t i = 0; i < boxes.size(); ++i) {
+        float t0, t1; int ax;
+        if (!counts(boxes[i]) || !slab(boxes[i], center, d, h, t0, t1, ax) || t1 < 0.0f || t0 >= bn) continue;
+        bn = t0; first = i; axis = ax;
     }
-    if (!best) return no("no box");
-    if (best->round) return no("round");
-    // (bn, bf: where the body's FRONT / BACK... in centre terms - widened by h - the faces are bn + h, bf - h)
-    VaultPlan p;
-    p.from = center;
-    p.dir = d;
-    p.near_d = bn + h;
-    p.far_d = bf - h;
-    p.top = best->max.y - feet;
-    if (p.top < r.min_top || p.top > r.max_top) return no("height");
-    if (p.far_d - p.near_d > r.max_depth || p.far_d <= p.near_d) return no("depth");
-    if (p.near_d < r.min_near || p.near_d > r.max_near) return no("distance");
-    if (best->min.y > feet + 0.30f) return no("gap under");                      // (a gap under it: a table, a barrier on legs - not a wall)
-    if (sp < r.min_speed) return no("speed");                                 // (still getting going: looked for again next tick)
-    p.speed = std::min(sp, r.max_speed);
-    if (p.cross_time() < r.min_cross_s) p.speed = 0.5f * (p.near_d + p.far_d) / r.min_cross_s;
-    if (p.speed < r.min_speed) return no("speed");
-    // the way clear: before the box at the body's height (above a step), over it at the lifted body's, beyond it
-    glm::vec3 lo, hi;
-    corridor(center, d, 0.0f, p.near_d - h - 0.02f, feet + 0.46f, feet + 2.0f * half_h, lo, hi);
-    for (const collision::AABB& a : boxes) if (&a != best && overlaps(a, lo, hi)) return no("blocked before");
-    corridor(center, d, p.near_d - VaultPlan::kHalf - p.ramp(), p.far_d + VaultPlan::kHalf + p.ramp(), p.top + feet + VaultPlan::kClear + 0.01f,
-             p.top + feet + VaultPlan::kClear + 2.0f * half_h, lo, hi);
-    for (const collision::AABB& a : boxes) if (&a != best && overlaps(a, lo, hi)) return no("blocked over");
-    corridor(center, d, p.far_d + h + 0.02f, p.far_d + h + p.ramp() + 0.3f + h, feet + 0.46f, feet + 2.0f * half_h, lo, hi);
-    for (const collision::AABB& a : boxes) if (&a != best && overlaps(a, lo, hi)) return no("blocked beyond");
+    if (first == boxes.size()) return false;
+    a = Ahead{};
+    a.speed = sp;
+    a.angle = glm::degrees(std::acos(std::clamp(std::abs(axis == 0 ? d.x : d.y), 0.0f, 1.0f)));
+    a.fixed = first < fixed;
+    a.level = !boxes[first].round && boxes[first].min.y <= feet + 0.30f;
+    // ... and what stands against it: a wall of several boxes, a rim round a planter - one thing
+    float nd = 0.0f, fd = 0.0f, top = boxes[first].max.y, left = 0.0f, right = 0.0f;
+    { int ax; float t0, t1; slab(boxes[first], center, d, h, t0, t1, ax); nd = t0 + h; fd = std::max(t1 - h, nd); }
+    const glm::vec2 r(-d.y, d.x);
+    auto across = [&](const collision::AABB& b) {
+        const glm::vec2 m(0.5f * (b.min.x + b.max.x) - center.x, 0.5f * (b.min.z + b.max.z) - center.z), e(0.5f * (b.max.x - b.min.x), 0.5f * (b.max.z - b.min.z));
+        const float c = glm::dot(m, r), w = std::abs(r.x) * e.x + std::abs(r.y) * e.y;
+        left = std::max(left, w - c); right = std::max(right, w + c);
+    };
+    across(boxes[first]);
+    for (bool grown = true; grown;) {
+        grown = false;
+        for (size_t i = 0; i < boxes.size(); ++i) {
+            float t0, t1; int ax;
+            if (i == first || !counts(boxes[i]) || !slab(boxes[i], center, d, h, t0, t1, ax) || t1 < 0.0f) continue;
+            const float n = t0 + h, f = std::max(t1 - h, n);
+            if (n > fd + kGap || (f <= fd && boxes[i].max.y <= top)) continue;
+            if (i >= fixed) a.fixed = false;
+            if (boxes[i].round) a.level = false;
+            fd = std::max(fd, f); top = std::max(top, boxes[i].max.y);
+            across(boxes[i]);
+            grown = true;
+        }
+    }
+    a.top = top - feet;
+    a.depth = fd - nd;
+    a.side = std::min(left, right);
+    a.cross = 0.5f * (nd + fd) / sp;
+    p = VaultPlan{};
+    p.from = center; p.dir = d; p.near_d = nd; p.far_d = fd; p.top = a.top; p.speed = sp;
+    // the floor beyond: the ground there, or a box's top near it
+    const float land_s = nd + (fd - nd) * 0.5f + sp * vault_rise(a.top) + 0.2f;
+    auto floor_at = [&](float s) {
+        const glm::vec2 at = glm::vec2(center.x, center.z) + d * s;
+        float y = world && world->ground ? world->ground(world->user, at.x, at.y) : -1e9f;
+        for (const collision::AABB& b : boxes)
+            if (at.x > b.min.x && at.x < b.max.x && at.y > b.min.z && at.y < b.max.z && b.max.y <= feet + 0.45f) y = std::max(y, b.max.y);
+        return std::max(y - feet, -100.0f);
+    };
+    const float down = std::max(land_s, fd + h + 0.1f);
+    p.land = a.landing = floor_at(down);
+    a.runout = std::min(floor_at(down + 0.8f), floor_at(down + 1.6f));
+    if (a.top > 0.45f && a.top < 1.5f) {
+        const std::span<const collision::AABB> people = world ? world->people : std::span<const collision::AABB>();
+        const float land_y = feet + std::clamp(a.landing, -0.6f, 0.45f), up = feet + a.top + VaultPlan::kClear, end = std::max(land_s, fd + h) + 0.5f;
+        for (const auto& set : { boxes, people })
+            if (blocked(set, center, d, 0.0f, std::max(nd - h - 0.05f, 0.0f), feet + 0.46f, feet + 2.0f * half_h, -1e9f) ||
+                blocked(set, center, d, std::max(nd - h - 0.4f, 0.0f), fd + h + 0.4f, up, up + 2.0f * half_h, -1e9f) ||
+                blocked(set, center, d, fd + h + 0.05f, end, land_y + 0.46f, land_y + 2.0f * half_h, -1e9f)) a.room = false;
+        if (blocked(people, center, d, 0.0f, end, feet - 0.5f, feet + 2.0f * half_h, -1e9f)) a.room = false;
+    }
+    return true;
+}
+
+// He goes over it now: the plan of the thing ahead, when the rule says so.
+inline bool find_vault(glm::vec3 center, float half_h, glm::vec3 vel, glm::vec2 stick, bool sprint, bool jump, std::span<const collision::AABB> boxes,
+                       size_t fixed, const VaultWorld* world, VaultPlan& out, const char** why = nullptr, const OverRules& r = {}) {
+    Ahead a; VaultPlan p;
+    if (!look_ahead(center, half_h, vel, boxes, fixed, world, a, p)) { if (why) *why = "nothing"; return false; }
+    a.sprint = sprint; a.jump = jump;
+    a.stick = glm::dot(stick, p.dir);
+    if (over_choice(a, r, why) != Over::Vault) return false;
+    if (world && world->roofed && world->roofed(world->user)) { a.roofed = true; over_choice(a, r, why); return false; }      // (asked last: it may cost a ray)
+    p.rise = std::max(vault_rise(p.top), p.over_time() + 0.16f);
+    if (jump) p.rise = std::max(p.rise, std::min(p.cross_time() - 0.08f, 0.55f));      // (the key pressed a little early: he leaves the ground now, in a longer leap)
+    p.rise = std::min(p.rise, p.cross_time());
     p.active = true;
-    p.t = 0.0f;
     out = p;
-    if (why) *why = "ok";
     return true;
 }
 

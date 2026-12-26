@@ -1548,7 +1548,7 @@ private:
     void destroy_limb_guard();
     void limb_guard_apply(std::vector<glm::vec3>& joints, int build, const anim::limb::World* world);
     float limb_guard_weight(glm::vec3 centre) const;      // somebody whose middle is there: near and seen 1, fading out from 25 to 30 m, else 0
-    float anim_ground_height(float x, float z, float feet_y) const;   // what a foot at (x, z) stands on
+    float anim_ground_height(float x, float z, float feet_y, float box_top = 1e30f) const;   // what a foot at (x, z) stands on (box_top: a box higher than that is nothing to stand on - a seat, a table)
     void apply_anim_tuning(anim::AnimTuning& t) const; // VIBE_ANIM_TUNE
     void anim_debug_overlay();                         // VIBE_ANIM_DEBUG=1 / the menu: chosen clip, costs, contacts, IK targets
     // The animation lab (--animlab / VIBE_ANIMLAB; player/animlab.cpp, docs/animation/animlab.md): its floor, the script's
