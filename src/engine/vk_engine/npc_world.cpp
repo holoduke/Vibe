@@ -1511,6 +1511,7 @@ void VulkanEngine::npc_tick(float dt) {
     }
     solstice::room.cast.update(npc_views_,dt,hotelVisible);
     party_people_views(npc_views_, dt);      // (the party centre's guests and staff: after the hotel's, whose numbers they never move)
+    outdoor_people(npc_views_);              // (who is aboard and about: places/outdoor.cpp)
     quarry_place_loads();
     works_place();
     road_fit_log(npc_views_);      // (VIBE_LOG_ROADFIT: medic_world.cpp)
@@ -3829,6 +3830,12 @@ void VulkanEngine::npc_pose(float dt) {
                 in.look_weight = playing ? 8.0f : 3.5f; in.look_id = playing ? 40000u : 40001u + uint32_t(life_now / 5.5) % 512u;
             }
             in.fidgets = 0.0f; in.gesture = anim::Gesture::None;
+        }
+        if (glm::vec3 og[2], of[2], op[2], ol; int(v.id) >= hotel_cast::limit) {      // (places/outdoor.cpp: hands on a wheel, a reel, a rim)
+            const int hands = outdoor_hands(v, og, of, op, ol); const glm::mat4 inv = glm::inverse(rf.model);
+            in.has_look_at = true; in.look_at = glm::vec3(inv * glm::vec4(ol, 1.0f)); in.look_weight = 2.4f; in.look_id = 44000u + v.id % 512u; in.gesture = anim::Gesture::None;
+            in.hold_hands = uint8_t(hands); if (hands) { in.hold_halflife = 0.06f; in.fidgets = 0.0f; }
+            for (int h = 0; h < 2; ++h) if (hands & (1 << h)) { in.hold_grip[h] = glm::vec3(inv * glm::vec4(og[h], 1.0f)); in.hold_fingers[h] = glm::normalize(glm::mat3(inv) * of[h]); in.hold_palm[h] = glm::normalize(glm::mat3(inv) * op[h]); in.hold_curl[h] = 0.85f; }
         }
         if (party_at) { vibe::fn_part([&] {
             if (v.style == partyplay::kDj) rf.model[3] = glm::vec4(v.pos + party::dj::kCloser * glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)), 1.0f);      // (a body is drawn 11 cm behind its place, as a player's is behind his eyes: at the desk that was what his arms came short)

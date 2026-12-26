@@ -1106,6 +1106,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });
     party_centre_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
                     [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });      // (the party centre: places/party_centre.cpp)
+    outdoor_glows(eye, env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, rt_.sun_pitch_deg),
+                  [&](glm::vec3 p, float rw, float px, float far_m, glm::vec3 tint) { point_glow(p, rw, px, far_m, tint); });      // (the yachts' lights: places/outdoor.cpp)
     // The power station's steam and aviation lights, the power lines' wires (places/power_station.cpp power_fx,
     // power_lines.cpp). The conductors use display pixels, including during zoom.
     const float wire_angle = 1.f / power::wire::focal_pixels(fv.proj[1][1], float(swapchain_extent_.height));

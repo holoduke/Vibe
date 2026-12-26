@@ -1,0 +1,24 @@
+# The open air's own life (2026-12-25)
+
+The owner: "add much more stuff everywhere to make world alive. think of realistic stuff". Everything here moves by a closed form of the
+session's clock (`anim_time_`), so every machine in a session has it in the same place and nothing is sent. Shared engine side:
+`vk_engine/state/outdoor.h`, `vk_engine/places/outdoor.cpp` (models that are read near and given back far, copies that move, coming and going only while
+nobody looks). `VIBE_LOG_OUTDOOR=1` logs what is read, what is drawn and what it costs the CPU.
+
+## The yachts
+
+Five sail slow rounds off the coast, two lie at anchor (before the beach, off the launch site's shore). Rules `engine/sailing.h`, drawing
+`places/yachts.cpp`, model `make_yacht.py` -> `assets/outdoor/yacht.mesh`, tests `[sailing]`.
+
+- A round is a ring of marks whose legs keep off the wind (it blows offshore, east-south-east, and veers by 25 degrees): to get back up it she tacks.
+  Speed by the course to the wind (1.5 to 3.4 m/s); the round fits a whole number of times in the clock's hour.
+- Boom, jib, belly and heel follow the apparent wind of the weather now. She lifts on the game's own water (four samples near, one far).
+- Night: two of the five stay out with red, green and white lights, each seen from its own side only; the anchored ones show one white light.
+  In a storm nobody is out.
+- Two people aboard: real ones within 70 m (hands on the wheel), modelled stand-ins from there on. Speedboats bump off the hulls.
+- `VIBE_NO_YACHTS=1`; `VIBE_TEST_YACHT=<i>[,m[,deg]]` puts the player m metres from yacht i, deg round from her bow, looking at her.
+
+## Making the models
+
+`blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_<yacht|balloon|wing|kites|insects>.py`. `outdoor_kit.py`: smooth surfaces, stand-in people, the writer. A group is
+`<set>.<material>`; `d<metres>_` before a set: drawn within that only, `f<metres>_`: beyond it only.

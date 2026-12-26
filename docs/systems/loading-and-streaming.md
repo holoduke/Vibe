@@ -1063,3 +1063,5 @@ it. A thing that moves by itself has its own loader, and that loader must also G
   are done. Her textures go through the texture streaming, the jetty is part of the `harbor` package.
 - **The speedboats** (`speedboat.cpp boat_load`, `boat_unload`): read near a boat as before, now given back past 1.5 x that distance.
 - Log: `[ship] ... given back`, `[boat] the model given back`. Tests: `[cargo_ship]`.
+- **The open air's own life** (`places/outdoor.cpp outdoor_model`, 2026-12-25; [what it is](../../tools/outdoor/README.md)): one loader for all of it, read on a worker, 2 ms a frame
+  flowers are near and 20 s after. Copies share the model's geometry. Log: `[outdoor] ... given back`.

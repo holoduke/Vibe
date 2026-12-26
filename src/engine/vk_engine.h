@@ -3074,6 +3074,29 @@ private:
     void      cargo_ship_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      cargo_ship_lamps(glm::vec3 eye, float night) const;
     glm::vec4 cargo_ship_at() const;                // xyz amidships at the waterline, w m/s to the east
+    // THE OPEN AIR'S OWN LIFE (places/outdoor.cpp, state/outdoor.h): the sailing yachts (places/yachts.cpp).
+    struct OutdoorState;
+    OutdoorState* outdoor_ = nullptr;
+    void      outdoor_cloth(void* part, glm::vec3 cloth, float share) const;
+    void      outdoor_tick(float dt);
+    void      outdoor_parts(std::vector<const CastleMeshGpu*>& out) const;
+    void      outdoor_lamps(glm::vec3 eye, float night) const;
+    void      outdoor_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
+    void      outdoor_people(std::vector<npc::View>& views) const;
+    int       outdoor_hands(const npc::View& v, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
+    void      outdoor_destroy();
+    void      outdoor_model(void* model, float away);      // (OutdoorState::Model: read, made, given back by the eye's distance)
+    void      outdoor_model_free(void* model);
+    float     outdoor_night() const;
+    bool      outdoor_seen(glm::vec3 at, float radius) const;
+    bool      outdoor_out(bool& on, bool& set, bool want, glm::vec3 at, float radius, float speck) const;
+    void      yachts_tick(float dt);
+    void      yachts_keep_out(const std::function<void(glm::vec3 mid, glm::vec2 half, glm::vec2 speed)>& out) const;
+    void      yachts_lamps(glm::vec3 eye, float night) const;
+    void      yachts_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
+    void      yachts_people(npc::View* v) const;
+    int       yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
+    void      yachts_destroy();
     // THE HARBOUR'S OWN LIFE (places/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
     void      harbor_life_tick(float dt);
     void      harbor_people_views(std::vector<npc::View>& views) const;      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's

@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1420 hooks.
+1423 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -355,6 +355,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_NPC_TURN` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_NPC_TURN=1: what the NPC bodies' way ahead costs, and a walker's whole animation update (every 600 frames) | Turning corners: a walker's way as a curve, and WalkAhead (2026-12-11, agent "turns") |
 | `VIBE_LOG_OBJECTS` | `engine/vk_engine/places/objects.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_OFF_CPU` | `engine/thread_prio.cpp` | VIBE_LOG_OFF_CPU=<ms>: a watched stretch (tlas, +physics, the frame) that took that long logs how much of it its thread was running - the rest it waited or w... | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
+| `VIBE_LOG_OUTDOOR` | `engine/vk_engine/places/outdoor.cpp` | VIBE_LOG_OUTDOOR=1: every 300 frames the CPU time and the parts drawn |  |
 | `VIBE_LOG_OVERLAP` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/people/vehicle_space_world.cpp` |  | Tow trucks that ghost (item 26) |
 | `VIBE_LOG_OVERLAP_DRAWN` | `engine/vk_engine/people/vehicle_space_world.cpp` | VIBE_LOG_OVERLAP_DRAWN=1: vehicles whose DRAWN outlines overlap (the views, not the space) - every pair as it begins, and a census | Tow trucks that ghost (item 26) |
 | `VIBE_LOG_OWN_ENGINE` | `engine/vk_engine/jeep.cpp` | VIBE_LOG_OWN_ENGINE=1: the driven car's engine rules ten times a second (phase, gear, rpm, spark, limiter, pops, boost, cabin) with the recording's sample | The driven car's voice: cabin, shifts, limiter, pops, start and stop, the road, the echo (2026-12-12, agent "carsnd") |
@@ -827,6 +828,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_WORKS_DEPOT` | `engine/highway.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/works_world.cpp` +1 | The road works depot's people (tools/works/make_depot.py writes its nav; "dress worker"). VIBE_NO_WORKS_DEPOT=1: none. | The road works: the depot, the repair teams (2026-12-04) |
 | `VIBE_NO_WORLD_VEG` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_WORN_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  |  |
+| `VIBE_NO_YACHTS` | `engine/vk_engine/places/yachts.cpp` | VIBE_NO_YACHTS=1: none |  |
 | `VIBE_NPC_ACT` | `engine/vk_engine/npc_world.cpp` |  |  |
 | `VIBE_NPC_BRAIN` | `engine/vk_engine/npc_world.cpp` |  | The brain: one scheduler for every NPC agent's level of simulation (2026-12-04) |
 | `VIBE_NPC_CAM` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player_body.cpp` |  | Gestures around town |
@@ -1372,6 +1374,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_WIND_MS` | `engine/smoke_volume.h` | VIBE_TEST_WIND_MS=<m/s>: the wind the SMOKE takes held at that speed, its own direction (0.3: all but still air) | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_WX` | `engine/vk_engine/net/multiplayer.cpp` | VIBE_TEST_WX=<seconds>:<type>: pick that weather type after that many seconds (sync tests). |  |
 | `VIBE_TEST_WX_DAY` | `engine/vk_engine/render/environment.cpp` |  | Weather that changes by itself (2026-12-25) |
+| `VIBE_TEST_YACHT` | `engine/vk_engine/places/yachts.cpp` | VIBE_TEST_YACHT=<i>[,m[,deg]]: the player m metres from yacht i, deg round from her bow, looking at her |  |
 | `VIBE_TEST_YIELD` | `engine/vk_engine/people/vehicle_space_world.cpp` |  | One space for every vehicle: no vehicle passes through another (2026-12-01) |
 | `VIBE_TEST_ZONE` | `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/core/settings.cpp` |  | Working on it |
 | `VIBE_TEX_BUDGET_TEST` | `engine/texture.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |

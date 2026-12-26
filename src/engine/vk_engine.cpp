@@ -992,6 +992,7 @@ void VulkanEngine::run() {
         { CPU_SCOPE("up-simulate"); loop_simulate(in, frame_dt); }
         { CPU_SCOPE("up-jeep-after"); jeep_after_sim(frame_dt); }
         { CPU_SCOPE("up-boat-after"); boat_after(frame_dt); cargo_ship_after(frame_dt); boat_net_send(frame_dt); harbor_life_tick(frame_dt); }
+        { CPU_SCOPE("up-outdoor"); outdoor_tick(frame_dt); }          // (the yachts and all that flies: places/outdoor.cpp)
         { CPU_SCOPE("up-minigame"); minigame_tick(frame_dt); }      // (the mini games: the race at the dirt track - places/race_game.cpp)
         car_replay_record(frame_dt);
         { CPU_SCOPE("up-net"); jeep_net_send(frame_dt); }           // (multiplayer: the cars simulated here, as they are now)

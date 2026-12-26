@@ -433,6 +433,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     pilot_parts(mesh_parts_now_);
     boat_parts(mesh_parts_now_);                                                                             // (the speedboats: speedboat.cpp)
     cargo_ship_parts(mesh_parts_now_);                                                                       // (the cargo ship: cargo_ship.cpp)
+    outdoor_parts(mesh_parts_now_);                                                                          // (the yachts and all that flies: places/outdoor.cpp)
     src("cars and cockpit");
     const size_t n_after_cars = mesh_parts_now_.size();
     landmark_parts(mesh_parts_now_);                                                               // (far landmarks: landmarks.cpp)

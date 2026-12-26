@@ -323,6 +323,7 @@ void VulkanEngine::boat_physics(float dt) {
         // the cargo ship under way: she gives way to nobody
         const glm::vec4 ship = cargo_ship_at();
         o.b.keep_out(*physics_, dt, glm::vec3(ship), { cargo_ship::kHalfLength + 0.8f, cargo_ship::kHalfBeam + 0.4f }, { ship.w, 0.0f });
+        yachts_keep_out([&](glm::vec3 mid, glm::vec2 half, glm::vec2 v) { o.b.keep_out(*physics_, dt, mid, half, v); });
     }
 }
 
