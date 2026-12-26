@@ -31,10 +31,10 @@ void World::Impl::plan_stay(Agent& a, std::vector<Task>& plan, bool is_seat, int
 glm::vec3 World::Impl::seat_stand_point(int idx) const {
     const Place& pl = seats[size_t(idx)];
     const glm::vec3 np = nodes[size_t(std::max(pl.node, 0))].p;
-    if (pl.kind != "desk" && pl.kind != "meet") return glm::mix(np, pl.p, 0.55f);
+    if (pl.kind != "desk" && pl.kind != "meet" && pl.kind != "bistro") return glm::mix(np, pl.p, 0.55f);      // (a bistro chair, at its table: from the side too)
     const glm::vec3 right(std::cos(pl.yaw), 0.0f, std::sin(pl.yaw)), fwd(std::sin(pl.yaw), 0.0f, -std::cos(pl.yaw));
     const float side = glm::dot(np - pl.p, right) < 0.0f ? -1.0f : 1.0f;
-    glm::vec3 p = pl.p + right * (side * 0.56f) - fwd * 0.12f;
+    glm::vec3 p = pl.p + right * (side * (pl.kind == "bistro" ? 0.62f : 0.56f)) - fwd * 0.12f;
     p.y = np.y;
     return p;
 }
@@ -800,7 +800,7 @@ glm::vec3 World::Impl::seat_place(int idx, glm::vec3 p, float yaw) const {
     if (idx < 0) return item_place(p, yaw, 3);
     const std::string& k = seats[size_t(idx)].kind;
     if (k == "desk") return item_place(p, yaw, 2, seats[size_t(idx)].aim);
-    if (k == "booth" || k == "chair" || k == "picnic" || k == "stool" || k == "meet") return item_place(p, yaw, 1);
+    if (k == "booth" || k == "chair" || k == "picnic" || k == "stool" || k == "cafe" || k == "bistro" || k == "meet") return item_place(p, yaw, 1);
     return item_place(p, yaw, 3);
 }
 
@@ -849,6 +849,10 @@ void World::Impl::think(Agent& a) {
 
 void World::Impl::think_plan(Agent& a) {
     std::vector<Task> plan;
+    // (THE SHOP, npc_shop.cpp: whoever is on a visit goes on with it, whoever works at its coffee counter works)
+    if (!a.zone && a.shop_at && plan_visit(a, plan)) { set_plan(a, plan); return; }
+    if (!a.zone && a.barista) plan_barista(a, plan); else if (!a.zone && a.patron) plan_patron(a, plan);
+    if (!plan.empty()) { set_plan(a, plan); return; }
     if (a.zone) { think_zone(a, plan); set_plan(a, plan); return; }      // (the pavilion's and the pad's people: THE ADDED SITES)
     switch (a.role) {
     default: break;
@@ -874,6 +878,9 @@ void World::Impl::think_plan(Agent& a) {
         if (r < 0.45f && a.home_seat >= 0 && seats[size_t(a.home_seat)].user < 0) {
             seats[size_t(a.home_seat)].user = int(&a - agents.data()); a.seat = a.home_seat;
             plan_stay(a, plan, true, a.seat, rng.range(60.0f, 240.0f), Pose::Sit);
+        } else if (r < 0.70f && shop_open()) {
+            shop_visit(a, 1 + srng.pick(2));
+            if (plan_visit(a, plan)) { set_plan(a, plan); return; }
         } else if (r < 0.70f && hold_spot(a, "browse")) {
             plan_stay(a, plan, false, a.spot, rng.range(10.0f, 28.0f), Pose::Stand);
         } else if (r < 0.85f && hold_seat(a, rng.chance(0.5f) ? "booth" : "stool")) {
@@ -921,7 +928,8 @@ void World::Impl::errand(Agent& a, bool at_pump, bool driver, int group_seat_kin
         const Place& stp = stops[size_t(c.stop)];
         Task ap; ap.type = GoPoint; ap.p = nodes[size_t(stp.node)].p; plan.push_back(ap);
         Task st; st.type = Stand; st.p = ap.p; st.yaw = wrap_pi(c.yaw + kPi * 0.5f); st.time = rng.range(14.0f, 26.0f); st.pose = Pose::Work; st.style = 2; plan.push_back(st);
-        if (rng.chance(0.75f)) {
+        if (rng.chance(0.75f) && shop_open()) shop_visit(a, srng.pick(3));      // (in to pay, by way of a shelf or two: think() goes on with it)
+        else if (!shop_open()) {
             if (rng.chance(0.45f) && hold_spot(a, "browse")) { plan_stay(a, plan, false, a.spot, rng.range(8.0f, 20.0f), Pose::Stand); }
             const int pay = free_place(spots, "pay", false);
             if (pay >= 0) plan_stay(a, plan, false, pay, rng.range(5.0f, 10.0f), Pose::Stand);     // (not held: people queue on one spot)
@@ -929,6 +937,7 @@ void World::Impl::errand(Agent& a, bool at_pump, bool driver, int group_seat_kin
     } else {
         const char* kind = group_seat_kind == 0 ? "booth" : group_seat_kind == 1 ? "stool" : "picnic";
         if (rng.chance(0.85f) && hold_seat(a, kind)) plan_stay(a, plan, true, a.seat, rng.range(80.0f, 220.0f), Pose::Sit);
+        else if (shop_open()) shop_visit(a, 1 + srng.pick(3));
         else if (hold_spot(a, "browse")) plan_stay(a, plan, false, a.spot, rng.range(12.0f, 30.0f), Pose::Stand);
     }
     // (then think() sends it back to the car)
@@ -1002,7 +1011,7 @@ void World::Impl::keep_apart(Agent& a) {
                 // The detailed solver plans around full body radii. Keep
                 // them even on slow ticks where the turn finishes late.
                 const float standing = 2.f*kBody - (a.crowd ? 0.f : near_player ? .06f : .14f);
-                const float R = o.pose == Pose::Sit ? (near_player ? .43f : .36f) : standing;
+                const float R = o.pose == Pose::Sit ? (near_player ? .43f : .36f) : apart(a, o, standing);
                 if (dist >= R) continue;
                 const glm::vec2 n = dist > 1e-3f ? d / dist : glm::vec2(std::cos(float(me)), std::sin(float(me)));
                 p += n * (R - dist);                               // (whoever moves steps back out, the whole way)
@@ -1014,6 +1023,9 @@ void World::Impl::keep_apart(Agent& a) {
                 if (gap >= kBody) continue;
                 p += n * (kBody - gap);
             }
+            // (never out of the way of one body and into a counter: by a wall or a shelf he stands his ground, the other goes round;
+            //  2026-12-26 - the station's shop, people pushed into the furniture)
+            if (nav && a.crowd && !nav->raycast_walkable(a.pos, { p.x, a.pos.y, p.y })) continue;
             moved=true;
             a.pos.x = p.x; a.pos.z = p.y;
         }
@@ -1129,6 +1141,15 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     if ((a.crowd || run>0.f) && dt>1e-4f) {
         const float progress=glm::dot(glm::vec2(a.pos.x,a.pos.z)-before,dir);
         a.walk_v=std::min(a.walk_v,std::max(0.f,progress/dt));
+        // A TIGHT PLACE. Between shelves there is no room to go round somebody: the solver above finds neither side open and says
+        // wait - to both of them. Each stood until the other went: from the moment a player came near (only then people walk by the
+        // solver) the station's shop filled up with people standing still for ever. So nobody waits longer than a second or two (each
+        // his own patience): then he goes past close by, as people do.
+        if (a.crowd && run<=0.f) {
+            a.tight = a.walk_v < .08f && dist > .3f ? a.tight + dt : std::max(0.f, a.tight - 1.5f*dt);
+            a.squeeze = std::max(0.f, a.squeeze - dt);
+            if (a.tight > 1.1f + .35f*float((a.look*7u) % 5u)) a.squeeze = 1.8f;
+        }
     }
     a.speed = a.walk_v;
     // Hysteresis keeps a short yield from alternating stand/walk each tick.
@@ -1185,7 +1206,11 @@ void World::Impl::respawn(Agent& a) {
     const bool speeder = k == Kind::Car && a.cls == Speeder;    // (... and its one who is far too fast)
     const bool was_bus = k == Kind::Car && a.bus;             // (a bus taken by a player: a new bus - bus_taken)
     const int officer = police ? a.officer : -1;              // (... and its officer: made once, in populate)
+    // (the station's staff and the shop's customers keep their part: a cashier who was shot left the till empty for good)
+    const bool staff = k == Kind::Person && !a.zone && (a.role == Cashier || a.role == Cook || a.role == Server), patron = a.patron, barista = a.barista;
+    const Role was = a.role;
     a = Agent();
+    a.patron = patron; a.barista = barista;
     if (officer >= 0 && size_t(officer) < agents.size()) {
         // (THE POLICE ON A CALL: the new car has the same officer - in it. It was lost here: a police car taken, towed or
         //  jammed came back without one, drove off from its next scene and left him walking after it. 2026-12-05 review)
@@ -1196,9 +1221,9 @@ void World::Impl::respawn(Agent& a) {
         o.gone = 0.0f; o.cm_state = 0; o.hidden = true; o.car = -1; o.act = 0; o.act_t = 0.0f; o.fight = o.fight_back = false;
     }
     a.kind = k; a.look = look;
-    if (k == Kind::Person) a.look = dressed(look, Local);
+    if (k == Kind::Person) a.look = dressed(look, staff ? was : barista ? Clerk : Local);
     if (k == Kind::Person) {
-        a.role = Local;
+        a.role = staff ? was : Local;
         if (home_nodes > 0) { const int nd = rng.pick(home_nodes); a.pos = nodes[size_t(nd)].p; a.at_node = nd; }
     } else {
         a.cs = Cruise; a.pose = Pose::Drive; a.dir = rng.chance(0.5f) ? 1 : -1;
@@ -2049,6 +2074,13 @@ void World::Impl::step_person(Agent& a, float dt) {
         }
         break; }
     case GoPoint: {
+        // (THE STATION, 2026-12-26: straight to a point only where one can walk straight; somebody held up on the way and sent on "as near
+        //  as it gets" cut through the end of a shelf. Once a task: round by the mesh.)
+        if (nav && !a.zone && !a.wp_on && t.step == 0) {
+            t.step = 1;
+            const int n = glm::distance(a.pos, t.p) > 0.9f && !nav->raycast_walkable(a.pos, t.p) ? nearest_node(t.p, 0) : -1;
+            if (n >= 0) { Task go; go.type = GoNode; go.a = n; a.route.clear(); a.tasks.push_back(go); break; }
+        }
         if (!a.wp_on) plan_walk(a, {}, 0);
         if (!follow_plan(a, dt)) {      // (no curve to be made of it: straight at it, as before)
             bool arrived = false;
@@ -2083,7 +2115,7 @@ void World::Impl::step_person(Agent& a, float dt) {
         // (how it sits: at the bar on a stool; at a table eating or talking; plain on a bench)
         if (a.pose == Pose::Sit && t.a >= 0) {
             const std::string& k = seats[size_t(t.a)].kind;
-            a.style = k == "sunbed" ? 5 : k == "towel" ? 6 : k == "stool" ? 1 :(k == "booth" || k == "chair" || k == "picnic") ? uint8_t(2 + ((a.look >> 3) & 1)) : k == "desk" ? 4 : k == "meet" ? 3 : 0;
+            a.style = k == "sunbed" ? 5 : k == "towel" ? 6 : (k == "stool" || k == "cafe") ? 1 :(k == "booth" || k == "lounge" || k == "bistro" || k == "chair" || k == "picnic") ? uint8_t(2 + ((a.look >> 3) & 1)) : k == "desk" ? 4 : k == "meet" ? 3 : 0;
             if (a.civic.dining && (k=="chair" || k=="booth" || k=="picnic")) a.style=2;
             // (at a desk: where its keyboard is - the renderer puts the hands there)
             if (a.act == 0 && seats[size_t(t.a)].has_aim) a.aim = seats[size_t(t.a)].aim;
@@ -2196,6 +2228,7 @@ void World::Impl::step_person(Agent& a, float dt) {
         if (a.service==-2) t.time=std::min(t.time,1.3f);
         if (reaction==town::Reaction::Queue && a.queue_rank>0 && clock-a.queue_since<45.f) break;
         t.time -= dt;
+        if (a.shop_at && queue_moves(a)) t.time = 0.0f;           // (THE SHOP's queue: one place on)
         if (t.time <= 0.0f) {
             if (a.placed && t.pose == Pose::Work) { a.act = uint8_t(Act::PickUp); a.act_t = 0.0f; a.aim = item_place(a.pos, t.yaw, 0); a.pose = Pose::Stand; break; }
             if (a.porch>=0 && a.spot>=0 && glm::distance(a.pos,spots[a.spot].p)<1.1f) {
@@ -2232,6 +2265,18 @@ namespace vibe::npc {
 // the stand point of the GoPoint that follows the GoNode (a seat's, a spot's) - or the node itself. t.step: 0 to ask,
 // 1 waiting for the answer (standing), 2 walking its corners, 9 the graph's way (no answer within a second, or none).
 // True: this step is done here; false: the graph's way from now on (t.step 9).
+// (No answer: the graph's way - from the nearest node he can walk straight to, not from the one he last stood on nor from one
+//  behind a shelf; the station only, 2026-12-26.)
+void World::Impl::graph_from_here(Agent& a) {
+    if (a.zone) return;
+    a.at_node = -1;
+    float best = 1e9f;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const float d = glm::distance(nodes[i].p, a.pos);
+        if (d < best && d < 12.0f && nav->raycast_walkable(a.pos, nodes[i].p)) { best = d; a.at_node = int(i); }
+    }
+}
+
 bool World::Impl::nav_walk(Agent& a, Task& t, float dt) {
     if (t.a < 0 || size_t(t.a) >= nodes.size()) return false;
     if (t.step == 0) {
@@ -2257,15 +2302,19 @@ bool World::Impl::nav_walk(Agent& a, Task& t, float dt) {
         if (!nav->path_ready(a.nav_req, pts)) {
             a.nav_wait += std::min(dt, 0.2f);                                   // (a far walker steps seldom: at least five looks)
             if (a.nav_wait < 1.0f) return true;
-            ++nav_n.late; t.step = 9; a.nav_req = 0; return false;          // (no answer: the graph's way)
+            ++nav_n.late; t.step = 9; a.nav_req = 0; graph_from_here(a); return false;          // (no answer: the graph's way)
         }
         a.nav_req = 0;
-        if (pts.size() < 2) { ++nav_n.no_way; t.step = 9; return false; }
+        if (pts.size() < 2) { ++nav_n.no_way; t.step = 9; graph_from_here(a); return false; }
         ++nav_n.paths;
         // (a path that ends short of the place - the sea for a swimmer, a seat inside a booth: the last steps straight, as the graph went)
         glm::vec3 to = nodes[size_t(t.a)].p;
         if (a.tasks.size() >= 2 && a.tasks[a.tasks.size() - 2].type == GoPoint) to = a.tasks[a.tasks.size() - 2].p;
-        a.nav_tail = glm::length(glm::vec2(pts.back().x - to.x, pts.back().z - to.z)) > 0.6f;
+        const float tail = glm::length(glm::vec2(pts.back().x - to.x, pts.back().z - to.z));
+        a.nav_tail = tail > 0.6f;
+        // (THE STATION, 2026-12-26: a path that ends far off - he stands in a pocket between a bench and its table, cut off from the
+        //  rest of the mesh - is no path: "the last steps straight" led clean through the shelves and the counter. By the site's nodes then.)
+        if (!a.zone && tail > 3.0f && !nav->raycast_walkable(pts.back(), to)) { ++nav_n.no_way; t.step = 9; graph_from_here(a); return false; }
         if (a.nav_tail) pts.push_back(to);
         a.nav_pts = std::move(pts); a.nav_i = 1; a.nav_stuck = 0.0f; a.nav_best = 1e9f;
         t.step = 2;
@@ -2484,7 +2533,7 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
     for (int id : nearby(a.pos)) {
         const Agent& o=agents[id];
         if (&o == &a || o.kind != Kind::Person || o.hidden || o.gone > 0.0f) continue;
-        near_people.add(a.pos,o.pos,{},o.pose==Pose::Sit ? .30f : kBody,id);
+        near_people.add(a.pos,o.pos,{},o.pose==Pose::Sit ? .30f : apart(a, o, 2.f*kBody) - kBody,id);
     }
     for (size_t i=0;i<walkers.size();++i)
         near_people.player(a.pos,walkers[i],walker_motion[i].velocity,walker_motion[i].id);
@@ -2498,7 +2547,7 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
             nb[i].v=glm::vec2(std::sin(o.yaw),-std::cos(o.yaw))*o.speed;
     }
     const glm::vec2 v_cur = glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * a.walk_v;
-    const bool casual=a.mood==Mood::Calm && !a.taken && a.act==0 && (v_max<2.6f || jogs(a));      // (faster is fear or a hurry - but a jogger runs at ease)
+    const bool casual=a.squeeze<=0.f && a.mood==Mood::Calm && !a.taken && a.act==0 && (v_max<2.6f || jogs(a));      // (faster is fear or a hurry - but a jogger runs at ease)
     if (casual) {
         const auto style=social::traits(uint32_t(a.resident>=0?a.resident:int(&a-agents.data())),a.look);
         float pace=social::decide(a.mind,style,clock,p,v_des,nb,n);
@@ -2547,7 +2596,8 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
             AvoidParams retry;
             retry.blocked_side=glm::dot(v,glm::vec2(-v_des.y,v_des.x))>0.f ? 1 : -1;
             v=avoid_velocity(p,v_cur,v_des,kBody,v_max,nb,n,retry);
-            if (!open(v)) v=glm::vec2(0.f);
+            // (a squeeze: straight on, slowly, a shoulder turned - or two in an aisle wait for each other for ever)
+            if (!open(v)) v = a.squeeze>0.f && (a.tight>4.f || open(v_des)) ? v_des*.45f : glm::vec2(0.f);
         }
     }
     if (casual) {

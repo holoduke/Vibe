@@ -341,6 +341,7 @@ void World::populate(uint32_t seed, int traffic) {
         Agent a; a.kind = Kind::Person; a.role = role; a.look = dressed(uint8_t(w.rng.pick(256)), role);
         w.agents.push_back(a); return &w.agents.back();
     };
+    w.srng.s = (seed ? seed : 1u) * 1664525u + 1013904223u; if (!w.srng.s) w.srng.s = 1u;
     if (w.site) {
         // ---- the staff, at their places from the start
         for (Role r : { Cashier, Cook, Cook, Server }) {
@@ -353,6 +354,15 @@ void World::populate(uint32_t seed, int traffic) {
         for (int i = 0; i < 14; ++i) {
             Agent* a = person(Local); if (!a) break;
             const int me = int(a - w.agents.data());
+            // (THE SHOP, npc_shop.cpp: one of them works at its coffee counter, eight are its customers, each beginning
+            //  somewhere else in a visit - so the shop is under way from the first moment)
+            if (w.shop_open() && i % 5 != 0 && i <= 11) {
+                a->barista = i == 1; a->patron = !a->barista; a->visit_out = a->patron;
+                const int at = w.shop_pick(w.spots, { a->barista ? "barista" : i % 4 == 3 ? "queue" : "browse" }, glm::vec3(0.0f));
+                if (at >= 0) { a->pos = w.spots[size_t(at)].p; a->yaw = w.spots[size_t(at)].yaw; a->at_node = w.spots[size_t(at)].node; }
+                if (a->barista) a->look = dressed(a->look, Clerk);
+                continue;
+            }
             a->home_seat = w.free_place(w.seats, i % 2 ? "picnic" : "bench");
             const char* kinds[4] = { "booth", "stool", "picnic", "chair" };
             const int s = w.free_place(w.seats, kinds[i % 4]);
@@ -802,7 +812,7 @@ void World::populate(uint32_t seed, int traffic) {
         case Cashier: case Cook: case Server: case Desk: case Crew: case Guard:
         case Pilot: case Officer: case Vendor: case Clerk: case Copper:
             pop.staff[i]=true; break;
-        case Local: pop.staff[i]=a.porch>=0 && a.home_spot>=0; break;
+        case Local: pop.staff[i]=a.barista || (a.porch>=0 && a.home_spot>=0); break;
         default: break;
         }
     }

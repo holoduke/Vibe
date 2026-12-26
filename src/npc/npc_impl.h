@@ -114,7 +114,7 @@ inline uint8_t dressed(uint8_t look, Role role) {
     case Bather: d = Dress::Beach; break;
     case Copper: d = Dress::Garrison; break;       // (the police uniform: both police bits, below)
     case Inmate: d = Dress::Technician; break;     // (work clothes: there is no prison uniform)
-    case Clerk: d = Dress::Office; break;          // (the shops' staff: Dress::Office with both staff bits - npc.h is_shop_staff, below)
+    case Clerk: case Cashier: d = Dress::Office; break;          // (the shops' staff: Dress::Office with both staff bits - npc.h is_shop_staff, below)
     // (2026-12-08: the service station's guests are mostly the garrison off duty - four locals in five, a traveller in three;
     //  one in five of both before. Drawn as the soldiers' own faces out of uniform when those are there: people_look.)
     case Local: d = h < 205 ? Dress::Garrison : Dress::Civilian; break;
@@ -129,7 +129,7 @@ inline uint8_t dressed(uint8_t look, Role role) {
     if (role == Copper) out = uint8_t(out | kLookPolice);      // (npc.h is_police: the police cars' officers and the station's)
     if (role == Hiker) out = uint8_t(out | kLookPolice);       // (npc.h is_hiker)
     else if (d == Dress::Civilian && (out & kLookPolice) == kLookPolice) out = uint8_t(out & ~0x80u);
-    if (role == Clerk) out = uint8_t(out | kLookPolice);
+    if (role == Clerk || role == Cashier) out = uint8_t(out | kLookPolice);
     else if (d == Dress::Office) out = uint8_t(out & ~0x80u);      // (neither the shops' staff nor a night place's: is_house_staff)
     return out;
 }
@@ -158,6 +158,9 @@ struct Agent {
     int seat = -1, spot = -1;            // what it holds
     int home_seat = -1;
     int home_spot = -1;                  // somebody of an added site: the spot it begins on (or home_seat)
+    // THE SHOP (npc_shop.cpp): where in a visit he is, the shelves still to see, his place in the queue; a local whose day is the shop
+    enum Visit : uint8_t { NoVisit, Browse, Queue, After, Leave };
+    uint8_t shop_at = NoVisit, visit_left = 0; int8_t visit_slot = -1; bool visit_goods = false, visit_out = false, patron = false, barista = false;
     int tennis_partner = -1;
     uint8_t zone = 0;                    // ... and which site that is (0: the first site, the road)
     bool asleep = false;                 // ... nobody is near that site: it is not there
@@ -301,6 +304,9 @@ struct Agent {
     social::Conversation conversation;
     float social_until=0, social_start=0, social_cool=0, recognition=0, queue_since=-1;
     int queue_rank=0;
+    // A TIGHT PLACE (2026-12-26; npc_people.cpp walk_toward): how long he has wanted to walk and could not for the people round
+    // him, and for how long yet he goes past them with a shoulder turned (kSqueeze apart instead of two bodies).
+    float tight = 0.f, squeeze = 0.f;
     float pass_time = 0.f;               // time left to rejoin the path after avoiding somebody
     foot_traffic::Choice foot_pass;
     glm::vec3 threat{0.0f};                            // where that was
@@ -404,6 +410,7 @@ struct World::Impl {
     int shown_step = -1;                      // (the world's step the views were last made for: a snapshot between two steps moves nothing on)
     int n_show_cut = 0, n_show_held = 0, n_show_real = 0;      // (cars begun anew where they are; held a step / put at their own place: the shown outline met another vehicle)
     Rng zrng;                                // the added sites' own chances (the first site's life does not change with them)
+    Rng srng;                                // the shop's own (npc_shop.cpp)
     Rng hrng;                                // the hikers' own (likewise)
     std::function<float(float, float)> ground_h;     // the open land (set_ground)
     std::function<float(glm::vec3)> floor_top;       // the top of a solid thing under somebody's feet (set_floor)
@@ -534,6 +541,15 @@ struct World::Impl {
     // ---------------------------------------------------------------- people
     // Queues (in the order done) a walk to a seat or a spot and the stay there.
     void plan_stay(Agent& a, std::vector<Task>& plan, bool is_seat, int idx, float time, Pose pose);
+    // THE SHOP (npc_shop.cpp): a visit - shelves, the queue, the till, the cafe - and who works there.
+    bool shop_open() const;                  // the site has a shop with a queue
+    void shop_visit(Agent& a, int stops);    // begins a visit of so many shelves
+    bool plan_visit(Agent& a, std::vector<Task>& plan);
+    void plan_patron(Agent& a, std::vector<Task>& plan);
+    void plan_barista(Agent& a, std::vector<Task>& plan);
+    int  shop_pick(const std::vector<Place>& v, std::initializer_list<const char*> kinds, glm::vec3 from);
+    int  queue_end(std::vector<int>& line) const;
+    bool queue_moves(const Agent& a) const;
     // Where somebody stands to sit down on a seat, and gets up to: in front of it, toward the
     // way that leads there. A chair pushed in at a desk or a table has no room in front: beside
     // it, on the side the way comes from.
@@ -696,6 +712,12 @@ struct World::Impl {
     }
     int crowd_n = 0; double crowd_ns = 0.0; int crowd_steps = 0, crowd_calls = 0;
     // After a step: outside every car, clear of everybody.
+    static constexpr float kSqueeze = .40f, kSqueezeHard = 0.f;      // (middle to middle; the second after four seconds of it: three from three sides - through, before they stand there for ever)
+    static float apart(const Agent& a, const Agent& o, float bodies) {
+        const float k = std::max(a.squeeze > 0.f ? a.tight : 0.f, o.squeeze > 0.f ? o.tight : 0.f);
+        return a.squeeze > 0.f || o.squeeze > 0.f ? std::min(bodies, k > 4.f ? kSqueezeHard : kSqueeze) : bodies;
+    }
+    void graph_from_here(Agent& a);
     void keep_apart(Agent& a);
     // (run > 0: it runs, at that many m/s - THE CROWD's flight)
     // near_ < 0: following a plan (follow_plan) - the target is a point ahead on it, never "arrived"; v_plan: the plan's speed here.
