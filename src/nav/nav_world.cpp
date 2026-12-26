@@ -339,9 +339,11 @@ void NavWorld::step_round() {
     do_streaming();
     if (!cache_behind_) do_obstacles();        // (a round's requests fit Detour's queue of 64 only when the last round's are worked off)
     // the TileCache's work: one tile at a time, the lock taken for each (the game's raycast waits for none)
+    // (and none at all with nothing to do: a question asked while it is held gets the simpler answer, raycast_walkable - 2026-12-26)
     {
         const double t0 = now_s();
-        bool done = false;
+        bool done = !world_->needs_update();
+        for (const auto& P : pkgs_) if (P->ok && P->mesh.needs_update()) done = false;
         while (!done && now_s() - t0 < 0.003) {
             std::unique_lock<std::shared_mutex> ml(mesh_m_);
             done = world_->update(0.0f);

@@ -122,15 +122,21 @@ uint32_t NavMesh::add_box(glm::vec3 centre, glm::vec3 half, float yaw) {
     dtObstacleRef r = 0;
     const float c[3] = { centre.x, centre.y, centre.z }, h[3] = { half.x, half.y, half.z };
     if (!cache_ || dtStatusFailed(cache_->addBoxObstacle(c, h, -yaw, &r))) return 0;      // (Detour's angle turns the other way: nav_mesh.h)
+    pending_ = true;
     return r;
 }
 uint32_t NavMesh::add_cylinder(glm::vec3 foot, float radius, float height) {
     dtObstacleRef r = 0;
     const float p[3] = { foot.x, foot.y, foot.z };
     if (!cache_ || dtStatusFailed(cache_->addObstacle(p, radius, height, &r))) return 0;
+    pending_ = true;
     return r;
 }
-bool NavMesh::remove_obstacle(uint32_t ref) { return cache_ && ref && dtStatusSucceed(cache_->removeObstacle(ref)); }
+bool NavMesh::remove_obstacle(uint32_t ref) {
+    if (!cache_ || !ref || dtStatusFailed(cache_->removeObstacle(ref))) return false;
+    pending_ = true;
+    return true;
+}
 int NavMesh::obstacle_count() const {
     if (!cache_) return 0;
     int n = 0;
@@ -144,7 +150,7 @@ bool NavMesh::update(float budget_ms) {
     for (;;) {
         bool done = false;
         cache_->update(0.0f, mesh_, &done);
-        if (done) return true;
+        if (done) { pending_ = false; return true; }
         if (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count() > budget_ms) return false;
     }
 }

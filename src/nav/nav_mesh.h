@@ -48,6 +48,8 @@ public:
     // The TileCache's work: obstacle requests, then the tiles they touched rebuilt - one tile a call; for at most
     // `budget_ms`. True when nothing is left to do.
     bool update(float budget_ms);
+    // Is there anything for update() to do? (Asked before NavWorld takes its lock: the game asks the mesh meanwhile.)
+    bool needs_update() const { return pending_; }
 
     // ---- queries (the same thread as the changes, or under NavWorld's read lock)
     // Points from a to b along the mesh (string-pulled), at most `max_pts`. Partial: the nearest point it could reach.
@@ -75,6 +77,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::unordered_map<int64_t, TileInfo> tiles_;
+    bool pending_ = false;                       // obstacles have come or gone since update() was last through
 };
 
 }  // namespace vibe::nav

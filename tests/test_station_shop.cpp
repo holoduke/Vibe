@@ -2,6 +2,7 @@
 // The NPC world runs with the package's own files: the baked navmesh, the site file, the colliders.
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -240,3 +241,16 @@ static void shop_lives(uint32_t seed) {
 TEST_CASE("station shop: people browse, queue, pay, sit and come and go; nobody is stuck or in the furniture", "[station_shop]") { shop_lives(20261124u); }
 // (a jam that needs the wrong three people shows in one of these; a minute each, so not in the quick set: tools/dev/slow_tests.txt)
 TEST_CASE("station shop, three more crowds: nobody is stuck or in the furniture", "[station_shop]") { for (uint32_t seed : { 7u, 4711u, 99u }) shop_lives(seed); }
+
+// ---- a wall is a wall every time it is asked: the nav thread took its lock a hundred times a second with nothing to do, and a question that came
+//      in that moment was answered "walk on" (2026-12-26: the crowd above ended up in a shelf, with the same seed, one run in a few)
+TEST_CASE("station shop: with nothing changing, a way through the furniture is refused every time", "[station_shop]") {
+    Mesh mesh;
+    const glm::vec3 a(-9.0f, kFloor, 12.0f), b(-23.0f, kFloor, 12.0f);      // (across the shop, through its shelves)
+    int asked = 0, open = 0;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < until) { ++asked; open += mesh.w.raycast_walkable(a, b); }
+    INFO(open << " of " << asked << " times open");
+    CHECK(asked > 1000);
+    CHECK(open == 0);
+}
