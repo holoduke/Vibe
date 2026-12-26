@@ -685,22 +685,38 @@
             float warp = .31*wash+.072*grooves+.085*runoff;
             float layer = rf_vn(vec2(.43*wall.x,(p.y+warp)*8.0));
             float seam = rf_vn(vec2(wall.x*.87,(p.y+warp)*28.0));
+            // The same beds as the close mesh's relief (engine/cut_bank.h bed_place): .x how hard, .y the place in the bed.
+            vec2 bed = cb_bed(vObjectPos.x, vUv.x);
             vec2 st = wall*.68+vec2(.08*wash,warp*.26);
             vec3 grain = texture(u_albedo[kMatSand],st*1.83).rgb;
             grain = mix(grain, texture(u_albedo[kMatSand],mat2(.73,.68,-.68,.73)*st*3.13).rgb, wash);
             vec3 soil = texture(u_albedo[kMatDirt],st*.63).rgb;
-            vec3 sand = mix(vec3(.39,.228,.11),vec3(.66,.49,.28),layer);
+            vec3 sand = mix(vec3(.275,.175,.098),vec3(.42,.315,.195),layer);
             sand *= .58 + min(grain*1.12,vec3(.88));
             sand *= .63+.36*runoff+.34*grooves+fine*.31*(seam-.5);
             sand = mix(sand,.65*soil,smoothstep(.55,.89,runoff*.66+grooves*.34)*.62);
+            // Hard beds are grey-brown clay, soft ones pale sand; now and then a bed of washed gravel.
+            float grey = dot(grain,vec3(.333));
+            sand = mix(sand, vec3(.185,.152,.115)*(.55+.9*grey+.25*seam), smoothstep(.35,.75,bed.x)*(.18+.42*wash));
+            sand = mix(sand, vec3(.40,.315,.21)*(.55+.75*grey), smoothstep(-.40,-.75,bed.x)*(.08+.34*runoff));
+            float gravel = smoothstep(.14,.0,abs(bed.x-.30)) * fine;
+            if (gravel > .01) {
+                vec2 g = vec2(wall.x,p.y)*21.0; g.y *= 1.35;
+                vec2 gi = floor(g), gf = fract(g)-.5; float gh = rf_h21(gi);
+                float peb = 1.0-smoothstep(.20,.42,length(gf+.22*vec2(gh-.5,fract(gh*7.3)-.5))/(.62+.38*gh));
+                vec3 pc_ = mix(vec3(.23,.215,.20),vec3(.47,.43,.37),fract(gh*13.7));
+                sand = mix(sand*mix(1.0,.72,gravel), pc_, peb*gravel);
+            }
+            // The shadowed step under a bed that stands out.
+            sand *= 1.0-.38*fine*smoothstep(.78,.97,bed.y)*smoothstep(1.0,.97,bed.y);
             // Damp toe, dark organic horizon and ragged rootlets.
             float wet = 1.0-smoothstep(.07,.55,vUv.x-.17*wash);
             float roots = 1.0-smoothstep(.085,.29,vUv.y-.12*grooves-.09*wash);
-            sand = mix(sand,.38*soil+vec3(.047,.022,.008),roots);
+            sand = mix(sand,.55*soil+vec3(.052,.030,.014),roots);
             sand *= 1.0-.54*wet;
             vec3 sod = texture(u_albedo[kMatGrass],p.xz*.47).rgb;
             float turf = smoothstep(.44,.84,N.y+.23*(grooves-.5)) * (1.0-smoothstep(.02,.13,vUv.y));
-            albedo = mix(sand, sod*(.76+.47*wash),turf);
+            albedo = mix(sand, sod*(.46+.36*wash),turf);
             vec3 bump;
             RfMat scan = rf_material_b(p,N,dFdx(p),dFdy(p),cam_dist,bump);
             N = normalize(N + bump*(.17+.19*fine));
@@ -711,6 +727,11 @@
                 vec3 blade = mix(vec3(.042,.056,.013),vec3(.27,.34,.075),vUv.x);
                 albedo = (vUv.y < -3.0 ? blade : vec3(.115,.058,.021)) * (.68+.72*wash);
                 g_rf_rough = 1.0;
+                if (vUv.y < -5.0) { // stones washed out at the foot: each its own grey or brown, dark where wet
+                    float tone = rf_vn(p.xz*3.1);
+                    albedo = mix(vec3(.19,.185,.18),vec3(.40,.355,.29),tone)*(.62+.62*scan.h)*(1.0-.50*(1.0-smoothstep(.02,.16,vUv.x)));
+                    g_rf_rough = mix(.90,.42,1.0-smoothstep(.02,.16,vUv.x));
+                }
             }
         } else if (is_mesh_draw && pc.grass_params.z > 0.5 && ((int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13) || int(vTexParams.y - 0.5) == -18 || int(vTexParams.y - 0.5) == -19)) {
             // A ROCK FORMATION (vk_engine/rock_formations.h; material: rock_form.glsl). The mesh's

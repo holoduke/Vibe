@@ -750,7 +750,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             glm::vec3 hit_col = tex_on ? g.tint : g.fallback;
             // Sandstone and scree use the bake's mean colour (sandstone_region.glsl).
             if (g.tex_normal == -11 || g.tex_normal == -12) {
-                hit_col = glm::vec3(0.80f, 0.66f, 0.50f) * g.tint;
+                hit_col = (g.tex_albedo == 9 ? glm::vec3(0.215f, 0.175f, 0.120f) : glm::vec3(0.80f, 0.66f, 0.50f)) * g.tint;      // (9: the river's bluff, rock_form.glsl rf_is_bluff)
                 tex.x = -1.0f;
             }
             const uint32_t mask = parked_of(gp) == 1 ? 0x03u

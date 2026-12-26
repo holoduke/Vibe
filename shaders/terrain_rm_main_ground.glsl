@@ -672,7 +672,7 @@
                     float bed = dot(pos, rs_bed_normal(pos.xz)) * 0.42 + 1.7 * tile_noise2(pos.xz, 0.021, vec2(3.0)) + 0.35 * sin(along);
                     float bands = mix(0.80, 1.14, smoothstep(0.25, 0.75, fract(bed))) * mix(0.90, 1.08, fract(bed * 3.1 + 0.37));
                     float patchy = mix(0.82, 1.16, tile_noise2(pos.xz + pos.y * 0.6, 0.045, vec2(9.0)));
-                    vec3  tone = mix(vec3(0.170, 0.158, 0.145), vec3(0.232, 0.212, 0.186), tile_noise2(pos.xz - pos.y * 0.4, 0.011, vec2(1.0)));
+                    vec3  tone = mix(vec3(0.083, 0.081, 0.081), vec3(0.135, 0.127, 0.118), tile_noise2(pos.xz - pos.y * 0.4, 0.011, vec2(1.0)));
                     rm_cliff_alb = tone * clamp(aK, vec3(0.45), vec3(1.9)) * bands * patchy;
                     rm_cliff = steep * dw;
                     // The breaker pattern and the colour strip by altitude, shared with the rock

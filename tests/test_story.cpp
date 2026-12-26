@@ -834,3 +834,28 @@ TEST_CASE("story: the lizard's skin is one piece - the parts meet at every cut i
     CHECK(thin > 0.80f);                        // (a joint bent hard keeps four fifths of its girth)
     CHECK(jump < 0.0015f);                      // (stations half a millimetre apart)
 }
+
+TEST_CASE("story: `act t lie` puts somebody on the ground from then on; the intro's bus passes the lizard's stone in one shot", "[story]") {
+    const Seq S = parse("scene t\nlength 9\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor p passenger at 0 0 0\n act 1 stand 0 0 0\n act 2 walk 2 1\n act 4 scared\n act 5 lie 1 0 2 yaw 60\n");
+    REQUIRE(S.errors.empty());
+    const Actor& A = S.actors[0];
+    CHECK_FALSE(stance_at(A, 4.5f).lying);
+    CHECK(stance_at(A, 4.5f).mode == 2);
+    const Stance z = stance_at(A, 6.0f);
+    CHECK((z.lying && z.mode == 1));
+    REQUIRE(z.at);
+    CHECK(z.at->at.p == glm::vec3(1.0f, 0.0f, 2.0f));
+    CHECK_FALSE(parse("scene t\nlength 9\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor p passenger at 0 0 0\n act 1 lie\n").errors.empty());
+    // the intro: one shot from the start to the cut into the bus; by then the bus of that shot is past the stone, and the one the
+    // passengers ride in goes on from where it is
+    const Seq I = parse(read("assets/story/intro.seq"));
+    REQUIRE(I.errors.empty());
+    REQUIRE(I.shots.size() > 2);
+    CHECK((I.shots[0].t == 0.0f && I.shots[1].t == 15.8f));
+    REQUIRE(I.actor("busa") >= 0);
+    const Actor& B = I.actors[size_t(I.actor("busa"))];
+    const float passes = B.start + (151440.0f - B.road_s0) / B.speed;
+    CHECK((passes > 14.5f && passes < 15.7f));
+    REQUIRE(I.actor("laura") >= 0);
+    CHECK(stance_at(I.actors[size_t(I.actor("laura"))], 60.0f).lying);
+}

@@ -13,6 +13,7 @@
 #                      --set river        the big river rocks (RIVER_ROCKS) into assets/rocks/river.rockf
 #                      --set worn         the water-worn rocks of the river (WORN) into assets/rocks/worn.rockf
 #                      --set sand         the white sandstone formations (SAND) into assets/rocks/sand.rockf
+#                      --set banks        the high cut bank below the race circuit, level beds (BANKS) into assets/river/banks.rockf
 #                      --set giants       the volcano's giant boulders (GIANTS) into assets/rocks/giants.rockf
 # Deterministic: the same script gives the same file (every random number comes from the
 # piece's seed; no Blender random operators are used).
@@ -98,6 +99,8 @@ if SET == "sand" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "ro
 if SET == "sea" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "rocks", "sea.rockf")        # (the sea's boulders and reef rocks: SEA, bake 1024)
 
 if SET == "giants" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "rocks", "giants.rockf")  # (the volcano's giant boulders: GIANTS, bake 1024)
+
+if SET == "banks" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "river", "banks.rockf")   # (the river's cut banks with their beds: BANKS, bake 1024)
 
 DENSE_TRIS = 500000 if QUICK else 2000000
 if BAKE == 0: BAKE = 512 if QUICK else 1024
@@ -1873,6 +1876,317 @@ SAND_ALL = SAND + [
 
 
 # ---------------------------------------------------------------- game meshes -------------
+# ---------------------------------------------------------------- the river's cut bank ----
+# (2026-12-25, the owner: "the river banks near circuit are super ugly. make it nice, with actual
+#  sediments visible. horizontal, and wide enough") - style "bank", --set banks -> assets/river/banks.rockf
+# + banks_bake.bin (bake 1024). The river below the race circuit cut its valley's side through a plain
+# of its own old deposits: 23 m of it, a kilometre long. The face shows what it laid down, bed on bed,
+# LEVEL, whatever the slope under it does.
+#   * ONE COLUMN for every piece (BANK_BEDS, metres under the plain): the same bed lies at the same
+#     height in all of them and runs on from piece to piece. Gravel, clay, silt and sand, 15 cm to two
+#     metres thick, crisp borders: soft sand eaten back, clay and gravel standing out.
+#   * three risers with a bench of clay between them (BANK_SEC, the mean section: as steep as the valley's
+#     side under it, 55 degrees), rills down them, cones of what ran out on the benches, an apron at the foot.
+#   * the topsoil and its turf hang over the edge (roots under the lip: bank_fringe, after the bake).
+#   * what fell: slumped blocks with their turf on, stones.
+#   * BOTH ENDS OF EVERY PIECE ARE THE SAME SECTION, drawn back a little: any piece joins any other in
+#     what looks like one more rill.
+# Blender axes: x along the bank, -y out over the river, z up; the plain is z = BANK_H, z = 0 the foot.
+# river_bluff.h has the same section and size (kH, kSec, kHalf): keep in step.
+# The bake's third layer carries the colour's key (bank_tone), dark to pale, so that a mip between two
+# beds is a colour between theirs: rock_form.glsl rf_bank_colour.
+BANK_H = 25.0
+K_SOD, K_SOIL, K_CLAY, K_SILT, K_GRAV, K_IRON, K_SAND, K_PALE = 0.0, 0.10, 0.22, 0.37, 0.53, 0.69, 0.85, 0.98
+BANK_COLUMN = [      # from the plain down: (thickness m, key, how far it stands out m, kind)
+    (0.85, K_SILT, 0.05, "c"), (0.75, K_GRAV, 0.14, "g"), (1.25, K_SAND, -0.16, "s"), (0.16, K_IRON, 0.10, "s"),
+    (0.62, K_SILT, 0.04, "c"), (0.26, K_CLAY, 0.16, "c"), (1.55, K_PALE, -0.22, "s"), (0.95, K_GRAV, 0.15, "g"),
+    (0.70, K_SAND, -0.12, "s"), (0.18, K_IRON, 0.12, "s"),
+    (1.35, K_CLAY, 0.12, "c"),                                            # (the first bench's: 7.3 - 8.6 m down)
+    (0.45, K_SILT, 0.05, "c"), (1.10, K_SAND, -0.15, "s"), (0.55, K_GRAV, 0.14, "g"), (1.30, K_PALE, -0.20, "s"),
+    (0.20, K_IRON, 0.12, "s"), (0.70, K_SILT, 0.03, "c"), (0.30, K_CLAY, 0.17, "c"), (1.60, K_SAND, -0.18, "s"),
+    (1.45, K_CLAY, 0.10, "c"),                                            # (the second's: 14.8 - 16.3)
+    (0.85, K_GRAV, 0.14, "g"), (0.90, K_SILT, 0.03, "c"), (0.17, K_IRON, 0.10, "s"), (1.25, K_PALE, -0.18, "s"), (0.90, K_GRAV, 0.12, "g"),
+    (30.0, K_CLAY, 0.02, "c")]
+_BT = np.cumsum([b[0] for b in BANK_COLUMN]); _BK = np.array([b[1] for b in BANK_COLUMN]); _BO = np.array([b[2] for b in BANK_COLUMN])
+_BG = np.array([b[3] == "g" for b in BANK_COLUMN]); _BC = np.array([b[3] == "c" for b in BANK_COLUMN]); _BS = np.array([b[3] == "s" for b in BANK_COLUMN])
+BANK_SEC = [(-33.0, 30.0), (-24.0, 21.5), (-20.6, 16.0), (-20.2, 15.3), (-16.6, 14.3), (-15.5, 10.9), (-15.1, 10.6), (-8.9, 9.4), (-7.8, 6.1), (-7.4, 5.8), (0.0, 4.4), (1.0, 4.3)]      # (metres over the plain, metres out from its edge)
+_SD = np.array([s[0] for s in BANK_SEC]); _SO = np.array([s[1] for s in BANK_SEC])
+BANK_FOOTS = [(-8.9, 0), (-16.6, 1)]      # (the outer edge of each bench)
+
+
+def n1(x, f, seed): return vnoise(np.stack([x * f, np.full(len(x), 0.37), np.full(len(x), 0.71)], 1), seed)
+
+
+def bank_bed(x, z, seed):
+    """The bed at a point: index, its place 0..1 from top to bottom, metres to its nearer border. (level: the
+    borders waver by a few centimetres, a gravel lens by a hand's width - no dip anywhere)"""
+    d = BANK_H - z + 0.09 * (n1(x, 0.16, 901) - 0.5) * bank_ends_k(x) + 0.03 * (n1(x, 1.3, 902) - 0.5)
+    i = np.minimum(np.searchsorted(_BT, d), len(_BT) - 1)
+    lo = np.where(i > 0, _BT[np.maximum(i - 1, 0)], -1.0)
+    return i, (d - lo) / (_BT[i] - lo), np.minimum(d - lo, _BT[i] - d)
+
+
+BANK_HALF = [15.0]
+def bank_ends_k(x): return sstep(0.0, 4.5, BANK_HALF[0] - np.abs(x))      # (0 at the ends: every piece the same there)
+
+
+def bank_crest(x, P, seed):
+    return BANK_H - 0.02 - 0.38 * bank_ends_k(x) * sstep(0.45, 0.85, n1(x, 0.33, seed + 3)) - 0.10 * n1(x, 0.9, seed + 4) * bank_ends_k(x)
+
+
+def bank_rill(x, P, seed):
+    """0..1: how deep in a rill x lies (rain's work: narrow, unevenly spaced), and the gullies."""
+    k = bank_ends_k(x)
+    q = np.abs(n1(x, 0.42, seed + 31) - 0.5) * 2.0
+    r = 0.75 * (1.0 - sstep(0.0, 0.22, q)) * sstep(0.35, 0.65, n1(x, 0.21, seed + 32))
+    for gx, gw, gd in P.get("gully", []): r = np.maximum(r, gd * np.exp(-((x - gx) / gw) ** 2))
+    return r * k
+
+
+def bank_fan(x, P):
+    """What the gullies carry down lies below them, wider than they are."""
+    r = np.zeros(len(x))
+    for gx, gw, gd in P.get("gully", []): r = np.maximum(r, 0.8 * gd * np.exp(-((x - gx) / (1.8 * gw)) ** 2))
+    return r
+
+
+def bank_front(x, z, P, seed, talus=False):
+    """The face without its beds: metres out at (x, z); with talus: and whether what ran out lies there (0..1)."""
+    k = bank_ends_k(x); h = z - BANK_H
+    ho = h + 0.55 * k * (n1(x, 0.24, seed + 33) - 0.5)                         # (the benches' edges waver; the beds do not)
+    o = np.interp(ho, _SD, _SO)
+    # each riser its own line: stood out here, broken back there
+    w = [sstep(-8.6, -7.6, h), sstep(-16.3, -15.3, h) * (1.0 - sstep(-8.6, -7.6, h)), 1.0 - sstep(-16.3, -15.3, h)]
+    for r in range(3):
+        a = 3.4 * (n1(x, 0.11, seed + 40 + r) - 0.5) + 1.1 * (n1(x, 0.37, seed + 44 + r) - 0.5)
+        o = o + w[r] * k * (np.maximum(a, -1.3) + 0.25 * P.get("bulge", 0.0) * (1.0 - (x / P["half"]) ** 2))
+    o = o - 1.15 * bank_rill(x, P, seed) * sstep(-21.5, -19.5, h) - 1.0 * (1.0 - sstep(0.0, 2.2, P["half"] - np.abs(x)))
+    d = bank_crest(x, P, seed) - z
+    lip = 0.16 + 0.42 * n1(x, 0.42, seed + 9)
+    o = o + lip * (1.0 - sstep(0.28, 0.95, d)) - 0.20 * sstep(0.35, 0.7, d) * (1.0 - sstep(0.9, 1.8, d))
+    # cones on the benches, the apron at the foot: slopes of 37 degrees
+    t = np.zeros(len(x))
+    base = o
+    for lv, (zb, r) in enumerate(BANK_FOOTS + [(-24.9, 2)]):
+        cov = sstep(0.40, 0.80, n1(x, 0.19, seed + 50 + r)) * 0.8 + 0.7 * bank_fan(x, P)
+        cov = cov * k + 0.25 * (1.0 - k) if r < 2 else 0.45 + 0.75 * cov
+        lo = np.interp(zb, _SD, _SO) + (0.0 if r < 2 else 0.6)
+        oc = lo - np.where(h > zb, 1.33, 0.95) * (h - zb) - 2.9 * np.maximum(1.0 - cov * P.get("talus", 1.0), 0.0)
+        on = h > zb - (0.3 if r < 2 else 99.0)
+        t = np.where(on & (oc > o + 0.02), 1.0, t)
+        s = np.clip(0.5 + 0.5 * (oc - o) / 0.7, 0.0, 1.0)
+        o = np.where(on, o * (1.0 - s) + oc * s + 0.7 * s * (1.0 - s), o)      # (a rounded foot)
+    return (o, t) if talus else o
+
+
+def bank(half=15.0, dense=3400000, lods=(78000, 17000, 3200), blocks=5, stones=16, **over):
+    """A piece `half` metres to each side."""
+    def fn(rng, seed):
+        P = dict(style="bank", half=half, warp=0.0, seed=seed, dense=dense, lods=lods); P.update(over)
+        BANK_HALF[0] = half
+        nx = int(half * 2 / 0.24) + 1; nz = 155
+        xs = np.linspace(-half, half, nx)
+        cr = bank_crest(xs, P, seed)
+        bm = bmesh.new()
+        rings = []
+        for i, x in enumerate(xs):
+            zs = np.linspace(-8.0, cr[i], nz); xx = np.full(nz, x)
+            o = bank_front(xx, zs, P, seed)
+            ring = [(x, -o[k], zs[k]) for k in range(nz)]
+            y0 = -o[-1]
+            # the plain's edge: on back into the ground
+            for q, up in ((0.4, 0.05), (1.6, 0.10), (3.2, 0.05), (5.5, -0.10), (13.0, -0.65)): ring.append((x, y0 + q, BANK_H + up + (cr[i] - BANK_H) * math.exp(-1.2 * q)))
+            ring.append((x, y0 + 13.0, BANK_H - 2.2)); ring.append((x, -3.0, BANK_H - 15.0)); ring.append((x, -15.0, -8.0))
+            rings.append([bm.verts.new(p) for p in ring])
+        m = len(rings[0])
+        for i in range(nx - 1):
+            for k in range(m):
+                a, b = rings[i], rings[i + 1]; q = (k + 1) % m
+                bm.faces.new((a[k], b[k], b[q], a[q]))
+        bm.faces.new(rings[0]); bm.faces.new(list(reversed(rings[-1])))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        # what fell: blocks of the bank lying on the benches and at its foot, tipped, their turf still on them; stones
+        late = bmesh.new(); B = []; R = []
+        def at(x, z): return float(bank_front(np.array([x]), np.array([z]), P, seed)[0])
+        shelf = [BANK_H - 8.6, BANK_H - 16.3, 2.6, 1.2]
+        for k in range(blocks):
+            x = rng.uniform(-half + 4.0, half - 4.0); s = rng.uniform(0.8, 1.7)
+            size = np.array([s * rng.uniform(1.2, 2.1), s * rng.uniform(0.8, 1.1), s * rng.uniform(0.7, 1.0)])
+            r = (rng.uniform(0.25, 0.75), rng.uniform(-0.3, 0.3), rng.uniform(-0.5, 0.5))
+            z = shelf[k % 4] + rng.uniform(-0.1, 0.4)
+            c = (x, -(at(x, z) - 0.1 * size[1]), z + 0.12 * size[2])
+            Mx = Matrix.Translation(Vector(c)) @ rot(*r)
+            lump_m(late, rng, Mx, (0.62 * size[0], 0.62 * size[1], 0.62 * size[2]), chops=9, sub=4, boxy=0.72)
+            B.append((np.array(Mx.inverted()), size))
+        for k in range(stones):
+            x = rng.uniform(-half + 3.0, half - 3.0); s = rng.uniform(0.22, 0.85); z = rng.choice([shelf[0], shelf[1], 3.2, 2.0, 1.0, 0.4]) + rng.uniform(-0.1, 0.3)
+            c = (x, -(at(x, z) - 0.05 * s), z + 0.05 * s)
+            lump(late, rng, c, (s * rng.uniform(0.9, 1.4), s * rng.uniform(0.7, 1.0), s * rng.uniform(0.55, 0.8)), chops=7, sub=3)
+            R.append((np.array(c), 1.15 * s))
+        P.update(blocks=B, stones=R, late=late)
+        return bm, [], P
+    return fn
+
+
+def bank_loose(co, P):
+    """Which points belong to a slumped block (its index, else -1) and which to a stone."""
+    blk = np.full(len(co), -1); loc = np.zeros((len(co), 3)); st = np.zeros(len(co), dtype=bool)
+    for k, (Mi, size) in enumerate(P["blocks"]):
+        q = co @ Mi[:3, :3].T + Mi[:3, 3]
+        m = (np.abs(q) < 0.66 * size).all(1)
+        blk[m] = k; loc[m] = q[m]
+    for c, r in P["stones"]: st |= ((co - c) ** 2).sum(1) < r * r
+    # (only what stands well out of the bank itself: not the ground they lie on, nor the ledges of the riser behind)
+    k = np.nonzero((blk >= 0) | st)[0]
+    if len(k):
+        q = co[k]; o = bank_front(q[:, 0], np.maximum(q[:, 2], -8.0), P, P["seed"])
+        on = -q[:, 1] < o + np.where(blk[k] >= 0, 0.50, 0.34) + 0.05 * (vnoise(q * 2.0, 5) - 0.5); blk[k[on]] = -1; st[k[on]] = False
+    return blk, loc, st
+
+
+def bank_talus_at(co, P, seed): return bank_front(co[:, 0], np.maximum(co[:, 2], -8.0), P, seed, talus=True)[1]
+
+
+def geology_bank(co, no, P, seed):
+    """The beds and the rain's work on the face: displaced straight out over the river, so a bed's border
+    stays level."""
+    BANK_HALF[0] = P["half"]
+    x, z = co[:, 0].copy(), co[:, 2].copy()
+    c = bank_crest(x, P, seed); d = c - z
+    out = -no[:, 1] / np.maximum(np.hypot(no[:, 1], no[:, 2]), 1e-6)
+    side = sstep(0.45, 0.85, out)                                             # (not on the benches)
+    i, f, e = bank_bed(x, z, seed)
+    ta = bank_talus_at(co, P, seed)
+    free = (1.0 - ta) * sstep(0.30, 0.42, d)                                  # (not on what ran out, nor over the topsoil)
+    dh = free * side * _BO[i] * 1.25 * sstep(0.0, 0.05, e)
+    # sand runs out in rills, clay breaks in upright joints, both by the bed
+    rill = vnoise(np.stack([x * 2.3, z * 0.30, np.zeros(len(x))], 1), seed + 11)
+    dh -= free * side * _BS[i] * 0.20 * sstep(0.45, 0.85, rill)
+    jx = x * 1.05 + 0.5 * vnoise(np.stack([x * 0.7, i * 1.0, z], 1), seed + 12)
+    jf = np.abs(jx - np.floor(jx) - 0.5)
+    dh += free * side * _BC[i] * (0.13 * (hash3(np.floor(jx), i, 3, seed) - 0.5) - 0.09 * (1.0 - sstep(0.0, 0.07, 0.5 - jf)))
+    # great scallops where a piece came down
+    sc = fbm(np.stack([x * 0.33, z * 0.24, np.zeros(len(x))], 1), seed + 13, 3)
+    dh -= free * side * 0.75 * sstep(0.52, 0.74, sc) * bank_ends_k(x)
+    # the sod's edge: ragged, sagging
+    sod = (1.0 - sstep(0.12, 0.26, d)) * sstep(0.15, 0.5, -no[:, 1])
+    dh += sod * 0.24 * (n1(x, 2.3, seed + 14) - 0.35)
+    co[:, 1] -= dh
+    flat = sstep(0.75, 0.95, no[:, 2])
+    co[:, 2] += flat * 0.16 * (fbm(co * 0.8, seed + 15, 3) - 0.5) * (d > 0.3)
+
+
+def geology_bank_fine(co, no, P, seed):
+    x, z = co[:, 0], co[:, 2]
+    c = bank_crest(x, P, seed); d = c - z
+    blk, loc, st = bank_loose(co, P)
+    i, f, e = bank_bed(x, z, seed)
+    apron = (bank_talus_at(co, P, seed) > 0.5) & (blk < 0) & ~st
+    under = d > 0.30                                                            # (nothing of the beds shows through the sod)
+    grav = ((_BG[i] & under) | (apron & under)) & (blk < 0) & ~st
+    dh = 0.03 * (fbm(co / 0.16, seed + 16, 2) - 0.5)
+    k = np.nonzero(grav)[0]
+    if len(k):
+        # (stones by the size of a fist to a head, in the beds of gravel and strewn over the cones)
+        F1, F2 = worley(co[k] * np.array([1.0, 1.0, 1.35]) / 0.26, seed + 17)
+        big = hash3(np.floor(co[k, 0] / 0.26), np.floor(co[k, 1] / 0.26), np.floor(co[k, 2] / 0.193), seed + 18)
+        dh[k] += (0.12 * sstep(0.62, 0.10, F1) * (0.35 + 0.65 * big) - 0.03)
+    s = _BS[i] & under & ~grav & (blk < 0) & ~st
+    dh[s] += 0.022 * np.sin(z[s] * 2.0 * math.pi / 0.17 + 3.0 * vnoise(co[s] * 0.6, seed + 19))      # (laminae in the sand)
+    dh *= np.where(d < 0.2, 0.5, 1.0)
+    co += no * dh[:, None]
+
+
+def bank_tone(pos, nrm, P, seed):
+    BANK_HALF[0] = P["half"]
+    x, z = pos[:, 0], pos[:, 2]
+    c = bank_crest(x, P, seed); d = c - z
+    i, f, e = bank_bed(x, z, seed)
+    k = _BK[i].copy()
+    k += np.where(_BS[i], 0.05 * np.sin(z * 2.0 * math.pi / 0.34 + 4.0 * vnoise(pos * 0.5, seed + 19)), 0.0)
+    k += 0.05 * (fbm(pos * np.array([0.35, 0.35, 2.0]), seed + 20, 2) - 0.5)
+    pick = lambda q: hash3(np.floor(q[:, 0] / 0.26), np.floor(q[:, 1] / 0.26), np.floor(q[:, 2] / 0.193), seed + 18)
+    g = _BG[i]; k[g] += 0.26 * (pick(pos[g]) - 0.5)
+    # rain carries the clay and the soil down over the beds: dark runs
+    run = vnoise(np.stack([x * 1.5, z * 0.14, np.zeros(len(x))], 1), seed + 21)
+    k = k - 0.13 * sstep(0.62, 0.86, run) * (k > 0.2)
+    # what ran out: everything mixed, sandy, stones in it; the benches' tops the same, thinner
+    ta = bank_talus_at(pos, P, seed)
+    a = np.maximum(ta, 0.75 * sstep(0.55, 0.8, nrm[:, 2])) * (d > 1.0)
+    k = k * (1 - a) + a * (0.58 + 0.34 * (pick(pos) - 0.5) + 0.16 * (fbm(pos * 0.7, seed + 22, 2) - 0.5))
+    # (the turf in patches on them is the shader's: rock_form.glsl rf_bank_colour - in the key it had a dark line round it)
+    # topsoil along the crest, its lower edge ragged; sod on top
+    ts = 0.42 + 0.26 * n1(x, 1.1, seed + 23) + 0.16 * n1(x, 5.0, seed + 24)
+    s = sstep(ts + 0.06, ts - 0.06, d); k = k * (1 - s) + s * K_SOIL
+    k = np.where((d < 0.17) | ((d < 0.6) & (nrm[:, 2] > 0.75)), K_SOD, k)
+    blk, loc, st = bank_loose(pos, P)
+    for b, (Mi, size) in enumerate(P["blocks"]):
+        m = blk == b; q = loc[m, 2] / size[2]
+        k[m] = np.where(q > 0.30, K_SOD, np.where(q > 0.10, K_SOIL, np.where(q > -0.12, K_SILT, np.where(q > -0.20, K_IRON, K_SAND))))
+    m = st & (blk < 0) & (d > 0.6); k[m] = 0.47 + 0.05 * (vnoise(pos[m] * 0.9, seed + 25) - 0.5)
+    return np.clip(k, 0.0, 1.0)
+
+
+def bank_fringe(me, P, seed, share):
+    """Roots hanging out of the topsoil under the lip: tapering three-sided strands (after the bake: too thin for
+    it), a texel of dark soil for a skin. `share`: how many of them this level has."""
+    rng = np.random.RandomState(seed + 99)
+    bm = bmesh.new(); bm.from_mesh(me)
+    uvl = bm.loops.layers.uv.active
+    n = int(P["half"] * 2 * 6.0)
+    made = 0
+    for k in range(n):
+        x = rng.uniform(-P["half"] + 0.6, P["half"] - 0.6); u = rng.uniform(size=6)
+        if n1(np.array([x]), 0.6, seed + 30)[0] < 0.42: continue                # (in tangles, not a curtain)
+        if k > share * n: continue
+        c = float(bank_crest(np.array([x]), P, seed)[0]); z0 = c - 0.22 - 0.22 * u[0]
+        o = float(bank_front(np.array([x]), np.array([z0]), P, seed)[0])
+        ln = 0.30 + 1.15 * u[1] ** 2; r = 0.007 + 0.016 * u[2] ** 2
+        p = Vector((x, -(o - 0.12), z0)); dx = (u[3] - 0.5) * 0.5
+        pts = [p, p + Vector((dx * 0.2 * ln, -0.20, -0.18 * ln)), p + Vector((dx * 0.7 * ln, -0.24, -0.6 * ln)), p + Vector((dx * ln, -0.18 - 0.1 * u[4], -ln))]
+        prev = None
+        for j, q in enumerate(pts[:-1]):
+            rr = r * (1.0 - 0.25 * j)
+            ring = [bm.verts.new(q + Vector((rr * math.cos(a), rr * math.sin(a), 0.0))) for a in (0.0, 2.094, 4.189)]
+            if prev is not None:
+                for a in range(3): _root_face(bm, uvl, (prev[a], ring[a], ring[(a + 1) % 3], prev[(a + 1) % 3]), P)
+            prev = ring
+        tip = bm.verts.new(pts[-1])
+        for a in range(3): _root_face(bm, uvl, (prev[a], tip, prev[(a + 1) % 3]), P)
+        made += 1
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    bm.to_mesh(me); bm.free(); me.update()
+    return made
+
+
+def _root_face(bm, uvl, vs, P):
+    f = bm.faces.new(vs)
+    for l in f.loops: l[uvl].uv = P["soil_uv"]
+
+
+def bank_paint(ob, layers):
+    """A look at the beds in the preview: the key as the game's shader colours it (rock_form.glsl rf_bank_colour), with the bake's occlusion."""
+    k = layers[2][1]; S = k.shape[0]
+    ks = [K_SOD, 0.06, K_SOIL, K_CLAY, K_SILT, K_GRAV, K_IRON, K_SAND, K_PALE]
+    cs = [(0.07, 0.11, 0.03), (0.06, 0.07, 0.025), (0.055, 0.038, 0.025), (0.115, 0.108, 0.098), (0.215, 0.165, 0.112), (0.29, 0.25, 0.20), (0.36, 0.205, 0.095), (0.47, 0.345, 0.20), (0.58, 0.48, 0.34)]
+    rgb = np.stack([np.interp(k, ks, [c[i] for c in cs]) for i in range(3)], 2) * (0.35 + 0.65 * layers[2][0])[:, :, None]
+    rgb = np.clip(rgb, 0, 1) ** (1 / 2.2)
+    im = bpy.data.images.new("paint", width=S, height=S, alpha=False)
+    im.pixels.foreach_set(np.concatenate([rgb, np.ones((S, S, 1))], 2).astype(np.float32).reshape(-1)); im.pack()
+    m = bpy.data.materials.new("paint"); m.use_nodes = True
+    t = m.node_tree.nodes.new("ShaderNodeTexImage"); t.image = im; m.node_tree.nodes.active = t
+    ob.data.materials.clear(); ob.data.materials.append(m)
+
+
+BANKS = [("bank_a", 811, bank()),
+         ("bank_b", 823, bank(blocks=7, stones=12, talus=1.25, bulge=2.0)),
+         ("bank_gully", 839, bank(gully=[(-3.5, 1.9, 2.3)], stones=20)),
+         ("bank_slump", 853, bank(blocks=11, stones=14, talus=1.5, gully=[(5.0, 3.4, 1.0)])),
+         ("bank_nose", 877, bank(blocks=4, stones=18, bulge=5.0, talus=0.8)),
+         ("bank_clean", 907, bank(blocks=3, stones=9, talus=0.6)),
+         ("bank_twin", 929, bank(gully=[(-7.0, 1.3, 1.5), (4.5, 1.6, 1.9)], stones=12)) ]
+
+
 def decimate(ob_dense, target):
     me = ob_dense.data
     tris = int(len(me.loops) - 2 * len(me.polygons))
@@ -1979,10 +2293,10 @@ def preview(ob, name):
     try:
         sc = bpy.context.scene
         sc.render.engine = "BLENDER_WORKBENCH"
-        sc.render.resolution_x = 720; sc.render.resolution_y = 540
+        sc.render.resolution_x = 1100; sc.render.resolution_y = 620
         sh = sc.display.shading
         sh.light = "STUDIO"; sh.show_cavity = True; sh.cavity_type = "BOTH"; sh.show_shadows = True
-        sh.color_type = "SINGLE"; sh.single_color = (0.55, 0.52, 0.48)
+        sh.color_type = "TEXTURE" if len(ob.data.materials) else "SINGLE"; sh.single_color = (0.55, 0.52, 0.48)
         co = coords(ob.data)
         lo, hi = co.min(0), co.max(0)
         c = 0.5 * (lo + hi); c[2] = max(c[2], 0.3 * hi[2])
@@ -2033,13 +2347,17 @@ def unwrap(ob, P):
         np.add.at(votes, (a, ax[b]), 1.0); np.add.at(votes, (b, ax[a]), 1.0)
         ax = np.argmax(votes, axis=1)
     # (by the charts' axes, so that the hidden parts are whole charts and not crumbs)
-    hid = fc[:, 2] < -0.6
+    hid = fc[:, 2] < (-4.0 if P.get("style") == "bank" else -0.6)
+    if P.get("style") == "bank": hid |= (ax == 2) | (fc[:, 1] > 2.2)      # (its back, inside the hill)
     if P.get("style") == "cliff": hid |= (fc[:, 1] - fc[:, 2] * CLIFF_TL) > 1.2      # (inside the slope: behind the plane)
     if P.get("style") == "face" and P.get("ends") != "none":
         hid |= (ax == 2) & (fc[:, 1] > 8.0)
         hid |= (ax == 1) & (fc[:, 0] < -14.0)
         if P["ends"] == "both": hid |= (ax == 0) & (fc[:, 0] > 14.0)
     seam = (ax[a] != ax[b]) | (hid[a] != hid[b])
+    if P.get("style") == "bank":                                             # (30 m of a winding riser in one chart curled over another: ten metres each)
+        third = np.floor((fc[:, 0] + P["half"]) / 10.0).astype(int)
+        seam |= third[a] != third[b]
     for k in range(len(pe)): bm.edges[int(pe[k, 0])].seam = bool(seam[k])
     bm.to_mesh(me); bm.free()
     sc = bpy.context.scene
@@ -2164,6 +2482,7 @@ def bake_piece(low, dense, name, P):
     for p in low.data.polygons: p.use_smooth = True
     big = float((hi - lo).max())
     extr = float(np.clip(0.012 * big, 0.08, 0.35))
+    if P.get("style") == "bank": extr = 0.30                 # (beds stand in and out by a hand's width and more)
     if P.get("style") == "sand": extr = float(np.clip(0.025 * big, 0.15, 0.5))      # (the tafoni's cells and the scoops lie deeper than the usual cage: 12 % of the texels were missed)
     n_hi = bake_pass("NORMAL", low, dense, img, extr) * 2.0 - 1.0
     p_hi = bake_pass("EMIT", low, dense, img, extr)
@@ -2171,6 +2490,10 @@ def bake_piece(low, dense, name, P):
     n_lo = bake_pass("NORMAL", low, None, img, 0.0) * 2.0 - 1.0
     p_lo = bake_pass("EMIT", low, None, img, 0.0)
     cov = p_lo.max(2) > 0.0                                   # the texels a chart covers
+    if P.get("style") == "bank":
+        nl = len(low.data.loops); uvq = np.empty(nl * 2); low.data.uv_layers.active.uv.foreach_get("vector", uvq); t3 = uvq.reshape(-1, 3, 2)
+        ar = np.abs((t3[:, 1, 0] - t3[:, 0, 0]) * (t3[:, 2, 1] - t3[:, 0, 1]) - (t3[:, 2, 0] - t3[:, 0, 0]) * (t3[:, 1, 1] - t3[:, 0, 1])).sum() * 0.5
+        log("  charts laid over each other: %.2f %% of the picture" % (100.0 * max(ar - cov.mean(), 0.0)))
     miss = cov & ((p_hi.max(2) <= 0.0) | (np.abs(n_hi + 1.0).max(2) < 1e-4))
     if miss.sum() > 0.01 * max(cov.sum(), 1):
         # (where the level-0 mesh stands further off the sculpt than the cage - the arch's span,
@@ -2193,6 +2516,12 @@ def bake_piece(low, dense, name, P):
     if P.get("style") == "sand":
         pos = lo[None, None, :] + p_hi * (hi - lo)[None, None, :]
         T = sand_tone(pos.reshape(-1, 3), n_hi.reshape(-1, 3), P, P.get("seed", 1), float(co[:, 2].max())).reshape(S, S)
+    if P.get("style") == "bank":
+        pos = lo[None, None, :] + p_hi * (hi - lo)[None, None, :]
+        T = bank_tone(pos.reshape(-1, 3), n_hi.reshape(-1, 3), P, P["seed"]).reshape(S, S)
+        # (a texel of plain topsoil, for the roots: bank_fringe)
+        good = blur((cov & (np.abs(T - K_SOIL) < 0.01)).astype(np.float64), 3)
+        j = np.unravel_index(int(np.argmax(good)), good.shape); P["soil_uv"] = ((j[1] + 0.5) / S, (j[0] + 0.5) / S)
     (nx, ny, nz, H, ao, lz), full = spread([n_hi[:, :, 0], n_hi[:, :, 1], n_hi[:, :, 2], H, ao, n_lo[:, :, 2]], cov)
     if T is not None: (T,), _ = spread([T], cov)
     nx[~full] = 0.0; ny[~full] = 0.0; nz[~full] = 1.0; H[~full] = 0.5; ao[~full] = 1.0; lz[~full] = 0.0
@@ -2350,6 +2679,7 @@ def make(name, seed, blockout):
     elif P.get("style") == "sand": geology_sand(co, no, P, seed)
     elif P.get("style") == "sea": geology_sea(co, no, P, seed)
     elif P.get("style") == "giant": geology_giant(co, no, P, seed)
+    elif P.get("style") == "bank": geology_bank(co, no, P, seed)
     else: geology_coarse(co, no, P, seed)
     if Rk is not None: co = co @ Rk
     if P.get("style") == "cliff": fault_relief(co, P, seed)
@@ -2373,6 +2703,7 @@ def make(name, seed, blockout):
     elif P.get("style") == "sand": geology_sand_fine(co, no, P, seed)
     elif P.get("style") == "sea": geology_sea_fine(co, no, P, seed)
     elif P.get("style") == "giant": geology_giant_fine(co, no, P, seed)
+    elif P.get("style") == "bank": geology_bank_fine(co, no, P, seed)
     else: geology_fine(co, no, P, seed)
     if Rk is not None: co = co @ Rk
     set_coords(ob.data, co)
@@ -2394,8 +2725,14 @@ def make(name, seed, blockout):
             bvh = BVHTree.FromPolygons(vs, ps)
             src = lod                                    # the coarser levels from the first: fast
             layers, hr = bake_piece(lod, ob, name, P)
-            if PREVIEW: preview(lod, name)
-        verts, idx = game_mesh(lod.data, bvh, reach)
+            if PREVIEW:
+                if P.get("style") == "bank": bank_paint(lod, layers)
+                ob.hide_render = True; preview(lod, name); ob.hide_render = False
+        look = lod.data
+        if P.get("style") == "bank" and len(levels) < 2:
+            look = lod.data.copy()                       # (the coarser levels are made from the mesh without its roots)
+            log("  %d roots" % bank_fringe(look, P, seed, 1.0 if not levels else 0.35))
+        verts, idx = game_mesh(look, bvh, reach)
         levels.append((verts, idx))
         log("  level %d: %d triangles, %d vertices" % (len(levels) - 1, len(idx), len(verts)))
     cell = float(np.clip(max(hi[0] - lo[0], hi[1] - lo[1]) / 20.0, 0.5, 1.4))
@@ -2411,7 +2748,7 @@ def make(name, seed, blockout):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if PREVIEW: os.makedirs(PREVIEW, exist_ok=True)
-    kit = [k for k in (CUTTING if SET == "cutting" else HEADLANDS if SET == "headlands" else CLIFFS if SET == "cliffs" else RIVER_ROCKS if SET == "river" else WORN if SET == "worn" else SAND if SET == "sand" else SEA if SET == "sea" else GIANTS if SET == "giants" else KIT + BOULDERS) if ONLY is None or k[0] in ONLY]
+    kit = [k for k in (CUTTING if SET == "cutting" else HEADLANDS if SET == "headlands" else CLIFFS if SET == "cliffs" else RIVER_ROCKS if SET == "river" else WORN if SET == "worn" else SAND if SET == "sand" else SEA if SET == "sea" else GIANTS if SET == "giants" else BANKS if SET == "banks" else KIT + BOULDERS) if ONLY is None or k[0] in ONLY]
     blob = bytearray()
     blob += b"RKF2" + struct.pack("<I", len(kit))
     bake = []; ranges = []

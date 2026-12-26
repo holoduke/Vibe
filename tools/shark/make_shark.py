@@ -231,6 +231,8 @@ RINGS = ([(0.0, 0.012), (0.10, 0.016), (0.74, 0.0095), (1.14, 0.03), (1.6, 0.042
 PALATE, FLOOR = (0.17, 0.035), (0.05, 0.012)      # how deep the mouth is pushed in, and over what distance from the lips
 SHAPE = None               # SHAPE(lod, z, v, th, p) -> p: the skin's own relief instead of the gill slits
 TEETH = None               # TEETH(S, lod, depth): its own teeth
+INNER = None               # INNER(p, z back, floor?) -> (p, metres from the lips): the mouth's inside instead of the skin pushed in
+WEB = None                 # WEB(S, upper lip's vertices, their lower twins): the skin at the mouth's corners
 
 
 def rings(lod):
@@ -302,8 +304,8 @@ def body(S, lod):
     def inside(i, j):
         if lod == 2:
             return False
-        p = S.p[grid[i][j]]
         th = 2 * math.pi * j / na
+        p = body_pt(zs[i] / LB, th) if INNER else S.p[grid[i][j]]
         return math.sin(th) < -1e-6 and MOUTH_ZF - 1e-6 <= p[2] <= MOUTH_ZC + 1e-6 and abs(p[0]) < mouth_x(p[2]) + 1e-6 and (p[2] > MOUTH_ZF + 1e-6 or abs(p[0]) < 1e-6)
     ins = [[inside(i, j) for j in range(na)] for i in range(nz)]
     jawq = set()
@@ -352,8 +354,11 @@ def body(S, lod):
         cp = {}
         for v in jawv:
             p = S.p[v].copy()
-            dep, d = depth(p, D, rho)
-            p[1] += dep
+            if INNER:
+                p, d = INNER(p, zback, is_floor)
+            else:
+                dep, d = depth(p, D, rho)
+                p[1] += dep
             if is_floor:
                 w = mix_w(spine_w(p[2]), B_JAW, jaw_w(p[2]))
             else:
@@ -363,6 +368,8 @@ def body(S, lod):
         for (i, j) in jawq:
             S.quad(cp[grid[i][j]], cp[grid[i][(j + 1) % na]], cp[grid[i + 1][(j + 1) % na]], cp[grid[i + 1][j]])
 
+    if WEB:
+        WEB(S, low)
     if TEETH:
         TEETH(S, lod, depth)
         return
@@ -415,7 +422,7 @@ def naca(c):                     # half thickness of a symmetric aerofoil, 0.5 a
     return (0.2969 * math.sqrt(c) - 0.1260 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1036 * c ** 4) * 5.0
 
 
-def fin(S, lod, root, span, chord, length, le, ch, thick, dark, bone=None, flare=1.3, n_span=(26, 11, 5), n_sec=(28, 12, 8), h0=-0.16):
+def fin(S, lod, root, span, chord, length, le, ch, thick, dark, bone=None, flare=1.3, n_span=(26, 11, 5), n_sec=(28, 12, 8), h0=-0.16, whole=None):
     """a fin: aerofoil sections along `span` from `root` (the leading edge's foot). le(h), ch(h): the leading edge's
     offset along the chord and the chord at h 0..1; thick: thickness over chord; dark(h, upper): the material's v."""
     span = np.array(span, dtype=float); span /= np.linalg.norm(span)
@@ -431,14 +438,18 @@ def fin(S, lod, root, span, chord, length, le, ch, thick, dark, bone=None, flare
         fl = math.exp(-hh / 0.075)
         c = ch(hq) * (1.0 + 0.22 * fl)
         l0 = le(hq) - 0.10 * ch(hq) * fl
-        th = thick * c * (1.0 + flare * fl) * (0.55 + 0.45 * (1.0 - hq))
+        th = thick * (whole(hq) * (1.0 + 0.22 * fl) if whole else c) * (1.0 + flare * fl) * (0.55 + 0.45 * (1.0 - hq))
         centre = np.array(root) + span * length * h + chord * (l0 + 0.5 * c)
         row = []
         for j in range(m):
             ang = 2 * math.pi * j / m
             cx = 0.5 * (1.0 - math.cos(ang))
             sd = 1.0 if ang < math.pi else -1.0
-            p = np.array(root) + span * length * h + chord * (l0 + c * cx) + nrm * sd * th * naca(cx)
+            along = c * cx
+            if whole:                    # (a bite takes from the trailing edge only)
+                w0 = whole(hq) * (1.0 + 0.22 * fl)
+                along = w0 * cx - (w0 - c) * cx ** 7
+            p = np.array(root) + span * length * h + chord * (l0 + along) + nrm * sd * th * naca(cx)
             upper = (nrm * sd)[1] > 0 if abs(nrm[1]) > 0.3 else True
             w = bone(hh, p) if callable(bone) else [(bone, 1.0)] if bone is not None else spine_w(p[2])
             row.append(S.vert(p, p[2] / LT, 2.0 + min(max(dark(hq, upper, cx), 0.0), 1.0), w, centre))

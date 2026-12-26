@@ -56,38 +56,55 @@ float mega_scars(vec2 uv, float side, float fw) {
 }
 float mega_gills(float z, float v) {
     float gl = 0.0;
-    for (int k = 0; k < 5; ++k) gl = max(gl, 1.0 - smoothstep(0.004, 0.013, abs(z - (0.93 + 0.075 * float(k) + 0.09 * (v - 0.45)) - 0.004)));
-    return gl * smoothstep(0.17, 0.24, v) * (1.0 - smoothstep(0.68, 0.76, v));
+    for (int k = 0; k < 5; ++k) gl = max(gl, 1.0 - smoothstep(0.004, 0.013, abs(z - (0.98 + 0.08 * float(k) + 0.13 * (v - 0.45)) - 0.004)));
+    return gl * smoothstep(0.10, 0.18, v) * (1.0 - smoothstep(0.66, 0.74, v));
+}
+// THE HIDE'S FOLDS (2026-12-25, the owner's picture): where the jaw works - cheek, throat, round the gills - the skin lies in
+// creases that run down the flank, crossed by finer ones. 0 .. 1.
+float mega_folds(float z, float v) {
+    float where_ = smoothstep(0.42, 0.72, z) * (1.0 - smoothstep(1.30, 1.65, z)) * (1.0 - smoothstep(0.50, 0.68, v));
+    if (where_ < 0.01) return 0.0;
+    float warp = sk_fbm(vec2(z * 4.0, v * 6.0));
+    float a = 1.0 - smoothstep(0.0, 0.11, abs(sk_noise(vec2(z * 15.0 + warp * 3.0 - v * 2.0, v * 3.5 + warp)) - 0.5));
+    float b = 1.0 - smoothstep(0.0, 0.10, abs(sk_noise(vec2(z * 34.0 - v * 9.0 + warp * 5.0, v * 26.0 + z * 11.0)) - 0.5));
+    return where_ * max(a * (0.45 + 0.55 * warp), 0.28 * b);
 }
 // (`P`: the rest position, model metres. A fin's v says only how dark it is, so what is drawn on a fin goes by the place)
 vec2 mega_fin_p(vec3 P) { return vec2(P.z + 0.35 * P.x, P.y + 0.75 * P.x); }
+// (round the snout's tip all the v's meet in one point and every pattern in them became pleats: there the patterns go by the place)
+vec2  mega_tip_p(vec3 P) { return vec2(P.x + 0.7 * P.z, P.y + 0.5 * P.z); }
+float mega_tip(float z) { return 1.0 - smoothstep(0.10, 0.50, z); }
 float mega_h(vec2 uv, vec3 P) {
     float side = P.x;
     float part = floor(uv.y * 0.5 + 1e-4), v = clamp(uv.y - 2.0 * part, 0.0, 1.0), z = uv.x * 4.6;
     if (part > 0.5) return part < 1.5 ? 0.0035 * sk_fbm(mega_fin_p(P) * 14.0) : 0.0;
     vec2 p = vec2(z, v * 1.1);
     // a smooth heavy hide, a little uneven; a few long creases behind the head; the scars are shallow grooves
-    float uneven = sk_fbm(p * 6.0), crease = 1.0 - smoothstep(0.02, 0.10, abs(sk_noise(vec2(z * 3.0, v * 17.0)) - 0.5));
-    float grain = sk_noise(p * vec2(120.0, 160.0));
+    float tip = mega_tip(z); vec2 tp = mega_tip_p(P);
+    float uneven = mix(sk_fbm(p * 6.0), 0.6 * sk_fbm(tp * 6.0), tip), crease = 1.0 - smoothstep(0.02, 0.10, abs(sk_noise(vec2(z * 3.0, v * 17.0)) - 0.5));
+    float grain = mix(sk_noise(p * vec2(120.0, 160.0)), sk_noise(tp * 140.0), tip);
     float sc = mega_scars(vec2(uv.x, v), side, 0.0);
-    return 0.0075 * uneven - 0.0012 * crease * smoothstep(0.5, 0.9, z) * (1.0 - smoothstep(1.3, 1.9, z)) + 0.0007 * grain - 0.0042 * sc - 0.020 * mega_gills(z, v);
+    return 0.0075 * uneven - 0.0012 * crease * smoothstep(0.5, 0.9, z) * (1.0 - smoothstep(1.3, 1.9, z)) + 0.0007 * grain - 0.0042 * sc - 0.020 * mega_gills(z, v) - 0.0040 * mega_folds(z, v);
 }
 vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
     float side = P.x;
     float fw = fwidth(uv.y);
     float part = floor(uv.y * 0.5 + 1e-4), v = clamp(uv.y - 2.0 * part, 0.0, 1.0), z = uv.x * 4.6;
-    const vec3 back = vec3(0.100, 0.108, 0.120), ridge = vec3(0.046, 0.050, 0.058), belly = vec3(0.66, 0.65, 0.60);
+    const vec3 back = vec3(0.100, 0.108, 0.120), ridge = vec3(0.046, 0.050, 0.058), belly = vec3(0.40, 0.41, 0.41);
     vec3 col; float rough = 0.60;
     if (part < 0.5) {
         vec2 p = vec2(z, v * 1.1) + step(0.0, side) * vec2(3.7, 1.9);
-        float line = 0.42 + 0.035 * sin(z * 1.9 + 0.6) + (sk_fbm(vec2(p.x * 3.1, 1.0)) - 0.47) * 0.26 + (sk_fbm(vec2(p.x * 15.0, 5.0)) - 0.47) * 0.12 + (sk_noise(p * vec2(48.0, 30.0)) - 0.5) * 0.05;
-        float w = max(fw * 1.2, 0.012);
+        // (the white climbs the whole cheek to just under the eye and drops behind the gills; its edge is torn, islands of either in the other)
+        float line = mix(mix(0.47, 0.60, smoothstep(0.02, 0.34, z)), 0.40 + 0.03 * sin(z * 1.9 + 0.6), smoothstep(0.92, 1.55, z));
+        line += (sk_fbm(vec2(p.x * 3.1, 1.0)) - 0.47) * 0.20 + (mix(sk_fbm(p * vec2(11.0, 8.0) + 3.0), sk_fbm(mega_tip_p(P) * 8.0), mega_tip(z)) - 0.47) * 0.30 + (mix(sk_fbm(p * vec2(41.0, 27.0)), sk_fbm(mega_tip_p(P) * 30.0), mega_tip(z)) - 0.47) * 0.12;
+        float w = max(fw * 1.2, 0.006);
         float dark = smoothstep(line - w, line + w, v);
-        float mott = sk_fbm(p * 5.0), fine = sk_fbm(p * 23.0);
+        float tip = mega_tip(z); vec2 tp = mega_tip_p(P);
+        float mott = mix(sk_fbm(p * 5.0), sk_fbm(tp * 5.0), tip), fine = mix(sk_fbm(p * 23.0), sk_fbm(tp * 23.0), tip);
         vec3 up = mix(back, ridge, smoothstep(0.55, 1.0, v)) * (0.55 + 0.60 * mott + 0.38 * fine);
         up = mix(up, up * vec3(1.05, 1.02, 0.80), smoothstep(0.45, 0.65, sk_fbm(p * 2.2 + 9.0)));      // (a brown-green bloom of age)
-        vec3 dn = belly * (0.62 + 0.40 * mott + 0.16 * fine) * mix(1.0, 0.72, smoothstep(line - 0.20, line, v));
-        dn = mix(dn, vec3(0.30, 0.29, 0.24), 0.45 * smoothstep(0.50, 0.68, sk_fbm(p * 8.0 + 3.0)));      // (stained)
+        vec3 dn = belly * (0.76 + 0.26 * mott + 0.12 * fine) * mix(1.0, 0.90, smoothstep(line - 0.20, line, v));
+        dn = mix(dn, vec3(0.20, 0.19, 0.17), 0.40 * (1.0 - tip) * smoothstep(0.50, 0.68, sk_fbm(p * 8.0 + 3.0)));      // (stained)
         col = mix(dn, up, dark);
         // pale spots where the dark reaches into the white, and the other way
         col = mix(col, mix(back, belly * 0.8, dark), 0.65 * smoothstep(0.70, 0.76, sk_noise(p * 30.0)) * (1.0 - smoothstep(0.03, 0.14, abs(v - line))));
@@ -100,8 +117,14 @@ vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
         float grown = step(0.80, sk_hash(bi + 4.0)) * smoothstep(0.52, 0.62, sk_fbm(p * 2.7 + 31.0)) * (1.0 - smoothstep(0.10, 0.22, br));
         col = mix(col, vec3(0.40, 0.38, 0.32), 0.8 * grown);
         rough = mix(rough, 0.75, grown);
-        float gl = mega_gills(z, v);
-        col = mix(col, vec3(0.030, 0.008, 0.010), 0.88 * gl);
+        float fold = mega_folds(z, v);
+        col *= mix(vec3(1.0), vec3(0.50, 0.42, 0.42), 0.80 * fold);
+        // raw round the slits, the lips and the corners of the mouth
+        float gl = mega_gills(z, v), near_ = 0.0;
+        for (int k = 0; k < 5; ++k) near_ = max(near_, 1.0 - smoothstep(0.008, 0.034, abs(z - (0.98 + 0.08 * float(k) + 0.13 * (v - 0.45)) - 0.010)));
+        near_ *= smoothstep(0.12, 0.22, v) * (1.0 - smoothstep(0.50, 0.66, v));
+        col = mix(col, col * vec3(0.95, 0.52, 0.55), 0.70 * near_ * (1.0 - 0.6 * dark));
+        col = mix(col, vec3(0.050, 0.010, 0.014), 0.90 * gl);
         // the nostrils; the snout's pores; the lips' edge is dark and raw
         vec2 nd = vec2((z - 0.095) / 0.022, (v - 0.33) / 0.050);
         col *= 1.0 - 0.85 * (1.0 - smoothstep(0.55, 1.0, length(nd)));
@@ -125,13 +148,13 @@ vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
     } else if (part < 3.5) {
         // the mouth: raw at the gums, black within; the skin stretched at its corners is hide
         float veins = sk_fbm(vec2(z * 40.0, v * 14.0));
-        col = mix(vec3(0.012, 0.003, 0.004), vec3(0.34, 0.095, 0.095), pow(v, 2.6)) * (0.65 + 0.7 * veins);
-        col = mix(col, vec3(0.085, 0.050, 0.050), smoothstep(0.60, 0.72, z) * v);
+        col = mix(vec3(0.075, 0.020, 0.026), vec3(0.62, 0.21, 0.25), pow(v, 1.5)) * (0.65 + 0.7 * veins);
+        col = mix(col, vec3(0.42, 0.20, 0.22) * (0.6 + 0.8 * veins), smoothstep(0.52, 0.66, z) * smoothstep(0.80, 0.92, v));      // (the stretched skin at the corners)
         rough = 0.22;
     } else {
         // teeth: old ivory, brown at the root, dark in the fine grooves, the saw along the edges, a stain here and there
         float edge = abs(uv.x * 2.0 - 1.0);
-        col = mix(vec3(0.27, 0.19, 0.12), vec3(0.72, 0.67, 0.55), smoothstep(0.0, 0.34, v));
+        col = mix(vec3(0.20, 0.13, 0.08), vec3(0.46, 0.43, 0.35), smoothstep(0.0, 0.34, v));
         col *= 0.86 + 0.20 * sk_noise(vec2(uv.x * 26.0, v * 3.0));
         col *= 1.0 - 0.45 * smoothstep(0.86, 0.97, edge) * step(0.5, fract(v * 34.0)) * (1.0 - smoothstep(0.3, 0.9, fw * 34.0));
         col = mix(col, vec3(0.33, 0.13, 0.10), 0.40 * smoothstep(0.24, 0.0, v));
@@ -143,6 +166,13 @@ vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
 }
 // the relief as a tilt of the normal: the heights a pixel over and a pixel up (their real steps from the derivatives)
 vec3 mega_normal(vec3 N, vec2 uv, vec3 R, vec3 P) {
+    // (no head in the ray-traced scene: the sun shone through it onto the tongue. Within the mouth the surface turns edge-on to the sun)
+    float part = floor(uv.y * 0.5 + 1e-4);
+    if (part > 2.5 && part < 3.5) {
+        vec3 L = normalize(scene.sun_direction.xyz);
+        float in_ = 1.0 - smoothstep(0.90, 1.0, uv.y - 6.0);
+        return normalize(N - L * (max(dot(N, L), 0.0) + 0.02) * in_ + vec3(0.0, 1e-4, 0.0));
+    }
     vec2 ux = dFdx(uv), uy = dFdy(uv);
     if (max(abs(ux.y), abs(uy.y)) > 0.4) return N;             // (the seam between two parts)
     vec3 dx = dFdx(P), dy = dFdy(P);
@@ -156,12 +186,19 @@ vec3 mega_normal(vec3 N, vec2 uv, vec3 R, vec3 P) {
     return dot(n, N) > 0.35 ? n : normalize(mix(n, N, 0.5));
 }
 
+// Nothing under water has a wet shine (`down`: metres under the surface); the light that comes from all round there: deferred_lighting.frag
+// THE LIGHT IN THE WATER.
+vec3 mega_in_water(vec3 col, float down) {
+    g_people_rough = mix(g_people_rough, max(g_people_rough, g_people_rough < 0.1 ? 0.18 : 0.70), smoothstep(0.0, 1.5, down));
+    return min(col, vec3(0.90));
+}
+
 vec3 shark_skin(vec2 uv, vec3 tint) {
     float fw = fwidth(uv.y);
     float part = floor(uv.y * 0.5 + 1e-4);
     float v = clamp(uv.y - 2.0 * part, 0.0, 1.0);
     float z = uv.x * 4.6;
-    const vec3 back = vec3(0.150, 0.164, 0.188), ridge = vec3(0.090, 0.099, 0.116), belly = vec3(0.74, 0.74, 0.72);
+    const vec3 back = vec3(0.150, 0.164, 0.188), ridge = vec3(0.090, 0.099, 0.116), belly = vec3(0.46, 0.46, 0.45);
     vec3 col;
     float rough = 0.4;
     if (part < 0.5) {

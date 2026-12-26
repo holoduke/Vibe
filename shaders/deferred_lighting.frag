@@ -2984,6 +2984,15 @@ void dl_main(ivec2 frag, float z_buf) {
         // (not the bounced light: on somebody who moves it has little history and is grainy - lifted 2.3 times, dark arms and necks in
         //  the shade were covered in spots, and at a quarter of the lift still faintly)
     }
+    // THE LIGHT IN THE WATER (2026-12-25): water scatters the daylight, so under it light comes from all round and a flank or a belly
+    // stands pale against the deep; lit by sun and sky alone a swimming shark was a black shape. Only with the eye under water, for
+    // what is not the ground, and as open to the sky as it is (a cellar below the sea's level gets none). Its loss with depth: compose.frag.
+    if (material_id != 3 && scene.water_params.x > 0.5 && scene.camera_pos.y < scene.water_params.y + scene.water_swell.x) {
+        float down = scene.water_params.y - world_pos.y;
+        float side = smoothstep(-0.7, 0.7, -N.y);
+        vec3  all_round = scene.sun_color.rgb * scene.sun_color.a * clamp(L.y * 1.6, 0.0, 1.0) * 0.13 + scene.sky_color.rgb * 0.22;
+        sky_fill += diff_albedo * vec3(0.90, 0.95, 1.05) * all_round * (0.25 + 0.75 * side) * ao_floored * smoothstep(0.0, 1.5, down) * smoothstep(0.0, 0.5, sky_vis);
+    }
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;

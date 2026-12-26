@@ -1330,7 +1330,7 @@ void VulkanEngine::update_player_body(float dt) {
     }
     body_drawn_ = body_palette_ >= 0 && !(lying && !tps);      // (in a bed, first person: the eye is in the head - nothing of the body is drawn)
     // VIBE_SHOT_NO_BODY=1 (with VIBE_SHOT_NO_HUD): clean pictures taken on foot - the player's own
-    // arms and weapon are not drawn, nor their shadow (tools/splash/capture.sh). At a car's wheel
+    // arms and weapon are not drawn, nor their shadow (tools/splash/pictures.sh). At a car's wheel
     // the driver stays: there the hands belong to the picture.
     if (static const bool kNoBody = std::getenv("VIBE_SHOT_NO_BODY") != nullptr; kNoBody && !body_seated_) body_drawn_ = false;
     if (!tps && strongbox_look() > .12f) body_drawn_ = false;      // (first person, the camera over the metal box: his body has no head to be seen from there)

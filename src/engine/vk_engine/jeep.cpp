@@ -2878,6 +2878,8 @@ bool VulkanEngine::jeep_enter(int selected) {
 // Grip, skid marks and tyre spray must agree on ground-level asphalt.
 // Bruna's road and parking apron are baked into the natural height.
 static bool paved_contact(glm::vec3 g, float ground) {
+    // (a bridge's deck, also where it runs out onto the land and the ground is right under it)
+    if (float dh = 0.0f; highway::deck(g.x,g.z,dh) && g.y > dh-.6f) return true;
     return northbank::on_pavement(g.x,g.z) || g.y>ground+.15f ||
            (globe::current().home && volcano::sample(g.x,g.z).road<volcano::half_width);
 }

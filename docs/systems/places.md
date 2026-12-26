@@ -2,6 +2,20 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Raven Point, the viewpoint on the sea cliffs (2026-12-25)
+
+The owner: "add a touristic spot at the cliffs at sea. also a road to it and a small parking lot."
+
+- **Where**: on the black sea cliffs, home (1610, 73.2, -1977), 52 m over the sea. `spot russet` in the travel menu, a P on the map.
+- **Package** `assets/places/russet_point/`. `tools/clifftop/make_viewpoint.py` (shapes: `kit.py`) writes the two models, sidecar, paint, ground and people's places. `place.pkg` and `access.roads` are written by hand.
+- **What is there**: 13 bays (two wide ones by the path), bicycle hoops, toilets, the coffee kiosk The Ledge with picnic tables, a stone terrace with three coin telescopes, benches, a drawn panorama and a photo frame, and a steel skywalk with a glass floor 7 m out past the lip. Nine small lamps (`lightin .. night`, an eighth of a street lamp or less).
+- **The road** `russet_point/access`: 359 m, 6 m wide, off the power station's road at (1200, -2088), 4.5 % on average and 5.6 % at the steepest. Its plan is searched.
+- **The ground**: four levels stepping down to the edge, in the sea cliffs' own rule (`engine/russet_point.h`, called by `sea_cliffs.h`), which ships as height tiles. Do not level it with a ground shape in `viewpoint.places`: that moves the land under the cliff, and the tiles' coarser copies then left a ridge 3 m high along the rail. Only the car park (inland, where the road ends) and the dip under the paving are shapes too. `world_sea_cliffs_delta` (`engine/terrain.h`) is what the tiles hold, nothing where a road lies. The road builder reads the cliffs too (`highway.cpp`, `kBuilderVersion` 8).
+- **People** (`russet_point.nav`): the plane spotters' roles, a vendor and guests at the counter. All 672 slots were in use, so `npc::kMaxAgents` is 704 (protocol 77). `late` in a `.nav` adds a site's people after everybody else's, who keep their numbers.
+- **After a change**, in this order: the Blender script (it writes `distant.mesh` too); `vibe_navbake assets/places/russet_point`; `vibe_roadbake`; `vibe_placeauthor sea_cliffs`; `vibe_roadbake --check` and `--junctions --strict`. The levels in `russet_point.h` and in the script go together.
+- **Tests** `[russet]`: a rail without a gap round the terrace and skywalk, the bays, the road's grade and end, no turf through the paving.
+- Commuters do not drive to this car park; its cars are parked scenery, and like all cars in a place's bays they can be taken ([vehicles](vehicles.md)).
+
 ## The sea lookout and Shoreside close up (2026-12-24)
 
 - **The river jetty** (`assets/places/river_jetty/`, model `tools/river_jetty/make_river_jetty.py`): a small timber jetty with an open shelter where the station river meets the sea, a speedboat beside it (`src/engine/speedboat.h` kRiver).
@@ -277,7 +291,7 @@ stars. The docks and lighthouse stay public. The approach follows the slope in
 `gannet.nav` places eleven soldiers at the docks, checkpoint, upper gate, courtyard and rear wall.
 Each `spot sentry` makes one armed guard with a permanent post. The NPC world activates the site
 near a player and the wanted system controls the soldiers in combat. The server loads the same
-posts from `assets/world/home.server.level`. The current capacity of 672 agents leaves slots for
+posts from `assets/world/home.server.level`. The current capacity of 704 agents leaves slots for
 the other sites, hikers and airport passengers. Both peers must agree on the first commuter's ID.
 
 `assets/places/gannet/gannet.places` raises the headlands, grades the lighthouse path and cuts
@@ -1238,7 +1252,8 @@ The scene's depth buffer is 32-bit float with the near plane at 5 cm: with near 
   - **The megalodon (2026-12-25; the owner: "a really big shark. super realistic and scary ... a rare sighting")**: kind 2 of the same system (`npc/shark.h` `kGiant`), 17 m, 3200 health.
     *Rare*: `stream` counts the seconds somebody spends over water of 32 m and more (not higher than 40 m above it); it comes after 4 - 12 minutes of that, the next one 20 - 45 minutes later, never two. `send_giant` starts it 120 - 160 m off, 26 m down.
     *A visit, not a life* (`step_giant`, `enum Act`): **Pass** (out of the dark, 13 m beside a swimmer, 9 m under a boat), **Round** (34 -> 21 m circle, 42 - 60 s; round a boat with the fin out), **Vanish** (36 m under him, 9 - 15 s of nothing), **Strike** (straight up at 17 m/s; within 2.9 m of its mouth a bite of 92 - a healthy swimmer lives, once), **Breach** (nearer the surface than 4 m, nose up: thrown, only its weight moves it, it tips over and falls on its side; beside a boat by 30 m, never into it), **Away** (down; about every second time once more if he is still in the water). Everything answers late (turn, pitch, beat eased at a third of the great white's rates; `grip`). The other sharks within 95 m bolt; nothing frightens it; shot, it goes down - and comes up.
-    *Its body*: `tools/shark/make_megalodon.py` (`make_shark.py`'s surfaces with its own tables, teeth, fins, relief; `-- --shots <folder>` renders it in Blender) -> `assets/shark/mega_lod0..2.qsk`, 114 k / 14 k / 1.8 k triangles, 26 bones: the pectorals' outer halves, back fin and tail lobes trail the beat, the gill flaps breathe, the eyes roll back white as the jaws open. Skin: `shark_skin.glsl` `mega_skin` / `mega_normal` (tex_params.z = 2), scars per flank by the rest position's side.
+    *Its body*: `tools/shark/make_megalodon.py` (`make_shark.py`'s surfaces with its own tables, teeth, fins, relief; `-- --shots <folder>` renders it in Blender) -> `assets/shark/mega_lod0..2.qsk`, 144 k / 14 k / 1.8 k triangles, 26 bones: the pectorals' outer halves, back fin and tail lobes trail the beat, the gill flaps breathe, the eyes roll back white as the jaws open. Skin: `shark_skin.glsl` `mega_skin` / `mega_normal` (tex_params.z = 2), scars per flank by the rest position's side.
+    *Its second head* (2026-12-26, the owner with a picture: "can be nicer"): tall and blunt, the mouth cut high into the cheeks (`MOUTH_*`), a vaulted palate, a floor with a tongue and a gullet (`inner`), skin stretched at the corners (`web`), the throat widening as the jaws open; fewer, larger teeth. The skin: white to just under the eye with a torn edge, wrinkles where the jaw works (`mega_folds`), pink gums and gills; round the snout's tip the patterns go by the place (`mega_tip`: by v they met in pleats). *Lit as water lights*: `cube.frag`'s wet band and seabed tint are for rock and skip the sharks (`sw_wet_albedo` turns a white of 1 black), and `deferred_lighting.frag` THE LIGHT IN THE WATER gives every mesh light from all round while the eye is under water.
     *Round it*: `people/megalodon_fx.cpp`, from what each machine sees of it (nothing on the wire): wake and foam of the fin, the burst where it comes out, water pouring off, the fall along its whole length, view shake; sounds made by `engine/mega_synth.h` (`assets/sounds/mega_*.wav`): dread by distance, the rush, the crash, the swimmer's heart. Protocol 76 (kind and mood `Breach`). `VIBE_TEST_MEGALODON=<0..3>` calls it at once, `VIBE_TEST_SHARK=17,1.571,-1,0.2,2` holds one before the camera.
     *For the film*: `VIBE_TEST_MEGALODON="3,<frame>,<m off>,<m under the eye>,<bearing>"` begins the strike at that frame; `VIBE_TEST_SHARK_EATS=1` puts the film camera in its mouth from the bite on.
     *Streamed*: both shark models are read by a worker and uploaded one level a frame when a shark is near enough to be seen, and given back after 20 s unused; on land far from the sea the whole system sleeps (`near_sea`: one look every 2 s, no step, no poses).

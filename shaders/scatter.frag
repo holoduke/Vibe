@@ -160,7 +160,9 @@ void main() {
         vec3 grain = tex / max(tm, vec3(0.02));
         float gl = dot(gcl, vec3(0.333));
         vec3 tone = mix(vec3(gl), gcl, 0.55) * 0.95;
-        albedo = mix(albedo, clamp(grain, vec3(0.5), vec3(1.6)) * tone * vColor, 0.7);
+        // (a value under 0.6: a piece of a black cliff, scatter.cpp scree_place)
+        albedo = vColor.g < 0.6 ? clamp(grain, vec3(0.5), vec3(1.6)) * vec3(0.205) * vColor
+                                : mix(albedo, clamp(grain, vec3(0.5), vec3(1.6)) * tone * vColor, 0.7);
     }
     if (!plant) {
         albedo *= 1.0 - 0.5 * clamp(stone_cav, 0.0, 1.0);
@@ -238,6 +240,8 @@ void main() {
         // (round 2, "blend better with nature": nearer the ground's own colour - more of its hue, a little less lift)
         vec3 tone = hasg ? mix(vec3(dot(gcl, vec3(0.333))) * vec3(1.0, 0.98, 0.94), gcl, 0.6) * 1.18 : scene.rm_rock.rgb;
         tone = mix(tone, vec3(0.60, 0.54, 0.44), vGround.w);
+        bool black = vColor.g < 0.30;            // (a cliff's broken rock: tuft_place.comp cliff_near)
+        if (black) tone = vec3(0.33, 0.333, 0.345);
         albedo = tone * vColor * grain;
         // moss on its top (vGround.x: how damp and green the place is), in patches over the stone
         float mn = fract(sin(dot(floor(vWorldPos * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 0.35
@@ -261,7 +265,7 @@ void main() {
         c_rough = mix(0.92, 0.78, smoothstep(0.6, 1.0, hgt)) * mix(1.0, 1.05, mz);      // (as matt as the ground round it; the worn rims a little smoother)
         // (stoneblend: in dry places the ground's dust lies on its up faces - the same colour as the ground round it, so from
         //  afar a stone fades into the ground's tone instead of standing out lighter; damp places keep the moss)
-        if (sb_on && hasg) albedo = mix(albedo, gcl * mix(1.0, grain, 0.3), smoothstep(0.6, 0.95, N.y) * (1.0 - damp) * (1.0 - mz) * 0.35);
+        if (sb_on && hasg) albedo = mix(albedo, gcl * mix(1.0, grain, 0.3), smoothstep(0.6, 0.95, N.y) * (1.0 - damp) * (1.0 - mz) * (black ? 0.10 : 0.35));
         if (sb_on) {
             // STONEBLEND ROUND 2 (2026-12-14): what makes a stone sit IN the ground, at every distance.
             float vis_h = max(2.0 * vGround.z * (1.0 - vGround.y), 0.01);       // (how much of it stands out of the ground, m)
@@ -280,7 +284,8 @@ void main() {
             // (4) from 15 m out the stone is the ground's tone (the ground's own pebble texture beside it): no lift, no
             //     extra saturation, so stones and the ground's drawn pebbles read the same where the carpet ends
             float far_k = smoothstep(12.0, 30.0, vDistToCam);
-            if (hasg) {
+            if (hasg && black) albedo = mix(albedo, gcl, 0.35 * blend);      // (black on sand or grass: it stays seen from afar)
+            else if (hasg) {
                 albedo = mix(albedo, mix(albedo, gcl * mix(1.0, grain, 0.5), 0.55) * 0.92, far_k);
                 albedo = mix(albedo, gcl * mix(vColor, vec3(1.0), 0.75), blend);
             }

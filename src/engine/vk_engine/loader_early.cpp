@@ -10,22 +10,10 @@
 // start-up; once it does, GDI is off. The last picture painted is handed to the Vulkan side -
 // last_frame() - which fades it away over the game's first frames: the same pixels, no cut.)
 //
-//   THE STILL     assets/loader/splash_panels.jpg cut to the window's shape, darker toward the
-//                 foot, the wordmark (splash_logo.png) over it. In the window within a few
-//                 hundredths of a second.
-//   THE CLIPS     assets/loader/splash_clips.bin (tools/splash/make_splash.py): for each panel a
-//                 short loop of the same scene, moving - JPEG frames at half the still's scale
-//                 and the panel's shape as a mask. A second thread decodes them as they are
-//                 needed (a few frames a clip in memory, never the whole loop); this thread
-//                 blends the two frames round "now" (15 stored a second look fluid at 60), sets
-//                 them into the panels through the masks and fades them in over the still once
-//                 the first are decoded. A panel with several clips shows them in turn, one
-//                 coming in over the other (panel_at). The clock is the wall clock: nothing here waits for the
-//                 loading, and the loading waits for nothing here.
-//   THE WORDS     what loader::shown_now() (loader_screen.cpp) says: the bar's value, the stage,
-//                 the tip. The layout (struct Layout) is draw_loading()'s there - keep in step.
-//
-// The panels are set again only as often as it is cheap (their cost is measured: at most 40 % of
+// (2026-12-26, the owner was no longer sure of the drawn panels) What it shows: real pictures of the game, one at a time over
+// the whole window (assets/loader/pictures, any number of .jpg), each slowly closing in or drifting and dissolving into the
+// next (load_progress::slide_at); the wordmark small at the lower left, a thin bar, the stage's words, a tip.
+// The picture is set again only as often as it is cheap (its cost is measured: at most 40 % of
 // this thread's time); the strip with the bar and the words is painted every time.
 // On other systems the pictures are only read, and the Vulkan loader draws (loader::paints() false).
 //
@@ -45,7 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -76,57 +64,26 @@ namespace {
 
 struct Picture { unsigned char* px = nullptr; int w = 0, h = 0; };
 
-using Frame = std::shared_ptr<std::vector<uint8_t>>;      // RGB, fw x fh
-
-// A clip is a whole picture of the game (16:9), not a panel's: any panel can play it, cut to
-// its own shape round the clip's centre of interest (cx, cy).
-struct Clip {
-    char name[17] = { 0 };
-    int fw = 0, fh = 0, frames = 0;
-    float fps = 10.0f;
-    uint32_t place = 0;                    // clips of one place: never in two panels at once
-    float cx = 0.5f, cy = 0.5f;            // where a narrower cut keeps to (0 .. 1 of the room left over)
-    std::vector<uint64_t> blob_at;         // the frames, JPEG: where in the file, how long
-    std::vector<int> blob_size;
-    // decoded frames (the decoding thread puts them in, the painting thread takes them)
-    std::mutex m;
-    static constexpr int kKept = 6;        // (two shown, two half a second ahead, room to turn over)
-    Frame dec[kKept];
-    int   dec_idx[kKept] = { -1, -1, -1, -1, -1, -1 };
-    Frame get(int idx) {
-        std::lock_guard<std::mutex> lk(m);
-        for (int i = 0; i < kKept; ++i) if (dec_idx[i] == idx) return dec[i];
-        return nullptr;
-    }
-};
-
-struct Panel {
-    int x = 0, y = 0, w = 0, h = 0;        // its box in the still's pixels
-    int mw = 0, mh = 0;
-    std::vector<uint8_t> mask;             // mw x mh over the box: the panel's shape
-    std::vector<uint8_t> shade;            // ... and how light a clip's pixel is there (200 = as it is): the dark toward
-                                           // the panel's edge and the sheet's corners, the light line inside the border
-};
+// A picture of the row, cut to the window's shape and a little larger than it (kRoom): what the moving cut is taken from.
+struct Slide { int idx = -1, w = 0, h = 0; std::vector<uint32_t> px; };      // BGRA
+constexpr float kRoom = 1.12f;
 
 struct Early {
-    std::thread       thread, decoder;
+    std::thread       thread, reader;
     std::atomic<bool> stop{false};
     std::atomic<bool> read_done{false};
     std::atomic<bool> paints{false};
     std::atomic<double> first_paint{-1.0};
     std::atomic<int>  frames{0};
     std::atomic<double> longest_gap{0.0};
-    std::atomic<double> clips_t0{-1.0};     // when the clips began to play (-1: not yet)
-    std::atomic<double> clips_first{-1.0};  // ... as seconds since early_begin, for the log
+    std::atomic<double> slides_t0{-1.0};    // when the first picture began to move (-1: not yet; seconds since early_begin)
     std::atomic<int>  scene_updates{0};
-    std::atomic<int>  clips_shown{0};       // how many different clips have had a panel so far
-    std::atomic<int>  clips_failed{0};      // ... that had a frame that could not be read
+    std::atomic<int>  shown{0}, failed{0};  // pictures that have been on; that could not be read
     Picture           pic[2];
-    std::string       clip_path;            // splash_clips.bin (the decoder reads frames from it as they are wanted)
-    std::vector<std::unique_ptr<Clip>> clips;
-    std::vector<Panel> panels;
-    std::vector<std::vector<int>> order;    // order[panel][turn % kTurns]: which clip (load_progress::make_playlists)
-    int               art_w = 0, art_h = 0;
+    std::vector<std::string> files;         // the pictures, in this start's order (the first is pic[0])
+    std::mutex        m;                    // over `ready`
+    std::shared_ptr<Slide> ready[3];
+    std::atomic<int>  win_w{0}, win_h{0};
     std::vector<uint32_t> last;             // the last picture painted (BGRA), for the fade
     int               last_w = 0, last_h = 0;
     void*             hwnd = nullptr;
@@ -134,8 +91,6 @@ struct Early {
     bool              started = false, ended = false;
 };
 Early g_early;
-
-constexpr int kTurns = 480;                // the turns planned ahead for each panel (half an hour; then the plan repeats)
 
 double seconds_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_early.t0).count(); }
 
@@ -153,233 +108,91 @@ Picture read_picture(const char* name) {
     return p;
 }
 
-// splash_clips.bin, all little-endian (written by tools/splash/make_splash.py write_clips):
-//   "VIBECLP4", u32 art_w, art_h, panels, clips
-//   per panel: i32 x, y, w, h (its box in the still), u32 mask_w, mask_h, mask_bytes, shade_bytes,
-//              i32 first (the clip it opens with - the still shows that clip's opening picture there; -1 none)
-//   per clip:  char name[16], u32 fw, fh, frames, f32 fps, u32 place, f32 cx, cy, u32 frame_bytes[frames]
-//   then each panel's mask and shade (grey JPEG, mask_w x mask_h), then the clips' frames (JPEG, fw x fh)
-// Every clip has the same size, length and rate. Only the lists and the masks are read at the
-// start: the file is over a hundred MB, and a frame is read from it when the decoder wants it.
-// `place`: clips of one place carry the same number - two panels never show one place at the
-// same time (make_playlists).
-bool read_clips() {
-    std::FILE* f = nullptr;
+// The pictures there are, shuffled anew at every start (VIBE_LOADER_SEED=<n>: a fixed order).
+void list_pictures() {
+    std::error_code ec;
     for (const char* r : kRoots) {
-        g_early.clip_path = std::string(r) + "splash_clips.bin";
-        f = std::fopen(g_early.clip_path.c_str(), "rb");
-        if (f) break;
+        for (const auto& e : std::filesystem::directory_iterator(std::string(r) + "pictures", ec))
+            if (e.path().extension() == ".jpg") g_early.files.push_back(e.path().string());
+        if (!g_early.files.empty()) break;
     }
-    if (!f) { log::infof("[loader] no assets/loader/splash_clips.bin: the panels stay still"); return false; }
-    struct Closer { std::FILE* f; ~Closer() { std::fclose(f); } } closer{ f };
-    auto bad = [](const char* why) { log::warnf("[loader] splash_clips.bin is not read (%s): the panels stay still", why); return false; };
-    auto u32 = [&](uint32_t& v) { return std::fread(&v, 4, 1, f) == 1; };
-    char magic[8];
-    if (std::fread(magic, 8, 1, f) != 1 || std::memcmp(magic, "VIBECLP4", 8) != 0) return bad("another version");
-    uint32_t aw = 0, ah = 0, np = 0, n = 0;
-    if (!u32(aw) || !u32(ah) || !u32(np) || !u32(n) || np == 0 || np > 16 || n == 0 || n > 1024 || aw == 0 || ah == 0) return bad("its head");
-    std::vector<Panel> panels(np);
-    std::vector<uint32_t> mask_bytes(np), shade_bytes(np);
-    std::vector<int> first(np, -1);
-    uint64_t pos = 24;
-    for (uint32_t p = 0; p < np; ++p) {
-        uint32_t v[9];
-        for (uint32_t& x : v) if (!u32(x)) return bad("a panel");
-        shade_bytes[p] = v[7];
-        first[p] = int32_t(v[8]);
-        Panel& pn = panels[p];
-        pn.x = int(v[0]); pn.y = int(v[1]); pn.w = int(v[2]); pn.h = int(v[3]); pn.mw = int(v[4]); pn.mh = int(v[5]); mask_bytes[p] = v[6];
-        if (pn.w <= 0 || pn.h <= 0 || pn.mw <= 1 || pn.mh <= 1 || pn.mw > 8192 || pn.mh > 8192 || v[6] == 0 || v[6] > (1u << 24) || v[7] == 0 || v[7] > (1u << 24)) return bad("a panel");
-        pos += 36;
-    }
-    std::vector<std::unique_ptr<Clip>> clips;
-    for (uint32_t c = 0; c < n; ++c) {
-        auto cl = std::make_unique<Clip>();
-        if (std::fread(cl->name, 16, 1, f) != 1) return bad("a clip");
-        uint32_t v[7];
-        for (uint32_t& x : v) if (!u32(x)) return bad("a clip");
-        cl->fw = int(v[0]); cl->fh = int(v[1]); cl->frames = int(v[2]);
-        std::memcpy(&cl->fps, &v[3], 4);
-        cl->place = v[4];
-        std::memcpy(&cl->cx, &v[5], 4); std::memcpy(&cl->cy, &v[6], 4);
-        cl->cx = std::clamp(cl->cx, 0.0f, 1.0f); cl->cy = std::clamp(cl->cy, 0.0f, 1.0f);
-        if (cl->fw <= 1 || cl->fh <= 1 || cl->fw > 4096 || cl->fh > 4096 || cl->frames < 2 || cl->frames > 4096 || !(cl->fps > 0.5f && cl->fps < 121.0f)) return bad("a clip");
-        if (!clips.empty() && (cl->fw != clips[0]->fw || cl->fh != clips[0]->fh || cl->frames != clips[0]->frames || cl->fps != clips[0]->fps)) return bad("clips of different sizes");
-        cl->blob_size.resize(size_t(cl->frames));
-        for (int i = 0; i < cl->frames; ++i) {
-            uint32_t s = 0;
-            if (!u32(s) || s == 0 || s > (1u << 24)) return bad("a clip's list");
-            cl->blob_size[size_t(i)] = int(s);
-        }
-        pos += 44 + 4 * uint64_t(cl->frames);
-        clips.push_back(std::move(cl));
-    }
-    // the panels' shapes and shades
-    std::vector<uint8_t> buf;
-    for (uint32_t p = 0; p < np; ++p) {
-        Panel& pn = panels[p];
-        for (int which = 0; which < 2; ++which) {
-            const uint32_t bytes = which ? shade_bytes[p] : mask_bytes[p];
-            buf.resize(bytes);
-            if (_fseeki64(f, int64_t(pos), SEEK_SET) != 0 || std::fread(buf.data(), 1, buf.size(), f) != buf.size()) return bad("a mask");
-            pos += bytes;
-            int mw = 0, mh = 0, mn = 0;
-            unsigned char* m = stbi_load_from_memory(buf.data(), int(buf.size()), &mw, &mh, &mn, 1);
-            if (!m || mw != pn.mw || mh != pn.mh) { if (m) stbi_image_free(m); return bad("a mask"); }
-            (which ? pn.shade : pn.mask).assign(m, m + size_t(mw) * size_t(mh));
-            stbi_image_free(m);
-        }
-    }
-    for (auto& cl : clips) {                               // where each frame lies
-        cl->blob_at.resize(size_t(cl->frames));
-        for (int i = 0; i < cl->frames; ++i) { cl->blob_at[size_t(i)] = pos; pos += uint64_t(cl->blob_size[size_t(i)]); }
-    }
-    if (_fseeki64(f, 0, SEEK_END) != 0 || uint64_t(_ftelli64(f)) < pos) return bad("it is cut short");
-    // the order of this start: one pool for all panels, shuffled, no place in two panels at once
-    std::vector<uint32_t> places;
-    for (const auto& cl : clips) places.push_back(cl->place);
+    std::sort(g_early.files.begin(), g_early.files.end());
     uint32_t seed = uint32_t(std::chrono::system_clock::now().time_since_epoch().count() / 1000);
-    if (const char* e = std::getenv("VIBE_LOADER_SEED")) seed = uint32_t(std::strtoul(e, nullptr, 10));      // VIBE_LOADER_SEED=<n>: the clips in a fixed order (else a new shuffle every start)
-    g_early.order = load_progress::make_playlists(places, int(np), kTurns, seed, first);
-    log::infof("[loader] %d clips for %d panels (%d x %d, %d pictures each at %.0f a second, %.0f MB), order %u",
-               int(n), int(np), clips[0]->fw, clips[0]->fh, clips[0]->frames, double(clips[0]->fps), double(pos) / 1048576.0, seed);
-    g_early.art_w = int(aw); g_early.art_h = int(ah);
-    g_early.clips = std::move(clips);
-    g_early.panels = std::move(panels);
-    return true;
-}
-
-// What a panel shows `t` seconds into the clips. The clips take turns, one loop each: clip a at
-// frame ka (toward ka + 1 by fa); during the last kTurn seconds of a turn the next clip b comes
-// in over it (mix 0 .. 1), already running - so when the turn ends b is simply on. The panels'
-// turns are staggered: they never all change at once. Every clip has the same length.
-constexpr double kTurn = 0.8;
-struct PanelNow { int a = -1, ka = 0; float fa = 0.0f; int b = -1, kb = 0; float fb = 0.0f; float mix = 0.0f; };
-PanelNow panel_at(size_t panel, double t) {
-    PanelNow n;
-    if (panel >= g_early.order.size() || g_early.order[panel].empty() || g_early.clips.empty()) return n;
-    const std::vector<int>& ord = g_early.order[panel];
-    const Clip& c0 = *g_early.clips[0];
-    const double T = double(c0.frames) / double(c0.fps);
-    auto frame = [&](double local, int& k, float& f) {
-        const double x = std::fmod(std::max(local, 0.0), T) * double(c0.fps);
-        const double fl = std::floor(x);
-        k = int(fl) % c0.frames; f = float(x - fl);
-    };
-    const double tp = std::max(t, 0.0) + T * double(panel) / double(g_early.order.size());
-    const double turn = std::floor(tp / T);
-    const double u = tp - turn * T;
-    const size_t ti = size_t(std::fmod(turn, double(ord.size())));
-    n.a = ord[ti];
-    // (the very first turn starts at the clip's first frame; later ones came in during the turn before)
-    frame(turn < 0.5 ? u : u + kTurn, n.ka, n.fa);
-    if (u > T - kTurn && ord[(ti + 1) % ord.size()] != n.a) {
-        n.b = ord[(ti + 1) % ord.size()];
-        const double in = u - (T - kTurn);
-        frame(in, n.kb, n.fb);
-        n.mix = load_progress::smoothstep01(float(in / kTurn));
-    }
-    return n;
-}
-
-// Keeps the frames the panels show now, and those they will show in half a second, decoded;
-// frees those of the clips that have left. (VIBE_LOG_LOADER=1: a line for every clip that takes a panel.)
-void decoder_loop() {
-    std::FILE* file = std::fopen(g_early.clip_path.c_str(), "rb");
-    if (!file) return;
-    std::vector<uint8_t> jpeg;
-    const bool lg = std::getenv("VIBE_LOG_LOADER") != nullptr;      // VIBE_LOG_LOADER=1: a log line for every clip that takes a panel
-    const size_t nc = g_early.clips.size();
-    std::vector<char> active(nc, 0), was_active(nc, 0), shown(nc, 0), failed(nc, 0);
-    std::vector<int> on(g_early.panels.size(), -1);
-    while (!g_early.stop.load(std::memory_order_acquire)) {
-        const double t0 = g_early.clips_t0.load();
-        const double t = t0 < 0.0 ? 0.0 : seconds_now() - t0;
-        // what is wanted, most urgent first: [clip, frame]
-        std::vector<std::pair<int, int>> want;
-        size_t urgent = 0;
-        std::fill(active.begin(), active.end(), char(0));
-        for (int ahead = 0; ahead < 2; ++ahead) {
-            for (size_t p = 0; p < g_early.panels.size(); ++p) {
-                const PanelNow n = panel_at(p, t + 0.5 * ahead);
-                if (n.a < 0) continue;
-                const int frames = g_early.clips[size_t(n.a)]->frames;
-                want.push_back({ n.a, n.ka }); want.push_back({ n.a, (n.ka + 1) % frames });
-                active[size_t(n.a)] = 1;
-                if (n.b >= 0) { want.push_back({ n.b, n.kb }); want.push_back({ n.b, (n.kb + 1) % frames }); active[size_t(n.b)] = 1; }
-                if (ahead == 0 && on[p] != n.a) {
-                    on[p] = n.a;
-                    if (!shown[size_t(n.a)]) { shown[size_t(n.a)] = 1; g_early.clips_shown.fetch_add(1); }
-                    if (lg) log::infof("[loader] %.1f s: panel %d plays clip %d (%s)", t, int(p), n.a, g_early.clips[size_t(n.a)]->name);
-                }
-            }
-            if (ahead == 0) urgent = want.size();
-        }
-        // a clip that has left every panel: its pictures are let go
-        if (active != was_active) {
-            for (size_t c = 0; c < nc; ++c) {
-                if (active[c] || !was_active[c]) continue;
-                Clip& cl = *g_early.clips[c];
-                std::lock_guard<std::mutex> lk(cl.m);
-                for (int i = 0; i < Clip::kKept; ++i) { cl.dec[i].reset(); cl.dec_idx[i] = -1; }
-            }
-            was_active = active;
-        }
-        bool did = false, all_ready = true;
-        for (size_t wi = 0; wi < want.size(); ++wi) {
-            Clip& c = *g_early.clips[size_t(want[wi].first)];
-            const int idx = want[wi].second;
-            bool have = false;
-            { std::lock_guard<std::mutex> lk(c.m); for (int i = 0; i < Clip::kKept; ++i) if (c.dec_idx[i] == idx) have = true; }
-            if (have) continue;
-            if (wi < urgent) all_ready = false;
-            int w = 0, h = 0, ch = 0;
-            jpeg.resize(size_t(c.blob_size[size_t(idx)]));
-            unsigned char* px = nullptr;
-            if (_fseeki64(file, int64_t(c.blob_at[size_t(idx)]), SEEK_SET) == 0 && std::fread(jpeg.data(), 1, jpeg.size(), file) == jpeg.size())
-                px = stbi_load_from_memory(jpeg.data(), int(jpeg.size()), &w, &h, &ch, 3);
-            did = true;
-            Frame fr;
-            if (px && w == c.fw && h == c.fh) fr = std::make_shared<std::vector<uint8_t>>(px, px + size_t(w) * size_t(h) * 3);
-            else if (!failed[size_t(want[wi].first)]) {
-                // (said once a clip, never passed over in silence; the panel shows the neighbouring picture)
-                failed[size_t(want[wi].first)] = 1; g_early.clips_failed.fetch_add(1);
-                log::warnf("[loader] clip %d (%s): picture %d could not be %s", want[wi].first, c.name, idx, px ? "used (its size is wrong)" : "read or decoded");
-            }
-            if (px) stbi_image_free(px);
-            {   // into an empty place, or that of the frame longest past - never one that is wanted
-                // (a picture that failed is kept as an empty one: it is not tried again every round)
-                std::lock_guard<std::mutex> lk(c.m);
-                int best = -1, best_d = -1;
-                for (int i = 0; i < Clip::kKept; ++i) {
-                    bool wanted = false;
-                    for (const auto& wv : want) if (wv.first == want[wi].first && wv.second == c.dec_idx[i]) wanted = true;
-                    if (wanted) continue;
-                    const int d = c.dec_idx[i] < 0 ? 1 << 30 : ((idx - c.dec_idx[i]) % c.frames + c.frames) % c.frames;
-                    if (d > best_d) { best_d = d; best = i; }
-                }
-                if (best < 0) best = 0;
-                c.dec[best] = fr; c.dec_idx[best] = idx;
-            }
-            break;                                        // (one decode a round: the clock is read again in between)
-        }
-        if (t0 < 0.0 && all_ready && !g_early.panels.empty()) {
-            g_early.clips_t0.store(seconds_now());
-            g_early.clips_first.store(seconds_now());
-        }
-        if (!did) std::this_thread::sleep_for(std::chrono::milliseconds(3));
-    }
-    std::fclose(file);
+    if (const char* e = std::getenv("VIBE_LOADER_SEED")) seed = uint32_t(std::strtoul(e, nullptr, 10));      // VIBE_LOADER_SEED=<n>: the pictures in a fixed order (else a new shuffle every start)
+    load_progress::shuffle(g_early.files, seed);
 }
 
 #ifdef _WIN32
-// The numbers draw_loading() (loader_screen.cpp) lays the screen out with - keep in step.
+std::shared_ptr<Slide> ready_slide(int idx, int W, int H) {
+    std::lock_guard<std::mutex> lk(g_early.m);
+    for (const auto& s : g_early.ready) if (s && s->idx == idx && s->w == int(float(W) * kRoom) && s->h == int(float(H) * kRoom)) return s;
+    return nullptr;
+}
+
+// Reads the pictures as they are wanted - the one that is on and the next - and brings each to the window's size.
+void reader_loop() {
+    const int n = int(g_early.files.size());
+    std::vector<char> bad(size_t(n), 0);
+    while (!g_early.stop.load(std::memory_order_acquire)) {
+        const int W = g_early.win_w.load(), H = g_early.win_h.load();
+        const double t0 = g_early.slides_t0.load();
+        const load_progress::SlideNow now = load_progress::slide_at(t0 < 0.0 ? 0.0 : seconds_now() - t0, n);
+        bool did = false;
+        for (int k = 0; k < 2 && W > 15 && H > 15; ++k) {
+            const int idx = k ? (now.a + 1) % n : now.a;
+            if (bad[size_t(idx)] || ready_slide(idx, W, H)) continue;
+            Picture p;
+            const bool own = !(idx == 0 && g_early.pic[0].px);      // (the first is read already)
+            if (own) { int c = 0; p.px = stbi_load(g_early.files[size_t(idx)].c_str(), &p.w, &p.h, &c, 4); } else p = g_early.pic[0];
+            if (!p.px) { bad[size_t(idx)] = 1; g_early.failed.fetch_add(1); log::warnf("[loader] %s could not be read", g_early.files[size_t(idx)].c_str()); continue; }
+            auto s = std::make_shared<Slide>();
+            s->idx = idx; s->w = int(float(W) * kRoom); s->h = int(float(H) * kRoom);
+            s->px.resize(size_t(s->w) * size_t(s->h));
+            const load_progress::Cover c = load_progress::cover_fit(float(p.w), float(p.h), float(W), float(H));
+            const float sx = (c.u1 - c.u0) * float(p.w) / float(s->w), sy = (c.v1 - c.v0) * float(p.h) / float(s->h);
+            const float x0 = c.u0 * float(p.w), y0 = c.v0 * float(p.h);
+            // (each pixel the mean of the box of the picture it covers, its ends by their share)
+            std::vector<float> acc;
+            for (int y = 0; y < s->h; ++y) {
+                const float fy0 = y0 + float(y) * sy, fy1 = fy0 + std::max(sy, 1.0f);
+                const int iy0 = int(fy0), iy1 = std::min(int(std::ceil(fy1)), p.h);
+                uint32_t* dst = s->px.data() + size_t(y) * size_t(s->w);
+                for (int x = 0; x < s->w; ++x) {
+                    const float fx0 = x0 + float(x) * sx, fx1 = fx0 + std::max(sx, 1.0f);
+                    const int ix0 = int(fx0), ix1 = std::min(int(std::ceil(fx1)), p.w);
+                    float r = 0, g = 0, b = 0, w = 0;
+                    for (int j = iy0; j < iy1; ++j) {
+                        const float wy = std::min(float(j + 1), fy1) - std::max(float(j), fy0);
+                        const unsigned char* q = p.px + (size_t(j) * size_t(p.w) + size_t(ix0)) * 4;
+                        for (int i = ix0; i < ix1; ++i, q += 4) {
+                            const float k2 = wy * (std::min(float(i + 1), fx1) - std::max(float(i), fx0));
+                            r += k2 * float(q[0]); g += k2 * float(q[1]); b += k2 * float(q[2]); w += k2;
+                        }
+                    }
+                    w = 1.0f / std::max(w, 1e-6f);
+                    dst[x] = 0xFF000000u | (uint32_t(r * w + 0.5f) << 16) | (uint32_t(g * w + 0.5f) << 8) | uint32_t(b * w + 0.5f);
+                }
+                if ((y & 63) == 0 && g_early.stop.load(std::memory_order_acquire)) break;
+            }
+            if (own) stbi_image_free(p.px);
+            if (g_early.stop.load(std::memory_order_acquire)) return;
+            std::lock_guard<std::mutex> lk(g_early.m);
+            // (the place of one that is neither on nor next)
+            int at = 0;
+            for (int i = 0; i < 3; ++i) if (!g_early.ready[i] || (g_early.ready[i]->idx != now.a && g_early.ready[i]->idx != (now.a + 1) % n) || g_early.ready[i]->idx == idx) at = i;
+            g_early.ready[at] = std::move(s);
+            did = true;
+        }
+        if (!did) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+}
+
 struct Layout {
     int margin, bar_w, bar_h, bar_y, fs, fs_small, line_y;
     Layout(int W, int H) {
         margin = int(std::max(40.0f, float(W) / 18.0f));
         bar_w = W - 2 * margin;
-        bar_h = int(std::max(5.0f, float(H) / 150.0f));
+        bar_h = int(std::max(3.0f, float(H) / 270.0f));
         bar_y = H - int(std::max(64.0f, float(H) / 9.0f));
         fs = int(std::clamp(float(H) / 36.0f, 15.0f, 44.0f));
         fs_small = int(float(fs) * 0.80f);
@@ -387,30 +200,14 @@ struct Layout {
     }
 };
 
-// What the window's size fixes: the still without and with its finish, the wordmark, each
-// clip's place and tables. Made again when the size changes.
-// One of the two clips a panel can show at once (the one on, the one coming in): where the
-// window's columns and rows fall in that clip's frame, and its two stored pictures blended.
-struct Slot {
-    int clip = -1;
-    std::vector<int32_t> sx, sy;              // 16.16 frame coordinates for each column / row of the panel's box
-    int c0 = 0, c1 = 0, r0 = 0, r1 = 0;       // the part of the frame the panel sees
-    std::vector<uint8_t> buf;                 // RGB, fw x fh (only that part is filled)
-};
-struct ClipMap {
-    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;      // the window's pixels the panel's box covers
-    std::vector<uint8_t> mask, shade;         // the panel's shape and shade at the window's scale
-    Slot s[2];
-};
+// The first picture as it stands, the foot's dark and the wordmark at the window's size. Made again when the size changes.
 struct Screen {
     int W = 0, H = 0;
-    std::vector<uint32_t> raw;                // the panels cut to the window (BGRA)
+    std::vector<uint32_t> raw;                // the first picture cut to the window (BGRA)
     std::vector<uint32_t> still;              // ... darker toward the foot, the wordmark on it
     std::vector<uint16_t> grade;              // per row: how much toward the foot's dark (0 .. 256)
     int lx = 0, ly = 0, lw = 0, lh = 0;       // the wordmark's place
     std::vector<uint32_t> logo;               // premultiplied BGR + alpha in the top byte
-    std::vector<ClipMap> maps;                // one a panel
-    float kx = 1.0f, ky = 1.0f, ox = 0.0f, oy = 0.0f;      // window pixels per still pixel; the still pixel at the window's corner
 };
 
 inline uint32_t grade_px(uint32_t d, uint32_t a) {
@@ -457,19 +254,19 @@ void make_screen(Screen& S, int W, int H, bool first_start) {
             }
         }
     }
-    // darker toward the foot, so the words read on any picture (0 at 58 % of the height, 86 % at the foot)
+    // darker toward the foot, so the words read on any picture (0 at half the height, 84 % at the foot, eased)
     S.grade.assign(size_t(H), 0);
-    const int g0 = int(float(H) * 0.58f);
-    for (int y = g0; y < H; ++y) S.grade[size_t(y)] = uint16_t(0.86f * 256.0f * float(y - g0) / float(std::max(H - g0, 1)));
-    // the title (wordmark + chapter line), at the window's scale: centred, as draw_loading() places it
+    const int g0 = int(float(H) * 0.50f);
+    for (int y = g0; y < H; ++y) S.grade[size_t(y)] = uint16_t(0.84f * 256.0f * load_progress::smoothstep01(float(y - g0) / float(std::max(H - g0, 1))));
+    // the title (wordmark + chapter line), at the window's scale: small, at the lower left, as draw_loading() places it
     S.logo.clear(); S.lw = S.lh = 0;
     if (logo.px) {
         const Layout L(W, H);
         const float asp = float(logo.w) / float(logo.h);
-        S.lw = int(std::max(64.0f, std::min(float(W) * 0.56f, float(H) * 0.44f * asp)));
+        S.lw = int(std::max(64.0f, std::min(float(W) * 0.27f, float(H) * 0.22f * asp)));
         S.lh = std::max(1, int(float(S.lw) / asp));
         const int room = first_start ? int(float(L.fs_small) * 1.9f) : int(float(L.fs) * 0.5f);
-        S.lx = (W - S.lw) / 2; S.ly = L.line_y - room - S.lh;
+        S.lx = L.margin - S.lw / 24; S.ly = L.line_y - room - S.lh;
         S.logo.assign(size_t(S.lw) * size_t(S.lh), 0);
         const int nx = std::clamp(logo.w / S.lw, 1, 4), ny = std::clamp(logo.h / S.lh, 1, 4);
         for (int y = 0; y < S.lh; ++y) {
@@ -497,182 +294,76 @@ void make_screen(Screen& S, int W, int H, bool first_start) {
             for (int x = std::max(S.lx, 0); x < std::min(S.lx + S.lw, W); ++x)
                 row[x] = logo_over(row[x], S.logo[size_t(y - S.ly) * size_t(S.lw) + size_t(x - S.lx)]);
     }
-    // the panels' places: the still's pixels -> the window's, as cover_fit cut it
-    S.maps.clear();
-    if (!bg.px || g_early.art_w <= 0) return;
-    const float u_w = (c.u1 - c.u0) * float(g_early.art_w), v_h = (c.v1 - c.v0) * float(g_early.art_h);
-    S.kx = float(W) / u_w; S.ky = float(H) / v_h;                         // window pixels per still pixel
-    S.ox = c.u0 * float(g_early.art_w); S.oy = c.v0 * float(g_early.art_h);
-    for (const Panel& pn : g_early.panels) {
-        ClipMap m;
-        m.x0 = std::clamp(int(std::floor((float(pn.x) - S.ox) * S.kx)), 0, W);
-        m.x1 = std::clamp(int(std::ceil((float(pn.x + pn.w) - S.ox) * S.kx)), 0, W);
-        m.y0 = std::clamp(int(std::floor((float(pn.y) - S.oy) * S.ky)), 0, H);
-        m.y1 = std::clamp(int(std::ceil((float(pn.y + pn.h) - S.oy) * S.ky)), 0, H);
-        const int mw = m.x1 - m.x0, mh = m.y1 - m.y0;
-        if (mw > 0 && mh > 0) {
-            const float fx = float(pn.mw) / float(pn.w), fy = float(pn.mh) / float(pn.h);     // mask pixels per still pixel
-            std::vector<int32_t> sx(static_cast<size_t>(mw)), sy(static_cast<size_t>(mh));
-            for (int x = 0; x < mw; ++x) {
-                const float a = ((float(m.x0 + x) + 0.5f) / S.kx + S.ox - float(pn.x)) * fx - 0.5f;
-                sx[size_t(x)] = int32_t(std::clamp(a, 0.0f, float(pn.mw - 1) - 0.001f) * 65536.0f);
-            }
-            for (int y = 0; y < mh; ++y) {
-                const float a = ((float(m.y0 + y) + 0.5f) / S.ky + S.oy - float(pn.y)) * fy - 0.5f;
-                sy[size_t(y)] = int32_t(std::clamp(a, 0.0f, float(pn.mh - 1) - 0.001f) * 65536.0f);
-            }
-            m.mask.resize(size_t(mw) * size_t(mh)); m.shade.resize(m.mask.size());
-            for (int which = 0; which < 2; ++which)
-            for (int y = 0; y < mh; ++y) {
-                const int iy = sy[size_t(y)] >> 16; const uint32_t wy = uint32_t(sy[size_t(y)] & 0xFFFF) >> 8;
-                const uint8_t* r0 = (which ? pn.shade : pn.mask).data() + size_t(iy) * size_t(pn.mw);
-                const uint8_t* r1 = r0 + pn.mw;
-                for (int x = 0; x < mw; ++x) {
-                    const int ix = sx[size_t(x)] >> 16; const uint32_t wx = uint32_t(sx[size_t(x)] & 0xFFFF) >> 8;
-                    const uint32_t top = r0[ix] * (256 - wx) + r0[ix + 1] * wx, bot = r1[ix] * (256 - wx) + r1[ix + 1] * wx;
-                    (which ? m.shade : m.mask)[size_t(y) * size_t(mw) + size_t(x)] = uint8_t((top * (256 - wy) + bot * wy) >> 16);
-                }
-            }
-        }
-        S.maps.push_back(std::move(m));
-    }
 }
 
-// A panel's slot is turned to a clip: the clip's frame covers the panel's box, nothing stretched,
-// cut round the clip's centre of interest.
-void aim_slot(const Screen& S, const Panel& pn, const ClipMap& m, Slot& sl, int ci) {
-    if (sl.clip == ci && !sl.sx.empty()) return;
-    const Clip& cl = *g_early.clips[size_t(ci)];
-    sl.clip = ci;
-    const float s = std::max(float(pn.w) / float(cl.fw), float(pn.h) / float(cl.fh));     // still pixels per frame pixel
-    const float vw = float(pn.w) / s, vh = float(pn.h) / s;
-    const float u0 = (float(cl.fw) - vw) * cl.cx, v0 = (float(cl.fh) - vh) * cl.cy;
-    const int mw = m.x1 - m.x0, mh = m.y1 - m.y0;
-    sl.sx.resize(size_t(mw)); sl.sy.resize(size_t(mh));
-    for (int x = 0; x < mw; ++x) {
-        const float a = ((float(m.x0 + x) + 0.5f) / S.kx + S.ox - float(pn.x)) / s + u0 - 0.5f;
-        sl.sx[size_t(x)] = int32_t(std::clamp(a, 0.0f, float(cl.fw - 1) - 0.001f) * 65536.0f);
-    }
-    for (int y = 0; y < mh; ++y) {
-        const float a = ((float(m.y0 + y) + 0.5f) / S.ky + S.oy - float(pn.y)) / s + v0 - 0.5f;
-        sl.sy[size_t(y)] = int32_t(std::clamp(a, 0.0f, float(cl.fh - 1) - 0.001f) * 65536.0f);
-    }
-    sl.c0 = sl.sx.front() >> 16; sl.c1 = std::min((sl.sx.back() >> 16) + 2, cl.fw);
-    sl.r0 = sl.sy.front() >> 16; sl.r1 = std::min((sl.sy.back() >> 16) + 2, cl.fh);
-    sl.buf.resize(size_t(cl.fw) * size_t(cl.fh) * 3);
+// The picture(s) of this moment into the scene's rows y0 .. y1: the moving cut of a (and of b over it by mix), the foot's dark,
+// the wordmark. Bilinear in 16.16 steps with 5 bits of weight: a move of a fraction of a pixel is a move, not a jump.
+struct Cut { const Slide* s = nullptr; int32_t x0 = 0, y0 = 0, step = 0; };
+Cut cut_of(const Slide& s, int W, int H, const load_progress::SlideMove& m) {
+    // (zoom 1: the whole picture; kRoom: one of its pixels a pixel of the window)
+    const float k = kRoom / m.zoom, room_x = float(s.w) - float(W) * k, room_y = float(s.h) - float(H) * k;
+    Cut c; c.s = &s;
+    c.step = int32_t(k * 65536.0f);
+    c.x0 = int32_t(std::clamp(room_x * (0.5f + 0.5f * m.x), 0.0f, std::max(room_x, 0.0f)) * 65536.0f);
+    c.y0 = int32_t(std::clamp(room_y * (0.5f + 0.5f * m.y), 0.0f, std::max(room_y, 0.0f)) * 65536.0f);
+    return c;
 }
-
-// The slot's clip at frame k, a of the way to k + 1, into the slot's buffer. False: the decoder is behind.
-bool fill_slot(Slot& sl, int k, float a) {
-    Clip& cl = *g_early.clips[size_t(sl.clip)];
-    Frame f0 = cl.get(k), f1 = cl.get((k + 1) % cl.frames);
-    if (!f0 && !f1) return false;
-    if (!f0) { f0 = f1; a = 0.0f; }
-    if (!f1) { f1 = f0; a = 0.0f; }
-    const uint32_t wa = uint32_t(std::clamp(a, 0.0f, 1.0f) * 256.0f);
-    for (int y = sl.r0; y < sl.r1; ++y) {
-        const size_t at = (size_t(y) * size_t(cl.fw) + size_t(sl.c0)) * 3, n = size_t(sl.c1 - sl.c0) * 3;
-        const uint8_t* p = f0->data() + at; const uint8_t* q = f1->data() + at;
-        uint8_t* o = sl.buf.data() + at;
-        for (size_t j = 0; j < n; ++j) o[j] = uint8_t((p[j] * (256 - wa) + q[j] * wa) >> 8);
-    }
-    return true;
-}
-
-// One panel's rows y_from .. y_to of its box, into the scene (BGRA): its clip (and, while the
-// next comes in, that one over it by mix256) through the panel's mask over the raw still, then
-// the finish (the dark toward the foot, the wordmark).
-void set_clip_rows(const Screen& S, const ClipMap& m, uint32_t mix256, uint32_t fade256, uint32_t* scene, int y_from, int y_to) {
-    const int mw = m.x1 - m.x0;
-    const Slot& A = m.s[0]; const Slot& B = m.s[1];
-    const int fwA = g_early.clips[size_t(A.clip)]->fw;
-    const int fwB = mix256 ? g_early.clips[size_t(B.clip)]->fw : 0;
-    auto sample = [](const Slot& sl, int fw, int x, int y, uint32_t& r, uint32_t& g, uint32_t& b) {
-        const int iy = sl.sy[size_t(y)] >> 16; const uint32_t fy = uint32_t(sl.sy[size_t(y)] & 0xFFFF) >> 8;
-        const int ix = sl.sx[size_t(x)] >> 16; const uint32_t fx = uint32_t(sl.sx[size_t(x)] & 0xFFFF) >> 8;
-        const uint8_t* p0 = sl.buf.data() + (size_t(iy) * size_t(fw) + size_t(ix)) * 3;
-        const uint8_t* p1 = p0 + size_t(fw) * 3;
-        const uint32_t w00 = (256 - fx) * (256 - fy), w10 = fx * (256 - fy), w01 = (256 - fx) * fy, w11 = fx * fy;
-        r = (p0[0] * w00 + p0[3] * w10 + p1[0] * w01 + p1[3] * w11) >> 16;
-        g = (p0[1] * w00 + p0[4] * w10 + p1[1] * w01 + p1[4] * w11) >> 16;
-        b = (p0[2] * w00 + p0[5] * w10 + p1[2] * w01 + p1[5] * w11) >> 16;
+void slide_rows(const Screen& S, const Cut& A, const Cut& B, uint32_t mix, uint32_t* scene, int y0, int y1) {
+    const auto lerp2 = [](uint32_t a, uint32_t b, uint32_t w) {      // (w of 32; two channels at a time)
+        const uint32_t rb = ((a & 0xFF00FFu) * (32 - w) + (b & 0xFF00FFu) * w + 0x100010u) >> 5 & 0xFF00FFu;
+        const uint32_t g = ((a & 0x00FF00u) * (32 - w) + (b & 0x00FF00u) * w + 0x001000u) >> 5 & 0x00FF00u;
+        return rb | g;
     };
-    for (int y = y_from; y < y_to; ++y) {
-        const int wy_ = m.y0 + y;
-        const uint8_t* mk = m.mask.data() + size_t(y) * size_t(mw);
-        const uint8_t* sd = m.shade.data() + size_t(y) * size_t(mw);
-        const uint32_t* raw = S.raw.data() + size_t(wy_) * size_t(S.W) + size_t(m.x0);
-        uint32_t* dst = scene + size_t(wy_) * size_t(S.W) + size_t(m.x0);
-        const uint32_t ga = S.grade[size_t(wy_)];
-        const bool in_logo_rows = wy_ >= S.ly && wy_ < S.ly + S.lh;
-        for (int x = 0; x < mw; ++x) {
-            const uint32_t mv = mk[x];
-            if (!mv) continue;                           // (another panel's, or a gutter: not this panel's to write)
-            uint32_t cr, cg, cb;
-            sample(A, fwA, x, y, cr, cg, cb);
-            if (mix256) {
-                uint32_t br, bg, bb;
-                sample(B, fwB, x, y, br, bg, bb);
-                cr = (cr * (256 - mix256) + br * mix256) >> 8;
-                cg = (cg * (256 - mix256) + bg * mix256) >> 8;
-                cb = (cb * (256 - mix256) + bb * mix256) >> 8;
+    const auto row_of = [&](const Cut& c, int y, const uint32_t*& r0, const uint32_t*& r1, uint32_t& wy) {
+        const int64_t v = int64_t(c.y0) + int64_t(c.step) * y;
+        const int iy = std::clamp(int(v >> 16), 0, c.s->h - 1);
+        r0 = c.s->px.data() + size_t(iy) * size_t(c.s->w); r1 = iy + 1 < c.s->h ? r0 + c.s->w : r0;
+        wy = uint32_t(v & 0xFFFF) >> 11;
+    };
+    for (int y = y0; y < y1; ++y) {
+        uint32_t* dst = scene + size_t(y) * size_t(S.W);
+        const uint32_t *a0, *a1, *b0 = nullptr, *b1 = nullptr; uint32_t wa, wb = 0;
+        row_of(A, y, a0, a1, wa);
+        if (mix) row_of(B, y, b0, b1, wb);
+        const uint32_t dark = S.grade[size_t(y)];
+        int64_t ua = A.x0, ub = B.x0;
+        for (int x = 0; x < S.W; ++x) {
+            const int ia = std::min(int(ua >> 16), A.s->w - 2); const uint32_t xa = uint32_t(ua & 0xFFFF) >> 11;
+            uint32_t p = lerp2(lerp2(a0[ia], a0[ia + 1], xa), lerp2(a1[ia], a1[ia + 1], xa), wa);
+            ua += A.step;
+            if (mix) {
+                const int ib = std::min(int(ub >> 16), B.s->w - 2); const uint32_t xb = uint32_t(ub & 0xFFFF) >> 11;
+                const uint32_t q = lerp2(lerp2(b0[ib], b0[ib + 1], xb), lerp2(b1[ib], b1[ib + 1], xb), wb);
+                const uint32_t rb = ((p & 0xFF00FFu) * (256 - mix) + (q & 0xFF00FFu) * mix) >> 8 & 0xFF00FFu;
+                p = rb | (((p & 0x00FF00u) >> 8) * (256 - mix) + ((q & 0x00FF00u) >> 8) * mix & 0x00FF00u);
+                ub += B.step;
             }
-            const uint32_t sh = sd[x];                   // (200 = as it is)
-            cr = std::min((cr * sh * 328u) >> 16, 255u); cg = std::min((cg * sh * 328u) >> 16, 255u); cb = std::min((cb * sh * 328u) >> 16, 255u);      // (x 328 / 65536: / 200)
-            const uint32_t a = (mv * fade256) >> 8;      // 0 .. 255
-            const uint32_t d = raw[x];
-            const uint32_t a1 = a + (a >> 7);             // (0 .. 256: a shift instead of a division by 255)
-            const uint32_t r = (((d >> 16) & 255) * (256 - a1) + cr * a1) >> 8;
-            const uint32_t g = (((d >> 8) & 255) * (256 - a1) + cg * a1) >> 8;
-            const uint32_t b = ((d & 255) * (256 - a1) + cb * a1) >> 8;
-            uint32_t px = 0xFF000000u | (r << 16) | (g << 8) | b;
-            if (ga) px = grade_px(px, ga);
-            if (in_logo_rows) {
-                const int lx = m.x0 + x - S.lx;
-                if (lx >= 0 && lx < S.lw) px = logo_over(px, S.logo[size_t(wy_ - S.ly) * size_t(S.lw) + size_t(lx)]);
-            }
-            dst[x] = px;
+            dst[x] = dark ? grade_px(p, dark) : 0xFF000000u | p;
         }
+        if (y >= S.ly && y < S.ly + S.lh)
+            for (int x = std::max(S.lx, 0); x < std::min(S.lx + S.lw, S.W); ++x)
+                dst[x] = logo_over(dst[x], S.logo[size_t(y - S.ly) * size_t(S.lw) + size_t(x - S.lx)]);
     }
 }
-
-// All panels into the scene as they are `t` seconds in. False: nothing was ready to set.
-bool set_clips(Screen& S, uint32_t* scene, double t, float fade) {
-    struct Job { ClipMap* m; uint32_t mix256; };
-    std::vector<Job> jobs;
-    for (size_t p = 0; p < g_early.panels.size() && p < S.maps.size(); ++p) {
-        const PanelNow n = panel_at(p, t);
-        ClipMap& m = S.maps[p];
-        if (n.a < 0 || m.mask.empty()) continue;
-        // (the clip that came in is the one on now: its slot becomes the first)
-        if (m.s[0].clip != n.a && m.s[1].clip == n.a) std::swap(m.s[0], m.s[1]);
-        aim_slot(S, g_early.panels[p], m, m.s[0], n.a);
-        if (!fill_slot(m.s[0], n.ka, n.fa)) { m.s[0].clip = -1; continue; }       // (the panel keeps what it shows)
-        uint32_t mix256 = 0;
-        if (n.b >= 0 && n.mix > 0.0f) {
-            aim_slot(S, g_early.panels[p], m, m.s[1], n.b);
-            if (fill_slot(m.s[1], n.kb, n.fb)) mix256 = uint32_t(std::clamp(n.mix, 0.0f, 1.0f) * 256.0f);
-        }
-        jobs.push_back({ &m, mix256 });
-    }
-    if (jobs.empty()) return false;
-    const uint32_t fade256 = uint32_t(std::clamp(fade, 0.0f, 1.0f) * 256.0f);
+// t: seconds since the first picture began to move. false: nothing is ready (the scene keeps what it shows).
+bool set_slides(const Screen& S, uint32_t* scene, double t) {
+    static int last_on = -1;
+    const int n = int(g_early.files.size());
+    if (n == 0) return false;
+    const load_progress::SlideNow now = load_progress::slide_at(t, n);
+    const std::shared_ptr<Slide> a = ready_slide(now.a, S.W, S.H), b = now.mix > 0.0f ? ready_slide(now.b, S.W, S.H) : nullptr;
+    if (!a) return false;
+    if (now.a != last_on) { last_on = now.a; g_early.shown.fetch_add(1); if (std::getenv("VIBE_LOG_LOADER")) log::infof("[loader] picture %s", g_early.files[size_t(now.a)].c_str()); }      // VIBE_LOG_LOADER=1: a log line for every picture that comes on
+    const Cut A = cut_of(*a, S.W, S.H, now.move_a), B = b ? cut_of(*b, S.W, S.H, now.move_b) : Cut{};
+    const uint32_t mix = b ? uint32_t(now.mix * 256.0f) : 0u;
     // A large window: the rows are shared out over a few threads (the painting must stay cheap).
-    // (2026-12-05: from 720p on - a panel's pixel now samples two clips through a cut of their own; one thread drew 12 a second)
     const int threads = S.W * S.H >= 1280 * 720 ? 4 : 1;
-    auto run = [&](int part) {
-        for (const Job& j : jobs) {
-            const int rows = j.m->y1 - j.m->y0;
-            set_clip_rows(S, *j.m, j.mix256, fade256, scene, rows * part / threads, rows * (part + 1) / threads);
-        }
-    };
-    if (threads == 1) run(0);
-    else {
-        std::thread th[3];
-        for (int i = 0; i < 3; ++i) th[i] = std::thread(run, i + 1);
-        run(0);
-        for (std::thread& x : th) x.join();
-    }
+    auto run = [&](int part) { slide_rows(S, A, B, mix, scene, S.H * part / threads, S.H * (part + 1) / threads); };
+    if (threads == 1) { run(0); return true; }
+    std::thread th[3];
+    for (int i = 0; i < 3; ++i) th[i] = std::thread(run, i + 1);
+    run(0);
+    for (std::thread& x : th) x.join();
     return true;
 }
 
@@ -813,9 +504,8 @@ void studio_card(HWND hwnd, RatingBadge& rating) {
 void paint_loop(RatingBadge& rating) {
     HWND hwnd = static_cast<HWND>(g_early.hwnd);
     Screen S;
-    Canvas scene, back;                    // the picture (still + clips); what goes to the window
+    Canvas scene, back;                    // the picture; what goes to the window
     bool scene_first = false;
-    size_t scene_clips = 0;
     HFONT font = nullptr, font_small = nullptr;
     int font_px = 0;
     double last_paint = -1.0, last_full = -1.0, last_scene = -1.0, scene_cost = 0.0;
@@ -828,28 +518,25 @@ void paint_loop(RatingBadge& rating) {
         HDC dc = GetDC(hwnd);
         if (!dc) break;
         bool full = false;
-        // (also made again when the clips have been read: their places are part of it)
-        const size_t n_clips = g_early.read_done.load(std::memory_order_acquire) ? g_early.clips.size() : 0;
-        if (W != scene.w || H != scene.h || sh.first_start != scene_first || n_clips != scene_clips) {
+        if (W != scene.w || H != scene.h || sh.first_start != scene_first) {
             if (W != scene.w || H != scene.h) { scene.make(dc, W, H); back.make(dc, W, H); }
             if (scene.ok()) {
                 make_screen(S, W, H, sh.first_start);
-                if (n_clips == 0) S.maps.clear();
                 std::memcpy(scene.bits, S.still.data(), S.still.size() * 4);
             }
-            scene_first = sh.first_start; scene_clips = n_clips;
+            scene_first = sh.first_start;
+            g_early.win_w.store(W); g_early.win_h.store(H);
             last_scene = -1.0;
             full = true;
         }
         double t = seconds_now();
         if (t - last_full > 0.5) full = true;
         if (scene.ok() && back.ok()) {
-            // The clips, when they play and when it is their turn (at most 40 % of this thread's time).
-            const double ct0 = g_early.clips_t0.load();
-            if (ct0 >= 0.0 && !S.maps.empty() && t - last_scene >= std::max(1.0 / 61.0, scene_cost * 2.5)) {
+            // The pictures: the first one stands as make_screen drew it until its larger copy is ready, and moves from there.
+            if (g_early.slides_t0.load() < 0.0 && !g_early.files.empty() && ready_slide(0, W, H)) g_early.slides_t0.store(t);
+            if (const double st0 = g_early.slides_t0.load(); st0 >= 0.0 && t - last_scene >= std::max(1.0 / 61.0, scene_cost * 2.5)) {
                 const double c0 = seconds_now();
-                const float fade = load_progress::smoothstep01(float((t - ct0) / 0.7));       // in over the still
-                if (set_clips(S, scene.bits, t - ct0, fade)) {
+                if (set_slides(S, scene.bits, t - st0)) {
                     full = true;
                     g_early.scene_updates.fetch_add(1);
                 }
@@ -988,22 +675,19 @@ void paint_loop(RatingBadge& rating) {
 #endif
 
 void thread_body() {
-    g_early.pic[0] = read_picture("splash_panels.jpg");
+    list_pictures();
+    if (!g_early.files.empty()) { int n = 0; Picture& p = g_early.pic[0]; p.px = stbi_load(g_early.files[0].c_str(), &p.w, &p.h, &n, 4); }
+    else log::warnf("[loader] no pictures in assets/loader/pictures: the loading screen stays dark");
     g_early.pic[1] = read_picture("splash_logo.png");
 #ifdef _WIN32
     if (g_early.paints.load()) {
-        // The still is painted at once; the clips' list is read behind it (the frames as they are wanted) and
-        // decoded by a thread of their own. VIBE_LOADER_STILL=1: no clips.
-        std::thread reader([] {
-            if (!std::getenv("VIBE_LOADER_STILL") && read_clips())
-                g_early.decoder = std::thread(decoder_loop);
-            g_early.read_done.store(true, std::memory_order_release);
-        });
+        // The first picture is painted at once; the others are read behind it. VIBE_LOADER_STILL=1: only the first, standing still.
+        if (!std::getenv("VIBE_LOADER_STILL") && !g_early.files.empty()) g_early.reader = std::thread(reader_loop);
+        g_early.read_done.store(true, std::memory_order_release);
         RatingBadge rating;
         studio_card(static_cast<HWND>(g_early.hwnd), rating);
         paint_loop(rating);
-        reader.join();
-        if (g_early.decoder.joinable()) g_early.decoder.join();
+        if (g_early.reader.joinable()) g_early.reader.join();
         return;
     }
 #endif
@@ -1057,8 +741,7 @@ void art_free() {
     if (!g_early.started) return;
     early_end();
     for (Picture& p : g_early.pic) { if (p.px) stbi_image_free(p.px); p = Picture{}; }
-    g_early.clips.clear();
-    g_early.panels.clear();
+    for (auto& r : g_early.ready) r.reset();
     std::vector<uint32_t>().swap(g_early.last);
     g_early.last_w = g_early.last_h = 0;
 }
@@ -1067,11 +750,11 @@ void paint_stats(PaintStats& s) {
     s.first_paint_s = g_early.first_paint.load();
     s.frames = g_early.frames.load();
     s.longest_gap_s = g_early.longest_gap.load();
-    s.clips = int(g_early.clips.size());
-    s.clips_first_s = g_early.clips_first.load();
-    s.clip_updates = g_early.scene_updates.load();
-    s.clips_shown = g_early.clips_shown.load();
-    s.clips_failed = g_early.clips_failed.load();
+    s.pictures = int(g_early.files.size());
+    s.moves_from_s = g_early.slides_t0.load();
+    s.moves = g_early.scene_updates.load();
+    s.shown = g_early.shown.load();
+    s.failed = g_early.failed.load();
 }
 
 }  // namespace vibe::loader

@@ -67,11 +67,10 @@ namespace vibe {
 // ---------------------------------------------------------------------
 // THE LOADING SCREEN (2026-12-03; docs/ARCHITECTURE.md "The loading screen").
 //
-//   WHAT IS SHOWN   two pictures made by tools/splash/make_splash.py from the game's own test
-//                   shots: assets/loader/splash_panels.jpg (four inked panels, cut to the screen's
-//                   shape from the middle) and splash_logo.png (the wordmark, placed by the
-//                   screen so it is whole on a screen of any shape). Over them the stage in
-//                   words, a percentage, the bar, a tip that changes every few seconds and - on a
+//   WHAT IS SHOWN   (2026-12-26) real pictures of the game over the whole screen, one at a time, slowly moving and
+//                   dissolving into the next (assets/loader/pictures/*.jpg, a new order every start;
+//                   until then four drawn comic panels); at the lower left the wordmark (splash_logo.png), the stage in
+//                   words, a percentage, a thin bar, a tip that changes every few seconds and - on a
 //                   first start - the note that shaders are prepared once.
 //   WHO DRAWS IT    While the game loads: a thread of its own (loader_early.cpp), with GDI, 60
 //                   times a second whatever the main thread is busy with. It asks shown_now()
@@ -215,12 +214,15 @@ void draw_loading(ImDrawList* dl, ImVec2 disp, ImFont* font, float alpha, float 
         dl->AddImage(g_ld.id[0], ImVec2(0, 0), disp, ImVec2(c.u0, c.v0), ImVec2(c.u1, c.v1), col(255, 255, 255));
     }
     // Darker toward the foot, so the words read on any picture.
-    dl->AddRectFilledMultiColor(ImVec2(0, H * 0.58f), ImVec2(W, H), col(6, 7, 10, 0.0f), col(6, 7, 10, 0.0f),
-                                col(6, 7, 10, 0.86f), col(6, 7, 10, 0.86f));
+    for (int k = 0; k < 8; ++k) {      // (eased, as the painting thread's rows)
+        const float a0 = 0.84f * load_progress::smoothstep01(float(k) / 8.0f), a1 = 0.84f * load_progress::smoothstep01(float(k + 1) / 8.0f);
+        dl->AddRectFilledMultiColor(ImVec2(0, H * (0.5f + 0.0625f * float(k))), ImVec2(W, H * (0.5625f + 0.0625f * float(k))), col(6, 7, 10, a0), col(6, 7, 10, a0),
+                                    col(6, 7, 10, a1), col(6, 7, 10, a1));
+    }
 
     const float margin = std::max(40.0f, W / 18.0f);
     const float bar_w = W - 2.0f * margin;
-    const float bar_h = std::max(5.0f, H / 150.0f);
+    const float bar_h = std::max(3.0f, H / 270.0f);
     const float bar_y = H - std::max(64.0f, H / 9.0f);
     const float fs = std::clamp(H / 36.0f, 15.0f, 44.0f);         // the stage line
     const float fs_small = fs * 0.80f;
@@ -233,13 +235,13 @@ void draw_loading(ImDrawList* dl, ImVec2 disp, ImFont* font, float alpha, float 
     };
     const float line_y = bar_y - fs - std::max(10.0f, fs * 0.45f);
 
-    // The title (wordmark + chapter line): centred, above the stage line; it moves a little against the panels.
+    // The title (wordmark + chapter line): small, at the lower left above the stage line.
     if (g_ld.id[1] && g_ld.tex[1].height > 0) {
         const float asp = float(g_ld.tex[1].width) / float(g_ld.tex[1].height);
-        float lw = std::max(64.0f, std::min(W * 0.56f, H * 0.44f * asp));
+        float lw = std::max(64.0f, std::min(W * 0.27f, H * 0.22f * asp));
         const float lh = lw / asp;
         const float room = first_start ? fs_small * 1.9f : fs * 0.5f;
-        const float x0 = (W - lw) * 0.5f - pan_x * W * 0.0022f;
+        const float x0 = margin - lw / 24.0f - pan_x * W * 0.0022f;
         const float y0 = line_y - room - lh - pan_y * H * 0.0022f;
         dl->AddImage(g_ld.id[1], ImVec2(x0, y0), ImVec2(x0 + lw, y0 + lh), ImVec2(0, 0), ImVec2(1, 1), col(255, 255, 255));
     }
@@ -429,12 +431,12 @@ void VulkanEngine::loader_upload_art_() {
         }
     }
     pq_lut_for(std::max(80.0f, rt_.hdr_paper_nits));
-    static const char* const kNames[2] = { "loader/splash_panels", "loader/splash_logo" };
+    static const char* const kNames[2] = { "loader/pictures", "loader/splash_logo" };
     for (int i = 0; i < 2; ++i) {
         int w = 0, h = 0;
         const unsigned char* px = loader::art_pixels(i, w, h);
         if (!px || w <= 0 || h <= 0) {
-            log::warnf("[loader] assets/loader/%s missing: the loading screen goes without it", i == 0 ? "splash_panels.jpg" : "splash_logo.png");
+            log::warnf("[loader] assets/loader/%s missing: the loading screen goes without it", i == 0 ? "pictures" : "splash_logo.png");
             continue;
         }
         std::vector<unsigned char> pq;
@@ -607,9 +609,9 @@ void VulkanEngine::loader_finish_() {
     loader::paint_stats(ps);
     const int paint_frames = ps.frames;
     if (paint_frames > 0) { g_ld.frames = paint_frames; g_ld.longest_gap = ps.longest_gap_s; g_ld.first_frame_s = ps.first_paint_s; }
-    if (ps.clips > 0)
-        log::infof("[loader] %d clips: playing from %.2f s, %d of them shown during this start, %d with a picture that failed; the panels set %d times (%.0f a second)", ps.clips, ps.clips_first_s, ps.clips_shown, ps.clips_failed, ps.clip_updates,
-                   ps.clips_first_s >= 0.0 ? double(ps.clip_updates) / std::max(loader::anim_seconds() - ps.clips_first_s, 0.1) : 0.0);
+    if (ps.pictures > 0)
+        log::infof("[loader] %d pictures: moving from %.2f s, %d of them shown during this start, %d not read; the picture set %d times (%.0f a second)", ps.pictures, ps.moves_from_s, ps.shown, ps.failed, ps.moves,
+                   ps.moves_from_s >= 0.0 ? double(ps.moves) / std::max(loader::anim_seconds() - ps.moves_from_s, 0.1) : 0.0);
     const double total = std::chrono::duration<double>(Clock::now() - g_ld.t_init).count();
     const int shaders = vkpipe::shaders_loaded();
     log::infof("[loader] start-up %.2f s: first picture after %.2f s, %d frames (%s), longest time without one %.0f ms; %d shaders%s",
@@ -652,7 +654,7 @@ void VulkanEngine::loader_fade_draw_() {
             int w = 0, h = 0;
             const uint32_t* px = loader::last_frame(w, h);
             // VIBE_LOADER_SHOT=<file.ppm>: the painter's last picture, as the window showed it, to a file (pictures of the
-            // loading screen with its clips - with VIBE_LOADER_LINGER, VIBE_LOADER_SEED; tools/splash/README.txt)
+            // loading screen - with VIBE_LOADER_LINGER, VIBE_LOADER_SEED; tools/splash/README.txt)
             if (const char* shot = std::getenv("VIBE_LOADER_SHOT"); shot && px && w > 0 && h > 0) {      // VIBE_LOADER_SHOT=<file.ppm>: the loading screen's last picture to a file
                 if (std::FILE* f = std::fopen(shot, "wb")) {
                     std::fprintf(f, "P6\n%d %d\n255\n", w, h);

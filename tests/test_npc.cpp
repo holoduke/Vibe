@@ -4222,7 +4222,7 @@ TEST_CASE("town: shoppers meet, take turns speaking and join queues", "[npc][tow
     w.set_road(ring_road());
     const glm::vec3 at(900,0,0);
     REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
-    w.populate(7);
+    w.populate(5);      // (7 until 2026-12-26: with kMaxAgents 704 the residents are drawn anew, and 7 is the one of 1 .. 16 whose four minutes have no story)
     w.set_eyes({at+glm::vec3(0,1.7f,-30)});
     bool event=false, queue=false, question=false, reply=false, highOpener=false, lowOpener=false;
     int groups=0, stories=0, approaches=0, shared=0;

@@ -317,9 +317,34 @@ Each accepted site uses 17 cross sections fitted to the waterline and the ground
 
 The three mesh levels share rim points. The formation system streams the visible levels and nearby colliders. Both the player and rigid bodies use the middle mesh. The survey runs once during placement. The banks describe accumulated erosion and stay fixed during play.
 
+**The close bank (2026-12-26, the owner: "the overhang meshes at banks near river are flat").** Within 55 m the bank is `cut_bank.h close()`, a mesh of its own on the same outline (`relief()`: the coarse section resampled at about 10 cm):
+
+- Beds of soil stand out or are washed back in steps (`bed_out`). `cb_bed` in `rock_form.glsl` is the same rule and colours the same beds: clay, sand, washed gravel. Keep the two in step.
+- Rills and clods in the bare face; a turf mat with a ragged edge that hangs over it, grass drooping from it, roots with side roots under it.
+- Sods that slid down and stones washed out at the foot. A stone is marked by `v` -6, a blade -4, a root -2.
+- The upper face of the mat stays where the collision mesh (the middle level) has it.
+- The face stands 0.85 m out over the water. Before, the slope it was cut from, which is still drawn, hid its lower half and the undercut.
+- No bank where the ground climbs on right behind the edge (over 1.5 m between 3.1 and 4.8 m back): there it was a green slab stuck to a hillside.
+
 Run `--tests=river_bank` for placement, mesh closure and player clearance. With `VIBE_LOG_ROCKS=1`, search the game log for `cut_river`, `cut_stream` and `cut_shore` to locate the banks and their water-facing directions.
 
+## The castle's island (2026-12-26)
+
+The owner: "the base of the castle is too square". The height formula lifts a square pad for the castle, and that square was the shore. `engine/castle_island.h` puts an island with an uneven outline round it (test `[castle_island]`).
+
+- It is laid on the stored heights AFTER the baseline is taken (`places/world.cpp`, before the castle road is cut). The shader adds the difference between the two, so the ground, the physics, the grass and the bakes have it and no shader knows of it.
+- `rock_formations.cpp place_castle_shore`: boulders in twos and threes along the water, not where the causeway comes ashore.
+
 ## Cliff walls and rock detail
+
+2026-12-26, black cliffs (the owner: "let them blend in nicely. and black rocks with lots of small rocks and medium rocks"):
+the sea cliffs (`sea_cliffs.glsl` `scl_colour`) and the grey rock elsewhere (`rock_form.glsl` `rf_colour`, the steep face in
+`terrain_rm_main_ground.glsl` - one tone, keep the two in step) are dark basalt. The loose rocks (`scree_stream.cpp`,
+`scatter.cpp` `scree_place`) no longer end at the home tile: beyond it a 40 m chunk is made on a worker (`far_chunk`: a look at the
+slope every 5 m first, then a 1.25 m grid of heights; only a placed stone asks for the exact ground), so the sea cliffs have them too.
+By a cliff - its foot or its rim - there are up to 14 candidates a cell instead of 5. The stone carpet (`tuft_place.comp` `cliff_near`)
+lays small stones at a foot and a rim. Both mark a black stone by a colour factor under 0.6 (loose rock) / 0.30 (carpet), read in `scatter.frag`.
+
 
 The 19 inland walls and six coastal walls in `assets/cliffs` keep their distinct rock types and bedding directions. Blender rounds the exposed relief along the original slope normal before adding the smaller joints. The relief limit scales with the shorter side of each wall. Coastal walls allow deeper ledges. Every wall has three detail levels, a collision grid and three texture layers. The middle mesh drives walking and physics. The largest wall has 38,000, 9,800 and 1,850 triangles at its three levels.
 
@@ -1902,6 +1927,8 @@ it. make it realistic and nice. maybe the water below more blueish because of sa
   overflow" - `wm_stamps` is inlined at every height evaluation). As tiles the height costs the terrain shader
   nothing new; the patch terrain, the RT mesh, physics, grass, woods and the bake take them as every region tile.
   The RT-shadow rule holds: the tiles are part of the base ground.
+  (2026-12-25: the tiles hold `world_sea_cliffs_delta` (`engine/terrain.h`), the rule as it is UNDER roads and places: nothing on a road.
+  Raven Point's levels are part of the rule: `engine/russet_point.h`. Run `vibe_roadbake` first, then `vibe_placeauthor sea_cliffs`, after a change there.)
 - **Colour** (`shaders/sea_cliffs.glsl`, its twin of the line, height and zone; `scl_zone`, `scl_colour`): red,
   ochre, buff and pale pink level beds 1 - 2 m, broad 8 m bands, laminae, iron bands, dark streaks from the rim,
   the foot dark and wet, an algae band at the tide line. Used by the terrain's steep face near

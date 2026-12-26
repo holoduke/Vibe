@@ -173,8 +173,15 @@ void destroy_scatter(VmaAllocator alloc, ScatterSet& s);
 // camera by vk_engine/scree_stream.cpp. Deterministic (hashes of the cell).
 constexpr float kScreeCell = 5.0f;
 constexpr int   kScreeMeshes = 4;
+// Beyond the home tile (chunks made on a worker): the exact ground (h_at is then a grid read ahead), where nothing may
+// stand, and the water's level at a point.
+struct ScreeWide {
+    std::function<float(float, float)> exact, level;
+    std::function<bool(float, float, float)> blocked;
+};
 int scree_place(const ScatterParams& params, const std::function<float(float, float)>& h_at,
-                int cx0, int cx1, int cz0, int cz1, std::vector<ScatterInstance>* out, int* at_cliff = nullptr);
+                int cx0, int cx1, int cz0, int cz1, std::vector<ScatterInstance>* out, int* at_cliff = nullptr,
+                const ScreeWide* wide = nullptr);
 // The angular scree mesh `kind` (0 .. kScreeMeshes - 1): flat faces, base 0.3 below its middle.
 void build_scree_mesh_data(int kind, std::vector<Vertex>& verts, std::vector<uint32_t>& idx);
 // Scree mesh `kind`'s outline at scale 1: the largest horizontal radius and its lowest point
