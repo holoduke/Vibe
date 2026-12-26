@@ -263,7 +263,7 @@ The forest, where nearly every pixel is lit, pays the extra full-screen draw (0 
 **2x2 shading rate for the lighting** (the other blocker wave 2 named): not done. The history writes (`u_gi_hist*`, `u_gi_fast*`) sit in the middle of the bounce-light code (the denoiser reads the history, mixes and writes it per pixel, about 300 lines), and the lamp / reflection filter records are written from the lit result. Moving them into a compute pass afterwards needs the pass's intermediate values (raw bounce light, sky visibility, motion test) stored per pixel - several new render-size images and a rewrite of the denoiser's path - for a saving that would come with a visible softening of the lighting. Far larger than this item.
 
 ## The lighting round of 26 December 2026
-RTX 4080, 3440 x 1400, DLSS with Ray Reconstruction at 0.5, the owner's settings; ms of the whole GPU frame. The rule of the round: **the picture must not change and must not get noisier**. Checked with stills old / new and with seven pictures of one held view (how much each pixel changes between them).
+RTX 4080, 3440 x 1400, DLSS with Ray Reconstruction at 0.5, the owner's settings; ms of the whole GPU frame. The rule of the round: **the picture must not change and must not get noisier**. Checked with stills old / new and with seven pictures of one held view (`tools/perf/flicker.sh`: how much each pixel changes between them).
 
 | step | club | service station |
 |---|---:|---:|

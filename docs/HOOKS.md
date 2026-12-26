@@ -722,7 +722,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_REFLECTION_BOUNDS` | `engine/vk_engine/terrain/terrain_textures.cpp` |  |  |
 | `VIBE_NO_REFL_CAUSTICS` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_REGIONS` | `engine/vk_engine/terrain/regions.cpp`, `main.cpp` |  | The dirt race track (2026-12-04) |
-| `VIBE_NO_REORDER` | (not committed yet) `engine/vk_engine/core/setup.cpp` | VIBE_NO_REORDER=1: the reflections' rays are not sorted, as on a card that cannot | Reflections in a pass of their own (2026-12-26) |
+| `VIBE_NO_REORDER` | `engine/vk_engine/core/setup.cpp` | VIBE_NO_REORDER=1: the reflections' rays are not sorted, as on a card that cannot | Reflections in a pass of their own (2026-12-26) |
 | `VIBE_NO_REROUTE` | `npc/commute.cpp` | VIBE_NO_REROUTE=1: commuters in a long queue never look for another route (the behaviour before 2026-12-09) |  |
 | `VIBE_NO_RETRO` | `engine/vk_engine/people/works_world.cpp`, `engine/vk_engine/places/highway_furniture.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_RIPPLE_FIELD` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
