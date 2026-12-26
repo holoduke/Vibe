@@ -2,13 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
-## The lizard close up in the morning light; the scream as she turns (2026-12-26, later)
+## The night 3 seconds sooner, no scream (2026-12-26, evening)
 
-The owner: "too dark, and too far away from the salamander; the idea is correct", "scream earlier, before the shot, when she turns around".
+The owner: "remove the scream sound", "start the Laura scene 3 seconds sooner". The shot of Ritler looking up on the pavement is out and the look up the tower is a little shorter, so the white-out comes at 47.6 s and the night at 48.0 s. She turns at 52.75; the flash and the shot are at 54.6. The view from above stays two seconds longer and the morning is back at 62.3 s, so everything after it, the voice and the score are where they were.
+
+The film camera (`engine/film_cam.h`) can also ride with a police car: mode `c`, with `VIBE_TEST_SIREN=1`.
+
+## The lizard close up in the morning light (2026-12-26, later)
+
+The owner: "too dark, and too far away from the salamander; the idea is correct".
 
 - The same one shot, now 30 cm from the lizard's head (45 to 69 mm, f/16), a hand's breadth lower, at nine in the morning with the sun 28 degrees up behind the lens. The bus comes up the road over its back; the focus goes to it when the lizard is gone.
 - **A focus nearer than half a metre** works since then: `dof_pre.comp` held every focus at 0.5 m or more, so whatever a close-up asked for, the head was soft. The autofocus of play keeps that limit.
-- The night: she turns at 55.75, the scream begins with the turn, the flash and the shot come at 57.6.
 - `VIBE_STORY_SHOTS=<s,s,..>` makes pictures of these seconds; `tools/video/capture.sh` with `VIBE_STORY_FILM` a film.
 
 A focus pull between two keys runs evenly in 1 / distance (`camera_at`, story_seq.h), as a focus ring turns: in metres a pull from 0.27 m to a bus at 90 m was over in two pictures. The close-up stands at f/36: at f/16 and a quarter of a metre only a centimetre of the animal was sharp.
@@ -19,7 +24,7 @@ The owner: "make one shot. Salamander comes. Bus comes. Salamander goes away. Ca
 
 - **One shot from the start to the cut into the bus** (0 - 15.8 s). The lens stands at the stone's north end and looks south down the road. The lizard comes up over the far end, walks up, hears the bus behind it and is gone; the focus goes to the bus, which grows and passes the lens at 15.25 s. That bus is an actor of its own, `busa`; the one the people sit in (`bus`) starts at 15.8 s where it was before.
 - **Sound**: `morning_air.ogg`, one passing bus (`bus_pass.ogg`, its loudest moment 5.0 s in) and a little grit under the lizard's feet (`grit.ogg`). The title fades in; it is no longer typed, because the key clicks read as the animal's.
-- **The night** (51.0 - 63.3 s) is three shots: she walks to her car; the lens follows her, she turns round, a scream, a white flash, a shot; black for a second; then from straight above, turning and rising, she lies beside her car in the dark. No killer, no wound.
+- **The night** (48.0 - 62.3 s) is three shots: she walks to her car; the lens follows her, she turns round, a white flash, a shot; black for a second; then from straight above, turning and rising, she lies beside her car in the dark. No killer, no wound.
 - **New acts for a `passenger`**: `lie <place> [yaw <deg>]` (on the ground, still, eyes shut: `npc::View::still`) and `scared` (the faces of `npc::Mood::Flee`).
 
 ## The lizard's body and the flashback (2026-12-23)

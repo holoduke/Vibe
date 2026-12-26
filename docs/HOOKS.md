@@ -257,7 +257,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_BREAK` | `engine/vk_engine/places/roadside_break.cpp` | VIBE_LOG_BREAK=1: every break, the car's loss, the piece's way to rest | Vehicle impacts on structures |
 | `VIBE_LOG_BUS` | `engine/vk_engine/places/rocket.cpp` |  | People and cars that live their own life: the NPC engine (2026-11-24) |
 | `VIBE_LOG_CAGE` | `engine/physics_world.cpp` |  | Cars driven by the cage (2026-11-27, plan F) |
-| `VIBE_LOG_CAMP` | (not committed yet) `engine/vk_engine/places/camp_fire.cpp` | VIBE_LOG_CAMP=1: the nearest camp once a second (places/camp_fire.cpp) | Walking trails (2026-12-24) |
+| `VIBE_LOG_CAMP` | `engine/vk_engine/places/camp_fire.cpp` | VIBE_LOG_CAMP=1: the nearest camp once a second (places/camp_fire.cpp) | Walking trails (2026-12-24) |
 | `VIBE_LOG_CARRY` | `engine/vk_engine/vehicles/car_colliders.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_LOG_CARS` | `engine/vk_engine/vehicles/car_crash.cpp` |  | Cars strike cars; traffic that follows and overtakes; the military police (2026-11-25, night) |
 | `VIBE_LOG_CAR_DAMAGE` | `engine/vk_engine/car_damage.cpp`, `engine/vk_engine/car_shot.cpp` |  | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
@@ -1054,7 +1054,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_STONE_CARPET_R1` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) and without round 3's hard grou... | The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2") |
 | `VIBE_STORY` | `engine/vk_engine.cpp`, `engine/vk_engine/story/story.cpp` | VIBE_STORY=<scene>[:<frame>]: plays assets/story/<scene>.seq at that frame (default 60) | Apartment 3304 |
 | `VIBE_STORY_AT` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_AT=<seconds>: a story scene starts that far in (its actors stepped there) | Apartment 3304 |
-| `VIBE_STORY_FILM` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_FILM="<from s>,<to s>": those scene seconds into the --screenshot .mp4 (60 a second, VIBE_SHOT_CLOCK=1), then the run ends | The third lizard, its textures, the ground round the stone (2026-12-11, agent "lizard") |
+| `VIBE_STORY_FILM` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_FILM="<from s>,<to s>": those scene seconds into the --screenshot .mp4 (60 a second, VIBE_SHOT_CLOCK=1), then the run ends | The lizard close up in the morning light (2026-12-26, later) |
 | `VIBE_STORY_SEG_YAW` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_SEG_YAW=1: the old stepped heading (a comparison) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_STORY_SHOTS` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_SHOTS="<s>,<s>,...": story pictures <shot>_s0.png .. at those scene seconds; the last ends the run | Apartment 3304 |
 | `VIBE_STREAM_ALL` | `engine/vk_engine/render/cluster_draw.cpp` | keep everything loaded | Cluster LOD (Nanite-style) - rocks |
@@ -1334,7 +1334,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_SHOOTDOWN` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/spacejets.cpp` | Test hook: VIBE_TEST_SHOOTDOWN=<s> downs every jet after <s> s of flight once it is within 450 m of the camera. |  |
 | `VIBE_TEST_SHOULDER` | `engine/vk_engine/player_body.cpp` | VIBE_TEST_SHOULDER=<frame>,<frame>..: the collarbones without their floor (as before 2026-12-10) until the first frame, with it until the next, and so on (be... | Shoulders at their height: the collarbones never sink to a held hand (2026-12-10, agent "shoulder") |
 | `VIBE_TEST_SIMPLE` | `engine/vk_engine/core/gfx_quality.cpp` |  | "Simplest shading": a measuring mode (2026-11-24) |
-| `VIBE_TEST_SIREN` | `engine/vk_engine/vehicles/car_audio.cpp`, `engine/vk_engine/npc_world.cpp` | tests: every police car's siren on, and it stays on | Cars strike cars; traffic that follows and overtakes; the military police (2026-11-25, night) |
+| `VIBE_TEST_SIREN` | `engine/vk_engine/vehicles/car_audio.cpp`, `engine/vk_engine/npc_world.cpp` | tests: every police car's siren on, and it stays on | The trailer |
 | `VIBE_TEST_SIT` | `engine/vk_engine/player/seat.cpp` | VIBE_TEST_SIT=<frame>[,<kind>[,<x>,<z>]]: the player is put by the nearest free seat (of that kind: chair, stool, sunbed, towel; nearest x, z when given) 400... | The player on a seat: chairs, bar stools, sunbeds, towels (2026-12-10, agent "sit"; protocol 53) |
 | `VIBE_TEST_SITE` | `engine/vk_engine.cpp` |  | Sites: the hand-made places (2026-11-22) |
 | `VIBE_TEST_SITE_HOP` | `engine/vk_engine/places/sites.cpp` |  | Sites: the hand-made places (2026-11-22) |

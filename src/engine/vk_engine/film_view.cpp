@@ -5,6 +5,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/log.h"
+#include "npc/npc.h"
 
 #include <cstdlib>
 #include <glm/gtc/matrix_transform.hpp>
@@ -13,7 +14,7 @@ namespace vibe {
 namespace {
 const std::vector<film::Shot>& shots() {
     static const std::vector<film::Shot> s = [] {
-        const char* e = std::getenv("VIBE_FILM_CAM");      // VIBE_FILM_CAM="<frame>:<seconds>:<w|g|p>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h)
+        const char* e = std::getenv("VIBE_FILM_CAM");      // VIBE_FILM_CAM="<frame>:<seconds>:<w|g|p|c>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h)
         int bad = 0;
         auto v = film::parse(e, &bad);
         if (bad) log::warnf("[film] %d shot(s) of VIBE_FILM_CAM cannot be read", bad);
@@ -46,6 +47,30 @@ bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, fl
             dir = glm::normalize(dir + (to - dir) * 0.025f + glm::vec3(1e-6f));
         }
         last = frame_number_; was = feet;
+        k = film::sample(s, float(frame_number_));
+        const glm::vec3 right(-dir.z, 0.0f, dir.x);
+        auto put = [&](const glm::vec3& p) { return at + right * p.x + glm::vec3(0.0f, p.y, 0.0f) + dir * p.z; };
+        k.eye = put(k.eye); k.look = put(k.look);
+    } else if (s.mode == 'c') {
+        // (one car for the whole run, found once; its heading eased, so that a lane change is seen and not swung with)
+        static int car = -1;
+        static glm::vec3 at{ 0.0f }, dir{ 0.0f, 0.0f, -1.0f };
+        static uint64_t last = 0;
+        const auto runs = [&](const npc::View& v) { return v.kind == npc::Kind::Car && !v.hidden && (v.style & npc::kCarPolice) && (v.style & npc::kCarSiren) && !(v.style & npc::kCarCarried); };
+        if (car < 0) {
+            float best = 1e9f;
+            for (size_t n = 0; n < npc_views_.size(); ++n)
+                if (runs(npc_views_[n]) && npc_views_[n].speed > 12.0f)
+                    if (const float d = glm::distance(npc_views_[n].pos, player_.position); d < best) { best = d; car = int(n); }
+            if (car >= 0) log::infof("[film] rides with police car %d, %.0f m away", car, double(best));
+        }
+        if (car < 0 || size_t(car) >= npc_views_.size()) return false;
+        if (last != frame_number_) {
+            const npc::View& v = npc_views_[size_t(car)];
+            const glm::vec3 f(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
+            dir = last == 0 ? f : glm::normalize(dir + (f - dir) * 0.06f);
+            at = v.pos; last = frame_number_;
+        }
         k = film::sample(s, float(frame_number_));
         const glm::vec3 right(-dir.z, 0.0f, dir.x);
         auto put = [&](const glm::vec3& p) { return at + right * p.x + glm::vec3(0.0f, p.y, 0.0f) + dir * p.z; };

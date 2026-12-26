@@ -623,7 +623,7 @@ TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[st
     CHECK(env_now(I, 70.0f).dry);
     glm::vec3 c;
     CHECK(fade_level(I, 45.0f, c) == 0.0f);                          // the dip to black before the tower is over
-    CHECK(fade_level(I, 51.4f, c) > 0.99f);                          // white into the flashback
+    CHECK(fade_level(I, 48.4f, c) > 0.99f);                          // white into the flashback
 }
 
 TEST_CASE("story: a shot's own colour grade (shot .. grade <temp> <sat> <split>)", "[story]") {

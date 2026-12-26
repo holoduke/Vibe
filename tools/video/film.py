@@ -59,7 +59,7 @@ def sound():
     for name, t, at, n, snd in pieces():
         if name == '#': start[at] = t; continue
         for s in snd:
-            w = s.split(); x = load(find(w[0])); g = float(w[1])
+            w = s.split(); x = load(find(w[0])); g = float(w[1]) + SOFT.get(name, FX)
             if len(w) > 2:
                 f, _, l = w[2][1:].partition('+'); put(out, x[:int(float(l) * SR)] if l else x, t + float(f), g, .003, .25 if l else .02)
             else:
