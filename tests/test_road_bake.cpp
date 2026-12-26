@@ -872,3 +872,17 @@ TEST_CASE("roadbake: the signature moves with the water level and the hooks, and
     }
     CHECK(n > 20);
 }
+
+// A car on a dirt track's bridge threw up dust (2026-12-26): the deck is not earth, the track before and after it is.
+TEST_CASE("A bridge's deck is never dirt, also on a dirt track", "[roadbake][bridge_dirt]") {
+    REQUIRE(highway::roadnet::load(read_file(VIBE_SOURCE_DIR "/assets/world/home.roadnet"), kWl));
+    int decks = 0, earth = 0;
+    for (int line = 0; line < highway::line_count(); ++line)
+        for (const glm::vec3& p : highway::line_points(line)) {
+            float h = 0.0f;
+            if (highway::deck(p.x, p.z, h)) { ++decks; CHECK_FALSE(highway::on_dirt(p.x, p.z)); }
+            else if (highway::on_dirt(p.x, p.z)) ++earth;
+        }
+    CHECK(decks > 50);
+    CHECK(earth > 50);
+}

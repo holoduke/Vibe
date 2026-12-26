@@ -260,6 +260,7 @@ void VulkanEngine::rockf_poll() {
             e.blocked = [ko = R.keep_out, boxes](float x, float z, float r) { return ko(x, z, r, *boxes); };
             return e;
         };
+        if (!rockf::worker_env()) rockf::worker_env() = env_for;
         { CPU_SCOPE("+rockf-cliff"); if (rockf::cliff_stream(env_for, player_.eye_position())) R.all_dirty = true; }
         { CPU_SCOPE("+rockf-sand"); if (rockf::sand_stream(env_for, player_.eye_position())) R.all_dirty = true; }      // (the white sandstone: rock_sandstone.cpp)
         // (once, at frame 1800: what the rule of engine/road_clear.h took off the roads - the home tile's boulders and

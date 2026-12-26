@@ -153,7 +153,8 @@ vec3 rf_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv) {
     //  and the undersides of ledges came out near black, where only the bounce light reaches - the few
     //  samples of it showing as noise. Real rock is 0.2 - 0.35; the baked occlusion now only shades the
     //  colour a little: the light's occlusion does the rest.)
-    vec3  tone   = mix(vec3(0.185, 0.174, 0.158), vec3(0.250, 0.230, 0.202), tile_noise2(wp.xz - wp.y * 0.4, 0.011, vec2(1.0)));
+    // (2026-12-25, the owner: "black rocks" - dark basalt instead of grey; the terrain's steep face has the same tone)
+    vec3  tone   = mix(vec3(0.090, 0.088, 0.088), vec3(0.146, 0.137, 0.128), tile_noise2(wp.xz - wp.y * 0.4, 0.011, vec2(1.0)));
     float face   = smoothstep(0.15, 0.6, 1.0 - abs(Ng.y));
     vec3 c = tone * clamp(aK, vec3(0.45), vec3(1.9)) * mix(1.0, bands, face) * patchy;
     c *= mix(vec3(1.0), vec3(0.80, 0.95, 0.70), 0.35 * smoothstep(0.55, 0.8, tile_noise2(wp.xz, 0.09, vec2(4.0))));

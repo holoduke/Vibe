@@ -1440,8 +1440,7 @@ void sea_cliffs_tiles() {
                 const glm::dvec2 p = sector::to_chart(globe::Chart{}, id, double(ia) / S, double(ib) / S);
                 const float x = float(p.x), z = float(p.y);
                 if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
-                const float h = world_ground_height(x, z, g_water, 9) - region::ground_delta(x, z);
-                const float d = sea_cliffs::ground(h, x, z) - h;
+                const float d = world_sea_cliffs_delta(x, z, g_water);
                 if (d < 0.01f) continue;
                 top = std::max(top, d);
                 t.at(ia, ib) = region::to_sample(d, t.unit_m);

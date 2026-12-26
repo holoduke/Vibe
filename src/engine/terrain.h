@@ -82,6 +82,9 @@ float raymarch_ground_relief(float x, float z, float h, float water_level);
 // raymarcher uses) through the world map - the CPU's copy of shaders/world_map.glsl
 // wm_height. For everything outside the baked home tile: walking, flying low, placing things.
 float world_ground_height(float x, float z, float water_level, int octaves);
+// The sea cliffs' height over the ground without stored tiles: what assets/regions holds along that coast (vibe_placeauthor sea_cliffs
+// writes it). The cliffs are raised UNDER the roads and the places: on a road or a place's terrace the ground stays that road's.
+float world_sea_cliffs_delta(float x, float z, float water_level);
 // THE GROUND AS DRAWN (2026-12-07, the owner: "around the fuel station's concrete block, grass is in the air. the
 // terrain is much lower"): world_ground_height without the level's `unseen` ground shapes (assets/world/home.places:
 // walked on, not drawn - the station's terrace stands on its own walls over the slope, and its 22 m blend raised the

@@ -1,0 +1,70 @@
+# the ground of Raven Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py
+# The levels - car park, plaza, terrace and the ramps between them - are in the sea cliffs' rule (engine/russet_point.h:
+# the clifftop is stored in assets/regions, vibe_placeauthor sea_cliffs). Here is what stands clear of the
+# place, the dip under its paving, and the car park's level once more: the road's shelf ends in it, and where the shelf
+# stops the tiles must have nothing to add.
+place russet_point
+  order 340
+  shape rect 1547.60 -1987.10 1576.40 -1966.90
+  shape rect 1575.50 -1986.90 1581.50 -1974.90
+  clear rocks 6
+  clear props 3
+  clear trees 9
+  at 1610.0 73.20 -1977.0
+  tag roadside
+  ground flat 74.72 blend 18
+  woods 8 26
+place russet_point_ramp
+  order 341
+  shape rect 1581.50 -1979.10 1589.00 -1974.90
+  clear trees 9
+  clear props 2
+  clear rocks 3
+  tag roadside
+place russet_point_plaza
+  order 342
+  shape rect 1589.00 -1987.00 1602.00 -1969.40
+  clear trees 9
+  clear props 2
+  clear rocks 3
+  tag roadside
+place russet_point_walk
+  order 343
+  shape rect 1602.00 -1979.10 1618.00 -1974.90
+  clear trees 9
+  clear props 2
+  clear rocks 3
+  tag roadside
+place russet_point_terrace
+  order 344
+  shape rect 1618.00 -1985.80 1634.00 -1968.20
+  shape rect 1623.50 -1989.60 1634.00 -1964.40
+  clear trees 14
+  clear props 2
+  clear rocks 3
+  tag roadside
+# (`clear rocks 0`: no loose stone on the paving, and the cliff's rock walls still stand right below the rim)
+place russet_point_rim
+  order 345
+  shape rect 1634.00 -1986.00 1638.00 -1968.00
+  shape rect 1638.00 -1983.60 1640.80 -1970.40
+  clear trees 14
+  clear props 2
+  clear rocks 0
+  tag roadside
+# ... and under the paving the ground lies 35 cm lower
+place russet_point_paving
+  order 346
+  shape rect 1548.20 -1985.80 1576.00 -1968.20
+  shape rect 1575.90 -1978.85 1589.10 -1975.15
+  shape rect 1588.75 -1986.85 1602.25 -1969.55
+  shape rect 1601.90 -1978.85 1618.60 -1975.15
+  shape rect 1576.10 -1985.50 1581.50 -1978.60
+  shape rect 1618.20 -1985.30 1637.40 -1968.70
+  shape rect 1637.20 -1982.80 1640.60 -1971.20
+  shape rect 1640.50 -1978.60 1643.00 -1975.40
+  shape rect 1624.60 -1989.20 1633.20 -1964.80
+  shape rect 1621.60 -1987.00 1635.20 -1967.00
+  tag roadside
+  tag paving
+  ground sink 0.35 feather -0.4 0.0

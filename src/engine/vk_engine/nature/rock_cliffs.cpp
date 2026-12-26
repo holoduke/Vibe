@@ -478,9 +478,9 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         ++made;
         // SCREE: below a tall face, now and then, what has fallen off it - a pile of the rock kit's
         // boulders on the gentler ground at its foot (never on a road, in the water, on a formation)
-        if (!g_scree[0].empty() && f.drop > 14.0f && h01(hash_u(s.key, 21u, 0x5Cu)) < 0.3f)
-          for (int b = 0; b < 3 && made < kPerCell; ++b) {
-            // (one large boulder and two medium ones, scattered over a few metres of the foot)
+        if (!g_scree[0].empty() && f.drop > 9.0f && h01(hash_u(s.key, 21u, 0x5Cu)) < 0.5f)
+          for (int b = 0; b < 4 && made < kPerCell; ++b) {
+            // (one large boulder and three medium ones, scattered over a few metres of the foot)
             const uint32_t hp = hash_u(s.key, 22u + uint32_t(b), 0x5Cu);
             const std::vector<int>& kinds = g_scree[b == 0 ? 0 : 1];
             const glm::vec2 tc(-s.down.y, s.down.x);
@@ -771,6 +771,8 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     });
     return changed;
 }
+
+CliffEnvFor& worker_env() { static CliffEnvFor f; return f; }
 
 void cliff_wait() {
     if (g_job.live) { g_job.fut.wait(); g_job.live = false; g_job.fut = {}; }

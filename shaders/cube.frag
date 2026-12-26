@@ -1038,7 +1038,10 @@ void main() {
 #else
     if (int(vTexParams.y - 0.5) == -7) albedo = army_paint(vObjectPos, normalize(vObjectNormal), albedo);
     else if (int(vTexParams.y - 0.5) == -17) {
-        if (vTexParams.z > 1.5) { albedo = mega_skin(vUv, albedo, vShellBase); N = mega_normal(N, vUv, vShellBase, vWorldPos); }
+        if (vTexParams.z > 1.5) {
+            albedo = mega_skin(vUv, albedo, vShellBase); N = mega_normal(N, vUv, vShellBase, vWorldPos);
+            albedo = mega_in_water(albedo, scene.water_params.y - vWorldPos.y);
+        }
         else albedo = shark_skin(vUv, albedo);
     }
     else if (normal_idx_raw == -20 && albedo_idx_raw == -19) albedo = registrationPlate(vUv, uint(vTexParams.z));
@@ -1602,7 +1605,8 @@ void main() {
         // water_level.glsl; with the shore's detail on: it was the datum, so sea rocks were wet and
         // tinted a metre above the water).
         float sw_v = 0.0, sw_m = 0.0, sw_g = 0.0;
-        if (!is_terrain_pre && !cd_leaf && scene.water_params.x > 0.5 && SW_ON(1)) {
+        // (not a shark: a hide does not soak up water like rock - its white belly came out dark and the bed's green)
+        if (!is_terrain_pre && !cd_leaf && normal_idx_raw != -17 && scene.water_params.x > 0.5 && SW_ON(1)) {
             float st = wc_stream_surface(vWorldPos.xz);
             float wl0 = scene.water_params.y;
             if (SW_ON(131072) && SW_ON(8192)) wl0 = mix(wl0, wl0 - 1.0 + scene.water_sw2.z, sw_sea_k_cheap(vWorldPos.xz));

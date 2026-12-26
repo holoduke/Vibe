@@ -326,3 +326,32 @@ TEST_CASE("duffel: off the bus and the walk with the bag are recordings whose fe
         CHECK(slide / float(std::max(n, 1)) < 0.10f);
     }
 }
+
+TEST_CASE("duffel: with the bag his shoulders stand as they do without it", "[duffel][anim][asset][shoulders]") {
+    AnimationSet set; std::string why;
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/";
+    if (!set.load((dir + "soldier.qanim").c_str(), &why, (dir + "player_motion.qanim").c_str())) { WARN("soldier.qanim not loaded: skipped"); return; }
+    const auto& rt = *set.runtime; const Rig& rig = rt.rig();
+    // degrees each collar bone rises from its root to the arm's joint, against the chest's own across (0 left, 1 right)
+    const auto rise = [&](const CharacterAnimator& a, int s) {
+        const auto at = [&](Role r) { return glm::vec3(a.model()[size_t(rig[r])][3]); };
+        const glm::vec3 up = glm::normalize(at(Role::Neck) - at(Role::Spine)), d = glm::normalize(at(s ? Role::RightArm : Role::LeftArm) - at(s ? Role::RightShoulder : Role::LeftShoulder));
+        return glm::degrees(std::asin(std::clamp(glm::dot(d, up), -1.0f, 1.0f)));
+    };
+    const auto run = [&](const char* clip, bool bag, float speed, const char* what) {
+        CharacterAnimator a(set); const carry_bag::Hold h = carry_bag::side_hold(set, 0);
+        float lo[2] = { 90, 90 }, sum[2] = {}; int n = 0;
+        for (int i = 0; i < 300; ++i) {
+            CharacterAnimationInput in = walker(speed, 1.0f / 60.0f);
+            if (bag) carry_bag::apply(in, h, h.grip, carry_bag::Motion{});
+            if (clip) { const ClipId id = rt.find_clip(clip); REQUIRE(id >= 0); in.action_clip = id; in.action_time = std::fmod(float(i) / 60.0f, rt.clip(id).duration); in.action_in_place = true; in.hold_lean *= 0.25f; }
+            a.update(in); if (i < 60) continue;
+            for (int s = 0; s < 2; ++s) { const float r = rise(a, s); lo[s] = std::min(lo[s], r); sum[s] += r; } ++n;
+        }
+        INFO(what << ": left mean " << sum[0] / float(n) << " lowest " << lo[0] << ", right mean " << sum[1] / float(n) << " lowest " << lo[1]);
+        for (int s = 0; s < 2; ++s) { CHECK(sum[s] / float(n) > -13.0f); CHECK(lo[s] > -17.0f); CHECK(sum[s] / float(n) < -2.0f); }
+    };
+    // (the takes hung to 26 and 32 degrees: "his shoulders are too low hanging")
+    run(nullptr, false, 0.0f, "stand"); run(nullptr, false, 1.4f, "walk"); run(nullptr, true, 0.0f, "stand+bag"); run(nullptr, true, 1.4f, "walk+bag");
+    run("kimodo_bag_off", false, 0.0f, "off clip"); run("kimodo_bag_off", true, 0.0f, "off clip+bag"); run("kimodo_bag_walk", false, 1.67f, "walk clip"); run("kimodo_bag_walk", true, 1.67f, "walk clip+bag");
+}
