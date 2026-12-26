@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Drawing
 $root = Split-Path (Split-Path $PSScriptRoot)
 $C = @{}
 foreach ($l in Get-Content "$PSScriptRoot/forecourt_cells.txt") { if ($l -match '^(\w+) (\d+) (\d+) (\d+) (\d+)$') { $C[$matches[1]] = @([int]$matches[2], [int]$matches[3], [int]$matches[4], [int]$matches[5]) } }
-$bmp = New-Object System.Drawing.Bitmap 4096, 2048, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$bmp = New-Object System.Drawing.Bitmap 4096, 4096, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'; $g.Clear([System.Drawing.Color]::FromArgb(255, 200, 200, 196))
 $rnd = New-Object System.Random 7
@@ -125,6 +125,7 @@ Cell 'cctv' 'white'; Box 'yellow' 0 0 256 60; Txt 'CAMERAS' 'black' 128 32 40 23
 # ---------------------------------------------------------------- a year of weather over everything: faded, scuffed, dusty
 $g.ResetClip()
 for ($i = 0; $i -lt 2600; $i++) { $x = $rnd.Next(4096); $y = $rnd.Next(2048); $a = 6 + $rnd.Next(16); if ($i % 3) { $g.FillEllipse((Br '#6B6152' $a), $x, $y, 2 + $rnd.Next(9), 2 + $rnd.Next(5)) } else { $g.DrawLine((Pn '#F4F1E8' 1 (20 + $rnd.Next(40))), $x, $y, $x + $rnd.Next(60) - 30, $y + $rnd.Next(24) - 12) } }
+. "$PSScriptRoot/shop_cells.ps1"      # (the shop's half, 2026-12-26: clean - it hangs indoors)
 $g.Dispose()
 $dir = "$root/assets/places/service_station/tex"; [void](New-Item -ItemType Directory -Force $dir)
 $bmp.Save("$dir/forecourt.png", [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()

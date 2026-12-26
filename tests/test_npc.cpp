@@ -3434,7 +3434,8 @@ TEST_CASE("npc: the shops' staff are told by the look byte, nobody else is", "[n
     for (int b = 0; b < 256; ++b) {
         CHECK(is_shop_staff(dressed(uint8_t(b), Clerk)));
         CHECK_FALSE(is_police(dressed(uint8_t(b), Clerk)));
-        for (int r = 0; r <= int(Shopper); ++r) if (Role(r) != Clerk) CHECK_FALSE(is_shop_staff(dressed(uint8_t(b), Role(r))));
+        CHECK(is_shop_staff(dressed(uint8_t(b), Cashier)));      // (the station's shop: its cashier wears the staff's clothes too, 2026-12-26)
+        for (int r = 0; r <= int(Shopper); ++r) if (Role(r) != Clerk && Role(r) != Cashier) CHECK_FALSE(is_shop_staff(dressed(uint8_t(b), Role(r))));
     }
 }
 
