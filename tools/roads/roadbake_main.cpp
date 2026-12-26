@@ -239,7 +239,7 @@ int main(int argc, char** argv) {
     bool check = false, print = false;
     std::string at_file;
     bool rivers = false;
-    bool junctions = false, strict = false, baked = false, avoid = false;
+    bool junctions = false, strict = false, baked = false, avoid = false, near_ = false;
     struct Pic { float x, z, half; int px; std::string file; };
     std::vector<Pic> pics;
     for (int i = 1; i < argc; ++i) {
@@ -253,6 +253,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--strict")) strict = true;
         else if (!std::strcmp(argv[i], "--baked")) baked = true;
         else if (!std::strcmp(argv[i], "--avoid")) avoid = true;
+        else if (!std::strcmp(argv[i], "--near")) avoid = near_ = true;
         else if (!std::strcmp(argv[i], "--picture") && i + 5 < argc) {
             while (i + 5 < argc && std::strncmp(argv[i + 1], "--", 2) != 0) { Pic p{ std::strtof(argv[i + 1], nullptr), std::strtof(argv[i + 2], nullptr), std::strtof(argv[i + 3], nullptr), std::atoi(argv[i + 4]), argv[i + 5] }; pics.push_back(p); i += 5; }
         }
@@ -307,6 +308,20 @@ int main(int argc, char** argv) {
         if (!at_file.empty()) {
             std::ifstream f(at_file);
             float x = 0.0f, z = 0.0f;
+            // (the streams as the game lays them, places/world.cpp: the ground is cut by them, and a walker keeps out of them. Asked for
+            //  with --avoid only: the roads' own questions are answered without, as ever)
+            if (avoid) {
+                std::ifstream sf(res::where("assets/world/home.streams"), std::ios::binary);
+                const std::string text((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
+                wc::build_streams(wc::parse_courses(text), water, [&](float sx, float sz) { return world_ground_height_natural(sx, sz, water, 9); }, [&](float, float) { return water; });
+                if (const char* df = std::getenv("VIBE_DUMP_STREAMS")) {      // (as the game's own hook, world.cpp)
+                    std::ofstream o(df);
+                    const wc::Course& c = wc::stream(water);
+                    for (const wc::Run& R : c.runs) { o << "course\n"; for (int k = R.first; k <= R.last; ++k) o << c.pts[size_t(k)].x << ' ' << c.pts[size_t(k)].y << ' ' << c.pts[size_t(k)].z << ' ' << c.pts[size_t(k)].w << '\n'; }
+                }
+            }
+            // (--near, after that: metres to a stream's water edge (999: none), its surface, half width, way of flow x z, metres across its middle line,
+            //  1 a river | 0 a brook; how much of a wood the place is, 0 .. 1)
             // (--avoid: a fifth number, what a walker cannot cross there: 1 lava, 2 a stream or the sea, 4 a road, 8 a giant boulder)
             while (f >> x >> z) {
                 const float h = world_ground_height(x, z, water, 9);
@@ -314,6 +329,12 @@ int main(int argc, char** argv) {
                 if (rivers) std::printf(" %.3f", double(wc::carve(wc::rivers(), h, glm::vec2(x, z))));
                 if (avoid) std::printf(" %d", (volcano::touches_lava(x, z, 5.0f) ? 1 : 0) | (wc::stream_distance(glm::vec2(x, z), water) < 1.5f || h < water + 0.6f ? 2 : 0) |
                                               (road_clear::on_road(x, z, 0.5f) ? 4 : 0) | (volcano::in_giant(x, z, 1.5f) ? 8 : 0));
+                if (near_) {
+                    const wc::At A = wc::at(wc::stream(water), glm::vec2(x, z));
+                    const float gx = world_ground_height(x + 3.0f, z, water, 9) - world_ground_height(x - 3.0f, z, water, 9), gz = world_ground_height(x, z + 3.0f, water, 9) - world_ground_height(x, z - 3.0f, water, 9);
+                    std::printf(" %.2f %.3f %.2f %.3f %.3f %.2f %d %.3f", A.on ? double(A.dist - wc::wet_reach(A)) : 999.0, double(A.surf), double(A.half_w), double(A.dir.x), double(A.dir.y), double(A.lat), A.big ? 1 : 0,
+                                double(world_forest(x, z, h, 6.0f / std::sqrt(gx * gx + gz * gz + 36.0f), water)));
+                }
                 std::printf("\n");
             }
         }

@@ -72,6 +72,7 @@ enum class ClipID : uint16_t {
     PartyStrike, PartyPins, PartyRoll, PartyDrop, PartyMachine, PartyReturn, PartyCrowd,
     MegaDread, MegaRush, MegaCrash, MegaHeart,      // the megalodon (assets/sounds/mega_*.wav, synthesised: engine/mega_synth.h; vk_engine/people/megalodon_fx.cpp)
     Waterfall,                  // a river's big fall, 16 s that loop (assets/sounds/waterfall_loop.wav, synthesised: engine/river_synth.h make_fall)
+    Campfire,                   // a small wood fire, 14 s that loop (assets/sounds/campfire_loop.wav, synthesised: tools/sound/make_campfire.py)
     Count
 };
 

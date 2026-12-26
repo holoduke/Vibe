@@ -307,6 +307,7 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
         }
     }
     gpup::tick_fires(dt);
+    camp_fires_tick(dt);      // (the hikers' camps: places/camp_fire.cpp)
 
     // ---- this frame's requests
     const uint32_t total = gpup::pack(G.reqs, kMaxEmit, kMaxRequests, uint32_t(frame_number_));

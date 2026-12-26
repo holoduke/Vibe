@@ -1072,6 +1072,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     }
     if (grows <= 0.02) return;
     if (trail_at(xz, 0.0, false).x > 0.12) return;                  // (the walking trails)
+    if (g_trail_lie.x > 0.3 && g_trail_d < 1.15) return;            // (in a wood their fronds would close over it)
     if (beach_sand(xz) > 0.25 || sand_ground(xz) > 0.0) return;
     float h = ground_h(xz);
     if (in_car(PB, xz, h)) return;
@@ -1593,6 +1594,8 @@ void main() {
     if (P_CAP.w < 2.5 || P_CAP.w > 9.5) {
         float tb = trail_at(xz, 0.0, false).x;
         if (tb > 0.08 && cl_hash01(cell_id, 0x6A000000u + candidate, kind_k) < smoothstep(0.08, 0.45, tb)) return;
+        // (in a wood, where it is dark and the path narrow, walkers' legs keep a little more open: fewer blades within a metre)
+        if (g_trail_lie.x > 0.3 && g_trail_d < 1.1 && cl_hash01(cell_id, 0x6B000000u + candidate, kind_k) < 0.85 * g_trail_lie.x * (1.0 - smoothstep(0.55, 1.1, g_trail_d))) return;
     }
     // Shade and leaf fall break up the grass in the same irregular pockets
     // as the debris. Keep meadow fields, heath and exposed turf unchanged.

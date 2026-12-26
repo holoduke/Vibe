@@ -1,0 +1,6 @@
+# the riverside walks' plank bridge and stepping stones, there and back (tools/trails: `over`)
+origin 0 0 0
+case bridge 265.9 g 787.7 46.4 fw 8 8 90,4.5,0.2,1.0 60
+case bridge_back 273.7 g 780.3 226.4 f 2 4 90,4.5,0.2,1.0 60
+case stones -144.6 g 578.95 90 fw 6 7 90,4.5,0.2,1.0 60
+case stones_back -137.7 g 578.97 270 f 2 4 90,4.5,0.2,1.0 60

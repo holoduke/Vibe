@@ -113,6 +113,7 @@ void VulkanEngine::hiker_gear_parts(std::vector<const CastleMeshGpu*>& out) {
         const uint32_t h = (o.who * 2654435761u) >> 8;
         const std::string mine = people_mh_wears(o.look);
         const glm::vec3 at(M * glm::vec4(0.f, 1.3f, .15f, 1.f));
+        if (at.y - people_ground(at.x, at.z) < 1.10f * o.look.height) continue;      // (he sits, at a camp's fire: his pack is off)
         for (size_t i = 0; i < hiker_mesh_.size(); ++i) {
             const std::string& s = gear.part[i].set;
             if (s != mine && s != "pack" && !(s == "mat" && h % 5u < 3u) && !(s == "poles" && h % 5u > 1u) && !(s == "bottle" && h % 7u > 1u)) continue;

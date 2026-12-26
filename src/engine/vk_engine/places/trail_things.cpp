@@ -2,6 +2,8 @@
 // the signposts, the cairns. assets/world/home.trailthings says where (tools/trails/make_trails.py), assets/trails/things.mesh
 // is what they look like (tools/trails/make_things.py). They go into an object field (engine/object_field.h): one model of each
 // kind however many stand, cells of 64 m that come and go round the eye. Poles and cairns are solid; a log is stepped over.
+// (2026-12-26) Roots over the tread; plank bridges (deck_, rail_: half a metre a piece) and stepping stones (ford_) where a trail goes over
+// a brook: these stand at a height of their own, not at the ground's. One walks on the boards and stones, the rail stops nobody.
 #include "engine/log.h"
 #include "engine/object_field.h"
 #include "engine/resource.h"
@@ -24,7 +26,12 @@ struct Dress { const char* name; int tex; glm::vec3 tint; float tile; };
 const Dress kDress[] = {      // (the wood's finishes: shaders/cabin_finish.glsl)
     { "bark", 16, { 0.62f, 0.55f, 0.47f }, 0.7f }, { "split", -80, { 0.30f, 0.255f, 0.20f }, 1.0f },
     { "board", -80, { 0.235f, 0.185f, 0.135f }, 1.0f }, { "board2", -80, { 0.255f, 0.225f, 0.19f }, 1.0f }, { "nail", -83, { 0.07f, 0.05f, 0.04f }, 1.0f },
-    { "stone", 7, { 0.84f, 0.81f, 0.76f }, 1.6f }, { "stone2", 7, { 0.62f, 0.61f, 0.59f }, 1.3f }, { "letters", -1, { 0.74f, 0.72f, 0.64f }, 1.0f } };
+    { "stone", 7, { 0.84f, 0.81f, 0.76f }, 1.6f }, { "stone2", 7, { 0.62f, 0.61f, 0.59f }, 1.3f }, { "letters", -1, { 0.74f, 0.72f, 0.64f }, 1.0f },
+    // (the hikers' camps)
+    { "ash", -1, { 0.30f, 0.29f, 0.28f }, 1.0f }, { "char", -1, { 0.022f, 0.019f, 0.017f }, 1.0f }, { "fly_green", -1, { 0.105f, 0.155f, 0.065f }, 1.0f }, { "fly_rust", -1, { 0.44f, 0.135f, 0.035f }, 1.0f },
+    { "fly_dark", -1, { 0.050f, 0.055f, 0.058f }, 1.0f }, { "canvas", -1, { 0.46f, 0.40f, 0.28f }, 1.0f }, { "tentin", -1, { 0.055f, 0.052f, 0.046f }, 1.0f }, { "cord", -1, { 0.55f, 0.52f, 0.42f }, 1.0f },
+    { "mat", -1, { 0.10f, 0.15f, 0.20f }, 1.0f }, { "bag", -1, { 0.055f, 0.10f, 0.20f }, 1.0f }, { "metal", -2, { 0.40f, 0.40f, 0.40f }, 1.0f }, { "mug", -1, { 0.62f, 0.63f, 0.60f }, 1.0f },
+    { "chest", -1, { 0.10f, 0.22f, 0.36f }, 1.0f }, { "blanket", -1, { 0.36f, 0.075f, 0.055f }, 1.0f } };
 }  // namespace
 
 void VulkanEngine::trail_things_init() {
@@ -48,7 +55,10 @@ void VulkanEngine::trail_things_init() {
     const res::Blob b = res::read("assets/world/home.trailthings");
     if (by_kind.empty() || !b.ok) { log::warnf("[trails] assets/trails/things.mesh or home.trailthings missing: no logs, posts or cairns"); return; }
     std::map<std::string, int> kinds;
-    for (auto& [name, ms] : by_kind) kinds[name] = objects_add_kind(name.c_str(), ms, name == "pole" || name == "bench" || name.rfind("cairn", 0) == 0);
+    for (auto& [name, ms] : by_kind) kinds[name] = objects_add_kind(name.c_str(), ms, name == "pole" || name == "bench" || name.rfind("cairn", 0) == 0 || name.rfind("deck", 0) == 0 || name.rfind("ford", 0) == 0 || name.rfind("camp", 0) == 0);
+    const auto own_height = [](const std::string& k) { return k.rfind("deck", 0) == 0 || k.rfind("rail", 0) == 0 || k.rfind("ford", 0) == 0; };
+    std::vector<uint8_t> high(kinds.size() + 1024, 0);
+    for (const auto& [name, k] : kinds) if (k >= 0 && own_height(name)) { if (size_t(k) >= high.size()) high.resize(size_t(k) + 1, 0); high[size_t(k)] = 1; }
     constexpr float kCell = 64.0f;
     auto data = std::make_shared<std::unordered_map<uint64_t, std::vector<objf::Inst>>>();
     std::istringstream in{ std::string(b.text()) };
@@ -57,6 +67,7 @@ void VulkanEngine::trail_things_init() {
         std::istringstream is(l);
         std::string kind; objf::Inst I;
         if (!(is >> kind >> I.pos.x >> I.pos.z >> I.yaw >> I.scale >> I.pos.y)) continue;      // (a remark, an `arm` line)
+        if (kind == "over" || kind == "seat" || kind == "camp") continue;                                                            // (the walkers' floor: engine/trails.h)
         const auto it = kinds.find(kind);
         if (it == kinds.end() || it->second < 0) { log::warnf("[trails] no model '%s' (run tools/trails/make_things.py)", kind.c_str()); continue; }
         I.kind = uint32_t(it->second);
@@ -64,15 +75,16 @@ void VulkanEngine::trail_things_init() {
         ++n;
     }
     const float wl = rt_.water_level;
-    objects_add_layer(kCell, 224.0f, [this, data, wl](glm::ivec2 c, float, std::vector<objf::Inst>& out) {
+    objects_add_layer(kCell, 224.0f, [this, data, wl, high](glm::ivec2 c, float, std::vector<objf::Inst>& out) {
         const auto it = data->find(objf::cell_key(c));
         if (it == data->end()) return;
         for (objf::Inst I : it->second) {
             const float x = I.pos.x, z = I.pos.z;
+            if (high[I.kind]) { out.push_back(I); continue; }
             I.pos.y += (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
             out.push_back(I);
         }
     });
-    log::infof("[trails] %zu logs, posts and cairns", n);
+    log::infof("[trails] %zu logs, roots, posts, cairns, boards and stones", n);
 }
 }  // namespace vibe

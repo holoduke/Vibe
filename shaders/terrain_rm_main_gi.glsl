@@ -522,10 +522,10 @@
 #endif
     // A highway's sheen: asphalt is matt seen from above and glares toward a low sun; the
     // polished wheel tracks and the tar more so.
-    if (hw_pave > 0.001) {
+    if (max(hw_pave, hw_gloss) > 0.004) {      // (gloss without paving: mud on a walking trail)
         // (road_sheen.glsl: the same for a mesh's asphalt, deferred_lighting.frag)
-        col += road_sheen(nor, -rd, sunDir, hw_gloss, scene.sun_color.rgb * (scene.sun_color.a * sha), scene.sky_color.rgb * ao_shaped) * hw_pave;
-        prb_sheen = road_sheen(nor, -rd, sunDir, hw_gloss, scene.sun_color.rgb * (scene.sun_color.a * sha), scene.sky_color.rgb * ao_shaped) * hw_pave;
+        col += road_sheen(nor, -rd, sunDir, hw_gloss, scene.sun_color.rgb * (scene.sun_color.a * sha), scene.sky_color.rgb * ao_shaped) * max(hw_pave, hw_gloss);
+        prb_sheen = road_sheen(nor, -rd, sunDir, hw_gloss, scene.sun_color.rgb * (scene.sun_color.a * sha), scene.sky_color.rgb * ao_shaped) * max(hw_pave, hw_gloss);
     }
     // Rain: a wet sheen on the ground and standing water in the flats.
     // A puddle is a small mirror: flat normal (plus rain rings), darker

@@ -329,6 +329,10 @@ public:
     void set_ground(std::function<float(float, float)> height, std::function<bool(float, float)> walkable);
     // THE WALKING TRAILS (before populate; engine/trails.h `lines`): with these the hikers keep to them and nobody crosses the wild.
     void set_trails(std::vector<std::vector<glm::vec2>> lines);
+    // THE HIKERS' CAMPS (before populate; engine/camps.h): a fire's place and the seats round it (x, z, yaw; `top` over the ground). The last
+    // four hikers are campers: they sit at whichever camp is nearest to a player, and nowhere when none is near.
+    struct Camp { glm::vec2 fire; std::vector<glm::vec3> seats; };
+    void set_camps(std::vector<Camp> camps, float top);
     // THE SHUTTLE BUS (before populate, after set_road and set_ground; npc.cpp "THE BUS"): `stops`
     // are places near the road where it halts (it drives the course one way, round and round),
     // `dests` where the people who get out at each go to do their work before they come back

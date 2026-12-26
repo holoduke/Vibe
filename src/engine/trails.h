@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <sstream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -71,6 +73,34 @@ inline std::vector<std::vector<std::pair<float, float>>> lines(const Net& n) {
     }
     return out;
 }
+
+// WHERE A TRAIL GOES OVER A BROOK (2026-12-26): a plank bridge's floor or a row of stepping stones, a line from bank to bank. The boards
+// and stones are solid objects (places/trail_things.cpp); those who walk by the ground's height (npc.h set_ground) ask here.
+struct Over { float ax = 0, az = 0, bx = 0, bz = 0, half = 0, y = 0; };
+// The `over` lines of home.trailthings.
+inline std::vector<Over> overs(const std::string& text) {
+    std::vector<Over> out;
+    std::istringstream in(text);
+    for (std::string l; std::getline(in, l);) {
+        std::istringstream is(l);
+        std::string k; Over o;
+        if (is >> k && k == "over" && is >> o.ax >> o.az >> o.bx >> o.bz >> o.half >> o.y) out.push_back(o);
+    }
+    return out;
+}
+// The floor's height at x z; false: none there.
+inline bool over_at(const std::vector<Over>& all, float x, float z, float& y) {
+    for (const Over& o : all) {
+        const float vx = o.bx - o.ax, vz = o.bz - o.az, L2 = vx * vx + vz * vz, px = x - o.ax, pz = z - o.az, t = px * vx + pz * vz;
+        if (t < 0.0f || t > L2) continue;
+        const float d = px * vz - pz * vx;
+        if (d * d > o.half * o.half * L2) continue;
+        y = o.y;
+        return true;
+    }
+    return false;
+}
+const std::vector<Over>& home_overs();      // home's, read once (trails.cpp)
 
 // Home's trails, read once (trails.cpp). VIBE_NO_TRAILS=1: none. `w` ends where the strips begin: only the shaders read those.
 const Net& home();

@@ -315,6 +315,13 @@ void VulkanEngine::init_world() {
             wc::build_streams(courses, rt_.water_level, [&](float x, float z) {
                 return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? hm.sample_world(x, z) : world_ground_height_natural(x, z, rt_.water_level, 9);
             }, [wl = rt_.water_level](float x, float z) { return wl + water_level_off(x, z); });      // (it ends at the river's level where it meets it: the river falls - water_fx.cpp)
+            // VIBE_DUMP_STREAMS=<file>: every point of the streams as laid (x z surface half width), to compare with what
+            // vibe_roadbake --near lays for the walking trails.
+            if (const char* df = std::getenv("VIBE_DUMP_STREAMS")) {
+                std::ofstream o(df);
+                const wc::Course& c = wc::stream(rt_.water_level);
+                for (const wc::Run& R : c.runs) { o << "course\n"; for (int k = R.first; k <= R.last; ++k) o << c.pts[size_t(k)].x << ' ' << c.pts[size_t(k)].y << ' ' << c.pts[size_t(k)].z << ' ' << c.pts[size_t(k)].w << '\n'; }
+            }
             const wc::Course& st = wc::stream(rt_.water_level);
             const bool base_ok = terrain_baseline.size() == hm.heights.size();
             // VIBE_LOG_CUT=x0,z0,x1,z1: the ground along that line every 2 m - before the stream's

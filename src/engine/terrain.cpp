@@ -2,6 +2,7 @@
 #include "engine/terrain.h"
 #include "engine/terrain_noise.h"
 #include "engine/trails.h"
+#include "engine/camps.h"
 #include "engine/river_table.h"
 #include "engine/highway.h"
 #include "engine/airfield.h"
@@ -523,6 +524,7 @@ bool world_track_works(float x, float z, float margin) {
     //  own size. Margin 0, the grass's 1 m mask, leaves
     //  it out: the blades go by the trail's own 12 cm picture, tuft_place.comp.)
     if (margin > 0.0f && trails::home().within(float(hp.x), float(hp.y), trails::kHalf + (margin <= 2.0f ? 0.5f * margin : margin - 1.0f))) return true;
+    if (margin > 0.0f && camps::within(camps::home(), float(hp.x), float(hp.y), camps::kClear)) return true;      // (the hikers' tents)
     return highway::in_track_works(float(hp.x), float(hp.y), margin);
 }
 

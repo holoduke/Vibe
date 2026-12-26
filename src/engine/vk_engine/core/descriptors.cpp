@@ -1758,6 +1758,7 @@ void VulkanEngine::update_scene_ubo() {
             static std::vector<glm::vec4> ex;
             ex.clear();
             airfield_exhaust_lights(ex);
+            camp_fire_lights(ex);          // (the hikers' campfires: places/camp_fire.cpp)
             car_crashfx_lights(ex);        // (a burning engine, a scrape's sparks: car_crashfx.cpp)
             for (size_t i = 0; i + 1 < ex.size(); i += 2) add(glm::vec3(ex[i]), ex[i].w, glm::vec3(ex[i + 1]), 1.0f, true);
         }
