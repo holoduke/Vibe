@@ -110,7 +110,15 @@ void TrafficCentre::tick(float dt, const VehicleSpace& V) {
         // the crossroads a walker's call kept one side road's queue a car longer than the other's, and the other never won)
         J.waited.resize(size_t(std::max(J.n_phase, 1)), 0.0f);
         for (int p = 0; p < J.n_phase; ++p) J.waited[size_t(p)] = (p != J.phase && queue[size_t(p)] > 0) ? J.waited[size_t(p)] + dt : 0.0f;
-        auto score = [&](int p) { return float(queue[size_t(p)]) + J.waited[size_t(p)] / kAge; };
+        // (2026-12-26: whoever has waited kLongWait comes before every queue; and after a protected turn's short green the one who
+        //  has waited LONGEST. That turn belongs to the main road: its two ways, halted a moment ago, had ten in the queue against
+        //  the side road's three, so the side road saw both go twice - 43 s at Shoreside's red light, in every rush hour.)
+        bool turn_phase = true;
+        for (const TcApproach& A : J.app) if (A.phase == J.phase) turn_phase = false;
+        auto score = [&](int p) {
+            const float w = J.waited[size_t(p)];
+            return turn_phase ? w : float(queue[size_t(p)]) + w / kAge + (w > kLongWait ? 1000.0f + w : 0.0f);
+        };
         int other = -1;
         for (int p = 0; p < J.n_phase; ++p)
             if (p != J.phase && queue[size_t(p)] > 0 && (other < 0 || score(p) > score(other))) other = p;
@@ -133,7 +141,11 @@ void TrafficCentre::tick(float dt, const VehicleSpace& V) {
             if (J.t >= kAllRed && (((J.box == 0 || keeps) && J.walkers == 0) || J.t >= kBoxWait)) {
                 if (J.t > kAllRed + 1.0f) ++J.n_box;      // (it waited for the middle to clear)
                 J.phase = J.next; J.stage = 0; J.t = 0.0f; J.gap = 0.0f; ++J.n_green;
-                J.max_green = std::clamp(8.0f + 2.2f * float(queue[size_t(J.phase)]), 10.0f, kMaxGreen);
+                // (the LONGEST of its lanes: they drive off side by side. The sum of the main road's two ways, 7 + 10, made a green of 45 s
+                //  where 30 clears both, and whoever came to the side road's red light a moment too late stood 50 s - 2026-12-26)
+                int lane = 0;
+                for (const TcApproach& A : J.app) if (green_in(A, J.phase)) lane = std::max(lane, A.queued);
+                J.max_green = std::clamp(8.0f + 2.2f * float(lane), 10.0f, kMaxGreen);
                 { bool own = false; for (const TcApproach& A : J.app) if (A.phase == J.phase) own = true; if (!own) J.max_green = kTurnGreen; }      // (a turn's phase: short)
                 if (J.max_green > 30.0f) ++J.n_long;
             }

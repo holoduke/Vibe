@@ -547,6 +547,7 @@ public:
     void set_road_lines(const std::vector<RoadGraph::LineIn>& lines);
     bool police_send(int id, glm::vec3 pos, float hold_s, float stand_off, float radius = 0.0f);      // (radius: how big the thing is - its officer stops clear of it: npc/officer_scene.h)
     void police_release(int id);
+    bool course_sees(int id) const;         // is car `id` among what the course's drivers look at (also one on a planned way of its own: npc_traffic.cpp build_things)
     // THE HUNT (2026-12-10, game/wanted.h): a police car whose officer is out at a scene (state 2) is given where its
     // target is now - the officer runs after it and stands a few metres off it, facing it, as long as he is given
     // new places (the scene is held meanwhile). police_release ends it. False: not a unit at a scene.

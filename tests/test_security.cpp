@@ -487,6 +487,50 @@ TEST_CASE("a police car answers a call on a side road: it leaves the course, sta
     REQUIRE(w.sane());
 }
 
+// (2026-12-26: a car on a planned way was in no list the course's drivers look at: a bus drove up against a police car that came
+//  back onto the course, the guard held both, and the highway behind them filled up.)
+TEST_CASE("ordinary traffic sees a police car that comes back onto the road on its planned way, and brakes in good time", "[security][police][onroute]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    w.set_road(ring_road());
+    glm::vec3 end;
+    w.set_road_lines(ring_and_side(end));
+    w.populate(3, 0);
+    const int car = w.add_car(200.0f, 1, 15.0f, npc::kCarPolice);
+    REQUIRE(car >= 0);
+    glm::vec3 p; glm::vec2 d;
+    ring_road().at(400.0f, p, d);
+    REQUIRE(w.police_send(car, p + glm::normalize(end - p) * 30.0f, 60.0f, 26.0f));      // (in the mouth of the side road; from there it comes back onto the course)
+    std::vector<npc::World::PoliceUnit> u0;
+    float t = 0.0f;
+    for (bool there = false; t < 120.0f && !there; t += 0.05f) { w.update(0.05f); w.police_units(u0); there = u0[0].state == 2; }
+    REQUIRE(t < 120.0f);
+    CHECK(w.course_sees(car));                               // (off the course by its own plan, and on its edge: its drivers know it)
+    w.police_release(car);
+    for (t = 0.0f; t < 60.0f && off_ring(w.state()[size_t(car)].pos) > 4.3f; t += 0.05f) w.update(0.05f);
+    INFO("on the course " << t << " s after it was let go, at " << w.state()[size_t(car)].speed << " m/s, yaw " << w.state()[size_t(car)].yaw);
+    REQUIRE(t < 60.0f);
+    const glm::vec3 at = w.state()[size_t(car)].pos;
+    float s_at = 0.0f, bd = 1e9f;
+    for (float s = 0.0f; s < 1400.0f; s += 1.0f) { ring_road().at(s, p, d); if (glm::distance(p, at) < bd) { bd = glm::distance(p, at); s_at = s; } }
+    w.set_eyes({ at });
+    const int other = w.add_car(s_at - 18.0f, 1, 14.0f);
+    REQUIRE(other >= 0);
+    float nearest = 1e9f, hardest = 0.0f, v = 14.0f;
+    for (float u = 0.0f; u < 12.0f; u += 0.05f) {
+        w.update(0.05f);
+        const npc::VBox *a = space.get(npc::vs_key(npc::VSys::Traffic, uint32_t(car))), *b = space.get(npc::vs_key(npc::VSys::Traffic, uint32_t(other)));
+        if (!a || !b) continue;
+        nearest = std::min(nearest, npc::vs_gap(*a, *b));
+        const float now = w.state()[size_t(other)].speed;
+        hardest = std::max(hardest, (v - now) / 0.05f); v = now;
+    }
+    INFO("the other came within " << nearest << " m, braked at " << hardest << " m/s2 at the most, does " << v << " m/s now");
+    CHECK(nearest >= 0.0f);
+    CHECK(hardest < 16.0f);                                  // (its brakes; stopped dead against the police car by the guard: 278)
+}
+
 TEST_CASE("a police car on a call passes a standing queue on a side road - the other lane or the verge, through nobody", "[security][police][route][queue]") {
     npc::VehicleSpace space;
     npc::World w;

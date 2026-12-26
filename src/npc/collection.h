@@ -233,6 +233,8 @@ struct Truck {
     // Negative elapsed is in the yard awaiting the first departure.
     float elapsed=-1, lastHour=-1, rate=1, probe=0, sync=0;
     int slot=-1;
+    uint32_t met=0;          // what it stops for: the look ahead's, or the guard's
+    float held=0;            // seconds it has stood for that on the road
 
     bool empty(int bin) const {
         return elapsed>=route.bins[bin].start+pickupTime*.52f;
@@ -281,6 +283,7 @@ struct Truck {
         }
         // Slow for vehicles along the actual path. Recheck every movement
         // with the shared guard, including the reversing manoeuvre.
+        const P was=pose.at;
         if(space && (probe-=dt)<=0.f) {
             probe=.16f;
             rate=1;
@@ -293,6 +296,7 @@ struct Truck {
                     return true;
                 },std::min(40.f,planned*2.2f+4),1.f,.2f);
                 if(ahead.hit) {
+                    met=ahead.key;
                     const float allowed=follow_speed(ahead.d,ahead.v_along,1.f,4.f,1.3f);
                     rate=std::clamp(allowed/planned,0.f,1.f);
                 }
@@ -311,7 +315,7 @@ struct Truck {
                 // little extra bumper clearance here, even at crawling speed.
                 auto probeBox=box(id,next);
                 probeBox.hl+=.12f;
-                bool blocked=(scale==0 || !space->may_move(probeBox));
+                bool blocked=(scale==0 || !space->may_move(probeBox,&met));
                 space->note_blocked(box(id,next).key,blocked,step);
                 if(blocked) {
                     pose.speed=0;
@@ -323,6 +327,7 @@ struct Truck {
             elapsed=goal;
             pose=next;
         }
+        held=pose.bin<0 && glm::distance(was,pose.at)<.002f ? held+dt : 0;
     }
 };
 

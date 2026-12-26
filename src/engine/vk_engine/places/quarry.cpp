@@ -301,7 +301,13 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
         if (role==net::Role::Client) Q.collection.replica(dt);
         else for (int i=0;i<npc::collection::fleet;++i) {
             auto& t=Q.collection.trucks[i];
+            const float held0=t.held;
             t.update(i,rt_.time_of_day,rt_.day_length_minutes,dt*fast,vspace_ptr());
+            if (vspace_ptr() && int(held0/20.f)<int(t.held/20.f)) {      // (every 20 s it stands on the road: for whom)
+                const npc::VBox* o=vspace_ptr()->get(t.met);
+                log::infof("[collection] lorry %d stands at (%.1f, %.1f) yaw %.2f for %.0f s behind %s at (%.1f, %.1f) yaw %.2f",i,double(t.pose.at.x),double(t.pose.at.z),double(t.pose.yaw),double(t.held),
+                           npc::VehicleSpace::name(t.met).c_str(),o?double(o->c.x):0.,o?double(o->c.y):0.,o?double(o->yaw):0.);
+            }
         }
     }
     if (role == net::Role::Host && (Q.send -= dt) <= 0.0f) {

@@ -254,6 +254,7 @@ struct Car {
     float crash_hold = 0.0f;             // (crashes round 5: pushed by the driven car's cage - the guard does not stop its slide at a players' car; World::push_car crash)
     bool own_none = false;                           // (it found no way round for ITSELF where the road is not closed: it may turn - note_block)
     float ppl_look = 0.0f, ppl_cap = 1e9f, ppl_held = 0.0f;           // (PEOPLE FIRST: step_drive)
+    glm::vec2 lead_p{0.0f}; bool lead = false; float lead_still = 0.0f;      // THE LORRY IT FOLLOWS (step_drive): where that is, whether there is one, how long it has stood
     WalkerPass walker_pass;
     float re_look = 0.0f, early_cool = 0.0f, early_t = 0.0f; bool turn_early = false; int early_fail = 0; glm::vec3 early_at{0.0f};      // (A ROAD CLOSED FURTHER ON: step_drive)
     int trace_held = 0; float man_look = 0.0f, man_held = 0.0f; int man_fail = 0; bool man_rev = false, man_blocked = false, man_brake = false, man_said = false;
@@ -312,7 +313,7 @@ struct Commute::Impl {
     std::vector<std::vector<int>> adjacent_bays, clearance_bays;
     int delivered=0;
     int work_bays[4] = { 0, 0, 0, 0 };      // (per place to go: its usable bays)
-    struct BayGeo { float u_in, u_out; bay_turn::Turn in, back; /* (the turn into it and, backwards, out of it: npc/bay_turn.h) */ glm::vec3 door; std::vector<glm::vec3> walk; int out = -1; };      // (out: the lane it backs out onto and leaves by - its aisle, or Bay::aisle_out)
+    struct BayGeo { float u_in, u_out; bay_turn::Turn in, back; /* (the turn into it and, backwards, out of it: npc/bay_turn.h) */ glm::vec3 door; std::vector<glm::vec3> walk; float along = 0.0f; /* (metres of it from the car to where it leaves the aisle) */ int out = -1; };      // (out: the lane it backs out onto and leaves by - its aisle, or Bay::aisle_out)
     int out_lane(int b) const { return bay_geo[size_t(b)].out; }
     std::vector<BayGeo> bay_geo;
     Rng rng;
@@ -638,16 +639,26 @@ struct Commute::Impl {
                 ++good_bays;
                 continue;
             }
-            g.walk.push_back(lane_at(A, nb.u) + glm::vec3(0.0f, 0.02f, 0.0f));
+            // ALONG THE AISLE'S EDGE (2026-12-26): straight out between the cars, then along the noses of its own row, 2.2 m from the
+            // aisle's middle where there is room. It was the middle itself, the line the cars drive on: car and driver met nose to nose
+            // in every rush hour and each waited for the other.
+            glm::vec2 at0; const glm::vec3 mid0 = lane_at(A, nb.u, &at0);
+            const float beside = glm::dot(xz(B.p) - xz(mid0), glm::vec2(-at0.y, at0.x));
+            const float edge_off = std::clamp(std::abs(beside) - 2.4f - 0.6f, 0.0f, 2.2f) * (beside < 0.0f ? -1.0f : 1.0f);
+            auto edge = [&](float u) { glm::vec2 t; const glm::vec3 q = lane_at(A, u, &t); return q + glm::vec3(-t.y, 0.0f, t.x) * edge_off; };
+            const float door_u = lane_near(A, xz(g.door)).u;
+            g.walk.push_back(edge(door_u) + glm::vec3(0.0f, 0.02f, 0.0f));
+            g.along = glm::distance(g.walk[0], g.walk[1]);
             if (WL.size() >= 2) {
                 // (the aisle's point nearest the walkway, and the walkway's nearest to that)
-                float bu = nb.u, bd = 1e9f; size_t bw = 0;
+                float bu = door_u, bd = 1e9f; size_t bw = 0;
                 for (float u = 0.0f; u <= A.len; u += 1.0f) {
                     const glm::vec3 q = lane_at(A, u);
                     for (size_t w = 0; w < WL.size(); ++w) { const float d = glm::distance(xz(q), xz(WL[w])); if (d < bd) { bd = d; bu = u; bw = w; } }
                 }
-                const float step = bu > nb.u ? 2.0f : -2.0f;
-                for (float u = nb.u + step; (step > 0.0f ? u < bu : u > bu); u += step) g.walk.push_back(lane_at(A, u));
+                const float step = bu > door_u ? 2.0f : -2.0f;
+                for (float u = door_u + step; (step > 0.0f ? u < bu : u > bu); u += step) g.walk.push_back(edge(u));
+                g.along += std::abs(bu - door_u);
                 for (size_t w = bw; w < WL.size(); ++w) g.walk.push_back(WL[w]);
             }
             ++good_bays;
@@ -1176,7 +1187,9 @@ struct Commute::Impl {
         if (one_line || c.walk_v.size() != c.walk.size()) return 0.0f;
         const walkpath::OwnLine o = walkpath::own_line(5000u + uint32_t(&c - cars.data()), uint32_t(c.bay + 1));
         auto ease = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
-        const float w = ease((c.walk_s - 2.0f) / 6.0f) * ease((c.walk_len - c.walk_s) / 6.0f);
+        float w = ease((c.walk_s - 2.0f) / 6.0f) * ease((c.walk_len - c.walk_s) / 6.0f);
+        // (along the aisle there is a metre between the parked noses and the cars that drive by: nearly on the common line there)
+        if (c.bay >= 0) w *= 0.3f + 0.7f * ease(((c.phase == WalkIn ? c.walk_s : c.walk_len - c.walk_s) - bay_geo[size_t(c.bay)].along) / 4.0f);
         const float d = (0.8f * o.side + o.sway * (std::sin(c.walk_s * 0.45f + o.phase) + 0.8f * std::sin(c.walk_s * 0.21f + 2.3f * o.phase))) * w;
         return crossings && crossings->on_road(c.p_pos) ? std::clamp(d, -0.5f, 0.5f) : d;
     }
@@ -1275,6 +1288,23 @@ struct Commute::Impl {
         space->around(glm::vec2(raw.x, raw.z), 11.0f, nb);
         auto in_one = [&](glm::vec3 p, const VBox* o) { return vs_gap(vs_box(0, p, c.p_yaw, 0.22f, 0.22f), *o) < ((o->flags & kVsParked) ? -0.04f : 0.05f); };
         auto clear_at = [&](glm::vec3 p) { for (const VBox* o : nb) if (!(o->flags & kVsPerson) && vs_sys(o->key) != VSys::None && o->key != key_of(c) && in_one(p, o)) return false; return true; };      // (VSys::None: a bar that holds cars - a red light's, a zebra's: nothing to somebody on foot)
+        // (2026-12-26: nearer to a vehicle than `from` was, and as good as touching it. A step beside a bumper that brought him 3 mm
+        //  nearer - he does not stand quite square to it - was refused as "deeper into it", and he stood before the car for good.)
+        auto into_one = [&](glm::vec3 p, glm::vec3 from, float from_yaw) {
+            for (const VBox* o : nb) {
+                if ((o->flags & kVsPerson) || vs_sys(o->key) == VSys::None || o->key == key_of(c)) continue;
+                const float g = vs_gap(vs_box(0, p, c.p_yaw, 0.22f, 0.22f), *o), touch = (o->flags & kVsParked) ? -0.04f : 0.02f;
+                if (g < touch && g < vs_gap(vs_box(0, from, from_yaw, 0.22f, 0.22f), *o) - 1e-4f) return true;
+            }
+            return false;
+        };
+        // (and can he get there from where he stands: to the side first, then on? Before the corner of a car's nose the nearest free place was at its other
+        //  side, through the car: he tried that one again and again while the car waited for him.)
+        auto reach = [&](glm::vec3 to) {
+            const int n = std::max(1, int(std::ceil(glm::distance(xz(p0), xz(to)) / 0.15f)));
+            for (int i = 1; i <= n; ++i) if (into_one(glm::mix(p0, to, float(i) / float(n)), p0, y0)) return false;
+            return true;
+        };
         // (the side he wants: the nearest to his line that is clear - kept to the side he took)
         const glm::vec3 right(wr.x,0.f,wr.y);
         float own = done || c.scared > 0.0f ? 0.0f : own_side(c);
@@ -1284,10 +1314,8 @@ struct Commute::Impl {
         if (!on_line) {
             want = side0;
             const float sgn = side0 < 0.0f ? -1.0f : 1.0f;
-            for (float s : { 0.5f, 1.0f, 1.5f, 2.0f, 2.5f }) {
-                if (clear_at(raw + glm::vec3(wr.x, 0.0f, wr.y) * (sgn * s))) { want = sgn * s; break; }
-                if (clear_at(raw - glm::vec3(wr.x, 0.0f, wr.y) * (sgn * s))) { want = -sgn * s; break; }
-            }
+            for (float s : { sgn * 0.5f, sgn * -0.5f, sgn * 1.0f, sgn * -1.0f, sgn * 1.5f, sgn * -1.5f, sgn * 2.0f, sgn * -2.0f, sgn * 2.5f, sgn * -2.5f })
+                if (const glm::vec3 to = raw + right * s; clear_at(to) && (reach(raw0 + right * s) || reach(to))) { want = s; break; }
         }
         // The commuters share one path in both directions. Use opposite
         // halves for passing, and queue behind a slower person on our side.
@@ -1353,12 +1381,7 @@ struct Commute::Impl {
                 // (2026-12-02: the step to the side is taken unless it goes DEEPER into a vehicle. It used to need a
                 //  place clear of everything - and a car that had crept up to him, nose at his knees, left none along
                 //  its bumper: he stood, the car stood, the aisle behind it filled up.)
-                bool deeper = false;
-                for (const VBox* q : nb) {
-                    if ((q->flags & kVsPerson) || vs_sys(q->key) == VSys::None || q->key == key_of(c) || !in_one(c.p_pos, q)) continue;
-                    if (vs_gap(vs_box(0, c.p_pos, c.p_yaw, 0.22f, 0.22f), *q) < vs_gap(vs_box(0, p0, y0, 0.22f, 0.22f), *q) - 1e-4f) { deeper = true; break; }
-                }
-                if (deeper) { c.p_side = side0; c.p_pos = p0; }
+                if (into_one(c.p_pos, p0, y0)) { c.p_side = side0; c.p_pos = p0; }
                 return false;
             }
         }
@@ -2801,6 +2824,8 @@ struct Commute::Impl {
             const bool slow_pt = P.pts[path_idx(P, c.s)].v <= kParkV + 0.1f || P.rev;
             const int cx0 = int(std::floor((c.pos.x - range) / kCell)), cx1 = int(std::floor((c.pos.x + range) / kCell));
             const int cz0 = int(std::floor((c.pos.z - range) / kCell)), cz1 = int(std::floor((c.pos.z + range) / kCell));
+            const glm::vec2 lead_was = c.lead_p; const bool had_lead = c.lead; const float lead_stood = c.lead_still;
+            float lead_along = 24.0f; c.lead = false;
             for (int gz = cz0; gz <= cz1; ++gz) for (int gx = cx0; gx <= cx1; ++gx) {
                 auto it = grid.find(gkey(gx, gz));
                 if (it == grid.end()) continue;
@@ -2819,6 +2844,20 @@ struct Commute::Impl {
                     // Commuter pairs arbitrate junctions below using their actual paths.
                     const bool merge = b.car < 0 && !b.walker && !b.hole && !slow_pt && !c.passing;
                     float along = on_path(c, b.p, thr, range_b, merge ? &b : nullptr);
+                    // THE LORRY IT FOLLOWS STAYS AHEAD OF IT (2026-12-26). A lorry takes a turn wide: it was off the car's line for
+                    // a moment, the car drove up on the inside of it, and where the two ways came together again each stood
+                    // for the other - at the shopping centre's lights, in the middle: 160 cars behind them. Whom it had ahead on its
+                    // own line it keeps behind until that one is a lane and more away, or has stood beside it for 3 s (a stop, a bay).
+                    if (merge) {
+                        const float bv = glm::length(b.vel);
+                        const bool same = had_lead && glm::distance(xz(b.p), lead_was) < 1.0f + 1.5f * bv * dt;
+                        const float stood = same && bv < 0.3f ? lead_stood + dt : 0.0f;
+                        if (along <= 0.0f && same && stood < 3.0f) {
+                            float a2 = 0.0f, l2 = 0.0f;
+                            if (by_path(c, b.p, 24.0f, a2, l2) && a2 > 0.0f && std::abs(l2) < thr + 4.0f) along = a2;
+                        }
+                        if (along > 0.0f && along < lead_along) { lead_along = along; c.lead = true; c.lead_p = xz(b.p); c.lead_still = stood; }
+                    }
                     if (c.passing) {
                         // (going round a wreck: what counts is what lies in the strip it drives in, not on its line)
                         float a2 = 0.0f, l2 = 0.0f;
@@ -3294,6 +3333,13 @@ struct Commute::Impl {
                     if (in.guard_s > 0.0f) {
                         log << " [held by " << VehicleSpace::name(c.gblock);
                         if (const VBox* g = space->get(c.gblock)) log << " at (" << g->c.x << ", " << g->c.y << "), " << glm::length(g->vel) << " m/s; this car at (" << c.pos.x << ", " << c.pos.z << ") yaw " << c.yaw;
+                        // (a driver on foot: which part of his walk, how far along it and beside it, what he waits for)
+                        if (const int w = vs_sys(c.gblock) == VSys::People ? int(vs_index(c.gblock)) - 100000 : -1; w >= 0 && size_t(w) < cars.size()) {
+                            const Car& o = cars[size_t(w)];
+                            char t[260]; std::snprintf(t, sizeof(t), "; he: %s at (%.2f, %.2f) yaw %.2f, %.2f of %.2f m, %.2f beside, yields %.1f s, pass until %.1f, follows %.1f, scared %.1f, steps aside %d, bay %d (mine %d)", kPhaseName[o.phase],
+                                double(o.p_pos.x), double(o.p_pos.z), double(o.p_yaw), double(o.walk_s), double(o.walk_len), double(o.p_side), double(o.yield_s), double(o.pass_until), double(std::min(o.p_follow, 99.0f)), double(o.scared), int(o.traffic_step.active()), o.bay, c.bay);
+                            log << t;
+                        }
                         log << ']';
                     }
                     log << '\n';

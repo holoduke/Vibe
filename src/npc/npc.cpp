@@ -1431,6 +1431,11 @@ bool World::police_send(int id, glm::vec3 pos, float hold_s, float stand_off, fl
     c.siren = true; c.lights = false;
     return true;
 }
+bool World::course_sees(int id) const {
+    for (const auto& t : d_->things) if (t.key == id) return true;
+    return false;
+}
+
 void World::police_release(int id) {
     Impl& w = *d_;
     if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return;

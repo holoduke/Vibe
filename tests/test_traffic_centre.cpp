@@ -57,6 +57,27 @@ TEST_CASE("a busy main stream cannot keep the side road waiting past its longest
     REQUIRE(C.light(0, 1) == 0);
 }
 
+TEST_CASE("after a protected turn the side road that waited longest comes before the main road's new queue", "[traffic_centre]") {
+    // phase 0 both ways of the main road, 1 the protected turn (the first way alone), 2 the side road
+    TrafficCentre C;
+    TcJunction J; J.name = "test"; J.centre = glm::vec2(0.0f); J.n_phase = 3;
+    TcApproach a; a.name = "turning"; a.stop = glm::vec2(0.0f, -18.0f); a.dir = glm::vec2(0.0f, 1.0f); a.phase = 0; a.also = 2u; a.turn = 1;
+    TcApproach b; b.name = "oncoming"; b.stop = glm::vec2(4.0f, 18.0f); b.dir = glm::vec2(0.0f, -1.0f); b.phase = 0;
+    TcApproach s; s.name = "side"; s.stop = glm::vec2(-11.0f, 0.0f); s.dir = glm::vec2(1.0f, 0.0f); s.phase = 2;
+    J.app = { a, b, s };
+    C.add(J);
+    VehicleSpace V;
+    V.put(on_side(1, -14.0f, 0.0f));                                                  // waits from the start
+    for (uint32_t i = 0; i < 4; ++i) V.put(on_main(10 + i, -20.5f - 6.0f * float(i), 0.0f));      // the first cannot turn: the lane stands at green
+    for (uint32_t i = 0; i < 5; ++i) V.put(npc::vs_box(npc::vs_key(VSys::Commute, 20 + i), glm::vec3(4.0f, 0.0f, 20.5f + 6.0f * float(i)), 0.0f, 2.35f, 1.0f, 0.0f, 0));
+    float t = 0.0f;
+    while (t < 40.0f && C.light(0, 1) == 0) { C.tick(0.1f, V); t += 0.1f; }           // (until the oncoming way is stopped for the turn)
+    REQUIRE(t < 40.0f);
+    while (t < 90.0f && C.light(0, 2) != 0) { C.tick(0.1f, V); t += 0.1f; }
+    INFO("the side road's green after " << t << " s");
+    CHECK(t < 40.0f);
+}
+
 TEST_CASE("nobody gets green while a vehicle is in the middle", "[traffic_centre]") {
     TrafficCentre C = centre();
     VehicleSpace V;

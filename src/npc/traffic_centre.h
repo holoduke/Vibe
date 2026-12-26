@@ -192,7 +192,7 @@ class TcPassages {
 
 class TrafficCentre {
    public:
-    static constexpr float kMinGreen = 6.0f, kMaxGreen = 50.0f, kAmber = 3.0f, kAllRed = 2.0f, kBoxWait = 15.0f, kGap = 2.5f, kTurnCall = 4.0f, kTurnGreen = 12.0f, kAge = 10.0f;
+    static constexpr float kMinGreen = 6.0f, kMaxGreen = 50.0f, kAmber = 3.0f, kAllRed = 2.0f, kBoxWait = 15.0f, kGap = 2.5f, kTurnCall = 4.0f, kTurnGreen = 12.0f, kAge = 10.0f, kLongWait = 30.0f;
     static bool green_in(const TcApproach& A, int phase) { return A.phase == phase || (phase >= 0 && phase < 32 && (A.also >> phase & 1u)); }
     // The crossings' word (npc/crossing.h): how many walk on junction j's zebras now, whether somebody waits at one for
     // a green he does not have, and which phases those who wait call (a bit a phase; 1: the main road's, phase 0).

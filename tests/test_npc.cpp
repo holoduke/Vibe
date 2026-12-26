@@ -2167,6 +2167,82 @@ TEST_CASE("town: tower tenants wait at home overnight and leave for their actual
     CHECK(w.sane());
 }
 
+TEST_CASE("npc: a driver on foot walks along the aisle's edge, not down its middle where the cars drive", "[npc][commute][aislewalk]") {
+    npc::World w;
+    commute_world(w, 16, 0);
+    const npc::Road r = ring_road();
+    int along = 0, middle = 0;
+    float nearest = 1e9f;
+    for (int k = 0; k < 24000; ++k) {
+        w.update(0.05f);
+        if (k % 10) continue;
+        const std::vector<npc::View>& v = w.state();
+        for (size_t i = size_t(npc::kMaxAgents); i < v.size(); ++i) {
+            if (v[i].kind == npc::Kind::Car || v[i].hidden || v[i].speed < 0.5f) continue;
+            float bd = 1e9f, off = 0.0f; glm::vec2 bt(1.0f, 0.0f);
+            for (float s = 555.0f; s <= 645.0f; s += 0.5f) {
+                glm::vec3 p; glm::vec2 d; r.at(s, p, d);
+                p += glm::vec3(-d.y, 0.0f, d.x) * (1.9f - 25.0f);
+                const glm::vec2 q(v[i].pos.x - p.x, v[i].pos.z - p.z);
+                if (glm::length(q) < bd) { bd = glm::length(q); off = std::abs(glm::dot(q, glm::vec2(-d.y, d.x))); bt = d; }
+            }
+            if (bd > 3.2f || std::abs(glm::dot(glm::vec2(std::sin(v[i].yaw), -std::cos(v[i].yaw)), bt)) < 0.95f) continue;
+            ++along; nearest = std::min(nearest, off);
+            if (off < 1.6f) ++middle;
+        }
+    }
+    INFO(along << " looks at somebody walking along the aisle, " << middle << " of them within 1.6 m of its middle, the nearest " << nearest << " m");
+    REQUIRE(along > 100);
+    CHECK(middle * 20 < along);
+}
+
+TEST_CASE("npc: a commuter behind a lorry that swings wide stays behind it, not beside it", "[npc][commute][lead]") {
+    npc::World w;
+    commute_world(w, 4, 0);
+    const npc::Road r = ring_road();
+    auto at = [&](float s, float off, glm::vec2& d) { glm::vec3 p; r.at(s, p, d); return p + glm::vec3(-d.y, 0.0f, d.x) * off; };
+    glm::vec2 d;
+    const glm::vec3 eye = at(250.0f, 1.9f, d);
+    w.set_eyes({ eye });
+    // (wait for a commuter on the straight, then the lorry is 12 m ahead of it, both at the lorry's pace)
+    int id = -1;
+    float s = 0.0f;
+    auto along = [&](const npc::View& v) {
+        float best = 1e9f, bs = 0.0f;
+        for (float x = 150.0f; x < 480.0f; x += 0.5f) { glm::vec2 q; const glm::vec3 p = at(x, 1.9f, q); const float e = glm::distance(glm::vec2(p.x, p.z), glm::vec2(v.pos.x, v.pos.z)); if (e < best) { best = e; bs = x; } }
+        return best < 1.5f ? bs : -1.0f;
+    };
+    float off = 1.9f, gone = 0.0f, least = 1e9f, v = 4.0f;
+    for (int i = 0; i < 9000 && gone < 16.0f; ++i) {
+        if (id >= 0) {
+            gone += npc::kStep; s += v * npc::kStep;
+            // 5 s on the lane, over 3.6 m to the side within 2 s, 4 s there, and back in
+            const float t = std::clamp((gone - 5.0f) / 2.0f, 0.0f, 1.0f) - std::clamp((gone - 11.0f) / 2.0f, 0.0f, 1.0f);
+            const float was = off; off = 1.9f + 3.6f * t;
+            npc::Obstacle o; o.pos = at(s, off, d); o.vel = glm::vec3(d.x, 0.0f, d.y) * v + glm::vec3(-d.y, 0.0f, d.x) * ((off - was) / npc::kStep);
+            o.yaw = std::atan2(d.x, -d.y); o.half_l = 3.3f; o.half_w = 1.2f;
+            w.set_obstacles({ o });
+        }
+        w.update(npc::kStep);
+        const std::vector<npc::View>& c = w.state();
+        if (id < 0) {
+            for (int j = npc::kMaxAgents; j < int(c.size()) && id < 0; ++j) {
+                if (c[size_t(j)].hidden || c[size_t(j)].kind != npc::Kind::Car || c[size_t(j)].speed < 3.0f) continue;
+                const float x = along(c[size_t(j)]);
+                glm::vec2 q; at(std::max(x, 0.0f), 1.9f, q);
+                if (x > 180.0f && x < 220.0f && glm::dot(q, glm::vec2(std::sin(c[size_t(j)].yaw), -std::cos(c[size_t(j)].yaw))) > 0.9f) { id = j; s = x + 40.0f; }
+            }
+            continue;
+        }
+        const float x = along(c[size_t(id)]);
+        if (x > 0.0f) least = std::min(least, s - x);
+    }
+    INFO("the nearest the car's middle came to the lorry's, along the road: " << least << " m");
+    REQUIRE(id >= 0);
+    REQUIRE(gone >= 16.0f);
+    CHECK(least > 5.6f);
+}
+
 TEST_CASE("A commuter alone behind a stopped ambulance uses the side road", "[commute][reroute][trafficjamfix]") {
     npc::VehicleSpace space;
     npc::World w;
