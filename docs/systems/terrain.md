@@ -317,6 +317,15 @@ Each accepted site uses 17 cross sections fitted to the waterline and the ground
 
 The three mesh levels share rim points. The formation system streams the visible levels and nearby colliders. Both the player and rigid bodies use the middle mesh. The survey runs once during placement. The banks describe accumulated erosion and stay fixed during play.
 
+**The close bank (2026-12-26, the owner: "the overhang meshes at banks near river are flat").** Within 55 m the bank is `cut_bank.h close()`, a mesh of its own on the same outline (`relief()`: the coarse section resampled at about 10 cm):
+
+- Beds of soil stand out or are washed back in steps (`bed_out`). `cb_bed` in `rock_form.glsl` is the same rule and colours the same beds: clay, sand, washed gravel. Keep the two in step.
+- Rills and clods in the bare face; a turf mat with a ragged edge that hangs over it, grass drooping from it, roots with side roots under it.
+- Sods that slid down and stones washed out at the foot. A stone is marked by `v` -6, a blade -4, a root -2.
+- The upper face of the mat stays where the collision mesh (the middle level) has it.
+- The face stands 0.85 m out over the water. Before, the slope it was cut from, which is still drawn, hid its lower half and the undercut.
+- No bank where the ground climbs on right behind the edge (over 1.5 m between 3.1 and 4.8 m back): there it was a green slab stuck to a hillside.
+
 Run `--tests=river_bank` for placement, mesh closure and player clearance. With `VIBE_LOG_ROCKS=1`, search the game log for `cut_river`, `cut_stream` and `cut_shore` to locate the banks and their water-facing directions.
 
 ## The castle's island (2026-12-26)

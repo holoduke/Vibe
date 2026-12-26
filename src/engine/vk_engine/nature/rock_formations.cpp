@@ -1404,7 +1404,7 @@ void place_banks(std::vector<BankSite>& sites, const Env& env) {
             float edge = .5f*(dry+wet);
             float rise = ground(edge-3.1f)-wl, back=ground(edge-4.8f)-wl;
             // (a terrace behind it, not a hillside: on bare falling scree its turf was a green slab stuck to the slope)
-            if (ground(edge-9.f)-wl-back>1.5f) {valid=false; break;}
+            if (back-rise>1.5f) {valid=false; break;}
             if (rise<.6f || rise>6.f || back<.7f ||
                 (i && std::abs(edge-bank.line[i-1].edge)>1.3f)) {valid=false; break;}
             if (i%2==0) {

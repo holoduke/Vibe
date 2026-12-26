@@ -33,6 +33,14 @@ float rf_vn(vec2 p) {
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(rf_h21(i), rf_h21(i + vec2(1.0, 0.0)), f.x), mix(rf_h21(i + vec2(0.0, 1.0)), rf_h21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// A cut bank's beds of soil, as engine/cut_bank.h bed_place / kBed (keep in step): .x how far the bed stands out (-1 .. 1),
+// .y the place within it (0 .. 1). x along the bank (object space), h metres over the water.
+vec2 cb_bed(float x, float h) {
+    const float bed[12] = float[12](.55, -.80, .15, .90, -.45, .30, -1.0, .70, -.20, .45, -.65, 1.0);
+    float c = 3.6*(h + .075*sin(.62*x) + .035*sin(1.9*x+1.3)) + .75*sin(2.1*h+.4) + 12.0;
+    int i = int(floor(c)); float f = fract(c);
+    return vec2(mix(bed[((i%12)+12)%12], bed[(((i+1)%12)+12)%12], smoothstep(.80,1.0,f)), f);
+}
 // The share of the second of two materials where both are present, by height (the reference
 // game's blend; terrain_rm_heightfield.glsl rm_height_blend - keep the two the same).
 float rf_height_blend(float ha, float hb, float w) {
