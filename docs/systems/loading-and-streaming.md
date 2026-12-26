@@ -130,6 +130,12 @@ time (afterwards it comes from `vibe_pipeline.cache` / the driver's cache). The 
 - **The water shader** (2026-12-26): 900 000 -> 408 000 instructions, 5.6 -> 2.8 MB, compiled in 29 s instead of 131 (first start, quiet PC: first frame 32.7 s, everything after 166 s - the two full ground builds, 79 and 92 s, are the longest now). It worked the land out from its formula eight times
   (the hill in the mirror, the bed under a refracted ray, the bank, the flow's depth); those read stored heights now: `wt_stored_h` / `wt_stored_n`
   (terrain_rm_water.glsl: the home map, else the ground baked round the camera), and the stream's slope is one call in a loop.
+- **The ground shader** (2026-12-26): summer 723 000 -> 526 000 instructions, with snow 787 000 -> 539 000. All the heights it asks of the
+  formula (far normal, the snow's slopes, the bed under the surf) are worked out in one loop (`rm_h3_fetch`, terrain_rm_heightfield.glsl);
+  the slope of a steep face comes with the hit record; the summer build holds nothing for pixels the reading build draws. A new
+  height wanted per pixel: a bit in `want`, not a call of its own.
+- **The build with snow is compiled when snow is coming** (`terrain_rm_request_variant(0)`, world_render.cpp: the first flakes, or a winter
+  setting in; at start only in winter), not on every first start. Until it is there the summer ground is drawn.
 - **The notice while shaders compile** (`loader_screen.cpp draw_compile_notice`): a small HUD card with a ring; `VIBE_TEST_COMPILE_NOTICE=1` shows its whole life in 24 s.
 - **After a build: `bash tools/dev/warm.sh [<build>]`** compiles every shader into the tree's `vibe_pipeline.cache` with the player's settings, so nobody waits for them in the game.
 - **The driver compiles again after EVERY start** (measured 2026-12-25, driver 621.01, RTX 4080): with every pipeline a hit in

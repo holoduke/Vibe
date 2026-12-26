@@ -1073,10 +1073,14 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         // (the ground builds shade no water: drawn only once the water pass is there - terrain_water_pass.cpp)
         const bool rm_split_ok = terrain_split_ready();
         if (env_->snow * 255.0f < 1.0f && !std::getenv("VIBE_NO_SUMMER_SHADER")) terrain_rm_request_variant(1);   // (compiled when first wanted)
+        // The build with snow in it: from the first flakes on (or a winter coming), some time before any lies. Until it is there the
+        // summer one goes on, the ground without its snow - not the flat stand-in.
+        if (env_->snow > 0.0f || env_->snowfall > 0.01f || season_w_[3] > 0.01f || std::getenv("VIBE_NO_SUMMER_SHADER")) terrain_rm_request_variant(0);
         VkPipeline rm_pipe = !rm_split_ok ? terrain_raymarch_lite_pipeline_
                            : (env_->snow * 255.0f < 1.0f && terrain_raymarch_summer_pipeline_ && !std::getenv("VIBE_NO_SUMMER_SHADER"))
                               ? terrain_raymarch_summer_pipeline_
-                              : terrain_raymarch_pipeline_ ? terrain_raymarch_pipeline_ : terrain_raymarch_lite_pipeline_;
+                              : terrain_raymarch_pipeline_ ? terrain_raymarch_pipeline_
+                              : terrain_raymarch_summer_pipeline_ ? terrain_raymarch_summer_pipeline_ : terrain_raymarch_lite_pipeline_;
         // (VIBE_LITE_TERRAIN=1: look at the first-start build)
         static const bool kForceLite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
         if ((kForceLite || (simple_shading_ && shade_test_[0] <= 1)) && terrain_raymarch_lite_pipeline_) rm_pipe = terrain_raymarch_lite_pipeline_;
