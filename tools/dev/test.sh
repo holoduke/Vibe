@@ -18,7 +18,7 @@ exe=$dir/tests/vibe_tests.exe
 [ -x "$exe" ] || { echo "NO TESTS: $exe (bld.sh $name --tests=smoke first)"; exit 2; }
 spec=""
 if [ -n "$tags" ]; then IFS=, read -ra T <<< "$tags"; for t in "${T[@]}"; do t=${t#[}; spec="$spec${spec:+,}[${t%]}]"; done
-elif [ $all = 0 ]; then while IFS= read -r l; do l=${l%$'\r'}; [ -z "$l" ] || [ "${l:0:1}" = "#" ] || spec="$spec~\"$l*\" "; done < tools/dev/slow_tests.txt; fi
+elif [ $all = 0 ]; then while IFS= read -r l; do l=${l%$'\r'}; l=${l//,/\\,}; [ -z "$l" ] || [ "${l:0:1}" = "#" ] || spec="$spec~\"$l*\" "; done < tools/dev/slow_tests.txt; fi
 if [ "$jobs" = 0 ]; then
   jobs=$(( $(nproc) * 3 / 8 )); [ $jobs -gt 6 ] && jobs=6
   free=$(awk '/MemFree/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null); [ -n "$free" ] && [ "$free" -lt 6 ] && jobs=2
