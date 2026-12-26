@@ -303,8 +303,9 @@ vec3 rf_bank_colour(float key, vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, flo
     float sod = max(1.0 - smoothstep(0.035, 0.075, key), turf);
     if (sod > 0.004) {
         vec3 tc, tn; float th;
-        gp_top_material(wp, dist, tc, th, tn);
         vec3 hang = vec3(0.052, 0.074, 0.024) * mix(0.7, 1.2, grain);
+        // (no ground bake there - it lies round the player: a mean turf, or the foot was bare brown loam from a fast plane)
+        if (!gp_top_material(wp, dist, tc, th, tn)) tc = vec3(0.066, 0.080, 0.030) * mix(0.75, 1.2, grain);
         c = mix(c, mix(hang, tc, smoothstep(0.35, 0.75, Ng.y)), sod);
     }
     return c;
