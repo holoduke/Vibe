@@ -843,6 +843,9 @@ shallows at 260 - 520 m. Beyond, turf met dark water in one line.
 - **The bank's mean colour** (`shore_wet.glsl` `sw_far_bank`, from 110 m, whole at 300): mud at the line, gravel over it, thickets, by the height over
   the river. **The shallow margin** (`sw_far_shallows`): paler and sandy over the last 3 m of depth. Both take only values the caller already has:
   no search of the course and no height is asked again.
+- **Reeds and gravel in the margin** (2026-12-26, `sw_far_fringe`, from 110 m, whole at 280): the tint above lies under the sky's mirror at a flat angle and
+  the edge stayed one clean line. Patches of reeds 3 - 13 m out from the bank and gravel between them are now laid over the water's final colour, before the haze,
+  and into the reconstruction's guide. By the way in from the bank, not by depth: a metre deep is 3 - 6 m out, a pixel from afar.
 - Only the level file's rivers (`wc::Run::big`) have the tint; the old river's gravel bars are in the ground itself.
 
 ### The river's bluff below the race circuit (2026-12-25)

@@ -74,6 +74,22 @@ void sw_far_shallows(inout vec3 alb, inout vec3 ext, float depth, float riv, flo
     alb = mix(alb, vec3(0.225, 0.215, 0.125), 0.90 * k);
     ext *= 1.0 + 2.5 * k;
 }
+// What STANDS in the margin from afar: reed beds in ragged patches, 3 - 13 m out from the bank, between them sand and gravel under
+// a hand of water. Drawn over the water's own colour (its mirror too: at a flat angle the tint above is under the sky's
+// reflection and the edge stayed one clean line). By the way in from the bank, not by the depth: a river's bed falls to a metre
+// within 3 - 6 m, a pixel from afar. `in_m` that way (m); rgb the albedo, a the cover. The real reeds and pads end at 260 - 340 m.
+vec4 sw_far_fringe(vec2 xz, float in_m, float t) {
+    float k = smoothstep(110.0, 280.0, t);
+    if (k <= 0.0 || in_m > 15.0) return vec4(0.0);
+    float n0 = tile_noise2(xz, 0.024, vec2(41.0, 5.0)), n1 = tile_noise2(xz, 0.13, vec2(9.0, 31.0)), n2 = tile_noise2(xz, 0.61, vec2(2.0, 13.0));
+    float bed  = smoothstep(0.32, 0.54, 0.72 * n0 + 0.28 * n1);
+    float reach = bed * (3.0 + 10.0 * n1);                                     // how far this patch wades out
+    float reed = bed * (1.0 - smoothstep(0.70, 1.0, in_m / max(reach, 0.05) + 0.40 * (n2 - 0.5)));
+    float sand = (1.0 - smoothstep(0.8, 4.0, in_m + 2.4 * (n1 - 0.5))) * (1.0 - reed);
+    vec3  green = mix(vec3(0.050, 0.078, 0.020), vec3(0.150, 0.150, 0.062), clamp(0.6 * n2 + 0.5 * n1 - 0.1, 0.0, 1.0));      // (leaves, last year's straw)
+    float ar = 0.90 * reed, as = 0.62 * sand;
+    return vec4((green * ar + vec3(0.190, 0.165, 0.120) * as) / max(ar + as, 1e-3), min(ar + as, 0.92) * k);
+}
 // The sea's swash on the beach (m above the water level): the surf's four fronts on its 20 s
 // cycle (terrain_rm_main_water.glsl, the same mask and phase) run up the beach after they reach
 // the coast and fall back; 0.12 m in still air to ~0.6 m in a gale.

@@ -3233,6 +3233,11 @@
             float rim = smoothstep(0.0, 0.07, wt_depth + 0.05 * (tile_noise2(wpos.xz, 0.9, vec2(4.2, 1.1)) - 0.5));
             surf_cover *= mix(rim, 1.0, clamp(wt_surf_roll * 1.5, 0.0, 1.0));
         }
+        if (wt_in_stream && wt_st.big && t_water > 110.0) {      // (a river's reeds and gravel from afar: shore_wet.glsl)
+            vec4 fr = sw_far_fringe(wpos.xz, max(wc_wet_reach(wt_st) - 0.35 - wt_st.dist, 0.0), t_water);
+            col_w = mix(col_w, fr.rgb * wt_white, fr.a);
+            wt_guide_alb = mix(wt_guide_alb, fr.rgb, fr.a);
+        }
         if (wt_bed_col.x >= 0.0 && wt_edge < 1.0) {
             vec3 bed = mix(wt_bed_col, scene.water_foam_color.rgb * wt_white, surf_cover);
             col_w = mix(bed, col_w, wt_edge);
