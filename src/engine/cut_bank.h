@@ -50,7 +50,7 @@ inline std::array<Point, rows> profile(const Survey& bank, float t) {
     Section s = sample(bank,t);
     float x = (2.f*t-1.f)*bank.half;
     // Spread the shoulders of a tall cut along the existing slope.
-    float shoulder = glm::clamp(.24f+.29f*(s.crest-s.water)/bank.half,.28f,.47f);
+    float shoulder = glm::clamp(.33f+.29f*(s.crest-s.water)/bank.half,.38f,.49f);
     float end = glm::smoothstep(0.f,shoulder,std::min(t,1.f-t));
     float q = x + bank.phase;
     float scallop = .55f*std::sin(q*1.72f) + .29f*std::sin(q*3.53f) + .16f*std::sin(q*8.46f);
