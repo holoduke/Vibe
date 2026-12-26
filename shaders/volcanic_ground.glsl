@@ -121,7 +121,7 @@ void brunaDetail(vec3 p,float t,vec3 rd,vec3 gm,inout vec3 albedo,inout vec3 n) 
 }
 #include "lava_stream_flow.glsl"
 // How far a lava stream has burnt the ground beside it, 0..1: bare black clinker, wider in places. d: metres from the vent.
-float brunaBurnt(vec2 d,float edge,float t) { return 1.-smoothstep(7.,30.,edge+14.*(brunaRock(d,57.,t).r-.5)); }
+float brunaBurnt(vec2 d,float edge,float t) { return 1.-smoothstep(1.5,10.,edge+7.*(brunaRock(d,57.,t).r-.5)); }      // (2026-12-26: 30 m of black on either side made a thin stream a broad dark band from afar)
 float g_bruna_drift=0.;      // the old snow brunaGround laid on this pixel, 0..1 (old_snow_prints)
 void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec3 n) {
     if (f.z < .001) return;
@@ -381,7 +381,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     LavaStream s=lavaStream(d);
     if (s.edge>42.) return;
     float sec=scene.water_params.w;
-    float px=t*.0012;                                     // (a pixel's width there: far off it stays a bright thread)
+    float px=t*max(.0012,1.15*scene.viewport.w);         // (a pixel's width there: far off it stays a bright thread)
     vec2 across=vec2(-s.dir.y,s.dir.x);
     float old=smoothstep(60.,760.,s.along);
     // Its light on the banks and on the slope beside it.
@@ -398,7 +398,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     lavaCurve(d,s); across=vec2(-s.dir.y,s.dir.x);
     vec4 bank=brunaRock(d,21.,t);
     float thin=clamp(s.width/4.5,.3,1.);                  // (everything on it is as small as it is narrow)
-    float margin=s.edge+(1.7*(bank.r-.49)+.5*(bank.g-.48))*thin;
+    float margin=s.edge+(1.7*(bank.r-.49)+.5*(bank.g-.48))*thin-.7*px*smoothstep(300.,1200.,t);      // (never narrower than a pixel or two: no string of dots)
     float wet=1.-smoothstep(-.5*thin-px,.35*thin+px,margin);
     if (wet<=0.) return;
     float inside=clamp(-margin/s.width,0.,1.), mid=smoothstep(.12,.88,inside);
