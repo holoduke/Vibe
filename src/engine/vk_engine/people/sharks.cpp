@@ -208,7 +208,7 @@ void pose(const Model& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
         if (S.eye_l >= 0) about(S.eye_l, 0, S.bones[size_t(S.eye_l)].head, -white, Z);
         if (S.eye_r >= 0) about(S.eye_r, 0, S.bones[size_t(S.eye_r)].head, white, Z);
         // the gill flaps: it breathes, slowly; wide open in the strike
-        const float breath = 0.004f + 0.012f * (0.5f + 0.5f * std::sin(s.phase * 1.0f)) + 0.028f * s.jaw * s.jaw;
+        const float breath = 0.010f + 0.030f * (0.5f + 0.5f * std::sin(s.phase * 1.0f)) + 0.060f * s.jaw * s.jaw;      // (the flaps go 0.4 of the way: make_megalodon.py gill_bones)
         if (S.gill_l >= 0) M[size_t(S.gill_l)] = M[size_t(parent(S.gill_l))] * glm::translate(I, -X * breath + Y * 0.0f);
         if (S.gill_r >= 0) M[size_t(S.gill_r)] = M[size_t(parent(S.gill_r))] * glm::translate(I, X * breath);
     }

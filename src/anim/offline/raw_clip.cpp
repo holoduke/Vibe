@@ -261,6 +261,33 @@ float upright_trunk(const SkeletonDef& s, RawClip& c) {
     return most * 57.2957795f;
 }
 
+float level_shoulders(const SkeletonDef& s, RawClip& c) {
+    const int spine = s.find("Spine"), neck = s.find("Neck");
+    if (spine < 0 || neck < 0) return 0.0f;
+    const auto rise = [](glm::vec3 d, glm::vec3 up) { return std::asin(std::clamp(glm::dot(d, up), -1.0f, 1.0f)); };
+    const glm::vec3 up0 = glm::normalize(s.rest_pos[size_t(neck)] - s.rest_pos[size_t(spine)]);
+    std::vector<glm::quat> rot; std::vector<glm::vec3> pos; float most = 0.0f;
+    for (int side = 0; side < 2; ++side) {
+        const int cl = s.find(side ? "RightShoulder" : "LeftShoulder"), arm = s.find(side ? "RightArm" : "LeftArm");
+        if (cl < 0 || arm < 0) continue;
+        const float rest = rise(glm::normalize(s.rest_pos[size_t(arm)] - s.rest_pos[size_t(cl)]), up0);
+        for (int f = 0; f < c.frames; ++f) {
+            clip_fk(s, c, f, rot, pos);
+            const glm::vec3 up = glm::normalize(pos[size_t(neck)] - pos[size_t(spine)]), d = glm::normalize(pos[size_t(arm)] - pos[size_t(cl)]);
+            const float e = rise(d, up), want = rest + std::clamp(0.25f * (e - rest), -0.035f, 0.052f);
+            const glm::vec3 across = d - up * glm::dot(d, up);
+            if (glm::length(across) < 1e-3f) continue;
+            most = std::max(most, rest - e);
+            const glm::quat Q = quat_from_to(d, glm::normalize(across) * std::cos(want) + up * std::sin(want));
+            const int p = s.parents[size_t(cl)];
+            const glm::quat P = p >= 0 ? rot[size_t(p)] : glm::quat(1.0f, 0.0f, 0.0f, 0.0f), C = glm::normalize(Q * rot[size_t(cl)]);
+            c.at(f, cl).r = glm::normalize(glm::inverse(P) * C);
+            c.at(f, arm).r = glm::normalize(glm::inverse(C) * rot[size_t(arm)]);      // (the arm hangs as it did, from where its shoulder is now)
+        }
+    }
+    return most * 57.2957795f;
+}
+
 void swing_free_arm(const SkeletonDef& s, RawClip& c, int side, bool loop) {
     const int arm[3] = { s.find(side ? "RightArm" : "LeftArm"), s.find(side ? "RightForeArm" : "LeftForeArm"), s.find(side ? "RightHand" : "LeftHand") };
     const int feet[2] = { s.find("LeftFoot"), s.find("RightFoot") }, n = c.frames;
