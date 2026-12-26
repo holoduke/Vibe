@@ -8,6 +8,7 @@
 //   the trades     the nearest welder (npc.h kWorkWeld) and his sparks, the nearest fitter with a hammer
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/speedboat.h"
+#include "engine/cargo_ship.h"
 #include "engine/globe.h"
 #include "engine/gpu_particles.h"
 #include "engine/harbor_crane.h"
@@ -106,8 +107,8 @@ void VulkanEngine::harbor_life_tick(float dt) {
         voice(L.lift[i], ClipID::QuayForklift, { 5.0f, 6000.0f, 150.0f }, close_by, kPort + glm::vec3(i ? 15.0f : 2.0f, 1.0f, -20.0f + a.south), { 0.0f, 0.0f, v },
               0.14f + 0.42f * std::clamp(std::abs(v) / 4.5f, 0.0f, 1.0f), 0.82f + 0.07f * std::abs(v));
     }
-    // ---- the cargo ship's horn: coming up to the heads, and a quarter of a minute before she backs out
-    if (globe::current().home && away < 1500.0f && (passed(300.0f, 66.0f) || passed(300.0f, 172.0f)))
+    // ---- the cargo ship's horn: coming up to the heads, and a quarter of a minute before she casts off
+    if (globe::current().home && away < 1500.0f && (passed(cargo_ship::kPeriod, cargo_ship::kHornIn) || passed(cargo_ship::kPeriod, cargo_ship::kHornOut)))
         world_sound_->play_at(ClipID::QuayHorn, glm::vec3(cargo_ship_at()) + glm::vec3(26.0f, 20.0f, 0.0f), 2.6f, 0.0f, 0.0f);
     L.last = t;
     // ---- the trades

@@ -2,11 +2,15 @@
 # A sound: "<file> <dB>" the whole piece through, "<file> <dB> @<from s>[+<length>]" once. '@name': assets/story. Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
-LOOK = {'megaBite': 'eq=gamma=1.08,fade=t=out:st=2.54:d=0.12', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
+LOOK = {'megaBite': 'eq=gamma=1.08', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
 def crash(at, *s): return [f'crash/{n} {g} @{at + d:.2f}' for n, d, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
-DUCK = {'megaBite': .12, 'logo': .0}                     # how much of the score is left under a piece
+DUCK = {'megaBite': .12}                                  # how much of the score is left under a piece
+# The film ends to the club's own music (132 a minute, 72 bars). It comes up out of the black with the two bars before its drop, the drop is
+# the first picture of the dance floor, the cuts fall on its bars, and it stops on the first beat of a bar with an echo (film.py ending).
+BAR = 240 / 132
+CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 44, 2, 8, -5)      # the file, the chapter the drop is on, the drop's bar, bars before it, bars after it, dB
 CUT = [
  ('intro', 0, 72.5),
  ('#', 'island', 'Island life'),
@@ -43,25 +47,17 @@ CUT = [
  ('junction', 1.0, 3, '@city_air -8'),
  ('crashJunction', 0, 3, 'engines/apex8_08950_on -9 @0+.35', *crash(.3, ('heavy_1', 0, -3), ('heavy_6', .3, -6), ('scrape_1', .5, -10), ('light_2', .9, -10))),
  ('dirtJump', .4, 2.5, 'engines/jeep_03886_on -9'),
+ ('crashHigh', .9, 2, 'engines/jeep_03886_on -12 @0+1', *crash(1.01, ('heavy_1', 0, -5), ('scrape_1', .15, -11), ('light_2', .5, -12))),
  ('isleMorning', 41.8, 2.5),                                                   # the airfield
  ('carNight', 2.5, 2.5, 'engines/apex8_03950_on -11', 'tyre_roll -13'),
- ('#', 'night', 'Afterglow and bowling'),
- ('clubOut', .1, 3, 'party/crowd -20'),
- ('clubFloor', .5, 3, 'party/crowd -14'),
+ ('#', 'night', 'Bowling'),
  ('bowling', 5.1, 3, 'party/roll -6', 'party/crowd -18', 'party/strike -10 @2.2'),
  ('#', 'race', 'Northbank Park'),
- ('race', 1.0, 4, 'engines/apex8_05950_on -9', 'engines/apex8_03950_on -11'),
- ('raceChase', 3.0, 3, 'engines/apex8_07950_on -9', 'engines/apex8_05950_on -12'),   # its nose, the others behind it
- ('racePile', 1.2, 2.5, 'engines/apex8_05950_on -11', *crash(1.0, ('mid_3', 0, -6), ('scrape_3', .2, -11))),
- ('raceChase', 8.6, 2.5, 'engines/apex8_08950_on -8', 'tyre_roll -13'),           # its tail
- ('race', 6.3, 3, 'engines/apex8_07950_on -8', 'tyre_roll -11'),
- ('raceChase', 12.2, 2.5, 'engines/apex8_05950_on -9', 'tyre_squeal -16 @.6+1.2'),   # over the kerb
+ ('formula', 1.0, 2.5, 'engines/apex8_08950_on -9', 'engines/apex8_05950_on -12'),      # off the grid, the single-seaters
+ ('race', 2.9, 2, 'engines/apex8_07950_on -9', 'tyre_roll -12'),                 # the GTs, side by side
+ ('formula', 5.0, 2, 'engines/apex8_07950_on -8', 'engines/apex8_05950_on -12'),
+ ('formula', 10.6, 2, 'engines/apex8_08950_on -8', 'tyre_squeal -17 @.6+1.0'),   # behind it, up to the kerb
  ('race', 12.3, 2.5, 'engines/apex8_08950_on -8', 'tyre_squeal -16 @.9+1.2'),
- ('#', 'crashes', 'Crashes'),
- ('crashHigh', .9, 2, 'engines/jeep_03886_on -12 @0+1', *crash(1.01, ('heavy_1', 0, -5), ('scrape_1', .15, -11), ('light_2', .5, -12))),
- ('crashRunway', 0, 2, *crash(.38, ('heavy_8', 0, -5), ('mid_3', .27, -7), ('scrape_3', .4, -11))),
- ('crashHead', 1.5, 2.25, 'engines/sportscar_04950_on -13 @0+1', *crash(1.05, ('heavy_6', 0, -4), ('light_7', .35, -11))),
- ('crashBreach', 0, 2.25, 'engines/banger_05429_on -12', *crash(.33, ('mid_1', 0, -5), ('knock_2', .1, -8), ('light_5', .6, -7), ('knock_5', .72, -9))),
  ('#', 'flight', 'Flight and launch'),
  ('jetBeacon', .8, 2.5, 'jet_flyby_1 -9 @0'),
  ('jetSlope', .3, 2, 'jet_flyby_3 -10 @0'),
@@ -72,12 +68,11 @@ CUT = [
  ('rocketRide', .8, 2.5, 'rocket_roar -9'),
  ('rocketPad', 6.0, 3, 'rocket_roar -10'),
  ('#', 'mega', 'The megalodon'),
- ('megaBite', 2.4, 3.5, 'mega_dread -8 @0+2.5', 'mega_heart -9 @.2', 'mega_heart -8 @.8', 'mega_heart -6 @1.3', 'mega_heart -5 @1.7', 'mega_heart -4 @2.05', 'mega_rush -4 @.9+1.7',
-  'mega_crash -5 @2.5+1.0', 'crash/heavy_1 -7 @2.62'),                        # one shot: it comes, the cameraman is eaten (at 2.5 s), black
- ('logo', 0, 3.0, 'crash/heavy_1 -13 @.3'),                                    # out of the black the name
+ ('megaBite', 2.88, 2.0, 'mega_dread -8 @0+1.95', 'mega_heart -8 @.3', 'mega_heart -6 @.8', 'mega_heart -5 @1.2', 'mega_heart -4 @1.55', 'mega_rush -4 @.4+1.6',
+  'mega_crash -5 @1.97+1.0', 'crash/heavy_1 -7 @2.03'),                        # it comes, the jaws are round the lens: cut (at 4.88 s; nothing from inside it)
+ ('logo', 0, 2 * BAR),                                                         # out of the black the name
  ('#', 'club', 'The club'),
- ('clubFloor', 19.8, 4, 'party/crowd -16'),
- ('clubLight', 6.0, 5, 'party/crowd -16'),
- ('title', 0, 3.5),
+ ('clubFloor', 19.8, 3 * BAR, 'party/crowd -16'),
+ ('clubLight', 6.0, 3 * BAR, 'party/crowd -16'),
+ ('title', 0, 2 * BAR + 1.6),
 ]
-CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 84.5, -5)

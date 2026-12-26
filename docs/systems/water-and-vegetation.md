@@ -1142,6 +1142,7 @@ the rest sliding back. Test: `[water]` in `tests/test_surf.cpp`.
 ## Rivers: mirror, boat waves, islands, mouth (2026-12-26)
 
 - **Mirror**: `terrain_rm_shading_helpers.glsl raymarchReflectHM` goes on beyond the home tile (`mirrorLand`: height map, volcano, far range), up to 14 km.
+- **The cargo ship's wake (2026-12-26)**: `shaders/ship_wake.glsl`, one file for the shaders and C++ (`engine/cargo_ship_wake.h`), so boats ride the waves that are drawn (`water_swell_height`). The two wave trains of a ship in deep water in closed form along her track of the last 750 m, the bow's roll, the screws' white road, smooth water under it. In the scene block (`ship_wake[20]`), empty when she has no way on her; outside its box the sea asks one comparison. 0.2 ms with the ship beside the camera, nothing measurable elsewhere. `VIBE_NO_SHIP_WAKE=1`: off. The solver's `ship_forcing` stays for the small things within 50 m.
 - **Boat waves**: a boat's trail is followed longer (`speedboat_wake.h`); the foam is the mean of the solver's neighbouring cells (`water_solver.glsl`),
   not one cell - those showed as blocks.
 - **Islands** are gravel all over (`river_bank.glsl`, `shore_wet.glsl` `island`).

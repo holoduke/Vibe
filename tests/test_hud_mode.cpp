@@ -144,12 +144,7 @@ TEST_CASE("Port shuttles keep their loads attached and reset without jumping", "
         REQUIRE(cargo.south>=-50.f);
         REQUIRE(cargo.south<=0.f);
         if (cargo.south<0.f && cargo.south>-50.f) REQUIRE(cargo.up==.54f);
-        const auto ship=shuttle(Part::Feeder,t);
-        REQUIRE(ship.east>=0.f);
-        REQUIRE(ship.east<=420.f);
-        REQUIRE(std::abs(ship.east-shuttle(Part::Feeder,t+1).east)<5.5f);
     }
-    REQUIRE(shuttle(Part::Feeder,150).east==0.f);
     REQUIRE(shuttle(Part::LiftB,0).south==0.f);
 }
 

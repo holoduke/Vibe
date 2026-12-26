@@ -3,7 +3,7 @@
 #include <cmath>
 
 namespace harbor_crane {
-enum class Part { Fixed, Trolley, Hoist, Freight, LiftA, LiftB, PalletA, PalletB, Feeder };
+enum class Part { Fixed, Trolley, Hoist, Freight, LiftA, LiftB, PalletA, PalletB };
 struct Pose { float travel, lift; };
 
 // Local metres relative to the ship stack in tools/harbor/make_harbor.py.
@@ -18,11 +18,6 @@ inline Pose pose(float seconds) {
 }
 struct Shuttle { float east, up, south; };
 inline Shuttle shuttle(Part rig, float seconds) {
-    if (rig==Part::Feeder) {
-        const float t=std::abs(std::fmod(seconds,300.f)-150.f);
-        const float f=std::clamp((t-35.f)/115.f,0.f,1.f);
-        return {420.f*f*f*(3.f-2.f*f), .105f*std::sin(seconds*1.57079633f),0};
-    }
     const bool other=rig==Part::LiftB || rig==Part::PalletB;
     const bool forks=rig==Part::PalletA || rig==Part::PalletB;
     const float t=std::abs(std::fmod(seconds+(other?20.f:0.f),40.f)-20.f);

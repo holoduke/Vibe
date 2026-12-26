@@ -730,6 +730,7 @@ layout(set = 0, binding = 53) uniform sampler2D u_ww_rip;
 layout(set = 0, binding = 54) uniform sampler2D u_ws_r;
 #define WS_TEX u_ws_r
 #include "water_solver.glsl"
+#include "ship_wake.glsl"
 #include "water_relief.glsl"         // the stream's surface in relief: humps over stones, standing waves, pillows (wr_stream_surface)
 #define SW_TERRAIN
 #include "shore_wet.glsl"          // materials at the water: the wet band, wet albedo, growth, the bed's tint (water_wet.cpp)

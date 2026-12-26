@@ -274,14 +274,14 @@ struct Boat {
         }
     }
     // Kept out of an upright box that moves by itself (a ship under way, a crane's leg): x/z half sizes about `mid`.
-    void keep_out(PhysicsWorld& world, float dt, vec3 mid, vec2 half, vec2 speed_of) {
+    void keep_out(PhysicsWorld& world, float dt, vec3 mid, vec2 half, vec2 speed_of, vec2 along = vec2(1, 0)) {      // (along: the way its length lies)
         if (!handle) return;
         for (const vec3 q : { vec3(0, 0, -3.3f), vec3(-1.1f, 0, 0), vec3(1.1f, 0, 0), vec3(0, 0, 3.3f) }) {
             const vec3 p = point(q);
-            const vec2 d(p.x - mid.x, p.z - mid.z), in_by = half - glm::abs(d);
+            const vec2 r(p.x - mid.x, p.z - mid.z), d(glm::dot(r, along), r.y * along.x - r.x * along.y), in_by = half - glm::abs(d);
             if (in_by.x <= 0.0f || in_by.y <= 0.0f) continue;
             const bool x = in_by.x < in_by.y;
-            const vec3 n = x ? vec3(d.x < 0 ? -1.f : 1.f, 0, 0) : vec3(0, 0, d.y < 0 ? -1.f : 1.f);
+            const vec2 m = x ? along * (d.x < 0 ? -1.f : 1.f) : vec2(-along.y, along.x) * (d.y < 0 ? -1.f : 1.f); const vec3 n(m.x, 0, m.y);
             const float closing = glm::dot(v - vec3(speed_of.x, 0, speed_of.y), n);
             world.apply_impulse_at_h(handle, n * (kMass * dt * std::max(0.0f, 60.0f * std::min(in_by.x, in_by.y) - 9.0f * closing)), vec3(p.x, point(centre()).y, p.z));
         }

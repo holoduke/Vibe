@@ -431,7 +431,8 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
    over the ground (`g`), or seats round the player (`p`: right, up, ahead of the way he goes; also when he steers a boat).
    `VIBE_FILM_WALK` walks the player along a line of places, so that one walk is filmed by several cameras in one run.
 3. **The cut and the sound**: `tools/video/cut.py` (pieces, sounds, chapters), `python tools/video/film.py sheet | sound | film | times`.
-   A file in the repository's host stays under 100 MiB, so the bitrate follows from the length.
+   The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the
+   cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length.
 4. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.
 
 Then: a new `?v=` tag, the length and the chapters' seconds in `README.md` and `docs/video/index.html`.

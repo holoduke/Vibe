@@ -446,6 +446,7 @@
     vec2  wt_su_g = vec2(0.0), wt_su_p0 = vec2(0.0);
     SuPl  wt_su_pl = SuPl(0.0, 0.0, 1.0, 1.0, vec4(0.0), vec4(0.0), vec4(1.0));      // (su_place: 2026-12-08 a struct)
 #ifndef VIBE_LITE
+    float wt_ship_k = 0.0; int wt_ship_i = 0;      // (the cargo ship's waves, ship_wake.glsl: how much of them here, the piece of her track)
     bool wt_wake = scene.water_sw.w > 1.5 && scene.water_sw2.w > 0.5;
     if ((scene.water_wind.w > 1e-4 || scene.water_fft.y > 0.5 || wt_wake) && t_water > 0.0 && wt_stream_y < -1e8) {      // (water pixels only; not the stream)
         float tw_t = scene.water_params.w;
@@ -482,6 +483,7 @@
                     wt_su_b = length(wt_su_g); wt_su_pl = su_place(pw.xz); wt_su_p0 = pw.xz;
                 }
             }
+            if (sea > 0.0 && sh_on(pw.xz)) { wt_ship_k = sea * smoothstep(0.0, 3.0, dep); wt_ship_i = sh_pick(pw.xz); }
             if (wt_wake && t_water < 96.0) wake_k = max(sea, wt_river_wave ? 1.0 : 0.0) * smoothstep(0.0,0.40,dep);
             wt_sw_k = scene.water_wind.w * sk * min(dk, wt_swell_shore(dep, scene.water_wind.w));
             if (scene.water_fft.y > 0.5) wt_fft_k = sk * min(dk, smoothstep(0.0, 1.0, dep / (0.5 + 3.0 * scene.water_fft.z)));
@@ -495,7 +497,9 @@
         //  choppy sideways motion, so the hit meets the surface the grid draws; VIBE_OLD_SEA=1: at the place itself)
         #define WT_FFT_FOOT(tt) (max(tt, 1.0) * 0.0025 / max(abs(rd.y), 0.12))
         #define WT_FFT_H(tt) (wt_sea_new ? ww_fft_height_at(ro.xz + rd.xz * (tt), WT_FFT_FOOT(tt), wt_fft_k) : wt_fft_k * ww_fft_height(ro.xz + rd.xz * (tt), WT_FFT_FOOT(tt), vec4(1.0)))
-        #define WT_SEA_H(tt) (wt_sw_k * wt_swell(ro.xz + rd.xz * (tt), tw_t).x + (wt_fft_k > 1e-4 ? WT_FFT_H(tt) + wt_fft_k * wt_foam_lift(ro.xz + rd.xz * (tt), WT_FFT_FOOT(tt)) : 0.0) + WT_SU_H(tt) + ws_wake_height(ro.xz + rd.xz * (tt),wake_k))
+        #define WT_SEA_H(tt) (wt_sw_k * wt_swell(ro.xz + rd.xz * (tt), tw_t).x + (wt_fft_k > 1e-4 ? WT_FFT_H(tt) + wt_fft_k * wt_foam_lift(ro.xz + rd.xz * (tt), WT_FFT_FOOT(tt)) : 0.0) + WT_SU_H(tt) + WT_SHIP_H(tt) + ws_wake_height(ro.xz + rd.xz * (tt),wake_k))
+        vec2 wt_ship_g;
+        #define WT_SHIP_H(tt) (wt_ship_k > 0.0 ? wt_ship_k * sh_waves(ro.xz + rd.xz * (tt), wt_ship_i, WT_FFT_FOOT(tt), wt_ship_g) : 0.0)
         // (+ the surf: its fronts' height near a beach, the bed along the ray from its slope at the hit)
         #define WT_SU_H(tt) (wt_su ? wt_su_k * su_at(wt_su_z0 + dot(wt_su_g, ro.xz + rd.xz * (tt) - wt_su_p0), wt_su_b, tw_t, wt_su_pl, wt_su_W).eta : 0.0)
         // THE SEA'S PROJECTED GRID (water_grid.cpp, water_grid.vert): the surface - swell, the
@@ -504,7 +508,7 @@
         bool wt_grid_done = false;
         // (the swash's sheet over the sand was found above, along the ray: kept as it is)
         if (wt_swash_hit) { wt_grid_done = true; wt_su = false; wt_shore_d = wt_swash_d; }
-        bool displaced = wt_sw_k > 1e-4 || wt_fft_k > 1e-4 || wt_su || wake_k > 0.0;
+        bool displaced = wt_sw_k > 1e-4 || wt_fft_k > 1e-4 || wt_su || wake_k > 0.0 || wt_ship_k > 0.0;
         // THE WAVES SEEN FROM BELOW (2026-12-25: from under water the surface was a flat sheet, only its shading moved).
         // The same height along the ray, the other way round: from the eye up to where the ray leaves the water.
         if (!wt_grid_done && displaced && wt_lens_under) {
@@ -560,6 +564,7 @@
         if (!wt_grid_done && displaced && ro.y > water_y + scene.water_swell.x && rd.y < -1e-4) {
             float hi = 0.70 * 32.5 * wt_sw_k + wt_fft_k * (scene.water_fft.z + scene.water_grid.y), lo = 0.44 * 32.5 * wt_sw_k + wt_fft_k * scene.water_fft.z;
             hi += WS_WAKE_UP * wake_k; lo += WS_WAKE_DOWN * wake_k;
+            hi += SH_UP * wt_ship_k; lo += SH_DOWN * wt_ship_k;
             hi += wt_su ? 1.9 * su_h0(wt_su_W) + 0.2 : 0.0;
             float ta = max((water_y + hi - ro.y) / rd.y, 0.0);
             float tb = min((water_y - lo - ro.y) / rd.y, t_water * 3.0 + 300.0);

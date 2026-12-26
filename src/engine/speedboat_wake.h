@@ -51,10 +51,10 @@ inline bool wake_source(const Boat& b, WakeSource& out) {
     return true;
 }
 
-// The cargo ship (vehicles/cargo_ship.cpp): bow to the west, `speed` to the east. The half length tells the shader what it is.
-inline WakeSource ship_source(glm::vec2 at, float speed, float half_length, float half_beam) {
+// The cargo ship (vehicles/cargo_ship.cpp): `vel` over the ground, `ahead` where the bow is. The half length tells the shader what it is.
+inline WakeSource ship_source(glm::vec2 at, glm::vec2 vel, glm::vec2 ahead, float half_length, float half_beam) {
     WakeSource s{};
-    s.hull=glm::vec4(at,-1.f,0.f); s.motion=glm::vec4(speed,0.f,1.f,0.f); s.shape=glm::vec4(half_length,half_beam,0.f,0.f);
+    s.hull=glm::vec4(at,ahead); s.motion=glm::vec4(vel,1.f,0.f); s.shape=glm::vec4(half_length,half_beam,0.f,0.f);
     return s;
 }
 

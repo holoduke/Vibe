@@ -18,6 +18,7 @@
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/voxel.h"
+#include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/plant_gpu.h"      // (tick_under_water: the bubbles)
 #include "engine/audio.h"
@@ -281,6 +282,9 @@ float VulkanEngine::water_swell_height(float x, float z) const {
     if (sea_k <= 0.0f) return 0.0f;
     const float g0 = sample_terrain_height(x, z);
     const float depth = rt_.water_level + water_level_off(x, z) - g0;
+    // (the cargo ship's waves: shaders/ship_wake.glsl, weighed as the sea's hit weighs them)
+    float ship = 0.0f;
+    if (cargo_ship_ && cargo_ship_->wake.on() && globe::current().home) ship = sea_weight(x, z) * glm::smoothstep(0.0f, 3.0f, depth) * cargo_ship::wake::height(cargo_ship_->wake, { x, z });
     // The swell and the wind sea's cascades fade toward the coast by its distance (the shader's
     // ww_shore_dist: depth / the bed's slope, two more taps; within 60 m of depth only) and by the
     // depth (terrain_raymarch.frag, the sea's hit - keep in step).
@@ -297,7 +301,7 @@ float VulkanEngine::water_swell_height(float x, float z) const {
     const float k = W.w * sea_k * std::min(dk, glm::smoothstep(0.0f, 1.0f, depth / (2.0f + 39.0f * W.w)));
     const float kf = fft_b > 0.0f ? sea_k * std::min(dk, glm::smoothstep(0.0f, 1.0f, depth / (0.5f + 3.0f * fft_b))) : 0.0f;
     const float hf = kf > 0.0f ? kf * water_fft_height(x, z) : 0.0f;
-    if (k <= 0.0f) return hf + su;
+    if (k <= 0.0f) return hf + su + ship;
     // (2026-12-08: the crests on the FIXED axis kWaterAxis, not the veering wind W.xy - shaders/scene_ubo.glsl kWaterAxis: the
     //  veer turned them about the world's origin, sideways at up to 30 m/s by the beach 3 km out)
     constexpr glm::vec2 kWaterAxis(0.94375f, 0.33063f);
@@ -312,7 +316,7 @@ float VulkanEngine::water_swell_height(float x, float z) const {
         const float ph = 6.2831853f * (ft - std::floor(ft)) + kSwK[i] * (glm::dot(d, p) + kSwWarp[i] * n);
         h += kSwA[i] * (1.3f * std::exp(std::sin(ph) - 1.0f) - 0.3f - kSwMean);
     }
-    return k * h + hf + su;
+    return k * h + hf + su + ship;
 }
 
 // ---- The river's current on the CPU: the twin of terrain_rm_water.glsl wt_river and the

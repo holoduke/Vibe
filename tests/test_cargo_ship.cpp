@@ -1,6 +1,8 @@
 // The military cargo ship of Port Shoreside (engine/cargo_ship.h): her way in, her berth, the ramp, what one walks on.
 #include <catch2/catch_test_macros.hpp>
 #include "engine/cargo_ship.h"
+#include "engine/cargo_ship_wake.h"
+#include "engine/sailing.h"
 #include "engine/harbor_ship.h"
 #include "game/level.h"
 #include <cstring>
@@ -50,27 +52,86 @@ TEST_CASE("The cargo ship's model is as long, broad and deep as the rules say", 
     CHECK(m.lo.y > -kDraught - 0.2f);
 }
 
-TEST_CASE("The cargo ship sails through the breakwater's opening and keeps clear of Marea on her whole way", "[cargo_ship][harbor]") {
-    // tools/harbor/make_harbor.py: the moles end at y 30 and -10 (x 192.4 .. 201.6 with their boulders), the beacons stand behind the ends.
+TEST_CASE("The cargo ship keeps clear of the port, the moored ship and the yachts all the way round, and sails ahead", "[cargo_ship][harbor]") {
+    // tools/harbor/make_harbor.py, harbor_kit.py: the moles with their boulders, the jetty with its head and fenders, the pontoon, Marea.
+    struct R { float x0, x1, z0, z1; };
+    std::vector<R> about{ { 40, 200, -110, -92.5f }, { 40, 200, 72.5f, 110 }, { 192.4f, 201.6f, -110, -30 }, { 192.4f, 201.6f, 10, 110 }, { 40, 112, -0.17f, 6.4f }, { 40, 87, 16.4f, 19.6f } };
     const harbor::Ship marea;
-    float nearest = 1e9f;
+    for (const auto& b : marea.boxes) { const vec3 c = harbor::Ship::origin + b.center; about.push_back({ c.x - b.half_extents.x, c.x + b.half_extents.x, c.z - b.half_extents.z, c.z + b.half_extents.z }); }
+    const glm::vec2 hull[] = { { -49.5f, -8.8f }, { -49.5f, 0 }, { -49.5f, 8.8f }, { -30, 8.8f }, { -10, 8.8f }, { 14, 8.8f }, { 30, 6.5f }, { 40, 3.5f }, { 48.6f, 0 }, { 40, -3.5f }, { 30, -6.5f }, { 14, -8.8f }, { -10, -8.8f }, { -30, -8.8f } };
+    float nearest = 1e9f, when = 0.0f, by = 0.0f, astern = 0.0f, fastest = 0.0f, spin = 0.0f, push = 0.0f;
     for (float s = 0.0f; s < kPeriod; s += 0.25f) {
         const Pose p = pose(s, kSea);
-        const float bow = p.at.x - kHalfLength, stern = p.at.x + kHalfLength + 2.0f;
-        const float north = p.at.z - kHalfBeam - 0.6f, south = p.at.z + kHalfBeam + 0.6f;
-        if (bow < 203.0f && stern > 191.0f) { CHECK(north + 30.0f > 5.0f); CHECK(10.0f - south > 5.0f); }
-        CHECK(bow > 63.4f);
-        for (const auto& b : marea.boxes) {
-            const vec3 lo = harbor::Ship::origin + b.center - b.half_extents, hi = harbor::Ship::origin + b.center + b.half_extents;
-            const float dx = std::max(std::max(bow - hi.x, lo.x - stern), 0.0f), dz = std::max(std::max(north - hi.z, lo.z - south), 0.0f);
-            nearest = std::min(nearest, std::sqrt(dx * dx + dz * dz));
+        const float c = std::cos(p.heading), n = std::sin(p.heading);
+        const bool rest = s >= kRest0 - 52.0f && s <= kRest1 + 16.0f;      // (alongside: she lies against the jetty's fenders)
+        for (size_t i = 0; i < std::size(hull); ++i) for (int k = 0; k < 8; ++k) {
+            const glm::vec2 h = glm::mix(hull[i], hull[(i + 1) % std::size(hull)], float(k) / 8.0f), q(p.at.x + c * h.x - n * h.y, p.at.z + n * h.x + c * h.y);
+            for (const R& r : about) {
+                const float dx = std::max(std::max(r.x0 - q.x, q.x - r.x1), 0.0f), dz = std::max(std::max(r.z0 - q.y, q.y - r.z1), 0.0f), d = std::sqrt(dx * dx + dz * dz);
+                if (rest && r.z0 == -0.17f) CHECK(d > 0.8f); else if (d < nearest) { nearest = d; when = s; by = r.x0; }
+            }
         }
-        CHECK(std::abs(p.roll) < 0.0152f); CHECK(std::abs(p.at.y - kSea) < 0.16f);
+        const Pose q = pose(s + 0.25f, kSea);
+        if (p.speed < 0.0f) astern -= 0.25f * p.speed;
+        fastest = std::max(fastest, p.speed); spin = std::max(spin, std::abs(p.turn));
+        push = std::max(push, glm::distance(p.vel, q.vel) / 0.25f);
+        CHECK(glm::distance(p.at, q.at) < 0.25f * 9.0f); CHECK(std::abs(std::remainder(p.heading - q.heading, 6.2831853f)) < 0.25f * 0.05f);
+        CHECK(std::abs(p.roll) < 0.075f); CHECK(std::abs(p.pitch) < 0.016f); CHECK(std::abs(p.at.y - kSea) < 0.36f);
     }
-    CHECK(nearest > 4.5f);
+    CAPTURE(nearest, when, by, astern, fastest, spin, push);
+    CHECK(nearest > 2.5f);
+    CHECK(astern < 45.0f);                              // (only what it takes to clear the jetty)
+    CHECK(fastest > 6.0f); CHECK(fastest < 8.5f);
+    CHECK(spin < 0.045f); CHECK(push < 0.30f);
+    // at rest: still, straight with the axes
+    for (float s : { kRest0 + 0.5f, 150.0f, kRest1 - 0.5f }) { const Pose p = pose(s, kSea); CHECK(glm::distance(glm::vec2(p.at.x, p.at.z), glm::vec2(kBerth.x, kBerth.z)) < 0.002f); CHECK_FALSE(Turned(matrix(p, vec3(0))).any()); }
     // no jump where the clock begins again
     const Pose a = pose(kPeriod - 0.01f, kSea), b = pose(0.0f, kSea);
-    CHECK(glm::distance(a.at, b.at) < 0.02f); CHECK(std::abs(a.roll - b.roll) < 0.001f);
+    CHECK(glm::distance(a.at, b.at) < 0.1f); CHECK(std::abs(a.roll - b.roll) < 0.001f);
+    CHECK(std::fmod(3600.0f, kPeriod) == 0.0f);         // (the harbour's hour)
+    // the yachts, in every second of the hour
+    float yacht = 1e9f;
+    for (int s = 0; s < 3600; ++s) { const Pose p = pose(float(s), kSea); for (int i = 0; i < sailing::kSailing; ++i) yacht = std::min(yacht, glm::distance(sailing::place(i, float(s)).at, glm::vec2(2200.0f + p.at.x, 4470.0f + p.at.z))); }
+    CAPTURE(yacht); CHECK(yacht > 90.0f);
+    CHECK(pose(kHornIn, kSea).at.x > 260.0f); CHECK(pose(kHornIn, kSea).at.x < 500.0f);
+}
+
+TEST_CASE("Who walks on the cargo ship while she turns walks on her own deck", "[cargo_ship]") {
+    const vec3 place(2200.0f, 24.08f, 4470.0f);
+    const mat4 m = matrix(pose(kRest1 + 80.0f, kSea), place);
+    const Turned T(m);
+    REQUIRE(T.any());
+    const vec3 l(-30.0f, 7.0f, 3.0f), w(m * glm::vec4(l, 1.0f)), q = T.point(w);
+    // where world_box puts a box of hers round that place, he stands
+    const auto b = world_box(m, { l - vec3(0.5f), l + vec3(0.5f) }, 0.0f);
+    CHECK(std::abs(q.x - 0.5f * (b.min.x + b.max.x)) < 0.05f); CHECK(std::abs(q.z - 0.5f * (b.min.z + b.max.z)) < 0.05f);
+    CHECK(glm::distance(T.point(q, -1.0f), w) < 1e-3f);
+    // the same turn for a direction as for the angle one looks at (forward = (sin, -cos))
+    const float yaw = 0.7f; const vec3 f = T.dir({ std::sin(yaw), 0, -std::cos(yaw) });
+    CHECK(glm::distance(f, vec3(std::sin(yaw + T.by), 0, -std::cos(yaw + T.by))) < 1e-5f);
+}
+
+TEST_CASE("The cargo ship's wake lies behind her, spreads as a ship's does and is no taller than the sea's search allows", "[cargo_ship]") {
+    const glm::vec2 place(2200.0f, 4470.0f);
+    CHECK_FALSE(wake::make(150.0f, place).on());
+    CHECK_FALSE(wake::make(kRest1 + 90.0f, place).on());         // (swinging: no way on her)
+    const float s = 490.0f; const Pose p = pose(s, 0.0f); const wake::Wake w = wake::make(s, place);
+    REQUIRE(w.on());
+    const glm::vec2 at = place + glm::vec2(p.at.x, p.at.z), ahead(std::cos(p.heading), std::sin(p.heading)), side(-ahead.y, ahead.x);
+    CHECK(wake::height(w, at + 70.0f * ahead) == 0.0f);          // nothing before her
+    float hi = 0, lo = 0, far_out = 0;
+    for (float t = 0.0f; t < kPeriod; t += 6.0f) {
+        const wake::Wake q = wake::make(t, place); if (!q.on()) continue;
+        const Pose r = pose(t, 0.0f); const glm::vec2 c = place + glm::vec2(r.at.x, r.at.z);
+        for (float x = -500.0f; x < 500.0f; x += 7.0f) for (float z = -500.0f; z < 500.0f; z += 7.0f) { const float h = wake::height(q, c + glm::vec2(x, z)); REQUIRE(std::isfinite(h)); hi = std::max(hi, h); lo = std::min(lo, h); }
+    }
+    CAPTURE(hi, lo); CHECK(hi > 0.35f); CHECK(hi < wake::SH_UP); CHECK(lo > -wake::SH_DOWN);
+    // well outside the arms the sea is untouched
+    for (float a = 60.0f; a < 200.0f; a += 5.0f) for (float k : { -1.0f, 1.0f }) far_out = std::max(far_out, std::abs(wake::height(w, at - a * ahead + k * (0.36f * (a + 48.0f) + 60.0f) * side)));
+    CHECK(far_out < 0.03f);
+    // the box round it: nothing is cut off there
+    for (float u = 0.0f; u <= 1.0f; u += 0.01f) { const glm::vec2 a(w.v[1].x, w.v[1].y), b(w.v[1].z, w.v[1].w);
+        for (glm::vec2 e : { glm::vec2(glm::mix(a.x, b.x, u), a.y + 0.1f), glm::vec2(glm::mix(a.x, b.x, u), b.y - 0.1f), glm::vec2(a.x + 0.1f, glm::mix(a.y, b.y, u)), glm::vec2(b.x - 0.1f, glm::mix(a.y, b.y, u)) }) CHECK(std::abs(wake::height(w, e)) < 0.05f); }
 }
 
 TEST_CASE("The ramp lies on the jetty at every tide while she is at rest and is shut before she moves", "[cargo_ship]") {
@@ -147,7 +208,7 @@ TEST_CASE("Who stands still on her deck keeps his place on it, at rest and under
         feet += deck_move(prev, now, feet); prev = now;
     }
     const vec3 l(glm::inverse(glm::mat3(prev)) * (feet - vec3(prev[3])));
-    CHECK(glm::distance(l, vec3(-30.0f, 7.0f, 3.0f)) < 0.08f);
+    CHECK(glm::distance(l, vec3(-30.0f, 7.0f, 3.0f)) < 0.35f);      // (2 mm a second: the grain of a float two kilometres out, through a swing of 210 degrees)
 }
 
 TEST_CASE("cargo ship: her model comes and goes with the eye, the fine things close by only", "[cargo_ship]") {

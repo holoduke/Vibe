@@ -27,7 +27,7 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/speedboat.h"
 #include "engine/speedboat_wake.h"
-#include "engine/cargo_ship.h"
+#include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 #include "engine/globe.h"
@@ -326,6 +326,10 @@ bool speedboat::has_local_wake(glm::vec2 stern) {
 void VulkanEngine::water_solver_fill(SceneUBO& d) {
     Solver& W = g_sw;
     d.boat_hulls[0].w=0.f;
+    static const bool no_wake = env_on("VIBE_NO_SHIP_WAKE");      // VIBE_NO_SHIP_WAKE=1: the cargo ship leaves no waves and no white water on the far sea (shaders/ship_wake.glsl)
+    const cargo_ship::wake::Wake wake = cargo_ship_ && !no_wake && globe::current().home ? cargo_ship_->wake : cargo_ship::wake::Wake{};
+    static_assert(sizeof(wake.v) == sizeof(d.ship_wake));
+    std::copy(std::begin(wake.v), std::end(wake.v), std::begin(d.ship_wake));
     if (speedboats_ && globe::current().home && rt_.water_enabled)
         for (const auto& boat:speedboats_->boats)
             if (!boat.parts.empty()) speedboat::add_drawn_hull(d.boat_hulls,boat.drawn,glm::vec3(d.camera_pos));
@@ -404,15 +408,16 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
                 ++W.boat_count;
             }
             // the cargo ship, while a part of her is in the window
-            if (const glm::vec4 ship = cargo_ship_at(); std::abs(ship.w) > 0.15f) {
+            if (cargo_ship_ && cargo_ship_->set && std::abs(cargo_ship_->pose.speed) > 0.15f) {
+                const glm::vec2 ship(cargo_ship_->now[3].x, cargo_ship_->now[3].z), ahead = cargo_ship_->ahead();
                 bool in = false;
                 for (int j = 0; j < speedboat::WakeArea::kShip; ++j) {
-                    const glm::vec2 p(ship.x + (float(j) - 3.0f) * 17.0f, ship.z);      // (her length and a little more, both ways)
+                    const glm::vec2 p = ship + (float(j) - 3.0f) * 17.0f * ahead;      // (her length and a little more, both ways)
                     const auto del = glm::abs(p - org - glm::vec2(.5f*kN*kCell));
                     if (std::max(del.x, del.y) > .5f*kN*kCell + 12.f) continue;
                     W.wake.mark(speedboat::kCount + j, p); in = true;
                 }
-                if (in) W.boats[W.boat_count++] = speedboat::ship_source(glm::vec2(ship.x, ship.z), ship.w, cargo_ship::kHalfLength, cargo_ship::kHalfBeam);
+                if (in) W.boats[W.boat_count++] = speedboat::ship_source(ship, cargo_ship_->pose.vel, ahead, cargo_ship::kHalfLength, cargo_ship::kHalfBeam);
             }
             W.wake.cover(org);
         }
