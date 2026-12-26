@@ -33,6 +33,7 @@ add_executable(vibe_tests
     test_door.cpp
     test_terrain_keep.cpp
     test_volcano.cpp
+    test_russet_point.cpp
     test_range.cpp
     test_pastime.cpp
     test_stand_life.cpp

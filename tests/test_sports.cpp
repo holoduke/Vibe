@@ -542,6 +542,7 @@ TEST_CASE("West Court and roadside dining rooms still fill with island traffic a
         REQUIRE(w.add_site(root+"places/"+id+"/"+id+".nav",cafes[site++]));
     const glm::vec3 pier(-2507,300.2f,5048);
     REQUIRE(w.add_site(root+"places/bruna_anglers/bruna_anglers.nav",pier));
+    REQUIRE(w.add_site(root+"places/russet_point/russet_point.nav",{19000,0,0}));
     npc::Road road;
     road.length=12000.f;
     road.at=[](float s,glm::vec3& p,glm::vec2& d) {
