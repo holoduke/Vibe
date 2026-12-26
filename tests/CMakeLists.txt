@@ -315,6 +315,7 @@ add_executable(vibe_anim_tests
     anim/test_joint_limits.cpp
     anim/test_speak_body.cpp
     anim/test_mbricks.cpp
+    anim/test_vault_clip.cpp
     anim/test_seat_body.cpp
     anim/test_future.cpp
     anim/test_lafan.cpp

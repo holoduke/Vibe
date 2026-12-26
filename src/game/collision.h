@@ -58,6 +58,11 @@ struct MoveResult {
     float step_amount;
 };
 
+// The highest step walked up without jumping: a generous flight of stairs, a knee-high stone; not what is made as cover.
+inline constexpr float kStepHeight = 0.45f;
+// Indoors a small top over this is furniture - a crate, a low shelf, a seat -, not a step (slide_move furniture_step): he stops at it.
+inline constexpr float kFurnitureStep = 0.32f, kFurnitureWide = 1.2f;
+
 // Slide-move: given a player AABB at `position`, attempt to move by `velocity * dt`
 // against a list of AABBs, sliding along contact planes. Up to `max_iterations`
 // slide iterations.
@@ -70,7 +75,8 @@ struct MoveResult {
 MoveResult slide_move(const AABB& player, glm::vec3 position, glm::vec3 velocity,
                       std::span<const AABB> world, float dt,
                       int max_iterations = 4,
-                      size_t static_count = static_cast<size_t>(-1));
+                      size_t static_count = static_cast<size_t>(-1),
+                      float furniture_step = kStepHeight);
 
 // STEP DOWN (2026-12-08, stairs): the floor a walker comes down onto after walking off a tread - the
 // player's box at `position` swept straight down by at most `max_drop`; the distance to the first face

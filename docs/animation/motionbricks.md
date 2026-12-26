@@ -230,6 +230,7 @@ poses cut from clips, placed where the body must be); what it cannot do is said 
   step off a 50 cm rock edge (0.2 s down, touchdown predicted from 8 cm) asked for a landing, and the model held the body
   in it for kLandHold (0.9 s) after a walk's small drop - the owner's "sometimes when we walk our character makes a fall
   movement".
+- **Since 2026-12-26 the vault is NOT the model's**: it needed 0.85 s of lead, so the body was sent at things up to 6 m ahead, running on its knees. The game plays the clip itself on a new path (docs/systems/gameplay.md "Over things"); what follows is how it was.
 - **Vaulting**: the game had no vault. `game/vault.h` (pure, tests `[vault]`): running at a level box whose top is
   0.50 - 1.20 m over the feet (0.60 until the check of 2026-12-11: the plaza's "0.75 m" planters stand on 0.20 m paving,
   0.55 m over the feet - under the minimum, so the body stopped dead at them; `VIBE_LOG_VAULT=1` says why a vault did

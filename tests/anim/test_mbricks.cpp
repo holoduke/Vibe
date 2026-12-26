@@ -225,7 +225,7 @@ TEST_CASE("mbricks policy: one table - selective gives the model the vault, the 
         CHECK(mbricks::uses_model(Loco(s), mbricks::kAll));
         CHECK(mbricks::kPolicy[s].state == Loco(s));        // (rows in the enum's order)
     }
-    for (Loco s : { Loco::Vault, Loco::Landing, Loco::Stairs, Loco::Seat }) CHECK(mbricks::uses_model(s, mbricks::kSelective));
+    for (Loco s : { Loco::Landing, Loco::Stairs, Loco::Seat }) CHECK(mbricks::uses_model(s, mbricks::kSelective));
     for (Loco s : { Loco::Idle, Loco::Walk, Loco::Run, Loco::Strafe, Loco::Backpedal, Loco::Crouch }) CHECK_FALSE(mbricks::uses_model(s, mbricks::kSelective));
     // the classifier: the wish in the facing's frame
     mbricks::LocoIn in;

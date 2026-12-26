@@ -130,14 +130,10 @@ Floor floor_below(const AABB& box, std::span<const AABB> world, float max_drop) 
 
 MoveResult slide_move(const AABB& player, glm::vec3 position, glm::vec3 velocity,
                       std::span<const AABB> world, float dt, int max_iterations,
-                      size_t static_count) {
+                      size_t static_count, float furniture_step) {
     if (static_count > world.size()) static_count = world.size();
-    // Maximum height of a vertical step the player can climb without jumping.
-    // Walking into a riser ≤ kStepHeight: the player is automatically lifted
-    // onto the step's top surface. Walking into a wall ≥ kStepHeight: blocked
-    // as before. 0.45 m matches a generous flight of stairs (~30 cm steps
-    // with margin) without letting the player walk up boxes meant as cover.
-    constexpr float kStepHeight = 0.45f;
+    // A riser up to kStepHeight: the player is lifted onto the step's top. A higher one is a wall; so is a small thing over furniture_step.
+    auto highest = [&](const AABB& b) { return std::min(b.max.x - b.min.x, b.max.z - b.min.z) < kFurnitureWide ? std::min(furniture_step, kStepHeight) : kStepHeight; };
 
     auto box_at = [&](glm::vec3 p) {
         return aabb_translate(player, p - 0.5f * (player.min + player.max));
@@ -200,7 +196,7 @@ MoveResult slide_move(const AABB& player, glm::vec3 position, glm::vec3 velocity
         const bool is_horiz_move = remaining.y <= 0.f && remaining.y > -.30f;
         const float rise = hit_static ? world[hit.idx].max.y - swept_box.min.y : 0.f;
         if (is_horiz_move && std::abs(hit_normal.y) < 0.5f &&
-            rise > 0.f && rise + step_amount <= kStepHeight) {
+            rise > 0.f && rise + step_amount <= kStepHeight && rise <= highest(world[hit.idx])) {
             const float lift = rise + kEpsilon;
             const glm::vec3 up(0.f, lift, 0.f);
             const glm::vec3 horizontal(remaining.x, 0.f, remaining.z);

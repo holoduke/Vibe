@@ -1,0 +1,7 @@
+origin -930 59 1360
+case block_sprint -16 g 69.5 0 fs 8 2.0 90,4.5,0.6,0.4 4
+case block_back -16 g 69.5 0 fs 0.7 2.0 0,4.5,0.4,1.0 4
+case block_jump -16 g 66 0 fj0.35 0.7 2.4 90,4.5,0.6,0.4 5
+case block_walk -16 g 63.5 0 w 0.7 2.0
+case block_run -16 g 65 0 f 0.7 1.8 90,4.5,0.6,0.4 12
+case block_slant -13 g 66 325 fs 0.7 1.6

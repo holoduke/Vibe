@@ -1,0 +1,12 @@
+# the castle's car park: parked cars, the wheel stops, the kerb
+origin 113 44.46 335
+case bay1_sprint -10.8 0 2 0 fs 8 1.6
+case bay2_sprint -8.1 0 2 0 fs 0.7 1.6
+case bay3_sprint -5.4 0 2 0 fs 0.7 1.6 90,4.5,0.7,0.5 6
+case bay4_run 0 0 2 0 f 0.7 2.2
+case bay5_sprint 5.4 0 -2 180 fs 0.7 1.6
+case bay6_sprint 8.1 0 -2 180 fs 0.7 1.6
+case row_sprint -12.4 0 -7.0 90 fs 0.7 2.2
+case row_back 12.4 0 7.4 270 fs 0.7 2.2
+case kerb_walk -1.3 0 8.8 180 w 0.7 2.6 90,3.5,0.5,0.2 14
+case kerb_sprint -1.3 0 5 180 fs 0.7 1.6 90,4,0.5,0.3 6
