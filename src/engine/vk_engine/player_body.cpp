@@ -738,7 +738,7 @@ void VulkanEngine::update_player_body(float dt) {
     // OVER A LOW OBSTACLE (game/vault.h), seen from outside: the clip has the leap in it, so its root stays on the floor under the path,
     // raised or lowered by what this top is over or under the clip's own (kVaultTop), as far as he is up
     static const anim::ClipId vault_clip = anim_set_.runtime ? anim_set_.runtime->find_clip("vault") : anim::ClipId(-1);
-    constexpr float kVaultTop = 0.92f;
+    constexpr float kVaultTop = 0.86f;
     game::VaultPlan leap = player_.vault;
     leap.t = std::max(leap.t - (1.0f - std::clamp(physics_accumulator_ * 120.0f, 0.0f, 1.0f)) / 120.0f, 0.0f);      // (drawn between two ticks, as his place is)
     const bool leaping = leap.active && tps && vault_clip >= 0 && !story_stand && !story_sit;

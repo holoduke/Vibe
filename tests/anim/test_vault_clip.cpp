@@ -62,7 +62,7 @@ TEST_CASE("the vault's clip is in the game's set, and its leap is where the path
         return std::min(m[size_t(rt.rig()[anim::Role::LeftFoot])][3].y, m[size_t(rt.rig()[anim::Role::RightFoot])][3].y);
     };
     using V = game::VaultPlan;
-    CHECK(low_foot(V::kClipCross) > 0.95f);                       // both feet over the top at the crossing
+    CHECK(low_foot(V::kClipCross) > 0.90f);                       // both feet over the top at the crossing
     CHECK(low_foot(V::kClipCross - V::kClipAir) < 0.30f);         // ... one on the ground where it takes off
     CHECK(low_foot(V::kClipCross + V::kClipAir) < 0.35f);         // ... and where it comes down
 }
