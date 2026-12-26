@@ -693,12 +693,12 @@ float bruna_foot(vec2 xz, vec3 Nn, float height) {
     return foot;
 }
 
-// THE CLIFFS' BROKEN ROCK (2026-12-25): x how close xz lies to the foot of a face, y to its rim, 0..1, from eight
-// samples of the near ground's heights at 4 and 9 m.
+// THE CLIFFS' BROKEN ROCK (2026-12-25): x how close xz lies to the foot of a face, y to its rim, 0..1, from twelve
+// samples of the near ground's heights at 4, 9 and 16 m (a strip of sand under a face is some 15 m wide).
 vec2 cliff_near(vec2 xz, float h) {
     float up = 0.0, down = 0.0;
-    for (int k = 0; k < 8; ++k) {
-        float d = k < 4 ? 4.0 : 9.0;
+    for (int k = 0; k < 12; ++k) {
+        float d = k < 4 ? 4.0 : k < 8 ? 9.0 : 16.0;
         vec2  o = (k & 3) == 0 ? vec2(d, 0.0) : (k & 3) == 1 ? vec2(0.0, d) : (k & 3) == 2 ? vec2(-d, 0.0) : vec2(0.0, -d);
         float s = (ground_h(xz + o) - h) / d;
         up = max(up, s); down = max(down, -s);
