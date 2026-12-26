@@ -95,10 +95,10 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
     // Append only, preserving every motion database index. A missing, stale
     // or incompatible player pack must never prevent the base rig loading.
     const size_t base = asset.clips.size();
-    auto append_pack = [&](const char* file, const char* first, const char* second, bool player_pack) {
+    auto append_pack = [&](const char* file, const char* first, const char* second, bool player_pack, bool clips_only = false) {
         AnimAsset pack;
         if (pack.load(file) && pack.skeleton.rig_id() == asset.skeleton.rig_id() &&
-            pack.runtime_format == asset.runtime_format && pack.motion_blob.empty()) {
+            pack.runtime_format == asset.runtime_format && (clips_only || pack.motion_blob.empty())) {
             for (size_t i = 0; i < pack.clips.size(); ++i) {
                 const auto& c = pack.clips[i];
                 bool allowed = c.name == first || c.name == second;
@@ -127,6 +127,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "seat_motion.qanim").c_str(), "", "kimodo_seat_", false);       // (sitting, talking and listening on a chair: npc/seat_life.h)
         append_pack((folder + "bag_motion.qanim").c_str(), "", "kimodo_bag_", false);         // (the intro: off the bus with a heavy bag, walking with it: tools/anim/kimodo_bag.py)
         append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
+        append_pack((folder + "mbricks_targets.qanim").c_str(), "vault", "vault", false, true);     // (its own small motion database is left out; over a wall, a hand on its top: game/vault.h)
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {
         asset.clips.resize(base);

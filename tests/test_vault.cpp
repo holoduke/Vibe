@@ -1,4 +1,4 @@
-// Vaulting over a low box (game/vault.h, game/player.cpp). docs/animation/motionbricks.md section 6c (2026-12-11).
+// Over a low obstacle: the rule, the path, and the controller on them (game/vault.h, game/player.cpp).
 #include "game/player.h"
 #include "game/vault.h"
 
@@ -6,102 +6,183 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
 
 using namespace vibe;
+using game::Ahead;
+using game::Over;
 
 namespace {
-// Flat floor (top y 0) and a wall across the way (-z) `ahead` m in front of x = 0, z = 0: `h` high, `depth` deep.
-std::vector<collision::AABB> course(float ahead, float h, float depth, bool gap_under = false) {
-    std::vector<collision::AABB> w;
-    w.push_back({ glm::vec3(-50.0f, -1.0f, -50.0f), glm::vec3(50.0f, 0.0f, 50.0f) });
-    w.push_back({ glm::vec3(-3.0f, gap_under ? 0.5f : 0.0f, -ahead - depth), glm::vec3(3.0f, h, -ahead) });
-    return w;
+// A garden wall, sprinted at: the case the rule says yes to. The tests change one thing at a time.
+Ahead wall() {
+    Ahead a;
+    a.top = 0.9f; a.depth = 0.3f; a.side = 3.0f; a.angle = 5.0f; a.cross = 0.44f; a.speed = 6.5f; a.stick = 1.0f; a.sprint = true;
+    return a;
 }
-struct Run { bool vaulted = false; float max_lift = 0.0f; float min_clear = 1e9f; float end_z = 0.0f; float end_speed = 0.0f; bool through = false; };
-// Runs at -z from z = 8 (sprint or the run key + jump pressed at `jump_at` m before the wall), 4 s.
-Run run(const std::vector<collision::AABB>& w, float ahead, float depth, bool sprint, float jump_at) {
+template <class F> Over with(F f, const char** why = nullptr) { Ahead a = wall(); f(a); return game::over_choice(a, {}, why); }
+
+using Boxes = std::vector<collision::AABB>;
+constexpr float kDt = 1.0f / 120.0f;
+// Flat floor (top y 0) and a thing across the way (-z), its near face at z = 0: `half` m to either side.
+Boxes course(float h, float depth, float half = 3.0f) {
+    return { { glm::vec3(-50.0f, -1.0f, -50.0f), glm::vec3(50.0f, 0.0f, 50.0f) }, { glm::vec3(-half, 0.0f, -depth), glm::vec3(half, h, 0.0f) } };
+}
+struct Run { int vaults = 0; float lift = 0, clear = 1e9f, end_z = 0, end_x = 0, began = 0, jerk = 0, speed = 0; bool inside = false; };
+// From `at` along yaw for `secs`: `keys(in, player)` sets the keys of every tick.
+template <class K> Run go(Boxes w, glm::vec3 at, float yaw, float secs, K keys, size_t fixed = size_t(-1), const game::VaultWorld* world = nullptr) {
     game::Player P;
-    const float half = game::Player::kHalfExtents.y, dt = 1.0f / 120.0f;
-    P.position = glm::vec3(0.0f, half + 0.01f, 8.0f);
-    P.yaw = 0.0f;                                   // forward = -z
-    for (int i = 0; i < 30; ++i) game::update_player(P, game::PlayerInput{}, w, dt);
+    const float half = game::Player::kHalfExtents.y;
+    P.position = at + glm::vec3(0.0f, half + 0.01f, 0.0f);
+    P.yaw = yaw;
+    for (int i = 0; i < 30; ++i) { game::PlayerInput in; in.around = world; game::update_player(P, in, w, kDt, fixed); }
     Run r;
-    for (int i = 0; i < 120 * 4; ++i) {
-        game::PlayerInput in; in.fwd = true; in.sprint = sprint;
-        const float front = P.position.z - 0.3f;
-        in.jump = jump_at > 0.0f && front < -ahead + jump_at && front > -ahead + jump_at - 0.5f;
-        game::update_player(P, in, w, dt);
-        if (P.vault.active) r.vaulted = true;
+    glm::vec3 last = P.position;
+    for (int i = 0; i < int(secs / kDt); ++i) {
+        game::PlayerInput in; in.around = world;
+        keys(in, P);
+        const bool was = P.vault.active;
+        game::update_player(P, in, w, kDt, fixed);
+        if (P.vault.active && !was) { ++r.vaults; r.began = P.position.z; }
         const float feet = P.position.y - half;
-        r.max_lift = std::max(r.max_lift, feet);
-        // over the box (the body's footprint overlaps it): the feet over its top
-        if (P.position.z - 0.3f < -ahead && P.position.z + 0.3f > -ahead - depth) r.min_clear = std::min(r.min_clear, feet - w[1].max.y);
-        if (P.position.z < -ahead - depth - 2.0f && !P.vault.active) break;
+        r.lift = std::max(r.lift, feet);
+        r.jerk = std::max(r.jerk, glm::length(P.position - last));
+        last = P.position;
+        const collision::AABB me{ P.position - game::Player::kHalfExtents + 0.03f, P.position + game::Player::kHalfExtents - 0.03f };
+        for (size_t k = 1; k < w.size(); ++k) r.inside = r.inside || collision::aabb_overlap(me, w[k]);
     }
-    r.end_z = P.position.z;
-    r.end_speed = std::sqrt(P.velocity.x * P.velocity.x + P.velocity.z * P.velocity.z);
-    r.through = r.end_z < -ahead - depth;
+    r.end_z = P.position.z; r.end_x = P.position.x;
+    r.speed = glm::length(glm::vec2(P.velocity.x, P.velocity.z));
     return r;
 }
+const auto sprint = [](game::PlayerInput& in, const game::Player&) { in.fwd = in.sprint = true; };
+const auto run = [](game::PlayerInput& in, const game::Player&) { in.fwd = true; };
+const auto walk = [](game::PlayerInput& in, const game::Player&) { in.ay = 0.45f; };
 }  // namespace
 
-TEST_CASE("vault: a waist-high wall is vaulted at a sprint, the feet over its top, the run goes on", "[vault]") {
-    const auto w = course(0.0f, 0.95f, 0.4f);
-    const Run r = run(w, 0.0f, 0.4f, true, 0.0f);
-    REQUIRE(r.vaulted);
-    REQUIRE(r.through);
-    REQUIRE(r.min_clear >= 0.0f);
-    REQUIRE(r.max_lift < 0.95f + 0.2f);
-    REQUIRE(r.end_speed > 2.5f);
-}
-
-TEST_CASE("vault: a low planter (0.55 m, just over a step) is vaulted at a sprint", "[vault]") {
-    // (the shopping centre plaza's planters: 0.75 m boxes on 0.20 m paving - under the old 0.60 m minimum they stopped the body)
-    const auto w = course(0.0f, 0.55f, 1.2f);
-    const Run r = run(w, 0.0f, 1.2f, true, 0.0f);
-    REQUIRE(r.vaulted);
-    REQUIRE(r.through);
-    REQUIRE(r.min_clear >= 0.0f);
-}
-
-TEST_CASE("vault: the run key and jump in reach vault; without either the wall stops the body", "[vault]") {
-    const auto w = course(0.0f, 0.9f, 0.6f);
-    const Run j = run(w, 0.0f, 0.6f, false, 3.0f);
-    REQUIRE(j.vaulted);
-    REQUIRE(j.through);
-    const Run n = run(w, 0.0f, 0.6f, false, 0.0f);
-    REQUIRE_FALSE(n.vaulted);
-    REQUIRE_FALSE(n.through);
-}
-
-TEST_CASE("vault: what is not vaulted", "[vault]") {
-    game::VaultPlan p;
-    const glm::vec3 c(0.0f, 0.9f, 8.0f), v(0.0f, 0.0f, -6.0f);
-    { const auto w = course(0.0f, 1.5f, 0.4f); REQUIRE_FALSE(game::find_vault(c, 0.9f, v, w, p)); }       // too high
-    { const auto w = course(0.0f, 0.4f, 0.4f); REQUIRE_FALSE(game::find_vault(c, 0.9f, v, w, p)); }       // a step (stepped up)
-    { const auto w = course(0.0f, 0.9f, 2.5f); REQUIRE_FALSE(game::find_vault(c, 0.9f, v, w, p)); }       // too deep
-    { const auto w = course(0.0f, 0.9f, 0.4f, true); REQUIRE_FALSE(game::find_vault(c, 0.9f, v, w, p)); } // a gap under it
-    { const auto w = course(0.0f, 0.9f, 0.4f); REQUIRE_FALSE(game::find_vault(glm::vec3(0.0f, 0.9f, 1.0f), 0.9f, v, w, p)); }   // right in front: jumped as before
-    {   // something on the far side where the body comes down
-        auto w = course(0.0f, 0.9f, 0.4f);
-        w.push_back({ glm::vec3(-1.0f, 0.0f, -2.0f), glm::vec3(1.0f, 2.0f, -1.2f) });
-        REQUIRE_FALSE(game::find_vault(c, 0.9f, v, w, p));
+TEST_CASE("the rule: a wall he sprints at is vaulted, one thing amiss and it is not", "[vault][over]") {
+    CHECK(with([](Ahead&) {}) == Over::Vault);
+    struct No { const char* why; void (*f)(Ahead&); };
+    const No cases[] = {
+        { "not meant", [](Ahead& a) { a.sprint = false; } },
+        { "slow", [](Ahead& a) { a.speed = 4.0f; a.cross = 0.6f; } },
+        { "stick", [](Ahead& a) { a.stick = 0.5f; } },
+        { "indoors", [](Ahead& a) { a.roofed = true; } },
+        { "moves", [](Ahead& a) { a.fixed = false; } },
+        { "not level", [](Ahead& a) { a.level = false; } },
+        { "height", [](Ahead& a) { a.top = 1.3f; } },
+        { "height", [](Ahead& a) { a.top = 0.47f; } },
+        { "depth", [](Ahead& a) { a.depth = 1.6f; } },
+        { "narrow", [](Ahead& a) { a.side = 0.3f; } },
+        { "slanted", [](Ahead& a) { a.angle = 40.0f; } },
+        { "no room", [](Ahead& a) { a.room = false; } },
+        { "landing", [](Ahead& a) { a.landing = -1.5f; } },
+        { "landing", [](Ahead& a) { a.landing = 0.7f; } },
+        { "a drop", [](Ahead& a) { a.runout = -3.0f; } },
+        { "far", [](Ahead& a) { a.cross = 0.8f; } },
+        { "too near", [](Ahead& a) { a.cross = 0.15f; } },
+    };
+    for (const No& n : cases) {
+        const char* why = "";
+        CAPTURE(n.why);
+        CHECK(with(n.f, &why) == Over::Block);
+        CHECK(std::string(why) == n.why);
     }
-    { const auto w = course(0.0f, 0.9f, 0.4f); REQUIRE(game::find_vault(glm::vec3(0.0f, 0.9f, 4.0f), 0.9f, v, w, p)); REQUIRE(p.cross_time() >= 0.69f); }
-    { const auto w = course(0.0f, 0.9f, 0.4f); REQUIRE_FALSE(game::find_vault(c, 0.9f, v, w, p)); }     // too far yet
 }
 
-TEST_CASE("vault: the path is continuous and clears the box", "[vault]") {
-    const auto w = course(0.0f, 1.1f, 1.2f);
-    game::VaultPlan p;
-    REQUIRE(game::find_vault(glm::vec3(0.0f, 0.9f, 4.0f), 0.9f, glm::vec3(0.0f, 0.0f, -4.0f), w, p));
-    glm::vec3 prev = game::vault_center(p, 0.0f);
-    for (float t = 0.0f; t <= p.duration(); t += 1.0f / 120.0f) {
-        const glm::vec3 c = game::vault_center(p, t);
-        REQUIRE(glm::length(c - prev) < 0.12f);
-        if (c.z - 0.3f < 0.0f && c.z + 0.3f > -1.2f) REQUIRE(c.y - 0.9f >= 1.1f);
-        prev = c;
+TEST_CASE("the rule: low things are steps whatever he does; indoors and at a walk nothing else ever happens", "[vault][over]") {
+    for (float top = 0.05f; top <= 1.6f; top += 0.05f)
+        for (float speed : { 0.5f, 1.8f, 4.0f, 6.8f })
+            for (int keys = 0; keys < 4; ++keys)
+                for (float cross = 0.1f; cross < 1.0f; cross += 0.1f) {
+                    Ahead a = wall();
+                    a.top = top; a.speed = speed; a.cross = cross; a.sprint = keys & 1; a.jump = keys & 2;
+                    if (top <= 0.45f) { CHECK(game::over_choice(a) == Over::Step); continue; }
+                    a.roofed = true;
+                    CHECK(game::over_choice(a) == Over::Block);
+                    a.roofed = false;
+                    if (speed < 2.0f || keys == 0) CHECK(game::over_choice(a) == Over::Block);
+                }
+}
+
+TEST_CASE("the rule: with the jump key a run is enough", "[vault][over]") {
+    CHECK(with([](Ahead& a) { a.sprint = false; a.jump = true; a.speed = 4.0f; a.cross = 0.6f; }) == Over::Vault);
+    CHECK(with([](Ahead& a) { a.sprint = false; a.jump = true; a.speed = 1.8f; a.cross = 0.6f; }) == Over::Block);
+}
+
+TEST_CASE("vault: sprinting at a wall takes him over it, decided one leap away, and only once", "[vault]") {
+    for (const auto& [h, d] : { std::pair{ 0.95f, 0.4f }, { 0.55f, 1.2f }, { 0.60f, 0.7f }, { 1.1f, 0.25f } }) {
+        CAPTURE(h, d);
+        const Run r = go(course(h, d), glm::vec3(0.0f, 0.0f, 9.0f), 0.0f, 2.4f, sprint);
+        CHECK(r.vaults == 1);
+        CHECK(r.end_z < -d - 1.0f);
+        CHECK_FALSE(r.inside);
+        CHECK(r.lift < h + 0.15f);
+        CHECK(r.began < 3.5f);          // (it was taken up to 6 m ahead)
+        CHECK(r.jerk < 0.10f);          // (the most he moves in a tick: 0.057 along at a sprint, and the rise)
+        CHECK(r.speed > 5.0f);
     }
-    REQUIRE(std::abs(game::vault_center(p, p.duration()).y - 0.9f) < 1e-4f);
+}
+
+TEST_CASE("vault: running or walking at it he stops; the jump key on the run takes him over", "[vault]") {
+    const Boxes w = course(0.9f, 0.4f);
+    for (const Run& r : { go(w, glm::vec3(0.0f, 0.0f, 6.0f), 0.0f, 3.0f, run), go(w, glm::vec3(0.0f, 0.0f, 3.0f), 0.0f, 3.0f, walk) }) {
+        CHECK(r.vaults == 0);
+        CHECK(r.end_z > 0.29f);
+        CHECK(r.lift < 0.05f);
+    }
+    const Run j = go(w, glm::vec3(0.0f, 0.0f, 6.0f), 0.0f, 2.5f, [](game::PlayerInput& in, const game::Player& p) { in.fwd = true; in.jump = p.position.z < 2.4f && p.position.z > 2.0f; });
+    CHECK(j.vaults == 1);
+    CHECK(j.end_z < -1.0f);
+    CHECK_FALSE(j.inside);
+}
+
+TEST_CASE("vault: furniture, bins, moving things, people, a slanted way: he stops or slides", "[vault]") {
+    const glm::vec3 from(0.0f, 0.0f, 9.0f);
+    game::VaultWorld roof; roof.roofed = [](void*) { return true; };
+    CHECK(go(course(0.77f, 0.8f), from, 0.0f, 2.4f, sprint, size_t(-1), &roof).vaults == 0);        // a table, a counter in a shop
+    CHECK(go(course(0.9f, 0.6f, 0.35f), from, 0.0f, 2.4f, sprint).vaults == 0);                      // a bin
+    CHECK(go(course(0.9f, 0.6f), from, 0.0f, 2.4f, sprint, 1).vaults == 0);                          // a crate, a car's bonnet
+    const Run s = go(course(0.9f, 0.4f, 20.0f), from, 0.8f, 2.4f, sprint);                          // 46 degrees: along the wall
+    CHECK(s.vaults == 0);
+    CHECK(s.end_x > 7.0f);
+    CHECK(s.lift < 0.05f);
+    const collision::AABB man[] = { { glm::vec3(-0.3f, 0.0f, -2.3f), glm::vec3(0.3f, 1.75f, -1.7f) } };
+    game::VaultWorld there; there.people = man;
+    CHECK(go(course(0.9f, 0.4f), from, 0.0f, 2.4f, sprint, size_t(-1), &there).vaults == 0);         // somebody stands where he would land
+    Boxes behind = course(0.9f, 0.4f);
+    behind.push_back({ glm::vec3(-3.0f, 0.0f, -2.5f), glm::vec3(3.0f, 2.0f, -1.6f) });
+    CHECK(go(behind, from, 0.0f, 2.4f, sprint).vaults == 0);                                         // no room to come down
+    Boxes low = course(0.9f, 0.4f);
+    low.push_back({ glm::vec3(-3.0f, 2.2f, -2.0f), glm::vec3(3.0f, 2.4f, 1.0f) });
+    CHECK(go(low, from, 0.0f, 2.4f, sprint).vaults == 0);                                            // no head room over it
+    Boxes cliff = { { glm::vec3(-50.0f, -9.0f, -0.4f), glm::vec3(50.0f, 0.0f, 50.0f) }, { glm::vec3(-3.0f, 0.0f, -0.4f), glm::vec3(3.0f, 0.9f, 0.0f) } };
+    CHECK(go(cliff, from, 0.0f, 1.2f, sprint).vaults == 0);                                          // a parapet
+}
+
+TEST_CASE("vault: letting go before the leap calls it off, and what comes into the way stops it", "[vault]") {
+    game::Player P;
+    Boxes w = course(0.9f, 0.4f);
+    P.position = glm::vec3(0.0f, 0.91f, 9.0f);
+    auto tick = [&](bool on) { game::PlayerInput in; in.fwd = in.sprint = on; game::update_player(P, in, w, kDt); };
+    for (int i = 0; i < 400 && !P.vault.active; ++i) tick(true);
+    REQUIRE(P.vault.active);
+    if (!P.vault.in_air()) { tick(false); CHECK_FALSE(P.vault.active); }
+    P = game::Player{}; P.position = glm::vec3(0.0f, 0.91f, 9.0f);
+    for (int i = 0; i < 400 && !(P.vault.active && P.vault.in_air()); ++i) tick(true);
+    REQUIRE(P.vault.active);
+    w.push_back({ glm::vec3(-3.0f, 0.0f, -4.0f), glm::vec3(3.0f, 3.0f, -0.5f) });                     // a door shuts, a car stops there
+    for (int i = 0; i < 120; ++i) tick(true);
+    CHECK_FALSE(P.vault.active);
+    CHECK(P.position.z > -0.3f);
+}
+
+TEST_CASE("furniture indoors is no step; a kerb, a tread, a wide ledge is", "[vault][stairs]") {
+    auto up = [&](float h, float depth, float half, float furniture) {
+        return go(course(h, depth, half), glm::vec3(0.0f, 0.0f, 2.0f), 0.0f, 1.0f, [&](game::PlayerInput& in, const game::Player&) { in.fwd = true; in.furniture_step = furniture; }).lift;
+    };
+    CHECK(up(0.40f, 0.5f, 0.3f, collision::kFurnitureStep) < 0.05f);      // a crate, a low shelf
+    CHECK(up(0.40f, 0.5f, 0.3f, collision::kStepHeight) > 0.35f);         // ... outdoors a stone
+    CHECK(up(0.40f, 4.0f, 3.0f, collision::kFurnitureStep) > 0.35f);      // a stage
+    CHECK(up(0.30f, 0.3f, 1.0f, collision::kFurnitureStep) > 0.25f);      // a tread
 }

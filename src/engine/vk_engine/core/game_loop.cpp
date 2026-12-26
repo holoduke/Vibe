@@ -618,6 +618,37 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     }
                 }
             }
+            // What the boxes do not say of the way ahead (game/vault.h VaultWorld): a roof over him - looked for ten times a second -, the ground, who stands about.
+            static std::vector<collision::AABB> bystanders;
+            static bool roofed = false;
+            {
+                static int roof_age = 0;
+                if (--roof_age <= 0) {
+                    roof_age = 12;
+                    const glm::vec3 e = player_.position;
+                    roofed = physics_ && physics_->raycast_static(e + glm::vec3(0.0f, 0.95f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 6.0f).hit;
+                    for (const auto* list : { &shelters_, &site_shelters_ })
+                        for (const Shelter& s : *list) roofed = roofed || (e.x > s.lo.x && e.x < s.hi.x && e.z > s.lo.y && e.z < s.hi.y && e.y < s.top);
+                }
+                bystanders.clear();
+                if (pin.sprint || pin.jump || player_.vault.active)
+                    for (const MpAvatar& a : npc_bodies_) {
+                        const glm::vec3 q(a.model[3]);
+                        if (a.present && glm::distance(q, player_.position) < 9.0f) bystanders.push_back({ q - glm::vec3(0.3f, 0.0f, 0.3f), q + glm::vec3(0.3f, a.corpse ? 0.4f : 1.75f, 0.3f) });
+                    }
+                static game::VaultWorld around;
+                around.roofed = [](void*) { return roofed; };
+                around.ground = [](void* u, float x, float z) {
+                    const VulkanEngine* e = static_cast<const VulkanEngine*>(u);
+                    float g = e->sample_terrain_height(x, z);
+                    if (float wh = 0.0f; road_walk_floor().at(x, z, wh) && wh > g) g = wh;
+                    return g;
+                };
+                around.user = this;
+                around.people = bystanders;
+                pin.around = &around;
+                pin.furniture_step = roofed ? collision::kFurnitureStep : collision::kStepHeight;
+            }
             pin.mouse_dx = 0.0f;  // mouse already applied above
             pin.mouse_dy = 0.0f;
             const glm::vec3 pre_step_position = player_.position;

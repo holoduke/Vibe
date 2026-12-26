@@ -51,6 +51,7 @@
 #include "engine/people_caps.h"
 #include "anim/airborne.h"
 #include "engine/vk_engine/player/mbricks_player.h"
+#include "engine/vk_engine/player/walk_course.h"
 #include "engine/vk_engine/player/lafan_prep.h"
 #include "engine/vk_engine/player/seat_body.h"
 #include "engine/vk_engine/state/tps.h"
@@ -497,7 +498,7 @@ void VulkanEngine::destroy_player_body() {
 // What a foot at world (x, z) stands on, for a character whose feet are at feet_y: the terrain,
 // or the top of a level box (floor, stair, bridge) under that point that the character could be
 // standing on. Level boxes are known near the local player only (the collision broadphase).
-float VulkanEngine::anim_ground_height(float x, float z, float feet_y) const {
+float VulkanEngine::anim_ground_height(float x, float z, float feet_y, float box_top) const {
     float g = sample_terrain_height(x, z);
     // Match the mover's non-box floors, including ledges above deep terrain.
     if (bridge_placed_) {
@@ -519,7 +520,7 @@ float VulkanEngine::anim_ground_height(float x, float z, float feet_y) const {
     }
     for (const collision::AABB& a : near_static_) {
         if (x < a.min.x || x > a.max.x || z < a.min.z || z > a.max.z) continue;
-        if (a.max.y > feet_y + 0.6f) continue;               // above the knees: a wall, not a floor
+        if (a.max.y > feet_y + 0.6f || a.max.y > box_top) continue;               // above the knees: a wall, not a floor
         g = std::max(g, a.max.y);
     }
     // (a boulder's round top: the walker stands on the stone, not on its box - tri_collision.h)
@@ -546,6 +547,8 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
     if (count <= 0) return;
     static const auto ground_cb = [](void* user, float x, float z) -> float {
         const GroundProbe* p = static_cast<const GroundProbe*>(user);
+        // (the player's foot stands only on what his body can step onto: not on the seat or the crate he walks along)
+        const float box_top = p->support > -1e20f ? p->support + collision::kStepHeight + 0.005f : 1e30f;
         // (2026-12-13, "scenewalk": a story scene's body stands on the scene's floor - the paved way before the tower, 0.66 m over
         //  the ground the probe knows there: its floors are known only round the player's own capsule, which travels with the camera)
         // A crawler's contacts can be a metre apart. Include the same
@@ -558,8 +561,8 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
                 std::clamp(engine.rt_.terrain_raymarch_octaves,4,24),0.f);
             return support_ground(std::max({floor,close,p->floor}),p->support);
         }
-        if (p->scale == 1.0f) return support_ground(std::max(p->engine->anim_ground_height(x, z, p->feet_y), p->floor), p->support);
-        return support_ground(std::max(p->engine->anim_ground_height(x * p->scale, z * p->scale, p->feet_y), p->floor), p->support) / p->scale;
+        if (p->scale == 1.0f) return support_ground(std::max(p->engine->anim_ground_height(x, z, p->feet_y, box_top), p->floor), p->support);
+        return support_ground(std::max(p->engine->anim_ground_height(x * p->scale, z * p->scale, p->feet_y, box_top), p->floor), p->support) / p->scale;
     };
     GroundProbe probes[1 + net::kMaxPlayers];
     count = std::min(count, int(std::size(probes)));
@@ -732,6 +735,14 @@ void VulkanEngine::update_player_body(float dt) {
     glm::vec3 feet = story_stand ? story_seat.seat_pos
                    : story_sit ? glm::vec3(story_seat.seat_pos.x, story_seat.seat_pos.y - 0.44f, story_seat.seat_pos.z) + fwd * 0.30f
                                : eye - glm::vec3(0.0f, eye_h, 0.0f) - fwd * back;
+    // OVER A LOW OBSTACLE (game/vault.h), seen from outside: the clip has the leap in it, so its root stays on the floor under the path,
+    // raised or lowered by what this top is over or under the clip's own (kVaultTop), as far as he is up
+    static const anim::ClipId vault_clip = anim_set_.runtime ? anim_set_.runtime->find_clip("vault") : anim::ClipId(-1);
+    constexpr float kVaultTop = 0.92f;
+    game::VaultPlan leap = player_.vault;
+    leap.t = std::max(leap.t - (1.0f - std::clamp(physics_accumulator_ * 120.0f, 0.0f, 1.0f)) / 120.0f, 0.0f);      // (drawn between two ticks, as his place is)
+    const bool leaping = leap.active && tps && vault_clip >= 0 && !story_stand && !story_sit;
+    if (leaping) feet.y = leap.from.y - game::Player::kHalfExtents.y + leap.floor(leap.t) + (leap.top - leap.floor(leap.t) + game::VaultPlan::kClear - kVaultTop) * leap.share(leap.t);
     // THE HUMAN PACE AND SOFT SYNC (2026-12-12, agent "gait2"; anim/pace_sync.h, docs/animation/lafan.md "Motion"): third
     // person on foot the drawn body starts, stops and turns at a person's pace and its root follows the capsule within
     // 15 cm, instead of being pinned to a capsule that reaches 4 m/s in a tenth of a second. Settings tps_pace* - OFF by
@@ -810,6 +821,21 @@ void VulkanEngine::update_player_body(float dt) {
         in.swimming = false;
     }
     if (walk_mode && !hooked && !story_stand) in.traversal = player_.traversal.pose(physics_accumulator_ * 120.0f);
+    if (leaping) {
+        in.action_clip = vault_clip; in.action_time = leap.clip_time(); in.action_in_place = true;
+        in.first_person = false;
+        // the right hand on the obstacle's real edge while the body goes past it
+        const float s = leap.speed * leap.t - (leap.near_d + 0.12f);
+        if (s > -0.75f && s < 0.35f) {
+            const glm::mat4 inv = glm::inverse(body_model_);
+            in.hold_hands = 2;
+            in.hold_grip[1] = glm::vec3(inv * glm::vec4(game::vault_hand(leap, game::Player::kHalfExtents.y, 0.34f) + glm::vec3(0.0f, 0.02f, 0.0f), 1.0f));
+            in.hold_fingers[1] = glm::normalize(glm::vec3(0.25f, -0.1f, -1.0f));
+            in.hold_palm[1] = glm::vec3(0.0f, -1.0f, 0.0f);
+            in.hold_curl[1] = 0.12f;
+        }
+        in.hold_halflife = 0.045f;
+    }
     if (kFire > 0.0f) body_shot_seq_ = uint32_t(glfwGetTime() * double(kFire));
     if (kReload && body_reload_left_ <= 0.0f && std::fmod(glfwGetTime(), 3.0) < 0.1) { ++body_reload_seq_; body_reload_left_ = body_animator_->weapon.reload_time; }
     in.held = flashlight_on_ ? anim::HeldItem::Torch : holstered_ ? anim::HeldItem::None : (weapon_ == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle);
@@ -818,9 +844,10 @@ void VulkanEngine::update_player_body(float dt) {
         in.torch_fwd = dir_to_model(flash_fwd_);
         in.torch_right = dir_to_model(flash_right_);
     }
+    if (leaping) in.held = anim::HeldItem::None;      // (his hands are the leap's: tps.cpp puts the weapon away for it, as for a climb)
     in.shot_seq = body_shot_seq_;
     in.reload_seq = body_reload_seq_;
-    in.aiming = body_aim_;
+    in.aiming = body_aim_ && !leaping;
     if (!in.first_person && in.traversal.move != game::Traverse::None &&
         in.traversal.move != game::Traverse::Step && anim_set_.traversal[int(in.traversal.move)] >= 0) {
         in.aiming = false;
@@ -1107,18 +1134,11 @@ void VulkanEngine::update_player_body(float dt) {
             mw.on_foot = in.grounded && !in.swimming && !in.seated && in.action_clip < 0 && !entering && !lying && in.dying <= 0.0f && !fly_mode_ && !hooked;
             if (pseat.active) { mw.seat.active = true; mw.seat.kind = pseat.kind; mw.seat.pos = pseat.seat_pos; mw.seat.yaw = pseat.seat_yaw; mw.seat.leaving = pseat.leaving; }
             else if (!mbricks_player::test_seat(mw.seat, feet, yaw, frame_number_)) mw.seat = {};      // (the VIBE_TEST_MBRICKS script's own seat)
-            // a vault (game/vault.h; its path is the body's centre - the drawn feet stand where the path put them less its lift)
-            const game::VaultPlan& vp = player_.vault;
-            mw.vaulting = vp.active && !in.swimming && !in.seated && !entering && !lying && in.dying <= 0.0f && !fly_mode_ && !hooked;
-            if (mw.vaulting) {
-                const glm::vec3 moved = game::vault_center(vp, vp.t) - vp.from;
-                mw.vault = anim::mbricks::VaultIn{ true, vp.seq, feet - moved, vp.dir, vp.near_d, vp.far_d, vp.top, vp.speed, vp.t };
-            }
             // in the air (a jump, a fall): where and how fast it will land (the ground there, by the controller's gravity)
             // (2026-12-13, "falls") only in a flight - the animator's (anim/airborne.h is_flight), not every frame the capsule is
             // off the ground: a step off a 50 cm edge asked for the landing of a 2 m fall, a deep knee bend held for a second
             if (!in.grounded && in_flight && player_.traversal.allow_landing_plan() &&
-                !in.swimming && !vp.active && !in.seated && !entering && !fly_mode_ && !hooked) {
+                !in.swimming && !player_.vault.active && !in.seated && !entering && !fly_mode_ && !hooked) {
                 const float g = std::max(1.0f, game_.gravity), vy = player_.velocity.y;
                 float tc = anim::time_to_contact(feet.y - anim_ground_height(feet.x, feet.z, feet.y), vy, g);
                 if (tc < 5.0f) {
@@ -1158,6 +1178,14 @@ void VulkanEngine::update_player_body(float dt) {
         t_player_body = true;
         pose_finish(*body_animator_, in, &body_palette_, nullptr, player_build_, &lw);
         mbricks_player::after_pose(anim_set_, *body_animator_, body_model_, in.desired_velocity, frame_number_);      // (VIBE_LOG_MBRICKS_HIPS)
+        if (walk_course::on()) {      // (VIBE_TEST_COURSE)
+            const anim::Rig& rg = anim_set_.runtime->rig();
+            auto w = [&](anim::Role r) { const int j = rg[r]; return j >= 0 ? glm::vec3(body_model_ * body_animator_->model()[size_t(j)][3]) : glm::vec3(0.0f); };
+            const anim::AnimDebug& ad = body_animator_->debug();
+            const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
+            walk_course::after(player_, walk_course::Drawn{ w(anim::Role::Hips), { w(anim::Role::LeftFoot), w(anim::Role::RightFoot) }, { w(anim::Role::LeftHand), w(anim::Role::RightHand) },
+                                                            ad.clip >= 0 ? anim_set_.runtime->clip(ad.clip).name.c_str() : "-", mb.state, mb.model });
+        }
         if (static const bool kLogSceneWalk = std::getenv("VIBE_LOG_SCENE_WALK") != nullptr; kLogSceneWalk && story_sit && frame_number_ % 5u == 0u) {      // VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pose and the drawn joints), the clip, MotionBricks, the ground under the feet
             const anim::Rig& rg = anim_set_.runtime->rig();
             const int hj = rg[anim::Role::Hips], nj = rg[anim::Role::Neck];
