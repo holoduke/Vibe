@@ -14,7 +14,7 @@ namespace { VkBuffer g_buf = VK_NULL_HANDLE; VmaAllocation g_alloc = nullptr; }
 VkBuffer VulkanEngine::trails_buffer() const { return g_buf; }
 
 void VulkanEngine::init_trails() {
-    const std::vector<uint32_t>& w = trails::home().w;
+    const std::vector<uint32_t> w = trails::take_words();
     const VkDeviceSize bytes = std::max<VkDeviceSize>(w.size() * 4, 64);
     VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
     bci.size = bytes;

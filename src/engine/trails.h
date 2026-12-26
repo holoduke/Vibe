@@ -72,7 +72,9 @@ inline std::vector<std::vector<std::pair<float, float>>> lines(const Net& n) {
     return out;
 }
 
-// Home's trails, read once (trails.cpp). VIBE_NO_TRAILS=1: none.
+// Home's trails, read once (trails.cpp). VIBE_NO_TRAILS=1: none. `w` ends where the strips begin: only the shaders read those.
 const Net& home();
+// The file's words, all of them, for the shaders' buffer (trails_gpu.cpp): given away, so that no copy stays in memory.
+std::vector<uint32_t> take_words();
 
 }  // namespace vibe::trails

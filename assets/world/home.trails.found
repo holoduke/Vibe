@@ -1,0 +1,149 @@
+# Written by tools/trails/find_trails.py from the `find` block of home.trails: the footpaths the world found by itself.
+# Same words as home.trails; read after it by make_trails.py. Do not edit: change the rules, or give a trail of your own there.
+
+# Poppy cafe, a round: 837 m, climbs 111 m
+trail f_poppy_cafe
+  found 1
+  use 0.62
+  grade 0.17
+  box 60
+  at -1820.0 160.0
+  at -1600.0 84.0
+  at -1344.0 260.0
+  at -1312.0 292.0
+trail f_poppy_cafe_b
+  found 1
+  use 0.50
+  grade 0.17
+  box 60
+  at -1312.0 292.0
+  at -1360.0 308.0
+  at -1488.0 308.0
+  at -1728.0 116.0
+post f_poppy_cafe -1809.0 157.0 1
+  arm f_poppy_cafe + 0 Viewpoint
+cairn -1309.8 292.6 1.4
+
+# Afterglow, there and back: 1348 m, climbs 121 m
+trail f_afterglow
+  found 1
+  use 0.62
+  grade 0.17
+  box 60
+  at 573.0 1612.0
+  at 576.0 1412.0
+  at 608.0 1060.0
+  at 656.0 756.0
+  at 672.0 676.0
+post f_afterglow 573.8 1606.0 1
+  arm f_afterglow + 0 Viewpoint
+cairn 674.2 676.6 1.4
+
+# Sports centre, a round: 977 m, climbs 24 m
+trail f_sports_centre
+  found 1
+  use 0.62
+  grade 0.17
+  box 60
+  at 1678.0 4172.0
+  at 1776.0 4308.0
+  at 1824.0 4612.0
+  at 1952.0 4964.0
+trail f_sports_centre_b
+  found 1
+  use 0.50
+  grade 0.17
+  box 60
+  at 1952.0 4964.0
+  at 1776.0 4884.0
+  at 1488.0 4596.0
+  at 1520.0 4276.0
+  at 1744.0 4196.0
+post f_sports_centre 1686.5 4178.0 1
+  arm f_sports_centre + 0 Viewpoint
+cairn 1954.2 4964.6 1.4
+
+# Sea lookout, a round: 859 m, climbs 13 m
+trail f_sea_lookout
+  found 1
+  use 0.62
+  grade 0.17
+  box 60
+  at 1972.4 2632.0
+  at 2000.0 2708.0
+  at 2000.0 2932.0
+  at 2000.0 3156.0
+  at 2032.0 3412.0
+trail f_sea_lookout_b
+  found 1
+  use 0.50
+  grade 0.17
+  box 60
+  at 2032.0 3412.0
+  at 1888.0 3252.0
+  at 1888.0 2996.0
+  at 1968.0 2804.0
+  at 2000.0 2628.0
+post f_sea_lookout 1979.3 2623.0 1
+  arm f_sea_lookout + 0 Water's edge
+
+# Raven Point, a round: 840 m, climbs 42 m
+trail f_raven_point
+  found 1
+  use 0.62
+  grade 0.17
+  box 60
+  at 1547.6 -1991.1
+  at 1552.0 -2156.0
+  at 1552.0 -2460.0
+  at 1584.0 -2780.0
+trail f_raven_point_b
+  found 1
+  use 0.50
+  grade 0.17
+  box 60
+  at 1584.0 -2780.0
+  at 1472.0 -2684.0
+  at 1328.0 -2348.0
+  at 1408.0 -2044.0
+  at 1552.0 -2076.0
+post f_raven_point 1544.7 -2000.3 1
+  arm f_raven_point + 0 Water's edge
+
+# Coast road, there and back: 784 m, climbs 101 m
+trail f_coast_road
+  found 1
+  use 0.42
+  grade 0.17
+  box 60
+  at 1560.2 -247.2
+  at 1440.0 -60.0
+  at 1504.0 244.0
+  at 1488.0 340.0
+post f_coast_road 1554.2 -236.4 1
+  arm f_coast_road + 0 Viewpoint
+cairn 1490.2 340.6 1.4
+
+# Coast road, a round: 937 m, climbs 54 m
+trail f_coast_road2
+  found 1
+  use 0.42
+  grade 0.17
+  box 60
+  at -485.0 1926.6
+  at -464.0 2084.0
+  at -560.0 2388.0
+  at -656.0 2644.0
+trail f_coast_road2_b
+  found 1
+  use 0.30
+  grade 0.17
+  box 60
+  at -656.0 2644.0
+  at -752.0 2596.0
+  at -784.0 2292.0
+  at -608.0 2036.0
+  at -464.0 2004.0
+post f_coast_road2 -483.8 1934.0 1
+  arm f_coast_road2 + 0 Viewpoint
+cairn -653.8 2644.6 1.4

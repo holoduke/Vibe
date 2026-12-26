@@ -29,6 +29,21 @@ TEST_CASE("trails: the shipped network reads back and passes its points", "[trai
         ++points;
     }
     CHECK(points > 10);
+    // the ones the world found by itself (find_trails.py): their points are stations of the search, the worn way rounds them off
+    std::ifstream found("assets/world/home.trails.found");
+    REQUIRE(found);
+    int walks = 0;
+    for (std::string l; std::getline(found, l);) {
+        std::istringstream is(l.substr(0, l.find('#')));
+        std::string k; float x = 0, z = 0;
+        if (!(is >> k)) continue;
+        if (k == "trail") ++walks;
+        if (k != "at") continue;
+        REQUIRE(bool(is >> x >> z));
+        INFO(l);
+        CHECK(n.within(x, z, 12.0f));
+    }
+    CHECK(walks >= 6);
     CHECK_FALSE(n.within(0.0f, 0.0f, 20.0f));           // (not through the castle)
     CHECK_FALSE(n.within(1e7f, -1e7f, 5.0f));
     b.resize(b.size() - 4);

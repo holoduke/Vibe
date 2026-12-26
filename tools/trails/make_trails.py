@@ -1,5 +1,6 @@
 # THE WALKING TRAILS (assets/world/home.trails -> assets/world/home.trailnet). numpy + scipy; run from the project root:
 #   python tools/trails/make_trails.py [<build folder with vibe_roadbake.exe>] [--picture <folder>]
+# After home.trails' own it takes the footpaths the world found by itself (home.trails.found, find_trails.py): the same three steps.
 # 1. THE WAY: the cheapest walk over the land's own heights (4 m stations, 32 directions; a metre costs more the steeper it
 #    is, so bends come by themselves on a steep face), smoothed.
 # 2. THE FEET: a tread, wider where it is steep or wet, with a second line beside it in stretches; the sod gone, the earth
@@ -40,18 +41,34 @@ def heights(x, z, avoid=False):
     return (v[:, 0].reshape(x.shape), v[:, 1].astype(int).reshape(x.shape)) if avoid else v[:, 0].reshape(x.shape)
 
 def read(path):
-    out = []
+    out = []; rule = False
     for l in open(path):
         w = l.split('#')[0].split()
         if not w: continue
-        if w[0] == 'trail': out.append(dict(name=w[1], grade=.14, use=.7, above=-1e9, box=120., cairns=0., stone=0., at=[]))
+        if w[0] == 'find': rule = True; continue        # (find_trails.py's rules, up to the next block)
+        if w[0] in ('trail', 'post', 'cairn', 'bench'): rule = False
+        if rule: continue
+        if w[0] == 'trail': out.append(dict(name=w[1], grade=.14, use=.7, above=-1e9, box=120., cairns=0., stone=0., found=0., at=[]))
         elif w[0] == 'post': POSTS.append(dict(name=w[1], at=(float(w[2]), float(w[3])), side=float(w[4]), arms=[]))
         elif w[0] == 'arm': POSTS[-1]['arms'].append((w[1], 1 if w[2] == '+' else -1, float(w[3]), ' '.join(w[4:])))
         elif w[0] == 'bench': BENCHES.append(tuple(map(float, w[1:5])))
         elif w[0] == 'cairn': CAIRNS.append(tuple(map(float, w[1:4])))
         elif w[0] == 'at': out[-1]['at'].append((float(w[1]), float(w[2])))
-        elif w[0] in ('grade', 'use', 'above', 'box', 'cairns', 'stone'): out[-1][w[0]] = float(w[1])
+        elif w[0] in ('grade', 'use', 'above', 'box', 'cairns', 'stone', 'found'): out[-1][w[0]] = float(w[1])
         else: raise SystemExit('home.trails: ' + l)
+    return out
+
+def built():
+    """The places' outlines (home.places and the packages'), for the found ones: they were not laid by hand round what stands there."""
+    out = []; import glob
+    for f in [os.path.join(ROOT, 'assets/world/home.places')] + sorted(glob.glob(os.path.join(ROOT, 'assets/places/*/*.places'))):
+        name = ''
+        for l in open(f, encoding='utf8'):
+            w = l.split('#')[0].split()
+            if len(w) > 1 and w[0] == 'place': name = w[1]
+            if name == 'home_tile' or w[:1] != ['shape']: continue
+            if w[1] == 'rect': a = list(map(float, w[2:6])); out.append((min(a[0], a[2]), min(a[1], a[3]), max(a[0], a[2]), max(a[1], a[3])))
+            elif w[1] == 'disc': x, z, q = map(float, w[2:5]); out.append((x - q, z - q, x + q, z + q))
     return out
 
 def vn(x, seed):       # value noise along a line
@@ -62,7 +79,10 @@ def way(T):
     P = np.array(T['at']); st = 4.0
     lo, hi = P.min(0) - T['box'], P.max(0) + T['box']
     xs, zs = np.arange(lo[0], hi[0], st), np.arange(lo[1], hi[1], st)
-    h, no = heights(*np.meshgrid(xs, zs), True); bar = 1 + 60. * (no & 11 > 0) + 25. * (no & 4 > 0); nz, nx = h.shape; idx = np.arange(nx * nz).reshape(nz, nx)
+    h, no = heights(*np.meshgrid(xs, zs), True); bar = 1 + 60. * (no & 11 > 0) + 25. * (no & 4 > 0)
+    if T['found']:
+        for a, b, c, d in built(): bar[np.ix_((zs > b - 3) & (zs < d + 3), (xs > a - 3) & (xs < c + 3))] = 60.
+    nz, nx = h.shape; idx = np.arange(nx * nz).reshape(nz, nx)
     rows, cols, cost = [], [], []
     for dz in range(-3, 4):
         for dx in range(-3, 4):
@@ -225,12 +245,24 @@ def strip(p, T, seed):
     print('  %-6s %5.0f m, climbs %4.0f m, steepest 6 m %.0f %%, deepest gully %.0f cm, thickest silt %.0f cm' % (T['name'], s[-1], H[:, NA // 2].max() - H[:, NA // 2].min(), 100 * along.max(), -100 * rel.min(), 100 * rel.max()))
     return (q * 255 + .5).astype(np.uint8), H
 
-def one(ti, T):
-    THINGS.clear(); p = way(T); q, H = strip(p, T, 100 * ti + 7); return T, p, q, H, list(THINGS)
+def join(p, q):
+    """A way back whose ends lie on the way out: both drawn onto its middle over their last 15 m."""
+    s = np.arange(len(p)) * DS
+    for e, w in ((0, np.clip(1 - s / 15, 0, 1)), (-1, np.clip(1 - s[::-1] / 15, 0, 1))):
+        o = q[np.argmin(np.hypot(*(q - p[e]).T))] - p[e]; p = p + o * (w * w * (3 - 2 * w))[:, None]
+    return p
+
+def one(ti, T, p):
+    THINGS.clear(); q, H = strip(p, T, 100 * ti + 7); return T, p, q, H, list(THINGS)
 
 def main():
-    TR = read(os.path.join(ROOT, 'assets/world/home.trails')); segs, texels, row = [], [], 0; shown = []
-    with ProcessPoolExecutor(5) as ex: made = list(ex.map(one, range(len(TR)), TR))
+    TR = read(os.path.join(ROOT, 'assets/world/home.trails')); f = os.path.join(ROOT, 'assets/world/home.trails.found')
+    if os.path.exists(f): TR += read(f)
+    segs, texels, row = [], [], 0; shown = []
+    with ProcessPoolExecutor(5) as ex:
+        W = list(ex.map(way, TR)); by = {T['name']: p for T, p in zip(TR, W)}
+        W = [join(p, by[T['name'][:-2]]) if T['found'] and T['name'].endswith('_b') else p for T, p in zip(TR, W)]
+        made = list(ex.map(one, range(len(TR)), TR, W))
     THINGS[:] = [t for r in made for t in r[4]]
     for ti, (T, p, q, H, _) in enumerate(made):
         k = int(SEG / DS)

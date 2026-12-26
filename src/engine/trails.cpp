@@ -6,14 +6,25 @@
 #include <cstdlib>
 
 namespace vibe::trails {
+namespace { std::vector<uint32_t> g_words; }
+
 const Net& home() {
     static const Net net = [] {
         Net n;
         if (std::getenv("VIBE_NO_TRAILS")) return n;      // VIBE_NO_TRAILS=1: no walking trails
         const res::Blob b = res::read(kFile);
         if (!n.load(b.bytes)) log::warnf("[trails] %s: %s - no walking trails", kFile, b.bytes.empty() ? "not found" : "not a trail network");
+        if (!n.w.empty()) {
+            g_words = std::move(n.w);
+            n.w.assign(g_words.begin(), g_words.begin() + g_words[10]);
+        }
         return n;
     }();
     return net;
+}
+
+std::vector<uint32_t> take_words() {
+    home();
+    return std::exchange(g_words, {});
 }
 }  // namespace vibe::trails

@@ -17,6 +17,39 @@
 #   cairn <x> <z> <size>                   one cairn
 #   bench <x> <z> <look x> <look z>        a bench at the trail's point nearest x z, looking that way
 
+# WHAT THE WORLD FINDS BY ITSELF (tools/trails/find_trails.py -> home.trails.found): from car parks and road verges to a view or
+# the water's edge, only where the land gives a good walk. All of it keeps clear of the trails written here.
+#   find
+#     paths <n>              at most so many
+#     apart <m>              between two starts
+#     clear <m>              to another path or trail
+#     length <m> <m>         one way
+#     climb <g>              the mean slope people put up with for an outing
+#     area <x0> <z0> <x1> <z1>
+#     from <place> <name>    where cars are left (a place's outline: home.places and the packages')
+#     road <road> <name>     a road with a verge one can stop at
+find
+  paths 9
+  apart 900
+  clear 300
+  length 350 1500
+  climb 0.13
+  area -4000 -3500 2300 5300
+  from sea_lookout Sea lookout
+  from service_station Service station
+  from russet_point Raven Point
+  from poppy_cafe Poppy cafe
+  from pine_ember Pine ember
+  from tide_club Tide club
+  from gallery Gallery
+  from afterglow Afterglow
+  from bruna_fuel Bruna fuel
+  from bruna_lookout Bruna lookout
+  from sports Sports centre
+  road course Coast road
+  road castle_lane Castle lane
+  road hill_track Hill track
+
 trail cabin
   use 0.75
   at -1692 1084
