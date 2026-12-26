@@ -127,7 +127,7 @@ time (afterwards it comes from `vibe_pipeline.cache` / the driver's cache). The 
   trees 277 000 -> 141 000 (`VIBE_VEG_MESH` / `VIBE_VEG_ONLY`: no roads, people, ships in a plant's shader), the ground's bake
   729 000 -> 567 000, the ground 893 000 -> 723 000. The ground also has a small build of its own that only reads the baked picture
   (terrain.md "Ground, read only"). The start no longer waits for the low-resolution march, which nothing used.
-- **The water shader** (2026-12-26): 900 000 -> 408 000 instructions, 5.6 -> 2.8 MB, compiled in 29 s instead of 131 (first start, quiet PC: first frame 32.7 s, everything after 166 s - the two full ground builds, 79 and 92 s, are the longest now). It worked the land out from its formula eight times
+- **The water shader** (2026-12-26): 900 000 -> 408 000 instructions, 5.6 -> 2.8 MB, compiled in 29 s instead of 131 (first start, quiet PC: first frame 32.7 s, everything after 166 s - the two full ground builds, 79 and 92 s, were the longest then; with the next point 118 s, the ground 46). It worked the land out from its formula eight times
   (the hill in the mirror, the bed under a refracted ray, the bank, the flow's depth); those read stored heights now: `wt_stored_h` / `wt_stored_n`
   (terrain_rm_water.glsl: the home map, else the ground baked round the camera), and the stream's slope is one call in a loop.
 - **The ground shader** (2026-12-26): summer 723 000 -> 526 000 instructions, with snow 787 000 -> 539 000. All the heights it asks of the
