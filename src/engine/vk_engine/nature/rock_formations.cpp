@@ -1403,6 +1403,8 @@ void place_banks(std::vector<BankSite>& sites, const Env& env) {
             }
             float edge = .5f*(dry+wet);
             float rise = ground(edge-3.1f)-wl, back=ground(edge-4.8f)-wl;
+            // (a terrace behind it, not a hillside: on bare falling scree its turf was a green slab stuck to the slope)
+            if (ground(edge-9.f)-wl-back>1.5f) {valid=false; break;}
             if (rise<.6f || rise>6.f || back<.7f ||
                 (i && std::abs(edge-bank.line[i-1].edge)>1.3f)) {valid=false; break;}
             if (i%2==0) {
@@ -1955,6 +1957,32 @@ void place_giants(const Env& env) {
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
+// THE CASTLE'S ISLAND (2026-12-26, the owner: "the base of the castle is too square"; its ground: engine/castle_island.h): the rock it
+// stands on shows along the water - big boulders in twos and threes, their feet in the lake, open grassy shore between them, a few
+// further out just over the surface. Not where the causeway comes ashore before the gate.
+void place_castle_shore(const Env& env) {
+    if (env.ground(0.0f, 24.0f) < env.water) return;      // (no such island in this level)
+    const int bo[3] = { find("sea_boulder1"), find("sea_boulder2"), find("sea_boulder3") }, group = find("sea_group"), outcrop = find("outcrop");
+    Rng r(0xCA571Eu);
+    int n = 0;
+    for (int c = 0; c < 17; ++c) {
+        const float a0 = 6.2831853f * (float(c) + r.in(-0.35f, 0.35f)) / 17.0f, big = r.in(0.34f, 0.62f);
+        const int many = 2 + int(r() * 3.0f);
+        for (int k = 0; k < many; ++k) {
+            const float a = a0 + (k ? r.in(-0.13f, 0.13f) : 0.0f), out = r.in(-1.6f, 2.2f) + (k == 3 ? 3.0f : 0.0f), s = k ? big * r.in(0.35f, 0.75f) : big, yaw = r.in(-3.14f, 3.14f), pick = r();
+            const glm::vec2 d(std::cos(a), std::sin(a));
+            if (d.y > 0.45f && d.x > -0.85f && d.x < 0.42f) continue;      // (the causeway and the gate's own shore)
+            float t = 45.0f;
+            while (t > 15.0f && env.ground(d.x * t, d.y * t) < env.water) t -= 0.25f;
+            const glm::vec2 p = d * (t + out);
+            const float g = env.ground(p.x, p.y);
+            const int piece = k == 0 && pick < 0.3f ? group : k == 0 && pick < 0.5f ? outcrop : bo[size_t(pick * 100.0f) % 3];
+            if (add_fixed(env, piece, p, std::max(g - 0.25f * s, env.water - 1.5f * s), yaw, s, 8, 0, false)) ++n;
+        }
+    }
+    log::infof("[rocks] the castle's island: %d boulders along its shore", n);
+}
+
 // GANNET ROCK (2026-12-24, the owner: the rocks at the General's island are "too cartoony"). Its rock was a mesh of jointed columns of its own;
 // now its steep ground (assets/places/gannet/gannet.places) carries the cliff walls every other cliff has, and what the ground cannot
 // be stands here: sea stacks off its open sides, blocks fallen into the surf at the cliffs' feet, armour stone along the two moles.
@@ -2077,6 +2105,7 @@ void place(const Env& env) {
     if (!std::getenv("VIBE_NO_RIVER_BIG_ROCKS")) place_river_big_rocks(env);
     if (!std::getenv("VIBE_NO_STREAM_BOULDERS")) { place_stream_boulders(env); place_river_falls(env); }
     if (!std::getenv("VIBE_NO_WORN_ROCKS")) place_river_worn(env);
+    place_castle_shore(env);
     if (!std::getenv("VIBE_NO_GANNET_ROCKS")) place_gannet(env);      // (VIBE_NO_GANNET_ROCKS=1: without its stacks, blocks and armour stone)
     place_shore(env);
     std::vector<BankSite> banks;

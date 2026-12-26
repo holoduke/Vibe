@@ -319,6 +319,13 @@ The three mesh levels share rim points. The formation system streams the visible
 
 Run `--tests=river_bank` for placement, mesh closure and player clearance. With `VIBE_LOG_ROCKS=1`, search the game log for `cut_river`, `cut_stream` and `cut_shore` to locate the banks and their water-facing directions.
 
+## The castle's island (2026-12-26)
+
+The owner: "the base of the castle is too square". The height formula lifts a square pad for the castle, and that square was the shore. `engine/castle_island.h` puts an island with an uneven outline round it (test `[castle_island]`).
+
+- It is laid on the stored heights AFTER the baseline is taken (`places/world.cpp`, before the castle road is cut). The shader adds the difference between the two, so the ground, the physics, the grass and the bakes have it and no shader knows of it.
+- `rock_formations.cpp place_castle_shore`: boulders in twos and threes along the water, not where the causeway comes ashore.
+
 ## Cliff walls and rock detail
 
 2026-12-26, black cliffs (the owner: "let them blend in nicely. and black rocks with lots of small rocks and medium rocks"):
