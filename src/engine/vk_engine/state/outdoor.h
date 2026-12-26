@@ -23,7 +23,7 @@ struct VulkanEngine::OutdoorState {
     struct Part {
         CastleMeshGpu g; glm::vec3 lmin{ 0.0f }, lmax{ 0.0f }, glow{ 0.0f };
         std::string set, mat;
-        bool big = true;                        // (yachts.cpp: worth drawing from afar)
+        uint8_t role = 0; bool big = true;                        // (yachts.cpp: worth drawing from afar)
         float near_m = 0.0f, far_m = 1e9f;      // drawn between these distances of the copy (sets `d<m>_..`, `f<m>_..`)
     };
     struct Model {
@@ -46,9 +46,10 @@ struct VulkanEngine::OutdoorState {
     struct Out { bool on = false, set = false; };
 
     struct Yachts;   Yachts*   yachts = nullptr;
+    struct Balloons; Balloons* balloons = nullptr;
     std::vector<const CastleMeshGpu*> draw;      // this frame's
     float age = 0.0f;                            // s since the start
-    float cpu_ms = 0.0f; int cpu_n = 0;          // (VIBE_LOG_OUTDOOR)
+    float cpu_ms = 0.0f, kind_ms[5]{}; int cpu_n = 0;          // (VIBE_LOG_OUTDOOR)
 
     // A copy's colours: the part's own tint unless the kind says otherwise.
     using Paint = std::function<void(const Part&, CastleMeshGpu&)>;

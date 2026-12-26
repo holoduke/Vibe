@@ -13,11 +13,24 @@
 #include "engine/hotel_cast.h"
 #include "engine/log.h"
 #include <chrono>
+#include <cstring>
 
 namespace vibe {
 using Clock = std::chrono::steady_clock;
 
 float VulkanEngine::outdoor_night() const { return env_ && env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg); }
+
+// The test hook of a kind: its own one, or its turn in a round of them - one run, one film, all of it.
+const char* VulkanEngine::outdoor_test(const char* kind, const char* own) const {
+    static const char* all = std::getenv("VIBE_TEST_OUTDOOR");      // VIBE_TEST_OUTDOOR=<frame>:<kind>=<spec>;..: from that frame on the hook of that kind (YACHT, BALLOON, GLIDER, KITE, INSECT, DOG) is set to spec, till the next
+    if (!all) return own;
+    static std::string now; static uint64_t at = ~0ull;
+    if (at != frame_number_) {
+        at = frame_number_; now.clear(); std::string s = all;
+        for (size_t i = 0; i < s.size();) { size_t e = s.find_first_of(";|", i); if (e == std::string::npos) e = s.size(); const std::string one = s.substr(i, e - i); if (const size_t c = one.find(':'); c != std::string::npos && uint64_t(std::atoll(one.c_str())) <= frame_number_) now = one.substr(c + 1); i = e + 1; }
+    }
+    const size_t n = std::strlen(kind); return now.compare(0, n, kind) == 0 && now.size() > n && now[n] == '=' ? now.c_str() + n + 1 : nullptr;
+}
 
 // Can the eye see a ball there now (its frustum, a little wider; what stands before it does not count)?
 bool VulkanEngine::outdoor_seen(glm::vec3 at, float radius) const {
@@ -137,28 +150,33 @@ void VulkanEngine::outdoor_tick(float dt) {
     const auto t0 = Clock::now();
     S.draw.clear(); S.age += dt;
     const glm::vec3 stood = player_.position;
-    yachts_tick(dt);
-    if (player_.position != stood) prev_player_position_ = player_.position;      // (a test hook has put the player somewhere: no way between)
     static const bool lg = std::getenv("VIBE_LOG_OUTDOOR") != nullptr;      // VIBE_LOG_OUTDOOR=1: every 300 frames the CPU time and the parts drawn
+    int kind = 0; auto t1 = t0; const auto took = [&] { if (!lg) return; const auto now = Clock::now(); S.kind_ms[kind++] += std::chrono::duration<float, std::milli>(now - t1).count(); t1 = now; };
+    yachts_tick(dt); took();
+    balloons_tick(dt); took();
+    if (player_.position != stood) prev_player_position_ = player_.position;      // (a test hook has put the player somewhere: no way between)
     if (!lg) return;
     S.cpu_ms += std::chrono::duration<float, std::milli>(Clock::now() - t0).count();
-    if (++S.cpu_n >= 300) { log::infof("[outdoor] %.4f ms CPU a frame, %zu parts, hour %.2f, wind %.1f m/s", double(S.cpu_ms / float(S.cpu_n)), S.draw.size(), double(rt_.time_of_day), double(env_->water_wind.z)); S.cpu_ms = 0.0f; S.cpu_n = 0; }
+    if (++S.cpu_n >= 300) { log::infof("[outdoor] %.4f ms CPU a frame (%.4f %.4f %.4f %.4f %.4f), %zu parts, hour %.2f, wind %.1f m/s", double(S.cpu_ms / float(S.cpu_n)), double(S.kind_ms[0] / 300.0f), double(S.kind_ms[1] / 300.0f), double(S.kind_ms[2] / 300.0f), double(S.kind_ms[3] / 300.0f), double(S.kind_ms[4] / 300.0f), S.draw.size(), double(rt_.time_of_day), double(env_->water_wind.z)); S.cpu_ms = 0.0f; S.cpu_n = 0; for (float& k : S.kind_ms) k = 0.0f; }
 }
 void VulkanEngine::outdoor_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (outdoor_ && globe::current().home) out.insert(out.end(), outdoor_->draw.begin(), outdoor_->draw.end());
 }
 void VulkanEngine::outdoor_lamps(glm::vec3 eye, float night) const {
     if (outdoor_ && globe::current().home) yachts_lamps(eye, night);
+    if (outdoor_ && globe::current().home) balloons_lamps(eye, night);
 }
 void VulkanEngine::outdoor_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
     if (outdoor_ && globe::current().home) yachts_glows(eye, night, glow);
+    if (outdoor_ && globe::current().home) balloons_glows(eye, night, glow);
 }
-void VulkanEngine::outdoor_people(std::vector<npc::View>& views) const {
+void VulkanEngine::outdoor_people(std::vector<npc::View>& views) {
     static const bool off = std::getenv("VIBE_NO_NPC") != nullptr;
     if (off || !outdoor_ || !globe::current().home || views.empty()) return;
     npc::View v[outdoor_cast::count]; bool any = false;
     for (auto& q : v) { q.kind = npc::Kind::Person; q.car = npc::kNoCar; q.hidden = true; q.pos = glm::vec3(0.0f, -20000.0f, 0.0f); }
     yachts_people(v + outdoor_cast::yachts);
+    balloons_people(v + outdoor_cast::balloons);
     for (auto& q : v) any = any || !q.hidden;
     if (!any) return;
     hotel_cast::pad(views, hotel_cast::limit);
@@ -168,12 +186,14 @@ void VulkanEngine::outdoor_people(std::vector<npc::View>& views) const {
 int VulkanEngine::outdoor_hands(const npc::View& v, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
     const int i = int(v.id) - hotel_cast::limit;
     if (!outdoor_ || v.kind != npc::Kind::Person || i < 0 || i >= outdoor_cast::count) return 0;
+    if (i >= outdoor_cast::balloons) return balloons_hands(i - outdoor_cast::balloons, grip, fingers, palm, look);
     if (i < outdoor_cast::yachts + 14) return yachts_hands(i, grip, fingers, palm, look);
     return 0;
 }
 void VulkanEngine::outdoor_destroy() {
     if (!outdoor_) return;
     yachts_destroy();
+    balloons_destroy();
     delete outdoor_; outdoor_ = nullptr;
 }
 } // namespace vibe

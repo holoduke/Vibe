@@ -960,6 +960,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/harbor_life.cpp
     src/engine/vk_engine/places/outdoor.cpp
     src/engine/vk_engine/places/yachts.cpp
+    src/engine/vk_engine/places/balloons.cpp
     src/engine/vk_engine/places/party_centre.cpp
     src/engine/vk_engine/vehicles/air_combat.cpp
     src/engine/vk_engine/render/deferred_lighting.cpp

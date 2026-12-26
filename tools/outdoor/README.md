@@ -18,6 +18,18 @@ Five sail slow rounds off the coast, two lie at anchor (before the beach, off th
 - Two people aboard: real ones within 70 m (hands on the wheel), modelled stand-ins from there on. Speedboats bump off the hulls.
 - `VIBE_NO_YACHTS=1`; `VIBE_TEST_YACHT=<i>[,m[,deg]]` puts the player m metres from yacht i, deg round from her bow, looking at her.
 
+## The hot-air balloons
+
+Three, up in calm clear weather from 6:12 to 10 and from 16:18 to 20:12, never at night. Rules `engine/balloons.h`, drawing `places/balloons.cpp`, model
+`make_balloon.py` -> `balloon.mesh`, tests `[balloons]`. They drift down the wind over the low land, 75 to 200 m over the ground, a flight every half hour of the
+clock. The burner blasts for three seconds every 24. They are not seen to take off or land. Three people aboard: real ones within 80 m (the pilot's hand at the burner), modelled ones from there on.
+
+- `VIBE_NO_BALLOONS=1`; `VIBE_TEST_BALLOON=<i>[,m[,h]]` flies balloon i at any hour and puts the player m metres north of it, h over its basket.
+
+## Looking at them
+`VIBE_TEST_OUTDOOR=<frame>:<KIND>=<spec>|..` goes through several in one run (KIND: YACHT, BALLOON, GLIDER, KITE, INSECT, DOG; the spec as that
+kind's own hook takes it). `VIBE_LOG_OUTDOOR=1`: every 300 frames the CPU time (all, then kind by kind) and the parts drawn.
+
 ## Making the models
 
 `blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_<yacht|balloon|wing|kites|insects>.py`. `outdoor_kit.py`: smooth surfaces, stand-in people, the writer. A group is

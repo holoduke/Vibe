@@ -3082,12 +3082,13 @@ private:
     void      outdoor_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      outdoor_lamps(glm::vec3 eye, float night) const;
     void      outdoor_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
-    void      outdoor_people(std::vector<npc::View>& views) const;
+    void      outdoor_people(std::vector<npc::View>& views);
     int       outdoor_hands(const npc::View& v, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
     void      outdoor_destroy();
     void      outdoor_model(void* model, float away);      // (OutdoorState::Model: read, made, given back by the eye's distance)
     void      outdoor_model_free(void* model);
     float     outdoor_night() const;
+    const char* outdoor_test(const char* kind, const char* own) const;      // (which test place is set for that kind in this frame)
     bool      outdoor_seen(glm::vec3 at, float radius) const;
     bool      outdoor_out(bool& on, bool& set, bool want, glm::vec3 at, float radius, float speck) const;
     void      yachts_tick(float dt);
@@ -3097,6 +3098,12 @@ private:
     void      yachts_people(npc::View* v) const;
     int       yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
     void      yachts_destroy();
+    void      balloons_tick(float dt);                      // (places/balloons.cpp)
+    void      balloons_lamps(glm::vec3 eye, float night) const;
+    void      balloons_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
+    void      balloons_people(npc::View* v) const;
+    int       balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
+    void      balloons_destroy();
     // THE HARBOUR'S OWN LIFE (places/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
     void      harbor_life_tick(float dt);
     void      harbor_people_views(std::vector<npc::View>& views) const;      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's

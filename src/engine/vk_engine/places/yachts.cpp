@@ -19,16 +19,17 @@ struct VulkanEngine::OutdoorState::Yachts {
     Model model;
     struct Boat {
         Copy copy; Out out; Point at; Trim trim;
-        glm::vec3 lift{ 0.0f };              // heave (m), pitch, roll (rad) of the water under her
+        glm::vec3 want{ 0.0f }, lift{ 0.0f };              // heave (m), pitch, roll (rad) of the water under her
         bool set = false;
         float bow = 0.0f, wake = 0.0f, ring = 0.0f, full = 0.0f;
         glm::mat4 M{ 1.0f };
         float away = 1e9f;
     } b[kCount];
-    uint32_t version = 0;
+    uint32_t version = 0, frame = 0;
 };
 
 namespace {
+enum Role : uint8_t { Hull, MainP, MainS, JibP, JibS, Boom, Wheel, Nav, Crew, Moored };      // what a part of the model does (its set's name)
 const OutdoorMat kMats[] = {
     { "gel", -6, { 0.70f, 0.71f, 0.70f } },        { "paint", -6, { 0.70f, 0.71f, 0.70f } },     { "accent", -6, { 0.30f, 0.05f, 0.03f } },   { "foul", -73, { 0.045f, 0.055f, 0.085f } },
     { "teak", 17, { 0.86f, 0.70f, 0.52f }, {}, 1.0f }, { "steel", -4, { 0.62f, 0.63f, 0.64f } }, { "chain", -2, { 0.36f, 0.36f, 0.35f } },     { "wire", -2, { 0.34f, 0.35f, 0.36f } },
@@ -55,14 +56,15 @@ void VulkanEngine::yachts_tick(float dt) {
     const float t = anim_time_, night = outdoor_night();
     const glm::vec4 W = env_->water_wind; const glm::vec2 blows = glm::normalize(glm::vec2(W) + glm::vec2(1e-5f, 0.0f));
     const float wind = std::max(env_->sea_wind, 2.0f);
-    if (static const char* tp = std::getenv("VIBE_TEST_YACHT"); tp) {      // VIBE_TEST_YACHT=<i>[,m[,deg]]: the player m metres from yacht i, deg round from her bow, looking at her
+    static const char* own = std::getenv("VIBE_TEST_YACHT");
+    if (const char* tp = outdoor_test("YACHT", own); tp) {      // VIBE_TEST_YACHT=<i>[,m[,deg]]: the player m metres from yacht i, deg round from her bow, looking at her
         int i = 0; float m = 30.0f, deg = 90.0f; std::sscanf(tp, "%d,%f,%f", &i, &m, &deg); i = std::clamp(i, 0, kCount - 1);
         const Point p = place(i, t, blows); const glm::vec2 q = p.at + ahead(p.yaw + deg * kDeg) * m;
         player_.position = glm::vec3(q.x, rt_.water_level + water_level_off(q.x, q.y) + 0.018f * m + 2.6f, q.y); player_.velocity = glm::vec3(0.0f);
         OutdoorState::look_at(player_, glm::vec3(p.at.x, rt_.water_level + (m < 14.0f ? 2.0f : 6.0f), p.at.y));
     }
     const glm::vec3 eye = player_.eye_position();
-    float nearest = 1e9f;
+    float nearest = 1e9f; ++Y.frame;
     for (int i = 0; i < kCount; ++i) {
         auto& B = Y.b[i]; const Point was = B.at;
         B.at = place(i, t, blows);
@@ -73,11 +75,14 @@ void VulkanEngine::yachts_tick(float dt) {
         B.trim = i < kSailing ? trim(B.at, blows, wind) : Trim{};
         // the water under her: four places close by, one from afar (she is smaller than the swell)
         const glm::vec2 a = ahead(B.at.yaw), r = right(B.at.yaw); glm::vec3 want(0.0f);
-        auto sea = [&](float x, float z) { const glm::vec2 q = B.at.at + a * x + r * z; return water_surface_y(q.x, q.y) - pos.y; };
-        if (B.away < 700.0f) {
+        auto sea = [&](float x, float z) { const glm::vec2 q = B.at.at + a * x + r * z; return rt_.water_level + water_level_off(q.x, q.y) + water_swell_height(q.x, q.y) - pos.y; };      // (the open sea: no river to look for)
+        // (far ones ask for the water in turns, one frame in four: their heave is a few pixels and eased anyway)
+        if (B.set && B.away > 250.0f && dt < 0.1f && (Y.frame + uint32_t(i)) % 4 != 0) want = B.want;
+        else if (B.away < 250.0f) {
             const float f = sea(4.6f, 0), s = sea(-4.6f, 0), p = sea(0, -1.7f), q = sea(0, 1.7f);
             want = { 0.25f * (f + s + p + q), std::atan2(f - s, 9.2f), std::atan2(p - q, 3.4f) * 0.55f };
-        } else want.x = sea(0, 0);
+        } else want = { sea(0, 0), 0.0f, 0.0f };
+        B.want = want;
         B.lift = B.set && dt < 0.5f ? glm::mix(B.lift, want, 1.0f - std::exp(-dt * 2.6f)) : want;      // (seven tons do not follow every ripple)
         const float full = B.set && dt < 0.5f ? glm::mix(B.full, B.trim.full, 1.0f - std::exp(-dt * 4.0f)) : B.trim.full;
         B.full = full; B.set = true;
@@ -97,16 +102,17 @@ void VulkanEngine::yachts_tick(float dt) {
         const glm::mat4 jib = glm::rotate(glm::translate(M, kTack), B.trim.jib + 1.6f * shake, glm::normalize(kHead - kTack)) * glm::translate(glm::mat4(1.0f), -kTack) * glm::scale(glm::mat4(1.0f), glm::vec3(1, 1, belly));
         const glm::mat4 wheel = glm::rotate(glm::translate(M, kWheel), std::clamp(B.at.turn * 14.0f, -1.6f, 1.6f) + 0.10f * std::sin(t * k * 263.0f), glm::vec3(1, 0, 0));
         const bool sails = i < kSailing;
-        for (auto& p : Y.model.parts) if (Y.version != Y.model.version) { bool b = false; for (const char* m : { "gel", "paint", "foul", "teak", "sail", "spar", "canvas", "window" }) b = b || p.mat == m; p.big = b || p.glow != glm::vec3(0.0f); }
+        for (auto& p : Y.model.parts) if (Y.version != Y.model.version) { bool b = false; for (const char* m : { "gel", "paint", "foul", "teak", "sail", "spar", "canvas", "window" }) b = b || p.mat == m; p.big = b || p.glow != glm::vec3(0.0f);
+            const std::string& s = p.set; p.role = s == "mainP" ? MainP : s == "mainS" ? MainS : s == "jibP" ? JibP : s == "jibS" ? JibS : s == "boom" ? Boom : s == "wheel" ? Wheel : s == "nav" ? Nav : s == "crew" ? Crew : s == "furl" || s == "chain" || s == "light" ? Moored : Hull; }
         Y.version = Y.model.version;
         for (size_t j = 0; j < Y.model.parts.size(); ++j) {
-            const OutdoorState::Part& p = Y.model.parts[j]; const std::string& s = p.set;
-            const bool main = s == "mainP" || s == "mainS", jb = s == "jibP" || s == "jibS";
-            if ((main || jb) && (!sails || (s.back() == 'P') != port)) { B.copy.show[j] = 0; continue; }
-            if ((s == "furl" || s == "chain" || s == "light") && sails) { B.copy.show[j] = 0; continue; }
+            const OutdoorState::Part& p = Y.model.parts[j]; const uint8_t s = p.role;
+            const bool main = s == MainP || s == MainS, jb = s == JibP || s == JibS;
+            if ((main || jb) && (!sails || (s == MainP || s == JibP) != port)) { B.copy.show[j] = 0; continue; }
+            if (s == Moored && sails) { B.copy.show[j] = 0; continue; }
             if (B.away > 520.0f && !p.big) { B.copy.show[j] = 0; continue; }      // (rails, wires, ropes: under a pixel from there)
-            if (s == "crew" && night > 0.6f && !sails) { B.copy.show[j] = 0; continue; }
-            OutdoorState::put(Y.model, B.copy, j, s == "boom" ? boom : main ? mainM : jb ? jib : s == "wheel" ? wheel : M, B.away, s == "nav" && !sails ? 0.0f : night);
+            if (s == Crew && night > 0.6f && !sails) { B.copy.show[j] = 0; continue; }
+            OutdoorState::put(Y.model, B.copy, j, s == Boom ? boom : main ? mainM : jb ? jib : s == Wheel ? wheel : M, B.away, s == Nav && !sails ? 0.0f : night);
             if (B.copy.show[j]) outdoor_->draw.push_back(&B.copy.g[j]);
         }
         B.copy.placed = true;
