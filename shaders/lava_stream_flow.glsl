@@ -26,6 +26,11 @@ STREAM_FN LavaStream lavaStream(vec2 d) {
         vec2 c = d - vec2(kStreamBound[k].x, kStreamBound[k].y);
         if (dot(c, c) > kStreamBound[k].z * kStreamBound[k].z) continue;
         for (int i = 0; i + 1 < kStreamNodes; ++i) {
+            if (i % kStreamBlock == 0) {          // (a stretch none of which is near is passed over whole)
+                vec3 b = kBlockBound[k * kStreamBlocks + i / kStreamBlock];
+                vec2 o = d - vec2(b.x, b.y);
+                if (dot(o, o) > b.z * b.z) { i += kStreamBlock - 1; continue; }
+            }
             vec4 a = kStreamPath[k * kStreamNodes + i], b = kStreamPath[k * kStreamNodes + i + 1];
             if (a.w + b.w <= 0.f) continue;
             vec2 o = d - vec2(a.x, a.y), v = vec2(b.x, b.y) - vec2(a.x, a.y);

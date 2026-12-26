@@ -89,7 +89,7 @@ struct WakeArea {
     void cover(glm::vec2 org) {
         for (const auto& t:trails) for (const auto& s:t.samples) {
             if (s.age>=kLast) continue;
-            const float radius=11.f+std::min(s.age*6.5f,13.f);
+            const float radius=11.f+std::min(s.age*6.5f,24.f);
             const auto p=(s.p-org)/tile-glm::vec2(.5f);
             const float r=radius/tile;
             if (p.x < -r || p.y < -r || p.x>=n+r || p.y>=n+r) continue;

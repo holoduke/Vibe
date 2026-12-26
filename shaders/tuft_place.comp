@@ -823,7 +823,7 @@ void carpet_place(uint PB, uint idx) {
     w = max(w, hole * hole);
     if (w <= 0.01) return;
     float clump = max(scp_clump(xz), hole);
-    if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(clump, max(clump, 0.6), rbk.x))) return;
+    if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(clump, max(clump, 0.6 + 0.35 * smoothstep(0.9, 1.0, rbk.x)), rbk.x))) return;
     // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
     //  last, of the few candidates that become stones - it stood before the weight and the keep share, which turn nearly
     //  every candidate away on ground that is not stony: 2026-12-13 review. The debris asks it at the same point.)

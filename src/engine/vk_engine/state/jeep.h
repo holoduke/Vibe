@@ -4,6 +4,7 @@
 // cars (jeep_all_) and the models lent to the NPC traffic (npc_cars_). Shared by jeep.cpp and
 // car_damage.cpp (moved here from jeep.cpp, 2026-11-27).
 #include "engine/vk_engine.h"
+#include "engine/driver_head.h"
 #include "engine/physics_world.h"
 #include "engine/car_lamps.h"
 #include "engine/car_damage.h"
@@ -123,14 +124,13 @@ struct VulkanEngine::JeepState {
     uint32_t  wheel_hub = 0;           // which parts of the wheel's file sit on the hub carrier and do not spin (bit i: part i - the caliper)
     npc::BodySway sway;                // an NPC car's body on its springs: lean and dive (npc/car_body.h; npc_cars_place)
     car_lamps::BrakeLamp brake_lamp;   // an NPC car's brake lamp: from its smoothed deceleration (engine/car_lamps.h; npc_cars_place)
-    int       cam_mode = 0;            // the view: 0 near (the start: the owner, 2026-12-24 - "by default car camera is far away"), 1 medium, 2 far, 3 from the driver's seat (middle mouse button)
+    int       cam_mode = 2;            // the view: 0 near, 1 medium, 2 far (every time somebody gets in: the owner, 2026-12-26), 3 from the driver's seat (middle mouse button)
     // The chase view's own: how much the car tumbles (0 on its wheels .. 1 rolling / in the air)
     // and the way it is heading on the ground plan, both followed smoothly (jeep_after_sim).
     float     cam_tumble = 0.0f;
     glm::vec2 cam_head{0.0f, -1.0f};
     float     cockpit_yaw = 0.0f, cockpit_pitch = 0.0f;       // the driver's head turned (right mouse button), seat view
-    glm::quat cockpit_q{1.0f, 0.0f, 0.0f, 0.0f};              // the seat view: the body's turn, followed within ~50 ms (jeep_after_sim)
-    bool      cockpit_q_set = false;
+    driver_head::Head neck;                                   // the seat view: the driver's neck (engine/driver_head.h)
     float     view_roll = 0.0f;                               // the seat view's roll about the line of sight (jeep_view_roll)
     float     cam_h = 1.45f;
     // The driver: where his hips are (the car's frame), how far his legs are stretched

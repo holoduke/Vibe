@@ -6,7 +6,7 @@
 
 using namespace vibe;
 
-TEST_CASE("Bruna: the flank streams run downhill in their beds, dive under the pass and end above the foot", "[volcano][lava_streams]") {
+TEST_CASE("Bruna: the flank streams run downhill in their beds, keep off the pass and end above the foot", "[volcano][lava_streams]") {
     using namespace volcano;
     int open = 0, stretches = 0;
     for (int k = 0; k < streams::kStreams; ++k) {
@@ -23,14 +23,14 @@ TEST_CASE("Bruna: the flank streams run downhill in their beds, dive under the p
             const float px = vent.x + n.x, pz = vent.z + n.y;
             const auto s = sample(px, pz, false);
             CAPTURE(k, i, s.height, n.z, s.road);
-            CHECK(s.road > 24.0f);
+            CHECK(s.road > 31.5f);          // (it never meets the pass: not over it, not under it)
             // the ground is the liquid's surface there (the bed is flat across; it falls along the stream)
             CHECK(std::abs(s.height - n.z) < 2.0f);
             CHECK(touches_lava(px, pz, 0.0f));
         }
     }
-    CHECK(open > 80);
-    CHECK(stretches >= 7);          // (each goes in and comes out again)
+    CHECK(open > 300);
+    CHECK(stretches >= 14);         // (many thin ones)
 }
 
 TEST_CASE("Bruna: the lamps on the flank streams stand on the liquid near the eye alone", "[volcano][lava_streams]") {

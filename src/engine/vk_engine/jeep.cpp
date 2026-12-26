@@ -2870,6 +2870,7 @@ bool VulkanEngine::jeep_enter(int selected) {
     J.driving = true;
     J.net_mine = true;
     J.cam_init = false;
+    J.cam_mode = 2;
     J.look_idle = 10.0f;
     fly_mode_ = false;
     return true;
@@ -4219,7 +4220,7 @@ void VulkanEngine::jeep_after_sim(float dt) {
         if (J.look_back) { J.cockpit_yaw = 3.14159265f; J.cockpit_pitch = 0.0f; }      // (the controller's look back: through the rear window)
         static const bool kEyeSet = std::getenv("VIBE_COCKPIT_EYE") != nullptr;
         static const glm::vec3 kEye = [] { glm::vec3 e(0.0f, 0.70f, -0.10f); if (const char* s = std::getenv("VIBE_COCKPIT_EYE")) std::sscanf(s, "%f,%f,%f", &e.x, &e.y, &e.z); return e; }();
-        const glm::vec3 eye(B * glm::vec4(kEyeSet ? J.hip + kEye : J.seat_eye(), 1.0f));      // (per car: state/jeep.h seat_eye)
+        glm::vec3 eye(B * glm::vec4(kEyeSet ? J.hip + kEye : J.seat_eye(), 1.0f));      // (per car: state/jeep.h seat_eye)
         // (2026-11-27, "in-car view is not rotating when the car crashes": the view is the BODY's -
         //  pitch, roll, upside down and all - followed within ~50 ms so a jolt's sharpest edge is
         //  taken off, never held level; the head's turn is laid on top in the car's own frame.
@@ -4236,10 +4237,17 @@ void VulkanEngine::jeep_after_sim(float dt) {
         } else {
             const glm::mat3 R(glm::normalize(glm::vec3(B[0])), glm::normalize(glm::vec3(B[1])), glm::normalize(glm::vec3(B[2])));
             const glm::quat qc = glm::normalize(glm::quat_cast(R));
-            if (!J.cockpit_q_set) J.cockpit_q = qc;
-            J.cockpit_q = glm::normalize(glm::slerp(J.cockpit_q, qc, 1.0f - std::exp(-dt * 20.0f)));
-            J.cockpit_q_set = true;
-            const glm::quat qv = J.cockpit_q * glm::angleAxis(-J.cockpit_yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(J.cockpit_pitch - 0.04f, glm::vec3(1.0f, 0.0f, 0.0f));
+            // (2026-12-26, the owner: "onboard camera of car is very jerky": every bump of the body went into the picture. Now the
+            //  driver has a neck: engine/driver_head.h. VIBE_COCKPIT_RAW=1: the body's own movement, as a comparison)
+            static const bool kRaw = std::getenv("VIBE_COCKPIT_RAW") != nullptr;
+            if (kRaw) { J.neck.set = false; J.neck.step(eye, qc, J.st.velocity, 1.0f, dt); } else J.neck.step(eye, qc, J.st.velocity + glm::cross(J.st.angular_velocity, eye - glm::vec3(B[3])), J.cam_tumble, dt);
+            if (static const bool lc = std::getenv("VIBE_LOG_JEEP_CAM") != nullptr; lc) {
+                static driver_head::Shake body, view;
+                body.add(qc, dt); view.add(J.neck.q, dt);
+                if (body.t > 1.0) { log::infof("[jeep] seat view: the body nods and rolls at %.2f deg/s, the view at %.2f; the eye %.1f cm from its place, %.0f km/h", body.rate(), view.rate(), double(glm::length(J.neck.p - eye)) * 100.0, double(speed) * 3.6); body.clear(); view.clear(); }
+            }
+            eye = J.neck.p;
+            const glm::quat qv = J.neck.q * glm::angleAxis(-J.cockpit_yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(J.cockpit_pitch - 0.04f, glm::vec3(1.0f, 0.0f, 0.0f));
             const glm::vec3 vf = qv * glm::vec3(0.0f, 0.0f, -1.0f), vu = qv * glm::vec3(0.0f, 1.0f, 0.0f);
             player_.yaw = std::atan2(vf.x, -vf.z);
             player_.pitch = glm::clamp(std::asin(glm::clamp(vf.y, -1.0f, 1.0f)), -1.55f, 1.55f);
@@ -4259,7 +4267,7 @@ void VulkanEngine::jeep_after_sim(float dt) {
         prev_player_position_ = player_.position;
         return;
     }
-    J.cockpit_q_set = false; J.view_roll = 0.0f;
+    J.neck.set = false; J.view_roll = 0.0f;
     if (J.look_held) {
         J.orbit_yaw = std::remainder(J.orbit_yaw + d_yaw, 6.2831853f);
         J.orbit_pitch = glm::clamp(J.orbit_pitch + d_pitch, -0.9f, 0.55f);

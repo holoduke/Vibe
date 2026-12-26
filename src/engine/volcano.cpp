@@ -204,20 +204,22 @@ struct Survey {
     // The beds of the living streams on the flanks: flat across at the liquid's level, between banks of clinker they
     // have built themselves, cut or raised into the slope. In the samples themselves: feet, wheels and rocks agree.
     void stream_beds() {
+        std::vector<bool> laid(size_t(side)*side);          // (the streams' circles overlap: each sample once)
         for (const auto& b : streams::kStreamBound) {
             const glm::ivec2 lo=glm::ivec2((crater+glm::vec2(b)-b.z-origin)/spacing), hi=glm::ivec2((crater+glm::vec2(b)+b.z-origin)/spacing);
             for (int j=std::max(1,lo.y);j<=std::min(side-2,hi.y);++j) for (int i=std::max(1,lo.x);i<=std::min(side-2,hi.x);++i) {
                 auto* q=pixels.data()+4*(j*side+i);
-                if (q[3]!=255 || q[2]<96) continue;          // (12 m from the pass at least)
+                if (q[3]!=255 || q[2]<96 || laid[j*side+i]) continue;          // (12 m from the pass at least)
+                laid[j*side+i]=true;
                 const auto p=origin+spacing*glm::vec2(i,j);
                 const auto s=streams::lavaStream(p-crater);
                 if (s.edge>18.f) continue;
                 const float rough=stand::vnoise(p.x/9.f,p.y/9.f);
                 // (2026-12-23: a tongue of something stiff: it stands up between its banks, a good metre higher in the middle than at its edge)
-                const float in=std::clamp(-s.edge/s.width,0.f,1.f), bulge=(.55f+.13f*s.width)*(1.f-(1.f-in)*(1.f-in));
-                const float bank=s.level+bulge+(1.1f+1.5f*rough)*stand::smoothstep(-.4f,3.6f,s.edge);
+                const float in=std::clamp(-s.edge/s.width,0.f,1.f), bulge=(.12f+.21f*s.width)*(1.f-(1.f-in)*(1.f-in));
+                const float bank=s.level+bulge+(.5f+.9f*rough)*stand::smoothstep(-.4f,3.6f,s.edge);
                 const float old=(256*q[0]+q[1])/32.f;
-                const int code=std::clamp(int(32.f*glm::mix(bank,old,stand::smoothstep(4.5f,17.f,s.edge))+.5f),0,65535);
+                const int code=std::clamp(int(32.f*glm::mix(bank,old,stand::smoothstep(3.5f,13.f,s.edge))+.5f),0,65535);
                 q[0]=uint8_t(code>>8); q[1]=uint8_t(code);
             }
         }

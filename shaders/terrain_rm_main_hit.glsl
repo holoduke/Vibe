@@ -440,7 +440,9 @@
         vec3  pw = ro + rd * t_water;
         float sea = wt_sea_k(pw.xz), wake_k = 0.0;
         float sk = sea * wt_harbor_scale(pw.xz);
-        if (sk > 0.0) {
+        // (the big river from the castle to the sea: only a boat's waves lift it. The grid of the sea lies at the sea's level: not asked there)
+        bool wt_river_wave = wt_wake && t_water < 96.0 && sea < 0.5;
+        if (sk > 0.0 || wt_river_wave) {
             // (the bed here and two steps aside, in one loop: one copy of the ground's height in the code)
             const float e = 2.0;
             float surf = su_on() ? wt_surf_k(pw.xz) : 0.0;
@@ -448,11 +450,11 @@
             RM_ONE_COPY for (int i = 0; i < 3; ++i) {
                 vec2 q = pw.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0));
                 float b = water_only ? meshHeight(q) : terrain_bed_lod(q, t_water, surf > 0.01);
-                if (i == 0) { bed0 = b; dep = water_y - bed0; if (!(scene.water_flags.z > 0.5 && dep < 60.0)) break; }
+                if (i == 0) { bed0 = b; dep = water_y - bed0; if (sk <= 0.0 || !(scene.water_flags.z > 0.5 && dep < 60.0)) break; }
                 else if (i == 1) bx = b; else bz = b;
             }
             float dk = 1.0;
-            if (scene.water_flags.z > 0.5 && dep < 60.0) {
+            if (sk > 0.0 && scene.water_flags.z > 0.5 && dep < 60.0) {
                 wt_shore_d = ww_shore_dist(max(dep, 0.0), vec2(bx - bed0, bz - bed0) / e);
                 dk = smoothstep(0.0, 1.0, wt_shore_d / 150.0);      // (the swell and the wind sea die out over the last 150 m)
                 // (2026-12-07: and by the depth - 25 .. 55 m down the swell no longer feels the coast. depth / slope is the coast's
@@ -461,14 +463,14 @@
                 //  Keep in step: water_grid.vert, water_fx.cpp water_swell_height)
                 dk = max(dk, smoothstep(25.0, 55.0, dep));
             }
-            if (su_on() && scene.water_flags.z > 0.5 && dep < 60.0) {
+            if (sk > 0.0 && su_on() && scene.water_flags.z > 0.5 && dep < 60.0) {
                 wt_su_W = su_wind();
                 if (wt_shore_d < su_reach(wt_su_W) + 12.0) {
                     wt_su = true; wt_su_k = sk * surf; wt_su_z0 = bed0 - water_y; wt_su_g = vec2(bx - bed0, bz - bed0) / e;
                     wt_su_b = length(wt_su_g); wt_su_pl = su_place(pw.xz); wt_su_p0 = pw.xz;
                 }
             }
-            if (wt_wake && t_water < 96.0) wake_k = sea * smoothstep(0.05,0.55,dep);
+            if (wt_wake && t_water < 96.0) wake_k = max(sea, wt_river_wave ? 1.0 : 0.0) * smoothstep(0.0,0.40,dep);
             wt_sw_k = scene.water_wind.w * sk * min(dk, wt_swell_shore(dep, scene.water_wind.w));
             if (scene.water_fft.y > 0.5) wt_fft_k = sk * min(dk, smoothstep(0.0, 1.0, dep / (0.5 + 3.0 * scene.water_fft.z)));
         }
@@ -515,7 +517,7 @@
                 if (t > 0.0 && t_water > t) t_water = -1.0;
             }
         }
-        if (!wt_grid_done && scene.water_grid.x > 0.5 && displaced && ro.y > water_y + scene.water_swell.x && rd.y < 0.05) {
+        if (!wt_grid_done && !(sea < 0.5 && wake_k > 0.0) && scene.water_grid.x > 0.5 && displaced && ro.y > water_y + scene.water_swell.x && rd.y < 0.05) {
             float tg = wg_hit(ro, rd);
             // (2026-12-01, the owner's "spiky patterns close by": the grid's 8 px triangles ARE the surface
             //  it draws - a surf front's steep face and the folds of the choppy cascades were cut into saw

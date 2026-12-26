@@ -322,6 +322,7 @@ void VulkanEngine::car_entry_tick(float dt) {
     if (r.plan.enter) {
         J.driving = true; J.was_driving = true;            // (not the door's "stands open a moment": it was shut by hand)
         J.net_mine = true;
+        J.cam_mode = 2;                                    // (far, every time somebody gets in)
         J.look_idle = 10.0f;
         fly_mode_ = false;
         // the view after: the seat's eye is where the head was; the chase view starts from the head

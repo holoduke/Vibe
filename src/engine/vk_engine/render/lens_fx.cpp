@@ -28,6 +28,7 @@
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 #include "engine/log.h"
+#include "engine/bruna_vent.h"
 #include "engine/globe.h"
 #include "engine/bruna_vent.h"
 #include "engine/terrain.h"
@@ -54,6 +55,7 @@ struct LensFxUBO {
     glm::mat4 inv_vp;      // render view, ndc -> world
     glm::vec4 sh_info;     // x hot sources, y hot-road mirage, w the lean of the water at the eye (water_lens_slope)
     glm::vec4 src[2 * kHotMax];
+    glm::vec4 plume[2 * volcano::activity::kPuffs];      // the volcano's smoke: [2i] from the eye, w radius; [2i+1] x density, y fade; plume[1].w: how many
 };
 static_assert(sizeof(LensFxUBO) % 16 == 0, "std140");
 struct LensPC { glm::vec4 mode; };
@@ -438,6 +440,15 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         //  without its depth-aware column choice; a test switch that rides in this block)
         static const bool kPlainFog = std::getenv("VIBE_FOG_PLAIN_UPSAMPLE") != nullptr;
         u.sh_info = glm::vec4(float(m), mirage, kPlainFog ? 1.0f : 0.0f, water_lens_slope(current_frame_view_.eye_pos));      // (w: the water line, underwater.glsl)
+        // (the far haze is laid over the finished picture: compose.frag must know what the smoke hides of it)
+        if (const float far_off = glm::distance(eye, volcano::activity::source()); globe::current().home && far_off < 11000.0f && !volcano::textures().empty()) {
+            for (int i = 0; i < volcano::activity::kPuffs; ++i) {
+                const auto q = volcano::activity::puff(i, anim_time_, env_->water_wind);
+                u.plume[2 * i] = glm::vec4(q.p - eye, q.r);
+                u.plume[2 * i + 1] = glm::vec4(q.dens, q.fade * (1.0f - glm::smoothstep(8000.0f, 11000.0f, far_off)), 0.0f, 0.0f);
+            }
+            u.plume[1].w = float(volcano::activity::kPuffs);
+        }
         L.shimmer_on = m > 0 || mirage > 0.01f;
         u.lens.y = L.shimmer_on ? 1.0f : 0.0f;
     }
