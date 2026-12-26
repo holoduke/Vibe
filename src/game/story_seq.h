@@ -920,7 +920,11 @@ inline CamOut camera_at(const Seq& S, float t, const std::function<glm::vec3(con
         if (k.focus_actor >= 0 && actor_focus_dist) return actor_focus_dist(k.focus_actor);
         return k.focus > 0.0f ? k.focus : glm::length(look - eye);
     };
-    o.focus = std::max(0.05f, fdist(K[i1], P1, L1) + (fdist(K[i2], P2, L2) - fdist(K[i1], P1, L1)) * u);
+    // (pulled evenly in 1 / distance, as a focus ring turns: in metres a pull from 0.2 m to a bus at 90 m was over in two pictures)
+    {
+        const float a = std::max(0.05f, fdist(K[i1], P1, L1)), b = std::max(0.05f, fdist(K[i2], P2, L2));
+        o.focus = 1.0f / (1.0f / a + (1.0f / b - 1.0f / a) * u);
+    }
     // (a key that follows an actor holds it to the next key - unless the next key follows ANOTHER actor: then the focus
     //  is PULLED from the one to the other between the two keys, eased, and even in 1 / distance as a lens's ring is -
     //  from a lizard at 1 m to a bus at 100 m the half-way point is 2 m, not 50)

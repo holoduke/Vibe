@@ -2,6 +2,17 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## The lizard close up in the morning light; the scream as she turns (2026-12-26, later)
+
+The owner: "too dark, and too far away from the salamander; the idea is correct", "scream earlier, before the shot, when she turns around".
+
+- The same one shot, now 30 cm from the lizard's head (45 to 69 mm, f/16), a hand's breadth lower, at nine in the morning with the sun 28 degrees up behind the lens. The bus comes up the road over its back; the focus goes to it when the lizard is gone.
+- **A focus nearer than half a metre** works since then: `dof_pre.comp` held every focus at 0.5 m or more, so whatever a close-up asked for, the head was soft. The autofocus of play keeps that limit.
+- The night: she turns at 55.75, the scream begins with the turn, the flash and the shot come at 57.6.
+- `VIBE_STORY_SHOTS=<s,s,..>` makes pictures of these seconds; `tools/video/capture.sh` with `VIBE_STORY_FILM` a film.
+
+A focus pull between two keys runs evenly in 1 / distance (`camera_at`, story_seq.h), as a focus ring turns: in metres a pull from 0.27 m to a bus at 90 m was over in two pictures. The close-up stands at f/36: at f/16 and a quarter of a metre only a centimetre of the animal was sharp.
+
 ## The intro's opening and the night at the castle, again (2026-12-26)
 
 The owner: "make one shot. Salamander comes. Bus comes. Salamander goes away. Camera focuses on the bus", "don't let the salamander make that sound", "the killing scene's shots are too quick".

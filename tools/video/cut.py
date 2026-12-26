@@ -2,7 +2,7 @@
 # A sound: "<file> <dB>" the whole piece through, "<file> <dB> @<from s>[+<length>]" once. '@name': assets/story. Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
-LOOK = {'megaBite': 'eq=gamma=1.08', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
+LOOK = {'carDusk': 'eq=gamma=1.15', 'castleDive': 'eq=gamma=1.1:saturation=1.12', 'megaBite': 'eq=gamma=1.08', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
 def crash(at, *s): return [f'crash/{n} {g} @{at + d:.2f}' for n, d, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
@@ -14,7 +14,7 @@ CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 44, 2, 8, -5)      # the f
 CUT = [
  ('intro', 0, 72.5),
  ('#', 'island', 'Island life'),
- ('cloudDive', .5, 7),                                                          # from over the clouds down to the castle
+ ('castleDive', .5, 7),                                                         # a clear day: down out of the sky to the castle
  ('isleMore', 14.2, 3.5),                                                        # the tower, the volcano behind it
  ('isleDay', 13.6, 3, SEA),                                                    # the beach
  ('isleDay', 6.8, 3.5, SEA),                                                   # the harbour
@@ -32,7 +32,7 @@ CUT = [
  ('yacht', .5, 3, SEA),
  ('isleMorning', 5.9, 1.5, 'waterfall_loop -10'),
  ('isleMorning', 14.6, 3, 'bird_2 -18 @.4', 'bird_5 -19 @1.7'),                # the chapel
- ('balloon', 1.2, 3.5),                                                          # the burner lights
+ ('balloon', 1.4, 2.0),                                                          # the burner lights
  ('#', 'hike', 'Up the volcano'),
  ('hikeShed', .5, 7, 'bird_1 -17 @.8', 'bird_7 -19 @3.7'),                       # he stands at the shed, the camera goes round him and back
  ('hikeRock', 2.0, 4.5, 'bird_3 -20 @1.9', *steps('crunch', 8)),
@@ -40,22 +40,22 @@ CUT = [
  ('craterFly', 6.0, 4.5, 'thunder_2 -22'),
  ('#', 'road', 'On the road'),
  ('carHighway', 0, 2, 'engines/apex8_03950_on -11', 'tyre_roll -14'),
- ('carHighway', 2.9, 2, 'engines/apex8_05950_on -9', 'tyre_roll -11'),
+ ('carHighway', 2.6, 2, 'engines/apex8_05950_on -9', 'tyre_roll -11'),
  ('carHighway', 5.6, 2.5, 'engines/apex8_04950_on -10', 'tyre_roll -13'),
  ('carHighway', 8.5, 2, 'engines/apex8_05950_on -12', 'tyre_roll -15'),
- ('carDusk', .6, 2, 'engines/apex8_04950_on -11', 'tyre_roll -13'),
- ('junction', 1.0, 3, '@city_air -8'),
- ('crashJunction', 0, 3, 'engines/apex8_08950_on -9 @0+.35', *crash(.3, ('heavy_1', 0, -3), ('heavy_6', .3, -6), ('scrape_1', .5, -10), ('light_2', .9, -10))),
+ ('carDusk', 2.8, 2.5, 'engines/apex8_04950_on -11', 'tyre_roll -13'),
+ ('junction', 1.0, 3.5, '@city_air -8'),
+ ('crashJunction', 0, 2, 'engines/apex8_08950_on -9 @0+.35', *crash(.3, ('heavy_2', 0, -2), ('heavy_1', .025, -4), ('mid_7', 0, -6), ('mid_4', .95, -11))),
  ('dirtJump', .4, 2.5, 'engines/jeep_03886_on -9'),
- ('crashHigh', .9, 2, 'engines/jeep_03886_on -12 @0+1', *crash(1.01, ('heavy_1', 0, -5), ('scrape_1', .15, -11), ('light_2', .5, -12))),
+ ('crashHigh', .9, 2, 'engines/jeep_03886_on -12 @0+1', *crash(1.01, ('heavy_7', 0, -3), ('heavy_4', .02, -6), ('scrape_1', .35, -11), ('scrape_3', .65, -13))),
  ('isleMorning', 41.8, 2.5),                                                   # the airfield
- ('carNight', 2.5, 2.5, 'engines/apex8_03950_on -11', 'tyre_roll -13'),
+ ('carNight', 2.6, 2.0, 'engines/apex8_03950_on -11', 'tyre_roll -13'),
  ('#', 'night', 'Bowling'),
  ('bowling', 5.1, 3, 'party/roll -6', 'party/crowd -18', 'party/strike -10 @2.2'),
  ('#', 'race', 'Northbank Park'),
- ('formula', 1.0, 2.5, 'engines/apex8_08950_on -9', 'engines/apex8_05950_on -12'),      # off the grid, the single-seaters
+ ('formula', .4, 2.5, 'engines/apex8_08950_on -9', 'engines/apex8_05950_on -12'),      # off the grid, the single-seaters
  ('race', 2.9, 2, 'engines/apex8_07950_on -9', 'tyre_roll -12'),                 # the GTs, side by side
- ('formula', 5.0, 2, 'engines/apex8_07950_on -8', 'engines/apex8_05950_on -12'),
+ ('formula', 2.9, 2, 'engines/apex8_07950_on -8', 'engines/apex8_05950_on -12'),
  ('formula', 10.6, 2, 'engines/apex8_08950_on -8', 'tyre_squeal -17 @.6+1.0'),   # behind it, up to the kerb
  ('race', 12.3, 2.5, 'engines/apex8_08950_on -8', 'tyre_squeal -16 @.9+1.2'),
  ('#', 'flight', 'Flight and launch'),
@@ -69,7 +69,7 @@ CUT = [
  ('rocketPad', 6.0, 3, 'rocket_roar -10'),
  ('#', 'mega', 'The megalodon'),
  ('megaBite', 2.88, 2.0, 'mega_dread -8 @0+1.95', 'mega_heart -8 @.3', 'mega_heart -6 @.8', 'mega_heart -5 @1.2', 'mega_heart -4 @1.55', 'mega_rush -4 @.4+1.6',
-  'mega_crash -5 @1.97+1.0', 'crash/heavy_1 -7 @2.03'),                        # it comes, the jaws are round the lens: cut (at 4.88 s; nothing from inside it)
+  'mega_crash -5 @1.97+1.0', 'crash/heavy_5 -7 @2.03'),                        # it comes, the jaws are round the lens: cut (at 4.88 s; nothing from inside it)
  ('logo', 0, 2 * BAR),                                                         # out of the black the name
  ('#', 'club', 'The club'),
  ('clubFloor', 19.8, 3 * BAR, 'party/crowd -16'),

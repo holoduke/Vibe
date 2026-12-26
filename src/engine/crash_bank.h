@@ -1,6 +1,6 @@
 #pragma once
 // WHICH CRASH IS HEARD (2026-12-23; the owner: "car crash sounds are all the same"). assets/sounds/crash/: eight light, eight
-// middling and eight heavy crashes, six knocks and four scrapes, layered from recordings of struck and bent sheet metal
+// middling and eight heavy crashes, six knocks and four scrapes, made from recordings of real crashes, slams and crushed car bodies
 // (tools/sound/make_crashes.py). The speed at which the two met picks the severity - near a border either of the two - and
 // none of a kind comes back before four others have been heard. No engine types; tests/test_crash_bank.cpp [crash_bank].
 #include <algorithm>

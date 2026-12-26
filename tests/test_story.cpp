@@ -176,7 +176,7 @@ TEST_CASE("story: the camera between keys; a cut; an actor's frame; the lens", "
     CHECK_THAT(a.eye.y, WithinAbs(1.5, 0.05));                          // half way up
     CHECK_THAT(a.eye.x, WithinAbs(100.0, 1e-3));                         // (the anchor)
     CHECK_THAT(a.mm, WithinAbs(75.0, 2.0));
-    CHECK_THAT(a.focus, WithinAbs(7.02, 0.05));                         // (4 m eased to the second key's, the distance to its look: 10.05)
+    CHECK_THAT(a.focus, WithinAbs(5.72, 0.05));                         // (4 m to the second key's, the distance to its look, 10.05: half way in 1 / distance)
     // the anchor's heading 90: forward is +x
     CHECK(a.target.x > a.eye.x + 9.0f);
     now = 7.0f;

@@ -14,12 +14,12 @@ anchor 1385 -2996 0
 # just over the horizon, warm, every shadow long - 30 degrees right of the road, over the sea beside the power station;
 # a morning haze, mist lying on the bay, no clouds. (Not lower: under 2.3 degrees a level surface is past the lit
 # pixels' N.L 0.04 - the stone's top and the lizard's shadow on it went dark; the land kept its long shadows.)
-env hour 6.2 sun 2.4 30 clouds 0.04 haze 2.3 dry exposure 0.35
+env hour 9.0 sun 28 -30 clouds 0.10 haze 0.8 dry exposure 1.05
 # (the lizard's shot is lifted: the road behind it lies in the trees' shadow; from the bus on the look's own exposure)
 env at 15.8 hour 6.2 sun 2.4 30 clouds 0.04 haze 2.3 dry exposure -0.35
 # the camera profile: a film camera's motion blur, gentle flares, grain; the bus's dust; a bounce card on the stone (fill);
 # the sun's disc through the haze (sun_disc); a reflector that throws the low sun onto the stone and the lizard (key)
-look motion_blur 1.7 blur_reach 2.2 flare 0.55 sun_glare 0.6 glare 1.1 grain 0.24 vignette 0.42 exposure -0.35 shafts 1.3 bloom 0.30 dust 1.0 fill 1.6 key 1.0 sun_disc 0.45 mist 2.6
+look motion_blur 1.7 blur_reach 2.2 flare 0.55 sun_glare 0.6 glare 1.1 grain 0.24 vignette 0.42 exposure -0.35 shafts 1.3 bloom 0.30 dust 1.0 fill 1.6 key 1.0 sun_disc 0.45 mist 0.5
 
 letterbox 0 2.39
 fade 0 1.6 black in
@@ -32,13 +32,14 @@ fade 0 1.6 black in
 #      over its far end and walks up to the lens; far behind it, soft, the bus's lamps come round into the road (`busa`);
 #      it turns its head to the sound and is gone; the focus goes from the empty stone to the bus, the picture opens a
 #      little; the bus grows, sharp, and goes past the lens - and the cut on that goes into the bus.
-shot 0 key 1.0 fill 1.6
-  key 0     pos @stone 0.80 0.166 -0.02  look @stone -0.02 0.148 -0.11  mm 60 focus 0.85 fstop 5.6
-  key 4.0   pos @stone 0.79 0.165 -0.02  look @stone -0.02 0.145 -0.14  mm 62 focus @lizard fstop 5.6
-  key 11.7  pos @stone 0.75 0.163 -0.02  look @stone -0.02 0.138 -0.15  mm 64 focus @lizard fstop 5.6
-  key 12.9  pos @stone 0.75 0.170 -0.02  look @stone -0.02 0.178 -0.06  mm 62 focus @busa fstop 5.6
-  key 15.0  pos @stone 0.77 0.195 -0.02  look @stone -0.02 0.220 0.09  mm 46 focus @busa fstop 8
-  key 15.8  pos @stone 0.78 0.200 -0.02  look @stone -0.02 0.225 0.11  mm 44 focus @busa fstop 8
+shot 0 handheld 0.06 key 0.35 fill 0.8
+  key 0     pos @stone 0.335 0.130 -0.10  look @stone 0.00 0.131 -0.085  mm 48 focus 0.50 fstop 36
+  key 4.8   pos @stone 0.330 0.124 -0.11  look @stone 0.00 0.127 -0.100  mm 58 focus 0.325 fstop 36
+  key 7.2   pos @stone 0.318 0.120 -0.12  look @stone 0.00 0.125 -0.112  mm 66 focus 0.29 fstop 36
+  key 11.4  pos @stone 0.305 0.118 -0.12  look @stone 0.00 0.1225 -0.114  mm 69 focus 0.27 fstop 36
+  key 12.8  pos @stone 0.300 0.128 -0.12  look @stone 0.00 0.137 -0.12  mm 54 focus @busa fstop 8
+  key 15.0  pos @stone 0.320 0.170 -0.12  look @stone 0.00 0.177 -0.11  mm 38 focus @busa fstop 8
+  key 15.8  pos @stone 0.330 0.175 -0.12  look @stone 0.00 0.182 -0.09  mm 36 focus @busa fstop 8
 # the title fades in and out. (2026-12-26, the owner: "don't let the salamander make that sound": it was typed, a key's click a
 # letter, over the lizard's picture - the clicks read as the animal's.)
 card 3.2 9.5 1.3 15 December 2026 - North West Island
@@ -167,20 +168,21 @@ shot 51.0
   key 53.6 pos @lot 3.5 1.50 2.7   look @lot -5.8 0.8 -7.6   mm 35
 lightning 52.9
 # ---- shot 13b: behind her, following her at her own pace (45 mm, by hand), a little nearer all the while; she hears it, stops,
-#      turns round (56.0 - 56.75) and looks into the lens: the scream (56.55), the flash and the shot (57.15) ----
+#      turns round (55.75 - 56.45) and looks into the lens; she screams AS SHE TURNS (heard from 55.85, 1.7 s long; the owner: "scream
+#      earlier, before the shot, when she turns around"), then the flash and the shot (57.6) ----
 shot 53.6 handheld 1.1
   key 53.6  pos @lot -1.95 1.56 -0.75   look @laura 0 1.36 0   mm 45 focus @laura fstop 2.8
-  key 55.9  pos @lot -3.45 1.56 -3.50   look @laura 0 1.42 0   mm 45 focus @laura fstop 2.8
-  key 57.2  pos @lot -3.75 1.57 -4.00   look @laura 0 1.52 0   mm 52 focus @laura fstop 2.8
-fade 57.13 0.16 white flash
-fade 57.22 0.10 black out
+  key 55.9  pos @lot -3.30 1.56 -3.20   look @laura 0 1.42 0   mm 45 focus @laura fstop 2.8
+  key 57.65 pos @lot -3.65 1.57 -3.80   look @laura 0 1.52 0   mm 54 focus @laura fstop 2.8
+fade 57.58 0.16 white flash
+fade 57.67 0.10 black out
 # ---- shot 14: FROM ABOVE: black for a second, the rain; then she lies on the wet asphalt beside her car, her tags by her, in what
 #      little light the lamps give. The lens looks straight down, turns slowly and rises until she is small in the dark ----
-env at 57.3 hour 23.4 clouds 1 haze 2.2 rain 1.0 exposure -4.1
-shot 57.3 smooth
-  key 57.3 pos @lot -4.75 2.7 -5.55   look @lot -4.80 0.1 -5.60   mm 32 roll -25
+env at 57.75 hour 23.4 clouds 1 haze 2.2 rain 1.0 exposure -4.1
+shot 57.75 smooth
+  key 57.75 pos @lot -4.75 2.7 -5.55   look @lot -4.80 0.1 -5.60   mm 32 roll -25
   key 63.3 pos @lot -4.75 9.5 -5.55   look @lot -4.80 0.1 -5.60   mm 32 roll 40
-fade 58.2 1.1 black in
+fade 58.6 1.0 black in
 lightning 60.5
 fade 62.95 0.35 white out
 
@@ -326,7 +328,7 @@ clear box 1420 50 -2960 110 45 430 cars
 actor saloon car at @lot -6.6 0 -7.5 yaw 180
 actor tag tag at @lot -4.28 0 -5.2 yaw -82
   act 0 show 0
-  act 57.3 show 1
+  act 57.75 show 1
 actor stone stone at 3.30 0 1.0 yaw -90
 # the people in the bus: seats are tools/bus/make_bus.py's (npc_people.cpp bus_seat): right +-0.40 / +-0.85, rows forward
 # 2.2 - 0.8 k, the cushion 1.06 over the road; `look` = how a passenger is dressed (npc::View::look: civilians 0x20..0x2F)
@@ -396,16 +398,16 @@ actor p5 passenger at @bus 0.85 1.06 -1.8 look 45
 # the night of the flashback (shots of 54.3 - 57.75): her, and somebody in the dark - seen from behind, from the knees down, or as
 # a soft shape without a head; `show`: only there while the flashes run. (After the bus's five: a person's face goes by its place in the row.)
 actor laura passenger at @lot -3.6 0 -3.6 look 36 cast woman 0
-# (the wide shot, then the one behind her: one walk, 1.33 m/s; she stops at 56.0 and turns to the lens)
+# (the wide shot, then the one behind her: one walk, 1.33 m/s; she stops at 55.75 and turns to the lens)
   act 0 stand @lot -1.32 0 0.42 yaw -151
   act 0 show 0
   act 51.0 show 1
   act 51.0 walk 3.46 2.6 moving
   act 53.6 stand @lot -3.0 0 -2.6 yaw -151
-  act 53.6 walk 3.05 2.4 moving
-  act 56.05 turn 20 0.7
-  act 56.45 scared
-  act 57.3 lie @lot -4.72 0 -5.75 yaw 62
+  act 53.6 walk 2.75 2.15 moving
+  act 55.75 turn 20 0.7
+  act 55.85 scared
+  act 57.75 lie @lot -4.72 0 -5.75 yaw 62
   act 63.3 show 0
 actor who passenger at @lot -1.6 0 -2.4 look 192 cast man 0
 # (52.88 - 53.2: seen by the lightning beyond the car; he is not seen again)
@@ -413,13 +415,13 @@ actor who passenger at @lot -1.6 0 -2.4 look 192 cast man 0
   act 0 show 0
   act 52.88 show 1
   act 53.2 show 0
-actor lizard lizard at @stone -0.297 0 -0.06 yaw 12
+actor lizard lizard at @stone -0.297 0 0.02 yaw 25
 # (2026-12-26, one shot) up over the stone's far end, a few steps in bursts toward the lens, frozen between them; it looks about,
 # flicks its tongue, lifts its chest once; at 10.4 its head turns back toward the sound of the bus; gone at 11.55, away from the road
-  act 1.7  peek 0.30 1.9
-  act 4.1  head -14 0.12
-  act 4.8  tongue
-  act 5.8  walk 0.05 1.0
+  act 2.6  peek 0.25 2.1
+  act 5.0  head -14 0.12
+  act 5.4  tongue
+  act 6.3  walk 0.025 0.8
   act 7.2  head 16 0.14
   act 7.9  tongue
   act 8.6  bob 1 0.9
@@ -448,8 +450,8 @@ sound 46.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.0
 sound 49.95 assets/story/flash.ogg vol 2.0
 sound 53.25 assets/sounds/thunder_1.mp3 vol 0.95
 sound 53.25 assets/story/flash.ogg vol 1.2
-sound 56.55 assets/story/scream.ogg vol 6.5
-sound 57.15 assets/story/night_shot.ogg vol 8.0
+sound 55.7 assets/story/scream.ogg vol 6.5
+sound 57.6 assets/story/night_shot.ogg vol 8.0
 sound 60.85 assets/sounds/thunder_3.mp3 vol 1.05
 sound 62.25 assets/story/flash.ogg vol 2.0
 duck 75.5 1.0 fade 2.0

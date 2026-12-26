@@ -81,7 +81,7 @@ def sound():
     k = load(song); k = k[int((drop - lead) * bar):int((drop + after) * bar + bar / 4)]; put(out, ending(k, BAR / 4), end, level, .02, .5)
     # A soft ceiling: what is over it is bent, not cut.
     p = np.abs(out); lim = .72; over = p > lim
-    out[over] = np.sign(out[over]) * (lim + (.93 - lim) * np.tanh((p[over] - lim) / (.93 - lim)))
+    out[over] = np.sign(out[over]) * (lim + (.87 - lim) * np.tanh((p[over] - lim) / (.87 - lim)))
     from scipy.io import wavfile
     wavfile.write(W + 'mix.wav', SR, out.astype(np.float32))
     r = subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-i', W + 'mix.wav', '-af', 'ebur128=peak=true', '-f', 'null', '-'], capture_output=True, text=True).stderr

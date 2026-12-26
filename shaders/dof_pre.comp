@@ -15,7 +15,7 @@ layout(push_constant) uniform PC { vec4 p; } pc;   // xy: half size, w: pass cov
 
 float dof_coc(float dz) {
     float z = pfx_lin_depth(pfx.d, dz);
-    float f = max(pfx.d.focus, 0.5);
+    float f = max(pfx.d.focus, pfx.d.dof.z > 0.0 ? 0.08 : 0.5);      // (a story shot's given focus may be a close-up of something small; the autofocus stays half a metre off)
     return clamp(pfx.d.dof.w * (z - f) / max(z, 1e-3), -1.0, 1.0) * pfx.d.dof.y * pfx.d.dof.x;
 }
 
