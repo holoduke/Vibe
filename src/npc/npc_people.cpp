@@ -1011,7 +1011,7 @@ void World::Impl::keep_apart(Agent& a) {
                 // The detailed solver plans around full body radii. Keep
                 // them even on slow ticks where the turn finishes late.
                 const float standing = 2.f*kBody - (a.crowd ? 0.f : near_player ? .06f : .14f);
-                const float R = o.pose == Pose::Sit ? (near_player ? .43f : .36f) : apart(a, o, standing);
+                const float R = o.pose == Pose::Sit ? (a.squeeze > 0.f ? .30f : near_player ? .43f : .36f) : apart(a, o, standing);
                 if (dist >= R) continue;
                 const glm::vec2 n = dist > 1e-3f ? d / dist : glm::vec2(std::cos(float(me)), std::sin(float(me)));
                 p += n * (R - dist);                               // (whoever moves steps back out, the whole way)
@@ -1025,7 +1025,7 @@ void World::Impl::keep_apart(Agent& a) {
             }
             // (never out of the way of one body and into a counter: by a wall or a shelf he stands his ground, the other goes round;
             //  2026-12-26 - the station's shop, people pushed into the furniture)
-            if (nav && a.crowd && !nav->raycast_walkable(a.pos, { p.x, a.pos.y, p.y })) continue;
+            if (nav && (a.crowd || !a.zone) && !nav->raycast_walkable(a.pos, { p.x, a.pos.y, p.y })) continue;
             moved=true;
             a.pos.x = p.x; a.pos.z = p.y;
         }
@@ -2452,7 +2452,21 @@ bool World::Impl::follow_plan(Agent& a, float dt) {
     const bool end = a.wp.len-a.wp_s<=L || (s_aim>=a.wp.len && !(a.crowd && a.pass_time>0.f));
     const glm::vec3 target = s_aim>=a.wp.len ? a.wp.pts.back().p : walkpath::at(a.wp, s_aim);
     bool arrived = false;
+    // (OFF THE MESH - his curve rounds a corner a hand's breadth outside it, a chair stands off it - there is no edge left that
+    //  would stop a step aside: there he keeps to his curve, no further from it than he was. The station's shop, 2026-12-26:
+    //  people who made way for each other at a shelf's end brushed through it.)
+    const auto off_curve = [&](glm::vec3& on) {
+        on = walkpath::at(a.wp, walkpath::project(a.wp, glm::vec2(a.pos.x, a.pos.z), a.wp_s));
+        return glm::length(glm::vec2(a.pos.x - on.x, a.pos.z - on.z));
+    };
+    glm::vec3 on_curve;
+    const bool leash = nav && !a.zone && a.crowd;
+    const float off_was = leash ? off_curve(on_curve) : 0.0f;
     walk_toward(a, target, dt, arrived, end ? a.wp_near : -1.0f, 0.0f, end ? 1e9f : v_plan);
+    if (leash && !nav->raycast_walkable(a.pos, a.pos)) {
+        const float off = off_curve(on_curve), most = std::max(0.08f, off_was);
+        if (off > most) { a.pos.x = on_curve.x + (a.pos.x - on_curve.x) * most / off; a.pos.z = on_curve.z + (a.pos.z - on_curve.z) * most / off; }
+    }
     // (held up - somebody stands on his way, a car parked over it: four seconds without getting on along it)
     // (half a metre on along it within four seconds - a crawl round a car that stands on his way and waits for him is no
     //  progress: the car waits, he edges round it, for ever)
@@ -2463,6 +2477,7 @@ bool World::Impl::follow_plan(Agent& a, float dt) {
     } else if (a.wp_still > 4.0f && !a.tasks.empty()) {
         Task& t = a.tasks.back();
         if (t.type == GoNode && !a.nav_pts.empty()) { t.step = 0; a.nav_pts.clear(); }      // (a new way from here)
+        else if (nav && !a.zone && t.type == GoNode && !a.route.empty()) { t.step = 0; a.route.clear(); }      // (by the site's nodes: the mesh is asked again - the next node but one may lie behind a shelf)
         else if (a.wp_mi < a.wp_marks.size()) pass_mark(a, a.wp_marks[a.wp_mi].kind);      // (as near as it gets: on to the next)
         drop_plan(a);
     }
@@ -2533,7 +2548,7 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
     for (int id : nearby(a.pos)) {
         const Agent& o=agents[id];
         if (&o == &a || o.kind != Kind::Person || o.hidden || o.gone > 0.0f) continue;
-        near_people.add(a.pos,o.pos,{},o.pose==Pose::Sit ? .30f : apart(a, o, 2.f*kBody) - kBody,id);
+        near_people.add(a.pos,o.pos,{},o.pose==Pose::Sit ? (a.squeeze>0.f ? .05f : .30f) : apart(a, o, 2.f*kBody) - kBody,id);      // (his way goes round the seat itself: a squeeze only passes the sitter closer)
     }
     for (size_t i=0;i<walkers.size();++i)
         near_people.player(a.pos,walkers[i],walker_motion[i].velocity,walker_motion[i].id);
@@ -2591,13 +2606,15 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
                     std::none_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.crosses(p,end);});
             return nav->raycast_walkable(a.pos,{end.x,a.pos.y,end.y});
         };
-        if (!open(v)) {
+        if (!open(v) || (a.squeeze>0.f && glm::length(v)<.05f)) {
             a.mind.pass_side=0;
             AvoidParams retry;
             retry.blocked_side=glm::dot(v,glm::vec2(-v_des.y,v_des.x))>0.f ? 1 : -1;
             v=avoid_velocity(p,v_cur,v_des,kBody,v_max,nb,n,retry);
             // (a squeeze: straight on, slowly, a shoulder turned - or two in an aisle wait for each other for ever)
-            if (!open(v)) v = a.squeeze>0.f && (a.tight>4.f || open(v_des)) ? v_des*.45f : glm::vec2(0.f);
+            // (who got up from a chair stands off the mesh, where no way is "open": he may walk back on to it)
+            // ("stand still" is open too, so it is asked for by itself: beside a taken stool the solver said it for ever)
+            if (!open(v) || (a.squeeze>0.f && glm::length(v)<.05f)) v = a.squeeze>0.f && (open(v_des) || (a.tight>4.f && !nav->raycast_walkable(a.pos,a.pos))) ? v_des*.45f : glm::vec2(0.f);
         }
     }
     if (casual) {

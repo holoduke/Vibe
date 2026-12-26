@@ -355,6 +355,7 @@ void World::populate(uint32_t seed, int traffic) {
             if (s >= 0) { a->pos = w.spots[size_t(s)].p; a->yaw = w.spots[size_t(s)].yaw; a->at_node = w.spots[size_t(s)].node; }
         }
         // ---- the locals: each has a seat outside that is "his", and starts on a seat somewhere
+        std::vector<int> begun;      // (the shop's places somebody begins at: two on one place would push each other into the shelves)
         for (int i = 0; i < 14; ++i) {
             Agent* a = person(Local); if (!a) break;
             const int me = int(a - w.agents.data());
@@ -363,7 +364,7 @@ void World::populate(uint32_t seed, int traffic) {
             if (w.shop_open() && i % 5 != 0 && i <= 11) {
                 a->barista = i == 1; a->patron = !a->barista; a->visit_out = a->patron;
                 const int at = w.shop_pick(w.spots, { a->barista ? "barista" : i % 4 == 3 ? "queue" : "browse" }, glm::vec3(0.0f));
-                if (at >= 0) { a->pos = w.spots[size_t(at)].p; a->yaw = w.spots[size_t(at)].yaw; a->at_node = w.spots[size_t(at)].node; }
+                if (at >= 0) { w.spots[size_t(at)].user = me; begun.push_back(at); a->pos = w.spots[size_t(at)].p; a->yaw = w.spots[size_t(at)].yaw; a->at_node = w.spots[size_t(at)].node; }
                 if (a->barista) a->look = dressed(a->look, Clerk);
                 continue;
             }
@@ -380,6 +381,7 @@ void World::populate(uint32_t seed, int traffic) {
                 a->pos = w.nodes[size_t(n)].p; a->at_node = n;
             }
         }
+        for (int at : begun) w.spots[size_t(at)].user = -1;
         // ---- cars that stand parked (in the bays the visiting cars do not use)
         const auto aisle = w.paths.find("aisle");
         int parked = 0;

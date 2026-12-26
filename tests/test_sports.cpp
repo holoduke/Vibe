@@ -583,6 +583,9 @@ TEST_CASE("West Court and roadside dining rooms still fill with island traffic a
     for (const auto& v:w.state())
         if (!v.hidden && v.kind==npc::Kind::Person && sp::fishing(v.style)) ++anglers;
     REQUIRE(anglers==2);
+    // One guest in some thirty runs is at the till or the shelf instead of the table at this moment. Which run is chance, and moves
+    // with every site's file (2026-12-26: about 80 seeds each with the station's old and new shop, 7 and 1 of them had one).
+    int guests_seated=0;
     for (auto cafe:cafes) {
         CAPTURE(cafe.x);
         w.set_eyes({cafe});
@@ -594,7 +597,9 @@ TEST_CASE("West Court and roadside dining rooms still fill with island traffic a
             if (v.pose==npc::Pose::Sit) ++seated;
         }
         CHECK(people==4); // A pair of diners, one clerk and one waiter.
-        CHECK(seated==2);
+        CHECK(seated>=1); CHECK(seated<=2);
+        guests_seated+=seated;
     }
+    CHECK(guests_seated>=5);
 }
 } // namespace
