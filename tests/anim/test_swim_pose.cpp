@@ -123,3 +123,29 @@ TEST_CASE("print the strokes", "[.swimdump]") {
         }
     }
 }
+
+TEST_CASE("up over an edge: the hands on it, then the feet, and standing", "[swim]") {
+    anim::AnimationSet* set = game_set();
+    REQUIRE(set);
+    Swimmer w(*set);
+    for (int i = 0; i < 120; ++i) w.step(0.0f);
+    // (as the controller carries him: 0.6 m over the water, 1.56 s - game/swim.h Out)
+    const float rise = 0.6f + 1.54f;
+    glm::vec3 last[4]{};
+    for (int i = 0; i <= 94; ++i) {
+        const float u = float(i) / 94.0f, up = sw::ease((u - 0.06f) / 0.72f), in = sw::ease((u - 0.40f) / 0.55f);
+        const glm::vec3 edge(0.0f, rise * (1.0f - up), -0.45f + 0.85f * in);      // (model space goes with him)
+        w.in.swim.climb = u; w.in.swim.surface = 1.54f - rise * up;
+        for (int s = 0; s < 2; ++s) {
+            w.in.swim.edge[s] = edge + glm::vec3(s ? 0.24f : -0.24f, 0.0f, -0.07f);
+            w.in.swim.stand[s] = edge + glm::vec3(s ? 0.10f : -0.10f, 0.10f, s ? -0.27f : -0.34f);
+        }
+        w.step(0.0f);
+        INFO("at " << u);
+        const glm::vec3 now[4] = { at(w.a, *set, Role::LeftHand), at(w.a, *set, Role::RightHand), at(w.a, *set, Role::LeftFoot), at(w.a, *set, Role::RightFoot) };
+        if (i > 1) for (int k = 0; k < 4; ++k) CHECK(glm::length(now[k] - last[k]) * 60.0f < 8.0f);
+        if (u > 0.33f && u < 0.50f) for (int k = 0; k < 2; ++k) CHECK(glm::length(now[k] - w.in.swim.edge[k]) < 0.24f);      // (the wrist, a palm from the edge)
+        for (int k = 0; k < 4; ++k) last[k] = now[k];
+    }
+    for (int s = 0; s < 2; ++s) CHECK(glm::length(last[2 + s] - w.in.swim.stand[s]) < 0.06f);
+}

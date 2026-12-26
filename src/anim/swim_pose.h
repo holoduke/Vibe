@@ -130,10 +130,10 @@ inline Pose crawl(float cycle) {
 
 // ---- the breast stroke ----
 inline Limb breast_arm(float p, float under) {
-    static constexpr Key kHand[] = { { 0.00f, { -0.24f, 0.92f, -0.23f } }, { 0.20f, { -0.22f, 0.92f, -0.25f } }, { 0.33f, { 0.44f, 0.74f, -0.30f } }, { 0.43f, { 0.46f, 0.36f, -0.52f } },
-                                     { 0.52f, { -0.02f, 0.18f, -0.62f } }, { 0.60f, { -0.22f, 0.36f, -0.50f } }, { 0.76f, { -0.25f, 0.87f, -0.26f } } };
-    static constexpr Key kLong[] = { { 0.00f, { -0.24f, 0.93f, -0.10f } }, { 0.18f, { -0.18f, 0.93f, -0.12f } }, { 0.30f, { 0.46f, 0.74f, -0.20f } }, { 0.43f, { 0.42f, 0.02f, -0.55f } },
-                                     { 0.57f, { 0.10f, -0.84f, -0.32f } }, { 0.70f, { 0.00f, -0.30f, -0.52f } }, { 0.84f, { -0.22f, 0.62f, -0.36f } } };
+    static constexpr Key kHand[] = { { 0.00f, { -0.19f, 0.92f, -0.23f } }, { 0.20f, { -0.19f, 0.92f, -0.25f } }, { 0.33f, { 0.44f, 0.74f, -0.30f } }, { 0.43f, { 0.46f, 0.36f, -0.52f } },
+                                     { 0.52f, { -0.02f, 0.18f, -0.62f } }, { 0.60f, { -0.19f, 0.36f, -0.50f } }, { 0.76f, { -0.19f, 0.87f, -0.26f } } };
+    static constexpr Key kLong[] = { { 0.00f, { -0.19f, 0.93f, -0.10f } }, { 0.18f, { -0.18f, 0.93f, -0.12f } }, { 0.30f, { 0.46f, 0.74f, -0.20f } }, { 0.43f, { 0.42f, 0.02f, -0.55f } },
+                                     { 0.57f, { 0.10f, -0.84f, -0.32f } }, { 0.70f, { 0.00f, -0.30f, -0.52f } }, { 0.84f, { -0.19f, 0.62f, -0.36f } } };
     static constexpr Key kElbow[] = { { 0.00f, { 1.00f, 0.00f, -0.15f } }, { 0.20f, { 1.00f, 0.10f, 0.00f } }, { 0.34f, { 0.90f, 0.45f, 0.20f } }, { 0.45f, { 1.00f, 0.10f, 0.15f } }, { 0.56f, { 0.80f, -0.60f, -0.10f } }, { 0.72f, { 0.90f, -0.30f, -0.30f } } };
     static constexpr Key kFingers[] = { { 0.00f, { -0.08f, 0.99f, -0.05f } }, { 0.20f, { 0.00f, 1.00f, -0.08f } }, { 0.33f, { 0.30f, 0.85f, -0.40f } }, { 0.43f, { -0.10f, 0.35f, -0.92f } }, { 0.52f, { -0.55f, 0.55f, -0.62f } }, { 0.62f, { -0.25f, 0.92f, -0.25f } } };
     static constexpr Key kPalm[] = { { 0.00f, { 0.10f, 0.00f, -0.99f } }, { 0.20f, { 0.45f, -0.05f, -0.88f } }, { 0.33f, { 0.45f, -0.55f, -0.70f } }, { 0.43f, { -0.35f, -0.85f, -0.30f } }, { 0.52f, { -0.80f, -0.10f, 0.45f } }, { 0.62f, { -0.75f, 0.00f, -0.60f } } };
@@ -190,7 +190,7 @@ inline Pose tread(float time) {
 inline Pose climb_out(float u) {
     Pose o = tread(0.0f);
     const float press = ease((u - 0.10f) / 0.35f), knee = window(u, 0.38f, 0.58f, 0.68f, 0.96f), other = window(u, 0.55f, 0.74f, 0.80f, 1.0f), stand = ease((u - 0.62f) / 0.38f);
-    o.pitch = glm::radians(glm::mix(glm::mix(6.0f, 36.0f, press), 3.0f, stand));
+    o.pitch = glm::radians(glm::mix(glm::mix(6.0f, 46.0f, press), 3.0f, stand));
     o.arch = glm::radians(4.0f);
     o.head_up = glm::radians(glm::mix(glm::mix(14.0f, 26.0f, press), 4.0f, stand));
     const float hang = o.pitch - glm::radians(8.0f) * (1.0f - stand);      // (the legs hang down, however the trunk leans; a little behind him)
@@ -221,14 +221,17 @@ inline Beat beat(float before, float now, float crawl_w) {
 
 // What the animator is told (CharacterAnimationInput::swim), model space, and what it keeps from frame to frame.
 struct Input {
-    float surface = 1.55f;       // the water's height over the model's origin
+    float surface = 1.55f;       // the water's height over the model's origin, about his head and shoulders
+    float slope = 0.0f;          // ... and how much it rises from his feet to his head (rise over run)
     float under = 0.0f;          // 0 at the surface .. 1 well under it
     float climb = -1.0f;         // up over an edge: how far, 0 .. 1 (climb_out); < 0: not
     glm::vec3 edge[2]{};         // ... where the left and the right hand hold it
+    glm::vec3 stand[2]{};        // ... and where his ankles come to stand on it
 };
 struct State {
     float cycle = 0.0f, tread_t = 0.0f;
     float prone = 0.0f, prone_v = 0.0f, crawl = 0.0f, crawl_v = 0.0f, under = 0.0f, under_v = 0.0f, slope = 0.0f, slope_v = 0.0f;
+    float level = 0.0f, level_v = 0.0f, tilt = 0.0f, tilt_v = 0.0f;      // the water as the body rides it: world height, slope
     Beat  beat;                  // this frame's stroke, if one began
     int   beats = 0;             // how many there were
     glm::vec3 hand[2]{}, foot[2]{};      // model space, for the rings and the splashes

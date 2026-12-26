@@ -1,0 +1,8 @@
+# the river jetty: out of the water on to it, into the boat, the sea, out on to the shore
+origin 1420 21.55 -3066
+case jetty_out 11 -3 2.6 0 fj1.2 10 4 235,3.6,0.4,1.0 7
+case boat_out 14.6 -3 -5.6 180 f 1.5 3.6 90,4.2,0.2,0.8 7
+case sea_crawl 60 -3 0 90 fs 1.5 5 90,3.6,0.15,0.6 8
+case sea_breast 60 -3 0 90 f 1.5 4 90,3.6,0.15,0.6 10
+case sea_tread 60 -3 0 90 - 1.5 3 90,3.6,0.35,0.5 20
+case beach_out 6 -3 14 270 f 1.0 5 90,4.2,0.5,0.8 14

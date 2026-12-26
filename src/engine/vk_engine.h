@@ -2058,6 +2058,7 @@ private:
     // water the body itself drags along (a wader was carried by his own wake).
     glm::vec2 water_flow_at(float x, float z, float ring = 0.0f) const;
     float water_surface_live(float x, float z) const;      // water_surface_y + the solver's wave there, as drawn (water_solver.cpp)
+    float water_surface_drawn(float x, float z) const;     // ... on the sea only a running boat's wake, on a lake none of it (water_solver.cpp): what swims
     // Spray and mist at the stream's falls, at rocks the water hits hard, off the sea's whitecaps
     // in a strong wind (water_spray.cpp; drawn by render_fx: droplets kind 4, mist kind 8).
     void tick_water_spray(float dt);
@@ -2071,6 +2072,7 @@ private:
     void  tick_under_water(float dt);      // the ears under water, the breath's bubbles (water_fx.cpp)
     void  swim_hands();                    // (player/swimming.cpp) the weapon away while he swims
     void  swim_stroke(const anim::CharacterAnimator& a, const glm::mat4& model, glm::vec3 velocity, bool own);      // ... what a stroke does to the water
+    glm::vec2 swim_surface(glm::vec3 eye, glm::vec3 fwd) const;      // ... the water about his head, and its rise from his feet to there
     void  swim_drops(glm::vec3 pos, glm::vec3 velocity, float k);      // (water_fx.cpp)
     bool  player_swimming_ = false;
     // Environment driver (environment.cpp): day / night clock + weather.

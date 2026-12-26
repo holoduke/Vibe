@@ -488,9 +488,9 @@ void VulkanEngine::mp_pose_avatars(float dt) {
             else held_weapon_def(a.animator->weapon, rifle_held, true);      // (2026-12-10: also the fore-end of the gun they hold - tps.cpp)
         }
         if (in.swimming) {      // (the water over them as it is drawn here; well over it they are on their way out: game/swim.h)
-            const float wl = water_surface_live(rf.eye.x, rf.eye.z);
-            if (rf.eye.y - wl > 0.85f) in.swimming = false;
-            else body_drive::water(in, wl, rf.eye, glm::vec3(rf.model[3]));
+            const glm::vec2 wl = swim_surface(rf.eye, glm::vec3(std::sin(in.facing_yaw), 0.0f, -std::cos(in.facing_yaw)));
+            if (rf.eye.y - wl.x > 0.85f) in.swimming = false;
+            else body_drive::water(in, wl.x, wl.y, rf.eye, glm::vec3(rf.model[3]));
         }
         if (dying) in.dying = glm::clamp(a.dying_t / std::max(kDying, 1e-3f), 0.0f, 1.0f);
         // At the wheel of a car: in its seat, hands on the wheel, as the local driver is posed

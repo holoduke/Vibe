@@ -202,6 +202,7 @@ its local variables and are not self-contained.
 | Where the ground is shaded coarsely | `shaders/terrain_vrs.frag`, `world_render.cpp` `tr_vrs_near_m` |
 | Player speed, jump, crouch | `src/game/player.cpp` |
 | Going over low things (step, vault or stop): the rule and the path; the test course | `src/game/vault.h`, `src/engine/vk_engine/player/walk_course.h` |
+| Swimming: depth, paces, climbing out; the strokes; weapon away, splashes and sounds | `src/game/swim.h`, `src/anim/swim_pose.h`, `src/anim/swim_layer.cpp`, `src/engine/vk_engine/player/swimming.cpp` |
 | Stairs: step down, the eye eased over steps | `src/game/collision.cpp step_down`, `src/game/step_ease.h` ("Stairs: the eye over steps", 2026-12-08) |
 | Anti-aircraft vehicles | `aa.cpp` |
 | The streams and small rivers running into the big river (where they run, how wide and deep) | data: `assets/world/home.streams` (one `stream` block each: guide line, widths, depth, bends; a `river` block gives every point: "The station river", 2026-12-24); laid out by `engine/water_course.cpp build_streams`, GPU twin `shaders/water_course.glsl` ("Streams as data", 2026-12-10) |

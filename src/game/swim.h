@@ -21,7 +21,7 @@ namespace vibe::game::swim {
 inline constexpr float kStart = 1.30f;         // m of water over the feet: they let go of the ground (the water at the shoulders)
 inline constexpr float kSure = 1.52f;          // ... at once (he fell or jumped in)
 inline constexpr float kStand = 1.12f;         // ... and they reach it again
-inline constexpr float kFloatEye = 0.12f;      // m the eye floats over the water
+inline constexpr float kFloatEye = 0.18f;      // m the eye floats over the water
 inline constexpr float kCalm = 1.55f, kFast = 2.75f, kDive = 1.7f;      // m/s through the water: breast stroke, crawl, under it
 
 // Afloat or on his feet. A wave that passes does not change it: it takes a quarter of a second.

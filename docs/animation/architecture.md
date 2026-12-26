@@ -34,7 +34,7 @@ phases land. Status per phase is in the last section.
 | Airtime | ~0.68 s for a ground jump on flat ground; unbounded with terrain, double jumps and the gravity setting |
 | Midair turning | Unrestricted (yaw is the mouse, applied at frame rate) |
 | Crouch | `crouch_factor` 0..1 eased at 8/s; lowers the eye only, the hitbox does not change |
-| Swimming | Separate branch (3D wish direction, drag, buoyancy) |
+| Swimming | Separate branch (3D wish direction, drag, buoyancy; climbing out over an edge: `game/swim.h`); posed by `CharacterAnimator::swim` (`anim/swim_layer.cpp`), not by clips |
 
 None of these are changed by the animation work. The animation reads them (`kPlayerMove`) for its
 trajectory prediction, so retuning the controller retunes the prediction.

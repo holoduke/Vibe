@@ -2080,7 +2080,7 @@ Hook: `VIBE_TEST_BEACH_FULL=1` puts one outing of every kind on the beach, witho
 
 Hooks: `VIBE_TEST_BEACH=<hour>[,<fair>[,<hours a minute>]]` (the third number lets that clock run: a morning's arrivals or an evening's leaving in one run), `VIBE_LOG_BEACH` (also: every beach person and car on Shoreside's terrace with what it does; the music), `VIBE_NO_BEACH`, `VIBE_NO_BEACH_CARS`, `VIBE_NO_BEACH_MUSIC`. Tests: `tests/test_beach.cpp`, tag `[beach]` (the bays, the turn in and out, a day with cars: nobody and no car appears or vanishes anywhere but at the gate, a door or the top of the road).
 
-Not there yet: swimming; the guests' cars joining the highway's traffic.
+Not there yet: the guests swimming (the player can: gameplay.md "Swimming"); the guests' cars joining the highway's traffic.
 
 ### The bar's thatched roof (2026-12-06, night)
 

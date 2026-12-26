@@ -33,7 +33,7 @@ void CharacterAnimator::swim(const CharacterAnimationInput& in) {
     const bool entered = !started_ || in.teleported || last_mode_ != 3;
     const glm::vec2 v(in.velocity.x, in.velocity.z);
     const float flat = glm::length(v), speed = glm::length(in.velocity);
-    if (entered) { const int n = w.beats; w = State{}; w.beats = n; w.cycle = 0.80f; w.under = in.swim.under; }
+    if (entered) { const int n = w.beats; w = State{}; w.beats = n; w.cycle = 0.80f; w.under = in.swim.under; w.level = in.position.y + in.swim.surface; w.tilt = in.swim.slope; }
 
     // ---- which stroke, how far into it ----
     const float under_now = std::clamp(in.swim.under, 0.0f, 1.0f);
@@ -43,7 +43,12 @@ void CharacterAnimator::swim(const CharacterAnimationInput& in) {
     spring_to(w.prone, w.prone_v, ease((pace - 0.35f) / 0.75f) * glm::mix(ahead, 1.0f, under_now), 0.17f, dt);
     spring_to(w.crawl, w.crawl_v, ease((flat - 2.05f) / 0.5f) * (1.0f - under_now), 0.20f, dt);
     spring_to(w.under, w.under_v, under_now, 0.15f, dt);
-    spring_to(w.slope, w.slope_v, under_now * std::atan2(in.velocity.y, std::max(flat, 0.35f)) * ease(speed / 0.8f), 0.16f, dt);
+    // (under water the body lies along its way; in his own view along the view, so that his arms stay where he looks)
+    spring_to(w.slope, w.slope_v, under_now * (in.first_person ? std::clamp(in.aim_pitch, -1.2f, 1.2f) : std::atan2(in.velocity.y, std::max(flat, 0.35f)) * ease(speed / 0.8f)), 0.16f, dt);
+    // (a body a man long and as heavy as the water does not follow every ripple)
+    spring_to(w.level, w.level_v, in.position.y + in.swim.surface, 0.035f, dt);
+    spring_to(w.tilt, w.tilt_v, std::clamp(in.swim.slope, -0.40f, 0.40f), 0.07f, dt);
+    const float surface = w.level - in.position.y;
     const float prone = std::clamp(w.prone, 0.0f, 1.0f), fast = std::clamp(w.crawl, 0.0f, 1.0f), deep = std::clamp(w.under, 0.0f, 1.0f);
     const float before = w.cycle;
     w.cycle += dt * glm::mix(breast_rate(pace), crawl_rate(flat), fast) * glm::mix(0.6f, 1.0f, prone);
@@ -58,7 +63,7 @@ void CharacterAnimator::swim(const CharacterAnimationInput& in) {
         p = prone < 0.999f ? mix(p, s, prone) : s;
     }
     const bool climbing = in.swim.climb >= 0.0f;
-    if (climbing) p = mix(p, climb_out(in.swim.climb), ease(in.swim.climb / 0.10f));
+    if (climbing) p = mix(p, climb_out(in.swim.climb), ease(in.swim.climb / 0.18f));
 
     // ---- the trunk and the head ----
     rt.rest_pose(pose_);
@@ -76,7 +81,7 @@ void CharacterAnimator::swim(const CharacterAnimationInput& in) {
         rotate_in_model(j, glm::normalize(R * q * glm::inverse(R)));
         R = glm::normalize(R * q);
     };
-    turn(Role::Hips, glm::angleAxis(-p.pitch + w.slope * prone, X) * glm::angleAxis(p.roll * p.hip_roll, Y));
+    turn(Role::Hips, glm::angleAxis(-p.pitch + (w.slope + std::atan(w.tilt) * (1.0f - deep)) * prone, X) * glm::angleAxis(p.roll * p.hip_roll, Y));
     const glm::quat Rh = R;
     const float breath = 0.010f * std::sin(time_ * 1.9f);
     for (Role r : { Role::Spine, Role::Spine1, Role::Spine2 }) turn(r, glm::angleAxis(p.roll * (1.0f - p.hip_roll) / 3.0f, Y) * glm::angleAxis(p.arch / 3.0f + breath, X));
@@ -121,35 +126,43 @@ void CharacterAnimator::swim(const CharacterAnimationInput& in) {
         put(b, rb, pc - pb);
         rt.local_to_model(*ctx_, pose_, model_);
     };
+    // ---- where it lies in the water ----
+    // Upright the eye is where the controller has it (just over the water, on the swell); lying, the head is as high as the stroke has it.
+    const int head = rig[Role::Head];
+    if (hips >= 0 && head >= 0) {
+        const float eye_over = std::max(1.66f - sk.rest_pos[size_t(head)].y, 0.05f);
+        const glm::vec3 hd(model_[size_t(head)][3]);
+        const glm::vec3 eye = hd + Rc * glm::vec3(0.0f, eye_over, -0.09f);
+        // (from himself the eye stays the eye; in the crawl the body is 0.3 m further on and a little higher, or his reaching hand is 60 degrees
+        //  under the view and never seen - not when he looks down at himself. Seen from outside the capsule's middle is under the chest, not at the brow)
+        const float show = in.first_person ? fast * std::clamp(1.0f + in.aim_pitch / 0.7f, 0.0f, 1.0f) : 0.0f;
+        const float back = (in.first_person ? 0.02f + 0.25f * show : 0.36f) * prone;
+        glm::vec3 to(in.eye_local.x - eye.x, 0.0f, in.eye_local.z - back - eye.z);
+        const float upright = in.eye_local.y - eye.y, lying = glm::mix(surface + p.head - hd.y, in.eye_local.y - eye.y, deep);
+        to.y = glm::mix(upright, lying, prone) + 0.08f * show * prone;
+        if (climbing) to.y = upright - 0.32f * window(in.swim.climb, 0.22f, 0.46f, 0.58f, 0.92f);      // (bent over his hands while they press, and over the knee)
+        const int par = sk.parents[size_t(hips)];
+        pose_[size_t(hips)].t += glm::inverse(par >= 0 ? model_rotation(par) : glm::quat(1, 0, 0, 0)) * to;
+        rt.local_to_model(*ctx_, pose_, model_);
+    }
+
     for (int s = 0; s < 2; ++s) {
         const float side = s ? 1.0f : -1.0f;
         const int a = rig[leg_r[s][0]], b = rig[leg_r[s][1]], c = rig[leg_r[s][2]];
         if (a < 0 || b < 0 || c < 0) continue;
         const float len = glm::length(sk.rest_pos[size_t(b)] - sk.rest_pos[size_t(a)]) + glm::length(sk.rest_pos[size_t(c)] - sk.rest_pos[size_t(b)]);
         auto own = [&](glm::vec3 q) { return Rh * glm::vec3(side * q.x, q.y, q.z); };
-        limb(a, b, c, glm::vec3(model_[size_t(a)][3]) + own(p.leg[s].end) * len, glm::vec3(side * p.leg[s].pole.x, p.leg[s].pole.y, p.leg[s].pole.z), -Z, Rh, 0.05f);
-        const glm::mat3 F0 = frame(-Z, -Y), F1 = frame(own(p.leg[s].dir), own(p.leg[s].flat));
+        glm::vec3 to = glm::vec3(model_[size_t(a)][3]) + own(p.leg[s].end) * len, toes = own(p.leg[s].dir), sole = own(p.leg[s].flat);
+        if (climbing) {      // (the right foot up on to it, then the left)
+            const float on = s ? ease((in.swim.climb - 0.36f) / 0.26f) : ease((in.swim.climb - 0.56f) / 0.28f);
+            to = glm::mix(to, in.swim.stand[s], on) + glm::vec3(0.0f, 0.16f * std::sin(3.14159f * on), 0.0f);
+            toes = glm::mix(toes, -Z, on); sole = glm::mix(sole, -Y, on);
+        }
+        limb(a, b, c, to, glm::vec3(side * p.leg[s].pole.x, p.leg[s].pole.y, p.leg[s].pole.z), -Z, Rh, 0.05f);
+        const glm::mat3 F0 = frame(-Z, -Y), F1 = frame(toes, sole);
         pose_[size_t(c)].r = glm::normalize(glm::inverse(model_rotation(b)) * glm::quat_cast(F1 * glm::transpose(F0)) * rest_q[s]);
     }
     rt.local_to_model(*ctx_, pose_, model_);
-
-    // ---- where it lies in the water ----
-    // Upright the eye is where the controller has it (12 cm over the water, on the swell); lying, the head is as high as the stroke has it.
-    const int head = rig[Role::Head];
-    if (hips >= 0 && head >= 0) {
-        const float eye_over = std::max(1.66f - sk.rest_pos[size_t(head)].y, 0.05f);
-        const glm::vec3 hd(model_[size_t(head)][3]);
-        const glm::vec3 eye = hd + Rc * glm::vec3(0.0f, eye_over, -0.09f);
-        // (from himself the eye stays the eye; seen from outside the capsule's middle is under the chest, not at the brow)
-        const float back = (in.first_person ? 0.02f : 0.36f) * prone;
-        glm::vec3 to(in.eye_local.x - eye.x, 0.0f, in.eye_local.z - back - eye.z);
-        const float upright = in.eye_local.y - eye.y, lying = glm::mix(in.swim.surface + p.head - hd.y, in.eye_local.y - eye.y, deep);
-        to.y = glm::mix(upright, lying, prone);
-        if (climbing) to.y = upright;
-        const int par = sk.parents[size_t(hips)];
-        pose_[size_t(hips)].t += glm::inverse(par >= 0 ? model_rotation(par) : glm::quat(1, 0, 0, 0)) * to;
-        rt.local_to_model(*ctx_, pose_, model_);
-    }
 
     // ---- the arms, the hands ----
     for (int s = 0; s < 2; ++s) {
@@ -161,7 +174,7 @@ void CharacterAnimator::swim(const CharacterAnimationInput& in) {
         glm::vec3 to = glm::vec3(model_[size_t(a)][3]) + own(p.arm[s].end) * len;
         glm::vec3 fingers = own(p.arm[s].dir), palm = own(p.arm[s].flat);
         if (climbing) {
-            const float on = ease(in.swim.climb / 0.12f) * (1.0f - ease((in.swim.climb - 0.62f) / 0.20f));
+            const float on = ease(in.swim.climb / 0.22f) * (1.0f - ease((in.swim.climb - 0.52f) / 0.16f));
             const glm::vec3 a1 = glm::normalize(glm::vec3(-side * 0.20f, 0.10f, -1.0f)), n1(0.0f, -1.0f, 0.0f);
             const float palm_len = set_.hand[s].ok ? set_.hand[s].palm : 0.08f;
             to = glm::mix(to, in.swim.edge[s] - a1 * (0.7f * palm_len) + glm::vec3(0.0f, 0.03f, 0.0f), on);

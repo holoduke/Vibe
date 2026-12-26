@@ -228,9 +228,10 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
     in.aiming = d.aiming;
 }
 
-// Where the water is for a swimmer (anim/swim_pose.h): `surface` its height in the world over him, as drawn.
-inline void water(anim::CharacterAnimationInput& in, float surface, glm::vec3 eye, glm::vec3 feet, float scale = game::Player::kBodyScale) {
+// Where the water is for a swimmer (anim/swim_pose.h): `surface` its height in the world about his head, as drawn, `slope` its rise from his feet to there.
+inline void water(anim::CharacterAnimationInput& in, float surface, float slope, glm::vec3 eye, glm::vec3 feet, float scale = game::Player::kBodyScale) {
     in.swim.surface = (surface - feet.y) / scale;
+    in.swim.slope = slope;
     in.swim.under = glm::smoothstep(0.10f, 0.50f, surface - eye.y);
 }
 

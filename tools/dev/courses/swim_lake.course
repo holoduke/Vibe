@@ -1,0 +1,8 @@
+# the lake round the castle
+origin 0 20.9 0
+case dive 50 -1.56 0 90 fc 10 4 90,4.0,0.3,0.3 14
+case breast 50 -1.56 0 90 f 1.0 4.5 90,3.4,0.15,0.6 8
+case breast_behind 50 -1.56 0 90 f 1.0 4 0,3.4,0.1,1.2 8
+case breast_above 50 -1.56 0 90 f 1.0 4 90,1.2,0.1,3.4 8
+case tread 50 -1.56 0 90 - 1 2.0 60,2.6,0.35,0.5 10
+case turn 50 -1.56 0 90 ft45 1.0 4 0,4.5,0.1,2.5 20

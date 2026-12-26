@@ -118,3 +118,11 @@ TEST_CASE("up over an edge: a jetty he can reach, not one he cannot, nothing in 
     CHECK_FALSE(go(2.0f, true));
     CHECK_FALSE(go(0.4f, true, true));
 }
+
+TEST_CASE("fallen in and swimming on with a view a little down, he still comes up", "[swim]") {
+    Pool w;
+    w.p.position.y -= 2.0f;
+    w.in.fwd = true; w.p.pitch = -0.12f;      // (7 degrees)
+    w.run(12.0f);
+    CHECK(std::abs(w.eye() - swim::kFloatEye) < 0.06f);
+}

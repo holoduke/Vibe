@@ -129,10 +129,11 @@ void update_player(Player& p, const PlayerInput& in,
         float& vy = p.velocity.y;
         if (off < -0.30f) vy -= in.gravity * std::min(1.0f, (-0.30f - off) / 0.25f + 0.35f) * dt;
         else if (in.crawl || off > 0.45f) {
-            const float to = in.crawl || want.y < -0.2f ? want.y : want.y + 0.45f;
+            // (he comes up by himself unless he means to go down: a view some 20 degrees down, or the key)
+            const float to = want.y + (in.crawl ? 0.0f : 0.45f * (1.0f - glm::smoothstep(0.25f, 0.70f, -want.y)));
             vy += (to - vy) * (1.0f - std::exp(-3.2f * dt));
         } else {
-            constexpr float w = 5.5f;                            // (critically damped, on the moving surface)
+            constexpr float w = 7.5f;                            // (critically damped, on the moving surface; the sea's short waves are a second long: softer lags a hand behind them)
             vy += (w * w * off - 2.0f * w * (vy - rise)) * dt;
         }
         auto mv = collision::slide_move(p.shape(), p.position, p.velocity, world_aabbs, dt, 4, static_count);
