@@ -54,6 +54,7 @@
 //  macros min and max that the code below does not expect)
 #include "engine/river_channel.h"
 #include "engine/cut_bank.h"
+#include "engine/river_bluff.h"    // (the high cut bank below the race circuit)
 namespace vibe { int world_river_course(const glm::vec2*& pts); glm::vec2 world_river_wander(glm::vec2 wp); }
 
 namespace vibe::rockf {
@@ -65,6 +66,8 @@ std::vector<Inst>  g_inst;
 bool g_placed = false;
 int  g_why[11] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 int  g_shore_base = -1;                 // the shore kit's first piece (load_kit append), -1 none
+int  g_bluff_base = -1;                 // the river bluff's (load_bluff_kit), -1 none
+std::vector<bluff::Placed> g_bluff;     // where its pieces stand (lay_bluff)
 
 uint32_t hash_u(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
@@ -509,6 +512,13 @@ size_t take_out(const std::function<bool(const Inst&)>& gone) {
 }
 
 int shore_base() { return g_shore_base; }
+bool load_bluff_kit(const char* path) {
+    int base = -1;
+    if (!load_kit(path, true, &base) || int(g_kit.size()) - base != bluff::kPieces) return false;
+    g_bluff_base = base;
+    return true;
+}
+bool bluff_covers(float x, float z, float r) { return !g_bluff.empty() && bluff::covers(g_bluff, glm::vec2(x, z), r); }
 bool no_collider(const Inst& in) {
     return in.why == 10 && std::max(in.hi.x - in.lo.x, in.hi.z - in.lo.z) < 0.6f;
 }
@@ -1955,6 +1965,80 @@ void place_giants(const Env& env) {
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
+// THE RIVER'S BLUFF below the race circuit (2026-12-25: engine/river_bluff.h - the rule; make_formations.py --set banks - the
+// pieces, with their level beds). Found from the river: at every station beside the circuit the ground is followed inland, and
+// where it climbs a wall onto level ground the plain's edge is traced from there. Laid out before every other formation, so that
+// they, the cliff walls and the scree keep off it (bluff_covers).
+void lay_bluff(const Env& env) {
+    g_bluff.clear();
+    if (g_bluff_base < 0) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    const wc::Course& C = wc::stream(env.water);
+    std::vector<std::vector<glm::vec2>> lines;
+    for (const wc::Run& run : C.runs) {
+        if (!run.big()) continue;
+        for (int k = run.first; k < run.last; ++k) {
+            const glm::vec2 a(C.pts[size_t(k)]), b(C.pts[size_t(k + 1)]);
+            const float len = glm::length(b - a);
+            if (len < 1.0f || !bluff::beside_circuit(0.5f * (a + b), 260.0f)) continue;
+            const glm::vec2 t = (b - a) / len;
+            for (float d = 0.0f; d < len; d += 20.0f)
+                for (const float side : { 1.0f, -1.0f }) {
+                    const glm::vec2 p = a + t * d, up = glm::vec2(-t.y, t.x) * side;
+                    for (float e = C.pts[size_t(k)].w + 18.0f; e < 130.0f; e += 2.0f) {
+                        const glm::vec2 q = p + up * e, foot = q - up * 17.0f, back = q + up * 14.0f;
+                        const float h = env.ground(q.x, q.y);
+                        if (h - env.ground(foot.x, foot.y) < 14.0f || std::abs(env.ground(back.x, back.y) - h) > 0.8f) continue;
+                        // (the circuit's own plain, and the circuit behind it: not the hills across the river)
+                        const float plain = bluff::kPlain;
+                        if (std::abs(h - plain) > 1.6f || glm::dot(up, glm::vec2(640.0f, -4000.0f) - q) <= 0.0f) continue;
+                        bool known = false;
+                        for (const auto& L : lines) for (const glm::vec2& v : L) if (glm::length(v - q) < 45.0f) { known = true; break; }
+                        if (known) break;
+                        std::vector<glm::vec2> L = bluff::trace(env.ground, q, plain);
+                        if (L.size() >= 24) {
+                            const std::vector<bluff::Placed> P = bluff::lay(env.ground, L, plain);
+                            for (const bluff::Placed& x : P) g_bluff.push_back(x);
+                            log::infof("[rocks] river bluff: the plain's edge at %.2f m from (%.0f, %.0f) to (%.0f, %.0f), %zu pieces", double(plain), double(L.front().x), double(L.front().y),
+                                       double(L.back().x), double(L.back().y), P.size());
+                            lines.push_back(std::move(L));
+                        }
+                        break;
+                    }
+                }
+        }
+    }
+    log::infof("[rocks] river bluff: %zu pieces (%.0f ms)", g_bluff.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
+void place_bluff() {
+    static const bool verbose = std::getenv("VIBE_LOG_ROCKS") != nullptr;
+    for (const bluff::Placed& b : g_bluff) {
+        Inst in;
+        in.piece = g_bluff_base + b.piece; in.why = 15; in.look = 6; in.yaw = b.yaw;
+        in.pos = glm::vec3(b.at.x, b.y, b.at.y);
+        const Piece& P = g_kit[size_t(in.piece)];
+        const glm::mat4 M = transform(in);
+        in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
+        for (int k = 0; k < 8; ++k) {
+            const glm::vec3 w = glm::vec3(M * glm::vec4((k & 1) ? P.bmax.x : P.bmin.x, (k & 2) ? P.bmax.y : P.bmin.y, (k & 4) ? P.bmax.z : P.bmin.z, 1.f));
+            in.lo = glm::min(in.lo, w); in.hi = glm::max(in.hi, w);
+        }
+        in.reach = 1.6f;
+        // (its deck runs back under the plain's turf: only the part from the edge on may not reach a road)
+        bool road = false;
+        const glm::vec2 o(std::sin(b.yaw), std::cos(b.yaw)), t(o.y, -o.x);
+        for (int i = 0; i <= 10 && !road; ++i)
+            for (int j = 0; j <= 6 && !road; ++j) {
+                const glm::vec2 q = b.at + t * (bluff::kHalf * (float(i) * 0.2f - 1.0f)) + o * (4.0f * float(j));
+                road = road_clear::on_road(q.x, q.y, 0.0f, b.y, b.y + bluff::kH + 0.3f, 0.5f);
+            }
+        if (road) { log::warnf("[rocks] river bluff: a piece at (%.0f, %.0f) left out - a road runs there", double(b.at.x), double(b.at.y)); continue; }
+        if (verbose) log::infof("[rocks]   %s at (%.1f, %.1f, %.1f) yaw %.2f", P.name.c_str(), double(in.pos.x), double(in.pos.y), double(in.pos.z), double(in.yaw));
+        g_inst.push_back(in);
+    }
+}
+
 // GANNET ROCK (2026-12-24, the owner: the rocks at the General's island are "too cartoony"). Its rock was a mesh of jointed columns of its own;
 // now its steep ground (assets/places/gannet/gannet.places) carries the cliff walls every other cliff has, and what the ground cannot
 // be stands here: sea stacks off its open sides, blocks fallen into the surf at the cliffs' feet, armour stone along the two moles.
@@ -2068,6 +2152,7 @@ void place(const Env& env) {
                 x += along.x * (P.bmax.x + 5.0f); z += along.y * (P.bmax.x + 5.0f);
             }
     }
+    if (!std::getenv("VIBE_NO_RIVER_BLUFF")) lay_bluff(env);      // (VIBE_NO_RIVER_BLUFF=1: without the bluff below the race circuit)
     if (!std::getenv("VIBE_NO_LANE_FORMATIONS")) place_lanes(env);
     if (!std::getenv("VIBE_NO_CLIFF_FORMATIONS")) place_cliffs(env);
     if (!std::getenv("VIBE_NO_SEA_CLIFF")) place_coast(env);
@@ -2084,6 +2169,7 @@ void place(const Env& env) {
     if (!std::getenv("VIBE_NO_SEA_ROCKS")) place_sea_rocks(env,banks);
     place_banks(banks,env);
     if (!std::getenv("VIBE_NO_GIANT_BOULDERS")) place_giants(env);
+    place_bluff();
     // THE LAST WORD (2026-12-11): every formation as it finally stands is asked again - a placer moves or swaps a piece
     // after its own test (place_river_worn: a pile by the water becomes a whaleback up to 2.5 times as wide, in the same
     // place; the stream's boulders are lowered or turned after try_add) - and what reaches a road is taken out.
@@ -2092,7 +2178,7 @@ void place(const Env& env) {
         for (size_t k = 0; k < g_inst.size(); ++k) {
             const Inst& in = g_inst[k];
             glm::vec3 w(0.0f);
-            if (in.why != 5 && !clear_of_roads(in, road_clear::kMargin, &w)) {
+            if (in.why != 5 && in.why != 15 && !clear_of_roads(in, road_clear::kMargin, &w)) {      // (15: asked by its own measure, place_bluff)
                 road_clear::count(road_clear::kFormations);
                 if (road_clear::removed(road_clear::kFormations) <= 24)
                     log::infof("[rocks] on a road: formation %s (why %d) at (%.1f, %.1f, %.1f), its point (%.1f, %.1f, %.1f)%s", g_kit[size_t(in.piece)].name.c_str(), in.why,
@@ -2108,7 +2194,7 @@ void place(const Env& env) {
     log::infof("[rocks] %d in the water (the stream's steps and rapids, the river's banks)", g_why[8]);
     log::infof("[rocks] %d boulders along the river's banks", g_why[9]);
     if (std::getenv("VIBE_LOG_ROCKS")) {
-        static const char* why[15] = { "cut", "foot", "roadside", "gate", "cliff", "test", "seacliff", "band", "water", "boulder", "shore", "wall", "sandstone", "bank", "giant" };
+        static const char* why[16] = { "cut", "foot", "roadside", "gate", "cliff", "test", "seacliff", "band", "water", "boulder", "shore", "wall", "sandstone", "bank", "giant", "bluff" };
         for (const Inst& in : g_inst)
             log::infof("[rocks] %-8s %-8s at (%.1f, %.1f, %.1f) yaw %.2f size %.2f: %.1f x %.1f m, %.1f m high", why[in.why], g_kit[size_t(in.piece)].name.c_str(),
                        double(in.pos.x), double(in.pos.y), double(in.pos.z), double(in.yaw), double(in.scale),
