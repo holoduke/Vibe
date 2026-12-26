@@ -18,7 +18,7 @@
 #include "engine/globe.h"
 #include "engine/highway.h"
 #include "engine/gpu_particles.h"
-#include "engine/cargo_ship.h"
+#include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/log.h"
 #include "engine/world_sound.h"
 #include "engine/window.h"
@@ -321,8 +321,7 @@ void VulkanEngine::boat_physics(float dt) {
         }
         o.b.step(*physics_, dt, [&](float x, float z) { return Sea{ water_surface_live(x, z), water_flow_at(x, z), under_bridge(car_ground(x, z), x, z, rt_.water_level) }; }, away);
         // the cargo ship under way: she gives way to nobody
-        const glm::vec4 ship = cargo_ship_at();
-        o.b.keep_out(*physics_, dt, glm::vec3(ship), { cargo_ship::kHalfLength + 0.8f, cargo_ship::kHalfBeam + 0.4f }, { ship.w, 0.0f });
+        if (cargo_ship_ && cargo_ship_->set) o.b.keep_out(*physics_, dt, glm::vec3(cargo_ship_->now[3]), { cargo_ship::kHalfLength + 0.8f, cargo_ship::kHalfBeam + 0.4f }, cargo_ship_->pose.vel, cargo_ship_->ahead());
         yachts_keep_out([&](glm::vec3 mid, glm::vec2 half, glm::vec2 v) { o.b.keep_out(*physics_, dt, mid, half, v); });
     }
 }

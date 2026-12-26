@@ -6,6 +6,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/state/story.h"
+#include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/vk_engine/state/scree.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -778,7 +779,8 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             const bool started_walking = was_on_ground && !player_swimming_ && !player_.vault.active;
             game::Player ref_player = player_;
             { CPU_SCOPE("+player");
-            game::update_player(player_, pin, tick_aabbs_, kFixedDt, tick_static_count_); }
+            if (!cargo_ship_ || !cargo_ship_->walk(player_, pin, tick_aabbs_, kFixedDt))      // (on the cargo ship while she turns: cargo_ship.cpp)
+                game::update_player(player_, pin, tick_aabbs_, kFixedDt, tick_static_count_); }
             if (ref_player.swim_out.active && !player_.swim_out.active) player_swimming_ = false;      // (up and out: he stands from this tick on)
             const float box_y = player_.position.y;
             // The current carries a swimmer downstream (the river's and the stream's: water_fx.cpp

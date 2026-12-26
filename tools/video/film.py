@@ -43,6 +43,16 @@ def put(out, x, t, gain, fi=.01, fo=.05):
     if b: x[-b:] *= np.linspace(1, 0, b)[:, None]
     out[i:i + len(x)] += x * 10 ** (gain / 20)
 
+def ending(x, beat):
+    # Music that stops ON a beat: `x` to that beat, the beat itself struck once more, and its echo dying away over a beat's time each.
+    n = int(beat * SR); hit = x[-n:].copy()      # (the caller hands one beat more than is played through)
+    hit *= np.minimum(1, np.linspace(1, 0, n) * 2.2)[:, None]
+    from scipy.signal import butter, sosfilt
+    out = np.zeros((len(x) + 5 * n, 2)); out[:len(x) - n] = x[:-n]
+    for k, g in enumerate((1, .34, .17, .08, .035)):
+        i = len(x) - n + k * n; out[i:i + n] += g * (hit if not k else sosfilt(butter(2, (350, 5200 / k), 'band', fs=SR, output='sos'), hit, axis=0))
+    return out
+
 def sound():
     # A piece's sounds: "name level" runs the whole piece (looped, blending over the cuts); "name level @from[+length]" once.
     N = int(round(total() * SR)); out = np.zeros((N, 2)); start = {}
@@ -56,8 +66,9 @@ def sound():
                 k = int((n + .3) * SR); y = np.tile(x, (k // len(x) + 1, 1))[:k]; put(out, y, t - .15, g, .3, .3)
     intro = load(INTRO)[:int(FILM0 * SR)]; f = int(.2 * SR); intro = intro.copy(); intro[-f:] *= np.linspace(1, 0, f)[:, None]
     out[:len(intro)] += intro
-    # The score: its drop at 9.23 s falls on the first picture of the island; bars of 2 s are repeated until the club's music takes over.
-    m = load(MUSIC); a, b = int(42.005 * SR), int(66.005 * SR); x = int(.1 * SR); end = start[CLUB[1]]
+    # The score: its drop at 9.23 s falls on the first picture of the island; bars of 2 s are repeated until the black before the club.
+    m = load(MUSIC); a, b = int(42.005 * SR), int(66.005 * SR); x = int(.1 * SR)
+    song, chapter, drop, lead, after, level = CLUB; bar = BAR * SR; club = start[chapter]; end = club - lead * BAR
     score = m[:b + x].copy(); need = int((end - FILM0 + 9.23 + 1) * SR)
     while len(score) < need:
         tail = m[a:] if len(score) + (len(m) - a) >= need else m[a:b + x]
@@ -66,8 +77,8 @@ def sound():
     for name, t, at, n, _ in pieces():
         if name in DUCK: i = int((t - FILM0 + 9.23) * SR); env[i:i + int(n * SR)] = DUCK[name]
     r = int(.4 * SR); c = np.cumsum(np.concatenate([np.ones(r), env])); score = score[:need] * ((c[r:] - c[:-r]) / r)[:need, None]
-    put(out, score[:need], FILM0 - 9.23, -3.3, 9.0, 1.2)
-    k = load(CLUB[0]); put(out, k[int(CLUB[2] * SR):][:int((total() - end) * SR)], end, CLUB[3], .4, 1.8)
+    score = score[:int((end - FILM0 + 9.23) * SR)]; put(out, score, FILM0 - 9.23, -3.3, 9.0, .06)
+    k = load(song); k = k[int((drop - lead) * bar):int((drop + after) * bar + bar / 4)]; put(out, ending(k, BAR / 4), end, level, .02, .5)
     # A soft ceiling: what is over it is bent, not cut.
     p = np.abs(out); lim = .72; over = p > lim
     out[over] = np.sign(out[over]) * (lim + (.93 - lim) * np.tanh((p[over] - lim) / (.93 - lim)))
@@ -82,7 +93,7 @@ def film():
     g = []; use = {n: sum(p[0] == n for p in seg) for n in names}; seen = dict.fromkeys(names, 0)
     for i, n in enumerate(names): g.append(f'[{i}:v]split={use[n]}' + ''.join(f'[{n}_{k}]' for k in range(use[n])))
     for j, (n, t, at, l, _) in enumerate(seg):
-        a, b = round(at * 60), round((at + l) * 60); src = f'[{len(names) + CARDS.index(n)}:v]' if n in CARDS else f'[{n}_{seen[n]}]'
+        a = round(at * 60); b = a + round((t + l) * 60) - round(t * 60); src = f'[{len(names) + CARDS.index(n)}:v]' if n in CARDS else f'[{n}_{seen[n]}]'
         if n not in CARDS: seen[n] += 1
         fx = ',fade=t=in:st=0:d=0.5' if j == 0 else ''
         if n in CARDS: fx = f',fade=t=in:st=0:d=0.35,fade=t=out:st={l - .8}:d=0.75'

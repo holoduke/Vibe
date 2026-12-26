@@ -43,6 +43,7 @@ layout(set = 0, binding = 52) uniform sampler2DArray u_ww_disp;
 layout(set = 0, binding = 54) uniform sampler2D u_ws_r;
 #define WS_TEX u_ws_r
 #include "water_solver.glsl"
+#include "ship_wake.glsl"
 #undef WS_TEX
 #include "terrain_rm_noise_road.glsl"
 #include "terrain_rm_pebbles.glsl"
@@ -149,6 +150,10 @@ void main() {
         // shaded. The wave train adds to the swell and the breaking surf.
         if (scene.water_sw.w > 1.5 && scene.water_sw2.w > 0.5)
             h += ws_wake_height(xz+dxz,sea*smoothstep(0.05,0.55,dep));
+        if (sh_on(xz + dxz)) {      // (the cargo ship's waves)
+            vec2 g, p = xz + dxz;
+            h += sea * smoothstep(0.0, 3.0, dep) * sh_waves(p, sh_pick(p), max(t, 1.0) * 0.0025 / max(abs(rd.y), 0.12), g);
+        }
         P = vec3(xz.x + dxz.x, wl + h + su_h, xz.y + dxz.y);
     }
     gl_Position = pc.model * vec4(P - cam, 1.0);

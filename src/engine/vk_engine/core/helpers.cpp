@@ -88,7 +88,8 @@ static_assert(sizeof(PushConstants) == 256, "push constant layout");
 //     +240 (five speedboat frames for the water cutout).
 //     +10240 (stream_pts 1024, stream_box 128, hydro_far[64]: the station river, 2026-12-24).
 //     +16 (water_tiles: the blocks the water pass is drawn in, 2026-12-26).
-static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + 1024 + (64 + 173 + 18 + 5 + 145 + 4 + 110 + 129 + 1 + 11 + 15 + 1) * 16 + (512 + 64 + 64) * 16, "scene ubo layout");
+//     +320 (ship_wake, 2026-12-26).
+static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + 1024 + (64 + 173 + 18 + 5 + 145 + 4 + 110 + 129 + 1 + 11 + 15 + 1) * 16 + (512 + 64 + 64) * 16 + 20 * 16, "scene ubo layout");
 const uint32_t kSceneUboBytes = uint32_t(sizeof(SceneUBO));
 static_assert(offsetof(SceneUBO, layout_end) + sizeof(glm::vec4) == sizeof(SceneUBO), "layout_end is the scene block's last member: add new members before it");      // (+ where people stand: people_info, people_blob)
 // was:      // (+ the level's ground shapes, 2026-12-01)

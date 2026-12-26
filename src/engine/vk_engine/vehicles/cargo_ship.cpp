@@ -7,7 +7,7 @@
 //   cargo_ship_stream   the model's coming and going, in two banks by the eye's distance
 //   cargo_ship_after    the pose drawn, the water she throws, the funnel
 //   cargo_ship_lamps    her rooms' lamps by day too, the deck's at night (lights.cpp)
-// The harbour's clock for pictures: VIBE_TEST_ANIM_TIME (150 at the jetty, 60 in the heads, 0 far out), VIBE_TEST_ANIM_FROM.
+// The harbour's clock for pictures: VIBE_TEST_ANIM_TIME (150 at the jetty, 280 swinging in the basin, 385 in the heads going out, 560 far out turning, 60 coming in), VIBE_TEST_ANIM_FROM.
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/vk_engine/state/environment.h"
@@ -176,11 +176,11 @@ void VulkanEngine::cargo_ship_step(float dt) {
     const glm::vec3 berth = kPlace + kBerth;
     const float sea = rt_.water_level + water_level_off(berth.x, berth.z);
     S.prev = S.now; S.ramp_prev = S.ramp;
-    S.now = matrix(pose(S.clock, sea - kPlace.y), kPlace);
+    S.pose = pose(S.clock, sea - kPlace.y);
+    S.now = matrix(S.pose, kPlace);
     S.ramp = ramp_angle(ramp_down(S.clock), S.now[3].y + kHinge.y - (kPlace.y + kJettyTop));
     if (!S.set || glm::distance(glm::vec3(S.now[3]), glm::vec3(S.prev[3])) > 3.0f) { S.prev = S.now; S.ramp_prev = S.ramp; S.set = true; }
-    S.vx = (S.now[3].x - S.prev[3].x) / dt;
-    const glm::vec3 to = glm::abs(player_.position - glm::vec3(S.now[3])) - glm::vec3(kHalfLength, 0.0f, kHalfBeam);
+    const glm::vec3 to = glm::abs(glm::vec3(glm::inverse(S.now) * glm::vec4(player_.position, 1.0f))) - glm::vec3(kHalfLength, 0.0f, kHalfBeam);
     const float away = std::max(std::max(to.x, to.z), 0.0f);
     const bool here = globe::current().home && rt_.water_enabled;
     S.near_by = here && away < kNear && !S.body.boxes.empty();
@@ -197,13 +197,15 @@ void VulkanEngine::cargo_ship_step(float dt) {
     }
     if (S.id) {
         physics_->set_body_pose_h(S.handle, glm::vec3(S.now[3]), glm::normalize(glm::quat_cast(S.now)), true);
-        physics_->set_body_motion_h(S.handle, glm::vec3(S.vx, 0.0f, 0.0f), glm::vec3(0.0f));
+        physics_->set_body_motion_h(S.handle, glm::vec3(S.pose.vel.x, 0.0f, S.pose.vel.y), glm::vec3(0.0f, -S.pose.turn, 0.0f));
     }
 }
 
 void VulkanEngine::cargo_ship_boxes(std::vector<collision::AABB>& out) const {
     if (!cargo_ship_ || !cargo_ship_->near_by) return;
     const CargoShipState& S = *cargo_ship_;
+    const Turned turned(S.now);
+    if (turned.any()) return;      // (CargoShipState::walk)
     const glm::vec3 p = player_.position;
     const float lift = tilt_lift(S.now, p);
     auto put = [&](const Box& b) {
@@ -216,6 +218,33 @@ void VulkanEngine::cargo_ship_boxes(std::vector<collision::AABB>& out) const {
     for (const Box& b : r) put(b);
 }
 
+bool VulkanEngine::CargoShipState::walk(game::Player& pl, const game::PlayerInput& in, const std::vector<collision::AABB>& others, float dt) const {
+    if (!near_by) return false;
+    const CargoShipState& S = *this;
+    const Turned T(S.now);
+    const glm::vec3 l(glm::inverse(S.now) * glm::vec4(pl.position, 1.0f));
+    if (!T.any() || std::abs(l.x) > kHalfLength + 3.0f || std::abs(l.z) > kHalfBeam + 3.0f || l.y > 40.0f) return false;
+    static std::vector<collision::AABB> all; static std::vector<Box> r; all.clear(); r.clear();
+    const float lift = tilt_lift(S.now, pl.position);
+    const glm::vec3 p = T.point(pl.position);
+    auto near_by = [&](const collision::AABB& w) { return w.max.x > p.x - 5.0f && w.min.x < p.x + 5.0f && w.max.z > p.z - 5.0f && w.min.z < p.z + 5.0f && w.max.y > p.y - 9.0f && w.min.y < p.y + 6.0f; };
+    for (const Box& b : S.body.boxes) if (const auto w = world_box(S.now, b, lift); near_by(w)) all.push_back(w);
+    ramp_boxes(S.ramp, r);
+    for (const Box& b : r) if (const auto w = world_box(S.now, b, lift); near_by(w)) all.push_back(w);
+    for (const auto& b : others)
+        if (b.max.x > pl.position.x - 4.0f && b.min.x < pl.position.x + 4.0f && b.max.z > pl.position.z - 4.0f && b.min.z < pl.position.z + 4.0f) all.push_back(T.box(b, pl.position, 4.0f));
+    const auto turn = [&](float to) {
+        const auto flat = [&](glm::vec2& d) { const glm::vec3 v = T.dir({ d.x, 0.0f, d.y }, to); d = { v.x, v.z }; };
+        pl.position = T.point(pl.position, to); pl.velocity = T.dir(pl.velocity, to); pl.yaw += to * T.by;
+        pl.vault.from = T.point(pl.vault.from, to); flat(pl.vault.dir);
+        for (glm::vec3* q : { &pl.swim_out.from, &pl.swim_out.to, &pl.swim_out.edge }) *q = T.point(*q, to);
+        flat(pl.swim_out.dir);
+    };
+    game::PlayerInput at = in; at.around = nullptr;      // (what it knows of the way ahead is in the world's frame)
+    turn(1.0f); game::update_player(pl, at, all, dt, all.size()); turn(-1.0f);
+    return true;
+}
+
 void VulkanEngine::cargo_ship_carry() {
     if (!cargo_ship_) return;
     CargoShipState& S = *cargo_ship_;
@@ -224,23 +253,26 @@ void VulkanEngine::cargo_ship_carry() {
     if (S.near_by && !P.carry.on && player_.on_ground && !fly_mode_) {
         const glm::vec3 feet = player_.position + glm::vec3(0.0f, player_.shape().min.y, 0.0f);
         const float lift = tilt_lift(S.prev, feet);
+        const glm::vec3 at = Turned(S.prev).point(feet);
         auto under = [&](const Box& b) {
             const collision::AABB w = world_box(S.prev, b, lift);
-            return feet.x > w.min.x - 0.28f && feet.x < w.max.x + 0.28f && feet.z > w.min.z - 0.28f && feet.z < w.max.z + 0.28f && feet.y > w.max.y - 0.12f && feet.y < w.max.y + 0.12f;
+            return at.x > w.min.x - 0.28f && at.x < w.max.x + 0.28f && at.z > w.min.z - 0.28f && at.z < w.max.z + 0.28f && feet.y > w.max.y - 0.12f && feet.y < w.max.y + 0.12f;
         };
         for (const Box& b : S.body.boxes) if (under(b)) { on = true; break; }
         if (!on) { static std::vector<Box> r; r.clear(); ramp_boxes(S.ramp_prev, r); for (const Box& b : r) if (under(b)) { on = true; break; } }
         if (on) { P.carry = platform::carry(S.prev, S.now, feet); P.carry.move = deck_move(S.prev, S.now, feet); }
     }
-    if (on) { P.got_on = !S.riding; P.vel = glm::vec3(S.vx, 0.0f, 0.0f); }
-    else if (S.riding && !P.carry.on) { P.got_off = true; P.vel = glm::vec3(S.vx, 0.0f, 0.0f); }
+    const glm::vec2 from(player_.position.x - S.now[3].x, player_.position.z - S.now[3].z);      // (her speed where he stands: she turns under him)
+    const glm::vec3 deck(S.pose.vel.x - S.pose.turn * from.y, 0.0f, S.pose.vel.y + S.pose.turn * from.x);
+    if (on) { P.got_on = !S.riding; P.vel = deck; }
+    else if (S.riding && !P.carry.on) { P.got_off = true; P.vel = deck; }
     S.riding = on;
 }
 
-// Where she is for whoever keeps clear of her or sounds her horn: amidships at the waterline (world), and her speed to the east.
+// Where she is for whoever keeps clear of her or sounds her horn: amidships at the waterline (world), and the way she makes ahead.
 glm::vec4 VulkanEngine::cargo_ship_at() const {
     if (!cargo_ship_ || !cargo_ship_->set) return glm::vec4(kPlace + kBerth, 0.0f);
-    return glm::vec4(glm::vec3(cargo_ship_->now[3]), cargo_ship_->vx);
+    return glm::vec4(glm::vec3(cargo_ship_->now[3]), cargo_ship_->pose.speed);
 }
 
 void VulkanEngine::cargo_ship_after(float dt) {
@@ -249,6 +281,7 @@ void VulkanEngine::cargo_ship_after(float dt) {
     const glm::vec3 eye = player_.eye_position();
     const float d = glm::distance(eye, glm::vec3(S.now[3]));
     cargo_ship_stream(globe::current().home ? d : 1e9f);
+    S.wake = globe::current().home && d < 5000.0f ? wake::make(S.clock, { kPlace.x, kPlace.z }) : wake::Wake{};
     if (!globe::current().home) return;
     const float a = glm::clamp(physics_accumulator_ / (1.0f / 120.0f), 0.0f, 1.0f);
     S.drawn = between(S.prev, S.now, a);
@@ -269,7 +302,8 @@ void VulkanEngine::cargo_ship_after(float dt) {
     }
     if (dt <= 0.0f || d > 700.0f || !gpup::on()) return;
     // ---- THE WATER SHE THROWS: a low roll of white at the end that goes ahead, the propellers' boil at the stern, rings on the solver's sea
-    const float v = std::abs(S.vx), k = std::clamp(v / 5.0f, 0.0f, 1.0f), sea = S.now[3].y, fine_k = d < 260.0f ? 1.0f : 0.45f;
+    const glm::vec3 V(S.pose.vel.x, 0.0f, S.pose.vel.y), F(S.ahead().x, 0.0f, S.ahead().y), side(-F.z, 0.0f, F.x);
+    const float v = std::abs(S.pose.speed), k = std::clamp(v / 5.0f, 0.0f, 1.0f), sea = S.now[3].y, fine_k = d < 260.0f ? 1.0f : 0.45f;
     auto world = [&](glm::vec3 p) { return glm::vec3(S.drawn * glm::vec4(p, 1.0f)); };
     static uint32_t seed = 11; auto rnd = [] { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return float(seed >> 8) / 16777216.0f; };
     auto burst = [&](uint32_t n, glm::vec3 at, glm::vec3 jit, glm::vec3 vel, float spread, float size, float life, float dense) {
@@ -278,16 +312,16 @@ void VulkanEngine::cargo_ship_after(float dt) {
         b.life = life; b.life_jit = 0.35f; b.color = glm::vec3(0.86f, 0.92f, 0.95f); b.opacity = dense; b.floor_y = sea - 0.05f; gpup::emit(b);
     };
     if (v > 0.5f) {
-        const bool ahead = S.vx < 0.0f;                                           // (in: bow first; out: astern)
+        const bool ahead = S.pose.speed > 0.0f;                                    // (astern only as she draws off the jetty)
         const uint32_t n = gpup::take_rate(S.bow, fine_k * 3200.0f * k * k, dt);
         const float big = 1.0f + std::min(d, 300.0f) / 110.0f;                     // (from afar fewer and larger: the solver's foam reaches 50 m round the eye)
         for (float s : { -1.0f, 1.0f }) {
             const float u = rnd();
             const glm::vec3 at = ahead ? world({ 43.2f - 8.0f * u, 0.15f, s * (0.3f + 3.6f * u) }) : world({ -47.8f, 0.10f, s * 6.8f * u });
-            burst(n / 2, at, { 0.9f, 0.05f, 0.35f }, glm::vec3(S.vx * 0.55f, 0.5f + 1.1f * k, -s * (0.7f + 1.0f * k)), 0.55f, 0.026f * big, 0.9f, 0.8f);
+            burst(n / 2, at, { 0.9f, 0.05f, 0.35f }, V * 0.55f + side * (s * (0.7f + 1.0f * k)) + glm::vec3(0.0f, 0.5f + 1.1f * k, 0.0f), 0.55f, 0.026f * big, 0.9f, 0.8f);
         }
         if (d < 420.0f) {
-            burst(gpup::take_rate(S.wash, fine_k * 900.0f * k, dt), world({ -45.0f, 0.05f, (rnd() - 0.5f) * 9.0f }), { 1.6f, 0.05f, 1.2f }, glm::vec3(S.vx * 0.2f + (ahead ? 1.0f : -1.0f), 0.65f, 0.0f), 0.75f, 0.028f * big, 0.8f, 0.7f);
+            burst(gpup::take_rate(S.wash, fine_k * 900.0f * k, dt), world({ -45.0f, 0.05f, (rnd() - 0.5f) * 9.0f }), { 1.6f, 0.05f, 1.2f }, V * 0.2f + F * (ahead ? -1.0f : 1.0f) + glm::vec3(0.0f, 0.65f, 0.0f), 0.75f, 0.028f * big, 0.8f, 0.7f);
             S.ring += dt * (1.0f + v);
             while (S.ring > 1.1f) {
                 S.ring -= 1.1f;
@@ -296,10 +330,17 @@ void VulkanEngine::cargo_ship_after(float dt) {
             }
         }
     }
+    // her thrusters while she swings: white water driven out of the tunnel at the bow and past the rudders at the stern
+    if (const float t = std::clamp(std::abs(S.pose.turn) / 0.030f, 0.0f, 1.0f); t > 0.12f && v < 3.0f && d < 420.0f) for (int e = 0; e < 2; ++e) {
+        const float s = (S.pose.turn > 0.0f) == (e == 0) ? -1.0f : 1.0f, big = 1.0f + d / 110.0f, u = rnd();      // (to starboard: the bow's jet goes to port)
+        const uint32_t n = gpup::take_rate(S.thrust[e], fine_k * 900.0f * t, dt);
+        burst(n, world(e == 0 ? glm::vec3(33.0f + 9.0f * u, 0.08f, s * (4.0f + 7.0f * rnd())) : glm::vec3(-47.0f + 9.0f * u, 0.08f, s * (8.0f + 7.0f * rnd()))), { 2.4f, 0.05f, 2.4f }, V * 0.3f + side * (s * (1.2f + 1.6f * t)) + glm::vec3(0.0f, 0.7f, 0.0f), 0.8f, 0.022f * big, 0.9f, 0.5f);
+        if (rnd() < 3.0f * dt) { const glm::vec3 p = world({ e == 0 ? 38.0f : -45.0f, 0.0f, s * (6.0f + 5.0f * rnd()) }); add_water_ripple(p.x, p.z, 0.08f * t); }
+    }
     // the engines' exhaust: thin at rest, a little more under way
     if (const uint32_t n = gpup::take_rate(S.smoke, 5.0f + 11.0f * k, dt)) {
         gpup::Burst b; b.kind = gpup::Smoke; b.count = n; b.pos = world({ -33.7f, 19.4f, rnd() < 0.5f ? -0.5f : 0.5f }); b.pos_jit = glm::vec3(0.12f);
-        b.vel = glm::vec3(S.vx * 0.7f, 2.2f + k, 0.0f); b.vel_jit = 0.35f; b.size = 0.42f; b.size_jit = 0.4f; b.life = 3.2f; b.life_jit = 0.4f; b.color = glm::vec3(0.20f, 0.20f, 0.21f); b.opacity = 0.10f + 0.10f * k; gpup::emit(b);
+        b.vel = V * 0.7f + glm::vec3(0.0f, 2.2f + k, 0.0f); b.vel_jit = 0.35f; b.size = 0.42f; b.size_jit = 0.4f; b.life = 3.2f; b.life_jit = 0.4f; b.color = glm::vec3(0.20f, 0.20f, 0.21f); b.opacity = 0.10f + 0.10f * k; gpup::emit(b);
     }
 }
 

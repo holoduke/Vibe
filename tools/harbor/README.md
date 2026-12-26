@@ -44,7 +44,7 @@ The ship and the two yachts share the [distance rules for physics](../../docs/sy
 
 ## The military cargo ship at berth 03 (2026-12-25)
 
-"Stannard", L 417: the ship that comes in through the heads every five minutes. She took the place of the small feeder, keeps its clock (`harbor_crane::shuttle`, `Part::Feeder`) and lies at rest for seventy seconds with her bow where the feeder's was. She is not in the harbour's package: her model and her rules are files of their own.
+"Stannard", L 417: the ship that comes in through the heads every twelve minutes and lies at the jetty for eighty seconds. Her round (2026-12-26, `engine/cargo_ship.h Way`): in bow first, off the jetty astern, a swing to starboard in the middle of the basin on her thrusters, out through the heads bow first, a wide turn to port at sea. The marks in the basin leave her 2.5 m of room at the least; a new thing in the basin goes into the list of `tests/test_cargo_ship.cpp`. While she is not in line with the world's axes the player's step is taken in her own frame (`Turned`, `CargoShipState::walk`). She is not in the harbour's package: her model and her rules are files of their own.
 
 ```powershell
 blender -b -t 4 --python-exit-code 1 --python tools/harbor/make_cargo_ship.py    # assets/boats/cargo_ship.mesh, .2.mesh, .col (seconds)

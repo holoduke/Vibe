@@ -203,6 +203,16 @@
         // sea's quarter, 70 m down to 3 m long, each running at its own deep-water
         // speed; a train fades out where a pixel no longer resolves it, and a slow
         // noise breaks the ranks so the crests are not ruled lines.
+        // (the cargo ship's waves and white water, ship_wake.glsl)
+        vec2 wt_ship = vec2(0.0), wt_ship_g = vec2(0.0);
+        if (sh_on(wpos.xz)) {
+            int i = sh_pick(wpos.xz);
+            sh_waves(wpos.xz, i, max(t_water, 1.0) * 0.0025 / max(abs(rd.y), 0.12), wt_ship_g);
+            wt_ship = sh_foam(wpos.xz, i);
+            // (it lies in rafts and torn streaks that stay where she left them)
+            float raft = noise2(wpos.xz * 0.13 + 3.0) * 0.45 + noise2(wpos.xz * 0.47 + 9.0) * 0.35 + noise2(wpos.xz * 1.6) * 0.20;
+            wt_ship.x *= mix(smoothstep(0.22, 0.66, raft) * 1.25, 1.0, smoothstep(0.6, 1.0, wt_ship.x));
+        }
         float rm_sea_crest = 0.0;      // the sea's wave height here, about its mean (m)
         {
             float sea_k = highLake ? 0.0 : smoothstep(1350.0, 1750.0, rm_home_dist(wpos.xz));
@@ -252,6 +262,7 @@
                 sea_amp *= sqrt(wt_harbor_scale(wpos.xz));
                 vec2 g_sea = vec2(0.0);
                 bool wt_fft = ww_fft_on();
+                sea_amp *= 1.0 - 0.55 * wt_ship.y;      // (the ship's road lies smooth)
                 if (wt_fft) {
                     // The wind sea's four FFT cascades (water_waves.glsl; vk_engine/water_sim.cpp):
                     // their slopes filtered over the pixel through the mips are the sea's glitter and
@@ -332,6 +343,7 @@
             wnor = normalize(vec3(wnor.x - wt_sw_g.x, wnor.y, wnor.z - wt_sw_g.y));
             rm_sea_crest += clamp((water_y - scene.water_params.y + (SW_ON(8192) ? 1.0 : 0.0)) * 0.08, -0.3, 0.8);      // (over the sea's level: 1 m under the datum)
         }
+        wnor = normalize(vec3(wnor.x - wt_ship_g.x, wnor.y, wnor.z - wt_ship_g.y));
         // The river's current (terrain_rm_water.glsl wt_river: wm_river's polyline): the ripple
         // pattern is carried along the channel, faster where it is deep (mid-channel), in two
         // phases half a cycle apart that are blended so neither one's restart shows (4 s cycle,
@@ -2765,7 +2777,7 @@
                 //  thin water as a flat white strip; running water carries its foam off - a trace of it only)
                 band *= 1.0 - 0.75 * wt_riv_k * (1.0 - wt_seak);
                 // (the surf's fronts and the foam they leave, the river's streaks: the same lace)
-                band = max(band, wt_surf_foam);      // (the river's streaks: laced below, carried by the current; the stream's white water is its own, further down)
+                band = max(max(band, wt_surf_foam), wt_ship.x);      // (the river's streaks: laced below, carried by the current; the stream's white water is its own, further down)
                 // Foam, not paint: a lace of bubble walls with open water in
                 // between (two sizes, drifting and slowly reshaping). Thick
                 // foam keeps narrow holes, thin foam is mostly holes - so the
@@ -2843,6 +2855,8 @@
 #endif /* VIBE_WATER */
 #ifndef VIBE_WATER
             foam_cover = foam_mix * scene.water_foam_color.a;
+            foam_cover = max(foam_cover, 0.94 * min(band, 1.0) * smoothstep(0.0, 0.30, wt_ship.x));      // (the ship's: white as the surf's)
+            baseTint = mix(baseTint, vec3(0.20, 0.52, 0.52) * wt_white, 0.42 * wt_ship.y * (0.35 + 0.65 * wt_ship.x));      // (the air beaten into it, under the foam)
             // (the surf's white water is white: not scaled down by the shore lace's strength setting)
             if (su_on() && max(wt_surf_foam, wt_surf_roll) > 0.0) {
                 // The thick white roller rides the crest. Its cells turn down

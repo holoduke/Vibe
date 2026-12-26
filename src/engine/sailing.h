@@ -27,7 +27,7 @@ constexpr vec3  kHelm{ -5.02f, 1.10f, 0.0f }, kGuest{ -2.75f, 1.14f, -0.80f };  
 constexpr vec3  kMasthead{ 0.95f, 17.75f, 0.0f };
 constexpr int   kSailing = 5, kAnchored = 2, kCount = kSailing + kAnchored;
 
-// The cargo ship's way in and out (engine/cargo_ship.h: from the quay to 420 m further out) with room round it: nobody sails here.
+// The cargo ship's way in and out (engine/cargo_ship.h) as far as the first mile with room round it: nobody sails here. Her turn further out: tests/test_cargo_ship.cpp.
 constexpr vec2 kLane0{ 2150.0f, 4330.0f }, kLane1{ 2900.0f, 4590.0f };
 
 inline float wrap(float a) { return std::remainder(a, 2.0f * kPi); }
