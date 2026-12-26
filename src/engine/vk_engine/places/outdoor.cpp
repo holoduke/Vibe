@@ -181,6 +181,7 @@ void VulkanEngine::outdoor_people(std::vector<npc::View>& views) {
     yachts_people(v + outdoor_cast::yachts);
     kites_people(v + outdoor_cast::kites);
     balloons_people(v + outdoor_cast::balloons);
+    dogs_test_walker(v[outdoor_cast::dogs]);
     for (auto& q : v) any = any || !q.hidden;
     if (!any) return;
     hotel_cast::pad(views, hotel_cast::limit);
@@ -190,6 +191,7 @@ void VulkanEngine::outdoor_people(std::vector<npc::View>& views) {
 int VulkanEngine::outdoor_hands(const npc::View& v, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
     const int i = int(v.id) - hotel_cast::limit;
     if (!outdoor_ || v.kind != npc::Kind::Person || i < 0 || i >= outdoor_cast::count) return 0;
+    if (i >= outdoor_cast::dogs) { look = v.pos + glm::vec3(20.0f * std::sin(v.yaw), 1.4f, -20.0f * std::cos(v.yaw)); return 0; }
     if (i >= outdoor_cast::balloons) return balloons_hands(i - outdoor_cast::balloons, grip, fingers, palm, look);
     if (i >= outdoor_cast::kites) return kites_hands(i - outdoor_cast::kites, grip, fingers, palm, look);
     if (i < outdoor_cast::yachts + 14) return yachts_hands(i, grip, fingers, palm, look);

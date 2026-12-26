@@ -41,6 +41,12 @@ One or none in every square of 8 m of flowering ground (the coast's meadow and t
 
 - `VIBE_NO_INSECTS=1`, `VIBE_TEST_INSECT=<k>[,m]` (0 orange, 1 white, 2 blue, 3 the bee).
 
+## The dogs on a lead
+
+The leashed dog of Shoreside's residents was a dozen cylinders in its owner's frame. It is a labrador with a body of its own now: the wild animals' skeleton and
+renderer (`tools/wildlife/make_wildlife.py dog` -> `assets/character/wild_dog.bin`), rules `people/dogs.h`, tests `[dogs]`. It keeps beside its owner, noses about while he
+stands, and its paws stand still while they bear. Every fourth hiker has one too. `VIBE_NO_DOGS=1`; `VIBE_TEST_DOG=<m>[,<ahead>]`: somebody walks a dog round before the player.
+
 ## Looking at them
 `VIBE_TEST_OUTDOOR=<frame>:<KIND>=<spec>|..` goes through several in one run (KIND: YACHT, BALLOON, GLIDER, KITE, INSECT, DOG; the spec as that
 kind's own hook takes it). `VIBE_LOG_OUTDOOR=1`: every 300 frames the CPU time (all, then kind by kind) and the parts drawn.

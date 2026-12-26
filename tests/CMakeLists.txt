@@ -58,6 +58,7 @@ add_executable(vibe_tests
     test_balloons.cpp
     test_gliders.cpp
     test_butterflies.cpp
+    test_dogs.cpp
     test_scene_clear.cpp
     test_world_map.cpp
     test_air_traffic.cpp

@@ -3113,6 +3113,9 @@ private:
     void      insects_tick(float dt);                       // (places/insects.cpp)
     float     insects_flowers(glm::vec2 p) const;
     void      insects_destroy();
+    void      dogs_tick(float dt);                          // (people/wildlife.cpp)
+    bool      dog_collar(uint32_t owner, glm::vec3& at) const;
+    void      dogs_test_walker(npc::View& v);
     // THE HARBOUR'S OWN LIFE (places/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
     void      harbor_life_tick(float dt);
     void      harbor_people_views(std::vector<npc::View>& views) const;      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's

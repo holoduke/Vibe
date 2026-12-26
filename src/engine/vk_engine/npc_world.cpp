@@ -44,6 +44,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/spotting.h"
 #include "engine/vk_engine/people/gallery_pose.h"
 #include "engine/vk_engine/people/eye_contact.h"
+#include "engine/vk_engine/people/dogs.h"
 #include "engine/vk_engine/people/fishing_kit.h"
 #include "engine/vk_engine/people/beach_play.h"      // (friends on the beach: their clips, the ball, the disc)
 #include "engine/vk_engine/people/tennis_pose.h"
@@ -4898,41 +4899,17 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             draw_thing(sh.item,a.model * build * sh.M);
             continue;
         }
-        // Short-lead companion in the owner's frame. The two walking anchors
-        // bound the number of visible companions. No extra network agent.
-        using V=glm::vec3;
-        const V coat(.36f,.18f,.074f), dark(.055f,.034f,.022f), collar(.08f,.32f,.39f);
-        const V origin(.51f,0,-.47f);
-        auto segment=[&](V from,V to,float r,V color) {
-            const V delta=to-from;
-            const carry::Piece piece{1,V(0),{r,.5f*glm::length(delta),r},color,0};
-            const auto pose=glm::translate(a.model,origin+(from+to)*.5f)
-                *glm::mat4_cast(glm::quat(V(0,1,0),glm::normalize(delta)));
-            draw_parts({&piece,1},pose);
-        };
-        const float h=.36f+.014f*std::sin(sh.stride*2)*sh.pace;
-        const V neck(0,h+.1f,-.23f);
-        segment({0,h,.23f},{0,h,-.21f},.12f,coat);
-        segment({0,h,-.16f},{0,h+.19f,-.29f},.095f,coat);
-        segment(neck,neck+V(0,.035f,-.012f),.11f,collar);
-        segment({0,h+.19f,-.25f},{0,h+.19f,-.40f},.105f,coat);
-        segment({0,h+.16f,-.39f},{0,h+.16f,-.49f},.055f,dark);
-        segment({0,h,.2f},{.08f*std::sin(sh.wag),h+.15f,.46f},.026f,coat);
-        for (float side:{-1.f,1.f}) {
-            segment({side*.087f,h+.24f,-.29f},{side*.12f,h+.12f,-.26f},.038f,dark);
-            for (float end:{-1.f,1.f}) {
-                const float swing=side*end*sh.pace;
-                const V hip(.072f*side,h-.035f,.165f*end);
-                const V paw(hip.x,.028f+.065f*std::max(0.f,swing*std::sin(sh.stride)),
-                            hip.z+.13f*swing*std::cos(sh.stride));
-                const V knee=glm::mix(hip,paw,.5f)+V(0,0,-end*.038f);
-                segment(hip,knee,.043f,coat);
-                segment(knee,paw,.029f,dark);
-            }
+        // The lead, from the hand to the collar of the dog (people/dogs.h, drawn with the wild animals): it hangs as deep as it has length to spare.
+        glm::vec3 end; if (!dog_collar(a.id,end)) continue;
+        const glm::vec3 grip(a.model*build*glm::vec4(glm::vec3(sh.M[3]),1.f));
+        const float slack=std::max(0.f,dogs::kLead-glm::distance(grip,end)), sag=.42f*std::sqrt(slack*std::max(glm::distance(grip,end),.3f));
+        glm::vec3 from=grip;
+        for (int i=1; i<=7; ++i) {
+            const float u=float(i)/7.f; const glm::vec3 to=glm::mix(grip,end,u)-glm::vec3(0,sag*4.f*u*(1.f-u),0), delta=to-from;
+            const carry::Piece piece{1,glm::vec3(0),{.0055f,.5f*glm::length(delta)+.002f,.0055f},glm::vec3(.10f,.035f,.025f),0};
+            draw_parts({&piece,1},glm::translate(glm::mat4(1.f),(from+to)*.5f)*glm::mat4_cast(glm::quat(glm::vec3(0,1,0),glm::normalize(delta))));
+            from=to;
         }
-        const V grip=V((build*sh.M)[3])-origin;
-        const V mid=(grip+neck)*.5f-V(0,.07f,0);
-        segment(grip,mid,.007f,collar); segment(mid,neck,.007f,collar);
     }
     // THE DJ'S HEADPHONES (people/party_play.h kDj): on the Head joint's pose rows - a cup on each ear and the band over the crown.
     vibe::fn_part([&] {

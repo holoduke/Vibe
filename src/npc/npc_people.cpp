@@ -1600,6 +1600,8 @@ glm::vec2 World::Impl::on_trail(const Trail& t, float s, glm::vec2* way) const {
     return t.p[i - 1] + d * ((s - t.s[i - 1]) / l);
 }
 
+// Every fourth hiker has a dog on a lead (2026-12-25), the same one whenever he is met.
+uint8_t World::Impl::with_dog(const Agent& a) const { return (&a - agents.data()) % 4 == 1 ? uint8_t(Item::Leash) : uint8_t(0); }
 // Where hiker `i` of the world is when it begins: every third walks with the one before him; the others are spread over all the
 // trails by their length, a good way from each other.
 void World::Impl::trail_begin(Agent& a, int i) {
@@ -1651,7 +1653,7 @@ void World::Impl::step_trail_hiker(Agent& a, float dt) {
     // (two of them: one a step behind the other's shoulder)
     const float beside = with ? -.32f : a.hk_side;
     if (!a.hk_on) {
-        a.hk_on = true; a.hidden = false; a.style = 0; a.item = 0;
+        a.hk_on = true; a.hidden = false; a.style = 0; a.item = with_dog(a);
         const glm::vec2 p = place(a.hk_s, beside);
         a.pos = glm::vec3(p.x, ground_h(p.x, p.y), p.y);
         a.yaw = yaw_of(way * float(a.hk_dir));
@@ -1721,7 +1723,7 @@ void World::Impl::step_hiker(Agent& a, float dt) {
         a.pos = glm::vec3(x, ground_h(x, z), z);
         a.hk_goal = glm::vec2(e.x + std::cos(pa) * pr, e.z + std::sin(pa) * pr);
         a.yaw = yaw_of(a.hk_goal - glm::vec2(x, z));
-        a.hk_on = true; a.hidden = false; a.hk_wait = 0.0f; a.style = 0; a.item = 0;
+        a.hk_on = true; a.hidden = false; a.hk_wait = 0.0f; a.style = 0; a.item = with_dog(a);
         return;
     }
     if (a.hk_wait > 0.0f) {                    // (a rest: standing, looking round)

@@ -789,6 +789,7 @@ struct World::Impl {
     std::vector<Trail> trails;
     glm::vec2 on_trail(const Trail& t, float s, glm::vec2* way = nullptr) const;
     void trail_begin(Agent& a, int i);
+    uint8_t with_dog(const Agent& a) const;
     void step_trail_hiker(Agent& a, float dt);
     bool idles(const Agent& a) const;             // (npc/pastime.h: what somebody does while he stands about)
     bool in_open(const Agent& a) const;
