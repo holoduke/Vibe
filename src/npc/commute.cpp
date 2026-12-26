@@ -16,6 +16,7 @@
 #include "npc/car_slide.h"
 #include "npc/vehicle_space.h"
 #include "npc/walker_pass.h"
+#include "npc/own_line.h"
 #include "npc/walk_path.h"
 #include "npc/escape_path.h"
 
@@ -278,6 +279,9 @@ struct Car {
     float p_turn = 0.0f;                 // on foot: where he faces, from p_yaw (his way's direction, which jumps at a corner: turn_body)
     Act act = Act::None; float act_t = 0.0f;
     std::vector<glm::vec3> walk; float walk_s = 0.0f, walk_len = 0.0f;
+    float p_lat = 0.0f;                  // on foot: how fast he shifts to the right of his walk, m/s (the body turns with it)
+    float p_follow = 1e9f;               // ... no faster than somebody slower close in front of him
+    std::vector<float> walk_v;           // (how fast he goes at each point of it - npc/walk_path.h; another count than walk's: no say)
     float scared = 0.0f;                 // THE CROWD: seconds more it runs the walk (Commute::scare)
 };
 
@@ -1100,9 +1104,27 @@ struct Commute::Impl {
             c.p_yaw = walkpath::departure_yaw(c.walk, c.p_yaw);
         }
         c.yield_s=c.pass_until=0;
-        c.walk_s = 0.0f; c.walk_len = 0.0f; c.p_side = 0.0f; c.p_turn = 0.0f;
+        c.walk_s = 0.0f; c.walk_len = 0.0f; c.p_side = 0.0f; c.p_turn = 0.0f; c.p_lat = 0.0f; c.p_follow = 1e9f;
+        // (his corners rounded, each driver his own way, and his pace along them: npc/walk_path.h, npc/own_line.h - 2026-12-26)
+        c.walk_v.clear();
+        if (!one_line) {
+            const uint32_t me = 5000u + uint32_t(&c - cars.data());
+            walkpath::Params P; P.v_cruise = 1.35f * walkpath::pace_of(me); P.shift = 0.0f; P.wide = 0.8f * walkpath::corner_of(me);
+            walkpath::Plan W; walkpath::build(W, c.walk, P);
+            if (W.valid()) { c.walk.clear(); for (const walkpath::Pt& q : W.pts) { c.walk.push_back(q.p); c.walk_v.push_back(q.v); } }
+        }
         for (size_t i = 1; i < c.walk.size(); ++i) c.walk_len += glm::distance(c.walk[i - 1], c.walk[i]);
         c.p_pos = c.walk.front(); c.p_hidden = false; c.p_in_car = false;
+    }
+    static inline const bool one_line = std::getenv("VIBE_ONE_LINE") != nullptr;      // VIBE_ONE_LINE=1: everybody on foot on one and the same line, as before 2026-12-26 (npc/own_line.h; to compare)
+    // Metres to the right of the walk everybody shares that are his own: npc/own_line.h (from the car and at the door: none).
+    float own_side(const Car& c) const {
+        if (one_line || c.walk_v.size() != c.walk.size()) return 0.0f;
+        const walkpath::OwnLine o = walkpath::own_line(5000u + uint32_t(&c - cars.data()), uint32_t(c.bay + 1));
+        auto ease = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+        const float w = ease((c.walk_s - 2.0f) / 6.0f) * ease((c.walk_len - c.walk_s) / 6.0f);
+        const float d = (0.8f * o.side + o.sway * (std::sin(c.walk_s * 0.45f + o.phase) + 0.8f * std::sin(c.walk_s * 0.21f + 2.3f * o.phase))) * w;
+        return crossings && crossings->on_road(c.p_pos) ? std::clamp(d, -0.5f, 0.5f) : d;
     }
     // THE BODY COMES ROUND (2026-12-24): p_yaw is the direction of the piece of way he is on and jumps at every corner - a quarter
     // turn within one step, seen as a snap at 450 degrees a second. The body faces where he will be half a metre on, and turns
@@ -1117,21 +1139,33 @@ struct Commute::Impl {
             const float go = std::min(left, l - s);
             to += d / l * go; left -= go; s = 0.0f;
         }
-        const float want = glm::dot(to, to) > 1e-4f ? yaw_of(to) : c.p_yaw;
+        const float want = (glm::dot(to, to) > 1e-4f ? yaw_of(to) : c.p_yaw) + (c.p_v > 0.3f ? std::atan(std::clamp(c.p_lat / c.p_v, -0.6f, 0.6f)) : 0.0f);
         const float rate = c.scared > 0.0f ? 5.0f : 2.6f, face = yaw_was + c.p_turn;
         const float now = face + std::clamp(std::remainder(want - face, 6.2831853f), -rate * dt, rate * dt);
         c.p_turn = std::remainder(now - c.p_yaw, 6.2831853f);
     }
+    // His pace where he is on his walk: his own, less round a corner, up from a stand and down to one.
+    float walk_pace(const Car& c) const {
+        if (c.walk_v.size() != c.walk.size()) return 1.35f;
+        float s = c.walk_s;
+        for (size_t i = 1; i < c.walk.size(); ++i) {
+            const float l = glm::distance(c.walk[i - 1], c.walk[i]);
+            if (s <= l) return std::max(0.35f, glm::mix(c.walk_v[i - 1], c.walk_v[i], s / std::max(l, 1e-4f)));
+            s -= l;
+        }
+        return 0.35f;
+    }
     // (A ZEBRA - npc/crossing.h: he asks before he steps off the kerb, waits there when it is not his, and crosses briskly)
     bool walk_on(Car& c, float dt) {
         const bool zebra = crossings && crossings->on_road(c.p_pos);
-        const float v = std::min(c.injury_limit > 0.f ? c.injury_limit : c.convalescent ? 1.08f : 6.f, c.scared > 0.0f ? 4.2f : zebra ? kCxWalk : 1.35f);      // (frightened: it runs the rest of the way)
+        float v = std::min(c.injury_limit > 0.f ? c.injury_limit : c.convalescent ? 1.08f : 6.f, c.scared > 0.0f ? 4.2f : zebra ? kCxWalk : walk_pace(c));      // (frightened: it runs the rest of the way)
         if (crossings && c.scared <= 0.0f && c.walk.size() >= 2) {
             float d = c.walk_s + std::max(v * dt, 0.35f); glm::vec3 np = c.walk.back();
             for (size_t i = 1; i < c.walk.size(); ++i) { const float l = glm::distance(c.walk[i - 1], c.walk[i]); if (d <= l) { np = glm::mix(c.walk[i - 1], c.walk[i], d / std::max(l, 1e-4f)); break; } d -= l; }
             if (!crossings->may_step(0x20000u + uint32_t(&c - cars.data()), c.p_pos - glm::vec3(-fwd_of(c.p_yaw).y, 0.0f, fwd_of(c.p_yaw).x) * c.p_side, np)) { c.p_v = 0.0f; return false; }
         }
         c.scared = std::max(0.0f, c.scared - dt);
+        if (c.scared <= 0.0f && c.p_follow < v) v = std::max(c.p_follow, 0.3f);
         c.walk_s += v * dt; c.p_v = v;
         float d = c.walk_s;
         for (size_t i = 1; i < c.walk.size(); ++i) {
@@ -1169,6 +1203,7 @@ struct Commute::Impl {
             }
             c.walk.erase(c.walk.begin(),c.walk.begin()+ptrdiff_t(i-1));
             c.walk.front()=c.p_pos;
+            c.walk_v.clear();
             c.walk_s=c.walk_len=c.p_side=c.pass_until=0;
             for (size_t j=1;j<c.walk.size();++j) c.walk_len+=glm::distance(c.walk[j-1],c.walk[j]);
         }
@@ -1187,8 +1222,12 @@ struct Commute::Impl {
         auto in_one = [&](glm::vec3 p, const VBox* o) { return vs_gap(vs_box(0, p, c.p_yaw, 0.22f, 0.22f), *o) < ((o->flags & kVsParked) ? -0.04f : 0.05f); };
         auto clear_at = [&](glm::vec3 p) { for (const VBox* o : nb) if (!(o->flags & kVsPerson) && vs_sys(o->key) != VSys::None && o->key != key_of(c) && in_one(p, o)) return false; return true; };      // (VSys::None: a bar that holds cars - a red light's, a zebra's: nothing to somebody on foot)
         // (the side he wants: the nearest to his line that is clear - kept to the side he took)
-        float want = 0.0f;
-        if (!clear_at(raw)) {
+        const glm::vec3 right(wr.x,0.f,wr.y);
+        float own = done || c.scared > 0.0f ? 0.0f : own_side(c);
+        if (own != 0.0f && !clear_at(raw + right * own)) own = clear_at(raw + right * (0.4f * own)) ? 0.4f * own : 0.0f;
+        const bool on_line = clear_at(raw + right * own);
+        float want = own;
+        if (!on_line) {
             want = side0;
             const float sgn = side0 < 0.0f ? -1.0f : 1.0f;
             for (float s : { 0.5f, 1.0f, 1.5f, 2.0f, 2.5f }) {
@@ -1198,31 +1237,47 @@ struct Commute::Impl {
         }
         // The commuters share one path in both directions. Use opposite
         // halves for passing, and queue behind a slower person on our side.
-        const glm::vec3 right(wr.x,0.f,wr.y);
         const bool passing=!done && watched(raw,125.f);
-        if (passing && want==0 && c.walk_s<c.walk_len-.2f) {
+        c.p_follow = 1e9f;
+        float rate = on_line ? 0.45f : 1.5f;           // (his own line, somebody on foot: a slant; a vehicle: a step aside)
+        if (passing && on_line && c.walk_s<c.walk_len-.2f) {
             for (const VBox* o:nb) {
                 if (!(o->flags&kVsPerson) || o->key==person_key(c) || std::abs(o->y-raw.y)>1.6f) continue;
                 const auto delta=o->c-xz(raw);
-                const float along=glm::dot(delta,wf);
-                if (along<-.55f || along>2.2f || std::abs(glm::dot(delta,wr))>.8f) continue;
-                if (glm::dot(o->fwd(),wf)>.6f && glm::length(o->vel)>.3f) continue;
-                const float offset=glm::length(o->vel)<.3f ? .63f : .38f;
-                if (clear_at(raw+right*offset)) want=offset;
-                else if (clear_at(raw-right*offset)) want=-offset;
+                const float along=glm::dot(delta,wf), beside=glm::dot(delta,wr)-own;      // (beside: how far right of his own line the other is)
+                // (somebody on the same way: a slower one is overtaken - 2026-12-26, everybody has a pace of his own now - and
+                //  until there is room beside him one goes his pace; before, one walked up to him, stood, walked up to him ...)
+                const float their=glm::length(o->vel);
+                const bool same=glm::dot(o->fwd(),wf)>.6f && their>.3f;
+                const float mine=walk_pace(c);
+                if (same) {
+                    if (along<-.3f || along>2.6f || std::abs(beside)>.7f || their>=mine) continue;
+                    if (along>.3f && along<1.1f && std::abs(beside+own-side0)<.55f) c.p_follow=std::min(c.p_follow,their);
+                    if (their>mine-.05f) continue;
+                } else if (along<-.55f || along>3.2f || std::abs(beside)>.8f) continue;
+                rate=.8f;
+                const float offset=their<.3f || same ? .66f : .42f;
+                if (std::abs(beside)>=offset+.05f) continue;                              // (they pass as they are)
+                if (clear_at(raw+right*(own+std::max(beside,0.f)+offset))) want=own+std::max(beside,0.f)+offset;
+                else if (clear_at(raw+right*(own+std::min(beside,0.f)-offset))) want=own+std::min(beside,0.f)-offset;
                 break;
             }
         }
-        c.p_side = side0 + std::clamp(want - side0, -1.5f * dt, 1.5f * dt);
+        c.p_side = side0 + std::clamp(want - side0, -rate * dt, rate * dt);
+        if (dt > 1e-4f) c.p_lat += (std::clamp((c.p_side - side0) / dt, -1.0f, 1.0f) - c.p_lat) * std::min(1.0f, 4.0f * dt);
         c.p_pos = raw + right * c.p_side;
         // In a narrow pinch one walker must commit to the pass. Stagger
         // priority and keep steering until clear instead of re-queuing each tick.
         if (passing && c.walk_s>=c.pass_until) for (const VBox* o:nb) {
             if (!(o->flags&kVsPerson) || o->key==person_key(c) || std::abs(o->y-raw.y)>1.6f) continue;
-            const auto travel=xz(c.p_pos)-xz(p0);
+            const float step=glm::length(xz(c.p_pos)-xz(p0));
+            const auto travel=xz(c.p_pos)-xz(p0)-o->vel*dt;      // (against the other's own way: somebody ahead at his pace is no wall)
             const auto rel=o->c-xz(p0);
             const float u=std::clamp(glm::dot(rel,travel)/std::max(glm::dot(travel,travel),1e-6f),0.f,1.f);
-            if (u<=0 || glm::length(rel-u*travel)>=.56f) continue;
+            const float nearest=glm::length(rel-u*travel);
+            if (u<=0 || nearest>=.56f) continue;
+            // (somebody beside him, half a step on, is nobody in his way: he stopped for a tick, went on, stopped - 2026-12-26)
+            if (glm::length(rel)-nearest<.4f*step) continue;
             c.yield_s+=dt;
             if (c.yield_s>(person_key(c)<o->key ? .55f : 1.15f)) {
                 c.pass_until=c.walk_s+1.25f;

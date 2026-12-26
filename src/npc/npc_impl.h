@@ -12,6 +12,7 @@
 #include "npc/pastime.h"
 #include "npc/football.h"
 #include "npc/no_walk.h"
+#include "npc/horn.h"
 #include "npc/pad_clearance.h"
 #include "npc/foot_traffic.h"
 #include "npc/traffic_follow.h"
@@ -35,6 +36,7 @@
 #include "npc/road_graph.h"
 #include "npc/turn_round.h"
 #include "npc/walk_ahead.h"
+#include "npc/own_line.h"
 #include "npc/walk_path.h"
 #include "npc/station_fleet.h"
 
@@ -275,6 +277,7 @@ struct Agent {
     // ---- THE CROWD (npc/crowd.h): what it is afraid of and how it shows it
     Mood mood = Mood::Calm; uint8_t manner = 0;
     float fear = 0.0f, since = 1e9f, mood_t = 0.0f;    // fear 0..1, seconds since the last threat that held it up, seconds in this mood
+    float scurry = 0.0f, roof_at = 0.0f; bool roofed = false;      // makes haste until this clock (a horn: World::horn); under a roof, asked again at (haste)
     float afraid_t = 0.0f, close_t = 1e9f, stuck_t = 0.0f, numb = 0.0f;      // seconds not calm, since a close threat (crowd::worn_out), running without getting anywhere, used to it (only a close threat counts)
     // A WALK BY THE NAVMESH (World::set_nav; npc_people.cpp nav_walk): the request, the path's corners, the next one, how long
     // it has waited for the answer, and how long it has not come nearer to that corner.
@@ -489,6 +492,9 @@ struct World::Impl {
     // THE COMMUTERS (npc/commute.h): their own simulation, stepped with this world's; their views after the agents'
     Manoeuvre planner; PlanLand land;                // THE MANOEUVRE PLANNER every vehicle system asks (npc/manoeuvre.h), and the land it plans on
     float fair = 1.0f;                       // THE BEACH: how fine the day is (set_fair_weather)
+    std::function<bool(glm::vec3)> roof_over;             // (set_roofs)
+    float haste(Agent& a);                   // how much faster than his own pace he walks now: the rain, a horn behind him (npc_people.cpp)
+    bool  stroll_ok(glm::vec3 a, glm::vec3 b) const;      // straight from a to b on foot: no road, no wall, no water between (npc_crowd.cpp)
     BeachCarSetup bcars; std::vector<int> bcar_user;      // ... and the cars its guests come in (set_beach_cars; npc_beach.cpp), who stands in which of their bays
     std::unique_ptr<Commute> commute; int n_commuters = 0; float hours = 12.0f; uint32_t commute_seed = 1u;
     std::vector<Commute::Other> c_others;
@@ -497,7 +503,7 @@ struct World::Impl {
     // THE CROWD (npc/crowd.h, "THE CROWD" below)
     std::vector<Threat> threats_in;          // given since the last step (threat(), kill())
     std::function<float(glm::vec3, glm::vec3)> hearing;      // dB lost between a threat and an ear (set_hearing)
-    struct BodyAt { uint32_t id = 0; glm::vec3 pos{0.0f}; float t0 = 0.0f, delay = 60.0f, last_shot = 0.0f, next = 0.0f; int slots = 0; bool seen = false; };
+    struct BodyAt { uint32_t id = 0; glm::vec3 pos{0.0f}; float t0 = 0.0f, delay = 60.0f, last_shot = 0.0f, next = 0.0f; int slots = 0; bool seen = false; bool wreck = false; };
     std::vector<BodyAt> bodies;
     std::vector<glm::vec3> make_room;
     float clock = 0.0f;                      // seconds of steps

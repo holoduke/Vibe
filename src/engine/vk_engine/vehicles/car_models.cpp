@@ -1524,6 +1524,8 @@ void VulkanEngine::destroy_jeep() {
     if (cars_x_) {
         if (audio_) for (auto& kv : cars_x_->sirens) world_sound_->source_stop(kv.second.src);
         cars_x_->sirens.clear();
+        if (audio_) for (auto& kv : cars_x_->horns.voices) if (kv.second.src) world_sound_->source_stop(kv.second.src);
+        cars_x_->horns.voices.clear();
         for (auto& axle : cars_x_->tread) {
             if (audio_ && axle.stream) world_sound_->stream_stop(axle.stream);
             axle.stream=0;

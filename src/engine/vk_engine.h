@@ -3569,6 +3569,7 @@ private:
     void      npc_car_push(const net::Event& e); // (the host's) a client's car struck an NPC car
     void      police_init();                     // the light bars' meshes
     void      police_place(float dt);            // ... where they are and whether they flash; the traffic's log
+    void      car_horn_tick(float dt);           // the horns: when a driver sounds his, the players' own (vehicles/car_horn.cpp)
     void      siren_audio_tick(float dt);        // the sirens' sound: one voice a police car whose siren is on
     bool      npc_car_seat(int agent, int seat, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more = nullptr) const;
     void      jeep_ride_place();

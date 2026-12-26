@@ -117,7 +117,7 @@ const load_progress::Stage kStages[loader::kStageCount] = {
 const char* const kTips[] = {
     "T switches between first and third person.",
     "E gets you into a car or an aircraft, and out again.",
-    "G is the vehicle's own function: the siren, the tipper's body.",
+    "G is the horn; in an ambulance the siren, in a tipper the body.",
     "F12 takes a photo without the HUD. It lands in the screenshots folder.",
     "The rocket is launched from the control house at the pad. C rides along with it.",
     "V lets you fly. H brings you back to where you started.",

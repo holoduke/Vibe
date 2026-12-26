@@ -80,6 +80,7 @@ struct Shape {
     float excess_db_m = kExcessDbPerM;      // ground and air, on top of the distance law (dB a metre)
     float air_half_m  = kAirHalfM;          // the cut-off is halved at this distance (m)
     bool near_field_pan = false;  // positional detail within a ridden vehicle
+    bool sharp = false;           // it starts and stops at once (a car's horn: 12 and 45 ms) instead of fading (audio.cpp kRiseS, kFallS)
 };
 // A SIREN: made to be heard. Beside it as loud as it is; at 300 m clearly there (-30 dB), at
 // 600 m faint (-42 dB), at 800 m almost gone (-52 dB), at 1 km nothing. Its tone (650 - 1500 Hz

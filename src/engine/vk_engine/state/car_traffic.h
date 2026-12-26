@@ -11,6 +11,7 @@
 #include "engine/car_lamps.h"
 #include "engine/live_engine.h"
 #include "engine/car_tilt_pose.h"
+#include "engine/vk_engine/state/car_horn.h"
 
 #include <memory>
 #include <unordered_map>
@@ -66,6 +67,7 @@ struct VulkanEngine::CarTrafficState {
         int       kind = 0;                              // siren::Kind: which clip it plays
     };
     std::unordered_map<int, Siren> sirens;
+    CarHorns horns;                                      // the horns (vehicles/car_horn.cpp)
     int   siren_clip[2] = { 0, 0 };                      // police, ambulance (siren::Kind): 0 not asked for yet, 1 there, -1 none
     bool  siren_test_placed = false;                     // VIBE_TEST_SIREN=stay: the eye was put by the road
     struct AxleSound {

@@ -189,6 +189,7 @@ struct VulkanEngine::CarDamageState {
     int blow_skip = 0;      // (tests that throw the car: for so many ticks its change of speed is no blow - no dent, no shake)
     float air_t = 0.0f; glm::vec3 air_v{0.0f};         // the simulated car: seconds with no wheel down, its velocity then (a hard landing: car_damage_tick)
     crash_bank::Bank crash_pick;                          // (which crash sound comes next)
+    float crash_v = 0.0f;                              // ... how fast they met (m/s; npc/crash_sites.h)
     uint32_t crash_seq = 0; glm::vec3 crash_p{0.0f};   // a crash was heard (sound()): counts up, and where - THE CROWD takes it as a threat (npc_world.cpp)
     void sound(class WorldSound& world, class AudioEngine& audio, float dt);
     static std::vector<std::vector<Vertex>> vertices(const Model& M, const car_damage::State& st);     // the bending meshes as a damage says (a worker thread)

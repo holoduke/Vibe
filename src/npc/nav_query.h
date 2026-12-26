@@ -52,6 +52,8 @@ public:
     virtual bool path_ready(uint32_t id, std::vector<glm::vec3>& out) = 0;
     // Can somebody walk straight from a to b (feet)?
     virtual bool raycast_walkable(glm::vec3 a, glm::vec3 b) = 0;
+    // Is there a mesh at p, so that raycast_walkable's answer is the ground's and not a guess? (A simple query: its answer is all there is.)
+    virtual bool meshed(glm::vec3) { return true; }
     // Nothing solid between two points (eyes, a chest)?
     virtual bool line_clear(glm::vec3 a, glm::vec3 b) = 0;
     // Cover within `radius` of `center` (feet), appended to `out`.

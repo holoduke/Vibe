@@ -1301,6 +1301,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
         world_sound_->player_health(mp_ ? mp_->health : 0.f);
         { CPU_SCOPE("+uk-car-audio"); car_audio_tick(last_frame_dt_); }
     }
+    car_horn_tick(last_frame_dt_);         // (the horns: vehicles/car_horn.cpp)
     car_lamps_tick(last_frame_dt_);        // (every car's lamp sections: car_lamps.cpp)
 }
 

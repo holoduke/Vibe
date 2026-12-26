@@ -485,8 +485,9 @@ AudioEngine::Heard AudioEngine::Impl::spatial_update(Spatial& s, glm::vec3 pos, 
     hz = std::clamp(hz, 150.0f, 20000.0f);
     if (s.fresh) { s.doppler = dop; s.fresh = false; }
     s.doppler += (dop - s.doppler) * doppler_follow;
-    s.heard += (g - s.heard) * (g > s.heard ? rise : fall);
-    s.send  += (send - s.send) * (send > s.send ? rise : fall);
+    const float up = s.shape.sharp ? follow(dt, 0.012f) : rise, down = s.shape.sharp ? follow(dt, 0.045f) : fall;
+    s.heard += (g - s.heard) * (g > s.heard ? up : down);
+    s.send  += (send - s.send) * (send > s.send ? up : down);
     if (g <= 0.0f && s.heard < 1.0e-5f) { s.heard = 0.0f; s.send = 0.0f; }
 
     using P = sound_dsp::SpatialVoice;

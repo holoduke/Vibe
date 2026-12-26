@@ -290,7 +290,7 @@ const ActionInfo kActionInfo[kActionCount] = {
     { "Terrain wireframe",        "wireframe",  GLFW_KEY_9 },
     { "Third person",             "third_person", GLFW_KEY_T },
     { "Third person: shoulder",   "shoulder",   InputBindings::kMouseBase + GLFW_MOUSE_BUTTON_MIDDLE },
-    { "Vehicle function (siren, tipper body)", "vehicle", GLFW_KEY_G },
+    { "Horn (ambulance: siren, tipper: body)", "vehicle", GLFW_KEY_G },
     { "Weapon away (empty hands)", "holster", GLFW_KEY_0 },
     { "Next weapon (controller: hold = away)", "weapon_next", -1 },
     { "Previous weapon",          "weapon_prev", -1 },

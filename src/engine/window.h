@@ -103,7 +103,7 @@ struct InputFrame {
     bool weapon_next = false, weapon_prev = false;   // level; on the controller the next one is tap / hold (game/weapon_select.h PadTapHold)
     int  wheel = 0;               // the mouse wheel's notches since the last frame: + up (the previous weapon), - down (the next)
     bool tps_key = false;         // T; engine edge-detects: third person on / off (tps.cpp)
-    bool vehicle_key = false;     // G: the vehicle's own function (an ambulance's siren, a tipper's body; jeep.cpp car_work_tick)
+    bool vehicle_key = false;     // G: the horn, or the vehicle's own function (an ambulance's siren, a tipper's body; jeep.cpp car_work_tick)
     bool shoulder_key = false;    // middle mouse; engine edge-detects: the third-person camera's other shoulder
     bool fire = false;     // left mouse, edge-triggered (one click = one)
     bool fire_held = false; // left mouse, level (true while button is down)

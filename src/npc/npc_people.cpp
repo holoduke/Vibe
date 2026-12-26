@@ -1049,6 +1049,16 @@ float World::Impl::player_stride(const Agent& a, glm::vec2 dir, float distance) 
     return distance;
 }
 
+// HOW MUCH FASTER THAN HIS OWN PACE he walks now (2026-12-26). In the rain whoever is in the open makes haste - some more than
+// others, and never as fast as a jog -, under a roof he does not (asked again every 0.7 s); a horn right behind him: npc/horn.h.
+float World::Impl::haste(Agent& a) {
+    if (a.scurry > clock) return horn::kScurryPace;
+    const float wet = std::clamp((0.85f - fair) / 0.6f, 0.0f, 1.0f);
+    if (wet <= 0.0f || a.indoors) return 1.0f;
+    if (roof_over && clock >= a.roof_at) { a.roofed = roof_over(a.pos); a.roof_at = clock + 0.7f; }
+    return a.roofed ? 1.0f : 1.0f + wet * (0.16f + 0.22f * crowd::hash01(uint32_t(&a - agents.data()), 71u));
+}
+
 void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrived, float near_, float run, float v_plan) {
     dt = std::min(dt, 0.2f);               // (how it turns is written for short steps: somebody who rested and sets off within a second's step - THE BRAIN)
     const glm::vec2 d(target.x - a.pos.x, target.z - a.pos.z);
@@ -1070,7 +1080,10 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
         a.civic.stair+=std::min(dt*5.f,1.f)*(grade-a.civic.stair);
     }
     const float gait=a.civic.resident ? (.88f+.12f*a.civic.energy)*(1.f-.09f*population.cold)*(1.f-.11f*a.street_caution)*(1.f-.28f*std::abs(a.civic.stair)) : 1.f;
-    const float pace = std::min(run > 0.0f ? run : kWalk * kPace[a.look % 8]*gait, v_plan);
+    const float quick = run > 0.0f ? 1.0f : haste(a);
+    static const bool one_line = std::getenv("VIBE_ONE_LINE") != nullptr;
+    const float own = one_line ? 1.0f : walkpath::pace_of(uint32_t(&a - agents.data()));
+    const float pace = std::min(run > 0.0f ? run : std::min(kWalk * kPace[a.look % 8] * own * gait * quick, std::max(kWalk * 1.35f, kWalk * gait)), v_plan * quick);
     if (a.crowd && dist > 0.45f) {                         // (one of the crowd: his velocity among the people round him - npc/avoid.h)
         const float vp = std::max(pace, 0.2f);
         const glm::vec2 v = crowd_avoid(a, want * vp, vp * 1.15f);
@@ -2411,7 +2424,11 @@ void World::Impl::plan_walk(Agent& a, const std::vector<glm::vec3>& first, uint8
     while (j-- > 0 && a.tasks[j].type == GoPoint) { c.push_back(a.tasks[j].p); a.wp_marks.push_back({ 0.0f, 2 }); last = GoPoint; }
     const Task* after = (j < a.tasks.size()) ? &a.tasks[j] : nullptr;          // (j wrapped round: nothing after)
     walkpath::Params P;
-    P.v_cruise = kWalk * kPace[a.look % 8];
+    // (EVERYBODY HIS OWN LINE, pace and corners: npc/own_line.h. VIBE_ONE_LINE=1: all on one line, as before 2026-12-26)
+    static const bool one_line = std::getenv("VIBE_ONE_LINE") != nullptr;
+    const uint32_t me = uint32_t(&a - agents.data());
+    P.v_cruise = kWalk * kPace[a.look % 8] * (one_line ? 1.0f : walkpath::pace_of(me));
+    if (!one_line) P.wide = walkpath::corner_of(me);
     P.v_start = a.walk_v;
     P.stop_end = after ? (after->type != GoNode) : (last == GoPoint);
     P.shift = first_kind == 1 ? 1.0f : 0.5f;       // (a navmesh's corner is the inside of the bend; a graph's node lies in the open)
@@ -2421,6 +2438,13 @@ void World::Impl::plan_walk(Agent& a, const std::vector<glm::vec3>& first, uint8
     if (nav) ok = [this](glm::vec3 p, glm::vec3 q) { return nav->raycast_walkable(p, q); };
     walkpath::build(a.wp, c, P, ok);
     if (!a.wp.valid()) { drop_plan(a); return; }
+    if (nav && !one_line && nav->meshed(a.pos) && nav->meshed(a.wp.pts.back().p)) {
+        // (a party that walks together: a place each beside the others)
+        int row = -1;
+        if (a.civic.leader >= 0) { row = 0; for (size_t i = 0; i < size_t(me); ++i) row += agents[i].kind == Kind::Person && agents[i].civic.leader == a.civic.leader; }
+        walkpath::apply(a.wp, walkpath::own_line(row >= 0 ? uint32_t(a.civic.leader) : me, uint32_t(std::max(clock, 0.0f) / 300.0f), row), ok,
+                        [&](glm::vec3 p) { return crossings && crossings->on_road(p) ? 0.5f : 2.0f; });
+    }
     for (size_t i = 0; i < a.wp_marks.size(); ++i) a.wp_marks[i].s = a.wp.corner_s[i + 1];
     a.wp_on = true; a.wp_s = 0.0f; a.wp_best = 0.0f; a.wp_still = 0.0f; a.wp_mi = 0;
     ++walk_plans;

@@ -94,6 +94,14 @@ constexpr float kRoomSector = 1.05f;       // ... and nobody within this angle (
 constexpr float kMakeRoom = 14.0f;         // a paramedic this near the body counts
 constexpr float kStayMin = 150.0f, kStayMax = 300.0f;      // how long one stays at most
 
+// A WRECK (2026-12-26; which crash is one: npc/crash_sites.h): a car that stands where it crashed is looked at too - by a
+// few who are near, soon, from a car's length away and off the road, and not for long.
+constexpr float kWreckReach = 45.0f;       // who is this near may come
+constexpr int   kWreckMax = 4;
+constexpr float kWreckEvery = 5.0f;        // one more allowed every so many seconds
+constexpr float kWreckStayMin = 35.0f, kWreckStayMax = 80.0f;
+constexpr int   kWreckTries = 15;          // places looked at for one who comes
+
 inline float hash01(uint32_t a, uint32_t b) {
     uint32_t h = a * 2654435761u ^ (b + 0x9e3779b9u + (a << 6) + (a >> 2));
     h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
@@ -190,6 +198,17 @@ inline int gather_limit(float age, float delay, float quiet) {
     return std::min(kGatherMax, 1 + int((age - delay) / kGatherEvery));
 }
 inline float gather_delay(uint32_t body) { return kGatherDelayMin + (kGatherDelayMax - kGatherDelayMin) * hash01(body, 17u); }
+
+inline int   wreck_limit(float age, float delay) { return age < delay ? 0 : std::min(kWreckMax, 1 + int((age - delay) / kWreckEvery)); }
+inline float wreck_delay(uint32_t id) { return 4.0f + 6.0f * hash01(id, 19u); }
+// Place k round a wreck: golden-angle steps, every one at one of three distances (the far one: over the verge of a road).
+inline glm::vec3 wreck_slot(glm::vec3 car, int k, uint32_t seed) {
+    const float ang = 6.2831853f * hash01(seed, 3u) + 2.3999632f * float(k);
+    const float r = (k % 3 == 0 ? 5.6f : k % 3 == 1 ? 8.2f : 11.5f) + 1.2f * hash01(seed + uint32_t(k) * 7919u, 5u);
+    return car + glm::vec3(std::cos(ang) * r, 0.0f, std::sin(ang) * r);
+}
+// (one in three has the phone out; nobody kneels, nobody points)
+inline uint8_t wreck_manner(int k, uint32_t seed) { return (uint32_t(k) + uint32_t(hash01(seed, 11u) * 3.0f)) % 3u == 1u ? kRingPhone : kRingWatch; }
 
 // THE RING. Place k (0, 1, ...) round a body: golden-angle steps (any number of places spread round),
 // a radius between kRingMin and kRingMax of its own. `room` (x, z; zero = none): the way from the body

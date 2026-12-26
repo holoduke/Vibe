@@ -792,6 +792,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/vehicles/car_view.cpp
     src/engine/vk_engine/vehicles/car_lights_fx.cpp
     src/engine/vk_engine/vehicles/car_audio.cpp
+    src/engine/vk_engine/vehicles/car_horn.cpp
     src/engine/vk_engine/vehicles/car_net.cpp
     src/engine/vk_engine/vehicles/car_seats.cpp
     src/engine/vk_engine/vehicles/car_colliders.cpp

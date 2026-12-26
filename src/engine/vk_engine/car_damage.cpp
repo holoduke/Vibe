@@ -305,7 +305,7 @@ void VulkanEngine::CarDamageState::sound(WorldSound& world, AudioEngine& audio, 
         world.play_at(id, hard.p, vol, 0.10f, 0.05f);
         bang_wait = crash ? 0.15f : 0.4f;       // (a car held against a wall knocks, it does not rattle)
         if (crash) crash_wait=bang_wait;
-        if (crash) { ++crash_seq; crash_p = hard.p; }      // (THE CROWD: people near look - npc_world.cpp)
+        if (crash) { ++crash_seq; crash_p = hard.p; crash_v = hard.closing; }      // (THE CROWD: people near look - npc_world.cpp)
         if (g_log()) log::infof("[car damage] sound: %s at %.1f m/s, volume %.2f", crash_bank::file(clip).c_str(), double(hard.closing), double(vol));
     }
     if (slid.slide > 1.2f && scrape_wait <= 0.0f) {

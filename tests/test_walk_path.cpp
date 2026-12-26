@@ -508,3 +508,70 @@ TEST_CASE("Shoulder contact needs relative approach and has a refractory interva
     social::decide(m,traits,.2f,p,wish,&peer,1);
     CHECK(m.cue.bump==0.f);
 }
+
+// ---- everybody his own line (npc/own_line.h, 2026-12-26)
+#include "npc/own_line.h"
+
+TEST_CASE("own line: people going the same way each walk a line of their own, at a slant they can walk", "[npc][walkpath][ownline]") {
+    wp::Params prm; prm.v_start = 1.0f; prm.shift = 0.0f;
+    std::vector<float> at20;
+    float most = 0.0f;
+    for (uint32_t who = 0; who < 200; ++who) {
+        prm.wide = wp::corner_of(who);
+        CHECK(wp::pace_of(who) >= 0.94f); CHECK(wp::pace_of(who) <= 1.06f);
+        wp::Plan P; wp::build(P, { { 0, 0, 0 }, { 40, 0, 0 }, { 40, 0, 30 } }, prm);
+        wp::apply(P, wp::own_line(who, 7u), {});
+        // from where he is, to where the way ends, the marks in order
+        CHECK(glm::distance(P.pts.front().p, glm::vec3(0.0f)) < 1e-4f);
+        CHECK(glm::distance(P.pts.back().p, glm::vec3(40.0f, 0.0f, 30.0f)) < 1e-3f);
+        CHECK(P.corner_s[0] == 0.0f); CHECK(P.corner_s[2] == P.len); CHECK(std::abs(P.corner_s[1] - 40.0f) < 3.5f);
+        for (size_t i = 1; i < P.pts.size(); ++i) {
+            REQUIRE(P.pts[i].s > P.pts[i - 1].s);
+            if (P.pts[i].p.x < 34.0f && i + 1 < P.pts.size()) {
+                const glm::vec3 d = P.pts[i].p - P.pts[i - 1].p;
+                most = std::max(most, std::abs(std::atan2(d.z, d.x)));
+            }
+        }
+        glm::vec3 p = wp::at(P, 20.0f); at20.push_back(p.z);       // (walking to +x, his right is +z)
+    }
+    CHECK(most < 0.25f);                                           // (14 degrees at the very most, where he comes on to his line)
+    std::sort(at20.begin(), at20.end());
+    CHECK(at20[100] > 0.2f); CHECK(at20[100] < 0.6f);              // (most keep right)
+    CHECK(at20[180] - at20[20] > 0.45f);                           // (and not all on one line)
+    CHECK(at20.front() > -0.45f); CHECK(at20.back() < 1.25f);
+    // the same person: the same line a moment later, another in a while
+    CHECK(wp::own_line(5, 1).side == wp::own_line(5, 1).side);
+    CHECK(wp::own_line(5, 1).side != wp::own_line(5, 2).side);
+    // three who walk together: beside each other
+    CHECK(wp::own_line(9, 1, 1).side - wp::own_line(9, 1, 0).side > 0.7f);
+    CHECK(wp::own_line(9, 1, 2).side - wp::own_line(9, 1, 1).side > 0.7f);
+}
+
+TEST_CASE("own line: never off the ground there is, and in good time round a post", "[npc][walkpath][ownline]") {
+    const auto path = l_path();
+    wp::Params prm; prm.v_cruise = 1.35f; prm.shift = 1.0f;
+    int moved = 0;
+    for (uint32_t who = 0; who < 150; ++who) {
+        prm.wide = wp::corner_of(who);
+        wp::Plan P; wp::build(P, path, prm, walk_L);
+        const wp::Plan Q = P;
+        wp::apply(P, wp::own_line(who, 1u), walk_L);
+        for (size_t i = 0; i < P.pts.size(); ++i) {
+            if (in_L({ Q.pts[i].p.x, Q.pts[i].p.z })) CHECK(in_L({ P.pts[i].p.x, P.pts[i].p.z }));
+            moved += glm::distance(P.pts[i].p, Q.pts[i].p) > 0.1f;
+        }
+    }
+    CHECK(moved > 500);
+    // a post of 60 cm on his side of the way
+    const glm::vec2 post(20.0f, 0.75f);
+    auto ok = [&](glm::vec3 a, glm::vec3 b) {
+        for (int i = 0; i <= 20; ++i) { const glm::vec3 q = glm::mix(a, b, float(i) / 20.0f); if (glm::distance(glm::vec2(q.x, q.z), post) < 0.6f) return false; }
+        return true;
+    };
+    for (uint32_t who = 0; who < 100; ++who) {
+        wp::Plan P; wp::build(P, { { 0, 0, 0 }, { 40, 0, 0 } }, prm, ok);
+        wp::apply(P, wp::own_line(who, 1u), ok);
+        CHECK(dist_to_plan(P, post) > 0.5f);
+        for (size_t i = 1; i + 1 < P.pts.size(); ++i) { const glm::vec3 d = P.pts[i].p - P.pts[i - 1].p; CHECK(std::abs(std::atan2(d.z, d.x)) < 0.27f); }
+    }
+}

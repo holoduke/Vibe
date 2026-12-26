@@ -46,6 +46,7 @@ struct Params {
     float a_lat = 1.0f;            // m/s2 sideways in a bend
     float w_max = 1.8f;            // rad/s the planned way turns at most
     float decel = 0.6f, accel = 0.8f;      // m/s2 along the way
+    float wide = 1.0f;             // how wide he takes a corner (npc/own_line.h corner_of)
 };
 
 struct Pt { glm::vec3 p{0.0f}; float s = 0.0f; float v = 0.0f; };
@@ -107,7 +108,7 @@ inline void build(Plan& P, const std::vector<glm::vec3>& c, const Params& prm, c
         const float side = (din.x * dout.y - din.y * dout.x) >= 0.0f ? 1.0f : -1.0f;    // (which way the arc bends)
         // (the leg before may be shared with the arc before: half of it; the first leg is his alone, nearly all of it)
         const float t_max = std::min(i == 1 ? 0.9f * la : 0.5f * la, i + 2 == c.size() ? 0.6f * lb : 0.5f * lb);
-        const float t_want = std::min(tangent_len(vc), t_max);
+        const float t_want = std::min(tangent_len(vc) * prm.wide, t_max);
         bool done = false;
         // tries: (how far out, how big) - smaller and less far out until the walkable check passes
         const float tries[4][2] = { { prm.shift, 1.0f }, { prm.shift * 0.5f, 0.6f }, { 0.0f, 0.35f }, { 0.0f, 0.15f } };

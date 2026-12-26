@@ -578,7 +578,8 @@ void VulkanEngine::npc_car_test(InputFrame& in) {
 // the driver of a players' tipper raises and lowers its body with the same key - up in 6 s, down in 8 s, as the quarry's
 // lorries do (npc/quarry.cpp Tip), only while it stands or creeps - and the load it was taken with pours out
 // of the tail once the body is past half-way (grit and dust, as at a drop). Every machine sees both through
-// net::CarState::extra. Hooks: VIBE_TEST_CAR_WORK=<frame>: at that frame the driven car's siren goes on / its
+// net::CarState::extra. In every other car G is the horn, for as long as it is held (2026-12-26; the same bit: car_horn.cpp).
+// Hooks: VIBE_TEST_CAR_WORK=<frame>: at that frame the driven car's siren goes on / its
 // body goes up (tests).
 void VulkanEngine::car_work_tick(JeepState& J, float dt, bool driven, bool key) {
     const int kind = dir_kind(J.dir);
@@ -587,6 +588,7 @@ void VulkanEngine::car_work_tick(JeepState& J, float dt, bool driven, bool key) 
             if (kind == npc::kAmbulance) J.siren = !J.siren;
             if (kind == npc::kTipper) J.tip_want = J.tip_want > 0.5f ? 0.0f : 1.0f;
         }
+        if (kind != npc::kAmbulance && kind != npc::kTipper) J.siren = key;      // (any other car: the horn, while it is held - car_horn.cpp)
         J.prev_g = key;
         if (static const int at = std::getenv("VIBE_TEST_CAR_WORK") ? std::atoi(std::getenv("VIBE_TEST_CAR_WORK")) : -1; at >= 0 && int(frame_number_) == at) {
             if (kind == npc::kAmbulance) J.siren = true;

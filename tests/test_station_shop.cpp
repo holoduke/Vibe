@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -57,8 +58,22 @@ struct Mesh final : npc::NavQuery {      // (as the game asks it: vk_engine/peop
     nav::NavWorld w;
     Mesh() { w.start(); w.add_package("service_station", kPlace + "service_station.navtiles", glm::dmat4(1.0)); REQUIRE(w.wait_idle()); }
     ~Mesh() override { w.stop(); }
-    uint32_t request_path(glm::vec3 a, glm::vec3 b, float r) override { const uint32_t id = w.request_path_strict(a, b, r); w.wait_idle(); return id; }
-    bool path_ready(uint32_t id, std::vector<glm::vec3>& out) override { return w.path_ready(id, out); }
+    // (the answer is there when the walker asks for it, as fast as the thread makes it: waiting until the whole thread was idle cost
+    //  15 - 30 ms of sleep a path, thousands of paths a crowd - two minutes of nothing: 2026-12-26)
+    std::map<uint32_t, std::vector<glm::vec3>> answers;
+    uint32_t request_path(glm::vec3 a, glm::vec3 b, float r) override {
+        const uint32_t id = w.request_path_strict(a, b, r);
+        std::vector<glm::vec3> way;
+        for (const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10); std::chrono::steady_clock::now() < end; std::this_thread::yield())
+            if (w.path_ready(id, way)) { answers[id] = way; break; }
+        return id;
+    }
+    bool path_ready(uint32_t id, std::vector<glm::vec3>& out) override {
+        const auto it = answers.find(id);
+        if (it == answers.end()) return w.path_ready(id, out);
+        out = it->second; answers.erase(it);
+        return true;
+    }
     bool raycast_walkable(glm::vec3 a, glm::vec3 b) override { return w.raycast_walkable(a, b); }
     bool line_clear(glm::vec3 a, glm::vec3 b) override { return w.line_clear(a, b); }
     void cover_candidates(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) override { w.cover_candidates(c, r, out); }
@@ -241,6 +256,13 @@ static void shop_lives(uint32_t seed) {
 TEST_CASE("station shop: people browse, queue, pay, sit and come and go; nobody is stuck or in the furniture", "[station_shop]") { shop_lives(20261124u); }
 // (a jam that needs the wrong three people shows in one of these; a minute each, so not in the quick set: tools/dev/slow_tests.txt)
 TEST_CASE("station shop, three more crowds: nobody is stuck or in the furniture", "[station_shop]") { for (uint32_t seed : { 7u, 4711u, 99u }) shop_lives(seed); }
+
+// (many more, for after a change of how people walk: vibe_tests "[.shopcrowds]", VIBE_TEST_SEEDS=<from>,<how many>)
+TEST_CASE("station shop: any number of crowds", "[.shopcrowds]") {
+    int from = 100, n = 8;
+    if (const char* e = std::getenv("VIBE_TEST_SEEDS")) std::sscanf(e, "%d,%d", &from, &n);
+    for (int s = from; s < from + n; ++s) shop_lives(uint32_t(s));
+}
 
 // ---- a wall is a wall every time it is asked: the nav thread took its lock a hundred times a second with nothing to do, and a question that came
 //      in that moment was answered "walk on" (2026-12-26: the crowd above ended up in a shelf, with the same seed, one run in a few)

@@ -368,6 +368,10 @@ public:
     void road_incident(int victim, float closing, bool fatal, uint32_t driver, uint32_t car);
     void configure_town(std::string path, town::Parallel parallel={}, int residents=10000);
     void set_cold(float cold);
+    // Whether a roof is over a place: in the rain (set_fair_weather) whoever walks in the open walks faster.
+    void set_roofs(std::function<bool(glm::vec3)> over);
+    // A horn sounded at `pos` by a car that looks along `yaw` (npc/horn.h): who walks right in front of it makes haste.
+    void horn(glm::vec3 pos, float yaw);
     void set_street_conditions(float puddles,const std::vector<glm::vec3>& works);
     void local_player(glm::vec3 feet,bool seated,bool driving);
     // Local driver only. A null seat ends the ride.
@@ -599,7 +603,9 @@ public:
     // The bodies lying in the world now (the game's ragdolls; the same id for the same body): a new one
     // is somebody fallen - after a while the curious gather round it; one no longer there is taken away
     // - they go back to their day.
-    struct Body { uint32_t id = 0; glm::vec3 pos{0.0f}; };
+    // `wreck`: a car that stands where it crashed (npc/crash_sites.h) - looked at as well, by fewer, sooner, from the side of
+    // the road and not for as long (crowd.h "A WRECK"); nobody is frightened by it.
+    struct Body { uint32_t id = 0; glm::vec3 pos{0.0f}; bool wreck = false; };
     void set_bodies(const std::vector<Body>& bodies);
     // Where paramedics are (and their stretchers): those round a body make room for them.
     void set_make_room(const std::vector<glm::vec3>& pts);

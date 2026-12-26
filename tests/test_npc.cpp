@@ -2916,6 +2916,57 @@ TEST_CASE("npc crowd: a shot scatters the site's people, they calm down; a body 
     REQUIRE(w.sane());
 }
 
+TEST_CASE("npc crowd: a wreck draws a few from the side who look at it for a while; nobody is frightened", "[npc][crowd][horn]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
+    w.set_road(ring_road());
+    w.populate(12);
+    run(w, 60.0f);
+    const glm::vec3 car(0.0f, 0.0f, 4.0f);
+    w.set_bodies({ { 0x60000000u, car, true } });
+    int most = 0; bool afraid = false;
+    for (int i = 0; i < 90; ++i) {
+        run(w, 1.0f);
+        const auto c = w.crowd_count();
+        most = std::max(most, c.gathering); afraid = afraid || c.fleeing + c.hiding > 0;
+    }
+    INFO(w.crowd_log());
+    CHECK(most >= 1); CHECK(most <= npc::crowd::kWreckMax);
+    CHECK_FALSE(afraid);
+    w.set_bodies({});
+    run(w, 1.0f);
+    CHECK(w.crowd_count().gathering == 0);
+    REQUIRE(w.sane());
+}
+
+TEST_CASE("npc people: who walks in the open hurries in the rain, not under a roof; a horn behind him makes him hurry too", "[npc][horn]") {
+    auto fastest = [](float fair, bool roof, bool horn) {
+        npc::World w;
+        REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
+        w.set_road(ring_road());
+        w.set_fair_weather(fair);
+        w.set_roofs([roof](glm::vec3) { return roof; });
+        w.populate(12);
+        run(w, 20.0f);
+        float top = 0.0f; std::vector<npc::View> v;
+        for (int i = 0; i < 700; ++i) {
+            run(w, 0.1f);
+            w.views(v);
+            for (const npc::View& p : v) if (p.kind == npc::Kind::Person && !p.hidden && p.pose == npc::Pose::Walk && npc::dress_of(p.look) != npc::Dress::Soldier) {
+                if (horn && i % 20 == 0) w.horn(p.pos + glm::vec3(0.0f, 0.0f, 3.0f), 0.0f);
+                top = std::max(top, p.speed / npc::kPace[p.look % 8]);
+            }
+        }
+        REQUIRE(w.sane());
+        return top;
+    };
+    const float dry = fastest(1.0f, false, false), wet = fastest(0.0f, false, false), in = fastest(0.0f, true, false), honked = fastest(1.0f, false, true);
+    INFO("dry " << dry << ", wet " << wet << ", under a roof " << in << ", a horn " << honked);
+    CHECK(wet > dry * 1.12f);
+    CHECK(in < dry * 1.05f);
+    CHECK(honked > dry * 1.2f);
+}
+
 // A STEP'S SOUND PROBES ARE BOUNDED (2026-12-05): a probe is 0.07 - 0.13 ms of the frame thread; a bombing wave's
 // blasts in one step asked 48 each and everyone who fled asked 4 more each - 25 - 33 ms frames at the station.
 TEST_CASE("npc crowd: five blasts in one step ask at most the step's probes; the next step has its own", "[npc][crowd][stall]") {

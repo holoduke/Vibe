@@ -406,13 +406,13 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
     case Mood::Gather: {
         const BodyAt* b = body_of(a.body);
         if (!b) { a.stay = 0.0f; a.pose = Pose::Stand; a.speed = 0.0f; break; }
-        glm::vec2 room(0.0f); float rd = crowd::kMakeRoom;
+        glm::vec2 room(0.0f); float rd = b->wreck ? 0.0f : crowd::kMakeRoom;
         for (const glm::vec3& m : make_room) { const float d = glm::distance(glm::vec2(m.x, m.z), glm::vec2(b->pos.x, b->pos.z)); if (d < rd) { rd = d; room = glm::vec2(m.x - b->pos.x, m.z - b->pos.z); } }
         if (glm::dot(room, room) > 1e-6f) room = glm::normalize(room);
-        glm::vec3 slot = crowd::ring_slot(b->pos, a.ring, b->id, room);
+        glm::vec3 slot = b->wreck ? crowd::wreck_slot(b->pos, a.ring, b->id) : crowd::ring_slot(b->pos, a.ring, b->id, room);
         const float r = glm::distance(glm::vec2(slot.x, slot.z), glm::vec2(b->pos.x, b->pos.z));
-        a.manner = crowd::ring_manner(a.ring, b->id, r, glm::dot(room, room) > 0.0f);
-        if (const auto* m=population.continuity.recall(a.resident,population.minute)) {
+        a.manner = b->wreck ? crowd::wreck_manner(a.ring, b->id) : crowd::ring_manner(a.ring, b->id, r, glm::dot(room, room) > 0.0f);
+        if (const auto* m=b->wreck ? nullptr : population.continuity.recall(a.resident,population.minute)) {
             const auto& e=m->event;
             if (population.minute-e.when<=20 && glm::distance(glm::vec2(b->pos.x,b->pos.z),glm::vec2(e.x,e.z))<14.f) {
                 if (m->response==town::Response::Call) a.manner=kRingPhone;
@@ -434,7 +434,7 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
             a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f;
             if (glm::dot(to_b, to_b) > 0.01f) turn_to(a, yaw_of(to_b), dt);
             a.style = a.manner == kRingWatch ? 7 : a.manner == kRingPhone ? 3 : a.manner == kRingPoint ? 5 : 0;
-            a.aim = b->pos + glm::vec3(0.0f, 0.2f, 0.0f);
+            a.aim = b->pos + glm::vec3(0.0f, b->wreck ? 0.8f : 0.2f, 0.0f);
         }
         break; }
     default: break;
@@ -563,22 +563,34 @@ void World::Impl::crowd_tick(float dt) {
     }
 }
 
+bool World::Impl::stroll_ok(glm::vec3 a, glm::vec3 b) const {
+    if (nav && nav->raycast_walkable(a, b)) return true;
+    if (!ground_ok) return !nav;
+    const glm::vec2 p(a.x, a.z), q(b.x, b.z);
+    const int n = std::max(1, int(glm::distance(p, q) / 1.5f));
+    for (int i = 0; i <= n; ++i) { const glm::vec2 m = glm::mix(p, q, float(i) / float(n)); if (!ground_ok(m.x, m.y)) return false; }
+    for (const NoWalk& w : no_walk) if (w.crosses(p, q)) return false;
+    return !cover || !cover(b + glm::vec3(0.0f, 1.1f, 0.0f), a + glm::vec3(0.0f, 1.1f, 0.0f));
+}
+
 void World::Impl::crowd_gather() {
     if (steps % 10 != 0) return;
     for (BodyAt& b : bodies) {
-        const int lim = crowd::gather_limit(clock - b.t0, b.delay, clock - b.last_shot);
+        const int lim = b.wreck ? (clock - b.last_shot < crowd::kGatherQuiet && b.last_shot > b.t0 ? 0 : crowd::wreck_limit(clock - b.t0, b.delay))
+                                : crowd::gather_limit(clock - b.t0, b.delay, clock - b.last_shot);
         if (lim <= 0 || clock < b.next) continue;
         int have = 0;
         for (const Agent& a : agents) have += (a.kind == Kind::Person && a.mood == Mood::Gather && a.body == b.id) ? 1 : 0;
         if (have >= lim) continue;
-        int best = -1; float bd = crowd::kGatherReach;
+        int best = -1; const float reach = b.wreck ? crowd::kWreckReach : crowd::kGatherReach; float bd = reach;
         for (size_t i = 0; i < agents.size(); ++i) {
             const Agent& a = agents[i];
-            if (!crowd_can(a) || a.fear > 0.15f || !(a.mood == Mood::Calm || a.mood == Mood::Alert) || a.looked == b.id) continue;
+            if (!crowd_can(a) || a.fear > (b.wreck ? crowd::kCrashMax : 0.15f) || !(a.mood == Mood::Calm || a.mood == Mood::Alert) || a.looked == b.id) continue;
             if (a.act == uint8_t(Act::CarEnter) || a.act == uint8_t(Act::CarExit) || (a.role == Commuter && a.cm_state == 1)) continue;
             float d = glm::distance(a.pos, b.pos);
-            if (d>=crowd::kGatherReach) continue;
-            if (const auto* m=population.continuity.recall(a.resident,population.minute)) {
+            if (d>=reach) continue;
+            if (b.wreck && (a.pose == Pose::Sit || a.pose == Pose::Work || a.act || a.indoors)) continue;      // (who sits or works only looks up)
+            if (const auto* m=b.wreck ? nullptr : population.continuity.recall(a.resident,population.minute)) {
                 const auto& e=m->event;
                 if (population.minute-e.when<=20 && glm::distance(glm::vec2(b.pos.x,b.pos.z),glm::vec2(e.x,e.z))<14.f) {
                     if (m->response==town::Response::Alarm || m->response==town::Response::Victim) continue;
@@ -590,6 +602,25 @@ void World::Impl::crowd_gather() {
         }
         if (best < 0) continue;
         Agent& a = agents[size_t(best)];
+        if (b.wreck) {      // (his place: the nearest to him that he gets to without a road or a wall between; none: he stays where he is, and is not asked again)
+            int at = -1; float sd = 1e9f;
+            for (int k = 0; k < crowd::kWreckTries; ++k) {
+                glm::vec3 p = crowd::wreck_slot(b.pos, k, b.id);
+                if (ground_h) p.y = ground_h(p.x, p.z);
+                const float d = glm::distance(p, a.pos);
+                if (d >= sd || std::abs(p.y - a.pos.y) > 4.0f) continue;
+                bool taken = false;
+                for (const Agent& o : agents) taken = taken || (o.mood == Mood::Gather && o.body == b.id && o.ring == k);
+                if (!taken && stroll_ok(a.pos, p)) { sd = d; at = k; }
+            }
+            if (at < 0) { a.looked = b.id; continue; }
+            a.fear = 0.0f;
+            crowd_set(a, Mood::Gather);
+            a.body = b.id; a.ring = at; a.stay = crng.range(crowd::kWreckStayMin, crowd::kWreckStayMax);
+            b.next = clock + crng.range(1.0f, 5.0f);
+            clog << "person " << best << " (" << role_name(a.role) << ") comes to look at wreck " << b.id << " (" << int(bd) << " m off, place " << at << ")\n";
+            continue;
+        }
         a.fear = 0.0f;
         crowd_set(a, Mood::Gather);
         a.body = b.id; a.ring = b.slots++; a.stay = crng.range(crowd::kStayMin, crowd::kStayMax);

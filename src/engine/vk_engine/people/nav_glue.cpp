@@ -60,6 +60,7 @@ struct StrictNav final : public npc::NavQuery {
     uint32_t request_path(glm::vec3 a, glm::vec3 b, float r) override { return w->request_path_strict(a, b, r); }
     bool path_ready(uint32_t id, std::vector<glm::vec3>& out) override { return w->path_ready(id, out); }
     bool raycast_walkable(glm::vec3 a, glm::vec3 b) override { return w->raycast_walkable(a, b); }
+    bool meshed(glm::vec3 p) override { return w->has_mesh_at(p); }
     bool line_clear(glm::vec3 a, glm::vec3 b) override { return w->line_clear(a, b); }
     void cover_candidates(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) override { w->cover_candidates(c, r, out); }
 };

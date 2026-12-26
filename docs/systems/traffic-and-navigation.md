@@ -378,7 +378,7 @@ The new lanes, bays and workers follow the old entries so a previously saved jou
   swing wide and go in straight were tried and made it worse (in a 5.5 m aisle the swing meets the row opposite) - so
   `pick_bay` takes a bay with nobody either side while there is one (the car park fills every other bay first).
   Measured then: 0 overlap frames in 3600, stuck 13 (none at a bay).
-- **Not done**: no horn sound; a station car does not reverse to get round somebody; the ambulance does not reverse to
+- **Not done**: a station car does not reverse to get round somebody; the ambulance does not reverse to
   get round a blockage; a jam in a player's sight waits rather than resolves.
 
 ## The jam ladder: nobody waits for ever at a hole (2026-12-05)
@@ -734,6 +734,44 @@ turned - through a corner their feet swung round under a turning statue. **Now**
 - **Tests**: `tests/anim/test_future.cpp` `[future]` (sample timing against the drawn moment for lag 0 - 0.1 s and slot ages,
   a corner in the body's frame at any yaw, a stop's place / time / facing / no wish, the motion fallback straight, turning
   and slowing to a stop, stale samples skipped, old slots refused).
+
+## Everybody his own line (2026-12-26)
+
+The owner: "more natural walking and path following". Measured first (`VIBE_DUMP_WALK=<file.csv>` writes who walks where;
+`python tools/perf/walk_report.py <file.csv>` makes the numbers): the curves of the section above were smooth, but they were
+the SAME curve for everybody. Of the walking near another person's way, 52 % at Shoreside and 98 % on the hotel's plaza went
+within 12 cm of his very line, all of it at one pace: beads on a string.
+
+`npc/own_line.h` moves the planned curve sideways, for each walker by his own measure: a SIDE (most of them some 40 cm to the
+right of the middle, so two streams pass without a dodge; the people of a party beside each other), a slow SWAY of about
+10 cm, CORNERS cut or walked wide, a PACE a few per cent off the next one's. `walkable` is asked every 0.9 m from the common
+line out to his, and he comes in where it says no. No mesh to ask (a far site): the common line. On a zebra 0.5 m at most.
+
+The drivers on foot (`commute.cpp`: `begin_walk`, `own_side`, `walk_pace`, `walk_on_clear`) walk a polyline of their own with
+no mesh; they get the same measures with the clearance they ask of the vehicles anyway. Somebody slower on the same way is
+OVERTAKEN, and followed at his pace until there is room; a person BESIDE a walker is not in his way (he used to stop for a
+tick, walk up, stop again).
+
+| | the same line as another | |
+|---|---|---|
+| Shoreside | 52 % -> 26 % | |
+| the hotel's plaza | 98 % -> 20 % | |
+
+Cost: the walking part of the NPC world's step at Shoreside 92 -> 130 us, ten times a second (0.02 ms a frame). `VIBE_ONE_LINE=1`: as before, to
+compare. Tests: `[ownline]` in `tests/test_walk_path.cpp`. **Not done**: the feet of the "on the spot" walk loops
+(`walk_pockets`, `walk_phone`) still slide some 10 cm/s.
+
+## The horn, haste in the rain, a crash is looked at (2026-12-26)
+
+- **The horn** (`npc/horn.h`: when; `vehicles/car_horn.cpp`: what a driver sees, and the sound). A driver held up by a player -
+  on foot or in a car, nothing that excuses it - taps after 1.7 s x his patience, then twice, then longer, five times at most.
+  A hard brake for a player: one blast. Never in an ordinary queue (another car between them), never at a light. A car edging up
+  under 1.6 m/s counts as held up. Every machine works it out from its own views: nothing on the network. The three sounds
+  (`assets/sounds/horn_small.wav`, `horn_large.wav`, `horn_truck.wav`) are made by `engine/horn_synth.h`; the hidden test
+  `vibe_tests "[.hornfiles]"` writes them again. `VIBE_LOG_HORN=1`: each blast; `=2`: every near driver once a second.
+- **In the rain** whoever walks in the open makes haste, some more than others (`npc_people.cpp`).
+- **A crash is a sight** (`npc/crash_sites.h`: which blow is one; `crowd.h` "A WRECK": who comes and how near): cars that
+  met at 8 m/s or more and still stand there draw a few people for up to three minutes. Tests: `[horn]`, `[npc]`.
 
 ## Leftovers: the bartender's brows and smile, long sleeves, out of a high cab, a talker's elbow, the keeper's wrists (2026-12-10, agent "left")
 Five open items of the MetaHuman / animation rounds. Cook-side changes work on a COPY of the cooked people

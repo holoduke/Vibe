@@ -927,6 +927,13 @@ void World::set_time_of_day(float hours) {
     d_->population.observe(d_->hours);
 }
 void World::set_fair_weather(float fair) { d_->fair = fair; }
+void World::set_roofs(std::function<bool(glm::vec3)> over) { d_->roof_over = std::move(over); }
+void World::horn(glm::vec3 pos, float yaw) {
+    if (d_->is_replica) return;
+    for (Agent& a : d_->agents)
+        if (a.kind == Kind::Person && a.pose == Pose::Walk && !a.hidden && a.mood == Mood::Calm && std::abs(a.pos.y - pos.y) < 3.0f &&
+            horn::ahead({ pos.x, pos.z }, yaw, { a.pos.x, a.pos.z }, 0.0f, 14.0f, 2.4f) >= 0.0f) a.scurry = d_->clock + horn::kScurry;
+}
 void World::set_beach_cars(const BeachCarSetup& setup) { d_->bcars = setup; }
 World::BeachCount World::beach_count() const {
     BeachCount c;
@@ -1842,6 +1849,11 @@ void World::set_bodies(const std::vector<Body>& in) {
         for (Impl::BodyAt& b : w.bodies) if (b.id == n.id) { hit = &b; break; }
         if (hit) { hit->pos = n.pos; hit->seen = true; continue; }
         Impl::BodyAt b; b.id = n.id; b.pos = n.pos; b.t0 = w.clock; b.delay = crowd::gather_delay(n.id); b.last_shot = w.clock; b.next = 0.0f; b.seen = true;
+        if (n.wreck) {
+            b.wreck = true; b.delay = crowd::wreck_delay(n.id); w.bodies.push_back(b);
+            w.clog << "wreck " << n.id << " at (" << int(n.pos.x) << ", " << int(n.pos.z) << "): somebody may come and look after " << int(b.delay) << " s\n";
+            continue;
+        }
         w.bodies.push_back(b);
         // (somebody fell: who sees it is frightened - unless kill() said so already for this one)
         bool told = false;
