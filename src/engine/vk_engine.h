@@ -661,7 +661,7 @@ private:
     // meanwhile; 1: wait for the main one; 2: wait for all - before they are destroyed.)
     void finish_terrain_raymarch_pipeline(int mode = 2);
     void destroy_terrain_raymarch_pipeline();
-    void terrain_rm_request_variant(int i);              // (1 summer, 2 low-resolution: compiled when first wanted)
+    void terrain_rm_request_variant(int i);              // (0 with snow, 1 summer, 2 low-resolution: compiled when first wanted)
     // The terrain's hit pass and water pass (vk_engine/terrain_water_pass.cpp): the hit pass finds
     // each pixel's surface and leaves it at binding 64; the ground builds (VIBE_GROUND) shade the
     // ground's pixels from it, the water pass the water's. lr = the low-resolution terrain pass.
@@ -3081,6 +3081,48 @@ private:
     void      cargo_ship_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      cargo_ship_lamps(glm::vec3 eye, float night) const;
     glm::vec4 cargo_ship_at() const;                // xyz amidships at the waterline, w m/s to the east
+    // THE OPEN AIR'S OWN LIFE (places/outdoor.cpp, state/outdoor.h): the sailing yachts (places/yachts.cpp).
+    struct OutdoorState;
+    OutdoorState* outdoor_ = nullptr;
+    void      outdoor_cloth(void* part, glm::vec3 cloth, float share) const;
+    void      outdoor_tick(float dt);
+    void      outdoor_parts(std::vector<const CastleMeshGpu*>& out) const;
+    void      outdoor_lamps(glm::vec3 eye, float night) const;
+    void      outdoor_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
+    void      outdoor_people(std::vector<npc::View>& views);
+    int       outdoor_hands(const npc::View& v, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
+    void      outdoor_destroy();
+    void      outdoor_model(void* model, float away);      // (OutdoorState::Model: read, made, given back by the eye's distance)
+    void      outdoor_model_free(void* model);
+    float     outdoor_night() const;
+    const char* outdoor_test(const char* kind, const char* own) const;      // (which test place is set for that kind in this frame)
+    bool      outdoor_seen(glm::vec3 at, float radius) const;
+    bool      outdoor_out(bool& on, bool& set, bool want, glm::vec3 at, float radius, float speck) const;
+    void      yachts_tick(float dt);
+    void      yachts_keep_out(const std::function<void(glm::vec3 mid, glm::vec2 half, glm::vec2 speed)>& out) const;
+    void      yachts_lamps(glm::vec3 eye, float night) const;
+    void      yachts_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
+    void      yachts_people(npc::View* v) const;
+    int       yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
+    void      yachts_destroy();
+    void      balloons_tick(float dt);                      // (places/balloons.cpp)
+    void      balloons_lamps(glm::vec3 eye, float night) const;
+    void      balloons_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
+    void      balloons_people(npc::View* v) const;
+    int       balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
+    void      balloons_destroy();
+    void      gliders_tick(float dt);                       // (places/gliders.cpp)
+    void      gliders_destroy();
+    void      kites_tick(float dt);                         // (places/kites.cpp)
+    void      kites_people(npc::View* v) const;
+    int       kites_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
+    void      kites_destroy();
+    void      insects_tick(float dt);                       // (places/insects.cpp)
+    float     insects_flowers(glm::vec2 p) const;
+    void      insects_destroy();
+    void      dogs_tick(float dt);                          // (people/wildlife.cpp)
+    bool      dog_collar(uint32_t owner, glm::vec3& at) const;
+    void      dogs_test_walker(npc::View& v);
     // THE HARBOUR'S OWN LIFE (places/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
     void      harbor_life_tick(float dt);
     void      harbor_people_views(std::vector<npc::View>& views) const;      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's

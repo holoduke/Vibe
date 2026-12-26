@@ -100,9 +100,10 @@ struct SwBank {
     float stream;
     float gravel;
     float slope;
+    float island;      // 1: inside a river's channel - what stands out of the water there is a gravel island (water_course.glsl wc_river_bar)
 };
 SwBank sw_bank(vec3 p, bool strip, bool wet) {
-    SwBank b = SwBank(scene.water_params.y, -1e9, -1e9, 0.0);
+    SwBank b = SwBank(scene.water_params.y, -1e9, -1e9, 0.0, 0.0);
     if (scene.water_params.x < 0.5) return b;
     if ((SW_ON(8192) && p.y < b.level + 2.5) || (!rm_far_chart() && brunaLakeZone(p.xz)))
         b.level = wl_at(p.xz);
@@ -115,7 +116,7 @@ SwBank sw_bank(vec3 p, bool strip, bool wet) {
         if (over < 1.5) b.stream = st;
         if (!a.big && over < 6.0) b.gravel = st;
         b.slope = a.sslope + (a.drop > 0.05 ? 0.35 : 0.0);
-        if (a.big) b.slope = max(b.slope, 0.14);      // (gravel and cobbles, not silt)
+        if (a.big) { b.slope = max(b.slope, 0.14); b.island = 1.0 - smoothstep(0.74, 0.90, a.dist / max(a.hw, 0.1)); }      // (gravel and cobbles, not silt)
     }
     return b;
 }
@@ -159,7 +160,11 @@ float sw_terrain_band(vec3 p, SwBank bank, out float line, out float swash_edge,
                 // the foam line rides the sheet's edge, and a little foam is left at the mark.
                 float Ws = su_wind();
                 float tl = distance(p, scene.camera_pos.xyz);
+#ifdef RM_H3_SHARED
+                vec3  bed3 = (g_h3_have & 16) != 0 ? g_h3[4] : vec3(p.y);      // (terrain_rm_heightfield.glsl rm_h3_fetch)
+#else
                 vec3  bed3 = rm_bed3_corner(p.xz, 2.0, tl, true);
+#endif
                 float b0 = bed3.x;
                 vec2  g = 0.5 * (bed3.yz - b0);
                 SuAt  S  = su_at(b0 - wl, length(g), scene.water_params.w, su_place(p.xz), Ws);

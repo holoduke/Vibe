@@ -411,6 +411,8 @@
                     float sn = wt_sl / sqrt(1.0 + wt_sl * wt_sl);
                     speed = min((wt_st.big ? 1.15 : 0.75) + 3.0 * sn, 4.5) * (1.0 - 0.5 * smoothstep(0.4, 1.0, wt_st.dist / max(wt_st.hw, 0.1)));      // (a river's pace: water_course.h kRiverPace)
                     riv_k = wt_st.big ? wt_river_out(wpos.xz, wt_st.dist / max(wt_st.hw, 0.1)) : 1.0;      // (out in the bay it is the sea's)
+                    // (2026-12-26: its surface runs down onto the sea's: the look goes over to the sea's before it, not in a straight line where they meet)
+                    if (wt_st.big) riv_k *= smoothstep(0.03, 0.75, wt_stream_y - scene.water_params.y);
                 } else {
                     riv_k = (1.0 - smoothstep(rv.w + 4.0, rv.w + 20.0, rv.z)) *
                             smoothstep(30.0, 80.0, distance(wpos.xz, vec2(62.0, 36.0))) *       // (not out on home's lake)
@@ -1588,7 +1590,7 @@
                     vec3 h3 = vec3(0.0);
                     RM_ONE_COPY for (int i = 0; i < 3; ++i) h3[i] = brunaField(r_pos.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0))).x;
                     r_nor = normalize(vec3(h3.x - h3.y, e, h3.x - h3.z));
-                } else r_nor = meshNormal(r_pos.xz);
+                } else r_nor = water_only ? meshNormal(r_pos.xz) : mirrorNormal(r_pos.xz, t_r);
                 // Lambert + sky ambient. No shadow march in the
                 // reflection — too expensive for a free-running
                 // surface effect, and the missing self-shadow is

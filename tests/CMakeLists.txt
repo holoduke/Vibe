@@ -56,6 +56,11 @@ add_executable(vibe_tests
     test_story.cpp
     test_crash_bank.cpp
     test_wildlife.cpp
+    test_sailing.cpp
+    test_balloons.cpp
+    test_gliders.cpp
+    test_butterflies.cpp
+    test_dogs.cpp
     test_scene_clear.cpp
     test_world_map.cpp
     test_air_traffic.cpp
@@ -67,6 +72,7 @@ add_executable(vibe_tests
     test_tower.cpp
     test_press.cpp
     test_station_play.cpp
+    test_station_shop.cpp
     test_custody.cpp
     test_officer_scene.cpp
     test_impact_sparks.cpp
@@ -95,6 +101,7 @@ add_executable(vibe_tests
     test_gate.cpp
     test_rock_rule.cpp
     test_shark.cpp
+    test_place_poles.cpp
     test_road_surface.cpp
     test_road_decks.cpp
     test_soil_ruts.cpp
@@ -118,7 +125,7 @@ add_executable(vibe_tests
     test_car_body.cpp
     test_lane_shift.cpp
     test_car_lamps.cpp
-    test_cam_shake.cpp
+    test_cam_shake.cpp test_driver_head.cpp
     test_video_rec.cpp
     test_car_crash.cpp
     test_car_pool.cpp

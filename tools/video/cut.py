@@ -10,7 +10,7 @@ DUCK = {'megaBite': .12, 'logo': .0}                     # how much of the score
 CUT = [
  ('intro', 0, 72.5),
  ('#', 'island', 'Island life'),
- ('rocketOrbit', .9, 6),                                                        # from space down to the castle
+ ('cloudDive', .5, 7),                                                          # from over the clouds down to the castle
  ('isleMore', 14.2, 3.5),                                                        # the tower, the volcano behind it
  ('isleDay', 13.6, 3, SEA),                                                    # the beach
  ('isleDay', 6.8, 3.5, SEA),                                                   # the harbour
@@ -25,8 +25,10 @@ CUT = [
  ('#', 'coast', 'Along the coast'),
  ('isleDay', 21.0, 4, SEA),                                                    # the lighthouse
  ('isleDay', 29.0, 2.5, SEA),                                                    # the General's house
+ ('yacht', .5, 3, SEA),
  ('isleMorning', 5.9, 1.5, 'waterfall_loop -10'),
  ('isleMorning', 14.6, 3, 'bird_2 -18 @.4', 'bird_5 -19 @1.7'),                # the chapel
+ ('balloon', 1.2, 3.5),                                                          # the burner lights
  ('#', 'hike', 'Up the volcano'),
  ('hikeShed', .5, 7, 'bird_1 -17 @.8', 'bird_7 -19 @3.7'),                       # he stands at the shed, the camera goes round him and back
  ('hikeRock', 2.0, 4.5, 'bird_3 -20 @1.9', *steps('crunch', 8)),
@@ -39,7 +41,7 @@ CUT = [
  ('carHighway', 8.5, 2, 'engines/apex8_05950_on -12', 'tyre_roll -15'),
  ('carDusk', .6, 2, 'engines/apex8_04950_on -11', 'tyre_roll -13'),
  ('junction', 1.0, 3, '@city_air -8'),
- ('dirtRace', .6, 2.5, 'engines/jeep_03886_on -9', 'tyre_roll -11'),
+ ('crashJunction', 0, 3, 'engines/apex8_08950_on -9 @0+.35', *crash(.3, ('heavy_1', 0, -3), ('heavy_6', .3, -6), ('scrape_1', .5, -10), ('light_2', .9, -10))),
  ('dirtJump', .4, 2.5, 'engines/jeep_03886_on -9'),
  ('isleMorning', 41.8, 2.5),                                                   # the airfield
  ('carNight', 2.5, 2.5, 'engines/apex8_03950_on -11', 'tyre_roll -13'),
@@ -49,7 +51,11 @@ CUT = [
  ('bowling', 5.1, 3, 'party/roll -6', 'party/crowd -18', 'party/strike -10 @2.2'),
  ('#', 'race', 'Northbank Park'),
  ('race', 1.0, 4, 'engines/apex8_05950_on -9', 'engines/apex8_03950_on -11'),
+ ('raceChase', 3.0, 3, 'engines/apex8_07950_on -9', 'engines/apex8_05950_on -12'),   # its nose, the others behind it
+ ('racePile', 1.2, 2.5, 'engines/apex8_05950_on -11', *crash(1.0, ('mid_3', 0, -6), ('scrape_3', .2, -11))),
+ ('raceChase', 8.6, 2.5, 'engines/apex8_08950_on -8', 'tyre_roll -13'),           # its tail
  ('race', 6.3, 3, 'engines/apex8_07950_on -8', 'tyre_roll -11'),
+ ('raceChase', 12.2, 2.5, 'engines/apex8_05950_on -9', 'tyre_squeal -16 @.6+1.2'),   # over the kerb
  ('race', 12.3, 2.5, 'engines/apex8_08950_on -8', 'tyre_squeal -16 @.9+1.2'),
  ('#', 'crashes', 'Crashes'),
  ('crashHigh', .9, 2, 'engines/jeep_03886_on -12 @0+1', *crash(1.01, ('heavy_1', 0, -5), ('scrape_1', .15, -11), ('light_2', .5, -12))),

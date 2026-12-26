@@ -486,6 +486,7 @@ add_library(vibe_core STATIC
     src/npc/housing.cpp
     src/npc/npc_town.cpp
     src/npc/npc_people.cpp
+    src/npc/npc_shop.cpp
     src/npc/football.cpp
     src/npc/npc_beach.cpp
     src/npc/npc_beach_life.cpp
@@ -784,6 +785,19 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/nature/rock_bake.cpp
     src/engine/vk_engine/water/river_stream.cpp
     src/engine/vk_engine/jeep.cpp
+    src/engine/vk_engine/vehicles/car_stream.cpp
+    src/engine/vk_engine/vehicles/car_models.cpp
+    src/engine/vk_engine/vehicles/car_ground.cpp
+    src/engine/vk_engine/vehicles/car_view.cpp
+    src/engine/vk_engine/vehicles/car_lights_fx.cpp
+    src/engine/vk_engine/vehicles/car_audio.cpp
+    src/engine/vk_engine/vehicles/car_net.cpp
+    src/engine/vk_engine/vehicles/car_seats.cpp
+    src/engine/vk_engine/vehicles/car_colliders.cpp
+    src/engine/vk_engine/vehicles/car_taking.cpp
+    src/engine/vk_engine/vehicles/traffic_cars.cpp
+    src/engine/vk_engine/vehicles/car_crash.cpp
+    src/engine/vk_engine/vehicles/police_cars.cpp
     src/engine/vk_engine/car_damage.cpp
     src/engine/vk_engine/core/live_world.cpp
     src/engine/vk_engine/car_shot.cpp
@@ -961,6 +975,12 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/vehicles/speedboat.cpp
     src/engine/vk_engine/vehicles/cargo_ship.cpp
     src/engine/vk_engine/places/harbor_life.cpp
+    src/engine/vk_engine/places/outdoor.cpp
+    src/engine/vk_engine/places/yachts.cpp
+    src/engine/vk_engine/places/balloons.cpp
+    src/engine/vk_engine/places/gliders.cpp
+    src/engine/vk_engine/places/kites.cpp
+    src/engine/vk_engine/places/insects.cpp
     src/engine/vk_engine/places/party_centre.cpp
     src/engine/vk_engine/vehicles/air_combat.cpp
     src/engine/vk_engine/render/deferred_lighting.cpp

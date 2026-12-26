@@ -115,7 +115,25 @@ layout(std430, set = 0, binding = 14) readonly buffer LensFx {
     mat4 inv_vp;
     vec4 sh_info;
     vec4 src[32];
+    vec4 plume[34];    // the volcano's smoke (render/lens_fx.cpp): [2i] from the eye, w radius; [2i+1] x density, y fade
 } lfx;
+
+// What the volcano's smoke lets through along `dir` (0 .. 1): fx_volume.frag's ash without its noise. The far haze is laid
+// over the finished picture, smoke and all: without this the horizon shone through the column (the owner, 2026-12-26).
+float plume_open(vec3 dir) {
+    float T = 1.0;
+    for (int i = 0; i < int(lfx.plume[1].w); ++i) {
+        vec4 q = lfx.plume[2 * i];
+        vec3 S = vec3(q.w, 1.22 * q.w, q.w), o = -q.xyz / S, d = dir / S;
+        float a = dot(d, d), b = dot(o, d), k = b * b - a * (dot(o, o) - 1.0);
+        if (k <= 0.0) continue;
+        float t0 = max((-b - sqrt(k)) / a, 0.0), t1 = (-b + sqrt(k)) / a, tau = 0.0;
+        if (t1 <= t0) continue;
+        for (int j = 0; j < 5; ++j) tau += smoothstep(0.08, 0.94, 2.65 * (1.0 - length(o + d * mix(t0, t1, (float(j) + 0.5) * 0.2))) - 0.34);      // (the noise carries it out to 0.85 of the radius: with its mean, 0.72, the line stood in both edges)
+        T *= 1.0 - lfx.plume[2 * i + 1].y * (1.0 - exp(-tau * 0.2 * (t1 - t0) * 6.0 * lfx.plume[2 * i + 1].x / q.w));
+    }
+    return T;
+}
 
 vec3 atmo_sun_illum() {
     // x pi: the engine folds 1/pi into its sun intensity (diffuse =
@@ -1116,8 +1134,12 @@ void main() {
         // horizon behind it while its summits stood. Its pixels go by the distance the march found (it reaches 32 km:
         // terrain_rm_main_hit.glsl), below and above the eye's level alike.
         float on_range = 0.0;
-        if (!uw && obj_w > 0.0 && obj_depth > 0.9995 && u_exposure.gf1.y > 0.9999) {
-            vec4 land = texelFetch(u_land_hit, ivec2(uvp * vec2(textureSize(u_land_hit, 0))), 0);
+        // SOMETHING BUILT THAT STANDS BEFORE THE FAR LAND (2026-12-26, the owner: "horizon is seen through the skyscraper"): its depth is
+        // its own (the ground's stops at 0.999989, dz_cap), so it is as far as it is, not as far as its ray would meet the plain.
+        vec4 land0 = texelFetch(u_land_hit, ivec2(uvp * vec2(textureSize(u_land_hit, 0))), 0);
+        bool built = obj_w > 0.0 && abs(obj_depth - 0.999989) > 4e-7 && !(land0.y == 3.0 && abs(obj_dist - land0.x) < 0.04 * land0.x);
+        if (!uw && !built && obj_w > 0.0 && obj_depth > 0.9995 && u_exposure.gf1.y > 0.9999) {
+            vec4 land = land0;
             vec3 dir = view_ray(uvp);
             vec2 at = 6360000.0 * u_exposure.gf1.xz + land.x * (dir.x * u_exposure.gf0.xz + dir.z * u_exposure.gf2.xz);     // (home metres)
             if (land.y == 3.0 && at.x < -5000.0 && at.x > -22100.0 && abs(at.y) < 65700.0) {
@@ -1128,6 +1150,7 @@ void main() {
                 on_range = smoothstep(-5000.0, -5900.0, at.x) * smoothstep(130.0, 330.0, alt_m + land.x * dir.y);
                 float reach = clamp(1500.0 + alt_m * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, alt_m));
                 float gone = on_range * smoothstep(max(22000.0, 0.45 * reach), max(31000.0, 0.92 * reach), land.x);
+                if (gone > 0.0) gone *= plume_open(dir);
                 if (gone > 0.0 && pc.atmo.x > 0.5) {
                     vec3 over = atmo_sky_on(normalize(vec3(dir.x, max(dir.y, 0.004), dir.z)), vec4(0.0));
                     if (dir.y < 0.0 && alt_m > 220.0) over = mix(over, atmo_sky_on(dir, px_planet), smoothstep(220.0, 700.0, alt_m));
@@ -1147,7 +1170,9 @@ void main() {
                 // for a distance between 100 and 300 m up).
                 float tp = max(alt_m - 220.0, 0.0) / (-pdir.y);
                 float range = tp / max(fl, 1.);
+                if (built) range = min(range, obj_dist / max(fl, 1.0));
                 float wf = smoothstep(0.45, 0.92, range) * (1.0 - on_range);
+                if (wf > 0.0) wf *= plume_open(pdir);
                 // At eye level the 220 m plain can be beyond the horizon
                 // while Bruna is right in front of it. Keep the local hit
                 // along rays crossing the cone before the far fade begins.

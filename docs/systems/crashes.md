@@ -362,3 +362,17 @@ The owner: "make signs destructible. with car or shooting. some for little poles
   needs both files (the `.mr` only for a live engine when driven; without it the loops play). At a wreck the
   recovery truck stands in the lane on purpose (in line with the wreck for the winch), beacons on, in the one space:
   unchanged, not looked at again in this round.
+
+## Lamp posts of the places, the castle road and the bridges fall too (2026-12-26)
+
+- `engine/place_poles.h`: a place's posts are found from its sidecar (a `box` with a `light` over it); `split()` takes shaft, arm and lamp out of
+  the place's model, so each post is a thing of its own. `id(place, k)` is the same on every machine (`prop_break::Source::PlacePole`).
+- `places/package_stream.cpp` hands them to `places/roadside_break.cpp`: a hit post falls, its light goes out, its collision box goes.
+- The castle road's timber lamps (`places/world.cpp`) and the bridges' lamps (`places/bridges.cpp`) use the same rule (`roadside::level_lamp`).
+- A car needs about 33 km/h. Not breakable yet: lamps written as `lamps code` (the beach), posts of designs on plots, masts over 12.5 m.
+- `VIBE_NO_BREAK=1`: as before. Tests: `tests/test_place_poles.cpp`.
+
+## The view from the driver's seat (2026-12-26)
+
+`engine/driver_head.h`: the eye no longer follows every nod of the body; the driver has a neck. `VIBE_COCKPIT_RAW=1` is the old view,
+`VIBE_LOG_JEEP_CAM=1` measures both: on the same bumpy drive 4.2 deg/s became 2.2, the eye at most 2.4 cm from its place.

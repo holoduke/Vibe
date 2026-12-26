@@ -76,6 +76,7 @@ void garden_panels(game::Level& world);
 void loose_bins(game::Level& world);                                     // the houses' wheelie bins
 uint32_t street_bin(glm::vec3 foot, float yaw, bool blue);               // one of a collection round (npc/collection.h), drawn whole by its lorry's rig
 bool street_bin_stands(uint32_t id);
+void level_lamp(std::vector<game::LevelMesh> meshes, glm::vec3 foot, glm::vec3 light, int walk_col);      // a lamp post the level builds (world coordinates)
 void track_add(prop_break::Source src, prop_break::Kind kind, const std::string& piece_name, const std::vector<game::LevelMesh>& meshes, glm::vec3 base, glm::vec3 ax, glm::vec3 az, int walk_col = -1, float lift = 0.0f, bool fixed_base = false);      // (walk_col: its box in the level's colliders, -1 none; lift: what of base.y is over the ground - one that lies on another)
 void add_awning(game::Level& world,const std::vector<game::LevelMesh>& source,glm::vec3 base,glm::vec3 ax,glm::vec3 az);
 int  track_walk_col(uint32_t id);      // (that box, to be taken out when it falls; -1 none)
@@ -88,9 +89,17 @@ glm::vec3 track_cell_middle(int cell);
 void track_cell_meshes(int cell, std::vector<game::LevelMesh>& out);
 void track_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out, bool shelters=true);
 
+// A PLACE'S LAMP POST (engine/place_poles.h; package_stream.cpp hands them over with the place's sidecar): known by its id from then
+// on, its mesh - `parts`, in the place's frame, `base` where that stands - when a model of the place that holds it was read (the
+// finest one counts); `light`: a point its arm reaches to.
+void pole_set(uint32_t id, glm::vec3 foot, glm::vec3 light, float half, float height);
+void pole_mesh(uint32_t id, int stream, glm::vec3 base, std::vector<game::LevelMesh> parts);
+// (its box, a number among the packages' colliders: the cars get it from track_boxes, not as a wall. Home's chart alone.)
+bool pole_col_add(size_t i);
+bool pole_col(size_t i);
 // Both (roadside_break.cpp).
 inline void items_near(glm::vec3 at, float reach, std::vector<Item>& out) { road_items_near(at, reach, out); track_items_near(at, reach, out); }
-inline bool is_track(uint32_t id) { const auto s = prop_break::source_of(id); return s == prop_break::Source::TrackPost || s == prop_break::Source::TrackBoard || s == prop_break::Source::TrackBale || s == prop_break::Source::Shelter; }
+inline bool is_track(uint32_t id) { const auto s = prop_break::source_of(id); return s == prop_break::Source::PlacePole || s == prop_break::Source::TrackPost || s == prop_break::Source::TrackBoard || s == prop_break::Source::TrackBale || s == prop_break::Source::Shelter; }
 inline bool item(uint32_t id, Item& out) { return is_track(id) ? track_item(id, out) : road_item(id, out); }
 inline void piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& m, std::vector<PhysicsWorld::StaticBox>& b) { if (is_track(id)) track_piece(id, whole, m, b); else road_piece(id, whole, m, b); }
 

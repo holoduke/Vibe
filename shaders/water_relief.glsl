@@ -126,7 +126,7 @@ float wr_relief(vec2 p, WcAt A, bool with_solver) {
 #ifdef WS_TEX
     // (2026-12-22: in the boil at a step's foot the solver's cells jump up and down by turns: a row of spikes 25 cm high in
     //  front of the foam. There its height counts for little - the boil has a body of its own, water_spray.cpp)
-    if (with_solver) h += clamp(ws_dh(p), -0.15, 0.3) * (1.0 - 0.85 * smoothstep(0.02, 0.40, A.foot));
+    if (with_solver && scene.water_sw.w < 1.5) h += clamp(ws_dh(p), -0.15, 0.3) * (1.0 - 0.85 * smoothstep(0.02, 0.40, A.foot));
 #endif
     // none on a fall's face; toward the water's edge it fades (the bank stays the edge)
     h *= A.relief;
@@ -135,6 +135,15 @@ float wr_relief(vec2 p, WcAt A, bool with_solver) {
     //  the bed shallows - VIBE_DEBUG_STREAM_EDGE showed dry ground in the lee of the stones)
     h = max(h, -0.33 * A.depth * (1.0 - smoothstep(0.3, 0.9, abs(A.fy) / max(A.hw, 0.1))));
     return clamp(h, -0.3, 0.5);
+}
+
+// A boat's waves on it (2026-12-26): whole to the water's edge, and on up the bank before they die - the relief above ends short of it.
+float wr_boat_wave(vec2 p, WcAt A, float over) {
+#ifdef WS_TEX
+    if (scene.water_sw.w > 1.5)
+        return clamp(ws_dh(p), -WS_WAKE_DOWN, WS_WAKE_UP) * (1.0 - 0.85 * smoothstep(0.02, 0.40, A.foot)) * A.relief * (1.0 - smoothstep(0.2, 1.4, over));
+#endif
+    return 0.0;
 }
 
 // The stream's surface with its relief at p, -1e9 where there is no stream (wc_stream_surface).
@@ -146,7 +155,7 @@ float wr_stream_surface(vec2 p) {
     if (!A.on) return -1e9;
     float over = A.dist - wc_wet_reach(A);
     if (over >= 1.5) return -1e9;
-    return A.surf - max(over, 0.0) + (over < 0.0 ? wr_relief(p, A, true) : 0.0);
+    return A.surf - max(over, 0.0) + (over < 0.0 ? wr_relief(p, A, true) : 0.0) + wr_boat_wave(p, A, over);
 }
 
 #endif

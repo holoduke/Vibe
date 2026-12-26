@@ -24,7 +24,7 @@
 #include <span>
 
 namespace vibe::npc::wild {
-enum Kind : uint8_t { Deer, Hare, Crow, kKinds };
+enum Kind : uint8_t { Deer, Hare, Crow, kKinds, Dog = kKinds };      // (Dog: no wild animal - those on a lead have the same body, people/dogs.h)
 enum Mode : uint8_t { Graze, Walk, Alert, Flee, Settle };
 constexpr int kAnimals = 24;
 constexpr float kCell = 150.0f, kIn = 190.0f, kOut = 250.0f;

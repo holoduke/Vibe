@@ -228,9 +228,11 @@ float gr_march_step(vec2 q, vec4 site) {
 vec2 gr_slope(vec3 pos, GrSite S, out GrPt P) {
     float e = clamp(S.fpx * 0.65, 0.0015, 0.05);
     GrPt Q, R;
-    float h0 = gr_height(pos.xz, S, P);
-    float hx = gr_height(pos.xz + vec2(e, 0.0), S, Q);
-    float hz = gr_height(pos.xz + vec2(0.0, e), S, R);
+    float h0 = 0.0, hx = 0.0, hz = 0.0;
+    RM_ONE_COPY for (int i = 0; i < 3; ++i) {      // (one copy of the relief in the compiled shader; the pixel's own point last)
+        float h = gr_height(pos.xz + (i == 0 ? vec2(e, 0.0) : i == 1 ? vec2(0.0, e) : vec2(0.0)), S, P);
+        if (i == 0) { hx = h; Q = P; } else if (i == 1) { hz = h; R = P; } else h0 = h;
+    }
     // (the hummocks' slope counts kGrHumLight times in the light: their height is held low for the grass's roots -
     //  the blades stand on the marched surface - but a sward's rises and dips must read under the sun)
     vec2 g = (vec2(hx - h0, hz - h0) + (kGrHumLight - 1.0) * vec2(Q.hum - P.hum, R.hum - P.hum)) / e;

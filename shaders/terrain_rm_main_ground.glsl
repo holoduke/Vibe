@@ -64,7 +64,7 @@
     float peb0_h = -1.0, rm_road_vis = 1.0, sand_cov = 0.0, hw_pave = 0.0, hw_gloss = 0.0;
     float trk_rock = 0.0;
     bool  rm_baked = false;
-    SwBank rm_bank = SwBank(scene.water_params.y, -1e9, -1e9, 0.0);
+    SwBank rm_bank = SwBank(scene.water_params.y, -1e9, -1e9, 0.0, 0.0);
     float sw_line = -1e9, sw_swash_edge = 0.0, wash_film = 0.0, sw_w = -1.0;
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
     // THE GROUND BEFORE THE FEET (2026-12-25; the owner: "the floor texture closeby <3m more detailed and less blurry"): the baked picture's
@@ -86,6 +86,11 @@
     }
 #elif defined(VIBE_GROUND)
     if ((int(pc.grass_params.w) & 32) != 0) { RM_YIELD(!rm_baked) }
+#ifdef VIBE_SUMMER
+    // (the summer build draws beside the reading one: no pixel of the picture gets here, so what is only for those is left out
+    //  of it. With the reading build switched off it works every pixel out itself.)
+#define rm_baked false
+#endif
 #endif
     // (a baked pixel takes the low-resolution pass's sun shadows too, as the per-pixel path does below:
     //  without them its own full-resolution march put hard shadows of the sand's lumps on it, dark
@@ -314,9 +319,28 @@
     if (rm_road.x > 0.001) {
         rm_road_uv += rm_road_warp(pos.xz);      // (terrain_rm_noise_road.glsl: the relief march round the eye adds the same)
     }
+#ifdef RM_H3_SHARED
+    // (which of the formula's heights this pixel wants: one loop for all of them - terrain_rm_heightfield.glsl rm_h3_fetch)
+    bool h3_high = pos.y > kSnowLowest - 1.0;
+    bool h3_snow = g_snow > 0.01 ? t < 60.0 && (g_bake_why == 2 || g_bake_why == 3)
+                                 : t < 2500.0 && h3_high && rangeClimateY(pos.y, pos.xz) > kSnowLowest - 1.0;
+    {
+        int want = t > 1500.0 ? 1 : 0;
+        if (h3_snow) {
+            // (the two wide slopes come from the ground baked round the camera where that reaches)
+            bool nf = h3_high && !RMDBG(536870912) && min(nf_height_lin(pos.xz - 14.0), nf_height_lin(pos.xz + 14.0)) > -1e8;
+            want |= h3_high ? (nf ? 8 : 14) : 2;
+        }
+        if (SW_ON(1) && SW_ON(2) && scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 4.0 && su_on() && wt_sea_k(pos.xz) > 0.0) want |= 16;
+        rm_h3_fetch(pos.xz, t, want, h3_high);
+    }
+    // (wholly the mesh's face: the formula's own slope there has no part in it, and its three rounds of relief are not worked out)
+    if (g_patch_steep > 0.999) { g_nb_ok = false; g_pebN_h = -1.0; g_pebN_k = 0.0; g_pebN_ao = 0.0; g_peb_mode = 0; nor = g_patch_n; }
+    else
+#endif
     nor = calcNormal(pos, t);
 #ifndef VIBE_BAKE      /* (a texel of the bake is never on such a face) */
-    if (g_patch_steep > 0.0) nor = normalize(mix(nor, rm_patch_coarse_n(pos.xz, t), g_patch_steep));       // (a face the patch mesh cannot follow: shaded as the mesh draws it - terrain_rm_heightfield.glsl rm_patch_hit)
+    if (g_patch_steep > 0.0) nor = normalize(mix(nor, g_patch_n, g_patch_steep));       // (a face the patch mesh cannot follow: shaded as the mesh draws it - terrain_rm_heightfield.glsl rm_patch_hit)
 #endif
     // The sun-shadow terms from the low-resolution pass (settings: 'sun shadows at low
     // resolution'): the four blocks round this pixel, each used only if its hit lies on this
@@ -1083,8 +1107,12 @@
     //  baked texel beside it asks the land's slope - a clean rim -, and the border between the two moved with the eye.)
     // (one call: each is a copy of the ground's height in the compiled shader)
     bool snow_high = pos.y > kSnowLowest - 1.0;
+#ifdef RM_H3_SHARED
+    if (h3_snow) snow_ground(pos.xz, h3_high);
+#else
     if (g_snow > 0.01 ? t < 60.0 && (g_bake_why == 2 || g_bake_why == 3)
                       : t < 2500.0 && snow_high && rangeClimateY(pos.y, pos.xz) > kSnowLowest - 1.0) snow_ground(pos.xz, snow_high);
+#endif
 #endif
     if (!g_mat_nm_ok && g_nb_ok) g_mat_nm = g_snow_n = normalize(vec3(g_nb.x, 1.0, g_nb.y));
     else if (!g_mat_nm_ok) g_mat_nm = g_snow_n = nor;

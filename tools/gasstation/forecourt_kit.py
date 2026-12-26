@@ -39,7 +39,7 @@ class Lying:
 def printed(fr, cell, bl, br, tr, tl, g='f_print', part=(0.0, 0.0, 1.0, 1.0)):
     """A cell of the sheet (or a part of it: u0, v0, u1, v1 from its top left) on a quad, corners as the reader sees them."""
     x, y, w, h = CELLS[cell]; e = 1.5
-    U = [(x + e + (w - 2 * e) * part[0]) / 4096.0, (x + e + (w - 2 * e) * part[2]) / 4096.0]; V = [(y + e + (h - 2 * e) * part[1]) / 2048.0, (y + e + (h - 2 * e) * part[3]) / 2048.0]
+    U = [(x + e + (w - 2 * e) * part[0]) / 4096.0, (x + e + (w - 2 * e) * part[2]) / 4096.0]; V = [(y + e + (h - 2 * e) * part[1]) / 4096.0, (y + e + (h - 2 * e) * part[3]) / 4096.0]
     a, b, c, d = [fr(p) for p in (bl, br, tr, tl)]
     for P, Q in (((a, b, c), ((0, 1), (1, 1), (1, 0))), ((a, c, d), ((0, 1), (1, 0), (0, 0)))):
         UVQ[:] = [(U[q[0]], V[q[1]]) for q in Q]; tri(g, *P); UVQ.clear()

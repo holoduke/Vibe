@@ -353,119 +353,6 @@ def diner():
     camera(-12.2, 12.0); camera(-20.4, 4.4)
 
 
-# ------------------------------------------------------------------ the shop
-def shop():
-    E = BX1 - 0.3; S = BY0 + 0.3; W = BX0 + 0.3
-    # ---- the magazine rack on the front wall, between the ice-cream chest and the door
-    titles = ('MOTOR', 'ORBIT', 'ANGLER', 'HOMES', 'PUZZLE', 'TV WEEK', 'STYLE', 'FARMER', 'COMIX', 'TRAVEL', 'CHEF', 'SCIENCE')
-    cols = ('g_p_red', 'g_c_navy', 'g_p_green', 'g_c_cream', 'g_p_yellow', 'g_p_purple', 'g_c_pink', 'g_p_brown', 'g_p_orange', 'g_c_teal', WHITE, 'g_p_blue')
-    y0, y1, xb = -16.85, -14.5, E - 0.09
-    pbox(WHITE, (xb, y0, FL), (xb + 0.03, y1, FL + 1.72)); box('g_steel', (xb - 0.33, y0, FL), (xb, y1, FL + 0.12))
-    for t in range(4):
-        zz = FL + 0.2 + 0.38 * t; xo = xb - 0.3 + 0.07 * t
-        pbox('g_steel', (xo - 0.012, y0, zz - 0.02), (xb, y1, zz)); pbox('g_steel', (xo - 0.012, y0, zz), (xo, y1, zz + 0.07))
-        for k in range(8):
-            ya = y0 + 0.04 + 0.287 * k; i = (t * 5 + k * 7) % 12
-            pbox(cols[i], (xo + 0.004, ya, zz), (xo + 0.022, ya + 0.265, zz + 0.33))
-            tc = BLACK if cols[i] in (WHITE, 'g_c_cream', 'g_p_yellow', 'g_c_pink') else WHITE
-            lab(tc, titles[i], 0.05 if len(titles[i]) < 6 else 0.04, (xo + 0.003, ya + 0.1325, zz + 0.26), 'W')
-            pbox(cols[(i + 5) % 12], (xo + 0.002, ya + 0.03, zz + 0.07), (xo + 0.004, ya + 0.235, zz + 0.23))
-            fquad(tc, (xo + 0.003, ya + 0.03, zz + 0.03), (xo + 0.003, ya + 0.16, zz + 0.03), (xo + 0.003, ya + 0.16, zz + 0.045), (xo + 0.003, ya + 0.03, zz + 0.045), (-1, 0, 0))
-    sign_board_x(RED, xb - 0.01, y0, y1, FL + 1.74, FL + 1.92, [('MAGAZINES + PAPERS', 0.085, 0.045, WHITE)], faces='W', th=0.03)
-    collide((xb - 0.33, y0, FL), (xb + 0.03, y1, FL + 1.9))
-    # ---- on the counter's short arm (customers stand south of it): lottery, lighters, a charity box, the radio
-    zc = FL + 1.04; yc = -7.9
-    pbox(GLASS, (-10.85, yc - 0.12, zc), (-10.45, yc + 0.12, zc + 0.5))
-    for k in range(8):
-        g = ('g_p_red', 'g_p_yellow', 'g_p_green', 'g_p_blue', 'g_p_orange', 'g_c_pink', 'g_p_purple', 'g_c_teal')[k]
-        x0 = -10.83 + 0.095 * (k % 4); zz = zc + 0.03 + 0.24 * (k // 4)
-        pbox(g, (x0, yc - 0.1, zz), (x0 + 0.08, yc - 0.02, zz + 0.2)); pbox('g_yellow', (x0 + 0.01, yc - 0.102, zz + 0.12), (x0 + 0.07, yc - 0.1, zz + 0.17))
-    cyl('g_chrome', (-10.3, yc + 0.1, zc), (-10.3, yc + 0.1, zc + 0.62), 0.01, 6)
-    sign_board('g_yellow', -10.52, -10.08, yc + 0.1, zc + 0.62, zc + 0.9, [('LOTTO', 0.1, 0.15, RED), ('JACKPOT 12 MILLION', 0.034, 0.07, BLACK), ('PLAY HERE', 0.034, 0.02, BLACK)], faces='S', th=0.02)
-    box(BLACK, (-10.0, yc - 0.16, zc), (-9.72, yc + 0.02, zc + 0.03))
-    for k in range(10): cyl(('g_p_red', 'g_p_blue', 'g_p_green', 'g_yellow', 'g_c_pink')[k % 5], (-9.975 + 0.05 * (k % 5), yc - 0.12 + 0.08 * (k // 5), zc + 0.03), (-9.975 + 0.05 * (k % 5), yc - 0.12 + 0.08 * (k // 5), zc + 0.105), 0.012, 6)
-    pbox(GLASS, (-11.2, yc - 0.1, zc), (-11.05, yc + 0.05, zc + 0.2)); pbox('g_chrome', (-11.19, yc - 0.09, zc), (-11.06, yc + 0.04, zc + 0.03)); pbox(RED, (-11.205, yc - 0.105, zc + 0.2), (-11.045, yc + 0.055, zc + 0.215))
-    rx, ry = -9.5, yc + 0.02                         # the radio: a small set, its dial lit
-    box('g_c_cream', (rx - 0.15, ry - 0.07, zc), (rx + 0.15, ry + 0.07, zc + 0.18))
-    pbox('g_c_grey', (rx - 0.135, ry - 0.073, zc + 0.03), (rx + 0.02, ry - 0.07, zc + 0.15))
-    for k in range(7): pbox('g_chrome', (rx - 0.13, ry - 0.075, zc + 0.04 + 0.016 * k), (rx + 0.015, ry - 0.073, zc + 0.046 + 0.016 * k))
-    pbox('g_neon_y', (rx + 0.04, ry - 0.073, zc + 0.09), (rx + 0.135, ry - 0.07, zc + 0.14))
-    for dx in (0.06, 0.115): cyl('g_chrome', (rx + dx, ry - 0.07, zc + 0.05), (rx + dx, ry - 0.085, zc + 0.05), 0.016, 8)
-    cyl('g_chrome', (rx + 0.13, ry + 0.05, zc + 0.18), (rx + 0.2, ry + 0.05, zc + 0.5), 0.004, 4)
-    SOUNDS.append(('radio', rx, ry, zc + 0.1))
-    # ... and on the long arm: gum by the till, a dish of coins
-    box('g_steel', (-11.88, -7.2, zc), (-11.7, -6.85, zc + 0.02))
-    for k in range(12): pbox(('g_p_green', 'g_p_blue', 'g_c_pink', 'g_p_yellow')[k % 4], (-11.87 + 0.045 * (k % 4), -7.19 + 0.115 * (k // 4), zc + 0.02), (-11.835 + 0.045 * (k % 4), -7.09 + 0.115 * (k // 4), zc + 0.045 + 0.01 * (k % 3)))
-    cyl(WHITE, (-11.75, -6.2, zc), (-11.75, -6.2, zc + 0.02), 0.06, 10, r1=0.075); cyl('g_p_orange', (-11.75, -6.2, zc + 0.012), (-11.75, -6.2, zc + 0.021), 0.05, 8)
-    # ---- the tobacco gantry over the short arm: packets behind a rail on both sides, lit from under
-    gx0, gx1, gy0, gy1, gz0, gz1 = -11.9, -9.2, -8.25, -7.55, 2.12, 2.78
-    box('g_c_grey', (gx0, gy0 + 0.1, gz0), (gx1, gy1 - 0.1, gz1)); pbox('g_light_c', (gx0 + 0.05, gy0 + 0.15, gz0 - 0.012), (gx1 - 0.05, gy1 - 0.15, gz0))
-    for (ax, ay) in ((gx0 + 0.1, gy0 + 0.2), (gx1 - 0.1, gy0 + 0.2), (gx0 + 0.1, gy1 - 0.2), (gx1 - 0.1, gy1 - 0.2)): cyl('g_steel', (ax, ay, gz1), (ax, ay, CEIL), 0.01, 5, caps=False)
-    brands = ('g_p_red', WHITE, 'g_c_navy', 'g_yellow', 'g_p_green', 'g_c_teal', 'g_p_brown', BLACK, 'g_c_cream', 'g_p_blue')
-    for s, yf in ((-1, gy0 + 0.1), (1, gy1 - 0.1)):
-        for r in range(3):
-            zz = gz0 + 0.06 + 0.17 * r
-            pbox(WHITE, (gx0 + 0.04, yf + s * 0.0, zz - 0.02), (gx1 - 0.04, yf + s * 0.075, zz)); pbox('g_chrome', (gx0 + 0.04, yf + s * 0.07, zz), (gx1 - 0.04, yf + s * 0.075, zz + 0.02))
-            for k in range(44):
-                x0 = gx0 + 0.06 + 0.059 * k; g = brands[(k // 4 + r * 3) % 10]
-                pbox(g, (x0, yf, zz), (x0 + 0.054, yf + s * 0.06, zz + 0.088))
-                fquad(WHITE if g != WHITE else 'g_p_red', (x0 + 0.004, yf + s * 0.0605, zz + 0.05), (x0 + 0.05, yf + s * 0.0605, zz + 0.05), (x0 + 0.05, yf + s * 0.0605, zz + 0.075), (x0 + 0.004, yf + s * 0.0605, zz + 0.075), (0, s, 0))
-        f = 'S' if s < 0 else 'N'
-        pbox(BLACK, (gx0, yf + s * 0.001, gz1 - 0.14), (gx1, yf + s * 0.09, gz1))
-        lab(WHITE, 'TOBACCO   -   ADULTS ONLY   -   ASK AT THE TILL', 0.06, (0.5 * (gx0 + gx1), yf + s * 0.092, gz1 - 0.095), f, res=3)
-    # ---- the coffee bar: condiment pumps, napkins and straws, milk and sugar; two price boards on the tiles
-    zb = FL + 0.96
-    for k, g in enumerate(('g_p_red', 'g_p_yellow', WHITE)):
-        x = -13.25 + 0.17 * k
-        cyl(g, (x, S + 0.3, zb), (x, S + 0.3, zb + 0.2), 0.055, 10); cyl(BLACK, (x, S + 0.3, zb + 0.2), (x, S + 0.3, zb + 0.23), 0.058, 10)
-        cyl('g_chrome', (x, S + 0.3, zb + 0.23), (x, S + 0.3, zb + 0.31), 0.008, 5); cyl('g_chrome', (x, S + 0.3, zb + 0.31), (x, S + 0.4, zb + 0.29), 0.007, 5)
-    napkins(-12.72, S + 0.42, zb)
-    cyl(GLASS, (-12.72, S + 0.2, zb), (-12.72, S + 0.2, zb + 0.16), 0.04, 8)
-    for k in range(7): cyl(('g_p_red', WHITE)[k % 2], (-12.72 + 0.02 * math.cos(k), S + 0.2 + 0.02 * math.sin(k), zb + 0.01), (-12.72 + 0.03 * math.cos(k), S + 0.2 + 0.03 * math.sin(k), zb + 0.23), 0.003, 4, caps=False)
-    box('g_chrome', (-21.42, S + 0.25, zb), (-21.02, S + 0.5, zb + 0.09))
-    for k in range(3): cyl(('g_c_cream', WHITE, 'g_p_brown')[k], (-21.35 + 0.13 * k, S + 0.37, zb + 0.09), (-21.35 + 0.13 * k, S + 0.37, zb + 0.19), 0.045, 8)
-    cyl('g_chrome', (-21.3, S + 0.58, zb), (-21.3, S + 0.58, zb + 0.22), 0.05, 10); cyl(BLACK, (-21.3, S + 0.58, zb + 0.22), (-21.3, S + 0.58, zb + 0.26), 0.03, 8)
-    sign_board('g_yellow', -15.75, -14.45, S + 0.045, FL + 1.78, FL + 2.2, [('HOT DOGS', 0.15, 0.22, RED), ('2 FOR 3.00  -  HELP YOURSELF', 0.05, 0.08, BLACK)], faces='N', th=0.03)
-    sign_board(BLACK, -21.0, -18.8, S + 0.045, FL + 1.82, FL + 2.3, [('COFFEE  TEA  COCOA', 0.1, 0.33, 'g_yellow'), ('SMALL 1.29     MEDIUM 1.59     LARGE 1.89', 0.06, 0.19, WHITE), ('REFILL YOUR OWN CUP 0.99', 0.06, 0.07, WHITE)], faces='N', th=0.03)
-    sign_board('g_c_teal', -17.4, -15.95, S + 0.045, FL + 1.78, FL + 2.2, [('ICE SLUSH', 0.14, 0.22, WHITE), ('CHERRY   BLUE   LIME    1.79', 0.05, 0.08, WHITE)], faces='N', th=0.03)
-    # ---- mats: in front of the coffee bar, behind the counter; the queue's mark on the floor
-    for (a, b) in (((-21.0, S + 0.85), (-13.4, S + 1.6)), ((-11.1, -7.3), (-9.0, -3.6))):
-        pbox(BLACK, (a[0], a[1], FL), (b[0], b[1], FL + 0.01))
-        n = int((b[1] - a[1]) / 0.11)
-        for k in range(n): pbox('g_c_grey', (a[0] + 0.05, a[1] + 0.04 + 0.11 * k, FL + 0.01), (b[0] - 0.05, a[1] + 0.08 + 0.11 * k, FL + 0.014))
-    lab('g_yellow', 'QUEUE HERE', 0.16, (-13.1, -9.3, FL + 0.003), 'U', res=3)
-    pbox('g_yellow', (-13.9, -9.05, FL), (-12.3, -9.0, FL + 0.003))
-    # ---- the round mirrors in the corners, the cameras
-    for (x, y) in ((W + 0.5, S + 0.5), (W + 0.5, PARTY - 0.6)):
-        cyl('g_steel', (x, y, CEIL - 0.25), (x, y, CEIL), 0.012, 5, caps=False); cyl(BLACK, (x, y, CEIL - 0.27), (x, y, CEIL - 0.25), 0.36, 20)
-        ball('g_chrome', (x, y, CEIL - 0.27), 0.34, sx=1.0, sz=0.5, seg=18, rings=10)
-    camera(-17.0, -12.0); camera(-10.4, -5.6); camera(-9.6, -12.0); camera(-22.0, -19.5)
-    cyl(WHITE, (-10.6, -9.2, CEIL - 0.01), (-10.6, -9.2, CEIL), 0.13, 16); cyl('g_c_grey', (-10.6, -9.2, CEIL - 0.014), (-10.6, -9.2, CEIL - 0.01), 0.1, 14)      # a ceiling speaker
-    # ---- offers hanging over the aisles, posters in the window, the way out
-    for (y, front, back) in ((-16.6, ('COFFEE + DONUT', '2.99'), ('ICE COLD SODA', '2 FOR 3.50')), (-13.0, ('HOT DOGS', '2 FOR 3.00'), ('CAR WASH TOKENS', 'AT THE TILL'))):
-        x0, x1 = -16.2, -15.0
-        pbox('g_yellow', (x0, y - 0.012, 2.45), (x1, y + 0.012, 2.98)); pbox(RED, (x0, y - 0.014, 2.92), (x1, y + 0.014, 2.98))
-        for x in (x0 + 0.08, x1 - 0.08): cyl('g_steel', (x, y, 2.98), (x, y, CEIL), 0.004, 4, caps=False)
-        for f, (l1, l2) in (('S', front), ('N', back)):
-            yy = y + 0.014 * (1 if f == 'N' else -1)
-            lab(BLACK, l1, 0.095 if len(l1) < 14 else 0.08, (0.5 * (x0 + x1), yy, 2.76), f, res=3); lab(RED, l2, 0.15 if len(l2) < 8 else 0.1, (0.5 * (x0 + x1), yy, 2.54), f, res=3)
-    for (y, g, tc, l1, l2) in ((-19.4, 'g_yellow', RED, 'HOT COFFEE', '0.99'), (-9.6, 'g_c_paper', 'g_c_navy', 'LOTTO', 'PLAY HERE'), (-6.2, RED, WHITE, 'PHONE CARDS', 'ROAD MAPS')):
-        x = E + 0.12
-        pbox(g, (x - 0.004, y - 0.42, 1.15), (x + 0.004, y + 0.42, 2.25))
-        lab(tc, l1, 0.15 if len(l1) < 8 else 0.1, (x + 0.0055, y, 1.85), 'E', res=3); lab(tc, l2, 0.22 if len(l2) < 6 else 0.1, (x + 0.0055, y, 1.4), 'E', res=3)
-    exit_sign(E - 0.26, -12.0, 2.6, 'W')
-    lab(WHITE, 'OPEN 24 HOURS', 0.055, (BX1 - 0.038, -12.0, 2.475), 'E', res=3)
-    # ---- tickets on the price strips of the three shelving runs (make_gasstation.py gondola(): four shelves a side)
-    for y in (-18.4, -14.8, -11.2):
-        for s in (-1, 1):
-            for lvl in range(4):
-                zz = FL + 0.16 + 0.37 * lvl; yy = y + s * (0.42 - 0.04 * lvl + 0.0075)
-                for k in range(30):
-                    x0 = -22.1 + 0.3 * k
-                    fquad('g_yellow' if (k + lvl) % 6 == 0 and lvl != 1 else 'g_c_paper', (x0, yy, zz - 0.031), (x0 + 0.07, yy, zz - 0.031), (x0 + 0.07, yy, zz + 0.002), (x0, yy, zz + 0.002), (0, s, 0))
-                    fquad(BLACK, (x0 + 0.008, yy + s * 0.0006, zz - 0.02), (x0 + 0.045, yy + s * 0.0006, zz - 0.02), (x0 + 0.045, yy + s * 0.0006, zz - 0.008), (x0 + 0.008, yy + s * 0.0006, zz - 0.008), (0, s, 0))
-
-
 # ------------------------------------------------------------------ outside
 def cone(x, y, z=ASPH):
     box(BLACK, (x - 0.17, y - 0.17, z), (x + 0.17, y + 0.17, z + 0.03))
@@ -523,6 +410,8 @@ def outside():
 # THE FORECOURT KIT (2026-12-22), its small parts: the same file make_gasstation.py runs for the bodies.
 LAYER = 'fine'; HERE_KIT = HERE
 exec(compile(open(os.path.join(HERE, 'forecourt_kit.py')).read(), 'forecourt_kit.py', 'exec'), globals())
+# THE SHOP'S INTERIOR (2026-12-26), its small parts: likewise.
+exec(compile(open(os.path.join(HERE, 'shop_kit.py')).read(), 'shop_kit.py', 'exec'), globals())
 
 
 def site_fine():
@@ -543,7 +432,7 @@ def site_fine():
 
 
 diner()
-shop()
+shop_kit()
 outside()
 
 def gs(p): return (p[0], p[2], -p[1])

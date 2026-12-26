@@ -1124,3 +1124,21 @@ the rest sliding back. Test: `[water]` in `tests/test_surf.cpp`.
   true motion (`scene.water_sun.w` = the clock's step).
 - **The diver** (`water_fx.cpp` `tick_under_water`): bubbles with every breath (`PlantGpuState::puffs`), and the ears under water
   (`AudioEngine::set_under_water`: the whole mix through a 520 Hz low-pass, the sea's murmur under it).
+
+## The lava streams' tables, and a lost device (2026-12-26)
+
+- `tools/volcano/lava_streams.py` writes `shaders/lava_streams.glsl`: 19 thin streams that keep off the pass. The shaders do NOT have the long
+  tables as constants: `volcano.cpp field_for_upload` puts them in free columns of the volcano's picture (binding 81) and
+  `lava_stream_flow.glsl streamNode / streamBlock` read them there. A test compares the two.
+- **Why:** a constant array that is indexed by a variable is copied into every pixel's own memory at each use. With 19 streams that was up to
+  511 KB a pixel in one shader, and the device was lost 2 - 3 s after the first picture (an invalid write, the validation layer silent).
+  **Rule: no table of more than some hundred bytes as a `const` array in a shader.** `spirv-dis` shows them as `OpVariable ... Function` with a value.
+
+## Rivers: mirror, boat waves, islands, mouth (2026-12-26)
+
+- **Mirror**: `terrain_rm_shading_helpers.glsl raymarchReflectHM` goes on beyond the home tile (`mirrorLand`: height map, volcano, far range), up to 14 km.
+- **Boat waves**: a boat's trail is followed longer (`speedboat_wake.h`); the foam is the mean of the solver's neighbouring cells (`water_solver.glsl`),
+  not one cell - those showed as blocks.
+- **Islands** are gravel all over (`river_bank.glsl`, `shore_wet.glsl` `island`).
+- **Mouth**: the station river's colour goes over into the sea's while its surface comes down the last 0.75 m; before, a straight line lay in the water.
+- **Volcano smoke and the horizon**: the far haze is laid over the finished picture, so `compose.frag plume_open` works out what the smoke hides of it.

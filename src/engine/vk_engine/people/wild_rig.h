@@ -11,7 +11,9 @@ namespace wild = npc::wild;
 using street_cats::Mat; using street_cats::Vec; using street_cats::Skeleton;
 using street_cats::pivot; using street_cats::point; using street_cats::translate_by; using street_cats::align_bone;
 constexpr float kDeerFile = 0.96f;
-constexpr float kScale[wild::kKinds] = { 2.0f / kDeerFile, 1.0f, 1.0f };
+constexpr float kScale[wild::kKinds + 1] = { 2.0f / kDeerFile, 1.0f, 1.0f, 1.0f };
+constexpr wild::React kDogGait = { 0.0f, 0.0f, 1.15f, 5.0f, 0.86f, 1.9f };      // (people/dogs.h kWalk, kStride)
+constexpr const wild::React& gait(wild::Kind k) { return k == wild::Dog ? kDogGait : wild::kReact[k]; }
 
 // (cat_rig.h knee, for a leg folded so far that the joint lies behind the hip: a hare at full stretch)
 inline Vec knee(Vec a, Vec b, float upper, float lower, float bend) {
@@ -34,13 +36,16 @@ inline Quad quad(wild::Kind k) {
         return { H(.84f, .33f), H(.80f, -.34f), H(.84f, -.38f), H(1.02f, -.55f), H(1.24f, -.66f), H(.93f, .47f), .0475f * f, .050f * f,
                  { P(.36f, -.170f), P(.285f, -.125f), P(.165f, -.150f), P(.028f, -.150f) }, { P(.42f, .150f), P(.300f, .085f), P(.215f, .205f), P(.028f, .180f) } };
     }
+    if (k == wild::Dog)      // (make_wildlife.py DOG)
+        return { { 0, .495f, .215f }, { 0, .470f, -.215f }, { 0, .520f, -.265f }, { 0, .592f, -.335f }, { 0, .672f, -.392f }, { 0, .512f, .300f }, .078f, .074f,
+                 { { 0, .405f, -.205f }, { 0, .305f, -.160f }, { 0, .118f, -.192f }, { 0, .030f, -.196f } }, { { 0, .425f, .200f }, { 0, .292f, .128f }, { 0, .150f, .278f }, { 0, .030f, .250f } } };
     return { { 0, .165f, .095f }, { 0, .155f, -.095f }, { 0, .175f, -.115f }, { 0, .205f, -.145f }, { 0, .240f, -.165f }, { 0, .175f, .165f }, .028f, .044f,
              { { 0, .145f, -.100f }, { 0, .105f, -.075f }, { 0, .050f, -.100f }, { 0, .012f, -.105f } }, { { 0, .165f, .100f }, { 0, .105f, .030f }, { 0, .045f, .135f }, { 0, .012f, .070f } } };
 }
 
 inline Skeleton pose_quad(const wild::Animal& b) {
     constexpr float tau = 6.2831853f;
-    const Quad Q = quad(b.kind); const bool deer = b.kind == wild::Deer; const wild::React& R = wild::kReact[b.kind];
+    const Quad Q = quad(b.kind); const bool dog = b.kind == wild::Dog, deer = b.kind == wild::Deer || dog; const wild::React& R = gait(b.kind);      // (deer: long legs, one after the other - a dog walks so too)
     const float t = b.clock, unit = 1.0f / kScale[b.kind], c = b.step * tau, leg = Q.hind[0].y;
     const float go = glm::smoothstep(0.f, .35f * R.walk, b.speed + .10f * std::abs(b.turn)), run = b.run, walk = go * (1 - run);
     const float breath = .006f * leg * std::sin(t * (1.6f + 5.f * run)), down = b.down * (1 - run);
@@ -58,13 +63,13 @@ inline Skeleton pose_quad(const wild::Animal& b) {
     const float n0 = deer ? -1.30f * down + .10f * b.up - .32f * run : -.45f * down + .28f * b.up - .25f * run, n1 = deer ? -.66f * down + .05f * b.up - .18f * run : -.35f * down + .16f * b.up;
     const float hd = deer ? .80f * down + .30f * run : .15f * down + .22f * run;
     const float side = down * .16f * std::sin(t * .43f + float(b.rank));
-    m[2] = m[1] * pivot(Q.neck0, Vec(n0 + nod, .35f * glance + side - .10f * b.turn, 0));
+    m[2] = m[1] * pivot(Q.neck0, Vec(n0 + (dog ? .26f * down : 0.f) + nod, .35f * glance + side - .10f * b.turn, 0));
     m[3] = m[2] * pivot(Q.neck1, Vec(n1, .35f * glance + side, 0));
     m[4] = m[3] * pivot(Q.poll, Vec(hd + chew - nod, .55f * glance, .10f * glance));
     // the ears: each its own way, forward when it stares, laid back at a run
     for (int i = 0; i < 2; ++i) {
         const float s = i ? 1.f : -1.f, tw = glm::smoothstep(.93f, 1.f, std::sin(t * (1.9f + .37f * i) + 2.1f * i + float(b.rank)));
-        m[5 + i] = m[4] * pivot(Q.poll + Vec(s * (deer ? .022f : .012f), .02f, .005f), Vec(-.75f * run + .16f * b.up - (deer ? 0.f : .35f * (1 - b.up)), s * (-.30f * b.up + .45f * tw + .20f * std::sin(t * .7f + 2.f * i)), s * .22f * tw));
+        m[5 + i] = m[4] * pivot(dog ? Q.poll + Vec(s * .050f, .044f, .004f) : Q.poll + Vec(s * (deer ? .022f : .012f), .02f, .005f), dog ? Vec(.10f * go * std::sin(2 * c + 1.f) + .35f * down, 0, s * (.10f * tw + .06f * go * std::sin(2 * c))) : Vec(-.75f * run + .16f * b.up - (deer ? 0.f : .35f * (1 - b.up)), s * (-.30f * b.up + .45f * tw + .20f * std::sin(t * .7f + 2.f * i)), s * .22f * tw));
     }
     const Vec joints[2][4] = { { Q.front[0], Q.front[1], Q.front[2], Q.front[3] }, { Q.hind[0], Q.hind[1], Q.hind[2], Q.hind[3] } };
     for (int k = 0; k < 4; ++k) {
@@ -91,6 +96,7 @@ inline Skeleton pose_quad(const wild::Animal& b) {
         m[base + 3] = translate_by(paw - f0) * pivot(f0, Vec(go * swing * (u < .6f ? -.9f : .25f), 0, 0));
     }
     m[23] = m[0] * pivot(Q.tail, Vec((deer ? 1.3f : .3f) * run + .10f * std::sin(t * 1.3f), (glm::smoothstep(.75f, 1.f, std::sin(t * .83f + float(b.rank))) * .7f) * std::sin(t * 17.f), 0));
+    if (dog) m[23] = m[0] * pivot(Q.tail, Vec(-.18f + .30f * down - .22f * b.afraid, .52f * b.afraid * std::sin(t * 13.5f), 0));      // (the tail goes to and fro as it is pleased: b.afraid is that here)
     m[24] = b.stag ? m[4] : m[4] * translate_by(Q.poll) * glm::scale(Mat(1), Vec(.0001f)) * translate_by(-Q.poll);
     return m;
 }

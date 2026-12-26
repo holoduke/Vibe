@@ -40,6 +40,7 @@
 #ifdef VIBE_GROUND
     float t = wrec.x;                                // (the ground's hit)
     g_patch_steep = clamp((wrec.y - 3.0) * 2.0, 0.0, 1.0);      // (the weight of the patch mesh over the formula: terrain_rm_heightfield.glsl rm_patch_hit)
+    if (g_patch_steep > 0.0) g_patch_n = vec3(wrec.z, sqrt(max(1.0 - dot(wrec.zw, wrec.zw), 0.0)), wrec.w);
     float t_water = -1.0;
     if (SW_ON(2048) && wrec.z > 0.5) {
         // VIBE_DEBUG_STREAM_EDGE=1: the rule that left this ground dry beside the stream (the hit
@@ -260,7 +261,9 @@
     // the surface from underneath (Snell's window: cam_under, water_swell.x being the stream's
     // surface at the eye - water_fx.cpp water_surface_y).
     float wt_under_t = -1.0, wt_under_y = -1e9;
-    if (scene.stream_info.x > 1.5) {
+    // (water_swell.x: the water's surface at the eye as the game has it, the stream's included - an eye well over it asks nothing. Every
+    //  pixel of a picture near a stream asked for the surface at that same place, one of the dearest look-ups there is.)
+    if (scene.stream_info.x > 1.5 && ro.y < scene.water_params.y + scene.water_swell.x + 0.5) {
         // (one copy of the stream in the code: the eye, the ray's end, then 14 halvings)
         float ta = 0.0, tb = t > 0.0 ? t : 60.0, tm = 0.0, Sc = 0.0;
         bool  found = false;
@@ -379,23 +382,32 @@
         // (one copy of the stream in the code: the ray's end, the point the walk back starts from, then the halvings)
         float Sb = obj_stream_y, ta = 0.0, tb = t_wend, ta0 = 0.0, Sc = 0.0, tm = t_wend;
         bool  over_water = false;
+        float fa = 0.0, fb = 0.0;      // (how far the ray is over the surface at ta, > 0, and at tb, < 0)
+        int   side = 0;
         RM_ONE_COPY for (int i = obj_stream ? -1 : 0; i < 20; ++i) {
             vec3  Pm = ro + rd * tm;
             float Sm = i < 0 ? obj_stream_y : wr_stream_surface(Pm.xz);
             if (i <= 0) {
                 Sb = Sc = Sm;
                 if (!(Sb > Pb.y + 0.002)) break;
+                fb = Pb.y - Sb;
                 ta = ta0 = tm = max(0.0, t_wend - (Sb - Pb.y + 2.0) / max(-rd.y, 0.04));
                 i = 0;
                 continue;
             }
-            if (i == 1) { if (!(Pm.y > Sm)) break; over_water = true; }
-            else if (Pm.y > Sm) ta = tm; else { tb = tm; Sc = Sm; }
+            float fm = Pm.y - Sm;
+            if (i == 1) { if (!(fm > 0.0)) break; over_water = true; fa = fm; }
+            else if (abs(fm) < 0.002) { tb = tm; Sc = Sm; break; }
+            else if (fm > 0.0) { ta = tm; fa = fm; if (side == 1) fb *= 0.5; side = 1; }
+            else { tb = tm; Sc = Sm; fb = fm; if (side == -1) fa *= 0.5; side = -1; }
             // (2026-12-24: down to 3 mm, not a fixed 10 halvings. A flat ray's interval is 50 m and more: ten left 5 cm
             //  along it, which on a river fall's sheer face is over the 8 cm asked for below - every other band of
             //  the face was thrown away, rings like the grain of wood over the whole fall)
-            if (i >= 11 && tb - ta <= 0.003) break;
-            tm = 0.5 * (ta + tb);
+            if (tb - ta <= 0.003) break;
+            // (2026-12-26: where the line between the two ends meets the surface, not their middle: some four looks at the stream in
+            //  place of fourteen. Halved all the same where an end is off the water - its surface stops with a jump there - and every
+            //  third time, so a fall's bent face cannot hold it up.)
+            tm = fa < 8.0 && i % 3 != 0 ? mix(ta, tb, clamp(fa / (fa - fb), 0.02, 0.98)) : 0.5 * (ta + tb);
         }
         // (the eye need not be above THIS point's surface - looking up at a fall from its foot,
         //  the face stands above the eye; the walk back below starts above the water, or no water)
@@ -440,7 +452,9 @@
         vec3  pw = ro + rd * t_water;
         float sea = wt_sea_k(pw.xz), wake_k = 0.0;
         float sk = sea * wt_harbor_scale(pw.xz);
-        if (sk > 0.0) {
+        // (the big river from the castle to the sea: only a boat's waves lift it. The grid of the sea lies at the sea's level: not asked there)
+        bool wt_river_wave = wt_wake && t_water < 96.0 && sea < 0.5;
+        if (sk > 0.0 || wt_river_wave) {
             // (the bed here and two steps aside, in one loop: one copy of the ground's height in the code)
             const float e = 2.0;
             float surf = su_on() ? wt_surf_k(pw.xz) : 0.0;
@@ -448,11 +462,11 @@
             RM_ONE_COPY for (int i = 0; i < 3; ++i) {
                 vec2 q = pw.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0));
                 float b = water_only ? meshHeight(q) : terrain_bed_lod(q, t_water, surf > 0.01);
-                if (i == 0) { bed0 = b; dep = water_y - bed0; if (!(scene.water_flags.z > 0.5 && dep < 60.0)) break; }
+                if (i == 0) { bed0 = b; dep = water_y - bed0; if (sk <= 0.0 || !(scene.water_flags.z > 0.5 && dep < 60.0)) break; }
                 else if (i == 1) bx = b; else bz = b;
             }
             float dk = 1.0;
-            if (scene.water_flags.z > 0.5 && dep < 60.0) {
+            if (sk > 0.0 && scene.water_flags.z > 0.5 && dep < 60.0) {
                 wt_shore_d = ww_shore_dist(max(dep, 0.0), vec2(bx - bed0, bz - bed0) / e);
                 dk = smoothstep(0.0, 1.0, wt_shore_d / 150.0);      // (the swell and the wind sea die out over the last 150 m)
                 // (2026-12-07: and by the depth - 25 .. 55 m down the swell no longer feels the coast. depth / slope is the coast's
@@ -461,14 +475,14 @@
                 //  Keep in step: water_grid.vert, water_fx.cpp water_swell_height)
                 dk = max(dk, smoothstep(25.0, 55.0, dep));
             }
-            if (su_on() && scene.water_flags.z > 0.5 && dep < 60.0) {
+            if (sk > 0.0 && su_on() && scene.water_flags.z > 0.5 && dep < 60.0) {
                 wt_su_W = su_wind();
                 if (wt_shore_d < su_reach(wt_su_W) + 12.0) {
                     wt_su = true; wt_su_k = sk * surf; wt_su_z0 = bed0 - water_y; wt_su_g = vec2(bx - bed0, bz - bed0) / e;
                     wt_su_b = length(wt_su_g); wt_su_pl = su_place(pw.xz); wt_su_p0 = pw.xz;
                 }
             }
-            if (wt_wake && t_water < 96.0) wake_k = sea * smoothstep(0.05,0.55,dep);
+            if (wt_wake && t_water < 96.0) wake_k = max(sea, wt_river_wave ? 1.0 : 0.0) * smoothstep(0.0,0.40,dep);
             wt_sw_k = scene.water_wind.w * sk * min(dk, wt_swell_shore(dep, scene.water_wind.w));
             if (scene.water_fft.y > 0.5) wt_fft_k = sk * min(dk, smoothstep(0.0, 1.0, dep / (0.5 + 3.0 * scene.water_fft.z)));
         }
@@ -515,7 +529,7 @@
                 if (t > 0.0 && t_water > t) t_water = -1.0;
             }
         }
-        if (!wt_grid_done && scene.water_grid.x > 0.5 && displaced && ro.y > water_y + scene.water_swell.x && rd.y < 0.05) {
+        if (!wt_grid_done && !(sea < 0.5 && wake_k > 0.0) && scene.water_grid.x > 0.5 && displaced && ro.y > water_y + scene.water_swell.x && rd.y < 0.05) {
             float tg = wg_hit(ro, rd);
             // (2026-12-01, the owner's "spiky patterns close by": the grid's 8 px triangles ARE the surface
             //  it draws - a surf front's steep face and the folds of the choppy cascades were cut into saw
@@ -615,7 +629,7 @@
 #endif
     vec4 hit = t_water > 0.0
         ? water_hit_record(t_water, water_y, wt_stream_y, wt_sw_k, wt_fft_k, wt_shore_d)
-        : vec4(t, 3.0 + 0.5 * g_patch_steep, wt_dbg_r, wt_dbg_s);
+        : vec4(t, 3.0 + 0.5 * g_patch_steep, g_patch_steep > 0.0 && !SW_ON(2048) ? g_patch_n.xz : vec2(wt_dbg_r, wt_dbg_s));
     imageStore(u_water_hit, ivec2(gl_FragCoord.xy), hit);
     if (t_water > 0.0 && scene.water_tiles.w != 0u) {
         ivec2 b = ivec2(gl_FragCoord.xy) / kWaterTile;

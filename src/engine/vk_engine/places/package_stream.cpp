@@ -64,6 +64,9 @@
 #include "engine/place_frame.h"
 #include "engine/place_fetch.h"
 #include "engine/place_plots.h"
+#include "engine/place_poles.h"
+#include "engine/prop_break.h"
+#include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/road_join_fit.h"
 #include "engine/log.h"
 #include "engine/globe.h"
@@ -85,6 +88,7 @@
 #include <future>
 #include <iterator>
 #include <map>
+#include <unordered_set>
 #include <memory>
 #include <optional>
 #include <string>
@@ -119,6 +123,7 @@ struct PItem {
     game::LevelMesh mesh;
     std::string set, mat;
     int car = -1;
+    int pole = -1;                          // (a lamp post's: place_poles.h)
     bool carbox = false;
     const Material* mt = nullptr;
     vibe::MeshLods lods;
@@ -402,11 +407,13 @@ void p_make_tiers(const Package& pk, const std::string& file, std::vector<PItem>
         if (!chunks::make_tier(src[i], it.tier, *it.up)) { it.up.reset(); it.tier = 0; }
     }
 }
-std::vector<PItem> p_read(const Package* pk, std::string file, std::string path, glm::vec3 base, unsigned car_kinds, std::vector<CarBox> boxes, bool joins, float water_level, int octaves, bool glass, PView view) {
+std::vector<PItem> p_read(const Package* pk, std::string file, std::string path, glm::vec3 base, unsigned car_kinds, std::vector<CarBox> boxes, bool joins, float water_level, int octaves, bool glass, PView view, std::vector<place_poles::Pole> poles = {}) {
     std::vector<PItem> out;
     // (a sealed package's model is checked here, by the worker that reads it - not at start-up: place_package.h verify_file)
     if (std::string err; pk->sealed() && !place_package::verify_file(*pk, file, &err)) { log::warnf("[packages] %s: refused - %s", pk->id.c_str(), err.c_str()); return out; }
-    for (auto& g : game::load_mesh_groups(path.c_str())) {
+    auto groups = game::load_mesh_groups(path.c_str());
+    const auto posts = place_poles::split(groups, poles);
+    for (auto& g : groups) {
         if (g.mesh.idx.empty()) continue;
         PItem it; it.mesh = std::move(g.mesh);
         // KEPT FROM THE PACKAGE'S OWN BASE, from the file to the GPU (2026-12-10): the model is never moved to where it
@@ -422,6 +429,11 @@ std::vector<PItem> p_read(const Package* pk, std::string file, std::string path,
         std::vector<PItem> tiles;
         p_cut_tiles(std::move(it), tiles);
         for (PItem& t : tiles) p_cut_blocks(std::move(t), out);
+    }
+    for (const auto& p : posts) {      // (each lamp post by itself: it can be taken out of the picture)
+        PItem it; it.mesh = p.mesh; it.pole = p.pole;
+        p_dress(*pk, it, groups[size_t(p.group)].name, glm::vec3(0.0f));
+        out.push_back(std::move(it));
     }
     if (out.empty()) return out;
     // Keep the batched distant model resident while the full designs stream independently.
@@ -478,6 +490,7 @@ struct SideData {
     std::vector<collision::AABB> cols;
     std::vector<uint32_t> see;                          // (which of cols are see-through: the sidecar's `box .. see` - a fence's mesh; sight passes, nothing else)
     std::vector<glm::vec3> lamps;
+    std::vector<place_poles::Pole> poles;                 // (the posts that carry them, in the package's frame)
     std::vector<glm::vec4> room_lights;
     std::vector<int> room_light_plot;
     std::vector<glm::vec4> room_spots;
@@ -512,7 +525,7 @@ struct VulkanEngine::PackageStreamState {
     std::array<gallery_targets::Drop,gallery_targets::count> drops;
     enum Stage { Out, Reading, Building, In };
     // mask: bit i = drawn at level i; bit 8 + j = drawn with detail j; bit 16 = the plots' one far model (a level's `merged`)
-    struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; harbor_crane::Part rig = harbor_crane::Part::Fixed;
+    struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; int pole = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; harbor_crane::Part rig = harbor_crane::Part::Fixed;
                   int vessel=-1; bool hawser=false;
                   int chunk=-1, tier=0; bool coming=false; };      // (its block in the model's chunk file, the tier it has, another one under way: pkg_tiers_tick)
     // A ZONE of the sidecar: the groups of that set are drawn only within `show` of its box (out 15 % beyond).
@@ -586,6 +599,10 @@ struct VulkanEngine::PackageStreamState {
         bool arrived = false;                           // (it came while the game runs: pkg_arrive_poll - its doors are hung when its sidecar is in)
         std::vector<glm::vec4> boxes;                   // the manifest's boxes in the world: x0, z0, x1, z1 ([0] the plot)
         std::vector<glm::vec3> lamps;                   // `light`: night
+        std::vector<place_poles::Pole> poles;           // the posts that carry them; which are down (poles_step)
+        std::vector<char> pole_down, lamp_off;
+        size_t col0 = 0;                                // (where its colliders begin in the packages' set)
+        uint32_t pole_gen = ~0u;
         std::vector<glm::vec4> room_lights;             // `lightin` (position, strength)
         std::vector<int> room_light_plot;               // ... and whose it is (-1: the package's own)
         std::vector<glm::vec4> room_spots;              // ... its spot's axis (xyz) and cos of its outer cone (w; < -1: all round) - place_package.h RoomLamp
@@ -776,6 +793,10 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             else if (!std::strncmp(line, "planter ", 8) || !std::strncmp(line, "pot ", 4) || !std::strncmp(line, "plant ", 6)) D.garden.push_back(ln);        // (trees in islands, planters: handed to garden_world.cpp when it is applied)
             else if (cover::Strip st; cover::parse_line(line, b, st)) D.decks.push_back(st);
         }
+    }
+    if (std::getenv("VIBE_NO_BREAK") == nullptr) {
+        D.poles = place_poles::find(D.cols, D.lamps);
+        for (auto& p : D.poles) p.foot -= b;
     }
     // DESIGNS ON PLOTS: every plot, and carried to it by its quarter turns everything of its design's sidecar -
     // colliders, lamps, roofs, pads, grass cuts, lawns, planting, beds, the bay on its drive (engine/place_plots.h).
@@ -968,6 +989,13 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
     // written again at every replant: a set of its own can take a package's boxes whenever its sidecar comes.
     for (const uint32_t k : D.see) S.cols_see.push_back(uint32_t(S.cols.size()) + k);
     P.cols = std::move(D.cols);
+    P.col0 = S.cols.size();
+    P.poles = std::move(D.poles);
+    P.pole_down.assign(P.poles.size(), 0); P.lamp_off.assign(P.lamps.size(), 0);
+    for (size_t k = 0; k < P.poles.size(); ++k) {
+        const auto& q = P.poles[k];
+        roadside::pole_set(place_poles::id(P.id, k), P.base + q.foot, P.lamps[size_t(q.lights.front())], q.half, q.height);
+    }
     S.cols.insert(S.cols.end(), P.cols.begin(), P.cols.end());
     S.cols_owner.insert(S.cols_owner.end(), P.cols.size(), slot);
     ++S.cols_gen;
@@ -1337,7 +1365,7 @@ void VulkanEngine::pkg_stream_poll() {
                     if (M.kind != place_package::Stream::kFile)
                         T.job = std::async(std::launch::async, [priority, p = &pk, rooms = M.kind == place_package::Stream::kDesignRooms, base = P.base]() { jobs::Background bg(priority); return p_read_designs(p, rooms, glm::vec3(0.0f)); });      // (the plots' far model: from the package's base, as everything it draws)
                     else
-                    T.job = std::async(std::launch::async, [priority, p = &pk, file = M.file, path = T.path, base = P.base, kinds, boxes = std::move(boxes), joins = M.joins, wl = rt_.water_level, oct = std::clamp(rt_.terrain_raymarch_octaves, 4, 24), glass = near_file(si), view]() { jobs::Background bg(priority); return p_read(p, file, path, base, kinds, boxes, joins, wl, oct, glass, view); });
+                    T.job = std::async(std::launch::async, [priority, p = &pk, file = M.file, path = T.path, base = P.base, kinds, boxes = std::move(boxes), poles = P.poles, joins = M.joins, wl = rt_.water_level, oct = std::clamp(rt_.terrain_raymarch_octaves, 4, 24), glass = near_file(si), view]() { jobs::Background bg(priority); return p_read(p, file, path, base, kinds, boxes, joins, wl, oct, glass, view, poles); });
                     T.stage = Stage::Reading;
                     if (P.log) log::infof("[place %s] reading %s (%.0f m)", pk.id.c_str(), M.name.c_str(), double(dist));
                 }
@@ -1345,6 +1373,14 @@ void VulkanEngine::pkg_stream_poll() {
             case Stage::Reading:
                 if (T.job.valid() && T.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                     T.items = T.job.get();
+                    if (!P.poles.empty()) {      // (each lamp post's mesh, for when it falls: roadside_break.cpp)
+                        std::map<int, std::vector<game::LevelMesh>> by;
+                        for (const PItem& it : T.items) if (it.pole >= 0) by[it.pole].push_back(it.mesh);
+                        for (auto& [k, v] : by) {      // (only a post whose model was found can fall: until then its box is a wall)
+                            roadside::pole_mesh(place_poles::id(P.id, size_t(k)), int(si), P.base, std::move(v));
+                            if (roadside::pole_col_add(P.col0 + size_t(P.poles[size_t(k)].box))) ++S.cols_gen;
+                        }
+                    }
                     if (T.items.empty()) { log::warnf("[packages] %s: %s holds no model", pk.id.c_str(), M.file.c_str()); T.warned = true; T.stage = Stage::Out; return false; }
                     T.next = 0; T.building.clear(); T.tris = 0;
                     T.building.reserve(T.items.size());
@@ -1457,6 +1493,7 @@ void VulkanEngine::pkg_stream_poll() {
                         }
                     }
                     for (size_t z = 0; z < P.zones.size(); ++z) if (P.zones[z].set == it.set) T.building.back().zone = int(z);
+                    T.building.back().pole = it.pole;
                     T.building.back().chunk = it.chunk; T.building.back().tier = it.tier;
                     T.building.back().lmin = it.mesh.bmin; T.building.back().lmax = it.mesh.bmax;
                     if (it.car < 0) T.tris += it.mesh.idx.size() / 3;
@@ -1790,6 +1827,25 @@ void VulkanEngine::pkg_stream_poll() {
             const bool on = drawn >= 0 && (P.force == 0 || zd < (Z.on ? Z.show * 1.15f : Z.show));
             if (on != Z.on) { Z.on = on; changed = true; }
         }
+        // ITS LAMP POSTS that fell (or stand loose) are a piece of roadside_break.cpp now: out of the picture here, the light
+        // off, the box out of everybody's way. A new session has them back.
+        if (const uint32_t pg = prop_break::session().gen(); !P.poles.empty() && (pg != P.pole_gen || frame_number_ % 16 == 0)) {      // (a lamp shot out changes no count: asked now and then)
+            P.pole_gen = pg;
+            for (size_t k = 0; k < P.poles.size(); ++k) {
+                const uint32_t id = place_poles::id(P.id, k);
+                const auto& q = P.poles[k];
+                const auto* st = prop_break::session_read().find(id);
+                const char fell = st && st->phase == prop_break::Phase::Fallen;
+                for (int li : q.lights) P.lamp_off[size_t(li)] = fell || (st && st->dark);
+                const char down = !prop_break::session_read().standing_whole(id);
+                if (down != P.pole_down[k]) { P.pole_down[k] = down; changed = true; }
+                collision::AABB& box = S.cols[P.col0 + size_t(q.box)];
+                if (fell != char(box.max.y < -1000.0f)) {
+                    if (fell) box.min = box.max = glm::vec3(0.0f, -9000.0f, 0.0f); else box = P.cols[size_t(q.box)];
+                    ++S.cols_gen;
+                }
+            }
+        }
         const bool cars_on = drawn >= 0 && pk.levels[size_t(drawn)].cars;
         for (auto& c : P.cars) {
             // (`within`: each car by its own distance)
@@ -1806,7 +1862,7 @@ void VulkanEngine::pkg_stream_poll() {
                 for (const auto& T : P.streams)
                     if (T.stage == Stage::In) for (const uint32_t j : T.direct) {
                         const auto& p=T.parts[j];
-                        if (!(p.mask & want) || (p.zone>=0 && !P.zones[size_t(p.zone)].on)) continue;
+                        if (!(p.mask & want) || (p.pole>=0 && P.pole_down[size_t(p.pole)]) || (p.zone>=0 && !P.zones[size_t(p.zone)].on)) continue;
                         if (p.hawser) for (const auto& link:T.moorings) P.now.push_back(&link);
                         else P.now.push_back(&p.g);
                     }
@@ -2065,7 +2121,7 @@ void VulkanEngine::pkg_stream_lamps_near(glm::vec3 eye_c, float reach, std::vect
         if (P.side != PackageStreamState::kSideIn) continue;
         const glm::vec3 eye = P.to_home(eye_c);
         if (PackageStreamState::box_distance(P, 0, eye) > reach) continue;
-        for (const glm::vec3& p : P.lamps) if (glm::distance(p, eye) < reach) out.push_back(P.to_chart(p));
+        for (size_t li = 0; li < P.lamps.size(); ++li) if (!P.lamp_off[li] && glm::distance(P.lamps[li], eye) < reach) out.push_back(P.to_chart(P.lamps[li]));
         // (`roomlights .. night`: the lamps inside as lanterns, only at night, while the nearest level is drawn - a yard's cabins)
         if (P.p->roomlights && P.p->room_night && P.drawn == 0)
             for (size_t li = 0; li < P.room_lights.size(); ++li) if (const glm::vec4& p = P.room_lights[li]; P.room_light_shown(li) && glm::distance(glm::vec3(p), eye) < std::min(reach, P.p->room_fade1)) out.push_back(P.to_chart(glm::vec3(p)));
@@ -2231,6 +2287,7 @@ void VulkanEngine::pkg_stream_destroy() {
     gallery_targets::session().active=false;
     boats_destroy();
     cargo_ship_destroy();
+    outdoor_destroy();
     if (env_) for (auto* port : {&env_->yachts}) {
         if (physics_ && *port) (*port)->release(*physics_);
         port->reset();

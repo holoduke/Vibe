@@ -55,6 +55,20 @@ inline glm::vec3 plume_offset(float u, const glm::vec4& wind) {
     return {wind.x*drift,610.f*u*(.68f+.32f*u),wind.y*drift};
 }
 
+// The ash column's puffs at this moment (fx.cpp draws them; compose.frag asks what they hide of the far haze).
+struct Puff { glm::vec3 p; float r, u, seed, dens, fade; };
+constexpr int kPuffs = 17;
+inline Puff puff(int i, float seconds, const glm::vec4& wind) {
+    const float phase = seconds/72.f+float(i)/float(kPuffs);
+    const float u = glm::fract(phase);
+    const float seed = 12.3f*i+4.1f*std::fmod(std::floor(phase),50.f);
+    // Dense plugs keep their identity as the plume rises.
+    const float ash = brunaBurst(seconds-72.f*u).pulse;
+    return { source()+plume_offset(u,wind)+glm::vec3(19.f*u*std::sin(seed),0,17.f*u*std::cos(seed)),
+             (12.f+126.f*u)*(.97f+.11f*std::sin(seed)+.12f*ash), u, seed, (.76f+.62f*ash)*(1.f-.61f*u),
+             glm::smoothstep(.012f,.105f,u)*(1.f-glm::smoothstep(.62f,1.f,u)) };
+}
+
 // Steam at the sulphur beds and the uphill bank of selected bends. The
 // survey distance includes the parking apron and neighbouring switchbacks.
 struct Fumarole {
