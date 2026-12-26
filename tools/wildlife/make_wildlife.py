@@ -1,6 +1,6 @@
-"""Blender 5.3 -b --factory-startup --python-exit-code 1 --python tools/wildlife/make_wildlife.py [-- deer hare crow]
+"""Blender 5.3 -b --factory-startup --python-exit-code 1 --python tools/wildlife/make_wildlife.py [-- deer hare crow dog]
 
-The wild animals of the open land (npc/wildlife.h, people/wild_rig.h): a red deer, a hare, a crow. Writes
+The wild animals of the open land (npc/wildlife.h, people/wild_rig.h): a red deer, a hare, a crow; and the dog people walk. Writes
 assets/character/wild_<kind>.bin, the street cats' CAT2 layout (people/cat_mesh.h: three levels of position, normal, two
 joints and their blend, three coats); a preview picture of each in build/trshot/wild_<kind>.png.
 Each animal is a set of rounded limbs fused into one skin (voxel remesh, smoothed, thinned), with ears, eyes, hooves, antlers
@@ -176,6 +176,60 @@ def deer():
         horn([X(.119, .835, -.299), X(.144, .872, -.285), X(.154, .915, -.292)], .0040, .0010)
         horn([X(.123, .885, -.316), X(.102, .925, -.302), X(.094, .960, -.306)], .0036, .0010)
 
+# The dog people walk (people/dogs.h; 2026-12-25): a labrador, 0.57 m at the shoulder, life size. Its table is wild_rig.h's too.
+DOG = dict(hip=V((0, .495, .215)), mid=V((0, .490, 0)), shoulder=V((0, .470, -.215)), neck0=V((0, .520, -.265)), neck1=V((0, .592, -.335)), poll=V((0, .672, -.392)),
+           nose=V((0, .618, -.590)), tail0=V((0, .512, .300)), tail1=V((0, .430, .560)), fx=.078, hx=.074, foot=.060,
+           front=[(.405, -.205), (.305, -.160), (.118, -.192), (.030, -.196)], hind=[(.425, .200), (.292, .128), (.150, .278), (.030, .250)])
+def dog():
+    J = DOG; seg = quad(J); bind = binder(seg, .040); o = []
+    # a barrel chest let down to the elbows, a short strong loin, a level back
+    trunk(o, ((-.285, .478, .052, .070), (-.245, .465, .082, .112), (-.19, .452, .100, .138), (-.12, .446, .109, .146), (-.04, .452, .110, .138), (.04, .466, .104, .122),
+              (.11, .478, .096, .108), (.18, .484, .094, .102), (.235, .486, .084, .094), (.285, .490, .060, .070)), .050)
+    balls(o, (0, .478, -.245), (0, .615, -.368), .092, .070, 9, .84); balls(o, (0, .520, -.215), (0, .640, -.355), .070, .058, 7, .8)
+    # the head: a broad skull, a clear stop, a deep blunt muzzle, the lips
+    balls(o, (0, .672, -.392), (0, .670, -.432), .066, .062, 4, .96); balls(o, (0, .640, -.470), (0, .628, -.562), .040, .033, 8, .92); balls(o, (0, .616, -.455), (0, .604, -.548), .034, .025, 7, .95)
+    for s in (-1, 1):
+        balls(o, (s * .034, .645, -.420), (s * .024, .624, -.480), .034, .026, 4); balls(o, (s * .017, .610, -.485), (s * .016, .606, -.552), .021, .018, 5)      # (cheeks, lips)
+        balls(o, (s * .030, .698, -.440), (s * .036, .690, -.452), .018, .015, 2)                                                                                   # (brows)
+        x = s * J['fx']; f = J['front']; h = J['hind']
+        balls(o, (x * .80, .505, -.225), (x * .95, .395, -.205), .056, .058, 6, .62); balls(o, (x * .95, .395, -.205), (x, *f[1]), .056, .042, 5, .75)
+        balls(o, (x, *f[1]), (x * .97, *f[2]), .036, .0235, 0, .9); balls(o, (x * .97, *f[2]), (x * .96, .055, f[3][1]), .0235, .0220, 0, .95)
+        for q in (-1.5, -.5, .5, 1.5): balls(o, (x * .96 + q * .011, .026, -.205), (x * .96 + q * .0145, .0165, -.234 + abs(q) * .007), .0150, .0140, 3)
+        o.append((V((x * .96, .024, -.195)), (.026, .019, .026), 1.))
+        x = s * J['hx']
+        balls(o, (x * .72, .470, .185), (x * .98, .345, .150), .078, .066, 7, .62); balls(o, (x * .85, .430, .235), (x, .315, .165), .062, .052, 6, .60); balls(o, (x, .330, .140), (x, .235, .190), .052, .036, 5, .72)
+        balls(o, (x, .250, .180), (x * .98, h[2][0] + .008, h[2][1] - .004), .036, .0215, 0, .78); balls(o, (x * .98, h[2][0] + .010, h[2][1] + .008), (x * .98, h[2][0] - .012, h[2][1]), .0205, .0215, 3, .8)
+        balls(o, (x * .98, *h[2]), (x * .98, .052, .254), .0220, .0205, 0, .9)
+        for q in (-1.5, -.5, .5, 1.5): balls(o, (x * .98 + q * .010, .025, .238), (x * .98 + q * .0135, .0160, .211 + abs(q) * .007), .0145, .0135, 3)
+        o.append((V((x * .98, .023, .248)), (.024, .018, .026), 1.))
+    # the tail: thick at its root, tapering, carried a little under the back
+    balls(o, (0, .505, .275), (0, .492, .365), .036, .031, 0); balls(o, (0, .492, .365), (0, .458, .475), .031, .021, 0); balls(o, (0, .458, .475), J['tail1'], .021, .010, 0)
+    coats = [((.86, .72, .50), (.72, .54, .32), (.94, .86, .70)), ((.115, .105, .10), (.075, .068, .066), (.17, .155, .145)), ((.185, .118, .080), (.125, .078, .052), (.25, .165, .115))]
+    def col(p, n, k):
+        base, dark, pale = (V(c) for c in coats[k]); x, y, z = abs(p.x), p.y, p.z
+        q = noise.noise(p * 22) * .5 + noise.noise(p * 70) * .3; c = mix(base, dark, .55 * grad(.46, .60, y) * (z > -.30) + .10)
+        c = mix(c, pale, .75 * grad(-.2, -.85, n.y) * grad(.14, .26, y)); c = mix(c, pale, .55 * grad(.30, .40, z) * grad(.2, -.7, n.y)); c = mix(c, pale, .4 * grad(.10, .04, y))
+        if z < -.42:
+            c = mix(c, dark, .35 * grad(-.46, -.56, z)); e = math.hypot((z + .4640) / .0165, (y - .672) / .0125); c = mix(c, V((.07, .05, .04)), .85 * grad(1.35, 1.0, e) * grad(.018, .028, x))
+            c = mix(c, V((.06, .045, .042)), grad(.0040, .0015, abs(y - .6030 - .010 * grad(-.50, -.56, z))) * (z < -.468) * grad(.006, .012, x))      # (the mouth's line)
+        return c * (1 + .12 * q)
+    P, N, T = fuse(o, (.0066, .0100, .0170)[lod], (9, 4, 1)[lod], (15000, 4200, 900)[lod]); add(P, N, T, bind, col, .88)
+    loft([(V((0, .6385, -.5700)), V((.012, 0, 0)), V((0, .009, 0))), (V((0, .6390, -.5830)), V((.0185, 0, 0)), V((0, .0135, 0))), (V((0, .6370, -.5950)), V((.0165, 0, 0)), V((0, .0120, 0))), (V((0, .6340, -.6015)), V((.0080, 0, 0)), V((0, .0060, 0)))], 4, (.045, .038, .037), .30, 14)
+    for s in (-1, 1):
+        eye((s * .0420, .672, -.4640), .0122, (s * .62, .10, -.80), 4, (.17, .085, .035))
+        # the ear: a soft triangle hung from high on the skull, forward along the cheek
+        r0, tip = V((s * .050, .716, -.388)), V((s * .083, .612, -.418)); ax = tip - r0; out = V((s, .30, -.10)).normalized(); w_ = ax.normalized().cross(out).normalized(); out = w_.cross(ax.normalized()).normalized()
+        if out.x * s < 0: out = -out
+        rings = [(r0 + ax * t + out * (.012 * math.sin(math.pi * min(1, t * 1.15))), w_ * w, out * .0052) for t, w in ((-.07, .014), (.06, .031), (.24, .040), (.45, .0385), (.66, .031), (.84, .0205), (.96, .0105), (1.0, .003))]
+        loft(rings, 5 if s < 0 else 6, lambda p, n, k: V(coats[k][1]) * (.92 + .2 * noise.noise(p * 40)), .88, 14)
+        for (y, z), kx, b in ((J['front'][3], J['fx'] * .96, 10), (J['hind'][3], J['hx'] * .98, 18)):      # claws
+            for q in (-1.5, -.5, .5, 1.5):
+                zz = (-.246 if b == 10 else .198) + abs(q) * .007; c = V((s * kx + q * (.0148 if b == 10 else .0138), .0135, zz)); loft([(c + V((0, 0, .004)), V((.0036, 0, 0)), V((0, .0042, 0))), (c + V((0, -.004, -.006)), V((.0026, 0, 0)), V((0, .0030, 0))), (c + V((0, -.0095, -.011)), V((.0008, 0, 0)), V((0, .0010, 0)))], b + (0 if s < 0 else 4), (.055, .045, .040), .4, 6)
+    # the collar: a band of webbing with its ring (joint 2), always the same red
+    d = (V((0, .592, -.335)) - V((0, .520, -.265))).normalized(); u = V((1, 0, 0)); v = d.cross(u); c = V((0, .585, -.318)); m = 26 >> lod; R = []
+    for r, k in ((.0, -.0125), (.0035, -.012), (.0035, .012), (.0, .0125)): R.append((c + d * k, u * (.0685 + r), v * (.0815 + r)))
+    loft(R, 2, (.52, .07, .05), .72, m)
+
 def hare():
     J = HARE; seg = quad(J); bind = binder(seg, .026); o = []
     trunk(o, ((-.125, .160, .036, .044), (-.095, .156, .047, .056), (-.055, .158, .054, .063), (-.01, .162, .058, .067), (.035, .162, .063, .071), (.08, .156, .066, .073), (.12, .148, .060, .066), (.150, .144, .042, .048)), .030)
@@ -273,7 +327,7 @@ def picture(name, views):
     m = bpy.data.materials.new('m'); m.use_nodes = True; a = m.node_tree.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'c'; b = m.node_tree.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = .8; m.node_tree.links.new(a.outputs[0], b.inputs[0]); me.materials.append(m)
     return ob
 if __name__ == '__main__':
-    todo = [a for a in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []) if a in ('deer', 'hare', 'crow')] or ['deer', 'hare', 'crow']
+    todo = [a for a in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []) if a in ('deer', 'hare', 'crow', 'dog')] or ['deer', 'hare', 'crow', 'dog']
     s = bpy.context.scene
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     sun = bpy.data.objects.new('s', bpy.data.lights.new('s', 'SUN')); sun.data.energy = 3.5; sun.rotation_euler = (.8, .2, .7); s.collection.objects.link(sun)
@@ -289,7 +343,7 @@ if __name__ == '__main__':
                 f.write(struct.pack('<II', len(verts), 3 * len(tris)))
                 f.write(b''.join(struct.pack('<6f4B3I', *p, *n, *w, 0, *(pack(c, r) for c in cs)) for p, n, w, cs, r in verts)); f.write(np.array(tris, np.uint32).tobytes())
                 if lod == 0: ob = picture(name, None)
-        size, mid = {'deer': (1.15, .42), 'hare': (.55, .19), 'crow': (.95, .17)}[name]
+        size, mid = {'deer': (1.15, .42), 'hare': (.55, .19), 'crow': (.95, .17), 'dog': (1.12, .36)}[name]
         for i, d in enumerate(((1, -.35, .12), (.55, 1, .25), (.15, .5, 1.1))):
             d = V(d).normalized(); t = V((0, 0, mid)); cam.location = t + d * size * 2.7; cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); s.render.filepath = str(root / ('build/trshot/wild_%s_%d.png' % (name, i))); bpy.ops.render.render(write_still=True)
         bpy.data.objects.remove(ob)

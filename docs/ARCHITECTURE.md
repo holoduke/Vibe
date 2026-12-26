@@ -41,6 +41,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Distance and physics work](systems/places.md#distance-and-physics-work) covers boat simulation, traffic suspension, parked vehicle collision models and redundant static cell requests.
 
+- 2026-12-25. [The open air's own life](../tools/outdoor/README.md): sailing yachts, hot-air balloons, paragliders, kites, butterflies (`engine/sailing.h`, `balloons.h`, `gliders.h`, `kites.h`, `butterflies.h`; `state/outdoor.h`, `places/outdoor.cpp`, `yachts.cpp`, `balloons.cpp`, `gliders.cpp`, `kites.cpp`, `insects.cpp`) and the dogs people walk (`people/dogs.h`).
 - 2026-12-25. [The military cargo ship](../tools/harbor/README.md#the-military-cargo-ship-at-berth-03-2026-12-25): `engine/cargo_ship.h` (pose, ramp, boxes), `vehicles/cargo_ship.cpp` (drawing, floor and carry, wash, lamps), `shaders/naval_finish.glsl` (her paint), `tools/harbor/make_cargo_ship.py` (the model).
 - 2026-12-22. [Marea's Blender model](../tools/harbor/marea.py) splits close fittings by deck area. [Marine paint](../shaders/ship_paint.glsl) uses ship-local UVs for plate seams, rust and tide marks on the moving hull.
 

@@ -8,6 +8,7 @@ float wf_lay(vec3 q, vec3 dir, float across, float stretch) { return rk_vnoise((
 void wild_coat(int kind, vec3 p, vec3 wp, float rough, inout vec3 albedo, inout vec3 N) {
     if (rough <= 0.7 && kind != 4) return;      // (eyes, nose, hooves)
     bool deer = kind == 2;
+    float shorter = kind == 5 ? 0.30 : 1.0;      // (a dog's coat: short, close, all of one colour)
     float m = deer ? 2.083 : 1.0;
     vec3 q = vec3(abs(p.x) + 3.0, p.yz) * m;
     float px = length(fwidth(p)) * m;
@@ -34,11 +35,12 @@ void wild_coat(int kind, vec3 p, vec3 wp, float rough, inout vec3 albedo, inout 
         float broad = rk_vnoise(q * 7.0 * size) - 0.5;
         // (guard hairs: grey-black tips over a warm ground; the ridge of the back darker)
         float tips = far1 * (0.62 * locks + 0.50 * tufts) + far2 * 0.85 * hairs + 0.26 * broad;
+        tips *= shorter;
         if (deer) tips -= 0.22 * (1.0 - smoothstep(0.012, 0.055, abs(p.x) * m)) * smoothstep(0.90, 1.0, q.y);
         float light = dot(albedo, vec3(0.3, 0.6, 0.1));
         albedo = max(albedo * (0.94 + tips), 0.0);
         albedo = mix(albedo, vec3(dot(albedo, vec3(0.3333))), clamp(-0.9 * tips + 0.10, 0.0, 0.45) * smoothstep(0.02, 0.10, light));
-        h = (deer ? 0.0052 : 0.0030) * far1 * (locks + 0.55 * tufts) + 0.0007 * far2 * hairs;
+        h = shorter * (deer ? 0.0052 : 0.0030) * far1 * (locks + 0.55 * tufts) + 0.0007 * far2 * hairs;
     }
     // the surface tilts with that height
     vec3 dx = dFdx(wp), dy = dFdy(wp), r1 = cross(dy, N), r2 = cross(N, dx);

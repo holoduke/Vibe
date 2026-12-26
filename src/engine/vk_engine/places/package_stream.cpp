@@ -2231,6 +2231,7 @@ void VulkanEngine::pkg_stream_destroy() {
     gallery_targets::session().active=false;
     boats_destroy();
     cargo_ship_destroy();
+    outdoor_destroy();
     if (env_) for (auto* port : {&env_->yachts}) {
         if (physics_ && *port) (*port)->release(*physics_);
         port->reset();
