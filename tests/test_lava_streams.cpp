@@ -1,8 +1,10 @@
 // The lava streams on the volcano's flanks (tools/volcano/lava_streams.py, shaders/lava_stream_flow.glsl, volcano.cpp).
 #include "engine/bruna_vent.h"
+#include "engine/bruna_relief.h"
 #include "engine/volcano.h"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <cstring>
 
 using namespace vibe;
 
@@ -43,4 +45,21 @@ TEST_CASE("Bruna: the lamps on the flank streams stand on the liquid near the ey
     });
     CHECK(n > 2);
     stream_points(glm::vec3(0, 30, 0), 260.0f, 1, [&](glm::vec3, float, float, float) { FAIL("a lamp far from the mountain"); });
+}
+
+TEST_CASE("Bruna: the shaders read the streams' tables from the volcano's picture exactly as the program has them", "[volcano][lava_streams]") {
+    using namespace volcano;
+    const auto gpu = relief::field_for_upload();
+    REQUIRE(gpu.size() == size_t(side) * relief::brunaRows * 4);
+    const auto texel = [&](int t) {          // (lava_stream_flow.glsl streamTexel)
+        const size_t at = 4 * (size_t(streams::kStreamTexZ + t / streams::kStreamTexWide) * side + streams::kStreamTexX + t % streams::kStreamTexWide);
+        const uint32_t b = gpu[at] | (gpu[at + 1] << 8) | (gpu[at + 2] << 16) | (uint32_t(gpu[at + 3]) << 24);
+        float v; std::memcpy(&v, &b, 4); return v;
+    };
+    int wrong = 0;
+    for (int i = 0; i < streams::kStreams * streams::kStreamBlocks; ++i)
+        for (int c = 0; c < 3; ++c) wrong += texel(3 * i + c) != streams::kBlockBound[i][c];
+    for (int i = 0; i < streams::kStreams * streams::kStreamNodes; ++i)
+        for (int c = 0; c < 4; ++c) wrong += texel(streams::kStreamPathTexel + 4 * i + c) != streams::kStreamPath[i][c];
+    CHECK(wrong == 0);
 }

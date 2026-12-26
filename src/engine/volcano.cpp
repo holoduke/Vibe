@@ -7,6 +7,7 @@
 #include "../../shaders/lava_stream_flow.glsl"
 #include "engine/forest_stand.h"
 #include "engine/resource.h"
+#include <bit>
 #include <glm/glm.hpp>
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include <miniz.h>
@@ -288,6 +289,18 @@ std::vector<uint8_t> relief::field_for_upload() {
     for (int j=0;j<=brunaFineZ;++j)
         for (int i=0;i<=brunaFineX;++i)
             out[field_bytes+4*(j*side+i)]=s.fine[j*(brunaFineX+1)+i];
+    // The lava streams' tables in the free columns beside it (lava_stream_flow.glsl streamTexel reads them).
+    static_assert(streams::kStreamTexX>brunaFineX && streams::kStreamTexX+streams::kStreamTexWide<=side && streams::kStreamTexZ==side
+                  && streams::kStreamTexels<=streams::kStreamTexWide*(brunaFineZ+1));
+    int texel=0;
+    const auto put=[&](float v) {
+        const auto b=std::bit_cast<uint32_t>(v);
+        auto* q=out.data()+4*(size_t(streams::kStreamTexZ+texel/streams::kStreamTexWide)*side+streams::kStreamTexX+texel%streams::kStreamTexWide);
+        for (int c=0;c<4;++c) q[c]=uint8_t(b>>(8*c));
+        ++texel;
+    };
+    for (const auto& b : streams::kBlockBound) for (int c=0;c<3;++c) put(b[c]);
+    for (const auto& n : streams::kStreamPath) for (int c=0;c<4;++c) put(n[c]);
     return out;
 }
 

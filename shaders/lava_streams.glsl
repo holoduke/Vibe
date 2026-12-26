@@ -32,6 +32,7 @@ STREAM_ARRAY(vec3, kStreamBound, kStreams)
     vec3(-494.2, 773.7, 523.1),
     vec3(-540.0, 614.2, 310.6)
 STREAM_END
+#ifdef __cplusplus      // (the program alone: in a shader each use of a table is a copy in every pixel's own memory; lava_stream_flow.glsl reads them from the volcano's picture)
 STREAM_ARRAY(vec3, kBlockBound, kStreams * kStreamBlocks)
     vec3(457.8, -304.8, 154.6),
     vec3(620.8, -386.6, 151.4),
@@ -1081,3 +1082,4 @@ STREAM_ARRAY(vec4, kStreamPath, kStreams * kStreamNodes)
     vec4(-726.61, 781.31, 732.14, 0.00),
     vec4(-726.60, 781.31, 732.14, 0.00)
 STREAM_END
+#endif

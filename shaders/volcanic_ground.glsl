@@ -346,10 +346,10 @@ LavaBody lavaBody(vec2 p,vec2 eye,float depth,float close_,float t) {
 // stream at a piece's two ends: the same line for both pieces that meet there, so nothing jumps.
 bool lavaPiece(int s,int k) {
     if (s<k*kStreamNodes || s+1>=(k+1)*kStreamNodes) return false;
-    vec4 a=kStreamPath[s],b=kStreamPath[s+1];
+    vec4 a=streamNode(s),b=streamNode(s+1);
     return a.w+b.w>0. && distance(a.xy,b.xy)>1.;
 }
-vec3 lavaRun(int s) { vec4 a=kStreamPath[s],b=kStreamPath[s+1]; float l=max(distance(a.xy,b.xy),.01); return vec3((b.xy-a.xy)/l,(a.z-b.z)/l); }
+vec3 lavaRun(int s) { vec4 a=streamNode(s),b=streamNode(s+1); float l=max(distance(a.xy,b.xy),.01); return vec3((b.xy-a.xy)/l,(a.z-b.z)/l); }
 vec3 lavaTurn(int s,int k) {                              // (the direction and the fall at node s)
     bool p=lavaPiece(s-1,k),q=lavaPiece(s,k);
     if (!p && !q) return vec3(1.,0.,0.);
@@ -359,7 +359,7 @@ vec3 lavaTurn(int s,int k) {                              // (the direction and 
 void lavaCurve(vec2 d,inout LavaStream r) {
     int k=r.seg/kStreamNodes,s=r.seg;
     for (int i=0;i<2;++i) {
-        vec4 a=kStreamPath[s],b=kStreamPath[s+1];
+        vec4 a=streamNode(s),b=streamNode(s+1);
         vec3 ta=lavaTurn(s,k),tb=lavaTurn(s+1,k);
         float qa=dot(d-a.xy,ta.xy),qb=dot(d-b.xy,tb.xy);
         if (i==0 && qa<0. && lavaPiece(s-1,k)) { --s; continue; }

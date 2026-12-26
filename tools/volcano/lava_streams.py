@@ -152,8 +152,9 @@ for a in streams:
     print("top %.0f m, end %.0f m, open %.0f m, half width %.1f - %.1f: %s" % (
         q[0, 2], q[-1, 2], (q[:, 3] > 0).sum() * STEP, min(v[3] for v in a if v[3] > 0), q[:, 3].max(), "".join("#" if v[3] > 0 else "." for v in a)))
 out += [",\n".join(bounds), "STREAM_END",
+        "#ifdef __cplusplus      // (the program alone: in a shader each use of a table is a copy in every pixel's own memory; lava_stream_flow.glsl reads them from the volcano's picture)",
         "STREAM_ARRAY(vec3, kBlockBound, kStreams * kStreamBlocks)", ",\n".join(blocks), "STREAM_END",
-        "STREAM_ARRAY(vec4, kStreamPath, kStreams * kStreamNodes)", ",\n".join(nodes), "STREAM_END", ""]
+        "STREAM_ARRAY(vec4, kStreamPath, kStreams * kStreamNodes)", ",\n".join(nodes), "STREAM_END", "#endif", ""]
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 pathlib.Path(args[1] if len(args) > 1 else root / "shaders/lava_streams.glsl").write_text("\n".join(out), newline="\n")
 if args:
