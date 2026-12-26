@@ -37,8 +37,9 @@ float rf_told_rough(uvec4 q) { return unpackHalf2x16(q.y).y; }
 bool  rf_shows_person(uvec4 q) { return unpackHalf2x16(q.w).y < -1.5; }
 
 #ifdef RF_RAYS
-// The pixels that send a ray, as a list: rows of 256 work groups of 64.
-layout(set = 0, binding = 54, std430) RF_RAYS buffer ReflRays { uint rr_dx, rr_dy, rr_dz, rr_count; uint rr_px[]; };
+// The pixels that send a ray, as a list. Its head: the compute dispatch (rows of 256 work groups of 64), then the count, which
+// with the two ones after it is the size of the ray tracing pipeline's launch (refl_trace.cpp).
+layout(set = 0, binding = 54, std430) RF_RAYS buffer ReflRays { uint rr_dx, rr_dy, rr_dz, rr_count, rr_one, rr_one2, rr_pad, rr_pad2; uint rr_px[]; };
 const uint kRfRow = 256u;
 #endif
 #endif

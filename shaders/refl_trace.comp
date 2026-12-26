@@ -12,8 +12,16 @@
 // own lobe, and the light of what it meets into the picture. Until then the lighting pass traced it in the middle of its own work: in that big
 // shader a ray of a floor waited for the hair beside it, and every pixel paid for the registers this part needs.
 // The same descriptor set and push constants as the lighting pass.
+// RF_SORT: the same text as a ray generation program, for a card that sorts its threads (VK_EXT_ray_tracing_invocation_reorder):
+// between the ray and the light of what it met the threads are put together by the place they met. Same rays, same light.
+#ifdef RF_SORT
+#extension GL_EXT_ray_tracing : require
+#extension GL_EXT_shader_invocation_reorder : require
+#endif
 #include "depth_conv.glsl"
+#ifndef RF_SORT
 layout(local_size_x = 64) in;
+#endif
 layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // (scene_ubo.glsl cloud_shadow)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
@@ -59,6 +67,18 @@ layout(set = 0, binding = 49, rgba32ui) uniform uimage2D u_rf_rec;
 
 float hash12(vec2 p) { return rand(uvec3(uint(p.x), uint(p.y), 0u)); }
 
+#ifdef RF_SORT
+// What the threads are sorted by: the place their ray met, in cells of 1 m (a Morton order, repeating every 32 m). Rays that met
+// the same corner of a room read the same cells of the light cache, weigh the same lamps and send shadow rays the same way.
+// Measured against cells of 0.5 / 2 / 4 m, the instance met, the way the surface faces, self-lit or not: all within 0.03 ms.
+const uint kSortBits = 15u;
+uint sort_key(vec3 hp) {
+    uvec3 c = uvec3(ivec3(floor(hp))) & 31u;
+    uint  k = 0u;
+    for (int b = 0; b < 5; ++b) k |= (((c.x >> b) & 1u) | (((c.y >> b) & 1u) << 1) | (((c.z >> b) & 1u) << 2)) << (3 * b);
+    return k;
+}
+#endif
 // The light a hit throws back along the ray (deferred_lighting.frag had this text until 2026-12-26).
 vec3 hit_light(vec3 hp, vec3 rd, float seen, float rough, bool mirror, float open_k, float place, vec2 fragc, out bool who) {
     who = false;
@@ -105,7 +125,11 @@ vec3 hit_light(vec3 hp, vec3 rd, float seen, float rough, bool mirror, float ope
 }
 
 void main() {
+#ifdef RF_SORT
+    uint i = gl_LaunchIDEXT.x;
+#else
     uint i = (gl_WorkGroupID.y * kRfRow + gl_WorkGroupID.x) * 64u + gl_LocalInvocationIndex;
+#endif
     if (i >= rr_count) return;
     ivec2 px = ivec2(rr_px[i] & 0xFFFFu, rr_px[i] >> 16);
     uvec4 rec = imageLoad(u_rf_rec, px);
@@ -148,6 +172,9 @@ void main() {
     if ((scene.lp_flags.x & 32) != 0 &&      // (a short screen march first - a hit takes last frame's light there)
         lp_screen_march(ro, rd, clamp(dist * 0.5, 4.0, 40.0), hash12(fragc + fs * 53.0 + 17.0), refl)) {
     } else if (closest_hit_m(ro, rd, rr_q ? 300.0 : 120.0, 0x08u, th)) {      // (0x08: the reflection mask - far small instances are out of it, rt.cpp kRtMaskGiRefl)
+#ifdef RF_SORT
+        reorderThreadEXT(sort_key(ro + rd * th), kSortBits);
+#endif
         refl = hit_light(ro + rd * th, rd, dist + th, rough, mirror, open_k, place, fragc, who);
     } else {
         vec3 ground = scene.ambient.rgb * (clamp(scene.rt_params.z, 0.0, 1.0) * open_k), sky = sky_radiance(rd) * open_k;

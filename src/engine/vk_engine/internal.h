@@ -240,6 +240,9 @@ struct RtFuncs {
     // ALLOW_DATA_ACCESS (blas_data_access_flag) and the deferred pass reads a hit triangle's
     // corners for its true normal (light_port.cpp).
     bool pos_fetch = false;
+    // VK_EXT_ray_tracing_invocation_reorder is on and the card really sorts (setup.cpp): the reflections' rays are lit
+    // sorted by the place they met (render/refl_trace.cpp), from a ray generation program - deferred_stages() has its stage.
+    bool reorder = false;
 };
 extern RtFuncs g_rt;
 // The extra BLAS build flag position fetch needs (0 when it is off).
@@ -247,6 +250,10 @@ inline VkBuildAccelerationStructureFlagsKHR blas_data_access_flag() {
     return g_rt.pos_fetch ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR : 0u;
 }
 void load_rt_functions(VkDevice device);
+// The stages that use the lighting pass's set and push constants.
+inline VkShaderStageFlags deferred_stages() {
+    return VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT | (g_rt.reorder ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : 0u);
+}
 
 // Validation messenger callback — increments g_validation_warning_count /
 // g_validation_error_count from vk_engine.h and forwards the message to the

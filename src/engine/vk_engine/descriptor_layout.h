@@ -30,11 +30,11 @@ inline std::vector<VkDescriptorPoolSize> pool_sizes(std::span<const VkDescriptor
 
 // Visibility, lighting and both indirect filters use the same set. The last
 // record uses the scene's sparse binding number for weather_surface.glsl.
-constexpr auto deferred_bindings(uint32_t texture_count) {
+constexpr auto deferred_bindings(uint32_t texture_count, VkShaderStageFlags stages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT) {
     std::array<VkDescriptorSetLayoutBinding, 56> b{};
     auto range = [&](uint32_t first, uint32_t last, VkDescriptorType type) {
         for (auto i = first; i <= last; ++i)
-            b[i] = {i, type, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+            b[i] = {i, type, 1, stages, nullptr};
     };
     constexpr auto sampler = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     constexpr auto image = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;

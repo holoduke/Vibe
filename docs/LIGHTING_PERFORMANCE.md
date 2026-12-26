@@ -270,8 +270,31 @@ RTX 4080, 3440 x 1400, DLSS with Ray Reconstruction at 0.5, the owner's settings
 | before | 14.23 | 16.34 |
 | the corner shade under things traced once per four pixels, with the other visibility rays (it was traced twice) | 13.68 | 15.88 |
 | reflections in a pass of their own ([rendering](systems/rendering.md#reflections-in-a-pass-of-their-own-2026-12-26)) | 13.36 | 15.16 |
+| the card sorts the reflections' threads by the place their ray met (that pass: club 1.52 -> 0.88, station 0.33 -> 0.23) | 12.64 | 15.25 |
 
-Noise after both, whole screen in the club: mean change per pixel 1.07 (before: 1.10).
+The same day, old and new one after the other: a drive on the coast road 16.15 -> 16.07, the forest 13.91 -> 13.88 (little there mirrors anything).
+
+Noise after all three, whole screen in the club: mean change per pixel 1.105 (before: 1.098).
 
 ### Tried and left out
 - **A reflection ray for every second or fourth pixel of a glossy surface** (the others take their neighbours' of the same frame): 0.5 ms less in the club, 0.1 at the station. A neon tube met by one ray in a hundred of a glossy floor became a speck of several pixels, which Ray Reconstruction keeps for a detail. Holding such samples back took light from the reflections; keeping them in their own pixel, scaled up, gave the right brightness but 60 % more flicker round the neon. Every pixel sends its own ray.
+- **A smaller lighting program for plain solid surfaces** (a mark of their own in the pass-through mask, a second pipeline with the ground, people, plants, car paint and asphalt compiled out: 589 of 919 KB): 0.02 ms less in the club, 0.15 at the station, for about 7 s more of shader compiling on a first start. The ceiling measured before (every pixel by the small program) had said 0.2 and 0.6, but most of that was the asphalt's own work, which stays.
+- **Remembering which lamps were visible per block of the screen** (settled blocks send a quarter of the lamps' shadow rays): the ceiling, with only a quarter of those rays sent anywhere, is 0.2 ms in the club and 0.1 at the station. A shadow of somebody who moves would be late by up to four frames for it. Not built.
+
+### Sorting rays: what is in, and the plan
+A card works on 32 threads at a time. Neighbouring pixels of a glossy floor send their rays to different corners of a room; lighting what they met, each reads other cells of the light cache, other lamps, other textures. Of the reflections' 1.52 ms in the club 0.46 was finding what the rays meet, 0.58 lighting it and 0.49 the shadow rays from there. With `VK_EXT_ray_tracing_invocation_reorder` the card regroups the threads between the two (`refl_trace.comp` with `RF_SORT`, a ray generation program; `reorderThreadEXT` with the place that was met as the key). Same rays, same light, no noise. A card without it (`VIBE_NO_REORDER=1` to try) runs the same text as compute.
+
+| key (club, `refl_trace` ms) | |
+|---|---:|
+| not sorted, compute | 1.52 |
+| the ray generation program, one key for all | 1.01 |
+| the place, cells of 1 m (in use) | 0.89 |
+| the place, cells of 0.5 / 2 / 4 m | 0.89 / 0.90 / 0.92 |
+| the instance that was met | 0.92 |
+| self-lit or not, then the place | 0.88 |
+| the way it faces, then the place | 0.90 |
+
+Next, in the order of what is to be won (each only if it measures and the picture stays):
+1. **The lamps' shadow rays** (about 1.0 ms in the club, 0.7 at the station, still inside the lighting program): the pixels' lamps as a list, the rays in a pass of their own, the answer back as a bit per lamp. The lighting program gets smaller once more by it.
+2. **The bounce light's rays** where the light cache has no answer yet (after a cut, in fast motion): the same way, sorted like the reflections. It evens out the worst frames more than the mean.
+3. **Cards that do not sort by themselves**: the hits written to a list and counted into bins by a compute pass. Costs a pass and memory; only if the AMD test PC shows the reflections high in its list.

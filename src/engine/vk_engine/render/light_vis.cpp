@@ -252,7 +252,7 @@ bool VulkanEngine::light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layo
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
-    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, pc_size, pc);
+    vkCmdPushConstants(cmd, layout, deferred_stages(), 0, pc_size, pc);
 
     enum : render::Mask { Tiles=1, Rays=2, Lamps=4, Resolved=8 };
     render::Graph<4> graph;

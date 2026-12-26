@@ -502,7 +502,23 @@ void VulkanEngine::init_vulkan() {
     // mask above intact for restart comparisons, even on fallback hardware.
     forest_omm::clusters = forest_omm::hardware && (mask & ForestRendererSettings::clusters) &&
         supports(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME, cl, cl.clusterAccelerationStructure);
+    // Threads sorted between a ray and the light of what it met (render/refl_trace.cpp), where the card really does it.
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR rtp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
+    VkPhysicalDeviceRayTracingInvocationReorderFeaturesEXT ser{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_EXT};
+    if (g_rt.pos_fetch && !std::getenv("VIBE_NO_REORDER") && vkb_phys.is_extension_present(VK_EXT_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME)) {      // VIBE_NO_REORDER=1: the reflections' rays are not sorted, as on a card that cannot
+        VkPhysicalDeviceRayTracingInvocationReorderPropertiesEXT how{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_PROPERTIES_EXT};
+        VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        props.pNext = &how;
+        vkGetPhysicalDeviceProperties2(physical_device_, &props);
+        g_rt.reorder = how.rayTracingInvocationReorderReorderingHint == VK_RAY_TRACING_INVOCATION_REORDER_MODE_REORDER_EXT &&
+            supports(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME, rtp, rtp.rayTracingPipelineTraceRaysIndirect) &&
+            supports(VK_EXT_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME, ser, ser.rayTracingInvocationReorder);
+        rtp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
+        rtp.rayTracingPipeline = rtp.rayTracingPipelineTraceRaysIndirect = VK_TRUE;
+    }
+    log::infof("[gpu] sorting of ray tracing threads %s", g_rt.reorder ? "on (reflections)" : "not available");
     vkb::DeviceBuilder dev_builder{ vkb_phys };
+    if (g_rt.reorder) { dev_builder.add_pNext(&rtp); dev_builder.add_pNext(&ser); }
     if (mprio.memoryPriority) dev_builder.add_pNext(&mprio);
     if (mpage.pageableDeviceLocalMemory) dev_builder.add_pNext(&mpage);
     if (partitions) dev_builder.add_pNext(&pt);

@@ -32,12 +32,14 @@ void ft_mark(ivec2 p, uint kind) {
 }
 #else
 layout(set = 0, binding = 11) uniform sampler2D u_motion;
+#ifndef RF_SORT      // (a ray generation program has no work groups)
 ivec2 ft_pixel(uint kind) {
     uint tile = ft.data[(kind + 1u) * ft.count + gl_WorkGroupID.x];
     uint n = ft.side / 8u;
     uvec2 sub = uvec2(gl_WorkGroupID.z % n, gl_WorkGroupID.z / n);
     return ivec2(uvec2(tile % ft.cols, tile / ft.cols) * ft.side + sub * 8u + gl_LocalInvocationID.xy);
 }
+#endif
 
 // The motion buffer is current minus previous UV with the projection jitter
 // removed. Use camera reprojection for static surfaces and missing vectors.

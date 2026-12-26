@@ -83,7 +83,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | When a car kind's geometry is on the card, and in which version | `engine/vehicle_stream_rule.h` (tests `[vehicle_stream]`), `vehicles/car_stream.cpp` "THE CAR KINDS' GEOMETRY STREAMS", `engine/mesh_lod.h far_version` |
 | Compacted ray-tracing structures of the mesh parts (a number per structure, a table to its copy) | `part_blas.cpp`, `../state/part_blas.h`, rule `engine/part_blas_rule.h` (tests `[part_blas]`) |
 | Mesh visibility, shared geometry uploads and retirement | `mesh_part_cull.cpp`, `../state/mesh_part_cull.h` |
-| Deferred lighting, GI caches, denoise | `deferred_lighting.cpp`, `radiance_cache.cpp`, `restir.cpp`, `svgf.cpp`, `rr_guides.cpp` |
+| Deferred lighting, GI caches, denoise | `deferred_lighting.cpp`, `radiance_cache.cpp`, `restir.cpp`, `svgf.cpp`, `rr_guides.cpp`; reflections in a pass of their own: `refl_trace.cpp` (`refl_list.comp`, `refl_trace.comp`), their filter without Ray Reconstruction `refl_denoise.cpp` |
 | Upscaling / frame generation | `dlss.cpp`, `fsr2.cpp`, `fsr3.cpp`, `taa.cpp` |
 | Post: bloom, exposure, compose | `bloom.cpp`, `post.cpp`; metering, AgX look, local tone mapping, glare, motion blur, depth of field, colour-blind view, smoke from the fog volume, tracks in snow: `post_fx.cpp` ("Post effects" below) |
 | Sky, clouds, froxel fog (incl. lake mist) | `atmosphere.cpp` |

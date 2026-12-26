@@ -111,7 +111,7 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
     if (deferred_lighting_pipeline_layout_) return;
     // Visibility, lighting and both indirect filters share this layout.
     {
-        const auto bindings = descriptors::deferred_bindings(kTextureCount);
+        const auto bindings = descriptors::deferred_bindings(kTextureCount, deferred_stages());
         // (27, the albedo pictures: the texture streamer writes a slot's new image while frames run - tex_stream_gpu.cpp)
         std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
         for (size_t i = 0; i < bindings.size(); ++i)
@@ -137,7 +137,7 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
     // the pipeline create will report it.)
     {
         VkPushConstantRange pc{};
-        pc.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;      // (compute: the visibility pass, light_vis.cpp)
+        pc.stageFlags = deferred_stages();      // (compute: the visibility pass, light_vis.cpp)
         pc.offset = 0;
         pc.size = sizeof(DeferredLightingPC);
         VkPipelineLayoutCreateInfo plci{
@@ -203,7 +203,7 @@ void VulkanEngine::init_deferred_lighting() {
     prepare_deferred_lighting_pipelines();
     // Descriptor pool + set.
     {
-        const auto bindings = descriptors::deferred_bindings(kTextureCount);
+        const auto bindings = descriptors::deferred_bindings(kTextureCount, deferred_stages());
         const auto sizes = descriptors::pool_sizes(bindings);
         VkDescriptorPoolCreateInfo pci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -705,19 +705,20 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     pcd.light_pos[2] = clutter_->shadow_vp[0]; pcd.light_pos[3] = clutter_->shadow_vp[1];
     pcd.light_col[2] = clutter_->shadow_vp[2]; pcd.light_col[3] = clutter_->shadow_vp[3];
     vkCmdPushConstants(cmd, deferred_lighting_pipeline_layout_,
-                       VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
+                       deferred_stages(),
                        0, sizeof(pcd), &pcd);
     VkImageLayout lit_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     namespace fl = render::filters;
+    const VkPipelineStageFlags2 compute = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | (g_rt.reorder ? VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR : 0);      // (the reflections' rays: either)
     fl::record((filters & 1u) != 0, (filters & 4u) != 0, (filters & 2u) != 0, [&](render::Mask first) {
         // Publish HDR and the indirect commands in the same barrier.
         // Each in-place filter consumes the preceding version of HDR.
         VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
         VkMemoryBarrier2 jobs{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
         if (first & (fl::Jobs | fl::RayList | fl::Mirrored)) {      // (the tiles and records; the ray list; the records told)
-            jobs.srcStageMask = (first & fl::Jobs) ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            jobs.srcStageMask = (first & fl::Jobs) ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : compute;
             jobs.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-            jobs.dstStageMask = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            jobs.dstStageMask = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | compute;
             jobs.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
             dependency.memoryBarrierCount = 1;
             dependency.pMemoryBarriers = &jobs;
@@ -725,9 +726,9 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         VkImageMemoryBarrier2 hdr{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         if (first & (fl::Hdr | fl::Lamp | fl::Mirrored)) {
             const bool draw = (first & fl::Hdr) != 0;
-            hdr.srcStageMask = draw ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            hdr.srcStageMask = draw ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT : compute;
             hdr.srcAccessMask = draw ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-            hdr.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            hdr.dstStageMask = compute;
             hdr.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
             hdr.oldLayout = lit_layout;
             hdr.newLayout = VK_IMAGE_LAYOUT_GENERAL;
