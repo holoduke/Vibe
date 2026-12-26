@@ -159,7 +159,11 @@ float sw_terrain_band(vec3 p, SwBank bank, out float line, out float swash_edge,
                 // the foam line rides the sheet's edge, and a little foam is left at the mark.
                 float Ws = su_wind();
                 float tl = distance(p, scene.camera_pos.xyz);
+#ifdef RM_H3_SHARED
+                vec3  bed3 = (g_h3_have & 16) != 0 ? g_h3[4] : vec3(p.y);      // (terrain_rm_heightfield.glsl rm_h3_fetch)
+#else
                 vec3  bed3 = rm_bed3_corner(p.xz, 2.0, tl, true);
+#endif
                 float b0 = bed3.x;
                 vec2  g = 0.5 * (bed3.yz - b0);
                 SuAt  S  = su_at(b0 - wl, length(g), scene.water_params.w, su_place(p.xz), Ws);

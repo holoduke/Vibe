@@ -661,7 +661,7 @@ private:
     // meanwhile; 1: wait for the main one; 2: wait for all - before they are destroyed.)
     void finish_terrain_raymarch_pipeline(int mode = 2);
     void destroy_terrain_raymarch_pipeline();
-    void terrain_rm_request_variant(int i);              // (1 summer, 2 low-resolution: compiled when first wanted)
+    void terrain_rm_request_variant(int i);              // (0 with snow, 1 summer, 2 low-resolution: compiled when first wanted)
     // The terrain's hit pass and water pass (vk_engine/terrain_water_pass.cpp): the hit pass finds
     // each pixel's surface and leaves it at binding 64; the ground builds (VIBE_GROUND) shade the
     // ground's pixels from it, the water pass the water's. lr = the low-resolution terrain pass.

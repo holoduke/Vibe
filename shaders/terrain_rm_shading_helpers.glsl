@@ -35,7 +35,11 @@ vec3 calcNormal(vec3 pos, float t) {
     if (t > 1500.0) {
         float e = max(0.0025 * t, 3.0);
         g_rm_fp_only = true;
+#ifdef RM_H3_SHARED
+        vec3 h3 = g_h3[0];                          // (rm_h3_fetch)
+#else
         vec3 h3 = rm_m3_corner(pos.xz, e, t);       // (terrain_rm_heightfield.glsl: one copy of the height in a loop)
+#endif
         float h0 = h3.x;
         vec3 nf = normalize(vec3(h0 - h3.y, e, h0 - h3.z));
         g_rm_fp_only = false;
@@ -126,14 +130,7 @@ vec3 calcNormal(vec3 pos, float t) {
         // there (most of the terrain).
         if (pw > 0.01) pw *= 1.0 - smoothstep(0.55, 0.80, lawn >= 0.0 ? lawn : grassEligibility(pos.xz, pos.y));
         if (pw > 0.01) {
-            if (RMDBG(4096)) {      // profiling / comparison: the three look-ups this replaced
-                float pe = max(0.0015, 1.5 * t * 2.0 * scene.viewport.w);
-                float pR = rm_pebbles(pos.xz + vec2(pe, 0.0), t);
-                float pU = rm_pebbles(pos.xz + vec2(0.0, pe), t);
-                float pC = rm_pebbles(pos.xz, t);          // last: its stone id / rim stay in the globals
-                g_pebN_h = pC; g_pebN_id = g_peb_id; g_pebN_k = g_peb_k; g_pebN_sz = g_peb_sz;
-                gN.xz += vec2(pC - pR, pC - pU) / pe * pw;
-            } else {
+            {
                 // (one look-up: the stone's slope comes from its formula - rm_pebbles_g)
                 vec2 pg;
                 float pC = rm_pebbles_g(pos.xz, t, pg);
@@ -651,7 +648,11 @@ void snow_ground(vec2 p, bool old_snow) {      // (winter's sheet lies everywher
             h3 = vec3(nf_height_lin(q), nf_height_lin(q + vec2(e, 0.0)), nf_height_lin(q + vec2(0.0, e)));
         }
 #endif
+#ifdef RM_H3_SHARED
+        if ((g_h3_have & (2 << i)) != 0) h3 = g_h3[i + 1];      // (rm_h3_fetch)
+#else
         if (min(h3.x, min(h3.y, h3.z)) < -1e8) h3 = rm_m3_corner(q, e, 3000.0);
+#endif
         vec3 n = normalize(vec3(h3.x - h3.y, e, h3.x - h3.z));
         if (i == 0) { g_mat_nm = g_snow_n = n; mid = h3.x; }
         else if (i == 1) g_snow_fill = clamp((0.5 * (h3.y + h3.z) - mid) * 0.45, -1.0, 1.0);

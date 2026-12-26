@@ -815,7 +815,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
 bool VulkanEngine::terrain_detail_ready() {
     static const bool force_lite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
     return rt_.terrain_raymarch_enabled && !tr_use_lowres() &&
-           (terrain_raymarch_pipeline_ || (env_->snow * 255.0f < 1.0f && (terrain_raymarch_summer_pipeline_ || terrain_ground_read()))) &&
+           (terrain_raymarch_pipeline_ || terrain_raymarch_summer_pipeline_ || (env_->snow * 255.0f < 1.0f && terrain_ground_read())) &&
            !force_lite && !simple_shading_ && terrain_split_ready();
 }
 
@@ -866,7 +866,7 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     // the main resolution. Compose pass at the start of the world color
     // pass below upscales it into scene_color/depth with depth-aware
     // composite so cube/castle/dyn-props (drawn afterwards) layer on top.
-    if (tr_use_lowres() && (terrain_raymarch_pipeline_ || terrain_raymarch_lite_lr_pipeline_)) {
+    if (tr_use_lowres() && (terrain_raymarch_pipeline_ || terrain_raymarch_summer_pipeline_ || terrain_raymarch_lite_lr_pipeline_)) {
         // The "temporal" strategy: this frame's picture goes into the first or the second
         // target in turn, offset by a quarter of its pixel one way or the other (so the two
         // together sample twice as many places: a checkerboard); the compose pass puts this
@@ -1017,7 +1017,7 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     //  terrain picture of the frame before, into this frame's - which the compose pass in the
     //  world pass then takes its colour from.)
     if (tr_use_lowres() && tr_->lrb_color_view && tr_->lrb_depth_view && tr_->resolve_pipeline &&
-        (terrain_raymarch_pipeline_ || terrain_raymarch_lite_lr_pipeline_)) {
+        (terrain_raymarch_pipeline_ || terrain_raymarch_summer_pipeline_ || terrain_raymarch_lite_lr_pipeline_)) {
         VkCommandBuffer c = frame.command_buffer;
         const VkImage     h_img  = tr_->lr_cur_b ? tr_->lrb_depth_image : tr_->lrb_color_image;
         const VkImageView h_view = tr_->lr_cur_b ? tr_->lrb_depth_view  : tr_->lrb_color_view;
