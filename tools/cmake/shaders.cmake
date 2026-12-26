@@ -184,6 +184,7 @@ vibe_shader(cube_depth_batch.frag cube_depth.frag STAGE frag DEFS -DVIBE_PART_BA
 # Deferred lighting that reads a hit triangle's corners (VK_KHR_ray_tracing_position_fetch): the true
 # normal at a bounce / reflection hit (light_port.cpp). Bound when the GPU has it.
 vibe_shader(deferred_lighting_pf.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_LP_POSFETCH=1 NOTE "position-fetch variant")
+vibe_shader(refl_trace_pf.comp refl_trace.comp STAGE comp DEFS -DVIBE_LP_POSFETCH=1 NOTE "reflections' rays with position fetch")
 vibe_shader(deferred_lighting_amd.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_TRACE_MESH_SNOW=1 NOTE "AMD shelter trace")
 vibe_shader(deferred_lighting_amd_pf.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_TRACE_MESH_SNOW=1 -DVIBE_LP_POSFETCH=1 NOTE "AMD shelter trace with position fetch")
 # The sky and the pre-lit pixels of the lighting pass, drawn first; they mark a depth mask the lighting pipeline is

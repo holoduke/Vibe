@@ -1,0 +1,167 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#ifdef VIBE_LP_POSFETCH
+#extension GL_EXT_ray_tracing_position_fetch : require
+#endif
+// Reflections, step 2: the rays (2026-12-26; render/refl_trace.cpp, docs/systems/rendering.md "Reflections in a pass of their
+// own"). One thread, one ray of the list (refl_list.comp): from a surface the lighting pass left a record for, one ray of its
+// own lobe, and the light of what it meets into the picture. Until then the lighting pass traced it in the middle of its own work: in that big
+// shader a ray of a floor waited for the hair beside it, and every pixel paid for the registers this part needs.
+// The same descriptor set and push constants as the lighting pass.
+#include "depth_conv.glsl"
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // (scene_ubo.glsl cloud_shadow)
+#define CLOUD_SHADOW_MAP u_cloud_shadow
+#include "scene_ubo.glsl"
+#include "sky_light.glsl"
+layout(set = 0, binding = 1) uniform RayScene {
+    uvec2 sceneDeviceAddress, crownDeviceAddress, treeVertices, treeIndices;
+    uvec2 treeCounts, groveAddress;
+    uvec2 hitGeometry, hitSpare;      // (hit_surface.glsl)
+};
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
+layout(set = 0, binding = 3) uniform sampler2D u_gbuffer1;
+layout(set = 0, binding = 4) uniform sampler2D u_depth;
+#include "filter_tiles.glsl"          // ft, u_motion
+#include "road_sky.glsl"
+#include "car_paint.glsl"
+layout(push_constant) uniform PC {
+    mat4 inv_vp;
+    mat4 prev_vp;
+    vec4 light_pos[4];
+    vec4 light_col[4];
+} pc;
+#include "light_vis_common.glsl"      // octa_decode, lv_unoct
+#define VIBE_HIT_SURFACES
+#include "lp_hit.glsl"
+#define VL_SET 0
+#define VL_BINDING 26
+#include "light_list.glsl"
+#define IC_BIND_KEYS 16
+#define IC_BIND_ACC  17
+#define IC_BIND_RES  18
+#define IC_SALT 977u                  // (deferred_lighting.frag's: the bounce light it gathered)
+#include "irradiance_cache.glsl"
+#include "contact_shadow.glsl"
+#include "screen_march.glsl"
+#include "people_gbuf.glsl"
+#include "surface_light.glsl"
+#define BM_NO_D
+#include "metal_finish_light.glsl"
+layout(set = 0, binding = 48, rgba16f) uniform image2D u_lit;
+layout(set = 0, binding = 49, rgba32ui) uniform uimage2D u_rf_rec;
+#define RF_RAYS readonly
+#include "refl_common.glsl"
+
+float hash12(vec2 p) { return rand(uvec3(uint(p.x), uint(p.y), 0u)); }
+
+// The light a hit throws back along the ray (deferred_lighting.frag had this text until 2026-12-26).
+vec3 hit_light(vec3 hp, vec3 rd, float seen, float rough, bool mirror, float open_k, float place, vec2 fragc, out bool who) {
+    who = false;
+    vec3 refl;
+    vec3 pic;      // (a mirror, polished stone or metal: the picture itself, not its mean - hit_surface.glsl)
+    bool pic_ok = rough < 0.12 && lp_mirror_albedo(rd, seen, pic);
+    who = pic_ok && g_hit_person;
+    vec3 hn = lp_hit_normal(rd);
+    // THE LIGHT AT A REFLECTION HIT (2026-12-10, "the mall's polished floor at night barely mirrors the lit shop windows and
+    // signs"): a self-lit hit shows its own light (rt.cpp puts them in the reflection mask); a lit hit gets the irradiance
+    // cache's light where its cell has one (the room's bounce light: lamps, lit walls), the flat ambient only by that cell's
+    // sky share, ONE lamp picked from the light list with one shadow ray, and the sun's ray only where the sun can be.
+    if (lp_hit_glow(refl)) return pic_ok ? pic + lp_mats[g_rq_inst].emissive.rgb : refl;
+    vec3 halb = pic_ok ? clamp(pic, vec3(0.0), vec3(0.95))
+                       : lp_hit_albedo(rd.y < -0.3 && hp.y < 23.5 ? vec3(0.33, 0.45, 0.27) : vec3(0.55, 0.50, 0.44));
+    vec3  hl = scene.ambient.rgb * (clamp(scene.rt_params.z, 0.0, 1.0) * open_k * 0.8);
+    vec3  h_irr; float h_sv = 1.0;
+    if ((scene.rt_flags.x & 32) != 0 && ic_read_centre(hp, ic_axis(hn, 0.5), h_irr, h_sv)) hl = hl * h_sv + h_irr;
+    // (somebody in a mirror: where they stand this moment the cache often knows nothing yet, and they were black there -
+    //  at least the light that falls on the mirror itself, from the same room)
+    if (who) hl = max(hl, vec3(place * 0.8));
+    // The sun: not asked where the cache knows a place that no ray of it saw the sky from - a cellar, a hall without windows.
+    vec3 L = normalize(scene.sun_direction.xyz);
+    if (h_sv > 0.004 && dot(hn, L) > 0.0 && scene.sun_color.a * max(scene.sun_color.r, scene.sun_color.g) > 0.02 &&
+        !any_hit_m(hp + hn * 0.02, L, 200.0, 0x01u))
+        hl += scene.sun_color.rgb * scene.sun_color.a * 0.6;
+    // (a silvered mirror: four lamps, not one - it is looked into, and who moves in it has no history)
+    int   picks = mirror ? 4 : 1;
+    float pick0 = vl_ign(fragc, scene.rt_flags.w, 41.0);
+    DL_ONE_COPY for (int pk = 0; pk < picks && vl_on(); ++pk) {
+        float vwr;
+        int vi = vl_pick(hp, hn, -rd, fract(pick0 + float(pk) * 0.25), vwr);
+        if (vi < 0) continue;
+        VlLight vL = vl_light(vi);
+        vec3 vld; float vd;
+        vec3 vc = vl_at(vL, hp, vld, vd);
+        float vndl = (vl_flags(vL) & VL_FLAG_GLOW) != 0 ? max(0.3 + 0.7 * dot(hn, vld), 0.0) : max(dot(hn, vld), 0.0);
+        float off = who ? 0.14 : 0.0;      // (from outside a person's own copy: its hair stands 3 cm before its face)
+        if (vndl > 0.0 && ((vl_flags(vL) & VL_FLAG_SHADOW) == 0 ||
+            !any_hit_m(hp + hn * 0.02 + vld * off, vld, max(vd - max(2.6 * vL.col_size.w, 0.1) - off, 0.05), 0x01u)))
+            hl += vc * (vndl * min(vwr, kVlPickCap) / float(picks));
+    }
+    return halb * hl;
+}
+
+void main() {
+    uint i = (gl_WorkGroupID.y * kRfRow + gl_WorkGroupID.x) * 64u + gl_LocalInvocationIndex;
+    if (i >= rr_count) return;
+    ivec2 px = ivec2(rr_px[i] & 0xFFFFu, rr_px[i] >> 16);
+    uvec4 rec = imageLoad(u_rf_rec, px);
+    float rough = rf_ask_rough(rec), open_k = rf_ask_open(rec), place = rf_place(rec);
+    uint  kind = rf_ask_kind(rec);
+    bool  paint = (kind & kRfPaint) != 0u, mirror = (kind & kRfMirror) != 0u;
+    vec3  N = lv_unoct(unpackSnorm2x16(rec.x));
+    vec2  fragc = vec2(px) + 0.5;
+    vec4  r4 = scene.ray_mat * vec4(fragc * scene.viewport.zw * 2.0 - 1.0, texelFetch(u_depth, px, 0).r, 1.0);
+    vec3  rel = r4.xyz / r4.w;
+    float dist = length(rel);
+    vec3  V = -rel / max(dist, 1e-3), P = scene.camera_pos.xyz + rel;
+    vec3  ro = P + V * min(0.004 + dist * dist * 1.2e-5, 2.5) + N * 0.03;
+
+    bool rr_q = (scene.rt_flags.x & 2) != 0;      // (Ray Reconstruction)
+    vec2 fs = vec2(float(scene.rt_flags.w & 63)) * vec2(0.618, 0.382);
+    float u1 = hash12(fragc + fs * 37.0), u2 = hash12(fragc * 1.37 + fs * 91.0 + 5.0);
+    // (2026-12-13, "tower2": without ray reconstruction the one ray a pixel is all the upscaler gets - white noise there
+    //  stayed as grain on every glossy metal. Stratified there: the golden-ratio step per frame, as the lamps' picks)
+    if (!rr_q) { u1 = vl_ign(fragc, scene.rt_flags.w, 61.0); u2 = vl_ign(fragc, scene.rt_flags.w * 3, 67.0); }
+    // GGX half-vector sample around N (Walter 2007).
+    float a = max(rough * rough, paint ? 0.0006 : 0.002), a2s = a * a;
+    float cth = sqrt((1.0 - u1) / max(1.0 + (a2s - 1.0) * u1, 1e-5));
+    float sth = sqrt(max(0.0, 1.0 - cth * cth));
+    float ph  = 6.2831853 * u2;
+    vec3  tx = normalize(cross(abs(N.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0), N)), ty = cross(N, tx);
+    vec3  H = normalize(tx * (sth * cos(ph)) + ty * (sth * sin(ph)) + N * cth);
+    if ((kind & kRfBrushed) != 0u) {      // (brushed metal: its own lobe)
+        bm_setup(N, texelFetch(u_gbuffer1, px, 0).b);
+        H = bm_sample_h(N, u1, ph);
+    }
+    vec3  rd = reflect(-V, H);
+    if (dot(rd, N) <= 0.01) rd = normalize(rd + N * (0.02 - dot(rd, N)));      // (a sample under the surface: along it)
+
+    g_rq_from_solid = (kind & kRfGround) == 0u;
+    vec3 refl;
+    bool who = false;
+    float th;
+    float polish = 1.0 - smoothstep(.055, .21, rough);      // (car paint: deferred_lighting.frag cc_polish)
+    if ((scene.lp_flags.x & 32) != 0 &&      // (a short screen march first - a hit takes last frame's light there)
+        lp_screen_march(ro, rd, clamp(dist * 0.5, 4.0, 40.0), hash12(fragc + fs * 53.0 + 17.0), refl)) {
+    } else if (closest_hit_m(ro, rd, rr_q ? 300.0 : 120.0, 0x08u, th)) {      // (0x08: the reflection mask - far small instances are out of it, rt.cpp kRtMaskGiRefl)
+        refl = hit_light(ro + rd * th, rd, dist + th, rough, mirror, open_k, place, fragc, who);
+    } else {
+        vec3 ground = scene.ambient.rgb * (clamp(scene.rt_params.z, 0.0, 1.0) * open_k), sky = sky_radiance(rd) * open_k;
+        refl = paint ? car_coat_sky(P, rd, ground, sky, polish) : mix(ground, sky, smoothstep(-0.15, 0.35, rd.y));
+    }
+    // THE GLOSSY RAY'S FIREFLIES (tower2): a lamp's lens or one picked lamp at the hit, met by one pixel and missed by its
+    // neighbour - the lift's steel, brass, dark polished stone were sprinkled with them on the path without ray
+    // reconstruction. A glossy lobe averages its surroundings, so a sample far above what lights this spot is held
+    // to a few times that (a mirror, under 0.08, keeps its highlights; with RR nothing is held).
+    if (!rr_q && !mirror) {
+        float cap = place * mix(1e4, 4.0, smoothstep(0.08, 0.25, rough)), rl = dot(refl, vec3(0.2126, 0.7152, 0.0722));
+        if (rl > cap) refl *= cap / rl;
+    }
+    vec4 lit = imageLoad(u_lit, px);
+    imageStore(u_lit, px, vec4(lit.rgb + rf_k(rec) * refl, lit.a));      // (each pixel is in the list once)
+    if ((ft.enabled & 2u) != 0u) imageStore(u_rf_rec, px, rf_tell(rec, refl, who));      // (refl_dn.comp runs after this)
+}

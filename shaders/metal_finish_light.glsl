@@ -20,6 +20,7 @@ float bm_setup(vec3 N, float g1b) {
     g_bm_a = r * r;
     return bm_roughness(r);
 }
+#ifndef BM_NO_D      // (refl_trace.comp draws from the lobe only)
 // The distribution term: the plain one, or the brushed pixel's.
 float bm_d(vec3 N, vec3 H, float NoH, float a) {
     if (g_bm_a.x <= 0.0) return d_ggx(NoH, a);
@@ -27,6 +28,7 @@ float bm_d(vec3 N, vec3 H, float NoH, float a) {
     float d = th * th + bh * bh + NoH * NoH;
     return 1.0 / (3.14159265 * g_bm_a.x * g_bm_a.y * d * d + 1e-7);
 }
+#endif
 // A half vector drawn from the brushed lobe (u1, and ph = 2 pi u2).
 vec3 bm_sample_h(vec3 N, float u1, float ph) {
     float r = sqrt(u1 / max(1.0 - u1, 1e-4));

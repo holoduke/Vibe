@@ -32,7 +32,7 @@ TEST_CASE("deferred lighting includes the shared shelter map and all filter reso
             CHECK((b.stageFlags & VK_SHADER_STAGE_COMPUTE_BIT) != 0);
         }
     }
-    for (uint32_t slot = 0; slot < 54; ++slot) CHECK(ids.contains(slot));
+    for (uint32_t slot = 0; slot < 55; ++slot) CHECK(ids.contains(slot));
     CHECK(ids.contains(66));
     const auto sizes = pool_sizes(layout);
     auto count = [&](VkDescriptorType type) {
@@ -40,7 +40,7 @@ TEST_CASE("deferred lighting includes the shared shelter map and all filter reso
         return 0u;
     };
     CHECK(count(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) == 37 + 18);
-    CHECK(count(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) == 9);
+    CHECK(count(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) == 10);
     CHECK(count(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) == 25);
     CHECK(count(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) == 2); // scene and ray scene address
 }

@@ -4,10 +4,10 @@
 // "The glossy reflection's filter"). Runs right after the lighting pass (and the lamps' shadow filter), over its picture
 // (binding 48, in place), on the path WITHOUT Ray Reconstruction only.
 //
-// The lighting pass traces ONE glossy reflection ray a pixel (deferred_lighting.frag "Ray-traced glossy reflections").
+// A glossy surface gets ONE reflection ray a pixel (refl_trace.comp).
 // Ray Reconstruction denoises it on its path; without it the upscaler kept it as grain on every polished metal, stone
-// and car paint. The lighting pass leaves per pixel what the ray brought (raw) and its weight in the picture (k: the
-// reflection's share x Fresnel x occlusion x what the haze and fog leave) - binding 49. Here, the usual recipe kept small:
+// and car paint. The reflections' pass leaves per pixel what the ray brought (raw) and its weight in the picture (k: the
+// reflection's share x Fresnel x occlusion x what the haze and fog leave) - binding 49, refl_common.glsl. Here, the usual recipe kept small:
 //   * space:  the raw radiance of the alike pixels of the 3 x 3 round this one (the same plane, facing and roughness),
 //             spaced 1 - 3 px by roughness (a near mirror takes only close neighbours), each weighted down by its
 //             brightness (1 / (1 + luma): a single bright sample - a lamp's lens met by one ray - does not make a blot);
@@ -37,14 +37,14 @@ layout(set = 0, binding = 51, rgba32ui) uniform uimage2D u_rf_h1;
 const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
 
 #include "octa_normal.glsl"
+#include "refl_common.glsl"
 
 // The current pixel mask excludes stale records without a full-image clear.
 bool g_rf_person;      // (the record last loaded shows somebody: hit_surface.glsl g_hit_person)
 bool rf_load(ivec2 p, out vec3 raw, out float r, out vec3 k) {
     uvec4 q = imageLoad(u_rf_aux, p);
-    vec2 a = unpackHalf2x16(q.x), b = unpackHalf2x16(q.y), c = unpackHalf2x16(q.z), d = unpackHalf2x16(q.w);
-    raw = vec3(a, b.x); r = b.y; k = vec3(c, d.x); g_rf_person = d.y > 0.5;
-    return dot(k, kY) > 1e-6;
+    raw = rf_light(q); r = rf_told_rough(q); k = rf_k(q); g_rf_person = rf_shows_person(q);
+    return dot(k, kY) > 1e-6 && (r < 0.03 || r > 0.055);      // (between: kRfNoFilter - a near mirror, people)
 }
 
 vec3 rf_world(ivec2 p) {

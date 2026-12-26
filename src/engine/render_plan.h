@@ -69,17 +69,23 @@ constexpr FilterGrid filter_grid(uint32_t w, uint32_t h) {
     while (uint64_t(tiles(w, side)) * tiles(h, side) > 65535) side *= 2;
     return {side, tiles(w, side), tiles(w, side) * tiles(h, side), tiles(w, 8) * tiles(h, 4)};
 }
-// All three versions share the same HDR target. Only filters needed to
+// All versions share the same HDR target. Only filters needed to
 // produce the final version participate, and the second sees the first's writes.
 namespace filters {
-enum : Mask { Hdr = 1, Jobs = 2, Lamp = 4, Gloss = 8 };
+// The reflections (render/refl_trace.cpp): the list of the pixels with one, then the rays and their light into HDR;
+// their filter (glossy) only runs on what they left.
+enum : Mask { Hdr = 1, Jobs = 2, Lamp = 4, Gloss = 8, RayList = 16, Mirrored = 32 };
+enum Step { kLight, kLampFilter, kReflList, kReflTrace, kReflFilter };
 template<class Publish, class Emit>
-void record(bool lamps, bool glossy, Publish publish, Emit emit) {
-    Graph<3> graph;
-    graph.add({"deferred", 0, Hdr | Jobs, 0});
-    graph.add({"lamp_dn", Hdr | Jobs, Lamp, 1});
-    graph.add({"refl_dn", (lamps ? Lamp : Hdr) | Jobs, Gloss, 2});
-    graph.record_for(0, glossy ? Gloss : lamps ? Lamp : Hdr, publish, emit);
+void record(bool lamps, bool mirrors, bool glossy, Publish publish, Emit emit) {
+    const Mask lit = lamps ? Lamp : Hdr;
+    Graph<5> graph;
+    graph.add({"deferred_lighting_main", 0, Hdr | Jobs, kLight});
+    graph.add({"lamp_dn", Hdr | Jobs, Lamp, kLampFilter});
+    graph.add({"refl_list", Jobs, RayList, kReflList});
+    graph.add({"refl_trace", lit | Jobs | RayList, Mirrored, kReflTrace});
+    graph.add({"refl_dn", Mirrored | Jobs, Gloss, kReflFilter});
+    graph.record_for(0, mirrors ? glossy ? Gloss : Mirrored : lit, publish, emit);
 }
 } // namespace filters
 

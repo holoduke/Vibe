@@ -15,6 +15,7 @@
 #include "engine/vk_engine/render/light_vis_lamps.h"
 #include "engine/vk_engine/render/lamp_denoise.h"
 #include "engine/vk_engine/render/refl_denoise.h"
+#include "engine/vk_engine/render/refl_trace.h"
 #include "engine/vk_pipelines.h"
 #include "engine/upscale_inputs.h"
 
@@ -165,6 +166,7 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         if (rt_.fp16_effects) variant.insert(variant.find(".frag"), "_half");
         deferred_lighting_frag_ = vkpipe::load_shader_module(device_, sd + variant);
 
+        refl_tr_start(device_, pipeline_cache_, deferred_lighting_pipeline_layout_, g_rt.pos_fetch);
         // THE PASS IN TWO DRAWS (record_deferred_lighting below): the lighting pipeline is tested against the pass-through
         // mask - a pixel the pass-through draw marked (depth kDlMaskMarked) fails LESS and never starts the big shader.
         vkpipe::GraphicsPipelineConfig cfg{};
@@ -239,6 +241,7 @@ void VulkanEngine::destroy_deferred_lighting() {
     filter_tile_words_ = 0;
     lamp_dn_destroy(device_, allocator_);
     refl_dn_destroy(device_, allocator_);
+    refl_tr_destroy(device_, allocator_);
     if (deferred_lighting_pipeline_) {
         vkDestroyPipeline(device_, deferred_lighting_pipeline_, nullptr);
         deferred_lighting_pipeline_ = VK_NULL_HANDLE;
@@ -283,19 +286,21 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     // readers. Nothing is submitted between preparation and the update.
     const bool prepare_vis = light_vis_stale(render_extent_);
     const bool prepare_lamps = lamp_dn_stale(render_extent_);
-    const bool refl_enabled = rt_.shadow_enabled && rt_.reflections_enabled &&
-                              !(dlss_rr_active() && rt_.dlss_rr_low_samples);
+    const bool refl_on = rt_.shadow_enabled && rt_.reflections_enabled;
+    const bool refl_enabled = refl_on && !(dlss_rr_active() && rt_.dlss_rr_low_samples);
+    const bool prepare_rays = refl_tr_stale(render_extent_, refl_on);
     const bool prepare_reflections = refl_dn_stale(render_extent_, refl_enabled);
-    const bool prepare = prepare_vis || prepare_lamps || prepare_reflections;
+    const bool prepare = prepare_vis || prepare_lamps || prepare_rays || prepare_reflections;
     if (prepare) wait_gpu_frames_idle();
     if (prepare_vis)
         light_vis_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
     if (prepare_lamps)
         lamp_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
+    if (prepare_rays) refl_tr_prepare(allocator_, device_, cmd, render_extent_, refl_on);
     if (prepare_reflections)
         refl_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_, refl_enabled);
 
-    const uint32_t filters = (lamp_dn_active() ? 1u : 0u) | (refl_dn_active() ? 2u : 0u);
+    const uint32_t filters = (lamp_dn_active() ? 1u : 0u) | (refl_dn_active() ? 2u : 0u) | (refl_tr_active() ? 4u : 0u);      // (filter_tiles.glsl ft.enabled)
     const auto grid = render::filter_grid(render_extent_.width, render_extent_.height);
     // Keep only the header and a valid data word when no filter can run.
     const uint32_t words = filters ? grid.words() : 13u;
@@ -350,7 +355,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                                        deferred_gi_fast_view_[1],
                                        VK_IMAGE_LAYOUT_GENERAL };
         // Binding 30 is owned by ground_fx.cpp. The others are submitted together.
-        constexpr uint32_t base_writes = 32, visibility_writes = 14, filter_writes = 8;
+        constexpr uint32_t base_writes = 32, visibility_writes = 14, filter_writes = 9;
         constexpr uint32_t write_count = base_writes + visibility_writes + filter_writes;
         static_assert(write_count + 1 == descriptors::deferred_bindings(1).size());  // ground_fx owns binding 30
         VkWriteDescriptorSet w[write_count]{};
@@ -507,10 +512,11 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         // (45..48: the lamps' shadow filter - lamp_denoise.cpp; 48 the lit picture itself, as a storage image)
         VkImageView dn_views[7];
         lamp_dn_bindings(dn_views);
-        dn_views[3] = (lamp_dn_active() || refl_dn_active()) ? scene_color_view_ : dn_views[1];
-        // (49..51: the glossy reflection filter - refl_denoise.cpp)
+        dn_views[3] = (lamp_dn_active() || refl_tr_active()) ? scene_color_view_ : dn_views[1];
+        // (49, 54: the reflections' record and their rays - refl_trace.cpp; 50, 51: their filter's history - refl_denoise.cpp)
         VkImageView rf_views[3];
-        refl_dn_bindings(rf_views);
+        rf_views[0] = refl_tr_record();
+        refl_dn_bindings(rf_views + 1);
         VkDescriptorImageInfo dn_ii[7];
         auto* dw = w + base_writes + visibility_writes;
         for (int i = 0; i < 7; ++i) {
@@ -520,6 +526,8 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         }
         VkDescriptorBufferInfo tile_bi{filter_tiles_, 0, VK_WHOLE_SIZE};
         dw[7] = w[25]; dw[7].dstBinding = 8; dw[7].pBufferInfo = &tile_bi;
+        VkDescriptorBufferInfo ray_bi{refl_tr_rays(), 0, VK_WHOLE_SIZE};
+        dw[8] = w[25]; dw[8].dstBinding = 54; dw[8].pBufferInfo = &ray_bi;
         // Hash every bound image (including the season-dependent albedo
         // array) and buffer once. All buffer ranges here are fixed.
         uint64_t sig = 1469598103934665603ull;
@@ -575,6 +583,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     const uint32_t header[12] = {0, 1, grid.groups(), grid.side, 0, 1, grid.groups(), grid.columns,
                                  grid.count, grid.mask_words, filters, history ? 1u : 0u};
     vkCmdUpdateBuffer(cmd, filter_tiles_, 0, sizeof(header), header);
+    refl_tr_reset(cmd);
     if (filters) {
         const VkDeviceSize first = sizeof(header) + 4ull * grid.count * 3;
         vkCmdFillBuffer(cmd, filter_tiles_, sizeof(header), grid.count * 4ull, 0);
@@ -699,23 +708,23 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                        VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
                        0, sizeof(pcd), &pcd);
     VkImageLayout lit_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    render::filters::record((filters & 1u) != 0, (filters & 2u) != 0, [&](render::Mask first) {
+    namespace fl = render::filters;
+    fl::record((filters & 1u) != 0, (filters & 4u) != 0, (filters & 2u) != 0, [&](render::Mask first) {
         // Publish HDR and the indirect commands in the same barrier.
         // Each in-place filter consumes the preceding version of HDR.
         VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
         VkMemoryBarrier2 jobs{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-        if (first & render::filters::Jobs) {
-            jobs.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        if (first & (fl::Jobs | fl::RayList | fl::Mirrored)) {      // (the tiles and records; the ray list; the records told)
+            jobs.srcStageMask = (first & fl::Jobs) ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
             jobs.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
             jobs.dstStageMask = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-            jobs.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+            jobs.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
             dependency.memoryBarrierCount = 1;
             dependency.pMemoryBarriers = &jobs;
         }
         VkImageMemoryBarrier2 hdr{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-        if (first & (render::filters::Hdr | render::filters::Lamp)) {
-            const bool draw = (first & render::filters::Hdr) != 0;
-            if (draw) prof_mark(cmd, "deferred_lighting_main");
+        if (first & (fl::Hdr | fl::Lamp | fl::Mirrored)) {
+            const bool draw = (first & fl::Hdr) != 0;
             hdr.srcStageMask = draw ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
             hdr.srcAccessMask = draw ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
             hdr.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -731,7 +740,8 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         }
         vkCmdPipelineBarrier2(cmd, &dependency);
     }, [&](const render::Pass& pass) {
-        if (pass.mode == 0) {
+        switch (pass.mode) {
+        case fl::kLight:
             if (dl_split().pipeline && !dl_one_draw()) {      // the sky and pre-lit pixels, marked; then the lit ones
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dl_split().pipeline);
                 vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -740,11 +750,18 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
             }
             vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
-            return;
+            break;
+        case fl::kLampFilter:
+            if (!lamp_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_, filter_tiles_)) return;
+            break;
+        case fl::kReflFilter:
+            if (!refl_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_, filter_tiles_)) return;
+            break;
+        default:
+            refl_tr_dispatch(cmd, pass.mode == fl::kReflList ? ReflStep::List : ReflStep::Trace,
+                             deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, filter_tiles_);
         }
-        const auto dispatch = pass.mode == 1 ? lamp_dn_dispatch : refl_dn_dispatch;
-        if (dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_, filter_tiles_))
-            prof_mark(cmd, pass.name);
+        prof_mark(cmd, pass.name);
     });
     // Only the optional screen march needs a history copy.
     light_port_finish_lit(cmd, device_, allocator_, scene_color_image_, lit_layout,

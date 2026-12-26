@@ -1,11 +1,12 @@
 // The glossy reflection filter (2026-12-13, agent "render"; docs/ARCHITECTURE.md "The glossy reflection's filter").
-// Without Ray Reconstruction the lighting pass's one glossy ray a pixel stayed as grain on polished metal, stone and
-// car paint. The lighting pass leaves per pixel what the ray brought and its weight in the picture (binding 49:
-// deferred_lighting.frag "THE GLOSSY REFLECTION, FILTERED"); shaders/refl_dn.comp averages the ray over alike pixels and
+// Without Ray Reconstruction the one glossy ray a pixel stayed as grain on polished metal, stone and car paint. The
+// reflections' pass leaves per pixel what the ray brought and its weight in the picture (binding 49: refl_trace.cpp,
+// shaders/refl_common.glsl); shaders/refl_dn.comp averages the ray over alike pixels and
 // frames and corrects the lit picture in place, after the lamps' shadow filter, before the upscaler.
-// Bindings 49 (the record), 50 / 51 (the history, by turn) of the lighting pass's set; 48 is the lit picture (as for
+// Bindings 50 / 51 (the history, by turn) of the lighting pass's set; 48 is the lit picture (as for
 // lamp_denoise.cpp). Not run while Ray Reconstruction denoises the ray itself. VIBE_REFL_DN=0: off.
 #include "engine/vk_engine/render/refl_denoise.h"
+#include "engine/vk_engine/render/refl_trace.h"
 #include "engine/vk_pipelines.h"
 #include "engine/vk_initializers.h"
 #include "engine/log.h"
@@ -23,7 +24,7 @@ struct ReflDn {
     VkDevice   dev = VK_NULL_HANDLE;
     VkPipeline pipe = VK_NULL_HANDLE;
     bool       failed = false;
-    Img        aux, hist[2], dummy_u, dummy;
+    Img        hist[2], dummy;
     VkExtent2D ext{ 0, 0 };
 };
 ReflDn g;
@@ -58,7 +59,7 @@ void free_image(VmaAllocator al, Img& o) {
     o = Img{};
 }
 void free_pictures(VmaAllocator al) {
-    free_image(al, g.aux); free_image(al, g.hist[0]); free_image(al, g.hist[1]);
+    free_image(al, g.hist[0]); free_image(al, g.hist[1]);
     g.ext = { 0, 0 };
 }
 void initialize(VkCommandBuffer cb, const Img& im) {
@@ -66,11 +67,11 @@ void initialize(VkCommandBuffer cb, const Img& im) {
 }
 } // namespace
 
-bool refl_dn_active() { return want() && g.pipe && g.aux.view && g.hist[1].view; }
+bool refl_dn_active() { return want() && g.pipe && g.hist[1].view && refl_tr_active(); }
 
 bool refl_dn_stale(VkExtent2D ext, bool enabled) {
     if (!g.dummy.view) return true;
-    if (!enabled || !want()) return g.aux.image != VK_NULL_HANDLE;
+    if (!enabled || !want()) return g.hist[0].image != VK_NULL_HANDLE;
     return !g.pipe || g.ext.width != ext.width || g.ext.height != ext.height;
 }
 
@@ -78,9 +79,8 @@ void refl_dn_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipeli
                      VkPipelineLayout layout, VkExtent2D ext, bool enabled) {
     g.dev = dev;
     if (!g.dummy.view) {
-        make_image(al, { 8, 8 }, g.dummy_u, VK_FORMAT_R32G32B32A32_UINT);
         make_image(al, { 8, 8 }, g.dummy, VK_FORMAT_R32G32B32A32_UINT);
-        initialize(cb, g.dummy_u); initialize(cb, g.dummy);
+        initialize(cb, g.dummy);
     }
     if (!enabled || !want()) { free_pictures(al); return; }
     if (!g.pipe) {
@@ -100,24 +100,22 @@ void refl_dn_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipeli
     }
     if (g.ext.width == ext.width && g.ext.height == ext.height) return;
     free_pictures(al);
-    if (!make_image(al, ext, g.aux, VK_FORMAT_R32G32B32A32_UINT) ||
-        !make_image(al, ext, g.hist[0], VK_FORMAT_R32G32B32A32_UINT) ||
+    if (!make_image(al, ext, g.hist[0], VK_FORMAT_R32G32B32A32_UINT) ||
         !make_image(al, ext, g.hist[1], VK_FORMAT_R32G32B32A32_UINT)) {
         free_pictures(al);
         g.failed = true;
         log::info("[refl-dn] no memory for the glossy reflection filter: none");
         return;
     }
-    initialize(cb, g.aux); initialize(cb, g.hist[0]); initialize(cb, g.hist[1]);
+    initialize(cb, g.hist[0]); initialize(cb, g.hist[1]);
     g.ext = ext;
     log::infof("[refl-dn] the glossy reflection filter, %ux%u", ext.width, ext.height);
 }
 
-void refl_dn_bindings(VkImageView views[3]) {
+void refl_dn_bindings(VkImageView views[2]) {
     const bool on = refl_dn_active();
-    views[0] = on ? g.aux.view : g.dummy_u.view;
-    views[1] = on ? g.hist[0].view : g.dummy.view;
-    views[2] = on ? g.hist[1].view : g.dummy.view;
+    views[0] = on ? g.hist[0].view : g.dummy.view;
+    views[1] = on ? g.hist[1].view : g.dummy.view;
 }
 
 bool refl_dn_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set, VkExtent2D ext, VkBuffer tiles) {
@@ -131,7 +129,7 @@ bool refl_dn_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptor
 void refl_dn_destroy(VkDevice dev, VmaAllocator al) {
     if (!g.dev) g.dev = dev;
     free_pictures(al);
-    free_image(al, g.dummy); free_image(al, g.dummy_u);
+    free_image(al, g.dummy);
     if (g.pipe) vkDestroyPipeline(dev, g.pipe, nullptr);
     g.pipe = VK_NULL_HANDLE;
     g.failed = false;

@@ -1,0 +1,27 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+// Reflections, step 1 (render/refl_trace.cpp): the pixels the lighting pass left a record for, as one tight list. In a list
+// every thread of the next step has a ray; left in their tiles, many of its threads would stand idle beside one that does.
+// (Every such pixel sends its own ray. One ray for two or four pixels of a glossy floor was tried: 0.5 ms less in a club, and
+// grain round every neon tube it mirrors - docs/LIGHTING_PERFORMANCE.md.)
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "depth_conv.glsl"
+#include "scene_ubo.glsl"
+#include "filter_tiles.glsl"
+#define RF_RAYS
+#include "refl_common.glsl"
+
+void main() {
+    ivec2 px = ft_pixel(1u);
+    bool  sends = all(lessThan(px, ivec2(scene.viewport.xy + 0.5))) && ft_valid(px, 1u, false);
+    uvec4 ballot = subgroupBallot(sends);
+    uint  n = subgroupBallotBitCount(ballot), base = 0u;
+    if (subgroupElect() && n > 0u) {
+        base = atomicAdd(rr_count, n);
+        atomicMax(rr_dy, (base + n + 64u * kRfRow - 1u) / (64u * kRfRow));
+    }
+    base = subgroupBroadcastFirst(base);
+    if (sends) rr_px[base + subgroupBallotExclusiveBitCount(ballot)] = uint(px.x) | (uint(px.y) << 16);
+}

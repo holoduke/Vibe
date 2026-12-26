@@ -53,18 +53,7 @@ layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // sunlight th
 #include "road_sheen.glsl"      // what asphalt mirrors: the ground's road and a mesh's asphalt (material 16) alike
 float road_rough_to_gloss_d(float r) { return clamp((0.70 - r) / 0.45, 0.0, 1.0); }      // (road_mesh.glsl road_gloss_to_rough, back)
 #include "sun_horizon.glsl"
-layout(set = 0, binding = 24) uniform sampler2D u_skyview;       // the sky-view LUT (ground_haze.glsl: what the haze fades into)
-// The sky in a direction, as the ground's shader reads it (terrain_raymarch.frag sample_sky_atmosphere - KEEP IN
-// STEP): for asphalt on a mesh, which is lit as the ground's road (the wet road's mirror, the bounce of an open road).
-vec3 road_sky(vec3 d) {
-    if (scene.atmo_params.x > 0.5) {
-        vec3  s = normalize(scene.sun_direction.xyz);
-        float e = asin(clamp(d.y, -1.0, 1.0)) / 1.5707963;
-        float az = (dot(d.xz, d.xz) > 1e-8 && dot(s.xz, s.xz) > 1e-8) ? acos(clamp(dot(normalize(d.xz), normalize(s.xz)), -1.0, 1.0)) : 0.0;
-        return textureLod(u_skyview, vec2(az / 3.14159265, 0.5 + 0.5 * sign(e) * sqrt(abs(e))), 0.0).rgb * scene.sun_color.rgb * (scene.sun_color.a * scene.atmo_params.y);
-    }
-    return mix(scene.sky_color.rgb * 0.55 + scene.sun_color.rgb * 0.10, scene.sky_color.rgb, sqrt(clamp(d.y, 0.0, 1.0)));
-}
+#include "road_sky.glsl"        // the sky-view picture (binding 24) and the sky in a direction
 #include "car_paint.glsl"
 #include "ground_haze.glsl"
 #include "sandstone_region.glsl"   // where the white sandstone is: the bounce off its sand ground (sand_ground)
@@ -154,19 +143,7 @@ vec3 sample_sky(vec3 dir) {
 // instances participate: 0x01 = brushes (default), 0x02 = terrain-only
 // shadow casters (cube.frag uses 0x02 when receiver is_terrain_pre so
 // castle walls don't shadow the open terrain plateau). 0xFF = both.
-layout(set = 0, binding = 19) uniform sampler2D u_leaf_atlas;
-#define LP_TEX_COUNT 89
-layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
-// ---- True colour at a bounce / reflection hit (scene.lp_flags bit 8; light_port.cpp) ----
-// The TLAS instances' materials table (rt.cpp: three vec4 a slot, the slot is the instance's
-// custom index; the merged static castle carries a sentinel and its brush is primitive / 12),
-// and the albedo textures, read at their smallest mip for a texture's mean colour.
-struct LpMaterial { vec4 color; vec4 emissive; vec4 tex; };
-layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial lp_mats[]; };
-#define VIBE_FOREST_SURFACES
-#define VIBE_HIT_SURFACES
-#define LEAF_ATLAS u_leaf_atlas
-#include "dl_rays.glsl"      // the leaf cards' cut-out, any_hit / closest_hit, pcg3d / rand, kVogel
+#include "lp_hit.glsl"       // the rays, and what they met (shared with the reflections' pass, refl_trace.comp)
 #define WX_SHELTER_MAP
 #define WX_RAYS
 #include "weather_surface.glsl"      // weather on surfaces over time: wetness, streams, the ray up (wx_*)
@@ -183,53 +160,6 @@ layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial l
 #define RL_SHADOW 2                // (2026-12-14: the lamps in a wet mesh road shadowed - rl_visible below closest_hit)
 #define RL_ROAD_FIRE               // the direct pass already traces the flame area
 #include "rain_light.glsl"         // the lamps mirrored in a wet road (the wet road, below)
-vec3 lp_hit_albedo(vec3 guess) {
-    if ((scene.lp_flags.x & 8) == 0 || g_rq_inst < 0 || g_rq_inst == scene.lp_flags.z) return guess;   // (the ground: the guess - its colour is the terrain shader's)
-    int idx = (g_rq_inst == 0xFFFFFF) ? g_rq_prim / 12 : g_rq_inst;
-    LpMaterial m = lp_mats[idx];
-    if (forest_hit.w>=0.0) {
-        vec3 rgb = forest_hit.rgb;
-        float seasonSeed=forest_grove_seed>=-1.0 ? forest_grove_seed : m.emissive.w;
-        if (forest_hit.w>0.5 && seasonSeed>=0.0) rgb = season_leaf(rgb,seasonSeed);
-        return clamp(rgb,vec3(0.0),vec3(0.95));
-    }
-    vec3 c = m.color.rgb;
-    int ti = int(m.tex.x + 0.5);
-    if (m.tex.x >= 0.0 && ti < LP_TEX_COUNT) c *= textureLod(u_lp_albedo[nonuniformEXT(ti)], vec2(0.5), 14.0).rgb;
-    return clamp(c, vec3(0.0), vec3(0.95));
-}
-#include "hit_surface.glsl"
-// (a mirror's hit, `path` metres of sight away: the real picture there; anything else keeps the mean)
-bool lp_mirror_albedo(vec3 rd, float path, out vec3 rgb) {
-    rgb = vec3(0.0);
-    if ((scene.lp_flags.x & 8) == 0 || g_rq_inst < 0 || g_rq_inst == 0xFFFFFF || g_rq_inst == scene.lp_flags.z || forest_hit.w >= 0.0) return false;
-    LpMaterial m = lp_mats[g_rq_inst];
-    return hit_surface(m.color.rgb, m.tex.x >= 0.0 ? int(m.tex.x + 0.5) : -1, rd, path, rgb);
-}
-vec3 lp_hit_normal(vec3 dir) {
-    return ((scene.lp_flags.x & 8) != 0 && g_rq_ng_ok) ? g_rq_ng : -dir;
-}
-// The hit is the GROUND (its colour is the terrain shader's, not in the table): the bounce takes the land's mean
-// colour - the same the land's flat bounce is made with (engine/sky_light.h ground_bounce). It was one of two
-// guesses: a stone grey of albedo 0.5 for any ground above the castle's moat - a meadow threw as much light as a
-// white wall, and grey. (Only with the ground's surface in the ray structure - mesh terrain: scene.lp_flags.z is -1
-// with the default raymarched ground, which no ray hits; the guesses for low hits stay then.)
-const vec3 kLandAlbedo = vec3(0.20, 0.23, 0.14);
-bool lp_hit_ground() { return (scene.lp_flags.x & 8) != 0 && g_rq_inst == scene.lp_flags.z; }
-// A self-lit hit (the table's colour.a: rt.cpp's full_emissive - a sign, a lamp's lens, a lit window band):
-// its light as cube.frag draws it, colour x its texture's mean + emissive, unlit. False: a lit surface.
-bool lp_hit_glow(out vec3 rad) {
-    rad = vec3(0.0);
-    if ((scene.lp_flags.x & 8) == 0 || g_rq_inst < 0 || g_rq_inst == scene.lp_flags.z) return false;
-    LpMaterial m = lp_mats[(g_rq_inst == 0xFFFFFF) ? g_rq_prim / 12 : g_rq_inst];
-    if (m.color.a < 0.5) return false;
-    vec3 c = m.color.rgb;
-    int ti = int(m.tex.x + 0.5);
-    if (m.tex.x >= 0.0 && ti < LP_TEX_COUNT) c *= textureLod(u_lp_albedo[nonuniformEXT(ti)], vec2(0.5), 14.0).rgb;
-    rad = c + m.emissive.rgb;
-    return true;
-}
-
 
 // ---------------------------------------------------------------
 //  World-space radiance cache (SHaRC-style hash grid, see
@@ -321,13 +251,7 @@ float rl_visible(vec3 p, vec3 lp, float lr) {
     return closest_hit(p, to / d, tm, th) ? 0.0 : 1.0;
 }
 
-// ---- Screen march before the hardware ray (scene.lp_flags bit 32; light_port.cpp) ----
-// The reference game marches 16 steps over the depth picture before it traces a ray; where the
-// march hits, the light there is last frame's lit picture at that point. What the traced
-// scene lacks - grass, small plants, the screen-space-displaced relief - shows in reflections
-// and bounce light that way, and the ray is saved. The march skips its first 3 pixels (the
-// surface it starts on) and a hit must lie in front of the march by less than 1.5 steps'
-// change of depth (+ 1 % of the distance).
+#include "screen_march.glsl"      // lp_screen_march (a setting, off by default)
 // ---- Light thrown up by the water: reflected caustics (water_sim.cpp's cascades, binding 29) ----
 // The reference game splats them: from every sunlit water pixel it reflects (and refracts) the sun
 // at the water's normal, marches the ray against the depth buffer and adds energy where it lands
@@ -375,44 +299,6 @@ vec3 refl_caustic(vec3 P, vec3 N, vec3 L) {
     float fade = 1.0 - pow(clamp(t / 24.0, 0.0, 1.0), 4.0);
     float vis = cloud_shadow(W) * scene.water_sun.x * (any_hit(W + vec3(0.0, 0.05, 0.0), L, 200.0) ? 0.0 : 1.0);
     return scene.sun_color.rgb * scene.sun_color.a * (F * cosr * I * fade * vis * smoothstep(0.08, 0.4, depth));
-}
-layout(set = 0, binding = 28) uniform sampler2D u_lp_prev_lit;
-bool lp_screen_march(vec3 ro, vec3 rd, float len, float jit, out vec3 rad) {
-    rad = vec3(0.0);
-    vec4 c0 = scene.lp_vp * vec4(ro, 1.0);
-    vec4 c1 = scene.lp_vp * vec4(ro + rd * len, 1.0);
-    const float kNear = 0.06;
-    if (c0.w < kNear) return false;
-    if (c1.w < kNear) c1 = mix(c0, c1, (c0.w - kNear) / (c0.w - c1.w));
-    vec2 sz = vec2(textureSize(u_depth, 0));
-    vec2 s0 = (c0.xy / c0.w * 0.5 + 0.5) * sz;
-    const int kSteps = 16;
-    float thick = abs(c1.w - c0.w) * (1.5 / float(kSteps)) + 0.01 * c0.w;
-    for (int i = 0; i < kSteps; ++i) {
-        float t = (float(i) + jit) / float(kSteps);
-        vec4 c = mix(c0, c1, t);
-        vec2 uv = (c.xy / c.w) * 0.5 + 0.5;
-        if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return false;
-        if (distance(uv * sz, s0) < 3.0) continue;
-        float hit_depth = texelFetch(u_depth, ivec2(uv * sz), 0).r;
-        float zs = dz_std(hit_depth);
-        if (zs >= 0.9999999) continue;
-        float dz = c.w - lp_view_depth(zs);
-        if (dz > 0.0 && dz < thick) {
-            vec4 w4 = pc.inv_vp * vec4(uv * 2.0 - 1.0, hit_depth, 1.0);
-            vec4 pp = pc.prev_vp * vec4(w4.xyz / w4.w, 1.0);
-            if (pp.w < 1e-3) return false;
-            vec2 puv = (pp.xy / pp.w) * 0.5 + 0.5;
-            // (2026-12-12: what was hit may move on its own - a bus's seat seen from inside the bus: where its motion vector
-            //  says it was, not where that point of the world was)
-            vec2 hmv = texelFetch(u_motion, ivec2(uv * sz), 0).rg;
-            if (hmv != vec2(0.0)) puv = uv - hmv - scene.restir_params.zw;
-            if (puv.x <= 0.0 || puv.y <= 0.0 || puv.x >= 1.0 || puv.y >= 1.0) return false;
-            rad = min(textureLod(u_lp_prev_lit, puv, 0.0).rgb, vec3(64.0));
-            return true;
-        }
-    }
-    return false;
 }
 
 
@@ -585,13 +471,21 @@ bool ld_blocked_last_frame(vec3 world, int slot) {
     int tag = lamp_tag(slot, frame - 1);
     return (int(h.z) >> 4) == tag && abs(h.w - clip.w) < 0.002 * clip.w + 0.005;
 }
-// THE GLOSSY REFLECTION, FILTERED (2026-12-13, agent "render"; render/refl_denoise.cpp, shaders/refl_dn.comp). Without
-// Ray Reconstruction the one glossy ray a pixel stayed as grain on polished metal, stone and paint. This pass leaves per
-// pixel what that ray brought (rf_raw) and how much of it reaches the picture (rf_k: the reflection's weight - rt_w x
-// Fresnel x occlusion x the shade, the haze and fog after it); the filter averages the ray's radiance over alike pixels and
-// over frames and puts back lit += rf_k x (filtered - raw). x: raw.rg, y: raw.b roughness, z: k.rg, w: k.b (halves).
-// Only on the path without Ray Reconstruction (that one denoises the ray itself); a dummy 8 x 8 picture otherwise.
-layout(set = 0, binding = 49, rgba32ui) uniform writeonly uimage2D u_rf_aux;
+// THE REFLECTIONS (2026-12-26; render/refl_trace.cpp, refl_common.glsl). This pass traces none itself: it leaves a record per pixel -
+// which way the surface faces, how rough, and the weight of what it mirrors in the picture - and the pass after it sends the
+// rays, for the pixels that need one, and adds their light.
+layout(set = 0, binding = 49, rgba32ui) uniform writeonly uimage2D u_rf_rec;
+#include "refl_common.glsl"
+uvec4 g_rf_rec = uvec4(0u);
+vec3  g_rf_k = vec3(0.0);
+void rf_store(ivec2 px, float through) {      // (through: what the water before the surface lets by)
+    vec3 k = g_rf_k * through;
+    if (dot(k, vec3(0.2126, 0.7152, 0.0722)) < 2e-4) return;
+    g_rf_rec.z = packHalf2x16(k.rg);
+    g_rf_rec.w = (g_rf_rec.w & 0xFFFF0000u) | (packHalf2x16(vec2(k.b, 0.0)) & 0xFFFFu);
+    ft_mark(px, 1u);
+    imageStore(u_rf_rec, px, g_rf_rec);
+}
 
 // Quadratic B-spline PCF, centred on texels. Weights on the outer row
 // reach zero before the footprint shifts by a texel as the camera moves.
@@ -2064,7 +1958,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // Specular ambient: sky / ground radiance in the reflection direction
     // through the split-sum env BRDF, occluded by sky visibility + AO.
     vec3 spec_ambient;
-    vec3 rf_raw = vec3(0.0), rf_k = vec3(0.0); float rf_r = 0.0;      // (THE GLOSSY REFLECTION, FILTERED: binding 49)
+    vec3 rf_k = vec3(0.0);      // (the reflection ray's weight in the picture: refl_common.glsl)
     {
         vec3  Rr   = reflect(-Vv, N);
         float up_r = smoothstep(-0.15, 0.35, Rr.y);
@@ -2103,115 +1997,27 @@ void dl_main(ivec2 frag, float z_buf) {
             env = mix(env, mix(gi_indirect, env, clamp(sky_vis, 0.0, 1.0)), dull);
             rt_w *= 1.0 - dull;
         }
-        bool trace_gloss = rt_w > 0.01 && (scene.rt_flags2.y & 1) != 0 && scene.rt_flags.x != 0 && !foliage && material_id != 9;
+        // The ray itself goes with the reflections' own pass, right after this one (refl_trace.comp): here only its weight in the
+        // picture is made (rf_k), and what the ray's share leaves of the gradient. (hair, cloth and asphalt on a mesh have a
+        // reflection of their own, below: no ray - it was traced and thrown away)
+        bool trace_gloss = rt_w > 0.01 && (scene.rt_flags2.y & 1) != 0 && scene.rt_flags.x != 0 && !foliage && !road_mesh &&
+                           material_id != 9 && material_id != 11 && (ft.enabled & 4u) != 0u;
         if (cpaint && (!trace_gloss || rt_w < .999)) {
             env = car_coat_sky(world_pos, Rr, ambient_ground * ground_atten, sky_radiance(Rr) * open_k, cc_polish);
             env *= sky_factor;
         }
-        if (trace_gloss) {      // (hair: from the strands, below - no ray)
-            vec2 fs = vec2(float(scene.rt_flags.w & 63)) * vec2(0.618, 0.382);
-            float u1 = hash12(gl_FragCoord.xy + fs * 37.0);
-            float u2 = hash12(gl_FragCoord.xy * 1.37 + fs * 91.0 + 5.0);
-            // (2026-12-13, "tower2": without ray reconstruction the one ray a pixel is all the upscaler gets - white noise there
-            //  stayed as grain on every glossy metal. Stratified there: the golden-ratio step per frame, as the lamps' picks)
-            if (!rr_q) { u1 = vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 61.0); u2 = vl_ign(gl_FragCoord.xy, scene.rt_flags.w * 3, 67.0); }
-            // GGX half-vector sample around N (Walter 2007).
-            float a2s = rr_a * rr_a;
-            float cth = sqrt((1.0 - u1) / max(1.0 + (a2s - 1.0) * u1, 1e-5));
-            float sth = sqrt(max(0.0, 1.0 - cth * cth));
-            float ph  = 6.2831853 * u2;
-            vec3 tup = abs(N.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0);
-            vec3 tx  = normalize(cross(tup, N)), ty = cross(N, tx);
-            vec3 Hs  = normalize(tx * (sth * cos(ph)) + ty * (sth * sin(ph)) + N * cth);
-            if (material_id == 15) Hs = bm_sample_h(N, u1, ph);      // (brushed metal: its own lobe)
-            vec3 rd  = reflect(-Vv, Hs);
-            if (dot(rd, N) > 0.01) {
-                vec3 ro = wp_safe + N * 0.03;
-                float th;
-                vec3 refl;
-                // (scene.lp_flags bit 32: a short screen march first - a hit takes last frame's light there)
-                vec3 sm_rad;
-                if ((scene.lp_flags.x & 32) != 0 &&
-                    lp_screen_march(ro, rd, clamp(cam_dist * 0.5, 4.0, 40.0),
-                                    hash12(gl_FragCoord.xy + fs * 53.0 + 17.0), sm_rad)) {
-                    refl = sm_rad;
-                } else
-                if (closest_hit_m(ro, rd, rr_q ? 300.0 : 120.0, 0x08u, th)) {      // (0x08: the reflection mask - far small instances are out of it, rt.cpp kRtMaskGiRefl)
-                    vec3 hp = ro + rd * th;
-                    vec3 pic;      // (a mirror, polished stone or metal: the picture itself, not its mean - hit_surface.glsl)
-                    bool pic_ok = rr_r < 0.12 && lp_mirror_albedo(rd, cam_dist + th, pic);
-                    vec3 hn = lp_hit_normal(rd);
-                    // THE LIGHT AT A REFLECTION HIT (2026-12-10, "the mall's polished floor at night barely mirrors the
-                    // lit shop windows and signs"): it had only the flat ambient and the sun - goods behind a shop
-                    // window were lit by a black night sky, and signs and lamp lenses were not in the structure at all.
-                    // Now: a self-lit hit shows its own light (rt.cpp puts them in the reflection mask); a lit hit gets
-                    // the irradiance cache's light where its cell has one (the room's bounce light: lamps, lit walls),
-                    // the flat ambient only by that cell's sky share, ONE lamp picked from the light list with one
-                    // shadow ray, and the sun's ray only when there is a sun to speak of. (The specular path: none of
-                    // this goes through the lamp-shadow denoiser's diffuse split.)
-                    bool glows = lp_hit_glow(refl);
-                    if (glows && pic_ok) refl = pic + lp_mats[g_rq_inst].emissive.rgb;
-                    if (!glows) {
-                        vec3 halb = (rd.y < -0.3 && hp.y < 23.5) ? vec3(0.33, 0.45, 0.27)
-                                                                 : vec3(0.55, 0.50, 0.44);
-                        halb = pic_ok ? clamp(pic, vec3(0.0), vec3(0.95)) : lp_hit_albedo(halb);
-                        vec3 hl = scene.ambient.rgb * ambient_strength * 0.8;
-                        vec3 h_irr; float h_sv;
-                        if ((scene.rt_flags.x & 32) != 0 && ic_read_centre(hp, ic_axis(hn, 0.5), h_irr, h_sv))
-                            hl = hl * h_sv + h_irr;
-                        // (somebody in a mirror: where they stand this moment the cache often knows nothing yet, and they were
-                        //  black there - at least the light that falls on the mirror itself, from the same room)
-                        bool who = pic_ok && g_hit_person;
-                        if (who) hl = max(hl, gi_indirect * 0.8);
-                        if (scene.sun_color.a * max(scene.sun_color.r, scene.sun_color.g) > 0.02 &&
-                            !any_hit_m(hp + hn * 0.02, L, 200.0, 0x01u))
-                            hl += scene.sun_color.rgb * scene.sun_color.a * 0.6;
-                        // (a silvered mirror: four lamps, not one - it is looked into, and who moves in it has no history)
-                        int picks = mirror_px ? 4 : 1;
-                        float pick0 = vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 41.0);
-                        for (int pk = 0; pk < picks && vl_on(); ++pk) {
-                            float vwr;
-                            int vi = vl_pick(hp, hn, -rd, fract(pick0 + float(pk) * 0.25), vwr);
-                            if (vi >= 0) {
-                                VlLight vL = vl_light(vi);
-                                vec3 vld; float vd;
-                                vec3 vc = vl_at(vL, hp, vld, vd);
-                                float vndl = (vl_flags(vL) & VL_FLAG_GLOW) != 0 ? max(0.3 + 0.7 * dot(hn, vld), 0.0) : max(dot(hn, vld), 0.0);
-                                if (vndl > 0.0 && ((vl_flags(vL) & VL_FLAG_SHADOW) == 0 ||
-                                    // (from outside a person's own copy: its hair stands 3 cm before its face)
-                                    !any_hit_m(hp + hn * 0.02 + vld * (who ? 0.14 : 0.0), vld, max(vd - max(2.6 * vL.col_size.w, 0.1) - (who ? 0.14 : 0.0), 0.05), 0x01u)))
-                                    hl += vc * (vndl * min(vwr, kVlPickCap) / float(picks));
-                            }
-                        }
-                        refl = halb * hl;
-                    }
-                } else {
-                    if (cpaint) refl = car_coat_sky(world_pos, rd, ambient_ground, sky_radiance(rd) * open_k, cc_polish);
-                    else refl = mix(ambient_ground, sky_radiance(rd) * open_k, smoothstep(-0.15, 0.35, rd.y));
-                }
-                // THE GLOSSY RAY'S FIREFLIES (tower2): a lamp's lens or one picked lamp at the hit, met by one pixel and missed by its
-                // neighbour - the lift's steel, brass, dark polished stone were sprinkled with them on the path without ray
-                // reconstruction. A glossy lobe averages its surroundings, so a sample far above what lights this spot is held
-                // to a few times that (a mirror, under 0.08, keeps its highlights; with RR nothing is held).
-                if (!rr_q) {
-                    const vec3 kYr = vec3(0.2126, 0.7152, 0.0722);
-                    float ref_l = dot(gi_indirect + env_g, kYr) + 0.02;
-                    float cap = ref_l * mix(1e4, 4.0, smoothstep(0.08, 0.25, rr_r));
-                    float rl = dot(refl, kYr);
-                    if (rl > cap) refl *= cap / rl;
-                }
-                float so_rt = spec_occlusion(NoV, ao_floored, rr_r);
-                if (material_id == 15) refl *= mix(sky_factor, 1.0, 0.2);      // (brushed metal under a roof: what it mirrors there is lit by the room's lamps, not by the sky - the lamp loop adds that)
-                env = mix(env, refl, rt_w);
-                so  = mix(so, so_rt, rt_w);
-                spec_ambient = env * F_env * ms_comp * so;
-                if (!rr_q) { rf_raw = refl; rf_r = rr_r; rf_k = rt_w * so * (cpaint ? vec3(cc_Fe) : F_env * ms_comp); }
-            } else {
-                spec_ambient = env * F_env * ms_comp * so;
-            }
-        } else {
-            spec_ambient = env * F_env * ms_comp * so;
+        if (trace_gloss) {
+            so = mix(so, spec_occlusion(NoV, ao_floored, rr_r), rt_w);
+            rf_k = (cpaint ? vec3(cc_Fe) : F_env * ms_comp) * (rt_w * so);
+            if (material_id == 15) rf_k *= mix(sky_factor, 1.0, 0.2);      // (brushed metal under a roof: what it mirrors there is lit by the room's lamps, not by the sky - the lamp loop adds that)
+            // (somebody in a mirror gets at least the light that falls on it; without ray reconstruction a glossy ray is held to a few times the place's)
+            float place = dot(mirror_px ? gi_indirect : gi_indirect + env_g, vec3(0.2126, 0.7152, 0.0722)) + (mirror_px ? 0.0 : 0.02);
+            uint kind = (cpaint ? kRfPaint : 0u) | (mirror_px ? kRfMirror : 0u) | (material_id == 15 ? kRfBrushed : 0u) |
+                        (material_id == 3 ? kRfGround : 0u) | (person || pfx ? kRfPerson : 0u);
+            g_rf_rec = rf_ask(lv_oct(N), rr_r, open_k, kind, vec3(0.0), place);
+            env *= 1.0 - rt_w;
         }
+        spec_ambient = env * F_env * ms_comp * so;
         // (car paint: the base's broad lobe from the gradient, under the coat; the coat's mirror - the ray's - on top)
         if (cpaint) spec_ambient = env_g * F_env * ms_comp * so_g * (1.0 - cc_Fe) + env * cc_Fe * so;
     }
@@ -2222,12 +2028,12 @@ void dl_main(ivec2 frag, float z_buf) {
     // of an eye, a black hole in a shaded face. A globe is wet and translucent - light from the cheek, the nose and the lids
     // goes into it and round: its occlusion counts once and never under 0.55.
     if (material_id == 10) {
-        spec_ambient *= eye_ao;
+        spec_ambient *= eye_ao; rf_k *= eye_ao;
         ambient_term = diff_albedo * (1.0 - F_env) * ambient_combined * (mix(0.55, 1.0, ao) * eye_ao);
     }
     // The mouth's inside (17, people.glsl people_in_mouth): only what comes in through the lips - the sky's light and
     // its reflection (twice: the reflection needs the open sky in one direction)
-    if (material_id == 17) { spec_ambient *= eye_ao * eye_ao; ambient_term *= eye_ao; }
+    if (material_id == 17) { spec_ambient *= eye_ao * eye_ao; rf_k *= eye_ao * eye_ao; ambient_term *= eye_ao; }
     if (cpaint) ambient_term *= 1.0 - cc_Fe;      // (car paint: what the coat reflects does not reach the paint)
     // Cloth (11): the sky's and the ground's light as a sheen instead of the plain reflection -
     // the sheen colour (people_light.glsl) times the lobe's directional albedo, which rises toward
@@ -2967,10 +2773,7 @@ void dl_main(ivec2 frag, float z_buf) {
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;
-    // (THE GLOSSY REFLECTION, FILTERED: only where spec_ambient is still the ray's - not skin, hair, eyes, cloth, the mouth,
-    //  asphalt on a mesh, people in the first person - and with what multiplied it since)
-    if (pfx || road_mesh || material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11 || material_id == 17) rf_k = vec3(0.0);
-    rf_k *= people_shade;
+    rf_k *= people_shade * near_occ;
     // ASPHALT ON A MESH: the ground's last two steps (terrain_rm_main_gi.glsl "Final-colour AO multiplier" and
     // "Contrast" - KEEP IN STEP): the occlusion on the whole pixel by the 'AO final strength', then the raymarched
     // ground's contrast curve about the brightness of average ground under this sun and sky.
@@ -3201,18 +3004,8 @@ void dl_main(ivec2 frag, float z_buf) {
                    uvec4(packHalf2x16(min(ld_e.rg, vec2(60000.0))), packHalf2x16(min(vec2(ld_e.b, ld_u.r), vec2(60000.0))),
                          packHalf2x16(min(ld_u.gb, vec2(60000.0))), packUnorm4x8(vec4(clamp(ld_d, 0.0, 1.0), ld_st))));
     }
-    // THE GLOSSY REFLECTION, FILTERED (binding 49): this pixel's ray and its weight in the picture (the haze and fog since).
-    // Mirrors (under 0.06) are left as they are: their ray is nearly the same every frame.
-    // (2026-12-22: but a silvered mirror, finish -8, is filtered - its image is the room, and the ONE lamp picked at each hit
-    //  left it grained. Stored with roughness 0.02, which nothing else stores: refl_dn.comp takes that for a mirror.)
-    if (mirror_px && rf_r > 0.0) rf_r = 0.02;
-    if ((rf_r >= 0.06 || mirror_px) && dot(rf_k, vec3(0.2126, 0.7152, 0.0722)) > 1e-5 && (ft.enabled & 2u) != 0u) {
-        vec3 rk = rf_k * ground_haze_ext(haze_dist) * (1.0 - ld_fog);
-        vec3 rr = clamp(rf_raw, vec3(0.0), vec3(60000.0));
-        ft_mark(ivec2(gl_FragCoord.xy), 1u);
-        imageStore(u_rf_aux, ivec2(gl_FragCoord.xy),
-                   uvec4(packHalf2x16(rr.rg), packHalf2x16(vec2(rr.b, rf_r)), packHalf2x16(rk.rg), packHalf2x16(vec2(rk.b, g_hit_person ? 1.0 : 0.0))));
-    }
+    // THE REFLECTION (refl_trace.comp): its weight with the haze and the fog since; main() stores the record.
+    g_rf_k = rf_k * ground_haze_ext(haze_dist) * (1.0 - ld_fog);
     // THE SKIN'S HIGHLIGHT (2026-12-08 "skinlit"): the light under the skin (skin_blur.frag) spreads the DIFFUSE light,
     // not the oil's highlight on top - blurred with it, the sheen and every pore's glint were smeared, and red more than
     // the rest (a pinkish haze over the highlight instead of a sharp one). While the blur runs this frame (people_info.x
@@ -3246,21 +3039,28 @@ void dl_main(ivec2 frag, float z_buf) {
 // in the terrain hit record, stamped with the frame: y = -1 - n (x z w the light), n = (frame & 15) + 16 x T (8 bits) + 4096 x the water's distance (dm). Here the lit object
 // is seen through it - a blend, not the old per-pixel random cut-out the upscalers could not average.
 layout(set = 0, binding = 32, rgba32f) uniform readonly image2D u_terrain_hit;
-void main() {
-    ivec2 px = ivec2(gl_FragCoord.xy);
-    float z_buf = texelFetch(u_depth, px, 0).r;
-    dl_main(px, z_buf);
+float water_over(ivec2 px, float z_buf) {      // (gives what the water lets through of the object)
     ivec2 hs = imageSize(u_terrain_hit);
-    if (px.x >= hs.x || px.y >= hs.y) return;
+    if (px.x >= hs.x || px.y >= hs.y) return 1.0;
     vec4 h = imageLoad(u_terrain_hit, px);
-    if (!(h.y < -0.5)) return;
+    if (!(h.y < -0.5)) return 1.0;
     uint n = water_overlay_bits(h.y);
-    if ((n & 15u) != (uint(scene.rt_flags.w) & 15u)) return;      // (another frame's - or no water pass ran)
+    if ((n & 15u) != (uint(scene.rt_flags.w) & 15u)) return 1.0;      // (another frame's - or no water pass ran)
     float T = float((n >> 4) & 255u) / 255.0;
     float t_w = float(n >> 12) * 0.1;
     // (only what lies behind the water's surface: the gun or anything drawn in front of it keeps its own colour)
     vec4 wp = pc.inv_vp * vec4(gl_FragCoord.xy * scene.viewport.zw * 2.0 - 1.0, z_buf, 1.0);
-    if (distance(wp.xyz / wp.w, scene.camera_pos.xyz) < t_w - 0.3) return;
+    if (distance(wp.xyz / wp.w, scene.camera_pos.xyz) < t_w - 0.3) return 1.0;
     outColor.rgb = outColor.rgb * T + h.xzw;
     if (scene.water_fft.y > 2.5) outColor.rgb = mix(outColor.rgb, vec3(1.0, 0.0, 1.0), 0.6);      // (VIBE_DEBUG_WATER_OVER=1)
+    return T;
+}
+void main() {
+    ivec2 px = ivec2(gl_FragCoord.xy);
+    float z_buf = texelFetch(u_depth, px, 0).r;
+    dl_main(px, z_buf);
+    float through = water_over(px, z_buf);
+#ifndef DL_PASSTHRU
+    rf_store(px, through);
+#endif
 }

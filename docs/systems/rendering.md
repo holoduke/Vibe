@@ -1703,3 +1703,11 @@ On an HDR display the highlights now reach above paper white (`hdr_display_nits`
 - **Rain far off**: dark curtains under single clouds, `clouds.comp rain_shafts`; packed in `light_col.w`.
 - **Fog**: `haze_k` up to 40 (`ground_haze.glsl`), and the sky behind goes into the same air (`compose.frag`, `fog_veil`, `moon_misc.w` below 0).
 - Hooks: `VIBE_WX_STEADY`, `VIBE_TEST_WX_DAY`, `VIBE_TEST_RAINBOW`, `VIBE_TEST_FAR_RAIN`, `VIBE_LOG_WEATHER`.
+
+## Reflections in a pass of their own (2026-12-26)
+Until now the lighting pass (`deferred_lighting.frag`) traced its reflection ray in the middle of its own work. The biggest shader of the game paid for it in every pixel (registers), and a floor's ray waited for the hair beside it.
+- **The record** (`refl_common.glsl`, binding 49, rgba32ui): the lighting pass leaves per pixel that mirrors something its normal, roughness, kind and the weight `k` of the reflection in the picture (Fresnel x occlusion x shade x what haze, fog and water leave). It marks the pixel's tile as before (`filter_tiles.glsl`, kind 1).
+- **The passes** (`render/refl_trace.cpp`, order in `render_plan.h` `filters::record`): `refl_list.comp` makes one tight list of those pixels (binding 54); `refl_trace.comp` sends a ray for each, 64 a work group, lights what it meets (`lp_hit.glsl`, the bounce-light cache, one picked lamp, the sun) and adds `k x light` to the picture (binding 48). Without Ray Reconstruction `refl_dn.comp` filters the same record afterwards.
+- **Shared text**: `lp_hit.glsl` (what a ray meets), `screen_march.glsl`, `road_sky.glsl`, `hash_pcg.glsl` were cut out of the lighting shader, which includes them too.
+- **Start-up**: the two programs are built beside the rest; until they are there surfaces mirror the sky's and the ground's gradient.
+- **One ray a pixel, on purpose**: see `docs/LIGHTING_PERFORMANCE.md` "Tried and left out".

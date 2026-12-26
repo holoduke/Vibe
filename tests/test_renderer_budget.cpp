@@ -854,13 +854,17 @@ TEST_CASE("Terrain selects the correct shading targets at native and reduced sca
 
 TEST_CASE("Filter graph removes unused jobs and publishes each HDR version once", "[renderer]") {
     using namespace render::filters;
-    for (bool lamps : {false,true}) for (bool glossy : {false,true}) {
-        std::vector<int> events{0}, actual;
-        if (lamps || glossy) events.push_back(-int(Hdr | Jobs));
-        if (lamps) events.push_back(1);
-        if (lamps && glossy) events.push_back(-int(Lamp));
-        if (glossy) events.push_back(2);
-        record(lamps, glossy, [&](render::Mask m){ actual.push_back(-int(m)); },
+    for (bool lamps : {false,true}) for (bool mirrors : {false,true}) for (bool glossy : {false,true}) {
+        std::vector<int> events{kLight}, actual;
+        if (lamps) { events.push_back(-int(Hdr | Jobs)); events.push_back(kLampFilter); }
+        if (mirrors) {
+            if (!lamps) events.push_back(-int(Jobs));
+            events.push_back(kReflList);
+            events.push_back(-int((lamps ? Lamp : Hdr) | RayList));
+            events.push_back(kReflTrace);
+            if (glossy) { events.push_back(-int(Mirrored)); events.push_back(kReflFilter); }      // (the filter reads what the rays left: never without them)
+        }
+        record(lamps, mirrors, glossy, [&](render::Mask m){ actual.push_back(-int(m)); },
                [&](const render::Pass& pass){ actual.push_back(pass.mode); });
         CHECK(actual == events);
     }

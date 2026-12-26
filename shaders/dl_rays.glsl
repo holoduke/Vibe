@@ -28,20 +28,7 @@ const vec2 kVogel[32] = vec2[32](
     vec2(-0.243,  1.297), vec2(-0.901,  1.046)
 );
 
-// PCG3D hash (Jarzynski & Olano 2020). The previous IGN-of-shifted-pixel
-// "rand" made every sample at a pixel a near-copy of its neighbours' (seed
-// offsets only shifted the IGN lattice), so shadow / AO jitter was strongly
-// correlated and printed a fixed diagonal hatch into soft shadows.
-uvec3 pcg3d(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-    return v;
-}
-float rand(uvec3 seed) {
-    return float(pcg3d(seed).x) * (1.0 / 4294967296.0);
-}
+#include "hash_pcg.glsl"      // pcg3d, rand
 
 // Leaf-coloured sun shadows (scene.lp_flags bit 4; the reference game writes the leaf's colour
 // into a shadow colour map). While g_rq_leaf_tint is set, a ray that meets a leaf is not stopped:

@@ -261,3 +261,17 @@ The pass is two draws now ([rendering](systems/rendering.md#sky-and-pre-lit-pixe
 The forest, where nearly every pixel is lit, pays the extra full-screen draw (0 - 0.1 ms, within the run-to-run noise); every other view gains 0.3 - 0.65 ms on the owner's FSR path. The pictures are unchanged where the lighting is concerned (`build/trshot/rplay_fsr_uw_<view>_before.png` / `_after.png`, three-times crops `rplay_fsr_uw_*_x3_before_after.png`): two runs of the new build differ by 0.05 - 0.6 (mean, 8-bit), before against after by 0.4 - 1.7. The larger forest difference is texture detail, not light: the two "before" runs were the first of a new build folder, and their leaf and skin textures were still the half-size copies a cold start uploads first (blurred leaf veins, blotchy neck) - the same in the DLSS "before" run. The sky silhouettes (wires, pier, truss against sea and sky) are identical.
 
 **2x2 shading rate for the lighting** (the other blocker wave 2 named): not done. The history writes (`u_gi_hist*`, `u_gi_fast*`) sit in the middle of the bounce-light code (the denoiser reads the history, mixes and writes it per pixel, about 300 lines), and the lamp / reflection filter records are written from the lit result. Moving them into a compute pass afterwards needs the pass's intermediate values (raw bounce light, sky visibility, motion test) stored per pixel - several new render-size images and a rewrite of the denoiser's path - for a saving that would come with a visible softening of the lighting. Far larger than this item.
+
+## The lighting round of 26 December 2026
+RTX 4080, 3440 x 1400, DLSS with Ray Reconstruction at 0.5, the owner's settings; ms of the whole GPU frame. The rule of the round: **the picture must not change and must not get noisier**. Checked with stills old / new and with seven pictures of one held view (how much each pixel changes between them).
+
+| step | club | service station |
+|---|---:|---:|
+| before | 14.23 | 16.34 |
+| the corner shade under things traced once per four pixels, with the other visibility rays (it was traced twice) | 13.68 | 15.88 |
+| reflections in a pass of their own ([rendering](systems/rendering.md#reflections-in-a-pass-of-their-own-2026-12-26)) | 13.36 | 15.16 |
+
+Noise after both, whole screen in the club: mean change per pixel 1.07 (before: 1.10).
+
+### Tried and left out
+- **A reflection ray for every second or fourth pixel of a glossy surface** (the others take their neighbours' of the same frame): 0.5 ms less in the club, 0.1 at the station. A neon tube met by one ray in a hundred of a glossy floor became a speck of several pixels, which Ray Reconstruction keeps for a detail. Holding such samples back took light from the reflections; keeping them in their own pixel, scaled up, gave the right brightness but 60 % more flicker round the neon. Every pixel sends its own ray.
