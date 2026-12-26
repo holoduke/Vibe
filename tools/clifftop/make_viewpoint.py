@@ -573,7 +573,7 @@ records.append('nograss %.2f %.2f %.2f %.2f' % (CX0-.5, -CY-.2, CX1+.2, CY+.2));
 records.append('nograss %.2f %.2f %.2f %.2f' % (PX[1]-.2, -PLAZA_Y[1]-.2, PX[2]+.2, -PLAZA_Y[0]+.2)); records.append('nograss -34.0 -9.0 -28.2 -1.6')
 for x0, y0, x1, y1, top in SHELTERS: records.append('shelter %.3f %.3f %.3f %.3f %.3f' % (x0, -y1, x1, -y0, top))
 for x, y, z, a, b, c in BOXES: records.append('box %.3f %.3f %.3f %.3f %.3f %.3f' % (x, z, -b, a, c, -y))
-for x, y, z, _ in LIGHTS: records.append('lightin %.3f %.3f %.3f %.2f night' % (x, z, -y, 1.2 if z < level(x)+1.2 else 1.5))
+for x, y, z, _ in LIGHTS: records.append('lightin %.3f %.3f %.3f %.2f night' % (x, z, -y, 1.0 if z < level(x)+1.2 else 0.7))
 HEAD = '# %s of Raven Point (engine/place_package.h), from its `at`; written by tools/clifftop/make_viewpoint.py\n'
 def put(name, what, lines): (OUT/name).write_text(HEAD % what+'\n'.join(lines)+'\n', newline='\n')
 put('viewpoint.col', 'the sidecar', records)
