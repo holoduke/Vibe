@@ -22,6 +22,7 @@ struct Contact {
     int reputation=0, remaining=0;
     bool following=false, busy=false, issuer=false, counts=false;
     std::string topic;
+    std::string aim, people;            // what he works at these days; who he is close to (npc/lives.h)
     bool willing() const { return bond.trust>= (person.outgoing?1:2) && reputation>=-2; }
 };
 struct Community {
@@ -32,6 +33,7 @@ struct Community {
     int issuer=0, first=0, goal=0;
     bool configure(std::istream& in);
     Hobby hobby(int id,uint32_t key) const;
+    int age(int id,uint32_t key) const;
     Contact describe(int id,uint32_t key,int district,int job) const;
     bool interact(int id,int district,int home,Interaction action,const Contact& before);
     void write(std::ostream& out) const;

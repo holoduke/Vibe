@@ -47,9 +47,19 @@ inline Dialog resident_dialog(const npc::town::Contact& c) {
     reply("hello",b.trust<0 ? "Let's start over." :
         c.busy && !c.issuer && c.counts ? (c.remaining==1 ? "I'll pass that on. That's everyone!" : "I'll pass that on. One more to go!") :
         "Take care!",Gesture::Wave);
-    reply("chat",!c.topic.empty() ? c.topic : b.meetings%2 ?
+    Node chat;
+    chat.id="chat"; chat.gesture=Gesture::Talk;
+    chat.say=!c.topic.empty() ? c.topic : b.meetings%2 ?
         "I finally have some time for "+p.hobby+" after work." :
-        (p.outgoing ? "I'd love to meet more people who like " : "I prefer a quiet afternoon of ")+p.hobby+".");
+        (p.outgoing ? "I'd love to meet more people who like " : "I prefer a quiet afternoon of ")+p.hobby+".";
+    // (npc/lives.h: his goal, and the people he is something to)
+    if (!c.aim.empty()) chat.choices.push_back({"What are you up to these days?",{},"aim"});
+    if (!c.people.empty()) chat.choices.push_back({"Who do you spend your time with?",{},"people"});
+    if (chat.choices.empty()) chat.end=true;
+    else chat.choices.push_back({"Good to hear. See you!",{},"bye"});
+    d.nodes.push_back(chat);
+    if (!c.aim.empty()) reply("aim",c.aim);
+    if (!c.people.empty()) reply("people",c.people);
     Node request;
     request.id="request";
     if (c.issuer) {

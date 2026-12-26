@@ -55,6 +55,7 @@ public:
     bool restore_moving(const std::string& data);
     void resume(const town::Population& residents);
     void update_drivers(const town::Population& residents,float wet,float hour);
+    int outings() const;                    // how many drivers have set out on one so far (npc/outings.h)
     int  count() const;
 
     // What is not the commuters' (the world's cars, the players' cars): where it is, how it moves.
@@ -136,6 +137,7 @@ public:
     bool take(int k);
     // THE CROWD (npc/crowd.h): a shot or a blast at `at`: those on foot within `r` run the rest of their
     // walk (into the tower, or to the car and in) for `secs`; they show as Mood::Flee. How many run now.
+    void aimed_at(const std::vector<Presence>& players, float dt);      // (a driver on foot runs from a gun aimed at him: npc/unease.h)
     void scare(glm::vec3 at, float r, float secs);
     int  running() const;
 

@@ -31,6 +31,7 @@
 #include "game/fall.h"
 
 #include "npc/crowd.h"
+#include "npc/unease.h"
 #include "npc/pedestrian_cue.h"
 #include "npc/town.h"
 #include "npc/limits.h"
@@ -308,6 +309,8 @@ public:
     // Where each of them looks (x, z, unit; zero = not known): the commuters' garages let a car come and go behind
     // a player's back (npc/commute.cpp seen). After set_eyes, the same count.
     void set_eye_dirs(const std::vector<glm::vec2>& fwd);
+    // The players on foot as those near see them: a gun in the hands, aimed at whom, always behind whom (npc/unease.h).
+    void set_presence(const std::vector<Presence>& players);
     // THE BRAIN (npc/brain.h): the one scheduler of every agent's level of simulation - this world's people and cars,
     // its sites, the commuters. It decides from where the players are and look (set_eyes, set_eye_dirs; none given:
     // everybody in full detail, every step - the tests' world). brain().set_on(false): the same with players.

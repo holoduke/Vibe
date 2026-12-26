@@ -2939,6 +2939,68 @@ TEST_CASE("npc crowd: a wreck draws a few from the side who look at it for a whi
     REQUIRE(w.sane());
 }
 
+TEST_CASE("npc crowd: a gun aimed at somebody frightens him; one behind him all the time is asked about, then left behind", "[npc][crowd][unease]") {
+    auto world = [](npc::World& w) {
+        REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
+        w.set_road(ring_road());
+        w.populate(12);
+        run(w, 40.0f);
+    };
+    std::vector<npc::View> v;
+    int tried = 0, frightened = 0;
+    for (int who = 0; who < 40; ++who) {   // aimed at, from 9 m in front of him: each of them in a world of his own
+        npc::World w; world(w);
+        w.views(v);
+        if (size_t(who) >= v.size()) break;
+        if (v[size_t(who)].kind != npc::Kind::Person || v[size_t(who)].hidden || v[size_t(who)].pose == npc::Pose::Run || npc::dress_of(v[size_t(who)].look) == npc::Dress::Soldier) continue;
+        ++tried;
+        bool scared = false;
+        for (int i = 0; i < 40 && !scared; ++i) {
+            const npc::View p = v[size_t(who)];
+            const glm::vec2 f(std::sin(p.yaw), -std::cos(p.yaw));
+            w.set_presence({ { p.pos + 9.0f * glm::vec3(f.x, 0.0f, f.y), -f, { 0.0f, 0.0f }, true, true, -0.055f } });
+            run(w, 0.1f); w.views(v);
+            const auto m = npc::mood_of(v[size_t(who)].mood);
+            scared = m == npc::Mood::Flee || m == npc::Mood::Hide;
+        }
+        frightened += scared;
+        if (!scared) std::printf("[unease] view %d does not mind: pose %d mood %d at (%.1f, %.1f, %.1f)\n%s", who, int(v[size_t(who)].pose), int(v[size_t(who)].mood), double(v[size_t(who)].pos.x), double(v[size_t(who)].pos.y), double(v[size_t(who)].pos.z), w.crowd_log().c_str());
+        if (tried > 1) continue;
+        w.set_presence({});
+        run(w, 240.0f);
+        CHECK(w.crowd_count().fleeing + w.crowd_count().hiding == 0);
+        REQUIRE(w.sane());
+    }
+    std::printf("[unease] %d of %d run or duck from a gun aimed at them\n", frightened, tried);
+    REQUIRE(tried >= 4);
+    CHECK(frightened == tried);
+    {   // followed: whoever walks has a player three metres behind him, for as long as he walks
+        npc::World w; world(w);
+        int asked = 0, afraid = 0, who = -1; float line = 0.0f;
+        for (int i = 0; i < 3000; ++i) {
+            w.views(v);
+            if (who >= 0 && (v[size_t(who)].pose != npc::Pose::Walk || v[size_t(who)].hidden) && v[size_t(who)].civic.line != 63 && npc::mood_of(v[size_t(who)].mood) == npc::Mood::Calm) who = -1;
+            for (size_t k = 0; k < v.size() && who < 0; ++k)
+                if (v[k].kind == npc::Kind::Person && !v[k].hidden && v[k].pose == npc::Pose::Walk && npc::dress_of(v[k].look) != npc::Dress::Soldier) who = int(k);
+            if (who >= 0) {
+                const npc::View& p = v[size_t(who)];
+                const glm::vec2 f(std::sin(p.yaw), -std::cos(p.yaw));
+                w.set_presence({ { p.pos - 3.0f * glm::vec3(f.x, 0.0f, f.y), f, 1.3f * f, false, false, 0.0f } });
+                if (p.civic.line == 63) line += 0.1f;
+            } else w.set_presence({});
+            run(w, 0.1f);
+            const auto c = w.crowd_count(); afraid = std::max(afraid, c.hiding);
+        }
+        const std::string log = w.crowd_log();
+        for (size_t at = 0; (at = log.find("asks who follows", at)) != std::string::npos; ++at) ++asked;
+        INFO(log);
+        CHECK(asked >= 1);
+        CHECK(line > 1.0f);
+        CHECK(afraid == 0);
+        REQUIRE(w.sane());
+    }
+}
+
 TEST_CASE("npc people: who walks in the open hurries in the rain, not under a roof; a horn behind him makes him hurry too", "[npc][horn]") {
     auto fastest = [](float fair, bool roof, bool horn) {
         npc::World w;
@@ -4715,7 +4777,7 @@ TEST_CASE("town: explicit shutdown saves, recovery never rotates a corrupt prima
         npc::World w; start(w);
         REQUIRE(w.save_now());
         first=read();
-        REQUIRE(first.starts_with("town7 "));
+        REQUIRE(first.starts_with("town8 "));
         w.set_time_of_day(13);
         run(w,1.f);
         REQUIRE(w.save_now());

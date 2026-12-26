@@ -82,7 +82,7 @@ struct Node { std::string name; glm::vec3 p; std::vector<int> adj; uint8_t zone 
 // A seat, a spot, a bay or a stop. `aim`: what the hands or the eyes go to there (a desk's
 // keyboard, the screen pointed at, the rocket) - for the renderer (View::aim). `zone`: which
 // site it belongs to (0 the first one loaded, 1.. those added with add_site).
-struct Place { std::string kind; glm::vec3 p; float yaw = 0.0f; int user = -1; int node = -1; glm::vec3 aim{0.0f}; bool has_aim = false; uint8_t zone = 0; int counter=-1; };
+struct Place { std::string kind; glm::vec3 p; float yaw = 0.0f; int user = -1; int node = -1; glm::vec3 aim{0.0f}; bool has_aim = false; uint8_t zone = 0; int counter=-1; int8_t roof=-1; };      // (roof: over it or not, asked once - World::Impl::shelter)
 
 enum Role : uint8_t { Cashier, Cook, Server, Local, Traveller, Runner,
                       // the people of an added site (THE ADDED SITES, below)
@@ -318,6 +318,8 @@ struct Agent {
     glm::vec3 safe{0.0f}; bool free_run = false;       // fleeing: where to (along `route` first, or straight over the land)
     uint32_t body = 0; int ring = -1; float stay = 0.0f;      // gathering: round which body, at which place of its ring, how long yet
     uint32_t looked = 0;                               // the body it last stood round (it does not come back to it)
+    unease::State uneasy; bool wary = false;           // A PLAYER HE DOES NOT TRUST (npc/unease.h); wary: he only walks off, he does not run and hide
+    float asked_at = -100.0f; bool asking = false;     // ... when he asked him what he wants
     bool taken = false;                                // the crowd's rules move it now (its tasks were dropped; it takes them up again when calm)
     bool clearing_pad = false;
     bool rising = false;                               // ... and first it gets up from its seat in a hurry (the StandUp act at twice its pace)
@@ -398,6 +400,7 @@ struct World::Impl {
     std::map<uint8_t, int> zone_shoppers;    // (added sites with shoppers: "shoppers <n>" - the shopping centre)
     std::vector<glm::vec3> eyes;             // where the players are (set_eyes)
     std::vector<glm::vec2> eye_dirs;         // where they look (set_eye_dirs)
+    std::vector<Presence> presence;          // ... and the players on foot (set_presence)
     // THE BRAIN (npc/brain.h): every agent's level of simulation - when it is stepped and with how much time. Each
     // agent has a slot (aslot: by the agent's number), each added site one (zone_slot); the commuters have theirs
     // (npc/commute.cpp brain_place).
@@ -494,6 +497,10 @@ struct World::Impl {
     float fair = 1.0f;                       // THE BEACH: how fine the day is (set_fair_weather)
     std::function<bool(glm::vec3)> roof_over;             // (set_roofs)
     float haste(Agent& a);                   // how much faster than his own pace he walks now: the rain, a horn behind him (npc_people.cpp)
+    // SHELTER (2026-12-26): it rains and he stands in the open - the nearest free seat or spot under a roof, for a while.
+    bool shelter(Agent& a, std::vector<Task>& plan);
+    // His partner, when she or he is about on the same site (npc/lives.h): the agent, or -1.
+    int partner_here(const Agent& a) const;
     bool  stroll_ok(glm::vec3 a, glm::vec3 b) const;      // straight from a to b on foot: no road, no wall, no water between (npc_crowd.cpp)
     BeachCarSetup bcars; std::vector<int> bcar_user;      // ... and the cars its guests come in (set_beach_cars; npc_beach.cpp), who stands in which of their bays
     std::unique_ptr<Commute> commute; int n_commuters = 0; float hours = 12.0f; uint32_t commute_seed = 1u;
@@ -1113,13 +1120,15 @@ struct World::Impl {
     // away over the land (crowd_run_free steers round what cannot be crossed - roads, water, cliffs).
     // Nowhere to go: it hides where it is.
     void crowd_flee(Agent& a);
-    float run_speed(const Agent& a) const { return 3.4f + 1.3f * crowd::hash01(a.look, 7u); }
+    float run_speed(const Agent& a) const { return a.wary ? 1.75f + 0.25f * crowd::hash01(a.look, 7u) : 3.4f + 1.3f * crowd::hash01(a.look, 7u); }
     // Over the land at a run, round what cannot be crossed (as a hiker steers). True: there (or cornered).
     bool crowd_run_free(Agent& a, glm::vec3 to, float dt, float v);
     // The person's step while the crowd has it. False: not the crowd's (step_person goes on as ever).
     bool crowd_step(Agent& a, float dt);
     // The threats given since the last step, heard by everybody near.
     void crowd_threats();
+    // Who minds a player near him (npc/unease.h), five times a second.
+    void crowd_unease();
     // Fear spreads, falls; moods follow.
     void crowd_tick(float dt);
     // THE CURIOUS: once a second, a body whose time has come gets one more of those near it.

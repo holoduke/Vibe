@@ -137,6 +137,7 @@ void Population::init(uint32_t world,int count,int zones) {
         else { colleagues[id]=peer; colleagues[peer]=id; peer=-1; }
     }
     pair_interests();
+    parties={}; pair_hearts();
     windows={}; budget={}; tower=false; parties={}; shops.assign(districts,{}); lastHour=-1;
     history.assign(stats.population,{});
     routine.assign(stats.population,Routine::Home);
@@ -341,7 +342,7 @@ uint32_t checksum(std::string_view text) {
 }
 std::string Population::encode() const {
     std::ostringstream s;
-    s<<"town7 "<<seed<<' '<<history.size()<<'\n';
+    s<<"town8 "<<seed<<' '<<history.size()<<'\n';
     s<<shops.size()<<' '<<lastHour<<'\n';
     for (const auto& shop:shops) s<<shop.stock<<' '<<shop.sales<<' '<<shop.missed<<'\n';
     community.write(s);
@@ -360,7 +361,9 @@ std::string Population::encode() const {
                 int(h.pending),int(h.contact),h.resolved,h.cash,h.feeling,h.news,h.affinity,
                 int(h.worked),l.through,l.lastMeal,l.meals,l.missed,l.shifts,l.groceries,
                 l.pantry,l.stress,l.lastPlace,l.lastGathering,l.companion,l.paidDay,l.table,
-                l.rentPaid,l.arrears,l.lease,l.moves,l.nights,l.visit};
+                l.rentPaid,l.arrears,l.lease,l.moves,l.nights,l.visit,
+                l.aim.goal,l.aim.since,l.aim.progress,l.aim.reached,l.aim.dropped,
+                l.aim.savings,l.aim.rank,l.aim.skill,l.aim.fitness,l.aim.owns};
             char row[std::size(fields)*(std::numeric_limits<int>::digits10+3)];
             char* next=row;
             for (int value:fields) {
@@ -376,7 +379,7 @@ std::string Population::encode() const {
     return result;
 }
 bool Population::restore(const std::string& data) {
-    if (data.starts_with("town7 ") && data.find("\r\n")!=std::string::npos) {
+    if ((data.starts_with("town7 ") || data.starts_with("town8 ")) && data.find("\r\n")!=std::string::npos) {
         std::string lf;
         lf.reserve(data.size());
         for (size_t j=0;j<data.size();++j)
@@ -387,8 +390,8 @@ bool Population::restore(const std::string& data) {
     std::istringstream s(data);
     std::string tag;
     uint32_t world; int n;
-    if (!(s>>tag>>world>>n) || (tag!="town1" && tag!="town2" && tag!="town3" && tag!="town4" && tag!="town5" && tag!="town6" && tag!="town7") || world!=seed || n<0 || size_t(n)!=history.size()) return false;
-    const bool persistent=tag=="town7", leases=persistent || tag=="town6", daily=leases || tag=="town5", social=daily || tag=="town4", economy=social || tag=="town3", extended=economy || tag=="town2";
+    if (!(s>>tag>>world>>n) || (tag!="town1" && tag!="town2" && tag!="town3" && tag!="town4" && tag!="town5" && tag!="town6" && tag!="town7" && tag!="town8") || world!=seed || n<0 || size_t(n)!=history.size()) return false;
+    const bool aims=tag=="town8", persistent=aims || tag=="town7", leases=persistent || tag=="town6", daily=leases || tag=="town5", social=daily || tag=="town4", economy=social || tag=="town3", extended=economy || tag=="town2";
     int hour=-1;
     std::vector<Shop> stores(districts);
     if (economy) {
@@ -467,6 +470,12 @@ bool Population::restore(const std::string& data) {
                 l.rentPaid<0 || l.rentPaid>150*(l.through/1440+1) || l.arrears<0 || l.arrears>84 ||
                 l.lease< -1 || l.lease>=kFlats || l.moves<0 || l.moves>l.through/1440+1 ||
                 l.nights<0 || l.nights>l.through/1440+1 || l.visit< -1 || l.visit>100000)) return false;
+            auto& a=l.aim;
+            if (aims && (!read(a.goal,a.since,a.progress,a.reached,a.dropped,a.savings,a.rank,a.skill,a.fitness,a.owns) ||
+                a.goal<0 || a.goal>=int(Goal::Count) || a.since< -1 || a.since>std::max(0,l.through/1440+1) || a.progress<0 || a.progress>100 ||
+                a.reached<0 || a.dropped<0 || a.reached+a.dropped>l.through/1440+2 || a.savings<0 || a.savings>200 ||
+                a.rank<0 || a.rank>3 || a.skill<0 || a.skill>100 || a.fitness<0 || a.fitness>100 ||
+                a.owns<0 || a.owns>=1<<int(Thing::Count))) return false;
         }
         last=id;
     }

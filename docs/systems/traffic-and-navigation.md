@@ -1170,3 +1170,16 @@ away once. On return, brake cooling, punctures and fire use the whole
 interval. Active models and older records have no prefix and start with
 zero parked time. Builds predating this change can skip the affected
 car's damage while still reading the rest of the world.
+
+### Lives of their own: goals, people, outings (2026-12-26)
+
+There is no central brain that steers everybody. Each resident decides for himself from his own state; what is shared is the way there (the drivers' planner over the lanes, the sites' graphs and meshes).
+
+- **Goals** (`npc/lives.h`, `npc/lives.cpp`): one at a time - save for something (a bicycle, a camera, a guitar, a trip, a car), a better post, make up after a row, meet people, find somebody, get good at the hobby, get fit, rest. Chosen by character and situation, worked at every evening in `Population::settle` (`live`), reached or let go, and each leaves something: a thing owned and the money gone, a rank (and wage), a skill, a pace. `Day::goal` bends the free hours, never work, meals or bed.
+- **People** (`Population::kin`): stranger, known, friend, family, date, partner, a rough patch, ex, rival. For two who could be a couple (`pair_hearts`: near in age, both free) and for colleagues and club mates it is a pure function of the pair and the day (`chapter`, `company_of`): nothing to store, the same from both sides. In 60 days about one pair in five parts; some stay together all the time and some never begin.
+- **Where it shows**: whom somebody talks to and keeps away from, what the two say (lines 37 to 62 of `engine/town_voice.cpp`), what a resident answers when asked what he is up to and with whom he spends his time (`game/resident_dialog.h`), who comes along to a site when his partner is there (`town_bind`), a couple that sits and stands together (`partner_here`).
+- **Outings** (`npc/outings.h`): a driver off duty who is hungry, short of food, or wants company or his hobby drives to the shopping centre, the tower or the circuit, parks, stays a while and drives home, or straight to work when his shift begins. On the way home from work he may pass by the shops. Five bays always stay free for those who work there. `VIBE_NO_OUTINGS=1` turns it off.
+- **Shelter**: in the rain visitors, shoppers and strollers go to the nearest free seat or spot under a roof (`World::Impl::shelter`).
+- **A player they do not trust** (`npc/unease.h`): who has a gun aimed at him runs, or ducks when it is right in front of him; a gun that is only carried gets a look and the timid walk off; somebody who is followed for some 14 s turns round and asks, and after 23 s walks off. `VIBE_NO_UNEASE=1` turns it off.
+- Saves: `town8` (the goal's numbers); `town1` to `town7` are still read, their people begin anew.
+- Tests: `[lives]`, `[outings]`, `[unease]`.

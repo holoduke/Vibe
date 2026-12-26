@@ -864,7 +864,7 @@ void World::Impl::step() {
     { cost::Scope cs_(cost::Commuters); step_commute(); }
     wake_zones();
     if (space) { vs_prev.resize(agents.size()); for (size_t i = 0; i < agents.size(); ++i) vs_prev[i] = agents[i].pos; }      // (where everybody stood before this step: keep_out_of_vehicles)
-    { cost::Scope cs_(cost::Crowd); crowd_threats(); crowd_tick(kStep); crowd_gather(); }      // (THE CROWD)
+    { cost::Scope cs_(cost::Crowd); crowd_threats(); crowd_unease(); crowd_tick(kStep); crowd_gather(); }      // (THE CROWD)
     cost::Scope cs_(cost::People);
     people_grid.reset();
     // The scheduler is fixed for this tick. Reuse its due set across the

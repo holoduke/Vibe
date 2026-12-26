@@ -110,6 +110,7 @@ add_executable(vibe_tests
     test_gun_sound.cpp
     test_siren.cpp
     test_horn.cpp
+    test_lives.cpp
     test_sound_occlusion.cpp
     test_jet_roar.cpp
     test_jet_sound.cpp

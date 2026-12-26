@@ -28,6 +28,8 @@ Day Population::day(int id,float hour,float fair) const {
     const bool recentlyMet=l.lastGathering>=0 && minute-l.lastGathering<90;
     if (recentlyMet) d.company*=.55f;
     d.hobby=hobby(id);
+    d.goal=l.aim.what();
+    const int today=std::max(0,minute)/1440;
     // Urgent needs displace leisure, never a shift or medical leave.
     if (on_leave(id,minute)) d.intent=Intent::Recover;
     else if (d.sleeping) d.intent=Intent::Sleep;
@@ -38,7 +40,20 @@ Day Population::day(int id,float hour,float fair) const {
     else if (l.stress>=6 || d.fatigue>.8f || limping(id)) d.intent=Intent::Rest;
     else if (!recentlyMet && (d.routine==Routine::Meet || (hour>=18 && history[id].contact)))
         d.intent=Intent::Social;
-    else d.intent=Intent::Hobby;
+    else {
+        // His free hours, toward what he is after (npc/lives.h).
+        d.intent=Intent::Hobby;
+        switch (d.goal) {
+        case Goal::MakeUp: case Goal::Company: case Goal::Love: if (hour>=10 && !recentlyMet) d.intent=Intent::Social; break;
+        case Goal::Unwind: d.intent=Intent::Rest; break;
+        case Goal::Fit: if (hour<11 || hour>=16) d.hobby=Hobby::Hiking; break;
+        default: break;
+        }
+    }
+    if (d.intent==Intent::Social || d.intent==Intent::Hobby || d.intent==Intent::Meal) {
+        d.with=d.goal==Goal::MakeUp && history[id].contact ? int(history[id].contact)-1 : partner(id,today);
+        if (d.with<0 && l.companion) d.with=l.companion-1;
+    }
     return d;
 }
 
@@ -87,7 +102,9 @@ int Population::guest(int id,int time) const {
     // Some evenings are for the club. Keep the choice independent of
     // settlement order, including when a friend is still catching up.
     const bool outing=(time/1440)%3==1;
-    for (int peer:{outing ? club[id] : -1, family, friendId, club[id], colleagues[id]}) {
+    // (whom he goes out with, two evenings in three: npc/lives.h)
+    const int heart=(time/1440)%3!=2 ? partner(id,time/1440) : -1;
+    for (int peer:{outing ? club[id] : -1, heart, family, friendId, club[id], colleagues[id]}) {
         if (peer<0 || peer>=stats.population || peer==id || on_leave(peer,time)) continue;
         if (h.pending==Story::Dispute && h.contact==uint32_t(peer+1)) continue;
         return peer;
@@ -117,6 +134,7 @@ float Population::visit_score(int id,int host,float metres) const {
     if (record && record->care.off(minute) && (record->care.visitor==id || record->helper==id)) score-=300;
     if (h.contact==who && h.pending!=Story::None) score-=120;
     if (h.friend_id==who) score-=60;
+    score-=50.f*drawn(kin(id,host,std::max(0,minute)/1440));
     if (club[id]==host || (hobby(id)!=Hobby::Other && hobby(id)==hobby(host))) score-=15;
     if (colleagues[id]==host || h.life.companion==host+1) score-=20;
     return score;
@@ -158,6 +176,7 @@ void Population::settle(int id,int until) {
     auto& h=history[id];
     auto& l=h.life;
     if (until<=l.through) return;
+    if (l.aim.since<0) begin(id,(l.through+1)/1440);
 
     const int offset=int((timetable(id)&255)%91)-45;
     const int first=(l.through+1)/1440;
@@ -238,6 +257,7 @@ void Population::settle(int id,int until) {
             // Income support keeps residents without shifts able to eat.
             if (!this->employed(id,date) && h.cash<8) h.cash+=4;
             ++l.nights; l.lastPlace=home;
+            live(id,date);
             if (!homes.empty() && date%7==6) renew(id,date);
         }
     }

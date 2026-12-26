@@ -1,6 +1,7 @@
 #pragma once
 #include "npc/limits.h"
 #include "npc/community.h"
+#include "npc/lives.h"
 #include <algorithm>
 #include <cmath>
 #include <array>
@@ -92,7 +93,10 @@ struct Day {
     bool sleeping=false;
     Routine routine=Routine::Home;
     float hunger=0, fatigue=0, company=0, comfort=1, mood=0;
+    Goal goal=Goal::None;                  // what he works at these days (npc/lives.h)
+    int with=-1;                           // whom he would rather spend his free time with (a resident), -1: nobody
 };
+struct Tie { int who=-1; Kin kin=Kin::Stranger; };
 // Absolute game minutes. Each resident owns a watermark, including during
 // partially completed worker batches. No transforms, paths or animation state.
 struct Life {
@@ -100,6 +104,7 @@ struct Life {
     int pantry=6, stress=0, lastPlace=-1, lastGathering=-1, companion=0;
     int paidDay=-1, table=-1;
     int rentPaid=0, arrears=0, lease=-1, moves=0, nights=0, visit=-1;
+    Aim aim;                               // what he is working at, and what came of it so far (npc/lives.h)
 };
 struct History {
     uint32_t friend_id=0;
@@ -179,7 +184,7 @@ struct Stats {
     uint64_t signals=0;
     bool save_error=false;
     int background=0, dwellings=0, capacity=0, archived=0;
-    uint64_t meals=0, missedMeals=0, shifts=0, groceries=0, gatherings=0;
+    uint64_t meals=0, missedMeals=0, shifts=0, groceries=0, gatherings=0, goals=0;
 };
 using Parallel=std::function<void(int,int,const std::function<void(int,int)>&)>;
 inline uint32_t hash(uint32_t x) {
@@ -345,6 +350,19 @@ struct Population {
     int cursor=0, districts=1;
     int minute=-1, sweep=-1;
     std::vector<int> colleagues, club;
+    // THEIR LIVES (npc/lives.h, lives.cpp)
+    std::vector<int> hearts;                               // who it could become something with, -1: nobody. Not saved: always the same
+    static constexpr int Gathering=1215;                   // minutes of the day: the evening's visits
+    void pair_hearts();
+    Kin kin(int a,int b,int day) const;                    // what b is to a on that day
+    std::vector<Tie> ties(int id,int day) const;           // everybody who is something to him
+    int partner(int id,int day) const;                     // whom he goes out or lives with, -1
+    void begin(int id,int date);
+    void live(int id,int date);
+    int small_talk(int a,int b) const;                     // the first line of what these two talk about, 0: the usual (engine/town_voice.cpp)
+    std::string own_words(int id) const;                   // what is on his mind; what he works at; who he is close to
+    std::string aim_words(int id) const;
+    std::string people_words(int id) const;
     Hobby hobby(int id) const { return community.hobby(id+1,key(id)); }
     void pair_interests();
     int guest(int id,int time) const;

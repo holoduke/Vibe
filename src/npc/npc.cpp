@@ -308,6 +308,7 @@ bool World::add_site_text(const std::string& text, glm::vec3 origin) {
 }
 void World::set_eyes(const std::vector<glm::vec3>& at) { d_->eyes = at; d_->eye_dirs.clear(); }
 void World::set_eye_dirs(const std::vector<glm::vec2>& fwd) { d_->eye_dirs = fwd; }
+void World::set_presence(const std::vector<Presence>& players) { d_->presence = players; }
 Brain& World::brain() { return d_->brain; }
 int World::level(int id) const {
     const Impl& w = *d_;
@@ -812,6 +813,7 @@ void World::populate(uint32_t seed, int traffic) {
             for (int j=i;j<end;++j) w.population.parties[j]={i,end-1,town::Group(type)};
         i=end;
     }
+    w.population.pair_hearts();
     auto& pop=w.population;
     if (w.residential_tower)
         pop.commuters=std::clamp(pop.stats.population-kMaxAgents,0,w.n_commuters);

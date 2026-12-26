@@ -142,6 +142,38 @@ bool World::Impl::zone_sit(Agent& a, std::vector<Task>& plan, int seat, float t0
     return true;
 }
 
+bool World::Impl::shelter(Agent& a, std::vector<Task>& plan) {
+    if (!roof_over || fair > 0.45f || a.indoors || roof_over(a.pos)) return false;
+    auto roofed = [&](Place& p) { if (p.roof < 0) p.roof = roof_over(p.p) ? 1 : 0; return p.roof > 0; };
+    auto nearest = [&](std::vector<Place>& all, std::initializer_list<std::string_view> kinds, float reach) {
+        int best = -1;
+        for (size_t i = 0; i < all.size(); ++i) {
+            Place& p = all[i];
+            if (p.user >= 0 || p.zone != a.zone || std::find(kinds.begin(), kinds.end(), p.kind) == kinds.end()) continue;
+            const float d = glm::distance(p.p, a.pos);
+            if (d < reach && roofed(p) && (shop::open(hours) || !shop::inside(p.p))) { reach = d; best = int(i); }
+        }
+        return best;
+    };
+    if (const int i = nearest(spots, { "group", "coffee", "window", "wall", "terrace", "rail", "edge", "watch" }, 60.0f); i >= 0) {
+        spots[size_t(i)].user = int(&a - agents.data()); a.spot = i;
+        plan_stay(a, plan, false, i, zrng.range(35.0f, 80.0f), Pose::Stand);
+        spot_manner(spots[size_t(i)], plan.back(), zrng);
+        return true;
+    }
+    return zone_sit(a, plan, nearest(seats, { "bench", "chair", "sofa" }, 60.0f), 40.0f, 90.0f);
+}
+
+int World::Impl::partner_here(const Agent& a) const {
+    if (a.resident < 0 || size_t(a.resident) >= population.hearts.size()) return -1;
+    const int o = population.hearts[size_t(a.resident)];
+    if (o < 0 || town::drawn(population.kin(a.resident, o, std::max(0, population.minute) / 1440)) < 0.9f) return -1;
+    const int slot = o % kMaxAgents;
+    if (size_t(slot) >= agents.size()) return -1;
+    const Agent& b = agents[size_t(slot)];
+    return b.resident == o && b.zone == a.zone && b.kind == Kind::Person && !b.asleep && !b.hidden && b.gone <= 0.0f ? slot : -1;
+}
+
 void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
     const float r = zrng.uni();
     const int id=a.resident>=0 ? a.resident : int(&a-agents.data());
@@ -196,14 +228,18 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         if (r<.4f && zone_sit(a,plan,free_in_zone(seats,"bench",a.zone),14,36)) return;
         if (zone_stand(a,plan,r<.65f?"group":"terrace",10,24)) return;
     }
+    if ((a.role==Shopper || a.role==Visitor || a.role==Floater) && r<.82f && shelter(a,plan)) return;
     // A follower reserves a separate usable anchor next to the leader.
-    const auto& party=population.parties[&a-agents.data()];
-    if (party.leader>=0 && &agents[party.leader]!=&a && r<.78f) {
-        const auto& lead=agents[party.leader];
+    // (two who are a couple but live apart: the one of the higher number goes where the other is)
+    int leader=population.parties[&a-agents.data()].leader;
+    if (leader<0 && (a.role==Shopper || a.role==Visitor || a.role==Floater))
+        if (const int o=partner_here(a);o>=0 && o<int(&a-agents.data())) leader=o;
+    if (leader>=0 && &agents[leader]!=&a && r<.78f) {
+        const auto& lead=agents[leader];
         auto adjacent=[&](const auto& places,int index) {
             if (index<0 || size_t(index)>=places.size()) return -1;
             const auto& anchor=places[index];
-            if (anchor.user!=party.leader || anchor.kind=="queue" || anchor.kind=="point") return -1;
+            if (anchor.user!=leader || anchor.kind=="queue" || anchor.kind=="point") return -1;
             int pick=-1;
             float best=2.8f;
             for (size_t i=0;i<places.size();++i) {
@@ -1168,7 +1204,7 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     // Hysteresis keeps a short yield from alternating stand/walk each tick.
     const float stand = a.pose == Pose::Stand ? .095f : .035f;
     // Keep an urgent stride through the braking steps into shelter.
-    const float jog = a.mood==Mood::Flee ? (a.pose==Pose::Run ? .78f : .98f)
+    const float jog = a.wary ? 9.f : a.mood==Mood::Flee ? (a.pose==Pose::Run ? .78f : .98f)
                                         : (a.pose==Pose::Run ? 1.85f : 2.05f);
     a.pose = run > 0.f && a.speed > jog ? Pose::Run : Pose::Walk;
     if ((a.crowd || run>0.f) && a.speed < (a.civic.resident ? stand : .04f)) a.pose = Pose::Stand;

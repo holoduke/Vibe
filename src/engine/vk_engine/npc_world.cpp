@@ -1120,6 +1120,19 @@ void VulkanEngine::npc_tick(float dt) {
         if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.present) { eyes.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz)); eye_dirs.push_back(glm::vec2(std::sin(a.st.yaw), -std::cos(a.st.yaw))); }
         npc_->set_eyes(eyes);
         npc_->set_eye_dirs(eye_dirs);
+        {   // (the players on foot as those near see them - npc/unease.h; not in a scene of the story)
+            static std::vector<npc::Presence> seen_;
+            seen_.clear();
+            if (!story_active() && !talk_active()) {
+                if (!jeep_driving() && jeep_ride_ < 0 && !fly_mode_)
+                    seen_.push_back({ player_.position - glm::vec3(0.0f, half, 0.0f), eye_dirs[0], { player_.velocity.x, player_.velocity.z }, gun_in_hand(), body_aim_, player_.pitch });
+                if (mp_) for (const MpAvatar& a : mp_->avatars)
+                    if (a.id && a.present && !a.seated && a.ride == 0 && !a.corpse)
+                        seen_.push_back({ glm::vec3(a.st.px, a.st.py - half, a.st.pz), glm::vec2(std::sin(a.st.yaw), -std::cos(a.st.yaw)), { a.st.vx, a.st.vz },
+                                          (a.st.weapon & 3u) == 0u || (a.st.weapon & 3u) == 2u, (a.st.flags & net::kFlagAim) != 0, a.st.pitch });
+            }
+            npc_->set_presence(seen_);
+        }
         signals_tick(dt);                      // (traffic lights: signals.cpp)
         npc_feed_obstacles();                  // (and the players' cars: the traffic keeps behind them and goes round them - jeep.cpp)
         { npc::cost::Scope cs_(npc::cost::Space); vspace_tick(feet, eyes, eye_dirs); }     // (one space for every vehicle: the players' cars and feet in it, every system given it - vehicle_space_world.cpp)

@@ -16,6 +16,7 @@
 #include "npc/car_slide.h"
 #include "npc/vehicle_space.h"
 #include "npc/walker_pass.h"
+#include "npc/outings.h"
 #include "npc/own_line.h"
 #include "npc/walk_path.h"
 #include "npc/escape_path.h"
@@ -196,6 +197,9 @@ struct Car {
     // The existing round trip works in both directions. For these drivers
     // Inside is their tower apartment, Home is the far end of their shift.
     bool tenant=false, courier=false;
+    int8_t hop=-1, wish=-1;              // AN OUTING (npc/outings.h): the site he is off to next instead of where the day would have him; what he feels like
+    unease::State uneasy;                // a gun aimed at him, on foot (aimed_at)
+    float out_rest=0.f;                  // s before he goes out again
     int work = 0;                        // CommuteSetup::Bay::work
     int bay2 = -1;                       // the bay it drives to after backing out of this one (reserved: the tower's, or its home's own)
     int park_bay = -1;                   // THE JAM LADDER's park rung in a car park: the free bay it was given (held until it is gone; ask_park)
@@ -1008,8 +1012,22 @@ struct Commute::Impl {
     bool seen(glm::vec3 p, float r) const { return brain && brain->seen(p, r); }
     bool night() const { return !ignore_tod && (hours < 5.5f || hours > 21.0f); }
     float home_stay() { float t = rng.range(240.0f, 900.0f); if (night()) t *= 4.0f; if (!ignore_tod && hours > 6.0f && hours < 10.0f) t *= 0.5f; return t; }
+    int site_of(const Car& c) const { return c.bay>=0 && !home_bay(c.bay) ? setup.bays[size_t(c.bay)].work : -1; }
+    // Off duty, and he feels like going somewhere with a free bay? Then that is where he goes next.
+    bool outing(Car& c) {
+        if (c.hop>=0) return true;
+        if (c.wish<0 || c.wish>3 || c.out_rest>0.f || c.courier || no_outings || c.wish==site_of(c) || pick_bay(c.look,-1,false,c.wish)<0) return false;
+        int left=0;                      // (room must stay for those who work there)
+        for (size_t b=0;b<setup.bays.size();++b) left+=setup.bays[b].home<0 && setup.bays[b].work==c.wish && bay_user[b]==-1;
+        if (left<5) return false;
+        c.hop=c.wish; c.wish=-1; ++n_outings;
+        return true;
+    }
+    static inline const bool no_outings=std::getenv("VIBE_NO_OUTINGS")!=nullptr;      // VIBE_NO_OUTINGS=1: drivers only go to work and home, as before 2026-12-26
+    int n_outings=0;
     float work_stay(const Car& c) {
         float t=rng.range(360.f,1200.f);
+        if (site_of(c)>=0 && site_of(c)!=c.work) return outings::stay(site_of(c),uint32_t(n_outings*31+c.look));
         if (!ignore_tod && hours>15.f && hours<19.f) t*=.5f;
         if (night() && c.work!=2) t*=.5f;
         return c.work==1 ? .4f*t : t;
@@ -3531,16 +3549,17 @@ struct Commute::Impl {
                     if (bay_user[size_t(c.bay)] == k) bay_user[size_t(c.bay)] = -1;
                     c.bay = -1; c.present = false; c.v = 0.0f; publish(c);
                 }
-                c.timer -= dt;
+                c.timer -= dt; c.out_rest-=dt;
                 if (c.timer > 0.0f) break;
                 // For a tower tenant the phase names are reversed. Inside
                 // is the apartment, Home is the far end of the commute.
                 if (c.rostered ? (c.tenant ? c.working : !c.working) :
                     ((!c.tenant && c.sick_leave) || (c.tenant && !ignore_tod && town::shift(k,hours)))) {
-                    c.timer=5.f; break;
-                }
+                    if (c.tenant || !c.rostered || c.working || !outing(c)) { c.timer=5.f; break; }
+                } else c.hop=-1;                                 // (his shift: to work)
+                const int dest=c.hop>=0 ? c.hop : c.work;
                 if (c.present && home_bay(c.bay)) {              // (still there: he comes out of his door to it)
-                    if (pick_bay(c.look, -1, false, c.work) < 0) { c.timer = 30.0f; break; }
+                    if (pick_bay(c.look, -1, false, dest) < 0) { c.timer = 30.0f; c.hop=-1; break; }
                     c.phase = WalkOut; begin_walk(c, false); publish_person(c);
                     break;
                 }
@@ -3557,8 +3576,8 @@ struct Commute::Impl {
                                               kCarKind[car_kind(c.look)].half_l, kCarKind[car_kind(c.look)].half_w), 1.0f);
                 }
                 if (!free) { c.timer = 5.0f; break; }
-                const int bay = pick_bay(c.look, -1, false, c.work);
-                if (bay < 0) { c.timer = 30.0f; break; }
+                const int bay = pick_bay(c.look, -1, false, dest);
+                if (bay < 0) { c.timer = 30.0f; c.hop=-1; break; }
                 c.bay = bay;
                 auto P = path_to_bay(c, bay);
                 if (!P) { ++n_fail; c.bay = -1; c.timer = 120.0f; break; }
@@ -3642,7 +3661,9 @@ struct Commute::Impl {
                     if (home_bay(c.bay)) { c.phase = Home; c.timer = home_stay(); ++n_trips; }      // (in at his own door: home - the car stays in its bay while seen; a trip done)
                     else {
                         if (c.courier) ++delivered;
-                        c.phase = Inside; c.timer = work_stay(c); }
+                        c.phase = Inside; c.timer = work_stay(c);
+                        if (site_of(c)!=c.work) c.out_rest=700.f;      // (an outing: the next one not at once)
+                        c.hop=-1; }
                     c.p_hidden = true;
                 }
                 publish_person(c);             // (at once: a car stepped after him in this step sees where he is)
@@ -3655,11 +3676,20 @@ struct Commute::Impl {
                     if (c.gone_t > 120.0f && !watched(c.pos, 250.0f)) go_home(c, false);
                     break;
                 }
-                c.timer -= dt;
+                c.timer -= dt; c.out_rest-=dt;
                 if (c.timer > 0.0f) break;
-                if (c.rostered ? (c.tenant ? !c.working : c.working && !c.courier) :
+                const bool out=site_of(c)!=c.work;               // (on an outing: from there home, or to his work when his shift has begun)
+                if (out) { if (c.tenant ? !c.working : c.working) c.hop=int8_t(c.work); }
+                else if (c.rostered ? (c.tenant ? !c.working : c.working && !c.courier) :
                     (c.tenant && (c.sick_leave || (!ignore_tod && !town::shift(k,hours))))) {
-                    c.timer=5.f; break;
+                    if (!c.tenant || !c.rostered || !outing(c)) { c.timer=5.f; break; }
+                } else if (!c.tenant && c.rostered && !c.working) outing(c);      // (his shift is over: by the shops on the way home)
+                if (c.hop>=0) {
+                    if (pick_bay(c.look,-1,false,c.hop)<0) { c.hop=-1; c.timer=rng.range(10.f,24.f); break; }
+                    if (!exit_clear(c) && c.yield_s<2.f) { c.yield_s+=.6f; c.timer=.6f; break; }
+                    c.phase=WalkOut; begin_walk(c,false);
+                    if (watched(c.p_pos,125.f)) publish_person(c);
+                    break;
                 }
                 // A returning employee waits indoors if the destination is full.
                 if (has_own_park(c.home) && pick_bay(c.look, c.home) < 0) {
@@ -3691,15 +3721,15 @@ struct Commute::Impl {
                     //  its middle and held each other for good - the guard lets neither move into the other. One backs out at a time
                     //  within 11 m: the next waits in its bay until the one before has gone off along the aisle.)
                     if (backing_near(c)) break;
-                    if (home_bay(c.bay)) {       // (he leaves home from its own car park: to work)
-                        const int tb = pick_bay(c.look, -1, false, c.work);
+                    if (home_bay(c.bay) || c.hop>=0) {       // (he leaves home from its own car park: to work; or from anywhere, on an outing)
+                        const int tb = pick_bay(c.look, -1, false, c.hop>=0 ? c.hop : c.work);
                         if (tb < 0) { c.timer = 30.0f; break; }
                         auto out = path_out_of_bay(c.bay);
                         auto to = path_to_bay(c, tb, bay_geo[size_t(c.bay)].u_out, out_lane(c.bay));
                         if ((!out || !to) && !blocks.empty()) { c.timer = 20.0f; break; }
                         if (!out || !to) { ++n_fail; go_home(c, false); break; }
                         bay_user[size_t(tb)] = k; c.bay2 = tb;
-                        log_plan(k, c, *to, "home's car park -> destination");
+                        log_plan(k, c, *to, c.hop>=0 ? "an outing" : "home's car park -> destination");
                         c.next = to; start_path(c, out); c.phase = BackOut;
                         break;
                     }
@@ -3907,6 +3937,8 @@ void Commute::update_drivers(const town::Population& p,float wet,float hour) {
             c.working=working;
         }
         c.sick_leave=p.on_leave(kMaxAgents+k,p.minute);
+        // (what he feels like, each driver every couple of seconds: update_drivers comes once a second)
+        if (c.rostered && (k+p.minute)%3==0) c.wish=int8_t(c.out_rest>0.f || c.convalescent ? -1 : outings::wish(p,id,hour,1.f-wet,c.work));
         c.convalescent=p.limping(kMaxAgents+k);
     }
 }
@@ -3985,13 +4017,15 @@ void Commute::views(std::vector<View>& out, int base) const {
         if (c.tenant) {
             p.civic.apartment=town::flat(int(k));
             p.civic.home=uint32_t(p.civic.apartment);
-            p.civic.atHome=c.phase==Inside && !c.pdead;
+            p.civic.atHome=c.phase==Inside && !c.pdead && d_->site_of(c)==c.work;
         }
         p.act = c.act; p.act_t = c.act_t;
         if (c.act != Act::None) p.aim = c.pos;
         out.push_back(p);
     }
 }
+
+int Commute::outings() const { return d_->n_outings; }
 
 void Commute::on_course(std::vector<OnCourse>& out) const {
     const auto& cars = d_->cars;
@@ -4177,6 +4211,17 @@ bool Commute::take(int k) {
     return true;
 }
 
+void Commute::aimed_at(const std::vector<Presence>& players, float dt) {
+    for (const Presence& p : players) {
+        if (!p.gun || !p.aiming) continue;
+        for (Car& c : d_->cars) {
+            if (!(c.phase == WalkIn || c.phase == WalkOut) || c.p_hidden || c.scared > 0.0f || glm::distance(c.p_pos, p.pos) > unease::kReach) continue;
+            unease::State& s = c.uneasy;
+            const unease::Person me{ c.p_pos, c.p_yaw, c.p_v, false, 1.0f };
+            if (unease::step(s, p, me, dt, [&] { return !d_->brain || d_->brain->watched(c.p_pos, unease::kReach); }) == unease::Do::Run) c.scared = 12.0f;
+        }
+    }
+}
 void Commute::scare(glm::vec3 at, float r, float secs) {
     for (Car& c : d_->cars)
         if ((c.phase == WalkIn || c.phase == WalkOut) && !c.p_hidden && glm::distance(c.p_pos, at) < r) c.scared = std::max(c.scared, secs);
@@ -4218,6 +4263,11 @@ std::string Commute::census() const {
     d_->cost_ms = 0.0; d_->cost_n = 0; d_->n_carried = d_->n_ruled = 0;
     std::ostringstream result;
     result<<b;
+    {   // (who is on an outing: npc/outings.h)
+        int wish=0, off=0, away=0;
+        for (const Car& c:d_->cars) { wish+=c.wish>=0; off+=c.rostered && !c.working; const int s=d_->site_of(c); away+=c.present && s>=0 && s!=c.work; }
+        result<<", outings "<<d_->n_outings<<" (now "<<away<<", "<<wish<<" would like to, "<<off<<" off duty at "<<std::round(d_->hours*10.f)/10.f<<" h)";
+    }
     for (int site:{2,3}) {
         int inbound=0,parked=0,outbound=0;
         if (!d_->work_bays[site]) continue;

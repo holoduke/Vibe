@@ -339,7 +339,7 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
     switch (a.mood) {
     case Mood::Alert:              // (stops, turns to the sound, looks; the first seconds startled)
         a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; a.style = 0;
-        a.manner = a.mood_t < 3.0f ? 1 : 0;
+        a.manner = a.mood_t < 3.0f && !a.wary ? 1 : 0;
         if (glm::dot(to_th, to_th) > 0.01f) turn_to(a, yaw_of(to_th), dt);
         break;
     case Mood::Hide:               // (down where it is, the back to the threat)
@@ -401,7 +401,7 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
         a.stuck_t = a.speed < 0.4f ? a.stuck_t + dt : 0.0f;
         if (!there && before<1.f && a.stuck_t>=1.f) crowd_flee(a);
         if (a.stuck_t > crowd::kFleeStuck) { there = true; clog << "person " << int(&a - agents.data()) << " cannot run on: hides where it is\n"; }
-        if (there) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; a.route.clear(); a.free_run = false; a.stuck_t = 0.0f; crowd_set(a, Mood::Hide); }
+        if (there) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; a.route.clear(); a.free_run = false; a.stuck_t = 0.0f; crowd_set(a, a.wary ? Mood::Alert : Mood::Hide); }      // (who only walked off looks round once)
         break; }
     case Mood::Gather: {
         const BodyAt* b = body_of(a.body);
@@ -440,6 +440,41 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
     default: break;
     }
     return true;
+}
+
+void World::Impl::crowd_unease() {
+    if (steps % 2 != 0 || presence.empty()) return;
+    static const bool off = std::getenv("VIBE_NO_UNEASE") != nullptr;      // VIBE_NO_UNEASE=1: nobody minds a gun that is only carried or aimed, or being followed
+    if (off) return;
+    constexpr float dt = 2.0f * kStep;
+    for (Agent& a : agents) {
+        if (a.kind != Kind::Person || a.hidden) continue;
+        const Presence* p = nullptr; float bd = unease::kReach + 4.0f;
+        for (const Presence& q : presence) if (const float d = glm::distance(q.pos, a.pos); d < bd) { bd = d; p = &q; }
+        if (!p) { if (a.uneasy.gun > 0.0f || a.uneasy.tail > 0.0f) a.uneasy = {}; continue; }
+        if (!crowd_can(a) || a.mood == Mood::Flee || a.mood == Mood::Hide || a.indoors || (companion.id && a.resident + 1 == companion.id)) continue;
+        unease::Person me{ a.pos, a.yaw, a.speed, a.pose == Pose::Walk && a.mood == Mood::Calm, 0.5f };
+        if (a.resident >= 0) { const auto t = population.character(a.resident); me.courage = 0.5f + 0.5f * (t.confidence - t.caution); }
+        else me.courage = crowd::hash01(a.look, 53u);
+        const auto what = unease::step(a.uneasy, *p, me, dt, [&] {
+            if (!cover) return true;
+            if (probes_left <= 0) return false;
+            --probes_left; ++n_probes;
+            return !cover(p->pos + glm::vec3(0.0f, 1.6f, 0.0f), a.pos + glm::vec3(0.0f, 1.4f, 0.0f)); });
+        if (what == unease::Do::Nothing) continue;
+        a.threat = p->pos; a.since = 0.0f; a.numb = 0.0f;
+        static const char* kDo[] = { "", "looks at the gun", "asks who follows him", "walks off", "cowers", "runs" };
+        clog << "person " << int(&a - agents.data()) << " (" << role_name(a.role) << ") " << kDo[int(what)] << ": a player at " << int(bd) << " m\n";
+        switch (what) {
+        case unease::Do::Look: a.fear = std::max(a.fear, 0.16f); a.wary = true; if (a.mood == Mood::Calm) crowd_set(a, Mood::Alert); break;
+        case unease::Do::Ask: a.fear = std::max(a.fear, 0.18f); a.wary = true; a.asked_at = clock; if (a.mood == Mood::Calm) crowd_set(a, Mood::Alert); break;
+        case unease::Do::Leave: a.fear = std::max(a.fear, 0.18f); a.wary = true; crowd_set(a, Mood::Flee); break;
+        case unease::Do::Cower: a.fear = 0.65f; a.wary = false; a.close_t = 0.0f; crowd_set(a, Mood::Hide); break;
+        case unease::Do::Run: a.fear = 0.85f; a.wary = false; a.close_t = 0.0f; crowd_set(a, Mood::Flee); break;
+        default: break;
+        }
+    }
+    if (commute) commute->aimed_at(presence, dt);
 }
 
 void World::Impl::crowd_threats() {
@@ -492,6 +527,7 @@ void World::Impl::crowd_threats() {
             ++heard;
             const glm::vec3 was = a.threat;
             a.fear = crowd::add_fear(a.fear, f); a.since = 0.0f; a.threat = t.pos;
+            if (f >= crowd::kAlert) a.wary = false;               // (a real fright)
             if (f >= crowd::kFlee) { a.close_t = 0.0f; a.numb = 0.0f; }      // (close: it counts, used to it or not)
             const Mood m = crowd::react(a.fear, a.mood == Mood::Gather ? Mood::Calm : a.mood);
             // Another shot from behind the same wall renews the fear
@@ -529,7 +565,7 @@ void World::Impl::crowd_tick(float dt) {
     // (who sees somebody run takes on part of his fear - twice a second)
     if (steps % 5 == 0) {
         std::vector<int> run;
-        for (size_t i = 0; i < agents.size(); ++i) if (agents[i].mood == Mood::Flee && agents[i].taken && agents[i].fear > 0.3f && agents[i].speed > 1.5f) run.push_back(int(i));
+        for (size_t i = 0; i < agents.size(); ++i) if (agents[i].mood == Mood::Flee && !agents[i].wary && agents[i].taken && agents[i].fear > 0.3f && agents[i].speed > 1.5f) run.push_back(int(i));
         for (int r : run)
             for (Agent& o : agents) {
                 if (&o == &agents[size_t(r)] || o.mood == Mood::Flee || o.mood == Mood::Hide || !crowd_can(o) || o.numb > 0.0f) continue;
@@ -550,6 +586,8 @@ void World::Impl::crowd_tick(float dt) {
         a.fear = crowd::decay(a.fear, dt, a.since);
         if (a.fear < 0.01f) a.fear = 0.0f;
         Mood n = crowd::next_mood(a.mood, a.fear, a.mood_t, false);
+        if (a.wary && (n == Mood::Hide || (a.mood == Mood::Alert && a.mood_t > 4.0f))) { n = Mood::Calm; a.fear = 0.0f; }
+        if (n == Mood::Calm) a.wary = false;
         // (WORN OUT: afraid long enough with nothing close - calm, whatever else it still hears)
         if (crowd::worn_out(a.afraid_t, a.close_t)) {
             clog << "person " << int(&a - agents.data()) << " (" << role_name(a.role) << ") worn out after " << int(a.afraid_t) << " s " << mood_name(a.mood) << ": calm\n";

@@ -61,7 +61,7 @@ bool Population::employed(int id,int date) const {
     return hash(k+uint32_t(date/14))%10<7;
 }
 int Population::wage(int id) const {
-    return homes.empty() ? 12 : 10+int(job(id)%7);
+    return (homes.empty() ? 12 : 10+int(job(id)%7))+2*history[id].life.aim.rank;      // (a better job: npc/lives.h)
 }
 int Population::rent(int id,int date) const {
     if (homes.empty()) return 0;

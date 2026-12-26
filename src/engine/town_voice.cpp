@@ -41,7 +41,22 @@ static constexpr const char* lines[]{
     "They ran out before I got there.", "Try again after the delivery.",
     "They had some left at the counter.", "I'll check before I head home.",
     "Can you hear the music?", "Let's go see who's playing.",
-    "Back at our usual spot!", "I saved you a place."
+    "Back at our usual spot!", "I saved you a place.",
+    // (37 ..: what two people are to each other, and what they work at - npc/lives.h, Population::small_talk)
+    "Dinner at home tonight?", "Only if you let me cook.",
+    "I missed you today.", "Come here, you.",
+    "I had a lovely time last night.", "So did I. Same time on Friday?",
+    "Did you do something to your hair?", "You noticed!",
+    "Are we going to talk about it?", "Not here. Later, all right?",
+    "Oh. Hi.", "Hi. Well. Take care.",
+    "I didn't expect to see you here.", "Likewise. Don't let me keep you.",
+    "I've nearly saved enough, you know.", "You've been saying that for weeks!",
+    "I think they'll give me that promotion.", "About time. You've earned it.",
+    "Do you know anybody nice for me?", "Leave it with me.",
+    "I walked all the way to the castle!", "In those shoes?",
+    "I practised all evening again.", "It shows. You're getting good.",
+    "What a week. I need a rest.", "Then sit down for a minute.",
+    "Excuse me, are you following me?"      // (npc/unease.h)
 };
 namespace encounter = game::encounter;
 static_assert(std::size(lines) <= encounter::first);

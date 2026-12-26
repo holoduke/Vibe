@@ -433,6 +433,11 @@ void World::Impl::town_bind(Agent& a) {
                 .6f*(a.role==Shopper && day.intent==town::Intent::Shop)+
                 .35f*(population.destination(id,day.routine)==a.zone)+
                 .12f*(h.meetings>0)+
+                // (somebody who is dear to him is here already: he comes along - npc/lives.h)
+                .45f*std::any_of(agents.begin(),agents.end(),[&](const Agent& o) {
+                    return &o!=&a && o.zone==a.zone && o.kind==Kind::Person && !o.asleep && o.resident>=0 &&
+                        (population.hearts[id]==o.resident || population.club[id]==o.resident) &&
+                        town::drawn(population.kin(id,o.resident,std::max(0,population.minute)/1440))>.5f; })+
                 .001f*float(town::hash(key+shift)%400);
             if (score>best) { best=score; a.resident=id; }
         }
@@ -476,7 +481,7 @@ void World::Impl::town_tick() {
             if (std::streamoff(text.size())==length && text!=profile_text) {
                 std::istringstream input(text);
                 if (!pop.community.configure(input)) std::fprintf(stderr,"Invalid assets/residents.cfg, keeping previous profiles\n");
-                else pop.pair_interests();
+                else { pop.pair_interests(); pop.pair_hearts(); }
                 profile_text=std::move(text);
             }
         }
@@ -763,6 +768,11 @@ void World::Impl::town_tick() {
     for (size_t offset=0;offset<agents.size();++offset) {
         const size_t i=(offset+size_t(steps/10)*31)%agents.size();
         auto& a=agents[i];
+        if (clock-a.asked_at<2.2f) {      // (npc/unease.h: he has turned round to who follows him)
+            a.asking=true; a.civic.line=63; a.civic.phase=clock-a.asked_at; a.civic.partner=-1; a.civic.reaction=Reaction::Talk;
+            continue;
+        }
+        if (a.asking) { a.asking=false; a.civic.line=0; a.civic.phase=0; a.civic.reaction=Reaction::None; }
         if (!available(a)) continue;
         auto& c=a.civic;
         const int peer=c.partner;
@@ -882,7 +892,8 @@ void World::Impl::town_tick() {
             const bool shared=interest!=town::Hobby::Other && interest==pop.hobby(o.resident);
             const float mutual=.5f*(social::interest(memory,o.civic.resident,c.energy,a.street_caution)+
                 social::interest(pop.history[o.resident],c.resident,o.civic.energy,o.street_caution));
-            const float rank=d-bond-.4f*shared-mutual-.4f*(pop.colleagues[a.resident]==o.resident)
+            const auto kin=pop.kin(a.resident,o.resident,pop.minute/1440);
+            const float rank=d-bond-(kin==town::Kin::Rival && memory.contact==o.civic.resident ? 0.f : town::drawn(kin))-.4f*shared-mutual-.4f*(pop.colleagues[a.resident]==o.resident)
                 -.5f*(c.leader>=0 && c.leader==o.civic.leader);
             if (rank<best && (!nav || nav->raycast_walkable(a.pos,o.pos))) { choice=j; best=rank; }
         }
@@ -907,6 +918,7 @@ void World::Impl::town_tick() {
         other.social_cool=clock+40.f-18.f*theirs.sociability+8.f*(1.f-other.civic.energy);
         c.topic=other.civic.topic=c.story!=town::Story::None ? 0 :
             director.festival && director.invites(a.zone) ? 33 :
+            pop.small_talk(a.resident,other.resident) ? pop.small_talk(a.resident,other.resident) :
             memory.news<0 ? 29 : memory.news>0 ? 31 :
             memory.meetings>=3 && memory.friend_id==uint32_t(other.resident+1) ? 35 : 0;
         update_turn(a);
@@ -934,6 +946,7 @@ void World::Impl::town_tick() {
             const bool known=h.friend_id==o.civic.resident || other.friend_id==a.civic.resident ||
                 h.life.companion==o.resident+1 || pop.colleagues[a.resident]==o.resident ||
                 pop.club[a.resident]==o.resident ||
+                town::drawn(pop.kin(a.resident,o.resident,pop.minute/1440))>.5f ||
                 (h.contact==o.civic.resident && h.affinity>0) ||
                 (a.civic.home!=0 && a.civic.home==o.civic.home);
             // Occasional courtesy among strangers, stable for the pair
@@ -1009,6 +1022,7 @@ town::Contact World::contact(int slot,int resident) const {
     if (life.arrears) c.topic="Rent is due again. I'm trying to keep enough aside for food.";
     else if (life.moves) c.topic="I found a more affordable apartment in the tower.";
     c.following=d_->companion.id==resident && d_->clock<d_->companion.until;
+    c.aim=p.aim_words(a.resident); c.people=p.people_words(a.resident);
     if (p.director.zone==a.zone && p.director.phase==town::Phase::Active) {
         switch (p.director.event) {
         case Event::Market: c.topic="The market is open. Shall we see what's left?"; break;
@@ -1027,7 +1041,8 @@ town::Contact World::contact(int slot,int resident) const {
     if (h.pending==town::Story::Dispute && h.contact && h.contact<=uint32_t(p.stats.population))
         c.topic="I had a row with "+name(int(h.contact)-1)+". I should talk to them.";
     else if (!life.pantry && h.cash<4) c.topic="The cupboards are empty. I'm short of grocery money.";
-    else if (c.topic.empty()) {
+    else if (c.topic.empty() && (p.key(a.resident)+uint32_t(p.minute/180))%4!=0) c.topic=p.own_words(a.resident);      // (his own affairs: npc/lives.h)
+    if (c.topic.empty()) {
         const int peer=life.companion-1;
         if (day.intent==town::Intent::Shop) c.topic="I'm running low on food. I need to pick some up today.";
         else if (life.stress>=6) c.topic="I could use a quiet evening. It's been a long day.";

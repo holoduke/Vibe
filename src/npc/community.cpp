@@ -39,6 +39,11 @@ Hobby Community::hobby(int id,uint32_t key) const {
     return Hobby::Other;
 }
 
+int Community::age(int id,uint32_t key) const {
+    const auto it=custom.find(id);
+    return it==custom.end() ? 19+int((key>>12)%55) : it->second.age;
+}
+
 Contact Community::describe(int id,uint32_t key,int district,int job) const {
     static const char* names[]={"Robin","Sam","Sasha","Jules","Alex","Bo","Quinn","Noa","Casey","Lou","Remy","Kit","Drew","Jo","Charlie","Max"};
     static const char* family[]={"Marsh","Silva","Park","Chen","De Wit","Rahman","Bakker","Lane","Singh","Wood","Martin","Kim","Rossi","Vega","Jansen","Costa"};

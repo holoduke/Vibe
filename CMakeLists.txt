@@ -482,6 +482,7 @@ add_library(vibe_core STATIC
     src/npc/community.cpp
     src/npc/town.cpp
     src/npc/daily_life.cpp
+    src/npc/lives.cpp
     src/npc/continuity.cpp
     src/npc/housing.cpp
     src/npc/npc_town.cpp

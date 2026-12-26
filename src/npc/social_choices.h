@@ -56,8 +56,10 @@ inline float company(const town::Population& p, int a, int b) {
     const bool coworkers = size_t(a) < p.colleagues.size() && p.colleagues[a] == b;
     const auto hobby = p.hobby(a);
     const bool common = hobby != town::Hobby::Other && hobby == p.hobby(b);
+    const auto kin = p.kin(a, b, std::max(0, p.minute) / 1440);          // (npc/lives.h)
     const bool tension = x.pending == town::Story::Dispute && x.contact == uint32_t(b + 1);
-    return 1.f + 2.f * companion + 1.5f * friends + .6f * coworkers + .5f * common - .8f * tension;
+    return 1.f + 2.f * companion + 1.5f * friends + .6f * coworkers + .5f * common - .8f * tension +
+           (tension ? 0.f : 1.4f * town::drawn(kin));
 }
 
 // Set once when the pair agrees to talk. The answer uses the same clock
