@@ -154,6 +154,8 @@ void VulkanEngine::outdoor_tick(float dt) {
     int kind = 0; auto t1 = t0; const auto took = [&] { if (!lg) return; const auto now = Clock::now(); S.kind_ms[kind++] += std::chrono::duration<float, std::milli>(now - t1).count(); t1 = now; };
     yachts_tick(dt); took();
     balloons_tick(dt); took();
+    gliders_tick(dt); took();
+    kites_tick(dt); took();
     if (player_.position != stood) prev_player_position_ = player_.position;      // (a test hook has put the player somewhere: no way between)
     if (!lg) return;
     S.cpu_ms += std::chrono::duration<float, std::milli>(Clock::now() - t0).count();
@@ -176,6 +178,7 @@ void VulkanEngine::outdoor_people(std::vector<npc::View>& views) {
     npc::View v[outdoor_cast::count]; bool any = false;
     for (auto& q : v) { q.kind = npc::Kind::Person; q.car = npc::kNoCar; q.hidden = true; q.pos = glm::vec3(0.0f, -20000.0f, 0.0f); }
     yachts_people(v + outdoor_cast::yachts);
+    kites_people(v + outdoor_cast::kites);
     balloons_people(v + outdoor_cast::balloons);
     for (auto& q : v) any = any || !q.hidden;
     if (!any) return;
@@ -187,6 +190,7 @@ int VulkanEngine::outdoor_hands(const npc::View& v, glm::vec3 (&grip)[2], glm::v
     const int i = int(v.id) - hotel_cast::limit;
     if (!outdoor_ || v.kind != npc::Kind::Person || i < 0 || i >= outdoor_cast::count) return 0;
     if (i >= outdoor_cast::balloons) return balloons_hands(i - outdoor_cast::balloons, grip, fingers, palm, look);
+    if (i >= outdoor_cast::kites) return kites_hands(i - outdoor_cast::kites, grip, fingers, palm, look);
     if (i < outdoor_cast::yachts + 14) return yachts_hands(i, grip, fingers, palm, look);
     return 0;
 }
@@ -194,6 +198,8 @@ void VulkanEngine::outdoor_destroy() {
     if (!outdoor_) return;
     yachts_destroy();
     balloons_destroy();
+    gliders_destroy();
+    kites_destroy();
     delete outdoor_; outdoor_ = nullptr;
 }
 } // namespace vibe

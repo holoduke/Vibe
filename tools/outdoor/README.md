@@ -26,6 +26,14 @@ clock. The burner blasts for three seconds every 24. They are not seen to take o
 
 - `VIBE_NO_BALLOONS=1`; `VIBE_TEST_BALLOON=<i>[,m[,h]]` flies balloon i at any hour and puts the player m metres north of it, h over its basket.
 
+## The paragliders and the kites
+
+Three paragliders circle before the lookout on the upper hairpin (-2520, 3195) and over the trail (-2543, 1343): `engine/gliders.h`, `places/gliders.cpp`,
+`make_wing.py` -> `wing.mesh`. Three kites on Shoreside's beach on lines that end at a reel in the hands of people who stand there: `engine/kites.h`, `places/kites.cpp`,
+`make_kites.py` -> `kites.mesh`. Day and dry weather only. Tests `[gliders]`, `[kites]`.
+
+- `VIBE_NO_GLIDERS=1`, `VIBE_TEST_GLIDER=<i>[,m]`; `VIBE_NO_KITES=1`, `VIBE_TEST_KITE=<i>[,m]` (m under 0: by the kite itself).
+
 ## Looking at them
 `VIBE_TEST_OUTDOOR=<frame>:<KIND>=<spec>|..` goes through several in one run (KIND: YACHT, BALLOON, GLIDER, KITE, INSECT, DOG; the spec as that
 kind's own hook takes it). `VIBE_LOG_OUTDOOR=1`: every 300 frames the CPU time (all, then kind by kind) and the parts drawn.

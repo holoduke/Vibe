@@ -3104,6 +3104,12 @@ private:
     void      balloons_people(npc::View* v) const;
     int       balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
     void      balloons_destroy();
+    void      gliders_tick(float dt);                       // (places/gliders.cpp)
+    void      gliders_destroy();
+    void      kites_tick(float dt);                         // (places/kites.cpp)
+    void      kites_people(npc::View* v) const;
+    int       kites_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
+    void      kites_destroy();
     // THE HARBOUR'S OWN LIFE (places/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
     void      harbor_life_tick(float dt);
     void      harbor_people_views(std::vector<npc::View>& views) const;      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's
