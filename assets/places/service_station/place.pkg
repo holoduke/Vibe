@@ -101,6 +101,49 @@ material f_leaf         -75 0.30 0.17 0.045
 material f_slab         -76 0.185 0.180 0.170
 material f_print        72 1.0 1.0 1.0 nolod clean
 material f_printlit     72 1.15 1.15 1.15 glow 0.0 0.0 0.0 day nolod clean
+# (the shop's interior, 2026-12-26: tools/gasstation/shop_kit.py)
+material k_floor        67 0.52 0.49 0.45 tile 2.4
+material k_oakfloor     26 0.80 0.70 0.58 tile 2.2
+material k_walnut       69 0.95 0.92 0.88 tile 1.6
+material k_batten       26 0.40 0.25 0.155 tile 1.4
+material k_oak          26 1.05 0.96 0.84 tile 1.4
+material k_granite      57 0.90 0.90 0.92 tile 1.2
+material k_marble       67 0.86 0.85 0.83 tile 1.8
+material k_tile         75 0.42 0.62 0.52 tile 0.9
+material k_plaster      48 0.74 0.70 0.63 tile 2.0 own 0.03 0.027 0.022
+material k_dark        -73 0.030 0.031 0.033
+material k_leather      50 0.46 0.23 0.11 tile 0.6
+material k_velvet      -75 0.050 0.15 0.115
+material k_glass        -3 0.055 0.070 0.072
+material k_smoke        -3 0.050 0.036 0.024
+material k_led          -1 1.0 0.86 0.66 glow 3.2 2.5 1.65 day
+material k_ledc         -1 0.92 0.97 1.0 glow 2.4 2.7 3.0 day
+material k_bulb         -1 1.0 0.84 0.60 glow 5.0 3.6 2.0 day
+material k_sign         -1 1.0 0.90 0.72 glow 0.85 0.72 0.52 day
+material k_heat         -1 1.0 0.55 0.24 glow 2.6 1.15 0.40 day
+material k_china        -1 0.84 0.83 0.79
+material k_milk         -1 0.88 0.87 0.82
+material k_paper       -75 0.80 0.77 0.70
+material k_foil         -2 0.74 0.72 0.68
+material k_pine        -73 0.022 0.085 0.062
+material k_clay        -73 0.42 0.105 0.045
+material k_oat         -75 0.70 0.61 0.46
+material k_sea         -73 0.045 0.19 0.24
+material k_crust       -75 0.47 0.215 0.060
+material k_crumb       -75 0.70 0.49 0.25
+material k_choc        -74 0.070 0.030 0.016
+material k_cream       -74 0.86 0.79 0.66
+material k_pink        -74 0.80 0.34 0.38
+material k_berry       -74 0.42 0.018 0.045
+material k_bean        -74 0.055 0.026 0.014
+material k_pinkham     -75 0.72 0.34 0.30
+material k_leaf        -75 0.10 0.25 0.045
+material k_apple       -74 0.52 0.040 0.030
+material k_lime        -74 0.40 0.55 0.10
+material k_orange      -74 0.84 0.30 0.025
+material k_lemon       -74 0.88 0.66 0.06
+material k_plum        -74 0.15 0.030 0.085
+material k_crate        26 1.15 1.02 0.82 tile 0.8
 material g_brass        -2 0.72 0.52 0.22
 material g_soil          -1 0.050 0.038 0.028
 material g_fridge        -1 0.92 0.95 1.0 own 0.55 0.60 0.66

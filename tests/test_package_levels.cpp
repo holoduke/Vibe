@@ -758,9 +758,9 @@ int lines_of(const std::string& path, const char* word) {
 TEST_CASE("package side files: every place has the doors, people, shelves and lights it had", "[package][pkgside]") {
     struct Row { const char* id; const char* kind; const char* file; const char* word; int n; };
     const Row rows[] = {
-        { "service_station", "doors", "station.doors", "door", 9 },   { "service_station", "shelf", "gasstation.shelf", "shelf", 110 },
-        { "service_station", "nav", "gasstation.nav", "node", 82 },   { "service_station", "nav", "gasstation.nav", "spot", 47 },
-        { "service_station", "nav", "gasstation.nav", "seat", 70 },   { "service_station", "nav", "gasstation.nav", "bay", 14 },
+        { "service_station", "doors", "station.doors", "door", 9 },   { "service_station", "shelf", "gasstation.shelf", "shelf", 86 },
+        { "service_station", "nav", "gasstation.nav", "node", 95 },   { "service_station", "nav", "gasstation.nav", "spot", 64 },
+        { "service_station", "nav", "gasstation.nav", "seat", 81 },   { "service_station", "nav", "gasstation.nav", "bay", 14 },
         { "office", "doors", "office.doors", "door", 4 },             { "office", "nav", "office.nav", "node", 48 },
         { "office", "nav", "office.nav", "spot", 25 },                { "office", "nav", "office.nav", "seat", 45 },
         { "houses", "doors", "villas.doors", "door", 4 },

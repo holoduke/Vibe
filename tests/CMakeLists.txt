@@ -65,6 +65,7 @@ add_executable(vibe_tests
     test_tower.cpp
     test_press.cpp
     test_station_play.cpp
+    test_station_shop.cpp
     test_custody.cpp
     test_officer_scene.cpp
     test_impact_sparks.cpp

@@ -1,4 +1,4 @@
-# The cells of assets/places/service_station/tex/forecourt.png (4096 x 2048): name x y w h, in pixels.
+# The cells of assets/places/service_station/tex/forecourt.png (4096 x 4096): name x y w h, in pixels.
 # Read by make_forecourt_tex.ps1, which draws them, and forecourt_kit.py, which puts them on things.
 pump_head 0 0 1024 512
 pump_door 0 512 512 512
@@ -55,3 +55,54 @@ wood 3072 1664 512 384
 clear 3584 1664 512 128
 hours 3584 1792 256 256
 cctv 3840 1792 256 256
+# The shop's half (2026-12-26, shop_kit.py): from row 2048 down; the sheet is 4096 x 4096 since then.
+s_menu1 0 2048 512 768
+s_menu2 512 2048 512 768
+s_menu3 1024 2048 512 768
+s_menu4 1536 2048 512 768
+s_art1 2048 2048 512 768
+s_art2 2560 2048 512 768
+s_art3 3072 2048 512 768
+s_pos 3584 2048 512 384
+s_pay 3584 2432 256 384
+s_brew 3840 2432 256 384
+s_brand 0 2816 1024 256
+s_offer 1024 2816 1024 256
+s_locker 2048 2816 512 256
+s_cash 2560 2816 512 256
+s_ice 3072 2816 1024 256
+s_mag0 0 3072 256 340
+s_mag1 256 3072 256 340
+s_mag2 512 3072 256 340
+s_mag3 768 3072 256 340
+s_mag4 1024 3072 256 340
+s_mag5 1280 3072 256 340
+s_mag6 1536 3072 256 340
+s_mag7 1792 3072 256 340
+s_promo1 2048 3072 256 340
+s_promo2 2304 3072 256 340
+s_promo3 2560 3072 256 340
+s_promo4 2816 3072 256 340
+s_bag1 3072 3072 256 340
+s_bag2 3328 3072 256 340
+s_bag3 3584 3072 256 340
+s_cup 3840 3072 256 340
+s_tags 0 3412 1024 64
+s_tags2 0 3476 1024 64
+s_sand1 1024 3412 256 128
+s_sand2 1280 3412 256 128
+s_sand3 1536 3412 256 128
+s_pot1 1792 3412 256 128
+s_pot2 2048 3412 256 128
+s_age 2304 3412 256 128
+s_staff 2560 3412 256 128
+s_temp 2816 3412 256 128
+s_wait 0 3540 256 256
+s_deli 256 3540 256 256
+s_chalk 512 3540 512 512
+s_card1 1024 3540 256 128
+s_card2 1280 3540 256 128
+s_card3 1536 3540 256 128
+s_card4 1024 3668 256 128
+s_card5 1280 3668 256 128
+s_card6 1536 3668 256 128
