@@ -40,6 +40,7 @@
 #ifdef VIBE_GROUND
     float t = wrec.x;                                // (the ground's hit)
     g_patch_steep = clamp((wrec.y - 3.0) * 2.0, 0.0, 1.0);      // (the weight of the patch mesh over the formula: terrain_rm_heightfield.glsl rm_patch_hit)
+    if (g_patch_steep > 0.0) g_patch_n = vec3(wrec.z, sqrt(max(1.0 - dot(wrec.zw, wrec.zw), 0.0)), wrec.w);
     float t_water = -1.0;
     if (SW_ON(2048) && wrec.z > 0.5) {
         // VIBE_DEBUG_STREAM_EDGE=1: the rule that left this ground dry beside the stream (the hit
@@ -260,7 +261,9 @@
     // the surface from underneath (Snell's window: cam_under, water_swell.x being the stream's
     // surface at the eye - water_fx.cpp water_surface_y).
     float wt_under_t = -1.0, wt_under_y = -1e9;
-    if (scene.stream_info.x > 1.5) {
+    // (water_swell.x: the water's surface at the eye as the game has it, the stream's included - an eye well over it asks nothing. Every
+    //  pixel of a picture near a stream asked for the surface at that same place, one of the dearest look-ups there is.)
+    if (scene.stream_info.x > 1.5 && ro.y < scene.water_params.y + scene.water_swell.x + 0.5) {
         // (one copy of the stream in the code: the eye, the ray's end, then 14 halvings)
         float ta = 0.0, tb = t > 0.0 ? t : 60.0, tm = 0.0, Sc = 0.0;
         bool  found = false;
@@ -379,23 +382,32 @@
         // (one copy of the stream in the code: the ray's end, the point the walk back starts from, then the halvings)
         float Sb = obj_stream_y, ta = 0.0, tb = t_wend, ta0 = 0.0, Sc = 0.0, tm = t_wend;
         bool  over_water = false;
+        float fa = 0.0, fb = 0.0;      // (how far the ray is over the surface at ta, > 0, and at tb, < 0)
+        int   side = 0;
         RM_ONE_COPY for (int i = obj_stream ? -1 : 0; i < 20; ++i) {
             vec3  Pm = ro + rd * tm;
             float Sm = i < 0 ? obj_stream_y : wr_stream_surface(Pm.xz);
             if (i <= 0) {
                 Sb = Sc = Sm;
                 if (!(Sb > Pb.y + 0.002)) break;
+                fb = Pb.y - Sb;
                 ta = ta0 = tm = max(0.0, t_wend - (Sb - Pb.y + 2.0) / max(-rd.y, 0.04));
                 i = 0;
                 continue;
             }
-            if (i == 1) { if (!(Pm.y > Sm)) break; over_water = true; }
-            else if (Pm.y > Sm) ta = tm; else { tb = tm; Sc = Sm; }
+            float fm = Pm.y - Sm;
+            if (i == 1) { if (!(fm > 0.0)) break; over_water = true; fa = fm; }
+            else if (abs(fm) < 0.002) { tb = tm; Sc = Sm; break; }
+            else if (fm > 0.0) { ta = tm; fa = fm; if (side == 1) fb *= 0.5; side = 1; }
+            else { tb = tm; Sc = Sm; fb = fm; if (side == -1) fa *= 0.5; side = -1; }
             // (2026-12-24: down to 3 mm, not a fixed 10 halvings. A flat ray's interval is 50 m and more: ten left 5 cm
             //  along it, which on a river fall's sheer face is over the 8 cm asked for below - every other band of
             //  the face was thrown away, rings like the grain of wood over the whole fall)
-            if (i >= 11 && tb - ta <= 0.003) break;
-            tm = 0.5 * (ta + tb);
+            if (tb - ta <= 0.003) break;
+            // (2026-12-26: where the line between the two ends meets the surface, not their middle: some four looks at the stream in
+            //  place of fourteen. Halved all the same where an end is off the water - its surface stops with a jump there - and every
+            //  third time, so a fall's bent face cannot hold it up.)
+            tm = fa < 8.0 && i % 3 != 0 ? mix(ta, tb, clamp(fa / (fa - fb), 0.02, 0.98)) : 0.5 * (ta + tb);
         }
         // (the eye need not be above THIS point's surface - looking up at a fall from its foot,
         //  the face stands above the eye; the walk back below starts above the water, or no water)
@@ -617,7 +629,7 @@
 #endif
     vec4 hit = t_water > 0.0
         ? water_hit_record(t_water, water_y, wt_stream_y, wt_sw_k, wt_fft_k, wt_shore_d)
-        : vec4(t, 3.0 + 0.5 * g_patch_steep, wt_dbg_r, wt_dbg_s);
+        : vec4(t, 3.0 + 0.5 * g_patch_steep, g_patch_steep > 0.0 && !SW_ON(2048) ? g_patch_n.xz : vec2(wt_dbg_r, wt_dbg_s));
     imageStore(u_water_hit, ivec2(gl_FragCoord.xy), hit);
     if (t_water > 0.0 && scene.water_tiles.w != 0u) {
         ivec2 b = ivec2(gl_FragCoord.xy) / kWaterTile;

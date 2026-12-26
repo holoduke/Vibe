@@ -518,6 +518,32 @@ vec3 rm_bed3_corner(vec2 p, float e, float ray_t, bool surf) {
     }
     return r;
 }
+// THE GROUND SHADER'S HEIGHTS, ALL IN ONE PLACE (2026-12-26). It asks the formula for three heights at a corner in up to five
+// places - the far normal, the snow's three slopes, the bed under the surf - and each was a copy of its own in the compiled
+// shader, 53 000 instructions a time. Now main says beforehand which this pixel wants (`want`, a bit each) and one loop works
+// them out: g_h3[n] is valid where g_h3_have has bit n. 0 the far normal, 1..3 snow_ground's rounds, 4 sw_terrain_band's bed.
+#if defined(VIBE_GROUND) && !defined(VIBE_GROUND_READ)
+#define RM_H3_SHARED 1
+vec3 g_h3[5];
+int  g_h3_have = 0;
+float rm_h3_far_e(float t) { return max(0.0025 * t, 3.0); }
+void rm_h3_fetch(vec2 p, float t, int want, bool old_snow) {
+    g_h3_have = want;
+    if (want == 0) return;
+    RM_ONE_COPY for (int i = 0; i < 15; ++i) {
+        int r = i / 3, c = i - 3 * r;
+        if (((want >> r) & 1) == 0) continue;
+        float e = r == 0 ? rm_h3_far_e(t) : r == 1 ? (old_snow ? 6.0 : 1.6) : r == 2 ? 28.0 : r == 3 ? 0.9 : 2.0;
+        vec2  q = (r == 2 ? p - 14.0 : p) + (c == 1 ? vec2(e, 0.0) : c == 2 ? vec2(0.0, e) : vec2(0.0));
+        bool saved = g_rm_no_relief;
+        g_rm_no_relief = saved || r == 4;
+        g_rm_fp_only = r == 0;
+        g_h3[r][c] = terrainM_lod(q, r == 0 || r == 4 ? t : 3000.0);
+        g_rm_fp_only = false;
+        g_rm_no_relief = saved;
+    }
+}
+#endif
 // The slope of the landscape under the relief at the pixel being shaded, left by calcNormal:
 // (-dh/dx, -dh/dz), its height, and whether it is valid for this pixel.
 vec2  g_nb = vec2(0.0);
@@ -663,6 +689,7 @@ float rm_patch_height(vec2 wp, float t, bool lite) {
 // The ground's normal at the patch mesh's own scale (its vertices' lite heights, a few metres apart
 // far off): what a pixel on a face the mesh cannot follow is shaded with (rm_patch_hit).
 float g_patch_steep = 0.0;
+vec3  g_patch_n = vec3(0.0, 1.0, 0.0);   // (that normal at the pixel, where g_patch_steep > 0: the hit pass works it out, its record hands it to the ground pass)
 vec3 rm_patch_coarse_n(vec2 p, float t) {
     float e = clamp(t * 0.02, 0.4, 4.0);
     vec4 h;
@@ -1251,7 +1278,10 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             sdx = dFdx(p.xz); sdy = dFdy(p.xz);
             shx = dFdx(hp); shy = dFdy(hp);
             float mis = abs(p.y - hp);
-            if (mis > 0.3) g_patch_steep = smoothstep(0.3, 0.8, mis) * (1.0 - smoothstep(0.62, 0.78, rm_patch_coarse_n(p.xz, t).y));
+            if (mis > 0.3) {
+                g_patch_n = rm_patch_coarse_n(p.xz, t);
+                g_patch_steep = smoothstep(0.3, 0.8, mis) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
+            }
             if (g_patch_steep <= 0.0) break;
         }
         // (out of the formula's ground, back along the ray: a point inside it read as buried - black

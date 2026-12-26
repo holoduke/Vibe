@@ -371,9 +371,8 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     // THE GROUND SHADER THIS WEATHER DRAWS FIRST (2026-12-25: without snow the full one, winter and all, was compiled for minutes
     // before the summer one the picture was waiting for). The other comes last, for when the weather turns.
     const bool snow = rt_.season == 3 || std::getenv("VIBE_NO_SUMMER_SHADER");
-    terrain_rm_build_[0] = vkpipe::build_graphics_pipeline_async(device_, cfg, snow ? 0 : 2,
-        {sd + "/terrain_raymarch.frag.spv", 5548824});
-    g_rm_variant_cfg[1] = cfg;
+    // (2026-12-26: not at all until snow is on its way: a minute and a half of compiling for nobody on a first start - world_render.cpp)
+    g_rm_variant_cfg[0] = g_rm_variant_cfg[1] = cfg;
     auto reduced = cfg;
     reduced.color_formats = { scene_color_format_, motion_vec_format_ };
     reduced.enable_vrs = false;
@@ -382,22 +381,23 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     reduced.depth_test = reduced.depth_write = false;
     reduced.enable_vrs = vrs_supported_;
     g_rm_variant_cfg[3] = reduced;
-    g_rm_variant_ok[1] = g_rm_variant_ok[2] = g_rm_variant_ok[3] = true;
-    if (!snow) terrain_rm_request_variant(1);
+    for (bool& ok : g_rm_variant_ok) ok = true;
+    terrain_rm_request_variant(snow ? 0 : 1);
     // (the low-resolution build, and with snow the summer one, are not compiled at start: only when a frame
     //  asks for them - terrain_rm_request_variant - so a first start compiles what the settings use)
 }
 
-// A variant of the ground shader (1 summer, 2 low-resolution, 3 patch shading) is wanted by this frame: queued once,
+// A variant of the ground shader (0 the full one with snow, 1 summer, 2 low-resolution, 3 patch shading) is wanted by this frame: queued once,
 // collected by finish_terrain_raymarch_pipeline; the frame draws what it has meanwhile.
 void VulkanEngine::terrain_rm_request_variant(int i) {
-    if (i < 1 || i > 3 || !g_rm_variant_ok[i] || terrain_rm_build_[i].valid()) return;
-    if ((i == 1 && terrain_raymarch_summer_pipeline_) || (i == 2 && terrain_raymarch_lr_pipeline_) ||
+    if (i < 0 || i > 3 || !g_rm_variant_ok[i] || terrain_rm_build_[i].valid()) return;
+    if ((i == 0 && terrain_raymarch_pipeline_) || (i == 1 && terrain_raymarch_summer_pipeline_) || (i == 2 && terrain_raymarch_lr_pipeline_) ||
         (i == 3 && tr_->grid_pipeline)) return;
     g_rm_variant_ok[i] = false;
     const std::string sd = VIBE_SHADER_DIR;
     terrain_rm_build_[i] = vkpipe::build_graphics_pipeline_async(device_, g_rm_variant_cfg[i], 0,
-        i == 1 ? vkpipe::FragmentFile{sd + "/terrain_raymarch_summer.frag.spv",4745892}
+        i == 0 ? vkpipe::FragmentFile{sd + "/terrain_raymarch.frag.spv",3722364}
+        : i == 1 ? vkpipe::FragmentFile{sd + "/terrain_raymarch_summer.frag.spv",3325804}
                : vkpipe::FragmentFile{sd + "/terrain_reduced.frag.spv",5546464});
 }
 
@@ -464,7 +464,7 @@ void VulkanEngine::finish_terrain_raymarch_pipeline(int mode) {
         for (int i = 0; i < 4; ++i) {
             if (!terrain_rm_build_[i].valid()) continue;
             if (terrain_rm_build_[i].wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) *dst[i] = terrain_rm_build_[i].get();
-            else if (mode == 2 || i == 0) ++left;
+            else if (mode == 2 || i < 2) ++left;
         }
         if (left == 0 || mode == 0) {
             if (was && !terrain_rm_build_[0].valid()) log::info("terrain raymarch: the full shader is compiled - in use from this frame");
