@@ -3071,6 +3071,8 @@ bool in_track_works(float x, float z, float margin) {
 bool on_dirt(float x, float z) {
     float d = 0.0f, h = 0.0f, s = 0.0f; int li = 0;
     if (!nearest_but(x, z, kFieldMaxD, d, h, s, li, -1)) return false;
+    // (a dirt track's BRIDGE is a deck, not earth: until 2026-12-26 a car threw up dust and stones on it)
+    if (float dh = 0.0f; deck(x, z, dh)) return false;
     if (std::abs(g_lines[size_t(li)].k - kTrackK) < 0.005f) return std::abs(d) < kVerge + 0.5f;      // (the race track: loose to its shelf's edge)
     if (std::abs(g_lines[size_t(li)].k - kCutK) < 0.005f && std::abs(d) > kVerge + 0.5f) return false;      // (a cut track: loose to its shoulder's edge)
     const bool cut = std::abs(g_lines[size_t(li)].k - kCutK) < 0.005f;
