@@ -9,6 +9,7 @@
 // deck and both parapets) and for a vehicle (highway::deck in its ground patch, jeep.cpp).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/roadside_props.h"
 #include "engine/highway.h"
 #include "engine/bridge_deck.h"
 #include "engine/cut_track.h"
@@ -894,10 +895,14 @@ void VulkanEngine::place_bridges() {
             const St& P = st[i];
             const float sd = (ln & 1) ? 1.0f : -1.0f;
             const glm::vec3 foot = P.p + P.r * (sd * (kHalf - 0.45f)) + up * (-cf + 0.15f);
-            obox(steel, foot + up * 4.0f, P.r * 0.07f, up * 4.0f, P.t * 0.07f, 1.0f);
-            obox(steel, foot + up * 8.0f - P.r * (sd * 1.1f), P.r * 1.15f, up * 0.05f, P.t * 0.06f, 1.0f);
-            obox(lamp, foot + up * 7.92f - P.r * (sd * 1.9f), P.r * 0.35f, up * 0.035f, P.t * 0.12f, 1.0f);
+            static const bool fixed = std::getenv("VIBE_NO_BREAK") != nullptr;
+            game::LevelMesh post = start(-5, glm::vec3(0.34f, 0.35f, 0.37f)), glass = start(-1, glm::vec3(1.0f, 0.96f, 0.86f), glm::vec4(2.6f, 2.4f, 2.0f, 1.0f));
+            game::LevelMesh& steel_ = fixed ? steel : post; game::LevelMesh& lamp_ = fixed ? lamp : glass;      // (each by itself: a car fells it)
+            obox(steel_, foot + up * 4.0f, P.r * 0.07f, up * 4.0f, P.t * 0.07f, 1.0f);
+            obox(steel_, foot + up * 8.0f - P.r * (sd * 1.1f), P.r * 1.15f, up * 0.05f, P.t * 0.06f, 1.0f);
+            obox(lamp_, foot + up * 7.92f - P.r * (sd * 1.9f), P.r * 0.35f, up * 0.035f, P.t * 0.12f, 1.0f);
             lamp_lights_.push_back(foot + up * 7.6f - P.r * (sd * 1.9f));
+            if (!fixed) roadside::level_lamp({ post, glass }, foot, lamp_lights_.back(), -1);
         }
         // -- solid for a walker, a car, a bolt: the deck as drawn, in triangles (g_hw_deck_tris above) --
         // VIBE_OLD_DECK_BOXES=1: the boxes as before (a box round each metre of deck, a cube for each metre of parapet)

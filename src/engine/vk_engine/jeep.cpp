@@ -29,6 +29,7 @@
 #include "game/mesh_pack.h"
 #include "game/partition_mesh.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/roadside_props.h"
 #include "game/resume.h"
 #include "game/wanted.h"
 #include "engine/race_seat.h"
@@ -2795,7 +2796,8 @@ void VulkanEngine::jeep_feed_world() {
             // The streamed cap already supports the tyres and body.
             // A second upright box here would catch the bumper first.
             if (world_.aabbs[i].round!=road_rock::boulder && !ramp_wall::walk_boxes.contains(i)) take(world_.aabbs[i]);
-        for (const auto& a : pkg_colliders()) take(a);             // (the place packages': package_stream.cpp)
+        const auto& places = pkg_colliders();                      // (the place packages': package_stream.cpp)
+        for (size_t i = 0; i < places.size(); ++i) if (!roadside::pole_col(i)) take(places[i]);      // (a lamp post that can fall is hw_rail_boxes')
         for (const auto& a : obj_cols_) take(a);                   // (object fields: objects.cpp)
         hw_rail_boxes(pos, reach, ob);
         // (the rock formations are in the physics world as their own surface: rock_formations_gpu.cpp)

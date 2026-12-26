@@ -93,6 +93,7 @@ add_executable(vibe_tests
     test_gate.cpp
     test_rock_rule.cpp
     test_shark.cpp
+    test_place_poles.cpp
     test_road_surface.cpp
     test_road_decks.cpp
     test_soil_ruts.cpp

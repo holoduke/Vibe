@@ -9,6 +9,7 @@
 #include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/roadside_props.h"
 #include "engine/physics_world.h"
 #include "engine/place_package.h"      // (the chapel: a place package)
 #include "engine/world_places.h"
@@ -1185,7 +1186,16 @@ void VulkanEngine::castle_grounds_marks(const Heightmap& hm) {
                 // a timber lamp post (game/level.cpp): a Level::Loose a crater collapses, its lantern a road lantern
                 glm::vec3 base = o + p;
                 if (snap) base.y = hm.sample_world(base.x, base.z);      // (on the ground as it is here)
-                lamp_lights_.push_back(game::append_lamp_post(world_, base, glm::vec3(q.x, 0.0f, q.z), seed));
+                // (built by itself, handed to the roadside's breakable things: a car fells it, 2026-12-26)
+                static const bool fixed = std::getenv("VIBE_NO_BREAK") != nullptr;
+                game::Level one;
+                const glm::vec3 light = game::append_lamp_post(fixed ? world_ : one, base, glm::vec3(q.x, 0.0f, q.z), seed);
+                lamp_lights_.push_back(light);
+                if (!fixed) {
+                    const int col = one.aabbs.empty() ? -1 : int(world_.aabbs.size());
+                    if (col >= 0) world_.aabbs.push_back(one.aabbs.front());
+                    roadside::level_lamp(std::move(one.meshes), base, light, col);
+                }
                 ++lamps;
             }
             else if (std::sscanf(ln.c_str(), "stone_bridge %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &w) == 7) {
