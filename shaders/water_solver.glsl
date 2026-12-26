@@ -68,13 +68,15 @@ WsAt ws_at(vec2 p) {
     //  pile-ups mirrored in cell-sized facets and speckles. Four bilinear taps at the corners 1.5 cells out,
     //  each the mean of 2 x 2 cells, give the slope over a ~4-cell footprint - a box-blurred gradient - at
     //  the same four fetches.)
-    float hpp = textureLod(WS_TEX, uv + vec2( 1.5,  1.5) * tx, 0.0).x, hmp = textureLod(WS_TEX, uv + vec2(-1.5,  1.5) * tx, 0.0).x;
-    float hpm = textureLod(WS_TEX, uv + vec2( 1.5, -1.5) * tx, 0.0).x, hmm = textureLod(WS_TEX, uv + vec2(-1.5, -1.5) * tx, 0.0).x;
+    vec2 app = textureLod(WS_TEX, uv + vec2( 1.5,  1.5) * tx, 0.0).xw, amp = textureLod(WS_TEX, uv + vec2(-1.5,  1.5) * tx, 0.0).xw;
+    vec2 apm = textureLod(WS_TEX, uv + vec2( 1.5, -1.5) * tx, 0.0).xw, amm = textureLod(WS_TEX, uv + vec2(-1.5, -1.5) * tx, 0.0).xw;
+    float hpp = app.x, hmp = amp.x, hpm = apm.x, hmm = amm.x;
     r.k = k;
     r.grad = vec2((hpp + hpm) - (hmp + hmm), (hpp + hmp) - (hpm + hmm)) / (2.0 * 3.0 * cell);
     r.grad *= 1.0 / max(1.0, length(r.grad) / 0.6);          // (a cell-sized spike at a stone's face is not a facet)
     r.vel = c.yz;
-    r.foam = max(c.w, 0.0);
+    // (2026-12-26: a boat's white water showed the solver's cells as blocks: mostly the mean of the same four taps)
+    r.foam = 0.3 * max(c.w, 0.0) + 0.175 * (max(app.y, 0.0) + max(amp.y, 0.0) + max(apm.y, 0.0) + max(amm.y, 0.0));
     r.dh = c.x;
 #endif
     return r;
