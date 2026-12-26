@@ -457,3 +457,11 @@ further out (`pistol_hold.h ready_shift`).
 THE GUN COMES DOWN AS IT WENT UP: who gives `sight_aim` only while he aims (officers) lost the aim grid and the sight pose in one frame when he
 stopped: hands and gun jumped 30 cm. `update()` keeps the last aim until its weight is out and hands it to `update_now()`.
 Tests: `[pistol]`. Pictures: `VIBE_TEST_STAGES=0,1300:4t150,2.2,0.2/4t60,2.2,0.2` (the orbit in degrees) with `VIBE_SHOT_SEQ=200,14`.
+
+## The head on the crosshair (third person, not aiming)
+
+In third person the head, neck, chest and eyes turn to the crosshair while the hips go their own way: up to 75 degrees to
+either side, 43 up and 46 down (`anim/look_split.h` `kAimUp`, `kAimDown`). With the crosshair behind the back the head stays at
+its limit on the side it had. It gives way as the sights come up, and to a seat, a clip, a swim, a fall, a parachute, a talk and
+a story scene. The rule is `engine/body_drive.h` `step` (another player's copy of the body runs it too, nothing extra is sent);
+the easing is `CharacterAnimator::hold_look`. Pictures: `VIBE_TEST_TPS_AIM=<pitch>,<yaw>,0` with `VIBE_TEST_TPS_ORBIT`.

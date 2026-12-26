@@ -359,3 +359,36 @@ TEST_CASE("lananim: another player's animator has the player's tuning and holds 
     INFO("joints apart by up to " << worst << " m");
     CHECK(worst < 0.02f);
 }
+
+TEST_CASE("In third person the head goes to the crosshair, and gives way to the sights", "[anim][look][tps]") {
+    const float dt = 1.0f / 60.0f;
+    bd::Facing f;
+    Script s;                                         // standing, not aiming: the hips stay
+    bd::Aim a;
+    auto run = [&](float yaw, int n) { s.view_yaw = yaw; for (int i = 0; i < n; ++i) a = bd::step(f, drive_of(s), dt, 0.0f); };
+    s.view_pitch = 0.3f;
+    run(0.9f, 60);
+    CHECK_THAT(a.look_yaw, WithinAbs(0.9f, 0.02f));
+    CHECK_THAT(a.look_pitch, WithinAbs(0.3f, 0.02f));
+    CHECK(a.look_w > 0.99f);
+    CHECK(std::abs(a.yaw) < 0.01f);
+    // behind the back: it keeps its side while the crosshair crosses the spine, and changes it once the aim is well round
+    run(3.0f, 60);
+    CHECK(a.look_yaw > 2.0f);
+    run(-3.0f, 60);
+    CHECK(a.look_yaw > 2.0f);
+    run(-2.0f, 60);
+    CHECK_THAT(a.look_yaw, WithinAbs(-2.0f, 0.02f));
+    // both machines turn the head alike
+    Pair p;
+    s.view_yaw = -0.8f;
+    for (int i = 0; i < 90; ++i) p.frame(s, dt);
+    CHECK(p.in_own.head_look_aim);
+    CHECK(p.in_copy.head_look_aim);
+    CHECK_THAT(p.in_copy.head_look_w, WithinAbs(p.in_own.head_look_w, 0.02f));
+    CHECK_THAT(p.in_copy.head_look_pitch, WithinAbs(p.in_own.head_look_pitch, 0.02f));
+    // the sights up: the eye belongs behind them
+    s.aiming = true;
+    run(0.4f, 90);
+    CHECK(a.look_w < 0.02f);
+}

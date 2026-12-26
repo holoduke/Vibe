@@ -201,3 +201,51 @@ TEST_CASE("Somebody on foot looks about by a habit of his own, not straight ahea
     CHECK(ahead_all / total < 0.33f);
     CHECK(most > least + 0.3f);      // (people differ)
 }
+
+TEST_CASE("real asset: on foot the head follows the crosshair within a neck's reach", "[anim][animator][asset][look][tps]") {
+    AnimationSet set;
+    std::string why;
+    if (!set.load((std::string(VIBE_SOURCE_DIR) + "/assets/character/soldier.qanim").c_str(), &why)) { WARN("assets/character/soldier.qanim not loaded (" << why << "): skipped"); return; }
+    const Rig& rig = set.runtime->rig();
+    const int s2 = rig[Role::Spine2], head = rig[Role::Head];
+    struct Seen { float yaw, on_chest, pitch, fastest; };
+    auto look = [&](float yaw_deg, float pitch_deg, float walk, bool swim = false) {
+        CharacterAnimator a(set);
+        Seen r{};
+        float prev = 0.0f;
+        for (int i = 0; i < 300; ++i) {
+            CharacterAnimationInput in;
+            in.dt = 1.0f / 60.0f; in.held = HeldItem::Rifle; in.aiming = false; in.player_motion = true;
+            in.velocity = in.desired_velocity = glm::vec3(0.0f, 0.0f, -walk);
+            in.position = glm::vec3(0.0f, 0.0f, -walk * float(i) / 60.0f);
+            in.swimming = swim; in.grounded = !swim;
+            in.head_look_aim = true; in.head_look_w = 1.0f;
+            in.head_look_yaw = i < 60 ? 0.0f : glm::radians(yaw_deg); in.head_look_pitch = i < 60 ? 0.0f : glm::radians(pitch_deg);
+            a.update(in);
+            const float hy = flat_yaw(a, head);
+            if (i > 1) r.fastest = std::max(r.fastest, std::abs(wrap_angle(hy - prev)) * 60.0f);
+            prev = hy;
+        }
+        const glm::vec3 f = glm::mat3(a.model()[size_t(head)]) * glm::vec3(0.0f, 0.0f, -1.0f);
+        r.yaw = glm::degrees(prev + a.eyes().x);
+        r.on_chest = glm::degrees(wrap_angle(prev - flat_yaw(a, s2)));
+        r.pitch = glm::degrees(std::asin(std::clamp(f.y, -1.0f, 1.0f)));
+        return r;
+    };
+    for (const float walk : { 0.0f, 1.5f }) {
+        const Seen right = look(50.0f, 0.0f, walk), left = look(-50.0f, 0.0f, walk), far_r = look(150.0f, 0.0f, walk);
+        const Seen up = look(0.0f, 80.0f, walk), down = look(0.0f, -80.0f, walk);
+        INFO("walk " << walk << ": right " << right.yaw << " left " << left.yaw << " far " << far_r.yaw << " (on the chest " << far_r.on_chest
+             << ", fastest " << far_r.fastest << " rad/s), up " << up.pitch << " down " << down.pitch);
+        CHECK_THAT(right.yaw, WithinAbs(50.0f, 6.0f));
+        CHECK_THAT(left.yaw, WithinAbs(-50.0f, 6.0f));
+        CHECK(far_r.yaw > 60.0f);                       // as far as it goes ...
+        CHECK(far_r.yaw < 80.0f);
+        CHECK(std::abs(far_r.on_chest) < 55.0f);        // ... which is within a neck
+        CHECK(far_r.fastest < 9.0f);
+        CHECK(up.pitch > 25.0f); CHECK(up.pitch < 45.0f);
+        CHECK(down.pitch < -25.0f); CHECK(down.pitch > -55.0f);
+    }
+    // swimming, the stroke has the head
+    CHECK(std::abs(look(60.0f, 0.0f, 1.0f, true).yaw - look(0.0f, 0.0f, 1.0f, true).yaw) < 3.0f);
+}
