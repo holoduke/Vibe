@@ -74,7 +74,7 @@ void VulkanEngine::kites_tick(float) {
         // the line: straight pieces along its sag, as thick as a line is close by and never under what a pixel can show
         for (int j = 0; j < kites::kLine; ++j) {
             const glm::vec3 p = kites::line(from, P.knot, float(j) / kites::kLine), q = kites::line(from, P.knot, float(j + 1) / kites::kLine), d = q - p;
-            const float w = std::max(0.0011f, 0.00065f * glm::distance(eye, glm::clamp(eye, glm::min(p, q), glm::max(p, q)))); const glm::vec3 x = glm::normalize(d), s = glm::normalize(glm::cross(x, glm::vec3(0.1f, 1, 0.2f)));
+            const float w = std::max(0.0011f, 0.00052f * glm::distance(eye, glm::clamp(eye, glm::min(p, q), glm::max(p, q)))); const glm::vec3 x = glm::normalize(d), s = glm::normalize(glm::cross(x, glm::vec3(0.1f, 1, 0.2f)));
             glm::mat4 T(1.0f); T[0] = glm::vec4(d, 0); T[2] = glm::vec4(s * w, 0); T[1] = glm::vec4(glm::cross(s, x) * w, 0); T[3] = glm::vec4(p, 1); draw(K.line[j], "cord", T);
         }
         glm::mat4 R(1.0f); R[0] = glm::vec4(a.x, 0, a.y, 0); R[2] = glm::vec4(r.x, 0, r.y, 0); R[3] = glm::vec4(K.hand, 1); draw(K.reel, "reel", R);
