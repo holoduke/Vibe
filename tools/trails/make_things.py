@@ -116,6 +116,97 @@ for i in range(5):                       # a stepping stone, its worn top at 0, 
     for k in range(r.choice((1,2))): a = r.uniform(0,TAU); slab('stone2',V(cos(a)*.40,sin(a)*.36,-.46),.17,.14,.22,r,10)
     done('ford_%d'%i)
 
+# A HIKERS' CAMP (2026-12-26): doors and faces look toward Y-. The fire: a ring of stones, ash, charred wood leaning together.
+r = random.Random(410)
+for k in range(11):
+    a = TAU*(k+r.uniform(-.2,.2))/11; q = .50+r.uniform(-.03,.04)
+    lump('stone' if k%3 else 'stone2',(q*cos(a),q*sin(a),.045),r.uniform(.10,.15),r.uniform(.09,.12),r.uniform(.08,.12),2.6,10,7,.07)
+grid('ash',[[V(.44*j/6*cos(TAU*i/20),.44*j/6*sin(TAU*i/20),.055-.045*(j/6)**2+.010*sin(i*2.1+j)*(0 < j < 6)) for i in range(21)] for j in range(7)],closed=True)
+for k in range(7):
+    a = TAU*k/7+r.uniform(-.25,.25); hose('char',[(.36*cos(a),.36*sin(a),.05),(.18*cos(a+.1),.18*sin(a+.1),.17),(.02*cos(a),.02*sin(a),.30+r.uniform(-.03,.05))],[.040,.037,.026],9)
+for k in range(4): a = r.uniform(0,TAU); hose('char',[(.30*cos(a),.30*sin(a),.06),(-.20*cos(a+.5),-.20*sin(a+.5),.08)],.034,8)
+done('camp_fire')
+
+for i in range(2):                       # a log to sit on, its top hewn flat, held by two stones
+    r = random.Random(420+i); n = 10; L = 1.9; R0 = .20; top = .322; arc = [pi*.80+pi*1.40*k/14 for k in range(15)]; rows = []
+    for k in range(n+1): q = R0*(1+.05*sin(k*1.3+i*2)); rows.append([V(-L/2+L*k/n,q*cos(b),top+q*sin(b)) for b in arc])
+    grid('bark',[[row[j] for row in rows] for j in range(15)])
+    zt = min(rows[0][0].z,rows[-1][0].z)
+    grid('split',[[V(-L/2+L*k/n,y,zt+.012+.004*sin(k*1.1+y*20)) for k in range(n+1)] for y in (-.165,-.08,0,.08,.165)])
+    for row,sd in ((rows[0],-1),(rows[-1],1)):
+        for j in range(14): face('split',(V(row[0].x,0,top+.05),row[j],row[j+1]),(V(sd,0,0),)*3,((0,0),(row[j].y,row[j].z),(row[j+1].y,row[j+1].z)))
+        face('split',(V(row[0].x,0,top+.05),row[14],row[0]),(V(sd,0,0),)*3,((0,0),(row[14].y,row[14].z),(row[0].y,row[0].z)))
+    for x in (-.62,.58):
+        for y in (-.17,.17): lump('stone2',(x,y,.07),.12,.09,.14,2.6,9,6,.07)
+    done('camp_seat_%d'%i)
+
+def dome(fly, trim, seed):               # a two-pole dome tent: taut over the poles, hollow between them, a porch over its door
+    r = random.Random(seed); W,D,H = 1.18,1.08,1.16; nu,nv = 48,14
+    def P(i,j,o=0.):
+        a = TAU*i/nu; t = j/nv; e = t*pi/2; q = abs(sin(2*a)); hang = 1-.13*(1-q**1.4)*sin(e*2)**1.1 if t < 1 else 1        # (a pole at each corner)
+        sq = (abs(cos(a))**3.2+abs(sin(a))**3.2)**(-1/3.2); w = cos(e)**.78 if t < 1 else 0
+        return V((W+o)*sq*cos(a)*w*hang,(D+o)*sq*sin(a)*w*hang,-.05+(H+o)*sin(e)**.95+.004*sin(9*a+5*t*3)*(1-t))
+    door = lambda i: abs(((i/nu*TAU-1.5*pi)+pi)%TAU-pi) < .50
+    for j in range(nv):
+        for i in range(nu):
+            m_ = ((i+.5)/nu*TAU-1.5*pi+pi)%TAU-pi; open_ = abs(m_) < .46 and j < 8
+            q = [P(i,j),P(i+1,j),P(i+1,j+1),P(i,j+1)]; c = V(0,0,.25); N = []
+            for (ii,jj),v in zip(((i,j),(i+1,j),(i+1,j+1),(i,j+1)),q):
+                du = P(ii+1,min(jj,nv-1))-P(ii-1,min(jj,nv-1)); dv = P(ii,min(jj+1,nv))-P(ii,max(jj-1,0)); m2 = du.cross(dv); N.append(m2.normalized() if m2.length > 1e-6 else V(0,0,1))
+            U = [(ii/nu*6,jj/nv*1.8) for ii,jj in ((i,j),(i+1,j),(i+1,j+1),(i,j+1))]; g = trim if j == 0 else fly
+            if open_:                    # the way in: dark inside, its flap rolled aside
+                q2 = [v*.93+V(0,.10,0) for v in q]; face('tentin',q2,N,U); continue
+            if j == nv-1: face(g,q[:3],N[:3],U[:3]); face('tentin',[q[2],q[1],q[0]],[-N[2],-N[1],-N[0]],U[:3])
+            else: face(g,q,N,U); face('tentin',[v*.995 for v in q[::-1]],[-v for v in N[::-1]],U[::-1])
+    for s_ in (1,-1):                    # the poles, in their sleeves, ends in the ground
+        for a in (pi/4,): 
+            pts = []
+            for k in range(25):
+                t = -1+2*k/24; b = a if s_ > 0 else pi-a; o = b if t > 0 else b+pi; j = (1-abs(t))*nv; j0 = int(min(j,nv-1)); f = j-j0; i_ = (o%TAU)/TAU*nu
+                pts.append(P(i_,j0,.012).lerp(P(i_,j0+1,.012),f))
+            hose(trim,pts,.0125,7)
+    x0 = .56; roll = [V(-x0,-D*.98,.02),V(-x0*.98,-D*.90,.30),V(-x0*.80,-D*.70,.62)]; hose(fly,roll,[.050,.046,.036],9)
+    grid('tentin',[[V(-.95+1.9*i/6,-.90+1.75*j/6,.012+.006*sin(i*2+j)) for i in range(7)] for j in range(7)])
+    grid('mat',[[V(-.52+.50*i/6,-.78+1.55*j/10,.050+.020*sin(pi*i/6)) for i in range(7)] for j in range(11)]); lump('bag',(.26,-.10,.10),.29,.72,.085,3.2,14,10,.05); lump('bag',(-.28,.50,.13),.20,.13,.075,2.6,12,8,.04)
+    for sx in (-1,1):
+        for sy in (-1,1):
+            a0 = P(nu*(.125 if (sx,sy) == (1,1) else .375 if (sx,sy) == (-1,1) else .625 if (sx,sy) == (-1,-1) else .875),7,.012); b0 = V(sx*1.75,sy*1.62,.03); hose('cord',[a0,(a0+b0)/2-V(0,0,.03),b0],.0035,5,caps=False); hose('nail',[b0+V(sx*.02,sy*.02,.05),b0-V(sx*.05,sy*.05,.12)],.006,6)
+dome('fly_green','fly_dark',1); done('camp_tent_0')
+dome('fly_rust','fly_dark',2); done('camp_tent_1')
+
+def ridge():                             # an old canvas tent on two poles, its doors tied back
+    W,D,H = 1.10,1.15,1.52; n = 14; m = 10
+    for s in (-1,1):
+        P = [[V(s*(W*(1-k/m)+.0),-D+2*D*i/n,max(-.06,H*k/m-.10*sin(pi*k/m)*(.55+.45*sin(pi*i/n)))-.045*sin(pi*i/n)*(k/m)**2+.004*sin(i*2.2+k*1.7)) for i in range(n+1)] for k in range(m+1)]
+        if s < 0: P = [row[::-1] for row in P]
+        grid('canvas',P); grid('tentin',[[v-V(s*.006,0,.006) for v in row[::-1]] for row in P])
+        if True:                         # its back, and the two door leaves drawn aside
+            B = [[V(s*W*(1-k/m)*i/6,D-.012*sin(i*1.3),H*k/m-.05) for i in range(7)] for k in range(m+1)]; B = B if s < 0 else [r_[::-1] for r_ in B]; grid('canvas',B,two=True)
+            F = [[V(s*(W*(1-k/m))*(1-(i/5)*(.16+.80*(k/m)**1.5)),-D+.05*sin(i*2.4)*(1-k/m)-.02,H*k/m-.04) for i in range(6)] for k in range(m+1)]; F = F if s > 0 else [r_[::-1] for r_ in F]; grid('canvas',F,two=True)
+    for y in (-D-.04,D+.04): hose('split',[(0,y,-.2),(.004,y,.8),(0,y,H+.12)],[.024,.023,.020],10); b0 = V(0,y*1.95,.03); hose('cord',[(0,y,H+.05),(0,y*1.45,H*.5),b0],.005,6,caps=False); hose('split',[b0+V(0,.02 if y > 0 else -.02,.10),b0-V(0,0,.15)],.012,6)
+    for s in (-1,1):
+        for y in (-D,0,D): b0 = V(s*1.72,y*1.08,.03); hose('cord',[(s*W*.62,y,H*.38-.05),b0],.004,5,caps=False); hose('split',[b0+V(s*.02,0,.09),b0-V(s*.04,0,.14)],.011,6)
+    grid('tentin',[[V(-1.0+2.0*i/6,-1.05+2.1*j/6,.012+.006*sin(i*2+j)) for i in range(7)] for j in range(7)])
+    lump('bag',(-.42,.05,.11),.30,.78,.09,3.2,14,10,.05); lump('mat',(.42,.05,.08),.30,.80,.055,4.,14,8,.02); lump('bag',(.42,.66,.16),.20,.12,.07,2.6,12,8,.04)
+ridge(); done('camp_tent_2')
+
+r = random.Random(450)                   # firewood: split pieces in a low stack, some fallen off, an axe in a block
+for row in range(4):
+    for k in range(7-row): a = V(-.42+.135*k+.068*row,-.20+r.uniform(-.03,.03),.055+.105*row); hose('bark' if r.random() < .55 else 'split',[a,a+V(r.uniform(-.01,.01),.42,r.uniform(-.008,.008))],r.uniform(.050,.062),7)
+for k in range(3): a = r.uniform(0,TAU); c = V(.75+r.uniform(-.15,.2),r.uniform(-.35,.35),.05); d = V(cos(a),sin(a),0)*.2; hose('bark',[c-d,c+d],.052,8)
+hose('bark',[(-.95,0,-.05),(-.95,0,.36)],.16,14); grid('split',[[V(-.95+.155*j/2*cos(TAU*i/14),.155*j/2*sin(TAU*i/14),.362) for i in range(15)] for j in range(3)],closed=True)
+hose('split',[(-.95,.02,.40),(-.78,.05,.62),(-.62,.08,.82)],[.016,.015,.018],8); box('metal',V(-1.03,-.012,.33),V(-.93,.012,.45))
+done('camp_wood')
+
+r = random.Random(460)                   # what lies about: a kettle, mugs, a rucksack against a stone, a folded blanket, a cool box
+turn('metal',[(.0,.0),(.075,.0),(.092,.02),(.095,.09),(.078,.135),(.045,.150),(.045,.158),(.012,.162),(.012,.178),(.0,.180)],20,.8,caps=False); hose('metal',[(.085,0,.05),(.125,0,.10),(.150,0,.145)],[.014,.011,.009],8); hose('nail',[(-.07,0,.13),(-.05,0,.22),(.05,0,.22),(.07,0,.13)],.004,6)
+for x,y in ((.24,-.10),(.32,.07)):
+    with fr((x,y,0)): turn('mug',[(.036,0),(.039,.004),(.039,.080),(.036,.080),(.035,.008),(0,.006)],16,.8,caps=False); hose('mug',[(.038,0,.066),(.064,0,.060),(.062,0,.026),(.038,0,.018)],.004,6)
+with fr((-.55,.10,0)):
+    lump('fly_rust',(0,0,.30),.19,.13,.31,3.2,16,12,.05); lump('fly_dark',(0,-.12,.20),.13,.06,.13,3.,12,8,.05); lump('fly_dark',(0,0,.60),.17,.12,.07,2.8,12,8,.05); hose('mat',[(-.21,.02,.70),(.21,.02,.70)],.065,12); lump('stone2',(0,.24,.10),.24,.16,.22,2.4,11,8,.08)
+box('chest',V(.60,-.17,0),V(1.04,.15,.27)); box('fly_dark',V(.59,-.18,.27),V(1.05,.16,.33)); lump('blanket',(.82,-.01,.37),.20,.14,.045,5.,14,8,.03)
+done('camp_kit')
+
 def words(text, size, align):
     cu = bpy.data.curves.new('t','FONT'); cu.body = text; cu.size = size; cu.resolution_u = 2; cu.align_x = align; cu.align_y = 'CENTER'
     ob = bpy.data.objects.new('t',cu); bpy.context.scene.collection.objects.link(ob); bpy.context.view_layer.update()

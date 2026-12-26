@@ -3671,6 +3671,44 @@ TEST_CASE("With trails known the hikers keep to them, all day, and are gone at n
     for (const auto& v : w.state()) if (hiker(v)) CHECK(v.hidden);
 }
 
+TEST_CASE("Hikers sit round the fire of the camp nearest to a player", "[npc][hikers][camps]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
+    w.set_ground([](float x, float) { return 61.f + .01f*x; }, [](float, float) { return true; });
+    std::vector<glm::vec2> a;
+    for (int i = 0; i < 160; ++i) a.push_back({ 3000.f + 7.f*float(i), -900.f });
+    w.set_trails({ a });
+    std::vector<npc::World::Camp> camps;
+    for (const glm::vec2 at : { glm::vec2(3300.f, -880.f), glm::vec2(5200.f, -880.f) }) {
+        npc::World::Camp c{ at, {} };
+        for (int k = 0; k < 6; ++k) { const float g = float(k)*1.0472f; c.seats.push_back({ at.x - 1.95f*std::sin(g), at.y + 1.95f*std::cos(g), g }); }      // (each looks at the fire)
+        camps.push_back(c);
+    }
+    w.set_camps(camps, .45f);
+    w.set_time_of_day(19.f);
+    w.populate(10, 0);
+    const auto sitting = [&](glm::vec2 fire) {
+        int n = 0;
+        for (const auto& v : w.state()) if (v.kind == npc::Kind::Person && npc::is_hiker(v.look) && !v.hidden && v.pose == npc::Pose::Sit) {
+            const glm::vec2 d(fire.x - v.pos.x, fire.y - v.pos.z);
+            if (glm::length(d) > 2.5f) continue;
+            CHECK(std::abs(v.pos.y - (61.f + .01f*v.pos.x + .45f)) < .01f);
+            CHECK(glm::dot(glm::normalize(d), glm::vec2(std::sin(v.yaw), -std::cos(v.yaw))) > .95f);
+            ++n;
+        }
+        return n;
+    };
+    w.set_eyes({ glm::vec3(3300.f, 63.f, -700.f) });
+    for (int t = 0; t < 60; ++t) w.update(.05f);
+    CHECK(sitting(camps[0].fire) == 4);
+    CHECK(sitting(camps[1].fire) == 0);
+    // (gone over to the other camp when the player is there - also when he comes from nowhere, right beside it)
+    w.set_eyes({ glm::vec3(5200.f, 63.f, -872.f) });
+    for (int t = 0; t < 60; ++t) w.update(.05f);
+    CHECK(sitting(camps[0].fire) == 0);
+    CHECK(sitting(camps[1].fire) == 4);
+}
+
 TEST_CASE("Only a hiker has a hiker's look", "[npc][hikers]") {
     npc::World w;
     REQUIRE(w.load_site_text(kSite, glm::vec3(0)));

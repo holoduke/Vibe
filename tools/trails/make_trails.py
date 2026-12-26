@@ -28,7 +28,7 @@ if '--picture' in args:
 EXE = os.path.join(ROOT, args[0] if args else 'build', 'vibe_roadbake.exe')
 DS, DD, NA, SEG = 0.25, 0.125, 64, 2.0
 LO, HI = -0.36, 0.12
-POSTS, CAIRNS, BENCHES, THINGS = [], [], [], []
+POSTS, CAIRNS, BENCHES, THINGS, CAMPS = [], [], [], [], []; CAMPS_WANTED = [0]
 
 def near(p):
     """At points: height, then find_trails.py ground()'s: metres to a stream's edge, its surface, half width, flow x, z, metres across, river, woods."""
@@ -53,10 +53,11 @@ def read(path):
         w = l.split('#')[0].split()
         if not w: continue
         if w[0] == 'find': rule = True; continue        # (find_trails.py's rules, up to the next block)
-        if w[0] in ('trail', 'post', 'cairn', 'bench'): rule = False
+        if w[0] in ('trail', 'post', 'cairn', 'bench', 'camps'): rule = False
         if rule: continue
         if w[0] == 'trail': out.append(dict(name=w[1], grade=.14, use=.7, above=-1e9, box=120., cairns=0., stone=0., found=0., river=0., at=[], over=[]))
         elif w[0] == 'post': POSTS.append(dict(name=w[1], at=(float(w[2]), float(w[3])), side=float(w[4]), arms=[]))
+        elif w[0] == 'camps': CAMPS_WANTED[0] = int(w[1])
         elif w[0] == 'arm': POSTS[-1]['arms'].append((w[1], 1 if w[2] == '+' else -1, float(w[3]), ' '.join(w[4:])))
         elif w[0] == 'bench': BENCHES.append(tuple(map(float, w[1:5])))
         elif w[0] == 'cairn': CAIRNS.append(tuple(map(float, w[1:4])))
@@ -164,6 +165,48 @@ def cuts(T, p):
         n = (len(q) - 1) // int(SEG / DS) * int(SEG / DS) + 1
         if n < 17: continue
         out.append((dict(T, name='%s_c%d' % (T['name'], len(out)), use=float(r.uniform(.16, .34)), cairns=0., over=[], cut=1), q[:n]))
+    return out
+
+def camps(TR, W, n):
+    """Where hikers pitch their tents: level dry ground a little off a trail, in the edge of a wood, by water if there is any, far from
+    the road's end and from each other. Each gets its own trodden ground - a way in and round the fire - as one more (short) trail."""
+    C = []; every = np.concatenate([p[::4] for p in W]); B = built(); a8 = np.arange(8) * np.pi / 4; ring = np.column_stack([np.cos(a8), np.sin(a8)])
+    for ti, (T, p) in enumerate(zip(TR, W)):
+        if T.get('cut') or T['cairns'] or len(p) * DS < 300: continue
+        for s in np.arange(130, len(p) * DS - 130, 9):
+            i = int(s / DS); t = p[i + 12] - p[i - 12]; t /= np.hypot(*t)
+            for side in (-1, 1):
+                for off in (11.5, 15., 19.):
+                    q = p[i] + np.array([-t[1], t[0]]) * side * off
+                    if np.hypot(*(every - q).T).min() < 9.5 or any(b[0] - 25 < q[0] < b[2] + 25 and b[1] - 25 < q[1] < b[3] + 25 for b in B): continue
+                    C.append((ti, i, *q))
+    C = np.array(C); Q = C[:, 2:4]; v = near(Q); X = np.concatenate([Q[:, None], Q[:, None] + ring * 3.2, Q[:, None] + ring * 6.2], 1)
+    H = heights(X[..., 0], X[..., 1]); _, no = heights(X[:, 1:, 0], X[:, 1:, 1], True)
+    e3, e6 = np.ptp(H[:, :9], axis=1), np.ptp(H, axis=1); wet = v[:, 0] - v[:, 2]
+    ok = (e3 < .55) & (e6 < 1.5) & (no.max(1) == 0) & (v[:, 1] > 9) & ((v[:, 1] > 90) | (wet > 1.2)) & (v[:, 8] < .8)
+    score = 1.6 * (v[:, 1] < 45) + .8 * (v[:, 1] < 25) + 1.2 * np.exp(-((v[:, 8] - .42) / .25) ** 2) - e3 - .5 * e6; score[~ok] = -9; got = []
+    while len(got) < n and score.max() > -5:
+        k = int(np.argmax(score)); ti, i = int(C[k, 0]), int(C[k, 1]); q = Q[k]; got.append(k); score[np.hypot(*(Q - q).T) < 1100] = -9
+        f = W[ti][i] - q; L = np.hypot(*f); f /= L; m = np.array([-f[1], f[0]]); r = np.random.default_rng(int(abs(q[0])) + 11)
+        u = np.linspace(0, 1, 40)[:, None]; way_ = W[ti][i] + (q + f * 2.0 - W[ti][i]) * u + m * np.sin(u * 2 * np.pi) * r.uniform(-.5, .5)
+        h = np.linspace(0, 2 * np.pi * 1.04, 60)[1:, None]; loop = q + (f * np.cos(h) + m * np.sin(h)) * (2.0 + .15 * np.sin(3 * h + 1))
+        l = np.concatenate([way_, loop]); d = np.r_[0, np.cumsum(np.hypot(*np.diff(l, axis=0).T))]; c = np.arange(0, int(d[-1] / SEG) * int(SEG / DS) + 1) * DS
+        TR.append(dict(TR[ti], name='camp_%d' % len(CAMPS), use=.75, over=[], cairns=0., cut=1, camp=float(L))); W.append(np.column_stack([np.interp(c, d, l[:, 0]), np.interp(c, d, l[:, 1])]))
+        CAMPS.append((q, f, m, float(H[k, 0]))); print('  camp by %s at %.0f %.0f: level within %.2f m, water %.0f m off, wood %.2f' % (TR[ti]['name'], *q, e6[k], v[k, 1], v[k, 8]))
+
+def camp_things():
+    """The fire, the logs round it with who sits there (`seat`: x z, the way he looks), the tents behind them with their doors to the fire."""
+    out = []
+    for k, (q, f, m, _) in enumerate(CAMPS):
+        r = np.random.default_rng(300 + k); at = lambda a, d: q + (f * np.cos(a) + m * np.sin(a)) * d; yaw = lambda d: float(np.arctan2(-d[0], -d[1]))
+        out += ['camp %.3f %.3f' % tuple(q), ('camp_fire', *q, r.uniform(0, 6.28), 1, 0)]
+        for a in (np.pi + r.uniform(-.15, .15), np.pi * .5 + r.uniform(-.2, .1), -np.pi * .5 + r.uniform(-.1, .2)):
+            c = at(a, 1.95); d = (q - c) / np.hypot(*(q - c)); e = np.array([-d[1], d[0]]); out.append(('camp_seat_%d' % r.integers(2), *c, yaw(d), 1, 0))
+            for o in (-.42, .42): out.append('seat %.3f %.3f %.4f' % (*(c + e * o), np.arctan2(d[0], -d[1])))
+        kinds = [0, 1, 2]; r.shuffle(kinds)
+        for j, a in enumerate((np.pi * .78, -np.pi * .80, np.pi * .33)[:3 if k % 2 == 0 else 2]):
+            a += r.uniform(-.1, .1); c = at(a, r.uniform(5.0, 5.5)); d = q - c; d = d / np.hypot(*d); out.append(('camp_tent_%d' % kinds[j], *c, yaw(d) + r.uniform(-.25, .25), 1, 0))
+        out.append(('camp_wood', *at(-np.pi * .36, 3.4), r.uniform(0, 6.28), 1, 0)); out.append(('camp_kit', *at(np.pi, 3.35), yaw(f) + r.uniform(-.4, .4), 1, 0))
     return out
 
 def rain(H, bare, per, side, rng):
@@ -292,6 +335,7 @@ def things(shown):
         if not T['cairns']: continue
         for s in np.arange(T['cairns'] * .6, len(p) * DS - 10, T['cairns']):
             i = int((s + r.uniform(-8, 8)) / DS); cairn(spot(p, p[i], r.choice([-1, 1]), 1.35)[1], r.uniform(.75, 1.05))
+    out += camp_things()
     with open(os.path.join(ROOT, 'assets/world/home.trailthings'), 'w', newline='\n') as f:
         f.write('# Written by tools/trails/make_trails.py. What stands on the trails: kind x z yaw scale over-the-ground; `arm` lines are for make_things.py.\n')
         for T, *_ in shown: out += overs(T)
@@ -322,6 +366,7 @@ def strip(p, T, seed):
     dry = np.ones(n)                             # (0 where a brook is gone over: no tread there)
     for _, ax, az, bx, bz, *_r in T['over']:
         i, j = np.argmin(np.hypot(*(p - (ax, az)).T)), np.argmin(np.hypot(*(p - (bx, bz)).T)); dry = np.minimum(dry, np.clip(np.maximum(i - np.arange(n), np.arange(n) - j) * DS / .7, 0, 1))
+    if T.get('camp'): half = np.where(s > T['camp'] - 2.6, .85 + .3 * vn(s / 1.7, seed), half); edge = np.maximum(half[:, None] + side_(1.9, .4, 1) + side_(.6, .2, 2), .12); bare = .92 / (1 + np.exp((np.abs(d) - edge) / .12)); press = -bare * .03
     if not T.get('cut'): press = logs(p, nrm, H, press, bare, half, use, seed, T['stone'], dry, 2 if T['river'] else 1 if T['found'] else 0)
     cut, flow = rain(H + press, bare, 22, .55, np.random.default_rng(seed))
     rel = press + cut
@@ -355,6 +400,7 @@ def main():
         W = [join(p, by[T['name'][:-2]]) if T['found'] and T['name'].endswith('_b') else p for T, p in zip(TR, W)]
         for T, p in [x for x in zip(TR, W) if x[0]['found'] and not x[0]['river']]:
             for t, q in cuts(T, p): TR.append(t); W.append(q)
+        camps(TR, W, CAMPS_WANTED[0])
         made = list(ex.map(one, range(len(TR)), TR, W))
     THINGS[:] = [t for r in made for t in r[4]]
     for ti, (T, p, q, H, _, lie) in enumerate(made):

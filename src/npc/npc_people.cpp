@@ -1723,10 +1723,54 @@ void World::Impl::step_trail_hiker(Agent& a, float dt) {
     if (!with && hrng.chance(dt / 150.f)) a.hk_wait = hrng.range(6.f, 30.f);
 }
 
+// A CAMPER (2026-12-26): on his log at the fire, a mug in his hand or talking with who sits beside him. He is at the camp nearest to a
+// player, moved there while nobody is near enough to see it. Driven off by a shot, he comes back round the fire and sits down again.
+void World::Impl::step_camper(Agent& a, float dt) {
+    int best = -1; float bd = 1e9f, here = 1e9f;
+    for (size_t i = 0; i < camps.size(); ++i) {
+        float d = 1e9f;
+        for (const glm::vec3& e : eyes) d = std::min(d, glm::distance(glm::vec2(e.x, e.z), camps[i].fire));
+        if (int(i) == a.hk_camp) here = d;
+        if (d < bd) { bd = d; best = int(i); }
+    }
+    const float hour = std::fmod(hours, 24.f);
+    // (from two in the morning until six they sleep; in the middle of the day two of the four are out walking)
+    const bool home_ = !(hour > 2.f && hour < 6.f) && (a.hk_camper < 2 || hour < 10.5f || hour > 15.5f);
+    if (a.hk_camp != best && here > 420.f) { a.hk_camp = best; a.hk_on = home_; a.hidden = true; here = bd; }
+    if (a.hk_camp < 0 || camps[size_t(a.hk_camp)].seats.empty() || here > 420.f || (a.hk_on != home_ && here > 130.f)) a.hk_on = home_ && a.hk_camp >= 0 && here <= 420.f;
+    if (!a.hk_on || a.hk_camp < 0 || camps[size_t(a.hk_camp)].seats.empty()) { a.hk_on = false; a.hidden = true; a.speed = a.walk_v = 0.f; a.pose = Pose::Stand; return; }
+    const Camp& c = camps[size_t(a.hk_camp)];
+    static constexpr int kPlace[kCampers] = { 0, 1, 3, 4 };      // (two side by side, the others each on a log of his own or the next)
+    const glm::vec3 s = c.seats[size_t(kPlace[a.hk_camper % kCampers]) % c.seats.size()];
+    const glm::vec2 fwd(std::sin(s.z), -std::cos(s.z)), seat(s.x, s.y), stand = seat + fwd * .50f;
+    glm::vec2 p(a.pos.x, a.pos.z);
+    if (a.hidden || (a.pose != Pose::Sit && glm::distance(p, stand) < .22f)) {
+        a.hidden = false; a.pose = Pose::Sit; a.speed = a.walk_v = 0.f; a.yaw = s.z;
+        a.pos = glm::vec3(seat.x, ground_h(seat.x, seat.y) + camp_top, seat.y);
+        a.from = glm::vec3(stand.x, ground_h(stand.x, stand.y), stand.y);
+        a.item = a.hk_camper % 2 ? uint8_t(Item::Cup) : uint8_t(0);
+        return;
+    }
+    if (a.pose == Pose::Sit) {
+        a.style = a.item ? 0 : (int(hours * 60.f / 3.f) + a.hk_camper) % 3 ? 3 : 0;
+        return;
+    }
+    // back to the log, round the fire
+    glm::vec2 d = stand - p; const float l = std::max(glm::length(d), 1e-3f); d /= l;
+    const glm::vec2 q = p - c.fire; const float r = glm::length(q);
+    if (l > 1.f && r < 2.2f && glm::dot(d, q) < 0.f) { const glm::vec2 t(-q.y, q.x); d = glm::normalize((glm::dot(t, d) < 0.f ? -t : t) / std::max(r, .1f) + q * (r < 1.2f ? .8f : .1f)); }
+    a.style = 0; a.item = 0;
+    a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d) - a.yaw), -3.5f * dt, 3.5f * dt));
+    a.walk_v += std::clamp(std::min(1.15f, .35f + l) - a.walk_v, -3.f * dt, 2.f * dt);
+    p += d * std::min(a.walk_v * dt, l);
+    a.pos = glm::vec3(p.x, ground_h(p.x, p.y), p.y); a.speed = a.walk_v; a.pose = Pose::Walk;
+}
+
 void World::Impl::step_hiker(Agent& a, float dt) {
 
     if (a.gone > 0.0f) { a.gone -= dt; if (a.gone <= 0.0f) { a.hk_on = false; a.look = dressed(uint8_t(hrng.pick(256)), Hiker); } return; }
     if (!ground_h || eyes.empty()) { a.hidden = true; a.hk_on = false; return; }
+    if (a.hk_camper >= 0) { step_camper(a, dt); return; }
     if (a.hk_trail >= 0 && !trails.empty()) { step_trail_hiker(a, dt); return; }
     auto excluded = [&](glm::vec2 point) {
         return std::any_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.inside(point);});

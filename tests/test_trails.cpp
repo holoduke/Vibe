@@ -1,6 +1,7 @@
 // The walking trails (engine/trails.h): the shipped network is whole, runs where home.trails says, and a broken file is no trails.
 #include <catch2/catch_test_macros.hpp>
 #include "engine/trails.h"
+#include "engine/camps.h"
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -71,10 +72,11 @@ TEST_CASE("trails: what stands on them has a model and its place", "[trails]") {
         std::string k; float x = 0, z = 0, yaw = 0, s = 0, dy = 0;
         if (!(is >> k >> x >> z >> yaw >> s >> dy)) continue;
         INFO(l);
-        if (k == "over") continue;                                      // (the walkers' floor over a brook, no model: its own test below)
+        if (k == "over" || k == "seat" || k == "camp") continue;                                      // (the walkers' floor over a brook, no model: its own test below)
         CHECK(models.count(k) == 1);
         const std::string what = k.substr(0, k.find('_'));
         ++count[what];
+        if (what == "camp") { CHECK(n.within(x, z, 8.0f)); continue; }      // (on its own trodden ground; its own test below)
         if (what == "deck" || what == "rail" || what == "ford") { CHECK(n.within(x, z, 1.0f)); CHECK(dy > 10.0f); continue; }      // (over a brook, at a height of their own)
         if (what == "root") CHECK(std::abs(dy) < 0.4f);
         if (what == "log" || what == "sill" || what == "root") CHECK(n.within(x, z, what == "root" ? 0.7f : 0.3f));      // across the tread (a root comes in from its tree)
@@ -139,4 +141,21 @@ TEST_CASE("trails: where one goes over a brook there is a floor from bank to ban
         CHECK_FALSE(trails::over_at(all, 0.5f * (o.ax + o.bx) - (o.bz - o.az) * s, 0.5f * (o.az + o.bz) + (o.bx - o.ax) * s, y));
     }
     CHECK(trails::overs("log_1 1 2 3 4 5\nover 1 2\n").empty());
+}
+
+TEST_CASE("trails: a camp has its fire, its seats and dry level ground a little off the way", "[trails][camps]") {
+    std::ifstream f("assets/world/home.trailthings", std::ios::binary);
+    REQUIRE(f);
+    const auto all = vibe::camps::read(std::string((std::istreambuf_iterator<char>(f)), {}));
+    CHECK(all.size() >= 3);
+    for (const auto& c : all) {
+        CAPTURE(c.x, c.z);
+        REQUIRE(c.seats.size() == 6);
+        for (const auto& s : c.seats) {
+            const float dx = c.x - s.x, dz = c.z - s.z, d = std::hypot(dx, dz);
+            CHECK(d > 1.7f); CHECK(d < 2.3f);                                             // (near enough to be warm, not in it)
+            CHECK((dx * std::sin(s.yaw) - dz * std::cos(s.yaw)) / d > 0.9f);             // he looks at the fire
+        }
+        for (const auto& o : all) if (&o != &c) CHECK(std::hypot(o.x - c.x, o.z - c.z) > 900.0f);
+    }
 }

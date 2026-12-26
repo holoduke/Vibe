@@ -36,6 +36,7 @@
 #include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/trails.h"
+#include "engine/camps.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/plant_gpu.h"
 #include "engine/jobs.h"
@@ -543,6 +544,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         // (beside a river high in the land the ground is as wet as by the sea's level: alders and aspens, wild_trees.h `wet`)
         if (globe::current().home && s.alt > 6.5f && wc::stream_distance(glm::vec2(x, z), wl) < 14.0f) { s.alt = 6.5f; s.cover *= 0.4f; }
         return !(world_highway_distance(x, z) < margin || world_site_clearing(x, z) || world_track_works(x, z, margin - 9.0f) ||
+                 (globe::current().home && camps::within(camps::home(), hx, hz, camps::kClear)) ||
                  (globe::current().home && trails::home().within(hx, hz, margin > 11.5f ? trails::kTree : trails::kHalf + 0.5f)));
     };
     const float wild_td = S.tree_density / 1.8f * area, wild_bd = S.bush_density / 1.8f * area;

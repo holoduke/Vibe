@@ -16,6 +16,7 @@
 #                      on the board, plus <m> for what follows. Then run tools/trails/make_things.py too (the boards are models)
 #   cairn <x> <z> <size>                   one cairn
 #   bench <x> <z> <look x> <look z>        a bench at the trail's point nearest x z, looking that way
+#   camps <n>                              so many hikers' camps, on level ground the script finds a little off the trails (tents, a fire, people round it)
 
 # WHAT THE WORLD FINDS BY ITSELF (tools/trails/find_trails.py -> home.trails.found): from car parks and road verges to a view or
 # the water's edge, only where the land gives a good walk. All of it keeps clear of the trails written here.
@@ -197,3 +198,5 @@ bench 372 96 0 0
 bench -2876 4617 -2500 4850
 bench -2430 4580 -2500 4850
 bench -2001 1004 -1500 1000
+
+camps 4

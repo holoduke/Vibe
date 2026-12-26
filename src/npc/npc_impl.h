@@ -179,6 +179,7 @@ struct Agent {
     bool  hk_on = false;                 // ... it is somewhere in the land (not waiting to be put there)
     int   hk_trail = -1;                 // ... the walking trail he is on (World::set_trails; -1: over the open land),
     float hk_s = 0.0f, hk_side = 0.0f;   // how far along it, how far right of its middle he keeps
+    int   hk_camper = -1, hk_camp = -1;  // ... one of those who camp: which of them; at which camp he is now (World::set_camps)
     int   hk_dir = 1, hk_with = -1;      // which way; who he walks with (an agent: a step behind him)
     // a commuter (THE BUS): 0 waits at its stop, 1 walks to the bus's door, 2 rides, 3 walks to its
     // work, 4 is at work, 5 walks back to the stop
@@ -814,6 +815,9 @@ struct World::Impl {
     void trail_begin(Agent& a, int i);
     uint8_t with_dog(const Agent& a) const;
     void step_trail_hiker(Agent& a, float dt);
+    static constexpr int kCampers = 4;
+    std::vector<World::Camp> camps; float camp_top = .45f;
+    void step_camper(Agent& a, float dt);
     bool idles(const Agent& a) const;             // (npc/pastime.h: what somebody does while he stands about)
     bool in_open(const Agent& a) const;
     // Two of every seven who go over the land go at a run, in sports clothes, with rests to stretch.

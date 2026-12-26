@@ -110,6 +110,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/bar_crowd.h"                         // (the bar's crowd: dance clips on the beat, groups that talk)
 #include "engine/vk_engine/state/talk.h"              // (the person talked to: people/talk.cpp)
 #include "engine/trails.h"
+#include "engine/camps.h"
 #include "npc/face_life.h"                            // (resting faces, moments, chats)
 #include "npc/hand_habits.h"                          // (what people do with both hands)
 #include "engine/beach_dress.h"                       // (a beach guest's clothes on the way home)
@@ -749,6 +750,9 @@ void VulkanEngine::npc_set_ground() {
         std::vector<std::vector<glm::vec2>> ways;
         for (const auto& l : trails::lines(trails::home())) { ways.emplace_back(); for (const auto& [x, z] : l) ways.back().emplace_back(x, z); }
         npc_->set_trails(std::move(ways));
+        std::vector<npc::World::Camp> camping;      // (and those who camp by them: engine/camps.h)
+        for (const camps::Camp& c : camps::home()) { camping.push_back({ { c.x, c.z }, {} }); for (const camps::Seat& s : c.seats) camping.back().seats.push_back({ s.x, s.z, s.yaw }); }
+        npc_->set_camps(std::move(camping), camps::kSeatTop);
     }
     // (what a walker on a navmesh path stands on beside the ground: the same ray as npc_feet_on_ground_impl's)
     npc_->set_floor([this](glm::vec3 feet) { return npc_solid_under(physics_.get(), feet); });

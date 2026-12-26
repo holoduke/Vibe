@@ -694,7 +694,8 @@ void World::populate(uint32_t seed, int traffic) {
         for (int i = 0; i < 14 && int(w.agents.size()) < crowdLimit; ++i) {
             Agent a; a.kind = Kind::Person; a.role = Hiker; a.look = dressed(uint8_t(w.hrng.pick(256)), Hiker);
             a.hidden = true; a.hk_wait = 0.7f * float(i); a.pos = glm::vec3(0.0f, -20000.0f, 0.0f);
-            if (!w.trails.empty()) w.trail_begin(a, i);
+            if (i >= 14 - Impl::kCampers && !w.camps.empty()) a.hk_camper = i - (14 - Impl::kCampers);
+            else if (!w.trails.empty()) w.trail_begin(a, i);
             w.agents.push_back(a);
         }
     }
@@ -991,6 +992,8 @@ void World::set_trails(std::vector<std::vector<glm::vec2>> lines) {
         if (t.s.back() > 60.f) d_->trails.push_back(std::move(t));
     }
 }
+
+void World::set_camps(std::vector<Camp> camps, float top) { d_->camps = std::move(camps); d_->camp_top = top; }
 
 void World::set_run_path(
 std::vector<glm::vec3> pts) { source_.run = pts; d_->run_path = std::move(pts); d_->run_len = poly_len(d_->run_path); }
