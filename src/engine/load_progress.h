@@ -246,61 +246,45 @@ inline Cover cover_fit(float w_img, float h_img, float w_scr, float h_scr, float
     return c;
 }
 
-// ---- the moving panels: which clip each panel shows on each of its turns ----
-// One pool of clips for all panels. places[c]: the place clip c was filmed at (any number;
-// equal = the same place). Returns order[panel][turn] = c, `turns` of them for every panel:
-//  - the pool is shuffled by `seed` and dealt out, a new shuffle when it is used up: every
-//    clip is shown once before any comes again (and what ended one round comes late in the next);
-//  - a panel never takes a clip whose place another panel is showing at that moment (so never
-//    the same clip either): such a clip waits for the next choice. Only when all that is left
-//    of the pool is at places on screen, the clip shown longest ago that is free is taken in
-//    its stead (and comes again in its own turn) - the pool's rest is shown first thing after.
-// The panels' turns are staggered as the loading screen plays them: turn 0 starts for all at
-// once (panel 0 chooses first); a later turn starts first for the last panel.
-// first[p] (optional, -1 or past the end: none): the clip panel p opens with - the still shows its
-// opening picture, so the panels start where the still is. It is taken from the first round as any.
-inline std::vector<std::vector<int>> make_playlists(const std::vector<uint32_t>& places, int panels, int turns, uint32_t seed,
-                                                     const std::vector<int>& first = {}) {
-    const size_t n = size_t(std::max(panels, 0)), m = places.size();
-    std::vector<std::vector<int>> order(n);
-    if (m == 0) return order;
+// ---- the row of pictures (2026-12-26): one at a time over the whole screen ----
+// Each is on for kSlideS seconds; during the last kSlideFade of them the next comes in over it, already moving. A picture closes
+// in, draws back or drifts - which, by its place in the row; the first closes in from the whole picture, as the still shows it.
+inline constexpr double kSlideS = 6.0, kSlideFade = 1.4;
+struct SlideMove { float zoom = 1.0f, x = 0.0f, y = 0.0f; };      // zoom 1 .. 1.12; x, y: where in the room left over (-1 .. 1)
+struct SlideNow { int a = 0, b = 0; float mix = 0.0f; SlideMove move_a, move_b; };
+inline SlideMove slide_move(int turn, double seconds) {            // seconds since it began to come in
+    const float u = float(std::clamp(seconds / (kSlideS + kSlideFade), 0.0, 1.0));
+    SlideMove m;
+    switch (turn == 0 ? 0 : 1 + (turn - 1) % 4) {
+        case 0: m.zoom = 1.0f + 0.09f * u; break;
+        case 1: m.zoom = 1.10f; m.x = -0.8f + 1.6f * u; break;
+        case 2: m.zoom = 1.11f - 0.09f * u; m.y = -0.3f; break;
+        case 3: m.zoom = 1.10f; m.x = 0.8f - 1.6f * u; m.y = 0.3f; break;
+        default: m.zoom = 1.02f + 0.09f * u; m.y = 0.4f; break;
+    }
+    return m;
+}
+inline SlideNow slide_at(double t, int count) {
+    SlideNow n;
+    if (count <= 0) return n;
+    t = std::max(t, 0.0);
+    const int turn = int(std::min(std::floor(t / kSlideS), 1.0e6));
+    const double u = t - double(turn) * kSlideS;
+    n.a = turn % count; n.b = (turn + 1) % count;
+    n.move_a = slide_move(turn, u + (turn ? kSlideFade : 0.0));
+    if (count > 1 && u > kSlideS - kSlideFade) {
+        const double in = u - (kSlideS - kSlideFade);
+        n.mix = smoothstep01(float(in / kSlideFade));
+        n.move_b = slide_move(turn + 1, in);
+    }
+    return n;
+}
+// The row's order at this start.
+template <class T> inline void shuffle(std::vector<T>& v, uint32_t seed) {
     uint32_t s = seed ? seed : 0x9E3779B9u;
     auto rnd = [&s]() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; };
     for (int i = 0; i < 8; ++i) rnd();
-    std::vector<int> pool;                       // what is left of this round, in its order
-    std::vector<long> last(m, -1);               // when each clip was last chosen
-    std::vector<int> now(n, -1);
-    long tick = 0;
-    for (int k = 0; k < turns; ++k) {
-        for (size_t i = 0; i < n; ++i) {
-            const size_t p = k == 0 ? i : n - 1 - i;
-            auto free_now = [&](int c) {
-                for (size_t q = 0; q < n; ++q) if (q != p && now[q] >= 0 && places[size_t(now[q])] == places[size_t(c)]) return false;
-                return true;
-            };
-            if (pool.empty()) {
-                for (size_t c = 0; c < m; ++c) pool.push_back(int(c));
-                for (size_t c = m; c > 1; --c) std::swap(pool[c - 1], pool[size_t(rnd() % uint32_t(c))]);
-                // (what the round before ended with comes late in this one: a clip is not back within half the pool)
-                std::stable_partition(pool.begin(), pool.end(), [&](int c) { return last[size_t(c)] < 0 || last[size_t(c)] < tick - long(m / 2); });
-            }
-            int pick = -1;
-            if (k == 0 && p < first.size() && first[p] >= 0 && size_t(first[p]) < m && free_now(first[p]))
-                for (size_t j = 0; j < pool.size(); ++j)
-                    if (pool[j] == first[p]) { pick = pool[j]; pool.erase(pool.begin() + std::ptrdiff_t(j)); break; }
-            for (size_t j = 0; pick < 0 && j < pool.size(); ++j)
-                if (free_now(pool[j]) && pool[j] != now[p]) { pick = pool[j]; pool.erase(pool.begin() + std::ptrdiff_t(j)); break; }
-            if (pick < 0) {
-                // nothing left of the round is free: the free clip shown longest ago
-                for (size_t c = 0; c < m; ++c)
-                    if (free_now(int(c)) && int(c) != now[p] && (pick < 0 || last[c] < last[size_t(pick)])) pick = int(c);
-            }
-            if (pick < 0) { pick = pool.front(); pool.erase(pool.begin()); }      // (fewer places than panels: no way round it)
-            now[p] = pick; last[size_t(pick)] = tick++;
-            order[p].push_back(pick);
-        }
-    }
-    return order;
+    for (size_t c = v.size(); c > 1; --c) std::swap(v[c - 1], v[size_t(rnd() % uint32_t(c))]);
 }
 
 }  // namespace vibe::load_progress

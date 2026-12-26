@@ -12,7 +12,7 @@
 #   (from another worktree: the shared tree's build/trshot - one game copy at a time on the machine).
 # "BODY=1" among a shot's extras: the player's arms and weapon are drawn (first-person action).
 # "HUD=1": the game's HUD stays in the picture (the aircraft's head-up display).
-# shots.txt: name x y z yaw pitch first-frame frames hold more   (as tools/splash/capture.sh: yaw, pitch in
+# shots.txt: name x y z yaw pitch first-frame frames hold more   (yaw, pitch in
 #   radians, forward = (sin yaw, ., -cos yaw); hold 1: the held camera (VIBE_TEST_HOLD); more: VAR=val;...
 #   "every VAR=val;cfg:<key>=<value>;...": what every shot after it has too (a shot's own come last and win).
 #   or - (a ";" inside one value is written "|"); cfg:<key>=<value> sets a line of the settings file; the time of day is 15 h unless a cfg: says else)

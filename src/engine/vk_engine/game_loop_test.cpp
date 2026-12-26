@@ -695,7 +695,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             }
 
             // VIBE_SHOT_CAM=<kind>,<from frame>,...: the held camera makes a move (captures:
-            // tools/splash/capture.sh; places are the player's, as in the settings; a --frames run
+            // places are the player's, as in the settings; a --frames run
             // steps 1/60 s, so a frame is the same picture in every run). Before <from> it waits
             // at the move's start.
             //   orbit,<from>,cx,cy,cz,<radius>,<height>,<degrees at the start>,<degrees a second>

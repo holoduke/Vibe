@@ -240,89 +240,30 @@ static void play(const std::vector<std::vector<int>>& order, int turns, F f) {
         }
 }
 
-TEST_CASE("the panels' clips: one pool, every clip once a round, nothing twice on screen", "[loader]") {
-    const int panels = 4, turns = 480;
-    SECTION("every clip its own place: strict rounds") {
-        for (size_t m : { size_t(12), size_t(34), size_t(45) }) {
-            std::vector<uint32_t> places;
-            for (size_t c = 0; c < m; ++c) places.push_back(uint32_t(100 + c));
-            for (uint32_t seed = 1; seed <= 12; ++seed) {
-                const auto order = lp::make_playlists(places, panels, turns, seed);
-                REQUIRE(order.size() == size_t(panels));
-                for (const auto& o : order) REQUIRE(int(o.size()) == turns);
-                std::vector<int> seq;                    // the choices in the order of time
-                play(order, turns, [&](size_t, int, int c, const std::vector<int>& others) {
-                    REQUIRE(c >= 0); REQUIRE(c < int(m));
-                    for (int o : others) REQUIRE(o != c);          // never the same clip in two panels
-                    seq.push_back(c);
-                });
-                // every round of m choices shows every clip exactly once
-                // (but for a clip that had to wait a choice because it was still on screen from the round before)
-                std::vector<int> count(m, 0);
-                for (int c : seq) ++count[size_t(c)];
-                const int lo = *std::min_element(count.begin(), count.end()), hi = *std::max_element(count.begin(), count.end());
-                REQUIRE(hi - lo <= 1);
-                std::vector<int> last(m, -1);
-                for (size_t i = 0; i < seq.size(); ++i) {
-                    const int c = seq[i];
-                    if (last[size_t(c)] >= 0) REQUIRE(int(i) - last[size_t(c)] >= int(m) / 2 - panels);      // and it is not back within (about) half the pool
-                    last[size_t(c)] = int(i);
-                }
-                // strictly: the first round is a permutation of the pool
-                std::vector<int> first(seq.begin(), seq.begin() + std::ptrdiff_t(m));
-                std::sort(first.begin(), first.end());
-                for (size_t c = 0; c < m; ++c) REQUIRE(first[c] == int(c));
-            }
+TEST_CASE("loading: the pictures take turns, dissolve into each other and move without a jump", "[loader]") {
+    const int n = 5;
+    lp::SlideNow p = lp::slide_at(0.0, n);
+    REQUIRE(p.a == 0); REQUIRE(p.mix == 0.0f);
+    REQUIRE(p.move_a.zoom == 1.0f);                                   // (starts where the still stands)
+    std::vector<int> seen;
+    for (double t = 0.0; t < 45.0; t += 1.0 / 60.0) {
+        const lp::SlideNow q = lp::slide_at(t, n);
+        REQUIRE((q.a >= 0 && q.a < n)); REQUIRE((q.mix >= 0.0f && q.mix <= 1.0f));
+        if (seen.empty() || seen.back() != q.a) seen.push_back(q.a);
+        REQUIRE((q.move_a.zoom >= 1.0f && q.move_a.zoom <= 1.12f));
+        if (q.a == p.a) {
+            REQUIRE(std::abs(q.move_a.zoom - p.move_a.zoom) < 0.001f); REQUIRE(std::abs(q.move_a.x - p.move_a.x) < 0.01f);
+            REQUIRE(q.mix >= p.mix);
+        } else {                                                        // the one that came in is on now, where it was and all of it
+            REQUIRE(q.a == p.b); REQUIRE(p.mix > 0.99f);
+            REQUIRE(std::abs(q.move_a.zoom - p.move_b.zoom) < 0.001f); REQUIRE(std::abs(q.move_a.x - p.move_b.x) < 0.01f);
         }
+        p = q;
     }
-    SECTION("shared places: never one place in two panels") {
-        // 34 clips at 12 places, some places with six clips (as the real file: the highway, the station)
-        std::vector<uint32_t> places;
-        for (int c = 0; c < 34; ++c) places.push_back(uint32_t(c < 6 ? 1 : c < 12 ? 2 : c < 16 ? 3 : c < 19 ? 4 : 5 + (c - 19) / 2));
-        for (uint32_t seed = 1; seed <= 25; ++seed) {
-            const auto order = lp::make_playlists(places, panels, turns, seed);
-            std::vector<int> count(places.size(), 0);
-            play(order, turns, [&](size_t p, int k, int c, const std::vector<int>& others) {
-                for (int o : others) REQUIRE(places[size_t(o)] != places[size_t(c)]);
-                if (k > 0) REQUIRE(order[p][size_t(k - 1)] != c);  // a panel never plays one clip twice running
-                ++count[size_t(c)];
-            });
-            // all of them are shown, and none much more often than another
-            const int lo = *std::min_element(count.begin(), count.end()), hi = *std::max_element(count.begin(), count.end());
-            REQUIRE(lo > 0);
-            REQUIRE(hi <= lo * 2);
-        }
-    }
-    SECTION("another start, another order") {
-        std::vector<uint32_t> places;
-        for (uint32_t c = 0; c < 34; ++c) places.push_back(c);
-        REQUIRE(lp::make_playlists(places, panels, turns, 1) != lp::make_playlists(places, panels, turns, 2));
-        REQUIRE(lp::make_playlists(places, panels, turns, 7) == lp::make_playlists(places, panels, turns, 7));
-    }
-    SECTION("the panels open with the still's clips, then the rounds go on as before") {
-        std::vector<uint32_t> places;
-        for (int c = 0; c < 30; ++c) places.push_back(uint32_t(c < 6 ? 1 : c));
-        const std::vector<int> first = { 0, 7, 12, 3 };              // (3 shares place 1 with 0: it must wait)
-        for (uint32_t seed = 1; seed <= 12; ++seed) {
-            const auto order = lp::make_playlists(places, panels, turns, seed, first);
-            REQUIRE(order[0][0] == 0);
-            REQUIRE(order[1][0] == 7);
-            REQUIRE(order[2][0] == 12);
-            REQUIRE(places[size_t(order[3][0])] != 1);
-            std::vector<int> seq;
-            play(order, turns, [&](size_t, int, int c, const std::vector<int>& others) {
-                for (int o : others) REQUIRE(places[size_t(o)] != places[size_t(c)]);
-                seq.push_back(c);
-            });
-            std::vector<int> count(places.size(), 0);
-            for (int c : seq) ++count[size_t(c)];
-            REQUIRE(*std::min_element(count.begin(), count.end()) > 0);
-        }
-    }
-    SECTION("few clips, or none: still an answer") {
-        REQUIRE(lp::make_playlists({}, 4, 8, 3).size() == 4);
-        const auto one = lp::make_playlists({ 9 }, 2, 3, 3);
-        REQUIRE(one[0] == std::vector<int>{ 0, 0, 0 });
-        REQUIRE(one[1] == std::vector<int>{ 0, 0, 0 });
-    }
+    REQUIRE(seen == std::vector<int>{ 0, 1, 2, 3, 4, 0, 1, 2 });
+    REQUIRE(lp::slide_at(100.0, 1).mix == 0.0f);                      // (a single picture never dissolves into itself)
+    std::vector<int> a{ 1, 2, 3, 4, 5, 6 }, b = a, c = a;
+    lp::shuffle(a, 7); lp::shuffle(b, 7); lp::shuffle(c, 8);
+    REQUIRE(a == b); REQUIRE(a != c);
+    std::sort(a.begin(), a.end()); REQUIRE(a == std::vector<int>{ 1, 2, 3, 4, 5, 6 });
 }
