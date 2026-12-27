@@ -2068,6 +2068,7 @@ private:
     void water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye);
     // The river's sound: one source on the course nearest the listener (water_fx.cpp).
     void  tick_river_sound(float dt);
+    void  fireflies_tick(float dt);                                    // (warm evenings, woods and river: places/fireflies.cpp)
     void  camp_fires_tick(float dt);                                   // (the hikers' campfires: places/camp_fire.cpp)
     void  camp_fire_lights(std::vector<glm::vec4>& out) const;         // ... their light, as car_crashfx_lights
     void  add_water_ripple(float x, float z, float amp);
