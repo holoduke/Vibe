@@ -1,0 +1,207 @@
+// THE CAR PARKS' DIRECTOR (npc/park_director.h): who gets the ground of his turn, what the others are told, who listens, and that
+// nobody waits for good.
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
+
+#include "npc/park_director.h"
+#include "npc/vehicle_space.h"
+
+#include <cmath>
+#include <vector>
+
+using namespace vibe::npc;
+
+namespace {
+constexpr float kDt = 0.1f, kHl = 2.3f, kHw = 0.95f;
+uint32_t car(uint32_t i) { return vs_key(VSys::Traffic, i); }
+uint32_t person(uint32_t i) { return vs_key(VSys::People, i); }
+VBox car_at(uint32_t i, float x, float z, float yaw, float v = 0.0f, uint32_t fl = 0) { return vs_box(car(i), glm::vec3(x, 0.0f, z), yaw, kHl, kHw, v, fl); }
+VBox person_at(uint32_t i, float x, float z, float yaw = 0.0f, float v = 0.0f) { return vs_box(person(i), glm::vec3(x, 0.0f, z), yaw, 0.22f, 0.22f, v, kVsPerson); }
+// A turn off an aisle that runs north (-z) along x = 0 into a bay on its right, its middle at (6, bay_z).
+std::vector<ParkDirector::Step> turn(float bay_z) {
+    std::vector<glm::vec3> w;
+    for (int i = 0; i <= 10; ++i) { const float g = 1.5707963f * float(i) / 10.0f; w.push_back({ 5.0f * (1.0f - std::cos(g)), 0.0f, bay_z + 5.0f * (1.0f - std::sin(g)) }); }
+    w.push_back({ 6.0f, 0.0f, bay_z });
+    return ParkDirector::sweep(w, false, kHl, kHw);
+}
+void run(VehicleSpace& V, float seconds) { for (float t = 0.0f; t < seconds; t += kDt) V.director().tick(kDt, V); }
+}  // namespace
+
+TEST_CASE("an empty ground is given, and a second one that touches it waits until the first is done", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 12.0f, 0.0f)); V.put(car_at(2, 0.0f, 20.0f, 0.0f));
+    bool one = false, two = false;
+    for (int i = 0; i < 5; ++i) { one = D.ask(car(1), 3.0f, [] { return turn(0.0f); }); two = D.ask(car(2), 9.0f, [] { return turn(1.0f); }); D.tick(kDt, V); }
+    CHECK(one); CHECK_FALSE(two);
+    // it drives over it: what is behind it is free, what is before it is not, and the other one has his once it stands in its bay
+    for (float d = 0.0f; d < 9.0f; d += 0.2f) {
+        D.moving(car(1), d, [] { return turn(0.0f); });
+        two = D.ask(car(2), 9.0f, [] { return turn(1.0f); });
+        D.tick(kDt, V);
+    }
+    D.release(car(1));
+    V.put(car_at(1, 6.0f, 0.0f, 1.5707963f, 0.0f, kVsParked));
+    for (int i = 0; i < 5; ++i) { two = D.ask(car(2), 9.0f, [] { return turn(3.0f); }); D.tick(kDt, V); }
+    CHECK(two);
+}
+
+TEST_CASE("a ground is not given while a car is on it or about to be; one that follows its own car does not count", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 9.0f, 0.0f));
+    const auto asks = [&](float s) { bool ok = false; for (float t = 0.0f; t < s; t += kDt) { ok = D.ask(car(1), 3.0f, [] { return turn(0.0f); }); D.tick(kDt, V); } return ok; };
+    V.put(car_at(9, 0.0f, -10.0f, 3.1415927f, 6.0f));      // (comes down the aisle, too fast to stop before it)
+    CHECK_FALSE(asks(2.0f));
+    V.drop(car(9));
+    CHECK(asks(1.0f));
+    D.release(car(1));
+    V.put(car_at(9, 0.0f, 17.0f, 0.0f, 6.0f));             // (comes up behind it)
+    CHECK(asks(1.0f));
+}
+
+TEST_CASE("somebody on foot on the way holds the car; who walks on does not, and who stands and has seen it wait steps aside", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 9.0f, 0.0f));
+    V.put(person_at(1, 0.5f, 4.0f));
+    const auto asks = [&](float s) { bool ok = false; for (float t = 0.0f; t < s; t += kDt) { ok = D.ask(car(1), 3.0f, [] { return turn(0.0f); }); D.tick(kDt, V); } return ok; };
+    CHECK_FALSE(asks(3.0f));
+    CHECK(asks(ParkDirector::kClaimFoot + 1.0f));          // (nobody waits for good for somebody who only stands there)
+    D.release(car(1));
+    V.put(person_at(1, 6.0f, 0.0f));                       // (at the far end of the turn: he sees the car come)
+    CHECK(asks(1.0f));
+}
+
+TEST_CASE("everybody stops for a car in its turn; a ground only asked for is a courtesy that ends with one's patience", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 9.0f, 0.0f)); V.put(car_at(9, 0.0f, 3.0f, 3.1415927f));
+    const VBox now = car_at(5, 0.0f, -10.0f, 3.1415927f), on_it = car_at(5, 0.0f, 3.0f, 3.1415927f);
+    D.ask(car(1), 3.0f, [] { return turn(0.0f); });
+    CHECK(D.advice(car(5), now, on_it) == ParkDirector::Say::Go);
+    for (float t = 0.0f; t < ParkDirector::kClaim + 0.5f; t += kDt) { D.ask(car(1), 3.0f, [] { return turn(0.0f); }); D.tick(kDt, V); }
+    CHECK(D.advice(car(5), now, on_it) == ParkDirector::Say::LetPass);
+    CHECK(D.advice(car(5), on_it, on_it) == ParkDirector::Say::Go);      // (who is on it already goes on, off it)
+    D.moving(car(1), 0.0f, [] { return turn(0.0f); });
+    CHECK(D.advice(car(5), now, on_it) == ParkDirector::Say::Stop);
+    CHECK(D.driven_on(on_it));
+    // who is told decides: nobody drives into a car that comes; for a courtesy one in ten does not wait at all, and the rest not for ever
+    int hurried = 0;
+    for (uint32_t who = 0; who < 1000; ++who) {
+        ParkDirector::Mind mind;
+        CHECK(mind.heeds(ParkDirector::Say::Stop, car(who)));
+        CHECK_FALSE(mind.heeds(ParkDirector::Say::Go, car(who)));
+        hurried += !mind.heeds(ParkDirector::Say::LetPass, car(who));
+        mind.waited = 60.0f;
+        CHECK_FALSE(mind.heeds(ParkDirector::Say::LetPass, car(who)));
+    }
+    CHECK(hurried > 20); CHECK(hurried < 400);
+}
+
+TEST_CASE("a driver stops before a ground somebody drives on, and one off it is not held", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 9.0f, 0.0f));
+    D.moving(car(1), 0.0f, [] { return turn(0.0f); });
+    ParkDirector::Mind mind;
+    const VBox now = car_at(5, 0.0f, -16.0f, 3.1415927f);
+    const float room = D.drive(mind, now, 20.0f, 1e9f, kDt, V, [&](float d) { return car_at(5, 0.0f, -16.0f + d, 3.1415927f); });
+    CHECK(room > 5.0f); CHECK(room < 16.0f);
+    const float beside = D.drive(mind, now, 20.0f, 1e9f, kDt, V, [&](float d) { return car_at(5, -12.0f, -16.0f + d, 3.1415927f); });
+    CHECK(beside > 1e8f);
+}
+
+TEST_CASE("on a site's ways the first to claim the place where two ways run together has it, and the other waits clear of him", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    ParkDirector::Mind ma, mb;
+    const VBox a = car_at(1, 0.0f, 10.0f, 0.0f), b = car_at(2, -10.0f, 0.0f, 1.5707963f);
+    V.put(a); V.put(b);
+    uint32_t by = 0;
+    const float ra = D.claim(ma, a, 12.0f, false, false, kDt, V, [](float d) { return car_at(1, 0.0f, 10.0f - d, 0.0f); }, &by);
+    const float rb = D.claim(mb, b, 12.0f, false, false, kDt, V, [](float d) { return car_at(2, -10.0f + d, 0.0f, 1.5707963f); }, &by);
+    CHECK(ra > 1e8f);
+    CHECK(rb < 9.0f);
+    CHECK(vs_gap(car_at(2, -10.0f + rb, 0.0f, 1.5707963f), car_at(1, 0.0f, 0.0f, 0.0f)) > 0.0f);
+    D.unclaim(car(1));
+    CHECK(D.claim(mb, b, 12.0f, false, false, kDt, V, [](float d) { return car_at(2, -10.0f + d, 0.0f, 1.5707963f); }, &by) > 1e8f);
+}
+
+TEST_CASE("nobody who says no more has a ground: it is free again", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 9.0f, 0.0f));
+    D.ask(car(1), 3.0f, [] { return turn(0.0f); });
+    run(V, ParkDirector::kForget + 0.5f);
+    CHECK(D.find(car(1)) == nullptr);
+    // given and not used: the next one gets his turn
+    int given = 0;
+    for (float t = 0.0f; t < ParkDirector::kUse + 2.0f; t += kDt) { given += D.ask(car(1), 3.0f, [] { return turn(0.0f); }); D.tick(kDt, V); }
+    CHECK(given > 0); CHECK(D.n_back() == 1);
+}
+
+// Two ways meet: one comes from the left (east, +x) onto a lane that runs north (-z) along x = 0, at z = 0.
+namespace {
+std::vector<ParkDirector::Step> join() {
+    std::vector<ParkDirector::Step> s;
+    for (int i = 0; i <= 10; ++i) { const float g = 1.5707963f * float(i) / 10.0f; s.push_back({ vs_box(0, glm::vec3(-5.0f * std::cos(g), 0.0f, 5.0f - 5.0f * std::sin(g)), 1.5707963f - g, kHl + 0.25f, kHw + 0.25f), 0.785f * float(i) }); }
+    return s;
+}
+uint32_t patient(float least) { uint32_t i = 1; while (jam_patience(car(i)) < least) ++i; return i; }
+}  // namespace
+
+TEST_CASE("who has to give way where two ways meet is let in after a while, and who let him in goes before the next one", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    const uint32_t main = patient(1.2f), one = 501, two = 502;
+    V.put(car_at(one, -9.0f, 5.0f, 1.5707963f)); V.put(car_at(main, 0.0f, 16.0f, 0.0f, 0.0f));
+    ParkDirector::Mind mind;
+    const auto drives = [&](float z) { return D.drive(mind, *V.get(car(main)), 20.0f, 1e9f, kDt, V, [&](float d) { return car_at(main, 0.0f, z - d, 0.0f); }); };
+    V.put(car_at(77, 0.0f, 10.0f, 0.0f, 6.0f));      // (somebody always comes along the lane)
+    bool ok = false;
+    for (float t = 0.0f; t < 5.0f; t += kDt) { ok = D.ask(car(one), 0.5f, join, true) || ok; D.tick(kDt, V); }
+    CHECK_FALSE(ok);
+    CHECK(drives(16.0f) > 1e8f);                     // (not told anything yet: he has the way)
+    V.drop(car(77));
+    for (float t = 0.0f; t < 2.0f; t += kDt) { D.ask(car(one), 0.5f, join, true); D.tick(kDt, V); }
+    const float room = drives(16.0f);
+    CHECK(room > 3.0f); CHECK(room < 12.0f);         // (now he waits before it, and is the one who lets him in)
+    ok = false;
+    for (float t = 0.0f; t < 1.0f; t += kDt) { ok = D.ask(car(one), 0.5f, join, true); drives(16.0f); D.tick(kDt, V); }
+    REQUIRE(ok);
+    for (float s = 0.0f; s < 8.0f; s += 0.2f) { D.moving(car(one), s, join); D.tick(kDt, V); }
+    D.release(car(one)); V.put(car_at(one, 0.0f, -25.0f, 0.0f, 8.0f));
+    V.put(car_at(two, -9.0f, 5.0f, 1.5707963f));
+    ok = false;
+    for (float t = 0.0f; t < 4.0f; t += kDt) { ok = D.ask(car(two), 0.5f, join, true) || ok; D.tick(kDt, V); }
+    CHECK_FALSE(ok);                                 // (not the next one: it is his turn who waited)
+    CHECK(drives(16.0f) > 1e8f);
+}
+
+TEST_CASE("nobody drives on to ground somebody waits for when there is no room beyond it", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, -9.0f, 5.0f, 1.5707963f)); V.put(car_at(5, 0.0f, 16.0f, 0.0f));
+    ParkDirector::Mind mind;
+    const auto drives = [&] { return D.drive(mind, *V.get(car(5)), 24.0f, 1e9f, kDt, V, [&](float d) { return car_at(5, 0.0f, 16.0f - d, 0.0f); }); };
+    D.ask(car(1), 0.5f, join, true); D.tick(kDt, V);
+    CHECK(drives() > 1e8f);
+    V.put(car_at(6, 0.0f, -4.8f, 0.0f, 0.0f));       // (the queue ends right behind it)
+    CHECK(drives() < 12.0f);
+    V.put(car_at(6, 0.0f, -4.8f, 0.0f, 6.0f));       // (... and moves off)
+    CHECK(drives() > 1e8f);
+}
+
+TEST_CASE("a turn that has come to a stand holds the cars, not the people on foot", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 9.0f, 0.0f)); V.put(person_at(3, 3.0f, 4.0f));
+    const VBox me = *V.get(person(3)), on = person_at(3, 3.0f, 1.0f);
+    float d = 0.0f;
+    for (int i = 0; i < 10; ++i) { D.moving(car(1), d += 0.1f, [] { return turn(0.0f); }); D.tick(kDt, V); }
+    CHECK(D.advice(person(3), me, on) == ParkDirector::Say::Stop); CHECK(D.driven_on(on));
+    for (int i = 0; i < 30; ++i) { D.moving(car(1), d, [] { return turn(0.0f); }); D.tick(kDt, V); }
+    CHECK(D.advice(person(3), me, on) == ParkDirector::Say::Go); CHECK_FALSE(D.driven_on(on));
+    CHECK(D.advice(car(8), car_at(8, 0.0f, 14.0f, 0.0f), car_at(8, 0.0f, 4.0f, 0.0f)) == ParkDirector::Say::Stop);
+}
+
+TEST_CASE("when the way out is busy most stay in a while, the hurried do not, and nobody stays for good", "[parkdirector]") {
+    int stay = 0;
+    for (uint32_t i = 0; i < 1000; ++i) {
+        CHECK_FALSE(ParkDirector::stays_in(ParkDirector::kLeaving - 1, 0.0f, car(i)));
+        CHECK_FALSE(ParkDirector::stays_in(100, 1.7f * ParkDirector::kIndoors, car(i)));
+        stay += ParkDirector::stays_in(ParkDirector::kLeaving, 0.0f, car(i));
+    }
+    CHECK(stay > 850); CHECK(stay < 960);
+}

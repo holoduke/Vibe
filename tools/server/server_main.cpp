@@ -2,6 +2,7 @@
 // sound or renderer. Use --listen for the live world and --crowd for loopback observers.
 //   vibe_server --listen <IPv4:port> [seconds]
 //   vibe_server --exercise <IPv4:port>
+//   vibe_server --traffic <days> [seed] [near|far] [log]       (months of traffic, no clock: traffic_sim.cpp)
 //
 //   vibe_server [level file] [seconds=60] [clients=2] [realtime|mix]
 //
@@ -87,12 +88,14 @@ struct Client {
 int run_exercise(int argc,char** argv);
 int run_crowd(int argc, char** argv);
 int run_listener(int argc, char** argv, npc::World& world);
+int run_traffic(int argc, char** argv, npc::World& world);
 
 int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "--exercise") == 0) return run_exercise(argc,argv);
     if (argc > 1 && std::strcmp(argv[1], "--crowd") == 0) return run_crowd(argc, argv);
     // (a first argument that names a level file: the game's own level - server/level.h)
-    const bool live = argc>1 && std::strcmp(argv[1],"--listen")==0;
+    const bool months = argc>1 && std::strcmp(argv[1],"--traffic")==0;
+    const bool live = months || (argc>1 && std::strcmp(argv[1],"--listen")==0);
     const char* level_path = live ? "assets/world/home.server.level" : argc > 1 && std::strstr(argv[1], ".level") ? argv[1] : nullptr;
     const int a0 = level_path ? 2 : 1;
     const double seconds = argc > a0 ? std::atof(argv[a0]) : 60.0;
@@ -119,10 +122,11 @@ int main(int argc, char** argv) {
                 return dx*dx+dz*dz<4.41f;
             });
             npc_commute_set(npcw,l.water_level);
+            npcw.set_crossings(&w.crossings);      // (who walks asks before he steps on to a zebra)
             npc_beach_cars_set(npcw);
         }
         npcw.configure_town("",{},0); // Match the game census without writing a player save.
-        npcw.populate(20261124u);          // (the game's own seed)
+        npcw.populate(20261124u + (months && argc > 3 ? uint32_t(std::atoi(argv[3])) - 1u : 0u));          // (the game's own seed)
         course = level_road(l);
         for (const auto& s : l.sites) spots.push_back(s.second);
         for (const LightHead& h : l.lights) spots.push_back(h.foot);
@@ -147,6 +151,7 @@ int main(int argc, char** argv) {
     { GateBar g; g.name = "gate"; g.g.at = glm::vec2(700.0f, 700.0f); g.g.dir = glm::vec2(0.0f, 1.0f); g.g.check_s = 1.0f; g.bar = glm::vec3(700.0f, 0.0f, 700.0f); g.yaw = 3.14159265f; w.gates.push_back(g); }
     }
     srv.attach(&npcw);
+    if (months) return run_traffic(argc,argv,npcw);
     if (live) return run_listener(argc,argv,npcw);
 
     std::vector<Client> clients(static_cast<size_t>(n_clients));

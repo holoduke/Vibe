@@ -236,8 +236,9 @@ inline float steer_yaw(float yaw, float& rate, float want, float dt, float w_max
 
 // The six samples ahead of somebody at s walking at v_now along the plan, and where/when it stops. `stop_dir`: the facing
 // at the stop (zero: the way's last direction). `from` (optional): where he really is - beside his way when the people
-// round him or a car pushed him off it: the samples start from there and join the way by the last one (1.4 s); dir is
+// round him or a car pushed him off it: the samples start from there and join the way by the last one (1.4 s), or as fast as he walks back to it; dir is
 // then the way the samples go (on the way: its tangent).
+constexpr float kBackToWay = 1.1f;       // m/s
 inline void ahead(const Plan& P, float s, float v_now, glm::vec2 stop_dir, WalkAhead& out, WalkStop& st, const glm::vec2* from = nullptr) {
     out.n = 0; st = WalkStop{};
     if (!P.valid()) return;
@@ -261,7 +262,7 @@ inline void ahead(const Plan& P, float s, float v_now, glm::vec2 stop_dir, WalkA
         while (k < 6 && t >= kWalkAheadT[k] - 1e-4f) {
             glm::vec2 tg; float vv = 0.0f;
             const glm::vec3 p = at(P, s, &tg, &vv);
-            const float w = std::clamp(1.0f - kWalkAheadT[k] / kWalkAheadT[5], 0.0f, 1.0f);
+            const float w = std::clamp(1.0f - kWalkAheadT[k] * std::min(1.0f / kWalkAheadT[5], kBackToWay / std::max(glm::length(off), 0.01f)), 0.0f, 1.0f);
             const glm::vec2 q = xz(p) + off * w;
             const glm::vec2 d = q - prev;
             out.t[k] = kWalkAheadT[k]; out.pos[k] = q;

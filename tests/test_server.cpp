@@ -534,9 +534,10 @@ TEST_CASE("a level written to its file comes back the same, and its road is the 
     npcw.set_run_path({ glm::vec3(1.0f, 0.0f, 2.0f), glm::vec3(30.0f, 0.5f, 2.0f) });
     World w;
     npc::TcJunction J; J.name = "the tower's"; J.centre = glm::vec2(20.0f, 60.0f); J.n_phase = 2; J.box_r = 9.0f;
-    { npc::TcApproach a; a.name = "side road"; a.stop = glm::vec2(22.0f, 42.0f); a.dir = glm::vec2(0.0f, 1.0f); a.phase = 1; J.app.push_back(a); }
+    { npc::TcApproach a; a.name = "side road"; a.stop = glm::vec2(22.0f, 42.0f); a.dir = glm::vec2(0.0f, 1.0f); a.phase = 1; a.also = 6u; a.turn = 1; a.half = 1.75f; a.keep_clear = true; a.aside = { { 1.0f, 2.0f }, { 3.0f, 4.5f } }; J.app.push_back(a); }
     w.centre.add(J);
-    { LightHead h; h.junction = 0; h.approach = 0; h.foot = glm::vec3(24.0f, 1.0f, 43.0f); h.bar = glm::vec3(22.5f, 1.0f, 44.0f); h.yaw = 3.14159265f; w.lights.push_back(h); }
+    { npc::CrossingDef c; c.name = "the side road's zebra"; c.c = glm::vec3(30.0f, 1.0f, 50.0f); c.walk = glm::vec2(0.0f, 1.0f); c.across = 8.0f; c.junction = 0; c.walk_phases = 5u; c.refuge = true; w.crossings.add(c); }
+    { LightHead h; h.junction = 0; h.approach = 0; h.half_w = 1.2f; h.kind = 1; h.foot = glm::vec3(24.0f, 1.0f, 43.0f); h.bar = glm::vec3(22.5f, 1.0f, 44.0f); h.yaw = 3.14159265f; w.lights.push_back(h); }
     { GateBar g; g.name = "the car park, in"; g.g.at = glm::vec2(-40.0f, 40.0f); g.g.dir = glm::vec2(0.6f, 0.8f); g.g.check_s = 1.5f; g.g.tailgate = true; g.g.after = 3; g.bar = glm::vec3(-40.0f, 2.0f, 40.0f); g.yaw = 1.0f; w.gates.push_back(g); }
 
     Level l = level_of(npcw, w, 20.9f);
@@ -561,8 +562,23 @@ TEST_CASE("a level written to its file comes back the same, and its road is the 
     REQUIRE(b.junctions[0].app.size() == 1);
     CHECK(b.junctions[0].app[0].name == "side road");
     CHECK(b.junctions[0].app[0].phase == 1);
+    // (which streams go together, the turn's own green, whose way meets nobody's: without them no left turn ever had its green)
+    CHECK(b.junctions[0].app[0].also == 6u);
+    CHECK(b.junctions[0].app[0].turn == 1);
+    CHECK(b.junctions[0].app[0].half == Catch::Approx(1.75f));
+    CHECK(b.junctions[0].app[0].keep_clear);
+    REQUIRE(b.junctions[0].app[0].aside.size() == 2);
+    CHECK(b.junctions[0].app[0].aside[1].y == Catch::Approx(4.5f));
+    REQUIRE(b.crossings.size() == 1);
+    CHECK(b.crossings[0].name == "the side road's zebra");
+    CHECK(b.crossings[0].across == Catch::Approx(8.0f));
+    CHECK(b.crossings[0].junction == 0);
+    CHECK(b.crossings[0].walk_phases == 5u);
+    CHECK(b.crossings[0].refuge);
     REQUIRE(b.lights.size() == 1);
     CHECK(b.lights[0].bar.x == Catch::Approx(22.5f));
+    CHECK(b.lights[0].half_w == Catch::Approx(1.2f));
+    CHECK(b.lights[0].kind == 1);
     REQUIRE(b.gates.size() == 1);
     CHECK(b.gates[0].name == "the car park, in");
     CHECK(b.gates[0].g.tailgate);
@@ -581,7 +597,7 @@ TEST_CASE("a level written to its file comes back the same, and its road is the 
     CHECK(worst < 0.05f);
     CHECK(worst_dir < 0.03f);
     // a file cut short is refused
-    { std::FILE* f = std::fopen(path, "wb"); REQUIRE(f); std::fputs("vibe-server-level 1\nwater 20\nroad 3 2.5\n1 2 3\n", f); std::fclose(f); }
+    { std::FILE* f = std::fopen(path, "wb"); REQUIRE(f); std::fputs("vibe-server-level 2\nwater 20\nroad 3 2.5\n1 2 3\n", f); std::fclose(f); }
     CHECK_FALSE(load_level(b, path));
     std::remove(path);
 }

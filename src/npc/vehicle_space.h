@@ -26,8 +26,10 @@
 //
 // Heights: two outlines more than kVsHeight apart in y never touch (a bridge over a road).
 // Nothing here knows any system's rules: tests/test_vehicle_space.cpp.
+#include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -74,14 +76,19 @@ struct VBox {
     glm::vec2 right() const;   // (cos yaw, sin yaw)
 };
 VBox vs_box(uint32_t key, glm::vec3 pos, float yaw, float hl, float hw, float speed = 0.0f, uint8_t flags = 0);
+// Somebody on foot: round, 44 cm across.
+inline VBox vs_person(uint32_t key, glm::vec3 pos, float yaw, float speed = 0.0f) { return vs_box(key, pos, yaw, 0.22f, 0.22f, speed, kVsPerson); }
 
 // How far apart two outlines are on the ground (separating axes; < 0: how deep in each other along the
 // shallowest axis). More than kVsHeight apart in height: 1e9.
+// True up to kVsTrue; beyond that at least kVsTrue, but maybe less than there is (their circles' distance: cheap). Until 2026-12-27 it
+// was true only for two that touched: metres apart it could say 0.01, and "nearer than 5 cm" made a walker stand for good
+// before a car a metre off.
+constexpr float kVsTrue = 0.5f;
 float vs_gap(const VBox& a, const VBox& b);
-// The same, true up to `upto` metres: vs_gap may name less than there is once the two stand clear of each other (their circles
-// apart by a centimetre: 0.01, though the bodies are metres apart) - enough for "do they touch", not for "how much room".
+// The same, true up to `upto` metres ("how much room").
 float vs_room(const VBox& a, const VBox& b, float upto);
-inline bool vs_overlap(const VBox& a, const VBox& b, float margin = 0.0f) { return vs_gap(a, b) < margin; }
+inline bool vs_overlap(const VBox& a, const VBox& b, float margin = 0.0f) { return vs_room(a, b, std::max(margin, 0.0f)) < margin; }
 
 // The speed a vehicle may drive `gap` metres (bumper to bumper) behind something moving `v_lead` m/s its
 // way: never faster than it can still stop in (`decel` m/s2, `stand_off` m short), and near, closing on
@@ -185,6 +192,9 @@ public:
     // Manoeuvre::set_space) - for a system that has the space and not the planner (the quarry's lorries). Null: none.
     void set_passages(class TcPassages* p) { passages_ = p; }
     class TcPassages* passages() const { return passages_; }
+    // THE CAR PARKS' DIRECTOR (npc/park_director.h): the one instance, for every system that parks or drives and walks by.
+    class ParkDirector& director() const { return *director_; }
+    VehicleSpace(); ~VehicleSpace();
     // (is a closed place at `q`, for one who drives `d` there? within `r` of it, the lane's way its own)
     bool closed_at(glm::vec2 q, glm::vec2 d, float r = 6.0f) const { for (const Closure& c : closures_) if (glm::distance(c.p, q) < r && glm::dot(c.d, d) > 0.5f) return true; return false; }
 
@@ -229,6 +239,7 @@ private:
     std::vector<Closure> closures_;
     std::vector<RoadEvent> events_;
     class TcPassages* passages_ = nullptr;
+    std::unique_ptr<class ParkDirector> director_;
     void event(const RoadEvent& e) { if (events_.size() >= 64) events_.erase(events_.begin()); events_.push_back(e); }
     std::vector<glm::vec3> eyes_;
     std::vector<glm::vec2> eye_dirs_;

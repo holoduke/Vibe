@@ -197,7 +197,9 @@ its local variables and are not self-contained.
 | Goals, relationships, what residents say of themselves | `npc/lives.h`, `npc/lives.cpp`; every evening from `npc/daily_life.cpp` `settle`; tests/test_lives.cpp |
 | Where drivers go in their free hours | `npc/outings.h`; driven by `npc/commute.cpp` (`hop`, `outing`) |
 | People who mind a player: a gun, being followed | `npc/unease.h`; applied: `npc/npc_crowd.cpp` `crowd_unease` |
-| How a commuter turns into a parking bay and backs out of it | `src/npc/bay_turn.h`; used by `npc/commute.cpp` `choose_turns` |
+| How a commuter turns into a parking bay and backs out of it | `src/npc/bay_turn.h`; used by `npc/commute.cpp` `choose_turns`, `npc/site_drive.cpp` |
+| Who may turn, back out or go first in a car park, at pumps, at a mouth without lights; what the others are told | `src/npc/park_director.h` (rules at its top; tests `[parkdirector]`); the fuel station and the beach car park: `src/npc/site_drive.cpp` |
+| Days or months of traffic without a window: who stood, who touched whom, visitors per place | `tools/server/traffic_sim.cpp` (`vibe_server --traffic`), many worlds at once: `tools/dev/traffic_months.sh` |
 | Which parking bay a driver takes (near the door, the first good one, a quiet corner) | `src/npc/bay_pick.h`; used by `npc/commute.cpp` `pick_bay` |
 | How people walk: the curve (corners, speed), each his own line, side and pace | `npc/walk_path.h`, `npc/own_line.h`; applied: `npc/npc_people.cpp` `plan_walk`, the drivers on foot `npc/commute.cpp` `begin_walk` / `walk_on_clear`; measured with `VIBE_DUMP_WALK` (`vk_engine/npc_walk_trace.h`) and `tools/perf/walk_report.py` |
 | The traffic's horns (when; the sound) / which crash people come to look at | `npc/horn.h`, `vehicles/car_horn.cpp`, `engine/horn_synth.h` / `npc/crash_sites.h` |

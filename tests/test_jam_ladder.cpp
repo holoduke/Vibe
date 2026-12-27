@@ -43,6 +43,9 @@ TEST_CASE("jam ladder: no turn where it stands - the last backs up to where one 
     s.can_back = false; s.can_park = true;
     REQUIRE(npc::jam_choose(s) == JamRung::Wait);      // (parking is the LAST rung)
     s.stood = 151.0f; REQUIRE(npc::jam_choose(s) == JamRung::Park);
+    s.forgood = false;                                 // (an ordinary queue, for all he knows: four times as patient)
+    REQUIRE(npc::jam_choose(s) == JamRung::Wait);
+    s.stood = 601.0f; REQUIRE(npc::jam_choose(s) == JamRung::Park);
     s.can_park = false;                                // (no free place off the lane: never in the lane - it waits)
     REQUIRE(npc::jam_choose(s) == JamRung::Wait);
 }

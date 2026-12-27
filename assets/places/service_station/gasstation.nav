@@ -408,10 +408,11 @@ path inpark 31.500 0.328 -6.200
 path inpark 26.500 0.100 -5.400
 path inpark 23.000 0.060 -9.600
 path inpark 19.000 0.060 -14.600
-path inpark 8.500 0.060 -15.600
-path inpark 4.600 0.060 -14.600
-path inpark 3.300 0.060 -11.500
-path aisle 3.300 0.060 -11.500
+path inpark 9.600 0.060 -15.600
+path inpark 6.400 0.060 -14.900
+path inpark 4.200 0.060 -12.900
+path inpark 3.300 0.060 -10.100
+path aisle 3.300 0.060 -10.100
 path aisle 3.300 0.060 11.500
 path outpark 3.300 0.060 11.500
 path outpark 4.200 0.060 14.200

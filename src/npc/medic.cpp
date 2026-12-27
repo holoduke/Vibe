@@ -501,7 +501,7 @@ struct Medic::Impl {
         for (int j = 0; j < 2; ++j) {                // (the paramedics on foot: counted by the check, kept out of by the vehicles)
             const uint32_t pk = vs_key(VSys::People, 200000u + uint32_t(&A - amb.data()) * 2u + uint32_t(j));
             const Person p = attending(A,j);
-            if (p.shown && A.taken <= 0.0f) { VBox b = vs_box(pk, p.pos, p.yaw, 0.22f, 0.22f, p.speed, kVsPerson); b.owner = key_of(A); space->put(b); }
+            if (p.shown && A.taken <= 0.0f) { VBox b = vs_person(pk, p.pos, p.yaw, p.speed); b.owner = key_of(A); space->put(b); }
             else space->drop(pk);
         }
     }

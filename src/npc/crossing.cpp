@@ -2,6 +2,7 @@
 // decisions of crossing.h.
 #include "npc/crossing.h"
 
+#include "npc/park_director.h"
 #include "npc/traffic_centre.h"
 #include "npc/vehicle_space.h"
 
@@ -142,6 +143,15 @@ void Crossings::tick(float dt, VehicleSpace& V, TrafficCentre* centre) {
             if (dn < -0.5f) continue;
             if (dn < ap[a].d) { ap[a].any = true; ap[a].d = dn; ap[a].v = v; ap[a].stands = v < 1.0f && dn < 12.0f; }
         }
+        // (A CAR IN ITS TURN HAS THE GROUND, npc/park_director.h: nobody steps off before it and no bar goes down in front of it. The zebra
+        //  over the airfield's aisle held a car half out of its bay for somebody who had been told to let that car by: both stood.)
+        bool turning = false;
+        const VBox zebra = vs_box(0, d.c, std::atan2(c.road.x, -c.road.y), d.width * 0.5f + 1.0f, d.across * 0.5f);
+        for (const ParkDirector::Ground& g : V.director().grounds())
+            if (g.goes() && std::abs(g.y - d.c.y) < 2.0f && glm::distance(g.c, cc) < g.r + d.across + d.width)
+                turning = turning || ParkDirector::on(g, zebra) || ParkDirector::on(g, vs_box(0, bars_[i * 2].pos, bars_[i * 2].yaw, 0.35f, bars_[i * 2].half_w)) ||
+                          ParkDirector::on(g, vs_box(0, bars_[i * 2 + 1].pos, bars_[i * 2 + 1].yaw, 0.35f, bars_[i * 2 + 1].half_w));
+        if (turning) vm_h[0] = vm_h[1] = true;
         c.veh_on = veh_stands; c.veh_on_t = veh_stands ? c.veh_on_t + dt : 0.0f;
         if (c.veh_on_t > kCxStuck && !c.said_stuck) {
             c.said_stuck = true; ++c.st.stuck;
@@ -221,7 +231,7 @@ void Crossings::tick(float dt, VehicleSpace& V, TrafficCentre* centre) {
             CrossingBar& B = bars_[i * 2 + size_t(a)];
             const uint32_t key = vs_key(VSys::None, kCrossBarKey + uint32_t(i * 2 + size_t(a)));
             VBox box = vs_box(key, B.pos, B.yaw, 0.35f, B.half_w, 0.0f, kVsParked);
-            bool wantb = c.hold[a];
+            bool wantb = c.hold[a] && !turning;
             if (narrow && ap[1 - a].through) wantb = false;      // (one lane for both ways: a car coming off the zebra must not meet the other side's bar)
             if (!wantb) B.down = false;
             else if (!B.down) {

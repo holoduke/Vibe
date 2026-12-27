@@ -5,6 +5,7 @@
 #include <cmath>
 #include <vector>
 
+#include "npc/park_director.h"
 #include "npc/quarry.h"
 #include "npc/vehicle_space.h"
 
@@ -32,13 +33,14 @@ void hole_site(npc::Quarry& q, npc::VehicleSpace& space, bool bend = false) {
 }
 // (slide: the most it moved ACROSS the way it faces, m/s - 2026-12-04, "dump trucks are sliding sideways")
 struct Seen { float nearest = 1e9f; bool beyond = false, home_again = false; float slide = 0.0f, slide_x = 0.0f, slide_z = 0.0f; };
-Seen run(npc::Quarry& q, glm::vec3 hole, float seconds, bool stop_at_turn) {
+Seen run(npc::Quarry& q, npc::VehicleSpace& space, glm::vec3 hole, float seconds, bool stop_at_turn) {
     Seen r;
     std::vector<npc::Quarry::Unit> u;
     bool turned = false, have = false;
     glm::vec3 last(0.0f); float last_yaw = 0.0f;
     for (float t = 0.0f; t < seconds; t += 0.1f) {
         q.update(0.1f);
+        space.director().tick(0.1f, space);      // (the world's part: who may turn at a junction)
         q.units(u);
         if (u.empty()) break;
         const glm::vec3 p = u[0].pos;
@@ -108,7 +110,7 @@ TEST_CASE("A loaded tipper steers around a disabled car on a clear road", "[quar
     const glm::vec3 wreck(98.1f,0.f,500.f);
     space.set_eyes({wreck},{glm::vec2(0)});
     space.put(npc::vs_box(npc::vs_key(npc::VSys::Commute,2),wreck,0.f,2.4f,1.f,0.f,npc::kVsParked));
-    const auto r=run(q,wreck,220.f,false);
+    const auto r=run(q, space, wreck,220.f,false);
     INFO(q.describe());
     INFO("Max sideways rear axle speed at (" << r.slide_x << ", " << r.slide_z << ")");
     CHECK(r.beyond);
@@ -129,13 +131,13 @@ TEST_CASE("A tipper accounts for a driver coming around the next bend", "[quarry
     // puts it in the lane the truck would need to borrow.
     const auto car=npc::vs_key(npc::VSys::Traffic,3);
     space.put(npc::vs_box(car,{131.9f,0.f,675.f},0.f,2.4f,1.f,14.f));
-    const auto wait=run(q,wreck,150.f,false);
+    const auto wait=run(q, space, wreck,150.f,false);
     INFO(q.describe());
     CHECK_FALSE(wait.beyond);
     CHECK(wait.nearest>15.f);
     CHECK(wait.nearest<25.f);
     space.drop(car);
-    const auto go=run(q,wreck,100.f,false);
+    const auto go=run(q, space, wreck,100.f,false);
     INFO(q.describe());
     CHECK(go.beyond);
 }
@@ -160,13 +162,13 @@ TEST_CASE("A tipper keeps its lane behind a queue or when the way past a wreck i
         space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,4),{94.5f,0.f,500.f},0.f,2.4f,1.f));
     }
     space.put(npc::vs_box(car,at,0.f,2.4f,1.f,0.f,blocked?npc::kVsParked:0));
-    const auto r=run(q,at,150.f,false);
+    const auto r=run(q, space, at,150.f,false);
     INFO(q.describe());
     CHECK_FALSE(r.beyond);
     CHECK(r.nearest>(blocked?15.f:5.6f));
     CHECK(r.nearest<25.f);
     space.drop(car);
-    CHECK(run(q,at,100.f,false).beyond);
+    CHECK(run(q, space, at,100.f,false).beyond);
 }
 
 TEST_CASE("a lorry goes round a hole in the road and delivers its load", "[quarry][hole]") {
@@ -175,7 +177,7 @@ TEST_CASE("a lorry goes round a hole in the road and delivers its load", "[quarr
     hole_site(q, space);
     const glm::vec3 hole(100.0f, 0.0f, 500.0f);
     space.put(npc::vs_box(npc::vs_key(npc::VSys::Hazard, 1u), hole, 0.0f, 3.0f, 3.0f, 0.0f, npc::kVsParked));
-    const Seen r = run(q, hole, 600.0f, false);
+    const Seen r = run(q, space, hole, 600.0f, false);
     INFO(q.describe());
     INFO("nearest the hole's middle " << r.nearest << " m, loads out " << q.loads_out() << ", turned away " << q.turned_away());
     INFO("the most it moved across the way it faces: " << r.slide << " m/s at (" << r.slide_x << ", " << r.slide_z << ")");
@@ -196,7 +198,7 @@ TEST_CASE("a lorry at a hole with no way round turns round in the road and drive
     uint32_t wk = 100u;
     for (float z = 440.0f; z <= 540.0f; z += 6.0f) for (float side : { -10.5f, 10.5f })
         space.put(npc::vs_box(npc::vs_key(npc::VSys::Hazard, wk++), glm::vec3(100.0f + side, 0.0f, z), 0.0f, 3.0f, 0.5f, 0.0f, npc::kVsParked));
-    const Seen r = run(q, hole, 900.0f, true);
+    const Seen r = run(q, space, hole, 900.0f, true);
     INFO(q.describe());
     INFO("nearest the hole's middle " << r.nearest << " m, turned away " << q.turned_away());
     REQUIRE(r.nearest > 9.0f + 0.9f);
@@ -234,6 +236,7 @@ TEST_CASE("a lorry at a hole on a one-lane road backs out to the two-lane road, 
     bool turned_on_narrow = false, home = false; float nearest = 1e9f, far_back = 1e9f;
     for (float t = 0.0f; t < 1200.0f && !home; t += 0.1f) {
         q.update(0.1f);
+        space.director().tick(0.1f, space);      // (the world's part: who may turn at a junction)
         q.units(u);
         if (u.empty()) break;
         const glm::vec3 p = u[0].pos;
@@ -260,7 +263,7 @@ TEST_CASE("a lorry whose road the others found closed stops in good time and tur
     const glm::vec3 hole(100.0f, 0.0f, 500.0f);
     space.put(npc::vs_box(npc::vs_key(npc::VSys::Hazard, 1u), hole, 0.0f, 9.0f, 9.0f, 0.0f, npc::kVsParked));
     space.close_lane(glm::vec2(hole.x, hole.z), glm::vec2(0.0f, 1.0f), 1);      // (the lane that runs to the drop: closed, said the commuters)
-    const Seen r = run(q, hole, 900.0f, true);
+    const Seen r = run(q, space, hole, 900.0f, true);
     INFO(q.describe());
     INFO("nearest the hole's middle " << r.nearest << " m, turned away " << q.turned_away());
     REQUIRE(r.nearest > 40.0f);              // nowhere near it
@@ -269,7 +272,7 @@ TEST_CASE("a lorry whose road the others found closed stops in good time and tur
     // open again: the next one drives through to where the hole was (the hole is gone too)
     space.open_lane(glm::vec2(hole.x, hole.z), glm::vec2(0.0f, 1.0f), 1);
     space.drop(npc::vs_key(npc::VSys::Hazard, 1u));
-    const Seen r2 = run(q, hole, 900.0f, false);
+    const Seen r2 = run(q, space, hole, 900.0f, false);
     INFO("after it was opened: nearest " << r2.nearest << " m");
     REQUIRE(r2.beyond);
 }

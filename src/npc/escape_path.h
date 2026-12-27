@@ -12,11 +12,11 @@ struct EscapePath {
         if (space) space->around({at.x,at.z},kVsMaxHalf+3.f,nearby);
     }
     bool clear(glm::vec3 from,glm::vec3 to) const {
-        const auto candidate=vs_box(self,to,0,.20f,.20f);
+        const auto candidate=vs_box(self,to,0,.20f,.20f,0,kVsPerson);
         for (auto* box:nearby) {
             if (box->key==self) continue;
             const float gap=vs_gap(candidate,*box);
-            if (gap<0 && gap<vs_gap(vs_box(self,from,0,.20f,.20f),*box)-.0001f) return false;
+            if (gap<0 && gap<vs_gap(vs_box(self,from,0,.20f,.20f,0,kVsPerson),*box)-.0001f) return false;
         }
         return true;
     }

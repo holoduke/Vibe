@@ -381,6 +381,24 @@ The new lanes, bays and workers follow the old entries so a previously saved jou
 - **Not done**: a station car does not reverse to get round somebody; the ambulance does not reverse to
   get round a blockage; a jam in a player's sight waits rather than resolves.
 
+## The car parks' director: advice, not orders (2026-12-27)
+
+The owner: "make it clean and create a nice algorithmic director", "a director should give advice to NPCs, they can decide to listen or not", "simulate months of traffic", "on all places".
+
+The traffic centre (`npc/traffic_centre.h`) runs the junctions with lights. The **park director** (`npc/park_director.h`; the one instance is `VehicleSpace::director()`) runs the ground everywhere else: bays, aisles, pumps, mouths where two ways meet, a lorry's three-point turn. It replaced the separate rules each system had for that.
+
+- **Ground.** Who wants to turn into a bay, back out of one or turn round *asks* for the ground his car will sweep. He is *given* it when nobody is on it, nobody on foot will be there when he is, and it touches no ground that is given. From the moment he sets off it is his, less what lies behind him.
+- **Advice.** Everybody else hears `Go`, `LetPass` (somebody has waited for it, leave it free) or `Stop` (somebody drives there now). Everybody stops at `Stop`. `LetPass` is a courtesy: one in ten never bothers, the others wait as long as their patience (`jam_patience`) lasts.
+- **Why nobody waits for good.** Who moves waits for nobody; a courtesy ends; who was given ground himself does not have to be courteous; who waits right before his own turn goes before one who asks from further off (`nearer`); somebody on foot is only asked to let a car pass when that helps it. So there is no circle.
+- **Where two ways meet** (`yields`): he who gives way is let in after 6 s, then the other side goes, in turn (`Owed`). A `backs` turn goes across a whole road and back: everybody stops as soon as it is given.
+- **A site's own ways** (`npc/site_drive.cpp`: fuel station, beach car park): a driver *claims* his way as far as he can stop and nobody claims what is claimed.
+- **Busy way out** (`stays_in`): with 14 cars on their way out, who would go to his car now is told to stay in a little.
+- **Not at the lights.** Nobody overtakes the queue before a traffic light or in the middle of a junction (`npc_traffic.cpp lights_ahead`), unless what stands there stands for good. One who did stood nose to nose with a car turning out, and the airfield's road behind them.
+- **Parked means in the bay**: a car that stopped a metre short because somebody got into the car beside it waits up to 25 s for him to go (`kShortOfIt`).
+- **On foot.** Somebody on foot is round for the vehicles' space (`vs_person`). A square one who turned between two parked cars dug a corner into one and was refused every step. Who cannot get on for 4 s looks for a way round one corner (`walk_on_clear`, `anew`). A driver who leaves his boxed-in car walks round the others too.
+
+**Measuring: days of traffic without a window.** `vibe_server --traffic <days> <seed> near|far [log] [lights=<junction>] [pass=<x>,<z>] [scene=<t>,<x>,<z>]` runs the real land with its commuters, traffic, fleets and people (`tools/server/traffic_sim.cpp`; one game day is 24 minutes). `near`: somebody looks at every place, so all of it is driven in full. It says who stood for more than 2 minutes (`[long]`) or 10 (`[stuck]`), who touched whom, and per place how many came. `scene` prints everybody around a spot at a time: the quickest way to the first cause of a jam. Thirteen worlds side by side: `bash tools/dev/traffic_months.sh 13 7 near`.
+
 ## The jam ladder: nobody waits for ever at a hole (2026-12-05)
 
 The owner: "I noticed a huge traffic jam, all waiting for a hole in the road. Make more alternative actions to make sure people don't remain in traffic forever."
@@ -1190,7 +1208,7 @@ There is no central brain that steers everybody. Each resident decides for himse
   - *People on foot* keep off the ground a turning car needs (`on_ground`), and a car begins its turn when nobody is on it. A driver stays in his seat while a car turns right beside his door.
   - *Two ways that come together* (the hotel's gates): the car behind backs up a metre when the one before it stands against its nose.
   - *Measured*: 200 half hours of a packed car park of 48 bays with a player beside it: 195 without a car standing for longer than 28 s, 68 trips each. In the other five one stood for some minutes. `VIBE_LOG_BAYS=1` prints every row of every car park now and then: `#` taken, `.` free, `-` not in use.
-  - The beach guests' own car park (`npc/beach_cars.h`) still uses every second bay; which one is drawn by chance.
+  - The beach guests' own car park (`npc/beach_cars.h`, `npc/site_drive.cpp`) goes by the same director since 2026-12-27.
 - **Measuring a rush hour**: `VIBE_NPC_FAST=5` at most. At 10 the cars crash because of the test's own time steps.
 - **Rush hour, round two** (2026-12-27; tests `[traffic_centre]`, `[aislewalk]`, `[lead]`, `[onroute]`):
   - *Lights* (`npc/traffic_centre.cpp`): after a protected turn the approach that waited LONGEST comes next, and whoever waits over `kLongWait` (30 s) comes before every queue. The longest green goes by the longest LANE's queue, no longer by both ways added up.

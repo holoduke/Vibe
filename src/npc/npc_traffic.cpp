@@ -1,10 +1,12 @@
 // npc_traffic.cpp - The NPC engine's cars on the road: lanes, the traffic's rules, passing, turning round, the police, routes, driving and parking.
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/npc_impl.h"
+#include "npc/traffic_centre.h"
 #include "npc/officer_scene.h"
 #include "npc/tow_rule.h"
 #include "npc/queue_reroute.h"
 #include "npc/traffic_follow.h"
+#include "npc/park_director.h"
 
 namespace vibe::npc {
 
@@ -415,6 +417,22 @@ void World::Impl::step_officer(Agent& a, float dt) {
     }
 }
 
+float World::Impl::lights_ahead(const Agent& c) const {
+    if (!centre) return 1e9f;
+    const glm::vec2 me(c.pos.x, c.pos.z), fw(std::sin(c.yaw), -std::cos(c.yaw));
+    float best = 1e9f;
+    for (const TcJunction& J : centre->junctions()) {
+        if (glm::distance(J.centre, me) > 200.0f) continue;
+        if (glm::distance(J.centre, me) < J.box_r + kCarHalfL) return 0.0f;
+        for (const TcApproach& A : J.app) {
+            const glm::vec2 d = A.stop - me;
+            const float along = glm::dot(d, A.dir), side = std::abs(glm::dot(d, glm::vec2(-A.dir.y, A.dir.x)));
+            if (glm::dot(fw, A.dir) > 0.7f && along > -4.0f && along < 150.0f && side < 6.0f + 0.12f * std::max(along, 0.0f)) best = std::min(best, std::max(along, 0.0f));
+        }
+    }
+    return best;
+}
+
 bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) const {
     const int me = int(&c - agents.data());
     const float me_v = std::abs(c.speed);
@@ -456,6 +474,10 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
     secs += 3.0f;                                              // (out, and back in)
     if (secs > (hole ? 45.0f : 18.0f)) return false;
     const float travel = 0.5f * (me_v + v_pass) * std::min(secs, t_a) + v_pass * std::max(secs - t_a, 0.0f);
+    // ---- not where the lights are (2026-12-27: who had stood behind another at the red light set out to overtake him as he drove off, and
+    //      stood nose to nose with one that turned out of the side road). Round what stands there for good: yes
+    if (!c.siren && lights_ahead(c) < travel + 20.0f)
+        for (int i = 0; i < n; ++i) if (!line[i]->forgood && !line[i]->hole) return false;
     // ---- a straight enough road to have seen it all
     {
         glm::vec3 p0, p1; glm::vec2 d0, d1;
@@ -507,6 +529,8 @@ bool World::Impl::can_turn(const Agent& c) const {
     glm::vec3 p0, p1; glm::vec2 d0, d1;
     turn_no = "the road bends there";
     if (!road.at(wrap_s(c.s - 15.0f), p0, d0) || !road.at(wrap_s(c.s + 15.0f), p1, d1) || glm::dot(d0, d1) < 0.97f) return false;
+    turn_no = "somebody else turns here or waits to";      // (npc/park_director.h: a lorry out of the quarry, a car into a car park)
+    if (space && space->director().anything_near(glm::vec2(c.pos.x, c.pos.z), 9.0f)) return false;
     turn_no = "something in the other lane";
     const float w0 = kCarHalfW + 0.85f;
     for (const Thing& t : things) {
@@ -536,6 +560,12 @@ void World::Impl::begin_turn(Agent& c) {
 
 bool World::Impl::steer_move(Agent& c, float steer_want, float v_want, bool rev, float dt) {      // (false: the guard refused the move)
     if (rev != c.reverse || (rev ? c.speed > 0.0f : c.speed < 0.0f)) c.speed = 0.0f;
+    // (whoever drives over the ground before him goes first: a car steered round a lorry that was tipping its load, and the lorry turned)
+    if (space && space->director().anything_near(glm::vec2(c.pos.x, c.pos.z), 6.0f)) {
+        const VBox now = vs_box_of(c); VBox to = now;
+        to.c += now.fwd() * (rev ? -1.5f : 1.5f);
+        if (space->director().advice(now.key, now, to) == ParkDirector::Say::Stop) v_want = 0.0f;
+    }
     c.reverse = rev;
     float sp = std::abs(c.speed);
     sp = std::max(0.0f, sp + std::clamp(v_want - sp, -kBrake * dt, kAccel * dt));
@@ -1128,6 +1158,17 @@ void World::Impl::step_route(Agent& c, float dt) {
         } else if (h.hit) v = std::min(v, follow_speed(h.d, std::max(h.v_along, 0.0f), 1.2f));
         queued = h.hit;
         if (h.hit) route_blocker = h.key;
+        // (who is in the middle of his turn has his ground, siren or no siren: npc/park_director.h. A police car came up to the flank of a
+        //  lorry that was turning out of the quarry, and neither could go on)
+        if (!rev && space->director().anything_near(me.c, 20.0f + sp * sp / 4.8f)) {
+            ParkDirector::Mind mind{ 1e9f };
+            const float room = space->director().drive(mind, me, sp * sp / 4.8f + 8.0f, 1e9f, dt, *space, [&](float d) {
+                glm::vec3 dir; poly_at(c.path, std::min(c.along + d, c.path_len), dir);
+                const glm::vec3 p = route_pt(d, c.route_lat);
+                return vs_box(me.key, p, yaw_of(glm::vec2(dir.x, dir.z)), me.hl, me.hw);
+            });
+            if (room < 1e8f) v = std::min(v, std::sqrt(2.0f * 2.4f * std::max(room - 0.5f, 0.0f)));
+        }
         // PAST A QUEUE, OFF THE COURSE TOO (2026-12-03, second look). On its way to a call with the siren on, held
         // up by something slow or standing, it does what the ambulance does (medic.cpp): down the MIDDLE where the
         // others have made way, else in the OTHER LANE where nothing is in it, else over the VERGE where the ground
@@ -1301,8 +1342,11 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         // (where it will be across the road by the time it gets there)
         // At walking speed the car can turn more sharply. From the shoulder its normal
         // high-speed lane-change estimate can predict no clearance even with 8 m to pull out.
-        const bool pulling_out = space && c.ov == 1 && me_v < 3.0f && t.key == c.ov_key && r.v < 1.0f && r.gap >= 6.0f;
-        const float reach = c.ov ? std::clamp((pulling_out ? 0.5f : 0.35f) * std::max(r.gap, 0.0f), 0.0f, std::abs(c.lat_cmd - c.lat)) : 0.0f;
+        // (... and one that stands on the shoulder and wants back into its lane past what stands before it there, 2026-12-27: it had made way
+        //  for a siren, a parked car stood 8 m on, and it kept its distance to that for good)
+        const bool pulling_in = space && !c.ov && me_v < 3.0f && r.v < 1.0f && r.v > -0.5f && r.gap >= 5.0f && c.lat - c.lat_cmd > 0.6f && r.lat > c.lat_cmd;
+        const bool pulling_out = pulling_in || (space && c.ov == 1 && me_v < 3.0f && t.key == c.ov_key && r.v < 1.0f && r.gap >= 6.0f);
+        const float reach = c.ov || pulling_in ? std::clamp((pulling_out ? 0.5f : 0.35f) * std::max(r.gap, 0.0f), 0.0f, std::abs(c.lat_cmd - c.lat)) : 0.0f;
         const float lat_then = c.lat + (c.lat_cmd > c.lat ? reach : -reach);
         // A driver passing an oncoming car needs more lateral room
         // than one creeping around a stationary obstruction. Remember
@@ -1413,7 +1457,8 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
                 return true;
             }, 22.f, 0.75f, 0.f, {}, 0.25f);
             const VBox* block = hit.hit ? space->get(hit.key) : nullptr;
-            if (block && stopped_vehicle(*block)) {
+            // (who stands before him in the queue at the lights waits as he does)
+            if (block && stopped_vehicle(*block) && (c.still_t > 120.0f || lights_ahead(c) > 80.0f)) {
                 if (traffic_detour(c, *block)) return 0.f;
                 // Cars queued nose to tail try the road network from their
                 // own position. Keep the local passing space for the head.
@@ -1654,24 +1699,6 @@ void World::Impl::begin_leg(Agent& c) {
     if (c.reverse != (c.speed < 0.0f)) c.speed = 0.0f;
 }
 
-std::vector<glm::vec3> World::Impl::bay_curve(const Place& b, const std::vector<glm::vec3>& aisle) const {
-    const float ax = aisle.empty() ? b.p.x + 4.5f : aisle.front().x;
-    const float sgn = aisle.size() > 1 && aisle.back().z < aisle.front().z ? -1.0f : 1.0f;     // the way the aisle is driven
-    // (As a driver does it: out to the far side of the aisle first, then round and in, the
-    //  last metre and a half straight. Turned straight off the aisle's line a car cannot
-    //  come round in the room there is, and stood 35 degrees askew in its bay.)
-    // A swing out, a quarter circle of 4.6 m (a car turns in 4), and the rest straight in.
-    const float R = 4.6f, xs = ax + 1.8f, y = b.p.y, z = b.p.z;
-    std::vector<glm::vec3> p = { glm::vec3(ax, y, z - sgn * (R + 4.1f)), glm::vec3(ax + 0.35f, y, z - sgn * (R + 2.7f)), glm::vec3(ax + 1.2f, y, z - sgn * (R + 1.2f)) };
-    for (float a = 0.0f; a <= 90.1f; a += 15.0f) {
-        const float r = a * 0.0174533f;
-        p.push_back(glm::vec3(xs - R * (1.0f - std::cos(r)), y, z - sgn * (R - R * std::sin(r))));
-    }
-    if (xs - R > b.p.x + 0.3f) p.push_back(glm::vec3(0.5f * (xs - R + b.p.x), y, z));
-    p.push_back(b.p);
-    return p;
-}
-
 // Reservations cover our own visitors. A player's car, wreck or responder
 // can also occupy a marked space without owning a reservation.
 bool World::Impl::visit_clear(const Agent& c,const Place& place) const {
@@ -1715,7 +1742,7 @@ void World::Impl::release_visit(Agent& c) {
 
 void World::Impl::plan_visit(Agent& c) {
     const int me = int(&c - agents.data());
-    c.legs.clear(); c.legs_rev.clear(); c.bay = c.stop = -1;
+    c.legs.clear(); c.legs_rev.clear(); c.bay = c.stop = -1; c.turn_len = c.exit_len = 0.0f;
     const bool want_pump = rng.chance(0.6f);
     int stop = -1;
     if (want_pump) {
@@ -1751,27 +1778,11 @@ void World::Impl::plan_visit(Agent& c) {
         push_leg(c, in); push_leg(c, out);
         stops[size_t(stop)].user = me; c.stop = stop;
     } else {
-        std::vector<int> free;
-        const auto& aisle = paths["aisle"];
-        for (size_t i = 0; i < bays.size(); ++i)
-            if (bays[i].user < 0 && !aisle.empty() &&
-                bays[i].p.z > std::min(aisle.front().z, aisle.back().z) + kBayRunUp &&
-                bays[i].p.z < std::max(aisle.front().z, aisle.back().z) - 1.0f &&
-                visit_clear(c,bays[i])) free.push_back(int(i));
-        if (free.empty()) { c.decided = true; return; }
-        const int b = free[size_t(rng.pick(int(free.size())))];
-        const Place& bay = bays[size_t(b)];
-        std::vector<glm::vec3> in = paths["inpark"];
-        const std::vector<glm::vec3> curve = bay_curve(bay, aisle);
-        in.insert(in.end(), curve.begin(), curve.end());
-        push_leg(c, in);
-        std::vector<glm::vec3> back(curve.rbegin(), curve.rend());
-        push_leg(c, back, true);                                   // out of the bay backwards, the way it came in
-        std::vector<glm::vec3> out; out.push_back(curve.front());
-        out.push_back(aisle.back());
-        const auto& o = paths["outpark"]; out.insert(out.end(), o.begin(), o.end());
-        push_leg(c, out);
-        bays[size_t(b)].user = me; c.bay = b;
+        const int b = lot_pick(c, lot_of(c));
+        if (b < 0) { c.decided = true; return; }
+        lot_take(c, b);
+        lot_out(c); lot_in(c);
+        c.legs.push_back(c.path); c.legs_rev.push_back(0);
     }
     c.cs = Approach;
 }
@@ -1820,6 +1831,7 @@ void World::Impl::car_leaves(Agent& c, float gone) {
     if (c.man_ticket) { planner.cancel(c.man_ticket); c.man_ticket=0; }
     if (c.man.on) { planner.show(vs_key_of(c),nullptr); c.man.end(); }
     planner.turns().drop(vs_key_of(c));
+    site_done(c);
     release_visit(c);
     // (2026-12-04: whoever is still its rider goes with it. A car taken off the road with people in it - knocked
     //  off the course and never back - left them "in car <its number>" for good: the next car given that number

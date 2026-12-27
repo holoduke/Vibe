@@ -11,7 +11,7 @@
 //          direction - turning out of a queue does not itself become the next deadlock): after `turn` seconds when the
 //          road ahead is known blocked, four times that behind a queue of which nothing is known.
 //   BACK   no turn fits where he stands but nothing is behind him: he backs along his own way to where one does.
-//   PARK   the last rung: stood `park` seconds and a free place OFF THE LANE within reach - he parks there, gets out and
+//   PARK   the last rung: stood `park` seconds (four times that behind a queue of which nothing is known) and a free place OFF THE LANE within reach - he parks there, gets out and
 //          walks. Never in the lane: with no such place he waits (the queue behind is taken down from its back, so a
 //          place comes free).
 //   WAIT   none of these yet.
@@ -60,7 +60,9 @@ inline JamRung jam_choose(const JamSeen& s, const JamTimes& t = JamTimes{}) {
     const float turn_at = (s.forgood ? t.turn : t.turn * t.unknown) * p;
     if (s.stood >= turn_at && s.can_turn) return JamRung::Turn;
     if (s.stood >= std::max(turn_at, t.back * p) && s.can_back) return JamRung::Back;
-    if (s.stood >= t.park * p && s.can_park) return JamRung::Park;
+    // (behind a queue of which nothing is known as patient as with turning, 2026-12-27: a driver behind an ordinary queue at the lights had
+    //  parked beside the junction after a minute and a half and walked off - and his car was in the way of the next ones)
+    if (s.stood >= t.park * (s.forgood ? 1.0f : t.unknown) * p && s.can_park) return JamRung::Park;
     return JamRung::Wait;
 }
 

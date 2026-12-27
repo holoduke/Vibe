@@ -13,8 +13,9 @@
 //   Standing  in its bay: its people get out (Act::CarExit) and walk by the aisle to the stairs. It stands
 //             there as long as they are on the beach. When their hours are over they come back (think_beach
 //             -> beach_car_takes), get in (Act::CarEnter), and when the last door is shut
-//   Leaving   it backs out of the bay, its tail toward the aisle's dead end, and drives the way out;
-//   AtEnd     where the road meets the highway it waits - until no player is within kCarSeen: then it is Home.
+//   Leaving   it backs out of the bay, its tail toward the aisle's dead end, and drives the way out; out on the quarter's
+//             road a commuter who is at home drives it on, to a garage (Commute::take_over): then it is Home;
+//   AtEnd     (nobody could) where the road meets the highway it waits - until no player is within kCarSeen: then it is Home.
 // When the site wakes because a player came near (wake_zones) a car whose people are on the beach stands in
 // a bay. A car taken by a player or cleared away is Home again later; its people walk meanwhile (beach_gate).
 #include "npc/npc_impl.h"
@@ -119,13 +120,10 @@ void World::Impl::beach_cars_wake(uint8_t zone, bool awake) {
         int n = 0;
         for (int r : c.riders) if (r >= 0 && !agents[size_t(r)].b_away && !agents[size_t(r)].asleep) ++n;
         if (!n) continue;
-        const size_t first = size_t(rng.range(0.0f, float(bcars.bays.size())));
-        for (size_t b = 0; b < bcars.bays.size(); ++b) {
-            const size_t k = (b + first) % bcars.bays.size();
-            if (bcar_user[k] >= 0 || !beachcars::guest_bay(park, bcars.bays, k)) continue;
-            beach_car_stand(c, int(k));
+        if (const int k = lot_pick(c, lot_of(c)); k >= 0) {
+            beach_car_stand(c, k);
+            vs_publish(c);               // (the next one's place is chosen beside it)
             for (int r : c.riders) if (r >= 0 && !agents[size_t(r)].b_away) agents[size_t(r)].car = me;
-            break;
         }
     }
 }
@@ -154,29 +152,25 @@ bool World::Impl::beach_car_step(Agent& c, float dt) {
             ++n;
         }
         if (!n) return true;
-        if (bcar_user.size() != bcars.bays.size()) bcar_user.assign(bcars.bays.size(), -1);
-        int bay = -1;
-        const size_t first = size_t(rng.range(0.0f, float(bcars.bays.size())));
-        for (size_t b = 0; b < bcars.bays.size() && bay < 0; ++b) {
-            const size_t k = (b + first) % bcars.bays.size();
-            if (bcar_user[k] < 0 && beachcars::guest_bay(park, bcars.bays, k)) bay = int(k);
-        }
-        if (bay < 0) return true;
         const glm::vec3 start = bcars.way_in.front();
         if (watched(start, kCarSeen)) return true;
         for (const Agent& o : agents) if (&o != &c && o.kind == Kind::Car && !o.hidden && o.gone <= 0.0f && glm::distance(o.pos, start) < 30.0f) return true;
-        // on its way: the road, the street, the aisle, the turn into the bay
-        std::vector<glm::vec3> path = bcars.way_in;
-        float road = 0.0f;
-        for (size_t i = 1; i < path.size(); ++i) road += glm::distance(path[i - 1], path[i]);
-        const std::vector<glm::vec3> in = beachcars::bay_in(park, glm::vec3(bcars.bays[size_t(bay)]));
-        path.insert(path.end(), in.begin(), in.end());
-        bcar_user[size_t(bay)] = me; c.b_bay = bay;
-        const glm::vec3 d0 = glm::normalize(path[1] - path[0]);
+        // (nor anybody else's vehicle: until 2026-12-27 only this world's own cars were looked at, and it was put down against a commuter's
+        //  car at the junction - each held off the other by the guard, and the quarter's way in shut behind them)
+        if (space) {
+            std::vector<const VBox*> at; space->around(glm::vec2(start.x, start.z), 16.0f, at);
+            for (const VBox* o : at) if (!(o->flags & kVsPerson) && std::abs(o->y - start.y) < 3.0f && glm::distance(o->c, glm::vec2(start.x, start.z)) < 14.0f) return true;
+        }
+        // on its way: the road, the street, the aisle, the turn into the bay (npc/site_drive.cpp)
+        const int bay = lot_pick(c, lot_of(c));
+        if (bay < 0) return true;
+        lot_take(c, bay);
+        const float road = poly_len(bcars.way_in);
+        const glm::vec3 d0 = glm::normalize(bcars.way_in[1] - start);
         c.pos = start; c.yaw = yaw_of(glm::vec2(d0.x, d0.z)); c.rear = c.pos - glm::vec3(d0.x, 0.0f, d0.z) * (kWheelbase * 0.5f);
         c.hidden = false; c.speed = kSiteSpeed; c.steer = 0.0f; c.stuck = 0.0f; c.leaving = false; c.out = 0;
         c.legs.clear(); c.legs_rev.clear();
-        push_leg(c, path); begin_leg(c);
+        lot_in(c); c.legs.push_back(c.path); c.legs_rev.push_back(0); begin_leg(c);
         c.b_f0 = 0.0f; c.b_f1 = road - 22.0f; c.b_st = BcComing; c.pose = Pose::Drive;
         for (int r : c.riders) {
             if (r < 0) continue;
@@ -210,24 +204,12 @@ bool World::Impl::beach_car_step(Agent& c, float dt) {
         if (in == 0) { if (!watched(c.pos, kCarSeen)) beach_car_home(c); return true; }      // (nobody left to drive it: gone when nobody sees)
         c.wait -= dt;
         if (c.wait > 0.0f || c.b_bay < 0) return true;
-        // ONE AT A TIME: not while another of the guests' cars moves in the car park or is about to come into it (within
-        // 100 m of its mouth) - two cars backing at once, or one backing into the way of one coming in, stood there for good
-        for (const Agent& o : agents)
-            if (&o != &c && o.b_car && !o.hidden && (o.b_st == BcComing || o.b_st == BcLeaving) && glm::distance(o.pos, park.mouth) < 100.0f) { c.wait = 1.0f; return true; }
         // the last door is shut: backwards out of the bay, then the way out
-        const glm::vec3 bay(bcars.bays[size_t(c.b_bay)]);
-        const std::vector<glm::vec3> back = beachcars::bay_back(park, bay);
-        std::vector<glm::vec3> way;
-        way.push_back(back.back());
-        const float u_end = beachcars::along(park, back.back()).x;
-        if (u_end > 5.0f) way.push_back(beachcars::at(park, 3.5f, 0.0f, park.mouth.y));
-        float aisle = glm::distance(way.front(), bcars.way_out.front());
-        way.insert(way.end(), bcars.way_out.begin(), bcars.way_out.end());
-        c.legs.clear(); c.legs_rev.clear();
-        push_leg(c, back, true); push_leg(c, way);
+        if (c.legs.empty()) lot_out(c);
+        if (!site_backs(c)) return true;
         c.leaving = true; c.stuck = 0.0f; begin_leg(c);
-        c.b_f0 = aisle + 14.0f; c.b_f1 = 1e9f; c.b_st = BcLeaving; c.wait = 2.0f;
-        if (c.b_bay >= 0 && size_t(c.b_bay) < bcar_user.size()) { bcar_user[size_t(c.b_bay)] = -1; c.b_bay = -1; }
+        c.b_f0 = c.exit_len + 5.0f; c.b_f1 = 1e9f; c.b_st = BcLeaving; c.wait = 2.0f;
+        lot_take(c, -1);
         return false; }
     case BcAtEnd:
         c.cs = Parked; c.speed = 0.0f;
@@ -235,6 +217,17 @@ bool World::Impl::beach_car_step(Agent& c, float dt) {
         return true;
     }
     return false;
+}
+
+bool World::Impl::beach_car_relayed(Agent& c, float dt) {
+    if (c.b_st != BcLeaving || c.reverse || !c.legs.empty() || !commute || c.driverless || c.along < c.b_f0) return false;
+    if ((c.wait -= dt) > 0.0f) return false;
+    c.wait = 0.5f;
+    const uint32_t key = vs_key_of(c);
+    if (!commute->take_over(c.pos, c.yaw, std::max(c.speed, 0.0f), c.look)) return false;
+    if (space) space->drop(key);
+    beach_car_home(c);
+    return true;
 }
 
 // At the end of its path: in its bay - its people get out - or up where the road meets the highway.

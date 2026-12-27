@@ -53,7 +53,8 @@ void TrafficCentre::measure(TcJunction& J, const VehicleSpace& V, float dt) {
             const glm::vec2 rel = b->c - A.stop;
             const float along = glm::dot(rel, A.dir) + b->hl;      // (its nose: 0 at the line, negative before it)
             const float lat = std::abs(glm::dot(rel, right));
-            if (along > 1.5f || along < -kSirenZone || glm::dot(b->fwd(), A.dir) < 0.5f) continue;
+            const bool stands = glm::dot(b->vel, b->vel) < 0.25f;      // (its nose over the line, against the bar: it waits all the same - it stood there unseen, all night, at the hotel)
+            if (along > (stands ? 2.6f : 1.5f) || along < -kSirenZone || glm::dot(b->fwd(), A.dir) < 0.5f) continue;
             if (lat > A.half + 0.04f * -std::min(along, 0.0f)) continue;      // (in its lane; wider far off: the road bends)
             if (b->flags & kVsSiren) {
                 if (glm::dot(b->vel,A.dir) > .5f) A.siren = true;

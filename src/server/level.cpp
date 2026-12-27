@@ -20,6 +20,8 @@ std::string path_word(const std::string& s) { std::string o; for (char c : s) { 
 std::string path_name(const std::string& s) { if (s == "-") return {}; std::string o; for (size_t i = 0; i < s.size(); ++i) { if (s.compare(i, 3, "%20") == 0) { o += ' '; i += 2; } else o += s[i]; } return o; }
 }  // namespace
 
+static size_t count_of(const Level& l) { return l.road.size() + l.sites.size() + l.run.size() + l.junctions.size() + l.lights.size() + l.gates.size() + l.crossings.size(); }
+
 Level level_of(const npc::World& npcw, const World& w, float water_level) {
     Level l;
     const npc::Road& road = npcw.road();
@@ -38,13 +40,14 @@ Level level_of(const npc::World& npcw, const World& w, float water_level) {
     l.junctions = w.centre.junctions();
     l.lights = w.lights;
     l.gates = w.gates;
+    for (int i = 0; i < w.crossings.count(); ++i) l.crossings.push_back(w.crossings.def(i));
     return l;
 }
 
 bool save_level(const Level& l, const std::string& path) {
     std::FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return false;
-    std::fprintf(f, "vibe-server-level 1\n");
+    std::fprintf(f, "vibe-server-level 2\n");
     std::fprintf(f, "water %.3f\n", double(l.water_level));
     std::fprintf(f, "road %zu %.5f\n", l.road.size(), double(l.road_step));
     for (const glm::vec3& p : l.road) std::fprintf(f, "%.3f %.3f %.3f\n", double(p.x), double(p.y), double(p.z));
@@ -54,16 +57,24 @@ bool save_level(const Level& l, const std::string& path) {
     for (const npc::TcJunction& j : l.junctions) {
         std::fprintf(f, "junction %s %.3f %.3f %.3f %d %.3f\n", word(j.name).c_str(), double(j.centre.x), double(j.centre.y), double(j.box_r), j.n_phase, double(j.max_green));
         for (const npc::TcApproach& a : j.app)
-            std::fprintf(f, "approach %s %.3f %.3f %.5f %.5f %d\n", word(a.name).c_str(), double(a.stop.x), double(a.stop.y), double(a.dir.x), double(a.dir.y), a.phase);
+        {
+            std::fprintf(f, "approach %s %.3f %.3f %.5f %.5f %d %u %d %.3f %d %zu", word(a.name).c_str(), double(a.stop.x), double(a.stop.y), double(a.dir.x), double(a.dir.y), a.phase,
+                         unsigned(a.also), a.turn, double(a.half), int(a.keep_clear), a.aside.size());
+            for (const glm::vec2& p : a.aside) std::fprintf(f, " %.3f %.3f", double(p.x), double(p.y));
+            std::fprintf(f, "\n");
+        }
     }
     for (const LightHead& h : l.lights)
-        std::fprintf(f, "head %d %d %.3f %.3f %.3f %.3f %.3f %.3f %.5f\n", h.junction, h.approach, double(h.foot.x), double(h.foot.y), double(h.foot.z),
-                     double(h.bar.x), double(h.bar.y), double(h.bar.z), double(h.yaw));
+        std::fprintf(f, "head %d %d %.3f %.3f %.3f %.3f %.3f %.3f %.5f %.3f %d\n", h.junction, h.approach, double(h.foot.x), double(h.foot.y), double(h.foot.z),
+                     double(h.bar.x), double(h.bar.y), double(h.bar.z), double(h.yaw), double(h.half_w), h.kind);
+    for (const npc::CrossingDef& c : l.crossings)
+        std::fprintf(f, "zebra %s %.3f %.3f %.3f %.5f %.5f %.3f %.3f %.3f %.3f %d %u %d\n", word(c.name).c_str(), double(c.c.x), double(c.c.y), double(c.c.z), double(c.walk.x), double(c.walk.y),
+                     double(c.across), double(c.width), double(c.line[0]), double(c.line[1]), c.junction, unsigned(c.walk_phases), int(c.refuge));
     for (const GateBar& g : l.gates)
         std::fprintf(f, "gate %s %.3f %.3f %.5f %.5f %.3f %.3f %.3f %.3f %d %d %d %.3f %.3f %.3f %.5f\n", word(g.name).c_str(),
                      double(g.g.at.x), double(g.g.at.y), double(g.g.dir.x), double(g.g.dir.y), double(g.g.half_w), double(g.g.check_s), double(g.g.approach),
                      double(g.g.beyond), int(g.g.need_clear), int(g.g.tailgate), g.g.after, double(g.bar.x), double(g.bar.y), double(g.bar.z), double(g.yaw));
-    std::fprintf(f, "end %zu\n", l.road.size() + l.sites.size() + l.run.size() + l.junctions.size() + l.lights.size() + l.gates.size());
+    std::fprintf(f, "end %zu\n", count_of(l));
     return std::fclose(f) == 0;
 }
 
@@ -72,7 +83,7 @@ bool load_level(Level& l, const std::string& path) {
     if (!f) return false;
     l = Level{};
     std::string line, key;
-    if (!std::getline(f, line) || line.rfind("vibe-server-level 1", 0) != 0) return false;
+    if (!std::getline(f, line) || line.rfind("vibe-server-level 2", 0) != 0) return false;
     auto points = [&](size_t n, std::vector<glm::vec3>& out) {
         for (size_t i = 0; i < n; ++i) {
             if (!std::getline(f, line)) return false;
@@ -97,12 +108,19 @@ bool load_level(Level& l, const std::string& path) {
         } else if (key == "approach") {
             if (l.junctions.empty()) return false;
             npc::TcApproach a; std::string nm;
-            in >> nm >> a.stop.x >> a.stop.y >> a.dir.x >> a.dir.y >> a.phase;
-            a.name = name(nm); l.junctions.back().app.push_back(a);
+            size_t aside = 0; int keep = 0;
+            in >> nm >> a.stop.x >> a.stop.y >> a.dir.x >> a.dir.y >> a.phase >> a.also >> a.turn >> a.half >> keep >> aside;
+            if (in.fail() || aside > 4096) return false;
+            for (size_t i = 0; i < aside; ++i) { glm::vec2 p(0.0f); in >> p.x >> p.y; a.aside.push_back(p); }
+            a.keep_clear = keep != 0; a.name = name(nm); l.junctions.back().app.push_back(a);
         } else if (key == "head") {
             LightHead h;
-            in >> h.junction >> h.approach >> h.foot.x >> h.foot.y >> h.foot.z >> h.bar.x >> h.bar.y >> h.bar.z >> h.yaw;
+            in >> h.junction >> h.approach >> h.foot.x >> h.foot.y >> h.foot.z >> h.bar.x >> h.bar.y >> h.bar.z >> h.yaw >> h.half_w >> h.kind;
             l.lights.push_back(h);
+        } else if (key == "zebra") {
+            npc::CrossingDef c; std::string nm; int refuge = 0;
+            in >> nm >> c.c.x >> c.c.y >> c.c.z >> c.walk.x >> c.walk.y >> c.across >> c.width >> c.line[0] >> c.line[1] >> c.junction >> c.walk_phases >> refuge;
+            c.refuge = refuge != 0; c.name = name(nm); l.crossings.push_back(c);
         } else if (key == "gate") {
             GateBar g; std::string nm; int need = 0, tail = 0;
             in >> nm >> g.g.at.x >> g.g.at.y >> g.g.dir.x >> g.g.dir.y >> g.g.half_w >> g.g.check_s >> g.g.approach >> g.g.beyond >> need >> tail >> g.g.after
@@ -111,7 +129,7 @@ bool load_level(Level& l, const std::string& path) {
             l.gates.push_back(g);
         } else if (key == "end") {
             size_t n = 0; in >> n;
-            ended = n == l.road.size() + l.sites.size() + l.run.size() + l.junctions.size() + l.lights.size() + l.gates.size();
+            ended = n == count_of(l);
         }
         if (in.fail()) return false;
     }
@@ -153,10 +171,11 @@ bool build_level(const Level& l, npc::World& npcw, World& w, std::string* why) {
     if (!l.run.empty()) npcw.set_run_path(l.run);
     for (const npc::TcJunction& j : l.junctions) {
         npc::TcJunction c; c.name = j.name; c.centre = j.centre; c.box_r = j.box_r; c.n_phase = j.n_phase; c.max_green = j.max_green;
-        for (const npc::TcApproach& a : j.app) { npc::TcApproach x; x.name = a.name; x.stop = a.stop; x.dir = a.dir; x.phase = a.phase; c.app.push_back(x); }
+        for (const npc::TcApproach& a : j.app) { npc::TcApproach x; x.name = a.name; x.stop = a.stop; x.dir = a.dir; x.phase = a.phase; x.also = a.also; x.turn = a.turn; x.half = a.half; x.keep_clear = a.keep_clear; x.aside = a.aside; c.app.push_back(x); }
         w.centre.add(c);
     }
     for (LightHead h : l.lights) { h.barred = false; w.lights.push_back(h); }
+    for (const npc::CrossingDef& c : l.crossings) w.crossings.add(c);
     for (const GateBar& g : l.gates) {
         GateBar b; b.name = g.name; b.bar = g.bar; b.yaw = g.yaw;
         b.g.at = g.g.at; b.g.dir = g.g.dir; b.g.half_w = g.g.half_w; b.g.check_s = g.g.check_s; b.g.approach = g.g.approach; b.g.beyond = g.g.beyond;

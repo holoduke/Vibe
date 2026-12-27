@@ -2,6 +2,7 @@
 #include "npc/vehicle_space.h"
 #include "npc/brain.h"
 #include "npc/hit_physics.h"
+#include "npc/park_director.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,6 +35,15 @@ static inline float gap_with_margin(const VBox& a, const VBox& b, float margin) 
     // The circles can prove there is enough room. A smaller circle gap
     // needs the actual body axes before it can rule a manoeuvre out.
     if (dl > reach + margin) return dl - reach;
+    // (SOMEBODY ON FOOT IS ROUND, 2026-12-27: as wide whichever way he faces. A square one that turned beside a parked car dug his corner into
+    //  it, and the step was refused: he stood between two cars for good)
+    const bool ra = (a.flags & kVsPerson) && std::abs(a.hl - a.hw) < 0.01f, rb = (b.flags & kVsPerson) && std::abs(b.hl - b.hw) < 0.01f;
+    if (ra && rb) return dl - a.hw - b.hw;
+    if (ra || rb) {
+        const VBox& o = ra ? b : a;
+        const glm::vec2 f = o.fwd(), q(std::abs(glm::dot(d, f)) - o.hl, std::abs(glm::dot(d, glm::vec2(-f.y, f.x))) - o.hw);
+        return glm::length(glm::max(q, glm::vec2(0.0f))) + std::min(std::max(q.x, q.y), 0.0f) - (ra ? a.hw : b.hw);
+    }
     // Both frames are orthonormal. The four projected radii share
     // just two absolute dot products, even for perpendicular vehicles.
     const glm::vec2 af=a.fwd(), ar(-af.y,af.x), bf=b.fwd(), br(-bf.y,bf.x);
@@ -46,7 +56,7 @@ static inline float gap_with_margin(const VBox& a, const VBox& b, float margin) 
 }
 
 float vs_gap(const VBox& a, const VBox& b) {
-    return gap_with_margin(a, b, 0.f);
+    return gap_with_margin(a, b, kVsTrue);
 }
 float vs_room(const VBox& a, const VBox& b, float upto) {
     return gap_with_margin(a, b, upto);
@@ -180,7 +190,11 @@ const VBox* VehicleSpace::get(uint32_t key) const {
     auto it = slot_.find(key);
     return it == slot_.end() ? nullptr : &box_[size_t(it->second)];
 }
+VehicleSpace::VehicleSpace() : director_(std::make_unique<ParkDirector>()) {}
+VehicleSpace::~VehicleSpace() = default;
+
 void VehicleSpace::clear() {
+    director_->clear();
     slow_zones_.clear();
     sirens_.clear(); cell_index_.clear();
     box_.clear(); cell_.clear(); live_.clear(); free_.clear(); slot_.clear(); grid_.clear(); blocked_.clear(); in_way_.clear(); asides_.clear(); strikes_.clear(); struck_.clear(); live_n_ = 0;

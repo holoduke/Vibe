@@ -1188,8 +1188,8 @@ def nav():
         back = [(x, -7.0), (14.6, -10.2), (18.0, -11.2), (22.6, -8.6)] if nm == '13' else [(x, -6.6), (21.3, -8.8), (23.4, -8.4)]
         way('out' + nm, [(x, -2.4)] + back + mouth_out)
         STOPS.append(('pump' + nm + 'a', x, 2.4, ASPH, 0.0, -1.0)); STOPS.append(('pump' + nm + 'b', x, -2.4, ASPH, 0.0, -1.0))
-    way('inpark', mouth_in + [(23.0, 9.6), (19.0, 14.6), (8.5, 15.6), (4.6, 14.6), (3.3, 11.5)])
-    way('aisle', [(3.3, 11.5), (3.3, -11.5)])
+    way('inpark', mouth_in + [(23.0, 9.6), (19.0, 14.6), (9.6, 15.6), (6.4, 14.9), (4.2, 12.9), (3.3, 10.1)])      # (a corner of 5.5 m: a car takes it without swinging out over the bays)
+    way('aisle', [(3.3, 10.1), (3.3, -11.5)])
     way('outpark', [(3.3, -11.5), (4.2, -14.2), (7.0, -15.4), (18.0, -14.2), (23.2, -9.6)] + mouth_out)
 
 

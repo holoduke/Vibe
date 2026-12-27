@@ -715,6 +715,7 @@ void World::Impl::think_beach(Agent& a, std::vector<Task>& plan) {
             else if (watched(a.pos, kBeachSeen)) { st.time = zrng.range(5.0f, 9.0f); st.style = 3; plan.push_back(st); }
             else { beach_away(a); plan.push_back(st); }
         }
+        else if (a.at_node == gate && glm::distance(a.pos, nodes[size_t(gate)].p) > 3.0f) { Task go; go.type = GoPoint; go.p = nodes[size_t(gate)].p; plan.push_back(go); }      // (held up in the crowd before it)
         else if (a.at_node != gate) { Task go; go.type = GoNode; go.a = gate; plan.push_back(go); }
         else if (has_road) { a.b_st = 1; road(true); }
         else if (watched(a.pos, kBeachSeen)) { st.time = zrng.range(5.0f, 9.0f); st.style = 3; plan.push_back(st); }      // (somebody is near: he stands there with his phone a moment longer)
@@ -1877,6 +1878,17 @@ void World::Impl::step_hiker(Agent& a, float dt) {
     const float dl = glm::length(to);
     // A destination chosen around the player can itself be behind a fence.
     // Pick a new one instead of circling an unreachable point.
+    // (nor run against something for good: a jogger ran on the spot against a parked car, and a driver who wanted into the bay beside it
+    //  waited for him to have passed; 2026-12-27)
+    // (further by half a metre, not by a step: put back each time by the car's corner he ran to and fro over 23 cm)
+    if (glm::distance(p, a.hk_was) > 0.5f) { a.hk_was = p; a.hk_still = 0.0f; }
+    else if (a.walk_v > 0.3f) a.hk_still += dt;
+    if (a.hk_still > 2.0f) {
+        const float side = yaw_of(to) + (hrng.chance(0.5f) ? 1.0f : -1.0f) * hrng.range(1.2f, 2.8f);
+        a.hk_goal = p + glm::vec2(std::sin(side), -std::cos(side)) * hrng.range(60.0f, 200.0f);
+        a.hk_still = 0.0f; a.walk_v = 0.0f;
+        return;
+    }
     if (dl < 4.0f || excluded(a.hk_goal)) {
         const float ga = hrng.range(0.0f, 2.0f * kPi);
         a.hk_goal = p + glm::vec2(std::cos(ga), std::sin(ga)) * hrng.range(250.0f, 700.0f);
@@ -1904,15 +1916,24 @@ void World::Impl::step_hiker(Agent& a, float dt) {
     const glm::vec2 dir(std::sin(a.yaw),-std::cos(a.yaw));
     const float stride=player_stride(a,dir,a.walk_v*dt);
     const auto next=p+dir*stride;
-    if (a.crowd && ((ground_ok && !ground_ok(next.x,next.y)) || excluded(next)))
+    const auto barred=[&](glm::vec2 q){return (ground_ok && !ground_ok(q.x,q.y)) || excluded(q);};
+    if (a.crowd && barred(next) && !barred(p)) {
         a.walk_v=0.f;
-    else {
+        // (facing where he means to go and no step to be made there: somewhere else. One stood on the zebra of the shops' car park
+        //  for the rest of the day, and every car of the ring road behind it; 2026-12-27)
+        if (std::abs(wrap_pi(yaw_of(d)-a.yaw))<.3f) a.hk_goal=p-d*hrng.range(60.f,200.f);
+    } else {
         if (dt>1e-4f) a.walk_v=stride/dt;
         a.pos = glm::vec3(next.x, ground_h(next.x,next.y), next.y);
     }
     a.speed = a.walk_v; a.pose = a.speed<.04f ? Pose::Stand : jog && a.speed>1.7f ? Pose::Run : Pose::Walk;
     a.style = jog ? sports::resting : 0;           // (that style wears sports clothes)
-    if (hrng.chance(dt / 90.0f)) a.hk_wait = hrng.range(5.0f, 30.0f);
+    // (a rest now and then - not on a zebra nor in front of a car)
+    if (hrng.chance(dt / 90.0f) && !(crossings && crossings->on_road(a.pos))) {
+        bool cars = false;
+        if (space) { space->around(p, 9.0f, foot_near); for (const VBox* o : foot_near) cars = cars || !(o->flags & (kVsPerson | kVsParked)); }
+        if (!cars) a.hk_wait = hrng.range(5.0f, 30.0f);
+    }
 }
 
 bool World::fall(int id, unsigned look) {
@@ -2293,6 +2314,18 @@ void World::Impl::step_person(Agent& a, float dt) {
         }
         break; }
     case DoAct: {
+        // (into a car: only at its door. Who was held up on the way - "as near as it gets" - got in from where he stood, twelve metres off)
+        if (t.a == int(Act::CarEnter) && a.act != uint8_t(t.a) && a.car >= 0 && size_t(a.car) < agents.size() && !agents[size_t(a.car)].hidden &&
+            glm::distance(glm::vec2(a.pos.x, a.pos.z), glm::vec2(agents[size_t(a.car)].pos.x, agents[size_t(a.car)].pos.z)) > 3.5f) {
+            const Agent& c = agents[size_t(a.car)];
+            Task go; go.type = GoPoint; go.p = beachcars::door(c.pos, c.yaw, a.car_seat); go.p.y = a.pos.y;
+            a.tasks.push_back(go);
+            if (c.b_car) {                   // (by the aisle: between him and the door others are parked)
+                const beachcars::Park park{ bcars.mouth, bcars.into, bcars.length };
+                for (const glm::vec3 by : { go.p, a.pos }) { Task w; w.type = GoPoint; w.p = beachcars::aisle_beside(park, by); a.tasks.push_back(w); }
+            }
+            break;
+        }
         // (getting out of a car, or into one: it stands by the door meanwhile)
         if (a.act != uint8_t(t.a)) { a.act = uint8_t(t.a); a.act_t = 0.0f; a.aim = t.p; }
         a.pose = Pose::Stand; a.walk_v = 0.0f; a.speed = 0.0f; a.yaw = t.yaw;
