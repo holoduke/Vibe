@@ -164,10 +164,11 @@ void OutdoorSys::outdoor_tick(float dt) {
     eng.sys<AirfieldSys>().gliders_tick(dt); took();
     eng.sys<BalloonsSys>().kites_tick(dt); took();
     eng.sys<TownLifeSys>().insects_tick(dt); took();
+    eng.sys<TownLifeSys>().ducks_tick(dt); took();
     if (eng.player_.position != stood) eng.prev_player_position_ = eng.player_.position;      // (a test hook has put the player somewhere: no way between)
     if (!lg) return;
     S.cpu_ms += std::chrono::duration<float, std::milli>(Clock::now() - t0).count();
-    if (++S.cpu_n >= 300) { log::infof("[outdoor] %.4f ms CPU a frame (%.4f %.4f %.4f %.4f %.4f), %zu parts, hour %.2f, wind %.1f m/s", double(S.cpu_ms / float(S.cpu_n)), double(S.kind_ms[0] / 300.0f), double(S.kind_ms[1] / 300.0f), double(S.kind_ms[2] / 300.0f), double(S.kind_ms[3] / 300.0f), double(S.kind_ms[4] / 300.0f), S.draw.size(), double(eng.rt_.time_of_day), double(eng.env_->water_wind.z)); S.cpu_ms = 0.0f; S.cpu_n = 0; for (float& k : S.kind_ms) k = 0.0f; }
+    if (++S.cpu_n >= 300) { log::infof("[outdoor] %.4f ms CPU a frame (%.4f %.4f %.4f %.4f %.4f %.4f), %zu parts, hour %.2f, wind %.1f m/s", double(S.cpu_ms / float(S.cpu_n)), double(S.kind_ms[0] / 300.0f), double(S.kind_ms[1] / 300.0f), double(S.kind_ms[2] / 300.0f), double(S.kind_ms[3] / 300.0f), double(S.kind_ms[4] / 300.0f), double(S.kind_ms[5] / 300.0f), S.draw.size(), double(eng.rt_.time_of_day), double(eng.env_->water_wind.z)); S.cpu_ms = 0.0f; S.cpu_n = 0; for (float& k : S.kind_ms) k = 0.0f; }
 }
 void OutdoorSys::outdoor_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (eng.outdoor_ && globe::current().home) out.insert(out.end(), eng.outdoor_->draw.begin(), eng.outdoor_->draw.end());
@@ -211,6 +212,7 @@ void OutdoorSys::outdoor_destroy() {
     eng.sys<AirfieldSys>().gliders_destroy();
     eng.sys<BalloonsSys>().kites_destroy();
     eng.sys<TownLifeSys>().insects_destroy();
+    eng.sys<TownLifeSys>().ducks_destroy();
     delete eng.outdoor_; eng.outdoor_ = nullptr;
 }
 } // namespace vibe

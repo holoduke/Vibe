@@ -12,7 +12,7 @@
 use strict; use warnings;
 my (@a, %o); for (@ARGV) { if (/^--(\w+)(?:=(.*))?$/) { $o{$1} = $2 // 1 } else { push @a, $_ } }
 sub rd { open my $f, "<:raw", $_[0] or die "$_[0]: $!"; local $/; my $t = <$f>; close $f; $t }
-sub wr { open my $f, ">:raw", $_[0] or die "$_[0]: $!"; print $f $_[1]; close $f }
+sub wr { my $f; for (1 .. 40) { last if open $f, ">:raw", $_[0]; undef $f; select undef, undef, undef, 0.05 } $f or die "$_[0]: $!"; print $f $_[1]; close $f }
 # comments and strings blanked, same length
 sub mask { my $t = shift; $t =~ s{(//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|(?<![0-9a-fA-F])'(?:[^'\\\n]|\\.)+')}{my $s = $1; $s =~ s/[^\n]/ /g; $s}gse; $t }
 my $H = "src/engine/vk_engine.h";

@@ -201,10 +201,16 @@ if ($locked -and -not $heldByCaller) {
     New-Item -ItemType Directory -Force (Join-Path $root "build\trshot") | Out-Null
     $waited = 0
     while ($true) {
-        try { New-Item -ItemType Directory -Path $lockDir -ErrorAction Stop | Out-Null; break } catch { }
+        try { New-Item -ItemType Directory -Path $lockDir -ErrorAction Stop | Out-Null; Set-Content "${lockDir}_who" $PID; break } catch { }
         $it = Get-Item $lockDir -ErrorAction SilentlyContinue
         if ($it -and ((Get-Date) - $it.LastWriteTime).TotalMinutes -gt 25) {
             Remove-Item $lockDir -Force -ErrorAction SilentlyContinue; continue
+        }
+        # (a build that was cut off leaves its lock: whose it is stands beside it)
+        $who = Get-Item "${lockDir}_who" -ErrorAction SilentlyContinue
+        if ($it -and $who -and [math]::Abs(($who.LastWriteTime - $it.CreationTime).TotalSeconds) -lt 5 -and
+            -not (Get-Process -Id ([int](Get-Content $who.FullName -TotalCount 1)) -ErrorAction SilentlyContinue)) {
+            Remove-Item $lockDir, $who.FullName -Force -ErrorAction SilentlyContinue; continue
         }
         if ($waited -eq 0) { Write-Host "Waiting for another build of $dir\ to finish..." -ForegroundColor Yellow }
         Start-Sleep -Seconds 5; $waited += 5
@@ -294,5 +300,5 @@ if ($Test) {
 }
 
 } finally {
-    if ($lockDir) { Remove-Item $lockDir -Force -ErrorAction SilentlyContinue }
+    if ($lockDir) { Remove-Item "${lockDir}_who", $lockDir -Force -ErrorAction SilentlyContinue }
 }

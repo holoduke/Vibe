@@ -969,6 +969,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/trail_things.cpp
     src/engine/vk_engine/places/camp_fire.cpp
     src/engine/vk_engine/places/fireflies.cpp
+    src/engine/vk_engine/places/ducks.cpp
     src/engine/vk_engine/places/beach_music.cpp
     src/engine/vk_engine/places/beach.cpp
     src/engine/vk_engine/places/place_packages.cpp

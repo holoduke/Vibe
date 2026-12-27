@@ -21,10 +21,12 @@ src/engine/                  engine modules that are NOT the VulkanEngine class:
                              sound_*.h, *_synth.h), textures and packs, jobs.h, frame_jobs.h, log.h
   net/                         LAN: discovery, snapshots, what is replicated (net_state.h; a player's state alone: player_state.h)
   voxel/                       the voxel tower's world
-src/engine/vk_engine.h       the one big class: every member + method declaration
+src/engine/vk_engine.h       the one big class: what the engine itself holds and does, and the doorway to its systems
+src/engine/systems.h         how a system is made ("Systems" below); code_hot.h, shader_hot.h: changes taken in while the game runs
 src/engine/vk_engine.cpp     init(), run() (the frame loop), shutdown()
 src/engine/vk_engine/        the class's methods, one subject per file, in folders by subject (next section);
                              headers shared between those files lie at its top (internal.h, scene_ubo.h, ...)
+  systems/*.h                  THE PARTS OF THE GAME, one header each: their functions and variables ("Systems" below)
   state/*.h                    private state of the subsystems, one header each ("Private state" below)
 shaders/                     GLSL 4.60, flat; a file's first word is its family ("Shaders" below);
                              *.glsl = includes, compiled into the others
@@ -221,6 +223,7 @@ its local variables and are not self-contained.
 | The metal box in the old cabin | rules `game/strongbox.h`; `vk_engine/places/strongbox.cpp`; model `tools/shed/make_box.py` |
 | Hikers' camps: where, the fire, who sits there | `tools/trails/make_trails.py camps()`, `engine/camps.h`, `vk_engine/places/camp_fire.cpp`, `npc/npc_people.cpp step_camper` |
 | Fireflies: where, when, how one flashes | `engine/fireflies.h`, `vk_engine/places/fireflies.cpp`, `K_FIREFLY` in `shaders/gpu_particles.*` |
+| Ducks: where a family lives, what frightens it | `engine/ducks.h`, `vk_engine/places/ducks.cpp`, `tools/outdoor/make_ducks.py` |
 | Hikers: their trails, clothes, rucksacks | `npc/npc_people.cpp step_trail_hiker`; `people_mh/wear.txt` rows `hike`; `vk_engine/people/hiker_gear.cpp`, `tools/hiking/make_gear.py` |
 | A place as data: the package format, the streamed loader, package roads, the per-package hooks | `state/package_whole.h` (is a place all there for the eye), `engine/place_package.h` (the manifest), `engine/package_levels.h` (levels by distance, bays), `engine/place_roads.h`, `vk_engine/places/package_stream.cpp`, `engine/place_frame.h` (a package in any chart: its frame, its rectangles, the ground shapes' windows), `engine/place_fetch.h` (fetched on demand: two steps, retries, the bounded cache), `highway.cpp build_package_roads` - section "Places as data: the place package format" |
 | The nuclear power station (cooling towers, reactors, hall, switchyard, fences, the gate's lock; its place, road, steam, guards) | model: `tools/power/make_station.py` (+ `power_lib.py`); place: `engine/power_station.h` + `power_station` in `assets/world/home.places`; engine: `vk_engine/places/power_station.cpp` (materials `kPMats`, streaming, `power_fx`); its road: `highway.cpp build_power_road`; its booms: `gates.cpp`; its people: `assets/power/station.nav` - section "The power station and the power lines" |

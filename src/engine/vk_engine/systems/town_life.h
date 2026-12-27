@@ -28,6 +28,9 @@ template<> struct VulkanEngine::Sys<TownLifeSysTag> : SysBase {
     void      beach_party_parts(std::vector<const CastleMeshGpu*>& out) const;
     void trail_things_init();      // the walking trails' logs, signposts and cairns (places/trail_things.cpp)
     void  fireflies_tick(float dt);      // (warm evenings, woods and river: places/fireflies.cpp)
+    void      ducks_tick(float dt);      // (places/ducks.cpp)
+    void      ducks_noise(glm::vec3 at, float reach);      // (a shot, a blast: they fly up)
+    void      ducks_destroy();
 };
 
 } // namespace vibe

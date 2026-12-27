@@ -8,6 +8,7 @@
 // VIBE_TEST_WILD=<kind 0 deer 1 hare 2 crow>,<metres>,<mode 0 graze 1 walk 2 alert 3 flee>[,<turn deg>]: a group of it held before the eye (it does
 // not run away; with 3 it runs on the spot).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/custody.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -93,7 +94,7 @@ void SharksSys::destroy_wildlife() {
 }
 
 // A shot, a blast (combat.cpp fire_projectile, fx.cpp spawn_explosion): whoever hears it runs.
-void SharksSys::wildlife_noise(glm::vec3 at, float reach) { if (!off()) H().world.scare(at, reach); }
+void SharksSys::wildlife_noise(glm::vec3 at, float reach) { if (!off()) H().world.scare(at, reach); eng.sys<TownLifeSys>().ducks_noise(at, 0.6f * reach); }
 
 void SharksSys::wildlife_tick(float dt) {
     Herds& S = H();
