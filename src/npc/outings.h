@@ -63,6 +63,36 @@ inline int wish(const town::Population& p, int id, float hour, float fair, int b
     return to;
 }
 
+// WHO HAS NO CAR RIDES THE BUS (2026-12-27; npc_people.cpp commuter_plan - it was a draw): the line's places are numbered 0 .. n - 1,
+// `shops` the one with the shops (-1: none). Each has one place he lives by and one he works by, for good (neither the shops,
+// while there are others).
+inline int stop_of(const town::Population& p, int id, bool home, int n, int shops) {
+    if (n < 2) return 0;
+    const bool some = shops >= 0 && n > 2;                   // (the shops are nobody's home or work)
+    const int m = some ? n - 1 : n;
+    const uint32_t key = p.key(p.household(id));
+    const int h = int(town::hash(key ^ 0x0b05u) % uint32_t(m));
+    const int k = home ? h : (h + 1 + int(town::hash(p.key(id) ^ 0x0b06u) % uint32_t(std::max(m - 1, 1)))) % m;
+    return some && k >= shops ? k + 1 : k;
+}
+// Where the resident `id` wants to be now.
+inline int ride_to(const town::Population& p, int id, float hour, float fair, int n, int shops) {
+    const auto day = p.day(id, hour, fair);
+    if (day.sleeping) return stop_of(p, id, true, n, shops);
+    switch (day.intent) {
+    case town::Intent::Work: return stop_of(p, id, false, n, shops);
+    case town::Intent::Shop: return shops >= 0 && open(Shops, hour) ? shops : stop_of(p, id, true, n, shops);
+    case town::Intent::Meal: return shops >= 0 && open(Shops, hour) && (town::hash(p.key(id) ^ uint32_t(p.minute / 1440)) & 1) ? shops : stop_of(p, id, day.routine != town::Routine::Work, n, shops);
+    case town::Intent::Social: {                             // (to whom he goes out with, else to a friend, else where people are)
+        const int with = p.partner(id, std::max(0, p.minute) / 1440), friend_ = int(p.history[size_t(id)].friend_id) - 1;
+        const int host = with >= 0 ? with : friend_ >= 0 && friend_ < p.stats.population ? friend_ : p.club[size_t(id)];
+        if (host >= 0) return stop_of(p, host, true, n, shops);
+        return int(town::hash(p.key(id) ^ uint32_t(p.minute / 240)) % uint32_t(n)); }
+    case town::Intent::Hobby: return int(town::hash(uint32_t(day.hobby) * 77u + uint32_t(p.minute / 1440)) % uint32_t(n));      // (where that is done today: all who like it go there)
+    default: return stop_of(p, id, true, n, shops);
+    }
+}
+
 // How long he stays there, in seconds of the game's clock (work_stay's kind: npc/commute.cpp).
 inline float stay(int site, uint32_t luck) { const float r = town::chance(luck, 5); return site == Shops ? 90.0f + 170.0f * r : site == Circuit ? 180.0f + 300.0f * r : 140.0f + 240.0f * r; }
 

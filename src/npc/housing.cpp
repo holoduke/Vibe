@@ -67,7 +67,45 @@ int Population::rent(int id,int date) const {
     if (homes.empty()) return 0;
     const int u=homes[id];
     const int market=int(hash(seed+uint32_t(date/28))%3);
-    return 12+market+(u>=kFlats ? 6 : u/80);
+    const int whole=12+market+(u>=kFlats ? 6 : u/80);
+    return shares(id) ? (3*whole+4)/5 : whole;             // (two who share a home pay three fifths each)
+}
+bool Population::shares(int id) const {
+    const int with=size_t(id)<hearts.size() && !homes.empty() ? hearts[id] : -1;
+    return with>=0 && homes[id]==homes[with] && (history[id].life.lease>=0 || history[with].life.lease>=0);
+}
+void Population::move_home(int id,int to) {
+    const int old=homes[id];
+    --tenants[old]; ++tenants[to];
+    if (routine[id]==Routine::Home) { if (old<kFlats) --inside[old]; if (to<kFlats) ++inside[to]; }
+    auto& l=history[id].life;
+    l.lease=homes[id]=to; ++l.moves;
+}
+// Who may leave his home for that one: nobody out of a family or a group of friends, no commuter (his car's way and his flat's
+// number go by it), nobody whose own front door is in the street (he is one of the quarter's walkers), and to a house in the
+// quarter only somebody whom no figure in the world stands for all the time.
+bool Population::may_move(int id,int to) const {
+    if (homes[id]<0 || parties[id%kMaxAgents].kind!=Group::Solo || (id>=kMaxAgents && id<kMaxAgents+kMaxCommuters)) return false;
+    return id>=2*kMaxAgents || (homes[id]<kFlats && to<kFlats);
+}
+// On rent day (2026-12-27): together today and three weeks ago - then one of the two gives up his home and moves in with the other,
+// the one with the dearer rent; and when it is over, whoever moved in finds a place of his own. True: that was his rent day's news.
+bool Population::move_in(int id,int date) {
+    const int with=size_t(id)<hearts.size() ? hearts[id] : -1;
+    if (with<0) return false;
+    if (shares(id)) {
+        if (together(bond(id,date)) || history[id].life.lease<0 || !may_move(id,0)) return true;      // (all is well, or it is the other who goes)
+        for (int i=0,to=int(key(id)%kFlats);i<kFlats;++i,to=(to+1)%kFlats)
+            if (to!=homes[id] && tenants[to]<beds(to)) { move_home(id,to); return true; }
+        return true;
+    }
+    if (homes[id]==homes[with] || bond(id,date)!=Kin::Partner || bond(id,date-21)!=Kin::Partner) return false;
+    const auto can=[&](int who,int to) { return to>=0 && may_move(who,to) && tenants[to]<beds(to); };
+    const bool me=can(id,homes[with]), other=can(with,homes[id]);
+    const int mine=rent(id,date), theirs=rent(with,date);
+    if (!me || (other && (theirs>mine || (theirs==mine && with>id)))) return false;
+    move_home(id,homes[with]);
+    return true;
 }
 void Population::renew(int id,int date) {
     auto& h=history[id];
@@ -76,7 +114,7 @@ void Population::renew(int id,int date) {
     const int payment=std::min(std::max(0,h.cash-6),owing);
     h.cash-=payment; l.rentPaid+=payment;
     l.arrears=std::min(84,owing-payment);
-    if (!l.arrears) return;
+    if (move_in(id,date) || !l.arrears) return;
     l.stress=std::min(10,l.stress+2);
     // Keep multi-person households together and commuter destinations fixed.
     const int old=homes[id];
@@ -86,9 +124,7 @@ void Population::renew(int id,int date) {
     for (int i=0;i<limit;++i) {
         const int to=(int(key(id)%limit)+i)%limit;
         if (tenants[to]>=3) continue;
-        --tenants[old]; ++tenants[to];
-        if (routine[id]==Routine::Home) { --inside[old]; ++inside[to]; }
-        l.lease=homes[id]=to; ++l.moves;
+        move_home(id,to);
         break;
     }
 }
@@ -142,18 +178,27 @@ void Population::assign_homes(const std::vector<int>& locals) {
     }
     // Restore leases after assigning reserved homes. Only move into vacancies,
     // including after changes to the number of homes in a map update.
-    for (int u=0;u<kFlats;++u) tenants[u]=3-free[u];
-    // Moves only descend rent bands. Apply the lowest departures first so
-    // a vacancy created by an earlier move can be reused after a reload.
-    for (int band=0;band<=kFlats/80;++band) for (int i=0;i<n;++i) {
-        if (homes[i]/80!=band) continue;
+    // Everybody with a lease leaves first and moves in after: the homes they were given and their
+    // leases together are what stood when it was saved, so there is room for each in any order.
+    tenants.assign(free.size(),0);
+    for (int unit:homes) if (unit>=0) ++tenants[unit];
+    std::vector<int> movers;
+    for (int i=0;i<n;++i) {
         auto& lease=history[i].life.lease;
-        const int old=homes[i];
-        if (lease<0 || lease==old) continue;
-        if (old<0 || old>=kFlats || tenants[lease]>=3 ||
-            (i>=kMaxAgents && i<kMaxAgents+kMaxCommuters)) { lease=-1; continue; }
-        --tenants[old]; ++tenants[lease];
-        --inside[old]; ++inside[lease]; homes[i]=lease;
+        if (lease<0) continue;
+        if (homes[i]<0 || size_t(lease)>=free.size() || !may_move(i,lease)) { lease=-1; continue; }
+        if (lease==homes[i]) continue;
+        movers.push_back(i);
+        --tenants[homes[i]]; if (homes[i]<kFlats) --inside[homes[i]];
+    }
+    for (int i:movers) {
+        int& lease=history[i].life.lease;
+        if (tenants[lease]>=beds(lease)) {                 // (fewer homes than when it was saved: back, or wherever there is room)
+            int to=homes[i];
+            for (int u=0;tenants[to]>=beds(to) && u<int(free.size());++u) to=u;
+            lease=to;
+        }
+        homes[i]=lease; ++tenants[lease]; if (lease<kFlats) ++inside[lease];
     }
     stats.tenants=stats.residentsHome=0;
     for (int total:inside) stats.tenants+=total;

@@ -1019,8 +1019,7 @@ town::Contact World::contact(int slot,int resident) const {
     if (!p.homes.empty() && !p.employed(a.resident,p.minute/1440) && !p.community.custom.count(resident))
         c.person.job="Looking for work";
     if (a.porch>=0 && a.home_spot>=0) c.person.job="Greengrocer";
-    if (life.arrears) c.topic="Rent is due again. I'm trying to keep enough aside for food.";
-    else if (life.moves) c.topic="I found a more affordable apartment in the tower.";
+    if (auto words=p.home_words(a.resident);!words.empty()) c.topic=std::move(words);
     c.following=d_->companion.id==resident && d_->clock<d_->companion.until;
     c.aim=p.aim_words(a.resident); c.people=p.people_words(a.resident);
     if (p.director.zone==a.zone && p.director.phase==town::Phase::Active) {

@@ -123,7 +123,7 @@ void Population::init(uint32_t world,int count,int zones) {
     community={}; housing={}; homes.clear(); inside={};
     commuters=0; staff={};
     seed=world;
-    tenants={};
+    tenants.clear();
     districts=std::max(zones,1);
     cursor=0; sampleMinute=-1; bus={}; director={}; stats={}; dirty=false;
     minute=sweep=-1;
@@ -468,7 +468,7 @@ bool Population::restore(const std::string& data) {
                 l.companion==id+1 || l.paidDay< -1 || l.paidDay>l.through/1440) return false;
             if (leases && (!read(l.rentPaid,l.arrears,l.lease,l.moves,l.nights,l.visit) ||
                 l.rentPaid<0 || l.rentPaid>150*(l.through/1440+1) || l.arrears<0 || l.arrears>84 ||
-                l.lease< -1 || l.lease>=kFlats || l.moves<0 || l.moves>l.through/1440+1 ||
+                l.lease< -1 || l.lease>=kFlats+20000 || l.moves<0 || l.moves>l.through/1440+1 ||
                 l.nights<0 || l.nights>l.through/1440+1 || l.visit< -1 || l.visit>100000)) return false;
             auto& a=l.aim;
             if (aims && (!read(a.goal,a.since,a.progress,a.reached,a.dropped,a.savings,a.rank,a.skill,a.fitness,a.owns) ||

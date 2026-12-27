@@ -98,6 +98,51 @@ TEST_CASE("lives: sixty days of a town", "[lives]") {
     for (int id = 0; id < 50; ++id) CHECK(q.aim_words(id) == p.aim_words(id));
 }
 
+TEST_CASE("lives: a couple moves in together, one who is left finds a place of his own, and a save keeps who lives where", "[lives][housing]") {
+    auto housing = read_housing(VIBE_SOURCE_DIR "/assets/places/shoreside");
+    REQUIRE(housing.beds() > 0);
+    housing.shoreZone = 1;
+    Population p;
+    p.init(92, housing.target(), 2); p.housing = housing; p.tower = true;
+    p.assign_homes({ 40, 41, 42 });
+    const auto first = p.homes;
+    const int n = p.stats.population;
+    size_t most = 0; int parted = 0;
+    std::set<int> were;                                                     // who shared a home a week ago
+    for (int week = 1; week <= 26; ++week) {
+        p.minute = week * 7 * 1440;
+        for (int i = 0; i < n; ++i) p.settle(i, p.minute);
+        std::vector<int> lives_there(p.tenants.size(), 0);
+        std::set<int> now;
+        for (int i = 0; i < n; ++i) {
+            REQUIRE(p.homes[i] >= 0);
+            ++lives_there[size_t(p.homes[i])];
+            if (!p.shares(i)) continue;
+            now.insert(i);
+            CHECK(p.homes[i] == p.homes[p.hearts[i]]);
+            CHECK(p.shares(p.hearts[i]));
+        }
+        REQUIRE(lives_there == p.tenants);
+        for (size_t u = 0; u < lives_there.size(); ++u) REQUIRE(lives_there[u] <= p.beds(int(u)));
+        for (int i : were) if (!now.count(i)) { ++parted; CHECK(p.homes[i] != p.homes[p.hearts[i]]); CHECK_FALSE(together(p.bond(i, p.minute / 1440 - 1))); }
+        most = std::max(most, now.size()); were = now;
+    }
+    std::printf("[lives] %zu couples share a home, %d parted in half a year\n", most / 2, parted / 2);
+    CHECK(most >= 40); CHECK(parted >= 2);
+    // the commuters, the quarter's walkers and the families are where they were
+    for (int i = 0; i < n; ++i)
+        if ((i >= npc::kMaxAgents && i < npc::kMaxAgents + npc::kMaxCommuters) || i == 40 || i == 41 || i == 42 || p.parties[size_t(i % npc::kMaxAgents)].kind != Group::Solo) CHECK(p.homes[i] == first[i]);
+    Population q;
+    q.init(92, housing.target(), 2); q.housing = housing; q.tower = true;
+    REQUIRE(q.restore(p.encode()));
+    q.assign_homes({ 40, 41, 42 });
+    CHECK(q.homes == p.homes); CHECK(q.tenants == p.tenants); CHECK(q.inside == p.inside);
+    // and they say so
+    int told = 0;
+    for (int i : were) told += p.home_words(i).find("moved in with") != std::string::npos;
+    CHECK(told * 5 >= int(were.size()) * 3);
+}
+
 TEST_CASE("lives: what somebody works at bends his free hours, never his work, meals or bed", "[lives]") {
     Population p;
     p.init(98, 1024, 4);
@@ -165,6 +210,34 @@ TEST_CASE("outings: some drive out in their free hours, nobody from his work or 
 }
 
 #include "npc/unease.h"
+
+TEST_CASE("outings: who has no car takes the bus to where his day is - home at night, to his work, to the shops - and rides on in between", "[lives][outings]") {
+    Population p;
+    p.init(5, 3000, 2);
+    for (int id = 0; id < 400; id += 3) p.history[size_t(id)].life.pantry = 0;
+    p.minute = 3 * 1440;
+    constexpr int kPlaces = 6, kShops = 2;
+    std::map<int, int> night, noon;
+    int to_shops = 0, shopping = 0, at_work = 0, working = 0;
+    for (int id = 0; id < 400; ++id) {
+        const int home = npc::outings::stop_of(p, id, true, kPlaces, kShops), work = npc::outings::stop_of(p, id, false, kPlaces, kShops);
+        REQUIRE(home >= 0); REQUIRE(home < kPlaces); REQUIRE(work >= 0); REQUIRE(work < kPlaces);
+        CHECK(home != work); CHECK(home != kShops);
+        p.minute = 3 * 1440 + 120;
+        if (p.day(id, 2.0f, 1.0f).sleeping) CHECK(npc::outings::ride_to(p, id, 2.0f, 1.0f, kPlaces, kShops) == home);
+        for (float h = 7.0f; h < 21.0f; h += 0.5f) {
+            p.minute = 3 * 1440 + int(h * 60.0f);
+            const int to = npc::outings::ride_to(p, id, h, 1.0f, kPlaces, kShops);
+            REQUIRE(to >= 0); REQUIRE(to < kPlaces);
+            const auto day = p.day(id, h, 1.0f);
+            if (day.intent == Intent::Shop && npc::outings::open(npc::outings::Shops, h)) { ++shopping; to_shops += to == kShops; }
+            if (day.intent == Intent::Work) { ++working; at_work += to == work; }
+            CHECK(to == npc::outings::ride_to(p, id, h, 1.0f, kPlaces, kShops));
+        }
+    }
+    CHECK(shopping > 0); CHECK(to_shops == shopping);
+    CHECK(working > 0); CHECK(at_work == working);
+}
 
 TEST_CASE("unease: a gun aimed at him, a gun carried, somebody behind him all the time", "[lives][unease]") {
     using namespace vibe::npc::unease;

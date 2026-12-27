@@ -2,6 +2,7 @@
 #include "engine/world_sound.h"
 #include "engine/log.h"
 #include "game/island_dialogue.h"
+#include "npc/town.h"
 #include <cstdlib>
 #include <algorithm>
 #include <atomic>
@@ -44,11 +45,11 @@ static constexpr const char* lines[]{
     "Back at our usual spot!", "I saved you a place.",
     // (37 ..: what two people are to each other, and what they work at - npc/lives.h, Population::small_talk)
     "Dinner at home tonight?", "Only if you let me cook.",
-    "I missed you today.", "Come here, you.",
+    "I missed you today.", "I missed you too. Come here.",
     "I had a lovely time last night.", "So did I. Same time on Friday?",
     "Did you do something to your hair?", "You noticed!",
     "Are we going to talk about it?", "Not here. Later, all right?",
-    "Oh. Hi.", "Hi. Well. Take care.",
+    "Oh, hi. It's you.", "Hello. Well, take care of yourself.",
     "I didn't expect to see you here.", "Likewise. Don't let me keep you.",
     "I've nearly saved enough, you know.", "You've been saying that for weeks!",
     "I think they'll give me that promotion.", "About time. You've earned it.",
@@ -68,14 +69,14 @@ const char* text(int id) {
 namespace {
 constexpr int rate=22050;
 using Samples=std::vector<float>;
-Samples generate(int id) {
-    // An authored mono recording overrides offline synthesis.
+// THE TOWN'S EIGHT VOICES (2026-12-27; tools/voice/make_town.sh): every line of the table in each, assets/voice/town/<voice>/<line>.ogg.
+constexpr int kEach=4;
+constexpr const char* kVoices[2][kEach]={{"m1","m2","m3","m4"},{"w1","w2","w3","w4"}};
+Samples generate(int id,const char* who) {
     int hz=0,ch=0;
     std::vector<int16_t> pcm;
-    const auto path=encounter::find(id) ? encounter::path(id) : "assets/voice/town/"+std::to_string(id)+".ogg";
-    const bool decoded=AudioEngine::decode_file(path.c_str(),hz,ch,pcm) ||
-        (id==1 && AudioEngine::decode_file("assets/voice/hero/ask_place.ogg",hz,ch,pcm)) ||
-        (id==2 && AudioEngine::decode_file("assets/voice/nadia/place.ogg",hz,ch,pcm));
+    const auto path=encounter::find(id) ? encounter::path(id) : std::string("assets/voice/town/")+who+"/"+std::to_string(id)+".ogg";
+    const bool decoded=AudioEngine::decode_file(path.c_str(),hz,ch,pcm);
     if (decoded && hz>0 && ch>0 && pcm.size()>=size_t(ch)) {
         const size_t frames=pcm.size()/ch;
         Samples result(std::min<size_t>(frames*rate/hz,rate*4));
@@ -115,11 +116,24 @@ Samples generate(int id) {
     return {};
 #endif
 }
+// The last few spoken are kept, decoded; the one that sounds is never thrown out.
+struct Clip { int id=0, voice=0; uint32_t used=0; Samples samples; };
 struct Channel {
-    std::array<Samples,encounter::limit> clips;
-    std::array<bool,encounter::limit> loaded{};
+    std::array<Clip,10> kept;
     std::future<Samples> job;
-    int loading=0,current=0,view=-1;
+    int loading=0,loading_voice=0,current=0,view=-1,voice=0;
+    unsigned spoke=0; int spoke_voice=-1;                  // who spoke last, and with which voice
+    uint32_t clock=0;
+    Clip* find(int id,int of) {
+        for (auto& k:kept) if (k.id==id && (k.voice==of || encounter::find(id))) { k.used=++clock; return &k; }
+        return nullptr;
+    }
+    Clip& room() {
+        Clip* old=nullptr;
+        for (auto& k:kept) if (&k.samples!=audio && (!old || k.used<old->used)) old=&k;
+        old->used=++clock;
+        return *old;
+    }
     bool reported=false;
     uint32_t handle=0;
     const Samples* audio=nullptr;
@@ -213,37 +227,47 @@ glm::vec2 mouth(int line,unsigned resident,float phase) {
     const auto m=game::dialog::mouth_at(s,game::dialog::text_clock(s,t,length));
     return {strength*m.open,strength*m.wide};
 }
-void update(WorldSound* sound,int id,glm::vec3 mouth,unsigned resident,int view) {
+void update(WorldSound* sound,int id,glm::vec3 mouth,unsigned resident,int view,bool woman) {
     auto& c=channel;
-    if (!sound) { c.handle=0; c.current=0; return; }
+    if (!sound) { c.handle=0; c.current=0; c.audio=nullptr; return; }
     if (!*text(id)) id=0;
     if (id!=c.current || resident!=c.resident || view!=c.view) {
         c.view=view;
         c.reported=false;
         c.resident=resident;
         if (c.handle) sound->stream_stop(c.handle);
-        c.handle=0;
+        c.handle=0; c.audio=nullptr;
         c.current=id;
+        if (id) {
+            // Everybody has a voice for good, by who he is. Two who talk together do not have the same one: who answers a voice like
+            // his own takes the next, and keeps it as long as the two go on.
+            const unsigned who=resident ? resident : 0x80000000u|unsigned(view);
+            int v=int(npc::town::hash(who*2654435761u)>>8)%kEach+(woman ? kEach : 0);
+            if (c.spoke!=who && v==c.spoke_voice) v=(v+1)%kEach+(woman ? kEach : 0);
+            c.voice=v; c.spoke=who; c.spoke_voice=v;
+        }
     }
     if (c.job.valid() && c.job.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
-        try { c.clips[c.loading]=c.job.get(); } catch (...) {}
-        c.loaded[c.loading]=true;
+        auto& k=c.room();
+        k.id=c.loading; k.voice=c.loading_voice; k.samples.clear();
+        try { k.samples=c.job.get(); } catch (...) {}
     }
     if (!id) return;
-    if (!c.loaded[id] && !c.job.valid()) {
-        c.loading=id;
-        try { c.job=std::async(std::launch::async,generate,id); } catch (...) { c.loaded[id]=true; }
+    auto* clip=c.find(id,c.voice);
+    if (!clip && !c.job.valid()) {
+        c.loading=id; c.loading_voice=c.voice;
+        try { c.job=std::async(std::launch::async,generate,id,kVoices[c.voice/kEach][c.voice%kEach]); } catch (...) {}
     }
-    if (!c.handle && !c.clips[id].empty()) {
-        c.audio=&c.clips[id]; c.cursor=0;
+    if (!c.handle && clip && !clip->samples.empty()) {
+        c.audio=&clip->samples; c.cursor=0;
         c.handle=sound->stream_start("town",Channel::read,&c,rate,{2.f,15000.f,12.f});
     }
     if (c.handle) {
         const auto heard=sound->stream_update(c.handle,mouth,glm::vec3(0),.7f);
         static const bool trace=std::getenv("VIBE_LOG_NPC")!=nullptr;
         if (trace && !c.reported && c.cursor.load(std::memory_order_relaxed)>rate/5) {
-            log::infof("[npc] voice view %d line %d at %.2f m gain %.3f (%.2f s) %s",
-                       view,id,heard.distance,heard.gain,double(c.audio->size())/rate,text(id));
+            log::infof("[npc] voice %s view %d line %d at %.2f m gain %.3f (%.2f s) %s",
+                       encounter::find(id) ? "of its own" : kVoices[c.voice/kEach][c.voice%kEach],view,id,heard.distance,heard.gain,double(c.audio->size())/rate,text(id));
             c.reported=true;
         }
     }

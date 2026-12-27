@@ -330,8 +330,17 @@ void VulkanEngine::draw_game_hud() {
                     return true;
                 });
         } else conversation.stop(now);
+        // VIBE_TEST_SAY=<line>: the residents' lines from that one on, one every four seconds, two people in turn beside the player
+        static const int say = std::getenv("VIBE_TEST_SAY") ? std::atoi(std::getenv("VIBE_TEST_SAY")) : 0;
+        if (say > 0) {
+            const int n = int(now / 4.0f);
+            conversation.line = say + n % 63; conversation.end = now + 1.0f;
+            conversation.resident = 100u + unsigned(n / 2 % 40) * 2u + unsigned(n & 1); conversation.view = -2 - (n & 1);
+            conversation.woman = ((n / 2 + (n & 1) * (n / 4)) & 1) != 0;
+            conversation.mouth = player_.eye_position() + 2.0f * player_.forward();
+        }
         town_voice::update(world_sound_.get(), conversation.line, conversation.mouth,
-                           conversation.resident, conversation.view);
+                           conversation.resident, conversation.view, conversation.woman);
         if (conversation.line) {
             const auto* line = town_voice::text(conversation.line);
             const float a = glm::clamp((conversation.end - now)*3.f, 0.f, 1.f);

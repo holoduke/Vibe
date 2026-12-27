@@ -44,6 +44,11 @@ void Population::pair_hearts() {
     }
 }
 
+Kin Population::bond(int a,int day) const {
+    const int b=size_t(a)<hearts.size() ? hearts[a] : -1;
+    return b<0 ? Kin::Stranger : chapter(pair_key(key(a),key(b)),suits(character(a),character(b),club[a]==b),day);
+}
+
 Kin Population::kin(int a,int b,int day) const {
     if (a==b || a<0 || b<0 || a>=stats.population || b>=stats.population) return Kin::Stranger;
     const auto& h=history[a];
@@ -59,7 +64,7 @@ Kin Population::kin(int a,int b,int day) const {
     }
     const auto pair=pair_key(key(a),key(b));
     if (size_t(a)<hearts.size() && hearts[a]==b) {
-        const auto k=chapter(pair,suits(character(a),character(b),club[a]==b),day);
+        const auto k=bond(a,day);
         if (k!=Kin::Stranger) return k;
     }
     if (h.friend_id==uint32_t(b+1) && h.meetings>=2) return Kin::Friend;
@@ -199,7 +204,7 @@ std::string Population::people_words(int id) const {
     std::string dear, sour;
     int family=0;
     for (const auto& t:all) switch (t.kin) {
-        case Kin::Partner: dear="I'm with "+name(t.who)+"."; break;
+        case Kin::Partner: dear=shares(id) ? "I live with "+name(t.who)+"." : "I'm with "+name(t.who)+"."; break;
         case Kin::Date: dear="I'm seeing "+name(t.who)+". It's early days."; break;
         case Kin::Strain: dear=name(t.who)+" and I are going through a rough patch."; break;
         case Kin::Family: ++family; break;
@@ -214,6 +219,17 @@ std::string Population::people_words(int id) const {
     return dear+sour;
 }
 
+std::string Population::home_words(int id) const {
+    if (id<0 || id>=stats.population || homes.empty()) return {};
+    const auto& l=history[id].life;
+    if (l.arrears) return "Rent is due again. I'm trying to keep enough aside for food.";
+    auto name=[&](int who) { const auto n=community.describe(who+1,key(who),0,0).person.name; return n.substr(0,n.find(' ')); };
+    if (shares(id)) return l.lease>=0 ? "I moved in with "+name(hearts[id])+". Two toothbrushes, one kettle." : name(hearts[id])+" moved in with me. The place finally feels like home.";
+    if (!l.moves) return {};
+    if (bond(id,std::max(0,minute)/1440)==Kin::Ex) return "I've got a place of my own again. It's quiet.";
+    return "I found a more affordable apartment in the tower.";
+}
+
 std::string Population::own_words(int id) const {
     if (id<0 || id>=stats.population || minute<0) return {};
     const int day=minute/1440;
@@ -224,7 +240,9 @@ std::string Population::own_words(int id) const {
     if (pick%5<2) {
         if (heart>=0) switch (kin(id,heart,day)) {
             case Kin::Date: return pick&8 ? "I'm seeing "+name(heart)+" tonight. How do I look?" : name(heart)+" and I went out again. I like where this is going.";
-            case Kin::Partner: return pick&8 ? name(heart)+" and I are doing really well." : "I should get something nice for "+name(heart)+".";
+            case Kin::Partner:
+                if (shares(id)) return pick&8 ? name(heart)+" is cooking tonight. I'm bringing dessert." : "Living with "+name(heart)+" is lovely. The bathroom is the only battlefield.";
+                return pick&8 ? name(heart)+" and I are doing really well." : "I should get something nice for "+name(heart)+".";
             case Kin::Strain: return name(heart)+" and I aren't talking much right now. It'll pass. I hope.";
             case Kin::Ex: return "It's over between "+name(heart)+" and me. I'd rather not run into each other.";
             default: break;

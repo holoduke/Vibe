@@ -308,7 +308,9 @@ struct Population {
     Housing housing;
     std::vector<int> homes; // tower unit index, then Shoreside plot index
     std::array<int,kFlats> inside{};
-    std::array<int,kFlats> tenants{};
+    std::vector<int> tenants;                              // how many live in each home (numbered as in homes)
+    int beds(int unit) const { return unit<kFlats ? 3 : housing.houses[size_t(unit-kFlats)].beds; }
+    void move_home(int id,int to);
     // Derived from the active map and fleet. Never serialise a render slot.
     int commuters=0;
     std::array<bool,kMaxAgents> staff{};
@@ -319,6 +321,10 @@ struct Population {
     int wage(int id) const;
     int rent(int id,int date) const;
     void renew(int id,int date);
+    // TWO WHO ARE A COUPLE LIVE TOGETHER (housing.cpp): shares - with the one of his heart, in one home, since one moved in with the other.
+    bool shares(int id) const;
+    bool may_move(int id,int to) const;
+    bool move_in(int id,int date);
     void assign_homes(const std::vector<int>& locals);
     int unit(int id) const {
         if (homes.empty()) return towerUnit(int(address(id))-1);
@@ -355,6 +361,8 @@ struct Population {
     static constexpr int Gathering=1215;                   // minutes of the day: the evening's visits
     void pair_hearts();
     Kin kin(int a,int b,int day) const;                    // what b is to a on that day
+    Kin bond(int a,int day) const;                         // ... he and the one of his heart, whatever quarrel there is today
+    std::string home_words(int id) const;                  // of his home, if there is something to tell; "": nothing
     std::vector<Tie> ties(int id,int day) const;           // everybody who is something to him
     int partner(int id,int day) const;                     // whom he goes out or lives with, -1
     void begin(int id,int date);

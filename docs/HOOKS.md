@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1453 hooks.
+1454 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1328,6 +1328,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_ROUTE` | `engine/vk_engine/game_loop_test.cpp` |  | Streaming gardens and vehicle ground |
 | `VIBE_TEST_RR_SEQ` | `engine/vk_engine/render/dlss.cpp` |  | Measurements on 20 December 2026 |
 | `VIBE_TEST_SAM` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/aa.cpp` | Test hook: VIBE_TEST_SAM=1 makes the launchers fire as fast as they can lock. |  |
+| `VIBE_TEST_SAY` | `engine/vk_engine/ui/ui_gamehud.cpp` | VIBE_TEST_SAY=<line>: the residents' lines from that one on, one every four seconds, two people in turn beside the player | Resident schedules and local encounters |
 | `VIBE_TEST_SCALE_UI` | `engine/vk_engine.cpp` |  | Graphics quality rows (2026-11-23) |
 | `VIBE_TEST_SEASON` | `engine/vk_engine/render/environment.cpp` | VIBE_TEST_SEASON=<frame>:<season 0..3>[:<weather type>]: set the season (and the type) at that frame - the change of season live, without the network (VIBE_T... |  |
 | `VIBE_TEST_SHADE` | `engine/vk_engine/core/gfx_quality.cpp` |  | The shading test: drop-downs per part of the picture (2026-11-24) |

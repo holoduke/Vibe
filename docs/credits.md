@@ -25,3 +25,5 @@ data the game's people move with. A release carries the same lines in `CREDITS.t
   (`loco_strafe_*`, walking while aiming) too: `docs/animation/locomotion_data.md` "The strafe set".
 - **Car crash sounds** (`assets/sounds/crash`): made from freesound.org recordings, CC0 1.0 and CC BY 4.0; every author and
   link is in `assets/sounds/crash/LICENSE.md`.
+- **The residents' voices** (`assets/voice/town`): spoken on this computer by Kokoro-82M (hexgrad, Apache 2.0,
+  https://huggingface.co/hexgrad/Kokoro-82M) through kokoro-onnx (MIT); how: `tools/voice/make_town.sh`.

@@ -7,6 +7,7 @@
 #include "engine/ar_focus.h"
 #include "engine/car_access.h"
 #include "engine/vk_engine/ui/encounters.h"
+#include <filesystem>
 #include <fstream>
 #include <set>
 
@@ -179,6 +180,23 @@ TEST_CASE("encounters: all fifty voices are mono recordings with unique subtitle
         CHECK(find(id)->female == female);
         if (Setting(s) == Setting::Walk) CHECK(history.pick(Setting(s), female, 2, 1) != id);
     }
+}
+
+TEST_CASE("town voices: every line the residents say is recorded in each of the eight voices", "[encounters][voice]") {
+    std::ifstream f(VIBE_SOURCE_DIR "/src/engine/town_voice.cpp");
+    int lines = 0;
+    bool in = false;
+    for (std::string s; std::getline(f, s);) {
+        if (s.find("lines[]{") != std::string::npos) { in = true; continue; }
+        if (in && s.starts_with("};")) break;
+        if (in) lines += int(std::count(s.begin(), s.begin() + long(std::min(s.find("//"), s.size())), '"')) / 2;
+    }
+    REQUIRE(lines > 60);                       // (with the empty one in front)
+    for (const char* who : { "m1", "m2", "m3", "m4", "w1", "w2", "w3", "w4" })
+        for (int i = 1; i < lines; ++i) {
+            CAPTURE(who, i);
+            CHECK(std::filesystem::file_size(std::string(VIBE_SOURCE_DIR "/assets/voice/town/") + who + "/" + std::to_string(i) + ".ogg") > 2000);
+        }
 }
 
 TEST_CASE("encounters: roles, props, weather and time limit what someone can say", "[encounters][hud]") {

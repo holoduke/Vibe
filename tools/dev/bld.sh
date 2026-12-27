@@ -124,7 +124,7 @@ for i in 1 2 3 4 5 6; do
     # plain --tests: the QUICK run - the tests named in tools/dev/slow_tests.txt (whole simulations, over a
     # second each: 75 of the suite's 95 s) are skipped. --tests=all runs every test (a release).
     if [ -z "$tags" ]; then
-      while IFS= read -r l; do case "$l" in \#*|"") continue ;; esac; quick="$quick~\"$l*\""; done < tools/dev/slow_tests.txt
+      while IFS= read -r l; do case "$l" in \#*|"") continue ;; esac; quick="$quick~\"${l//,/\\,}*\""; done < tools/dev/slow_tests.txt
       echo "(the quick run: the slow simulation tests are skipped - bld.sh --tests=all runs every test)"
     fi
     [ "$tags" = all ] && tags=""

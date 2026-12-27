@@ -8,6 +8,7 @@
 #include "npc/foot_height.h"
 #include "npc/escape_path.h"
 #include "npc/zebra_walk.h"
+#include "npc/outings.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1500,8 +1501,18 @@ bool World::Impl::walk_route(Agent& a, const std::vector<glm::vec3>& R, bool for
     return true;
 }
 
+int World::Impl::bus_wish(const Agent& a) const {
+    if (a.resident < 0 || size_t(a.resident) >= population.history.size() || population.minute < 0 || bus_places() < 2) return -1;
+    int shops = -1;
+    for (size_t k = 0; k < bus_inside.size() && shops < 0; ++k) if (bus_inside[k]) shops = int(k);
+    return outings::ride_to(population, a.resident, hours, fair, bus_places(), shops);
+}
+
 void World::Impl::commuter_plan(Agent& a) {      // (he has arrived at cm_place: where his work is there, and where he waits afterwards)
-    if (bus_places() > 2) { a.cm_to = int(hrng.pick(uint32_t(bus_places() - 1))); if (a.cm_to >= a.cm_place) ++a.cm_to; } else a.cm_to = 1 - a.cm_place;
+    // (his own day says where to: npc/outings.h. He is there already, or has no day of his own: anywhere else)
+    const int wish = bus_wish(a);
+    if (wish >= 0 && wish != a.cm_place) a.cm_to = wish;
+    else if (bus_places() > 2) { a.cm_to = int(hrng.pick(uint32_t(bus_places() - 1))); if (a.cm_to >= a.cm_place) ++a.cm_to; } else a.cm_to = 1 - a.cm_place;
     const int st = bus_stop_to_leave(a.cm_place, a.cm_to);
     const BusStop& ns = bus_stops[size_t(st)];
     const float ang = hrng.range(0.0f, 2.0f * kPi), rr = hrng.range(1.0f, 7.0f);
@@ -1614,7 +1625,19 @@ void World::Impl::step_commuter(Agent& a, float dt) {
         break;
     case 4:         // at work
         a.pose = Pose::Stand; a.speed = 0.0f; a.cm_t -= dt;
-        if (a.cm_t <= 0.0f) { a.cm_state = 5; a.style = 0; a.cm_leg = 0; a.hidden = false; }
+        if (a.cm_t <= 0.0f) {
+            // (this is where he wants to be: he stays - by day three times as long at the most, so that the line keeps its riders;
+            //  through the night he is indoors, out of sight, and comes out again in the morning, unseen too)
+            const int wish = bus_wish(a);
+            const bool night = hours < 5.5f || hours > 22.0f, unseen = !brain.seen(a.pos, 160.0f);
+            if (wish == a.cm_place && (night || a.cm_stays < 2)) { ++a.cm_stays; a.cm_t = hrng.range(60.0f, 140.0f); if (night && unseen) a.hidden = true; break; }
+            if (a.hidden && !unseen && !bus_route(a.cm_place, a.cm_from)) { a.cm_t = 5.0f; break; }
+            if (wish >= 0 && wish != a.cm_place) {           // (his day has moved on since he came: the stop for that way)
+                a.cm_to = wish; const int st = bus_stop_to_leave(a.cm_place, wish);
+                if (st != a.cm_stop) { const glm::vec3 work = a.cm_work; commuter_plan(a); a.cm_work = work; }
+            }
+            a.cm_stays = 0; a.cm_state = 5; a.style = 0; a.cm_leg = 0; a.hidden = false;
+        }
         break;
     default:        // to the stop for the way back
         { a.ped = true; a.ped_at = a.pos; }

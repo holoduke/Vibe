@@ -55,6 +55,7 @@ struct Conversation {
     History history;
     int line = 0, view = -1;
     unsigned resident = 0;
+    bool woman = false;
     glm::vec3 mouth{};
     float end = 0;
     void stop(float now) {
@@ -139,6 +140,7 @@ struct Conversation {
         view = v.id;
         look = v.look;
         resident = v.civic.resident;
+        woman = female;
         reply = -1;
         ambient = v.civic.line == 0;
         if (setting != Setting::None) {
@@ -169,7 +171,7 @@ private:
         return nullptr;
     }
     static bool opening(int id) {
-        return (((id >= 1 && id <= 15) || (id >= 29 && id <= 35)) && id % 2) ||
+        return (((id >= 1 && id <= 15) || (id >= 29 && id <= 61)) && id % 2) ||      // (37 .. 62: npc/lives.h - without them nobody answered)
                (id >= 20 && id <= 26 && !(id % 2));
     }
     static bool fresh(const npc::town::Cue& cue) {

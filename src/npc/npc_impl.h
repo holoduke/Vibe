@@ -185,7 +185,7 @@ struct Agent {
     int   hk_dir = 1, hk_with = -1;      // which way; who he walks with (an agent: a step behind him)
     // a commuter (THE BUS): 0 waits at its stop, 1 walks to the bus's door, 2 rides, 3 walks to its
     // work, 4 is at work, 5 walks back to the stop
-    int cm_from = -1; uint8_t cm_state = 0; int cm_stop = 0, cm_place = 0, cm_to = 0, cm_bus = -1, cm_seat = -1, cm_leg = 0; float cm_t = 0.0f; glm::vec3 cm_spot{0.0f}, cm_work{0.0f};
+    int cm_from = -1; uint8_t cm_state = 0; int cm_stop = 0, cm_place = 0, cm_to = 0, cm_stays = 0, cm_bus = -1, cm_seat = -1, cm_leg = 0; float cm_t = 0.0f; glm::vec3 cm_spot{0.0f}, cm_work{0.0f};
     // the bus itself (a car): the stop it drives to, the one it stands at (-1), how long yet, who sits where
     bool bus = false; int bus_next = 0, bus_at = -1, bus_last = -1; float bus_wait = 0.0f, bus_dwell = 0.0f, bus_held = 0.0f, bus_push = 0.0f; uint32_t bus_seats = 0u;
     float stall_t = 0.0f, stall_d = 1e9f;        // how long it has not come nearer its target, and the nearest it was
@@ -815,6 +815,7 @@ struct World::Impl {
     float stop_floor(glm::vec2 p, float h) const;
     // a step or two inside the standing bus: straight to `to` (its height too - the step up)
     bool walk_in_bus(Agent& a, glm::vec3 to, float dt);
+    int bus_wish(const Agent& a) const;      // the place his day calls him to (npc/outings.h ride_to), -1: no resident
     void commuter_plan(Agent& a);      // (he has arrived at cm_place: where his work is there, and where he waits afterwards)
     void step_commuter(Agent& a, float dt);
     void step_hiker(Agent& a, float dt);
