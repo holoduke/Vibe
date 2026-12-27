@@ -1200,6 +1200,13 @@ void main() {
                 // terrain underneath. Resolve both shares with the same
                 // radiance there. Leave silhouettes in front of it alone.
                 float nearest = min(min(center_depth.x,center_depth.y),min(center_depth.z,center_depth.w));
+                // (The upscaler spreads the last row of dark sea over its neighbours, where every tap of this pixel says sky:
+                //  a dashed dark line along the horizon from high up. Look a pixel further.)
+                if (edge_w > 0. && alt_m > 1200. && nearest >= .9999999) {
+                    vec2 one = 1.6 / vec2(textureSize(history_depth, 0));
+                    nearest = min(dz_std(textureLod(history_depth, sample_uv + vec2(0., one.y), 0.).r),
+                                  dz_std(textureLod(history_depth, sample_uv - vec2(0., one.y), 0.).r));
+                }
                 bool rim = edge_w > 0. && nearest >= .99998 && nearest < .9999999 && alt_m > 1200.;
                 if (wf > 0.0 && (obj_w > 0. || rim)) {
                     // Into the far field's LAND, and only as far as that has come in (100 - 220 m: on the

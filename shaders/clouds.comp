@@ -53,6 +53,9 @@ layout(set=0, binding=17, rgba16f) uniform image2D previous_clouds;
 // How far the cloud in a pixel is: 1 / (metres along the view's axis), 0 = none or as good as infinite. The sky fill
 // (compose.frag) makes the pixel's motion of it - a cloud passed at speed is not painted on the sky -, mode 7 its history.
 layout(set=0, binding=22, r16f) uniform image2D o_cloud_near;
+layout(binding=29) uniform sampler2D last_clouds;       // the layer again (o_clouds), read with a filter
+// The rays' own picture (raw_clouds, with o_cloud_near) has the points that are marched each frame; the layer and its history
+// (o_clouds, previous_clouds) are up to twice as fine a side: the rays shift within their pixel, and the resolve puts each where it was.
 layout(set=0, binding=23, rgba16f) uniform image2D raw_clouds;      // this frame's own rays (mode 2), until mode 10 lays them with the history
 float g_cloud_t = 0.;      // cumulus(): the mean distance of what the ray saw (m), 0 none
 layout(binding=20) uniform sampler2D weather_map;
@@ -330,13 +333,18 @@ float sample_cloud(vec3 p, bool detail) {
     // the layer once the coverage is high (the shape noise alone always
     // leaves holes), the towers rising out of it.
     // Its top is a landscape of its own, swells of some kilometres with smaller ones on them: seen from above it is no table.
-    float swell = 0.;
-    if (cov > .68 && hp > .05 && hp < .95) {
-        vec2 a = (cells * kWeatherCell) / 1000.;       // (km, travelling with the clouds)
-        swell = .52 * (textureLod(u_shape, fract(vec3(a.x, 3.1, a.y) / 23.7), 0.).r - .45)
-              + .34 * (textureLod(u_shape, fract(vec3(a.y + .31 * a.x, 7.7, a.x - .31 * a.y) / 9.3), 0.).r - .45);
+    // The smaller ones are read at the height as well: billows that bulge out, not tents. The hollows between them never quite level.
+    float deck = smoothstep(0.68, 0.92, cov);
+    if (deck > 0. && hp > .05) {
+        vec3 a = vec3(cells.x * kWeatherCell, alt, cells.y * kWeatherCell) / 1000.;       // (km, travelling with the clouds)
+        float swell = .62 * (textureLod(u_shape, fract(vec3(a.x, 3.1, a.z) / 23.7), 0.).r - .33)
+                    + .40 * (textureLod(u_shape, fract(vec3(a.z + .31 * a.x, a.y, a.x - .31 * a.z) / 9.3), 0.).r - .33)
+                    + .20 * (textureLod(u_detail, fract(vec3(a.x - .47 * a.z, a.y, a.z + .47 * a.x) / 5.3), 0.).r - .50);
+        float top = .38 + .24 * humidity + swell - .19;
+        top = .19 + .5 * (top + sqrt(top * top + .012));
+        deck *= 1.0 - smoothstep(top - .09, top, hp);
     }
-    float deck = smoothstep(0.68, 0.92, cov) * (1.0 - smoothstep(0.05, max(0.16, 0.40 + .28*humidity + swell), hp)) * (0.45 + 0.35 * base);
+    deck *= 0.45 + 0.35 * base;
     if (pc.params.z > 0.) {
         float detailWeight = detail ? 1. - smoothstep(9500., 18000., length(p - pc.eye.xyz)) : 0.;
         float formation = lab_shape(ho + drift * (kShapePeriod*size*1.35),hp,map_cov,base,detailWeight);
@@ -393,11 +401,11 @@ bool with_history() { return pc.params2.x >= 64.; }
 vec2 sub_pixel() {
     if (!with_history()) return vec2(0.);
     float n = mod(pc.params2.x, 64.);
-    return .8 * (fract(vec2(.5) + n * vec2(.7548777, .5698403)) - .5);
+    return fract(vec2(.5) + n * vec2(.7548777, .5698403)) - .5;
 }
 vec4 cumulus(ivec2 px, float far_depth) {
     if (clear_layer()) return vec4(0.);
-    ivec2 sz = imageSize(o_clouds);
+    ivec2 sz = imageSize(raw_clouds);
     vec2 uv = (vec2(px) + 0.5 + sub_pixel()) / vec2(sz);
     vec3 ro = pc.eye.xyz;
     float dmax = dz_std(far_depth);
@@ -618,7 +626,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
 // the high wind, faster than the cumulus), w the slow change of its shape.
 vec4 cirrus(ivec2 px) {
     if (pc.cirrus.x <= 0.001) return vec4(0.0);
-    ivec2 sz = imageSize(o_clouds);
+    ivec2 sz = imageSize(raw_clouds);
     vec2 uv = (vec2(px) + 0.5 + sub_pixel()) / vec2(sz);
     vec3 ro = pc.eye.xyz;
     vec3 rd = cloud_ray(uv);
@@ -703,15 +711,23 @@ vec4 cirrus(ivec2 px) {
     return vec4(L, d);
 }
 
-// Catmull-Rom weights of the four texels round a place.
-vec4 cubic(float x) {
-    float y=x*x, z=y*x;
-    return vec4(-.5*x+y-.5*z, 1.-2.5*y+1.5*z, .5*x+2.*y-1.5*z, -.5*y+.5*z);
+// Last frame's layer at `q` (in its texels), with a Catmull-Rom filter: a linear one blurs the history a little every frame.
+// Five filtered reads: the corners weigh next to nothing.
+vec4 last_layer(vec2 q, vec2 sz) {
+    vec2 f=fract(q), b=floor(q)+.5;
+    vec2 w0=f*(-.5+f*(1.-.5*f)), w1=1.+f*f*(-2.5+1.5*f), w2=f*(.5+f*(2.-1.5*f)), w3=f*f*(-.5+.5*f);
+    vec2 w12=w1+w2, p0=(b-1.)/sz, p1=(b+w2/w12)/sz, p3=(b+2.)/sz;
+    vec4 c=textureLod(last_clouds,p1,0.)*(w12.x*w12.y)
+        +textureLod(last_clouds,vec2(p1.x,p0.y),0.)*(w12.x*w0.y)+textureLod(last_clouds,vec2(p0.x,p1.y),0.)*(w0.x*w12.y)
+        +textureLod(last_clouds,vec2(p3.x,p1.y),0.)*(w3.x*w12.y)+textureLod(last_clouds,vec2(p1.x,p3.y),0.)*(w12.x*w3.y);
+    c/=w12.x*w12.y+w12.x*(w0.y+w3.y)+w12.y*(w0.x+w3.x);
+    c=max(c,vec4(0.)); c.a=min(c.a,1.);
+    return c;
 }
 // Mode 7 reads the last completed layer before mode 2 overwrites it.
 // Negative alpha is a rejected history sample. Never reuse offscreen texels.
 void reproject(ivec2 px) {
-    ivec2 sz=imageSize(o_clouds);
+    ivec2 sz=imageSize(o_clouds), rz=imageSize(raw_clouds);
     if (any(greaterThanEqual(px,sz))) return;
     // inv_vp here: last frame's projection of (ray at this pixel, one metre deep; w = the eye) - atmosphere.cpp. Last frame's
     // distance is looked up where the pixel would have been at infinity, then where that distance puts it.
@@ -720,29 +736,21 @@ void reproject(ivec2 px) {
     float near_=0.;
     for (int k=0;k<3;++k) {
         old=pc.inv_vp*vec4(uv*2.-1.,1.,near_);
-        q=(old.xy/max(old.w,1e-6)*.5+.5)*vec2(sz)-.5;
+        q=old.xy/max(old.w,1e-6)*.5+.5;
         if (k<2) {      // (the nearest cloud round the place: an edge moves with its cloud, not with the sky behind it)
-            ivec2 at=ivec2(q+.5); near_=0.;
-            for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i) near_=max(near_,imageLoad(o_cloud_near,clamp(at+ivec2(i,j),ivec2(0),sz-1)).r);
+            ivec2 at=ivec2(q*vec2(rz)); near_=0.;
+            for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i) near_=max(near_,imageLoad(o_cloud_near,clamp(at+ivec2(i,j),ivec2(0),rz-1)).r);
         }
     }
-    ivec2 lo=ivec2(floor(q));
-    vec4 c=vec4(-1.);
-    if (old.w>0. && all(greaterThanEqual(lo,ivec2(0))) && all(lessThan(lo+1,sz))) {
-        // Read with a cubic filter: the history is read again every frame, and a linear one blurs it a little each time.
-        vec2 f=fract(q);
-        vec4 wx=cubic(f.x), wy=cubic(f.y);
-        c=vec4(0.);
-        for (int j=0;j<4;++j) for (int i=0;i<4;++i) c+=imageLoad(o_clouds,clamp(lo+ivec2(i-1,j-1),ivec2(0),sz-1))*(wx[i]*wy[j]);
-        c=max(c,vec4(0.)); c.a=min(c.a,1.);
-    }
-    imageStore(previous_clouds,px,c);
+    q=q*vec2(sz)-.5;
+    bool there=old.w>0. && all(greaterThanEqual(q,vec2(0.))) && all(lessThan(q,vec2(sz-1)));
+    imageStore(previous_clouds,px,there ? last_layer(q,vec2(sz)) : vec4(-1.));
 }
 // RAIN SEEN FROM AFAR (2026-12-25): grey curtains that hang from the thickest clouds down to the land, streaked, leaning
 // with the wind. Ten steps along the ray under the cloud base, from 1.5 to 26 km; the weather map says where it rains, so
 // a curtain stands under its own cloud and moves on with it. Only against the sky, only while there are showers about.
 vec4 rain_shafts(ivec2 px) {
-    vec3 ro = pc.eye.xyz, rd = cloud_ray((vec2(px) + .5) / vec2(imageSize(o_clouds)));
+    vec3 ro = pc.eye.xyz, rd = cloud_ray((vec2(px) + .5) / vec2(imageSize(raw_clouds)));
     float base = pc.params3.x;
     if (ro.y > base || rd.y < -.03) return vec4(0.);
     float amount = floor(pc.light_col.a * .5) / 16.;
@@ -781,7 +789,7 @@ vec4 rain_shafts(ivec2 px) {
     return vec4(mix(sky, vec3(lum) * vec3(.95, 1., 1.05), .85) * .15 * a, a);
 }
 void render(ivec2 px) {
-    ivec2 sz = imageSize(o_clouds);
+    ivec2 sz = imageSize(raw_clouds);
     if (any(greaterThanEqual(px, sz))) return;
     // One depth footprint for both layers and history. Keep the farthest
     // sample for mountain silhouettes, but require clear sky for all four
@@ -799,28 +807,47 @@ void render(ivec2 px) {
         }
     } else if (sky && c.a < 0.995) c += (1.0 - c.a) * cirrus(px);
     if (sky && pc.light_col.a >= 2.0) { vec4 r = rain_shafts(px); c = r + (1.0 - r.a) * c; }
-    if (pc.params2.x>=64.) imageStore(raw_clouds, px, c); else imageStore(o_clouds, px, c);
+    // (alpha -1: nothing was looked at here, something near or land under the clouds is in front. The sky beside it must not take
+    //  that for a clear sky)
+    if (!sky && (dz_std(farDepth) <= .9995 || (pc.eye.y < pc.params3.x && c.a <= 0.))) c = vec4(0.,0.,0.,-1.);
+    imageStore(raw_clouds, px, c);
 }
 // Mode 10: this frame's rays and the history make the layer. The history used to be dropped wherever its opacity was not
 // this frame's - at every hard edge, so in motion the rim of a cloud was one ray a pixel, made anew each frame, and
 // crept and twinkled. It is kept now, held within what the pixel's own neighbours show this frame: a rim that moved
 // on or a cloud that changed cannot leave a trail, and one ray's yes or no no longer shows.
 void resolve(ivec2 px) {
-    ivec2 sz=imageSize(o_clouds);
+    ivec2 sz=imageSize(o_clouds), rz=imageSize(raw_clouds);
     if (any(greaterThanEqual(px,sz))) return;
-    vec4 c=imageLoad(raw_clouds,px), old=imageLoad(previous_clouds,px);
+    vec2 uv=(vec2(px)+.5)/vec2(sz);
+    // This point among this frame's rays, which stand sub_pixel() beside the middle of theirs.
+    vec2 p=uv*vec2(rz)-.5-sub_pixel();
+    ivec2 at=ivec2(floor(p+.5));
+    float finer=float(sz.x)/float(rz.x);
+    vec4 soft=vec4(0.), sharp=vec4(0.), m=vec4(0.), m2=vec4(0.), lo=vec4(1e9), hi=vec4(-1e9);
+    float ws=0., wf=0., n=0.;
+    for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i) {
+        vec4 s=imageLoad(raw_clouds,clamp(at+ivec2(i,j),ivec2(0),rz-1));
+        if (s.a<0.) continue;
+        vec2 d=vec2(at+ivec2(i,j))-p;
+        float r2=dot(d,d), a=exp(-2.2*r2), b=exp(-2.6*r2*finer*finer);
+        soft+=a*s; ws+=a; sharp+=b*s; wf+=b;
+        m+=s; m2+=s*s; lo=min(lo,s); hi=max(hi,s); n+=1.;
+    }
+    if (n<.5) { imageStore(o_clouds,px,vec4(0.)); return; }
+    vec4 c=soft/max(ws,1e-6);
     // (in front of far land and water too, once the eye is among the clouds or over them: they were made anew every frame there)
-    vec4 dg=dz_std(textureGather(u_depth,(vec2(px)+.5)/vec2(sz),0));
+    vec4 dg=dz_std(textureGather(u_depth,uv,0));
     bool open_=all(greaterThanEqual(dg,vec4(pc.eye.y>pc.params3.x ? .9995 : .9999999)));
-    if (open_ && old.a>=0.) {
-        vec4 m=vec4(0.), m2=vec4(0.), lo=vec4(1e9), hi=vec4(-1e9);
-        for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i) {
-            vec4 s=imageLoad(raw_clouds,clamp(px+ivec2(i,j),ivec2(0),sz-1));
-            m+=s; m2+=s*s; lo=min(lo,s); hi=max(hi,s);
+    if (with_history() && open_) {
+        vec4 old=imageLoad(previous_clouds,px);
+        if (old.a>=0.) {
+            m/=n;
+            vec4 dev=sqrt(max(m2/n-m*m,vec4(0.)))*1.25;
+            // The nearer one of this frame's rays came to this point, the more it counts.
+            float seen=min(wf,1.);
+            c=mix(clamp(old,max(lo,m-dev),min(hi,m+dev)), wf>1e-3 ? sharp/wf : c, mix(.02,.16,seen));
         }
-        m/=9.;
-        vec4 dev=sqrt(max(m2/9.-m*m,vec4(0.)))*1.25;
-        c=mix(c,clamp(old,max(lo,m-dev),min(hi,m+dev)),.92);
     }
     imageStore(o_clouds,px,c);
 }
