@@ -419,7 +419,7 @@ void SharksSys::sharks_tick(float dt) {
 
     // THE SEA as the animals see it: the open sea's surface (the tide in it) over the ground
     sk::Sea sea;
-    sea.user = this;
+    sea.user = &eng;
     sea.bed = [](void* u, float x, float z) { return static_cast<VulkanEngine*>(u)->sample_terrain_height(x, z); };
     sea.top = [](void* u, float x, float z) {
         const VulkanEngine* e = static_cast<VulkanEngine*>(u);

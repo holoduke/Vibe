@@ -162,14 +162,18 @@ Why the flags are what they are (each was measured or bisected):
 | `vk_engine.h` touched, 216 steps, another build beside it | 257 s with `-l 16`, 203 s with the pool, both before the long functions were cut |
 
 **Rules**
-- New state goes in a header of its own under `vk_engine/state/`, never in `vk_engine.h`: over 260 files read it, and it changed 94 times in the week before this was written. It is still the dearest file to touch.
+- New functions and variables go in a system (`vk_engine/systems/`, [code map](code-map.md) "Systems"), never in `vk_engine.h`: over 260 files read it, and it changed 94 times in the week before the systems were made.
 - `vk_engine.h` includes neither `physics_world.h` nor `net/net.h`: a type it must name goes in `physics_types.h` / `net/player_state.h` or is forward-declared.
 - `src/engine/pch.h`: the standard library and glm, nothing of the game's, nothing that brings `<windows.h>`.
 - No full path, date or commit id in a header or a shader: it defeats the caches.
 - A function of more than a few lines does not belong in a header that several files include.
 - Warnings are worth reading: the noisy ones are off, so what is printed is real. (The 9000 lines of before hid a variable read before it was set.)
 
-**Without a build**: `VIBE_HOT=1` compiles a saved shader and swaps it in while the game runs (`engine/shader_hot.h`; an error keeps the old one and shows on screen). The settings file is read again when it is saved from outside the game (`VIBE_NO_SETTINGS_RELOAD=1`: not).
+**Without a build**: `VIBE_HOT=1`, and what is saved is taken in while the game runs; an error keeps the old version and shows on screen.
+- *Shaders* (`engine/shader_hot.h`).
+- *Code* (`engine/code_hot.h` says what it takes and what not; dev build only): a saved `.cpp` is compiled by the build's own command and loaded into the running game; variables keep their values. Its limits are said on screen: a changed struct needs a build. It reads `vibe.map`, the linker's list of names beside the exe, which only fits the exe of the same link; the dev build therefore does not fold equal functions into one (`/OPT:NOICF`).
+
+ The settings file is read again when it is saved from outside the game (`VIBE_NO_SETTINGS_RELOAD=1`: not).
 
 **Tried and not used**, so nobody has to again: unity batches (one changed file rebuilds eight, and every name clash is everybody's broken build), C++ modules (cannot be cached), other linkers and link switches (the link is 2 s), the engine as several libraries (Ninja already rebuilds only what changed), tests without the optimiser (quicker to build, slower to run), `/O1` or `/Ob1` (no cheaper), a second machine (it is rarely on).
 

@@ -930,15 +930,15 @@ VulkanEngine::CastleMeshGpu VulkanEngine::PlaceStreamState::make_far(VulkanEngin
     game::LevelMesh& fm = F.fm;
     CastleMeshGpu shell{};
     if (!fine) {
-        S.far_ver[slot] = E.make_mesh_part(fm);
+        S.far_ver[slot] = E.sys<PackagesSys>().make_mesh_part(fm);
         S.far_tris += fm.idx.size() / 3;
         shell = S.far_ver[slot];
     } else {
         // (the fields a part gets from its mesh, without a mesh: made from one triangle of it and that freed)
         fm.verts.assign(lm.verts.begin(), lm.verts.begin() + 3); fm.idx = { 0, 1, 2 };
-        std::vector<CastleMeshGpu> one{ E.make_mesh_part(fm) };
+        std::vector<CastleMeshGpu> one{ E.sys<PackagesSys>().make_mesh_part(fm) };
         shell = one[0];
-        E.destroy_mesh_parts(one);
+        E.sys<PackagesSys>().destroy_mesh_parts(one);
     }
     F = FarPrep{};
     S.full_tris += lm.idx.size() / 3;
@@ -966,9 +966,9 @@ bool VulkanEngine::PlaceStreamState::load_part(VulkanEngine& E, Place& P, size_t
     const game::LevelMesh& lm = E.world_.meshes[size_t(P.lmi[k])];
     if (k < P.lods.size())
         stash_mesh_lods(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size(), std::move(P.lods[k]));
-    std::vector<CastleMeshGpu> one{ E.make_mesh_part(lm) };
+    std::vector<CastleMeshGpu> one{ E.sys<PackagesSys>().make_mesh_part(lm) };
     one[0].cl_part = g.cl_part; one[0].cl_count = g.cl_count; one[0].cl_cmd_base = g.cl_cmd_base;      // (its clusters: their lists are over these same corners)
-    E.build_mesh_part_blas(one, true);      // (compacted once built: state/part_blas.h)
+    E.sys<PackagesSys>().build_mesh_part_blas(one, true);      // (compacted once built: state/part_blas.h)
     g = one[0];
     S.fresh[slot] = 1;
     return true;
@@ -1035,7 +1035,7 @@ void VulkanEngine::PlaceStreamState::tick(VulkanEngine& E) {
                 const size_t n = std::min<size_t>(16, it->second.size());
                 chunk.assign(it->second.end() - ptrdiff_t(n), it->second.end());
                 it->second.resize(it->second.size() - n);
-                E.destroy_mesh_parts(chunk);
+                E.sys<PackagesSys>().destroy_mesh_parts(chunk);
                 freed = true;
             }
             if (it->second.empty()) it = S.retired.erase(it); else ++it;
@@ -1142,8 +1142,8 @@ void VulkanEngine::PlaceStreamState::destroy(VulkanEngine& E) {
     if (!E.pstream_) return;
     PlaceStreamState& S = *E.pstream_;
     for (Place& P : S.places) if (P.job.valid()) P.job.wait();
-    for (auto& r : S.retired) E.destroy_mesh_parts(r.second);
-    E.destroy_mesh_parts(S.far_ver);
+    for (auto& r : S.retired) E.sys<PackagesSys>().destroy_mesh_parts(r.second);
+    E.sys<PackagesSys>().destroy_mesh_parts(S.far_ver);
     delete E.pstream_;
     E.pstream_ = nullptr;
 }

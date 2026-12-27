@@ -43,6 +43,7 @@ add_executable(vibe_tests
     test_box_grid.cpp
     test_lava_streams.cpp
     test_npc.cpp
+    test_code_hot.cpp
     test_walk_path.cpp
     test_medic.cpp
     test_vehicle_space.cpp

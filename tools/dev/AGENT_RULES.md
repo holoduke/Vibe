@@ -58,8 +58,8 @@ The `VIBE_*` hooks are listed in `docs/HOOKS.md` (`perl tools/dev/hooks.pl` writ
   you play): a saved shader is compiled and swapped in while the game runs; one that does not compile
   keeps the old one and says why on screen and in the log (`[hot]`). The settings file is read again
   when it is saved from outside the game - a value edited in your cfg shows in the running game.
-- Keep compiles short: a new piece of state goes in its OWN header (`vk_engine/state/<x>.h`, a struct
-  the engine holds by pointer), not in `vk_engine.h` (over 260 files rebuild for a line there); a file
+- Keep compiles short: new functions and state go in a system (`vk_engine/systems/<x>.h`, example in
+  `src/engine/systems.h`), not in `vk_engine.h` (over 260 files rebuild for a line there); a file
   that takes over 20 s to compile has its longest function cut with `tools/dev/fn_parts.pl`.
 - A picture: make a cfg from `build/trshot/jam2.cfg` (sed the `player_pos_x/y/z`, `player_yaw`,
   `player_pitch` lines into `build/trshot/<name>.cfg`), then

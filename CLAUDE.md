@@ -24,11 +24,12 @@ tried: `docs/systems/build-and-release.md`, "Build setup" and "Build speed". In 
   without a thought for the others, and set no number of jobs.
 - **All work folders share one compile cache** (`tools/dev/vibe_cc`): what one folder or worktree
   compiled, the others copy. Nothing to do for it. `VIBE_CC=off` builds without it.
-- **Hot reload**: `VIBE_HOT=1` - a saved shader is compiled and swapped in while the game runs.
+- **Hot reload**: `VIBE_HOT=1` - a saved shader or `.cpp` is compiled and swapped in while the game runs, nothing
+  is reset (`src/engine/code_hot.h`: what it takes; a changed struct still needs a build).
 
 Rules that keep it fast:
-- New state goes in a header of its own under `src/engine/vk_engine/state/`, not in `vk_engine.h`
-  (over 260 files read it). `vk_engine.h` includes neither `physics_world.h` nor `net/net.h`: a file that
+- **New functions and variables go in a system** (`src/engine/vk_engine/systems/<name>.h`, reached with
+  `sys<NameSys>()`; `src/engine/systems.h` shows how), not in `vk_engine.h` (over 260 files read it). `vk_engine.h` includes neither `physics_world.h` nor `net/net.h`: a file that
   calls the physics or the network includes the header itself.
 - `src/engine/pch.h` holds only the standard library and glm: none of the game's headers, nothing that
   brings `<windows.h>`.

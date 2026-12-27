@@ -987,7 +987,7 @@ void RocketSys::tick_rocket(float dt) {
         const bool alarm=launch_alarm::active(R.stage,S.t);
         if (alarm && !pad.active && !eng.npc_->replica()) {
             pad.begin(eng.launch_pad_);
-            for (const auto& box:pkg_colliders_own()) pad.block(box.min,box.max);
+            for (const auto& box:eng.sys<PackagesSys>().pkg_colliders_own()) pad.block(box.min,box.max);
             pad.start();
         } else if (!alarm || eng.npc_->replica()) pad.active=false;
     }

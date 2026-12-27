@@ -7,6 +7,7 @@
 #include "engine/log.h"
 #include "engine/queue_thread.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -231,9 +232,9 @@ void VulkanEngine::HeightMaps::tick(VulkanEngine& E, const glm::vec3& eye) {
         E.terrain_height_full_image_ = S.coming.image; E.terrain_height_full_alloc_ = S.coming.alloc; E.terrain_height_full_view_ = S.coming.view;
         S.coming = {}; S.reduced = S.coming_small;
         ++E.height_full_gen_;
-        E.write_height_full_bindings();
+        E.sys<TerrainDataSys>().write_height_full_bindings();
         log::infof("[terrain] the full height map: %s", S.reduced ? "a quarter of the resolution (the tile is far)" : "whole");
-        if (S.changes != S.coming_changes) E.refresh_terrain_height_full_texture();      // (dug meanwhile)
+        if (S.changes != S.coming_changes) E.sys<TerrainDataSys>().refresh_terrain_height_full_texture();      // (dug meanwhile)
         return;
     }
     if (S.copying) return;
@@ -270,7 +271,7 @@ void VulkanEngine::HeightMaps::tick(VulkanEngine& E, const glm::vec3& eye) {
     S.job = std::async(std::launch::async, [&E, want_small] {
         jobs::Background bg(want_small ? jobs::Background::Normal : jobs::Background::Nearby);
         std::vector<float> buf;
-        const std::vector<float>& h = E.regions_home_heights(buf);
+        const std::vector<float>& h = E.sys<TerrainDataSys>().regions_home_heights(buf);
         const int W = E.terrain_data_.dim + 1, step = want_small ? kStep : 1, n = (W - 1) / step + 1;
         const Mapped m = stage_of(E.allocator_, VkDeviceSize(n) * n * sizeof(float));
         if (!m.p) return Stage{};

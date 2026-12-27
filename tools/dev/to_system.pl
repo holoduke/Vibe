@@ -72,6 +72,7 @@ for my $p (@all) {
     unless ($t =~ /\Q$inc\E/ || $p =~ /\.inl$/) { $t =~ s/(#include "engine\/vk_engine(?:\/internal)?\.h"[^\n]*\n)/$1#include "$inc"\n/ or $t =~ s/(#include "[^\n]*\n)/$1#include "$inc"\n/ or print "no include placed: $p\n" }
     print "an .inl calls it - include \"$inc\" where it is included: $p\n" if $p =~ /\.inl$/ && $calls;
     $txt{$p} = $t; wr($p, $t);
+    print "LOOK: `this` handed on without a type and cast back to the engine - give `&eng` there: $p\n" if $mine{$p} && $k =~ /_cast<(?:const )?VulkanEngine\s*(?:const)?\s*\*>/;
 }
 wr($H, $h); printf "%s: %d functions -> %s\n", $name, scalar(keys %in), $hdr;
 
@@ -81,7 +82,7 @@ sub fix {
     for my $l (split /\n/, `ninja -C $b -t targets all`) { $obj{$2} //= $1 if $l =~ m{^((?:CMakeFiles|tests).*?\.dir[\\/](.*\.cpp)\.obj):} } my %o2; for (keys %obj) { (my $k = $_) =~ s{\\}{/}g; $o2{$k} = $obj{$_} }
     my %left = map { $_ => 1 } grep { $o2{$_} } @ch; my $env = (sort { -M $a <=> -M $b } glob("\"" . ($ENV{LOCALAPPDATA} =~ s{\\}{/}gr) . "/vibe_build_cache/vcvars64_*.txt\""))[0];
     for (split /\r?\n/, rd($env)) { $ENV{$1} = $2 if /^(INCLUDE|LIB|LIBPATH|VC\w+|Windows\w+|UCRT\w+|Universal\w+)=(.*)$/i } $ENV{VIBE_CC} = "on"; my $n = 0; my $root = `cygpath -ma .`; $root =~ s{/?\s*$}{}; my %cmd;
-    { my @k = sort keys %left; while (my @p = splice @k, 0, 60) { for my $p (@p) { my $c = (split /\n/, `ninja -C $b -t commands -s "$o2{$p}"`)[-1]; $c =~ s{ -c }{ /diagnostics:column -c }; $c =~ s{/Fo\S+}{/Fofix_$n.obj}; $n++; $cmd{$p} = $c } } }
+    { my @k = sort keys %left; while (my @p = splice @k, 0, 60) { for my $p (@p) { my $c = (split /\n/, `ninja -C $b -t commands -s "$o2{$p}"`)[-1]; $c =~ s{/Fo\S+}{/Fofix_$n.obj}; $n++; $cmd{$p} = $c } } }
     print scalar(keys %left), " files\n"; my %said; my $jobs = $o{jobs} // 8;
     for my $round (1 .. 60) {
         last unless %left; my @q = sort keys %left; my %pid; my %out; my $i = 0;
@@ -109,4 +110,4 @@ sub fix {
     unlink glob "$b/fix_*.obj";
 }
 my %has; sub engine_has { my $w = shift; if (!%has) { my $m = mask(rd($H)); $has{$1} = 1 while $m =~ /\b([A-Za-z_]\w*)\b/g } $has{$w} }
-my %own; sub owner { if (!%own) { for my $h (glob "src/engine/vk_engine/systems/*.h") { my $t = rd($h); my ($n) = $t =~ /using (\w+) = VulkanEngine::Sys</ or next; my $m = mask($t); $own{$1} = [$n, $h =~ s{^src/}{}r] while $m =~ /\b([a-z]\w*)\s*\(/g } } $own{$_[0]} }
+my %own; sub owner { if (!%own) { for my $h (glob "src/engine/vk_engine/systems/*.h") { my $t = rd($h); my ($n) = $t =~ /using (\w+) = VulkanEngine::Sys</ or next; my $m = mask($t); (my $inc = $h) =~ s{^src/}{}; while ($m =~ /\b([a-z]\w*)\s*\(/g) { $own{$1} = [$n, $inc] } } } $own{$_[0]} }

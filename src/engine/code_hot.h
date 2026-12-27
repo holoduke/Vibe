@@ -8,10 +8,11 @@
 // become a jump to the new one.
 //
 // What it takes:   any change inside functions; new functions; new variables; changed const tables;
-//                  a header in which only function DECLARATIONS or comments changed (every file that includes it is then compiled:
-//                  a function added to a system's header).
-// What it does not, and says so (the game goes on with the old code):   a change of what a struct holds, or of anything else in a
-//                  header; a new variable that needs code to be made at the start; a new thread_local.
+//                  a header in which only function DECLARATIONS or comments changed (a function added to a system's
+//                  header): the next .cpp that is saved knows them.
+// What it does not, and says so (the game goes on with the old code):   a change of what a struct holds (also one in a .cpp), or
+//                  of anything else in a header - and then no .cpp that includes this header, until it is as it was; an array
+//                  that got another size; a new variable that needs code to be made at the start; a new thread_local.
 // Good to know:    the value a variable was given at the start stays (a changed `float x = 3;` at file level counts from the next
 //                  start, a `const float x = 3;` at once); code already waiting in a job or a callback finishes as it was;
 //                  an exception thrown by the new code is not caught. The next build makes the change permanent.
@@ -27,6 +28,8 @@ int  code_swaps();                                  // how many reloads were tak
 // The part of a header a running game can take a change of: every function declaration and comment taken out. Two versions of a
 // header with the same rest lay out the same things in memory (tests [code_hot]).
 std::string header_rest(const std::string& text);
+// ... and of a .cpp: what its structs hold (their functions taken out). While it is the same, the variables of the running game fit.
+std::string struct_layouts(const std::string& text);
 
 void notice(const std::string& text, bool error);   // shader_hot.cpp: the message on the screen and in the log
 

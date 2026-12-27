@@ -6,7 +6,9 @@
 #ifdef VIBE_CODE_HOT
 
 #define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <tlhelp32.h>
 #include <intrin.h>
@@ -37,7 +39,7 @@ std::string lower(std::string s) { for (char& c : s) c = c == '/' ? '\\' : char(
 // What the running exe has, by the linker's names (vibe.map: static names too, each with its object file).
 struct Exe {
     uint8_t* base = nullptr;
-    uint32_t tls = 0;                                            // the .tls section's place
+    uint32_t tls = 0;                                            // where the thread_local block's first image is
     std::unordered_map<std::string, uint8_t*> all, own;          // name; name + '|' + object file
     std::unordered_map<std::string, std::vector<uint8_t*>> newer;      // the versions reloads brought (own key): patched again by the next
     std::unordered_map<std::string, uint8_t*> added;             // what reloads added (functions, variables)
@@ -45,8 +47,8 @@ struct Exe {
     bool read(const fs::path& map) {
         base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
         const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
-        const auto* sec = IMAGE_FIRST_SECTION(nt);
-        for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) if (!std::memcmp(sec[i].Name, ".tls", 5)) tls = sec[i].VirtualAddress;
+        if (const auto& t = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS]; t.Size)       // (the linker puts .tls inside .rdata: its place is in the directory)
+            tls = uint32_t(reinterpret_cast<const IMAGE_TLS_DIRECTORY64*>(base + t.VirtualAddress)->StartAddressOfRawData - uint64_t(base));
         std::ifstream f(map, std::ios::binary); if (!f) return false;
         std::string l; uint64_t pref = 0; char stamp[32]{};
         std::snprintf(stamp, sizeof stamp, "%08lx", nt->FileHeader.TimeDateStamp);
@@ -75,9 +77,9 @@ struct Exe {
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 struct Sym { std::string name; uint32_t value = 0; int32_t sec = 0; uint16_t type = 0; uint8_t cls = 0; uint32_t weak = 0; uint8_t* at = nullptr; bool aux = false; };
-struct Obj { std::string file, data; std::vector<IMAGE_SECTION_HEADER> secs; std::vector<Sym> syms; std::vector<uint8_t*> at; std::vector<uint8_t> select; };
+struct Obj { std::string file, data; std::vector<IMAGE_SECTION_HEADER> secs; std::vector<Sym> syms; std::vector<uint8_t*> at; std::vector<uint8_t> select; std::string built; };      // (built: the object of the last build)
 struct Patch { uint8_t* from; uint8_t* to; };
-struct Ready { std::vector<Patch> patches; std::string what; std::vector<std::pair<std::string, uint8_t*>> newer, added; double ms = 0; };
+struct Ready { std::vector<Patch> patches; std::string what; std::vector<std::pair<std::string, uint8_t*>> newer, added; double ms = 0; size_t count = 0; };
 
 struct Linker {
     Exe& exe; std::vector<Obj>& objs; std::string why; Ready out;
@@ -158,6 +160,12 @@ struct Linker {
         // a new variable that is made by code before main(): that code would have to run now, in a thread, in who knows what order
         for (Obj& o : objs) for (Sym& s : o.syms) if (s.name.rfind("??__E", 0) == 0 && s.sec > 0 && !exe.find(s.name, o.file, true) && !exe.find(s.name, o.file, false))
             return fail("a new variable that is made at the start (" + s.name.substr(5, 60) + ")");
+        // a variable whose size changed does not fit the running game's
+        for (Obj& o : objs) { if (o.built.empty()) continue; Obj b{ o.file, o.built }; if (!parse(b)) { why.clear(); continue; } std::unordered_map<std::string, uint32_t> was;
+            auto bytes = [](const Obj& x, const Sym& s) { const auto& c = x.secs[s.sec - 1]; return std::max(c.SizeOfRawData, c.Misc.VirtualSize); };
+            auto var = [](const Obj& x, const Sym& s) { return s.sec > 0 && !s.aux && s.value == 0 && (x.secs[s.sec - 1].Characteristics & IMAGE_SCN_MEM_WRITE) && !(x.secs[s.sec - 1].Characteristics & IMAGE_SCN_MEM_EXECUTE); };
+            for (const Sym& s : b.syms) if (var(b, s)) was.emplace(s.name, bytes(b, s));
+            for (const Sym& s : o.syms) if (var(o, s)) if (auto w = was.find(s.name); w != was.end() && w->second != bytes(o, s) && exe.find(s.name, o.file, s.cls != IMAGE_SYM_CLASS_EXTERNAL)) return fail("a variable has another size (" + s.name.substr(0, 60) + ")"); }
         // names from elsewhere
         for (Obj& o : objs) for (size_t k = 0; k < o.syms.size(); ++k) { Sym& s = o.syms[k];
             if (s.at || s.sec != 0 || s.name.empty() || s.aux) continue;
@@ -202,7 +210,9 @@ struct Linker {
 Exe g_exe; fs::path g_root, g_build; std::thread g_thread; std::atomic<bool> g_quit{ false }, g_have{ false }; std::atomic<int> g_swaps{ 0 };
 std::mutex g_ready_mutex; std::vector<Ready> g_ready;
 std::unordered_map<std::string, std::string> g_obj_of;       // source (lower case, from the root) -> its object in the build folder
-std::unordered_map<std::string, std::string> g_rest;         // header -> header_rest as the running game was compiled
+std::unordered_map<std::string, std::string> g_rest;         // header -> header_rest, .cpp / .inl -> struct_layouts: as the running game was compiled
+std::unordered_set<std::string> g_other;                     // headers that are not as they were: what includes one cannot be taken in
+std::string rest_of(const std::string& p) { const std::string t = slurp(g_root / p); return p.ends_with(".h") ? header_rest(t) : struct_layouts(t); }
 struct Job { PROCESS_INFORMATION pi{}; std::string src, obj, out; };
 
 std::string run(const std::string& cmd, const fs::path& to, Job* later) {
@@ -229,10 +239,13 @@ void reload(const std::vector<std::string>& files) {
     std::vector<std::pair<std::string, std::string>> rests; const std::string bdir = "\"" + g_build.string() + "\"";
     for (const auto& f : files) {
         what += (what.empty() ? "" : ", ") + f.substr(f.find_last_of('\\') + 1);
+        if (rest_of(f) != g_rest[f]) { if (f.ends_with(".h")) g_other.insert(f);
+            notice(what + (f.ends_with(".h") ? ": more than functions changed in a header - this needs a build" : ": a struct in it holds something else now - this needs a build"), true); return; }
+        g_other.erase(f);
         if (f.ends_with(".cpp")) { if (!g_obj_of.count(f)) log::infof("[hot] %s is not part of this build: nothing to do", f.c_str()); add(f); continue; }
-        if (f.ends_with(".h")) { const std::string r = header_rest(slurp(g_root / f)); if (r != g_rest[f]) { notice(what + ": more than functions changed in a header - this needs a build", true); return; } }
-        // who includes it (Ninja's own list)
-        std::istringstream deps(run("ninja.exe -C " + bdir + " -t deps", g_build / "hot_deps.txt", nullptr)); std::string l, unit; const std::string want = lower((g_root / f).string());
+        if (f.ends_with(".h")) { log::infof("[hot] %s: only functions changed, counts for the next .cpp that is saved", f.c_str()); continue; }
+        // an .inl: who includes it (Ninja's own list)
+        std::istringstream deps(run("ninja.exe -C " + bdir + " -t deps", g_build / "hot_deps.txt", nullptr)); std::string l, unit; const std::string want = "\\" + f;
         while (std::getline(deps, l)) { if (!l.empty() && l[0] != ' ') { unit = l.substr(0, l.find(':')); continue; } while (!l.empty() && l.back() == '\r') l.pop_back();
             if (lower(l).ends_with(want)) for (const auto& [s, o] : g_obj_of) if (lower(o) == lower(unit)) add(s); }
         fs::remove(g_build / "hot_deps.txt");
@@ -250,19 +263,21 @@ void reload(const std::vector<std::string>& files) {
     }
     std::vector<Obj> objs;
     for (Job& j : jobs) { if (!j.pi.hProcess) continue; WaitForSingleObject(j.pi.hProcess, 300000); DWORD rc = 1; GetExitCodeProcess(j.pi.hProcess, &rc); CloseHandle(j.pi.hProcess);
-        if (rc) { std::istringstream s(slurp(g_build / j.out)); std::string l; int n = 0; while (std::getline(s, l) && n < 4) if (l.find("error") != std::string::npos) { bad += (bad.empty() ? "" : "\n") + l; ++n; } if (bad.empty()) bad = "the compiler failed on " + j.src; }
-        else objs.push_back({ g_obj_of[j.src].substr(g_obj_of[j.src].find_last_of('\\') + 1), slurp(g_build / j.obj) }); }
+        if (rc) { std::istringstream s(slurp(g_build / j.out)); std::string l; int n = 0; while (std::getline(s, l) && n < 4) if (const size_t e = l.find("error C"); e != std::string::npos) { while (!l.empty() && l.back() == '\r') l.pop_back(); const size_t p = l.rfind('\\', e); bad += (bad.empty() ? "" : "\n") + l.substr(p == std::string::npos ? 0 : p + 1); ++n; } if (bad.empty()) bad = "the compiler failed on " + j.src; }
+        else if (!g_other.empty()) { std::istringstream s(slurp(g_build / j.out)); std::string l; while (std::getline(s, l) && bad.empty()) { while (!l.empty() && l.back() == '\r') l.pop_back(); l = lower(l); for (const auto& h : g_other) if (l.ends_with("\\" + h)) bad = "it includes " + h.substr(h.find_last_of('\\') + 1) + ", which holds something else now - this needs a build"; } }
+        if (!rc && bad.empty()) objs.push_back({ g_obj_of[j.src].substr(g_obj_of[j.src].find_last_of('\\') + 1), slurp(g_build / j.obj), {}, {}, {}, {}, slurp(g_build / g_obj_of[j.src]) }); }
     std::error_code ec; for (Job& j : jobs) { fs::remove(g_build / j.obj, ec); fs::remove(g_build / j.out, ec); }
     if (!bad.empty()) { notice(what + ": " + bad, true); return; }
     std::lock_guard<std::mutex> lk(g_ready_mutex);
     if (!g_ready.empty()) for (Ready& r : g_ready) { for (auto& a : r.added) g_exe.added.emplace(a); for (auto& n : r.newer) g_exe.newer[n.first].push_back(n.second); r.added.clear(); r.newer.clear(); }
     Linker ln{ g_exe, objs }; if (!ln.run()) { notice(what + ": " + ln.why + " - this needs a build", true); return; }
-    ln.out.what = what; ln.out.ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); g_ready.push_back(std::move(ln.out)); g_have.store(true);
+    ln.out.what = what; ln.out.count = ln.out.newer.size(); ln.out.ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); g_ready.push_back(std::move(ln.out)); g_have.store(true);
 }
 
 void watch() {
     Watch w; w.changed();
-    for (const auto& [p, t] : w.seen) if (p.ends_with(".h")) g_rest[p] = header_rest(slurp(g_root / p));
+    std::error_code ec; wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH); const uint64_t built = uint64_t(fs::last_write_time(me, ec).time_since_epoch().count());
+    for (const auto& [p, t] : w.seen) { g_rest[p] = rest_of(p); if (t > built) { log::warnf("[hot] %s was saved after the game was built: build once first", p.c_str()); if (p.ends_with(".h")) { g_rest[p] = "?"; g_other.insert(p); } } }
     log::infof("[hot] code: %zu source files watched, %zu names of the running game known", w.seen.size(), g_exe.all.size());
     while (!g_quit.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(300)); std::vector<std::string> c = w.changed(); if (c.empty()) continue;
@@ -279,7 +294,7 @@ void code_start() {
     if (!g_exe.read(map)) { log::warnf("[hot] code: %s is missing or of another build, only shaders are reloaded", map.string().c_str()); return; }
     // "build CMakeFiles\vibe_engine.dir\src\...\x.cpp.obj: CXX_COMPILER... C$:\...\x.cpp | ..." of the libraries the game is made of
     std::string l; while (std::getline(nj, l)) { if (l.rfind("build CMakeFiles\\vibe", 0) != 0) continue; const size_t d = l.find(".dir\\"), e = l.find(".cpp.obj:"); if (d == std::string::npos || e == std::string::npos) continue;
-        const std::string lib = l.substr(18, d - 18); if (lib != "vibe" && lib != "vibe_core" && lib != "vibe_anim" && lib != "vibe_engine" && lib != "vibe_engine_cold" && lib != "vibe_nav" && lib != "vibe_server_core") continue;
+        const std::string lib = l.substr(17, d - 17); if (lib != "vibe" && lib != "vibe_core" && lib != "vibe_anim" && lib != "vibe_engine" && lib != "vibe_engine_cold" && lib != "vibe_nav" && lib != "vibe_server_core") continue;
         const std::string src = l.substr(d + 5, e + 4 - d - 5); if (src.rfind("src\\", 0) == 0) g_obj_of.emplace(lower(src), l.substr(6, e + 8 - 6)); }
     // the compiler's environment, as build.ps1 keeps it
     if (const char* la = std::getenv("LOCALAPPDATA")) { fs::path best; fs::file_time_type bt{}; std::error_code ec;
@@ -311,7 +326,7 @@ void code_tick() {
         }
         FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
         if (!ok) { notice(r.what + ": the game would not stand still, save it again", true); continue; }
-        ++g_swaps; char t[256]; std::snprintf(t, sizeof t, "%s: %zu functions swapped in, %.1f s after saving", r.what.c_str(), r.patches.size(), r.ms / 1000.0); notice(t, false);
+        ++g_swaps; char t[256]; std::snprintf(t, sizeof t, "%s: %zu functions swapped in, %.1f s after saving", r.what.c_str(), r.count, r.ms / 1000.0); notice(t, false);
     }
 }
 

@@ -9,6 +9,7 @@
 #include "engine/mesh_lod.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/state/part_blas.h"
 
 #include <algorithm>
@@ -23,7 +24,7 @@ constexpr uint64_t kKey = uint64_t(1) << 61;
 
 VulkanEngine::CastleMeshGpu VulkanEngine::TierPool::add(VulkanEngine& E, const std::string& name, const game::LevelMesh& lm) {
     static const bool off = std::getenv("VIBE_NO_CHUNK_TIERS") != nullptr || std::getenv("VIBE_NO_MESH_LOD") != nullptr;
-    if (off || lm.sway || lm.tex_albedo == -3 || lm.tex_albedo == -7 || lm.full_emissive || lm.idx.size() < chunks::kLeastTris * 3) return E.make_mesh_part(lm);
+    if (off || lm.sway || lm.tex_albedo == -3 || lm.tex_albedo == -7 || lm.full_emissive || lm.idx.size() < chunks::kLeastTris * 3) return E.sys<PackagesSys>().make_mesh_part(lm);
     const Vertex* v = reinterpret_cast<const Vertex*>(lm.verts.data());
     MeshLods lods = build_mesh_lods_cached(v, lm.verts.size(), lm.idx.data(), lm.idx.size());
     const std::vector<chunks::Source> src{ { v, lm.verts.size(), lm.idx.data(), lm.idx.size(), &lods } };
@@ -33,7 +34,7 @@ VulkanEngine::CastleMeshGpu VulkanEngine::TierPool::add(VulkanEngine& E, const s
     if (lods.levels > 0 && chunks::open_or_make(cache_path("chunks"), name, src, *store)) t = store->chunks[0].tiers - 1;
     if (t < 1 || !chunks::make_tier(src[0], t, a)) {
         stash_mesh_lods(v, lm.verts.size(), lm.idx.data(), lm.idx.size(), std::move(lods));
-        return E.make_mesh_part(lm);
+        return E.sys<PackagesSys>().make_mesh_part(lm);
     }
     if (!E.tier_pool_) E.tier_pool_ = new TierPool();
     game::LevelMesh m = lm;
@@ -42,7 +43,7 @@ VulkanEngine::CastleMeshGpu VulkanEngine::TierPool::add(VulkanEngine& E, const s
     std::memcpy(m.verts.data(), a.verts.data(), a.verts.size() * sizeof(Vertex));
     m.idx = std::move(a.idx);
     stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()), m.verts.size(), m.idx.data(), m.idx.size(), std::move(a.lods));
-    CastleMeshGpu g = E.make_mesh_part(m);
+    CastleMeshGpu g = E.sys<PackagesSys>().make_mesh_part(m);
     g.lod_whole = uint32_t(lm.idx.size());
     Item it;
     it.store = std::move(store); it.tier = t; it.ssdm = lm.ssdm; it.lo = lm.bmin; it.hi = lm.bmax;
@@ -74,7 +75,7 @@ void VulkanEngine::TierPool::tick(VulkanEngine& E, double& ms) {
     CPU_SCOPE("+tier-pool");
     for (auto it = S.retired.begin(); it != S.retired.end();) {
         if (--it->first > 0) { ++it; continue; }
-        E.destroy_mesh_parts(it->second);
+        E.sys<PackagesSys>().destroy_mesh_parts(it->second);
         it = S.retired.erase(it);
     }
     // on the card and its ray-tracing structure built: into the template
@@ -107,7 +108,7 @@ void VulkanEngine::TierPool::tick(VulkanEngine& E, double& ms) {
             S.coming.push_back({ a.item, a.tier, {} });
         }
         if (!made.empty()) {
-            E.build_mesh_part_blas(made);      // (not compacted: the copies take the structure field by field - state/part_blas.h)
+            E.sys<PackagesSys>().build_mesh_part_blas(made);      // (not compacted: the copies take the structure field by field - state/part_blas.h)
             for (size_t k = 0; k < made.size(); ++k) S.coming[S.coming.size() - made.size() + k].g = made[k];
         }
         batch.reset();
@@ -140,8 +141,8 @@ void VulkanEngine::TierPool::destroy(VulkanEngine& E) {      // (the templates a
     if (!E.tier_pool_) return;
     TierPool& S = *E.tier_pool_;
     if (S.job.valid()) S.job.wait();
-    for (Coming& c : S.coming) { std::vector<CastleMeshGpu> one{ c.g }; E.destroy_mesh_parts(one); }
-    for (auto& r : S.retired) E.destroy_mesh_parts(r.second);
+    for (Coming& c : S.coming) { std::vector<CastleMeshGpu> one{ c.g }; E.sys<PackagesSys>().destroy_mesh_parts(one); }
+    for (auto& r : S.retired) E.sys<PackagesSys>().destroy_mesh_parts(r.second);
     delete E.tier_pool_;
     E.tier_pool_ = nullptr;
 }

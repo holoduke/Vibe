@@ -162,7 +162,7 @@ void BodySys::tps_keys(InputFrame& in) {
     }
     if (eng.state_ == State::Playing && walk_course::on()) {      // (VIBE_TEST_COURSE: player/walk_course.h)
         std::string shot;
-        if (walk_course::keys(in, eng.player_, eng.frame_number_, S.test_orbit, shot, [](void* u, float x, float z) { return static_cast<const VulkanEngine*>(u)->sample_terrain_height(x, z); }, this)) eng.player_.on_ground = false;
+        if (walk_course::keys(in, eng.player_, eng.frame_number_, S.test_orbit, shot, [](void* u, float x, float z) { return static_cast<const VulkanEngine*>(u)->sample_terrain_height(x, z); }, &eng)) eng.player_.on_ground = false;
         if (!shot.empty() && eng.pending_screenshot_path_.empty()) eng.pending_screenshot_path_ = shot;
     }
     if (static const char* tw = std::getenv("VIBE_TEST_TPS_WALK"); tw && eng.state_ == State::Playing) {

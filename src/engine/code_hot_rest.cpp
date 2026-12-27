@@ -2,11 +2,11 @@
 #include "engine/code_hot.h"
 
 #include <cctype>
+#include <cstring>
 
 namespace vibe::hot {
 
-std::string header_rest(const std::string& text) {
-    // comments out, white space to one blank
+static std::string no_comments(const std::string& text) {
     std::string t; t.reserve(text.size());
     for (size_t i = 0; i < text.size(); ++i) {
         const char c = text[i], n = i + 1 < text.size() ? text[i + 1] : 0;
@@ -16,6 +16,41 @@ std::string header_rest(const std::string& text) {
         if (c == '\r') continue;
         t += c;
     }
+    return t;
+}
+
+std::string struct_layouts(const std::string& text) {
+    const std::string t = no_comments(text); std::string out;
+    auto word = [&](size_t i, const char* w) { const size_t n = std::string(w).size(); auto id = [](char c) { return std::isalnum(uint8_t(c)) || c == '_'; };
+        return t.compare(i, n, w) == 0 && (i == 0 || !id(t[i - 1])) && (i + n >= t.size() || !id(t[i + n])); };
+    // the text from an opening brace to its partner, `code` taken out: a block behind a ')' is a function's (or a loop's)
+    auto body = [&](size_t& i) {
+        std::string b; int d = 0;
+        for (; i < t.size(); ++i) {
+            const char c = t[i];
+            if (c == '"') { b += c; for (++i; i < t.size() && t[i] != '"' && t[i] != '\n'; ++i) { b += t[i]; if (t[i] == '\\' && i + 1 < t.size()) b += t[++i]; } b += '"'; continue; }
+            if (c == '{' && d) {
+                size_t e = b.find_last_not_of(" \n\t"); std::string tail = e == std::string::npos ? "" : b.substr(0, e + 1);
+                for (const char* w : { "const", "noexcept", "override" }) { const std::string s = w; if (tail.size() > s.size() && tail.ends_with(s)) { tail.resize(tail.size() - s.size()); while (!tail.empty() && std::isspace(uint8_t(tail.back()))) tail.pop_back(); } }
+                if (!tail.empty() && tail.back() == ')') { int k = 0; for (; i < t.size(); ++i) { if (t[i] == '{') ++k; if (t[i] == '}' && !--k) break; } b += ';'; continue; }
+            }
+            if (c == '{') ++d;
+            b += c;
+            if (c == '}' && !--d) { ++i; break; }
+        }
+        return b; };
+    for (size_t i = 0; i < t.size(); ++i) {
+        if (t[i] == '"') { for (++i; i < t.size() && t[i] != '"' && t[i] != '\n'; ++i) if (t[i] == '\\') ++i; continue; }
+        if (!word(i, "struct") && !word(i, "class") && !word(i, "union")) continue;
+        size_t j = i; while (j < t.size() && !std::strchr("{;()=", t[j])) ++j;
+        if (j >= t.size() || t[j] != '{') { continue; }
+        out += t.substr(i, j - i); i = j; out += header_rest(body(i)); if (i) --i;
+    }
+    return out;
+}
+
+std::string header_rest(const std::string& text) {
+    const std::string t = no_comments(text);
     // statement by statement: one that declares a function goes (not a virtual one: it has a place in a table)
     std::string out, cur;
     auto declares = [](const std::string& s) {
