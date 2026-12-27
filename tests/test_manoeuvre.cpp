@@ -699,6 +699,35 @@ TEST_CASE("plan: the land laid on several threads is the land laid on one", "[pl
 
 // The race circuit's car park: the aisle 4.75 m from the bays' middles, a bay every 2.9 m. The one curve every car took
 // went through the car in the bay before, and five cars stood there in every rush hour.
+// Bays of 2.5 m with a car on every side, as in the hotel's car park (the aisle 5.25 m from the bays' middles) and the shopping
+// centre's (its lane 4.2 m from the near row, 7 m from the far one): the driver swings out first and keeps 15 cm.
+TEST_CASE("a car swings out and turns in between two parked cars", "[npc][commute][bayturn]") {
+    using namespace vibe::npc;
+    const float hl = 2.40f * kVsBodyL, hw = 1.02f * kVsBodyW;
+    const glm::vec3 bay(0.0f); const glm::vec2 nose(0.0f, -1.0f);
+    struct Row { float pitch, row, across; };
+    for (const Row r : { Row{ 2.5f, 5.25f, 5.25f }, Row{ 2.56f, 4.2f, 7.0f }, Row{ 2.56f, 7.0f, 4.2f }, Row{ 2.7f, 6.0f, 9.0f } }) for (const float way_x : { -1.0f, 1.0f }) {
+        CAPTURE(r.pitch, r.row, way_x);
+        std::vector<VBox> beside;
+        int next = -1;                                  // (the bay just past it)
+        for (int k = -5; k <= 5; ++k) {
+            if (float(k) == way_x) next = int(beside.size());
+            if (k) beside.push_back(vs_box(1, glm::vec3(r.pitch * float(k), 0.0f, 0.0f), 0.0f, hl, hw));
+            beside.push_back(vs_box(1, glm::vec3(r.pitch * float(k), 0.0f, r.row + r.across), 3.14159265f, hl, hw));
+        }
+        auto at = [&](float off, glm::vec3& p, glm::vec2& t) { p = glm::vec3(-way_x * off, 0.0f, r.row); t = glm::vec2(way_x, 0.0f); return true; };
+        const bay_turn::Turn w = bay_turn::choose(at, 6.0f, bay, nose, hl, hw, beside, next);
+        CAPTURE(w.off, w.straight, w.swing, w.lead, w.room);
+        CHECK(w.room > 0.15f);
+        glm::vec3 a; glm::vec2 t; at(w.off, a, t);
+        const auto line = bay_turn::way(a, t, bay, nose, w);
+        CHECK(glm::distance(line.front(), a) < 1e-3f);
+        CHECK(glm::distance(line.back(), bay) < 1e-3f);
+        for (size_t i = 1; i < line.size(); ++i) CHECK(glm::distance(line[i], line[i - 1]) < 1.0f);
+        std::printf("[bayturn] pitch %.2f row %.2f: off %.1f straight %.1f swing %.1f lead %.1f, %.2f m clear\n", double(r.pitch), double(r.row), double(w.off), double(w.straight), double(w.swing), double(w.lead), double(w.room));
+    }
+}
+
 TEST_CASE("a car turns into a bay clear of the cars parked beside it", "[npc][commute][bayturn]") {
     using namespace vibe::npc;
     const float hl = 2.40f * kVsBodyL, hw = 1.02f * kVsBodyW;
@@ -711,8 +740,8 @@ TEST_CASE("a car turns into a bay clear of the cars parked beside it", "[npc][co
         glm::vec3 a; glm::vec2 t; at(6.0f, a, t);
         // (usual: 6 m before the bay)
         const float before = bay_turn::room(bay_turn::way(a, t, bay, nose, bay_turn::Turn{}), hl, hw, beside);
-        const bay_turn::Turn w = bay_turn::choose(at, 6.0f, bay, nose, hl, hw, beside);
-        CAPTURE(before, w.off, w.straight);
+        const bay_turn::Turn w = bay_turn::choose(at, 6.0f, bay, nose, hl, hw, beside, way_x < 0.0f ? 1 : 2);
+        CAPTURE(before, w.off, w.straight, w.swing, w.lead, w.room);
         CHECK(w.room >= std::min(before, bay_turn::kRoom) - 0.01f);
         CHECK(w.room > 0.1f);
         if (row < 5.0f) CHECK(before < 0.0f);

@@ -48,6 +48,9 @@ static inline float gap_with_margin(const VBox& a, const VBox& b, float margin) 
 float vs_gap(const VBox& a, const VBox& b) {
     return gap_with_margin(a, b, 0.f);
 }
+float vs_room(const VBox& a, const VBox& b, float upto) {
+    return gap_with_margin(a, b, upto);
+}
 
 float follow_speed(float gap, float v_lead, float time_gap, float decel, float stand_off) {
     const float vl = std::max(v_lead, 0.0f);

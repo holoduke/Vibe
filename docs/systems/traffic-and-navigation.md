@@ -376,7 +376,7 @@ The new lanes, bays and workers follow the old entries so a previously saved jou
   `VIBE_NPC_FAST=10` (~10 min); commuters stuck 40 s: 46-50 a run before, 30 after. The rest were mostly cars pulling
   into a bay whose turn swept the parked neighbour (the tower's aisles are 5.5 m wide, the bays 2.5 m): bay paths that
   swing wide and go in straight were tried and made it worse (in a 5.5 m aisle the swing meets the row opposite) - so
-  `pick_bay` takes a bay with nobody either side while there is one (the car park fills every other bay first).
+  `pick_bay` took a bay with nobody either side while there was one (until 2026-12-27: "Who parks where" below).
   Measured then: 0 overlap frames in 3600, stuck 13 (none at a bay).
 - **Not done**: a station car does not reverse to get round somebody; the ambulance does not reverse to
   get round a blockage; a jam in a player's sight waits rather than resolves.
@@ -972,7 +972,7 @@ west junction stands 14 m past its stop line); heath.h keeps the heath off the a
   one long lane-change curve - a diagonal over the row. Now a lane change is laid only for a lane that begins more than
   1.5 m off the other's middle (a slip lane: 3.9 m); nearer, its first point is laid on that lane and the rest is as
   given ("[commute] lane X begins d m off the middle of Y: its own turn"). Test `[mouth]` (park-e begins 0.9 m off).
-- **A home's own car park gives only a bay with nobody beside it** (`pick_bay`). The staff car park (46 bays, some 150
+- **A home's own car park gave only a bay with nobody beside it** (`pick_bay`; until 2026-12-27, "Who parks where" below). The staff car park (46 bays, some 150
   people) is always full: each car got a bay beside a parked one, swept its tail turning in and stood 40 s and more,
   held by the guard ("my bay 428 ... it: bay 430", three in a run), the aisle's queue behind it back over the zebra -
   the car that "stalls at the airfield's crossing" (`airfield:car_park_aisle`: a car waited 22 - 25 s, one stood ON it).
@@ -1183,6 +1183,14 @@ There is no central brain that steers everybody. Each resident decides for himse
 - **Who has no car takes the bus to where his day is** (`npc/outings.h ride_to`, 2026-12-27; test in `[outings]`; it was a draw): to the stop he lives by, the one he works by, the shops when he is short of food, his partner's or a friend's stop when he wants company, today's place for his hobby. Where he is already, he stays: by day two spells longer at the most, so that the line keeps its riders; at night he is indoors.
 - **A service vehicle that waits on the road is traffic, not a parked one** (2026-12-26): the refuse lorry (`npc/collection.h Truck::parked`) and the fire engine on its way home (`npc/fire_response.h`) carry `kVsParked` only at a bin, at the tip or at home. Flagged as parked at a red light, a lorry was overtaken into the oncoming lane and the lights did not count it.
 - **The turn into a bay** (`npc/bay_turn.h`, 2026-12-26; tests `[bayturn]`): chosen once per bay when a car park is set up. The usual curve (from 6 m before the bay) stays where it keeps 30 cm clear of a car on either side; else a quarter circle with a straight end is taken, the one with the most room. The same for backing out. At the race circuit (4.75 m from the aisle to the bays) the usual curve went through the car parked in the bay before, and the same five cars stood there in every rush hour. The log names how many turns were chosen and how many have under 10 cm.
+- **Who parks where** (2026-12-27; `npc/bay_pick.h`, `commute.cpp pick_bay`; tests `[baypick]`, `[bayturn]`). Car parks filled like a zebra, one bay full, one empty, and the shopping centre's visitors only ever used the same 40 bays.
+  - *The choice*: every driver has a habit (`taste`): 45% want to stand near the door, 37% take the first good bay they come by, 18% like a quiet corner. Then chance, and each car already on its way down an aisle makes it less attractive. Out of 150 cars in 440 bays 76 stand in the quarter nearest the door and 6 in the furthest; the next day nobody has the same bay.
+  - *Side by side*: in bays of 2.5 m a car swings out to the far side of the aisle first and then turns in (`bay_turn.h Turn::swing`; not tighter than a car steers). That keeps 20 to 30 cm. A steered car (near a player) can do it when the bay just past it is empty; with a car there it follows its line exactly (`on_its_line`). Vans and pickups want nobody beside them.
+  - *Who gives way*: a car backing out returns to its bay along the track it came by (`Car::trail`) and stays there until the other is past, 15 s at most. For somebody on foot who cannot get by it does the same, and so does a car turning in.
+  - *People on foot* keep off the ground a turning car needs (`on_ground`), and a car begins its turn when nobody is on it. A driver stays in his seat while a car turns right beside his door.
+  - *Two ways that come together* (the hotel's gates): the car behind backs up a metre when the one before it stands against its nose.
+  - *Measured*: 200 half hours of a packed car park of 48 bays with a player beside it: 195 without a car standing for longer than 28 s, 68 trips each. In the other five one stood for some minutes. `VIBE_LOG_BAYS=1` prints every row of every car park now and then: `#` taken, `.` free, `-` not in use.
+  - The beach guests' own car park (`npc/beach_cars.h`) still uses every second bay; which one is drawn by chance.
 - **Measuring a rush hour**: `VIBE_NPC_FAST=5` at most. At 10 the cars crash because of the test's own time steps.
 - **Rush hour, round two** (2026-12-27; tests `[traffic_centre]`, `[aislewalk]`, `[lead]`, `[onroute]`):
   - *Lights* (`npc/traffic_centre.cpp`): after a protected turn the approach that waited LONGEST comes next, and whoever waits over `kLongWait` (30 s) comes before every queue. The longest green goes by the longest LANE's queue, no longer by both ways added up.

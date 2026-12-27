@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1454 hooks.
+1455 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -247,6 +247,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_AMBIENT` | `engine/vk_engine/sound_env.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_AUDIO_COST` | `engine/vk_engine/vehicles/car_audio.cpp` |  | Audio mixer cost |
 | `VIBE_LOG_BAR_HANDS` | `engine/vk_engine/npc_world.cpp` |  | Nadia speaks as a MetaHuman (2026-12-08, agent "nadia") |
+| `VIBE_LOG_BAYS` | `npc/commute.cpp` | VIBE_LOG_BAYS=1: every half minute a line per row of every car park - its bays along the aisle, taken (#), free (.) or nobody's (-) | Lives of their own: goals, people, outings (2026-12-26) |
 | `VIBE_LOG_BEACH` | `engine/vk_engine/places/beach.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/beach_music.cpp` | what was placed; with the NPC world: who is on the beach and what they do | Second pass (2026-12-06, evening): cars, lying down, music, the night, detail |
 | `VIBE_LOG_BIG_ALLOC` | `engine/big_alloc_log.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
 | `VIBE_LOG_BLAST` | `engine/vk_engine/terrain/blast_dirt.cpp` |  | World sound and live engines (2026-11-30) |

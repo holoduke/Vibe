@@ -78,6 +78,9 @@ VBox vs_box(uint32_t key, glm::vec3 pos, float yaw, float hl, float hw, float sp
 // How far apart two outlines are on the ground (separating axes; < 0: how deep in each other along the
 // shallowest axis). More than kVsHeight apart in height: 1e9.
 float vs_gap(const VBox& a, const VBox& b);
+// The same, true up to `upto` metres: vs_gap may name less than there is once the two stand clear of each other (their circles
+// apart by a centimetre: 0.01, though the bodies are metres apart) - enough for "do they touch", not for "how much room".
+float vs_room(const VBox& a, const VBox& b, float upto);
 inline bool vs_overlap(const VBox& a, const VBox& b, float margin = 0.0f) { return vs_gap(a, b) < margin; }
 
 // The speed a vehicle may drive `gap` metres (bumper to bumper) behind something moving `v_lead` m/s its

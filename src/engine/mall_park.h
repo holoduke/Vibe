@@ -5,8 +5,10 @@
 // its outer opening, by a lane in and a lane out (their curves keep 1.85 m between a car's middle and the caps' kerbs).
 // The openings onto the middle lane are left to the walkers (the east half's drivers walk down it to the doors). The ring road is driven one way: the north leg
 // westward, the west leg south, the road before the front eastward, the east leg north.
-// Of every five bays along a row three are kept free of the package's own parked cars (place_bay_reserved): the middle
-// one is a commuter's, the two beside it stay empty - a car turning in from a lane 1.4 m off the aisle's middle sweeps them.
+// Of every five bays along a row three are kept free of the package's own parked cars (place_bay_reserved): the visitors'.
+// (Until 2026-12-27 only the middle one of the three was: a car turning in swept the two beside it, and everybody stood in the
+// same forty bays. It swings out first now - npc/bay_turn.h. The middle ones come first in the list of bays, the others - `late` -
+// after every other car park's, so that what a save says about bay 460 stays true.)
 // THE LAYOUT IS TURNED HALF ROUND IN THE PLOT (2026-12-11, agent "mall4"; the owner: the centre moved 50 m south and its
 // main entrance at the road works depot's crossroads on the south highway): the building stands along the plot's NORTH
 // edge and faces SOUTH over the car park. The numbers below are the layout as it was drawn (building south, front north);
@@ -50,7 +52,8 @@ inline bool in_park(float x, float z) { return std::abs(x) < 70.0f && z > -73.0f
 // (nor a bay beside the marked walkway, slot 18 of the west half: a car backing out of it sweeps the walkway, where the
 //  drivers walk to the doors - one stood waiting for a walker who waited for it, and the aisle's queue behind it; 2026-12-11)
 inline bool beside_walk(float x) { return x < 0.0f && std::abs(bay_slot(x) - bay_slot(kWalkX)) <= 1; }
-inline bool bay_commuter(float x, float z) { return in_park(x, z) && bay_slot(x) % 5 == 2 && bay_slot(x) < 20 && !beside_walk(x); }
+inline bool bay_commuter(float x, float z) { const int s = bay_slot(x) % 5; return in_park(x, z) && s >= 1 && s <= 3 && bay_slot(x) < 20 && !beside_walk(x); }
+inline bool bay_late(float x) { return bay_slot(x) % 5 != 2; }
 // (... and the two outermost of a row: a car turning in over the end island swings past them)
 inline bool bay_reserved(float x, float z) { const int s = bay_slot(x) % 5; return in_park(x, z) && ((s >= 1 && s <= 3) || bay_slot(x) >= 23); }
 // The aisle a bay opens to (0..2), -1: none.

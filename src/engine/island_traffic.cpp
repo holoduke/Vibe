@@ -53,6 +53,7 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
     highway::Junction TJ;
     const hotel_junction::Lanes HL = signal_plan::mouth_of(highway::tower_road_line(), TJ) ? hotel_junction::lanes(B, T, TJ.j, glm::vec3(kTowerX, kTowerH, kTowerZ), kTowerH + 0.06f) : hotel_junction::Lanes{};
     if (!HL.ok) return S;
+    std::vector<npc::CommuteSetup::Bay> late;      // (bays laid after saves were made: npc.h CommuteSetup::late_bays)
     add("south-sb", HL.south, 24.0f, false, false);
     add("south-nb", HL.north, 24.0f, false, false);
     // the ramps, each in the order it is driven (R4 and R3 have their points the other way: highway.h ramp_line)
@@ -436,16 +437,21 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
                         if (std::sscanf(line, "bay %f %f %f %f", &p.x, &p.y, &p.z, &yaw) != 4) continue;
                         p.x = mp::from_plot(p.x); p.z = mp::from_plot(p.z);      // (the file's plot frame -> the layout's)
                         const int k = mp::bay_aisle(p.z);
-                        if (k < 0 || !mp::bay_commuter(p.x, p.z)) continue;
+                        if (k < 0) continue;
                         const int h = p.x < 0.0f ? 0 : 1;
                         npc::CommuteSetup::Bay B;
                         // (the file's yaw looks at the aisle: nose first is the other way. Where the car stands: the bay's middle
                         //  across, and along it mall_park::kCarFromAisle from the aisle's middle - squarely in the bay, its nose clear
                         //  of the island's kerb, whatever the file's point; 2026-12-10, a visitor stood across a bay line)
+                        // (a bay of the centre's own parked cars: only kept clear of)
+                        if (!mp::bay_commuter(p.x, p.z)) {
+                            if (!mp::bay_reserved(p.x, p.z)) { const glm::vec3 q = G(p.x, p.z); S.standing.push_back(glm::vec4(q, yaw)); }
+                            continue;
+                        }
                         const float za = mp::kAisleZ[k] + (p.z > mp::kAisleZ[k] ? 1.0f : -1.0f) * mp::kCarFromAisle;
                         B.p = G(p.x, za); B.yaw = yaw + 3.14159265f;
                         B.aisle = a_in[h][k]; B.aisle_out = a_out[h][k]; B.walk = w_west + h; B.work = 1; B.via_aisle = true;
-                        S.bays.push_back(B); ++nbay;
+                        (mp::bay_late(p.x) ? late : S.bays).push_back(B); ++nbay;
                     }
                     std::fclose(f);
                 }
@@ -464,6 +470,8 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
     }
     if (harbor_in >= 0) S.homes.push_back({ "harbour", harbor_out, harbor_in, 0.0f, -1, 5 });      // (last: the homes before it keep their numbers)
     north_commute::append(S,places::home().origin("power_station",glm::vec3(0)),places::home().origin("northbank",glm::vec3(0)));
+    S.bays.insert(S.bays.end(), late.begin(), late.end());
+    S.late_bays = int(late.size());
     // THE LANES ARE LOOKED OVER (2026-12-11, agent "jx"; engine/commute_lanes.h cm_worst_turn): a lane that turns more than
     // 50 degrees from one piece to the next has a kink or a hook in it - a curve given its end\x27s way in the wrong frame,
     // two points in the wrong order. Said once at the start; the lanes on the public roads are also held to the paving

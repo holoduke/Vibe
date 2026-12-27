@@ -119,8 +119,9 @@ void World::Impl::beach_cars_wake(uint8_t zone, bool awake) {
         int n = 0;
         for (int r : c.riders) if (r >= 0 && !agents[size_t(r)].b_away && !agents[size_t(r)].asleep) ++n;
         if (!n) continue;
+        const size_t first = size_t(rng.range(0.0f, float(bcars.bays.size())));
         for (size_t b = 0; b < bcars.bays.size(); ++b) {
-            const size_t k = (b + size_t(c.b_num)) % bcars.bays.size();
+            const size_t k = (b + first) % bcars.bays.size();
             if (bcar_user[k] >= 0 || !beachcars::guest_bay(park, bcars.bays, k)) continue;
             beach_car_stand(c, int(k));
             for (int r : c.riders) if (r >= 0 && !agents[size_t(r)].b_away) agents[size_t(r)].car = me;
@@ -155,8 +156,9 @@ bool World::Impl::beach_car_step(Agent& c, float dt) {
         if (!n) return true;
         if (bcar_user.size() != bcars.bays.size()) bcar_user.assign(bcars.bays.size(), -1);
         int bay = -1;
+        const size_t first = size_t(rng.range(0.0f, float(bcars.bays.size())));
         for (size_t b = 0; b < bcars.bays.size() && bay < 0; ++b) {
-            const size_t k = (b + size_t(c.b_num)) % bcars.bays.size();
+            const size_t k = (b + first) % bcars.bays.size();
             if (bcar_user[k] < 0 && beachcars::guest_bay(park, bcars.bays, k)) bay = int(k);
         }
         if (bay < 0) return true;

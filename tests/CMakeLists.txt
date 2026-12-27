@@ -81,6 +81,7 @@ add_executable(vibe_tests
     test_traffic_centre.cpp
     test_crossing.cpp
     test_signal_plan.cpp
+    test_bay_pick.cpp
     test_hotel_junction.cpp
     test_security.cpp
     test_wanted.cpp

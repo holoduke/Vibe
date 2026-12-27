@@ -196,6 +196,7 @@ its local variables and are not self-contained.
 | Where drivers go in their free hours | `npc/outings.h`; driven by `npc/commute.cpp` (`hop`, `outing`) |
 | People who mind a player: a gun, being followed | `npc/unease.h`; applied: `npc/npc_crowd.cpp` `crowd_unease` |
 | How a commuter turns into a parking bay and backs out of it | `src/npc/bay_turn.h`; used by `npc/commute.cpp` `choose_turns` |
+| Which parking bay a driver takes (near the door, the first good one, a quiet corner) | `src/npc/bay_pick.h`; used by `npc/commute.cpp` `pick_bay` |
 | How people walk: the curve (corners, speed), each his own line, side and pace | `npc/walk_path.h`, `npc/own_line.h`; applied: `npc/npc_people.cpp` `plan_walk`, the drivers on foot `npc/commute.cpp` `begin_walk` / `walk_on_clear`; measured with `VIBE_DUMP_WALK` (`vk_engine/npc_walk_trace.h`) and `tools/perf/walk_report.py` |
 | The traffic's horns (when; the sound) / which crash people come to look at | `npc/horn.h`, `vehicles/car_horn.cpp`, `engine/horn_synth.h` / `npc/crash_sites.h` |
 | People running from shots, hiding, gathering round a body (fear, its spread and decay, the ring) | rules: `npc/crowd.h` (tests `tests/test_npc.cpp` "crowd"); applied: `npc/npc.cpp` "THE CROWD", `npc/commute.cpp` `scare`; game: `vk_engine/npc_world.cpp` `npc_crowd_show`, threats from `combat.cpp` `fire_projectile`, `fx.cpp` `spawn_explosion`, `car_damage.cpp` (crash) - section "The crowd" |

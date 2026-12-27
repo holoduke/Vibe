@@ -269,6 +269,8 @@ struct CommuteSetup {
     std::vector<float>     work_share;
     bool residential_tower=false;
     std::vector<Bay>       bays;
+    std::vector<glm::vec4> standing;      // x, y, z, yaw: bays among them where others' cars stand (a turn keeps clear of these too)
+    int                    late_bays = 0;  // the last so many bays came after saves were made: one without them is still good
     std::vector<glm::vec3> walk;
     std::vector<std::vector<glm::vec3>> walks;
     // Fixed destinations for the last drivers. Appending staff keeps older
