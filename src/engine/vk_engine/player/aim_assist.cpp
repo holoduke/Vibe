@@ -18,6 +18,7 @@
 // Hooks: VIBE_TEST_AIMASSIST=walk[,<metres>] | wall | people (below); the `[pad] aim assist` lines
 // with VIBE_LOG_PAD=1 or a synthetic controller (VIBE_TEST_PAD).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -112,7 +113,7 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
     const int strength = std::clamp(input_.pad_aim_assist, 0, 3);
     const bool rifle = weapon_ == 2 || weapon_ == 4;
     S.on = state_ == State::Playing && in_using_pad_ && strength > 0 && game_.weapons_enabled && gun_in_hand() && !terrain_edit_mode_ &&
-           !fly_mode_ && !jeep_driving() && !pilot_flying() && !boat_driving() && !sleep_busy();
+           !fly_mode_ && !jeep_driving() && !pilot_flying() && !sys<SpeedboatsSys>().boat_driving() && !sleep_busy();
     S.scale = 1.0f;
     const char* test = test_mode();
     // the test's own target: where it is now (it walks whether or not the assist is on)

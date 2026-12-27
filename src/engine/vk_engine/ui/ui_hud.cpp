@@ -5,6 +5,7 @@
 // and grew large enough to crowd the main engine file.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "npc/npc.h"
 #include "npc/fishing.h"
 #include "engine/vk_engine/state/environment.h"
@@ -37,7 +38,7 @@ HudMode VulkanEngine::hud_mode() const {
     if (talk_active()) return HudMode::Talk;              // (talking to somebody: people/talk.cpp)
     if (rocket_.cam) return HudMode::RocketView;
     if (car_entry_busy()) return HudMode::Boarding;
-    if (jeep_driving() || pilot_flying() || boat_driving()) return HudMode::Driving;
+    if (jeep_driving() || pilot_flying() || sys<SpeedboatsSys>().boat_driving()) return HudMode::Driving;
     if (jeep_ride_ >= 0) return HudMode::Riding;          // (a passenger may shoot: weapon HUD kept)
     return HudMode::OnFoot;
 }

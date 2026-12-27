@@ -26,6 +26,7 @@
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "game/showcase_camera.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -162,7 +163,10 @@ VulkanEngine::VulkanEngine()
       game_prev_frame_(settings_->game_prev_frame_),
       rt_last_saved_(settings_->rt_last_saved_),
       simple_saved_rt_(settings_->simple_saved_rt_),
-      rt_prev_frame_(settings_->rt_prev_frame_) { alloc_private_state(); }
+      rt_prev_frame_(settings_->rt_prev_frame_) {
+    alloc_private_state();
+    for (const auto& k : systems::kinds()) sys_.push_back(k.make(*this));      // (engine/systems.h)
+}
 
 render::LightingPlan VulkanEngine::lighting_plan() const {
     return render::lighting(deferred_pass_ready(), rt_.gi_restir_enabled,
@@ -189,7 +193,12 @@ bool VulkanEngine::needs_heightmap_shadow() const {
         return !rt_.terrain_raymarch_enabled ||
                (rt_.grass_enabled && !rt_.grass_raymarch_enabled);
     }
-VulkanEngine::~VulkanEngine() { shutdown(); free_private_state(); delete &anim_set_; }
+VulkanEngine::~VulkanEngine() {
+    shutdown();
+    for (size_t i = sys_.size(); i-- > 0;) systems::kinds()[i].free(sys_[i]);
+    free_private_state();
+    delete &anim_set_;
+}
 
 void VulkanEngine::init(const RunOptions& opts) {
     // Know the active lighting path before any graphics builds enter the queue.
@@ -888,7 +897,7 @@ void VulkanEngine::run() {
 
         // (how the controller is read: the player's state of the last frame - game/pad_map.h)
         const game::PadMode pad_mode = state_ != State::Playing ? game::PadMode::Menu : pilot_flying() ? game::PadMode::Pilot
-                                     : jeep_driving() || boat_driving() ? game::PadMode::Driver : jeep_ride_ >= 0 ? game::PadMode::Passenger : game::PadMode::Foot;
+                                     : jeep_driving() || sys<SpeedboatsSys>().boat_driving() ? game::PadMode::Driver : jeep_ride_ >= 0 ? game::PadMode::Passenger : game::PadMode::Foot;
         InputFrame in; { CPU_SCOPE("up-input"); in = window_->consume_input(input_, pad_mode); }
         {   // zoomed in (aiming), the same hand movement turns the view less: the picture moves as much as ever
             const double zoom_k = double(std::tan(glm::radians(view_fov_deg_) * 0.5f) / std::tan(glm::radians(rt_.fov_vertical_deg()) * 0.5f));
@@ -990,14 +999,14 @@ void VulkanEngine::run() {
         { CPU_SCOPE("up-jeep"); jeep_tick(in, frame_dt); }           // (jeep.cpp: the driver's controls, before the physics)
         minigame_drive(frame_dt);                                    // (places/race_game.cpp: a race car held on the grid, or driven by the crew)
         { CPU_SCOPE("up-pilot"); pilot_tick(in, frame_dt); }          // (pilot.cpp: an aircraft's controls - the stick, the throttle, the gear, the view)
-        { CPU_SCOPE("up-boat"); boat_tick(in, frame_dt); }            // (speedboat.cpp: a boat's throttle, wheel and view)
+        { CPU_SCOPE("up-boat"); sys<SpeedboatsSys>().boat_tick(in, frame_dt); }            // (speedboat.cpp: a boat's throttle, wheel and view)
         { CPU_SCOPE("up-keys"); loop_handle_keys(in, frame_dt); }
 
         { CPU_SCOPE("up-weapons"); loop_weapons_and_edit(in, frame_dt); }
 
         { CPU_SCOPE("up-simulate"); loop_simulate(in, frame_dt); }
         { CPU_SCOPE("up-jeep-after"); jeep_after_sim(frame_dt); }
-        { CPU_SCOPE("up-boat-after"); boat_after(frame_dt); cargo_ship_after(frame_dt); boat_net_send(frame_dt); harbor_life_tick(frame_dt); }
+        { CPU_SCOPE("up-boat-after"); sys<SpeedboatsSys>().boat_after(frame_dt); cargo_ship_after(frame_dt); sys<SpeedboatsSys>().boat_net_send(frame_dt); harbor_life_tick(frame_dt); }
         { CPU_SCOPE("up-outdoor"); outdoor_tick(frame_dt); }          // (the yachts and all that flies: places/outdoor.cpp)
         { CPU_SCOPE("up-minigame"); minigame_tick(frame_dt); }      // (the mini games: the race at the dirt track - places/race_game.cpp)
         car_replay_record(frame_dt);
@@ -1067,7 +1076,7 @@ void VulkanEngine::run() {
             { CPU_SCOPE("+ui-talk"); talk_hud(); }                        // (people/talk.cpp: the [E] TALK prompt; in a talk the letterbox, subtitles, choices)
             { CPU_SCOPE("+ui-story"); story_hud(); }                      // (story/story.cpp: a scene's letterbox, fades, title cards)
             world_sound_hud();                 // (F9: the list of the world's sounds)
-            boat_hud();                        // (a speedboat's knots, or the prompt at one: speedboat.cpp)
+            sys<SpeedboatsSys>().boat_hud();                        // (a speedboat's knots, or the prompt at one: speedboat.cpp)
             { CPU_SCOPE("+ui-pilot"); pilot_hud(); }                       // (an aircraft's HUD, or the prompt at one: pilot.cpp)
             { CPU_SCOPE("+ui-sites"); site_labels_hud(); }                 // the sites' names, from high up (sites.cpp)
             anim_debug_overlay();

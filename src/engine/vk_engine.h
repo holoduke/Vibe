@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/systems.h"
 #include "engine/render_plan.h"
 #include "engine/autosave.h"
 #include "engine/bullet_mark.h"
@@ -160,6 +161,14 @@ public:
 
     VulkanEngine(const VulkanEngine&) = delete;
     VulkanEngine& operator=(const VulkanEngine&) = delete;
+
+    // A part of the game with a header of its own (engine/systems.h says how; vk_engine/systems/): sys<SpeedboatsSys>().boat_tick(..).
+    // NEW FUNCTIONS AND VARIABLES GO THERE, not into this file.
+    template<class Tag> struct Sys;
+    template<class S> S& sys() const { return *static_cast<S*>(sys_[size_t(systems::number<S>)]); }
+private:
+    std::vector<void*> sys_;
+public:
 
     void init(const RunOptions& opts = {});
     void run();
@@ -3056,22 +3065,6 @@ private:
     // THE SPEEDBOATS at Port Shoreside (vehicles/speedboat.cpp; the physics: engine/speedboat.h).
     struct SpeedboatState;
     SpeedboatState* speedboats_ = nullptr;
-    bool      boat_use();                           // E: aboard the boat at hand, or ashore
-    bool      boat_driving() const;                 // this player is at a boat's wheel
-    bool      boat_cockpit() const;                 // ... and sees from there
-    float     boat_fov_extra() const;
-    void      boat_load();
-    void      boat_unload();                        // ... and gives it back when nobody is near one
-    void      boats_destroy();
-    void      boat_tick(InputFrame& in, float dt);  // the controls (before the simulation)
-    void      boat_physics(float dt);               // one fixed step
-    void      boat_after(float dt);                 // the pose drawn, the camera, the spray, the sound
-    void      boat_parts(std::vector<const CastleMeshGpu*>& out) const;
-    bool      boat_seat(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more) const;      // (player 0: this one)
-    void      boat_player_colliders(std::vector<collision::AABB>& out) const;
-    void      boat_net_send(float dt);
-    void      boat_net_take(const net::PlaneState& s, uint32_t from);
-    void      boat_hud();
     // THE CARGO SHIP that calls at Port Shoreside (vehicles/cargo_ship.cpp; the rules: engine/cargo_ship.h).
     struct CargoShipState;
     CargoShipState* cargo_ship_ = nullptr;

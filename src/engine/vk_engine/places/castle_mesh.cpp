@@ -10,6 +10,7 @@
 // SPOM, corner softening, shell extrusion).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/stream_director.h"
 #include "engine/car_plate.h"
 #include "engine/vk_engine/settings_types.h"
@@ -431,7 +432,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     //  walked by every pass and taking the ray-tracing structure's room from what is really there)
     if (globe::current().home) show_vehicle_parts(mesh_parts_now_);                                           // (their kinds' geometry streams: jeep.cpp)
     pilot_parts(mesh_parts_now_);
-    boat_parts(mesh_parts_now_);                                                                             // (the speedboats: speedboat.cpp)
+    sys<SpeedboatsSys>().boat_parts(mesh_parts_now_);                                                                             // (the speedboats: speedboat.cpp)
     cargo_ship_parts(mesh_parts_now_);                                                                       // (the cargo ship: cargo_ship.cpp)
     outdoor_parts(mesh_parts_now_);                                                                          // (the yachts and all that flies: places/outdoor.cpp)
     src("cars and cockpit");

@@ -29,6 +29,7 @@
 // Hooks: VIBE_TEST_MAP=<metres a pixel>[,x,z] opens the full map at frame 5 (there; the player's place without x, z);
 // VIBE_LOG_MAP=1 logs the bakes and the gathering.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -1223,7 +1224,7 @@ void VulkanEngine::build_map_ui() {
     }
 
     // ---- what the cursor is on: a card; a click / A on a travel spot travels ----
-    const bool can_travel = !pilot_flying() && !boat_driving();
+    const bool can_travel = !pilot_flying() && !sys<SpeedboatsSys>().boat_driving();
     if (hover_poi >= 0) {
         const PoiPt& p = pts[size_t(hover_poi)];
         std::string up = p.name; for (char& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));

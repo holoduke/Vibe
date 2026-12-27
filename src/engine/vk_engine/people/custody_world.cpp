@@ -21,6 +21,7 @@
 //        the police cars' states; every phase of an arrest), VIBE_NO_STATION_PLAY=1 (no cars, no people, an arrest is a fine
 //        on the spot as before).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jingle.h"
@@ -156,7 +157,7 @@ game::WeaponPickup VulkanEngine::weapon_pickup_focus() const {
     glm::vec3 origin;
     if (!pick.range && station_weapon_origin(origin)) pick.slot = ps::aimed_weapon(eye-origin, look);
     if (!inventory_.available(pick.slot, pick.range) || story_active() || talk_active() || seat_busy() ||
-        sleep_busy() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || boat_driving()) return {};
+        sleep_busy() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || sys<SpeedboatsSys>().boat_driving()) return {};
     return pick;
 }
 

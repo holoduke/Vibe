@@ -28,6 +28,7 @@
 // all), VIBE_LOG_PLACE, VIBE_PLACE_LOD=<id>:<n>, VIBE_PLACE_NO_DETAIL, VIBE_PLACE_NO_CARS.
 #include "npc/shop_hours.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/stream_director.h"
 #include "engine/chunk_store.h"
 #include "engine/vk_engine/state/package_whole.h"
@@ -2304,7 +2305,7 @@ void VulkanEngine::pkg_stream_destroy() {
     for (int id=0;id<gallery_targets::count;++id)
         if (pkgs_->drops[id].body) pkgs_->drops[id].stop(physics_.get(),gallery_targets::session().panels[id]);
     gallery_targets::session().active=false;
-    boats_destroy();
+    sys<SpeedboatsSys>().boats_destroy();
     cargo_ship_destroy();
     outdoor_destroy();
     if (env_) for (auto* port : {&env_->yachts}) {

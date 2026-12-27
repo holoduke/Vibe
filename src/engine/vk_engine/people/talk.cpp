@@ -54,6 +54,7 @@
 // darts, the brows and cheeks lifting a little on a stressed syllable (engine/talk_calm.h "A LIVE FACE").
 // VIBE_LOG_TALK prints the sound's position against the face's clock once a second.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/talk.h"
@@ -445,7 +446,7 @@ bool VulkanEngine::talk_use() {
     TalkState& T = *talk_;
     if (!T.loaded) talk_load(T);
     if (talk_active() || state_ != State::Playing) return false;
-    if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return false;      // (on a seat: E gets him up - player/seat.cpp)
+    if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || sys<SpeedboatsSys>().boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return false;      // (on a seat: E gets him up - player/seat.cpp)
     int di = -1;
     const int vi = talk_find(npc_views_, T.dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(),
                              T.test_force ? 8.0f : kReach, !T.test_force, di, !T.test_force && npc_ && !npc_->replica());      // (the test hook: within 8 m, wherever he looks)
@@ -1231,7 +1232,7 @@ void VulkanEngine::talk_hud() {
     ImFont* fb = font_hud_big_ ? font_hud_big_ : fs;
     if (!talk_active()) {
         // ---- the prompt (the doors' and the jukebox's look): within reach and looked at
-        if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return;
+        if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || sys<SpeedboatsSys>().boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return;
         int di = -1;
         const int vi = talk_find(npc_views_, T.dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(), kReach, true, di, npc_ && !npc_->replica());
         if (vi < 0) return;
@@ -1391,7 +1392,7 @@ namespace vibe {
 // The [E] TALK prompt shows now (talk_hud's test): player/seat.cpp offers no seat then - a talk takes the key first.
 bool VulkanEngine::talk_offered() const {
     if (!talk_ || talk_active() || state_ != State::Playing) return false;
-    if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return false;
+    if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || sys<SpeedboatsSys>().boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return false;
     int di = -1;
     return talk_find(npc_views_, talk_->dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(), kReach, true, di, npc_ && !npc_->replica()) >= 0;
 }

@@ -4,6 +4,7 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/stop_parts.h"
 #include "engine/vk_engine/state/quarry.h"
 #include "engine/gannet_boats.h"
@@ -475,7 +476,7 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
     // (a passenger leaned out of the window, seen from outside - VIBE_TEST_RIDE_CAM: the gun in the hands along the aim, from
     //  the leaned-out eye, as other machines draw it - multiplayer.cpp; 2026-11-28)
     const bool lean_out = !mp_->draw && jeep_ride_ >= 0 && t_ride_cam && ride_lean_ > 0.3f;
-    const bool at_wheel = mp_->draw ? mp_->draw->seated : (jeep_driving() || boat_driving() || car_entry_busy() || (jeep_ride_ >= 0 && t_ride_cam && !lean_out));      // (the driver: his body in the seat, nothing in his hands)
+    const bool at_wheel = mp_->draw ? mp_->draw->seated : (jeep_driving() || sys<SpeedboatsSys>().boat_driving() || car_entry_busy() || (jeep_ride_ >= 0 && t_ride_cam && !lean_out));      // (the driver: his body in the seat, nothing in his hands)
     glm::mat4 view_inv_lean = view_inv_world;
     if (lean_out) {
         const float yw = ride_aim_yaw_, pt = ride_aim_pitch_;
@@ -944,7 +945,7 @@ void VulkanEngine::rebuild_tick_aabbs() {
                        player_.on_ground && !fly_mode_,platform::pending());
     }
     cargo_ship_carry();                          // (who stands on her goes with her)
-    boat_player_colliders(tick_aabbs_);          // the speedboats (not the one he sits in)
+    sys<SpeedboatsSys>().boat_player_colliders(tick_aabbs_);          // the speedboats (not the one he sits in)
     wdoor_player_colliders(tick_aabbs_);         // the doors' leaves as they stand now (doors.cpp)
     glass_player_colliders(tick_aabbs_);         // the panes still standing in a sheet of glass that has lost one (glass.cpp)
     if (globe::current().home) roadside::stops::walk(player_.position,tick_aabbs_);

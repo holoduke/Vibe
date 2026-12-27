@@ -12,6 +12,7 @@
 // Hooks: VIBE_TEST_LANTERN=<frame> lights the lantern at that frame.
 //        VIBE_TEST_BOX=<frame>[,<frame of a second Use>] stands the player before it and presses Use at that frame.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/player/gun_fx_api.h"
@@ -200,12 +201,12 @@ void VulkanEngine::strongbox_tick(float dt) {
     // Within reach, looked at, and in the same room: the walls are 4 cm of board.
     const glm::vec3 in = eye - S.at, to = mid - eye;
     const float d = glm::length(to);
-    S.look = !S.box.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !boat_driving() && !fly_mode_ && !terrain_edit_mode_ && !seat_busy() && !sleep_busy() &&
+    S.look = !S.box.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !sys<SpeedboatsSys>().boat_driving() && !fly_mode_ && !terrain_edit_mode_ && !seat_busy() && !sleep_busy() &&
              std::abs(in.x) < 2.07f && std::abs(in.z) < 1.60f && in.y > 0.f && in.y < 2.4f && d < 2.1f && glm::dot(player_.forward(), to / std::max(d, 1e-3f)) > .80f;
 
     const glm::vec3 up = S.at + kFlame - eye;
     const float ld = glm::length(up);
-    S.at_lantern = !S.look && !S.box.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !boat_driving() && !fly_mode_ && !terrain_edit_mode_ && !seat_busy() && !sleep_busy() &&
+    S.at_lantern = !S.look && !S.box.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !sys<SpeedboatsSys>().boat_driving() && !fly_mode_ && !terrain_edit_mode_ && !seat_busy() && !sleep_busy() &&
                    std::abs(in.x) < 2.07f && std::abs(in.z) < 1.60f && in.y > 0.f && in.y < 2.4f && ld < 2.0f && glm::dot(player_.forward(), up / std::max(ld, 1e-3f)) > .80f;
 
     static const char* test = std::getenv("VIBE_TEST_BOX");           // VIBE_TEST_BOX=<frame>[,<frame>]: tests - before the cabin's metal box, Use pressed at those frames

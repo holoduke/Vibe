@@ -23,6 +23,7 @@
 // VIBE_TEST_SIT_HOLD=<frames> he gets up that long after he is seated (300); VIBE_TEST_SIT_SHOTS=<tag> pictures
 // build/trshot/sit_<tag>_NN_<what>.png of it (with the HUD). VIBE_LOG_SIT=1: the phases and the seats held.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/hud_mode.h"
@@ -194,7 +195,7 @@ void VulkanEngine::seat_input(InputFrame& in, float dt) {
     }
     // ---- the seat the prompt offers: free, within reach, roughly ahead; a talk at hand first ----
     if (!(S.test_at > 0 && int(frame_number_) == S.test_at)) S.offer = -1;
-    const bool can = !P.active && state_ == State::Playing && hud_mode() == HudMode::OnFoot && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !boat_driving() &&
+    const bool can = !P.active && state_ == State::Playing && hud_mode() == HudMode::OnFoot && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !sys<SpeedboatsSys>().boat_driving() &&
                      !car_entry_busy() && !sleep_busy() && !fly_mode_ && !terrain_edit_mode_ && !talk_active() && !player_swimming_ && player_.on_ground;
     if (can && S.offer < 0 && !S.list.empty() && !talk_offered()) {
         const glm::vec3 feet = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);

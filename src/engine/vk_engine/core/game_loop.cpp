@@ -5,6 +5,7 @@
 // The input that does not come from the player (autodemo, VIBE_TEST_* hooks): game_loop_test.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/vk_engine/state/scree.h"
@@ -179,7 +180,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     const bool may_edit = editor_allowed(game_);
     if (!may_edit && terrain_edit_mode_) terrain_edit_mode_ = false;
     if (ar_vehicle_input(edit_edge, in.edit_key, frame_dt)) edit_edge = false;
-    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || weapon_pickup_use() || strongbox_use() || talk_use() || seat_use() || spot_use() || party_use() || boat_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
+    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || weapon_pickup_use() || strongbox_use() || talk_use() || seat_use() || spot_use() || party_use() || sys<SpeedboatsSys>().boat_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
         terrain_edit_mode_ = !terrain_edit_mode_;
         log::infof("[terrain] edit mode %s (E)",
                    terrain_edit_mode_ ? "ON" : "OFF");
@@ -565,7 +566,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 }
             }
             cargo_ship_step(kFixedDt);       // (the cargo ship, before the boats that keep clear of her: vehicles/cargo_ship.cpp)
-            boat_physics(kFixedDt);          // (the speedboats: vehicles/speedboat.cpp)
+            sys<SpeedboatsSys>().boat_physics(kFixedDt);          // (the speedboats: vehicles/speedboat.cpp)
             player_.step_smooth_prev = player_.step_smooth_offset;      // (drawn between the ticks as the position is: compute_frame_view)
             game::PlayerInput pin{};
             pin.fwd = in.fwd; pin.back = in.back;

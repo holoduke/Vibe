@@ -10,6 +10,7 @@
 // Hooks: VIBE_TEST_SLEEP=<frame> lies down in the bed nearest the eye at that frame (the eye is put beside it first,
 // looking at it); VIBE_LOG_SLEEP=1 logs the phases.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -109,7 +110,7 @@ void VulkanEngine::sleep_tick(float dt) {
     dt = glm::clamp(dt, 0.0f, 0.1f);
     // ---- the bed looked at (awake, on foot): within reach of its outline, in front of the eye, on this floor ----
     S.look = -1;
-    if (!S.run.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !boat_driving() && !fly_mode_ && !terrain_edit_mode_) {
+    if (!S.run.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !sys<SpeedboatsSys>().boat_driving() && !fly_mode_ && !terrain_edit_mode_) {
         const glm::vec3 eye = player_.eye_position(), fwd = player_.forward();
         float best = 0.55f;
         for (size_t i = 0; i < S.beds.size(); ++i) {
