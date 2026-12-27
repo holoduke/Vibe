@@ -508,6 +508,7 @@ add_library(vibe_core STATIC
     src/engine/sector_check.cpp
     src/engine/world_sources.cpp
     src/engine/race_track.cpp
+    src/engine/prop_break.cpp
     src/engine/track_dress.cpp
     src/npc/npc.cpp
     src/npc/npc_handoff.cpp
@@ -986,8 +987,9 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/beach_music.cpp
     src/engine/vk_engine/places/beach.cpp
     src/engine/vk_engine/places/place_packages.cpp
-    src/engine/vk_engine/places/race_track.cpp
-    src/engine/vk_engine/places/race_game.cpp
+    src/engine/vk_engine/player/wallet.cpp
+    src/engine/systems.cpp
+    src/engine/level_code.cpp
     src/engine/vk_engine/places/spotting.cpp
     src/engine/vk_engine/places/tow_yard.cpp
     src/engine/vk_engine/places/tower.cpp
@@ -1322,6 +1324,57 @@ if(MSVC AND VIBE_SHIP)
     elseif(VIBE_PGO STREQUAL "use")
         target_link_options(vibe PRIVATE /USEPROFILE:PGD=${CMAKE_BINARY_DIR}/vibe.pgd)
     endif()
+endif()
+
+# --- A level's own code (src/engine/level_code.h; docs/systems/places.md "The level") ---
+# What the city does - levels/city/code - is a library of its own, <build folder>/levels/city/city.dll, which the game loads before it
+# makes its engine. It calls the engine's functions out of the exe: vibe_level_exports reads the library's object files, and the exe exports
+# exactly the functions they ask for (level_code/city.def; what was found: level_code/city.txt). Three steps, in this order:
+#   vibe_city_code (its objects)  ->  city.def  ->  vibe.exe + vibe.lib  ->  city.dll
+add_executable(vibe_level_exports tools/dev/level_exports.cpp)
+set(VIBE_LEVEL_DIR ${CMAKE_BINARY_DIR}/level_code)
+file(MAKE_DIRECTORY ${VIBE_LEVEL_DIR})
+# A number of the engine's headers: the game and a library made for other headers do not fit (looked at in every build, written when it changed)
+add_custom_target(vibe_engine_stamp BYPRODUCTS ${VIBE_LEVEL_DIR}/engine_stamp.h
+    COMMAND vibe_level_exports --stamp ${VIBE_LEVEL_DIR}/engine_stamp.h ${CMAKE_SOURCE_DIR}/src COMMENT "" VERBATIM)
+add_dependencies(vibe_engine vibe_engine_stamp)
+# (for the two files that read it alone: a folder of the build in every compile line would keep the folders from sharing what they compiled)
+set_source_files_properties(src/engine/level_code.cpp PROPERTIES INCLUDE_DIRECTORIES ${VIBE_LEVEL_DIR})
+set_source_files_properties(${CMAKE_SOURCE_DIR}/levels/city/code/city.cpp PROPERTIES INCLUDE_DIRECTORIES ${VIBE_LEVEL_DIR})
+if(MSVC)
+    file(GLOB VIBE_CITY_CODE CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/levels/city/code/*.cpp)
+    add_library(vibe_city_code OBJECT ${VIBE_CITY_CODE})
+    foreach(_p INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES)      # (compiled as the engine's own files are)
+        get_target_property(_v vibe_engine ${_p})
+        if(_v)
+            set_property(TARGET vibe_city_code PROPERTY ${_p} ${_v})
+        endif()
+    endforeach()
+    target_include_directories(vibe_city_code PRIVATE levels/city/code)
+    add_dependencies(vibe_city_code vibe_engine_stamp)
+    if(VIBE_SHIP)
+        target_compile_options(vibe_city_code PRIVATE $<$<CONFIG:Release>:/GL->)      # (its names must be readable before the link)
+    endif()
+    if(VIBE_PCH)
+        target_precompile_headers(vibe_city_code PRIVATE src/engine/pch.h)
+    endif()
+    set(_libs vibe_engine vibe_core vibe_nav vibe_server_core vibe_live_engine vibe_anim vibe_mbricks vibe_anim_offline vibe_gltf
+              vibe_ommlod imgui tinyexr glfw Jolt vk-bootstrap enet meshoptimizer)
+    set(_files "")
+    foreach(_l ${_libs})
+        string(APPEND _files "$<TARGET_FILE:${_l}>\n")
+    endforeach()
+    file(GENERATE OUTPUT ${VIBE_LEVEL_DIR}/city.rsp CONTENT "--code\n$<JOIN:$<TARGET_OBJECTS:vibe_city_code>,\n>\n--engine\n${_files}")
+    add_custom_command(OUTPUT ${VIBE_LEVEL_DIR}/city.def BYPRODUCTS ${VIBE_LEVEL_DIR}/city.txt
+        COMMAND vibe_level_exports ${VIBE_LEVEL_DIR}/city.def ${VIBE_LEVEL_DIR}/city.txt @${VIBE_LEVEL_DIR}/city.rsp
+        DEPENDS vibe_level_exports ${VIBE_LEVEL_DIR}/city.rsp $<TARGET_OBJECTS:vibe_city_code> ${_libs} COMMAND_EXPAND_LISTS VERBATIM
+        COMMENT "What the city's code asks of the engine")
+    target_sources(vibe PRIVATE ${VIBE_LEVEL_DIR}/city.def)
+    set_target_properties(vibe PROPERTIES ENABLE_EXPORTS ON)
+    add_library(vibe_city SHARED $<TARGET_OBJECTS:vibe_city_code>)
+    set_target_properties(vibe_city PROPERTIES LINKER_LANGUAGE CXX OUTPUT_NAME city RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/levels/city
+        ARCHIVE_OUTPUT_DIRECTORY ${VIBE_LEVEL_DIR} PDB_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/levels/city)
+    target_link_libraries(vibe_city PRIVATE vibe)
 endif()
 
 # --- The compile cache every work folder shares ---

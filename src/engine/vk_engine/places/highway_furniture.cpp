@@ -1261,11 +1261,11 @@ static HwBuilt hw_build_async(int id, globe::Ring rg, lane_edge::Ground lane_gro
     jobs::Background bg;
     CPU_SCOPE("+hw-build");
     const auto t0 = std::chrono::steady_clock::now();
-    prop_break::t_session_view = view.get();
+    prop_break::view_session(view.get());
     HwBuilt b;
     b.id = id; b.serial = serial; b.gen = gen;
     hw_build_chunk(id, b.lms, rg, lane_ground);
-    prop_break::t_session_view = nullptr;
+    prop_break::view_session(nullptr);
     // (the vertices relative to a point of the chunk's own: see hw_chunk_remake)
     if (!b.lms.empty() && !b.lms[0].verts.empty()) b.org = glm::round(b.lms[0].verts[0].p);
     static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;

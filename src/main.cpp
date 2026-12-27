@@ -4,6 +4,7 @@
 #include "engine/log.h"
 #include "engine/queue_thread.h"
 #include "engine/vk_engine.h"
+#include "engine/level_code.h"
 #include "engine/vk_engine/player/animlab.h"
 #include "game/mesh_pack.h"
 
@@ -154,6 +155,7 @@ int main(int argc, char** argv) {
                                       !std::getenv("VIBE_TEST_HOLD");
         if (!vibe::Window::player_launch && !std::getenv("VIBE_TEST_GPU_FULL"))      // VIBE_TEST_GPU_FULL=1: a scripted copy does not yield the graphics card to other programs (src/gpu_yield.h)
             vibe::log::infof("[gpu] a scripted copy: yields the card to other programs (%s)", vibe::gpu_yield_to_others() ? "on" : "refused");
+        vibe::level_code::load();      // (what the level does itself: before the engine makes its systems)
         vibe::VulkanEngine engine;
         try { engine.init(args.opts); }
         catch (...) { engine.dump_device_fault_public(); throw; }      // which GPU fault killed the start?

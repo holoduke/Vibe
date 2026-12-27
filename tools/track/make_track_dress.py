@@ -1,7 +1,7 @@
 # The dirt race track's DRESSING (2026-12-06): run in Blender -  blender -b --python tools/track/make_track_dress.py
 # Writes levels/city/track/dress.mesh: what stands round the track beside the first kit's pieces (make_track_kit.py ->
 # kit.mesh) - the small things a car scatters and the bigger things of a grass-roots circuit. The game sets copies
-# of them where engine/track_dress.h says (vk_engine/places/race_track.cpp); the loose ones break as the roadside's
+# of them where engine/track_dress.h says (levels/city/code/race_track.cpp); the loose ones break as the roadside's
 # things do (engine/prop_break.h).
 # A group is "<piece>|<material>", as in the first kit; the materials are the yards' (q_*: quarry.cpp kQMats) or the
 # track's own (t_*: race_track.cpp kTMats).

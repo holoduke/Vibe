@@ -29,6 +29,7 @@
 // Hooks: VIBE_TEST_MAP=<metres a pixel>[,x,z] opens the full map at frame 5 (there; the player's place without x, z);
 // VIBE_LOG_MAP=1 logs the bakes and the gathering.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/race_game.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/speedboats.h"
@@ -85,7 +86,6 @@ bool pursuit_visible(uint32_t self, bool authority) {
 }
 
 const std::vector<game::travel::Resolved>& pause_spots();                          // ui_pause.cpp
-bool minigame_circle(glm::vec2& xz, std::string& name, bool& open_now, int index); // places/race_game.cpp
 
 namespace {
 
@@ -952,7 +952,7 @@ void HudSys::draw_minimap() {
     };
     {
         glm::vec2 c; std::string nm; bool open_now = false;
-        for (int i=0;minigame_circle(c,nm,open_now,i);++i) if (open_now) pinned(c,wm::Poi::Mission);
+        for (int i=0;eng.sys<RaceGameSys>().minigame_circle(c,nm,open_now,i);++i) if (open_now) pinned(c,wm::Poi::Mission);
     }
     if (M.wp_on) {
         if (glm::distance(M.wp, me) < wm::kWaypointReached) { M.wp_on = false; log::info("[map] waypoint reached"); }
@@ -1120,7 +1120,7 @@ void HudSys::build_map_ui() {
     }
     {
         glm::vec2 c; std::string nm; bool open_now = false;
-        for (int i=0;minigame_circle(c,nm,open_now,i);++i) {
+        for (int i=0;eng.sys<RaceGameSys>().minigame_circle(c,nm,open_now,i);++i) {
             PoiPt q; q.kind = wm::Poi::Mission; q.name = nm; q.note = open_now ? "Step into the circle to race" : "A race is on"; q.xz = c; q.rank = 0;
             pts.push_back(q);
         }

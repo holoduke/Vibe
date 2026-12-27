@@ -1319,9 +1319,6 @@ private:
     void loop_handle_keys(InputFrame& in, float frame_dt);
     void loop_weapons_and_edit(InputFrame& in, float frame_dt);
     void loop_simulate(InputFrame& in, float frame_dt);
-    bool car_replay_tick(float dt);
-    void car_replay_record(float dt);
-    void car_replay_restore();
     void loop_upkeep(InputFrame& in, float frame_dt);
     Mesh flash_mesh_[9]{};           // body, bezel, reflector, emitter, glass, switch, sphere, forearm, (spare)
     int   flash_level_ = 1;          // brightness 0..3 (left click cycles; after the brightest back to the lowest)

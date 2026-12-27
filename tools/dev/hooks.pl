@@ -4,7 +4,7 @@
 #   perl tools/dev/hooks.pl            write the table again (run it after adding or removing a hook)
 #   perl tools/dev/hooks.pl --check    exit 1 and name what differs when the table is not up to date
 #
-# A hook is a whole string literal "VIBE_<CAPITALS, DIGITS, _>" anywhere under src/ (the same rule
+# A hook is a whole string literal "VIBE_<CAPITALS, DIGITS, _>" anywhere under src/ and levels/ (a level's own code; the same rule
 # as tests/test_hooks.cpp, which fails while a name is missing from the table or left over in it).
 # Per hook: the files that read it (the one with the most reads first) and what the code says about
 # it - the comment on the first line that reads it, else a comment line just above that names it. So: say what
@@ -20,9 +20,9 @@ my $root = dirname(__FILE__) . "/../.."; chdir $root or die "no project root";
 my $check = grep { $_ eq "--check" } @ARGV;
 my (%files, %what, %pending);
 my $want = qr/\.(cpp|h|hpp|inl)$/;
-my @tracked = grep { /$want/ } split /\0/, `git ls-files -z -- src`;
-my %changed = map { $_ => 1 } split /\0/, `git diff -z --name-only -- src`;
-my @untracked = grep { /$want/ } split /\0/, `git ls-files -z --others --exclude-standard -- src`;
+my @tracked = grep { /$want/ } split /\0/, `git ls-files -z -- src levels`;
+my %changed = map { $_ => 1 } split /\0/, `git diff -z --name-only -- src levels`;
+my @untracked = grep { /$want/ } split /\0/, `git ls-files -z --others --exclude-standard -- src levels`;
 die "hooks.pl: git found no files under src/" unless @tracked;
 sub lines_of { my ($f, $index) = @_; my @l;
   if ($index) { open my $p, "-|:raw", "git", "show", ":$f" or return (); @l = <$p>; close $p; }

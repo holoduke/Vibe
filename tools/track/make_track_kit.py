@@ -1,6 +1,6 @@
 # The dirt race track's kit (2026-12-04): run in Blender -  blender -b --python tools/track/make_track_kit.py
 # Writes levels/city/track/kit.mesh: the pieces the game sets along the track and in its paddock
-# (vk_engine/places/race_track.cpp; the track itself: levels/city/world/home.track, engine/race_track.h).
+# (levels/city/code/race_track.cpp; the track itself: levels/city/world/home.track, engine/race_track.h).
 # A group is "<piece>|<material>": the game takes each piece apart by its name and puts copies of it where
 # the track wants them, the materials being the yards' (q_*: quarry.cpp kQMats) or the track's own (t_*).
 #

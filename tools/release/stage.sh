@@ -105,7 +105,7 @@ fi
 LIST=$(mktemp)
 # (assets/people_mh: the MetaHuman people, git-ignored - the licence keeps them out of the public repo - cooked here by
 #  tools/character/make_mh_people.py; a release ships them when this tree has them, with the notice below)
-{ git ls-files assets levels docs/screenshots LICENSE README.md THIRD_PARTY.md world_sources.txt third_party/ommlod/LICENSE third_party/ommlod/meshoptimizer/LICENSE.md vibe_settings.cfg.default
+{ git ls-files assets levels ":!levels/*/code" docs/screenshots LICENSE README.md THIRD_PARTY.md world_sources.txt third_party/ommlod/LICENSE third_party/ommlod/meshoptimizer/LICENSE.md vibe_settings.cfg.default
   if [ -f assets/loader/haasnoot.bin ]; then echo assets/loader/haasnoot.bin; fi
   (cd "$PREV" && find assets -type f)
   if [ -d assets/people_mh ]; then find assets/people_mh -type f ! -name "*.log"; fi
@@ -187,6 +187,9 @@ fi
 
 mkdir -p "$DEST/build/shaders"
 cp -p $BLD/vibe.exe "$DEST/build/"
+# (what the city does itself, src/engine/level_code.h: beside its data, of the same build as the exe - the game takes no other)
+[ -f "$BLD/levels/city/city.dll" ] || { echo "$BLD has no levels/city/city.dll: build it whole - not staged"; exit 1; }
+cp -p $BLD/levels/city/city.dll "$DEST/levels/city/"
 cp -p $BLD/shaders/*.spv "$DEST/build/shaders/"
 cp -p "$PREV"/build/*.dll "$DEST/build/"
 cp -p "$PREV/Vibe.cmd" "$DEST/"

@@ -35,7 +35,8 @@ std::string list(const std::set<std::string>& a, const std::set<std::string>& b)
 TEST_CASE("hooks: docs/HOOKS.md names every VIBE_* hook the code reads, and no other", "[hooks]") {
     const std::filesystem::path root = VIBE_SOURCE_DIR;
     std::set<std::string> in_code, in_table, pending;
-    for (const auto& e : std::filesystem::recursive_directory_iterator(root / "src")) {
+    for (const char* top : { "src", "levels" })      // (levels/*/code: a level's own code, engine/level_code.h)
+    for (const auto& e : std::filesystem::recursive_directory_iterator(root / top)) {
         if (!e.is_regular_file()) continue;
         const std::string ext = e.path().extension().string();
         if (ext != ".cpp" && ext != ".h" && ext != ".hpp" && ext != ".inl") continue;

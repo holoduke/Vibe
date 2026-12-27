@@ -73,9 +73,9 @@ w=0
 while [ $w -lt 300 ] && [ "$(running)" != "0" ]; do ping -n 11 127.0.0.1 > /dev/null; w=$((w+10)); done
 [ $w -gt 0 ] && echo "(waited $w s for a running game copy)"
 # What to build: the game alone (its shaders come with it); the tests when asked for, or when somebody is working on them.
-targets="vibe"
+targets="vibe,vibe_city"
 if [ $game_only = 0 ] && [ $tests = 0 ] && [ -f "$dir/tests/vibe_tests.exe" ] && [ -n "$(find tests -newer "$dir/tests/vibe_tests.exe" -type f 2>/dev/null | head -1)" ]; then tests=2; fi
-[ $tests != 0 ] && targets="vibe,vibe_tests,vibe_anim_tests,vibe_server"
+[ $tests != 0 ] && targets="vibe,vibe_city,vibe_tests,vibe_anim_tests,vibe_server"
 tgt="-Target $targets"; [ $all = 1 ] && tgt=""
 for i in 1 2 3 4 5 6; do
   if [ "$(running)" != "0" ]; then

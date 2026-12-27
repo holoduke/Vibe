@@ -419,7 +419,7 @@ void RocketSys::place_launch_site() {
     eng.sys<PowerStationSys>().quarry_init();                       // (the sandstone quarry west of the castle: what its behaviour needs of the package `quarry` - quarry.cpp)
     eng.sys<PowerStationSys>().power_init();                        // (the nuclear power station on the north coast and the power lines: colliders, lights, the lines' towers as numbers - its model is streamed: power_station.cpp, power_lines.cpp)
     eng.sys<SitesSys>().works_init();                        // (the road works depot by the interchange: the teams' bays and gate from the package `works_depot` - works_depot.cpp)
-    eng.sys<RaceGameSys>().place_race_track();                  // (the dirt race track: its walls, boards, gantry, paddock - streamed as the level's meshes - and its ground's finer shape: places/race_track.cpp)
+    eng.sys<RaceGameSys>().place_race_track();                  // (the dirt race track: its walls, boards, gantry, paddock - streamed as the level's meshes - and its ground's finer shape: levels/city/code/race_track.cpp)
 
     roadside::garden_panels(eng.world_);
     roadside::loose_bins(eng.world_);    // register after the track to keep its existing IDs

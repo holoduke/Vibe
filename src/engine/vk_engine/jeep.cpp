@@ -26,6 +26,7 @@
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/race_game.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_lamps.h"
@@ -923,7 +924,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         }
         if (!old_tc) cut = traction::through_shift(cut, J.tc, J.st.shifting, J.st.clutch);
         J.tc += (cut - J.tc) * std::min(1.0f, dt * (cut < J.tc ? 30.0f : 6.0f));
-        if (forward > 0.0f && !circuit_driver_controls()) forward *= J.tc;
+        if (forward > 0.0f && !sys<RaceGameSys>().circuit_driver_controls()) forward *= J.tc;
     }
     });
     // Sample damage once for both the turbo impulse and the normal motor

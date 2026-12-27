@@ -76,7 +76,6 @@
 #include "engine/bruna_parking.h"
 #include "engine/ramp_wall.h"
 #include "engine/driving_wheel.h"
-namespace vibe { bool circuit_driver_controls(); }
 #include "engine/car_steering.h"
 #include "engine/banger.h"                  // (the banger's race number and where bangers stand)
 #include "npc/car_ride.h"

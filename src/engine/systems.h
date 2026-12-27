@@ -31,10 +31,20 @@ struct SysBase {
 };
 
 namespace systems {
-struct Kind { void* (*make)(VulkanEngine&); void (*free)(void*); };
-inline std::vector<Kind>& kinds() { static std::vector<Kind> k; return k; }
-inline int add(Kind k) { kinds().push_back(k); return int(kinds().size()) - 1; }
+struct Kind { const char* name; void* (*make)(VulkanEngine&); void (*free)(void*); };
+std::vector<Kind>& kinds();      // (systems.cpp: one list for the game and a level's own library, engine/level_code.h)
+int  add(Kind k);                // the number of the system of that name: who asks second gets the first one's
+void put(Kind k);                // this one in the place of the one of that name
+#ifdef _MSC_VER
+template<class S> const char* name_of() { return __FUNCSIG__; }
+#else
+template<class S> const char* name_of() { return __PRETTY_FUNCTION__; }
+#endif
 // (its number, given out before main() runs: the engine makes one of each in its constructor, so no thread ever makes one)
-template<class S> inline const int number = add({ [](VulkanEngine& e) -> void* { return new S(e); }, [](void* p) { delete static_cast<S*>(p); } });
+template<class S> inline const int number = add({ name_of<S>(), [](VulkanEngine& e) -> void* { return new S(e); }, [](void* p) { delete static_cast<S*>(p); } });
+// A level's own S (it inherits from Base) is what sys<Base>() gives from here on: before the engine is made.
+template<class Base, class S> void stand_in() {
+    put({ name_of<Base>(), [](VulkanEngine& e) -> void* { return static_cast<Base*>(new S(e)); }, [](void* p) { delete static_cast<S*>(static_cast<Base*>(p)); } });
+}
 } // namespace systems
 } // namespace vibe
