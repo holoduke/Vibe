@@ -31,6 +31,8 @@
 // what was drawn. See docs/ARCHITECTURE.md "Patch terrain".
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/party.h"
@@ -60,12 +62,12 @@ namespace vibe {
 
 // The setting is on and the renderer can run. (The low-resolution terrain and the march
 // pre-pass are off then: tr_use_lowres, tr_march_prepass_on.)
-bool VulkanEngine::terrain_patches_on() const {
-    return rt_.terrain_patches && rt_.terrain_raymarch_enabled && tp_ && tp_->pipeline != VK_NULL_HANDLE &&
-           tp_->inst_map != nullptr;
+bool GroundSys::terrain_patches_on() const {
+    return eng.rt_.terrain_patches && eng.rt_.terrain_raymarch_enabled && eng.tp_ && eng.tp_->pipeline != VK_NULL_HANDLE &&
+           eng.tp_->inst_map != nullptr;
 }
 
-void VulkanEngine::init_terrain_patches() {
+void GroundSys::init_terrain_patches() {
     // terrain_patch_cull.comp allocates four masks per invocation and
     // terrain_patch_tiles.glsl divides the skirted 66-quad grid in thirds.
     static_assert(TerrainPatchState::kMaxPatches <= 4 * 256);
@@ -73,7 +75,7 @@ void VulkanEngine::init_terrain_patches() {
     // The grid: (kN + 3)^2 vertices in rows, two triangles a quad.
     {
         auto idx = tpnodes::grid_indices<TerrainPatchState::kN>();
-        tp_->index_count = uint32_t(idx.size());
+        eng.tp_->index_count = uint32_t(idx.size());
         // The direct draw uses the full grid. The indirect indexed draw
         // reads just one tile at firstIndex = index_count.
         const auto tile = tpnodes::grid_indices<TerrainPatchState::kN, TerrainPatchState::kTileAxis>();
@@ -87,9 +89,9 @@ void VulkanEngine::init_terrain_patches() {
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &tp_->index_buf, &tp_->index_alloc, &ai), "terrain patch index buffer");
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &eng.tp_->index_buf, &eng.tp_->index_alloc, &ai), "terrain patch index buffer");
         std::memcpy(ai.pMappedData, idx.data(), idx.size() * sizeof(idx[0]));
-        vmaFlushAllocation(allocator_, tp_->index_alloc, 0, VK_WHOLE_SIZE);
+        vmaFlushAllocation(eng.allocator_, eng.tp_->index_alloc, 0, VK_WHOLE_SIZE);
     }
     {
         VkBufferCreateInfo bci{};
@@ -101,8 +103,8 @@ void VulkanEngine::init_terrain_patches() {
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &tp_->inst_buf, &tp_->inst_alloc, &ai), "terrain patch instance buffer");
-        tp_->inst_map = ai.pMappedData;
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &eng.tp_->inst_buf, &eng.tp_->inst_alloc, &ai), "terrain patch instance buffer");
+        eng.tp_->inst_map = ai.pMappedData;
     }
     // Occlusion: the cull's output list and command, its pipeline (terrain_patch_cull.comp).
     {
@@ -113,62 +115,62 @@ void VulkanEngine::init_terrain_patches() {
         bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &tp_->vis_buf, &tp_->vis_alloc, nullptr), "terrain patch visible buffer");
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &eng.tp_->vis_buf, &eng.tp_->vis_alloc, nullptr), "terrain patch visible buffer");
         bci.size = VkDeviceSize(kFrameOverlap) * sizeof(VkDrawIndexedIndirectCommand);
         bci.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &tp_->cmd_buf, &tp_->cmd_alloc, &ai), "terrain patch command buffer");
-        tp_->cmd_map = ai.pMappedData;
-        std::memset(tp_->cmd_map, 0, size_t(bci.size));
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &eng.tp_->cmd_buf, &eng.tp_->cmd_alloc, &ai), "terrain patch command buffer");
+        eng.tp_->cmd_map = ai.pMappedData;
+        std::memset(eng.tp_->cmd_map, 0, size_t(bci.size));
 
         VkDescriptorSetLayoutBinding b[4]{};
         for (uint32_t i = 0; i < 3; ++i) b[i] = { i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
-        if (patch_mesh_draw_) b[1].stageFlags |= VK_SHADER_STAGE_MESH_BIT_EXT;
+        if (eng.patch_mesh_draw_) b[1].stageFlags |= VK_SHADER_STAGE_MESH_BIT_EXT;
         b[3] = { 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = 4; lci.pBindings = b;
-        vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &tp_->cull_set_layout), "terrain patch cull set layout");
+        vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &eng.tp_->cull_set_layout), "terrain patch cull set layout");
         VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
-        vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &tp_->cull_pool), "terrain patch cull pool");
+        vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &eng.tp_->cull_pool), "terrain patch cull pool");
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dai.descriptorPool = tp_->cull_pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &tp_->cull_set_layout;
-        vk_check(vkAllocateDescriptorSets(device_, &dai, &tp_->cull_set), "terrain patch cull set");
-        VkDescriptorBufferInfo bi[3] = { { tp_->inst_buf, 0, VK_WHOLE_SIZE }, { tp_->vis_buf, 0, VK_WHOLE_SIZE }, { tp_->cmd_buf, 0, VK_WHOLE_SIZE } };
+        dai.descriptorPool = eng.tp_->cull_pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &eng.tp_->cull_set_layout;
+        vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &eng.tp_->cull_set), "terrain patch cull set");
+        VkDescriptorBufferInfo bi[3] = { { eng.tp_->inst_buf, 0, VK_WHOLE_SIZE }, { eng.tp_->vis_buf, 0, VK_WHOLE_SIZE }, { eng.tp_->cmd_buf, 0, VK_WHOLE_SIZE } };
         VkWriteDescriptorSet w[3]{};
         for (uint32_t i = 0; i < 3; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w[i].dstSet = tp_->cull_set; w[i].dstBinding = i; w[i].descriptorCount = 1;
+            w[i].dstSet = eng.tp_->cull_set; w[i].dstBinding = i; w[i].descriptorCount = 1;
             w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[i].pBufferInfo = &bi[i];
         }
-        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 3, w, 0, nullptr);
         VkPushConstantRange pr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 192 };
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        plci.setLayoutCount = 1; plci.pSetLayouts = &tp_->cull_set_layout;
+        plci.setLayoutCount = 1; plci.pSetLayouts = &eng.tp_->cull_set_layout;
         plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pr;
-        vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &tp_->cull_layout), "terrain patch cull layout");
-        tp_->cull_module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch_cull.comp.spv");
-        if (tp_->cull_module) {
+        vk_check(vkCreatePipelineLayout(eng.device_, &plci, nullptr, &eng.tp_->cull_layout), "terrain patch cull layout");
+        eng.tp_->cull_module = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch_cull.comp.spv");
+        if (eng.tp_->cull_module) {
             VkComputePipelineCreateInfo cci{};
             cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
             cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-            cci.stage.module = tp_->cull_module;
+            cci.stage.module = eng.tp_->cull_module;
             cci.stage.pName = "main";
-            cci.layout = tp_->cull_layout;
-            vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &tp_->cull_pipeline), "terrain patch cull pipeline");
+            cci.layout = eng.tp_->cull_layout;
+            vk_check(vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &eng.tp_->cull_pipeline), "terrain patch cull pipeline");
         }
         write_patch_hiz_binding();
     }
-    tp_->vert = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch.vert.spv");
-    if (tp_->vert) {
+    eng.tp_->vert = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch.vert.spv");
+    if (eng.tp_->vert) {
         VkVertexInputBindingDescription b0{};
         b0.binding = 0; b0.stride = sizeof(TerrainPatchState::Instance);
         b0.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
@@ -176,11 +178,11 @@ void VulkanEngine::init_terrain_patches() {
         a0.location = 0; a0.binding = 0; a0.format = VK_FORMAT_R32G32B32A32_SFLOAT; a0.offset = 0;
         a1.location = 1; a1.binding = 0; a1.format = VK_FORMAT_R32G32B32A32_SFLOAT; a1.offset = 16;
         vkpipe::GraphicsPipelineConfig cfg{};
-        cfg.vert = tp_->vert;
+        cfg.vert = eng.tp_->vert;
         cfg.frag = VK_NULL_HANDLE;                  // depth only
-        cfg.layout = pipeline_layout_;
+        cfg.layout = eng.pipeline_layout_;
         cfg.color_attachment_count = 0;
-        cfg.depth_format = depth_format_;
+        cfg.depth_format = eng.depth_format_;
         // Only the upper side (and a skirt's outer side) is drawn: an eye that is under the surface
         // for a moment - crouched in a hollow of rough ground - then looks through it at the ground
         // beyond, not at a ceiling. (The grid's upper side is the pipeline's default front face.)
@@ -196,93 +198,93 @@ void VulkanEngine::init_terrain_patches() {
         cfg.depth_compare = VK_COMPARE_OP_GREATER;
         cfg.vbindings = { b0 };
         cfg.vattrs = { a0, a1 };
-        tp_->pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
-        if (patch_mesh_draw_ && tp_->cull_pipeline) {
+        eng.tp_->pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
+        if (eng.patch_mesh_draw_ && eng.tp_->cull_pipeline) {
             static_assert(TerrainPatchState::kN == 64 && TerrainPatchState::kMaxPatches == 1024);
-            VkDescriptorSetLayout sets[] = {scene_desc_set_layout_, tp_->cull_set_layout};
+            VkDescriptorSetLayout sets[] = {eng.scene_desc_set_layout_, eng.tp_->cull_set_layout};
             VkPushConstantRange range{VK_SHADER_STAGE_MESH_BIT_EXT, 0, sizeof(PushConstants)};
             VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
             layout.setLayoutCount = 2;
             layout.pSetLayouts = sets;
             layout.pushConstantRangeCount = 1;
             layout.pPushConstantRanges = &range;
-            if (vkCreatePipelineLayout(device_, &layout, nullptr, &tp_->mesh_layout) == VK_SUCCESS) {
-                cfg.vert = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch.mesh.spv");
+            if (vkCreatePipelineLayout(eng.device_, &layout, nullptr, &eng.tp_->mesh_layout) == VK_SUCCESS) {
+                cfg.vert = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch.mesh.spv");
                 cfg.mesh_stage = true;
-                cfg.layout = tp_->mesh_layout;
+                cfg.layout = eng.tp_->mesh_layout;
                 if (cfg.vert) {
-                    try { tp_->mesh_pipeline = vkpipe::build_graphics_pipeline(device_, cfg); }
+                    try { eng.tp_->mesh_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg); }
                     catch (const std::runtime_error&) { log::info("[terrain] mesh pipeline unavailable, using indexed patches"); }
-                    vkDestroyShaderModule(device_, cfg.vert, nullptr);
+                    vkDestroyShaderModule(eng.device_, cfg.vert, nullptr);
                 }
             }
         }
     }
-    log::infof("[terrain] patches: grid %d x %d quads + skirt, %u indices, %s", TerrainPatchState::kN, TerrainPatchState::kN, tp_->index_count,
-               tp_->pipeline ? "pipeline built" : "NO pipeline (shader missing)");
+    log::infof("[terrain] patches: grid %d x %d quads + skirt, %u indices, %s", TerrainPatchState::kN, TerrainPatchState::kN, eng.tp_->index_count,
+               eng.tp_->pipeline ? "pipeline built" : "NO pipeline (shader missing)");
 }
 
-void VulkanEngine::destroy_terrain_patches() {
-    if (!tp_) return;
-    jobs::wait(tp_->job);                       // (the node boxes being sampled write into tp_)
-    if (tp_->mesh_pipeline) vkDestroyPipeline(device_, tp_->mesh_pipeline, nullptr);
-    if (tp_->mesh_layout) vkDestroyPipelineLayout(device_, tp_->mesh_layout, nullptr);
-    tp_->mesh_pipeline = VK_NULL_HANDLE;
-    tp_->mesh_layout = VK_NULL_HANDLE;
-    if (tp_->pipeline) vkDestroyPipeline(device_, tp_->pipeline, nullptr);
-    if (tp_->vert) vkDestroyShaderModule(device_, tp_->vert, nullptr);
-    if (tp_->index_buf) vmaDestroyBuffer(allocator_, tp_->index_buf, tp_->index_alloc);
-    if (tp_->inst_buf) vmaDestroyBuffer(allocator_, tp_->inst_buf, tp_->inst_alloc);
-    if (tp_->vis_buf) vmaDestroyBuffer(allocator_, tp_->vis_buf, tp_->vis_alloc);
-    if (tp_->cmd_buf) vmaDestroyBuffer(allocator_, tp_->cmd_buf, tp_->cmd_alloc);
-    if (tp_->cull_pipeline) vkDestroyPipeline(device_, tp_->cull_pipeline, nullptr);
-    if (tp_->cull_layout) vkDestroyPipelineLayout(device_, tp_->cull_layout, nullptr);
-    if (tp_->cull_pool) vkDestroyDescriptorPool(device_, tp_->cull_pool, nullptr);
-    if (tp_->cull_set_layout) vkDestroyDescriptorSetLayout(device_, tp_->cull_set_layout, nullptr);
-    if (tp_->cull_module) vkDestroyShaderModule(device_, tp_->cull_module, nullptr);
-    tp_->vis_buf = tp_->cmd_buf = VK_NULL_HANDLE; tp_->cmd_map = nullptr;
-    tp_->cull_pipeline = VK_NULL_HANDLE; tp_->cull_layout = VK_NULL_HANDLE; tp_->cull_pool = VK_NULL_HANDLE;
-    tp_->cull_set_layout = VK_NULL_HANDLE; tp_->cull_module = VK_NULL_HANDLE; tp_->cull_set = VK_NULL_HANDLE; tp_->hiz_bound = false;
-    tp_->pipeline = VK_NULL_HANDLE; tp_->vert = VK_NULL_HANDLE;
-    tp_->index_buf = tp_->inst_buf = VK_NULL_HANDLE;
-    tp_->inst_map = nullptr;
+void GroundSys::destroy_terrain_patches() {
+    if (!eng.tp_) return;
+    jobs::wait(eng.tp_->job);                       // (the node boxes being sampled write into tp_)
+    if (eng.tp_->mesh_pipeline) vkDestroyPipeline(eng.device_, eng.tp_->mesh_pipeline, nullptr);
+    if (eng.tp_->mesh_layout) vkDestroyPipelineLayout(eng.device_, eng.tp_->mesh_layout, nullptr);
+    eng.tp_->mesh_pipeline = VK_NULL_HANDLE;
+    eng.tp_->mesh_layout = VK_NULL_HANDLE;
+    if (eng.tp_->pipeline) vkDestroyPipeline(eng.device_, eng.tp_->pipeline, nullptr);
+    if (eng.tp_->vert) vkDestroyShaderModule(eng.device_, eng.tp_->vert, nullptr);
+    if (eng.tp_->index_buf) vmaDestroyBuffer(eng.allocator_, eng.tp_->index_buf, eng.tp_->index_alloc);
+    if (eng.tp_->inst_buf) vmaDestroyBuffer(eng.allocator_, eng.tp_->inst_buf, eng.tp_->inst_alloc);
+    if (eng.tp_->vis_buf) vmaDestroyBuffer(eng.allocator_, eng.tp_->vis_buf, eng.tp_->vis_alloc);
+    if (eng.tp_->cmd_buf) vmaDestroyBuffer(eng.allocator_, eng.tp_->cmd_buf, eng.tp_->cmd_alloc);
+    if (eng.tp_->cull_pipeline) vkDestroyPipeline(eng.device_, eng.tp_->cull_pipeline, nullptr);
+    if (eng.tp_->cull_layout) vkDestroyPipelineLayout(eng.device_, eng.tp_->cull_layout, nullptr);
+    if (eng.tp_->cull_pool) vkDestroyDescriptorPool(eng.device_, eng.tp_->cull_pool, nullptr);
+    if (eng.tp_->cull_set_layout) vkDestroyDescriptorSetLayout(eng.device_, eng.tp_->cull_set_layout, nullptr);
+    if (eng.tp_->cull_module) vkDestroyShaderModule(eng.device_, eng.tp_->cull_module, nullptr);
+    eng.tp_->vis_buf = eng.tp_->cmd_buf = VK_NULL_HANDLE; eng.tp_->cmd_map = nullptr;
+    eng.tp_->cull_pipeline = VK_NULL_HANDLE; eng.tp_->cull_layout = VK_NULL_HANDLE; eng.tp_->cull_pool = VK_NULL_HANDLE;
+    eng.tp_->cull_set_layout = VK_NULL_HANDLE; eng.tp_->cull_module = VK_NULL_HANDLE; eng.tp_->cull_set = VK_NULL_HANDLE; eng.tp_->hiz_bound = false;
+    eng.tp_->pipeline = VK_NULL_HANDLE; eng.tp_->vert = VK_NULL_HANDLE;
+    eng.tp_->index_buf = eng.tp_->inst_buf = VK_NULL_HANDLE;
+    eng.tp_->inst_map = nullptr;
 }
 
 // Pick this frame's patches. Before update_scene_ubo (the scene constants say whether the
 // march pre-pass runs, which it does not while the patches are drawn).
-void VulkanEngine::update_terrain_patches() {
-    if (!tp_) return;
-    TerrainPatchState& S = *tp_;
+void GroundSys::update_terrain_patches() {
+    if (!eng.tp_) return;
+    TerrainPatchState& S = *eng.tp_;
     S.active = false;
     S.count = 0;
     S.drawn = S.drawn_early = S.culled = false;
     const bool on = terrain_patches_on();
     // A settings change can happen after this frame's allocation point.
     // Fall back to the full pass until depth and colour both match.
-    const auto path = render::terrain_path(rt_.terrain_raymarch_enabled, on, rt_.terrain_raymarch_scale);
+    const auto path = render::terrain_path(eng.rt_.terrain_raymarch_enabled, on, eng.rt_.terrain_raymarch_scale);
     // The full-size targets are intentional while the two-output shader
     // compiles. Its completion queues one resize if this mode is still active.
-    const bool need_low = path == render::TerrainPath::Low && !terrain_lite_lr_build_.valid();
-    if (need_low != tr_->lowres_targets ||
-        (path == render::TerrainPath::PatchGrid) != (tr_->grid_extent.width != 0))
-        tr_lowres_recreate_pending_ = true;
+    const bool need_low = path == render::TerrainPath::Low && !eng.terrain_lite_lr_build_.valid();
+    if (need_low != eng.tr_->lowres_targets ||
+        (path == render::TerrainPath::PatchGrid) != (eng.tr_->grid_extent.width != 0))
+        eng.tr_lowres_recreate_pending_ = true;
     if (!on) return;
-    if (tr_->lr_extent.width != render_extent_.width || tr_->lr_extent.height != render_extent_.height ||
-        tr_->lr_depth_view == VK_NULL_HANDLE) {
-        tr_lowres_recreate_pending_ = true;         // (not yet at full size: the march, this frame)
+    if (eng.tr_->lr_extent.width != eng.render_extent_.width || eng.tr_->lr_extent.height != eng.render_extent_.height ||
+        eng.tr_->lr_depth_view == VK_NULL_HANDLE) {
+        eng.tr_lowres_recreate_pending_ = true;         // (not yet at full size: the march, this frame)
         return;
     }
-    const FrameView& fv = current_frame_view_;
+    const FrameView& fv = eng.current_frame_view_;
     const glm::vec3 eye = fv.eye_pos;
     // From the air the whole landscape is the far march's (terrain_raymarch.frag `air`:
     // the eye above terrainMaxHeight() + 60 = the highest ground, 120 m, + 80 + 60).
-    S.range = rt_.terrain_extended ? 6144.f : TerrainPatchState::kRange;
-    if (eye.y > (rt_.terrain_extended ? 4800.f : 260.f)) return;
+    S.range = eng.rt_.terrain_extended ? 6144.f : TerrainPatchState::kRange;
+    if (eye.y > (eng.rt_.terrain_extended ? 4800.f : 260.f)) return;
 
     const bool home = globe::current().home;
-    const float wl = rt_.water_level;
+    const float wl = eng.rt_.water_level;
     const auto ground = [&](float x, float z) {
-        return home ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
+        return home ? eng.sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
     };
     S.cam_h = std::max(eye.y - ground(eye.x, eye.z), 0.0f);
     const bool adaptive = forest_omm::adaptive_ground;
@@ -345,16 +347,16 @@ void VulkanEngine::update_terrain_patches() {
         }
     } slow_log{ t_pick, S, home };
     // Scale projected spacing with viewport height, within the vertex budget.
-    const float split = eye.y > 260.f ? kSplit * std::clamp(float(render_extent_.height)/1080.f, .65f, 1.35f) : kSplit;
+    const float split = eye.y > 260.f ? kSplit * std::clamp(float(eng.render_extent_.height)/1080.f, .65f, 1.35f) : kSplit;
     const float range = S.range;
-    const float focal_px = std::abs(fv.proj[1][1]) * float(render_extent_.height) * .5f;
+    const float focal_px = std::abs(fv.proj[1][1]) * float(eng.render_extent_.height) * .5f;
     const auto refine = [&](const TerrainPatchState::Bounds& b, float dist, float size) {
         return adaptive ? tpnodes::refine(dist, size, split, b.residual, focal_px, TerrainPatchState::kN, b.split)
                         : dist < split * size;
     };
     // Keep an aligned hierarchy for the shader from the same asynchronous
     // node samples as the patch picker. Queue missing leaves, never wait.
-    if (rt_.terrain_height_cache && rt_.terrain_extended && eye.y > 260.f) {
+    if (eng.rt_.terrain_height_cache && eng.rt_.terrain_extended && eye.y > 260.f) {
         const int x0=int(std::floor(eye.x/256.f))-8, z0=int(std::floor(eye.z/256.f))-8;
         S.height_origin=glm::vec2(x0,z0)*256.f;
         for (int j=0;j<16;++j) for (int i=0;i<16;++i) {
@@ -423,13 +425,13 @@ void VulkanEngine::update_terrain_patches() {
     // test - the camera may turn), only asking for the boxes it lacks. Every other frame while moving.
     {
         glm::vec3 vel(0.0f);
-        if (S.last_eye_ok && last_frame_dt_ > 1e-4f) {
-            vel = (eye - S.last_eye) / last_frame_dt_;
+        if (S.last_eye_ok && eng.last_frame_dt_ > 1e-4f) {
+            vel = (eye - S.last_eye) / eng.last_frame_dt_;
             if (glm::length(vel) > 400.0f) vel = glm::vec3(0.0f);      // (a jump, not travel)
         }
         S.last_eye = eye; S.last_eye_ok = true;
         const glm::vec3 ahead = tpnodes::lead_point(eye, vel, tpnodes::kLeadS, tpnodes::kLeadMax);
-        if (!kSyncBounds && ahead != eye && (frame_number_ & 1u) == 0u) {
+        if (!kSyncBounds && ahead != eye && (eng.frame_number_ & 1u) == 0u) {
             const int top = TerrainPatchState::kLevels - 1;
             const float tsize = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << top);
             sp = 0;
@@ -473,7 +475,7 @@ void VulkanEngine::update_terrain_patches() {
         TerrainPatchState* st = &S;
         jobs::run_long(S.job, [this, st, home, wl, adaptive] {
             CPU_SCOPE("+tp-bounds-job");
-            const auto g = [&](float x, float z) { return home ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9); };
+            const auto g = [&](float x, float z) { return home ? eng.sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9); };
             for (size_t i = 0; i < st->job_in.size(); ++i) {
                 const auto& a = st->job_in[i];
                 const float size = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << a.level);
@@ -487,7 +489,7 @@ void VulkanEngine::update_terrain_patches() {
     S.order.resize(S.list.size());
     std::iota(S.order.begin(), S.order.end(), 0u);
     std::sort(S.order.begin(), S.order.end(), [&](uint32_t a, uint32_t b) { return S.list_d[a] < S.list_d[b]; });
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
     S.inst_offset = VkDeviceSize(slot) * TerrainPatchState::kMaxPatches * sizeof(TerrainPatchState::Instance);
     auto* dst = reinterpret_cast<TerrainPatchState::Instance*>(static_cast<char*>(S.inst_map) + S.inst_offset);
     for (size_t i = 0; i < S.order.size(); ++i) dst[i] = S.list[S.order[i]];
@@ -502,7 +504,7 @@ void VulkanEngine::update_terrain_patches() {
     S.active = true;
 
     static const bool kLog = std::getenv("VIBE_LOG_TERRAIN_PATCHES") != nullptr;
-    if (kLog && (frame_number_ % 120) == 100) {
+    if (kLog && (eng.frame_number_ % 120) == 100) {
         const uint32_t vper = uint32_t(TerrainPatchState::kN + 3) * uint32_t(TerrainPatchState::kN + 3);
         std::string lv;
         for (int l = 0; l < TerrainPatchState::kLevels; ++l) lv += (l ? " " : "") + std::to_string(S.per_level[l]);
@@ -513,9 +515,9 @@ void VulkanEngine::update_terrain_patches() {
 
 // The patches, depth only, into the low-resolution terrain's depth target (full size while the
 // patches are on; scene binding 11). In its own pass, before the world pass.
-void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
-    if (!tp_ || !tp_->active || tp_->count == 0 || tp_->drawn) return;
-    TerrainPatchState& S = *tp_;
+void GroundSys::render_terrain_patch_depth(VkCommandBuffer cmd) {
+    if (!eng.tp_ || !eng.tp_->active || eng.tp_->count == 0 || eng.tp_->drawn) return;
+    TerrainPatchState& S = *eng.tp_;
     S.drawn = true;
     // (from a cellar no ground is to be seen: the picture says "nothing anywhere", and the GPU is not asked about a single patch)
     const bool sealed = party_sealed();
@@ -526,19 +528,19 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
     const uint32_t slot = uint32_t(S.inst_offset / (TerrainPatchState::kMaxPatches * sizeof(TerrainPatchState::Instance)));
     if (!sealed && !no_occl && S.cull_pipeline && S.hiz_bound) {
         static const bool kLog = std::getenv("VIBE_LOG_TERRAIN_PATCHES") != nullptr;
-        if (kLog && (frame_number_ % 120) == 100) {
+        if (kLog && (eng.frame_number_ % 120) == 100) {
             // (the command this slot held: kFrameOverlap frames ago, finished - the fence waited for it)
             const auto* c = static_cast<const VkDrawIndexedIndirectCommand*>(S.cmd_map) + slot;
             const uint32_t tiles = S.mesh_pipeline ? 1u : TerrainPatchState::kTiles;
             log::infof("[terrain-patches] occlusion: %u of %u %s drawn (%d frames ago); mode %d", c->instanceCount, S.count_slot[slot] * tiles,
-                       S.mesh_pipeline ? "patches" : "tiles", int(kFrameOverlap), int(occl_mode_ + 0.5f));
+                       S.mesh_pipeline ? "patches" : "tiles", int(kFrameOverlap), int(eng.occl_mode_ + 0.5f));
         }
         S.count_slot[slot] = S.count;
         struct { glm::vec4 planes[6]; glm::vec4 cam; glm::mat4 prev_vp; glm::uvec4 info; } pc{};
-        const FrameView& fv = current_frame_view_;
+        const FrameView& fv = eng.current_frame_view_;
         for (int i = 0; i < 6; ++i) pc.planes[i] = fv.frustum.planes[i];
-        pc.cam = glm::vec4(fv.eye_pos, float(int(occl_mode_ + 0.5f) & 2));      // (last frame's pyramid only: layer 1 is these patches)
-        pc.prev_vp = veg_cull_prev_vp_;
+        pc.cam = glm::vec4(fv.eye_pos, float(int(eng.occl_mode_ + 0.5f) & 2));      // (last frame's pyramid only: layer 1 is these patches)
+        pc.prev_vp = eng.veg_cull_prev_vp_;
         pc.info = glm::uvec4(S.count, slot * TerrainPatchState::kMaxPatches, S.mesh_pipeline ? 121u : S.index_count, slot * 5u);
         VkMemoryBarrier2 mb{};
         mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
@@ -565,14 +567,14 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         vkCmdPipelineBarrier2(cmd, &dep);
         S.culled = true;
     }
-    vkinit::transition_image_aspect(cmd, tr_->lr_depth_image, VK_IMAGE_LAYOUT_UNDEFINED,
+    vkinit::transition_image_aspect(cmd, eng.tr_->lr_depth_image, VK_IMAGE_LAYOUT_UNDEFINED,
                                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
     VkClearValue clear{};
     clear.depthStencil.depth = 0.0f;                // 0 = nothing: the pass's own depth (kNear / distance), in every build - see its pipeline
     VkRenderingAttachmentInfo depth_att{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .pNext = nullptr,
-        .imageView = tr_->lr_depth_view,
+        .imageView = eng.tr_->lr_depth_view,
         .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
         .resolveMode = VK_RESOLVE_MODE_NONE,
         .resolveImageView = VK_NULL_HANDLE,
@@ -584,49 +586,49 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
     VkRenderingInfo ri{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
         .pNext = nullptr, .flags = 0,
-        .renderArea = { {0, 0}, tr_->lr_extent },
+        .renderArea = { {0, 0}, eng.tr_->lr_extent },
         .layerCount = 1, .viewMask = 0,
         .colorAttachmentCount = 0, .pColorAttachments = nullptr,
         .pDepthAttachment = &depth_att, .pStencilAttachment = nullptr,
     };
     vkCmdBeginRendering(cmd, &ri);
     VkViewport vp{};
-    vp.width  = static_cast<float>(tr_->lr_extent.width);
-    vp.height = static_cast<float>(tr_->lr_extent.height);
+    vp.width  = static_cast<float>(eng.tr_->lr_extent.width);
+    vp.height = static_cast<float>(eng.tr_->lr_extent.height);
     vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
     vkCmdSetViewport(cmd, 0, 1, &vp);
-    VkRect2D sc{ {0, 0}, tr_->lr_extent };
+    VkRect2D sc{ {0, 0}, eng.tr_->lr_extent };
     vkCmdSetScissor(cmd, 0, 1, &sc);
     PushConstants pc{};
-    pc.mvp = current_frame_view_.vp;
+    pc.mvp = eng.current_frame_view_.vp;
     pc.model = S.rel_proj;
-    pc.prev_mvp = current_frame_view_.vp;
+    pc.prev_mvp = eng.current_frame_view_.vp;
     // (the constants of the terrain's full-screen pass - world_render.cpp render_world - which the
     //  height formula in the vertex shader reads as the fragment shader does)
     pc.color = glm::vec4(0.0f, 0.0f, 11.5f, 22.0f);
     pc.emissive = glm::vec4(
-        -std::clamp(rt_.terrain_raymarch_step_factor, 0.05f, 0.8f),
-        std::max(1.0f, rt_.terrain_raymarch_lod_near_m * rm_air_lod_k_),
-        std::max(rt_.terrain_raymarch_lod_near_m * rm_air_lod_k_ + 1.0f, rt_.terrain_raymarch_lod_far_m * rm_air_lod_k_),
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_lod_min_octaves, 2, 8)));
+        -std::clamp(eng.rt_.terrain_raymarch_step_factor, 0.05f, 0.8f),
+        std::max(1.0f, eng.rt_.terrain_raymarch_lod_near_m * eng.rm_air_lod_k_),
+        std::max(eng.rt_.terrain_raymarch_lod_near_m * eng.rm_air_lod_k_ + 1.0f, eng.rt_.terrain_raymarch_lod_far_m * eng.rm_air_lod_k_),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_lod_min_octaves, 2, 8)));
     pc.tex_params = glm::vec4(
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_max_steps, 60, 300)),
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_shadow_steps, 16, 96)),
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_octaves, 4, 24)),
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_normal_octaves, 4, 32)));
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_max_steps, 60, 300)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_shadow_steps, 16, 96)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_octaves, 4, 24)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_normal_octaves, 4, 32)));
     if (sealed) {
         // (cleared, no more)
     } else if (S.culled && S.mesh_pipeline) {
-        VkDescriptorSet sets[] = {scene_desc_set_, S.cull_set};
+        VkDescriptorSet sets[] = {eng.scene_desc_set_, S.cull_set};
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.mesh_pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.mesh_layout, 0, 2, sets, 0, nullptr);
         pc.grass_params.x = float(slot * TerrainPatchState::kMaxPatches);
         vkCmdPushConstants(cmd, S.mesh_layout, VK_SHADER_STAGE_MESH_BIT_EXT, 0, sizeof(pc), &pc);
-        patch_mesh_draw_(cmd, S.cmd_buf, slot * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
+        eng.patch_mesh_draw_(cmd, S.cmd_buf, slot * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
     } else {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.pipeline);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_, 0, 1, &eng.scene_desc_set_, 0, nullptr);
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         vkCmdBindIndexBuffer(cmd, S.index_buf, 0, VK_INDEX_TYPE_UINT16);
         if (S.culled) {
             const VkDeviceSize tile_offset = S.inst_offset * TerrainPatchState::kTiles;
@@ -638,21 +640,21 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         }
     }
     vkCmdEndRendering(cmd);
-    vkinit::transition_image_aspect(cmd, tr_->lr_depth_image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+    vkinit::transition_image_aspect(cmd, eng.tr_->lr_depth_image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
 }
 
 // The pyramid the cull reads (both layers; vegetation.cpp calls this when it is made again).
-void VulkanEngine::write_patch_hiz_binding() {
-    if (!tp_ || !tp_->cull_set || !veg_hiz_arr_view_ || !veg_hiz_sampler_) return;
-    VkDescriptorImageInfo ii{ veg_hiz_sampler_, veg_hiz_arr_view_, VK_IMAGE_LAYOUT_GENERAL };
+void GroundSys::write_patch_hiz_binding() {
+    if (!eng.tp_ || !eng.tp_->cull_set || !eng.veg_hiz_arr_view_ || !eng.veg_hiz_sampler_) return;
+    VkDescriptorImageInfo ii{ eng.veg_hiz_sampler_, eng.veg_hiz_arr_view_, VK_IMAGE_LAYOUT_GENERAL };
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = tp_->cull_set; w.dstBinding = 3; w.descriptorCount = 1;
+    w.dstSet = eng.tp_->cull_set; w.dstBinding = 3; w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &ii;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-    tp_->hiz_bound = true;
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+    eng.tp_->hiz_bound = true;
 }
 
 // THIS FRAME'S TERRAIN AS AN OCCLUDER (2026-11-30; docs/ARCHITECTURE.md "Occlusion test"). Called
@@ -664,19 +666,19 @@ void VulkanEngine::write_patch_hiz_binding() {
 // use. The world's slow fields (wm_cache_bake) the height formula reads are brought up to date
 // first; its later call then has nothing to do. VIBE_NO_TERRAIN_OCCL=1: the patches are drawn
 // where they were, and the culls see last frame's depth only.
-void VulkanEngine::terrain_patches_early(VkCommandBuffer cmd) {
+void GroundSys::terrain_patches_early(VkCommandBuffer cmd) {
     static const bool off = std::getenv("VIBE_NO_TERRAIN_OCCL") != nullptr || std::getenv("VIBE_NO_HIZ") != nullptr ||
                             std::getenv("VIBE_HIZ_OLD") != nullptr;
-    if (off || !terrain_patches_active() || !tr_->lr_depth_view) return;
+    if (off || !terrain_patches_active() || !eng.tr_->lr_depth_view) return;
     // Use the same readiness as the procedural terrain draw. The separate
     // mesh water plane may never be requested on this rendering path.
-    if (!terrain_detail_ready()) return;
-    wm_cache_bake(cmd);
+    if (!eng.terrain_detail_ready()) return;
+    eng.wm_cache_bake(cmd);
     render_terrain_patch_depth(cmd);
-    tp_->drawn_early = true;
-    if (!party_sealed()) build_terrain_hiz(cmd);      // (no ground drawn: nothing it could hide)
+    eng.tp_->drawn_early = true;
+    if (!party_sealed()) eng.sys<PlantsSys>().build_terrain_hiz(cmd);      // (no ground drawn: nothing it could hide)
 }
 
-bool VulkanEngine::terrain_patches_active() const { return tp_ && tp_->active && tp_->count > 0; }
+bool GroundSys::terrain_patches_active() const { return eng.tp_ && eng.tp_->active && eng.tp_->count > 0; }
 
 } // namespace vibe

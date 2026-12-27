@@ -11,6 +11,8 @@
 // patches' corners in the picture. The camera is the held one (run with VIBE_TEST_HOLD, as run.sh does); the run
 // ends after the last picture. tools/dev/joins.sh runs the four lights and prints the table.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/environment.h"
@@ -212,14 +214,14 @@ void join_shots::measure(const uint8_t* rgb, uint32_t w, uint32_t h, const glm::
     if (++s.vi >= int(s.views.size())) { s.vi = 0; ++s.ji; }
 }
 
-void VulkanEngine::join_shots_tick() {
+void PackagesSys::join_shots_tick() {
     static const char* env = std::getenv("VIBE_JOIN_SHOTS");      // VIBE_JOIN_SHOTS=<light>[:<prefix>[:<only>[:<views>]]]: the road joins' pictures and numbers (the top of join_shots.cpp; tools/dev/joins.sh)
     if (!env) return;
     JoinShots& s = S();
     if (s.done) return;
     if (!s.init) {
-        if (!highway::ready() || frame_number_ < 30) return;
-        if (terrain_rm_build_[0].valid()) return;      // (the full landscape shader is still being compiled: the simple one draws no road as it is - never a picture of a join with it)
+        if (!highway::ready() || eng.frame_number_ < 30) return;
+        if (eng.terrain_rm_build_[0].valid()) return;      // (the full landscape shader is still being compiled: the simple one draws no road as it is - never a picture of a join with it)
         log::infof("[join] the full landscape shader is in: the pictures start");
         s.init = true; s.on = true;
         std::vector<std::string> part(1);
@@ -249,17 +251,17 @@ void VulkanEngine::join_shots_tick() {
     }
     if (s.ji >= s.joins.size()) {
         s.done = true;
-        if (!opts_.screenshot_path.empty()) opts_.screenshot_after_frames = int(frame_number_) + 2;
-        if (opts_.max_frames >= 0) opts_.max_frames = int(frame_number_) + 30;
+        if (!eng.opts_.screenshot_path.empty()) eng.opts_.screenshot_after_frames = int(eng.frame_number_) + 2;
+        if (eng.opts_.max_frames >= 0) eng.opts_.max_frames = int(eng.frame_number_) + 30;
         log::infof("[join] done");
         return;
     }
     // the light, held
-    rt_.day_night_enabled = true; rt_.weather_enabled = false; rt_.time_of_day = s.hour;
+    eng.rt_.day_night_enabled = true; eng.rt_.weather_enabled = false; eng.rt_.time_of_day = s.hour;
     // the surface at a place: what stands nearest the height the road has there (the land and the paved plots, a
     // bridge's or a flyover's deck, a ramp's sheet)
     auto surface = [&](float x, float z, float hint) {
-        float best = people_ground(x, z);
+        float best = eng.sys<CarGroundSys>().people_ground(x, z);
         if (!(hint == hint)) return best;
         float h = 0.0f;
         if (highway::deck(x, z, h) && std::abs(h - hint) < std::abs(best - hint)) best = h;
@@ -272,10 +274,10 @@ void VulkanEngine::join_shots_tick() {
         if (s.vi == 0) J.p.y = surface(J.p.x, J.p.z, J.p.y);
         const glm::vec2 e = road_joins::view_eye_xz(J, v);
         const road_joins::Pose P = road_joins::view(J, v, surface(e.x, e.y, J.p.y));
-        player_.position = P.eye - (player_.eye_position() - player_.position);
-        player_.velocity = glm::vec3(0.0f);
-        player_.yaw = P.yaw; player_.pitch = P.pitch;
-        globe_moved_player_ = true;                    // (VIBE_TEST_HOLD holds this place now)
+        eng.player_.position = P.eye - (eng.player_.eye_position() - eng.player_.position);
+        eng.player_.velocity = glm::vec3(0.0f);
+        eng.player_.yaw = P.yaw; eng.player_.pitch = P.pitch;
+        eng.globe_moved_player_ = true;                    // (VIBE_TEST_HOLD holds this place now)
         road_joins::patches(J, s.corners);
         s.grid.resize(size_t(road_joins::kProfNU * road_joins::kProfNV));
         for (int iu = 0; iu < road_joins::kProfNU; ++iu)
@@ -295,10 +297,10 @@ void VulkanEngine::join_shots_tick() {
     if (s.asked) return;
     // (a new place: its models, the ground's baked texture and the shadows have to arrive - frames AND seconds)
     const bool ready = s.vi == 0 ? (s.wait > 420 && now_s() - s.since > 5.0) : s.wait > 150;
-    if (ready && pending_screenshot_path_.empty()) {
+    if (ready && eng.pending_screenshot_path_.empty()) {
         s.path = "build/trshot/" + s.prefix + "_" + J.name + "_" + s.light + "_" + road_joins::view_name(v) + ".png";
-        s.sun_elev = env_->sun_elev;
-        pending_screenshot_path_ = s.path;
+        s.sun_elev = eng.env_->sun_elev;
+        eng.pending_screenshot_path_ = s.path;
         s.asked = true;
     }
 }

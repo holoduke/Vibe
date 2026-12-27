@@ -13,6 +13,8 @@
 // Hooks: VIBE_NO_WORKS_DEPOT=1 (no road, no teams, no people; the model goes with VIBE_NO_PLACE=works_depot),
 // VIBE_LOG_PLACE=works_depot (streaming).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/resource.h"
 #include "engine/world_places.h"
 #include "engine/vk_engine/state/works.h"
@@ -27,11 +29,11 @@
 
 namespace vibe {
 
-void VulkanEngine::works_init() {
+void SitesSys::works_init() {
     static const bool off = std::getenv("VIBE_NO_WORKS_DEPOT") != nullptr;
-    if (off || works_) return;
-    works_ = new WorksState();
-    WorksState& W = *works_;
+    if (off || eng.works_) return;
+    eng.works_ = new WorksState();
+    WorksState& W = *eng.works_;
     W.base = places::home().origin("works_depot");      // (assets/world/home.places)
     const res::Blob blob = res::read("pkg:works_depot/depot.col");
     if (!blob.ok) { log::warnf("[works] the package works_depot has no depot.col - no repair teams (blender -b --python tools/works/make_depot.py)"); return; }
@@ -50,17 +52,17 @@ void VulkanEngine::works_init() {
     log::infof("[works] the depot at (%.0f, %.0f, %.0f): %zu bays, the gate at (%.0f, %.0f) (the place itself is the package works_depot)", b.x, b.y, b.z, W.bays.size(), double(W.gate.x), double(W.gate.z));
 }
 
-void VulkanEngine::works_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!works_ || !globe::current().home) return;
-    for (const CastleMeshGpu& p : works_->patch_gpu) out.push_back(&p);      // (the patches of fresh asphalt the teams laid: works_world.cpp)
+void SitesSys::works_parts(std::vector<const CastleMeshGpu*>& out) const {
+    if (!eng.works_ || !globe::current().home) return;
+    for (const CastleMeshGpu& p : eng.works_->patch_gpu) out.push_back(&p);      // (the patches of fresh asphalt the teams laid: works_world.cpp)
 }
 
-void VulkanEngine::works_destroy() {
-    if (!works_) return;
-    destroy_mesh_parts(works_->patch_gpu);
-    for (auto& r : works_->patch_retired) destroy_mesh_parts(r.second);
-    delete works_;
-    works_ = nullptr;
+void SitesSys::works_destroy() {
+    if (!eng.works_) return;
+    eng.sys<PackagesSys>().destroy_mesh_parts(eng.works_->patch_gpu);
+    for (auto& r : eng.works_->patch_retired) eng.sys<PackagesSys>().destroy_mesh_parts(r.second);
+    delete eng.works_;
+    eng.works_ = nullptr;
 }
 
 }  // namespace vibe

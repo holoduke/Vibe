@@ -12,6 +12,7 @@
 // Hooks: VIBE_PLACE_PACKAGES=<folder>[;...] (packages from outside assets/: engine/place_package.cpp),
 // VIBE_NO_PLACE_PACKAGES=1, VIBE_NO_PLACE=<id>[,..] (place_package.cpp), and package_stream.cpp's.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/jobs.h"
 #include "engine/log.h"
@@ -25,7 +26,7 @@
 
 namespace vibe {
 
-void VulkanEngine::place_packages() {
+void PackagesSys::place_packages() {
     // (a worker's read through the resource layer runs as a streaming job: engine/jobs.h)
     res::set_worker_wrap([](const std::function<void()>& f) { jobs::Background bg; f(); });
     if (std::getenv("VIBE_NO_PLACE_PACKAGES")) return;      // VIBE_NO_PLACE_PACKAGES=1: no place package's model or sidecar is placed (their outlines and ground are in the level file all the same)
@@ -35,7 +36,7 @@ void VulkanEngine::place_packages() {
     for (const place_package::Record& p : pk)
         if (const places::Place* pl = places::home().find(p.id); pl && pl->has_at && place_package::hook_names(std::getenv("VIBE_LOG_PLACE"), p.id)) {
             const glm::vec3 b = pl->at;
-            auto nat = [&](float x, float z) { return double(world_ground_height_natural(x, z, rt_.water_level, rt_.terrain_raymarch_octaves)); };
+            auto nat = [&](float x, float z) { return double(world_ground_height_natural(x, z, eng.rt_.water_level, eng.rt_.terrain_raymarch_octaves)); };
             log::infof("[packages] %s: the natural ground at its `at` %.2f m, 45 m to each side %.2f %.2f %.2f %.2f; its `at` is at %.2f", p.id.c_str(),
                        nat(b.x, b.z), nat(b.x - 45.0f, b.z), nat(b.x + 45.0f, b.z), nat(b.x, b.z - 45.0f), nat(b.x, b.z + 45.0f), double(b.y));
         }

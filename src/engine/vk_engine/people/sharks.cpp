@@ -41,6 +41,12 @@
 // somebody in the water (also while flying). VIBE_TEST_SHARK_NEAR=<m>: they are made m .. 2 m metres
 // off instead of 110 .. 190. VIBE_TEST_SHARK_MOOD=surface: all of them swim with the fin out.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/custody.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
@@ -305,28 +311,28 @@ void want_model(Sharks& S, Model& m, bool want, float dt, uint64_t frame, size_t
 }
 }  // namespace
 
-void VulkanEngine::destroy_sharks() {
+void SharksSys::destroy_sharks() {
     Sharks& S = SH();
-    for (auto& [mesh, f] : S.gone) destroy_mesh(allocator_, mesh);
+    for (auto& [mesh, f] : S.gone) destroy_mesh(eng.allocator_, mesh);
     S.gone.clear();
     S.world.s.clear(); S.shown.clear();
     for (Model* m : { &S.white, &S.mega }) {
         if (m->reading.valid()) m->reading.wait();
         m->reading = {}; m->parsed = Parsed{}; m->next = -1; m->ok = false;
         for (Level& l : m->lod) {
-            if (l.rest.vertex_buffer) destroy_mesh(allocator_, l.rest);
-            if (l.skin.vertex_buffer) destroy_mesh(allocator_, l.skin);
+            if (l.rest.vertex_buffer) destroy_mesh(eng.allocator_, l.rest);
+            if (l.skin.vertex_buffer) destroy_mesh(eng.allocator_, l.skin);
             l = Level{};
         }
     }
-    if (S.depth_pipeline) vkDestroyPipeline(device_, S.depth_pipeline, nullptr);
+    if (S.depth_pipeline) vkDestroyPipeline(eng.device_, S.depth_pipeline, nullptr);
     S.depth_pipeline = VK_NULL_HANDLE;
     S.draw.clear();
 }
 
 // THE CAMERAMAN IS EATEN (film_view.cpp): from the giant's bite on the eye goes with it, in its mouth behind the teeth, looking out
 // the way it swims. (A frame ahead of where it was posed: the camera is asked before the sharks' step.) False: nobody was bitten.
-bool VulkanEngine::shark_eats(glm::vec3& eye, glm::vec3& look) {
+bool SharksSys::shark_eats(glm::vec3& eye, glm::vec3& look) {
     static const char* e = std::getenv("VIBE_TEST_SHARK_EATS");      // VIBE_TEST_SHARK_EATS="1[,back,down,tilt]": the film camera is in the megalodon's mouth from its bite on (metres behind and under its mouth's point, the look's tilt)
     if (!e || sharks_off() || !SH().ate) return false;
     static const auto v = [] { std::array<float, 4> q{ 1.0f, 0.6f, 0.7f, 0.0f }; const char* p = e; for (float& x : q) { if (!p) break; x = float(std::atof(p)); p = std::strchr(p, ','); if (p) ++p; } return q; }();
@@ -334,7 +340,7 @@ bool VulkanEngine::shark_eats(glm::vec3& eye, glm::vec3& look) {
         if (s.id != SH().ate) continue;
         const glm::mat3 M = glm::mat3(model_of(s)) / sk::scale_of(s);
         const glm::vec3 f = sk::fwd3(s), up = M[1];
-        eye = sk::mouth(s) + f * (s.speed * last_frame_dt_ - v[1]) - up * v[2];
+        eye = sk::mouth(s) + f * (s.speed * eng.last_frame_dt_ - v[1]) - up * v[2];
         look = eye + f * 4.0f + up * v[3];
         return true;
     }
@@ -342,21 +348,21 @@ bool VulkanEngine::shark_eats(glm::vec3& eye, glm::vec3& look) {
 }
 
 // A loud noise (a blast: fx.cpp spawn_explosion): those within `reach` bolt.
-void VulkanEngine::sharks_noise(glm::vec3 at, float reach) {
+void SharksSys::sharks_noise(glm::vec3 at, float reach) {
     if (sharks_off()) return;
     sk::scare(SH().world, at, reach);
 }
 
 // A bolt's step a -> b (combat.cpp, beside npc_bolt_hits): a hit bleeds and hurts; a bolt that
 // passes near frightens.
-bool VulkanEngine::shark_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
+bool SharksSys::shark_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
     Sharks& S = SH();
     if (sharks_off() || S.world.s.empty()) return false;
     float t = 0.0f;
     const int i = sk::hit(S.world, a, b, t);
     if (i < 0) {
         // (in the water or just over it: the crack of it is heard below)
-        if (std::min(a.y, b.y) < rt_.water_level + 3.0f) sk::scare(S.world, b, 9.0f);
+        if (std::min(a.y, b.y) < eng.rt_.water_level + 3.0f) sk::scare(S.world, b, 9.0f);
         return false;
     }
     hit = a + (b - a) * t;
@@ -364,15 +370,15 @@ bool VulkanEngine::shark_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
     const float damage = 22.0f;
     const bool was_alive = sk::alive(S.world.s[size_t(i)]);
     // (a client's sharks are the host's, shown: the hit is the host's to apply - protocol 27)
-    if (net_ && net_->role() == net::Role::Client) {
-        net::Event e{}; e.kind = net::Event::SharkHit; e.from = net_->id(); e.to = S.world.s[size_t(i)].id;
+    if (eng.net_ && eng.net_->role() == net::Role::Client) {
+        net::Event e{}; e.kind = net::Event::SharkHit; e.from = eng.net_->id(); e.to = S.world.s[size_t(i)].id;
         e.a[0] = a.x; e.a[1] = a.y; e.a[2] = a.z; e.v = damage;
-        net_->send_event(e);
+        eng.net_->send_event(e);
     }
     sk::hurt(S.world, i, damage, a);
     const sk::Shark& s = S.world.s[size_t(i)];
-    spawn_blood(hit, dir, was_alive && s.hp <= 0.0f);
-    if (mp_) mp_->hitmark = 0.25f;
+    eng.sys<InjurySys>().spawn_blood(hit, dir, was_alive && s.hp <= 0.0f);
+    if (eng.mp_) eng.mp_->hitmark = 0.25f;
     sk::scare(S.world, hit, 40.0f);
     log::infof("[sharks] %u (%s) shot at (%.1f, %.1f, %.1f): health %.0f%s", s.id, sk::kind_name(s.kind), hit.x, hit.y, hit.z, std::max(s.hp, 0.0f),
                was_alive && s.hp <= 0.0f ? " - dead" : "");
@@ -392,13 +398,13 @@ void sharks_hit_told(uint32_t id, glm::vec3 from, float damage) {
 
 // Once a frame (pose_characters_for_frame, after the people's poses): the animals' step, then
 // each visible one's pose into the bone palette.
-void VulkanEngine::sharks_tick(float dt) {
+void SharksSys::sharks_tick(float dt) {
     Sharks& S = SH();
     S.draw.clear();
     if (sharks_off() || !globe::current().home) { if (S.fx_t > 0.0f) { S.fx_t -= dt; megalodon_fx(nullptr, dt); } return; }
     for (size_t i = 0; i < S.gone.size();) {
-        if (S.gone[i].second + 8 > uint64_t(frame_number_)) { ++i; continue; }
-        destroy_mesh(allocator_, S.gone[i].first);
+        if (S.gone[i].second + 8 > uint64_t(eng.frame_number_)) { ++i; continue; }
+        destroy_mesh(eng.allocator_, S.gone[i].first);
         S.gone.erase(S.gone.begin() + long(i));
     }
     // ON LAND it sleeps: no shark, no model, no sea near anybody - a timer, and one look round every two seconds (sk::sea_near)
@@ -409,7 +415,7 @@ void VulkanEngine::sharks_tick(float dt) {
     static const bool t_prey = std::getenv("VIBE_TEST_SHARK_PREY") != nullptr;
     static const float t_near = std::getenv("VIBE_TEST_SHARK_NEAR") ? float(std::atof(std::getenv("VIBE_TEST_SHARK_NEAR"))) : 0.0f;
     static const bool t_surface = std::getenv("VIBE_TEST_SHARK_MOOD") && std::string(std::getenv("VIBE_TEST_SHARK_MOOD")) == "surface";
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
 
     // THE SEA as the animals see it: the open sea's surface (the tide in it) over the ground
     sk::Sea sea;
@@ -421,12 +427,12 @@ void VulkanEngine::sharks_tick(float dt) {
     };
 
     // the held one of the test hook
-    if (const char* ts = std::getenv("VIBE_TEST_SHARK"); ts && !S.test_made && frame_number_ > 30) {
+    if (const char* ts = std::getenv("VIBE_TEST_SHARK"); ts && !S.test_made && eng.frame_number_ > 30) {
         S.test_made = true;
         float v[6] = { 8.0f, 1.571f, -1.0f, 0.0f, 0.0f, 0.0f };
         std::string str(ts); size_t p = 0;
         for (int i = 0; i < 6 && p < str.size(); ++i) { size_t e = str.find(',', p); if (e == std::string::npos) e = str.size(); if (e > p) v[i] = float(std::atof(str.substr(p, e - p).c_str())); p = e + 1; }
-        const float yaw = player_.yaw, pt = player_.pitch;
+        const float yaw = eng.player_.yaw, pt = eng.player_.pitch;
         const glm::vec3 f(std::sin(yaw) * std::cos(pt), std::sin(pt), -std::cos(yaw) * std::cos(pt));
         sk::Shark s = sk::make(S.world, int(v[4]), eye + f * v[0] + glm::vec3(0.0f, v[5], 0.0f), yaw + v[1]);
         s.mood = sk::Mood::Held;
@@ -446,21 +452,21 @@ void VulkanEngine::sharks_tick(float dt) {
     // who is in the water: this machine's player
     sk::Prey prey[1];
     {
-        const glm::vec3 pp = player_.position;
+        const glm::vec3 pp = eng.player_.position;
         const float top = sea.top(sea.user, pp.x, pp.z);
-        const bool on_foot = !fly_mode_ && jeep_ride_ < 0 && !jeep_driving();
+        const bool on_foot = !eng.fly_mode_ && eng.jeep_ride_ < 0 && !eng.jeep_driving();
         prey[0].pos = t_prey ? eye : pp;
-        prey[0].vel = t_prey ? glm::vec3(0.0f) : player_.velocity;
-        prey[0].in_water = t_prey ? top > -1e8f : (on_foot && top > -1e8f && (player_swimming_ || pp.y < top - 0.4f));
+        prey[0].vel = t_prey ? glm::vec3(0.0f) : eng.player_.velocity;
+        prey[0].in_water = t_prey ? top > -1e8f : (on_foot && top > -1e8f && (eng.player_swimming_ || pp.y < top - 0.4f));
     }
     // (2026-12-03) THE HOST'S SHARKS ARE EVERYBODY'S: every player is somebody they are streamed round and may
     // hunt; a client steps none - its world is filled from what the host tells (server::show).
-    const bool shown = net_ && net_->role() == net::Role::Client;
+    const bool shown = eng.net_ && eng.net_->role() == net::Role::Client;
     std::vector<sk::Prey> preys(prey, prey + 1);
     std::vector<glm::vec3> eyes(1, eye);
     std::vector<uint32_t> prey_id(1, 0u);
-    if (net_ && net_->role() == net::Role::Host && mp_)
-        for (const MpAvatar& a : mp_->avatars) {
+    if (eng.net_ && eng.net_->role() == net::Role::Host && eng.mp_)
+        for (const MpAvatar& a : eng.mp_->avatars) {
             if (!a.id || !a.present) continue;
             const glm::vec3 p(a.st.px, a.st.py, a.st.pz);
             const float top = sea.top(sea.user, p.x, p.z);
@@ -478,17 +484,17 @@ void VulkanEngine::sharks_tick(float dt) {
         for (float& x : v) { if (!p) break; x = float(std::atof(p + 1)); p = std::strchr(p + 1, ','); }
         return v;
     }();
-    if (t_mega && !S.mega.bad && !shown && !S.test_mega && float(frame_number_) > t_from[0] && sk::send_giant(S.world, sea, eye, rule)) {
+    if (t_mega && !S.mega.bad && !shown && !S.test_mega && float(eng.frame_number_) > t_from[0] && sk::send_giant(S.world, sea, eye, rule)) {
         S.test_mega = true;
         sk::Shark& g = S.world.s.back();
         const int act = std::atoi(t_mega);
         if (act > 0) {      // (begun later in the visit: 34 m off, at his depth)
-            const glm::vec2 h = sk::fwd2(player_.yaw + t_from[3]);
+            const glm::vec2 h = sk::fwd2(eng.player_.yaw + t_from[3]);
             g.pos = glm::vec3(eye.x + h.x * t_from[1], t_from[2] != 0.0f ? eye.y - t_from[2] : act >= 3 ? g.top - 34.0f : std::min(eye.y, g.top - 6.0f), eye.z + h.y * t_from[1]);
-            g.yaw = act >= 3 && t_from[2] != 0.0f ? sk::yaw_to(-h) : player_.yaw + 1.6f;
+            g.yaw = act >= 3 && t_from[2] != 0.0f ? sk::yaw_to(-h) : eng.player_.yaw + 1.6f;
             g.act = sk::Act(std::min(act, 3));
             sk::set_mood(g, act == 1 ? sk::Mood::Circle : act == 2 ? sk::Mood::Stalk : sk::Mood::Attack, act == 1 ? 45.0f : act == 2 ? 8.0f : 10.0f);
-            g.goal = glm::vec2(eye.x, eye.z) + sk::fwd2(player_.yaw) * 34.0f;
+            g.goal = glm::vec2(eye.x, eye.z) + sk::fwd2(eng.player_.yaw) * 34.0f;
         }
         log::infof("[sharks] test: the megalodon comes from (%.0f, %.0f, %.0f), act %d", g.pos.x, g.pos.y, g.pos.z, act);
     }
@@ -498,9 +504,9 @@ void VulkanEngine::sharks_tick(float dt) {
         bool little = false, giant = false;
         for (const sk::Shark& s : S.world.s) (s.kind == sk::kGiant ? giant : little) = true;
         const bool sea_by = shown ? !S.world.s.empty() : S.world.near_sea;
-        const uint64_t fr = uint64_t(frame_number_);
-        want_model(S, S.white, little || sea_by, dt, fr, kSkinBones, device_, allocator_, graphics_queue_, graphics_queue_family_);
-        want_model(S, S.mega, giant, dt, fr, kSkinBones, device_, allocator_, graphics_queue_, graphics_queue_family_);
+        const uint64_t fr = uint64_t(eng.frame_number_);
+        want_model(S, S.white, little || sea_by, dt, fr, kSkinBones, eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_);
+        want_model(S, S.mega, giant, dt, fr, kSkinBones, eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_);
         S.fx_t = giant ? 6.0f : S.fx_t - dt;
         const auto quiet = [](const Model& m) { return !m.ok && m.next < 0 && !m.reading.valid(); };
         const bool was = S.asleep;
@@ -517,40 +523,40 @@ void VulkanEngine::sharks_tick(float dt) {
     // a bite: hurt like any other hurt; with no health left, back where the session began
     for (const sk::Bite& b : ev.bites) {
         // (another player was bitten: he is told, as a hit - his own machine hurts him)
-        if (b.prey > 0 && size_t(b.prey) < prey_id.size() && net_) {
+        if (b.prey > 0 && size_t(b.prey) < prey_id.size() && eng.net_) {
             net::Event h{}; h.kind = net::Event::Hit; h.from = prey_id[size_t(b.prey)]; h.to = h.from;
             h.a[0] = b.at.x; h.a[1] = b.at.y; h.a[2] = b.at.z; h.b[1] = 1.0f;
             h.v = glm::clamp(b.damage, 1.0f, net::kMaxHitDamage);
-            net_->send_event(h);
+            eng.net_->send_event(h);
             continue;
         }
-        if (b.prey != 0 || !mp_) continue;
-        const glm::vec3 dir = glm::normalize(player_.position - b.at + glm::vec3(1e-4f, 0.0f, 0.0f));
-        spawn_blood(b.at, dir, false);
+        if (b.prey != 0 || !eng.mp_) continue;
+        const glm::vec3 dir = glm::normalize(eng.player_.position - b.at + glm::vec3(1e-4f, 0.0f, 0.0f));
+        eng.sys<InjurySys>().spawn_blood(b.at, dir, false);
         if (!t_prey) {
-            mp_->health -= b.damage;
-            mp_->hurt = 1.0f;
-            ++body_hit_seq_;
-            body_hit_dir_ = dir;
-            player_.velocity += dir * 2.5f;
+            eng.mp_->health -= b.damage;
+            eng.mp_->hurt = 1.0f;
+            ++eng.body_hit_seq_;
+            eng.body_hit_dir_ = dir;
+            eng.player_.velocity += dir * 2.5f;
         }
-        if (audio_) audio_->play_local(ClipID::Impact, 1.0f);
+        if (eng.audio_) eng.audio_->play_local(ClipID::Impact, 1.0f);
         if (b.damage > 80.0f) S.ate = b.shark;
-        log::infof("[sharks] %u bit the player at (%.1f, %.1f, %.1f): hurt %.0f, health left %.0f", b.shark, b.at.x, b.at.y, b.at.z, b.damage, std::max(mp_->health, 0.0f));
-        if (mp_->health > 0.0f) continue;
-        if (net_) {
-            net::Event d{}; d.kind = net::Event::Death; d.from = net_->id(); d.to = net_->id();
-            net_->send_event(d);
-            mp_feed(net_->name_of(net_->id()) + " was taken by a shark");
+        log::infof("[sharks] %u bit the player at (%.1f, %.1f, %.1f): hurt %.0f, health left %.0f", b.shark, b.at.x, b.at.y, b.at.z, b.damage, std::max(eng.mp_->health, 0.0f));
+        if (eng.mp_->health > 0.0f) continue;
+        if (eng.net_) {
+            net::Event d{}; d.kind = net::Event::Death; d.from = eng.net_->id(); d.to = eng.net_->id();
+            eng.net_->send_event(d);
+            eng.sys<MultiplayerSys>().mp_feed(eng.net_->name_of(eng.net_->id()) + " was taken by a shark");
         }
-        if (glm::dot(mp_->spawn, mp_->spawn) > 1.0f) {
-            player_.position = mp_->spawn;
-            player_.velocity = glm::vec3(0.0f);
-            prev_player_position_ = player_.position;
-            player_.on_ground = false;
+        if (glm::dot(eng.mp_->spawn, eng.mp_->spawn) > 1.0f) {
+            eng.player_.position = eng.mp_->spawn;
+            eng.player_.velocity = glm::vec3(0.0f);
+            eng.prev_player_position_ = eng.player_.position;
+            eng.player_.on_ground = false;
         }
-        mp_->health = 100.0f;
-        wanted_died(net_ ? net_->id() : 0u);      // (WANTED: death clears the stars)
+        eng.mp_->health = 100.0f;
+        eng.sys<CustodySys>().wanted_died(eng.net_ ? eng.net_->id() : 0u);      // (WANTED: death clears the stars)
     }
 
     // THE POSES: each one near enough to be seen
@@ -563,14 +569,14 @@ void VulkanEngine::sharks_tick(float dt) {
         Shown sh;
         sh.id = s.id; sh.kind = s.kind;
         sh.model = sh.prev_model = model_of(s);
-        sh.frame = uint64_t(frame_number_);
+        sh.frame = uint64_t(eng.frame_number_);
         for (const Shown& o : S.shown) if (o.id == s.id) { if (o.frame + 1 == sh.frame) { sh.prev_model = o.model; sh.palette_prev = o.palette; } sh.wake_t = o.wake_t; }
         const float sc = sk::scale_of(s);
         sh.lod = d < 26.0f * sc ? 0 : d < 85.0f * sc ? 1 : 2;
         while (sh.lod > 0 && !m.lod[sh.lod].index_count) --sh.lod;
         sh.tint = s.kind == 1 ? glm::vec3(1.12f, 1.02f, 0.86f) : glm::vec3(1.0f);
         pose(m, s, S.rows);
-        sh.palette = body_push_rows(S.rows);
+        sh.palette = eng.sys<BodySys>().body_push_rows(S.rows);
         // the fin through the surface: a ripple now and then where it cuts
         const float fin_y = s.pos.y + sk::kFinTop * sc * std::cos(s.roll);
         if (sk::alive(s) && s.kind != sk::kGiant && fin_y > s.top + 0.03f) {      // (the giant's: megalodon_fx.cpp)
@@ -578,7 +584,7 @@ void VulkanEngine::sharks_tick(float dt) {
             if (sh.wake_t <= 0.0f) {
                 sh.wake_t = 1.1f;
                 const glm::vec2 f = sk::fwd2(s.yaw);
-                add_water_ripple(s.pos.x - f.x * 0.4f * sc, s.pos.z - f.y * 0.4f * sc, 0.016f);
+                eng.sys<WaterSys>().add_water_ripple(s.pos.x - f.x * 0.4f * sc, s.pos.z - f.y * 0.4f * sc, 0.016f);
             }
         }
         if (sh.palette >= 0) now.push_back(sh);
@@ -629,29 +635,29 @@ void draw_all(VkCommandBuffer cmd, VkPipelineLayout layout, VkShaderStageFlags s
 }  // namespace
 
 // The world pass, after the people.
-void VulkanEngine::draw_sharks(VkCommandBuffer cmd) {
+void SharksSys::draw_sharks(VkCommandBuffer cmd) {
     const Sharks& S = SH();
-    if (S.draw.empty() || !skin_pipeline()) return;
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skin_pipeline());
-    draw_all(cmd, pipeline_layout_, kPushConstantStages, S, current_frame_view_.vp, prev_view_proj_, prev_view_proj_valid_);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
+    if (S.draw.empty() || !eng.skin_pipeline()) return;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.skin_pipeline());
+    draw_all(cmd, eng.pipeline_layout_, kPushConstantStages, S, eng.current_frame_view_.vp, eng.prev_view_proj_, eng.prev_view_proj_valid_);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.world_pipeline());
 }
 
 // The depth pre-pass: the same vertex shader and the same matrices as the colour pass (the same
 // depth to the last bit), no colour. The water's cut-out finds them here (terrain_rm_main_water.glsl).
-void VulkanEngine::draw_sharks_depth(VkCommandBuffer cmd) {
+void SharksSys::draw_sharks_depth(VkCommandBuffer cmd) {
     Sharks& S = SH();
-    if (S.draw.empty() || !skin_vert_module_ || !depth_frag_module_) return;
+    if (S.draw.empty() || !eng.skin_vert_module_ || !eng.depth_frag_module_) return;
     if (!S.depth_pipeline) {
         if (S.depth_failed) return;
         S.depth_failed = true;
         vkpipe::GraphicsPipelineConfig cfg{};
-        cfg.vert = skin_vert_module_;
-        cfg.frag = depth_frag_module_;
-        cfg.layout = pipeline_layout_;
+        cfg.vert = eng.skin_vert_module_;
+        cfg.frag = eng.depth_frag_module_;
+        cfg.layout = eng.pipeline_layout_;
         cfg.color_formats.clear();
         cfg.color_attachment_count = 0;
-        cfg.depth_format = depth_format_;
+        cfg.depth_format = eng.depth_format_;
         cfg.cull = VK_CULL_MODE_NONE;
         cfg.depth_test = true; cfg.depth_write = true;
         cfg.depth_compare = VK_COMPARE_OP_LESS;
@@ -665,12 +671,12 @@ void VulkanEngine::draw_sharks_depth(VkCommandBuffer cmd) {
             { 4, 1, VK_FORMAT_R32G32B32_SFLOAT, uint32_t(offsetof(Vertex, normal)) },
             { 5, 1, VK_FORMAT_R32G32_SFLOAT,    uint32_t(offsetof(Vertex, uv)) },
         };
-        S.depth_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+        S.depth_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
         if (!S.depth_pipeline) { log::warnf("[sharks] no depth pipeline: they are not seen through the water's surface"); return; }
         S.depth_failed = false;
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.depth_pipeline);
-    draw_all(cmd, pipeline_layout_, kPushConstantStages, S, current_frame_view_.vp, prev_view_proj_, prev_view_proj_valid_);
+    draw_all(cmd, eng.pipeline_layout_, kPushConstantStages, S, eng.current_frame_view_.vp, eng.prev_view_proj_, eng.prev_view_proj_valid_);
 }
 
 

@@ -18,6 +18,7 @@
 // with these pictures draws them as RGBA8 and packs them (BC7, every level) on a worker into cache/kit_atlas.bc7; later
 // starts read that file and decode no picture. VIBE_KIT_RGBA8=1: as before.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_initializers.h"
 #include "engine/log.h"
 #include "engine/cache_dir.h"
@@ -83,7 +84,7 @@ uint64_t sources_stamp() {
 }
 }  // namespace
 
-void VulkanEngine::init_kit_atlas() {
+void GroundSys::init_kit_atlas() {
     KitAtlas& K = g_kit;
     struct Lv { uint32_t w, h; size_t off[6]; };
     std::vector<Lv> lv;
@@ -223,18 +224,18 @@ void VulkanEngine::init_kit_atlas() {
     ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE; ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci, &K.image, &K.alloc, nullptr), "kit atlas image");
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &K.image, &K.alloc, nullptr), "kit atlas image");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = K.image; vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY; vci.format = format;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, uint32_t(lv.size()), 0, count };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &K.view), "kit atlas view");
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &K.view), "kit atlas view");
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     si.magFilter = si.minFilter = VK_FILTER_LINEAR; si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = 8.0f; si.maxLod = VK_LOD_CLAMP_NONE;
-    vk_check(vkCreateSampler(device_, &si, nullptr, &K.sampler), "kit atlas sampler");
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &K.sampler), "kit atlas sampler");
 
     VkBuffer stage = VK_NULL_HANDLE; VmaAllocation stage_alloc = nullptr; VmaAllocationInfo info{};
     VkBufferCreateInfo bci{};
@@ -242,10 +243,10 @@ void VulkanEngine::init_kit_atlas() {
     VmaAllocationCreateInfo sci{};
     sci.usage = VMA_MEMORY_USAGE_AUTO;
     sci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    vk_check(vmaCreateBuffer(allocator_, &bci, &sci, &stage, &stage_alloc, &info), "kit atlas staging");
+    vk_check(vmaCreateBuffer(eng.allocator_, &bci, &sci, &stage, &stage_alloc, &info), "kit atlas staging");
     std::memcpy(info.pMappedData, all.data(), all.size());
-    vmaFlushAllocation(allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    vmaFlushAllocation(eng.allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         vkinit::transition_image(cb, K.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         std::vector<VkBufferImageCopy> cp;
         for (size_t m = 0; m < lv.size(); ++m)
@@ -259,26 +260,26 @@ void VulkanEngine::init_kit_atlas() {
         vkCmdCopyBufferToImage(cb, stage, K.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(cp.size()), cp.data());
         vkinit::transition_image(cb, K.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
-    vmaDestroyBuffer(allocator_, stage, stage_alloc);
+    vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
 
     VkDescriptorImageInfo ii{ K.sampler, K.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkWriteDescriptorSet wr{};
     wr.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    wr.dstSet = scene_desc_set_;
+    wr.dstSet = eng.scene_desc_set_;
     wr.dstBinding = 68;
     wr.descriptorCount = 1;
     wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     wr.pImageInfo = &ii;
-    vkUpdateDescriptorSets(device_, 1, &wr, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 1, &wr, 0, nullptr);
     if (ok) log::infof("[kit] mesh atlas: %d x %d, %u layers, %zu levels, %.1f MB%s", w, h, count, lv.size(), double(all.size()) / 1048576.0, packed ? " (packed)" : "");
 }
 
-void VulkanEngine::destroy_kit_atlas() {
+void GroundSys::destroy_kit_atlas() {
     jobs::wait(g_pack_job);
     KitAtlas& K = g_kit;
-    if (K.sampler) vkDestroySampler(device_, K.sampler, nullptr);
-    if (K.view) vkDestroyImageView(device_, K.view, nullptr);
-    if (K.image) vmaDestroyImage(allocator_, K.image, K.alloc);
+    if (K.sampler) vkDestroySampler(eng.device_, K.sampler, nullptr);
+    if (K.view) vkDestroyImageView(eng.device_, K.view, nullptr);
+    if (K.image) vmaDestroyImage(eng.allocator_, K.image, K.alloc);
     K = KitAtlas{};
 }
 

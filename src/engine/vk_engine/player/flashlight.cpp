@@ -18,6 +18,7 @@
 // flashlight_beam), so it is a clean cone at full resolution.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/combat.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/audio.h"
@@ -116,18 +117,18 @@ void lathe(std::vector<Vertex>& v, std::vector<uint32_t>& ix, const std::vector<
 // Model
 // ---------------------------------------------------------------------
 
-void VulkanEngine::init_flashlight_meshes() {
+void CombatSys::init_flashlight_meshes() {
     auto build = [&](Mesh& out, const std::vector<ProfPt>& prof, const LatheOpts& o) {
         std::vector<Vertex> v;
         std::vector<uint32_t> ix;
         lathe(v, ix, prof, o);
-        out = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,
+        out = create_mesh_from_data(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                                     v.data(), uint32_t(v.size()), ix.data(), uint32_t(ix.size()));
     };
     // 0: body + head, anodised aluminium (metres; tail at +z, front at -z).
     {
         LatheOpts o; o.knurl_z0 = 0.040f; o.knurl_z1 = -0.036f;
-        build(flash_mesh_[0], {
+        build(eng.flash_mesh_[0], {
             { 0.0760f, 0.0000f }, { 0.0760f, 0.0108f }, { 0.0745f, 0.0126f }, { 0.0700f, 0.0134f },   // tail cap
             { 0.0560f, 0.0134f }, { 0.0548f, 0.0122f }, { 0.0520f, 0.0122f }, { 0.0508f, 0.0134f },   // groove
             { 0.0460f, 0.0134f }, { 0.0448f, 0.0126f }, { 0.0420f, 0.0126f },
@@ -142,22 +143,22 @@ void VulkanEngine::init_flashlight_meshes() {
         }, o);
     }
     // 1: strike bezel, stainless steel, scalloped front edge.
-    build(flash_mesh_[1], {
+    build(eng.flash_mesh_[1], {
         { -0.1100f, 0.0160f }, { -0.1100f, 0.0194f }, { -0.1118f, 0.0200f }, { -0.1205f, 0.0200f },
         { -0.1222f, 0.0194f, true }, { -0.1222f, 0.0166f, true }, { -0.1150f, 0.0160f },
     }, LatheOpts{});
     // 2: reflector, chrome, a deep dish from the bezel down to the emitter.
     {
         LatheOpts o; o.inward = true;
-        build(flash_mesh_[2], {
+        build(eng.flash_mesh_[2], {
             { -0.1150f, 0.0160f }, { -0.1100f, 0.0146f }, { -0.1040f, 0.0124f }, { -0.0985f, 0.0098f },
             { -0.0945f, 0.0070f }, { -0.0920f, 0.0042f }, { -0.0912f, 0.0030f },
         }, o);
     }
     // 3: emitter (the LED die), a small disc at the bottom of the dish.
-    build(flash_mesh_[3], { { -0.0914f, 0.0030f }, { -0.0914f, 0.0000f } }, LatheOpts{});
+    build(eng.flash_mesh_[3], { { -0.0914f, 0.0030f }, { -0.0914f, 0.0000f } }, LatheOpts{});
     // 4: front glass, a disc just inside the bezel.
-    build(flash_mesh_[4], { { -0.1160f, 0.0160f }, { -0.1160f, 0.0000f } }, LatheOpts{});
+    build(eng.flash_mesh_[4], { { -0.1160f, 0.0160f }, { -0.1160f, 0.0000f } }, LatheOpts{});
     // 6: unit sphere (finger joints, palm, wrist).
     {
         std::vector<ProfPt> pr;
@@ -166,32 +167,32 @@ void VulkanEngine::init_flashlight_meshes() {
             pr.push_back({ std::cos(a), std::sin(a) });
         }
         LatheOpts o; o.segs = 28;
-        build(flash_mesh_[6], pr, o);
+        build(eng.flash_mesh_[6], pr, o);
     }
     // 7: forearm in a jacket sleeve: from the elbow end (+z, open, off screen)
     // down to the cuff at the wrist (z = 0).
     {
         LatheOpts o; o.segs = 40;
-        build(flash_mesh_[7], {
+        build(eng.flash_mesh_[7], {
             { 0.340f, 0.052f }, { 0.240f, 0.050f }, { 0.120f, 0.043f }, { 0.050f, 0.037f }, { 0.022f, 0.0345f },
             { 0.020f, 0.0365f }, { 0.004f, 0.0365f }, { 0.000f, 0.0345f }, { 0.000f, 0.0270f },
         }, o);
     }
     // 5: tail switch boot, a rubber dome.
-    build(flash_mesh_[5], {
+    build(eng.flash_mesh_[5], {
         { 0.0760f, 0.0098f }, { 0.0790f, 0.0094f }, { 0.0812f, 0.0080f }, { 0.0826f, 0.0054f }, { 0.0832f, 0.0000f },
     }, LatheOpts{});
 }
 
-void VulkanEngine::destroy_flashlight_meshes() {
-    for (Mesh& m : flash_mesh_)
-        if (m.vertex_buffer) { destroy_mesh(allocator_, m); m = Mesh{}; }
+void CombatSys::destroy_flashlight_meshes() {
+    for (Mesh& m : eng.flash_mesh_)
+        if (m.vertex_buffer) { destroy_mesh(eng.allocator_, m); m = Mesh{}; }
 }
 
-void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& vp) {
-    if (!flash_mesh_[0].vertex_buffer) return;
-    const glm::mat4 base(glm::vec4(flash_right_, 0.0f), glm::vec4(flash_up_, 0.0f),
-                         glm::vec4(-flash_fwd_, 0.0f), glm::vec4(flash_pos_, 1.0f));
+void CombatSys::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& vp) {
+    if (!eng.flash_mesh_[0].vertex_buffer) return;
+    const glm::mat4 base(glm::vec4(eng.flash_right_, 0.0f), glm::vec4(eng.flash_up_, 0.0f),
+                         glm::vec4(-eng.flash_fwd_, 0.0f), glm::vec4(eng.flash_pos_, 1.0f));
     // material: -1 plain, -2 brushed steel, -3 anodised metal, -4 chrome (cube.frag surface_rough_metal)
     auto part = [&](const Mesh& m, const glm::mat4& local, glm::vec4 color, float material, glm::vec3 emissive, bool full) {
         VkDeviceSize off = 0;
@@ -201,31 +202,31 @@ void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& v
         const glm::mat4 model = base * local;
         pc.mvp = vp * model;
         pc.model = model;
-        pc.prev_mvp = current_frame_view_.camera_fixed_previous(pc.mvp);
+        pc.prev_mvp = eng.current_frame_view_.camera_fixed_previous(pc.mvp);
         pc.color = color;
         pc.emissive = glm::vec4(emissive, full ? 1.0f : 0.0f);
         pc.tex_params = glm::vec4(material, -1.0f, 1.0f, 0.0f);
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
     };
     const glm::mat4 I(1.0f);
     const glm::vec3 none(0.0f);
     const glm::vec3 warm(1.0f, 0.95f, 0.84f);
-    part(flash_mesh_[0], I, glm::vec4(0.060f, 0.062f, 0.068f, 1.0f), -3.0f, none, false);       // body: black anodised
-    part(flash_mesh_[1], I, glm::vec4(0.62f, 0.63f, 0.65f, 1.0f), -2.0f, none, false);           // bezel: steel
-    part(flash_mesh_[2], I, glm::vec4(0.92f, 0.92f, 0.90f, 1.0f), -4.0f, warm * 1.2f, false);    // reflector: lit chrome
+    part(eng.flash_mesh_[0], I, glm::vec4(0.060f, 0.062f, 0.068f, 1.0f), -3.0f, none, false);       // body: black anodised
+    part(eng.flash_mesh_[1], I, glm::vec4(0.62f, 0.63f, 0.65f, 1.0f), -2.0f, none, false);           // bezel: steel
+    part(eng.flash_mesh_[2], I, glm::vec4(0.92f, 0.92f, 0.90f, 1.0f), -4.0f, warm * 1.2f, false);    // reflector: lit chrome
     // The emitter and the glowing front glass are fully emissive, and that
     // material draws on top of everything: from behind the lamp (the only way
     // the player ever sees it) they showed through the head as a white disc.
     // Only drawn when the lamp actually faces the eye.
-    if (glm::dot(flash_fwd_, glm::vec3(current_frame_view_.inv_view[2])) > 0.2f) {
-        part(flash_mesh_[3], I, glm::vec4(warm, 1.0f), -1.0f, warm * 30.0f, true);               // emitter
-        part(flash_mesh_[4], I, glm::vec4(warm, 1.0f), -1.0f, warm * 2.2f, true);                // glass glow
+    if (glm::dot(eng.flash_fwd_, glm::vec3(eng.current_frame_view_.inv_view[2])) > 0.2f) {
+        part(eng.flash_mesh_[3], I, glm::vec4(warm, 1.0f), -1.0f, warm * 30.0f, true);               // emitter
+        part(eng.flash_mesh_[4], I, glm::vec4(warm, 1.0f), -1.0f, warm * 2.2f, true);                // glass glow
     }
-    part(flash_mesh_[5], I, glm::vec4(0.020f, 0.020f, 0.021f, 1.0f), -1.0f, none, false);        // rubber switch
+    part(eng.flash_mesh_[5], I, glm::vec4(0.020f, 0.020f, 0.021f, 1.0f), -1.0f, none, false);        // rubber switch
     // Pocket clip: a steel strip along the top, with its mounting ring.
     auto box = [&](glm::vec3 c, glm::vec3 half, glm::vec4 col, float mat) {
-        part(cube_mesh_, glm::translate(I, c) * glm::scale(I, half * 2.0f), col, mat, none, false);
+        part(eng.cube_mesh_, glm::translate(I, c) * glm::scale(I, half * 2.0f), col, mat, none, false);
     };
     const glm::vec4 steel(0.60f, 0.61f, 0.63f, 1.0f);
     // (on the left side, clear of the thumb)
@@ -233,7 +234,7 @@ void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& v
     box(glm::vec3(-0.0142f, 0.0f, 0.0535f), glm::vec3(0.0012f, 0.0040f, 0.0016f), steel, -2.0f);
     box(glm::vec3(-0.0152f, 0.0f, -0.0040f), glm::vec3(0.0010f, 0.0032f, 0.0020f), steel, -2.0f);
 
-    if (body_drawn_) return;          // the soldier's own hand holds it (player_body.cpp)
+    if (eng.body_drawn_) return;          // the soldier's own hand holds it (player_body.cpp)
     // ---- The hand that holds it: a gloved right fist around the grip
     // (palm on the right, fingers wrapped under and round to the left,
     // thumb along the top), and the forearm in a jacket sleeve running
@@ -241,7 +242,7 @@ void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& v
     // cylinders. ----
     const glm::vec4 glove(0.030f, 0.031f, 0.034f, 1.0f), sleeve(0.085f, 0.105f, 0.075f, 1.0f);
     auto ball = [&](glm::vec3 c, glm::vec3 radii, glm::vec4 col) {
-        part(flash_mesh_[6], glm::translate(I, c) * glm::scale(I, radii), col, -1.0f, none, false);
+        part(eng.flash_mesh_[6], glm::translate(I, c) * glm::scale(I, radii), col, -1.0f, none, false);
     };
     // Matrix whose Y axis runs from a to b (cylinder_mesh_: radius 1, half height 1 along Y).
     auto bone = [&](glm::vec3 a, glm::vec3 b, float r, glm::vec4 col) {
@@ -252,7 +253,7 @@ void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& v
         const glm::vec3 x = glm::normalize(glm::cross(y, std::abs(y.z) < 0.9f ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0)));
         const glm::vec3 z = glm::cross(x, y);
         const glm::mat4 R(glm::vec4(x, 0.0f), glm::vec4(y, 0.0f), glm::vec4(z, 0.0f), glm::vec4((a + b) * 0.5f, 1.0f));
-        part(cylinder_mesh_, R * glm::scale(I, glm::vec3(r, len * 0.5f, r)), col, -1.0f, none, false);
+        part(eng.cylinder_mesh_, R * glm::scale(I, glm::vec3(r, len * 0.5f, r)), col, -1.0f, none, false);
     };
     const float kGrip = 0.0126f + 0.0058f;                 // torch radius + half a finger
     auto ring = [&](float deg, float zc) {
@@ -286,7 +287,7 @@ void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& v
         const glm::vec3 ax = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), az));
         const glm::vec3 ay = glm::cross(az, ax);
         const glm::mat4 A(glm::vec4(ax, 0.0f), glm::vec4(ay, 0.0f), glm::vec4(az, 0.0f), glm::vec4(wrist + az * 0.010f, 1.0f));
-        part(flash_mesh_[7], A, sleeve, -1.0f, none, false);
+        part(eng.flash_mesh_[7], A, sleeve, -1.0f, none, false);
     }
 }
 
@@ -294,49 +295,49 @@ void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& v
 // Sway
 // ---------------------------------------------------------------------
 
-void VulkanEngine::tick_flashlight(float dt) {
+void CombatSys::tick_flashlight(float dt) {
     // F toggles (edge), not while typing in a text field or in the menu.
-    const bool down = in_flashlight_;      // (F, or the controller's button: menu, Controls)
-    if (!inventory_.starter) { flashlight_on_ = false; flash_key_prev_ = down; return; }
-    const bool typing = imgui_initialized_ && ImGui::GetIO().WantTextInput;
+    const bool down = eng.in_flashlight_;      // (F, or the controller's button: menu, Controls)
+    if (!eng.inventory_.starter) { eng.flashlight_on_ = false; eng.flash_key_prev_ = down; return; }
+    const bool typing = eng.imgui_initialized_ && ImGui::GetIO().WantTextInput;
     static const bool kTestOn = std::getenv("VIBE_TEST_FLASHLIGHT") != nullptr;
-    if (kTestOn && frame_number_ == 5) flashlight_on_ = true;
-    if (down && !flash_key_prev_ && state_ == State::Playing && !typing) {
-        flashlight_on_ = !flashlight_on_;
-        flash_init_ = false;
-        if (audio_) audio_->play_local(ClipID::Jump, 0.25f, 0.02f, 1.9f);   // a small click
-        log::infof("[flashlight] %s", flashlight_on_ ? "on" : "off");
+    if (kTestOn && eng.frame_number_ == 5) eng.flashlight_on_ = true;
+    if (down && !eng.flash_key_prev_ && eng.state_ == State::Playing && !typing) {
+        eng.flashlight_on_ = !eng.flashlight_on_;
+        eng.flash_init_ = false;
+        if (eng.audio_) eng.audio_->play_local(ClipID::Jump, 0.25f, 0.02f, 1.9f);   // a small click
+        log::infof("[flashlight] %s", eng.flashlight_on_ ? "on" : "off");
     }
-    flash_key_prev_ = down;
-    if (!flashlight_on_) return;
+    eng.flash_key_prev_ = down;
+    if (!eng.flashlight_on_) return;
 
     dt = glm::clamp(dt, 0.0f, 0.05f);
-    if (!flash_init_) {
-        flash_yaw_ = player_.yaw; flash_pitch_ = player_.pitch;
-        flash_phase_ = 0.0f; flash_move_ = 0.0f;
-        flash_init_ = true;
+    if (!eng.flash_init_) {
+        eng.flash_yaw_ = eng.player_.yaw; eng.flash_pitch_ = eng.player_.pitch;
+        eng.flash_phase_ = 0.0f; eng.flash_move_ = 0.0f;
+        eng.flash_init_ = true;
     }
     // The hand follows the head a moment late.
     const float follow = 1.0f - std::exp(-dt * 13.0f);
-    flash_yaw_   += (player_.yaw - flash_yaw_) * follow;
-    flash_pitch_ += (player_.pitch - flash_pitch_) * follow;
+    eng.flash_yaw_   += (eng.player_.yaw - eng.flash_yaw_) * follow;
+    eng.flash_pitch_ += (eng.player_.pitch - eng.flash_pitch_) * follow;
 
     // Step cycle: advances with the distance walked; fades out in the air
     // and when standing.
-    const float speed = glm::length(glm::vec2(player_.velocity.x, player_.velocity.z));
-    const float want_move = (player_.on_ground || player_swimming_) ? glm::clamp(speed / 6.0f, 0.0f, 1.3f) : 0.15f;
-    flash_move_ += (want_move - flash_move_) * (1.0f - std::exp(-dt * 7.0f));
-    flash_phase_ += speed * dt * 1.25f;
+    const float speed = glm::length(glm::vec2(eng.player_.velocity.x, eng.player_.velocity.z));
+    const float want_move = (eng.player_.on_ground || eng.player_swimming_) ? glm::clamp(speed / 6.0f, 0.0f, 1.3f) : 0.15f;
+    eng.flash_move_ += (want_move - eng.flash_move_) * (1.0f - std::exp(-dt * 7.0f));
+    eng.flash_phase_ += speed * dt * 1.25f;
     const float t = static_cast<float>(glfwGetTime());
-    const float s1 = std::sin(flash_phase_), s2 = std::sin(flash_phase_ * 2.0f);
+    const float s1 = std::sin(eng.flash_phase_), s2 = std::sin(eng.flash_phase_ * 2.0f);
     // Position bob (m) and aim bob (rad): a sideways sway once per two steps,
     // a vertical dip every step, plus a slow idle drift.
-    const float bob_x = 0.014f * s1 * flash_move_ + 0.0020f * std::sin(t * 0.9f);
+    const float bob_x = 0.014f * s1 * eng.flash_move_ + 0.0020f * std::sin(t * 0.9f);
     // (a smooth dip per step: |sin| has a kink at every footfall, which read as a jerk)
-    const float bob_y = -0.009f * (0.5f - 0.5f * std::cos(2.0f * flash_phase_)) * flash_move_ + 0.0025f * std::sin(t * 1.3f + 1.0f);
-    const float aim_yaw   = 0.016f * s1 * flash_move_ + 0.0030f * std::sin(t * 0.7f + 2.0f);
-    const float aim_pitch = 0.011f * s2 * flash_move_ + 0.0030f * std::sin(t * 1.1f);
-    const float roll      = 0.035f * s1 * flash_move_;
+    const float bob_y = -0.009f * (0.5f - 0.5f * std::cos(2.0f * eng.flash_phase_)) * eng.flash_move_ + 0.0025f * std::sin(t * 1.3f + 1.0f);
+    const float aim_yaw   = 0.016f * s1 * eng.flash_move_ + 0.0030f * std::sin(t * 0.7f + 2.0f);
+    const float aim_pitch = 0.011f * s2 * eng.flash_move_ + 0.0030f * std::sin(t * 1.1f);
+    const float roll      = 0.035f * s1 * eng.flash_move_;
 
     auto basis = [](float yaw, float pitch, glm::vec3& f, glm::vec3& r, glm::vec3& u) {
         const float cp = std::cos(pitch), sp = std::sin(pitch);
@@ -345,35 +346,35 @@ void VulkanEngine::tick_flashlight(float dt) {
         u = glm::cross(r, f);
     };
     glm::vec3 cf, cr, cu;                                   // where the head looks
-    basis(player_.yaw, player_.pitch, cf, cr, cu);
+    basis(eng.player_.yaw, eng.player_.pitch, cf, cr, cu);
     glm::vec3 f, r, u;                                      // where the lamp points
     // (held on the right, so it is toed in a touch toward what the eye looks at)
-    basis(flash_yaw_ + aim_yaw - 0.014f, flash_pitch_ + aim_pitch + 0.006f, f, r, u);
+    basis(eng.flash_yaw_ + aim_yaw - 0.014f, eng.flash_pitch_ + aim_pitch + 0.006f, f, r, u);
     // Roll about the beam axis.
     const float cr_ = std::cos(roll), sr_ = std::sin(roll);
     const glm::vec3 r2 = r * cr_ + u * sr_, u2 = u * cr_ - r * sr_;
 
-    flash_fwd_ = glm::normalize(f);
-    flash_right_ = r2;
-    flash_up_ = u2;
+    eng.flash_fwd_ = glm::normalize(f);
+    eng.flash_right_ = r2;
+    eng.flash_up_ = u2;
     // Held low on the right, a forearm's length ahead.
     // Stored relative to the eye: the camera position is interpolated between
     // physics ticks, and the lamp must ride on THAT position (anchored to the
     // raw tick position it shook against the view while walking). The frame
     // re-anchors it once the camera is known (begin_frame_commands).
-    flash_off_ = cr * (0.118f + bob_x) + cu * (-0.118f + bob_y) + cf * 0.275f;
-    flash_pos_ = player_.eye_position() + flash_off_;
+    eng.flash_off_ = cr * (0.118f + bob_x) + cu * (-0.118f + bob_y) + cf * 0.275f;
+    eng.flash_pos_ = eng.player_.eye_position() + eng.flash_off_;
     // Test hook: VIBE_TEST_FLASHVIEW=<deg> holds the lamp in front of the eye, turned by that angle (model inspection).
     static const char* kView = std::getenv("VIBE_TEST_FLASHVIEW");
     if (kView) {
-        basis(player_.yaw + glm::radians(float(std::atof(kView))), player_.pitch - 0.25f, f, r, u);
-        flash_fwd_ = f; flash_right_ = r; flash_up_ = u;
-        flash_off_ = cf * 0.24f - cu * 0.01f;
-        flash_pos_ = player_.eye_position() + flash_off_;
+        basis(eng.player_.yaw + glm::radians(float(std::atof(kView))), eng.player_.pitch - 0.25f, f, r, u);
+        eng.flash_fwd_ = f; eng.flash_right_ = r; eng.flash_up_ = u;
+        eng.flash_off_ = cf * 0.24f - cu * 0.01f;
+        eng.flash_pos_ = eng.player_.eye_position() + eng.flash_off_;
     }
     // Test hook: VIBE_TEST_FLASHSIDE=<m> moves the lamp that far to the right (shadow check).
     static const char* kSide = std::getenv("VIBE_TEST_FLASHSIDE");
-    if (kSide) { flash_off_ += cr * float(std::atof(kSide)); flash_pos_ = player_.eye_position() + flash_off_; }
+    if (kSide) { eng.flash_off_ += cr * float(std::atof(kSide)); eng.flash_pos_ = eng.player_.eye_position() + eng.flash_off_; }
 }
 
 }  // namespace vibe

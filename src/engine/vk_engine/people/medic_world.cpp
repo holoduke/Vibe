@@ -18,6 +18,10 @@
 // VIBE_MEDIC_CAM=1 (when the paramedics reach a body
 // the eye is put 9 m from it, looking at it - with VIBE_TEST_HOLD it stays; =hold: and the service stands still there; =walk: the same while they carry the stretcher to the body). The speed: VIBE_NPC_FAST.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/npc_dying.h"
@@ -96,23 +100,23 @@ void add_box(game::LevelMesh& lm, glm::vec3 c, glm::vec3 h) {
 
 // A line of hospital.col that is one of the medics' ways (rocket.cpp, while the hospital is placed):
 // `bay x y z yaw`, `out x y z`, `in x y z`, `stop x y z yaw`, `apron x y z`, `door x y z` - from its origin.
-bool VulkanEngine::medic_hospital_line(const char* line, glm::vec3 base) {
-    if (!medic_) return false;
-    if (!service_sites::hospital_line(medic_->site,line,base)) return false;
-    medic_->placed = true; medic_->base = base;
+bool InjurySys::medic_hospital_line(const char* line, glm::vec3 base) {
+    if (!eng.medic_) return false;
+    if (!service_sites::hospital_line(eng.medic_->site,line,base)) return false;
+    eng.medic_->placed = true; eng.medic_->base = base;
     return true;
 }
 
 // A body fell (ragdoll.cpp corpse_spawn, the slot already filled): a case for the ambulances. The
 // slot's earlier body (it was the oldest, taken for the new one) is no longer there to fetch.
-void VulkanEngine::cancel_aid(Corpse& c) {
-    if (c.medic_case && medic_ && medic_->sim && !medic_->sim->replica()) medic_->sim->cancel(c.medic_case);
+void InjurySys::cancel_aid(Corpse& c) {
+    if (c.medic_case && eng.medic_ && eng.medic_->sim && !eng.medic_->sim->replica()) eng.medic_->sim->cancel(c.medic_case);
     c.medic_case=0;
 }
 
-void VulkanEngine::medic_corpse_fell(Corpse& c, glm::vec3 hit_pos, const MpAvatar* from) {
-    if (!medic_ || !medic_->sim) return;
-    npc::Medic& M = *medic_->sim;
+void InjurySys::medic_corpse_fell(Corpse& c, glm::vec3 hit_pos, const MpAvatar* from) {
+    if (!eng.medic_ || !eng.medic_->sim) return;
+    npc::Medic& M = *eng.medic_->sim;
     if (c.medic_case) { M.cancel(c.medic_case); c.medic_case = 0; }
     if (M.replica() || !globe::current().home) return;
     // WOUNDED, NOT DEAD: a person of the NPC world (its body: id 5000 + ...) hit in an arm or a leg - the
@@ -123,7 +127,7 @@ void VulkanEngine::medic_corpse_fell(Corpse& c, glm::vec3 hit_pos, const MpAvata
     int part = -1; float pd = 1e9f;
     for (int k = 0; k < kCorpseParts; ++k) { const float d = glm::distance(c.p0[k], hit_pos); if (d < pd) { pd = d; part = k; } }
     static const bool all = std::getenv("VIBE_MEDIC_WOUND_ALL") != nullptr;
-    const bool npc_body = from && (from->id >= 5000u || (!npc_bodies_.empty() && from >= &npc_bodies_.front() && from <= &npc_bodies_.back()));      // (dying with a clip: npc_dying_, id 5000 + ...; without: one of npc_bodies_)
+    const bool npc_body = from && (from->id >= 5000u || (!eng.npc_bodies_.empty() && from >= &eng.npc_bodies_.front() && from <= &eng.npc_bodies_.back()));      // (dying with a clip: npc_dying_, id 5000 + ...; without: one of npc_bodies_)
     // (struck by a car - car_hits.cpp: hurt or dead by the speed of the blow, decided there: Corpse::fate)
     // A death animation can move the limb nearest the original point.
     // Preserve the actual outcome through that animation and the hand-off.
@@ -131,7 +135,7 @@ void VulkanEngine::medic_corpse_fell(Corpse& c, glm::vec3 hit_pos, const MpAvata
         c.fate = from->shot_result == MpAvatar::ShotResult::Rescue ? 1 : 0;
     const bool wounded = npc_body && (all || (c.fate >= 0 ? c.fate == 1 : (part >= 3 && pd < 0.6f)));
     c.medic_case = M.report(c.origin, wounded ? npc::Medic::CaseKind::Wounded : npc::Medic::CaseKind::Dead);
-    ++medic_->reported;
+    ++eng.medic_->reported;
     if (std::getenv("VIBE_LOG_MEDIC"))
         log::infof("[medic] %s at (%.1f, %.1f, %.1f) (hit nearest ragdoll part %d): case %u; %d ambulances ready, %d cases waiting", wounded ? "somebody wounded" : "a body", c.origin.x, c.origin.y, c.origin.z, part, c.medic_case, M.ready(), M.waiting());
 }
@@ -139,25 +143,25 @@ void VulkanEngine::medic_corpse_fell(Corpse& c, glm::vec3 hit_pos, const MpAvata
 // Whether a body that has lain its time is kept: while its case is open (the ambulance is on its way)
 // - for at most a quarter of an hour; on a machine that only follows the host, while the host's
 // service may still come for it (ten minutes).
-bool VulkanEngine::medic_keeps_corpse(const Corpse& c) const {
-    if (!medic_ || !medic_->sim) return false;
-    if (medic_->sim->replica()) return c.age < 600.0f;
-    return c.medic_case && c.age < 900.0f && medic_->sim->open_case(c.medic_case);
+bool InjurySys::medic_keeps_corpse(const Corpse& c) const {
+    if (!eng.medic_ || !eng.medic_->sim) return false;
+    if (eng.medic_->sim->replica()) return c.age < 600.0f;
+    return c.medic_case && c.age < 900.0f && eng.medic_->sim->open_case(c.medic_case);
 }
 
-void VulkanEngine::medic_obstacles(std::vector<npc::Obstacle>& obs) const {
-    if (!medic_) return;
-    for (size_t k = 0; k < medic_->units.size(); ++k) {
-        const npc::Medic::Unit& u = medic_->units[k];
-        if (!medic_->site.access_at(u.pos) && highway::distance(u.pos.x, u.pos.z) > 20.0f) continue;
+void InjurySys::medic_obstacles(std::vector<npc::Obstacle>& obs) const {
+    if (!eng.medic_) return;
+    for (size_t k = 0; k < eng.medic_->units.size(); ++k) {
+        const npc::Medic::Unit& u = eng.medic_->units[k];
+        if (!eng.medic_->site.access_at(u.pos) && highway::distance(u.pos.x, u.pos.z) > 20.0f) continue;
         npc::Obstacle o;
         o.id = 60000u + uint32_t(k); o.pos = u.pos; o.yaw = u.yaw;
         o.vel = glm::vec3(std::sin(u.yaw), 0.0f, -std::cos(u.yaw)) * u.speed;
         o.half_w = 1.02f; o.half_l = 2.70f;
         obs.push_back(o);
     }
-    if (medic_->fire.placed) for (int i=0;i<npc::FireService::fleet;++i) {
-        const auto& t=medic_->fire.trucks[i];
+    if (eng.medic_->fire.placed) for (int i=0;i<npc::FireService::fleet;++i) {
+        const auto& t=eng.medic_->fire.trucks[i];
         npc::Obstacle truck;
         truck.id=61000u+i; truck.pos=t.p-t.forward()*1.22f; truck.yaw=t.yaw;
         truck.vel=t.forward()*t.speed; truck.half_w=1.81f; truck.half_l=5.84f;
@@ -165,9 +169,9 @@ void VulkanEngine::medic_obstacles(std::vector<npc::Obstacle>& obs) const {
     }
 }
 
-void VulkanEngine::medic_tick(float dt, float fast) {
-    if (!medic_) return;
-    MedicState& S = *medic_;
+void InjurySys::medic_tick(float dt, float fast) {
+    if (!eng.medic_) return;
+    MedicState& S = *eng.medic_;
     // ---- made once the roads and the hospital are there
     if (!S.sim && !S.tried) {
         static const bool off = std::getenv("VIBE_NO_MEDIC") != nullptr;
@@ -181,7 +185,7 @@ void VulkanEngine::medic_tick(float dt, float fast) {
         auto lines = service_sites::roads(nullptr,nullptr,true);
         const auto t0 = std::chrono::steady_clock::now();
         sim->set_roads(lines);
-        sim->set_ground([this](float x, float z) { return people_ground(x, z); });
+        sim->set_ground([this](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); });
         // What stands off the road (npc/medic.h set_solid: an ambulance going round a standing queue
         // over the verge): the level's boxes, the streamed trees' trunks, the airfield's and the
         // quarry's, the object fields', the guard rails, the rock formations. Asked a few times a
@@ -198,21 +202,21 @@ void VulkanEngine::medic_tick(float dt, float fast) {
             static std::vector<collision::AABB> near_boxes;
             static glm::vec3 near_at(1e9f);
             static size_t near_sig = 0;
-            const size_t sig = world_.aabbs.size() + wv_cols_.size() * 31u + obj_cols_.size() * 19u + size_t(pkg_colliders_gen()) * 131u;
+            const size_t sig = eng.world_.aabbs.size() + eng.wv_cols_.size() * 31u + eng.obj_cols_.size() * 19u + size_t(eng.sys<PackagesSys>().pkg_colliders_gen()) * 131u;
             if (sig != near_sig || glm::distance(glm::vec2(p.x, p.z), glm::vec2(near_at.x, near_at.z)) > 80.0f) {
                 near_sig = sig; near_at = p;
                 near_boxes.clear();
                 const auto take = [&](const collision::AABB& a) {
                     if (a.max.x > p.x - 260.0f && a.min.x < p.x + 260.0f && a.max.z > p.z - 260.0f && a.min.z < p.z + 260.0f) near_boxes.push_back(a);
                 };
-                for (const auto& a : world_.aabbs) take(a);
-                for (const auto& a : pkg_colliders()) take(a);
-                for (const auto& a : wv_cols_) take(a);
-                for (const auto& a : obj_cols_) take(a);
+                for (const auto& a : eng.world_.aabbs) take(a);
+                for (const auto& a : eng.sys<PackagesSys>().pkg_colliders()) take(a);
+                for (const auto& a : eng.wv_cols_) take(a);
+                for (const auto& a : eng.obj_cols_) take(a);
             }
             for (const auto& a : near_boxes) if (hit(a)) return true;
             std::vector<PhysicsWorld::OrientedBox> rails;
-            hw_rail_boxes(p, r + 3.0f, rails);
+            eng.sys<RoadFurnitureSys>().hw_rail_boxes(p, r + 3.0f, rails);
             for (const auto& b : rails) {
                 const glm::vec2 d(p.x - b.center.x, p.z - b.center.z);
                 const float cs = std::cos(b.yaw), sn = std::sin(b.yaw);
@@ -246,10 +250,10 @@ void VulkanEngine::medic_tick(float dt, float fast) {
     npc::Medic& M = *S.sim;
     static const bool lg = std::getenv("VIBE_LOG_MEDIC") != nullptr;
     // ---- the network: the host's service is the service
-    const net::Role role = net_ ? net_->role() : net::Role::Off;
+    const net::Role role = eng.net_ ? eng.net_->role() : net::Role::Off;
     if (role == net::Role::Client) {
         std::vector<uint8_t> m;
-        if (net_->take_medic(m) && !M.apply(m.data(), m.size())) log::warnf("[medic] a damaged state from the host (%zu bytes)", m.size());
+        if (eng.net_->take_medic(m) && !M.apply(m.data(), m.size())) log::warnf("[medic] a damaged state from the host (%zu bytes)", m.size());
     } else if (M.replica()) {
         M.populate();                                      // (the host left: this machine runs it now - all ready again)
         log::infof("[medic] the host is gone: this machine runs the ambulances now");
@@ -261,21 +265,21 @@ void VulkanEngine::medic_tick(float dt, float fast) {
             const int fields=std::sscanf(entry, "%d,%d,%f", &at, &kind, &ahead);
             entry=std::strchr(entry,'+');
             if (entry) ++entry;
-            if (fields<1 || int(frame_number_) != at || !std::isfinite(ahead)) continue;
-            const glm::vec3 f(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
-            glm::vec3 p = player_.position + f * ahead;
-            p.y = people_ground(p.x, p.z);
+            if (fields<1 || int(eng.frame_number_) != at || !std::isfinite(ahead)) continue;
+            const glm::vec3 f(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw));
+            glm::vec3 p = eng.player_.position + f * ahead;
+            p.y = eng.sys<CarGroundSys>().people_ground(p.x, p.z);
             const uint32_t id = M.report(p, kind ? npc::Medic::CaseKind::Wounded : npc::Medic::CaseKind::Dead);
             log::infof("[medic] test: a case (%s) at (%.1f, %.1f, %.1f): case %u", kind ? "wounded" : "dead", p.x, p.y, p.z, id);
         }
     }
     // ---- the bodies of the open cases: where they lie now
-    if (!M.replica() && physics_ && (S.move_t -= dt) <= 0.0f) {
+    if (!M.replica() && eng.physics_ && (S.move_t -= dt) <= 0.0f) {
         S.move_t = 1.0f;
-        for (Corpse& c : corpses_) {
+        for (Corpse& c : eng.corpses_) {
             if (!c.rag || !c.medic_case) continue;
             glm::vec3 p = c.p0[0]; glm::quat q = c.q0[0];
-            if (physics_->ragdoll_part(c.rag, 0, p, q)) M.move_case(c.medic_case, p);
+            if (eng.physics_->ragdoll_part(c.rag, 0, p, q)) M.move_case(c.medic_case, p);
         }
     }
     // ---- step it
@@ -294,7 +298,7 @@ void VulkanEngine::medic_tick(float dt, float fast) {
             S.scan=.2f;
             S.alarms.clear();
             gpup::fire_candidates(brigade.base,20000.f,0,S.patches);
-            if (cdmg_) for (auto& [key,damage] : cdmg_->cars) {
+            if (eng.cdmg_) for (auto& [key,damage] : eng.cdmg_->cars) {
                 const auto& car=*static_cast<const JeepState*>(key);
                 const auto& s=damage->st;
                 if (!car.posed || !damage->model || car.dir=="assets/crashtender") continue;
@@ -315,25 +319,25 @@ void VulkanEngine::medic_tick(float dt, float fast) {
         }
         auto obstructed=[&](glm::vec3 a,glm::vec3 b) {
             const float length=glm::length(b-a);
-            return physics_ && length>.001f && physics_->raycast_static(a,(b-a)/length,length).hit;
+            return eng.physics_ && length>.001f && eng.physics_->raycast_static(a,(b-a)/length,length).hit;
         };
         auto cool=[&](const npc::FireCall& call,float litres) {
             for (const auto& patch:S.patches)
                 if (glm::distance(patch.pos,call.at)<4.f) gpup::cool_fire(patch.id,litres);
-            if (!call.vehicle || !cdmg_) return;
-            auto it=cdmg_->cars.find(reinterpret_cast<const void*>(uintptr_t(call.id)));
-            if (it==cdmg_->cars.end()) return;
+            if (!call.vehicle || !eng.cdmg_) return;
+            auto it=eng.cdmg_->cars.find(reinterpret_cast<const void*>(uintptr_t(call.id)));
+            if (it==eng.cdmg_->cars.end()) return;
             auto& damage=*it->second;
             auto& s=damage.st;
             if (s.exploded) damage.since_blast+=litres*.45f;
             else if (s.burn>0) s.burn=std::max(0.f,s.burn-litres*.012f);
             if (s.cool_engine_fire(litres)) ++damage.changes;
         };
-        brigade.update(delta,M.roads(),vspace_ptr(),S.alarms,fire_plume::road_wind(wind_vel_),obstructed,cool,
-                       npc_ ? &npc_->planner() : nullptr);
+        brigade.update(delta,M.roads(),vspace_ptr(),S.alarms,fire_plume::road_wind(eng.wind_vel_),obstructed,cool,
+                       eng.npc_ ? &eng.npc_->planner() : nullptr);
         for (auto& truck:brigade.trucks) {
             const auto& jet=truck.jet;
-            if (!gpup::on() || !jet.count || glm::distance(truck.p,player_.eye_position())>320.f) continue;
+            if (!gpup::on() || !jet.count || glm::distance(truck.p,eng.player_.eye_position())>320.f) continue;
             if ((truck.spray_time-=dt)>0)continue;
             truck.spray_time=1.f/45;
             gpup::Burst drops;
@@ -368,23 +372,23 @@ void VulkanEngine::medic_tick(float dt, float fast) {
         std::vector<uint8_t> m;
         M.serialize(m);
         // (four a second to a client within 600 m of an ambulance, once a second within 2.1 km, every four seconds beyond - server_world.cpp)
-        if (!m.empty()) { std::vector<npc::Medic::Unit> us; M.units(us); std::vector<glm::vec3> where; for (const auto& u : us) where.push_back(u.pos); srv_send_fleet(*net_, 0, m, where, 600.0f); }
+        if (!m.empty()) { std::vector<npc::Medic::Unit> us; M.units(us); std::vector<glm::vec3> where; for (const auto& u : us) where.push_back(u.pos); srv_send_fleet(*eng.net_, 0, m, where, 600.0f); }
     }
     // ---- what was fetched: the body goes (into the ambulance)
     for (const npc::Medic::Done& d : M.take_done()) {
         Corpse* hit = nullptr;
         float best = 6.0f;
-        for (Corpse& c : corpses_) {
+        for (Corpse& c : eng.corpses_) {
             if (!c.rag) continue;
             if (!M.replica() && c.medic_case == d.id) { hit = &c; break; }
             glm::vec3 p = c.p0[0]; glm::quat q = c.q0[0];
-            if (physics_) physics_->ragdoll_part(c.rag, 0, p, q);
+            if (eng.physics_) eng.physics_->ragdoll_part(c.rag, 0, p, q);
             const float dd = glm::distance(p, d.pos);
             if (M.replica() && dd < best) { best = dd; hit = &c; }
         }
-        if (hit && physics_) {                    // (the dead or the wounded: on the stretcher now)
+        if (hit && eng.physics_) {                    // (the dead or the wounded: on the stretcher now)
             finish_fall(*hit);
-            physics_->remove_ragdoll(hit->rag);
+            eng.physics_->remove_ragdoll(hit->rag);
             hit->rag = 0; hit->av.drawn = false; hit->medic_case = 0;
         }
         ++S.fetched;
@@ -416,9 +420,9 @@ void VulkanEngine::medic_tick(float dt, float fast) {
 // The service's ambulances and paramedics as NPC views, after the NPC world's (npc_tick, before the cars
 // are placed): at fixed numbers from npc::kMaxViews on (padding the list with hidden nobodies up to
 // there) - the ambulance k is view first + 3k, its two paramedics + 1 and + 2.
-void VulkanEngine::medic_views(std::vector<npc::View>& views) {
-    if (!medic_ || !medic_->sim || medic_->units.empty()) return;
-    MedicState& S = *medic_;
+void InjurySys::medic_views(std::vector<npc::View>& views) {
+    if (!eng.medic_ || !eng.medic_->sim || eng.medic_->units.empty()) return;
+    MedicState& S = *eng.medic_;
     if (!globe::current().home) return;
     npc::View none;
     none.kind = npc::Kind::Person; none.hidden = true; none.car = npc::kNoCar; none.pos = kAway;
@@ -473,12 +477,12 @@ void VulkanEngine::medic_views(std::vector<npc::View>& views) {
 }
 
 // The stretchers: drawn where the service says (the eye's frame: the parts are moved, not remade).
-void VulkanEngine::medic_place_stretchers() {
-    if (!medic_ || !medic_->sim) return;
-    MedicState& S = *medic_;
+void InjurySys::medic_place_stretchers() {
+    if (!eng.medic_ || !eng.medic_->sim) return;
+    MedicState& S = *eng.medic_;
     if (!S.parts_made) {
         S.parts_made = true;
-        if (jeep_all_.empty()) return;
+        if (eng.jeep_all_.empty()) return;
         std::vector<CastleMeshGpu> made;
         const SBox* sets[3] = { kFrame, kMattress, kBody };
         const size_t counts[3] = { sizeof(kFrame) / sizeof(kFrame[0]), sizeof(kMattress) / sizeof(kMattress[0]), sizeof(kBody) / sizeof(kBody[0]) };
@@ -490,17 +494,17 @@ void VulkanEngine::medic_place_stretchers() {
             lm.tex_albedo = lm.tex_normal = p == 0 ? -2 : -1;
             lm.tint = lm.fallback = tint[p];
             lm.relief = 0.0f;
-            made.push_back(make_mesh_part(lm));
+            made.push_back(eng.sys<PackagesSys>().make_mesh_part(lm));
         }
-        build_mesh_part_blas(made);
-        for (auto& g : made) jeep_owned_.push_back(g);
-        S.first = jeep_draw_.size();
+        eng.sys<PackagesSys>().build_mesh_part_blas(made);
+        for (auto& g : made) eng.jeep_owned_.push_back(g);
+        S.first = eng.jeep_draw_.size();
         const glm::mat4 away = glm::translate(glm::mat4(1.0f), kAway);
         for (int k = 0; k < npc::Medic::kFleet; ++k)
             for (int p = 0; p < 3; ++p) {
                 CastleMeshGpu g = made[size_t(p)];
                 g.xf = g.xf_prev = away; g.bmin = g.bmax = kAway;
-                jeep_draw_.push_back(g);
+                eng.jeep_draw_.push_back(g);
             }
     }
     if (S.first == 0) return;
@@ -511,7 +515,7 @@ void VulkanEngine::medic_place_stretchers() {
         // (the frame stands on its legs 0.45 m over what it is put on: `pos` is the mattress's height)
         const glm::mat4 M = st ? glm::translate(glm::mat4(1.0f), st->pos - glm::vec3(0.0f, 0.05f, 0.0f)) * glm::rotate(glm::mat4(1.0f), -st->yaw, glm::vec3(0.0f, 1.0f, 0.0f)) : away;
         for (int p = 0; p < 3; ++p) {
-            CastleMeshGpu& g = jeep_draw_[S.first + size_t(k) * 3 + size_t(p)];
+            CastleMeshGpu& g = eng.jeep_draw_[S.first + size_t(k) * 3 + size_t(p)];
             const bool show = st && (p < 2 || st->loaded);
             const glm::mat4 X = show ? M : away;
             const bool jump = glm::distance(glm::vec3(g.xf[3]), glm::vec3(X[3])) > 3.0f;
@@ -537,16 +541,16 @@ void VulkanEngine::medic_place_stretchers() {
             if (walk ? !(u.phase == npc::Medic::Phase::CrewOut && u.crew[0].shown && u.crew[0].speed > 0.5f) : u.phase != npc::Medic::Phase::Work) continue;
             const glm::vec3 at = u.stretcher.pos;
             const glm::vec3 from = at + glm::normalize(glm::vec3(std::cos(u.yaw), 0.0f, std::sin(u.yaw)) * 0.8f + glm::vec3(-std::sin(u.yaw), 0.0f, std::cos(u.yaw)) * 0.6f) * 9.0f;
-            player_.position = glm::vec3(from.x, people_ground(from.x, from.z) + 1.7f, from.z);
-            player_.velocity = glm::vec3(0.0f);
-            const glm::vec3 d = at - (player_.position + glm::vec3(0.0f, 0.0f, 0.0f));
-            player_.yaw = std::atan2(d.x, -d.z);
-            player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
-            prev_player_position_ = player_.position;
-            globe_moved_player_ = true;
+            eng.player_.position = glm::vec3(from.x, eng.sys<CarGroundSys>().people_ground(from.x, from.z) + 1.7f, from.z);
+            eng.player_.velocity = glm::vec3(0.0f);
+            const glm::vec3 d = at - (eng.player_.position + glm::vec3(0.0f, 0.0f, 0.0f));
+            eng.player_.yaw = std::atan2(d.x, -d.z);
+            eng.player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+            eng.prev_player_position_ = eng.player_.position;
+            eng.globe_moved_player_ = true;
             S.cam_done = true;
             log::infof("[medic] cam: the eye at (%.1f, %.1f, %.1f) looking at the work at (%.1f, %.1f, %.1f), the ambulance at (%.1f, %.1f, %.1f)",
-                       player_.position.x, player_.position.y, player_.position.z, at.x, at.y, at.z, u.pos.x, u.pos.y, u.pos.z);
+                       eng.player_.position.x, eng.player_.position.y, eng.player_.position.z, at.x, at.y, at.z, u.pos.x, u.pos.y, u.pos.z);
             break;
         }
     }

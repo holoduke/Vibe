@@ -21,6 +21,17 @@
 //
 // Hook: VIBE_TEST_MENU=<page>[:<entry>] (menu_keys below).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/first_run.h"
 #include "engine/vk_engine/state/story.h"
@@ -147,12 +158,12 @@ static void spots_read() {
 // For the map (ui_map.cpp): the level's spots, and a journey to one asked for there.
 const std::vector<game::travel::Resolved>& pause_spots() { spots_read(); return g_pm.spots; }
 
-bool VulkanEngine::menu_travel_to(int spot) {
+bool HudSys::menu_travel_to(int spot) {
     PauseState& G = g_pm;
     spots_read();
     if (spot < 0 || spot >= int(G.spots.size()) || G.go.busy()) return false;
-    if (sys<SpeedboatsSys>().boat_driving()) { G.toast = "TRAVEL: LEAVE THE BOAT FIRST"; G.toast_t = 3.5f; return false; }
-    if (pilot_flying()) { G.toast = "TRAVEL: NOT AT AN AIRCRAFT'S CONTROLS - LAND AND GET OUT FIRST"; G.toast_t = 3.5f; return false; }
+    if (eng.sys<SpeedboatsSys>().boat_driving()) { G.toast = "TRAVEL: LEAVE THE BOAT FIRST"; G.toast_t = 3.5f; return false; }
+    if (eng.sys<PilotSys>().pilot_flying()) { G.toast = "TRAVEL: NOT AT AN AIRCRAFT'S CONTROLS - LAND AND GET OUT FIRST"; G.toast_t = 3.5f; return false; }
     G.go.start(spot);
     return true;
 }
@@ -160,25 +171,25 @@ bool VulkanEngine::menu_travel_to(int spot) {
 // ---------------------------------------------------------------------------------------------
 // Opening, closing, the keys (once a frame from loop_handle_keys), the test hook.
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::menu_close() {
+void HudSys::menu_close() {
     g_pm.st.page = menu::Page::Closed;
     g_pm.swallow = true;
-    state_ = State::Playing;
-    window_->set_cursor_captured(true);
+    eng.state_ = State::Playing;
+    eng.window_->set_cursor_captured(true);
 }
 
-void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
+void HudSys::menu_keys(InputFrame& in, bool menu_edge, float dt) {
     PauseState& G = g_pm;
     if (map_is_open()) { G.prev = in.nav; menu_travel_tick(dt); return; }       // (the full map has the keys: ui_map.cpp)
     G.nav = in.nav;
     G.wheel += in.wheel;
-    if (state_ == State::Playing) {
+    if (eng.state_ == State::Playing) {
         if (menu_edge && !G.go.busy()) {
             menu::open(G.st);
             G.page_t = 0.0f;
             G.prev = in.nav;
-            state_ = State::Paused;
-            window_->set_cursor_captured(false);
+            eng.state_ = State::Paused;
+            eng.window_->set_cursor_captured(false);
         }
         // (A closed the menu and is still down: it is not a jump; B: not a crouch)
         if (G.swallow) {
@@ -190,7 +201,7 @@ void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
     }
     // VIBE_TEST_MENU=<page>[:<entry>]: the menu open at frame 5 on main / restart (its question) / location / demo / settings (controls, cpad, weather: the settings on that tab), that entry chosen; go:<spot id> travels there at frame 60, dorestart restarts at frame 60 (tests)
     static const char* test = std::getenv("VIBE_TEST_MENU");
-    if (test && std::strncmp(test,"dosave:",7)!=0 && frame_number_ == 5 && std::strncmp(test, "go:", 3) != 0 && std::strcmp(test, "dorestart") != 0) {
+    if (test && std::strncmp(test,"dosave:",7)!=0 && eng.frame_number_ == 5 && std::strncmp(test, "go:", 3) != 0 && std::strcmp(test, "dorestart") != 0) {
         const char* colon = std::strchr(test, ':');
         const int entry = colon ? std::atoi(colon + 1) : -1;
         menu::open(G.st);
@@ -206,10 +217,10 @@ void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
         else if (!std::strcmp(test, "doquit")) G.st.sel = int(menu::Item::Quit);
         else if (entry >= 0) G.st.sel = std::min(entry, int(menu::Item::Count) - 1);
         G.page_t = 1.0f; G.fade = 1.0f;
-        state_ = State::Paused;
-        window_->set_cursor_captured(false);
+        eng.state_ = State::Paused;
+        eng.window_->set_cursor_captured(false);
     }
-    if (test && frame_number_ == 60) {
+    if (test && eng.frame_number_ == 60) {
         if (!std::strncmp(test, "go:", 3)) {
             spots_read();
             for (size_t i = 0; i < G.spots.size(); ++i) if (G.spots[i].id == test + 3) G.go.start(int(i));
@@ -230,42 +241,42 @@ void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
 //   people, the clock and the weather - and the settings. In a session with others only the own
 //   player starts again: the cars and the world are everybody's.
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::game_restart() {
+void HudSys::game_restart() {
     PauseState& G = g_pm;
     spots_read();
-    const bool shared = net_ && net_->shared();
-    if (jeep_ && (jeep_driving() || car_entry_busy() || jeep_ride_ >= 0)) jeep_use(true);
-    if (jeep_ride_ >= 0) jeep_use(true);
-    fly_mode_ = false;
-    player_.velocity = glm::vec3(0.0f);
-    player_.crouch_factor = 0.0f;
-    player_.step_smooth_offset = 0.0f; player_.step_smooth_vel = 0.0f; player_.step_smooth_prev = 0.0f;
-    reset_inventory({});
-    if (mp_) { mp_->health = 100.0f; mp_->hurt = 0.0f; }
-    wanted_clear(net_ ? net_->id() : 0u);
+    const bool shared = eng.net_ && eng.net_->shared();
+    if (eng.jeep_ && (eng.jeep_driving() || eng.sys<CarSeatsSys>().car_entry_busy() || eng.jeep_ride_ >= 0)) eng.jeep_use(true);
+    if (eng.jeep_ride_ >= 0) eng.jeep_use(true);
+    eng.fly_mode_ = false;
+    eng.player_.velocity = glm::vec3(0.0f);
+    eng.player_.crouch_factor = 0.0f;
+    eng.player_.step_smooth_offset = 0.0f; eng.player_.step_smooth_vel = 0.0f; eng.player_.step_smooth_prev = 0.0f;
+    eng.reset_inventory({});
+    if (eng.mp_) { eng.mp_->health = 100.0f; eng.mp_->hurt = 0.0f; }
+    eng.sys<CustodySys>().wanted_clear(eng.net_ ? eng.net_->id() : 0u);
     int cars = 0;
     if (!shared) {
         // The players' cars: as new, and back where they stood at the start - by the code that put them
         // there (jeep_tick's first placement runs again for a car that is not posed).
-        if (jeep_ && physics_ && !jeep_->driving) {
-            if (jeep_->spawned) {
-                if (jeep_->patch_busy && jeep_->patch_job.valid()) jeep_->patch_job.wait();
-                jeep_->patch_busy = false;
-                physics_->vehicle_remove();
-                jeep_->spawned = false;
+        if (eng.jeep_ && eng.physics_ && !eng.jeep_->driving) {
+            if (eng.jeep_->spawned) {
+                if (eng.jeep_->patch_busy && eng.jeep_->patch_job.valid()) eng.jeep_->patch_job.wait();
+                eng.jeep_->patch_busy = false;
+                eng.physics_->vehicle_remove();
+                eng.jeep_->spawned = false;
             }
-            for (JeepState* c : jeep_all_) { if (c->net_owner) continue; car_damage_reset(*c); ++cars; }
-            jeep_->posed = false;
+            for (JeepState* c : eng.jeep_all_) { if (c->net_owner) continue; eng.sys<CarCrashSys>().car_damage_reset(*c); ++cars; }
+            eng.jeep_->posed = false;
         }
-        for (float& t : pilot_respawn_t_) t = 0.0f;
+        for (float& t : eng.pilot_respawn_t_) t = 0.0f;
     }
     log::infof("[menu] restart: the player to the start, full health%s", shared ? " (a session with others: the cars and the world are left as they are)"
                : (", " + std::to_string(cars) + " cars as new in their bays").c_str());
     if (!G.spots.empty()) G.go.start(0);
     else {
-        globe_go_home();
-        player_.position = glm::vec3(30.741f, 27.9f, 118.9f); player_.yaw = 0.6f; player_.pitch = 0.0f;
-        prev_player_position_ = player_.position;
+        eng.sys<RocketSys>().globe_go_home();
+        eng.player_.position = glm::vec3(30.741f, 27.9f, 118.9f); eng.player_.yaw = 0.6f; eng.player_.pitch = 0.0f;
+        eng.prev_player_position_ = eng.player_.position;
     }
 }
 
@@ -273,30 +284,30 @@ void VulkanEngine::game_restart() {
 // TRAVELLING to a spot (game/menu_nav.h Travel): out to black - the move - the wait - set down - in.
 // ---------------------------------------------------------------------------------------------
 // The move, behind black: the player stands at the spot (on the ground as drawn there), held.
-void VulkanEngine::menu_travel_move(int spot) {
+void HudSys::menu_travel_move(int spot) {
     PauseState& G = g_pm;
     if (spot < 0 || spot >= int(G.spots.size())) return;
     const travel::Resolved& S = G.spots[size_t(spot)];
-    if (jeep_ && (jeep_driving() || car_entry_busy() || jeep_ride_ >= 0)) jeep_use(true);
-    if (jeep_ride_ >= 0) jeep_use(true);
-    fly_mode_ = false;
-    globe_go_home();
-    const float gy = people_ground(S.xz.x, S.xz.y);
-    player_.position = glm::vec3(S.xz.x, gy + game::Player::kHalfExtents.y + 0.3f, S.xz.y);
-    player_.velocity = glm::vec3(0.0f);
-    player_.yaw = S.yaw; player_.pitch = 0.0f;
-    player_.crouch_factor = 0.0f; player_.step_smooth_offset = 0.0f; player_.step_smooth_vel = 0.0f; player_.step_smooth_prev = 0.0f;
-    prev_player_position_ = player_.position;
-    near_static_src_[0] = SIZE_MAX;
-    globe_moved_player_ = true;                 // (a test that holds the player where he stands holds him here now)             // (the player's colliders: taken again there)
-    rocket_.cam_yaw = player_.yaw;
-    G.hold = player_.position;
+    if (eng.jeep_ && (eng.jeep_driving() || eng.sys<CarSeatsSys>().car_entry_busy() || eng.jeep_ride_ >= 0)) eng.jeep_use(true);
+    if (eng.jeep_ride_ >= 0) eng.jeep_use(true);
+    eng.fly_mode_ = false;
+    eng.sys<RocketSys>().globe_go_home();
+    const float gy = eng.sys<CarGroundSys>().people_ground(S.xz.x, S.xz.y);
+    eng.player_.position = glm::vec3(S.xz.x, gy + game::Player::kHalfExtents.y + 0.3f, S.xz.y);
+    eng.player_.velocity = glm::vec3(0.0f);
+    eng.player_.yaw = S.yaw; eng.player_.pitch = 0.0f;
+    eng.player_.crouch_factor = 0.0f; eng.player_.step_smooth_offset = 0.0f; eng.player_.step_smooth_vel = 0.0f; eng.player_.step_smooth_prev = 0.0f;
+    eng.prev_player_position_ = eng.player_.position;
+    eng.near_static_src_[0] = SIZE_MAX;
+    eng.globe_moved_player_ = true;                 // (a test that holds the player where he stands holds him here now)             // (the player's colliders: taken again there)
+    eng.rocket_.cam_yaw = eng.player_.yaw;
+    G.hold = eng.player_.position;
     log::infof("[menu] travel: to %s (%.0f, %.0f), the ground there at %.1f m - waiting for the place", S.name.c_str(), double(S.xz.x), double(S.xz.y), double(gy));
 }
 
 // Set down for good: the nearest point to the spot that is dry, level, under the open sky (no roof,
 // no tree, no car over it) and free of vehicles and people - game/travel_spots.h ring_offset.
-void VulkanEngine::menu_travel_set_down(int spot) {
+void HudSys::menu_travel_set_down(int spot) {
     PauseState& G = g_pm;
     if (spot < 0 || spot >= int(G.spots.size())) return;
     const travel::Resolved& S = G.spots[size_t(spot)];
@@ -306,63 +317,63 @@ void VulkanEngine::menu_travel_set_down(int spot) {
     const float waited = G.go.t_hold;
     for (int i = 0; i < travel::kRingTries && used < 0; ++i) {
         const glm::vec2 c = S.xz + travel::ring_offset(i);
-        const float h = people_ground(c.x, c.y);
-        if (h < water_surface_live(c.x, c.y) + 0.15f) { if (i == 0) why0 = "water"; continue; }                                     // in the water
-        if (!travel::level_enough(h, people_ground(c.x, c.y - 1.2f), people_ground(c.x + 1.2f, c.y), people_ground(c.x, c.y + 1.2f), people_ground(c.x - 1.2f, c.y))) { if (i == 0) why0 = "not level"; continue; }
+        const float h = eng.sys<CarGroundSys>().people_ground(c.x, c.y);
+        if (h < eng.sys<WaterSys>().water_surface_live(c.x, c.y) + 0.15f) { if (i == 0) why0 = "water"; continue; }                                     // in the water
+        if (!travel::level_enough(h, eng.sys<CarGroundSys>().people_ground(c.x, c.y - 1.2f), eng.sys<CarGroundSys>().people_ground(c.x + 1.2f, c.y), eng.sys<CarGroundSys>().people_ground(c.x, c.y + 1.2f), eng.sys<CarGroundSys>().people_ground(c.x - 1.2f, c.y))) { if (i == 0) why0 = "not level"; continue; }
         bool open_sky = true;
-        if (physics_) {
+        if (eng.physics_) {
             static const glm::vec2 kCol[5] = { { 0.0f, 0.0f }, { 0.45f, 0.0f }, { -0.45f, 0.0f }, { 0.0f, 0.45f }, { 0.0f, -0.45f } };
             for (const glm::vec2& o : kCol) {
-                const PhysicsWorld::RayHit r = physics_->raycast(glm::vec3(c.x + o.x, h + 30.0f, c.y + o.y), glm::vec3(0.0f, -1.0f, 0.0f), 30.0f - 0.6f);
+                const PhysicsWorld::RayHit r = eng.physics_->raycast(glm::vec3(c.x + o.x, h + 30.0f, c.y + o.y), glm::vec3(0.0f, -1.0f, 0.0f), 30.0f - 0.6f);
                 if (r.hit) { open_sky = false; break; }
             }
         }
         if (!open_sky) { if (i == 0) why0 = "something over it"; continue; }
-        if (!vspace_free(glm::vec3(c.x, h, c.y), 0.0f, 0.8f, 0.8f)) { if (i == 0) why0 = "a vehicle or somebody there"; continue; }                       // a car or somebody stands there
+        if (!eng.sys<TownWorkSys>().vspace_free(glm::vec3(c.x, h, c.y), 0.0f, 0.8f, 0.8f)) { if (i == 0) why0 = "a vehicle or somebody there"; continue; }                       // a car or somebody stands there
         at = c; used = i;
     }
-    const float gy = people_ground(at.x, at.y);
-    player_.position = glm::vec3(at.x, gy + half + 0.05f, at.y);
-    player_.velocity = glm::vec3(0.0f);
-    player_.on_ground = false;
-    prev_player_position_ = player_.position;
-    near_static_src_[0] = SIZE_MAX;
-    globe_moved_player_ = true;                 // (a test that holds the player where he stands holds him here now)
-    if (used < 0) log::warnf("[menu] travel: no safe ground within 30 m of %s - set down at the spot itself (%.1f, %.1f, %.1f)", S.name.c_str(), double(at.x), double(player_.position.y), double(at.y));
-    else log::infof("[menu] travel: set down at %s (%.1f, %.1f, %.1f), %.1f m from the spot (try %d%s%s), after %.2f s behind black", S.name.c_str(), double(at.x), double(player_.position.y), double(at.y),
+    const float gy = eng.sys<CarGroundSys>().people_ground(at.x, at.y);
+    eng.player_.position = glm::vec3(at.x, gy + half + 0.05f, at.y);
+    eng.player_.velocity = glm::vec3(0.0f);
+    eng.player_.on_ground = false;
+    eng.prev_player_position_ = eng.player_.position;
+    eng.near_static_src_[0] = SIZE_MAX;
+    eng.globe_moved_player_ = true;                 // (a test that holds the player where he stands holds him here now)
+    if (used < 0) log::warnf("[menu] travel: no safe ground within 30 m of %s - set down at the spot itself (%.1f, %.1f, %.1f)", S.name.c_str(), double(at.x), double(eng.player_.position.y), double(at.y));
+    else log::infof("[menu] travel: set down at %s (%.1f, %.1f, %.1f), %.1f m from the spot (try %d%s%s), after %.2f s behind black", S.name.c_str(), double(at.x), double(eng.player_.position.y), double(at.y),
                     double(glm::length(at - S.xz)), used, *why0 ? "; the spot itself: " : "", why0, double(waited));
 }
 
-void VulkanEngine::menu_travel_tick(float dt) {
+void HudSys::menu_travel_tick(float dt) {
     PauseState& G = g_pm;
     if (!G.go.busy()) return;
     // the place has streamed in: none of the level's places is still being read or built
     bool ready = true;
-    if (pstream_) for (const auto& p : pstream_->places) if (p.stage == PlaceStreamState::Preparing || p.stage == PlaceStreamState::Building) ready = false;
+    if (eng.pstream_) for (const auto& p : eng.pstream_->places) if (p.stage == PlaceStreamState::Preparing || p.stage == PlaceStreamState::Building) ready = false;
     const int spot = G.go.spot;
     const int what = G.go.step(glm::clamp(dt, 0.001f, 0.1f), ready);
     if (what == 1) menu_travel_move(spot);
     if (what == 2) menu_travel_set_down(spot);
     if (G.go.stage == menu::Travel::Hold) {            // held where he was put: nothing falls, nothing walks
-        player_.position = G.hold;
-        player_.velocity = glm::vec3(0.0f);
-        prev_player_position_ = G.hold;
+        eng.player_.position = G.hold;
+        eng.player_.velocity = glm::vec3(0.0f);
+        eng.prev_player_position_ = G.hold;
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 // The picture.
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::build_menu_ui() {
-    aim_assist_hud();                    // (the aim assist's test target, if a test asked for one)
+void HudSys::build_menu_ui() {
+    eng.sys<CombatSys>().aim_assist_hud();                    // (the aim assist's test target, if a test asked for one)
     PauseState& G = g_pm;
     ImGuiIO& io = ImGui::GetIO();
     const float dt = glm::clamp(io.DeltaTime, 0.001f, 0.1f);
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     const float s = glm::clamp(H / 1080.0f, 0.5f, 3.0f);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
-    ImFont* fb = font_hud_big_ ? font_hud_big_ : ImGui::GetFont();
-    const bool open = state_ == State::Paused && !map_is_open();      // (the full map pauses too: ui_map.cpp)
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
+    ImFont* fb = eng.font_hud_big_ ? eng.font_hud_big_ : ImGui::GetFont();
+    const bool open = eng.state_ == State::Paused && !map_is_open();      // (the full map pauses too: ui_map.cpp)
     if (open && !G.st.open()) { menu::open(G.st); G.page_t = 0.0f; }
     G.fade = menu::fade_step(G.fade, open, dt);
 
@@ -396,8 +407,8 @@ void VulkanEngine::build_menu_ui() {
 
     spots_read();
     const int n_spots = int(G.spots.size());
-    const bool shared = net_ && net_->shared();
-    const bool pad = in_using_pad_;
+    const bool shared = eng.net_ && eng.net_->shared();
+    const bool pad = eng.in_using_pad_;
 
     // ---- the layout (all of it a share of the height) ----
     const float x0 = 120.0f * s;                              // the left margin
@@ -442,7 +453,7 @@ void VulkanEngine::build_menu_ui() {
         in.toggle = G.toggle && !(G.st.page == menu::Page::Settings &&
             ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
         in.wheel = G.wheel;
-        if (rebind_action_ >= 0 || io.WantTextInput) in = menu::Input{};                // (a key being bound, a number being typed: not ours)
+        if (eng.rebind_action_ >= 0 || io.WantTextInput) in = menu::Input{};                // (a key being bound, a number being typed: not ours)
         const int n = menu::count(G.st, cfg);
         for (int i = 0; i < n; ++i) {
             ImVec2 a, b;
@@ -451,7 +462,7 @@ void VulkanEngine::build_menu_ui() {
         in.pointer_moved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
         in.click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && G.st.page != menu::Page::Settings;
         const menu::Page before = G.st.page;
-        if (frame_number_ == 60 && before == menu::Page::Main) {
+        if (eng.frame_number_ == 60 && before == menu::Page::Main) {
             const char* test = std::getenv("VIBE_TEST_MENU");
             if (test && (!std::strcmp(test, "freeroam") || !std::strcmp(test, "doquit") || !std::strcmp(test, "dosave"))) {
                 G.st.sel = int(!std::strcmp(test, "doquit") ? menu::Item::Quit :
@@ -476,7 +487,7 @@ void VulkanEngine::build_menu_ui() {
         const menu::Cmd cmd = menu::step(G.st, in, cfg);
         if (G.st.page != before && G.st.open()) G.page_t = 0.0f;
         const auto not_flying = [&](const char* what) {
-            if (!pilot_flying()) return true;
+            if (!eng.sys<PilotSys>().pilot_flying()) return true;
             G.toast = std::string(what) + ": NOT AT AN AIRCRAFT'S CONTROLS - LAND AND GET OUT FIRST"; G.toast_t = 3.5f;
             return false;
         };
@@ -485,9 +496,9 @@ void VulkanEngine::build_menu_ui() {
         case menu::Cmd::Restart: menu_close(); if (not_flying("RESTART")) game_restart(); break;
         case menu::Cmd::Travel: menu_close(); if (not_flying("LOCATION") && G.st.travel >= 0 && G.st.travel < n_spots) G.go.start(G.st.travel); break;
         case menu::Cmd::Save:
-            if (npc_ && npc_->replica()) G.toast="THE HOST SAVES THIS WORLD";
-            else if (!npc_ || story_active()) G.toast="SAVE AVAILABLE IN FREE ROAM";
-            else if (save_settings() && npc_->save_now()) G.toast="WORLD SAVED";
+            if (eng.npc_ && eng.npc_->replica()) G.toast="THE HOST SAVES THIS WORLD";
+            else if (!eng.npc_ || eng.sys<StorySys>().story_active()) G.toast="SAVE AVAILABLE IN FREE ROAM";
+            else if (eng.save_settings() && eng.npc_->save_now()) G.toast="WORLD SAVED";
             else G.toast="COULD NOT SAVE THE COMPLETE WORLD";
             G.toast_t=3.f;
             break;
@@ -495,7 +506,7 @@ void VulkanEngine::build_menu_ui() {
             if (!showcase::child_running())
                 showcase::launch_failed = !showcase::play(showcase::menu[G.st.sel]);
             break;
-        case menu::Cmd::Quit: window_->request_close(); break;
+        case menu::Cmd::Quit: eng.window_->request_close(); break;
         case menu::Cmd::Map: menu_close(); map_set_open(true); break;
         case menu::Cmd::FreeRoam: {
             menu_close();
@@ -506,17 +517,17 @@ void VulkanEngine::build_menu_ui() {
                 G.toast_t = 3.5f;
             } else if (menu_travel_to(int(station - G.spots.begin()))) {
                 first_run::story_pending = false;
-                reset_inventory({});
-                if (story_) {
-                    story_->arrival = {};
+                eng.reset_inventory({});
+                if (eng.story_) {
+                    eng.story_->arrival = {};
                 }
             }
             break;
         }
         case menu::Cmd::Story:
             menu_close();
-            if (const char* why = story_refusal()) { G.toast = std::string("STORY MODE: ") + why; G.toast_t = 3.5f; }
-            else story_start("intro");
+            if (const char* why = eng.sys<StorySys>().story_refusal()) { G.toast = std::string("STORY MODE: ") + why; G.toast_t = 3.5f; }
+            else eng.sys<StorySys>().story_start("intro");
             break;      // (the story's first scene; at its end the player plays on: story/story.cpp)
         default: break;
         }
@@ -589,11 +600,11 @@ void VulkanEngine::build_menu_ui() {
             char buf[96];
             int best = -1; float bd = 1e9f;
             if (globe::current().home) for (int i = 0; i < n_spots; ++i) {
-                const float d = glm::distance(G.spots[size_t(i)].xz, glm::vec2(player_.position.x, player_.position.z));
+                const float d = glm::distance(G.spots[size_t(i)].xz, glm::vec2(eng.player_.position.x, eng.player_.position.z));
                 if (d < bd) { bd = d; best = i; }
             }
-            const int minute = rt_.day_night_enabled ? env_->local_minute : int(rt_.time_of_day * 60.f) % 1440;
-            std::snprintf(buf, sizeof(buf), "%02d:%02d%s", minute / 60, minute % 60, rt_.day_night_enabled ? " LOCAL" : "");
+            const int minute = eng.rt_.day_night_enabled ? eng.env_->local_minute : int(eng.rt_.time_of_day * 60.f) % 1440;
+            std::snprintf(buf, sizeof(buf), "%02d:%02d%s", minute / 60, minute % 60, eng.rt_.day_night_enabled ? " LOCAL" : "");
             float lx = x0 + 6.0f * s; const float ly = uy + 34.0f * s;
             lx += label(ImVec2(lx, ly), 17.0f * s, kDim, buf, 0.9f) + 22.0f * s;
             if (best >= 0) {
@@ -671,7 +682,7 @@ void VulkanEngine::build_menu_ui() {
     // ---- Location: the list, and the level's map with the spot on it ----
     if (page == menu::Page::Location) {
         if (n_spots == 0) text(fs, 26.0f * s, ImVec2(x0, list_y0), kDim, "This level's file names no places (assets/world/home.travel).", k_page);
-        const glm::vec2 me(player_.position.x, player_.position.z);
+        const glm::vec2 me(eng.player_.position.x, eng.player_.position.z);
         const bool at_home = globe::current().home;
         for (int i = G.shown_scroll; i < std::min(n_spots, G.shown_scroll + rows_vis); ++i) {
             ImVec2 a, b; if (!entry_rect(menu::Page::Location, i, G.shown_scroll, a, b)) continue;
@@ -697,7 +708,7 @@ void VulkanEngine::build_menu_ui() {
             G.map_min = mid - glm::vec2(0.5f * G.map_size);
             std::vector<float> hgt(size_t(kMapN + 1) * size_t(kMapN + 1));
             const float cell = G.map_size / float(kMapN);
-            const float sea = rt_.water_level;
+            const float sea = eng.rt_.water_level;
             for (int j = 0; j <= kMapN; ++j) for (int i = 0; i <= kMapN; ++i) {
                 const float x = G.map_min.x + cell * float(i), z = G.map_min.y + cell * float(j);
                 hgt[size_t(j) * size_t(kMapN + 1) + size_t(i)] = world_ground_height(x, z, sea, 5);
@@ -770,7 +781,7 @@ void VulkanEngine::build_menu_ui() {
             }
             if (at_home && inside(me)) {       // the player: an arrow the way he looks
                 const ImVec2 q = to_map(me);
-                const glm::vec2 f(std::sin(player_.yaw), -std::cos(player_.yaw)), r(-f.y, f.x);
+                const glm::vec2 f(std::sin(eng.player_.yaw), -std::cos(eng.player_.yaw)), r(-f.y, f.x);
                 const float u = 9.0f * s;
                 dl->AddTriangleFilled(ImVec2(q.x + f.x * u * 1.3f, q.y + f.y * u * 1.3f), ImVec2(q.x - f.x * u * 0.7f + r.x * u * 0.8f, q.y - f.y * u * 0.7f + r.y * u * 0.8f),
                                       ImVec2(q.x - f.x * u * 0.7f - r.x * u * 0.8f, q.y - f.y * u * 0.7f - r.y * u * 0.8f), IM_COL32(120, 210, 255, int(255.0f * a)));
@@ -800,9 +811,9 @@ void VulkanEngine::build_menu_ui() {
     }
 
     if (page == menu::Page::Demo) {
-        const auto atlas = demo_gallery::previews.get(device_, allocator_, graphics_queue_,
-                                                     graphics_queue_family_, hud_icons_sampler_,
-                                                     hdr_active_ ? std::max(80.f, rt_.hdr_paper_nits) : 0.f);
+        const auto atlas = demo_gallery::previews.get(eng.device_, eng.allocator_, eng.graphics_queue_,
+                                                     eng.graphics_queue_family_, eng.hud_icons_sampler_,
+                                                     eng.hdr_active_ ? std::max(80.f, eng.rt_.hdr_paper_nits) : 0.f);
         const bool finishing = showcase::child_running();
         const float u = grid.scale;
         const float right = W - grid.left;

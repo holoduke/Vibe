@@ -24,6 +24,9 @@
 // that moment - for a picture), VIBE_TEST_ENTRY_CAM=<x>,<y>,<z> (the camera held there in the car's
 // frame, looking at the body - a picture from outside), VIBE_TEST_ENTRY_SIDE=1 (the passenger's door).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "anim/character_animator.h"
 #include "engine/vk_engine/state/car_entry.h"
@@ -117,18 +120,18 @@ static car_entry::Geom entry_geom(const JS& J, float side, bool door_gone, bool 
     return g;
 }
 
-bool VulkanEngine::car_entry_busy() const { return centry_ && centry_->local.active; }
+bool CarSeatsSys::car_entry_busy() const { return eng.centry_ && eng.centry_->local.active; }
 
-void VulkanEngine::car_entry_hurry() { if (centry_ && centry_->local.active) centry_->local.rate = 3.0f; }
+void CarSeatsSys::car_entry_hurry() { if (eng.centry_ && eng.centry_->local.active) eng.centry_->local.rate = 3.0f; }
 
-bool VulkanEngine::car_entry_begin(JeepState& J, bool enter) {
-    if (!centry_ || std::getenv("VIBE_NO_ENTRY") || !J.posed || !anim_set_.ok()) return false;
+bool CarSeatsSys::car_entry_begin(JeepState& J, bool enter) {
+    if (!eng.centry_ || std::getenv("VIBE_NO_ENTRY") || !J.posed || !eng.anim_set_.ok()) return false;
     const glm::mat4& B = J.st.body;
     if (B[1].y < 0.6f) return false;                       // (on its side or roof: in or out at once, as before)
     auto lost = [&](int piece) {
-        if (!cdmg_) return false;
-        const auto it = cdmg_->cars.find(&J);
-        return it != cdmg_->cars.end() && (it->second->st.lost & (1u << piece)) != 0;
+        if (!eng.cdmg_) return false;
+        const auto it = eng.cdmg_->cars.find(&J);
+        return it != eng.cdmg_->cars.end() && (it->second->st.lost & (1u << piece)) != 0;
     };
     // IS A DOOR BLOCKED: where the body stands to step in, and where the door swings, inside a wall, a
     // building's box or another car, or the ground there well over the car's floor
@@ -139,11 +142,11 @@ bool VulkanEngine::car_entry_begin(JeepState& J, bool enter) {
         for (glm::vec3& q : pts) q = glm::vec3(B * glm::vec4(q, 1.0f));
         const float floor = glm::vec3(B * glm::vec4(0.0f, 0.0f, g.hip.z, 1.0f)).y;
         for (const glm::vec3& q : pts) {
-            if (world_ground_height(q.x, q.z, rt_.water_level, 7) > floor + 0.7f) return true;
-            for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&world_.aabbs), &pkg_colliders() })
+            if (world_ground_height(q.x, q.z, eng.rt_.water_level, 7) > floor + 0.7f) return true;
+            for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&eng.world_.aabbs), &eng.sys<PackagesSys>().pkg_colliders() })
                 for (const auto& a : *set)
                     if (q.x > a.min.x && q.x < a.max.x && q.y > a.min.y && q.y < a.max.y && q.z > a.min.z && q.z < a.max.z) return true;
-            for (const JeepState* c : jeep_all_) {
+            for (const JeepState* c : eng.jeep_all_) {
                 if (c == &J || !c->posed) continue;
                 const glm::vec3 l = to_car(c->st.body, q);
                 for (const auto& b : c->boxes)
@@ -155,7 +158,7 @@ bool VulkanEngine::car_entry_begin(JeepState& J, bool enter) {
     float side = -1.0f;
     bool slide = false;
     if (enter) {
-        const glm::vec3 me = to_car(B, player_.position);
+        const glm::vec3 me = to_car(B, eng.player_.position);
         const bool other_side = me.x > 0.35f || std::getenv("VIBE_TEST_ENTRY_SIDE") != nullptr;
         if (other_side || blocked(-1.0f)) {
             if (blocked(1.0f)) return false;               // (both blocked: in at once, as before)
@@ -163,24 +166,24 @@ bool VulkanEngine::car_entry_begin(JeepState& J, bool enter) {
         }
     } else if (blocked(-1.0f)) return false;               // (out at once, on the other side if need be)
     car_entry::Geom g = entry_geom(J, side, lost(side < 0.0f ? 1 : 2), slide);
-    entry_turns(*anim_set_.runtime, g);
-    CarEntryState::Run& r = centry_->local;
+    entry_turns(*eng.anim_set_.runtime, g);
+    CarEntryState::Run& r = eng.centry_->local;
     r = CarEntryState::Run{};
     r.active = true; r.car = &J; r.t = 0.0f; r.rate = 1.0f;
-    for (size_t i = 0; i < jeep_all_.size(); ++i) if (jeep_all_[i] == &J) r.car_index = int(i);
-    const glm::vec3 feet = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
-    const float yaw_rel = std::remainder(player_.yaw - car_yaw(B), 6.2831853f);
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i) if (eng.jeep_all_[i] == &J) r.car_index = int(i);
+    const glm::vec3 feet = eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+    const float yaw_rel = std::remainder(eng.player_.yaw - car_yaw(B), 6.2831853f);
     r.plan = enter ? car_entry::plan_enter(g, to_car(B, feet), yaw_rel) : car_entry::plan_exit(g);
     // Only the opposite door is available to a guest. Reuse the same
     // clearance checks, handle positions and authored entry clips.
-    if (npc_ && side<0 && !story_active() && (!net_ || net_->role()==net::Role::Off || net_->role()==net::Role::Solo)) {
-        const int guest=npc_->companion_slot(!enter);
-        if (guest>=0 && size_t(guest)<npc_views_.size() && !blocked(1.f)) {
-            const auto& v=npc_views_[guest];
+    if (eng.npc_ && side<0 && !eng.sys<StorySys>().story_active() && (!eng.net_ || eng.net_->role()==net::Role::Off || eng.net_->role()==net::Role::Solo)) {
+        const int guest=eng.npc_->companion_slot(!enter);
+        if (guest>=0 && size_t(guest)<eng.npc_views_.size() && !blocked(1.f)) {
+            const auto& v=eng.npc_views_[guest];
             auto right=entry_geom(J,1.f,lost(2),false);
             const auto from=to_car(B,v.pos);
             if (!enter || (!v.hidden && from.x>.45f && glm::distance(from,right.hip)<3.6f)) {
-                entry_turns(*anim_set_.runtime,right);
+                entry_turns(*eng.anim_set_.runtime,right);
                 r.guest=guest;
                 r.passenger=enter ? car_entry::plan_enter(right,from,std::remainder(v.yaw-car_yaw(B),6.2831853f))
                                   : car_entry::plan_exit(right);
@@ -188,24 +191,24 @@ bool VulkanEngine::car_entry_begin(JeepState& J, bool enter) {
             }
         }
     }
-    centry_->start_eye = centry_->eye = player_.eye_position();
-    centry_->yaw = player_.yaw; centry_->pitch = player_.pitch;
-    centry_->head_ok = false;
-    centry_->hit_seen = body_hit_seq_;
+    eng.centry_->start_eye = eng.centry_->eye = eng.player_.eye_position();
+    eng.centry_->yaw = eng.player_.yaw; eng.centry_->pitch = eng.player_.pitch;
+    eng.centry_->head_ok = false;
+    eng.centry_->hit_seen = eng.body_hit_seq_;
     if (!enter) {
         // out: the car is left with the handbrake on (jeep_use's old way), the seat's view let go
         J.driving = false; J.was_driving = false;          // (not the door's old "stands open a moment")
         J.burnout = false;
-        physics_->vehicle_burnout(false);
-        physics_->vehicle_input(0.0f, 0.0f, 0.0f, 1.0f);
+        eng.physics_->vehicle_burnout(false);
+        eng.physics_->vehicle_input(0.0f, 0.0f, 0.0f, 1.0f);
     }
-    if (net_ && r.car_index >= 0) {
+    if (eng.net_ && r.car_index >= 0) {
         net::Event e{};
-        e.kind = net::Event::CarEntry; e.from = net_->id();
+        e.kind = net::Event::CarEntry; e.from = eng.net_->id();
         e.to = uint32_t(r.car_index) | (side > 0.0f ? 1u << 8 : 0u) | (enter ? 0u : 1u << 9) | (slide ? 1u << 10 : 0u) |
                (uint32_t(J.net_key) << 16);      // (protocol 37: the car by its key - the number is a hint: net_state.h car_index_for)
         e.a[0] = r.plan.from.x; e.a[1] = r.plan.from.y; e.a[2] = r.plan.from.z; e.b[0] = r.plan.from_yaw;
-        net_->send_event(e);
+        eng.net_->send_event(e);
     }
     if (g_log())
         log::infof("[entry] %s %s by the %s door%s: %.2f s; door %s (hinge z %.2f, latch z %.2f, sill %.2f, top %.2f, out %.2f, opens %.0f deg), seat (%.2f, %.2f, %.2f), roof %.2f, variant %d (clips %s, %s: begins turned %.0f deg, ends %.0f)",
@@ -215,30 +218,30 @@ bool VulkanEngine::car_entry_begin(JeepState& J, bool enter) {
     return true;
 }
 
-void VulkanEngine::car_entry_event(const net::Event& e) {
-    if (!centry_ || e.kind != net::Event::CarEntry) return;
-    const int car = net::car_index_for(uint16_t(e.to >> 16), int(e.to & 0xFF), int(jeep_all_.size()), [&](int i) { return jeep_all_[size_t(i)]->net_key; });
+void CarSeatsSys::car_entry_event(const net::Event& e) {
+    if (!eng.centry_ || e.kind != net::Event::CarEntry) return;
+    const int car = net::car_index_for(uint16_t(e.to >> 16), int(e.to & 0xFF), int(eng.jeep_all_.size()), [&](int i) { return eng.jeep_all_[size_t(i)]->net_key; });
     if (car < 0) return;      // (no car here with that key: nobody is played getting into another one)
-    JeepState& J = *jeep_all_[size_t(car)];
+    JeepState& J = *eng.jeep_all_[size_t(car)];
     const float side = (e.to & (1u << 8)) ? 1.0f : -1.0f;
     const bool enter = (e.to & (1u << 9)) == 0, slide = (e.to & (1u << 10)) != 0;
     bool gone = false;
-    if (cdmg_) { const auto it = cdmg_->cars.find(&J); gone = it != cdmg_->cars.end() && (it->second->st.lost & (1u << (side < 0.0f ? 1 : 2))) != 0; }
+    if (eng.cdmg_) { const auto it = eng.cdmg_->cars.find(&J); gone = it != eng.cdmg_->cars.end() && (it->second->st.lost & (1u << (side < 0.0f ? 1 : 2))) != 0; }
     car_entry::Geom g = entry_geom(J, side, gone, slide);
-    if (anim_set_.ok()) entry_turns(*anim_set_.runtime, g);
+    if (eng.anim_set_.ok()) entry_turns(*eng.anim_set_.runtime, g);
     CarEntryState::Run r;
     r.active = true; r.car = &J; r.car_index = car;
     const glm::vec3 from(e.a[0], e.a[1], e.a[2]);
     for (float f : { e.a[0], e.a[1], e.a[2], e.b[0] }) if (!std::isfinite(f) || std::abs(f) > 100.0f) return;
     r.plan = enter ? car_entry::plan_enter(g, from, e.b[0]) : car_entry::plan_exit(g);
-    centry_->remote[e.from] = r;
+    eng.centry_->remote[e.from] = r;
     if (g_log()) log::infof("[entry] player %u begins to get %s %s", e.from, enter ? "into" : "out of", J.dir.c_str());
 }
 
 // A run on: the door, and its end. `local`: the camera too.
-void VulkanEngine::car_entry_tick(float dt) {
-    if (!centry_) return;
-    CarEntryState& X = *centry_;
+void CarSeatsSys::car_entry_tick(float dt) {
+    if (!eng.centry_) return;
+    CarEntryState& X = *eng.centry_;
     // (held at a moment for a picture)
     static const float kHold = std::getenv("VIBE_TEST_ENTRY_AT") ? float(std::atof(std::getenv("VIBE_TEST_ENTRY_AT"))) : -1.0f;
     auto step = [&](CarEntryState::Run& r) {
@@ -267,7 +270,7 @@ void VulkanEngine::car_entry_tick(float dt) {
     CarEntryState::Run& r = X.local;
     if (!r.active) return;
     if (!r.car || !r.car->posed || (r.plan.enter && r.car->driving)) { if (r.car) r.car->door_drive[0] = r.car->door_drive[1] = -1.0f; r = CarEntryState::Run{}; return; }
-    if (body_hit_seq_ != X.hit_seen) { X.hit_seen = body_hit_seq_; r.rate = std::max(r.rate, 3.0f); }      // (under fire: quicker)
+    if (eng.body_hit_seq_ != X.hit_seen) { X.hit_seen = eng.body_hit_seq_; r.rate = std::max(r.rate, 3.0f); }      // (under fire: quicker)
     step(r);
     JeepState& J = *r.car;
     const glm::mat4& B = J.st.body;
@@ -310,11 +313,11 @@ void VulkanEngine::car_entry_tick(float dt) {
             const glm::vec3 d = glm::normalize(at - eye);
             yaw = std::atan2(d.x, -d.z); pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
         }
-        player_.yaw = yaw; player_.pitch = pitch;
-        player_.position = eye - (player_.eye_position() - player_.position);
-        player_.velocity = glm::vec3(0.0f);
-        player_.on_ground = true;
-        prev_player_position_ = player_.position;
+        eng.player_.yaw = yaw; eng.player_.pitch = pitch;
+        eng.player_.position = eye - (eng.player_.eye_position() - eng.player_.position);
+        eng.player_.velocity = glm::vec3(0.0f);
+        eng.player_.on_ground = true;
+        eng.prev_player_position_ = eng.player_.position;
     }
     if (r.t < r.plan.total || kHold >= 0.0f) return;
     // ---- the end
@@ -324,7 +327,7 @@ void VulkanEngine::car_entry_tick(float dt) {
         J.net_mine = true;
         J.cam_mode = 2;                                    // (far, every time somebody gets in)
         J.look_idle = 10.0f;
-        fly_mode_ = false;
+        eng.fly_mode_ = false;
         // the view after: the seat's eye is where the head was; the chase view starts from the head
         // and goes out to its place behind (jeep_after_sim follows it from there)
         J.cam_init = true;
@@ -337,27 +340,27 @@ void VulkanEngine::car_entry_tick(float dt) {
     } else {
         // on foot where the plan ends, the view as it was
         const glm::vec3 feet(B * glm::vec4(f.feet, 1.0f));
-        player_.position = feet + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.02f, 0.0f);
-        player_.velocity = glm::vec3(0.0f);
-        prev_player_position_ = player_.position;
+        eng.player_.position = feet + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.02f, 0.0f);
+        eng.player_.velocity = glm::vec3(0.0f);
+        eng.prev_player_position_ = eng.player_.position;
     }
     if (g_log()) log::infof("[entry] %s %s after %.2f s", r.plan.enter ? "in" : "out of", J.dir.c_str(), double(r.t));
     r = CarEntryState::Run{};
 }
 
 // The body of somebody getting in or out (0: the local player) as the plan has it now.
-bool VulkanEngine::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& in, glm::mat4& model) {
-    if (!centry_ || !anim_set_.ok()) return false;
+bool CarSeatsSys::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& in, glm::mat4& model) {
+    if (!eng.centry_ || !eng.anim_set_.ok()) return false;
     CarEntryState::Run* rp = nullptr;
-    if (who == 0) { if (centry_->local.active) rp = &centry_->local; }
-    else if (auto it = centry_->remote.find(who); it != centry_->remote.end()) rp = &it->second;
+    if (who == 0) { if (eng.centry_->local.active) rp = &eng.centry_->local; }
+    else if (auto it = eng.centry_->remote.find(who); it != eng.centry_->remote.end()) rp = &it->second;
     if (!rp || !rp->car || !rp->car->posed) return false;
     CarEntryState::Run& r = *rp;
     const JeepState& J = *r.car;
     const glm::mat4& B = J.st.body;
     const car_entry::Plan& P = r.plan;
     const car_entry::Frame f = car_entry::at(P, r.t);
-    const anim::IAnimationRuntime& art = *anim_set_.runtime;
+    const anim::IAnimationRuntime& art = *eng.anim_set_.runtime;
     in.held = anim::HeldItem::None;
     in.aiming = false; in.carry = 0.0f; in.crouch = 0.0f; in.wants_jump = false;
     in.first_person = false; in.dying = 0.0f; in.swimming = false; in.grounded = true;
@@ -434,22 +437,22 @@ bool VulkanEngine::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& i
     return true;
 }
 
-void VulkanEngine::car_entry_after_pose(const anim::CharacterAnimator& a, const glm::mat4& model) {
-    if (!centry_ || !centry_->local.active || !anim_set_.ok()) return;
-    const int hj = anim_set_.runtime->rig()[anim::Role::Head];
+void CarSeatsSys::car_entry_after_pose(const anim::CharacterAnimator& a, const glm::mat4& model) {
+    if (!eng.centry_ || !eng.centry_->local.active || !eng.anim_set_.ok()) return;
+    const int hj = eng.anim_set_.runtime->rig()[anim::Role::Head];
     const auto m = a.model();
     if (hj < 0 || size_t(hj) >= m.size()) return;
-    centry_->head = glm::vec3(model * m[size_t(hj)][3]);
-    centry_->head_ok = std::isfinite(centry_->head.x + centry_->head.y + centry_->head.z);
+    eng.centry_->head = glm::vec3(model * m[size_t(hj)][3]);
+    eng.centry_->head_ok = std::isfinite(eng.centry_->head.x + eng.centry_->head.y + eng.centry_->head.z);
 }
 
 }  // namespace vibe
 
 namespace vibe {
-void VulkanEngine::car_entry_cancel() {
-    if (!centry_ || !centry_->local.active) return;
-    if (centry_->local.car) centry_->local.car->door_drive[0] = centry_->local.car->door_drive[1] = -1.0f;
-    centry_->local = CarEntryState::Run{};
+void CarSeatsSys::car_entry_cancel() {
+    if (!eng.centry_ || !eng.centry_->local.active) return;
+    if (eng.centry_->local.car) eng.centry_->local.car->door_drive[0] = eng.centry_->local.car->door_drive[1] = -1.0f;
+    eng.centry_->local = CarEntryState::Run{};
 }
 }  // namespace vibe
 
@@ -467,9 +470,9 @@ void VulkanEngine::car_entry_cancel() {
 // Hooks: VIBE_TEST_RIDE_LEAN=1 (leaned out without the button), VIBE_TEST_RIDE_CAM=1 (the head drawn).
 namespace vibe {
 
-glm::mat4 VulkanEngine::ride_hip(int car, float lean) const {
-    if (car < 0 || size_t(car) >= jeep_all_.size()) return glm::mat4(1.0f);
-    const JeepState& J = *jeep_all_[size_t(car)];
+glm::mat4 CarSeatsSys::ride_hip(int car, float lean) const {
+    if (car < 0 || size_t(car) >= eng.jeep_all_.size()) return glm::mat4(1.0f);
+    const JeepState& J = *eng.jeep_all_[size_t(car)];
     const float s = J.hip.x < 0.0f ? 1.0f : -1.0f;               // (the passenger's side: the other one)
     const glm::vec3 seat(-J.hip.x, J.hip.y, J.hip.z);
     const float k = glm::smoothstep(0.0f, 1.0f, lean);
@@ -477,7 +480,7 @@ glm::mat4 VulkanEngine::ride_hip(int car, float lean) const {
            glm::rotate(glm::mat4(1.0f), -s * J.lean_rad * k, glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
-bool VulkanEngine::ride_seat_pose(int car, float lean, float yaw, float pitch, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs,
+bool CarSeatsSys::ride_seat_pose(int car, float lean, float yaw, float pitch, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs,
                                   anim::CharacterAnimationInput::SeatExtras* more) const {
     if (!jeep_passenger_seat(car, hip, hand_l, hand_r, legs, more)) return false;
     if (lean <= 0.01f) return true;
@@ -498,15 +501,15 @@ bool VulkanEngine::ride_seat_pose(int car, float lean, float yaw, float pitch, g
 // the body is (the trunk bends out, the rifle comes up), from car_lean_in on the way back; over the seat pose and
 // the procedural roll of ride_hip, under the hands, which stay on the gun (the seat's hand fitting is last). The
 // clips lean to the right: a passenger on the left plays them mirrored.
-void VulkanEngine::ride_lean_layer(int car, float lean, bool rising, anim::CharacterAnimationInput& in) const {
+void CarSeatsSys::ride_lean_layer(int car, float lean, bool rising, anim::CharacterAnimationInput& in) const {
     // (the passenger's side window is wound down as the lean begins - before the head is at it - and stays down)
-    if (car >= 0 && size_t(car) < jeep_all_.size() && lean > 0.0f) {
-        JeepState& J = *jeep_all_[size_t(car)];
+    if (car >= 0 && size_t(car) < eng.jeep_all_.size() && lean > 0.0f) {
+        JeepState& J = *eng.jeep_all_[size_t(car)];
         float& wd = J.win_down[J.hip.x < 0.0f ? 1 : 0];
         wd = std::max(wd, std::min(1.0f, lean * 3.0f));
     }
-    if (lean <= 0.02f || !anim_set_.ok() || car < 0 || size_t(car) >= jeep_all_.size() || std::getenv("VIBE_NO_LEAN_CLIP")) return;
-    const anim::IAnimationRuntime& art = *anim_set_.runtime;
+    if (lean <= 0.02f || !eng.anim_set_.ok() || car < 0 || size_t(car) >= eng.jeep_all_.size() || std::getenv("VIBE_NO_LEAN_CLIP")) return;
+    const anim::IAnimationRuntime& art = *eng.anim_set_.runtime;
     anim::ClipId c = art.find_clip(rising ? "car_lean_out" : "car_lean_in");
     if (c < 0) c = art.find_clip("car_lean_out");
     if (c < 0) return;
@@ -517,43 +520,43 @@ void VulkanEngine::ride_lean_layer(int car, float lean, bool rising, anim::Chara
     in.layer_time = (rising ? k : 1.0f - k) * dur;
     in.layer_weight = 0.85f * glm::smoothstep(0.02f, 0.25f, lean);
     in.life_on_clip = true;                                   // (the seat pose takes the clip layer only for somebody who "stays")
-    in.action_mirror = jeep_all_[size_t(car)]->hip.x > 0.0f;  // (the driver on the right: the passenger leans out to the left)
+    in.action_mirror = eng.jeep_all_[size_t(car)]->hip.x > 0.0f;  // (the driver on the right: the passenger leans out to the left)
 }
 
-void VulkanEngine::ride_tick(InputFrame& in, float dt) {
-    if (jeep_ride_ < 0 || size_t(jeep_ride_) >= jeep_all_.size()) { ride_lean_ = 0.0f; return; }
-    const JeepState& J = *jeep_all_[size_t(jeep_ride_)];
+void CarSeatsSys::ride_tick(InputFrame& in, float dt) {
+    if (eng.jeep_ride_ < 0 || size_t(eng.jeep_ride_) >= eng.jeep_all_.size()) { eng.ride_lean_ = 0.0f; return; }
+    const JeepState& J = *eng.jeep_all_[size_t(eng.jeep_ride_)];
     static const bool kLean = std::getenv("VIBE_TEST_RIDE_LEAN") != nullptr;
-    ride_bump_t_ = std::max(0.0f, ride_bump_t_ - dt);
-    const bool want = (body_aim_ || kLean) && body_reload_left_ <= 0.0f && ride_bump_t_ <= 0.0f;
-    ride_lean_ = glm::clamp(ride_lean_ + glm::clamp((want ? 1.0f : 0.0f) - ride_lean_, -dt / 0.30f, dt / 0.35f), 0.0f, 1.0f);
+    eng.ride_bump_t_ = std::max(0.0f, eng.ride_bump_t_ - dt);
+    const bool want = (eng.body_aim_ || kLean) && eng.body_reload_left_ <= 0.0f && eng.ride_bump_t_ <= 0.0f;
+    eng.ride_lean_ = glm::clamp(eng.ride_lean_ + glm::clamp((want ? 1.0f : 0.0f) - eng.ride_lean_, -dt / 0.30f, dt / 0.35f), 0.0f, 1.0f);
     // the arc: the aim in the car's frame, + toward the passenger's side
     const float s = J.hip.x < 0.0f ? 1.0f : -1.0f;
-    const glm::vec3 d = glm::transpose(glm::mat3(J.st.body)) * player_.forward();
+    const glm::vec3 d = glm::transpose(glm::mat3(J.st.body)) * eng.player_.forward();
     const float rel = glm::degrees(std::atan2(d.x, -d.z)) * s, pit = glm::degrees(std::asin(glm::clamp(d.y, -1.0f, 1.0f)));
     const bool open = J.entry_variant == 0;
     bool ok;
-    if (ride_lean_ > 0.6f) ok = (rel > -15.0f || rel < -160.0f) && pit > -50.0f && pit < 60.0f;
+    if (eng.ride_lean_ > 0.6f) ok = (rel > -15.0f || rel < -160.0f) && pit > -50.0f && pit < 60.0f;
     else ok = rel > (open ? 0.0f : 25.0f) && rel < (open ? 180.0f : 155.0f) && pit > -30.0f && pit < 25.0f;
     if (!ok) { in.fire = false; in.fire_held = false; }
 }
 
-void VulkanEngine::ride_check_bump() {
-    if (jeep_ride_ < 0 || ride_lean_ < 0.5f || size_t(jeep_ride_) >= jeep_all_.size()) return;
-    const JeepState& J = *jeep_all_[size_t(jeep_ride_)];
-    const glm::vec3 head(ride_hip(jeep_ride_, ride_lean_) * glm::vec4(0.0f, 0.74f, 0.0f, 1.0f));
+void CarSeatsSys::ride_check_bump() {
+    if (eng.jeep_ride_ < 0 || eng.ride_lean_ < 0.5f || size_t(eng.jeep_ride_) >= eng.jeep_all_.size()) return;
+    const JeepState& J = *eng.jeep_all_[size_t(eng.jeep_ride_)];
+    const glm::vec3 head(ride_hip(eng.jeep_ride_, eng.ride_lean_) * glm::vec4(0.0f, 0.74f, 0.0f, 1.0f));
     bool hit = false;
-    for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&world_.aabbs), &pkg_colliders() }) for (const auto& a : *set)
+    for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&eng.world_.aabbs), &eng.sys<PackagesSys>().pkg_colliders() }) for (const auto& a : *set)
         if (head.x > a.min.x - 0.1f && head.x < a.max.x + 0.1f && head.y > a.min.y - 0.1f && head.y < a.max.y + 0.1f && head.z > a.min.z - 0.1f && head.z < a.max.z + 0.1f) { hit = true; break; }
-    for (const JeepState* c : jeep_all_) {
+    for (const JeepState* c : eng.jeep_all_) {
         if (hit || c == &J || !c->posed) continue;
         const glm::vec3 l = to_car(c->st.body, head);
         for (const auto& b : c->boxes) if (glm::all(glm::lessThan(glm::abs(l - b.center), b.half_extents + glm::vec3(0.1f)))) { hit = true; break; }
     }
     if (!hit) return;
-    ride_lean_ = 0.0f; ride_bump_t_ = 1.0f;
-    if (mp_) { mp_->health = std::max(1.0f, mp_->health - 20.0f); mp_->hurt = 1.0f; }
-    ++body_hit_seq_;
+    eng.ride_lean_ = 0.0f; eng.ride_bump_t_ = 1.0f;
+    if (eng.mp_) { eng.mp_->health = std::max(1.0f, eng.mp_->health - 20.0f); eng.mp_->hurt = 1.0f; }
+    ++eng.body_hit_seq_;
     log::infof("[ride] leaning out of %s, the head struck something", J.dir.c_str());
 }
 
@@ -562,25 +565,25 @@ void VulkanEngine::ride_check_bump() {
 namespace vibe {
 // (VIBE_TEST_RIDE_AIM=<deg from ahead toward the passenger's side>,<deg up>: the aim held there;
 //  VIBE_TEST_RIDE_CAM=<x>,<y>,<z>: the view from there in the car's frame, at the passenger's head)
-void VulkanEngine::ride_test_view() {
-    ride_aim_yaw_ = player_.yaw; ride_aim_pitch_ = player_.pitch;
-    if (jeep_ride_ < 0 || size_t(jeep_ride_) >= jeep_all_.size()) return;
-    const JeepState& J = *jeep_all_[size_t(jeep_ride_)];
+void CarSeatsSys::ride_test_view() {
+    eng.ride_aim_yaw_ = eng.player_.yaw; eng.ride_aim_pitch_ = eng.player_.pitch;
+    if (eng.jeep_ride_ < 0 || size_t(eng.jeep_ride_) >= eng.jeep_all_.size()) return;
+    const JeepState& J = *eng.jeep_all_[size_t(eng.jeep_ride_)];
     const glm::mat4& B = J.st.body;
     if (const char* ta = std::getenv("VIBE_TEST_RIDE_AIM")) {
         float yr = 90.0f, pr = 0.0f; std::sscanf(ta, "%f,%f", &yr, &pr);
         const float s = J.hip.x < 0.0f ? 1.0f : -1.0f;
-        ride_aim_yaw_ = car_yaw(B) + s * glm::radians(yr); ride_aim_pitch_ = glm::radians(pr);
-        player_.yaw = ride_aim_yaw_; player_.pitch = ride_aim_pitch_;
+        eng.ride_aim_yaw_ = car_yaw(B) + s * glm::radians(yr); eng.ride_aim_pitch_ = glm::radians(pr);
+        eng.player_.yaw = eng.ride_aim_yaw_; eng.player_.pitch = eng.ride_aim_pitch_;
     }
     if (const char* tc = std::getenv("VIBE_TEST_RIDE_CAM")) {
         glm::vec3 o(3.5f, 1.8f, -2.5f); std::sscanf(tc, "%f,%f,%f", &o.x, &o.y, &o.z);
         const glm::vec3 eye(B * glm::vec4(o, 1.0f));
-        const glm::vec3 at(ride_hip(jeep_ride_, ride_lean_) * glm::vec4(0.0f, 0.5f, 0.0f, 1.0f));
+        const glm::vec3 at(ride_hip(eng.jeep_ride_, eng.ride_lean_) * glm::vec4(0.0f, 0.5f, 0.0f, 1.0f));
         const glm::vec3 d = glm::normalize(at - eye);
-        player_.yaw = std::atan2(d.x, -d.z); player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
-        player_.position = eye - (player_.eye_position() - player_.position);
-        prev_player_position_ = player_.position;
+        eng.player_.yaw = std::atan2(d.x, -d.z); eng.player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
+        eng.player_.position = eye - (eng.player_.eye_position() - eng.player_.position);
+        eng.prev_player_position_ = eng.player_.position;
     }
 }
 }  // namespace vibe

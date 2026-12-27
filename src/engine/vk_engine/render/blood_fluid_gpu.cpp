@@ -25,6 +25,8 @@
 // litres, ms a frame), VIBE_TEST_BLOOD=<frame>[,<ml>[,<metres ahead>]] (at that frame a hit's spurt and
 // a wound that bleeds <ml> over 20 s on the floor <metres> ahead of the eye - default 600 ml, 4 m).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/blood_fluid.h"
@@ -242,7 +244,7 @@ bool VulkanEngine::blood_fluid_add(glm::vec3 at, float volume_m3, float radius, 
                 return y;
             }
         }
-        float y = people_ground(x, z);
+        float y = sys<CarGroundSys>().people_ground(x, z);
         if (home) {
             if (float rd = 0.0f, rh = 0.0f, rs = 0.0f; highway::nearest(x, z, 8.0f, rd, rh, rs) && rd < 5.6f) { ++road; y = std::max(y, rh - highway::cross_fall(rd)); }
             else { const float gh = world_ground_height(x, z, wl, 9); y = std::max(y, gh + std::max(0.0f, raymarch_ground_relief(x, z, gh, wl))); }
@@ -273,9 +275,9 @@ void VulkanEngine::blood_fluid_tick(float dt) {
             glm::vec3 f = player_.forward(); f.y = 0.0f;
             f = glm::length(f) > 1e-3f ? glm::normalize(f) : glm::vec3(0.0f, 0.0f, -1.0f);
             glm::vec3 p = player_.eye_position() + f * ahead;
-            float gy = people_ground(p.x, p.z);
+            float gy = sys<CarGroundSys>().people_ground(p.x, p.z);
             if (physics_) { const auto h = physics_->raycast_static(glm::vec3(p.x, player_.eye_position().y, p.z), glm::vec3(0.0f, -1.0f, 0.0f), 30.0f); if (h.hit) gy = std::max(gy, h.position.y); }
-            spawn_blood(glm::vec3(p.x, gy + 1.2f, p.z), f, true);
+            sys<InjurySys>().spawn_blood(glm::vec3(p.x, gy + 1.2f, p.z), f, true);
             g_test_at = glm::vec3(p.x, gy, p.z) + f * 0.4f; g_test_ml_left = ml; g_test_rate = ml / 20.0f;
             log::infof("[blood] test: a hit 1.2 m over (%.1f, %.2f, %.1f), and a wound of %.0f ml", double(p.x), double(gy), double(p.z), double(ml));
         }

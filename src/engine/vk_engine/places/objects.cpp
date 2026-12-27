@@ -32,6 +32,9 @@
 
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jobs.h"
@@ -210,16 +213,16 @@ float rnd(uint32_t& s) { s = s * 1664525u + 1013904223u; return float((s >> 8) &
 }  // namespace
 
 // A kind from its meshes (round the model's own origin, its foot at y = 0). Returns its number.
-int VulkanEngine::objects_add_kind(const char* name, std::vector<game::LevelMesh>& meshes, bool collide) {
-    if (!objects_) objects_ = new ObjectsState();
-    ObjectsState& O = *objects_;
+int PropsSys::objects_add_kind(const char* name, std::vector<game::LevelMesh>& meshes, bool collide) {
+    if (!eng.objects_) eng.objects_ = new ObjectsState();
+    ObjectsState& O = *eng.objects_;
     ObjectsState::Kind K;
     K.name = name;
     K.collide = collide;
     K.lo = glm::vec3(1e30f); K.hi = glm::vec3(-1e30f);
     for (const game::LevelMesh& lm : meshes) {
         if (lm.verts.empty() || lm.idx.empty()) continue;
-        K.parts.push_back(make_mesh_part(lm));
+        K.parts.push_back(eng.sys<PackagesSys>().make_mesh_part(lm));
         ObjectsState::Part P;
         P.lo = lm.bmin; P.hi = lm.bmax;
         P.levels = part_lod_levels(K.parts.back());
@@ -228,7 +231,7 @@ int VulkanEngine::objects_add_kind(const char* name, std::vector<game::LevelMesh
         K.lo = glm::min(K.lo, lm.bmin); K.hi = glm::max(K.hi, lm.bmax);
     }
     if (K.parts.empty()) return -1;
-    build_mesh_part_blas(K.parts);
+    eng.sys<PackagesSys>().build_mesh_part_blas(K.parts);
     objf::Kind I;
     I.centre = 0.5f * (K.lo + K.hi);
     I.radius = 0.5f * glm::length(K.hi - K.lo);
@@ -246,19 +249,19 @@ int VulkanEngine::objects_add_kind(const char* name, std::vector<game::LevelMesh
 
 // A layer: what stands in a cell is what `fill` says (called on a worker thread: it may read the
 // ground and the roads, nothing that changes). Cells of cell_m metres, loaded within load_r of the eye.
-int VulkanEngine::objects_add_layer(float cell_m, float load_r, ObjFill fill) {
-    if (!objects_) objects_ = new ObjectsState();
-    objects_->layers.emplace_back();
-    ObjectsState::Layer& L = objects_->layers.back();
+int PropsSys::objects_add_layer(float cell_m, float load_r, ObjFill fill) {
+    if (!eng.objects_) eng.objects_ = new ObjectsState();
+    eng.objects_->layers.emplace_back();
+    ObjectsState::Layer& L = eng.objects_->layers.back();
     L.field.cell_m = cell_m;
     L.field.load_r = load_r;
     L.field.free_margin = 1.5f * cell_m;
     L.fill = std::move(fill);
-    return int(objects_->layers.size()) - 1;
+    return int(eng.objects_->layers.size()) - 1;
 }
 
 // VIBE_TEST_OBJECTS=<n>: four kinds, n to a 64 m cell, on the land and off the roads.
-void VulkanEngine::objects_test_setup() {
+void PropsSys::objects_test_setup() {
     const char* e = std::getenv("VIBE_TEST_OBJECTS");
     if (!e) return;
     const int per_cell = std::clamp(std::atoi(e), 1, 2000);
@@ -306,7 +309,7 @@ void VulkanEngine::objects_test_setup() {
         kind[3] = objects_add_kind("post", ms, false);
     }
     for (int k : kind) if (k < 0) return;
-    const float wl = rt_.water_level;
+    const float wl = eng.rt_.water_level;
     objects_add_layer(64.0f, reach, [per_cell, wl, kind](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
         uint32_t s = hash2(c.x, c.y, 1u);
         for (int i = 0; i < per_cell; ++i) {
@@ -330,8 +333,8 @@ void VulkanEngine::objects_test_setup() {
 // Once a frame in the update (game_loop.cpp): cells in and out, and the near lists.
 // THE CRATERS CHANGED (a bomb, a hole filled in, the hole of a far crater now in the ground): the stones that stood there
 // go in the same frame, the broken blocks round it are laid again on the ground as it is now.
-void VulkanEngine::objects_craters() {
-    ObjectsState& O = *objects_;
+void PropsSys::objects_craters() {
+    ObjectsState& O = *eng.objects_;
     const std::vector<CraterRec>& all = crater_list_home();
     if (O.crater_layer < 0 || (all.empty() && O.seen.empty())) return;
     bool same = all.size() == O.seen.size() && O.seen_rev == region_ground_rev();
@@ -350,7 +353,7 @@ void VulkanEngine::objects_craters() {
     for (const CraterRec& c : all) {
         ObjectsState::Seen s{ c.id, true, c.depth, c.pos, c.rc };
         // (the hole's middle well under the ground that was: it has been dug)
-        if (c.stored) s.dug = world_drawn_ground_height(c.pos.x, c.pos.z, rt_.water_level, 9) < c.pos.y - 0.35f * c.depth;
+        if (c.stored) s.dug = world_drawn_ground_height(c.pos.x, c.pos.z, eng.rt_.water_level, 9) < c.pos.y - 0.35f * c.depth;
         const auto old = std::find_if(O.seen.begin(), O.seen.end(), [&](const auto& q) { return q.id == c.id; });
         if (old == O.seen.end() || old->dug != s.dug || std::abs(old->depth - s.depth) >= 0.05f) redo(c.pos, c.rc);
         else s.depth = old->depth;
@@ -374,14 +377,14 @@ void VulkanEngine::objects_craters() {
     }
 }
 
-void VulkanEngine::objects_poll() {
+void PropsSys::objects_poll() {
     if (kOff) return;
-    if (!objects_) objects_ = new ObjectsState();
-    if (!objects_->test_tried) {
-        objects_->test_tried = true;
+    if (!eng.objects_) eng.objects_ = new ObjectsState();
+    if (!eng.objects_->test_tried) {
+        eng.objects_->test_tried = true;
         objects_test_setup();
     }
-    ObjectsState& O = *objects_;
+    ObjectsState& O = *eng.objects_;
     // THE OPEN GROUND'S OUTCROPS (2026-12-12, agent "ground", round 2; docs/ARCHITECTURE.md "The open ground close up,
     // round 2"). Rock breaking the surface of a field: a boulder of the rock kit (assets/rocks/kit.rockf boulder_s* / _m* /
     // _l1 / _l3, with its own bake - rock_piece), half sunk into the ground, wherever the open ground's cells say an
@@ -391,11 +394,11 @@ void VulkanEngine::objects_poll() {
     // road (road_clear.h), the places that keep rocks off ("rocks" in assets/world/home.places), the shore's band
     // (1.2 - 2.6 m over the water, as the terrain's relief), steep ground. VIBE_NO_GROUND_RELIEF=1 or
     // VIBE_NO_OUTCROP_ROCKS=1: none.
-    if (!O.trails_tried) { O.trails_tried = true; trail_things_init(); }      // (the walking trails' logs, posts and cairns: trail_things.cpp)
+    if (!O.trails_tried) { O.trails_tried = true; eng.sys<TownLifeSys>().trail_things_init(); }      // (the walking trails' logs, posts and cairns: trail_things.cpp)
     if (!O.outcrops_tried && !rockf::kit().empty()) {
         O.outcrops_tried = true;
         static const bool off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr || std::getenv("VIBE_NO_OUTCROP_ROCKS") != nullptr;      // VIBE_NO_OUTCROP_ROCKS=1: the open ground's outcrops without their rock meshes (the earth collars, the grass's gaps and the stone rings stay)
-        if (!off && rt_.terrain_raymarch_enabled && rt_.textures_enabled) {
+        if (!off && eng.rt_.terrain_raymarch_enabled && eng.rt_.textures_enabled) {
             struct OcKind { int kind; float rxz, top, lo, reach; };
             std::vector<OcKind> fam[3];
             static const char* kNames[3][4] = { { "boulder_s1", "boulder_s2", "boulder_s3", "boulder_s4" },
@@ -422,7 +425,7 @@ void VulkanEngine::objects_poll() {
                 }
             if (!fam[0].empty() && !fam[1].empty()) {
                 if (fam[2].empty()) fam[2] = fam[1];
-                const float wl = rt_.water_level;
+                const float wl = eng.rt_.water_level;
                 const int rocks_layer = places::home().layer("rocks");
                 // BUILT GROUND (2026-12-13, the stone carpet's round 3 - the owner: "stones and pebbles are also in carparks ...
                 // they come through the terrain": the open ground's outcrop rocks stood up through the tower's car park, whose
@@ -440,7 +443,7 @@ void VulkanEngine::objects_poll() {
                     return false;
                 };
                 auto ground = [this, wl](float x, float z) {
-                    return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
+                    return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? eng.sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
                 };
                 auto rock_layer = [&](float cell, float limit, ObjFill fill) {
                     const int layer = objects_add_layer(cell, limit + rock_lod::rock_prefetch, std::move(fill));
@@ -603,7 +606,7 @@ void VulkanEngine::objects_poll() {
                     if (kind >= 0) beds.push_back({kind, e, top});
                 }
                 if (!beds.empty()) rock_layer(24.f, 205.f,
-                    [beds, ground, wl, rocks_layer, built, mask = std::make_shared<const std::vector<uint8_t>>(grass_mask_data_)](glm::ivec2 cell, float size, std::vector<objf::Inst>& out) {
+                    [beds, ground, wl, rocks_layer, built, mask = std::make_shared<const std::vector<uint8_t>>(eng.grass_mask_data_)](glm::ivec2 cell, float size, std::vector<objf::Inst>& out) {
                     uint32_t seed = hash2(cell.x, cell.y, 0x540c1u);
                     if (rnd(seed) > .71f) return;
                     const float x = (float(cell.x) + .18f + .64f * rnd(seed)) * size;
@@ -639,7 +642,7 @@ void VulkanEngine::objects_poll() {
                     out.push_back({glm::vec3(x,y,z),yaw,scale,uint32_t(bed.kind)});
                     if (std::getenv("VIBE_LOG_SHELVES")) log::infof("[shelf] %.2f %.2f %.2f exposure %.3f", x,y,z,y+bed.top*scale-low);
                 });
-                rock_layer(32.0f, rock_lod::outcrop_range, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built, octaves=std::clamp(rt_.terrain_raymarch_octaves,4,24)](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
+                rock_layer(32.0f, rock_lod::outcrop_range, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built, octaves=std::clamp(eng.rt_.terrain_raymarch_octaves,4,24)](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
                     // Use the full close-up surface to seat the blocks and the chips
                     // independently. Check the rotated footprint of every piece.
                     const auto surface=[&](float x,float z) {
@@ -726,8 +729,8 @@ void VulkanEngine::objects_poll() {
             } else log::warnf("[objects] the open ground's outcrops: the rock kit has no boulder_s* / boulder_m* pieces - no rocks (tools/rocks/make_formations.py)");
         }
     }
-    if (O.layers.empty() || !globe::current().home) { obj_cols_.clear(); O.near_rt.clear(); O.near_changed = ~0ull; return; }
-    const glm::vec3 eye = player_.eye_position();
+    if (O.layers.empty() || !globe::current().home) { eng.obj_cols_.clear(); O.near_rt.clear(); O.near_changed = ~0ull; return; }
+    const glm::vec3 eye = eng.player_.eye_position();
     const glm::vec2 e2(eye.x, eye.z);
     const director::Second& second = director::the().second;      // (a scene's next shot: its boulders too)
     const glm::vec2 s2(second.at.x, second.at.z), *sp = second.on ? &s2 : nullptr;
@@ -789,7 +792,7 @@ void VulkanEngine::objects_poll() {
     struct Cand { float pr; const objf::Inst* I; };
     static std::vector<Cand> cand;
     cand.clear();
-    obj_cols_.clear();
+    eng.obj_cols_.clear();
     for (const ObjectsState::Layer& L : O.layers)
         for (const objf::Cell& C : L.field.cells()) {
             const float dc = glm::distance(eye, glm::clamp(eye, C.bmin, C.bmax));
@@ -802,7 +805,7 @@ void VulkanEngine::objects_poll() {
                 if (d < kColReach && O.kinds[I.kind].collide) {
                     collision::AABB a;
                     inst_box(I, O.kinds[I.kind].lo, O.kinds[I.kind].hi, a.min, a.max);
-                    obj_cols_.push_back(a);
+                    eng.obj_cols_.push_back(a);
                 }
             }
         }
@@ -827,26 +830,26 @@ void VulkanEngine::objects_poll() {
     }
 }
 
-const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_near_rt() const {
+const std::vector<VulkanEngine::ObjDraw>& PropsSys::objects_near_rt() const {
     static const std::vector<ObjDraw> none;
-    return objects_ && globe::current().home ? objects_->near_rt : none;
+    return eng.objects_ && globe::current().home ? eng.objects_->near_rt : none;
 }
 
 // The objects the camera may see this frame, each part with its level (once a frame: cull_mesh_parts).
 // lod_scale: pixels a metre covers at 1 m; half_h: half the view height (px); lod_px: the error allowed.
-const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lod_scale, float half_h, float lod_px) {
+const std::vector<VulkanEngine::ObjDraw>& PropsSys::objects_visible(float lod_scale, float half_h, float lod_px) {
     static const std::vector<ObjDraw> none;
-    if (kOff || !objects_ || objects_->layers.empty() || !globe::current().home) return none;
-    ObjectsState& O = *objects_;
-    if (O.draw_frame == frame_number_) return O.draw;
-    O.draw_frame = frame_number_;
+    if (kOff || !eng.objects_ || eng.objects_->layers.empty() || !globe::current().home) return none;
+    ObjectsState& O = *eng.objects_;
+    if (O.draw_frame == eng.frame_number_) return O.draw;
+    O.draw_frame = eng.frame_number_;
     O.draw.clear();
     const auto t0 = std::chrono::steady_clock::now();
-    const FrameView& fv = current_frame_view_;
+    const FrameView& fv = eng.current_frame_view_;
     const glm::vec3 eye = fv.eye_pos;
     const PartLodParams& LP = part_lod_params();
     for (ObjectsState::Kind& K : O.kinds)
-        for (size_t p = 0; p < K.parts.size(); ++p) mesh_part_consts(&K.parts[p], K.info[p].consts);
+        for (size_t p = 0; p < K.parts.size(); ++p) eng.sys<PackagesSys>().mesh_part_consts(&K.parts[p], K.info[p].consts);
     const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t0.time_since_epoch()).count();
     struct Vis { const objf::Inst* I; float d, coverage; };
     static std::vector<Vis> vis;
@@ -916,7 +919,7 @@ const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lo
                             if (LP.error_only) {
                                 const float px = lod_scale / std::max(dist, 0.5f);
                                 for (int k = 0; k < P.levels; ++k) if (g.lod_error[k] * sc * px < LP.lod_px) d.lod = k;
-                            } else if (L.rock_limit > 0.f && plot_fades_ready_) {
+                            } else if (L.rock_limit > 0.f && eng.plot_fades_ready_) {
                                 const auto blend = P.thresholds.blend(g.lod_error, P.levels, g.mesh.index_count,
                                     diag0, sc, dist, lod_scale, half_h, LP.lod_px, LP.quality);
                                 d.lod = blend.coarse;
@@ -943,7 +946,7 @@ const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lo
             const double f = 1.0 / double(O.vis_frames);
             log::infof("[objects] loaded: %zu cells, %zu objects (%.1f MB); a frame: %.0f of %.0f cells in view, %.0f runs walked, %.0f objects, %.0f parts sent to the GPU cull; picking them %.0f us; %zu ray-traced parts, %zu solid boxes near",
                        cells, inst, double(inst * sizeof(objf::Inst)) / 1048576.0, double(O.st_cells_in) * f, double(O.st_cells) * f, double(O.st_runs) * f,
-                       double(O.st_inst) * f, double(O.st_drawn) * f, O.vis_us * f, O.near_rt.size(), obj_cols_.size());
+                       double(O.st_inst) * f, double(O.st_drawn) * f, O.vis_us * f, O.near_rt.size(), eng.obj_cols_.size());
         }
         O.vis_us = 0.0; O.vis_frames = 0;
         O.st_cells = O.st_cells_in = O.st_runs = O.st_inst = O.st_drawn = 0;
@@ -951,13 +954,13 @@ const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lo
     return O.draw;
 }
 
-void VulkanEngine::objects_destroy() {
-    if (!objects_) return;
-    for (ObjectsState::Layer& L : objects_->layers) if (L.job.valid()) L.job.wait();
-    for (ObjectsState::Kind& K : objects_->kinds) destroy_mesh_parts(K.parts);
-    delete objects_;
-    objects_ = nullptr;
-    obj_cols_.clear();
+void PropsSys::objects_destroy() {
+    if (!eng.objects_) return;
+    for (ObjectsState::Layer& L : eng.objects_->layers) if (L.job.valid()) L.job.wait();
+    for (ObjectsState::Kind& K : eng.objects_->kinds) eng.sys<PackagesSys>().destroy_mesh_parts(K.parts);
+    delete eng.objects_;
+    eng.objects_ = nullptr;
+    eng.obj_cols_.clear();
 }
 
 }  // namespace vibe

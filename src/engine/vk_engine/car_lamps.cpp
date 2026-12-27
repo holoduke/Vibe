@@ -18,6 +18,7 @@
 // pictures), VIBE_NO_LAMP_STREAK=1 (no streak across a head lamp), VIBE_TEST_GLARE_OLD=1 (the two
 // round glows a car had), VIBE_LOG_LAMPS=1 (each model's spots when it is read).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_lamps.h"
@@ -40,7 +41,7 @@ int test_bits() {
 }
 }  // namespace
 
-void VulkanEngine::car_lamps_scan(JeepState& J, std::vector<game::MeshGroup>& groups) {
+void CarLampsSys::car_lamps_scan(JeepState& J, std::vector<game::MeshGroup>& groups) {
     // -- the indicators by side: the triangles right of the middle go to a group of their own ("@r") --
     const size_t n0 = groups.size();
     for (size_t gi = 0; gi < n0; ++gi) {
@@ -146,7 +147,7 @@ void VulkanEngine::car_lamps_scan(JeepState& J, std::vector<game::MeshGroup>& gr
     }
 }
 
-glm::vec4 VulkanEngine::car_lamp_emissive(const JeepState& J, uint8_t sec) const {
+glm::vec4 CarLampsSys::car_lamp_emissive(const JeepState& J, uint8_t sec) const {
     const car_lamps::Level l = car_lamps::level(car_lamps::Section(sec), J.lamp_state(glfwGetTime(), test_bits()));
     const float power=(sec==car_lamps::Low || sec==car_lamps::Lens || sec==car_lamps::Drl) ? J.head_power():1.f;
     if (power<1) return glm::vec4(power*glm::vec3(l.r,l.g,l.b),power>0 && l.r+l.g+l.b>0 ? 2.f:0.f);
@@ -154,7 +155,7 @@ glm::vec4 VulkanEngine::car_lamp_emissive(const JeepState& J, uint8_t sec) const
     return glm::vec4(l.r, l.g, l.b, lit ? 2.0f : 0.0f);       // (emissive.a = 2: lit by day as by night)
 }
 
-void VulkanEngine::car_lamps_tick(float dt) {
+void CarLampsSys::car_lamps_tick(float dt) {
     if (dt <= 0.0f || !globe::current().home) return;
     const double now = glfwGetTime();
     auto step = [&](JeepState& J) {
@@ -184,30 +185,30 @@ void VulkanEngine::car_lamps_tick(float dt) {
         const bool running = J.snd_running || J.driving || J.net_driven;
         J.lamp_rev = (J.driving && J.st.gear < 0) || (running && J.lamp_speed < -0.35f);
         const car_lamps::State s = J.lamp_state(now, test_bits());
-        const size_t n = std::min(J.kind.size(), jeep_draw_.size() - std::min(jeep_draw_.size(), J.draw_first));
+        const size_t n = std::min(J.kind.size(), eng.jeep_draw_.size() - std::min(eng.jeep_draw_.size(), J.draw_first));
         for (size_t i = 0; i < n; ++i) {
             const uint8_t sec = J.kind[i];
             if (!sec) continue;
             if (J.broken_heads && (sec==car_lamps::Low || sec==car_lamps::Lens || sec==car_lamps::Drl)) {
-                jeep_draw_[J.draw_first+i].emissive=car_lamp_emissive(J,sec);
+                eng.jeep_draw_[J.draw_first+i].emissive=car_lamp_emissive(J,sec);
                 continue;
             }
             const car_lamps::Level l = car_lamps::level(car_lamps::Section(sec), s);
-            jeep_draw_[J.draw_first + i].emissive = glm::vec4(l.r, l.g, l.b, l.r + l.g + l.b > 0.0f ? 2.0f : 0.0f);
+            eng.jeep_draw_[J.draw_first + i].emissive = glm::vec4(l.r, l.g, l.b, l.r + l.g + l.b > 0.0f ? 2.0f : 0.0f);
         }
     };
-    for (JeepState* c : jeep_all_) if (c) step(*c);
-    for (const NpcCar& nc : npc_cars_)
-        if (nc.car && nc.agent >= 0 && std::find(jeep_all_.begin(), jeep_all_.end(), nc.car) == jeep_all_.end()) step(*nc.car);
+    for (JeepState* c : eng.jeep_all_) if (c) step(*c);
+    for (const NpcCar& nc : eng.npc_cars_)
+        if (nc.car && nc.agent >= 0 && std::find(eng.jeep_all_.begin(), eng.jeep_all_.end(), nc.car) == eng.jeep_all_.end()) step(*nc.car);
 }
 
 // A crash: the hazard lights for a while (car_damage.cpp, jeep.cpp cars_collide).
-void VulkanEngine::car_lamps_hazard(JeepState& J, float seconds) { J.hazard_t = std::max(J.hazard_t, seconds); }
+void CarLampsSys::car_lamps_hazard(JeepState& J, float seconds) { J.hazard_t = std::max(J.hazard_t, seconds); }
 
-void VulkanEngine::car_lamps_glare(std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 R, glm::vec3 U, float day_k) {
+void CarLampsSys::car_lamps_glare(std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 R, glm::vec3 U, float day_k) {
     static const bool old = std::getenv("VIBE_TEST_GLARE_OLD") != nullptr;
     static const bool no_streak = std::getenv("VIBE_NO_LAMP_STREAK") != nullptr;
-    const float px = 1.678f / std::max(1.0f, static_cast<float>(render_extent_.height));
+    const float px = 1.678f / std::max(1.0f, static_cast<float>(eng.render_extent_.height));
     const double now = glfwGetTime();
     auto quad = [&](glm::vec3 p, float hw, float hh, glm::vec3 t) {
         const glm::vec3 a = R * hw, b = U * hh;
@@ -284,9 +285,9 @@ void VulkanEngine::car_lamps_glare(std::vector<Vertex>& glow, glm::vec3 eye, glm
                 quad(at, g.half_w * 5.0f, std::max(g.half_h * 0.16f, d * px * 1.2f), glm::vec3(l.r, l.g, l.b) * (k * 0.22f * glm::smoothstep(0.45f, 0.9f, g.strength)));
         }
     };
-    for (const NpcCar& nc : npc_cars_)
-        if (nc.agent >= 0 && nc.car && std::find(jeep_all_.begin(), jeep_all_.end(), nc.car) == jeep_all_.end()) car(*nc.car);
-    for (const JeepState* c : jeep_all_) if (c) car(*c);
+    for (const NpcCar& nc : eng.npc_cars_)
+        if (nc.agent >= 0 && nc.car && std::find(eng.jeep_all_.begin(), eng.jeep_all_.end(), nc.car) == eng.jeep_all_.end()) car(*nc.car);
+    for (const JeepState* c : eng.jeep_all_) if (c) car(*c);
 }
 
 }  // namespace vibe

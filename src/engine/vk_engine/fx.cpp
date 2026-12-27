@@ -19,6 +19,25 @@
 // silhouettes around their edges).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/air_defence.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/state/party.h"
 #include "game/launch_alarm.h"
 #include "engine/vk_engine/state/tps.h"
@@ -91,31 +110,31 @@ constexpr glm::vec3 kBulletTint(1.0f, 0.62f, 0.24f);      // a bullet's tracer (
 //     bomb run across the valley is still heard; bigger blasts pitch down.
 // Panned to the blast position; distance attenuation is ours, not
 // miniaudio's.
-void VulkanEngine::play_explosion_audio(glm::vec3 pos, float size) {
-    if (!audio_) return;
+void SmokeSys::play_explosion_audio(glm::vec3 pos, float size) {
+    if (!eng.audio_) return;
     struct Gain { float near_g[5], far_g[5]; };   // ("far" is a Windows macro)
     // Per-clip level match (recorded peaks -7.8 .. -11.7 dBFS).
     static const Gain kG = { { 0.85f, 1.10f, 0.95f, 0.95f, 0.90f },
                              { 1.25f, 0.95f, 1.00f, 1.20f, 1.00f } };
-    const float d = glm::distance(pos, player_.eye_position());
+    const float d = glm::distance(pos, eng.player_.eye_position());
     const float s = std::max(size, 0.2f);
     const float delay = d / 343.0f;
     const float lpf = glm::clamp(18000.0f * std::exp(-d / 420.0f), 350.0f, 18000.0f);
     const float level = std::min(glm::clamp(60.0f / std::max(d, 25.0f), 0.025f, 2.4f) *
                                  std::sqrt(s) * 1.4f, 1.6f);   // cap point-blank blasts
     const float pitch = glm::clamp(1.0f / std::pow(s, 0.12f), 0.85f, 1.1f) *
-                        frand_range(spacejet_->rng_state, 0.93f, 1.06f);
+                        frand_range(eng.spacejet_->rng_state, 0.93f, 1.06f);
     const float w_close = 1.0f - glm::smoothstep(120.0f, 320.0f, d);
     const float w_far   = glm::smoothstep(80.0f, 260.0f, d);
     if (w_close > 0.01f) {
-        int k = int(frand(spacejet_->rng_state) * 5.0f) % 5;
-        world_sound_->play_effect(ClipID(int(ClipID::ExplClose1) + k), pos,
+        int k = int(frand(eng.spacejet_->rng_state) * 5.0f) % 5;
+        eng.world_sound_->play_effect(ClipID(int(ClipID::ExplClose1) + k), pos,
                             level * w_close * kG.near_g[k], pitch, delay, lpf);
     }
     if (w_far > 0.01f) {
-        int k = int(frand(spacejet_->rng_state) * 5.0f) % 5;
+        int k = int(frand(eng.spacejet_->rng_state) * 5.0f) % 5;
         // Distant recordings are already dull - only the extra absorption.
-        world_sound_->play_effect(ClipID(int(ClipID::ExplFar1) + k), pos,
+        eng.world_sound_->play_effect(ClipID(int(ClipID::ExplFar1) + k), pos,
                             level * w_far * kG.far_g[k] * 1.3f, pitch, delay,
                             std::max(lpf * 1.6f, 900.0f));
     }
@@ -130,17 +149,17 @@ void VulkanEngine::play_explosion_audio(glm::vec3 pos, float size) {
 // different offsets and read as a much faster gun, so one recording holds
 // a gate for its shooting part; another gun only starts one meanwhile if
 // it is clearly louder (closer).
-void VulkanEngine::play_aa_burst_audio(glm::vec3 muzzle, float start_s) {
+void SmokeSys::play_aa_burst_audio(glm::vec3 muzzle, float start_s) {
     queue_distant_sound(int(ClipID::AaBurst), muzzle, start_s, 1.0f, true);
 }
 
 // Shared distance model for gunfire-like one-shots (AA bursts, missile
 // launches). `gated`: hold the AA recording gate (see above).
-void VulkanEngine::queue_distant_sound(int clip, glm::vec3 muzzle, float start_s, float gain, bool gated) {
-    if (!audio_) return;
-    const glm::vec3 ear = player_.eye_position();
+void SmokeSys::queue_distant_sound(int clip, glm::vec3 muzzle, float start_s, float gain, bool gated) {
+    if (!eng.audio_) return;
+    const glm::vec3 ear = eng.player_.eye_position();
     const float d = glm::distance(muzzle, ear);
-    if (d > 1800.0f || aa_sounds_.size() > 32) return;
+    if (d > 1800.0f || eng.aa_sounds_.size() > 32) return;
 
     // Distance model. Loudness: inverse distance from a 22 m reference
     // times an air-absorption term, so far guns really are faint.
@@ -154,7 +173,7 @@ void VulkanEngine::queue_distant_sound(int clip, glm::vec3 muzzle, float start_s
     // behind a ridge or a building is quieter and loses most of its crack (only the low end
     // comes over or through).
     {
-        const sound_occl::Result occ = sound_occlusion(ear, muzzle + glm::vec3(0.0f, 1.0f, 0.0f));
+        const sound_occl::Result occ = eng.sys<SoundEnvSys>().sound_occlusion(ear, muzzle + glm::vec3(0.0f, 1.0f, 0.0f));
         level *= occ.gain;
         lpf    = std::min(lpf, occ.cutoff_hz);
     }
@@ -162,9 +181,9 @@ void VulkanEngine::queue_distant_sound(int clip, glm::vec3 muzzle, float start_s
     if (level < 0.004f) return;
 
     if (gated) {
-        if (aa_burst_gate_t_ > 0.0f && level < aa_burst_gate_level_ * 1.6f) return;
-        aa_burst_gate_t_ = std::max(0.96f - start_s - 0.06f, 0.05f);
-        aa_burst_gate_level_ = level;
+        if (eng.aa_burst_gate_t_ > 0.0f && level < eng.aa_burst_gate_level_ * 1.6f) return;
+        eng.aa_burst_gate_t_ = std::max(0.96f - start_s - 0.06f, 0.05f);
+        eng.aa_burst_gate_level_ = level;
     }
     AaSound s{};
     s.due = d / 343.0f;
@@ -175,7 +194,7 @@ void VulkanEngine::queue_distant_sound(int clip, glm::vec3 muzzle, float start_s
     s.pitch = 1.0f;
     s.order = 4;
     s.start = start_s;
-    aa_sounds_.push_back(s);
+    eng.aa_sounds_.push_back(s);
 
     // Valley echo: a later, duller copy arriving from another direction.
     // Its share of the total grows with distance (near guns are almost all
@@ -191,59 +210,59 @@ void VulkanEngine::queue_distant_sound(int clip, glm::vec3 muzzle, float start_s
     const float ang = (hsh > 0.5f ? 1.0f : -1.0f) * (1.4f + hsh);
     e.pos = ear + glm::vec3(dir.x * std::cos(ang) - dir.z * std::sin(ang), dir.y + 0.15f * d,
                             dir.x * std::sin(ang) + dir.z * std::cos(ang));
-    if (e.vol >= 0.003f) aa_sounds_.push_back(e);
+    if (e.vol >= 0.003f) eng.aa_sounds_.push_back(e);
 }
 
-void VulkanEngine::tick_aa_sounds(float dt) {
-    aa_burst_gate_t_ = std::max(0.0f, aa_burst_gate_t_ - dt);
-    for (size_t i = 0; i < aa_sounds_.size();) {
-        AaSound& s = aa_sounds_[i];
+void SmokeSys::tick_aa_sounds(float dt) {
+    eng.aa_burst_gate_t_ = std::max(0.0f, eng.aa_burst_gate_t_ - dt);
+    for (size_t i = 0; i < eng.aa_sounds_.size();) {
+        AaSound& s = eng.aa_sounds_[i];
         s.due -= dt;
         if (s.due > 0.0f) { ++i; continue; }
         // Leave the last voices for explosions.
-        if (audio_ && audio_->active_effects() < 48u)
-            world_sound_->play_effect(ClipID(s.clip), s.pos, s.vol, s.pitch, 0.0f, s.lpf, s.order, s.start, false);       // (the hill between was looked at when it was fired)
-        aa_sounds_[i] = aa_sounds_.back();
-        aa_sounds_.pop_back();
+        if (eng.audio_ && eng.audio_->active_effects() < 48u)
+            eng.world_sound_->play_effect(ClipID(s.clip), s.pos, s.vol, s.pitch, 0.0f, s.lpf, s.order, s.start, false);       // (the hill between was looked at when it was fired)
+        eng.aa_sounds_[i] = eng.aa_sounds_.back();
+        eng.aa_sounds_.pop_back();
     }
 }
 
-void VulkanEngine::spawn_explosion(glm::vec3 pos, float size, bool ground) {
-    wildlife_noise(pos, 260.0f + 60.0f * size);
-    sharks_noise(pos, 60.0f + 25.0f * size);      // (the sharks in the sea bolt: sharks.cpp)
+void SmokeSys::spawn_explosion(glm::vec3 pos, float size, bool ground) {
+    eng.sys<SharksSys>().wildlife_noise(pos, 260.0f + 60.0f * size);
+    eng.sys<SharksSys>().sharks_noise(pos, 60.0f + 25.0f * size);      // (the sharks in the sea bolt: sharks.cpp)
     // A "ground" blast well above the surface (a bomb whose raycast clipped a
     // spark, a projectile or the voxel tower; the 30 s timeout) is an air
     // burst: no crater, scorch decal or dust ring hanging in the air.
-    if (ground && pos.y > std::max(sample_terrain_height(pos.x, pos.z), rt_.water_level) + 4.0f)
+    if (ground && pos.y > std::max(eng.sample_terrain_height(pos.x, pos.z), eng.rt_.water_level) + 4.0f)
         ground = false;
     // THE CROWD (npc/crowd.h): a blast frightens everybody far round (the host's world decides)
-    if (npc_) npc_->threat(npc::Threat{ pos, npc::crowd::kBlastDb + 10.0f * std::log10(std::max(size, 0.1f)), npc::ThreatKind::Blast });
+    if (eng.npc_) eng.npc_->threat(npc::Threat{ pos, npc::crowd::kBlastDb + 10.0f * std::log10(std::max(size, 0.1f)), npc::ThreatKind::Blast });
     Explosion e{};
     e.pos = pos;
     e.size = size;
     e.ground = ground;
-    e.seed = frand_range(spacejet_->rng_state, 0.0f, 100.0f);
-    explosions_.push_back(e);
-    if (explosions_.size() > 12) explosions_.erase(explosions_.begin());
+    e.seed = frand_range(eng.spacejet_->rng_state, 0.0f, 100.0f);
+    eng.explosions_.push_back(e);
+    if (eng.explosions_.size() > 12) eng.explosions_.erase(eng.explosions_.begin());
 
     // Debris: sparks in an upward cone (ground bursts) or a sphere (air).
     const int bursts = ground ? 7 : 5;
     for (int i = 0; i < bursts; ++i) {
-        float a = frand(spacejet_->rng_state) * 6.2831853f;
-        float el = ground ? frand_range(spacejet_->rng_state, 0.5f, 1.3f)
-                          : frand_range(spacejet_->rng_state, -1.2f, 1.2f);
+        float a = frand(eng.spacejet_->rng_state) * 6.2831853f;
+        float el = ground ? frand_range(eng.spacejet_->rng_state, 0.5f, 1.3f)
+                          : frand_range(eng.spacejet_->rng_state, -1.2f, 1.2f);
         glm::vec3 d(std::cos(a) * std::cos(el), std::sin(el), std::sin(a) * std::cos(el));
-        spawn_hit_particles(pos + glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(d), -d);
+        eng.sys<CombatSys>().spawn_hit_particles(pos + glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(d), -d);
     }
     // Over open water: a column of spray and a heavy ring wave instead of
     // a scorch mark.
-    const bool on_water = ground && water_at(pos.x, pos.z) && pos.y < rt_.water_level + 3.0f;
+    const bool on_water = ground && eng.sys<WaterSys>().water_at(pos.x, pos.z) && pos.y < eng.rt_.water_level + 3.0f;
     // GPU particles (engine/gpu_particles.h): earth and stone thrown out of a ground burst, falling,
     // bouncing and lying where they land; a big one on land leaves a fire burning in its crater
     // (flames, a column of hot smoke, sparks) for half a minute and more. The smoke that hangs on after
     // the raymarched volumes is emitted in tick_fx.
     if (gpup::on()) {
-        const float gy = sample_terrain_height(pos.x, pos.z);
+        const float gy = eng.sample_terrain_height(pos.x, pos.z);
         gpup::Burst d; d.kind = ground && !on_water ? gpup::Debris : gpup::Spark;
         d.count = uint32_t((ground ? 90.0f : 40.0f) * std::sqrt(std::max(size, 0.1f)));
         d.pos = pos + glm::vec3(0.0f, 0.6f, 0.0f); d.pos_jit = glm::vec3(1.0f, 0.4f, 1.0f) * size;
@@ -253,42 +272,42 @@ void VulkanEngine::spawn_explosion(glm::vec3 pos, float size, bool ground) {
         d.floor_y = gy - 0.05f;
         // (a big burst on land throws its crater out: blast_dirt.cpp - then not this handful of chips)
         const bool on_road = ground && !on_water && world_highway_distance(pos.x, pos.z) < 5.5f + 1.5f * size;
-        const bool thrown = ground && !on_water && blast_dirt(glm::vec3(pos.x, gy, pos.z), size, on_road);
+        const bool thrown = ground && !on_water && eng.sys<GroundSys>().blast_dirt(glm::vec3(pos.x, gy, pos.z), size, on_road);
         if (!(ground && on_water) && !thrown) gpup::emit(d);
     }
     if (on_water) {
-        spawn_water_splash(pos, glm::clamp(9.0f * size, 2.0f, 16.0f));
-        if (!explosions_.empty()) explosions_.back().water = true;
+        eng.sys<WaterSys>().spawn_water_splash(pos, glm::clamp(9.0f * size, 2.0f, 16.0f));
+        if (!eng.explosions_.empty()) eng.explosions_.back().water = true;
     }
     if (ground && !on_water) {
         Decal d;
         d.ttl = 45.f;
-        const float radius = frand_range(spawn_rng_state_,.32f,.56f);
-        d.mark = {glm::vec3(pos.x,sample_terrain_height(pos.x,pos.z),pos.z), {radius,0,0}, {0,.2f,0}, {0,0,radius},
-                  frand(spawn_rng_state_), bullet_mark::Blast};
-        add_impact_decal(d);
+        const float radius = frand_range(eng.spawn_rng_state_,.32f,.56f);
+        d.mark = {glm::vec3(pos.x,eng.sample_terrain_height(pos.x,pos.z),pos.z), {radius,0,0}, {0,.2f,0}, {0,0,radius},
+                  frand(eng.spawn_rng_state_), bullet_mark::Blast};
+        eng.sys<CombatSys>().add_impact_decal(d);
     }
     // Big ground blasts (bombs, crashes, falling wreckage) shred the forest.
-    if (ground && size >= 0.7f) blast_vegetation(pos, 7.5f * size);
-    glass_blast(pos, 10.0f * size);          // the windows near it (glass.cpp)
-    car_glass_blast(pos, 6.0f * size);       // ... and the cars' (car_damage.cpp)
-    rbreak_blast(pos, 9.0f * size);          // signs, posts, lamps near it go over (roadside_break.cpp)
+    if (ground && size >= 0.7f) eng.sys<PlantsSys>().blast_vegetation(pos, 7.5f * size);
+    eng.glass_blast(pos, 10.0f * size);          // the windows near it (glass.cpp)
+    eng.sys<CarCrashSys>().car_glass_blast(pos, 6.0f * size);       // ... and the cars' (car_damage.cpp)
+    eng.sys<RoadFurnitureSys>().rbreak_blast(pos, 9.0f * size);          // signs, posts, lamps near it go over (roadside_break.cpp)
     // Craters cost a ~12 ms hitch each (height textures, physics, GPU
     // drain): only where they can be seen - not for every far-off bomb.
-    const float dist = glm::distance(pos, player_.eye_position());
-    if (ground && size >= 0.9f && dist < 380.0f) make_crater(pos, size);
+    const float dist = glm::distance(pos, eng.player_.eye_position());
+    if (ground && size >= 0.9f && dist < 380.0f) eng.sys<GroundSys>().make_crater(pos, size);
 
     // Debris leaves the impact surface. The persistent flame and its smoke start on the excavated floor.
     if (gpup::on() && ground && !on_water && size >= 0.7f && dist < 1500.0f)
         gpup::add_fire(pos, 0.6f + 0.5f * size, 30.0f + 15.0f * size,
-                       sample_terrain_height(pos.x, pos.z), gpup::FireAnchor::Terrain);
+                       eng.sample_terrain_height(pos.x, pos.z), gpup::FireAnchor::Terrain);
 
     // (the view shakes: engine/cam_shake.h - trauma by the blast's size and how far, thrown away from it; 2026-12-03:
     //  the old shake of its own - a jitter of 37 .. 89 Hz - is gone: one shake for everything, one slider)
-    view_shake_add(cam_shake::trauma_of_blast(size, dist), player_.eye_position() - pos, "a blast");
+    eng.view_shake_add(cam_shake::trauma_of_blast(size, dist), eng.player_.eye_position() - pos, "a blast");
 
     if (dist < 400.0f) {
-        kill_flash_t_ = std::max(kill_flash_t_, kKillFlashDuration *
+        eng.kill_flash_t_ = std::max(eng.kill_flash_t_, kKillFlashDuration *
                                  glm::clamp(1.0f - dist / 400.0f, 0.1f, 0.8f));
     }
     play_explosion_audio(pos, size);
@@ -303,8 +322,8 @@ void VulkanEngine::spawn_explosion(glm::vec3 pos, float size, bool ground) {
 // (F ~ area * (n . v_rel) * n), which is what makes real flags ripple and
 // stream. Wind = slowly veering base direction + gusts.
 // ---------------------------------------------------------------------
-void VulkanEngine::init_flags() {
-    flags_.clear();
+void SmokeSys::init_flags() {
+    eng.flags_.clear();
     // Castle-local tower tops (level.cpp) + the 22 m plateau lift. Not
     // every tower gets a flag: NE + SW corner towers, west gatehouse
     // tower and the keep.
@@ -327,25 +346,25 @@ void VulkanEngine::init_flags() {
                 f.p[size_t(j) * f.nx + i] =
                     top + glm::vec3(f.w * float(i) / float(f.nx - 1), -f.h * float(j) / float(f.ny - 1), 0.0f);
         f.pp = f.p;
-        flags_.push_back(std::move(f));
+        eng.flags_.push_back(std::move(f));
     }
 }
 
-void VulkanEngine::tick_flags(float dt) {
-    if (flags_.empty()) return;
-    jobs::wait(flags_jobs_);   // last frame's sim (normally joined by render_fx)
+void SmokeSys::tick_flags(float dt) {
+    if (eng.flags_.empty()) return;
+    jobs::wait(eng.flags_jobs_);   // last frame's sim (normally joined by render_fx)
     // Wind: base direction veers slowly; speed gusts on two time scales.
-    wind_t_ += dt;
-    float ang = 0.6f + 0.5f * std::sin(wind_t_ * 0.031f) + 0.2f * std::sin(wind_t_ * 0.11f);
-    float spd = 7.5f + 3.0f * std::sin(wind_t_ * 0.37f) + 2.0f * std::sin(wind_t_ * 1.13f + 1.7f)
-              + 1.5f * std::sin(wind_t_ * 2.9f);
-    wind_vel_ = glm::vec3(std::cos(ang), 0.0f, std::sin(ang)) * (std::max(1.0f, spd) * env_->wind_scale);
+    eng.wind_t_ += dt;
+    float ang = 0.6f + 0.5f * std::sin(eng.wind_t_ * 0.031f) + 0.2f * std::sin(eng.wind_t_ * 0.11f);
+    float spd = 7.5f + 3.0f * std::sin(eng.wind_t_ * 0.37f) + 2.0f * std::sin(eng.wind_t_ * 1.13f + 1.7f)
+              + 1.5f * std::sin(eng.wind_t_ * 2.9f);
+    eng.wind_vel_ = glm::vec3(std::cos(ang), 0.0f, std::sin(ang)) * (std::max(1.0f, spd) * eng.env_->wind_scale);
 
     // Each flag is an independent cloth: simulate them on the worker pool
     // while the main thread carries on with the rest of the frame. Nothing
     // reads the cloth points until render_fx, which joins the group first.
-    const glm::vec3 wind = wind_vel_;
-    for (auto& fl : flags_) jobs::run(flags_jobs_, [&fl, dt, wind] {
+    const glm::vec3 wind = eng.wind_vel_;
+    for (auto& fl : eng.flags_) jobs::run(eng.flags_jobs_, [&fl, dt, wind] {
         CPU_SCOPE("+flags-job");
         Flag& f = fl;
         const float h = 1.0f / 120.0f;
@@ -422,43 +441,43 @@ void VulkanEngine::tick_flags(float dt) {
     });
 }
 
-glm::vec3 VulkanEngine::bomb_chute_axis(const Bomb& b) const {
+glm::vec3 SmokeSys::bomb_chute_axis(const Bomb& b) const {
     // The canopy trails opposite to the airflow (streams behind while the
     // bomb is still fast, overhead once it sinks), plus a slow pendulum.
-    glm::vec3 rel = b.vel - glm::vec3(wind_vel_.x, 0.0f, wind_vel_.z);
+    glm::vec3 rel = b.vel - glm::vec3(eng.wind_vel_.x, 0.0f, eng.wind_vel_.z);
     glm::vec3 a = -rel / std::max(glm::length(rel), 1e-3f);
     const float sw = 0.16f * b.open;
     a += glm::vec3(std::sin(b.t * 1.25f + b.phase) * sw, 0.0f, std::cos(b.t * 0.95f + b.phase * 1.7f) * sw);
     return glm::normalize(a);
 }
 
-void VulkanEngine::tick_fx(float dt) {
+void SmokeSys::tick_fx(float dt) {
     if (dt <= 0.0f) {
-        for (auto& b : bombs_) b.prev_pos = b.pos;   // frozen: zero motion vectors
+        for (auto& b : eng.bombs_) b.prev_pos = b.pos;   // frozen: zero motion vectors
         return;
     }
     dt = std::min(dt, 0.05f);
     // Outside the home grid, excavation arrives on a worker. Also follow overlapping blasts and repairs.
     static uint32_t last_terrain = 0, last_region = 0;
     const uint32_t region_rev = region_ground_rev();
-    if (last_terrain != terrain_rev_ || last_region != region_rev) {
-        last_terrain = terrain_rev_;
+    if (last_terrain != eng.terrain_rev_ || last_region != region_rev) {
+        last_terrain = eng.terrain_rev_;
         last_region = region_rev;
-        gpup::refresh_ground_fires([this](float x, float z) { return sample_terrain_height(x, z); });
+        gpup::refresh_ground_fires([this](float x, float z) { return eng.sample_terrain_height(x, z); });
         // The coarser smoke grids cache ground samples even while a crater opens underneath.
         auto& sv = smokevol::inputs();
-        for (const glm::vec4& hole : craters_) if (hole.w > 0.f) {
+        for (const glm::vec4& hole : eng.craters_) if (hole.w > 0.f) {
             sv.floor.invalidate({hole.x, hole.z}, hole.w);
             sv.floor_field.invalidate({hole.x, hole.z}, hole.w);
         }
     }
     { CPU_SCOPE("+flags"); tick_flags(dt); }
-    { CPU_SCOPE("+glass"); glass_tick(dt); }          // broken panes and their pieces (glass.cpp)
-    for (auto& e : explosions_) {
+    { CPU_SCOPE("+glass"); eng.glass_tick(dt); }          // broken panes and their pieces (glass.cpp)
+    for (auto& e : eng.explosions_) {
         e.t += dt;
         // Smoke drift is integrated (not wind * age): gusts then only
         // nudge the cloud instead of teleporting every puff at once.
-        if (e.t > 0.6f) e.drift += wind_vel_ * 0.35f * dt;
+        if (e.t > 0.6f) e.drift += eng.wind_vel_ * 0.35f * dt;
         // The smoke that hangs on (GPU particles, engine/gpu_particles.h): as the fireball goes out, a
         // cloud of puffs where it was - they rise while hot, spread, drift off with the wind and thin
         // out over ten seconds and more, after the raymarched puffs (fx_volume.frag) have faded.
@@ -479,31 +498,31 @@ void VulkanEngine::tick_fx(float dt) {
         }
     }
     // Delayed secondary detonations (crash fuel / ordnance cook-off).
-    for (size_t i = 0; i < pending_booms_.size();) {
-        pending_booms_[i].delay -= dt;
-        if (pending_booms_[i].delay <= 0.0f) {
-            const PendingBoom b = pending_booms_[i];
-            pending_booms_.erase(pending_booms_.begin() + i);
+    for (size_t i = 0; i < eng.pending_booms_.size();) {
+        eng.pending_booms_[i].delay -= dt;
+        if (eng.pending_booms_[i].delay <= 0.0f) {
+            const PendingBoom b = eng.pending_booms_[i];
+            eng.pending_booms_.erase(eng.pending_booms_.begin() + i);
             spawn_explosion(b.pos, b.size, b.ground);
         } else ++i;
     }
-    explosions_.erase(std::remove_if(explosions_.begin(), explosions_.end(),
+    eng.explosions_.erase(std::remove_if(eng.explosions_.begin(), eng.explosions_.end(),
                                      [](const Explosion& e) { return e.t > 10.0f; }),
-                      explosions_.end());
-    craters_frame();              // (security_world.cpp: the craters the shaders see, the holes in the road)
-    security_tick(dt);            // (the security centre: incidents, the police sent, the flares)
-    nav_tick(dt);                 // (people/nav_glue.cpp: the navmesh thread fed - the players, the tiles' ground, the obstacles, the packages)
-    custody_tick(dt);             // (custody_world.cpp: an arrested player's way through the police station; before the arrests of this frame)
-    wanted_tick(dt);              // (wanted_world.cpp: the players' stars, the police that hunt them, the armed people's fire)
-    blast_dirt_tick(dt);          // (blast_dirt.cpp: what follows a blast)
+                      eng.explosions_.end());
+    eng.sys<CustodySys>().craters_frame();              // (security_world.cpp: the craters the shaders see, the holes in the road)
+    eng.sys<CustodySys>().security_tick(dt);            // (the security centre: incidents, the police sent, the flares)
+    eng.sys<TownWorkSys>().nav_tick(dt);                 // (people/nav_glue.cpp: the navmesh thread fed - the players, the tiles' ground, the obstacles, the packages)
+    eng.sys<CustodySys>().custody_tick(dt);             // (custody_world.cpp: an arrested player's way through the police station; before the arrests of this frame)
+    eng.sys<CustodySys>().wanted_tick(dt);              // (wanted_world.cpp: the players' stars, the police that hunt them, the armed people's fire)
+    eng.sys<GroundSys>().blast_dirt_tick(dt);          // (blast_dirt.cpp: what follows a blast)
 
     // Test hook: VIBE_TEST_CHUTE=1 hangs an opened parachute bomb in front of the camera.
     static const bool kTestChute = std::getenv("VIBE_TEST_CHUTE") != nullptr;
-    if (kTestChute && bombs_.empty()) {
+    if (kTestChute && eng.bombs_.empty()) {
         Bomb b{};
-        b.pos = player_.position + glm::vec3(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw)) * 24.0f + glm::vec3(0.0f, 26.0f, 0.0f);
+        b.pos = eng.player_.position + glm::vec3(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw)) * 24.0f + glm::vec3(0.0f, 26.0f, 0.0f);
         b.prev_pos = b.pos; b.vel = glm::vec3(3.0f, -8.5f, 0.0f); b.chute = true; b.t = 0.5f; b.open = 1.0f;
-        bombs_.push_back(b);
+        eng.bombs_.push_back(b);
     }
     // Test hook: VIBE_TEST_BOMB=<frame>,<x>,<z>[,<size>] - at that frame a bomb goes off on the ground
     // at (x, z) (size 2.3: an aircraft's bomb). VIBE_TEST_BOMB=<frame>,<metres> - that far ahead of the eye.
@@ -521,18 +540,18 @@ void VulkanEngine::tick_fx(float dt) {
             return v;
         }();
         for (glm::vec4& t : todo) {
-            if (t.x < 0.0f || float(frame_number_) < t.x) continue;
+            if (t.x < 0.0f || float(eng.frame_number_) < t.x) continue;
             glm::vec3 at(t.y, 0.0f, t.z);
-            if (t.z > 1.0e8f) at = player_.position + glm::vec3(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw)) * t.y;
-            at.y = car_ground(at.x, at.z);
-            log::infof("[bomb] test: a bomb of size %.1f at (%.1f, %.1f, %.1f), frame %llu", double(t.w), double(at.x), double(at.y), double(at.z), (unsigned long long)frame_number_);
+            if (t.z > 1.0e8f) at = eng.player_.position + glm::vec3(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw)) * t.y;
+            at.y = eng.sys<CarGroundSys>().car_ground(at.x, at.z);
+            log::infof("[bomb] test: a bomb of size %.1f at (%.1f, %.1f, %.1f), frame %llu", double(t.w), double(at.x), double(at.y), double(at.z), (unsigned long long)eng.frame_number_);
             spawn_explosion(at, t.w, true);
             t.x = -1.0f;
         }
     }
     // Bombs: ballistic with light quadratic drag; detonate on terrain,
     // water or anything the physics raycast hits (castle, crates).
-    for (auto it = bombs_.begin(); it != bombs_.end();) {
+    for (auto it = eng.bombs_.begin(); it != eng.bombs_.end();) {
         Bomb& b = *it;
         b.prev_pos = b.pos;
         b.t += dt;
@@ -544,7 +563,7 @@ void VulkanEngine::tick_fx(float dt) {
             // drag step (stable at the 130 m/s opening shock).
             if (b.t > 0.45f) b.open = std::min(1.0f, b.open + dt / 0.7f);
             const float k = glm::mix(0.00025f, kFxG / (8.5f * 8.5f), b.open * b.open);
-            const glm::vec3 wind(wind_vel_.x, 0.0f, wind_vel_.z);
+            const glm::vec3 wind(eng.wind_vel_.x, 0.0f, eng.wind_vel_.z);
             glm::vec3 rel = b.vel - wind;
             rel.y -= kFxG * dt;
             rel /= (1.0f + k * glm::length(rel) * dt);
@@ -567,8 +586,8 @@ void VulkanEngine::tick_fx(float dt) {
         glm::vec3 at = b.pos;
         glm::vec3 seg = b.pos - b.prev_pos;
         float sl = glm::length(seg);
-        if (physics_ && sl > 1e-4f) {
-            auto rh = physics_->raycast(b.prev_pos, seg / sl, sl);
+        if (eng.physics_ && sl > 1e-4f) {
+            auto rh = eng.physics_->raycast(b.prev_pos, seg / sl, sl);
             if (rh.hit) { boom = true; at = rh.position; }
         }
         // (the streamed places' building shells - the hangar's roof - are no bodies of the physics: engine/blast_solids.h)
@@ -577,13 +596,13 @@ void VulkanEngine::tick_fx(float dt) {
             if (static const bool lg = std::getenv("VIBE_LOG_BOMB") != nullptr; lg)      // VIBE_LOG_BOMB=1: a bomb stopped by a building's shell (where)
                 log::infof("[bomb] struck a building's shell at (%.1f, %.1f, %.1f)", double(at.x), double(at.y), double(at.z));
         }
-        float gh = std::max(sample_terrain_height(b.pos.x, b.pos.z), rt_.water_level);
+        float gh = std::max(eng.sample_terrain_height(b.pos.x, b.pos.z), eng.rt_.water_level);
         if (!boom && b.pos.y <= gh) { boom = true; at = glm::vec3(b.pos.x, gh, b.pos.z); }
         if (!boom && b.t > 30.0f) { boom = true; }
         if (boom) {
             spawn_explosion(at, b.size, true);
-            if (b.strike && !b.strike_remote) { airstrike_.phase = 3; airstrike_.t = 0.0f; }
-            it = bombs_.erase(it);
+            if (b.strike && !b.strike_remote) { eng.airstrike_.phase = 3; eng.airstrike_.t = 0.0f; }
+            it = eng.bombs_.erase(it);
         } else {
             ++it;
         }
@@ -593,21 +612,21 @@ void VulkanEngine::tick_fx(float dt) {
 // ---------------------------------------------------------------------
 // GPU resources
 // ---------------------------------------------------------------------
-void VulkanEngine::init_fx() {
+void SmokeSys::init_fx() {
     const std::string sd = VIBE_SHADER_DIR;
-    fx_->vert_module        = vkpipe::load_shader_module(device_, sd + "/fx.vert.spv");
-    fx_->ribbon_frag_module = vkpipe::load_shader_module(device_, sd + "/fx_ribbon.frag.spv");
-    fx_->rocket_smoke_frag_module = vkpipe::load_shader_module(device_, sd + "/rocket_smoke.frag.spv");
-    fx_->volume_frag_module = vkpipe::load_shader_module(device_, sd + "/fx_volume.frag.spv");
-    fx_->decal_frag_module  = vkpipe::load_shader_module(device_, sd + "/fx_decal.frag.spv");
+    eng.fx_->vert_module        = vkpipe::load_shader_module(eng.device_, sd + "/fx.vert.spv");
+    eng.fx_->ribbon_frag_module = vkpipe::load_shader_module(eng.device_, sd + "/fx_ribbon.frag.spv");
+    eng.fx_->rocket_smoke_frag_module = vkpipe::load_shader_module(eng.device_, sd + "/rocket_smoke.frag.spv");
+    eng.fx_->volume_frag_module = vkpipe::load_shader_module(eng.device_, sd + "/fx_volume.frag.spv");
+    eng.fx_->decal_frag_module  = vkpipe::load_shader_module(eng.device_, sd + "/fx_decal.frag.spv");
 
     vkpipe::GraphicsPipelineConfig cfg{};
-    cfg.vert = fx_->vert_module;
-    cfg.frag = fx_->ribbon_frag_module;
-    cfg.layout = pipeline_layout_;
-    cfg.color_format = scene_color_format_;
+    cfg.vert = eng.fx_->vert_module;
+    cfg.frag = eng.fx_->ribbon_frag_module;
+    cfg.layout = eng.pipeline_layout_;
+    cfg.color_format = eng.scene_color_format_;
     cfg.color_attachment_count = 1;
-    cfg.depth_format = depth_format_;
+    cfg.depth_format = eng.depth_format_;
     VkVertexInputBindingDescription vb{};
     vb.binding = 0; vb.stride = sizeof(Vertex); vb.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
     cfg.vbindings = { vb };
@@ -621,71 +640,71 @@ void VulkanEngine::init_fx() {
     cfg.depth_write = false;
     cfg.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
     cfg.premultiplied_blend = true;
-    fx_->ribbon_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    eng.fx_->ribbon_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     {
         auto exhaust=cfg;
-        exhaust.frag=fx_->rocket_smoke_frag_module;
-        fx_->rocket_smoke_pipeline=vkpipe::build_graphics_pipeline(device_,exhaust);
+        exhaust.frag=eng.fx_->rocket_smoke_frag_module;
+        eng.fx_->rocket_smoke_pipeline=vkpipe::build_graphics_pipeline(eng.device_,exhaust);
     }
     cfg.depth_test = false;
-    fx_->ribbon_refl_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    eng.fx_->ribbon_refl_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     // Display-sized HDR after the temporal resolve. Sample the scene's smaller
     // depth grid in the fragment shader instead of attaching it to this pass.
     {
         auto wire = cfg;
         wire.depth_format = VK_FORMAT_UNDEFINED;
         wire.color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
-        wire.vert = vkpipe::load_shader_module(device_, sd + "/power_wire.vert.spv");
-        wire.frag = vkpipe::load_shader_module(device_, sd + "/power_wire.frag.spv");
-        fx_->wire_pipeline = vkpipe::build_graphics_pipeline(device_, wire);
-        vkDestroyShaderModule(device_, wire.vert, nullptr);
-        vkDestroyShaderModule(device_, wire.frag, nullptr);
+        wire.vert = vkpipe::load_shader_module(eng.device_, sd + "/power_wire.vert.spv");
+        wire.frag = vkpipe::load_shader_module(eng.device_, sd + "/power_wire.frag.spv");
+        eng.fx_->wire_pipeline = vkpipe::build_graphics_pipeline(eng.device_, wire);
+        vkDestroyShaderModule(eng.device_, wire.vert, nullptr);
+        vkDestroyShaderModule(eng.device_, wire.frag, nullptr);
     }
     cfg.depth_test = true;
 
     // Volumes: camera outside the box -> front faces, depth-tested (the
     // opaque scene occludes the box front); inside -> back faces, no test.
-    cfg.frag = fx_->volume_frag_module;
+    cfg.frag = eng.fx_->volume_frag_module;
     cfg.cull = VK_CULL_MODE_BACK_BIT;
-    fx_->volume_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    eng.fx_->volume_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     cfg.cull = VK_CULL_MODE_FRONT_BIT;
     cfg.depth_test = false;
-    fx_->volume_inside_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    eng.fx_->volume_inside_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     // Decals: back faces of the projection box, no depth test (works with
     // the camera inside the box); the shader bounds the mark itself.
-    cfg.frag = fx_->decal_frag_module;
-    fx_->decal_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    cfg.frag = eng.fx_->decal_frag_module;
+    eng.fx_->decal_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     // Rain (rain.vert / rain.frag, 2026-12-13): the ribbons' state without a vertex buffer.
-    fx_->rain_vert_module = vkpipe::load_shader_module(device_, sd + "/rain.vert.spv");
-    fx_->rain_frag_module = vkpipe::load_shader_module(device_, sd + "/rain.frag.spv");
+    eng.fx_->rain_vert_module = vkpipe::load_shader_module(eng.device_, sd + "/rain.vert.spv");
+    eng.fx_->rain_frag_module = vkpipe::load_shader_module(eng.device_, sd + "/rain.frag.spv");
     {
         vkpipe::GraphicsPipelineConfig rc = cfg;
-        rc.vert = fx_->rain_vert_module;
-        rc.frag = fx_->rain_frag_module;
+        rc.vert = eng.fx_->rain_vert_module;
+        rc.frag = eng.fx_->rain_frag_module;
         rc.vbindings.clear(); rc.vattrs.clear();
         rc.cull = VK_CULL_MODE_NONE;
         rc.depth_test = true;
         rc.premultiplied_blend = true;
-        fx_->rain_pipeline = vkpipe::build_graphics_pipeline(device_, rc);
+        eng.fx_->rain_pipeline = vkpipe::build_graphics_pipeline(eng.device_, rc);
     }
     // Glass: the panes of the static meshes, opaque to the blender (the shader itself reads
     // what is behind), depth-tested against the scene.
-    fx_->glass_vert_module = vkpipe::load_shader_module(device_, sd + "/glass.vert.spv");
-    fx_->glass_frag_module = vkpipe::load_shader_module(device_, sd + "/glass.frag.spv");
-    cfg.vert = fx_->glass_vert_module;
-    cfg.frag = fx_->glass_frag_module;
+    eng.fx_->glass_vert_module = vkpipe::load_shader_module(eng.device_, sd + "/glass.vert.spv");
+    eng.fx_->glass_frag_module = vkpipe::load_shader_module(eng.device_, sd + "/glass.frag.spv");
+    cfg.vert = eng.fx_->glass_vert_module;
+    cfg.frag = eng.fx_->glass_frag_module;
     cfg.cull = VK_CULL_MODE_NONE;
     cfg.depth_test = true;
     cfg.premultiplied_blend = false;
-    fx_->glass_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    eng.fx_->glass_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     // A cracked or broken pane: the same state, its own shaders (glass.cpp, glass_pane.frag).
-    glass_->pane_vert = vkpipe::load_shader_module(device_, sd + "/glass_pane.vert.spv");
-    glass_->pane_frag = vkpipe::load_shader_module(device_, sd + "/glass_pane.frag.spv");
-    cfg.vert = glass_->pane_vert;
-    cfg.frag = glass_->pane_frag;
-    glass_->pane_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    eng.glass_->pane_vert = vkpipe::load_shader_module(eng.device_, sd + "/glass_pane.vert.spv");
+    eng.glass_->pane_frag = vkpipe::load_shader_module(eng.device_, sd + "/glass_pane.frag.spv");
+    cfg.vert = eng.glass_->pane_vert;
+    cfg.frag = eng.glass_->pane_frag;
+    eng.glass_->pane_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     // The lenses after the upscaler, at the output's resolution (glass.cpp glass_draw_lenses_hr).
-    glass_lens_hr_init();
+    eng.glass_lens_hr_init();
 
     for (int i = 0; i < 2; ++i) {
         VkBufferCreateInfo bci{};
@@ -697,32 +716,32 @@ void VulkanEngine::init_fx() {
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                     VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &fx_->vbuf[i], &fx_->valloc[i], &ai),
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &eng.fx_->vbuf[i], &eng.fx_->valloc[i], &ai),
                  "fx vertex buffer");
-        fx_->vmapped[i] = ai.pMappedData;
+        eng.fx_->vmapped[i] = ai.pMappedData;
     }
     log::info("[fx] pipelines + ribbon buffers ready");
 }
 
-void VulkanEngine::destroy_fx() {
-    jobs::wait(flags_jobs_);
-    glass_destroy();
-    fx_->wire_count = 0;
-    for (VkPipeline* p : { &fx_->wire_pipeline, &fx_->ribbon_refl_pipeline, &fx_->ribbon_pipeline, &fx_->rocket_smoke_pipeline, &fx_->volume_pipeline, &fx_->volume_inside_pipeline,
-                           &fx_->decal_pipeline, &fx_->glass_pipeline, &fx_->rain_pipeline }) {
-        if (*p) vkDestroyPipeline(device_, *p, nullptr);
+void SmokeSys::destroy_fx() {
+    jobs::wait(eng.flags_jobs_);
+    eng.glass_destroy();
+    eng.fx_->wire_count = 0;
+    for (VkPipeline* p : { &eng.fx_->wire_pipeline, &eng.fx_->ribbon_refl_pipeline, &eng.fx_->ribbon_pipeline, &eng.fx_->rocket_smoke_pipeline, &eng.fx_->volume_pipeline, &eng.fx_->volume_inside_pipeline,
+                           &eng.fx_->decal_pipeline, &eng.fx_->glass_pipeline, &eng.fx_->rain_pipeline }) {
+        if (*p) vkDestroyPipeline(eng.device_, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
-    for (VkShaderModule* m : { &fx_->vert_module, &fx_->ribbon_frag_module, &fx_->rocket_smoke_frag_module, &fx_->volume_frag_module,
-                               &fx_->decal_frag_module, &fx_->glass_vert_module, &fx_->glass_frag_module,
-                               &fx_->rain_vert_module, &fx_->rain_frag_module }) {
-        if (*m) vkDestroyShaderModule(device_, *m, nullptr);
+    for (VkShaderModule* m : { &eng.fx_->vert_module, &eng.fx_->ribbon_frag_module, &eng.fx_->rocket_smoke_frag_module, &eng.fx_->volume_frag_module,
+                               &eng.fx_->decal_frag_module, &eng.fx_->glass_vert_module, &eng.fx_->glass_frag_module,
+                               &eng.fx_->rain_vert_module, &eng.fx_->rain_frag_module }) {
+        if (*m) vkDestroyShaderModule(eng.device_, *m, nullptr);
         *m = VK_NULL_HANDLE;
     }
     for (int i = 0; i < 2; ++i) {
-        if (fx_->vbuf[i]) vmaDestroyBuffer(allocator_, fx_->vbuf[i], fx_->valloc[i]);
-        fx_->vbuf[i] = VK_NULL_HANDLE;
-        fx_->vmapped[i] = nullptr;
+        if (eng.fx_->vbuf[i]) vmaDestroyBuffer(eng.allocator_, eng.fx_->vbuf[i], eng.fx_->valloc[i]);
+        eng.fx_->vbuf[i] = VK_NULL_HANDLE;
+        eng.fx_->vmapped[i] = nullptr;
     }
 }
 
@@ -835,16 +854,16 @@ struct RibbonBuilder {
 };
 }  // namespace
 
-void VulkanEngine::render_fx(VkCommandBuffer cmd) {
-    fx_->wire_count = 0;
-    if (!fx_->ribbon_pipeline) return;
-    const FrameView& fv = current_frame_view_;
+void SmokeSys::render_fx(VkCommandBuffer cmd) {
+    eng.fx_->wire_count = 0;
+    if (!eng.fx_->ribbon_pipeline) return;
+    const FrameView& fv = eng.current_frame_view_;
     const glm::vec3 eye = fv.eye_pos;
     const glm::vec3 cam_fwd = -glm::vec3(fv.inv_view[2]);
     const glm::vec3 cam_right = glm::vec3(fv.inv_view[0]);
     const glm::vec3 cam_up = glm::vec3(fv.inv_view[1]);
     const float now = static_cast<float>(glfwGetTime());
-    const float px_ang = 1.678f / std::max(1.0f, static_cast<float>(render_extent_.height));
+    const float px_ang = 1.678f / std::max(1.0f, static_cast<float>(eng.render_extent_.height));
     auto min_w = [&](glm::vec3 p, float w, float px) {
         return std::max(w, glm::distance(p, eye) * px_ang * px);
     };
@@ -891,14 +910,14 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     if (globe::current().home && glm::distance(eye,volcano::activity::source())<11000.f && !volcano::textures().empty()) {
         namespace plume = volcano::activity;
         const auto origin = plume::source();
-        const auto burst = plume::brunaBurst(anim_time_);
-        const float night = env_->night >= 0.f ? env_->night : 1.f-glm::smoothstep(-2.f,14.f,rt_.sun_pitch_deg);
+        const auto burst = plume::brunaBurst(eng.anim_time_);
+        const float night = eng.env_->night >= 0.f ? eng.env_->night : 1.f-glm::smoothstep(-2.f,14.f,eng.rt_.sun_pitch_deg);
         const float range = glm::distance(eye,origin);
-        const float sun_up = glm::smoothstep(-4.f,3.f,env_->sun_elev>-500.f ? env_->sun_elev : rt_.sun_pitch_deg);      // (the pitch is the moon's by night)
+        const float sun_up = glm::smoothstep(-4.f,3.f,eng.env_->sun_elev>-500.f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg);      // (the pitch is the moon's by night)
         const float vis = 1.f-glm::smoothstep(8000.f,11000.f,range);
-        const auto& wind = env_->water_wind;
+        const auto& wind = eng.env_->water_wind;
         for (int i=0; i<plume::kPuffs; ++i) {
-            const auto q = plume::puff(i,anim_time_,wind);
+            const auto q = plume::puff(i,eng.anim_time_,wind);
             const float heat = (1.f-.92f*sun_up*glm::smoothstep(250.f,1200.f,range))*(.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,q.u));
             psteam.push_back({q.p,q.r,1.22f,night,q.seed,q.dens,vis*q.fade,q.u*11.f,heat,4.f});
         }
@@ -906,7 +925,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         volcano::stream_points(eye,5200.f,1,[&](glm::vec3 p,float w,float s,float k) {
             const float d=glm::distance(p,eye);
             const float day=1.f-sun_up*glm::smoothstep(50.f,500.f,d);      // (in sunlight its haze is not to be seen from afar)
-            const float flick=1.f+.10f*std::sin(anim_time_*1.7f+s*.37f)+.06f*std::sin(anim_time_*4.1f+s);
+            const float flick=1.f+.10f*std::sin(eng.anim_time_*1.7f+s*.37f)+.06f*std::sin(eng.anim_time_*4.1f+s);
             const float r=std::max(w*(4.6f+3.0f*night),d*px_ang*kGlowMinPx);      // (each reaches well over the next: a band of light, not a string of beads)
             const float close=.10f+.90f*glm::smoothstep(20.f,260.f,d);       // (beside it the lava itself is the light, and the air is not a wall of it)
             const float thread=1.f-.70f*glm::smoothstep(300.f,1100.f,d);      // (from afar a thin thread, not a band: volcanic_ground.glsl brunaStreams)
@@ -915,7 +934,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             const float near_k=k*(1.f-glm::smoothstep(520.f,900.f,d));
             for (int i=0;i<3;++i) {
                 const float seed=s*.71f+7.3f*float(i);
-                const float u=glm::fract(anim_time_/9.f+.37f*seed);
+                const float u=glm::fract(eng.anim_time_/9.f+.37f*seed);
                 const float rr=w*(.7f+2.6f*u);
                 const auto c=p+plume::steam_drift(u,wind)*1.6f+glm::vec3(2.f*std::sin(seed),1.f+19.f*u,2.f*std::cos(seed));
                 psteam.push_back({c,rr,1.3f,night,seed,.42f,near_k*.34f*glm::smoothstep(0.f,.18f,u)*(1.f-glm::smoothstep(.35f,1.f,u)),u*2.1f,.85f*day*(1.f-glm::smoothstep(0.f,.55f,u)),4.f});
@@ -929,9 +948,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 if (distance>=360.f) continue;
                 const float close=1.f-glm::smoothstep(165.f,360.f,distance);
                 const float seed=13.7f*float(j+1);
-                const float flow=.75f+.25f*std::sin(.84f*anim_time_+seed);
+                const float flow=.75f+.25f*std::sin(.84f*eng.anim_time_+seed);
                 for (int i=0;i<4;++i) {
-                    const float u=glm::fract(anim_time_/6.f+.13f*seed+i*.25f);
+                    const float u=glm::fract(eng.anim_time_/6.f+.13f*seed+i*.25f);
                     const float fade=glm::smoothstep(0.f,.13f,u)*(1.f-glm::smoothstep(.32f,1.f,u));
                     const float r=(.68f+3.82f*u)*s.scale;
                     const auto p=s.base+plume::steam_drift(u,wind)+glm::vec3(0,11.f*u*s.scale,0);
@@ -940,7 +959,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             }
             const float visibility = 1.f-glm::smoothstep(1050.f,1800.f,range);
             for (int i=0; i<int(plume::fragments*burst.pressure); ++i) {
-                const auto drop=plume::spatter(anim_time_,i);
+                const auto drop=plume::spatter(eng.anim_time_,i);
                 if (drop.age<=0.f || drop.age>=drop.flight) continue;
                 const glm::vec3 p=origin+drop.position;
                 if (p.y<volcano::sample(p.x,p.z).height) continue;
@@ -958,9 +977,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
 
     // Subpixel runway lenses need a stable screen footprint. Use the same
     // positions exported by Blender and let the existing depth test hide them.
-    if (airfield_ && globe::current().home && glm::distance(eye, airfield_->base) < 5100.f) {
-        const float dusk = env_->night >= 0.f ? env_->night : 1.f - glm::smoothstep(-2.f, 14.f, rt_.sun_pitch_deg);
-        for (const auto& lens : airfield_->runway_lights) {
+    if (eng.airfield_ && globe::current().home && glm::distance(eye, eng.airfield_->base) < 5100.f) {
+        const float dusk = eng.env_->night >= 0.f ? eng.env_->night : 1.f - glm::smoothstep(-2.f, 14.f, eng.rt_.sun_pitch_deg);
+        for (const auto& lens : eng.airfield_->runway_lights) {
             const auto v = lens.centre - eye;
             if (glm::dot(v, cam_fwd) <= 0.f || eye.y < lens.centre.y - .6f) continue;
             const float distance = glm::length(v);
@@ -981,7 +1000,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // spread, join, are torn and dry up from the edges. How long depends on the air: high and cold they hang for 25 s, low down for a few.
     // In a hard turn the air over the wing tips condenses too, for a moment.
     fn_part([&] {
-    for (const auto& f : spacejet_->flights) {
+    for (const auto& f : eng.spacejet_->flights) {
         if (f.trail.size() < 2) continue;
         for (int s = -1; s <= 1; s += 2) {
             const auto put_strand = [&](bool tips) {
@@ -994,12 +1013,12 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                     if (i > 0 && tp.t - f.trail[i - 1].t > 1.0f) flush();      // (on the ground in between)
                     // (older than 3 s one point in four: they lie on a smooth line, half a second apart)
                     if (age > 3.0f && i + 1 < f.trail.size() && uint32_t(tp.t / 0.36f) == uint32_t(f.trail[i + 1].t / 0.36f)) continue;
-                    const float high = glm::smoothstep(70.0f, 420.0f, tp.p.y - rt_.water_level), life = tips ? 0.9f : glm::mix(6.0f, 25.0f, high);
+                    const float high = glm::smoothstep(70.0f, 420.0f, tp.p.y - eng.rt_.water_level), life = tips ? 0.9f : glm::mix(6.0f, 25.0f, high);
                     if (age > life) { flush(); continue; }
                     const float u = age / life, key = std::fmod(tp.t, 600.0f) * 40.0f + float(f.id) * 31.0f + float(s) * 11.0f;
                     const float gap = tips ? 1.0f : glm::smoothstep(0.05f, 0.22f, age), end = 1.0f - glm::smoothstep(0.55f, 1.0f, u);
                     const float wake = 1.0f - std::exp(-age / 2.2f), billow = glm::smoothstep(3.0f, 10.0f, age);
-                    glm::vec3 at = tp.p + tp.r * (float(s) * f.scale * (tips ? 2.3f : 0.32f + 0.85f * wake)) + wind_vel_ * (0.25f * age);
+                    glm::vec3 at = tp.p + tp.r * (float(s) * f.scale * (tips ? 2.3f : 0.32f + 0.85f * wake)) + eng.wind_vel_ * (0.25f * age);
                     if (!tips) {
                         at.y -= f.scale * 1.1f * wake;
                         at += tp.r * (billow * f.scale * 0.55f * std::sin(tp.t * 3.1f + float(s))) + glm::vec3(0.0f, billow * f.scale * 0.45f * std::sin(tp.t * 2.3f + 1.7f * float(s) + float(f.id)), 0.0f);
@@ -1019,7 +1038,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     });
     // Contrails + afterburner glow.
     fn_part([&] {
-    for (const auto& f : spacejet_->flights) {
+    for (const auto& f : eng.spacejet_->flights) {
         if (f.trail.size() >= 2) {
             // Contrail (white vapour) up to the moment of the hit, then a
             // thick, dark, oily smoke column from the burning wreck. The two
@@ -1053,7 +1072,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                     // direction, growing with age.
                     float ang = vn1(key * 0.7f + 31.0f) * 12.566f;
                     glm::vec3 div(std::cos(ang), 0.35f + 0.65f * vn1(key + 77.0f), std::sin(ang));
-                    glm::vec3 pos = tp.p + glm::vec3(0.0f, age * 1.2f, 0.0f) + wind_vel_ * (0.3f * age) +
+                    glm::vec3 pos = tp.p + glm::vec3(0.0f, age * 1.2f, 0.0f) + eng.wind_vel_ * (0.3f * age) +
                                     div * (age * age * 1.6f * f.scale);
                     if (sp.empty() && !p.empty()) pos = p.back();
                     sp.push_back(pos);
@@ -1089,7 +1108,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     }
     // The aircraft's engines: core glow, afterburner plume with shock diamonds, dry-thrust glow, by
     // throttle and afterburner; and touch-down tyre smoke (airfield.cpp airfield_jet_fx).
-    airfield_jet_fx([&](glm::vec3 a, glm::vec3 b, float w, float alpha, glm::vec3 tint, int kind) {
+    eng.sys<AirfieldSys>().airfield_jet_fx([&](glm::vec3 a, glm::vec3 b, float w, float alpha, glm::vec3 tint, int kind) {
         if (kind == 2) flame.segment(a, b, min_w(a, w, 1.0f), alpha, tint);
         else if (kind == 1) glow.segment(a, b, min_w(a, w, 1.0f), alpha, tint);
         else smoke.segment(a, b, min_w(a, w, 1.0f), alpha, tint);
@@ -1099,16 +1118,16 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });
     party_centre_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
                     [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });      // (the party centre: places/party_centre.cpp)
-    outdoor_glows(eye, env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, rt_.sun_pitch_deg),
+    eng.sys<OutdoorSys>().outdoor_glows(eye, eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, eng.rt_.sun_pitch_deg),
                   [&](glm::vec3 p, float rw, float px, float far_m, glm::vec3 tint) { point_glow(p, rw, px, far_m, tint); });      // (the yachts' lights: places/outdoor.cpp)
     // The power station's steam and aviation lights, the power lines' wires (places/power_station.cpp power_fx,
     // power_lines.cpp). The conductors use display pixels, including during zoom.
-    const float wire_angle = 1.f / power::wire::focal_pixels(fv.proj[1][1], float(swapchain_extent_.height));
-    power_fx(eye, env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, rt_.sun_pitch_deg), now, wire_angle,
+    const float wire_angle = 1.f / power::wire::focal_pixels(fv.proj[1][1], float(eng.swapchain_extent_.height));
+    eng.sys<PowerStationSys>().power_fx(eye, eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, eng.rt_.sun_pitch_deg), now, wire_angle,
              [&](glm::vec3 p, float rw, float px, float far_m, glm::vec3 tint) { point_glow(p, rw, px, far_m, tint); },
              [&](const std::vector<glm::vec3>& p, const std::vector<float>& w, const std::vector<float>& a, glm::vec3 tint) {
                  if (p.size() < 2) return;
-                 fx_->wire_tint = tint;
+                 eng.fx_->wire_tint = tint;
                  // Both sides use exactly the same centre and tangent at a joint.
                  // Signed radius selects the side for expansion in power_wire.vert.
                  Vertex left{}, right{};
@@ -1123,15 +1142,15 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
              [&](glm::vec3 c, float r, float squash, float age, float seed, float dens, float fade, float scroll) { psteam.push_back({ c, r, squash, age, seed, dens, fade, scroll }); });
     // SOMEBODY SMOKING (npc/pastime.h): a thread of smoke off the cigarette's end, winding and widening as it goes up, its ember
     // brighter while he draws; and what he breathes out. Close by only.
-    for (const MpAvatar& b : npc_bodies_) {
+    for (const MpAvatar& b : eng.npc_bodies_) {
         if (!b.id || b.ember.w <= 0.0f) continue;
         const glm::vec3 e(b.ember);
         const float d = glm::distance(e, eye), k = 1.0f - glm::smoothstep(14.0f, 26.0f, d);
         if (k <= 0.0f) continue;
-        const glm::vec3 drift(wind_vel_.x * 0.10f, 0.42f, wind_vel_.z * 0.10f);
+        const glm::vec3 drift(eng.wind_vel_.x * 0.10f, 0.42f, eng.wind_vel_.z * 0.10f);
         glm::vec3 from = e;
         for (int i = 1; i <= 8; ++i) {
-            const float t = 0.17f * float(i), w1 = anim_time_ * 1.9f - t * 5.0f + float(b.id);
+            const float t = 0.17f * float(i), w1 = eng.anim_time_ * 1.9f - t * 5.0f + float(b.id);
             const glm::vec3 to = e + drift * t + glm::vec3(std::sin(w1), 0.0f, std::cos(w1 * 0.8f)) * (0.022f * t * t);
             smoke.segment(from, to, min_w(e, 0.0025f + 0.013f * t, 0.7f), k * 0.30f * (1.0f - t / 1.45f), glm::vec3(0.62f, 0.66f, 0.72f));
             from = to;
@@ -1140,24 +1159,24 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         if (b.breath.w > 0.0f)
             for (int i = 0; i < 4; ++i) {
                 const float u = glm::fract(b.pastime_t * 0.75f + 0.25f * float(i));
-                const glm::vec3 c = glm::vec3(b.breath) + glm::vec3(-b.model[2].x, -0.10f, -b.model[2].z) * (0.75f * std::sqrt(u)) + glm::vec3(wind_vel_.x * 0.12f, 0.12f, wind_vel_.z * 0.12f) * u;
+                const glm::vec3 c = glm::vec3(b.breath) + glm::vec3(-b.model[2].x, -0.10f, -b.model[2].z) * (0.75f * std::sqrt(u)) + glm::vec3(eng.wind_vel_.x * 0.12f, 0.12f, eng.wind_vel_.z * 0.12f) * u;
                 psteam.push_back({ c, 0.025f + 0.20f * u, 1.0f, 0.2f, float(b.id) + 3.1f * float(i), 0.55f, k * 0.42f * glm::smoothstep(0.0f, 0.12f, u) * (1.0f - u), u * 0.8f });
             }
     }
     // The flown aircraft's gun (tracers, the muzzle), its flares' smoke, the smoke of its damage (vehicles/air_combat.cpp)
-    air_fx([&](glm::vec3 a, glm::vec3 b, float w, float px, float alpha, glm::vec3 tint, int kind) {
+    eng.sys<AirDefenceSys>().air_fx([&](glm::vec3 a, glm::vec3 b, float w, float px, float alpha, glm::vec3 tint, int kind) {
         (kind == 1 ? glow : kind == 2 ? flame : smoke).segment(a, b, min_w(a, w, px), alpha, tint);
     }, [&](glm::vec3 c, float r, float px, glm::vec3 tint) { flash.billboard(c, min_w(c, r, px), cam_right, cam_up, tint); }, now);
     // Break-up wreckage: dark smoke trail per piece (thickening, thinning
     // with age) and flames streaming back along the fall for burning ones.
-    for (const auto& d : jet_debris_) {
+    for (const auto& d : eng.jet_debris_) {
         if (d.trail.size() >= 2) {
             std::vector<glm::vec3> p; std::vector<float> w, a;
             p.reserve(d.trail.size() + 1);
             const float base_w = d.chunk >= 0 ? 0.9f : 0.35f;
             for (const auto& tp : d.trail) {
                 float age = d.t - tp.w;
-                p.push_back(glm::vec3(tp) + glm::vec3(0.0f, age * 1.0f, 0.0f) + wind_vel_ * (0.3f * age));
+                p.push_back(glm::vec3(tp) + glm::vec3(0.0f, age * 1.0f, 0.0f) + eng.wind_vel_ * (0.3f * age));
                 w.push_back(min_w(glm::vec3(tp), (base_w + age * 1.8f) * d.scale, 1.0f));
                 float life = glm::clamp(1.0f - age / 3.0f, 0.0f, 1.0f);
                 a.push_back(life * life * 0.75f);
@@ -1176,7 +1195,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     }
     // Falling bombs: a smoke trail along the actual (parabolic) path -
     // thin and dense at the bomb, widening and thinning out behind it.
-    for (const auto& b : bombs_) {
+    for (const auto& b : eng.bombs_) {
         if (b.chute) continue;
         const size_t n = b.trail.size();
         for (size_t i = 0; i + 1 <= n; ++i) {
@@ -1198,32 +1217,32 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             for (int i = 0; i <= N; ++i) {
                 const float a = 6.2831853f * float(i) / float(N);
                 glm::vec3 p(c.x + std::cos(a) * r, 0.0f, c.z + std::sin(a) * r);
-                p.y = std::max(sample_terrain_height(p.x, p.z), rt_.water_level) + 0.25f;
+                p.y = std::max(eng.sample_terrain_height(p.x, p.z), eng.rt_.water_level) + 0.25f;
                 if (i > 0) glow.segment(prev, p, min_w(p, w, 1.6f), alpha, tint);
                 prev = p;
             }
         };
-        if (airstrike_.phase == 1 || airstrike_.phase == 2) {
-            const glm::vec3 t = airstrike_.target;
+        if (eng.airstrike_.phase == 1 || eng.airstrike_.phase == 2) {
+            const glm::vec3 t = eng.airstrike_.target;
             const float pulse = 0.6f + 0.4f * std::sin(now * 9.0f);
             const glm::vec3 red(1.0f, 0.16f, 0.05f);
             ring(t, 6.0f, 0.22f, 2.2f * pulse, red);
             ring(t, 2.0f + 4.0f * glm::fract(now * 0.8f), 0.12f, 1.2f, red);
             glow.segment(t + glm::vec3(0.0f, 0.3f, 0.0f), t + glm::vec3(0.0f, 70.0f, 0.0f), min_w(t, 0.35f, 2.0f),
                          1.3f * pulse, red);
-        } else if (tablet_in_hand() && airstrike_.aim_valid && airstrike_.phase == 0) {
-            ring(airstrike_.aim, 6.0f, 0.10f, 1.4f, glm::vec3(0.2f, 1.0f, 0.5f));
-            ring(airstrike_.aim, 0.6f, 0.08f, 1.4f, glm::vec3(0.2f, 1.0f, 0.5f));
+        } else if (eng.tablet_in_hand() && eng.airstrike_.aim_valid && eng.airstrike_.phase == 0) {
+            ring(eng.airstrike_.aim, 6.0f, 0.10f, 1.4f, glm::vec3(0.2f, 1.0f, 0.5f));
+            ring(eng.airstrike_.aim, 0.6f, 0.08f, 1.4f, glm::vec3(0.2f, 1.0f, 0.5f));
         }
     }
     // Laser bolts: from the barrel (converging onto the flight line) to
     // the bolt's nose. Thin white-hot core + magenta halo, additive.
-    if (physics_) {
-        for (const auto& pr : projectiles_) {
+    if (eng.physics_) {
+        for (const auto& pr : eng.projectiles_) {
             glm::mat4 world;
-            if (!physics_->get_body_world_matrix_h(pr.jolt_handle, world)) continue;
+            if (!eng.physics_->get_body_world_matrix_h(pr.jolt_handle, world)) continue;
             glm::vec3 pos(world[3]);
-            glm::vec3 vel = physics_->get_linear_velocity_h(pr.jolt_handle);
+            glm::vec3 vel = eng.physics_->get_linear_velocity_h(pr.jolt_handle);
             float vl = glm::length(vel);
             glm::vec3 dir = vl > 1e-3f ? vel / vl : pr.initial_dir;
             float flown = glm::distance(pos, pr.spawn_origin);
@@ -1281,7 +1300,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     });
     // Anti-aircraft tracers: red glowing streaks (~15 m) + muzzle flashes.
     fn_part([&] {
-    for (const auto& r : aa_rounds_) {
+    for (const auto& r : eng.aa_rounds_) {
         // (the tracer burns out over its last half second, aa.cpp kTracerBurn; the round flies on unseen)
         const float burn = 1.0f - glm::smoothstep(1.9f, 2.4f, r.t);
         if (burn <= 0.0f) continue;
@@ -1291,11 +1310,11 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         glow.strip({ tail, r.pos }, { min_w(tail, 0.10f, 1.3f), min_w(r.pos, 0.16f * (0.6f + 0.4f * burn), 1.8f) },
                    { 0.15f * burn, 1.4f * burn }, glm::vec3(1.0f, 0.06f + 0.10f * (1.0f - burn), 0.03f));
     }
-    for (const auto& v : aa_) {
+    for (const auto& v : eng.aa_) {
         if (v.flash_t <= 0.0f || v.kind == 1) continue;
         glm::mat4 m[4];
-        aa_part_models(v, false, m);
-        glm::vec3 mz = glm::vec3(m[2] * glm::vec4(aa_muzzle_[v.flash_barrel], 1.0f));
+        eng.sys<AirDefenceSys>().aa_part_models(v, false, m);
+        glm::vec3 mz = glm::vec3(m[2] * glm::vec4(eng.aa_muzzle_[v.flash_barrel], 1.0f));
         flash.billboard(mz, 1.1f, cam_right, cam_up, glm::vec3(1.0f, 0.55f, 0.25f) * 3.0f);
     }
     // GUNFIRE'S LOOK (2026-12-13; player/gun_fx.cpp): every shot's flash - core, star, tongue - for the player and the NPCs
@@ -1313,14 +1332,14 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     });
     // Missiles: dense white motor smoke that spreads and thins, the motor
     // flame while it burns, and a bright flash at ignition.
-    for (const auto& s : sam_missiles_) {
+    for (const auto& s : eng.sam_missiles_) {
         if (s.trail.size() >= 2) {
             static std::vector<glm::vec3> p; static std::vector<float> w, a;   // reused every frame
             p.clear(); w.clear(); a.clear();
             for (const auto& tp : s.trail) {
                 float age = s.t - tp.w;
                 float burn = 1.0f - glm::smoothstep(7.0f - 0.8f, 7.0f, tp.w);   // thinner after burnout
-                p.push_back(glm::vec3(tp) + wind_vel_ * (0.25f * age) + glm::vec3(0.0f, 0.35f * age, 0.0f));
+                p.push_back(glm::vec3(tp) + eng.wind_vel_ * (0.25f * age) + glm::vec3(0.0f, 0.35f * age, 0.0f));
                 w.push_back(min_w(glm::vec3(tp), 0.45f + 2.4f * std::sqrt(age), 1.2f));
                 float life = glm::clamp(1.0f - age / 8.0f, 0.0f, 1.0f);
                 a.push_back(life * life * (0.25f + 0.65f * burn));
@@ -1338,7 +1357,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         }
     }
     // Decoy flares: blinding magnesium points with a short smoke tail.
-    for (const auto& fl : flares_) {
+    for (const auto& fl : eng.flares_) {
         float k = glm::clamp(1.0f - fl.t / fl.life, 0.0f, 1.0f);
         float flick = 0.75f + 0.25f * std::sin(now * 61.0f + float(fl.id) * 2.3f);
         flash.billboard(fl.pos, min_w(fl.pos, 2.2f, 5.0f) * (0.6f + 0.4f * k) * flick, cam_right, cam_up,
@@ -1351,33 +1370,33 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // streak, larger and brighter the darker it is), a floodlight's beam in the air toward the
     // pad, and the red obstruction lights - steady on the masts, tanks and apron, flashing on
     // the tower.
-    if (globe::current().home && !pad_lights_.empty() && glm::distance(eye, launch_pad_) < 9000.0f) {
-        const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
-        const float night = env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, rt_.sun_pitch_deg);
+    if (globe::current().home && !eng.pad_lights_.empty() && glm::distance(eye, eng.launch_pad_) < 9000.0f) {
+        const float alarm=launch_alarm::pulse(eng.rocket_.stage,eng.rocket_.countdown,eng.rocket_.sim.t,eng.rocket_.clearance_hold,eng.anim_time_);
+        const float night = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, eng.rt_.sun_pitch_deg);
         // A LAMP BEHIND A MOUNTAIN IS NOT SEEN. These flares are drawn over the picture, and far
         // land is not in the depth buffer they are tested against: from across the hills the
         // whole site's lights shone through them. So each lamp further than 350 m has its line
         // of sight marched over the ground (the world's formula) - three lamps a frame in turn,
         // the answer kept and eased, so a lamp comes out from behind a ridge without a pop.
         static std::vector<float> seen;
-        if (seen.size() != pad_lights_.size()) seen.assign(pad_lights_.size(), 1.0f);
-        for (size_t li = 0; li < pad_lights_.size(); ++li) {
-            const PadLight& L = pad_lights_[li];
+        if (seen.size() != eng.pad_lights_.size()) seen.assign(eng.pad_lights_.size(), 1.0f);
+        for (size_t li = 0; li < eng.pad_lights_.size(); ++li) {
+            const PadLight& L = eng.pad_lights_[li];
             const glm::vec3 to = L.pos - eye;
             const float d = glm::length(to);
             if (d < 1.0f || glm::dot(to, cam_fwd) < 0.0f) continue;
             if (d < 350.0f) seen[li] = 1.0f;
             else {
                 static std::vector<uint8_t> clear_now;
-                if (clear_now.size() != pad_lights_.size()) clear_now.assign(pad_lights_.size(), 1);
-                if ((li + size_t(frame_number_)) % ((pad_lights_.size() + 2) / 3) == 0 || frame_number_ < 4) {
+                if (clear_now.size() != eng.pad_lights_.size()) clear_now.assign(eng.pad_lights_.size(), 1);
+                if ((li + size_t(eng.frame_number_)) % ((eng.pad_lights_.size() + 2) / 3) == 0 || eng.frame_number_ < 4) {
                     const glm::vec3 dir = to / d;
                     static const bool through = std::getenv("VIBE_TEST_PAD_LIGHTS_THROUGH") != nullptr;       // (tests: as it was)
                     bool clear = true;
                     for (float t = 40.0f; t < d - 30.0f; t += 22.0f + t * 0.025f) {
                         const glm::vec3 p = eye + dir * t;
                         if (p.y > 900.0f && dir.y >= 0.0f) break;
-                        if (p.y < world_ground_height(p.x, p.z, rt_.water_level, 6) - 1.0f) { clear = false; break; }
+                        if (p.y < world_ground_height(p.x, p.z, eng.rt_.water_level, 6) - 1.0f) { clear = false; break; }
                     }
                     clear_now[li] = clear || through ? 1 : 0;
                 }
@@ -1387,7 +1406,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             const float vis = seen[li];
             if (alarm>0.f && (L.kind==1 || L.kind==2)) {
                 const float intensity=alarm*vis*glm::mix(1.5f,1.f,night);
-                const float radius=L.pos.y>launch_pad_.y+10.f ? 2.8f : 1.65f;
+                const float radius=L.pos.y>eng.launch_pad_.y+10.f ? 2.8f : 1.65f;
                 point_glow(L.pos,radius,3.f,165.f,glm::vec3(1.f,.025f,.008f)*(3.1f*intensity));
                 point_glow(L.pos,radius*.21f,.9f,165.f,glm::vec3(1.f,.23f,.08f)*(8.f*intensity));
                 continue;
@@ -1445,13 +1464,13 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // kLampGlowFar. VIBE_LAMPS_OLD=1: none (as it was).
     {
         static const bool lamps_old = std::getenv("VIBE_LAMPS_OLD") != nullptr;
-        const float night = env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg);
+        const float night = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
         constexpr float kLampGlowFar = 1600.0f;
         if (night > 0.01f && !lamps_old) {
             static std::vector<glm::vec3> lamps;       // reused every frame
-            lamps.assign(lamp_lights_.begin(), lamp_lights_.end());
+            lamps.assign(eng.lamp_lights_.begin(), eng.lamp_lights_.end());
             const size_t n_lantern = lamps.size();
-            hw_lamps_near(eye, kLampGlowFar, lamps);
+            eng.sys<RoadFurnitureSys>().hw_lamps_near(eye, kLampGlowFar, lamps);
             int drawn = 0;
             for (size_t i = 0; i < lamps.size(); ++i) {
                 const glm::vec3 to = lamps[i] - eye;
@@ -1470,13 +1489,13 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                     const uint64_t key = (uint64_t(uint32_t(int32_t(std::floor(lamps[i].x * 2.0f)))) << 32) ^ (uint64_t(uint32_t(int32_t(std::floor(lamps[i].z * 2.0f)))) * 0x9E3779B1ull) ^ uint64_t(int32_t(std::floor(lamps[i].y)));
                     auto it = seen.find(key);
                     const bool fresh = it == seen.end();
-                    if (fresh || (i + size_t(frame_number_)) % 8 == 0) {
+                    if (fresh || (i + size_t(eng.frame_number_)) % 8 == 0) {
                         const glm::vec3 dir = to / d;
                         bool clear = true;
                         for (float t = 30.0f; t < d - 25.0f; t += 18.0f + t * 0.025f) {
                             const glm::vec3 p = eye + dir * t;
                             if (p.y > 900.0f && dir.y >= 0.0f) break;
-                            if (p.y < world_ground_height(p.x, p.z, rt_.water_level, 6) - 0.5f) { clear = false; break; }
+                            if (p.y < world_ground_height(p.x, p.z, eng.rt_.water_level, 6) - 0.5f) { clear = false; break; }
                         }
                         const float target = clear ? 1.0f : 0.0f;
                         if (fresh) it = seen.emplace(key, target).first;
@@ -1493,11 +1512,11 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 point_glow(lamps[i], rw * 0.4f, 1.04f, far_m, c * (3.6f * k));
                 ++drawn;
             }
-            if (static const bool lg = std::getenv("VIBE_LOG_LAMPS") != nullptr; lg && frame_number_ % 120 == 0)
+            if (static const bool lg = std::getenv("VIBE_LOG_LAMPS") != nullptr; lg && eng.frame_number_ % 120 == 0)
                 log::infof("[lamps] %d glow(s) drawn of %zu lamps within %.0f m (%zu lanterns, %zu street lamps)", drawn, lamps.size(), double(kLampGlowFar), n_lantern, lamps.size() - n_lantern);
         }
     }
-    for (const auto& t : tracer_segs_) {
+    for (const auto& t : eng.tracer_segs_) {
         float fade = 1.0f - t.age / (t.beam ? kBeamFade : kTracerFade);      // (a laser's beam: combat.cpp)
 
         if (fade <= 0.0f) continue;
@@ -1520,9 +1539,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // Flags: cloth triangles (kind 3, lit two-sided in fx_ribbon.frag).
     // Normal slot carries the design index, uv = cloth uv.
     static RibbonBuilder cloth; cloth.v.clear(); cloth.eye = eye;
-    jobs::wait(flags_jobs_);   // cloth sim started in tick_flags
+    jobs::wait(eng.flags_jobs_);   // cloth sim started in tick_flags
     fn_part([&] {
-    for (const auto& f : flags_) {
+    for (const auto& f : eng.flags_) {
         for (int j = 0; j + 1 < f.ny; ++j)
             for (int i = 0; i + 1 < f.nx; ++i) {
                 auto V = [&](int a, int b) {
@@ -1533,25 +1552,25 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 cloth.v.insert(cloth.v.end(), { q0, q1, q2, q0, q2, q3 });
             }
     }
-    if (tps_ && tps_->chute.active && tps_->on)
-        parachute_mesh::append(cloth.v,&tps_->canopy,tps_->chute,tps_->eye,eye,
-                               glm::clamp(physics_accumulator_*120.f,0.f,1.f),
-                               2.f/std::max(1.f,std::abs(fv.proj[1][1])*render_extent_.height),true);
-    if (mp_) {
+    if (eng.tps_ && eng.tps_->chute.active && eng.tps_->on)
+        parachute_mesh::append(cloth.v,&eng.tps_->canopy,eng.tps_->chute,eng.tps_->eye,eye,
+                               glm::clamp(eng.physics_accumulator_*120.f,0.f,1.f),
+                               2.f/std::max(1.f,std::abs(fv.proj[1][1])*eng.render_extent_.height),true);
+    if (eng.mp_) {
         // Keep space for the other effects even when a whole server drops together.
         const auto limit = std::min<size_t>(kFxMaxVerts/2,cloth.v.size()+24576);
-        for (size_t i = 0; i < mp_->wings.size(); ++i) {
-            const auto& w = mp_->wings[i];
-            const auto& a = mp_->avatars[i];
+        for (size_t i = 0; i < eng.mp_->wings.size(); ++i) {
+            const auto& w = eng.mp_->wings[i];
+            const auto& a = eng.mp_->avatars[i];
             if (!w.id || w.id != a.id || !a.present || !a.st.wing.active || glm::distance(eye,w.eye) > 400.f) continue;
             const auto* full = cloth.v.size()+5000 <= limit ? w.cloth.get() : nullptr;
             if (cloth.v.size()+132 > limit) break;
             parachute_mesh::append(cloth.v,full,w.flight,w.eye,eye,w.remainder*120.f,
-                                   2.f/std::max(1.f,std::abs(fv.proj[1][1])*render_extent_.height));
+                                   2.f/std::max(1.f,std::abs(fv.proj[1][1])*eng.render_extent_.height));
         }
     }
     // Parachute bombs: ribbed canopy (design 2) + suspension lines (design 3).
-    for (const auto& b : bombs_) {
+    for (const auto& b : eng.bombs_) {
         if (!b.chute || b.open <= 0.01f) continue;
         const glm::vec3 A = bomb_chute_axis(b);
         glm::vec3 T1 = glm::normalize(glm::cross(A, std::abs(A.x) < 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1)));
@@ -1601,7 +1620,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         }
     }
     // Explosion flashes.
-    for (const auto& e : explosions_) {
+    for (const auto& e : eng.explosions_) {
         if (e.t < 0.35f) {
             float k = 1.0f - e.t / 0.35f;
             flash.billboard(e.pos + glm::vec3(0.0f, 6.0f * e.size, 0.0f),
@@ -1616,21 +1635,21 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     static RibbonBuilder spray, mist; spray.v.clear(); mist.v.clear(); spray.eye = mist.eye = eye;
     // Tyre marks and tyre smoke (jeep.cpp).
     static RibbonBuilder marks; marks.v.clear();
-    jeep_fx(marks.v, mist.v, flash.v, eye, cam_right, cam_up);
+    eng.sys<CarLampsSys>().jeep_fx(marks.v, mist.v, flash.v, eye, cam_right, cam_up);
     // Spray and mist at the falls, the rocks, the sea's whitecaps (water_spray.cpp): droplets with the
     // splashes' (kind 4), the mist its own sheets lit through by the sun (kind 8).
     static RibbonBuilder wmist; wmist.v.clear();
-    water_spray_fx(spray.v, wmist.v, eye, cam_right, cam_up);
+    eng.sys<WaterSys>().water_spray_fx(spray.v, wmist.v, eye, cam_right, cam_up);
     // The falls' curtains (water_spray.cpp; kind 14): blended sheets over each fall's face.
     static RibbonBuilder curtain; curtain.v.clear();
-    water_fall_curtains(curtain.v, eye);
+    eng.sys<WaterSys>().water_fall_curtains(curtain.v, eye);
     // Blood (npc_world.cpp): mist and drops face the eye, stains lie on what they landed on.
     static RibbonBuilder blood; blood.v.clear(); blood.eye = eye;
     // (the stains apart: they lie on a surface and move with it, so they are drawn with the decals - before the
     //  copy FSR 3's reactive mask compares with; render_fx "SURFACE-ATTACHED")
     static RibbonBuilder bstain; bstain.v.clear(); bstain.eye = eye;
     fn_part([&] {
-    for (const Blood& d : blood_) {
+    for (const Blood& d : eng.blood_) {
         if (glm::distance(d.pos, eye) > 120.0f) continue;
         if (d.fragment) {
             if (glm::distance(d.pos,eye)<38.f)
@@ -1678,7 +1697,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             }
         }
     }
-    for (const auto& d : water_drops_) {
+    for (const auto& d : eng.water_drops_) {
         if (d.t < 0.0f) continue;
         const float sp = glm::length(d.vel);
         const glm::vec3 dir = sp > 1e-3f ? d.vel / sp : glm::vec3(0.0f, -1.0f, 0.0f);
@@ -1689,7 +1708,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         a *= glm::clamp((d.life - d.t) * 2.0f, 0.0f, 1.0f) * std::min(1.0f, d.t * 30.0f + 0.3f);
         spray.strip({ d.pos - dir * len, d.pos }, { w * 0.6f, w }, { a * 0.35f, a }, glm::vec3(1.0f));
     }
-    for (const auto& s : water_splashes_) {
+    for (const auto& s : eng.water_splashes_) {
         const float vs = std::sqrt(s.scale), t = s.t;
         const float life = 1.2f + 0.9f * vs;
         const float fade = glm::clamp(1.0f - t / life, 0.0f, 1.0f);
@@ -1713,12 +1732,12 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // Lightning: a jagged channel from the cloud base to the ground with a
     // couple of dying branches, visible for the flash's quarter second.
     // Midpoint-style random walk seeded per strike (same shape every frame).
-    if (env_->lightning > 0.02f && lightning_t_ >= 0.0f) {
-        uint32_t ls = uint32_t(lightning_seed_ * 4.0e9f) | 1u;
+    if (eng.env_->lightning > 0.02f && eng.lightning_t_ >= 0.0f) {
+        uint32_t ls = uint32_t(eng.lightning_seed_ * 4.0e9f) | 1u;
         auto lr = [&ls]() { ls ^= ls << 13; ls ^= ls >> 17; ls ^= ls << 5; return float(ls & 0xFFFFFF) / 8388608.0f - 1.0f; };
-        const glm::vec3 base = lightning_pos_;
+        const glm::vec3 base = eng.lightning_pos_;
         const float top = 1500.0f;
-        const float inten = std::min(env_->lightning, 1.4f) * 7.0f;
+        const float inten = std::min(eng.env_->lightning, 1.4f) * 7.0f;
         const glm::vec3 tint(0.72f, 0.82f, 1.0f);
         auto channel = [&](glm::vec3 a, glm::vec3 b, int segs, float wdt, float jit, float k) {
             std::vector<glm::vec3> p; std::vector<float> w, al;
@@ -1749,7 +1768,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         static std::vector<RocketFxStrip> rstrips;
         static std::vector<RocketFxFlash> rflashes;
         rstrips.clear(); rflashes.clear();
-        rocket_build_fx(eye, px_ang, rstrips, rflashes);
+        eng.sys<RocketSys>().rocket_build_fx(eye, px_ang, rstrips, rflashes);
         for (const auto& st : rstrips)
             (st.kind == 0 ? smoke : st.kind == 17 ? rocketPlume : st.kind==18 ? rocketSmoke : glow).strip(st.p, st.w, st.a, st.tint);
         for (const auto& fl : rflashes) flash.billboard(fl.pos, fl.r, cam_right, cam_up, fl.tint);
@@ -1761,7 +1780,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     static std::vector<Vol> vols;
     vols.clear();
     fn_part([&] {
-    for (const auto& e : explosions_) {
+    for (const auto& e : eng.explosions_) {
         const float s = e.size, t = e.t;
         if (t < 3.4f) {   // fireball
             Vol v{};
@@ -1836,26 +1855,26 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     std::vector<const CastleMeshGpu*> panes;
     static std::vector<Vertex> shard_v;
     shard_v.clear();
-    if (fx_->glass_pipeline && scene_copy_image_) {
+    if (eng.fx_->glass_pipeline && eng.scene_copy_image_) {
         const Frustum gfr = extract_frustum(fv.vp);
-        for (const CastleMeshGpu* gp : mesh_parts_now())
+        for (const CastleMeshGpu* gp : eng.sys<PackagesSys>().mesh_parts_now())
             if (gp->tex_albedo == -3 && aabb_visible(gfr, gp->bmin, gp->bmax)) panes.push_back(gp);
-        glass_shard_verts(shard_v);
+        eng.glass_shard_verts(shard_v);
     }
     // (the lenses go after the upscaler when one writes an output of its own: glass.cpp glass_draw_lenses_hr)
-    const bool lenses = fx_->glass_pipeline && scene_copy_image_ && glass_lenses_pending() && !glass_lens_hr_target();
+    const bool lenses = eng.fx_->glass_pipeline && eng.scene_copy_image_ && eng.glass_lenses_pending() && !eng.glass_lens_hr_target();
     const bool any_glass = !panes.empty() || !shard_v.empty() || lenses;
 
     // (rain on the GPU: engine/rain_params.h; VIBE_NO_GPU_RAIN=1: none at all, to measure what it costs)
     static const bool no_gpu_rain = std::getenv("VIBE_NO_GPU_RAIN") != nullptr;
-    const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
+    const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(eng.env_->rain, eng.env_->snowfall, eng.wind_vel_, eng.rt_.water_enabled && eye.y < eng.rt_.water_level);
     const size_t n_smoke = smoke.v.size()+rocketSmoke.v.size()+vapour.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
-    if (!rain_gpu.on && vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
+    if (!rain_gpu.on && vols.empty() && eng.decals_.empty() && !any_glass && !eng.sys<WaterSys>().water_solver_drawing() && !gpu_particles_drawing() && !eng.blood_fluid_drawing() &&
         n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.size() + cloth.v.size() + spray.v.size() + mist.v.size() + marks.v.size() + blood.v.size() + bstain.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
 
     // Upload ribbon vertices.
-    const uint32_t slot = static_cast<uint32_t>(frame_number_ & 1);
-    Vertex* dst = static_cast<Vertex*>(fx_->vmapped[slot]);
+    const uint32_t slot = static_cast<uint32_t>(eng.frame_number_ & 1);
+    Vertex* dst = static_cast<Vertex*>(eng.fx_->vmapped[slot]);
     size_t total = 0;
     auto put = [&](const std::vector<Vertex>& src) -> std::pair<uint32_t, uint32_t> {
         size_t n = std::min(src.size(), size_t(kFxMaxVerts) - total);
@@ -1866,7 +1885,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     };
     // Reserve the visible player's full canopy before effects bursts.
     // Upload order is independent of the transparency draw order.
-    const bool local_wing=tps_ && tps_->chute.active && tps_->on;
+    const bool local_wing=eng.tps_ && eng.tps_->chute.active && eng.tps_->on;
     std::pair<uint32_t,uint32_t> r_cloth{};
     if (local_wing) r_cloth=put(cloth.v);
     auto r_smoke = put(smoke.v);
@@ -1879,8 +1898,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     auto r_jflame = put(jflame.v);
     auto r_lbeam = put(lbeam.v);
     const auto wires = put(pwire);
-    fx_->wire_first = wires.first;
-    fx_->wire_count = wires.second - wires.second % 6;
+    eng.fx_->wire_first = wires.first;
+    eng.fx_->wire_count = wires.second - wires.second % 6;
     if (!local_wing) r_cloth=put(cloth.v);
     auto r_mist  = put(mist.v);
     auto r_spray = put(spray.v);
@@ -1890,89 +1909,89 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     auto r_shard = put(shard_v);
     auto r_wmist = put(wmist.v);
     auto r_curtain = put(curtain.v);
-    vmaFlushAllocation(allocator_, fx_->valloc[slot], 0, total * sizeof(Vertex));
+    vmaFlushAllocation(eng.allocator_, eng.fx_->valloc[slot], 0, total * sizeof(Vertex));
 
     // ---- Pass ----
     // For the glass a copy of the frame as it is now (what is seen through).
     // (FSR 3's reactive mask takes its own copy further down, after the surface-attached draws.)
-    const bool mask_copy = fsr3_mask_wanted();
+    const bool mask_copy = eng.fsr3_mask_wanted();
     if (any_glass) {
-        vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        vkinit::transition_image(cmd, scene_copy_image_, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        vkinit::transition_image(cmd, eng.scene_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        vkinit::transition_image(cmd, eng.scene_copy_image_, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkImageCopy rg{};
         rg.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         rg.dstSubresource = rg.srcSubresource;
-        rg.extent = { render_extent_.width, render_extent_.height, 1 };
-        vkCmdCopyImage(cmd, scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
-        vkinit::transition_image(cmd, scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        rg.extent = { eng.render_extent_.width, eng.render_extent_.height, 1 };
+        vkCmdCopyImage(cmd, eng.scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, eng.scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
+        vkinit::transition_image(cmd, eng.scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vkinit::transition_image(cmd, eng.scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     } else
-    vkinit::transition_image(cmd, scene_color_image_,
+    vkinit::transition_image(cmd, eng.scene_color_image_,
                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    vkinit::transition_image_aspect(cmd, depth_image_,
+    vkinit::transition_image_aspect(cmd, eng.depth_image_,
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                     VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
                                     VK_IMAGE_ASPECT_DEPTH_BIT);
     VkRenderingAttachmentInfo ca{};
     ca.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    ca.imageView = scene_color_view_;
+    ca.imageView = eng.scene_color_view_;
     ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingAttachmentInfo da{};
     da.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    da.imageView = depth_view_;
+    da.imageView = eng.depth_view_;
     da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
     da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     da.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
     VkRenderingInfo ri{};
     ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    ri.renderArea = { {0, 0}, render_extent_ };
+    ri.renderArea = { {0, 0}, eng.render_extent_ };
     ri.layerCount = 1;
     ri.colorAttachmentCount = 1;
     ri.pColorAttachments = &ca;
     ri.pDepthAttachment = &da;
     vkCmdBeginRendering(cmd, &ri);
-    VkViewport vpt{ 0.0f, 0.0f, float(render_extent_.width), float(render_extent_.height), 0.0f, 1.0f };
-    VkRect2D sc{ {0, 0}, render_extent_ };
+    VkViewport vpt{ 0.0f, 0.0f, float(eng.render_extent_.width), float(eng.render_extent_.height), 0.0f, 1.0f };
+    VkRect2D sc{ {0, 0}, eng.render_extent_ };
     vkCmdSetViewport(cmd, 0, 1, &vpt);
     vkCmdSetScissor(cmd, 0, 1, &sc);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_,
-                            0, 1, &scene_desc_set_, 0, nullptr);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_,
+                            0, 1, &eng.scene_desc_set_, 0, nullptr);
 
     // Burn decals first: they are part of the surface, so smoke, fire and
     // ribbons composite over them.
-    draw_decals(cmd, fv.vp, fv.inv_vp);
-    blood_fluid_draw(cmd);          // (blood as a fluid on the floor: part of the surface too - blood_fluid_gpu.cpp)
+    eng.sys<CombatSys>().draw_decals(cmd, fv.vp, fv.inv_vp);
+    eng.blood_fluid_draw(cmd);          // (blood as a fluid on the floor: part of the surface too - blood_fluid_gpu.cpp)
 
     // The glass, before smoke and light: those lie over it. Farthest part first.
     if (any_glass) {
         const glm::vec3 ge = fv.eye_pos;
         // The eye indoors (under a shelter's roof): the panes mirror the room (glass.frag).
         // VIBE_GLASS_INDOOR=0/1 forces it.
-        if (glass_) {
+        if (eng.glass_) {
             static const char* force = std::getenv("VIBE_GLASS_INDOOR");
             float in = 0.0f;
             if (force) in = force[0] == '1' ? 1.0f : 0.0f;
             else {
                 std::vector<Shelter> roofs;
-                shelters_near(ge, 2.0f, roofs, 4);
+                eng.sys<RocketSys>().shelters_near(ge, 2.0f, roofs, 4);
                 for (const Shelter& s : roofs)
                     if (ge.x > s.lo.x && ge.x < s.hi.x && ge.z > s.lo.y && ge.z < s.hi.y && ge.y < s.top) { in = 1.0f; break; }
             }
-            glass_->indoor = in;
-            glass_->eye = ge;
+            eng.glass_->indoor = in;
+            eng.glass_->eye = ge;
         }
         std::sort(panes.begin(), panes.end(), [&](const CastleMeshGpu* a, const CastleMeshGpu* b) {
             const glm::vec3 ca = 0.5f * (a->bmin + a->bmax) - ge, cb = 0.5f * (b->bmin + b->bmax) - ge;
             return glm::dot(ca, ca) > glm::dot(cb, cb);
         });
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->glass_pipeline);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->glass_pipeline);
         VkDeviceSize goff = 0;
         for (const CastleMeshGpu* gp : panes) {
             // (a part whose panes have been found is drawn pane by pane: a broken one its own way)
-            if (glass_draws(gp)) { glass_draw_part(cmd, gp, fv.vp); continue; }
+            if (eng.glass_draws(gp)) { eng.glass_draw_part(cmd, gp, fv.vp); continue; }
             PushConstants pc{};
             const auto dm = game::glass::draw_matrices(fv.vp, gp->xf);      // (prev_mvp: world -> clip - glass_panes.h)
             pc.mvp = dm.mvp;
@@ -1981,22 +2000,22 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             pc.color = glm::vec4(gp->tint, 1.0f);
             // (a car's glass seen from in or right by the car - 1 m round its glass's box: nearly
             //  clear, no room mirrored - glass.frag "IN A CAR"; 2026-11-27. A car's roof is no shelter.)
-            const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();
+            const bool car = !eng.jeep_draw_.empty() && gp >= eng.jeep_draw_.data() && gp < eng.jeep_draw_.data() + eng.jeep_draw_.size();
             bool in_car = car && glm::all(glm::greaterThan(ge, gp->bmin - glm::vec3(1.0f))) && glm::all(glm::lessThan(ge, gp->bmax + glm::vec3(1.0f)));
             // (2026-12-11, intro3: the shuttle bus's windows from INSIDE it - a rider, the story's bus - are a vehicle's glass
             //  too: nearly clear. Its privacy tint, a sixth of the light, made the sea outside a dim grey; from outside the
             //  tint stays. The eye inside: within its model's box, which is its frame's 9 x 2.5 x 3 m.)
             if (!car)
-                for (const auto& inst : bus_inst_) {
+                for (const auto& inst : eng.bus_inst_) {
                     if (inst.empty() || gp < inst.data() || gp >= inst.data() + inst.size()) continue;
                     const glm::vec3 lp = glm::vec3(glm::inverse(gp->xf) * glm::vec4(ge, 1.0f));
                     in_car = std::abs(lp.x) < 1.3f && std::abs(lp.z) < 4.5f && lp.y > 0.3f && lp.y < 3.1f;
                     break;
                 }
-            pc.grass_params = glm::vec4(glass_ && !car ? glass_->indoor : 0.0f, in_car ? (car ? 1.0f : 2.0f) : 0.0f, 0.0f, glass_shade(gp->tint));     // (glass.frag: the eye indoors / in this car / tinted)
+            pc.grass_params = glm::vec4(eng.glass_ && !car ? eng.glass_->indoor : 0.0f, in_car ? (car ? 1.0f : 2.0f) : 0.0f, 0.0f, glass_shade(gp->tint));     // (glass.frag: the eye indoors / in this car / tinted)
             // (a car's cracked pane: where it was struck and the web's size, its kind and seed - glass.frag car_crack; car_crashfx.cpp)
-            if (glm::vec4 cat; car && car_glass_crack(gp, cat, pc.grass_params.z)) pc.tex_params = cat;
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+            if (glm::vec4 cat; car && eng.sys<CarCrashSys>().car_glass_crack(gp, cat, pc.grass_params.z)) pc.tex_params = cat;
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
             vkCmdBindVertexBuffers(cmd, 0, 1, &gp->mesh.vertex_buffer, &goff);
             vkCmdBindIndexBuffer(cmd, gp->mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
             vkCmdDrawIndexed(cmd, gp->mesh.index_count, 1, 0, 0, 0);
@@ -2009,28 +2028,28 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             pc.prev_mvp = fv.vp;
             pc.color = glm::vec4(0.055f, 0.085f, 0.095f, 1.0f);
             pc.emissive = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);             // (glass.frag: a shard)
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &fx_->vbuf[slot], &goff);
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &eng.fx_->vbuf[slot], &goff);
             vkCmdDraw(cmd, r_shard.second, 1, r_shard.first, 0);
         }
         // The lenses of the sights of the weapons in view: last, they are nearest the eye.
-        if (!glass_lens_hr_target()) glass_draw_lenses(cmd);
+        if (!eng.glass_lens_hr_target()) eng.glass_draw_lenses(cmd);
     }
 
     // SURFACE-ATTACHED (2026-12-20): the tyre marks and the blood stains lie on a surface and move with it,
     // like the decals and the blood fluid above - drawn here, before anything that floats (smoke over a
     // mark, not a mark over smoke), and after the glass (a mark behind a pane still shows, as before).
     if (total > 0 && (r_marks.second > 0 || r_bstain.second > 0)) {
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->ribbon_pipeline);
         VkDeviceSize off = 0;
-        vkCmdBindVertexBuffers(cmd, 0, 1, &fx_->vbuf[slot], &off);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &eng.fx_->vbuf[slot], &off);
         for (const auto& [r, kind] : { std::pair{ r_marks, 6.0f }, std::pair{ r_bstain, 7.0f } }) {
             if (r.second == 0) continue;
             PushConstants pc{};
             pc.mvp = fv.vp;
             pc.model = glm::mat4(1.0f);
             pc.color = glm::vec4(kind, 1.0f, now, 0.0f);
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
             vkCmdDraw(cmd, r.second, 1, r.first, 0);
         }
     }
@@ -2040,48 +2059,48 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // floats and is marked (fsr3.cpp fsr3_mask_record, upscale_mask.glsl).
     if (mask_copy) {
         vkCmdEndRendering(cmd);
-        scene_copy_frame_ = frame_number_;
-        vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        vkinit::transition_image(cmd, scene_copy_image_, any_glass ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+        eng.scene_copy_frame_ = eng.frame_number_;
+        vkinit::transition_image(cmd, eng.scene_color_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        vkinit::transition_image(cmd, eng.scene_copy_image_, any_glass ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkImageCopy rg{};
         rg.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         rg.dstSubresource = rg.srcSubresource;
-        rg.extent = { render_extent_.width, render_extent_.height, 1 };
-        vkCmdCopyImage(cmd, scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
-        vkinit::transition_image(cmd, scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        rg.extent = { eng.render_extent_.width, eng.render_extent_.height, 1 };
+        vkCmdCopyImage(cmd, eng.scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, eng.scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
+        vkinit::transition_image(cmd, eng.scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vkinit::transition_image(cmd, eng.scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         vkCmdBeginRendering(cmd, &ri);
         vkCmdSetViewport(cmd, 0, 1, &vpt);
         vkCmdSetScissor(cmd, 0, 1, &sc);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_, 0, 1, &eng.scene_desc_set_, 0, nullptr);
     }
 
     // Opaque cloth FIRST: drawn after the volumes it overwrote smoke that
     // is in front of a flag (no depth write in this pass).
     if (total > 0 && r_cloth.second > 0) {
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->ribbon_pipeline);
         VkDeviceSize off = 0;
-        vkCmdBindVertexBuffers(cmd, 0, 1, &fx_->vbuf[slot], &off);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &eng.fx_->vbuf[slot], &off);
         PushConstants pc{};
         pc.mvp = fv.vp;
         pc.model = glm::mat4(1.0f);
         pc.color = glm::vec4(3.0f, 1.0f, now, 0.0f);
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0,
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0,
                            sizeof(PushConstants), &pc);
         vkCmdDraw(cmd, r_cloth.second, 1, r_cloth.first, 0);
     }
     // Volumes.
     if (!vols.empty()) {
         VkDeviceSize off = 0;
-        vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &off);
-        vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &eng.cube_mesh_.vertex_buffer, &off);
+        vkCmdBindIndexBuffer(cmd, eng.cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
         VkPipeline bound = VK_NULL_HANDLE;
         for (const auto& v : vols) {
             glm::vec3 half(v.r, v.r * v.squash, v.r);
             glm::vec3 rel = glm::abs(eye - v.c);
             bool inside = rel.x < half.x + 0.3f && rel.y < half.y + 0.3f && rel.z < half.z + 0.3f;
-            VkPipeline want = inside ? fx_->volume_inside_pipeline : fx_->volume_pipeline;
+            VkPipeline want = inside ? eng.fx_->volume_inside_pipeline : eng.fx_->volume_pipeline;
             if (want != bound) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, want); bound = want; }
             glm::mat4 model = glm::translate(glm::mat4(1.0f), v.c) *
                               glm::scale(glm::mat4(1.0f), half * 2.0f);
@@ -2092,23 +2111,23 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             pc.color = glm::vec4(v.c, v.r);
             pc.emissive = glm::vec4(v.age, v.kind, v.seed, v.dens);
             pc.tex_params = glm::vec4(v.squash, v.heat, v.fade, v.scroll);
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0,
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0,
                                sizeof(PushConstants), &pc);
-            vkCmdDrawIndexed(cmd, cube_mesh_.index_count, 1, 0, 0, 0);
+            vkCmdDrawIndexed(cmd, eng.cube_mesh_.index_count, 1, 0, 0, 0);
         }
     }
     // Ribbons.
     if (total > 0) {
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->ribbon_pipeline);
         VkDeviceSize off = 0;
-        vkCmdBindVertexBuffers(cmd, 0, 1, &fx_->vbuf[slot], &off);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &eng.fx_->vbuf[slot], &off);
         auto draw = [&](std::pair<uint32_t, uint32_t> r, float kind, float inten) {
             if (r.second == 0) return;
             PushConstants pc{};
             pc.mvp = fv.vp;
             pc.model = glm::mat4(1.0f);
             pc.color = glm::vec4(kind, inten, now, 0.0f);
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0,
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0,
                                sizeof(PushConstants), &pc);
             vkCmdDraw(cmd, r.second, 1, r.first, 0);
         };
@@ -2116,10 +2135,10 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         // glow, muzzle and explosion flashes): the same ribbons mirrored in
         // the water plane, drawn without depth test and kept by the shader
         // only on pixels whose surface is the water (pc.color.w = 1).
-        if (rt_.water_enabled && fx_->ribbon_refl_pipeline && eye.y > rt_.water_level + 0.05f) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_refl_pipeline);
+        if (eng.rt_.water_enabled && eng.fx_->ribbon_refl_pipeline && eye.y > eng.rt_.water_level + 0.05f) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->ribbon_refl_pipeline);
             glm::mat4 mirror(1.0f);
-            mirror[1][1] = -1.0f; mirror[3][1] = 2.0f * rt_.water_level;
+            mirror[1][1] = -1.0f; mirror[3][1] = 2.0f * eng.rt_.water_level;
             auto draw_refl = [&](std::pair<uint32_t, uint32_t> r, float kind) {
                 if (r.second == 0) return;
                 PushConstants pc{};
@@ -2127,21 +2146,21 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 pc.model = mirror;
                 pc.prev_mvp = fv.inv_vp;
                 pc.color = glm::vec4(kind, 1.0f, now, 1.0f);
-                vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0,
+                vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0,
                                    sizeof(PushConstants), &pc);
                 vkCmdDraw(cmd, r.second, 1, r.first, 0);
             };
             draw_refl(r_glow, 1.0f);
             draw_refl(r_rocket, 17.0f);
             draw_refl(r_flash, 2.0f);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->ribbon_pipeline);
         }
         draw(r_vapour, 19.0f, 1.0f);
         draw(r_smoke, 0.0f, 1.0f);
         if (r_exhaust.second) {
-            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,fx_->rocket_smoke_pipeline);
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,eng.fx_->rocket_smoke_pipeline);
             draw(r_exhaust,18.f,1.f);
-            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,fx_->ribbon_pipeline);
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,eng.fx_->ribbon_pipeline);
         }
         draw(r_mist,  5.0f, 1.0f);
         draw(r_curtain, 14.0f, 1.0f);
@@ -2156,9 +2175,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         draw(r_lbeam, 15.0f, 1.0f);
     }
     // Rain (rain.vert / rain.frag): streaks near and far, splashes - lit by the lamps round them.
-    if (rain_gpu.on && fx_->rain_pipeline) {
-        prof_mark(cmd, "fx_pre_rain");
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->rain_pipeline);
+    if (rain_gpu.on && eng.fx_->rain_pipeline) {
+        eng.prof_mark(cmd, "fx_pre_rain");
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->rain_pipeline);
         PushConstants pc{};
         pc.mvp = fv.vp;
         pc.model = glm::mat4(1.0f);
@@ -2184,23 +2203,23 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         static const float rain_dbg = std::getenv("VIBE_RAIN_DEBUG") ? 1.0f : 0.0f;      // VIBE_RAIN_DEBUG=1: the streaks red by the lamps' light on them, green by the sky's
         pc.tex_params = glm::vec4(px_ang, rain_gpu.exposure, rain_gpu.bright, rain_dbg);
         pc.grass_params = glm::vec4(rain_gpu.snow ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);      // (x: snow)
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         vkCmdDraw(cmd, uint32_t(rain_gpu.n_near + rain_gpu.n_far + rain_gpu.n_splash) * 6u, 1, 0, 0);
-        prof_mark(cmd, "rain");
+        eng.prof_mark(cmd, "rain");
     }
     // GPU particles (gpu_particles_gpu.cpp): smoke, dust, sparks, debris, exhaust, flames - sorted far
     // to near among themselves, over the ribbons and the volumes.
     gpu_particles_draw(cmd);
-    pebbles_draw_fx(cmd);       // (the stones in the air, over the wheel's dust: vehicles/pebbles.cpp)
+    eng.sys<CarGroundSys>().pebbles_draw_fx(cmd);       // (the stones in the air, over the wheel's dust: vehicles/pebbles.cpp)
     // The shallow-water solver's foam particles (water_solver.cpp; its own pipeline and set - last,
     // so the scene set bound above stays for everything before).
-    water_solver_draw(cmd);
+    eng.sys<WaterSys>().water_solver_draw(cmd);
     vkCmdEndRendering(cmd);
-    vkinit::transition_image_aspect(cmd, depth_image_,
+    vkinit::transition_image_aspect(cmd, eng.depth_image_,
                                     VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                     VK_IMAGE_ASPECT_DEPTH_BIT);
-    vkinit::transition_image(cmd, scene_color_image_,
+    vkinit::transition_image(cmd, eng.scene_color_image_,
                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
@@ -2210,22 +2229,22 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
 // flies a bomb run on it (the jets' own ballistic release solution) and
 // drops one heavy free-fall bomb.
 // ---------------------------------------------------------------------
-bool VulkanEngine::airstrike_ground_point(glm::vec3 origin, glm::vec3 dir, glm::vec3& out) const {
+bool SmokeSys::airstrike_ground_point(glm::vec3 origin, glm::vec3 dir, glm::vec3& out) const {
     // Heightfield march along the view ray (terrain or water surface).
     float t = 1.5f, t_prev = 0.0f;
     for (int i = 0; i < 400 && t < 1200.0f; ++i) {
         const glm::vec3 p = origin + dir * t;
-        const float g = std::max(sample_terrain_height(p.x, p.z), rt_.water_level);
+        const float g = std::max(eng.sample_terrain_height(p.x, p.z), eng.rt_.water_level);
         const float h = p.y - g;
         if (h <= 0.0f) {
             float a = t_prev, b = t;
             for (int k = 0; k < 10; ++k) {
                 const float m = 0.5f * (a + b);
                 const glm::vec3 q = origin + dir * m;
-                if (q.y - std::max(sample_terrain_height(q.x, q.z), rt_.water_level) > 0.0f) a = m; else b = m;
+                if (q.y - std::max(eng.sample_terrain_height(q.x, q.z), eng.rt_.water_level) > 0.0f) a = m; else b = m;
             }
             out = origin + dir * b;
-            out.y = std::max(sample_terrain_height(out.x, out.z), rt_.water_level);
+            out.y = std::max(eng.sample_terrain_height(out.x, out.z), eng.rt_.water_level);
             return true;
         }
         t_prev = t;
@@ -2234,14 +2253,14 @@ bool VulkanEngine::airstrike_ground_point(glm::vec3 origin, glm::vec3 dir, glm::
     return false;
 }
 
-void VulkanEngine::call_airstrike(glm::vec3 target) {
-    auto ground_h = [&](float x, float z) { return std::max(sample_terrain_height(x, z), rt_.water_level); };
+void SmokeSys::call_airstrike(glm::vec3 target) {
+    auto ground_h = [&](float x, float z) { return std::max(eng.sample_terrain_height(x, z), eng.rt_.water_level); };
     // Approach over the player's shoulder: from behind the player toward
     // the mark, so the run (and the bomb's arc) is seen from the side /
     // behind.
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     glm::vec3 los(target.x - eye.x, 0.0f, target.z - eye.z);
-    if (glm::length(los) < 5.0f) { los = player_.forward(); los.y = 0.0f; }
+    if (glm::length(los) < 5.0f) { los = eng.player_.forward(); los.y = 0.0f; }
     los = glm::normalize(los + glm::vec3(1e-4f, 0.0f, 0.0f));
     // ACROSS the player's line of sight (alternating sides, angled 25 deg
     // away from the player): the bomb's arc is seen side-on and never
@@ -2251,23 +2270,23 @@ void VulkanEngine::call_airstrike(glm::vec3 target) {
     glm::vec3 dir = glm::normalize(side * 0.906f + los * 0.423f);
     spawn_airstrike(target, dir, false);
     // Multiplayer: the others see the same aircraft fly the same run.
-    if (net_) {
+    if (eng.net_) {
         net::Event e{};
-        e.kind = net::Event::Airstrike; e.from = net_->id();
+        e.kind = net::Event::Airstrike; e.from = eng.net_->id();
         e.a[0] = target.x; e.a[1] = target.y; e.a[2] = target.z;
         e.b[0] = dir.x; e.b[1] = dir.y; e.b[2] = dir.z;
-        net_->send_event(e);
+        eng.net_->send_event(e);
     }
 }
 
-void VulkanEngine::spawn_airstrike(glm::vec3 target, glm::vec3 dir, bool remote) {
-    auto ground_h = [&](float x, float z) { return std::max(sample_terrain_height(x, z), rt_.water_level); };
+void SmokeSys::spawn_airstrike(glm::vec3 target, glm::vec3 dir, bool remote) {
+    auto ground_h = [&](float x, float z) { return std::max(eng.sample_terrain_height(x, z), eng.rt_.water_level); };
     if (!remote) {
-        airstrike_.target = target;
-        airstrike_.phase = 1;
-        airstrike_.t = 0.0f;
+        eng.airstrike_.target = target;
+        eng.airstrike_.phase = 1;
+        eng.airstrike_.t = 0.0f;
     }
-    if (spacejet_->meshes.empty()) {
+    if (eng.spacejet_->meshes.empty()) {
         // No aircraft asset: release the bomb from where the run would have.
         Bomb b{};
         const float h = 110.0f, v = 125.0f;
@@ -2276,8 +2295,8 @@ void VulkanEngine::spawn_airstrike(glm::vec3 target, glm::vec3 dir, bool remote)
         b.vel = dir * v;
         b.prev_pos = b.pos;
         b.strike = true; b.strike_remote = remote; b.size = 1.6f;
-        bombs_.push_back(b);
-        if (!remote) airstrike_.phase = 2;
+        eng.bombs_.push_back(b);
+        if (!remote) eng.airstrike_.phase = 2;
         return;
     }
     SpacejetFlight f{};
@@ -2294,48 +2313,48 @@ void VulkanEngine::spawn_airstrike(glm::vec3 target, glm::vec3 dir, bool remote)
     f.speed = 125.0f;
     f.scale = 1.15f;
     f.sortie_max = 0;                       // one run, then egress
-    f.id = ++spacejet_->next_id;
+    f.id = ++eng.spacejet_->next_id;
     f.prev_pos = f.pos; f.prev_fwd = f.fwd; f.prev_up = f.up;
-    if (!remote) airstrike_.jet_id = f.id;
-    spacejet_->flights.push_back(f);
+    if (!remote) eng.airstrike_.jet_id = f.id;
+    eng.spacejet_->flights.push_back(f);
     log::infof("[airstrike] target (%.0f, %.0f, %.0f) marked%s - aircraft inbound", target.x, target.y, target.z, remote ? " by another player" : "");
 }
 
-void VulkanEngine::tick_airstrike(float dt, bool fire_pressed) {
+void SmokeSys::tick_airstrike(float dt, bool fire_pressed) {
     // Test hook: VIBE_TEST_STRIKE=<metres>[,<frame>] equips the tablet and
     // marks the ground that far ahead of the camera at that frame (200).
     {
         static float dist = -1.0f; static int at = 200; static bool init = false;
         if (!init) { init = true; if (const char* e = std::getenv("VIBE_TEST_STRIKE")) std::sscanf(e, "%f,%d", &dist, &at); }
-        if (dist > 0.0f && int(frame_number_) == at) {
-            weapon_ = 1;
-            glm::vec3 fw = player_.forward(); fw.y = 0.0f; fw = glm::normalize(fw + glm::vec3(1e-4f, 0.0f, 0.0f));
-            glm::vec3 t = player_.eye_position() + fw * dist;
-            t.y = std::max(sample_terrain_height(t.x, t.z), rt_.water_level);
+        if (dist > 0.0f && int(eng.frame_number_) == at) {
+            eng.weapon_ = 1;
+            glm::vec3 fw = eng.player_.forward(); fw.y = 0.0f; fw = glm::normalize(fw + glm::vec3(1e-4f, 0.0f, 0.0f));
+            glm::vec3 t = eng.player_.eye_position() + fw * dist;
+            t.y = std::max(eng.sample_terrain_height(t.x, t.z), eng.rt_.water_level);
             call_airstrike(t);
         }
     }
-    airstrike_.t += dt;
-    airstrike_.aim_valid = false;
-    if (tablet_in_hand() && state_ == State::Playing)
-        airstrike_.aim_valid = airstrike_ground_point(player_.eye_position(), player_.forward(), airstrike_.aim);
-    switch (airstrike_.phase) {
+    eng.airstrike_.t += dt;
+    eng.airstrike_.aim_valid = false;
+    if (eng.tablet_in_hand() && eng.state_ == State::Playing)
+        eng.airstrike_.aim_valid = airstrike_ground_point(eng.player_.eye_position(), eng.player_.forward(), eng.airstrike_.aim);
+    switch (eng.airstrike_.phase) {
     case 0:
-        if (fire_pressed && airstrike_.aim_valid) call_airstrike(airstrike_.aim);
+        if (fire_pressed && eng.airstrike_.aim_valid) call_airstrike(eng.airstrike_.aim);
         break;
     case 1: {
         // Aircraft lost (shot down / timed out) before the release: ready again.
         bool alive = false;
-        for (const auto& f : spacejet_->flights)
-            if (f.id == airstrike_.jet_id && !f.dead && !f.destroying && f.mode == JetMode::BombRun) alive = true;
-        if (!alive || airstrike_.t > 45.0f) { airstrike_.phase = 0; airstrike_.t = 0.0f; }
+        for (const auto& f : eng.spacejet_->flights)
+            if (f.id == eng.airstrike_.jet_id && !f.dead && !f.destroying && f.mode == JetMode::BombRun) alive = true;
+        if (!alive || eng.airstrike_.t > 45.0f) { eng.airstrike_.phase = 0; eng.airstrike_.t = 0.0f; }
         break;
     }
     case 2:
-        if (airstrike_.t > 20.0f) { airstrike_.phase = 0; airstrike_.t = 0.0f; }   // bomb lost
+        if (eng.airstrike_.t > 20.0f) { eng.airstrike_.phase = 0; eng.airstrike_.t = 0.0f; }   // bomb lost
         break;
     default:
-        if (airstrike_.t > 2.5f) { airstrike_.phase = 0; airstrike_.t = 0.0f; }    // short cooldown
+        if (eng.airstrike_.t > 2.5f) { eng.airstrike_.phase = 0; eng.airstrike_.t = 0.0f; }    // short cooldown
         break;
     }
 }

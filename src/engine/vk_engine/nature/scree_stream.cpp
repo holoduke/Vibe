@@ -11,6 +11,8 @@
 
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/scree.h"
@@ -206,7 +208,7 @@ void VulkanEngine::ScreeState::tick_fall(VulkanEngine& e, float dt) {
                                       i,age,at.x,at.y,at.z,glm::length(kick));
         }
         r.velocity = v;
-        if (!driving && !e.fly_mode_ && e.jeep_ride_ < 0 && !e.seat_busy()) {
+        if (!driving && !e.fly_mode_ && e.jeep_ride_ < 0 && !e.sys<RestSys>().seat_busy()) {
             const auto dv = rock::deflect(glm::vec3(pose[3])-eye,v-e.player_.velocity,s.radius);
             if (glm::dot(dv,dv) > .0001f) physics.apply_impulse_h(r.handle,dv*s.mass());
         }
@@ -276,9 +278,9 @@ void VulkanEngine::ScreeState::dust_fall(VulkanEngine& e, float dt) {
     if (!led) cloud_lead = -1;
 }
 
-void VulkanEngine::scree_set_params(const ScatterParams& p) {
-    if (!scree_) scree_ = new ScreeState();
-    ScreeState& S = *scree_;
+void RocksSys::scree_set_params(const ScatterParams& p) {
+    if (!eng.scree_) eng.scree_ = new ScreeState();
+    ScreeState& S = *eng.scree_;
     S.params = p;
     S.params.trees = nullptr;                 // (the caller's own list; the rule does not read it)
     S.have_params = true;
@@ -288,21 +290,21 @@ void VulkanEngine::scree_set_params(const ScatterParams& p) {
 }
 
 // The ground within r of (x, z) has changed (a crater): the chunks there are made again on it.
-void VulkanEngine::scree_ground_changed(float x, float z, float r) {
-    if (!scree_) return;
-    ++scree_->epoch;
+void RocksSys::scree_ground_changed(float x, float z, float r) {
+    if (!eng.scree_) return;
+    ++eng.scree_->epoch;
     const float chunk = kScreeCell * float(ScreeState::kChunkCells);
-    for (auto it = scree_->chunks.begin(); it != scree_->chunks.end();) {
+    for (auto it = eng.scree_->chunks.begin(); it != eng.scree_->chunks.end();) {
         const float x0 = float(it->first.first) * chunk, z0 = float(it->first.second) * chunk;
-        if (x0 < x + r && x0 + chunk > x - r && z0 < z + r && z0 + chunk > z - r) { it = scree_->chunks.erase(it); scree_->dirty = true; }
+        if (x0 < x + r && x0 + chunk > x - r && z0 < z + r && z0 + chunk > z - r) { it = eng.scree_->chunks.erase(it); eng.scree_->dirty = true; }
         else ++it;
     }
 }
 
-void VulkanEngine::scree_poll() {
+void RocksSys::scree_poll() {
     static const bool off = std::getenv("VIBE_NO_SCREE") != nullptr;
-    if (off || !scree_ || !scree_->have_params) return;
-    ScreeState& S = *scree_;
+    if (off || !eng.scree_ || !eng.scree_->have_params) return;
+    ScreeState& S = *eng.scree_;
     if (!S.mesh[0].vertex_buffer) {
         for (int k = 0; k < kScreeMeshes; ++k) {
             std::vector<Vertex> v; std::vector<uint32_t> ix;
@@ -314,7 +316,7 @@ void VulkanEngine::scree_poll() {
                 auto& pts = S.hull[k];
                 if (std::find(pts.begin(),pts.end(),p) == pts.end()) pts.push_back(p);
             }
-            S.mesh[k] = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_, v.data(), uint32_t(v.size()), ix.data(), uint32_t(ix.size()));
+            S.mesh[k] = create_mesh_from_data(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_, v.data(), uint32_t(v.size()), ix.data(), uint32_t(ix.size()));
         }
         for (int b = 0; b < ScreeState::kBuffers; ++b) {
             VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
@@ -324,14 +326,14 @@ void VulkanEngine::scree_poll() {
             aci.usage = VMA_MEMORY_USAGE_AUTO;
             aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
             VmaAllocationInfo ai{};
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &S.buf[b], &S.alloc[b], &ai), "scree instances");
+            vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &S.buf[b], &S.alloc[b], &ai), "scree instances");
             S.mapped[b] = ai.pMappedData;
         }
     }
     const bool home = globe::current().home;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     const float chunk = kScreeCell * float(ScreeState::kChunkCells);
-    const float range = std::max(60.0f, rt_.grass_distance * 1.6f) * 0.85f + 10.0f;      // (scatter.vert: scree is seen to 85 % of the clutter's range)
+    const float range = std::max(60.0f, eng.rt_.grass_distance * 1.6f) * 0.85f + 10.0f;      // (scatter.vert: scree is seen to 85 % of the clutter's range)
     const director::Second& second = director::the().second;      // (a scene's next shot: its stones too)
     const auto off_by = [&](glm::vec2 c) { return second.nearest(eye, [&](glm::vec3 e) { return glm::distance(c, glm::vec2(e.x, e.z)); }); };
     // free what is out of range (or everything away from home)
@@ -357,7 +359,7 @@ void VulkanEngine::scree_poll() {
             }
         }
         std::sort(want.begin(), want.end());
-        const auto h_at = [this](float x, float z) { return sample_terrain_height(x, z); };
+        const auto h_at = [this](float x, float z) { return eng.sample_terrain_height(x, z); };
         // (2026-12-05 "forest": and no more than 1.5 ms of the frame - a chunk on a rocky slope takes ~2 ms, and six
         //  of them in one frame were a 13 ms hitch in low fast flight; one chunk a frame still keeps ahead of 80 m/s)
         const auto t0 = std::chrono::steady_clock::now();
@@ -396,7 +398,7 @@ void VulkanEngine::scree_poll() {
     // VIBE_LOG_SCREE=1: once (frame 60), every stone within 25 m of the eye: where, its size, the
     // ground at its middle, the lowest ground under its outline and how far its bed stands over
     // that (> 0: it floats on its downhill side).
-    if (static const bool log_scree = std::getenv("VIBE_LOG_SCREE") != nullptr; log_scree && frame_number_ == 60) {
+    if (static const bool log_scree = std::getenv("VIBE_LOG_SCREE") != nullptr; log_scree && eng.frame_number_ == 60) {
         int n = 0, floating = 0;
         for (const auto& kv : S.chunks)
             for (int k = 0; k < kScreeMeshes; ++k)
@@ -405,19 +407,19 @@ void VulkanEngine::scree_poll() {
                     if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(eye.x, eye.z)) > 25.0f) continue;
                     const ScreeExtent ext = scree_mesh_extent(k);
                     const float sc = si.pos_scale.w, R = 0.8f * ext.radius * sc;
-                    float gmin = sample_terrain_height(p.x, p.z);
-                    for (int a = 0; a < 8; ++a) gmin = std::min(gmin, sample_terrain_height(p.x + R * std::cos(float(a) * 0.785398f), p.z + R * std::sin(float(a) * 0.785398f)));
+                    float gmin = eng.sample_terrain_height(p.x, p.z);
+                    for (int a = 0; a < 8; ++a) gmin = std::min(gmin, eng.sample_terrain_height(p.x + R * std::cos(float(a) * 0.785398f), p.z + R * std::sin(float(a) * 0.785398f)));
                     const float gap = p.y + ext.bed * sc - gmin;
                     ++n; floating += gap > 0.02f ? 1 : 0;
                     log::infof("[scree] kind %d at (%.1f, %.2f, %.1f) size %.2f (%.1f m across): ground %.2f, lowest under it %.2f, bed over that %+.2f m",
-                               k, double(p.x), double(p.y), double(p.z), double(sc), double(2.0f * ext.radius * sc), double(sample_terrain_height(p.x, p.z)), double(gmin), double(gap));
+                               k, double(p.x), double(p.y), double(p.z), double(sc), double(2.0f * ext.radius * sc), double(eng.sample_terrain_height(p.x, p.z)), double(gmin), double(gap));
                 }
         log::infof("[scree] %d stones within 25 m, %d with their bed over the ground", n, floating);
     }
     // the instances to the GPU: at most every 4th frame, into the ring buffer not in flight
-    if (!S.dirty || frame_number_ < S.last_upload + 4) return;
+    if (!S.dirty || eng.frame_number_ < S.last_upload + 4) return;
     S.dirty = false;
-    S.last_upload = frame_number_;
+    S.last_upload = eng.frame_number_;
     const int b = (S.cur + 1) % ScreeState::kBuffers;
     ScatterInstance* dst = static_cast<ScatterInstance*>(S.mapped[b]);
     uint32_t n = 0;
@@ -434,7 +436,7 @@ void VulkanEngine::scree_poll() {
             n += take;
         }
     }
-    vmaFlushAllocation(allocator_, S.alloc[b], 0, VK_WHOLE_SIZE);
+    vmaFlushAllocation(eng.allocator_, S.alloc[b], 0, VK_WHOLE_SIZE);
     S.cur = b;
     S.count = n;
     static const bool verbose = std::getenv("VIBE_LOG_ROCKS") != nullptr;
@@ -447,9 +449,9 @@ void VulkanEngine::scree_poll() {
 
 // One instanced draw per scree mesh over the visible chunks. The caller has bound the pipeline
 // and pushed its constants (the clutter's colour pass or its shadow pass).
-void VulkanEngine::scree_draw(VkCommandBuffer cmd, const std::function<bool(const ScatterCell&)>& visible) {
-    if (!scree_ || scree_->cur < 0 || !scree_->count || !globe::current().home) return;
-    ScreeState& S = *scree_;
+void RocksSys::scree_draw(VkCommandBuffer cmd, const std::function<bool(const ScatterCell&)>& visible) {
+    if (!eng.scree_ || eng.scree_->cur < 0 || !eng.scree_->count || !globe::current().home) return;
+    ScreeState& S = *eng.scree_;
     for (int k = 0; k < kScreeMeshes; ++k) {
         if (S.cells[k].empty()) continue;
         VkBuffer b[2] = { S.mesh[k].vertex_buffer, S.buf[S.cur] };
@@ -460,15 +462,15 @@ void VulkanEngine::scree_draw(VkCommandBuffer cmd, const std::function<bool(cons
     }
 }
 
-void VulkanEngine::scree_destroy() {
-    if (!scree_) return;
-    ScreeState& S = *scree_;
+void RocksSys::scree_destroy() {
+    if (!eng.scree_) return;
+    ScreeState& S = *eng.scree_;
     if (S.job.valid()) S.job.wait();
-    if (physics_) S.clear_fall(*physics_);
-    for (int k = 0; k < kScreeMeshes; ++k) if (S.mesh[k].vertex_buffer) destroy_mesh(allocator_, S.mesh[k]);
-    for (int b = 0; b < ScreeState::kBuffers; ++b) if (S.buf[b]) vmaDestroyBuffer(allocator_, S.buf[b], S.alloc[b]);
-    delete scree_;
-    scree_ = nullptr;
+    if (eng.physics_) S.clear_fall(*eng.physics_);
+    for (int k = 0; k < kScreeMeshes; ++k) if (S.mesh[k].vertex_buffer) destroy_mesh(eng.allocator_, S.mesh[k]);
+    for (int b = 0; b < ScreeState::kBuffers; ++b) if (S.buf[b]) vmaDestroyBuffer(eng.allocator_, S.buf[b], S.alloc[b]);
+    delete eng.scree_;
+    eng.scree_ = nullptr;
 }
 
 } // namespace vibe

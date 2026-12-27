@@ -10,6 +10,7 @@
 // value changed by hand under the Graphics tab stays - the row then simply shows the level
 // it was last set to.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/stream_director.h"
 #include "engine/upscale_plan.h"
 #include "engine/window.h"
@@ -52,7 +53,7 @@ const std::vector<VulkanEngine::GfxRow>& VulkanEngine::gfx_rows() {
           [](E& e, int l) { const float s = pick(l, 0.5f, 0.5f, 0.75f, 1.0f, 1.0f);
                             const bool temporal = l == 1 || l == 2;
                             if (std::abs(e.rt_.terrain_raymarch_scale - s) > 1e-3f ||
-                                (!e.terrain_patches_on() && e.rt_.terrain_rm_temporal != temporal))
+                                (!e.sys<GroundSys>().terrain_patches_on() && e.rt_.terrain_rm_temporal != temporal))
                                 e.gfx_terrain_scale_changed_ = true;
                             e.rt_.terrain_raymarch_scale = s;
                             e.rt_.terrain_rm_temporal = temporal; } },
@@ -635,7 +636,7 @@ void VulkanEngine::prof_sweep_tick() {
     ex[cur].set(next);
     const bool rs = std::abs(next.render_scale - rt_.render_scale) > 1e-3f;
     const bool ts = std::abs(next.terrain_raymarch_scale - rt_.terrain_raymarch_scale) > 1e-3f ||
-                    (!terrain_patches_on() && next.terrain_rm_temporal != rt_.terrain_rm_temporal);
+                    (!sys<GroundSys>().terrain_patches_on() && next.terrain_rm_temporal != rt_.terrain_rm_temporal);
     rt_ = next;
     prof_rm_skip_ = ex[cur].skip;
     if (rs) apply_render_scale();

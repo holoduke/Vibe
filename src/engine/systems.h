@@ -13,8 +13,8 @@
 //       float wind = 0.0f;
 //   };
 //   }
-//   // kites.cpp:       void KitesSys::tick(float dt) { wind += dt; e.other_engine_function(); }
-//   // a caller:        sys<KitesSys>().tick(dt);         (from another system: e.sys<KitesSys>().tick(dt))
+//   // kites.cpp:       void KitesSys::tick(float dt) { wind += dt; eng.other_engine_function(); }
+//   // a caller:        sys<KitesSys>().tick(dt);         (from another system: eng.sys<KitesSys>().tick(dt))
 //
 // Every system a program calls anywhere is made with the engine and lives as long as it does (what is made on the card is
 // given back in a destroy function of its own, as everywhere). perl tools/dev/to_system.pl turns methods of the engine into one.
@@ -24,8 +24,8 @@ namespace vibe {
 class VulkanEngine;
 
 struct SysBase {
-    VulkanEngine& e;
-    explicit SysBase(VulkanEngine& engine) : e(engine) {}
+    VulkanEngine& eng;
+    explicit SysBase(VulkanEngine& engine) : eng(engine) {}
     SysBase(const SysBase&) = delete;
     SysBase& operator=(const SysBase&) = delete;
 };

@@ -42,6 +42,12 @@
 // VIBE_LOG_PART_IMP=1 (every 2 s: groups, cards, parts and triangles not drawn, bakes and their cost).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/part_impostor.h"
@@ -327,7 +333,7 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
     const uint64_t now = frame_number_;
 
     // ---- The groups ----
-    const auto& now_parts = mesh_parts_now();   // (the far landmarks are placed for this frame there)
+    const auto& now_parts = sys<PackagesSys>().mesh_parts_now();   // (the far landmarks are placed for this frame there)
     for (auto& kv : S.groups) kv.second.parts.clear();
     uint32_t n_skip[int(ImpSkip::Count)] = {};
     auto add = [&](const CastleMeshGpu& g) {
@@ -357,7 +363,7 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
         if (gc.home)
             for (size_t i = 0; i < castle_meshes_.size(); ++i)
                 if (const CastleMeshGpu* g = PlaceStreamState::shown(*this, i)) add(*g);      // (a place's part or its far version: state/place_stream.h)
-        if (site_here()) for (const auto& g : site_meshes_) add(g);
+        if (sys<SitesSys>().site_here()) for (const auto& g : site_meshes_) add(g);
         for (const auto& ch : hw_chunks_) for (const auto& g : ch.second) add(g);
         if (!gc.high && gc.site < 0) for (const auto& g : landmark_parts_) add(g);
     } else
@@ -381,7 +387,7 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
                 whole += g.mesh.index_count / 3;
                 coarse += (L > 0 ? g.lod_count[L - 1] : g.mesh.index_count) / 3;
                 ssdm += g.ssdm > 0.0f ? 1u : 0u;
-                ++why[int(imp_skip_reason(g.tex_albedo, g.sway, g.xf != g.xf_prev || mesh_part_moves(&g), g.rock_piece,
+                ++why[int(imp_skip_reason(g.tex_albedo, g.sway, g.xf != g.xf_prev || sys<PackagesSys>().mesh_part_moves(&g), g.rock_piece,
                                           g.mesh.vertex_count == 0 || g.mesh.index_count == 0, g.bmax - g.bmin))];
             }
             std::string skip;
@@ -407,15 +413,15 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
                 if (!placed[i]) if (const CastleMeshGpu* g = PlaceStreamState::shown(*this, i)) v.push_back(g);
             line("level, in no place", v);
         }
-        v.clear(); if (site_here()) for (const auto& g : site_meshes_) v.push_back(&g); line("site", v);
+        v.clear(); if (sys<SitesSys>().site_here()) for (const auto& g : site_meshes_) v.push_back(&g); line("site", v);
         v.clear(); for (const auto& ch : hw_chunks_) for (const auto& g : ch.second) v.push_back(&g); line("highway objects", v);
-        v.clear(); landmark_parts(v); line("landmarks", v);
-        v.clear(); airfield_parts(v); line("airfield", v);
-        v.clear(); pkg_stream_parts(v); line("place packages", v);
-        v.clear(); works_parts(v); line("works patches", v);
-        v.clear(); shop_parts(v); line("mart goods", v);
-        v.clear(); signals_parts(v); line("signals + gates", v);
-        v.clear(); rockf_parts(v); line("rock formations", v);
+        v.clear(); sys<SitesSys>().landmark_parts(v); line("landmarks", v);
+        v.clear(); sys<AirfieldSys>().airfield_parts(v); line("airfield", v);
+        v.clear(); sys<PackagesSys>().pkg_stream_parts(v); line("place packages", v);
+        v.clear(); sys<SitesSys>().works_parts(v); line("works patches", v);
+        v.clear(); sys<PropsSys>().shop_parts(v); line("mart goods", v);
+        v.clear(); sys<RoadFurnitureSys>().signals_parts(v); line("signals + gates", v);
+        v.clear(); sys<RocksSys>().rockf_parts(v); line("rock formations", v);
         log::infof("[lod-audit] all mesh parts this frame: %zu", now_parts.size());
     }
 

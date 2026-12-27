@@ -26,6 +26,11 @@
 #include "npc/shop_hours.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/doors.h"
 #include "npc/npc.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/player_seat.h"
@@ -145,10 +150,10 @@ static void wdoor_dress(game::LevelMesh& m, const std::string& mat) {
     m.relief = 0.0f;
 }
 
-void VulkanEngine::wdoor_tick(float dt) {
+void DoorsSys::wdoor_tick(float dt) {
     if (doors_off() || !globe::current().home) return;
-    if (!wdoors_) wdoors_ = new WorldDoors();
-    WorldDoors& W = *wdoors_;
+    if (!eng.wdoors_) eng.wdoors_ = new WorldDoors();
+    WorldDoors& W = *eng.wdoors_;
     server::World& SW = srv_world();
     if (!W.set_up) {
         W.set_up = true;
@@ -173,8 +178,8 @@ void VulkanEngine::wdoor_tick(float dt) {
             const std::string part = g.name.substr(a + 1, b - a - 1), mat = g.name.substr(b + 1);
             wdoor_dress(g.mesh, mat);
             tris += g.mesh.idx.size() / 3;
-            std::vector<CastleMeshGpu> one{ make_mesh_part(g.mesh) };
-            build_mesh_part_blas(one);
+            std::vector<CastleMeshGpu> one{ eng.sys<PackagesSys>().make_mesh_part(g.mesh) };
+            eng.sys<PackagesSys>().build_mesh_part_blas(one);
             WorldDoors::Design& D = W.designs[size_t(it->second)];
             (part == "leaf" ? D.leaf : D.frame).push_back(one[0]);
             (part == "leaf" ? D.leaf_paint : D.frame_paint).push_back(mat == "paint" ? 1 : 0);
@@ -245,7 +250,7 @@ void VulkanEngine::wdoor_tick(float dt) {
             if (!pkp || !pl || !pl->has_at) continue;
             const place_package::Package& pk = *pkp;
             glm::vec3 at = pl->at;
-            if (pl->at_stored) at.y = sample_terrain_height(at.x, at.z);      // (where its model stands: package_stream.cpp)
+            if (pl->at_stored) at.y = eng.sample_terrain_height(at.x, at.z);      // (where its model stands: package_stream.cpp)
             int n = 0;
             for (const std::string& f : pk.files_of("doors")) n += read(res::resolve(pk.uri(f)), pk.id, 0, false, 0, at);
             for (const place_package::Plot& q : pk.plots) {
@@ -299,9 +304,9 @@ void VulkanEngine::wdoor_tick(float dt) {
     }
     if (W.doors.empty()) return;
     W.t += double(dt);
-    const bool client = net_ && net_->role() == net::Role::Client;
-    const glm::vec3 eye = player_.eye_position();
-    const glm::vec3 fwd(std::sin(player_.yaw) * std::cos(player_.pitch), std::sin(player_.pitch), -std::cos(player_.yaw) * std::cos(player_.pitch));
+    const bool client = eng.net_ && eng.net_->role() == net::Role::Client;
+    const glm::vec3 eye = eng.player_.eye_position();
+    const glm::vec3 fwd(std::sin(eng.player_.yaw) * std::cos(eng.player_.pitch), std::sin(eng.player_.pitch), -std::cos(eng.player_.yaw) * std::cos(eng.player_.pitch));
     // (the test hook: the key at the doors named, once)
     static const double test_at = [] { const char* e = std::getenv("VIBE_TEST_DOOR_AT"); return e ? std::atof(e) : 2.0; }();
     // (VIBE_TEST_DOOR_AGAIN=<seconds>: the same key once more then - a door opened and shut again, the light of a room after)
@@ -322,29 +327,29 @@ void VulkanEngine::wdoor_tick(float dt) {
     // THE HOST steps them (a client's follow what they are told: server_world.cpp -> views.cpp show)
     if (!client) {
         std::vector<glm::vec3> feet;
-        if (!jeep_driving()) feet.push_back(player_.position);
+        if (!eng.jeep_driving()) feet.push_back(eng.player_.position);
         // (a story scene's player actor on his feet - Ritler at the tower's doors: an automatic door opens for him as for the player)
-        if (PlayerSeat ps; story_player_seat(ps)) { glm::vec3 v(0.0f); if (story_player_stands(v)) feet.push_back(ps.seat_pos + glm::vec3(0.0f, 0.9f, 0.0f)); }
-        if (mp_) for (const auto& a : mp_->avatars) if (a.id != 0) feet.push_back(glm::vec3(a.model[3]));
+        if (PlayerSeat ps; eng.sys<StorySys>().story_player_seat(ps)) { glm::vec3 v(0.0f); if (eng.sys<StorySys>().story_player_stands(v)) feet.push_back(ps.seat_pos + glm::vec3(0.0f, 0.9f, 0.0f)); }
+        if (eng.mp_) for (const auto& a : eng.mp_->avatars) if (a.id != 0) feet.push_back(glm::vec3(a.model[3]));
         // Story pedestrians also trip the hotel sliding doors.
-        if (story_active()) {
-            for (size_t i = npc::kMaxViews; i < npc_views_.size(); ++i) {
-                const auto& v = npc_views_[i];
+        if (eng.sys<StorySys>().story_active()) {
+            for (size_t i = npc::kMaxViews; i < eng.npc_views_.size(); ++i) {
+                const auto& v = eng.npc_views_[i];
                 if (!v.hidden && v.kind == npc::Kind::Person && v.pose == npc::Pose::Walk)
                     feet.push_back(v.pos + glm::vec3(0,.9f,0));
             }
         }
         for (auto& d : SW.doors) if (d.def.flags & npc::shop::shutter) {
-            bool raised=npc::shop::open(rt_.time_of_day);
+            bool raised=npc::shop::open(eng.rt_.time_of_day);
             for (const auto& p:feet) raised |= npc::shop::leaving(p);
-            if (!raised && npc_) for (const auto& v:npc_->state())
+            if (!raised && eng.npc_) for (const auto& v:eng.npc_->state())
                 if (v.kind==npc::Kind::Person && !v.hidden && npc::shop::leaving(v.pos)) { raised=true; break; }
             d.st.want=raised ? 1 : 0;
         }
         srv().step_doors(dt, &feet);
     }
     // the leaves near the eye: where they stand now, what they sound like
-    if (!W.sounds_tried && audio_) {
+    if (!W.sounds_tried && eng.audio_) {
         W.sounds_tried = true; W.sounds = true;
         for (int k = 0; k < door_synth::kVariants; ++k) {
             char path[96];
@@ -352,7 +357,7 @@ void VulkanEngine::wdoor_tick(float dt) {
             bool there = false;
             if (FILE* f = std::fopen(path, "rb")) { std::fclose(f); there = true; }
             else there = glass_synth::write_wav(path, door_synth::make(k));
-            if (there) audio_->load_clip(ClipID(int(ClipID::Door1) + k), path); else W.sounds = false;
+            if (there) eng.audio_->load_clip(ClipID(int(ClipID::Door1) + k), path); else W.sounds = false;
         }
     }
     W.draw.clear(); W.close_by.clear();
@@ -373,13 +378,13 @@ void VulkanEngine::wdoor_tick(float dt) {
             else if (D.shown <= 0.0f && st.open > 0.0f) { clip = swing ? 0 : slide ? 3 : 4; vol = swing ? 0.5f : 0.6f; what = "opens"; }
             else if (D.shown >= 1.0f && st.open < 1.0f) { if (!swing) clip = slide ? 3 : 4; what = "starts to shut"; }
             else if (D.shown > 0.0f && st.open <= 0.0f) { if (swing) clip = 1; what = "is shut"; }
-            if (clip >= 0 && W.sounds && world_sound_) world_sound_->play_at(ClipID(base + clip), D.mid, vol);
+            if (clip >= 0 && W.sounds && eng.world_sound_) eng.world_sound_->play_at(ClipID(base + clip), D.mid, vol);
             // (VIBE_LOG_DOORS: what every door near the eye does, who moved it, and the sound that starts)
             static const bool say = std::getenv("VIBE_LOG_DOORS") != nullptr;
             if (say && what[0])
                 log::infof("[doors] %zu %s %s%s%s", k, D.name.c_str(), what,
                            W.t - W.key_t < 0.3 && W.key_k == int(k) ? " - the key" : SW.doors[k].at_it ? ((D.def.flags & door::kAuto) ? " - automatic, somebody is at it" : " - somebody of the NPC world is at it") : "",
-                           clip >= 0 ? (W.sounds && world_sound_ ? "; its sound starts" : "; (no sound: audio off)") : "");
+                           clip >= 0 ? (W.sounds && eng.world_sound_ ? "; its sound starts" : "; (no sound: audio off)") : "");
         }
         D.rattle = st.rattle;
         const WorldDoors::Design& G = W.designs[size_t(D.design)];
@@ -401,7 +406,7 @@ void VulkanEngine::wdoor_tick(float dt) {
         D.prev = M; D.shown = st.open; D.known = true;
         W.close_by.push_back(int(k));
         sig = (sig ^ (uint64_t(k) * 0x9E3779B97F4A7C15ull + uint64_t(door::pack(st)))) * 1099511628211ull;
-        if (dist < door::kReach + D.def.width + 1.0f && !jeep_driving()) {
+        if (dist < door::kReach + D.def.width + 1.0f && !eng.jeep_driving()) {
             const float rd = door::reach(D.def, st.open, eye, fwd);
             if (rd >= 0.0f && rd < look_d) { look_d = rd; W.look = int(k); }
         }
@@ -409,20 +414,20 @@ void VulkanEngine::wdoor_tick(float dt) {
     W.sig = sig;
 }
 
-void VulkanEngine::wdoor_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!wdoors_) return;
-    for (const CastleMeshGpu& g : wdoors_->draw) out.push_back(&g);
+void DoorsSys::wdoor_parts(std::vector<const CastleMeshGpu*>& out) const {
+    if (!eng.wdoors_) return;
+    for (const CastleMeshGpu& g : eng.wdoors_->draw) out.push_back(&g);
 }
 
-uint64_t VulkanEngine::wdoor_signature() const { return wdoors_ ? wdoors_->sig : 0; }
+uint64_t DoorsSys::wdoor_signature() const { return eng.wdoors_ ? eng.wdoors_->sig : 0; }
 
 // What stops the walker: the leaves near him, as they stand now.
-void VulkanEngine::wdoor_player_colliders(std::vector<collision::AABB>& out) const {
-    if (!wdoors_) return;
+void DoorsSys::wdoor_player_colliders(std::vector<collision::AABB>& out) const {
+    if (!eng.wdoors_) return;
     const server::World& SW = srv_world();
-    for (int k : wdoors_->close_by) {
-        const WorldDoors::Door& D = wdoors_->doors[size_t(k)];
-        if (size_t(k) >= SW.doors.size() || glm::distance(D.mid, player_.position) > kDoorSolid) continue;
+    for (int k : eng.wdoors_->close_by) {
+        const WorldDoors::Door& D = eng.wdoors_->doors[size_t(k)];
+        if (size_t(k) >= SW.doors.size() || glm::distance(D.mid, eng.player_.position) > kDoorSolid) continue;
         door::Box b[door::kMaxBoxes];
         const int n = door::boxes(D.def, SW.doors[size_t(k)].st.open, b, door::kMaxBoxes);
         for (int i = 0; i < n; ++i) out.push_back({ b[i].lo, b[i].hi });
@@ -430,22 +435,22 @@ void VulkanEngine::wdoor_player_colliders(std::vector<collision::AABB>& out) con
 }
 
 // A package that arrived while the game runs has its sidecar in (package_stream.cpp): its doors are hung at the next tick.
-void VulkanEngine::wdoor_package_arrived(const std::string& id) {
+void DoorsSys::wdoor_package_arrived(const std::string& id) {
     if (doors_off()) return;
-    if (!wdoors_) wdoors_ = new WorldDoors();
-    wdoors_->late.push_back(id);
+    if (!eng.wdoors_) eng.wdoors_ = new WorldDoors();
+    eng.wdoors_->late.push_back(id);
 }
 
 // The key at the door the eye looks at.
-bool VulkanEngine::wdoor_use() {
-    if (!wdoors_ || wdoors_->look < 0) return false;
-    WorldDoors& W = *wdoors_;
+bool DoorsSys::wdoor_use() {
+    if (!eng.wdoors_ || eng.wdoors_->look < 0) return false;
+    WorldDoors& W = *eng.wdoors_;
     const size_t k = size_t(W.look);
     const bool locked = (W.doors[k].def.flags & door::kLocked) != 0;
     if (W.doors[k].def.flags & npc::shop::shutter) return true;
-    if (net_ && net_->role() == net::Role::Client) {
-        net::Event e{}; e.kind = net::Event::Door; e.from = net_->id(); e.to = k < srv_world().doors.size() ? srv_world().doors[k].key : 0xFFFFu;      // (by its key: world.h)
-        if (e.to != 0xFFFFu) net_->send_event(e);      // (a door hung late has no key on the wire: the host is not asked - wdoor_tick)
+    if (eng.net_ && eng.net_->role() == net::Role::Client) {
+        net::Event e{}; e.kind = net::Event::Door; e.from = eng.net_->id(); e.to = k < srv_world().doors.size() ? srv_world().doors[k].key : 0xFFFFu;      // (by its key: world.h)
+        if (e.to != 0xFFFFu) eng.net_->send_event(e);      // (a door hung late has no key on the wire: the host is not asked - wdoor_tick)
     } else srv().use_door(k);
     if (locked) { W.said = 1; W.said_t = W.t; }
     W.key_k = int(k); W.key_t = W.t;
@@ -454,9 +459,9 @@ bool VulkanEngine::wdoor_use() {
 }
 
 // The prompt, as the jukebox's: the key and what it does.
-void VulkanEngine::wdoor_hud() {
-    if (!wdoors_ || state_ != State::Playing || wdoors_->look < 0 || story_active() || tower_button_looked()) return;      // (no prompt in a scene - story round 8; a lift's button before the eye has its own)
-    const WorldDoors& W = *wdoors_;
+void DoorsSys::wdoor_hud() {
+    if (!eng.wdoors_ || eng.state_ != State::Playing || eng.wdoors_->look < 0 || eng.sys<StorySys>().story_active() || eng.sys<TowerSys>().tower_button_looked()) return;      // (no prompt in a scene - story round 8; a lift's button before the eye has its own)
+    const WorldDoors& W = *eng.wdoors_;
     const size_t k = size_t(W.look);
     const server::World& SW = srv_world();
     if (k >= SW.doors.size()) return;
@@ -466,8 +471,8 @@ void VulkanEngine::wdoor_hud() {
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float Wd = io.DisplaySize.x, H = io.DisplaySize.y;
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
-    hud::key_prompt(dl, fs, hud::scale(H), Wd * 0.5f, H * 0.62f, bind_label(Action::Use).c_str(), t);      // (the look: ui/hud_style.h)
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
+    hud::key_prompt(dl, fs, hud::scale(H), Wd * 0.5f, H * 0.62f, eng.sys<HudSys>().bind_label(Action::Use).c_str(), t);      // (the look: ui/hud_style.h)
 }
 
 }  // namespace vibe

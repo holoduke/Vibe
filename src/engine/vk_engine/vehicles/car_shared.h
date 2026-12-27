@@ -467,7 +467,7 @@ inline glm::mat4 crash_tilt_m(const std::unordered_map<const void*, CarTilt>& m,
 }
 }  // namespace jeep_shared
 #define VIBE_CAR_WEATHER_IN(in) CarWeatherIn in; \
-    in.rain = env_->rain; in.snowfall = env_->snowfall; in.sun = env_->ws_sun; in.wind = wx_cur_.wind; \
-    in.humidity = std::max(wx_cur_.fog, 0.6f * wx_cur_.overcast); in.temp_c = env_->temp_c; in.melt_per_h = env_->ws.melt;
+    in.rain = eng.env_->rain; in.snowfall = eng.env_->snowfall; in.sun = eng.env_->ws_sun; in.wind = eng.wx_cur_.wind; \
+    in.humidity = std::max(eng.wx_cur_.fog, 0.6f * eng.wx_cur_.overcast); in.temp_c = eng.env_->temp_c; in.melt_per_h = eng.env_->ws.melt;
 using namespace jeep_shared;
 }  // namespace vibe

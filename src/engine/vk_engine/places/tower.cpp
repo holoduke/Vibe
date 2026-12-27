@@ -21,6 +21,10 @@
 // Hooks: VIBE_HOME=tower (the player starts in the apartment), VIBE_LOG_TOWER=1 (every step of a ride),
 //        VIBE_TEST_LIFT=<frame> (the player is put in the story's car at the lobby and its doors are pressed shut: a ride).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/player_seat.h"
@@ -303,7 +307,7 @@ Layout layout_of(const tower::Sign& s) {
 
 // The key at one leaf of a stop's doors, if they are shut (the leaf by this machine's number: two riders who arrive
 // together press different leaves, and the authority gives the stop's other leaves the same wish).
-void VulkanEngine::tower_lift_press(int shaft, int stop) {
+void TowerSys::tower_lift_press(int shaft, int stop) {
     TowerState& T = g_tw;
     tw_read(T);
     if (!T.there) return;
@@ -314,11 +318,11 @@ void VulkanEngine::tower_lift_press(int shaft, int stop) {
         bool any = false;
         for (size_t k : T.leaves[c]) any = any || W.doors[k].st.want != 0;
         if (any) return;                                    // (opening or open already)
-        const bool client = net_ && net_->role() == net::Role::Client;
-        const size_t k = T.leaves[c][(net_ ? size_t(net_->id()) : 0u) % T.leaves[c].size()];
+        const bool client = eng.net_ && eng.net_->role() == net::Role::Client;
+        const size_t k = T.leaves[c][(eng.net_ ? size_t(eng.net_->id()) : 0u) % T.leaves[c].size()];
         if (client) {
-            net::Event e{}; e.kind = net::Event::Door; e.from = net_->id(); e.to = W.doors[k].key;
-            if (e.to != 0xFFFFu) net_->send_event(e);
+            net::Event e{}; e.kind = net::Event::Door; e.from = eng.net_->id(); e.to = W.doors[k].key;
+            if (e.to != 0xFFFFu) eng.net_->send_event(e);
         } else srv().use_door(k);
         if (log_on()) log::infof("[tower] the key at shaft %d's doors, stop %d (leaf %zu)", shaft, stop, k);
         return;
@@ -327,7 +331,7 @@ void VulkanEngine::tower_lift_press(int shaft, int stop) {
 
 // A SCENE'S CUE BY NAME: `lobby_lift` / `lift_car` (the story's lift at the lobby), `floor_lift` / `floor_car` (at floor 33),
 // `apartment_door` - open (true) or shut. The authority sets the leaves' wish; a client presses the key when they differ.
-bool VulkanEngine::tower_cue(std::string_view what, bool open) {
+bool TowerSys::tower_cue(std::string_view what, bool open) {
     TowerState& T = g_tw;
     tw_read(T);
     if (!T.there) return false;
@@ -340,34 +344,34 @@ bool VulkanEngine::tower_cue(std::string_view what, bool open) {
     else if (what == "apartment_door") { L = &T.flat; cue = &T.flat_cue; }
     if (!L || L->empty()) return false;
     if (cue) tower::door_cue(*cue, open);      // (press2: held against the actor's nearness - tower::door_rule)
-    if (net_ && net_->role() == net::Role::Client) {
+    if (eng.net_ && eng.net_->role() == net::Role::Client) {
         const server::World& W = srv_world();
-        for (size_t k : *L) if ((W.doors[k].st.want != 0) != open) { net::Event e{}; e.kind = net::Event::Door; e.from = net_->id(); e.to = W.doors[k].key; if (e.to != 0xFFFFu) net_->send_event(e); }
+        for (size_t k : *L) if ((W.doors[k].st.want != 0) != open) { net::Event e{}; e.kind = net::Event::Door; e.from = eng.net_->id(); e.to = W.doors[k].key; if (e.to != 0xFFFFu) eng.net_->send_event(e); }
     } else tw_wish(*L, open ? 1 : 0);
     if (log_on()) log::infof("[tower] cue: %.*s %s", int(what.size()), what.data(), open ? "open" : "shut");
     return true;
 }
 
-int VulkanEngine::tower_lift_at(bool* riding) const {
+int TowerSys::tower_lift_at(bool* riding) const {
     const TowerState& T = g_tw;
     if (riding) *riding = T.ride.phase == tower::Ride::Riding;
     return T.ride.car >= 0 && size_t(T.ride.car) < T.cars.size() && T.ride.phase != tower::Ride::Out ? T.cars[size_t(T.ride.car)].stop : -1;
 }
 
-bool VulkanEngine::tower_home() {
+bool TowerSys::tower_home() {
     TowerState& T = g_tw;
     tw_read(T);
     const tower::Anchor* a = tower::find(T.anchors, "apartment_spawn");
     if (!a) return false;
-    player_.position = a->p + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.02f, 0.0f);      // (his place is his box's middle, 0.9 m over his feet: put at the anchor itself he stood half in the floor and fell through it)
-    player_.velocity = glm::vec3(0.0f);
-    prev_player_position_ = player_.position;
-    player_.yaw = a->yaw; player_.pitch = 0.0f;
+    eng.player_.position = a->p + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.02f, 0.0f);      // (his place is his box's middle, 0.9 m over his feet: put at the anchor itself he stood half in the floor and fell through it)
+    eng.player_.velocity = glm::vec3(0.0f);
+    eng.prev_player_position_ = eng.player_.position;
+    eng.player_.yaw = a->yaw; eng.player_.pitch = 0.0f;
     log::infof("[tower] home: the player stands in the apartment at (%.1f, %.1f, %.1f)", double(a->p.x), double(a->p.y), double(a->p.z));
     return true;
 }
 
-void VulkanEngine::tower_tick(float dt) {
+void TowerSys::tower_tick(float dt) {
     TowerState& T = g_tw;
     ++T.frame;
     if (T.frame < 3) return;                               // (the places and the packages are in by then)
@@ -380,31 +384,31 @@ void VulkanEngine::tower_tick(float dt) {
     if (!T.there) return;
     auto& hall=solstice::room;
     hall.origin=T.at+glm::vec3(-54,.22f,-5.8f);
-    hall.nearby=glm::distance(player_.position,hall.at(12,8,1))<48.f;
-    hall.evening=solstice::live(rt_.time_of_day);
+    hall.nearby=glm::distance(eng.player_.position,hall.at(12,8,1))<48.f;
+    hall.evening=solstice::live(eng.rt_.time_of_day);
     hall.beat+=dt*1.6;
-    if (world_sound_) T.music.tick(*world_sound_,player_.eye_position(),story_active() || hall.alarm >= 0,dt);
+    if (eng.world_sound_) T.music.tick(*eng.world_sound_,eng.player_.eye_position(),eng.sys<StorySys>().story_active() || hall.alarm >= 0,dt);
     // (far from the tower nothing is asked: 400 m from its axis)
     const glm::vec3 axis = T.at + glm::vec3(-52.0f, 0.0f, 0.0f);
-    if (glm::length(glm::vec2(player_.position.x - axis.x, player_.position.z - axis.z)) > 400.0f && T.ride.phase == tower::Ride::Out) return;
+    if (glm::length(glm::vec2(eng.player_.position.x - axis.x, eng.player_.position.z - axis.z)) > 400.0f && T.ride.phase == tower::Ride::Out) return;
     tw_leaves(T);
     server::World& W = srv_world();
-    const bool client = net_ && net_->role() == net::Role::Client;
+    const bool client = eng.net_ && eng.net_->role() == net::Role::Client;
     // A STORY SCENE'S ACTOR (the player's body in a scene - Ritler; the automatic doors answer him the same way,
     // doors.cpp): the lifts' and his flat's doors take him as their cue (the authority). Within 2.4 m before a lift's
     // doors they open; once he stands in the car they shut on him; his flat's door opens within 1.8 m of it and
     // shuts when he is 2.6 m past it. `tower_cue` does the same by name, whenever a scene wants it.
     if (!client) {
-        if (PlayerSeat ps; story_player_seat(ps)) {
+        if (PlayerSeat ps; eng.sys<StorySys>().story_player_seat(ps)) {
             glm::vec3 v(0.0f);
-            if (story_player_stands(v)) {
+            if (eng.sys<StorySys>().story_player_stands(v)) {
                 const glm::vec3 a = ps.seat_pos;
                 // ("press") a scene in which he presses the buttons: the story lift's doors and its ride are theirs (tower_press)
-                const bool by_buttons = story_player_presses();
+                const bool by_buttons = eng.sys<StorySys>().story_player_presses();
                 const int in = by_buttons ? -1 : tower::car_of(T.cars, a);
                 const bool came_in = in >= 0 && in != T.story_in;      // (shut ONCE as he comes in: a scene's cue may open them again while he is in it - he gets out at floor 33)
                 T.story_in = in;
-                if (came_in && (T.scene_car < 0 || T.cars[size_t(T.scene_car)].shaft != T.cars[size_t(in)].shaft || T.scene_t > T.scene_len + 2.0f)) scene_ride(T, in, story_player_next_place());      // (tower2: the car's indicators count his ride - the scene cuts to the other car itself, "press2": when it says)
+                if (came_in && (T.scene_car < 0 || T.cars[size_t(T.scene_car)].shaft != T.cars[size_t(in)].shaft || T.scene_t > T.scene_len + 2.0f)) scene_ride(T, in, eng.sys<StorySys>().story_player_next_place());      // (tower2: the car's indicators count his ride - the scene cuts to the other car itself, "press2": when it says)
                 // (press2) a door cued by name holds against his nearness (tower::door_rule): open until he has passed, shut until he comes back
                 if (T.car_cue.size() != T.cars.size()) T.car_cue.assign(T.cars.size(), tower::DoorCue{});
                 for (size_t c = 0; c < T.cars.size(); ++c) {
@@ -439,15 +443,15 @@ void VulkanEngine::tower_tick(float dt) {
         if (tl && T.frame >= std::atol(tl)) {
             T.test_done = true;
             for (const tower::Car& c : T.cars) if (c.shaft == tower::kStoryShaft && c.stop == 0) {
-                player_.position = c.mid + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.02f, 0.0f); player_.velocity = glm::vec3(0.0f); prev_player_position_ = player_.position;
-                player_.yaw = 1.5708f;
+                eng.player_.position = c.mid + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.02f, 0.0f); eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = eng.player_.position;
+                eng.player_.yaw = 1.5708f;
                 tower_lift_press(c.shaft, 0);
             }
         }
     }
     // (while a scene plays the player's body is its camera: no ride - the scene cuts from car to car itself, round 8)
     // (tower2: the indicators, the buttons and the hum below go on in a scene - only the ride itself is not this machine's then)
-    const bool scene = story_active();
+    const bool scene = eng.sys<StorySys>().story_active();
     if (!scene) { T.scene_car = -1; T.car_cue.assign(T.cars.size(), tower::DoorCue{}); T.flat_cue = tower::DoorCue{}; }      // (press2: a cue is the scene's - gone with it)
     if (scene) { T.ride = tower::Ride{}; if (T.scene_car >= 0) T.scene_t += dt; }
     if (scene && T.scene_car >= 0 && !T.scene_done && T.scene_t >= T.scene_len) {      // (press2: arrived - the shaft "is" at the other stop until its doors say otherwise)
@@ -456,7 +460,7 @@ void VulkanEngine::tower_tick(float dt) {
     }
     else {
     // THE RIDE of this machine's player
-    const int car = tower::car_of(T.cars, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f));      // (his feet)
+    const int car = tower::car_of(T.cars, eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f));      // (his feet)
     const float open = car >= 0 ? tw_open(T, car) : 0.0f;
     const int was = T.ride.phase;
     const tower::Act act = tower::step(T.ride, car, open, dt);
@@ -468,13 +472,13 @@ void VulkanEngine::tower_tick(float dt) {
     if (act == tower::Act::Hop) {
         const int to = tower::other_car(T.cars, car);
         if (to >= 0) {
-            player_.position = tower::hop(T.cars[size_t(car)], T.cars[size_t(to)], player_.position);
-            player_.velocity = glm::vec3(0.0f);
-            prev_player_position_ = player_.position;
+            eng.player_.position = tower::hop(T.cars[size_t(car)], T.cars[size_t(to)], eng.player_.position);
+            eng.player_.velocity = glm::vec3(0.0f);
+            eng.prev_player_position_ = eng.player_.position;
             T.ride.car = to;
             T.floor_of_shaft[size_t(T.cars[size_t(to)].shaft) & 7u] = floor_at(T.cars[size_t(to)].stop);
-            if (audio_ && world_sound_) world_sound_->play_at(ClipID::Beep, player_.eye_position() + glm::vec3(0.0f, 0.6f, 0.0f), 0.30f, 0.0f, 0.0f);      // (the arrival's chime)
-            if (log_on()) log::infof("[tower] arrived: shaft %d, stop %d - the player at (%.1f, %.1f, %.1f)", T.cars[size_t(to)].shaft, T.cars[size_t(to)].stop, double(player_.position.x), double(player_.position.y), double(player_.position.z));
+            if (eng.audio_ && eng.world_sound_) eng.world_sound_->play_at(ClipID::Beep, eng.player_.eye_position() + glm::vec3(0.0f, 0.6f, 0.0f), 0.30f, 0.0f, 0.0f);      // (the arrival's chime)
+            if (log_on()) log::infof("[tower] arrived: shaft %d, stop %d - the player at (%.1f, %.1f, %.1f)", T.cars[size_t(to)].shaft, T.cars[size_t(to)].stop, double(eng.player_.position.x), double(eng.player_.position.y), double(eng.player_.position.z));
             tower_lift_press(T.cars[size_t(to)].shaft, T.cars[size_t(to)].stop);
         }
     } else if (act == tower::Act::Press && car >= 0) {
@@ -500,13 +504,13 @@ void VulkanEngine::tower_tick(float dt) {
         T.parts_tried = true;
         // The entire display set enters reach together. Record all its tiny
         // vertex and index copies in one submission on the graphics queue.
-        GpuAsyncBatch uploads(device_, graphics_queue_, graphics_queue_family_);
+        GpuAsyncBatch uploads(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_);
         auto* P = new std::vector<CastleMeshGpu>();
         P->reserve(T.signs.size() * kGlyphs + 2 * T.buttons.size());
         auto part = [&](game::LevelMesh& m) {
             if (m.idx.empty()) { m.verts.push_back({ glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.0f, 0.0f }); m.idx = { 0, 0, 0 }; m.bmin = m.bmax = glm::vec3(0.0f); }      // (a blank: never drawn)
             glow_dress(m);
-            P->push_back(make_mesh_part(m));
+            P->push_back(eng.sys<PackagesSys>().make_mesh_part(m));
         };
         for (const tower::Sign& s : T.signs) {
             const Face f = face_of(s.c, s.n);
@@ -553,34 +557,34 @@ void VulkanEngine::tower_tick(float dt) {
     }
     // THE BUTTONS: the one the eye looks at (E presses it: tower_use)
     T.look = -1;
-    if (!jeep_driving() && state_ == State::Playing)
-        T.look = tower::pick_button(T.buttons, player_.eye_position(), eye_fwd(player_.yaw, player_.pitch));
+    if (!eng.jeep_driving() && eng.state_ == State::Playing)
+        T.look = tower::pick_button(T.buttons, eng.player_.eye_position(), eye_fwd(eng.player_.yaw, eng.player_.pitch));
     // THE HUM while this machine's player rides (a stream of the world's sound: engine/lift_synth.h), eased in and out
     const bool riding = T.ride.phase == tower::Ride::Riding || (scene && T.scene_car >= 0 && T.scene_t < T.scene_len);
     T.hum_env += ((riding ? 1.0f : 0.0f) - T.hum_env) * std::min(1.0f, dt * 2.5f);
-    if (riding && !T.hum && audio_ && world_sound_) {
+    if (riding && !T.hum && eng.audio_ && eng.world_sound_) {
         if (!T.hum_synth) T.hum_synth = std::make_unique<LiftHum>();
-        T.hum = world_sound_->stream_start("lift", [](void* u, float* out, size_t n) { return static_cast<LiftHum*>(u)->read(out, n); }, T.hum_synth.get(), LiftHum::kRate, sound_space::Shape{ 3.0f, 3000.0f });
+        T.hum = eng.world_sound_->stream_start("lift", [](void* u, float* out, size_t n) { return static_cast<LiftHum*>(u)->read(out, n); }, T.hum_synth.get(), LiftHum::kRate, sound_space::Shape{ 3.0f, 3000.0f });
     }
     if (T.hum) {
         const float t = T.ride.phase == tower::Ride::Riding ? T.ride.t : T.scene_t;
         T.hum_synth->speed.store(riding ? std::clamp(std::min(t, (T.ride.phase == tower::Ride::Riding ? tower::kRideSeconds : T.scene_len) - t), 0.0f, 1.0f) : 0.0f);
-        world_sound_->stream_update(T.hum, player_.eye_position() + glm::vec3(0.0f, 0.7f, 0.0f), glm::vec3(0.0f), 0.6f * T.hum_env);
-        if (!riding && T.hum_env < 0.01f) { world_sound_->stream_stop(T.hum); T.hum = 0; }
+        eng.world_sound_->stream_update(T.hum, eng.player_.eye_position() + glm::vec3(0.0f, 0.7f, 0.0f), glm::vec3(0.0f), 0.6f * T.hum_env);
+        if (!riding && T.hum_env < 0.01f) { eng.world_sound_->stream_stop(T.hum); T.hum = 0; }
     }
 }
 
 // E at the button the eye looks at: a landing's call opens that stop's doors; in the car the other floor's shuts them
 // (and the car leaves once they stand shut), its own floor's opens them; a floor the lift does not serve says so.
-bool VulkanEngine::tower_use() {
+bool TowerSys::tower_use() {
     TowerState& T = g_tw;
-    if (story_active()) return false;
+    if (eng.sys<StorySys>().story_active()) return false;
     if (T.look < 0 || size_t(T.look) >= T.buttons.size()) return false;
     return tower_button(T.look, false);
 }
 
 // ("press") A SCENE'S FINGER on a button anchor: that button lights and does what E on it does.
-bool VulkanEngine::tower_press(std::string_view name) {
+bool TowerSys::tower_press(std::string_view name) {
     TowerState& T = g_tw;
     tw_read(T);
     const tower::ButtonAnchor* a = tower::find_button(T.btn_anchors, name);
@@ -589,7 +593,7 @@ bool VulkanEngine::tower_press(std::string_view name) {
     if (i < 0) return false;
     return tower_button(i, true);
 }
-bool VulkanEngine::tower_button_anchor(std::string_view name, glm::vec3& p, glm::vec3& n) const {
+bool TowerSys::tower_button_anchor(std::string_view name, glm::vec3& p, glm::vec3& n) const {
     TowerState& T = g_tw;
     tw_read(T);
     const tower::ButtonAnchor* a = tower::find_button(T.btn_anchors, name);
@@ -601,11 +605,11 @@ bool VulkanEngine::tower_button_anchor(std::string_view name, glm::vec3& p, glm:
 // A button pressed (E, or a scene's finger: by_scene): a landing's call opens that stop's doors; in the car the other floor's
 // shuts them (and the car leaves once they stand shut - in a scene its indicators count the ride: the scene cuts to the
 // other car itself), its own floor's opens them; a floor the lift does not serve says so. It lights (tower::Lamp).
-bool VulkanEngine::tower_button(int bi, bool by_scene) {
+bool TowerSys::tower_button(int bi, bool by_scene) {
     TowerState& T = g_tw;
     if (bi < 0 || size_t(bi) >= T.buttons.size()) return false;
     const tower::Button& b = T.buttons[size_t(bi)];
-    if (audio_ && world_sound_) world_sound_->play_at(ClipID::Beep, b.c, 0.12f, 0.0f, 0.0f);      // (the button's click)
+    if (eng.audio_ && eng.world_sound_) eng.world_sound_->play_at(ClipID::Beep, b.c, 0.12f, 0.0f, 0.0f);      // (the button's click)
     if (!by_scene) T.said_t = glfwGetTime();
     if (b.floor >= 0 || b.kind == 0) { if (T.lamps.size() != T.buttons.size()) T.lamps.assign(T.buttons.size(), tower::Lamp{}); tower::lamp_press(T.lamps[size_t(bi)]); }
     int c = -1;
@@ -615,7 +619,7 @@ bool VulkanEngine::tower_button(int bi, bool by_scene) {
     const server::World& W = srv_world();
     bool open = false;
     for (size_t k : T.leaves[size_t(c)]) open = open || W.doors[k].st.want != 0;
-    if (by_scene && b.kind == 1 && b.floor >= 0 && b.floor != b.stop) scene_ride(T, c, story_player_next_place());      // (a scene's ride: the indicators count it)
+    if (by_scene && b.kind == 1 && b.floor >= 0 && b.floor != b.stop) scene_ride(T, c, eng.sys<StorySys>().story_player_next_place());      // (a scene's ride: the indicators count it)
     if (b.kind == 0 || b.floor == b.stop) {
         T.said = open ? "THE LIFT IS HERE" : "";
         if (!open) tower_lift_press(b.shaft, b.stop);
@@ -625,12 +629,12 @@ bool VulkanEngine::tower_button(int bi, bool by_scene) {
         T.said = b.floor == 0 ? "GOING DOWN" : "GOING UP";
         // (the doors shut now - the authority sets their wish, a client presses the key at each that is not shut)
         if (open) {
-            if (net_ && net_->role() == net::Role::Client) {
-                for (size_t k : T.leaves[size_t(c)]) if (W.doors[k].st.want != 0) { net::Event e{}; e.kind = net::Event::Door; e.from = net_->id(); e.to = W.doors[k].key; if (e.to != 0xFFFFu) net_->send_event(e); }
+            if (eng.net_ && eng.net_->role() == net::Role::Client) {
+                for (size_t k : T.leaves[size_t(c)]) if (W.doors[k].st.want != 0) { net::Event e{}; e.kind = net::Event::Door; e.from = eng.net_->id(); e.to = W.doors[k].key; if (e.to != 0xFFFFu) eng.net_->send_event(e); }
             } else tw_wish(T.leaves[size_t(c)], 0);
         }
         // (he stands in this car: it leaves when they stand shut, even if he came in through shut doors)
-        if (tower::car_of(T.cars, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f)) == c && T.ride.phase != tower::Ride::Riding) {
+        if (tower::car_of(T.cars, eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f)) == c && T.ride.phase != tower::Ride::Riding) {
             T.ride.phase = tower::Ride::In; T.ride.car = c; T.ride.armed = true; T.ride.t = 0.0f;
         }
     }
@@ -638,25 +642,25 @@ bool VulkanEngine::tower_button(int bi, bool by_scene) {
     return true;
 }
 
-bool VulkanEngine::tower_button_looked() const { return g_tw.look >= 0; }
+bool TowerSys::tower_button_looked() const { return g_tw.look >= 0; }
 
-void VulkanEngine::tower_hud() {
+void TowerSys::tower_hud() {
     const TowerState& T = g_tw;
-    if (state_ != State::Playing || story_active() || T.look < 0 || size_t(T.look) >= T.buttons.size()) return;
+    if (eng.state_ != State::Playing || eng.sys<StorySys>().story_active() || T.look < 0 || size_t(T.look) >= T.buttons.size()) return;
     const tower::Button& b = T.buttons[size_t(T.look)];
     const char* what = b.kind == 0 ? "CALL THE LIFT" : b.floor < 0 ? "NOT IN SERVICE" : b.floor == 0 ? "LOBBY" : "FLOOR 33";
     if (glfwGetTime() - T.said_t < 1.5 && T.said[0]) what = T.said;
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
-    hud::key_prompt(dl, fs, hud::scale(io.DisplaySize.y), io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.62f, bind_label(Action::Use).c_str(), what);
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
+    hud::key_prompt(dl, fs, hud::scale(io.DisplaySize.y), io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.62f, eng.sys<HudSys>().bind_label(Action::Use).c_str(), what);
 }
 
-void VulkanEngine::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
+void TowerSys::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
     const TowerState& T = g_tw;
     if (!T.parts) return;
     const auto& P = *static_cast<const std::vector<CastleMeshGpu>*>(T.parts);
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     for (size_t i = 0; i < T.signs.size(); ++i) {
         const tower::Sign& s = T.signs[i];
         if (std::abs(s.c.y - eye.y) > 5.0f || glm::distance(s.c, eye) > 30.0f) continue;
@@ -674,15 +678,15 @@ void VulkanEngine::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
         if (T.lamps[i].on && T.lamp_part[i] >= 0 && glm::distance(T.buttons[i].c, eye) < 30.0f) out.push_back(&P[size_t(T.lamp_part[i])]);
 }
 
-void VulkanEngine::tower_destroy() {
+void TowerSys::tower_destroy() {
     TowerState& T = g_tw;
-    if (world_sound_) T.music.stop(*world_sound_);
+    if (eng.world_sound_) T.music.stop(*eng.world_sound_);
     solstice::room={};
-    if (T.hum && world_sound_) world_sound_->stream_stop(T.hum);
+    if (T.hum && eng.world_sound_) eng.world_sound_->stream_stop(T.hum);
     T.hum = 0;
     if (T.parts) {
         auto* P = static_cast<std::vector<CastleMeshGpu>*>(T.parts);
-        destroy_mesh_parts(*P);
+        eng.sys<PackagesSys>().destroy_mesh_parts(*P);
         delete P; T.parts = nullptr;
     }
 }

@@ -10,6 +10,7 @@
 // Its road down from the south highway: engine/highway.cpp; its residents: npc_world.cpp (shoreside.nav); the rules
 // of its layout and where it stands: engine/residential.h.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/sites.h"
 #include "engine/resource.h"
 #include "engine/mall_park.h"
 #include "engine/bruna_parking.h"
@@ -206,9 +207,9 @@ ResiWalks r_walks() {
 // that is what catches a fall through a floor or stairs that do not carry). No progress for five seconds = BLOCKED:
 // the log says where, he is put on that point, and the walk goes on, so that one run lists every blocker.
 // Called from loop_test_input (game_loop_test.cpp). Log lines: `[resiwalk]`.
-void VulkanEngine::resi_test_walk(InputFrame& in) {
+void SitesSys::resi_test_walk(InputFrame& in) {
     static const char* spec = std::getenv("VIBE_TEST_RESI_WALK");
-    if (!spec || frame_number_ < 300) return;
+    if (!spec || eng.frame_number_ < 300) return;
     static const ResiWalks R = r_walks();      // (the colliders are the level's from start-up: the walk does not wait for the picture)
     struct Walk { std::vector<int> plots; size_t at = 0, k = 0; bool begun = false, placed = false, done = false; float best = 1e9f; int since = 0, ok = 0, bad = 0, settle = 0; };
     static Walk W;
@@ -227,7 +228,7 @@ void VulkanEngine::resi_test_walk(InputFrame& in) {
     const std::vector<glm::vec4>& T = R.tours[pi];
     const float half = game::Player::kHalfExtents.y;
     if (!W.placed) {
-        player_.position = glm::vec3(T[0]) + glm::vec3(0.0f, half + 0.35f, 0.0f); player_.velocity = glm::vec3(0.0f);
+        eng.player_.position = glm::vec3(T[0]) + glm::vec3(0.0f, half + 0.35f, 0.0f); eng.player_.velocity = glm::vec3(0.0f);
         W.placed = true; W.k = 0; W.best = 1e9f; W.since = 0; W.ok = W.bad = 0; W.settle = 90;
         log::infof("[resiwalk] plot %zu (no. %d), design %s%s: %zu points", pi, R.plots[pi].number, R.design[pi].c_str(), R.plots[pi].mirror ? " mirrored" : "", T.size());
         return;
@@ -239,7 +240,7 @@ void VulkanEngine::resi_test_walk(InputFrame& in) {
         return;
     }
     const glm::vec4 tg = T[W.k];
-    const glm::vec3 pos = player_.position;
+    const glm::vec3 pos = eng.player_.position;
     const float dx = tg.x - pos.x, dz = tg.z - pos.z, d = std::sqrt(dx * dx + dz * dz), feet = pos.y - half;
     auto next = [&]() { ++W.k; W.best = 1e9f; W.since = 0; };
     if (d < 0.25f) {
@@ -249,7 +250,7 @@ void VulkanEngine::resi_test_walk(InputFrame& in) {
         next();
         return;
     }
-    player_.yaw = std::atan2(dx, -dz); player_.pitch = -0.15f;
+    eng.player_.yaw = std::atan2(dx, -dz); eng.player_.pitch = -0.15f;
     in.fwd = in.back = in.left = in.right = false;
     in.move_x = 0.0f; in.move_y = glm::clamp(d * 1.6f, 0.35f, 1.0f);
     if (d < W.best - 0.04f) { W.best = d; W.since = 0; }
@@ -260,7 +261,7 @@ void VulkanEngine::resi_test_walk(InputFrame& in) {
         ++W.bad;
         log::warnf("[resiwalk]   BLOCKED on the way to point %zu: stands %.2f m from it at (%.2f, %.2f, %.2f), in the plot's frame x %.2f y %.2f feet %.2f", W.k, double(d),
                    double(pos.x), double(pos.y), double(pos.z), double(P.mirror ? -loc.x : loc.x), double(-loc.z), double(feet - R.base.y));
-        player_.position = glm::vec3(tg) + glm::vec3(0.0f, half + 0.3f, 0.0f); player_.velocity = glm::vec3(0.0f);
+        eng.player_.position = glm::vec3(tg) + glm::vec3(0.0f, half + 0.3f, 0.0f); eng.player_.velocity = glm::vec3(0.0f);
         W.settle = 30;
         next();
     }

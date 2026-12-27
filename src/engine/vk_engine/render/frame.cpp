@@ -4,6 +4,22 @@
 // Split out of vk_engine.cpp (maintainability pass).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/npcs.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -118,7 +134,7 @@ void VulkanEngine::draw(uint32_t img_index) {
     // Snapshot every dynamic body's world matrix + AABB ONCE for this frame.
     // rebuild_tlas (below) and render_world (in the rendering pass) both read
     // from this cache, so we avoid repeating O(n) Jolt queries.
-    { CPU_SCOPE("dyn-cache"); rebuild_dyn_render_cache(); }
+    { CPU_SCOPE("dyn-cache"); sys<PropsSys>().rebuild_dyn_render_cache(); }
 
     // Two frames in flight: no CPU wait for the previous frame here. Its
     // GPU work may still be running, so everything written below goes to
@@ -135,8 +151,8 @@ void VulkanEngine::draw(uint32_t img_index) {
     begin_frame_uploads();
     post_fx_prepare();   // (post_fx.cpp: resize, enclosure rays - before anything binds its sets)
     prepare_svgf_filter();
-    terrain_water_pass_prepare();   // (terrain_water_pass.cpp: the water hit picture's size)
-    water_grid_prepare(); }   // (water_grid.cpp: the sea grid's depth picture size, this frame's on / off - before anything binds the scene set)
+    sys<WaterSys>().terrain_water_pass_prepare();   // (terrain_water_pass.cpp: the water hit picture's size)
+    sys<WaterSys>().water_grid_prepare(); }   // (water_grid.cpp: the sea grid's depth picture size, this frame's on / off - before anything binds the scene set)
     hitch_draw_[0] = dz_mark();
 
     // The frame's camera and every soldier's pose: the TLAS build skins their ray-tracing copies.
@@ -145,7 +161,7 @@ void VulkanEngine::draw(uint32_t img_index) {
     // Both queues must see the same streamed tree set this frame.
     if (veg_cull_pipeline_ && veg_count_) {
         CPU_SCOPE("veg-stream");
-        wv_update(current_frame_view_.eye_pos);
+        sys<PlantsSys>().wv_update(current_frame_view_.eye_pos);
     }
 
     // ---------- Compute queue: per-frame TLAS rebuild ----------
@@ -328,16 +344,16 @@ void VulkanEngine::pose_characters_for_frame() {
     current_frame_view_ = compute_frame_view();
     HeightMaps::tick(*this, current_frame_view_.eye_pos);
     if (flashlight_on_) flash_pos_ = player_eye_drawn_ + flash_off_;   // ride on the interpolated eye (the camera's, except in third person: tps.cpp)
-    { CPU_SCOPE("+pose-player"); update_player_body(last_frame_dt_); }
-    seat_after_body();                 // (player/seat.cpp: first person low in a seat with no seated pose - no standing body round the eye)
-    { CPU_SCOPE("+pose-mp"); mp_pose_avatars(last_frame_dt_); }       // the other players (multiplayer)
-    { CPU_SCOPE("+pose-npc"); npc_tick(last_frame_dt_); }            // the station's people and the traffic (npc_world.cpp)
+    { CPU_SCOPE("+pose-player"); sys<BodySys>().update_player_body(last_frame_dt_); }
+    sys<RestSys>().seat_after_body();                 // (player/seat.cpp: first person low in a seat with no seated pose - no standing body round the eye)
+    { CPU_SCOPE("+pose-mp"); sys<MultiplayerSys>().mp_pose_avatars(last_frame_dt_); }       // the other players (multiplayer)
+    { CPU_SCOPE("+pose-npc"); sys<NpcsSys>().npc_tick(last_frame_dt_); }            // the station's people and the traffic (npc_world.cpp)
     live_tick();
-    { CPU_SCOPE("+pose-corpses"); corpses_update(last_frame_dt_); }        // the fallen (ragdoll.cpp)
-    wildlife_tick(last_frame_dt_);          // deer, hares, crows (people/wildlife.cpp)
-    { CPU_SCOPE("+pose-sharks"); sharks_tick(last_frame_dt_); }           // the sharks in the sea (sharks.cpp; after the people: they share the bone palette)
-    { CPU_SCOPE("+pose-blood"); blood_update(last_frame_dt_); }          // drops, splats, pools, bleeding wounds (npc_hits.cpp; was in npc_tick, which can return early)
-    { CPU_SCOPE("+pose-water-bodies"); water_bodies_tick(last_frame_dt_); }     // loose things in the water (water_fx.cpp)
+    { CPU_SCOPE("+pose-corpses"); sys<InjurySys>().corpses_update(last_frame_dt_); }        // the fallen (ragdoll.cpp)
+    sys<SharksSys>().wildlife_tick(last_frame_dt_);          // deer, hares, crows (people/wildlife.cpp)
+    { CPU_SCOPE("+pose-sharks"); sys<SharksSys>().sharks_tick(last_frame_dt_); }           // the sharks in the sea (sharks.cpp; after the people: they share the bone palette)
+    { CPU_SCOPE("+pose-blood"); sys<InjurySys>().blood_update(last_frame_dt_); }          // drops, splats, pools, bleeding wounds (npc_hits.cpp; was in npc_tick, which can return early)
+    { CPU_SCOPE("+pose-water-bodies"); sys<WaterSys>().water_bodies_tick(last_frame_dt_); }     // loose things in the water (water_fx.cpp)
 }
 
 void VulkanEngine::submit_tlas_build(FrameData& frame) {
@@ -360,9 +376,9 @@ void VulkanEngine::submit_tlas_build(FrameData& frame) {
         compute_mark(frame.compute_buffer, kComputeStart);
         // Shape only the current fenced slot. No shared scene UBO,
         // render target or TLAS access is needed for this dispatch.
-        frame.async_face_writes = face_morph_async_ && face_morph_dispatch(frame.compute_buffer);
+        frame.async_face_writes = face_morph_async_ && sys<FacesSys>().face_morph_dispatch(frame.compute_buffer);
         compute_mark(frame.compute_buffer, kComputeFace);
-        if (veg_groups_async_) prepare_veg_groups(frame.compute_buffer);
+        if (veg_groups_async_) sys<PlantsSys>().prepare_veg_groups(frame.compute_buffer);
         compute_mark(frame.compute_buffer, kComputeGroups);
         rebuild_tlas(frame.compute_buffer);
         compute_mark(frame.compute_buffer, kComputeScene);
@@ -437,7 +453,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
     prof_begin_frame(frame.command_buffer, gpu_query_slot);
     // (the frame's camera and the soldiers' poses: pose_characters_for_frame, before the TLAS build)
     finish_terrain_raymarch_pipeline(0);   // (variants of the terrain shader still compiling on a first start)
-    { CPU_SCOPE("+terrain-patches"); update_terrain_patches(); }   // (before the scene constants: terrain_patches.cpp)
+    { CPU_SCOPE("+terrain-patches"); sys<GroundSys>().update_terrain_patches(); }   // (before the scene constants: terrain_patches.cpp)
     // Scene UBO + per-pass UBOs: staged after this frame's camera so
     // camera_pos / jitter are current, then copied in one batch before any
     // pass reads them (frames in flight - see frame_upload.cpp).
@@ -448,7 +464,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
         scatter_set_raymarch_surface(scatter_, rt_.terrain_raymarch_enabled);
     }
     { CPU_SCOPE("+scene-ubo"); update_scene_ubo(); write_pass_ubos(); }
-    regions_stage_table();        // (regions.cpp: the region table, when the loaded set changed - staged like the scene block)
+    sys<TerrainDataSys>().regions_stage_table();        // (regions.cpp: the region table, when the loaded set changed - staged like the scene block)
     {
         CPU_SCOPE("+frame-uploads");
         // Stage the indirect reset alongside instance updates. The frame
@@ -460,13 +476,13 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
         flush_frame_uploads(frame.command_buffer);
     }
     record_sun_horizon_upload(frame.command_buffer, gpu_query_slot);
-    record_nf_upload(frame.command_buffer, gpu_query_slot);
-    record_hw_upload(frame.command_buffer, gpu_query_slot);
-    record_region_uploads(frame.command_buffer, gpu_query_slot);     // (regions.cpp: a height tile -> its layer)
-    record_ground_shapes_upload(frame.command_buffer, gpu_query_slot);     // (ground_shapes.cpp: the level's shapes by cell, when the camera left the windows' middle)
+    sys<PlantsSys>().record_nf_upload(frame.command_buffer, gpu_query_slot);
+    sys<RoadFurnitureSys>().record_hw_upload(frame.command_buffer, gpu_query_slot);
+    sys<TerrainDataSys>().record_region_uploads(frame.command_buffer, gpu_query_slot);     // (regions.cpp: a height tile -> its layer)
+    sys<GroundSys>().record_ground_shapes_upload(frame.command_buffer, gpu_query_slot);     // (ground_shapes.cpp: the level's shapes by cell, when the camera left the windows' middle)
     if (prof_detail_) prof_mark(frame.command_buffer, "frame_uploads");
     if (!face_morph_async_) {
-        face_morph_dispatch(frame.command_buffer);
+        sys<FacesSys>().face_morph_dispatch(frame.command_buffer);
         prof_mark(frame.command_buffer, "face_morph");
     }
     // Where the camera is on the planet's map, the water level and the snow: for the ground seen from high up (compose.frag planet_surface).
@@ -539,14 +555,14 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
 void VulkanEngine::record_camera_culls(FrameData& frame) {
     // The depth pyramids the culls test against (shaders/hiz_test.glsl): last frame's depth, then
     // this frame's patch terrain - drawn here, before the culls (terrain_patches_early).
-    { CPU_SCOPE("+occlusion"); occlusion_begin(frame.command_buffer);
+    { CPU_SCOPE("+occlusion"); sys<PlantsSys>().occlusion_begin(frame.command_buffer);
       prof_mark(frame.command_buffer, "occl_pyramids");
-      terrain_patches_early(frame.command_buffer);
+      sys<GroundSys>().terrain_patches_early(frame.command_buffer);
       prof_mark(frame.command_buffer, "patch_depth_early"); }
     { CPU_SCOPE("+veg-cull");      // (by step: +vc-*, 2026-12-05 - 11 - 15 ms frames in a low flight)
-      { CPU_SCOPE("+vc-veg"); cull_vegetation(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_veg");
+      { CPU_SCOPE("+vc-veg"); sys<PlantsSys>().cull_vegetation(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_veg");
       { CPU_SCOPE("+vc-clusters"); cull_clusters(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_clusters");
-      { CPU_SCOPE("+vc-plants"); cull_plants(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_plants");
+      { CPU_SCOPE("+vc-plants"); sys<PlantsSys>().cull_plants(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_plants");
       { CPU_SCOPE("+vc-partimp"); part_imp_frame(frame.command_buffer); }
       { CPU_SCOPE("+vc-static"); cull_static_clusters(frame.command_buffer); }
       { CPU_SCOPE("+vc-parts"); cull_mesh_parts(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_parts");
@@ -560,16 +576,16 @@ void VulkanEngine::record_camera_culls(FrameData& frame) {
 void VulkanEngine::record_ray_scene(FrameData& frame) {
     record_tlas_publish(frame.command_buffer);   // this frame's TLAS -> tlas_
     prof_mark(frame.command_buffer, "uploads_tlas");
-    weather_shelter_dispatch(frame.command_buffer);   // what is over the ground round the player, for the rain (weather_shelter.cpp)
+    sys<OutdoorSys>().weather_shelter_dispatch(frame.command_buffer);   // what is over the ground round the player, for the rain (weather_shelter.cpp)
     prof_mark(frame.command_buffer, "weather_shelter");
-    record_tree_shadows(frame.command_buffer);
+    sys<PlantsSys>().record_tree_shadows(frame.command_buffer);
 
     // Quadtree CLOD terrain: select nodes + fill this frame's instance
     // ranges (camera list + light list). Must run after
     // compute_frame_view (camera frustum) and update_sun_shadow_light_vp
     // (light frustum), before any pass records terrain draws — depth,
     // colour and shadow all consume the same selection.
-    { CPU_SCOPE("+clod"); update_terrain_clod_instances(); }
+    { CPU_SCOPE("+clod"); sys<TerrainDataSys>().update_terrain_clod_instances(); }
 
 }
 
@@ -627,14 +643,14 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     // pass tests depth EQUAL - when these ran after the pre-pass, leaves near a moving car
     // dropped out in grey specks).
     { CPU_SCOPE("+rec-sims");
-    { CPU_SCOPE("+sim-trail"); grass_trail_update(frame.command_buffer); }   // where people and cars have just been, for the plants (grass_trail.cpp)
-    { CPU_SCOPE("+sim-wind"); wind_fluid_update(frame.command_buffer); }    // the air people and cars stir up, for the plants (wind_fluid.cpp)
+    { CPU_SCOPE("+sim-trail"); sys<GroundSys>().grass_trail_update(frame.command_buffer); }   // where people and cars have just been, for the plants (grass_trail.cpp)
+    { CPU_SCOPE("+sim-wind"); sys<GroundSys>().wind_fluid_update(frame.command_buffer); }    // the air people and cars stir up, for the plants (wind_fluid.cpp)
     prof_mark(frame.command_buffer, "trail_wind");
-    { CPU_SCOPE("+sim-water"); water_sim_update(frame.command_buffer); }     // the wind sea's cascades, the ripple field (water_sim.cpp)
+    { CPU_SCOPE("+sim-water"); sys<WaterSys>().water_sim_update(frame.command_buffer); }     // the wind sea's cascades, the ripple field (water_sim.cpp)
     prof_mark(frame.command_buffer, "water_sim");
-    { CPU_SCOPE("+sim-solver"); water_solver_update(frame.command_buffer); }  // the local shallow-water solver round the camera (water_solver.cpp)
+    { CPU_SCOPE("+sim-solver"); sys<WaterSys>().water_solver_update(frame.command_buffer); }  // the local shallow-water solver round the camera (water_solver.cpp)
     prof_mark(frame.command_buffer, "water_solver");
-    { CPU_SCOPE("+sim-grid"); render_water_grid(frame.command_buffer); }    // the open sea's projected grid, its depth picture - before any terrain pass reads it (water_grid.cpp)
+    { CPU_SCOPE("+sim-grid"); sys<WaterSys>().render_water_grid(frame.command_buffer); }    // the open sea's projected grid, its depth picture - before any terrain pass reads it (water_grid.cpp)
     prof_mark(frame.command_buffer, "water_grid");
     { CPU_SCOPE("+sim-clutter"); render_clutter_shadow(frame.command_buffer); }
     }
@@ -707,7 +723,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     // The post-world Hi-Z no longer consumes this image. Only the ground,
     // water and blade marches need a separate sampled copy during rendering.
     const bool uses_prepass = rt_.terrain_raymarch_enabled || rt_.water_enabled ||
-                              (rt_.grass_enabled && rt_.grass_raymarch_enabled && !turf_on());
+                              (rt_.grass_enabled && rt_.grass_raymarch_enabled && !sys<PlantsSys>().turf_on());
     depth_snapshot(frame.command_buffer, depth_image_, depth_copy_image_, depth_copy_layout_valid_,
                    render_extent_, uses_prepass);
     if (prof_detail_ && uses_prepass) prof_mark(frame.command_buffer, "prepass_copy");
@@ -740,7 +756,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     // VIBE_PLANTS_FIRST=0/1: the small plants drawn after the ground as before (0) / before it (1), whatever the setting
     static const int kPlantsFirstHook = []{ const char* e = std::getenv("VIBE_PLANTS_FIRST"); return e ? std::atoi(e) : -1; }();
     const bool plants_first_on = plants_first::wanted(true, kPlantsFirstHook, rt_.terrain_raymarch_enabled, tr_use_lowres(),
-                                                      terrain_water_pass_ready(false), scatter_.instance_count > 0 && scatter_pipeline_ != VK_NULL_HANDLE) &&
+                                                      sys<WaterSys>().terrain_water_pass_ready(false), scatter_.instance_count > 0 && scatter_pipeline_ != VK_NULL_HANDLE) &&
                                  plants_first::stop_depth().image != VK_NULL_HANDLE;
     plants_first::g_drawn = plants_first_on;      // (the world pass, in record_terrain_and_world, goes by this)
     if (plants_first_on) {
@@ -815,8 +831,8 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
 bool VulkanEngine::terrain_detail_ready() {
     static const bool force_lite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
     return rt_.terrain_raymarch_enabled && !tr_use_lowres() &&
-           (terrain_raymarch_pipeline_ || terrain_raymarch_summer_pipeline_ || (env_->snow * 255.0f < 1.0f && terrain_ground_read())) &&
-           !force_lite && !simple_shading_ && terrain_split_ready();
+           (terrain_raymarch_pipeline_ || terrain_raymarch_summer_pipeline_ || (env_->snow * 255.0f < 1.0f && sys<WaterSys>().terrain_ground_read())) &&
+           !force_lite && !simple_shading_ && sys<WaterSys>().terrain_split_ready();
 }
 
 void VulkanEngine::record_terrain_and_world(FrameData& frame) {
@@ -911,7 +927,7 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
             tr_->lr_jit = 0.5f * current_frame_view_.jitter * (stretch - 1.0f);
         }
         // (the terrain's hit pass at this size, before its pass: terrain_water_pass.cpp)
-        render_terrain_hit(frame.command_buffer, true);
+        sys<WaterSys>().render_terrain_hit(frame.command_buffer, true);
         const VkImage     lr_ci = tr_->lr_color_image;
         const VkImageView lr_cv = tr_->lr_color_view;
         const VkImage     lr_di = tr_->lr_depth_image;
@@ -994,22 +1010,22 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     prof_mark(frame.command_buffer, "terrain_raymarch_lr");
 
     // ---------- Pass 0.52a: the baked ground texture - what is missing of it ----------
-    update_terrain_bake(frame.command_buffer);
+    sys<TerrainDataSys>().update_terrain_bake(frame.command_buffer);
     prof_mark(frame.command_buffer, "terrain_bake");
     // ---------- Pass 0.52: the patch terrain's depth picture ----------
     // (terrain_patches.cpp: the ground as instanced grid patches, depth only, into the depth
     //  target of the low-resolution terrain above - which does not run then. The terrain pass
     //  in the world pass reads it in place of marching.)
-    if (terrain_patches_active()) {
+    if (sys<GroundSys>().terrain_patches_active()) {
         prims::prim_switch(frame.command_buffer, prims::kTerrainPatches);
-        render_terrain_patch_depth(frame.command_buffer);
+        sys<GroundSys>().render_terrain_patch_depth(frame.command_buffer);
         prims::prim_stop(frame.command_buffer);
         prof_mark(frame.command_buffer, "terrain_patches");
     }
     update_ground_sun(frame.command_buffer);    // the still objects' sun shadow on far ground, kept (ground_sun.cpp)
     prof_mark(frame.command_buffer, "ground_sun");
     // ---------- Pass 0.54: the ground's object effects (ground_fx.cpp): the capture of placed objects, the decals, their block ----------
-    ground_fx_frame(frame.command_buffer);
+    sys<GroundSys>().ground_fx_frame(frame.command_buffer);
     prof_mark(frame.command_buffer, "ground_fx");
 
     // ---------- Pass 0.55: the terrain's temporal upscaler ----------
@@ -1051,10 +1067,10 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     const bool native = rt_.terrain_raymarch_enabled && !tr_use_lowres();
     const bool detail = terrain_detail_ready();
     if (native) {
-        render_terrain_hit(frame.command_buffer, false);
+        sys<WaterSys>().render_terrain_hit(frame.command_buffer, false);
         prof_mark(frame.command_buffer, "terrain_hit");
     }
-    if (detail && terrain_patches_active() && tr_->grid_extent.width && !tr_lowres_recreate_pending_) {
+    if (detail && sys<GroundSys>().terrain_patches_active() && tr_->grid_extent.width && !tr_lowres_recreate_pending_) {
         terrain_rm_request_variant(3);
         tr_->grid_ready = tr_->grid_pipeline != VK_NULL_HANDLE;
     }
@@ -1281,10 +1297,10 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     // FX: explosions (volumetric), contrails, laser beams - blended into
     // the lit HDR scene before SVGF/TAA/bloom.
     // GPU particles: emitted, simulated against this frame's depth and sorted (gpu_particles_gpu.cpp); drawn in render_fx.
-    { CPU_SCOPE("+gpu-particles"); gpu_particles_update(frame.command_buffer); }
+    { CPU_SCOPE("+gpu-particles"); sys<SmokeSys>().gpu_particles_update(frame.command_buffer); }
     blood_fluid_upload(frame.command_buffer);       // (the pools that changed, to their texture layers: blood_fluid_gpu.cpp; drawn in render_fx)
-    { CPU_SCOPE("+render-fx"); render_fx(frame.command_buffer); }
-    smoke_volume_motion(frame.command_buffer);      // (the smoke volume's own motion vectors where it covers the picture: smoke_volume.cpp)
+    { CPU_SCOPE("+render-fx"); sys<SmokeSys>().render_fx(frame.command_buffer); }
+    sys<SmokeSys>().smoke_volume_motion(frame.command_buffer);      // (the smoke volume's own motion vectors where it covers the picture: smoke_volume.cpp)
     prof_mark(frame.command_buffer, "fx");
     fsr3_mask_record(frame.command_buffer);         // (FSR 3's reactive / composition masks, before the sky goes in: fsr3.cpp; its own mark "fsr_mask")
     { CPU_SCOPE("+rec-svgf"); render_svgf(frame.command_buffer); }
@@ -1837,7 +1853,7 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
             static const bool no_motes = std::getenv("VIBE_NO_SEA_LIFE") != nullptr;      // (w -2: no suspended sediment - compose.frag)
             // (2026-12-25: also while the eye is less than the lens's radius over the surface - underwater.glsl kUwLens: the
             //  pixels below the line see the water from inside; x is negative then. The waves lean and ripple: 10 cm more)
-            if (rt_.water_enabled && ueye.y < usurf + 0.34f && water_at(ueye.x, ueye.z))
+            if (rt_.water_enabled && ueye.y < usurf + 0.34f && sys<WaterSys>().water_at(ueye.x, ueye.z))
                 pc_data.brush_indicator = glm::vec4(usurf - ueye.y, anim_time_,
                                                      rt_.underwater_turbidity, no_motes ? -2.0f : -1.0f);
         }
@@ -2009,6 +2025,6 @@ void VulkanEngine::write_pass_ubos() {
         vmaGetAllocationInfo(allocator_, taau_->ubo_alloc, &ai);
         upload(taau_->ubo_buffer, 0, &u, sizeof(u), ai.pMappedData);
     }
-    update_voxel_camera_ubo();
+    sys<TowerSys>().update_voxel_camera_ubo();
 }
 } // namespace vibe

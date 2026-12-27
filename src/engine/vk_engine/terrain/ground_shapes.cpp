@@ -10,6 +10,7 @@
 // VIBE_LOG_GROUND_SHAPES=1: a line for every time the windows are made - shapes, list entries, bytes, microseconds.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/globe.h"
 #include "engine/world_places.h"
 #include "engine/place_frame.h"
@@ -38,37 +39,37 @@ struct GroundShapesGpu {
 } G;
 }  // namespace
 
-void VulkanEngine::init_ground_shapes() {
+void GroundSys::init_ground_shapes() {
     VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
     bci.size = kBufBytes;
     bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &G.buf, &G.alloc, nullptr), "ground shapes buffer");
+    vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &G.buf, &G.alloc, nullptr), "ground shapes buffer");
     // (no shape anywhere until the first frame's copy: both windows empty)
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         vkCmdFillBuffer(cb, G.buf, 0, VK_WHOLE_SIZE, 0u);
     });
     VkDescriptorBufferInfo bi{ G.buf, 0, VK_WHOLE_SIZE };
     VkWriteDescriptorSet w{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-    w.dstSet = scene_desc_set_; w.dstBinding = 78; w.descriptorCount = 1;
+    w.dstSet = eng.scene_desc_set_; w.dstBinding = 78; w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w.pBufferInfo = &bi;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
 }
 
-void VulkanEngine::destroy_ground_shapes() {
-    for (uint32_t k = 0; k < kFrameOverlap; ++k) if (G.stage[k]) { vmaDestroyBuffer(allocator_, G.stage[k], G.stage_alloc[k]); G.stage[k] = VK_NULL_HANDLE; }
-    if (G.buf) vmaDestroyBuffer(allocator_, G.buf, G.alloc);
+void GroundSys::destroy_ground_shapes() {
+    for (uint32_t k = 0; k < kFrameOverlap; ++k) if (G.stage[k]) { vmaDestroyBuffer(eng.allocator_, G.stage[k], G.stage_alloc[k]); G.stage[k] = VK_NULL_HANDLE; }
+    if (G.buf) vmaDestroyBuffer(eng.allocator_, G.buf, G.alloc);
     G.buf = VK_NULL_HANDLE;
 }
 
-void VulkanEngine::record_ground_shapes_upload(VkCommandBuffer cmd, uint32_t fslot) {
+void GroundSys::record_ground_shapes_upload(VkCommandBuffer cmd, uint32_t fslot) {
     if (!G.buf) return;
     // IN ANY CHART (2026-12-10). The shapes are home coordinates; the windows are round the camera wherever on the planet
     // it is, counted from an origin of their own near it (GpuGround), and the shader takes a chart point to them through
     // the frame made here when they are (place_frame.h ground_frame: home coordinates near the camera = h0 + J (p - wp0)).
     // Made again when the camera has left the windows' middle, the registry was swapped, or the chart changed.
-    const glm::dvec2 eye(double(current_frame_view_.eye_pos.x), double(current_frame_view_.eye_pos.z));
+    const glm::dvec2 eye(double(eng.current_frame_view_.eye_pos.x), double(eng.current_frame_view_.eye_pos.z));
     const uint32_t serial = globe::chart_serial();
     const places::Registry& R = places::home();
     if (G.written && G.serial == serial && !R.gpu_grid_stale(G.g, glm::vec2(G.f.home(eye)))) return;
@@ -87,12 +88,12 @@ void VulkanEngine::record_ground_shapes_upload(VkCommandBuffer cmd, uint32_t fsl
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        if (vmaCreateBuffer(allocator_, &bci, &aci, &G.stage[fslot], &G.stage_alloc[fslot], &ai) != VK_SUCCESS) return;
+        if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &G.stage[fslot], &G.stage_alloc[fslot], &ai) != VK_SUCCESS) return;
         G.stage_map[fslot] = ai.pMappedData;
     }
     const size_t bytes = G.g.bytes();
     G.g.pack(G.stage_map[fslot]);
-    vmaFlushAllocation(allocator_, G.stage_alloc[fslot], 0, bytes);
+    vmaFlushAllocation(eng.allocator_, G.stage_alloc[fslot], 0, bytes);
     VkBufferMemoryBarrier b{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER };
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.buffer = G.buf; b.offset = 0; b.size = VK_WHOLE_SIZE;

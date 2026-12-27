@@ -2,6 +2,7 @@
 // target and shades directly into the scene target consumed by FX and TAA.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/descriptor_layout.h"
@@ -224,7 +225,7 @@ void VulkanEngine::init_deferred_lighting() {
         vk_check(vkAllocateDescriptorSets(device_, &dsai,
                                            &deferred_lighting_desc_set_),
                  "deferred lighting alloc desc set");
-        ground_fx_bind_deferred();      // (binding 30: the ground effects' block - ground_fx.cpp; init_ground_fx ran before)
+        sys<GroundSys>().ground_fx_bind_deferred();      // (binding 30: the ground effects' block - ground_fx.cpp; init_ground_fx ran before)
     }
 
     log::info("[deferred] lighting pass initialised "

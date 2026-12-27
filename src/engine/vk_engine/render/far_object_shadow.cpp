@@ -18,6 +18,7 @@
 // VIBE_NO_FAR_OBJECT_SHADOW=1: off (the "before"). VIBE_LOG_FAR_OBJECT_SHADOW=1: parts, triangles, chunks per refresh.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/part_lod.h"
@@ -119,11 +120,11 @@ void VulkanEngine::far_object_shadow_watch() {
     // (a sum of each caster's own hash: the set counts, not the order the list was made in)
     uint64_t h = 0;
     uint32_t n = 0;
-    for (const CastleMeshGpu* gp : mesh_parts_now()) {
+    for (const CastleMeshGpu* gp : sys<PackagesSys>().mesh_parts_now()) {
         // (the same skips as record_far_object_shadows: a part whose BLAS is still being built is not drawn, so it
         // must not count yet - its finishing changes the hash; the buffers name the mesh, as a new place may reuse
         // the record addresses of the one before it in the sites' single slot)
-        if (!gp->blas_addr || partblas::pending(*gp) || gp->bmax.y - gp->bmin.y < treesun::FarCaster{}.min_height || mesh_part_moves(gp)) continue;
+        if (!gp->blas_addr || partblas::pending(*gp) || gp->bmax.y - gp->bmin.y < treesun::FarCaster{}.min_height || sys<PackagesSys>().mesh_part_moves(gp)) continue;
         uint64_t k = uint64_t(reinterpret_cast<uintptr_t>(gp)) * 0x9E3779B97F4A7C15ull;
         k ^= uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.index_buffer)) + 0x632BE59BD9B4E019ull + (k << 6) + (k >> 2);
         k ^= (gp->chunk_key ? gp->chunk_key : uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer))) + 0x632BE59BD9B4E019ull + (k << 6) + (k >> 2);
@@ -150,11 +151,11 @@ uint32_t VulkanEngine::record_far_object_shadows(VkCommandBuffer cmd, VkDeviceAd
     S->chunks.clear();
     uint32_t parts = 0;
     uint64_t tris = 0;
-    for (const CastleMeshGpu* gp : mesh_parts_now()) {
+    for (const CastleMeshGpu* gp : sys<PackagesSys>().mesh_parts_now()) {
         const CastleMeshGpu& g = *gp;
         if (!g.blas_addr || !g.mesh.vertex_buffer || !g.mesh.index_buffer || partblas::pending(g)) continue;
         if (g.tex_albedo == -3 || g.emissive.a > 0.5f) continue;      // (glass lets the sun through; lamps cast nothing - as in rt.cpp)
-        if (!treesun::far_caster(g.bmin, g.bmax, eye, light, g.show_m) || mesh_part_moves(gp)) continue;
+        if (!treesun::far_caster(g.bmin, g.bmax, eye, light, g.show_m) || sys<PackagesSys>().mesh_part_moves(gp)) continue;
         const int lod = treesun::far_caster_lod(g.lod_error, part_lod_levels(g));
         const uint32_t first = lod >= 0 ? g.lod_first[lod] : 0u;
         const uint32_t count = lod >= 0 ? g.lod_count[lod] : g.mesh.index_count;

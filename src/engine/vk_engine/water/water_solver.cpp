@@ -22,6 +22,9 @@
 // VIBE_SW_STEPS=<n> (exactly n steps every frame: pictures that do not depend on the frame rate),
 // VIBE_LOG_SOLVER=1 (once a second: steps, particles, the read-back at the player).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/environment.h"
@@ -165,21 +168,21 @@ void barrier_all(VkCommandBuffer cmd) {
 }
 }  // namespace
 
-void VulkanEngine::init_water_solver() {
+void WaterSys::init_water_solver() {
     Solver& W = g_sw;
-    make_img(device_, allocator_, W.s0, VK_FORMAT_R32G32B32A32_SFLOAT, "solver state 0");
-    make_img(device_, allocator_, W.s1, VK_FORMAT_R32G32B32A32_SFLOAT, "solver state 1");
-    make_img(device_, allocator_, W.f0, VK_FORMAT_R16G16B16A16_SFLOAT, "solver foam 0");
-    make_img(device_, allocator_, W.f1, VK_FORMAT_R16G16B16A16_SFLOAT, "solver foam 1");
-    make_img(device_, allocator_, W.in, VK_FORMAT_R32G32B32A32_UINT, "solver inputs");
-    make_img(device_, allocator_, W.r,  VK_FORMAT_R16G16B16A16_SFLOAT, "solver render");
-    make_img(device_, allocator_, W.splat, VK_FORMAT_R32_UINT, "solver particle splat");
-    make_buf(allocator_, W.params, sizeof(Params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, "solver params");
-    make_buf(allocator_, W.parts, VkDeviceSize(kMaxPart) * 2 * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, "solver particles");
-    make_buf(allocator_, W.counters, 64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, "solver counters");
-    make_buf(allocator_, W.pack, VkDeviceSize(kN) * kN * 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, "solver pack");
-    for (uint32_t s = 0; s < kSlots; ++s) make_buf(allocator_, W.rb[s], VkDeviceSize(kN) * kN * 8 + 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, "solver read-back");
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    make_img(eng.device_, eng.allocator_, W.s0, VK_FORMAT_R32G32B32A32_SFLOAT, "solver state 0");
+    make_img(eng.device_, eng.allocator_, W.s1, VK_FORMAT_R32G32B32A32_SFLOAT, "solver state 1");
+    make_img(eng.device_, eng.allocator_, W.f0, VK_FORMAT_R16G16B16A16_SFLOAT, "solver foam 0");
+    make_img(eng.device_, eng.allocator_, W.f1, VK_FORMAT_R16G16B16A16_SFLOAT, "solver foam 1");
+    make_img(eng.device_, eng.allocator_, W.in, VK_FORMAT_R32G32B32A32_UINT, "solver inputs");
+    make_img(eng.device_, eng.allocator_, W.r,  VK_FORMAT_R16G16B16A16_SFLOAT, "solver render");
+    make_img(eng.device_, eng.allocator_, W.splat, VK_FORMAT_R32_UINT, "solver particle splat");
+    make_buf(eng.allocator_, W.params, sizeof(Params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, "solver params");
+    make_buf(eng.allocator_, W.parts, VkDeviceSize(kMaxPart) * 2 * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, "solver particles");
+    make_buf(eng.allocator_, W.counters, 64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, "solver counters");
+    make_buf(eng.allocator_, W.pack, VkDeviceSize(kN) * kN * 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, "solver pack");
+    for (uint32_t s = 0; s < kSlots; ++s) make_buf(eng.allocator_, W.rb[s], VkDeviceSize(kN) * kN * 8 + 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, "solver read-back");
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         for (Img* im : { &W.s0, &W.s1, &W.f0, &W.f1, &W.in, &W.r, &W.splat }) {
             VkImageMemoryBarrier2 b{};
             b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
@@ -207,7 +210,7 @@ void VulkanEngine::init_water_solver() {
         si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         si.maxLod = 0.0f;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &W.samp), "solver sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &W.samp), "solver sampler");
     }
     // The set: 0 the scene block, 1 the parameters, 2..7 the pictures, 8 the home tile's ground,
     // 9 the particles, 10 their counters and draw arguments, 11 the read-back's packing, 12 the particles' splat.
@@ -223,18 +226,18 @@ void VulkanEngine::init_water_solver() {
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = 14; lci.pBindings = b;
-        vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &W.dsl), "solver dsl");
+        vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &W.dsl), "solver dsl");
         VkDescriptorPoolSize ps[4] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7 },
                                        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = 1; pci.poolSizeCount = 4; pci.pPoolSizes = ps;
-        vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &W.pool), "solver pool");
+        vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &W.pool), "solver pool");
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = W.pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &W.dsl;
-        vk_check(vkAllocateDescriptorSets(device_, &dai, &W.set), "solver set");
-        VkDescriptorBufferInfo bu{ scene_ubo_buffer_, 0, VK_WHOLE_SIZE }, bp{ W.params.buf, 0, VK_WHOLE_SIZE };
+        vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &W.set), "solver set");
+        VkDescriptorBufferInfo bu{ eng.scene_ubo_buffer_, 0, VK_WHOLE_SIZE }, bp{ W.params.buf, 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo bs[3] = { { W.parts.buf, 0, VK_WHOLE_SIZE }, { W.counters.buf, 0, VK_WHOLE_SIZE }, { W.pack.buf, 0, VK_WHOLE_SIZE } };
         VkDescriptorImageInfo ii[6] = { { VK_NULL_HANDLE, W.s0.view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, W.s1.view, VK_IMAGE_LAYOUT_GENERAL },
                                         { VK_NULL_HANDLE, W.f0.view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, W.f1.view, VK_IMAGE_LAYOUT_GENERAL },
@@ -247,14 +250,14 @@ void VulkanEngine::init_water_solver() {
         for (int i = 0; i < 3; ++i) { w[8 + i].dstBinding = uint32_t(9 + i); w[8 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[8 + i].pBufferInfo = &bs[i]; }
         VkDescriptorImageInfo isp{ VK_NULL_HANDLE, W.splat.view, VK_IMAGE_LAYOUT_GENERAL };
         w[11].dstBinding = 12; w[11].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; w[11].pImageInfo = &isp;
-        vkUpdateDescriptorSets(device_, 12, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 12, w, 0, nullptr);
         VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push) };
         VkPipelineLayoutCreateInfo pli{};
         pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         pli.setLayoutCount = 1; pli.pSetLayouts = &W.dsl;
         pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pcr;
-        vk_check(vkCreatePipelineLayout(device_, &pli, nullptr, &W.layout), "solver layout");
-        VkShaderModule m = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/water_solver.comp.spv");
+        vk_check(vkCreatePipelineLayout(eng.device_, &pli, nullptr, &W.layout), "solver layout");
+        VkShaderModule m = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/water_solver.comp.spv");
         if (m) {
             VkComputePipelineCreateInfo cci{};
             cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -262,36 +265,36 @@ void VulkanEngine::init_water_solver() {
             cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
             cci.stage.module = m; cci.stage.pName = "main";
             cci.layout = W.layout;
-            vk_check(vkCreateComputePipelines(device_, pipeline_cache_, 1, &cci, nullptr, &W.pipe), "solver pipeline");
-            vkDestroyShaderModule(device_, m, nullptr);
+            vk_check(vkCreateComputePipelines(eng.device_, eng.pipeline_cache_, 1, &cci, nullptr, &W.pipe), "solver pipeline");
+            vkDestroyShaderModule(eng.device_, m, nullptr);
         }
-        VkShaderModule vm = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/water_particles.vert.spv");
-        VkShaderModule fm = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/water_particles.frag.spv");
+        VkShaderModule vm = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/water_particles.vert.spv");
+        VkShaderModule fm = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/water_particles.frag.spv");
         if (vm && fm) {
             vkpipe::GraphicsPipelineConfig cfg{};
             cfg.vert = vm; cfg.frag = fm;
             cfg.layout = W.layout;
-            cfg.color_format = scene_color_format_;
+            cfg.color_format = eng.scene_color_format_;
             cfg.color_attachment_count = 1;
-            cfg.depth_format = depth_format_;
+            cfg.depth_format = eng.depth_format_;
             cfg.cull = VK_CULL_MODE_NONE;
             cfg.depth_test = true;
             cfg.depth_write = false;
             cfg.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
             cfg.premultiplied_blend = true;
-            W.draw = vkpipe::build_graphics_pipeline(device_, cfg);
+            W.draw = vkpipe::build_graphics_pipeline(eng.device_, cfg);
         }
-        if (vm) vkDestroyShaderModule(device_, vm, nullptr);
-        if (fm) vkDestroyShaderModule(device_, fm, nullptr);
+        if (vm) vkDestroyShaderModule(eng.device_, vm, nullptr);
+        if (fm) vkDestroyShaderModule(eng.device_, fm, nullptr);
     }
     // The scene set: 54 the render picture (the surface over the authored top, the current, the foam).
     {
         VkDescriptorImageInfo ii{ W.samp, W.r.view, VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet w{};
-        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = scene_desc_set_;
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = eng.scene_desc_set_;
         w.dstBinding = 54; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     }
     W.ok = W.pipe != VK_NULL_HANDLE;
     if (!W.ok) log::warnf("[solver] water_solver shader missing - no shallow-water solver");
@@ -299,17 +302,17 @@ void VulkanEngine::init_water_solver() {
                     kN, double(kCell), double(kN * kCell), double(sw::kStep), sw::kMaxSteps, kMaxPart, W.draw ? "" : " (their draw failed)");
 }
 
-void VulkanEngine::destroy_water_solver() {
+void WaterSys::destroy_water_solver() {
     Solver& W = g_sw;
-    if (W.pipe) vkDestroyPipeline(device_, W.pipe, nullptr);
-    if (W.draw) vkDestroyPipeline(device_, W.draw, nullptr);
-    if (W.layout) vkDestroyPipelineLayout(device_, W.layout, nullptr);
-    if (W.pool) vkDestroyDescriptorPool(device_, W.pool, nullptr);
-    if (W.dsl) vkDestroyDescriptorSetLayout(device_, W.dsl, nullptr);
-    if (W.samp) vkDestroySampler(device_, W.samp, nullptr);
-    for (Buf* b : { &W.params, &W.parts, &W.counters, &W.pack }) free_buf(allocator_, *b);
-    for (uint32_t s = 0; s < kSlots; ++s) free_buf(allocator_, W.rb[s]);
-    for (Img* im : { &W.s0, &W.s1, &W.f0, &W.f1, &W.in, &W.r, &W.splat }) free_img(device_, allocator_, *im);
+    if (W.pipe) vkDestroyPipeline(eng.device_, W.pipe, nullptr);
+    if (W.draw) vkDestroyPipeline(eng.device_, W.draw, nullptr);
+    if (W.layout) vkDestroyPipelineLayout(eng.device_, W.layout, nullptr);
+    if (W.pool) vkDestroyDescriptorPool(eng.device_, W.pool, nullptr);
+    if (W.dsl) vkDestroyDescriptorSetLayout(eng.device_, W.dsl, nullptr);
+    if (W.samp) vkDestroySampler(eng.device_, W.samp, nullptr);
+    for (Buf* b : { &W.params, &W.parts, &W.counters, &W.pack }) free_buf(eng.allocator_, *b);
+    for (uint32_t s = 0; s < kSlots; ++s) free_buf(eng.allocator_, W.rb[s]);
+    for (Img* im : { &W.s0, &W.s1, &W.f0, &W.f1, &W.in, &W.r, &W.splat }) free_img(eng.device_, eng.allocator_, *im);
     g_sw = Solver{};
 }
 
@@ -323,26 +326,26 @@ bool speedboat::has_local_wake(glm::vec2 stern) {
 
 // The plan of this frame (update_scene_ubo, before the passes are recorded): the window and the
 // steps, so the scene block names the window the render picture will be in.
-void VulkanEngine::water_solver_fill(SceneUBO& d) {
+void WaterSys::water_solver_fill(SceneUBO& d) {
     Solver& W = g_sw;
     d.boat_hulls[0].w=0.f;
     static const bool no_wake = env_on("VIBE_NO_SHIP_WAKE");      // VIBE_NO_SHIP_WAKE=1: the cargo ship leaves no waves and no white water on the far sea (shaders/ship_wake.glsl)
-    const cargo_ship::wake::Wake wake = cargo_ship_ && !no_wake && globe::current().home ? cargo_ship_->wake : cargo_ship::wake::Wake{};
+    const cargo_ship::wake::Wake wake = eng.cargo_ship_ && !no_wake && globe::current().home ? eng.cargo_ship_->wake : cargo_ship::wake::Wake{};
     static_assert(sizeof(wake.v) == sizeof(d.ship_wake));
     std::copy(std::begin(wake.v), std::end(wake.v), std::begin(d.ship_wake));
-    if (speedboats_ && globe::current().home && rt_.water_enabled)
-        for (const auto& boat:speedboats_->boats)
+    if (eng.speedboats_ && globe::current().home && eng.rt_.water_enabled)
+        for (const auto& boat:eng.speedboats_->boats)
             if (!boat.parts.empty()) speedboat::add_drawn_hull(d.boat_hulls,boat.drawn,glm::vec3(d.camera_pos));
     static const bool off = env_on("VIBE_NO_SOLVER"), no_parts = env_on("VIBE_NO_FOAM_PARTICLES");
     static const int fixed = std::getenv("VIBE_SW_STEPS") ? std::clamp(std::atoi(std::getenv("VIBE_SW_STEPS")), 0, 8) : -1;
     // (not from high up: flying fast at altitude the window jumped more than a quarter of its width
     //  every frame, so it reset and ran its full warm-up each frame - 4.3-4.6 ms of GPU for water
     //  too far below to show its waves)
-    const glm::vec3 eye0 = current_frame_view_.eye_pos;
+    const glm::vec3 eye0 = eng.current_frame_view_.eye_pos;
     const bool low = eye0.y - water_surface_y(eye0.x, eye0.z) < 400.0f;
     // (2026-11-29: also beyond the home tile where the near-field ground is baked - the sea's beaches lie there)
     static const bool no_sea_s = env_on("VIBE_NO_SEA_SOLVER");
-    const bool ground_ok = globe::current().home || (!no_sea_s && wv_nf_ok() && normal_textures_[kTexVegShade].view != VK_NULL_HANDLE);
+    const bool ground_ok = globe::current().home || (!no_sea_s && eng.sys<PlantsSys>().wv_nf_ok() && eng.normal_textures_[kTexVegShade].view != VK_NULL_HANDLE);
     // (2026-11-29, optimisation: only with water in its window - it ran over dry land too, 0.5 - 0.7 ms of GPU at
     //  the airfield with no water near. A 9 x 9 look over the window every half second; when water comes into
     //  it the solver starts fresh, as after a jump.)
@@ -356,10 +359,10 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
             for (int i = 0; i <= 8 && !wet_near; ++i)
                 wet_near = water_at(eye0.x - half + half * 0.25f * float(i), eye0.z - half + half * 0.25f * float(j));
     }
-    const bool on = W.ok && !off && rt_.water_enabled && ground_ok && low && wet_near && terrain_height_full_view_ != VK_NULL_HANDLE;
+    const bool on = W.ok && !off && eng.rt_.water_enabled && ground_ok && low && wet_near && eng.terrain_height_full_view_ != VK_NULL_HANDLE;
     W.steps = 0;
     if (on) {
-        const glm::vec3 eye = current_frame_view_.eye_pos;
+        const glm::vec3 eye = eng.current_frame_view_.eye_pos;
         const glm::ivec2 corner = sw::corner_cells(glm::vec2(eye.x, eye.z));
         const double now = glfwGetTime();
         const double dt = W.clock < 0.0 ? 0.0 : now - W.clock;
@@ -369,7 +372,7 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
         //  waits with it, so two pictures N frames apart are N frames of water apart however long
         //  the compile took)
         static const bool wait_full = std::getenv("VIBE_SHOT_WAIT_FULL") != nullptr;
-        if (wait_full && W.have_state && terrain_rm_build_[0].valid()) steps = 0;
+        if (wait_full && W.have_state && eng.terrain_rm_build_[0].valid()) steps = 0;
         const glm::ivec2 mv = corner - W.corner;
         if (!W.have_state || std::abs(mv.x) > int(kN) / 4 || std::abs(mv.y) > int(kN) / 4) {
             // (the first frame, or a jump: everything new, and a second and a half of water first)
@@ -385,12 +388,12 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
             W.boat_count=0;
             W.wake.begin(W.reset_all ? speedboat::WakeArea::kLast+1.f : steps*sw::kStep);
             const auto org=glm::vec2(corner)*kCell;
-            if (speedboats_) for (int i=0;i<speedboat::kCount;++i) {
+            if (eng.speedboats_) for (int i=0;i<speedboat::kCount;++i) {
                 if (W.boat_count>=speedboat::kHulls) break;
                 auto& source=W.boats[W.boat_count];
                 static float held[speedboat::kCount][3]{};
                 static speedboat::WakeSource last[speedboat::kCount]{};
-                const auto& hull=speedboats_->boats[i].b;
+                const auto& hull=eng.speedboats_->boats[i].b;
                 if (speedboat::wake_source(hull,source)) last[i]=source;
                 else if (!hull.id || hull.moored || held[i][0]<.05f) { held[i][0]=held[i][1]=held[i][2]=0.f; continue; }
                 else { source=last[i]; source.hull.x=hull.body[3].x; source.hull.y=hull.body[3].z; source.motion.z=source.props[0].z=source.props[1].z=0.f; }      // (off the water: what is held, below)
@@ -408,8 +411,8 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
                 ++W.boat_count;
             }
             // the cargo ship, while a part of her is in the window
-            if (cargo_ship_ && cargo_ship_->set && std::abs(cargo_ship_->pose.speed) > 0.15f) {
-                const glm::vec2 ship(cargo_ship_->now[3].x, cargo_ship_->now[3].z), ahead = cargo_ship_->ahead();
+            if (eng.cargo_ship_ && eng.cargo_ship_->set && std::abs(eng.cargo_ship_->pose.speed) > 0.15f) {
+                const glm::vec2 ship(eng.cargo_ship_->now[3].x, eng.cargo_ship_->now[3].z), ahead = eng.cargo_ship_->ahead();
                 bool in = false;
                 for (int j = 0; j < speedboat::WakeArea::kShip; ++j) {
                     const glm::vec2 p = ship + (float(j) - 3.0f) * 17.0f * ahead;      // (her length and a little more, both ways)
@@ -417,7 +420,7 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
                     if (std::max(del.x, del.y) > .5f*kN*kCell + 12.f) continue;
                     W.wake.mark(speedboat::kCount + j, p); in = true;
                 }
-                if (in) W.boats[W.boat_count++] = speedboat::ship_source(ship, cargo_ship_->pose.vel, ahead, cargo_ship::kHalfLength, cargo_ship::kHalfBeam);
+                if (in) W.boats[W.boat_count++] = speedboat::ship_source(ship, eng.cargo_ship_->pose.vel, ahead, cargo_ship::kHalfLength, cargo_ship::kHalfBeam);
             }
             W.wake.cover(org);
         }
@@ -429,14 +432,14 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
     static const bool dbg = env_on("VIBE_DEBUG_SOLVER");
     // (z: the sea's tide - water_fx.cpp THE TIDE: 0.3 m, two highs a day of the game's clock)
     static const bool no_tide = env_on("VIBE_NO_TIDE");
-    const float tide = no_tide ? 0.0f : 0.3f * std::sin(6.2831853f * rt_.time_of_day / 12.42f);
+    const float tide = no_tide ? 0.0f : 0.3f * std::sin(6.2831853f * eng.rt_.time_of_day / 12.42f);
     water_set_tide(tide);
     // (w: the solver runs on the sea by the shore too - water_solver.comp THE SEA BY THE SHORE; VIBE_NO_SEA_SOLVER=1: off)
     static const bool no_sea = env_on("VIBE_NO_SEA_SOLVER");
     d.water_sw2 = glm::vec4(on && !no_parts && W.draw ? 1.0f : 0.0f, dbg ? 1.0f : 0.0f, tide, no_sea ? 0.0f : 1.0f);
 }
 
-glm::vec2 VulkanEngine::water_flow_at(float x, float z, float ring) const {
+glm::vec2 WaterSys::water_flow_at(float x, float z, float ring) const {
     const Solver& W = g_sw;
     const glm::vec2 base = water_river_flow(x, z);
     if (!W.cpu.valid || !W.have_state) return base;
@@ -465,7 +468,7 @@ glm::vec2 VulkanEngine::water_flow_at(float x, float z, float ring) const {
 // read back, over the authored top, faded and clamped as water_relief.glsl moves the drawn water (-0.15 ..
 // 0.3 m). 2026-11-29: the reference's read-back moves what is in the water; here only the current was used,
 // and the swimmer and the eye's waterline stayed on the flat level while the drawn water rose in a wake.
-float VulkanEngine::water_surface_live(float x, float z) const {
+float WaterSys::water_surface_live(float x, float z) const {
     const float ws = water_surface_y(x, z);
     const Solver& W = g_sw;
     if (!W.cpu.valid || !W.have_state) return ws;
@@ -474,12 +477,12 @@ float VulkanEngine::water_surface_live(float x, float z) const {
     if (!W.cpu.sample(x, z, h, v, &fade)) return ws;
     // (over the solver's own top - the course's surface without the humps of the relief, which ws has - as the
     //  drawn water takes h - top: water_solver.glsl ws_dh)
-    const float st = wc::stream_surface(glm::vec2(x, z), rt_.water_level);
+    const float st = wc::stream_surface(glm::vec2(x, z), eng.rt_.water_level);
     // The sea in the solver starts at the tide level. Subtracting ws here
     // would cancel the incoming swell under the boat as the wake arrives.
-    const float top = std::max(st,rt_.water_level + water_level_off(x,z));
+    const float top = std::max(st,eng.rt_.water_level + water_level_off(x,z));
     // (in the boil at a step's foot it counts for little: water_relief.glsl wr_relief, the same)
-    if (st > -1e8f) fade *= 1.0f - 0.85f * glm::smoothstep(0.02f, 0.40f, wc::at(wc::stream(rt_.water_level), glm::vec2(x, z)).foot);
+    if (st > -1e8f) fade *= 1.0f - 0.85f * glm::smoothstep(0.02f, 0.40f, wc::at(wc::stream(eng.rt_.water_level), glm::vec2(x, z)).foot);
     return ws + std::clamp(h - top, -0.15f, 0.3f) * fade;
 }
 
@@ -493,9 +496,9 @@ float water_solver_rise(float x, float z, float top, bool& wake) {
     return (h - top) * fade;
 }
 
-bool VulkanEngine::water_solver_drawing() const { return g_sw.parts_drawn; }
+bool WaterSys::water_solver_drawing() const { return g_sw.parts_drawn; }
 
-void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
+void WaterSys::water_solver_update(VkCommandBuffer cmd) {
     Solver& W = g_sw;
     if (!W.ok) return;
     static const bool no_parts = env_on("VIBE_NO_FOAM_PARTICLES"), log_on = env_on("VIBE_LOG_SOLVER");
@@ -504,10 +507,10 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
     {
         int best = -1;
         for (uint32_t s = 0; s < kSlots; ++s)
-            if (W.rb_valid[s] && frame_number_ >= W.rb_frame[s] + 2 && (best < 0 || W.rb_frame[s] > W.rb_frame[size_t(best)])) best = int(s);
+            if (W.rb_valid[s] && eng.frame_number_ >= W.rb_frame[s] + 2 && (best < 0 || W.rb_frame[s] > W.rb_frame[size_t(best)])) best = int(s);
         if (best >= 0 && (W.cpu.data.empty() || W.rb_frame[size_t(best)] != 0)) {
             const uint32_t s = uint32_t(best);
-            vmaInvalidateAllocation(allocator_, W.rb[s].alloc, 0, VK_WHOLE_SIZE);
+            vmaInvalidateAllocation(eng.allocator_, W.rb[s].alloc, 0, VK_WHOLE_SIZE);
             const uint32_t* src = static_cast<const uint32_t*>(W.rb[s].ptr);
             W.cpu.data.assign(src, src + size_t(kN) * kN * 2);
             std::memcpy(W.stat, src + size_t(kN) * kN * 2 + 6, sizeof(W.stat));
@@ -519,27 +522,27 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
     }
     W.parts_drawn = false;
     if (W.steps <= 0 || !W.have_state) return;
-    if (W.set_hgen != height_full_gen_) {
-        VkDescriptorImageInfo hi{ terrain_height_full_sampler_, terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    if (W.set_hgen != eng.height_full_gen_) {
+        VkDescriptorImageInfo hi{ eng.terrain_height_full_sampler_, eng.terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = W.set; w.dstBinding = 8; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &hi;
         // (the set is used by this frame's commands only after this point; the previous frame's are done
         //  with it when the view changes - the ground is baked again between frames)
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-        W.set_hgen = height_full_gen_;
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+        W.set_hgen = eng.height_full_gen_;
     }
     // 13: the ground round the camera beyond the home tile (veg_stream.cpp's near-field bake, texture slot
     // kTexVegShade - replaced when its first bake lands): the solver's bed there (THE SEA BY THE SHORE)
-    if (static VkImageView nfv = VK_NULL_HANDLE; nfv != normal_textures_[kTexVegShade].view && normal_textures_[kTexVegShade].view) {
-        VkDescriptorImageInfo ni{ W.samp, normal_textures_[kTexVegShade].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    if (static VkImageView nfv = VK_NULL_HANDLE; nfv != eng.normal_textures_[kTexVegShade].view && eng.normal_textures_[kTexVegShade].view) {
+        VkDescriptorImageInfo ni{ W.samp, eng.normal_textures_[kTexVegShade].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = W.set; w.dstBinding = 13; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ni;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-        nfv = normal_textures_[kTexVegShade].view;
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+        nfv = eng.normal_textures_[kTexVegShade].view;
     }
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     const float L = float(kN) * kCell;
     const glm::vec2 org = glm::vec2(W.corner) * kCell;
     static Params P;                 // (20 KB: not on the stack)
@@ -574,9 +577,9 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
             P.body_b[nb] = glm::vec4(vel, top);
             ++nb;
         };
-        if (!body_seated_) body(player_.position, player_.velocity, 0.35f, player_.position.y - 0.9f, player_.position.y + 0.9f);
+        if (!eng.body_seated_) body(eng.player_.position, eng.player_.velocity, 0.35f, eng.player_.position.y - 0.9f, eng.player_.position.y + 0.9f);
         std::vector<glm::vec3> cars;
-        jeep_positions(cars);
+        eng.sys<CarStreamSys>().jeep_positions(cars);
         for (size_t i = 0; i < cars.size(); ++i)
             if (W.cars_prev.size() == cars.size()) {
                 const glm::vec3 vel = (cars[i] - W.cars_prev[i]) / std::max(1e-3f, float(W.steps) * sw::kStep);
@@ -584,9 +587,9 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
             }
         W.cars_prev = cars;
         // (a body in the water, drifting: its wake and foam - ragdoll.cpp A BODY IN THE WATER, 2026-11-29)
-        for (const Corpse& c : corpses_)
+        for (const Corpse& c : eng.corpses_)
             if (c.rag && c.wet > 0.05f) body(c.pelvis_last, c.vel, 0.45f, c.pelvis_last.y - 0.25f, c.pelvis_last.y + 0.25f);
-        for (const npc::View& v : npc_views_) {
+        for (const npc::View& v : eng.npc_views_) {
             if (v.hidden || nb >= kBodies) continue;
             const bool car = v.kind == npc::Kind::Car;
             body(v.pos, glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * v.speed, car ? -0.95f : 0.35f, v.pos.y - (car ? 0.4f : 0.9f), v.pos.y + (car ? 1.2f : 0.9f));
@@ -594,7 +597,7 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
         // VIBE_TEST_SW_WADER=1: a made-up wader walking a 2 m circle 6 m in front of the camera at 1.2 m/s
         static const bool test_wader = env_on("VIBE_TEST_SW_WADER");
         if (test_wader) {
-            const glm::mat4& vm = current_frame_view_.view;
+            const glm::mat4& vm = eng.current_frame_view_.view;
             glm::vec2 fw(-vm[0][2], -vm[2][2]);
             fw = glm::dot(fw, fw) > 1e-6f ? glm::normalize(fw) : glm::vec2(0.0f, -1.0f);
             const glm::vec2 c = glm::vec2(eye.x, eye.z) + fw * 6.0f;
@@ -604,7 +607,7 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
             body(glm::vec3(p.x, ws + 0.3f, p.y), 1.2f * glm::vec3(-std::sin(a), 0.0f, std::cos(a)), 0.35f, ws - 0.6f, ws + 1.2f);
         }
         // a new splash ring (bullets, bodies, droplets): a crater pushed out once
-        for (const auto& r : water_ripples_)
+        for (const auto& r : eng.water_ripples_)
             if (r.age <= fdt + 0.02f && nb < kBodies) {
                 const float s = glm::clamp(r.amp * 28.5f, 1.0f, 6.0f);
                 P.body_a[nb] = glm::vec4(r.xz, 0.15f * std::sqrt(s) + 0.1f, 0.0f);
@@ -708,15 +711,15 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
     }
     if (parts_on) { run(5, 0, 0, glm::ivec2(0), 1, 1); W.parts_drawn = true; }
     // ---- the read-back (every other frame)
-    if ((frame_number_ & 1) == 0) {
-        const uint32_t slot = uint32_t((frame_number_ / 2) % kSlots);
+    if ((eng.frame_number_ & 1) == 0) {
+        const uint32_t slot = uint32_t((eng.frame_number_ / 2) % kSlots);
         run(4, 0, 0, glm::ivec2(0), g, g);
         VkBufferCopy bc{ 0, 0, VkDeviceSize(kN) * kN * 8 };
         vkCmdCopyBuffer(cmd, W.pack.buf, W.rb[slot].buf, 1, &bc);
         VkBufferCopy cc{ 0, VkDeviceSize(kN) * kN * 8, 64 };
         vkCmdCopyBuffer(cmd, W.counters.buf, W.rb[slot].buf, 1, &cc);
         barrier_all(cmd);
-        W.rb_frame[slot] = frame_number_;
+        W.rb_frame[slot] = eng.frame_number_;
         W.rb_corner[slot] = W.corner;
         W.rb_valid[slot] = true;
     }
@@ -725,7 +728,7 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
         W.log_t = 1.0f;
         float h = 0.0f, fade = 0.0f;
         glm::vec2 v(0.0f);
-        const glm::vec3 pp = player_.position;
+        const glm::vec3 pp = eng.player_.position;
         const bool got = W.cpu.sample(pp.x, pp.z, h, v, &fade);
         const glm::vec2 an = water_river_flow(pp.x, pp.z);
         for (int i=0;i<W.boat_count;++i) {
@@ -738,7 +741,7 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
                 float height;
                 glm::vec2 flow;
                 if (!W.cpu.sample(q.x,q.y,height,flow)) continue;
-                const float dh=height-rt_.water_level-water_level_off(q.x,q.y);
+                const float dh=height-eng.rt_.water_level-water_level_off(q.x,q.y);
                 trough=std::min(trough,dh); crest=std::max(crest,dh);
                 peak=std::max(peak,glm::length(flow)); ++samples;
             }
@@ -771,13 +774,13 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
 }
 
 // The foam particles, at the end of render_fx (the lit picture, its depth read-only).
-void VulkanEngine::water_solver_draw(VkCommandBuffer cmd) {
+void WaterSys::water_solver_draw(VkCommandBuffer cmd) {
     Solver& W = g_sw;
     if (!W.parts_drawn || !W.draw) return;
     Push p{};
-    p.vp = current_frame_view_.vp;
+    p.vp = eng.current_frame_view_.vp;
     p.m = glm::ivec4(0, 0, W.cur, 0);
-    p.f = glm::vec4(1.678f / std::max(1.0f, float(render_extent_.height)), float(kMaxPart), float(kN) * kCell, 0.0f);
+    p.f = glm::vec4(1.678f / std::max(1.0f, float(eng.render_extent_.height)), float(kMaxPart), float(kN) * kCell, 0.0f);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, W.draw);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, W.layout, 0, 1, &W.set, 0, nullptr);
     vkCmdPushConstants(cmd, W.layout, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);

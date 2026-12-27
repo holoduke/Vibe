@@ -20,6 +20,13 @@
 // VIBE_NO_SIGNALS=1: none. VIBE_LOG_SIGNALS=1: every change of the lights. VIBE_LOG_TRAFFIC=1: the centre's
 // report, every 30 s.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/party.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/doors.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
@@ -93,7 +100,7 @@ uint32_t bar_key(size_t k) { return npc::vs_key(npc::VSys::None, 0xFFF000u + uin
 }  // namespace
 
 // Once the roads are there: where the lights stand, and their models.
-void VulkanEngine::signals_setup() {
+void RoadFurnitureSys::signals_setup() {
     Signals& G = S();
     if (G.tried) return;
     float len = 0.0f, lo = 0.0f, hi = 0.0f, steep = 0.0f; int bl = -1;
@@ -151,8 +158,8 @@ void VulkanEngine::signals_setup() {
     auto load = [&](const char* file, std::vector<CastleMeshGpu>& out) {
         for (auto& g : game::load_mesh_groups(file)) {
             dress_group(g.mesh, g.name);
-            std::vector<CastleMeshGpu> one{ make_mesh_part(g.mesh) };
-            build_mesh_part_blas(one);
+            std::vector<CastleMeshGpu> one{ eng.sys<PackagesSys>().make_mesh_part(g.mesh) };
+            eng.sys<PackagesSys>().build_mesh_part_blas(one);
             out.push_back(one[0]);
         }
     };
@@ -167,10 +174,10 @@ void VulkanEngine::signals_setup() {
         load("assets/signal/psign_r.mesh", sign_r);
         load("assets/signal/psign_l.mesh", sign_l);
         auto put = [&](const std::vector<CastleMeshGpu>& parts, glm::vec2 at, glm::vec2 f, float solid_r) {      // (f: the way its traffic drives)
-            const glm::vec3 o(at.x, people_ground(at.x, at.y), at.y), fw3(f.x, 0.0f, f.y), rt3(-f.y, 0.0f, f.x);
+            const glm::vec3 o(at.x, eng.sys<CarGroundSys>().people_ground(at.x, at.y), at.y), fw3(f.x, 0.0f, f.y), rt3(-f.y, 0.0f, f.x);
             const glm::mat4 M(glm::vec4(rt3, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fw3, 0.0f), glm::vec4(o, 1.0f));
-            for (CastleMeshGpu g : parts) { g.xf = g.xf_prev = M; g.bmin = o - glm::vec3(2.5f, 0.5f, 2.5f); g.bmax = o + glm::vec3(2.5f, 5.0f, 2.5f); sig_dress_.push_back(g); }
-            if (solid_r > 0.0f && !parts.empty()) world_.aabbs.push_back({ o - glm::vec3(solid_r, 0.0f, solid_r), o + glm::vec3(solid_r, 3.2f, solid_r) });
+            for (CastleMeshGpu g : parts) { g.xf = g.xf_prev = M; g.bmin = o - glm::vec3(2.5f, 0.5f, 2.5f); g.bmax = o + glm::vec3(2.5f, 5.0f, 2.5f); eng.sig_dress_.push_back(g); }
+            if (solid_r > 0.0f && !parts.empty()) eng.world_.aabbs.push_back({ o - glm::vec3(solid_r, 0.0f, solid_r), o + glm::vec3(solid_r, 3.2f, solid_r) });
         };
         const glm::vec2 u = t_dir, pu(-u.y, u.x);                       // the side road: toward the highway, and across it
         glm::vec2 n = right_of(d_sb); if (glm::dot(n, -u) < 0.0f) n = -n;      // the highway's side the road comes from
@@ -208,7 +215,7 @@ void VulkanEngine::signals_setup() {
         paint::Item it;
         it.kind = paint::Kind::kLine;
         paint::colour_named("white", it.colour);
-        const glm::vec3 m(c.x, people_ground(c.x, c.y), c.y);
+        const glm::vec3 m(c.x, eng.sys<CarGroundSys>().people_ground(c.x, c.y), c.y);
         it.pts = { m + fw * 0.225f - rt * (0.5f * w), m + fw * 0.225f + rt * (0.5f * w) };
         it.width = 0.45f;
         stop_paint.push_back(it);
@@ -259,8 +266,8 @@ void VulkanEngine::signals_setup() {
         const glm::vec2 r = right_of(in.f);
         const glm::vec2 lane_c = in.stop;
         const glm::vec2 foot = in.foot, bar = lane_c + r * 0.5f + in.f * 2.0f;      // (the bar: 1 m wide, in the lane's outer half - see kBarW)
-        s.foot = glm::vec3(foot.x, people_ground(foot.x, foot.y), foot.y);
-        s.bar = glm::vec3(bar.x, people_ground(bar.x, bar.y), bar.y);
+        s.foot = glm::vec3(foot.x, eng.sys<CarGroundSys>().people_ground(foot.x, foot.y), foot.y);
+        s.bar = glm::vec3(bar.x, eng.sys<CarGroundSys>().people_ground(bar.x, bar.y), bar.y);
         s.yaw = std::atan2(in.f.x, -in.f.y);
         // (the model: the traffic toward its -z, the arm toward -x - the lane lies left of the pole)
         const glm::vec3 fw(in.f.x, 0.0f, in.f.y), rt(r.x, 0.0f, r.y);
@@ -269,18 +276,18 @@ void VulkanEngine::signals_setup() {
             for (CastleMeshGpu& g : parts) { g.xf = g.xf_prev = M; g.bmin = s.foot - glm::vec3(5.0f, 0.5f, 5.0f); g.bmax = s.foot + glm::vec3(5.0f, 7.0f, 5.0f); }
             return parts;
         };
-        sig_pole_.push_back(place(proto));
+        eng.sig_pole_.push_back(place(proto));
         // the stop line: painted across the lane (the model is 1 m wide)
         {
             const float w = in.lane * 2.0f - 0.3f;
             if (paint_lines) stop_line(lane_c, fw, rt, w); else {
-            const glm::vec3 lp(lane_c.x, people_ground(lane_c.x, lane_c.y) + 0.03f, lane_c.y);
+            const glm::vec3 lp(lane_c.x, eng.sys<CarGroundSys>().people_ground(lane_c.x, lane_c.y) + 0.03f, lane_c.y);
             const glm::mat4 L(glm::vec4(rt * w, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fw, 0.0f), glm::vec4(lp, 1.0f));
-            for (CastleMeshGpu g : line) { g.xf = g.xf_prev = L; g.bmin = lp - glm::vec3(3.0f, 0.5f, 3.0f); g.bmax = lp + glm::vec3(3.0f, 0.5f, 3.0f); sig_dress_.push_back(g); }
+            for (CastleMeshGpu g : line) { g.xf = g.xf_prev = L; g.bmin = lp - glm::vec3(3.0f, 0.5f, 3.0f); g.bmax = lp + glm::vec3(3.0f, 0.5f, 3.0f); eng.sig_dress_.push_back(g); }
             }
         }
-        for (int k = 0; k < 3; ++k) sig_lamp_.push_back(place(lamp[k]));      // (per light: red, amber, green)
-        world_.aabbs.push_back({ s.foot - glm::vec3(0.16f, 0.0f, 0.16f), s.foot + glm::vec3(0.16f, 6.2f, 0.16f) });      // (the pole is solid)
+        for (int k = 0; k < 3; ++k) eng.sig_lamp_.push_back(place(lamp[k]));      // (per light: red, amber, green)
+        eng.world_.aabbs.push_back({ s.foot - glm::vec3(0.16f, 0.0f, 0.16f), s.foot + glm::vec3(0.16f, 6.2f, 0.16f) });      // (the pole is solid)
         log::infof("[signals] a light at (%.0f, %.1f, %.0f) for the %s, its stop line at (%.0f, %.0f)", s.foot.x, s.foot.y, s.foot.z,
                    an[s.approach], lane_c.x, lane_c.y);
         srv_world().lights.push_back({ s.foot, s.bar, s.yaw, s.junction, s.approach, false });      // (the same list, for the server module: light k is light k)
@@ -307,8 +314,8 @@ void VulkanEngine::signals_setup() {
             };
             auto gpu = [&](game::LevelMesh& m, const char* mat, std::vector<CastleMeshGpu>& out) {
                 dress_group(m, mat);
-                std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
-                build_mesh_part_blas(one);
+                std::vector<CastleMeshGpu> one{ eng.sys<PackagesSys>().make_mesh_part(m) };
+                eng.sys<PackagesSys>().build_mesh_part_blas(one);
                 out.push_back(one[0]);
             };
             game::LevelMesh post, head, off, r, g;      // (local: x right, y up, the lenses look along +z)
@@ -357,8 +364,8 @@ void VulkanEngine::signals_setup() {
                     const signal_plan::Lane6& l = hotel.lane[a];
                     const glm::vec2 r = right_of(l.a.f), ft = *foot[l.mast], bar = l.a.stop + r * 0.3f + l.a.f * 2.0f;
                     Sig s; s.junction = G.tower_junction; s.approach = int(a);
-                    s.foot = glm::vec3(ft.x, people_ground(ft.x, ft.y), ft.y);
-                    s.bar = glm::vec3(bar.x, people_ground(bar.x, bar.y), bar.y);
+                    s.foot = glm::vec3(ft.x, eng.sys<CarGroundSys>().people_ground(ft.x, ft.y), ft.y);
+                    s.bar = glm::vec3(bar.x, eng.sys<CarGroundSys>().people_ground(bar.x, bar.y), bar.y);
                     s.yaw = std::atan2(l.a.f.x, -l.a.f.y);
                     const glm::vec3 fw(l.a.f.x, 0.0f, l.a.f.y), rt(r.x, 0.0f, r.y);
                     const glm::mat4 M(glm::vec4(rt, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fw, 0.0f), glm::vec4(s.foot, 1.0f));
@@ -370,17 +377,17 @@ void VulkanEngine::signals_setup() {
                     std::vector<CastleMeshGpu> pole = at(head, over);
                     if (a % 2 == 0) {      // (the mast comes with its first head)
                         for (const CastleMeshGpu& g : at(mast, M)) pole.push_back(g);
-                        world_.aabbs.push_back({ s.foot - glm::vec3(0.18f, 0.0f, 0.18f), s.foot + glm::vec3(0.18f, 7.2f, 0.18f) });
+                        eng.world_.aabbs.push_back({ s.foot - glm::vec3(0.18f, 0.0f, 0.18f), s.foot + glm::vec3(0.18f, 7.2f, 0.18f) });
                     }
-                    sig_pole_.push_back(std::move(pole));
+                    eng.sig_pole_.push_back(std::move(pole));
                     const int w = l.arrow == signal_plan::Arrow::Left ? 1 : l.arrow == signal_plan::Arrow::Right ? 2 : 0;
-                    for (int c = 0; c < 3; ++c) sig_lamp_.push_back(at(lit[c][w], over));
+                    for (int c = 0; c < 3; ++c) eng.sig_lamp_.push_back(at(lit[c][w], over));
                     log::infof("[signals] tower: a light at (%.0f, %.1f, %.0f) for the lane %s, its stop line at (%.0f, %.0f)", s.foot.x, s.foot.y, s.foot.z, l.name, l.a.stop.x, l.a.stop.y);
                     srv_world().lights.push_back({ s.foot, s.bar, s.yaw, s.junction, s.approach, false });
                     G.sigs.push_back(std::move(s));
                 }
                 if (paint_lines)
-                    for (paint::Item& it : markings(B, T, L, hotel, places::home().origin("tower", glm::vec3(kTowerX, kTowerH, kTowerZ)), [&](float x, float z) { return people_ground(x, z); }))
+                    for (paint::Item& it : markings(B, T, L, hotel, places::home().origin("tower", glm::vec3(kTowerX, kTowerH, kTowerZ)), [&](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); }))
                         stop_paint.push_back(std::move(it));
             } else log::warnf("[signals] tower: no lanes, no models or no room for a mast - no lights");
         }
@@ -389,12 +396,12 @@ void VulkanEngine::signals_setup() {
         // junction (crossings.cpp, signals_tower_crossing): the walkers go with the highway's green, a car turning in gives way.
         if (G.tower_junction >= 0 && planned && G.tower.zebra.on) {
             const signal_plan::Zebra& Z = G.tower.zebra;
-            G.tower_zebra_y = people_ground(Z.c.x, Z.c.y);
+            G.tower_zebra_y = eng.sys<CarGroundSys>().people_ground(Z.c.x, Z.c.y);
             if (paint_lines) {
                 paint::Item it;
                 it.kind = paint::Kind::kZebra;
                 paint::colour_named("white", it.colour);
-                it.pts = { glm::vec3(Z.c.x, people_ground(Z.c.x, Z.c.y), Z.c.y) };
+                it.pts = { glm::vec3(Z.c.x, eng.sys<CarGroundSys>().people_ground(Z.c.x, Z.c.y), Z.c.y) };
                 it.yaw = std::atan2(Z.walk.x, -Z.walk.y);      // (along the walk: the bars repeat over the road, each lying along it - as the shopping centre's zebras, mall.paint)
                 it.length = Z.across; it.width = Z.width; it.stripe = 0.5f; it.gap = 0.5f;
                 stop_paint.push_back(it);
@@ -404,10 +411,10 @@ void VulkanEngine::signals_setup() {
                 const glm::vec2 face = Z.walk * (k ? 1.0f : -1.0f);      // (it looks across the zebra, at who waits on the other side)
                 const auto q = site(Z.head[k],face,-face,true);
                 if (!q) continue;
-                pd.foot = glm::vec3(q->x, people_ground(q->x,q->y), q->y);
+                pd.foot = glm::vec3(q->x, eng.sys<CarGroundSys>().people_ground(q->x,q->y), q->y);
                 const glm::vec3 fz(face.x, 0.0f, face.y), fx(fz.z, 0.0f, -fz.x);
                 pd.xf = glm::mat4(glm::vec4(fx, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(fz, 0.0f), glm::vec4(pd.foot, 1.0f));
-                world_.aabbs.push_back({ pd.foot - glm::vec3(0.07f, 0.0f, 0.07f), pd.foot + glm::vec3(0.07f, 2.9f, 0.07f) });
+                eng.world_.aabbs.push_back({ pd.foot - glm::vec3(0.07f, 0.0f, 0.07f), pd.foot + glm::vec3(0.07f, 2.9f, 0.07f) });
                 G.peds.push_back(std::move(pd));
             }
             log::infof("[signals] the tower road's crossing at (%.1f, %.1f): %.1f m over the road, a zebra %.1f m wide, the stop lines %.1f m from its middle", double(Z.c.x), double(Z.c.y), double(Z.across), double(Z.width), double(Z.line));
@@ -575,8 +582,8 @@ void VulkanEngine::signals_setup() {
                 Sig s;
                 s.junction = ji; s.approach = a; s.half_w = geo[a].half_w;
                 const glm::vec2 foot = geo[a].foot;
-                s.foot = glm::vec3(foot.x, people_ground(foot.x, foot.y), foot.y);
-                s.bar = glm::vec3(geo[a].bar.x, people_ground(geo[a].bar.x, geo[a].bar.y), geo[a].bar.y);
+                s.foot = glm::vec3(foot.x, eng.sys<CarGroundSys>().people_ground(foot.x, foot.y), foot.y);
+                s.bar = glm::vec3(geo[a].bar.x, eng.sys<CarGroundSys>().people_ground(geo[a].bar.x, geo[a].bar.y), geo[a].bar.y);
                 s.yaw = std::atan2(p.f.x, -p.f.y);
                 const glm::vec3 fw(p.f.x, 0.0f, p.f.y), rt(r.x, 0.0f, r.y);
                 // (the head faces along its mark's yaw - the traffic's way where the pole stands; the bar lies across the lane at the line)
@@ -593,17 +600,17 @@ void VulkanEngine::signals_setup() {
                     for (CastleMeshGpu& g : parts) { g.xf = g.xf_prev = M; g.bmin = s.foot - glm::vec3(5.0f, 0.5f, 5.0f); g.bmax = s.foot + glm::vec3(5.0f, 7.0f, 5.0f); }
                     return parts;
                 };
-                sig_pole_.push_back(place(proto));
+                eng.sig_pole_.push_back(place(proto));
                 if (!p.side) {      // (the stop line on the public road: painted across its lane)
                     const glm::vec2 lc = geo[a].lane_c;
                     if (paint_lines) stop_line(lc, fw, rt, 3.5f); else {
-                    const glm::vec3 lp(lc.x, people_ground(lc.x, lc.y) + 0.03f, lc.y);
+                    const glm::vec3 lp(lc.x, eng.sys<CarGroundSys>().people_ground(lc.x, lc.y) + 0.03f, lc.y);
                     const glm::mat4 L(glm::vec4(rt * 3.5f, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fw, 0.0f), glm::vec4(lp, 1.0f));
-                    for (CastleMeshGpu g : line) { g.xf = g.xf_prev = L; g.bmin = lp - glm::vec3(3.0f, 0.5f, 3.0f); g.bmax = lp + glm::vec3(3.0f, 0.5f, 3.0f); sig_dress_.push_back(g); }
+                    for (CastleMeshGpu g : line) { g.xf = g.xf_prev = L; g.bmin = lp - glm::vec3(3.0f, 0.5f, 3.0f); g.bmax = lp + glm::vec3(3.0f, 0.5f, 3.0f); eng.sig_dress_.push_back(g); }
                     }
                 }
-                for (int k = 0; k < 3; ++k) sig_lamp_.push_back(place(lamp[k]));
-                world_.aabbs.push_back({ s.foot - glm::vec3(0.16f, 0.0f, 0.16f), s.foot + glm::vec3(0.16f, 6.2f, 0.16f) });
+                for (int k = 0; k < 3; ++k) eng.sig_lamp_.push_back(place(lamp[k]));
+                eng.world_.aabbs.push_back({ s.foot - glm::vec3(0.16f, 0.0f, 0.16f), s.foot + glm::vec3(0.16f, 6.2f, 0.16f) });
                 log::infof("[signals] %s: a light at (%.0f, %.1f, %.0f) for the %s, its stop line at (%.0f, %.0f), the bar %.1f m wide", name, s.foot.x, s.foot.y, s.foot.z, p.nm, geo[a].lane_c.x, geo[a].lane_c.y, double(2.0f * s.half_w));
                 server::LightHead lh{ s.foot, s.bar, s.yaw, s.junction, s.approach, false };
                 lh.half_w = s.half_w;
@@ -619,10 +626,10 @@ void VulkanEngine::signals_setup() {
                 const auto q=site(p,hf,glm::dot(p-jc,right)>0.f ? right : -right);
                 if (!q) return;
                 Rep rp; rp.junction = ji; rp.approach = a;
-                rp.foot = glm::vec3(q->x, people_ground(q->x,q->y), q->y);
+                rp.foot = glm::vec3(q->x, eng.sys<CarGroundSys>().people_ground(q->x,q->y), q->y);
                 const glm::vec3 hfw(hf.x, 0.0f, hf.y), hrt(-hf.y, 0.0f, hf.x);
                 rp.xf = glm::mat4(glm::vec4(hrt, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-hfw, 0.0f), glm::vec4(rp.foot, 1.0f));
-                world_.aabbs.push_back({ rp.foot - glm::vec3(0.16f, 0.0f, 0.16f), rp.foot + glm::vec3(0.16f, 6.2f, 0.16f) });
+                eng.world_.aabbs.push_back({ rp.foot - glm::vec3(0.16f, 0.0f, 0.16f), rp.foot + glm::vec3(0.16f, 6.2f, 0.16f) });
                 log::infof("[signals] %s: repeater %s at (%.2f, %.2f)",name,mark->name.c_str(),q->x,q->y);
                 G.reps.push_back(rp);
             };
@@ -654,11 +661,11 @@ void VulkanEngine::signals_setup() {
                 face = wk * (glm::dot(face, wk) >= 0.0f ? 1.0f : -1.0f);
                 const auto q = site(xz(w->p),face,-face,true);
                 if (!q) continue;
-                pd.foot = glm::vec3(q->x, people_ground(q->x,q->y), q->y);
+                pd.foot = glm::vec3(q->x, eng.sys<CarGroundSys>().people_ground(q->x,q->y), q->y);
                 const glm::vec3 fz(face.x, 0.0f, face.y), fx(fz.z, 0.0f, -fz.x);
                 const glm::mat4 M(glm::vec4(fx, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(fz, 0.0f), glm::vec4(pd.foot, 1.0f));
                 pd.xf = M;
-                world_.aabbs.push_back({ pd.foot - glm::vec3(0.07f, 0.0f, 0.07f), pd.foot + glm::vec3(0.07f, 2.9f, 0.07f) });
+                eng.world_.aabbs.push_back({ pd.foot - glm::vec3(0.07f, 0.0f, 0.07f), pd.foot + glm::vec3(0.07f, 2.9f, 0.07f) });
                 G.peds.push_back(std::move(pd));
             }
             }
@@ -677,9 +684,9 @@ void VulkanEngine::signals_setup() {
                 for (CastleMeshGpu& g : parts) { g.xf = g.xf_prev = rp.xf; g.bmin = rp.foot - glm::vec3(5.0f, 0.5f, 5.0f); g.bmax = rp.foot + glm::vec3(5.0f, 7.0f, 5.0f); }
                 return parts;
             };
-            rp.body = sig_pole_.size(); sig_pole_.push_back(place(proto));
-            rp.lamp = sig_lamp_.size();
-            for (int k = 0; k < 3; ++k) sig_lamp_.push_back(place(lamp[k]));
+            rp.body = eng.sig_pole_.size(); eng.sig_pole_.push_back(place(proto));
+            rp.lamp = eng.sig_lamp_.size();
+            for (int k = 0; k < 3; ++k) eng.sig_lamp_.push_back(place(lamp[k]));
         }
         // (the walkers' heads' parts go after every light's: light k's lamps are sig_lamp_[3 k ..])
         for (Ped& pd : G.peds) {
@@ -687,16 +694,16 @@ void VulkanEngine::signals_setup() {
                 for (CastleMeshGpu& g : parts) { g.xf = g.xf_prev = pd.xf; g.bmin = pd.foot - glm::vec3(0.6f, 0.2f, 0.6f); g.bmax = pd.foot + glm::vec3(0.6f, 3.1f, 0.6f); }
                 return parts;
             };
-            pd.body = sig_pole_.size(); sig_pole_.push_back(place(ped_body));
-            pd.lamp = sig_lamp_.size(); sig_lamp_.push_back(place(ped_lamp[0])); sig_lamp_.push_back(place(ped_lamp[1]));
+            pd.body = eng.sig_pole_.size(); eng.sig_pole_.push_back(place(ped_body));
+            pd.lamp = eng.sig_lamp_.size(); eng.sig_lamp_.push_back(place(ped_lamp[0])); eng.sig_lamp_.push_back(place(ped_lamp[1]));
         }
     }
-    if (!stop_paint.empty()) { paint_code_set("signals", stop_paint); log::infof("[signals] %zu stop lines painted", stop_paint.size()); }
+    if (!stop_paint.empty()) { eng.paint_code_set("signals", stop_paint); log::infof("[signals] %zu stop lines painted", stop_paint.size()); }
 }
 
 // (npc_tick, before the space is filled) the step the centre runs by. VIBE_NPC_FAST (tests): the world runs
 // that much faster, so do the lights.
-void VulkanEngine::signals_tick(float dt) {
+void RoadFurnitureSys::signals_tick(float dt) {
     signals_setup();
     if (S().tried) crossings_setup();      // (after the lights: a junction's zebra obeys them)
     static const float fast = std::getenv("VIBE_NPC_FAST") ? float(std::atof(std::getenv("VIBE_NPC_FAST"))) : 1.0f;
@@ -704,9 +711,9 @@ void VulkanEngine::signals_tick(float dt) {
 }
 
 // (vspace_tick) the bars of the red lights in the one space of all vehicles
-void VulkanEngine::signals_space(npc::VehicleSpace& V) {
+void RoadFurnitureSys::signals_space(npc::VehicleSpace& V) {
     Signals& G = S();
-    gates_space(V, G.dt);                  // (the gates' booms: gates.cpp)
+    eng.sys<DoorsSys>().gates_space(V, G.dt);                  // (the gates' booms: gates.cpp)
     crossings_report(G.dt);
     if (G.sigs.empty()) { if (srv_world().crossings.count() > 0) srv().step_lights(G.dt); return; }
     // THE CENTRE: it sees the space as the last step left it (every system's vehicles; the bars are no vehicles)
@@ -731,9 +738,9 @@ void VulkanEngine::signals_space(npc::VehicleSpace& V) {
 }
 
 // (npc_feed_obstacles) ... and as things that stand on the road, for the traffic and the commuters
-void VulkanEngine::signals_obstacles(std::vector<npc::Obstacle>& obs) const {
+void RoadFurnitureSys::signals_obstacles(std::vector<npc::Obstacle>& obs) const {
     const Signals& G = S();
-    gates_obstacles(obs);
+    eng.sys<DoorsSys>().gates_obstacles(obs);
     for (size_t k = 0; k < G.sigs.size(); ++k) {
         const Sig& s = G.sigs[k];
         if (!s.barred) continue;
@@ -744,34 +751,34 @@ void VulkanEngine::signals_obstacles(std::vector<npc::Obstacle>& obs) const {
     crossings_obstacles(obs);      // (the bars before the zebras: places/crossings.cpp)
 }
 
-void VulkanEngine::signals_parts(std::vector<const CastleMeshGpu*>& out) const {
+void RoadFurnitureSys::signals_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (!globe::current().home) return;
     const Signals& G = S();
-    const glm::vec3 eye = player_.eye_position();
-    gates_parts(out);
-    beach_party_parts(out);      // (the beach bar's rig: places/beach.cpp)
-    party_parts(out);            // (the party centre: pins, balls, the show - places/party_centre.cpp)
-    tower_parts(out);            // (the tower lifts' floor indicators: places/tower.cpp)
-    for (const CastleMeshGpu& g : sig_dress_) if (glm::distance(0.5f * (g.bmin + g.bmax), eye) < 1200.0f) out.push_back(&g);      // (the gate, the stop lines)
-    for (size_t k = 0; k < G.sigs.size() && k < sig_pole_.size(); ++k) {
+    const glm::vec3 eye = eng.player_.eye_position();
+    eng.sys<DoorsSys>().gates_parts(out);
+    eng.sys<TownLifeSys>().beach_party_parts(out);      // (the beach bar's rig: places/beach.cpp)
+    eng.sys<PartySys>().party_parts(out);            // (the party centre: pins, balls, the show - places/party_centre.cpp)
+    eng.sys<TowerSys>().tower_parts(out);            // (the tower lifts' floor indicators: places/tower.cpp)
+    for (const CastleMeshGpu& g : eng.sig_dress_) if (glm::distance(0.5f * (g.bmin + g.bmax), eye) < 1200.0f) out.push_back(&g);      // (the gate, the stop lines)
+    for (size_t k = 0; k < G.sigs.size() && k < eng.sig_pole_.size(); ++k) {
         const Sig& s = G.sigs[k];
         if (glm::distance(s.foot, eye) > 900.0f) continue;
-        for (const CastleMeshGpu& g : sig_pole_[k]) out.push_back(&g);
+        for (const CastleMeshGpu& g : eng.sig_pole_[k]) out.push_back(&g);
         const int st = std::clamp(G.light(s), 0, 2);
-        for (const CastleMeshGpu& g : sig_lamp_[k * 3 + size_t(2 - st)]) out.push_back(&g);      // (state 0 green -> lamp 2, 2 red -> lamp 0)
+        for (const CastleMeshGpu& g : eng.sig_lamp_[k * 3 + size_t(2 - st)]) out.push_back(&g);      // (state 0 green -> lamp 2, 2 red -> lamp 0)
     }
     for (const Rep& r : G.reps) {
         if (glm::distance(r.foot, eye) > 900.0f) continue;
-        for (const CastleMeshGpu& g : sig_pole_[r.body]) out.push_back(&g);
+        for (const CastleMeshGpu& g : eng.sig_pole_[r.body]) out.push_back(&g);
         const int st = std::clamp(G.centre.light(r.junction, r.approach), 0, 2);
-        for (const CastleMeshGpu& g : sig_lamp_[r.lamp + size_t(2 - st)]) out.push_back(&g);
+        for (const CastleMeshGpu& g : eng.sig_lamp_[r.lamp + size_t(2 - st)]) out.push_back(&g);
     }
     for (const Ped& p : G.peds) {
         if (glm::distance(p.foot, eye) > 300.0f) continue;
-        for (const CastleMeshGpu& g : sig_pole_[p.body]) out.push_back(&g);
+        for (const CastleMeshGpu& g : eng.sig_pole_[p.body]) out.push_back(&g);
         const auto& JS = G.centre.junctions();
         const bool walk = p.junction < int(JS.size()) && npc::cx_walk_green(JS[size_t(p.junction)].phase, JS[size_t(p.junction)].stage, p.walk);
-        for (const CastleMeshGpu& g : sig_lamp_[p.lamp + (walk ? 1 : 0)]) out.push_back(&g);
+        for (const CastleMeshGpu& g : eng.sig_lamp_[p.lamp + (walk ? 1 : 0)]) out.push_back(&g);
     }
 }
 

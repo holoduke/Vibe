@@ -13,6 +13,8 @@
 // 5 cm: each new pair is logged as it begins, and every 600 frames a census - vehicles in the space,
 // overlapping pairs now, frames with any, the most at once - split into NPC with NPC and NPC with a player's car).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -57,22 +59,22 @@ bool vspace_off() { static const bool off = std::getenv("VIBE_NO_VSPACE") != nul
 npc::VehicleSpace* vspace_ptr() { return vspace_off() ? nullptr : &the_space(); }
 
 // (npc_tick, the stepping machine's, before the systems step) the players in the space, the systems given it
-void VulkanEngine::vspace_tick(const std::vector<glm::vec3>& feet, const std::vector<glm::vec3>& eyes, const std::vector<glm::vec2>& eye_dirs) {
+void TownWorkSys::vspace_tick(const std::vector<glm::vec3>& feet, const std::vector<glm::vec3>& eyes, const std::vector<glm::vec2>& eye_dirs) {
     npc::VehicleSpace* S = vspace_off() ? nullptr : &the_space();
-    if (npc_) npc_->set_space(S);
-    if (medic_ && medic_->sim && !medic_->sim->replica()) { medic_->sim->set_space(S); medic_->sim->set_planner(npc_ ? &npc_->planner() : nullptr); }
-    if (quarry_ && quarry_->sim && !quarry_->sim->replica()) quarry_->sim->set_space(S);
+    if (eng.npc_) eng.npc_->set_space(S);
+    if (eng.medic_ && eng.medic_->sim && !eng.medic_->sim->replica()) { eng.medic_->sim->set_space(S); eng.medic_->sim->set_planner(eng.npc_ ? &eng.npc_->planner() : nullptr); }
+    if (eng.quarry_ && eng.quarry_->sim && !eng.quarry_->sim->replica()) eng.quarry_->sim->set_space(S);
     // (2026-12-07, the owner: "some cars can ghost through other cars. tow trucks for example". THE ROAD WORKS were never
     //  given the space in the game - only the server module's own loop did (server.cpp), which the game does not run: the
     //  repair teams' vehicles and the recovery trucks were in nobody's space and their guard was off - they drove through
     //  everything and everything through them. Found with VIBE_LOG_OVERLAP_DRAWN: the drawn truck and a commuter in each
     //  other, and no recovery truck in the space at all.)
-    if (works_ && works_->sim && !works_->sim->replica()) works_->sim->set_space(S);
+    if (eng.works_ && eng.works_->sim && !eng.works_->sim->replica()) eng.works_->sim->set_space(S);
     if (!S) return;
     S->set_eyes(eyes, eye_dirs);
     S->drop_system(npc::VSys::Player);
-    for (size_t i = 0; i < jeep_all_.size(); ++i) {
-        const JeepState& J = *jeep_all_[i];
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i) {
+        const JeepState& J = *eng.jeep_all_[i];
         if (!J.loaded || !J.posed) continue;
         float hx, z0, z1; J.body_box(hx, z0, z1);
         const glm::vec3 c(J.st.body * glm::vec4(0.0f, 0.0f, 0.5f * (z0 + z1), 1.0f));
@@ -82,7 +84,7 @@ void VulkanEngine::vspace_tick(const std::vector<glm::vec3>& feet, const std::ve
         if (std::isfinite(J.st.velocity.x + J.st.velocity.z)) b.vel = glm::vec2(J.st.velocity.x, J.st.velocity.z);
         S->put(b);
     }
-    signals_space(*S);                     // (the red traffic lights' bars: signals.cpp)
+    eng.sys<RoadFurnitureSys>().signals_space(*S);                     // (the red traffic lights' bars: signals.cpp)
     S->drop_system(npc::VSys::Walker);
     for (size_t i = 0; i < feet.size(); ++i)
         S->put(npc::vs_box(npc::vs_key(npc::VSys::Walker, uint32_t(i)), feet[i], 0.0f, 0.35f, 0.35f, 0.0f, npc::kVsPerson));
@@ -91,7 +93,7 @@ void VulkanEngine::vspace_tick(const std::vector<glm::vec3>& feet, const std::ve
 // A car put at `pos` facing `yaw` (as a View's): would it touch any vehicle or anybody on foot of the space? (The
 // players' parked cars are put in their bays a few seconds into the game, when the NPC world is already alive: one
 // stood on a man walking across the car park - npc/vehicle_space.h. Without a space: free.)
-bool VulkanEngine::vspace_free(glm::vec3 pos, float yaw, float half_l, float half_w) const {
+bool TownWorkSys::vspace_free(glm::vec3 pos, float yaw, float half_l, float half_w) const {
     if (vspace_off()) return true;
     return the_space().free(npc::vs_box(npc::vs_key(npc::VSys::None, 0xFFFFFFu), pos, yaw, half_l, half_w), 0.3f);
 }
@@ -180,11 +182,11 @@ void jam_meter(npc::VehicleSpace& S, glm::vec3 eye) {
 }
 }  // namespace
 
-void VulkanEngine::vspace_check() {
+void TownWorkSys::vspace_check() {
     static const bool lg = std::getenv("VIBE_LOG_OVERLAP") != nullptr;
     static const bool ls = std::getenv("VIBE_LOG_SIREN") != nullptr;
     static const bool cam = std::getenv("VIBE_SIREN_CAM") != nullptr;
-    if (vspace_off() || (npc_ && npc_->replica())) return;
+    if (vspace_off() || (eng.npc_ && eng.npc_->replica())) return;
     npc::VehicleSpace& S = the_space();
     // VIBE_SIREN_CAM=1: the eye goes with the first ambulance whose siren is on - 16 m behind it, 7 m up, looking
     // 30 m ahead of it (to see the cars ahead make way). VIBE_LOG_SIREN=1: once a second, every siren and what is
@@ -197,13 +199,13 @@ void VulkanEngine::vspace_check() {
             const glm::vec2 f = a->fwd();
             if (cam && all.empty()) {
                 const glm::vec2 e = a->c - f * 16.0f, t = a->c + f * 30.0f;
-                player_.position = glm::vec3(e.x, a->y + 7.0f, e.y);
-                player_.velocity = glm::vec3(0.0f);
-                const glm::vec3 d = glm::vec3(t.x, a->y + 1.0f, t.y) - player_.eye_position();
-                player_.yaw = std::atan2(d.x, -d.z);
-                player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
-                prev_player_position_ = player_.position;
-                globe_moved_player_ = true;
+                eng.player_.position = glm::vec3(e.x, a->y + 7.0f, e.y);
+                eng.player_.velocity = glm::vec3(0.0f);
+                const glm::vec3 d = glm::vec3(t.x, a->y + 1.0f, t.y) - eng.player_.eye_position();
+                eng.player_.yaw = std::atan2(d.x, -d.z);
+                eng.player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+                eng.prev_player_position_ = eng.player_.position;
+                eng.globe_moved_player_ = true;
             }
             all.push_back(a);
             // VIBE_TEST_YIELD=1: once the ambulance is on the course, three slow cars (9 m/s) of the traffic are put
@@ -212,7 +214,7 @@ void VulkanEngine::vspace_check() {
             // the siren, is 2 m or more right of its line (pulled over), whatever --screenshot-after says.
             static const bool ty = std::getenv("VIBE_TEST_YIELD") != nullptr;
             static bool added = false, shot = false;
-            if (ty && !added && npc_ && highway::ready()) {
+            if (ty && !added && eng.npc_ && highway::ready()) {
                 const auto& P = highway::line_points(0);
                 size_t bi = 0; float bd = 1e9f;
                 for (size_t i = 0; i < P.size(); ++i) { const float d = glm::distance(glm::vec2(P[i].x, P[i].z), a->c); if (d < bd) { bd = d; bi = i; } }
@@ -223,27 +225,27 @@ void VulkanEngine::vspace_check() {
                     const int dir = glm::dot(t, f) >= 0.0f ? 1 : -1;
                     const float L = highway::course_length();
                     for (float d : { 80.0f, 110.0f, 140.0f }) {
-                        const int id = npc_->add_car(std::fmod(s + float(dir) * d + 4.0f * L, L), dir, 9.0f);
-                        if (id >= 0 && size_t(id) < npc_->state().size())
-                            log::infof("[siren] test: a slow car (%d) put %.0f m ahead of %s at (%.0f, %.0f)", id, d, npc::VehicleSpace::name(a->key).c_str(), npc_->state()[size_t(id)].pos.x, npc_->state()[size_t(id)].pos.z);
+                        const int id = eng.npc_->add_car(std::fmod(s + float(dir) * d + 4.0f * L, L), dir, 9.0f);
+                        if (id >= 0 && size_t(id) < eng.npc_->state().size())
+                            log::infof("[siren] test: a slow car (%d) put %.0f m ahead of %s at (%.0f, %.0f)", id, d, npc::VehicleSpace::name(a->key).c_str(), eng.npc_->state()[size_t(id)].pos.x, eng.npc_->state()[size_t(id)].pos.z);
                     }
                     added = true;
                 }
             }
-            if (cam && !shot && !opts_.screenshot_path.empty()) {
+            if (cam && !shot && !eng.opts_.screenshot_path.empty()) {
                 std::vector<const npc::VBox*> nb;
                 S.around(a->c, 40.0f, nb);
                 for (const npc::VBox* o : nb) {
                     const glm::vec2 rel = o->c - a->c;
                     const float along = glm::dot(rel, f), right = -(rel.x * f.y - rel.y * f.x);
                     if (o == a || along < 6.0f || right < 2.0f || right > 5.0f || glm::dot(o->fwd(), f) < 0.8f || glm::length(a->vel) < 3.0f) continue;
-                    opts_.screenshot_after_frames = int(frame_number_) + 2;
+                    eng.opts_.screenshot_after_frames = int(eng.frame_number_) + 2;
                     shot = true;
                     log::infof("[siren] cam: %s %.0f m ahead of %s, %.1f m right of its line at %.1f m/s - the screenshot", npc::VehicleSpace::name(o->key).c_str(), along, npc::VehicleSpace::name(a->key).c_str(), right, glm::length(o->vel));
                     break;
                 }
             }
-            if (ls && frame_number_ % 60 == 0) {
+            if (ls && eng.frame_number_ % 60 == 0) {
                 std::string ahead;
                 std::vector<const npc::VBox*> nb;
                 S.around(a->c, 120.0f, nb);
@@ -261,7 +263,7 @@ void VulkanEngine::vspace_check() {
             }
         }
     }
-    jam_meter(S, player_.eye_position());
+    jam_meter(S, eng.player_.eye_position());
     // VIBE_JAM_CAM=<dx>,<dy>,<dz>: the eye at that offset from the first hole in the road (a bomb's crater) once there is
     // one, looking at it - pictures of the queue at the hole, the cars going round it, turning, parking (the jam ladder)
     if (static const char* jc = std::getenv("VIBE_JAM_CAM"); jc) {
@@ -269,14 +271,14 @@ void VulkanEngine::vspace_check() {
         static bool have = false; static glm::vec3 hole{0.0f};
         if (!have) {
             std::vector<const npc::VBox*> nb;
-            S.around(glm::vec2(player_.position.x, player_.position.z), 3000.0f, nb);
+            S.around(glm::vec2(eng.player_.position.x, eng.player_.position.z), 3000.0f, nb);
             for (const npc::VBox* b : nb) if (npc::vs_sys(b->key) == npc::VSys::Hazard && npc::vs_index(b->key) < 0x800000u) { hole = glm::vec3(b->c.x, b->y, b->c.y); have = true; break; }
         }
         if (have) {
-            player_.position = hole + off; player_.velocity = glm::vec3(0.0f);
-            const glm::vec3 d = hole - player_.eye_position();
-            player_.yaw = std::atan2(d.x, -d.z); player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
-            prev_player_position_ = player_.position; globe_moved_player_ = true;
+            eng.player_.position = hole + off; eng.player_.velocity = glm::vec3(0.0f);
+            const glm::vec3 d = hole - eng.player_.eye_position();
+            eng.player_.yaw = std::atan2(d.x, -d.z); eng.player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+            eng.prev_player_position_ = eng.player_.position; eng.globe_moved_player_ = true;
         }
     }
     if (!lg) return;
@@ -293,8 +295,8 @@ void VulkanEngine::vspace_check() {
         const bool player = npc::vs_sys(p.first) == npc::VSys::Player || npc::vs_sys(p.second) == npc::VSys::Player;
         ++L.pairs_begun; if (!player) ++L.npc_pairs_begun;
         std::string who;           // (somebody of the NPC world: what he is doing - its view)
-        if (npc_ && npc::vs_sys(p.second) == npc::VSys::People && npc::vs_index(p.second) < npc_->state().size()) {
-            const npc::View& v = npc_->state()[npc::vs_index(p.second)];
+        if (eng.npc_ && npc::vs_sys(p.second) == npc::VSys::People && npc::vs_index(p.second) < eng.npc_->state().size()) {
+            const npc::View& v = eng.npc_->state()[npc::vs_index(p.second)];
             char wb[96]; std::snprintf(wb, sizeof(wb), " (pose %d, act %d, car %d)", int(v.pose), int(v.act), int(v.car == npc::kNoCar ? -1 : int(v.car))); who = wb;
         }
         if (L.pairs_begun <= 200 && a && b)

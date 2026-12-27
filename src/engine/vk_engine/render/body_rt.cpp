@@ -14,6 +14,7 @@
 // and the small-object shadow map (clutter_shadow.cpp) already puts it on the ground.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
@@ -268,7 +269,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         if (person && !built_in && people_ && people_->ok) { const PersonLook L = people_look(person, dress); S = glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width)); }
         cand[nc++] = { d2, model * S, prev * S, palette, person, dress, build, outfit };
     };
-    if (body_drawn_) { const int before = nc; add(body_model_, body_model_, body_palette_, 0u, 0u, uint8_t(player_build_), false, uint8_t(player_outfit_now())); if (nc > before) cand[before].own = true; }      // (at the wheel the player is not where the camera is: no body, no shadow of one)
+    if (body_drawn_) { const int before = nc; add(body_model_, body_model_, body_palette_, 0u, 0u, uint8_t(player_build_), false, uint8_t(sys<BodySys>().player_outfit_now())); if (nc > before) cand[before].own = true; }      // (at the wheel the player is not where the camera is: no body, no shadow of one)
     if (net_)
         for (const MpAvatar& a : mp_->avatars)
             if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, a.outfit);
@@ -321,7 +322,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
             }
         }
         kind[k] = kinds[ki];
-        static const int kHeadBone = body_bone("Head"), kFaceLast = body_bone("RightBrow");      // (the face's front pulled in deeper - skin_rt.comp)
+        static const int kHeadBone = sys<BodySys>().body_bone("Head"), kFaceLast = sys<BodySys>().body_bone("RightBrow");      // (the face's front pulled in deeper - skin_rt.comp)
         struct { uint32_t palette, count, dst; float inset; uint32_t src, head, face_last; } pc{ uint32_t(c.palette), kind[k].vcount, k * body_rt_verts_, kInset, kind[k].vfirst,
                                                                                     uint32_t(kHeadBone < 0 ? 0xFFFF : kHeadBone), uint32_t(kFaceLast < 0 ? 0 : kFaceLast) };
         vkCmdPushConstants(cmd, body_rt_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);

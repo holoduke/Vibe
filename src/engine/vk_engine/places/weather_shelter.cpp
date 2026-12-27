@@ -19,6 +19,7 @@
 // VIBE_NO_SHELTER_MAP=1: off (the listed shelter boxes only, as before).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/shelter_refresh.h"
@@ -40,9 +41,9 @@ struct ShelterPC { glm::vec4 win; glm::vec4 ray; glm::ivec4 scroll; };
 static_assert(sizeof(ShelterPC) == 48);
 }
 
-void VulkanEngine::weather_shelter_init() {
-    if (!env_) return;
-    auto& S = env_->shelter;
+void OutdoorSys::weather_shelter_init() {
+    if (!eng.env_) return;
+    auto& S = eng.env_->shelter;
     if (S.image || S.failed) return;
     // the image (always in GENERAL: written by the compute pass, sampled by the ground)
     VkImageCreateInfo ici{};
@@ -56,22 +57,22 @@ void VulkanEngine::weather_shelter_init() {
     ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci, &S.image, &S.alloc, nullptr), "shelter map");
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &S.image, &S.alloc, nullptr), "shelter map");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = S.image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = ici.format;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &S.view), "shelter map view");
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &S.view), "shelter map view");
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     si.maxLod = 0.0f;
-    vk_check(vkCreateSampler(device_, &si, nullptr, &S.sampler), "shelter map sampler");
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &S.sampler), "shelter map sampler");
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         vkinit::transition_image(cb, S.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
         VkClearColorValue none{ { -1000.0f, 0.0f, -1000.0f, -1000.0f } };
         VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
@@ -82,9 +83,9 @@ void VulkanEngine::weather_shelter_init() {
         VkDescriptorImageInfo ii{ S.sampler, S.view, VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet = scene_desc_set_; w.dstBinding = descriptors::kWeatherShelter; w.descriptorCount = 1;
+        w.dstSet = eng.scene_desc_set_; w.dstBinding = descriptors::kWeatherShelter; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     }
     // the tracing pass: its own set (TLAS, the image as storage)
     {
@@ -95,29 +96,29 @@ void VulkanEngine::weather_shelter_init() {
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = 2; lci.pBindings = b;
-        vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &S.set_layout), "shelter layout");
+        vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &S.set_layout), "shelter layout");
         VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
-        vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &S.pool), "shelter pool");
+        vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &S.pool), "shelter pool");
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = S.pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &S.set_layout;
-        vk_check(vkAllocateDescriptorSets(device_, &dai, &S.set), "shelter set");
+        vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &S.set), "shelter set");
         VkDescriptorImageInfo si2{ VK_NULL_HANDLE, S.view, VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w.dstSet = S.set; w.dstBinding = 1; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; w.pImageInfo = &si2;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
         VkPushConstantRange pr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ShelterPC) };
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         plci.setLayoutCount = 1; plci.pSetLayouts = &S.set_layout;
         plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pr;
-        vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &S.layout), "shelter pipeline layout");
-        VkShaderModule m = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/weather_shelter.comp.spv");
+        vk_check(vkCreatePipelineLayout(eng.device_, &plci, nullptr, &S.layout), "shelter pipeline layout");
+        VkShaderModule m = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/weather_shelter.comp.spv");
         if (!m) { log::warnf("[weather] shelter map: no shader - the listed shelters only"); S.failed = true; return; }
         VkComputePipelineCreateInfo cci{};
         cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -126,54 +127,54 @@ void VulkanEngine::weather_shelter_init() {
         cci.stage.module = m;
         cci.stage.pName = "main";
         cci.layout = S.layout;
-        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &S.pipeline), "shelter pipeline");
-        vkDestroyShaderModule(device_, m, nullptr);
+        vk_check(vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &S.pipeline), "shelter pipeline");
+        vkDestroyShaderModule(eng.device_, m, nullptr);
     }
     log::infof("[weather] shelter map %ux%u at %.1f m ready", kShelterTexels, kShelterTexels, double(kShelterTexel));
 }
 
-void VulkanEngine::weather_shelter_destroy() {
-    if (!env_) return;
-    auto& S = env_->shelter;
-    if (S.pipeline) vkDestroyPipeline(device_, S.pipeline, nullptr);
-    if (S.layout) vkDestroyPipelineLayout(device_, S.layout, nullptr);
-    if (S.pool) vkDestroyDescriptorPool(device_, S.pool, nullptr);
-    if (S.set_layout) vkDestroyDescriptorSetLayout(device_, S.set_layout, nullptr);
-    if (S.sampler) vkDestroySampler(device_, S.sampler, nullptr);
-    if (S.view) vkDestroyImageView(device_, S.view, nullptr);
-    if (S.image) vmaDestroyImage(allocator_, S.image, S.alloc);
+void OutdoorSys::weather_shelter_destroy() {
+    if (!eng.env_) return;
+    auto& S = eng.env_->shelter;
+    if (S.pipeline) vkDestroyPipeline(eng.device_, S.pipeline, nullptr);
+    if (S.layout) vkDestroyPipelineLayout(eng.device_, S.layout, nullptr);
+    if (S.pool) vkDestroyDescriptorPool(eng.device_, S.pool, nullptr);
+    if (S.set_layout) vkDestroyDescriptorSetLayout(eng.device_, S.set_layout, nullptr);
+    if (S.sampler) vkDestroySampler(eng.device_, S.sampler, nullptr);
+    if (S.view) vkDestroyImageView(eng.device_, S.view, nullptr);
+    if (S.image) vmaDestroyImage(eng.allocator_, S.image, S.alloc);
     S = {};
 }
 
 // The scene UBO is staged BEFORE dispatch. Derive the same window for
 // both calls instead of publishing last frame's corner on a snap.
-glm::vec4 VulkanEngine::weather_shelter_window() const {
+glm::vec4 OutdoorSys::weather_shelter_window() const {
     static const bool off = [] { const char* e = std::getenv("VIBE_NO_SHELTER_MAP"); return e && *e && *e != '0'; }();
-    if (off || !env_ || !env_->shelter.pipeline || !ptlas::binding.buffer) return glm::vec4(0.0f);
-    if (env_->rain <= 0.01f && env_->ws.film <= 0.01f && env_->ws.puddle <= 0.01f &&
-        env_->snow < 2.0f / 255.0f) return glm::vec4(0.0f);
-    const glm::vec3 eye = player_.eye_position();
+    if (off || !eng.env_ || !eng.env_->shelter.pipeline || !ptlas::binding.buffer) return glm::vec4(0.0f);
+    if (eng.env_->rain <= 0.01f && eng.env_->ws.film <= 0.01f && eng.env_->ws.puddle <= 0.01f &&
+        eng.env_->snow < 2.0f / 255.0f) return glm::vec4(0.0f);
+    const glm::vec3 eye = eng.player_.eye_position();
     const float half = 0.5f * float(kShelterTexels) * kShelterTexel;
     const glm::vec2 corner(std::floor((eye.x - half) / kShelterSnap) * kShelterSnap, std::floor((eye.z - half) / kShelterSnap) * kShelterSnap);
     const float base = std::floor(eye.y / 32.0f) * 32.0f;
     return glm::vec4(corner, 2.0f * half, base);
 }
 
-void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
-    if (!env_) return;
-    auto& S = env_->shelter;
+void OutdoorSys::weather_shelter_dispatch(VkCommandBuffer cmd) {
+    if (!eng.env_) return;
+    auto& S = eng.env_->shelter;
     const glm::vec4 window = weather_shelter_window();
     if (window.z <= 0.0f) { S.valid = false; return; }
     const glm::vec2 corner(window);
     const float base = window.w;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     if (S.tlas_bound != ptlas::binding.buffer) {
-        wait_gpu_frames_idle();
+        eng.wait_gpu_frames_idle();
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.pBufferInfo = &ptlas::binding;
         w.dstSet = S.set; w.dstBinding = 0; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
         S.tlas_bound = ptlas::binding.buffer;
         S.valid = false;
     }

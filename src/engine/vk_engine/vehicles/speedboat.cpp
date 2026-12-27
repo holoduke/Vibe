@@ -9,6 +9,12 @@
 //   boat_net_*      a boat goes over the wire as an aircraft does (net::PlaneState, numbers from net::kBoatFirst)
 // Hooks: VIBE_TEST_BOAT=<frame>[,<boat>[,<throttle>[,<steer>[,<camera>]]]] sits in a boat and drives it; VIBE_LOG_BOAT=1.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/yachts.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/state/speedboat.h"
 #include "engine/speedboat_wake.h"
@@ -91,13 +97,13 @@ float under_bridge(float ground, float x, float z, float water) {
 }
 } // namespace
 
-bool SpeedboatsSys::boat_driving() const { return e.speedboats_ && e.speedboats_->at >= 0; }
-bool SpeedboatsSys::boat_cockpit() const { return boat_driving() && (e.speedboats_->cam == 1 || e.speedboats_->cam == 5); }
-float SpeedboatsSys::boat_fov_extra() const { return boat_driving() ? e.speedboats_->fov : 0.0f; }
+bool SpeedboatsSys::boat_driving() const { return eng.speedboats_ && eng.speedboats_->at >= 0; }
+bool SpeedboatsSys::boat_cockpit() const { return boat_driving() && (eng.speedboats_->cam == 1 || eng.speedboats_->cam == 5); }
+float SpeedboatsSys::boat_fov_extra() const { return boat_driving() ? eng.speedboats_->fov : 0.0f; }
 
 // The model, once somebody comes near a boat: read on another thread, then one record a part and boat.
 void SpeedboatsSys::boat_load() {
-    SpeedboatState& S = *e.speedboats_;
+    SpeedboatState& S = *eng.speedboats_;
     if (S.made) return;
     if (!S.asked) {
         S.asked = true;
@@ -134,8 +140,8 @@ void SpeedboatsSys::boat_load() {
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
         stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()), m.verts.size(), m.idx.data(), m.idx.size(), std::move(S.lods[S.next]));
-        std::vector<CastleMeshGpu> one{ e.make_mesh_part(m) };
-        e.build_mesh_part_blas(one);
+        std::vector<CastleMeshGpu> one{ eng.sys<PackagesSys>().make_mesh_part(m) };
+        eng.sys<PackagesSys>().build_mesh_part_blas(one);
         one[0].articulated = one[0].afloat = true;
         S.model.push_back(one[0]);
         for (int i = 0; i < kCount; ++i) {
@@ -155,30 +161,30 @@ void SpeedboatsSys::boat_load() {
 }
 
 void SpeedboatsSys::boat_unload() {
-    SpeedboatState& S = *e.speedboats_;
+    SpeedboatState& S = *eng.speedboats_;
     if (S.loading.valid()) {                                  // (still being read: let go of once it is there)
         if (S.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
         S.loading.get();
     }
     for (auto& o : S.boats) o.parts.clear();                  // (records only: the geometry is the model's)
     const size_t n = S.model.size();
-    e.destroy_mesh_parts(S.model);                              // (freed once the frames that may still use it are done)
+    eng.sys<PackagesSys>().destroy_mesh_parts(S.model);                              // (freed once the frames that may still use it are done)
     S.model.clear(); S.groups = {}; S.lods.clear(); S.next = 0;
     S.asked = S.made = false;
     log::infof("[boat] the model given back: %zu parts", n);
 }
 
 void SpeedboatsSys::boats_destroy() {
-    if (!e.speedboats_) return;
-    if (e.speedboats_->loading.valid()) e.speedboats_->loading.wait();
-    if (e.physics_) for (auto& o : e.speedboats_->boats) o.b.release(*e.physics_);
-    e.destroy_mesh_parts(e.speedboats_->model);
-    delete e.speedboats_; e.speedboats_ = nullptr;
+    if (!eng.speedboats_) return;
+    if (eng.speedboats_->loading.valid()) eng.speedboats_->loading.wait();
+    if (eng.physics_) for (auto& o : eng.speedboats_->boats) o.b.release(*eng.physics_);
+    eng.sys<PackagesSys>().destroy_mesh_parts(eng.speedboats_->model);
+    delete eng.speedboats_; eng.speedboats_ = nullptr;
 }
 
 bool SpeedboatsSys::boat_use() {
-    if (!e.speedboats_ || e.state_ != State::Playing || !globe::current().home) return false;
-    SpeedboatState& S = *e.speedboats_;
+    if (!eng.speedboats_ || eng.state_ != State::Playing || !globe::current().home) return false;
+    SpeedboatState& S = *eng.speedboats_;
     if (S.at >= 0) {
         auto& o = S.boats[S.at];
         if (glm::length(o.b.v) > 5.0f) return true;                       // (under way: slow down first)
@@ -190,8 +196,8 @@ bool SpeedboatsSys::boat_use() {
             for (float side : { -2.1f, 2.1f, -3.1f, 3.1f, 0.0f }) {
                 if (found || (side == 0.0f && std::abs(along) < 4.0f)) continue;
                 const glm::vec3 p = c + right * side + fwd * along;
-                float y = under_bridge(e.car_ground(p.x, p.z), p.x, p.z, e.rt_.water_level);
-                if (e.physics_) if (const auto h = e.physics_->raycast_static(glm::vec3(p.x, c.y + 5.6f, p.z), glm::vec3(0, -1, 0), 6.9f); h.hit) y = std::max(y, h.position.y);
+                float y = under_bridge(eng.sys<CarGroundSys>().car_ground(p.x, p.z), p.x, p.z, eng.rt_.water_level);
+                if (eng.physics_) if (const auto h = eng.physics_->raycast_static(glm::vec3(p.x, c.y + 5.6f, p.z), glm::vec3(0, -1, 0), 6.9f); h.hit) y = std::max(y, h.position.y);
                 if (y < sea - 0.45f || y > c.y + 5.0f) continue;
                 out = glm::vec3(p.x, y, p.z); found = true;
             }
@@ -205,33 +211,33 @@ bool SpeedboatsSys::boat_use() {
         o.b.berth_yaw = near_home ? home.yaw : std::atan2(fwd.x, -fwd.z);
         o.b.moored = true;
         S.at = -1; S.fov = 0.0f;
-        e.player_.position = out + glm::vec3(0.0f, 0.92f, 0.0f); e.prev_player_position_ = e.player_.position;
-        e.player_.velocity = glm::vec3(0.0f); e.player_.pitch = 0.0f;
+        eng.player_.position = out + glm::vec3(0.0f, 0.92f, 0.0f); eng.prev_player_position_ = eng.player_.position;
+        eng.player_.velocity = glm::vec3(0.0f); eng.player_.pitch = 0.0f;
         log::infof("[boat] out at (%.1f, %.1f, %.1f), %s", out.x, out.y, out.z, found ? "ashore" : "into the water");
         return true;
     }
-    if (e.jeep_driving() || e.jeep_ride_ >= 0 || e.pilot_flying() || e.fly_mode_) return false;
+    if (eng.jeep_driving() || eng.jeep_ride_ >= 0 || eng.sys<PilotSys>().pilot_flying() || eng.fly_mode_) return false;
     int best = -1; float bd = kReach;
     for (int i = 0; i < kCount; ++i) {
         const auto& o = S.boats[i];
         if (o.manned || !o.b.id) continue;
-        const float d = beside(o.b.body, e.player_.position);
+        const float d = beside(o.b.body, eng.player_.position);
         if (d < bd) { bd = d; best = i; }
     }
     if (best < 0) return false;
     auto& o = S.boats[best];
     S.at = best; S.cam = test().frame >= 0 ? test().cam : 0; S.view_set = false; S.look_yaw = S.look_pitch = 0.0f;
-    o.manned = true; o.owner = my_id(e.net_); o.b.moored = false; o.b.in = {}; o.running = true; o.started = 0.0f; o.send_t = 0.0f;
-    if (e.world_sound_ && S.clips) e.world_sound_->play_at(ClipID::BoatStart, glm::vec3(o.b.body[3]), 0.9f);
+    o.manned = true; o.owner = my_id(eng.net_); o.b.moored = false; o.b.in = {}; o.running = true; o.started = 0.0f; o.send_t = 0.0f;
+    if (eng.world_sound_ && S.clips) eng.world_sound_->play_at(ClipID::BoatStart, glm::vec3(o.b.body[3]), 0.9f);
     log::infof("[boat] at the wheel of boat %d", best);
     return true;
 }
 
 void SpeedboatsSys::boat_tick(InputFrame& in, float dt) {
-    if (!e.speedboats_) {
-        e.speedboats_ = new SpeedboatState();
+    if (!eng.speedboats_) {
+        eng.speedboats_ = new SpeedboatState();
         for (int i = 0; i < kCount; ++i) {
-            auto& b = e.speedboats_->boats[i].b;
+            auto& b = eng.speedboats_->boats[i].b;
             b.berth = kBerth[i].at(); b.berth_yaw = kBerth[i].yaw;
             // VIBE_TEST_BOAT cameras 2 (wake), 3 (shafts), 4 (transom), 5 (helm looking aft), 6 (cockpit overhead), 7 (low beside the bow), 8 (high over the bow, looking aft), 9 (the driver, from over the port side)
             // start in the clear channel. Standard cameras start at the pontoon.
@@ -241,21 +247,21 @@ void SpeedboatsSys::boat_tick(InputFrame& in, float dt) {
             }
             // VIBE_TEST_BOAT_AT=<x>,<z>,<yaw>: with VIBE_TEST_BOAT, that boat starts there
             if (const char* e = std::getenv("VIBE_TEST_BOAT_AT"); e && test().frame >= 0 && test().boat == i) std::sscanf(e, "%f,%f,%f", &b.berth.x, &b.berth.z, &b.berth_yaw);
-            b.go_home(e.rt_.water_level);
-            e.speedboats_->boats[i].drawn = e.speedboats_->boats[i].drawn_prev = b.body;
+            b.go_home(eng.rt_.water_level);
+            eng.speedboats_->boats[i].drawn = eng.speedboats_->boats[i].drawn_prev = b.body;
         }
     }
-    SpeedboatState& S = *e.speedboats_;
+    SpeedboatState& S = *eng.speedboats_;
     {   // (streamed: read as somebody comes near a boat, given back when he has left them all - half as far again, so that it never flickers)
         float nearest = 1e9f;
-        if (globe::current().home) for (const auto& o : S.boats) nearest = std::min(nearest, glm::distance(e.player_.position, glm::vec3(o.b.body[3])));
+        if (globe::current().home) for (const auto& o : S.boats) nearest = std::min(nearest, glm::distance(eng.player_.position, glm::vec3(o.b.body[3])));
         if (nearest < kDrawn) boat_load();
         else if (S.asked && S.at < 0 && nearest > 1.5f * kDrawn) boat_unload();
     }
     // VIBE_TEST_BOAT: beside the boat at that frame, aboard on the first one it can be
     const Test& T = test();
-    if (T.frame >= 0 && int(e.frame_number_) >= T.frame && S.at < 0 && int(e.frame_number_) < T.frame + 600) {
-        e.player_.position = glm::vec3(S.boats[T.boat].b.body[3]) + glm::vec3(0.0f, 1.2f, 0.0f);
+    if (T.frame >= 0 && int(eng.frame_number_) >= T.frame && S.at < 0 && int(eng.frame_number_) < T.frame + 600) {
+        eng.player_.position = glm::vec3(S.boats[T.boat].b.body[3]) + glm::vec3(0.0f, 1.2f, 0.0f);
         boat_use();
     }
     if (S.at < 0) return;
@@ -264,7 +270,7 @@ void SpeedboatsSys::boat_tick(InputFrame& in, float dt) {
     if (std::abs(in.move_y) > 0.05f) thr = std::clamp(in.move_y, -1.0f, 1.0f);
     if (std::abs(in.move_x) > 0.05f) steer = std::clamp(in.move_x, -1.0f, 1.0f);
     if (T.frame >= 0) { thr = T.throttle; steer = T.steer; }
-    if (e.state_ != State::Playing) thr = steer = 0.0f;
+    if (eng.state_ != State::Playing) thr = steer = 0.0f;
     o.b.in = { thr, steer };
     if ((in.cam_key && !S.prev_cam) || (in.mid_mouse && !S.prev_mid)) { S.cam ^= 1; S.view_set = false; S.look_yaw = S.look_pitch = 0.0f; }
     S.prev_cam = in.cam_key; S.prev_mid = in.mid_mouse;
@@ -281,32 +287,32 @@ void SpeedboatsSys::boat_tick(InputFrame& in, float dt) {
 
 // One fixed step, before the world's own (game_loop.cpp).
 void SpeedboatsSys::boat_physics(float dt) {
-    if (!e.speedboats_ || !e.physics_) return;
-    SpeedboatState& S = *e.speedboats_;
-    const bool here = globe::current().home && e.rt_.water_enabled;
-    const double now = e.net_ ? e.net_->session_ms() * 0.001 : 0.0;
+    if (!eng.speedboats_ || !eng.physics_) return;
+    SpeedboatState& S = *eng.speedboats_;
+    const bool here = globe::current().home && eng.rt_.water_enabled;
+    const double now = eng.net_ ? eng.net_->session_ms() * 0.001 : 0.0;
     for (int i = 0; i < kCount; ++i) {
         auto& o = S.boats[i];
-        const bool mine = i == S.at, remote = o.owner && o.owner != my_id(e.net_) && now - o.heard < 4.0;
-        if (!mine && !remote && o.owner && o.owner != my_id(e.net_)) { o.owner = 0; o.manned = false; }      // (its driver has gone from the session)
+        const bool mine = i == S.at, remote = o.owner && o.owner != my_id(eng.net_) && now - o.heard < 4.0;
+        if (!mine && !remote && o.owner && o.owner != my_id(eng.net_)) { o.owner = 0; o.manned = false; }      // (its driver has gone from the session)
         const glm::vec3 p(o.b.body[3]);
-        const float away = glm::distance(p, e.player_.position);
+        const float away = glm::distance(p, eng.player_.position);
         if (!here || !o.b.in_range(away,mine,remote)) {
-            o.b.release(*e.physics_);
+            o.b.release(*eng.physics_);
             if (mine) S.at = -1;
             // left somewhere out of sight, and nobody has it: back at its berth
             const glm::vec3 berth = kBerth[i].at();
             // (2026-12-24, the owner: "when you leave the speedboat and travel away and come back the speedboat is gone": it went the moment he was 700 m
             //  away. It stays where it was left; only after a quarter of an hour with nobody near has the harbour fetched it)
             o.left = remote || away < 700.0f ? 0.0f : o.left + dt;
-            if (!remote && o.left > 900.0f && away > 700.0f && glm::distance(e.player_.position, berth) > 700.0f && glm::distance(p, berth) > 6.0f) {
-                o.b.berth = berth; o.b.berth_yaw = kBerth[i].yaw; o.b.go_home(e.rt_.water_level); o.owner = 0; o.manned = false;
+            if (!remote && o.left > 900.0f && away > 700.0f && glm::distance(eng.player_.position, berth) > 700.0f && glm::distance(p, berth) > 6.0f) {
+                o.b.berth = berth; o.b.berth_yaw = kBerth[i].yaw; o.b.go_home(eng.rt_.water_level); o.owner = 0; o.manned = false;
             }
             if (remote) { o.b.previous = o.b.body; o.b.place(o.net_p, 0.0f); const glm::mat4 r = glm::mat4_cast(o.net_q); for (int k = 0; k < 3; ++k) o.b.body[k] = r[k]; }
             continue;
         }
         o.left = 0.0f;
-        if (!o.b.id) { o.b.body[3].y = e.water_surface_live(p.x, p.z); if (!o.b.spawn(*e.physics_)) continue; }
+        if (!o.b.id) { o.b.body[3].y = eng.sys<WaterSys>().water_surface_live(p.x, p.z); if (!o.b.spawn(*eng.physics_)) continue; }
         if (remote) {
             // another machine drives it: steered to where that says it is now
             const float lead = glm::clamp(float(now - o.heard), 0.0f, 0.25f);
@@ -315,28 +321,28 @@ void SpeedboatsSys::boat_physics(float dt) {
             const glm::vec3 at = glm::mix(p + o.net_v * dt, want, k);
             const glm::quat q = glm::normalize(glm::slerp(glm::quat_cast(o.b.body), o.net_q, k));
             o.b.previous = o.b.body; o.b.body = glm::mat4_cast(q); o.b.body[3] = glm::vec4(at, 1.0f); o.b.v = o.net_v;
-            o.b.sample_props([&](float x,float z) { return Sea{e.water_surface_live(x,z),e.water_flow_at(x,z),under_bridge(e.car_ground(x,z),x,z,e.rt_.water_level)}; }, (o.b.tick&1)==0);
+            o.b.sample_props([&](float x,float z) { return Sea{eng.sys<WaterSys>().water_surface_live(x,z),eng.sys<WaterSys>().water_flow_at(x,z),under_bridge(eng.sys<CarGroundSys>().car_ground(x,z),x,z,eng.rt_.water_level)}; }, (o.b.tick&1)==0);
             o.b.tick=(o.b.tick+1)%120;
-            e.physics_->set_body_pose_h(o.b.handle, at, q, true); e.physics_->set_body_motion_h(o.b.handle, o.net_v, glm::vec3(0.0f));
+            eng.physics_->set_body_pose_h(o.b.handle, at, q, true); eng.physics_->set_body_motion_h(o.b.handle, o.net_v, glm::vec3(0.0f));
             continue;
         }
-        o.b.step(*e.physics_, dt, [&](float x, float z) { return Sea{ e.water_surface_live(x, z), e.water_flow_at(x, z), under_bridge(e.car_ground(x, z), x, z, e.rt_.water_level) }; }, away);
+        o.b.step(*eng.physics_, dt, [&](float x, float z) { return Sea{ eng.sys<WaterSys>().water_surface_live(x, z), eng.sys<WaterSys>().water_flow_at(x, z), under_bridge(eng.sys<CarGroundSys>().car_ground(x, z), x, z, eng.rt_.water_level) }; }, away);
         // the cargo ship under way: she gives way to nobody
-        if (e.cargo_ship_ && e.cargo_ship_->set) o.b.keep_out(*e.physics_, dt, glm::vec3(e.cargo_ship_->now[3]), { cargo_ship::kHalfLength + 0.8f, cargo_ship::kHalfBeam + 0.4f }, e.cargo_ship_->pose.vel, e.cargo_ship_->ahead());
-        e.yachts_keep_out([&](glm::vec3 mid, glm::vec2 half, glm::vec2 v) { o.b.keep_out(*e.physics_, dt, mid, half, v); });
+        if (eng.cargo_ship_ && eng.cargo_ship_->set) o.b.keep_out(*eng.physics_, dt, glm::vec3(eng.cargo_ship_->now[3]), { cargo_ship::kHalfLength + 0.8f, cargo_ship::kHalfBeam + 0.4f }, eng.cargo_ship_->pose.vel, eng.cargo_ship_->ahead());
+        eng.sys<YachtsSys>().yachts_keep_out([&](glm::vec3 mid, glm::vec2 half, glm::vec2 v) { o.b.keep_out(*eng.physics_, dt, mid, half, v); });
     }
 }
 
 void SpeedboatsSys::boat_after(float dt) {
-    if (!e.speedboats_) return;
-    SpeedboatState& S = *e.speedboats_;
-    const float a = glm::clamp(e.physics_accumulator_ / (1.0f / 120.0f), 0.0f, 1.0f);
-    const glm::vec3 ear = e.player_.eye_position();
+    if (!eng.speedboats_) return;
+    SpeedboatState& S = *eng.speedboats_;
+    const float a = glm::clamp(eng.physics_accumulator_ / (1.0f / 120.0f), 0.0f, 1.0f);
+    const glm::vec3 ear = eng.player_.eye_position();
     static uint32_t seed = 7; auto rnd = [] { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return float(seed >> 8) / 16777216.0f; };
     for (int i = 0; i < kCount; ++i) {
         auto& o = S.boats[i];
         o.drawn_prev = o.drawn;
-        if (!o.b.id && !o.manned) o.b.body[3].y = o.b.previous[3].y = e.rt_.water_level;      // (asleep: it rides the tide)
+        if (!o.b.id && !o.manned) o.b.body[3].y = o.b.previous[3].y = eng.rt_.water_level;      // (asleep: it rides the tide)
         o.drawn = between(o.b.previous, o.b.body, a);
         const bool jumped = glm::distance(glm::vec3(o.drawn[3]), glm::vec3(o.drawn_prev[3])) > 12.0f;
         if (jumped) o.drawn_prev = o.drawn;
@@ -421,7 +427,7 @@ void SpeedboatsSys::boat_after(float dt) {
                     burst(gpup::Spray, uint32_t(380.0f * h * fine_k), at, glm::vec3(0.2f, 0.04f, 0.2f) + glm::abs(fwd) * 0.9f, fwd * u * 0.5f + right * s * (3.0f + 3.0f * h) + glm::vec3(0, 2.0f + 2.5f * h, 0), 1.6f, 0.013f, 1.5f, 1.0f);
                     burst(gpup::Smoke, uint32_t(5.0f * h * fine_k), at, glm::vec3(0.4f, 0.1f, 0.4f), fwd * u * 0.4f + right * s * 2.0f + glm::vec3(0, 1.0f, 0), 0.7f, 0.45f, 1.1f, 0.12f);
                 }
-                if (e.world_sound_ && S.clips && o.slap_t <= 0.0f) { e.world_sound_->play_at(ClipID::BoatSlap, glm::vec3(o.drawn[3]), 0.25f + 0.6f * h, 0.12f, 0.1f); o.slap_t = 0.28f; }
+                if (eng.world_sound_ && S.clips && o.slap_t <= 0.0f) { eng.world_sound_->play_at(ClipID::BoatSlap, glm::vec3(o.drawn[3]), 0.25f + 0.6f * h, 0.12f, 0.1f); o.slap_t = 0.28f; }
             }
             // Distant fallback only. Rings in the local solver would inject
             // a second, circular splash into the propeller wash.
@@ -429,12 +435,12 @@ void SpeedboatsSys::boat_after(float dt) {
             if (o.ring > 2.2f && d < 150.0f) {
                 o.ring = 0.0f;
                 const auto tail=.5f*(o.b.prop_centre(0)+o.b.prop_centre(1));
-                if (!speedboat::has_local_wake({tail.x,tail.z})) e.add_water_ripple(tail.x, tail.z, 0.020f + 0.045f * k);
+                if (!speedboat::has_local_wake({tail.x,tail.z})) eng.sys<WaterSys>().add_water_ripple(tail.x, tail.z, 0.020f + 0.045f * k);
             }
         }
         o.b.slam = 0.0f; o.slap_t = std::max(0.0f, o.slap_t - dt);
         // ---- ITS SOUND: idling and running one over the other by the revs, the water along the hull by the speed
-        if (e.world_sound_ && S.clips) {
+        if (eng.world_sound_ && S.clips) {
             const bool on = o.manned && d < 700.0f;
             o.started += dt;
             const float up = o.running && o.started < 1.4f ? 0.0f : 1.0f;
@@ -442,9 +448,9 @@ void SpeedboatsSys::boat_after(float dt) {
             const bool alive = on || o.snd_vol > 0.01f;
             const sound_space::Shape engine{ 9.0f, 6500.0f, 700.0f }, wash{ 6.0f, 7000.0f, 260.0f };
             auto voice = [&](uint32_t& h, ClipID clip, const sound_space::Shape& sh, float level, float pitch) {
-                if (!alive || level < 0.004f) { if (h) e.world_sound_->source_stop(h); h = 0; return; }
-                if (!h) h = e.world_sound_->source_start(clip, sh, true, rnd() * 5.0f);
-                if (h) e.world_sound_->source_update(h, o.b.point({ 0.0f, 0.4f, 3.4f }), o.b.v, level, pitch);
+                if (!alive || level < 0.004f) { if (h) eng.world_sound_->source_stop(h); h = 0; return; }
+                if (!h) h = eng.world_sound_->source_start(clip, sh, true, rnd() * 5.0f);
+                if (h) eng.world_sound_->source_update(h, o.b.point({ 0.0f, 0.4f, 3.4f }), o.b.v, level, pitch);
             };
             const float r = o.b.rpm, run = glm::smoothstep(0.16f, 0.42f, r);
             voice(o.snd_idle, ClipID::BoatIdle, engine, o.snd_vol * 0.55f * std::sqrt(1.0f - run), 0.92f + 1.1f * r);
@@ -480,33 +486,33 @@ void SpeedboatsSys::boat_after(float dt) {
         S.eye.x = mid.x; S.eye.z = mid.z; S.eye.y += (mid.y - S.eye.y) * (1.0f - std::exp(-dt * 6.0f));      // (the chop is the boat's, not the picture's)
         const float back = S.cam==2 ? 24.f : 8.6f + 0.06f * v;
         eye = S.eye - look * back;
-        if (e.physics_) if (const auto h = e.physics_->raycast_static(S.eye, -look, back + 0.3f); h.hit) eye = S.eye - look * std::max(2.2f, glm::distance(h.position, S.eye) - 0.3f);
-        eye.y = std::max(eye.y, std::max(e.water_surface_live(eye.x, eye.z), under_bridge(e.car_ground(eye.x, eye.z), eye.x, eye.z, e.rt_.water_level)) + 0.55f);
+        if (eng.physics_) if (const auto h = eng.physics_->raycast_static(S.eye, -look, back + 0.3f); h.hit) eye = S.eye - look * std::max(2.2f, glm::distance(h.position, S.eye) - 0.3f);
+        eye.y = std::max(eye.y, std::max(eng.sys<WaterSys>().water_surface_live(eye.x, eye.z), under_bridge(eng.sys<CarGroundSys>().car_ground(eye.x, eye.z), eye.x, eye.z, eng.rt_.water_level)) + 0.55f);
     }
     S.view_set = true;
     S.fov += (7.0f * glm::smoothstep(8.0f, 26.0f, v) - S.fov) * std::min(1.0f, dt * 2.0f);
-    e.player_.yaw = std::remainder(y, 6.2831853f); e.player_.pitch = glm::clamp(p, -1.4f, 1.4f);
-    e.player_.position = eye - (e.player_.eye_position() - e.player_.position);
-    e.prev_player_position_ = e.player_.position; e.player_.velocity = o.b.v; e.player_.on_ground = true;
-    if (logs() && e.frame_number_ % 60 == 0)
+    eng.player_.yaw = std::remainder(y, 6.2831853f); eng.player_.pitch = glm::clamp(p, -1.4f, 1.4f);
+    eng.player_.position = eye - (eng.player_.eye_position() - eng.player_.position);
+    eng.prev_player_position_ = eng.player_.position; eng.player_.velocity = o.b.v; eng.player_.on_ground = true;
+    if (logs() && eng.frame_number_ % 60 == 0)
         log::infof("[boat] %d: %.1f m/s, at (%.1f, %.2f, %.1f), over the sea %.2f, trim %.1f deg, heel %.1f deg, revs %.2f, wet %.2f", S.at, double(o.b.speed()), double(c.x), double(c.y), double(c.z),
                    double(c.y - o.b.sea[3].y), double(glm::degrees(std::asin(glm::clamp(fwd.y, -1.0f, 1.0f)))), double(glm::degrees(std::asin(glm::clamp(o.drawn[0].y, -1.0f, 1.0f)))), double(o.b.rpm), double(o.b.wet));
 }
 
 void SpeedboatsSys::boat_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!e.speedboats_ || !globe::current().home) return;
-    const glm::vec3 eye = e.player_.eye_position();
-    for (const auto& o : e.speedboats_->boats) {
+    if (!eng.speedboats_ || !globe::current().home) return;
+    const glm::vec3 eye = eng.player_.eye_position();
+    for (const auto& o : eng.speedboats_->boats) {
         if (glm::distance(glm::vec3(o.drawn[3]), eye) > kDrawn) continue;
         for (const auto& p : o.parts) if (p.rig != SpeedboatState::Part::Fender || !o.manned) out.push_back(&p.g);
     }
 }
 
 bool SpeedboatsSys::boat_seat(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more) const {
-    if (!e.speedboats_) return false;
+    if (!eng.speedboats_) return false;
     const SpeedboatState::One* o = nullptr;
-    if (!player) { if (e.speedboats_->at >= 0) o = &e.speedboats_->boats[e.speedboats_->at]; }
-    else for (const auto& q : e.speedboats_->boats) if (q.manned && q.owner == player) o = &q;
+    if (!player) { if (eng.speedboats_->at >= 0) o = &eng.speedboats_->boats[eng.speedboats_->at]; }
+    else for (const auto& q : eng.speedboats_->boats) if (q.manned && q.owner == player) o = &q;
     if (!o) return false;
     const glm::mat4& B = o->drawn;
     auto at = [&](glm::vec3 p) { return glm::vec3(B * glm::vec4(p, 1.0f)); };
@@ -528,10 +534,10 @@ bool SpeedboatsSys::boat_seat(uint32_t player, glm::mat4& hip, glm::vec3& hand_l
 
 // The boats a walker or a swimmer meets, but for the one he sits in: short upright boxes along the hull.
 void SpeedboatsSys::boat_player_colliders(std::vector<collision::AABB>& out) const {
-    if (!e.speedboats_ || !globe::current().home) return;
+    if (!eng.speedboats_ || !globe::current().home) return;
     for (int i = 0; i < kCount; ++i) {
-        const auto& b = e.speedboats_->boats[i].b;
-        if (i == e.speedboats_->at || glm::distance(glm::vec3(b.body[3]), e.player_.position) > 14.0f) continue;
+        const auto& b = eng.speedboats_->boats[i].b;
+        if (i == eng.speedboats_->at || glm::distance(glm::vec3(b.body[3]), eng.player_.position) > 14.0f) continue;
         for (int k = 0; k < 8; ++k) {
             const float z = -3.0f + 0.86f * float(k), half = k == 0 ? 0.40f : k == 1 ? 0.75f : 1.02f;
             const glm::vec3 c = b.point({ 0.0f, 0.16f, z });
@@ -542,10 +548,10 @@ void SpeedboatsSys::boat_player_colliders(std::vector<collision::AABB>& out) con
 }
 
 void SpeedboatsSys::boat_net_send(float dt) {
-    if (!e.speedboats_ || !online(e.net_)) return;
+    if (!eng.speedboats_ || !online(eng.net_)) return;
     for (int i = 0; i < kCount; ++i) {
-        auto& o = e.speedboats_->boats[i];
-        if (o.owner != my_id(e.net_)) continue;
+        auto& o = eng.speedboats_->boats[i];
+        if (o.owner != my_id(eng.net_)) continue;
         o.send_t -= dt;
         if (o.send_t > 0.0f) continue;
         o.send_t = o.manned || glm::length(o.b.v) > 0.5f ? 1.0f / 20.0f : 1.0f;
@@ -555,30 +561,30 @@ void SpeedboatsSys::boat_net_send(float dt) {
         for (int k = 0; k < 3; ++k) { s.p[k] = p[k]; s.fwd[k] = f[k]; s.up[k] = u[k]; s.v[k] = o.b.v[k]; }
         s.throttle = o.b.rpm;
         if (o.manned) s.flags |= o.b.drive_flags();
-        e.net_->send_plane(s);
+        eng.net_->send_plane(s);
     }
 }
 void SpeedboatsSys::boat_net_take(const net::PlaneState& s, uint32_t from) {
     const int i = int(s.plane) - net::kBoatFirst;
-    if (!e.speedboats_ || i < 0 || i >= kCount) return;
-    auto& o = e.speedboats_->boats[i];
+    if (!eng.speedboats_ || i < 0 || i >= kCount) return;
+    auto& o = eng.speedboats_->boats[i];
     const bool piloted = (s.flags & net::kPlanePiloted) != 0;
-    if (i == e.speedboats_->at) {      // (two took it in the same moment: the lower number keeps it)
-        if (!piloted || from > my_id(e.net_)) return;
+    if (i == eng.speedboats_->at) {      // (two took it in the same moment: the lower number keeps it)
+        if (!piloted || from > my_id(eng.net_)) return;
         boat_use();
     }
     const glm::vec3 f = glm::normalize(glm::vec3(s.fwd[0], s.fwd[1], s.fwd[2])), r = glm::normalize(glm::cross(f, glm::vec3(s.up[0], s.up[1], s.up[2])));
-    o.owner = from; o.manned = piloted; o.heard = e.net_ ? e.net_->session_ms() * 0.001 : 0.0;
+    o.owner = from; o.manned = piloted; o.heard = eng.net_ ? eng.net_->session_ms() * 0.001 : 0.0;
     o.net_p = glm::vec3(s.p[0], s.p[1], s.p[2]); o.net_v = glm::vec3(s.v[0], s.v[1], s.v[2]);
     o.net_q = glm::normalize(glm::quat_cast(glm::mat3(r, glm::cross(r, f), -f)));
     o.b.rpm = s.throttle; o.b.wet = 0.8f; o.b.moored = !piloted;
     o.b.read_drive(s.flags);
-    for (auto& w : o.b.sea) w.y = e.water_surface_live(o.net_p.x, o.net_p.z);
+    for (auto& w : o.b.sea) w.y = eng.sys<WaterSys>().water_surface_live(o.net_p.x, o.net_p.z);
 }
 
 void SpeedboatsSys::boat_hud() {
-    if (!e.speedboats_ || !e.imgui_initialized_ || e.state_ != State::Playing || !globe::current().home) return;
-    SpeedboatState& S = *e.speedboats_;
+    if (!eng.speedboats_ || !eng.imgui_initialized_ || eng.state_ != State::Playing || !globe::current().home) return;
+    SpeedboatState& S = *eng.speedboats_;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float k = disp.y / 1080.0f;
@@ -588,12 +594,12 @@ void SpeedboatsSys::boat_hud() {
         dl->AddText(nullptr, px, ImVec2(x - ts.x * align, y), col, t);
     };
     if (S.at < 0) {
-        if (e.jeep_driving() || e.jeep_ride_ >= 0 || e.pilot_flying() || e.hud_mode() != HudMode::OnFoot) return;
+        if (eng.jeep_driving() || eng.jeep_ride_ >= 0 || eng.sys<PilotSys>().pilot_flying() || eng.sys<HudSys>().hud_mode() != HudMode::OnFoot) return;
         for (const auto& o : S.boats)
-            if (!o.manned && o.b.id && beside(o.b.body, e.player_.position) < kReach) { text("E  take the speedboat", 26.0f, 0.5f * disp.x, disp.y * 0.62f, IM_COL32(255, 255, 255, 230), 0.5f); break; }
+            if (!o.manned && o.b.id && beside(o.b.body, eng.player_.position) < kReach) { text("E  take the speedboat", 26.0f, 0.5f * disp.x, disp.y * 0.62f, IM_COL32(255, 255, 255, 230), 0.5f); break; }
         return;
     }
-    if (!e.hud_set().vehicle) return;
+    if (!eng.sys<HudSys>().hud_set().vehicle) return;
     const auto& o = S.boats[S.at];
     char b[32]; std::snprintf(b, sizeof b, "%d", int(std::lround(std::abs(o.b.speed()) * 1.94384f)));
     const float x = disp.x - 70.0f * k, y = disp.y - 150.0f * k;

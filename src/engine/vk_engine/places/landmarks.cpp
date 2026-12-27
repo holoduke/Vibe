@@ -23,6 +23,8 @@
 // VIBE_NO_LANDMARKS=1: none. VIBE_LANDMARK_AT=<x>,<z>: where (home coordinates). The log tells
 // where it stands.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/globe.h"
@@ -61,8 +63,8 @@ void add_box(game::LevelMesh& m, glm::vec3 lo, glm::vec3 hi) {
 
 }  // namespace
 
-void VulkanEngine::init_landmarks() {
-    landmark_parts_.clear(); landmark_box_.clear();
+void SitesSys::init_landmarks() {
+    eng.landmark_parts_.clear(); eng.landmark_box_.clear();
     if (std::getenv("VIBE_NO_LANDMARKS")) return;
     // (2026-11-30, later: the real tower stands 3.3 km south of the pad - rocket.cpp, assets/tower - and is a
     //  part of the level: the test tower is made only when asked for, VIBE_LANDMARK_TEST=1)
@@ -71,20 +73,20 @@ void VulkanEngine::init_landmarks() {
     float hx = 0.0f, hz = 0.0f, ground = 0.0f;
     bool found = false;
     if (const char* at = std::getenv("VIBE_LANDMARK_AT"); at && std::sscanf(at, "%f,%f", &hx, &hz) == 2) {
-        ground = world_ground_height(hx, hz, rt_.water_level, 9); found = true;
+        ground = world_ground_height(hx, hz, eng.rt_.water_level, 9); found = true;
     }
     for (int k = 0; k < 32 && !found; ++k) {
         const float a = float(k) * 0.19634954f;       // (from east, round by the south)
         const float x = kLaunchSiteX + std::cos(a) * 10000.0f, z = kLaunchSiteZ + std::sin(a) * 10000.0f;
         float lo = 1e9f, hi = -1e9f;
         for (int j = 0; j < 5; ++j) {
-            const float h = world_ground_height(x + (j == 1 ? 40.0f : j == 2 ? -40.0f : 0.0f), z + (j == 3 ? 40.0f : j == 4 ? -40.0f : 0.0f), rt_.water_level, 9);
+            const float h = world_ground_height(x + (j == 1 ? 40.0f : j == 2 ? -40.0f : 0.0f), z + (j == 3 ? 40.0f : j == 4 ? -40.0f : 0.0f), eng.rt_.water_level, 9);
             lo = std::min(lo, h); hi = std::max(hi, h);
         }
-        if (lo > rt_.water_level + 4.0f && hi - lo < 25.0f) { hx = x; hz = z; ground = lo; found = true; }
+        if (lo > eng.rt_.water_level + 4.0f && hi - lo < 25.0f) { hx = x; hz = z; ground = lo; found = true; }
     }
     if (!found) { log::info("[landmark] no land 10 km from the launch pad: no tower"); return; }
-    landmark_home_ = glm::vec3(hx, ground, hz);
+    eng.landmark_home_ = glm::vec3(hx, ground, hz);
 
     // The tower, in home coordinates: a shaft, two set-backs, a mast; its floors' window bands;
     // beacons. Dark glass and concrete by day, the bands lit at night.
@@ -114,37 +116,37 @@ void VulkanEngine::init_landmarks() {
         add_box(beacon, c - glm::vec3(0.7f, 0.0f, 0.7f), c + glm::vec3(0.7f, 1.4f, 0.7f));
     }
     for (const game::LevelMesh* lm : { &body, &bands, &beacon }) {
-        landmark_parts_.push_back(make_mesh_part(*lm));
-        landmark_box_.push_back({ lm->bmin, lm->bmax });
+        eng.landmark_parts_.push_back(eng.sys<PackagesSys>().make_mesh_part(*lm));
+        eng.landmark_box_.push_back({ lm->bmin, lm->bmax });
     }
     log::infof("[landmark] a tower 300 m high at home (%.0f, %.0f), ground %.1f m: %.1f km from the launch pad, %zu parts",
-               double(hx), double(hz), double(ground), double(std::hypot(hx - kLaunchSiteX, hz - kLaunchSiteZ)) * 0.001, landmark_parts_.size());
+               double(hx), double(hz), double(ground), double(std::hypot(hx - kLaunchSiteX, hz - kLaunchSiteZ)) * 0.001, eng.landmark_parts_.size());
 }
 
-void VulkanEngine::destroy_landmarks() {
-    destroy_mesh_parts(landmark_parts_);
-    landmark_box_.clear();
+void SitesSys::destroy_landmarks() {
+    eng.sys<PackagesSys>().destroy_mesh_parts(eng.landmark_parts_);
+    eng.landmark_box_.clear();
 }
 
 // The parts, where they are in the engine's coordinates now.
-void VulkanEngine::landmark_parts(std::vector<const CastleMeshGpu*>& out) {
-    if (landmark_parts_.empty()) return;
+void SitesSys::landmark_parts(std::vector<const CastleMeshGpu*>& out) {
+    if (eng.landmark_parts_.empty()) return;
     const globe::Chart& C = globe::current();
     if (C.high || C.site >= 0) return;                 // (from orbit and inside another site's own chart: not yet)
-    const glm::dvec2 p = C.home ? glm::dvec2(landmark_home_.x, landmark_home_.z)
-                                : globe::ring_now().to_chart(glm::dvec2(landmark_home_.x, landmark_home_.z));
-    const glm::vec3 shift(float(p.x - double(landmark_home_.x)), 0.0f, float(p.y - double(landmark_home_.z)));
+    const glm::dvec2 p = C.home ? glm::dvec2(eng.landmark_home_.x, eng.landmark_home_.z)
+                                : globe::ring_now().to_chart(glm::dvec2(eng.landmark_home_.x, eng.landmark_home_.z));
+    const glm::vec3 shift(float(p.x - double(eng.landmark_home_.x)), 0.0f, float(p.y - double(eng.landmark_home_.z)));
     const glm::mat4 xf = glm::translate(glm::mat4(1.0f), shift);
-    for (size_t i = 0; i < landmark_parts_.size(); ++i) {
-        CastleMeshGpu& g = landmark_parts_[i];
-        g.xf_prev = landmark_placed_ ? g.xf : xf;
+    for (size_t i = 0; i < eng.landmark_parts_.size(); ++i) {
+        CastleMeshGpu& g = eng.landmark_parts_[i];
+        g.xf_prev = eng.landmark_placed_ ? g.xf : xf;
         g.xf = xf;
-        g.bmin = landmark_box_[i].first + shift; g.bmax = landmark_box_[i].second + shift;
+        g.bmin = eng.landmark_box_[i].first + shift; g.bmax = eng.landmark_box_[i].second + shift;
         out.push_back(&g);
     }
-    landmark_placed_ = true;
-    if (static const bool lg = std::getenv("VIBE_LOG_LANDMARKS") != nullptr; lg && frame_number_ % 240 == 0)
-        log::infof("[landmark] the tower is %.1f km from the eye, at (%.0f, %.0f) of the engine's coordinates", double(glm::distance(player_.eye_position(), landmark_home_ + shift)) * 0.001, p.x, p.y);
+    eng.landmark_placed_ = true;
+    if (static const bool lg = std::getenv("VIBE_LOG_LANDMARKS") != nullptr; lg && eng.frame_number_ % 240 == 0)
+        log::infof("[landmark] the tower is %.1f km from the eye, at (%.0f, %.0f) of the engine's coordinates", double(glm::distance(eng.player_.eye_position(), eng.landmark_home_ + shift)) * 0.001, p.x, p.y);
 }
 
 }  // namespace vibe

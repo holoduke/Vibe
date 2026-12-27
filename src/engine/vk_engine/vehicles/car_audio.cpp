@@ -1,6 +1,10 @@
 // Engines, gearboxes, tyres and sirens.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/car_sound.h"
 
 namespace vibe {
 namespace {
@@ -23,8 +27,8 @@ int g_roll_clip = 0;
 //     car is, how fast it goes and how loud its engine is beside it.
 //   in the cabin (the driver's nearest view): the own engine through 2.4 kHz, everything
 //     outside through 1.4 kHz and at less than half (sound_env.cpp: Space::outside_*).
-void VulkanEngine::car_audio_tick(float dt) {
-    if (!audio_ || !audio_->ok() || dt <= 0.0f) return;
+void CarSoundSys::car_audio_tick(float dt) {
+    if (!eng.audio_ || !eng.audio_->ok() || dt <= 0.0f) return;
     constexpr size_t kVoices = 8;           // cars heard at once (one that is let go fades out first: a few more may sound meanwhile)
     // What a car is as a source (sound_space.h): full loudness within about 6 m; from outside
     // its top end is gone already beside it (exhaust and body, not the intake the driver hears).
@@ -41,43 +45,43 @@ void VulkanEngine::car_audio_tick(float dt) {
     }
     static const float kGain = std::getenv("VIBE_CAR_SOUND_GAIN") ? float(std::atof(std::getenv("VIBE_CAR_SOUND_GAIN"))) : 1.0f;
     static const bool off = std::getenv("VIBE_NO_CAR_SOUND") != nullptr;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     {   // the listener's own speed (Doppler): the camera's, smoothed
-        const glm::vec3 v = car_ear_has_ ? (eye - car_ear_last_) / dt : glm::vec3(0.0f);
-        car_ear_vel_ += ((glm::length(v) < 150.0f ? v : glm::vec3(0.0f)) - car_ear_vel_) * std::min(1.0f, dt * 6.0f);
-        car_ear_last_ = eye; car_ear_has_ = true;
-        audio_->set_listener_velocity(car_ear_vel_);
+        const glm::vec3 v = eng.car_ear_has_ ? (eye - eng.car_ear_last_) / dt : glm::vec3(0.0f);
+        eng.car_ear_vel_ += ((glm::length(v) < 150.0f ? v : glm::vec3(0.0f)) - eng.car_ear_vel_) * std::min(1.0f, dt * 6.0f);
+        eng.car_ear_last_ = eye; eng.car_ear_has_ = true;
+        eng.audio_->set_listener_velocity(eng.car_ear_vel_);
     }
     struct Cand { JeepState* J; float d; bool wanted = true; float rank = 0.0f; const NpcCar* npc = nullptr; };
     std::vector<Cand> cand;
     const bool home = globe::current().home;
-    const bool cabin = jeep_ && jeep_->driving && jeep_->cam_mode == 3;      // (the view from the driver's seat)
-    { CPU_SCOPE("+ca-env"); sound_env_tick(dt, cabin); }
+    const bool cabin = eng.jeep_ && eng.jeep_->driving && eng.jeep_->cam_mode == 3;      // (the view from the driver's seat)
+    { CPU_SCOPE("+ca-env"); eng.sys<SoundEnvSys>().sound_env_tick(dt, cabin); }
     // THE DRIVEN CAR'S VOICE (2026-12-12, engine/car_voice.h): the rules step once a frame for the car the
     // player drives - and go on for it after he gets out, until its engine has run down. What they say is
     // given to its live engine (WorldSound::engine_update's `own`).
     JeepState* own_car = nullptr;
-    if (cars_x_) {
-        CarTrafficState& X = *cars_x_;
-        if (jeep_ && jeep_->driving && X.own_car != jeep_) { X.own_car = jeep_; X.own_eng = car_voice::OwnEngine(); }
-        if (X.own_car && std::find(jeep_all_.begin(), jeep_all_.end(), X.own_car) == jeep_all_.end()) X.own_car = nullptr;
+    if (eng.cars_x_) {
+        CarTrafficState& X = *eng.cars_x_;
+        if (eng.jeep_ && eng.jeep_->driving && X.own_car != eng.jeep_) { X.own_car = eng.jeep_; X.own_eng = car_voice::OwnEngine(); }
+        if (X.own_car && std::find(eng.jeep_all_.begin(), eng.jeep_all_.end(), X.own_car) == eng.jeep_all_.end()) X.own_car = nullptr;
         X.own_ctl_on = false;
         if (X.own_car && !X.own_car->tune.electric && home && !off) {
             JeepState& O = *X.own_car;
-            const bool at_wheel = O.driving && &O == jeep_;
+            const bool at_wheel = O.driving && &O == eng.jeep_;
             const std::string kind = O.dir.substr(O.dir.find_last_of("/\\") + 1);
             const car_voice::Kind k = car_voice::kind_of(kind.c_str(), O.tune.engine_idle_rpm, O.tune.engine_max_rpm, O.tune.shift_time);
             car_voice::In vin;
-            if (at_wheel && O.snd_set == -2) O.snd_set = world_sound_->engine_set_load(northbank::sound_set(kind));
+            if (at_wheel && O.snd_set == -2) O.snd_set = eng.world_sound_->engine_set_load(northbank::sound_set(kind));
             // (the start waits until its live engine runs - else the starter and the catch are missed: a car the player
             //  was not near enough to warm takes about a second; at most 3 s, then it starts on whatever plays)
-            if (at_wheel && X.own_eng.phase() == car_voice::OwnEngine::Off && O.snd_set >= 0 && !world_sound_->live_ready(O.snd_set) && X.own_wait < 3.0f) {
-                world_sound_->engine_prewarm(O.snd_set); X.own_wait += dt;
+            if (at_wheel && X.own_eng.phase() == car_voice::OwnEngine::Off && O.snd_set >= 0 && !eng.world_sound_->live_ready(O.snd_set) && X.own_wait < 3.0f) {
+                eng.world_sound_->engine_prewarm(O.snd_set); X.own_wait += dt;
             } else if (X.own_eng.phase() != car_voice::OwnEngine::Off) X.own_wait = 0.0f;
-            const bool may_start = !(at_wheel && X.own_eng.phase() == car_voice::OwnEngine::Off && O.snd_set >= 0 && !world_sound_->live_ready(O.snd_set) && X.own_wait < 3.0f);
+            const bool may_start = !(at_wheel && X.own_eng.phase() == car_voice::OwnEngine::Off && O.snd_set >= 0 && !eng.world_sound_->live_ready(O.snd_set) && X.own_wait < 3.0f);
             vin.boosting = O.boosting;
             vin.clutch = O.st.clutch; vin.shaft_load = O.st.shaft_load; vin.shifting = O.st.shifting;
-            vin.dt = dt; vin.on = at_wheel && car_engine_health(O) >= .08f && (may_start || X.own_eng.phase() != car_voice::OwnEngine::Off); vin.rpm = O.st.rpm; vin.pedal = std::clamp(O.throttle_in, 0.0f, 1.0f); vin.gear = O.st.gear;
+            vin.dt = dt; vin.on = at_wheel && eng.sys<CarCrashSys>().car_engine_health(O) >= .08f && (may_start || X.own_eng.phase() != car_voice::OwnEngine::Off); vin.rpm = O.st.rpm; vin.pedal = std::clamp(O.throttle_in, 0.0f, 1.0f); vin.gear = O.st.gear;
             const car_voice::Out vo = X.own_eng.step(k, vin);
             if (vo.audible) {
                 LiveEngine::Control& C = X.own_ctl;
@@ -102,50 +106,50 @@ void VulkanEngine::car_audio_tick(float dt) {
         }
     }
     if (home && !off) {
-        for (JeepState* c : jeep_all_) {
+        for (JeepState* c : eng.jeep_all_) {
             c->snd_running = c->posed && (c->driving || (c->net_owner && c->net_driven) || c == own_car);
             if (c->snd_running) cand.push_back({ c, c->driving || c == own_car ? 0.0f : glm::distance(glm::vec3(c->st.body[3]), eye) });
         }
-        for (NpcCar& nc : npc_cars_)
+        for (NpcCar& nc : eng.npc_cars_)
             if (nc.agent >= 0 && nc.car->posed && nc.car->snd_running) cand.push_back({ nc.car, glm::distance(glm::vec3(nc.car->st.body[3]), eye), true, 0.0f, &nc });
     }
     // THE PLAYER'S OWN VEHICLE IS ALWAYS SIMULATED LIVE (engine/live_engine.h), never its loops.
     // So that its engine already runs when the player takes the wheel, the engines of the cars
     // within 40 m of the player are warmed (one a kind; warmed, an engine's thread rests).
     if (home && !off)
-        for (int pass = 0; pass < 2; ++pass) for (JeepState* c : jeep_all_) {       // (the driven car's first: its script is compiled before the others')
+        for (int pass = 0; pass < 2; ++pass) for (JeepState* c : eng.jeep_all_) {       // (the driven car's first: its script is compiled before the others')
             if (c->tune.electric || !c->posed || c->driving != (pass == 0) || (!c->driving && glm::distance(glm::vec3(c->st.body[3]), eye) > 40.0f)) continue;
-            if (c->snd_set == -2) c->snd_set = world_sound_->engine_set_load(northbank::sound_set(c->dir));
-            if (c->snd_set >= 0) world_sound_->engine_prewarm(c->snd_set);
+            if (c->snd_set == -2) c->snd_set = eng.world_sound_->engine_set_load(northbank::sound_set(c->dir));
+            if (c->snd_set >= 0) eng.world_sound_->engine_prewarm(c->snd_set);
         }
     // The nearest kVoices that can be heard at all. A car that has a voice counts as a little
     // nearer than it is: two cars equally far do not take the last voice from each other in turn.
-    for (Cand& c : cand) c.rank = c.d * (car_voices_.count(c.J) ? 0.85f : 1.0f);
+    for (Cand& c : cand) c.rank = c.d * (eng.car_voices_.count(c.J) ? 0.85f : 1.0f);
     std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.rank < b.rank; });
     // (heard at all: the distance alone leaves it above the floor - twice the floor to be given a voice)
     cand.erase(std::remove_if(cand.begin(), cand.end(), [&](const Cand& c) {
-        return sound_space::gain(c.d, kCarShape.ref_m) < (car_voices_.count(c.J) ? 1.0f : 2.0f) * sound_space::kFloor; }), cand.end());
+        return sound_space::gain(c.d, kCarShape.ref_m) < (eng.car_voices_.count(c.J) ? 1.0f : 2.0f) * sound_space::kFloor; }), cand.end());
     if (cand.size() > kVoices) cand.resize(kVoices);
     // NOTHING STOPS AT ONCE. A voice whose car is no longer one of the heard (it parked and
     // switched off, a nearer car took its place, it left the reach) is turned down to nothing
     // first (the spatialiser follows its loudness down) and only then let go, once it is under
     // the floor and not mixed any more: a voice cut while it sounds is a click and a hole in
     // the traffic's noise.
-    for (auto it = car_voices_.begin(); it != car_voices_.end();) {
+    for (auto it = eng.car_voices_.begin(); it != eng.car_voices_.end();) {
         bool keep = false;
         for (const Cand& c : cand) if (c.J == it->first) { keep = true; break; }
         if (keep) { ++it; continue; }
-        if (it->first->snd_vol < sound_space::kFloor || !home || off || car_voices_.size() > kVoices + 6) { it->first->snd_vol = 0.0f; world_sound_->engine_stop(it->second);
-            if (auto rt = g_roll.find(it->first); rt != g_roll.end()) { world_sound_->source_stop(rt->second); g_roll.erase(rt); }       // (and its tyres)
-            it = car_voices_.erase(it); continue; }
+        if (it->first->snd_vol < sound_space::kFloor || !home || off || eng.car_voices_.size() > kVoices + 6) { it->first->snd_vol = 0.0f; eng.world_sound_->engine_stop(it->second);
+            if (auto rt = g_roll.find(it->first); rt != g_roll.end()) { eng.world_sound_->source_stop(rt->second); g_roll.erase(rt); }       // (and its tyres)
+            it = eng.car_voices_.erase(it); continue; }
         cand.push_back({ it->first, glm::distance(glm::vec3(it->first->st.body[3]), eye), false });
         ++it;
     }
     // Of the others, the nearest three within 150 m are simulated live as well (kept to 200 m;
     // world_sound.h decides whether an engine is to be had), the rest play their loops.
     float nearby=0;
-    if (jeep_ && jeep_->driving) for (const Cand& c:cand)
-        if (c.wanted && c.J!=jeep_ && c.J->net_owner==cage_car::RaceField::local_owner)
+    if (eng.jeep_ && eng.jeep_->driving) for (const Cand& c:cand)
+        if (c.wanted && c.J!=eng.jeep_ && c.J->net_owner==cage_car::RaceField::local_owner)
             nearby+=1.f-glm::smoothstep(7.f,32.f,c.d);
     const float field_gain=car_voice::field_gain(nearby);
     int live_left = 3;
@@ -153,15 +157,15 @@ void VulkanEngine::car_audio_tick(float dt) {
         JeepState& J = *c.J;
         const bool electric = J.tune.electric;
         if (!electric) {
-            if (J.snd_set == -2) J.snd_set = world_sound_->engine_set_load(northbank::sound_set(J.dir));
+            if (J.snd_set == -2) J.snd_set = eng.world_sound_->engine_set_load(northbank::sound_set(J.dir));
             if (J.snd_set < 0) continue;
         }
-        auto it = car_voices_.find(&J);
-        if (it == car_voices_.end()) {
-            const uint32_t h = electric ? world_sound_->electric_start(J.dir == "assets/storm", kCarShape)
-                                        : world_sound_->engine_start(J.snd_set, kCarShape);
+        auto it = eng.car_voices_.find(&J);
+        if (it == eng.car_voices_.end()) {
+            const uint32_t h = electric ? eng.world_sound_->electric_start(J.dir == "assets/storm", kCarShape)
+                                        : eng.world_sound_->engine_start(J.snd_set, kCarShape);
             if (!h) continue;
-            it = car_voices_.emplace(&J, h).first;
+            it = eng.car_voices_.emplace(&J, h).first;
             J.snd_has_last = false; J.snd_rpm = electric ? 0.f : 900.0f; J.snd_load = 0.0f; J.snd_vol = 0.0f; J.snd_far = false;
         }
         const bool opponent=J.net_owner==cage_car::RaceField::local_owner && !J.driving;
@@ -183,17 +187,17 @@ void VulkanEngine::car_audio_tick(float dt) {
         J.snd_last = pos; J.snd_has_last = true;
         const float sp = glm::length(J.snd_vel), limit = std::max(J.tune.engine_max_rpm, 1000.0f);
         float rpm_t, load_t;
-        const bool voiced = &J == own_car && cars_x_ && cars_x_->own_ctl_on;       // (the driven car's voice: car_voice.h says its rpm and throttle)
+        const bool voiced = &J == own_car && eng.cars_x_ && eng.cars_x_->own_ctl_on;       // (the driven car's voice: car_voice.h says its rpm and throttle)
         if (voiced) {
-            rpm_t = cars_x_->own_ctl.rpm;
-            load_t = cars_x_->own_ctl.throttle;
+            rpm_t = eng.cars_x_->own_ctl.rpm;
+            load_t = eng.cars_x_->own_ctl.throttle;
         } else if (has_drive) {
             // The local electric motor and race opponents have real shaft
             // speeds. Wheelspin can decouple RPM from road speed.
             rpm_t=J.st.rpm;
             load_t=std::clamp(std::abs(J.throttle_in),0.f,1.f);
             if (J.st.shifting) load_t*=std::clamp(J.st.clutch,0.f,1.f);
-        } else if (J.driving && &J == jeep_) {
+        } else if (J.driving && &J == eng.jeep_) {
             rpm_t = std::max(std::abs(J.st.rpm), J.tune.engine_idle_rpm);
             load_t = std::clamp(J.throttle_in, 0.0f, 1.0f);
         } else {
@@ -222,7 +226,7 @@ void VulkanEngine::car_audio_tick(float dt) {
             J.snd_rpm += (rpm_t - J.snd_rpm) * std::min(1.0f, dt * 7.0f);
             J.snd_load += (load_t - J.snd_load) * std::min(1.0f, dt * 9.0f);
         }
-        const bool own = J.driving && &J == jeep_;
+        const bool own = J.driving && &J == eng.jeep_;
         const float d = own ? glm::distance(pos, eye) : c.d;
         // How loud the engine is beside it: its load and its speed, the kind of car. What is heard
         // of that from where the listener is - distance, tone, Doppler, side, a hill in the way,
@@ -237,9 +241,9 @@ void VulkanEngine::car_audio_tick(float dt) {
         // skips what is between - sound_occlusion.h "ENCLOSURES")
         if (own) { level *= sound_space::kOwnEngine; ridden_hz = 12000.0f; if (cabin) ridden_hz = 2400.0f * (0.55f + 0.45f * J.tune.engine_loudness); }
         if (opponent) level*=field_gain;
-        const float health = car_engine_health(J);
+        const float health = eng.sys<CarCrashSys>().car_engine_health(J);
         float leak = 0;
-        if (cdmg_) if (auto* dc = cdmg_->car(J,false)) leak = dc->exhaust_leak;
+        if (eng.cdmg_) if (auto* dc = eng.cdmg_->car(J,false)) leak = dc->exhaust_leak;
         if (!c.wanted || (health < .08f && !voiced)) level = 0.0f;
         // A quiet car plays one loop instead of four (the blend is not heard under the others).
         // By loudness, not by distance, and with a margin: the change is made where it is
@@ -248,7 +252,7 @@ void VulkanEngine::car_audio_tick(float dt) {
         if (own) J.snd_far = false; else if (J.snd_vol < 0.006f) J.snd_far = true; else if (J.snd_vol > 0.010f) J.snd_far = false;
         bool live = own;
         if (!electric && !own && c.wanted && live_left > 0) {
-            const WorldSound::Sound* ws = world_sound_->find(it->second);
+            const WorldSound::Sound* ws = eng.world_sound_->find(it->second);
             if (c.d < (ws && ws->live ? 200.0f : 150.0f)) { live = true; --live_left; }
         }
         CPU_SCOPE("+ca-voice");
@@ -256,8 +260,8 @@ void VulkanEngine::car_audio_tick(float dt) {
         AudioEngine::Heard heard;
         if (electric) {
             const bool reverse = has_drive ? J.st.gear < 0 : glm::dot(J.snd_vel,glm::vec3(J.st.body[2])) > .3f;
-            heard = world_sound_->electric_update(it->second,pos,J.snd_vel,J.snd_rpm,J.snd_load,reverse,level,ridden_hz);
-        } else { CPU_SCOPE("+ca-engine"); heard = world_sound_->engine_update(it->second, pos, J.snd_vel, J.snd_rpm, J.snd_load, level, ridden_hz, J.snd_far, live, voiced ? &cars_x_->own_ctl : nullptr, tail, intake, 1-health, leak); }       // (simulated as it sounds: live_engine.h)
+            heard = eng.world_sound_->electric_update(it->second,pos,J.snd_vel,J.snd_rpm,J.snd_load,reverse,level,ridden_hz);
+        } else { CPU_SCOPE("+ca-engine"); heard = eng.world_sound_->engine_update(it->second, pos, J.snd_vel, J.snd_rpm, J.snd_load, level, ridden_hz, J.snd_far, live, voiced ? &eng.cars_x_->own_ctl : nullptr, tail, intake, 1-health, leak); }       // (simulated as it sounds: live_engine.h)
         J.snd_vol = heard.gain;       // (the loudness its voice has now: followed by the spatialiser, never jumps)
         // ITS TYRES (2026-11-30): a passing car was engine only - at speed it is mostly tyres. A second
         // source at the car (tyre_synth.h make_roll, a loop): silent under 5 m/s, then with the speed
@@ -273,36 +277,36 @@ void VulkanEngine::car_audio_tick(float dt) {
                     std::error_code ec;
                     if (!std::filesystem::exists(path, ec)) tyre::write_roll_wav(path);
                     g_roll_clip = std::filesystem::exists(path, ec) ? 1 : -1;
-                    if (g_roll_clip > 0) audio_->load_clip(ClipID::TyreRoll, path);
+                    if (g_roll_clip > 0) eng.audio_->load_clip(ClipID::TyreRoll, path);
                 }
-                if (g_roll_clip > 0) if (const uint32_t h = world_sound_->source_start(ClipID::TyreRoll, sound_space::Shape{ 7.0f, 7000.0f }, true, float(g_roll.size() % 4) * 0.9f)) rt = g_roll.emplace(&J, h).first;
+                if (g_roll_clip > 0) if (const uint32_t h = eng.world_sound_->source_start(ClipID::TyreRoll, sound_space::Shape{ 7.0f, 7000.0f }, true, float(g_roll.size() % 4) * 0.9f)) rt = g_roll.emplace(&J, h).first;
             }
             if (rt != g_roll.end()) {
-                const AudioEngine::Heard rh = world_sound_->source_update(rt->second, pos, J.snd_vel, want, std::clamp(0.75f + 0.012f * sp, 0.75f, 1.35f));
-                if (static const bool lg = std::getenv("VIBE_LOG_CAR_SOUND") != nullptr; lg && frame_number_ % 90 == 0)
+                const AudioEngine::Heard rh = eng.world_sound_->source_update(rt->second, pos, J.snd_vel, want, std::clamp(0.75f + 0.012f * sp, 0.75f, 1.35f));
+                if (static const bool lg = std::getenv("VIBE_LOG_CAR_SOUND") != nullptr; lg && eng.frame_number_ % 90 == 0)
                     log::infof("[car-sound] %s tyres: %.0f m, %.1f m/s, level %.3f, heard %.4f (its engine %.4f)", J.dir.c_str(), double(d), double(sp), double(want), double(rh.gain), double(heard.gain));
             }
         }
-        if (static const bool lg = std::getenv("VIBE_LOG_CAR_SOUND") != nullptr; lg && frame_number_ % 90 == 0)
+        if (static const bool lg = std::getenv("VIBE_LOG_CAR_SOUND") != nullptr; lg && eng.frame_number_ % 90 == 0)
             log::infof("[car-sound] %s%s: %.0f m, %.1f m/s, gear %d, %.0f rpm, load %.2f, level %.3f, heard %.4f%s%s, low-pass %.0f Hz", J.dir.c_str(), own ? " (driven)" : "", double(d), double(sp),
                        J.snd_gear + 1, double(J.snd_rpm), double(J.snd_load), double(level), double(heard.gain), J.snd_far ? " far voice" : "", c.wanted ? "" : " fading out", double(heard.cutoff_hz));
         // VIBE_LOG_SOUND_SPACE=1: what is heard of every car that has a voice, six times a second
         // - a pass-by read as numbers (VIBE_LOG_SOUND_SPACE=<n>, n > 1: every n-th frame; 1: every tenth).
         static const int every = [] { const char* e = std::getenv("VIBE_LOG_SOUND_SPACE"); const int n = e ? std::atoi(e) : 0; return !e ? 0 : n > 1 ? n : 10; }();
-        if (every > 0 && frame_number_ % every == 0 && !own)
+        if (every > 0 && eng.frame_number_ % every == 0 && !own)
             log::infof("[sound-space] car %p %s: %6.1f m, gain %.5f (%6.1f dB), low-pass %4.0f Hz, doppler %.4f, pan %+.2f, reverb %.5f, blocked %.2f, %.1f m/s%s", static_cast<void*>(&J),
                        J.dir.substr(J.dir.find_last_of("/\\") + 1).c_str(), double(heard.distance), double(heard.gain), heard.gain > 0.0f ? 20.0 * std::log10(double(heard.gain)) : -999.0,
                        double(heard.cutoff_hz), double(heard.doppler), double(heard.pan), double(heard.send), double(heard.occlusion), double(sp), c.wanted ? "" : " (let go)");
     }
     car_tyre_audio(dt);         // (the driven car's tyres: a burnout, a slide)
-    pilot_audio_tick(dt);       // (a piloted aircraft's jet engine: pilot.cpp)
+    eng.sys<PilotSys>().pilot_audio_tick(dt);       // (a piloted aircraft's jet engine: pilot.cpp)
     siren_audio_tick(dt);       // (the sirens: sources of the same spatialiser, after the listener's speed and the surroundings are set)
     // VIBE_LOG_AUDIO_COST=1: every 300 frames, what the mixer cost since the last line (all the
     // engine's sound, on the audio thread) and how many engine voices and loops were in it.
-    if (static const bool lg = std::getenv("VIBE_LOG_AUDIO_COST") != nullptr; lg && frame_number_ % 300 == 0) {
-        const AudioEngine::MixerCost mc = audio_->mixer_cost_take();
+    if (static const bool lg = std::getenv("VIBE_LOG_AUDIO_COST") != nullptr; lg && eng.frame_number_ % 300 == 0) {
+        const AudioEngine::MixerCost mc = eng.audio_->mixer_cost_take();
         int voices = 0, loops = 0;
-        audio_->engine_counts(voices, loops);
+        eng.audio_->engine_counts(voices, loops);
         if (mc.audio_ms > 0.0)
             log::infof("[audio-cost] mixer %.2f ms for %.0f ms of sound = %.3f %% of a core (%.1f us a block, %llu blocks); engine voices %d, loops mixed %d",
                        mc.mix_ms, mc.audio_ms, 100.0 * mc.mix_ms / mc.audio_ms, 1000.0 * mc.mix_ms / double((std::max<uint64_t>)(mc.blocks, 1)), static_cast<unsigned long long>(mc.blocks), voices, loops);
@@ -310,17 +314,17 @@ void VulkanEngine::car_audio_tick(float dt) {
 }
 
 // The driven car's tyre and road streams. Each axle has its own resonances.
-void VulkanEngine::car_tyre_audio(float dt) {
+void CarSoundSys::car_tyre_audio(float dt) {
     for (auto rt = g_roll.begin(); rt != g_roll.end();)       // (a car whose voice is gone by another way: its tyres too)
-        if (!car_voices_.count(static_cast<JeepState*>(const_cast<void*>(rt->first)))) { world_sound_->source_stop(rt->second); rt = g_roll.erase(rt); } else ++rt;
-    if (!cars_x_ || !audio_ || !audio_->ok() || dt <= 0.0f) return;
-    CarTrafficState& X = *cars_x_;
+        if (!eng.car_voices_.count(static_cast<JeepState*>(const_cast<void*>(rt->first)))) { eng.world_sound_->source_stop(rt->second); rt = g_roll.erase(rt); } else ++rt;
+    if (!eng.cars_x_ || !eng.audio_ || !eng.audio_->ok() || dt <= 0.0f) return;
+    CarTrafficState& X = *eng.cars_x_;
     static const bool off = std::getenv("VIBE_NO_TYRE_SQUEAL") != nullptr; // VIBE_NO_TYRE_SQUEAL=1: disable tyre scrub and squeal on both axles.
-    const bool on = !off && jeep_ && jeep_->driving && jeep_->spawned && globe::current().home;
+    const bool on = !off && eng.jeep_ && eng.jeep_->driving && eng.jeep_->spawned && globe::current().home;
     // car_damage_tick already reports real blows, peer contacts, landings
     // and missing hits recovered from the speed into a supporting face.
     // A second estimate from total speed loss turned scrapes into crashes.
-    if (cdmg_) cdmg_->sound(*world_sound_, *audio_, dt);
+    if (eng.cdmg_) eng.cdmg_->sound(*eng.world_sound_, *eng.audio_, dt);
     // THE ROAD AND THE WIND (2026-11-30, engine/road_synth.h): the driven car's tyres rolling - by the
     // speed of the wheels that stand on something, rougher off the road (grass, sand, snow, rock) -
     // and the air past it by its speed. A stream that rides with the listener as the engine does:
@@ -329,11 +333,11 @@ void VulkanEngine::car_tyre_audio(float dt) {
     // VIBE_LOG_CAR_SOUND=1: what it is given and what comes out, every 1.5 s.
     {
         static const bool no_road = std::getenv("VIBE_NO_ROAD_SOUND") != nullptr;
-        const bool ride = jeep_ && jeep_->driving && jeep_->spawned && globe::current().home && !no_road;
+        const bool ride = eng.jeep_ && eng.jeep_->driving && eng.jeep_->spawned && globe::current().home && !no_road;
         float roll = 0.0f, wind = 0.0f;
         float ground[RoadSynth::kGrounds] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
         if (ride) {
-            const JeepState& J = *jeep_;
+            const JeepState& J = *eng.jeep_;
             const float sp = glm::length(J.st.velocity);
             int down = 0;
             float g[RoadSynth::kGrounds] = {};
@@ -357,18 +361,18 @@ void VulkanEngine::car_tyre_audio(float dt) {
         } else X.own_susp_has = false;
         if (!X.road_snd && roll > 0.02f) {
             if (!X.road) X.road = std::make_unique<RoadSynth>();
-            X.road_snd = world_sound_->stream_start("road", [](void* u, float* out, size_t n) { return static_cast<RoadSynth*>(u)->read(out, n); }, X.road.get(), RoadSynth::kRate, sound_space::Shape{ 6.0f, 9000.0f });
+            X.road_snd = eng.world_sound_->stream_start("road", [](void* u, float* out, size_t n) { return static_cast<RoadSynth*>(u)->read(out, n); }, X.road.get(), RoadSynth::kRate, sound_space::Shape{ 6.0f, 9000.0f });
         }
         if (X.road_snd) {
-            const bool cabin = ride && jeep_->cam_mode == 3;
+            const bool cabin = ride && eng.jeep_->cam_mode == 3;
             X.road->roll.store(roll); X.road->wind.store(wind);
             for (int q = 0; q < RoadSynth::kGrounds; ++q) X.road->surf[q].store(ground[q]);
-            X.road->wet.store(env_ ? std::clamp(env_->wet, 0.0f, 1.0f) : 0.0f);
+            X.road->wet.store(eng.env_ ? std::clamp(eng.env_->wet, 0.0f, 1.0f) : 0.0f);
             X.road->cabin.store(cabin ? 1.0f : 0.0f);      // (2026-12-12: the cabin's sound is the synth's own - road_synth.h CABIN - no longer a 1.5 kHz low-pass here)
-            const glm::vec3 pos = ride ? glm::vec3(jeep_->st.body[3]) : player_.eye_position();
+            const glm::vec3 pos = ride ? glm::vec3(eng.jeep_->st.body[3]) : eng.player_.eye_position();
             const float level = ride ? (cabin ? sound_space::kOwnRoadSeat : sound_space::kOwnRoadChase) : 0.0f;       // (set by the meter with the engine: sound_space.h "the driver's own car")
-            const AudioEngine::Heard h = world_sound_->stream_update(X.road_snd, pos, ride ? jeep_->st.velocity : glm::vec3(0.0f), level, cabin ? 6000.0f : 9000.0f);
-            if (!ride && h.gain < sound_space::kFloor) { world_sound_->stream_stop(X.road_snd); X.road_snd = 0; }
+            const AudioEngine::Heard h = eng.world_sound_->stream_update(X.road_snd, pos, ride ? eng.jeep_->st.velocity : glm::vec3(0.0f), level, cabin ? 6000.0f : 9000.0f);
+            if (!ride && h.gain < sound_space::kFloor) { eng.world_sound_->stream_stop(X.road_snd); X.road_snd = 0; }
             if (static const bool lg = std::getenv("VIBE_LOG_CAR_SOUND") != nullptr; lg && (X.road_log -= dt) <= 0.0f) {
                 X.road_log = 1.5f;
                 log::infof("[car-sound] road: roll %.2f, ground road %.2f grass %.2f sand %.2f snow %.2f dirt %.2f, wet %.2f, wind %.2f, cabin %d, level %.2f, out rms %.4f (heard %.4f)", double(roll),
@@ -382,22 +386,22 @@ void VulkanEngine::car_tyre_audio(float dt) {
         axle.contact={};
         if (input.rub>.005f || input.squeal>.005f) axle.tail=.42f;
         else axle.tail=std::max(0.f,axle.tail-dt);
-        if (axle.tail<=0 || !jeep_) {
-            if (axle.stream) { world_sound_->stream_stop(axle.stream); axle.stream=0; }
+        if (axle.tail<=0 || !eng.jeep_) {
+            if (axle.stream) { eng.world_sound_->stream_stop(axle.stream); axle.stream=0; }
             continue;
         }
-        axle.voice.set(input,env_ ? env_->wet:0.f);
+        axle.voice.set(input,eng.env_ ? eng.env_->wet:0.f);
         if (!axle.stream) {
-            axle.stream=world_sound_->stream_start(i ? "rear tyres":"front tyres",
+            axle.stream=eng.world_sound_->stream_start(i ? "rear tyres":"front tyres",
                 [](void* p,float* out,size_t n){return static_cast<tyre::Voice*>(p)->read(out,n);},
                 &axle.voice,tyre::Voice::rate,sound_space::Shape{6.f,9000.f});
             if (!axle.stream) continue;
         }
-        const auto& J=*jeep_;
+        const auto& J=*eng.jeep_;
         const auto centre=.5f*(J.wheel_pos[2*i]+J.wheel_pos[2*i+1]);
         const glm::vec3 pos(J.st.body*glm::vec4(centre,1));
         const bool cabin=J.cam_mode==3;
-        world_sound_->stream_update(axle.stream,pos,J.st.velocity,cabin ? .78f:1.f,cabin ? 2800.f:9000.f);
+        eng.world_sound_->stream_update(axle.stream,pos,J.st.velocity,cabin ? .78f:1.f,cabin ? 2800.f:9000.f);
     }
 }
 
@@ -419,9 +423,9 @@ void VulkanEngine::car_tyre_audio(float dt) {
 // by the square of the distance: 41 dB down at 300 m - that only sounded while the car was
 // drawn and changed car when the bars were dealt out anew.)
 // Called from car_audio_tick, every frame.
-void VulkanEngine::siren_audio_tick(float dt) {
-    if (!cars_x_ || !audio_ || !audio_->ok() || dt <= 0.0f) return;
-    CarTrafficState& X = *cars_x_;
+void CarSoundSys::siren_audio_tick(float dt) {
+    if (!eng.cars_x_ || !eng.audio_ || !eng.audio_->ok() || dt <= 0.0f) return;
+    CarTrafficState& X = *eng.cars_x_;
     static const bool off = std::getenv("VIBE_NO_SIREN") != nullptr;
     static const bool lg = std::getenv("VIBE_LOG_TRAFFIC") != nullptr;
     static const float kGain = std::getenv("VIBE_SIREN_GAIN") ? float(std::atof(std::getenv("VIBE_SIREN_GAIN"))) : 1.0f;
@@ -432,22 +436,22 @@ void VulkanEngine::siren_audio_tick(float dt) {
     // VIBE_TEST_SIREN=stay: once, the eye is put 12 m beside the nearest police car that drives
     // with its siren on, and stays there (with VIBE_TEST_HOLD) - the car drives away: the fade
     // read as numbers (VIBE_LOG_TRAFFIC).
-    if (static const bool stay = std::getenv("VIBE_TEST_SIREN") && std::string(std::getenv("VIBE_TEST_SIREN")) == "stay"; stay && !X.siren_test_placed && frame_number_ > 30) {
+    if (static const bool stay = std::getenv("VIBE_TEST_SIREN") && std::string(std::getenv("VIBE_TEST_SIREN")) == "stay"; stay && !X.siren_test_placed && eng.frame_number_ > 30) {
         int best = -1; float bd = 1e18f;
-        for (size_t i = 0; i < npc_views_.size(); ++i) {
-            const npc::View& v = npc_views_[i];
+        for (size_t i = 0; i < eng.npc_views_.size(); ++i) {
+            const npc::View& v = eng.npc_views_[i];
             if (!sounds(v) || v.speed < 15.0f) continue;
-            const float d = glm::distance(v.pos, player_.position);
+            const float d = glm::distance(v.pos, eng.player_.position);
             if (d < bd) { bd = d; best = int(i); }
         }
         if (best >= 0) {
-            const npc::View& v = npc_views_[size_t(best)];
-            player_.position = v.pos + glm::vec3(std::cos(v.yaw), 0.0f, std::sin(v.yaw)) * 12.0f + glm::vec3(0.0f, 1.2f, 0.0f);
-            player_.velocity = glm::vec3(0.0f);
-            prev_player_position_ = player_.position;
-            globe_moved_player_ = true;                 // (VIBE_TEST_HOLD holds this place now)
+            const npc::View& v = eng.npc_views_[size_t(best)];
+            eng.player_.position = v.pos + glm::vec3(std::cos(v.yaw), 0.0f, std::sin(v.yaw)) * 12.0f + glm::vec3(0.0f, 1.2f, 0.0f);
+            eng.player_.velocity = glm::vec3(0.0f);
+            eng.prev_player_position_ = eng.player_.position;
+            eng.globe_moved_player_ = true;                 // (VIBE_TEST_HOLD holds this place now)
             X.siren_test_placed = true;
-            log::infof("[traffic] siren test: the eye stands at (%.1f, %.1f, %.1f), 12 m beside police car %d that drives %.1f m/s", player_.position.x, player_.position.y, player_.position.z, best, double(v.speed));
+            log::infof("[traffic] siren test: the eye stands at (%.1f, %.1f, %.1f), 12 m beside police car %d that drives %.1f m/s", eng.player_.position.x, eng.player_.position.y, eng.player_.position.z, best, double(v.speed));
             return;                                     // (the listener is there from the next frame)
         }
     }
@@ -462,34 +466,34 @@ void VulkanEngine::siren_audio_tick(float dt) {
             std::error_code ec;
             const bool made = !std::filesystem::exists(path, ec) && siren::write_siren_wav(path, k);
             st = std::filesystem::exists(path, ec) ? 1 : -1;
-            if (st > 0) audio_->load_clip(clip_of(kind), path);
+            if (st > 0) eng.audio_->load_clip(clip_of(kind), path);
             log::infof("[traffic] the %s siren's sound: %s%s", kind == 1 ? "ambulance" : "police", st > 0 ? path : "could not be written - none", made ? " (made now: 16 s, engine/siren_synth.h)" : "");
         }
         return st > 0;
     };
-    const glm::vec3 eye = player_.eye_position();
-    std::vector<uint8_t> seen(npc_views_.size(), 0);       // (every view: the ambulances' come after the NPC world's - medic_world.cpp)
+    const glm::vec3 eye = eng.player_.eye_position();
+    std::vector<uint8_t> seen(eng.npc_views_.size(), 0);       // (every view: the ambulances' come after the NPC world's - medic_world.cpp)
     if (!off && globe::current().home) {
-        for (size_t i = 0; i < npc_views_.size(); ++i) {
-            const npc::View& v = npc_views_[i];
+        for (size_t i = 0; i < eng.npc_views_.size(); ++i) {
+            const npc::View& v = eng.npc_views_[i];
             if (!sounds(v)) continue;
             const glm::vec3 pos = v.pos + glm::vec3(0.0f, 1.5f, 0.0f);      // (the roof)
             const float d = glm::distance(pos, eye);
             auto it = X.sirens.find(int(i));
             // (an agent's number that now belongs to another car somewhere else: not this siren
             // moved - the old one fades where it was, the new one comes up where it is)
-            if (it != X.sirens.end() && glm::distance(pos, it->second.pos) > 60.0f) { world_sound_->source_stop(it->second.src); X.sirens.erase(it); it = X.sirens.end(); }
+            if (it != X.sirens.end() && glm::distance(pos, it->second.pos) > 60.0f) { eng.world_sound_->source_stop(it->second.src); X.sirens.erase(it); it = X.sirens.end(); }
             if (it == X.sirens.end()) {
                 if (d >= S.hear_m) continue;
                 const int kind = (v.style & npc::kCarAmbulance) ? 1 : 0;
                 if (!clip_ready(kind)) continue;
-                const uint32_t h = world_sound_->source_start(clip_of(kind), S, true, float(i % 7) * 2.3f);
+                const uint32_t h = eng.world_sound_->source_start(clip_of(kind), S, true, float(i % 7) * 2.3f);
                 if (!h) continue;
                 CarTrafficState::Siren s; s.src = h; s.kind = kind;
                 it = X.sirens.emplace(int(i), s).first;
                 if (lg) log::infof("[traffic] siren of police car %d: begins to sound, %.0f m from the eye", int(i), double(d));
             } else if (d > S.hear_m + 60.0f) {          // (silent since hear_m: let go, with a margin so that it is not started and stopped at the edge)
-                world_sound_->source_stop(it->second.src);
+                eng.world_sound_->source_stop(it->second.src);
                 X.sirens.erase(it);
                 if (lg) log::infof("[traffic] siren of police car %d: out of hearing, %.0f m from the eye", int(i), double(d));
                 continue;
@@ -499,12 +503,12 @@ void VulkanEngine::siren_audio_tick(float dt) {
             s.pos = pos;
             // (its speed: the NPC engine's own, along its nose - exact, as for the engines' sound)
             const glm::vec3 vel = glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * v.speed;
-            const AudioEngine::Heard heard = world_sound_->source_update(s.src, pos, vel, kLevel * kGain, 1.0f);
+            const AudioEngine::Heard heard = eng.world_sound_->source_update(s.src, pos, vel, kLevel * kGain, 1.0f);
             s.log_t -= dt;
             if (lg && s.log_t <= 0.0f) {
                 s.log_t += 0.5f; if (s.log_t < 0.0f) s.log_t = 0.5f;
                 bool drawn = false;
-                for (const NpcCar& nc : npc_cars_) if (nc.agent == int(i)) { drawn = true; break; }
+                for (const NpcCar& nc : eng.npc_cars_) if (nc.agent == int(i)) { drawn = true; break; }
                 log::infof("[traffic] siren of police car %d: %6.1f m from the eye, gain %.5f (%6.1f dB), low-pass %4.0f Hz, pitch x%.4f, pan %+.2f, reverb %.5f, blocked %.2f, %.1f m/s, car %s", int(i), double(heard.distance),
                            double(heard.gain), heard.gain > 0.0f ? 20.0 * std::log10(double(heard.gain)) : -999.0, double(heard.cutoff_hz), double(heard.doppler), double(heard.pan), double(heard.send),
                            double(heard.occlusion), double(v.speed), drawn ? "drawn" : "not drawn");
@@ -514,8 +518,8 @@ void VulkanEngine::siren_audio_tick(float dt) {
     // (the players' ambulances with the siren on - car_work_tick: key 100000 + its number in jeep_all_)
     std::vector<int> pseen;
     if (!off && globe::current().home && X.siren_clip[1] >= 0)
-        for (size_t pi = 0; pi < jeep_all_.size(); ++pi) {
-            const JeepState& J = *jeep_all_[pi];
+        for (size_t pi = 0; pi < eng.jeep_all_.size(); ++pi) {
+            const JeepState& J = *eng.jeep_all_[pi];
             if (!J.posed || !J.siren || dir_kind(J.dir) != npc::kAmbulance) continue;
             const glm::vec3 pos = glm::vec3(J.st.body[3]) + glm::vec3(0.0f, 1.5f, 0.0f);
             const int key = 100000 + int(pi);
@@ -523,19 +527,19 @@ void VulkanEngine::siren_audio_tick(float dt) {
             if (it == X.sirens.end()) {
                 if (glm::distance(pos, eye) >= S.hear_m) continue;
                 if (!clip_ready(1)) continue;
-                const uint32_t h = world_sound_->source_start(clip_of(1), S, true, float(pi % 7) * 2.3f);
+                const uint32_t h = eng.world_sound_->source_start(clip_of(1), S, true, float(pi % 7) * 2.3f);
                 if (!h) continue;
                 CarTrafficState::Siren s; s.src = h; s.kind = 1;
                 it = X.sirens.emplace(key, s).first;
             }
             pseen.push_back(key);
             it->second.pos = pos;
-            world_sound_->source_update(it->second.src, pos, J.st.velocity, kLevel * kGain, 1.0f);
+            eng.world_sound_->source_update(it->second.src, pos, J.st.velocity, kLevel * kGain, 1.0f);
         }
     // (switched off, taken, gone, another part of the planet: it fades out where it was)
     for (auto it = X.sirens.begin(); it != X.sirens.end();) {
         if ((it->first >= 0 && size_t(it->first) < seen.size() && seen[size_t(it->first)]) || std::find(pseen.begin(), pseen.end(), it->first) != pseen.end()) { ++it; continue; }
-        world_sound_->source_stop(it->second.src);
+        eng.world_sound_->source_stop(it->second.src);
         if (lg) log::infof("[traffic] siren of police car %d: off", it->first);
         it = X.sirens.erase(it);
     }

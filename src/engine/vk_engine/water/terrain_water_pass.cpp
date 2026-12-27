@@ -19,6 +19,9 @@
 // only once the hit and water passes are built (terrain_water_pass_ready). Every pixel of the hit
 // pass's area is written every frame, so the picture needs no clearing.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/scene_ubo.h"
@@ -221,70 +224,70 @@ vkpipe::GraphicsPipelineConfig tp_water_config(VkShaderModule vert, VkPipelineLa
 }
 } // namespace
 
-void VulkanEngine::init_terrain_water_pass() {
+void WaterSys::init_terrain_water_pass() {
     TerrainPasses& W = g_tp;
-    tp_make_image(device_, allocator_, render_extent_, graphics_queue_, graphics_queue_family_, scene_desc_set_);
+    tp_make_image(eng.device_, eng.allocator_, eng.render_extent_, eng.graphics_queue_, eng.graphics_queue_family_, eng.scene_desc_set_);
     const std::string sd = VIBE_SHADER_DIR;
-    if (!terrain_raymarch_vert_module_) return;
+    if (!eng.terrain_raymarch_vert_module_) return;
     // (queued before the ground's builds, which are drawn only once these are there)
-    tp_ask_hit(device_, terrain_raymarch_vert_module_, pipeline_layout_, rt_.terrain_patches && !std::getenv("VIBE_TERRAIN_PATCHES"));
-    const auto cfg = tp_water_config(terrain_raymarch_vert_module_, pipeline_layout_,
-                                     { scene_color_format_, motion_vec_format_, gbuffer0_format_, gbuffer1_format_ }, depth_format_, vrs_supported_);
+    tp_ask_hit(eng.device_, eng.terrain_raymarch_vert_module_, eng.pipeline_layout_, eng.rt_.terrain_patches && !std::getenv("VIBE_TERRAIN_PATCHES"));
+    const auto cfg = tp_water_config(eng.terrain_raymarch_vert_module_, eng.pipeline_layout_,
+                                     { eng.scene_color_format_, eng.motion_vec_format_, eng.gbuffer0_format_, eng.gbuffer1_format_ }, eng.depth_format_, eng.vrs_supported_);
     if (!std::getenv("VIBE_NO_GROUND_READ")) {
-        W.build_water_lite = vkpipe::build_graphics_pipeline_async(device_, cfg, -2, {sd + "/terrain_water_lite.frag.spv", 15604});
-        W.build_read = vkpipe::build_graphics_pipeline_async(device_, cfg, -1, {sd + "/terrain_ground_read.frag.spv", 1296072});
+        W.build_water_lite = vkpipe::build_graphics_pipeline_async(eng.device_, cfg, -2, {sd + "/terrain_water_lite.frag.spv", 15604});
+        W.build_read = vkpipe::build_graphics_pipeline_async(eng.device_, cfg, -1, {sd + "/terrain_ground_read.frag.spv", 1296072});
     }
-    W.build = vkpipe::build_graphics_pipeline_async(device_, cfg, 0, {sd + "/terrain_water_pass.frag.spv",2813088});
+    W.build = vkpipe::build_graphics_pipeline_async(eng.device_, cfg, 0, {sd + "/terrain_water_pass.frag.spv",2813088});
 }
 
-void VulkanEngine::destroy_terrain_water_pass() {
+void WaterSys::destroy_terrain_water_pass() {
     TerrainPasses& W = g_tp;
     if (W.build.valid()) W.pipe = W.build.get();
     if (W.build_lr.valid()) W.pipe_lr = W.build_lr.get();
     if (W.build_read.valid()) W.read = W.build_read.get();
     if (W.build_water_lite.valid()) W.water_lite = W.build_water_lite.get();
-    if (W.tiles) vmaDestroyBuffer(allocator_, W.tiles, W.tiles_alloc);
+    if (W.tiles) vmaDestroyBuffer(eng.allocator_, W.tiles, W.tiles_alloc);
     for (int i = 0; i < 2; ++i) if (W.build_hit[i].valid()) W.hit[i] = W.build_hit[i].get();
-    for (VkPipeline p : { W.pipe, W.pipe_lr, W.hit[0], W.hit[1], W.read, W.water_lite }) if (p) vkDestroyPipeline(device_, p, nullptr);
-    if (W.view) vkDestroyImageView(device_, W.view, nullptr);
-    if (W.image) vmaDestroyImage(allocator_, W.image, W.alloc);
-    if (W.history) vmaDestroyBuffer(allocator_, W.history, W.history_alloc);
+    for (VkPipeline p : { W.pipe, W.pipe_lr, W.hit[0], W.hit[1], W.read, W.water_lite }) if (p) vkDestroyPipeline(eng.device_, p, nullptr);
+    if (W.view) vkDestroyImageView(eng.device_, W.view, nullptr);
+    if (W.image) vmaDestroyImage(eng.allocator_, W.image, W.alloc);
+    if (W.history) vmaDestroyBuffer(eng.allocator_, W.history, W.history_alloc);
     W = TerrainPasses{};
 }
 
-void VulkanEngine::terrain_water_pass_prepare() {
+void WaterSys::terrain_water_pass_prepare() {
     // Publish once before recording. A hit shader finishing between the hit
     // and colour draws must not make the latter sample an unwritten image.
     tp_collect();
     TerrainPasses& W = g_tp;
     // (the full build only once the patches have been away for a while: it is minutes of the driver's work)
-    W.no_patches = terrain_patches_active() ? 0 : W.no_patches + 1;
+    W.no_patches = eng.sys<GroundSys>().terrain_patches_active() ? 0 : W.no_patches + 1;
     if (W.no_patches == 0 || W.no_patches > 60)
-        tp_ask_hit(device_, terrain_raymarch_vert_module_, pipeline_layout_, W.no_patches == 0);
+        tp_ask_hit(eng.device_, eng.terrain_raymarch_vert_module_, eng.pipeline_layout_, W.no_patches == 0);
     if (!W.image) return;
     // (the full-resolution pass is the larger of the two that use it)
-    if (render_extent_.width > W.extent.width || render_extent_.height > W.extent.height) {
-        wait_gpu_frames_idle();
-        tp_make_image(device_, allocator_, render_extent_, graphics_queue_, graphics_queue_family_, scene_desc_set_);
+    if (eng.render_extent_.width > W.extent.width || eng.render_extent_.height > W.extent.height) {
+        eng.wait_gpu_frames_idle();
+        tp_make_image(eng.device_, eng.allocator_, eng.render_extent_, eng.graphics_queue_, eng.graphics_queue_family_, eng.scene_desc_set_);
     }
 }
 
-void VulkanEngine::water_history_fill(SceneUBO& data) {
+void WaterSys::water_history_fill(SceneUBO& data) {
     auto& w = g_tp;
     if (++w.tile_frame == 0) w.tile_frame = 1;      // (0: no blocks this frame)
-    const bool fits = w.tiles_address && render_extent_.width <= w.extent.width && render_extent_.height <= w.extent.height;
-    data.water_tiles = { uint32_t(w.tiles_address), uint32_t(w.tiles_address >> 32), render_extent_.width | (render_extent_.height << 16), fits ? w.tile_frame : 0u };
+    const bool fits = w.tiles_address && eng.render_extent_.width <= w.extent.width && eng.render_extent_.height <= w.extent.height;
+    data.water_tiles = { uint32_t(w.tiles_address), uint32_t(w.tiles_address >> 32), eng.render_extent_.width | (eng.render_extent_.height << 16), fits ? w.tile_frame : 0u };
     data.water_history = glm::uvec4(0);
     w.history_enabled = false;
     if (!w.history_address) return;
-    const auto& fv = current_frame_view_;
-    const bool lr = tr_use_lowres();
-    const auto extent = lr ? tr_->lr_extent : render_extent_;
+    const auto& fv = eng.current_frame_view_;
+    const bool lr = eng.tr_use_lowres();
+    const auto extent = lr ? eng.tr_->lr_extent : eng.render_extent_;
     if (extent.width > w.extent.width || extent.height > w.extent.height) return;
     const water_work::View view{fv.eye_pos, glm::mat3(fv.view), {fv.proj[0][0], fv.proj[1][1]},
         {extent.width, extent.height}, glm::vec3(data.sun_direction), {data.rt_params.x, data.terrain_params.w},
-        terrain_height_upload_, frame_number_, lr};
-    const bool reuse = prev_view_proj_valid_ && water_work::continuous(w.previous, view);
+        eng.terrain_height_upload_, eng.frame_number_, lr};
+    const bool reuse = eng.prev_view_proj_valid_ && water_work::continuous(w.previous, view);
     w.previous = view;
     if (!reuse) return; // Avoid both reads and writes while the view is moving.
     w.history_enabled = true;
@@ -292,30 +295,30 @@ void VulkanEngine::water_history_fill(SceneUBO& data) {
                           w.layout.blocks_per_row, w.history_mode | (w.layout.stride << 2)};
 }
 
-bool VulkanEngine::terrain_water_pass_ready(bool lr) {
+bool WaterSys::terrain_water_pass_ready(bool lr) {
     TerrainPasses& W = g_tp;
-    if (lr && !W.pipe_lr && !W.lr_asked && terrain_raymarch_vert_module_) {
+    if (lr && !W.pipe_lr && !W.lr_asked && eng.terrain_raymarch_vert_module_) {
         // (the low-resolution terrain's build: only when that path is used - colour and motion, no VRS)
         W.lr_asked = true;
-        W.build_lr = vkpipe::build_graphics_pipeline_async(device_,
-            tp_water_config(terrain_raymarch_vert_module_, pipeline_layout_,
-                            { scene_color_format_, motion_vec_format_ }, depth_format_, false), 0,
+        W.build_lr = vkpipe::build_graphics_pipeline_async(eng.device_,
+            tp_water_config(eng.terrain_raymarch_vert_module_, eng.pipeline_layout_,
+                            { eng.scene_color_format_, eng.motion_vec_format_ }, eng.depth_format_, false), 0,
             {std::string(VIBE_SHADER_DIR) + "/terrain_water_pass.frag.spv",2813088});
     }
-    return tp_hit(terrain_patches_active()) != VK_NULL_HANDLE && (lr ? W.pipe_lr != VK_NULL_HANDLE : W.pipe != VK_NULL_HANDLE);
+    return tp_hit(eng.sys<GroundSys>().terrain_patches_active()) != VK_NULL_HANDLE && (lr ? W.pipe_lr != VK_NULL_HANDLE : W.pipe != VK_NULL_HANDLE);
 }
 
 // The passes can draw this frame's native landscape, be it with the stand-in water.
-bool VulkanEngine::terrain_split_ready() const {
-    return tp_hit(terrain_patches_active()) && (g_tp.pipe || g_tp.water_lite);
+bool WaterSys::terrain_split_ready() const {
+    return tp_hit(eng.sys<GroundSys>().terrain_patches_active()) && (g_tp.pipe || g_tp.water_lite);
 }
-VkPipeline VulkanEngine::terrain_ground_read() const { return terrain_bake_readable() ? g_tp.read : VK_NULL_HANDLE; }
+VkPipeline WaterSys::terrain_ground_read() const { return eng.sys<TerrainDataSys>().terrain_bake_readable() ? g_tp.read : VK_NULL_HANDLE; }
 
-void VulkanEngine::render_terrain_hit(VkCommandBuffer cmd, bool lr) {
+void WaterSys::render_terrain_hit(VkCommandBuffer cmd, bool lr) {
     TerrainPasses& W = g_tp;
-    const VkPipeline hit = tp_hit(terrain_patches_active());
+    const VkPipeline hit = tp_hit(eng.sys<GroundSys>().terrain_patches_active());
     if (!hit || !W.image) return;
-    const VkExtent2D ext = lr ? tr_->lr_extent : render_extent_;
+    const VkExtent2D ext = lr ? eng.tr_->lr_extent : eng.render_extent_;
     // (last frame's ground and water passes read the picture: done before it is written again)
     VkMemoryBarrier mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
@@ -344,8 +347,8 @@ void VulkanEngine::render_terrain_hit(VkCommandBuffer cmd, bool lr) {
     VkRect2D sc{ {0, 0}, ext };
     vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hit);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
-    terrain_rm_push(cmd, lr);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_, 0, 1, &eng.scene_desc_set_, 0, nullptr);
+    eng.terrain_rm_push(cmd, lr);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRendering(cmd);
     mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -355,7 +358,7 @@ void VulkanEngine::render_terrain_hit(VkCommandBuffer cmd, bool lr) {
     W.tile_count = ((ext.width + 63) / 64) * ((ext.height + 63) / 64);
 }
 
-void VulkanEngine::draw_terrain_water_pass(VkCommandBuffer cmd, bool lr) {
+void WaterSys::draw_terrain_water_pass(VkCommandBuffer cmd, bool lr) {
     TerrainPasses& W = g_tp;
     const VkPipeline pipe = lr ? W.pipe_lr : W.pipe ? W.pipe : W.water_lite;
     if (!pipe) return;

@@ -160,8 +160,14 @@ if(MSVC)
     # functions + identical COMDATs get folded out.
     add_link_options(
         $<$<CONFIG:Release>:/OPT:REF>
-        $<$<CONFIG:Release>:/OPT:ICF>
     )
+    # (functions with the same machine code folded into one: not in the dev build, where the code hot reload
+    #  - engine/code_hot.h - would swap several at once)
+    if(VIBE_SHIP)
+        add_link_options($<$<CONFIG:Release>:/OPT:ICF>)
+    else()
+        add_link_options($<$<CONFIG:Release>:/OPT:NOICF>)
+    endif()
     if(VIBE_SHIP)
         add_compile_options($<$<CONFIG:Release>:/GL>)
         add_link_options($<$<CONFIG:Release>:/LTCG>)     # (the profile switches of VIBE_PGO: on the game's exe alone, at the end of this file)
@@ -518,6 +524,7 @@ add_library(vibe_core STATIC
     src/npc/npc_step.cpp
     src/npc/npc_crowd.cpp
     src/npc/commute.cpp
+    src/engine/code_hot_rest.cpp
     src/npc/road_graph.cpp
     src/npc/fire_response.cpp
     src/npc/medic.cpp
@@ -1027,6 +1034,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/ui/ui_map.cpp
     src/engine/vk_pipelines.cpp
     src/engine/shader_hot.cpp
+    src/engine/code_hot.cpp
     src/engine/mesh.cpp
     src/engine/gltf_loader.cpp
     src/engine/skybox.cpp
@@ -1149,6 +1157,11 @@ endif()
 
 add_executable(vibe src/main.cpp
     src/gpu_yield.cpp src/cpu_check.cpp)
+# (the list of the linker's names beside the exe: the code hot reload finds the running game's functions in it, engine/code_hot.h)
+if(MSVC AND NOT VIBE_SHIP AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_link_options(vibe PRIVATE "$<$<CONFIG:Release>:/MAP>")
+    set_source_files_properties(src/engine/code_hot.cpp PROPERTIES COMPILE_DEFINITIONS VIBE_CODE_HOT)
+endif()
 # The road network found once and written as data (engine/highway_bake.h): vibe_roadbake [--check]. It links the
 # engine for the game's own builder and the land under it - the same objects the game runs, so its search is the game's.
 add_executable(vibe_roadbake tools/roads/roadbake_main.cpp)

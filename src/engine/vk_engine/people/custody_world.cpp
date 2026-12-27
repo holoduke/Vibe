@@ -21,6 +21,13 @@
 //        the police cars' states; every phase of an arrest), VIBE_NO_STATION_PLAY=1 (no cars, no people, an arrest is a fine
 //        on the spot as before).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -139,88 +146,88 @@ const char* police_station_nav() { return kPeopleNav; }      // (nav_glue.cpp: i
 // ------------------------------------------------------------------------------------------------
 // The arrest (the authority's; wanted_world.cpp, the hook)
 // ------------------------------------------------------------------------------------------------
-bool VulkanEngine::station_weapon_origin(glm::vec3& origin) const {
+bool CustodySys::station_weapon_origin(glm::vec3& origin) const {
     if (!load()) return false;
     origin = cs().at;
     return true;
 }
 
-game::WeaponPickup VulkanEngine::weapon_pickup_focus() const {
-    if (state_ != State::Playing || terrain_edit_mode_ || fly_mode_ || cs().own.active()) return {};
-    const auto eye = player_.eye_position(), look = player_.forward();
+game::WeaponPickup CustodySys::weapon_pickup_focus() const {
+    if (eng.state_ != State::Playing || eng.terrain_edit_mode_ || eng.fly_mode_ || cs().own.active()) return {};
+    const auto eye = eng.player_.eye_position(), look = eng.player_.forward();
     game::WeaponPickup pick;
     if (const auto* gallery = places::home().find("gallery"); gallery && gallery->has_at) {
-        const auto camera = tps_active() ? tps_camera_pos() : eye;
-        pick.slot = gallery_weapons::aimed_weapon(eye - gallery->at, look, inventory_, camera - eye);
+        const auto camera = eng.sys<BodySys>().tps_active() ? eng.sys<BodySys>().tps_camera_pos() : eye;
+        pick.slot = gallery_weapons::aimed_weapon(eye - gallery->at, look, eng.inventory_, camera - eye);
         pick.range = pick.slot != 0;
     }
     glm::vec3 origin;
     if (!pick.range && station_weapon_origin(origin)) pick.slot = ps::aimed_weapon(eye-origin, look);
-    if (!inventory_.available(pick.slot, pick.range) || story_active() || talk_active() || seat_busy() ||
-        sleep_busy() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || sys<SpeedboatsSys>().boat_driving()) return {};
+    if (!eng.inventory_.available(pick.slot, pick.range) || eng.sys<StorySys>().story_active() || eng.sys<TalkSys>().talk_active() || eng.sys<RestSys>().seat_busy() ||
+        eng.sys<RestSys>().sleep_busy() || eng.jeep_driving() || eng.jeep_ride_ >= 0 || eng.sys<PilotSys>().pilot_flying() || eng.sys<SpeedboatsSys>().boat_driving()) return {};
     return pick;
 }
 
-bool VulkanEngine::weapon_pickup_use() {
+bool CustodySys::weapon_pickup_use() {
     const auto pick = weapon_pickup_focus();
     const int w = pick.slot;
-    if (!inventory_.take(w, pick.range)) return false;
-    weapon_ = w;
-    holstered_ = flashlight_on_ = airstrike_click_ = false;
-    body_reload_left_ = fire_cooldown_ = recoil_timer_ = muzzle_flash_timer_ = 0.f;
+    if (!eng.inventory_.take(w, pick.range)) return false;
+    eng.weapon_ = w;
+    eng.holstered_ = eng.flashlight_on_ = eng.airstrike_click_ = false;
+    eng.body_reload_left_ = eng.fire_cooldown_ = eng.recoil_timer_ = eng.muzzle_flash_timer_ = 0.f;
     auto& ammo = gunfx_player_ammo(gunfx::player_slot(w));
     ammo.left = ammo.size;
     log::infof("[%s] picked up slot %d, %d rounds, inventory %u", pick.range ? "gallery" : "station",
-               w, int(ammo.left), inventory_.slots());
+               w, int(ammo.left), eng.inventory_.slots());
     return true;
 }
 
-void VulkanEngine::custody_arrest(uint32_t who, int stars, glm::vec3 at) {
-    const uint32_t self = net_ ? net_->id() : 0u;
+void CustodySys::custody_arrest(uint32_t who, int stars, glm::vec3 at) {
+    const uint32_t self = eng.net_ ? eng.net_->id() : 0u;
     const bool local = who == self;
     if (!load()) {      // (no station in this world: a fine on the spot, as it was)
         const long long fine = (long long)(game::wanted::kFinePerStar) * stars;
-        if (local) { reset_inventory({false}); player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); jingle::busted(3.2f); }
-        else if (net_) { net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = who; e.v = 0.0f; e.b[1] = float(fine); net_->send_event(e); }
+        if (local) { eng.reset_inventory({false}); player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); jingle::busted(3.2f); }
+        else if (eng.net_) { net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = who; e.v = 0.0f; e.b[1] = float(fine); eng.net_->send_event(e); }
         return;
     }
     const cu::Verdict v = cu::decide(stars);
     log::infof("[custody] player %u arrested at (%.0f, %.0f) with %d star(s): he wakes up %s", who, double(at.x), double(at.z), stars,
                v.where == cu::Where::Prison ? "outside the PRISON" : "outside the police station");
     if (local) custody_begin_local(v);
-    else if (net_) {
+    else if (eng.net_) {
         net::Event e{}; e.kind = net::Event::Custody; e.from = self; e.to = who; e.v = 1.0f;
         e.a[0] = float(int(v.where)); e.b[2] = float(v.stars);
-        net_->send_event(e);
+        eng.net_->send_event(e);
     }
 }
 
 // This machine's player: the sequence begins (the host's own player, or a client told by the host).
-void VulkanEngine::custody_begin_local(const cu::Verdict& v) {
-    reset_inventory({false});
+void CustodySys::custody_begin_local(const cu::Verdict& v) {
+    eng.reset_inventory({false});
     Custody& C = cs();
     if (!load()) return;
-    if (jeep_driving() || jeep_ride_ >= 0 || car_entry_busy()) jeep_use(true);
+    if (eng.jeep_driving() || eng.jeep_ride_ >= 0 || eng.sys<CarSeatsSys>().car_entry_busy()) eng.jeep_use(true);
     // (his car left in a lane: the recovery truck is called as soon as he is gone - on the authority; a client's waits its two minutes)
     C.left_car = -1;
-    if (jeep_ && npc_ && !npc_->replica()) {
-        for (size_t i = 0; i < jeep_all_.size(); ++i)
-            if (jeep_all_[i] == jeep_ && jeep_->posed && glm::distance(glm::vec3(jeep_->st.body[3]), player_.position) < 80.0f) C.left_car = int(i);
+    if (eng.jeep_ && eng.npc_ && !eng.npc_->replica()) {
+        for (size_t i = 0; i < eng.jeep_all_.size(); ++i)
+            if (eng.jeep_all_[i] == eng.jeep_ && eng.jeep_->posed && glm::distance(glm::vec3(eng.jeep_->st.body[3]), eng.player_.position) < 80.0f) C.left_car = int(i);
     }
     C.own.begin(v);
     jingle::busted();      // (engine/jingle.h: the signature tune's "busted" with the caption; "back again" at the release)
-    fly_mode_ = false;
-    player_.velocity = glm::vec3(0.0f);
+    eng.fly_mode_ = false;
+    eng.player_.velocity = glm::vec3(0.0f);
 }
 
 // ------------------------------------------------------------------------------------------------
 // The keys (vk_engine.cpp, after the story's)
 // ------------------------------------------------------------------------------------------------
-void VulkanEngine::custody_input(InputFrame& in, float /*dt*/) {
+void CustodySys::custody_input(InputFrame& in, float /*dt*/) {
     Custody& C = cs();
     if (!C.own.active()) return;
     // (empty hands: no weapon picked, nothing fired)
-    holstered_ = true;
+    eng.holstered_ = true;
     in.weapon1 = in.weapon2 = in.weapon3 = in.weapon4 = in.weapon5 = in.holster = in.weapon_next = in.weapon_prev = false; in.wheel = 0;
     in.fire = in.fire_held = in.alt_fire_held = in.reload = false;
     if (C.own.held()) {
@@ -233,9 +240,9 @@ void VulkanEngine::custody_input(InputFrame& in, float /*dt*/) {
 // ------------------------------------------------------------------------------------------------
 // From the network (multiplayer.cpp): the host tells this client that its player was arrested
 // ------------------------------------------------------------------------------------------------
-void VulkanEngine::custody_event(const net::Event& e) {
-    if (!net_ || !npc_ || e.kind != net::Event::Custody || !npc_->replica()) return;      // (the host's word, to a client)
-    if (e.to != net_->id() || e.from == net_->id()) return;
+void CustodySys::custody_event(const net::Event& e) {
+    if (!eng.net_ || !eng.npc_ || e.kind != net::Event::Custody || !eng.npc_->replica()) return;      // (the host's word, to a client)
+    if (e.to != eng.net_->id() || e.from == eng.net_->id()) return;
     const cu::Verdict v = cu::decide(std::clamp(int(e.b[2]), 1, 5));      // (the same rule from the same stars: where he wakes up)
     log::infof("[custody] the host says: arrested with %d star(s) - %s", v.stars, v.where == cu::Where::Prison ? "outside the prison" : "outside the police station");
     custody_begin_local(v);
@@ -244,23 +251,23 @@ void VulkanEngine::custody_event(const net::Event& e) {
 // ------------------------------------------------------------------------------------------------
 // Every frame (fx.cpp, after wanted_tick)
 // ------------------------------------------------------------------------------------------------
-void VulkanEngine::custody_tick(float dt) {
-    if (!npc_ || dt <= 0.0f) return;
+void CustodySys::custody_tick(float dt) {
+    if (!eng.npc_ || dt <= 0.0f) return;
     Custody& C = cs();
-    const bool authority = !npc_->replica();
-    const uint32_t self = net_ ? net_->id() : 0u;
+    const bool authority = !eng.npc_->replica();
+    const uint32_t self = eng.net_ ? eng.net_->id() : 0u;
     if (C.line_left > 0.0f) C.line_left -= dt;
-    if (C.ok && state_ == State::Playing)
+    if (C.ok && eng.state_ == State::Playing)
         if (const auto* gate = ps::find(C.anchors, "prison_gate"))
-            police_voice::gate_warning(gate->p, player_.eye_position());
+            police_voice::gate_warning(gate->p, eng.player_.eye_position());
     if (static const char* ta = std::getenv("VIBE_TEST_ARREST"); ta && authority) {      // VIBE_TEST_ARREST=<frame>[,<stars>]: the local player is arrested at that frame with that many stars (1; from 4: he wakes up outside the prison)
         static bool done = false;
         int at = 600, st = 1; std::sscanf(ta, "%d,%d", &at, &st);
-        if (!done && int(frame_number_) >= at && state_ == State::Playing) {
+        if (!done && int(eng.frame_number_) >= at && eng.state_ == State::Playing) {
             done = true;
             wanted_force(self, 0);
-            police_voice::note(police_voice::Note::Arrested, player_.eye_position());
-            custody_arrest(self, std::clamp(st, 1, 5), player_.position);
+            police_voice::note(police_voice::Note::Arrested, eng.player_.eye_position());
+            custody_arrest(self, std::clamp(st, 1, 5), eng.player_.position);
         }
     }
     custody_tour(dt);
@@ -272,12 +279,12 @@ void VulkanEngine::custody_tick(float dt) {
         if (lg() && C.own.ph != was) log::infof("[custody] this player: %s -> %s", cu::phase_name(was), cu::phase_name(C.own.ph));
         auto put = [&](const ps::Anchor* a, const char* what) {
             if (!a) return;
-            player_.position = a->p + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.06f, 0.0f);
-            player_.velocity = glm::vec3(0.0f); prev_player_position_ = player_.position;
-            player_.yaw = a->yaw; player_.pitch = 0.0f;
-            player_.crouch_factor = 0.0f; player_.step_smooth_offset = 0.0f; player_.step_smooth_vel = 0.0f; player_.step_smooth_prev = 0.0f;
-            player_.on_ground = false;
-            globe_moved_player_ = true;
+            eng.player_.position = a->p + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.06f, 0.0f);
+            eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = eng.player_.position;
+            eng.player_.yaw = a->yaw; eng.player_.pitch = 0.0f;
+            eng.player_.crouch_factor = 0.0f; eng.player_.step_smooth_offset = 0.0f; eng.player_.step_smooth_vel = 0.0f; eng.player_.step_smooth_prev = 0.0f;
+            eng.player_.on_ground = false;
+            eng.globe_moved_player_ = true;
             log::infof("[custody] the player put at %s (%.1f, %.1f, %.1f)", what, double(a->p.x), double(a->p.y), double(a->p.z));
         };
         if (s.to_desk) {
@@ -291,9 +298,9 @@ void VulkanEngine::custody_tick(float dt) {
             player_cash() = std::max(0LL, player_cash() - C.fine);
             jingle::again(cu::kBlackS);      // (the tune's "back again" as the picture comes back)
             // (hours pass - in a game alone; with others the clock is everybody's)
-            const float before = rt_.time_of_day;
-            if (!net_) rt_.time_of_day = cu::hour_after(rt_.time_of_day);
-            log::infof("[custody] released %s: $%lld taken, inventory empty, %05.2f h -> %05.2f h", v.where == cu::Where::Prison ? "outside the prison" : "outside the station", C.fine, double(before), double(rt_.time_of_day));
+            const float before = eng.rt_.time_of_day;
+            if (!eng.net_) eng.rt_.time_of_day = cu::hour_after(eng.rt_.time_of_day);
+            log::infof("[custody] released %s: $%lld taken, inventory empty, %05.2f h -> %05.2f h", v.where == cu::Where::Prison ? "outside the prison" : "outside the station", C.fine, double(before), double(eng.rt_.time_of_day));
         }
         if (s.done) {
             char b[120];
@@ -305,7 +312,7 @@ void VulkanEngine::custody_tick(float dt) {
     if (lg() && (C.log_t -= dt) <= 0.0f) {
         C.log_t = 5.0f;
         std::vector<npc::World::StationCar> sc;
-        npc_->station_cars(sc);
+        eng.npc_->station_cars(sc);
         std::string s;
         static const char* kWhat[] = { "on its beat", "on its way home", "on the plot, to its bay", "in its bay", "backing out", "driving out" };
         for (const auto& c : sc) { char b[96]; std::snprintf(b, sizeof(b), " [%d: %s%s%d (%.0f, %.0f)]", c.id, kWhat[std::min<int>(c.depot, 5)], c.bay >= 0 ? ", bay " : " ", c.bay, double(c.pos.x), double(c.pos.z)); s += b; }
@@ -316,34 +323,34 @@ void VulkanEngine::custody_tick(float dt) {
 // ------------------------------------------------------------------------------------------------
 // VIBE_STATION_TOUR=1: the pictures of the whole of it in one run
 // ------------------------------------------------------------------------------------------------
-void VulkanEngine::custody_tour(float dt) {
-    static const bool on = std::getenv("VIBE_STATION_TOUR") != nullptr && !opts_.screenshot_path.empty();      // VIBE_STATION_TOUR=1: with --screenshot P.png the pictures P_bays, P_gate, P_busted, P_desk, P_release, P_cells, P_yard, P_prison are made in one run
-    if (!on || !npc_ || npc_->replica() || state_ != State::Playing || !load()) return;
+void CustodySys::custody_tour(float dt) {
+    static const bool on = std::getenv("VIBE_STATION_TOUR") != nullptr && !eng.opts_.screenshot_path.empty();      // VIBE_STATION_TOUR=1: with --screenshot P.png the pictures P_bays, P_gate, P_busted, P_desk, P_release, P_cells, P_yard, P_prison are made in one run
+    if (!on || !eng.npc_ || eng.npc_->replica() || eng.state_ != State::Playing || !load()) return;
     Custody& C = cs();
-    const uint32_t self = net_ ? net_->id() : 0u;
+    const uint32_t self = eng.net_ ? eng.net_->id() : 0u;
     C.tour_t += dt;
     auto shot = [&](const char* name) {
-        std::string p = opts_.screenshot_path;
+        std::string p = eng.opts_.screenshot_path;
         const size_t dot = p.rfind('.');
-        pending_screenshot_path_ = p.substr(0, dot) + "_" + name + (dot == std::string::npos ? std::string(".png") : p.substr(dot));
-        pending_shot_ui_ = true;
-        log::infof("[station] tour: picture %s", pending_screenshot_path_.c_str());
+        eng.pending_screenshot_path_ = p.substr(0, dot) + "_" + name + (dot == std::string::npos ? std::string(".png") : p.substr(dot));
+        eng.pending_shot_ui_ = true;
+        log::infof("[station] tour: picture %s", eng.pending_screenshot_path_.c_str());
     };
     // (the player put `back` metres behind an anchor and `side` to its right, `up` over the ground, looking at `look`)
     auto stand = [&](glm::vec3 eye_feet, glm::vec3 look) {
-        if (jeep_driving() || jeep_ride_ >= 0) jeep_use(true);
-        player_.position = eye_feet + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.06f, 0.0f);
-        player_.velocity = glm::vec3(0.0f); prev_player_position_ = player_.position;
-        const glm::vec3 d = glm::normalize(look - player_.eye_position());
-        player_.yaw = std::atan2(d.x, -d.z); player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
-        player_.on_ground = false; fly_mode_ = false;
-        globe_moved_player_ = true;
+        if (eng.jeep_driving() || eng.jeep_ride_ >= 0) eng.jeep_use(true);
+        eng.player_.position = eye_feet + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.06f, 0.0f);
+        eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = eng.player_.position;
+        const glm::vec3 d = glm::normalize(look - eng.player_.eye_position());
+        eng.player_.yaw = std::atan2(d.x, -d.z); eng.player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
+        eng.player_.on_ground = false; eng.fly_mode_ = false;
+        eng.globe_moved_player_ = true;
     };
     auto A = [&](const char* n) { const ps::Anchor* a = ps::find(C.anchors, n); return a ? a->p : C.at; };
     auto next = [&]() { ++C.tour; C.tour_t = 0.0f; };
     switch (C.tour) {
     case 0:      // the car park: from beside the lane in, the bays before him
-        if (frame_number_ < 200) { C.tour_t = 0.0f; break; }
+        if (eng.frame_number_ < 200) { C.tour_t = 0.0f; break; }
         wanted_force(self, 0);
         stand(A("yard_lane_in") + glm::vec3(-9.0f, 0.0f, -6.0f), A("police_bay_4") + glm::vec3(0.0f, 0.6f, 0.0f));
         next(); break;
@@ -353,20 +360,20 @@ void VulkanEngine::custody_tour(float dt) {
     case 2: {    // a car sent out; he stands inside the gateway, looking up the lane
         if (C.tour_t < 0.5f) break;
         std::vector<npc::World::StationCar> sc;
-        npc_->station_cars(sc);
-        for (const auto& c : sc) if (c.depot == 3 && C.tour_car < 0) { C.tour_car = c.id; npc_->station_shift(c.id); }
+        eng.npc_->station_cars(sc);
+        for (const auto& c : sc) if (c.depot == 3 && C.tour_car < 0) { C.tour_car = c.id; eng.npc_->station_shift(c.id); }
         stand(A("yard_gate_out") + glm::vec3(-7.0f, 0.0f, 9.0f), A("yard_gate_out") + glm::vec3(0.0f, 0.8f, -3.0f));
         next(); break; }
     case 3: {
         std::vector<npc::World::StationCar> sc;
-        npc_->station_cars(sc);
+        eng.npc_->station_cars(sc);
         bool at_gate = false;
         for (const auto& c : sc) if (c.id == C.tour_car && c.depot == 5 && glm::distance(glm::vec2(c.pos.x, c.pos.z), glm::vec2(A("yard_gate_out").x, A("yard_gate_out").z)) < 3.5f) at_gate = true;
         if (at_gate || C.tour_t > 100.0f) { shot("gate"); next(); }
         break; }
     case 4:      // an arrest: one star - the station
         if (C.tour_t < 1.0f) break;
-        custody_arrest(self, 1, player_.position);
+        custody_arrest(self, 1, eng.player_.position);
         next(); break;
     case 5:
         if (C.own.ph == cu::Phase::Busted && C.own.t > 1.2f) { shot("busted"); next(); }
@@ -377,8 +384,8 @@ void VulkanEngine::custody_tour(float dt) {
     case 7:
         if (!C.own.active() && C.tour_t > 3.0f) {
             // (turned round: the station behind him)
-            const glm::vec3 d = glm::normalize(A("station_door") + glm::vec3(0.0f, 2.2f, 0.0f) - player_.eye_position());
-            player_.yaw = std::atan2(d.x, -d.z); player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
+            const glm::vec3 d = glm::normalize(A("station_door") + glm::vec3(0.0f, 2.2f, 0.0f) - eng.player_.eye_position());
+            eng.player_.yaw = std::atan2(d.x, -d.z); eng.player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
             shot("release"); next();
         }
         break;
@@ -396,17 +403,17 @@ void VulkanEngine::custody_tour(float dt) {
         if (C.tour_t > 10.0f) { shot("yard"); next(); }
         break;
     case 12:     // arrested with four stars: outside the prison
-        custody_arrest(self, 4, player_.position);
+        custody_arrest(self, 4, eng.player_.position);
         next(); break;
     case 13:
         if (!C.own.active() && C.tour_t > 3.0f) {
-            const glm::vec3 d = glm::normalize(A("prison_gate") + glm::vec3(0.0f, 2.5f, 4.0f) - player_.eye_position());
-            player_.yaw = std::atan2(d.x, -d.z); player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
+            const glm::vec3 d = glm::normalize(A("prison_gate") + glm::vec3(0.0f, 2.5f, 4.0f) - eng.player_.eye_position());
+            eng.player_.yaw = std::atan2(d.x, -d.z); eng.player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
             shot("prison"); next();
         }
         break;
     case 14:     // the tour is over: the run ends (a run with a frame limit)
-        if (C.tour_t > 1.5f) { if (opts_.max_frames >= 0) opts_.max_frames = int(frame_number_) + 30; log::infof("[station] tour: done"); next(); }
+        if (C.tour_t > 1.5f) { if (eng.opts_.max_frames >= 0) eng.opts_.max_frames = int(eng.frame_number_) + 30; log::infof("[station] tour: done"); next(); }
         break;
     default: break;
     }

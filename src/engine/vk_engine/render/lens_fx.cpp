@@ -19,6 +19,11 @@
 // state once a second.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/lens_fx.h"
@@ -321,16 +326,16 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
     static const float kTestRain = std::getenv("VIBE_TEST_RAIN_LENS") ? float(std::atof(std::getenv("VIBE_TEST_RAIN_LENS"))) : -1.0f;
     const glm::vec3 eye = fv.eye_pos;
     std::vector<glm::vec4> hot;
-    const bool cabin = jeep_heat_sources(hot, eye);
-    airfield_heat_sources(hot, eye);              // (the aircraft's engines: airfield.cpp)
-    car_crashfx_heat(hot, eye);                   // (a burning car: car_crashfx.cpp)
+    const bool cabin = sys<CarLampsSys>().jeep_heat_sources(hot, eye);
+    sys<AirfieldSys>().airfield_heat_sources(hot, eye);              // (the aircraft's engines: airfield.cpp)
+    sys<CarCrashSys>().car_crashfx_heat(hot, eye);                   // (a burning car: car_crashfx.cpp)
     float rain = kTestRain >= 0.0f ? kTestRain : glm::clamp(env_->rain, 0.0f, 1.0f);
     if (env_->snowfall > 0.2f && kTestRain < 0.0f) rain *= 0.3f;            // (snow does not wet the glass as rain does)
     bool open = !cabin;
-    if (rt_.water_enabled && eye.y < rt_.water_level + 0.05f && water_at(eye.x, eye.z)) open = false;
+    if (rt_.water_enabled && eye.y < rt_.water_level + 0.05f && sys<WaterSys>().water_at(eye.x, eye.z)) open = false;
     if (open) {
         std::vector<Shelter> roofs;
-        shelters_near(eye, 4.0f, roofs, 4);
+        sys<RocketSys>().shelters_near(eye, 4.0f, roofs, 4);
         for (const Shelter& s : roofs)
             if (eye.x > s.lo.x && eye.x < s.hi.x && eye.z > s.lo.y && eye.z < s.hi.y && eye.y < s.top) { open = false; break; }
     }
@@ -439,7 +444,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         // (z: VIBE_FOG_PLAIN_UPSAMPLE=1 - compose.frag fog_at reads the fog volume plain trilinear,
         //  without its depth-aware column choice; a test switch that rides in this block)
         static const bool kPlainFog = std::getenv("VIBE_FOG_PLAIN_UPSAMPLE") != nullptr;
-        u.sh_info = glm::vec4(float(m), mirage, kPlainFog ? 1.0f : 0.0f, water_lens_slope(current_frame_view_.eye_pos));      // (w: the water line, underwater.glsl)
+        u.sh_info = glm::vec4(float(m), mirage, kPlainFog ? 1.0f : 0.0f, sys<WaterSys>().water_lens_slope(current_frame_view_.eye_pos));      // (w: the water line, underwater.glsl)
         // (the far haze is laid over the finished picture: compose.frag must know what the smoke hides of it)
         if (const float far_off = glm::distance(eye, volcano::activity::source()); globe::current().home && far_off < 11000.0f && !volcano::textures().empty()) {
             for (int i = 0; i < volcano::activity::kPuffs; ++i) {

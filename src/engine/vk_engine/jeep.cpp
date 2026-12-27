@@ -22,6 +22,15 @@
 // Drawn through the static-mesh path (CastleMeshGpu with a transform), so it is lit, shadowed
 // and ray traced like everything else. Home's chart only (the course lies within it).
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/packages.h"
 
 namespace vibe {
 namespace {
@@ -71,7 +80,7 @@ bool VulkanEngine::jeep_driving() const { return jeep_ && jeep_->driving; }
 
 // Use at the jeep: in, or out. True when the key was taken.
 bool VulkanEngine::jeep_use(bool instant) {
-    if (car_entry_busy()) { if (instant) car_entry_cancel(); else car_entry_hurry(); return true; }      // (getting in or out: the key again makes it quicker; killed: it stops where it is)
+    if (sys<CarSeatsSys>().car_entry_busy()) { if (instant) sys<CarSeatsSys>().car_entry_cancel(); else sys<CarSeatsSys>().car_entry_hurry(); return true; }      // (getting in or out: the key again makes it quicker; killed: it stops where it is)
     // (not "and spawned": when another player drives the car this machine had as its own, that
     //  copy is taken out and stays out while he owns it - the check locked this player out of
     //  every car: riding along, an empty one, an NPC's, even getting out as a passenger. The
@@ -94,10 +103,10 @@ bool VulkanEngine::jeep_use(bool instant) {
         // A distant AR target must not take the key away from a nearby door or
         // conversation, or let the fallback select another vehicle behind us.
         if (ar_vehicle_.mode != car_access::Mode::None && frame_number_ <= ar_vehicle_frame_ + 1) return false;
-        return enter_target(nearby_car());
+        return sys<CarSeatsSys>().enter_target(sys<CarSeatsSys>().nearby_car());
     }
     JeepState& J = *jeep_;
-    if (!instant && car_entry_begin(J, false)) return true;
+    if (!instant && sys<CarSeatsSys>().car_entry_begin(J, false)) return true;
     glm::vec3 out = glm::vec3(J.st.body * glm::vec4(J.exit_left, 1.0f));
     out.y = std::max(out.y, sample_terrain_height(out.x, out.z)) + 1.0f;
     J.driving = false;
@@ -111,8 +120,8 @@ bool VulkanEngine::jeep_use(bool instant) {
 
 // The selection can come from the glasses or a transfer confirmed by the host.
 bool VulkanEngine::jeep_enter(int selected) {
-    if (!jeep_ || jeep_driving() || jeep_ride_ >= 0 || car_entry_busy()) return false;
-    const auto target = fleet_access(selected);
+    if (!jeep_ || jeep_driving() || jeep_ride_ >= 0 || sys<CarSeatsSys>().car_entry_busy()) return false;
+    const auto target = sys<CarSeatsSys>().fleet_access(selected);
     if (!target.within() || target.mode != car_access::Mode::Open) return false;
     JeepState* best = jeep_all_[size_t(selected)];
     if (best != jeep_) {
@@ -126,12 +135,12 @@ bool VulkanEngine::jeep_enter(int selected) {
     J.net_owner = 0;
     J.net_driven = false;
     if (!J.spawned) {
-        jeep_spawn();
+        sys<CarGroundSys>().jeep_spawn();
         if (!J.spawned) return false;
-        jeep_feed_world();
+        sys<CarGroundSys>().jeep_feed_world();
     }
     // (in by the door: car_entry.cpp - the walk, the handle, the door, the step in; at once when it is on its side)
-    if (car_entry_begin(J, true)) { fly_mode_ = false; return true; }
+    if (sys<CarSeatsSys>().car_entry_begin(J, true)) { fly_mode_ = false; return true; }
     J.driving = true;
     J.net_mine = true;
     J.cam_init = false;
@@ -146,13 +155,13 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     cage_car::set_body_grip(rt_.car_body_grip);      // (the settings key car_body_grip, read live: the car body's own grip on the ground - engine/cage_car.h)
     if (!jeep_ || !jeep_->loaded || !physics_) return;
     tyre::set_brush_from_settings(!rt_.car_tyre_old);      // (the settings key car_tyre_old, read live: the tyre before the brush tyre - engine/tyre_brush.h; VIBE_TYRE_OLD=1 / VIBE_TYRE_BRUSH=1 overrule it)
-    if (car_entry_busy()) {                 // (getting in or out: no walking, no shooting - car_entry.cpp moves the body)
+    if (sys<CarSeatsSys>().car_entry_busy()) {                 // (getting in or out: no walking, no shooting - car_entry.cpp moves the body)
         in.fwd = in.back = in.left = in.right = in.jump = in.sprint = in.crawl = false;
         in.move_x = in.move_y = 0.0f;
         in.fire = in.fire_held = in.alt_fire_held = false;
     }
-    npc_car_test(in);                       // (VIBE_TEST_NPC_CAR: into a car of the NPC world, and away)
-    npc_enter_test(in);                     // (VIBE_TEST_ENTER: to the nearest vehicle of a kind, in, and away)
+    sys<CarSeatsSys>().npc_car_test(in);                       // (VIBE_TEST_NPC_CAR: into a car of the NPC world, and away)
+    sys<CarSeatsSys>().npc_enter_test(in);                     // (VIBE_TEST_ENTER: to the nearest vehicle of a kind, in, and away)
     // (VIBE_TEST_RIDE=1: gets in beside the first driver another machine tells of - tests)
     if (static const bool tr = std::getenv("VIBE_TEST_RIDE") != nullptr; tr && jeep_ride_ < 0)
         for (size_t i = 0; i < jeep_all_.size(); ++i)
@@ -165,14 +174,14 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     if (jeep_ride_ >= 0) {                  // (a passenger: looks round and may shoot, does not walk)
         in.fwd = in.back = in.left = in.right = in.jump = in.sprint = in.crawl = false;
         in.move_x = in.move_y = 0.0f;
-        ride_tick(in, dt);                  // (leaning out of the window while aiming; the arc it may fire in: car_entry.cpp)
+        sys<CarSeatsSys>().ride_tick(in, dt);                  // (leaning out of the window while aiming; the arc it may fire in: car_entry.cpp)
     }
     // VIBE_TEST_USE=<frame>: the use key at that frame (tests: into the car the player stands at).
     // (VIBE_TEST_USE=<frame>,<frame>: twice - in, and out again)
     static const int use_at2 = [] { int a = -1, b = -1; if (const char* s = std::getenv("VIBE_TEST_USE")) std::sscanf(s, "%d,%d", &a, &b); return b; }();
     if (static const int use_at = std::getenv("VIBE_TEST_USE") ? std::atoi(std::getenv("VIBE_TEST_USE")) : -1; (use_at >= 0 && int(frame_number_) == use_at) || (use_at2 >= 0 && int(frame_number_) == use_at2))
     {
-        const bool used = weapon_pickup_use() || jeep_use();
+        const bool used = sys<CustodySys>().weapon_pickup_use() || jeep_use();
         log::infof("[jeep] test: use -> %d; driving %d, %zu cars; spawned %d, the eye (%.1f, %.1f, %.1f), the car at (%.1f, %.1f, %.1f)", int(used), int(jeep_->driving), jeep_all_.size(), int(jeep_->spawned),
                    double(player_.eye_position().x), double(player_.eye_position().y), double(player_.eye_position().z), double(jeep_->st.body[3].x), double(jeep_->st.body[3].y), double(jeep_->st.body[3].z));
     }
@@ -197,7 +206,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                                               glm::vec3(parking_bays_[bay].x, 0.0f, parking_bays_[bay].z)) < 1.0f;
                     // (nor where an NPC car stands or somebody walks just now - one stood on a man crossing the car
                     //  park: the shared space, vehicle_space_world.cpp. The bay's yaw turns the body, a View's the other way.)
-                    if (!taken) { const glm::vec4 b = parking_bays_[bay]; taken = !vspace_free(glm::vec3(b.x, world_ground_height(b.x, b.z, rt_.water_level, 9), b.z), -b.w, 2.6f, 1.1f); }
+                    if (!taken) { const glm::vec4 b = parking_bays_[bay]; taken = !sys<TownWorkSys>().vspace_free(glm::vec3(b.x, world_ground_height(b.x, b.z, rt_.water_level, 9), b.z), -b.w, 2.6f, 1.1f); }
                     if (!taken) break;
                     bay = (bay + 1) % parking_bays_.size();
                 }
@@ -254,9 +263,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 }
             }
             p.y = world_ground_height(p.x, p.z, rt_.water_level, 9);
-            for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&world_.aabbs), &pkg_colliders() }) for (const auto& a : *set)      // (a slab it stands on: the apron)
+            for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&world_.aabbs), &sys<PackagesSys>().pkg_colliders() }) for (const auto& a : *set)      // (a slab it stands on: the apron)
                 if (p.x > a.min.x && p.x < a.max.x && p.z > a.min.z && p.z < a.max.z && a.max.y > p.y && a.max.y < p.y + 1.0f) p.y = a.max.y;
-            car_settle(*jeep_all_[i], p, yaw);        // (on its four wheels: the bay may slope)
+            sys<CarGroundSys>().car_settle(*jeep_all_[i], p, yaw);        // (on its four wheels: the bay may slope)
             if (row_roll!=0.f && jeep_all_[i]!=jeep_) {
                 auto& car=*jeep_all_[i];
                 auto& pose=car.st.body;
@@ -269,9 +278,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 pose[3].y+=lift;
                 car.body_prev=pose;
                 for (int w=0;w<4;++w) car.st.wheel[w]=glm::translate(pose,car.wheel_pos[w]);
-                jeep_place(car,car.st,0.f);
+                sys<CarSeatsSys>().jeep_place(car,car.st,0.f);
             }
-            if (static const bool lo = std::getenv("VIBE_LOG_OVERLAP") != nullptr; lo) log::infof("[overlap] player car %zu put in its bay at (%.1f, %.1f) at frame %d%s", i, p.x, p.z, int(frame_number_), vspace_free(p, -yaw, 2.6f, 1.1f) ? "" : " - NOT FREE");
+            if (static const bool lo = std::getenv("VIBE_LOG_OVERLAP") != nullptr; lo) log::infof("[overlap] player car %zu put in its bay at (%.1f, %.1f) at frame %d%s", i, p.x, p.z, int(frame_number_), sys<TownWorkSys>().vspace_free(p, -yaw, 2.6f, 1.1f) ? "" : " - NOT FREE");
         }
         });
         // Restore only after regular parking, so the complete fleet can veto an
@@ -281,16 +290,16 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             const auto saved=game::Resume::load(kSettingsPath);
             if (size_t(saved.slot)<jeep_all_.size()) {
                 auto* car=jeep_all_[saved.slot];
-                const glm::vec3 pos(saved.x,car_ground(saved.x,saved.z),saved.z);
+                const glm::vec3 pos(saved.x,sys<CarGroundSys>().car_ground(saved.x,saved.z),saved.z);
                 bool clear=car && car->loaded && !car->net_owner && !car->net_driven &&
                     game::Resume::key(car->dir)==saved.model && pos.y>rt_.water_level &&
-                    std::abs(pos.y-saved.y)<2.5f && vspace_free(pos,-saved.yaw,2.6f,1.08f);
+                    std::abs(pos.y-saved.y)<2.5f && sys<TownWorkSys>().vspace_free(pos,-saved.yaw,2.6f,1.08f);
                 for (auto* other:jeep_all_) if (clear && other && other!=car && other->posed) {
                     const auto delta=glm::vec3(other->st.body[3])-pos;
                     if (std::abs(delta.y)<2.7f && glm::length(glm::vec2(delta.x,delta.z))<4.8f) clear=false;
                 }
                 if (clear) {
-                    car_settle(*car,pos,saved.yaw);
+                    sys<CarGroundSys>().car_settle(*car,pos,saved.yaw);
                     car->net_mine=true;
                     car->access=car_access::Mode::Open;
                     car->driving=false;
@@ -313,7 +322,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 jeep_->driving = jeep_->was_driving = false;
                 jeep_->st = parked;
                 jeep_->body_prev = parked.body;
-                jeep_place(*jeep_, parked, 0.f);
+                sys<CarSeatsSys>().jeep_place(*jeep_, parked, 0.f);
             }
             jeep_ = jeep_all_[index];
             jeep_->cam_init = false;
@@ -326,7 +335,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     }
     // The parking pass may have selected a different car.
     JeepState& J = *jeep_;
-    if (!J.driving || J.net_owner || car_entry_busy() || !globe::current().home)
+    if (!J.driving || J.net_owner || sys<CarSeatsSys>().car_entry_busy() || !globe::current().home)
         cars_x_->garage_visit={};
     // A PARKED CAR STANDS ON THE FLOOR THAT CAME AFTER IT (2026-12-12, the owner: "tow car parked inside road"). The
     // tow yard's own recovery truck was put at start-up, before the yard's package had streamed in: its gravel floor
@@ -336,30 +345,30 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     // unseen). Whenever the paved pads change, every players' car that stands still here is laid on its ground again
     // - only ever LIFTED (a car is never let down through a floor that went out of reach). Not one another machine
     // owns (its state comes from there), not the driven or simulated one, not one sliding.
-    if (static uint64_t pads_seen = ~0ull; pkg_lists_gen() * 65536u + drive_pads_.size() != pads_seen) {
-        pads_seen = pkg_lists_gen() * 65536u + drive_pads_.size();
+    if (static uint64_t pads_seen = ~0ull; sys<PackagesSys>().pkg_lists_gen() * 65536u + drive_pads_.size() != pads_seen) {
+        pads_seen = sys<PackagesSys>().pkg_lists_gen() * 65536u + drive_pads_.size();
         for (size_t i = 0; i < jeep_all_.size(); ++i) {
             JeepState& C = *jeep_all_[i];
             if (!C.loaded || !C.posed || C.driving || C.net_driven || (net_ && !C.net_mine) || (&C == jeep_ && C.spawned)) continue;
             if (glm::length(C.st.velocity) > 0.05f || (cars_x_ && cars_x_->shove.count(&C) && glm::length(C.st.velocity) > 0.0f)) continue;
             const glm::vec3 at(C.st.body[3]);
             const float yaw = std::atan2(C.st.body[2].x, C.st.body[2].z);      // (glm::rotate(yaw, y) turns +z to (sin yaw, 0, cos yaw))
-            const float y = car_on_ground(C, at, yaw)[3].y;
+            const float y = sys<CarGroundSys>().car_on_ground(C, at, yaw)[3].y;
             if (y < at.y + 0.05f || y > at.y + 2.0f) continue;      // (not under its floor; more than 2 m: a deck overhead, not its floor)
-            car_settle(C, glm::vec3(at.x, y, at.z), yaw);
+            sys<CarGroundSys>().car_settle(C, glm::vec3(at.x, y, at.z), yaw);
             log::infof("[jeep] parked car %zu (%s) at (%.1f, %.1f) lifted %.2f m onto the floor that streamed in after it was put there", i, C.dir.c_str(), double(at.x), double(at.z), double(y - at.y));
         }
     }
-    { CPU_SCOPE("+jeep-cars"); cars_collide(dt); }                       // (the other cars are solid to this one, and what is struck moves: CARS STRIKE CARS, below)
-    if (!J.spawned) { if (J.net_owner) return; { CPU_SCOPE("+jeep-spawn"); jeep_spawn(); } if (!J.spawned) return; }      // (another player's machine simulates it: jeep_net_receive)
+    { CPU_SCOPE("+jeep-cars"); sys<CarCrashSys>().cars_collide(dt); }                       // (the other cars are solid to this one, and what is struck moves: CARS STRIKE CARS, below)
+    if (!J.spawned) { if (J.net_owner) return; { CPU_SCOPE("+jeep-spawn"); sys<CarGroundSys>().jeep_spawn(); } if (!J.spawned) return; }      // (another player's machine simulates it: jeep_net_receive)
     if (!globe::current().home) return;                    // (another part of the planet: it waits where it was left)
-    { CPU_SCOPE("+jeep-feed"); jeep_feed_world(); }
+    { CPU_SCOPE("+jeep-feed"); sys<CarGroundSys>().jeep_feed_world(); }
     if (state_ != State::Playing) return;
     // Start with the parking brake set, like an ordinary parked spawn. Let
     // the suspension and ground contacts settle before enabling driver inputs.
     if (J.resume_delay>0.f && dt>0.f) {
         J.resume_delay=std::max(0.f,J.resume_delay-std::min(dt,.05f));
-        if (!J.resume_delay && !J.driving && !J.net_owner && !J.net_driven && !pilot_flying() &&
+        if (!J.resume_delay && !J.driving && !J.net_owner && !J.net_driven && !sys<PilotSys>().pilot_flying() &&
             glm::distance(player_.position,glm::vec3(J.st.body[3]))<8.f &&
             J.st.body[1].y>.78f && glm::length(J.st.velocity)<1.5f) {
             J.driving=J.net_mine=true;
@@ -389,9 +398,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         if (static const bool tl = std::getenv("VIBE_TEST_JEEP_LIGHTS") != nullptr; tl) J.lights_on = true;      // (tests: the head lights on)
         if (static const char* ts = std::getenv("VIBE_TEST_CAR_SNOW"); ts && frame_number_ < 100) J.snow = float(std::atof(ts));     // (tests: the share of its snow the driven car starts with)
         J.prev_l = l;
-        car_work_tick(J, dt, true, in.vehicle_key);      // (the vehicle function key - G: an ambulance's siren, a tipper's body)
+        sys<CarSeatsSys>().car_work_tick(J, dt, true, in.vehicle_key);      // (the vehicle function key - G: an ambulance's siren, a tipper's body)
         // (Dusk: a car that is driven puts its lights on by itself - once; after that L is the driver's.)
-        if (cars_need_lights()) { if (!J.dusk_lit) { J.dusk_lit = true; J.lights_on = true; } }
+        if (sys<CarLampsSys>().cars_need_lights()) { if (!J.dusk_lit) { J.dusk_lit = true; J.lights_on = true; } }
         else { if (J.dusk_lit) J.lights_on = false; J.dusk_lit = false; }      // (and off again by itself at dawn: 2026-11-27, lights put on in the dusk burned all day)
         const bool mm = glfwGetMouseButton(w, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS || in.car.camera;
         if (mm && !J.prev_mm) J.cam_mode = (J.cam_mode + 1) % 4;      // (near, medium, far, from the driver's seat)
@@ -783,7 +792,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     }
     // Service the local car in place. The normal damage generation also
     // publishes the restored panels, wheels and glass to other players.
-    if (!J.net_owner && !car_entry_busy()) {
+    if (!J.net_owner && !sys<CarSeatsSys>().car_entry_busy()) {
         auto& visit=cars_x_->garage_visit;
         const auto* shop=places::home().find(garage::place);
         if (!shop) visit={};
@@ -792,14 +801,14 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             if (visit.step(&J,offset,J.st.body[1].y,fwd.x,speed,throttle,dt)) {
                 auto* damage=cdmg_ ? cdmg_->car(J,false) : nullptr;
                 const auto before=damage ? damage->st.lost : 0u;
-                const float health=car_engine_health(J);
-                car_damage_reset(J);
+                const float health=sys<CarCrashSys>().car_engine_health(J);
+                sys<CarCrashSys>().car_damage_reset(J);
                 physics_->vehicle_service();
                 physics_->vehicle_state(J.st);
                 J.body_prev=J.st.body;
                 log::infof("[garage] %s serviced, lost parts %x -> %x, engine %.2f -> %.2f",
                     J.dir.c_str(),unsigned(before),damage ? unsigned(damage->st.lost):0u,
-                    double(health),double(car_engine_health(J)));
+                    double(health),double(sys<CarCrashSys>().car_engine_health(J)));
             }
             if (visit.phase==garage::Phase::Service) hand=1.f;
         }
@@ -915,7 +924,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     });
     // Sample damage once for both the turbo impulse and the normal motor
     // input. This also updates the drivetrain before fitting each wheel.
-    const float epow=car_engine_power(J);
+    const float epow=sys<CarCrashSys>().car_engine_power(J);
     {   // The turbo boost: a push along the car while Sprint is held and the throttle is down.
         int down = 0;
         for (int w = 0; w < 4; ++w) down += J.st.wheel_contact[w] ? 1 : 0;
@@ -981,7 +990,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             J.surf_grip[w] += (std::lerp(kGrip[kind],northbank::gravel_grip,gravel) - J.surf_grip[w]) * k;
             J.surf_drag[w] += (std::lerp(kDrag[kind],northbank::gravel_drag,gravel) - J.surf_drag[w]) * k;
             grip[w] = J.surf_grip[w]; drag[w] = J.surf_drag[w];
-            fit[w].flat=car_tyre_flat(J,w);
+            fit[w].flat=sys<CarCrashSys>().car_tyre_flat(J,w);
             fit[w].loose=std::max(gravel,kind==1 ? .35f:kind==2 ? .66f:kind==4 ? .52f:0.f);
             if (kind==0 && env_)
                 fit[w].water=std::clamp(std::max(env_->wet,env_->rain*1.5f),0.f,1.f);
@@ -1009,7 +1018,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 }
                 grip[w]*=wet;
             }
-            grip[w] *= car_wheel_grip(J, w);         // (a wheel knocked out of line scrubs: car_deform.h grip_left)
+            grip[w] *= sys<CarCrashSys>().car_wheel_grip(J, w);         // (a wheel knocked out of line scrubs: car_deform.h grip_left)
         }
         physics_->vehicle_set_surface(grip, drag,fit);
         // THE CAR IN WATER (2026-11-29, after the reference game, whose solver's read-back moves what is in
@@ -1029,10 +1038,10 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             for (int w = 0; w < 4; ++w) {
                 const glm::vec3 c(J.st.wheel[w][3]);
                 const float floor_y = c.y - 0.5f * J.wheel_radius;      // (the underside: half way down the wheel)
-                const float d = std::clamp(water_surface_live(c.x, c.z) - floor_y, 0.0f, kH);
+                const float d = std::clamp(sys<WaterSys>().water_surface_live(c.x, c.z) - floor_y, 0.0f, kH);
                 if (d <= 0.0f) continue;
                 dmax = std::max(dmax, d);
-                const glm::vec2 cur = water_flow_at(c.x, c.z);
+                const glm::vec2 cur = sys<WaterSys>().water_flow_at(c.x, c.z);
                 const glm::vec3 vr = J.st.velocity - glm::vec3(cur.x, 0.0f, cur.y);
                 const glm::vec3 vh(vr.x, 0.0f, vr.z);
                 const float sp = glm::length(vh);
@@ -1107,7 +1116,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     forward *= epow;
     J.throttle_in = std::abs(forward);       // (what the engine is asked for: its sound's load)
     const float pedal=forward>0 ? std::max(forward,std::clamp(throttle,0.f,1.f)*epow):0.f;
-    physics_->vehicle_input(forward,applied_steer+car_steer_bias(J),std::max(brake,hold),hand,dt,pedal,axis);
+    physics_->vehicle_input(forward,applied_steer+sys<CarCrashSys>().car_steer_bias(J),std::max(brake,hold),hand,dt,pedal,axis);
     J.brake_in = std::max(brake, hand);
     }
     if (static const bool tp = std::getenv("VIBE_TEST_PAD") != nullptr; tp && frame_number_ % 30 == 0)      // (the synthetic controller's test: what the car made of it - window.cpp)

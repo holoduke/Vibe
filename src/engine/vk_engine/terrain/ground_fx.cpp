@@ -14,6 +14,10 @@
 // VIBE_LOG_GROUND_FX=1 logs what is drawn and listed.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/ground_fx.h"
@@ -32,8 +36,8 @@
 
 namespace vibe {
 
-void VulkanEngine::init_ground_fx() {
-    GroundFxState& G = *gfx_;
+void GroundSys::init_ground_fx() {
+    GroundFxState& G = *eng.gfx_;
     G.log = std::getenv("VIBE_LOG_GROUND_FX") && std::atoi(std::getenv("VIBE_LOG_GROUND_FX")) != 0;
     G.buf_size = sizeof(GroundFxGpuHead) + sizeof(GfxDecalGpu) * GroundFxState::kMaxDecals +
                  sizeof(uint32_t) * 8ull * GroundFxState::kMaxTiles;
@@ -44,7 +48,7 @@ void VulkanEngine::init_ground_fx() {
         bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &G.buf, &G.buf_alloc, nullptr), "ground fx buffer");
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &G.buf, &G.buf_alloc, nullptr), "ground fx buffer");
     }
     // The capture of placed objects: colour + coverage, and its depth (the highest surface wins).
     {
@@ -62,29 +66,29 @@ void VulkanEngine::init_ground_fx() {
         ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateImage(allocator_, &ici, &aci, &G.lsd_image, &G.lsd_alloc, nullptr), "lsd image");
+        vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &G.lsd_image, &G.lsd_alloc, nullptr), "lsd image");
         VkImageViewCreateInfo vci{};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = G.lsd_image;
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
         vci.format = ici.format;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &G.lsd_view), "lsd view");
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &G.lsd_view), "lsd view");
         ici.format = VK_FORMAT_D32_SFLOAT;
         ici.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-        vk_check(vmaCreateImage(allocator_, &ici, &aci, &G.lsd_depth, &G.lsd_depth_alloc, nullptr), "lsd depth");
+        vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &G.lsd_depth, &G.lsd_depth_alloc, nullptr), "lsd depth");
         vci.image = G.lsd_depth;
         vci.format = ici.format;
         vci.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &G.lsd_depth_view), "lsd depth view");
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &G.lsd_depth_view), "lsd depth view");
         VkSamplerCreateInfo si{};
         si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         si.magFilter = si.minFilter = VK_FILTER_LINEAR;
         si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &G.lsd_sampler), "lsd sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &G.lsd_sampler), "lsd sampler");
     }
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         vkCmdFillBuffer(cb, G.buf, 0, VK_WHOLE_SIZE, 0u);
         VkImageMemoryBarrier b{};
         b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -111,59 +115,59 @@ void VulkanEngine::init_ground_fx() {
         VkDescriptorBufferInfo bi{ G.buf, 0, VK_WHOLE_SIZE };
         VkDescriptorImageInfo  ii{ G.lsd_sampler, G.lsd_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w[2]{};
-        for (auto& x : w) { x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; x.dstSet = scene_desc_set_; x.descriptorCount = 1; }
+        for (auto& x : w) { x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; x.dstSet = eng.scene_desc_set_; x.descriptorCount = 1; }
         w[0].dstBinding = 60; w[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[0].pBufferInfo = &bi;
         w[1].dstBinding = 61; w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[1].pImageInfo = &ii;
-        vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 2, w, 0, nullptr);
     }
-    init_rock_bake();               // (scene binding 63: the rock kit's bake and the breaker pattern - rock_bake.cpp)
+    eng.sys<RocksSys>().init_rock_bake();               // (scene binding 63: the rock kit's bake and the breaker pattern - rock_bake.cpp)
     ground_fx_bind_deferred();
-    log::infof("[ground_fx] ready: paste %d, far capture %d, decals %d", int(rt_.ground_paste), int(rt_.ground_lsd), int(rt_.ground_decals));
+    log::infof("[ground_fx] ready: paste %d, far capture %d, decals %d", int(eng.rt_.ground_paste), int(eng.rt_.ground_lsd), int(eng.rt_.ground_decals));
 }
 
-void VulkanEngine::ground_fx_bind_deferred() {
-    if (!gfx_ || !gfx_->buf || !deferred_lighting_desc_set_) return;
-    VkDescriptorBufferInfo bi{ gfx_->buf, 0, VK_WHOLE_SIZE };
+void GroundSys::ground_fx_bind_deferred() {
+    if (!eng.gfx_ || !eng.gfx_->buf || !eng.deferred_lighting_desc_set_) return;
+    VkDescriptorBufferInfo bi{ eng.gfx_->buf, 0, VK_WHOLE_SIZE };
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = deferred_lighting_desc_set_; w.dstBinding = 30; w.descriptorCount = 1;
+    w.dstSet = eng.deferred_lighting_desc_set_; w.dstBinding = 30; w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w.pBufferInfo = &bi;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
 }
 
-void VulkanEngine::destroy_ground_fx() {
-    destroy_rock_bake();
-    if (!gfx_) return;
-    GroundFxState& G = *gfx_;
-    if (G.lsd_pipeline) vkDestroyPipeline(device_, G.lsd_pipeline, nullptr);
-    if (G.lsd_layout) vkDestroyPipelineLayout(device_, G.lsd_layout, nullptr);
-    if (G.lsd_sampler) vkDestroySampler(device_, G.lsd_sampler, nullptr);
-    if (G.lsd_view) vkDestroyImageView(device_, G.lsd_view, nullptr);
-    if (G.lsd_depth_view) vkDestroyImageView(device_, G.lsd_depth_view, nullptr);
-    if (G.lsd_image) vmaDestroyImage(allocator_, G.lsd_image, G.lsd_alloc);
-    if (G.lsd_depth) vmaDestroyImage(allocator_, G.lsd_depth, G.lsd_depth_alloc);
-    if (G.buf) vmaDestroyBuffer(allocator_, G.buf, G.buf_alloc);
+void GroundSys::destroy_ground_fx() {
+    eng.sys<RocksSys>().destroy_rock_bake();
+    if (!eng.gfx_) return;
+    GroundFxState& G = *eng.gfx_;
+    if (G.lsd_pipeline) vkDestroyPipeline(eng.device_, G.lsd_pipeline, nullptr);
+    if (G.lsd_layout) vkDestroyPipelineLayout(eng.device_, G.lsd_layout, nullptr);
+    if (G.lsd_sampler) vkDestroySampler(eng.device_, G.lsd_sampler, nullptr);
+    if (G.lsd_view) vkDestroyImageView(eng.device_, G.lsd_view, nullptr);
+    if (G.lsd_depth_view) vkDestroyImageView(eng.device_, G.lsd_depth_view, nullptr);
+    if (G.lsd_image) vmaDestroyImage(eng.allocator_, G.lsd_image, G.lsd_alloc);
+    if (G.lsd_depth) vmaDestroyImage(eng.allocator_, G.lsd_depth, G.lsd_depth_alloc);
+    if (G.buf) vmaDestroyBuffer(eng.allocator_, G.buf, G.buf_alloc);
     G = GroundFxState{};
 }
 
 // Once a frame, after the baked ground texture has been brought up to date (frame.cpp) and
 // before the world pass: the capture, the decals' list, then the block.
-void VulkanEngine::ground_fx_frame(VkCommandBuffer cmd) {
-    if (!gfx_ || !gfx_->buf) return;
-    GroundFxState& G = *gfx_;
+void GroundSys::ground_fx_frame(VkCommandBuffer cmd) {
+    if (!eng.gfx_ || !eng.gfx_->buf) return;
+    GroundFxState& G = *eng.gfx_;
     // (VIBE_LOG_GROUND_FX=1, once: the most open conifer stands of the home tile - 20 m cells with
     //  3 to 6 conifers and no broadleaf tree - where to look at the needles and cones)
     static bool stands_logged = false;
-    if (G.log && !stands_logged && !veg_inst_cpu_.empty()) {
+    if (G.log && !stands_logged && !eng.veg_inst_cpu_.empty()) {
         stands_logged = true;
         std::vector<int> con(100 * 100, 0), brd(100 * 100, 0);
         glm::vec2 sum[100 * 100] = {};
-        for (const VegInstance& vi : veg_inst_cpu_) {
+        for (const VegInstance& vi : eng.veg_inst_cpu_) {
             const size_t a = size_t(vi.rot_arch_phase.y + 0.5f);
-            if (a >= veg_arch_.size() || vi.pos_scale.w <= 0.0f) continue;
+            if (a >= eng.veg_arch_.size() || vi.pos_scale.w <= 0.0f) continue;
             const int cx = int((vi.pos_scale.x + 1000.0f) / 20.0f), cz = int((vi.pos_scale.z + 1000.0f) / 20.0f);
             if (cx < 0 || cz < 0 || cx >= 100 || cz >= 100) continue;
-            const int sp = veg_arch_[a].species;
+            const int sp = eng.veg_arch_[a].species;
             if (sp == 0) { ++con[cz * 100 + cx]; sum[cz * 100 + cx] += glm::vec2(vi.pos_scale.x, vi.pos_scale.z); }
             else if (sp == 1) ++brd[cz * 100 + cx];
         }
@@ -171,8 +175,8 @@ void VulkanEngine::ground_fx_frame(VkCommandBuffer cmd) {
         for (int i = 0; i < 100 * 100 && n < 6; ++i)
             if (con[i] >= 3 && con[i] <= 6 && brd[i] == 0) {
                 const glm::vec2 c = sum[i] / float(con[i]);
-                const float gy = sample_terrain_height(c.x, c.y);
-                if (gy < rt_.water_level + 3.0f) continue;
+                const float gy = eng.sample_terrain_height(c.x, c.y);
+                if (gy < eng.rt_.water_level + 3.0f) continue;
                 log::infof("[ground_fx] open conifer stand: %d conifers round (%.1f, %.1f), ground %.1f m", con[i], c.x, c.y, gy);
                 ++n;
             }
@@ -181,13 +185,13 @@ void VulkanEngine::ground_fx_frame(VkCommandBuffer cmd) {
     // The paste: the baked ground texture where it is whole this frame (its t0 carries the first
     // level in use in the eights - terrain_bake_t0).
     {
-        const float tx = terrain_bake_ready() ? terrain_bake_t0() : 0.0f;
+        const float tx = eng.sys<TerrainDataSys>().terrain_bake_ready() ? eng.sys<TerrainDataSys>().terrain_bake_t0() : 0.0f;
         const float lmin = std::floor(tx / 8.0f);
-        h.paste = glm::vec4(rt_.ground_paste ? 1.0f : 0.0f, tx > 0.0f ? tx - 8.0f * lmin : 0.0f, lmin, 0.22f);
+        h.paste = glm::vec4(eng.rt_.ground_paste ? 1.0f : 0.0f, tx > 0.0f ? tx - 8.0f * lmin : 0.0f, lmin, 0.22f);
     }
     gfx_lsd_capture(cmd);
     h.lsd = glm::vec4(0.0f);
-    if (rt_.ground_lsd && G.lsd_valid) {
+    if (eng.rt_.ground_lsd && G.lsd_valid) {
         const float span = float(GroundFxState::kLsdSize) * GroundFxState::kLsdTexel;
         h.lsd = glm::vec4(1.0f, float(G.lsd_c.x) * GroundFxState::kLsdTexel - 0.5f * span,
                           float(G.lsd_c.y) * GroundFxState::kLsdTexel - 0.5f * span, span);
@@ -199,8 +203,8 @@ void VulkanEngine::ground_fx_frame(VkCommandBuffer cmd) {
     h.lsd_fade = glm::vec4(350.0f, 900.0f, test_debris ? 1.0f : 0.0f, test_lsd ? 1.0f : 0.0f);
     gfx_decals_frame();
     const uint32_t nd = uint32_t(std::min<size_t>(G.frame_list.size(), GroundFxState::kMaxDecals));
-    h.dec = glm::vec4(float(nd), float(G.tiles_x), float(G.tiles_y), (rt_.ground_decals && nd > 0) ? 1.0f : 0.0f);
-    h.rock = rock_bake_block();
+    h.dec = glm::vec4(float(nd), float(G.tiles_x), float(G.tiles_y), (eng.rt_.ground_decals && nd > 0) ? 1.0f : 0.0f);
+    h.rock = eng.sys<RocksSys>().rock_bake_block();
 
     // (what the frame before read is done before this is written: a barrier, then the copies)
     VkMemoryBarrier mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT };
@@ -230,19 +234,19 @@ void VulkanEngine::ground_fx_frame(VkCommandBuffer cmd) {
 // (a site, a highway chunk or rock formations stream in or out, the engine re-centres) the
 // whole window is drawn again - at most once a second. Never the whole world: only the parts
 // standing in the window, from what is loaded near the camera anyway (mesh_parts_now).
-void VulkanEngine::gfx_lsd_capture(VkCommandBuffer cmd) {
-    GroundFxState& G = *gfx_;
+void GroundSys::gfx_lsd_capture(VkCommandBuffer cmd) {
+    GroundFxState& G = *eng.gfx_;
     G.lsd_drawn = 0;
-    if (!rt_.ground_lsd) { G.lsd_valid = false; return; }
+    if (!eng.rt_.ground_lsd) { G.lsd_valid = false; return; }
     if (!G.lsd_pipeline) {
-        if (!pipeline_layout_) return;
+        if (!eng.pipeline_layout_) return;
         const std::string sd = VIBE_SHADER_DIR;
-        VkShaderModule v = vkpipe::load_shader_module(device_, sd + "/lsd_capture.vert.spv");
-        VkShaderModule f = vkpipe::load_shader_module(device_, sd + "/lsd_capture.frag.spv");
-        if (!v || !f) { log::warnf("[ground_fx] lsd_capture shaders missing - no far capture"); rt_.ground_lsd = false; return; }
+        VkShaderModule v = vkpipe::load_shader_module(eng.device_, sd + "/lsd_capture.vert.spv");
+        VkShaderModule f = vkpipe::load_shader_module(eng.device_, sd + "/lsd_capture.frag.spv");
+        if (!v || !f) { log::warnf("[ground_fx] lsd_capture shaders missing - no far capture"); eng.rt_.ground_lsd = false; return; }
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = v; cfg.frag = f;
-        cfg.layout = pipeline_layout_;
+        cfg.layout = eng.pipeline_layout_;
         cfg.color_formats = { VK_FORMAT_R8G8B8A8_UNORM };
         cfg.depth_format = VK_FORMAT_D32_SFLOAT;
         VkVertexInputBindingDescription vb{};
@@ -257,24 +261,24 @@ void VulkanEngine::gfx_lsd_capture(VkCommandBuffer cmd) {
         cfg.depth_test = true; cfg.depth_write = true;
         cfg.depth_compare = VK_COMPARE_OP_LESS;
         cfg.own_depth = true;       // (its own projection and depth picture: not the scene's reversed depth)
-        G.lsd_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
-        vkDestroyShaderModule(device_, v, nullptr);
-        vkDestroyShaderModule(device_, f, nullptr);
-        if (!G.lsd_pipeline) { rt_.ground_lsd = false; return; }
+        G.lsd_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
+        vkDestroyShaderModule(eng.device_, v, nullptr);
+        vkDestroyShaderModule(eng.device_, f, nullptr);
+        if (!G.lsd_pipeline) { eng.rt_.ground_lsd = false; return; }
     }
     const int N = GroundFxState::kLsdSize, S = GroundFxState::kLsdSnap;
     const float T = GroundFxState::kLsdTexel;
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     const glm::ivec2 want(int(std::floor(eye.x / T / float(S) + 0.5f)) * S, int(std::floor(eye.z / T / float(S) + 0.5f)) * S);
 
     // The parts standing on the land now (not the cars, not glass, not what glows), and a hash of them.
-    const auto& parts_all = mesh_parts_now();
+    const auto& parts_all = eng.sys<PackagesSys>().mesh_parts_now();
     std::vector<const CastleMeshGpu*> parts;
     parts.reserve(parts_all.size());
     uint64_t sig = 1469598103934665603ull;
     auto mixh = [&](uint64_t x) { sig = (sig ^ x) * 1099511628211ull; };
     for (const CastleMeshGpu* gp : parts_all) {
-        const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();
+        const bool car = !eng.jeep_draw_.empty() && gp >= eng.jeep_draw_.data() && gp < eng.jeep_draw_.data() + eng.jeep_draw_.size();
         if (gp->tex_normal == -11 && gp->tex_albedo == 9) continue;      // (the river's bluff, rock_formations_gpu.cpp look 6: a wall seen from its side - in 4 m cells it was a white rim on the land round it)
         if (car || gp->car_mini || gp->tex_albedo == -3 || gp->emissive.a > 0.5f || !gp->mesh.vertex_buffer) continue;
         parts.push_back(gp);
@@ -345,7 +349,7 @@ void VulkanEngine::gfx_lsd_capture(VkCommandBuffer cmd) {
     ri.pDepthAttachment = &da;
     vkCmdBeginRendering(cmd, &ri);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.lsd_pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_, 0, 1, &eng.scene_desc_set_, 0, nullptr);
     const float ylo = -600.0f, yhi = 4000.0f;
     VkDeviceSize off = 0;
     for (const Piece& p : pieces) {
@@ -372,10 +376,10 @@ void VulkanEngine::gfx_lsd_capture(VkCommandBuffer cmd) {
             pc.mvp = M * g.xf;
             pc.model = g.xf;
             pc.prev_mvp = pc.mvp;
-            pc.color = glm::vec4(rt_.textures_enabled ? g.tint : g.fallback, 1.0f);
-            pc.tex_params = rt_.textures_enabled ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), g.uv_scale, 0.0f) : glm::vec4(-1.0f, -1.0f, 1.0f, 0.0f);
+            pc.color = glm::vec4(eng.rt_.textures_enabled ? g.tint : g.fallback, 1.0f);
+            pc.tex_params = eng.rt_.textures_enabled ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), g.uv_scale, 0.0f) : glm::vec4(-1.0f, -1.0f, 1.0f, 0.0f);
             pc.grass_params = glm::vec4(0.0f, 0.0f, 0.0f, -1.0f);
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
             vkCmdBindVertexBuffers(cmd, 0, 1, &g.mesh.vertex_buffer, &off);
             vkCmdBindIndexBuffer(cmd, g.mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
             vkCmdDrawIndexed(cmd, g.mesh.index_count, 1, 0, 0, 0);
@@ -408,21 +412,21 @@ enum GfxKind { kMoss = 1, kDamp = 2, kDirt = 3, kOil = 4, kLitter = 5, kCrack = 
 // Then every frame: the gun's marks on the still world (scorch / hole, combat.cpp decals_),
 // the visible ones nearest first (at most kMaxDecals), and their screen rectangles binned
 // into 32-pixel tiles.
-void VulkanEngine::gfx_decals_frame() {
-    GroundFxState& G = *gfx_;
+void GroundSys::gfx_decals_frame() {
+    GroundFxState& G = *eng.gfx_;
     G.frame_list.clear();
     G.tiles_x = G.tiles_y = 0;
     // THE GPU ROUTE (gpu_decals.cpp, 2026-12-01): the authored set goes into the GPU decal store's
     // authored slots whenever it is made again; the gun's marks go there when they are made
     // (combat.cpp spawn_impact_decal). Nothing is sent to deferred_lighting.frag then (gfx.dec.w = 0).
-    const bool gpu = gpu_decals_on();
+    const bool gpu = eng.gpu_decals_on();
     static bool gpu_sent = false;                    // (this set is in the GPU store)
     if (!gpu) gpu_sent = false;
-    if (!rt_.ground_decals) {
-        if (gpu && gpu_sent) { gpu_decals_authored({}); gpu_sent = false; }
+    if (!eng.rt_.ground_decals) {
+        if (gpu && gpu_sent) { eng.gpu_decals_authored({}); gpu_sent = false; }
         return;
     }
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     using D = GroundFxState::Decal;
     const glm::ivec2 cell(int(std::floor(eye.x / 64.0f)), int(std::floor(eye.z / 64.0f)));
     const bool home = globe::current().home;
@@ -438,7 +442,7 @@ void VulkanEngine::gfx_decals_frame() {
             G.placed.push_back(d);
         };
         if (home) {
-            for (const auto& b : world_.brushes) {
+            for (const auto& b : eng.world_.brushes) {
                 if (b.tex_albedo != 1 && b.tex_albedo != 4) continue;
                 if (!in_reach(b.center.x, b.center.z) || b.size.y < 2.0f) continue;
                 const int la = b.size.x >= b.size.z ? 0 : 2, sa = 2 - la;      // long axis, short axis
@@ -452,7 +456,7 @@ void VulkanEngine::gfx_decals_frame() {
                         const float s = (float(i) + 0.5f) / float(steps) - 0.5f;
                         glm::vec3 p = b.center + along * (s * len) + n * (0.5f * b.size[sa]);
                         const float h = gfx_hash(p.x, p.z, float(side));
-                        const float gy = sample_terrain_height(p.x + n.x * 0.6f, p.z + n.z * 0.6f);
+                        const float gy = eng.sample_terrain_height(p.x + n.x * 0.6f, p.z + n.z * 0.6f);
                         const float bot = b.center.y - 0.5f * b.size.y, top = b.center.y + 0.5f * b.size.y;
                         if (gy < bot - 0.3f || gy > top - 1.0f) continue;          // (the face does not meet the ground here)
                         // a band of moss all along the foot (the boxes overlap; the shader closes it at the
@@ -477,7 +481,7 @@ void VulkanEngine::gfx_decals_frame() {
             for (int e = 0; e < 2; ++e) {
                 if (!in_reach(ends[e].x, ends[e].y)) continue;
                 const glm::vec2 c = ends[e] + dir * (e == 0 ? 5.0f : -5.0f);
-                const float gy = sample_terrain_height(c.x, c.y);
+                const float gy = eng.sample_terrain_height(c.x, c.y);
                 for (int k = 0; k < 3; ++k) {
                     const glm::vec2 q = c + glm::vec2(-dir.y, dir.x) * (float(k - 1) * 3.0f);
                     add(glm::vec3(q.x, gy + 0.8f, q.y), (k == 1 ? kDamp : kMoss) | kOmni,
@@ -489,13 +493,13 @@ void VulkanEngine::gfx_decals_frame() {
                 for (int i = 0; i < 14; ++i) {
                     const float x = kCastlePark[0] + 2.0f + (kCastlePark[2] - kCastlePark[0] - 4.0f) * gfx_hash(float(i), 1.0f, 2.0f);
                     const float z = kCastlePark[1] + 2.0f + (kCastlePark[3] - kCastlePark[1] - 4.0f) * gfx_hash(float(i), 3.0f, 4.0f);
-                    const float gy = sample_terrain_height(x, z);
+                    const float gy = eng.sample_terrain_height(x, z);
                     const float r = 0.8f + 1.4f * gfx_hash(float(i), 5.0f, 6.0f);
                     add(glm::vec3(x, gy, z), i % 3 == 0 ? kOil : kDirt, glm::vec3(r, 0.0f, 0.0f), glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(0.0f, 0.0f, r * 0.8f), 0.8f, 0.2f);
                 }
                 for (int i = 0; i < 3; ++i) {
                     const float x = kCastlePark[0] + 1.5f + 3.5f * float(i), z = kCastlePark[3] - 1.0f;
-                    add(glm::vec3(x, sample_terrain_height(x, z), z), kMud, glm::vec3(2.2f, 0.0f, 0.0f), glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(0.0f, 0.0f, 2.5f), 0.9f, 0.0f);
+                    add(glm::vec3(x, eng.sample_terrain_height(x, z), z), kMud, glm::vec3(2.2f, 0.0f, 0.0f), glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(0.0f, 0.0f, 2.5f), 0.9f, 0.0f);
                 }
             }
             // the service station's forecourt (terrain.h kStationRect, at kStationH)
@@ -522,7 +526,7 @@ void VulkanEngine::gfx_decals_frame() {
                 s.strength = d.strength; s.seed = d.seed; s.ratio = d.ratio;
                 set.push_back(s);
             }
-            gpu_decals_authored(set);
+            eng.gpu_decals_authored(set);
             gpu_sent = true;
         }
         return;
@@ -530,8 +534,8 @@ void VulkanEngine::gfx_decals_frame() {
     // This frame's: the placed ones and the gun's marks, visible, nearest first.
     struct Cand { float d2; GfxDecalGpu g; };
     std::vector<Cand> cand;
-    cand.reserve(G.placed.size() + decals_.size());
-    const Frustum& fr = current_frame_view_.frustum;
+    cand.reserve(G.placed.size() + eng.decals_.size());
+    const Frustum& fr = eng.current_frame_view_.frustum;
     auto consider = [&](const glm::vec3& c, int kind, const glm::vec3& ax, const glm::vec3& ay, const glm::vec3& az, float strength, float seed, float ratio, float maxd) {
         const glm::vec3 r = glm::abs(ax) + glm::abs(ay) + glm::abs(az);
         const float d2 = glm::dot(c - eye, c - eye);
@@ -539,7 +543,7 @@ void VulkanEngine::gfx_decals_frame() {
         cand.push_back({ d2, { glm::vec4(c, float(kind)), glm::vec4(ax, strength), glm::vec4(ay, seed), glm::vec4(az, ratio) } });
     };
     for (const D& d : G.placed) consider(d.c, d.kind, d.ax, d.ay, d.az, d.strength, d.seed, d.ratio, 160.0f);
-    for (const auto& d : decals_) {
+    for (const auto& d : eng.decals_) {
         if (d.moving()) continue;
         const auto& m = d.mark;
         consider(m.pos, m.look(), m.x, m.y, m.z,
@@ -549,11 +553,11 @@ void VulkanEngine::gfx_decals_frame() {
     std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
     if (cand.size() > size_t(GroundFxState::kMaxDecals)) cand.resize(GroundFxState::kMaxDecals);
     // Tiles: each decal's box on the screen (its eight corners; the whole screen if one is behind the eye).
-    const int W = int(render_extent_.width), H = int(render_extent_.height), K = GroundFxState::kTile;
+    const int W = int(eng.render_extent_.width), H = int(eng.render_extent_.height), K = GroundFxState::kTile;
     G.tiles_x = (W + K - 1) / K; G.tiles_y = (H + K - 1) / K;
     if (G.tiles_x * G.tiles_y > GroundFxState::kMaxTiles) { G.tiles_x = G.tiles_y = 0; return; }
     G.tiles.assign(size_t(G.tiles_x) * G.tiles_y * 8, 0u);
-    const glm::mat4& vp = current_frame_view_.vp;
+    const glm::mat4& vp = eng.current_frame_view_.vp;
     for (size_t i = 0; i < cand.size(); ++i) {
         const GfxDecalGpu& g = cand[i].g;
         glm::vec2 lo(1e9f), hi(-1e9f);

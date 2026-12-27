@@ -20,6 +20,7 @@
 // Switches: VIBE_NO_PAINT=1 (none), VIBE_LOG_PAINT=1 (sources as they come and go; boxes drawn every 2 s).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/paint.h"
 #include "engine/vk_pipelines.h"
@@ -306,7 +307,7 @@ void VulkanEngine::paint_render(VkCommandBuffer cmd) {
     if (chart_moved || frame_number_ >= S.poll_frame + 30) {
         S.poll_frame = frame_number_;
         std::vector<PkgPaint> list;
-        pkg_paint_list(list);
+        sys<PackagesSys>().pkg_paint_list(list);
         for (const PkgPaint& p : list) {
             const std::string key = "pkg:" + p.id, from = p.root + "/" + p.file;
             auto it = S.src.find(key);

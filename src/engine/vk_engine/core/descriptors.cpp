@@ -10,6 +10,23 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/air_defence.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/state/post_fx.h"
@@ -706,7 +723,7 @@ void VulkanEngine::init_descriptors() {
         w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         w.pBufferInfo = &bi;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-        face_morph_create_output();       // (binding 77: face_morph.cpp)
+        sys<FacesSys>().face_morph_create_output();       // (binding 77: face_morph.cpp)
     }
     if (VkBuffer lb = light_list_buffer(allocator_)) {      // (binding 65: the light list - lights.cpp)
         VkDescriptorBufferInfo bi{ lb, 0, VK_WHOLE_SIZE };
@@ -718,13 +735,13 @@ void VulkanEngine::init_descriptors() {
         w.pBufferInfo = &bi;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
     }
-    weather_shelter_init();       // (binding 66: the weather's shelter map - weather_shelter.cpp)
+    sys<OutdoorSys>().weather_shelter_init();       // (binding 66: the weather's shelter map - weather_shelter.cpp)
     log::info("descriptors created");
 }
 
 void VulkanEngine::destroy_descriptors() {
-    weather_shelter_destroy();
-    face_morph_destroy_output();
+    sys<OutdoorSys>().weather_shelter_destroy();
+    sys<FacesSys>().face_morph_destroy_output();
     if (scene_desc_set_layout_) vkDestroyDescriptorSetLayout(device_, scene_desc_set_layout_, nullptr);
     if (scene_desc_pool_)       vkDestroyDescriptorPool(device_, scene_desc_pool_, nullptr);
     if (scene_ubo_buffer_)      vmaDestroyBuffer(allocator_, scene_ubo_buffer_, scene_ubo_alloc_);
@@ -786,11 +803,11 @@ void VulkanEngine::update_scene_ubo() {
         static thread_local std::vector<glm::vec3> all_lamps;
         all_lamps.clear();
         if (night > 0.01f) all_lamps = lamp_lights_;
-        if (night > 0.01f) hw_lamps_near(player_.eye_position(), kLampPick, all_lamps);
-        if (night > 0.01f) airfield_lamps_near(player_.eye_position(), kLampPick, all_lamps);       // (the afterburners' light: airfield.cpp - the field's own lamps are its package's)
-        if (night > 0.01f) power_lamps_near(player_.eye_position(), kLampPick, all_lamps);          // (the substations' yard lamps: power_station.cpp - the station's own are its package's)
+        if (night > 0.01f) sys<RoadFurnitureSys>().hw_lamps_near(player_.eye_position(), kLampPick, all_lamps);
+        if (night > 0.01f) sys<AirfieldSys>().airfield_lamps_near(player_.eye_position(), kLampPick, all_lamps);       // (the afterburners' light: airfield.cpp - the field's own lamps are its package's)
+        if (night > 0.01f) sys<PowerStationSys>().power_lamps_near(player_.eye_position(), kLampPick, all_lamps);          // (the substations' yard lamps: power_station.cpp - the station's own are its package's)
         std::vector<glm::vec3> room_lamps;      // (the packages' `roomlights .. day` lamps at night: lamps in rooms - the pavilion, the station, the tower's lobby, the hospital)
-        if (night > 0.01f) pkg_stream_lamps_near(player_.eye_position(), kLampPick, all_lamps, &room_lamps);     // (the streamed place packages' lamps - a car park's masts, wall lamps: package_stream.cpp)
+        if (night > 0.01f) sys<PackagesSys>().pkg_stream_lamps_near(player_.eye_position(), kLampPick, all_lamps, &room_lamps);     // (the streamed place packages' lamps - a car park's masts, wall lamps: package_stream.cpp)
         const size_t room0 = all_lamps.size();
         all_lamps.insert(all_lamps.end(), room_lamps.begin(), room_lamps.end());
         if (night > 0.01f && !all_lamps.empty()) {
@@ -882,7 +899,7 @@ void VulkanEngine::update_scene_ubo() {
         {
             static thread_local std::vector<glm::vec4> af;
             af.clear();
-            const bool mall_lit = pkg_stream_room_lights(player_.eye_position(), af);      // (and the streamed place packages' lamps inside - package_stream.cpp - each out by its manifest's distance)
+            const bool mall_lit = sys<PackagesSys>().pkg_stream_room_lights(player_.eye_position(), af);      // (and the streamed place packages' lamps inside - package_stream.cpp - each out by its manifest's distance)
             // The jet is a moving instance, outside the terminal lamp list.
             // Sample its two long reading-light strips down the aisle while
             // parked. Fade them before the windows are too small to see in.
@@ -1453,7 +1470,7 @@ void VulkanEngine::update_scene_ubo() {
     {
         const globe::Chart& gc = globe::current();
         data.globe_frame = glm::mat4(glm::mat3(gc.F));
-        data.globe_info = glm::vec4(gc.home ? 0.0f : 1.0f, float(gc.ox()), wv_nf_ok() ? 1.0f : 0.0f,
+        data.globe_info = glm::vec4(gc.home ? 0.0f : 1.0f, float(gc.ox()), sys<PlantsSys>().wv_nf_ok() ? 1.0f : 0.0f,
                                     // VIBE_RM_SKIP=<bits>: leave sections of the terrain shader out, to measure them (terrain_raymarch.frag RMDBG)
                                     float(((prof_rm_skip_ & ~268435456) | shade_rm_skip_ | (rt_.terrain_rm_skip & (128 | 1024 | 32768))) | []{ static const char* e = std::getenv("VIBE_RM_SKIP"); return e ? std::atoi(e) : 0; }()));
         int32_t cells[globe::kOctaves][4]; float fracs[globe::kOctaves][4];
@@ -1463,7 +1480,7 @@ void VulkanEngine::update_scene_ubo() {
             data.globe_frac[i] = glm::vec4(fracs[i][0], fracs[i][1], fracs[i][2], 0.0f);
         }
     }
-    data.site_ground = site_uniform(&data.site_shape);       // (sites.cpp)
+    data.site_ground = sys<SitesSys>().site_uniform(&data.site_shape);       // (sites.cpp)
     data.hw_info = hw_info_;
     if (hw_info_.z > 0.5f && highway::far_is_plain()) data.hw_info.z = 2.0f;      // (far from every road is plain land: rm_highway's way out - highway.h)
     data.hw_bbox = hw_bbox_;
@@ -1474,7 +1491,7 @@ void VulkanEngine::update_scene_ubo() {
     // (2026-12-25: with the solver's wave, as frame.cpp gives it to compose - the line on the lens is one line)
     // (2026-12-26: asked ONCE a frame, here, and as drawn: compose asked again after the solver's read-back had moved it on, and a swimmer's own
     //  ripples put the two lines centimetres apart - between them the lake's bed lay dry)
-    water_lens_y_ = water_surface_drawn(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z);
+    water_lens_y_ = sys<WaterSys>().water_surface_drawn(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z);
     data.water_swell = glm::vec4(water_lens_y_ - rt_.water_level, env_->water_drift.x, env_->water_drift.y, 0.0f);
     const int piers = river_piers_fill(data.river_piers, data.river_piers_u, current_frame_view_.eye_pos, rt_.water_level);
     data.water_swell.w = float(piers);
@@ -1564,16 +1581,16 @@ void VulkanEngine::update_scene_ubo() {
     // Separate from the GI period in lp_flags.x, including when adaptive lighting is off.
     budget |= light_port_terrain_flags(physical_device_, rt_.terrain_quad_share);
     data.render_budget = glm::vec4(rt_.adaptive_lighting ? 1.f : 0.f, 0.f, float(budget), float(stable));
-    if (terrain_patches_active() && rt_.terrain_extended) {
+    if (sys<GroundSys>().terrain_patches_active() && rt_.terrain_extended) {
         data.height_origin=glm::vec4(tp_->height_origin,tp_->range,data.height_origin.w);
         if (rt_.terrain_height_cache && current_frame_view_.eye_pos.y>260.f) {
             std::memcpy(data.height_ranges,tp_->heights.range.data(),sizeof(tp_->heights.range));
             data.render_budget.y=1.f;
         }
     }
-    data.water_body = glm::vec4(player_.position, water_lens_slope(current_frame_view_.eye_pos));      // (the lilies part round the body, not the camera: scatter.vert)
-    water_sim_fill(data);                                    // (water_sim.cpp: the wind sea's cascades, the ripple field, the water's switches)
-    water_solver_fill(data);                                 // (water_solver.cpp: the shallow-water solver's window and this frame's steps)
+    data.water_body = glm::vec4(player_.position, sys<WaterSys>().water_lens_slope(current_frame_view_.eye_pos));      // (the lilies part round the body, not the camera: scatter.vert)
+    sys<WaterSys>().water_sim_fill(data);                                    // (water_sim.cpp: the wind sea's cascades, the ripple field, the water's switches)
+    sys<WaterSys>().water_solver_fill(data);                                 // (water_solver.cpp: the shallow-water solver's window and this frame's steps)
     water_wet_fill(data);                                    // (water_wet.cpp: materials at the water, the sea's grid and its switches)
     {   // home's flat formula from this chart, where it applies (engine/globe.h Ring)
         const globe::Ring& rg = globe::ring_now();
@@ -1587,7 +1604,7 @@ void VulkanEngine::update_scene_ubo() {
     }
     {   // what is roofed near the camera (no rain, wet or snow inside: scene_ubo.glsl scene_sheltered)
         std::vector<Shelter> sh;
-        shelters_near(player_.eye_position(), 400.0f, sh, 4);
+        sys<RocketSys>().shelters_near(player_.eye_position(), 400.0f, sh, 4);
         for (int i = 0; i < 4; ++i) {
             const bool on = size_t(i) < sh.size();
             data.shelter_a[i] = on ? glm::vec4(sh[size_t(i)].lo, sh[size_t(i)].hi) : glm::vec4(0.0f);
@@ -1642,7 +1659,7 @@ void VulkanEngine::update_scene_ubo() {
     // Weather on surfaces over time (engine/weather_surface.h; weather_surface.glsl).
     data.weather   = glm::vec4(env_->ws.film, env_->ws.dry_air, env_->ws.puddle, env_->ws.runoff);
     data.weather_b = glm::vec4(env_->ws.dry_sun, env_->ws.glass, env_->temp_c, env_->rain);
-    data.weather_c = weather_shelter_window();
+    data.weather_c = sys<OutdoorSys>().weather_shelter_window();
     {
         data.rain_window=glm::vec4(0.f);
         auto& film=env_->rain_grid;
@@ -1654,7 +1671,7 @@ void VulkanEngine::update_scene_ubo() {
             eye.x>ground.origin_x+reach && eye.z>ground.origin_z+reach &&
             eye.x<ground.origin_x+ground.dim*ground.cell-reach &&
             eye.z<ground.origin_z+ground.dim*ground.cell-reach;
-        const auto bake=wv_rain_bake();
+        const auto bake=sys<PlantsSys>().wv_rain_bake();
         if (!local && !bake.contains(eye.x,eye.z,reach)) film.active=false;
         else film.update(anim_time_,eye.x,eye.z,env_->ws.puddle,env_->ws.runoff,
             [&](float x,float z){return local ? sample_terrain_height(x,z) : bake.height(x,z);},
@@ -1688,10 +1705,10 @@ void VulkanEngine::update_scene_ubo() {
         static const bool flat = std::getenv("VIBE_PEOPLE_FLAT") != nullptr;      // (people lit as before 2026-12-01: to compare, to measure)
         // (+ 64: the skin blur runs this frame - deferred_lighting.frag "THE SKIN'S HIGHLIGHT", skin_blur.cpp)
         data.people_info = glm::vec4(float(n) + (skin_blur_split_on() && skin_blur_wanted() ? 64.0f : 0.0f), flat ? 1.0f : 0.0f, 0.0f, 0.0f);
-        people_caps_fill(data);      // (z, w: people's capsules for the light - people/people_caps.cpp)
+        sys<FacesSys>().people_caps_fill(data);      // (z, w: people's capsules for the light - people/people_caps.cpp)
     }
-    prepare_tree_shadows(data);
-    water_history_fill(data);
+    sys<PlantsSys>().prepare_tree_shadows(data);
+    sys<WaterSys>().water_history_fill(data);
     data.layout_end = glm::vec4(float(sizeof(SceneUBO)), 0.0f, 0.0f, 0.0f);
     // (the level's ground shapes are no longer in this block: ground_shapes.cpp, scene binding 78)
     // Hand flashlight.
@@ -1717,10 +1734,10 @@ void VulkanEngine::update_scene_ubo() {
         // A car's head lights (jeep.cpp) are the same kind of light: a cone that lights what
         // it falls on and shows in the air. They take it while the hand torch is off.
         // (and an aircraft's landing light, when the player flies with its lights on: before the cars')
-        if (pilot_landing_light(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);
+        if (sys<CarLampsSys>().pilot_landing_light(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);
         else if (join_shots::beam(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);      // (the road joins' night pictures: a dipped beam before the seam)
-        else if (jeep_headlights(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);
-        else if (taxi_spot_light(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);      // (an aircraft taxiing after dusk: taxi_world.cpp)
+        else if (sys<CarLampsSys>().jeep_headlights(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);
+        else if (sys<TownWorkSys>().taxi_spot_light(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);      // (an aircraft taxiing after dusk: taxi_world.cpp)
     }
     // Glow lights: anti-aircraft muzzle flashes and the tracer rounds
     // themselves light what they pass. Up to 8, the ones that matter most
@@ -1739,7 +1756,7 @@ void VulkanEngine::update_scene_ubo() {
         for (const auto& v : aa_) {
             if (v.flash_t <= 0.0f || v.kind == 1) continue;
             glm::mat4 m[4];
-            aa_part_models(v, false, m);
+            sys<AirDefenceSys>().aa_part_models(v, false, m);
             const glm::vec3 mz = glm::vec3(m[2] * glm::vec4(aa_muzzle_[v.flash_barrel], 1.0f));
             add(mz, 26.0f, glm::vec3(1.0f, 0.62f, 0.30f), 7.0f * glm::clamp(v.flash_t / 0.05f, 0.0f, 1.0f), true);
         }
@@ -1761,9 +1778,9 @@ void VulkanEngine::update_scene_ubo() {
         {
             static std::vector<glm::vec4> ex;
             ex.clear();
-            airfield_exhaust_lights(ex);
-            camp_fire_lights(ex);          // (the hikers' campfires: places/camp_fire.cpp)
-            car_crashfx_lights(ex);        // (a burning engine, a scrape's sparks: car_crashfx.cpp)
+            sys<AirfieldSys>().airfield_exhaust_lights(ex);
+            sys<TownLifeSys>().camp_fire_lights(ex);          // (the hikers' campfires: places/camp_fire.cpp)
+            sys<CarCrashSys>().car_crashfx_lights(ex);        // (a burning engine, a scrape's sparks: car_crashfx.cpp)
             for (size_t i = 0; i + 1 < ex.size(); i += 2) add(glm::vec3(ex[i]), ex[i].w, glm::vec3(ex[i + 1]), 1.0f, true);
         }
         const size_t n = std::min<size_t>(8, cands.size());
@@ -1875,7 +1892,7 @@ void VulkanEngine::update_scene_ubo() {
         // anywhere else - the shaders know one road at a time)
         static const Road kNoRoad{};
         const globe::Chart& road_chart = globe::current();
-        const Road& the_road = road_chart.home ? castle_road_ : site_here() ? site_road_ : kNoRoad;
+        const Road& the_road = road_chart.home ? castle_road_ : sys<SitesSys>().site_here() ? site_road_ : kNoRoad;
         size_t sig = the_road.pts.size();
         if (!the_road.pts.empty()) {
             const glm::vec3 a = the_road.pts.front(), b = the_road.pts.back();
@@ -1921,7 +1938,7 @@ void VulkanEngine::update_scene_ubo() {
         //  w = -1 tells terrain_rm_main_light.glsl to leave the ground as it is)
         if ((heath::hook_off() || !globe::current().home) && data.flower_field[3].z <= 0.0f) data.flower_field[3].w = -1.0f;
     }
-    terrain_bake_signature(data);       // (what the baked ground texture depends on: terrain_bake.cpp)
+    sys<TerrainDataSys>().terrain_bake_signature(data);       // (what the baked ground texture depends on: terrain_bake.cpp)
     upload(scene_ubo_buffer_, 0, &data, sizeof(data), ai.pMappedData);   // staged while a frame is in flight
     // Defensive flush — no-op on coherent host memory but required by spec
     // for non-coherent allocations (e.g. some non-NVIDIA drivers).

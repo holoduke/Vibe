@@ -10,6 +10,8 @@
 #include "engine/terrain.h"
 #include "engine/trails.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 
@@ -34,7 +36,7 @@ const Dress kDress[] = {      // (the wood's finishes: shaders/cabin_finish.glsl
     { "chest", -1, { 0.10f, 0.22f, 0.36f }, 1.0f }, { "blanket", -1, { 0.36f, 0.075f, 0.055f }, 1.0f } };
 }  // namespace
 
-void VulkanEngine::trail_things_init() {
+void TownLifeSys::trail_things_init() {
     if (trails::home().w.empty()) return;
     std::map<std::string, std::vector<game::LevelMesh>> by_kind;
     for (auto& g : game::load_mesh_groups("assets/trails/things.mesh")) {
@@ -55,7 +57,7 @@ void VulkanEngine::trail_things_init() {
     const res::Blob b = res::read("assets/world/home.trailthings");
     if (by_kind.empty() || !b.ok) { log::warnf("[trails] assets/trails/things.mesh or home.trailthings missing: no logs, posts or cairns"); return; }
     std::map<std::string, int> kinds;
-    for (auto& [name, ms] : by_kind) kinds[name] = objects_add_kind(name.c_str(), ms, name == "pole" || name == "bench" || name.rfind("cairn", 0) == 0 || name.rfind("deck", 0) == 0 || name.rfind("ford", 0) == 0 || name.rfind("camp", 0) == 0);
+    for (auto& [name, ms] : by_kind) kinds[name] = eng.sys<PropsSys>().objects_add_kind(name.c_str(), ms, name == "pole" || name == "bench" || name.rfind("cairn", 0) == 0 || name.rfind("deck", 0) == 0 || name.rfind("ford", 0) == 0 || name.rfind("camp", 0) == 0);
     const auto own_height = [](const std::string& k) { return k.rfind("deck", 0) == 0 || k.rfind("rail", 0) == 0 || k.rfind("ford", 0) == 0; };
     std::vector<uint8_t> high(kinds.size() + 1024, 0);
     for (const auto& [name, k] : kinds) if (k >= 0 && own_height(name)) { if (size_t(k) >= high.size()) high.resize(size_t(k) + 1, 0); high[size_t(k)] = 1; }
@@ -74,14 +76,14 @@ void VulkanEngine::trail_things_init() {
         (*data)[objf::cell_key(glm::ivec2(glm::floor(glm::vec2(I.pos.x, I.pos.z) / kCell)))].push_back(I);
         ++n;
     }
-    const float wl = rt_.water_level;
-    objects_add_layer(kCell, 224.0f, [this, data, wl, high](glm::ivec2 c, float, std::vector<objf::Inst>& out) {
+    const float wl = eng.rt_.water_level;
+    eng.sys<PropsSys>().objects_add_layer(kCell, 224.0f, [this, data, wl, high](glm::ivec2 c, float, std::vector<objf::Inst>& out) {
         const auto it = data->find(objf::cell_key(c));
         if (it == data->end()) return;
         for (objf::Inst I : it->second) {
             const float x = I.pos.x, z = I.pos.z;
             if (high[I.kind]) { out.push_back(I); continue; }
-            I.pos.y += (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
+            I.pos.y += (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? eng.sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
             out.push_back(I);
         }
     });

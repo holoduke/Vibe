@@ -20,6 +20,9 @@
 // VIBE_LOG_POWER=1 (the lines' towers, what the wires cost; the station's streaming: VIBE_LOG_PLACE=power_station),
 // VIBE_NO_POWER_STEAM=1. (The far model from close by: VIBE_PLACE_LOD=power_station:1.)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/resource.h"
 #include "engine/place_package.h"
 #include "engine/world_places.h"
@@ -125,10 +128,10 @@ void power_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base) {
     for (auto& v : m.verts) { v.p += base; v.u /= mt->tile; v.v /= mt->tile; m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
 }
 
-void VulkanEngine::power_init() {
-    if (p_off() || power_) return;
-    power_ = new PowerState();
-    PowerState& P = *power_;
+void PowerStationSys::power_init() {
+    if (p_off() || eng.power_) return;
+    eng.power_ = new PowerState();
+    PowerState& P = *eng.power_;
     P.base = places::home().origin("power_station");      // (assets/world/home.places)
     const glm::vec3 b = P.base;
     place_package::records();     // (the packages are mounted: pkg:power_station/)
@@ -152,31 +155,31 @@ void VulkanEngine::power_init() {
         log::infof("[power] the station at (%.0f, %.0f, %.0f): %zu aviation lights, %zu cooling towers, the gate at (%.0f, %.0f) (the place itself is the package power_station)",
                    b.x, b.y, b.z, P.beacons.size(), P.towers.size(), double(P.gate.x), double(P.gate.z));
     }
-    power_lines_init();
+    eng.sys<RoadFurnitureSys>().power_lines_init();
       // (the lines' towers and spans from the level's file: numbers, colliders - power_lines.cpp)
 }
 
-void VulkanEngine::power_poll() {
-    if (!power_) return;
-    PowerState& P = *power_;
+void PowerStationSys::power_poll() {
+    if (!eng.power_) return;
+    PowerState& P = *eng.power_;
     for (auto it = P.retired.begin(); it != P.retired.end();) {
         if (--it->first > 0) { ++it; continue; }
-        destroy_mesh_parts(it->second);
+        eng.sys<PackagesSys>().destroy_mesh_parts(it->second);
         it = P.retired.erase(it);
     }
-    if (!scene_desc_set_) return;
-    power_lines_poll();
+    if (!eng.scene_desc_set_) return;
+    eng.sys<RoadFurnitureSys>().power_lines_poll();
 }
 
-void VulkanEngine::power_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!power_ || !globe::current().home) return;
-    const PowerState& P = *power_;
+void PowerStationSys::power_parts(std::vector<const CastleMeshGpu*>& out) const {
+    if (!eng.power_ || !globe::current().home) return;
+    const PowerState& P = *eng.power_;
     for (const PowerState::Near& n : P.near_spans) for (const CastleMeshGpu& p : n.part) out.push_back(&p);      // (the nearest spans' wires as tubes: power_lines.cpp)
 }
 
-void VulkanEngine::power_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const {
-    if (!power_ || !globe::current().home) return;
-    const PowerState& P = *power_;
+void PowerStationSys::power_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const {
+    if (!eng.power_ || !globe::current().home) return;
+    const PowerState& P = *eng.power_;
     for (const glm::vec3& p : P.line_lamps) if (glm::distance(p, eye) < reach) out.push_back(p);
 }
 
@@ -184,13 +187,13 @@ void VulkanEngine::power_lamps_near(glm::vec3 eye, float reach, std::vector<glm:
 //   glow(c, r_world, min px, far m, tint)   a lamp's glow (fx.cpp point_glow)
 //   wire(points, half widths, alphas, tint) centreline for the display-resolution pass (power_wire.vert)
 //   steam(c, r, squash, age, seed, density, fade, scroll)   a volume of the fx pass (fx_volume.frag kind 3)
-void VulkanEngine::power_fx(glm::vec3 eye, float night, float now, float px_ang,
+void PowerStationSys::power_fx(glm::vec3 eye, float night, float now, float px_ang,
                             const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow,
                             const std::function<void(const std::vector<glm::vec3>&, const std::vector<float>&, const std::vector<float>&, glm::vec3)>& wire,
                             const std::function<void(glm::vec3, float, float, float, float, float, float, float)>& steam) {
-    if (!power_ || !globe::current().home) return;
-    PowerState& P = *power_;
-    power_lines_fx(eye, night, now, px_ang, glow, wire);
+    if (!eng.power_ || !globe::current().home) return;
+    PowerState& P = *eng.power_;
+    eng.sys<RoadFurnitureSys>().power_lines_fx(eye, night, now, px_ang, glow, wire);
     if (!P.col_ok) return;
     const float d_site = glm::distance(eye, P.base);
     if (d_site > 14000.0f) return;
@@ -236,12 +239,12 @@ void VulkanEngine::power_fx(glm::vec3 eye, float night, float now, float px_ang,
     }
 }
 
-void VulkanEngine::power_destroy() {
-    if (!power_) return;
-    for (auto& r : power_->retired) destroy_mesh_parts(r.second);
-    for (auto& n : power_->near_spans) destroy_mesh_parts(n.part);
-    delete power_;
-    power_ = nullptr;
+void PowerStationSys::power_destroy() {
+    if (!eng.power_) return;
+    for (auto& r : eng.power_->retired) eng.sys<PackagesSys>().destroy_mesh_parts(r.second);
+    for (auto& n : eng.power_->near_spans) eng.sys<PackagesSys>().destroy_mesh_parts(n.part);
+    delete eng.power_;
+    eng.power_ = nullptr;
 }
 
 }  // namespace vibe

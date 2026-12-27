@@ -20,6 +20,8 @@
 // VIBE_NO_WIND_FLUID=1: no forces (the field stays still, the plants see the global wind only).
 // VIBE_TEST_WIND=<power>: a vortex of that power 6 m in front of the camera (test shots).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/state/party.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
@@ -68,14 +70,14 @@ struct WindFluid {
 // (gpu_particles_gpu.cpp: its pool is not update-after-bind, the scene set's is - a copy between them is invalid).
 VkDescriptorImageInfo wind_fluid_plants_image() { return { g_wf.sampler, g_wf.view[5], VK_IMAGE_LAYOUT_GENERAL }; }
 
-void VulkanEngine::init_wind_fluid() {
+void GroundSys::init_wind_fluid() {
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     si.magFilter = VK_FILTER_LINEAR; si.minFilter = VK_FILTER_LINEAR;
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
     si.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-    vk_check(vkCreateSampler(device_, &si, nullptr, &g_wf.sampler), "wind fluid sampler");
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &g_wf.sampler), "wind fluid sampler");
     for (int l = 0; l < kImages; ++l) {
         VkImageCreateInfo ici{};
         ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -90,16 +92,16 @@ void VulkanEngine::init_wind_fluid() {
         ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateImage(allocator_, &ici, &aci, &g_wf.image[l], &g_wf.alloc[l], nullptr), "wind fluid image");
+        vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &g_wf.image[l], &g_wf.alloc[l], nullptr), "wind fluid image");
         VkImageViewCreateInfo vci{};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = g_wf.image[l];
         vci.viewType = VK_IMAGE_VIEW_TYPE_3D;
         vci.format = kFormat;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &g_wf.view[l]), "wind fluid view");
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &g_wf.view[l]), "wind fluid view");
         // (still air, and in the one layout they stay in: read and written by compute, read by the plants)
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+        vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
             vkinit::transition_image(cb, g_wf.image[l], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             VkClearColorValue zero{};
             VkImageSubresourceRange all{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
@@ -115,17 +117,17 @@ void VulkanEngine::init_wind_fluid() {
         bci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &g_wf.forces, &g_wf.forces_alloc, nullptr), "wind fluid forces");
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &g_wf.forces, &g_wf.forces_alloc, nullptr), "wind fluid forces");
     }
     // The plants' picture: scene binding 45.
     {
         VkDescriptorImageInfo ii{ g_wf.sampler, g_wf.view[5], VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet = scene_desc_set_; w.dstBinding = 45; w.descriptorCount = 1;
+        w.dstSet = eng.scene_desc_set_; w.dstBinding = 45; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w.pImageInfo = &ii;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     }
     // The simulation's own set: 0..6 the pictures to read, 7..13 the same to write, 14 the forces.
     VkDescriptorSetLayoutBinding b[15]{};
@@ -138,16 +140,16 @@ void VulkanEngine::init_wind_fluid() {
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     lci.bindingCount = 15; lci.pBindings = b;
-    vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &g_wf.set_layout), "wind fluid set layout");
+    vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &g_wf.set_layout), "wind fluid set layout");
     VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 7 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7 }, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = 1; pci.poolSizeCount = 3; pci.pPoolSizes = ps;
-    vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &g_wf.pool), "wind fluid pool");
+    vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &g_wf.pool), "wind fluid pool");
     VkDescriptorSetAllocateInfo dai{};
     dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dai.descriptorPool = g_wf.pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &g_wf.set_layout;
-    vk_check(vkAllocateDescriptorSets(device_, &dai, &g_wf.set), "wind fluid set");
+    vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &g_wf.set), "wind fluid set");
     VkDescriptorImageInfo ii[14]{};
     VkWriteDescriptorSet w[15]{};
     for (uint32_t i = 0; i < 14; ++i) {
@@ -162,16 +164,16 @@ void VulkanEngine::init_wind_fluid() {
     w[14].dstSet = g_wf.set; w[14].dstBinding = 14; w[14].descriptorCount = 1;
     w[14].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     w[14].pBufferInfo = &bi;
-    vkUpdateDescriptorSets(device_, 15, w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 15, w, 0, nullptr);
 
     VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(glm::vec4) * 3 };
     VkPipelineLayoutCreateInfo pli{};
     pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pli.setLayoutCount = 1; pli.pSetLayouts = &g_wf.set_layout;
     pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pcr;
-    vk_check(vkCreatePipelineLayout(device_, &pli, nullptr, &g_wf.layout), "wind fluid layout");
+    vk_check(vkCreatePipelineLayout(eng.device_, &pli, nullptr, &g_wf.layout), "wind fluid layout");
     const std::string sd = VIBE_SHADER_DIR;
-    g_wf.module = vkpipe::load_shader_module(device_, sd + "/wind_fluid.comp.spv");
+    g_wf.module = vkpipe::load_shader_module(eng.device_, sd + "/wind_fluid.comp.spv");
     if (g_wf.module) {
         VkComputePipelineCreateInfo cci{};
         cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -180,34 +182,34 @@ void VulkanEngine::init_wind_fluid() {
         cci.stage.module = g_wf.module;
         cci.stage.pName = "main";
         cci.layout = g_wf.layout;
-        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &g_wf.pipeline), "wind fluid pipeline");
+        vk_check(vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &g_wf.pipeline), "wind fluid pipeline");
     }
     if (!g_wf.pipeline) log::warnf("[wind] wind_fluid shader missing - the plants see the global wind only");
     else log::infof("wind field built (%u^3 cells of %.0f m round the camera)", kN, double(kCell));
 }
 
-void VulkanEngine::destroy_wind_fluid() {
-    if (g_wf.pipeline) vkDestroyPipeline(device_, g_wf.pipeline, nullptr);
-    if (g_wf.layout) vkDestroyPipelineLayout(device_, g_wf.layout, nullptr);
-    if (g_wf.module) vkDestroyShaderModule(device_, g_wf.module, nullptr);
-    if (g_wf.pool) vkDestroyDescriptorPool(device_, g_wf.pool, nullptr);
-    if (g_wf.set_layout) vkDestroyDescriptorSetLayout(device_, g_wf.set_layout, nullptr);
-    if (g_wf.forces) vmaDestroyBuffer(allocator_, g_wf.forces, g_wf.forces_alloc);
-    if (g_wf.sampler) vkDestroySampler(device_, g_wf.sampler, nullptr);
+void GroundSys::destroy_wind_fluid() {
+    if (g_wf.pipeline) vkDestroyPipeline(eng.device_, g_wf.pipeline, nullptr);
+    if (g_wf.layout) vkDestroyPipelineLayout(eng.device_, g_wf.layout, nullptr);
+    if (g_wf.module) vkDestroyShaderModule(eng.device_, g_wf.module, nullptr);
+    if (g_wf.pool) vkDestroyDescriptorPool(eng.device_, g_wf.pool, nullptr);
+    if (g_wf.set_layout) vkDestroyDescriptorSetLayout(eng.device_, g_wf.set_layout, nullptr);
+    if (g_wf.forces) vmaDestroyBuffer(eng.allocator_, g_wf.forces, g_wf.forces_alloc);
+    if (g_wf.sampler) vkDestroySampler(eng.device_, g_wf.sampler, nullptr);
     for (int l = 0; l < kImages; ++l) {
-        if (g_wf.view[l]) vkDestroyImageView(device_, g_wf.view[l], nullptr);
-        if (g_wf.image[l]) vmaDestroyImage(allocator_, g_wf.image[l], g_wf.alloc[l]);
+        if (g_wf.view[l]) vkDestroyImageView(eng.device_, g_wf.view[l], nullptr);
+        if (g_wf.image[l]) vmaDestroyImage(eng.allocator_, g_wf.image[l], g_wf.alloc[l]);
     }
     g_wf = WindFluid{};
 }
 
 // Once a frame, before anything that reads the wind field is drawn.
-void VulkanEngine::wind_fluid_update(VkCommandBuffer cmd) {
+void GroundSys::wind_fluid_update(VkCommandBuffer cmd) {
     if (!g_wf.pipeline || party_sealed()) return;      // (no plant to be seen from a cellar)
     static const bool off = std::getenv("VIBE_NO_WIND_FLUID") != nullptr;
-    const float dt = std::clamp(anim_time_ - g_wf.time, 0.0f, 0.1f);
-    g_wf.time = anim_time_;
-    const glm::vec3 eye = player_.eye_position();
+    const float dt = std::clamp(eng.anim_time_ - g_wf.time, 0.0f, 0.1f);
+    g_wf.time = eng.anim_time_;
+    const glm::vec3 eye = eng.player_.eye_position();
     const glm::ivec3 cell = glm::ivec3(glm::floor(eye / kCell));
     glm::ivec3 shift = g_wf.have_cell ? cell - g_wf.cell : glm::ivec3(0);
     if (glm::any(glm::greaterThan(glm::abs(shift), glm::ivec3(int(kN))))) shift = glm::ivec3(int(kN));      // (moved elsewhere: all still air)
@@ -226,16 +228,16 @@ void VulkanEngine::wind_fluid_update(VkCommandBuffer cmd) {
         all.push_back({ p + glm::vec3(0.0f, lift, 0.0f), vel / sp, std::min(sp / 30.0f, 2.0f) * dt * 6.0f, radius, 0.0f, glm::dot(d, d) });
     };
     if (!off && dt > 0.0f && globe::current().home) {
-        if (!body_seated_) mover(eye - glm::vec3(0.0f, 0.9f, 0.0f), player_.velocity, 1.5f, 0.0f);
+        if (!eng.body_seated_) mover(eye - glm::vec3(0.0f, 0.9f, 0.0f), eng.player_.velocity, 1.5f, 0.0f);
         std::vector<glm::vec3> cars;
-        jeep_positions(cars);
+        eng.sys<CarStreamSys>().jeep_positions(cars);
         for (size_t i = 0; i < cars.size(); ++i)
             if (g_wf.cars_prev.size() == cars.size()) {
                 const glm::vec3 vel = (cars[i] - g_wf.cars_prev[i]) / dt;
                 if (glm::dot(vel, vel) < 80.0f * 80.0f) mover(cars[i], vel, 8.0f, 0.0f);
             }
         g_wf.cars_prev = cars;
-        for (const npc::View& v : npc_views_) {
+        for (const npc::View& v : eng.npc_views_) {
             if (v.hidden) continue;
             const bool car = v.kind == npc::Kind::Car;
             mover(v.pos, glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * v.speed, car ? 8.0f : 1.5f, car ? 0.8f : 0.9f);
@@ -243,7 +245,7 @@ void VulkanEngine::wind_fluid_update(VkCommandBuffer cmd) {
         // (VIBE_TEST_WIND=<power>: a vortex about the vertical 6 m in front of the camera)
         static const float test = std::getenv("VIBE_TEST_WIND") ? float(std::atof(std::getenv("VIBE_TEST_WIND"))) : 0.0f;
         if (test != 0.0f) {
-            const glm::mat4& vm = current_frame_view_.view;
+            const glm::mat4& vm = eng.current_frame_view_.view;
             const glm::vec3 fw = glm::normalize(glm::vec3(-vm[0][2], 0.0f, -vm[2][2]) + glm::vec3(1e-4f, 0.0f, 0.0f));
             all.push_back({ eye + fw * 6.0f - glm::vec3(0.0f, 1.2f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), test * dt, 12.0f, 2.0f, 0.0f });
         }

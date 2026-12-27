@@ -6,6 +6,11 @@
 // landing, taxi) are airfield.cpp's; they are SpacejetFlights flown by that file in JetMode::Base.
 // Split out of props.cpp (2026-11-27 review).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/state/spacejets.h"
@@ -36,7 +41,7 @@
 
 namespace vibe {
 
-void VulkanEngine::init_spacejet() {
+void RocketSys::init_spacejet() {
     GltfModel gltf = load_gltf("assets/spacejet/scene.gltf");
     if (gltf.primitives.empty()) {
         log::info("spacejet: no asset at assets/spacejet/scene.gltf вЂ” skipping");
@@ -48,33 +53,33 @@ void VulkanEngine::init_spacejet() {
     glm::vec3 center = (gltf.aabb_min + gltf.aabb_max) * 0.5f;
     glm::vec3 extent = gltf.aabb_max - gltf.aabb_min;
     float max_side = std::max({extent.x, extent.y, extent.z, 1e-3f});
-    spacejet_->centre_offset = -center;
-    spacejet_->base_scale    = 6.0f / max_side;
-    spacejet_->half_h        = 0.5f * extent.y * spacejet_->base_scale;
+    eng.spacejet_->centre_offset = -center;
+    eng.spacejet_->base_scale    = 6.0f / max_side;
+    eng.spacejet_->half_h        = 0.5f * extent.y * eng.spacejet_->base_scale;
 
-    GpuAsyncBatch uploads(device_,graphics_queue_,graphics_queue_family_);
-    spacejet_->meshes.reserve(gltf.primitives.size());
+    GpuAsyncBatch uploads(eng.device_,eng.graphics_queue_,eng.graphics_queue_family_);
+    eng.spacejet_->meshes.reserve(gltf.primitives.size());
     for (const auto& prim : gltf.primitives) {
         SpacejetMesh sm{};
-        sm.mesh = create_mesh_from_data(device_, allocator_, graphics_queue_,
-                                         graphics_queue_family_,
+        sm.mesh = create_mesh_from_data(eng.device_, eng.allocator_, eng.graphics_queue_,
+                                         eng.graphics_queue_family_,
                                          prim.vertices.data(),
                                          static_cast<uint32_t>(prim.vertices.size()),
                                          prim.indices.data(),
                                          static_cast<uint32_t>(prim.indices.size()));
         sm.base_color = prim.base_color;
-        spacejet_->meshes.push_back(std::move(sm));
+        eng.spacejet_->meshes.push_back(std::move(sm));
     }
     log::infof("spacejet: loaded %zu primitives, base_scale=%.3f вЂ” flyover system armed",
-               spacejet_->meshes.size(), spacejet_->base_scale);
+               eng.spacejet_->meshes.size(), eng.spacejet_->base_scale);
 
-    spacejet_->breakup_source=std::move(gltf);
+    eng.spacejet_->breakup_source=std::move(gltf);
 }
 
-void VulkanEngine::prepare_jet_breakup() {
-    auto& gltf=spacejet_->breakup_source;
+void RocketSys::prepare_jet_breakup() {
+    auto& gltf=eng.spacejet_->breakup_source;
     if (gltf.primitives.empty()) return;
-    const glm::vec3 center=-spacejet_->centre_offset;
+    const glm::vec3 center=-eng.spacejet_->centre_offset;
     // Keep the intact jet's materials and vertex streams. A single
     // extra index buffer serves all pieces of every subsequent wreck.
     std::vector<uint32_t> indices;
@@ -89,7 +94,7 @@ void VulkanEngine::prepare_jet_breakup() {
             return 4;                          // fuselage
         };
         const float vts[5] = { 70.0f, 70.0f, 160.0f, 110.0f, 190.0f };   // flat wings flutter
-        spacejet_->chunks.assign(5, JetChunk{});
+        eng.spacejet_->chunks.assign(5, JetChunk{});
         glm::dvec3 csum[5]{}; double ccnt[5]{};
         for (size_t i=0;i<gltf.primitives.size();++i) {
             const auto& prim=gltf.primitives[i];
@@ -105,29 +110,29 @@ void VulkanEngine::prepare_jet_breakup() {
             }
             for (int k = 0; k < 5; ++k) {
                 if (idx[k].empty()) continue;
-                spacejet_->chunks[size_t(k)].parts.push_back({i,uint32_t(indices.size()),uint32_t(idx[k].size())});
+                eng.spacejet_->chunks[size_t(k)].parts.push_back({i,uint32_t(indices.size()),uint32_t(idx[k].size())});
                 indices.insert(indices.end(),idx[k].begin(),idx[k].end());
             }
         }
         for (int k = 0; k < 5; ++k) {
-            spacejet_->chunks[size_t(k)].centroid_raw = ccnt[k] > 0.0 ? glm::vec3(csum[k] / ccnt[k]) : center;
-            spacejet_->chunks[size_t(k)].drag_vt = vts[k];
+            eng.spacejet_->chunks[size_t(k)].centroid_raw = ccnt[k] > 0.0 ? glm::vec3(csum[k] / ccnt[k]) : center;
+            eng.spacejet_->chunks[size_t(k)].drag_vt = vts[k];
         }
-        spacejet_->breakup_indices=create_mesh_indices(device_,allocator_,graphics_queue_,graphics_queue_family_,
+        eng.spacejet_->breakup_indices=create_mesh_indices(eng.device_,eng.allocator_,eng.graphics_queue_,eng.graphics_queue_family_,
                                                       indices.data(),uint32_t(indices.size()));
         gltf={};
-        log::infof("spacejet: %d break-up chunks", int(spacejet_->chunks.size()));
+        log::infof("spacejet: %d break-up chunks", int(eng.spacejet_->chunks.size()));
     }
 }
 
-void VulkanEngine::destroy_spacejet() {
-    for (auto& sm : spacejet_->meshes) destroy_mesh(allocator_, sm.mesh);
-    destroy_mesh(allocator_, spacejet_->breakup_indices);
-    spacejet_->breakup_source={};
-    spacejet_->chunks.clear();
-    jet_debris_.clear();
-    spacejet_->meshes.clear();
-    spacejet_->flights.clear();
+void RocketSys::destroy_spacejet() {
+    for (auto& sm : eng.spacejet_->meshes) destroy_mesh(eng.allocator_, sm.mesh);
+    destroy_mesh(eng.allocator_, eng.spacejet_->breakup_indices);
+    eng.spacejet_->breakup_source={};
+    eng.spacejet_->chunks.clear();
+    eng.jet_debris_.clear();
+    eng.spacejet_->meshes.clear();
+    eng.spacejet_->flights.clear();
 }
 
 // ---------------------------------------------------------------------
@@ -175,31 +180,31 @@ glm::vec3 rotate_axis(const glm::vec3& v, const glm::vec3& axis, float a) {
 }
 }  // namespace
 
-void VulkanEngine::tick_spacejet(float dt) {
+void RocketSys::tick_spacejet(float dt) {
     // Test hook: VIBE_TEST_BLAST=x,z,frame fires a crash-sized ground blast.
     {
         static float bx = 0.0f, bz = 0.0f; static int bf = -1;
         static bool init = false;
         if (!init) { init = true; if (const char* e = std::getenv("VIBE_TEST_BLAST")) std::sscanf(e, "%f,%f,%d", &bx, &bz, &bf); }
-        if (bf >= 0 && int(frame_number_) == bf)
-            spawn_explosion(glm::vec3(bx, sample_terrain_height(bx, bz), bz), 2.3f, true);
+        if (bf >= 0 && int(eng.frame_number_) == bf)
+            eng.sys<SmokeSys>().spawn_explosion(glm::vec3(bx, eng.sample_terrain_height(bx, bz), bz), 2.3f, true);
     }
-    if (last_target_hud_ttl_ > 0.0f) last_target_hud_ttl_ -= dt;
-    if (kill_flash_t_       > 0.0f) kill_flash_t_       -= dt;
+    if (eng.last_target_hud_ttl_ > 0.0f) eng.last_target_hud_ttl_ -= dt;
+    if (eng.kill_flash_t_       > 0.0f) eng.kill_flash_t_       -= dt;
     if (dt <= 0.0f) {
         // Frozen (pause menu): previous = current, so the stationary jets
         // and debris write zero motion vectors instead of last frame's.
-        for (auto& f : spacejet_->flights) { f.prev_pos = f.pos; f.prev_fwd = f.fwd; f.prev_up = f.up; }
-        for (auto& d : jet_debris_) { d.prev_pos = d.pos; d.prev_rot = d.rot; }
+        for (auto& f : eng.spacejet_->flights) { f.prev_pos = f.pos; f.prev_fwd = f.fwd; f.prev_up = f.up; }
+        for (auto& d : eng.jet_debris_) { d.prev_pos = d.pos; d.prev_rot = d.rot; }
         return;
     }
     dt = std::min(dt, 0.05f);
     // Tree splinters from any ground blast live in jet_debris_ too: keep
     // them moving even when the jet asset is missing.
-    if (spacejet_->meshes.empty()) { tick_jet_debris(dt); return; }
+    if (eng.spacejet_->meshes.empty()) { tick_jet_debris(dt); return; }
 
-    taxi_tick(dt);                           // (the aircraft that taxi: npc/taxi.h, taxi_world.cpp - with or without the game's 'Aircraft')
-    airfield_jets_tick(dt);                  // (the airfield's own aircraft: lined up on its runway in turn - airfield.cpp)
+    eng.sys<TownWorkSys>().taxi_tick(dt);                           // (the aircraft that taxi: npc/taxi.h, taxi_world.cpp - with or without the game's 'Aircraft')
+    eng.sys<AirfieldSys>().airfield_jets_tick(dt);                  // (the airfield's own aircraft: lined up on its runway in turn - airfield.cpp)
     // Test hook: VIBE_TEST_JET_PASS=<agl>[,<side m>[,<start m>]] - at frame 20 one patrol aircraft starts
     // <start> m (default 3000) west of the player and flies due east past it at <agl> m over the ground,
     // <side> m to the north of it: no AI turns, never shot down, not withdrawn with 'Aircraft' off. For the
@@ -209,32 +214,32 @@ void VulkanEngine::tick_spacejet(float dt) {
         static float tp[3] = { -1.0f, 0.0f, 3000.0f };
         static bool tp_read = false;
         if (!tp_read) { tp_read = true; if (const char* e = std::getenv("VIBE_TEST_JET_PASS")) std::sscanf(e, "%f,%f,%f", &tp[0], &tp[1], &tp[2]); }
-        if (tp[0] >= 0.0f && test_pass_id == 0 && frame_number_ >= 20) {
-            const glm::vec3 eye = player_.eye_position(), dir(1.0f, 0.0f, 0.0f);
+        if (tp[0] >= 0.0f && test_pass_id == 0 && eng.frame_number_ >= 20) {
+            const glm::vec3 eye = eng.player_.eye_position(), dir(1.0f, 0.0f, 0.0f);
             SpacejetFlight t{};
             t.pos = eye - dir * tp[2] - glm::vec3(0.0f, 0.0f, tp[1]);
             t.cruise_alt = tp[0];
-            t.pos.y = std::max(sample_terrain_height(t.pos.x, t.pos.z), rt_.water_level) + tp[0];
+            t.pos.y = std::max(eng.sample_terrain_height(t.pos.x, t.pos.z), eng.rt_.water_level) + tp[0];
             t.fwd = dir; t.up = glm::vec3(0.0f, 1.0f, 0.0f); t.speed = 115.0f;
             t.mode = JetMode::Egress; t.target = t.pos + dir * 60000.0f;
             t.hp = 1000000; t.sortie_max = 0;
-            t.id = test_pass_id = ++spacejet_->next_id;
+            t.id = test_pass_id = ++eng.spacejet_->next_id;
             t.prev_pos = t.pos; t.prev_fwd = t.fwd; t.prev_up = t.up;
-            spacejet_->flights.push_back(t);
+            eng.spacejet_->flights.push_back(t);
             log::infof("[jets] VIBE_TEST_JET_PASS: id %u from (%.0f, %.0f, %.0f), %.0f m over the ground, passes %.0f m to the side in %.0f s",
                        t.id, double(t.pos.x), double(t.pos.y), double(t.pos.z), double(tp[0]), double(tp[1]), double(tp[2] / t.speed));
         }
     }
-    auto& R = spacejet_->rng_state;
+    auto& R = eng.spacejet_->rng_state;
     auto ground_h = [&](float x, float z) {
-        return std::max(sample_terrain_height(x, z), rt_.water_level);
+        return std::max(eng.sample_terrain_height(x, z), eng.rt_.water_level);
     };
 
     // THE PATROL AREAS (jet_zones): the castle, the airbase (the airfield north of the river:
     // engine/airfield.h - until 2026-11-27 the launch site stood for it) and the sea beyond the coast. The
     // sea point is found from the ground itself: the first place east of the pad (then round the
     // compass) where 400 m in a row are under the water line, and 900 m on from there.
-    auto& Z = *spacejet_;
+    auto& Z = *eng.spacejet_;
     if (Z.zones.empty()) {
         Z.zones.push_back(glm::vec3(0.0f, 0.0f, 520.0f));
         Z.zones.push_back(glm::vec3(0.5f * (airfield::kRwyX0 + airfield::kRwyX1), airfield::kRwyZ - 60.0f, 650.0f));      // (the airfield: its runway's middle)
@@ -245,7 +250,7 @@ void VulkanEngine::tick_spacejet(float dt) {
             int wet = 0;
             for (float s = 100.0f; s < 9000.0f; s += 50.0f) {
                 const glm::vec2 p = glm::vec2(kLaunchSiteX, kLaunchSiteZ) + d * s;
-                if (sample_terrain_height(p.x, p.y) < rt_.water_level - 1.0f) { if (++wet >= 8) { sea = p + d * 900.0f; found = true; break; } }
+                if (eng.sample_terrain_height(p.x, p.y) < eng.rt_.water_level - 1.0f) { if (++wet >= 8) { sea = p + d * 900.0f; found = true; break; } }
                 else wet = 0;
             }
         }
@@ -265,7 +270,7 @@ void VulkanEngine::tick_spacejet(float dt) {
     if (!Z.coast_ready) {
         Z.coast_ready = true;
         auto& C = Z.coast;
-        C = flight_coast(rt_.water_level,[&](float x,float z){return sample_terrain_height(x,z);});
+        C = flight_coast(eng.rt_.water_level,[&](float x,float z){return eng.sample_terrain_height(x,z);});
         const int seas = int(std::count_if(C.d.begin(), C.d.end(), [](float d){return d>=0.f;}));
         std::string sea_list;
         for (int i = 0; i < 24; ++i) if (C.d[size_t(i)] >= 0.0f) { char b[32]; std::snprintf(b, sizeof(b), " %d:%.0f", i * 15, double(C.d[size_t(i)])); sea_list += b; }
@@ -299,7 +304,7 @@ void VulkanEngine::tick_spacejet(float dt) {
             }
             if (rt->next < rt->wps.size()) {
                 const game::air::Wp& w = rt->wps[rt->next++];
-                if (w.bomb && (game_.aircraft_enabled && game_.aircraft_bombs)) {          // (a pass over the castle with bombs: the old bomb run)
+                if (w.bomb && (eng.game_.aircraft_enabled && eng.game_.aircraft_bombs)) {          // (a pass over the castle with bombs: the old bomb run)
                     f.mode = JetMode::BombRun;
                     f.bomb_dropped = false;
                     const float a = frand(R) * 6.2831853f, d = frand_range(R, 60.0f, 500.0f);
@@ -319,7 +324,7 @@ void VulkanEngine::tick_spacejet(float dt) {
             return;
         }
         if (f.sorties > f.sortie_max) {
-            if (airfield_take_home(f)) return;           // (an aircraft of the airfield's: home to land - airfield.cpp)
+            if (eng.sys<AirfieldSys>().airfield_take_home(f)) return;           // (an aircraft of the airfield's: home to land - airfield.cpp)
             f.mode = JetMode::Egress;
             glm::vec3 h(f.fwd.x, 0.0f, f.fwd.z);
             if (glm::length(h) < 1e-3f) h = glm::vec3(1, 0, 0);
@@ -361,25 +366,25 @@ void VulkanEngine::tick_spacejet(float dt) {
 
     // ---- Spawn waves ----
     int alive = 0;
-    for (const auto& f : spacejet_->flights) if (!f.dead && !f.destroying && !f.flyable && f.taxi < 0) ++alive;
+    for (const auto& f : eng.spacejet_->flights) if (!f.dead && !f.destroying && !f.flyable && f.taxi < 0) ++alive;
     // THE AIR TRAFFIC'S SCHEDULE (2026-12-08, game/air_traffic.h; until then a wave of 2 - 4 every 3.5 - 8 s, up to
     // 14 in the air - the owner: "way too many planes"). Its clock: the session's in multiplayer (so every machine flies
     // the same sorties at the same moments from the same seed), else the game's own time (it stands while paused).
     {
-        const bool session = net_ && (net_->role() == net::Role::Host || net_->role() == net::Role::Client || net_->role() == net::Role::Connecting);
+        const bool session = eng.net_ && (eng.net_->role() == net::Role::Host || eng.net_->role() == net::Role::Client || eng.net_->role() == net::Role::Connecting);
         if (Z.air_seed == 0) {
             static const char* fixed = std::getenv("VIBE_AIR_SEED");       // VIBE_AIR_SEED=<n>: the air traffic's schedule from this seed (alone; a session always uses the shared one)
             Z.air_seed = session ? 0x5EEDA1u : fixed ? uint32_t(std::strtoul(fixed, nullptr, 10)) | 1u
                                                      : game::air::hash(uint32_t(std::time(nullptr)), 0xA1u) | 1u;
             log::infof("[jets] air traffic: seed %u%s", Z.air_seed, session ? " (the session's)" : "");
         }
-        if (session && net_->clock_known()) Z.air_t = net_->session_ms() / 1000.0;
+        if (session && eng.net_->clock_known()) Z.air_t = eng.net_->session_ms() / 1000.0;
         else Z.air_t += double(dt);
     }
     // The host schedules ambient flights. Stream their actual transforms too:
     // replaying an old slot cannot reconstruct time spent waiting for a runway.
     constexpr uint32_t replica_id=0x80000000u;
-    const auto* sky=net_ && net_->role()==net::Role::Client ? net_->traffic_sky() : nullptr;
+    const auto* sky=eng.net_ && eng.net_->role()==net::Role::Client ? eng.net_->traffic_sky() : nullptr;
     auto ambient=[&](const SpacejetFlight& f) {
         if (f.flyable || f.taxi>=0) return false;
         if (f.home_base || (f.id & replica_id)) return true;
@@ -413,7 +418,7 @@ void VulkanEngine::tick_spacejet(float dt) {
         }
         Z.next_air_send=0;
     }
-    const double now=net_ ? net_->session_ms() : 0.;
+    const double now=eng.net_ ? eng.net_->session_ms() : 0.;
     if (sky) {
         for (auto& f:Z.flights) if (ambient(f)) {
             bool keep=false;
@@ -430,7 +435,7 @@ void VulkanEngine::tick_spacejet(float dt) {
             f.fwd=f.prev_fwd=a.forward; f.up=f.prev_up=a.up;
             Z.flights.push_back(f);
         }
-    } else if (net_ && net_->role()==net::Role::Host && now>=Z.next_air_send) {
+    } else if (eng.net_ && eng.net_->role()==net::Role::Host && now>=Z.next_air_send) {
         net::AirTraffic a;
         a.stamp=uint32_t(now); a.seed=Z.air_seed;
         for (const auto& f:Z.flights) if (!f.dead && ambient(f) && a.count<std::size(a.flights)) {
@@ -439,12 +444,12 @@ void VulkanEngine::tick_spacejet(float dt) {
             m.speed=f.speed; m.scale=f.scale; m.gear=glm::clamp(f.gear_up,0.f,1.f);
             m.base=uint8_t(f.home_base); m.phase=int8_t(f.base_phase);
         }
-        net_->send_traffic(a);
+        eng.net_->send_traffic(a);
         Z.next_air_send=now+(a.count?100.:500.);
     }
-    if (!game_.aircraft_enabled) Z.field_moves.clear();
+    if (!eng.game_.aircraft_enabled) Z.field_moves.clear();
     auto launch_patrol = [&](const game::air::Sortie& s) {
-        const game::air::Route rt = game::air::patrol_route(Z.coast, s.seed, (game_.aircraft_enabled && game_.aircraft_bombs));
+        const game::air::Route rt = game::air::patrol_route(Z.coast, s.seed, (eng.game_.aircraft_enabled && eng.game_.aircraft_bombs));
         if (rt.wps.empty()) return;
         SpacejetFlight lead{};
         lead.cruise_alt = rt.agl;
@@ -457,9 +462,9 @@ void VulkanEngine::tick_spacejet(float dt) {
         lead.scale = 1.0f + frand_range(R, -0.1f, 0.3f);
         lead.sortie_max = 1000;
         lead.mode = JetMode::Ingress;
-        lead.id = ++spacejet_->next_id;
+        lead.id = ++eng.spacejet_->next_id;
         lead.prev_pos = lead.pos; lead.prev_fwd = lead.fwd; lead.prev_up = lead.up;
-        spacejet_->flights.push_back(lead);
+        eng.spacejet_->flights.push_back(lead);
         SpacejetState::Route r;
         r.id = lead.id; r.seed = s.seed; r.kind = game::air::Kind::Patrol; r.sortie = s.k;
         r.wps = rt.wps; r.next = 1; r.exit_dir = rt.exit_dir; r.speed = rt.speed;
@@ -469,14 +474,14 @@ void VulkanEngine::tick_spacejet(float dt) {
         for (int i = 1; i < s.group; ++i) {
             SpacejetFlight w = lead;
             w.trail.clear();
-            w.id = ++spacejet_->next_id;
+            w.id = ++eng.spacejet_->next_id;
             w.leader_id = lead.id;
             w.slot = slots[i - 1];
             glm::vec3 right = glm::normalize(glm::cross(lead.fwd, lead.up));
             w.pos = lead.pos + right * w.slot.x + lead.up * w.slot.y + lead.fwd * w.slot.z;
             w.prev_pos = w.pos;
             w.scale = 1.0f + frand_range(R, -0.1f, 0.3f);
-            spacejet_->flights.push_back(w);
+            eng.spacejet_->flights.push_back(w);
         }
         const glm::vec2 from = rt.spawn - Z.coast.mid;
         int bombs = 0; for (const auto& w : rt.wps) bombs += w.bomb ? 1 : 0;
@@ -492,7 +497,7 @@ void VulkanEngine::tick_spacejet(float dt) {
     };
     if (Z.coast_ready && !sky) {
         std::vector<game::air::Sortie> due;
-        game::air::due(Z.air_seed, game_.aircraft_enabled ? std::clamp(game_.air_traffic, 1, 3) : 1, Z.air_t, Z.air_clock, due);
+        game::air::due(Z.air_seed, eng.game_.aircraft_enabled ? std::clamp(eng.game_.air_traffic, 1, 3) : 1, Z.air_t, Z.air_clock, due);
         // VIBE_AIR_SOON=<n>: a patrol of n aircraft (1..4) at once, 5 s in (a test of the routes and the formation)
         static int soon = [] { const char* e = std::getenv("VIBE_AIR_SOON"); return e ? std::clamp(std::atoi(e), 1, 4) : 0; }();
         if (soon > 0 && Z.air_t > 5.0) {
@@ -502,13 +507,13 @@ void VulkanEngine::tick_spacejet(float dt) {
             soon = 0;
         }
         for (const game::air::Sortie& s : due) {
-            if (!game_.aircraft_enabled) {
-                if (s.kind != game::air::Kind::Patrol || !game::air::ambient_slot(s.k, rt_.time_of_day)) continue;
+            if (!eng.game_.aircraft_enabled) {
+                if (s.kind != game::air::Kind::Patrol || !game::air::ambient_slot(s.k, eng.rt_.time_of_day)) continue;
                 auto ambient = s;
                 ambient.group = 1;
                 launch_patrol(ambient);
             } else if (s.kind == game::air::Kind::Patrol) launch_patrol(s);
-            else if (airfield_) {
+            else if (eng.airfield_) {
                 Z.field_moves.push_back({ s, Z.air_t });           // (the airfield takes it when its runway is free: airfield.cpp)
                 log::infof("[jets] t=%.0f airfield sortie %d: %s is due", Z.air_t, s.k, s.kind == game::air::Kind::Arrive ? "an arrival" : "a departure");
             }
@@ -518,7 +523,7 @@ void VulkanEngine::tick_spacejet(float dt) {
 
     auto find_by_id = [&](uint32_t id) -> SpacejetFlight* {
         if (id == 0) return nullptr;
-        for (auto& o : spacejet_->flights)
+        for (auto& o : eng.spacejet_->flights)
             if (o.id == id && !o.dead && !o.destroying) return &o;
         return nullptr;
     };
@@ -572,7 +577,7 @@ void VulkanEngine::tick_spacejet(float dt) {
         log::infof("[wanted] fighter pair %u/%u inbound to last report (%.0f, %.0f)",lead.id,wing.id,report.last.x,report.last.y);
     }
 
-    for (auto& f : spacejet_->flights) {
+    for (auto& f : eng.spacejet_->flights) {
         f.prev_pos = f.pos; f.prev_fwd = f.fwd; f.prev_up = f.up;
         f.t += dt;
         f.mode_t += dt;
@@ -588,8 +593,8 @@ void VulkanEngine::tick_spacejet(float dt) {
         // Test hook: VIBE_TEST_SHOOTDOWN=<s> downs every jet after <s> s of flight once it is within 450 m of the camera.
         static const float kTestDown = [] { const char* e = std::getenv("VIBE_TEST_SHOOTDOWN"); return e ? float(std::atof(e)) : -1.0f; }();
         if (kTestDown >= 0.0f && !f.destroying && f.t > kTestDown &&
-            glm::distance(f.pos, current_frame_view_.eye_pos) < 450.0f) {   // near the camera
-            f.destroying = true; f.destroy_t = 0.0f; spawn_explosion(f.pos, 0.55f, false);
+            glm::distance(f.pos, eng.current_frame_view_.eye_pos) < 450.0f) {   // near the camera
+            f.destroying = true; f.destroy_t = 0.0f; eng.sys<SmokeSys>().spawn_explosion(f.pos, 0.55f, false);
         }
         if (sky && (f.id & replica_id)) {
             for (unsigned j=0;j<sky->count;++j) {
@@ -662,7 +667,7 @@ void VulkanEngine::tick_spacejet(float dt) {
                 vt = 140.0f; align = 0.0f;
                 if (!f.broke_up && f.destroy_t > 0.35f) {
                     f.broke_up = true;
-                    spawn_explosion(f.pos, 1.1f, false);
+                    eng.sys<SmokeSys>().spawn_explosion(f.pos, 1.1f, false);
                     spawn_jet_breakup(f);
                     f.dead = true;              // the pieces carry on as debris
                 }
@@ -701,10 +706,10 @@ void VulkanEngine::tick_spacejet(float dt) {
             float gh = ground_h(f.pos.x, f.pos.z);
             if (!f.dead && (f.pos.y <= gh + 1.0f || f.destroy_t > 30.0f)) {
                 f.pos.y = std::max(f.pos.y, gh);
-                const bool water = gh <= rt_.water_level + 0.05f;
+                const bool water = gh <= eng.rt_.water_level + 0.05f;
                 // Huge impact: main blast + secondary detonations (fuel,
                 // ordnance) scattered along the momentum direction.
-                spawn_explosion(f.pos, water ? 1.6f : 2.3f, true);
+                eng.sys<SmokeSys>().spawn_explosion(f.pos, water ? 1.6f : 2.3f, true);
                 glm::vec3 hv(f.crash_vel.x, 0.0f, f.crash_vel.z);
                 float hs = glm::length(hv);
                 glm::vec3 hd = hs > 1.0f ? hv / hs : glm::vec3(1, 0, 0);
@@ -714,7 +719,7 @@ void VulkanEngine::tick_spacejet(float dt) {
                     glm::vec3 side = glm::vec3(-hd.z, 0, hd.x) * frand_range(R, -8.0f, 8.0f);
                     glm::vec3 p = f.pos + hd * along + side;
                     p.y = ground_h(p.x, p.z);
-                    pending_booms_.push_back({ p, frand_range(R, 0.8f, 1.3f), true,
+                    eng.pending_booms_.push_back({ p, frand_range(R, 0.8f, 1.3f), true,
                                                0.25f * float(k) + frand_range(R, 0.0f, 0.35f) });
                 }
                 log::infof("[jets] id %u crashed (kind %d) after %.1f s at %.0f m/s, %.0f deg down",
@@ -723,11 +728,11 @@ void VulkanEngine::tick_spacejet(float dt) {
                 f.dead = true;
             }
         } else if (f.mode == JetMode::Player) {
-            pilot_fly(f, dt);                    // (a flyable aircraft: parked, flown by a player here, or another machine's - pilot.cpp)
+            eng.sys<PilotSys>().pilot_fly(f, dt);                    // (a flyable aircraft: parked, flown by a player here, or another machine's - pilot.cpp)
         } else if (f.mode == JetMode::Taxi) {
-            taxi_fly(f, dt);                     // (an aircraft on the ground going somewhere, or on its circuit: taxi_world.cpp)
+            eng.sys<TownWorkSys>().taxi_fly(f, dt);                     // (an aircraft on the ground going somewhere, or on its circuit: taxi_world.cpp)
         } else if (f.mode == JetMode::Base) {
-            airfield_fly(f, dt);                 // (an aircraft of the airfield's on its runway, taking off or landing: airfield.cpp)
+            eng.sys<AirfieldSys>().airfield_fly(f, dt);                 // (an aircraft of the airfield's on its runway, taking off or landing: airfield.cpp)
         } else {
             SpacejetFlight* lead = find_by_id(f.leader_id);
             if (f.leader_id != 0 && !lead) {
@@ -774,7 +779,7 @@ void VulkanEngine::tick_spacejet(float dt) {
                     b.prev_pos = b.pos;
                     b.chute = ((lead->id * 7u + uint32_t(lead->sorties)) % 5u) < 3u;
                     b.phase = float(f.id) * 1.7f;
-                    if ((game_.aircraft_enabled && game_.aircraft_bombs)) bombs_.push_back(b);
+                    if ((eng.game_.aircraft_enabled && eng.game_.aircraft_bombs)) eng.bombs_.push_back(b);
                 }
                 if (!lead->bomb_dropped) f.bomb_dropped = false;
             } else {
@@ -832,7 +837,7 @@ void VulkanEngine::tick_spacejet(float dt) {
                     const bool chute = !f.strike && ((f.id * 7u + uint32_t(f.sorties)) % 5u) < 3u;
                     if (chute)
                         impact = f.pos + glm::vec3(v0.x, 0.0f, v0.z) * 0.74f +
-                                 glm::vec3(wind_vel_.x, 0.0f, wind_vel_.z) * (h / 8.5f);
+                                 glm::vec3(eng.wind_vel_.x, 0.0f, eng.wind_vel_.z) * (h / 8.5f);
                     glm::vec3 hf = glm::normalize(glm::vec3(f.fwd.x, 0, f.fwd.z) + glm::vec3(1e-4f));
                     glm::vec3 miss = f.target - impact; miss.y = 0.0f;
                     float along = glm::dot(miss, hf);                 // >0: impact short
@@ -863,9 +868,9 @@ void VulkanEngine::tick_spacejet(float dt) {
                             b.strike = true;
                             b.strike_remote = f.strike_remote;
                             b.size = 1.6f;
-                            if (!f.strike_remote) { airstrike_.phase = 2; airstrike_.t = 0.0f; }
+                            if (!f.strike_remote) { eng.airstrike_.phase = 2; eng.airstrike_.t = 0.0f; }
                         }
-                        if ((game_.aircraft_enabled && game_.aircraft_bombs) || f.strike) bombs_.push_back(b);
+                        if ((eng.game_.aircraft_enabled && eng.game_.aircraft_bombs) || f.strike) eng.bombs_.push_back(b);
                         log::infof("[jets] bomb away -> (%.0f, %.0f)%s from (%.0f, %.0f, %.0f) h %.0f along %.1f speed %.0f t %.1f", f.target.x, f.target.z, f.strike ? " (airstrike)" : "", f.pos.x, f.pos.y, f.pos.z, h, along, f.speed, f.t);
                         // Pull up and reverse.
                         f.mode = JetMode::Turn;
@@ -915,12 +920,12 @@ void VulkanEngine::tick_spacejet(float dt) {
                     glm::vec2 hp(f.pos.x, f.pos.z);
                     if (my_route) {
                         // (the air traffic's: gone once well out beyond the area and far from the player - its group with it)
-                        const glm::vec3 eye = current_frame_view_.eye_pos;
+                        const glm::vec3 eye = eng.current_frame_view_.eye_pos;
                         if (glm::length(hp - Z.coast.mid) > Z.coast.area_r + 5000.0f && glm::distance(glm::vec2(eye.x, eye.z), hp) > 6000.0f) {
                             log::infof("[jets] t=%.0f id %u: %s sortie %d gone at (%.0f, %.0f) after %.0f s", Z.air_t, f.id, game::air::kind_name(my_route->kind),
                                        my_route->sortie, double(f.pos.x), double(f.pos.z), double(f.t));
                             f.dead = true; f.trail.clear();
-                            for (auto& o : spacejet_->flights) if (o.leader_id == f.id) { o.dead = true; o.trail.clear(); }
+                            for (auto& o : eng.spacejet_->flights) if (o.leader_id == f.id) { o.dead = true; o.trail.clear(); }
                         }
                     } else if (glm::length(hp - Z.zone_mid) > Z.zone_reach + 400.0f && f.id != test_pass_id) { f.dead = true; f.trail.clear(); }
                     break;
@@ -1002,26 +1007,26 @@ void VulkanEngine::tick_spacejet(float dt) {
         static float cb = 70.0f, cu = 14.0f, cs = 25.0f;
         static bool read = false, shot = false;
         if (!read) { read = true; std::sscanf(chase, "%f,%f,%f", &cb, &cu, &cs); }
-        for (const auto& f : spacejet_->flights) {
+        for (const auto& f : eng.spacejet_->flights) {
             if (f.dead || f.destroying || f.leader_id != 0 || f.t < 20.0f || !Z.route_of(f.id) || Z.route_of(f.id)->kind != game::air::Kind::Patrol) continue;
             bool group = false;
-            for (const auto& o : spacejet_->flights) if (!o.dead && o.leader_id == f.id) group = true;
+            for (const auto& o : eng.spacejet_->flights) if (!o.dead && o.leader_id == f.id) group = true;
             if (!group) continue;
             const glm::vec3 hf = glm::normalize(glm::vec3(f.fwd.x, 0.0f, f.fwd.z) + glm::vec3(1e-4f));
             const glm::vec3 rgt(-hf.z, 0.0f, hf.x);
             const glm::vec3 eye = f.pos - hf * cb + glm::vec3(0.0f, cu, 0.0f) + rgt * cs;
-            const float eye_h = player_.eye_position().y - player_.position.y;
-            fly_mode_ = true;
-            player_.position = eye - glm::vec3(0.0f, eye_h, 0.0f);
+            const float eye_h = eng.player_.eye_position().y - eng.player_.position.y;
+            eng.fly_mode_ = true;
+            eng.player_.position = eye - glm::vec3(0.0f, eye_h, 0.0f);
             const glm::vec3 d = f.pos - hf * 10.0f - eye;
-            player_.yaw = std::atan2(d.x, -d.z);
-            player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
-            player_.velocity = glm::vec3(0.0f);
-            prev_player_position_ = player_.position;
+            eng.player_.yaw = std::atan2(d.x, -d.z);
+            eng.player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+            eng.player_.velocity = glm::vec3(0.0f);
+            eng.prev_player_position_ = eng.player_.position;
             if (!shot) {
                 shot = true;
-                opts_.screenshot_after_frames = int(frame_number_) + 240;
-                if (opts_.max_frames >= 0) opts_.max_frames = opts_.screenshot_after_frames + 20;
+                eng.opts_.screenshot_after_frames = int(eng.frame_number_) + 240;
+                if (eng.opts_.max_frames >= 0) eng.opts_.max_frames = eng.opts_.screenshot_after_frames + 20;
                 log::infof("[jets] VIBE_AIR_CHASE: riding with patrol leader %u at (%.0f, %.0f, %.0f), the picture in 240 frames", f.id, f.pos.x, f.pos.y, f.pos.z);
             }
             break;
@@ -1034,29 +1039,29 @@ void VulkanEngine::tick_spacejet(float dt) {
     if (ai_log_t > trace_every) {
         ai_log_t = 0.0f;
         static const char* kModeName[] = { "ingress", "orbit", "bombrun", "loop", "turn", "egress", "crash", "base", "player", "taxi" };      // (JetMode, in order)
-        for (const auto& f : spacejet_->flights) {
+        for (const auto& f : eng.spacejet_->flights) {
             if (f.dead) continue;
             if ((f.flyable && f.pilot == 0) || (f.taxi >= 0 && f.taxi_ground)) continue;      // (parked, or on the ground taxiing)
             const SpacejetState::Route* rt = Z.route_of(f.leader_id ? f.leader_id : f.id);
             log::infof("[jets] t=%.0f id %u %s%s pos (%.0f, %.0f, %.0f) agl %.0f spd %.0f g %.1f%s%s",
                        Z.air_t, f.id, f.leader_id ? "wing " : "lead ", kModeName[int(f.mode)],
                        f.pos.x, f.pos.y, f.pos.z,
-                       f.pos.y - std::max(sample_terrain_height(f.pos.x, f.pos.z), rt_.water_level),
+                       f.pos.y - std::max(eng.sample_terrain_height(f.pos.x, f.pos.z), eng.rt_.water_level),
                        f.speed, f.turn_g, rt ? " " : "", rt ? game::air::kind_name(rt->kind) : "");
         }
     }
     // routes of flights no longer here
     Z.routes.erase(std::remove_if(Z.routes.begin(), Z.routes.end(), [&](const SpacejetState::Route& r) {
-        for (const auto& f : spacejet_->flights) if (f.id == r.id) return false;
+        for (const auto& f : eng.spacejet_->flights) if (f.id == r.id) return false;
         return true; }), Z.routes.end());
     tick_jet_audio(dt);
     tick_jet_debris(dt);
-    for (auto& f : spacejet_->flights)   // voices of removed jets stop with them
-        if (f.dead && f.trail.empty() && f.snd_voice && audio_) world_sound_->stop_voice(f.snd_voice, 0.3f);
-    spacejet_->flights.erase(
-        std::remove_if(spacejet_->flights.begin(), spacejet_->flights.end(),
+    for (auto& f : eng.spacejet_->flights)   // voices of removed jets stop with them
+        if (f.dead && f.trail.empty() && f.snd_voice && eng.audio_) eng.world_sound_->stop_voice(f.snd_voice, 0.3f);
+    eng.spacejet_->flights.erase(
+        std::remove_if(eng.spacejet_->flights.begin(), eng.spacejet_->flights.end(),
                        [](const SpacejetFlight& f) { return f.dead && f.trail.empty(); }),
-        spacejet_->flights.end());
+        eng.spacejet_->flights.end());
 }
 
 // Predictive flyby audio. Each clip is a recorded single pass whose
@@ -1079,21 +1084,21 @@ void VulkanEngine::tick_spacejet(float dt) {
 // exactly where it sat on the airframe (same rotation, its own centroid),
 // with the jet's velocity plus an outward blast kick and a random tumble;
 // plus a spray of small burning fragments.
-void VulkanEngine::spawn_jet_breakup(const SpacejetFlight& f) {
+void RocketSys::spawn_jet_breakup(const SpacejetFlight& f) {
     prepare_jet_breakup();
-    auto& R = spacejet_->rng_state;
+    auto& R = eng.spacejet_->rng_state;
     const glm::vec3 z = -glm::normalize(f.fwd);
     const glm::vec3 x = glm::normalize(glm::cross(f.up, z));
     const glm::vec3 y = glm::cross(z, x);
     const glm::mat3 rot(x, y, z);
-    const float S = spacejet_->base_scale * f.scale;
+    const float S = eng.spacejet_->base_scale * f.scale;
     static uint32_t next_id = 1;
-    for (size_t k = 0; k < spacejet_->chunks.size(); ++k) {
-        const JetChunk& ch = spacejet_->chunks[k];
+    for (size_t k = 0; k < eng.spacejet_->chunks.size(); ++k) {
+        const JetChunk& ch = eng.spacejet_->chunks[k];
         if (ch.parts.empty()) continue;
         JetDebris d{};
         d.chunk = int(k);
-        d.pos = f.pos + rot * (S * (ch.centroid_raw + spacejet_->centre_offset));
+        d.pos = f.pos + rot * (S * (ch.centroid_raw + eng.spacejet_->centre_offset));
         d.prev_pos = d.pos;
         glm::vec3 out = d.pos - f.pos;
         out = glm::length(out) > 1e-3f ? glm::normalize(out) : glm::vec3(0, 1, 0);
@@ -1106,7 +1111,7 @@ void VulkanEngine::spawn_jet_breakup(const SpacejetFlight& f) {
         d.vt = ch.drag_vt * frand_range(R, 0.85f, 1.15f);
         d.burning = (k >= 2) || (xorshift32(R) & 1u);
         d.id = next_id++;
-        jet_debris_.push_back(std::move(d));
+        eng.jet_debris_.push_back(std::move(d));
     }
     const int nfrag = 10 + int(xorshift32(R) % 6u);
     for (int i = 0; i < nfrag; ++i) {
@@ -1122,20 +1127,20 @@ void VulkanEngine::spawn_jet_breakup(const SpacejetFlight& f) {
         d.vt = frand_range(R, 35.0f, 70.0f);
         d.burning = (xorshift32(R) % 3u) == 0u;
         d.id = next_id++;
-        jet_debris_.push_back(std::move(d));
+        eng.jet_debris_.push_back(std::move(d));
     }
-    if (jet_debris_.size() > 160) jet_debris_.erase(jet_debris_.begin(), jet_debris_.begin() + 40);
-    log::infof("[jets] id %u broke up in the air at %.0f m/s: %zu pieces falling", f.id, glm::length(f.crash_vel), jet_debris_.size());
+    if (eng.jet_debris_.size() > 160) eng.jet_debris_.erase(eng.jet_debris_.begin(), eng.jet_debris_.begin() + 40);
+    log::infof("[jets] id %u broke up in the air at %.0f m/s: %zu pieces falling", f.id, glm::length(f.crash_vel), eng.jet_debris_.size());
 }
 
-void VulkanEngine::tick_jet_debris(float dt) {
-    if (jet_debris_.empty()) return;
-    auto& R = spacejet_->rng_state;
+void RocketSys::tick_jet_debris(float dt) {
+    if (eng.jet_debris_.empty()) return;
+    auto& R = eng.spacejet_->rng_state;
     // Impacts are deferred: spawn_explosion -> blast_vegetation appends
     // (and trims) jet_debris_, which would invalidate this loop.
     struct Impact { glm::vec3 pos; float size; };
     std::vector<Impact> impacts;
-    for (auto& d : jet_debris_) {
+    for (auto& d : eng.jet_debris_) {
         if (d.dead) continue;
         d.t += dt;
         d.prev_pos = d.pos;
@@ -1150,51 +1155,51 @@ void VulkanEngine::tick_jet_debris(float dt) {
             if (d.trail.empty() || d.t - d.trail.back().w > 0.06f) d.trail.push_back(glm::vec4(d.pos, d.t));
             while (!d.trail.empty() && d.t - d.trail.front().w > 3.0f) d.trail.erase(d.trail.begin());
         }
-        const float gh = std::max(sample_terrain_height(d.pos.x, d.pos.z), rt_.water_level);
+        const float gh = std::max(eng.sample_terrain_height(d.pos.x, d.pos.z), eng.rt_.water_level);
         if (d.pos.y <= gh + 0.3f || d.t > 25.0f) {
             d.pos.y = std::max(d.pos.y, gh);
             if (d.chunk >= 0) impacts.push_back({ d.pos, d.chunk == 4 ? 1.2f : frand_range(R, 0.45f, 0.75f) });
             d.dead = true;
         }
     }
-    jet_debris_.erase(std::remove_if(jet_debris_.begin(), jet_debris_.end(),
+    eng.jet_debris_.erase(std::remove_if(eng.jet_debris_.begin(), eng.jet_debris_.end(),
                                      [](const JetDebris& d) { return d.dead; }),
-                      jet_debris_.end());
-    for (const Impact& i : impacts) spawn_explosion(i.pos, i.size, true);
+                      eng.jet_debris_.end());
+    for (const Impact& i : impacts) eng.sys<SmokeSys>().spawn_explosion(i.pos, i.size, true);
 }
 
-void VulkanEngine::tick_jet_audio(float dt) {
-    if (!audio_) return;
+void RocketSys::tick_jet_audio(float dt) {
+    if (!eng.audio_) return;
     struct ClipInfo { ClipID id; float peak_s, w_ref_s, len_s, gain; };
     static const ClipInfo kClips[3] = {
         { ClipID::JetFlyby1, 3.70f, 3.50f, 15.0f, 1.00f },
         { ClipID::JetFlyby2, 6.60f, 3.30f, 15.0f, 1.00f },
         { ClipID::JetFlyby3, 3.50f, 2.60f, 15.0f, 1.70f },   // recorded ~5 dB quieter
     };
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     static const bool rec_pass = std::getenv("VIBE_JET_RECORDED") != nullptr;
     int active = 0;
-    for (const auto& f : spacejet_->flights) if (f.snd_voice && world_sound_->voice_playing(f.snd_voice)) ++active;
+    for (const auto& f : eng.spacejet_->flights) if (f.snd_voice && eng.world_sound_->voice_playing(f.snd_voice)) ++active;
 
-    for (auto& f : spacejet_->flights) {
+    for (auto& f : eng.spacejet_->flights) {
         f.snd_cool = std::max(0.0f, f.snd_cool - dt);
         if (f.snd_voice) {
-            if (!world_sound_->voice_playing(f.snd_voice)) {
+            if (!eng.world_sound_->voice_playing(f.snd_voice)) {
                 f.snd_voice = 0;
                 f.snd_cool = 3.0f;
             } else if (f.destroying || f.dead) {
-                world_sound_->stop_voice(f.snd_voice, 0.8f);
+                eng.world_sound_->stop_voice(f.snd_voice, 0.8f);
                 f.snd_voice = 0;
                 f.snd_cool = 1e9f;          // never again for this jet
             } else {
                 // (heard from where the jet was when the sound left: engine/jet_roar.h)
-                { const glm::vec3 vj = f.fwd * std::max(f.speed, 1.0f); world_sound_->set_voice(f.snd_voice, f.pos - vj * jet_roar::delay_straight(f.pos, vj, eye), f.snd_vol * (rec_pass ? 1.0f : jet_roar::live.knee * jet_roar::live.undo_duck)); }      // (the jets' knee, x 1/duck: they keep their loudness over the ducked mix - jet_roar.h)
+                { const glm::vec3 vj = f.fwd * std::max(f.speed, 1.0f); eng.world_sound_->set_voice(f.snd_voice, f.pos - vj * jet_roar::delay_straight(f.pos, vj, eye), f.snd_vol * (rec_pass ? 1.0f : jet_roar::live.knee * jet_roar::live.undo_duck)); }      // (the jets' knee, x 1/duck: they keep their loudness over the ducked mix - jet_roar.h)
                 // Re-predict while approaching (jets turn, loop, orbit):
                 // steer the rate within +-15 % of the pass's base rate so
                 // the clip's peak keeps landing on the real closest
                 // approach; if the jet turns away before the peak, fade.
                 const ClipInfo& c = kClips[f.snd_clip];
-                const float pos_s = world_sound_->voice_time(f.snd_voice);
+                const float pos_s = eng.world_sound_->voice_time(f.snd_voice);
                 if (pos_s < c.peak_s - 0.3f) {
                     const glm::vec3 r = f.pos - eye;
                     const glm::vec3 v = f.fwd * std::max(f.speed, 1.0f);
@@ -1202,13 +1207,13 @@ void VulkanEngine::tick_jet_audio(float dt) {
                     const float d_min = glm::length(r + v * std::max(t_ca, 0.0f));
                     const float t_heard = t_ca + d_min / sound_space::kSpeedOfSound;      // (the closest approach is heard this much later)
                     if (t_heard < -0.5f || d_min > 900.0f) {
-                        world_sound_->stop_voice(f.snd_voice, 2.0f);   // no pass coming after all
+                        eng.world_sound_->stop_voice(f.snd_voice, 2.0f);   // no pass coming after all
                         f.snd_voice = 0;
                         f.snd_cool = 2.5f;
                     } else if (t_heard > 0.2f) {
                         float want = (c.peak_s - pos_s) / t_heard;
                         want = glm::clamp(want, f.snd_rate * 0.85f, f.snd_rate * 1.15f);
-                        world_sound_->set_voice_rate(f.snd_voice, glm::clamp(want, 0.6f, 1.6f));
+                        eng.world_sound_->set_voice_rate(f.snd_voice, glm::clamp(want, 0.6f, 1.6f));
                     }
                 } else {
                     if (!f.snd_peaked && pos_s >= c.peak_s) {
@@ -1218,7 +1223,7 @@ void VulkanEngine::tick_jet_audio(float dt) {
                         log::infof("[jet-audio] id %u clip peak: jet at %.0f m, closest approach in %.2f s",
                                    f.id, glm::length(r), -glm::dot(r, v) / glm::dot(v, v));
                     }
-                    world_sound_->set_voice_rate(f.snd_voice, f.snd_rate);   // recede at the base rate
+                    eng.world_sound_->set_voice_rate(f.snd_voice, f.snd_rate);   // recede at the base rate
                 }
             }
             continue;
@@ -1239,8 +1244,8 @@ void VulkanEngine::tick_jet_audio(float dt) {
         if (d_min > 700.0f || t_ca < -1.5f) continue;          // too far / long gone
         if (!rec) {
             if (no_roar) continue;
-            const float gh = std::max(sample_terrain_height(f.pos.x, f.pos.z), rt_.water_level);
-            const float ear_gh = std::max(sample_terrain_height(eye.x, eye.z), rt_.water_level);
+            const float gh = std::max(eng.sample_terrain_height(f.pos.x, f.pos.z), eng.rt_.water_level);
+            const float ear_gh = std::max(eng.sample_terrain_height(eye.x, eye.z), eng.rt_.water_level);
             if (!jet_roar::pass_wanted(f.pos.y - gh, d_min, eye.y - ear_gh)) continue;
         }
         const float t_heard = t_ca + d_min / sound_space::kSpeedOfSound;      // (the closest approach is heard this much later)
@@ -1261,7 +1266,7 @@ void VulkanEngine::tick_jet_audio(float dt) {
         f.snd_rate = rate;
         f.snd_clip = int(f.id % 3);
         f.snd_peaked = false;
-        f.snd_voice = world_sound_->play_tracked(c.id, f.pos - v * jet_roar::delay_straight(f.pos, v, eye),
+        f.snd_voice = eng.world_sound_->play_tracked(c.id, f.pos - v * jet_roar::delay_straight(f.pos, v, eye),
                                                  vol * (rec ? 1.0f : jet_roar::live.knee * jet_roar::live.undo_duck), rate, start_s);
         if (f.snd_voice) {
             ++active;

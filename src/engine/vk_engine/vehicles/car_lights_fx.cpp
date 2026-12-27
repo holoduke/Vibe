@@ -1,6 +1,8 @@
 // Head, brake and landing lights, tyre marks, dust and exhaust, snow on and under the cars, pressed grass.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_crash.h"
 
 namespace vibe {
 namespace {
@@ -20,23 +22,23 @@ float daylight_lux(float sun_deg, float direct) {
 
 // Tyre marks and smoke: where a tyre slides over the ground - sideways in a drift, or spinning
 // or locked along it - it lays rubber on a hard surface and throws up smoke (dust off-road).
-void VulkanEngine::jeep_marks(JeepState& J, float dt) {
+void CarLampsSys::jeep_marks(JeepState& J, float dt) {
     if (dt <= 0.0f) return;
     const glm::mat4& B = J.st.body;
     const glm::vec3 up = glm::normalize(glm::vec3(B[1]));
     const glm::vec3 com(B * glm::vec4(0.0f, J.tune.com_height, 0.0f, 1.0f));
     J.squeal = 0.0f;
-    const bool own_tread = &J==jeep_ && J.driving && cars_x_;
-    if (own_tread) for (auto& axle : cars_x_->tread) axle.contact={};
+    const bool own_tread = &J==eng.jeep_ && J.driving && eng.cars_x_;
+    if (own_tread) for (auto& axle : eng.cars_x_->tread) axle.contact={};
     // (a burnout: the rear tyres spin on the spot - thick smoke that hangs, three times as much, bigger puffs)
     const bool burn = J.burnout && J.driving;
-    const auto* damage = cdmg_ ? cdmg_->car(J, false) : nullptr;
+    const auto* damage = eng.cdmg_ ? eng.cdmg_->car(J, false) : nullptr;
     const auto* pieces = damage && damage->model ? &damage->model->pieces : nullptr;
-    if (!pieces && cdmg_) {  // A clean car can still have wider tyres on the rear axle.
-        auto model = cdmg_->models.find(J.dir);
-        if (model != cdmg_->models.end() && model->second) pieces = &model->second->pieces;
+    if (!pieces && eng.cdmg_) {  // A clean car can still have wider tyres on the rear axle.
+        auto model = eng.cdmg_->models.find(J.dir);
+        if (model != eng.cdmg_->models.end() && model->second) pieces = &model->second->pieces;
     }
-    const float water = env_ ? std::clamp(std::max(env_->wet, env_->rain * 1.5f), 0.f, 1.f) : 0.f;
+    const float water = eng.env_ ? std::clamp(std::max(eng.env_->wet, eng.env_->rain * 1.5f), 0.f, 1.f) : 0.f;
     for (int w = 0; w < 4; ++w) {
         const glm::vec3 c(J.st.wheel[w][3]);
         const glm::vec3 axle = glm::normalize(glm::vec3(J.st.wheel[w][0]));
@@ -54,12 +56,12 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
         J.tyre_scrub[w] = k;
         const glm::vec3 g = c - up * (radius - 0.035f);
         const bool hard = !highway::on_dirt(g.x,g.z) &&
-                          paved_contact(g,world_ground_height(g.x,g.z,rt_.water_level,9));
+                          paved_contact(g,world_ground_height(g.x,g.z,eng.rt_.water_level,9));
         if (own_tread && J.st.wheel_contact[w]) {
             const auto rubber=tyre::Scrub::contact(hard && J.surf_kind[w]==0,ang,v_lat,v_long,
                                                    std::abs(J.st.wheel_spin[w])*radius);
             J.squeal=std::max(J.squeal,rubber.squeal);
-            cars_x_->tread[w/2].contact.include(rubber);
+            eng.cars_x_->tread[w/2].contact.include(rubber);
         }
         // Tyre deposits use signed slip. Leave the sound, smoke and terrain
         // response on their own curves. Wet pavement takes less rubber.
@@ -69,7 +71,7 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
         const float mark = present && J.st.wheel_contact[w]
             ? tyre_mark::deposit(ang, v_lat, glm::dot(v, fw), J.st.wheel_spin[w] * radius)
               * (hard ? 1.f - .58f * water : 1.f) : 0.f;
-        gpu_decal_tyre(&J, w, g, halfAxle, up, mark, hard);
+        eng.gpu_decal_tyre(&J, w, g, halfAxle, up, mark, hard);
         // Keep the forward renderer's strip history ready for a live settings change.
         auto& M = J.marks[w];
         if (!M.empty() && M.back().a > 0.f && glm::distance(M.back().p, g) > tyre_mark::kMaxStep)
@@ -81,7 +83,7 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
         if (M.size() > 700) M.erase(M.begin(), M.begin() + 150);
         // (DUST OFF THE WHEELS on unmade ground - 2026-12-04: car_tyre_smoke puts it into the smoke volume, one fluid with the tyre
         //  smoke, as its own heavy tan kind; GPU particles only where the volume does not reach or is off)
-        car_tyre_smoke(J, w, g, axle, up, v, dt, hard);       // (burnt rubber by the tyre's heat, as GPU particles: car_smoke.cpp; the puffs below only without them)
+        eng.sys<CarCrashSys>().car_tyre_smoke(J, w, g, axle, up, v, dt, hard);       // (burnt rubber by the tyre's heat, as GPU particles: car_smoke.cpp; the puffs below only without them)
         if (k > 0.22f && !gpup::on()) {
             J.puff_acc += dt * k * (hard ? 22.0f : 16.0f) * (burn && w >= 2 ? 3.0f : 1.0f);
             while (J.puff_acc >= 1.0f) {
@@ -122,15 +124,15 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
 // lights and through the same slot - a cone from under the nose, aimed a little down, narrower
 // and reaching further (a landing light is a spot of some hundred thousand candela). Against
 // the day it is weighed as the car's is.
-bool VulkanEngine::pilot_landing_light(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const {
-    if (!pilot_lights_ || !pilot_id_ || !spacejet_) return false;
+bool CarLampsSys::pilot_landing_light(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const {
+    if (!eng.pilot_lights_ || !eng.pilot_id_ || !eng.spacejet_) return false;
     const SpacejetFlight* f = nullptr;
-    for (const auto& o : spacejet_->flights) if (o.pilot == 1 && !o.dead) { f = &o; break; }
+    for (const auto& o : eng.spacejet_->flights) if (o.pilot == 1 && !o.dead) { f = &o; break; }
     if (!f) return false;
-    const float S = spacejet_->base_scale * f->scale;
+    const float S = eng.spacejet_->base_scale * f->scale;
     const glm::vec3 fw = glm::normalize(f->fwd), up = glm::normalize(f->up);
-    const float sun_deg = env_->sun_elev > -999.0f ? env_->sun_elev : rt_.sun_pitch_deg;
-    const float k = std::min(1.0f, 14.0f / daylight_lux(sun_deg, env_->cloud_direct));
+    const float sun_deg = eng.env_->sun_elev > -999.0f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg;
+    const float k = std::min(1.0f, 14.0f / daylight_lux(sun_deg, eng.env_->cloud_direct));
     if (k < 2e-4f) return false;
     pos = glm::vec4(f->pos + fw * (4.2f * S) - up * (0.55f * S), 600.0f);
     dir = glm::vec4(glm::normalize(fw - up * 0.07f), std::cos(glm::radians(16.0f)));
@@ -139,11 +141,11 @@ bool VulkanEngine::pilot_landing_light(glm::vec4& pos, glm::vec4& dir, glm::vec4
 }
 // ... and its navigation lights, as glow lights (descriptors.cpp, with the exhausts'): pairs of
 // (position, reach) and (colour, 0).
-void VulkanEngine::pilot_nav_lights(std::vector<glm::vec4>& out) const {
-    if (!pilot_lights_ || !pilot_id_ || !spacejet_) return;
-    for (const auto& f : spacejet_->flights) {
+void CarLampsSys::pilot_nav_lights(std::vector<glm::vec4>& out) const {
+    if (!eng.pilot_lights_ || !eng.pilot_id_ || !eng.spacejet_) return;
+    for (const auto& f : eng.spacejet_->flights) {
         if (f.pilot != 1 || f.dead) continue;
-        const float S = spacejet_->base_scale * f.scale;
+        const float S = eng.spacejet_->base_scale * f.scale;
         const glm::vec3 fw = glm::normalize(f.fwd), up = glm::normalize(f.up), rt = glm::normalize(glm::cross(fw, up));
         const struct { glm::vec3 p, c; } L[3] = {
             { f.pos - rt * (2.7f * S) - fw * (1.2f * S), glm::vec3(1.0f, 0.06f, 0.04f) },
@@ -153,13 +155,13 @@ void VulkanEngine::pilot_nav_lights(std::vector<glm::vec4>& out) const {
     }
 }
 
-bool VulkanEngine::jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const {
+bool CarLampsSys::jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const {
 
     if (!globe::current().home) return false;
     const JeepState* best = nullptr; float bd = 350.0f;
-    for (const JeepState* c : jeep_all_) {
+    for (const JeepState* c : eng.jeep_all_) {
         if (!c->posed || !c->lights_on || !c->head_power()) continue;
-        const float d = glm::distance(glm::vec3(c->st.body[3]), player_.eye_position()) - (c == jeep_ && c->driving ? 1000.0f : 0.0f);
+        const float d = glm::distance(glm::vec3(c->st.body[3]), eng.player_.eye_position()) - (c == eng.jeep_ && c->driving ? 1000.0f : 0.0f);
         if (d < bd) { bd = d; best = c; }
     }
     if (!best) return false;
@@ -179,8 +181,8 @@ bool VulkanEngine::jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& co
     // ten-thousandth - not seen on the ground at all, as by day; at sunset a hundredth; in the
     // dusk it comes up to full. VIBE_CAR_BEAM_DAY=1: as before (full strength by day too).
     static const bool kOld = std::getenv("VIBE_CAR_BEAM_DAY") != nullptr;
-    const float sun_deg = env_->sun_elev > -999.0f ? env_->sun_elev : rt_.sun_pitch_deg;
-    const float k = kOld ? 1.0f : std::min(1.0f, 5.0f / daylight_lux(sun_deg, env_->cloud_direct));
+    const float sun_deg = eng.env_->sun_elev > -999.0f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg;
+    const float k = kOld ? 1.0f : std::min(1.0f, 5.0f / daylight_lux(sun_deg, eng.env_->cloud_direct));
     if (k < 2e-4f) return false;       // (nothing that would show: the slot is the torch's again)
     col = glm::vec4(glm::vec3(1.0f, 0.96f, 0.88f) * (52.0f * k * best->head_power()), kOld ? std::cos(glm::radians(13.0f)) : 2.0f);
     if (kOld) dir.w = std::cos(glm::radians(34.0f));
@@ -190,7 +192,7 @@ bool VulkanEngine::jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& co
 // Hot air behind running cars (lens_fx.cpp: the heat shimmer): one source a car, at the tail
 // low down, stronger the harder the engine works. Returns whether the camera is in a car's
 // cabin (the driver's nearest view: no rain on the lens there).
-bool VulkanEngine::jeep_heat_sources(std::vector<glm::vec4>& out, glm::vec3 eye) const {
+bool CarLampsSys::jeep_heat_sources(std::vector<glm::vec4>& out, glm::vec3 eye) const {
     if (!globe::current().home) return false;
     auto add = [&](const JeepState* c) {
         if (!c || !c->posed || !c->snd_running) return;
@@ -202,36 +204,36 @@ bool VulkanEngine::jeep_heat_sources(std::vector<glm::vec4>& out, glm::vec3 eye)
         // (2026-12-03, "the exhaust is a bit too much, specially when driving and behind it": it was 0.55 + 0.9 rpm + 0.5 load at any
         //  speed. Now faint at idle, by the load, and torn away by the car's own wake as it moves - engine/car_smoke.h exhaust_step)
         (void)rpm;
-        const float k = car_exhaust_shimmer(c);
+        const float k = eng.sys<CarCrashSys>().car_exhaust_shimmer(c);
         if (k < 0.04f) return;
         out.push_back(glm::vec4(p + glm::vec3(0.0f, 0.25f, 0.0f), 0.55f));
         out.push_back(glm::vec4(k, 1.6f, 2.0f, 9.0f));
     };
-    for (const JeepState* c : jeep_all_) add(c);
-    for (const NpcCar& nc : npc_cars_)
-        if (nc.agent >= 0 && std::find(jeep_all_.begin(), jeep_all_.end(), nc.car) == jeep_all_.end()) add(nc.car);
-    return jeep_ && jeep_->driving && jeep_->cam_mode == 3;       // (2026-11-27: the seat view; the near chase view was taken for the cabin before there was one)
+    for (const JeepState* c : eng.jeep_all_) add(c);
+    for (const NpcCar& nc : eng.npc_cars_)
+        if (nc.agent >= 0 && std::find(eng.jeep_all_.begin(), eng.jeep_all_.end(), nc.car) == eng.jeep_all_.end()) add(nc.car);
+    return eng.jeep_ && eng.jeep_->driving && eng.jeep_->cam_mode == 3;       // (2026-11-27: the seat view; the near chase view was taken for the cabin before there was one)
 }
 
 // Evening: when a car that drives has its lights on. The clock's lantern factor when the day
 // runs (it comes up through the dusk), else the sun's height: on from when the sun is under
 // about 12 degrees.
-bool VulkanEngine::cars_need_lights() const {
-    const float night = env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg);
-    return night > 0.10f || rt_.sun_pitch_deg < 12.0f;
+bool CarLampsSys::cars_need_lights() const {
+    const float night = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
+    return night > 0.10f || eng.rt_.sun_pitch_deg < 12.0f;
 }
 
-void VulkanEngine::jeep_fx(std::vector<Vertex>& marks, std::vector<Vertex>& puffs, std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 R, glm::vec3 U) {
+void CarLampsSys::jeep_fx(std::vector<Vertex>& marks, std::vector<Vertex>& puffs, std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 R, glm::vec3 U) {
     if (!globe::current().home) return;
     // (a head lamp's glow by day: a third of the night's - a lamp that is on shows, it does not blaze; the dusk brings it up)
-    const float head_day = 0.35f + 0.65f * glm::smoothstep(0.001f, 0.2f, std::min(1.0f, 5.0f / daylight_lux(env_->sun_elev > -999.0f ? env_->sun_elev : rt_.sun_pitch_deg, env_->cloud_direct)));
+    const float head_day = 0.35f + 0.65f * glm::smoothstep(0.001f, 0.2f, std::min(1.0f, 5.0f / daylight_lux(eng.env_->sun_elev > -999.0f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg, eng.env_->cloud_direct)));
     // A LAMP FAR OFF IS A DIMMER POINT, NOT A CONSTANT BLOB (2026-12-01, the owner: "car lights glow a
     // bit too much, especially the red lights"): the glow was max(r, 0.012 d) - from 20 m on a disc of
     // about five render pixels at full brightness at any distance (1.2 m wide at 100 m). Now never under
     // three render pixels (stable under the upscaler's jitter) and, beyond `far_m` metres, its brightness
     // falls with 1/d^2 (fx.cpp point_glow, the same rule). VIBE_TEST_GLOW_OLD=1: as it was.
     static const bool glow_old = std::getenv("VIBE_TEST_GLOW_OLD") != nullptr;
-    const float px_ang = 1.678f / std::max(1.0f, static_cast<float>(render_extent_.height));
+    const float px_ang = 1.678f / std::max(1.0f, static_cast<float>(eng.render_extent_.height));
     auto flare = [&](glm::vec3 p, glm::vec3 out, float r, glm::vec3 tint, float far_m) {
         const glm::vec3 to = eye - p;
         const float d = glm::length(to);
@@ -249,18 +251,18 @@ void VulkanEngine::jeep_fx(std::vector<Vertex>& marks, std::vector<Vertex>& puff
     // (every car's lamps, the traffic's too: a sprite per lit cluster in its own outline - car_lamps.cpp, 2026-12-03)
     car_lamps_glare(glow, eye, R, U, head_day);
     // (the police cars' light bars: the lamp that is lit, seen from all round)
-    if (cars_x_)
-        for (const CarTrafficState::Bar& b : cars_x_->bars)
+    if (eng.cars_x_)
+        for (const CarTrafficState::Bar& b : eng.cars_x_->bars)
             for (int s = 0; s < 2 && b.agent >= 0; ++s)
                 if (b.lit[s]) { const glm::vec3 to = eye - b.lamp[s]; if (glm::dot(to, to) > 1e-4f) flare(b.lamp[s], glm::normalize(to), 0.50f, (s == 0 || b.blue ? glm::vec3(0.10f, 0.28f, 1.0f) : glm::vec3(1.0f, 0.06f, 0.05f)) * 3.4f, 120.0f); }
-    for (const JeepState* c : jeep_all_) {
+    for (const JeepState* c : eng.jeep_all_) {
         if (c->posed) {
             const glm::mat4& B = c->st.body;
             const glm::vec3 f = -glm::normalize(glm::vec3(B[2]));
             for (int s = 0; s < 2; ++s) {
             }
         }
-        for (int w = 0; w < 4 && !gpu_decals_on(); ++w) {          // (the GPU decal store lays them instead: gpu_decal_tyre)
+        for (int w = 0; w < 4 && !eng.gpu_decals_on(); ++w) {          // (the GPU decal store lays them instead: gpu_decal_tyre)
             const auto& M = c->marks[w];
             for (size_t i = 0; i + 1 < M.size(); ++i) {
                 if (M[i].a <= 0.0f) continue;                       // (the end of one mark: a gap to the next)
@@ -303,13 +305,13 @@ void VulkanEngine::jeep_fx(std::vector<Vertex>& marks, std::vector<Vertex>& puff
 // here and the nearest other that moves or was just left. Behind a car the grass is still down
 // over the stretch it drove in the last second and a half (25 m at most): a straight stretch
 // behind where it faces now - in a bend the far end of it lies a little beside the real track.
-void VulkanEngine::jeep_grass_press(glm::vec4 out[4]) const {
+void CarLampsSys::jeep_grass_press(glm::vec4 out[4]) const {
     for (int i = 0; i < 4; ++i) out[i] = glm::vec4(0.0f);
     if (!globe::current().home) return;                        // (cars stand in home's chart)
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     const JeepState* pick[2] = { nullptr, nullptr };
     float best[2] = { 1e9f, 1e9f };
-    for (const JeepState* c : jeep_all_) {
+    for (const JeepState* c : eng.jeep_all_) {
         if (!c->posed) continue;
         const float d = glm::distance(glm::vec3(c->st.body[3]), eye);
         if (d > 250.0f) continue;
@@ -336,12 +338,12 @@ void VulkanEngine::jeep_grass_press(glm::vec4 out[4]) const {
         out[2 * k + 1] = glm::vec4(half_w, half_l, glm::clamp(along * 1.5f, 0.0f, 25.0f), 1.0f);
     }
 }
-void VulkanEngine::cars_snow_tick(float dt) {
+void CarLampsSys::cars_snow_tick(float dt) {
     if (dt <= 0.0f) return;
     VIBE_CAR_WEATHER_IN(in)
-    for (JeepState* c : jeep_all_) {
+    for (JeepState* c : eng.jeep_all_) {
         if (!c->posed) continue;
-        car_weather_tick(*c, glm::length(c->st.velocity), dt, physics_.get(), in, env_->ws_rate);
+        car_weather_tick(*c, glm::length(c->st.velocity), dt, eng.physics_.get(), in, eng.env_->ws_rate);
     }
 }
 
@@ -349,18 +351,18 @@ void VulkanEngine::cars_snow_tick(float dt) {
 // eye within 300 m, two vec4 each - [0] xy the middle (world xz), zw the way it faces; [1] x half
 // its width, y half its length, z its floor's height (world y), w the share of its snow left.
 // An unused slot has x = 0 (the shader stops there). A car not in the list keeps all its snow.
-void VulkanEngine::jeep_snow_fill(glm::vec4 out[16]) const {
+void CarLampsSys::jeep_snow_fill(glm::vec4 out[16]) const {
     for (int i = 0; i < 16; ++i) out[i] = glm::vec4(0.0f);
     if (!globe::current().home) return;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     std::vector<std::pair<float, const JeepState*>> near_;
     auto add = [&](const JeepState* c) {
         if (!c || !c->posed) return;          // (every car near: each carries its own wetness too)
         const float d = glm::distance(glm::vec3(c->st.body[3]), eye);
         if (d < 300.0f) near_.push_back({ d, c });
     };
-    for (const JeepState* c : jeep_all_) add(c);
-    for (const NpcCar& nc : npc_cars_) if (nc.agent >= 0) add(nc.car);
+    for (const JeepState* c : eng.jeep_all_) add(c);
+    for (const NpcCar& nc : eng.npc_cars_) if (nc.agent >= 0) add(nc.car);
     std::sort(near_.begin(), near_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (size_t k = 0; k < near_.size() && k < 8; ++k) {
         const JeepState* c = near_[k].second;
@@ -373,7 +375,7 @@ void VulkanEngine::jeep_snow_fill(glm::vec4 out[16]) const {
         out[2 * k]     = glm::vec4(mid.x, mid.z, f.x, f.y);
         out[2 * k + 1] = glm::vec4(hx + 0.05f, 0.5f * (z1 - z0) + 0.05f, mid.y,
                                    // (w: its snow as a share of the ground's, 0 .. 0.999, plus its own wetness x 255 in the whole part - scene_ubo.glsl car_snow_at, car_wet_at)
-                                   std::min(c->snow / std::max(env_->snow, 1e-3f), 0.999f) + std::floor(glm::clamp(c->wet, 0.0f, 1.0f) * 255.0f));
+                                   std::min(c->snow / std::max(eng.env_->snow, 1e-3f), 0.999f) + std::floor(glm::clamp(c->wet, 0.0f, 1.0f) * 255.0f));
     }
 }
 

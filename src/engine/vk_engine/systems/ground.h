@@ -1,0 +1,54 @@
+#pragma once
+// terrain/blast_dirt.cpp, terrain/craters.cpp, terrain/grass_trail.cpp, terrain/ground_fx.cpp, terrain/ground_shapes.cpp, terrain/kit_atlas.cpp, terrain/terrain_patches.cpp, terrain/trails_gpu.cpp, terrain/wind_fluid.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
+#include "engine/vk_engine.h"
+
+namespace vibe {
+
+using GroundSys = VulkanEngine::Sys<struct GroundSysTag>;
+
+template<> struct VulkanEngine::Sys<GroundSysTag> : SysBase {
+    using SysBase::SysBase;
+
+    void init_terrain_patches();
+    void destroy_terrain_patches();
+    void update_terrain_patches();      // pick this frame's patches (before update_scene_ubo)
+    void render_terrain_patch_depth(VkCommandBuffer cmd);      // their depth picture, in a pass of its own
+    bool terrain_patches_on() const;      // the setting is on and the renderer can run
+    bool terrain_patches_active() const;      // ... and this frame's ground comes from it
+    void init_kit_atlas();      // the launch site's equipment atlas at scene binding 68 (kit_atlas.cpp)
+    void destroy_kit_atlas();
+    void init_ground_shapes();      // the level's ground shapes by cell round the camera: scene binding 78 (vk_engine/terrain/ground_shapes.cpp)
+    void destroy_ground_shapes();
+    void init_trails();      // the walking trails' words: scene binding 84 (terrain/trails_gpu.cpp)
+    void destroy_trails();
+    VkBuffer trails_buffer() const;
+    void record_ground_shapes_upload(VkCommandBuffer cmd, uint32_t fslot);
+    void flush_pending_craters(VkCommandBuffer cmd);
+    void collect_retired_buffers(bool all);
+    // Dynamic crater (craters.cpp): bowl + rim pressed into the terrain
+    // heightmap, propagated by REGION to the height textures, terrain mesh
+    // vertices + BLAS refit, Jolt heightfield and scatter instances.
+    void make_crater(glm::vec3 pos, float size);
+    bool blast_dirt(glm::vec3 pos, float size, bool on_road);      // (spawn_explosion) false: not done (too small, or off)
+    void blast_dirt_tick(float dt);      // (tick_fx)
+    // Lamp posts / gravestones whose ground was blown away: gone, a physics body falls instead.
+    void drop_loose_objects(glm::vec3 pos, float radius);
+    void terrain_patches_early(VkCommandBuffer cmd);      // terrain_patches.cpp: cull + draw the patches before the object culls
+    void write_patch_hiz_binding();      // terrain_patches.cpp
+    void init_grass_trail();
+    void destroy_grass_trail();
+    void grass_trail_update(VkCommandBuffer cmd);
+    // The wind field round the camera (vk_engine/wind_fluid.cpp): scene binding 45.
+    void init_wind_fluid();
+    void destroy_wind_fluid();
+    void wind_fluid_update(VkCommandBuffer cmd);
+    glm::vec4 grass_trail_window() const;
+    void init_ground_fx();
+    void destroy_ground_fx();
+    void ground_fx_frame(VkCommandBuffer cmd);      // after the baked ground texture, before the world pass
+    void ground_fx_bind_deferred();      // the block into the deferred lighting set (binding 30)
+    void gfx_lsd_capture(VkCommandBuffer cmd);      // the top-down capture: what came into the window / changed
+    void gfx_decals_frame();      // the decals near the camera, culled and binned into tiles
+};
+
+} // namespace vibe

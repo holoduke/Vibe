@@ -22,6 +22,8 @@
 // swapped back for saving, so the cfg always holds what the user chose.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/join_shots.h"
@@ -395,7 +397,7 @@ void VulkanEngine::apply_environment(float dt) {
     env_->gust_t += dt;
     const bool by_clock = rt_.day_night_enabled && day_min > 0.01f;
     weather::Live now{ wx_cur_.cover, wx_cur_.overcast, wx_cur_.rain, wx_cur_.snowfall, wx_cur_.fog, wx_cur_.wind, 0.0f };
-    if (rt_.weather_enabled && ((!wx_steady && !story_active()) || wx_day))
+    if (rt_.weather_enabled && ((!wx_steady && !sys<StorySys>().story_active()) || wx_day))
         now = weather::live(now.cover, now.overcast, now.rain, now.snowfall, now.fog, now.wind,
                             wx_day ? std::atof(wx_day) : by_clock ? double(rt_.time_of_day) / 24.0 : env_->live_day,
                             by_clock ? std::clamp(int(day_min / 2.5f + 0.5f), 4, 2000) : 24, env_->gust_t);
@@ -793,7 +795,7 @@ void VulkanEngine::update_footprints(float dt) {
 // seam and without a loop API.
 void VulkanEngine::tick_rain_audio(float rain) {
     if (!audio_) return;
-    const bool under = rt_.water_enabled && current_frame_view_.eye_pos.y < water_surface_y(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z);
+    const bool under = rt_.water_enabled && current_frame_view_.eye_pos.y < sys<WaterSys>().water_surface_y(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z);
     const float vol = under ? 0.0f : glm::clamp(rain, 0.0f, 1.0f) * 0.9f;
     // (at the ear: the rain is all round, nothing is between it and the ear but the listener's own
     // roof - which is this function's: sound_occlusion leaves a source at the ear alone)

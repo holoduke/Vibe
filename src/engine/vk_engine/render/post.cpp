@@ -4,6 +4,7 @@
 // feeds binding 3 lives in vk_engine/bloom.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/world_textures.h"
 #include "engine/river_table.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/atmosphere.h"
@@ -227,7 +228,7 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
                    next == Source::Fsr3 ? "FSR3" : next == Source::Fsr2 ? "FSR2" :
                    next == Source::Taau ? "TAAU" : "TAA");
     }
-    refresh_material_sampler();
+    sys<WorldTexturesSys>().refresh_material_sampler();
     // Update every size-dependent source before the post and DoF copies
     // inherit bindings 12-14. No shimmer image can be replaced during draw.
     pfx_resize_targets();

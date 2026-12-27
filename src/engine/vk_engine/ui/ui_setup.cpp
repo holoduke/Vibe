@@ -5,6 +5,7 @@
 // and grew large enough to crowd the main engine file.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
 
 #include "engine/log.h"
 #include "engine/vk_initializers.h"   // vibe::vk_check
@@ -22,7 +23,7 @@
 namespace vibe {
 
 
-void VulkanEngine::init_imgui() {
+void HudSys::init_imgui() {
     constexpr uint32_t textures = 1000;
     VkDescriptorPoolSize sizes[] = {
         { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textures },
@@ -34,7 +35,7 @@ void VulkanEngine::init_imgui() {
     pci.maxSets = textures + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE;
     pci.poolSizeCount = uint32_t(std::size(sizes));
     pci.pPoolSizes = sizes;
-    vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &imgui_pool_),
+    vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &eng.imgui_pool_),
              "imgui pool");
 
     IMGUI_CHECKVERSION();
@@ -60,11 +61,11 @@ void VulkanEngine::init_imgui() {
             ImFontConfig hc;
             hc.OversampleH = 3; hc.OversampleV = 2;
             hc.RasterizerMultiply = 1.15f;
-            font_hud_ = io.Fonts->AddFontFromFileTTF(kHud, 26.0f, &hc);
+            eng.font_hud_ = io.Fonts->AddFontFromFileTTF(kHud, 26.0f, &hc);
             ImFontConfig bc;
             bc.OversampleH = 2; bc.OversampleV = 1;
             bc.RasterizerMultiply = 1.2f;
-            font_hud_big_ = io.Fonts->AddFontFromFileTTF(kHud, 84.0f, &bc);
+            eng.font_hud_big_ = io.Fonts->AddFontFromFileTTF(kHud, 84.0f, &bc);
         }
     }
     // Pin imgui.ini next to vibe_settings.cfg so menu collapse /
@@ -153,24 +154,24 @@ void VulkanEngine::init_imgui() {
     }
     // ===================================================================
 
-    ImGui_ImplGlfw_InitForVulkan(window_->handle(), true);
+    ImGui_ImplGlfw_InitForVulkan(eng.window_->handle(), true);
 
-    VkFormat color_fmt = swapchain_format_;
+    VkFormat color_fmt = eng.swapchain_format_;
     VkPipelineRenderingCreateInfo prci{};
     prci.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     prci.colorAttachmentCount = 1;
     prci.pColorAttachmentFormats = &color_fmt;
-    prci.depthAttachmentFormat = depth_format_;
+    prci.depthAttachmentFormat = eng.depth_format_;
 
     ImGui_ImplVulkan_InitInfo ii{};
-    ii.Instance = instance_;
-    ii.PhysicalDevice = physical_device_;
-    ii.Device = device_;
-    ii.QueueFamily = graphics_queue_family_;
-    ii.Queue = graphics_queue_;
-    ii.DescriptorPool = imgui_pool_;
+    ii.Instance = eng.instance_;
+    ii.PhysicalDevice = eng.physical_device_;
+    ii.Device = eng.device_;
+    ii.QueueFamily = eng.graphics_queue_family_;
+    ii.Queue = eng.graphics_queue_;
+    ii.DescriptorPool = eng.imgui_pool_;
     ii.MinImageCount = 2;
-    ii.ImageCount = static_cast<uint32_t>(swapchain_images_.size());
+    ii.ImageCount = static_cast<uint32_t>(eng.swapchain_images_.size());
     ii.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;        // (imgui 1.92.4+: the pipeline's fields moved into PipelineInfoMain)
     ii.UseDynamicRendering = true;
     ii.PipelineInfoMain.PipelineRenderingCreateInfo = prci;
@@ -178,28 +179,28 @@ void VulkanEngine::init_imgui() {
 
     // HUD weapon icons (generated artwork; see ui_gamehud.cpp).
     {
-        hud_icons_tex_ = upload_texture_from_file(device_, allocator_, graphics_queue_, graphics_queue_family_,
+        eng.hud_icons_tex_ = upload_texture_from_file(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                                                   "assets/hud/weapon_icons.png", VK_FORMAT_R8G8B8A8_UNORM);
-        if (hud_icons_tex_.ok) {
+        if (eng.hud_icons_tex_.ok) {
             VkSamplerCreateInfo sci{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
             sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
             sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
             sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
             sci.maxLod = VK_LOD_CLAMP_NONE;
-            if (vkCreateSampler(device_, &sci, nullptr, &hud_icons_sampler_) == VK_SUCCESS)
-                hud_icons_id_ = uint64_t(ImGui_ImplVulkan_AddTexture(hud_icons_sampler_, hud_icons_tex_.view,
+            if (vkCreateSampler(eng.device_, &sci, nullptr, &eng.hud_icons_sampler_) == VK_SUCCESS)
+                eng.hud_icons_id_ = uint64_t(ImGui_ImplVulkan_AddTexture(eng.hud_icons_sampler_, eng.hud_icons_tex_.view,
                                                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
         } else {
             log::warn("[hud] assets/hud/weapon_icons.png not found: the weapon bay shows names only");
         }
     }
 
-    imgui_initialized_ = true;
+    eng.imgui_initialized_ = true;
     log::info("ImGui initialized (Vulkan, dynamic rendering)");
 }
 
-void VulkanEngine::destroy_imgui() {
-    if (!imgui_initialized_) return;
+void HudSys::destroy_imgui() {
+    if (!eng.imgui_initialized_) return;
     // Force-flush settings to disk before tearing down the context.
     // ImGui's auto-save runs on a timer (default 5 s) and would
     // otherwise lose state if the user quits within a few seconds of
@@ -209,16 +210,16 @@ void VulkanEngine::destroy_imgui() {
         ImGui::SaveIniSettingsToDisk(io.IniFilename);
     }
     map_destroy();                       // (the map's pictures and its jobs: ui_map.cpp)
-    demo_gallery::previews.release(device_, allocator_);
-    if (hud_icons_sampler_) { vkDestroySampler(device_, hud_icons_sampler_, nullptr); hud_icons_sampler_ = VK_NULL_HANDLE; }
-    if (hud_icons_tex_.ok) destroy_texture_2d(device_, allocator_, hud_icons_tex_);
-    hud_icons_id_ = 0;
+    demo_gallery::previews.release(eng.device_, eng.allocator_);
+    if (eng.hud_icons_sampler_) { vkDestroySampler(eng.device_, eng.hud_icons_sampler_, nullptr); eng.hud_icons_sampler_ = VK_NULL_HANDLE; }
+    if (eng.hud_icons_tex_.ok) destroy_texture_2d(eng.device_, eng.allocator_, eng.hud_icons_tex_);
+    eng.hud_icons_id_ = 0;
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
-    if (imgui_pool_) vkDestroyDescriptorPool(device_, imgui_pool_, nullptr);
-    imgui_pool_ = VK_NULL_HANDLE;
-    imgui_initialized_ = false;
+    if (eng.imgui_pool_) vkDestroyDescriptorPool(eng.device_, eng.imgui_pool_, nullptr);
+    eng.imgui_pool_ = VK_NULL_HANDLE;
+    eng.imgui_initialized_ = false;
 }
 
 

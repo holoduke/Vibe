@@ -19,6 +19,8 @@
 // Hooks: VIBE_NO_BEACH=1 (no model, no people; the sand stays), VIBE_LOG_BEACH=1 (what was placed; the people's
 // census: npc_world.cpp).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/resource.h"
 #include "engine/beach.h"
@@ -121,14 +123,14 @@ void beach_lights_add_(glm::vec3 eye, float night_all) {
     }
 }
 
-void VulkanEngine::place_beach() {
+void TownLifeSys::place_beach() {
     if (std::getenv("VIBE_NO_BEACH")) return;                           // no beach people, no evening at the bar and none of its own lamps (the model and the sand stay: VIBE_NO_PLACE=beach takes the package away)
     const bool lg = std::getenv("VIBE_LOG_BEACH") != nullptr;           // what was placed; with the NPC world: who is on the beach and what they do
     const place_package::Package* pk = beach_pkg();
     if (!pk) { log::warnf("[beach] no place package `beach` (assets/places/beach) - no beach bar's lamps, no evening"); return; }
     const glm::vec3 base = places::home().origin("beach");      // (assets/world/home.places)
     // THE EVENING's kit (make_party.py): party.col says where its lamps are; what stands still of it is the package's
-    party_read(base, world_.aabbs);
+    party_read(base, eng.world_.aabbs);
     int lights = 0;
     const res::Blob col = res::read(pk->uri("beach.col"));
     const std::string_view t = col.ok ? col.text() : std::string_view();
@@ -149,7 +151,7 @@ void VulkanEngine::place_beach() {
             { int kind = 0; float kx, ky, kz; if (std::sscanf(line, "light %f %f %f %d", &kx, &ky, &kz, &kind) < 4) kind = 0;
               g_lamps.push_back(glm::vec4(base + a, float(kind))); }
             // (the two lamps over the counter burn by day too - a room's lamps, descriptors.cpp: under the deep thatch the bar is in shade at noon)
-            if (a.y > 2.6f && a.y < 2.7f && a.x > 9.0f && a.x < 10.5f) room_lights_.push_back(glm::vec4(base + a, 0.7f));
+            if (a.y > 2.6f && a.y < 2.7f && a.x > 9.0f && a.x < 10.5f) eng.room_lights_.push_back(glm::vec4(base + a, 0.7f));
             ++lights;
         } else if (std::sscanf(line, "neon %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) == 6) {
             g_neon.push_back({ base + glm::min(a, b), base + glm::max(a, b) });      // (a neon sign: what is lit inside it follows g_neon_k)
@@ -239,13 +241,13 @@ float beach_bar_lamps(const glm::vec3& at) {
     return R.open;
 }
 
-void VulkanEngine::beach_party_tick(float dt) {
+void TownLifeSys::beach_party_tick(float dt) {
     Rig& R = rig();
     if (!R.read || !globe::current().home) return;
     const BeachPartyNow& P = beach_party_now();
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     R.eye = eye; R.t += double(dt);
-    const float night = env_ && env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg);
+    const float night = eng.env_ && eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
     const float dark = glm::smoothstep(0.05f, 0.6f, night);
     const bool music = P.slot > bpy::Day;
     // (the bar's lamps: on while it is open - eased over a few seconds when it closes)
@@ -359,7 +361,7 @@ void VulkanEngine::beach_party_tick(float dt) {
                 // (2026-12-12: a twinkle bulb that is OUT is frosted glass, not the rig's near-black `glow`
                 //  paint - by day the strings over the deck hung full of black lumps)
                 if (what == 6) m.tint = m.fallback = glm::vec3(0.78f, 0.74f, 0.66f);
-                parts->push_back(make_mesh_part(m)); R.use.push_back({ what, n });
+                parts->push_back(eng.sys<PackagesSys>().make_mesh_part(m)); R.use.push_back({ what, n });
             };
             for (const auto& g : groups) {
                 const std::string p = g.name.substr(0, g.name.find('.'));
@@ -376,7 +378,7 @@ void VulkanEngine::beach_party_tick(float dt) {
             if (std::getenv("VIBE_LOG_BEACH")) log::infof("[beach] the rig's moving parts in: %zu parts of %zu groups", parts->size(), groups.size());
         }
     } else if (parts && d_rig > 600.0f) {
-        destroy_mesh_parts(*parts); delete parts; R.parts = nullptr; parts = nullptr;
+        eng.sys<PackagesSys>().destroy_mesh_parts(*parts); delete parts; R.parts = nullptr; parts = nullptr;
     }
     if (!parts) return;
     for (size_t i = 0; i < parts->size() && i < R.use.size(); ++i) {
@@ -407,7 +409,7 @@ void VulkanEngine::beach_party_tick(float dt) {
     }
 }
 
-void VulkanEngine::beach_party_parts(std::vector<const CastleMeshGpu*>& out) const {
+void TownLifeSys::beach_party_parts(std::vector<const CastleMeshGpu*>& out) const {
     const Rig& R = rig();
     if (!R.parts) return;
     for (const CastleMeshGpu& p : *static_cast<const std::vector<CastleMeshGpu>*>(R.parts)) out.push_back(&p);

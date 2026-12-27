@@ -21,6 +21,10 @@
 // The numbers (how much each adds) are in this file's kXxx constants, set by reasoning and
 // the log (VIBE_LOG_SOUND_SPACE=1), not by ear.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/sound_env.h"
 
@@ -185,11 +189,11 @@ int closed_sides(glm::vec3 p, const Env& E, const PhysicsWorld* ph, Ground groun
 //                    - each finds the first solid that is not the land or a box, how thick it is
 //                    (a ray back from the source) and how high its top is (a ray down onto it).
 //   trees            the trunks that stand near the line (with their crowns) and the woods it runs through.
-sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source) const {
+sound_occl::Result SoundEnvSys::sound_occlusion(glm::vec3 ear, glm::vec3 source) const {
     namespace so = sound_occl;
     so::Result res;
-    if (!sound_env_ || sound_env_->occl_off) return res;
-    SoundEnvState& E = *sound_env_;
+    if (!eng.sound_env_ || eng.sound_env_->occl_off) return res;
+    SoundEnvState& E = *eng.sound_env_;
     const auto t_start = std::chrono::steady_clock::now();
     const glm::vec3 b = source + glm::vec3(0.0f, 0.4f, 0.0f);
     const glm::vec3 dv = b - ear;
@@ -205,12 +209,12 @@ sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source
     // THE ENCLOSURES. A room: a roof over the place and walls on most sides (as the listener's is found).
     auto room_at = [&](glm::vec3 p, glm::vec2& lo, glm::vec2& hi) {
         std::vector<Shelter> sh;
-        shelters_near(p, 1.0f, sh, 4);
+        eng.sys<RocketSys>().shelters_near(p, 1.0f, sh, 4);
         bool roof = false;
         for (const Shelter& r : sh)
             if (p.x > r.lo.x && p.x < r.hi.x && p.z > r.lo.y && p.z < r.hi.y && p.y < r.top) { roof = true; lo = r.lo; hi = r.hi; break; }
         if (!roof) return false;
-        return closed_sides(p, E, physics_.get(), [this](float x, float z) { return sample_terrain_height(x, z); }) >= 5;
+        return closed_sides(p, E, eng.physics_.get(), [this](float x, float z) { return eng.sample_terrain_height(x, z); }) >= 5;
     };
     auto in_plan = [](glm::vec3 p, glm::vec2 lo, glm::vec2 hi, float m) { return p.x > lo.x - m && p.x < hi.x + m && p.z > lo.y - m && p.z < hi.y + m; };
     // the source is in the listener's own room - or under the same roof: a wide room (the station's mart, 18 x 20 m)
@@ -248,11 +252,11 @@ sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source
     for (int i = 1; i < n; ++i) {
         const float f = float(i) / float(n);
         const glm::vec3 p = ear + dv * f;
-        const float h = sample_terrain_height(p.x, p.z);
+        const float h = eng.sample_terrain_height(p.x, p.z);
         land.push_back({ f * dh, h });
         const float agl = p.y - h;
-        if (agl > -1.0f && agl < 18.0f && h > rt_.water_level + 0.3f)
-            res.woods_m += std::clamp(world_forest(p.x, p.z, h, 1.0f, rt_.water_level), 0.0f, 1.0f) * d / float(n);
+        if (agl > -1.0f && agl < 18.0f && h > eng.rt_.water_level + 0.3f)
+            res.woods_m += std::clamp(world_forest(p.x, p.z, h, 1.0f, eng.rt_.water_level), 0.0f, 1.0f) * d / float(n);
     }
     so::Band path{};
     if (dh > 1.0f) {
@@ -295,7 +299,7 @@ sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source
     }
 
     // SOLIDS: five physics rays.
-    if (physics_) {
+    if (eng.physics_) {
         const glm::vec3 dir = dv / d;
         glm::vec3 side = glm::cross(dir, glm::vec3(0.0f, 1.0f, 0.0f));
         side = glm::dot(side, side) > 1.0e-4f ? glm::normalize(side) : glm::vec3(1.0f, 0.0f, 0.0f);
@@ -307,7 +311,7 @@ sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source
         const float wt[5] = { 0.2f, 0.2f, 0.2f, 0.2f, 0.2f };
         auto terrain_like = [&](const PhysicsWorld::RayHit& h) {
             // (the ground, flat or a cliff's face: at or under the height field's height there)
-            if (h.position.y < sample_terrain_height(h.position.x, h.position.z) + (h.normal.y > 0.55f ? 0.6f : 1.5f)) return true;
+            if (h.position.y < eng.sample_terrain_height(h.position.x, h.position.z) + (h.normal.y > 0.55f ? 0.6f : 1.5f)) return true;
             // (a tree's trunk has a collider: it is counted as a tree, below, not as a wall)
             for (const glm::vec3& tr : g_amb.trunks)
                 if (std::abs(tr.x - h.position.x) < 1.2f && std::abs(tr.z - h.position.z) < 1.2f && h.position.y < tr.y + 0.5f) return true;
@@ -322,7 +326,7 @@ sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source
             return false;
         };
         auto top_at = [&](glm::vec3 p) {
-            const PhysicsWorld::RayHit h = physics_->raycast(p + glm::vec3(0.0f, 40.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 40.5f);
+            const PhysicsWorld::RayHit h = eng.physics_->raycast(p + glm::vec3(0.0f, 40.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 40.5f);
             return h.hit && h.position.y > p.y - 0.1f ? h.position.y : p.y + 0.5f;
         };
         so::Band solids{ 0.0f, 0.0f };
@@ -335,7 +339,7 @@ sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source
             // the first solid along the ray that is neither near an end, nor the land, nor a box
             float t = 0.0f, s_in = -1.0f; bool moving = false; glm::vec3 p_in(0.0f);
             for (int k = 0; k < 5 && t < len - kSourceClearM; ++k) {
-                const PhysicsWorld::RayHit h = physics_->raycast(ear + u * t, u, len - t);
+                const PhysicsWorld::RayHit h = eng.physics_->raycast(ear + u * t, u, len - t);
                 if (!h.hit) break;
                 const float s = t + h.distance;
                 if (s > len - kSourceClearM) break;
@@ -350,7 +354,7 @@ sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source
             float s_out = s_in + 0.2f;
             const float back_from = len - kSourceClearM;
             if (back_from > s_in + 0.2f) {
-                const PhysicsWorld::RayHit h = physics_->raycast(ear + u * back_from, -u, back_from - s_in);
+                const PhysicsWorld::RayHit h = eng.physics_->raycast(ear + u * back_from, -u, back_from - s_in);
                 if (h.hit) s_out = (std::max)(back_from - h.distance, s_in + 0.05f);
             }
             const float thick = s_out - s_in;
@@ -400,16 +404,16 @@ sound_occl::Result VulkanEngine::sound_occlusion(glm::vec3 ear, glm::vec3 source
     return res;
 }
 
-uint32_t VulkanEngine::sound_occluder_add(glm::vec3 lo, glm::vec3 hi, sound_occl::Mat mat) {
-    if (!sound_env_) return 0;
-    SoundEnvState& E = *sound_env_;
+uint32_t SoundEnvSys::sound_occluder_add(glm::vec3 lo, glm::vec3 hi, sound_occl::Mat mat) {
+    if (!eng.sound_env_) return 0;
+    SoundEnvState& E = *eng.sound_env_;
     collision::AABB b; b.min = glm::min(lo, hi); b.max = glm::max(lo, hi);
     E.occluders.push_back({ E.next_occluder, b, mat });
     return E.next_occluder++;
 }
-void VulkanEngine::sound_occluder_remove(uint32_t id) {
-    if (!sound_env_) return;
-    auto& v = sound_env_->occluders;
+void SoundEnvSys::sound_occluder_remove(uint32_t id) {
+    if (!eng.sound_env_) return;
+    auto& v = eng.sound_env_->occluders;
     for (size_t i = 0; i < v.size(); ++i) if (v[i].id == id) { v[i] = v.back(); v.pop_back(); return; }
 }
 
@@ -425,33 +429,33 @@ struct WallScan {
 };
 WallScan g_wall_scan;
 
-void VulkanEngine::sound_env_tick(float dt, bool cabin) {
+void SoundEnvSys::sound_env_tick(float dt, bool cabin) {
 
-    if (!audio_ || !audio_->ok() || !sound_env_) return;
-    SoundEnvState& E = *sound_env_;
+    if (!eng.audio_ || !eng.audio_->ok() || !eng.sound_env_) return;
+    SoundEnvState& E = *eng.sound_env_;
     if (!E.probe_set) {
         E.probe_set = true;
         E.occl_off = std::getenv("VIBE_NO_SOUND_OCCL") != nullptr;
-        audio_->set_occlusion_probe([this](glm::vec3 ear, glm::vec3 source) { return sound_occlusion(ear, source); });
+        eng.audio_->set_occlusion_probe([this](glm::vec3 ear, glm::vec3 source) { return sound_occlusion(ear, source); });
         if (E.occl_off) log::infof("[sound-occl] VIBE_NO_SOUND_OCCL: nothing is between; the cabin and the room muffle everything alike (the old way)");
     }
     // the cabin's openings (the driven car's doors, wound-down and broken windows): every frame, cheap
     E.cabin_open = 0.0f;
-    if (jeep_ && jeep_->driving) {      // (any view: the weather at the ear is the driver's - below, and the rain)
-        const JeepState& J = *jeep_;
+    if (eng.jeep_ && eng.jeep_->driving) {      // (any view: the weather at the ear is the driver's - below, and the rain)
+        const JeepState& J = *eng.jeep_;
         float open = 0.5f * ((std::max)(J.door[0], J.door[1])) + 0.12f * (J.win_down[0] + J.win_down[1]);
         // (no glass in the doors - the open jeep, a windscreen and nothing else: open sides, no roof - hardly a cabin at all)
         if (J.n_win[car_damage::kWinDoorL] == 0 && J.n_win[car_damage::kWinDoorR] == 0) open += 0.85f;
-        if (cdmg_)
-            if (const CarDamageState::Car* C = cdmg_->car(J, false))
+        if (eng.cdmg_)
+            if (const CarDamageState::Car* C = eng.cdmg_->car(J, false))
                 for (int w = 0; w < car_damage::kWindows; ++w)
                     if (C->st.windows & (1u << w)) open += w == car_damage::kWinFront ? 0.22f : 0.12f;
         E.cabin_open = std::clamp(open, 0.0f, 1.0f);
     }
     // the listener's own vehicle (driven, any view): every frame, it moves
-    E.own_car = jeep_ && jeep_->driving && jeep_->posed && !jeep_->boxes.empty();
+    E.own_car = eng.jeep_ && eng.jeep_->driving && eng.jeep_->posed && !eng.jeep_->boxes.empty();
     if (E.own_car) {
-        const JeepState& J = *jeep_;
+        const JeepState& J = *eng.jeep_;
         E.own_inv = glm::inverse(J.st.body);
         E.own_lo = glm::vec3(1.0e9f); E.own_hi = glm::vec3(-1.0e9f);
         for (const auto& bx : J.boxes) { E.own_lo = glm::min(E.own_lo, bx.center - bx.half_extents); E.own_hi = glm::max(E.own_hi, bx.center + bx.half_extents); }
@@ -464,13 +468,13 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         E.probes = 0; E.probe_us = 0.0; E.probe_us_max = 0.0;
     }
     // THE WORLD'S OWN SOUNDS (the rules: above, at struct Ambient).
-    if (static const bool no_ambient = std::getenv("VIBE_NO_AMBIENT") != nullptr; !no_ambient && world_sound_ && env_ && dt > 0.0f) {
+    if (static const bool no_ambient = std::getenv("VIBE_NO_AMBIENT") != nullptr; !no_ambient && eng.world_sound_ && eng.env_ && dt > 0.0f) {
         Ambient& A = g_amb;
         static const bool lg = std::getenv("VIBE_LOG_AMBIENT") != nullptr;
-        const glm::vec3 ear = player_.eye_position();
-        const float wl = rt_.water_level;
-        const bool here = globe::current().home && state_ == State::Playing;
-        const bool under = rt_.water_enabled && ear.y < water_surface_y(ear.x, ear.z);
+        const glm::vec3 ear = eng.player_.eye_position();
+        const float wl = eng.rt_.water_level;
+        const bool here = globe::current().home && eng.state_ == State::Playing;
+        const bool under = eng.rt_.water_enabled && ear.y < eng.sys<WaterSys>().water_surface_y(ear.x, ear.z);
         // once a second: the ground, the woods, the shore
         if ((A.look_wait -= dt) <= 0.0f) {
             CPU_SCOPE("+env-look");
@@ -488,7 +492,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
             }
             // ... and the trees that stand: a dozen trunks within 45 m is a wood
             A.trunks = A.trunks_home;
-            for (const collision::AABB& a : wv_cols_) A.trunks.push_back(glm::vec3(0.5f * (a.min.x + a.max.x), a.max.y, 0.5f * (a.min.z + a.max.z)));
+            for (const collision::AABB& a : eng.wv_cols_) A.trunks.push_back(glm::vec3(0.5f * (a.min.x + a.max.x), a.max.y, 0.5f * (a.min.z + a.max.z)));
             A.trees_near = 0;
             for (const glm::vec3& t : A.trunks) { const float dx = t.x - ear.x, dz = t.z - ear.z; if (dx * dx + dz * dz < 45.0f * 45.0f) ++A.trees_near; }
             wood = (std::max)(wood, std::clamp(float(A.trees_near) / 12.0f, 0.0f, 1.0f));
@@ -514,15 +518,15 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
                 }
             }
         }
-        const float wind_ms = env_->water_wind.z * env_->gust;      // (a gust is heard; the sea does not follow one)
+        const float wind_ms = eng.env_->water_wind.z * eng.env_->gust;      // (a gust is heard; the sea does not follow one)
         const float wind01 = std::clamp((wind_ms - 1.0f) / 17.0f, 0.0f, 1.0f);
         const float high = sound_space::smooth01((A.agl - 30.0f) / 170.0f);
-        const float rain = std::clamp(env_->rain, 0.0f, 1.0f), snow = std::clamp(env_->snow, 0.0f, 1.0f);
-        const float elev = env_->sun_elev > -500.0f ? env_->sun_elev : rt_.sun_pitch_deg;       // (no clock: the sun stands where it was set)
+        const float rain = std::clamp(eng.env_->rain, 0.0f, 1.0f), snow = std::clamp(eng.env_->snow, 0.0f, 1.0f);
+        const float elev = eng.env_->sun_elev > -500.0f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg;       // (no clock: the sun stands where it was set)
         // (the driver, in any view: what is placed at the ear - the wind, the leaves, the crickets - is the weather
         // round the driver, heard through the cabin also when the camera is behind the car; what has a place in
         // the world is heard from the camera)
-        const bool driver = jeep_ && jeep_->driving;
+        const bool driver = eng.jeep_ && eng.jeep_->driving;
         // (2026-12-22, the owner: "in the club you hear crickets". A hall's walls stand further than the 15 m a room is told by, so in
         //  the middle of a wide floor the night outside came in as if there were no roof. Now: a roof with walls on nearly every side
         //  within 45 m is indoors too, and the party centre says so itself. Under the ground nothing of the outside is heard, and
@@ -530,7 +534,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         const bool hall = !E.room && E.roof && !cabin && !driver && E.hall;
         const bool building = E.room || hall || party_indoors();
         const bool inside_now = cabin || driver || building;
-        const float buried = cabin || driver ? 0.0f : glm::smoothstep(0.8f, 2.0f, sample_terrain_height(ear.x, ear.z) - ear.y) * (building ? 1.0f : 0.0f);
+        const float buried = cabin || driver ? 0.0f : glm::smoothstep(0.8f, 2.0f, eng.sample_terrain_height(ear.x, ear.z) - ear.y) * (building ? 1.0f : 0.0f);
         float in_gain = inside_now ? 0.25f * (1.0f - buried) : 1.0f, in_hz = inside_now ? 1200.0f : 14000.0f;
         if ((cabin || driver) && !E.occl_off) {         // (in a car: the cabin's own rule, as for every other source outside - the open jeep lets most of it in)
             const sound_occl::Result r = sound_occl::outside_at_ear_in_cabin(E.cabin_open);
@@ -542,82 +546,82 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         // A streamed source needs the travel time applied to its envelope.
         namespace bruna = volcano::activity;
         const auto vent_at = bruna::source()+glm::vec3(0,12,0);
-        const float vent_distance = glm::distance(cam_eye(),vent_at);
+        const float vent_distance = glm::distance(eng.sys<CarCrashSys>().cam_eye(),vent_at);
         const bool audible = on>0.f && vent_distance<bruna::sound_range && !volcano::textures().empty();
         if (audible && !A.vent_snd) {
             if (!A.vent) A.vent=std::make_unique<volcano::VentSynth>();
             sound_space::Shape shape;
             shape.ref_m=112.f; shape.hear_m=bruna::sound_range;
             shape.top_hz=5200.f; shape.air_half_m=310.f; shape.excess_db_m=.003f;
-            A.vent_snd=world_sound_->stream_start("Bruna vent",vent_read,A.vent.get(),volcano::VentSynth::kRate,shape);
+            A.vent_snd=eng.world_sound_->stream_start("Bruna vent",vent_read,A.vent.get(),volcano::VentSynth::kRate,shape);
         }
         if (A.vent_snd) {
-            const float pulse = audible ? bruna::sound_pulse(anim_time_,vent_distance) : 0.f;
+            const float pulse = audible ? bruna::sound_pulse(eng.anim_time_,vent_distance) : 0.f;
             A.vent->pressure.store(pulse,std::memory_order_relaxed);
-            const auto heard=world_sound_->stream_update(A.vent_snd,vent_at,glm::vec3(0.f),audible ? 1.f : 0.f);
+            const auto heard=eng.world_sound_->stream_update(A.vent_snd,vent_at,glm::vec3(0.f),audible ? 1.f : 0.f);
             if (lg && audible && A.log_wait<=dt)
                 log::infof("[ambient] Bruna at %.1f m, pressure %.3f, gain %.4f",vent_distance,pulse,heard.gain);
             if (!audible && heard.gain<sound_space::kFloor) {
-                world_sound_->stream_stop(A.vent_snd);
+                eng.world_sound_->stream_stop(A.vent_snd);
                 A.vent_snd=0;
             }
         }
 
         // the wind, the leaves, the grass
-        const float leaves = A.wood * std::pow(wind01, 0.6f) * (1.0f - 0.5f * season_w_[3]) * (1.0f - high);
+        const float leaves = A.wood * std::pow(wind01, 0.6f) * (1.0f - 0.5f * eng.season_w_[3]) * (1.0f - high);
         const float grass = A.open * std::pow(wind01, 0.7f) * (1.0f - snow) * (1.0f - high);
         if (!A.wind_snd && on > 0.0f && wind01 > 0.01f) {
             if (!A.wind) A.wind = std::make_unique<WindSynth>();
-            A.wind_snd = world_sound_->stream_start("wind", wind_read, A.wind.get(), WindSynth::kRate, sound_space::Shape{ 6.0f, 14000.0f });
+            A.wind_snd = eng.world_sound_->stream_start("wind", wind_read, A.wind.get(), WindSynth::kRate, sound_space::Shape{ 6.0f, 14000.0f });
         }
         if (A.wind_snd) {
             A.wind->wind.store(std::clamp(wind01 * (1.0f + 0.6f * high), 0.0f, 1.0f)); A.wind->leaves.store(leaves); A.wind->grass.store(grass);
-            A.wind->dry.store(std::clamp(season_w_[3] + 0.6f * season_w_[2], 0.0f, 1.0f));
-            world_sound_->stream_update(A.wind_snd, ear, glm::vec3(0.0f), 1.0f * in_gain * on, in_hz);
+            A.wind->dry.store(std::clamp(eng.season_w_[3] + 0.6f * eng.season_w_[2], 0.0f, 1.0f));
+            eng.world_sound_->stream_update(A.wind_snd, ear, glm::vec3(0.0f), 1.0f * in_gain * on, in_hz);
         }
 
         // the surf
-        const float sea01 = std::clamp(env_->sea_wind / 14.0f, 0.25f, 1.0f);
+        const float sea01 = std::clamp(eng.env_->sea_wind / 14.0f, 0.25f, 1.0f);
         const bool shore = on > 0.0f && A.shore_d >= 0.0f;
         if (!A.surf_snd && shore) {
             if (!A.surf) A.surf = std::make_unique<SurfSynth>();
             sound_space::Shape S; S.ref_m = 30.0f; S.top_hz = 7000.0f; S.hear_m = 700.0f; S.excess_db_m = 0.012f; S.air_half_m = 200.0f;
-            A.surf_snd = world_sound_->stream_start("surf", surf_read, A.surf.get(), SurfSynth::kRate, S);
+            A.surf_snd = eng.world_sound_->stream_start("surf", surf_read, A.surf.get(), SurfSynth::kRate, S);
             A.surf_at = A.shore_at;
         }
         if (A.surf_snd) {
             if (shore) A.surf_at += (A.shore_at - A.surf_at) * (glm::distance(A.shore_at, A.surf_at) > 400.0f ? 1.0f : (std::min)(1.0f, dt * 1.5f));
             A.surf->sea.store(sea01);
-            world_sound_->stream_update(A.surf_snd, A.surf_at, glm::vec3(0.0f), shore ? (A.at_sea ? 0.6f : 1.25f) * (0.6f + 0.4f * sea01) : 0.0f);
+            eng.world_sound_->stream_update(A.surf_snd, A.surf_at, glm::vec3(0.0f), shore ? (A.at_sea ? 0.6f : 1.25f) * (0.6f + 0.4f * sea01) : 0.0f);
         }
 
         // The bare inner crater has no grass or songbird habitat.
         const float wildlife=on*(volcano::textures().empty() ? 1.f : glm::smoothstep(230.f,480.f,vent_distance));
         // crickets
-        const float warm = std::clamp(season_w_[1] + 0.4f * season_w_[2] + 0.3f * season_w_[0], 0.0f, 1.0f);
+        const float warm = std::clamp(eng.season_w_[1] + 0.4f * eng.season_w_[2] + 0.3f * eng.season_w_[0], 0.0f, 1.0f);
         const float dusk = 1.0f - sound_space::smooth01((elev + 4.0f) / 12.0f);
         const float cricket = (building ? 0.0f : 1.0f) * wildlife * warm * dusk * std::clamp(1.0f - 3.0f * rain, 0.0f, 1.0f) * (1.0f - snow) * (1.0f - 0.6f * A.wood) * (1.0f - high) * (A.at_sea ? 0.0f : 1.0f) * (wind01 < 0.7f ? 1.0f : 0.0f);
         if (!A.cricket_snd && cricket > 0.03f) {
             if (!A.crickets) A.crickets = std::make_unique<CricketSynth>();
-            A.cricket_snd = world_sound_->stream_start("crickets", cricket_read, A.crickets.get(), CricketSynth::kRate, sound_space::Shape{ 6.0f, 14000.0f });
+            A.cricket_snd = eng.world_sound_->stream_start("crickets", cricket_read, A.crickets.get(), CricketSynth::kRate, sound_space::Shape{ 6.0f, 14000.0f });
         }
         if (A.cricket_snd) {
-            const AudioEngine::Heard h = world_sound_->stream_update(A.cricket_snd, ear, glm::vec3(0.0f), 0.40f * cricket * in_gain, in_hz);
-            if (cricket <= 0.0f && h.gain < sound_space::kFloor) { world_sound_->stream_stop(A.cricket_snd); A.cricket_snd = 0; }
+            const AudioEngine::Heard h = eng.world_sound_->stream_update(A.cricket_snd, ear, glm::vec3(0.0f), 0.40f * cricket * in_gain, in_hz);
+            if (cricket <= 0.0f && h.gain < sound_space::kFloor) { eng.world_sound_->stream_stop(A.cricket_snd); A.cricket_snd = 0; }
         }
 
         // birds
         for (size_t i = 0; i < A.singing.size();) {
             Ambient::Singing& s = A.singing[i];
             s.left -= dt;
-            if (s.left <= 0.0f || on <= 0.0f) { world_sound_->source_stop(s.src); A.singing[i] = A.singing.back(); A.singing.pop_back(); continue; }
-            world_sound_->source_update(s.src, s.at, glm::vec3(0.0f), s.level, 1.0f);
+            if (s.left <= 0.0f || on <= 0.0f) { eng.world_sound_->source_stop(s.src); A.singing[i] = A.singing.back(); A.singing.pop_back(); continue; }
+            eng.world_sound_->source_update(s.src, s.at, glm::vec3(0.0f), s.level, 1.0f);
             ++i;
         }
         for (Ambient::Perch& p : A.perch) p.busy -= dt;
         const float dayf = sound_space::smooth01((elev + 5.0f) / 6.0f);
         const float dawn = std::exp(-((elev - 6.0f) / 9.0f) * ((elev - 6.0f) / 9.0f));
-        const float season = season_w_[0] * 1.0f + season_w_[1] * 0.7f + season_w_[2] * 0.3f + season_w_[3] * 0.12f;
+        const float season = eng.season_w_[0] * 1.0f + eng.season_w_[1] * 0.7f + eng.season_w_[2] * 0.3f + eng.season_w_[3] * 0.12f;
         const float activity = wildlife * dayf * (0.35f + 0.65f * dawn) * season * (1.0f - rain) * (1.0f - rain) * (1.0f - 0.5f * wind01) * (1.0f - high) * std::clamp(0.25f + 0.8f * A.wood, 0.0f, 1.0f) * (A.at_sea ? 0.0f : 1.0f);
         auto ensure_clips = [&]() {
             if (A.birds != 0) return A.birds > 0;
@@ -630,7 +634,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
                 std::error_code ec;
                 bool there = std::filesystem::exists(path, ec);
                 if (!there) { there = glass_synth::write_wav(path, bird::make(k)); log::infof("[ambient] sound %s: %s (engine/ambient_synth.h)", path, there ? "made now" : "could not be written"); }
-                if (there) audio_->load_clip(ClipID(int(ClipID::Bird1) + k), path); else bad = true;
+                if (there) eng.audio_->load_clip(ClipID(int(ClipID::Bird1) + k), path); else bad = true;
             }
             if (++k < bird::kKinds) return false;
             A.birds = bad ? -1 : 1;
@@ -661,10 +665,10 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
             const ClipID id = ClipID(int(ClipID::Bird1) + kind);
             const bool carries = kind == 4 || kind == 5 || kind == 8;      // (the pigeon, the cuckoo, the owl carry)
             sound_space::Shape S; S.ref_m = carries ? 12.0f : 4.0f; S.top_hz = 12000.0f; S.hear_m = carries ? 700.0f : 350.0f;
-            const uint32_t src = world_sound_->source_start(id, S, false, 0.0f);
+            const uint32_t src = eng.world_sound_->source_start(id, S, false, 0.0f);
             if (!src) return 0.0f;
-            const float len = audio_->clip_seconds(id);
-            world_sound_->source_update(src, at, glm::vec3(0.0f), level, 1.0f);
+            const float len = eng.audio_->clip_seconds(id);
+            eng.world_sound_->source_update(src, at, glm::vec3(0.0f), level, 1.0f);
             A.singing.push_back({ src, at, len + 0.3f, level });
             if (lg) log::infof("[ambient] bird %d sings %.0f m off (level %.2f)", kind + 1, double(glm::distance(at, ear)), double(level));
             return len;
@@ -677,7 +681,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
                     if (p.kind < 0 || p.songs <= 0 || glm::distance(p.at, ear) > 170.0f) {
                         p.kind = -1;
                         if (perch_at(15.0f, 120.0f, p.at)) {
-                            const float sp = season_w_[0], su = season_w_[1], au = season_w_[2], wi = season_w_[3];
+                            const float sp = eng.season_w_[0], su = eng.season_w_[1], au = eng.season_w_[2], wi = eng.season_w_[3];
                             const float w[8] = { sp + 0.6f * su, sp + 0.4f * su + 0.4f * au + 0.8f * wi, (sp + 0.7f * su) * (0.5f + dawn), E.walls.empty() ? 0.15f : 1.2f,
                                                  (0.6f * sp + 0.8f * su + 0.3f * au) * A.wood, A.wood > 0.2f ? 0.35f * sp + 0.1f * su : 0.0f, 0.5f + 0.5f * wi, 0.5f * (sp + su) + 0.4f * (au + wi) };
                             float sum = 0.0f; for (float x : w) sum += x;
@@ -713,7 +717,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
     CPU_SCOPE("+env-space");        // (getting in or out of a car is heard at once)
     E.wait = kLookEveryS;
     E.cabin = cabin;
-    const glm::vec3 ear = player_.eye_position();
+    const glm::vec3 ear = eng.player_.eye_position();
     const bool home = globe::current().home;
 
     // The walls near: the level's boxes that are big enough to be one (at least 3 m long and
@@ -730,18 +734,18 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         if (WS.remake) E.grid.swap(WS.grid);
     }
     E.grid_wait -= kLookEveryS;
-    if (!WS.busy && (glm::distance(ear, E.walls_at) > 40.0f || (home && world_.aabbs.size() != E.grid_sig && E.grid_wait <= 0.0f))) {
+    if (!WS.busy && (glm::distance(ear, E.walls_at) > 40.0f || (home && eng.world_.aabbs.size() != E.grid_sig && E.grid_wait <= 0.0f))) {
         E.grid_wait = 5.0f;         // (the level's boxes changed: looked at again at most every 5 s)
         E.walls_at = ear;
         if (!home) {
             E.walls.clear(); E.room_boxes.clear(); E.far_walls.clear();
             g_amb.trunks_home.clear();
         } else {
-            WS.boxes = world_.aabbs;
+            WS.boxes = eng.world_.aabbs;
             WS.ear = ear;
             // THE FAR WALLS: the big boxes merged per 32 m cell, made once (again when the level's boxes change)
-            WS.remake = world_.aabbs.size() != E.grid_sig;
-            E.grid_sig = world_.aabbs.size();
+            WS.remake = eng.world_.aabbs.size() != E.grid_sig;
+            E.grid_sig = eng.world_.aabbs.size();
             if (!WS.remake) WS.grid = E.grid;
             WS.busy = true;
             jobs::run_long(WS.job, [] {
@@ -795,7 +799,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         const glm::vec2 dir(std::cos(a), std::sin(a));
         float up = 0.0f;
         for (float r : kR) {
-            const float h = (std::max)(sample_terrain_height(ear.x + dir.x * r, ear.z + dir.y * r), rt_.water_level);
+            const float h = (std::max)(eng.sample_terrain_height(ear.x + dir.x * r, ear.z + dir.y * r), eng.rt_.water_level);
             const float rise = h - ear.y;
             up = (std::max)(up, rise / r);
             // a face: at least a few metres above the ear and steep to look at (20 degrees and more)
@@ -828,19 +832,19 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
     bool roof = false;
     {
         std::vector<Shelter> sh;
-        shelters_near(ear, 1.0f, sh, 4);
+        eng.sys<RocketSys>().shelters_near(ear, 1.0f, sh, 4);
         for (const Shelter& r : sh)
             if (ear.x > r.lo.x && ear.x < r.hi.x && ear.z > r.lo.y && ear.z < r.hi.y && ear.y < r.top) { roof = true; E.room_lo = r.lo; E.room_hi = r.hi; }
     }
     // (a room: walls on most sides - the level's boxes, or a mesh building's walls the physics rays meet)
-    const bool room = roof && (sides >= 5 || closed_sides(ear, E, physics_.get(), [this](float x, float z) { return sample_terrain_height(x, z); }) >= 5);
+    const bool room = roof && (sides >= 5 || closed_sides(ear, E, eng.physics_.get(), [this](float x, float z) { return eng.sample_terrain_height(x, z); }) >= 5);
     E.room = room; E.roof = roof;
-    E.hall = roof && !room && closed_sides(ear, E, physics_.get(), [this](float x, float z) { return sample_terrain_height(x, z); }, 45.0f) >= 7;
+    E.hall = roof && !room && closed_sides(ear, E, eng.physics_.get(), [this](float x, float z) { return eng.sample_terrain_height(x, z); }, 45.0f) >= 7;
 
     // The stone bridge over the ear.
     float bridge = 0.0f;
-    if (home && bridge_placed_) {
-        const float deck = game::stone_bridge_deck_height(bridge_a_, bridge_b_, 2.0f * castle_road_.half_width, ear.x, ear.z);
+    if (home && eng.bridge_placed_) {
+        const float deck = game::stone_bridge_deck_height(eng.bridge_a_, eng.bridge_b_, 2.0f * eng.castle_road_.half_width, ear.x, ear.z);
         if (deck > ear.y + 0.8f) bridge = 1.0f;
     }
 
@@ -851,14 +855,14 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
     // Nine rays four times a second. They give Space::close - the own car's share of the echo (sound_space.h
     // kRiddenClose) - and an overhead deck counts as the stone bridge does.
     float over = 0.0f, beside = 0.0f;
-    if (physics_) {
-        const PhysicsWorld::RayHit up = physics_->raycast_static(ear + glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 25.0f);
+    if (eng.physics_) {
+        const PhysicsWorld::RayHit up = eng.physics_->raycast_static(ear + glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 25.0f);
         if (up.hit && up.distance > 0.5f) over = 1.0f - std::clamp((up.distance - 6.0f) / 19.0f, 0.0f, 1.0f);
         for (int k = 0; k < 8; ++k) {
             const float a = (float(k) + 0.5f) * 0.78539816f;
             const glm::vec3 dir(std::cos(a), 0.0f, std::sin(a));
-            const PhysicsWorld::RayHit h = physics_->raycast_static(ear, dir, 25.0f);
-            if (!h.hit || h.distance < 0.3f || std::abs(h.normal.y) > 0.7f || h.position.y < sample_terrain_height(h.position.x, h.position.z) + 0.8f) continue;
+            const PhysicsWorld::RayHit h = eng.physics_->raycast_static(ear, dir, 25.0f);
+            if (!h.hit || h.distance < 0.3f || std::abs(h.normal.y) > 0.7f || h.position.y < eng.sample_terrain_height(h.position.x, h.position.z) + 0.8f) continue;
             beside += (1.0f - h.distance / 25.0f) / 8.0f;
             if (h.distance > 8.0f) echo(0.6f, h.distance, glm::vec2(dir.x, dir.z));
         }
@@ -871,7 +875,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
     for (int k = 0; k < 5; ++k) {
         const glm::vec2 o = k == 0 ? glm::vec2(0.0f) : 22.0f * glm::vec2(std::cos(float(k) * 1.5707963f), std::sin(float(k) * 1.5707963f));
         const float x = ear.x + o.x, z = ear.z + o.y;
-        wood += 0.2f * std::clamp(world_forest(x, z, sample_terrain_height(x, z), 1.0f, rt_.water_level), 0.0f, 1.0f);
+        wood += 0.2f * std::clamp(world_forest(x, z, eng.sample_terrain_height(x, z), 1.0f, eng.rt_.water_level), 0.0f, 1.0f);
     }
 
     s.amount  = std::clamp(kOpenAmount + kLandAmount * land + kWallAmount * walls + kWoodAmount * wood + kBridgeAmount * bridge + (roof ? 0.15f : 0.0f), 0.0f, 0.9f);
@@ -879,7 +883,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
     s.early   = std::clamp(0.15f + 1.2f * walls + 0.8f * bridge + 0.3f * land + (roof ? 0.4f : 0.0f), 0.0f, 1.0f);
     s.damp_hz = glm::mix(4500.0f, 1800.0f, wood) + 1500.0f * (std::max)(walls, bridge);        // (leaves take the highs; stone and concrete give them back)
     if (echo_face > 0.15f && echo_r > 0.0f) {
-        const glm::vec3 f = player_.forward();
+        const glm::vec3 f = eng.player_.forward();
         const glm::vec2 right = glm::vec2(-f.z, f.x) / (std::max)(std::sqrt(f.x * f.x + f.z * f.z), 0.05f);
         s.slap_s   = 2.0f * echo_r / sound_space::kSpeedOfSound;        // (there and back)
         s.slap     = 0.45f * echo_face;
@@ -903,12 +907,12 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
     if ((E.hills_wait -= 0.25f) <= 0.0f || glm::distance(glm::vec2(ear.x, ear.z), E.hills_at) > 50.0f) {
         E.hills_wait = 1.0f; E.hills_at = glm::vec2(ear.x, ear.z);
         float horizon = 0.0f, spread = 0.0f;
-        E.echo_hills = gun_sound::hills_measure(ear.x, ear.y, ear.z, rt_.water_level, [this](float x, float z) { return sample_terrain_height(x, z); }, &horizon, &spread);
+        E.echo_hills = gun_sound::hills_measure(ear.x, ear.y, ear.z, eng.rt_.water_level, [this](float x, float z) { return eng.sample_terrain_height(x, z); }, &horizon, &spread);
         if (static const bool lg = std::getenv("VIBE_LOG_GUNSFX") != nullptr; lg)
             log::infof("[gunsfx] surroundings at (%.0f, %.0f): hills %.2f (horizon %.2f, relief %.0f m), land %.2f, walls %.2f",
                        double(ear.x), double(ear.z), double(E.echo_hills), double(horizon), double(spread), double(land), double(walls));
     }
-    audio_->set_space(s);
+    eng.audio_->set_space(s);
 
     if (static const bool lg = std::getenv("VIBE_LOG_SOUND_SPACE") != nullptr; lg && E.looks++ % 8 == 0)
         log::infof("[sound-space] surroundings: land %.2f, walls %.2f (%d sides near, %zu boxes), woods %.2f, bridge %.2f (overhead %.2f), near %.2f, roof %d, room %d, cabin %d -> amount %.2f, tail %.2f s, early %.2f, damping %.0f Hz, echo %.2f after %.0f ms from %+.2f, close %.2f, outside x %.2f through %.0f Hz",

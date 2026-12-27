@@ -6,6 +6,8 @@
 // + fog-wisp procedural textures. Split out of world.cpp (maintainability).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/highway.h"
 #include "engine/road_surface.h"
@@ -40,8 +42,8 @@
 
 namespace vibe {
 
-void VulkanEngine::init_terrain_height_texture() {
-    if (terrain_data_.heights.empty()) {
+void TerrainDataSys::init_terrain_height_texture() {
+    if (eng.terrain_data_.heights.empty()) {
         log::warn("init_terrain_height_texture: heightmap empty, skipping");
         return;
     }
@@ -49,14 +51,14 @@ void VulkanEngine::init_terrain_height_texture() {
     // so the texture must match that or the row-stride doesn't line up
     // and the upload scrambles the data (cells get shifted by 1 column
     // per row). Texture is dim+1 in each axis to match.
-    const int W = terrain_data_.dim + 1;
-    const int H = terrain_data_.dim + 1;
+    const int W = eng.terrain_data_.dim + 1;
+    const int H = eng.terrain_data_.dim + 1;
 
     // Cache the max for the raymarch's upper-bound clip. Compute once
     // here — sculpt edits don't update the texture anyway.
     float max_h = 0.0f;
-    for (float h : terrain_data_.heights) if (h > max_h) max_h = h;
-    terrain_height_max_ = max_h;
+    for (float h : eng.terrain_data_.heights) if (h > max_h) max_h = h;
+    eng.terrain_height_max_ = max_h;
 
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -73,15 +75,15 @@ void VulkanEngine::init_terrain_height_texture() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    const bool sparse = HeightMaps::make_delta_image(*this, W);      // (memory only where something was dug: state/height_maps.h)
-    if (!sparse) vk_check(vmaCreateImage(allocator_, &ici, &aci,
-                             &terrain_height_image_,
-                             &terrain_height_alloc_, nullptr),
+    const bool sparse = HeightMaps::make_delta_image(eng, W);      // (memory only where something was dug: state/height_maps.h)
+    if (!sparse) vk_check(vmaCreateImage(eng.allocator_, &ici, &aci,
+                             &eng.terrain_height_image_,
+                             &eng.terrain_height_alloc_, nullptr),
              "terrain height image");
 
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = terrain_height_image_;
+    vci.image = eng.terrain_height_image_;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = VK_FORMAT_R32_SFLOAT;
     vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -89,7 +91,7 @@ void VulkanEngine::init_terrain_height_texture() {
     vci.subresourceRange.levelCount = 1;
     vci.subresourceRange.baseArrayLayer = 0;
     vci.subresourceRange.layerCount = 1;
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &terrain_height_view_),
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.terrain_height_view_),
              "terrain height view");
 
     VkSamplerCreateInfo si{};
@@ -100,45 +102,45 @@ void VulkanEngine::init_terrain_height_texture() {
     si.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    vk_check(vkCreateSampler(device_, &si, nullptr, &terrain_height_sampler_),
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &eng.terrain_height_sampler_),
              "terrain height sampler");
 
     upload_terrain_height_payload(VK_IMAGE_LAYOUT_UNDEFINED);
 
     // Write binding 8.
     VkDescriptorImageInfo dii{};
-    dii.sampler = terrain_height_sampler_;
-    dii.imageView = terrain_height_view_;
+    dii.sampler = eng.terrain_height_sampler_;
+    dii.imageView = eng.terrain_height_view_;
     dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = scene_desc_set_;
+    w.dstSet = eng.scene_desc_set_;
     w.dstBinding = 8;
     w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &dii;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
 
     const double whole = double(W) * H * sizeof(float) / (1024.0 * 1024.0);
     if (sparse) {
-        const HeightMaps& M = HeightMaps::of(*this);
+        const HeightMaps& M = HeightMaps::of(eng);
         log::infof("heightmap texture uploaded (%dx%d, %.1f MB held of %.1f: %d of %zu blocks)", W, H, double(M.page) * M.held_n / (1024.0 * 1024.0), whole, M.held_n, M.held.size());
     } else log::infof("heightmap texture uploaded (%dx%d, %.1f MB)", W, H, whole);
 }
 
-void VulkanEngine::refresh_terrain_height_texture() {
-    if (!terrain_height_image_ || terrain_data_.heights.empty()) return;
+void TerrainDataSys::refresh_terrain_height_texture() {
+    if (!eng.terrain_height_image_ || eng.terrain_data_.heights.empty()) return;
     upload_terrain_height_payload(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    terrain_height_dirty_ = false;
+    eng.terrain_height_dirty_ = false;
 }
 
 // Shared upload helper for both init_ and refresh_terrain_height_texture.
 // Allocates a host-mapped staging buffer, writes the delta-from-baseline
 // (or raw heights if no baseline), runs a one-shot transition+copy+
 // transition, frees the staging.
-void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
-    const int W = terrain_data_.dim + 1;
-    const int H = terrain_data_.dim + 1;
+void TerrainDataSys::upload_terrain_height_payload(VkImageLayout src_layout) {
+    const int W = eng.terrain_data_.dim + 1;
+    const int H = eng.terrain_data_.dim + 1;
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(W) *
                                 static_cast<VkDeviceSize>(H) * sizeof(float);
 
@@ -147,10 +149,10 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
     // delta is all zeros → no change to the procedural look.
     const size_t n = static_cast<size_t>(W) * static_cast<size_t>(H);
     std::vector<float> delta;
-    if (terrain_base_.fits(terrain_data_.heights)) {
+    if (eng.terrain_base_.fits(eng.terrain_data_.heights)) {
         delta.resize(n);
         for (size_t i = 0; i < n; ++i) {
-            delta[i] = terrain_data_.heights[i] - terrain_base_.at(i, terrain_data_.heights[i]);
+            delta[i] = eng.terrain_data_.heights[i] - eng.terrain_base_.at(i, eng.terrain_data_.heights[i]);
         }
         // With the video memory report (VIBE_LOG_VRAM): what this map would lose as half floats (64 -> 32 MB) -
         // the largest and the mean error over the texels that are not zero. Measured, not done: see
@@ -178,15 +180,15 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
                 std::string row;
                 for (int i = -6; i <= 6; ++i) {
                     const int mx = std::clamp(int(std::lround((gx + float(i) * 1.0f + 0.5f * 2048.0f) / cell)), 0, int(W) - 1), mz = std::clamp(int(std::lround((gz + float(j) * 1.0f + 0.5f * 2048.0f) / cell)), 0, int(H) - 1);
-                    char b[16]; std::snprintf(b, sizeof(b), "%6.0f", double(terrain_data_.heights[size_t(mz) * W + mx]) * 10.0);
+                    char b[16]; std::snprintf(b, sizeof(b), "%6.0f", double(eng.terrain_data_.heights[size_t(mz) * W + mx]) * 10.0);
                     row += b;
                 }
                 log::infof("[delta] z %+3d m:%s", j * 3, row.c_str());
             }
         }
     }
-    const std::vector<float>& sent = delta.empty() ? terrain_data_.heights : delta;
-    if (HeightMaps::of(*this).sparse) { HeightMaps::upload_delta(*this, sent, src_layout); return; }
+    const std::vector<float>& sent = delta.empty() ? eng.terrain_data_.heights : delta;
+    if (HeightMaps::of(eng).sparse) { HeightMaps::upload_delta(eng, sent, src_layout); return; }
     VkBuffer stage = VK_NULL_HANDLE;
     VmaAllocation stage_alloc = nullptr;
     VkBufferCreateInfo bci{
@@ -200,14 +202,14 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
     bac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                 VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    vmaCreateBuffer(allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
+    vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
     VmaAllocationInfo ai{};
-    vmaGetAllocationInfo(allocator_, stage_alloc, &ai);
+    vmaGetAllocationInfo(eng.allocator_, stage_alloc, &ai);
     std::memcpy(ai.pMappedData, sent.data(), static_cast<size_t>(bytes));
 
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, terrain_height_image_,
+        vkinit::transition_image(cb, eng.terrain_height_image_,
                                   src_layout,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy region{};
@@ -215,46 +217,46 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
         region.imageSubresource.layerCount = 1;
         region.imageExtent = { static_cast<uint32_t>(W),
                                 static_cast<uint32_t>(H), 1 };
-        vkCmdCopyBufferToImage(cb, stage, terrain_height_image_,
+        vkCmdCopyBufferToImage(cb, stage, eng.terrain_height_image_,
                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                 1, &region);
-        vkinit::transition_image(cb, terrain_height_image_,
+        vkinit::transition_image(cb, eng.terrain_height_image_,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
-    vmaDestroyBuffer(allocator_, stage, stage_alloc);
+    vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
 }
 
 
-void VulkanEngine::destroy_terrain_height_texture() {
-    HeightMaps::destroy(*this);
-    if (terrain_height_view_) {
-        vkDestroyImageView(device_, terrain_height_view_, nullptr);
-        terrain_height_view_ = VK_NULL_HANDLE;
+void TerrainDataSys::destroy_terrain_height_texture() {
+    HeightMaps::destroy(eng);
+    if (eng.terrain_height_view_) {
+        vkDestroyImageView(eng.device_, eng.terrain_height_view_, nullptr);
+        eng.terrain_height_view_ = VK_NULL_HANDLE;
     }
-    if (terrain_height_image_) {
-        vmaDestroyImage(allocator_, terrain_height_image_,
-                         terrain_height_alloc_);
-        terrain_height_image_ = VK_NULL_HANDLE;
-        terrain_height_alloc_ = nullptr;
+    if (eng.terrain_height_image_) {
+        vmaDestroyImage(eng.allocator_, eng.terrain_height_image_,
+                         eng.terrain_height_alloc_);
+        eng.terrain_height_image_ = VK_NULL_HANDLE;
+        eng.terrain_height_alloc_ = nullptr;
     }
-    if (terrain_height_sampler_) {
-        vkDestroySampler(device_, terrain_height_sampler_, nullptr);
-        terrain_height_sampler_ = VK_NULL_HANDLE;
+    if (eng.terrain_height_sampler_) {
+        vkDestroySampler(eng.device_, eng.terrain_height_sampler_, nullptr);
+        eng.terrain_height_sampler_ = VK_NULL_HANDLE;
     }
-    if (terrain_height_full_view_) {
-        vkDestroyImageView(device_, terrain_height_full_view_, nullptr);
-        terrain_height_full_view_ = VK_NULL_HANDLE;
+    if (eng.terrain_height_full_view_) {
+        vkDestroyImageView(eng.device_, eng.terrain_height_full_view_, nullptr);
+        eng.terrain_height_full_view_ = VK_NULL_HANDLE;
     }
-    if (terrain_height_full_image_) {
-        vmaDestroyImage(allocator_, terrain_height_full_image_,
-                         terrain_height_full_alloc_);
-        terrain_height_full_image_ = VK_NULL_HANDLE;
-        terrain_height_full_alloc_ = nullptr;
+    if (eng.terrain_height_full_image_) {
+        vmaDestroyImage(eng.allocator_, eng.terrain_height_full_image_,
+                         eng.terrain_height_full_alloc_);
+        eng.terrain_height_full_image_ = VK_NULL_HANDLE;
+        eng.terrain_height_full_alloc_ = nullptr;
     }
-    if (terrain_height_full_sampler_) {
-        vkDestroySampler(device_, terrain_height_full_sampler_, nullptr);
-        terrain_height_full_sampler_ = VK_NULL_HANDLE;
+    if (eng.terrain_height_full_sampler_) {
+        vkDestroySampler(eng.device_, eng.terrain_height_full_sampler_, nullptr);
+        eng.terrain_height_full_sampler_ = VK_NULL_HANDLE;
     }
 }
 
@@ -262,10 +264,10 @@ void VulkanEngine::destroy_terrain_height_texture() {
 // terrain_height_full_image_. This is the exact terrain_data_.heights
 // array the CDLOD mesh + physics are built from, so the water path can
 // reference the real mesh surface without evaluating FBM noise.
-void VulkanEngine::upload_terrain_height_full_payload(VkImageLayout src_layout) {
-    const int W = terrain_data_.dim + 1;
-    const int H = terrain_data_.dim + 1;
-    const int step = HeightMaps::of(*this).reduced ? HeightMaps::kStep : 1;      // (the small one is bound: state/height_maps.h)
+void TerrainDataSys::upload_terrain_height_full_payload(VkImageLayout src_layout) {
+    const int W = eng.terrain_data_.dim + 1;
+    const int H = eng.terrain_data_.dim + 1;
+    const int step = HeightMaps::of(eng).reduced ? HeightMaps::kStep : 1;      // (the small one is bound: state/height_maps.h)
     const int w = (W - 1) / step + 1, h = (H - 1) / step + 1;
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) *
                                 static_cast<VkDeviceSize>(h) * sizeof(float);
@@ -282,9 +284,9 @@ void VulkanEngine::upload_terrain_height_full_payload(VkImageLayout src_layout) 
     bac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                 VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    vmaCreateBuffer(allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
+    vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
     VmaAllocationInfo ai{};
-    vmaGetAllocationInfo(allocator_, stage_alloc, &ai);
+    vmaGetAllocationInfo(eng.allocator_, stage_alloc, &ai);
     // (with the regions' height tiles that lie over home added: regions.cpp)
     std::vector<float> with_regions;
     const auto& uploaded = regions_home_heights(with_regions);
@@ -292,12 +294,12 @@ void VulkanEngine::upload_terrain_height_full_payload(VkImageLayout src_layout) 
     else for (int z = 0; z < h; ++z) for (int x = 0; x < w; ++x) static_cast<float*>(ai.pMappedData)[size_t(z) * w + x] = uploaded[size_t(z) * step * W + size_t(x) * step];
     // Include region overlays and edits, on exactly the same upload as binding 17.
     static const bool bounds = !std::getenv("VIBE_NO_REFLECTION_BOUNDS");
-    if (bounds) water_work::reflection_bounds(terrain_max_grid_, uploaded.data(), W);
-    terrain_max_grid_ready_ = bounds;
-    ++terrain_height_upload_;
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
+    if (bounds) water_work::reflection_bounds(eng.terrain_max_grid_, uploaded.data(), W);
+    eng.terrain_max_grid_ready_ = bounds;
+    ++eng.terrain_height_upload_;
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, terrain_height_full_image_,
+        vkinit::transition_image(cb, eng.terrain_height_full_image_,
                                  src_layout,
                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy region{};
@@ -305,29 +307,29 @@ void VulkanEngine::upload_terrain_height_full_payload(VkImageLayout src_layout) 
         region.imageSubresource.layerCount = 1;
         region.imageExtent = { static_cast<uint32_t>(w),
                                static_cast<uint32_t>(h), 1 };
-        vkCmdCopyBufferToImage(cb, stage, terrain_height_full_image_,
+        vkCmdCopyBufferToImage(cb, stage, eng.terrain_height_full_image_,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                1, &region);
-        vkinit::transition_image(cb, terrain_height_full_image_,
+        vkinit::transition_image(cb, eng.terrain_height_full_image_,
                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
-    vmaDestroyBuffer(allocator_, stage, stage_alloc);
+    vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
 }
 
 // ---- Quadtree CDLOD terrain (engine side) -------------------------------
 
-void VulkanEngine::init_terrain_clod() {
-    if (terrain_data_.heights.empty()) {
+void TerrainDataSys::init_terrain_clod() {
+    if (eng.terrain_data_.heights.empty()) {
         log::warn("init_terrain_clod: heightmap empty, skipping");
         return;
     }
-    terrain_clod_patch_ = build_clod_patch_mesh(device_, allocator_,
-                                                graphics_queue_,
-                                                graphics_queue_family_);
-    terrain_clod_pyramid_ = build_clod_pyramid(terrain_data_.heights.data(),
-                                               terrain_data_.dim,
-                                               terrain_data_.cell, 16.0f);
+    eng.terrain_clod_patch_ = build_clod_patch_mesh(eng.device_, eng.allocator_,
+                                                eng.graphics_queue_,
+                                                eng.graphics_queue_family_);
+    eng.terrain_clod_pyramid_ = build_clod_pyramid(eng.terrain_data_.heights.data(),
+                                               eng.terrain_data_.dim,
+                                               eng.terrain_data_.cell, 16.0f);
 
     // Host-visible per-frame instance ring: kFrameOverlap slots × two
     // lists (camera, shadow) × kClodMaxInstances.
@@ -343,109 +345,109 @@ void VulkanEngine::init_terrain_clod() {
     aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                 VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VmaAllocationInfo ai{};
-    vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                             &terrain_clod_inst_buf_,
-                             &terrain_clod_inst_alloc_, &ai),
+    vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci,
+                             &eng.terrain_clod_inst_buf_,
+                             &eng.terrain_clod_inst_alloc_, &ai),
              "terrain clod instance buffer");
-    terrain_clod_inst_map_ = ai.pMappedData;
+    eng.terrain_clod_inst_map_ = ai.pMappedData;
     log::infof("[terrain] CLOD ready: patch %u verts / %u idx, pyramid %d "
                "levels, instance ring %.0f KB",
-               terrain_clod_patch_.vertex_count,
-               terrain_clod_patch_.index_count,
-               terrain_clod_pyramid_.levels,
+               eng.terrain_clod_patch_.vertex_count,
+               eng.terrain_clod_patch_.index_count,
+               eng.terrain_clod_pyramid_.levels,
                double(bytes) / 1024.0);
 }
 
-void VulkanEngine::destroy_terrain_clod() {
-    destroy_mesh(allocator_, terrain_clod_patch_);
-    if (terrain_clod_inst_buf_) {
-        vmaDestroyBuffer(allocator_, terrain_clod_inst_buf_,
-                         terrain_clod_inst_alloc_);
-        terrain_clod_inst_buf_ = VK_NULL_HANDLE;
-        terrain_clod_inst_alloc_ = nullptr;
-        terrain_clod_inst_map_ = nullptr;
+void TerrainDataSys::destroy_terrain_clod() {
+    destroy_mesh(eng.allocator_, eng.terrain_clod_patch_);
+    if (eng.terrain_clod_inst_buf_) {
+        vmaDestroyBuffer(eng.allocator_, eng.terrain_clod_inst_buf_,
+                         eng.terrain_clod_inst_alloc_);
+        eng.terrain_clod_inst_buf_ = VK_NULL_HANDLE;
+        eng.terrain_clod_inst_alloc_ = nullptr;
+        eng.terrain_clod_inst_map_ = nullptr;
     }
 }
 
-glm::vec4 VulkanEngine::terrain_clod_hm_params() const {
-    const float cell = (terrain_data_.cell > 0.0f) ? terrain_data_.cell : 1.0f;
-    return glm::vec4(terrain_data_.origin_x, terrain_data_.origin_z,
-                     1.0f / cell, 1.0f / float(terrain_data_.dim + 1));
+glm::vec4 TerrainDataSys::terrain_clod_hm_params() const {
+    const float cell = (eng.terrain_data_.cell > 0.0f) ? eng.terrain_data_.cell : 1.0f;
+    return glm::vec4(eng.terrain_data_.origin_x, eng.terrain_data_.origin_z,
+                     1.0f / cell, 1.0f / float(eng.terrain_data_.dim + 1));
 }
 
-void VulkanEngine::update_terrain_clod_instances() {
-    terrain_clod_cam_count_ = terrain_clod_shadow_count_ = 0;
-    if (!terrain_clod_inst_map_ || terrain_data_.heights.empty() ||
-        rt_.terrain_raymarch_enabled) {
+void TerrainDataSys::update_terrain_clod_instances() {
+    eng.terrain_clod_cam_count_ = eng.terrain_clod_shadow_count_ = 0;
+    if (!eng.terrain_clod_inst_map_ || eng.terrain_data_.heights.empty() ||
+        eng.rt_.terrain_raymarch_enabled) {
         return;
     }
     ClodParams p;
-    p.world_origin_x = terrain_data_.origin_x;
-    p.world_origin_z = terrain_data_.origin_z;
-    p.world_side     = float(terrain_data_.dim) * terrain_data_.cell;
+    p.world_origin_x = eng.terrain_data_.origin_x;
+    p.world_origin_z = eng.terrain_data_.origin_z;
+    p.world_side     = float(eng.terrain_data_.dim) * eng.terrain_data_.cell;
     p.leaf_size_m    = 16.0f;
     p.levels = 1;
     while (p.leaf_size_m * float(1 << (p.levels - 1)) < p.world_side - 0.5f)
         ++p.levels;
-    p.range0 = std::max(10.0f, rt_.terrain_clod_range0);
+    p.range0 = std::max(10.0f, eng.rt_.terrain_clod_range0);
 
-    select_clod_nodes(p, terrain_clod_pyramid_, current_frame_view_.eye_pos,
-                      terrain_clod_nodes_);
+    select_clod_nodes(p, eng.terrain_clod_pyramid_, eng.current_frame_view_.eye_pos,
+                      eng.terrain_clod_nodes_);
 
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
     const uint32_t list_bytes = kClodMaxInstances * uint32_t(sizeof(ClodInstance));
-    terrain_clod_cam_offset_    = slot * 2 * list_bytes;
-    terrain_clod_shadow_offset_ = terrain_clod_cam_offset_ + list_bytes;
+    eng.terrain_clod_cam_offset_    = slot * 2 * list_bytes;
+    eng.terrain_clod_shadow_offset_ = eng.terrain_clod_cam_offset_ + list_bytes;
     auto* cam_dst = reinterpret_cast<ClodInstance*>(
-        static_cast<char*>(terrain_clod_inst_map_) + terrain_clod_cam_offset_);
+        static_cast<char*>(eng.terrain_clod_inst_map_) + eng.terrain_clod_cam_offset_);
     auto* sh_dst = reinterpret_cast<ClodInstance*>(
-        static_cast<char*>(terrain_clod_inst_map_) + terrain_clod_shadow_offset_);
+        static_cast<char*>(eng.terrain_clod_inst_map_) + eng.terrain_clod_shadow_offset_);
 
-    const Frustum& camf = current_frame_view_.frustum;
-    const Frustum lightf = extract_frustum(sun_->shadow_light_vp);
-    for (const ClodNode& n : terrain_clod_nodes_) {
-        if (terrain_clod_cam_count_ < kClodMaxInstances &&
+    const Frustum& camf = eng.current_frame_view_.frustum;
+    const Frustum lightf = extract_frustum(eng.sun_->shadow_light_vp);
+    for (const ClodNode& n : eng.terrain_clod_nodes_) {
+        if (eng.terrain_clod_cam_count_ < kClodMaxInstances &&
             aabb_visible(camf, n.aabb_min, n.aabb_max)) {
-            cam_dst[terrain_clod_cam_count_++] = n.inst;
+            cam_dst[eng.terrain_clod_cam_count_++] = n.inst;
         }
-        if (terrain_clod_shadow_count_ < kClodMaxInstances &&
+        if (eng.terrain_clod_shadow_count_ < kClodMaxInstances &&
             aabb_visible(lightf, n.aabb_min, n.aabb_max)) {
-            sh_dst[terrain_clod_shadow_count_++] = n.inst;
+            sh_dst[eng.terrain_clod_shadow_count_++] = n.inst;
         }
     }
 }
 
 // Whoever reads the full height map: the scene's set and the deferred pass's. No frame may be running.
-void VulkanEngine::write_height_full_bindings() {
+void TerrainDataSys::write_height_full_bindings() {
     // Write binding 17.
     VkDescriptorImageInfo dii{};
-    dii.sampler = terrain_height_full_sampler_;
-    dii.imageView = terrain_height_full_view_;
+    dii.sampler = eng.terrain_height_full_sampler_;
+    dii.imageView = eng.terrain_height_full_view_;
     dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = scene_desc_set_;
+    w.dstSet = eng.scene_desc_set_;
     w.dstBinding = 17;
     w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &dii;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     // (the deferred pass's own set: made later than this at start, written again when the map is exchanged. The others -
     //  particles, tufts, the water's two - compare the view and follow by themselves.)
-    if (deferred_lighting_desc_set_) {
-        w.dstSet = deferred_lighting_desc_set_;
+    if (eng.deferred_lighting_desc_set_) {
+        w.dstSet = eng.deferred_lighting_desc_set_;
         w.dstBinding = 21;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     }
 }
 
-void VulkanEngine::init_terrain_height_full_texture() {
-    if (terrain_data_.heights.empty()) {
+void TerrainDataSys::init_terrain_height_full_texture() {
+    if (eng.terrain_data_.heights.empty()) {
         log::warn("init_terrain_height_full_texture: heightmap empty, skipping");
         return;
     }
-    const int W = terrain_data_.dim + 1;
-    const int H = terrain_data_.dim + 1;
+    const int W = eng.terrain_data_.dim + 1;
+    const int H = eng.terrain_data_.dim + 1;
 
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -460,14 +462,14 @@ void VulkanEngine::init_terrain_height_full_texture() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci,
-                             &terrain_height_full_image_,
-                             &terrain_height_full_alloc_, nullptr),
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci,
+                             &eng.terrain_height_full_image_,
+                             &eng.terrain_height_full_alloc_, nullptr),
              "terrain height full image");
 
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = terrain_height_full_image_;
+    vci.image = eng.terrain_height_full_image_;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = VK_FORMAT_R32_SFLOAT;
     vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -475,8 +477,8 @@ void VulkanEngine::init_terrain_height_full_texture() {
     vci.subresourceRange.levelCount = 1;
     vci.subresourceRange.baseArrayLayer = 0;
     vci.subresourceRange.layerCount = 1;
-    vk_check(vkCreateImageView(device_, &vci, nullptr,
-                               &terrain_height_full_view_),
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr,
+                               &eng.terrain_height_full_view_),
              "terrain height full view");
 
     VkSamplerCreateInfo si{};
@@ -487,8 +489,8 @@ void VulkanEngine::init_terrain_height_full_texture() {
     si.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    vk_check(vkCreateSampler(device_, &si, nullptr,
-                             &terrain_height_full_sampler_),
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr,
+                             &eng.terrain_height_full_sampler_),
              "terrain height full sampler");
 
     upload_terrain_height_full_payload(VK_IMAGE_LAYOUT_UNDEFINED);
@@ -499,9 +501,9 @@ void VulkanEngine::init_terrain_height_full_texture() {
                static_cast<double>(W) * H * sizeof(float) / (1024.0 * 1024.0));
 }
 
-void VulkanEngine::refresh_terrain_height_full_texture() {
-    if (!terrain_height_full_image_ || terrain_data_.heights.empty()) return;
-    ++HeightMaps::of(*this).changes;
+void TerrainDataSys::refresh_terrain_height_full_texture() {
+    if (!eng.terrain_height_full_image_ || eng.terrain_data_.heights.empty()) return;
+    ++HeightMaps::of(eng).changes;
     upload_terrain_height_full_payload(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
@@ -519,14 +521,14 @@ void VulkanEngine::refresh_terrain_height_full_texture() {
 // vk_engine/sun_shadow.cpp.
 
 
-void VulkanEngine::init_terrain_aux_texture() {
-    if (terrain_data_.heights.empty()) return;
+void TerrainDataSys::init_terrain_aux_texture() {
+    if (eng.terrain_data_.heights.empty()) return;
     const int dim = 1024;
     const float kWorldSide = 2048.0f;
     std::vector<uint8_t> data(size_t(dim) * dim * 2, 0);
 
     auto h_at = [&](float wx, float wz) {
-        return sample_terrain_height(wx, wz);
+        return eng.sample_terrain_height(wx, wz);
     };
     const float curv_r = 5.0f;     // curvature stencil radius (m)
     const glm::vec2 dirs[8] = {
@@ -593,15 +595,15 @@ void VulkanEngine::init_terrain_aux_texture() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci, &terrain_aux_image_,
-                            &terrain_aux_alloc_, nullptr), "terrain aux image");
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &eng.terrain_aux_image_,
+                            &eng.terrain_aux_alloc_, nullptr), "terrain aux image");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = terrain_aux_image_;
+    vci.image = eng.terrain_aux_image_;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = VK_FORMAT_R8G8_UNORM;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &terrain_aux_view_),
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.terrain_aux_view_),
              "terrain aux view");
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -610,7 +612,7 @@ void VulkanEngine::init_terrain_aux_texture() {
     si.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    vk_check(vkCreateSampler(device_, &si, nullptr, &terrain_aux_sampler_),
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &eng.terrain_aux_sampler_),
              "terrain aux sampler");
 
     // Staging upload.
@@ -625,61 +627,61 @@ void VulkanEngine::init_terrain_aux_texture() {
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                 VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VmaAllocationInfo ai{};
-    vmaCreateBuffer(allocator_, &bci, &bac, &stage, &stage_alloc, &ai);
+    vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &stage_alloc, &ai);
     std::memcpy(ai.pMappedData, data.data(), data.size());
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, terrain_aux_image_,
+        vkinit::transition_image(cb, eng.terrain_aux_image_,
                                  VK_IMAGE_LAYOUT_UNDEFINED,
                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy region{};
         region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         region.imageSubresource.layerCount = 1;
         region.imageExtent = { uint32_t(dim), uint32_t(dim), 1 };
-        vkCmdCopyBufferToImage(cb, stage, terrain_aux_image_,
+        vkCmdCopyBufferToImage(cb, stage, eng.terrain_aux_image_,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        vkinit::transition_image(cb, terrain_aux_image_,
+        vkinit::transition_image(cb, eng.terrain_aux_image_,
                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
-    vmaDestroyBuffer(allocator_, stage, stage_alloc);
+    vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
 
     // Write binding 26 (runs after descriptors are created).
     VkDescriptorImageInfo dii{};
-    dii.sampler = terrain_aux_sampler_;
-    dii.imageView = terrain_aux_view_;
+    dii.sampler = eng.terrain_aux_sampler_;
+    dii.imageView = eng.terrain_aux_view_;
     dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = scene_desc_set_;
+    w.dstSet = eng.scene_desc_set_;
     w.dstBinding = 26;
     w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &dii;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     log::infof("[terrain] aux bake (curvature + sky-vis) %dx%d uploaded", dim, dim);
 }
 
-void VulkanEngine::destroy_terrain_aux_texture() {
-    deferred_desc_sig_ = 0;   // handles may be recreated (even at the same address)
-    if (terrain_aux_view_)    vkDestroyImageView(device_, terrain_aux_view_, nullptr);
-    if (terrain_aux_image_)   vmaDestroyImage(allocator_, terrain_aux_image_, terrain_aux_alloc_);
-    if (terrain_aux_sampler_) vkDestroySampler(device_, terrain_aux_sampler_, nullptr);
-    terrain_aux_view_ = VK_NULL_HANDLE;
-    terrain_aux_image_ = VK_NULL_HANDLE;
-    terrain_aux_alloc_ = nullptr;
-    terrain_aux_sampler_ = VK_NULL_HANDLE;
+void TerrainDataSys::destroy_terrain_aux_texture() {
+    eng.deferred_desc_sig_ = 0;   // handles may be recreated (even at the same address)
+    if (eng.terrain_aux_view_)    vkDestroyImageView(eng.device_, eng.terrain_aux_view_, nullptr);
+    if (eng.terrain_aux_image_)   vmaDestroyImage(eng.allocator_, eng.terrain_aux_image_, eng.terrain_aux_alloc_);
+    if (eng.terrain_aux_sampler_) vkDestroySampler(eng.device_, eng.terrain_aux_sampler_, nullptr);
+    eng.terrain_aux_view_ = VK_NULL_HANDLE;
+    eng.terrain_aux_image_ = VK_NULL_HANDLE;
+    eng.terrain_aux_alloc_ = nullptr;
+    eng.terrain_aux_sampler_ = VK_NULL_HANDLE;
 }
 
-void VulkanEngine::init_grass_mask_texture() {
+void TerrainDataSys::init_grass_mask_texture() {
     const int dim = kGrassMaskDim;
     const float kWorldSide = 2048.0f;     // matches kHeightmapSide
     // RG8 — 2 bytes per texel. The vector lives on the engine so the
     // GrassAdd/GrassRemove brush can paint into it without rebaking the
     // noise. We populate it here, upload from it once, and reupload via
     // reupload_grass_mask() after every paint stroke.
-    grass_mask_data_.assign(static_cast<size_t>(dim) * dim * 2, 0);
-    std::vector<uint8_t>& data = grass_mask_data_;
+    eng.grass_mask_data_.assign(static_cast<size_t>(dim) * dim * 2, 0);
+    std::vector<uint8_t>& data = eng.grass_mask_data_;
 
     auto smoothstep_f = [](float a, float b, float v) {
         float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f);
@@ -711,15 +713,15 @@ void VulkanEngine::init_grass_mask_texture() {
             // cliffs/peaks naturally read as steep. Stored normalized
             // [0..1] = raw_slope / 2.0; shader un-normalizes.
             const float kEps = 2.0f;       // metres
-            float h_c = sample_terrain_height(wx, wz);
-            float h_r = sample_terrain_height(wx + kEps, wz);
-            float h_u = sample_terrain_height(wx, wz + kEps);
+            float h_c = eng.sample_terrain_height(wx, wz);
+            float h_r = eng.sample_terrain_height(wx + kEps, wz);
+            float h_u = eng.sample_terrain_height(wx, wz + kEps);
             // (2026-11-27: the steeper of the forward and backward difference on each axis. Forward only,
             //  the texel at the lip of a cut whose drop lies on its -x / -z side read flat: grass
             //  stood on the lip of the castle lane's shelf and its blades hung down the vertical face
             //  as streaks)
-            const float h_l = sample_terrain_height(wx - kEps, wz);
-            const float h_d = sample_terrain_height(wx, wz - kEps);
+            const float h_l = eng.sample_terrain_height(wx - kEps, wz);
+            const float h_d = eng.sample_terrain_height(wx, wz - kEps);
             float dx = (std::max)(std::abs(h_r - h_c), std::abs(h_c - h_l)) / kEps;
             float dz = (std::max)(std::abs(h_u - h_c), std::abs(h_c - h_d)) / kEps;
             float slope_mag = std::sqrt(dx * dx + dz * dz);
@@ -744,13 +746,13 @@ void VulkanEngine::init_grass_mask_texture() {
         std::vector<uint8_t> slope_now(static_cast<size_t>(dim) * dim);
         for (size_t i = 0; i < slope_now.size(); ++i) slope_now[i] = data[i * 2 + 1];
         load_grass_mask();
-        if (grass_mask_data_.size() == slope_now.size() * 2)
-            for (size_t i = 0; i < slope_now.size(); ++i) grass_mask_data_[i * 2 + 1] = slope_now[i];
+        if (eng.grass_mask_data_.size() == slope_now.size() * 2)
+            for (size_t i = 0; i < slope_now.size(); ++i) eng.grass_mask_data_[i * 2 + 1] = slope_now[i];
     }
     // Keep the road paving + verge clear of blades.
-    clear_grass_mask(castle_road_, grass_mask_data_, dim, kWorldSide);
+    clear_grass_mask(eng.castle_road_, eng.grass_mask_data_, dim, kWorldSide);
     // ... and of a highway's line that runs through the home tile (the castle lane).
-    if (highway::ready() && !grass_mask_data_.empty()) {
+    if (highway::ready() && !eng.grass_mask_data_.empty()) {
         const float cell = kWorldSide / float(dim);
         for (int li = 0; li < highway::line_count(); ++li) {
             const std::vector<glm::vec3>& P = highway::line_points(li);
@@ -766,18 +768,18 @@ void VulkanEngine::init_grass_mask_texture() {
                 for (int mx = x0; mx <= x1; ++mx) {
                     const float wx = (float(mx) + 0.5f) * cell - 0.5f * kWorldSide, wz = (float(mz) + 0.5f) * cell - 0.5f * kWorldSide;
                     const float d = highway::distance(wx, wz);
-                    if (cutk && highway::in_track_works(wx, wz, 0.0f)) { grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0; continue; }
+                    if (cutk && highway::in_track_works(wx, wz, 0.0f)) { eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0; continue; }
                     if (d > road_surface::kVergeMax + 1.0f) continue;
                     // (the verge's outer edge wanders: road_surface.h verge_edge, as the ground shader draws it)
                     const float ve = road_surface::verge_edge(wx, wz);
-                    uint8_t& r = grass_mask_data_[(size_t(mz) * dim + mx) * 2];
+                    uint8_t& r = eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2];
                     r = uint8_t(float(r) * glm::smoothstep(ve - 0.9f, ve + 0.5f, d));
                 }
         }
     }
     // ... nor under the airfield's paving (engine/airfield.h: its runway's western part lies in the
     // home tile; a long tuft stood up through the concrete).
-    if (!grass_mask_data_.empty()) {
+    if (!eng.grass_mask_data_.empty()) {
         const float cell = kWorldSide / float(dim);
         // (the one rule: airfield::grass_free - the paving, 1.2 m round it, the floors; a texel is
         //  read bilinearly, so one within a texel of the rule is cleared too)
@@ -788,12 +790,12 @@ void VulkanEngine::init_grass_mask_texture() {
                 const float wx = (float(mx) + 0.5f) * cell - 0.5f * kWorldSide, wz = (float(mz) + 0.5f) * cell - 0.5f * kWorldSide;
                 if (airfield::grass_free(wx, wz) || airfield::grass_free(wx - cell, wz) || airfield::grass_free(wx + cell, wz) ||
                     airfield::grass_free(wx, wz - cell) || airfield::grass_free(wx, wz + cell))
-                    grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0;
+                    eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0;
             }
     }
     // ... nor on what is built on the ground to be walked on (a boardwalk, a deck: the footprints the places
     // declared, engine/ground_cover.h). Each strip's own texels; one within a texel of it too (the mask is read bilinearly).
-    if (!grass_mask_data_.empty() && cover::home().size() > 0) {
+    if (!eng.grass_mask_data_.empty() && cover::home().size() > 0) {
         const float cell = kWorldSide / float(dim), half = 0.5f * kWorldSide;
         std::vector<cover::Strip> decks;
         cover::home().gather(glm::vec2(-half), glm::vec2(half), decks);
@@ -802,20 +804,20 @@ void VulkanEngine::init_grass_mask_texture() {
             for (int mz = std::max(0, int((b.y + half) / cell)); mz <= std::min(dim - 1, int((b.w + half) / cell)); ++mz)
                 for (int mx = std::max(0, int((b.x + half) / cell)); mx <= std::min(dim - 1, int((b.z + half) / cell)); ++mx)
                     if (cover::on(st, (float(mx) + 0.5f) * cell - half, (float(mz) + 0.5f) * cell - half, cover::kMargin + cell))
-                        grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0;
+                        eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0;
         }
     }
     // ... nor on the castle lane's car park (terrain.h kCastlePark).
-    if (!grass_mask_data_.empty()) {
+    if (!eng.grass_mask_data_.empty()) {
         const float cell = kWorldSide / float(dim);
         for (int mz = std::max(0, int((kCastlePark[1] - 2.0f + 0.5f * kWorldSide) / cell)); mz <= std::min(dim - 1, int((kCastlePark[3] + 2.0f + 0.5f * kWorldSide) / cell)); ++mz)
             for (int mx = std::max(0, int((kCastlePark[0] - 2.0f + 0.5f * kWorldSide) / cell)); mx <= std::min(dim - 1, int((kCastlePark[2] + 4.5f + 0.5f * kWorldSide) / cell)); ++mx)
-                grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0;
+                eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0;
     }
     // ... nor in the stream's water (engine/water_course.h).
-    if (!grass_mask_data_.empty()) {
+    if (!eng.grass_mask_data_.empty()) {
         static const bool kNoStonyBanks = std::getenv("VIBE_NO_STONY_BANKS") != nullptr;
-        const wc::Course& st = wc::stream(rt_.water_level);
+        const wc::Course& st = wc::stream(eng.rt_.water_level);
         const float cell = kWorldSide / float(dim);
         // (over the boxes' union, each texel once: the boxes overlap, and a texel in three of them
         //  had its grass thinned three times - world.cpp's carve had the same fault)
@@ -832,17 +834,17 @@ void VulkanEngine::init_grass_mask_texture() {
                     for (const glm::vec4& S : st.box)
                         if (wq.x >= S.x && wq.x <= S.z && wq.y >= S.y && wq.y <= S.w) { in = true; break; }
                     if (!in) continue;
-                    const float d = wc::stream_distance(wq, rt_.water_level);
+                    const float d = wc::stream_distance(wq, eng.rt_.water_level);
                     if (d > 7.0f) continue;
-                    uint8_t& r = grass_mask_data_[(size_t(mz) * dim + mx) * 2];
+                    uint8_t& r = eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2];
                     float keep = glm::smoothstep(0.0f, 1.5f, d);
                     // THE STONY STREAM BANKS (2026-12-14; engine/river_bank.h): no lawn green on the band of bare stone - the
                     // ground there is the bank strip's gravel (terrain_rm_main_light.glsl), as the placement clears its blades
                     if (!kNoStonyBanks) {
                         const wc::At A = wc::at(st, wq);
                         if (A.on) {
-                            const float h = world_ground_height(wq.x, wq.y, rt_.water_level, 6);
-                            const float hx = world_ground_height(wq.x + 1.0f, wq.y, rt_.water_level, 6), hz = world_ground_height(wq.x, wq.y + 1.0f, rt_.water_level, 6);
+                            const float h = world_ground_height(wq.x, wq.y, eng.rt_.water_level, 6);
+                            const float hx = world_ground_height(wq.x + 1.0f, wq.y, eng.rt_.water_level, 6), hz = world_ground_height(wq.x, wq.y + 1.0f, eng.rt_.water_level, 6);
                             const float ny = 1.0f / std::sqrt(1.0f + (hx - h) * (hx - h) + (hz - h) * (hz - h));
                             const wc::At A1 = wc::at(st, wq - 5.0f * A.fdir), A2 = wc::at(st, wq + 5.0f * A.fdir);
                             const float turn = (A1.fdir.x * A2.fdir.y - A1.fdir.y * A2.fdir.x) / 10.0f;
@@ -860,7 +862,7 @@ void VulkanEngine::init_grass_mask_texture() {
     // ... and NONE in the white sandstone country (rock_sandstone.h sand_ground; the ground there is
     // sandy cream - getMaterial): 2026-12-01, the owner: "no grass at all on the sand-coloured
     // terrain", its soft edge too - gone from where the sand's tint begins (sw 0.04).
-    if (!grass_mask_data_.empty() && !std::getenv("VIBE_NO_SANDSTONE_GROUND")) {
+    if (!eng.grass_mask_data_.empty() && !std::getenv("VIBE_NO_SANDSTONE_GROUND")) {
         const float cell = kWorldSide / float(dim);
         for (int mz = 0; mz < dim; ++mz) {
             const float wz = (float(mz) + 0.5f) * cell - 0.5f * kWorldSide;
@@ -870,13 +872,13 @@ void VulkanEngine::init_grass_mask_texture() {
                 if (wx < -790.0f || wx > -130.0f) continue;
                 const float sw = rockf::sand_ground(wx, wz);
                 if (sw <= 0.0f) continue;
-                uint8_t& r = grass_mask_data_[(size_t(mz) * dim + mx) * 2];
+                uint8_t& r = eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2];
                 r = uint8_t(float(r) * (1.0f - glm::smoothstep(0.0f, 0.04f, sw)));
             }
         }
     }
     // VIBE_DUMP_GRASS=<x>,<z>: the grass mask's presence round that place, 3 m apart (0..255), to the log.
-    if (const char* dg = std::getenv("VIBE_DUMP_GRASS"); dg && !grass_mask_data_.empty()) {
+    if (const char* dg = std::getenv("VIBE_DUMP_GRASS"); dg && !eng.grass_mask_data_.empty()) {
         float gx = 0.0f, gz = 0.0f;
         std::sscanf(dg, "%f,%f", &gx, &gz);
         const float cell = kWorldSide / float(dim);
@@ -884,32 +886,32 @@ void VulkanEngine::init_grass_mask_texture() {
             std::string row;
             for (int i = -5; i <= 5; ++i) {
                 const int mx = std::clamp(int((gx + float(i) * 3.0f + 0.5f * kWorldSide) / cell), 0, dim - 1), mz = std::clamp(int((gz + float(j) * 3.0f + 0.5f * kWorldSide) / cell), 0, dim - 1);
-                char b[16]; std::snprintf(b, sizeof(b), "%4d", int(grass_mask_data_[(size_t(mz) * dim + mx) * 2 + 1]));
+                char b[16]; std::snprintf(b, sizeof(b), "%4d", int(eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2 + 1]));
                 row += b;
             }
             log::infof("[grass] z %+3d m:%s", j * 3, row.c_str());
         }
     }
     // No lawn under the chapel (the blades would stand up through its floor).
-    if (church_placed_) {
+    if (eng.church_placed_) {
         const float cell = kWorldSide / float(dim);
         for (int mz = 0; mz < dim; ++mz) {
             const float wz = (float(mz) + 0.5f) * cell - 0.5f * kWorldSide;
-            if (std::abs(wz - church_pos_.z) > 4.2f) continue;
+            if (std::abs(wz - eng.church_pos_.z) > 4.2f) continue;
             for (int mx = 0; mx < dim; ++mx) {
                 const float wx = (float(mx) + 0.5f) * cell - 0.5f * kWorldSide;
-                if (wx < church_pos_.x - 6.6f || wx > church_pos_.x + 8.4f) continue;
-                grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2] = 0;
+                if (wx < eng.church_pos_.x - 6.6f || wx > eng.church_pos_.x + 8.4f) continue;
+                eng.grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2] = 0;
             }
         }
         // The graveyard beside it is kept: short, thin turf so the stones show.
         for (int mz = 0; mz < dim; ++mz) {
             const float wz = (float(mz) + 0.5f) * cell - 0.5f * kWorldSide;
-            if (wz < church_pos_.z + 4.6f || wz > church_pos_.z + 15.5f) continue;
+            if (wz < eng.church_pos_.z + 4.6f || wz > eng.church_pos_.z + 15.5f) continue;
             for (int mx = 0; mx < dim; ++mx) {
                 const float wx = (float(mx) + 0.5f) * cell - 0.5f * kWorldSide;
-                if (wx < church_pos_.x - 7.5f || wx > church_pos_.x + 8.5f) continue;
-                uint8_t& g = grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2];
+                if (wx < eng.church_pos_.x - 7.5f || wx > eng.church_pos_.x + 8.5f) continue;
+                uint8_t& g = eng.grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2];
                 g = static_cast<uint8_t>(float(g) * 0.22f);
             }
         }
@@ -917,9 +919,9 @@ void VulkanEngine::init_grass_mask_texture() {
 
     // No lawn under or through the stone bridge (its ends lie at ground level: the blades
     // stood up through the deck there).
-    if (bridge_placed_) {
+    if (eng.bridge_placed_) {
         const float cell = kWorldSide / float(dim);
-        const glm::vec2 a(bridge_a_.x, bridge_a_.z), b(bridge_b_.x, bridge_b_.z);
+        const glm::vec2 a(eng.bridge_a_.x, eng.bridge_a_.z), b(eng.bridge_b_.x, eng.bridge_b_.z);
         const float L = glm::length(b - a);
         const glm::vec2 d = (b - a) / std::max(L, 1e-3f), n(-d.y, d.x);
         const int x0 = std::max(0, int((std::min(a.x, b.x) - 8.0f + 0.5f * kWorldSide) / cell));
@@ -931,11 +933,11 @@ void VulkanEngine::init_grass_mask_texture() {
                 const glm::vec2 p((float(mx) + 0.5f) * cell - 0.5f * kWorldSide, (float(mz) + 0.5f) * cell - 0.5f * kWorldSide);
                 const float s = glm::dot(p - a, d), u = glm::dot(p - a, n);
                 if (s > -4.0f && s < L + 4.0f && std::abs(u) < 5.0f)
-                    grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2] = 0;
+                    eng.grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2] = 0;
             }
     }
 
-    veg_cut_grass_rings();      // (bare soil round the trees' feet, when the trees are placed already - vegetation.cpp)
+    eng.sys<PlantsSys>().veg_cut_grass_rings();      // (bare soil round the trees' feet, when the trees are placed already - vegetation.cpp)
 
     // Upload as a sampled RG8 image.
     VkImageCreateInfo ici{};
@@ -953,16 +955,16 @@ void VulkanEngine::init_grass_mask_texture() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci,
-                             &grass_mask_.image, &grass_mask_.alloc, nullptr),
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci,
+                             &eng.grass_mask_.image, &eng.grass_mask_.alloc, nullptr),
              "grass mask image");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = grass_mask_.image;
+    vci.image = eng.grass_mask_.image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = VK_FORMAT_R8G8_UNORM;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &grass_mask_.view),
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.grass_mask_.view),
              "grass mask view");
 
     // Stage + copy + transition.
@@ -980,13 +982,13 @@ void VulkanEngine::init_grass_mask_texture() {
     bac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                 VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    vmaCreateBuffer(allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
+    vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
     VmaAllocationInfo ai{};
-    vmaGetAllocationInfo(allocator_, stage_alloc, &ai);
+    vmaGetAllocationInfo(eng.allocator_, stage_alloc, &ai);
     std::memcpy(ai.pMappedData, data.data(), bytes);
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, grass_mask_.image,
+        vkinit::transition_image(cb, eng.grass_mask_.image,
                                   VK_IMAGE_LAYOUT_UNDEFINED,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy region{};
@@ -994,22 +996,22 @@ void VulkanEngine::init_grass_mask_texture() {
         region.imageSubresource.layerCount = 1;
         region.imageExtent = { static_cast<uint32_t>(dim),
                                 static_cast<uint32_t>(dim), 1 };
-        vkCmdCopyBufferToImage(cb, stage, grass_mask_.image,
+        vkCmdCopyBufferToImage(cb, stage, eng.grass_mask_.image,
                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                 1, &region);
-        vkinit::transition_image(cb, grass_mask_.image,
+        vkinit::transition_image(cb, eng.grass_mask_.image,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
-    vmaDestroyBuffer(allocator_, stage, stage_alloc);
+    vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
     log::infof("grass mask baked: %dx%d RG8 (%.1f KB)", dim, dim,
                static_cast<double>(bytes) / 1024.0);
 }
 
-void VulkanEngine::destroy_grass_mask_texture() {
-    if (grass_mask_.view)  vkDestroyImageView(device_, grass_mask_.view, nullptr);
-    if (grass_mask_.image) vmaDestroyImage(allocator_, grass_mask_.image, grass_mask_.alloc);
-    grass_mask_ = {};
+void TerrainDataSys::destroy_grass_mask_texture() {
+    if (eng.grass_mask_.view)  vkDestroyImageView(eng.device_, eng.grass_mask_.view, nullptr);
+    if (eng.grass_mask_.image) vmaDestroyImage(eng.allocator_, eng.grass_mask_.image, eng.grass_mask_.alloc);
+    eng.grass_mask_ = {};
 }
 
 // Bake the 3-octave fog wisp pattern into a 256² R8 texture so the
@@ -1019,7 +1021,7 @@ void VulkanEngine::destroy_grass_mask_texture() {
 // of world); the texture sampler uses REPEAT addressing so time
 // scrolling and large camera moves stay seamless. Wave-pattern doesn't
 // need to bit-match the GLSL noise2 — it just needs to look "wispy".
-void VulkanEngine::init_fog_wisp_texture() {
+void TerrainDataSys::init_fog_wisp_texture() {
     const int dim = kFogWispDim;
     std::vector<uint8_t> data(static_cast<size_t>(dim) * dim);
     // 16 q-units of pattern fit in the texture; CLAMP/REPEAT works
@@ -1053,16 +1055,16 @@ void VulkanEngine::init_fog_wisp_texture() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci,
-                             &fog_->wisp.image, &fog_->wisp.alloc, nullptr),
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci,
+                             &eng.fog_->wisp.image, &eng.fog_->wisp.alloc, nullptr),
              "fog wisp image");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = fog_->wisp.image;
+    vci.image = eng.fog_->wisp.image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = VK_FORMAT_R8_UNORM;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &fog_->wisp.view),
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.fog_->wisp.view),
              "fog wisp view");
 
     // Stage + copy + transition.
@@ -1080,13 +1082,13 @@ void VulkanEngine::init_fog_wisp_texture() {
     bac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                 VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    vmaCreateBuffer(allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
+    vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
     VmaAllocationInfo ai{};
-    vmaGetAllocationInfo(allocator_, stage_alloc, &ai);
+    vmaGetAllocationInfo(eng.allocator_, stage_alloc, &ai);
     std::memcpy(ai.pMappedData, data.data(), bytes);
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, fog_->wisp.image,
+        vkinit::transition_image(cb, eng.fog_->wisp.image,
                                   VK_IMAGE_LAYOUT_UNDEFINED,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy region{};
@@ -1094,22 +1096,22 @@ void VulkanEngine::init_fog_wisp_texture() {
         region.imageSubresource.layerCount = 1;
         region.imageExtent = { static_cast<uint32_t>(dim),
                                 static_cast<uint32_t>(dim), 1 };
-        vkCmdCopyBufferToImage(cb, stage, fog_->wisp.image,
+        vkCmdCopyBufferToImage(cb, stage, eng.fog_->wisp.image,
                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                 1, &region);
-        vkinit::transition_image(cb, fog_->wisp.image,
+        vkinit::transition_image(cb, eng.fog_->wisp.image,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
-    vmaDestroyBuffer(allocator_, stage, stage_alloc);
+    vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
     log::infof("fog wisp baked: %dx%d R8 (%.1f KB)", dim, dim,
                static_cast<double>(bytes) / 1024.0);
 }
 
-void VulkanEngine::destroy_fog_wisp_texture() {
-    if (fog_->wisp.view)  vkDestroyImageView(device_, fog_->wisp.view, nullptr);
-    if (fog_->wisp.image) vmaDestroyImage(allocator_, fog_->wisp.image, fog_->wisp.alloc);
-    fog_->wisp = {};
+void TerrainDataSys::destroy_fog_wisp_texture() {
+    if (eng.fog_->wisp.view)  vkDestroyImageView(eng.device_, eng.fog_->wisp.view, nullptr);
+    if (eng.fog_->wisp.image) vmaDestroyImage(eng.allocator_, eng.fog_->wisp.image, eng.fog_->wisp.alloc);
+    eng.fog_->wisp = {};
 }
 
 

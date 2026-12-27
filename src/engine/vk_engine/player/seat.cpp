@@ -23,6 +23,13 @@
 // VIBE_TEST_SIT_HOLD=<frames> he gets up that long after he is seated (300); VIBE_TEST_SIT_SHOTS=<tag> pictures
 // build/trshot/sit_<tag>_NN_<what>.png of it (with the HUD). VIBE_LOG_SIT=1: the phases and the seats held.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/props.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
@@ -78,21 +85,21 @@ float seat_height(int k) { return k == sc::Stool ? 0.78f : k == sc::Sunbed ? 0.4
 sc::Spot spot_of(const npc::World::SeatInfo& s) { sc::Spot o; o.p = s.p; o.yaw = s.yaw; o.kind = sc::kind_of(s.kind); return o; }
 }  // namespace
 
-const PlayerSeat& VulkanEngine::player_seat() const {
+const PlayerSeat& RestSys::player_seat() const {
     static const PlayerSeat none;
-    return seat_ ? seat_->seat : none;
+    return eng.seat_ ? eng.seat_->seat : none;
 }
-void VulkanEngine::seat_pose_eye(glm::vec3 eye) {
-    if (!seat_) seat_ = new SeatState();
-    seat_->pose_eye = eye; seat_->pose_eye_frame = uint64_t(frame_number_);
+void RestSys::seat_pose_eye(glm::vec3 eye) {
+    if (!eng.seat_) eng.seat_ = new SeatState();
+    eng.seat_->pose_eye = eye; eng.seat_->pose_eye_frame = uint64_t(eng.frame_number_);
 }
-bool VulkanEngine::seat_busy() const { return seat_ && seat_->seat.active; }
-void VulkanEngine::seat_destroy() { delete seat_; seat_ = nullptr; }
+bool RestSys::seat_busy() const { return eng.seat_ && eng.seat_->seat.active; }
+void RestSys::seat_destroy() { delete eng.seat_; eng.seat_ = nullptr; }
 
 // Somebody (an NPC, another player) on or at this place - within r of it on the level, on this floor.
-bool VulkanEngine::seat_somebody_at_(glm::vec3 p, float r, float r_player) const {
-    const MultiplayerState* mp = net_ ? mp_ : nullptr;
-    for (const npc::View& v : npc_views_)
+bool RestSys::seat_somebody_at_(glm::vec3 p, float r, float r_player) const {
+    const MultiplayerState* mp = eng.net_ ? eng.mp_ : nullptr;
+    for (const npc::View& v : eng.npc_views_)
         if (v.kind == npc::Kind::Person && !v.hidden && std::abs(v.pos.y - p.y) < 1.2f && glm::length(glm::vec2(v.pos.x - p.x, v.pos.z - p.z)) < r) return true;
     if (mp)
         for (const MpAvatar& a : mp->avatars) {
@@ -104,16 +111,16 @@ bool VulkanEngine::seat_somebody_at_(glm::vec3 p, float r, float r_player) const
     return false;
 }
 
-void VulkanEngine::seat_input(InputFrame& in, float dt) {
-    if (!seat_) seat_ = new SeatState();
-    SeatState& S = *seat_;
+void RestSys::seat_input(InputFrame& in, float dt) {
+    if (!eng.seat_) eng.seat_ = new SeatState();
+    SeatState& S = *eng.seat_;
     PlayerSeat& P = S.seat;
     dt = glm::clamp(dt, 0.0f, 0.1f);
-    const MultiplayerState* mp = net_ ? mp_ : nullptr;
+    const MultiplayerState* mp = eng.net_ ? eng.mp_ : nullptr;
     // ---- the seats: the NPC world's ----
-    if (npc_) {
+    if (eng.npc_) {
         S.list_age += dt;
-        if (S.list_age > 0.25f || S.list.empty()) { npc_->seat_list(S.list); S.list_age = 0.0f; }
+        if (S.list_age > 0.25f || S.list.empty()) { eng.npc_->seat_list(S.list); S.list_age = 0.0f; }
     }
     // ---- the test hook ----
     static bool test_read = false;
@@ -130,17 +137,17 @@ void VulkanEngine::seat_input(InputFrame& in, float dt) {
         if (const char* e = std::getenv("VIBE_TEST_SIT_SHOTS")) S.test_tag = e;      // VIBE_TEST_SIT_SHOTS=<tag>: pictures build/trshot/sit_<tag>_NN_<what>.png of the test's sitting down and getting up (with the HUD)
     }
     auto shoot = [&](const char* what) {
-        if (S.test_tag.empty() || !pending_screenshot_path_.empty()) return;
+        if (S.test_tag.empty() || !eng.pending_screenshot_path_.empty()) return;
         char b[256];
         std::snprintf(b, sizeof(b), "build/trshot/sit_%s_%02d_%s.png", S.test_tag.c_str(), ++S.test_n, what);
-        pending_screenshot_path_ = b; pending_shot_ui_ = true;
+        eng.pending_screenshot_path_ = b; eng.pending_shot_ui_ = true;
         log::infof("[sit] picture %s", b);
     };
     if (S.test_at > 0 && !S.list.empty()) {
-        const int f = int(frame_number_);
+        const int f = int(eng.frame_number_);
         if (f == S.test_at - 400 || f == S.test_at - 30) {
             if (f == S.test_at - 400 || S.test_seat < 0) {
-                const glm::vec2 from = S.test_xz ? S.test_p : glm::vec2(player_.position.x, player_.position.z);
+                const glm::vec2 from = S.test_xz ? S.test_p : glm::vec2(eng.player_.position.x, eng.player_.position.z);
                 float bd = 1e18f; S.test_seat = -1;
                 for (size_t i = 0; i < S.list.size(); ++i) {
                     const int k = sc::kind_of(S.list[i].kind);
@@ -153,10 +160,10 @@ void VulkanEngine::seat_input(InputFrame& in, float dt) {
                 const sc::Spot sp = spot_of(S.list[size_t(S.test_seat)]);
                 const float floor = sp.p.y - seat_height(sp.kind);
                 const glm::vec3 stand = sc::stand_candidates(sp, floor).front();
-                player_.position = stand + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.05f, 0.0f);
-                player_.velocity = glm::vec3(0.0f); prev_player_position_ = player_.position;
+                eng.player_.position = stand + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.05f, 0.0f);
+                eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = eng.player_.position;
                 const glm::vec3 to = sp.p - stand;
-                player_.yaw = std::atan2(to.x, -to.z); player_.pitch = -0.25f;
+                eng.player_.yaw = std::atan2(to.x, -to.z); eng.player_.pitch = -0.25f;
                 log::infof("[sit] test: by the %s at (%.2f, %.2f, %.2f), seat %d, its way %.2f rad", kind_name(sp.kind), double(sp.p.x), double(sp.p.y), double(sp.p.z), S.test_seat, double(sp.yaw));
             } else if (f == S.test_at - 400) log::error("[sit] test: no free seat of that kind");
         }
@@ -174,7 +181,7 @@ void VulkanEngine::seat_input(InputFrame& in, float dt) {
     if (P.active) {
         const bool move = in.fwd || in.back || in.left || in.right || std::abs(in.move_x) > 0.5f || std::abs(in.move_y) > 0.5f;
         if (!move && !in.jump) S.moved_free = true;
-        if (S.moved_free && (move || in.jump) && !P.leaving && !talk_active()) seat_get_up_(in.jump ? "a jump" : "a movement key");
+        if (S.moved_free && (move || in.jump) && !P.leaving && !eng.sys<TalkSys>().talk_active()) seat_get_up_(in.jump ? "a jump" : "a movement key");
         in.fwd = in.back = in.left = in.right = in.jump = in.sprint = in.crawl = false;       // (nothing walks him off the seat: the root is ours)
         in.move_x = in.move_y = 0.0f;
         if (!P.leaving) {
@@ -186,19 +193,19 @@ void VulkanEngine::seat_input(InputFrame& in, float dt) {
             if (P.leave_phase >= 1.0f) {
                 P = PlayerSeat{};
                 S.held = -1;
-                player_.position = S.stand + glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
-                player_.velocity = glm::vec3(0.0f); prev_player_position_ = player_.position;
-                player_.on_ground = true;
+                eng.player_.position = S.stand + glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+                eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = eng.player_.position;
+                eng.player_.on_ground = true;
                 if (log_sit()) log::infof("[sit] up: stands at (%.2f, %.2f, %.2f)", double(S.stand.x), double(S.stand.y), double(S.stand.z));
             }
         }
     }
     // ---- the seat the prompt offers: free, within reach, roughly ahead; a talk at hand first ----
-    if (!(S.test_at > 0 && int(frame_number_) == S.test_at)) S.offer = -1;
-    const bool can = !P.active && state_ == State::Playing && hud_mode() == HudMode::OnFoot && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !sys<SpeedboatsSys>().boat_driving() &&
-                     !car_entry_busy() && !sleep_busy() && !fly_mode_ && !terrain_edit_mode_ && !talk_active() && !player_swimming_ && player_.on_ground;
-    if (can && S.offer < 0 && !S.list.empty() && !talk_offered()) {
-        const glm::vec3 feet = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+    if (!(S.test_at > 0 && int(eng.frame_number_) == S.test_at)) S.offer = -1;
+    const bool can = !P.active && eng.state_ == State::Playing && eng.sys<HudSys>().hud_mode() == HudMode::OnFoot && !eng.jeep_driving() && eng.jeep_ride_ < 0 && !eng.sys<PilotSys>().pilot_flying() && !eng.sys<SpeedboatsSys>().boat_driving() &&
+                     !eng.sys<CarSeatsSys>().car_entry_busy() && !sleep_busy() && !eng.fly_mode_ && !eng.terrain_edit_mode_ && !eng.sys<TalkSys>().talk_active() && !eng.player_swimming_ && eng.player_.on_ground;
+    if (can && S.offer < 0 && !S.list.empty() && !eng.sys<TalkSys>().talk_offered()) {
+        const glm::vec3 feet = eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
         std::vector<sc::Spot> spots; std::vector<int> idx;
         for (size_t i = 0; i < S.list.size(); ++i) {
             const npc::World::SeatInfo& s = S.list[i];
@@ -209,14 +216,14 @@ void VulkanEngine::seat_input(InputFrame& in, float dt) {
             sp.free = !s.taken && !(s.player && !held_here) && !seat_somebody_at_(s.p, 0.42f, 0.45f);
             spots.push_back(sp); idx.push_back(int(i));
         }
-        const int c = sc::choose(spots, feet, player_.forward());
+        const int c = sc::choose(spots, feet, eng.player_.forward());
         if (c >= 0) S.offer = idx[size_t(c)];
     }
     // ---- the seats held for the players (the host's): his own - sat on or offered while he stands by it - and the others' ----
-    if (npc_ && !npc_->replica()) {
+    if (eng.npc_ && !eng.npc_->replica()) {
         std::vector<int> held;
         if (P.active && S.held >= 0) held.push_back(S.held);
-        else if (S.offer >= 0 && glm::length(glm::vec2(player_.velocity.x, player_.velocity.z)) < 1.5f) held.push_back(S.offer);
+        else if (S.offer >= 0 && glm::length(glm::vec2(eng.player_.velocity.x, eng.player_.velocity.z)) < 1.5f) held.push_back(S.offer);
         if (mp)
             for (const MpAvatar& a : mp->avatars) {
                 if (!a.id || !(a.st.seat & kSeatOn)) continue;
@@ -226,16 +233,16 @@ void VulkanEngine::seat_input(InputFrame& in, float dt) {
                 if (best >= 0) held.push_back(best);
             }
         if (held != S.mine || !held.empty()) {
-            const int n = npc_->set_player_seats(held);
+            const int n = eng.npc_->set_player_seats(held);
             if (log_sit() && (n > 0 || held != S.mine)) log::infof("[sit] seats held for the players: %zu (%d asked to leave one)", held.size(), n);
         }
         S.mine = held;
     } else S.mine.clear();
 }
 
-bool VulkanEngine::seat_use() {
-    if (!seat_ || state_ != State::Playing) return false;
-    SeatState& S = *seat_;
+bool RestSys::seat_use() {
+    if (!eng.seat_ || eng.state_ != State::Playing) return false;
+    SeatState& S = *eng.seat_;
     PlayerSeat& P = S.seat;
     if (P.active) {
         if (!P.leaving) seat_get_up_("E");
@@ -248,34 +255,34 @@ bool VulkanEngine::seat_use() {
     S.held = S.offer;
     P = PlayerSeat{};
     P.active = true; P.kind = sp.kind; P.seat_pos = s.p; P.seat_yaw = s.yaw;
-    const glm::vec3 feet = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+    const glm::vec3 feet = eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
     S.floor_y = feet.y; S.came_from = feet;
-    S.path.from = feet; S.path.from_yaw = player_.yaw;
+    S.path.from = feet; S.path.from_yaw = eng.player_.yaw;
     S.path.to = sc::seated_root(sp, S.floor_y); S.path.to_yaw = s.yaw;
-    S.root = feet; S.stand_pitch = player_.pitch;
+    S.root = feet; S.stand_pitch = eng.player_.pitch;
     S.moved_free = false;
-    holstered_ = true; flashlight_on_ = false;       // (empty hands to sit down; 1 / 2 / 3 take one again once he is up)
+    eng.holstered_ = true; eng.flashlight_on_ = false;       // (empty hands to sit down; 1 / 2 / 3 take one again once he is up)
     log::infof("[sit] %s on the %s at (%.2f, %.2f, %.2f), %.2f m from where he stood", sc::lying(sp.kind) ? "lies down" : "sits down", kind_name(sp.kind),
                double(s.p.x), double(s.p.y), double(s.p.z), double(glm::length(glm::vec2(s.p.x - feet.x, s.p.z - feet.z))));
     return true;
 }
 
 // Up: where he will stand - the first free place beside the seat (game/seat_choice.h stand_spot) - and the getting up begins.
-void VulkanEngine::seat_get_up_(const char* why) {
-    SeatState& S = *seat_;
+void RestSys::seat_get_up_(const char* why) {
+    SeatState& S = *eng.seat_;
     PlayerSeat& P = S.seat;
     sc::Spot sp; sp.p = P.seat_pos; sp.yaw = P.seat_yaw; sp.kind = P.kind;
-    rebuild_tick_aabbs();
+    eng.sys<PropsSys>().rebuild_tick_aabbs();
     auto free = [&](glm::vec3 feet) {
         const glm::vec3 c = feet + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.04f, 0.0f);
         const collision::AABB me{ c - game::Player::kHalfExtents + glm::vec3(0.02f), c + game::Player::kHalfExtents - glm::vec3(0.02f) };
-        for (const collision::AABB& b : tick_aabbs_) if (collision::aabb_overlap(me, b)) return false;      // (furniture, a wall, a car)
-        if (sample_terrain_height(feet.x, feet.z) > feet.y + 0.35f) return false;                             // (in a bank of sand)
+        for (const collision::AABB& b : eng.tick_aabbs_) if (collision::aabb_overlap(me, b)) return false;      // (furniture, a wall, a car)
+        if (eng.sample_terrain_height(feet.x, feet.z) > feet.y + 0.35f) return false;                             // (in a bank of sand)
         return !seat_somebody_at_(feet, 0.55f, 0.6f);                                       // (nobody stands or sits there)
     };
     bool found = false;
     S.stand = sc::stand_spot(sp, S.floor_y, S.came_from, free, &found);
-    S.stand.y = std::max(S.stand.y, sample_terrain_height(S.stand.x, S.stand.z));
+    S.stand.y = std::max(S.stand.y, eng.sample_terrain_height(S.stand.x, S.stand.z));
     S.leave_from = S.root;
     P.leaving = true; P.leave_phase = 0.0f;
     log::infof("[sit] gets up (%s); stands at (%.2f, %.2f, %.2f)%s", why, double(S.stand.x), double(S.stand.y), double(S.stand.z),
@@ -283,73 +290,73 @@ void VulkanEngine::seat_get_up_(const char* why) {
 }
 
 // Each physics tick while on a seat: the root where the phases put it; turned to the seat's way during the approach.
-void VulkanEngine::seat_place_player() {
+void RestSys::seat_place_player() {
     if (!seat_busy()) return;
-    SeatState& S = *seat_;
+    SeatState& S = *eng.seat_;
     const PlayerSeat& P = S.seat;
-    player_.position = S.root + glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
-    player_.velocity = glm::vec3(0.0f);
-    player_.on_ground = true;
-    player_.crouch_factor = 0.0f;
-    player_.step_smooth_offset = player_.step_smooth_vel = player_.step_smooth_prev = 0.0f;
+    eng.player_.position = S.root + glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+    eng.player_.velocity = glm::vec3(0.0f);
+    eng.player_.on_ground = true;
+    eng.player_.crouch_factor = 0.0f;
+    eng.player_.step_smooth_offset = eng.player_.step_smooth_vel = eng.player_.step_smooth_prev = 0.0f;
     if (!P.leaving && P.phase < 1.0f) {
-        player_.yaw = sc::approach_yaw(S.path, P.phase);
-        if (sc::lying(P.kind)) player_.pitch = glm::mix(S.stand_pitch, sc::settle_pitch(P.kind, S.stand_pitch), sc::smooth(0.4f, 1.0f, P.phase));
-    } else if (!P.leaving && !tps_active()) {
+        eng.player_.yaw = sc::approach_yaw(S.path, P.phase);
+        if (sc::lying(P.kind)) eng.player_.pitch = glm::mix(S.stand_pitch, sc::settle_pitch(P.kind, S.stand_pitch), sc::smooth(0.4f, 1.0f, P.phase));
+    } else if (!P.leaving && !eng.sys<BodySys>().tps_active()) {
         // (seated, first person: the look within the neck's and the trunk's turn of the seat's way)
         const float lim = sc::look_limit(P.kind);
-        const float d = sc::angle_lerp(P.seat_yaw, player_.yaw, 1.0f) - P.seat_yaw;
-        if (std::abs(d) > lim) player_.yaw = P.seat_yaw + (d > 0.0f ? lim : -lim);
+        const float d = sc::angle_lerp(P.seat_yaw, eng.player_.yaw, 1.0f) - P.seat_yaw;
+        if (std::abs(d) > lim) eng.player_.yaw = P.seat_yaw + (d > 0.0f ? lim : -lim);
     }
 }
 
 // The camera: first person the eye low in the seat (the posed head when there is one), third person an orbit round him.
-bool VulkanEngine::seat_view(glm::vec3& eye, glm::mat4& view, bool tps) {
+bool RestSys::seat_view(glm::vec3& eye, glm::mat4& view, bool tps) {
     if (!seat_busy()) return false;
-    SeatState& S = *seat_;
+    SeatState& S = *eng.seat_;
     const PlayerSeat& P = S.seat;
     sc::Spot sp; sp.p = P.seat_pos; sp.yaw = P.seat_yaw; sp.kind = P.kind;
     const float k = sc::down(P.phase, P.leaving, P.leave_phase);
-    const bool posed = S.pose_eye_frame + 1 >= uint64_t(frame_number_) && S.pose_eye_frame != ~uint64_t(0);
-    const glm::vec3 stand_eye = player_.eye_position();      // (the caller has the drawn position in place)
+    const bool posed = S.pose_eye_frame + 1 >= uint64_t(eng.frame_number_) && S.pose_eye_frame != ~uint64_t(0);
+    const glm::vec3 stand_eye = eng.player_.eye_position();      // (the caller has the drawn position in place)
     const glm::vec3 head = posed ? S.pose_eye : glm::mix(stand_eye, sc::seated_eye(sp), k);
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     if (!tps) {
         eye = head;
-        view = glm::lookAt(eye, eye + player_.forward(), up);
+        view = glm::lookAt(eye, eye + eng.player_.forward(), up);
         return true;
     }
     // Third person: round the head, at the look's yaw; a little above it, not under the seat; short of what stands behind him
     // (a parasol's pole, the bar's counter, a wall). Low enough to stay under a parasol's canopy.
-    const glm::vec3 fl(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
-    const float el = glm::clamp(0.22f - player_.pitch, -0.05f, 0.32f);
+    const glm::vec3 fl(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw));
+    const float el = glm::clamp(0.22f - eng.player_.pitch, -0.05f, 0.32f);
     const glm::vec3 dir = glm::normalize(-fl * std::cos(el) + up * std::sin(el));
     const glm::vec3 pivot = head - up * 0.08f;
     float len = 2.3f;
-    if (const PhysicsWorld* ph = physics_.get()) { const PhysicsWorld::RayHit h = ph->raycast(pivot, dir, len); if (h.hit) len = std::min(len, h.distance); }
+    if (const PhysicsWorld* ph = eng.physics_.get()) { const PhysicsWorld::RayHit h = ph->raycast(pivot, dir, len); if (h.hit) len = std::min(len, h.distance); }
     const glm::vec3 far_end = pivot + dir * len;
-    for (size_t i = 0; i < std::min(tick_static_count_, tick_aabbs_.size()); ++i) {
+    for (size_t i = 0; i < std::min(eng.tick_static_count_, eng.tick_aabbs_.size()); ++i) {
         float t;
-        if (collision::segment_aabb(pivot, far_end, tick_aabbs_[i].min, tick_aabbs_[i].max, t) && t > 0.0f) len = std::min(len, t * len);
+        if (collision::segment_aabb(pivot, far_end, eng.tick_aabbs_[i].min, eng.tick_aabbs_[i].max, t) && t > 0.0f) len = std::min(len, t * len);
     }
     len = std::max(0.35f, len - 0.2f);
     eye = pivot + dir * len;
-    eye.y = std::max(eye.y, sample_terrain_height(eye.x, eye.z) + 0.25f);
+    eye.y = std::max(eye.y, eng.sample_terrain_height(eye.x, eye.z) + 0.25f);
     view = glm::lookAt(eye, pivot + fl * 0.35f, up);
     return true;
 }
 
 // First person while he is down in the seat and no seated pose is drawn: the standing body round a seated eye is not shown.
-void VulkanEngine::seat_after_body() {
-    if (!seat_busy() || tps_active()) return;
-    const SeatState& S = *seat_;
-    const bool posed = S.pose_eye_frame + 1 >= uint64_t(frame_number_) && S.pose_eye_frame != ~uint64_t(0);
-    if (!posed && sc::down(S.seat.phase, S.seat.leaving, S.seat.leave_phase) > 0.2f) body_drawn_ = false;
+void RestSys::seat_after_body() {
+    if (!seat_busy() || eng.sys<BodySys>().tps_active()) return;
+    const SeatState& S = *eng.seat_;
+    const bool posed = S.pose_eye_frame + 1 >= uint64_t(eng.frame_number_) && S.pose_eye_frame != ~uint64_t(0);
+    if (!posed && sc::down(S.seat.phase, S.seat.leaving, S.seat.leave_phase) > 0.2f) eng.body_drawn_ = false;
 }
 
-void VulkanEngine::seat_net(net::PlayerState& ls) const {
+void RestSys::seat_net(net::PlayerState& ls) const {
     if (!seat_busy()) return;
-    const PlayerSeat& P = seat_->seat;
+    const PlayerSeat& P = eng.seat_->seat;
     ls.seat = uint8_t(kSeatOn | (P.leaving ? kSeatLeaving : 0) | (uint8_t(P.kind) & kSeatKindMask));
     ls.seat_t = P.leaving ? P.leave_phase : P.phase;
     ls.seat_x = P.seat_pos.x; ls.seat_y = P.seat_pos.y; ls.seat_z = P.seat_pos.z;
@@ -357,14 +364,14 @@ void VulkanEngine::seat_net(net::PlayerState& ls) const {
 }
 
 // The prompt at a free seat; "GET UP" while seated.
-void VulkanEngine::seat_hud() {
-    if (!seat_ || state_ != State::Playing) return;
-    const SeatState& S = *seat_;
+void RestSys::seat_hud() {
+    if (!eng.seat_ || eng.state_ != State::Playing) return;
+    const SeatState& S = *eng.seat_;
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y, s = hud::scale(H);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
-    const std::string key = bind_label(Action::Use);
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
+    const std::string key = eng.sys<HudSys>().bind_label(Action::Use);
     if (!S.seat.active) {
         if (S.offer >= 0 && size_t(S.offer) < S.list.size())
             hud::key_prompt(dl, fs, s, W * 0.5f, H * 0.62f, key.c_str(), sc::lying(sc::kind_of(S.list[size_t(S.offer)].kind)) ? "LIE DOWN" : "SIT");

@@ -5,6 +5,9 @@
 // Split out of setup.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/plants.h"
 #include "engine/shadow_map_format.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/cache_dir.h"
@@ -367,7 +370,7 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     }
     // No fragment modules for unused variants. The large builds own their
     // SPIR-V and module only while they are actually compiling.
-    init_terrain_water_pass();
+    sys<WaterSys>().init_terrain_water_pass();
     // THE GROUND SHADER THIS WEATHER DRAWS FIRST (2026-12-25: without snow the full one, winter and all, was compiled for minutes
     // before the summer one the picture was waiting for). The other comes last, for when the weather turns.
     const bool snow = rt_.season == 3 || std::getenv("VIBE_NO_SUMMER_SHADER");
@@ -447,7 +450,7 @@ void VulkanEngine::finish_terrain_raymarch_pipeline(int mode) {
     if (terrain_lite_lr_build_.valid() &&
         (mode == 2 || terrain_lite_lr_build_.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)) {
         terrain_raymarch_lite_lr_pipeline_ = terrain_lite_lr_build_.get();
-        if (mode != 2 && render::terrain_path(rt_.terrain_raymarch_enabled, terrain_patches_on(),
+        if (mode != 2 && render::terrain_path(rt_.terrain_raymarch_enabled, sys<GroundSys>().terrain_patches_on(),
                                              rt_.terrain_raymarch_scale) == render::TerrainPath::Low)
             tr_lowres_recreate_pending_ = true;
     }
@@ -496,7 +499,7 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
     // shutdown, and presenting "loading" frames here (as the wait at start-up does) ran into
     // frame generation timing out on them: a device-lost error on the way out.
     for (auto& f : terrain_rm_build_) if (f.valid()) f.wait();
-    destroy_terrain_water_pass();
+    sys<WaterSys>().destroy_terrain_water_pass();
     if (terrain_water_build_.valid()) terrain_water_build_.wait();
     finish_terrain_raymarch_pipeline();          // (all ready now: just collects them)
     if (terrain_raymarch_lite_pipeline_)    vkDestroyPipeline(device_, terrain_raymarch_lite_pipeline_, nullptr);
@@ -672,7 +675,7 @@ void VulkanEngine::destroy_terrain_water_pipeline() {
 // world pass with depth-test LESS_OR_EQUAL so the already-prepass-
 // populated cube/castle depths properly occlude the procedural surface.
 bool VulkanEngine::tr_use_lowres() const {
-    return tr_->lowres_targets && render::terrain_path(rt_.terrain_raymarch_enabled, terrain_patches_on(),
+    return tr_->lowres_targets && render::terrain_path(rt_.terrain_raymarch_enabled, sys<GroundSys>().terrain_patches_on(),
                                 rt_.terrain_raymarch_scale) == render::TerrainPath::Low;
 }
 
@@ -681,8 +684,8 @@ bool VulkanEngine::tr_use_lowres() const {
 // hit far too early (terrain_raymarch.frag, "starts there too"). What else hangs on the march -
 // the shadow terms, the start at the hit, the shading rate - is for the full-resolution pass only.
 bool VulkanEngine::terrain_march_wanted() const {
-    return render::needs_march(rt_.terrain_raymarch_enabled,rt_.terrain_rm_prepass,terrain_patches_on(),
-                               rt_.terrain_rm_shade_lo,rt_.grass_enabled && rt_.grass_raymarch_enabled && !turf_on());
+    return render::needs_march(rt_.terrain_raymarch_enabled,rt_.terrain_rm_prepass,sys<GroundSys>().terrain_patches_on(),
+                               rt_.terrain_rm_shade_lo,rt_.grass_enabled && rt_.grass_raymarch_enabled && !sys<PlantsSys>().turf_on());
 }
 
 bool VulkanEngine::tr_march_prepass_on() const {
@@ -690,7 +693,7 @@ bool VulkanEngine::tr_march_prepass_on() const {
 }
 
 void VulkanEngine::init_terrain_raymarch_lowres() {
-    const auto path = render::terrain_path(rt_.terrain_raymarch_enabled, terrain_patches_on(),
+    const auto path = render::terrain_path(rt_.terrain_raymarch_enabled, sys<GroundSys>().terrain_patches_on(),
                                            rt_.terrain_raymarch_scale);
     bool low = path == render::TerrainPath::Low;
     if (low && !terrain_raymarch_lite_lr_pipeline_ && !tr_->lite_lr_queued) {

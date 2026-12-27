@@ -8,6 +8,7 @@
 // game_loop_test.cpp (the script's input, the keys), player_body.cpp (the metrics after the pose), world_render.cpp
 // compute_frame_view (the lab's cameras), vk_engine.cpp (the overlay), settings.cpp (a lab run never saves settings).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -190,18 +191,18 @@ bool animlab_active() { return lab_on(); }
 // ---------------------------------------------------------------------------------------------------------------------
 // The floor: meshes (drawn as the castle's parts are), collider boxes, sloping pads - laid over the sea where it can (a
 // plain horizon, nothing streams in round it), else over the lowest ground of a few candidates.
-void VulkanEngine::animlab_build_world() {
+void BodySys::animlab_build_world() {
     if (!lab_on()) return;
     LabState& S = L();
     static const glm::vec2 kCand[] = { { 2700.0f, 300.0f }, { 2700.0f, 900.0f }, { 3000.0f, 0.0f }, { 3200.0f, 600.0f }, { 2500.0f, -500.0f }, { -2500.0f, 0.0f } };
     float best = 1e9f; glm::vec2 at = kCand[0];
     for (const glm::vec2& c : kCand) {
         float mx = -1e9f;
-        for (int i = -4; i <= 4; ++i) for (int j = -4; j <= 4; ++j) mx = std::max(mx, sample_terrain_height(c.x + 11.0f * float(i), c.y + 11.0f * float(j)));
+        for (int i = -4; i <= 4; ++i) for (int j = -4; j <= 4; ++j) mx = std::max(mx, eng.sample_terrain_height(c.x + 11.0f * float(i), c.y + 11.0f * float(j)));
         if (mx < best) { best = mx; at = c; }
-        if (mx < rt_.water_level - 3.0f) break;
+        if (mx < eng.rt_.water_level - 3.0f) break;
     }
-    const float top = std::max(best, rt_.water_level) + 5.0f;
+    const float top = std::max(best, eng.rt_.water_level) + 5.0f;
     S.origin = glm::vec3(at.x, top, at.y);
     if (const char* e = std::getenv("VIBE_ANIMLAB_AT")) std::sscanf(e, "%f,%f,%f", &S.origin.x, &S.origin.y, &S.origin.z);      // VIBE_ANIMLAB_AT=<x>,<y>,<z>: the lab's floor (its top middle) there instead
     const glm::vec3 O = S.origin;
@@ -244,10 +245,10 @@ void VulkanEngine::animlab_build_world() {
         quad(m, p[0], p[3], p[7], p[4]);      // -x
     };
     for (const lab::Box& b : boxes) {
-        world_.aabbs.push_back(collision::AABB{ O + b.lo, O + b.hi });
+        eng.world_.aabbs.push_back(collision::AABB{ O + b.lo, O + b.hi });
         if (b.paint != lab::Paint::Ramp) box(meshes[int(b.paint)], O + b.lo, O + b.hi);      // (the ramps' boxes are under the ramp's surface: it is drawn below)
     }
-    for (const lab::Pad& p : pads) drive_pads_.push_back({ O.x + p.x0, O.z + p.z0, O.x + p.x1, O.z + p.z1, O.y + p.h0, O.y + p.h1 });
+    for (const lab::Pad& p : pads) eng.drive_pads_.push_back({ O.x + p.x0, O.z + p.z0, O.x + p.x1, O.z + p.z1, O.y + p.h0, O.y + p.h1 });
     // the ramps' surfaces and sides
     for (const lab::Ramp& r : lab::kRamps) {
         game::LevelMesh& m = meshes[int(lab::Paint::Ramp)];
@@ -271,24 +272,24 @@ void VulkanEngine::animlab_build_world() {
         }
     }
     int parts = 0;
-    for (auto& m : meshes) if (!m.idx.empty()) { world_.meshes.push_back(std::move(m)); ++parts; }
+    for (auto& m : meshes) if (!m.idx.empty()) { eng.world_.meshes.push_back(std::move(m)); ++parts; }
     S.placed = true;
     log::infof("[animlab] the lab's floor at (%.1f, %.2f, %.1f) (ground under it at most %.1f, sea %.1f): %zu boxes, %zu sloping pads, %d mesh parts",
-               double(O.x), double(O.y), double(O.z), double(best), double(rt_.water_level), boxes.size(), pads.size(), parts);
+               double(O.x), double(O.y), double(O.z), double(best), double(eng.rt_.water_level), boxes.size(), pads.size(), parts);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Every frame before the game reads the input: the lab's keys, the script's input, the spot.
-void VulkanEngine::animlab_input(InputFrame& in) {
-    if (!lab_on() || !L().placed || state_ != State::Playing) return;
+void BodySys::animlab_input(InputFrame& in) {
+    if (!lab_on() || !L().placed || eng.state_ != State::Playing) return;
     LabState& S = L();
-    const float dt = std::clamp(last_frame_dt_, 0.0f, 0.1f);
+    const float dt = std::clamp(eng.last_frame_dt_, 0.0f, 0.1f);
     auto put = [&](const lab::Spot& sp) {
-        player_.position = S.origin + glm::vec3(sp.xz.x, 0.9f + 0.03f, sp.xz.y);
-        player_.velocity = glm::vec3(0.0f);
-        player_.yaw = sp.yaw; player_.pitch = 0.0f;
-        player_.on_ground = false; player_.vault = {};
-        prev_player_position_ = player_.position;
+        eng.player_.position = S.origin + glm::vec3(sp.xz.x, 0.9f + 0.03f, sp.xz.y);
+        eng.player_.velocity = glm::vec3(0.0f);
+        eng.player_.yaw = sp.yaw; eng.player_.pitch = 0.0f;
+        eng.player_.on_ground = false; eng.player_.vault = {};
+        eng.prev_player_position_ = eng.player_.position;
     };
     auto begin = [&](int k) {
         S.cur = k; S.t = 0.0f; S.cap_view = -1; for (auto& c : S.cap_files) c.clear();
@@ -297,21 +298,21 @@ void VulkanEngine::animlab_input(InputFrame& in) {
     };
     if (!S.started) {
         S.started = true;
-        S.start_frame = int(frame_number_);
+        S.start_frame = int(eng.frame_number_);
         if (const char* o = std::getenv("VIBE_ANIMLAB_OUT")) S.out = o;      // VIBE_ANIMLAB_OUT=<path prefix>: where the lab writes <prefix>.csv and its strips <prefix>_<scenario>_<view>.png (build/trshot/animlab)
         { const char* c = std::getenv("VIBE_ANIMLAB_CAPTURE"); S.capture = c && *c && std::strcmp(c, "0") != 0; }      // VIBE_ANIMLAB_CAPTURE=1: each scenario also writes two strips of 12 frames over a second, from the side and over the shoulder (and the frames themselves)
         std::string bad;
         S.queue = lab::parse_list(std::getenv("VIBE_ANIMLAB"), &bad);      // VIBE_ANIMLAB=1 | all | <scenario>,...: start in the animation lab (as --animlab); with names: run those scenarios one after the other, then end a timed run
         if (!bad.empty()) log::warnf("[animlab] unknown scenarios: %s", bad.c_str());
         S.scripted = !S.queue.empty();
-        rt_.day_night_enabled = false; rt_.time_of_day = 13.0f; rt_.weather_enabled = false;      // (plain midday light; a lab run never saves settings)
-        game_.third_person = !(std::getenv("VIBE_ANIMLAB_VIEW") && std::strcmp(std::getenv("VIBE_ANIMLAB_VIEW"), "fp") == 0);      // VIBE_ANIMLAB_VIEW=fp: the lab in the player's own view (2026-12-14, "crosshair": the barrel to the crosshair there too)
-        weapon_ = 2; holstered_ = false;
+        eng.rt_.day_night_enabled = false; eng.rt_.time_of_day = 13.0f; eng.rt_.weather_enabled = false;      // (plain midday light; a lab run never saves settings)
+        eng.game_.third_person = !(std::getenv("VIBE_ANIMLAB_VIEW") && std::strcmp(std::getenv("VIBE_ANIMLAB_VIEW"), "fp") == 0);      // VIBE_ANIMLAB_VIEW=fp: the lab in the player's own view (2026-12-14, "crosshair": the barrel to the crosshair there too)
+        eng.weapon_ = 2; eng.holstered_ = false;
         put(lab::kRunSpot);
         log::infof("[animlab] the lab: %zu scenarios queued; keys F4 help, F5 camera, F6 next scenario (shift: all), F7 stop / reset, F8 capture", S.queue.size());
     }
     // the lab's own keys (edges): F4 help, F5 camera, F6 next scenario / shift all, F7 stop and reset the numbers, F8 capture
-    GLFWwindow* w = window_ ? window_->handle() : nullptr;
+    GLFWwindow* w = eng.window_ ? eng.window_->handle() : nullptr;
     const int keys[5] = { GLFW_KEY_F4, GLFW_KEY_F5, GLFW_KEY_F6, GLFW_KEY_F7, GLFW_KEY_F8 };
     for (int i = 0; i < 5; ++i) {
         const bool d = w && glfwGetKey(w, keys[i]) == GLFW_PRESS;
@@ -331,7 +332,7 @@ void VulkanEngine::animlab_input(InputFrame& in) {
         S.keys_prev[i] = d;
     }
     // the script: settle at the spot, then the steps, then the result and the next
-    if (S.cur < 0 && !S.queue.empty() && int(frame_number_) - S.start_frame > 30) {
+    if (S.cur < 0 && !S.queue.empty() && int(eng.frame_number_) - S.start_frame > 30) {
         const int k = S.queue.front();
         S.queue.erase(S.queue.begin());
         begin(k);
@@ -350,8 +351,8 @@ void VulkanEngine::animlab_input(InputFrame& in) {
         in.fire_held = !settling && c.fire; in.fire = in.fire_held;
         in.jump = false; in.crawl = false;
         in.mouse_dx = in.mouse_dy = 0.0; in.look_x = in.look_y = 0.0f;
-        player_.yaw = sc.spot.yaw + c.yaw;
-        player_.pitch = c.pitch;
+        eng.player_.yaw = sc.spot.yaw + c.yaw;
+        eng.player_.pitch = c.pitch;
         // capture: from the side over [2, 3) s of the steps, over the shoulder (the aim's framing, camera 4) over [3.25, 4.25),
         // from behind, wider (camera 5) over [4.5, 5.5) - 12 frames each; each camera is in place a few frames before its first
         // picture (a cut smears the first frames: the temporal filters)
@@ -361,10 +362,10 @@ void VulkanEngine::animlab_input(InputFrame& in) {
             int view = -1;
             for (int w = 0; w < 3; ++w) if (st >= c0 - 0.2f + 1.25f * float(w) && st < c0 + 1.0f + 1.25f * float(w)) view = w;
             if (view != S.cap_view) { S.cap_view = view; S.cap_next = c0 + 1.25f * float(std::max(view, 0)); S.cap_n = 0; }
-            if (view >= 0 && st >= S.cap_next && S.cap_n < 12 && pending_screenshot_path_.empty()) {
+            if (view >= 0 && st >= S.cap_next && S.cap_n < 12 && eng.pending_screenshot_path_.empty()) {
                 char p[512];
                 std::snprintf(p, sizeof(p), "%s_%s_%s_%02d.png", S.out.c_str(), sc.name, kCapName[view], S.cap_n);
-                pending_screenshot_path_ = p;
+                eng.pending_screenshot_path_ = p;
                 S.cap_files[view].push_back(p);
                 ++S.cap_n; S.cap_next += 1.0f / 12.0f;
             }
@@ -380,10 +381,10 @@ void VulkanEngine::animlab_input(InputFrame& in) {
                 S.finished = true;
                 log::infof("[animlab] all scenarios done");
                 // a timed run (run.sh): its picture now (the overlay with every result), and the end soon after
-                if (opts_.max_frames > 0 && !opts_.screenshot_path.empty()) {
-                    opts_.screenshot_after_frames = int(frame_number_) + 20;
-                    opts_.max_frames = opts_.screenshot_after_frames + 20;
-                } else if (opts_.max_frames > 0) opts_.max_frames = int(frame_number_) + 5;
+                if (eng.opts_.max_frames > 0 && !eng.opts_.screenshot_path.empty()) {
+                    eng.opts_.screenshot_after_frames = int(eng.frame_number_) + 20;
+                    eng.opts_.max_frames = eng.opts_.screenshot_after_frames + 20;
+                } else if (eng.opts_.max_frames > 0) eng.opts_.max_frames = int(eng.frame_number_) + 5;
             }
         }
     } else {
@@ -393,12 +394,12 @@ void VulkanEngine::animlab_input(InputFrame& in) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // After the player's pose: the numbers of this frame.
-void VulkanEngine::animlab_after_pose() {
-    if (!lab_on() || !L().placed || !body_animator_ || !anim_set_.runtime) return;
+void BodySys::animlab_after_pose() {
+    if (!lab_on() || !L().placed || !eng.body_animator_ || !eng.anim_set_.runtime) return;
     LabState& S = L();
     if (S.cur >= 0 && S.t < lab::kSettle) return;             // (settling at the spot: not measured)
-    const float dt = std::clamp(last_frame_dt_, 0.0f, 0.1f);
-    const anim::IAnimationRuntime& rt = *anim_set_.runtime;
+    const float dt = std::clamp(eng.last_frame_dt_, 0.0f, 0.1f);
+    const anim::IAnimationRuntime& rt = *eng.anim_set_.runtime;
     if (S.j_hips < 0) {
         const anim::SkeletonDef& sk = rt.skeleton();
         S.j_hips = sk.find("Hips"); S.j_feet[0] = sk.find("LeftFoot"); S.j_feet[1] = sk.find("RightFoot");
@@ -406,23 +407,23 @@ void VulkanEngine::animlab_after_pose() {
                                "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot" })
             if (const int j = sk.find(n); j >= 0) { S.j_pop.push_back(j); S.j_pop_names.emplace_back(n); }
     }
-    const auto m = body_animator_->model();
-    const anim::AnimDebug& d = body_animator_->debug();
+    const auto m = eng.body_animator_->model();
+    const anim::AnimDebug& d = eng.body_animator_->debug();
     gm::Report& R = S.rep;
     R.seconds += dt; ++R.frames;
-    R.speed_sum += glm::length(glm::vec2(player_.velocity.x, player_.velocity.z));
-    const float feet_y = player_.position.y - 0.9f;
+    R.speed_sum += glm::length(glm::vec2(eng.player_.velocity.x, eng.player_.velocity.z));
+    const float feet_y = eng.player_.position.y - 0.9f;
     {   // (gait5: with VIBE_ANIMLAB_SLIDE_LOG, each start of a turn about's plant pivot, AnimTuning::turn_pivot_time)
         static bool was = false;
         if (std::getenv("VIBE_ANIMLAB_SLIDE_LOG") && d.pivot && !was)
             log::infof("[animlab] pivot %s t %.2f: speed %.2f anim %.2f, clip %s, contact %d%d", S.cur >= 0 ? lab::scenarios()[size_t(S.cur)].name : "-",
-                       double(S.t - lab::kSettle), double(d.speed), double(d.anim_speed), d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", int(d.contact[0]), int(d.contact[1]));
+                       double(S.t - lab::kSettle), double(d.speed), double(d.anim_speed), d.clip >= 0 ? eng.anim_set_.runtime->clip(d.clip).name.c_str() : "-", int(d.contact[0]), int(d.contact[1]));
         was = d.pivot;
     }
     for (int k = 0; k < 2; ++k) {
         const int j = S.j_feet[k];
         if (j < 0 || size_t(j) >= m.size()) continue;
-        const glm::vec3 p(body_model_ * glm::vec4(glm::vec3(m[size_t(j)][3]), 1.0f));
+        const glm::vec3 p(eng.body_model_ * glm::vec4(glm::vec3(m[size_t(j)][3]), 1.0f));
         const double before = R.slide.sum;
         R.slide.add(k, p, anim_ground_height(p.x, p.z, feet_y), d.contact[k], dt);
         // VIBE_ANIMLAB_SLIDE_LOG=<cm/s>: every planted foot that slides faster than that in one frame, with the animator's state (gait3)
@@ -430,9 +431,9 @@ void VulkanEngine::animlab_after_pose() {
         if (kSlideLog > 0.0f && R.slide.sum - before > double(kSlideLog))
             log::infof("[animlab] slide %s t %.2f foot %d %.0f cm/s: clip %s %.2f%s, lock %d%d contact %d%d lag %.3f %.3f, rate %.2f stride %.2f warp %.2f, speed %.2f anim %.2f, inert %.2f, mode %s, yaw %.3f, mbricks %d",
                        S.cur >= 0 ? lab::scenarios()[size_t(S.cur)].name : "-", double(S.t - lab::kSettle), k, R.slide.sum - before,
-                       d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", double(d.clip_time), d.mirrored ? " M" : "", int(d.locked[0]), int(d.locked[1]),
+                       d.clip >= 0 ? eng.anim_set_.runtime->clip(d.clip).name.c_str() : "-", double(d.clip_time), d.mirrored ? " M" : "", int(d.locked[0]), int(d.locked[1]),
                        int(d.contact[0]), int(d.contact[1]), double(d.lock_lag[0]), double(d.lock_lag[1]), double(d.rate), double(d.stride), double(d.warp), double(d.speed),
-                       double(d.anim_speed), double(d.inertial_energy), d.mode, double(player_.yaw), int(mbricks_player::policy_now().model));
+                       double(d.anim_speed), double(d.inertial_energy), d.mode, double(eng.player_.yaw), int(mbricks_player::policy_now().model));
     }
     if (S.j_hips >= 0 && size_t(S.j_hips) < m.size()) R.hips.add(m[size_t(S.j_hips)][3].x);
     R.switches.add_count(d.switches, dt);
@@ -441,12 +442,12 @@ void VulkanEngine::animlab_after_pose() {
     for (int j : S.j_pop) if (size_t(j) < m.size()) S.joints.push_back(glm::vec3(m[size_t(j)][3]));
     R.pop.add(S.joints, dt);
     R.mbricks.add(mbricks_player::policy_now().model);
-    const bool aiming = S.cur >= 0 ? lab::sample(lab::scenarios()[size_t(S.cur)], S.t - lab::kSettle).aim : body_aim_;
+    const bool aiming = S.cur >= 0 ? lab::sample(lab::scenarios()[size_t(S.cur)], S.t - lab::kSettle).aim : eng.body_aim_;
     if (aiming) {
         glm::vec3 target;
-        if (!tps_aim_target(target)) target = view_aim_point(player_.eye_position(), player_.forward());
-        const glm::vec3 mz(body_model_ * glm::vec4(body_animator_->muzzle_position(), 1.0f));
-        const glm::vec3 md = glm::mat3(body_model_) * body_animator_->muzzle_direction();
+        if (!tps_aim_target(target)) target = view_aim_point(eng.player_.eye_position(), eng.player_.forward());
+        const glm::vec3 mz(eng.body_model_ * glm::vec4(eng.body_animator_->muzzle_position(), 1.0f));
+        const glm::vec3 md = glm::mat3(eng.body_model_) * eng.body_animator_->muzzle_direction();
         R.aim.add(gm::angle_to_deg(mz, md, target));
     }
     S.clip = d.clip >= 0 ? rt.clip(d.clip).name : std::string("-");
@@ -454,19 +455,19 @@ void VulkanEngine::animlab_after_pose() {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The lab's cameras (compute_frame_view): side, top, orbit round the body's centre; false = the game's own.
-bool VulkanEngine::animlab_view(glm::vec3 body, glm::vec3& eye, glm::mat4& view) {
-    if (!lab_on() || !g_lab || state_ != State::Playing) return false;
+bool BodySys::animlab_view(glm::vec3 body, glm::vec3& eye, glm::mat4& view) {
+    if (!lab_on() || !g_lab || eng.state_ != State::Playing) return false;
     LabState& S = L();
     const int cam = S.cap_view >= 0 ? kCapCam[S.cap_view] : S.cam;
     if (cam == 0) return false;
-    const float base = S.cur >= 0 ? lab::scenarios()[size_t(S.cur)].spot.yaw : player_.yaw;
+    const float base = S.cur >= 0 ? lab::scenarios()[size_t(S.cur)].spot.yaw : eng.player_.yaw;
     const glm::vec3 f(std::sin(base), 0.0f, -std::cos(base)), r(std::cos(base), 0.0f, std::sin(base));
     const glm::vec3 c = body + glm::vec3(0.0f, 0.05f, 0.0f);
     if (cam == 4 || cam == 5) {
         // (the aim's framings: along the VIEW - its yaw, and for 4 half its pitch - from behind the chest. 4: 1.6 m back, 0.45 m right,
         //  a little over the shoulder, looking past the chest down the aim - the head to the hips in the picture (the game's field of view: mid-thigh would need 2 m), both
         //  shoulders and the gun's whole length; 5: 3.2 m back, 0.3 right, the whole body and the gun's line ahead)
-        const float vy = player_.yaw, vp = cam == 4 ? 0.5f * player_.pitch : 0.0f;
+        const float vy = eng.player_.yaw, vp = cam == 4 ? 0.5f * eng.player_.pitch : 0.0f;
         const glm::vec3 vf(std::sin(vy) * std::cos(vp), std::sin(vp), -std::cos(vy) * std::cos(vp)), vr(std::cos(vy), 0.0f, std::sin(vy));
         const glm::vec3 chest = c + glm::vec3(0.0f, 0.42f, 0.0f), up(0.0f, 1.0f, 0.0f);
         glm::vec3 at;
@@ -478,7 +479,7 @@ bool VulkanEngine::animlab_view(glm::vec3 body, glm::vec3& eye, glm::mat4& view)
     if (cam == 1) eye = c + r * 4.6f + glm::vec3(0.0f, 0.15f, 0.0f);
     else if (cam == 2) eye = c + glm::vec3(0.0f, 8.0f, 0.0f) - f * 2.5f;
     else {
-        S.orbit += std::clamp(last_frame_dt_, 0.0f, 0.1f) * glm::radians(25.0f);
+        S.orbit += std::clamp(eng.last_frame_dt_, 0.0f, 0.1f) * glm::radians(25.0f);
         eye = c + glm::vec3(std::sin(S.orbit) * 4.2f, 0.9f, std::cos(S.orbit) * 4.2f);
     }
     const glm::dvec3 e(eye);
@@ -488,7 +489,7 @@ bool VulkanEngine::animlab_view(glm::vec3 body, glm::vec3& eye, glm::mat4& view)
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The overlay: help, the live numbers, the results so far.
-void VulkanEngine::animlab_overlay() {
+void BodySys::animlab_overlay() {
     if (!lab_on() || !g_lab || !g_lab->placed) return;
     LabState& S = L();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
@@ -505,7 +506,7 @@ void VulkanEngine::animlab_overlay() {
     } else std::snprintf(line, sizeof(line), "ANIMATION LAB  free play %.1f s  (F7 resets the numbers)", double(S.free_t));
     add(head);
     const Result r = make_result(S, "");
-    std::snprintf(line, sizeof(line), "clip %s   speed %.2f m/s   camera: %s%s", S.clip.c_str(), double(glm::length(glm::vec2(player_.velocity.x, player_.velocity.z))),
+    std::snprintf(line, sizeof(line), "clip %s   speed %.2f m/s   camera: %s%s", S.clip.c_str(), double(glm::length(glm::vec2(eng.player_.velocity.x, eng.player_.velocity.z))),
                   kCamNames[S.cap_view >= 0 ? kCapCam[S.cap_view] : S.cam], S.capture ? "   CAPTURE on" : "");
     add(white);
     std::snprintf(line, sizeof(line), "foot slide %.1f cm/s (worst %.0f, planted %.0f %%)   hips sway %.2f cm rms / %.1f p2p", double(r.slide), double(r.slide_worst), double(r.planted),

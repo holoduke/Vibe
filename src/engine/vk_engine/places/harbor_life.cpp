@@ -7,6 +7,8 @@
 //   the cargo ship her horn as she comes in through the heads and before she leaves
 //   the trades     the nearest welder (npc.h kWorkWeld) and his sparks, the nearest fitter with a hammer
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/cargo_ship.h"
+#include "engine/vk_engine/systems/yachts.h"
 #include "engine/vk_engine/state/speedboat.h"
 #include "engine/cargo_ship.h"
 #include "engine/globe.h"
@@ -32,15 +34,15 @@ struct Life {
 
 // WHO DRIVES: a worker on each forklift's seat, one in the crane's cab (tools/harbor/harbor_kit.py has the seats). Views after
 // the NPC world's own (npc::kMaxViews on, as the story's passengers), moved by the machines' clocks - so the same on every machine.
-void VulkanEngine::harbor_people_views(std::vector<npc::View>& views) const {
-    if (!globe::current().home || glm::distance(glm::vec2(player_.position.x, player_.position.z), glm::vec2(kPort.x, kPort.z)) > 330.0f) return;
+void YachtsSys::harbor_people_views(std::vector<npc::View>& views) const {
+    if (!globe::current().home || glm::distance(glm::vec2(eng.player_.position.x, eng.player_.position.z), glm::vec2(kPort.x, kPort.z)) > 330.0f) return;
     static const bool off = std::getenv("VIBE_NO_NPC") != nullptr;
     if (off || views.empty()) return;
     npc::View none;
     none.kind = npc::Kind::Person; none.hidden = true; none.car = npc::kNoCar; none.pos = glm::vec3(0.0f, -20000.0f, 0.0f);
     while (views.size() < size_t(npc::kMaxViews)) { none.id = uint16_t(views.size()); views.push_back(none); }
     using Part = harbor_crane::Part;
-    const float t = anim_time_;
+    const float t = eng.anim_time_;
     const glm::vec3 seat[3] = { { 2.0f, 0.95f, -19.67f + harbor_crane::shuttle(Part::LiftA, t).south }, { 15.0f, 0.95f, -19.67f + harbor_crane::shuttle(Part::LiftB, t).south },
                                 { 46.45f + harbor_crane::pose(t).travel, 16.16f, -50.70f } };
     for (int i = 0; i < 3; ++i) {
@@ -52,21 +54,21 @@ void VulkanEngine::harbor_people_views(std::vector<npc::View>& views) const {
     }
 }
 
-void VulkanEngine::harbor_life_tick(float dt) {
-    if (!world_sound_ || !audio_) return;
-    const glm::vec3 ear = player_.eye_position();
+void YachtsSys::harbor_life_tick(float dt) {
+    if (!eng.world_sound_ || !eng.audio_) return;
+    const glm::vec3 ear = eng.player_.eye_position();
     const float away = glm::distance(glm::vec2(ear.x, ear.z), glm::vec2(kPort.x, kPort.z));
     const bool close_by = globe::current().home && away < 900.0f;
     auto voice = [&](uint32_t& h, ClipID clip, const sound_space::Shape& sh, bool on, glm::vec3 at, glm::vec3 vel, float level, float pitch) {
-        if (!on || level < 0.003f) { if (h) world_sound_->source_stop(h); h = 0; return; }
-        if (!h) h = world_sound_->source_start(clip, sh, true, 0.0f);
-        if (h) world_sound_->source_update(h, at, vel, level, pitch);
+        if (!on || level < 0.003f) { if (h) eng.world_sound_->source_stop(h); h = 0; return; }
+        if (!h) h = eng.world_sound_->source_start(clip, sh, true, 0.0f);
+        if (h) eng.world_sound_->source_update(h, at, vel, level, pitch);
     };
     // the files, once somebody comes near - or takes a boat anywhere
-    const bool boats = speedboats_ != nullptr;
+    const bool boats = eng.speedboats_ != nullptr;
     bool at_boats = false;      // (Gannet Rock's two lie 4 km from the port)
-    if (boats && !speedboats_->clips) for (const auto& o : speedboats_->boats) at_boats = at_boats || glm::distance(ear, glm::vec3(o.b.body[3])) < 250.0f;
-    if ((close_by || at_boats) && boats && !speedboats_->clips) {
+    if (boats && !eng.speedboats_->clips) for (const auto& o : eng.speedboats_->boats) at_boats = at_boats || glm::distance(ear, glm::vec3(o.b.body[3])) < 250.0f;
+    if ((close_by || at_boats) && boats && !eng.speedboats_->clips) {
         static const std::pair<ClipID, const char*> kFiles[] = {
             { ClipID::BoatIdle, "boat_idle" }, { ClipID::BoatRun, "boat_run" }, { ClipID::BoatWash, "boat_wash" }, { ClipID::BoatSlap, "boat_slap" }, { ClipID::BoatStart, "boat_start" },
             { ClipID::QuayCrane, "crane" }, { ClipID::QuayContainer, "container" }, { ClipID::QuayHorn, "horn" }, { ClipID::QuayAmbience, "quay" },
@@ -74,13 +76,13 @@ void VulkanEngine::harbor_life_tick(float dt) {
         int n = 0; std::error_code ec;
         for (const auto& [id, name] : kFiles) {
             const std::string path = std::string("assets/sounds/harbor/") + name + ".ogg";
-            if (std::filesystem::exists(path, ec)) { audio_->load_clip(id, path); ++n; } else log::warnf("[harbour] %s missing - silent", path.c_str());
+            if (std::filesystem::exists(path, ec)) { eng.audio_->load_clip(id, path); ++n; } else log::warnf("[harbour] %s missing - silent", path.c_str());
         }
-        speedboats_->clips = true;
+        eng.speedboats_->clips = true;
         log::infof("[harbour] %d sounds", n);
     }
-    if (!boats || !speedboats_->clips) return;
-    const float t = anim_time_, step = 0.1f;
+    if (!boats || !eng.speedboats_->clips) return;
+    const float t = eng.anim_time_, step = 0.1f;
     // ---- the quay: the edge of the land (its east side and the pontoons' heads) nearest the ear
     const glm::vec3 edge(kPort.x + 41.0f, kPort.y - 2.0f, std::clamp(ear.z, kPort.z - 96.0f, kPort.z + 78.0f));
     voice(L.quay, ClipID::QuayAmbience, { 14.0f, 9000.0f, 320.0f }, close_by, edge, {}, 0.55f, 1.0f);
@@ -98,7 +100,7 @@ void VulkanEngine::harbor_life_tick(float dt) {
         return b < a;
     };
     // (set down on the stack at 28 s of its minute, taken up again at 32; on the ship again at the minute)
-    if (close_by && (passed(60.0f, 27.7f) || passed(60.0f, 59.6f))) world_sound_->play_at(ClipID::QuayContainer, trolley - glm::vec3(0.0f, 9.0f, 0.0f), 1.5f, 0.05f, 0.05f);
+    if (close_by && (passed(60.0f, 27.7f) || passed(60.0f, 59.6f))) eng.world_sound_->play_at(ClipID::QuayContainer, trolley - glm::vec3(0.0f, 9.0f, 0.0f), 1.5f, 0.05f, 0.05f);
     // ---- the forklifts
     for (int i = 0; i < 2; ++i) {
         const Part r = i ? Part::LiftB : Part::LiftA;
@@ -109,11 +111,11 @@ void VulkanEngine::harbor_life_tick(float dt) {
     }
     // ---- the cargo ship's horn: coming up to the heads, and a quarter of a minute before she casts off
     if (globe::current().home && away < 1500.0f && (passed(cargo_ship::kPeriod, cargo_ship::kHornIn) || passed(cargo_ship::kPeriod, cargo_ship::kHornOut)))
-        world_sound_->play_at(ClipID::QuayHorn, glm::vec3(cargo_ship_at()) + glm::vec3(26.0f, 20.0f, 0.0f), 2.6f, 0.0f, 0.0f);
+        eng.world_sound_->play_at(ClipID::QuayHorn, glm::vec3(eng.sys<CargoShipSys>().cargo_ship_at()) + glm::vec3(26.0f, 20.0f, 0.0f), 2.6f, 0.0f, 0.0f);
     L.last = t;
     // ---- the trades
     const npc::View *weld = nullptr, *fit = nullptr; float wd = 160.0f, fd = 160.0f;
-    if (close_by) for (const npc::View& v : npc_views_) {
+    if (close_by) for (const npc::View& v : eng.npc_views_) {
         if (v.hidden || v.kind != npc::Kind::Person || v.pose != npc::Pose::Work) continue;
         const float d = glm::distance(v.pos, ear);
         if (v.style == npc::kWorkWeld && d < wd) { wd = d; weld = &v; }
@@ -129,7 +131,7 @@ void VulkanEngine::harbor_life_tick(float dt) {
         gpup::Burst b; b.kind = gpup::Spark; b.count = gpup::take_rate(L.sparks, 150.0f, dt); b.pos = L.weld_at; b.pos_jit = glm::vec3(0.015f);
         b.vel = glm::vec3(0.0f, 1.7f, 0.0f); b.vel_jit = 2.1f; b.size = 0.006f; b.life = 0.7f; b.life_jit = 0.5f; b.color = glm::vec3(1.0f, 0.72f, 0.38f); b.opacity = 1.6f; b.floor_y = L.weld_at.y - 0.32f;
         if (b.count) gpup::emit(b);
-        gpup::Burst g; g.kind = gpup::Flame; g.count = frame_number_ % 2 == 0 ? 1 : 0; g.pos = L.weld_at; g.size = 0.035f; g.size_jit = 0.5f; g.life = 0.06f; g.color = glm::vec3(0.0f); g.opacity = 2.2f; g.floor_y = b.floor_y;
+        gpup::Burst g; g.kind = gpup::Flame; g.count = eng.frame_number_ % 2 == 0 ? 1 : 0; g.pos = L.weld_at; g.size = 0.035f; g.size_jit = 0.5f; g.life = 0.06f; g.color = glm::vec3(0.0f); g.opacity = 2.2f; g.floor_y = b.floor_y;
         if (g.count) gpup::emit(g);
     }
 }

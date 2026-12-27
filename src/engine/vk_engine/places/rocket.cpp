@@ -18,6 +18,22 @@
 // Time runs faster while the rocket is out of sight (a real orbit takes an hour and a half).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/race_game.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/rocket_vent.h"
 #include "game/launch_alarm.h"
 #include "npc/pad_clearance.h"
@@ -327,7 +343,7 @@ float hash1(float n) { return glm::fract(std::sin(n * 127.1f) * 43758.5453f); }
 // `hp`: the model and the sidecar of the place package `control_house` (assets/places/control_house: house.mesh,
 // house.col - its colliders and roof were typed in here until 2026-12-13), stood on that site's ground. At home the
 // control house is that package itself, placed and streamed by the one loader (package_stream.cpp).
-void VulkanEngine::place_house(game::Level& lv, glm::vec3 hp) {
+void RocketSys::place_house(game::Level& lv, glm::vec3 hp) {
     const place_package::Package* pk = place_package::open("control_house");
     const res::Blob col = pk ? res::read(pk->uri("house.col")) : res::Blob{};
     const std::string model = pk ? res::resolve(pk->uri("house.mesh")) : std::string();
@@ -343,11 +359,11 @@ void VulkanEngine::place_house(game::Level& lv, glm::vec3 hp) {
         glm::vec3 p, q; float top = 0.0f;
         if (std::sscanf(ln.c_str(), "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) lv.aabbs.push_back({ hp + glm::min(p, q), hp + glm::max(p, q) });
         else if (std::sscanf(ln.c_str(), "shelter %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &top) == 5)
-            (&lv == &world_ ? shelters_ : site_shelters_).push_back({ glm::vec2(hp.x + p.x, hp.z + p.z), glm::vec2(hp.x + q.x, hp.z + q.z), hp.y + top });
+            (&lv == &eng.world_ ? eng.shelters_ : eng.site_shelters_).push_back({ glm::vec2(hp.x + p.x, hp.z + p.z), glm::vec2(hp.x + q.x, hp.z + q.z), hp.y + top });
     }
 }
 
-void VulkanEngine::place_launch_site() {
+void RocketSys::place_launch_site() {
     const glm::vec3 pad = places::home().origin("launch_site");      // (assets/world/home.places: where the package launch_site stands)
     // THE SITE ITSELF - the pad, its tower, the tank farm, the ground equipment, their colliders - is the place package
     // `launch_site` (assets/places/launch_site, streamed: package_stream.cpp; 2026-12-10). What stays here is behaviour:
@@ -363,8 +379,8 @@ void VulkanEngine::place_launch_site() {
         const std::string t(b.text());
         if (const size_t at = t.find("\nbutton "); at != std::string::npos) std::sscanf(t.c_str() + at + 1, "button %f %f %f", &button.x, &button.y, &button.z);
     } else log::warnf("[rocket] the package control_house has no house.col - the launch button where the model had it on 2026-12-13");
-    launch_gate_ = places::home().origin("launch_gate");      // (its guards' site and its barriers: npc_world.cpp, places/gates.cpp)
-    parking_bays_.clear();
+    eng.launch_gate_ = places::home().origin("launch_gate");      // (its guards' site and its barriers: npc_world.cpp, places/gates.cpp)
+    eng.parking_bays_.clear();
     if (const res::Blob b = res::read("pkg:launch_car_park/car_park.col"); b.ok) {
         const glm::vec3 o = places::home().origin("launch_car_park");
         const std::string_view t = b.text();
@@ -374,11 +390,11 @@ void VulkanEngine::place_launch_site() {
             const std::string ln(t.substr(a, e - a));
             a = e + 1;
             glm::vec3 p; float yaw = 0.0f, toward = 0.0f;
-            if (std::sscanf(ln.c_str(), "bay %f %f %f %f %f", &p.x, &p.y, &p.z, &yaw, &toward) == 5) parking_bays_.push_back(glm::vec4(o + p, yaw));
+            if (std::sscanf(ln.c_str(), "bay %f %f %f %f %f", &p.x, &p.y, &p.z, &yaw, &toward) == 5) eng.parking_bays_.push_back(glm::vec4(o + p, yaw));
         }
     } else log::warnf("[rocket] the package launch_car_park has no car_park.col - no bays for the players' cars (vibe_placeauthor launch_car_park)");
     // The site's lights (kind, position, direction: tools/rocket/make_rocket.py writes them).
-    pad_lights_.clear();
+    eng.pad_lights_.clear();
     // (the file is the package's: the manifest's `lights` line - engine/place_package.h)
     const place_package::Package* site_pk = place_package::open("launch_site");
     const std::string lights_file = site_pk && !site_pk->file_of("lights").empty() ? res::resolve(site_pk->uri(site_pk->file_of("lights"))) : std::string();
@@ -390,43 +406,43 @@ void VulkanEngine::place_launch_site() {
             L.kind = kind == "flood" ? 0 : kind == "flash" ? 2 : kind == "work" ? 3 : 1;      // (work: a bulkhead lamp over a vessel's instruments - pad_kit.py)
             L.pos = pad + glm::vec3(x, y, z);
             L.dir = glm::dot(glm::vec3(dx, dy, dz), glm::vec3(dx, dy, dz)) > 1e-6f ? glm::normalize(glm::vec3(dx, dy, dz)) : glm::vec3(0.0f, -1.0f, 0.0f);
-            pad_lights_.push_back(L);
+            eng.pad_lights_.push_back(L);
         }
     }
     place_office();
     place_gasstation();
-    place_beach();                       // (Shoreside's beach and its bar: places/beach.cpp)
-    place_packages();                    // (the place packages: their models into the level's meshes, their sidecars - places/place_packages.cpp)
-    stdet_init();                        // (the station's fine detail and music: its zones, colliders, where the jukebox stands - station_detail.cpp)
-    place_bridges();
-    airfield_init();                     // (the airfield north of the river: its roofs, pads, colliders - its model is streamed: airfield.cpp)
-    quarry_init();                       // (the sandstone quarry west of the castle: what its behaviour needs of the package `quarry` - quarry.cpp)
-    power_init();                        // (the nuclear power station on the north coast and the power lines: colliders, lights, the lines' towers as numbers - its model is streamed: power_station.cpp, power_lines.cpp)
-    works_init();                        // (the road works depot by the interchange: the teams' bays and gate from the package `works_depot` - works_depot.cpp)
-    place_race_track();                  // (the dirt race track: its walls, boards, gantry, paddock - streamed as the level's meshes - and its ground's finer shape: places/race_track.cpp)
+    eng.sys<TownLifeSys>().place_beach();                       // (Shoreside's beach and its bar: places/beach.cpp)
+    eng.sys<PackagesSys>().place_packages();                    // (the place packages: their models into the level's meshes, their sidecars - places/place_packages.cpp)
+    eng.sys<PowerStationSys>().stdet_init();                        // (the station's fine detail and music: its zones, colliders, where the jukebox stands - station_detail.cpp)
+    eng.sys<RoadFurnitureSys>().place_bridges();
+    eng.sys<AirfieldSys>().airfield_init();                     // (the airfield north of the river: its roofs, pads, colliders - its model is streamed: airfield.cpp)
+    eng.sys<PowerStationSys>().quarry_init();                       // (the sandstone quarry west of the castle: what its behaviour needs of the package `quarry` - quarry.cpp)
+    eng.sys<PowerStationSys>().power_init();                        // (the nuclear power station on the north coast and the power lines: colliders, lights, the lines' towers as numbers - its model is streamed: power_station.cpp, power_lines.cpp)
+    eng.sys<SitesSys>().works_init();                        // (the road works depot by the interchange: the teams' bays and gate from the package `works_depot` - works_depot.cpp)
+    eng.sys<RaceGameSys>().place_race_track();                  // (the dirt race track: its walls, boards, gantry, paddock - streamed as the level's meshes - and its ground's finer shape: places/race_track.cpp)
 
-    roadside::garden_panels(world_);
-    roadside::loose_bins(world_);    // register after the track to keep its existing IDs
-    launch_pad_ = pad;
+    roadside::garden_panels(eng.world_);
+    roadside::loose_bins(eng.world_);    // register after the track to keep its existing IDs
+    eng.launch_pad_ = pad;
     // The fourth entry carries the heath toggle. Keep the apron green.
-    flower_fields_ = {
+    eng.flower_fields_ = {
         {pad.x - 287.f, pad.z - 103.f, 196.f, 95.f},
         {1280.f, -2560.f, 314.f, 147.f},
         {1400.f, -3450.f, 278.f, 138.f}
     };
-    launch_house_ = hp;
-    launch_button_ = hp + button;
-    launch_site_placed_ = true;
-    rocket_.sim.reset(RocketSim::kPlanetR + double(pad.y) + double(kMountTop));
+    eng.launch_house_ = hp;
+    eng.launch_button_ = hp + button;
+    eng.launch_site_placed_ = true;
+    eng.rocket_.sim.reset(RocketSim::kPlanetR + double(pad.y) + double(kMountTop));
     log::infof("[rocket] launch site at (%.0f, %.1f, %.0f), control house at (%.0f, %.1f, %.0f), the gate at (%.0f, %.2f, %.0f), %zu bays in the car park",
-               pad.x, pad.y, pad.z, hp.x, hp.y, hp.z, launch_gate_.x, launch_gate_.y, launch_gate_.z, parking_bays_.size());
+               pad.x, pad.y, pad.z, hp.x, hp.y, hp.z, eng.launch_gate_.x, eng.launch_gate_.y, eng.launch_gate_.z, eng.parking_bays_.size());
 }
 
 // The launch operations pavilion: the office north of the pad, its glass front to the rocket.
 // Modelled in Blender (tools/office/make_office.py -> assets/office/): office.mesh, one group
 // per material, and office.col - what the player bumps into and where its lights hang.
 // The shelters within `reach` of the eye, nearest first, at most max_n.
-void VulkanEngine::shelters_near(glm::vec3 eye, float reach, std::vector<Shelter>& out, size_t max_n) const {
+void RocketSys::shelters_near(glm::vec3 eye, float reach, std::vector<Shelter>& out, size_t max_n) const {
     out.clear();
     std::vector<std::pair<float, const Shelter*>> order;
     auto take = [&](const std::vector<Shelter>& list) {
@@ -436,8 +452,8 @@ void VulkanEngine::shelters_near(glm::vec3 eye, float reach, std::vector<Shelter
             if (d < reach) order.push_back({ d, &s });
         }
     };
-    take(shelters_);                  // (the chart's: home's own and the place packages' - package_stream.cpp pkg_lists_sync)
-    if (site_here()) take(site_shelters_);
+    take(eng.shelters_);                  // (the chart's: home's own and the place packages' - package_stream.cpp pkg_lists_sync)
+    if (eng.sys<SitesSys>().site_here()) take(eng.site_shelters_);
     std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (size_t i = 0; i < order.size() && i < max_n; ++i) out.push_back(*order[i].second);
 }
@@ -445,10 +461,10 @@ void VulkanEngine::shelters_near(glm::vec3 eye, float reach, std::vector<Shelter
 // (THE LAUNCH SITE'S CAR PARK, ITS ACCESS ROAD, FENCE AND GATE, and THE CASTLE'S CAR PARK were built here box by box at
 //  every start - place_parking, place_castle_parking - until 2026-12-13. They are place packages now, written once by
 //  tools/place_pkg/author_main.cpp, which is that code: docs/ARCHITECTURE.md "Step P".)
-void VulkanEngine::place_office() {
+void RocketSys::place_office() {
     // The pavilion's model, colliders, lamps, roof and grass cut are the place package `office` (assets/places/office,
     // streamed: package_stream.cpp; 2026-12-10). What its behaviour needs is where it stands.
-    office_pos_ = places::home().origin("office");       // (assets/world/home.places)
+    eng.office_pos_ = places::home().origin("office");       // (assets/world/home.places)
 }
 
 // The service station on the coast highway, 300 m north of the launch pad (the model, its
@@ -465,7 +481,7 @@ void VulkanEngine::place_office() {
 // the height of the lane's centre line. Within reach of the eye (`on_wheels`) it lies on the plane through the ground
 // under its four wheels (car_ground, what the cars stand on): height, pitch and roll. Also a story scene's frame for what
 // rides in it (story.cpp: the camera inside, the seated people) - the same numbers, so nothing inside moves against it.
-glm::mat4 VulkanEngine::bus_body_frame(glm::vec3 pos, float yaw, bool on_wheels) const {
+glm::mat4 RocketSys::bus_body_frame(glm::vec3 pos, float yaw, bool on_wheels) const {
     constexpr float kBusAxle = 3.8f, kBusTrack = 1.04f;      // (tools/bus/make_bus.py AXLE; the wheels' middles from the centre line)
     const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
     glm::mat4 M(glm::vec4(right, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(pos, 1.0f));
@@ -473,7 +489,7 @@ glm::mat4 VulkanEngine::bus_body_frame(glm::vec3 pos, float yaw, bool on_wheels)
     float h[4];         // front right, front left, rear right, rear left (the front is the model's -z)
     for (int k = 0; k < 4; ++k) {
         const glm::vec3 p = pos + right * (k % 2 ? -kBusTrack : kBusTrack) + fwd * (k < 2 ? kBusAxle : -kBusAxle);
-        h[k] = car_ground(p.x, p.z);
+        h[k] = eng.sys<CarGroundSys>().car_ground(p.x, p.z);
     }
     const float pitch = std::atan2(0.5f * (h[0] + h[1]) - 0.5f * (h[2] + h[3]), 2.0f * kBusAxle);
     const float roll = std::atan2(0.5f * (h[0] + h[2]) - 0.5f * (h[1] + h[3]), 2.0f * kBusTrack);
@@ -481,25 +497,25 @@ glm::mat4 VulkanEngine::bus_body_frame(glm::vec3 pos, float yaw, bool on_wheels)
     return M * glm::rotate(glm::mat4(1.0f), pitch, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::rotate(glm::mat4(1.0f), roll, glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
-void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
+void RocketSys::bus_place(const std::vector<npc::View>& views, float dt) {
     constexpr int kBusWheels = 4;          // (BusLive has room for six: the first bus had twin rear wheels)
     constexpr float kBusAxle = 3.8f, kBusTrack = 1.04f;      // (tools/bus/make_bus.py AXLE; the wheels' middles from the centre line)
-    if (!bus_tried_) {
-        bus_tried_ = true;
-        cars_x_->shuttle_lamps.clear();
+    if (!eng.bus_tried_) {
+        eng.bus_tried_ = true;
+        eng.cars_x_->shuttle_lamps.clear();
         roadside::stops::reset();
         auto load = [&](const char* file, std::vector<CastleMeshGpu>& out) {
             for (auto& g : game::load_mesh_groups(file)) {
                 auto part = stop_damage::Base;
-                if (&out==&stop_proto_) {
+                if (&out==&eng.stop_proto_) {
                     if (const auto sep=g.name.find("__"); sep!=std::string::npos) {
                         part = stop_damage::named(g.name.substr(sep+2));
                         g.name.resize(sep);
                     }
                 }
                 const auto lamp=car_lamps::section_of(g.name);
-                if (&out==&bus_proto_ && (lamp==car_lamps::Tail || lamp==car_lamps::Brake || lamp==car_lamps::Rev)) {
-                    cars_x_->shuttle_lamps.push_back({out.size(),lamp});
+                if (&out==&eng.bus_proto_ && (lamp==car_lamps::Tail || lamp==car_lamps::Brake || lamp==car_lamps::Rev)) {
+                    eng.cars_x_->shuttle_lamps.push_back({out.size(),lamp});
                     dress(g.mesh,lamp==car_lamps::Rev ? "g_roof" : "g_red",glm::vec3(0));
                 } else dress(g.mesh, g.name, glm::vec3(0.0f));
                 game::LevelMesh& m = g.mesh;
@@ -508,47 +524,47 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
                 if (g.name == "g_neon_b" || g.name == "g_lcd") m.emissive *= 0.3f;
                 m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
                 for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-                if (&out==&stop_proto_) roadside::stops::remember(part,m,g.name);
-                std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
-                build_mesh_part_blas(one);
+                if (&out==&eng.stop_proto_) roadside::stops::remember(part,m,g.name);
+                std::vector<CastleMeshGpu> one{ eng.sys<PackagesSys>().make_mesh_part(m) };
+                eng.sys<PackagesSys>().build_mesh_part_blas(one);
                 out.push_back(one[0]);
             }
         };
-        load("assets/bus/bus.mesh", bus_proto_);
-        if (!bus_proto_.empty()) {
+        load("assets/bus/bus.mesh", eng.bus_proto_);
+        if (!eng.bus_proto_.empty()) {
             const auto mounts = car_plate::mounts("bus");
             std::vector<CastleMeshGpu> pair;
             for (auto at : {mounts.front, mounts.rear}) {
                 auto plate = car_plate::make(at);
-                pair.push_back(make_mesh_part(plate.mesh));
+                pair.push_back(eng.sys<PackagesSys>().make_mesh_part(plate.mesh));
             }
-            build_mesh_part_blas(pair);
-            bus_proto_.insert(bus_proto_.end(), pair.begin(), pair.end());
+            eng.sys<PackagesSys>().build_mesh_part_blas(pair);
+            eng.bus_proto_.insert(eng.bus_proto_.end(), pair.begin(), pair.end());
         }
-        load("assets/bus/stop.mesh", stop_proto_);
-        load("assets/bus/wheel.mesh", wheel_proto_);
-        load("assets/bus/door_open.mesh", door_open_proto_);
-        load("assets/bus/door_shut.mesh", door_shut_proto_);
-        load("assets/bus/door_leaf0.mesh", door_leaf_proto_[0]);      // (2026-12-14, story2: the two leaves apart, shut - they slide: kLeafSlide)
-        load("assets/bus/door_leaf1.mesh", door_leaf_proto_[1]);
-        log::infof("[bus] the shuttle bus: %zu parts, its stop: %zu parts", bus_proto_.size(), stop_proto_.size());
+        load("assets/bus/stop.mesh", eng.stop_proto_);
+        load("assets/bus/wheel.mesh", eng.wheel_proto_);
+        load("assets/bus/door_open.mesh", eng.door_open_proto_);
+        load("assets/bus/door_shut.mesh", eng.door_shut_proto_);
+        load("assets/bus/door_leaf0.mesh", eng.door_leaf_proto_[0]);      // (2026-12-14, story2: the two leaves apart, shut - they slide: kLeafSlide)
+        load("assets/bus/door_leaf1.mesh", eng.door_leaf_proto_[1]);
+        log::infof("[bus] the shuttle bus: %zu parts, its stop: %zu parts", eng.bus_proto_.size(), eng.stop_proto_.size());
     }
-    if (bus_proto_.empty() || !npc_) return;
+    if (eng.bus_proto_.empty() || !eng.npc_) return;
     // the stops: once, where the NPC world laid them out (the road toward the model's +z)
-    if (stop_inst_.empty() && !stop_proto_.empty()) {
+    if (eng.stop_inst_.empty() && !eng.stop_proto_.empty()) {
         glm::vec3 kerb; float yaw = 0.0f;
-        for (int i = 0; npc_->bus_stop(i, kerb, yaw); ++i) {
+        for (int i = 0; eng.npc_->bus_stop(i, kerb, yaw); ++i) {
             const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
             const glm::mat4 M(glm::vec4(-fwd, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-right, 0.0f), glm::vec4(kerb, 1.0f));
-            stop_inst_.push_back(stop_proto_);
-            for (CastleMeshGpu& g : stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = kerb - glm::vec3(6.0f); g.bmax = kerb + glm::vec3(6.0f); }
-            roadside::stops::place(unsigned(stop_inst_.size()-1), M);
+            eng.stop_inst_.push_back(eng.stop_proto_);
+            for (CastleMeshGpu& g : eng.stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = kerb - glm::vec3(6.0f); g.bmax = kerb + glm::vec3(6.0f); }
+            roadside::stops::place(unsigned(eng.stop_inst_.size()-1), M);
             log::infof("[bus] stop %d at (%.3f, %.3f, %.3f), yaw %.6f", i, kerb.x, kerb.y, kerb.z, yaw);
         }
         // ... and the stops of the packages' bus places (highway::bus_places - a roads file's `busstop`) that the NPC world
         // does not serve (yet): the same model at the same rule's kerb (npc.cpp: 12 m before the place as each bus comes,
         // 5.3 m right of the centre line, a bay's depth further with a lay-by), so the stop stands there either way.
-        const size_t served = stop_inst_.size();
+        const size_t served = eng.stop_inst_.size();
         for (const highway::BusPlace& P : highway::bus_places()) {
             float d = 0.0f, h = 0.0f, s = 0.0f; int li = -1;
             if (!highway::nearest(P.at.x, P.at.y, 6.0f, d, h, s, li) || li != P.line) continue;
@@ -558,43 +574,43 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
                 const glm::vec2 f = dv * dir;
                 glm::vec3 k = p + glm::vec3(-f.y, 0.0f, f.x) * (5.3f + (P.bay ? highway::kBayDepth + 0.2f : 0.0f));
                 bool have = false;
-                for (size_t q = 0; q < served && !have; ++q) have = glm::distance(glm::vec3(stop_inst_[q].front().xf[3]), k) < 10.0f;
+                for (size_t q = 0; q < served && !have; ++q) have = glm::distance(glm::vec3(eng.stop_inst_[q].front().xf[3]), k) < 10.0f;
                 if (have) continue;
-                k.y = world_ground_height(k.x, k.z, rt_.water_level, 9);
+                k.y = world_ground_height(k.x, k.z, eng.rt_.water_level, 9);
                 const float yw = std::atan2(f.x, -f.y);
                 const glm::vec3 fwd(std::sin(yw), 0.0f, -std::cos(yw)), right(std::cos(yw), 0.0f, std::sin(yw));
                 const glm::mat4 M(glm::vec4(-fwd, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-right, 0.0f), glm::vec4(k, 1.0f));
-                stop_inst_.push_back(stop_proto_);
-                for (CastleMeshGpu& g : stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = k - glm::vec3(6.0f); g.bmax = k + glm::vec3(6.0f); }
-                roadside::stops::place(unsigned(stop_inst_.size()-1), M);
+                eng.stop_inst_.push_back(eng.stop_proto_);
+                for (CastleMeshGpu& g : eng.stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = k - glm::vec3(6.0f); g.bmax = k + glm::vec3(6.0f); }
+                roadside::stops::place(unsigned(eng.stop_inst_.size()-1), M);
                 log::infof("[bus] stop of %s (not served by a bus yet) at (%.0f, %.1f, %.0f), yaw %.3f", P.id.c_str(), k.x, k.y, k.z, yw);
             }
         }
     }
     // Keep power local to each fixture, including damage received on join.
-    for (size_t k=0;k<stop_proto_.size();++k) {
-        const auto light=stop_proto_[k].emissive;
+    for (size_t k=0;k<eng.stop_proto_.size();++k) {
+        const auto light=eng.stop_proto_[k].emissive;
         if (light.w==0.f) continue;
         const auto part=roadside::stops::groups[k];
-        for (size_t i=0;i<stop_inst_.size();++i)
-            stop_inst_[i][k].emissive=prop_break::session().dark(stop_damage::id(unsigned(i),part)) ? glm::vec4(0) : light;
+        for (size_t i=0;i<eng.stop_inst_.size();++i)
+            eng.stop_inst_[i][k].emissive=prop_break::session().dark(stop_damage::id(unsigned(i),part)) ? glm::vec4(0) : light;
     }
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     size_t n = 0;
     for (const npc::View& v : views) {
         if (v.kind != npc::Kind::Car || !(v.style & npc::kCarBus)) continue;
-        if (bus_inst_.size() <= n) {
-            bus_inst_.push_back(bus_proto_); bus_shown_.push_back(0);
-            BusLive L; for (int k = 0; k < kBusWheels; ++k) L.wheel[k] = wheel_proto_;      // (slots past kBusWheels stay empty)
-            L.door_open = door_open_proto_; L.door_shut = door_shut_proto_;
-            L.leaf[0] = door_leaf_proto_[0]; L.leaf[1] = door_leaf_proto_[1];
-            bus_live_.push_back(std::move(L));
+        if (eng.bus_inst_.size() <= n) {
+            eng.bus_inst_.push_back(eng.bus_proto_); eng.bus_shown_.push_back(0);
+            BusLive L; for (int k = 0; k < kBusWheels; ++k) L.wheel[k] = eng.wheel_proto_;      // (slots past kBusWheels stay empty)
+            L.door_open = eng.door_open_proto_; L.door_shut = eng.door_shut_proto_;
+            L.leaf[0] = eng.door_leaf_proto_[0]; L.leaf[1] = eng.door_leaf_proto_[1];
+            eng.bus_live_.push_back(std::move(L));
         }
         const glm::vec3 fwd(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
         const glm::mat4 M = bus_body_frame(v.pos, v.yaw, glm::distance(v.pos, eye) < 400.0f);
-        const bool was = bus_shown_[n] != 0;
-        bus_shown_[n] = !v.hidden && glm::distance(v.pos, eye) < 1200.0f;
-        for (CastleMeshGpu& g : bus_inst_[n]) {
+        const bool was = eng.bus_shown_[n] != 0;
+        eng.bus_shown_[n] = !v.hidden && glm::distance(v.pos, eye) < 1200.0f;
+        for (CastleMeshGpu& g : eng.bus_inst_[n]) {
             if (g.tex_normal == car_plate::material)
                 g.uv_scale = float(car_plate::serial(uint16_t(&v - views.data()), true));
             g.xf_prev = was ? g.xf : M; g.xf = M;
@@ -603,17 +619,17 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
         {
             // its wheels (tools/bus/make_bus.py: four single wheels, the axles 3.8 m ahead of and
             // behind the middle; 0.47 m radius) turned by the way gone, and its door
-            BusLive& L = bus_live_[n];
+            BusLive& L = eng.bus_live_[n];
             L.speed_prev = L.speed; L.speed = v.speed; L.pos = v.pos; L.fwd = fwd;
             L.spin = std::fmod(L.spin + v.speed * dt / 0.47f, 6.2831853f);
             L.doors = (v.style & npc::kCarBusDoors) != 0;
-            auto& brakes=cars_x_->shuttle_brakes;
+            auto& brakes=eng.cars_x_->shuttle_brakes;
             if (brakes.size()<=n) brakes.resize(n+1);
             if (!was) brakes[n]={};
             const auto state=car_lamps::shuttle_state(brakes[n],was ? L.speed_prev : L.speed,L.speed,L.doors,dt);
-            for (const auto& lamp : cars_x_->shuttle_lamps) {
+            for (const auto& lamp : eng.cars_x_->shuttle_lamps) {
                 const auto rgb=car_lamps::level(lamp.section,state);
-                bus_inst_[n][lamp.part].emissive=glm::vec4(rgb.r,rgb.g,rgb.b,rgb.r>0.f ? 2.f : 0.f);
+                eng.bus_inst_[n][lamp.part].emissive=glm::vec4(rgb.r,rgb.g,rgb.b,rgb.r>0.f ? 2.f : 0.f);
             }
             // (2026-12-14, the owner: "The door of the bus opens instantly. Also weird.") THE DOORS SLIDE: their open amount goes to
             // the doors' state over kDoorTime, eased (smoothstep); each leaf moves by it along its own slide (make_bus.py door():
@@ -640,50 +656,50 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
         }
         ++n;
     }
-    for (size_t i = n; i < bus_shown_.size(); ++i) bus_shown_[i] = 0;
+    for (size_t i = n; i < eng.bus_shown_.size(); ++i) eng.bus_shown_[i] = 0;
     // ITS ENGINE: one voice, the nearest bus within 220 m (the truck's engine set: a diesel) - idling
     // at a stop, pulling away under load.
-    if (audio_) {
+    if (eng.audio_) {
         int near_b = -1; float nd = 220.0f;
-        for (size_t i = 0; i < n; ++i) { const float d = glm::distance(bus_live_[i].pos, eye); if (bus_shown_[i] && d < nd) { nd = d; near_b = int(i); } }
+        for (size_t i = 0; i < n; ++i) { const float d = glm::distance(eng.bus_live_[i].pos, eye); if (eng.bus_shown_[i] && d < nd) { nd = d; near_b = int(i); } }
         if (near_b >= 0 && globe::current().home) {
-            if (bus_snd_set_ == -2) bus_snd_set_ = world_sound_->engine_set_load("assets/sounds/engines/bus.txt");
-            if (!bus_voice_ && bus_snd_set_ >= 0) { bus_voice_ = world_sound_->engine_start(bus_snd_set_); log::infof("[bus] engine voice %u (set %d)", bus_voice_, bus_snd_set_); }
-            if (bus_voice_) {
-                const BusLive& L = bus_live_[size_t(near_b)];
+            if (eng.bus_snd_set_ == -2) eng.bus_snd_set_ = eng.world_sound_->engine_set_load("assets/sounds/engines/bus.txt");
+            if (!eng.bus_voice_ && eng.bus_snd_set_ >= 0) { eng.bus_voice_ = eng.world_sound_->engine_start(eng.bus_snd_set_); log::infof("[bus] engine voice %u (set %d)", eng.bus_voice_, eng.bus_snd_set_); }
+            if (eng.bus_voice_) {
+                const BusLive& L = eng.bus_live_[size_t(near_b)];
                 const float acc = (L.speed - L.speed_prev) / std::max(dt, 1e-3f);
                 // (its own engine: a straight six baked with the engine simulator at 600 - 2800 rpm - tools/bus/vibe_bus.mr;
                 //  four gears of 4.5 m/s each: the revs climb through a gear and fall back into the next; 650 standing)
                 const float sp = std::abs(L.speed);
                 const int   gear = std::min(int(sp / 4.5f), 3);
                 const float bus_rpm = sp < 0.3f ? 650.0f : (gear < 3 ? 1000.0f + 1500.0f * (sp - 4.5f * float(gear)) / 4.5f : 1250.0f + 160.0f * (sp - 13.5f));
-                world_sound_->engine_update(bus_voice_, L.pos + glm::vec3(0.0f, 1.0f, 0.0f) - L.fwd * 3.0f, L.fwd * L.speed,
+                eng.world_sound_->engine_update(eng.bus_voice_, L.pos + glm::vec3(0.0f, 1.0f, 0.0f) - L.fwd * 3.0f, L.fwd * L.speed,
                                       bus_rpm, glm::clamp(0.25f + 0.35f * acc, 0.1f, 1.0f), 0.85f, 0.0f, false, nd < 140.0f);       // (near: simulated as it sounds, if an engine is to be had - world_sound.h)
             }
-        } else if (bus_voice_) { world_sound_->engine_stop(bus_voice_); bus_voice_ = 0; }
+        } else if (eng.bus_voice_) { eng.world_sound_->engine_stop(eng.bus_voice_); eng.bus_voice_ = 0; }
     }
-    if (static const bool lg = std::getenv("VIBE_LOG_BUS") != nullptr; lg && frame_number_ % 120 == 0) {
+    if (static const bool lg = std::getenv("VIBE_LOG_BUS") != nullptr; lg && eng.frame_number_ % 120 == 0) {
         for (size_t k = 0; k < views.size(); ++k) {
             const npc::View& v = views[k];
             if (v.kind == npc::Kind::Car && (v.style & npc::kCarBus)) log::infof("[bus] agent %zu at (%.0f, %.1f, %.0f) yaw %.2f speed %.1f", k, v.pos.x, v.pos.y, v.pos.z, v.yaw, v.speed);
         }
-        if (frame_number_ % 600 == 0) log::infof("%s", npc_->bus_census().c_str());      // (why each stands: npc.h bus_census)
+        if (eng.frame_number_ % 600 == 0) log::infof("%s", eng.npc_->bus_census().c_str());      // (why each stands: npc.h bus_census)
     }
 }
 
-void VulkanEngine::bus_parts(std::vector<const CastleMeshGpu*>& out) const {
+void RocketSys::bus_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (!globe::current().home) return;
-    for (size_t i = 0; i < bus_inst_.size(); ++i) {
-        if (!bus_shown_[i]) continue;
-        for (const CastleMeshGpu& g : bus_inst_[i]) out.push_back(&g);
-        const BusLive& L = bus_live_[i];
+    for (size_t i = 0; i < eng.bus_inst_.size(); ++i) {
+        if (!eng.bus_shown_[i]) continue;
+        for (const CastleMeshGpu& g : eng.bus_inst_[i]) out.push_back(&g);
+        const BusLive& L = eng.bus_live_[i];
         for (const auto& w : L.wheel) for (const CastleMeshGpu& g : w) out.push_back(&g);
         if (!L.leaf[0].empty() && !L.leaf[1].empty()) { for (int k = 0; k < 2; ++k) for (const CastleMeshGpu& g : L.leaf[k]) out.push_back(&g); }      // (the sliding leaves)
         else for (const CastleMeshGpu& g : (L.doors ? L.door_open : L.door_shut)) out.push_back(&g);      // (no leaves: the two states)
     }
-    const glm::vec3 eye = player_.eye_position();
-    for (size_t i=0; i<stop_inst_.size(); ++i) {
-        const auto& st = stop_inst_[i];
+    const glm::vec3 eye = eng.player_.eye_position();
+    for (size_t i=0; i<eng.stop_inst_.size(); ++i) {
+        const auto& st = eng.stop_inst_[i];
         if (st.empty() || glm::distance(glm::vec3(st[0].xf[3]), eye) >= 1200.f) continue;
         for (size_t k=0; k<st.size(); ++k) {
             const auto part = roadside::stops::groups[k];
@@ -695,24 +711,24 @@ void VulkanEngine::bus_parts(std::vector<const CastleMeshGpu*>& out) const {
 
 // After dusk a bus lights the road ahead of it: a glow light 7 m in front, for the two nearest
 // within 250 m (descriptors.cpp, with the aircraft's: pairs of (position, reach), (colour, 0)).
-void VulkanEngine::bus_lights(std::vector<glm::vec4>& out) const {
-    if (!cars_need_lights()) return;
-    const glm::vec3 eye = player_.eye_position();
+void RocketSys::bus_lights(std::vector<glm::vec4>& out) const {
+    if (!eng.sys<CarLampsSys>().cars_need_lights()) return;
+    const glm::vec3 eye = eng.player_.eye_position();
     int given = 0;
-    for (size_t i = 0; i < bus_live_.size() && given < 2; ++i) {
-        if (i >= bus_shown_.size() || !bus_shown_[i] || glm::distance(bus_live_[i].pos, eye) > 250.0f) continue;
-        const BusLive& L = bus_live_[i];
+    for (size_t i = 0; i < eng.bus_live_.size() && given < 2; ++i) {
+        if (i >= eng.bus_shown_.size() || !eng.bus_shown_[i] || glm::distance(eng.bus_live_[i].pos, eye) > 250.0f) continue;
+        const BusLive& L = eng.bus_live_[i];
         out.push_back(glm::vec4(L.pos + L.fwd * 9.0f + glm::vec3(0.0f, 1.2f, 0.0f), 16.0f));
         out.push_back(glm::vec4(glm::vec3(1.0f, 0.95f, 0.85f) * 1.6f, 0.0f));
         ++given;
     }
 }
 
-void VulkanEngine::place_gasstation() {
+void RocketSys::place_gasstation() {
     // THE SERVICE STATION, THE TOWER AND THE HOSPITAL are place packages since 2026-12-10 (assets/places/service_station,
     // tower, hospital: models, colliders, lamps, roofs, pads, grass cuts, planting - streamed by package_stream.cpp, read
     // when the eye comes near). What stays here is behaviour that needs a place's position or its own lines:
-    station_pos_ = places::home().origin("service_station");      // (assets/world/home.places)
+    eng.station_pos_ = places::home().origin("service_station");      // (assets/world/home.places)
     // THE HOSPITAL'S WAYS (2026-12-01; tools/hospital/make_hospital.py): the medics' bay / out / in / stop / apron / door
     // lines of its sidecar (medic_world.cpp, npc/medic.h) - a few hundred bytes, read here so that the ambulances have
     // their ways from the start. VIBE_NO_HOSPITAL=1: no ambulances (and no road to it); VIBE_NO_PLACE=hospital: no model.
@@ -727,16 +743,16 @@ void VulkanEngine::place_gasstation() {
                 if (e == std::string_view::npos) e = t.size();
                 const std::string ln(t.substr(a, e - a));
                 a = e + 1;
-                if (medic_hospital_line(ln.c_str(), hb)) ++hways;
+                if (eng.sys<InjurySys>().medic_hospital_line(ln.c_str(), hb)) ++hways;
             }
         } else log::warnf("[hospital] %s - no medics' ways", blob.error.c_str());
         log::infof("[hospital] the package hospital at (%.0f, %.1f, %.0f): %d points of the medics' ways", hb.x, hb.y, hb.z, hways);
     }
-    log::infof("[station] the service station at (%.0f, %.1f, %.0f) (its model: the package service_station)", station_pos_.x, station_pos_.y, station_pos_.z);
+    log::infof("[station] the service station at (%.0f, %.1f, %.0f) (its model: the package service_station)", eng.station_pos_.x, eng.station_pos_.y, eng.station_pos_.z);
 }
 
-void VulkanEngine::init_rocket_meshes() {
-    if (!launch_site_placed_) return;
+void RocketSys::init_rocket_meshes() {
+    if (!eng.launch_site_placed_) return;
     auto groups = game::load_mesh_groups("assets/rocket/rocket.mesh");
     size_t tris = 0;
     for (auto& g : groups) {
@@ -744,21 +760,21 @@ void VulkanEngine::init_rocket_meshes() {
         const game::LevelMesh& lm = g.mesh;
         if (lm.idx.empty()) continue;
         CastleMeshGpu p{};
-        p.mesh = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,
+        p.mesh = create_mesh_from_data(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                                        reinterpret_cast<const Vertex*>(lm.verts.data()),
                                        uint32_t(lm.verts.size()), lm.idx.data(), uint32_t(lm.idx.size()));
         p.tex_albedo = lm.tex_albedo; p.tex_normal = lm.tex_normal;
         p.tint = lm.tint; p.fallback = lm.fallback;
         p.bmin = lm.bmin; p.bmax = lm.bmax;
         tris += lm.idx.size() / 3;
-        rocket_parts_.push_back(p);
-        rocket_part_glow_.push_back(g.name == "engine_in" ? 1 : 0);
+        eng.rocket_parts_.push_back(p);
+        eng.rocket_part_glow_.push_back(g.name == "engine_in" ? 1 : 0);
     }
-    log::infof("[rocket] vehicle: %zu mesh parts, %zu tris", rocket_parts_.size(), tris);
+    log::infof("[rocket] vehicle: %zu mesh parts, %zu tris", eng.rocket_parts_.size(), tris);
 
     // VIBE_ROCKET_SIMTEST=1: fly the whole mission now, in numbers (the log).
     if (std::getenv("VIBE_ROCKET_SIMTEST")) {
-        RocketSim s = rocket_.sim;
+        RocketSim s = eng.rocket_.sim;
         s.liftoff();
         int last = -1; double next = 0.0;
         for (long i = 0; i < 4000000 && s.phase != RocketSim::Landed && s.phase != RocketSim::Crashed; ++i) {
@@ -773,36 +789,36 @@ void VulkanEngine::init_rocket_meshes() {
     }
 }
 
-void VulkanEngine::destroy_rocket() {
-    for (auto& g : rocket_parts_) {
-        partblas::destroy(device_, allocator_, g.blas_id, g.blas, g.blas_buf, g.blas_alloc);      // (and its compacted copy, if it has one: state/part_blas.h)
-        if (g.mesh.vertex_buffer) destroy_mesh(allocator_, g.mesh);
+void RocketSys::destroy_rocket() {
+    for (auto& g : eng.rocket_parts_) {
+        partblas::destroy(eng.device_, eng.allocator_, g.blas_id, g.blas, g.blas_buf, g.blas_alloc);      // (and its compacted copy, if it has one: state/part_blas.h)
+        if (g.mesh.vertex_buffer) destroy_mesh(eng.allocator_, g.mesh);
     }
-    rocket_parts_.clear();
-    rocket_part_glow_.clear();
+    eng.rocket_parts_.clear();
+    eng.rocket_part_glow_.clear();
 }
 
 // ------------------------------------------------------------------ the button
-bool VulkanEngine::rocket_button_in_reach() const {
-    if (!launch_site_placed_) return false;
-    const glm::vec3 eye = player_.eye_position();
-    const glm::vec3 to = launch_button_ - eye;
+bool RocketSys::rocket_button_in_reach() const {
+    if (!eng.launch_site_placed_) return false;
+    const glm::vec3 eye = eng.player_.eye_position();
+    const glm::vec3 to = eng.launch_button_ - eye;
     const float d = glm::length(to);
     if (d > 2.6f) return false;
-    const glm::vec3 fwd(std::sin(player_.yaw) * std::cos(player_.pitch), std::sin(player_.pitch), -std::cos(player_.yaw) * std::cos(player_.pitch));
+    const glm::vec3 fwd(std::sin(eng.player_.yaw) * std::cos(eng.player_.pitch), std::sin(eng.player_.pitch), -std::cos(eng.player_.yaw) * std::cos(eng.player_.pitch));
     return d < 0.6f || glm::dot(to / d, fwd) > 0.55f;
 }
 
-bool VulkanEngine::rocket_press_button() {
+bool RocketSys::rocket_press_button() {
     if (!rocket_button_in_reach()) return false;
-    if (rocket_.stage == 0 && (rocket_.sim.phase == RocketSim::Pad || rocket_.sim.phase == RocketSim::Landed)) {
-        rocket_.stage = 1;
-        rocket_.countdown = 10.0f;
-        rocket_.beep_at = 10;
-        rocket_.button_t = static_cast<float>(glfwGetTime());
-        if (audio_) world_sound_->play_at(ClipID::Beep, launch_button_, 0.9f, 0.0f, 0.0f);
+    if (eng.rocket_.stage == 0 && (eng.rocket_.sim.phase == RocketSim::Pad || eng.rocket_.sim.phase == RocketSim::Landed)) {
+        eng.rocket_.stage = 1;
+        eng.rocket_.countdown = 10.0f;
+        eng.rocket_.beep_at = 10;
+        eng.rocket_.button_t = static_cast<float>(glfwGetTime());
+        if (eng.audio_) eng.world_sound_->play_at(ClipID::Beep, eng.launch_button_, 0.9f, 0.0f, 0.0f);
         log::info("[rocket] launch button pressed: T-10");
-        rocket_.net_owner = true; rocket_.net_from = 0;       // (the others are told: rocket_net_send)
+        eng.rocket_.net_owner = true; eng.rocket_.net_from = 0;       // (the others are told: rocket_net_send)
         rocket_net_send();
     }
     return true;       // (the key was meant for the button either way)
@@ -812,71 +828,71 @@ bool VulkanEngine::rocket_press_button() {
 // (engine/globe.h) The engine's coordinates are a flat chart of part of the planet. Home's
 // chart reaches 300 km; beyond it the player is given a chart of their own, re-anchored
 // under them every 40 km, and home's is taken up again on the way back.
-glm::dvec3 VulkanEngine::globe_planet_pos(glm::vec3 p) const {
+glm::dvec3 RocketSys::globe_planet_pos(glm::vec3 p) const {
     return globe::to_planet(globe::current(), double(p.x), double(p.z)) * (globe::kR + double(p.y));
 }
 
 // A re-centre by whole tiles is not a movement: the last frame's view (what motion vectors and
 // every history are reprojected with), the Hi-Z view the vegetation is culled against, the
 // footprints and the ripples are carried into the new coordinates. s: old = new + s.
-void VulkanEngine::globe_shift_history(glm::dvec2 s) {
+void RocketSys::globe_shift_history(glm::dvec2 s) {
     const glm::mat4 T = glm::translate(glm::mat4(1.0f), glm::vec3(float(s.x), 0.0f, float(s.y)));
-    prev_view_proj_ = prev_view_proj_ * T;
-    last_view_proj_ = last_view_proj_ * T;
-    veg_prev_vp_ = veg_prev_vp_ * T;
-    veg_cull_prev_vp_ = veg_cull_prev_vp_ * T;
-    for (glm::vec4& f : footprints_) { f.x -= float(s.x); f.y -= float(s.y); }
-    for (auto& r : water_ripples_) { r.xz.x -= float(s.x); r.xz.y -= float(s.y); }
-    hw_shift(s);
-    hw_objects_shift(s);
-    gpu_decals_shift(s);
+    eng.prev_view_proj_ = eng.prev_view_proj_ * T;
+    eng.last_view_proj_ = eng.last_view_proj_ * T;
+    eng.veg_prev_vp_ = eng.veg_prev_vp_ * T;
+    eng.veg_cull_prev_vp_ = eng.veg_cull_prev_vp_ * T;
+    for (glm::vec4& f : eng.footprints_) { f.x -= float(s.x); f.y -= float(s.y); }
+    for (auto& r : eng.water_ripples_) { r.xz.x -= float(s.x); r.xz.y -= float(s.y); }
+    eng.sys<RoadFurnitureSys>().hw_shift(s);
+    eng.sys<RoadFurnitureSys>().hw_objects_shift(s);
+    eng.gpu_decals_shift(s);
 }
 
-void VulkanEngine::globe_enter(const GlobeChartRef& ref) {
+void RocketSys::globe_enter(const GlobeChartRef& ref) {
     const globe::Chart old = globe::current();
     const globe::Chart* old_ptr = &globe::current();
     const globe::Chart& nw = ref.c;
-    const glm::dvec3 G = globe::to_planet(old, double(player_.position.x), double(player_.position.z));
-    const glm::dmat3 fo = globe::frame_at(old, double(player_.position.x), double(player_.position.z));
+    const glm::dvec3 G = globe::to_planet(old, double(eng.player_.position.x), double(eng.player_.position.z));
+    const glm::dmat3 fo = globe::frame_at(old, double(eng.player_.position.x), double(eng.player_.position.z));
     const glm::dvec2 np = globe::to_chart(nw, G);
     const glm::dmat3 fn = globe::frame_at(nw, np.x, np.y);
     // the way the player faces, kept on the planet
-    const glm::dvec3 fwd = fo[0] * double(std::sin(player_.yaw)) - fo[2] * double(std::cos(player_.yaw));
-    player_.yaw = float(std::atan2(glm::dot(fwd, fn[0]), -glm::dot(fwd, fn[2])));
-    const glm::dvec3 vel = fo[0] * double(player_.velocity.x) + fo[2] * double(player_.velocity.z);
-    player_.velocity.x = float(glm::dot(vel, fn[0])); player_.velocity.z = float(glm::dot(vel, fn[2]));
-    player_.position.x = float(np.x); player_.position.z = float(np.y);
-    prev_player_position_ = player_.position;
+    const glm::dvec3 fwd = fo[0] * double(std::sin(eng.player_.yaw)) - fo[2] * double(std::cos(eng.player_.yaw));
+    eng.player_.yaw = float(std::atan2(glm::dot(fwd, fn[0]), -glm::dot(fwd, fn[2])));
+    const glm::dvec3 vel = fo[0] * double(eng.player_.velocity.x) + fo[2] * double(eng.player_.velocity.z);
+    eng.player_.velocity.x = float(glm::dot(vel, fn[0])); eng.player_.velocity.z = float(glm::dot(vel, fn[2]));
+    eng.player_.position.x = float(np.x); eng.player_.position.z = float(np.y);
+    eng.prev_player_position_ = eng.player_.position;
     globe::set_current(nw);
-    globe_moved_player_ = true;
-    if (env_) env_->shelter.valid = false;  // the same local XZ can now be a different world cell
-    wv_rechart(old, nw, old_ptr);                        // the streamed woods: the same trees, in the new chart's coordinates
-    pkg_lists_sync();                                    // the place packages' roofs, pads, grass cuts, beds, walks: carried into the new chart (package_stream.cpp)
+    eng.globe_moved_player_ = true;
+    if (eng.env_) eng.env_->shelter.valid = false;  // the same local XZ can now be a different world cell
+    eng.sys<PlantsSys>().wv_rechart(old, nw, old_ptr);                        // the streamed woods: the same trees, in the new chart's coordinates
+    eng.sys<PackagesSys>().pkg_lists_sync();                                    // the place packages' roofs, pads, grass cuts, beds, walks: carried into the new chart (package_stream.cpp)
     {
         auto tiled = [](const globe::Chart& c) { return c.home || (!c.high && c.site <= 0); };
         if (tiled(old) && tiled(nw)) globe_shift_history(glm::dvec2(nw.tile - old.tile) * globe::kTile);
-        else prev_view_proj_valid_ = false;              // (another place in other coordinates: no history)
+        else eng.prev_view_proj_valid_ = false;              // (another place in other coordinates: no history)
     }
 
-    near_static_src_[0] = SIZE_MAX;                      // the player's colliders: taken again (a site's exist only in its chart)
-    rocket_.cam_yaw = player_.yaw;
+    eng.near_static_src_[0] = SIZE_MAX;                      // the player's colliders: taken again (a site's exist only in its chart)
+    eng.rocket_.cam_yaw = eng.player_.yaw;
     const glm::dvec2 hz = globe::home_az(G);
     if (nw.home != old.home) log::infof("[globe] %s chart, %.0f km from home (%.0f km east, %.0f km south), frame %llu", nw.home ? "home" : "far",
-               glm::length(hz) * 0.001, hz.x * 0.001, hz.y * 0.001, static_cast<unsigned long long>(frame_number_));
-    else if (std::getenv("VIBE_LOG_HIGHWAY")) log::infof("[globe] re-centred: tile (%d, %d), frame %llu", nw.tile.x, nw.tile.y, static_cast<unsigned long long>(frame_number_));
+               glm::length(hz) * 0.001, hz.x * 0.001, hz.y * 0.001, static_cast<unsigned long long>(eng.frame_number_));
+    else if (std::getenv("VIBE_LOG_HIGHWAY")) log::infof("[globe] re-centred: tile (%d, %d), frame %llu", nw.tile.x, nw.tile.y, static_cast<unsigned long long>(eng.frame_number_));
 }
 
-void VulkanEngine::globe_go_home() {
+void RocketSys::globe_go_home() {
     if (globe::current().home) return;
     GlobeChartRef h;
     globe_enter(h);
 }
 
-void VulkanEngine::globe_update() {
-    update_sites();                 // which sites are near, and the one whose content is loaded (sites.cpp)
+void RocketSys::globe_update() {
+    eng.sys<SitesSys>().update_sites();                 // which sites are near, and the one whose content is loaded (sites.cpp)
     const globe::Chart& c = globe::current();
-    const double up = double(player_.position.y) - double(rt_.water_level);       // (height over the water: which kind of wandering chart)
-    const double x = double(player_.position.x), z = double(player_.position.z);
+    const double up = double(eng.player_.position.y) - double(eng.rt_.water_level);       // (height over the water: which kind of wandering chart)
+    const double x = double(eng.player_.position.x), z = double(eng.player_.position.z);
     double rh;                      // metres from home
     if (c.home) {
         rh = std::hypot(x, z);
@@ -885,7 +901,7 @@ void VulkanEngine::globe_update() {
         // VIBE_TEST_NEAR_CHART=1: leave home's chart 3 km out already (the same place in both kinds of chart, for comparing).
         static const bool test_near = std::getenv("VIBE_TEST_NEAR_CHART") != nullptr;
         // (and at the wheel: the jeep's physics is in home's coordinates - jeep.cpp)
-        if (rh < (test_near ? 3000.0 : globe::kHomeNear) || ((up > globe::kHighDown || jeep_driving()) && rh < globe::kHomeReach)) return;
+        if (rh < (test_near ? 3000.0 : globe::kHomeNear) || ((up > globe::kHighDown || eng.jeep_driving()) && rh < globe::kHomeReach)) return;
         // AT AN AIRCRAFT'S CONTROLS: home's chart, however far and however low (2026-12-01, the owner
         // flying: "trees suddenly disappearing and appearing again ... multiple times"). The aircraft
         // is flown in home's coordinates and is not carried into another chart (pilot.cpp) - under
@@ -893,7 +909,7 @@ void VulkanEngine::globe_update() {
         // the next frame: a change of chart EVERY frame (1 600 in a few seconds of a test flight),
         // each one dropping what the woods' generators had under way - no trees at all out there,
         // and everything that follows the chart laid out again each time.
-        if (pilot_flying()) return;
+        if (eng.sys<PilotSys>().pilot_flying()) return;
     } else {
         const glm::dvec3 G = globe::to_planet(c, x, z);
         rh = glm::length(globe::home_az(G));
@@ -901,10 +917,10 @@ void VulkanEngine::globe_update() {
         if (rh < (test_near2 ? 2500.0 : globe::kHomeNearBack) || (rh < globe::kHomeBack && up > globe::kHighUp)) { globe_go_home(); return; }
         // A site's own chart (engine/globe.h): taken up near the site, kept until well away.
         if (c.site > 0 && globe::ground_distance(G, globe::site(c.site).G) < globe::kSiteLeave) return;     // (fixed: never re-anchored)
-        if (site_near_ > 0 && site_near_ != c.site && site_near_dist_ < globe::kSiteReach) {
-            GlobeChartRef sc; sc.c = globe::site(site_near_).chart;
+        if (eng.site_near_ > 0 && eng.site_near_ != c.site && eng.site_near_dist_ < globe::kSiteReach) {
+            GlobeChartRef sc; sc.c = globe::site(eng.site_near_).chart;
             globe_enter(sc);
-            log::infof("[globe] %s: its chart, %.1f km away", globe::site(site_near_).name.c_str(), site_near_dist_ * 0.001);
+            log::infof("[globe] %s: its chart, %.1f km away", globe::site(eng.site_near_).name.c_str(), eng.site_near_dist_ * 0.001);
             return;
         }
         if (c.site <= 0) {
@@ -929,30 +945,30 @@ void VulkanEngine::globe_update() {
 }
 
 // ------------------------------------------------------------------ the rocket camera
-void VulkanEngine::rocket_toggle_camera() {
-    if (!launch_site_placed_) return;
-    Rocket& R = rocket_;
+void RocketSys::rocket_toggle_camera() {
+    if (!eng.launch_site_placed_) return;
+    Rocket& R = eng.rocket_;
     if (!R.cam) {
         if (R.stage != 1 && R.stage != 2) return;        // (something to watch: from the count on)
-        R.saved_pos = player_.position; R.saved_yaw = player_.yaw; R.saved_pitch = player_.pitch; R.saved_fly = fly_mode_;
+        R.saved_pos = eng.player_.position; R.saved_yaw = eng.player_.yaw; R.saved_pitch = eng.player_.pitch; R.saved_fly = eng.fly_mode_;
         R.saved_chart = globe::current();
         R.cam = true;
-        R.cam_yaw = player_.yaw; R.cam_pitch = player_.pitch;
+        R.cam_yaw = eng.player_.yaw; R.cam_pitch = eng.player_.pitch;
         R.first = true;
     } else {
         R.cam = false;
         { GlobeChartRef back; back.c = R.saved_chart; globe_enter(back); }
-        player_.position = R.saved_pos; prev_player_position_ = player_.position; player_.yaw = R.saved_yaw; player_.pitch = R.saved_pitch;
-        player_.velocity = glm::vec3(0.0f);
-        fly_mode_ = R.saved_fly;
+        eng.player_.position = R.saved_pos; eng.prev_player_position_ = eng.player_.position; eng.player_.yaw = R.saved_yaw; eng.player_.pitch = R.saved_pitch;
+        eng.player_.velocity = glm::vec3(0.0f);
+        eng.fly_mode_ = R.saved_fly;
         R.first = true;
     }
 }
 
 // ------------------------------------------------------------------ flight
-void VulkanEngine::tick_rocket(float dt) {
-    if (!launch_site_placed_) return;
-    Rocket& R = rocket_;
+void RocketSys::tick_rocket(float dt) {
+    if (!eng.launch_site_placed_) return;
+    Rocket& R = eng.rocket_;
     RocketSim& S = R.sim;
     const float now = static_cast<float>(glfwGetTime());
 
@@ -966,14 +982,14 @@ void VulkanEngine::tick_rocket(float dt) {
     }
 
     // The host simulates pedestrians, including when a guest pressed the button.
-    if (npc_) {
-        auto& pad=npc_->launch_pad();
+    if (eng.npc_) {
+        auto& pad=eng.npc_->launch_pad();
         const bool alarm=launch_alarm::active(R.stage,S.t);
-        if (alarm && !pad.active && !npc_->replica()) {
-            pad.begin(launch_pad_);
+        if (alarm && !pad.active && !eng.npc_->replica()) {
+            pad.begin(eng.launch_pad_);
             for (const auto& box:pkg_colliders_own()) pad.block(box.min,box.max);
             pad.start();
-        } else if (!alarm || npc_->replica()) pad.active=false;
+        } else if (!alarm || eng.npc_->replica()) pad.active=false;
     }
 
     // Multiplayer: whoever pressed the button tells the others the count and then the flight's time.
@@ -985,10 +1001,10 @@ void VulkanEngine::tick_rocket(float dt) {
         // A departing launcher must not strand the other players in a hold.
         const bool decide=R.net_owner || (R.clearance_hold && (R.net_sync_t-=dt)<=0.f);
         const bool changed=launch_alarm::advance(R.countdown,R.clearance_hold,dt,decide,[&] {
-            return npc_ && (npc_->replica()
-                ? std::any_of(npc_views_.begin(),npc_views_.end(),[&](const npc::View& v) {
-                    return v.kind==npc::Kind::Person && !v.hidden && launch_alarm::in_plume(v.pos-launch_pad_);
-                }) : !npc_->launch_clear());
+            return eng.npc_ && (eng.npc_->replica()
+                ? std::any_of(eng.npc_views_.begin(),eng.npc_views_.end(),[&](const npc::View& v) {
+                    return v.kind==npc::Kind::Person && !v.hidden && launch_alarm::in_plume(v.pos-eng.launch_pad_);
+                }) : !eng.npc_->launch_clear());
         });
         if (changed) {
             if (R.net_owner) rocket_net_send();
@@ -996,7 +1012,7 @@ void VulkanEngine::tick_rocket(float dt) {
         }
         if (R.countdown < float(R.beep_at) - 1.0f && R.beep_at > 1) {
             --R.beep_at;
-            if (audio_) world_sound_->play_at(ClipID::Beep, launch_button_, 0.8f, 0.0f, 0.0f);
+            if (eng.audio_) eng.world_sound_->play_at(ClipID::Beep, eng.launch_button_, 0.8f, 0.0f, 0.0f);
         }
         // Ignition at T-3: the engines run up against the hold-down clamps.
         R.thr_vis = glm::clamp((launch_alarm::ignition - R.countdown) / 2.4f, 0.0f, 1.0f);
@@ -1040,7 +1056,7 @@ void VulkanEngine::tick_rocket(float dt) {
         R.thr_vis += (tv - R.thr_vis) * glm::clamp(dt * 6.0f, 0.0f, 1.0f);
         if (S.phase == RocketSim::Landed) { R.stage = 0; R.landed_t = now; R.warp = 1.0f; }
         if (S.phase == RocketSim::Crashed) {
-            if (std::abs(S.x) < 20000.0 && globe::current().home) spawn_explosion(glm::vec3(R.pos), 6.0f, true);
+            if (std::abs(S.x) < 20000.0 && globe::current().home) eng.sys<SmokeSys>().spawn_explosion(glm::vec3(R.pos), 6.0f, true);
             R.stage = 3; R.landed_t = now; R.warp = 1.0f;
         }
     } else {
@@ -1057,7 +1073,7 @@ void VulkanEngine::tick_rocket(float dt) {
     if (R.stage != 2) ax = glm::dvec2(0.0, 1.0);
     ax = glm::normalize(ax);
     const globe::Chart home_chart{};
-    const glm::dmat3 fp = globe::frame_at(home_chart, double(launch_pad_.x), double(launch_pad_.z));
+    const glm::dmat3 fp = globe::frame_at(home_chart, double(eng.launch_pad_.x), double(eng.launch_pad_.z));
     R.planet_pos = fp[0] * sx + fp[1] * sy;
     R.planet_axis = fp[0] * ax.x + fp[1] * ax.y;
     R.alt = R.stage == 2 ? float(S.alt) : 0.0f;
@@ -1070,20 +1086,20 @@ void VulkanEngine::tick_rocket(float dt) {
         const glm::dmat3 fr = globe::frame_at(globe::current(), cp.x, cp.y);
         const glm::dvec3 lax(glm::dot(R.planet_axis, fr[0]), glm::dot(R.planet_axis, fr[1]), glm::dot(R.planet_axis, fr[2]));
         // the mouse turns the camera round the rocket
-        R.cam_az += player_.yaw - R.cam_yaw;
-        R.cam_el = glm::clamp(R.cam_el - (player_.pitch - R.cam_pitch), R.alt < 150.0f ? 0.03f : -1.2f, 1.35f);
+        R.cam_az += eng.player_.yaw - R.cam_yaw;
+        R.cam_el = glm::clamp(R.cam_el - (eng.player_.pitch - R.cam_pitch), R.alt < 150.0f ? 0.03f : -1.2f, 1.35f);
         const double dist = 190.0;
         const glm::dvec3 off(std::cos(R.cam_el) * std::sin(R.cam_az) * dist, std::sin(R.cam_el) * dist, -std::cos(R.cam_el) * std::cos(R.cam_az) * dist);
         const glm::dvec3 eye_d = glm::dvec3(cp.x, alt_r, cp.y) + lax * 36.0 + off;
         const glm::vec3 look = glm::normalize(glm::vec3(-off));
-        fly_mode_ = true;
-        player_.velocity = glm::vec3(0.0f);
-        player_.position = glm::vec3(eye_d) - (player_.eye_position() - player_.position);
-        prev_player_position_ = player_.position;        // (the view is drawn between the last two physics positions)
-        player_.yaw = std::atan2(look.x, -look.z);
-        player_.pitch = std::asin(glm::clamp(look.y, -1.0f, 1.0f));
+        eng.fly_mode_ = true;
+        eng.player_.velocity = glm::vec3(0.0f);
+        eng.player_.position = glm::vec3(eye_d) - (eng.player_.eye_position() - eng.player_.position);
+        eng.prev_player_position_ = eng.player_.position;        // (the view is drawn between the last two physics positions)
+        eng.player_.yaw = std::atan2(look.x, -look.z);
+        eng.player_.pitch = std::asin(glm::clamp(look.y, -1.0f, 1.0f));
         globe_update();
-        R.cam_yaw = player_.yaw; R.cam_pitch = player_.pitch;
+        R.cam_yaw = eng.player_.yaw; R.cam_pitch = eng.player_.pitch;
         if (R.stage != 1 && R.stage != 2 && now - R.landed_t > 12.0f) rocket_toggle_camera();      // the flight is over: back to the player
     }
     // Its place in the engine's coordinates: relative to the eye, in the eye's own east / up /
@@ -1092,7 +1108,7 @@ void VulkanEngine::tick_rocket(float dt) {
     {
         const globe::Chart& gc = globe::current();
         if (&gc != R.last_chart) { R.first = true; R.last_chart = &gc; }
-        const glm::vec3 pe = player_.eye_position();
+        const glm::vec3 pe = eng.player_.eye_position();
         const glm::dmat3 fe = globe::frame_at(gc, double(pe.x), double(pe.z));
         const glm::dvec3 rel = R.planet_pos - fe[1] * (globe::kR + double(pe.y));
         R.prev_pos = R.pos; R.prev_axis = R.axis;
@@ -1103,7 +1119,7 @@ void VulkanEngine::tick_rocket(float dt) {
     if (R.first) { R.prev_pos = R.pos; R.prev_axis = R.axis; R.first = false; }
     const bool at_home = globe::current().home;
 
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     const float dist = float(glm::length(R.pos - glm::dvec3(eye)));
     const bool flying = R.stage == 2 && S.phase != RocketSim::Landed;
 
@@ -1111,7 +1127,7 @@ void VulkanEngine::tick_rocket(float dt) {
     // Keep its wake fixed to the pad when the rocket leaves it.
     if (at_home && gpup::on() && gpup::smoke_quality() > 0 &&
         (R.stage <= 1 || (flying && S.t < 5.0))) {
-        const glm::vec3 base = flying ? launch_pad_ + glm::vec3(0, kMountTop, 0) : glm::vec3(R.pos);
+        const glm::vec3 base = flying ? eng.launch_pad_ + glm::vec3(0, kMountTop, 0) : glm::vec3(R.pos);
         const glm::vec3 ring = base + glm::vec3(0, rocket_vent::kRing, 0);
         const float range = glm::distance(eye, ring);
         const float rate = rocket_vent::flow_rate(R.stage, R.countdown);
@@ -1121,7 +1137,7 @@ void VulkanEngine::tick_rocket(float dt) {
             // 0.65 ms a frame, for anybody round the service station - seen or not.)
             const float blend = glm::smoothstep(100.0f, 150.0f, range);
             const bool volume = range < 150.0f && R.thr_vis<=.05f && rocket_vent::feed(smokevol::inputs(), base,
-                launch_pad_.y, wind_vel_, now, rate * (1.0f - blend), flying);
+                eng.launch_pad_.y, eng.wind_vel_, now, rate * (1.0f - blend), flying);
             const float sprite = (volume ? blend : 1.0f) * (1.0f - glm::smoothstep(1050.0f, 1400.0f, range));
             if (sprite > 0.0f && rate > 0.0f) {
                 static float carry[2]{};
@@ -1133,7 +1149,7 @@ void VulkanEngine::tick_rocket(float dt) {
                     b.count = count; b.pos = src.patch; b.pos_jit = glm::vec3(0.10f);
                     b.vel = src.throw_vel; b.vel_jit = 0.32f; b.cone = 0.11f;
                     b.size = 0.46f; b.life = 3.6f; b.opacity = 0.17f * sprite;
-                    b.color = {0.91f, 0.95f, 0.98f}; b.floor_y = launch_pad_.y;
+                    b.color = {0.91f, 0.95f, 0.98f}; b.floor_y = eng.launch_pad_.y;
                     gpup::emit(b);
                 }
             }
@@ -1152,7 +1168,7 @@ void VulkanEngine::tick_rocket(float dt) {
     while (!R.trail.empty() && now - R.trail.front().t > 82.0f) R.trail.erase(R.trail.begin());
 
     // Clouds round the pad: while the engines burn close to the ground.
-    const float near_ground = glm::clamp(1.0f - (float(R.pos.y) - (launch_pad_.y + kMountTop)) / 500.0f, 0.0f, 1.0f);
+    const float near_ground = glm::clamp(1.0f - (float(R.pos.y) - (eng.launch_pad_.y + kMountTop)) / 500.0f, 0.0f, 1.0f);
     const bool blasting = R.thr_vis > 0.05f && near_ground > 0.0f && (R.stage == 1 || flying);
     if (blasting) {
         if (R.pad_smoke_t0 < 0.0f || now - R.pad_smoke_end > 25.0f) R.pad_smoke_t0 = now;
@@ -1164,13 +1180,13 @@ void VulkanEngine::tick_rocket(float dt) {
     // The local fluid grids take the deflected blast. High-speed particles
     // connect the nozzles to the pad and carry exhaust beyond the grids.
     bool pad_grid=false;
-    const float pad_range=glm::distance(eye,launch_pad_);
+    const float pad_range=glm::distance(eye,eng.launch_pad_);
     const float blend=glm::smoothstep(240.f,420.f,pad_range);
     if (at_home && gpup::on() && gpup::smoke_quality()>0 && blend<1.f &&
         (blasting || R.pad_smoke_t0>=0.f)) {
-        pad_grid=rocket_exhaust::feed(smokevol::inputs(),launch_pad_,wind_vel_,
+        pad_grid=rocket_exhaust::feed(smokevol::inputs(),eng.launch_pad_,eng.wind_vel_,
             blasting ? R.thr_vis*near_ground*(1.f-blend) : 0.f,
-            float(R.pos.y)-launch_pad_.y-kMountTop,now,now-R.pad_smoke_end);
+            float(R.pos.y)-eng.launch_pad_.y-kMountTop,now,now-R.pad_smoke_end);
     }
     if (blasting && at_home && gpup::on()) {
         // Keep the high-speed core and distant skirts outside the grids.
@@ -1182,31 +1198,31 @@ void VulkanEngine::tick_rocket(float dt) {
             b.vel = -R.axis * 70.0f; b.cone = 0.93f; b.speed_jit = 0.4f; b.vel_jit = 6.0f;
             b.size = 3.0f; b.size_jit = 0.35f; b.life = 24.0f; b.life_jit = 0.3f;
             b.color = glm::vec3(0.90f, 0.89f, 0.87f); b.opacity = 0.30f;
-            b.floor_y = launch_pad_.y;
+            b.floor_y = eng.launch_pad_.y;
             gpup::emit(b);
         }
     }
 
     // Sound: the roar, by distance (none above the air), and the ground shaking near the pad.
-    if (audio_) {
+    if (eng.audio_) {
         const float air = 1.0f - glm::smoothstep(40000.0f, 70000.0f, R.alt);
         float vol = R.thr_vis * air * 2.4f / (1.0f + std::pow(dist / 260.0f, 1.25f));
         if (R.stage == 2 && R.warp > 1.5f) vol = 0.0f;
         vol = std::min(vol, 1.6f);
         const glm::vec3 sp = eye + glm::normalize(glm::vec3(R.pos - glm::dvec3(eye)) + glm::vec3(0.0f, 1e-3f, 0.0f)) * std::min(dist, 60.0f);
         if (vol < 0.004f) {
-            for (auto& h : R.voice) if (h) { world_sound_->stop_voice(h, 0.6f); h = 0; }
+            for (auto& h : R.voice) if (h) { eng.world_sound_->stop_voice(h, 0.6f); h = 0; }
         } else {
             for (int i = 0; i < 2; ++i) {
-                if (!R.voice[i] || !world_sound_->voice_playing(R.voice[i])) {
+                if (!R.voice[i] || !eng.world_sound_->voice_playing(R.voice[i])) {
                     const bool second = (i == 1 && R.voice[1] == 0);
-                    R.voice[i] = world_sound_->play_tracked(ClipID::RocketRoar, sp, vol, 1.0f, second ? 4.0f : 0.0f);
+                    R.voice[i] = eng.world_sound_->play_tracked(ClipID::RocketRoar, sp, vol, 1.0f, second ? 4.0f : 0.0f);
                 } else {
-                    world_sound_->set_voice(R.voice[i], sp, vol);
+                    eng.world_sound_->set_voice(R.voice[i], sp, vol);
                 }
             }
         }
-        cam_shake::hold(view_shake_, cam_shake::trauma_of_rumble(R.thr_vis * air * 0.55f / (1.0f + std::pow(dist / 180.0f, 2.0f))));      // (engine/cam_shake.h: the one shake of the view)
+        cam_shake::hold(eng.view_shake_, cam_shake::trauma_of_rumble(R.thr_vis * air * 0.55f / (1.0f + std::pow(dist / 180.0f, 2.0f))));      // (engine/cam_shake.h: the one shake of the view)
     }
 }
 
@@ -1218,24 +1234,24 @@ void VulkanEngine::tick_rocket(float dt) {
 // Another machine starts its count there, or - joined late, or behind / ahead by more than the
 // link explains - brings its own simulation to that moment (stepped forward; from lift-off
 // again if it is ahead). VIBE_LOG_ROCKET_NET=1 logs every word sent and received.
-void VulkanEngine::rocket_net_send() {
-    Rocket& R = rocket_;
+void RocketSys::rocket_net_send() {
+    Rocket& R = eng.rocket_;
     R.net_sync_t = 2.0f;
-    if (!net_ || !R.net_owner || (R.stage != 1 && R.stage != 2)) return;
+    if (!eng.net_ || !R.net_owner || (R.stage != 1 && R.stage != 2)) return;
     net::Event e{};
-    e.kind = net::Event::Rocket; e.from = net_->id();
+    e.kind = net::Event::Rocket; e.from = eng.net_->id();
     e.a[0] = float(R.stage);
     e.a[1] = R.stage == 1 ? R.countdown : float(R.sim.t + R.acc);
     e.a[2] = R.warp;
     e.b[0] = R.clearance_hold ? 1.f : 0.f;
-    net_->send_event(e);
+    eng.net_->send_event(e);
     static const bool lg = std::getenv("VIBE_LOG_ROCKET_NET") != nullptr;
     if (lg) log::infof("[rocket] net: sent stage %d, %.2f s, warp %.1f", R.stage, double(e.a[1]), double(e.a[2]));
 }
 
-void VulkanEngine::rocket_net_event(const net::Event& e) {
-    if (!launch_site_placed_) return;
-    Rocket& R = rocket_;
+void RocketSys::rocket_net_event(const net::Event& e) {
+    if (!eng.launch_site_placed_) return;
+    Rocket& R = eng.rocket_;
     RocketSim& S = R.sim;
     const int stage = int(std::lround(e.a[0]));
     const float val = e.a[1], warp = e.a[2];
@@ -1246,8 +1262,8 @@ void VulkanEngine::rocket_net_event(const net::Event& e) {
     if (stage == 1) {
         if (!(on_mount || (R.stage == 1 && R.net_from == e.from))) return;
         if (R.stage == 0) {
-            if (audio_) world_sound_->play_at(ClipID::Beep, launch_button_, 0.8f, 0.0f, 0.0f);
-            if (net_) mp_feed(net_->name_of(e.from) + " started the rocket's count");
+            if (eng.audio_) eng.world_sound_->play_at(ClipID::Beep, eng.launch_button_, 0.8f, 0.0f, 0.0f);
+            if (eng.net_) eng.sys<MultiplayerSys>().mp_feed(eng.net_->name_of(e.from) + " started the rocket's count");
             log::infof("[rocket] the count, from another player: T-%.1f", double(val));
         }
         R.stage = 1; R.countdown = val; R.beep_at = std::clamp(int(std::ceil(val)), 1, 10);
@@ -1284,17 +1300,17 @@ void VulkanEngine::rocket_net_event(const net::Event& e) {
 }
 
 // The rocket as the camera sees it: its transform, or `false` when it is out of sight.
-bool VulkanEngine::rocket_view(glm::dvec3 pos, glm::vec3 axis, glm::vec3 eye, glm::mat4& model, float& scale, glm::vec3* rel_out) const {
+bool RocketSys::rocket_view(glm::dvec3 pos, glm::vec3 axis, glm::vec3 eye, glm::mat4& model, float& scale, glm::vec3* rel_out) const {
     const glm::dvec3 rel = pos - glm::dvec3(eye);
     const double d = glm::length(rel);
     scale = 1.0f;
     glm::vec3 at = glm::vec3(pos);
-    const double lim = 0.9 * double(object_far_);
+    const double lim = 0.9 * double(eng.object_far_);
     if (d > lim) {
         // Behind the planet? (a sphere through the sea, its centre straight below the pad)
         const glm::dvec3 c(double(eye.x), -RocketSim::kPlanetR, double(eye.z));        // (the planet's centre: straight below the eye)
         const glm::dvec3 dir = rel / d, oc = glm::dvec3(eye) - c;
-        const double rsea = RocketSim::kPlanetR + double(rt_.water_level);
+        const double rsea = RocketSim::kPlanetR + double(eng.rt_.water_level);
         const double b = glm::dot(oc, dir), cc = glm::dot(oc, oc) - rsea * rsea;
         const double disc = b * b - cc;
         if (disc > 0.0) { const double t0 = -b - std::sqrt(disc); if (t0 > 0.0 && t0 < d) return false; }
@@ -1310,11 +1326,11 @@ bool VulkanEngine::rocket_view(glm::dvec3 pos, glm::vec3 axis, glm::vec3 eye, gl
     return true;
 }
 
-void VulkanEngine::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp,
+void RocketSys::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp,
                                bool depth_only, VkPipelineLayout shadow_layout) {
-    if (rocket_parts_.empty() || rocket_.stage == 3) return;
-    const Rocket& R = rocket_;
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    if (eng.rocket_parts_.empty() || eng.rocket_.stage == 3) return;
+    const Rocket& R = eng.rocket_;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     glm::mat4 model, prev_model; float s = 1.0f, ps = 1.0f;
     glm::vec3 rel(0.0f), prel(0.0f);
     if (!rocket_view(R.pos, R.axis, eye, model, s, &rel)) return;
@@ -1324,7 +1340,7 @@ void VulkanEngine::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const g
     const bool far_eye = !shadow_layout && glm::length(eye) > 20000.0f;
     glm::mat4 mvp_rel(1.0f), pmvp_rel(1.0f);
     if (far_eye) {
-        const glm::mat4 vr = current_frame_view_.proj * glm::mat4(glm::mat3(current_frame_view_.view));
+        const glm::mat4 vr = eng.current_frame_view_.proj * glm::mat4(glm::mat3(eng.current_frame_view_.view));
         glm::mat4 m = model, pm = prev_model;
         m[3] = glm::vec4(rel, 1.0f); pm[3] = glm::vec4(prel, 1.0f);
         mvp_rel = vr * m; pmvp_rel = vr * pm;
@@ -1339,14 +1355,14 @@ void VulkanEngine::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const g
         for (float t = 60.0f; t < reach; t += 40.0f + t * 0.03f) {
             const glm::vec3 p = eye + dir * t;
             if (p.y > 400.0f && dir.y > 0.0f) break;
-            if (p.y < sample_terrain_height(p.x, p.z)) return;
+            if (p.y < eng.sample_terrain_height(p.x, p.z)) return;
         }
     }
-    const bool tex_on = rt_.textures_enabled;
-    const float night = 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg);
+    const bool tex_on = eng.rt_.textures_enabled;
+    const float night = 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
     VkDeviceSize off = 0;
-    for (size_t i = 0; i < rocket_parts_.size(); ++i) {
-        const CastleMeshGpu& g = rocket_parts_[i];
+    for (size_t i = 0; i < eng.rocket_parts_.size(); ++i) {
+        const CastleMeshGpu& g = eng.rocket_parts_[i];
         vkCmdBindVertexBuffers(cmd, 0, 1, &g.mesh.vertex_buffer, &off);
         vkCmdBindIndexBuffer(cmd, g.mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
         if (shadow_layout) {
@@ -1362,7 +1378,7 @@ void VulkanEngine::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const g
                 pc.color = glm::vec4(tex_on ? g.tint : g.fallback, 1.0f);
                 pc.tex_params = tex_on ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), 1.0f, 0.0f) : glm::vec4(-1.0f, -1.0f, 1.0f, 0.0f);
                 glm::vec3 em(0.0f);
-                if (rocket_part_glow_[i]) em = glm::vec3(9.0f, 5.0f, 2.2f) * R.thr_vis;             // the bells' insides
+                if (eng.rocket_part_glow_[i]) em = glm::vec3(9.0f, 5.0f, 2.2f) * R.thr_vis;             // the bells' insides
                 // Entry: the air in front of the engines glows; so does the skirt.
                 const float heat = R.stage == 2 ? float(glm::clamp(R.sim.heat, 0.0, 1.0)) : 0.0f;
                 if (heat > 0.02f && R.sim.phase == RocketSim::Entry) em += glm::vec3(2.2f, 0.7f, 0.25f) * heat * 0.25f;
@@ -1370,19 +1386,19 @@ void VulkanEngine::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const g
                 if (s < 0.2f) em += glm::vec3(pc.color) * glm::mix(0.6f, 0.05f, night);
                 pc.emissive = glm::vec4(em, 0.0f);
             }
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         }
         vkCmdDrawIndexed(cmd, g.mesh.index_count, 1, 0, 0, 0);
     }
 }
 
 // Exhaust, smoke and glow, as ribbons for the FX pass (fx.cpp render_fx).
-void VulkanEngine::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<RocketFxStrip>& strips,
+void RocketSys::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<RocketFxStrip>& strips,
                                    std::vector<RocketFxFlash>& flashes) const {
-    if (!launch_site_placed_) return;
-    const Rocket& R = rocket_;
+    if (!eng.launch_site_placed_) return;
+    const Rocket& R = eng.rocket_;
     const float now = static_cast<float>(glfwGetTime());
-    const float lim = 0.9f * object_far_;
+    const float lim = 0.9f * eng.object_far_;
     // A point as the camera sees it (far points are pulled in along the line of sight).
     auto see = [&](glm::dvec3 p, float& s) {
         const glm::dvec3 rel = p - glm::dvec3(eye);
@@ -1463,7 +1479,7 @@ void VulkanEngine::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<Rock
             const float thin = 1.0f - glm::smoothstep(20000.0f, 45000.0f, tp.alt);
             const float amt = glm::length(tp.v) / 30.0f;             // 0.12 .. 1
             // the exhaust is thrown back, slows in the air, drifts with the wind and spreads
-            const glm::vec3 wp = rocket_exhaust::transport(tp.p,tp.v,wind_vel_,age,tp.alt);
+            const glm::vec3 wp = rocket_exhaust::transport(tp.p,tp.v,eng.wind_vel_,age,tp.alt);
             float s;
             const glm::vec3 p = see(glm::dvec3(wp), s);
             st.p.push_back(p);
@@ -1480,7 +1496,7 @@ void VulkanEngine::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<Rock
     if (fx_home && R.pad_smoke_k > 0.005f && R.pad_smoke_t0 >= 0.0f && !gpup::on()) {     // (GPU particles: tick_rocket's exhaust makes them)
         const float age = now - R.pad_smoke_t0;                // since the engines lit
         const float fade = R.pad_smoke_k;
-        const glm::vec3 c = launch_pad_ + glm::vec3(0.0f, 1.5f, 0.0f);
+        const glm::vec3 c = eng.launch_pad_ + glm::vec3(0.0f, 1.5f, 0.0f);
         const int kJets = 12;
         for (int j = 0; j < kJets; ++j) {
             const float a = 6.2831853f * (float(j) + 0.37f * hash1(float(j) * 5.3f)) / float(kJets);
@@ -1494,7 +1510,7 @@ void VulkanEngine::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<Rock
                 const float billow = std::sin(now * 0.7f + float(j) * 2.1f + f * 5.0f);
                 const float up = (3.0f + 26.0f * f * f) * (1.0f - std::exp(-age * 0.15f)) + 2.5f * billow * f;
                 float s;
-                const glm::vec3 p = see(glm::dvec3(c + dir * r + glm::vec3(0.0f, up, 0.0f) + wind_vel_ * (0.15f * age * f)), s);
+                const glm::vec3 p = see(glm::dvec3(c + dir * r + glm::vec3(0.0f, up, 0.0f) + eng.wind_vel_ * (0.15f * age * f)), s);
                 st.p.push_back(p);
                 st.w.push_back((7.0f + 24.0f * f + 1.5f * billow) * s * (0.6f + 0.4f * std::min(1.0f, age * 0.3f)));
                 st.a.push_back(fade * (i == 0 ? 0.0f : 1.0f) * (1.0f - f * f) * 0.95f);       // (thins to nothing at the tip)
@@ -1506,7 +1522,7 @@ void VulkanEngine::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<Rock
         for (int i = 0; i <= 6; ++i) {
             const float f = float(i) / 6.0f;
             float s;
-            const glm::vec3 p = see(glm::dvec3(c + glm::vec3(0.0f, f * 55.0f * (1.0f - std::exp(-age * 0.12f)), 0.0f) + wind_vel_ * (0.4f * age * f * f)), s);
+            const glm::vec3 p = see(glm::dvec3(c + glm::vec3(0.0f, f * 55.0f * (1.0f - std::exp(-age * 0.12f)), 0.0f) + eng.wind_vel_ * (0.4f * age * f * f)), s);
             st.p.push_back(p); st.w.push_back((24.0f + 16.0f * f) * s); st.a.push_back(fade * (1.0f - f) * 0.8f);
         }
         strips.push_back(std::move(st));
@@ -1514,16 +1530,16 @@ void VulkanEngine::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<Rock
 }
 
 // ------------------------------------------------------------------ HUD
-void VulkanEngine::draw_rocket_hud() {
-    if (!launch_site_placed_) return;
-    const Rocket& R = rocket_;
+void RocketSys::draw_rocket_hud() {
+    if (!eng.launch_site_placed_) return;
+    const Rocket& R = eng.rocket_;
     const RocketSim& S = R.sim;
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     const float s = glm::clamp(H / 1080.0f, 0.6f, 2.5f);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
-    ImFont* fb = font_hud_big_ ? font_hud_big_ : ImGui::GetFont();
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
+    ImFont* fb = eng.font_hud_big_ ? eng.font_hud_big_ : ImGui::GetFont();
     const ImU32 kDim = hud::kSoft, kWhite = hud::kText;      // (the look: ui/hud_style.h)
     auto text = [&](ImFont* f, float px, ImVec2 p, ImU32 col, const char* t) { hud::text(dl, f, px, p, col, t); };
     auto centred = [&](ImFont* f, float px, float cx, float y, ImU32 col, const char* t) {
@@ -1534,8 +1550,8 @@ void VulkanEngine::draw_rocket_hud() {
     char buf[96];
 
     // The prompt at the button.
-    if (state_ == State::Playing && R.stage == 0 && rocket_button_in_reach()) {
-        hud::key_prompt(dl, fs, s, W * 0.5f, H * 0.62f, bind_label(Action::Use).c_str(), "LAUNCH");      // (the key or the controller's button it is bound to: menu, Controls)
+    if (eng.state_ == State::Playing && R.stage == 0 && rocket_button_in_reach()) {
+        hud::key_prompt(dl, fs, s, W * 0.5f, H * 0.62f, eng.sys<HudSys>().bind_label(Action::Use).c_str(), "LAUNCH");      // (the key or the controller's button it is bound to: menu, Controls)
     }
     // The count.
     if (R.stage == 1) {

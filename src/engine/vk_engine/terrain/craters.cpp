@@ -15,6 +15,10 @@
 // Not on the castle plateau and not in the water.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/height_maps.h"
@@ -37,15 +41,15 @@
 
 namespace vibe {
 
-void VulkanEngine::make_crater(glm::vec3 pos, float size) {
-    TerrainData& td = terrain_data_;
+void GroundSys::make_crater(glm::vec3 pos, float size) {
+    TerrainData& td = eng.terrain_data_;
     if (td.heights.empty() || size < 0.6f) return;
     // (2026-12-03: a hole is the session's - every machine digs only near its own eye, so the others are told
     //  and dig it when they come near; a late joiner gets the list. Home's only. server_world.cpp)
-    if (globe::current().home && srv_crater_made(pos, size) && net_ && net_->role() != net::Role::Off && net_->role() != net::Role::Solo) {
-        net::Event e{}; e.kind = net::Event::Crater; e.from = net_->id();
+    if (globe::current().home && srv_crater_made(pos, size) && eng.net_ && eng.net_->role() != net::Role::Off && eng.net_->role() != net::Role::Solo) {
+        net::Event e{}; e.kind = net::Event::Crater; e.from = eng.net_->id();
         e.a[0] = pos.x; e.a[1] = pos.y; e.a[2] = pos.z; e.v = size;
-        net_->send_event(e);
+        eng.net_->send_event(e);
     }
     // OUTSIDE HOME'S OWN GRID (2026-12-01: a bomb made a hole round the castle and nowhere else -
     // only there is the ground a grid that can be written). Everywhere else the hole goes into
@@ -57,21 +61,21 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
         if (!in_home_grid) {
             static const bool off = std::getenv("VIBE_NO_FAR_CRATERS") != nullptr;
             const float Rc = crater_dims(size).rc, D = crater_dims(size).depth;       // (the bowl and its depth: as below)
-            const float g = world_ground_height(pos.x, pos.z, rt_.water_level, 9);
-            if (off || pos.y > g + 4.0f || g < rt_.water_level + D + 0.3f) return;
+            const float g = world_ground_height(pos.x, pos.z, eng.rt_.water_level, 9);
+            if (off || pos.y > g + 4.0f || g < eng.rt_.water_level + D + 0.3f) return;
             region_crater_request(globe::to_planet(globe::current(), double(pos.x), double(pos.z)), double(Rc), double(D));
             log::infof("[crater] r %.1f m depth %.1f m at (%.0f, %.0f, %.0f): beyond home's grid - into the stored ground", double(Rc), double(D), double(pos.x), double(pos.y), double(pos.z));
-            crater_note(glm::vec3(pos.x, g, pos.z), Rc, D, true);       // (the list, the hole in the road, the incident: security_world.cpp)
+            eng.sys<CustodySys>().crater_note(glm::vec3(pos.x, g, pos.z), Rc, D, true);       // (the list, the hole in the road, the incident: security_world.cpp)
             return;
         }
     }
     // (Raymarched terrain too: its FBM adds the sculpt-delta height texture
     // this updates, and the baked height the grass / air-skip read.)
     // Only at the surface (callers pass ground blasts, but stay defensive).
-    if (pos.y > sample_terrain_height(pos.x, pos.z) + 4.0f) return;
+    if (pos.y > eng.sample_terrain_height(pos.x, pos.z) + 4.0f) return;
     if (std::max(std::abs(pos.x), std::abs(pos.z)) < 26.0f) return;      // castle plateau
-    const float h0 = sample_terrain_height(pos.x, pos.z);
-    if (h0 < rt_.water_level + 0.4f) return;                              // water / shoreline
+    const float h0 = eng.sample_terrain_height(pos.x, pos.z);
+    if (h0 < eng.rt_.water_level + 0.4f) return;                              // water / shoreline
     const auto t0 = std::chrono::steady_clock::now();
     // No GPU drain: the texture / vertex copies and the BLAS refit are
     // recorded into the next frame's command buffer (flush_pending_craters).
@@ -86,7 +90,7 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
     tp[0] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();   // GPU drain
     lap();
 
-    auto& R = spacejet_->rng_state;
+    auto& R = eng.spacejet_->rng_state;
     const CraterDims cd = crater_dims(size);        // (engine/crater_shape.h: the numbers and the shape, tested there)
     const float Rc   = cd.rc;                       // bowl radius (m): bomb ~4.8, crash ~7.9
     // A real crater: a hole with a floor, a steep wall and a raised rim (it was a shallow dish,
@@ -105,8 +109,8 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
     const int x1 = std::clamp(to_ix(pos.x + Rmax, td.origin_x) + 2, 0, W - 1);
     const int z0 = std::clamp(to_ix(pos.z - Rmax, td.origin_z) - 1, 0, W - 1);
     const int z1 = std::clamp(to_ix(pos.z + Rmax, td.origin_z) + 2, 0, W - 1);
-    const float floor_h = rt_.water_level + 0.15f;   // never dig below the water plane
-    terrain_base_.before_edit(td.heights, x0, z0, x1, z1);
+    const float floor_h = eng.rt_.water_level + 0.15f;   // never dig below the water plane
+    eng.terrain_base_.before_edit(td.heights, x0, z0, x1, z1);
     for (int iz = z0; iz <= z1; ++iz)
         for (int ix = x0; ix <= x1; ++ix) {
             const float wx = td.origin_x + float(ix) * td.cell, wz = td.origin_z + float(iz) * td.cell;
@@ -115,10 +119,10 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
             if (d < 0.0f) h = std::max(h + d, std::min(h, floor_h));
             else          h += d;
         }
-    ++terrain_rev_;
+    ++eng.terrain_rev_;
 
     // Culling pyramid for the touched nodes.
-    update_clod_pyramid_region(terrain_clod_pyramid_, td.heights.data(), td.dim, td.cell, 16.0f,
+    update_clod_pyramid_region(eng.terrain_clod_pyramid_, td.heights.data(), td.dim, td.cell, 16.0f,
                                x0, x1, z0, z1);
 
     tp[1] = lap();   // heights + culling pyramid
@@ -139,16 +143,16 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
     aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VkBuffer stage = VK_NULL_HANDLE; VmaAllocation stage_alloc = nullptr; VmaAllocationInfo sai{};
-    if (vmaCreateBuffer(allocator_, &bci, &aci, &stage, &stage_alloc, &sai) != VK_SUCCESS) return;
+    if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &stage, &stage_alloc, &sai) != VK_SUCCESS) return;
     auto* full = static_cast<float*>(sai.pMappedData);
     float* dlt = full + size_t(rw) * size_t(rh);
     auto* vtx = reinterpret_cast<Vertex*>(dlt + size_t(rw) * size_t(rh));
-    const bool has_base = terrain_base_.fits(td.heights);
+    const bool has_base = eng.terrain_base_.fits(td.heights);
     for (int z = 0; z < rh; ++z)
         for (int x = 0; x < rw; ++x) {
             const size_t i = size_t(z0 + z) * size_t(W) + size_t(x0 + x);
             full[size_t(z) * rw + x] = td.heights[i];
-            dlt[size_t(z) * rw + x] = has_base ? td.heights[i] - terrain_base_.at(i, td.heights[i]) : td.heights[i];
+            dlt[size_t(z) * rw + x] = has_base ? td.heights[i] - eng.terrain_base_.at(i, td.heights[i]) : td.heights[i];
         }
     // Same layout as gen_chunk_verts (interior grid, row-major, 1-cell
     // central-difference normal, uv = world xz).
@@ -166,7 +170,7 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
             const float dhdz = (H(gx, zp) - H(gx, zm)) / (float(zp - zm) * td.cell);
             vtx[size_t(z) * vw + x] = { p, glm::normalize(glm::vec3(-dhdx, 1.0f, -dhdz)), glm::vec2(p.x, p.z) };
         }
-    vmaFlushAllocation(allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
+    vmaFlushAllocation(eng.allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
 
     {
         PendingCrater pcr{};
@@ -174,12 +178,12 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
         pcr.x0 = x0; pcr.z0 = z0; pcr.rw = rw; pcr.rh = rh;
         pcr.vx0 = vx0; pcr.vz0 = vz0; pcr.vw = vw; pcr.vh = vh; pcr.W = W;
         pcr.tex_bytes = tex_bytes;
-        pending_craters_.push_back(pcr);
-        HeightMaps::dug(*this, x0, z0, x1, z1);
+        eng.pending_craters_.push_back(pcr);
+        HeightMaps::dug(eng, x0, z0, x1, z1);
     }
     tp[2] = lap();   // staging + GPU copies + BLAS refit (blocking submit)
     // ---- Physics: heightfield region in place ----
-    if (physics_) physics_->update_heightfield_region(td.heights.data(), W, x0, z0, x1, z1);
+    if (eng.physics_) eng.physics_->update_heightfield_region(td.heights.data(), W, x0, z0, x1, z1);
 
     tp[3] = lap();   // physics heightfield
     // ---- Flowers / rocks: gone in the bowl, re-seated on slope and rim ----
@@ -196,17 +200,17 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
             if (r2 < (1.45f * Rc) * (1.45f * Rc)) s.pos_scale.w = 0.0f;   // blasted away, or buried under the thrown earth (2026-12-03: was the bowl only)
             else s.pos_scale.y += delta(s.pos_scale.x, s.pos_scale.z);
             ScatterInstance g = s;
-            if (scatter_.rm_surface && i < dy.size()) g.pos_scale.y += dy[i];
+            if (eng.scatter_.rm_surface && i < dy.size()) g.pos_scale.y += dy[i];
             gpu[i] = g;
         }
     };
-    reseat(scatter_.inst_cpu, scatter_.inst_mapped, scatter_.inst_dy);
-    reseat(scatter_.plant_cpu, scatter_.plant_mapped, scatter_.plant_dy);
-    ++scatter_.plant_gen;
+    reseat(eng.scatter_.inst_cpu, eng.scatter_.inst_mapped, eng.scatter_.inst_dy);
+    reseat(eng.scatter_.plant_cpu, eng.scatter_.plant_mapped, eng.scatter_.plant_dy);
+    ++eng.scatter_.plant_gen;
     // ... and no long grass in the bowl (the rules picture of tuft_place.comp; the height it\n    // stands on is the terrain's own height map, already changed above).
-    if (!scatter_.tuft_rules.empty()) {
+    if (!eng.scatter_.tuft_rules.empty()) {
         const int N = ScatterSet::kTuftCapN;
-        const float ext = scatter_.tuft_cap_ext, texel = 2.0f * ext / float(N);
+        const float ext = eng.scatter_.tuft_cap_ext, texel = 2.0f * ext / float(N);
         const int i0 = std::clamp(int((pos.x - Rmax + ext) / texel) - 1, 0, N - 1), i1 = std::clamp(int((pos.x + Rmax + ext) / texel) + 1, 0, N - 1);
         const int j0 = std::clamp(int((pos.z - Rmax + ext) / texel) - 1, 0, N - 1), j1 = std::clamp(int((pos.z + Rmax + ext) / texel) + 1, 0, N - 1);
         for (int j = j0; j <= j1; ++j)
@@ -215,9 +219,9 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
                 const float dx = wx - pos.x, dz = wz - pos.z, r2 = dx * dx + dz * dz;
                 if (r2 >= Rmax * Rmax) continue;
                 const size_t k = (size_t(j) * size_t(N) + size_t(i)) * 4;
-                if (r2 < (1.5f * Rc + texel) * (1.5f * Rc + texel)) scatter_.tuft_rules[k] = 0;      // blasted away, and buried under what was thrown out (2026-12-03: was the bowl only - tufts stood on the rim and the apron)
+                if (r2 < (1.5f * Rc + texel) * (1.5f * Rc + texel)) eng.scatter_.tuft_rules[k] = 0;      // blasted away, and buried under what was thrown out (2026-12-03: was the bowl only - tufts stood on the rim and the apron)
             }
-        ++scatter_.tuft_cap_gen;
+        ++eng.scatter_.tuft_cap_gen;
     }
 
     tp[4] = lap();   // plant / stone reseat
@@ -228,21 +232,21 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
     {
         CraterRec c; c.pos = pos; c.rc = Rc;
         std::vector<glm::vec3> gone;                  // (x, z, radius)
-        for (size_t i = 0; i < veg_inst_cpu_.size(); ++i) {
-            VegInstance& v = veg_inst_cpu_[i];
+        for (size_t i = 0; i < eng.veg_inst_cpu_.size(); ++i) {
+            VegInstance& v = eng.veg_inst_cpu_[i];
             const int a = int(v.rot_arch_phase.y + 0.5f);
-            if (v.pos_scale.w <= 0.0f || a < 0 || size_t(a) >= veg_arch_.size() || veg_arch_[size_t(a)].species != 3) continue;
-            const float r = veg_arch_[size_t(a)].radius * v.pos_scale.w;
+            if (v.pos_scale.w <= 0.0f || a < 0 || size_t(a) >= eng.veg_arch_.size() || eng.veg_arch_[size_t(a)].species != 3) continue;
+            const float r = eng.veg_arch_[size_t(a)].radius * v.pos_scale.w;
             if (!crater_takes(c, v.pos_scale.x, v.pos_scale.z, r)) continue;
             gone.push_back({ v.pos_scale.x, v.pos_scale.z, r });
             v.pos_scale.w = 0.0f;
-            touch_veg_instance(uint32_t(i));
+            eng.touch_veg_instance(uint32_t(i));
         }
         // (the boxes stay in the list, far under the ground: others hold their numbers)
         std::vector<glm::vec2> boxes;
         const float bowl = 1.05f * Rc;                // (and in the bowl whatever stood there: the felled trees' trunks)
-        for (size_t i = veg_col_begin_; i < world_.aabbs.size(); ++i) {
-            collision::AABB& b = world_.aabbs[i];
+        for (size_t i = eng.veg_col_begin_; i < eng.world_.aabbs.size(); ++i) {
+            collision::AABB& b = eng.world_.aabbs[i];
             const glm::vec2 m(0.5f * (b.min.x + b.max.x), 0.5f * (b.min.z + b.max.z));
             bool out = b.min.y > -5000.0f && glm::distance(m, glm::vec2(pos.x, pos.z)) < bowl;
             if (b.min.y > -5000.0f) for (const glm::vec3& g : gone) out = out || glm::distance(m, glm::vec2(g.x, g.y)) < 1.05f * g.z;
@@ -251,21 +255,21 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
             b.min.y -= 10000.0f; b.max.y -= 10000.0f;
         }
         if (!boxes.empty()) {
-            near_static_src_[0] = SIZE_MAX;           // (the walker's near boxes are gathered again)
-            if (physics_) physics_->static_remove_at(PhysicsWorld::kStaticVegetation, boxes.data(), boxes.size(), 0.05f);
+            eng.near_static_src_[0] = SIZE_MAX;           // (the walker's near boxes are gathered again)
+            if (eng.physics_) eng.physics_->static_remove_at(PhysicsWorld::kStaticVegetation, boxes.data(), boxes.size(), 0.05f);
         }
-        if (!gone.empty()) veg_rt_valid_ = false;
-        scree_ground_changed(pos.x, pos.z, Rmax);
+        if (!gone.empty()) eng.veg_rt_valid_ = false;
+        eng.sys<RocksSys>().scree_ground_changed(pos.x, pos.z, Rmax);
         rockf::cliff_ground_changed(pos.x - Rmax, pos.z - Rmax, pos.x + Rmax, pos.z + Rmax);
         log::infof("[crater] %zu boulders gone, %zu boxes", gone.size(), boxes.size());
     }
     // Mud: remember the crater for the terrain shader (newest kMaxCraters).
-    crater_note(glm::vec3(pos.x, h0, pos.z), Rc, D, false);      // (the list, the hole in the road, the incident: security_world.cpp)
+    eng.sys<CustodySys>().crater_note(glm::vec3(pos.x, h0, pos.z), Rc, D, false);      // (the list, the hole in the road, the incident: security_world.cpp)
     // No grass in the bowl or on the ejecta ring (R channel of the RG8
     // presence mask, 2 m texels; the raymarched blades and the green ground
     // tint both read it).
-    if (!grass_mask_data_.empty()) {
-        const int dim = int(std::lround(std::sqrt(double(grass_mask_data_.size() / 2))));
+    if (!eng.grass_mask_data_.empty()) {
+        const int dim = int(std::lround(std::sqrt(double(eng.grass_mask_data_.size() / 2))));
         const float cpm = float(dim) / 2048.0f;
         const float cxm = (pos.x + 1024.0f) * cpm, czm = (pos.z + 1024.0f) * cpm;
         const float rr = Rc * 1.6f * cpm;
@@ -274,14 +278,14 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
                 const float d = std::sqrt((float(mx) + 0.5f - cxm) * (float(mx) + 0.5f - cxm) +
                                           (float(mz) + 0.5f - czm) * (float(mz) + 0.5f - czm));
                 const float keep = glm::smoothstep(rr * 0.92f, rr + 0.5f, d);
-                uint8_t& m = grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2];
+                uint8_t& m = eng.grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2];
                 m = uint8_t(float(m) * keep);
             }
         // Upload just this rect with the crater's other GPU work.
         const int mx0 = std::max(0, int(cxm - rr) - 1), mx1 = std::min(dim - 1, int(cxm + rr) + 1);
         const int mz0 = std::max(0, int(czm - rr) - 1), mz1 = std::min(dim - 1, int(czm + rr) + 1);
         const int mw = mx1 - mx0 + 1, mh = mz1 - mz0 + 1;
-        if (mw > 0 && mh > 0 && grass_mask_.image && !pending_craters_.empty()) {
+        if (mw > 0 && mh > 0 && eng.grass_mask_.image && !eng.pending_craters_.empty()) {
             VkBufferCreateInfo mbci{};
             mbci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
             mbci.size = VkDeviceSize(mw) * mh * 2;
@@ -290,13 +294,13 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
             maci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
             maci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
             VmaAllocationInfo mai{};
-            PendingCrater& pcr = pending_craters_.back();
-            if (vmaCreateBuffer(allocator_, &mbci, &maci, &pcr.mask_stage, &pcr.mask_alloc, &mai) == VK_SUCCESS) {
+            PendingCrater& pcr = eng.pending_craters_.back();
+            if (vmaCreateBuffer(eng.allocator_, &mbci, &maci, &pcr.mask_stage, &pcr.mask_alloc, &mai) == VK_SUCCESS) {
                 auto* dst = static_cast<uint8_t*>(mai.pMappedData);
                 for (int z = 0; z < mh; ++z)
                     std::memcpy(dst + size_t(z) * size_t(mw) * 2,
-                                &grass_mask_data_[(size_t(mz0 + z) * size_t(dim) + size_t(mx0)) * 2], size_t(mw) * 2);
-                vmaFlushAllocation(allocator_, pcr.mask_alloc, 0, VK_WHOLE_SIZE);
+                                &eng.grass_mask_data_[(size_t(mz0 + z) * size_t(dim) + size_t(mx0)) * 2], size_t(mw) * 2);
+                vmaFlushAllocation(eng.allocator_, pcr.mask_alloc, 0, VK_WHOLE_SIZE);
                 pcr.mx0 = mx0; pcr.mz0 = mz0; pcr.mw = mw; pcr.mh = mh;
             }
         }
@@ -326,28 +330,28 @@ namespace vibe {
 // post) its light are removed, the mesh's ray-tracing structure is rebuilt without it - and a
 // physics body of its size is dropped in its place, to topple into the hole.
 // Rare (a bomb must land within a few metres of one), so it simply waits for the GPU once.
-void VulkanEngine::drop_loose_objects(glm::vec3 pos, float radius) {
+void GroundSys::drop_loose_objects(glm::vec3 pos, float radius) {
     std::vector<size_t> hit;
-    for (size_t i = 0; i < world_.loose.size(); ++i) {
-        const auto& L = world_.loose[i];
+    for (size_t i = 0; i < eng.world_.loose.size(); ++i) {
+        const auto& L = eng.world_.loose[i];
         if (L.gone) continue;
         const glm::vec3 c = (L.lo + L.hi) * 0.5f;
         const float dx = c.x - pos.x, dz = c.z - pos.z;
         if (dx * dx + dz * dz < (radius + 0.3f) * (radius + 0.3f) && std::abs(L.lo.y - pos.y) < 8.0f) hit.push_back(i);
     }
     if (hit.empty()) return;
-    vkDeviceWaitIdle(device_);
+    vkDeviceWaitIdle(eng.device_);
     std::vector<int> touched;
     for (size_t hi_ : hit) {
-        auto& L = world_.loose[hi_];
+        auto& L = eng.world_.loose[hi_];
         L.gone = true;
         const glm::vec3 c = (L.lo + L.hi) * 0.5f;
         // Collapse its vertices (zero-area triangles far below the ground).
         for (int k = 0; k < 3; ++k) {
-            if (L.mesh[k] < 0 || size_t(L.mesh[k]) >= castle_of_level_mesh_.size() || L.v1[k] <= L.v0[k]) continue;
-            const int gi = castle_of_level_mesh_[size_t(L.mesh[k])];
-            if (gi < 0 || size_t(gi) >= castle_meshes_.size()) continue;
-            CastleMeshGpu& g = castle_meshes_[size_t(gi)];
+            if (L.mesh[k] < 0 || size_t(L.mesh[k]) >= eng.castle_of_level_mesh_.size() || L.v1[k] <= L.v0[k]) continue;
+            const int gi = eng.castle_of_level_mesh_[size_t(L.mesh[k])];
+            if (gi < 0 || size_t(gi) >= eng.castle_meshes_.size()) continue;
+            CastleMeshGpu& g = eng.castle_meshes_[size_t(gi)];
             if (L.v1[k] > g.mesh.vertex_count || !g.mesh.vertex_buffer) continue;      // (no buffer: a place's part that is not in)
             const VkDeviceSize bytes = VkDeviceSize(L.v1[k] - L.v0[k]) * sizeof(Vertex);
             VkBufferCreateInfo bci{};
@@ -357,64 +361,64 @@ void VulkanEngine::drop_loose_objects(glm::vec3 pos, float radius) {
             aci.usage = VMA_MEMORY_USAGE_AUTO;
             aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
             VkBuffer stage = VK_NULL_HANDLE; VmaAllocation stage_alloc = nullptr; VmaAllocationInfo ai{};
-            if (vmaCreateBuffer(allocator_, &bci, &aci, &stage, &stage_alloc, &ai) != VK_SUCCESS) continue;
+            if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &stage, &stage_alloc, &ai) != VK_SUCCESS) continue;
             Vertex dead{ glm::vec3(c.x, L.lo.y - 400.0f, c.z), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec2(0.0f) };
             Vertex* dst = static_cast<Vertex*>(ai.pMappedData);
             for (uint32_t v = 0; v < L.v1[k] - L.v0[k]; ++v) dst[v] = dead;
-            vmaFlushAllocation(allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
-            vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+            vmaFlushAllocation(eng.allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
+            vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
                 VkBufferCopy r{ 0, VkDeviceSize(L.v0[k]) * sizeof(Vertex), bytes };
                 vkCmdCopyBuffer(cb, stage, g.mesh.vertex_buffer, 1, &r);
             });
-            vmaDestroyBuffer(allocator_, stage, stage_alloc);
-            part_geometry_changed(g);       // (the batched draws' copy of its vertices is out of date: mesh_part_cull.cpp)
+            vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
+            eng.part_geometry_changed(g);       // (the batched draws' copy of its vertices is out of date: mesh_part_cull.cpp)
             if (std::find(touched.begin(), touched.end(), gi) == touched.end()) touched.push_back(gi);
         }
         // Collider and light.
-        if (L.aabb >= 0 && size_t(L.aabb) < world_.aabbs.size())
-            world_.aabbs[size_t(L.aabb)] = { glm::vec3(0.0f, -9000.0f, 0.0f), glm::vec3(0.0f, -9000.0f, 0.0f) };
+        if (L.aabb >= 0 && size_t(L.aabb) < eng.world_.aabbs.size())
+            eng.world_.aabbs[size_t(L.aabb)] = { glm::vec3(0.0f, -9000.0f, 0.0f), glm::vec3(0.0f, -9000.0f, 0.0f) };
         if (L.kind == 0)
-            for (auto& l : lamp_lights_)
+            for (auto& l : eng.lamp_lights_)
                 if (std::abs(l.x - c.x) < 1.6f && std::abs(l.z - c.z) < 1.6f && l.y > L.lo.y && l.y < L.hi.y + 1.0f) l.y = -9000.0f;
         // The body that falls: a timber beam for a post, a slab for a stone.
-        if (physics_) {
+        if (eng.physics_) {
             const glm::vec3 he = L.kind == 0 ? glm::vec3(0.09f, (L.hi.y - L.lo.y) * 0.5f - 0.2f, 0.09f)
                                              : glm::max((L.hi - L.lo) * 0.5f * glm::vec3(0.8f, 0.9f, 0.8f), glm::vec3(0.06f));
-            auto& R = spacejet_->rng_state;
+            auto& R = eng.spacejet_->rng_state;
             const glm::vec3 tilt(frand_range(R, -0.22f, 0.22f), frand_range(R, 0.0f, 6.28f), frand_range(R, -0.22f, 0.22f));
-            const uint32_t id = physics_->add_dynamic_box(c + glm::vec3(0.0f, 0.25f, 0.0f), he, tilt, L.kind == 0 ? 600.0f : 2400.0f);
+            const uint32_t id = eng.physics_->add_dynamic_box(c + glm::vec3(0.0f, 0.25f, 0.0f), he, tilt, L.kind == 0 ? 600.0f : 2400.0f);
             if (id != 0) {
                 DynamicProp p{};
                 p.body_id = id;
-                p.jolt_handle = physics_->handle_of(id);
+                p.jolt_handle = eng.physics_->handle_of(id);
                 p.full_size = he * 2.0f;
                 p.tex_albedo = p.tex_normal = (L.kind == 0) ? kTexTimber : kTexGrave;
                 p.uv_scale = 1.0f;
                 p.color = (L.kind == 0) ? glm::vec4(0.85f, 0.80f, 0.74f, 1.0f) : glm::vec4(0.86f, 0.93f, 1.0f, 1.0f);
                 p.fallback_color = (L.kind == 0) ? glm::vec4(0.35f, 0.24f, 0.15f, 1.0f) : glm::vec4(0.42f, 0.40f, 0.36f, 1.0f);
                 p.buoy = (L.kind == 0) ? 1.6f : 0.45f;      // (timber floats, stone sinks)
-                dyn_props_.push_back(p);
+                eng.dyn_props_.push_back(p);
             }
         }
     }
-    near_static_src_[0] = SIZE_MAX;             // the player's colliders: taken again
+    eng.near_static_src_[0] = SIZE_MAX;             // the player's colliders: taken again
     // The touched meshes' ray-tracing structures: built again from the new vertices.
     // The old structures go through the parts' grave (castle_mesh.cpp destroy_mesh_parts): a frame in flight may
     // still trace them. Each goes as a whole copy of its record (state/part_blas.h) without its mesh, which stays.
     std::vector<CastleMeshGpu> old_blas;
     for (int gi : touched) {
-        CastleMeshGpu& g = castle_meshes_[size_t(gi)];
+        CastleMeshGpu& g = eng.castle_meshes_[size_t(gi)];
         if (g.blas || g.blas_id) { old_blas.push_back(g); old_blas.back().mesh = Mesh{}; }
         g.blas = VK_NULL_HANDLE; g.blas_buf = VK_NULL_HANDLE; g.blas_alloc = nullptr; g.blas_addr = 0; g.blas_id = 0;
     }
-    if (!old_blas.empty()) destroy_mesh_parts(old_blas);
-    if (!touched.empty()) build_mesh_part_blas(castle_meshes_);
+    if (!old_blas.empty()) eng.sys<PackagesSys>().destroy_mesh_parts(old_blas);
+    if (!touched.empty()) eng.sys<PackagesSys>().build_mesh_part_blas(eng.castle_meshes_);
     log::infof("[crater] %zu loose object(s) lost their ground and fell", hit.size());
 }
 
-void VulkanEngine::flush_pending_craters(VkCommandBuffer cb) {
-    if (pending_craters_.empty() && !(terrain_blas_stale_ && tlas_includes_terrain_blas())) return;
-    for (PendingCrater& c : pending_craters_) {
+void GroundSys::flush_pending_craters(VkCommandBuffer cb) {
+    if (eng.pending_craters_.empty() && !(eng.terrain_blas_stale_ && eng.tlas_includes_terrain_blas())) return;
+    for (PendingCrater& c : eng.pending_craters_) {
         auto copy_tex = [&](VkImage img, VkBuffer src, VkDeviceSize off, int ox, int oz, int w, int h) {
             if (!img || !src) return;
             vkinit::transition_image(cb, img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -430,16 +434,16 @@ void VulkanEngine::flush_pending_craters(VkCommandBuffer cb) {
                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         };
         // (the small map in place of the whole one: the tile is far; the whole one brings the crater when it comes)
-        if (HeightMaps& M = HeightMaps::of(*this); ++M.changes && !M.reduced) copy_tex(terrain_height_full_image_, c.stage, 0, c.x0, c.z0, c.rw, c.rh);
-        copy_tex(terrain_height_image_, c.stage, c.tex_bytes, c.x0, c.z0, c.rw, c.rh);
-        if (c.mask_stage) copy_tex(grass_mask_.image, c.mask_stage, 0, c.mx0, c.mz0, c.mw, c.mh);
-        if (terrain_mesh_.vertex_buffer) {
+        if (HeightMaps& M = HeightMaps::of(eng); ++M.changes && !M.reduced) copy_tex(eng.terrain_height_full_image_, c.stage, 0, c.x0, c.z0, c.rw, c.rh);
+        copy_tex(eng.terrain_height_image_, c.stage, c.tex_bytes, c.x0, c.z0, c.rw, c.rh);
+        if (c.mask_stage) copy_tex(eng.grass_mask_.image, c.mask_stage, 0, c.mx0, c.mz0, c.mw, c.mh);
+        if (eng.terrain_mesh_.vertex_buffer) {
             std::vector<VkBufferCopy> rows(static_cast<size_t>(c.vh));
             for (int z = 0; z < c.vh; ++z)
                 rows[size_t(z)] = { c.tex_bytes * 2 + VkDeviceSize(z) * c.vw * sizeof(Vertex),
                                     (VkDeviceSize(c.vz0 + z) * c.W + c.vx0) * sizeof(Vertex),
                                     VkDeviceSize(c.vw) * sizeof(Vertex) };
-            vkCmdCopyBuffer(cb, c.stage, terrain_mesh_.vertex_buffer, uint32_t(rows.size()), rows.data());
+            vkCmdCopyBuffer(cb, c.stage, eng.terrain_mesh_.vertex_buffer, uint32_t(rows.size()), rows.data());
             VkMemoryBarrier2 mb{};
             mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
             mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
@@ -450,18 +454,18 @@ void VulkanEngine::flush_pending_craters(VkCommandBuffer cb) {
             di.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
             di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
             vkCmdPipelineBarrier2(cb, &di);
-            terrain_blas_stale_ = true;         // (its vertices moved: refitted below, once, when something traces it)
+            eng.terrain_blas_stale_ = true;         // (its vertices moved: refitted below, once, when something traces it)
         }
-        retire_buffer(c.stage, c.stage_alloc);
-        retire_buffer(c.mask_stage, c.mask_alloc);
+        eng.retire_buffer(c.stage, c.stage_alloc);
+        eng.retire_buffer(c.mask_stage, c.mask_alloc);
     }
-    const bool dug = !pending_craters_.empty();
-    pending_craters_.clear();
+    const bool dug = !eng.pending_craters_.empty();
+    eng.pending_craters_.clear();
     // The terrain's ray-tracing structure follows its vertices - ONCE for all of this frame's craters, and
     // only while the TLAS holds it (the mesh terrain). With the raymarched terrain (the default) nothing
     // traces it: the refit - the whole terrain's triangles and a scratch buffer, per crater - was work for
     // nothing. It stays marked stale and is refitted in the frame the mesh terrain is switched on.
-    if (terrain_blas_stale_ && terrain_blas_ && tlas_includes_terrain_blas()) {
+    if (eng.terrain_blas_stale_ && eng.terrain_blas_ && eng.tlas_includes_terrain_blas()) {
         VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
         // (after the copies above, and after the rays of the frame before this one)
         mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -473,33 +477,33 @@ void VulkanEngine::flush_pending_craters(VkCommandBuffer cb) {
         di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cb, &di);
         VkBuffer scratch = VK_NULL_HANDLE; VmaAllocation scratch_alloc = nullptr;
-        record_terrain_blas_refit(cb, &scratch, &scratch_alloc);
-        retire_buffer(scratch, scratch_alloc);
+        eng.record_terrain_blas_refit(cb, &scratch, &scratch_alloc);
+        eng.retire_buffer(scratch, scratch_alloc);
         mb.srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
         mb.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         mb.dstStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
                           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         mb.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
         vkCmdPipelineBarrier2(cb, &di);
-        terrain_blas_stale_ = false;
+        eng.terrain_blas_stale_ = false;
         // The TLAS caches the terrain BLAS bounds at build time (a crater can dig below them): it is built
         // again from nothing - by the NEXT frame's build, which first waits for this frame's commands
         // (submit_tlas_build). That build runs on the compute queue with no wait on the graphics queue:
         // unwaited, it read the structure while this refit was still writing it, or before it had begun.
-        terrain_blas_refit_pending_ = true;
+        eng.terrain_blas_refit_pending_ = true;
     } else if (dug) {
         // (as before: the next TLAS is built from nothing - what a crater changed besides the terrain)
-        prev_dyn_signature_ = 0;
-        prev_tlas_n_ = UINT32_MAX;
+        eng.prev_dyn_signature_ = 0;
+        eng.prev_tlas_n_ = UINT32_MAX;
     }
 }
 
-void VulkanEngine::collect_retired_buffers(bool all) {
-    for (size_t i = 0; i < retired_buffers_.size();) {
-        if (all || retired_buffers_[i].frame + uint64_t(kFrameOverlap) + 2 <= frame_number_) {
-            vmaDestroyBuffer(allocator_, retired_buffers_[i].buf, retired_buffers_[i].alloc);
-            retired_buffers_[i] = retired_buffers_.back();
-            retired_buffers_.pop_back();
+void GroundSys::collect_retired_buffers(bool all) {
+    for (size_t i = 0; i < eng.retired_buffers_.size();) {
+        if (all || eng.retired_buffers_[i].frame + uint64_t(kFrameOverlap) + 2 <= eng.frame_number_) {
+            vmaDestroyBuffer(eng.allocator_, eng.retired_buffers_[i].buf, eng.retired_buffers_[i].alloc);
+            eng.retired_buffers_[i] = eng.retired_buffers_.back();
+            eng.retired_buffers_.pop_back();
         } else {
             ++i;
         }

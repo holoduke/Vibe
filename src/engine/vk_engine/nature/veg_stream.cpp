@@ -38,6 +38,12 @@
 #include "engine/trails.h"
 #include "engine/camps.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/state/plant_gpu.h"
 #include "engine/jobs.h"
 #include "engine/world_places.h"
@@ -181,46 +187,46 @@ struct VulkanEngine::WvState {
     float tree_density = 1.0f, bush_density = 1.0f;
 };
 
-uint32_t VulkanEngine::wv_quota(size_t a) const {
-    if (a >= veg_arch_.size() || veg_arch_[a].species > 2) return 0;
-    if (veg_arch_[a].garden >= 0) return garden::LateSlots::capacity + garden::LateSlots::cell_quota;
+uint32_t PlantsSys::wv_quota(size_t a) const {
+    if (a >= eng.veg_arch_.size() || eng.veg_arch_[a].species > 2) return 0;
+    if (eng.veg_arch_[a].garden >= 0) return garden::LateSlots::capacity + garden::LateSlots::cell_quota;
     size_t n = 0;
-    for (const auto& A : veg_arch_) if (A.species <= 2 && A.garden < 0) ++n;
+    for (const auto& A : eng.veg_arch_) if (A.species <= 2 && A.garden < 0) ++n;
     // Four times an even share: species are not used evenly (pines up high, broadleaf low).
     return uint32_t(std::max<size_t>(4 * size_t(kWvPool) / std::max<size_t>(n, 1), 3000));
 }
 
 // The pool's slots sit between the home tile's ordinary instances and the clustered rocks.
-void VulkanEngine::wv_insert_pool() {
-    const uint32_t at = veg_cluster_count_ ? veg_cluster_first_ : uint32_t(veg_inst_cpu_.size());
+void PlantsSys::wv_insert_pool() {
+    const uint32_t at = eng.veg_cluster_count_ ? eng.veg_cluster_first_ : uint32_t(eng.veg_inst_cpu_.size());
     // Reserve late home plants before the world slots so a change of chart or
     // a woods reset cannot return their indices to the free list.
-    if (!garden_) garden_ = new GardenState();
-    garden_->late.reset(at);
+    if (!eng.garden_) eng.garden_ = new GardenState();
+    eng.garden_->late.reset(at);
     constexpr uint32_t slots = garden::LateSlots::capacity + kWvPool;
-    veg_inst_cpu_.insert(veg_inst_cpu_.begin() + at, size_t(slots), VegInstance{});
-    veg_world_first_ = at + garden::LateSlots::capacity;
-    if (veg_cluster_count_) veg_cluster_first_ += slots;
-    else veg_cluster_first_ = uint32_t(veg_inst_cpu_.size());
+    eng.veg_inst_cpu_.insert(eng.veg_inst_cpu_.begin() + at, size_t(slots), VegInstance{});
+    eng.veg_world_first_ = at + garden::LateSlots::capacity;
+    if (eng.veg_cluster_count_) eng.veg_cluster_first_ += slots;
+    else eng.veg_cluster_first_ = uint32_t(eng.veg_inst_cpu_.size());
 }
 
 // The near-field ground bake is there and belongs to the chart the engine is in (the shaders'
 // nf_setup checks it: scene.globe_info.z).
-RainBake VulkanEngine::wv_rain_bake() const {
-    if (!wv_nf_ok() || wv_->nf_pending.size()!=kNfSide*kNfSide*4) return {};
-    return {wv_->nf_pending.data(),kNfSide,wv_->nf_center.x-kNfHalf,wv_->nf_center.y-kNfHalf};
+RainBake PlantsSys::wv_rain_bake() const {
+    if (!wv_nf_ok() || eng.wv_->nf_pending.size()!=kNfSide*kNfSide*4) return {};
+    return {eng.wv_->nf_pending.data(),kNfSide,eng.wv_->nf_center.x-kNfHalf,eng.wv_->nf_center.y-kNfHalf};
 }
 
-bool VulkanEngine::wv_nf_ok() const { return wv_ && wv_->nf_valid && wv_->nf_chart == &globe::current(); }
+bool PlantsSys::wv_nf_ok() const { return eng.wv_ && eng.wv_->nf_valid && eng.wv_->nf_chart == &globe::current(); }
 
 // The engine has changed chart (globe_enter): the same trees stand in the same places of the
 // planet, at other coordinates. The cells that are loaded are carried over - each as a
 // parallelogram, like generate_cell lays it out - and every live tree's slot on the GPU is
 // rewritten where it is, in the same frame: nothing disappears and comes back. What the
 // generators had under way is dropped (it was made half in each chart).
-void VulkanEngine::wv_rechart(const globe::Chart& from, const globe::Chart& to, const globe::Chart* from_ptr) {
-    if (!wv_) return;
-    WvState& S = *wv_;
+void PlantsSys::wv_rechart(const globe::Chart& from, const globe::Chart& to, const globe::Chart* from_ptr) {
+    if (!eng.wv_) return;
+    WvState& S = *eng.wv_;
     // (the camera's coordinates jump with the chart: not a speed - or the woods would be given up as outrun)
     S.last_eye = glm::vec3(1e9f);
     // The near-field ground bake: after a shift by whole tiles it is the same ground at shifted
@@ -264,8 +270,8 @@ void VulkanEngine::wv_rechart(const globe::Chart& from, const globe::Chart& to, 
         }
     }
     // The live ones: the same slots, the new places.
-    if (veg_world_first_ == UINT32_MAX || !veg_inst_buf_) { wv_reset(); return; }
-    wv_cols_.clear();
+    if (eng.veg_world_first_ == UINT32_MAX || !eng.veg_inst_buf_) { wv_reset(); return; }
+    eng.wv_cols_.clear();
     for (auto& kv : S.cells) {
         const WvState::Cell& c = kv.second;
         if (!c.data) continue;
@@ -273,48 +279,48 @@ void VulkanEngine::wv_rechart(const globe::Chart& from, const globe::Chart& to, 
         for (size_t i = 0; i < c.slots.size() && i < D.items.size(); ++i) {
             const uint32_t s = c.slots[i];
             if (s == UINT32_MAX) continue;
-            touch_veg_instance(veg_world_first_ + s);
-            veg_inst_cpu_[veg_world_first_ + s] = D.items[i];
-            if (c.cols_live && i < D.trees && i < D.cols.size()) wv_cols_.push_back(D.cols[i]);
+            eng.touch_veg_instance(eng.veg_world_first_ + s);
+            eng.veg_inst_cpu_[eng.veg_world_first_ + s] = D.items[i];
+            if (c.cols_live && i < D.trees && i < D.cols.size()) eng.wv_cols_.push_back(D.cols[i]);
         }
     }
 
-    veg_boxes_.reset();
-    veg_rt_valid_ = false;                  // the ray-traced tree set is re-picked
+    eng.veg_boxes_.reset();
+    eng.veg_rt_valid_ = false;                  // the ray-traced tree set is re-picked
     S.scan_eye = glm::vec3(1e9f);           // (the next scan looks at everything from the new place)
     S.dirty = true;
 }
 
-void VulkanEngine::wv_reset() {
+void PlantsSys::wv_reset() {
 
-    if (!wv_) return;
-    WvState& S = *wv_;
+    if (!eng.wv_) return;
+    WvState& S = *eng.wv_;
     for (auto& kv : S.cells) { kv.second.slots.clear(); kv.second.first_missing = 0; kv.second.level = kLevels; kv.second.cols_live = false; }
     S.free_slots.resize(kWvPool);
     for (uint32_t i = 0; i < kWvPool; ++i) S.free_slots[i] = kWvPool - 1 - i;
-    S.arch_used.assign(veg_arch_.size(), 0);
-    S.arch_quota.resize(veg_arch_.size());
+    S.arch_used.assign(eng.veg_arch_.size(), 0);
+    S.arch_quota.resize(eng.veg_arch_.size());
     for (size_t a = 0; a < S.arch_quota.size(); ++a)
-        S.arch_quota[a] = veg_arch_[a].garden >= 0 ? garden::LateSlots::cell_quota : wv_quota(a);
-    wv_cols_.clear();
+        S.arch_quota[a] = eng.veg_arch_[a].garden >= 0 ? garden::LateSlots::cell_quota : wv_quota(a);
+    eng.wv_cols_.clear();
     S.scan_eye = glm::vec3(1e9f);
     S.dirty = true;
 }
 
-void VulkanEngine::wv_shutdown() {
-    hw_shutdown();
-    if (!wv_) return;
+void PlantsSys::wv_shutdown() {
+    eng.sys<RoadFurnitureSys>().hw_shutdown();
+    if (!eng.wv_) return;
     {
-        std::lock_guard<std::mutex> lk(wv_->mu);
-        wv_->quit = true;
+        std::lock_guard<std::mutex> lk(eng.wv_->mu);
+        eng.wv_->quit = true;
     }
-    wv_->cv.notify_all();
-    for (auto& t : wv_->workers) if (t.joinable()) t.join();
-    if (wv_->nf_active && wv_->nf_job.valid()) wv_->nf_job.wait();
+    eng.wv_->cv.notify_all();
+    for (auto& t : eng.wv_->workers) if (t.joinable()) t.join();
+    if (eng.wv_->nf_active && eng.wv_->nf_job.valid()) eng.wv_->nf_job.wait();
     for (uint32_t i = 0; i < kFrameOverlap; ++i)
-        if (wv_->nf_stage[i]) vmaDestroyBuffer(allocator_, wv_->nf_stage[i], wv_->nf_stage_alloc[i]);
-    delete wv_;
-    wv_ = nullptr;
+        if (eng.wv_->nf_stage[i]) vmaDestroyBuffer(eng.allocator_, eng.wv_->nf_stage[i], eng.wv_->nf_stage_alloc[i]);
+    delete eng.wv_;
+    eng.wv_ = nullptr;
 }
 
 namespace {
@@ -771,9 +777,9 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
 // swapped into normal-texture slot kTexVegShade (unused otherwise). Only near the ground and
 // outside (or near the edge of) the home tile, where the grass shader has its own baked heights.
 // A finished near-field bake goes into its texture here, with the frame's other uploads.
-void VulkanEngine::record_nf_upload(VkCommandBuffer cmd, uint32_t slot) {
-    if (!wv_ || !wv_->nf_upload_pending || !wv_->nf_image) return;
-    WvState& S = *wv_;
+void PlantsSys::record_nf_upload(VkCommandBuffer cmd, uint32_t slot) {
+    if (!eng.wv_ || !eng.wv_->nf_upload_pending || !eng.wv_->nf_image) return;
+    WvState& S = *eng.wv_;
     S.nf_upload_pending = false;
     constexpr uint32_t N = uint32_t(kNfSide);
     if (S.nf_pending.size() != size_t(N) * N * 4) return;
@@ -786,11 +792,11 @@ void VulkanEngine::record_nf_upload(VkCommandBuffer cmd, uint32_t slot) {
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        if (vmaCreateBuffer(allocator_, &bci, &aci, &S.nf_stage[slot], &S.nf_stage_alloc[slot], &ai) != VK_SUCCESS) return;
+        if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &S.nf_stage[slot], &S.nf_stage_alloc[slot], &ai) != VK_SUCCESS) return;
         S.nf_stage_map[slot] = ai.pMappedData;
     }
     std::memcpy(S.nf_stage_map[slot], S.nf_pending.data(), S.nf_pending.size());
-    vmaFlushAllocation(allocator_, S.nf_stage_alloc[slot], 0, VK_WHOLE_SIZE);
+    vmaFlushAllocation(eng.allocator_, S.nf_stage_alloc[slot], 0, VK_WHOLE_SIZE);
     vkinit::transition_image(cmd, S.nf_image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkBufferImageCopy reg{};
     reg.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
@@ -799,11 +805,11 @@ void VulkanEngine::record_nf_upload(VkCommandBuffer cmd, uint32_t slot) {
     vkinit::transition_image(cmd, S.nf_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
-void VulkanEngine::wv_nf_invalidate() { if (wv_) wv_->nf_valid = false; }
+void PlantsSys::wv_nf_invalidate() { if (eng.wv_) eng.wv_->nf_valid = false; }
 
 // A far place package's planting (package_stream.cpp pkg_side_apply; `spots`: home coordinates): filed by cell, and the
 // cells it touches are made again. Again for the same owner = replaced; an empty list takes it away.
-void VulkanEngine::wv_plants_set(const std::string& owner, const std::vector<garden::Spot>& spots) {
+void PlantsSys::wv_plants_set(const std::string& owner, const std::vector<garden::Spot>& spots) {
     glm::dvec2 lo(1e30), hi(-1e30);
     {
         std::lock_guard<std::mutex> lk(g_extra_mu);
@@ -814,7 +820,7 @@ void VulkanEngine::wv_plants_set(const std::string& owner, const std::vector<gar
         }
         for (const garden::Spot& s : spots) {
             ExtraPlant e;
-            if (!garden_instance(s, e.vi)) continue;
+            if (!eng.sys<TownLifeSys>().garden_instance(s, e.vi)) continue;
             // (its reach: a garden plant is seen as far as the bushes of its cell are live)
             e.vi.rot_arch_phase.y = veglod::encode_reach(veglod::decode_arch(e.vi.rot_arch_phase.y), veglod::kCellReach[0] - veglod::kCellMargin);
             const glm::dvec2 p(double(s.pos.x), double(s.pos.z));
@@ -832,22 +838,22 @@ void VulkanEngine::wv_plants_set(const std::string& owner, const std::vector<gar
 // The ground within `radius` of a chart position has changed (a region's height tile came,
 // went or was edited): the woods' cells there are made again, and whatever a generator has
 // under way is not used.
-void VulkanEngine::wv_ground_changed(glm::vec2 c, float radius) {
-    if (!wv_) return;
-    wv_->ground_serial.fetch_add(1);
-    wv_->ground_changed.push_back(glm::vec3(c.x, c.y, radius));
-    wv_->dirty = true;
+void PlantsSys::wv_ground_changed(glm::vec2 c, float radius) {
+    if (!eng.wv_) return;
+    eng.wv_->ground_serial.fetch_add(1);
+    eng.wv_->ground_changed.push_back(glm::vec3(c.x, c.y, radius));
+    eng.wv_->dirty = true;
 }
 
-void VulkanEngine::wv_nf_poll() {
-    if (!wv_ || !scene_desc_set_) return;
-    WvState& S = *wv_;
+void PlantsSys::wv_nf_poll() {
+    if (!eng.wv_ || !eng.scene_desc_set_) return;
+    WvState& S = *eng.wv_;
     glm::vec3 eye = S.scan_eye;
     if (eye.x > 1e8f) return;
     // (2026-12-23) A FILM'S CUT TO A PLACE FAR OFF: the bake is waited for, in the frame of the cut. It came three frames late, and the
     // new shot opened on bare ground with the grass jumping up. (story.cpp: story_cut_now - a cut hides one long frame)
-    const bool cut = story_cut_now() && glm::distance(glm::vec2(story_->eye.x, story_->eye.z), S.nf_center) > 72.0f;
-    if (cut) { eye = story_->eye; if (S.nf_active && S.nf_job.valid()) S.nf_job.wait(); }
+    const bool cut = eng.sys<StorySys>().story_cut_now() && glm::distance(glm::vec2(eng.story_->eye.x, eng.story_->eye.z), S.nf_center) > 72.0f;
+    if (cut) { eye = eng.story_->eye; if (S.nf_active && S.nf_job.valid()) S.nf_job.wait(); }
     constexpr int N = kNfSide;
     // (2026-12-05 "forest": the texture is made at the first call - during loading - and every bake is copied into it with
     //  the frame's uploads, record_nf_upload. It used to be made when the first bake landed, with a wait for the
@@ -855,23 +861,23 @@ void VulkanEngine::wv_nf_poll() {
     //  Until a bake lands nf_valid stays false and nothing reads it.)
     if (!S.nf_image) {
         const std::vector<unsigned char> blank(size_t(N) * N * 4, 255);
-        Texture2D t = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+        Texture2D t = upload_texture_from_pixels(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                                                  blank.data(), N, N, VK_FORMAT_R8G8B8A8_UNORM, "near_ground", /*compress=*/false);
         if (!t.ok) return;
-        texture_upload_batch_sync(device_, allocator_, graphics_queue_);
-        vkDeviceWaitIdle(device_);
-        TextureSlot old = normal_textures_[kTexVegShade];
-        normal_textures_[kTexVegShade] = { t.image, t.alloc, t.view };
+        texture_upload_batch_sync(eng.device_, eng.allocator_, eng.graphics_queue_);
+        vkDeviceWaitIdle(eng.device_);
+        TextureSlot old = eng.normal_textures_[kTexVegShade];
+        eng.normal_textures_[kTexVegShade] = { t.image, t.alloc, t.view };
         S.nf_image = t.image;
-        VkDescriptorImageInfo ii{ material_sampler(), t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo ii{ eng.material_sampler(), t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet = scene_desc_set_; w.dstBinding = 4; w.dstArrayElement = uint32_t(kTexVegShade); w.descriptorCount = 1;
+        w.dstSet = eng.scene_desc_set_; w.dstBinding = 4; w.dstArrayElement = uint32_t(kTexVegShade); w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w.pImageInfo = &ii;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-        if (old.view) vkDestroyImageView(device_, old.view, nullptr);
-        if (old.image) vmaDestroyImage(allocator_, old.image, old.alloc);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+        if (old.view) vkDestroyImageView(eng.device_, old.view, nullptr);
+        if (old.image) vmaDestroyImage(eng.allocator_, old.image, old.alloc);
     }
     if (S.nf_active && S.nf_job.valid() && S.nf_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const std::vector<unsigned char> px = S.nf_job.get();
@@ -881,7 +887,7 @@ void VulkanEngine::wv_nf_poll() {
             size_t cut = 0;
             for (size_t k = size_t(N) * 4; k + 3 < px.size(); k += 4) cut += px[k + 3] < 128 ? 1 : 0;
             log::infof("[near-field] bake round (%.0f, %.0f) landed: %zu of %d texels without grass; %zu cut boxes known at home; %.2f s a bake, its middle %.0f m from the eye at %.0f m/s",
-                       S.nf_job_center.x, S.nf_job_center.y, cut, N * N, home_grass_cuts_.size(), double(S.nf_took),
+                       S.nf_job_center.x, S.nf_job_center.y, cut, N * N, eng.home_grass_cuts_.size(), double(S.nf_took),
                        double(glm::distance(S.nf_job_center, glm::vec2(eye.x, eye.z))), double(glm::length(S.eye_v)));
         }
         if (S.nf_job_chart != &globe::current()) return;      // (baked for another part of the planet: re-anchored meanwhile)
@@ -891,12 +897,12 @@ void VulkanEngine::wv_nf_poll() {
         if (px[11]) {
             const glm::vec2 lo = S.nf_job_center - (kNfHalf - 4.f), hi = S.nf_job_center + (kNfHalf - 4.f);
             const glm::vec2 oldLo = S.nf_center - (kNfHalf - 4.f), oldHi = S.nf_center + (kNfHalf - 4.f);
-            for (const auto& lawn : home_grass_mown_) {
+            for (const auto& lawn : eng.home_grass_mown_) {
                 const auto& b = lawn.bounds;
                 if (!lawn.planted || b.z < lo.x || b.w < lo.y || b.x > hi.x || b.y > hi.y) continue;
                 if (S.nf_valid && S.nf_chart == S.nf_job_chart && S.nf_pending[11] &&
                     b.x >= oldLo.x && b.y >= oldLo.y && b.z <= oldHi.x && b.w <= oldHi.y) continue;
-                terrain_bake_redraw(b.x - 1.f, b.y - 1.f, b.z + 1.f, b.w + 1.f);
+                eng.sys<TerrainDataSys>().terrain_bake_redraw(b.x - 1.f, b.y - 1.f, b.z + 1.f, b.w + 1.f);
             }
         }
         // (into the texture made at the first call; S.nf_pending is kept: a shift by whole tiles uploads it again with a new origin)
@@ -908,17 +914,17 @@ void VulkanEngine::wv_nf_poll() {
     }
     // THE EDGE GLIDES (2026-12-25): the window moves by 64 m and more at once, and a strip of grass that wide stood up in
     // one frame. What ends the grass is a second window of the same size whose middle follows at a pace (tuft_place.comp nf_rim).
-    if (pg_ && S.nf_valid) {
-        glm::vec2& m = pg_->near_middle;
+    if (eng.pg_ && S.nf_valid) {
+        glm::vec2& m = eng.pg_->near_middle;
         const glm::vec2 to = S.nf_center - m;
-        const float d = glm::length(to), go = std::max(25.0f, 1.4f * glm::length(S.eye_v)) * std::max(last_frame_dt_, 0.0f);
-        m = cut || d > 400.0f || d <= go || pg_->near_chart != S.nf_chart ? S.nf_center : m + to * (go / d);
-        pg_->near_chart = S.nf_chart;
+        const float d = glm::length(to), go = std::max(25.0f, 1.4f * glm::length(S.eye_v)) * std::max(eng.last_frame_dt_, 0.0f);
+        m = cut || d > 400.0f || d <= go || eng.pg_->near_chart != S.nf_chart ? S.nf_center : m + to * (go / d);
+        eng.pg_->near_chart = S.nf_chart;
     }
     // eye_height uses water + 60 m off the cone, retaining the 450 m
     // lowland cutoff. A high switchback can still be just under our feet.
     const bool want = std::max(std::abs(eye.x), std::abs(eye.z)) > 1024.0f - (kNfHalf + 4.0f) &&
-        volcano::snags::eye_height(eye,rt_.water_level) < 700.f;      // (was 390: coming down, the grass was asked for when it could be seen already)
+        volcano::snags::eye_height(eye,eng.rt_.water_level) < 700.f;      // (was 390: coming down, the grass was asked for when it could be seen already)
     if (S.nf_active || !want) return;
     // AHEAD OF WHO FLIES (2026-12-25, the owner: "popping in of grass is also noticeable when flying over terrain"). The window was made
     // round where the eye stood when its bake was asked for: at 120 m/s its front edge lay a hundred metres and more
@@ -932,7 +938,7 @@ void VulkanEngine::wv_nf_poll() {
     }
     if (S.nf_chart != &globe::current()) S.nf_valid = false;
     // VIBE_TEST_NF_REBAKE=1: bake again every few seconds (the in-frame upload path, without having to move).
-    { static const bool rb = std::getenv("VIBE_TEST_NF_REBAKE") != nullptr; if (rb && frame_number_ % 200 == 0) S.nf_valid = false; }
+    { static const bool rb = std::getenv("VIBE_TEST_NF_REBAKE") != nullptr; if (rb && eng.frame_number_ % 200 == 0) S.nf_valid = false; }
     // (a place's footprints came or went - engine/ground_cover.h: baked again; the old bake stays in use until the new one lands)
     const bool cover_changed = S.nf_valid && S.nf_cover_serial != cover::home().serial() + cover::site().serial() + cover::carried().serial();
     if (S.nf_valid && !cover_changed && glm::distance(e2, S.nf_center) < 72.0f) return;
@@ -946,20 +952,20 @@ void VulkanEngine::wv_nf_poll() {
     // alpha carries that (grass_raymarch.frag nf_grass; 255 = grass may grow).
     std::vector<glm::vec4> cut_boxes;          // min x, min z, max x, max z
     Road cut_road;
-    if (site_here() && glm::distance(c, glm::vec2(site_center_.x, site_center_.z)) < 900.0f) {
-        cut_road = site_road_;
-        for (const auto& a : site_cols_) {
+    if (eng.sys<SitesSys>().site_here() && glm::distance(c, glm::vec2(eng.site_center_.x, eng.site_center_.z)) < 900.0f) {
+        cut_road = eng.site_road_;
+        for (const auto& a : eng.site_cols_) {
             if (a.max.x - a.min.x < 0.9f && a.max.z - a.min.z < 0.9f) continue;       // (posts, gravestones: grass stands round them)
             cut_boxes.push_back(glm::vec4(a.min.x - 0.35f, a.min.z - 0.35f, a.max.x + 0.35f, a.max.z + 0.35f));
         }
     }
     // What was built beyond the home tile (the pavilion by the launch pad), and every place package's cuts: the
     // CHART's list (package_stream.cpp pkg_lists_sync - home's own at home, the packages' carried into any chart).
-        for (const glm::vec4& b : home_grass_cuts_)
+        for (const glm::vec4& b : eng.home_grass_cuts_)
             if (b.z > c.x - (kNfHalf + 44.0f) && b.x < c.x + (kNfHalf + 44.0f) && b.w > c.y - (kNfHalf + 44.0f) && b.y < c.y + (kNfHalf + 44.0f)) cut_boxes.push_back(b);
     // Both clipped grass and planted lawns are above the growth threshold (191).
     std::vector<near_ground::Lawn> mown_boxes;
-    for (const auto& lawn : home_grass_mown_) {
+    for (const auto& lawn : eng.home_grass_mown_) {
         const auto& b = lawn.bounds;
         if (b.z > c.x - (kNfHalf + 44.0f) && b.x < c.x + (kNfHalf + 44.0f) && b.w > c.y - (kNfHalf + 44.0f) && b.y < c.y + (kNfHalf + 44.0f)) mown_boxes.push_back(lawn);
     }
@@ -971,7 +977,7 @@ void VulkanEngine::wv_nf_poll() {
         const glm::vec2 lo = c - (kNfHalf + 2.0f), hi = c + (kNfHalf + 2.0f);
         if (globe::current().home && !off) cover::home().gather(lo, hi, decks);
         if (!globe::current().home && !off) cover::carried().gather(lo, hi, decks);      // (the place packages' walks, carried into this chart)
-        if (site_here() && !off) cover::site().gather(lo, hi, decks);
+        if (eng.sys<SitesSys>().site_here() && !off) cover::site().gather(lo, hi, decks);
         S.nf_cover_serial = cover::home().serial() + cover::site().serial() + cover::carried().serial();
     }
     const globe::Ring hw_rg = globe::ring_now();
@@ -1000,7 +1006,7 @@ void VulkanEngine::wv_nf_poll() {
                 const VegInstance& v = D.items[i];
                 if (std::abs(v.pos_scale.x - c.x) > kNfHalf + 4.0f || std::abs(v.pos_scale.z - c.y) > kNfHalf + 4.0f) continue;
                 const size_t a = size_t(veglod::decode_arch(v.rot_arch_phase.y));
-                if (a < veg_arch_.size() && veg_arch_[a].foot > 0.0f) rings.push_back(glm::vec3(v.pos_scale.x, v.pos_scale.z, veg_arch_[a].foot * v.pos_scale.w));
+                if (a < eng.veg_arch_.size() && eng.veg_arch_[a].foot > 0.0f) rings.push_back(glm::vec3(v.pos_scale.x, v.pos_scale.z, eng.veg_arch_[a].foot * v.pos_scale.w));
             }
         }
     }
@@ -1097,15 +1103,15 @@ void VulkanEngine::wv_nf_poll() {
     if (cut) { S.nf_job.wait(); wv_nf_poll(); }      // (it lands now: nf_center is then the new place, so this ends here)
 }
 
-void VulkanEngine::wv_update(glm::vec3 eye) {
-    if (veg_world_first_ == UINT32_MAX || !veg_inst_buf_ || veg_arch_.empty()) return;
+void PlantsSys::wv_update(glm::vec3 eye) {
+    if (eng.veg_world_first_ == UINT32_MAX || !eng.veg_inst_buf_ || eng.veg_arch_.empty()) return;
     static const bool off = std::getenv("VIBE_NO_WORLD_VEG") != nullptr;
     if (off) return;
-    if (!wv_) {
-        wv_ = new WvState();
-        WvState& S = *wv_;
-        for (size_t a = 0; a < veg_arch_.size(); ++a) {
-            const auto& A = veg_arch_[a];
+    if (!eng.wv_) {
+        eng.wv_ = new WvState();
+        WvState& S = *eng.wv_;
+        for (size_t a = 0; a < eng.veg_arch_.size(); ++a) {
+            const auto& A = eng.veg_arch_[a];
             S.arch_h.push_back(A.height);
             S.arch_foot.push_back(A.foot);
             if (A.garden >= 0) continue;                                         // (garden plants: only in the buildings' planters - garden.h)
@@ -1119,16 +1125,16 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             else if (A.species == 1) (A.old ? S.old_broads : S.broads).push_back(int(a));
             else if (A.species == 2) (A.riverside ? S.river_shrubs : S.bushes).push_back(int(a));
         }
-        S.water_level  = rt_.water_level;
-        S.octaves      = std::clamp(rt_.terrain_raymarch_octaves, 4, 24);
-        S.tree_density = glm::clamp(rt_.forest_density, 0.0f, 2.0f);
-        S.bush_density = glm::clamp(rt_.bush_density, 0.0f, 2.0f);
+        S.water_level  = eng.rt_.water_level;
+        S.octaves      = std::clamp(eng.rt_.terrain_raymarch_octaves, 4, 24);
+        S.tree_density = glm::clamp(eng.rt_.forest_density, 0.0f, 2.0f);
+        S.bush_density = glm::clamp(eng.rt_.bush_density, 0.0f, 2.0f);
         wv_reset();
         const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 4u);
         for (unsigned t = 0; t < nt; ++t)
             S.workers.emplace_back([this]() {
                 jobs::LowPriority lp;
-                WvState& W = *wv_;
+                WvState& W = *eng.wv_;
                 for (;;) {
                     WvState::Job k;
                     {
@@ -1152,7 +1158,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             });
         log::infof("[wveg] world vegetation: %u slots, %u generator threads", unsigned(kWvPool), nt);
     }
-    WvState& S = *wv_;
+    WvState& S = *eng.wv_;
 
     // Take what the generators finished.
     {
@@ -1189,7 +1195,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         S.ground_changed.clear();
     }
 
-    const float far_m = std::min(object_far_, rt_.tree_draw_distance) + veglod::kCellMargin;
+    const float far_m = std::min(eng.object_far_, eng.rt_.tree_draw_distance) + veglod::kCellMargin;
     // Camera speed. Above the height from which no tree can be seen, and while travelling faster
     // than cells could ever be generated for (space flight covers kilometres a frame), there is
     // nothing to do: everything is given back once and the generators' queue is emptied. This
@@ -1204,7 +1210,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
     // metres a second, and at over 900 everything is given back and made again - every tree in
     // sight gone and growing back, 559 times in one test flight at 290 m/s. Now: the move over
     // the game's step, and "too fast" only when it has been so for half a second on end.
-    const float step = std::max(last_frame_dt_, 1e-3f);
+    const float step = std::max(eng.last_frame_dt_, 1e-3f);
     const float speed = S.last_eye.x > 1e8f ? 0.0f : glm::distance(eye, S.last_eye) / step;
     {   // (a jump - a seat, a chart, a cut - is no speed)
         const glm::vec2 v = S.last_eye.x > 1e8f || speed > 2500.0f ? glm::vec2(0.0f) : glm::vec2(eye.x - S.last_eye.x, eye.z - S.last_eye.z) / step;
@@ -1218,7 +1224,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
     //  of trees in under a second outruns them.)
     static const float kOutrun = [] { const char* e = std::getenv("VIBE_WVEG_OUTRUN"); return e ? float(std::atof(e)) : 5000.0f; }();      // VIBE_WVEG_OUTRUN=<m/s>: the speed the streamed woods are given up at (900: as before 2026-12-25)
     fast_s = speed > kOutrun ? fast_s + step : 0.0f;
-    const float eye_h = volcano::snags::eye_height(eye,rt_.water_level);
+    const float eye_h = volcano::snags::eye_height(eye,eng.rt_.water_level);
     const float height = eye_h+60.f;
     // (given up well above where the last tree fades, taken up again lower: going up and down through one height does not
     //  plant the whole circle anew each time)
@@ -1235,8 +1241,8 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
                     for (size_t i = 0; i < c.slots.size(); ++i) {
                         const uint32_t sl = c.slots[i];
                         if (sl == UINT32_MAX) continue;
-                        touch_veg_instance(veg_world_first_ + sl);
-                        veg_inst_cpu_[veg_world_first_ + sl].pos_scale.w = 0.0f;
+                        eng.touch_veg_instance(eng.veg_world_first_ + sl);
+                        eng.veg_inst_cpu_[eng.veg_world_first_ + sl].pos_scale.w = 0.0f;
                         any = true;
                     }
                 }
@@ -1244,11 +1250,11 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             S.cells.clear();
             S.free_slots.resize(kWvPool);
             for (uint32_t i = 0; i < kWvPool; ++i) S.free_slots[i] = kWvPool - 1 - i;
-            S.arch_used.assign(veg_arch_.size(), 0);
-            if (!wv_cols_.empty()) { wv_cols_.clear(); near_static_src_[0] = SIZE_MAX; }
+            S.arch_used.assign(eng.veg_arch_.size(), 0);
+            if (!eng.wv_cols_.empty()) { eng.wv_cols_.clear(); eng.near_static_src_[0] = SIZE_MAX; }
             if (any) {
-                veg_boxes_.reset();
-                veg_rt_valid_ = false;
+                eng.veg_boxes_.reset();
+                eng.veg_rt_valid_ = false;
             }
             S.parked = true;
             log::infof("[wveg] the woods given up: height %.0f m, speed %.0f m/s for %.1f s (the eye moved %.1f m in a step of %.2f ms)", double(height), double(speed), double(fast_s), double(speed * step), double(step) * 1000.0);
@@ -1271,7 +1277,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
 
     // (VIBE_LOG_VEGLOD counts the plants that come or go while they can be seen - "pops": with the
     //  reaches none should, veg_lod.h)
-    const float pop_far = std::min(object_far_, rt_.tree_draw_distance);
+    const float pop_far = std::min(eng.object_far_, eng.rt_.tree_draw_distance);
     auto in_sight = [&](const VegInstance& vi) {
         const float d = glm::distance(glm::vec3(vi.pos_scale), eye);
         if (d > pop_far) return false;
@@ -1291,10 +1297,10 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             if (s == UINT32_MAX) continue;
             const size_t a = size_t(D.items[c.slots.size()].rot_arch_phase.y + 0.5f);
             if (in_sight(D.items[c.slots.size()])) ++veglod::g_pops;
-            const auto& old = veg_inst_cpu_[veg_world_first_ + s].pos_scale;
-            touch_veg_instance(veg_world_first_ + s);
-            writes.record(veg_rt_candidates_, old.x, old.z);
-            veg_inst_cpu_[veg_world_first_ + s].pos_scale.w = 0.0f;
+            const auto& old = eng.veg_inst_cpu_[eng.veg_world_first_ + s].pos_scale;
+            eng.touch_veg_instance(eng.veg_world_first_ + s);
+            writes.record(eng.veg_rt_candidates_, old.x, old.z);
+            eng.veg_inst_cpu_[eng.veg_world_first_ + s].pos_scale.w = 0.0f;
             if (a < S.arch_used.size() && S.arch_used[a]) --S.arch_used[a];
             S.free_slots.push_back(s);
         }
@@ -1399,25 +1405,25 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             const uint32_t slot = S.free_slots.back();
             S.free_slots.pop_back();
             ++S.arch_used[a];
-            touch_veg_instance(veg_world_first_ + slot);
-            writes.record(veg_rt_candidates_, vi.pos_scale.x, vi.pos_scale.z);
-            veg_inst_cpu_[veg_world_first_ + slot] = vi;
+            eng.touch_veg_instance(eng.veg_world_first_ + slot);
+            writes.record(eng.veg_rt_candidates_, vi.pos_scale.x, vi.pos_scale.z);
+            eng.veg_inst_cpu_[eng.veg_world_first_ + slot] = vi;
             if (in_sight(vi)) ++veglod::g_pops;
             return slot;
         });
         if (added && c.cols_live) cols_changed = true;
     }
-    if (writes.affects_pick) veg_rt_valid_ = false;
+    if (writes.affects_pick) eng.veg_rt_valid_ = false;
     if (cols_changed) {
-        wv_cols_.clear();
+        eng.wv_cols_.clear();
         for (const auto& kv : S.cells) {
             const auto& c = kv.second;
             if (!c.cols_live || !c.data || c.data->lite) continue;
             const size_t n = std::min<size_t>(c.slots.size(), c.data->trees);
             for (size_t i = 0; i < n; ++i)
-                if (c.slots[i] != UINT32_MAX) wv_cols_.push_back(c.data->cols[i]);
+                if (c.slots[i] != UINT32_MAX) eng.wv_cols_.push_back(c.data->cols[i]);
         }
-        near_static_src_[0] = SIZE_MAX;         // the player's broadphase takes the new set
+        eng.near_static_src_[0] = SIZE_MAX;         // the player's broadphase takes the new set
     }
     {
         // The queue is exactly what is wanted NOW, nearest last (workers take from the back).

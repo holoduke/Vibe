@@ -13,6 +13,10 @@
 // 2 without). VIBE_LIGHTS_NO_CARS=1 / VIBE_LIGHTS_NO_PAD=1: leave those sources out.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/cargo_ship.h"
+#include "engine/vk_engine/systems/strongbox.h"
+#include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/state/party.h"
 #include "game/launch_alarm.h"
 #include "engine/vk_engine/settings_types.h"
@@ -427,7 +431,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     //  beach bar's lamps were added only while some car backed. A talk's lights and a story scene's fill are lit by day too)
     { void talk_lights_add(); talk_lights_add(); }      // (a talk: a soft key and fill on the face talked to - people/talk.cpp)
     { void story_lights_add(); story_lights_add(); }    // (a story scene: a soft fill on what the lens looks at - story/story.cpp)
-    { void strongbox_light_add(float look); strongbox_light_add(strongbox_look()); }      // (the old cabin: its lantern, and the metal box looked into - places/strongbox.cpp)
+    { void strongbox_light_add(float look); strongbox_light_add(sys<StrongboxSys>().strongbox_look()); }      // (the old cabin: its lantern, and the metal box looked into - places/strongbox.cpp)
     if (globe::current().home) {
         volcano::hot_sources(eye,anim_time_,[](glm::vec3 p,float radius,float heat) {
             LightIn light;
@@ -449,8 +453,8 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     }
     const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
     party_lights_add_all(eye, night);      // (the party centre: places/party_centre.cpp; by day too - a cellar knows no day)
-    cargo_ship_lamps(eye, night);          // (the cargo ship's rooms by day too: vehicles/cargo_ship.cpp)
-    outdoor_lamps(eye, night);             // (the yachts' lights: places/outdoor.cpp)
+    sys<CargoShipSys>().cargo_ship_lamps(eye, night);          // (the cargo ship's rooms by day too: vehicles/cargo_ship.cpp)
+    sys<OutdoorSys>().outdoor_lamps(eye, night);             // (the yachts' lights: places/outdoor.cpp)
     if (night <= 0.01f && alarm==0.f) return;
     { void beach_lights_add(glm::vec3 eye, float night); if (night>.01f && globe::current().home) beach_lights_add(eye, night); }      // (the beach bar's own lamps: places/beach.cpp)
     static const bool no_cars = env_on("VIBE_LIGHTS_NO_CARS"), no_pad = env_on("VIBE_LIGHTS_NO_PAD");
@@ -612,7 +616,7 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
             for (size_t si = 0; si < g_static.size(); ++si) {
                 const int o = g_static_owner[si];
                 if (o < 0) { if (!home) continue; LightIn L = g_static[si]; L.col *= night; all.push_back(L); continue; }
-                if (o != fo) { fo = o; f_ok = pkg_frame(o, FX); }
+                if (o != fo) { fo = o; f_ok = sys<PackagesSys>().pkg_frame(o, FX); }
                 if (!f_ok) continue;
                 LightIn L = g_static[si];
                 L.pos = glm::vec3(FX * glm::vec4(L.pos, 1.0f)); L.dir = glm::mat3(FX) * L.dir; L.col *= night;

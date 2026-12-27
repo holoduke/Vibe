@@ -1,14 +1,15 @@
 // The cars as obstacles: boxes for the player, bodies for whoever falls on them.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/car_crash.h"
 
 namespace vibe {
 
-void VulkanEngine::jeep_player_colliders(std::vector<collision::AABB>& out) const {
+void CarCrashSys::jeep_player_colliders(std::vector<collision::AABB>& out) const {
     constexpr float kReach = 24.0f;
-    if (spacejet_) for (const SpacejetFlight& f : spacejet_->flights) {
+    if (eng.spacejet_) for (const SpacejetFlight& f : eng.spacejet_->flights) {
         if (f.taxi < 0) continue;
-        if (std::abs(f.pos.x - player_.position.x) > kReach || std::abs(f.pos.z - player_.position.z) > kReach) continue;
+        if (std::abs(f.pos.x - eng.player_.position.x) > kReach || std::abs(f.pos.z - eng.player_.position.z) > kReach) continue;
         const glm::mat4 M = aircraft_body(f.pos, f.fwd);
         for (const auto& b : aircraft_boxes()) {
             const glm::vec3 h = b.half_extents;
@@ -28,17 +29,17 @@ void VulkanEngine::jeep_player_colliders(std::vector<collision::AABB>& out) cons
     }
     // (the cars of the NPC engine too: the ones shown)
     std::vector<const JeepState*> cars;
-    for (size_t i = 0; i < jeep_all_.size(); ++i) {
-        const JeepState& J = *jeep_all_[i];
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i) {
+        const JeepState& J = *eng.jeep_all_[i];
         if (!J.loaded || !J.posed) continue;
-        if (J.driving || int(i) == jeep_ride_) continue;            // (the one this player is in)
+        if (J.driving || int(i) == eng.jeep_ride_) continue;            // (the one this player is in)
         cars.push_back(&J);
     }
-    for (const NpcCar& c : npc_cars_) if (c.agent >= 0) cars.push_back(c.car);
+    for (const NpcCar& c : eng.npc_cars_) if (c.agent >= 0) cars.push_back(c.car);
     for (const JeepState* jp : cars) {
         const JeepState& J = *jp;
         const glm::vec3 c(J.st.body[3]);
-        if (std::abs(c.x - player_.position.x) > kReach || std::abs(c.z - player_.position.z) > kReach) continue;
+        if (std::abs(c.x - eng.player_.position.x) > kReach || std::abs(c.z - eng.player_.position.z) > kReach) continue;
         for (const auto& b : J.boxes) {
             const glm::vec3 h = b.half_extents;
             const bool along_z = h.z >= h.x;
@@ -66,8 +67,8 @@ void VulkanEngine::jeep_player_colliders(std::vector<collision::AABB>& out) cons
         static const bool no_carry = std::getenv("VIBE_NO_CARRY") != nullptr, log_carry = std::getenv("VIBE_LOG_CARRY") != nullptr;
         platform::Pending& P = platform::pending();
         P.carry = platform::Carry{}; P.got_on = P.got_off = false;
-        const glm::vec3 feet = player_.position + glm::vec3(0.0f, player_.shape().min.y, 0.0f);
-        if (!no_carry && player_.on_ground && !fly_mode_) {
+        const glm::vec3 feet = eng.player_.position + glm::vec3(0.0f, eng.player_.shape().min.y, 0.0f);
+        if (!no_carry && eng.player_.on_ground && !eng.fly_mode_) {
             for (const auto& [jp, was] : prev) {
                 const JeepState* now = nullptr;
                 for (const JeepState* c : cars) if (c == jp) { now = c; break; }
@@ -75,14 +76,14 @@ void VulkanEngine::jeep_player_colliders(std::vector<collision::AABB>& out) cons
                 bool st = false;
                 for (const auto& b : now->boxes) if (platform::stands_on(was, b.center, b.half_extents, feet, 0.40f)) { st = true; break; }
                 if (!st) continue;
-                P.carry = platform::carry(was, now->st.body, player_.position);
+                P.carry = platform::carry(was, now->st.body, eng.player_.position);
                 if (!P.carry.on) continue;
                 // (the speed: over the game's fixed step, smoothed - the cars move once a frame, this runs once a tick)
                 const glm::vec3 v = P.carry.move / (1.0f / 120.0f);
                 P.vel = was_on ? glm::mix(P.vel, v, 0.08f) : glm::vec3(now->st.velocity);
                 if (log_carry) {
                     static float lt = 0.0f; lt += 1.0f / 120.0f;
-                    if (lt >= 1.0f) { lt = 0.0f; const glm::vec3 l(glm::inverse(now->st.body) * glm::vec4(feet, 1.0f)); log::infof("[carry] on %s at %.1f m/s: the feet at (%.2f, %.2f, %.2f) of the car, the player at (%.1f, %.1f, %.1f)", now->dir.c_str(), double(glm::length(P.vel)), double(l.x), double(l.y), double(l.z), double(player_.position.x), double(player_.position.y), double(player_.position.z)); }
+                    if (lt >= 1.0f) { lt = 0.0f; const glm::vec3 l(glm::inverse(now->st.body) * glm::vec4(feet, 1.0f)); log::infof("[carry] on %s at %.1f m/s: the feet at (%.2f, %.2f, %.2f) of the car, the player at (%.1f, %.1f, %.1f)", now->dir.c_str(), double(glm::length(P.vel)), double(l.x), double(l.y), double(l.z), double(eng.player_.position.x), double(eng.player_.position.y), double(eng.player_.position.z)); }
                 }
                 break;
             }
@@ -94,7 +95,7 @@ void VulkanEngine::jeep_player_colliders(std::vector<collision::AABB>& out) cons
         prev.clear();
         for (const JeepState* jp : cars) {
             const glm::vec3 c(jp->st.body[3]);
-            if (std::abs(c.x - player_.position.x) < kReach && std::abs(c.z - player_.position.z) < kReach) prev.emplace_back(jp, jp->st.body);
+            if (std::abs(c.x - eng.player_.position.x) < kReach && std::abs(c.z - eng.player_.position.z) < kReach) prev.emplace_back(jp, jp->st.body);
         }
     }
 }
@@ -163,7 +164,7 @@ const CarInside& car_inside(const std::string& dir, glm::vec3 hip_d, glm::vec3 h
 }
 }  // namespace
 
-float VulkanEngine::corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysicsWorld::CorpseCar>& out, bool exterior) const {
+float CarCrashSys::corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysicsWorld::CorpseCar>& out, bool exterior) const {
     float cabin = 0.f;
     auto add = [&](const JeepState& J, uint32_t key) {
         if (!J.loaded || !J.posed || J.boxes.empty()) return;
@@ -175,9 +176,9 @@ float VulkanEngine::corpse_car_bodies(glm::vec3 at, float reach, std::vector<Phy
         if (!exterior && glm::all(glm::greaterThanEqual(l, in.lo)) && glm::all(glm::lessThanEqual(l, in.hi))) {
             out.push_back({ key | kCorpseInside, J.st.body, in.boxes.data(), in.boxes.size() });
             // Use this frame's actual cabin bounds. The pin can outlive a car's pool assignment.
-            if (cdmg_) {
-                const auto it = cdmg_->cars.find(&J);
-                if (it != cdmg_->cars.end() && it->second) {
+            if (eng.cdmg_) {
+                const auto it = eng.cdmg_->cars.find(&J);
+                if (it != eng.cdmg_->cars.end() && it->second) {
                     const auto& damage = *it->second;
                     const auto& s = damage.st;
                     cabin = std::max(cabin, crashfx::fire_sources(s.fire, s.fire_age, s.fire_total,
@@ -188,10 +189,10 @@ float VulkanEngine::corpse_car_bodies(glm::vec3 at, float reach, std::vector<Phy
         }
         out.push_back({ key, J.st.body, J.boxes.data(), J.boxes.size() });
     };
-    for (size_t i = 0; i < jeep_all_.size(); ++i)
-        if (!(jeep_all_[i]->driving && jeep_all_[i] == jeep_)) add(*jeep_all_[i], 1u + uint32_t(i));
-    for (size_t i = 0; i < npc_cars_.size(); ++i)
-        if (npc_cars_[i].agent >= 0) add(*npc_cars_[i].car, 1000u + uint32_t(i));
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i)
+        if (!(eng.jeep_all_[i]->driving && eng.jeep_all_[i] == eng.jeep_)) add(*eng.jeep_all_[i], 1u + uint32_t(i));
+    for (size_t i = 0; i < eng.npc_cars_.size(); ++i)
+        if (eng.npc_cars_[i].agent >= 0) add(*eng.npc_cars_[i].car, 1000u + uint32_t(i));
     return cabin;
 }
 

@@ -37,6 +37,7 @@
 // VIBE_SMOKE_TUNE="k=v,k=v": the look's numbers without a build (see `tune()` below).
 // VIBE_SMOKE_NO_MV=1: no motion vectors of its own (to compare a pan).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/smoke_volume.h"
 #include "engine/vk_initializers.h"
@@ -401,19 +402,19 @@ std::vector<uint8_t> make_noise() {
 }
 }  // namespace
 
-int VulkanEngine::smoke_look() const { static const int v = env_int("VIBE_SMOKE_LOOK", 1); return g_sv.book ? v : 0; }
-int VulkanEngine::smoke_air() const { static const int v = env_int("VIBE_SMOKE_AIR", 2); return g_sv.pipeline ? v : 0; }
+int SmokeSys::smoke_look() const { static const int v = env_int("VIBE_SMOKE_LOOK", 1); return g_sv.book ? v : 0; }
+int SmokeSys::smoke_air() const { static const int v = env_int("VIBE_SMOKE_AIR", 2); return g_sv.pipeline ? v : 0; }
 // The smoke is drawn from the grid (the setting `smoke_volume`; VIBE_SMOKE_VOLUME=0|1 wins).
-bool VulkanEngine::smoke_volume_wanted() const {
+bool SmokeSys::smoke_volume_wanted() const {
     static const int v = env_int("VIBE_SMOKE_VOLUME", -1);
     if (g_sv.res == SmokeVol::Failed) return false;      // (no memory for the grids: the wheels' smoke is particles)
-    return g_sv.pipeline && g_sv.march && g_sv.up && (v >= 0 ? v != 0 : rt_.smoke_volume) && smoke_air() >= 1;
+    return g_sv.pipeline && g_sv.march && g_sv.up && (v >= 0 ? v != 0 : eng.rt_.smoke_volume) && smoke_air() >= 1;
 }
-bool VulkanEngine::smoke_volume_drawing() const { return g_sv.drawn; }
+bool SmokeSys::smoke_volume_drawing() const { return g_sv.drawn; }
 // The setting `smoke_detail` (0 low, 1 medium, 2 high, 3 ultra; VIBE_SMOKE_DETAIL wins).
-int VulkanEngine::smoke_detail() const { static const int v = env_int("VIBE_SMOKE_DETAIL", -1); return std::clamp(v >= 0 ? v : rt_.smoke_detail, 0, 3); }
+int SmokeSys::smoke_detail() const { static const int v = env_int("VIBE_SMOKE_DETAIL", -1); return std::clamp(v >= 0 ? v : eng.rt_.smoke_detail, 0, 3); }
 
-void VulkanEngine::smoke_volume_init() {
+void SmokeSys::smoke_volume_init() {
     SmokeVol& G = g_sv;
     if (G.tried) return;
     G.tried = true;
@@ -424,14 +425,14 @@ void VulkanEngine::smoke_volume_init() {
         si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
         si.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &G.sampler), "smoke volume sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &G.sampler), "smoke volume sampler");
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &G.book_sampler), "smoke flipbook sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &G.book_sampler), "smoke flipbook sampler");
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &G.noise_sampler), "smoke noise sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &G.noise_sampler), "smoke noise sampler");
         si.magFilter = si.minFilter = VK_FILTER_NEAREST;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &G.near_sampler), "smoke half sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &G.near_sampler), "smoke half sampler");
     }
     auto make3d = [&](VkFormat f, VkExtent3D e, VkImageUsageFlags usage, VkImage& img, VmaAllocation& al, VkImageView& view, const char* what) {
         VkImageCreateInfo ici{};
@@ -442,12 +443,12 @@ void VulkanEngine::smoke_volume_init() {
         ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE; ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateImage(allocator_, &ici, &aci, &img, &al, nullptr), what);
+        vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &img, &al, nullptr), what);
         VkImageViewCreateInfo vci{};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = img; vci.viewType = VK_IMAGE_VIEW_TYPE_3D; vci.format = f;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &view), what);
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &view), what);
     };
     make3d(VK_FORMAT_R8G8B8A8_UNORM, { uint32_t(kNoise), uint32_t(kNoise), uint32_t(kNoise) }, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, G.noise_img, G.noise_alloc, G.noise_view, "smoke noise image");
     // ---- the flipbook (or one clear texel when the file is not there: the binding is always valid)
@@ -473,23 +474,23 @@ void VulkanEngine::smoke_volume_init() {
         ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE; ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateImage(allocator_, &ici, &aci, &G.book_img, &G.book_alloc, nullptr), "smoke flipbook image");
+        vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &G.book_img, &G.book_alloc, nullptr), "smoke flipbook image");
         VkImageViewCreateInfo vci{};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = G.book_img; vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY; vci.format = VK_FORMAT_R8G8B8A8_UNORM;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 3 };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &G.book_view), "smoke flipbook view");
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &G.book_view), "smoke flipbook view");
         VkBuffer stage = VK_NULL_HANDLE; VmaAllocation stage_alloc = nullptr; VmaAllocationInfo info{};
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO; bci.size = px.size() + noise.size(); bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         VmaAllocationCreateInfo sci{};
         sci.usage = VMA_MEMORY_USAGE_AUTO;
         sci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &sci, &stage, &stage_alloc, &info), "smoke flipbook staging");
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &sci, &stage, &stage_alloc, &info), "smoke flipbook staging");
         std::memcpy(info.pMappedData, px.data(), px.size());
         std::memcpy(static_cast<uint8_t*>(info.pMappedData) + px.size(), noise.data(), noise.size());
-        vmaFlushAllocation(allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+        vmaFlushAllocation(eng.allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
+        vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
             vkinit::transition_image(cb, G.book_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             VkBufferImageCopy r{};
             r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 3 };
@@ -504,7 +505,7 @@ void VulkanEngine::smoke_volume_init() {
             vkCmdCopyBufferToImage(cb, stage, G.noise_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &n);
             vkinit::transition_image(cb, G.noise_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         });
-        vmaDestroyBuffer(allocator_, stage, stage_alloc);
+        vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
     }
     // ---- the simulation's set (one for each grid): 0..7 the pictures to read, 8..17 the pictures to write, 18 what goes in,
     //      19 / 20 the FINER grid's smoke and air, 21 / 22 the COARSER grid's (its own where there is none: not read)
@@ -519,7 +520,7 @@ void VulkanEngine::smoke_volume_init() {
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = kB; lci.pBindings = b;
-        vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &G.dsl), "smoke volume set layout");
+        vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &G.dsl), "smoke volume set layout");
         // the draw's set (set 1; the scene's is set 0): 0 smoke, 1 light, 2 light2, 3 noise, 4 air, 5 MarchU, 6 the marched picture, 7 its aux,
         // 8..11 the outer grid's smoke, light, light2, air, 12..14 the field's smoke, light, light2
         constexpr uint32_t kM = 23;       // (15..17: the three grids' e - the second carried pattern and the turbulence; 18 the particle layer's box: smoke_tracers.cpp; 20..22 the three grids' dust and soot)
@@ -529,12 +530,12 @@ void VulkanEngine::smoke_volume_init() {
             m[i].descriptorType = i == 5 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         }
         lci.bindingCount = kM; lci.pBindings = m;
-        vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &G.mdsl), "smoke march set layout");
+        vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &G.mdsl), "smoke march set layout");
         VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, (kLevels * 19 + 22) * kFrameOverlap }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kLevels * 13 * kFrameOverlap }, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, (kLevels + 1) * kFrameOverlap } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = (kLevels + 1) * kFrameOverlap; pci.poolSizeCount = 3; pci.pPoolSizes = ps;
-        vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &G.pool), "smoke volume pool");
+        vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &G.pool), "smoke volume pool");
         auto make_ubo = [&](VkDeviceSize size, VkBuffer& buf, VmaAllocation& al, void*& ptr) {
             VkBufferCreateInfo bci{};
             bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO; bci.size = size; bci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
@@ -542,7 +543,7 @@ void VulkanEngine::smoke_volume_init() {
             aci.usage = VMA_MEMORY_USAGE_AUTO;
             aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
             VmaAllocationInfo info{};
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &buf, &al, &info), "smoke volume inputs");
+            vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &buf, &al, &info), "smoke volume inputs");
             ptr = info.pMappedData;
             std::memset(ptr, 0, size_t(size));
         };
@@ -553,38 +554,38 @@ void VulkanEngine::smoke_volume_init() {
             dai.descriptorPool = G.pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &G.dsl;
             for (int g = 0; g < kLevels; ++g) {
                 make_ubo(sizeof(In), G.ubo[g][s], G.ubo_alloc[g][s], G.ubo_ptr[g][s]);
-                vk_check(vkAllocateDescriptorSets(device_, &dai, &G.set[g][s]), "smoke volume set");
+                vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &G.set[g][s]), "smoke volume set");
             }
             dai.pSetLayouts = &G.mdsl;
-            vk_check(vkAllocateDescriptorSets(device_, &dai, &G.mset[s]), "smoke march set");
+            vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &G.mset[s]), "smoke march set");
         }
     }
     VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(glm::vec4) * 6 };
     VkPipelineLayoutCreateInfo pli{};
     pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pli.setLayoutCount = 1; pli.pSetLayouts = &G.dsl; pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pcr;
-    vk_check(vkCreatePipelineLayout(device_, &pli, nullptr, &G.layout), "smoke volume layout");
+    vk_check(vkCreatePipelineLayout(eng.device_, &pli, nullptr, &G.layout), "smoke volume layout");
     const std::string sd = VIBE_SHADER_DIR;
-    G.module = vkpipe::load_shader_module(device_, sd + "/smoke_fluid.comp.spv");
+    G.module = vkpipe::load_shader_module(eng.device_, sd + "/smoke_fluid.comp.spv");
     if (G.module) {
         VkComputePipelineCreateInfo cci{};
         cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
         cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; cci.stage.module = G.module; cci.stage.pName = "main";
         cci.layout = G.layout;
-        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &G.pipeline), "smoke volume pipeline");
+        vk_check(vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &G.pipeline), "smoke volume pipeline");
     }
     // ---- the draw: the march (two pictures at half size), the upsample into the FX pass, the motion vectors
     {
-        VkDescriptorSetLayout sets[2] = { scene_desc_set_layout_, G.mdsl };
+        VkDescriptorSetLayout sets[2] = { eng.scene_desc_set_layout_, G.mdsl };
         VkPipelineLayoutCreateInfo pld{};
         pld.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         pld.setLayoutCount = 2; pld.pSetLayouts = sets;
-        vk_check(vkCreatePipelineLayout(device_, &pld, nullptr, &G.mlayout), "smoke march layout");
-        VkShaderModule vm = vkpipe::load_shader_module(device_, sd + "/gpu_particles_full.vert.spv");
-        VkShaderModule fm = vkpipe::load_shader_module(device_, sd + "/smoke_march.frag.spv");
-        VkShaderModule um = vkpipe::load_shader_module(device_, sd + "/smoke_up.frag.spv");
-        VkShaderModule mm = vkpipe::load_shader_module(device_, sd + "/smoke_mv.frag.spv");
+        vk_check(vkCreatePipelineLayout(eng.device_, &pld, nullptr, &G.mlayout), "smoke march layout");
+        VkShaderModule vm = vkpipe::load_shader_module(eng.device_, sd + "/gpu_particles_full.vert.spv");
+        VkShaderModule fm = vkpipe::load_shader_module(eng.device_, sd + "/smoke_march.frag.spv");
+        VkShaderModule um = vkpipe::load_shader_module(eng.device_, sd + "/smoke_up.frag.spv");
+        VkShaderModule mm = vkpipe::load_shader_module(eng.device_, sd + "/smoke_mv.frag.spv");
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = vm;
         cfg.layout = G.mlayout;
@@ -596,66 +597,66 @@ void VulkanEngine::smoke_volume_init() {
             cfg.color_formats = { kHalf, kHalf };
             cfg.color_attachment_count = 2;
             cfg.depth_format = VK_FORMAT_UNDEFINED;
-            G.march = vkpipe::build_graphics_pipeline(device_, cfg);
+            G.march = vkpipe::build_graphics_pipeline(eng.device_, cfg);
         }
         if (vm && um) {
             cfg.frag = um;
             cfg.color_formats.clear();
-            cfg.color_format = scene_color_format_;
+            cfg.color_format = eng.scene_color_format_;
             cfg.color_attachment_count = 1;
-            cfg.depth_format = depth_format_;
+            cfg.depth_format = eng.depth_format_;
             cfg.premultiplied_blend = true;
-            G.up = vkpipe::build_graphics_pipeline(device_, cfg);
+            G.up = vkpipe::build_graphics_pipeline(eng.device_, cfg);
         }
         if (vm && mm) {
             cfg.frag = mm;
-            cfg.color_format = motion_vec_format_;
+            cfg.color_format = eng.motion_vec_format_;
             cfg.depth_format = VK_FORMAT_UNDEFINED;
             cfg.premultiplied_blend = false;
-            G.mv = vkpipe::build_graphics_pipeline(device_, cfg);
+            G.mv = vkpipe::build_graphics_pipeline(eng.device_, cfg);
         }
-        for (VkShaderModule m : { vm, fm, um, mm }) if (m) vkDestroyShaderModule(device_, m, nullptr);
+        for (VkShaderModule m : { vm, fm, um, mm }) if (m) vkDestroyShaderModule(eng.device_, m, nullptr);
     }
     // ---- THE PARTICLE LAYER (ninth round: smoke_tracers.cpp) and its box's density in the march's set (binding 18; without it a
     //      picture that is never read - the march looks at it only where the box is live)
-    smoketrc::init(device_, allocator_, sd);
+    smoketrc::init(eng.device_, eng.allocator_, sd);
     G.ok = true;
     log::infof("[smoke] flipbook %s (%u x %u, %u x %u frames), the smoke volume %s (three grids of %d x %d x %d cells, of %.2f, %.2f and %.2f m, %.0f MB; drawn: %s)", G.book ? "loaded" : "missing", hd[0], hd[1], hd[3], hd[4],
                G.pipeline ? "ready" : "missing", kNX, kNY, kNZ, double(kCell), double(kCellOuter), double(kCellField),
                double(kLevels) * (double(kNX) * kNY * kNZ * (8.0 * 9 + 2.0 * 2) / 1048576.0 + double(kNX) * kNY * kNZ / 8.0 * 16.0 / 1048576.0), G.march && G.up ? "yes" : "no");
 }
 
-void VulkanEngine::smoke_volume_destroy() {
+void SmokeSys::smoke_volume_destroy() {
     SmokeVol& G = g_sv;
     jobs::wait(G.res_job);
-    smoketrc::destroy(device_, allocator_);
-    for (VkPipeline p : { G.pipeline, G.march, G.up, G.mv }) if (p) vkDestroyPipeline(device_, p, nullptr);
-    if (G.layout) vkDestroyPipelineLayout(device_, G.layout, nullptr);
-    if (G.mlayout) vkDestroyPipelineLayout(device_, G.mlayout, nullptr);
-    if (G.module) vkDestroyShaderModule(device_, G.module, nullptr);
-    if (G.pool) vkDestroyDescriptorPool(device_, G.pool, nullptr);
-    if (G.dsl) vkDestroyDescriptorSetLayout(device_, G.dsl, nullptr);
-    if (G.mdsl) vkDestroyDescriptorSetLayout(device_, G.mdsl, nullptr);
+    smoketrc::destroy(eng.device_, eng.allocator_);
+    for (VkPipeline p : { G.pipeline, G.march, G.up, G.mv }) if (p) vkDestroyPipeline(eng.device_, p, nullptr);
+    if (G.layout) vkDestroyPipelineLayout(eng.device_, G.layout, nullptr);
+    if (G.mlayout) vkDestroyPipelineLayout(eng.device_, G.mlayout, nullptr);
+    if (G.module) vkDestroyShaderModule(eng.device_, G.module, nullptr);
+    if (G.pool) vkDestroyDescriptorPool(eng.device_, G.pool, nullptr);
+    if (G.dsl) vkDestroyDescriptorSetLayout(eng.device_, G.dsl, nullptr);
+    if (G.mdsl) vkDestroyDescriptorSetLayout(eng.device_, G.mdsl, nullptr);
     for (uint32_t s = 0; s < kFrameOverlap; ++s) {
-        for (int g = 0; g < kLevels; ++g) if (G.ubo[g][s]) vmaDestroyBuffer(allocator_, G.ubo[g][s], G.ubo_alloc[g][s]);
-        if (G.mubo[s]) vmaDestroyBuffer(allocator_, G.mubo[s], G.mubo_alloc[s]);
+        for (int g = 0; g < kLevels; ++g) if (G.ubo[g][s]) vmaDestroyBuffer(eng.allocator_, G.ubo[g][s], G.ubo_alloc[g][s]);
+        if (G.mubo[s]) vmaDestroyBuffer(eng.allocator_, G.mubo[s], G.mubo_alloc[s]);
     }
-    for (VkSampler s : { G.sampler, G.book_sampler, G.noise_sampler, G.near_sampler }) if (s) vkDestroySampler(device_, s, nullptr);
-    if (G.book_view) vkDestroyImageView(device_, G.book_view, nullptr);
-    if (G.book_img) vmaDestroyImage(allocator_, G.book_img, G.book_alloc);
-    if (G.noise_view) vkDestroyImageView(device_, G.noise_view, nullptr);
-    if (G.noise_img) vmaDestroyImage(allocator_, G.noise_img, G.noise_alloc);
+    for (VkSampler s : { G.sampler, G.book_sampler, G.noise_sampler, G.near_sampler }) if (s) vkDestroySampler(eng.device_, s, nullptr);
+    if (G.book_view) vkDestroyImageView(eng.device_, G.book_view, nullptr);
+    if (G.book_img) vmaDestroyImage(eng.allocator_, G.book_img, G.book_alloc);
+    if (G.noise_view) vkDestroyImageView(eng.device_, G.noise_view, nullptr);
+    if (G.noise_img) vmaDestroyImage(eng.allocator_, G.noise_img, G.noise_alloc);
     for (int g = 0; g < kLevels; ++g) for (int l = 0; l < kImages; ++l) {
-        if (G.view[g][l]) vkDestroyImageView(device_, G.view[g][l], nullptr);
-        if (G.image[g][l]) vmaDestroyImage(allocator_, G.image[g][l], G.alloc[g][l]);
+        if (G.view[g][l]) vkDestroyImageView(eng.device_, G.view[g][l], nullptr);
+        if (G.image[g][l]) vmaDestroyImage(eng.allocator_, G.image[g][l], G.alloc[g][l]);
     }
     for (int i = 0; i < 2; ++i) if (G.half_img[i]) G.grave.push_back({ G.half_img[i], G.half_alloc[i], G.half_view[i], 0 });
-    for (const SmokeVol::Grave& g : G.grave) { if (g.view) vkDestroyImageView(device_, g.view, nullptr); vmaDestroyImage(allocator_, g.img, g.alloc); }
+    for (const SmokeVol::Grave& g : G.grave) { if (g.view) vkDestroyImageView(eng.device_, g.view, nullptr); vmaDestroyImage(eng.allocator_, g.img, g.alloc); }
     G.~SmokeVol(); new (&G) SmokeVol{};
 }
 
 // The particles' set: 15 the grid's air, 16 the flipbook (every frame: one set per frame in flight).
-void VulkanEngine::smoke_volume_bind(VkDescriptorSet set) {
+void SmokeSys::smoke_volume_bind(VkDescriptorSet set) {
     SmokeVol& G = g_sv;
     // (no grids now: a small picture that is always there - the particles do not read it, smoke_volume_update said 0)
     const bool air = G.res == SmokeVol::Ready;
@@ -665,29 +666,29 @@ void VulkanEngine::smoke_volume_bind(VkDescriptorSet set) {
         w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = set; w[i].dstBinding = 15 + i; w[i].descriptorCount = 1;
         w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &ii[i];
     }
-    vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 2, w, 0, nullptr);
 }
 
 // Once a frame, before the particles are simulated (the scene's depth is this frame's and readable):
 // the simulation's steps, then the march into its half-size picture. Returns the grid's corner (xyz)
 // and 1 in w while the particles should read its air.
-glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, float dt) {
+glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, float dt) {
     SmokeVol& G = g_sv;
     G.drawn = false;
-    const FrameView& fv = current_frame_view_;
+    const FrameView& fv = eng.current_frame_view_;
     struct KeepVp { SmokeVol& G; const glm::mat4& vp; ~KeepVp() { G.prev_vp = vp; G.have_prev = true; } } keep{ G, fv.vp };
     for (size_t i = 0; i < G.grave.size();)
-        if (G.grave[i].frame + kFrameOverlap + 1 <= frame_number_) {
-            if (G.grave[i].view) vkDestroyImageView(device_, G.grave[i].view, nullptr);
-            vmaDestroyImage(allocator_, G.grave[i].img, G.grave[i].alloc);
+        if (G.grave[i].frame + kFrameOverlap + 1 <= eng.frame_number_) {
+            if (G.grave[i].view) vkDestroyImageView(eng.device_, G.grave[i].view, nullptr);
+            vmaDestroyImage(eng.allocator_, G.grave[i].img, G.grave[i].alloc);
             G.grave[i] = G.grave.back(); G.grave.pop_back();
         } else ++i;
-    smoketrc::reap(device_, frame_number_);
+    smoketrc::reap(eng.device_, eng.frame_number_);
     if (!G.ok || !G.pipeline || smoke_air() == 0) return glm::vec4(0.0f);
     const Inputs& in = inputs();
     const Tune& T = tune();
     const Detail& Q = detail_of(smoke_detail());
-    const glm::vec3 wind = in.room.on ? glm::vec3(0.0f) : test_wind(wind_vel_);
+    const glm::vec3 wind = in.room.on ? glm::vec3(0.0f) : test_wind(eng.wind_vel_);
     const bool volume = in.volume && smoke_volume_wanted();
     const size_t n = std::min(in.src.size(), size_t(kMaxSources));
     const int nw = std::clamp(in.wheels, 0, std::min(int(n), kMaxWheels));
@@ -721,7 +722,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         field_corner() = glm::vec4(0.0f);
         G.rested += dt;
         if (G.res == SmokeVol::Ready && G.rested > kGridsKeep) {
-            grids_release(frame_number_);
+            grids_release(eng.frame_number_);
             log::infof("[smoke] nothing smokes: the grids' memory is given back");
         }
         return glm::vec4(0.0f);
@@ -729,11 +730,11 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
     G.rested = 0.0;
     if (G.res == SmokeVol::None) {
         G.res = SmokeVol::Making;
-        jobs::run_long(G.res_job, [dev = device_, al = allocator_] { g_sv.res_good = grids_make(dev, al); });
+        jobs::run_long(G.res_job, [dev = eng.device_, al = eng.allocator_] { g_sv.res_good = grids_make(dev, al); });
     }
     if (G.res == SmokeVol::Making && !G.res_job.busy()) {
-        if (G.res_good) { grids_write_sets(device_); G.res = SmokeVol::Ready; G.res_clear = true; }
-        else { grids_release(frame_number_); G.res = SmokeVol::Failed; G.failed = 0.0; log::warnf("[smoke] no video memory for the smoke's grids - particles only"); }
+        if (G.res_good) { grids_write_sets(eng.device_); G.res = SmokeVol::Ready; G.res_clear = true; }
+        else { grids_release(eng.frame_number_); G.res = SmokeVol::Failed; G.failed = 0.0; log::warnf("[smoke] no video memory for the smoke's grids - particles only"); }
     }
     if (G.res != SmokeVol::Ready) { outer_corner() = field_corner() = glm::vec4(0.0f); return glm::vec4(0.0f); }
     if (G.res_clear) {
@@ -824,7 +825,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         u.par5.x = T.ribbon; u.par5.y = T.ribbonhz;      // (the puffs' own amount and pace are the CPU's now: w_puff)
         u.wind = glm::vec4(wind, volume ? 1.0f : 0.0f);
         {   // (towards the sun, as descriptors.cpp makes it; under the horizon the light volume looks up at the sky)
-            const float pitch = glm::radians(rt_.sun_pitch_deg), yaw = glm::radians(rt_.sun_yaw_deg);
+            const float pitch = glm::radians(eng.rt_.sun_pitch_deg), yaw = glm::radians(eng.rt_.sun_yaw_deg);
             glm::vec3 sun(std::cos(pitch) * std::sin(yaw), std::max(std::sin(pitch), 0.06f), std::cos(pitch) * std::cos(yaw));
             u.sun = glm::vec4(glm::normalize(sun), T.cool);
         }
@@ -850,13 +851,13 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         u.car = glm::vec4(in.car, 0.0f);
         u.fine_fade = glm::vec4(1.0f);
         std::memcpy(G.ubo_ptr[0][slot], &u, sizeof(u));
-        vmaFlushAllocation(allocator_, G.ubo_alloc[0][slot], 0, VK_WHOLE_SIZE);
+        vmaFlushAllocation(eng.allocator_, G.ubo_alloc[0][slot], 0, VK_WHOLE_SIZE);
         u.par = glm::vec4(T.buoy, T.conf2, T.damp, 0.0f);
         u.par4.w = seed_period(1);
         u.car.w = 0.0f;
         u.fine_fade = glm::vec4(kFadeSide, kFadeTop, 0.0f, 0.0f);
         std::memcpy(G.ubo_ptr[1][slot], &u, sizeof(u));
-        vmaFlushAllocation(allocator_, G.ubo_alloc[1][slot], 0, VK_WHOLE_SIZE);
+        vmaFlushAllocation(eng.allocator_, G.ubo_alloc[1][slot], 0, VK_WHOLE_SIZE);
         ground(in.floor_field, floor_first_field(cnew[2]), false);
         // (the field's ground is its own lattice everywhere: the car's plane, good for 4 m, is not laid over 1.6 m cells)
         u.car = glm::vec4(in.car.x, -1.0e6f, in.car.z, 0.0f);
@@ -865,7 +866,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         u.par4.w = seed_period(2);
         u.fine_fade = glm::vec4(kOuterFadeSide, kOuterFadeTop, 0.0f, 0.0f);
         std::memcpy(G.ubo_ptr[2][slot], &u, sizeof(u));
-        vmaFlushAllocation(allocator_, G.ubo_alloc[2][slot], 0, VK_WHOLE_SIZE);
+        vmaFlushAllocation(eng.allocator_, G.ubo_alloc[2][slot], 0, VK_WHOLE_SIZE);
 
         VkMemoryBarrier2 mb{};
         mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
@@ -931,7 +932,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
     }
     ++G.log_frames;
     if (!G.live) return glm::vec4(0.0f);
-    prof_mark(cmd, "smoke_sim");
+    eng.prof_mark(cmd, "smoke_sim");
     const glm::vec4 nowhere(0.0f, -1.0e6f, 0.0f, 0.0f);
     const glm::vec3 org = G.lives[0] ? origin_world(G.cell[0]) : glm::vec3(nowhere);
     const glm::vec3 org2 = G.lives[1] ? origin_world_outer(G.cell[1]) : glm::vec3(nowhere);
@@ -945,10 +946,10 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
     smoketrc::FrameOut trc_out;
     {
         smoketrc::FrameIn ti;
-        ti.cmd = cmd; ti.slot = slot; ti.dt = dt; ti.frame = frame_number_;
+        ti.cmd = cmd; ti.slot = slot; ti.dt = dt; ti.frame = eng.frame_number_;
         ti.grid_org = org; ti.grid_ext = extent(); ti.grid_cell = kCell;
         ti.floor_y = in.floor_y; ti.wind = wind; ti.detail = smoke_detail();
-        {   const float pitch = glm::radians(rt_.sun_pitch_deg), yaw = glm::radians(rt_.sun_yaw_deg);
+        {   const float pitch = glm::radians(eng.rt_.sun_pitch_deg), yaw = glm::radians(eng.rt_.sun_yaw_deg);
             ti.sun = glm::normalize(glm::vec3(std::cos(pitch) * std::sin(yaw), std::max(std::sin(pitch), 0.06f), std::cos(pitch) * std::cos(yaw))); ti.sigma = T.sigma; }
         ti.dil = glm::vec4(T.dil.base, T.dil.wind, T.dil.turb, T.dil.spread); ti.dil2 = glm::vec4(T.dil.half, T.dil.fade, T.dil.faint, T.dil.floor);
         ti.allowed = draw && G.lives[0] && in.on;
@@ -981,19 +982,19 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
             focus = glm::length(focus) < 1.0f || glm::distance(focus, want) > 3.0f ? want : focus + (want - focus) * std::min(1.0f, 2.0f * dt);
         }
         ti.focus = focus;
-        trc_out = smoketrc::update(device_, ti);
-        if (trc_out.live) prof_mark(cmd, "smoke_trc");
+        trc_out = smoketrc::update(eng.device_, ti);
+        if (trc_out.live) eng.prof_mark(cmd, "smoke_trc");
     }
 
     // ---- THE MARCH: the volume into its half-size picture (premultiplied colour + coverage; aux)
     if (draw) {
         // (half the render size; the whole of it where the render size is small already - a picture rendered at
         //  640 x 360 for the upscaler would leave the smoke 320 x 180 texels: they showed from 15 m)
-        G.div = int(render_extent_.height) <= Q.full_under && !in.room.on ? 1 : 2;      // (a room's fog is a soft veil over the whole picture: every second pixel is enough)
-        const VkExtent2D hx{ (render_extent_.width + uint32_t(G.div) - 1) / uint32_t(G.div), (render_extent_.height + uint32_t(G.div) - 1) / uint32_t(G.div) };
+        G.div = int(eng.render_extent_.height) <= Q.full_under && !in.room.on ? 1 : 2;      // (a room's fog is a soft veil over the whole picture: every second pixel is enough)
+        const VkExtent2D hx{ (eng.render_extent_.width + uint32_t(G.div) - 1) / uint32_t(G.div), (eng.render_extent_.height + uint32_t(G.div) - 1) / uint32_t(G.div) };
         if (G.half_ext.width != hx.width || G.half_ext.height != hx.height || !G.half_img[0]) {
             for (int i = 0; i < 2; ++i) {
-                if (G.half_img[i]) G.grave.push_back({ G.half_img[i], G.half_alloc[i], G.half_view[i], frame_number_ });
+                if (G.half_img[i]) G.grave.push_back({ G.half_img[i], G.half_alloc[i], G.half_view[i], eng.frame_number_ });
                 VkImageCreateInfo ici{};
                 ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
                 ici.imageType = VK_IMAGE_TYPE_2D; ici.format = kHalf;
@@ -1001,12 +1002,12 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
                 ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
                 ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
                 VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-                vk_check(vmaCreateImage(allocator_, &ici, &aci, &G.half_img[i], &G.half_alloc[i], nullptr), "smoke march picture");
+                vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &G.half_img[i], &G.half_alloc[i], nullptr), "smoke march picture");
                 VkImageViewCreateInfo vci{};
                 vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
                 vci.image = G.half_img[i]; vci.viewType = VK_IMAGE_VIEW_TYPE_2D; vci.format = kHalf;
                 vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-                vk_check(vkCreateImageView(device_, &vci, nullptr, &G.half_view[i]), "smoke march view");
+                vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &G.half_view[i]), "smoke march view");
             }
             G.half_ext = hx;
         }
@@ -1017,7 +1018,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
                 w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = G.mset[slot]; w[i].dstBinding = 6 + i; w[i].descriptorCount = 1;
                 w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &ii[i];
             }
-            vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
+            vkUpdateDescriptorSets(eng.device_, 2, w, 0, nullptr);
         }
         MarchU m{};
         m.inv_vp = fv.inv_vp;
@@ -1025,7 +1026,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         m.org = glm::vec4(org, kCell);
         m.ext = glm::vec4(extent(), 1.0f);
         m.fwd = glm::vec4(-glm::normalize(glm::vec3(fv.inv_view[2])), in.floor_y);
-        m.par = glm::vec4(T.sigma, float(frame_number_ % 64), dt, T.shadow);
+        m.par = glm::vec4(T.sigma, float(eng.frame_number_ % 64), dt, T.shadow);
         m.look = glm::vec4(T.lump, T.soft, T.wisp, T.step);
         m.look2 = glm::vec4(T.sdist, T.sshade, T.multi, T.sky);
         m.wind_int = glm::vec4(float(G.wind_int[0]), float(G.wind_int[1]), float(G.wind_int[2]), 0.0f);
@@ -1073,14 +1074,14 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         m.ext3 = glm::vec4(extent_field(), T.step3);
         m.fade3 = glm::vec4(kFieldFadeSide, kFieldFadeTop, 0.0f, 0.0f);
         if (in.room.on) {      // (a room's fog is a veil, not a tyre's wall of smoke: thinner, no shadow of the sun on the floor)
-            m.par.x *= 0.075f * std::max(in.room.share, 1e-3f); m.par.w = 0.0f; m.room_haze = glm::vec4(in.room.haze * in.room.share, float(std::fmod(double(anim_time_) * 0.35, 4096.0)), 0.0f, 0.0f); m.misc.y *= 2.3f; m.look3.x *= 0.4f; m.misc.z *= 0.3f;      // (soft banks, not a tyre's sharp curls: in a lamp's beam those were a hatch of specks)
+            m.par.x *= 0.075f * std::max(in.room.share, 1e-3f); m.par.w = 0.0f; m.room_haze = glm::vec4(in.room.haze * in.room.share, float(std::fmod(double(eng.anim_time_) * 0.35, 4096.0)), 0.0f, 0.0f); m.misc.y *= 2.3f; m.look3.x *= 0.4f; m.misc.z *= 0.3f;      // (soft banks, not a tyre's sharp curls: in a lamp's beam those were a hatch of specks)
                   // (thin: longer steps lose nothing)
            
             m.room = glm::vec4(in.room.ambient, 1.0f + float(in.room.n));
             for (int i = 0; i < std::min(in.room.n, kRoomLamps); ++i) { const RoomLamp& l = in.room.lamp[i]; m.room_at[i] = glm::vec4(l.at, l.reach); m.room_dir[i] = glm::vec4(l.dir, l.cos_outer); m.room_col[i] = glm::vec4(l.col, l.cos_inner); }
         }
         std::memcpy(G.mubo_ptr[slot], &m, sizeof(m));
-        vmaFlushAllocation(allocator_, G.mubo_alloc[slot], 0, VK_WHOLE_SIZE);
+        vmaFlushAllocation(eng.allocator_, G.mubo_alloc[slot], 0, VK_WHOLE_SIZE);
 
         for (int i = 0; i < 2; ++i) vkinit::transition_image(cmd, G.half_img[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VkRenderingAttachmentInfo ca[2]{};
@@ -1102,13 +1103,13 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         vkCmdSetViewport(cmd, 0, 1, &vpt);
         vkCmdSetScissor(cmd, 0, 1, &sc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.march);
-        VkDescriptorSet sets[2] = { scene_desc_set_, G.mset[slot] };
+        VkDescriptorSet sets[2] = { eng.scene_desc_set_, G.mset[slot] };
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.mlayout, 0, 2, sets, 0, nullptr);
         vkCmdDraw(cmd, 3, 1, 0, 0);
         vkCmdEndRendering(cmd);
         for (int i = 0; i < 2; ++i) vkinit::transition_image(cmd, G.half_img[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         G.drawn = true;
-        prof_mark(cmd, "smoke_march");
+        eng.prof_mark(cmd, "smoke_march");
     }
 
     static const bool log_on = std::getenv("VIBE_LOG_SMOKE") != nullptr;
@@ -1151,45 +1152,45 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
 }
 
 // In the FX pass (gpu_particles_draw, after the half-size puffs): the marched volume over the lit picture.
-void VulkanEngine::smoke_volume_draw(VkCommandBuffer cmd) {
+void SmokeSys::smoke_volume_draw(VkCommandBuffer cmd) {
     SmokeVol& G = g_sv;
     if (!G.drawn || !G.up) return;
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
-    VkDescriptorSet sets[2] = { scene_desc_set_, G.mset[slot] };
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
+    VkDescriptorSet sets[2] = { eng.scene_desc_set_, G.mset[slot] };
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.up);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.mlayout, 0, 2, sets, 0, nullptr);
     vkCmdDraw(cmd, 3, 1, 0, 0);
 }
 
 // After the FX pass: the smoke's own motion vectors where it covers the picture (smoke_mv.frag).
-void VulkanEngine::smoke_volume_motion(VkCommandBuffer cmd) {
+void SmokeSys::smoke_volume_motion(VkCommandBuffer cmd) {
     SmokeVol& G = g_sv;
     static const bool off = std::getenv("VIBE_SMOKE_NO_MV") != nullptr;
-    if (!G.drawn || !G.mv || off || !motion_vec_image_) return;
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
-    vkinit::transition_image(cmd, motion_vec_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    if (!G.drawn || !G.mv || off || !eng.motion_vec_image_) return;
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
+    vkinit::transition_image(cmd, eng.motion_vec_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     VkRenderingAttachmentInfo ca{};
     ca.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    ca.imageView = motion_vec_view_;
+    ca.imageView = eng.motion_vec_view_;
     ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo ri{};
     ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    ri.renderArea = { { 0, 0 }, render_extent_ };
+    ri.renderArea = { { 0, 0 }, eng.render_extent_ };
     ri.layerCount = 1;
     ri.colorAttachmentCount = 1; ri.pColorAttachments = &ca;
     vkCmdBeginRendering(cmd, &ri);
-    VkViewport vpt{ 0.0f, 0.0f, float(render_extent_.width), float(render_extent_.height), 0.0f, 1.0f };
-    VkRect2D sc{ { 0, 0 }, render_extent_ };
+    VkViewport vpt{ 0.0f, 0.0f, float(eng.render_extent_.width), float(eng.render_extent_.height), 0.0f, 1.0f };
+    VkRect2D sc{ { 0, 0 }, eng.render_extent_ };
     vkCmdSetViewport(cmd, 0, 1, &vpt);
     vkCmdSetScissor(cmd, 0, 1, &sc);
-    VkDescriptorSet sets[2] = { scene_desc_set_, G.mset[slot] };
+    VkDescriptorSet sets[2] = { eng.scene_desc_set_, G.mset[slot] };
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.mv);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.mlayout, 0, 2, sets, 0, nullptr);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRendering(cmd);
-    vkinit::transition_image(cmd, motion_vec_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    vkinit::transition_image(cmd, eng.motion_vec_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 }  // namespace vibe

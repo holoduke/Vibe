@@ -37,6 +37,10 @@
 // with --screenshot the picture is taken a few seconds after its officer is out).
 #include "engine/box_grid.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
@@ -113,7 +117,7 @@ bool holes_off() { static const bool off = std::getenv("VIBE_NO_HOLES") != nullp
 // ------------------------------------------------------------------------------------------------
 // THE CRATER LIST
 // ------------------------------------------------------------------------------------------------
-void VulkanEngine::crater_note(glm::vec3 pos, float rc, float depth, bool stored) {
+void CustodySys::crater_note(glm::vec3 pos, float rc, float depth, bool stored) {
     CraterState& S = cs();
     CraterRec c; c.pos = to_home(pos); c.rc = rc; c.depth = depth; c.stored = stored; c.id = S.next_id++;
     // (a bomb into a hole: the new hole's place is the ground that was round the first - not the old one's floor,
@@ -133,37 +137,37 @@ void VulkanEngine::crater_note(glm::vec3 pos, float rc, float depth, bool stored
 }
 
 // Every frame (tick_fx): the list read once, the scene UBO's slots (the nearest to the eye), the hazards.
-void VulkanEngine::craters_frame() {
+void CustodySys::craters_frame() {
     CraterState& S = cs();
     // VIBE_TEST_FILL=<frame>: at that frame every crater is filled in - its record goes (so the hazard in the vehicle
     // space and the obstacle the traffic is given go with it) and every lane closed near it is open again at once
     // (VehicleSpace::road_repaired: the call a repair team makes when its work is done). The test of a road that
     // opens again. The hole that is DRAWN goes only where it was the scene's own list that drew it: one stamped into
     // the session's height tile (away from home) stays in the ground - the repair item's work.
-    if (static const char* tf = std::getenv("VIBE_TEST_FILL"); tf && int(frame_number_) == std::atoi(tf) && !S.all.empty()) {
+    if (static const char* tf = std::getenv("VIBE_TEST_FILL"); tf && int(eng.frame_number_) == std::atoi(tf) && !S.all.empty()) {
         npc::VehicleSpace* V = vspace_ptr();
         for (const CraterRec& c : S.all) {
             const glm::vec3 p = from_home(c.pos);
             const int n = V ? V->road_repaired(glm::vec2(p.x, p.z), c.rc * 1.15f + 14.0f) : 0;
-            log::infof("[crater] test: the crater at (%.0f, %.0f) is filled in, frame %d; %d closed lane(s) there open again%s", double(p.x), double(p.z), int(frame_number_), n, c.stored ? " (it stays in the stored ground as drawn)" : "");
+            log::infof("[crater] test: the crater at (%.0f, %.0f) is filled in, frame %d; %d closed lane(s) there open again%s", double(p.x), double(p.z), int(eng.frame_number_), n, c.stored ? " (it stays in the stored ground as drawn)" : "");
         }
         S.all.clear(); S.dirty = true;
     }
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     const uint32_t chart = globe::chart_serial();
     if (!S.dirty && chart == S.chart && glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(S.eye_at.x, S.eye_at.z)) < 25.0f) return;
     S.dirty = false; S.chart = chart; S.eye_at = eye;
     // (the slots are kept in chart coordinates; empty ones far away, where they touch no pixel)
     std::vector<CraterRec> local = S.all;
     for (CraterRec& c : local) c.pos = from_home(c.pos);
-    std::vector<glm::vec4> slots = craters_;
+    std::vector<glm::vec4> slots = eng.craters_;
     crater_slots(local, eye, slots, S.slot_ids, kMaxCraters);
     for (size_t i = 0; i < slots.size(); ++i) if (S.slot_ids[i] == 0u) slots[i] = glm::vec4(3.0e6f, 0.0f, 3.0e6f, 0.5f);
     // (the shaders loop over the list's length: no longer than the last slot in use - none at all without craters)
     size_t used = 0;
     for (size_t i = 0; i < slots.size(); ++i) if (S.slot_ids[i] != 0u) used = i + 1;
     slots.resize(used);
-    craters_ = slots;
+    eng.craters_ = slots;
     // ---- the hazards near the eye, in the one space of all vehicles
     npc::VehicleSpace* V = vspace_ptr();
     if (V) {
@@ -181,7 +185,7 @@ void VulkanEngine::craters_frame() {
 }
 
 // The holes near a road, for the traffic and the commuters (jeep.cpp npc_feed_obstacles).
-void VulkanEngine::hazard_obstacles(std::vector<npc::Obstacle>& obs) const {
+void CustodySys::hazard_obstacles(std::vector<npc::Obstacle>& obs) const {
     if (holes_off()) return;
     const CraterState& S = cs();
     for (const CraterRec& c : S.all) {
@@ -226,15 +230,15 @@ static SolidGrids& solid_grid(const std::vector<collision::AABB>& world, const s
 
 // What stands off the road within r of p (a tree's trunk, a rock, a wall, a guard rail): a car going round
 // a hole over the verge keeps out of it (npc::World::set_solid). The boxes near where it last asked are kept.
-bool VulkanEngine::offroad_solid(glm::vec3 p, float r) const {
+bool CustodySys::offroad_solid(glm::vec3 p, float r) const {
     const auto hit = [&](const collision::AABB& a) {
         if (a.max.y < p.y + 0.45f || a.min.y > p.y + 3.0f) return false;          // (a floor under the wheels, or something overhead)
         const float dx = std::max(std::max(a.min.x - p.x, p.x - a.max.x), 0.0f), dz = std::max(std::max(a.min.z - p.z, p.z - a.max.z), 0.0f);
         return dx * dx + dz * dz < r * r;
     };
-    if (solid_grid(world_.aabbs, pkg_colliders(), size_t(pkg_colliders_gen()), wv_cols_, obj_cols_).visit(p.x - r, p.z - r, p.x + r, p.z + r, hit)) return true;
+    if (solid_grid(eng.world_.aabbs, eng.sys<PackagesSys>().pkg_colliders(), size_t(eng.sys<PackagesSys>().pkg_colliders_gen()), eng.wv_cols_, eng.obj_cols_).visit(p.x - r, p.z - r, p.x + r, p.z + r, hit)) return true;
     std::vector<PhysicsWorld::OrientedBox> rails;
-    hw_rail_boxes(p, r + 3.0f, rails);
+    eng.sys<RoadFurnitureSys>().hw_rail_boxes(p, r + 3.0f, rails);
     for (const auto& b : rails) {
         const glm::vec2 d(p.x - b.center.x, p.z - b.center.z);
         const float cs_ = std::cos(b.yaw), sn = std::sin(b.yaw);
@@ -246,7 +250,7 @@ bool VulkanEngine::offroad_solid(glm::vec3 p, float r) const {
     for (const rockf::Inst& in : rockf::instances())
         if (in.piece >= 0 && in.hi.y > p.y + 0.3f && p.x > in.lo.x - r && p.x < in.hi.x + r && p.z > in.lo.z - r && p.z < in.hi.z + r) return true;
     // (water: nobody drives round a hole through the sea)
-    if (p.y < rt_.water_level + 0.3f) return true;
+    if (p.y < eng.rt_.water_level + 0.3f) return true;
     return false;
 }
 
@@ -255,9 +259,9 @@ bool VulkanEngine::offroad_solid(glm::vec3 p, float r) const {
 // ------------------------------------------------------------------------------------------------
 // THE ONE WAY IN (see the file's header). kind: npc::IncidentKind as an int (callers need not include it
 // for the common ones: 0 explosion, 1 road crater, 2 shots fired, 3 car wreck, 4 person hit).
-void VulkanEngine::security_report(int kind, glm::vec3 pos, float severity, float radius) {
+void CustodySys::security_report(int kind, glm::vec3 pos, float severity, float radius) {
     static const bool off = std::getenv("VIBE_NO_SECURITY") != nullptr;
-    if (off || !npc_ || npc_->replica()) return;
+    if (off || !eng.npc_ || eng.npc_->replica()) return;
     if (kind < 0 || kind >= int(npc::IncidentKind::kCount) || !std::isfinite(pos.x + pos.y + pos.z)) return;
     SecState& G = ss();
     // SHOTS FIRED (2026-12-03): every shot comes here (combat.cpp, car_shot.cpp). It is an incident when somebody of
@@ -267,8 +271,8 @@ void VulkanEngine::security_report(int kind, glm::vec3 pos, float severity, floa
         const double now = G.centre.clock();
         if (now - last_t < 2.0 && glm::distance(last_at, pos) < 60.0f) return;
         bool heard = false;
-        for (size_t i = 0; i < npc_views_.size() && !heard; ++i) {
-            const npc::View& v = npc_views_[i];
+        for (size_t i = 0; i < eng.npc_views_.size() && !heard; ++i) {
+            const npc::View& v = eng.npc_views_[i];
             heard = v.kind == npc::Kind::Person && !v.hidden && std::abs(v.pos.x - pos.x) < 150.0f && std::abs(v.pos.z - pos.z) < 150.0f;
         }
         if (!heard) return;
@@ -279,20 +283,20 @@ void VulkanEngine::security_report(int kind, glm::vec3 pos, float severity, floa
     for (std::string line; std::getline(ls, line);) log::infof("%s", line.c_str());
 }
 
-void VulkanEngine::security_tick(float dt) {
+void CustodySys::security_tick(float dt) {
     static const bool off = std::getenv("VIBE_NO_SECURITY") != nullptr;
-    if (off || !npc_ || dt <= 0.0f) return;
+    if (off || !eng.npc_ || dt <= 0.0f) return;
     SecState& G = ss();
     // (2026-12-03) A CLIENT decides nothing here: the flares the host's centre set out are told (src/server:
     // class Flare) and burn here as they do there.
-    const bool shown = npc_->replica();
+    const bool shown = eng.npc_->replica();
     if (shown) {
         const std::vector<glm::vec3>& wf = srv_world().flares;
         bool same = wf.size() == G.flares.size();
         for (size_t i = 0; same && i < wf.size(); ++i) same = glm::distance(wf[i], G.flares[i].pos) < 0.1f;
         if (!same) { G.flares.clear(); for (const glm::vec3& p : wf) { RoadFlare f; f.pos = p; G.flares.push_back(f); } }
     }
-    if (!G.solid_given) { G.solid_given = true; npc_->set_solid([this](glm::vec3 p, float r) { return offroad_solid(p, r); }); }
+    if (!G.solid_given) { G.solid_given = true; eng.npc_->set_solid([this](glm::vec3 p, float r) { return offroad_solid(p, r); }); }
     // THE LAND FOR THE MANOEUVRE PLANNER (2026-12-03; npc/manoeuvre.h PlanLand): what stands off the roads in a square
     // of ground - the same things offroad_solid knows (walls, trunks, colliders of every kind, guard rails, the rock
     // formations), handed over ONCE per square as boxes instead of being asked cell by cell -, the ground a car
@@ -300,8 +304,8 @@ void VulkanEngine::security_tick(float dt) {
     if (!G.land_given && !shown) {
         G.land_given = true;
         npc::PlanLand L;
-        L.ground = [this](float x, float z) { return car_ground(x, z); };
-        L.water_y = rt_.water_level;
+        L.ground = [this](float x, float z) { return eng.sys<CarGroundSys>().car_ground(x, z); };
+        L.water_y = eng.rt_.water_level;
         L.parallel = jobs::parallel_for;
         L.boxes = [this](glm::vec3 c, float half, std::vector<npc::LandBox>& out) {
             const float x0 = c.x - half, x1 = c.x + half, z0 = c.z - half, z1 = c.z + half;
@@ -316,18 +320,18 @@ void VulkanEngine::security_tick(float dt) {
                 b.hw = 0.5f * (a.max.x - a.min.x); b.hl = 0.5f * (a.max.z - a.min.z);      // (yaw 0: forward is -z, so the length is along z)
                 out.push_back(b);
             };
-            solid_grid(world_.aabbs, pkg_colliders(), size_t(pkg_colliders_gen()), wv_cols_, obj_cols_).visit(x0, z0, x1, z1, [&](const collision::AABB& a) { take(a); return false; });
+            solid_grid(eng.world_.aabbs, eng.sys<PackagesSys>().pkg_colliders(), size_t(eng.sys<PackagesSys>().pkg_colliders_gen()), eng.wv_cols_, eng.obj_cols_).visit(x0, z0, x1, z1, [&](const collision::AABB& a) { take(a); return false; });
             std::vector<uint8_t> stands(near_by.size(), 0);
             jobs::parallel_for(int(near_by.size()), 32, [&](int i0, int i1) {
                 for (int i = i0; i < i1; ++i) {
                     const collision::AABB& a = near_by[size_t(i)];
-                    const float gy = car_ground(std::clamp(c.x, a.min.x, a.max.x), std::clamp(c.z, a.min.z, a.max.z));
+                    const float gy = eng.sys<CarGroundSys>().car_ground(std::clamp(c.x, a.min.x, a.max.x), std::clamp(c.z, a.min.z, a.max.z));
                     stands[size_t(i)] = !(a.max.y < gy + 0.45f || a.min.y > gy + 3.0f);          // (not a floor under the wheels, nor something overhead)
                 }
             });
             for (size_t i = 0; i < near_by.size(); ++i) if (stands[i]) keep(near_by[i]);
             std::vector<PhysicsWorld::OrientedBox> rails;
-            hw_rail_boxes(c, half * 1.42f + 3.0f, rails);
+            eng.sys<RoadFurnitureSys>().hw_rail_boxes(c, half * 1.42f + 3.0f, rails);
             for (const auto& r : rails) {
                 // (offroad_solid tries a rail both ways round its yaw; so does this: the longer side along, and across)
                 npc::LandBox b; b.c = glm::vec2(r.center.x, r.center.z);
@@ -337,21 +341,21 @@ void VulkanEngine::security_tick(float dt) {
             }
             for (const rockf::Inst& in : rockf::instances()) {
                 if (in.piece < 0 || in.hi.x < x0 || in.lo.x > x1 || in.hi.z < z0 || in.lo.z > z1) continue;
-                if (in.hi.y < car_ground(0.5f * (in.lo.x + in.hi.x), 0.5f * (in.lo.z + in.hi.z)) + 0.3f) continue;
+                if (in.hi.y < eng.sys<CarGroundSys>().car_ground(0.5f * (in.lo.x + in.hi.x), 0.5f * (in.lo.z + in.hi.z)) + 0.3f) continue;
                 npc::LandBox b; b.c = glm::vec2(0.5f * (in.lo.x + in.hi.x), 0.5f * (in.lo.z + in.hi.z)); b.yaw = 0.0f;
                 b.hw = 0.5f * (in.hi.x - in.lo.x); b.hl = 0.5f * (in.hi.z - in.lo.z);
                 out.push_back(b);
             }
         };
-        solid_grid(world_.aabbs, pkg_colliders(), size_t(pkg_colliders_gen()), wv_cols_, obj_cols_);      // (sorted now, at the start: 3 ms)
-        npc_->set_land(L);
-        npc_->planner().set_log(std::getenv("VIBE_LOG_PLAN") != nullptr);
+        solid_grid(eng.world_.aabbs, eng.sys<PackagesSys>().pkg_colliders(), size_t(eng.sys<PackagesSys>().pkg_colliders_gen()), eng.wv_cols_, eng.obj_cols_);      // (sorted now, at the start: 3 ms)
+        eng.npc_->set_land(L);
+        eng.npc_->planner().set_log(std::getenv("VIBE_LOG_PLAN") != nullptr);
     }
     // VIBE_LOG_PLAN=1: every plan asked, found, driven, given up ([plan] lines), and every 30 s what the planner cost.
     // VIBE_SHOW_PLAN=1: the plans vehicles drive now are drawn as rows of sparks (green forward, red backing).
     if (!shown) {
         static const bool log_plan = std::getenv("VIBE_LOG_PLAN") != nullptr, show_plan = std::getenv("VIBE_SHOW_PLAN") != nullptr;
-        npc::Manoeuvre& M = npc_->planner();
+        npc::Manoeuvre& M = eng.npc_->planner();
         // (who struck somebody on foot, and was it driving a plan? - the count the people-first round asked for)
         {
             std::vector<npc::VehicleSpace::Strike> st;
@@ -380,12 +384,12 @@ void VulkanEngine::security_tick(float dt) {
         }
         if (show_plan && gpup::on() && (G.plan_draw -= dt) <= 0.0f) {
             G.plan_draw = 0.2f;
-            const glm::vec3 eye = player_.eye_position();
+            const glm::vec3 eye = eng.player_.eye_position();
             for (const auto& [key, pl] : M.shown()) {
                 if (!pl || pl->pts.empty() || glm::distance(pl->pts[0].mid, glm::vec2(eye.x, eye.z)) > 250.0f) continue;
                 for (size_t i = 0; i < pl->pts.size(); i += 2) {
                     const npc::PlanPt& q = pl->pts[i];
-                    gpup::Burst s; s.kind = gpup::Flame; s.count = 1; s.pos = glm::vec3(q.mid.x, car_ground(q.mid.x, q.mid.y) + 0.25f, q.mid.y);
+                    gpup::Burst s; s.kind = gpup::Flame; s.count = 1; s.pos = glm::vec3(q.mid.x, eng.sys<CarGroundSys>().car_ground(q.mid.x, q.mid.y) + 0.25f, q.mid.y);
                     s.vel = glm::vec3(0.0f, 0.15f, 0.0f); s.vel_jit = 0.02f; s.size = 0.16f; s.life = 0.3f;
                     s.color = q.rev ? glm::vec3(1.0f, 0.08f, 0.05f) : glm::vec3(0.1f, 1.0f, 0.2f); s.opacity = 4.0f; s.floor_y = s.pos.y - 0.3f;
                     gpup::emit(s);
@@ -398,8 +402,8 @@ void VulkanEngine::security_tick(float dt) {
     // driving order, each road's own lane offset and asphalt width.
     if (!G.roads_given && !shown && highway::ready()) {
         G.roads_given = true;
-        npc_->set_traffic_centre(&srv_world().centre);      // (the commuters tell it where a road is closed: commute.cpp note_block)
-        npc_->set_crossings(&srv_world().crossings);        // (who walks asks before he steps on to a zebra: npc/crossing.h)
+        eng.npc_->set_traffic_centre(&srv_world().centre);      // (the commuters tell it where a road is closed: commute.cpp note_block)
+        eng.npc_->set_crossings(&srv_world().crossings);        // (who walks asks before he steps on to a zebra: npc/crossing.h)
         std::vector<npc::RoadGraph::LineIn> lines;
         for (int li = 0; li < highway::line_count(); ++li) {
             npc::RoadGraph::LineIn L;
@@ -412,16 +416,16 @@ void VulkanEngine::security_tick(float dt) {
             lines.push_back(std::move(L));
         }
         service_sites::add_ways(lines);
-        npc_->set_road_lines(lines);
+        eng.npc_->set_road_lines(lines);
         log::infof("[security] the police drive every road: %d lines given to the NPC world", int(lines.size()));
     }
     // VIBE_TEST_INCIDENT=<frame>,<kind>,<x>,<z>[,<severity>]
     if (static const char* ti = std::getenv("VIBE_TEST_INCIDENT"); ti) {
         static bool done = false;
         int at = 0, kind = 0; float x = 0.0f, z = 0.0f, sev = 0.6f;
-        if (!done && std::sscanf(ti, "%d,%d,%f,%f,%f", &at, &kind, &x, &z, &sev) >= 4 && int(frame_number_) >= at) {
+        if (!done && std::sscanf(ti, "%d,%d,%f,%f,%f", &at, &kind, &x, &z, &sev) >= 4 && int(eng.frame_number_) >= at) {
             done = true;
-            security_report(kind, glm::vec3(x, car_ground(x, z), z), sev, 0.0f);
+            security_report(kind, glm::vec3(x, eng.sys<CarGroundSys>().car_ground(x, z), z), sev, 0.0f);
         }
     }
     // VIBE_TEST_INCIDENT_NEAR_POLICE=<frame>,<kind>[,<metres ahead>,<metres aside>[,<severity>]]: at that frame an incident
@@ -432,22 +436,22 @@ void VulkanEngine::security_tick(float dt) {
         int at = 0, kind = 4; float ahead = 90.0f, aside = 15.0f, sev = 0.6f;
         std::sscanf(tn, "%d,%d,%f,%f,%f", &at, &kind, &ahead, &aside, &sev);
         std::vector<npc::World::PoliceUnit> pu;
-        npc_->police_units(pu);
-        if (!pu.empty() && int(frame_number_) == at - 60) was = pu[0].pos;
-        if (!done && !pu.empty() && int(frame_number_) >= at) {
+        eng.npc_->police_units(pu);
+        if (!pu.empty() && int(eng.frame_number_) == at - 60) was = pu[0].pos;
+        if (!done && !pu.empty() && int(eng.frame_number_) >= at) {
             done = true;
             glm::vec2 d(pu[0].pos.x - was.x, pu[0].pos.z - was.z);
             d = glm::dot(d, d) > 1e-4f ? glm::normalize(d) : glm::vec2(1.0f, 0.0f);
             const glm::vec2 p = glm::vec2(pu[0].pos.x, pu[0].pos.z) + d * ahead + glm::vec2(-d.y, d.x) * aside;
             log::infof("[security] test: an incident %.0f m ahead of unit %d at (%.0f, %.0f), %.0f m to its side", double(ahead), pu[0].id, double(pu[0].pos.x), double(pu[0].pos.z), double(aside));
-            security_report(kind, glm::vec3(p.x, car_ground(p.x, p.y), p.y), sev, 0.0f);
+            security_report(kind, glm::vec3(p.x, eng.sys<CarGroundSys>().car_ground(p.x, p.y), p.y), sev, 0.0f);
         }
     }
     if (!shown) G.acc += dt;
     if (!shown && G.acc >= 0.2f) {
         const float step = G.acc; G.acc = 0.0f;
         std::vector<npc::World::PoliceUnit> pu;
-        npc_->police_units(pu);
+        eng.npc_->police_units(pu);
         std::vector<npc::SecUnit> units;
         // (a unit on the hunt - wanted_world.cpp - is not the centre's: it cannot be sent, and no order of the centre's reaches it)
         for (const auto& u : pu) { npc::SecUnit s; s.id = u.id; s.pos = u.pos; s.state = u.state; s.able = u.able; if (wanted_owns_unit(u.id)) { s.able = false; s.state = 0; } units.push_back(s); }
@@ -455,8 +459,8 @@ void VulkanEngine::security_tick(float dt) {
         G.centre.tick(step, units, orders);
         for (const npc::SecOrder& o : orders) {
             if (wanted_owns_unit(o.unit)) { if (o.what == npc::SecOrder::Send) G.centre.cannot(o.incident); continue; }
-            if (o.what == npc::SecOrder::Release) { npc_->police_release(o.unit); continue; }
-            if (!npc_->police_send(o.unit, o.pos, o.hold_s, o.stand_off, o.radius)) G.centre.cannot(o.incident);
+            if (o.what == npc::SecOrder::Release) { eng.npc_->police_release(o.unit); continue; }
+            if (!eng.npc_->police_send(o.unit, o.pos, o.hold_s, o.stand_off, o.radius)) G.centre.cannot(o.incident);
         }
         std::istringstream ls(G.centre.take_log());
         for (std::string line; std::getline(ls, line);) log::infof("%s", line.c_str());
@@ -484,11 +488,11 @@ void VulkanEngine::security_tick(float dt) {
                 const float along = std::max(l - held->radius - 7.0f, 6.0f);
                 for (float s : { -2.6f, -0.4f, 1.8f }) {
                     RoadFlare f; const glm::vec2 q = glm::vec2(up.x, up.z) + to * (along + 1.2f * std::abs(s)) + side * (s + 2.5f);
-                    f.pos = glm::vec3(q.x, car_ground(q.x, q.y) + 0.05f, q.y);
+                    f.pos = glm::vec3(q.x, eng.sys<CarGroundSys>().car_ground(q.x, q.y) + 0.05f, q.y);
                     G.flares.push_back(f);
                 }
                 RoadFlare f; const glm::vec2 q = glm::vec2(up.x, up.z) - to * 9.0f + side * 1.5f;
-                f.pos = glm::vec3(q.x, car_ground(q.x, q.y) + 0.05f, q.y);
+                f.pos = glm::vec3(q.x, eng.sys<CarGroundSys>().car_ground(q.x, q.y) + 0.05f, q.y);
                 G.flares.push_back(f);
                 log::infof("[security] incident %u: %zu flares set out on the road", held->id, G.flares.size());
             }
@@ -503,22 +507,22 @@ void VulkanEngine::security_tick(float dt) {
             if (held && !G.cam_done)
                 for (const auto& u : pu) {
                     if (u.id != held->unit || held->t_state < 0.5f) continue;
-                    G.cam_done = true; placed_frame = int(frame_number_) - int(held->t_state * 60.0f);
+                    G.cam_done = true; placed_frame = int(eng.frame_number_) - int(held->t_state * 60.0f);
                     const glm::vec2 c(u.pos.x, u.pos.z), q(held->pos.x, held->pos.z);
                     glm::vec2 to = q - c; const float l = std::max(glm::length(to), 1.0f); to /= l;
                     const glm::vec2 e = c - to * 9.0f + glm::vec2(-to.y, to.x) * 2.5f;
-                    const glm::vec3 eye(e.x, car_ground(e.x, e.y) + 3.0f, e.y), aim(c.x + to.x * 0.6f * l, car_ground(c.x + to.x * 0.6f * l, c.y + to.y * 0.6f * l) + 0.8f, c.y + to.y * 0.6f * l);
-                    player_.position = eye - (player_.eye_position() - player_.position);
+                    const glm::vec3 eye(e.x, eng.sys<CarGroundSys>().car_ground(e.x, e.y) + 3.0f, e.y), aim(c.x + to.x * 0.6f * l, eng.sys<CarGroundSys>().car_ground(c.x + to.x * 0.6f * l, c.y + to.y * 0.6f * l) + 0.8f, c.y + to.y * 0.6f * l);
+                    eng.player_.position = eye - (eng.player_.eye_position() - eng.player_.position);
                     const glm::vec3 look = aim - eye;
-                    player_.yaw = std::atan2(look.x, -look.z); player_.pitch = std::atan2(look.y, glm::length(glm::vec2(look.x, look.z)));
-                    player_.velocity = glm::vec3(0.0f);
-                    prev_player_position_ = player_.position; globe_moved_player_ = true;
+                    eng.player_.yaw = std::atan2(look.x, -look.z); eng.player_.pitch = std::atan2(look.y, glm::length(glm::vec2(look.x, look.z)));
+                    eng.player_.velocity = glm::vec3(0.0f);
+                    eng.prev_player_position_ = eng.player_.position; eng.globe_moved_player_ = true;
                     log::infof("[security] test: the eye behind unit %d at incident %u, %.0f s on the scene (the car %.0f m from it)", u.id, held->id, double(held->t_state), double(l));
                 }
-            if (placed_frame >= 0 && next < int(at_s.size()) && int(frame_number_) >= placed_frame + int(at_s[size_t(next)] * 60.0f) && pending_screenshot_path_.empty() && !opts_.screenshot_path.empty()) {
-                const std::string& p = opts_.screenshot_path; const size_t dot = p.rfind('.');
-                pending_screenshot_path_ = p.substr(0, dot) + "_" + std::to_string(next + 1) + (dot == std::string::npos ? std::string(".png") : p.substr(dot));
-                log::infof("[security] test: picture %d, %.0f s after the unit got there: %s", next + 1, double(at_s[size_t(next)]), pending_screenshot_path_.c_str());
+            if (placed_frame >= 0 && next < int(at_s.size()) && int(eng.frame_number_) >= placed_frame + int(at_s[size_t(next)] * 60.0f) && eng.pending_screenshot_path_.empty() && !eng.opts_.screenshot_path.empty()) {
+                const std::string& p = eng.opts_.screenshot_path; const size_t dot = p.rfind('.');
+                eng.pending_screenshot_path_ = p.substr(0, dot) + "_" + std::to_string(next + 1) + (dot == std::string::npos ? std::string(".png") : p.substr(dot));
+                log::infof("[security] test: picture %d, %.0f s after the unit got there: %s", next + 1, double(at_s[size_t(next)]), eng.pending_screenshot_path_.c_str());
                 ++next;
             }
         }
@@ -530,12 +534,12 @@ void VulkanEngine::security_tick(float dt) {
                 const float l = std::max(glm::length(to), 1.0f); to /= l;
                 const glm::vec2 side(-to.y, to.x);
                 const glm::vec2 e = glm::vec2(u.pos.x, u.pos.z) - to * 11.0f + side * 5.5f;
-                player_.position = glm::vec3(e.x, car_ground(e.x, e.y) + 0.2f, e.y);
+                eng.player_.position = glm::vec3(e.x, eng.sys<CarGroundSys>().car_ground(e.x, e.y) + 0.2f, e.y);
                 const glm::vec2 look = glm::normalize(glm::vec2(u.pos.x, u.pos.z) + to * (0.45f * l) - e);
-                player_.yaw = std::atan2(look.x, -look.y); player_.pitch = -0.10f;
-                player_.velocity = glm::vec3(0.0f);
-                prev_player_position_ = player_.position; globe_moved_player_ = true;
-                if (!opts_.screenshot_path.empty()) opts_.screenshot_after_frames = int(frame_number_) + 300;
+                eng.player_.yaw = std::atan2(look.x, -look.y); eng.player_.pitch = -0.10f;
+                eng.player_.velocity = glm::vec3(0.0f);
+                eng.prev_player_position_ = eng.player_.position; eng.globe_moved_player_ = true;
+                if (!eng.opts_.screenshot_path.empty()) eng.opts_.screenshot_after_frames = int(eng.frame_number_) + 300;
                 log::infof("[security] test: the eye is put by unit %d at the scene of incident %u", u.id, held->id);
             }
         }
@@ -543,7 +547,7 @@ void VulkanEngine::security_tick(float dt) {
     if (!shown) { std::vector<glm::vec3>& wf = srv_world().flares; wf.clear(); for (const RoadFlare& f : G.flares) wf.push_back(f.pos); }      // (for the clients)
     // ---- the flares burn: a red flame, sparks, a little smoke (GPU particles; a few a frame)
     if (!G.flares.empty() && gpup::on()) {
-        const glm::vec3 eye = player_.eye_position();
+        const glm::vec3 eye = eng.player_.eye_position();
         for (RoadFlare& f : G.flares) {
             if (glm::distance(f.pos, eye) > 400.0f) continue;
             if (const uint32_t n = gpup::take_rate(f.acc, 40.0f, dt)) {
@@ -559,7 +563,7 @@ void VulkanEngine::security_tick(float dt) {
                 gpup::emit(s);
                 gpup::Burst m; m.kind = gpup::Smoke; m.count = 1; m.pos = f.pos + glm::vec3(0.0f, 0.3f, 0.0f); m.vel = glm::vec3(0.0f, 0.8f, 0.0f); m.vel_jit = 0.2f;
                 m.size = 0.12f; m.life = 2.5f; m.color = glm::vec3(0.75f, 0.55f, 0.55f); m.opacity = 0.12f; m.floor_y = f.pos.y - 0.1f;
-                if ((frame_number_ & 3u) == 0u) gpup::emit(m);
+                if ((eng.frame_number_ & 3u) == 0u) gpup::emit(m);
             }
         }
     }
@@ -590,7 +594,7 @@ const std::vector<CraterRec>& crater_list_home() { return cs().all; }
 // tile is the session's, in memory) - and the record's depth with it: once less than npc::kHoleMinDepth is left it
 // is no hazard any more. False: no such hole here (not dug on this machine yet), or one in home's own height grid
 // (those are not refilled: the works are not sent to them).
-bool VulkanEngine::works_fill_crater(uint32_t hole, glm::vec3 pos, float radius, float from, float to) {
+bool CustodySys::works_fill_crater(uint32_t hole, glm::vec3 pos, float radius, float from, float to) {
     CraterState& S = cs();
     auto& dug = works_dug();                                   // (each hole's depth as it was dug, and what the stored ground still has of it)
     const glm::vec3 ph = to_home(pos);
@@ -616,7 +620,7 @@ bool VulkanEngine::works_fill_crater(uint32_t hole, glm::vec3 pos, float radius,
 
 // The hole is gone: its record goes (no mud, the road's asphalt and lines drawn again, no hazard), whatever depth the
 // stored ground still had is taken away, no machine digs it any more.
-void VulkanEngine::crater_filled(glm::vec3 pos, float radius) {
+void CustodySys::crater_filled(glm::vec3 pos, float radius) {
     CraterState& S = cs();
     const glm::vec3 ph = to_home(pos);
     for (size_t i = S.all.size(); i-- > 0;) {

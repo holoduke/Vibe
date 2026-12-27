@@ -12,6 +12,8 @@
 // the screen-space displacement pass moves their pixels (LevelMesh::ssdm).
 // Home's chart only.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/jobs.h"
@@ -118,21 +120,21 @@ bool waterline_piers(const rockf::Inst& in, float ss, bool lg) {
 }
 }
 
-void VulkanEngine::rockf_poll() {
+void RocksSys::rockf_poll() {
     static const bool off = std::getenv("VIBE_NO_ROCK_FORMATIONS") != nullptr;
     if (off) return;
-    if (rockf_) {
-        for (auto it = rockf_->retired.begin(); it != rockf_->retired.end();) {
+    if (eng.rockf_) {
+        for (auto it = eng.rockf_->retired.begin(); it != eng.rockf_->retired.end();) {
             if (--it->first > 0) { ++it; continue; }
-            destroy_mesh_parts(it->second);
-            it = rockf_->retired.erase(it);
+            eng.sys<PackagesSys>().destroy_mesh_parts(it->second);
+            it = eng.rockf_->retired.erase(it);
         }
     }
-    if (!highway::ready() || !scene_desc_set_ || !launch_site_placed_ || terrain_data_.heights.empty()) return;
-    if (!rockf_) rockf_ = new RockfState();
-    RockfState& R = *rockf_;
+    if (!highway::ready() || !eng.scene_desc_set_ || !eng.launch_site_placed_ || eng.terrain_data_.heights.empty()) return;
+    if (!eng.rockf_) eng.rockf_ = new RockfState();
+    RockfState& R = *eng.rockf_;
     if (!globe::current().home) {
-        if (!R.draw.empty()) { R.draw.clear(); R.tris = 0; std::fill(R.lod.begin(), R.lod.end(), rock_lod::State{}); ++hw_gen_; }
+        if (!R.draw.empty()) { R.draw.clear(); R.tris = 0; std::fill(R.lod.begin(), R.lod.end(), rock_lod::State{}); ++eng.hw_gen_; }
         rockf_drop_colliders();
         // (a cliff cell still being made read the home chart's ground: let it finish and drop it, else
         //  its walls - made on the ground of the chart left behind - were taken in back home)
@@ -183,15 +185,15 @@ void VulkanEngine::rockf_poll() {
     }
     if (!R.ok) return;
     const rockf::Ground ground = [this](float x, float z) {
-        return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, rt_.water_level, 9);
+        return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? eng.sample_terrain_height(x, z) : world_drawn_ground_height(x, z, eng.rt_.water_level, 9);
     };
     if (!rockf::placed()) {
         rockf::Env env;
         env.ground = ground;
-        env.water = rt_.water_level;
-        env.level = [wl = rt_.water_level](float x, float z) { return wl + water_level_off(x, z); };
+        env.water = eng.rt_.water_level;
+        env.level = [wl = eng.rt_.water_level](float x, float z) { return wl + water_level_off(x, z); };
         // (the old castle road alone: the highways' lines are asked for by the rule itself)
-        auto road = std::make_shared<Road>(castle_road_);
+        auto road = std::make_shared<Road>(eng.castle_road_);
         road->with_highways = false;
         // (the keep-out, given the boxes to keep clear of: the world's own for the placement here; a
         //  copy of those round a cell for the cliff walls, made on a worker: rock_cliffs.cpp)
@@ -214,7 +216,7 @@ void VulkanEngine::rockf_poll() {
             }
             return false;
         };
-        env.blocked = [this, ko = R.keep_out](float x, float z, float r) { return ko(x, z, r, world_.aabbs); };
+        env.blocked = [this, ko = R.keep_out](float x, float z, float r) { return ko(x, z, r, eng.world_.aabbs); };
         rockf::place(env);
         R.env = env; R.env_ok = true;
         R.lod.assign(rockf::instances().size(), rock_lod::State{});
@@ -226,14 +228,14 @@ void VulkanEngine::rockf_poll() {
             //  any formation with its foot in the stream's water - the worn whalebacks by the bank, the
             //  small stones of the scree - not only those placed AS stream rocks)
             if (in.why == 13 || in.why == 15) continue;  // follows the shoreline, never a circular pier in the channel
-            const float s_here = (in.why == 5 || in.why == 6) ? -1e9f : wc::stream_surface(glm::vec2(in.pos.x, in.pos.z), rt_.water_level);
+            const float s_here = (in.why == 5 || in.why == 6) ? -1e9f : wc::stream_surface(glm::vec2(in.pos.x, in.pos.z), eng.rt_.water_level);
             const bool in_stream = s_here > -1e8f && in.lo.y < s_here - 0.05f;
-            if (in.why == 8 || (in.why == 9 && in.lo.y < rt_.water_level - 0.05f) || in_stream) {      // (a boulder at the edge with its feet in the river too)
+            if (in.why == 8 || (in.why == 9 && in.lo.y < eng.rt_.water_level - 0.05f) || in_stream) {      // (a boulder at the edge with its feet in the river too)
                 // (a stone in the stream whose top lies under the water: a round stone the water runs
                 //  over - its top goes with it; rock_formations.cpp place_stream_boulders)
                 // (2026-11-27: or the river's level - the rapids' ledges lie under it: rock_formations.cpp place_rapid_ledges)
-                const float ss = std::max(wc::stream_surface(glm::vec2(in.pos.x, in.pos.z), rt_.water_level),
-                                          in.why == 8 ? rt_.water_level + water_level_off(in.pos.x, in.pos.z) : -1e9f);
+                const float ss = std::max(wc::stream_surface(glm::vec2(in.pos.x, in.pos.z), eng.rt_.water_level),
+                                          in.why == 8 ? eng.rt_.water_level + water_level_off(in.pos.x, in.pos.z) : -1e9f);
                 const bool under = (in.why == 8 || in_stream) && ss > -1e8f && in.hi.y < ss;
                 const bool lg = std::getenv("VIBE_LOG_PIERS") != nullptr;
                 if (lg) log::infof("[piers] formation (%.1f, %.1f) why %d: box radius %.2f%s", in.pos.x, in.pos.z, int(in.why), 0.75f * 0.5f * std::max(in.hi.x - in.lo.x, in.hi.z - in.lo.z), under ? ", under the water" : "");
@@ -246,11 +248,11 @@ void VulkanEngine::rockf_poll() {
     // Placement appends the site-specific cut banks before either consumer takes a snapshot.
     if (R.kit.size() != rockf::kit().size()) R.kit.resize(rockf::kit().size());
     // The physics world's rock meshes: one per piece, built once on a worker thread.
-    if (!R.phys_requested && physics_) {
+    if (!R.phys_requested && eng.physics_) {
         R.phys_requested = true;
         std::vector<std::vector<glm::vec3>> pieces(rockf::kit().size());
         for (size_t p = 0; p < pieces.size(); ++p) rockf::collision_triangles(int(p), pieces[p]);
-        physics_->mesh_pieces_build_async(std::move(pieces));
+        eng.physics_->mesh_pieces_build_async(std::move(pieces));
     }
     // The cliff walls round the camera (rock_cliffs.cpp): their slots follow the fixed formations.
     // (made on a worker: the Env it gets copies the world's boxes round the cell - world_.aabbs
@@ -259,17 +261,17 @@ void VulkanEngine::rockf_poll() {
         const rockf::CliffEnvFor env_for = [this, &R](glm::vec2 lo, glm::vec2 hi) {
             rockf::Env e = R.env;
             auto boxes = std::make_shared<std::vector<collision::AABB>>();
-            for (const collision::AABB& a : world_.aabbs)
+            for (const collision::AABB& a : eng.world_.aabbs)
                 if (a.max.x > lo.x && a.min.x < hi.x && a.max.z > lo.y && a.min.z < hi.y) boxes->push_back(a);
             e.blocked = [ko = R.keep_out, boxes](float x, float z, float r) { return ko(x, z, r, *boxes); };
             return e;
         };
         if (!rockf::worker_env()) rockf::worker_env() = env_for;
-        { CPU_SCOPE("+rockf-cliff"); if (rockf::cliff_stream(env_for, player_.eye_position())) R.all_dirty = true; }
-        { CPU_SCOPE("+rockf-sand"); if (rockf::sand_stream(env_for, player_.eye_position())) R.all_dirty = true; }      // (the white sandstone: rock_sandstone.cpp)
+        { CPU_SCOPE("+rockf-cliff"); if (rockf::cliff_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }
+        { CPU_SCOPE("+rockf-sand"); if (rockf::sand_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }      // (the white sandstone: rock_sandstone.cpp)
         // (once, at frame 1800: what the rule of engine/road_clear.h took off the roads - the home tile's boulders and
         //  the formations are all placed by then, the streamed cliff walls, sandstone and scree round the eye so far)
-        if (static bool told = false; !told && frame_number_ >= 1800) {
+        if (static bool told = false; !told && eng.frame_number_ >= 1800) {
             told = true;
             log::infof("[rocks] rocks removed from roads: %d (%s %d, %s %d, %s %d, %s %d - the streamed ones so far)%s", road_clear::removed_total(),
                        road_clear::system_name(road_clear::kHomeRocks), road_clear::removed(road_clear::kHomeRocks),
@@ -340,7 +342,7 @@ void VulkanEngine::rockf_poll() {
             R.slot_gen[s] = gen[s];
             const int key = int(F.size() + s);
             R.lod[size_t(key)] = {};
-            if (auto b = R.bodies.find(key); b != R.bodies.end()) { if (b->second && physics_) physics_->remove_mesh_instance(b->second); R.bodies.erase(b); }
+            if (auto b = R.bodies.find(key); b != R.bodies.end()) { if (b->second && eng.physics_) eng.physics_->remove_mesh_instance(b->second); R.bodies.erase(b); }
             R.walk.erase(key);
             ++R.walk_epoch;                                    // (a job under way may hold this slot's old rock: its result is not taken)
             R.cols_at = glm::vec3(1e9f);                       // (the walker's list is made again below, this frame)
@@ -348,20 +350,20 @@ void VulkanEngine::rockf_poll() {
         }
         // THE PHYSICS' ROCKS (2026-12-01): every placement goes into the static world's cells (physics_world.h
         // static_set_meshes) - a body per 128 m cell where something needs it, not a body per formation.
-        if (physics_) {
+        if (eng.physics_) {
             std::vector<PhysicsWorld::StaticMesh> sm;
             sm.reserve(R.all.size());
             for (const rockf::Inst& in : R.all)
                 if (in.piece >= 0 && !rockf::no_collider(in)) sm.push_back({ in.piece, in.pos, in.yaw, in.scale, in.tilt });
-            physics_->static_set_meshes(sm.data(), sm.size());
+            eng.physics_->static_set_meshes(sm.data(), sm.size());
         }
     }
     const std::vector<rockf::Inst>& I = R.all;
     if (I.empty()) return;
     { CPU_SCOPE("+rockf-tops"); rockf_tops_poll(); }
-    const glm::vec3 eye = player_.eye_position();
-    const uint32_t now = uint32_t(frame_number_);
-    const float wall_pixels = .5f * float(swapchain_extent_.height) * std::abs(current_frame_view_.proj[1][1]);
+    const glm::vec3 eye = eng.player_.eye_position();
+    const uint32_t now = uint32_t(eng.frame_number_);
+    const float wall_pixels = .5f * float(eng.swapchain_extent_.height) * std::abs(eng.current_frame_view_.proj[1][1]);
     bool changed = R.force_draw;
     // At most one upload. Start preparing the best outstanding request this
     // same frame, even when the previous piece is no longer in view.
@@ -401,7 +403,7 @@ void VulkanEngine::rockf_poll() {
         // trees': object_far_, 3.8 km). VIBE_ROCK_FAR=<m> caps it (900 = as before).
         static const float far_cap = std::getenv("VIBE_ROCK_FAR") ? float(std::atof(std::getenv("VIBE_ROCK_FAR"))) : 1e9f;
         const float reach = in.wall_far > 0.f ? rock_lod::wall_detail(in.reach, size, wall_pixels) : in.reach;
-        const float far2 = std::min({range, object_far_ - 150.0f, far_cap});
+        const float far2 = std::min({range, eng.object_far_ - 150.0f, far_cap});
         auto& state = R.lod[i];
         auto& levels = R.kit[size_t(in.piece)];
         const int want = rock_lod::select(state.level, d, reach, far2);
@@ -410,8 +412,8 @@ void VulkanEngine::rockf_poll() {
                 CPU_SCOPE("+rockf-make");
                 const auto& lm = prepared;
                 std::vector<CastleMeshGpu> one;
-                one.push_back(make_mesh_part(lm));
-                build_mesh_part_blas(one);
+                one.push_back(eng.sys<PackagesSys>().make_mesh_part(lm));
+                eng.sys<PackagesSys>().build_mesh_part_blas(one);
                 levels[want] = { one[0], true, now, uint32_t(lm.idx.size() / 3) };
             } else if (!g_prep.job.valid()) {
                 const float rank = rock_lod::priority(size, d, state.level < 0);
@@ -419,8 +421,8 @@ void VulkanEngine::rockf_poll() {
             }
         }
         const int target = rock_lod::resident(levels, state.level, want);
-        const bool fade = plot_fades_ready_ && (in.why == 11 || size > .009f * d);
-        if (state.update(target, frame_number_, CastleMeshGpu::kPlotFrames, fade)) changed = true;
+        const bool fade = eng.plot_fades_ready_ && (in.why == 11 || size > .009f * d);
+        if (state.update(target, eng.frame_number_, CastleMeshGpu::kPlotFrames, fade)) changed = true;
         if (state.level >= 0) levels[state.level].last_used = now;
         if (state.previous >= 0) levels[state.previous].last_used = now;
         const uint8_t tr = d < trace ? 1 : (d > trace * rock_lod::trace_exit ? 0 : R.traced[i]);
@@ -503,7 +505,7 @@ void VulkanEngine::rockf_poll() {
         //  formation changing its level, drawn but not traced, rebuilt the whole TLAS nearly every
         //  frame while flying)
         static uint64_t last_traced_sig = 0;
-        if (traced_sig != last_traced_sig) { last_traced_sig = traced_sig; ++hw_gen_; }
+        if (traced_sig != last_traced_sig) { last_traced_sig = traced_sig; ++eng.hw_gen_; }
         static const bool verbose = std::getenv("VIBE_LOG_ROCKS") != nullptr;
         if (verbose) {
             size_t counts[3]{}, pairs = 0, arrivals = 0, departures = 0;
@@ -526,21 +528,21 @@ void VulkanEngine::rockf_poll() {
         size_t best = 0; float bd = 1e30f;
         for (size_t i = 0; i < I.size(); ++i) {
             if (I[i].piece < 0) continue;
-            const float d = glm::distance(glm::vec2(0.5f * (I[i].lo.x + I[i].hi.x), 0.5f * (I[i].lo.z + I[i].hi.z)), glm::vec2(player_.position.x, player_.position.z));
+            const float d = glm::distance(glm::vec2(0.5f * (I[i].lo.x + I[i].hi.x), 0.5f * (I[i].lo.z + I[i].hi.z)), glm::vec2(eng.player_.position.x, eng.player_.position.z));
             if (d < bd) { bd = d; best = i; }
         }
         const rockf::Inst& in = I[best];
         const glm::vec3 c = 0.5f * (in.lo + in.hi);
-        player_.position = glm::vec3(c.x, in.hi.y + 3.0f, c.z);
-        player_.velocity = glm::vec3(0.0f);
+        eng.player_.position = glm::vec3(c.x, in.hi.y + 3.0f, c.z);
+        eng.player_.velocity = glm::vec3(0.0f);
         R.cols_at = glm::vec3(1e9f);
         log::infof("[rocks] test drop onto %s at (%.1f, %.1f, %.1f): its top %.1f, the ground there %.1f",
-                   rockf::kit()[size_t(in.piece)].name.c_str(), double(c.x), double(player_.position.y), double(c.z), double(in.hi.y),
-                   double(sample_terrain_height(c.x, c.z)));
+                   rockf::kit()[size_t(in.piece)].name.c_str(), double(c.x), double(eng.player_.position.y), double(c.z), double(in.hi.y),
+                   double(eng.sample_terrain_height(c.x, c.z)));
     }
     // Colliders: the rock's own surface for what stands near the player, looked at again when
     // the player has moved a few metres (or a piece's physics mesh has come in).
-    const glm::vec3 pp = player_.position;
+    const glm::vec3 pp = eng.player_.position;
     bool pending = false;
     for (const auto& kv : R.bodies) if (kv.second == 0) { pending = true; break; }
     // (the walker's triangles made ahead on a worker have come in: taken, and the near list made again)
@@ -603,10 +605,10 @@ void VulkanEngine::rockf_poll() {
 // a few thousand triangles each, only those standing in the window - when the window moves on
 // by 16 m or the set in it changes. Row 0 is the header: texel 0 = the window's corner (x, z),
 // texel 1 = (metres a texel, the mark 77). VIBE_NO_ROCK_TOP_GRASS=1: the picture stays empty.
-void VulkanEngine::rockf_tops_poll() {
+void RocksSys::rockf_tops_poll() {
     static const bool off = std::getenv("VIBE_NO_ROCK_TOP_GRASS") != nullptr || std::getenv("VIBE_NO_ROCK_TOPS") != nullptr;
-    if (off || !rockf_ || !rockf_->ok || !rockf::placed() || !rock_tops_view()) return;
-    RockfState& R = *rockf_;
+    if (off || !eng.rockf_ || !eng.rockf_->ok || !rockf::placed() || !rock_tops_view()) return;
+    RockfState& R = *eng.rockf_;
     const int N = kRockTopsN;
     const float T = kRockTopsTexel, snap = 16.0f;
     // (the picture is drawn on a worker - a few thousand triangles of every formation in the window,
@@ -619,7 +621,7 @@ void VulkanEngine::rockf_tops_poll() {
         rock_tops_upload(R.tops_px.data());
         return;
     }
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     const glm::ivec2 c(int(std::floor(eye.x / snap + 0.5f)), int(std::floor(eye.z / snap + 0.5f)));
     const glm::vec2 org(float(c.x) * snap - 0.5f * float(N) * T, float(c.y) * snap - 0.5f * float(N) * T);
     const glm::vec2 end = org + glm::vec2(float(N) * T);
@@ -638,18 +640,18 @@ void VulkanEngine::rockf_tops_poll() {
     // and turf grew through a boulder's foot and through the slabs. They are drawn into it as BARE rock (nothing
     // grows on a boulder or on a clint), one texel wider than they are. VIBE_NO_HOME_ROCK_TOPS=1: as before.
     static const bool no_home_rocks = std::getenv("VIBE_NO_HOME_ROCK_TOPS") != nullptr;
-    const bool home_rocks = !no_home_rocks && globe::current().home && !veg_arch_.empty();
-    if (home_rocks) sig = (sig ^ uint64_t(veg_inst_cpu_.size() + 7u)) * 1099511628211ull;
+    const bool home_rocks = !no_home_rocks && globe::current().home && !eng.veg_arch_.empty();
+    if (home_rocks) sig = (sig ^ uint64_t(eng.veg_inst_cpu_.size() + 7u)) * 1099511628211ull;
     if (c == R.tops_c && sig == R.tops_sig) return;
     struct Item { const game::LevelMesh* m; glm::mat4 M; bool washed; bool wide; const rockf::Lod* rock = nullptr; bool turf = false; };      // (rock: a piece of the kit, unpacked by the job)
     std::vector<Item> items;
     if (home_rocks)
-        for (const VegInstance& V : veg_inst_cpu_) {
+        for (const VegInstance& V : eng.veg_inst_cpu_) {
             const int a = int(V.rot_arch_phase.y + 0.5f);
-            if (a < 0 || size_t(a) >= veg_arch_.size() || veg_arch_[size_t(a)].species != 3 || V.pos_scale.w <= 0.0f) continue;
-            const float s = V.pos_scale.w, r = veg_arch_[size_t(a)].radius * s * 1.6f;
+            if (a < 0 || size_t(a) >= eng.veg_arch_.size() || eng.veg_arch_[size_t(a)].species != 3 || V.pos_scale.w <= 0.0f) continue;
+            const float s = V.pos_scale.w, r = eng.veg_arch_[size_t(a)].radius * s * 1.6f;
             if (V.pos_scale.x + r < org.x || V.pos_scale.x - r > end.x || V.pos_scale.z + r < org.y || V.pos_scale.z - r > end.y) continue;
-            const game::LevelMesh& lm = veg_arch_[size_t(a)].lods[1];
+            const game::LevelMesh& lm = eng.veg_arch_[size_t(a)].lods[1];
             if (lm.idx.empty()) continue;
             const float ysq = V.rot_arch_phase.w > 0.0f ? V.rot_arch_phase.w : 1.0f;
             // (the matrix the ray-tracing instance has: rt.cpp)
@@ -731,10 +733,10 @@ void VulkanEngine::rockf_tops_poll() {
 }
 
 // All the rock colliders given back (left home, or shutting down).
-void VulkanEngine::rockf_drop_colliders() {
-    if (!rockf_) return;
-    RockfState& R = *rockf_;
-    if (physics_) for (const auto& kv : R.bodies) if (kv.second) physics_->remove_mesh_instance(kv.second);
+void RocksSys::rockf_drop_colliders() {
+    if (!eng.rockf_) return;
+    RockfState& R = *eng.rockf_;
+    if (eng.physics_) for (const auto& kv : R.bodies) if (kv.second) eng.physics_->remove_mesh_instance(kv.second);
     R.bodies.clear();
     R.walk.clear();
     ++R.walk_epoch;
@@ -743,29 +745,29 @@ void VulkanEngine::rockf_drop_colliders() {
 }
 
 // The parts to draw and trace this frame (castle_mesh.cpp mesh_parts_now).
-void VulkanEngine::rockf_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!rockf_ || !globe::current().home) return;
-    for (const CastleMeshGpu& g : rockf_->draw) out.push_back(&g);
+void RocksSys::rockf_parts(std::vector<const CastleMeshGpu*>& out) const {
+    if (!eng.rockf_ || !globe::current().home) return;
+    for (const CastleMeshGpu& g : eng.rockf_->draw) out.push_back(&g);
 }
 
 // The triangles of the formations near the player, for the walker (game_loop.cpp).
-const std::vector<const tricol::Mesh*>& VulkanEngine::rockf_walk_meshes() const {
+const std::vector<const tricol::Mesh*>& RocksSys::rockf_walk_meshes() const {
     static const std::vector<const tricol::Mesh*> none;
-    return rockf_ ? rockf_->walk_near : none;
+    return eng.rockf_ ? eng.rockf_->walk_near : none;
 }
 
-void VulkanEngine::rockf_destroy() {
+void RocksSys::rockf_destroy() {
     if (g_prep.job.valid()) g_prep.job.get();
     rockf::cliff_wait();                                     // (a cell still being made on the worker reads the engine's ground)
     rockf::sand_wait();
-    if (!rockf_) return;
+    if (!eng.rockf_) return;
     rockf_drop_colliders();
-    for (auto& r : rockf_->retired) destroy_mesh_parts(r.second);
-    for (auto& piece : rockf_->kit)
+    for (auto& r : eng.rockf_->retired) eng.sys<PackagesSys>().destroy_mesh_parts(r.second);
+    for (auto& piece : eng.rockf_->kit)
         for (RockfState::Level& L : piece)
-            if (L.made) { std::vector<CastleMeshGpu> one{ L.part }; destroy_mesh_parts(one); }
-    delete rockf_;
-    rockf_ = nullptr;
+            if (L.made) { std::vector<CastleMeshGpu> one{ L.part }; eng.sys<PackagesSys>().destroy_mesh_parts(one); }
+    delete eng.rockf_;
+    eng.rockf_ = nullptr;
 }
 
 }  // namespace vibe

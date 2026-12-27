@@ -1,5 +1,6 @@
 // Shader hot reload: see shader_hot.h.
 #include "engine/shader_hot.h"
+#include "engine/code_hot.h"
 
 #include "engine/log.h"
 #include "engine/vk_pipelines.h"
@@ -289,8 +290,11 @@ bool enabled() {
     return on;
 }
 
+void notice(const std::string& text, bool error) { say(error, text); }
+
 void start(VkDevice device) {
     if (!enabled() || g_on.load()) return;
+    code_start();
     g_device = device;
     if (!load_manifest()) return;
     g_on.store(true);
@@ -300,6 +304,7 @@ void start(VkDevice device) {
 }
 
 void quiesce() {
+    code_stop();
     g_quit.store(true);
     if (g_thread.joinable()) g_thread.join();
 }
@@ -384,7 +389,7 @@ void draw_notice() {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float fs = ImGui::GetFontSize();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
-    const std::string shown = (error ? "Shader hot reload - ERROR\n" : "Shader hot reload\n") + text;
+    const std::string shown = (error ? "Hot reload - ERROR\n" : "Hot reload\n") + text;
     const float wrap = disp.x * 0.7f;
     const ImVec2 ts = ImGui::CalcTextSize(shown.c_str(), nullptr, false, wrap);
     const float pad = fs * 0.6f;

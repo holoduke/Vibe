@@ -8,6 +8,7 @@
 // it), as static meshes with the launch site's. Solid for a walker (boxes a metre long: the
 // deck and both parapets) and for a vehicle (highway::deck in its ground patch, jeep.cpp).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/highway.h"
@@ -570,14 +571,14 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
 }
 }  // namespace
 
-void VulkanEngine::place_bridges() {
+void RoadFurnitureSys::place_bridges() {
     g_hw_deck_tris.clear();
     ramp_wall::walk_boxes={};
-    g_hw_bridge_col_begin = g_hw_bridge_col_end = world_.aabbs.size();
-    struct ColEnd { decltype(world_.aabbs)* v; ~ColEnd() { g_hw_bridge_col_end = v->size(); } };
+    g_hw_bridge_col_begin = g_hw_bridge_col_end = eng.world_.aabbs.size();
+    struct ColEnd { decltype(eng.world_.aabbs)* v; ~ColEnd() { g_hw_bridge_col_end = v->size(); } };
     const int nb = highway::span_count();
     if (nb <= 0) return;
-    const ColEnd col_end{ &world_.aabbs };
+    const ColEnd col_end{ &eng.world_.aabbs };
     auto start = [](int tex, glm::vec3 tint, glm::vec4 emissive = glm::vec4(0.0f)) {
         game::LevelMesh m;
         m.tex_albedo = m.tex_normal = tex;
@@ -832,8 +833,8 @@ void VulkanEngine::place_bridges() {
         // -- the ends of the girder, the abutments, the piers --
         for (const St* e : { &st[std::min<size_t>(3, st.size() - 1)], &st[st.size() - 1 - std::min<size_t>(3, st.size() - 1)] }) {
             if (slab) break;
-            const float gn = world_ground_height(e->p.x, e->p.z, rt_.water_level, 9);
-            const float top = e->p.y - 0.62f, bot = std::min(gn, rt_.water_level) - 2.5f;
+            const float gn = world_ground_height(e->p.x, e->p.z, eng.rt_.water_level, 9);
+            const float top = e->p.y - 0.62f, bot = std::min(gn, eng.rt_.water_level) - 2.5f;
             obox(concrete, e->p + up * (0.5f * (top + bot) - e->p.y), e->r * (kHalf + 0.5f), up * (0.5f * (top - bot)), e->t * 0.9f, 4.0f);
         }
         // A FLYOVER'S ABUTMENT (2026-12-12, terr3; bridge_deck.h square_end, kAbutIn; highway.cpp past_flyover_end). Where a
@@ -856,7 +857,7 @@ void VulkanEngine::place_bridges() {
                 if (!point_along(s_end + into * a, p, d)) continue;
                 const glm::vec3 r(-d.y, 0.0f, d.x);
                 for (float o : { -hw, -0.5f * hw, 0.0f, 0.5f * hw, hw }) {
-                    const float g = world_drawn_ground_height(p.x + r.x * o, p.z + r.z * o, rt_.water_level, 9);
+                    const float g = world_drawn_ground_height(p.x + r.x * o, p.z + r.z * o, eng.rt_.water_level, 9);
                     g_lo = std::min(g_lo, g);
                     if (a < 0.0f && std::abs(o) < 0.1f) g_back = std::max(g_back, g);
                     if (a > bridge_deck::kAbutIn - 1.5f) g_in = std::min(g_in, g);
@@ -909,12 +910,12 @@ void VulkanEngine::place_bridges() {
                 if (k == n_piers && at_k + half_bay + 3 < fst.size()) flyover_kit::cross_beam(kit, fst[at_k + half_bay], kHalf, 0.10f);
                 if (k % 3 == 1) flyover_kit::road_joint(kit, fst[at_k], kPave, cf);
             }
-            const float gn = world_ground_height(P.p.x, P.p.z, rt_.water_level, 9);
-            const float top = P.p.y - kDeep, bot = std::min(gn, rt_.water_level) - 3.0f;
+            const float gn = world_ground_height(P.p.x, P.p.z, eng.rt_.water_level, 9);
+            const float top = P.p.y - kDeep, bot = std::min(gn, eng.rt_.water_level) - 3.0f;
             if (top - bot < 0.3f) continue;
             if (highway::road_under(line, P.p.x, P.p.z, 9.5f)) continue;      // (a flyover: no pier in the road it crosses)
             // (standing in the river: its current foams behind it - water_fx.cpp river_piers)
-            if (gn < rt_.water_level + water_level_off(P.p.x, P.p.z) - 0.2f && world_river_distance(P.p.x, P.p.z) < 12.0f) {
+            if (gn < eng.rt_.water_level + water_level_off(P.p.x, P.p.z) - 0.2f && world_river_distance(P.p.x, P.p.z) < 12.0f) {
                 river_pier_add(glm::vec2(P.p.x, P.p.z), lane ? 0.45f : 0.6f);
                 log::infof("[bridge] pier in the river at (%.1f, %.1f)", double(P.p.x), double(P.p.z));      // (where to look at its foam lines)
             }
@@ -952,8 +953,8 @@ void VulkanEngine::place_bridges() {
             obox(steel_, foot + up * 4.0f, P.r * 0.07f, up * 4.0f, P.t * 0.07f, 1.0f);
             obox(steel_, foot + up * 8.0f - P.r * (sd * 1.1f), P.r * 1.15f, up * 0.05f, P.t * 0.06f, 1.0f);
             obox(lamp_, foot + up * 7.92f - P.r * (sd * 1.9f), P.r * 0.35f, up * 0.035f, P.t * 0.12f, 1.0f);
-            lamp_lights_.push_back(foot + up * 7.6f - P.r * (sd * 1.9f));
-            if (!fixed) roadside::level_lamp({ post, glass }, foot, lamp_lights_.back(), -1);
+            eng.lamp_lights_.push_back(foot + up * 7.6f - P.r * (sd * 1.9f));
+            if (!fixed) roadside::level_lamp({ post, glass }, foot, eng.lamp_lights_.back(), -1);
         }
         // -- solid for a walker, a car, a bolt: the deck as drawn, in triangles (g_hw_deck_tris above) --
         // VIBE_OLD_DECK_BOXES=1: the boxes as before (a box round each metre of deck, a cube for each metre of parapet)
@@ -964,10 +965,10 @@ void VulkanEngine::place_bridges() {
             const glm::vec3 r(-d.y, 0.0f, d.x), t(d.x, 0.0f, d.y);
             glm::vec3 lo(1e9f), hi(-1e9f);
             for (float a : { -kHalf, kHalf }) for (float c : { -0.5f, 0.5f }) { const glm::vec3 q = p + r * a + t * c; lo = glm::min(lo, q); hi = glm::max(hi, q); }
-            world_.aabbs.push_back({ glm::vec3(lo.x, p.y - 0.9f, lo.z), glm::vec3(hi.x, p.y - cf * 0.5f, hi.z) });
+            eng.world_.aabbs.push_back({ glm::vec3(lo.x, p.y - 0.9f, lo.z), glm::vec3(hi.x, p.y - cf * 0.5f, hi.z) });
             for (float sd : { -1.0f, 1.0f }) {
                 const glm::vec3 q = p + r * (sd * (kHalf - 0.16f));
-                world_.aabbs.push_back({ glm::vec3(q.x - 0.5f, p.y, q.z - 0.5f), glm::vec3(q.x + 0.5f, p.y + 1.15f, q.z + 0.5f) });
+                eng.world_.aabbs.push_back({ glm::vec3(q.x - 0.5f, p.y, q.z - 0.5f), glm::vec3(q.x + 0.5f, p.y + 1.15f, q.z + 0.5f) });
             }
         }
         if (!slab && !old_boxes) {
@@ -986,21 +987,21 @@ void VulkanEngine::place_bridges() {
         log::infof("[bridge] %d: %.0f m long, from (%.0f, %.1f, %.0f) to (%.0f, %.1f, %.0f), %d piers", b, double(len),
                    double(st.front().p.x), double(st.front().p.y), double(st.front().p.z), double(st.back().p.x), double(st.back().p.y), double(st.back().p.z), n_piers);
     }
-    ramp_wall::walk_boxes.begin=world_.aabbs.size();
+    ramp_wall::walk_boxes.begin=eng.world_.aabbs.size();
     kits.push_back(new_kit());
-    place_ramp_walls(kits.back().cast, world_.aabbs, rt_.water_level, kits.back().steel, paint, sheet_asphalt, obox);
-    ramp_wall::walk_boxes.end=world_.aabbs.size();
-    place_ramp_gores(sheet_asphalt, rt_.water_level);
+    place_ramp_walls(kits.back().cast, eng.world_.aabbs, eng.rt_.water_level, kits.back().steel, paint, sheet_asphalt, obox);
+    ramp_wall::walk_boxes.end=eng.world_.aabbs.size();
+    place_ramp_gores(sheet_asphalt, eng.rt_.water_level);
     game::LevelMesh paver = start(41, glm::vec3(0.52f, 0.55f, 0.58f));      // (the tower's paving: rocket.cpp's g_paver. 2026-12-25: at 1.0 the scan's 0.39 of warm grey burnt out to white in the sun beside the asphalt; a weathered pavement is 0.2)
     game::LevelMesh throat = start(-1,glm::vec3(.035f,.038f,.04f));
-    place_road_walks(concrete, paver, steel, throat, rt_.water_level, obox);
+    place_road_walks(concrete, paver, steel, throat, eng.rt_.water_level, obox);
     std::vector<game::LevelMesh*> made{ &asphalt, &sheet_asphalt, &concrete, &paint, &steel, &lamp, &amber, &paver, &throat };
     for (flyover_kit::Kit& K : kits) made.insert(made.end(), { &K.cast, &K.steel, &K.dark, &K.amber });
     for (game::LevelMesh* m : made) {
         if (m->idx.empty()) continue;
         m->bmin = glm::vec3(1e9f); m->bmax = glm::vec3(-1e9f);
         for (const auto& v : m->verts) { m->bmin = glm::min(m->bmin, v.p); m->bmax = glm::max(m->bmax, v.p); }
-        world_.meshes.push_back(std::move(*m));
+        eng.world_.meshes.push_back(std::move(*m));
     }
 }
 

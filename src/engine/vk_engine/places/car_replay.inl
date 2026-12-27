@@ -342,7 +342,7 @@ bool VulkanEngine::car_replay_tick(float dt) {
         float angle=(r.head.time-frames.front().time)*1.25f;
         eye=centre+glm::vec3(std::cos(angle)*6,2.7f,std::sin(angle)*6);
     }
-    eye.y=std::max(eye.y,car_ground(eye.x,eye.z)+.75f);
+    eye.y=std::max(eye.y,sys<CarGroundSys>().car_ground(eye.x,eye.z)+.75f);
     const auto aim=centre-eye;
     player_.position=eye-(player_.eye_position()-player_.position);
     // The renderer interpolates between the last two physics positions.

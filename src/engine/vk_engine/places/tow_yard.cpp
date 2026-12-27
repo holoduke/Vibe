@@ -22,6 +22,10 @@
 //        VIBE_TOW_LEFT=<seconds> (a players' car is towed after that long instead of 120 s - tests),
 //        VIBE_TOW_AWAY=<metres> (the players must be that far from it instead of 150 m - tests).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/tow_yard.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -152,34 +156,34 @@ static int yard_spot(const std::vector<npc::VBox>& there, bool players_car, cons
 }
 
 // An NPC car made a players' car at a place of the yard (the same record and event as a car taken from the traffic).
-bool VulkanEngine::yard_make(net::NpcCarTaken t, glm::vec4 at, const char* what) {
+bool TowYardSys::yard_make(net::NpcCarTaken t, glm::vec4 at, const char* what) {
     // (room for the players to take cars from the traffic: a car of the yard never takes the last eight numbers)
-    if (!net::yard_has_room(jeep_all_.size())) { log::infof("[tow] %s: no car number left for the tow yard - scrapped", what); return false; }
-    t.car = uint8_t(jeep_all_.size()); t.taker = 0;
+    if (!net::yard_has_room(eng.jeep_all_.size())) { log::infof("[tow] %s: no car number left for the tow yard - scrapped", what); return false; }
+    t.car = uint8_t(eng.jeep_all_.size()); t.taker = 0;
     // (the wreck's view number is minutes old: another NPC car has it now - on every client that car vanished for 3 s
     //  (npc_gone_) and could lose its model to this one. A car of the yard was nobody's view: net::kNoTakeView.)
     t.agent = uint16_t(net::kNoTakeView);
     t.p[0] = at.x; t.p[1] = at.y; t.p[2] = at.z; t.yaw = -at.w;
-    if (!npc_car_make(t)) { log::warnf("[tow] %s: the car for the tow yard could not be made", what); return false; }
-    if (net_) net_->send_event(net::pack_taken(t));
+    if (!eng.sys<CarSeatsSys>().npc_car_make(t)) { log::warnf("[tow] %s: the car for the tow yard could not be made", what); return false; }
+    if (eng.net_) eng.net_->send_event(net::pack_taken(t));
     log::infof("[tow] %s is parked in the tow yard at (%.1f, %.1f) - a players' car now", what, double(at.x), double(at.z));
     return true;
 }
 
 // Refresh the destination and free lanes each second. Works reserves the lane
 // for the trip and checks availability again before lowering the bed.
-void VulkanEngine::tow_yard_feed(npc::Works& M) {
+void TowYardSys::tow_yard_feed(npc::Works& M) {
     const bool scrap = salvage_open();
     if (!scrap && !yard_load()) return;
     Yard& Y = yard();
     const auto base = scrap ? places::home().origin(salvage::place) : Y.base;
-    std::vector<glm::vec3> feet(1, player_.position);
-    if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.present) feet.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz));
+    std::vector<glm::vec3> feet(1, eng.player_.position);
+    if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars) if (a.id && a.present) feet.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz));
     std::vector<npc::VBox> there;
-    yard_there(jeep_all_, feet, there, base);
+    yard_there(eng.jeep_all_, feet, there, base);
     const auto free_at = [&](const glm::vec4& b) {
         return npc::tow_spot_free(glm::vec3(b), b.w, there) &&
-               vspace_free(glm::vec3(b), b.w, npc::kTowSpotHl, npc::kTowSpotHw);
+               eng.sys<TownWorkSys>().vspace_free(glm::vec3(b), b.w, npc::kTowSpotHl, npc::kTowSpotHw);
     };
     std::vector<glm::vec4> out;
     if (scrap) {
@@ -209,18 +213,18 @@ bool tow_yard_view(glm::vec3& eye, glm::vec3& at) {
     return true;
 }
 // An NPC wreck the trucks were told of, as it stands (its record: kind, look, paint) - kept while it is reported.
-void VulkanEngine::tow_yard_note(uint32_t wreck, int view) {
+void TowYardSys::tow_yard_note(uint32_t wreck, int view) {
     Yard& Y = yard();
-    if (salvage_open() || wreck >= kPlayersWreck || view < 0 || size_t(view) >= npc_views_.size()) return;
+    if (salvage_open() || wreck >= kPlayersWreck || view < 0 || size_t(view) >= eng.npc_views_.size()) return;
     Yard::Kept k; k.wreck = wreck;
-    npc_taken_record(view, k.t);
+    eng.sys<CarSeatsSys>().npc_taken_record(view, k.t);
     k.t.paint &= uint8_t(~net::kTakenPolice);
     Y.noted.erase(std::remove_if(Y.noted.begin(), Y.noted.end(), [&](const Yard::Kept& o) { return o.wreck == wreck; }), Y.noted.end());
     Y.noted.push_back(k);
     if (Y.noted.size() > 32) Y.noted.erase(Y.noted.begin());
 }
 // It went by other means. `unseen`: taken off the road far from every player - it will stand in the yard.
-void VulkanEngine::tow_yard_forget(uint32_t wreck, bool unseen) {
+void TowYardSys::tow_yard_forget(uint32_t wreck, bool unseen) {
     Yard& Y = yard();
     const auto it = std::find_if(Y.noted.begin(), Y.noted.end(), [&](const Yard::Kept& k) { return k.wreck == wreck; });
     if (it == Y.noted.end()) return;
@@ -228,7 +232,7 @@ void VulkanEngine::tow_yard_forget(uint32_t wreck, bool unseen) {
     Y.noted.erase(it);
 }
 // The last live representation of the wreck was the load on the bed.
-void VulkanEngine::tow_yard_set(uint32_t wreck, glm::vec3 pos, float yaw) {
+void TowYardSys::tow_yard_set(uint32_t wreck, glm::vec3 pos, float yaw) {
     if (salvage_open()) {
         log::infof("[salvage] Westvale received wreck %u at (%.1f, %.1f)", wreck, double(pos.x), double(pos.z));
         return;
@@ -242,13 +246,13 @@ void VulkanEngine::tow_yard_set(uint32_t wreck, glm::vec3 pos, float yaw) {
     yard_make(t, glm::vec4(pos, yaw), what);
 }
 // (a wreck on the winch that had left the NPC world already - a player took it that second: its record is not a car to deliver)
-void VulkanEngine::tow_yard_drop(uint32_t wreck) {
+void TowYardSys::tow_yard_drop(uint32_t wreck) {
     Yard& Y = yard();
     Y.kept.erase(std::remove_if(Y.kept.begin(), Y.kept.end(), [&](const Yard::Kept& o) { return o.wreck == wreck; }), Y.kept.end());
 }
 
-void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>& reported) {
-    if (!yard_load() || jeep_all_.empty()) return;
+void TowYardSys::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>& reported) {
+    if (!yard_load() || eng.jeep_all_.empty()) return;
     Yard& Y = yard();
     static const float left_after = env_f("VIBE_TOW_LEFT", npc::kTowLeft);      // VIBE_TOW_LEFT=<s>: a players' car left in a lane is towed after that long (default 120 s; tests)
     static const float away = env_f("VIBE_TOW_AWAY", npc::kTowAway);            // VIBE_TOW_AWAY=<m>: ... with every player that far from it (default 150 m; tests)
@@ -257,13 +261,13 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
         static bool done = false;
         int at = 600; float far_m = 70.0f;
         std::sscanf(tt, "%d,%f", &at, &far_m);
-        if (!done && int(frame_number_) >= at) {
+        if (!done && int(eng.frame_number_) >= at) {
             done = true;
-            const glm::vec3 me = player_.position;
+            const glm::vec3 me = eng.player_.position;
             int best = -1; float bd = 1e9f;
-            for (size_t i = 0; i < jeep_all_.size(); ++i) {
-                const JeepState& J = *jeep_all_[i];
-                if (!J.posed || J.driving || J.net_driven || jeep_ride_ == int(i)) continue;
+            for (size_t i = 0; i < eng.jeep_all_.size(); ++i) {
+                const JeepState& J = *eng.jeep_all_[i];
+                if (!J.posed || J.driving || J.net_driven || eng.jeep_ride_ == int(i)) continue;
                 const float dd = glm::distance(glm::vec3(J.st.body[3]), me);
                 if (dd < bd) { bd = dd; best = int(i); }
             }
@@ -281,21 +285,21 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
                 highway::nearest(put.x, put.z, 24.0f, d0, h, s); highway::nearest(put.x + 0.5f, put.z, 24.0f, d1, h, s); highway::nearest(put.x, put.z + 0.5f, 24.0f, d2, h, s);
                 gx = d1 - d0; gz = d2 - d0;
                 const float heading = std::atan2(gz, gx);      // (along the road: across the gradient of the distance; forward = (sin, -cos))
-                JeepState& J = *jeep_all_[size_t(best)];
-                if (&J == jeep_ && J.spawned && physics_) {
+                JeepState& J = *eng.jeep_all_[size_t(best)];
+                if (&J == eng.jeep_ && J.spawned && eng.physics_) {
                     if (J.patch_busy && J.patch_job.valid()) J.patch_job.wait();
                     J.patch_busy = false;
-                    physics_->vehicle_remove();
+                    eng.physics_->vehicle_remove();
                     J.spawned = false;
                 }
-                car_settle(J, put, -heading);
+                eng.sys<CarGroundSys>().car_settle(J, put, -heading);
                 log::infof("[tow] test: players' car %d (%s) put in a lane at (%.1f, %.1f, %.1f), %.0f m from the player", best, J.dir.c_str(), double(put.x), double(put.y), double(put.z), double(glm::distance(put, me)));
             } else log::warnf("[tow] test: no car (%d) or no lane near %.0f m (%.1f off)", best, double(far_m), double(pd));
         }
     }
-    std::vector<glm::vec3> players(1, player_.position);
-    if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.present) players.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz));
-    const SpaceFree space_free = [this](glm::vec3 pos, float yaw) { return vspace_free(pos, yaw, npc::kTowSpotHl, npc::kTowSpotHw); };
+    std::vector<glm::vec3> players(1, eng.player_.position);
+    if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars) if (a.id && a.present) players.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz));
+    const SpaceFree space_free = [this](glm::vec3 pos, float yaw) { return eng.sys<TownWorkSys>().vspace_free(pos, yaw, npc::kTowSpotHl, npc::kTowSpotHw); };
     // (wrecks that went unseen far from everybody: one a second into a bay, while nobody is near enough to see it appear)
     if (!Y.unseen.empty()) {
         float near_yard = 1e9f;
@@ -303,7 +307,7 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
         if (npc::tow_yard_unseen(near_yard)) {
             const net::NpcCarTaken t = Y.unseen.front();
             Y.unseen.erase(Y.unseen.begin());
-            std::vector<npc::VBox> there; yard_there(jeep_all_, players, there);
+            std::vector<npc::VBox> there; yard_there(eng.jeep_all_, players, there);
             const int b = yard_spot(there, false, space_free);
             if (b >= 0) yard_make(t, Y.bays[size_t(b)], "a wreck that went unseen");
             else { log::infof("[tow] a wreck that went unseen: no bay free in the tow yard for an NPC car - scrapped"); Y.unseen.clear(); }
@@ -311,10 +315,10 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
     }
     // yard_make can append a recovered car to jeep_all_ during this scan.
     // Give it a fresh timer before visiting the fleet, keeping existing timers.
-    const size_t car_count = npc::prepare_tow_clocks(Y.left,jeep_all_.size());
+    const size_t car_count = npc::prepare_tow_clocks(Y.left,eng.jeep_all_.size());
     int spot = 1;                          // (looked for once a scan, when a car is due: yard_spot)
     for (size_t i = 0; i < car_count; ++i) {
-        const JeepState& J = *jeep_all_[i];
+        const JeepState& J = *eng.jeep_all_[i];
         if (!J.posed) { Y.left[i] = 0.0f; continue; }
         const glm::vec3 p(J.st.body[3]);
         float nearest = 1e9f;
@@ -322,14 +326,14 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
         // (in a lane: within the asphalt of a road line, short of its edge strip - not on the verge, not in a car park)
         float d = 0.0f, h = 0.0f, s = 0.0f; int line = -1;
         const bool in_lane = highway::nearest(p.x, p.z, 24.0f, d, h, s, line) && line >= 0 && std::abs(d) < highway::kPaved - 1.0f / std::max(highway::line_width(line), 0.1f);      // (d: signed, in the road's own measure - metres / its width)
-        const bool occupied = J.driving || (J.net_owner && J.net_driven) || jeep_ride_ == int(i);
+        const bool occupied = J.driving || (J.net_owner && J.net_driven) || eng.jeep_ride_ == int(i);
         const float speed = glm::length(glm::vec2(J.st.velocity.x, J.st.velocity.z));
         // (the clock in the scan's steps; scaled so that VIBE_TOW_LEFT counts as the rule's two minutes)
         Y.left[i] = npc::tow_left_clock(Y.left[i], dt * npc::kTowLeft / std::max(left_after, 1.0f), in_lane, occupied, speed, nearest * npc::kTowAway / std::max(away, 1.0f));
         if (!npc::tow_left_due(Y.left[i])) continue;
         const glm::vec3 f = -glm::vec3(J.st.body[2]);
         const float yaw = std::atan2(f.x, -f.z);
-        const int model = car_wire_kind(J);
+        const int model = eng.sys<CarSeatsSys>().car_wire_kind(J);
         int k = npc::car_wire_kind(model);
         if (k < 0 || k >= npc::kCarKinds) k = npc::kSaloon;
         const uint8_t seed = uint8_t(i * 37u + 11u);
@@ -340,7 +344,7 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
         if (M.roads().nearest(p, &off) < 0 || off > 12.0f) continue;      // (no truck comes by there)
         const uint32_t id = kPlayersWreck + uint32_t(i);
         const bool known = std::find(reported.begin(), reported.end(), id) != reported.end();
-        if (spot == 1) { std::vector<npc::VBox> there; yard_there(jeep_all_, players, there); spot = Y.ok ? yard_spot(there, true, space_free) : 0; }
+        if (spot == 1) { std::vector<npc::VBox> there; yard_there(eng.jeep_all_, players, there); spot = Y.ok ? yard_spot(there, true, space_free) : 0; }
         if (spot == kYardFull) continue;                                   // (nowhere to stand it: it waits in its lane)
         if (const uint32_t job = M.report_wreck(id, p, yaw, hl, 1.0f, look)) {
             reported.push_back(id);
@@ -350,17 +354,17 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
 }
 
 
-bool VulkanEngine::tow_yard_winched(uint32_t wreck, int view) {
+bool TowYardSys::tow_yard_winched(uint32_t wreck, int view) {
     Yard& Y = yard();
     if (wreck >= kPlayersWreck) {
         const size_t i = size_t(wreck - kPlayersWreck);
-        if (i >= jeep_all_.size() || !Y.ok) return true;
-        JeepState& J = *jeep_all_[i];
-        std::vector<glm::vec3> feet(1, player_.position);
-        if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.present) feet.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz));
+        if (i >= eng.jeep_all_.size() || !Y.ok) return true;
+        JeepState& J = *eng.jeep_all_[i];
+        std::vector<glm::vec3> feet(1, eng.player_.position);
+        if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars) if (a.id && a.present) feet.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz));
         std::vector<npc::VBox> there;
-        yard_there(jeep_all_, feet, there);
-        const int b = yard_spot(there, true, [this](glm::vec3 pos, float yaw) { return vspace_free(pos, yaw, npc::kTowSpotHl, npc::kTowSpotHw); });
+        yard_there(eng.jeep_all_, feet, there);
+        const int b = yard_spot(there, true, [this](glm::vec3 pos, float yaw) { return eng.sys<TownWorkSys>().vspace_free(pos, yaw, npc::kTowSpotHl, npc::kTowSpotHw); });
         if (b == kYardFull) {      // (its place was taken while the truck was on its way: it is stood into nothing - it stays, and is reported again later)
             if (i < Y.left.size()) Y.left[i] = 0.0f;
             log::infof("[tow] players' car %zu (%s): no place free in the tow yard any more - it stays where it is", i, J.dir.c_str());
@@ -368,18 +372,18 @@ bool VulkanEngine::tow_yard_winched(uint32_t wreck, int view) {
         }
         const glm::vec4 at = b >= 0 ? Y.bays[size_t(b)] : Y.gate;
         // (the simulated car is let go by the physics first: it stands where it is put, and is made again when somebody gets in)
-        if (&J == jeep_ && J.spawned && physics_) {
+        if (&J == eng.jeep_ && J.spawned && eng.physics_) {
             if (J.patch_busy && J.patch_job.valid()) J.patch_job.wait();
             J.patch_busy = false;
-            physics_->vehicle_remove();
+            eng.physics_->vehicle_remove();
             J.spawned = false;
         }
-        car_settle(J, glm::vec3(at), -at.w);      // (car_settle turns the other way: a car's yaw is -heading)
+        eng.sys<CarGroundSys>().car_settle(J, glm::vec3(at), -at.w);      // (car_settle turns the other way: a car's yaw is -heading)
         // (EVERY MACHINE: the car is this machine's now, as a struck car is - cars_collide's take_over. A car a client drove
         //  last was still that client's: its next state put it back in the lane here and it was towed again, for ever; a
         //  car nobody had driven moved on the host alone.)
         J.net_mine = true; J.net_owner = 0; J.net_driven = false; J.net_send = 0.0f;
-        if (cars_x_) { CarTrafficState::Shove& S = cars_x_->shove[&J]; S = CarTrafficState::Shove(); S.claim = 1.5f; }
+        if (eng.cars_x_) { CarTrafficState::Shove& S = eng.cars_x_->shove[&J]; S = CarTrafficState::Shove(); S.claim = 1.5f; }
         if (i < Y.left.size()) Y.left[i] = 0.0f;
         hud_notice("YOUR CAR WAS TOWED TO THE TOW YARD", 5.0f);
         log::infof("[tow] players' car %zu (%s) is on the recovery truck: parked in the tow yard, %s at (%.1f, %.1f)", i, J.dir.c_str(), b >= 0 ? "bay" : "the gate (every bay taken)", double(at.x), double(at.z));
@@ -389,9 +393,9 @@ bool VulkanEngine::tow_yard_winched(uint32_t wreck, int view) {
     // impound needs the takeover record to recreate a driveable car later.
     if (salvage_open()) return false;
     // an NPC car: its record, before it leaves its system (the model it is shown with says its kind)
-    if (view >= 0 && size_t(view) < npc_views_.size()) {
+    if (view >= 0 && size_t(view) < eng.npc_views_.size()) {
         Yard::Kept k; k.wreck = wreck;
-        npc_taken_record(view, k.t);
+        eng.sys<CarSeatsSys>().npc_taken_record(view, k.t);
         k.t.paint &= uint8_t(~net::kTakenPolice);      // (never a police car: they are not towed by the rule; a struck one is scrapped as a car of any paint)
         Y.kept.erase(std::remove_if(Y.kept.begin(), Y.kept.end(), [&](const Yard::Kept& o) { return o.wreck == wreck; }), Y.kept.end());      // (an old record under this number - its truck never came home - is not the car delivered now)
         Y.kept.push_back(k);
@@ -400,7 +404,7 @@ bool VulkanEngine::tow_yard_winched(uint32_t wreck, int view) {
     return false;
 }
 
-void VulkanEngine::tow_yard_delivered(uint32_t wreck) {
+void TowYardSys::tow_yard_delivered(uint32_t wreck) {
     Yard& Y = yard();
     if (wreck >= kPlayersWreck) return;                 // (parked at the winch already)
     const auto it = std::find_if(Y.kept.begin(), Y.kept.end(), [&](const Yard::Kept& k) { return k.wreck == wreck; });
@@ -408,11 +412,11 @@ void VulkanEngine::tow_yard_delivered(uint32_t wreck) {
     net::NpcCarTaken t = it->t;
     Y.kept.erase(it);
     if (!Y.ok) return;
-    std::vector<glm::vec3> feet(1, player_.position);
-    if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.present) feet.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz));
+    std::vector<glm::vec3> feet(1, eng.player_.position);
+    if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars) if (a.id && a.present) feet.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz));
     std::vector<npc::VBox> there;
-    yard_there(jeep_all_, feet, there);
-    const int b = yard_spot(there, false, [this](glm::vec3 pos, float yaw) { return vspace_free(pos, yaw, npc::kTowSpotHl, npc::kTowSpotHw); });
+    yard_there(eng.jeep_all_, feet, there);
+    const int b = yard_spot(there, false, [this](glm::vec3 pos, float yaw) { return eng.sys<TownWorkSys>().vspace_free(pos, yaw, npc::kTowSpotHl, npc::kTowSpotHw); });
     if (b < 0) { log::infof("[tow] wreck %u is at the depot: no bay free in the tow yard for an NPC car - scrapped", wreck); return; }
     char what[48]; std::snprintf(what, sizeof(what), "wreck %u, from the depot,", wreck);
     yard_make(t, Y.bays[size_t(b)], what);

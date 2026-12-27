@@ -7,6 +7,8 @@
 // uploads, through one staging buffer per frame in flight. The scene block tells the shader
 // where the window is (scene.hw_info) and where in it there is road (scene.hw_bbox).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/jobs.h"
@@ -65,17 +67,17 @@ void hw_window_changed(bool was_valid, glm::vec2 was, bool any, glm::vec4 bbox, 
 static_assert(sizeof(SceneUBO::hw_jn) == sizeof(glm::vec4) * 4 * highway::kJnMax, "scene.hw_jn holds kJnMax junctions");
 const glm::vec4* hw_junction_scene() { return g_hw_jn; }
 
-void VulkanEngine::hw_poll() {
-    if (!scene_desc_set_ || !highway::ready()) return;
+void RoadFurnitureSys::hw_poll() {
+    if (!eng.scene_desc_set_ || !highway::ready()) return;
     HwField& F = g_hw;
     // In home's chart, or in one near enough for home's roads to be in it (engine/globe.h Ring).
     const globe::Ring rg = globe::ring_now();
     const bool home = globe::current().home || rg.on;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     if (F.serial != globe::chart_serial()) { F.serial = globe::chart_serial(); F.valid = false; }     // (another chart: other coordinates)
-    if (!home || eye.y - rt_.water_level > 3000.0f) {             // (too far from home's roads, or far above them: no field)
+    if (!home || eye.y - eng.rt_.water_level > 3000.0f) {             // (too far from home's roads, or far above them: no field)
         F.valid = false;
-        hw_info_ = glm::vec4(0.0f);
+        eng.hw_info_ = glm::vec4(0.0f);
         return;
     }
     const glm::vec2 e2(eye.x, eye.z);
@@ -89,10 +91,10 @@ void VulkanEngine::hw_poll() {
             const glm::vec2 c = F.jcenter - F.moved;
             glm::vec4 bb = F.jbbox - glm::vec4(F.moved, F.moved);
             for (int r = 0; r < highway::kJnMax; ++r) { g_hw_jn[4 * r] = F.jjn[4 * r] - glm::vec4(F.moved, 0.0f, 0.0f); for (int q = 1; q < 4; ++q) g_hw_jn[4 * r + q] = F.jjn[4 * r + q]; }
-            hw_window_changed(F.valid, F.center, any, bb, [this](float x0, float z0, float x1, float z1) { terrain_bake_redraw(x0, z0, x1, z1); });
+            hw_window_changed(F.valid, F.center, any, bb, [this](float x0, float z0, float x1, float z1) { eng.sys<TerrainDataSys>().terrain_bake_redraw(x0, z0, x1, z1); });
             F.center = c; F.valid = true; F.upload_pending = true;
-            hw_info_ = any ? glm::vec4(c.x, c.y, 1.0f, highway::kFieldSide) : glm::vec4(0.0f);
-            hw_bbox_ = bb;
+            eng.hw_info_ = any ? glm::vec4(c.x, c.y, 1.0f, highway::kFieldSide) : glm::vec4(0.0f);
+            eng.hw_bbox_ = bb;
         }
         return;
     }
@@ -114,7 +116,7 @@ void VulkanEngine::hw_poll() {
     const bool any = highway::bake(c, F.px[0], F.px[1], bbox, rg, g_hw_jn);
     // (no window before this one, or one of another chart, or the eye was too high for one: all of its road; after a
     //  jump: what the window before it did not hold)
-    hw_window_changed(had, had_c, any, bbox, [this](float x0, float z0, float x1, float z1) { terrain_bake_redraw(x0, z0, x1, z1); });
+    hw_window_changed(had, had_c, any, bbox, [this](float x0, float z0, float x1, float z1) { eng.sys<TerrainDataSys>().terrain_bake_redraw(x0, z0, x1, z1); });
     F.center = c;
     F.valid = true;
     if (!F.made) {
@@ -123,7 +125,7 @@ void VulkanEngine::hw_poll() {
         // into it. (Until 2026-12-10 they came from upload_texture_from_pixels, which near the video-memory budget
         // makes a smaller picture - 512 for 1024 - and every later bake was then copied past the image's end.)
         // Their first contents go up with this frame's uploads (record_hw_upload, from UNDEFINED).
-        vkDeviceWaitIdle(device_);      // (once: frames in flight read the placeholder in the slot until now)
+        vkDeviceWaitIdle(eng.device_);      // (once: frames in flight read the placeholder in the slot until now)
         for (int k = 0; k < 2; ++k) {
             VkImageCreateInfo ici{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
             ici.imageType = VK_IMAGE_TYPE_2D; ici.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -135,23 +137,23 @@ void VulkanEngine::hw_poll() {
             VkImage img = VK_NULL_HANDLE; VmaAllocation mem = nullptr; VkImageView view = VK_NULL_HANDLE;
             // (no memory: the field is not valid - it said so before its images existed, and nothing tried again until
             //  the eye had moved 600 m, with a picture never filled in the slot)
-            if (vmaCreateImage(allocator_, &ici, &aci, &img, &mem, nullptr) != VK_SUCCESS) { F.valid = false; return; }
+            if (vmaCreateImage(eng.allocator_, &ici, &aci, &img, &mem, nullptr) != VK_SUCCESS) { F.valid = false; return; }
             VkImageViewCreateInfo vci{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
             vci.image = img; vci.viewType = VK_IMAGE_VIEW_TYPE_2D; vci.format = VK_FORMAT_R8G8B8A8_UNORM;
             vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-            if (vkCreateImageView(device_, &vci, nullptr, &view) != VK_SUCCESS) { vmaDestroyImage(allocator_, img, mem); F.valid = false; return; }
-            TextureSlot old = normal_textures_[kTexRoadField + k];
-            normal_textures_[kTexRoadField + k] = { img, mem, view };      // (freed with the other slots at shutdown)
+            if (vkCreateImageView(eng.device_, &vci, nullptr, &view) != VK_SUCCESS) { vmaDestroyImage(eng.allocator_, img, mem); F.valid = false; return; }
+            TextureSlot old = eng.normal_textures_[kTexRoadField + k];
+            eng.normal_textures_[kTexRoadField + k] = { img, mem, view };      // (freed with the other slots at shutdown)
             F.image[k] = img;
-            VkDescriptorImageInfo ii{ material_sampler(), view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            VkDescriptorImageInfo ii{ eng.material_sampler(), view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
             VkWriteDescriptorSet w{};
             w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w.dstSet = scene_desc_set_; w.dstBinding = 4; w.dstArrayElement = uint32_t(kTexRoadField + k); w.descriptorCount = 1;
+            w.dstSet = eng.scene_desc_set_; w.dstBinding = 4; w.dstArrayElement = uint32_t(kTexRoadField + k); w.descriptorCount = 1;
             w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             w.pImageInfo = &ii;
-            vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-            if (old.view) vkDestroyImageView(device_, old.view, nullptr);
-            if (old.image) { texture_stream_forget(old.image); vmaDestroyImage(allocator_, old.image, old.alloc); }
+            vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+            if (old.view) vkDestroyImageView(eng.device_, old.view, nullptr);
+            if (old.image) { texture_stream_forget(old.image); vmaDestroyImage(eng.allocator_, old.image, old.alloc); }
         }
         F.made = true;
         F.fresh = true;
@@ -160,27 +162,27 @@ void VulkanEngine::hw_poll() {
         F.upload_pending = true;                                  // (record_hw_upload, this frame)
     }
     // (the scene block is written this frame, before the upload is recorded: both are this frame's)
-    hw_info_ = any ? glm::vec4(c.x, c.y, 1.0f, highway::kFieldSide) : glm::vec4(0.0f);
-    hw_bbox_ = bbox;
+    eng.hw_info_ = any ? glm::vec4(c.x, c.y, 1.0f, highway::kFieldSide) : glm::vec4(0.0f);
+    eng.hw_bbox_ = bbox;
 }
 
 // The engine's coordinates have shifted by whole tiles. What the field holds - distances,
 // heights, metres along the road - does not depend on coordinates; only where its window lies
 // does. So the window is moved and the field stays as it is.
-void VulkanEngine::hw_shift(glm::dvec2 s) {
+void RoadFurnitureSys::hw_shift(glm::dvec2 s) {
     HwField& F = g_hw;
     if (F.job.valid()) { F.moved += glm::vec2(s); F.jserial = globe::chart_serial(); }      // (a rebake running: its window is shifted when it is taken - the same chart, new coordinates)
     if (!F.valid) return;
     F.center -= glm::vec2(s);
     F.serial = globe::chart_serial();
-    if (hw_info_.z > 0.5f) {
-        hw_info_.x -= float(s.x); hw_info_.y -= float(s.y);
-        hw_bbox_ -= glm::vec4(float(s.x), float(s.y), float(s.x), float(s.y));
+    if (eng.hw_info_.z > 0.5f) {
+        eng.hw_info_.x -= float(s.x); eng.hw_info_.y -= float(s.y);
+        eng.hw_bbox_ -= glm::vec4(float(s.x), float(s.y), float(s.x), float(s.y));
         for (int r = 0; r < highway::kJnMax; ++r) { g_hw_jn[4 * r].x -= float(s.x); g_hw_jn[4 * r].y -= float(s.y); }
     }
 }
 
-void VulkanEngine::record_hw_upload(VkCommandBuffer cmd, uint32_t slot) {
+void RoadFurnitureSys::record_hw_upload(VkCommandBuffer cmd, uint32_t slot) {
     HwField& F = g_hw;
     if (!F.upload_pending || !F.made) return;
     F.upload_pending = false;
@@ -193,14 +195,14 @@ void VulkanEngine::record_hw_upload(VkCommandBuffer cmd, uint32_t slot) {
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        if (vmaCreateBuffer(allocator_, &bci, &aci, &F.stage[slot], &F.stage_alloc[slot], &ai) != VK_SUCCESS) { F.upload_pending = true; return; }      // (tried again next frame: the bake is not lost)
+        if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &F.stage[slot], &F.stage_alloc[slot], &ai) != VK_SUCCESS) { F.upload_pending = true; return; }      // (tried again next frame: the bake is not lost)
         F.stage_map[slot] = ai.pMappedData;
     }
     for (int k = 0; k < 2; ++k) {
         if (F.px[k].size() != size_t(kBytes)) return;
         std::memcpy(static_cast<uint8_t*>(F.stage_map[slot]) + size_t(kBytes) * size_t(k), F.px[k].data(), size_t(kBytes));
     }
-    vmaFlushAllocation(allocator_, F.stage_alloc[slot], 0, VK_WHOLE_SIZE);
+    vmaFlushAllocation(eng.allocator_, F.stage_alloc[slot], 0, VK_WHOLE_SIZE);
     for (int k = 0; k < 2; ++k) {
         vkinit::transition_image(cmd, F.image[k], F.fresh ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy reg{};
@@ -213,9 +215,9 @@ void VulkanEngine::record_hw_upload(VkCommandBuffer cmd, uint32_t slot) {
     F.fresh = false;
 }
 
-void VulkanEngine::hw_shutdown() {
+void RoadFurnitureSys::hw_shutdown() {
     for (uint32_t i = 0; i < kFrameOverlap; ++i)
-        if (g_hw.stage[i]) { vmaDestroyBuffer(allocator_, g_hw.stage[i], g_hw.stage_alloc[i]); g_hw.stage[i] = VK_NULL_HANDLE; }
+        if (g_hw.stage[i]) { vmaDestroyBuffer(eng.allocator_, g_hw.stage[i], g_hw.stage_alloc[i]); g_hw.stage[i] = VK_NULL_HANDLE; }
     g_hw = HwField{};
 }
 

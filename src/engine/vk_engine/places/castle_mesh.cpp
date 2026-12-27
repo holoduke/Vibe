@@ -10,6 +10,27 @@
 // SPOM, corner softening, shell extrusion).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/cargo_ship.h"
+#include "engine/vk_engine/systems/car_stream.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/strongbox.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/party.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/doors.h"
+#include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/stream_director.h"
 #include "engine/car_plate.h"
@@ -47,7 +68,7 @@ static_assert(sizeof(game::LevelVertex) == sizeof(Vertex),
               "LevelVertex must match the engine Vertex layout");
 
 // One mesh part of a level onto the GPU (home's at start-up; a site's when it is loaded).
-VulkanEngine::CastleMeshGpu VulkanEngine::make_mesh_part(const game::LevelMesh& lm) {
+VulkanEngine::CastleMeshGpu PackagesSys::make_mesh_part(const game::LevelMesh& lm) {
     static_assert(sizeof(CastleMeshGpu::lod_first) == kMeshLods * sizeof(uint32_t), "CastleMeshGpu::lod_* hold kMeshLods levels");
     {
         CastleMeshGpu g{};
@@ -66,7 +87,7 @@ VulkanEngine::CastleMeshGpu VulkanEngine::make_mesh_part(const game::LevelMesh& 
             std::vector<uint32_t> all(lm.idx.begin(), lm.idx.end());
             all.insert(all.end(), lods.indices.begin(), lods.indices.end());
             g.mesh = create_mesh_from_data(
-                device_, allocator_, graphics_queue_, graphics_queue_family_,
+                eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                 reinterpret_cast<const Vertex*>(lm.verts.data()),
                 static_cast<uint32_t>(lm.verts.size()),
                 all.data(), static_cast<uint32_t>(all.size()));
@@ -79,7 +100,7 @@ VulkanEngine::CastleMeshGpu VulkanEngine::make_mesh_part(const game::LevelMesh& 
             }
         } else
         g.mesh = create_mesh_from_data(
-            device_, allocator_, graphics_queue_, graphics_queue_family_,
+            eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
             reinterpret_cast<const Vertex*>(lm.verts.data()),
             static_cast<uint32_t>(lm.verts.size()),
             lm.idx.data(), static_cast<uint32_t>(lm.idx.size()));
@@ -135,19 +156,19 @@ VulkanEngine::CastleMeshGpu VulkanEngine::make_mesh_part(const game::LevelMesh& 
     }
 }
 
-void VulkanEngine::init_castle_meshes() {
+void PackagesSys::init_castle_meshes() {
     size_t total_tris = 0;
-    castle_of_level_mesh_.assign(world_.meshes.size(), -1);
-    PlaceStreamState::setup(*this);          // (which mesh is of which place: state/place_stream.h "places stream")
+    eng.castle_of_level_mesh_.assign(eng.world_.meshes.size(), -1);
+    PlaceStreamState::setup(eng);          // (which mesh is of which place: state/place_stream.h "places stream")
     {   // every part's levels of detail read (the first time ever: made) on all cores, taken by make_mesh_part
         // below (engine/mesh_lod.h "many meshes at once": 8.3 s of a first-ever start, one after the other)
         static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
         std::vector<MeshLodAsk> asks;
-        for (size_t i=0; i<world_.meshes.size(); ++i) {
-            const auto& lm = world_.meshes[i];
+        for (size_t i=0; i<eng.world_.meshes.size(); ++i) {
+            const auto& lm = eng.world_.meshes[i];
             // Hidden detail has no far mesh. Its LODs can wait for the place worker.
-            if (pstream_->lm_place[i]>=0 && lm.show_m>0 && lm.show_m<pstream_->r_in &&
-                glm::distance(startup_focus_,glm::clamp(startup_focus_,lm.bmin,lm.bmax))>150.f &&
+            if (eng.pstream_->lm_place[i]>=0 && lm.show_m>0 && lm.show_m<eng.pstream_->r_in &&
+                glm::distance(eng.startup_focus_,glm::clamp(eng.startup_focus_,lm.bmin,lm.bmax))>150.f &&
                 !std::getenv("VIBE_RELEASE_COOK")) continue;
             if (!lm.verts.empty() && !lm.idx.empty() && !no_lod && !lm.sway && lm.tex_albedo != -3 && lm.tex_albedo != -7 && !lm.full_emissive)
                 asks.push_back({ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size() });
@@ -155,46 +176,46 @@ void VulkanEngine::init_castle_meshes() {
         prepare_mesh_lods_many(asks);
         // (the far versions: their arrays, then THEIR levels the same way - a first-ever start made those one by one)
         std::vector<MeshLodAsk> far_asks;
-        for (size_t lmi = 0; lmi < world_.meshes.size(); ++lmi) {
-            if (pstream_->lm_place[lmi] < 0) continue;
-            PlaceStreamState::prep_far(*this, lmi);
-            const game::LevelMesh& fm = pstream_->prep[lmi].fm;
-            if (!pstream_->prep[lmi].whole && !pstream_->prep[lmi].fine && !fm.idx.empty())
+        for (size_t lmi = 0; lmi < eng.world_.meshes.size(); ++lmi) {
+            if (eng.pstream_->lm_place[lmi] < 0) continue;
+            PlaceStreamState::prep_far(eng, lmi);
+            const game::LevelMesh& fm = eng.pstream_->prep[lmi].fm;
+            if (!eng.pstream_->prep[lmi].whole && !eng.pstream_->prep[lmi].fine && !fm.idx.empty())
                 far_asks.push_back({ reinterpret_cast<const Vertex*>(fm.verts.data()), fm.verts.size(), fm.idx.data(), fm.idx.size() });
         }
         prepare_mesh_lods_many(far_asks);
     }
-    for (size_t lmi = 0; lmi < world_.meshes.size(); ++lmi) {
-        const auto& lm = world_.meshes[lmi];
+    for (size_t lmi = 0; lmi < eng.world_.meshes.size(); ++lmi) {
+        const auto& lm = eng.world_.meshes[lmi];
         if (lm.verts.empty() || lm.idx.empty()) continue;
-        castle_of_level_mesh_[lmi] = int(castle_meshes_.size());
+        eng.castle_of_level_mesh_[lmi] = int(eng.castle_meshes_.size());
         // (a place's part: only its far version now, the part itself when the player comes near)
-        if (const int pl = pstream_->lm_place[lmi]; pl >= 0) { CastleMeshGpu g = PlaceStreamState::make_far(*this, lmi, pl); castle_meshes_.push_back(g); }
-        else castle_meshes_.push_back(make_mesh_part(lm));
+        if (const int pl = eng.pstream_->lm_place[lmi]; pl >= 0) { CastleMeshGpu g = PlaceStreamState::make_far(eng, lmi, pl); eng.castle_meshes_.push_back(g); }
+        else eng.castle_meshes_.push_back(make_mesh_part(lm));
         total_tris += lm.idx.size() / 3;
     }
     drop_prepared_mesh_lods();
-    log::infof("[castle] %zu static mesh parts, %zu tris", castle_meshes_.size(), total_tris);
+    log::infof("[castle] %zu static mesh parts, %zu tris", eng.castle_meshes_.size(), total_tris);
     {
-        PlaceStreamState& S = *pstream_;
-        S.far_ver.resize(castle_meshes_.size()); S.fresh.resize(castle_meshes_.size(), 0);
+        PlaceStreamState& S = *eng.pstream_;
+        S.far_ver.resize(eng.castle_meshes_.size()); S.fresh.resize(eng.castle_meshes_.size(), 0);
         size_t n = 0;
         for (const auto& P : S.places) { n += P.parts.size(); if (!P.parts.empty()) log::infof("[places] %s: %zu parts, %zu triangles stream", P.id.c_str(), P.parts.size(), P.tris); }
         log::infof("[places] %zu parts of %zu places stream: %zu triangles whole, %zu as their far versions at the start%s", n, S.places.size(), S.full_tris, S.far_tris, S.off ? " - OFF (VIBE_NO_PLACE_STREAM)" : "");
     }
-    init_static_clusters();
-    init_landmarks();        // (what is seen from far further than anything is streamed: landmarks.cpp)
+    eng.init_static_clusters();
+    eng.sys<SitesSys>().init_landmarks();        // (what is seen from far further than anything is streamed: landmarks.cpp)
 }
 
-void VulkanEngine::build_castle_mesh_blas() {
-    PlaceStreamState::prime(*this);          // (the places round where the player stands: whole before the first frame)
-    build_mesh_part_blas(castle_meshes_, true);
-    if (pstream_) build_mesh_part_blas(pstream_->far_ver, true);
+void PackagesSys::build_castle_mesh_blas() {
+    PlaceStreamState::prime(eng);          // (the places round where the player stands: whole before the first frame)
+    build_mesh_part_blas(eng.castle_meshes_, true);
+    if (eng.pstream_) build_mesh_part_blas(eng.pstream_->far_ver, true);
 }
 
-void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool compact, const std::vector<char>* compact_only) {
-    const uint32_t shared_families[2] = { graphics_queue_family_, compute_queue_family_ };
-    const VkSharingMode rt_sharing = compute_queue_distinct_
+void PackagesSys::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool compact, const std::vector<char>* compact_only) {
+    const uint32_t shared_families[2] = { eng.graphics_queue_family_, eng.compute_queue_family_ };
+    const VkSharingMode rt_sharing = eng.compute_queue_distinct_
         ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
     // ONE SUBMIT FOR ALL THE PARTS (2026-12-08, agent fps1). Each part used to get its own command pool,
     // command buffer, scratch buffer, fence and vkQueueSubmit: a coast-road stretch of a few hundred parts
@@ -225,11 +246,11 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
         VkAccelerationStructureGeometryTrianglesDataKHR tri{};
         tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
         tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-        tri.vertexData.deviceAddress = buffer_device_address(device_, g.mesh.vertex_buffer);
+        tri.vertexData.deviceAddress = buffer_device_address(eng.device_, g.mesh.vertex_buffer);
         tri.vertexStride = sizeof(Vertex);
         tri.maxVertex = g.mesh.vertex_count - 1;
         tri.indexType = VK_INDEX_TYPE_UINT32;
-        tri.indexData.deviceAddress = buffer_device_address(device_, g.mesh.index_buffer);
+        tri.indexData.deviceAddress = buffer_device_address(eng.device_, g.mesh.index_buffer);
 
         VkAccelerationStructureGeometryKHR geom{};
         geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
@@ -249,12 +270,12 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
 
         VkAccelerationStructureBuildSizesInfoKHR sizes{};
         sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-        g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+        g_rt.get_as_build_sizes(eng.device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
                                 &bgi, &tri_count, &sizes);
         if (ask_this && !partblas::worth_asking(sizes.accelerationStructureSize)) {
             // (a small one stays as built - engine/part_blas_rule.h; sized again without the flag)
             bgi.flags &= ~VkBuildAccelerationStructureFlagsKHR(VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR);
-            g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &tri_count, &sizes);
+            g_rt.get_as_build_sizes(eng.device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &tri_count, &sizes);
         }
 
         {
@@ -264,12 +285,12 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
             bci.usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
                         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
             bci.sharingMode = rt_sharing;
-            bci.queueFamilyIndexCount = compute_queue_distinct_ ? 2u : 0u;
-            bci.pQueueFamilyIndices = compute_queue_distinct_ ? shared_families : nullptr;
+            bci.queueFamilyIndexCount = eng.compute_queue_distinct_ ? 2u : 0u;
+            bci.pQueueFamilyIndices = eng.compute_queue_distinct_ ? shared_families : nullptr;
             VmaAllocationCreateInfo aci{};
             aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            if (bgi.flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR) aci.pool = partblas::build_pool(allocator_);
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &g.blas_buf,
+            if (bgi.flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR) aci.pool = partblas::build_pool(eng.allocator_);
+            vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &g.blas_buf,
                                      &g.blas_alloc, nullptr),
                      "castle mesh blas buffer");
         }
@@ -278,9 +299,9 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
         ci.buffer = g.blas_buf;
         ci.size = sizes.accelerationStructureSize;
         ci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        vk_check(g_rt.create_as(device_, &ci, nullptr, &g.blas), "castle mesh blas");
+        vk_check(g_rt.create_as(eng.device_, &ci, nullptr, &g.blas), "castle mesh blas");
         bgi.dstAccelerationStructure = g.blas;
-        g.blas_addr = as_device_address(device_, g.blas);
+        g.blas_addr = as_device_address(eng.device_, g.blas);
         if (!per_part) {
             Build b;
             b.geom = geom;
@@ -305,16 +326,16 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
             bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
             VmaAllocationCreateInfo aci{};
             aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &scratch,
+            vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &scratch,
                                      &scratch_alloc, nullptr),
                      "castle mesh blas scratch");
         }
-        bgi.scratchData.deviceAddress = scratch_device_address(device_, scratch);
+        bgi.scratchData.deviceAddress = scratch_device_address(eng.device_, scratch);
         // Not waited for (mesh.h "ASYNCHRONOUS UPLOADS"): the scratch is freed once the build's
         // fence signals, and the TLAS - built on the compute queue - leaves this BLAS out until
         // then (gpu_async_as_pending, rt.cpp). It used to drain the graphics queue per part.
-        VmaAllocator al = allocator_;
-        gpu_async_submit(device_, graphics_queue_, graphics_queue_family_,
+        VmaAllocator al = eng.allocator_;
+        gpu_async_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
             [&](VkCommandBuffer cb) {
                 VkAccelerationStructureBuildRangeInfoKHR range{};
                 range.primitiveCount = tri_count;
@@ -335,10 +356,10 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
         bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        aci.pool = partblas::build_pool(allocator_);
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &scratch, &scratch_alloc, nullptr), "mesh part blas scratch");
+        aci.pool = partblas::build_pool(eng.allocator_);
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &scratch, &scratch_alloc, nullptr), "mesh part blas scratch");
     }
-    const VkDeviceAddress base = scratch_device_address(device_, scratch);
+    const VkDeviceAddress base = scratch_device_address(eng.device_, scratch);
     std::vector<uint64_t> pending;
     pending.reserve(builds.size());
     for (Build& b : builds) {
@@ -348,8 +369,8 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
     }
     const uint64_t first = pending.front();
     pending.erase(pending.begin());
-    VmaAllocator al = allocator_;
-    gpu_async_submit(device_, graphics_queue_, graphics_queue_family_,
+    VmaAllocator al = eng.allocator_;
+    gpu_async_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
         [&](VkCommandBuffer cb) {
             // (in groups: the driver takes the infos as arrays)
             constexpr size_t kGroup = 64;
@@ -362,7 +383,7 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
                 g_rt.cmd_build_as(cb, uint32_t(n), infos.data(), ranges.data());
             }
             if (!to_compact.empty()) {
-                partblas::record_queries(device_, cb, to_compact);      // (their compacted sizes, read once this submit is over)
+                partblas::record_queries(eng.device_, cb, to_compact);      // (their compacted sizes, read once this submit is over)
             }
         },
         [al, scratch, scratch_alloc]() { vmaDestroyBuffer(al, scratch, scratch_alloc); },
@@ -371,24 +392,24 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
 
 // Every static mesh part there is to draw or trace now: home's, and the site's while the
 // engine is in its chart.
-const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_now() {
+const std::vector<const VulkanEngine::CastleMeshGpu*>& PackagesSys::mesh_parts_now() {
     // ONCE A FRAME (2026-12-01). Every pass asks for this list (the culls, the pre-pass, the colour pass, the sun
     // map, the ray-tracing structure, glass, displacement ...: ten times a frame), and it used to be made again -
     // and its moving parts sorted - each time: with 22 000 parts (21 000 of them car parts) that alone was
     // milliseconds. All callers are in the frame's draw; what the list is made from changes in the update before it.
     // VIBE_PARTS_UNCACHED=1: made again at every call, as before (to compare).
     static const bool uncached = std::getenv("VIBE_PARTS_UNCACHED") != nullptr;
-    if (!uncached && mesh_parts_frame_ == frame_number_) return mesh_parts_now_;
-    mesh_parts_frame_ = frame_number_;
-    mesh_parts_now_.clear();
+    if (!uncached && eng.mesh_parts_frame_ == eng.frame_number_) return eng.mesh_parts_now_;
+    eng.mesh_parts_frame_ = eng.frame_number_;
+    eng.mesh_parts_now_.clear();
     CPU_SCOPE("+parts-list");      // (the first call of a frame - in the TLAS build - makes the list: places stream in here)
-    PlaceStreamState::tick(*this);           // (places come in and are given back here, once a frame, before the list is made)
+    PlaceStreamState::tick(eng);           // (places come in and are given back here, once a frame, before the list is made)
     { std::vector<CastleMeshGpu> none; destroy_mesh_parts(none); }      // (frees the given-back parts whose frames are over: destroy_mesh_parts)
     {   // (the parts' compacted ray-tracing structures: answers read, copies started and switched to, old buffers freed - state/part_blas.h)
         partblas::Ctx pc;
-        pc.device = device_; pc.allocator = allocator_; pc.queue = graphics_queue_; pc.family = graphics_queue_family_;
-        pc.shared = compute_queue_distinct_; pc.families[0] = graphics_queue_family_; pc.families[1] = compute_queue_family_;
-        pc.frame = frame_number_; pc.frames_in_flight = kFrameOverlap;
+        pc.device = eng.device_; pc.allocator = eng.allocator_; pc.queue = eng.graphics_queue_; pc.family = eng.graphics_queue_family_;
+        pc.shared = eng.compute_queue_distinct_; pc.families[0] = eng.graphics_queue_family_; pc.families[1] = eng.compute_queue_family_;
+        pc.frame = eng.frame_number_; pc.frames_in_flight = kFrameOverlap;
         partblas::tick(pc);
     }
     // (VIBE_LOG_TLAS: where each source's parts end in the list, for the line "mesh parts' geometry by source")
@@ -397,82 +418,82 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     struct SrcEnd { const char* name; size_t end; };
     static std::vector<SrcEnd> src_ends;
     src_ends.clear();
-    auto src = [&](const char* name) { if (src_log) src_ends.push_back({ name, mesh_parts_now_.size() }); };
-    airfield_jet_parts(mesh_parts_now_);                                                                     // (the aircraft near the eye: first, so that the ray-tracing structure always has room for them - airfield.cpp)
-    const size_t n_jets = mesh_parts_now_.size();
+    auto src = [&](const char* name) { if (src_log) src_ends.push_back({ name, eng.mesh_parts_now_.size() }); };
+    eng.sys<AirfieldSys>().airfield_jet_parts(eng.mesh_parts_now_);                                                                     // (the aircraft near the eye: first, so that the ray-tracing structure always has room for them - airfield.cpp)
+    const size_t n_jets = eng.mesh_parts_now_.size();
     src("aircraft");
     // (home's own parts only in home's chart: in any other the same coordinates are another place)
     if (globe::current().home)
-        for (size_t i = 0; i < castle_meshes_.size(); ++i)
-            if (const CastleMeshGpu* g = PlaceStreamState::shown(*this, i)) mesh_parts_now_.push_back(g);      // (the part, or its far version)
+        for (size_t i = 0; i < eng.castle_meshes_.size(); ++i)
+            if (const CastleMeshGpu* g = PlaceStreamState::shown(eng, i)) eng.mesh_parts_now_.push_back(g);      // (the part, or its far version)
     src("home's level");
-    if (site_here()) for (const auto& g : site_meshes_) mesh_parts_now_.push_back(&g);
+    if (eng.sys<SitesSys>().site_here()) for (const auto& g : eng.site_meshes_) eng.mesh_parts_now_.push_back(&g);
     src("site");
-    for (const auto& ch : hw_chunks_) for (const auto& g : ch.second) mesh_parts_now_.push_back(&g);
+    for (const auto& ch : eng.hw_chunks_) for (const auto& g : ch.second) eng.mesh_parts_now_.push_back(&g);
     src("roadside");
-    const size_t n_before_rocks = mesh_parts_now_.size();
-    rockf_parts(mesh_parts_now_);                                                                            // (rock formations: rock_formations_gpu.cpp)
+    const size_t n_before_rocks = eng.mesh_parts_now_.size();
+    eng.sys<RocksSys>().rockf_parts(eng.mesh_parts_now_);                                                                            // (rock formations: rock_formations_gpu.cpp)
     src("rock formations");
-    const size_t n_rocks = mesh_parts_now_.size() - n_before_rocks;
-    shop_parts(mesh_parts_now_);                                                                             // (the mart's goods: shop_goods.cpp)
+    const size_t n_rocks = eng.mesh_parts_now_.size() - n_before_rocks;
+    eng.sys<PropsSys>().shop_parts(eng.mesh_parts_now_);                                                                             // (the mart's goods: shop_goods.cpp)
     src("mart's goods");
-    const size_t n_before_af = mesh_parts_now_.size();
-    airfield_parts(mesh_parts_now_);                                                                         // (the airfield's model, while it is in: airfield.cpp)
+    const size_t n_before_af = eng.mesh_parts_now_.size();
+    eng.sys<AirfieldSys>().airfield_parts(eng.mesh_parts_now_);                                                                         // (the airfield's model, while it is in: airfield.cpp)
     src("airfield");
-    pkg_stream_parts(mesh_parts_now_);                                                                       // (the streamed place packages, what is drawn of each now: package_stream.cpp)
+    pkg_stream_parts(eng.mesh_parts_now_);                                                                       // (the streamed place packages, what is drawn of each now: package_stream.cpp)
     src("place packages");
     src("quarry");
-    power_parts(mesh_parts_now_);                                                                            // (the power station - its model or its far version - and the nearest wires: power_station.cpp)
+    eng.sys<PowerStationSys>().power_parts(eng.mesh_parts_now_);                                                                            // (the power station - its model or its far version - and the nearest wires: power_station.cpp)
     src("power station");
-    works_parts(mesh_parts_now_);                                                                            // (the patches of fresh asphalt the repair teams laid: works_depot.cpp)
+    eng.sys<SitesSys>().works_parts(eng.mesh_parts_now_);                                                                            // (the patches of fresh asphalt the repair teams laid: works_depot.cpp)
     src("works depot");
-    const size_t n_af = mesh_parts_now_.size() - n_before_af;
-    const size_t n_before_cars = mesh_parts_now_.size();
+    const size_t n_af = eng.mesh_parts_now_.size() - n_before_af;
+    const size_t n_before_cars = eng.mesh_parts_now_.size();
     // (not the cars waiting in the pool: npc_car_add parks them 20 km under the ground - they were 9 in 10 of all parts,
     //  walked by every pass and taking the ray-tracing structure's room from what is really there)
-    if (globe::current().home) show_vehicle_parts(mesh_parts_now_);                                           // (their kinds' geometry streams: jeep.cpp)
-    pilot_parts(mesh_parts_now_);
-    sys<SpeedboatsSys>().boat_parts(mesh_parts_now_);                                                                             // (the speedboats: speedboat.cpp)
-    cargo_ship_parts(mesh_parts_now_);                                                                       // (the cargo ship: cargo_ship.cpp)
-    outdoor_parts(mesh_parts_now_);                                                                          // (the yachts and all that flies: places/outdoor.cpp)
+    if (globe::current().home) eng.sys<CarStreamSys>().show_vehicle_parts(eng.mesh_parts_now_);                                           // (their kinds' geometry streams: jeep.cpp)
+    eng.sys<PilotSys>().pilot_parts(eng.mesh_parts_now_);
+    eng.sys<SpeedboatsSys>().boat_parts(eng.mesh_parts_now_);                                                                             // (the speedboats: speedboat.cpp)
+    eng.sys<CargoShipSys>().cargo_ship_parts(eng.mesh_parts_now_);                                                                       // (the cargo ship: cargo_ship.cpp)
+    eng.sys<OutdoorSys>().outdoor_parts(eng.mesh_parts_now_);                                                                          // (the yachts and all that flies: places/outdoor.cpp)
     src("cars and cockpit");
-    const size_t n_after_cars = mesh_parts_now_.size();
-    landmark_parts(mesh_parts_now_);                                                               // (far landmarks: landmarks.cpp)
+    const size_t n_after_cars = eng.mesh_parts_now_.size();
+    eng.sys<SitesSys>().landmark_parts(eng.mesh_parts_now_);                                                               // (far landmarks: landmarks.cpp)
     src("landmarks");
-    const size_t n_before_bus = mesh_parts_now_.size();
-    wdoor_parts(mesh_parts_now_);                                                               // (the doors' leaves near the eye: doors.cpp)
-    strongbox_parts(mesh_parts_now_);                                                           // (the old cabin's metal box: strongbox.cpp)
-    hiker_gear_parts(mesh_parts_now_);                                                          // (the hikers' rucksacks: people/hiker_gear.cpp)
+    const size_t n_before_bus = eng.mesh_parts_now_.size();
+    eng.sys<DoorsSys>().wdoor_parts(eng.mesh_parts_now_);                                                               // (the doors' leaves near the eye: doors.cpp)
+    eng.sys<StrongboxSys>().strongbox_parts(eng.mesh_parts_now_);                                                           // (the old cabin's metal box: strongbox.cpp)
+    eng.sys<FacesSys>().hiker_gear_parts(eng.mesh_parts_now_);                                                          // (the hikers' rucksacks: people/hiker_gear.cpp)
     src("doors");
-    signals_parts(mesh_parts_now_);                                                             // (traffic lights: signals.cpp)
+    eng.sys<RoadFurnitureSys>().signals_parts(eng.mesh_parts_now_);                                                             // (traffic lights: signals.cpp)
     src("signals");
-    rbreak_parts(mesh_parts_now_);                                                              // (signs, lamps, posts that broke loose: roadside_break.cpp)
+    eng.sys<RoadFurnitureSys>().rbreak_parts(eng.mesh_parts_now_);                                                              // (signs, lamps, posts that broke loose: roadside_break.cpp)
     src("broken roadside");
-    bus_parts(mesh_parts_now_);                                                              // (the shuttle bus and its stops: rocket.cpp)                                                                            // (the cockpit, from the pilot's eye: pilot.cpp)              // (jeep.cpp)       // (a highway's roadside objects: highway_furniture.cpp)
-    story_parts(mesh_parts_now_);                                                            // (a story scene's props: the lizard, its stone - story/story.cpp)
+    eng.sys<RocketSys>().bus_parts(eng.mesh_parts_now_);                                                              // (the shuttle bus and its stops: rocket.cpp)                                                                            // (the cockpit, from the pilot's eye: pilot.cpp)              // (jeep.cpp)       // (a highway's roadside objects: highway_furniture.cpp)
+    eng.sys<StorySys>().story_parts(eng.mesh_parts_now_);                                                            // (a story scene's props: the lizard, its stone - story/story.cpp)
     src("bus and stops");
     // The ones that can move - the aircraft, the cars, the cockpit, the bus (and its stops, with it):
     // kept out of what is cached of the sun's shadows (sun_shadow.cpp, ground_sun.cpp; mesh_part_moves).
-    mesh_parts_moving_.clear();
-    for (size_t i = 0; i < mesh_parts_now_.size(); ++i)
-        if (i < n_jets || (i >= n_before_cars && i < n_after_cars) || i >= n_before_bus) mesh_parts_moving_.push_back(mesh_parts_now_[i]);
-    std::sort(mesh_parts_moving_.begin(), mesh_parts_moving_.end());
+    eng.mesh_parts_moving_.clear();
+    for (size_t i = 0; i < eng.mesh_parts_now_.size(); ++i)
+        if (i < n_jets || (i >= n_before_cars && i < n_after_cars) || i >= n_before_bus) eng.mesh_parts_moving_.push_back(eng.mesh_parts_now_[i]);
+    std::sort(eng.mesh_parts_moving_.begin(), eng.mesh_parts_moving_.end());
     // GROUPS: runs of neighbours in the list that stand together (a car's parts, a stretch of rail, a building's
     // pieces), each with the box round all of them. A pass tests the group's box first and walks its parts only
     // when the group is in view (mesh_part_groups): the work follows what is seen, not what exists.
-    mesh_part_groups_.clear();
+    eng.mesh_part_groups_.clear();
     {
-        const size_t np = mesh_parts_now_.size();
+        const size_t np = eng.mesh_parts_now_.size();
         const size_t bounds[4] = { n_jets, n_before_cars, n_after_cars, n_before_bus };      // (a group is of one kind: moving or not)
         glm::vec3 c0(0.0f);
         for (size_t i = 0; i < np; ++i) {
-            const CastleMeshGpu& g = *mesh_parts_now_[i];
+            const CastleMeshGpu& g = *eng.mesh_parts_now_[i];
             const glm::vec3 c = 0.5f * (g.bmin + g.bmax);
-            bool fresh = mesh_part_groups_.empty() || mesh_part_groups_.back().count >= 64u;
+            bool fresh = eng.mesh_part_groups_.empty() || eng.mesh_part_groups_.back().count >= 64u;
             for (size_t b : bounds) fresh = fresh || i == b;
             if (!fresh) { const glm::vec3 d = c - c0; fresh = glm::dot(d, d) > 16.0f * 16.0f; }
-            if (fresh) { mesh_part_groups_.push_back({ uint32_t(i), 0u, g.bmin, g.bmax, false }); c0 = c; }
-            MeshPartGroup& G = mesh_part_groups_.back();
+            if (fresh) { eng.mesh_part_groups_.push_back({ uint32_t(i), 0u, g.bmin, g.bmax, false }); c0 = c; }
+            MeshPartGroup& G = eng.mesh_part_groups_.back();
             ++G.count;
             G.bmin = glm::min(G.bmin, g.bmin); G.bmax = glm::max(G.bmax, g.bmax);
             G.keep = G.keep || g.emissive.a > 0.0f;
@@ -481,23 +502,23 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     // THE GEOMETRY'S ACCOUNT: of each source, the bytes held (corners, index lists, ray-tracing structures) and the bytes
     // its parts would take if each held only the level it is drawn at and the coarser ones; and how much sits in big
     // parts (over 40 m and 5000 triangles) that are drawn whole for their nearest corner only.
-    if (geom_at > 0 && frame_number_ % uint64_t(geom_at) == 0) {
+    if (geom_at > 0 && eng.frame_number_ % uint64_t(geom_at) == 0) {
         struct Hold { double held = 0, need = 0, big = 0; const CastleMeshGpu* g = nullptr; int lod = -1; };
-        const glm::vec3 eye = current_frame_view_.eye_pos;
-        const float px_m = 0.5f * float(render_extent_.height) * std::abs(current_frame_view_.proj[1][1]);
+        const glm::vec3 eye = eng.current_frame_view_.eye_pos;
+        const float px_m = 0.5f * float(eng.render_extent_.height) * std::abs(eng.current_frame_view_.proj[1][1]);
         static const int top_n = [] { const char* e = std::getenv("VIBE_LOG_GEOM_TOP"); return e ? std::atoi(e) : 0; }();      // VIBE_LOG_GEOM_TOP=<n>: with VIBE_LOG_GEOM, each source's n meshes that hold the most over what they need
         size_t at = 0; double all_h = 0, all_n = 0, all_b = 0;
         std::unordered_set<VkBuffer> done;
         for (const SrcEnd& e : src_ends) {
             std::unordered_map<VkBuffer, Hold> of;
             for (size_t i = at; i < e.end; ++i) {
-                const CastleMeshGpu& g = *mesh_parts_now_[i];
+                const CastleMeshGpu& g = *eng.mesh_parts_now_[i];
                 if (!g.mesh.vertex_buffer || done.count(g.mesh.vertex_buffer)) continue;
-                const int lod = part_lod_pick(g, eye, px_m, 0.5f * float(render_extent_.height));
+                const int lod = part_lod_pick(g, eye, px_m, 0.5f * float(eng.render_extent_.height));
                 const double cap = double(mesh_index_capacity(g.mesh)), vb = double(g.mesh.vertex_count) * sizeof(Vertex);
                 // (a structure exchanged for its compacted copy: its own record names a buffer that is gone - 45 bytes a triangle, about)
                 const bool swapped = g.blas_id && partblas::lookup(g.blas_id, g.blas_addr) != g.blas_addr;
-                VmaAllocationInfo ai{}; if (g.blas_alloc && !swapped) vmaGetAllocationInfo(allocator_, g.blas_alloc, &ai);
+                VmaAllocationInfo ai{}; if (g.blas_alloc && !swapped) vmaGetAllocationInfo(eng.allocator_, g.blas_alloc, &ai);
                 const double rt = !g.blas ? 0.0 : swapped ? double(g.mesh.index_count / 3) * 45.0 : double(ai.size), held = vb + cap * 4.0 + rt;
                 double need = held;
                 if (lod >= 0 && g.mesh.index_count) {
@@ -529,11 +550,11 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     // (VIBE_LOG_TLAS=1: how many parts each kind gives - the ray-tracing structure takes them by priority: rt.cpp)
     if (static const bool lg = std::getenv("VIBE_LOG_TLAS") != nullptr; lg) {
         static uint64_t logged = ~0ull;
-        if (frame_number_ % 120 == 0 && logged != frame_number_) {
-            logged = frame_number_;
+        if (eng.frame_number_ % 120 == 0 && logged != eng.frame_number_) {
+            logged = eng.frame_number_;
             log::infof("[rt] mesh parts: %zu in all - home castle %zu, highway objects up to the rocks %zu, rock formations %zu, airfield %zu (aircraft near the eye included)",
-                       mesh_parts_now_.size(), globe::current().home ? castle_meshes_.size() : size_t(0), n_before_rocks, n_rocks, n_af);
-            log::infof("[rt] mesh parts: the mart's goods %zu, cars %zu, landmarks %zu, bus and stops %zu", n_before_af - n_before_rocks - n_rocks, n_after_cars - n_before_cars, n_before_bus - n_after_cars, mesh_parts_now_.size() - n_before_bus);
+                       eng.mesh_parts_now_.size(), globe::current().home ? eng.castle_meshes_.size() : size_t(0), n_before_rocks, n_rocks, n_af);
+            log::infof("[rt] mesh parts: the mart's goods %zu, cars %zu, landmarks %zu, bus and stops %zu", n_before_af - n_before_rocks - n_rocks, n_after_cars - n_before_cars, n_before_bus - n_after_cars, eng.mesh_parts_now_.size() - n_before_bus);
             // (the video memory of each source's parts: vertices and index lists with their levels, each buffer once)
             std::string by;
             std::vector<VkBuffer> seen;
@@ -541,7 +562,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
             for (const SrcEnd& e : src_ends) {
                 double mb = 0.0; size_t tris = 0; seen.clear();
                 for (size_t i = at; i < e.end; ++i) {
-                    const Mesh& m = mesh_parts_now_[i]->mesh;
+                    const Mesh& m = eng.mesh_parts_now_[i]->mesh;
                     if (std::find(seen.begin(), seen.end(), m.vertex_buffer) != seen.end()) continue;
                     seen.push_back(m.vertex_buffer);
                     mb += (double(m.vertex_count) * sizeof(Vertex) + double(mesh_index_capacity(m)) * sizeof(uint32_t)) / 1048576.0;
@@ -553,41 +574,41 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
             log::infof("[rt] mesh parts' geometry by source: %s", by.c_str());
         }
     }
-    return mesh_parts_now_;
+    return eng.mesh_parts_now_;
 }
 
-const std::vector<VulkanEngine::MeshPartGroup>& VulkanEngine::mesh_part_groups() {
+const std::vector<VulkanEngine::MeshPartGroup>& PackagesSys::mesh_part_groups() {
     (void)mesh_parts_now();
-    return mesh_part_groups_;
+    return eng.mesh_part_groups_;
 }
 
 // A part that moves or may move (of the last mesh_parts_now): not cached in the sun's shadows.
-bool VulkanEngine::mesh_part_moves(const CastleMeshGpu* gp) const {
-    return gp->sway || gp->articulated || gp->xf != gp->xf_prev || std::binary_search(mesh_parts_moving_.begin(), mesh_parts_moving_.end(), gp);
+bool PackagesSys::mesh_part_moves(const CastleMeshGpu* gp) const {
+    return gp->sway || gp->articulated || gp->xf != gp->xf_prev || std::binary_search(eng.mesh_parts_moving_.begin(), eng.mesh_parts_moving_.end(), gp);
 }
 
-void VulkanEngine::destroy_castle_meshes() {
-    destroy_sites();
-    hw_objects_destroy();
-    rockf_destroy();
-    shop_destroy();
-    garden_destroy();
-    airfield_destroy();
+void PackagesSys::destroy_castle_meshes() {
+    eng.sys<SitesSys>().destroy_sites();
+    eng.sys<RoadFurnitureSys>().hw_objects_destroy();
+    eng.sys<RocksSys>().rockf_destroy();
+    eng.sys<PropsSys>().shop_destroy();
+    eng.sys<TownLifeSys>().garden_destroy();
+    eng.sys<AirfieldSys>().airfield_destroy();
     pkg_stream_destroy();
-    sleep_destroy();                     // (the beds came with the place packages' sidecars)
-    strongbox_destroy();
-    hiker_gear_destroy();
-    quarry_destroy();
-    works_destroy();
-    power_destroy();
-    stdet_destroy();
-    tower_destroy(); party_destroy();
-    objects_destroy();
-    scree_destroy();
-    river_stream::destroy(allocator_);
-    destroy_jeep();
-    PlaceStreamState::destroy(*this);
-    destroy_mesh_parts(castle_meshes_);
+    eng.sys<RestSys>().sleep_destroy();                     // (the beds came with the place packages' sidecars)
+    eng.sys<StrongboxSys>().strongbox_destroy();
+    eng.sys<FacesSys>().hiker_gear_destroy();
+    eng.sys<PowerStationSys>().quarry_destroy();
+    eng.sys<SitesSys>().works_destroy();
+    eng.sys<PowerStationSys>().power_destroy();
+    eng.sys<PowerStationSys>().stdet_destroy();
+    eng.sys<TowerSys>().tower_destroy(); eng.sys<PartySys>().party_destroy();
+    eng.sys<PropsSys>().objects_destroy();
+    eng.sys<RocksSys>().scree_destroy();
+    river_stream::destroy(eng.allocator_);
+    eng.sys<CarStreamSys>().destroy_jeep();
+    PlaceStreamState::destroy(eng);
+    destroy_mesh_parts(eng.castle_meshes_);
 }
 
 // Parts given to destroy_mesh_parts wait here until the frames that may still use them are done (2026-12-10).
@@ -600,13 +621,13 @@ void VulkanEngine::destroy_castle_meshes() {
 namespace { bool g_part_grave_flush = false; }
 void mesh_parts_grave_flush() { g_part_grave_flush = true; }
 
-void VulkanEngine::destroy_mesh_parts(std::vector<CastleMeshGpu>& parts) {
+void PackagesSys::destroy_mesh_parts(std::vector<CastleMeshGpu>& parts) {
     struct PartGrave { uint64_t frame; std::vector<CastleMeshGpu> parts; };
     static std::vector<PartGrave> g_part_grave;
-    if (!parts.empty()) { g_part_grave.push_back({ frame_number_, std::move(parts) }); }
+    if (!parts.empty()) { g_part_grave.push_back({ eng.frame_number_, std::move(parts) }); }
     parts.clear();
     for (size_t i = 0; i < g_part_grave.size();) {
-        if (!g_part_grave_flush && frame_number_ < g_part_grave[i].frame + kFrameOverlap + 2) { ++i; continue; }
+        if (!g_part_grave_flush && eng.frame_number_ < g_part_grave[i].frame + kFrameOverlap + 2) { ++i; continue; }
         std::vector<CastleMeshGpu> dead = std::move(g_part_grave[i].parts);
         g_part_grave.erase(g_part_grave.begin() + ptrdiff_t(i));
         // (an upload or BLAS build still running may write into what is freed here: finish those
@@ -614,35 +635,35 @@ void VulkanEngine::destroy_mesh_parts(std::vector<CastleMeshGpu>& parts) {
         bool busy = false;
         for (const auto& g : dead)
             busy = busy || partblas::pending(g) || gpu_async_as_pending((uint64_t)g.mesh.vertex_buffer) || gpu_async_as_pending((uint64_t)g.mesh.index_buffer);
-        if (busy) gpu_async_reap(device_, true);      // (only when one of THESE is still being written: other uploads of this frame are not waited for)
+        if (busy) gpu_async_reap(eng.device_, true);      // (only when one of THESE is still being written: other uploads of this frame are not waited for)
         for (auto& g : dead) {
-            partblas::destroy(device_, allocator_, g.blas_id, g.blas, g.blas_buf, g.blas_alloc);      // (and its compacted copy: state/part_blas.h)
-            if (g.mesh.vertex_buffer) destroy_mesh(allocator_, g.mesh);
+            partblas::destroy(eng.device_, eng.allocator_, g.blas_id, g.blas, g.blas_buf, g.blas_alloc);      // (and its compacted copy: state/part_blas.h)
+            if (g.mesh.vertex_buffer) destroy_mesh(eng.allocator_, g.mesh);
         }
     }
 }
 
 // A part's constants as the colour pass pushes them (color, emissive, tex_params, grass_params) -
 // for its own draw here and for its record in the batched draws (mesh_part_cull.cpp).
-void VulkanEngine::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
+void PackagesSys::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
     const CastleMeshGpu& g = *gp;
-    const bool tex_on = rt_.textures_enabled;
+    const bool tex_on = eng.rt_.textures_enabled;
     // Static-mesh mode flag (see file header).
     // .y = motion kind (+1 wind sway, -1 rolling wheel), .z = world triplanar.
     // .x <= 0: relief reduction (0 = full depth, -1 = flat).
     // (a part displaced in screen space is drawn flat: its stones are moved there)
-    const float relief = (g.ssdm > 0.0f && ssdm_active()) ? 0.0f : glm::clamp(g.relief, 0.0f, 1.0f);
+    const float relief = (g.ssdm > 0.0f && eng.ssdm_active()) ? 0.0f : glm::clamp(g.relief, 0.0f, 1.0f);
     out[3] = glm::vec4(relief - 1.0f, g.rolling_wheel ? -1.0f : (g.sway ? 1.0f : 0.0f), g.triplanar ? 1.0f : 0.0f, -1.0f);
     // (.a: 2 + the kit piece of a rock formation - cube_main_surfaces.glsl reads its bake by it)
     glm::vec4 color = glm::vec4(tex_on ? g.tint : g.fallback, g.rock_piece >= 0 ? 2.0f + float(g.rock_piece) : 1.0f);
     // Self-lit parts (lantern glass) glow faintly by day, fully at night.
     glm::vec4 emissive = g.emissive;
     if (g.tex_albedo == -7) {          // (a pane whose room the shader draws - cube.frag interior_window: .r how much it is night)
-        const float night7 = env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg);
+        const float night7 = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
         emissive = glm::vec4(night7, 0.0f, 0.0f, 3.0f);
     }
     if (g.emissive.a > 0.5f && g.emissive.a < 1.5f && (g.emissive.r < 3.5f || g.emissive.a > 1.2f)) {       // (flames burn at full strength by day too; .a 1.25: a bright lamp that is dimmed by day all the same - the airfield's runway lights, airfield.cpp)
-        const float night = env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg);
+        const float night = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
         emissive = glm::vec4(glm::vec3(g.emissive) * glm::mix(0.12f, 1.0f, night), g.emissive.a);
         color = glm::vec4(glm::vec3(color) * glm::mix(0.45f, 1.0f, night), color.a);
     }
@@ -656,9 +677,9 @@ void VulkanEngine::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
     // lit surface fades out between 3 and 1 px across. VIBE_TEST_GLOW_OLD=1: as it was.
     static const bool glow_old = std::getenv("VIBE_TEST_GLOW_OLD") != nullptr;
     if (g.point_lamp > 0.0f && emissive.a > 0.5f && !glow_old) {
-        const glm::vec3 eye = current_frame_view_.eye_pos;
+        const glm::vec3 eye = eng.current_frame_view_.eye_pos;
         const float d = std::max(glm::distance(eye, glm::clamp(eye, g.bmin, g.bmax)), 0.5f);
-        const float px = g.point_lamp * 0.5f * float(render_extent_.height) * std::abs(current_frame_view_.proj[1][1]) / d;
+        const float px = g.point_lamp * 0.5f * float(eng.render_extent_.height) * std::abs(eng.current_frame_view_.proj[1][1]) / d;
         const float f = glm::smoothstep(1.0f, 3.0f, px);
         emissive = glm::vec4(glm::vec3(emissive) * f, emissive.a);
         color = glm::vec4(glm::vec3(color) * f, color.a);       // (a full-emissive surface shows its tint as light too: cube.frag)
@@ -666,17 +687,17 @@ void VulkanEngine::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
     out[0] = color;
     out[1] = emissive;
     // (w -1: the cars are kept clean of the ground paste - cube.frag, ground_paste.glsl)
-    const bool car = (!jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size()) || shop_owns(gp);       // (and the mart's goods)
+    const bool car = (!eng.jeep_draw_.empty() && gp >= eng.jeep_draw_.data() && gp < eng.jeep_draw_.data() + eng.jeep_draw_.size()) || eng.sys<PropsSys>().shop_owns(gp);       // (and the mart's goods)
     out[2] = (tex_on || g.tex_normal == car_plate::material)
         ? glm::vec4(static_cast<float>(g.tex_albedo),
-                    static_cast<float>(g.tex_normal), g.uv_scale, car ? jeep_draw_w(gp) : g.afloat ? -1.25f : g.clean ? -1.0f : 0.0f)
-        : glm::vec4(-1.0f, -1.0f, 1.0f, car ? jeep_draw_w(gp) : g.clean ? -1.0f : 0.0f);      // (w -1 too: a part on a slab - LevelMesh::clean)
+                    static_cast<float>(g.tex_normal), g.uv_scale, car ? eng.sys<CarCrashSys>().jeep_draw_w(gp) : g.afloat ? -1.25f : g.clean ? -1.0f : 0.0f)
+        : glm::vec4(-1.0f, -1.0f, 1.0f, car ? eng.sys<CarCrashSys>().jeep_draw_w(gp) : g.clean ? -1.0f : 0.0f);      // (w -1 too: a part on a slab - LevelMesh::clean)
 }
 
-void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
+void PackagesSys::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
                                       const glm::mat4& prev_vp, const Frustum& fr,
                                       bool depth_only, VkPipelineLayout shadow_layout) {
-    if (castle_meshes_.empty()) return;
+    if (eng.castle_meshes_.empty()) return;
     // VIBE_LOG_PART_RECORD=1: the CPU time of recording the camera passes' mesh-part draws (depth
     // pre-pass + colour pass), averaged over 120 frames - with and without the batched draws
     // (VIBE_NO_PART_BATCH=1), mesh_part_cull.cpp.
@@ -693,14 +714,14 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
     static const bool  lod_off = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
     static const bool  lod_log = std::getenv("VIBE_LOG_MESH_LOD") != nullptr;
     const float lod_px = part_lod_params().cull_px;      // (the "too small to draw" limit; the levels' tolerance is the setting mesh_lod_px: part_lod.h)
-    const glm::vec3 lod_eye = current_frame_view_.eye_pos;
-    const float lod_scale = 0.5f * float(render_extent_.height) * std::abs(current_frame_view_.proj[1][1]);      // pixels a metre covers at 1 m
+    const glm::vec3 lod_eye = eng.current_frame_view_.eye_pos;
+    const float lod_scale = 0.5f * float(eng.render_extent_.height) * std::abs(eng.current_frame_view_.proj[1][1]);      // pixels a metre covers at 1 m
     size_t lod_parts[kMeshLods + 2] = {}, lod_tris[2] = {};       // [whole, level 1..kMeshLods, culled], [drawn, as if all were whole]
     // (the camera's passes: the parts in this frame's batch are drawn together at the end - part_batch_draw)
     const bool batch_skip = !shadow_layout;
     // (2026-12-12: a part with a place of its own - a bus, a car - is drawn relative to the eye in the camera's passes, and
     //  its last frame's side likewise: state/rel_view.h. The batched parts: part_batch_draw, shaders/part_batch.glsl)
-    const RelView* rv = !shadow_layout && vp == current_frame_view_.vp ? &rel_view(uint64_t(frame_number_), current_frame_view_.proj, current_frame_view_.view, current_frame_view_.inv_view, current_frame_view_.eye_pos, story_active()) : nullptr;
+    const RelView* rv = !shadow_layout && vp == eng.current_frame_view_.vp ? &rel_view(uint64_t(eng.frame_number_), eng.current_frame_view_.proj, eng.current_frame_view_.view, eng.current_frame_view_.inv_view, eng.current_frame_view_.eye_pos, eng.sys<StorySys>().story_active()) : nullptr;
     const auto& parts_list = mesh_parts_now();
     // (group by group: a group whose box is out of this pass's view, or all too small to draw, is not walked)
     for (const MeshPartGroup& G : mesh_part_groups()) {
@@ -712,8 +733,8 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
       for (uint32_t gi = G.first; gi < G.first + G.count; ++gi) {
         const CastleMeshGpu* gp = parts_list[gi];
         const CastleMeshGpu& g = *gp;
-        if (batch_skip && g.cull_frame == frame_number_ && (g.cull_slot & 0x80000000u)) continue;
-        if (batch_skip && g.imp_frame == frame_number_) continue;      // (its group's far card stands in for it: part_impostor.cpp)
+        if (batch_skip && g.cull_frame == eng.frame_number_ && (g.cull_slot & 0x80000000u)) continue;
+        if (batch_skip && g.imp_frame == eng.frame_number_) continue;      // (its group's far card stands in for it: part_impostor.cpp)
         if (g.rock_piece >= 0 && g.plot_direction < 0) continue;      // paired dither only in the batched camera passes
         if (!aabb_visible(fr, g.bmin, g.bmax)) continue;
         int lod = -1;                                // -1: the mesh itself
@@ -723,19 +744,19 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
             const float px_m = lod_scale / d;
             if (g.emissive.a <= 0.0f && 0.5f * glm::length(g.bmax - g.bmin) * px_m < 1.5f * lod_px) { ++lod_parts[kMeshLods + 1]; continue; }
             if (part_far_cut(g, lod_eye)) { ++lod_parts[kMeshLods + 1]; continue; }
-            lod = part_lod_pick(g, lod_eye, lod_scale, 0.5f * float(render_extent_.height), shadow_layout ? part_lod_shadow_tol(g, lod_eye) : 1.0f);      // (part_lod.h: the one rule)
+            lod = part_lod_pick(g, lod_eye, lod_scale, 0.5f * float(eng.render_extent_.height), shadow_layout ? part_lod_shadow_tol(g, lod_eye) : 1.0f);      // (part_lod.h: the one rule)
         }
         // Glass (material -3): not in the depth pre-pass nor in any shadow pass - it is drawn
         // see-through (cube.frag), and what is behind it must be there to see.
         // Nor here at all: the panes are drawn after the lighting (fx.cpp, glass.frag).
         if (g.tex_albedo == -3) continue;
-        if (depth_only && !shadow_layout && part_relief_depth(g, rt_.spom_strength > 0.01f)) continue;
+        if (depth_only && !shadow_layout && part_relief_depth(g, eng.rt_.spom_strength > 0.01f)) continue;
         // The clusters picked for this frame (cull_static_clusters): one selection for the camera, one for the sun.
-        const bool clustered = scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < scl_->parts.size();
+        const bool clustered = eng.scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < eng.scl_->parts.size();
         if (!shadow_layout) ++rec_calls;
         vkCmdBindVertexBuffers(cmd, 0, 1, &g.mesh.vertex_buffer, &off);
         VkBuffer ib = g.mesh.index_buffer;
-        if (clustered) { const SclPart& P = scl_->parts[size_t(g.cl_part)]; ib = (P.state == 2 && P.ib_full) ? P.ib_full : P.ib_coarse; }
+        if (clustered) { const SclPart& P = eng.scl_->parts[size_t(g.cl_part)]; ib = (P.state == 2 && P.ib_full) ? P.ib_full : P.ib_coarse; }
         vkCmdBindIndexBuffer(cmd, ib, 0, VK_INDEX_TYPE_UINT32);
         if (shadow_layout) {
             glm::mat4 mvp = vp * g.xf;        // (the part's own shift: CastleMeshGpu::xf)
@@ -750,7 +771,7 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
                 glm::mat4 m = g.xf;
                 m[3] = glm::vec4(glm::vec3(m[3]) - rv->cam, 1.0f);
                 pc.mvp = rv->vp * m;
-                if (rv->prev_ok && prev_view_proj_valid_) {
+                if (rv->prev_ok && eng.prev_view_proj_valid_) {
                     glm::mat4 pm = g.xf_prev;
                     pm[3] = glm::vec4(glm::vec3(pm[3]) - rv->prev_cam, 1.0f);
                     pc.prev_mvp = rv->prev_vp * pm;
@@ -761,17 +782,17 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
             pc.grass_params = k[3];
             if (!depth_only) { pc.color = k[0]; pc.emissive = k[1]; pc.tex_params = k[2]; }
             // (the depth pre-pass too: the driven car's live flex moves its vertices - cube.vert - and the two passes must agree)
-            if (depth_only && !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size()) pc.tex_params.w = jeep_draw_w(gp);
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages,
+            if (depth_only && !eng.jeep_draw_.empty() && gp >= eng.jeep_draw_.data() && gp < eng.jeep_draw_.data() + eng.jeep_draw_.size()) pc.tex_params.w = eng.sys<CarCrashSys>().jeep_draw_w(gp);
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages,
                                0, sizeof(PushConstants), &pc);
         }
         if (clustered) {
-            VkBuffer cb = shadow_layout ? scl_->cmd_shadow_buf : scl_->cmd_buf;       // the sun's selection / the camera's
+            VkBuffer cb = shadow_layout ? eng.scl_->cmd_shadow_buf : eng.scl_->cmd_buf;       // the sun's selection / the camera's
             vkCmdDrawIndexedIndirectCount(cmd, cb, 256 + VkDeviceSize(g.cl_cmd_base) * sizeof(VkDrawIndexedIndirectCommand),
                                           cb, VkDeviceSize(g.cl_part) * 4, g.cl_count, sizeof(VkDrawIndexedIndirectCommand));
         }
         // (the camera's passes: the part's command from the GPU cull - hidden or not, at which level: mesh_part_cull.cpp)
-        else if (part_cull_draw(cmd, gp, shadow_layout != VK_NULL_HANDLE)) {}
+        else if (eng.part_cull_draw(cmd, gp, shadow_layout != VK_NULL_HANDLE)) {}
         else if (lod >= 0)
             vkCmdDrawIndexed(cmd, g.lod_count[lod], 1, g.lod_first[lod], 0, 0);
         else
@@ -779,8 +800,8 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
         if (lod_log && !clustered) { ++lod_parts[lod + 1]; lod_tris[0] += (lod >= 0 ? g.lod_count[lod] : g.mesh.index_count) / 3; lod_tris[1] += g.mesh.index_count / 3; }
     }
     }
-    if (!shadow_layout) part_batch_draw(cmd, depth_only, vp, prev_vp);
-    if (!shadow_layout) part_imp_draw(cmd, depth_only, vp, prev_vp);      // (far groups' cards, colour pass: part_impostor.cpp)
+    if (!shadow_layout) eng.part_batch_draw(cmd, depth_only, vp, prev_vp);
+    if (!shadow_layout) eng.part_imp_draw(cmd, depth_only, vp, prev_vp);      // (far groups' cards, colour pass: part_impostor.cpp)
     if (rec_log && !shadow_layout) {
         rec_sum += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - rec_t0).count();
         if (!depth_only && ++rec_n == 120) {
@@ -789,7 +810,7 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
             rec_sum = 0.0; rec_n = 0; rec_calls = 0;
         }
     }
-    if (lod_log && !depth_only && !shadow_layout && frame_number_ % 120 == 0)
+    if (lod_log && !depth_only && !shadow_layout && eng.frame_number_ % 120 == 0)
         log::infof("[mesh-lod] parts drawn from the CPU: %zu whole, at levels 1..8: %zu %zu %zu %zu %zu %zu %zu %zu; %zu too small or far cut; %zu triangles instead of %zu",
                    lod_parts[0], lod_parts[1], lod_parts[2], lod_parts[3], lod_parts[4], lod_parts[5], lod_parts[6], lod_parts[7], lod_parts[8],
                    lod_parts[kMeshLods + 1], lod_tris[0], lod_tris[1]);
@@ -904,7 +925,7 @@ VulkanEngine::CastleMeshGpu VulkanEngine::PlaceStreamState::make_far(VulkanEngin
     if (S.far_ver.size() <= slot) { S.far_ver.resize(slot + 1); S.fresh.resize(slot + 1, 0); }
     FarPrep& F = S.prep[lmi];
     if (!F.done) prep_far(E, lmi);
-    if (F.whole) { S.lm_place[lmi] = -1; F = FarPrep{}; return E.make_mesh_part(lm); }
+    if (F.whole) { S.lm_place[lmi] = -1; F = FarPrep{}; return E.sys<PackagesSys>().make_mesh_part(lm); }
     const bool fine = F.fine;
     game::LevelMesh& fm = F.fm;
     CastleMeshGpu shell{};

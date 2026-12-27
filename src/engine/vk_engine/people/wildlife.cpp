@@ -8,6 +8,10 @@
 // VIBE_TEST_WILD=<kind 0 deer 1 hare 2 crow>,<metres>,<mode 0 graze 1 walk 2 alert 3 flee>[,<turn deg>]: a group of it held before the eye (it does
 // not run away; with 3 it runs on the spot).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/people/cat_mesh.h"
 #include "engine/vk_engine/people/dogs.h"
@@ -79,30 +83,30 @@ void load(VmaAllocator allocator, VkDevice device) {
 }
 }  // namespace
 
-void VulkanEngine::destroy_wildlife() {
+void SharksSys::destroy_wildlife() {
     Herds& S = H();
-    for (auto& s : S.set) if (s.buffer) vmaDestroyBuffer(allocator_, s.buffer, s.memory);
-    if (S.joints) vmaDestroyBuffer(allocator_, S.joints, S.joints_mem);
-    if (S.shadow) vkDestroyPipeline(device_, S.shadow, nullptr);
-    if (S.shadow_vert) vkDestroyShaderModule(device_, S.shadow_vert, nullptr);
+    for (auto& s : S.set) if (s.buffer) vmaDestroyBuffer(eng.allocator_, s.buffer, s.memory);
+    if (S.joints) vmaDestroyBuffer(eng.allocator_, S.joints, S.joints_mem);
+    if (S.shadow) vkDestroyPipeline(eng.device_, S.shadow, nullptr);
+    if (S.shadow_vert) vkDestroyShaderModule(eng.device_, S.shadow_vert, nullptr);
     S = Herds{};
 }
 
 // A shot, a blast (combat.cpp fire_projectile, fx.cpp spawn_explosion): whoever hears it runs.
-void VulkanEngine::wildlife_noise(glm::vec3 at, float reach) { if (!off()) H().world.scare(at, reach); }
+void SharksSys::wildlife_noise(glm::vec3 at, float reach) { if (!off()) H().world.scare(at, reach); }
 
-void VulkanEngine::wildlife_tick(float dt) {
+void SharksSys::wildlife_tick(float dt) {
     Herds& S = H();
     if (off() || !globe::current().home) return;
     CPU_SCOPE("+wildlife");
     using Timer = std::chrono::steady_clock; const auto t0 = Timer::now();
-    const glm::vec3 eye = player_.eye_position();
-    if (!S.tried) load(allocator_, device_);
+    const glm::vec3 eye = eng.player_.eye_position();
+    if (!S.tried) load(eng.allocator_, eng.device_);
     if (!S.cpu) return;
-    const auto ground = [this](float x, float z) { return people_ground(x, z); };
+    const auto ground = [this](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); };
     const auto land = [&](float x, float z) {
         wild::Land l; l.y = ground(x, z);
-        const float wl = rt_.water_level, e = 1.5f, gx = ground(x + e, z) - l.y, gz = ground(x, z + e) - l.y, slope = std::sqrt(gx * gx + gz * gz) / e;
+        const float wl = eng.rt_.water_level, e = 1.5f, gx = ground(x + e, z) - l.y, gz = ground(x, z + e) - l.y, slope = std::sqrt(gx * gx + gz * gz) / e;
         // (dead level is a floor somebody laid - a plot, a yard, a runway: no place for them)
         l.ok = l.y > wl + 1.0f && slope < 0.75f && slope > 0.0015f && world_highway_distance(x, z) > 9.0f;
         l.wood = std::clamp(world_forest(x, z, l.y, 1.0f / std::sqrt(1.0f + slope * slope), wl), 0.0f, 1.0f);
@@ -110,15 +114,15 @@ void VulkanEngine::wildlife_tick(float dt) {
     };
     // whom they fear: whoever walks or drives here - people, cars, the player
     S.threats.clear();
-    const float mine = glm::length(player_.velocity);
+    const float mine = glm::length(eng.player_.velocity);
     S.threats.push_back({ eye - glm::vec3(0, 1.6f, 0), mine > 9.0f ? 1.7f : mine > 3.2f ? 1.25f : mine < 0.3f ? 0.75f : 1.0f });
     // (the other players as well, and the session's clock: every machine has the same herds, doing the same - npc/wildlife.h plan_of)
-    if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.dying_t < 0.0f && S.threats.size() < 24) {
+    if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars) if (a.id && a.dying_t < 0.0f && S.threats.size() < 24) {
         const glm::vec3 at(a.st.px, a.st.py - 0.9f, a.st.pz); const float v = std::sqrt(a.st.vx * a.st.vx + a.st.vz * a.st.vz);
         if (glm::distance(at, eye) < 320.0f) S.threats.push_back({ at, v > 9.0f ? 1.7f : v > 3.2f ? 1.25f : v < 0.3f ? 0.75f : 1.0f });
     }
-    if (net_ && net_->clock_known()) S.world.now = net_->session_ms() * 0.001;
-    for (const npc::View& v : npc_views_) {
+    if (eng.net_ && eng.net_->clock_known()) S.world.now = eng.net_->session_ms() * 0.001;
+    for (const npc::View& v : eng.npc_views_) {
         if (v.hidden || glm::distance(v.pos, eye) > 220.0f) continue;
         const bool car = v.kind == npc::Kind::Car;
         if (car && std::abs(v.speed) < 1.0f) continue;
@@ -129,7 +133,7 @@ void VulkanEngine::wildlife_tick(float dt) {
     if (test) {
         static bool set = false; static float clock = 0; clock += dt;
         int kind = 0, mode = 0; float away = 8, turn = 90; std::sscanf(test, "%d,%f,%d,%f", &kind, &away, &mode, &turn);
-        const glm::vec3 f = player_.forward(), r(-f.z, 0, f.x); const glm::vec2 fd = glm::normalize(glm::vec2(f.x, f.z));
+        const glm::vec3 f = eng.player_.forward(), r(-f.z, 0, f.x); const glm::vec2 fd = glm::normalize(glm::vec2(f.x, f.z));
         for (int k = 0; k < 4; ++k) {
             auto& b = S.world.a[size_t(k)];
             if (!set) { b = {}; b.kind = wild::Kind(std::clamp(kind, 0, 2)); b.seed = 991u * uint32_t(k + 1); b.rank = uint8_t(k); b.stag = kind == 0 && k == 0; b.coat = uint8_t(k == 0 ? 2 * (kind == 0) : k % 2); b.size = k == 0 ? 1.05f : 0.95f; }
@@ -142,7 +146,7 @@ void VulkanEngine::wildlife_tick(float dt) {
             b.step += dt * b.speed / glm::mix(R.stride, R.run_stride, b.run); b.down = mode == 0; b.up = mode >= 2;
         }
         set = true;
-    } else S.world.tick(dt, eye, rt_.time_of_day, S.threats, land, [this](glm::vec3 a, glm::vec3 b) { return sight_clear(a, b, 0.08f); }, ground);
+    } else S.world.tick(dt, eye, eng.rt_.time_of_day, S.threats, land, [this](glm::vec3 a, glm::vec3 b) { return eng.sys<CustodySys>().sight_clear(a, b, 0.08f); }, ground);
     dogs_tick(dt);
     const auto t1 = Timer::now();
     // ---- the bodies of this frame, for the picture and for the sun's maps
@@ -151,13 +155,13 @@ void VulkanEngine::wildlife_tick(float dt) {
         s.away_m = glm::distance(b.at, eye); s.on = b.active && s.away_m < kDrawn[b.kind] && S.set[b.kind].ok;
         if (!s.on) continue;
         const Skeleton m = wild_rig::pose(b); s.root = wild_rig::root_of(b);
-        const bool same = w.frame + 1 == frame_number_ && w.seed == b.seed * 0u + (uint32_t(b.cx) * 31u ^ uint32_t(b.rank) ^ uint32_t(b.kind) << 8);
+        const bool same = w.frame + 1 == eng.frame_number_ && w.seed == b.seed * 0u + (uint32_t(b.cx) * 31u ^ uint32_t(b.rank) ^ uint32_t(b.kind) << 8);
         s.prev = same ? w.root : s.root;
-        const VkDeviceSize at = (VkDeviceSize(frame_number_ % kFrameOverlap) * kAll + VkDeviceSize(i)) * kStride;
-        std::memcpy(S.cpu + at, &m, sizeof m); std::memcpy(S.cpu + at + sizeof m, same ? &w.bones : &m, sizeof m); vmaFlushAllocation(allocator_, S.joints_mem, at, kStride);
-        w.bones = m; w.root = s.root; w.frame = frame_number_; w.seed = uint32_t(b.cx) * 31u ^ uint32_t(b.rank) ^ uint32_t(b.kind) << 8;
+        const VkDeviceSize at = (VkDeviceSize(eng.frame_number_ % kFrameOverlap) * kAll + VkDeviceSize(i)) * kStride;
+        std::memcpy(S.cpu + at, &m, sizeof m); std::memcpy(S.cpu + at + sizeof m, same ? &w.bones : &m, sizeof m); vmaFlushAllocation(eng.allocator_, S.joints_mem, at, kStride);
+        w.bones = m; w.root = s.root; w.frame = eng.frame_number_; w.seed = uint32_t(b.cx) * 31u ^ uint32_t(b.rank) ^ uint32_t(b.kind) << 8;
     }
-    S.posed = frame_number_;
+    S.posed = eng.frame_number_;
     if (static const bool lg = std::getenv("VIBE_LOG_WILD") != nullptr; lg) {
         static float wait = 0; static double us_step = 0, us_pose = 0; static int n = 0; ++n;
         us_step += std::chrono::duration<double, std::micro>(t1 - t0).count(); us_pose += std::chrono::duration<double, std::micro>(Timer::now() - t1).count();
@@ -171,11 +175,11 @@ void VulkanEngine::wildlife_tick(float dt) {
 static int wild_level(int kind, float away_m) { const float k = kind == wild::Deer ? 1.0f : 0.45f; return away_m < 13.0f * k ? 0 : away_m < 42.0f * k ? 1 : 2; }
 
 // THE DOGS: one beside each of the nearest people with a lead in the hand.
-void VulkanEngine::dogs_tick(float dt) {
+void SharksSys::dogs_tick(float dt) {
     Herds& S = H(); static const bool none = std::getenv("VIBE_NO_DOGS") != nullptr;      // VIBE_NO_DOGS=1: no dogs on a lead
    
-    const glm::vec3 eye = player_.eye_position(); struct Near { float d; const npc::View* v; } n[dogs::kMax]; int c = 0;
-    if (!none) for (const npc::View& v : npc_views_) {
+    const glm::vec3 eye = eng.player_.eye_position(); struct Near { float d; const npc::View* v; } n[dogs::kMax]; int c = 0;
+    if (!none) for (const npc::View& v : eng.npc_views_) {
         if (v.kind != npc::Kind::Person || v.hidden || (v.item & 15) != uint8_t(npc::Item::Leash)) continue;
         const float d = glm::distance(v.pos, eye); if (d > dogs::kSeen + 10.0f) continue;
         int i = c < dogs::kMax ? c++ : dogs::kMax; if (i == dogs::kMax) { if (d >= n[i - 1].d) continue; --i; }
@@ -186,67 +190,67 @@ void VulkanEngine::dogs_tick(float dt) {
     for (int k = 0; k < c; ++k) { at[k] = -1; for (int i = 0; i < dogs::kMax; ++i) if (S.dog[i].on && S.dog[i].owner == uint32_t(n[k].v->id) + 1u) { at[k] = i; kept[i] = true; } }
     for (int k = 0; k < c; ++k) if (at[k] < 0) for (int i = 0; i < dogs::kMax; ++i) if (!kept[i]) { at[k] = i; kept[i] = true; break; }
     for (int i = 0; i < dogs::kMax; ++i) if (!kept[i]) { S.dog[i].on = S.dog[i].a.active = false; }
-    for (int k = 0; k < c; ++k) if (at[k] >= 0) { dogs::Dog& d = S.dog[at[k]]; const npc::View& v = *n[k].v; dogs::step(d, uint32_t(v.id) + 1u, v.pos, v.yaw, v.speed, dt, [this](float x, float z) { return people_ground(x, z); }); d.a.active = true; }
+    for (int k = 0; k < c; ++k) if (at[k] >= 0) { dogs::Dog& d = S.dog[at[k]]; const npc::View& v = *n[k].v; dogs::step(d, uint32_t(v.id) + 1u, v.pos, v.yaw, v.speed, dt, [this](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); }); d.a.active = true; }
 }
-void VulkanEngine::dogs_test_walker(npc::View& v) {
+void SharksSys::dogs_test_walker(npc::View& v) {
     static const char* own = std::getenv("VIBE_TEST_DOG");      // VIBE_TEST_DOG=<m>[,<ahead>]: somebody walks a dog round before the player
-    const char* tp = outdoor_test("DOG", own); if (!tp) return;
+    const char* tp = eng.sys<OutdoorSys>().outdoor_test("DOG", own); if (!tp) return;
     static glm::vec3 mid(0.0f); static float r = 5.0f, a = 0.0f, was = -1.0f, pace = 0.0f; static bool set = false;
-    if (!set) { float f = 9.0f; std::sscanf(tp, "%f,%f", &r, &f); set = true; mid = player_.position + glm::vec3(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw)) * f; }
-    const float t = anim_time_, dt = was < 0.0f ? 0.0f : std::clamp(t - was, 0.0f, 0.1f); was = t;
+    if (!set) { float f = 9.0f; std::sscanf(tp, "%f,%f", &r, &f); set = true; mid = eng.player_.position + glm::vec3(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw)) * f; }
+    const float t = eng.anim_time_, dt = was < 0.0f ? 0.0f : std::clamp(t - was, 0.0f, 0.1f); was = t;
     pace += (((std::fmod(t, 26.0f) < 18.0f) ? 1.2f : 0.0f) - pace) * (1.0f - std::exp(-dt * 3.0f)); if (pace < 0.03f) pace = 0.0f;
     a += pace * dt / r;
     const glm::vec2 p(mid.x + r * std::sin(a), mid.z - r * std::cos(a));
     v.hidden = false; v.pose = npc::Pose::Stand; v.look = uint8_t((int(npc::Dress::Civilian) << 4) | 3); v.item = uint8_t(npc::Item::Leash); v.speed = pace; v.yaw = a + 1.5707963f;
-    v.pos = v.aim = glm::vec3(p.x, people_ground(p.x, p.y), p.y);
-    if (!own) { const glm::vec3 d = glm::normalize(v.pos + glm::vec3(0.0f, 0.6f, 0.0f) - player_.eye_position()); player_.yaw = std::atan2(d.x, -d.z); player_.pitch = std::asin(d.y); }
+    v.pos = v.aim = glm::vec3(p.x, eng.sys<CarGroundSys>().people_ground(p.x, p.y), p.y);
+    if (!own) { const glm::vec3 d = glm::normalize(v.pos + glm::vec3(0.0f, 0.6f, 0.0f) - eng.player_.eye_position()); eng.player_.yaw = std::atan2(d.x, -d.z); eng.player_.pitch = std::asin(d.y); }
 }
 // Where the lead of body `owner` (a view's number + 1) is made fast on its dog; false: it has none.
-bool VulkanEngine::dog_collar(uint32_t owner, glm::vec3& at) const {
+bool SharksSys::dog_collar(uint32_t owner, glm::vec3& at) const {
     for (const dogs::Dog& d : H().dog) if (d.on && d.a.active && d.owner == owner) { at = dogs::collar(d); return true; }
     return false;
 }
 
-void VulkanEngine::draw_wildlife(VkCommandBuffer cmd, const glm::mat4& vp) {
+void SharksSys::draw_wildlife(VkCommandBuffer cmd, const glm::mat4& vp) {
     Herds& S = H();
-    if (off() || S.posed != frame_number_) return;
+    if (off() || S.posed != eng.frame_number_) return;
     for (int i = 0; i < kAll; ++i) {
         const auto& s = S.shown[i]; if (!s.on) continue;
         const wild::Animal& b = S.who(i);
         const glm::vec4 c = vp * glm::vec4(b.at + glm::vec3(0, 0.5f, 0), 1);
         if (c.w < -2.0f || std::max(std::abs(c.x), std::abs(c.y)) > c.w + 3.0f) continue;
         const auto& set = S.set[b.kind]; const auto& l = set.level[wild_level(b.kind, s.away_m)];
-        PushConstants pc{}; pc.model = s.root; pc.mvp = vp * s.root; pc.prev_mvp = (prev_view_proj_valid_ ? prev_view_proj_ : vp) * s.prev;
-        const VkDeviceAddress a = S.address + (VkDeviceSize(frame_number_ % kFrameOverlap) * kAll + VkDeviceSize(i)) * kStride;
+        PushConstants pc{}; pc.model = s.root; pc.mvp = vp * s.root; pc.prev_mvp = (eng.prev_view_proj_valid_ ? eng.prev_view_proj_ : vp) * s.prev;
+        const VkDeviceAddress a = S.address + (VkDeviceSize(eng.frame_number_ % kFrameOverlap) * kAll + VkDeviceSize(i)) * kStride;
         std::memcpy(&pc.color.x, &a, sizeof a); pc.color.z = float(b.coat); pc.color.w = 2.0f + float(b.kind); pc.tex_params = glm::vec4(-66.f, -1.f, 1.f, -1.f);
         vkCmdBindVertexBuffers(cmd, 0, 1, &set.buffer, &l.at); vkCmdBindIndexBuffer(cmd, set.buffer, set.index_at, VK_INDEX_TYPE_UINT32);
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof pc, &pc); vkCmdDrawIndexed(cmd, l.count, 1, l.start, 0, 0);
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof pc, &pc); vkCmdDrawIndexed(cmd, l.count, 1, l.start, 0, 0);
     }
 }
 
 // The pipeline for the sun's maps: the people's (clutter_shadow.cpp hands its settings over), with this mesh's one stream.
-void VulkanEngine::wildlife_shadow_init(const void* config) {
+void SharksSys::wildlife_shadow_init(const void* config) {
     Herds& S = H();
     vkpipe::GraphicsPipelineConfig c = *static_cast<const vkpipe::GraphicsPipelineConfig*>(config);
-    if (S.shadow) vkDestroyPipeline(device_, S.shadow, nullptr);
-    if (!S.shadow_vert) S.shadow_vert = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/wild_shadow.vert.spv");
+    if (S.shadow) vkDestroyPipeline(eng.device_, S.shadow, nullptr);
+    if (!S.shadow_vert) S.shadow_vert = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/wild_shadow.vert.spv");
     S.shadow = VK_NULL_HANDLE; if (!S.shadow_vert) return;
-    c.vert = S.shadow_vert; c.layout = pipeline_layout_; c.vbindings = { { 0, sizeof(Stream), VK_VERTEX_INPUT_RATE_VERTEX } };
+    c.vert = S.shadow_vert; c.layout = eng.pipeline_layout_; c.vbindings = { { 0, sizeof(Stream), VK_VERTEX_INPUT_RATE_VERTEX } };
     c.vattrs = { { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 }, { 2, 0, VK_FORMAT_R32G32_SFLOAT, 24 } };
-    S.shadow = vkpipe::build_graphics_pipeline(device_, c);
+    S.shadow = vkpipe::build_graphics_pipeline(eng.device_, c);
 }
-void VulkanEngine::draw_wildlife_shadows(VkCommandBuffer cmd, const glm::mat4& light) {
+void SharksSys::draw_wildlife_shadows(VkCommandBuffer cmd, const glm::mat4& light) {
     Herds& S = H();
-    if (off() || !S.shadow || S.posed != frame_number_) return;
+    if (off() || !S.shadow || S.posed != eng.frame_number_) return;
     bool bound = false;
     for (int i = 0; i < kAll; ++i) {
         const auto& s = S.shown[i]; if (!s.on || s.away_m > 90.0f) continue;
         const wild::Animal& b = S.who(i); const auto& set = S.set[b.kind]; const auto& l = set.level[std::max(1, wild_level(b.kind, s.away_m))];
-        if (!bound) { bound = true; vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.shadow); vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr); }
+        if (!bound) { bound = true; vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.shadow); vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_, 0, 1, &eng.scene_desc_set_, 0, nullptr); }
         PushConstants pc{}; pc.model = s.root; pc.mvp = light * s.root;
-        const VkDeviceAddress a = S.address + (VkDeviceSize(frame_number_ % kFrameOverlap) * kAll + VkDeviceSize(i)) * kStride; std::memcpy(&pc.color.x, &a, sizeof a);
+        const VkDeviceAddress a = S.address + (VkDeviceSize(eng.frame_number_ % kFrameOverlap) * kAll + VkDeviceSize(i)) * kStride; std::memcpy(&pc.color.x, &a, sizeof a);
         vkCmdBindVertexBuffers(cmd, 0, 1, &set.buffer, &l.at); vkCmdBindIndexBuffer(cmd, set.buffer, set.index_at, VK_INDEX_TYPE_UINT32);
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof pc, &pc); vkCmdDrawIndexed(cmd, l.count, 1, l.start, 0, 0);
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof pc, &pc); vkCmdDrawIndexed(cmd, l.count, 1, l.start, 0, 0);
     }
 }
 }  // namespace vibe

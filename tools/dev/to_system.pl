@@ -4,11 +4,11 @@
 # Turns the VulkanEngine methods defined in these files into a system of their own (src/engine/systems.h): their declarations go
 # from vk_engine.h to vk_engine/systems/<name>.h, `VulkanEngine::fn` becomes `<Name>::fn`, every call elsewhere `sys<Name>().fn`.
 #   1  to_system.pl Kites src/engine/vk_engine/places/kites.cpp        moves (several systems may be moved one after the other)
-#   2  to_system.pl --fix --build=build_<x>                             the changed files are compiled, and `e.` goes in wherever the
+#   2  to_system.pl --fix --build=build_<x>                             the changed files are compiled, and `eng.` goes in wherever the
 #      compiler says a member of the engine is used without an object; again until it finds nothing more. What it cannot
 #      settle (`this` handed on as the engine, a pointer to a method) is printed: by hand.
 # The compiler decides every place: a system is a nested class of the engine, so a name of the engine's is always an ERROR there
-# until it says `e.`; nothing changes its meaning silently.
+# until it says `eng.`; nothing changes its meaning silently.
 use strict; use warnings;
 my (@a, %o); for (@ARGV) { if (/^--(\w+)(?:=(.*))?$/) { $o{$1} = $2 // 1 } else { push @a, $_ } }
 sub rd { open my $f, "<:raw", $_[0] or die "$_[0]: $!"; local $/; my $t = <$f>; close $f; $t }
@@ -58,15 +58,14 @@ for my $p (@all) {
     next if !$txt{$p} || $p eq $H; my $t = $txt{$p}; my $k = mask($t); next unless $k =~ /\b(?:$re)\b/; my @ed; my $calls = 0;
     if ($mine{$p}) { push @ed, [$-[1], length("VulkanEngine"), $name] while $k =~ /\b(VulkanEngine)::(?:$re)\s*\(/g }
     # (which class's body a place is in: the last definition at the start of a line above it)
-    my @cls; push @cls, [$-[0], $1] while $k =~ /^(?!\s)(?!.*;\s*$)[^\n(=]*?\b(\w+)::~?\w+\s*\(/mg;
-    my $where = sub { my ($at, $c) = ($_[0], ""); for (@cls) { last if $_->[0] > $at; $c = $_->[1] } $c };
-    if ($mine{$p}) { while ($k =~ /(?<![\w.:])(?<!->)([a-z]\w*_)\b/g) { my ($at, $w) = ($-[1], $1); next unless $members{$w}; my $c = $where->($at);
-        my ($d) = substr($k, 0, $at) =~ /.*^(?!\s)[^\n(=]*?\bVulkanEngine::(\w+)\s*\(/ms; push @ed, [$at, 0, "e."] if $c eq "VulkanEngine" && $d && $in{$d} } }
-    while ($k =~ /(?<![\w:])($re)\s*\(/g) {
+    my @cls; push @cls, [$-[0], $1, $2] while $k =~ /^(?!\s)(?!.*;\s*$)[^\n(=]*?\b(\w+)::~?(\w+)\s*\(/mg;
+    my $where = sub { my ($at, $lo, $hi) = ($_[0], 0, scalar @cls); while ($lo < $hi) { my $z = ($lo + $hi) >> 1; if ($cls[$z][0] > $at) { $hi = $z } else { $lo = $z + 1 } } $lo ? @{$cls[$lo - 1]}[1, 2] : ("", "") };
+    if ($mine{$p}) { while ($k =~ /(?<![\w.])(?<!->)(?<!::)([a-z]\w*_)\b/g) { my ($at, $w) = ($-[1], $1); next unless $members{$w}; my ($c, $d) = $where->($at); push @ed, [$at, 0, "eng."] if $c eq "VulkanEngine" && $d && $in{$d} } }
+    while ($k =~ /(?<!\w)(?<!::)($re)\s*\(/g) {
         my ($at, $w) = ($-[1], $1); my $b = substr($k, $at > 60 ? $at - 60 : 0, $at > 60 ? 60 : $at);
         if ($b =~ /(\w+)\s*(?:\.|->)$/) { next unless $1 =~ /^(?:e|eng|engine|self|vk|this|e_|engine_|en)$/; push @ed, [$at, 0, "sys<$name>()."]; $calls = 1; next }
         next if $b =~ /(?:\bauto|\bbool|\bvoid|\bfloat|\bint|\bvec3|\bmat4)\s*[&*]?\s*$/;
-        if ($mine{$p}) { my ($d) = substr($k, 0, $at) =~ /.*^(?!\s)[^\n(=]*?\bVulkanEngine::(\w+)\s*\(/ms; next if $d && $in{$d} }
+        if ($mine{$p}) { my ($c, $d) = $where->($at); next if $c eq "VulkanEngine" && $in{$d} }
         push @ed, [$at, 0, "sys<$name>()."]; $calls = 1;
     }
     next unless @ed; for (sort { $b->[0] <=> $a->[0] } @ed) { substr($t, $_->[0], $_->[1]) = $_->[2] }
@@ -94,11 +93,15 @@ sub fix {
         my $done = 0; my $ed = 0;
         for my $p (sort keys %out) {
             my $log = rd($out{$p}); unlink $out{$p}, "$out{$p}.cmd"; my @er = grep { /\berror [CD]\d+/ } split /\r?\n/, $log; if (!@er) { delete $left{$p}; $done++; next }
-            my %at; my @o; for (@er) { if (/^(.*?)\((\d+),(\d+)\)\s*: error (C\d+): (.*)$/) { my ($f, $l, $c, $k, $msg) = ($1, $2, $3, $4, $5); $f =~ s{\\}{/}g; $f =~ s{^\Q$root\E/?}{}i; my ($w) = $msg =~ /'(?:[\w:<>]*::)?(\w+)(?:<[^']*>)?'/;
-                if ($k =~ /^C(2065|3861|2327|2597|2352|2660)$/ && $w && -f $f) { $at{$f}{$l}{$w}{$c} = 1 } else { push @o, "$f($l,$c) $k $msg" } } else { push @o, $_ } }
-            my $did = 0; for my $f (keys %at) { my @L = split /^/, rd($f); my $k = mask(join "", @L); my @K = split /^/, $k;
-                for my $l (keys %{$at{$f}}) { for my $w (keys %{$at{$f}{$l}}) { next unless engine_has($w); my ($s, $q) = ($L[$l-1], $K[$l-1]); my @pos; push @pos, $-[0] while $q =~ /(?<![\w.:])(?<!->)\Q$w\E\b/g;
-                    for (reverse @pos) { substr($s, $_, 0) = "e."; $did++ } $L[$l-1] = $s; $K[$l-1] = mask($s) } } wr($f, join "", @L) }
+            my %at; my @o; my (%this, %gone, %need); for (@er) { if (/^(.*?)\((\d+),(\d+)\)\s*: error (C\d+): (.*)$/) { my ($f, $l, $c, $k, $msg) = ($1, $2, $3, $4, $5); $f =~ s{\\}{/}g; $f =~ s{^\Q$root\E/?}{}i; my ($w) = $msg =~ /'(?:[\w:<>]*::)?(\w+)(?:<[^']*>)?'/;
+                if ($k =~ /^C(2065|3861|2327|2597|2352|2660)$/ && $w && -f $f) { $at{$f}{$l}{$w}{$c} = 1 } else { push @o, "$f($l,$c) $k $msg"; $gone{$f}{$l}{$1} = 1 if $msg =~ /'(\w+)': is not a member of 'vibe::VulkanEngine(?:::Sys<[^']*)?'/ && -f $f; $this{$f}{$l} = 1 if $k =~ /^C(2664|2672|2440|2665|2280)$/ && -f $f } } else { push @o, $_ } }
+            my $did = 0; for my $f (keys %gone) { my $t = rd($f); my @L = split /^/, $t; my %inc;      # (a method another file reaches through a pointer to the engine: E.fn, engine->fn)
+                for my $l (keys %{$gone{$f}}) { for my $w (keys %{$gone{$f}{$l}}) { my $o = owner($w) or next; $inc{$o->[1]} = 1 if $L[$l-1] =~ s/(\.|->)\Q$w\E\s*\(/$1sys<$o->[0]>().$w(/g } }
+                next unless %inc; $did++; $t = join "", @L; for my $i (keys %inc) { next if index($t, $i) >= 0; $t =~ s/(#include "engine\/vk_engine(?:\/internal)?\.h"[^\n]*\n)/$1#include "$i"\n/ or $t =~ s/(#include "[^\n]*\n)/$1#include "$i"\n/ } wr($f, $t) }
+            for my $f (keys %this) { my @L = split /^/, rd($f); my $z = 0; for my $l (keys %{$this{$f}}) { $z++ if $L[$l-1] =~ s/\*this\b/eng/g; $z++ if $L[$l-1] =~ s/([(,]\s*)this\b(?=\s*[,)])/$1&eng/g } wr($f, join "", @L) if $z; $did += $z }
+            for my $f (keys %at) { my @L = split /^/, rd($f); my $k = mask(join "", @L); my @K = split /^/, $k;
+                for my $l (keys %{$at{$f}}) { for my $w (keys %{$at{$f}{$l}}) { my $o = owner($w); my $put = "eng."; if (!engine_has($w)) { next unless $o; $put = "sys<$o->[0]>()."; $need{$f}{$o->[1]} = 1 } my ($s, $q) = ($L[$l-1], $K[$l-1]); my @pos; push @pos, $-[0] while $q =~ /(?<![\w.])(?<!->)(?<!::)\Q$w\E\b/g;
+                    for (reverse @pos) { substr($s, $_, 0) = $put; $did++ } $L[$l-1] = $s; $K[$l-1] = mask($s) } } my $t = join "", @L; for my $i (keys %{$need{$f} // {}}) { next if index($t, $i) >= 0; $t =~ s/(#include "engine\/vk_engine(?:\/internal)?\.h"[^\n]*\n)/$1#include "$i"\n/ or $t =~ s/(#include "[^\n]*\n)/$1#include "$i"\n/ } wr($f, $t) }
             $ed += $did; if (!$did) { print "BY HAND $p:\n"; my $z = 0; for (@o, map { my $f = $_; map { my $l = $_; map { "$f($l) $_ ?" } keys %{$at{$f}{$l}} } keys %{$at{$f}} } keys %at) { last if $z++ > 7; print "   ", substr($_, 0, 230), "\n" } delete $left{$p} }
         }
         print "round $round: $done right, $ed places, ", scalar(keys %left), " files left\n";
@@ -106,3 +109,4 @@ sub fix {
     unlink glob "$b/fix_*.obj";
 }
 my %has; sub engine_has { my $w = shift; if (!%has) { my $m = mask(rd($H)); $has{$1} = 1 while $m =~ /\b([A-Za-z_]\w*)\b/g } $has{$w} }
+my %own; sub owner { if (!%own) { for my $h (glob "src/engine/vk_engine/systems/*.h") { my $t = rd($h); my ($n) = $t =~ /using (\w+) = VulkanEngine::Sys</ or next; my $m = mask($t); $own{$1} = [$n, $h =~ s{^src/}{}r] while $m =~ /\b([a-z]\w*)\s*\(/g } } $own{$_[0]} }
