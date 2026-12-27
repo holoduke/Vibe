@@ -5,6 +5,8 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/world_textures.h"
+#include "engine/globe.h"
+#include "engine/home_mountains.h"
 #include "engine/river_table.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/atmosphere.h"
@@ -19,6 +21,7 @@
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/vk_engine/state/dlss.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/vk_pipelines.h"
 
 #include <GLFW/glfw3.h>
@@ -32,8 +35,8 @@ void VulkanEngine::prepare_compose_layout() {
     if (!taa_->vert_module)
         taa_->vert_module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/taa.vert.spv");
     {
-        VkDescriptorSetLayoutBinding b[18]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp; 15: the terrain's hit record; 16: the clouds' distance; 17: the planet's relief)
-        for (int i = 0; i < 18; ++i) {
+        VkDescriptorSetLayoutBinding b[kComposeBindings]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp; 15: the terrain's hit record; 16: the clouds' distance; 17: the planet's relief; 18: the clouds' shadows; 19: home's mountains from high up)
+        for (uint32_t i = 0; i < kComposeBindings; ++i) {
             b[i].binding = i;
             b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             b[i].descriptorCount = 1;
@@ -45,7 +48,7 @@ void VulkanEngine::prepare_compose_layout() {
         VkDescriptorSetLayoutCreateInfo lci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
-            .bindingCount = 18, .pBindings = b,
+            .bindingCount = kComposeBindings, .pBindings = b,
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr,
                                              &compose_->desc_set_layout),
@@ -154,7 +157,7 @@ void VulkanEngine::init_compose() {
         VkDescriptorPoolSize sizes[] = {
             { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 10 },
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots * 2 },   // + binding 10: post_fx.cpp's parameter block
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 5 },   // + 12, 13: lens_fx.cpp (lens water, shimmer), 15: the terrain's hit record, 16: the clouds' distance, 17: the planet's relief
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 7 },   // + 12, 13: lens_fx.cpp (lens water, shimmer), 15: the terrain's hit record, 16: the clouds' distance, 17: the planet's relief, 18: the clouds' shadows
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots },       // + 14: lens_fx.cpp's block (moon, lens, shimmer)
         };
         VkDescriptorPoolCreateInfo pci{
@@ -169,6 +172,11 @@ void VulkanEngine::init_compose() {
     if (!compose_->relief.ok) compose_->relief = upload_texture_from_file(device_, allocator_, graphics_queue_, graphics_queue_family_,
                                                                           "assets/planet/relief.png", VK_FORMAT_R8G8B8A8_UNORM, false);
     if (!compose_->relief.ok) log::warn("[planet] assets/planet/relief.png is missing: the land from high up is flat");
+    if (!compose_->mountains.ok) {
+        const std::vector<uint8_t> px = home_mountains::picture();
+        compose_->mountains = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_, px.data(),
+                                                         home_mountains::width, home_mountains::depth, VK_FORMAT_R8G8B8A8_UNORM, "home mountains", false);
+    }
     prepare_compose_pipelines();
     {
         VkDescriptorSetLayout layouts[kHistorySlots] = {
@@ -311,6 +319,14 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
             if (!compose_->relief.ok) ir = in;
             wa[0].dstBinding = 17; wa[0].pImageInfo = &ir;
             vkUpdateDescriptorSets(device_, 1, wa, 0, nullptr);
+            VkDescriptorImageInfo im{ texture_sampler_, compose_->mountains.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            if (!compose_->mountains.ok) im = in;
+            wa[0].dstBinding = 19; wa[0].pImageInfo = &im;
+            vkUpdateDescriptorSets(device_, 1, wa, 0, nullptr);
+            init_cloud_shadow_map();
+            VkDescriptorImageInfo is{ cloud_->shadow_sampler, cloud_->shadow_map.view, VK_IMAGE_LAYOUT_GENERAL };
+            wa[0].dstBinding = 18; wa[0].pImageInfo = &is;
+            vkUpdateDescriptorSets(device_, 1, wa, 0, nullptr);
         }
         // Exposure compute reads the same image compose shows.
         if (exposure_sets_[s]) {
@@ -366,6 +382,8 @@ void VulkanEngine::destroy_compose() {
     if (compose_->desc_pool)        vkDestroyDescriptorPool(device_, compose_->desc_pool, nullptr);
     if (compose_->relief.ok)        destroy_texture_2d(device_, allocator_, compose_->relief);
     compose_->relief = {};
+    if (compose_->mountains.ok)     destroy_texture_2d(device_, allocator_, compose_->mountains);
+    compose_->mountains = {};
     compose_->pipeline         = VK_NULL_HANDLE;
     compose_->pipeline_layout  = VK_NULL_HANDLE;
     compose_->frag_module      = VK_NULL_HANDLE;
@@ -472,16 +490,10 @@ void VulkanEngine::dispatch_exposure(VkCommandBuffer cmd) {
     // (always metered: the AgX look and the glare threshold use the average even with auto
     // exposure off. One workgroup.)
     if (!exposure_pipeline_) return;
-    const double now = glfwGetTime();
-    float dt = exposure_last_t_ > 0.0 ? float(now - exposure_last_t_) : 0.0f;
-    exposure_last_t_ = now;
-    dt = std::min(dt, 0.25f);
-    // Sky luminance estimate: the sky colour the compose pass paints.
-    const glm::vec3 sky = rt_.sky_color;
-    float sky_lum = 0.2126f * sky.r + 0.7152f * sky.g + 0.0722f * sky.b;
-    if (skybox_.hdr && skybox_.avg_lum > 0.0f) sky_lum = skybox_.avg_lum;   // what compose paints
-    sky_lum = std::max(0.05f, sky_lum);
-    struct { float dt, up, down, sky; } pc{ dt, 2.5f, 0.9f, sky_lum };
+    // (its times and the sky's luminance are in the post effects' own block: post_fx.cpp expo2, expo3)
+    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const float sun_up = float((glm::transpose(globe::frame_at(globe::current(), eye.x, eye.z)) * env_->planet_sun).y);
+    const glm::vec4 pc(glm::smoothstep(60000.0f, 500000.0f, eye.y) * glm::smoothstep(-0.25f, 0.25f, sun_up), 0.0f, 0.0f, 0.0f);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, exposure_pipeline_);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, exposure_pipeline_layout_, 0, 1,
                             &exposure_sets_[history_write_slot_], 0, nullptr);

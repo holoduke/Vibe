@@ -3303,7 +3303,6 @@ private:
     VkDescriptorSet        exposure_sets_[kHistorySlots]{ VK_NULL_HANDLE, VK_NULL_HANDLE };
     VkPipelineLayout       exposure_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipeline             exposure_pipeline_ = VK_NULL_HANDLE;
-    double                 exposure_last_t_ = 0.0;
     // World-space radiance cache (radiance_cache.cpp, rc_resolve.comp).
     static constexpr uint32_t kRadianceCacheEntries = 1u << 20;
     VkBuffer               rc_buf_[3]{};      // keys, acc, res

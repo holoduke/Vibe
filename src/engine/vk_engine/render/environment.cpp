@@ -759,8 +759,9 @@ void VulkanEngine::apply_environment(float dt) {
     // fog a few) - 2026-12-01, one haze, thinned for clear weather.
     env_->haze_k = std::clamp(1.0f + 0.6f * overcast + 2.0f * rain + fog_k + 1.5f * wx_cur_.snowfall, 1.0f, 40.0f);
     // (the sky's share of it: only real fog, not haze - and a deck's rain, thin: it closes the last degrees over the horizon, which
-    //  stood clear behind far land gone into the rain, 2026-12-27. The shader reads whole 512ths and the overcast)
-    const float veil = std::floor(512.0f * std::max(glm::smoothstep(0.45f, 0.95f, now.fog),
+    //  stood clear behind far land gone into the rain, 2026-12-27. The shader reads whole 8192ths and the
+    //  overcast: in 512ths the horizon went in fifty steps into the rain, a tiny jump each)
+    const float veil = std::floor(8192.0f * std::max(glm::smoothstep(0.45f, 0.95f, now.fog),
                                                     0.10f * glm::smoothstep(0.05f, 0.65f, rain) * glm::smoothstep(0.80f, 1.0f, overcast)) + 0.5f);
     env_->fog_veil = rt_.weather_enabled && veil > 0.0f ? veil + 0.98f * glm::clamp(overcast, 0.0f, 1.0f) : 0.0f;
     rt_.grass_wind = base.grass_wind * glm::mix(1.0f, 2.6f, wind_k);

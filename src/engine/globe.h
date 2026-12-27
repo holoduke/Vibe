@@ -16,6 +16,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -177,6 +178,8 @@ void lattice(const glm::dvec3& origin, int32_t cells[kOctaves][4], float fracs[k
 // CPU side of shaders/world_map.glsl's globe part (P: planet frame; G unit vector).
 float noise3(const glm::dvec3& p);
 float shape3(const glm::dvec3& P_m, float oct_f);       // wm_shape3
+// Pushes the fractal off the water's level: land is land and sea is sea (world_map.glsl wm_crisp).
+inline float crisp(float v) { return v + 0.11f * v / std::sqrt(v * v + 0.0016f); }
 float continent3(const glm::dvec3& G);                  // wm_continent3
 float ranges3(const glm::dvec3& G);                     // wm_ranges3
 

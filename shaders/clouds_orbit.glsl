@@ -27,6 +27,14 @@ float orbit_loose(vec3 G, float km, int k, float place) {
     if (seam > 0.) v = mix(v, orbit_noise(G + fract(way * (step_ + 1.)) * (km / kPlanetKm), km, k), seam);
     return v;
 }
+// Combed along the wind: the threads of ice cloud. (Five reads along the way of the flow, nearly a tile long.)
+float orbit_combed(vec3 G, vec3 flow, float km, int k, float place) {
+    float v = 0.;
+    float place_ = floor(place), s = km / kPlanetKm;
+    vec3 off = fract(vec3(.8191725, .6710436, .5497005) * place_) * s;
+    for (int i = -2; i <= 2; ++i) v += (1. - .28 * abs(float(i))) * orbit_noise(G + off + flow * (float(i) * .20 * s), km, k);
+    return v / 3.32;
+}
 // The way the bands of the map run at G (about a unit vector along the ground); where the map has none, along the wind.
 vec3 orbit_flow(vec3 G, vec3 e, vec3 n, float here) {
     const float s = .006;
@@ -38,9 +46,15 @@ vec3 orbit_flow(vec3 G, vec3 e, vec3 n, float here) {
     return e * (1. - clear_) + (e * -g.y + n * g.x) * (clear_ / max(k, 1e-5));
 }
 // The map at G with its outlines drawn out by some tens of kilometres this way and that: a storm has no smooth edge.
+// (Not further than the pattern is wide: drawn out by 75 km with a pattern of 85 the map folded over itself, and every fold
+//  was a hard crumbled line round the bank.)
 vec4 planet_frayed(vec3 G, vec3 e, vec3 n) {
-    float a = .024 * orbit_noise(G, 340., 4) + .010 * orbit_noise(G, 120., 3), b = .024 * orbit_noise(G, 340., 3) + .010 * orbit_noise(G, 120., 5);
-    return planet_at(normalize(G + e * a + n * b));
+    float a = .034 * orbit_noise(G, 1300., 4) + .007 * orbit_noise(G, 340., 3), b = .034 * orbit_noise(G, 1300., 3) + .007 * orbit_noise(G, 340., 5);
+    // (five reads 75 km apart: the map goes from open to closed in thirty, a front frays over a hundred and more)
+    G = normalize(G + e * a + n * b);
+    const float r = .0118;
+    return .28 * planet_at(G) + .18 * (planet_at(normalize(G + (e + .4 * n) * r)) + planet_at(normalize(G - (e + .4 * n) * r))
+                                     + planet_at(normalize(G + (n - .4 * e) * r)) + planet_at(normalize(G - (n - .4 * e) * r)));
 }
 // The larger patterns (tiles of 900 to 130 km), the same for the drawn picture and for the towers one flies among.
 float orbit_broad(vec3 G, vec3 flow) {
@@ -78,7 +92,9 @@ void window_bake(ivec2 px) {
     float f62 = orbit_loose(G, 62., 3, 9. * broad);
     float fine = (.56 * f62 + .44 * orbit_loose(G, 23., 4, 9. * broad + 7. * f62) * (1. - smoothstep(60000., 160000., d))) * (1. - smoothstep(200000., 500000., d));
     // (short of closed where it does not rain: a closed one is a flat slab from the air)
-    imageStore(out_window, px, vec4(min(stand_cover(orbit_stand(s.x, broad + .8 * fine)), mix(.90 + .40 * fine, 1., smoothstep(.12, .42, s.y))), s.y, s.z, clamp(.8 * broad, -.5, .5)));
+    // (and no deck at all under an open sky: a patch of one was a slab with cut edges, 20 km long, over an empty sea)
+    float most = mix(mix(.655, .90 + .40 * fine, smoothstep(.50, .70, s.x)), 1., smoothstep(.12, .42, s.y));
+    imageStore(out_window, px, vec4(min(stand_cover(orbit_stand(s.x, broad + .8 * fine)), most), s.y, s.z, clamp(.8 * broad, -.5, .5)));
 }
 
 // How high the cloud stands over G: 0 its edge, 1 a closed bank, above that its towers. `foot`: metres a pixel; patterns finer
@@ -135,18 +151,36 @@ vec4 orbit_clouds(vec3 G, float foot, float incidence, vec3 sunP, float solar, v
         shade = smoothstep(.05, .8, max(h1, .9 * h2)) * min(reach, 1.6) * .30 * smoothstep(.0, .12, solar);
     }
     // The high ice cloud: long pale veils over the storms and along the strong winds.
+    // They reach out over the edge of the bank they come from: no front ends in a line.
     float veil = 0.;
-    if (s.w > .02) {
-        veil = s.w * smoothstep(-.16, .30, band + .4 * broad + .22 * thread) * .50;
-    }
-    // Thin at its edge, where the sea shows through, closed only where it stands thick.
+    { float reach_ = max(.62 * s.w * (.35 + .65 * smoothstep(.40, .62, s.x)), smoothstep(.50, .86, s.x));
+      if (reach_ > .02) {
+        // (read at a place bent by the larger patterns: a tile beside its like was a row of small even ripples over the sea)
+        vec3 bent = G + (e * broad + n * (.8 * band - .5 * broad)) * .045;
+        float c1 = orbit_combed(bent, flow, 190., 2, 0.), c2 = f < 9000. ? orbit_combed(bent, flow, 47., 5, 0.) * (1. - smoothstep(4000., 9000., f)) : 0.;
+        float comb = 2.4 * c1 + 1.4 * c2 + .6 * band + 1.0 * broad;
+        veil = reach_ * exp(3.2 * comb - 1.1);
+        veil = veil / (veil + 1.) * .85;
+      } }
+    // HOW THICK IT IS makes the picture (2026-12-27: a bank was all white from its edge on, a cut-out of paper). A cloud throws
+    // back depth / (depth + 13) of the light, so its grey goes on from the first wisp of haze, where the sea shows through, to the
+    // white of a tower ten kilometres high; and the patterns are in the depth, as factors.
     float x = max(h, 0.);
-    float a = (1. - exp(-(1.1 * x + 5.2 * x * x))) * .97;
+    float grain = 0.;
+    { float place = 9. * broad + 3., w1 = 1. - smoothstep(.05, .25, f / 27000.), w2 = 1. - smoothstep(.05, .25, f / 9000.);
+      if (w1 > 0.) { float v = orbit_loose(G + flow * (.002 * thread), 27., 2, place); grain += w1 * 1.5 * v; place += 6. * v; }
+      if (w2 > 0.) grain += w2 * 1.2 * orbit_loose(G, 9., 1, place); }
+    // (where it rains the cloud is kilometres thick, whatever its patterns)
+    float wet = smoothstep(.05, .45, s.y);
+    x += .42 * wet * smoothstep(.66, .95, s.x) * exp(-1.2 * x);
+    float depth = 26. * x * x * exp(1.9 * band * max(arms, wet) + 1.1 * thread * max(arms, wet) + 1.15 * grain + .55 * broad) * (1. + .6 * wet);
+    float back = depth / (depth + 13.);
+    float a = 1. - (1. - back) * (1. - back);
     float lit = smoothstep(-.05, .05, solar);
-    // The light: a thick bank throws back more of it than a thin sheet; its towers catch the sun and shade their own far side.
-    float bright = clamp((.52 + .34 * smoothstep(.1, 1.5, h)) * (1. + clamp(relief, -.62, .45)) * (1. + arms * (.75 * band + .16 * thread)), .16, 1.0);
-    vec3 col = (sun_l * (.045 + .092 * max(solar, 0.)) * lit * bright + amb * (.30 + .22 * bright)) * kOrbitWhite;
-    vec3 ice = (sun_l * (.036 + .055 * max(solar, 0.)) * lit + amb * .36) * kOrbitWhite;
+    float bright = clamp(back * 1.05 * (1. + clamp(relief, -.60, .30) * (.35 + .65 * back)), 0., 1.) / max(a, .02);
+    vec3 col = (sun_l * (.045 + .092 * max(solar, 0.)) * lit * bright + amb * (.12 + .42 * bright)) * kOrbitWhite;
+    vec3 ice = (sun_l * (.045 + .092 * max(solar, 0.)) * lit * .86 + amb * .48) * kOrbitWhite;
     vec4 c = vec4(col * a, a);
-    return vec4(mix(c.rgb, ice, veil * (1. - .6 * a)), 1. - (1. - a) * (1. - veil));
+    float over = veil * (1. - .55 * a);
+    return vec4(mix(c.rgb, ice, over), 1. - (1. - a) * (1. - over));
 }

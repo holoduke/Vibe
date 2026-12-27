@@ -227,9 +227,12 @@ float continent3(const glm::dvec3& G) {
     const glm::dvec3 q = G * 2.6712;
     const glm::dvec3 bend = glm::dvec3(noise3(q * 2.3 + glm::dvec3(5.2)), noise3(q * 2.3 + glm::dvec3(91.7)), noise3(q * 2.3 + glm::dvec3(33.1))) - glm::dvec3(0.5);
     float v = (fbm3d(q + bend * 0.55 + glm::dvec3(21.3)) - 0.5f) * 1.25f;
-    if (std::abs(v) > 0.37f) return v;
+    v = crisp(v);
     const glm::dvec3 k = G * 6360.0;
-    v += (fbm3d(k * 0.011 + glm::dvec3(8.9)) - 0.5f) * 0.16f;
+    if (v < 0.0f)
+        v = glm::mix(v, std::max(v, -0.015f), float(smooth(0.54, 0.76, double(0.7f * noise3(k * 0.0046 + glm::dvec3(52.7)) + 0.3f * noise3(k * 0.017 + glm::dvec3(11.9))))));
+    if (std::abs(v) > 0.42f) return v;
+    v += (fbm3d(k * 0.011 + glm::dvec3(8.9)) - 0.5f) * (0.20f + 0.36f * noise3(k * 0.0017 + glm::dvec3(3.7)));
     v += ((0.5f * noise3(k * 0.35 + glm::dvec3(61.0)) + 0.25f * noise3(k * 0.71 + glm::dvec3(78.1)) + 0.125f * noise3(k * 1.435 - glm::dvec3(9.4))) / 0.875f - 0.5f) * 0.05f;
     return v;
 }

@@ -226,7 +226,7 @@ void VulkanEngine::init_cloud_shadow_map() {
         VkImageCreateInfo ici{};
         ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         ici.imageType = VK_IMAGE_TYPE_2D;
-        ici.format = VK_FORMAT_R16_SFLOAT;
+        ici.format = VK_FORMAT_R16G16_SFLOAT;      // r: the extent round the camera, g: eight times as wide
         ici.extent = { 512, 512, 1 };
         ici.mipLevels = 1; ici.arrayLayers = 1;
         ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -239,7 +239,7 @@ void VulkanEngine::init_cloud_shadow_map() {
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = cloud_->shadow_map.image;
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        vci.format = VK_FORMAT_R16_SFLOAT;
+        vci.format = VK_FORMAT_R16G16_SFLOAT;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         vk_check(vkCreateImageView(device_, &vci, nullptr, &cloud_->shadow_map.view), "cloud shadow map view");
         VkSamplerCreateInfo si{};
@@ -550,7 +550,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
                            direct, glm::clamp(rt_.cloud_scale, 0.3f, 4.0f));
     pc.params3 = glm::vec4(glm::clamp(rt_.cloud_base_m, 400.0f, 8000.0f), glm::clamp(rt_.cloud_tower_m, 300.0f, 12000.0f),
                            glm::clamp(rt_.cloud_softness, 0.01f, 1.0f), glm::clamp(rt_.cloud_erosion, 0.0f, 1.0f));
-    pc.light_col = glm::vec4(rt_.sun_color, std::min(env_->overcast, 0.999f) + 2.0f * std::floor(16.0f * glm::clamp(env_->far_rain, 0.0f, 1.0f) + 0.5f));   // w: how grey the deck is (rain clouds are grey, not sky-blue), + 2 x sixteenths of rain curtains far off
+    pc.light_col = glm::vec4(rt_.sun_color, std::min(env_->overcast, 0.999f) + 2.0f * std::floor(1024.0f * glm::clamp(env_->far_rain, 0.0f, 1.0f) + 0.5f));   // w: how grey the deck is (rain clouds are grey, not sky-blue), + 2 x 1024ths (of sixteen steps the first hid half the sky in one frame) of rain curtains far off
     {
         // The cloud field is a function of home coordinates (m east / south of home) plus the
         // wind's travel, the same on every chart and in orbit.
@@ -714,6 +714,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
             run(2,gx,gy,1); break;
         case 3:
             if (update.partial_shadow) pc.params2.x += 64.f;
+            if (!continuous) pc.params2.x += 128.f;       // (the wide map whole, not an eighth of it)
             run(3,64,64,1); break;
         case 10: run(10,lx,ly,1); break;
         case 4: run(4,20,14,160); break;

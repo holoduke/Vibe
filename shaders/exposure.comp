@@ -30,10 +30,8 @@ layout(std430, set = 0, binding = 2) buffer Exposure {
 layout(std430, set = 0, binding = 3) buffer PostFxB { PostFxData d; } pfx;
 
 layout(push_constant) uniform PC {
-    float dt;
-    float speed_up;
-    float speed_down;
-    float sky_lum;
+    float space;       // 1: from space with the sun on the planet below (post.cpp dispatch_exposure)
+    float pad0, pad1, pad2;
 } pc;
 
 shared uint s_hist[256];
@@ -79,6 +77,9 @@ void main() {
             run += c;
         }
         float lg_avg = (sumw > 0.0) ? acc / sumw : -2.5;
+        // From space the exposure is the one for daylight, as on a real photograph. It went by how much white was in view: with
+        // rain at home the storms on the other side of the ocean turned grey (2026-12-27).
+        lg_avg = mix(lg_avg, clamp(lg_avg, log2(.22), log2(.34)), pc.space);
         float avg = exp2(lg_avg);
         // The reference's target, in its units (avg_r): 0.104 / avg_r, lowered by the dark-scene
         // curve and the indoor term. expo.w scales Vibe's luminance to those units so that the

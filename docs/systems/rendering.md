@@ -799,7 +799,7 @@ Seen on a flight from orbit to the ground through each kind of weather:
   of it, grey, and the same whichever way one looks. Thick air (fog, mist, snowfall: `haze_k` from 3 on) keeps its paleness but is
   even in all directions as well: looking down into a fog was looking into black.
 - **The rain's air stands before the sky too**: the fog's veil (`compose.frag` `fog_before`, packed by `environment.cpp` `fog_veil`,
-  now in 512ths so it comes in without steps) has a thin share for a deck's rain, up to the clouds. The sky fill, the far
+  now in 8192ths so it comes in without steps) has a thin share for a deck's rain, up to the clouds. The sky fill, the far
   land's fade (`tgt`) and the clouds over far land go through the same function: whichever is left out shows as a bright thread
   along the horizon. Every sky that goes into the picture, or is taken out of it at an edge, is `sky_in_fog`; only the stars and the moon are added after (`sky_held`).
 - **The cooling towers' steam** (`fx_volume.frag`, kind 3) was lit as at noon: 0.40 under a closed deck.
@@ -832,6 +832,17 @@ Seen on a flight from orbit to the ground through each kind of weather:
   with green along the rivers, rock on the ranges, snow on their crests, lower toward the poles.
 - Near home (60 - 140 km) its rivers go: the walked country has its own.
 - A lake or bay near the coast is water of its own colour from the start (`inland`): it was turquoise from 40 km up and turned dark on the way down.
+- **A coast that is one** (2026-12-27, `world_map.glsl` `wm_continent` / `wm_continent3`, twins in `terrain.cpp` / `globe.cpp`): the real
+  ground, not only its picture. The fractal lay within a few metres of the water for a thousand kilometres, a swamp from orbit;
+  `wm_crisp` pushes it off that level. The sea east of home was a disc with a ruled shore: from 7.5 km out capes of 5 - 25 km, from 45 km
+  gulfs and peninsulas of 50 - 100 km, further off groups of islands. Within 7.5 km of home, where everything built stands, nothing moved. The coast leans east, away from
+  the long range. Test `[coast]`: no cut in it anywhere.
+- **A ruled line through a lake** was rounding: `pl_h21` / `pl_hash` without `precise` gave one corner of the lattice as 0 in one cell and
+  as 1 in the next (the ground's own `hash21` had it before).
+- **Climate in belts** (`pr_dry`, `pr_colour`): rain forest, meadow, savanna, steppe, desert, needle woods, tundra, ice, by latitude and
+  two slow patterns. The patches are cut from `pl_patches`, each octave turned (on one lattice they were squares).
+- **Home's mountains from high up** (`engine/home_mountains.h`, compose binding 19): the long range and Mount Bruna are no part of the
+  world formula, so above 40 km they were gone. One picture of 2048 x 384 made at start: height, summer snow, slope.
 - **To work on it without the game**: `tools/planet/land_preview.cpp` draws any piece of it from above on the processor.
 
 ### Clouds seen from among and above them (2026-12-27, second round)
@@ -868,6 +879,29 @@ The owner: "superb quality of clouds. Mega realistic and not jerky". What was wr
   has banks in it. From 10 to 50 km over the clouds the towers gather in those banks (`climbed` in `sample_cloud`), the picture comes in
   over 24 to 170 km, and as bright as the towers (it was half as bright: a closed deck went grey).
   Without the closed sheet where it does not rain (`open_top`): cut out by the window's texels it was a heap of flat shards.
+- **Every cloud has its shadow, however far** (the shadow map reached 8 km). The map (`shadow_map()`, 512 x 512, RG16F) holds two: r the
+  16 km round the camera, g 131 km, an eighth of it renewed each frame. `cloud_shadow()` in `scene_ubo.glsl` goes from the one to the other
+  (land, water, trees, fog), `compose_planet.glsl` reads both for the land and the sea past the walked country (`lfx.cloud_shade`, binding 18).
+  Further off than 64 km, and all of it from 150 to 400 km up, the cloud pass lays the shade under the single clouds itself ("THE SHADOWS
+  UNDER THEM" in `cumulus()`: six samples from the ground toward the sun).
+- **Towers like a pile of terraces from the air.** The march strode 1.9 steps through empty air and looked in the first step of the stride
+  only: an edge in the rest was met at the next stride's start, whatever the ray's own offset. It looks in the whole stride now, and what it
+  finds is walked at the step (`walk`). Half the step only halved the terraces: look for a gap before paying for samples. The creases of the
+  coarse volumes went with it (`lab_round`, two reads for one; the soft kernel in `macro()`, bake only).
+- **Distant clouds.** Their billows go on to 42 km (was 18; `detailWeight`: the finest ones still end at 18), the air before them is as thin
+  as it is where the ray runs (`thin_air`), and its colour is that of the sky just over the horizon as it stands from that height (`sunk`):
+  from an airliner's height they were dark blue lumps before a pale sky.
+- **Banks like paper cut-outs from orbit** (`clouds_orbit.glsl`). Three causes. *Thickness*: a bank was all white from its edge on;
+  now the patterns are factors of its optical depth and it throws back depth / (depth + 13) of the light, so it goes from a wisp the sea
+  shows through to the white of a storm's towers. *Its outline*: `planet_frayed` shifted the map by 75 km with a pattern 85 km wide, the map
+  folded over itself and each fold was a hard crumbled line; the shift stays smaller than the pattern, and five reads widen the edge of a
+  front to some 150 km. *Nothing round it*: veils of ice cloud, combed along the wind (`orbit_combed`), reach out over the edge.
+- **From space the exposure is daylight's** (`exposure.comp` `space`, 60 to 500 km up with the sun on the planet below). It went by how much
+  white was in view: with rain at home the storms beyond the ocean turned grey. The local contrast (`ltm_strength`) goes to a tenth by 250 km:
+  it made the middle of every large bank grey and its edge white.
+- **The horizon in heavy rain** was a ruled line: the way to it is a hundred kilometres of rain and lets nothing through (`fog_before`: near
+  the horizon by 0.007, not 0.05). Inside the deck that air is gone. Its amount goes to the shader in 8192ths (in 512ths: fifty small jumps
+  while the weather turned). The rain curtains far off (`light_col.w`) go in 1024ths: of sixteen steps the first hid half the sky in one frame.
 - **Rain out of a blue sky above the clouds.** The rain and snow now end at the top of the closed deck (`falls` in `environment.cpp`: .10 to
   .26 of the tower height over the cloud base); the light and the fog go over more slowly, as before.
 - **A weave in the clouds seen from space.** A noise tile of 8.5 km repeats dozens of times in a view from 300 km. `orbit_loose` in [clouds_orbit.glsl](../../shaders/clouds_orbit.glsl) reads another part of the tile from one region to the next, with a soft seam, at every scale from 130 km down. `planet_frayed` draws the outlines of the storms out, and their closed banks have arms and threads (`band`, `thread`); they were flat white slabs. The window round the eye reads the same functions: both must, or a bank jumps when one comes down to it.
@@ -936,7 +970,7 @@ What was changed:
 
 - **The field is a function of the place on the planet.** `atmosphere.cpp` works out the camera's home coordinates (`globe::home_az(globe::to_planet(chart, x, z))`, double precision) plus the wind's travel, and hands the shader pieces that are exact in a float: the weather lattice's cell and the place in it (`wx_a`, `wx_b` for the second octave), the shape texture's coordinate at the camera (`shape0`), and how the engine's axes lie in home's (`jmat`, from differences of the same map). `clouds.comp` adds the small offset from the camera (`home_off`). The weather hash takes whole cells (`wx_hash`). Checked: the same place from home's chart and from a near chart (`VIBE_TEST_NEAR_CHART=1`, 4.2 km out, wind 0) - the same clouds, cloud for cloud.
 - **Curvature round the camera**: `altitude()` and `hit_shell()` take the planet's drop-off from the camera's ground point.
-- **The cloud shadow map wraps and follows the camera**: 16384 m (was 6144), texel (i, j) holds the point congruent to it modulo the extent that is nearest the camera (`shadow_map()`); `scene_ubo.glsl cloud_shadow()` reads it with a repeating sampler at `g / kCloudShadowExtent` and fades the shadows out toward the map's edge (keep `kCloudShadowExtent` in step in `scene_ubo.glsl` and `atmosphere.cpp`). No origin has to be passed: a point keeps its texel while the camera moves.
+- **The cloud shadow map wraps and follows the camera**: 16384 m (was 6144; since 2026-12-27 a second one of 131 km beside it, see "Clouds seen from among and above them"), texel (i, j) holds the point congruent to it modulo the extent that is nearest the camera (`shadow_map()`); `scene_ubo.glsl cloud_shadow()` reads it with a repeating sampler at `g / kCloudShadowExtent` and fades the shadows out toward the map's edge (keep `kCloudShadowExtent` in step in `scene_ubo.glsl` and `atmosphere.cpp`). No origin has to be passed: a point keeps its texel while the camera moves.
 - **Clouds in front of high ground**: from below the layer, a land pixel whose point lies above the cloud base is marched too, up to the land (`t_land`); the clouds-over-land pass (`frame.cpp`, `compose.frag CLOUDS_OVER`) now runs from below the layer as well and discards every pixel the cloud pass left empty.
 - **Strides through empty weather**: `sample_cloud` returns -1 where the weather map has no cloud at any height; the march then strides half a kilometre and more, and the step that finds weather after such a stride goes back and walks it at the normal step (`stride_back`, `walk_until`).
 - **The light taps are jittered** within their stretch, per pixel and frame.

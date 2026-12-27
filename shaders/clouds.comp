@@ -70,7 +70,7 @@ layout(set = 0, binding = 6, r16f) uniform writeonly image3D o_shape;
 layout(set = 0, binding = 7, r16f) uniform writeonly image3D o_detail;
 // Mode 3: how much direct sunlight the cloud layer lets through to the
 // ground, as a map of the land (scene_ubo.glsl cloud_shadow reads it).
-layout(set = 0, binding = 8, r16f) uniform writeonly image2D o_shadow;
+layout(set = 0, binding = 8, rg16f) uniform image2D o_shadow;      // r: 16 km round the camera, g: 131 km (scene_ubo.glsl)
 
 layout(push_constant) uniform PC {
     mat4 inv_vp;
@@ -180,6 +180,7 @@ float hvalue(ivec2 cell0, vec2 p) {
 }
 // Above the layer the view pass receives a camera-relative ray basis
 // and the rotation from the eye's ground frame to the planet frame.
+const float kCloudShadowNear = 16384.0;      // m (scene_ubo.glsl, atmosphere.cpp kCloudShadowExtent)
 bool above_clouds() { return cloud_above_layer(pc.eye.y,pc.params3.x,pc.params3.y); }
 vec3 cloud_ray(vec2 uv) {
     vec2 ndc = uv * 2.0 - 1.0;
@@ -300,7 +301,7 @@ float sample_cloud(vec3 p, bool detail) {
     float away2 = dot(out_there, out_there);
     // (and by the height, 10 to 50 km over the clouds: the towers under the eye gather in the banks that the picture from space
     //  has there before that picture comes in - whole bands of cloud stood in an open sky at once)
-    float climbed = pc.sun.w == 2.0 && above_clouds() ? smoothstep(10000., 50000., pc.eye.y - base_alt - tallest) : 0.;
+    float climbed = (pc.sun.w == 2.0 || pc.sun.w == 3.0) && above_clouds() ? smoothstep(10000., 50000., pc.eye.y - base_alt - tallest) : 0.;
     if (away2 > kLocalSky.x * kLocalSky.x || climbed > 0.) {
         float d = max(sqrt(away2), 1.);
         if (pc.sun.w == 2.0 && above_clouds()) out_there *= kPlanetR * atan(d, kPlanetR + p.y) / d;
@@ -352,7 +353,9 @@ float sample_cloud(vec3 p, bool detail) {
     }
     deck *= 0.45 + 0.35 * base;
     if (pc.params.z > 0.) {
-        float detailWeight = detail ? 1. - smoothstep(9500., 18000., length(p - pc.eye.xyz)) : 0.;
+        float far_ = length(p - pc.eye.xyz);
+        // (to 42 km, not 18: the clouds further off were smooth lumps of wool)
+        vec2 detailWeight = detail ? 1. - smoothstep(vec2(9500., 18000.), vec2(18000., 42000.), vec2(far_)) : vec2(0.);
         // (0.45 of a cell, not 1.35: the shift changes by a whole cell over one cell in places, and a cloud there was drawn out
         //  into slabs, like the grain of wood from above)
         float formation = lab_shape(ho + drift * (kShapePeriod*size*.45),hp,map_cov,base,detailWeight);
@@ -399,6 +402,14 @@ vec2 hit_shell(vec3 ro, vec3 rd, float a) {
     return cloud_shell(kPlanetR, ro.y, rd.y, a);
 }
 
+// The air a ray of `far` metres goes through, as metres of it at the clouds' height: thinner the higher the ray runs (scale
+// height 8.5 km). Clouds a hundred kilometres off, seen from an airliner, were darker than the haze behind them: they were
+// drowned in as much air as if one stood on the ground.
+float thin_air(float far, float h1, float h2, float above_top, float incidence) {
+    float a = max(min(h1, h2), 0.) / 8500., b = max(h1, h2) / 8500.;
+    float mean = b - a > .01 ? (exp(-a) - exp(-b)) / (b - a) : exp(-a);
+    return min(far * mean * 1.25, cloud_air_path(far, above_top, incidence));
+}
 bool clear_layer() {
     return pc.params.y <= 0. || pc.params.x <= 0.;
 }
@@ -495,7 +506,10 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
     // What far clouds fade into: the sky in this direction.
     // (looking down: the air under the horizon is as the sky just over it. The table's own value down there is the bare
     //  ground's glare, and clouds seen from above were burnt out by it)
-    float elev = max(asin(clamp(rd.y, -1.0, 1.0)), .035);
+    // (and the horizon sinks as one climbs, 3.5 degrees at 12 km: the clouds down there took the blue from well over it, dark
+    //  against the pale light they stand in)
+    float sunk = min(sqrt(2. * max(cam_alt, 0.) / kPlanetR), .075);
+    float elev = max(asin(clamp(rd.y, -1.0, 1.0)), .035 - .8 * sunk * smoothstep(1500., 5000., cam_alt));
     float az = 0.0;
     if (dot(rd.xz, rd.xz) > 1e-8 && dot(sun.xz, sun.xz) > 1e-8)
         az = acos(clamp(dot(normalize(rd.xz), normalize(sun.xz)), -1.0, 1.0));
@@ -531,6 +545,25 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
             single *= open_sky;
             if (unresolved >= 1. && single < .004) t = t_far;
         }
+        // THE SHADOWS UNDER THEM. Within 64 km of the camera the ground has them from the map (scene_ubo.glsl cloud_shadow,
+        // compose_planet.glsl); beyond it, and all of it from 150 to 400 km up, they are laid under the clouds here.
+        float tg = hit_shell(ro, rd, 0.).x;
+        if (tg > 0.) {
+            vec3 g = ro + rd * tg;
+            vec2 off = abs(g.xz - ro.xz);
+            float outside = max(smoothstep(.39, .49, max(off.x, off.y) / (kCloudShadowNear * 8.)), smoothstep(150000., 400000., cam_alt));
+            groundShade *= unresolved * outside;
+            vec3 upg = normalize(vec3(g.x - ro.x, kPlanetR + g.y, g.z - ro.z));
+            float rise = dot(upg, sun);
+            if (outside * single > .004 && rise > .02) {
+                float ly = max(rise, .10), od = 0.;
+                for (int k = 0; k < 6; ++k)
+                    od += soft_edge(sample_cloud(g + sun * ((base_alt + pc.params3.y * (float(k) + .3 + .4 * noise) / 6.) / ly), false));
+                float dark = 1. - exp(-od * dens_k * kSigma * pc.params3.y / 6. / ly);
+                groundShade = max(groundShade, dark * outside * single * .66 * smoothstep(.02, .12, rise) * (1. - clamp(mod(pc.light_col.a, 2.), 0., 1.)));
+            }
+            groundShade *= exp(-thin_air(tg, cam_alt, 0., above, incidence) / 30000.);
+        } else groundShade = 0.;
     }
     // Sample the near field more finely while retaining the distant horizon.
     float step_len = cloud_step(pc.params.z > 0. ? 56.0 : 70.0, above, t_far - t_near);
@@ -546,12 +579,17 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
     // back to where the stride began and walks it at the normal step, so a cloud's near edge
     // is not jumped over. A clear sky is then a few dozen samples a pixel, not 176.
     float stride_back = 0.0, walk_until = -1.0;
+    // Between the clouds of a weather cell the stride is 1.9 steps, and the ray looks somewhere in the whole of it. What it finds
+    // there is walked at the step from the stride's start on. (It looked in the first step of the stride only: an edge in the
+    // other nine tenths was met at the next stride's start, whatever the ray's own offset - seen from the air every tower was
+    // a pile of terraces, one a stride.)
+    int walk = 0;
     for (int i = 0; i < 176; ++i) {
         if (t >= t_far || T < 0.01) break;
-        float segment = cloud_segment(t,t_far,step_len);
+        float segment = cloud_segment(t, t_far, walk > 0 ? step_len : step_len * 1.9);
         float ts = t + segment * jit;
         vec3 p = ro + rd * ts;
-        float raw = sample_cloud(p, pc.params.z == 0. || ts < 18000.);
+        float raw = sample_cloud(p, pc.params.z == 0. || ts < 42000.);
         if (raw >= 0.0 && stride_back > 0.0) { walk_until = t; t -= stride_back; stride_back = 0.0; continue; }
         if (raw < 0.0) {
             if (t < walk_until) {                     // (walking a stride again: normal steps up to where the weather was found)
@@ -561,12 +599,15 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
                 stride_back = big - step_len;
                 t += big;
             }
+            walk = 0;
             step_len = min(step_len * growth, 900.0);
             continue;
         }
         stride_back = 0.0;
         float dens = soft_edge(raw);
         if (dens > 0.001) {
+            if (walk == 0) { walk = 3; continue; }
+            walk = 3;
             // Resolve long sun rays only beyond the local light cache. In the
             // transition band both estimates contribute to a seamless blend.
             float cached = pc.params.z > 0. ? lab_weight(lab_uv(p)) : 0.;
@@ -609,7 +650,7 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
             }
             float od = dens * dens_k * kSigma * segment;
             float a_step = 1.0 - exp(-od);
-            float haze = 1.0 - exp(-cloud_air_path(ts, above, incidence) / 42000.0), kept = 1.0 - haze * haze * 0.85;
+            float haze = 1.0 - exp(-thin_air(ts, cam_alt, altitude(p), above, incidence) / 42000.0), kept = 1.0 - haze * haze * 0.85;
             L += T * mix(radiance, air_col, haze) * (a_step * kept);
             covered += T * a_step * kept;
             g_cloud_t += T * a_step * ts;
@@ -617,7 +658,8 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
             t += step_len;
             if (++hits >= 72) break;
         } else {
-            t += step_len * 1.9;                      // empty space: bigger stride
+            t += segment;
+            walk = max(walk - 1, 0);
         }
         step_len = min(step_len * growth, 900.0);     // resolution falls off with distance
     }
@@ -630,7 +672,7 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
     float alpha = mix(covered, meanCloud.a, unresolved);
     L = mix(L, meanCloud.rgb, unresolved);
     // (the shade of the clouds on the sea and the land under them: black, laid under the cloud)
-    alpha += (1. - alpha) * groundShade * unresolved;
+    alpha += (1. - alpha) * groundShade;
     return vec4(L, alpha);
 }
 
@@ -769,7 +811,7 @@ vec4 rain_shafts(ivec2 px) {
     vec3 ro = pc.eye.xyz, rd = cloud_ray((vec2(px) + .5) / vec2(imageSize(raw_clouds)));
     float base = pc.params3.x;
     if (ro.y > base || rd.y < -.03) return vec4(0.);
-    float amount = floor(pc.light_col.a * .5) / 16.;
+    float amount = floor(pc.light_col.a * .5) / 1024.;
     float t1 = min(26000., hit_shell(ro, rd, base).y), t0 = 1500.;
     if (t1 <= t0) return vec4(0.);
     float size = max(pc.params2.w, .2);
@@ -883,16 +925,12 @@ void resolve(ivec2 px) {
 // that is nearest the camera - so it covers the extent round the camera wherever the camera
 // is, and a point keeps its texel while the camera moves (scene_ubo.glsl cloud_shadow reads it
 // with a repeating sampler and the same extent - kCloudShadowExtent there).
-void shadow_map(ivec2 px) {
-    if (clear_layer()) { imageStore(o_shadow,px,vec4(1.)); return; }
-    if (pc.params2.x>=64. && ((px.x/8+px.y/8+int(pc.params2.x))&1)==1) return;
-    float ext = pc.shape0.w;
+float shadow_at(ivec2 px, float ext, int N) {
     vec2 xz = (vec2(px) + 0.5) / vec2(imageSize(o_shadow)) * ext;
     xz += ext * round((pc.eye.xz - xz) / ext);
     vec3 L = normalize(pc.sun.xyz);
     float ly = max(L.y, 0.10);
     float base_alt = pc.params3.x, tallest = pc.params3.y;
-    const int N = 32;
     float od = 0.0;
     float extinction = pc.params.y * kSigma * (tallest / float(N)) / ly;
     for (int i = 0; i < N; ++i) {
@@ -906,7 +944,22 @@ void shadow_map(ivec2 px) {
         // than 1/4096 of the direct beam can still get through.
         if (od * extinction >= cloud_shadow_limit) break;
     }
-    imageStore(o_shadow, px, vec4(exp(-od * extinction)));
+    return exp(-od * extinction);
+}
+// Two maps in one picture (2026-12-27: beyond 8 km no cloud had a shadow): r the ground near the camera, g eight times as wide,
+// for the far hills and the sea, and for the land seen from the air. The wide one is renewed an eighth at a time - all of it
+// after a jump (params2.x + 128).
+void shadow_map(ivec2 px) {
+    if (clear_layer()) { imageStore(o_shadow,px,vec4(1.)); return; }
+    bool whole = pc.params2.x >= 128.;
+    int frame = int(pc.params2.x), tile = px.x/8 + px.y/8;
+    bool near_ = whole || mod(pc.params2.x, 128.) < 64. || ((tile + frame) & 1) == 0;
+    bool wide = whole || ((px.x/8 + 3*(px.y/8) + frame) & 7) == 0;
+    if (!near_ && !wide) return;
+    vec2 v = imageLoad(o_shadow, px).rg;
+    if (near_) v.x = shadow_at(px, pc.shape0.w, 32);
+    if (wide)  v.y = shadow_at(px, pc.shape0.w * 8., 20);
+    imageStore(o_shadow, px, vec4(v, 0., 0.));
 }
 
 void main() {
