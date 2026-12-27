@@ -32,6 +32,7 @@ struct Level {
     float water_level = 0.0f;
     float road_step = 2.5f;                     // between two points of the course
     std::vector<glm::vec3> road;                // closed: after the last comes the first
+    std::vector<npc::Road::Swing> swings;       // where its lanes lie further out
     std::vector<std::pair<std::string, glm::vec3>> sites;
     std::vector<glm::vec3> run;
     std::vector<npc::TcJunction> junctions;

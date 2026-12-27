@@ -58,6 +58,8 @@
 #include "engine/vk_engine/state/car_entry.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/airfield.h"
+#include "engine/bus_line.h"
+#include "engine/gate_sites.h"
 #include "engine/quarry.h"
 #include "engine/works_depot.h"
 #include "engine/power_station.h"
@@ -171,7 +173,6 @@ void beach_music_tick(WorldSound* ws, bool there, glm::vec3 place, glm::vec3 eye
 
 void road_fit_log(const std::vector<npc::View>& views);      // (medic_world.cpp: VIBE_LOG_ROADFIT)
 void views_overlap_check(const std::vector<npc::View>& views, glm::vec3 eye);      // (vehicle_space_world.cpp: VIBE_LOG_OVERLAP_DRAWN)
-bool airfield_staff_lane_off();      // (places/gates.cpp: VIBE_NO_STAFF_LANE)
 
 // THE FACES (2026-11-29, the owner: "fix faces as well. we need at least 20 emotions"). A face had
 // a blink, eyes that look and a jaw that drops when hit. Now it has an expression: one of the
@@ -322,7 +323,6 @@ static_assert(kEmotionN == game::dialog::kMoodN, "game/dialog.h kMoods follows k
 }
 #include "engine/island_traffic.h"
 namespace vibe {
-std::vector<std::vector<glm::vec3>> mall_bus_routes();                                  // (places/crossings.cpp)
 
 namespace {
 constexpr int   kNpcBodies = 128;          // room for the nearest NPC bodies posed and drawn: everybody in the party centre's cellar (112; 2026-12-23, the owner: "draw distance of people in the club is not long enough") ...
@@ -786,49 +786,7 @@ void NpcsSys::npc_set_ground() {
     }
     // (what a walker on a navmesh path stands on beside the ground: the same ray as npc_feet_on_ground_impl's)
     eng.npc_->set_floor([this](glm::vec3 feet) { return npc_solid_under(eng.physics_.get(), feet); });
-    // The shuttle bus (npc.cpp "THE BUS"): a stop where the airfield's road meets the coast road and
-    // one by the launch pad's car park; who gets out goes to the airfield's gate, or to the car
-    // park and the pavilion. Three buses round the 12 km course: one at a stop every five minutes.
-    // (2026-12-03: a third place, where the mine's haul road leaves the coast road - bus_stop_hints, highway_furniture.cpp;
-    //  who gets out there walks up the haul road's verge. The NPC world takes any number of places.)
-    {
-        glm::vec3 mine_work(0.0f);
-        const std::vector<glm::vec2> hints = bus_stop_hints(eng.rt_.water_level, &mine_work);
-        std::vector<glm::vec3> stops{ glm::vec3(hints[0].x, 66.0f, hints[0].y), glm::vec3(hints[1].x, 36.0f, hints[1].y) };      /* (internal.h; clear of the car park ramp at z 730 .. 738) */
-        std::vector<glm::vec3> dests{ glm::vec3(1462.0f, 66.1f, -430.0f), glm::vec3(eng.launch_gate_.x - 4.0f, eng.launch_gate_.y, eng.launch_gate_.z + 5.5f) };
-        if (hints.size() > 2) { stops.push_back(glm::vec3(hints[2].x, mine_work.y, hints[2].y)); dests.push_back(mine_work); }
-        // (signs round 2: the mine's stop has a bus bay - highway.h Junction kBay; its kerb stands at the bay's back edge,
-        //  3.2 m further out than a stop at the lane's edge, whose platform laps 0.2 m onto the shoulder)
-        std::vector<float> bays(stops.size(), 0.0f);
-        { glm::vec2 ms; bool bay = false; if (hints.size() > 2 && highway::mine_stop(ms, &bay) && bay) bays[2] = highway::kBayDepth + 0.2f; }
-        // (2026-12-10: and the stops of the places' roads files - highway::bus_places, engine/place_roads.h `busstop`: the
-        //  shopping centre's on the coast road. Its riders go in at the centre's doors, by the pavement and the zebras:
-        //  places/crossings.cpp mall_bus_routes. VIBE_NO_MALL_BUS=1: the bus does not stop there.)
-        int mall_place = -1;
-        if (!std::getenv("VIBE_NO_MALL_BUS"))      // VIBE_NO_MALL_BUS=1: the bus does not stop at the shopping centre (three places, as before)
-            for (const highway::BusPlace& b : highway::bus_places()) {
-                const bool mall = b.id.find("mall") != std::string::npos || b.id == "coast";
-                const glm::vec3 mo = places::home().origin("mall", glm::vec3(0.0f));
-                if (mall && mo != glm::vec3(0.0f)) mall_place = int(stops.size());
-                stops.push_back(glm::vec3(b.at.x, eng.sys<CarGroundSys>().car_ground(b.at.x, b.at.y), b.at.y));
-                dests.push_back(mall && mo != glm::vec3(0.0f) ? mo + glm::vec3(0.0f, 0.2f, 9.0f * mall_park::kTurn) : b.dest.y != 0.0f ? b.dest : glm::vec3(b.dest.x, eng.sys<CarGroundSys>().car_ground(b.dest.x, b.dest.z), b.dest.z));
-                bays.push_back(b.bay ? highway::kBayDepth + 0.2f : 0.0f);
-                log::infof("[npc] the bus stops at %s too: (%.0f, %.0f)%s", b.id.c_str(), double(b.at.x), double(b.at.y), b.bay ? ", a lay-by either side" : "");
-            }
-        eng.npc_->set_bus(std::move(stops), std::move(dests), 3, std::move(bays));
-        // (2026-12-10: the refuges of the places' crossings that lie on the course - the shopping centre's bus stop zebra: the
-        //  lanes run 0.3 m further out beside its island, npc::World::set_islands. The island: the zebra and 5 m either side.)
-        {
-            const glm::vec3 mo = places::home().origin("mall", glm::vec3(0.0f));
-            std::vector<glm::vec3> at; std::vector<float> reach;
-            if (mo != glm::vec3(0.0f) && !std::getenv("VIBE_NO_PLACE_PACKAGES"))
-                for (const place_marks::Mark& m : place_marks_read("pkg:mall/mall.col", mo))
-                    if (m.kind == "crossing" && m.refuge && world_highway_distance(m.p.x, m.p.z) < 2.0f) { at.push_back(m.p); reach.push_back(0.5f * m.b + 5.0f); }
-            if (!at.empty()) log::infof("[npc] %zu refuge island(s) by the roads: the course's lanes move out 0.3 m beside those on it", at.size());
-            eng.npc_->set_islands(std::move(at), std::move(reach));
-        }
-        if (mall_place >= 0) eng.npc_->set_bus_routes(mall_place, mall_bus_routes(), true);
-    }       /* (the launch site's: in at the gate, past the south booth) */       // (three each way)
+    npc_bus_set(*eng.npc_, [this](float x, float z) { return eng.sys<CarGroundSys>().car_ground(x, z); });      // (the shuttle bus: engine/bus_line.cpp)
 }
 
 // THE FEET'S HEIGHT (2026-12-04, npc/foot_height.h: "people floating a bit above the ground. like 10 or 20 cm").
@@ -908,6 +866,7 @@ void NpcsSys::npc_tick(float dt) {
             pos.y -= highway::cross_fall(1.9f);
             return true;
         };
+        road.swings = gate_junction::swings<npc::Road::Swing>(road.at, road.length);      // (the lane past the airbase's junction)
         eng.npc_->set_road(npc::road_table(road));      // (a table of it, a sample a metre: npc/road_table.h - the function above is 2 us a question)
         // The pavilion by the launch pad and the pad itself: people of their own, who are only
         // there while a player is near (npc.cpp "THE ADDED SITES"). VIBE_NO_CROWD=1: without them.

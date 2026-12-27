@@ -242,7 +242,7 @@ struct Quarry::Impl {
         if (!r.empty()) append_road(w, r);
         L.stranded = partial;
         if (!partial) for (const glm::vec3& p : site.in) w.push_back(p);       // (stranded: it stops where the road it can reach ends)
-        L.drv = drive(w, kRoadEmpty);
+        take_way(L, drive(w, kRoadEmpty));
         L.next.clear();
     }
     void plan_in(Lorry& L, bool turn_first) {
@@ -256,7 +256,7 @@ struct Quarry::Impl {
     void plan_turn_home(Lorry& L) {
         std::vector<glm::vec3> a, b, c;
         turn_legs(L, a, b, c);
-        L.drv = drive(a, 2.5f);
+        take_way(L, drive(a, 2.5f));
         Lorry tmp = L;
         plan_in_from(tmp, c);
         L.next.clear();
@@ -268,7 +268,7 @@ struct Quarry::Impl {
     void plan_turn_haul(Lorry& L) {
         std::vector<glm::vec3> a, b, c;
         turn_legs(L, a, b, c);
-        L.drv = drive(a, 2.5f);
+        take_way(L, drive(a, 2.5f));
         Lorry tmp = L;
         plan_haul_from(tmp, c);
         L.next.clear();
@@ -320,7 +320,15 @@ struct Quarry::Impl {
     bool may_turn(Lorry& L, bool home) {
         if (space) {
             space->director().ask(key_of(L), 0.0f, [&] { return turn_ground(L, home); }, false, true);
-            if (!space->director().set(key_of(L)) && (L.turn_wait += kDt) < kTurnWait) return false;
+            if (!space->director().set(key_of(L))) {
+                if ((L.turn_wait += kDt) < kTurnWait) return false;
+                // (from now on it is its ground, and whoever comes stops before it - but who is still on it drives off first: a bus stood
+                //  beside a lorry that turned all the same, and neither could move again)
+                space->director().moving(key_of(L), 0.0f, [&] { return turn_ground(L, home); });
+                const ParkDirector::Ground* g = space->director().find(key_of(L));
+                if (g && L.turn_wait < 3.0f * kTurnWait)
+                    for (const ParkDirector::Step& p : g->sweep) { VBox b = p.box; b.key = key_of(L); if (!space->free(b, 0.0f)) return false; }
+            }
         }
         if (space) space->director().moving(key_of(L), 0.0f, [&] { return turn_ground(L, home); });
         L.turn_wait = 0.0f; L.turning = true;
@@ -337,8 +345,37 @@ struct Quarry::Impl {
     void plan_weigh(Lorry& L) {
         std::vector<glm::vec3> w{ L.pos };
         for (const glm::vec3& p : site.out) w.push_back(p);
-        L.drv = drive(w, kYardV);
+        take_way(L, drive(w, kYardV));
         L.next.clear();
+    }
+    // The end of a way beside its lane: `po` metres to the right over its last nine metres, and it gets there over the eleven before
+    // them - so that it stands ALONG the road. (Until 2026-12-27 it went over in its last six metres and stood askew, its tail half a
+    // metre in the lane: a car steered round it, a bus stood behind it until it left, and the road behind the bus.)
+    static void pull_over(std::vector<glm::vec3>& w, float po) {
+        constexpr float kAlong = 9.0f, kOver = 11.0f, kStep = 1.5f;
+        std::vector<glm::vec3> tail;                                       // (from the end back)
+        float left = kAlong + kOver + 2.0f;
+        while (w.size() > 1 && left > 0.0f) {
+            const glm::vec3 b = w.back(), a = w[w.size() - 2];
+            const float l = glm::distance(xz(a), xz(b));
+            if (l < 0.05f) { w.pop_back(); continue; }
+            const float use = std::min(l, left);
+            const int n = std::max(1, int(std::ceil(use / kStep)));
+            for (int k = 0; k < n; ++k) tail.push_back(glm::mix(b, a, use * float(k) / float(n) / l));
+            left -= use;
+            if (use < l) { w.back() = glm::mix(b, a, use / l); break; }
+            w.pop_back();
+        }
+        float u = 0.0f;                                                    // (metres to the end)
+        const std::vector<glm::vec3> t0 = tail;
+        for (size_t i = 0; i < t0.size(); ++i) {
+            const glm::vec2 on = i + 1 < t0.size() ? xz(t0[i]) - xz(t0[i + 1]) : i > 0 ? xz(t0[i - 1]) - xz(t0[i]) : glm::vec2(0.0f, -1.0f);
+            if (i) u += glm::distance(xz(t0[i]), xz(t0[i - 1]));
+            const glm::vec2 f = glm::length(on) > 1e-3f ? glm::normalize(on) : glm::vec2(0.0f, -1.0f);
+            const float x = std::clamp((kAlong + kOver - u) / kOver, 0.0f, 1.0f), o = po * x * x * (3.0f - 2.0f * x);
+            tail[i] = t0[i] + glm::vec3(-f.y * o, 0.0f, f.x * o);
+        }
+        w.insert(w.end(), tail.rbegin(), tail.rend());
     }
     // Haul: out of the gate, by road to the drop, pulled over on the verge.
     void plan_haul(Lorry& L) {
@@ -352,18 +389,21 @@ struct Quarry::Impl {
         const std::vector<glm::vec3> r = by_road(w.back(), to, &partial);
         if (!r.empty()) append_road(w, r);
         L.stranded = partial;
-        // (pulled over: on along the way 6 m and 2.4 m to the right - on a one-lane road, whose lane is its shoulder
+        // (pulled over: on along the way 6 m, and 2.4 m to the right of it - on a one-lane road, whose lane is its shoulder
         //  already, only 0.4 m: its edge has a wall in places)
         const glm::vec3 e = w.back(), e0 = w.size() > 1 ? w[w.size() - 2] : w.back() - glm::vec3(0.0f, 0.0f, 1.0f);
         glm::vec2 f = xz(e) - xz(e0);
         f = glm::length(f) < 1e-3f ? glm::vec2(0.0f, -1.0f) : glm::normalize(f);
-        const glm::vec2 rt(-f.y, f.x);
         const float po = on_narrow(xz(e)) ? 0.4f : 2.4f;
-        w.push_back(e + glm::vec3(f.x * 6.0f + rt.x * po, 0.0f, f.y * 6.0f + rt.y * po));
-        L.drv = drive(w, kRoadFull);
+        w.push_back(e + glm::vec3(f.x * 6.0f, 0.0f, f.y * 6.0f));
+        pull_over(w, po);
+        take_way(L, drive(w, kRoadFull));
         L.next.clear();
     }
     void set_phase(Lorry& L, Phase p) { L.phase = p; L.t = 0.0f; }
+    // Its next way. (Where it is past what it goes round is metres along the way it is ON: kept for the next one, a lorry drove all of that 2.3 m
+    // beside its line, over the weighbridge's hut and the attendant in it. 2026-12-27)
+    static void take_way(Lorry& L, Drive d) { L.drv = std::move(d); L.pass_until = -1.0f; }
     // At the end of a way that could not reach its goal: it stands; once nobody sees it, it is out of the fleet a moment and
     // comes back at the yard's way in (the `taken` path: never on top of anything), empty.
     void strand_wait(Lorry& L) {
@@ -721,7 +761,7 @@ struct Quarry::Impl {
             L.taken -= kDt; L.speed = 0.0f; L.pos = glm::vec3(9.0e5f, -20000.0f, 9.0e5f);
             if (L.taken <= 0.0f && space && !space->free(vs_box(key_of(L), site.in.front(), yaw_of(glm::normalize(xz(site.in[1]) - xz(site.in[0]) + glm::vec2(1e-6f, 0.0f))), kHalfL, kHalfW), 0.5f))
                 L.taken = 2.0f;                 // (the yard's way in is not free: a little later - never on top of anything)
-            if (L.taken <= 0.0f) { L.load = 0.0f; L.tip = 0.0f; L.pos = site.in.front(); L.yaw = yaw_of(glm::normalize(xz(site.in[1]) - xz(site.in[0]) + glm::vec2(1e-6f, 0.0f))); plan_in(L, false); set_phase(L, Phase::In); publish(L); }      // (seen at once: another one came in on the same place in the same step)
+            if (L.taken <= 0.0f) { L.load = 0.0f; L.tip = 0.0f; L.lat = L.lat_to = L.lat_slope = 0.0f; L.axle_ok = false; L.pos = site.in.front(); L.yaw = yaw_of(glm::normalize(xz(site.in[1]) - xz(site.in[0]) + glm::vec2(1e-6f, 0.0f))); plan_in(L, false); set_phase(L, Phase::In); publish(L); }      // (seen at once: another one came in on the same place in the same step)
             return;
         }
         const bool road_trip = (L.phase == Phase::In || L.phase == Phase::Haul) &&
@@ -774,7 +814,7 @@ struct Quarry::Impl {
                 if (L.phase == Phase::Haul) plan_in_from(tmp, c); else plan_haul_from(tmp, c);
                 L.pass_until = -1.0f; L.lat_to = 0.0f; ++turned_away; ++backed_out;
                 L.stranded = tmp.stranded;
-                L.drv = drive(back, 2.2f, true);
+                take_way(L, drive(back, 2.2f, true));
                 L.next.clear();
                 L.next.push_back(drive(a, 2.5f));
                 L.next.push_back(drive(b, 1.6f, true));
@@ -788,7 +828,7 @@ struct Quarry::Impl {
 
             if (L.drv.done()) {
                 if (L.next.empty() && L.stranded) { strand_wait(L); break; }
-                if (!L.next.empty()) { if (L.t > 1.0f) { L.drv = L.next.front(); L.next.erase(L.next.begin()); L.t = 0.0f; } }      // (a second's pause at each leg's end)
+                if (!L.next.empty()) { if (L.t > 1.0f) { take_way(L, L.next.front()); L.next.erase(L.next.begin()); L.t = 0.0f; } }      // (a second's pause at each leg's end)
                 else set_phase(L, Phase::Load);
             } else L.t = 0.0f;
             break;
@@ -808,7 +848,7 @@ struct Quarry::Impl {
         case Phase::Haul:
             drive_step(L);
             if (L.drv.done()) {
-                if (!L.next.empty()) { if (L.t > 1.0f) { L.drv = L.next.front(); L.next.erase(L.next.begin()); L.t = 0.0f; } break; }      // (the legs of a turn away)
+                if (!L.next.empty()) { if (L.t > 1.0f) { take_way(L, L.next.front()); L.next.erase(L.next.begin()); L.t = 0.0f; } break; }      // (the legs of a turn away)
                 if (L.stranded) { strand_wait(L); break; }
                 if (L.load < 0.05f && !may_turn(L, true)) break;
                 if (L.load < 0.05f) { plan_turn_home(L); set_phase(L, Phase::In); }      // (it came empty - turned away on its way in: nothing to tip)

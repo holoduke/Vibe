@@ -552,8 +552,9 @@ void RocketSys::bus_place(const std::vector<npc::View>& views, float dt) {
     if (eng.bus_proto_.empty() || !eng.npc_) return;
     // the stops: once, where the NPC world laid them out (the road toward the model's +z)
     if (eng.stop_inst_.empty() && !eng.stop_proto_.empty()) {
-        glm::vec3 kerb; float yaw = 0.0f;
-        for (int i = 0; eng.npc_->bus_stop(i, kerb, yaw); ++i) {
+        glm::vec3 kerb; float yaw = 0.0f; bool station = false;
+        for (int i = 0; eng.npc_->bus_stop(i, kerb, yaw, &station); ++i) {
+            if (station) continue;      // (it has a platform of its own: engine/bus_station.h)
             const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
             const glm::mat4 M(glm::vec4(-fwd, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-right, 0.0f), glm::vec4(kerb, 1.0f));
             eng.stop_inst_.push_back(eng.stop_proto_);

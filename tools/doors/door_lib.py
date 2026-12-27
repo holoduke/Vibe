@@ -43,7 +43,7 @@ def put_pair(design, kind, flags, mid, along, width, height, travel, secs, after
 
 
 def write_doors(path, title):
-    with open(path, 'w') as f:
+    with open(path, 'w', newline='\n') as f:
         f.write('# %s; the format: src/engine/vk_engine/doors.cpp\n' % title)
         for t in DOORS: f.write(t + '\n')
     print('DOORS', len(DOORS), '->', path)

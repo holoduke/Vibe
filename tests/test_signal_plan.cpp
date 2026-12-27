@@ -3,7 +3,7 @@
 // on the BAKED road network as the game lays it, and held to the roads' own lines and paving - move a road, bake, and
 // this says what no longer fits:
 //   * the tower's lights (engine/signal_plan.h): its stop lines, poles, the crossing over the mouth and its heads;
-//   * the commuters' lanes and turns at Shoreside's mouth (engine/commute_lanes.h; the hotel's: test_hotel_junction.cpp);
+//   * the commuters' lanes and turns at Shoreside's mouth (engine/commute_lanes.h; the hotel's: test_gate_junction.cpp);
 //   * the road graph the ambulances, the works' lorries and the guards plan on (npc/road_graph.h), and its ways to the
 //     ends of the moved roads.
 // (The shopping centre's junctions stand on their place's marks: test_crossing.cpp, test_paint_places.cpp.)
@@ -14,7 +14,8 @@
 #include "npc/commute.h"
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
-#include "engine/hotel_junction.h"
+#include "engine/gate_junction.h"
+#include "engine/gate_sites.h"
 #include "engine/place_marks.h"
 #include "engine/world_places.h"
 #include "engine/resource.h"
@@ -219,9 +220,9 @@ TEST_CASE("signal plan: the tower's lights, stop lines and crossing lie on the b
     const std::vector<glm::vec3>& B = highway::line_points(bl);
     const std::vector<glm::vec3> T = highway::line_points(highway::tower_road_line());
     const float walk = tower_walk();
-    // (both roads are wider round this junction: engine/hotel_junction.h; its six lanes: test_hotel_junction.cpp)
-    constexpr float kWiden = hotel_junction::kWiden;
-    const signal_plan::T P = signal_plan::plan(M, hotel_junction::kInner, walk, kWiden, hotel_junction::kMainBack);
+    // (both roads are wider round this junction: engine/gate_junction.h; its six lanes: test_gate_junction.cpp)
+    constexpr float kWiden = gate_junction::kWiden;
+    const signal_plan::T P = signal_plan::plan(M, gate_junction::kInner, walk, kWiden, gate_junction::kMainBack);
     const float half = P.side_half;
 
     // the middle: on the highway's centre line, the side road square to it and on its own line
@@ -242,7 +243,7 @@ TEST_CASE("signal plan: the tower's lights, stop lines and crossing lie on the b
         CHECK(side * glm::dot(way, A.f) > 0.0f);                       // (right of the way it is driven)
         CHECK(std::abs(glm::dot(way, A.f)) > 0.995f);                  // (the line lies square across the lane)
         CHECK(highway::distance(A.stop.x, A.stop.y) < kLaneEdge);
-        CHECK(std::abs(std::abs(glm::dot(A.stop - P.jc, P.d_sb)) - hotel_junction::kMainBack) < 0.5f);
+        CHECK(std::abs(std::abs(glm::dot(A.stop - P.jc, P.d_sb)) - gate_junction::kMainBack) < 0.5f);
         // its pole: off the lanes, on the verge side of its lane, not on the side road's pavement
         const float fd = off_line(B, A.foot);
         CHECK(fd > kLaneEdge + 0.8f);
@@ -330,28 +331,11 @@ TEST_CASE("roadfit: the commuters' lanes and turns at Shoreside's mouth stay on 
     const std::vector<glm::vec3> sb = cm_lane(B, 1.9f, false, 0.0f), nb = cm_lane(B, 1.9f, true, 0.0f);
     struct Named { std::string name; std::vector<glm::vec3> pts; const std::vector<glm::vec3>* from; const std::vector<glm::vec3>* to; };
     std::vector<Named> lanes;
-    // (the hotel's junction: test_hotel_junction.cpp)
-    // Shoreside's road and the four turns at its mouth
-    std::vector<glm::vec3> s_in, s_out;
+    // (the hotel's junction: test_gate_junction.cpp)
+    // (Shoreside's junction as well.) Its road down to the quarter:
     if (highway::shoreside_road_line() >= 0) {
         const std::vector<glm::vec3>& SR = highway::line_points(highway::shoreside_road_line());
         REQUIRE(SR.size() >= 12);
-        s_in = cm_lane(SR, 1.5f, false, 0.0f); s_out = cm_lane(SR, 1.5f, true, 0.0f);
-        const glm::vec2 sq = xz(SR[3]);
-        auto dmin = [&](const std::vector<glm::vec3>& L) { float d = 1e9f; for (const glm::vec3& p : L) d = std::min(d, glm::distance(xz(p), sq)); return d; };
-        const bool s_near = dmin(sb) < dmin(nb);
-        const std::vector<glm::vec3>& nl = s_near ? sb : nb;
-        const std::vector<glm::vec3>& fl = s_near ? nb : sb;
-        const CmMouth m = cm_mouth_turns(nl, fl, s_in, s_out, xz(SR.front()), true);      // (cornered: npc_world.cpp)
-        // (the two turns in end, the two out begin, well apart: a lane's end joins the nearest lane - npc/commute.cpp find_join)
-        CHECK(glm::distance(m.right_in.back(), m.left_in.back()) > 5.0f);
-        CHECK(glm::distance(m.right_out.front(), m.left_out.front()) > 5.0f);
-        lanes.push_back({ "shore-in", s_in, nullptr, nullptr });
-        lanes.push_back({ "shore-out", s_out, nullptr, nullptr });
-        lanes.push_back({ "shore-right-in", m.right_in, &nl, &s_in });
-        lanes.push_back({ "shore-left-in", m.left_in, &fl, &s_in });
-        lanes.push_back({ "shore-right-out", m.right_out, &s_out, &nl });
-        lanes.push_back({ "shore-left-out", m.left_out, &s_out, &fl });
         // (the gate: the road's last piece runs straight into it - no bend in the last 12 m, where the queue stands)
         float d = 0.0f; size_t k = SR.size() - 1;
         while (k > 1 && d < 12.0f) { d += glm::distance(xz(SR[k]), xz(SR[k - 1])); --k; }
@@ -430,11 +414,14 @@ TEST_CASE("signal plan: Shoreside's lights hold the highway and the way out at l
     highway::Junction M;
     REQUIRE(signal_plan::mouth_of(highway::shoreside_road_line(), M));
     CHECK(M.stop_side > 1.5f);                                     // (its mouth has no give-way dashes)
-    const signal_plan::T P = signal_plan::plan(M, 1.5f, 0.0f);
+    const signal_plan::T6 P6 = gate_junction::lights(gate_junction::Who::Shoreside, M);
+    const signal_plan::T& P = P6.t;
     float len = 0, lo = 0, hi = 0, steep = 0; int bl = -1;
     REQUIRE(highway::south_highway(len, lo, hi, steep, bl));
     for (int a = 0; a < 2; ++a) CHECK(std::abs(off_line(highway::line_points(bl), P.app[a].stop) - signal_plan::kMainLane) < 0.4f);
-    CHECK(std::abs(off_line(highway::line_points(highway::shoreside_road_line()), P.app[2].stop) - 1.5f) < 0.3f);
+    CHECK(std::abs(off_line(highway::line_points(highway::shoreside_road_line()), P6.lane[4].a.stop) - gate_junction::kSideLeft) < 0.3f);
+    CHECK(std::abs(off_line(highway::line_points(highway::shoreside_road_line()), P6.lane[5].a.stop) - gate_junction::kSideRight) < 0.3f);
+    CHECK(std::string(P6.lane[2].name) == "southbound, left into the side road");
     // the quarter lies east of the highway: who drives south turns left into it, across the oncoming lane
     CHECK(P.out.x > 0.7f);
     CHECK(signal_plan::turner(P) == 0);
@@ -469,23 +456,14 @@ TEST_CASE("roadfit: all signal bases and cabinets clear the paving and slip lane
     }
     highway::Junction M;
     REQUIRE(signal_plan::mouth_of(highway::tower_road_line(), M));
-    const auto T=signal_plan::plan(M,hotel_junction::kInner,tower_walk(),hotel_junction::kWiden,hotel_junction::kMainBack);
+    const auto T=signal_plan::plan(M,gate_junction::kInner,tower_walk(),gate_junction::kWiden,gate_junction::kMainBack);
     for (const auto& a:T.app) verify("tower",a.foot,a.f);
     REQUIRE(T.zebra.on);
     for (const auto& p:T.zebra.head) verify("tower:walk",p,T.zebra.walk,true);
     REQUIRE(signal_plan::mouth_of(highway::shoreside_road_line(), M));
-    for (const auto& a:signal_plan::plan(M,1.5f,0.f).app) verify("shoreside",a.foot,a.f);
-    for (const auto& J:highway::junctions()) {
-        if (!J.on || J.kind!=highway::Junction::kMouth || J.tag!=highway::Junction::kTagAirfield) continue;
-        const auto& P = highway::line_points(0);
-        size_t ci=1;
-        for (size_t i=2;i+1<P.size();++i)
-            if (glm::distance(xz(P[i]),J.j)<glm::distance(xz(P[ci]),J.j)) ci=i;
-        const auto d=glm::normalize(xz(P[ci+1])-xz(P[ci-1]));
-        const auto f=-glm::normalize(J.w);
-        for (const auto& a:signal_plan::approaches(J.j,d,J.j-f*11.f,f,2.5f))
-            verify("airfield",a.foot,a.f);
-    }
+    for (const auto& a:gate_junction::lights(gate_junction::Who::Shoreside,M).t.app) verify("shoreside",a.foot,a.f);
+    REQUIRE(signal_plan::mouth_of(highway::road_line("airfield/access"), M));
+    for (const auto& a:signal_plan::plan(M,gate_junction::kInner,0.f,gate_junction::kWiden,gate_junction::kMainBack).app) verify("airfield",a.foot,a.f);
     CHECK(checked==32);
 
     // From Bruna Pass the old mast cleared the two through lanes but sat

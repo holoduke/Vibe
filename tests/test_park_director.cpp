@@ -4,9 +4,11 @@
 #include <catch2/catch_approx.hpp>
 
 #include "npc/park_director.h"
+#include "npc/step_aside.h"
 #include "npc/vehicle_space.h"
 
 #include <cmath>
+#include <initializer_list>
 #include <vector>
 
 using namespace vibe::npc;
@@ -204,4 +206,76 @@ TEST_CASE("when the way out is busy most stay in a while, the hurried do not, an
         stay += ParkDirector::stays_in(ParkDirector::kLeaving, 0.0f, car(i));
     }
     CHECK(stay > 850); CHECK(stay < 960);
+}
+
+TEST_CASE("who pulls out behind somebody that waits at the road does not hold him there", "[parkdirector]") {
+    // Two buses at a station's way out: the ground of the second ends right behind the first one, whose own ground begins where he stands. The two
+    // grounds touch, and each waited for the other for good.
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 16.0f, 0.0f)); V.put(car_at(2, -3.0f, 40.0f, 0.0f));
+    const auto along = [](std::initializer_list<glm::vec3> p) {      // (a point every metre: an outline stands at each)
+        std::vector<glm::vec3> w;
+        for (const glm::vec3* a = p.begin(); a + 1 != p.end(); ++a) { const int n = int(std::ceil(glm::distance(a[0], a[1]))); for (int i = 0; i < n; ++i) w.push_back(glm::mix(a[0], a[1], float(i) / float(n))); }
+        w.push_back(*(p.end() - 1));
+        return ParkDirector::sweep(w, false, kHl, kHw);
+    };
+    const auto pull_out = [&] { return along({ { -3.0f, 0.0f, 40.0f }, { -2.0f, 0.0f, 34.0f }, { 0.0f, 0.0f, 28.0f }, { 0.0f, 0.0f, 21.0f } }); };
+    const auto cross = [&] { return along({ { 0.0f, 0.0f, 16.0f }, { 0.0f, 0.0f, 0.0f } }); };
+    bool two = false, one = false;
+    for (float t = 0.0f; t < 1.0f; t += kDt) { two = D.ask(car(2), 0.0f, pull_out); D.tick(kDt, V); }
+    REQUIRE(two);
+    for (float t = 0.0f; t < 1.0f; t += kDt) { D.moving(car(2), 1.0f, pull_out); one = D.ask(car(1), 0.0f, cross, true) || one; D.tick(kDt, V); }
+    CHECK(one);
+    // (but not somebody who would drive THROUGH where he stands: that ground is given to one of them only)
+    D.release(car(1)); D.release(car(2));
+    const auto through = [&] { return along({ { -8.0f, 0.0f, 12.0f }, { 8.0f, 0.0f, 12.0f } }); };
+    V.put(car_at(2, -12.0f, 12.0f, 1.5707963f));
+    two = false; one = false;
+    for (float t = 0.0f; t < 1.0f; t += kDt) { two = D.ask(car(2), 0.0f, through); D.tick(kDt, V); }
+    REQUIRE(two);
+    for (float t = 0.0f; t < 1.0f; t += kDt) { D.moving(car(2), 1.0f, through); one = D.ask(car(1), 0.0f, cross, true) || one; D.tick(kDt, V); }
+    CHECK_FALSE(one);
+}
+TEST_CASE("nobody turns off across a lane while somebody stands in the middle of his way", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 0.0f, 0.0f));
+    const auto over = [&] { std::vector<glm::vec3> w; for (int i = 0; i <= 14; ++i) w.push_back({ -float(i), 0.0f, -4.0f }); return ParkDirector::sweep(w, false, kHl, kHw); };
+    V.put(car_at(2, -3.5f, -5.0f, 3.14159265f));                    // (in the queue of the lane he crosses, over the mouth)
+    CHECK_FALSE(D.go(car(1), 0.0f, over, V));
+    CHECK(D.find(car(1)) == nullptr);                               // (and nobody is kept off it for him)
+    { VBox b = car_at(2, -3.5f, -8.1f, 3.14159265f); b.vel = glm::vec2(0.0f, 1.0f); V.put(b); }      // (before the mouth, just setting off again)
+    CHECK_FALSE(D.go(car(1), 0.0f, over, V));
+    V.put(car_at(2, -3.5f, 9.0f, 3.14159265f));                     // (it has driven on)
+    CHECK(D.go(car(1), 0.0f, over, V));
+    CHECK(D.find(car(1))->moving);
+}
+
+TEST_CASE("who has come to a stand halfway looks again before he goes on, and somebody walks past him meanwhile", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 5.0f, 0.0f));
+    D.moving(car(1), 0.5f, [] { return turn(0.0f); });
+    CHECK(D.goes_on(car(1), V));
+    run(V, ParkDirector::kStood + 0.2f);
+    CHECK(D.goes_on(car(1), V));                                    // (nobody there)
+    V.put(person_at(1, 1.2f, 1.4f, -1.5707963f, 1.3f));             // (walks across before its nose)
+    D.moving(car(1), 0.5f, [] { return turn(0.0f); });
+    CHECK_FALSE(D.goes_on(car(1), V));
+    CHECK(D.advice(person(1), person_at(1, 8.0f, 0.0f), person_at(1, 7.0f, 0.0f)) == ParkDirector::Say::Go);      // (he stands: they walk on)
+    V.put(person_at(1, -6.0f, 3.0f, -1.5707963f, 1.3f));            // (is past)
+    CHECK(D.goes_on(car(1), V));
+}
+
+TEST_CASE("somebody between a parked car and the nose of one that turns in beside it finds the way out", "[parkdirector]") {
+    // (the airbase's staff car park, world 3 of a week of traffic: neither moved for the rest of the day)
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(vs_box(car(9), glm::vec3(1371.8f, 0.0f, -467.2f), 0.0f, 2.4f, 0.95f, 0.0f, kVsParked));
+    V.put(vs_box(car(8), glm::vec3(1377.0f, 0.0f, -467.2f), 0.0f, 2.4f, 0.95f, 0.0f, kVsParked));
+    const VBox in = vs_box(car(1), glm::vec3(1374.55f, 0.0f, -465.5f), -0.25f, 2.35f, 0.95f); V.put(in);
+    const auto rest = [] { return ParkDirector::sweep({ { 1376.0f, 0.0f, -461.5f }, { 1374.8f, 0.0f, -464.5f }, { 1374.4f, 0.0f, -466.0f }, { 1374.4f, 0.0f, -467.2f } }, false, 2.35f, 0.95f); };
+    D.moving(car(1), 3.0f, rest);
+    const glm::vec3 at(1373.0f, 0.0f, -467.75f);
+    glm::vec3 to(0.0f);
+    REQUIRE(StepAside(V, person(1), at, *V.get(car(1))).find(-1.83f, to));
+    CHECK_FALSE(ParkDirector::on(*D.find(car(1)), vs_person(person(1), to, 0.0f)));
+    CHECK(glm::distance(at, to) < 4.6f);
 }

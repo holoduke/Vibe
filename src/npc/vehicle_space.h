@@ -44,7 +44,7 @@ enum class VSys : uint8_t { None = 0, Traffic = 1, Commute = 2, Medic = 3, Quarr
 //      // (Walker: the players on foot; People: the NPC systems' people on foot; Hazard: a hole in the road - npc/hazard.h; Aircraft: on the ground - npc/taxi.h's under 100, the game's own and the players' from 100)
 constexpr uint8_t kVsSiren = 1;      // an emergency vehicle with its siren on: the others make way
 constexpr uint8_t kVsPhysical = 2;   // a player's car (the physics moves it, never the guard)
-constexpr uint8_t kVsParked = 4;     // stands (nobody at the wheel, or parked)
+constexpr uint8_t kVsParked = 4;     // stands (nobody at the wheel, or parked; a player's empty car too)
 constexpr uint8_t kVsPerson = 8;     // somebody on foot (a player, an NPC): not a vehicle, but nothing drives into him
 constexpr float   kVsHeight = 3.0f;
 constexpr float   kVsMaxHalf = 7.0f; // no outline longer than 2 x this (a bus is 12 m)

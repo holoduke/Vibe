@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/highway.h"
-#include "engine/hotel_lanes.h"
+#include "engine/gate_sites.h"
 #include "engine/quarry.h"
 #include "engine/terrain.h"
 #include "engine/works_depot.h"
@@ -33,18 +33,10 @@ inline bool hospital_line(npc::MedicSite& S,const char* line,glm::vec3 base) {
     return true;
 }
 
-// How one drives through the hotel's junction, which has two lanes each way (engine/hotel_lanes.h): every list of lines a road
+// How one drives through the junctions with two lanes each way (engine/gate_sites.h: the hotel's, the airbase's): every list of lines a road
 // graph is built from ends with these.
 inline void add_ways(std::vector<npc::RoadGraph::LineIn>& lines) {
-    const int south=highway::road_line("south"), tower=highway::tower_road_line();
-    if (south<0 || tower<0) return;
-    glm::vec2 j(0.f); bool lanes=false;
-    for (const highway::Junction& J:highway::junctions())
-        if (J.on && J.kind==highway::Junction::kBay && J.tag==highway::Junction::kTagLanes) { j=J.j; lanes=true; }
-    if (!lanes) return;
-    const auto L=hotel_junction::lanes(highway::line_points(south),highway::line_points(tower),j,
-                                       places::home().origin("tower",glm::vec3(kTowerX,kTowerH,kTowerZ)),kTowerH+.06f);
-    for (auto& w:hotel_junction::ways(L)) {
+    for (const auto who:gate_junction::kSites) for (auto& w:gate_junction::ways(gate_junction::build(who).L)) {
         npc::RoadGraph::LineIn W;
         W.way=true; W.pts=std::move(w);
         lines.push_back(std::move(W));

@@ -744,7 +744,8 @@ private:
     static constexpr int kTexParty           = 73;    // the party centre (2026-12-22; assets/places/afterglow/tex, tools/party/make_party_tex.py): 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 wall paintings, 78 posters, screens, food, 79 the wall pictures
     static constexpr int kTexShip            = 80;    // the cargo ship (2026-12-25; assets/places/cargo_ship/tex, tools/harbor/make_ship_tex.py): 80 grey paint, 81 rust that runs down, 82 non-skid, 83 antifouling, 84 wall lining, 85 linoleum, 86 its sheet (consoles, screens, a chart), 87 canvas
     static constexpr int kTexCase            = 88;    // the evidence wall of apartment 3304 and its pictures: one sheet (2026-12-25; assets/places/tower/tex/case.jpg, tools/tower/make_case_tex.py)
-    static constexpr int kTerrainMatCount    = 82;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexBusStation      = 89;    // the airbase's bus station (2026-12-27; assets/places/airfield_gate/tex, tools/airfield/make_station_tex.py): 89 granite slabs, 90 terrazzo, 91 oak, 92 zinc, 93 its printed sheet (posters, a map, machines, screens)
+    static constexpr int kTerrainMatCount    = 87;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.

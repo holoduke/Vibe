@@ -220,15 +220,15 @@ int queue_through(std::vector<GateBarrier>& bars, float secs) {
 }
 }  // namespace
 
-TEST_CASE("the airbase's staff lane lets a queue through half as fast again as the scanner", "[gate]") {
+TEST_CASE("a gate with one boom and a lane scanner lets a queue through half as fast again as a lock of two booms", "[gate]") {
     std::vector<GateBarrier> lock(2);
     lock[0] = boom(0.0f); lock[1] = boom(16.0f);
     lock[0].need_clear = true; lock[0].beyond = 15.5f; lock[0].check_s = 1.2f; lock[0].after = 1;
     lock[1].check_s = 5.0f; lock[1].after = 0;
     std::vector<GateBarrier> staff(1, boom(0.0f));
-    staff[0].check_s = 3.5f;                       // (engine/airfield.h kStaffCheckS)
+    staff[0].check_s = 3.5f;                       // (as at the airbase: vk_engine/places/gates.cpp)
     const int n_lock = queue_through(lock, 300.0f), n_staff = queue_through(staff, 300.0f);
-    INFO("in five minutes: the scanner " << n_lock << " cars, the staff lane " << n_staff);
+    INFO("in five minutes: the lock " << n_lock << " cars, the one boom " << n_staff);
     CHECK(n_lock >= 12);
     CHECK(n_lock <= 24);
     CHECK(n_staff >= n_lock * 3 / 2);

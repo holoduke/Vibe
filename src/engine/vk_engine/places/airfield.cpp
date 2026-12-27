@@ -6,7 +6,6 @@
 //   airfield_init      at start-up: the aircraft's stands from the package's sidecar (`jet`, `jetlift`); the road's
 //                      last stretch to the coast road, a mesh laid on the ground as it is drawn
 //   airfield_poll      the aircraft's parts (once); the road's last stretch on the card while the field is near
-//   airfield_parts     the road's last stretch (castle_mesh.cpp mesh_parts_now)
 //   airfield_lamps_near   the afterburners' light (descriptors.cpp)
 //   THE AIRCRAFT BASED HERE (airfield_jets_tick, airfield_fly, airfield_take_home): the patrol
 //   aircraft of props.cpp, two of them based on this field - lined up on runway 09, a take-off
@@ -182,29 +181,12 @@ void airfield_site_search(const std::function<float(float, float)>& ground, floa
 // taxi paint in levels, its far stand-in, the materials (with which are fine detail - `near` - and which stop a bomb -
 // `blast`), colliders, lamps, room lamps, roofs, pads and grass-free boxes are data, streamed by the one loader of
 // all packages (package_stream.cpp). What is left here is behaviour, found by the place's id: the aircraft's stands
-// (the sidecar's `jet` lines, `jetlift`), the road's last stretch (laid on the ground as it is drawn, so made by the
-// game), and the aircraft based here (below).
+// (the sidecar's `jet` lines, `jetlift`) and the aircraft based here (below).
 namespace {
-constexpr float kIn = 2600.0f, kOut = 3300.0f;        // metres from the field's box: the road's last stretch is made / given back
 constexpr float kJetScale = 1.6f;                     // the aircraft of the field (parked and flying), of the model's 6 m: 9.6 m long
 constexpr float kFieldBox[4] = { 100.0f, -625.0f, 1515.0f, -250.0f };
 bool af_off() { static const bool off = std::getenv("VIBE_NO_AIRFIELD") != nullptr; return off; }
 bool af_log() { static const bool on = std::getenv("VIBE_LOG_AIRFIELD") != nullptr; return on; }
-// The road's last stretch: the two materials of a mesh made here (the package's own are in its manifest).
-void af_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base) {
-    const bool road = name == "a_asph_road";      // (the tone of the road in the ground: road_tone.h; else the white paint)
-    const float tile = road ? kRoadMeshTile : 1.0f;
-    m.tex_albedo = m.tex_normal = road ? 32 /* = VulkanEngine::kTexAsphalt, which is private */ : -1;
-    m.tint = road ? glm::vec3(kRoadMeshTint.x, kRoadMeshTint.y, kRoadMeshTint.z) : glm::vec3(0.80f, 0.80f, 0.78f);
-    m.fallback = road ? m.tint * 0.5f : m.tint;
-    m.emissive = glm::vec3(0.0f); m.full_emissive = false; m.lit_by_day = false;
-    m.relief = 0.0f;
-    m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-    for (auto& v : m.verts) {
-        v.p += base; v.u /= tile; v.v /= tile;
-        m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
-    }
-}
 float box_dist(glm::vec3 eye) {
     const float dx = std::max({ kFieldBox[0] - eye.x, eye.x - kFieldBox[2], 0.0f }), dz = std::max({ kFieldBox[1] - eye.z, eye.z - kFieldBox[3], 0.0f });
     return std::sqrt(dx * dx + dz * dz);
@@ -253,170 +235,16 @@ void AirfieldSys::airfield_init() {
     if (A.stands.size() == aircraft::kJets)
         for (float x : aircraft::kTrainerX)
             A.stands.emplace_back(b + glm::vec3(x, airfield::kPaveTop, aircraft::kTrainerZ), 3.14159265f);
-    // THE ROAD'S LAST STRETCH: from the model's paving (it ends at x 1505 on the terrace) over the
-    // ground to the junction's own paving on the coast road (engine/highway.h Junction kMouth: J
-    // where the junction is, its asphalt from J out to kJnMouthU). Laid 4 cm over the ground AS IT
-    // IS DRAWN - the same ground function, its octaves and close relief (as the control house's path,
-    // rocket.cpp) - and going down to it over its last 0.8 m: flush where it meets the junction's
-    // paving, whatever height the coast road has there. Cars drive on it (pads, 2 m each).
-    for (const highway::Junction& J : highway::junctions()) {
-        if (!J.on || J.kind != highway::Junction::kMouth || J.tag != highway::Junction::kTagAirfield) continue;
-        const float wl = eng.rt_.water_level;
-        const int oct = std::clamp(eng.rt_.terrain_raymarch_octaves, 4, 24);
-        airfield::t_no_dip = true;           // (the paving's own skin over the dip, where the stretch begins)
-        auto gy = [&](float x, float z) { const float h = world_ground_height(x, z, wl, oct); return h + std::max(0.0f, raymarch_ground_relief(x, z, h, wl)); };
-        const float x0 = 1504.4f, x1 = J.j.x - highway::kJnMouthU + 0.6f;      // (u along the side road is in metres)
-        game::MeshGroup asph{ "a_asph_road", {} }, paint{ "a_paint_w", {} };      // (a_asph_road: the tone of the road in the ground - road_tone.h)
-        const int n = std::max(2, int((x1 - x0) / 0.5f));
-        const float zs[5] = { -436.0f, -433.0f, -430.0f, -427.0f, -424.0f };
-        auto off = [&](float) { return 0.04f; };       // (it goes down to the coast road at the mouth's end, below)
-        auto V = [](game::LevelMesh& m, glm::vec3 p) { m.verts.push_back({ p, glm::vec3(0.0f, 1.0f, 0.0f), p.x, p.z }); return uint32_t(m.verts.size() - 1); };
-        std::vector<uint32_t> prev;
-        for (int i = 0; i <= n; ++i) {
-            const float x = x0 + (x1 - x0) * float(i) / float(n);
-            std::vector<uint32_t> row;
-            for (float z : zs) row.push_back(V(asph.mesh, glm::vec3(x, gy(x, z) + off(x), z)));
-            const uint32_t s0 = V(asph.mesh, glm::vec3(x, gy(x, zs[0]) - 0.35f, zs[0])), s1 = V(asph.mesh, glm::vec3(x, gy(x, zs[4]) - 0.35f, zs[4]));
-            if (i > 0) {
-                for (int k = 0; k < 4; ++k) asph.mesh.idx.insert(asph.mesh.idx.end(), { prev[size_t(k)], prev[size_t(k) + 1], row[size_t(k) + 1], prev[size_t(k)], row[size_t(k) + 1], row[size_t(k)] });
-                asph.mesh.idx.insert(asph.mesh.idx.end(), { prev[5], prev[0], row[0], prev[5], row[0], s0 });          // (the skirts down into the ground)
-                asph.mesh.idx.insert(asph.mesh.idx.end(), { prev[4], prev[6], s1, prev[4], s1, row[4] });
-            }
-            row.push_back(s0); row.push_back(s1);
-            prev = row;
-            // the edge lines, 15 cm wide, 30 cm in
-            for (float ze : { -435.7f, -424.45f }) {
-                // (on the asphalt as it is meshed - a column every 3 m across - not on the ground under it)
-                const int kz = ze < -430.0f ? 0 : 3;
-                auto on = [&](float z) { return glm::mix(gy(x, zs[kz]), gy(x, zs[kz + 1]), (z - zs[kz]) / 3.0f) + off(x) + 0.008f; };
-                const uint32_t a = V(paint.mesh, glm::vec3(x, on(ze), ze)), b = V(paint.mesh, glm::vec3(x, on(ze + 0.15f), ze + 0.15f));
-                if (i > 0) paint.mesh.idx.insert(paint.mesh.idx.end(), { a - 4, a - 3, b, a - 4, b, a });
-                (void)b;
-            }
-        }
-        for (int i = 0; i < n; i += 4) {
-            const float xa = x0 + (x1 - x0) * float(i) / float(n), xb = x0 + (x1 - x0) * float(std::min(i + 4, n)) / float(n);
-            eng.drive_pads_.push_back({ xa, -436.0f, xb, -424.0f, gy(xa, -430.0f) + off(xa), gy(xb, -430.0f) + off(xb) });
-        }
-        // THE MOUTH (2026-12-02, the owner: "make sure all exits are nice"): the same asphalt on over the
-        // junction's paving to the coast road's edge, its corners rounded (6 m), the edge lines round
-        // them, give-way dashes across the lane that leaves. The coast road's edge is found row by row.
-        {
-            const float R = 6.0f, zn = zs[0], zsd = zs[4];
-            auto edge_x = [&](float z) {
-                float dd = 0.0f, hh = 0.0f, ss = 0.0f;
-                for (float x = J.j.x - 12.0f; x < J.j.x; x += 0.1f)
-                    if (highway::nearest(x, z, 40.0f, dd, hh, ss) && dd < 5.4f) return x;
-                return J.j.x - 5.4f;
-            };
-            // (a corner's circle touches the access road's edge and the coast road's edge AS IT RUNS - it
-            //  crosses the mouth 14 degrees off square: c the centre, n the way to the coast road's edge,
-            //  tz where the circle touches it)
-            struct Corner { glm::vec2 c, n; float tz; };
-            auto corner = [&](float sd) {
-                Corner K;
-                const float cz = (sd < 0.0f ? zn : zsd) + sd * R;
-                const float k = 0.5f * (edge_x(cz + 1.0f) - edge_x(cz - 1.0f)), nm = std::sqrt(1.0f + k * k);
-                K.c = glm::vec2(edge_x(cz) - R * nm, cz);
-                K.n = glm::vec2(1.0f, -k) / nm;
-                K.tz = cz + R * K.n.y;
-                return K;
-            };
-            const Corner KN = corner(-1.0f), KS = corner(1.0f);
-            auto start_x = [&](float z) {
-                if (z < zn)  return KN.c.x + std::sqrt(std::max(0.0f, R * R - (z - KN.c.y) * (z - KN.c.y)));
-                if (z > zsd) return KS.c.x + std::sqrt(std::max(0.0f, R * R - (z - KS.c.y) * (z - KS.c.y)));
-                return x1;
-            };
-            auto lift = [&](float x, float xe) { return 0.005f + 0.035f * glm::clamp((xe - x) / 0.8f, 0.0f, 1.0f); };
-            const int M = 12;
-            std::vector<uint32_t> pr; bool pr_out = false;
-            const int rows = std::max(8, int((KS.tz - KN.tz) / 0.25f));
-            for (int ri = 0; ri <= rows; ++ri) {
-                const float z = glm::mix(KN.tz, KS.tz, float(ri) / float(rows));
-                const float xe = edge_x(z), xa = std::min(start_x(z), xe);
-                const bool out = z < zn - 0.01f || z > zsd + 0.01f;
-                std::vector<uint32_t> row;
-                for (int j = 0; j <= M; ++j) { const float x = glm::mix(xa, xe, float(j) / float(M)); row.push_back(V(asph.mesh, glm::vec3(x, gy(x, z) + lift(x, xe), z))); }
-                row.push_back(V(asph.mesh, glm::vec3(xa, gy(xa, z) - 0.35f, z)));      // (the rim down into the ground)
-                if (!pr.empty()) {
-                    for (int j = 0; j < M; ++j) asph.mesh.idx.insert(asph.mesh.idx.end(), { pr[size_t(j)], pr[size_t(j) + 1], row[size_t(j) + 1], pr[size_t(j)], row[size_t(j) + 1], row[size_t(j)] });
-                    if (out || pr_out) {
-                        const uint32_t a = pr[0], b = row[0], c = row[size_t(M) + 1], d = pr[size_t(M) + 1];
-                        asph.mesh.idx.insert(asph.mesh.idx.end(), { a, b, c, a, c, d, a, c, b, a, d, c });      // (seen from either side)
-                    }
-                }
-                pr = row; pr_out = out;
-            }
-            for (float sd : { -1.0f, 1.0f }) {
-                const Corner& K = sd < 0.0f ? KN : KS;
-                const float b0 = -sd * 1.5708f, b1 = std::atan2(K.n.y, K.n.x);      // (from the access road's edge round to the coast road's)
-                auto arc = [&](float t, float r) { const float a = glm::mix(b0, b1, t); return glm::vec2(K.c.x + r * std::cos(a), K.c.y + r * std::sin(a)); };
-                const int na = 16;
-                for (int i = 0; i + 1 < na; ++i) {
-                    const float a0 = float(i) / float(na), a1 = float(i + 1) / float(na);
-                    const glm::vec2 q[4] = { arc(a0, R + 0.30f), arc(a1, R + 0.30f), arc(a1, R + 0.45f), arc(a0, R + 0.45f) };
-                    uint32_t id[4];
-                    for (int k = 0; k < 4; ++k) id[k] = V(paint.mesh, glm::vec3(q[k].x, gy(q[k].x, q[k].y) + lift(q[k].x, edge_x(q[k].y)) + 0.008f, q[k].y));
-                    paint.mesh.idx.insert(paint.mesh.idx.end(), { id[0], id[1], id[2], id[0], id[2], id[3] });
-                }
-            }
-            const float xg = edge_x(-427.0f);
-            for (float z = -429.65f; z + 0.6f < zsd - 0.3f; z += 0.9f) {
-                uint32_t id[4]; int k = 0;
-                for (glm::vec2 q : { glm::vec2(xg - 1.7f, z), glm::vec2(xg - 1.7f, z + 0.6f), glm::vec2(xg - 1.2f, z + 0.6f), glm::vec2(xg - 1.2f, z) })
-                    id[k++] = V(paint.mesh, glm::vec3(q.x, gy(q.x, q.y) + lift(q.x, xg) + 0.008f, q.y));
-                paint.mesh.idx.insert(paint.mesh.idx.end(), { id[0], id[1], id[2], id[0], id[2], id[3] });
-            }
-            eng.drive_pads_.push_back({ x1, zn, xg, zsd, gy(x1, -430.0f) + 0.04f, gy(xg, -430.0f) + 0.005f });
-        }
-        airfield::t_no_dip = false;
-        // (the triangles face up: cross(b - a, c - a) along +y)
-        for (game::MeshGroup* g : { &asph, &paint })
-            for (size_t t = 0; t + 2 < g->mesh.idx.size(); t += 3) {
-                const glm::vec3 a = g->mesh.verts[g->mesh.idx[t]].p, b = g->mesh.verts[g->mesh.idx[t + 1]].p, c = g->mesh.verts[g->mesh.idx[t + 2]].p;
-                const glm::vec3 nn = glm::cross(b - a, c - a);
-                const bool skirt = std::abs(nn.y) < 0.2f * glm::length(nn);
-                if (!skirt && nn.y < 0.0f) std::swap(g->mesh.idx[t + 1], g->mesh.idx[t + 2]);
-            }
-        A.mouth.push_back(std::move(asph)); A.mouth.push_back(std::move(paint));
-        log::infof("[airfield] the road's last stretch: x %.1f .. %.1f, ground %.2f .. %.2f (the junction at x %.1f, %.2f)", double(x0), double(x1),
-                   double(gy(x0, -430.0f)), double(gy(x1, -430.0f)), double(J.j.x), double(J.hs[0]));
-    }
+    if (A.stands.size() > size_t(airfield_flyable_count()))
+        log::warnf("[airfield] %zu aircraft stands, %d flyable (net::kMaxPlanes): the rest stay empty", A.stands.size(), airfield_flyable_count());
     log::infof("[airfield] at (%.0f, %.0f, %.0f): %zu aircraft stands (the place itself is the package airfield)", b.x, b.y, b.z, A.stands.size());
 }
 
 void AirfieldSys::airfield_poll() {
     if (!eng.airfield_) return;
     AirfieldState& A = *eng.airfield_;
-    for (auto it = A.retired.begin(); it != A.retired.end();) {
-        if (--it->first > 0) { ++it; continue; }
-        eng.sys<PackagesSys>().destroy_mesh_parts(it->second);
-        it = A.retired.erase(it);
-    }
     if (!eng.scene_desc_set_) return;
     airfield_jet_parts_make();                 // (the aircraft's parts and gear: once, on the first frame - airfield.cpp below)
-    // THE ROAD'S LAST STRETCH (two small meshes made at start-up from the ground function): on the card while the
-    // field is within kIn, given back beyond kOut.
-    const float d = globe::current().home ? director::the().second.nearest(eng.player_.eye_position(), [](glm::vec3 e) { return box_dist(e); }) : 1e9f;
-    if (A.mouth_parts.empty() && d < kIn && !A.mouth.empty()) {
-        if (A.stands.size() > size_t(airfield_flyable_count()))
-            log::warnf("[airfield] %zu aircraft stands, %d flyable (net::kMaxPlanes): the rest stay empty", A.stands.size(), airfield_flyable_count());
-        for (game::MeshGroup g : A.mouth) {
-            af_dress(g.mesh, g.name, glm::vec3(0.0f));      // (world positions already)
-            if (!g.mesh.idx.empty()) A.mouth_parts.push_back(eng.sys<PackagesSys>().make_mesh_part(g.mesh));
-        }
-        eng.sys<PackagesSys>().build_mesh_part_blas(A.mouth_parts);
-        ++eng.hw_gen_;
-        if (af_log()) log::infof("[airfield] the road's last stretch is in: %zu parts (%.0f m from the field)", A.mouth_parts.size(), double(d));
-    } else if (!A.mouth_parts.empty() && d > kOut) {
-        A.retired.emplace_back(12, std::move(A.mouth_parts)); A.mouth_parts.clear(); ++eng.hw_gen_;
-    }
-}
-
-void AirfieldSys::airfield_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!eng.airfield_ || !globe::current().home) return;
-    for (const CastleMeshGpu& p : eng.airfield_->mouth_parts) out.push_back(&p);
 }
 
 void AirfieldSys::airfield_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const {
@@ -442,8 +270,6 @@ void AirfieldSys::airfield_destroy() {
     auto& t = eng.airfield_->trainer;
     for (auto* p : t.groups()) eng.sys<PackagesSys>().destroy_mesh_parts(*p);
     eng.sys<PackagesSys>().destroy_mesh_parts(eng.airfield_->jet_body);
-    eng.sys<PackagesSys>().destroy_mesh_parts(eng.airfield_->mouth_parts);
-    for (auto& r : eng.airfield_->retired) eng.sys<PackagesSys>().destroy_mesh_parts(r.second);
     delete eng.airfield_;
     eng.airfield_ = nullptr;
 }

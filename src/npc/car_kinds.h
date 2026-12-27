@@ -91,6 +91,9 @@ inline constexpr int road_model(std::string_view leaf) {
 }
 inline constexpr bool road_variant(int model) { return model>=kStrada && model<kRoadModelEnd; }
 inline int car_kind(uint8_t look) { return int(look % kCarKinds); }
+// Its measures. THE SHUTTLE BUS of the NPC world wears a truck's look (its own is the renderer's business): whoever asks how long it
+// is says so (2026-12-27: the traffic took it for 6.3 m, and stood with its nose 1.3 m in its tail).
+inline const CarKindInfo& car_body(uint8_t look, bool bus) { return kCarKind[bus ? int(kBus) : car_kind(look)]; }
 inline int car_show_kind(uint8_t look) {
     const int k = int(look % kCarKinds), s = int(look / kCarKinds) % 21;
     if (k == kSaloon && s % 4 == 1) return kMuscle;

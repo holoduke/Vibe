@@ -11,7 +11,6 @@ template<> struct VulkanEngine::Sys<AirfieldSysTag> : SysBase {
 
     void      airfield_init();
     void      airfield_poll();
-    void      airfield_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      airfield_destroy();
     void      airfield_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const;
     void      airfield_jets_tick(float dt);

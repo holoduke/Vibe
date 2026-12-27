@@ -1,0 +1,17 @@
+# THE AIRBASE'S ROAD (engine/place_roads.h; 2026-12-27 - until then its last 200 m were a model of two lanes and its mouth a record
+# of its own): from the coast road square off it - which runs 14 degrees off north there -, one long bend, then due west to the gate
+# plaza's east edge (assets/places/airfield_gate; engine/gate_junction.h, gate_sites.h). Two lanes each way: round the junction the
+# coast road has them too, a lane that waits to turn in and one straight on.
+road access
+  from course
+  reach 60
+  width 11
+  lanes 2
+  chainage 95000
+  leave 1533.6 -439
+  square 7 24
+  via 1494 -430.6
+  via 1482 -430
+  arrive 1466 66.04 -430
+  end 40
+  ease 3 9

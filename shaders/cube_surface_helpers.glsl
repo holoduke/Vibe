@@ -594,6 +594,11 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
         case 85: return vec2(0.27, 0.0);   // polished linoleum
         case 86: return vec2(0.42, 0.0);   // consoles, screens, a chart
         case 87: return vec2(0.92, 0.0);   // canvas
+        case 89: return vec2(0.62, 0.0);   // the bus station (2026-12-27): flamed granite
+        case 90: return vec2(0.13, 0.0);   // ground terrazzo
+        case 91: return vec2(0.46, 0.0);   // oiled oak
+        case 92: return vec2(0.44, 1.0);   // weathered zinc
+        case 93: return vec2(0.24, 0.0);   // prints behind glass, screens, solar cells
         default: return vec2(0.78, 0.0);   // rock / stone clutter etc.
     }
 }

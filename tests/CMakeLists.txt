@@ -91,7 +91,7 @@ add_executable(vibe_tests
     test_bay_pick.cpp
     test_park_director.cpp
     test_place_traffic.cpp
-    test_hotel_junction.cpp
+    test_gate_junction.cpp
     test_security.cpp
     test_wanted.cpp
     test_squad.cpp

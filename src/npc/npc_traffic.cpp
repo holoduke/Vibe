@@ -14,7 +14,7 @@ bool World::Impl::lane_at(const Agent& c, float s, glm::vec3& p, glm::vec2& fwd,
     glm::vec2 d;
     if (!road.at || !road.at(wrap_s(s), p, d)) return false;
     fwd = d * float(c.dir);
-    p += glm::vec3(-fwd.y, 0.0f, fwd.x) * lat;
+    p += glm::vec3(-fwd.y, 0.0f, fwd.x) * (lat + road.swing(s, c.dir));
     return true;
 }
 
@@ -79,7 +79,7 @@ void World::Impl::build_things() {
     for (size_t i = 0; i < agents.size(); ++i) {
         const Agent& a = agents[i];
         if (a.kind != Kind::Car || a.gone > 0.0f || (a.cs != Cruise && a.cs != Approach)) continue;
-        things.push_back({ a.s, a.lat * float(a.dir), a.speed * float(a.dir), kCarKind[car_kind(a.look)].half_l, kCarKind[car_kind(a.look)].half_w, int(i), a.siren });      // (each kind its own length: car_kinds.h)
+        things.push_back({ a.s, (a.lat + road.swing(a.s, a.dir)) * float(a.dir), a.speed * float(a.dir), body_of(a).half_l, body_of(a).half_w, int(i), a.siren });      // (each kind its own length: car_kinds.h)
         things.back().forgood = a.driverless;
         // A three-point turn can put nearly the entire length across
         // the adjacent lane. Project both the body and its signed motion
@@ -94,7 +94,7 @@ void World::Impl::build_things() {
                 // has actually begun. The driver has already flipped dir.
                 if (std::abs(r)<.35f) continue;
                 auto& t=things.back();
-                const auto& body=kCarKind[car_kind(a.look)];
+                const auto& body=body_of(a);
                 t.hl=std::abs(f)*body.half_l+std::abs(r)*body.half_w;
                 t.hw=std::abs(r)*body.half_l+std::abs(f)*body.half_w;
                 t.v=f*a.speed;
@@ -129,7 +129,7 @@ void World::Impl::build_things() {
             at.pos = o.pos; at.s = s; at.goff = g; at.near_road = d < 30.0f; at.dist = d;
         }
         seen[o.id] = at;
-        if (!at.near_road || std::abs(at.goff) > 7.5f + (o.hole ? o.half_w : 0.0f)) return;
+        if (!at.near_road || std::abs(at.goff) > 7.5f + road.swing(at.s, at.goff > 0.0f ? 1 : -1) + (o.hole ? o.half_w : 0.0f)) return;
         glm::vec3 q; glm::vec2 d;
         if (!road.at(wrap_s(at.s), q, d)) return;
         if (!o.hole && std::abs(q.y - o.pos.y) > kVsHeight) return;      // (on a bridge over it, or under one)
@@ -149,7 +149,7 @@ void World::Impl::build_things() {
         if (a.kind != Kind::Car || a.gone > 0.0f || a.hidden || a.cs != OnRoute) continue;
         const glm::vec3 f(std::sin(a.yaw), 0.0f, -std::cos(a.yaw));
         const size_t before = things.size();
-        beside({ .id = 0xFA000000u + uint32_t(i), .pos = a.pos, .yaw = a.yaw, .vel = f * a.speed, .half_w = kCarKind[car_kind(a.look)].half_w, .half_l = kCarKind[car_kind(a.look)].half_l }, int(i));
+        beside({ .id = 0xFA000000u + uint32_t(i), .pos = a.pos, .yaw = a.yaw, .vel = f * a.speed, .half_w = body_of(a).half_w, .half_l = body_of(a).half_l }, int(i));
         if (things.size() > before) { things.back().siren = a.siren; things.back().forgood = a.driverless; }
     }
     obs_at.swap(seen);
@@ -182,7 +182,7 @@ void World::Impl::build_things() {
         std::vector<Commute::Beside> bc; commute->beside_course(bc);
         for (const Commute::Beside& b : bc) {
             float s = 0.0f, g = 0.0f, d = 1e9f;
-            if (!locate(b.pos, b.hint, s, g, d) || d > 12.0f || std::abs(g) > 7.5f) continue;
+            if (!locate(b.pos, b.hint, s, g, d) || d > 12.0f || std::abs(g) > 7.5f + road.swing(s, g > 0.0f ? 1 : -1)) continue;
             glm::vec3 q; glm::vec2 dd;
             if (!road.at(wrap_s(s), q, dd)) continue;
             const glm::vec2 f(std::sin(b.yaw), -std::cos(b.yaw));
@@ -202,8 +202,13 @@ bool World::Impl::pass_ask(const Agent& c, const Thing& t) {
 auto World::Impl::rel_of(const Agent& c, const Thing& t) const -> Rel {
     Rel r;
     r.gc = sdiff(t.s, c.s) * float(c.dir);
+    // (across: from c's lane there - and on the far side of the middle from the lane of who comes the other way there)
     r.lat = t.goff * float(c.dir); r.v = t.v * float(c.dir);
-    r.gap = std::abs(r.gc) - t.hl - kCarKind[car_kind(c.look)].half_l;      // bumper to bumper
+    if (!road.swings.empty()) {
+        if (r.lat >= 0.0f) r.lat -= road.swing(t.s, c.dir);
+        else if (const float w = road.swing(t.s, -c.dir); w > 0.0f && r.lat < -kLane) r.lat = std::min(-kLane, r.lat + w);
+    }
+    r.gap = std::abs(r.gc) - t.hl - body_of(c).half_l;      // bumper to bumper
     return r;
 }
 
@@ -216,6 +221,7 @@ float World::Impl::pass_time(float rel0, float D, float dv, float a) {
 }
 
 bool World::Impl::strip_drivable(const Agent& c, float lat, float ahead) const {
+    if (road.swing(c.s, c.dir) > 0.0f) return false;           // (beside a junction's extra lane: nobody goes round out there)
     if (std::abs(lat) < 5.5f - kCarHalfW) return true;          // (on the asphalt)
     for (float a = 0.0f; a <= ahead; a += 4.0f) {
         glm::vec3 p; glm::vec2 d;
@@ -482,7 +488,12 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
                 for (int i = 0; i < n; ++i) if (!line[i]->forgood && !line[i]->hole) return false;
     // ---- not where the lights are (2026-12-27: who had stood behind another at the red light set out to overtake him as he drove off, and
     //      stood nose to nose with one that turned out of the side road). Round what stands there for good: yes
-    if (!c.siren && lights_ahead(c) < travel + 20.0f)
+    // ---- nor where the road is wider for a junction (an unbroken line down its middle): somebody waits there to turn, buses come in. (One was
+    //      out beside a queue that rolled on and let nobody in when a bus joined the road before it: nose to nose for half an hour. 2026-12-27)
+    bool wider = false;
+    for (float d = 0.0f; d < travel + 45.0f && !wider && !road.swings.empty(); d += 15.0f)
+        for (const int dir : { -1, 1 }) wider |= road.swing(c.s + d * float(c.dir), dir) > 0.05f;
+    if (!c.siren && (wider || lights_ahead(c) < travel + 20.0f))
         for (int i = 0; i < n; ++i) if (!line[i]->forgood && !line[i]->hole) return false;
     // ---- a straight enough road to have seen it all
     {
@@ -860,7 +871,7 @@ bool World::Impl::turn_on(Agent& c, glm::vec2 line_p, glm::vec2 line_d, float ha
         }
         if (r == 2) { c.turn.on = false; c.reverse = false; c.turn_blocked = false; c.turn_adv = 0.0f; c.man_st = 0; return false; }
     }
-    const float hl = kCarKind[car_kind(c.look)].half_l, hw = kCarKind[car_kind(c.look)].half_w;
+    const float hl = body_of(c).half_l, hw = body_of(c).half_w;
     const TurnCmd k = turn_step(c.turn, glm::vec2(c.pos.x, c.pos.z), c.yaw, line_p, line_d, -half, half, hl, hw, kMaxSteer, c.turn_blocked, c.turn_adv, dt);
     if (k.done || k.failed) { c.turn.on = false; c.reverse = false; c.speed = 0.0f; c.turn_blocked = false; c.turn_adv = 0.0f; c.man_st = 0; return false; }
     c.turn_blocked = !steer_move(c, k.steer, k.v, k.reverse, dt);
@@ -1044,7 +1055,7 @@ void World::Impl::route_back(Agent& c) {
     //  else backwards along the way until it is)
     const RoadGraph::Node& n = graph.node(from);
     c.turn_p = glm::vec2(n.p.x, n.p.z); c.turn_d = f; c.turn_half = n.lane + 2.3f;
-    if (turn_fits(2.0f * c.turn_half, 2.0f * kCarKind[car_kind(c.look)].half_l)) {
+    if (turn_fits(2.0f * c.turn_half, 2.0f * body_of(c).half_l)) {
         c.turn.begin(yaw_of(d0), -1); c.turn_blocked = false; c.turn_adv = 0.0f; c.call_route = 5; c.cs = OnRoute; c.speed = 0.0f;
         c.turn_lane = n.lane; if (c.man_st == 3) c.man_st = 0;
         return;
@@ -1122,6 +1133,7 @@ void World::Impl::step_route(Agent& c, float dt) {
         }
     }
     v = std::min(v, std::sqrt(2.0f * 2.0f * std::max(left - 0.3f, 0.0f)) + (left > 0.6f ? 0.3f : 0.0f));
+    if (c.call_route >= kBusIn) v = station_speed(c, v, dt);
     // (whatever is on its way, of any system: followed, stopped for)
     bool queued = false;                                           // ... it stands behind something on its way
     uint32_t route_blocker = 0;
@@ -1252,6 +1264,7 @@ void World::Impl::step_route(Agent& c, float dt) {
                       o ? VehicleSpace::name(route_blocker).c_str() : "nothing on it", o ? double(o->c.x) : 0.0, o ? double(o->c.y) : 0.0, o ? double(vs_gap(vs_box_of(c), *o)) : 0.0, o ? double(o->yaw) : 0.0, double(c.yaw));
         planner.say(b);
     }
+    if (c.call_route >= kBusIn) { station_step(c, dt); return; }
     const bool there = (left <= 0.7f && std::abs(c.speed) < 0.3f) || c.route_held > 45.0f;
     if (c.depot) {      // (THE POLICE STATION: at the end of its way it is in its bay, or backed out of it - never "at a scene")
         const bool at_end = left <= 0.7f && std::abs(c.speed) < 0.3f;
@@ -1288,7 +1301,7 @@ void World::Impl::step_route(Agent& c, float dt) {
             glm::vec3 rp; glm::vec2 rd;
             if (road.at(wrap_s(s), rp, rd)) {
                 c.dir = glm::dot(rd, glm::vec2(std::sin(c.yaw), -std::cos(c.yaw))) >= 0.0f ? 1 : -1;
-                c.s = s; c.lat = g * float(c.dir); c.lat_cmd = std::clamp(c.lat, -kLane, kLane + 2.0f);
+                c.s = s; c.lat = g * float(c.dir) - road.swing(s, c.dir); c.lat_cmd = std::clamp(c.lat, -kLane, kLane + 2.0f);
                 c.cs = Cruise; c.call_route = 0; c.decided = true; c.reverse = false; c.ov = 0; c.held = 0.0f; c.jam = 0.0f; c.path.clear();
                 c.siren_t = rng.range(60.0f, 170.0f);
                 if (d > 6.5f) car_leaves(c, 30.0f);                // (it never got back: off the road, another joins later)
@@ -1315,13 +1328,26 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
     const Thing* lead = nullptr; Rel lead_r{};                 // the nearest ahead in its own lane, going its way or standing
     const Thing* bypass = nullptr;
     const Thing* target = nullptr; Rel target_r{};             // whom it is getting past (ov_key)
-    bool home_clear = true, danger = false, make_way = false, meets = false, pass_ahead = false;
+    bool home_clear = true, danger = false, make_way = false, meets = false, pass_ahead = false, verge_taken = false;
     float beside_v = 1e9f;
     const float range = 70.0f + me_v * me_v / (2.0f * 2.4f);
+    // WHO STANDS BESIDE IT, or right before it but further across, is in its way only if its next metres would touch him: his middle a hand's breadth
+    // before its own, and his place across the road counted with the length he stands askew by, he was "ahead" - a police car stood for good beside a
+    // bus that waited to turn, and a car that had moved over for a siren behind the corner of a bus that waited for it to go by (2026-12-27)
+    const auto beside_only = [&](const Thing& t, const Rel& r) {
+        if (!space || t.hole || r.gap > 1.5f || std::abs(r.v) > 0.5f || t.key < 0 || size_t(t.key) >= agents.size() || c.ov || c.turning) return false;
+        const VBox now = vs_box_of(c), his = vs_box_of(agents[size_t(t.key)]);
+        for (float d = 0.0f; d <= std::max(r.gc, 0.0f) + now.hl + his.hl + 1.0f; d += 1.0f) {
+            glm::vec3 q; glm::vec2 qf;
+            if (!lane_at(c, c.s + d * float(c.dir), q, qf, c.lat) || vs_gap(vs_box(now.key, q, yaw_of(qf), now.hl, now.hw), his) < 0.15f) return false;
+        }
+        return true;
+    };
     for (const Thing& t : things) {
         if (t.key == me) continue;
         const Rel r = rel_of(c, t);
         if (c.turning && r.lat < 0.0f && r.v > -0.5f) continue;     // (turning round: the queue it leaves is not in its way)
+        if (beside_only(t, r)) { v = std::min(v, 4.0f); continue; }
         if (c.ov && t.key == c.ov_key) { target = &t; target_r = r; }
         const float w = t.hw + w0;
         if (space && !c.ov && r.gc > 0.0f && r.gc < range && queued(t.key)) {
@@ -1344,6 +1370,9 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
             if (r.gc > -(t.hl + kCarHalfL + 4.0f + 0.4f * std::max(r.v, 0.0f) + faster * faster / 5.0f) && r.gc < t.hl + kCarHalfL + 3.0f + slower + slower * slower / 5.0f) { home_clear = false; beside_v = std::min(beside_v, r.v); }
             if (r.gc > 0.0f && r.v >= -0.5f && (!lead || r.gc < lead_r.gc)) { lead = &t; lead_r = r; }
         }
+        // (something stands on the shoulder it would pull over on to, beside it or a little further on: it stays in its lane, slower - a bus made
+        //  way for a police car, up to the back of a lorry that had pulled over to tip, and had no room to come out round it: 2026-12-27)
+        if (std::abs(r.v) < 0.5f && std::abs(r.lat - kLane) >= w && std::abs(r.lat - kShoulder) < w && r.lat > kLane && r.gc > -(t.hl + body_of(c).half_l + 1.0f) && r.gap < 35.0f) verge_taken = true;
         if (r.gc <= 0.0f || r.gap > range) continue;
         // (where it will be across the road by the time it gets there)
         // At walking speed the car can turn more sharply. From the shoulder its normal
@@ -1504,7 +1533,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
             for (const Closed& cl : closed) { if (!cl.on || cl.dir != c.dir) continue; const float d = sdiff(cl.s, c.s) * float(c.dir); if (d >= 70.0f && d <= 260.0f) { ahead = true; break; } }
             for (const ExtClosed& cl : ext_closed) { if (ahead || cl.dir != c.dir) continue; const float d = sdiff(cl.s, c.s) * float(c.dir); if (d >= 70.0f && d <= 260.0f) ahead = true; }
             if (ahead) {
-                const float len = c.bus ? 2.0f * vs_box_of(c).hl : 2.0f * kCarKind[car_kind(c.look)].half_l;
+                const float len = 2.0f * body_of(c).half_l;
                 if (turn_fits(2.0f * kTurnHalf, len)) {
                     v = std::min(v, 4.0f);
                     if (me_v < 5.0f && can_turn(c) && turn_token(c)) { begin_turn(c); ++n_turned; ++n_turned_early; lat_want = kLane; return 0.0f; }
@@ -1512,7 +1541,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
             }
         }
         const float jam_wait = lead && lead->forgood ? kJamForGood + 2.0f * c.patience : kJamTurn + 4.0f * c.patience;
-        if (jammed && me_v < 0.3f && c.jam > jam_wait && turn_fits(2.0f * kTurnHalf, 2.0f * kCarKind[car_kind(c.look)].half_l) && can_turn(c) && turn_token(c)) {
+        if (jammed && me_v < 0.3f && c.jam > jam_wait && turn_fits(2.0f * kTurnHalf, 2.0f * body_of(c).half_l) && can_turn(c) && turn_token(c)) {
             begin_turn(c);
             ++n_turned;
             lat_want = kLane;
@@ -1624,8 +1653,8 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
     if (c.ov == 1 && c.ov_hole && std::abs(c.lat_cmd - c.ov_lat) > 0.6f) v = std::min(v, 1.6f);      // (round a hole: over first, at a crawl - then past it)
     if (c.ov == 0) c.ov_hole = false;
     if (c.ov == 0 && !c.siren) {
-        if (c.yield > 0.0f) { lat_want = kShoulder; v = std::min(v, want * 0.6f); }
-        else if (meets) lat_want = kShoulder;
+        if (c.yield > 0.0f) { lat_want = verge_taken ? kLane : kShoulder; v = std::min(v, want * 0.6f); }
+        else if (meets && !verge_taken) lat_want = kShoulder;
     }
     if (space && space->has_slow_zones() && !c.siren)
         v = space->approach_speed(vs_box_of(c), v);
@@ -1709,7 +1738,7 @@ void World::Impl::begin_leg(Agent& c) {
 // can also occupy a marked space without owning a reservation.
 bool World::Impl::visit_clear(const Agent& c,const Place& place) const {
     if (!space) return true;
-    const auto& kind=kCarKind[car_kind(c.look)];
+    const auto& kind=body_of(c);
     const auto car=vs_box(vs_key_of(c),place.p,place.yaw,
                           kind.half_l*kVsBodyL,kind.half_w*kVsBodyW);
     if (space->free(car,.10f)) return true;

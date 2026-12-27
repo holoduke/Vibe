@@ -23,7 +23,6 @@ namespace vibe {
 
 struct VulkanEngine::AirfieldState {
     // (The place itself - model, colliders, lamps - is the package `airfield`: package_stream.cpp. Here: what its own code holds.)
-    std::vector<std::pair<int, std::vector<CastleMeshGpu>>> retired;
     std::vector<glm::vec4> stands;              // where aircraft stand: x, y (floor), z, yaw
     glm::vec3 base{0.0f};                       // the model's origin in the world
     // The aircraft based here (airfield_jets_tick): how many are out and when the next one goes.
@@ -66,10 +65,6 @@ struct VulkanEngine::AirfieldState {
     // Tyre smoke where a wheel touched down.
     struct Puff { glm::vec3 p; float age, size; };
     std::vector<Puff> puffs;
-    // The access road's last stretch, from the terrace to the junction's paving on the coast road: laid on
-    // the ground as it is drawn (made at start from the ground function; given to the model's parts).
-    std::vector<game::MeshGroup> mouth;
-    std::vector<CastleMeshGpu> mouth_parts;     // ... on the card while the field is near
     float  next_departure = 25.0f;
     int    based = 0;
 };

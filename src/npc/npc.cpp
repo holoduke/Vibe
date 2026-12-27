@@ -8,7 +8,7 @@
 namespace vibe::npc {
 
 VBox World::Impl::vs_box_of(const Agent& c) const {
-    return vs_box(vs_key_of(c), c.pos, c.yaw, kCarKind[car_kind(c.look)].half_l * kVsBodyL, kCarKind[car_kind(c.look)].half_w * kVsBodyW, c.speed,
+    return vs_box(vs_key_of(c), c.pos, c.yaw, body_of(c).half_l * kVsBodyL, body_of(c).half_w * kVsBodyW, c.speed,
                   uint8_t((c.siren ? kVsSiren : 0) | (c.pose == Pose::Park ? kVsParked : 0)));
 }
 
@@ -231,6 +231,20 @@ void World::Impl::link_road() {
     if (in == paths.end() || out == paths.end() || in->second.empty() || out->second.empty()) return;
     s_in = road_s_of(in->second.front());
     s_out = road_s_of(out->second.back());
+    const std::vector<glm::vec3>& way = out->second;
+    const float len = poly_len(way);
+    for (out_clear = 2.0f; out_clear < std::min(len, 25.0f); out_clear += 0.25f) {
+        glm::vec3 d; const glm::vec3 p = poly_at(way, len - out_clear, d);
+        glm::vec2 f(d.x, d.z); if (glm::length(f) < 1e-4f) continue;
+        f = glm::normalize(f);
+        bool clear = true;
+        for (const float side : { -1.0f, 1.0f }) {
+            const glm::vec3 nose = p + glm::vec3(f.x, 0.0f, f.y) * kOutHalf + glm::vec3(-f.y, 0.0f, f.x) * side;
+            float s = 0.0f, off = 0.0f, dist = 0.0f;
+            clear &= locate(nose, s_out, s, off, dist) && off > kLane + 1.25f + 0.5f;      // (a bus is 2.5 m wide)
+        }
+        if (clear) break;
+    }
 }
 
 int World::Impl::free_place(std::vector<Place>& v, const char* kind, bool random) {
@@ -668,6 +682,7 @@ void World::populate(uint32_t seed, int traffic) {
                 st.bay = i < w.bus_bay.size() ? std::max(w.bus_bay[i], 0.0f) : 0.0f;
                 st.kerb = p + glm::vec3(-st.fwd.y, 0.0f, st.fwd.x) * (kLane + 1.0f + 2.4f + st.bay);
                 if (w.ground_h) st.kerb.y = w.ground_h(st.kerb.x, st.kerb.z);
+                w.station_stop(st);
                 st.dest = i < w.bus_dest.size() ? w.bus_dest[i] : st.kerb;
                 w.bus_stops.push_back(st);
             }
@@ -966,9 +981,11 @@ void World::set_bus_routes(int place, std::vector<std::vector<glm::vec3>> routes
     if (d_->bus_routes.size() <= size_t(place)) { d_->bus_routes.resize(size_t(place) + 1); d_->bus_inside.resize(size_t(place) + 1, 0); }
     d_->bus_routes[size_t(place)] = std::move(routes); d_->bus_inside[size_t(place)] = inside ? 1 : 0;
 }
-bool World::bus_stop(int i, glm::vec3& kerb, float& yaw) const {
+void World::set_bus_shops(int place) { d_->bus_shops = place; }
+bool World::bus_stop(int i, glm::vec3& kerb, float& yaw, bool* station) const {
     if (i < 0 || size_t(i) >= d_->bus_stops.size()) return false;
     kerb = d_->bus_stops[size_t(i)].kerb; yaw = yaw_of(d_->bus_stops[size_t(i)].fwd);
+    if (station) *station = !d_->bus_stops[size_t(i)].lines.empty();
     return true;
 }
 std::string World::bus_census() const {
@@ -1125,6 +1142,11 @@ std::string World::walk_state(int id) const {
     const Agent& a = w.agents[size_t(id)];
     static const char* tn[] = { "GoNode", "GoPoint", "Sit", "Stand", "EnterCar", "DoAct" };
     char b[320];
+    if (a.kind == Kind::Car) {
+        std::snprintf(b, sizeof(b), "cs %d s %.1f dir %d lat %.2f v %.1f, behind %d at %.1f m, stood %.0f s, held %.0f s, jam %.0f, on foot before it %d, overtaking %d, manoeuvre %d", int(a.cs), double(a.s), int(a.dir), double(a.lat), double(a.speed),
+                      a.lead_key, double(a.lead_gap), double(a.still_t), double(a.held), double(a.jam), int(a.walker_pass.active()), int(a.ov), int(a.man_st));
+        return b;
+    }
     const char* way = "other";
     int step = -1;
     if (a.fight || a.fight_back) way = "fight";
@@ -1212,7 +1234,7 @@ void World::wrecks(std::vector<Wreck>& out) const {
         const Agent& c = w.agents[i];
         if (c.kind != Kind::Car || !c.driverless || c.gone > 0.0f || c.hidden || c.abandoned < 5.0f) continue;
         Wreck r; r.view = int(i); r.pos = c.pos; r.yaw = c.yaw; r.look = c.look;
-        r.hl = kCarKind[car_kind(c.look)].half_l; r.hw = kCarKind[car_kind(c.look)].half_w;
+        r.hl = Impl::body_of(c).half_l; r.hw = Impl::body_of(c).half_w;
         out.push_back(r);
     }
     if (w.commute) {

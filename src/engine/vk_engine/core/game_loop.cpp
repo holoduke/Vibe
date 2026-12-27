@@ -24,6 +24,7 @@
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_sound.h"
 #include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/bus_boards.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/race_game.h"
@@ -1186,6 +1187,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("power"); sys<PowerStationSys>().power_poll(); }                             // (the power station streamed in near it, the lines' nearest wires: power_station.cpp, power_lines.cpp)
     { CPU_SCOPE("doors"); sys<DoorsSys>().wdoor_tick(frame_dt); }                      // (every door of the world: doors.cpp)
     { CPU_SCOPE("metal box"); sys<StrongboxSys>().strongbox_tick(frame_dt); }              // (the old cabin's metal box: places/strongbox.cpp)
+    sys<BusBoardsSys>().tick(frame_dt);      // (the bus station's boards: places/bus_boards.cpp)
     { CPU_SCOPE("tower"); sys<TowerSys>().tower_tick(frame_dt); }                      // (the tower's lifts, the apartment as home: places/tower.cpp)
     { CPU_SCOPE("sleep"); sys<RestSys>().sleep_tick(frame_dt); }                      // (a bed: lying down, the night, getting up - player/sleep.cpp)
     { CPU_SCOPE("station-detail"); sys<PowerStationSys>().stdet_poll(); }                    // (the service station's fine detail by zone, its jukebox and radio: station_detail.cpp)

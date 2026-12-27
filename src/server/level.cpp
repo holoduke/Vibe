@@ -26,6 +26,7 @@ Level level_of(const npc::World& npcw, const World& w, float water_level) {
     Level l;
     const npc::Road& road = npcw.road();
     l.water_level = water_level;
+    l.swings = road.swings;
     if (road.at && road.length > 1.0f) {
         const int n = std::max(8, int(std::lround(road.length / l.road_step)));
         l.road_step = road.length / float(n);
@@ -51,6 +52,7 @@ bool save_level(const Level& l, const std::string& path) {
     std::fprintf(f, "water %.3f\n", double(l.water_level));
     std::fprintf(f, "road %zu %.5f\n", l.road.size(), double(l.road_step));
     for (const glm::vec3& p : l.road) std::fprintf(f, "%.3f %.3f %.3f\n", double(p.x), double(p.y), double(p.z));
+    for (const npc::Road::Swing& s : l.swings) std::fprintf(f, "swing %.3f %d %.3f %.3f %.3f\n", double(s.s), s.dir, double(s.full), double(s.taper), double(s.push));
     for (const auto& s : l.sites) std::fprintf(f, "site %s %.3f %.3f %.3f\n", path_word(s.first).c_str(), double(s.second.x), double(s.second.y), double(s.second.z));
     std::fprintf(f, "run %zu\n", l.run.size());
     for (const glm::vec3& p : l.run) std::fprintf(f, "%.3f %.3f %.3f\n", double(p.x), double(p.y), double(p.z));
@@ -99,6 +101,7 @@ bool load_level(Level& l, const std::string& path) {
         if (!(in >> key)) continue;
         if (key == "water") in >> l.water_level;
         else if (key == "road") { size_t n = 0; in >> n >> l.road_step; if (n > 4000000 || !points(n, l.road)) return false; }
+        else if (key == "swing") { npc::Road::Swing s; in >> s.s >> s.dir >> s.full >> s.taper >> s.push; l.swings.push_back(s); }
         else if (key == "run") { size_t n = 0; in >> n; if (n > 4000000 || !points(n, l.run)) return false; }
         else if (key == "site") { std::string nav; glm::vec3 p(0.0f); in >> nav >> p.x >> p.y >> p.z; l.sites.push_back({ path_name(nav), p }); }
         else if (key == "junction") {
@@ -144,6 +147,7 @@ npc::Road level_road(const Level& l) {
     auto pts = std::make_shared<std::vector<glm::vec3>>(l.road);
     const float step = l.road_step;
     r.length = step * float(pts->size());
+    r.swings = l.swings;
     const float len = r.length;
     auto at = [pts, step, len](float s) {
         s = std::fmod(s, len); if (s < 0.0f) s += len;

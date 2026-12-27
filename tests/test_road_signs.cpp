@@ -637,7 +637,8 @@ TEST_CASE("bus: a place's riders walk the way given for it, over its zebra, and 
     REQUIRE(w.sane());
     REQUIRE(at_w2);                          // they came along the way
     REQUIRE(X.stat(0).walked >= 2);          // over the zebra, there and back
-    REQUIRE(stood_at_door < 6);              // indoors at its end: nobody stands there for his stay (seen there only as he arrives or leaves)
+    CAPTURE(X.stat(0).walked);
+    REQUIRE(stood_at_door * 4 < X.stat(0).walked);      // indoors at its end: nobody stands there for his stay of a minute and more (a moment as he arrives or leaves)
     (void)at_door;
 }
 

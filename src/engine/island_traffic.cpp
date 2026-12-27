@@ -2,7 +2,7 @@
 #include "engine/airfield.h"
 #include "engine/commute_lanes.h"
 #include "engine/highway.h"
-#include "engine/hotel_lanes.h"
+#include "engine/gate_sites.h"
 #include "engine/log.h"
 #include "engine/mall_park.h"
 #include "engine/north_commute.h"
@@ -49,14 +49,14 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
     const std::vector<glm::vec3>& B = highway::line_points(bl);
     const std::vector<glm::vec3> sb = cm_lane(B, 1.9f, false, highway::cross_fall(1.9f)), nb = cm_lane(B, 1.9f, true, highway::cross_fall(1.9f));
     // (past the hotel's junction the highway has two lanes each way: the northbound through lane swings out along them -
-    //  engine/hotel_lanes.h. `sb`, `nb` are the plain lanes, for the junctions further along)
-    const std::vector<glm::vec3>& T = highway::line_points(highway::tower_road_line());
-    highway::Junction TJ;
-    const hotel_junction::Lanes HL = signal_plan::mouth_of(highway::tower_road_line(), TJ) ? hotel_junction::lanes(B, T, TJ.j, glm::vec3(kTowerX, kTowerH, kTowerZ), kTowerH + 0.06f) : hotel_junction::Lanes{};
+    //  engine/gate_lanes.h. `sb`, `nb` are the plain lanes, for the junctions further along)
+    const gate_junction::Lanes HL = gate_junction::build(gate_junction::Who::Hotel).L;
     if (!HL.ok) return S;
+    // (and past Shoreside's the southbound one: its road leaves to the east)
+    const gate_junction::Lanes SL = gate_junction::build(gate_junction::Who::Shoreside).L;
     std::vector<npc::CommuteSetup::Bay> late;      // (bays laid after saves were made: npc.h CommuteSetup::late_bays)
-    add("south-sb", HL.south, 24.0f, false, false);
-    add("south-nb", HL.north, 24.0f, false, false);
+    add("south-sb", SL.ok ? SL.far_way : HL.near_way, 24.0f, false, false);
+    add("south-nb", HL.far_way, 24.0f, false, false);
     // the ramps, each in the order it is driven (R4 and R3 have their points the other way: highway.h ramp_line)
     const char* rname[4] = { "R1", "R2", "R4", "R3" };
     for (int r = 0; r < 4; ++r) {
@@ -66,18 +66,34 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         if (r >= 2) std::reverse(p.begin(), p.end());
         add(rname[r], p, 15.0f, true, true);
     }
-    // THE HOTEL'S JUNCTION (2026-12-27, engine/hotel_lanes.h): in from the north and from the south each in a lane of its own from
-    // the highway to the gates, out to the north and to the south the same. Its lights decide who goes (signals.cpp): the turns give
-    // way to nobody; past the junction the way out runs beside the through lane and joins it where its own lane ends.
-    {
-        const bool no_lights = std::getenv("VIBE_NO_SIGNALS") != nullptr;
-        add("hotel-from-north", HL.in[0], 16.0f, false, true);
-        add("hotel-from-south", HL.in[1], 16.0f, no_lights, true);
-        add("hotel-to-north", HL.out[0], 16.0f, no_lights, true);
-        add("hotel-to-south", HL.out[1], 16.0f, no_lights, true);
-        add("hotel-merge-north", HL.merge[0], 22.0f, true, true);
-        add("hotel-merge-south", HL.merge[1], 22.0f, true, true);
-    }
+    // A JUNCTION WITH TWO LANES EACH WAY AND ITS GATES (2026-12-27, engine/gate_lanes.h): in from the north and from the south each
+    // in a lane of its own from the highway to the gates, out to the north and to the south the same. Its lights decide who goes
+    // (signals.cpp): the turns give way to nobody; past the junction the way out runs beside the through lane and joins it where its
+    // own lane ends. The gates (`-in-1` .. 4, `-out-1` .. 4): the two of a road lane are one choice, `bank`.
+    auto junction_lanes = [&](const std::string& n, const gate_junction::Lanes& L, bool no_lights) {
+        add((n + "-from-north").c_str(), L.in[0], 16.0f, false, true);
+        add((n + "-from-south").c_str(), L.in[1], 16.0f, no_lights, true);
+        add((n + "-to-north").c_str(), L.out[0], 16.0f, no_lights, true);
+        add((n + "-to-south").c_str(), L.out[1], 16.0f, no_lights, true);
+        add((n + "-merge-north").c_str(), L.merge[0], 22.0f, true, true);
+        add((n + "-merge-south").c_str(), L.merge[1], 22.0f, true, true);
+    };
+    int banks = 0;
+    auto gates_in = [&](const std::string& n, const gate_junction::Lanes& L) {
+        for (int g = 0; g < gate_junction::kGates; ++g) {
+            const int l = add((n + "-in-" + std::to_string(g + 1)).c_str(), L.gate_in[size_t(g)], 5.0f, g > 0, true, g);
+            S.lanes[size_t(l)].bank = banks + 1 + gate_junction::road_lane_of(g);
+        }
+        banks += 2;
+    };
+    auto gates_out = [&](const std::string& n, const gate_junction::Lanes& L) {
+        for (int g = 0; g < gate_junction::kGates; ++g) {
+            const int l = add((n + "-out-" + std::to_string(g + 1)).c_str(), L.gate_out[size_t(g)], 5.0f, g % 2 != 0, true, g);
+            S.lanes[size_t(l)].bank = banks + 1 + gate_junction::road_lane_of(g);
+        }
+        banks += 2;
+    };
+    junction_lanes("hotel", HL, std::getenv("VIBE_NO_SIGNALS") != nullptr);
     // THE CAR PARK (make_tower.py: Blender X east, Y north, from the plot's middle; game x = kTowerX + X, z = kTowerZ - Y)
     {
         const float yv = kTowerH + 0.06f;
@@ -85,14 +101,8 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         auto G2 = [&](float X, float Y) { return glm::vec2(kTowerX + X, kTowerZ - Y); };
         const glm::vec2 kE(1.0f, 0.0f), kW(-1.0f, 0.0f), kN(0.0f, -1.0f), kS(0.0f, 1.0f);
         float AX[5]; for (int k = 0; k < 5; ++k) AX[k] = 13.5f + 15.5f * float(k) + 7.75f;
-        // in through one of the four gates (hotel-in-1 .. 4: the two of a road lane are one choice, `bank`), each with its own
-        // quarter turn into the east aisle; north up that aisle, west along the north end
-        static const char* gin[hotel_junction::kGates] = { "hotel-in-1", "hotel-in-2", "hotel-in-3", "hotel-in-4" };
-        static const char* gout[hotel_junction::kGates] = { "hotel-out-1", "hotel-out-2", "hotel-out-3", "hotel-out-4" };
-        for (int g = 0; g < hotel_junction::kGates; ++g) {
-            const int l = add(gin[g], HL.gate_in[size_t(g)], 5.0f, g > 0, true, g);
-            S.lanes[size_t(l)].bank = 1 + hotel_junction::road_lane_of(g);
-        }
+        // in through one of the four gates, each with its own quarter turn into the east aisle; north up that aisle, west along the north end
+        gates_in("hotel", HL);
         std::vector<glm::vec3> pin{ HL.aisle_in, G(100.0f, kTowerZ - HL.aisle_in.z + 2.0f) };
         pin.push_back(G(100.0f, 58.0f));
         cm_curve(pin, G2(93.0f, 67.0f), kW, yv);
@@ -123,10 +133,7 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         pout.push_back(HL.aisle_out);
         add("park-out", pout, 4.5f, false, true);
         // (out: from the aisle to a gate of the way one goes - 1 and 2 to the north, 3 and 4 to the south - and on to the road)
-        for (int g = 0; g < hotel_junction::kGates; ++g) {
-            const int l = add(gout[g], HL.gate_out[size_t(g)], 5.0f, g % 2 != 0, true, g);
-            S.lanes[size_t(l)].bank = 3 + hotel_junction::road_lane_of(g);
-        }
+        gates_out("hotel", HL);
         // the bays either side of each aisle, not by the walkway (|Y| < 4.5) nor where the aisles turn
         for (int k = 0; k < 5; ++k) {
             const float xr = 13.5f + 15.5f * float(k);
@@ -143,50 +150,36 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         for (const auto& point:tower::kResidentWalk)
             S.walk.push_back(glm::vec3(kTowerX,kTowerH,kTowerZ)+point);
     }
-    // THE AIRFIELD: its road from the base (x 1312) to the coast road (x 1534 at z -430), a lane each way, and
-    // the mouth: out on a right turn (south), in on a left turn across the southbound lane (it gives way)
+    // THE AIRFIELD (2026-12-27: the hotel's junction and gate plaza on the coast road - engine/gate_sites.h): out along the base's
+    // road and off it through one of four gates, in through four more into the aisle of the staff car park.
     {
-        const std::vector<glm::vec3>& C = highway::line_points(0);
-        int ci = 0; float cd = 1e30f;
-        for (size_t i = 0; i < C.size(); ++i) { const float d = glm::distance(glm::vec2(C[i].x, C[i].z), glm::vec2(1534.0f, -430.0f)); if (d < cd) { cd = d; ci = int(i); } }
-        if (cd < 40.0f && C.size() > 20) {
-            // the course's two lanes here, 120 m either way of the mouth, in the order they are driven
-            std::vector<glm::vec3> piece;
-            for (int k = -30; k <= 30; ++k) piece.push_back(C[size_t((ci + k + int(C.size())) % int(C.size()))]);
-            const bool line_south = piece.back().z > piece.front().z;
-            const std::vector<glm::vec3> csb = cm_lane(piece, 1.9f, !line_south, highway::cross_fall(1.9f)), cnb = cm_lane(piece, 1.9f, line_south, highway::cross_fall(1.9f));
-            auto lane_x = [&](float z, float side) {      // (the airfield's road: level with the ground)
-                std::vector<glm::vec3> p;
-                const float x0 = side > 0.0f ? 1322.0f : 1518.0f, x1 = side > 0.0f ? 1518.0f : 1322.0f, st = side > 0.0f ? 4.0f : -4.0f;      // (2026-12-07: the garage at x 1322, not 1312 by the taxiway - and only when the staff car park is full)
-                for (float x = x0; side > 0.0f ? x <= x1 : x >= x1; x += st) p.push_back(glm::vec3(x, world_ground_height(x, z, wl, 9) + 0.04f, z));
-                return p;
-            };
-            const std::vector<glm::vec3> eb = lane_x(-427.5f, 1.0f), wb = lane_x(-432.5f, -1.0f);
-            const int l_out = add("base-out", eb, 11.0f, false, false), l_in = add("base-in", wb, 11.0f, false, false);
-            float el = 0.0f; for (size_t i = 1; i < eb.size(); ++i) el += glm::distance(eb[i], eb[i - 1]);
-            // (2026-12-07: traffic lights at the mouth - signals.cpp - decide who goes: the way out gives way to nobody;
-            //  without them, VIBE_NO_SIGNALS, it gives way as before)
+        const gate_junction::Lanes FL = gate_junction::build(gate_junction::Who::Airbase).L;
+        if (FL.ok) {
             const bool no_field = std::getenv("VIBE_NO_AIRFIELD") != nullptr;      // VIBE_NO_AIRFIELD=1: no airfield - no model, people or aircraft (the ground stays), no lights at its mouth
-            const bool split = std::getenv("VIBE_AIRFIELD_LIGHTS_TOWER") == nullptr;      // (2026-12-07, the third round: split phases - signals.cpp; VIBE_AIRFIELD_LIGHTS_TOWER=1: the tower's two, the left turn in giving way to the southbound lane)
             const bool no_lights = std::getenv("VIBE_NO_SIGNALS") || std::getenv("VIBE_NO_AIRFIELD_SIGNALS") || no_field;      // VIBE_NO_AIRFIELD_SIGNALS=1: no traffic lights at the airfield's mouth (its turns give way, as before)
-            add("base-mouth-out", cm_join(eb, el, csb, cm_u_near(csb, glm::vec2(1532.0f, -430.0f)) + 14.0f), 7.0f, no_lights, true);
-            add("base-mouth-in", cm_join(cnb, cm_u_near(cnb, glm::vec2(1536.0f, -430.0f)) - 16.0f, wb, 0.0f), 7.0f, no_lights || !split, true);      // (the tower's phases: the left turn in goes with the oncoming traffic - it gives way)
-            S.homes.push_back({ "airfield", l_out, l_in, 0.8f });
+            const float yr = airfield::kLevel + airfield::kPaveTop;
+            // (the lane out, from the garage - where a car comes from that stood in no bay - to the first gate's lane)
+            std::vector<glm::vec3> eb;
+            for (float x = airfield::kOutX0; x < FL.aisle_out.x - 1.0f; x += 4.0f) eb.push_back(glm::vec3(x, yr, airfield::kOutZ));
+            eb.push_back(FL.aisle_out);
+            const int l_out = add("base-out", eb, 11.0f, false, false);
+            junction_lanes("field", FL, no_lights);
+            gates_in("field", FL);
+            gates_out("field", FL);
             // THE STAFF CAR PARK (2026-12-07, the owner: "on the airfield cars are driving to the airplanes. add a car park
             // where cars park and people walk to their offices or hangars"; engine/airfield.h kStaff*, the model's
             // make_airfield.py staff_car_park). Those who live at the airfield drove to the end of the road in - by the
             // taxiway, at the apron's corner - and stood there until nobody saw them. Now they turn off it into the car
             // park, park, and walk to the operations building, the tower or the hangar; their cars stand in the bays
             // while seen (npc/commute.cpp "HOME'S OWN CAR PARK"). When full, arrivals wait at their origin.
-            // VIBE_NO_STAFF_PARK=1: as before.
-            if (!std::getenv("VIBE_NO_STAFF_PARK")) {
+            {
                 const float yv = airfield::kLevel + airfield::kPaveTop + 0.02f;
                 auto G = [&](float X, float Y) { return glm::vec3(airfield::kOriginX + X, yv, airfield::kOriginZ - Y); };
                 auto G2 = [&](float X, float Y) { return glm::vec2(airfield::kOriginX + X, airfield::kOriginZ - Y); };
                 const float AY = airfield::kStaffAisleY, XI = airfield::kStaffInX, XO = airfield::kStaffOutX;
                 const float sg = XO > XI ? 1.0f : -1.0f;      // (the aisle's way along X: west, from the way in at the east end)
-                std::vector<glm::vec3> a;      // in at XI, north, along the aisle, south at XO
-                for (float Y = -11.0f; Y < AY - 5.0f; Y += 3.0f) a.push_back(G(XI, Y));
+                std::vector<glm::vec3> a{ FL.aisle_in };      // on from the gates' lanes at XI, north, along the aisle, south at XO
+                for (float Y = airfield::kOriginZ - FL.aisle_in.z + 2.0f; Y < AY - 6.0f; Y += 3.0f) a.push_back(G(XI, Y));
                 a.push_back(G(XI, AY - 5.0f));
                 cm_curve(a, G2(XI + sg * 5.0f, AY), glm::vec2(sg, 0.0f), yv);
                 for (float X = XI + sg * 8.0f; sg * (XO - 5.0f * sg - X) > 0.0f; X += sg * 3.0f) a.push_back(G(X, AY));
@@ -195,7 +188,12 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
                 for (float Y = AY - 8.0f; Y > -11.0f; Y -= 3.0f) a.push_back(G(XO, Y));
                 a.push_back(G(XO, -11.0f));
                 const int l_aisle = add("staff-park", a, 4.0f, false, true);
-                add("staff-in", cm_join(wb, cm_u_near(wb, G2(XI + 9.0f, -17.5f)), a, 0.0f), 5.0f, false, true);      // (a right turn off the lane in)
+                // (when it is full: past every bay and right, to the garage at the end of the base's road)
+                std::vector<glm::vec3> g_in{ G(XO, -8.0f), G(XO, -9.0f) };
+                cm_curve(g_in, G2(XO - 5.5f, -17.5f), glm::vec2(-1.0f, 0.0f), yv);
+                g_in.push_back(glm::vec3(airfield::kOutX0 - 4.0f, yv, airfield::kGateZ - 2.5f));
+                const int l_in = add("base-in", g_in, 5.0f, false, true);
+                S.homes.push_back({ "airfield", l_out, l_in, 0.8f });
                 float al = 0.0f; for (size_t i = 1; i < a.size(); ++i) al += glm::distance(a[i], a[i - 1]);
                 add("staff-out", cm_join(a, al, eb, cm_u_near(eb, G2(XO + 10.0f, -22.5f))), 5.0f, true, true);       // (a left turn across it: gives way)
                 // the walks: from the aisle to the operations building's lobby, to the tower's door, to the hangar
@@ -216,28 +214,6 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
                     const int walk = X > 166.0f ? w0 : X > 152.0f ? w0 + 1 : w0 + 2;
                     if (std::abs(X - airfield::kStaffWalkX) >= 2.0f) { S.bays.push_back({ G(X, AY + airfield::kStaffRow), 0.0f, l_aisle, home, walk }); ++nb; }      // (nose north)
                     S.bays.push_back({ G(X, AY - airfield::kStaffRow), 3.14159265f, l_aisle, home, walk }); ++nb;                                                  // (nose south)
-                }
-                // THE STAFF LANE (2026-12-07, the third round of "the entrance to the airfield is causing major traffic
-                // jams"; engine/airfield.h kStaffLane*, make_airfield.py staff_lane, its boom: places/gates.cpp). Those who
-                // live here leave the lane in over the taper before the scanner, wait at their own booth for the badge
-                // check and drive on over the forecourt straight into the aisle of their car park; for the garage (a full
-                // car park) a merge back onto the lane in, past the booths. The scanner's lane stays for everybody else.
-                // The lane in is driven at 8 m/s (it was 11): the base's road; and so the planner (by time) sends every
-                // commuter by the staff lane - the commuters are all people who live here.
-                if (!std::getenv("VIBE_NO_STAFF_LANE")) {
-                    const float zs = airfield::kStaffLaneZ;
-                    auto gp = [&](float x, float z) { return glm::vec3(x, world_ground_height(x, z, wl, 9) + 0.04f, z); };
-                    std::vector<glm::vec3> sl;
-                    sl.push_back(gp(airfield::kStaffTaper1X + 8.0f, -432.5f));
-                    sl.push_back(gp(airfield::kStaffTaper1X + 4.0f, -432.5f));
-                    cm_curve(sl, glm::vec2(airfield::kStaffTaper0X, zs), glm::vec2(-1.0f, 0.0f), gp(0.5f * (airfield::kStaffTaper0X + airfield::kStaffTaper1X), zs).y);
-                    for (float x = airfield::kStaffTaper0X - 4.0f; x > 1420.5f; x -= 4.0f) sl.push_back(x < 1440.0f ? glm::vec3(x, yv, zs) : gp(x, zs));
-                    sl.push_back(glm::vec3(1420.0f, yv, zs));
-                    cm_curve(sl, G2(XI, 0.0f), glm::vec2(0.0f, -1.0f), yv);      // (into the aisle's way in, 11 m along it)
-                    sl.push_back(G(XI, 3.0f));
-                    S.lanes[size_t(l_in)].v_max = 8.0f;
-                    add("staff-lane", sl, 10.0f, true, true);
-                    add("staff-lane-out", cm_join(sl, cm_u_near(sl, glm::vec2(1432.0f, zs)), wb, cm_u_near(wb, glm::vec2(1398.0f, -432.5f))), 8.0f, true, true);
                 }
                 log::infof("[commute] the airfield's staff car park: %d bays, the aisle %zu points", nb, a.size());
             }
@@ -318,21 +294,20 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
                 mouth("mall-main", sb_near ? sb : nb, sb_near ? nb : sb, m_in, m_out, xz2(M.front()), lights);
                 // (LIGHTS THERE SINCE 2026-12-26, the owner: "fix rush hour": signals.cpp. VIBE_NO_SHORE_SIGNALS=1: its turns give way as before.)
                 // SHORESIDE, A THIRD HOME (the owner: "also from the other side (direction residential town)"): some of the
-                // commuters live in the quarter 900 m down the south highway. They leave by its road (a lane each way, the turns
-                // at its mouth give way - no lights there) for the tower, or north for the shopping centre, which they enter by
+                // commuters live in the quarter 900 m down the south highway. They leave by its road (its junction: engine/gate_sites.h
+                // Who::Shoreside, a lane of its own for every turn, lights) for the tower, or north for the shopping centre, which they enter by
                 // its main road at the crossroads (a left turn across the southbound lane - its protected turn: signals.cpp). Home is the road's end at the quarter's gate. VIBE_NO_SHORE_COMMUTE=1: nobody lives there.
-                if (with_shore && !std::getenv("VIBE_NO_SHORE_COMMUTE") && !std::getenv("VIBE_NO_SHORESIDE") && highway::shoreside_road_line() >= 0) {
-                    const std::vector<glm::vec3>& SR = highway::line_points(highway::shoreside_road_line());      // (from the highway to the gate)
-                    if (SR.size() >= 12) {
-                        const std::vector<glm::vec3> s_in = cm_lane(SR, 1.5f, false, 0.03f), s_out = cm_lane(SR, 1.5f, true, 0.03f);
-                        const int l_in = add("shore-in", s_in, 9.0f, false, false), l_out = add("shore-out", s_out, 9.0f, false, false);
-                        const glm::vec2 sq = xz2(SR[3]);
-                        auto sdmin = [&](const std::vector<glm::vec3>& L) { float d = 1e9f; for (const glm::vec3& p : L) d = std::min(d, glm::distance(xz2(p), sq)); return d; };
-                        const bool s_near = sdmin(sb) < sdmin(nb);
-                        mouth("shore", s_near ? sb : nb, s_near ? nb : sb, s_in, s_out, xz2(SR.front()), !std::getenv("VIBE_NO_SIGNALS") && !std::getenv("VIBE_NO_SHORE_SIGNALS"), true);      // (cornered turns: they stay on the mouth's paving)
-                        shore_home=int(S.homes.size());
-                        S.homes.push_back({ "shoreside", l_out, l_in, 0.3f });
-                    }
+                if (with_shore && !std::getenv("VIBE_NO_SHORE_COMMUTE") && !std::getenv("VIBE_NO_SHORESIDE") && SL.ok) {
+                    const bool dark = std::getenv("VIBE_NO_SIGNALS") || std::getenv("VIBE_NO_SHORE_SIGNALS");      // (no lights: the turns give way)
+                    const int l_in = add("shore-in", SL.side_in, 9.0f, false, false), l_out = add("shore-out", SL.side_out, 9.0f, false, false);
+                    add("shore-right-in", SL.in[0], 16.0f, false, true);
+                    add("shore-left-in", SL.in[1], 16.0f, dark, true);
+                    add("shore-right-out", SL.out[1], 16.0f, dark, true, 1);
+                    add("shore-left-out", SL.out[0], 16.0f, dark, true, 2);
+                    add("shore-merge-right", SL.merge[1], 22.0f, true, true);
+                    add("shore-merge-left", SL.merge[0], 22.0f, true, true);
+                    shore_home=int(S.homes.size());
+                    S.homes.push_back({ "shoreside", l_out, l_in, 0.3f });
                 }
                 // THE HARBOUR, A HOME TO THE SOUTH (2026-12-27: all of them came to the hotel from the north, and its junction has lanes
                 // for both ways): some come from the quay, 400 m down the south highway. Home is the end of the harbour's road.
@@ -527,22 +502,16 @@ void npc_commute_set(npc::World& w, float wl) {
 void npc_beach_cars_set(npc::World& w) {
     // VIBE_NO_BEACH_CARS=1: no cars for the beach's guests - everybody comes and goes on foot along the quarter's street
     if (std::getenv("VIBE_NO_BEACH") || std::getenv("VIBE_NO_BEACH_CARS") || std::getenv("VIBE_NO_SHORESIDE")) return;
-    const int li = highway::shoreside_road_line();
-    if (li < 0 || highway::line_points(li).size() < 4) return;
-    const std::vector<glm::vec3>& B = highway::line_points(li);        // (from the highway to the quarter's gate)
+    const gate_junction::Built SJ = gate_junction::build(gate_junction::Who::Shoreside);
+    if (!SJ.ok) return;
+    const std::vector<glm::vec3>& B = SJ.side;        // (from the highway to the quarter's gate)
     const glm::vec3 o = places::home().origin("shoreside", glm::vec3(resi::kOriginX, resi::kOriginY, resi::kOriginZ));
     const float y = o.y + resi::kStreetTop, zs = o.z + resi::kNorthStreetZ, ax = o.x + resi::kParkMouthX, zm = o.z + resi::kParkMouthZ;
     const float lane = 1.5f, R = 4.5f, gx = B.back().x;
     npc::BeachCarSetup S;
     S.mouth = glm::vec3(ax, y, zm); S.into = glm::vec2(0.0f, -1.0f); S.length = resi::kParkLength;
-    auto trim = [](std::vector<glm::vec3>& p, float m) {          // (the first metres off: clear of the highway's asphalt)
-        float d = 0.0f; size_t k = 0;
-        while (k + 2 < p.size() && d < m) { d += glm::distance(p[k], p[k + 1]); ++k; }
-        p.erase(p.begin(), p.begin() + long(k));
-    };
     // in: the road's lane down to the gate, the street's south lane east, a quarter circle left into the aisle
-    S.way_in = cm_lane(B, lane, false, 0.0f);
-    trim(S.way_in, 14.0f);
+    S.way_in = SJ.L.side_in;
     for (float x = gx + 6.0f; x < ax - R - 3.0f; x += 8.0f) S.way_in.push_back(glm::vec3(x, y, zs + lane));
     S.way_in.push_back(glm::vec3(ax - R - 3.0f, y, zs + lane));
     for (float a = 0.0f; a <= 90.1f; a += 15.0f) {              // (the circle's middle (ax - R, zs + lane - R): it ends at the mouth, heading in)
@@ -556,9 +525,10 @@ void npc_beach_cars_set(npc::World& w) {
     }
     for (float x = ax - R - 8.0f; x > gx + 4.0f; x -= 8.0f) S.way_out.push_back(glm::vec3(x, y, zs - lane));
     {
-        std::vector<glm::vec3> up = cm_lane(B, lane, true, 0.0f);
-        std::reverse(up.begin(), up.end()); trim(up, 14.0f); std::reverse(up.begin(), up.end());
-        S.way_out.insert(S.way_out.end(), up.begin(), up.end());
+        // (and on in the lane that turns right, up to a car's length before its stop line)
+        S.way_out.insert(S.way_out.end(), SJ.L.side_out.begin(), SJ.L.side_out.end());
+        const std::vector<glm::vec3>& R1 = SJ.L.out[1];
+        for (size_t i = 1; i < R1.size() && glm::distance(glm::vec2(R1[i].x, R1[i].z), SJ.M.j) > 22.0f; ++i) S.way_out.push_back(R1[i]);
     }
     // who comes on foot: along the road's right edge from the gate, 120 m up it - there they appear and go
     {

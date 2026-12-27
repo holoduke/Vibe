@@ -34,9 +34,9 @@ std::vector<Join> table(const Net& net) {
         switch (J.kind) {
         case Junction::kLane:      out.push_back(make("lane_mouth", edge, y, w, "ground", "ground")); break;
         case Junction::kMouth: {
-            const std::string t = J.tag == Junction::kTagLaunch ? "launch" : "airfield";
+            const std::string t = "launch";
             out.push_back(make(t + "_mouth", edge, y, w, "ground", "mesh"));
-            if (J.tag == Junction::kTagLaunch) out.back().half = highway::kPaved * J.k + highway::kJnFlare + 6.0f;      // (the airfield's last stretch goes down to the road by its own rule: airfield.cpp)
+            out.back().half = highway::kPaved * J.k + highway::kJnFlare + 6.0f;
             out.push_back(make(t + "_road", J.j + w * (highway::kJnMouthU + 6.0f), y, w, "mesh", "mesh"));      // (beyond the junction's own paving: the model's road)
             break;
         }

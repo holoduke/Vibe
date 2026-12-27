@@ -81,6 +81,9 @@ void TownWorkSys::vspace_tick(const std::vector<glm::vec3>& feet, const std::vec
         if (!std::isfinite(c.x + c.z) || c.y < -1000.0f) continue;
         const glm::vec3 f = -glm::vec3(J.st.body[2]);
         npc::VBox b = npc::vs_box(npc::vs_key(npc::VSys::Player, uint32_t(i)), c, std::atan2(f.x, -f.z), 0.5f * (z1 - z0), hx, 0.0f, npc::kVsPhysical);
+        // (nobody at the wheel and it stands: PARKED, like any other. It was not said until 2026-12-27: in every car park they waited for it to
+        //  drive off - before a bay beside it, for good -, and no place counted it among the cars that stand there.)
+        if (!J.driving && !J.net_driven && glm::length(J.st.velocity) < 0.15f) b.flags |= npc::kVsParked;
         if (std::isfinite(J.st.velocity.x + J.st.velocity.z)) b.vel = glm::vec2(J.st.velocity.x, J.st.velocity.z);
         S->put(b);
     }

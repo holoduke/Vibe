@@ -4,6 +4,25 @@
 
 ## Service station traffic
 
+**Two standstills at the airbase's junction (2026-12-27, evening; one world in thirteen, each half an hour and more).** (1) A car had moved
+over for a siren and came to a stand askew behind the corner of a bus that waited to join: it kept its distance to the bus although it
+could drive past, the bus waited for it, the police car for both. `npc_traffic.cpp beside_only`: who stands beside or just before a car but
+further across is no leader when the car's next metres pass him. (2) A car overtook a queue where the road widens for the junction; the
+queue rolled on, a bus joined before it, nose to nose. `can_pass`: no overtaking where `Road::swing` says the lanes lie further out - an
+unbroken line. The simulation is the same every time for the same seed: `vibe_server --traffic <days> <seed> near log`, then a print of the one car.
+
+**A player's empty car is PARKED (2026-12-27, evening).** In every rush hour one car stood at the rocket's car park until nobody looked: the
+director gave it no ground because "player car 5 is in its way" - which stood neatly in the next bay. A player's car carried `kVsPhysical` only,
+never `kVsParked`: nobody could tell it from one that is about to drive off. `vehicle_space_world.cpp` says it now (nobody at the wheel, it
+stands), and what was written for parked cars works for it: the 4 cm of the guard, `site_drive.cpp parked_by`, the way round an abandoned car.
+What the commuters lacked besides: a bay with a player's car in it is not free (`players_near`), and who finds his taken takes the next one
+along the aisle, else another, else drives home (`another_bay`; half way in he backs off first). Test: `[baypick]`, eight players' cars that
+change bays every two minutes.
+
+**The lights count who has crossed his line (same evening).** `TcJunction::box` was everybody within `box_r` (14 m) of the middle; the stop line
+can lie 20 m from it. One who came over on amber was in neither count, the refuse lorry of the side road got green, and the two stood nose to
+nose at the shopping centre: 54 cars waited long in that rush hour. `traffic_centre.cpp measure` counts the piece between.
+
 The coast road station used to double as a commuter garage. Its arrivals stopped in the public aisle until they were out of sight, or for 25 seconds with another arrival behind them. The [island setup](../../src/engine/island_traffic.cpp) now directs those residents to Shoreside. The original slot and lane numbers preserve existing saves. [Commuters](../../src/npc/commute.cpp) change destination after initial placement and when restoring a legacy journey. A car already at the end of the aisle takes the exit from its current position.
 
 [Station visitors](../../src/npc/npc_traffic.cpp) check reservations and the vehicle footprint at each candidate space. The approach begins about 90 m out. A car with nowhere to stop stays in its lane. At the turn it [checks again](../../src/npc/npc_step.cpp) and releases the reservation if another vehicle has taken the space. The next opportunity is on the next lap.
@@ -408,6 +427,21 @@ The traffic centre (`npc/traffic_centre.h`) runs the junctions with lights. The 
 - *Nobody overtakes where a side road comes out* (`Commute::mouths`, `can_pass`), and nobody turns in at the fuel station faster than 9 m/s.
 
 **On all places: a car park as data** (2026-12-27; `engine/place_traffic.h`, format in [places.md](places.md#a-places-traffic)). The rocket, the party centre, the hospital, the recycling yard, the viewpoint and the shooting range each have a file with their lanes, walks, bays, hours and staff. The table of places (`outings::Site`) says who comes: staff (medics, technicians, yard hands; at the hospital day and night), and residents in their free hours for a meal, company, a hobby or to visit somebody who is ill (`outings::wish`). Nobody was added for it: every third commuter who worked at the hotel works at one of them. Where there is no door to go in at (`stand`) visitors stand about in the open and run from a gun like anybody else.
+
+**Out on to a road, the same everywhere** (2026-12-27, found by a week of traffic in thirteen worlds after the airbase's gate was widened):
+
+- *Out of a site* (`site_drive.cpp site_speed`): a car waits where its nose is clear of the lane and of a bus in it (`out_clear`, measured from the way itself), asks the director for the ground from there into the lane, and goes when it is given and nobody comes. Before, it looked for a gap only, and who stood was nobody: a bus braked for a car's nose at the fuel station, the car took that for a gap and drove up to its flank, and the coast road was shut for good.
+- *A bus into the through lane* where its own runs out (`bus_station.h`, the third `cross_out`): the same. It asks as far off as it takes to stop, so it seldom has to.
+- *A bus that waits to turn in* stands with its nose before the corner (`kNose`): turned a little it stood in the lane beside it.
+- *Nobody takes a gap that somebody stands in* (`ParkDirector::go`, `stood_on`): a car turned left into the flank of one that waited in the queue behind a bus at its stop.
+- *Who stands beside a car is not before it* (`npc_traffic.cpp beside_only`): his outline decides, not his middle. A police car stood for good beside a bus that was waiting to turn, "behind" it.
+- *A ground that ends right behind somebody does not hold him* (`touches_given`, `follows`): who pulls out of a bay waits for the one before him, not the other way round.
+- *Who came to a stand in the middle of a turn looks again before he goes on* (`ParkDirector::goes_on`): people walk past a car that stands, and one of them was between it and its neighbour when it swung on.
+- *Who is asked aside goes to the nearest place out of the vehicle's way* (`npc/step_aside.h StepAside`, for the town's people and the commuters): off the ground of its turn, or off the 5 m before and behind it, off every other ground, and clear of what stands there; along and across the cars about him too, for between two parked ones only straight on is a way out.
+- *Somebody of the town on foot before a bus or a car* holds it for eight seconds (`npc_step.cpp`); then it creeps up to him and the guard asks him aside. Both had waited for the other for good.
+- *A quarry lorry's new way starts clean* (`quarry.cpp take_way`): the metres at which it is past an obstacle belong to the way it was on. Kept, it drove 2.3 m beside its line over the weighbridge's hut.
+
+*Measured* after all of this: 13 worlds of 7 days with somebody looking at every place (`near`): 12,748 trips, nobody touched anybody, nobody stood for more than 10 minutes, 6 for more than 2. The same without anybody near (`far`): 15,649 trips, nobody touched, nobody struck, 5 for more than 2 minutes, all at the fuel station. **Run both**: the two drive by different rules, and each had faults the other did not show.
 
 **Measuring: days of traffic without a window.** `vibe_server --traffic <days> <seed> near|far [log] [lights=<junction>] [pass=<x>,<z>] [scene=<t>,<x>,<z>]` runs the real land with its commuters, traffic, fleets and people (`tools/server/traffic_sim.cpp`; one game day is 24 minutes). `near`: somebody looks at every place, so all of it is driven in full. It says who stood for more than 2 minutes (`[long]`) or 10 (`[stuck]`), who touched whom, and per place how many came. `scene` prints everybody around a spot at a time: the quickest way to the first cause of a jam. Thirteen worlds side by side: `bash tools/dev/traffic_months.sh 13 7 near`.
 

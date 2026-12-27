@@ -42,6 +42,7 @@ class ParkDirector {
     static constexpr float kLetIn = 6.0f;       // ... and for who gives way at a place where two ways meet, and never finds a gap
     static constexpr float kBefore = 1.6f;      // m: who waits before somebody's ground stops so far before the metre that is on it
     static constexpr float kFlows = 1.0f;       // m/s: slower than this, whoever is before him stands where he would come to stand
+    static constexpr float kSlow = 4.0f;        // m/s: who comes faster than this keeps his pace, and a driver judges the gap by it; slower, he may be setting off
     static constexpr float kHead = 4.0f;        // m: who follows somebody over the place where two ways meet leaves him so much of it
     static constexpr float kNext = 5.0f;        // s: ... and so long whoever comes behind him has the way as well
     static constexpr int   kLeaving = 14;       // cars on their way out of one car park: busy
@@ -81,7 +82,7 @@ class ParkDirector {
         // (somebody on foot lets him pass only when that helps: what keeps him is nobody, or people - not another car)
         bool foot_helps() const { return !by || vs_sys(by) == VSys::People || vs_sys(by) == VSys::Walker; }
         Say says(bool on_foot) const {
-            if (moving || (backs && given)) return on_foot && moving && !goes() ? Say::Go : Say::Stop;
+            if (moving || (backs && given)) return on_foot && moving && !goes() ? (stood > kClaimFoot && by ? Say::LetPass : Say::Go) : Say::Stop;
             if (given) return Say::LetPass;
             return on_foot ? (waited > kClaimFoot && foot_helps() ? Say::LetPass : Say::Go) : waited > (yields ? kLetIn : kClaim) ? Say::LetPass : Say::Go;
         }
@@ -152,10 +153,19 @@ class ParkDirector {
         g.quiet = 0.0f; g.given = g.moving = true; g.driven = driven;
         std::erase_if(g.sweep, [&](const Step& p) { return p.s < driven - 0.5f; });
     }
-    // He would go this moment, `driven` metres on - over a road, in a gap he has seen: it is his at once, unless some of it is another's.
-    template <class Make> bool go(uint32_t key, float driven, Make&& make) {
+    // HE HAS COME TO A STAND IN THE MIDDLE OF IT, and those on foot walk on past him (Ground::goes): before he goes on he looks again. False while
+    // somebody walks where he is about to drive. (A car went on just as somebody squeezed past between it and the one parked beside it: its nose
+    // swung out against him, neither could go on or back, and the car park filled up behind them. 2026-12-27)
+    bool goes_on(uint32_t key, const VehicleSpace& space) {
+        for (Ground& g : grounds_) if (g.key == key && g.moving && !g.goes()) { g.by = walked_on(g, space); return g.by == 0; }
+        return true;
+    }
+    // He would go this moment, `driven` metres on - over a road, in a gap he has seen: it is his at once, unless some of it is another's, or somebody
+    // STANDS on it or rolls on to it. (Who stands or crawls is no gap: a car drove up to the flank of one that waited in the queue behind a bus at its
+    // stop, another across the nose of a lorry that had just set off; and that one could not go on for his ground. 2026-12-27)
+    template <class Make> bool go(uint32_t key, float driven, Make&& make, const VehicleSpace& space) {
         Ground& g = at(key, make); g.yields = true; g.driven = driven;
-        if (!g.moving && touches_given(g)) { release(key); return false; }
+        if (!g.moving && (touches_given(g) || stood_on(g, space))) { release(key); return false; }
         moving(key, driven, make);
         return true;
     }
@@ -299,7 +309,7 @@ class ParkDirector {
             }
             if (g.look > 0.0f) continue;
             g.look = kLook;
-            if ((g.by = turn_of(g)) || (g.by = nearer(g)) || (g.by = touches_given(g)) || (g.by = in_the_way(g, space, true))) continue;
+            if ((g.by = turn_of(g)) || (g.by = nearer(g)) || (g.by = touches_given(g, space.get(g.key))) || (g.by = in_the_way(g, space, true))) continue;
             g.given = true; ++n_given_; worst_ = std::max(worst_, g.waited);
         }
     }
@@ -365,9 +375,12 @@ class ParkDirector {
         for (const Step& s : g.sweep) if (s.s - std::max(g.driven, 0.0f) < kHead + left && vs_gap(s.box, o) < 0.0f) return false;
         return true;
     }
-    uint32_t touches_given(const Ground& g) const {
+    // (`me`: where he is now. Whose ground ends right behind him, the way he goes himself, comes to stand behind him in the same queue: that
+    //  one waits for him, not he for that one. Two buses, one pulling out behind the other, waited for each other so: npc_bus_station.cpp)
+    uint32_t touches_given(const Ground& g, const VBox* me = nullptr) const {
         for (const Ground& o : grounds_) {
             if (!o.given || o.key == g.key || std::abs(o.y - g.y) > 2.0f || glm::distance(o.c, g.c) > o.r + g.r) continue;
+            if (me && g.yields && !o.sweep.empty() && follows(o.sweep.back().box, *me)) continue;
             if (o.goes() && !o.sweep.empty() && std::all_of(o.sweep.begin(), o.sweep.end(), [&](const Step& s) { return ahead(g, s.box, o.sweep.back().box.fwd(), o.sweep.back().s - o.driven); })) continue;
             for (const Step& s : o.sweep) if (on(g, s.box)) return o.key;
         }
@@ -380,6 +393,32 @@ class ParkDirector {
     static bool follows(const VBox& o, const VBox& car) {
         const glm::vec2 rel = o.c - car.c;
         return glm::dot(o.fwd(), car.fwd()) > 0.8f && glm::dot(rel, car.fwd()) < -car.hl && std::abs(glm::dot(rel, car.right())) < 1.5f;
+    }
+    uint32_t walked_on(const Ground& g, const VehicleSpace& space) const {
+        near_.clear(); space.around(g.c, g.r + 4.0f, near_);
+        for (const VBox* o : near_) if ((o->flags & kVsPerson) && o->owner != g.key && glm::length(o->vel) > 0.2f && foot_on(g, *o)) return o->key;
+        return 0;
+    }
+    // Will somebody on foot be at one of the next steps of it when the car gets there?
+    bool foot_on(const Ground& g, const VBox& o) const {
+        for (const Step& s : g.sweep) {
+            if (s.s - g.driven > kFootAhead) continue;
+            const float t = (s.s - g.driven) / kPace;
+            if (vs_gap(s.box, between(o, std::max(t - kSpare, 0.0f), t + kSpare)) < 0.0f) return true;
+        }
+        return false;
+    }
+    bool stood_on(const Ground& g, const VehicleSpace& space) const {
+        near_.clear();
+        space.around(g.c, g.r + 6.0f, near_);
+        const VBox* car = space.get(g.key);
+        for (const VBox* o : near_) {
+            const float v = glm::length(o->vel);
+            if (o->key == g.key || o->owner == g.key || vs_sys(o->key) == VSys::None || (o->flags & (kVsPerson | kVsParked)) || v > kSlow || (car && follows(*o, *car)) || (v > kFlows && ahead(g, *o, o->fwd(), 0.0f))) continue;
+            const VBox b = between(*o, 0.0f, 0.5f + v / 4.0f);
+            if (near(g, b) && on(g, b)) return true;
+        }
+        return false;
     }
     // The ground somebody going v covers from t0 to t1 s on.
     static VBox between(const VBox& o, float t0, float t1) {

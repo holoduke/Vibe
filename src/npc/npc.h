@@ -211,6 +211,24 @@ inline NpcRoleOf role_of(const View& v) {
 struct Road {
     float length = 0.0f;
     std::function<bool(float s, glm::vec3& pos, glm::vec2& dir)> at;
+    // WHERE A LANE LIES FURTHER OUT (2026-12-27, the airbase's junction: a lane to wait in before a left turn lies between the
+    // road's middle and the lane that goes straight on): the lane of who drives `dir` (+1: along s) lies `push` metres further from
+    // the middle over `full` metres either side of `s`, eased in and out over `taper`. All of this world's own traffic counts its
+    // place across the road from the lane it has THERE (npc_traffic.cpp rel_of), so nothing else has to know.
+    struct Swing { float s = 0.0f; int dir = 1; float full = 0.0f, taper = 1.0f, push = 0.0f; };
+    std::vector<Swing> swings;
+    float swing(float s, int dir) const {
+        float out = 0.0f;
+        for (const Swing& w : swings) {
+            if (w.dir != dir) continue;
+            float d = std::abs(std::fmod(s - w.s, length));
+            d = std::min(d, length - d);
+            if (d >= w.full + w.taper) continue;
+            const float t = std::max(d - w.full, 0.0f) / w.taper;
+            out = std::max(out, w.push * (1.0f - t * t * (3.0f - 2.0f * t)));
+        }
+        return out;
+    }
 };
 
 // THE COMMUTERS' ROADS (World::set_commute; npc/commute.h). The course (the Road above) is in it by
@@ -360,13 +378,31 @@ public:
     // rider who got out walks the line that begins nearest his stop, and back along the one that ends nearest the stop he
     // leaves from. `inside`: at its end he is indoors (not in the world) for his stay. Without it: straight there, as before.
     void set_bus_routes(int place, std::vector<std::vector<glm::vec3>> routes, bool inside);
+    void set_bus_shops(int place);      // the place where who wants to shop gets out (npc/outings.h)
+    // A STATION INSTEAD OF A PLACE'S TWO STOPS (2026-12-27, before populate; npc_bus_station.cpp): bays in a yard of its own. For each of
+    // the two ways round and each bay a line in - from the course's lane to the bay, its last point the bus's middle as it stands - and
+    // a line out, back into the lane; the bay a bus would rather have first. `home`: a bay on the platform this way's riders wait on.
+    struct BusStation {
+        struct Cross { float hold = 0.0f, over = 0.0f; };      // metres along a line: where its middle waits before a lane it has to cross, and where it is over it
+        struct Line { std::vector<glm::vec3> in, out; std::vector<Cross> cross_in, cross_out; bool home = true; };      // (crosses: in order along the line)
+        std::vector<Line> line;
+        float kerb = 2.0f;              // m from the bus's middle to the platform's edge as the riders count it, on its right
+        float top = 0.0f;               // the platform's level
+    };
+    void set_bus_station(int place, BusStation s);
+    // THE NEXT BUSES of a place with a station, for its boards (vk_engine/places/bus_boards.cpp): which way each goes on, in how many seconds it leaves
+    // (its way round so far off at the line's own pace, and its stay), whether it stands there, and - once it has one - its bay.
+    // A replica knows none of it. `bus_every`: seconds between two of one way.
+    struct BusDue { glm::vec2 way{0.0f}; float s = 0.0f; bool here = false, placed = false; glm::vec3 bay{0.0f}; };
+    std::vector<BusDue> bus_due(int place) const;
+    float bus_every() const;
     // ISLANDS IN THE COURSE'S MIDDLE (2026-12-10; before populate): a refuge at `at` reaching `reach` metres along the road
     // either way. Beside one both lanes run kIslandPush further out (eased in over kIslandEase m) and nobody drives over the
     // middle there: a bus 2.5 m wide passed the shopping centre's 1.2 m refuge with 5 cm to spare.
     void set_islands(std::vector<glm::vec3> at, std::vector<float> reach);
     // A stop as it was laid out (after populate): the middle of its kerb edge on the verge and
     // the yaw of the road's direction there. False: no such stop.
-    bool bus_stop(int i, glm::vec3& kerb, float& yaw) const;
+    bool bus_stop(int i, glm::vec3& kerb, float& yaw, bool* station = nullptr) const;      // (station: it stands in a yard of its own - set_bus_station)
     // Surface shared by commuters and the animator's individual foot probes.
     float bus_floor(glm::vec2 point, float ground) const;
     // VIBE_LOG_BUS: one line a bus - where, how fast, the stop it stands at and for how long yet,

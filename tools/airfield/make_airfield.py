@@ -209,19 +209,11 @@ RWY_Y = -120.0; RWY_HW = 22.5
 RWY_X0, RWY_X1 = 180.0 - OX, 1380.0 - OX          # thresholds: -1020 (09), 180 (27)
 BLAST = 60.0
 FENCE = [(-1096.0, -196.0), (251.0, -196.0), (251.0, 171.0), (-166.0, 171.0), (-166.0, -44.0), (-1096.0, -44.0)]
-GATE_Y0, GATE_Y1 = -30.0, -6.0                    # the gate's opening in the east fence (to -6 since the staff lane: 2026-12-07)
+GATE_Y0, GATE_Y1 = -42.5, 2.5                     # the gate plaza's opening in the east fence, and how far its sides run back to the gates
+GATE_BACK, FOOT_Y0, FOOT_Y1 = 236.0, 18.6, 23.6   # ... and the opening for who comes on foot (from the bus station)
 ROAD_Y0, ROAD_Y1 = -26.0, -14.0                   # the road in (game z -424 .. -436)
-# THE STAFF LANE (2026-12-07; engine/airfield.h kStaffLane* - KEEP IN STEP): a second lane in, north of the road,
-# its middle at Y -10 (game z -440), 3.5 m wide; it leaves the road's lane in over a taper (X 300 .. 285), runs past
-# a traffic island (the scanner's north leg stands on it) to its own booth and boom at X 238, inside the fence, and
-# on over the forecourt into the staff car park. A badge check (a few seconds) for the people who live and work
-# here; everybody else (visitors, deliveries, players) goes through the scanner.
-STAFF_Y, STAFF_HW = -10.0, 1.75
-STAFF_BOOM_X = 238.0
-STAFF_TAPER0, STAFF_TAPER1 = 285.0, 300.0
-ISLAND_X0, ISLAND_X1, ISLAND_Y0, ISLAND_Y1 = 234.0, 266.0, -13.85, -11.95
-HIGHWAY_X = 1534.0 - OX                            # the coast road's centre line at game z -430, and its height over the terrace
-HIGHWAY_H = 0.30
+PLAZA_X = 224.0                                    # the gate plaza's west edge (game x 1424)
+HUT_X, HUT_Y = 226.0, -56.0                        # the guard house's corner
 CONC, ASPH, PAINT_W, PAINT_Y, PAINT_R = 'a_conc', 'a_asph', 'a_paint_w', 'a_paint_y', 'a_paint_r'
 STEEL, METAL, GALV, BLACK, WHITE = 'a_steel', 'a_metal', 'a_galv', 'a_black', 'a_white'
 OLIVE, SAND, RED, YEL, GLASS = 'a_olive', 'a_sand', 'a_red', 'a_yellow', 'a_glass'
@@ -475,13 +467,16 @@ def fence():
         segs = []
         if abs(xa - 251.0) < 0.1 and abs(xb - 251.0) < 0.1:          # the east side: the gate's opening
             lo, hi = min(ya, yb), max(ya, yb)
-            segs = [((251.0, lo), (251.0, GATE_Y0)), ((251.0, GATE_Y1), (251.0, hi))]
+            segs = [((251.0, lo), (251.0, GATE_Y0)), ((251.0, GATE_Y0), (GATE_BACK, GATE_Y0)), ((GATE_BACK, GATE_Y1), (251.0, GATE_Y1)), ((251.0, GATE_Y1), (251.0, FOOT_Y0)), ((251.0, FOOT_Y1), (251.0, hi))]
         else:
             segs = [(a, b)]
         for (p, q) in segs:
             (xa2, ya2), (xb2, yb2) = p, q
             L2 = math.hypot(xb2 - xa2, yb2 - ya2)
             if L2 < 0.5: continue
+            ux, uy = (xb2 - xa2) / L2, (yb2 - ya2) / L2
+            if abs(ya2 - yb2) < 0.1 and xa2 > 230.0 and xb2 > 230.0 and ya2 in (GATE_Y0, GATE_Y1): nx, ny = 0.0, (1.0 if ya2 < -20.0 else -1.0)      # (along the plaza: leaning out over it)
+            elif abs(xa2 - 251.0) < 0.1 and abs(xb2 - 251.0) < 0.1: nx, ny = 1.0, 0.0
             m = max(1, int(round(L2 / 3.0)))
             for i in range(m + 1):
                 t = i / m
@@ -516,179 +511,45 @@ def fence():
                 collide(lo, hi, see=True)
 
 
-def gate():
-    """The way in: the road from the coast road, a guard house, barrier arms, sliding gates."""
-    # the road: from the gate in to the base's road, out to x 305 (game 1505) on the terrace. The rest -
-    # 18 m over the ground as it rises to the coast road, to the junction's own paving (engine/highway.h
-    # Junction kMouth: its rounded corners, the stop line, the broken edge line) - is laid by the engine
-    # on the ground as it is drawn (vk_engine/airfield.cpp): the coast road's height at the junction is
-    # the highway's, not a number here (the first ramp, made here from a guessed height, met it 34 cm low).
-    paving(ASPH, 100.0, ROAD_Y0, 305.0, ROAD_Y1, step=20.0); pad(100.0, ROAD_Y0, 305.0, ROAD_Y1)
-    # its paint: edge lines, a dashed centre, a stop line at the barrier, the word STOP
-    mark(WHITE, 100.0, ROAD_Y0 + 0.3, 305.0, ROAD_Y0 + 0.45); mark(WHITE, 100.0, ROAD_Y1 - 0.45, 210.0, ROAD_Y1 - 0.3)
-    # (the north edge line: broken where the staff lane leaves it (the taper), solid beside it to the island; west of
-    #  the staff lane's way into the car park the forecourt's own)
-    mark(WHITE, 266.0, ROAD_Y1 - 0.45, STAFF_TAPER0 - 3.0, ROAD_Y1 - 0.3)
-    x = STAFF_TAPER0 - 1.0
-    while x < 305.0:
-        mark(WHITE, x, ROAD_Y1 - 0.45, min(x + 2.0, 305.0), ROAD_Y1 - 0.3); x += 4.0
+def road_in():
+    """The base's road inside, up to the gate plaza (X 224; since 2026-12-27 the gates, their booths, the road outside and the bus
+    station are the package airfield_gate: make_air_gate.py): two lanes, the ways out of the plaza's four gates fanning off the
+    one east (engine/gate_lanes.h), and the guard house beside them."""
+    paving(ASPH, 100.0, ROAD_Y0, PLAZA_X, ROAD_Y1, step=20.0); pad(100.0, ROAD_Y0, PLAZA_X, ROAD_Y1)
+    # the fan: a triangle south of the road, its slanting edge a kerb line of its own
+    fx, fy = 176.0, -40.7
+    tri_up(ASPH, (fx, ROAD_Y0, PAVE), (PLAZA_X, fy, PAVE), (PLAZA_X, ROAD_Y0, PAVE))
+    quad(ASPH, (fx, ROAD_Y0, -0.3), (PLAZA_X, fy, -0.3), (PLAZA_X, fy, PAVE), (fx, ROAD_Y0, PAVE))
+    n = 12
+    for k in range(n):
+        xa, xb = fx + (PLAZA_X - fx) * k / n, fx + (PLAZA_X - fx) * (k + 1) / n
+        ym = ROAD_Y0 + (fy - ROAD_Y0) * (k + 0.5) / n
+        pad(xa, ym, xb, ROAD_Y0)
+    NOGRASS.append((fx, fy - 0.6, PLAZA_X, ROAD_Y0))
+    L = math.hypot(PLAZA_X - fx, fy - ROAD_Y0); ux, uy = (PLAZA_X - fx) / L, (fy - ROAD_Y0) / L
+    E = lambda t: (fx + ux * t - uy * 0.45, PAVE, -(ROAD_Y0 + uy * t + ux * 0.45))      # (0.45 m inside its slanting edge)
+    p_line(E(2.0), E(L - 1.0), 0.15, 'white')
+    # its paint: the edge lines, a dashed middle
+    mark(WHITE, 100.0, ROAD_Y0 + 0.3, fx, ROAD_Y0 + 0.45)
+    mark(WHITE, 100.0, ROAD_Y1 - 0.45, 206.0, ROAD_Y1 - 0.3)
     x = 104.0
-    while x < 302.0:
+    while x < 203.0:
         mark(WHITE, x, -20.08, x + 3.0, -19.92); x += 9.0
-    mark(WHITE, 254.0, ROAD_Y0 + 0.5, 254.5, -20.2)
-    text(WHITE, 'STOP', 2.0, (258.5, -23.0, PAVE + 0.012), 'UW', depth=0.0)
-    mark(WHITE, 244.5, -19.8, 245.0, ROAD_Y1 - 0.5)
-    # speed bumps inside
-    for xb in (215.0, 150.0):
-        box(YEL, (xb - 0.25, ROAD_Y0 + 0.3, PAVE), (xb + 0.25, ROAD_Y1 - 0.3, PAVE + 0.07))
-    # the guard house, south of the road inside the fence
-    hx0, hx1, hy0, hy1 = 233.0, 245.0, -39.0, -29.0
-    hut(hx0, hx1, hy0, hy1)
-    # a traffic island between the lanes at the barrier, with the barrier posts
-    box(CONC, (240.0, -20.6, 0.0), (252.0, -19.4, 0.18), col=True)
-    box(YEL, (240.0, -20.62, 0.18), (252.0, -19.38, 0.2))
-    for (py, s) in ((-20.0, -1.0), (-20.0, 1.0)):
-        bx = 248.0 if s < 0 else 247.0
-        box(WHITE, (bx - 0.25, py - 0.25, 0.2), (bx + 0.25, py + 0.25, 1.2), col=True)
-        box(RED, (bx - 0.26, py - 0.26, 0.9), (bx + 0.26, py + 0.26, 1.0))
-        # (the arm is a part of its own, hinged on the post 1.05 m up, and it moves: assets/signal/boom_mid.mesh,
-        #  vk_engine/gates.cpp - it is 5.4 m long, to where it rests)
-        y_end = ROAD_Y0 + 0.4 if s < 0 else ROAD_Y1 - 0.4
-        box(BLACK, (bx - 0.07, y_end - 0.3 * s - 0.05, 0.2), (bx + 0.07, y_end - 0.3 * s + 0.05, 1.0))
-    # the sliding gates, open, along the fence south and north of the opening
-    for (ya, yb) in ((GATE_Y0 - 9.0, GATE_Y0), (GATE_Y1, GATE_Y1 + 9.0)):
-        for X in (251.6,):
-            for yy in (ya, yb): box(GALV, (X - 0.05, yy - 0.05, 0.0), (X + 0.05, yy + 0.05, 2.3))
-            box(GALV, (X - 0.04, ya, 2.2), (X + 0.04, yb, 2.3)); box(GALV, (X - 0.04, ya, 0.12), (X + 0.04, yb, 0.22))
-            y = ya
-            while y <= yb + 0.01:
-                box(GALV, (X - 0.015, y - 0.015, 0.22), (X + 0.015, y + 0.015, 2.2)); y += 0.15
-            cyl(BLACK, (X, ya + 0.6, 0.12), (X, ya + 0.6, 0.12), 0.1, 6)
-    # gate pillars with the name board and lamps
-    for py in (GATE_Y0, GATE_Y1):
-        box(CONC, (250.6, py - 0.4, 0.0), (251.4, py + 0.4, 3.0), col=True)
-        box(BLACK, (250.55, py - 0.42, 3.0), (251.45, py + 0.42, 3.1))
-        cyl(BLACK, (251.0, py, 3.1), (251.0, py, 3.5), 0.12, 8)
-        ball('a_lamp_w', (251.0, py, 3.55), 0.16, seg=8, rings=4)
-        LIGHTS.append((251.0, py, 3.6))
-    box('a_sign_b', (255.0, -34.5, 0.9), (255.2, -31.0, 2.6))
-    for yy in (-34.3, -31.2): box(GALV, (255.05, yy - 0.05, 0.0), (255.15, yy + 0.05, 0.9))
-    text(WHITE, 'AIR BASE', 0.42, (255.25, -32.75, 2.0), 'E', depth=0.01)
-    text(WHITE, 'AUTHORISED', 0.2, (255.25, -32.75, 1.55), 'E', depth=0.01)
-    text(WHITE, 'PERSONNEL ONLY', 0.2, (255.25, -32.75, 1.25), 'E', depth=0.01)
-    collide((255.0, -34.5, 0.0), (255.2, -31.0, 2.6))
-    # a guard's post: sandbags beside the hut
+    xb = 150.0                                                  # (a speed bump)
+    box(YEL, (xb - 0.25, ROAD_Y0 + 0.3, PAVE), (xb + 0.25, ROAD_Y1 - 0.3, PAVE + 0.07))
+    # the guard house, south of the gates inside the fence, a path from its door to their footway
+    hut(HUT_X, HUT_X + 12.0, HUT_Y, HUT_Y + 10.0)
+    paving(CONC, HUT_X + 3.6, HUT_Y + 10.0, HUT_X + 5.2, -40.1, step=4.0); pad(HUT_X + 3.6, HUT_Y + 10.0, HUT_X + 5.2, -40.3)
+    # sandbags beside it, toward the gates
     for k in range(9):
-        a = k / 8.0 * math.pi
-        x, y = 244.0 + 2.2 * math.cos(a + math.pi * 0.5), -33.0 + 2.2 * math.sin(a + math.pi * 0.5) * 0.0 + (k - 4) * 0.55
-        for j in range(3):
-            obox(SAND, 247.5, y, 0.0, (-0.28, -0.24, 0.12 + j * 0.2), (0.28, 0.24, 0.3 + j * 0.2))
-    collide((247.2, -35.4, 0.0), (247.8, -30.6, 0.7))
-    # what the guards stand at
-    SPOTS.append(('guard', 248.6, -27.2, PAVE, 0.0, 1.0))
-    SPOTS.append(('guard', 246.5, -31.0, 0.0, 1.0, 0.0))
-    SPOTS.append(('guard', 239.0, -27.6, PAVE, 1.0, 0.0))
-    staff_lane()
-
-
-def staff_lane():
-    """THE STAFF LANE (2026-12-07, the owner: "the entrance to the airfield is causing major traffic jams" - the third
-    round: the scanner lets one car in every 14 - 20 s, and its queue ran back into the coast road's junction). A
-    second lane in, north of the road: a taper off the lane in, a traffic island between the two lanes (the scanner's
-    north leg and masts stand on it), a glazed booth on the island with a guard and a badge reader at the driver's
-    window, a boom (the engine's: vk_engine/places/gates.cpp, hinged at the housing here), a canopy with lights over
-    booth and lane, its signs and paint. KEEP IN STEP: engine/airfield.h kStaffLane*, home.places airfield_paving."""
-    yN, yS = STAFF_Y + STAFF_HW, STAFF_Y - STAFF_HW            # (-8.25, -11.75: the lane's edges)
-    PY = yN + 0.75                                              # (the paving's north edge, -7.5: a margin past the line)
-    # the paving: asphalt from the forecourt's edge to the taper, the taper a triangle back to the road's edge at X 300
-    paving(ASPH, 240.0, ROAD_Y1, STAFF_TAPER0, PY, step=15.0); pad(240.0, ROAD_Y1, STAFF_TAPER1 - 2.0, PY)
-    a, b, c = (STAFF_TAPER0, PY), (STAFF_TAPER1, ROAD_Y1), (STAFF_TAPER0, ROAD_Y1)
-    tri_up(ASPH, (a[0], a[1], lv(a[0]) + PAVE), (c[0], c[1], lv(c[0]) + PAVE), (b[0], b[1], lv(b[0]) + PAVE))
-    quad(ASPH, (b[0], b[1], lv(b[0]) - 0.3), (a[0], a[1], lv(a[0]) - 0.3), (a[0], a[1], lv(a[0]) + PAVE), (b[0], b[1], lv(b[0]) + PAVE))
-    # its paint: the north edge line (on along the forecourt to the car park's way in), the taper's edge, a stop line
-    # before the boom, STAFF on the lane, arrows
-    mark(WHITE, 218.0, yN - 0.15, STAFF_TAPER0, yN)
-    import math as _m
-    L = _m.hypot(STAFF_TAPER1 - STAFF_TAPER0, PY - ROAD_Y1); ux, uy = (STAFF_TAPER1 - STAFF_TAPER0) / L, (ROAD_Y1 - PY) / L
-    p0 = (STAFF_TAPER0, yN); p1 = (STAFF_TAPER1 - 1.5, ROAD_Y1 - 0.3)
-    p_line((p0[0], PAVE, -(p0[1] - 0.075)), (p1[0], PAVE, -(p1[1] - 0.075)), 0.15, 'white')
-    mark(WHITE, STAFF_BOOM_X + 0.5, yS + 0.1, STAFF_BOOM_X + 0.9, yN - 0.15)
-    text(WHITE, 'STAFF', 2.0, (276.0, STAFF_Y, PAVE + 0.012), 'UW', depth=0.0)
-    text(WHITE, 'BADGE', 1.4, (258.0, STAFF_Y, PAVE + 0.012), 'UW', depth=0.0)
-    for x0 in (280.0, 250.0):
-        p_arrow((x0, PAVE, -STAFF_Y), -0.5 * math.pi, 'ahead', 4.0, 'white')      # (pointing west, the way in)
-    # the island: a concrete kerb with a yellow top, a nose of black and yellow chevrons toward the traffic
-    box(CONC, (ISLAND_X0, ISLAND_Y0, 0.0), (ISLAND_X1, ISLAND_Y1, 0.18), col=True)
-    box(YEL, (ISLAND_X0, ISLAND_Y0 - 0.02, 0.18), (ISLAND_X1, ISLAND_Y1 + 0.02, 0.2))
-    for k in range(5):                                                  # (black bands across the nose's yellow top)
-        x = ISLAND_X1 - 0.4 - 0.8 * k
-        box(BLACK, (x - 0.2, ISLAND_Y0 - 0.025, 0.18), (x, ISLAND_Y1 + 0.025, 0.205))
-    # (the hatched gore before the nose: two lines closing on it from the lanes' edges)
-    nx0 = ISLAND_X1 + 0.5
-    p_line((nx0, PAVE, -(ISLAND_Y0 + 0.175)), (nx0 + 7.5, PAVE, -(ISLAND_Y0 - 0.075)), 0.15, 'white')
-    p_line((nx0, PAVE, -(ISLAND_Y1 - 0.175)), (nx0 + 7.5, PAVE, -((ISLAND_Y0 + ISLAND_Y1) * 0.5 - 0.025)), 0.15, 'white')
-    # bollards with reflectors at the nose
-    for (x, y) in ((ISLAND_X1 - 0.4, ISLAND_Y0 + 0.4), (ISLAND_X1 - 0.4, ISLAND_Y1 - 0.4)):
-        cyl(YEL, (x, y, 0.18), (x, y, 1.0), 0.08, 10); cyl(BLACK, (x, y, 0.7), (x, y, 0.82), 0.084, 10)
-        collide((x - 0.1, y - 0.1, 0.0), (x + 0.1, y + 0.1, 1.0))
-    # THE BOOTH: on the island beside where a car stands with its nose at the boom - the guard at its window is level
-    # with the driver's. A plinth, a white wall to the sill, glass all round, a flat roof with a lit edge, a desk.
-    bx0, bx1, by0, by1, bz = STAFF_BOOM_X + 1.1, STAFF_BOOM_X + 3.9, ISLAND_Y0 + 0.1, ISLAND_Y1 - 0.15, 0.2
-    box(CONC, (bx0 - 0.1, by0, 0.0), (bx1 + 0.1, by1, bz))
-    box(WHITE, (bx0, by0, bz), (bx1, by1, bz + 0.9))
-    box(BLACK, (bx0 - 0.02, by0 - 0.02, bz + 0.9), (bx1 + 0.02, by1 + 0.02, bz + 0.96))
-    for (x, y) in ((bx0, by0), (bx1 - 0.08, by0), (bx0, by1 - 0.08), (bx1 - 0.08, by1 - 0.08)):
-        box(BLACK, (x, y, bz + 0.96), (x + 0.08, y + 0.08, bz + 2.2))
-    gz0, gz1 = bz + 0.96, bz + 2.2
-    quad2(GLASS, (bx0 + 0.04, by0 + 0.03, gz0), (bx1 - 0.04, by0 + 0.03, gz0), (bx1 - 0.04, by0 + 0.03, gz1), (bx0 + 0.04, by0 + 0.03, gz1))
-    quad2(GLASS, (bx0 + 0.04, by1 - 0.03, gz0), (bx1 - 0.04, by1 - 0.03, gz0), (bx1 - 0.04, by1 - 0.03, gz1), (bx0 + 0.04, by1 - 0.03, gz1))
-    quad2(GLASS, (bx0 + 0.04, by0, gz0), (bx0 + 0.04, by1, gz0), (bx0 + 0.04, by1, gz1), (bx0 + 0.04, by0, gz1))
-    quad2(GLASS, (bx1 - 0.04, by0, gz0), (bx1 - 0.04, by1, gz0), (bx1 - 0.04, by1, gz1), (bx1 - 0.04, by0, gz1))
-    box(STEEL, (bx0 - 0.3, by0 - 0.25, gz1), (bx1 + 0.3, by1 + 0.3, gz1 + 0.22))
-    box('a_lamp_w', (bx0 - 0.25, by1 + 0.24, gz1 - 0.02), (bx1 + 0.25, by1 + 0.3, gz1))
-    box(BLACK, (bx0 + 0.3, by1 - 0.55, bz), (bx1 - 0.3, by1 - 0.1, bz + 0.85))                 # the desk under the lane's window
-    box('a_screen', (bx0 + 0.6, by1 - 0.5, bz + 0.85), (bx0 + 1.1, by1 - 0.45, bz + 1.2))
-    LIGHTS_IN.append((0.5 * (bx0 + bx1), 0.5 * (by0 + by1), gz1 - 0.15, 0.5))
-    collide((bx0, by0, 0.0), (bx1, by1, gz1 + 0.2))
-    # the badge reader: a post at the kerb by the driver's window, its head leaning toward the lane
-    rx, ry = STAFF_BOOM_X + 2.1, ISLAND_Y1 - 0.25
-    box(GALV, (rx - 0.06, ry - 0.06, 0.18), (rx + 0.06, ry + 0.06, 1.0))
-    obox(BLACK, rx, ry, 0.0, (-0.13, -0.08, 1.0), (0.13, 0.12, 1.32))
-    box('a_screen', (rx - 0.09, ry + 0.12, 1.08), (rx + 0.09, ry + 0.125, 1.26))
-    box('a_lamp_w', (rx - 0.03, ry + 0.12, 1.27), (rx + 0.03, ry + 0.13, 1.3))
-    # the boom's housing (the boom itself: assets/signal/boom_staff.mesh, hinged by the engine 0.3 m into the lane
-    # from here at 0.95 m - KEEP IN STEP with gates.cpp), and the post its tip rests on beyond the lane's north edge
-    hx, hy = STAFF_BOOM_X, ISLAND_Y1 - 0.35
-    box(YEL, (hx - 0.22, hy - 0.22, 0.18), (hx + 0.22, hy + 0.22, 1.1), col=True)
-    box(BLACK, (hx - 0.24, hy - 0.24, 1.1), (hx + 0.24, hy + 0.24, 1.14))
-    cyl(BLACK, (hx, hy, 0.95), (hx, hy + 0.3, 0.95), 0.06, 8)
-    cyl(BLACK, (hx, yN + 0.4, 0.0), (hx, yN + 0.4, 0.86), 0.05, 8); collide((hx - 0.07, yN + 0.33, 0.0), (hx + 0.07, yN + 0.47, 0.86))
-    # THE CANOPY over booth and lane: four columns (two on the island, two on the north verge), a deck 4.8 m up with a
-    # lit underside, the lane's sign on its face to the traffic
-    cx0, cx1, cy0, cy1, ch = STAFF_BOOM_X - 1.6, STAFF_BOOM_X + 6.0, ISLAND_Y0 + 0.25, PY + 0.45, 4.8
-    for x in (cx0 + 0.3, cx1 - 0.3):
-        for y in (cy0 + 0.25, cy1 - 0.15):
-            box(GALV, (x - 0.13, y - 0.13, 0.0), (x + 0.13, y + 0.13, ch), col=True)
-    box(STEEL, (cx0, cy0, ch), (cx1, cy1, ch + 0.45))
-    box(WHITE, (cx0 - 0.02, cy0 - 0.02, ch + 0.32), (cx1 + 0.02, cy1 + 0.02, ch + 0.4))
-    for x in (STAFF_BOOM_X + 0.6, STAFF_BOOM_X + 3.8):
-        box('a_lamp_w', (x - 0.9, STAFF_Y - 0.35, ch - 0.02), (x + 0.9, STAFF_Y + 0.35, ch))
-        LIGHTS.append((x, STAFF_Y, ch - 0.3))
-    # its face to the traffic (east): a dark blue band, STAFF ONLY - BADGE; red/green lamps are the boom's
-    box('a_sign_b', (cx1 + 0.02, cy0 + 0.2, ch + 0.02), (cx1 + 0.05, cy1 - 0.2, ch + 0.43))
-    text(WHITE, 'STAFF  -  BADGE', 0.3, (cx1 + 0.06, 0.5 * (cy0 + cy1), ch + 0.1), 'E', depth=0.01)
-    # the sign at the island's nose: which lane is whose
-    sx, sy = ISLAND_X1 - 1.2, 0.5 * (ISLAND_Y0 + ISLAND_Y1)
-    for yy in (sy - 0.6, sy + 0.6): box(GALV, (sx - 0.05, yy - 0.05, 0.18), (sx + 0.05, yy + 0.05, 2.7))
-    box('a_sign_b', (sx + 0.05, sy - 0.85, 1.5), (sx + 0.09, sy + 0.85, 2.65))
-    text(WHITE, 'STAFF', 0.26, (sx + 0.1, sy + 0.42, 2.25), 'E', depth=0.008)
-    text(WHITE, 'BADGE', 0.18, (sx + 0.1, sy + 0.42, 1.95), 'E', depth=0.008)
-    text(WHITE, 'VISITORS', 0.2, (sx + 0.1, sy - 0.42, 2.25), 'E', depth=0.008)
-    text(WHITE, 'SCAN', 0.18, (sx + 0.1, sy - 0.42, 1.95), 'E', depth=0.008)
-    box(WHITE, (sx + 0.09, sy - 0.02, 1.6), (sx + 0.1, sy + 0.02, 2.55))
-    collide((sx - 0.1, sy - 0.9, 0.0), (sx + 0.1, sy + 0.9, 2.7))
-    # the guard in the booth (he stood on the old island's north end, by the lane in - now his place is here)
-    SPOTS.append(('guard', 0.5 * (bx0 + bx1), 0.5 * (by0 + by1) + 0.15, bz, 0.0, 1.0))
+        y = HUT_Y + 5.6 + (k - 4) * 0.55
+        for j in range(3): obox(SAND, HUT_X + 14.6, y, 0.0, (-0.28, -0.24, 0.12 + j * 0.2), (0.28, 0.24, 0.3 + j * 0.2))
+    collide((HUT_X + 14.3, HUT_Y + 3.0, 0.0), (HUT_X + 14.9, HUT_Y + 8.2, 0.7))
+    # WHO STANDS GUARD: in the booth of each of the four ways in, in the booth by the way on foot, by the guard house - in the
+    # airfield's coordinates (the plaza's: X 120 less, Y 20 less; the booths: make_air_gate.py guard_booth)
+    for g, y in enumerate((0.86, 5.2, 9.6, 14.0)): SPOTS.append(('guard', 120.0 + 113.0 + 2.17, y - 20.1, PAVE + 0.18, 0.0, 1.0))
+    SPOTS.append(('guard', 251.0, 22.7, 0.12, 0.0, -1.0))
+    SPOTS.append(('guard', HUT_X + 6.8, HUT_Y + 10.9, 0.0, 0.0, 1.0))
 
 
 def hut(x0, x1, y0, y1):
@@ -696,13 +557,14 @@ def hut(x0, x1, y0, y1):
     F = 0.2; H = 2.7
     box(CONC, (x0 - 0.3, y0 - 0.3, -0.3), (x1 + 0.3, y1 + 0.3, F), col=True)
     t = 0.25
-    # walls: solid to 1.0, glass to 2.4 (but the door on the north side, x 237 .. 238)
+    # walls: solid to 1.0, glass to 2.4 (but the door on the north side)
     for (a, b, c, d, side) in ((x0, y0, x1, y0 + t, 'S'), (x0, y1 - t, x1, y1, 'N'), (x0, y0, x0 + t, y1, 'W'), (x1 - t, y0, x1, y1, 'E')):
         if side == 'N':
-            box('a_render', (a, c and y1 - t, F), (236.8, y1, F + H), col=True)
-            box('a_render', (238.0, y1 - t, F), (x1, y1, F + H), col=True)
-            box('a_render', (236.8, y1 - t, F + 2.15), (238.0, y1, F + H))
-            put_door('steel', 's', NPC, (236.8, y1 - 0.125, F), 0.0, 1.2, 2.15, 95.0, 1.0, 4.0, 'steel')       # (the door kit's leaf; it opens outward)
+            dx = x0 + 3.8
+            box('a_render', (a, y1 - t, F), (dx, y1, F + H), col=True)
+            box('a_render', (dx + 1.2, y1 - t, F), (x1, y1, F + H), col=True)
+            box('a_render', (dx, y1 - t, F + 2.15), (dx + 1.2, y1, F + H))
+            put_door('steel', 's', NPC, (dx, y1 - 0.125, F), 0.0, 1.2, 2.15, 95.0, 1.0, 4.0, 'steel')       # (the door kit's leaf; it opens outward)
             continue
         box('a_render', (a, b, F), (c, d, F + 1.0), col=True)
         box('a_render', (a, b, F + 2.4), (c, d, F + H))
@@ -1980,7 +1842,7 @@ def staff_car_park():
     for xx in (186.3, 192.0):
         mark(WHITE, xx - 0.07, AY + 3.2, xx + 0.07, OY0 - 1.0)
     # the sign at the way in: a post and a blue board, facing the road
-    sx, sy = XIN - 4.2, -11.0           # (west of the way in: east of it runs the staff lane, 2026-12-07)
+    sx, sy = XIN - 4.2, -11.0
     box(GALV, (sx - 0.05, sy - 0.05, PAVE), (sx + 0.05, sy + 0.05, PAVE + 2.6), col=True)
     box('a_sign_b', (sx - 1.1, sy - 0.07, PAVE + 1.6), (sx + 1.1, sy - 0.03, PAVE + 2.55))
     box(GALV, (sx - 1.13, sy - 0.03, PAVE + 1.57), (sx + 1.13, sy + 0.02, PAVE + 2.58))
@@ -2021,7 +1883,9 @@ def apron_things():
     # kPaved[6]: game x 1300 .. 1440, z -490.6 .. -436). (2026-12-07: up to the building's slab, OY0 - 0.4 - it
     # ended 2.6 m short at Y 38, and the strip before the lobby's door was bare terrace whose clods and grass showed
     # between the forecourt and the building - "the ground is coming through the floor in front of the entrance")
-    paving(CONC, 100.0, -14.0, 240.0, OY0 - 0.4, step=20.0); pad(100.0, -14.0, 240.0, OY0 - 0.4)
+    # (since 2026-12-27 the gate plaza takes its south-east corner: X 224 on, up to Y 0.1)
+    paving(CONC, 100.0, -14.0, PLAZA_X, OY0 - 0.4, step=20.0); pad(100.0, -14.0, PLAZA_X, OY0 - 0.4)
+    paving(CONC, PLAZA_X, 0.1, 240.0, OY0 - 0.4, step=20.0); pad(PLAZA_X, 2.2, 240.0, OY0 - 0.4)      # (it runs in under their footway)
     SPOTS.append(('tech', -104.5, 98.0, PAVE, -1.0, 0.0)); SPOTS.append(('tech', -104.5, 88.0, PAVE, -1.0, 0.0))
     SPOTS.append(('tech', -100.0, 78.5, PAVE, 0.0, -1.0))
     # groups that talk on the apron and by the tower
@@ -2030,7 +1894,7 @@ def apron_things():
     # the floodlight masts round the apron, street lamps along the road and the car park
     for (x, y, fx, fy) in ((-134.0, 62.0, 1.0, 0.0), (146.0, 84.0, -1.0, 0.0), (-134.0, 116.0, 1.0, -0.5), (104.0, 116.0, -1.0, -0.5), (-15.0, 6.0, 0.0, 1.0)):
         floodmast(x, y, fx, fy)
-    for x in (115.0, 160.0, 205.0, 250.0 - 10.0):
+    for x in (115.0, 160.0):
         street_lamp(x, -28.0, 0.0, 1.0)
     for x in (160.0, 200.0):
         street_lamp(x, 32.0, 0.0, -1.0)
@@ -2054,10 +1918,10 @@ def nav():
     link('ap_n', 'h_door')
     node('s2', -70.0, 50.0); node('s5', 35.0, 50.0); link('ap_mid', 's2', 'ap_w'); link('ap_mid', 's5', 'ap_e')
     node('fuel', -104.0, 93.0); link('ap_nw', 'fuel'); link('ap_w', 'fuel')
-    node('road_g', 238.0, -20.0); node('road_m', 190.0, -20.0); node('guard_n', 240.0, -28.0)
+    node('road_m', 190.0, -20.0); node('road_g', 178.0, -29.0); node('guard_n', HUT_X + 4.4, -43.4)
     link('fc_e', 'road_m', 'road_g', 'guard_n')
-    node('hut_door', 237.4, -27.8); link('guard_n', 'hut_door')
-    node('gate_o', 249.0, -20.0); link('road_g', 'gate_o')
+    node('hut_door', HUT_X + 4.4, HUT_Y + 10.6); link('guard_n', 'hut_door')
+    node('foot_gate', 238.0, 20.0); link('fc_e', 'foot_gate')
     # outdoor places people walk to and stand at for a while (the "terrace" kind: on the way
     # between the buildings), and the tower's foot
     # The north edge of the concrete keeps both ranks clear of the GH-08 and the shuttle.
@@ -2080,7 +1944,7 @@ def nav():
 runway()
 taxiways()
 fence()
-gate()
+road_in()
 hangar()
 hangar_tech()
 tower()
@@ -2095,7 +1959,7 @@ tris = sum(len(v) // 3 for v in G.values())
 paint_write(os.path.join(OUT, 'airfield.paint'), 7101,
             "the airfield's markings, in the place's frame (as airfield.col). Sections: `field` by tools/airfield/make_airfield.py,\n`taxi` by tools/airfield/make_taxi.py - each script writes its own.", section='field')
 def gx(X): return X
-with open(os.path.join(OUT, 'airfield.mesh'), 'w') as f:
+with open(os.path.join(OUT, 'airfield.mesh'), 'w', newline='\n') as f:
     for g, v in G.items():
         if not v: continue
         f.write('mesh %s %d\n' % (g, len(v) // 3))
@@ -2103,7 +1967,7 @@ with open(os.path.join(OUT, 'airfield.mesh'), 'w') as f:
             f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
 def yaw(fx, fy): return math.atan2(fx, fy)        # the game's yaw of a way of facing (0 = north, toward -z)
 write_doors(os.path.join(OUT, 'airfield.doors'), "the airfield's doors (tools/airfield/make_airfield.py)")
-with open(os.path.join(OUT, 'airfield.col'), 'w') as f:
+with open(os.path.join(OUT, 'airfield.col'), 'w', newline='\n') as f:
     f.write('# airfield.mesh: colliders, lights, shelters, no-grass rectangles, pads, aircraft stands - game space (x east, y up, z south), from its origin (engine/airfield.h kOriginX/Z)\n')
     for i, (lo, hi) in enumerate(COL):
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f%s\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1], ' see' if i in SEE else ''))
@@ -2121,7 +1985,7 @@ with open(os.path.join(OUT, 'airfield.col'), 'w') as f:
     for (x, y, z, fx, fy) in JETS: f.write('jet %.3f %.3f %.3f %.4f\n' % (x, z, -y, yaw(fx, fy)))
     for (kind, x, y, z, r, inside) in POTS: f.write('pot %s %.3f %.3f %.3f %.3f %s\n' % (kind, x, z, -y, r, 'in' if inside else 'out'))      # (src/engine/garden.h plants them)
     f.write('runway %.3f %.3f %.3f %.3f\n' % (RWY_X0, RWY_X1, -RWY_Y, RWY_HW))
-with open(os.path.join(OUT, 'airfield.nav'), 'w') as f:
+with open(os.path.join(OUT, 'airfield.nav'), 'w', newline='\n') as f:
     f.write('# airfield: where its people sit, stand and walk - game space (x east, y up, z south), from its origin (engine/airfield.h kOriginX/Z)\n')
     f.write('# kinds: guard (the gate), tech (the jets, the trucks, the workshop), group (talk), brief (the crew seats in departures), desk (operations),\n')
     f.write('#        sofa / bench / wait (sit a while), coffee, window, wall (maps, boards), terrace (outdoors, between the buildings)\n')

@@ -150,45 +150,4 @@ bool crossing_at(float x, float z) {
     return false;
 }
 
-// THE WAY FROM THE SHOPPING CENTRE'S BUS STOP TO ITS DOORS (npc::World::set_bus_routes): from beside each of the two
-// stops - the one on the road's far side first over the stop's zebra - along the way the place's script laid down as
-// `mark walk .. bus` lines (in order, from the stop's zebra on the centre's side: the coast road's pavement, the west
-// road's pavement, the zebra over the ring road at the west gate, the plaza to the doors). Until 2026-12-11 (agent
-// "mall4": the centre moved and turned) the way was read off the pavements' boxes and the car park's numbers here.
-std::vector<std::vector<glm::vec3>> mall_bus_routes() {
-    std::vector<std::vector<glm::vec3>> out;
-    const glm::vec3 O = places::home().origin("mall", glm::vec3(0.0f));
-    if (O == glm::vec3(0.0f) || res::resolve("pkg:mall/mall.col").empty()) return out;
-    const std::vector<place_marks::Mark> marks = place_marks_read("pkg:mall/mall.col", O);
-    const place_marks::Mark* zb = place_marks::find(marks, "crossing", "coast:busstop");
-    std::vector<glm::vec3> trunk;
-    for (const place_marks::Mark& m : marks) if (m.kind == "walk" && m.name == "bus") trunk.push_back(m.p);
-    if (!zb || trunk.size() < 4) { log::warnf("[crossing] the shopping centre's way from its bus stop is not in its sidecar (%zu points) - the bus's riders walk straight", trunk.size()); return out; }
-    const glm::vec2 zw = zb->fwd(), zc(zb->p.x, zb->p.z);
-    const glm::vec2 e0 = zc + zw * (zb->a * 0.5f + 1.2f), e1 = zc - zw * (zb->a * 0.5f + 1.2f);
-    const glm::vec2 t0(trunk.front().x, trunk.front().z);
-    const bool e0_near = glm::distance(e0, t0) < glm::distance(e1, t0);
-    const glm::vec2 ze_near = e0_near ? e0 : e1, ze_far = e0_near ? e1 : e0;
-    // from the stop on the trunk's side: straight on to it; from the other: over the zebra first
-    std::vector<glm::vec3> a, b;
-    for (const place_marks::Mark& m : marks) {
-        if (m.kind != "busstop") continue;
-        const glm::vec2 k(m.p.x, m.p.z);
-        const bool far_side = glm::distance(k, ze_far) < glm::distance(k, ze_near);
-        std::vector<glm::vec3>& r = far_side ? b : a;
-        if (!r.empty()) continue;
-        // (beside the stop: behind its kerb)
-        const glm::vec2 back = glm::vec2(-m.fwd().y, m.fwd().x);
-        const glm::vec2 s0 = k + back * 2.6f;
-        r.push_back(glm::vec3(s0.x, m.p.y, s0.y));
-        if (far_side) { r.push_back(glm::vec3(ze_far.x, zb->p.y, ze_far.y)); r.push_back(glm::vec3(ze_near.x, zb->p.y, ze_near.y)); }
-        r.insert(r.end(), trunk.begin(), trunk.end());
-    }
-    if (!a.empty()) out.push_back(a);
-    if (!b.empty()) out.push_back(b);
-    float len = 0.0f; for (size_t i = 1; i < trunk.size(); ++i) len += glm::distance(trunk[i], trunk[i - 1]);
-    log::infof("[crossing] the shopping centre's bus stop: %zu ways to the doors, %.0f m (%zu points)", out.size(), double(len), trunk.size());
-    return out;
-}
-
 }  // namespace vibe

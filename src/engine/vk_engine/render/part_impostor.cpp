@@ -416,7 +416,6 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
         v.clear(); if (sys<SitesSys>().site_here()) for (const auto& g : site_meshes_) v.push_back(&g); line("site", v);
         v.clear(); for (const auto& ch : hw_chunks_) for (const auto& g : ch.second) v.push_back(&g); line("highway objects", v);
         v.clear(); sys<SitesSys>().landmark_parts(v); line("landmarks", v);
-        v.clear(); sys<AirfieldSys>().airfield_parts(v); line("airfield", v);
         v.clear(); sys<PackagesSys>().pkg_stream_parts(v); line("place packages", v);
         v.clear(); sys<SitesSys>().works_parts(v); line("works patches", v);
         v.clear(); sys<PropsSys>().shop_parts(v); line("mart goods", v);

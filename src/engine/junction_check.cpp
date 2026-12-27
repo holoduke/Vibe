@@ -310,7 +310,7 @@ std::vector<Arm> measure(float wl) {
                     half[sd] = s;
                 }
                 const float w = half[0] + half[1];
-                a.dwidth_abs = (std::max)(a.dwidth_abs, std::abs(w - 2.0f * (hw + highway::bay_widen(c.x, c.y))));      // (lanes added at a junction: highway.h kTagLanes)
+                a.dwidth_abs = (std::max)(a.dwidth_abs, std::abs(w - 2.0f * (hw + highway::bay_widen(c.x, c.y) * hw / kPaved)));      // (lanes added at a junction: highway.h kTagLanes; in the road's own measure)
                 if (w_prev >= 0.0f) {
                     const float dw = std::abs(w - w_prev);
                     if (dw > a.dwidth) { a.dwidth = dw; if (dw > L.max_dwidth) a.worst_at = t; }
@@ -414,7 +414,7 @@ std::vector<Arm> measure(float wl) {
         if (!J.on || (J.kind != Junction::kMouth && J.kind != Junction::kGap)) continue;
         Arm a;
         a.kind = Kind::kMouth; a.at = J.j; a.way = J.w;
-        a.road = J.kind == Junction::kGap ? "(a model's way in: kGap)" : J.tag == Junction::kTagLaunch ? "(the launch site's mouth)" : "(the airfield's mouth)";
+        a.road = J.kind == Junction::kGap ? "(a model's way in: kGap)" : "(the launch site's mouth)";
         float best = 1e30f;
         for (const std::string& oid : ids) {
             const std::vector<glm::vec3>* op = highway::road_points(oid);

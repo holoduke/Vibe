@@ -791,7 +791,7 @@ TEST_CASE("roadbake: a searched network written and read back is the same, bit f
                 CHECK(highway::distance(j.j.x + 6.7f * j.w.x, j.j.y + 6.7f * j.w.y) < highway::kPaved);
                 ++paired;
             } else if (j.line == highway::tower_road_line()) {
-                CHECK(span < 0.f);      // (no far lane line across its box: engine/hotel_paint.h paints that one)
+                CHECK(span < 0.f);      // (no far lane line across its box: engine/gate_paint.h paints that one)
                 ++single;
             }
         }
