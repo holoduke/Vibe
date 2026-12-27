@@ -1,6 +1,6 @@
 # THE AIRBASE'S GATE PLAZA AND THE BUS STATION BEFORE IT (2026-12-27): run in Blender -
 #   blender -b --python tools/airfield/make_air_gate.py
-# Writes assets/places/airfield_gate/gate.mesh, gate.col, gate.paint and gate.blend. Then: vibe_placepack
+# Writes assets/places/airfield_gate/gate.mesh, station.mesh (its fine detail), gate.col, gate.paint and gate.blend. Then: vibe_placepack
 # assets/places/airfield_gate --far 800, vibe_navbake assets/places/airfield_gate.
 #   the plaza       between the end of the base's road (x 1466) and the forecourt (x 1424): four lanes in, each with a guard's booth
 #                   and a scanner of its own (the scanners and the booms are the game's: vk_engine/places/gates.cpp), four out; one
@@ -56,34 +56,6 @@ def barrier(x0, x1, y, s):
         box(YEL, (x + 0.35, y - 0.101, 0.70), (x + 0.75, y + 0.101, 0.80)); box(BLACK, (b - 0.75, y - 0.101, 0.70), (b - 0.35, y + 0.101, 0.80))
         col((x, y - 0.30, DEEP), (b, y + 0.30, 0.86))
         x = b + 0.12
-
-
-def guard_booth(x0, x1, y0, y1, z, s, number):
-    """A guard's booth beside a lane in: concrete to the sill, glass all round leaning out a little, a flat steel roof with a lit edge;
-    a desk, a screen, a badge reader outside at the driver's window. s: +1 the lane is north of it."""
-    rbox(CONC, (x0, y0, z - 0.02), (x1, y1, z + 0.94), 0.03)
-    box(NAVY, (x0 - 0.008, y0 - 0.008, z + 0.52), (x1 + 0.008, y1 + 0.008, z + 0.70))
-    box(STEEL, (x0 - 0.03, y0 - 0.03, z + 0.94), (x1 + 0.03, y1 + 0.03, z + 0.985))
-    t, zt = 0.05, z + 2.36
-    for px in (x0, 0.5 * (x0 + x1) - 0.5 * t, x1 - t):
-        for py in (y0, y1 - t): box(STEEL, (px, py, z + 0.985), (px + t, py + t, zt))
-    e = 0.5 * t
-    for (a, b) in (((x0 + e, y0 + e), (x1 - e, y0 + e)), ((x1 - e, y0 + e), (x1 - e, y1 - e)), ((x1 - e, y1 - e), (x0 + e, y1 - e)), ((x0 + e, y1 - e), (x0 + e, y0 + e))):
-        quad2('o_glass', (*a, z + 0.985), (*b, z + 0.985), (*b, zt), (*a, zt))
-    rbox('g_roof', (x0 - 0.22, y0 - 0.10, zt), (x1 + 0.22, y1 + 0.10, zt + 0.16), 0.03)
-    for f in (-1.0, 1.0):
-        ye = (y1 + 0.10) if f > 0 else (y0 - 0.10)
-        box(LAMP, (x0 - 0.1, min(ye, ye + f * 0.008), zt + 0.05), (x1 + 0.1, max(ye, ye + f * 0.008), zt + 0.10))
-    ym = 0.5 * (y0 + y1); yl = y1 if s > 0 else y0
-    box(WOOD, (x0 + 0.25, min(yl - s * 0.42, yl - s * 0.08), z + 0.94), (x1 - 0.25, max(yl - s * 0.42, yl - s * 0.08), z + 0.985))
-    box(BLACK, (x0 + 0.55, yl - s * 0.32 - 0.02, z + 1.0), (x0 + 0.95, yl - s * 0.32 + 0.02, z + 1.27))
-    box('screen', (x0 + 0.57, yl - s * 0.345 - 0.004, z + 1.02), (x0 + 0.93, yl - s * 0.345 + 0.004, z + 1.25))
-    # the badge reader on its arm
-    rx = x0 + 1.55
-    box(BLACK, (rx - 0.10, min(yl, yl + s * 0.12), z + 0.98), (rx + 0.10, max(yl, yl + s * 0.12), z + 1.26))
-    box('screen', (rx - 0.07, min(yl + s * 0.12, yl + s * 0.126), z + 1.06), (rx + 0.07, max(yl + s * 0.12, yl + s * 0.126), z + 1.22))
-    cyl('g_sig_g', (rx, yl + s * 0.12, z + 1.02), (rx, yl + s * 0.135, z + 1.02), 0.018, 8)
-    col((x0, y0, 0.0), (x1, y1, zt + 0.16))
 
 
 # ---- the canopy: flat, on round concrete columns, a deep steel edge with a line of light in it
@@ -231,9 +203,8 @@ def yard():
             if nx * (p[0] - back[0]) + ny * (p[1] - back[1]) < 0.0: nx, ny = -nx, -ny      # (away from the paving)
             mp, mq = (p[0] + nx * 0.28, p[1] + ny * 0.28), (q[0] + nx * 0.28, q[1] + ny * 0.28)
             zp, zq = yard_z(*p) + KERB, yard_z(*q) + KERB
-            wall_quad4('g_kerb', (*p, zp - KERB - 0.03), (*q, zq - KERB - 0.03), (*q, zq), (*p, zp), (-nx, -ny, 0.0))
-            up_quad('g_kerb', (*p, zp), (*q, zq), (*mq, zq), (*mp, zp))
-            wall_quad4('g_kerb', (*mp, DEEP), (*mq, DEEP), (*mq, zq), (*mp, zp), (nx, ny, 0.0))
+            kerb_run((p, q), None, (zp, zq), (zp - KERB - 0.03, zq - KERB - 0.03), (mp, mq))
+            wall_quad4(KERBS, (*mp, DEEP), (*mq, DEEP), (*mq, zq), (*mp, zp), (nx, ny, 0.0))
             lo = (min(p[0], q[0], mp[0], mq[0]), min(p[1], q[1], mp[1], mq[1]), DEEP); hi = (max(p[0], q[0], mp[0], mq[0]), max(p[1], q[1], mp[1], mq[1]), min(zp, zq))
             if hi[0] - lo[0] < 1.2 or hi[1] - lo[1] < 1.2: col(lo, hi)
     # its lap on to the road's asphalt: 3 cm under it, no slit
@@ -269,19 +240,8 @@ def slab(g, x0, y0, x1, y1, z, sides='NESW'):
         if c in sides: wall_quad(g, a, b, DEEP, z, w)
 
 
-# ---- the platform: along the fence, round the north end, and along the coast road's bank
-def bench(x, y0, y1, face):
-    """A bench along Y whose sitters look along X (face +1: east)."""
-    for k in range(4): rbox('g_wood', (x - 0.22 + 0.115 * k, y0, PT + 0.42), (x - 0.12 + 0.115 * k, y1, PT + 0.46), 0.008, 1)
-    for y in (y0 + 0.25, y1 - 0.25): box(STEEL, (x - 0.20, y - 0.03, PT), (x + 0.20, y + 0.03, PT + 0.42))
-    xb = x - face * 0.24
-    for z in (0.62, 0.78): rbox('g_wood', (xb - 0.02, y0, PT + z), (xb + 0.02, y1, PT + z + 0.10), 0.006, 1)
-    for y in (y0 + 0.25, y1 - 0.25): box(STEEL, (xb - 0.03, y - 0.025, PT + 0.40), (xb + 0.02, y + 0.025, PT + 0.90))
-    col((x - 0.26, y0, 0.0), (x + 0.26, y1, PT + 0.5))
-
-
-def bin_(x, y):
-    cyl(STEEL, (x, y, PT), (x, y, PT + 0.86), 0.21, 16); cyl(BLACK, (x, y, PT + 0.86), (x, y, PT + 0.90), 0.225, 16); col((x - 0.21, y - 0.21, 0.0), (x + 0.21, y + 0.21, PT + 0.9))
+# ---- its roofs, halls, seats, machines and kerbs
+exec(open(os.path.join(_root, 'tools', 'airfield', 'bus_station_kit.py'), encoding='utf-8').read())
 
 
 # ---- THE STATION'S BOARDS (the owner, 2026-12-27: "make the schedule boards much more modern and nicer"): flat dark displays in a thin metal rim,
@@ -402,82 +362,49 @@ def framed_plan(x, y, f, w):
     for S in cased(x + f[0] * b, y + f[1] * b, PT + 0.80, w, 1.18, (abs(f[1]), abs(f[0])), 0.10, (f[1] or -f[0],)): plan(S)
 
 
-def edge_strip(x, w, y0, y1):
-    """A platform's edge at x, the bays on its side w: granite, a yellow line, a strip of ribbed tiles behind it."""
-    a, b = sorted((x, x - w * 0.32)); up_quad('g_kerb', (a, y0, PT), (b, y0, PT), (b, y1, PT), (a, y1, PT))
-    wall_quad('g_kerb', (x, y0), (x, y1), TOP - 0.03, PT, (w, 0.0))
-    for y, s in ((y0, -1.0), (y1, 1.0)): wall_quad('g_kerb', (a, y), (b, y), DEEP, PT, (0.0, s))
-    a, b = sorted((x - w * 0.46, x - w * 0.36)); box(YEL, (a, y0 + 0.1, PT), (b, y1 - 0.1, PT + 0.004))
-    a, b = sorted((x - w * 0.86, x - w * 0.56)); y = y0 + 0.3
-    while y < y1 - 0.5: box(WHITE, (a, y, PT), (b, y + 0.05, PT + 0.006)); y += 0.11
-
-
 def platform():
-    slab(PAVE, PX0, PY0, PX1 - 0.32, PY1, PT, 'NSW'); edge_strip(PX1, 1.0, PY0, PY1)
+    slab(SLAB, PX0, PY0, PX1 - 0.32, PY1, PT, 'NSW'); edge_strip(PX1, 1.0, PY0, PY1)
     col((PX0, PY0, DEEP), (PX1, PY1, PT)); PADS.append((PX0, PY0, PX1, PY1, PT, PT)); NOGRASS.append((PX0 - 0.4, PY0 - 0.4, PX1, PY1 + 0.4))
-    # the roof: a long shallow gull wing on a row of steel trees, timber under it, a line of light along either edge
+    # the roof: a long shallow gull wing on a row of steel trees, oak slats under it, a line of light along either edge, solar modules on it
     RX0, RX1, RY0, RY1 = PX0 + 0.5, PX1 - 0.75, PY0 + 1.0, PY1 - 1.0
-    XC = PX1 - 6.6                                  # (the columns)
-    prof = [(RX0, 4.35), (XC - 0.5, 3.72), (XC + 0.5, 3.72), (RX1, 4.55)]
-    th = 0.16
-    under = lambda x: 3.72 + max(0.0, x - XC - 0.5) * 0.83 / (RX1 - XC - 0.5)
+    XC, c = PX1 - 6.6, 0.32                         # (the columns; how softly the wing bends over them)
+    def under(x):
+        t, h = ((x - XC) / (RX1 - XC), 0.86) if x > XC else ((XC - x) / (XC - RX0), 0.64); return 3.70 + h * (math.sqrt(t * t + c * c) - c) / (math.sqrt(1.0 + c * c) - c)
+    th = lambda x: 0.11 + 0.19 * max(0.0, 1.0 - abs(x - XC) / 3.4) ** 2; top = lambda x: under(x) + th(x)
     n = 4                                           # (in four lengths, a joint of light between them: a 48 m roof in one piece looks like a plank)
     for q in range(n):
         y0, y1 = RY0 + (RY1 - RY0) * q / n + (0.10 if q else 0.0), RY0 + (RY1 - RY0) * (q + 1) / n - (0.10 if q + 1 < n else 0.0)
-        for (xa, za), (xb, zb) in zip(prof, prof[1:]):
-            wall_quad4('g_wood', (xa, y0, za), (xb, y0, zb), (xb, y1, zb), (xa, y1, za), (0.0, 0.0, -1.0))
-            up_quad('g_roof', (xa, y0, za + th), (xb, y0, zb + th), (xb, y1, zb + th), (xa, y1, za + th))
-            for y, w in ((y0, -1.0), (y1, 1.0)): wall_quad4(STEEL, (xa, y, za), (xb, y, zb), (xb, y, zb + th), (xa, y, za + th), (0.0, w, 0.0))
-            if q: wall_quad4('o_glass', (xa, y0 - 0.2, za + th), (xb, y0 - 0.2, zb + th), (xb, y0, zb + th), (xa, y0, za + th), (0.0, 0.0, 1.0))
-        for x, z, w in ((RX0, 4.35, -1.0), (RX1, 4.55, 1.0)): wall_quad(STEEL, (x, y0), (x, y1), z - 0.02, z + th + 0.03, (w, 0.0))
-        for x, z in ((RX1 - 0.5, under(RX1 - 0.5)), (RX0 + 0.5, 4.35 - 0.5 * 0.63 / (XC - 0.5 - RX0))): box(LAMP, (x - 0.05, y0 + 0.4, z - 0.035), (x + 0.05, y1 - 0.4, z - 0.02))
+        wing(RX0, RX1, under, y0, y1, th, lamps=(RX0 + 0.55, RX1 - 0.60))
+        if q: glass_joint(RX0 + 0.1, RX1 - 0.1, under, th, y0 - 0.2, y0)
+        for a in (XC - 2.85, XC + 1.15, XC + 3.05): solar(a, a + 1.70, top, y0 + 0.35, y1 - 0.35)
     trees = [WALK_Y + s * (4.0 + 6.4 * k) for s in (-1.0, 1.0) for k in range(6)]
     trees = sorted(y for y in trees if RY0 + 0.6 < y < RY1 - 0.6)      # (none before the way on through the fence)
-    for k, y in enumerate(trees):
-        cyl(STEEL, (XC, y, PT), (XC, y, 3.0), 0.12, 16, caps=False); cyl(YEL, (XC, y, PT + 0.02), (XC, y, PT + 0.10), 0.125, 16, caps=False)
-        for dx, z in ((-2.9, 4.05), (-1.2, 3.84), (1.2, 3.84), (3.6, 4.16)): (cyl(STEEL, (XC, y, 2.92), (XC + dx, y, z + 0.03), 0.045, 10, caps=False), rbox(STEEL, (XC + dx - 0.13, y - 0.09, z - 0.025), (XC + dx + 0.09, y + 0.09, z + 0.02), 0.01, 1))
-        col((XC - 0.12, y - 0.12, 0.0), (XC + 0.12, y + 0.12, 3.7)); LIGHTS.append((XC + 2.4, y, 3.7))
-    col((RX0, RY0, 3.72), (RX1, RY1, 4.75)); SHELTER.append((RX0, RY0, RX1, RY1, 4.65))
-    # two waiting halls, one either side of the way on: glass on three sides, open to the platform, benches along the back, the plan of the line
-    hx0, hx1, hz = PX0 + 0.75, PX0 + 3.15, 2.75
-    for hy0, hy1 in ((24.2, 34.2), (46.0, 58.0)):
-        n = int(round((hy1 - hy0) / 2.0))
-        for k in range(n + 1):
-            y = hy0 + (hy1 - hy0) * k / n; dy = (hy1 - hy0) / n
-            box(STEEL, (hx0 - 0.03, y - 0.03, PT), (hx0 + 0.03, y + 0.03, hz))
-            if k < n: quad2('o_glass', (hx0, y + 0.03, PT + 0.10), (hx0, y + dy - 0.03, PT + 0.10), (hx0, y + dy - 0.03, hz - 0.06), (hx0, y + 0.03, hz - 0.06))
-            if k in (0, n): box(STEEL, (hx1 - 0.03, y - 0.03, PT), (hx1 + 0.03, y + 0.03, hz)); quad2('o_glass', (hx0 + 0.03, y, PT + 0.10), (hx1 - 0.03, y, PT + 0.10), (hx1 - 0.03, y, hz - 0.06), (hx0 + 0.03, y, hz - 0.06)); col((hx0, y - 0.05, 0.0), (hx1, y + 0.05, hz))
-        rbox('g_roof', (hx0 - 0.15, hy0 - 0.15, hz), (hx1 + 0.25, hy1 + 0.15, hz + 0.10), 0.03); box(LAMP, (hx0 + 1.2, hy0 + 0.5, hz - 0.02), (hx0 + 1.3, hy1 - 0.5, hz - 0.005))
-        col((hx0 - 0.05, hy0, 0.0), (hx0 + 0.05, hy1, hz)); LIGHTS.append((hx0 + 1.3, 0.5 * (hy0 + hy1), hz - 0.3))
-        bench(hx0 + 0.55, hy0 + 0.6, hy0 + 4.4, 1.0); bench(hx0 + 0.55, hy1 - 4.4, hy1 - 0.6, 1.0)
-        framed_plan(0.5 * (hx0 + hx1) + 0.22, hy1 - 0.16, (0.0, 1.0), 1.36)
+    for y in trees:
+        for s in (-0.5, 0.5): low = rib(y + s, RX0 + 0.35, RX1 - 0.95, under)
+        tree(XC, y, [(dx, s) for dx in (-2.55, 0.0, 3.55) for s in (-0.5, 0.5)], low)
+        col((XC - 0.12, y - 0.12, 0.0), (XC + 0.12, y + 0.12, 3.7)); LIGHTS.append((XC + 2.4, y, 3.6))
+    col((RX0, RY0, 3.70), (RX1, RY1, 4.75)); SHELTER.append((RX0, RY0, RX1, RY1, 4.65))
+    # in a row along the fence: two waiting halls, one either side of the way on, a green tub, the coffee point
+    hx0, hx1, hz = PX0 + 0.75, PX0 + 3.15, 2.75; xm = 0.5 * (hx0 + hx1)
+    def south(y0, y1):
+        for a, name in ((hx0 + 0.64, 'launch'), (hx1 - 0.62, 'fares')): light_case(name, a, y0 + 0.035, (0.0, 1.0), PT + 0.72, 0.86)
+    def north(y0, y1): light_case('map', xm + 0.05, y0 + 0.035, (0.0, 1.0), PT + 0.72, 1.90)
+    for (hy0, hy1), end in (((24.2, 34.2), south), ((46.0, 58.0), north)):
+        hall(hx0, hx1, hy0, hy1, hz, end); seats(hx0 + 0.55, hy0 + 0.6, hy0 + 4.4, 1.0); seats(hx0 + 0.55, hy1 - 4.4, hy1 - 0.6, 1.0)
+        framed_plan(xm + 0.22, hy1 - 0.16, (0.0, 1.0), 1.36)
+    tub(hx0 + 0.05, 58.65, hx1 - 0.35, 59.55); coffee_point(hx0, hx1, 60.2, 67.4, hz)
+    light_case('quarry', xm - 0.55, 60.2 - 0.085, (0.0, -1.0), PT + 0.72, 0.86); light_case('air', xm + 0.45, 60.2 - 0.085, (0.0, -1.0), PT + 0.72, 0.86)
     for a, b in zip(trees, trees[1:]):              # (benches between the trees, their backs to the halls; none in the gap before the way on)
         if b - a < 7.0: bench(XC + 0.55, 0.5 * (a + b) - 1.3, 0.5 * (a + b) + 1.3, 1.0)
     for k, y in enumerate(BAYS_Y): bay_sign(PX1 - 1.75, y + 5.2, k + 1, under)
     # departures: a board either side of the way from the gate
-    for y in (WALK_Y - 3.6, WALK_Y + 3.6): departures(PX1 - 3.72, y, 2.56, under)
+    for y in (WALK_Y - 3.0, WALK_Y + 3.0): departures(PX1 - 3.72, y, 2.56, under)
     # two ticket machines beside the way on, bins, racks for bicycles at the south end
-    for ty in (WALK_Y - 4.9, WALK_Y + 4.9):
-        tx = PX0 + 1.0
-        rbox(STEEL, (tx - 0.32, ty - 0.45, PT), (tx + 0.28, ty + 0.45, PT + 1.72), 0.03); box('screen', (tx + 0.281, ty - 0.24, PT + 1.05), (tx + 0.288, ty + 0.24, PT + 1.42)); box(YEL, (tx + 0.28, ty - 0.45, PT + 1.56), (tx + 0.29, ty + 0.45, PT + 1.70)); box(BLACK, (tx + 0.28, ty - 0.22, PT + 0.72), (tx + 0.29, ty + 0.22, PT + 0.86))
-        col((tx - 0.32, ty - 0.45, 0.0), (tx + 0.29, ty + 0.45, PT + 1.72))
-    for by in (trees[1] - 0.9, trees[-2] + 0.9): bin_(XC, by)
-    for k in range(6):
-        x = PX0 + 1.0 + 0.75 * k; y0, y1 = PY0 + 0.7, PY0 + 1.45
-        cyl(GALV, (x, y0, PT), (x, y0, PT + 0.75), 0.022, 8, caps=False); cyl(GALV, (x, y1, PT), (x, y1, PT + 0.75), 0.022, 8, caps=False); cyl(GALV, (x, y0 - 0.02, PT + 0.75), (x, y1 + 0.02, PT + 0.75), 0.022, 8)
-    col((PX0 + 0.9, PY0 + 0.7, 0.0), (PX0 + 4.85, PY0 + 1.45, PT + 0.75))
+    for ty in (WALK_Y - 4.9, WALK_Y + 4.9): ticket_machine(PX0 + 1.0, ty)
+    for by in (trees[1] - 1.15, trees[-2] + 1.15): bin_(XC, by)
+    racks(PX0 + 1.0, PY0 + 0.7, PY0 + 1.45, 6); col((PX0 + 0.9, PY0 + 0.7, 0.0), (PX0 + 4.85, PY0 + 1.45, PT + 0.75))
     rail([(PX0 + 5.6, PY0 + 0.12), (PX1 - 0.6, PY0 + 0.12)], PT)
-
-
-def rail(P, z, h=1.05):
-    """A handrail along the points P (X, Y[, its foot's level])."""
-    P = [(p[0], p[1], p[2] if len(p) > 2 else z) for p in P]
-    for a, b in zip(P, P[1:]):
-        l = math.hypot(b[0] - a[0], b[1] - a[1]); n = max(1, int(round(l / 1.8)))
-        for i in range(n + 1):
-            t = i / n; q = tuple(a[j] + (b[j] - a[j]) * t for j in range(3)); cyl(GALV, q, (q[0], q[1], q[2] + h), 0.024, 8, caps=False)
-        for u in (0.52, 1.0): cyl(GALV, (a[0], a[1], a[2] + h * u), (b[0], b[1], b[2] + h * u), 0.024, 8, caps=False)
-        if min(abs(b[0] - a[0]), abs(b[1] - a[1])) < 1.3: col((min(a[0], b[0]) - 0.03, min(a[1], b[1]) - 0.03, min(a[2], b[2])), (max(a[0], b[0]) + 0.03, max(a[1], b[1]) + 0.03, max(a[2], b[2]) + h))
+    for y in (24.0, 37.0, 55.0, 69.0): gully(PX1 + 0.26, y, TOP)
 
 
 # THE COAST ROAD'S BANK comes down into the station's corner (its shelf is laid over the place's terrace: engine/highway.cpp), and a wall holds
@@ -533,13 +460,12 @@ def far_side():
         f0, f1, b0, b1 = front[i], front[i + 1], B[i], B[i + 1]
         inn = lambda f, b: (f[0] + (b[0] - f[0]) * k_edge / math.hypot(b[0] - f[0], b[1] - f[1]), f[1] + (b[1] - f[1]) * k_edge / math.hypot(b[0] - f[0], b[1] - f[1]))
         e0, e1 = inn(f0, b0), inn(f1, b1)
-        up_quad(PAVE, (*e0, PT), (*e1, PT), (*b1, PT), (*b0, PT))
+        up_quad(SLAB, (*e0, PT), (*e1, PT), (*b1, PT), (*b0, PT))
         if f0[1] >= LOOP_Y - 0.01 or f1[1] > LOOP_Y - 0.01:      # (the granite round the bend; along the bays: edge_strip)
-            up_quad('g_kerb', (*f0, PT), (*f1, PT), (*e1, PT), (*e0, PT))
-            m = (0.5 * (f0[0] + f1[0]), 0.5 * (f0[1] + f1[1])); wall_quad('g_kerb', f0, f1, TOP - 0.03, PT, (m[0] - 0.5 * (b0[0] + b1[0]), m[1] - 0.5 * (b0[1] + b1[1])))
-        wall_quad(PAVE, b0, b1, DEEP, PT, (0.5 * (b0[0] + b1[0]) - 0.5 * (f0[0] + f1[0]), 0.5 * (b0[1] + b1[1]) - 0.5 * (f0[1] + f1[1])))
+            kerb_run((f0, f1), None, PT, TOP - 0.03, (e0, e1))
+        wall_quad(SLAB, b0, b1, DEEP, PT, (0.5 * (b0[0] + b1[0]) - 0.5 * (f0[0] + f1[0]), 0.5 * (b0[1] + b1[1]) - 0.5 * (f0[1] + f1[1])))
     edge_strip(FX0, -1.0, PY0, LOOP_Y)
-    wall_quad(PAVE, (FX0, PY0), (FX1, PY0), DEEP, PT, (0.0, -1.0))
+    wall_quad(SLAB, (FX0, PY0), (FX1, PY0), DEEP, PT, (0.0, -1.0))
     col((FX0, PY0, DEEP), (FX1, LOOP_Y, PT)); PADS.append((FX0, PY0, FX1, LOOP_Y, PT, PT))
     ring_strips(RO, rb, lambda x0, y0, x1, y1: (PADS.append((x0, y0, x1, y1, PT, PT)), col((x0, y0, DEEP), (x1, y1, PT))), 0.5)
     ring_strips(RO, rb + WALL_T + LEDGE, lambda x0, y0, x1, y1: NOGRASS.append((x0, y0, x1, y1)), 1.0)
@@ -560,8 +486,8 @@ def far_side():
         wall_quad4(CONC, (*ca, za), (*cb, zb), (*db, zb), (*da, za), (0.0, 0.0, -1.0))
         ea, eb = (a[0] + na[0] * (T + LEDGE), a[1] + na[1] * (T + LEDGE)), (b[0] + nb[0] * (T + LEDGE), b[1] + nb[1] * (T + LEDGE))
         la_, lb_ = min(za - 0.04, land[i] + 0.05), min(zb - 0.04, land[i + 1] + 0.05)
-        up_quad(PAVE, (*oa, la_), (*ob, lb_), (*eb, land[i + 1] + 0.05), (*ea, land[i] + 0.05))
-        wall_quad4('g_kerb', (*ea, land[i] - 0.45), (*eb, land[i + 1] - 0.45), (*eb, land[i + 1] + 0.05), (*ea, land[i] + 0.05), (na[0], na[1], 0.0))
+        up_quad(SLAB, (*oa, la_), (*ob, lb_), (*eb, land[i + 1] + 0.05), (*ea, land[i] + 0.05))
+        wall_quad4(KERBS, (*ea, land[i] - 0.45), (*eb, land[i + 1] - 0.45), (*eb, land[i + 1] + 0.05), (*ea, land[i] + 0.05), (na[0], na[1], 0.0))
         # (a line of light under the coping)
         la, lb = (a[0] - na[0] * 0.012, a[1] - na[1] * 0.012), (b[0] - nb[0] * 0.012, b[1] - nb[1] * 0.012)
         if i > 0: wall_quad4(LAMP, (*la, za - 0.10), (*lb, zb - 0.10), (*lb, zb - 0.045), (*la, za - 0.045), (-na[0], -na[1], 0.0))
@@ -572,7 +498,7 @@ def far_side():
         if i % 9 == 4: LIGHTS.append((a[0] - na[0] * 0.9, a[1] - na[1] * 0.9, za - 0.1))
     for k, w in ((0, (0.0, -1.0)), (len(W) - 1, (-out(len(W) - 1)[1], out(len(W) - 1)[0]))):      # (its two ends, and the ledge's)
         p, q, z = W[k], out(k), tops[k]; zl = min(z - 0.04, land[k] + 0.05)
-        wall_quad4('g_kerb', (p[0] + q[0] * T, p[1] + q[1] * T, DEEP), (p[0] + q[0] * (T + LEDGE), p[1] + q[1] * (T + LEDGE), DEEP), (p[0] + q[0] * (T + LEDGE), p[1] + q[1] * (T + LEDGE), land[k] + 0.05), (p[0] + q[0] * T, p[1] + q[1] * T, zl), (w[0], w[1], 0.0))
+        wall_quad4(KERBS, (p[0] + q[0] * T, p[1] + q[1] * T, DEEP), (p[0] + q[0] * (T + LEDGE), p[1] + q[1] * (T + LEDGE), DEEP), (p[0] + q[0] * (T + LEDGE), p[1] + q[1] * (T + LEDGE), land[k] + 0.05), (p[0] + q[0] * T, p[1] + q[1] * T, zl), (w[0], w[1], 0.0))
         wall_quad('g_board', p, (p[0] + q[0] * T, p[1] + q[1] * T), DEEP, z + 0.08, w)
     high = [i for i in range(len(W)) if tops[i] > PT + 1.0]
     if high: rail([(W[i][0] + out(i)[0] * 0.5 * T, W[i][1] + out(i)[1] * 0.5 * T, tops[i] + 0.08) for i in range(high[0], high[-1] + 1)], 0.0, 0.95)
@@ -580,35 +506,30 @@ def far_side():
     tail = [arc(rb - 0.12, i) for i in range(WALL_N - 12, N + 1, 3)]
     rail(tail, PT)
     # the roof opposite: one long wing out from a row of columns by the wall, rising to the bays; timber under it, a line of light at its edge
-    XC, XE, RY0, RY1 = FX1 - 0.75, FX0 + 0.75, PY0 + 1.0, LOOP_Y - 6.0
-    prof = [(FX1 - 0.15, 3.30), (XC, 3.36), (XE, 4.40)]; th = 0.16
-    under = lambda x: 3.36 + (XC - x) * 1.04 / (XC - XE)
+    XC, XE, XB, RY0, RY1 = FX1 - 0.75, FX0 + 0.75, FX1 - 0.15, PY0 + 1.0, LOOP_Y - 6.0
+    rise = lambda x: max(0.0, (XB - x) / (XB - XE)); under = lambda x: 3.34 + 1.06 * rise(x) ** 1.25; th = lambda x: 0.11 + 0.17 * max(0.0, 1.0 - rise(x)) ** 2
     n = 3
     for q in range(n):
         y0, y1 = RY0 + (RY1 - RY0) * q / n + (0.10 if q else 0.0), RY0 + (RY1 - RY0) * (q + 1) / n - (0.10 if q + 1 < n else 0.0)
-        for (xa, za), (xb, zb) in zip(prof, prof[1:]):
-            wall_quad4('g_wood', (xa, y0, za), (xb, y0, zb), (xb, y1, zb), (xa, y1, za), (0.0, 0.0, -1.0))
-            up_quad('g_roof', (xa, y0, za + th), (xb, y0, zb + th), (xb, y1, zb + th), (xa, y1, za + th))
-            for y, w in ((y0, -1.0), (y1, 1.0)): wall_quad4(STEEL, (xa, y, za), (xb, y, zb), (xb, y, zb + th), (xa, y, za + th), (0.0, w, 0.0))
-            if q: wall_quad4('o_glass', (xa, y0 - 0.2, za + th), (xb, y0 - 0.2, zb + th), (xb, y0, zb + th), (xa, y0, za + th), (0.0, 0.0, 1.0))
-        for (x, z), w in ((prof[0], 1.0), (prof[-1], -1.0)): wall_quad(STEEL, (x, y0), (x, y1), z - 0.02, z + th + 0.03, (w, 0.0))
-        box(LAMP, (XE + 0.45, y0 + 0.4, under(XE + 0.5) - 0.035), (XE + 0.55, y1 - 0.4, under(XE + 0.5) - 0.02))
+        wing(XE, XB, under, y0, y1, th, lamps=(XE + 0.55,), n=16)
+        if q: glass_joint(XE + 0.1, XB - 0.1, under, th, y0 - 0.2, y0)
     y = RY0 + 1.6; posts = []
     while y < RY1 - 0.8:
-        cyl(STEEL, (XC, y, PT), (XC, y, 3.36), 0.11, 16, caps=False); cyl(YEL, (XC, y, PT + 0.02), (XC, y, PT + 0.10), 0.115, 16, caps=False)
-        cyl(STEEL, (XC, y, 2.55), (XC - 2.6, y, under(XC - 2.6)), 0.05, 10, caps=False)
-        col((XC - 0.11, y - 0.11, 0.0), (XC + 0.11, y + 0.11, 3.36)); posts.append(y); LIGHTS.append((XC - 1.9, y, 3.55)); y += 6.0
+        for s in (-0.45, 0.45): low = rib(y + s, XE + 0.85, XB - 0.10, under)
+        tree(XC, y, [(dx, s) for dx in (-2.25, 0.0) for s in (-0.45, 0.45)], low)
+        col((XC - 0.11, y - 0.11, 0.0), (XC + 0.11, y + 0.11, 3.36)); posts.append(y); LIGHTS.append((XC - 1.9, y, 3.5)); y += 6.0
     col((XE, RY0, 3.45), (FX1 - 0.15, RY1, 4.62)); SHELTER.append((XE, RY0, FX1 - 0.15, RY1, 4.5))
     for k, (a, b) in enumerate(zip(posts, posts[1:])):
         ym = 0.5 * (a + b)
         if k % 2 == 0: bench(XC + 0.05, ym - 1.5, ym + 1.5, -1.0)
         elif k == 3:
             framed_plan(FX1 - 0.12, ym, (1.0, 0.0), 1.90)
+            for d, name in ((-1.72, 'town'), (1.72, 'launch')): light_case(name, FX1 - 0.02, ym + d, (-1.0, 0.0), PT + 0.74, 0.84)
         else: bin_(XC, ym)
     for k, y in enumerate(reversed(BAYS_Y)): bay_sign(FX0 + 1.75, y - 5.2, k + 4, under)
     # and which way out: a sign over the walk's beginning, seen from the platform
     x, y = FX0 + 1.5, LOOP_Y + 0.4
-    for dx in (-1.2, 1.2): cyl(STEEL, (x + dx, y, PT), (x + dx, y, 3.30), 0.045, 10, caps=False); col((x + dx - 0.05, y - 0.05, 0.0), (x + dx + 0.05, y + 0.05, 3.2))
+    for dx in (-1.2, 1.2): lathe(TRIM, [(0.09, PT), (0.09, PT + 0.012), (0.09, PT + 0.012), (0.052, PT + 0.02), (0.045, PT + 0.05), (0.045, 3.30)], x + dx, y, 20); col((x + dx - 0.05, y - 0.05, 0.0), (x + dx + 0.05, y + 0.05, 3.2))
     A, B = cased(x, y, 2.66, 2.30, 0.50, t=0.12)
     A.arrow(INK, 0.30, 0.25, 0.30, 1); A.text(INK, 'Airbase gate', 0.62, 0.175, 0.150)
     B.rect(C2, 0.0, 0.0, 0.50, 0.50); B.bus(INK, 0.10, 0.155, 0.16, C2); B.text(INK, 'Bays 4 - 6', 0.66, 0.175, 0.150)
@@ -632,9 +553,9 @@ def way_on():
     y0, y1 = WALK_Y - 1.5, WALK_Y + 1.5
     # (level with the forecourt at its far end, up to the platform's at this one: a ramp of 1 in 14 behind the frames)
     XR = FENCE_X + 0.4
-    slab(PAVE, 119.6, y0, XR, y1, TOP + 0.01, 'NSW')
-    up_quad(PAVE, (XR, y0, TOP + 0.01), (PX0, y0, PT), (PX0, y1, PT), (XR, y1, TOP + 0.01))
-    for y, w in ((y0, -1.0), (y1, 1.0)): wall_quad4(PAVE, (XR, y, DEEP), (PX0, y, DEEP), (PX0, y, PT), (XR, y, TOP + 0.01), (0.0, w, 0.0))
+    slab(SLAB, 119.6, y0, XR, y1, TOP + 0.01, 'NSW')
+    up_quad(SLAB, (XR, y0, TOP + 0.01), (PX0, y0, PT), (PX0, y1, PT), (XR, y1, TOP + 0.01))
+    for y, w in ((y0, -1.0), (y1, 1.0)): wall_quad4(SLAB, (XR, y, DEEP), (PX0, y, DEEP), (PX0, y, PT), (XR, y, TOP + 0.01), (0.0, w, 0.0))
     PADS.append((119.6, y0, XR, y1, TOP + 0.01, TOP + 0.01))
     n = 6
     for k in range(n):
@@ -644,16 +565,14 @@ def way_on():
     # the portal: two walk-through frames on the fence's line, a roof over them
     x = FENCE_X
     for yc in (WALK_Y - 0.72, WALK_Y + 0.72):
-        for s in (-1.0, 1.0): rbox('g_scan', (x - 0.32, yc + s * 0.50 - 0.09, TOP), (x + 0.32, yc + s * 0.50 + 0.09, 2.22), 0.03); col((x - 0.32, yc + s * 0.50 - 0.09, 0.0), (x + 0.32, yc + s * 0.50 + 0.09, 2.22))
-        rbox('g_scan', (x - 0.32, yc - 0.59, 2.22), (x + 0.32, yc + 0.59, 2.46), 0.03)
-        box('g_sig_g', (x + 0.322, yc - 0.22, 2.31), (x + 0.328, yc + 0.22, 2.36))
-    rbox('g_roof', (x - 2.2, y0 - 0.5, 2.95), (x + 2.2, y1 + 2.7, 3.11), 0.03); box(LAMP, (x - 1.6, WALK_Y - 0.05, 2.93), (x + 1.6, WALK_Y + 0.05, 2.945)); LIGHTS.append((x, WALK_Y, 2.7))
-    for px, py in ((x - 1.9, y0 - 0.25), (x + 1.9, y0 - 0.25), (x - 1.9, y1 + 2.45), (x + 1.9, y1 + 2.45)): box(STEEL, (px - 0.06, py - 0.06, DEEP), (px + 0.06, py + 0.06, 2.95)); col((px - 0.06, py - 0.06, 0.0), (px + 0.06, py + 0.06, 2.95))
+        walk_frame(x, yc)
+    wing(x - 2.2, x + 2.2, lambda q: 2.95, y0 - 0.5, y1 + 2.7, lambda q: 0.15, lamps=(x - 0.9, x + 0.9), n=4, near=50); LIGHTS.append((x, WALK_Y, 2.7))
+    for px, py in ((x - 1.9, y0 - 0.25), (x + 1.9, y0 - 0.25), (x - 1.9, y1 + 2.45), (x + 1.9, y1 + 2.45)): post(px, py, TOP - 0.02, 2.97, 0.10, 0.10); col((px - 0.06, py - 0.06, 0.0), (px + 0.06, py + 0.06, 2.95))
     col((x - 2.2, y0 - 0.5, 2.95), (x + 2.2, y1 + 2.7, 3.11)); SHELTER.append((x - 2.2, y0 - 0.5, x + 2.2, y1 + 2.7, 3.11))
     slab(CONC, x - 1.7, y1 + 0.25, x + 1.7, y1 + 2.3, TOP + 0.08); col((x - 1.7, y1 + 0.25, DEEP), (x + 1.7, y1 + 2.3, TOP + 0.08))
     guard_booth(x - 1.45, x + 1.45, y1 + 0.45, y1 + 1.95, TOP + 0.08, -1.0, 0)
     for s, yy in ((-1.0, y0), (1.0, y1)):      # (a rail along the path before it)
-        cyl(GALV, (x + 0.9, yy - s * 0.1, 0.0), (x + 0.9, yy - s * 0.1, TOP + 1.0), 0.028, 8); cyl(GALV, (PX0 - 0.1, yy - s * 0.1, 0.0), (PX0 - 0.1, yy - s * 0.1, TOP + 1.0), 0.028, 8); cyl(GALV, (x + 0.9, yy - s * 0.1, TOP + 1.0), (PX0 - 0.1, yy - s * 0.1, TOP + 1.0), 0.028, 8)
+        rail([(x + 0.9, yy - s * 0.1, TOP + 0.01), (PX0 - 0.1, yy - s * 0.1, PT - 0.01)], 0.0, 1.0)
     S, = cased(x + 2.12, WALK_Y, 3.16, 2.90, 0.46, (0.0, 1.0), 0.09, (1.0,))
     S.rect(HEAD, 0.0, 0.0, 2.90, 0.46); S.arrow(INK, 0.34, 0.23, 0.28, 0); S.text(INK, 'Pass control', 0.66, 0.155, 0.150)
 
@@ -664,24 +583,24 @@ def green():
     y0, w = 21.6, 1.1
     z = TOP + KERB
     # (down to the road it narrows: lawn between the two ways' kerbs)
-    up_quad(PAVE, (x0, y0, z), (x0 + w, y0, z), (x0 + w, LOOP_Y, z), (x0, LOOP_Y, z)); up_quad(PAVE, (x1 - w, y0, z), (x1, y0, z), (x1, LOOP_Y, z), (x1 - w, LOOP_Y, z))
-    up_quad(PAVE, (x0 + w, y0, z), (x1 - w, y0, z), (x1 - w, y0 + w, z), (x0 + w, y0 + w, z)); wall_quad(PAVE, (x0, y0), (x1, y0), DEEP, z, (0.0, -1.0))
+    up_quad(SLAB, (x0, y0, z), (x0 + w, y0, z), (x0 + w, LOOP_Y, z), (x0, LOOP_Y, z)); up_quad(SLAB, (x1 - w, y0, z), (x1, y0, z), (x1, LOOP_Y, z), (x1 - w, LOOP_Y, z))
+    up_quad(SLAB, (x0 + w, y0, z), (x1 - w, y0, z), (x1 - w, y0 + w, z), (x0 + w, y0 + w, z)); wall_quad(SLAB, (x0, y0), (x1, y0), DEEP, z, (0.0, -1.0))
     ro, n = RI - 0.28, 32
     for i in range(n):
         a, b = math.pi * i / n, math.pi * (i + 1) / n
         P = lambda r, t: (CX + r * math.cos(t), LOOP_Y + r * math.sin(t), z)
-        up_quad(PAVE, P(ro, a), P(ro, b), P(ro - w, b), P(ro - w, a))
+        up_quad(SLAB, P(ro, a), P(ro, b), P(ro - w, b), P(ro - w, a))
     col((x0, y0, DEEP), (x0 + w, LOOP_Y, z)); col((x1 - w, y0, DEEP), (x1, LOOP_Y, z)); col((x0 + w, y0, DEEP), (x1 - w, y0 + w, z))
     NOGRASS.append((x0, y0, x1, y0 + w))
     for x, y, h in ((155.0, 27.0, 5.6), (161.6, 30.5, 6.2), (155.2, 51.0, 6.4), (161.8, 55.0, 5.8), (155.4, 63.0, 6.0), (160.4, 71.0, 6.3)): GREEN.append('plant tree %.3f %.3f %.3f %.2f out' % (x, 0.12, -y, h))
     x, y = CX, 41.0
-    rbox(CONC, (x - 0.55, y - 0.55, -0.3), (x + 0.55, y + 0.55, 0.62), 0.05); cyl(STEEL, (x, y, 0.62), (x, y, 5.0), 0.085, 14)
+    rbox(CONC, (x - 0.55, y - 0.55, -0.3), (x + 0.55, y + 0.55, 0.62), 0.06, 4); lathe(TRIM, [(0.20, 0.62), (0.20, 0.64), (0.20, 0.64), (0.11, 0.66), (0.092, 0.74), (0.070, 5.0)], x, y, 24)
     col((x - 0.55, y - 0.55, 0.0), (x + 0.55, y + 0.55, 0.62)); col((x - 0.1, y - 0.1, 0.6), (x + 0.1, y + 0.1, 5.0))
-    rbox(BLACK, (x - 0.46, y - 0.46, 5.0), (x + 0.46, y + 0.46, 5.92), 0.06)
+    rbox(BLACK, (x - 0.46, y - 0.46, 5.0), (x + 0.46, y + 0.46, 5.92), 0.12, 6)
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         t = (-dy, dx); f = 0.462
         def D(u, v, o=0.0): return (x + dx * (f + o) + t[0] * u, y + dy * (f + o) + t[1] * u, 5.46 + v)
-        cyl('clock', D(0, 0), D(0, 0, 0.006), 0.37, 28)
+        cyl('clock', D(0, 0), D(0, 0, 0.006), 0.37, 48); tube(INOX, [D(0.38 * math.cos(TAU * i / 48), 0.38 * math.sin(TAU * i / 48), 0.006) for i in range(49)], 0.012, 8)
         for k in range(12):
             a = TAU * k / 12; c, s = math.cos(a), math.sin(a); q = 0.014 if k % 3 else 0.022
             P = [(0.29 * s - q * c, 0.29 * c + q * s), (0.29 * s + q * c, 0.29 * c - q * s), (0.345 * s + q * c, 0.345 * c - q * s), (0.345 * s - q * c, 0.345 * c + q * s)]
@@ -694,13 +613,8 @@ def green():
         S = Screen((bx - f * 2.2, by - f * 0.092, 0.50), (0.0, f), 4.4, 1.25)
         S.rect(C1, 0.0, 0.0, 2.2, 0.07); S.rect(C2, 2.2, 0.0, 4.4, 0.07); S.bus(LIT, 0.28, 0.42, 0.42, NAVY); S.text(LIT, 'Bus station', 1.36, 0.47, 0.335)
     col((bx - 2.3, by - 0.24, 0.0), (bx + 2.3, by + 0.24, 1.75))
-    def lamp(x, y, arms):
-        cyl(STEEL, (x, y, -0.3), (x, y, 7.4), 0.07, 12); col((x - 0.1, y - 0.1, 0.0), (x + 0.1, y + 0.1, 7.4))
-        for sx, sy in arms:
-            box(STEEL, (min(x, x + sx * 1.6) - 0.05, min(y, y + sy * 1.6) - 0.05, 7.30), (max(x, x + sx * 1.6) + 0.05, max(y, y + sy * 1.6) + 0.05, 7.37))
-            lx, ly = x + sx * 1.15, y + sy * 1.15; box(LAMP, (lx - (0.45 if sx else 0.07), ly - (0.45 if sy else 0.07), 7.275), (lx + (0.45 if sx else 0.07), ly + (0.45 if sy else 0.07), 7.30)); LIGHTS.append((lx, ly, 7.1))
-    for y in (24.0, 47.0, 67.5): lamp(CX, y, ((1, 0), (-1, 0)))
-    lamp(CX + 1.5, LOOP_Y + RO + WALK_W + 0.6, ((0, -1),)); lamp(PX1 - WALK_W - 0.6, PY1 + 4.0, ((1, 0),))
+    for y in (24.0, 47.0, 67.5): mast(CX, y, ((1, 0), (-1, 0)))
+    mast(CX + 1.5, LOOP_Y + RO + WALK_W + 0.6, ((0, -1),)); mast(PX1 - WALK_W - 0.6, PY1 + 4.0, ((1, 0),))
 
 
 def painted():
@@ -727,7 +641,8 @@ def painted():
 
 paving(); air_gates(); canopy()
 yard(); platform(); far_side(); way_on(); green(); painted()
-n = write('gate.mesh')
+fine = {g: G.pop(g) for g in list(G) if '@' in g}; coarse = dict(G); n = write('gate.mesh')      # (`<material>@<m>`: small things, a file of their own, read near by)
+G.clear(); G.update(fine); m = write('station.mesh'); G.update(coarse)
 with open(os.path.join(OUT, 'gate.col'), 'w', newline='\n') as f:
     f.write('# gate.mesh: solids, lamps, paving - game space (x east, y up, z south) from (1320, 66, -430). Written by tools/airfield/make_air_gate.py.\n')
     for lo, hi in COL: f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
@@ -741,4 +656,4 @@ with open(os.path.join(OUT, 'gate.col'), 'w', newline='\n') as f:
 paint_write(os.path.join(OUT, 'gate.paint'), 7307, "the bus station's markings, in the place's frame (as gate.col). Written by tools/airfield/make_air_gate.py.\n(the gates' lanes and the junction's: src/engine/gate_paint.h)")
 to_blend('airfield_gate')
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'gate.blend'))
-print('AIR GATE', n, 'triangles', {g: len(v) // 3 for g, v in sorted(G.items(), key=lambda kv: -len(kv[1]))}, 'solids', len(COL), 'pads', len(PADS), 'lights', len(LIGHTS))
+print('AIR GATE', n, '+', m, 'triangles', {g: len(v) // 3 for g, v in sorted(G.items(), key=lambda kv: -len(kv[1]))}, 'solids', len(COL), 'pads', len(PADS), 'lights', len(LIGHTS))

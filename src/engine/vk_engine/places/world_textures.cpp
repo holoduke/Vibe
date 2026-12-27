@@ -1344,6 +1344,9 @@ void WorldTexturesSys::load_foliage_textures() {
         // THE CARGO SHIP (2026-12-25; tools/harbor/make_ship_tex.py), kTexShip + 0 .. 7.
         { kTexShip + 0, "cargo_ship", "paint", 0.7f }, { kTexShip + 1, "cargo_ship", "rust", 0.0f }, { kTexShip + 2, "cargo_ship", "deck", 1.6f }, { kTexShip + 3, "cargo_ship", "foul", 1.6f },
         { kTexShip + 4, "cargo_ship", "lining", 0.6f }, { kTexShip + 5, "cargo_ship", "floor", 0.25f }, { kTexShip + 6, "cargo_ship", "sheet", 0.0f }, { kTexShip + 7, "cargo_ship", "canvas", 1.8f },
+        // THE AIRBASE'S BUS STATION (2026-12-27; tools/airfield/make_station_tex.py), kTexBusStation + 0 .. 4: their relief is a height picture of its own (<name>_h.png).
+        { kTexBusStation + 0, "airfield_gate", "granite", 2.6f }, { kTexBusStation + 1, "airfield_gate", "terrazzo", 0.0f }, { kTexBusStation + 2, "airfield_gate", "oak", 1.3f },
+        { kTexBusStation + 3, "airfield_gate", "zinc", 6.0f }, { kTexBusStation + 4, "airfield_gate", "sheet", 0.0f },
     };
     for (const Own& own : kOwn) {
         const std::string p = resolve(std::string("../places/") + own.place + "/tex/" + own.name + ".jpg");
@@ -1354,7 +1357,11 @@ void WorldTexturesSys::load_foliage_textures() {
         const float st = own.relief;
         if (st > 0.0f) {
             std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4, 128);
-            auto L = [&](int x, int y) { const unsigned char* q = px + (size_t((y + h) % h) * size_t(w) + size_t((x + w) % w)) * 4; return (0.30f * float(q[0]) + 0.59f * float(q[1]) + 0.11f * float(q[2])) / 255.0f; };
+            const std::string ph = resolve(std::string("../places/") + own.place + "/tex/" + own.name + "_h.png");      // (a height picture beside it: the relief is that, not the picture's brightness)
+            int hw = 0, hh = 0, hc = 0;
+            unsigned char* hx = ph.empty() ? nullptr : early_img_load(ph.c_str(), &hw, &hh, &hc, 1);
+            if (hx && (hw != w || hh != h)) { stbi_image_free(hx); hx = nullptr; }
+            auto L = [&](int x, int y) { if (hx) return float(hx[size_t((y + h) % h) * size_t(w) + size_t((x + w) % w)]) / 255.0f; const unsigned char* q = px + (size_t((y + h) % h) * size_t(w) + size_t((x + w) % w)) * 4; return (0.30f * float(q[0]) + 0.59f * float(q[1]) + 0.11f * float(q[2])) / 255.0f; };
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x) {
                     const float dx = (L(x + 1, y) - L(x - 1, y)) * st, dy = (L(x, y + 1) - L(x, y - 1)) * st;
@@ -1364,6 +1371,7 @@ void WorldTexturesSys::load_foliage_textures() {
                     o[1] = static_cast<unsigned char>(std::clamp((dy * il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
                     o[2] = static_cast<unsigned char>(std::clamp((il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
                 }
+            if (hx) { for (size_t i = 0; i < size_t(w) * size_t(h); ++i) nrm[i * 4 + 3] = hx[i]; stbi_image_free(hx); }
             put_nh(own.slot, nrm.data(), w, h, "place/normal");
         } else {
             std::vector<unsigned char> flat(size_t(4) * 4 * 4, 128);
@@ -2177,6 +2185,11 @@ void WorldTexturesSys::bake_terrain_materials() {
         { TM_ROCK,  kTexShip + 5, "ship/placeholder" },
         { TM_ROCK,  kTexShip + 6, "ship/placeholder" },
         { TM_ROCK,  kTexShip + 7, "ship/placeholder" },
+        { TM_ROCK,  kTexBusStation + 0, "bus/placeholder" },
+        { TM_ROCK,  kTexBusStation + 1, "bus/placeholder" },
+        { TM_ROCK,  kTexBusStation + 2, "bus/placeholder" },
+        { TM_ROCK,  kTexBusStation + 3, "bus/placeholder" },
+        { TM_ROCK,  kTexBusStation + 4, "bus/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

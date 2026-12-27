@@ -10,8 +10,10 @@ places airfield_gate.places
 slab
 stream far  airfield_gate_far.mesh read 6000 free 7000
 stream main gate.mesh read 900 free 1100
+stream fine station.mesh read 230 free 290 after main
 level near in 700 out 800 draw main:*
 level far draw far:*
+detail fine in 170 out 200 with near draw fine:*
 col gate.col
 paint gate.paint
 # slots: 24 concrete, 26 oak, 28 board-marked concrete, 38 asphalt, 41 pavers; -1 painted, -2 bare metal, -3 glass
@@ -34,7 +36,6 @@ material g_wood 26 0.95 0.80 0.62 tile 1.6
 material g_flag_g -1 0.10 0.30 0.10
 material o_glass -3 0.055 0.085 0.095
 material clock -1 0.90 0.90 0.86 glow 1.1 1.08 1.0 night lamp 1 1
-material g_amber -1 1.0 0.56 0.075 glow 1.5 0.66 0.05 day
 material g_lamp -1 1.0 0.96 0.88 glow 3.4 3.25 2.9 night lamp 0.5 4.0
 material sign_lit -1 0.96 0.96 0.94 glow 1.9 1.9 1.85 day
 material g_sig_g -1 0.10 1.0 0.55 glow 0.25 4.6 2.2 day
@@ -49,5 +50,29 @@ material board_ink -1 0.94 0.97 1.0 glow 1.08 1.13 1.19 day
 material board_dim -1 0.45 0.56 0.66 glow 0.42 0.52 0.62 day
 material board_c1 -1 0.0 0.42 0.40 glow 0.0 0.125 0.115 day
 material board_c2 -1 0.90 0.20 0.02 glow 0.36 0.070 0.006 day
+# the station's buildings (tools/airfield/bus_station_kit.py): 89 granite, 90 terrazzo, 91 oak, 92 zinc, 93 the printed sheet (tex/, make_station_tex.py)
+material b_slab 89 0.80 0.80 0.80 tile 2.4
+material b_kerb 89 1.02 1.01 0.99 tile 2.4
+material b_terrazzo 90 0.86 0.85 0.83 tile 2.4
+material b_oak 91 0.98 0.92 0.82 tile 1.2
+material b_back 91 0.40 0.34 0.28 tile 1.2
+material b_zinc 92 0.86 0.87 0.88 tile 2.0
+material b_trim -14 0.082 0.090 0.098
+material b_white -14 0.62 0.64 0.65
+material b_inox -2 0.62 0.63 0.64
+material b_sheet 93 1.0 1.0 1.0
+material b_lit 93 1.10 1.10 1.10 glow 0.0 0.0 0.0 day
+material b_solar 93 0.80 0.80 0.80
+material b_leather 50 0.115 0.135 0.150 tile 0.6
+material b_leather_c 50 0.62 0.30 0.13 tile 0.6
+material b_rubber -1 0.020 0.020 0.021
+material b_iron -1 0.045 0.046 0.048
+material b_tac -1 0.40 0.40 0.385
+material b_ceramic -1 0.78 0.77 0.73
+material b_frit -1 0.80 0.82 0.83
+material b_brass -2 0.80 0.58 0.30
+material b_bean -1 0.060 0.030 0.016
+material b_ember -1 0.90 0.22 0.04 glow 1.5 0.30 0.05 night lamp 0.2 1.2
+material o_soil -1 0.05 0.038 0.028
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh airfield_gate.navtiles
