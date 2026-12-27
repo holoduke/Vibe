@@ -811,7 +811,7 @@ vec4 rain_shafts(ivec2 px) {
     vec3 ro = pc.eye.xyz, rd = cloud_ray((vec2(px) + .5) / vec2(imageSize(raw_clouds)));
     float base = pc.params3.x;
     if (ro.y > base || rd.y < -.03) return vec4(0.);
-    float amount = floor(pc.light_col.a * .5) / 16.;
+    float amount = floor(pc.light_col.a * .5) / 1024.;
     float t1 = min(26000., hit_shell(ro, rd, base).y), t0 = 1500.;
     if (t1 <= t0) return vec4(0.);
     float size = max(pc.params2.w, .2);

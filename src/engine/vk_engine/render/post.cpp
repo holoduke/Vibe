@@ -5,6 +5,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/world_textures.h"
+#include "engine/globe.h"
 #include "engine/river_table.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/atmosphere.h"
@@ -19,6 +20,7 @@
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/vk_engine/state/dlss.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/vk_pipelines.h"
 
 #include <GLFW/glfw3.h>
@@ -476,16 +478,10 @@ void VulkanEngine::dispatch_exposure(VkCommandBuffer cmd) {
     // (always metered: the AgX look and the glare threshold use the average even with auto
     // exposure off. One workgroup.)
     if (!exposure_pipeline_) return;
-    const double now = glfwGetTime();
-    float dt = exposure_last_t_ > 0.0 ? float(now - exposure_last_t_) : 0.0f;
-    exposure_last_t_ = now;
-    dt = std::min(dt, 0.25f);
-    // Sky luminance estimate: the sky colour the compose pass paints.
-    const glm::vec3 sky = rt_.sky_color;
-    float sky_lum = 0.2126f * sky.r + 0.7152f * sky.g + 0.0722f * sky.b;
-    if (skybox_.hdr && skybox_.avg_lum > 0.0f) sky_lum = skybox_.avg_lum;   // what compose paints
-    sky_lum = std::max(0.05f, sky_lum);
-    struct { float dt, up, down, sky; } pc{ dt, 2.5f, 0.9f, sky_lum };
+    // (its times and the sky's luminance are in the post effects' own block: post_fx.cpp expo2, expo3)
+    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const float sun_up = float((glm::transpose(globe::frame_at(globe::current(), eye.x, eye.z)) * env_->planet_sun).y);
+    const glm::vec4 pc(glm::smoothstep(60000.0f, 500000.0f, eye.y) * glm::smoothstep(-0.25f, 0.25f, sun_up), 0.0f, 0.0f, 0.0f);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, exposure_pipeline_);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, exposure_pipeline_layout_, 0, 1,
                             &exposure_sets_[history_write_slot_], 0, nullptr);

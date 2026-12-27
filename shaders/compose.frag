@@ -787,18 +787,21 @@ vec3 sun_shafts(vec2 uv, float depth, float phase) {
 // FOG BEFORE THE SKY (2026-12-25): the haze on things (ground_haze.glsl) goes to the colour of the air, but the sky and its
 // clouds stood clear behind them - trees faded to white against a dark deck. In fog the air stands before the sky
 // too: a bank some way up, thin overhead in a morning mist, closed under a grey sky. moon_misc.w below 0
-// (environment.cpp fog_veil): whole part 512 x how much, the rest 0.98 x how overcast. A deck's rain is a thin one, up to
+// (environment.cpp fog_veil): whole part 8192 x how much, the rest 0.98 x how overcast. A deck's rain is a thin one, up to
 // the clouds. rgb the air's light along fd, a what it lets through of what is behind; `closed`: only as far as the deck is.
 float fog_closed() { return lfx.moon_misc.w < 0.0 ? smoothstep(0.80, 1.0, fract(-lfx.moon_misc.w) / 0.98) : 0.0; }
 vec4 fog_before(vec3 fd) {
-    float pk = -lfx.moon_misc.w, v = floor(pk) / 512.0, ov = fract(pk) / 0.98, closed = fog_closed();
+    float pk = -lfx.moon_misc.w, v = floor(pk) / 8192.0, ov = fract(pk) / 0.98, closed = fog_closed();
     float up = max(fd.y, 0.0);
-    v *= 1.0 - smoothstep(mix(150.0, u_exposure.misc2.x - 200.0, closed), mix(900.0, u_exposure.misc2.x + 1400.0, closed), (pc.atmo.z - 6360.0) * 1000.0);
-    float T = exp(-mix(0.10, 1.5, ov * ov) * v / (up + 0.05));
+    // (inside the deck there is no rain's air before the cloud: a pale half of the picture under a dark one)
+    v *= 1.0 - smoothstep(mix(150.0, u_exposure.misc2.x - 450.0, closed), mix(900.0, u_exposure.misc2.x + 550.0, closed), (pc.atmo.z - 6360.0) * 1000.0);
+    // (In rain under a closed deck the way to the horizon is a hundred kilometres of falling water, and nothing is left of what
+    //  is behind it: the land out there was a shade darker than the sky over it, a ruled line from left to right.)
+    float T = exp(-mix(0.10, 1.5, ov * ov) * v / (up + mix(0.05, 0.007, closed * smoothstep(0.0, 0.06, v))));
     vec2  sh = normalize(pc.sun_dir.xz + vec2(1e-5, 0.0)), fh = normalize(fd.xz + vec2(1e-5, 0.0));
     float faz = max(acos(clamp(dot(sh, fh), -1.0, 1.0)), 0.70);      // (not the glow round the sun: ground_haze_air)
     vec3  fa = textureLod(u_atmo_sky, skyview_uv(clamp(up * (1.0 - ov), 0.025, 0.30), faz), 0.0).rgb * atmo_sun_illum();      // (under a deck as pale overhead as at the horizon)
-    fa = mix(fa, vec3(dot(fa, vec3(0.2126, 0.7152, 0.0722))) * mix(vec3(1.0), vec3(0.92, 0.96, 1.04), ov), mix(0.25, 0.85, ov)) * mix(1.0, 0.30, closed);      // (as ground_haze_colour)
+    fa = mix(fa, vec3(dot(fa, vec3(0.2126, 0.7152, 0.0722))) * mix(vec3(1.0), vec3(0.92, 0.96, 1.04), ov), mix(0.25, 0.85, ov)) * mix(1.0, 0.30, smoothstep(0.0, 0.35, closed));      // (as ground_haze_colour; dark before there is much of it: the sky grew lighter as the rain began)
     return vec4(fa * (1.0 - T), T);
 }
 // The sky along fd with that air before it: every sky that goes into the picture or is taken out of it at an edge.
@@ -1230,6 +1233,7 @@ void main() {
                         vec4 cl = sky_cloud(uvp);
                         over = over * (1.0 - cl.a) + cl.rgb;
                     }
+                    if (fog_closed() > 0.0) { vec4 air4 = fog_before(dir); over = mix(over, over * air4.a + air4.rgb, fog_closed()); }      // (and the rain's air, as the plain)
                     ltm_strength *= 1.0 - gone * (1.0 - smoothstep(1.05, 1.85, land.x / max(reach, 1.0))) * smoothstep(220.0, 1200.0, alt_m);
                     hdr_obj = mix(hdr_obj, over * obj_w, gone);
                     planet_w = gone * obj_w;
@@ -1582,6 +1586,8 @@ void main() {
     }
 
     ltm_strength *= local_tone_weight(before_glow, dot(hdr, luma709));
+    // (from space the picture is lit evenly, and the local contrast only made the middle of every large cloud bank grey, its edge white)
+    ltm_strength *= 1.0 - 0.9 * smoothstep(15.0, 250.0, pc.atmo.z - 6360.0);
     if (uw) ltm_strength = 0.0;      // (under water the open water has the sky's depth and got the sky's gain: a line along the horizon. Its contrast is even as it is)
 
     // Auto-exposure (eye adaptation). The smallest bloom mip is

@@ -799,7 +799,7 @@ Seen on a flight from orbit to the ground through each kind of weather:
   of it, grey, and the same whichever way one looks. Thick air (fog, mist, snowfall: `haze_k` from 3 on) keeps its paleness but is
   even in all directions as well: looking down into a fog was looking into black.
 - **The rain's air stands before the sky too**: the fog's veil (`compose.frag` `fog_before`, packed by `environment.cpp` `fog_veil`,
-  now in 512ths so it comes in without steps) has a thin share for a deck's rain, up to the clouds. The sky fill, the far
+  now in 8192ths so it comes in without steps) has a thin share for a deck's rain, up to the clouds. The sky fill, the far
   land's fade (`tgt`) and the clouds over far land go through the same function: whichever is left out shows as a bright thread
   along the horizon. Every sky that goes into the picture, or is taken out of it at an edge, is `sky_in_fog`; only the stars and the moon are added after (`sky_held`).
 - **The cooling towers' steam** (`fx_volume.frag`, kind 3) was lit as at noon: 0.40 under a closed deck.
@@ -880,6 +880,17 @@ The owner: "superb quality of clouds. Mega realistic and not jerky". What was wr
 - **Distant clouds.** Their billows go on to 42 km (was 18; `detailWeight`: the finest ones still end at 18), the air before them is as thin
   as it is where the ray runs (`thin_air`), and its colour is that of the sky just over the horizon as it stands from that height (`sunk`):
   from an airliner's height they were dark blue lumps before a pale sky.
+- **Banks like paper cut-outs from orbit** (`clouds_orbit.glsl`). Three causes. *Thickness*: a bank was all white from its edge on;
+  now the patterns are factors of its optical depth and it throws back depth / (depth + 13) of the light, so it goes from a wisp the sea
+  shows through to the white of a storm's towers. *Its outline*: `planet_frayed` shifted the map by 75 km with a pattern 85 km wide, the map
+  folded over itself and each fold was a hard crumbled line; the shift stays smaller than the pattern, and five reads widen the edge of a
+  front to some 150 km. *Nothing round it*: veils of ice cloud, combed along the wind (`orbit_combed`), reach out over the edge.
+- **From space the exposure is daylight's** (`exposure.comp` `space`, 60 to 500 km up with the sun on the planet below). It went by how much
+  white was in view: with rain at home the storms beyond the ocean turned grey. The local contrast (`ltm_strength`) goes to a tenth by 250 km:
+  it made the middle of every large bank grey and its edge white.
+- **The horizon in heavy rain** was a ruled line: the way to it is a hundred kilometres of rain and lets nothing through (`fog_before`: near
+  the horizon by 0.007, not 0.05). Inside the deck that air is gone. Its amount goes to the shader in 8192ths (in 512ths: fifty small jumps
+  while the weather turned). The rain curtains far off (`light_col.w`) go in 1024ths: of sixteen steps the first hid half the sky in one frame.
 - **Rain out of a blue sky above the clouds.** The rain and snow now end at the top of the closed deck (`falls` in `environment.cpp`: .10 to
   .26 of the tower height over the cloud base); the light and the fog go over more slowly, as before.
 - **A weave in the clouds seen from space.** A noise tile of 8.5 km repeats dozens of times in a view from 300 km. `orbit_loose` in [clouds_orbit.glsl](../../shaders/clouds_orbit.glsl) reads another part of the tile from one region to the next, with a soft seam, at every scale from 130 km down. `planet_frayed` draws the outlines of the storms out, and their closed banks have arms and threads (`band`, `thread`); they were flat white slabs. The window round the eye reads the same functions: both must, or a bank jumps when one comes down to it.
