@@ -91,6 +91,20 @@ TEST_CASE("nobody gets green while a vehicle is in the middle", "[traffic_centre
     REQUIRE(C.light(0, 1) == 0);
 }
 
+TEST_CASE("nor while one has crossed his line and is not in the middle yet", "[traffic_centre]") {
+    TrafficCentre C = centre();                // (the main road's line is 18 m before the centre)
+    VehicleSpace V;
+    V.put(on_side(1, -14.0f, 0.0f));
+    const float over = C.junctions()[0].app[0].stop.y + 1.5f;      // (his nose 4 m over it)
+    REQUIRE(-over > C.junctions()[0].box_r);
+    V.put(on_main(2, over, 1.5f));             // over it on amber, slowly
+    run(C, V, 6.0f + 3.0f + 2.0f + 5.0f);
+    CHECK(C.light(0, 1) == 2);
+    V.put(on_main(2, 30.0f, 8.0f));            // he is through
+    run(C, V, 1.0f);
+    CHECK(C.light(0, 1) == 0);
+}
+
 TEST_CASE("a stalled siren cannot lock the pedestrian phase out of the junction", "[traffic_centre][crossing]") {
     auto C=centre();
     VehicleSpace V;

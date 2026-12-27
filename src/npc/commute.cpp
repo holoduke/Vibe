@@ -215,6 +215,7 @@ struct Car {
     int bay2 = -1;                       // the bay it drives to after backing out of this one (reserved: the tower's, or its home's own)
     ParkDirector::Mind mind;             // what the car parks' director says, and how long he has done as he was told (npc/park_director.h)
     bool at_ground = false;              // it waits before ground that is not its own just now
+    float bay_look = 0.0f;               // s until it looks again whether its bay is still to be had (another_bay)
     bool on_line = false; glm::vec2 line_off{0.0f}; float line_yaw = 0.0f;      // turning into a bay ON ITS LINE (on_its_line), and how far it still is from it
     float square_t = 0.0f;               // (parked askew - something stood where squaring it up would put it: tried again now and then)
     float factor = 1.0f, gap_t = 1.4f;
@@ -1179,16 +1180,25 @@ struct Commute::Impl {
     }
     bool home_bay(int b) const { return b >= 0 && size_t(b) < setup.bays.size() && setup.bays[size_t(b)].home >= 0; }
     bool has_own_park(int home) const { for (size_t b = 0; b < setup.bays.size(); ++b) if (setup.bays[b].home == home && bay_user[b] != -2) return true; return false; }
+    // A PLAYER'S CAR stands less than `room` from a car in bay b (they stand in the same car parks, and no list of bays knows of them).
+    bool players_near(int b, float room) const {
+        if (!space) return false;
+        const CommuteSetup::Bay& B = setup.bays[size_t(b)];
+        const VBox me = vs_box(0, B.p, B.yaw, 2.40f * kVsBodyL, 1.02f * kVsBodyW);
+        std::vector<const VBox*> at; space->around(me.c, 3.0f, at);
+        for (const VBox* v : at) if (vs_sys(v->key) == VSys::Player && std::abs(v->y - B.p.y) < 2.0f && glm::length(v->vel) < 0.5f && vs_gap(me, *v) < room) return true;
+        return false;
+    }
     // May car c have bay b - free, one of his own place (home -1: of the place to go `work`; else that home's own), room for his car?
     bool bay_open(int b, const Car& c, int home, int work) const {
         const CommuteSetup::Bay& B = setup.bays[size_t(b)];
-        return bay_user[size_t(b)] == -1 && B.home == home && (home >= 0 || B.work == work) && bay_fits(b, c.look);
+        return bay_user[size_t(b)] == -1 && B.home == home && (home >= 0 || B.work == work) && bay_fits(b, c.look) && !players_near(b, 0.05f);
     }
     // ... and does it get in and out past whoever stands beside it (choose_turns)? A van or a pickup wants nobody there, and nobody
     // stands beside one. `beside`: how many neighbours it has.
     static bool long_car(uint8_t look) { return kCarKind[car_kind(look)].half_l > 2.55f; }
     bool beside_ok(int b, const Car& c, int& beside) const {
-        beside = stood_by[size_t(b)];
+        beside = stood_by[size_t(b)] || players_near(b, 1.4f);
         if (beside && (tight_bay[size_t(b)] || long_car(c.look))) return false;
         for (const int o : adjacent_bays[size_t(b)]) {
             const int u = bay_user[size_t(o)];
@@ -1199,7 +1209,7 @@ struct Commute::Impl {
         return true;
     }
     // Is the bay just past b empty? Only then a car can be steered into b, or out of it, in one go (npc/bay_turn.h).
-    bool next_free(int next) const { return next == -1 || (next >= 0 && bay_user[size_t(next)] < 0); }
+    bool next_free(int next) const { return next == -1 || (next >= 0 && bay_user[size_t(next)] < 0 && !players_near(next, 0.05f)); }
     // ON ITS LINE (2026-12-27): into a bay or out of it past a car in the bay beyond, near a player as well - the rest of the way is
     // steered. Also one that was steered and came to stand against something. It comes onto the line from where it is, over a metre
     // or two (`line_off`, `line_yaw`: what is left of the way there): nothing jumps.
@@ -1313,6 +1323,45 @@ struct Commute::Impl {
         // (nothing left but bays that are tight, or a long car beside a long one: then one where he, and whoever stands beside him, still gets out)
         if (good.empty()) for (const bay_pick::Spot& s : rest) if (gets_out(s.bay, c)) good.push_back(s);
         return bay_pick::pick(good.empty() ? rest : good, bay_pick::taste(uint32_t(&c - cars.data())), [&](int n) { return rng.pick(n); });
+    }
+    // HIS BAY IS TAKEN, or he cannot turn into it: a player has put his car there since he set out. From where he is to the next free one
+    // along this aisle, else to any other he can get to, else he drives off again. Half way in already: he backs out first (the planner).
+    bool another_bay(Car& c, int k) {
+        const Path& P = *c.path; const PathPt& at = P.pts[path_idx(P, c.s)];
+        const bool half_in = at.lane < 0;
+        if (half_in && (!plans() || !car_like(c) || c.man.on || c.man_ticket || c.man_again)) return false;
+        const int lane = half_in ? setup.bays[size_t(c.bay)].aisle + 2 : at.lane;
+        const float u = half_in ? bay_geo[size_t(c.bay)].u_in : lwrap(lanes[size_t(lane)], at.lu + c.s - at.s);
+        const int home = home_bay(c.bay) ? c.home : -1, work = setup.bays[size_t(c.bay)].work;
+        int b = -1, n = 0; float ahead = 1e9f;
+        for (size_t o = 0; o < bay_user.size(); ++o)
+            if (setup.bays[o].aisle + 2 == lane && bay_geo[o].u_in > u + (half_in ? 8.0f : 1.0f) && bay_geo[o].u_in < ahead && bay_open(int(o), c, home, work) && beside_ok(int(o), c, n)) { b = int(o); ahead = bay_geo[o].u_in; }
+        std::shared_ptr<Path> np = b >= 0 ? path_to_bay(c, b, u, lane) : nullptr;
+        if (!np && (b = pick_bay(c, home, work)) >= 0) np = path_to_bay(c, b, u, lane);
+        if (!np && !has_own_park(c.home)) {
+            b = -1;
+            const int il = setup.homes[size_t(c.home)].in_lane + 2; std::vector<Seg> segs;
+            if (plan(lane, u, il, lanes[size_t(il)].len, segs)) np = make_path(segs, {}, c.factor);
+        }
+        if (!np || np->pts.size() < 2) return false;
+        if (half_in) {
+            c.turn_path = np; c.turn_phase = b >= 0 ? c.phase : ToHome; c.turn_bay = b;
+            if (b >= 0) bay_user[size_t(b)] = k;
+            if (!ask_plan(c, k, *np, 5.0f, kManTurn, 0)) { drop_turn(c); return false; }
+            if (!c.near_) { const glm::vec2 f = fwd_of(c.yaw); c.rear = c.pos - glm::vec3(f.x, 0.0f, f.y) * (kWheelbase * 0.5f); }
+            c.near_ = true; c.on_line = false; c.passing = false; c.v = 0.0f; c.steer = 0.0f;
+        } else {
+            glm::vec2 d; path_at(*np, 0.0f, &d);
+            if (glm::distance(xz(np->pts[0].p), xz(c.pos)) > 1.2f + std::abs(c.yl) || glm::dot(d, fwd_of(c.yaw)) < 0.95f) return false;
+        }
+        char s[160]; std::snprintf(s, sizeof(s), "[commute] car %d takes %s %d: a player's car stands in the way of bay %d", k, b < 0 ? "the way home, no bay is left" : "bay", b, c.bay); log << s << '\n';
+        if (half_in) return true;
+        if (space) space->director().release(key_of(c));
+        bay_user[size_t(c.bay)] = -1; c.bay = b;
+        if (b >= 0) bay_user[size_t(b)] = k; else c.phase = ToHome;
+        const glm::vec3 pos = c.pos, rear = c.rear; const float yaw = c.yaw, v0 = c.v, st0 = c.steer;
+        start_path(c, np); c.v = v0; c.steer = st0; c.pos = pos; c.rear = rear; c.yaw = yaw;
+        return true;
     }
     // VIBE_LOG_BAYS=1: every half minute a line per row of every car park - its bays along the aisle, taken (#), free (.) or nobody's (-)
     static inline const bool kLogBays = std::getenv("VIBE_LOG_BAYS") != nullptr;
@@ -3100,6 +3149,11 @@ struct Commute::Impl {
                 if (P.pts[i].lane >= 0) while (i + 1 < P.pts.size() && P.pts[i].lane >= 0) ++i;
                 else while (i > 0 && P.pts[i - 1].lane < 0) --i;
                 if (P.pts[i].lane < 0) turn_at = P.pts[i].s - c.s;
+                const bool stopped_in = turn_at <= 0.0f && space->blocked_for(me) > 4.0f && vs_sys(c.gblock) == VSys::Player;      // (half way in, and the player's car stands there)
+                if ((stopped_in || (turn_at > 0.1f && turn_at < 1e8f)) && (c.bay_look -= dt) <= 0.0f && (c.phase == ToWork || home_bay(c.bay))) {
+                    c.bay_look = 0.5f;
+                    if ((stopped_in || players_near(c.bay, 0.05f)) && another_bay(c, k)) return false;
+                }
             }
             const float stops_in = c.v * c.v / (2.0f * kPlanBrake) + 0.6f;
             // ... and so is the place where his way runs into or over another way of the site
@@ -3614,6 +3668,11 @@ struct Commute::Impl {
                 static const char* kWho[] = { "?", "a commuter", "the course's traffic", "another vehicle", "a siren" };
                 char w4[160]; std::snprintf(w4, sizeof(w4), " on %s to %s %.1f m before the place at %.1f m/s", lanes[size_t(c.give_lane)].name.c_str(), c.give_who == 3 ? VehicleSpace::name(c.give_key).c_str() : kWho[std::min<int>(c.give_who, 4)], double(c.give_d), double(c.give_v));
                 what += w4;
+            }
+            if (space && c.at_ground) {      // (the car parks' director: his own turn and who is in its way, or whose ground he waits before)
+                const ParkDirector& D = space->director();
+                if (const ParkDirector::Ground* g = D.find(key_of(c)); g && !g->moving) what = "his own ground (" + (g->by ? VehicleSpace::name(g->by) + " is in its way" : std::string("nobody in its way")) + ")";
+                else for (const ParkDirector::Ground& o : D.grounds()) if (o.lets == key_of(c)) { what = "the ground of " + VehicleSpace::name(o.key) + (o.by ? ", kept by " + VehicleSpace::name(o.by) : ""); break; }
             }
             if (space && space->blocked_for(key_of(c)) > 1.0f) {
                 what = "the guard (" + VehicleSpace::name(c.gblock) + ")";

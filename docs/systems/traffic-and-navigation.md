@@ -11,6 +11,18 @@ further across is no leader when the car's next metres pass him. (2) A car overt
 queue rolled on, a bus joined before it, nose to nose. `can_pass`: no overtaking where `Road::swing` says the lanes lie further out - an
 unbroken line. The simulation is the same every time for the same seed: `vibe_server --traffic <days> <seed> near log`, then a print of the one car.
 
+**A player's empty car is PARKED (2026-12-27, evening).** In every rush hour one car stood at the rocket's car park until nobody looked: the
+director gave it no ground because "player car 5 is in its way" - which stood neatly in the next bay. A player's car carried `kVsPhysical` only,
+never `kVsParked`: nobody could tell it from one that is about to drive off. `vehicle_space_world.cpp` says it now (nobody at the wheel, it
+stands), and what was written for parked cars works for it: the 4 cm of the guard, `site_drive.cpp parked_by`, the way round an abandoned car.
+What the commuters lacked besides: a bay with a player's car in it is not free (`players_near`), and who finds his taken takes the next one
+along the aisle, else another, else drives home (`another_bay`; half way in he backs off first). Test: `[baypick]`, eight players' cars that
+change bays every two minutes.
+
+**The lights count who has crossed his line (same evening).** `TcJunction::box` was everybody within `box_r` (14 m) of the middle; the stop line
+can lie 20 m from it. One who came over on amber was in neither count, the refuse lorry of the side road got green, and the two stood nose to
+nose at the shopping centre: 54 cars waited long in that rush hour. `traffic_centre.cpp measure` counts the piece between.
+
 The coast road station used to double as a commuter garage. Its arrivals stopped in the public aisle until they were out of sight, or for 25 seconds with another arrival behind them. The [island setup](../../src/engine/island_traffic.cpp) now directs those residents to Shoreside. The original slot and lane numbers preserve existing saves. [Commuters](../../src/npc/commute.cpp) change destination after initial placement and when restoring a legacy journey. A car already at the end of the aisle takes the exit from its current position.
 
 [Station visitors](../../src/npc/npc_traffic.cpp) check reservations and the vehicle footprint at each candidate space. The approach begins about 90 m out. A car with nowhere to stop stays in its lane. At the turn it [checks again](../../src/npc/npc_step.cpp) and releases the reservation if another vehicle has taken the space. The next opportunity is on the next lap.

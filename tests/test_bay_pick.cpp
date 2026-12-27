@@ -70,7 +70,8 @@ std::vector<glm::vec3> keyed(std::initializer_list<std::pair<glm::vec2, glm::vec
 
 // A car park of 2.5 m bays either side of one aisle, more than half full, a player beside it (the cars are steered as cars there,
 // not carried along their line): they park side by side, nobody touches anybody and nobody is left standing half way in.
-static void half_an_hour(uint32_t seed) {
+// `players`: so many players' cars stand in bays too, and every two minutes one of them is put into another.
+static void half_an_hour(uint32_t seed, int players = 0) {
     npc::VehicleSpace space;
     npc::World w;
     w.set_space(&space);
@@ -104,8 +105,20 @@ static void half_an_hour(uint32_t seed) {
     int touching = 0, most_pairs = 0, most = 0;
     std::set<int> used;
     std::string stuck;
+    int swaps = 0;
+    std::vector<const npc::VBox*> near;
+    const auto put_player = [&](int who, uint32_t from) {      // (into the first bay from `from` on with nothing in it and nobody turning there)
+        for (uint32_t n = 0; n < St.bays.size(); ++n) {
+            const npc::CommuteSetup::Bay& B = St.bays[(from + n) % St.bays.size()];
+            const npc::VBox b = npc::vs_box(npc::vs_key(npc::VSys::Player, uint32_t(who)), B.p, B.yaw, 2.35f, 0.95f, 0.0f, npc::kVsPhysical | npc::kVsParked);
+            near.clear(); space.around(b.c, 9.0f, near);
+            if (space.free(b, 0.3f) && std::none_of(near.begin(), near.end(), [](const npc::VBox* o) { return !(o->flags & (npc::kVsParked | npc::kVsPhysical | npc::kVsPerson)); })) { space.put(b); return; }
+        }
+    };
+    for (int p = 0; p < players; ++p) put_player(p, uint32_t(p) * 7u + 3u);
     for (int i = 0; float(i) * npc::kStep < 1800.0f; ++i) {      // (half an hour)
         w.update(npc::kStep);
+        if (players && i && i % int(120.0f / npc::kStep) == 0) { put_player(swaps % players, uint32_t(swaps) * 11u + 5u); ++swaps; }
         if (i % 20) continue;
         const float dt = 20.0f * npc::kStep;
         touching += space.overlaps(nullptr, 0.05f);      // (somebody on foot may brush a bumper: 4 cm)
@@ -130,11 +143,12 @@ static void half_an_hour(uint32_t seed) {
                 trips, most, most_pairs, used.size(), double(worst), worst_id, double(worst_at.x - X), double(worst_at.z));
     INFO(stuck);
     CHECK(touching == 0);
-    CHECK(worst < 45.0f);
-    CHECK(most_pairs >= 10);
+    CHECK(worst < (players ? 60.0f : 45.0f));      // (with players: one backs off before a bay taken under his nose)
+    CHECK(most_pairs >= (players ? 6 : 10));
     CHECK(used.size() > 30);
     CHECK(trips > 40);
 }
 TEST_CASE("parking: cars stand side by side and get past each other (first half hour)", "[baypick][commute]") { half_an_hour(5); }
 TEST_CASE("parking: cars stand side by side and get past each other (second half hour)", "[baypick][commute]") { half_an_hour(6); }
 TEST_CASE("parking: cars stand side by side and get past each other (third half hour)", "[baypick][commute]") { half_an_hour(7); }
+TEST_CASE("parking: nobody drives to a bay a player's car stands in, or waits before it for good", "[baypick][commute]") { half_an_hour(5, 8); }

@@ -54,6 +54,9 @@ void TrafficCentre::measure(TcJunction& J, const VehicleSpace& V, float dt) {
             const float along = glm::dot(rel, A.dir) + b->hl;      // (its nose: 0 at the line, negative before it)
             const float lat = std::abs(glm::dot(rel, right));
             const bool stands = glm::dot(b->vel, b->vel) < 0.25f;      // (its nose over the line, against the bar: it waits all the same - it stood there unseen, all night, at the hotel)
+            // (over the line and not in the middle yet - the line can lie 6 m before it, at the shopping centre: he is on his way in. Not
+            //  counted, the refuse lorry of the side road got its green while one still came over on amber: nose to nose, 2026-12-27)
+            if (along > (stands ? 2.6f : 1.5f) && lat < A.half && glm::dot(b->fwd(), A.dir) > 0.5f && glm::dot(b->c - J.centre, A.dir) < 0.0f && glm::distance(b->c, J.centre) >= J.box_r && !beside(b->c)) ++J.box;
             if (along > (stands ? 2.6f : 1.5f) || along < -kSirenZone || glm::dot(b->fwd(), A.dir) < 0.5f) continue;
             if (lat > A.half + 0.04f * -std::min(along, 0.0f)) continue;      // (in its lane; wider far off: the road bends)
             if (b->flags & kVsSiren) {
