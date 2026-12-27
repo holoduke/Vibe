@@ -817,6 +817,23 @@ Seen on a flight from orbit to the ground through each kind of weather:
 - To film it: `VIBE_SHOT_CAM=glide,...` (`game_loop_test.cpp`), orbit to a landing on a slope. It keeps within 60 km of home: past
   100 km the globe's chart moves on, and a camera held at fixed coordinates travels round the planet.
 
+### The land of the planet from high up (2026-12-27)
+
+`shaders/planet_relief.glsl` (colour and slopes), read by `compose_planet.glsl` for everything past the real landscape.
+
+- **A landscape worn by its own rivers**, not noise (which made green blobs, and a net of 300 m hills at 60 km): `assets/planet/relief.png`,
+  1024 x 1024 points of 500 m, closing on itself. R height, G the size of the river, B A the slope. Made once by
+  `tools/planet/make_relief.cpp` (belts of land rise, water runs down the steepest way, every river cuts by the root of the land it
+  drains; 60 steps, 20 s). Loaded in `post.cpp`, compose binding 17, not block-packed.
+- **Read at two scales**: as it is, and once more seven times smaller for the side valleys, only where a pixel is under 400 m. Laid on
+  the globe from three sides (`pr_sheet`).
+- **No repeat from orbit**: a slow pattern cuts the globe in parts, each with the map moved and turned its own way (`pr_part`).
+- **What grows follows the ground** (`pr_colour`): woods on hills and flanks, open land on the wide floors, dry country by the climate
+  with green along the rivers, rock on the ranges, snow on their crests, lower toward the poles.
+- Near home (60 - 140 km) its rivers go: the walked country has its own.
+- A lake or bay near the coast is water of its own colour from the start (`inland`): it was turquoise from 40 km up and turned dark on the way down.
+- **To work on it without the game**: `tools/planet/land_preview.cpp` draws any piece of it from above on the processor.
+
 ### Clouds seen from among and above them (2026-12-27, second round)
 
 The owner: "superb quality of clouds. Mega realistic and not jerky". What was wrong, and where it is put right:
@@ -830,6 +847,12 @@ The owner: "superb quality of clouds. Mega realistic and not jerky". What was wr
 - **Cirrus** is made of fibres of three widths, bent at two sizes, in patches. It was a few strokes with a flat inside.
 - **The closed deck** (bad weather) had a smooth top. Its smaller swells are read at the height as well, so they bulge, and the hollows between them never go quite level (`sample_cloud`).
 - **A dashed dark line along the horizon** from high up: the upscaler spreads the last row of sea over pixels whose depth says sky. The far fade in `compose.frag` looks one pixel further for that row (`rim`).
+- **Stacks of slabs, like the grain of wood**, on the towers that stand out of a deck. A cloud is read at a shifted place; where that shift
+  changes by about a whole cell within one cell, the same spot is read along the whole cloud and it is drawn out. Two such shifts were
+  too steep: the weather's drift in `sample_cloud` (.45 of a cell, was 1.35) and the bend in `lab_shape`. Keep any new one under a half.
+- **A dark gap with a comb's edge in a closed deck**, over the far end of the long range (and a pale patch there on a clear day): the
+  range fades into the far land by a branch of its own in `compose.frag` (`on_range`), which left out the clouds, the shade of the deck
+  and the join of the local tone map that the plain beside it gets. What one of the two does, the other must do.
 - **A weave in the clouds seen from space.** A noise tile of 8.5 km repeats dozens of times in a view from 300 km. `orbit_loose` in [clouds_orbit.glsl](../../shaders/clouds_orbit.glsl) reads another part of the tile from one region to the next, with a soft seam, at every scale from 130 km down. `planet_frayed` draws the outlines of the storms out, and their closed banks have arms and threads (`band`, `thread`); they were flat white slabs. The window round the eye reads the same functions: both must, or a bank jumps when one comes down to it.
 
 Measured with `tools/video/capture.sh` at 1280 x 720 (mean second difference in time round the cloud, of 65535): flying past from below 30, before it 36; over them at 7 km 48, without the history 177; standing still 13, before it 11. With the finer layer: 33, 59 and 13 (more detail moves). In a turn of 60 degrees a second a cloud's edge moves in steps that are even within half a pixel. The finer layer costs little: `cloud_view` is 0.95 ms before and after (rays 320 x 180); `cloud_reproject` and `cloud_resolve` together 0.12 ms for a layer of 1920 x 1080.

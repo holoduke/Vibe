@@ -92,6 +92,7 @@ layout(set = 0, binding = 7) uniform sampler3D u_atmo_ap;
 layout(set = 0, binding = 8) uniform sampler2D u_clouds;
 layout(set = 0, binding = 16) uniform sampler2D u_cloud_near;    // 1 / the clouds' distance along the view's axis (clouds.comp)
 // Froxel volumetric fog, integrated (rgb in-scatter, a transmittance).
+layout(set = 0, binding = 17) uniform sampler2D u_relief;       // the planet's land from high up: planet_relief.glsl
 layout(set = 0, binding = 9) uniform sampler3D u_fog;
 // Post-processing parameters + the metered exposure (vk_engine/post_fx.cpp, shaders/post_fx.glsl).
 #include "post_fx.glsl"
@@ -1211,6 +1212,15 @@ void main() {
                 if (gone > 0.0 && pc.atmo.x > 0.5) {
                     vec3 over = atmo_sky_on(normalize(vec3(dir.x, max(dir.y, 0.004), dir.z)), vec4(0.0));
                     if (dir.y < 0.0 && alt_m > 220.0) over = mix(over, atmo_sky_on(dir, px_planet), smoothstep(220.0, 700.0, alt_m));
+                    // (What it goes into is what the plain beside it goes into below: under the deck's shade, with the clouds over it.
+                    //  Without them the far end of the range was a dark gap with a comb's edge in a closed deck seen from above,
+                    //  and a pale patch on a clear day)
+                    over = under_deck(over, deck_shade());
+                    if (pc.atmo.x > 1.5 && alt_m > u_exposure.misc2.x) {
+                        vec4 cl = sky_cloud(uvp);
+                        over = over * (1.0 - cl.a) + cl.rgb;
+                    }
+                    ltm_strength *= 1.0 - gone * (1.0 - smoothstep(1.05, 1.85, land.x / max(reach, 1.0))) * smoothstep(220.0, 1200.0, alt_m);
                     hdr_obj = mix(hdr_obj, over * obj_w, gone);
                     planet_w = gone * obj_w;
                 }

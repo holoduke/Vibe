@@ -347,7 +347,9 @@ float sample_cloud(vec3 p, bool detail) {
     deck *= 0.45 + 0.35 * base;
     if (pc.params.z > 0.) {
         float detailWeight = detail ? 1. - smoothstep(9500., 18000., length(p - pc.eye.xyz)) : 0.;
-        float formation = lab_shape(ho + drift * (kShapePeriod*size*1.35),hp,map_cov,base,detailWeight);
+        // (0.45 of a cell, not 1.35: the shift changes by a whole cell over one cell in places, and a cloud there was drawn out
+        //  into slabs, like the grain of wood from above)
+        float formation = lab_shape(ho + drift * (kShapePeriod*size*.45),hp,map_cov,base,detailWeight);
         // Keep the continuous bad-weather deck even with isolated tower presets.
         float fade = smoothstep(0.,.04,hp)*(1.-smoothstep(.93,1.,hp));
         return max(formation,deck)*fade;

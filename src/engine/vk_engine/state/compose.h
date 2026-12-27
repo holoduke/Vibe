@@ -7,6 +7,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/upscale_plan.h"
+#include "engine/texture.h"
 #include "engine/performance_budget.h"
 #include <future>
 
@@ -26,6 +27,7 @@ struct VulkanEngine::ComposeState {
     VkPipeline             pipeline = VK_NULL_HANDLE;
     std::future<VkPipeline> shafts, clouds;
     VkShaderModule         frag_module = VK_NULL_HANDLE;
+    Texture2D              relief{};      // the planet's land from high up (shaders/planet_relief.glsl)
 };
 
 } // namespace vibe
