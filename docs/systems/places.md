@@ -2613,6 +2613,20 @@ in other finishes.
   bay and into the road it asks the car parks' director for the ground.
 - **Who rides** waits at the platform of his way, spread along it, and boards only a bus he can still walk to. When his bus had to stand
   opposite he walks round the north end.
+- **What it is built of** (`tools/airfield/bus_station_kit.py`, run by the script): gull-wing roofs with an underside of oak slats, a round metal nose,
+  zinc trays with standing seams and solar modules on top, on cast columns with four arms each; halls of glass with seats, heaters and a terrazzo
+  floor; a coffee point with its machines, cups and stools; benches, bins, bicycle racks, ticket machines, posters, kerbs of single stones, gullies,
+  lamp masts; the guards' booths, a room each with desk, screens and chair, and the frames people walk through. Round things are lathed or swept, edges are
+  rounded: 290,000 triangles in `gate.mesh`, 310,000 more in `station.mesh`.
+- **What that costs far away: nothing.** A group whose name ends in `@<metres>` is a small thing: it goes into `station.mesh`, a stream of its own (read
+  at 230 m, freed at 290 m), is drawn only within those metres, and is left out of the model for the distance.
+- **Its surfaces**: five texture slots, `kTexBusStation` 89 - 93 (`kTextureCount` 94): granite, terrazzo, oak and zinc from CC0 scans of ambientcg.com
+  (Granite005A, Terrazzo005, Wood058, Metal046A), and a sheet of pictures (travel posters, the island's real map, the machines' fronts, the ticket screen, the menu).
+  `tools/airfield/make_station_tex.py <folder with the scans> <vibe_roadbake.exe>` writes them to `tex/`; the map is drawn from the game's own heights and roads. A
+  `<name>_h.png` beside a picture of a place is its height.
+- **The boards are live** (`places/bus_boards.cpp`, `World::bus_due`; font `assets/signal/board.font`, made by `tools/signal/make_board_font.py`): the next
+  buses, their bay and the minutes left, from where the buses really are; a sign at every bay for its own bus; the clock's hands. A place asks for one with
+  a mark `board` (`engine/place_marks.h`). Written anew only when the words change, and only on the boards somebody can see.
 - **The coast road's bank** comes down into the station's corner, and a wall holds it, up to 5 m high. Two places sink the ground from
   inside the wall (`airfield_gate_wall`, `_wall_deep` in `airfield_gate.places`): the road's shelf is laid over a place's own ground and takes back
   up to two thirds of it, so the sink is far deeper than the bank is high. It goes down under a paved ledge behind the wall. The wall's height

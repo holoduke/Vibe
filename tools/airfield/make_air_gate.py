@@ -10,7 +10,7 @@
 #                   passing lane inside them, waiting halls under a long roof, the walk round the north end, the wall that holds the coast
 #                   road's bank, and a way on through the fence for who comes on foot. Its measures: engine/bus_station.h.
 # X east, Y north, Z up, from (1320, 66, -430) (engine/airfield.h kPlazaX, kGateZ).
-import bpy, math, os, re
+import bpy, math, os, re, sys
 
 _here = os.path.dirname(os.path.abspath(__file__))
 _root = os.path.dirname(os.path.dirname(_here))
@@ -641,8 +641,21 @@ def painted():
 
 paving(); air_gates(); canopy()
 yard(); platform(); far_side(); way_on(); green(); painted()
-fine = {g: G.pop(g) for g in list(G) if '@' in g}; coarse = dict(G); n = write('gate.mesh')      # (`<material>@<m>`: small things, a file of their own, read near by)
-G.clear(); G.update(fine); m = write('station.mesh'); G.update(coarse)
+sys.path.insert(0, os.path.join(_root, 'tools', 'mesh'))
+from mesh_parts import MeshParts      # (a model over 40 MB of text is written in parts: tools/mesh/mesh_parts.py)
+
+
+def write_parts(name):
+    with MeshParts(os.path.join(OUT, name)) as f:
+        for g, v in G.items():
+            if not v: continue
+            f.group(g, len(v) // 3)
+            for p, m, uv in v: f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, m.x, m.z, -m.y, uv[0], uv[1]))
+    return sum(len(v) for v in G.values()) // 3
+
+
+fine = {g: G.pop(g) for g in list(G) if '@' in g}; coarse = dict(G); n = write_parts('gate.mesh')      # (`<material>@<m>`: small things, a file of their own, read near by)
+G.clear(); G.update(fine); m = write_parts('station.mesh'); G.update(coarse)
 with open(os.path.join(OUT, 'gate.col'), 'w', newline='\n') as f:
     f.write('# gate.mesh: solids, lamps, paving - game space (x east, y up, z south) from (1320, 66, -430). Written by tools/airfield/make_air_gate.py.\n')
     for lo, hi in COL: f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
