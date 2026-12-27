@@ -27,12 +27,15 @@ float orbit_loose(vec3 G, float km, int k, float place) {
     if (seam > 0.) v = mix(v, orbit_noise(G + fract(way * (step_ + 1.)) * (km / kPlanetKm), km, k), seam);
     return v;
 }
-// The way the bands of the map run at G (a unit vector along the ground, times how clear it is).
+// The way the bands of the map run at G (about a unit vector along the ground); where the map has none, along the wind.
 vec3 orbit_flow(vec3 G, vec3 e, vec3 n, float here) {
     const float s = .006;
     vec2 g = vec2(planet_at(normalize(G + e * s)).x - here, planet_at(normalize(G + n * s)).x - here);
     float k = length(g);
-    return k < 1e-5 ? e : (e * -g.y + n * g.x) * (smoothstep(.004, .05, k) / k);
+    // (goes over into the wind's way: with a jump to it where the map is flat, the edge of a closed bank was a staircase of the
+    //  map's texels, 15 km a step)
+    float clear_ = smoothstep(.004, .05, k);
+    return e * (1. - clear_) + (e * -g.y + n * g.x) * (clear_ / max(k, 1e-5));
 }
 // The map at G with its outlines drawn out by some tens of kilometres this way and that: a storm has no smooth edge.
 vec4 planet_frayed(vec3 G, vec3 e, vec3 n) {
@@ -139,9 +142,9 @@ vec4 orbit_clouds(vec3 G, float foot, float incidence, vec3 sunP, float solar, v
     float a = (1. - exp(-(1.1 * x + 5.2 * x * x))) * .97;
     float lit = smoothstep(-.05, .05, solar);
     // The light: a thick bank throws back more of it than a thin sheet; its towers catch the sun and shade their own far side.
-    float bright = clamp((.46 + .32 * smoothstep(.1, 1.6, h)) * (1. + clamp(relief, -.62, .45)) * (1. + arms * (.75 * band + .16 * thread)), .16, .98);
+    float bright = clamp((.52 + .34 * smoothstep(.1, 1.5, h)) * (1. + clamp(relief, -.62, .45)) * (1. + arms * (.75 * band + .16 * thread)), .16, 1.0);
     vec3 col = (sun_l * (.045 + .092 * max(solar, 0.)) * lit * bright + amb * (.30 + .22 * bright)) * kOrbitWhite;
     vec3 ice = (sun_l * (.036 + .055 * max(solar, 0.)) * lit + amb * .36) * kOrbitWhite;
     vec4 c = vec4(col * a, a);
-    return vec4(mix(c.rgb, ice, veil), 1. - (1. - a) * (1. - veil));
+    return vec4(mix(c.rgb, ice, veil * (1. - .6 * a)), 1. - (1. - a) * (1. - veil));
 }

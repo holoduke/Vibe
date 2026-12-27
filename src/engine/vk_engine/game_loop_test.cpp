@@ -781,6 +781,22 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                     player_.position = 0.5f * ((2.0f * p1) + (p2 - p0) * u + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * u * u + (3.0f * p1 - p0 - 3.0f * p2 + p3) * u * u * u);
                     look_at(glm::vec3(v[2], v[3], v[4]));
                 }
+                //   glide,<from>,<seconds>,<height from>,<height to>,lx,ly,lz,<yaw deg>,<slope low>,<slope high>
+                //         space to a landing at l (or the other way round), even in the logarithm of the height above l:
+                //         on a slope of <slope low> degrees near the ground, steeper from 15 km up, <slope high> from 3000 km
+                else if (!std::strcmp(kind, "glide") && v.size() >= 10) {
+                    float k = glm::clamp(t / std::max(v[1], 0.01f), 0.0f, 1.0f);
+                    k = k * k * (3.0f - 2.0f * k);
+                    const float h = std::exp(glm::mix(std::log(std::max(v[2], 1.0f)), std::log(std::max(v[3], 1.0f)), k));
+                    const float up = glm::smoothstep(std::log(1.5e4f), std::log(3.0e6f), std::log(h));
+                    const float slope = glm::radians(glm::clamp(glm::mix(v[8], v[9], up), 1.0f, 89.9f)), yaw = glm::radians(v[7]);
+                    float d = h / std::tan(slope);
+                    d /= std::pow(1.0f + std::pow(d / 6.0e4f, 4.0f), 0.25f);      // (no further than 60 km: past 100 the globe's chart moves on, engine/globe.h)
+                    const glm::vec3 l(v[4], v[5], v[6]);
+                    player_.position = l + glm::vec3(std::sin(yaw) * d, h, std::cos(yaw) * d);
+                    player_.yaw = std::atan2(-std::sin(yaw), std::cos(yaw));
+                    player_.pitch = -slope;
+                }
                 //   stops,<from>,<frames each>,x,y,z,lx,ly,lz,...   (2026-12-11, agent "jx")
                 //         stands at each place in turn, looking at its l - several places in one run; with
                 //         VIBE_SHOT_SEQ=<frames each>,<stops - 1> and --screenshot-after <from + stops x frames - 10> a still of each

@@ -188,6 +188,34 @@ vec3 atmo_moon(vec3 dir) {
     return vec3(1.0, 0.97, 0.92) * (alb * (lit + earth) * edge * k) * ts;
 }
 
+// The blue air between the eye and the planet along a ray that goes down (dir.y < 0), as light added; mu: how squarely it
+// meets the ground. The planet's far field and the real landscape before it get the same.
+vec3 planet_veil(vec3 dir, out float mu) {
+    const float Rg = 6360.0;
+    float r = pc.atmo.z, bq = r * dir.y, space = smoothstep(40.0, 110.0, r - Rg);
+    vec3 sun = normalize(pc.sun_dir.xyz);
+    // Use the surface normal below the limb and the closest point
+    // on a grazing ray above it. Both have the same colour, solar
+    // elevation and optical depth at the tangent.
+    float disc_km2 = bq*bq - (r-Rg)*(r+Rg);
+    float chord = sqrt(max(disc_km2,0.));
+    mu = chord / Rg;
+    vec3 normal = normalize(vec3(0.,r,0.) - dir*(bq+chord));
+    float solar = dot(normal,u_exposure.solar.xyz);
+    float height = max(sqrt(max(r*r-bq*bq,0.))-Rg,0.);
+    float column = inversesqrt(mu*mu+.0081) * exp(-height/12.) * (1.-exp(-(r-Rg)/8.));
+    vec3 air = mix(vec3(.18,.39,1.),vec3(.35,.63,1.),smoothstep(3.,11.,column));
+    float dusk = 1.-smoothstep(.0,.125,abs(solar+.018));
+    air = mix(air,vec3(1.,.34,.105),dusk*(.64*space)*exp(-height/9.));
+    // The air above a sunlit coast stays bright even if the
+    // ground beneath the camera is in darkness.
+    vec3 local = atmo_sun_illum() * smoothstep(-.19,.22,dot(normal,sun));
+    vec3 daylight = planet_illum() * smoothstep(-.14,.20,solar);
+    vec3 veil = air * mix(local,daylight,planet_orbit(r-Rg)) * (.0095 * column);
+    // A thin airglow keeps the unlit limb visible against space.
+    veil += vec3(.0015,.0048,.0095) * column * space * (1.-smoothstep(-.16,.0,solar));
+    return veil;
+}
 // `pl`: the planet in that direction (planet_surface: 77 000 instructions a call, the driver pastes every call in - so main()
 // asks for it once, at planet_once). Nothing for a direction above the horizon.
 vec3 atmo_sky_on(vec3 dir, vec4 pl) {
@@ -222,26 +250,8 @@ vec3 atmo_sky_on(vec3 dir, vec4 pl) {
         float bq = r * dir.y;
         vec3 veil = vec3(0.0);
         if (bq < 0.) {
-            // Use the surface normal below the limb and the closest point
-            // on a grazing ray above it. Both have the same colour, solar
-            // elevation and optical depth at the tangent.
-            float disc_km2 = bq*bq - (r-Rg)*(r+Rg);
-            float chord = sqrt(max(disc_km2,0.));
-            float mu = chord / Rg;
-            vec3 normal = normalize(vec3(0.,r,0.) - dir*(bq+chord));
-            float solar = dot(normal,u_exposure.solar.xyz);
-            float height = max(sqrt(max(r*r-bq*bq,0.))-Rg,0.);
-            float column = inversesqrt(mu*mu+.0081) * exp(-height/12.) * (1.-exp(-(r-Rg)/8.));
-            vec3 air = mix(vec3(.18,.39,1.),vec3(.35,.63,1.),smoothstep(3.,11.,column));
-            float dusk = 1.-smoothstep(.0,.125,abs(solar+.018));
-            air = mix(air,vec3(1.,.34,.105),dusk*(.64*space)*exp(-height/9.));
-            // The air above a sunlit coast stays bright even if the
-            // ground beneath the camera is in darkness.
-            vec3 local = atmo_sun_illum() * smoothstep(-.19,.22,dot(normal,sun));
-            vec3 daylight = planet_illum() * smoothstep(-.14,.20,solar);
-            veil = air * mix(local,daylight,planet_orbit(r-Rg)) * (.0095 * column);
-            // A thin airglow keeps the unlit limb visible against space.
-            veil += vec3(.0015,.0048,.0095) * column * space * (1.-smoothstep(-.16,.0,solar));
+            float mu;
+            veil = planet_veil(dir, mu);
             pl.a *= planet_horizon(mu,r-Rg,space);
         }
         sky = mix(sky, veil, max(space,pl.a));
@@ -331,6 +341,17 @@ vec3 star_field(vec3 ldir, vec3 dir, float px, float t, float cover, float y_rel
     // (measured from the real horizon: from high up it lies well below the horizontal, and with a
     // fixed cut at the horizontal there was a ring without stars around the planet)
     return sum * mix(0.40, 1.0, smoothstep(0.0, 0.35, y_rel)) * smoothstep(0.0, 0.015, y_rel);
+}
+// The air under a closed deck (2026-12-27). The atmosphere's tables know no clouds: from a hill or an aircraft in the rain the
+// far land stood in the haze of a sunny day, a white band under a dark sky with black land before it. 1 open sky, down to
+// what comes through the deck; `L` goes grey with it. From the cloud base up it is the open air again.
+float deck_shade() {
+    if (pc.atmo.x <= 1.5) return 0.0;
+    float cover = clamp((pc.atmo.x - 2.0) / 0.4, 0.0, 1.0), alt = (pc.atmo.z - 6360.0) * 1000.0;
+    return smoothstep(0.78, 0.96, cover) * (1.0 - smoothstep(u_exposure.misc2.x - 100.0, u_exposure.misc2.x + 900.0, alt));
+}
+vec3 under_deck(vec3 L, float shade) {
+    return mix(L, mix(L, vec3(dot(L, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.95, 1.0, 1.06), 0.75) * 0.30, shade);
 }
 // Aerial perspective at world distance d_km: rgb in-scatter (unit sun),
 // a = transmittance. Slices are quadratic in distance (atmosphere.comp).
@@ -755,6 +776,29 @@ vec3 sun_shafts(vec2 uv, float depth, float phase) {
            (visibility * forward * path * scatter);
 }
 
+// FOG BEFORE THE SKY (2026-12-25): the haze on things (ground_haze.glsl) goes to the colour of the air, but the sky and its
+// clouds stood clear behind them - trees faded to white against a dark deck. In fog the air stands before the sky
+// too: a bank some way up, thin overhead in a morning mist, closed under a grey sky. moon_misc.w below 0
+// (environment.cpp fog_veil): whole part 512 x how much, the rest 0.98 x how overcast. A deck's rain is a thin one, up to
+// the clouds. rgb the air's light along fd, a what it lets through of what is behind; `closed`: only as far as the deck is.
+float fog_closed() { return lfx.moon_misc.w < 0.0 ? smoothstep(0.80, 1.0, fract(-lfx.moon_misc.w) / 0.98) : 0.0; }
+vec4 fog_before(vec3 fd) {
+    float pk = -lfx.moon_misc.w, v = floor(pk) / 512.0, ov = fract(pk) / 0.98, closed = fog_closed();
+    float up = max(fd.y, 0.0);
+    v *= 1.0 - smoothstep(mix(150.0, u_exposure.misc2.x - 200.0, closed), mix(900.0, u_exposure.misc2.x + 1400.0, closed), (pc.atmo.z - 6360.0) * 1000.0);
+    float T = exp(-mix(0.10, 1.5, ov * ov) * v / (up + 0.05));
+    vec2  sh = normalize(pc.sun_dir.xz + vec2(1e-5, 0.0)), fh = normalize(fd.xz + vec2(1e-5, 0.0));
+    float faz = max(acos(clamp(dot(sh, fh), -1.0, 1.0)), 0.70);      // (not the glow round the sun: ground_haze_air)
+    vec3  fa = textureLod(u_atmo_sky, skyview_uv(clamp(up * (1.0 - ov), 0.025, 0.30), faz), 0.0).rgb * atmo_sun_illum();      // (under a deck as pale overhead as at the horizon)
+    fa = mix(fa, vec3(dot(fa, vec3(0.2126, 0.7152, 0.0722))) * mix(vec3(1.0), vec3(0.92, 0.96, 1.04), ov), mix(0.25, 0.85, ov)) * mix(1.0, 0.30, closed);      // (as ground_haze_colour)
+    return vec4(fa * (1.0 - T), T);
+}
+// The sky along fd with that air before it: every sky that goes into the picture or is taken out of it at an edge.
+vec3 sky_in_fog(vec3 sky, vec3 fd) {
+    if (lfx.moon_misc.w >= 0.0 || pc.atmo.x <= 0.5) return sky;
+    vec4 air4 = fog_before(fd);
+    return sky * air4.a + air4.rgb;
+}
 #ifdef SKY_FILL
 // Sky fill (render resolution, before DLSS). Blend state: colour +=
 // src * dst.alpha (dst.alpha = this pixel's sky coverage x FX transmittance,
@@ -781,7 +825,7 @@ void main() {
         }
         outSkyMotion = pclip.w > 1e-6 ? uv - (pclip.xy / pclip.w * 0.5 + 0.5) : vec2(0.0);
     }
-    vec3 sky_rad = scene_sky(dir, uv);
+    vec3 sky_rad = sky_in_fog(scene_sky(dir, uv), dir);
     vec3 X = (pc.sky_color.w > 0.5) ? pc.sky_color.rgb : vec3(0.55, 0.72, 0.95);
     outColor = vec4(sky_rad - X, 0.0);
 }
@@ -812,6 +856,7 @@ void main() {
     }
     vec4 cl = alt_m < u_exposure.misc2.x ? textureLod(u_clouds, cuv, 0.0) : sky_cloud(cuv);
     if (cl.a <= 0.0) discard;
+    if (fog_closed() > 0.0) { vec4 air4 = fog_before(view_ray(cuv)); cl.rgb = mix(cl.rgb, cl.rgb * air4.a + air4.rgb * cl.a, fog_closed()); }      // (the far edge of a deck, seen under it through its rain)
     outColor = cl;
     {
         vec3 dir = view_ray(cuv);
@@ -994,7 +1039,7 @@ void main() {
                 // its radiance again to separate fog from the background.
                 if (sky_w < 0.999) {
                     vec3 dir = view_ray(gl_FragCoord.xy * pc.viewport.zw);
-                    vec3 sky_rad = scene_sky_on(dir, sample_uv, px_planet);
+                    vec3 sky_rad = sky_in_fog(scene_sky_on(dir, sample_uv, px_planet), dir);
                     edge_w = a;
                     edge_sky = sky_rad * a;
                 }
@@ -1017,7 +1062,7 @@ void main() {
             // bilinear weights, so only a bilinear base cancels the clear
             // colour exactly (EASU weights left light / dark edge dots).
             vec3 base = source.rgb;
-            vec3 sky_rad = scene_sky_on(dir, sample_uv, px_planet);
+            vec3 sky_rad = sky_in_fog(scene_sky_on(dir, sample_uv, px_planet), dir);
             hdr = base + (sky_rad - kClear) * T;
             if (sky_w < 0.999) {
                 edge_w = sky_w;
@@ -1081,7 +1126,7 @@ void main() {
                 if (has_sky) sky_sum += w * textureLod(history_color, q, 0.0).rgb;
             }
             if (n_sky > 0.0) {
-                vec3 sky_c = has_sky ? sky_sum / n_sky : scene_sky_on(px_dir, sample_uv, px_planet);
+                vec3 sky_c = has_sky ? sky_sum / n_sky : sky_in_fog(scene_sky_on(px_dir, sample_uv, px_planet), px_dir);
                 // (no more than twice as bright as a plain sky: the sun's own disc behind a ridge is not smeared over it)
                 hdr = mix(hdr, sky_c, wrap_far * min(0.75 * n_sky / 6.4, 0.42));
             }
@@ -1113,7 +1158,7 @@ void main() {
         //  deferred pass and the raymarched ground, which carries this volume's share now. Laid on again here it
         //  counted the same air twice. It eases in from 300 m up, where the ground haze thins: aerial_obj_w.)
         vec4 ap = mix(vec4(0.0, 0.0, 0.0, 1.0), atmo_aerial(uvp, min(obj_dist, 1200.0) * 0.001), aerial_obj_w());
-        hdr_obj = hdr_obj * ap.a + ap.rgb * atmo_sun_illum() * obj_w;
+        hdr_obj = hdr_obj * ap.a + under_deck(ap.rgb * atmo_sun_illum(), deck_shade()) * obj_w;
     }
     // From the air: the raymarched landscape hands over to the planet's far
     // field behind it by a cross-fade over the outer half of its range
@@ -1128,6 +1173,15 @@ void main() {
         bool in_air = obj_depth < 0.99998 && view_ray(uvp).y < -1e-4 &&
                       obj_dist < 0.6 * max(alt_m - 220.0, 0.0) / max(-view_ray(uvp).y, 1e-4);
         in_air = in_air || (obj_depth < 0.99998 && view_ray(uvp).y >= -1e-4 && alt_m > 3000.0);
+        // THE SAME BLUE AIR AS THE PLANET (2026-12-27): on the way down from orbit the real land came in without it - between 60 and
+        // 15 km up a dark green patch with a black sea and a hard edge in the pale blue planet round it. Before the clouds over
+        // it, not on them (they stand above most of that air).
+        if (!uw && !in_air && obj_w > 0.0 && obj_depth > 0.9995 && pc.atmo.x > 0.5 && alt_m > 1500.0 && view_ray(uvp).y < -1e-4) {
+            float mu_;
+            vec3 blue = planet_veil(view_ray(uvp), mu_) * smoothstep(1500.0, 6000.0, alt_m) * obj_w;
+            if (pc.atmo.x > 1.5 && alt_m > u_exposure.misc2.x) blue *= 1.0 - sky_cloud(uvp).a;
+            hdr_obj += blue;
+        }
         // THE LONG RANGE (2026-12-23, the owner: "the horizon is seen through the mountains"). The fade below goes by where a ray
         // could first meet the PLAIN; the range stands in front of that, so its slopes under the eye's level faded into the
         // horizon behind it while its summits stood. Its pixels go by the distance the march found (it reaches 32 km:
@@ -1222,12 +1276,15 @@ void main() {
                     } else {
                         tgt = atmo_sky_on(pdir, px_planet);
                     }
+                    tgt = under_deck(tgt, deck_shade());
                     // The near side of the terrain fade already contains
                     // clouds. Carry them on the far side at the same UV.
                     if (pc.atmo.x > 1.5 && alt_m > u_exposure.misc2.x) {
                         vec4 cl = sky_cloud(uvp);
                         tgt = tgt * (1.0 - cl.a) + cl.rgb;
                     }
+                    // (and in the rain behind the same air as the land before it and the sky over it)
+                    if (fog_closed() > 0.0) { vec4 air4 = fog_before(pdir); tgt = mix(tgt, tgt * air4.a + air4.rgb, fog_closed()); }
                     hdr_obj = mix(hdr_obj, tgt * obj_w, wf);
                     if (rim) hdr_sky = mix(hdr_sky,tgt * edge_w,wf);
                     planet_w = max(planet_w, wf * obj_w);
@@ -1238,6 +1295,7 @@ void main() {
         // pass before the upscaler.)
     }
 
+    vec3 sky_held = hdr_sky;      // (the sky as the picture brought it, before the stars and the moon)
     // Stars, at output resolution, on the sky share of the pixel: only where
     // the sky itself is dark (night, not the twilight glow), hidden by the
     // clouds in front of them and thinned by the overall cloud cover.
@@ -1288,21 +1346,11 @@ void main() {
             }
         }
     }
-    // FOG BEFORE THE SKY (2026-12-25): the haze on things (ground_haze.glsl) goes to the colour of the air, but the sky and its
-    // clouds stood clear behind them - trees faded to white against a dark deck. In fog the air stands before the sky
-    // too: a bank some way up, thin overhead in a morning mist, closed under a grey sky. moon_misc.w below 0
-    // (environment.cpp fog_veil): whole part 32 x how much, the rest 0.98 x how overcast.
+    // (fog_before: the fog and the rain's air before the sky)
     if (lfx.moon_misc.w < 0.0 && !uw && pc.atmo.x > 0.5) {
-        float pk = -lfx.moon_misc.w, v = floor(pk) / 32.0, ov = fract(pk) / 0.98;
-        vec3  fd = view_ray(uvp);
-        float up = max(fd.y, 0.0);
-        v *= 1.0 - smoothstep(150.0, 900.0, (pc.atmo.z - 6360.0) * 1000.0);
-        float T = exp(-mix(0.10, 1.5, ov * ov) * v / (up + 0.05));
-        vec2  sh = normalize(pc.sun_dir.xz + vec2(1e-5, 0.0)), fh = normalize(fd.xz + vec2(1e-5, 0.0));
-        float faz = max(acos(clamp(dot(sh, fh), -1.0, 1.0)), 0.70);      // (not the glow round the sun: ground_haze_air)
-        vec3  fa = textureLod(u_atmo_sky, skyview_uv(clamp(up, 0.025, 0.30), faz), 0.0).rgb * atmo_sun_illum();
-        fa = mix(fa, vec3(dot(fa, vec3(0.2126, 0.7152, 0.0722))) * mix(vec3(1.0), vec3(0.92, 0.96, 1.04), ov), mix(0.25, 0.85, ov));      // (as ground_haze_colour)
-        hdr_sky = mix(fa * (1.0 - obj_w), hdr_sky, T);
+        vec4 air4 = fog_before(view_ray(uvp));
+        // (the sky itself has this air already, sky_in_fog: only the stars and the moon, added since, go behind it)
+        hdr_sky = sky_held + (hdr_sky - sky_held) * air4.a;
     }
     hdr = hdr_obj + hdr_sky;
     // A RAINBOW (2026-12-25; weather_forecast.h rainbow, amount in moon_misc.w): 42 degrees round the point opposite the sun,

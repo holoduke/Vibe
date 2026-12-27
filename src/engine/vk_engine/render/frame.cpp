@@ -1358,6 +1358,9 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
             ComposePC op{};
             const float rw = float(render_extent_.width), rh = float(render_extent_.height);
             op.viewport = glm::vec4(rw, rh, 1.0f / rw, 1.0f / rh);
+            const float sun_p = glm::radians(rt_.sun_pitch_deg), sun_y = glm::radians(rt_.sun_yaw_deg);      // (for the rain's air before the clouds: fog_before)
+            op.sun_dir = glm::vec4(std::cos(sun_p) * std::sin(sun_y), std::sin(sun_p), std::cos(sun_p) * std::cos(sun_y), 0.0f);
+            op.sun_color = glm::vec4(rt_.sun_color, rt_.sun_intensity * rt_.sun_glare_strength);
             op.atmo = glm::vec4(1.0f, std::max(0.0f, rt_.atmosphere_intensity),
                                 6360.0f + std::max(current_frame_view_.eye_pos.y, 1.0f) * 0.001f, std::max(0.5f, rt_.aerial_max_km));
             // (the pixel's height above the ground: the pass leaves land under the cloud base alone)

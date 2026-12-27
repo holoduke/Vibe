@@ -790,6 +790,30 @@ The globe's map is baked once and then 32 rows a frame (mode 11, 1024 x 1024, oc
 
 `VIBE_TEST_PLANET_T=<s>` holds the planet's weather, `VIBE_LOG_PLANET=1` logs what it has here and where the storms are, and `VIBE_TEST_PLANET_MAP=<ppm>` with the `[planet_weather]` tests draws the whole map. `VIBE_TEST_VIEWS` with `H<x>,<y>,<z>,<yaw>,<pitch>` looks from anywhere on the globe.
 
+### The air under a rain deck, and weather picked from orbit (2026-12-27)
+
+Seen on a flight from orbit to the ground through each kind of weather:
+
+- **The haze on far land under a closed deck** (`ground_haze.glsl` `ground_haze_colour`) took the clear sky's brightness at the
+  horizon and its thin air below: from a hill in the rain a white band over black ground. From an overcast of 0.8 on it is 0.30
+  of it, grey, and the same whichever way one looks. Thick air (fog, mist, snowfall: `haze_k` from 3 on) keeps its paleness but is
+  even in all directions as well: looking down into a fog was looking into black.
+- **The rain's air stands before the sky too**: the fog's veil (`compose.frag` `fog_before`, packed by `environment.cpp` `fog_veil`,
+  now in 512ths so it comes in without steps) has a thin share for a deck's rain, up to the clouds. The sky fill, the far
+  land's fade (`tgt`) and the clouds over far land go through the same function: whichever is left out shows as a bright thread
+  along the horizon. Every sky that goes into the picture, or is taken out of it at an edge, is `sky_in_fog`; only the stars and the moon are added after (`sky_held`).
+- **The cooling towers' steam** (`fx_volume.frag`, kind 3) was lit as at noon: 0.40 under a closed deck.
+- **A rainbow** fades out above the clouds: rain changed to clear from orbit had one stand before the stars.
+- **The stand-in ground** (`terrain_rm_lite.glsl`: the first start, or while the full march compiles) had a green sea from the air. Its
+  water is the open sea's blue from high up, and the full march (`terrain_hit.frag`) is asked for on the way up (1200 m),
+  not only when the patches have ended.
+- **The planet's blue air on the real landscape** (`compose.frag` `planet_veil`): only the far field had it, so between 60 and 15 km up
+  the land round home was a dark green patch with a black sea and a hard edge. Now both, from 1.5 km up, coming in to 6 km.
+- **A staircase in a closed bank from 200 - 500 km** (`clouds_orbit.glsl` `orbit_flow`): where the map is flat the way of the streaks
+  jumped to the wind's; it goes over smoothly.
+- To film it: `VIBE_SHOT_CAM=glide,...` (`game_loop_test.cpp`), orbit to a landing on a slope. It keeps within 60 km of home: past
+  100 km the globe's chart moves on, and a camera held at fixed coordinates travels round the planet.
+
 ### Clouds seen from among and above them (2026-12-27, second round)
 
 The owner: "superb quality of clouds. Mega realistic and not jerky". What was wrong, and where it is put right:

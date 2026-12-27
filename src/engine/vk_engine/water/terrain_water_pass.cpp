@@ -264,6 +264,9 @@ void WaterSys::terrain_water_pass_prepare() {
     W.no_patches = eng.sys<GroundSys>().terrain_patches_active() ? 0 : W.no_patches + 1;
     if (W.no_patches == 0 || W.no_patches > 60)
         tp_ask_hit(eng.device_, eng.terrain_raymarch_vert_module_, eng.pipeline_layout_, W.no_patches == 0);
+    // Climbing, the patches end some kilometres up: the full build is asked for on the way, or the plain stand-in shows there.
+    if (W.no_patches == 0 && eng.current_frame_view_.eye_pos.y > 1200.0f)
+        tp_ask_hit(eng.device_, eng.terrain_raymarch_vert_module_, eng.pipeline_layout_, false);
     if (!W.image) return;
     // (the full-resolution pass is the larger of the two that use it)
     if (eng.render_extent_.width > W.extent.width || eng.render_extent_.height > W.extent.height) {

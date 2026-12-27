@@ -242,9 +242,15 @@ void main() {
     //  150 - 600 m up it answered with a long path of haze - the whole column came out one flat grey-brown whatever its
     //  light was (2026-12-07: brightening the steam changed only its foot). Its own distance haze instead: toward the
     //  sky's colour over some kilometres, as far land goes.)
+    // (under a closed deck its light is the deck's: it stood white as at noon before a dark rain sky, 2026-12-27)
     if (g_kind >= 3) {
+        float under = mix(1.0, 0.40, smoothstep(0.80, 1.0, scene.sky_sh[3].a));
         float hz = 1.0 - exp(-0.5 * (t0 + t1) / 9000.0);
-        outColor = vec4(mix(acc * fade, scene.sky_color.rgb * (0.9 * alpha), hz), alpha);
+        outColor = vec4(mix(acc * fade, scene.sky_color.rgb * (0.9 * alpha), hz) * under, alpha);
+        // (and what the weather puts in the air over a clear day's hides it, as it does the land it stands on: ground_haze.glsl's
+        //  measure - in fog and rain the towers were gone and their steam stood there)
+        float far = 0.5 * (t0 + t1);
+        outColor *= exp(-(min(far, 1500.0) + 0.3 * max(far - 1500.0, 0.0)) * 0.0002 * (clamp(scene.atmo_params.z, 1.0, 40.0) - 1.0));
         return;
     }
     outColor = vec4(fxf_fog(acc * fade, alpha, 0.5 * (t0 + t1)), alpha);
