@@ -373,11 +373,11 @@ private:
     uint32_t gen_ = 0;
 };
 // The game's one session (the tests make their own).
-inline Session& session() { static Session s; return s; }
+Session& session();      // (prop_break.cpp: one for the game and a level's own library, engine/level_code.h)
 // What a worker that makes the roadside's meshes reads (highway_furniture.cpp hw_build_async): a copy of the session
 // taken on the main thread, which alone changes it. On any other thread: the game's session.
-inline thread_local const Session* t_session_view = nullptr;
-inline const Session& session_read() { return t_session_view ? *t_session_view : session(); }
+void view_session(const Session* copy);      // (this thread reads the copy from here on; nullptr: the game's again)
+const Session& session_read();
 
 // ---- on the network (Event PropBreak): what fell, how it left. Five floats and the id.
 struct Told { uint32_t id = 0; glm::vec3 v{0.0f}; glm::vec3 spin{0.0f}; uint8_t why = 0; float cut=0.f; };     // why: 0 a car, 1 shots, 2 a blast, 3 a lamp shot dark

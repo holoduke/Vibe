@@ -163,6 +163,4 @@ public:
 
 } // namespace vibe::cage_car
 
-namespace vibe {
-cage_car::RaceField* prepare_race_field(const void* player);
-}
+// (who makes one: the level's race, RaceGameSys::prepare_race_field - engine/vk_engine/systems/race_game.h)

@@ -3,7 +3,7 @@
 // THE PLACES THAT WERE BUILT IN CODE AT START-UP, WRITTEN ONCE AS PACKAGES (2026-12-13, agent "pkg2"; the owner: "make
 // all objects go through our loading system"; docs/ARCHITECTURE.md "Step P"). Until now vk_engine/places/rocket.cpp
 // built the control house's path, the launch site's car park, access road, fence and gate, and the castle's car park,
-// and places/race_game.cpp the mini game's ring and pit, box by box at every start - on the ground as the road
+// and levels/city/code/race_game.cpp the mini game's ring and pit, box by box at every start - on the ground as the road
 // builder and the land's formula give it. This tool is that code, moved to the author's desk: it runs the game's own
 // road builder and land (it links the engine, as vibe_roadbake does), builds the same boxes, and writes them as place
 // packages - `<x>.mesh` (groups by material), `<x>.col` (box, pad, nograss, light, bay, shelter and the place's
@@ -70,7 +70,7 @@ namespace vibe {
 void dress_group(game::LevelMesh& m, const std::string& name);
 void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);
 float frand_range(uint32_t& s, float a, float b);      // (vk_engine/core/helpers.cpp: the placement code's numbers)
-void track_piece_dress(game::LevelMesh& m, const std::string& mat);      // (vk_engine/places/race_track.cpp: the track's own materials, then the yards')
+void track_piece_dress(game::LevelMesh& m, const std::string& mat);      // (levels/city/code/race_track.cpp: the track's own materials, then the yards')
 }  // namespace vibe
 
 using namespace vibe;
@@ -663,7 +663,7 @@ void castle_car_park() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// THE DIRT RACE TRACK (vk_engine/places/race_track.cpp place_race_track, as it was; docs/ARCHITECTURE.md "Step Q").
+// THE DIRT RACE TRACK (levels/city/code/race_track.cpp place_race_track, as it was; docs/ARCHITECTURE.md "Step Q").
 // The track is data (levels/city/world/home.track, engine/race_track.h); what stands along it was put there at every
 // start, piece by piece of the kit (levels/city/track/kit.mesh, dress.mesh), on the ground as the track shapes it.
 //   WHAT STANDS      (the gantry, the stands, the paddock's sheds, masts ..) is merged by material into along.mesh and
@@ -675,7 +675,7 @@ void castle_car_park() {
 //                      tyres <x> <z> <fx> <fz> <side>
 //                    (x, z from the place's `at`; y: the lowest ground under the piece's footprint, from `at`)
 //   THE GRID, THE GATES  marks too: `slot <x> <y> <z> <yaw>` (pole first), `course <length> <start s> <gates>`,
-//                    `gate <k> <x> <z>` (where gate k crosses the line: places/race_game.cpp reads slot and course)
+//                    `gate <k> <x> <z>` (where gate k crosses the line: levels/city/code/race_game.cpp reads slot and course)
 //   THE MARKINGS     the start line, each slot's bar and number: track.paint
 //   THE GROUND       banks, berms, the kicker, the tabletop, the spectators' banks: race_track::delta over the land,
 //                    written as the region system's height tiles into levels/city/regions (engine/region_tile.h) - the code
@@ -777,7 +777,7 @@ void dirt_track() {
         ++S.n;
         return base;
     };
-    // a loose one: a mark (the game hangs it on what breaks, with its walkers' box - places/race_track.cpp)
+    // a loose one: a mark (the game hangs it on what breaks, with its walkers' box - levels/city/code/race_track.cpp)
     auto put_loose = [&](const std::string& name, glm::vec2 at, glm::vec2 fwd, bool solid, prop_break::Source src, prop_break::Kind kind, float lift = 0.0f) {
         auto it = kit.find(name);
         if (it == kit.end()) return;
@@ -934,13 +934,13 @@ void dirt_track() {
         { glm::vec2 f; const glm::vec2 p = along_at(s_start, 0.0f, f); const glm::vec2 r(-f.y, f.x); guard(p + r * 9.0f); guard(p - r * 9.0f); }
     }
     // ---- the marks
-    P.col.push_back("# WHAT BREAKS AND THE TYRE WALLS (marks: vk_engine/places/race_track.cpp reads them, the loader skips them), in the");
+    P.col.push_back("# WHAT BREAKS AND THE TYRE WALLS (marks: levels/city/code/race_track.cpp reads them, the loader skips them), in the");
     P.col.push_back("# order they are handed over - a breakable's number is its id on the network:");
     P.col.push_back("#   loose <source> <kind> <piece> <x> <y> <z> <fx> <fz> <solid 0|1> <lift>   (engine/prop_break.h Source, Kind; the kit's piece;");
     P.col.push_back("#         y: the lowest ground under its footprint; fx fz: its +X on the ground plan)");
     P.col.push_back("#   tyres <x> <z> <fx> <fz> <side>   (a 2.4 m piece of tyre wall: its middle, the way along the track, which side of the line)");
     for (const std::string& m : marks) P.col.push_back(m);
-    P.col.push_back("# THE GRID AND THE GATES (marks: vk_engine/places/race_game.cpp reads `slot` and `course`):");
+    P.col.push_back("# THE GRID AND THE GATES (marks: levels/city/code/race_game.cpp reads `slot` and `course`):");
     P.col.push_back("#   slot <x> <y> <z> <yaw>: a grid slot, pole first (yaw: the game's, radians); course <lap m> <the line's s> <gates>;");
     P.col.push_back("#   gate <k> <x> <z>: where gate k crosses the track's line (gate <gates - 1> is the start / finish line)");
     for (const race_track::Slot& sl : slots) P.line(P.col, "slot %.4f %.4f %.4f %.6f", sl.p.x - P.at.x, sl.p.y - P.at.y, sl.p.z - P.at.z, sl.yaw);
@@ -1104,7 +1104,7 @@ void race_pit() {
     for (int i = 0; i < 10; ++i) solid({ -pit_hx + 2.0f * pit_hx * float(i) / 10.0f, -0.9f, slab_z0 }, { -pit_hx + 2.0f * pit_hx * float(i + 1) / 10.0f, pit_slab, slab_z1 });
     P.col.push_back("# its lamps (over bays 1 and 3)");
     for (const char* n : { "bay1", "bay3" }) for (const Spot& s : spots) if (s.name == n) { const glm::vec2 q = pit_xz(s.x, s.z); P.light(glm::vec3(q.x, pit_y + 3.3f, q.y)); }
-    P.col.push_back("# THE PIECE'S FRAME AND SPOTS (vk_engine/places/race_game.cpp reads these; the loader skips them):");
+    P.col.push_back("# THE PIECE'S FRAME AND SPOTS (levels/city/code/race_game.cpp reads these; the loader skips them):");
     P.col.push_back("#   frame <fx> <fz>: the way along the track here, in the world (the piece's x axis; its z axis is (-fz, fx))");
     P.col.push_back("#   size <half length> <half depth> <slab top>; slab <z0> <z1>: the concrete across; lane <z>: the lane's middle (the piece's frame)");
     P.col.push_back("#   spot <name> <x> <z> <yaw>: where somebody or something of the game stands - from `at`, yaw the game's, in the world");

@@ -74,7 +74,7 @@ cmp)
     m=$(awk -v s="${s:-0}" -v r="${r:-0.97}" 'BEGIN { if (s < r - 0.006) print "  <- LOOK" }'); [ -n "$m" ] && over=$((over + 1))
     printf "%-16s %8s %8s%s\n" $w "$s" "$r" "$m"
   done
-  for t in $a $b ${4:+$z}; do echo "-- $t"; cut -c1-170 $t/times.txt; done
+  for t in $a $b ${4:+$z}; do echo "-- $t"; tail -1 $t/times.txt | cut -c1-200; done
   for f in solids.txt ground.bin level.txt trips.txt; do      # (the level's own files may lie in another folder now)
     norm() { [ "${f#*.}" = bin ] && cat "$1" || sed 's#levels/city/#assets/#g' "$1"; }
     if [ ! -s $a/$f ] || [ ! -s $b/$f ]; then echo "$f: not there to compare"

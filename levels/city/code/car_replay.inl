@@ -193,16 +193,16 @@ glm::mat4 review_pose(const glm::mat4& a,const glm::mat4& b,float t) {
 }
 }
 
-void VulkanEngine::car_replay_record(float dt) {
+void RaceGameCity::car_replay_record(float dt) {
     auto& r=review;
-    if (!jeep_ || !jeep_->driving || (net_ && net_->role()!=net::Role::Solo)) {
+    if (!eng.jeep_ || !eng.jeep_->driving || (eng.net_ && eng.net_->role()!=net::Role::Solo)) {
         if (r.subject) r={};
         return;
     }
-    if (dt<=0 || state_!=State::Playing) return;
-    auto& J=*jeep_;
-    if (r.subject!=jeep_ || r.meshes!=jeep_draw_.size()) {
-        r={}; r.subject=jeep_; r.meshes=jeep_draw_.size(); r.velocity=J.st.velocity;
+    if (dt<=0 || eng.state_!=State::Playing) return;
+    auto& J=*eng.jeep_;
+    if (r.subject!=eng.jeep_ || r.meshes!=eng.jeep_draw_.size()) {
+        r={}; r.subject=eng.jeep_; r.meshes=eng.jeep_draw_.size(); r.velocity=J.st.velocity;
     }
     r.clock+=dt;
     const glm::vec3 p(J.st.body[3]);
@@ -211,7 +211,7 @@ void VulkanEngine::car_replay_record(float dt) {
     }
     // A launch from rest changes velocity too. A stationary victim
     // records an impact when the blow also changes the body.
-    auto* body=cdmg_ ? cdmg_->car(J,false):nullptr;
+    auto* body=eng.cdmg_ ? eng.cdmg_->car(J,false):nullptr;
     const uint32_t revision=body ? body->changes:0u;
     const float dv=glm::distance(J.st.velocity,r.velocity);
     const bool hit=(revision!=r.revision && dv>2.f) || (dv>4.5f && glm::length(r.velocity)>4.5f);
@@ -228,7 +228,7 @@ void VulkanEngine::car_replay_record(float dt) {
     frame.velocity=J.st.velocity;
     std::vector<glm::vec3> nodes;
     PhysicsWorld::VehicleState physical;
-    if (physics_ && physics_->vehicle_cage_nodes(nodes) && physics_->vehicle_state(physical)) {
+    if (eng.physics_ && eng.physics_->vehicle_cage_nodes(nodes) && eng.physics_->vehicle_state(physical)) {
         frame.structure.read(J.tune.cage_nodes,nodes,J.tune.structure,physical.body);
         for (int i=0;i<4;++i) {
             const bool lost=body && (body->st.lost&(1u<<(car_damage::kWheelBit+i)));
@@ -239,14 +239,14 @@ void VulkanEngine::car_replay_record(float dt) {
                                          physical.wheel_contact[i],history,bend,flat,lost);
         }
     }
-    for (auto* other:jeep_all_) {
+    for (auto* other:eng.jeep_all_) {
         if (!other->posed || glm::distance(glm::vec3(other->st.body[3]),p)>85.f) continue;
-        auto* car=cdmg_ ? cdmg_->car(*other,false):nullptr;
+        auto* car=eng.cdmg_ ? eng.cdmg_->car(*other,false):nullptr;
         frame.damage.push_back({other,car ? car->changes:0u});
         for (size_t j=0;j<other->local.size();++j) {
             size_t index=other->draw_first+j;
-            if (index>=jeep_draw_.size()) break;
-            auto& m=jeep_draw_[index];
+            if (index>=eng.jeep_draw_.size()) break;
+            auto& m=eng.jeep_draw_[index];
             frame.parts.push_back({index,m.xf,m.bmin,m.bmax});
         }
     }
@@ -257,11 +257,11 @@ void VulkanEngine::car_replay_record(float dt) {
     }
 }
 
-bool VulkanEngine::car_replay_tick(float dt) {
+bool RaceGameCity::car_replay_tick(float dt) {
     auto& r=review;
-    const bool enabled=window_ && state_==State::Playing && !animlab_active() && rebind_action_<0 &&
-        !(imgui_initialized_ && ImGui::GetIO().WantTextInput) && (!net_ || net_->role()==net::Role::Solo);
-    auto* w=enabled ? window_->handle():nullptr;
+    const bool enabled=eng.window_ && eng.state_==State::Playing && !animlab_active() && eng.rebind_action_<0 &&
+        !(eng.imgui_initialized_ && ImGui::GetIO().WantTextInput) && (!eng.net_ || eng.net_->role()==net::Role::Solo);
+    auto* w=enabled ? eng.window_->handle():nullptr;
     const bool demo=north_test() && std::string_view(test_mode())=="northbank-review";
     // VIBE_TEST_CAR_REVIEW=<frame> opens a staged collision at its
     // impact marker, then advances four recorded samples for capture.
@@ -269,9 +269,9 @@ bool VulkanEngine::car_replay_tick(float dt) {
         const char* s=std::getenv("VIBE_TEST_CAR_REVIEW");
         return s ? std::atoi(s):0;
     }();
-    const int shot=capture>0 ? int(frame_number_)-capture:-1;
-    const bool toggle=pressed(w,GLFW_KEY_F5) || (demo && frame_number_==2200) || shot==0;
-    if (!enabled || !jeep_ || !jeep_->driving || r.subject!=jeep_ || r.meshes!=jeep_draw_.size()) {
+    const int shot=capture>0 ? int(eng.frame_number_)-capture:-1;
+    const bool toggle=pressed(w,GLFW_KEY_F5) || (demo && eng.frame_number_==2200) || shot==0;
+    if (!enabled || !eng.jeep_ || !eng.jeep_->driving || r.subject!=eng.jeep_ || r.meshes!=eng.jeep_draw_.size()) {
         r.playing=false; return false;
     }
     if (toggle && !r.playing) {
@@ -281,7 +281,7 @@ bool VulkanEngine::car_replay_tick(float dt) {
         r.wheels=shot==0 && std::getenv("VIBE_TEST_CAR_WHEELS")!=nullptr;
         if (log_on()) log::infof("[race] replay started, %zu samples",r.frames().size());
     } else if (toggle || !r.playing) { r.playing=false; return false; }
-    if (pressed(w,GLFW_KEY_F8) || shot==0 || (demo && (frame_number_==2390 || frame_number_==2650))) r.camera=(r.camera+1)%3;
+    if (pressed(w,GLFW_KEY_F8) || shot==0 || (demo && (eng.frame_number_==2390 || eng.frame_number_==2650))) r.camera=(r.camera+1)%3;
     if (pressed(w,GLFW_KEY_F4)) r.speed=(r.speed+1)%3;
     const auto& frames=r.frames();
     const bool back=pressed(w,GLFW_KEY_LEFT);
@@ -297,15 +297,15 @@ bool VulkanEngine::car_replay_tick(float dt) {
     const auto& a=frames[k]; const auto& b=frames[std::min(k+1,frames.size()-1)];
     // Store revision numbers, never GPU buffer handles. A reused or
     // uploading slot cannot show a dent before the recorded contact.
-    if (cdmg_) for (auto* other:jeep_all_) {
-        auto* car=cdmg_->car(*other,false);
+    if (eng.cdmg_) for (auto* other:eng.jeep_all_) {
+        auto* car=eng.cdmg_->car(*other,false);
         if (!car || car->cur<0) continue;
         for (const auto& damage:a.damage) if (damage.owner==other) {
             const int slot=car->revision_at(damage.revision);
             if (slot!=car->cur) {
-                car->replay_geometry(jeep_draw_,other->draw_first,slot);
+                car->replay_geometry(eng.jeep_draw_,other->draw_first,slot);
                 car->replay_slot=slot;
-                ++cdmg_->uploads;
+                ++eng.cdmg_->uploads;
             }
             break;
         }
@@ -317,7 +317,7 @@ bool VulkanEngine::car_replay_tick(float dt) {
     for (const auto& part:a.parts) {
         while (j<b.parts.size() && b.parts[j].index<part.index) ++j;
         const auto& next=j<b.parts.size() && b.parts[j].index==part.index ? b.parts[j]:part;
-        auto& m=jeep_draw_[part.index];
+        auto& m=eng.jeep_draw_[part.index];
         r.restore.push_back({part.index,m.xf,m.bmin,m.bmax});
         r.previous.push_back(m.xf_prev);
         m.xf=review_pose(part.pose,next.pose,t);
@@ -329,8 +329,8 @@ bool VulkanEngine::car_replay_tick(float dt) {
         m.bmin=glm::min(part.lo,next.lo); m.bmax=glm::max(part.hi,next.hi);
     }
     r.last_draw.resize(draw);
-    r.position=player_.position; r.prev_position=prev_player_position_;
-    r.yaw=player_.yaw; r.pitch=player_.pitch;
+    r.position=eng.player_.position; r.prev_position=eng.prev_player_position_;
+    r.yaw=eng.player_.yaw; r.pitch=eng.player_.pitch;
     const auto centre=glm::mix(a.centre,b.centre,t)+glm::vec3(0,.6f,0);
     glm::vec3 forward=glm::mix(a.forward,b.forward,t); forward.y=0;
     forward=glm::length(forward)>.1f ? glm::normalize(forward):glm::vec3(0,0,-1);
@@ -342,32 +342,32 @@ bool VulkanEngine::car_replay_tick(float dt) {
         float angle=(r.head.time-frames.front().time)*1.25f;
         eye=centre+glm::vec3(std::cos(angle)*6,2.7f,std::sin(angle)*6);
     }
-    eye.y=std::max(eye.y,sys<CarGroundSys>().car_ground(eye.x,eye.z)+.75f);
+    eye.y=std::max(eye.y,eng.sys<CarGroundSys>().car_ground(eye.x,eye.z)+.75f);
     const auto aim=centre-eye;
-    player_.position=eye-(player_.eye_position()-player_.position);
+    eng.player_.position=eye-(eng.player_.eye_position()-eng.player_.position);
     // The renderer interpolates between the last two physics positions.
     // The clip already interpolated this sample, so use it at both ends.
-    prev_player_position_=player_.position;
-    player_.yaw=std::atan2(aim.x,-aim.z);
-    player_.pitch=std::atan2(aim.y,std::hypot(aim.x,aim.z));
+    eng.prev_player_position_=eng.player_.position;
+    eng.player_.yaw=std::atan2(aim.x,-aim.z);
+    eng.player_.pitch=std::atan2(aim.y,std::hypot(aim.x,aim.z));
     return true;
 }
 
-void VulkanEngine::car_replay_restore() {
+void RaceGameCity::car_replay_restore() {
     auto& r=review;
-    if (cdmg_) for (auto* other:jeep_all_) {
-        auto* car=cdmg_->car(*other,false);
+    if (eng.cdmg_) for (auto* other:eng.jeep_all_) {
+        auto* car=eng.cdmg_->car(*other,false);
         if (!car || car->replay_slot==-2) continue;
-        car->replay_geometry(jeep_draw_,other->draw_first,car->cur);
+        car->replay_geometry(eng.jeep_draw_,other->draw_first,car->cur);
         car->replay_slot=-2;
-        ++cdmg_->uploads;
+        ++eng.cdmg_->uploads;
     }
-    player_.position=r.position; prev_player_position_=r.prev_position;
-    player_.yaw=r.yaw; player_.pitch=r.pitch;
+    eng.player_.position=r.position; eng.prev_player_position_=r.prev_position;
+    eng.player_.yaw=r.yaw; eng.player_.pitch=r.pitch;
     for (size_t i=0;i<r.restore.size();++i) {
         const auto& part=r.restore[i];
-        if (part.index>=jeep_draw_.size()) continue;
-        auto& m=jeep_draw_[part.index];
+        if (part.index>=eng.jeep_draw_.size()) continue;
+        auto& m=eng.jeep_draw_[part.index];
         m.xf=part.pose; m.xf_prev=r.previous[i]; m.bmin=part.lo; m.bmax=part.hi;
     }
     r.restore.clear(); r.previous.clear();

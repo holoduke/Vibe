@@ -133,6 +133,10 @@ Why the flags are what they are (each was measured or bisected):
 - The set-up files of `VIBE_ENGINE_COLD` (`CMakeLists.txt`) are compiled without the optimiser in the dev build. Only files with nothing per frame in them: the whole engine that way is a game ten times slower.
 - Shaders: `glslc --target-env=vulkan1.3 -O`, a dependency file each, so a `.glsl` rebuilds only what includes it.
 
+**The city's library** (`levels/city/city.dll`, what it is: places.md "The level"): the target `vibe_city`, built with the game by `build.ps1` and `bld.sh`; by
+hand it is `cmake --build build --target vibe vibe_city`. `tools/dev/level_exports.cpp` reads its object files and lets the exe export exactly the
+functions they ask for, so nobody keeps a list. `tools/release/stage.sh` ships it with the city's data and stops when it is missing.
+
 **Hooks**: `VIBE_TEST_NO_CLOSE` (`window.cpp`: a close from outside is ignored - a measuring run that a window-closing script must not end; `--frames` and the menu still end it), `VIBE_PROF_ALWAYS=1` (the GPU pass times once a second in every state).
 
 ## Build speed

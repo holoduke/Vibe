@@ -254,6 +254,7 @@ if ($needConfigure) {
 
 Write-Host "Building ($kind, in $dir)" -ForegroundColor Cyan
 $buildArgs = @("--build", $build)
+if ($Target -contains "vibe" -and $Target -notcontains "vibe_city") { $Target += "vibe_city" }      # (the game and its city's code: engine/level_code.h)
 if ($Target) { $buildArgs += "--target"; $buildArgs += $Target }
 # Several folders, in several trees, may be built at once. They share ONE pool of compile slots, one per thread of the
 # machine: a named semaphore every build.ps1 opens and hands to Ninja (its "jobserver" client, Ninja 1.13). A build alone

@@ -870,10 +870,23 @@ city one of the things on it. In steps, the game working after each:
    (people, cars, weapons, plants, rocks, sounds) stays in `assets/`. `level <folder>` in `world_sources.txt` or `VIBE_LEVEL=<folder>` starts another.
    A file of the level is asked for by its name under `asset:` (`asset:world/home.places`) and `res::where` says where it is (`engine/resource.h`
    THE LEVEL): read one through `res::`, never by a path of your own - a file opened by hand is not found.
-3. Its logic in a library of its own, place by place, the storyline included.
+3. **Its logic in a library of its own**, part by part (the race is in, with its replay; the storyline and the other places follow): `levels/city/code/*.cpp`
+   becomes `<build>/levels/city/city.dll`, named by the line `code city.dll` in `level.txt`. How it works:
+   - *The engine keeps the question, the city has the answer.* `src/engine/vk_engine/systems/<part>.h` holds only the functions the engine calls, each
+     `virtual .. {}` with what it gives without a city; `levels/city/code/<part>_city.h` inherits from it and has the variables and the rest. `city.cpp`
+     has one line a part: `systems::stand_in<RaceGameSys, RaceGameCity>()`. The engine goes on writing `sys<RaceGameSys>()`.
+   - *Loaded once*, by `main()` before the engine is made (`engine/level_code.h|.cpp`), and only from `levels/<level>/` beside the exe or beside the exe's
+     folder (a release). Compiled code may do anything a program may: a level or sector that comes over the network brings data and logic files
+     (`hosting-a-sector.md`), never this.
+   - *Of the same build or not at all*: the exe and the library carry a number made from the engine's headers (`engine_stamp.h`); another number, and the
+     log says so and the city runs on its data alone.
+   - *One of everything*: a library has a copy of its own of each `inline` variable and each `static` of an inline function in a header. A list both sides
+     write to belongs in a `.cpp` (`prop_break.cpp` is one that was moved for this). The build writes what is left to `<build>/level_code/city.txt`: read it
+     after moving a part.
+   - *Moving a part*: `perl tools/dev/to_level_part.pl <Name> <files> [--default fn=value]` shows what would change, `--apply` does it.
 4. Roads that come and go, then a swap while the game runs.
 
-**Before and after every step**: `bash tools/dev/city_ref.sh make <name>` (30 fixed pictures of the city, and the frame times of a minute along the coast),
+**Before and after every step**: `bash tools/dev/city_ref.sh make <name>` (27 fixed views by day and by night with the wind standing still, everything solid, the ground, the roads and people's places, a day of trips, and the frame times of a minute along the coast),
 `city_ref.sh cmp <before> <after> <again>`. A step that changes a picture or costs a frame does not go in.
 
 ## Sites: the hand-made places (2026-11-22)
@@ -4790,7 +4803,7 @@ by box at every start, on the ground as the road builder and the land's formula 
   string); `levels/city/track/pit.mesh` / `pit.col` stay where `make_pit.py` writes them, as the tool's source - the game
   no longer reads them; the new packages have no navmesh (`vibe_navbake`) - people walked there by their sites
   before, and still do.
-- **Next (the dirt track; done the same day: "Step Q")**: `places/race_track.cpp` still sets the track's walls, boards, posts, bales, gantry and
+- **Next (the dirt track; done the same day: "Step Q")**: `levels/city/code/race_track.cpp` still sets the track's walls, boards, posts, bales, gantry and
   paddock in code, and `race_track::delta` is its ground. As a package it needs what the pit needed and more: a model
   that follows a line (the tool can bake it - `vibe_placeauthor` already loads the track), the tyre walls and what
   breaks as data, the grid slots and gates as marks, and the track's ground as the package's own `ground` rule or a
@@ -4798,7 +4811,7 @@ by box at every start, on the ground as the road builder and the land's formula 
 
 ### Step Q: the dirt race track - what stands is a package, what breaks is a list, its ground ships as tiles (2026-12-13, agent "pkg2")
 
-Batch 3. `places/race_track.cpp place_race_track` put every piece of the track's kit on the ground at every start,
+Batch 3. `levels/city/code/race_track.cpp place_race_track` put every piece of the track's kit on the ground at every start,
 merged what stands into two sets of meshes for the places stream, handed what breaks to `roadside_break.cpp` and the
 tyre walls to `tyre_walls.cpp`, painted the grid, and made the track's ground - banks, berms, jumps - as height
 tiles for the session on a worker.

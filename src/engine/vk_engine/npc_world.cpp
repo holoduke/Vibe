@@ -1488,7 +1488,7 @@ void NpcsSys::npc_tick(float dt) {
     // THE ROAD WORKS' TEAMS (works_world.cpp, npc/works.h): after the lorries' views
     { CPU_SCOPE("+npc-works"); eng.sys<TownWorkSys>().works_tick(dt, kFast); }
     eng.sys<TownWorkSys>().works_views(eng.npc_views_);
-    eng.sys<RaceGameSys>().minigame_views(eng.npc_views_);            // (the race's drivers and pit crew: places/race_game.cpp)
+    eng.sys<RaceGameSys>().minigame_views(eng.npc_views_);            // (the race's drivers and pit crew: levels/city/code/race_game.cpp)
     eng.sys<StorySys>().story_people_views(eng.npc_views_);
     eng.sys<YachtsSys>().harbor_people_views(eng.npc_views_);      // (places/harbor_life.cpp: who drives the port's machines)
     // The hotel door team stays at the two posts and luggage carts.

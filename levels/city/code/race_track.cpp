@@ -22,7 +22,7 @@
 //
 // Hooks: VIBE_NO_TRACK=1 (no track at all: engine/race_track.cpp home), VIBE_LOG_TRACK=1 (what was handed over).
 #include "engine/vk_engine.h"
-#include "engine/vk_engine/systems/race_game.h"
+#include "race_game_city.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/roadside_props.h"
@@ -92,7 +92,7 @@ struct Piece { std::vector<std::pair<std::string, const game::LevelMesh*>> mats;
 
 }  // namespace
 
-void RaceGameSys::place_race_track() {
+void RaceGameCity::place_race_track() {
     const race_track::Track* T = race_track::home();
     if (!T) return;
     const places::Place* pl = places::home().find("race_track");
@@ -165,7 +165,7 @@ void RaceGameSys::place_race_track() {
             ++walls;
         }
     }
-    minigame_place();      // (the race's pit and its spots: places/race_game.cpp)
+    minigame_place();      // (the race's pit and its spots: levels/city/code/race_game.cpp)
     log::infof("[track] '%s': %.0f m a lap; handed over from the package race_track: %d things that break, %d tyre wall pieces, %zu walkers' boxes%s", T->name.c_str(), double(T->length), loose, walls, eng.world_.aabbs.size() - cols0,
                unknown ? " - SOME PIECES ARE NOT IN THE KIT (assets/track/kit.mesh, dress.mesh older than track.col?)" : "");
     if (t_log())

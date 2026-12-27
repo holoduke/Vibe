@@ -1,7 +1,7 @@
 # THE TYRE BARRIER (2026-12-05): run in Blender -  blender -b --python tools/track/make_tyre_barrier.py
 # Writes levels/city/track/tyres.mesh: one used car tyre (205/55 R16, 0.63 m across, 9.5 kg) lying flat, in six
 # looks, and the straps that hold a stack of 2, 3 or 4 of them. The game stacks them along the race track's
-# tight bends (vk_engine/places/race_track.cpp hands the wall over, places/tyre_walls.cpp builds the stacks, draws
+# tight bends (levels/city/code/race_track.cpp hands the wall over, places/tyre_walls.cpp builds the stacks, draws
 # them and lets them loose; the rules: engine/tyre_wall.h; docs/ARCHITECTURE.md "The tyre walls").
 #
 # A group is "<piece>|<material>". Pieces:

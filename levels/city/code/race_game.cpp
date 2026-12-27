@@ -25,7 +25,7 @@
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/car_crash.h"
-#include "engine/vk_engine/systems/race_game.h"
+#include "race_game_city.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/race_seat.h"
@@ -86,6 +86,7 @@
 #include <vector>
 
 namespace vibe {
+long long& player_cash();      // (the one wallet: engine/vk_engine/player/wallet.cpp)
 namespace {
 namespace mg = game::minigame;
 namespace race = game::race;
@@ -170,7 +171,6 @@ struct RaceGame {
     mg::Config cfg;
     mg::Machine M;
     glm::vec2 circle{0.0f};
-    long long cash = mg::kPocketMoney;      // (one wallet: player_cash(), below - the spotters' caravan takes from it)
     const race_track::Track* T = nullptr;
     race::Course C;
     std::vector<race_track::Slot> slots;
@@ -224,7 +224,6 @@ void select_event(glm::vec2 p) {
         glm::distance(p,standby.circle)+100.f<glm::distance(p,g.circle);
     if (change) {
         std::swap(g,standby);
-        std::swap(g.cash,standby.cash);
     }
 }
 
@@ -383,7 +382,7 @@ bool go(Person& P, glm::vec2 to, float v, float dt) {
 }  // namespace
 
 // For the map (ui/ui_map.cpp): where the mini game's circle is, its name, and whether it can be started now.
-bool minigame_circle(glm::vec2& xz, std::string& name, bool& open_now, int index) {
+bool RaceGameCity::minigame_circle(glm::vec2& xz, std::string& name, bool& open_now, int index) const {
     const auto& event=index==0 ? g : standby;
     if (index>1 || !event.usable) return false;
     xz = event.circle; name = event.def.name;
@@ -398,7 +397,7 @@ bool minigame_circle(glm::vec2& xz, std::string& name, bool& open_now, int index
 // (tools/place_pkg/author_main.cpp `race_pit`), which writes the piece's frame and the game's spots into the sidecar
 // as marks. What stays here is reading those marks: where the piece stands (the level's `at`), which way it lies
 // (`frame`), its size (`size`, `slab`, `lane`), and where the people, the crew and the pickup stand (`spot`).
-void RaceGameSys::minigame_place() {
+void RaceGameCity::minigame_place() {
     load_defs();
     if (!g.usable) return;
     const places::Place* pl = places::home().find("race_pit");
@@ -471,18 +470,18 @@ race::DriverOut dock(const RaceCar& c, const race::DriverIn& in, float ahead) {
 
 // Keep discovery from putting an active solo race's local AI and recovery
 // crew into a shared world. Free driving resumes normal matching immediately.
-bool RaceGameSys::solo_event_active() const {
+bool RaceGameCity::solo_event_active() const {
     return review.playing || (g.usable && g.M.phase != mg::Phase::Idle);
 }
 
-bool circuit_driver_controls() {
+bool RaceGameCity::circuit_driver_controls() const {
     return g.paved && g.player_car>=0 && g.M.phase==mg::Phase::Running;
 }
 
 // Called before the player builds the traffic proxies. The field only
 // borrows the live simulations until minigame_tick, before any driver
 // changes seat, resets, or hands a car back to the pit crew.
-cage_car::RaceField* prepare_race_field(const void* player) {
+cage_car::RaceField* RaceGameCity::prepare_race_field(const void* player) {
     if (!g.usable || !g.g_ok || g.player_car<0 || g.player_car>=g.n ||
         g.car[g.player_car].J!=player ||
         (g.M.phase!=mg::Phase::Running && g.M.phase!=mg::Phase::Countdown &&
@@ -504,7 +503,7 @@ cage_car::RaceField* prepare_race_field(const void* player) {
     return &field;
 }
 
-void RaceGameSys::minigame_drive(float dt) {
+void RaceGameCity::minigame_drive(float dt) {
     if (eng.physics_ && eng.jeep_ && eng.jeep_->spawned) eng.physics_->vehicle_track_setup({},0);
     if (g.test_use) { g.test_use = false; eng.jeep_use(true); }      // (a test gets in or out where the key would: after the controls, before the physics)
     if (!g.usable || !g.cars_found || !eng.physics_ || !eng.jeep_ || !eng.jeep_->spawned) return;
@@ -538,7 +537,7 @@ void RaceGameSys::minigame_drive(float dt) {
 }
 
 // Fallback for contact with traffic outside the shared race simulation.
-bool RaceGameSys::race_car_impulse(JeepState& J, glm::vec3 impulse, glm::vec3 at, bool blow) {
+bool RaceGameCity::race_car_impulse(JeepState& J, glm::vec3 impulse, glm::vec3 at, bool blow) {
     for (RaceCar& c : g.car) {
         if (c.J != &J || !c.sim) continue;
         if (!std::isfinite(impulse.x + impulse.y + impulse.z) || glm::dot(impulse, impulse) < 1e-12f) return true;      // (none: only asked whether it is one)
@@ -555,7 +554,7 @@ bool RaceGameSys::race_car_impulse(JeepState& J, glm::vec3 impulse, glm::vec3 at
 
 // ---------------------------------------------------------------------------------------------------------------
 // AFTER THE PHYSICS: the game
-bool RaceGameSys::minigame_use() {
+bool RaceGameCity::minigame_use() {
     if (!g.usable || !eng.jeep_ || eng.jeep_->driving || eng.jeep_ride_ >= 0 ||
         g.M.phase != mg::Phase::Idle || g.M.must_leave ||
         (eng.net_ && eng.net_->role()!=net::Role::Solo) || glm::distance(xz(eng.player_.position), g.circle) >= g.def.radius) return false;
@@ -563,7 +562,7 @@ bool RaceGameSys::minigame_use() {
     return true;
 }
 
-void RaceGameSys::minigame_tick(float dt) {
+void RaceGameCity::minigame_tick(float dt) {
     if (eng.physics_) eng.physics_->vehicle_race_field(nullptr);
     auto& field=g.field;
     if (!field.count) {
@@ -914,8 +913,8 @@ void RaceGameSys::minigame_tick(float dt) {
             g.weekend.score(drivers,count);
             g.flags={};
         }
-        if (out.pay > 0) { g.cash += out.pay; g.pay_t = 6.0f; }
-        log::infof("[race] THE RESULT: the player %s, wins %s (cash %s)", g.M.place >= 0 ? race::place_name(g.M.place) : "did not finish", mg::cash_text(out.pay).c_str(), mg::cash_text(g.cash).c_str());
+        if (out.pay > 0) { player_cash() += out.pay; g.pay_t = 6.0f; }
+        log::infof("[race] THE RESULT: the player %s, wins %s (cash %s)", g.M.place >= 0 ? race::place_name(g.M.place) : "did not finish", mg::cash_text(out.pay).c_str(), mg::cash_text(player_cash()).c_str());
         for (int k = 0; k < g.n; ++k) {
             const int i = g.order[size_t(k)]; const race::Progress& P = g.car[size_t(i)].prog;
             log::infof("[race]   %s %-6s %s  laps %d  best %s  put back %d x", race::place_name(k), who_name(i), P.finished ? race::time_text(P.finish_t).c_str() : "still out", P.lap, race::time_text(P.best_lap).c_str(), P.resets);
@@ -1695,7 +1694,7 @@ void RaceGameSys::minigame_tick(float dt) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // THE PEOPLE AND THE PICKUP, drawn by the NPC world's renderer
-void RaceGameSys::minigame_views(std::vector<npc::View>& views) {
+void RaceGameCity::minigame_views(std::vector<npc::View>& views) {
     if (!g.usable || !g.pit || !globe::current().home) return;
     if (glm::distance(xz(eng.player_.position), g.circle) > 1200.0f) return;
     auto JS = [](const RaceCar& c) -> JeepState& { return *static_cast<JeepState*>(c.J); };
@@ -1755,17 +1754,14 @@ void RaceGameSys::minigame_views(std::vector<npc::View>& views) {
     views.push_back(car);
 }
 
-// THE PLAYER'S CASH (2026-12-07): the race's prizes and what is bought (the spotters' caravan: spotting.cpp) - one wallet.
-long long& player_cash() { return g.cash; }
-
 // ---------------------------------------------------------------------------------------------------------------
 // THE HUD
-void RaceGameSys::minigame_hud() {
+void RaceGameCity::minigame_hud() {
     if ((!g.usable && !review.playing) || !eng.imgui_initialized_ || eng.state_ != State::Playing || !eng.jeep_) return;
     static const bool no_hud = std::getenv("VIBE_SHOT_NO_HUD") != nullptr;
     if (no_hud) return;
     const float away = glm::distance(xz(eng.player_.position), g.circle);
-    if (!review.playing && away > 900.0f && g.M.phase==mg::Phase::Idle && g.cash == mg::kPocketMoney && g.warn < 0.0f && g.fail_t <= 0.0f) return;
+    if (!review.playing && away > 900.0f && g.M.phase==mg::Phase::Idle && player_cash() == mg::kPocketMoney && g.warn < 0.0f && g.fail_t <= 0.0f) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float s = hud::scale(disp.y);

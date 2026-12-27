@@ -433,7 +433,7 @@ void CarCrashSys::cars_collide(float dt) {
     // The race owns these live chassis. Do not also create a rigid
     // proxy, promote a copy or deliver the old box impulse for a pair.
     auto* race_field=sim && me.driving && allow_pair && eng.physics_->vehicle_is_cage() &&
-        !eng.physics_->vehicle_has_pair() ? prepare_race_field(&me) : nullptr;
+        !eng.physics_->vehicle_has_pair() ? eng.sys<RaceGameSys>().prepare_race_field(&me) : nullptr;
     eng.physics_->vehicle_race_field(race_field);
     auto pair_target=[&](const Car& o) {
         return allow_pair && !race_field && (o.agent>=0 ? eng.npc_ && !eng.npc_->replica() : !o.race && o.target);

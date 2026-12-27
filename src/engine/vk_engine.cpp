@@ -1019,17 +1019,17 @@ void VulkanEngine::run() {
             }
         }
         sys<StorySys>().story_input(in, frame_dt);                                    // (story/story.cpp: a story scene takes the keys - Esc / pad B skip it)
-        const bool replay=car_replay_tick(frame_dt);
+        const bool replay=sys<RaceGameSys>().car_replay_tick(frame_dt);
         // A busy swapchain can skip drawing. Never leave the review camera
         // or the recorded transforms installed across a frame boundary.
         struct RestoreReplay {
             VulkanEngine* engine;
-            ~RestoreReplay() { if (engine) engine->car_replay_restore(); }
+            ~RestoreReplay() { if (engine) engine->sys<RaceGameSys>().car_replay_restore(); }
         } restore_review{replay ? this : nullptr};
         if (!replay) {
         { CPU_SCOPE("up-phys-stream"); sys<SitesSys>().phys_stream_tick(); }                // (world.cpp: the static world's cells where they are needed, before anything asks the physics)
         { CPU_SCOPE("up-jeep"); jeep_tick(in, frame_dt); }           // (jeep.cpp: the driver's controls, before the physics)
-        sys<RaceGameSys>().minigame_drive(frame_dt);                                    // (places/race_game.cpp: a race car held on the grid, or driven by the crew)
+        sys<RaceGameSys>().minigame_drive(frame_dt);                                    // (levels/city/code/race_game.cpp: a race car held on the grid, or driven by the crew)
         { CPU_SCOPE("up-pilot"); sys<PilotSys>().pilot_tick(in, frame_dt); }          // (pilot.cpp: an aircraft's controls - the stick, the throttle, the gear, the view)
         { CPU_SCOPE("up-boat"); sys<SpeedboatsSys>().boat_tick(in, frame_dt); }            // (speedboat.cpp: a boat's throttle, wheel and view)
         { CPU_SCOPE("up-keys"); loop_handle_keys(in, frame_dt); }
@@ -1040,8 +1040,8 @@ void VulkanEngine::run() {
         { CPU_SCOPE("up-jeep-after"); sys<CarSeatsSys>().jeep_after_sim(frame_dt); }
         { CPU_SCOPE("up-boat-after"); sys<SpeedboatsSys>().boat_after(frame_dt); sys<CargoShipSys>().cargo_ship_after(frame_dt); sys<SpeedboatsSys>().boat_net_send(frame_dt); sys<YachtsSys>().harbor_life_tick(frame_dt); }
         { CPU_SCOPE("up-outdoor"); sys<OutdoorSys>().outdoor_tick(frame_dt); }          // (the yachts and all that flies: places/outdoor.cpp)
-        { CPU_SCOPE("up-minigame"); sys<RaceGameSys>().minigame_tick(frame_dt); }      // (the mini games: the race at the dirt track - places/race_game.cpp)
-        car_replay_record(frame_dt);
+        { CPU_SCOPE("up-minigame"); sys<RaceGameSys>().minigame_tick(frame_dt); }      // (the mini games: the race at the dirt track - levels/city/code/race_game.cpp)
+        sys<RaceGameSys>().car_replay_record(frame_dt);
         { CPU_SCOPE("up-net"); sys<CarStreamSys>().jeep_net_send(frame_dt); }           // (multiplayer: the cars simulated here, as they are now)
         { CPU_SCOPE("up-pilot-net"); sys<PilotSys>().pilot_net_send(frame_dt); }          // (... and the aircraft flown here: pilot.cpp)
 
@@ -1104,7 +1104,7 @@ void VulkanEngine::run() {
             if (!replay) { CPU_SCOPE("+ui-hud"); sys<HudSys>().build_hud_ui(); }
             { CPU_SCOPE("+ui-mp"); sys<MultiplayerSys>().mp_hud(); }
             if (!replay) { CPU_SCOPE("+ui-jeep"); sys<CarSeatsSys>().jeep_hud(); }
-            { CPU_SCOPE("+ui-minigame"); sys<RaceGameSys>().minigame_hud(); }                    // (a mini game's label, lights, places and results: places/race_game.cpp)
+            { CPU_SCOPE("+ui-minigame"); sys<RaceGameSys>().minigame_hud(); }                    // (a mini game's label, lights, places and results: levels/city/code/race_game.cpp)
             { CPU_SCOPE("+ui-talk"); sys<TalkSys>().talk_hud(); }                        // (people/talk.cpp: the [E] TALK prompt; in a talk the letterbox, subtitles, choices)
             { CPU_SCOPE("+ui-story"); sys<StorySys>().story_hud(); }                      // (story/story.cpp: a scene's letterbox, fades, title cards)
             sys<PilotSys>().world_sound_hud();                 // (F9: the list of the world's sounds)
@@ -1273,7 +1273,7 @@ void VulkanEngine::run() {
             hz_ms[4] = hz_mark(hz_t);
             collect_compose_effects();
             draw(img_index);
-            if (replay) { car_replay_restore(); restore_review.engine=nullptr; }
+            if (replay) { sys<RaceGameSys>().car_replay_restore(); restore_review.engine=nullptr; }
             hz_ms[5] = hz_mark(hz_t);
             for (int k = 0; k < 6; ++k) hitch_prev_[k] = hz_ms[k];
 
