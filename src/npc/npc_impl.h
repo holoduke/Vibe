@@ -62,7 +62,7 @@ constexpr float kIslandEase = 30.0f;       // m before (and after) the island ov
 constexpr float kCruise = 21.0f;            // m/s on the open road
 constexpr float kSiteSpeed = 4.2f;          // m/s on the site's ways
 constexpr float kBeachSeen = 45.0f;        // THE BEACH: nobody on foot appears or goes with a player this near (npc_people.cpp, npc_beach.cpp)
-constexpr float kBayRunUp = 8.8f;           // a bay can be turned into from the aisle when it lies this far along it (bay_curve)
+constexpr float kBayRunUp = 7.6f;           // a bay can be turned into from the aisle when it lies this far along it (bay_way)
 constexpr float kDecide = 90.0f;            // a car makes up its mind this far before the way in
 
 struct Rng {
@@ -177,6 +177,7 @@ struct Agent {
     }
     float walk_v = 0.0f;                 // how fast it walks now
     glm::vec2 hk_goal{0.0f};             // a hiker: where it is walking to (x, z)
+    glm::vec2 hk_was{0.0f}; float hk_still = 0.0f;      // ... where it last got half a metre further, and s it has walked since
     float hk_wait = 0.0f;                // ... standing still for this long (a rest, a look round)
     bool  hk_on = false;                 // ... it is somewhere in the land (not waiting to be put there)
     int   hk_trail = -1;                 // ... the walking trail he is on (World::set_trails; -1: over the open land),
@@ -209,6 +210,13 @@ struct Agent {
     std::vector<glm::vec3> path; float along = 0.0f; float path_len = 0.0f; bool reverse = false;
     std::vector<std::vector<glm::vec3>> legs;   // what it still has to drive on the site, the next at the back
     std::vector<uint8_t> legs_rev;
+    float bay_len = 0.0f;                       // the last metres of its way in that are the curve into its bay
+    float turn_len = 0.0f, exit_len = 0.0f;     // the last metres of its way in that are its turn, and the first of its way out that go with backing out: asked for as one (site_drive.cpp)
+    float back_len = 0.0f;                      // ... and how long the way back was
+    bool line_on = false; glm::vec2 line_off{0.0f}; float line_yaw = 0.0f;      // it drives on the line of its turn, and what it is still off it
+    bool held_back = false;                     // (on foot: he lets somebody by)
+    float site_wait = 0.0f, site_told = 0.0f;   // s it waits for somebody on foot; s it has done as the director told it
+    uint32_t lot_seen = 0;                      // who was parked round its bay when its turn was chosen (parked_by)
     int bay = -1, stop = -1;
     int riders[3] = { -1, -1, -1 }; int out = 0;       // its people, and how many are out of it
     float wait = 0.0f; bool decided = false; bool leaving = false; float stuck = 0.0f; float visit = 0.0f;
@@ -636,6 +644,7 @@ struct World::Impl {
     bool beach_car_takes(Agent& a, std::vector<Task>& plan); // (his hours are over: the way to his car's door and in)
     bool beach_car_step(Agent& c, float dt);                 // (step_car: true = nothing more to do this step)
     void beach_car_end(Agent& c);                            // (at the end of its path: in its bay, or up at the highway)
+    bool beach_car_relayed(Agent& c, float dt);      // (out on the road: a commuter drives it on - it is gone from here)
     void beach_car_home(Agent& c);                           // (out of the world, its people at home)
     void beach_car_stand(Agent& c, int bay);                 // (in its bay, its people on the beach - the site woke)
     void beach_cars_wake(uint8_t zone, bool awake);
@@ -953,6 +962,8 @@ struct World::Impl {
     void step_officer(Agent& a, float dt);
     // May this car pull out now to get past what holds it up? `want`: the speed it would
     // drive if it could. Gives whom it has to get past (`key`) and where it would drive (`lat_p`).
+    const class TrafficCentre* centre = nullptr;     // the lights' junctions (World::set_traffic_centre)
+    float lights_ahead(const Agent& c) const;        // m to the stop line it drives up to; 0 in the middle of the junction; 1e9 none within 150 m
     bool can_pass(const Agent& c, float want, int& key, float& lat_p) const;
     // May this car, stood in a jam, turn round here (A JAM)? The road straight, not by the
     // station's mouths, and the other lane free: nothing in it within 25 m, nothing coming
@@ -1050,12 +1061,29 @@ struct World::Impl {
     // `straighten`: added to the wheel's angle (+ = to the right) - coming to rest on a line, a
     // driver also turns the car to lie along it, not only to reach it.
     void drive(Agent& c, glm::vec3 target, float v_want, float dt, float straighten = 0.0f);
+    // DRIVING ON A SITE'S OWN WAYS (site_drive.cpp): by the car parks' director
+    VBox site_box(const Agent& c, float d) const;                    // its outline d metres further on its way
+    float site_speed(Agent& c, float v, float dt);                   // how fast it may go, v at most
+    struct Lot { std::vector<glm::vec3> in, out; std::vector<Place> bays; std::vector<char> open; const std::vector<glm::vec3>* way_in = nullptr; const std::vector<glm::vec3>* way_out = nullptr; };
+    Lot lot_of(const Agent& c) const;                                // the car park it uses: the aisle each way, its bays and which a car can use, the ways from and to the road
+    int lot_user(const Agent& c, size_t bay) const;
+    void lot_take(Agent& c, int bay);                                // this bay is his (-1: none)
+    int lot_pick(const Agent& c, const Lot& P);
+    void lot_in(Agent& c);                                           // its way into its bay, and back out to the road
+    void lot_out(Agent& c);
+    bool on_line(Agent& c) const;                                    // at a turn: can it go on along its line exactly?
+    void drive_line(Agent& c, float v, float dt);                    // ... and does
+    bool let_by(Agent& a, float dt);                                 // on foot: he waits before somebody's ground, or a car that waits for people
+    bool site_backs(Agent& c);                                       // in its bay: may it back out? (asked until it may)
+    void site_done(const Agent& c);                                  // off its ground: it is the others'
+    std::vector<glm::vec3> bay_way(const Agent& c, const Place& b, const std::vector<glm::vec3>& aisle, float& room, uint32_t* seen = nullptr) const;
+    uint32_t parked_by(const Agent& c, const Place& b, glm::vec2 t, std::vector<VBox>& beside, int& next) const;
+    bool lot_changed(const Agent& c, bool out) const;
     // A point `d` metres along a line; past its end, straight on the way it ended.
     glm::vec3 line_at(const std::vector<glm::vec3>& p, float d, float len) const;
     void begin_leg(Agent& c);
     void push_leg(Agent& c, std::vector<glm::vec3> pts, bool rev = false) { c.legs.insert(c.legs.begin(), smooth(std::move(pts))); c.legs_rev.insert(c.legs_rev.begin(), rev ? 1 : 0); }
     // The curve from the aisle into a bay (nose in), as driven forward.
-    std::vector<glm::vec3> bay_curve(const Place& b, const std::vector<glm::vec3>& aisle) const;
     bool visit_clear(const Agent& c,const Place& place) const;
     bool visit_accessible(const Agent& c) const;
     void release_visit(Agent& c);

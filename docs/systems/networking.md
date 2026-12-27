@@ -476,7 +476,7 @@ session's clock - `VIBE_SHOT_AT_MS`). Pictures and logs are in `build/trshot/` u
 into a server; so it writes down what its set-up made - `VIBE_DUMP_LEVEL=<path>`: the coast road's course
 (a point every 2.5 m), every site's nav file with its origin (the station, the pavilion, the pad, the
 gate's guards, the airfield, the quarry, the quarter), the soldiers' run, the junction with its approaches,
-the lights' heads, the seven booms. `build/vibe_server.exe assets/world/home.server.level 60 3` runs THAT
+the lights' heads, the seven booms (version 2, 2026-12-27: the zebras too, `zebra` lines). `build/vibe_server.exe assets/world/home.server.level 60 3` runs THAT
 world with no window: 222 agents (the
 station's, the sites', the highway's traffic), 3 lights, 7 booms, four pretended clients at the station, the
 pavilion, the pad and the gate, each told 85 - 100 entities in 0.7 - 2 kB/s; the world is sane after 400 steps.

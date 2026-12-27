@@ -783,7 +783,7 @@ ManLook man_look(const VehicleSpace& space, const VBox& me, const ManFollow& F, 
     return r;
 }
 
-float people_cap(const VehicleSpace& space, const VBox& me, glm::vec2 f, float v) {
+float people_cap(const VehicleSpace& space, const VBox& me, glm::vec2 f, float v, float keep) {
     float cap = 1e9f;
     const float range = me.hl + std::max(8.0f, std::min(v * 1.5f + v * v / 6.0f, 70.0f));
     std::vector<const VBox*> at;
@@ -811,17 +811,17 @@ float people_cap(const VehicleSpace& space, const VBox& me, glm::vec2 f, float v
         const bool cross = moving && (std::abs(l) < me.hw + 0.5f || (l < -w) != (l2 < -w) || (l > w) != (l2 > w) || std::abs(l2) < w);
         if (cross && std::max(a, a2) > me.hl - 0.3f) {
             const float sg = std::min(a, a2) - me.hl;
-            cap = std::min(cap, sg < 7.0f ? 0.0f : std::sqrt(7.0f * (sg - 7.0f)));
+            cap = std::min(cap, sg < keep ? 0.0f : std::sqrt(7.0f * (sg - keep)));
         }
         if (!moving && std::abs(l) < me.hw + 0.5f && gap < 8.0f) cap = std::min(cap, 1.2f);
     }
     return cap;
 }
 
-float people_step(float& look, float& cap, float& held, const VehicleSpace& space, const VBox& me, glm::vec2 fwd, float v, float dt) {
+float people_step(float& look, float& cap, float& held, const VehicleSpace& space, const VBox& me, glm::vec2 fwd, float v, float dt, float keep) {
     static const int kOff = std::getenv("VIBE_NO_PEOPLE_FIRST") ? std::atoi(std::getenv("VIBE_NO_PEOPLE_FIRST")) : 0;      // (1: off for all; 2: off for all but the commuters - a count of strikes without the rule)
     if (kOff == 1 || (kOff == 2 && vs_sys(me.key) != VSys::Commute)) return 1e9f;
-    if ((look -= dt) <= 0.0f) { look = 0.2f; cap = people_cap(space, me, fwd, v); }
+    if ((look -= dt) <= 0.0f) { look = 0.2f; cap = people_cap(space, me, fwd, v, keep); }
     held = (cap < 0.1f && v < 0.2f) ? held + dt : std::max(0.0f, held - 2.0f * dt);
     return cap < 0.1f && held > 8.0f ? 0.6f : cap;
 }

@@ -81,9 +81,6 @@ TEST_CASE("Passing clearance uses the sides when the bounding circles nearly tou
 TEST_CASE("Vehicle clearances agree with all four separating axes at every orientation", "[vehicle_space]") {
     auto reference=[](const VBox& a,const VBox& b) {
         const auto d=b.c-a.c;
-        const float reach=std::sqrt(a.hl*a.hl+a.hw*a.hw)+std::sqrt(b.hl*b.hl+b.hw*b.hw);
-        const float dl=glm::length(d);
-        if (dl>reach) return dl-reach;
         const auto af=a.fwd(),ar=a.right(),bf=b.fwd(),br=b.right();
         float best=-1e9f;
         for (auto axis:{af,ar,bf,br}) {
@@ -102,7 +99,11 @@ TEST_CASE("Vehicle clearances agree with all four separating axes at every orien
         pairs.emplace_back(a,b);
     }
     float error=0;
-    for (const auto& [a,b]:pairs) error=std::max(error,std::abs(reference(a,b)-npc::vs_gap(a,b)));
+    // (true up to kVsTrue; beyond it no less than that)
+    for (const auto& [a,b]:pairs) {
+        const float r=reference(a,b), g=npc::vs_gap(a,b);
+        error=std::max(error,r<npc::kVsTrue ? std::abs(r-g) : std::max(0.f,npc::kVsTrue-g));
+    }
     REQUIRE(error<.000005f);
     auto measure=[&](auto gap) {
         using Clock=std::chrono::steady_clock;

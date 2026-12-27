@@ -348,15 +348,16 @@ ManLook man_look(const VehicleSpace& space, const VBox& me, const ManFollow& F, 
 //    1.2 m of its flank (4 m/s more for every metre further off), and before that no faster than normal braking
 //    (3 m/s2) gets it down to that - a car on the highway lifts off before somebody on the verge;
 //  - one who WALKS onto its strip (now, or by the time it gets to him - two to six seconds at his pace): it stops 7 m before him, braking in
-//    good time (3.5 m/s2 from as far as it sees him);
+//    good time (3.5 m/s2 from as far as it sees him); `keep`: a car in a car park, at a walk, comes closer (3 m: from 7 m off it needed
+//    ten seconds to get past where people cross all the time, and never got them);
 //  - one who STANDS at its side is passed at a walk (1.2 m/s) - he waits for the car as it would for him.
 // 1e9: nobody near. The guard and each system's own look along its path stay what they were.
-float people_cap(const VehicleSpace& space, const VBox& me, glm::vec2 fwd, float v);
+float people_cap(const VehicleSpace& space, const VBox& me, glm::vec2 fwd, float v, float keep = 7.0f);
 // ... as every system calls it, each step: looked at five times a second (`look`, `cap`: the vehicle's own). And NOT
 // FOR GOOD: people who would walk across but cannot (a car in THEIR way) and a car stopped for them stood for good
 // in a car park's mouth - stopped by this rule for 8 s (`held`) it creeps (0.6 m/s): the guard lets it roll only
 // where its outline touches nobody, and at that pace nobody is struck.
-float people_step(float& look, float& cap, float& held, const VehicleSpace& space, const VBox& me, glm::vec2 fwd, float v, float dt);
+float people_step(float& look, float& cap, float& held, const VehicleSpace& space, const VBox& me, glm::vec2 fwd, float v, float dt, float keep = 7.0f);
 // Metres left to the plan's end.
 float man_left(const ManFollow& F);
 

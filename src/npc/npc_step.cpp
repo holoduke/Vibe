@@ -1,6 +1,7 @@
 // npc_step.cpp - The NPC engine's step: each agent's level of simulation (the brain), a car's step, the commuters' step, what is shown.
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/npc_impl.h"
+#include "npc/park_director.h"
 #include "npc/sports.h"
 #include "npc/tow_rule.h"
 #include "npc/truck_recovery.h"
@@ -100,6 +101,7 @@ bool World::Impl::cruise_far(Agent& c, float dt) {
         const glm::vec2 mid = glm::vec2(c.pos.x, c.pos.z) + glm::vec2(lf.x, lf.y) * (0.5f * reach);
         space->around(mid, 0.5f * reach + 25.0f, far_nb);
         for (const VBox* o : far_nb) if (o->flags & kVsPerson) return false;
+        if (space->director().anything_near(mid, 0.5f * reach)) return false;      // (nor where somebody turns: npc/park_director.h)
     }
     if (c.dir > 0 && site) {                                       // (the service station: the whole step makes up its mind, kDecide before the way in)
         float to_in = (s_in - c.s) * float(c.dir);
@@ -406,6 +408,17 @@ void World::Impl::step_car(Agent& c, float dt) {
                 v = std::min(v, std::sqrt(side / kappa + 2.0f * 2.2f * std::max(d - 14.0f, 0.0f)));
             }
         }
+        // (who is pulling out on to the road before it has claimed the next metres of it: npc/site_drive.cpp. It came up to his flank, and neither could go on)
+        if (space && !c.driverless && space->director().anything_near(glm::vec2(c.pos.x, c.pos.z), 20.0f + c.speed * c.speed / 6.0f)) {
+            const VBox now = vs_box_of(c);
+            ParkDirector::Mind mind{ 1e9f };                       // (on the road nobody waits out of courtesy)
+            const float room = space->director().drive(mind, now, c.speed * c.speed / 6.0f + 8.0f, 1e9f, dt, *space, [&](float ds) {
+                glm::vec3 q = c.pos; glm::vec2 qf = now.fwd();
+                lane_at(c, c.s + ds * float(c.dir), q, qf, c.lat);
+                return vs_box(now.key, q, yaw_of(qf), now.hl, now.hw);
+            });
+            if (room < 1e8f) v = std::min(v, std::sqrt(2.0f * 2.4f * std::max(room - 1.0f, 0.0f)));
+        }
         if (c.driverless || c.shaken > 0.0f) v = 0.0f;
         c.shaken = std::max(0.0f, c.shaken - dt);
         c.hard = !c.driverless && v < std::abs(c.speed) - 3.0f;                 // (far too fast for what is ahead: everything the brakes have)
@@ -427,9 +440,12 @@ void World::Impl::step_car(Agent& c, float dt) {
         c.pose = (c.driverless || c.call_out) ? Pose::Park : Pose::Drive;      // (a police car whose officer is out at a scene: nobody at the wheel)
         break; }
     case OnPath: {
+        // (a beach guest's car that is out on the quarter's road: from here a commuter drives it home, by the rules of the roads. Until
+        //  2026-12-27 it drove to where the road meets the highway and stood there, in the lane, for as long as a player was near.)
+        if (c.b_car && beach_car_relayed(c, dt)) break;
         // How far along its line it is: the nearest point of it, never backwards.
-        const glm::vec3 ref = c.reverse ? c.rear : c.pos;
-        for (int k = 0; k < 60 && c.along < c.path_len; ++k) {
+        const glm::vec3 ref = c.pos;
+        for (int k = 0; k < 60 && c.along < c.path_len && !c.line_on; ++k) {
             glm::vec3 d0;
             const glm::vec3 a = poly_at(c.path, c.along, d0), b = poly_at(c.path, std::min(c.along + 0.2f, c.path_len), d0);
             const glm::vec2 da(a.x - ref.x, a.z - ref.z), db(b.x - ref.x, b.z - ref.z);
@@ -442,68 +458,8 @@ void World::Impl::step_car(Agent& c, float dt) {
         if (last) v = std::min(9.0f, kSiteSpeed + std::max(0.0f, 14.0f - left) * 0.35f);
         else v = std::min(v, std::sqrt(2.0f * 1.2f * std::max(left, 0.0f)) + 0.25f);
         if (c.spook > 0.0f && c.v_base <= 0.0f) v = 0.0f;      // (THE CROWD: a shot near - it stops where it is, the driver ducks)
-        // (nor into somebody on foot: it waits - a car's people excepted, they are at its doors)
-        // (2026-12-01, "no ghosting. Never.": somebody it has waited for three seconds steps off its way, to the side he
-        //  is nearer, clear of its outline - step_person "STEPPING ASIDE". After 20 s this rough look - a straight 8 m box
-        //  ahead, which also meets people beside a curving way, sat on a bench - gives way to the exact one: THE GUARD
-        //  (npc/vehicle_space.h; this world's people are in the space) lets it roll only where its outline touches nobody.
-        //  Until then it drove on THROUGH whoever stood there.)
-        for (Agent& o : agents) {
-            if (o.kind != Kind::Person || o.hidden || o.car == me) continue;
-            const glm::vec2 to(o.pos.x - c.pos.x, o.pos.z - c.pos.z);
-            const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw)), r(std::cos(c.yaw), std::sin(c.yaw));
-            const float ahead = glm::dot(to, f) * (c.reverse ? -1.0f : 1.0f);
-            if (ahead > 0.0f && ahead < 8.0f && std::abs(to.x * f.y - to.y * f.x) < 1.55f && c.stuck < 20.0f) {
-                v = std::min(v, std::max(0.0f, (ahead - 3.6f) * 0.9f));
-                if (std::abs(c.speed) < 0.2f && c.stuck > 3.0f && o.aside <= 0.0f && o.pose != Pose::Sit && o.act == 0 && o.gone <= 0.0f) {
-                    const float lat = glm::dot(to, r);
-                    o.aside_dir = lat >= 0.0f ? r : -r;
-                    o.aside_go = std::max(0.0f, 1.55f + 0.5f - std::abs(lat));
-                    o.aside = 6.0f;
-                }
-            }
-        }
-        // (nor into a player on foot: the same - after 20 s the guard, the players on foot being in the space)
-        for (const glm::vec3& wk : all_w) {
-            if (std::abs(wk.y - c.pos.y) > 4.0f) continue;
-            const glm::vec2 to(wk.x - c.pos.x, wk.z - c.pos.z);
-            const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
-            const float ahead = glm::dot(to, f) * (c.reverse ? -1.0f : 1.0f);
-            if (ahead > 0.0f && ahead < 8.0f && std::abs(to.x * f.y - to.y * f.x) < 1.55f && c.stuck < 20.0f)
-                v = std::min(v, std::max(0.0f, (ahead - 3.6f) * 0.9f));
-        }
-        if (c.driverless) v = 0.0f;
-        // (not into another car on the site)
-        for (const Agent& o : agents) {
-            if (&o == &c || o.kind != Kind::Car || o.cs == Cruise || o.cs == Approach || o.cs == Parked) continue;
-            const glm::vec2 to(o.pos.x - c.pos.x, o.pos.z - c.pos.z);
-            const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
-            const float ahead = glm::dot(to, f) * (c.reverse ? -1.0f : 1.0f);
-            const float side = std::abs(to.x * f.y - to.y * f.x);
-            const bool yield = o.cs == OnPath ? int(&o - agents.data()) < me && side < 1.7f : side < 1.2f;
-            if (ahead > 0.5f && ahead < 8.0f && yield && c.stuck < 20.0f)
-                v = std::min(v, std::max(0.0f, (ahead - 5.5f) * 1.0f));
-        }
-        // (nor into a commuter's car: they use the station's parking aisle too - npc/commute.h)
-        if (commute) {
-            std::vector<glm::vec4> cn; commute->cars_near(c.pos, 10.0f, cn);
-            const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
-            for (const glm::vec4& o : cn) {
-                const glm::vec2 to(o.x - c.pos.x, o.y - c.pos.z);
-                const float ahead = glm::dot(to, f) * (c.reverse ? -1.0f : 1.0f);
-                if (ahead > 0.5f && ahead < 8.0f && std::abs(to.x * f.y - to.y * f.x) < 1.7f && c.stuck < 20.0f) v = std::min(v, std::max(0.0f, (ahead - 5.5f) * 1.0f));
-            }
-        }
-        // (out on to the road: not in front of a car that is nearly there)
-        if (last && left < 16.0f && left > 5.0f && c.stuck < 20.0f) {
-            for (const Agent& o : agents) {
-                if (o.kind != Kind::Car || (o.cs != Cruise && o.cs != Approach) || o.dir <= 0) continue;
-                float gap = s_out - o.s;
-                if (gap < -25.0f) gap += road.length;
-                if (gap > -25.0f && gap < std::abs(o.speed) * 4.0f + 10.0f) v = std::min(v, std::max(0.0f, (left - 6.0f) * 0.8f));
-            }
-        }
-        // (stood for twenty seconds: it goes, whoever is there - nothing may stand for good)
+        // what is before it, whose turn it is, its own turn into a bay, the road it pulls out on to: site_drive.cpp
+        v = c.driverless ? 0.0f : site_speed(c, v, dt);
         c.stuck = std::abs(c.speed) < 0.15f && left > 0.5f ? c.stuck + dt : std::max(0.0f, c.stuck - dt * 4.0f);
         const float look = c.reverse ? 2.0f : std::clamp(std::abs(c.speed) * 0.7f, 1.9f, 8.0f);
         float straighten = 0.0f;
@@ -512,16 +468,18 @@ void World::Impl::step_car(Agent& c, float dt) {
             poly_at(c.path, std::min(c.along + 0.8f, c.path_len), d1);
             straighten = std::clamp(1.1f * wrap_pi(yaw_of(glm::vec2(d1.x, d1.z)) - c.yaw), -0.35f, 0.35f) * (1.0f - left / 7.0f);
         }
-        drive(c, line_at(c.path, c.along + look, c.path_len), v, dt, straighten);
+        if (c.line_on) drive_line(c, v, dt);
+        else drive(c, line_at(c.path, c.along + look, c.path_len), v, dt, straighten);
         { glm::vec3 d0; c.pos.y = poly_at(c.path, c.along, d0).y; }
         c.pose = c.driverless ? Pose::Park : Pose::Drive;
         if (!c.driverless && left <= (last ? 0.6f : 0.12f)) {
             if (c.b_car && c.legs.empty()) { beach_car_end(c); }      // (THE BEACH GUESTS' CARS: in its bay, or up at the highway)
-            else if (!c.leaving) { arrive(c); }
-            else if (!c.legs.empty()) { begin_leg(c); }
+            else if (!c.leaving) { site_done(c); arrive(c); }
+            else if (!c.legs.empty()) { if (c.exit_len <= 0.0f) site_done(c); begin_leg(c); }
             else {                                   // back on the road
                 c.cs = Cruise; c.s = s_out; c.leaving = false; c.decided = true; c.reverse = false;
                 c.lat = c.lat_cmd = kLane; c.ov = 0; c.held = 0.0f;
+                site_done(c);
                 release_visit(c);
             }
         }
@@ -537,19 +495,7 @@ void World::Impl::step_car(Agent& c, float dt) {
                 std::string far = stops[size_t(c.stop)].kind; far.back() = 'b';
                 for (const Place& s : stops) if (s.kind == far && s.user >= 0 && s.user != me && agents[size_t(s.user)].cs == Waiting) blocked = true;
             }
-            // Neighbouring bays share the run-up. Let the first car clear it
-            // before backing a second car towards the first one.
-            if (c.bay >= 0 && !c.b_car && !c.legs_rev.empty() && c.legs_rev.back()) {
-                for (const Place& bay : bays) {
-                    if (bay.user < 0 || bay.user == me) continue;
-                    const Agent& other = agents[size_t(bay.user)];
-                    if (other.cs == OnPath && other.leaving && glm::distance(other.pos, c.pos) < 12.0f) {
-                        blocked = true;
-                        break;
-                    }
-                }
-            }
-            if (!blocked && !c.legs.empty()) { c.leaving = true; begin_leg(c); }
+            if (!blocked && !c.legs.empty()) { if (site_backs(c)) { c.leaving = true; c.held = 0.0f; begin_leg(c); } }      // (the ground it backs out over is asked for: npc/park_director.h)
             else if (c.legs.empty()) { c.cs = Parked; }
         }
         break; }
@@ -558,6 +504,7 @@ void World::Impl::step_car(Agent& c, float dt) {
 
 void World::Impl::step_commute() {
     { cost::Scope cs_(cost::Planner); planner.tick(); }      // (the plans that wait: so many nodes a step, in turn)
+    if (space) space->director().tick(kStep, *space);
     if (!commute || commute->count() == 0) return;
     c_others.clear();
     for (const Agent& a : agents) {
@@ -852,7 +799,7 @@ void World::Impl::step() {
                 continue;
             }
             o.aside_dir = lat >= 0.0f ? v->right() : -v->right();
-            o.aside_go = std::max(0.0f, v->hw + 0.7f - std::abs(lat));
+            o.aside_go = std::max(0.5f, v->hw + 0.7f - std::abs(lat));      // (its nose or its tail swings out to him: half a step at the least)
             o.aside = 5.0f;
         }
     }
@@ -887,7 +834,7 @@ void World::Impl::step() {
     for (size_t j=0;j<count;++j) {
         const size_t i=due[j];
         Agent& a=agents[i];
-        if (a.regional) continue;
+        if (a.regional || let_by(a,brain.dt(aslot[i]))) continue;
         step_person_at(a,brain.dt(aslot[i]));
         people_grid.move(int(i),a.pos);
     }

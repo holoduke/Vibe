@@ -158,7 +158,7 @@ void Server::step_roads(float dt, float fast) {
         npc_->set_walkers(feet,motion);
         npc_->set_eyes(eyes);
         npc_->set_eye_dirs(dirs);
-        npc_->set_space(S);
+        npc_->set_space(S); npc_->set_traffic_centre(&w_.centre);
         // what stands on the roads: the host process's list, and the bars as the last step left them
         std::vector<npc::Obstacle> obs = obstacles_;
         if (works_) works_->append_tow_obstacles(obs);

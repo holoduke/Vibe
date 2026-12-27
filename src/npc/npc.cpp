@@ -27,7 +27,7 @@ void World::Impl::vs_publish_person(const Agent& a) {
     const bool at_door = a.car >= 0 && (a.act == uint8_t(Act::CarEnter) || a.act == uint8_t(Act::CarExit));
     if (a.hidden || a.gone > 0.0f || a.asleep || in_bus || at_door || a.pos.y < -1000.0f) space->drop(key);
     else {
-        VBox b = vs_box(key, a.pos, a.yaw, 0.22f, 0.22f, a.speed, kVsPerson);
+        VBox b = vs_person(key, a.pos, a.yaw, a.speed);
         b.owner = a.cm_bus >= 0 ? vs_key(VSys::Traffic, uint32_t(a.cm_bus)) : a.car >= 0 ? vs_key(VSys::Traffic, uint32_t(a.car)) : 0u;      // (the bus he boards, the car he came in)
         space->put(b);
     }
@@ -69,7 +69,7 @@ void World::Impl::keep_out_of_vehicles(Agent& a) {
     // (no room there - a gap between cars too narrow for him: he does not go in, he stays where he was before this step;
     //  his own ways round - the stall rule - take him on another way)
     auto in_any = [&](glm::vec3 p) {
-        const auto body=vs_box(0,p,a.yaw,0.22f,0.22f);
+        const auto body=vs_person(0,p,a.yaw);
         for (const VBox* o:nb) if (vs_gap(body,*o)<-0.04f) return true;
         return false;
     };
@@ -1124,7 +1124,7 @@ std::string World::walk_state(int id) const {
     if (id < 0 || size_t(id) >= w.agents.size()) return "no agent (a commuter or a replica's)";
     const Agent& a = w.agents[size_t(id)];
     static const char* tn[] = { "GoNode", "GoPoint", "Sit", "Stand", "EnterCar", "DoAct" };
-    char b[256];
+    char b[320];
     const char* way = "other";
     int step = -1;
     if (a.fight || a.fight_back) way = "fight";
@@ -1133,8 +1133,9 @@ std::string World::walk_state(int id) const {
         if (t.type == GoNode) way = !a.nav_pts.empty() ? (a.nav_i + 1u >= a.nav_pts.size() && a.nav_tail ? "navmesh last bit off the mesh" : "navmesh") : t.step == 1 ? "navmesh waiting" : "site graph";
         else if (t.type == GoPoint) way = "GoPoint (to a seat or spot)";
     }
-    std::snprintf(b, sizeof(b), "role %d zone %d task %s step %d way '%s' corner %d of %d crowd %d node %d own height %.3f aside %.1f", int(a.role), int(a.zone),
-                  a.tasks.empty() ? "none" : tn[std::min<int>(int(a.tasks.back().type), 5)], step, way, int(a.nav_i), int(a.nav_pts.size()), int(a.crowd), int(a.at_node), double(a.pos.y), double(a.aside));
+    std::snprintf(b, sizeof(b), "role %d zone %d task %s step %d way '%s' corner %d of %d crowd %d node %d own height %.3f aside %.1f, mood %d taken %d gone %.0f act %d talk %d%s", int(a.role), int(a.zone),
+                  a.tasks.empty() ? "none" : tn[std::min<int>(int(a.tasks.back().type), 5)], step, way, int(a.nav_i), int(a.nav_pts.size()), int(a.crowd), int(a.at_node), double(a.pos.y), double(a.aside),
+                  int(a.mood), int(a.taken), double(a.gone), int(a.act), int(a.talk_hold), a.hidden ? " hidden" : a.asleep ? " asleep" : "");
     return b;
 }
 World::NavCount World::nav_count() {
@@ -1301,7 +1302,7 @@ int World::set_player_seats(const std::vector<int>& held) {
 void World::set_solid(std::function<bool(glm::vec3, float)> solid) { d_->solid = std::move(solid); if (d_->commute) d_->commute->set_solid(d_->solid); }
 Manoeuvre& World::planner() { return d_->planner; }
 void World::set_land(const PlanLand& land) { d_->land = land; d_->planner.set_land(land); if (d_->commute) d_->commute->set_land(land); }
-void World::set_traffic_centre(TrafficCentre* centre) { if (d_->commute) d_->commute->set_centre(centre); }
+void World::set_traffic_centre(TrafficCentre* centre) { d_->centre = centre; if (d_->commute) d_->commute->set_centre(centre); }
 void World::set_crossings(Crossings* crossings) { d_->crossings = crossings; if (d_->commute) d_->commute->set_crossings(crossings); }
 int  World::roads_closed() const { return d_->commute ? d_->commute->roads_closed() : 0; }
 void World::set_road_lines(const std::vector<RoadGraph::LineIn>& lines) {

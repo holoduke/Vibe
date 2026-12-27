@@ -133,6 +133,10 @@ public:
     int  pushed() const;
     // Taken by a player (k: the car's view number from base, even): one that stands or barely rolls
     // (kTakeSpeed) leaves the commuters' world, its driver runs off (commute.cpp "TAKEN BY A PLAYER").
+    // Another system's car that is out on the road, on one of the lanes here (a beach guest's, on the way home): a commuter who is at home
+    // drives it on, from where it is and as fast as it goes, to his own garage. The same car: `look` is what it looks like until he
+    // is home. False: it is on no lane, or nobody can (it stays the other system's).
+    bool take_over(glm::vec3 pos, float yaw, float v, uint8_t look);
     bool can_take(int k) const;
     bool take(int k);
     // THE CROWD (npc/crowd.h): a shot or a blast at `at`: those on foot within `r` run the rest of their

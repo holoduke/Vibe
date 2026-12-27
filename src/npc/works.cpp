@@ -315,7 +315,7 @@ struct Works::Impl {
         for (int v = 0; v < kVehicles; ++v) { if (T.car[v].gone > 0.0f) space->drop(key_of(t, v)); else space->put(box_of(t, v, T.car[v])); }
         for (int c = 0; c < kCrew; ++c) {
             const Walker& W = T.crew[c];
-            if (W.shown) { VBox b = vs_box(man_key(t, c), W.pos, W.yaw, 0.22f, 0.22f, W.speed, kVsPerson); b.owner = key_of(t, Van); space->put(b); }
+            if (W.shown) { VBox b = vs_person(man_key(t, c), W.pos, W.yaw, W.speed); b.owner = key_of(t, Van); space->put(b); }
             else space->drop(man_key(t, c));
         }
         for (int c = 0; c < kCones; ++c) {

@@ -494,6 +494,7 @@ add_library(vibe_core STATIC
     src/npc/npc_traffic.cpp
     src/npc/npc_station.cpp
     src/npc/npc_step.cpp
+    src/npc/site_drive.cpp
     src/npc/npc_crowd.cpp
     src/npc/commute.cpp
     src/npc/road_graph.cpp
@@ -562,7 +563,7 @@ add_library(vibe_server_core STATIC
 )
 target_link_libraries(vibe_server_core PUBLIC vibe_core)
 # Windowless listener, scripted clients and replication benchmarks.
-add_executable(vibe_server tools/server/exercise.cpp tools/server/server_main.cpp tools/server/crowd.cpp tools/server/listener.cpp
+add_executable(vibe_server tools/server/exercise.cpp tools/server/server_main.cpp tools/server/crowd.cpp tools/server/listener.cpp tools/server/traffic_sim.cpp
     src/engine/vk_engine/net/server_world.cpp src/engine/jobs.cpp src/engine/island_traffic.cpp
     src/engine/net/net.cpp src/engine/log.cpp
     src/engine/physics_world.cpp src/engine/thread_prio.cpp src/engine/cpu_prof.cpp

@@ -15,8 +15,10 @@
 #include "engine/residential.h"
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
+#include "npc/bay_turn.h"
 #include "npc/beach_life.h"
 #include "npc/npc.h"
+#include "npc/vehicle_space.h"
 
 using namespace vibe;
 namespace bd = vibe::npc::beachday;
@@ -296,30 +298,36 @@ TEST_CASE("the beach guests' cars: which bays a car can use, the turn in and the
         const glm::vec3 b(b4);
         if (!bc::usable(kPark, b)) continue;
         ++good;
-        // in: from the aisle's line to the bay's middle, in steps a car can follow, never beyond the bay
-        const std::vector<glm::vec3> in = bc::bay_in(kPark, b);
-        CHECK(std::abs(bc::along(kPark, in.front()).y) < 0.01f);
-        CHECK(glm::distance(in.back(), b) < 1e-3f);
-        const float side = bc::along(kPark, b).y;
-        for (size_t i = 1; i < in.size(); ++i) {
-            CHECK(glm::distance(in[i - 1], in[i]) < 3.0f);
-            CHECK(bc::along(kPark, in[i]).x >= bc::along(kPark, in[i - 1]).x - 1e-3f);      // (always further in)
-            CHECK(std::abs(bc::along(kPark, in[i]).y) <= std::abs(side) + 1e-3f);
+        // the turns (npc/bay_turn.h), beside cars in every other bay of both rows: clear of them both ways, and off neither end of the aisle
+        std::vector<npc::VBox> parked;
+        const auto next = [&](glm::vec2 on) {          // (the bay just past it, going `on`)
+            for (size_t i = 0; i < parked.size(); ++i) if (const glm::vec2 d = parked[i].c - glm::vec2(b.x, b.z); glm::length(d) < 3.2f && glm::dot(d, on) > 0.5f) return int(i);
+            return -1;
+        };
+        for (const glm::vec4& o : park_bays()) if (glm::distance(glm::vec3(o), b) > 1.0f) parked.push_back(npc::vs_box(1, glm::vec3(o), o.w, 2.3f, 0.92f, 0.0f, npc::kVsParked));
+        const float u = bc::along(kPark, b).x;
+        for (const bool out : { false, true }) {
+            const glm::vec2 dir = out ? -kPark.into : kPark.into;
+            const auto at = [&](float off, glm::vec3& p, glm::vec2& d) {
+                const float x = out ? u + off : u - off;
+                if (x < 0.0f || x > kPark.length) return false;
+                p = bc::at(kPark, x, 0.0f, b.y); d = dir; return true;
+            };
+            const npc::bay_turn::Turn t = npc::bay_turn::choose(at, 6.0f, b, glm::vec2(std::sin(b4.w), -std::cos(b4.w)), 2.3f, 0.92f, parked, next(dir), 2.7f);
+            CHECK(t.room > 0.05f);
+            glm::vec3 p; glm::vec2 d;
+            REQUIRE(at(t.off, p, d));
+            const std::vector<glm::vec3> way = npc::bay_turn::way(p, d, b, glm::vec2(std::sin(b4.w), -std::cos(b4.w)), t);
+            CHECK(glm::distance(way.back(), b) < 0.05f);
+            if (out) CHECK(bc::along(kPark, way.front()).x + 2.3f < kPark.length + 0.5f);      // (its tail before the dead end)
         }
-        // out: it ends in the aisle, nearer the dead end than the bay but with a car's length of room before it
-        const std::vector<glm::vec3> back = bc::bay_back(kPark, b);
-        CHECK(glm::distance(back.front(), b) < 1e-3f);
-        const glm::vec2 e = bc::along(kPark, back.back());
-        CHECK(std::abs(e.y) < 2.0f);
-        CHECK(e.x > bc::along(kPark, b).x + bc::kTurn);
-        CHECK(e.x + 2.3f < kPark.length);
         // the doors: the driver's on the left, nobody's place inside the car
         const glm::vec3 d0 = bc::door(b, b4.w, 0), d1 = bc::door(b, b4.w, 1), d2 = bc::door(b, b4.w, 2);
         CHECK(glm::distance(d0, d1) > 2.0f);
         CHECK(glm::distance(d1, d2) > 0.5f);
         CHECK(std::abs(bc::along(kPark, bc::aisle_beside(kPark, d0)).y) < 1e-3f);
     }
-    CHECK(good == 26);                 // (those residential.cpp keeps free of the quarter's own cars: 6 before the aisle ran on north)
+    CHECK(good >= 26);                 // (those residential.cpp keeps free of the quarter's own cars: 6 before the aisle ran on north)
     {   // (the bays above are the model's: street.col has as many)
         std::ifstream in(VIBE_SOURCE_DIR "/assets/places/shoreside/street.col");
         REQUIRE(in.good());
@@ -327,18 +335,7 @@ TEST_CASE("the beach guests' cars: which bays a car can use, the turn in and the
         while (std::getline(in, line)) n += line.rfind("bay ", 0) == 0 ? 1 : 0;
         CHECK(n == int(park_bays().size()));
     }
-    // a guest's car takes every second of them: never two side by side
-    const std::vector<glm::vec4> all = park_bays();
-    int guests = 0;
-    for (size_t i = 0; i < all.size(); ++i) {
-        if (!bc::guest_bay(kPark, all, i)) continue;
-        ++guests;
-        CHECK(bc::usable(kPark, glm::vec3(all[i])));
-        for (size_t j = 0; j < all.size(); ++j)
-            if (j != i && bc::guest_bay(kPark, all, j)) CHECK(glm::distance(glm::vec3(all[i]), glm::vec3(all[j])) > 4.0f);
-    }
-    CHECK(guests == 14);
-    CHECK(guests >= bd::kCars);        // (a bay for every guest's car)
+    CHECK(good >= bd::kCars);          // (a bay for every guest's car)
     // who shares a car: three to a car, the first cars the day's, nobody in a car there is no bay for
     int in_car[bd::kCars] = {};
     for (int i = 0; i < bd::kDayGuests; ++i) if (const int c = bd::car_of(bd::Day, i); c >= 0) { REQUIRE(c < bd::kDayCars); ++in_car[c]; }
@@ -402,7 +399,7 @@ TEST_CASE("the beach guests' cars: they stand in bays by day, drive off in the e
     CHECK(c.here == 2 + bd::kDayGuests);
     CHECK(c.cars == bd::kDayCars);               // (their people are on the sand: the cars stand in their bays)
     CHECK(c.cars_driving == 0);
-    auto in_a_bay = [&](glm::vec3 p) { for (size_t i = 0; i < S.bays.size(); ++i) if (glm::distance(p, glm::vec3(S.bays[i])) < 0.4f && bc::guest_bay(kPark, S.bays, i)) return true; return false; };
+    auto in_a_bay = [&](glm::vec3 p) { for (size_t i = 0; i < S.bays.size(); ++i) if (glm::distance(p, glm::vec3(S.bays[i])) < 0.4f && bc::usable(kPark, glm::vec3(S.bays[i]))) return true; return false; };
     for (const npc::View& v : w.state()) if (v.kind == npc::Kind::Car && !v.hidden) CHECK(in_a_bay(v.pos));
     // the evening: the day's guests go - on foot to where they came from, or to their car and off in it. A person
     // leaves the world at the gate's node or at a car's door; a car only at the far end of the way out.

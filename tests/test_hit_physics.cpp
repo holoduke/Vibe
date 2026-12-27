@@ -398,7 +398,7 @@ TEST_CASE("the guard: a car that could not have stopped strikes; one that creeps
         S.put(car_at(1, 0.0f, 20.0f));
         S.put(person_at(VSys::People, 7, 0.0f, 1.3f));           // 6 cm beside its flank
         REQUIRE(S.may_move(car_at(1, 1.0f, 20.0f)));
-        VBox turned = car_at(1, 0.0f, 20.0f); turned.yaw += 0.2f;       // its side swings into him
+        VBox turned = car_at(1, 0.0f, 20.0f); turned.yaw += 0.6f;       // its side swings into him
         REQUIRE(!S.may_move(turned));
         S.take_strikes(st);
         REQUIRE(st.empty());

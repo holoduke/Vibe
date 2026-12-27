@@ -7,7 +7,9 @@
 //   * the coast road's course (points every 2.5 m at the lane's height: npc::Road),
 //   * every site's nav file with its origin, in the order they were given (the first: the service station),
 //   * the soldiers' run,
-//   * the junctions with their approaches, the lights' heads, the booms.
+//   * the junctions with their approaches (which streams go together, which turn has a green of its own, whose way
+//     meets nobody's: until 2026-12-27 those were left out, and on a server no left turn ever had its green),
+//     the lights' heads, the booms, the zebras.
 // `vibe_server assets/world/home.server.level` runs the real station, road, lights and booms with no window.
 // Written by the game with VIBE_DUMP_LEVEL=<path> (vk_engine/net_audit.cpp), once the world stands; write it
 // again whenever a road, a site, a light or a gate moved (the file's first line carries the count it checks).
@@ -35,6 +37,7 @@ struct Level {
     std::vector<npc::TcJunction> junctions;
     std::vector<LightHead> lights;
     std::vector<GateBar> gates;
+    std::vector<npc::CrossingDef> crossings;    // the zebras (npc/crossing.h)
 };
 
 // What stands now, as a level (the engine's dump): the road is asked every `road_step` m.
