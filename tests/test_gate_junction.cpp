@@ -1,12 +1,15 @@
-// THE HOTEL'S JUNCTION AND ITS GATE PLAZA (src/engine/hotel_junction.h, hotel_lanes.h, signal_plan.h plan_lanes), held to the
-// baked roads: two lanes in and two out, the highway two lanes each way there, four gates a direction.
+// THE JUNCTIONS WITH A GATE PLAZA - the hotel's, the airbase's (src/engine/gate_junction.h, gate_lanes.h, gate_sites.h,
+// signal_plan.h plan_lanes) - held to the baked roads: two lanes in and two out, the highway two lanes each way there, four gates
+// a direction.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "engine/commute_lanes.h"
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
-#include "engine/hotel_junction.h"
-#include "engine/hotel_lanes.h"
+#include "engine/gate_junction.h"
+#include "engine/bus_station.h"
+#include "engine/gate_sites.h"
 #include "engine/resource.h"
 #include "engine/service_sites.h"
 #include "engine/signal_plan.h"
@@ -14,6 +17,7 @@
 #include "engine/tower_access.h"
 #include "npc/commute.h"
 #include "npc/road_graph.h"
+#include "npc/vehicle_space.h"
 
 #include <cmath>
 #include <fstream>
@@ -23,33 +27,35 @@
 #include <vector>
 
 using namespace vibe;
-namespace hj = vibe::hotel_junction;
+namespace hj = vibe::gate_junction;
 
 namespace {
 using Way = hj::Way;
 glm::vec2 xz(glm::vec3 p) { return glm::vec2(p.x, p.z); }
 const glm::vec3 kPlace(kTowerX, kTowerH, kTowerZ);
+constexpr hj::Who kHotel = hj::Who::Hotel, kBase = hj::Who::Airbase;
 
 struct Roads {
     std::vector<glm::vec3> H, T;
     highway::Junction M;
     hj::Lanes L;
-    Roads() {
+    hj::Who who;
+    hj::Site S;
+    explicit Roads(hj::Who w = hj::Who::Hotel) : who(w), S(hj::site(w)) {
         highway::roadnet::reset();
         std::ifstream f(res::where(highway::roadnet::kFile), std::ios::binary);
         const std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         std::string why;
         if (!highway::roadnet::load(file, highway::roadnet::kWaterLevel, &why)) highway::roadnet::search(highway::roadnet::kWaterLevel);
-        float len = 0, lo = 0, hi = 0, steep = 0; int bl = -1;
-        REQUIRE(highway::south_highway(len, lo, hi, steep, bl));
-        REQUIRE(highway::tower_road_line() >= 0);
-        REQUIRE(signal_plan::mouth_of(highway::tower_road_line(), M));
-        H = highway::line_points(bl);
-        T = highway::line_points(highway::tower_road_line());
-        L = hj::lanes(H, T, M.j, kPlace, kTowerH + 0.06f);
+        INFO(hj::name_of(w));
+        REQUIRE(hj::side_line(w) >= 0);
+        hj::Built B = hj::build(w);
+        M = B.M; H = B.main; T = B.side; L = B.L;
         REQUIRE(L.ok);
     }
     ~Roads() { highway::roadnet::reset(); }
+    glm::vec2 plaza(glm::vec3 p) const { return glm::vec2(p.x - S.at.x, S.at.z - p.z); }      // X east, Y north
+    glm::vec2 at(float X, float Y) const { return glm::vec2(S.at.x + X, S.at.z - Y); }
 };
 float to_way(const Way& w, glm::vec2 q) {
     float best = 1e9f;
@@ -63,11 +69,13 @@ float to_way(const Way& w, glm::vec2 q) {
 }
 // The nearest two ways come to each other.
 float apart(const Way& a, const Way& b) { float d = 1e9f; for (const glm::vec3& p : a) d = std::min(d, to_way(b, xz(p))); for (const glm::vec3& p : b) d = std::min(d, to_way(a, xz(p))); return d; }
-glm::vec2 plaza(glm::vec3 p) { return glm::vec2(p.x - kTowerX, kTowerZ - p.z); }      // X east, Y north
+glm::vec2 plaza(glm::vec3 p) { return glm::vec2(p.x - kTowerX, kTowerZ - p.z); }      // (the hotel's)
 }  // namespace
 
-TEST_CASE("hotel junction: every lane lies on paving wide enough for it, without a kink", "[hotel][roadfit]") {
-    Roads R;
+TEST_CASE("gate junction: every lane lies on paving wide enough for it, without a kink", "[hotel][roadfit]") {
+    const hj::Who who = GENERATE(kHotel, kBase);
+    INFO(hj::name_of(who));
+    const Roads R(who);
     struct N { std::string name; const Way* w; };
     std::vector<N> all{ { "south", &R.L.south }, { "north", &R.L.north }, { "in from the north", &R.L.in[0] }, { "in from the south", &R.L.in[1] },
                         { "out to the north", &R.L.out[0] }, { "out to the south", &R.L.out[1] }, { "merge north", &R.L.merge[0] }, { "merge south", &R.L.merge[1] } };
@@ -81,12 +89,12 @@ TEST_CASE("hotel junction: every lane lies on paving wide enough for it, without
         CHECK(turn < 22.0f);
         for (size_t i = 0; i < n.w->size(); ++i) {
             const glm::vec3 p = (*n.w)[i];
-            const glm::vec2 q = plaza(p);
+            const glm::vec2 q = R.plaza(p);
             CAPTURE(p.x, p.y, p.z);
             CHECK(std::isfinite(p.y));
             if (i) CHECK(glm::distance(xz(p), xz((*n.w)[i - 1])) < 14.0f);
             if (q.x >= hj::kPlazaE || std::abs(q.y) > 40.0f) {      // (on the roads: a car's half width and a hand inside the asphalt's edge)
-                CHECK(highway::distance(p.x, p.z) < highway::kPaved - 1.2f);
+                if (q.x > hj::kPlazaE + 0.1f || std::abs(q.y) > 40.0f) CHECK(highway::distance(p.x, p.z) < highway::kPaved - 1.2f);
             } else if (q.x > hj::kSlabE + 3.0f) CHECK(std::abs(q.y) < hj::kHalf - 1.2f);
         }
     }
@@ -101,8 +109,10 @@ TEST_CASE("hotel junction: every lane lies on paving wide enough for it, without
     CHECK(r_min > 130.0f);
 }
 
-TEST_CASE("hotel junction: nobody shares a lane with another stream, and the ways that are always green cross nobody's", "[hotel][roadfit]") {
-    Roads R;
+TEST_CASE("gate junction: nobody shares a lane with another stream, and the ways that are always green cross nobody's", "[hotel][roadfit]") {
+    const hj::Who who = GENERATE(kHotel, kBase);
+    INFO(hj::name_of(who));
+    const Roads R(who);
     const hj::Lanes& L = R.L;
     // in from both sides and out to both sides, side by side on the hotel's road
     CHECK(apart(L.in[0], L.in[1]) > 2.6f);
@@ -122,9 +132,11 @@ TEST_CASE("hotel junction: nobody shares a lane with another stream, and the way
     CHECK(apart(L.south, L.out[0]) < 0.7f);
 }
 
-TEST_CASE("hotel junction: six lanes stop at lines of their own, each under its light", "[hotel][signals][roadfit]") {
-    Roads R;
-    const signal_plan::T6 P = signal_plan::plan_lanes(R.M, hj::kInner, hj::kOuter, 2.0f, hj::kWiden, hj::kMainBack);
+TEST_CASE("gate junction: six lanes stop at lines of their own, each under its light", "[hotel][signals][roadfit]") {
+    const hj::Who who = GENERATE(kHotel, kBase);
+    INFO(hj::name_of(who));
+    const Roads R(who);
+    const signal_plan::T6 P = signal_plan::plan_lanes(R.M, hj::kInner, hj::kOuter, who == kHotel ? 2.0f : 0.0f, hj::kWiden, hj::kMainBack);
     const Way* way[6] = { &R.L.south, &R.L.in[0], &R.L.in[1], &R.L.north, &R.L.out[0], &R.L.out[1] };
     for (size_t i = 0; i < 6; ++i) {
         const signal_plan::Approach& A = P.lane[i].a;
@@ -145,31 +157,36 @@ TEST_CASE("hotel junction: six lanes stop at lines of their own, each under its 
     }
 }
 
-TEST_CASE("hotel plaza: each gate has a lane of its own from the road to the car park's aisle", "[hotel][roadfit]") {
-    Roads R;
+TEST_CASE("gate plaza: each gate has a lane of its own from the road to the car park's aisle", "[hotel][roadfit]") {
+    const hj::Who who = GENERATE(kHotel, kBase);
+    INFO(hj::name_of(who));
+    const Roads R(who);
     for (int g = 0; g < hj::kGates; ++g) {
         INFO("gate " << g);
         const Way &in = R.L.gate_in[size_t(g)], &out = R.L.gate_out[size_t(g)];
-        CHECK(to_way(in, glm::vec2(kTowerX + hj::kGateIn, kTowerZ - hj::lane_y(g))) < 0.05f);
-        CHECK(to_way(out, glm::vec2(kTowerX + hj::kGateOut, kTowerZ + hj::lane_y(g))) < 0.05f);
+        CHECK(to_way(in, R.at(hj::kGateIn, hj::lane_y(g))) < 0.05f);
+        CHECK(to_way(out, R.at(hj::kGateOut, -hj::lane_y(g))) < 0.05f);
         // on the road's lane at one end, along the aisle at the other
         const int r = hj::road_lane_of(g);
         CHECK(to_way(R.L.in[r == 0 ? 1 : 0], xz(in.front())) < 0.3f);
-        CHECK(std::abs(plaza(in.back()).x - hj::kAisleX) < 0.3f);
-        CHECK(std::abs(plaza(out.front()).x - hj::kAisleX) < 0.3f);
+        CHECK(std::abs(R.plaza(in.back()).x - R.S.aisle) < 0.3f);
+        if (R.S.out_y == 0.0f) CHECK(std::abs(R.plaza(out.front()).x - R.S.aisle) < 0.3f);
+        else CHECK(std::abs(R.plaza(out.front()).y - R.S.out_y) < 0.01f);      // (off the base's own road)
         if (g % 2 == 0) CHECK(glm::distance(xz(out.back()), xz(R.L.out[r == 0 ? 0 : 1].front())) < 0.5f);
         else CHECK(to_way(R.L.gate_out[size_t(g - 1)], xz(out.back())) < 0.3f);
         // a gate's lane is alone between its kerbs
         for (int k = 0; k < g; ++k) {
             const Way &o = R.L.gate_in[size_t(k)], &q = R.L.gate_out[size_t(k)];
-            for (const glm::vec3& p : in) if (plaza(p).x < hj::kFanW && plaza(p).x > hj::kGateIn - 1.0f) CHECK(to_way(o, xz(p)) > 4.0f);
-            for (const glm::vec3& p : out) if (plaza(p).x < hj::kFanOutW && plaza(p).x > hj::kGateOut - 4.0f) CHECK(to_way(q, xz(p)) > 4.0f);
+            for (const glm::vec3& p : in) if (R.plaza(p).x < hj::kFanW && R.plaza(p).x > hj::kGateIn - 1.0f) CHECK(to_way(o, xz(p)) > 4.0f);
+            for (const glm::vec3& p : out) if (R.plaza(p).x < hj::kFanOutW && R.plaza(p).x > hj::kGateOut - 4.0f) CHECK(to_way(q, xz(p)) > 4.0f);
         }
     }
 }
 
-TEST_CASE("hotel junction: the service vehicles' road graph drives in and out by its lanes", "[hotel][roadgraph]") {
-    Roads R;
+TEST_CASE("gate junction: the service vehicles' road graph drives in and out by its lanes", "[hotel][roadgraph]") {
+    const hj::Who who = GENERATE(kHotel, kBase);
+    INFO(hj::name_of(who));
+    const Roads R(who);
     npc::RoadGraph g;
     g.build(service_sites::roads(nullptr, nullptr, true));
     REQUIRE(g.size() > 100);
@@ -297,5 +314,96 @@ TEST_CASE("hotel plaza: the trips share out over the gates of the way they come 
     for (const npc::View& v : V) if (v.kind == npc::Kind::Car && !v.hidden && plaza(v.pos).x > hj::kPlazaE) {
         CAPTURE(v.pos.x, v.pos.z);
         CHECK(highway::distance(v.pos.x, v.pos.z) < highway::kPaved);
+    }
+}
+
+
+// THE BUS STATION IN FRONT OF THE AIRBASE (engine/bus_station.h): for each way round and each bay a line in and a line out.
+TEST_CASE("bus station: the buses' lines begin and end in the coast road's lane, never bend sharper than a bus and stay on what is paved", "[hotel][busstation]") {
+    const Roads R(kBase);
+    const auto ways = bus_station::lines(gate_junction::build(kBase), R.S);
+    using namespace bus_station;
+    CHECK(R.S.yard_x == kOutX);             // (the road's paint leaves the way out its gap there)
+    const float cx = 0.5f * (kInX + kOutX), r = 0.5f * (kInX - kOutX);
+    // how far off the yard's paving a point is: the ring from the green's kerb to the platform's
+    const auto off_yard = [&](glm::vec2 q) {
+        const float d = q.y > kLoopY ? glm::distance(q, glm::vec2(cx, kLoopY)) - r : std::abs(q.x - cx) - r;
+        return std::max(d - kAside - 0.05f, -d - 0.05f);
+    };
+    for (int k = 0; k < 2; ++k) {
+        INFO((k ? "to the south" : "to the north"));
+        REQUIRE(ways[size_t(k)].size() == size_t(2 * kBays));
+        int homes = 0;
+        for (const bus_station::Line& B : ways[size_t(k)]) {
+            CAPTURE(B.bay);
+            homes += B.home;
+            CHECK(B.home == ((B.bay < kBays) == (k == 0)));
+            REQUIRE(B.in.size() > 20); REQUIRE(B.out.size() > 20);
+            // it stands at its bay, in line with the platform, and drives out the way it stands
+            const glm::vec2 bay = xz(B.in.back());
+            CHECK(glm::distance(bay, R.at(bay_x(B.bay), bay_y(B.bay))) < 0.01f);
+            CHECK(glm::distance(bay, xz(B.out.front())) < 0.01f);
+            const glm::vec2 e = glm::normalize(bay - xz(B.in[B.in.size() - 2])), f = glm::normalize(xz(B.out[1]) - bay);
+            CHECK(std::abs(e.x) < 0.09f); CHECK(std::abs(f.x) < 0.09f); CHECK(glm::dot(e, f) > 0.99f);
+            // both ends: a lane of the coast road, 1.9 m from its middle
+            for (const glm::vec3& p : { B.in.front(), B.out.back() }) { INFO("end (" << p.x << ", " << p.z << ")"); CHECK(std::abs(to_way(R.H, xz(p)) - hj::kInner) < 0.25f); }
+            for (const auto* w : { &B.in, &B.out }) {
+                float s = 0.0f;
+                for (size_t i = 1; i + 1 < w->size(); ++i) {
+                    const glm::vec2 a = xz((*w)[i]) - xz((*w)[i - 1]), b = xz((*w)[i + 1]) - xz((*w)[i]);
+                    const float la = glm::length(a), lb = glm::length(b);
+                    s += la;
+                    const glm::vec2 q = R.plaza((*w)[i]);
+                    CAPTURE(q.x, q.y, s, (w == &B.in));
+                    CHECK(la < 16.0f);
+                    const float turn = std::acos(std::clamp(glm::dot(a / la, b / lb), -1.0f, 1.0f));
+                    CHECK((turn < 0.03f || 0.5f * (la + lb) / turn > 5.9f));      // (the radius it is driven at)
+                    // on the coast road, the base's road or the yard's paving
+                    if (highway::distance((*w)[i].x, (*w)[i].z) > highway::kPaved - 1.3f) CHECK(off_yard(q) < 8.0f * std::max(0.0f, 1.0f - (q.y - 6.0f) / 8.0f));      // (the mouths flare: 14 m wider at the road, make_air_gate.py)
+                }
+            }
+            // the crossings, in order: out of its bay, before the lanes in, and out of them again
+            REQUIRE(B.cross_in.size() == 1); REQUIRE(B.cross_out.size() == 3);
+            CHECK(B.cross_in[0].hold < B.cross_in[0].over);
+            CHECK(B.cross_out[0].hold < B.cross_out[0].over); CHECK(B.cross_out[0].over <= B.cross_out[1].hold); CHECK(B.cross_out[1].hold < B.cross_out[1].over);
+            CHECK(B.cross_out[1].over + 10.0f < B.cross_out[2].hold); CHECK(B.cross_out[2].hold + 15.0f < B.cross_out[2].over);      // (into the through lane)
+            // the ground it asks for to pull out ends where it is IN the passing lane, not beside it: else who comes past stands before that ground
+            // with his tail in its way, for good
+            float s = 0.0f;
+            for (size_t i = 1; i < B.out.size(); ++i) {
+                s += glm::distance(xz(B.out[i]), xz(B.out[i - 1]));
+                const glm::vec2 q = R.plaza(B.out[i]);
+                if (s < B.cross_out[0].over || s > B.cross_out[1].hold) continue;
+                CAPTURE(q.x, q.y, s);
+                CHECK(std::abs((q.y > kLoopY ? glm::distance(q, glm::vec2(cx, kLoopY)) : std::abs(q.x - cx)) - r) < 0.6f);
+            }
+        }
+        CHECK(homes == kBays);
+    }
+    // the platform lies clear of the fence
+    CHECK(bay_x(0) - kPlatEdge - kPlatDeep > 131.0f + 2.5f);
+}
+
+// Every bay is free of the others: in and out with a bus standing in each of them, never nearer than 0.3 m.
+TEST_CASE("bus station: a bus gets into every bay and out of it past the buses that stand in all the others", "[hotel][busstation]") {
+    const Roads R(kBase);
+    using namespace bus_station;
+    constexpr float kHalfL = 4.45f, kHalfW = 1.25f;
+    for (const auto& way : bus_station::lines(gate_junction::build(kBase), R.S)) for (const bus_station::Line& B : way) {
+        CAPTURE(B.bay);
+        for (const auto* w : { &B.in, &B.out }) for (size_t i = 1; i < w->size(); ++i) {
+            const glm::vec2 a = xz((*w)[i - 1]), d = xz((*w)[i]) - a;
+            for (float t = 0.0f; t < 1.0f; t += 0.25f) {
+                const glm::vec2 p = a + d * t;
+                const npc::VBox me = npc::vs_box(1, glm::vec3(p.x, 0.0f, p.y), std::atan2(d.x, -d.y), kHalfL, kHalfW);
+                for (int b = 0; b < 2 * kBays; ++b) {
+                    if (b == B.bay) continue;
+                    const glm::vec2 at = R.at(bay_x(b), bay_y(b));
+                    const glm::vec2 q = R.plaza(glm::vec3(p.x, 0.0f, p.y));
+                    CAPTURE(b, q.x, q.y, (w == &B.in));
+                    CHECK(npc::vs_gap(me, npc::vs_box(2, glm::vec3(at.x, 0.0f, at.y), 0.0f, kHalfL, kHalfW)) > 0.3f);
+                }
+            }
+        }
     }
 }

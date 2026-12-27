@@ -13,6 +13,7 @@
 // To add another kind of roadside object: make it in build_stretch(). No colliders yet.
 // What of it breaks (signs, lamps, reflector posts: 2026-12-04) is listed for roadside_break.cpp at "WHAT BREAKS".
 #include "engine/vk_engine/internal.h"
+#include "engine/bus_line.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
@@ -65,50 +66,6 @@ const northbank::Rails& northbank::rails() {
         return result;
     }();
     return rails;
-}
-
-// THE BUS'S PLACES on the coast road (internal.h): the two it had (kBusStopHints: the airfield's road,
-// the launch pad's car park) and, since 2026-12-03, one where the mine's haul road leaves the coast road
-// ("make also a busstop near exit to mining road") - 60 m along the coast road from that T, on the side of
-// it where the ground beside the road lies flatter (a stop either side of the road needs both verges).
-// `mine_work`: where who gets out there goes - the haul road's verge, 30 m up it.
-// VIBE_NO_MINE_STOP=1: the two only.
-std::vector<glm::vec2> bus_stop_hints(float wl, glm::vec3* mine_work) {
-    static std::vector<glm::vec2> hints;
-    static glm::vec3 work(0.0f);
-    if (hints.empty()) {
-        hints.assign(kBusStopHints, kBusStopHints + 2);
-        // THE AIRFIELD'S STOPS AWAY FROM ITS MOUTH (2026-12-07, traced with VIBE_TRACE_CAR: the two stood 12 m either side of
-        // the junction's middle - the northbound bus loaded INSIDE the junction, past its stop line, and the southbound
-        // cars swung out round their bus into the middle of the road just where the left turn into the airfield waits).
-        // Now the place is kAirfieldStopNorth metres north along the coast road: the northbound stop well beyond the junction,
-        // the southbound one well before its stop line.
-        // The people who get out walk to the gate as before.
-        if (highway::ready() && !highway::line_points(0).empty()) {
-            const std::vector<glm::vec3>& C = highway::line_points(0);
-            size_t ci = 0; float cd = 1e30f;
-            for (size_t i = 0; i < C.size(); ++i) { const float d = glm::distance(glm::vec2(C[i].x, C[i].z), kBusStopHints[0]); if (d < cd) { cd = d; ci = i; } }
-            const int north = ci + 1 < C.size() && C[ci + 1].z < C[ci].z ? 1 : -1;      // (the way along the points that goes north)
-            float gone = 0.0f; long i = long(ci);
-            while (gone < kAirfieldStopNorth && i + north >= 0 && i + north < long(C.size())) { gone += glm::distance(glm::vec2(C[size_t(i)].x, C[size_t(i)].z), glm::vec2(C[size_t(i + north)].x, C[size_t(i + north)].z)); i += north; }
-            if (cd < 30.0f && gone >= kAirfieldStopNorth) hints[0] = glm::vec2(C[size_t(i)].x, C[size_t(i)].z);
-        }
-        // (signs round 2: WHERE it is - and its bay - is the road's own business now: highway.cpp mine_stop, Junction kBay)
-        const int ql = highway::road_line("quarry/haul");
-        glm::vec2 at(0.0f);
-        if (ql >= 0 && highway::mine_stop(at)) {
-            const std::vector<glm::vec3>& Q = highway::line_points(ql);
-            auto xz = [](glm::vec3 p) { return glm::vec2(p.x, p.z); };
-            hints.push_back(at);
-            size_t k = 0; float up = 0.0f;
-            while (k + 1 < Q.size() && up < 30.0f) { up += glm::distance(xz(Q[k]), xz(Q[k + 1])); ++k; }
-            const glm::vec2 d = glm::normalize(xz(Q[k]) - xz(Q[k > 0 ? k - 1 : 0])), n(-d.y, d.x);
-            work = Q[k] + glm::vec3(n.x, 0.0f, n.y) * 7.5f;
-            (void)wl;
-        }
-    }
-    if (mine_work) *mine_work = work;
-    return hints;
 }
 
 namespace {
@@ -393,7 +350,7 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
         else return false;
         return true;
     };
-    in.points["bus_stop"] = bus_stop_hints(wl);
+    in.points["bus_stop"] = bus_stop_hints();
     for (const highway::BusPlace& b : highway::bus_places()) in.points["bus_stop"].push_back(b.at);      // (the packages' stops: place_roads.h `busstop`)
     for (const highway::Junction& jn : highway::junctions()) if (jn.bus_bay()) in.points["bus_bay"].push_back(jn.j);      // (its paving reaches further: no sign's foot along it)
     // (a bridge: at the point, or within two points of it either way - the foot stands 7 m to the side)
@@ -670,11 +627,11 @@ void make_stations(glm::vec3 base, float wl) {
         const glm::vec2 f = jn.j + jn.w * su + right * sv;
         if (jn_station >= 0) g_signs.push_back({ jn_station, glm::vec3(f.x, highway::junction_lane_h(jn, su) - 0.05f, f.y), jn.w });
     }
-    // The bus's places (internal.h kBusStopHints): a stop either side of the road, 12 m before and
+    // The bus's places (bus_stop_hints): a stop either side of the road, 12 m before and
     // after the nearest point, each 9 m long on a strip 3.4 m deep from the verge - no guard rail
     // along them (2026-11-30: it ran between the kerb and the shelter), no lamp or reflector post
     // in them. Both sides, 24 m (six stations) either way of that point.
-    for (const glm::vec2& hint : bus_stop_hints(wl)) {
+    for (const glm::vec2& hint : bus_stop_hints()) {
         size_t k = 0; float bd = 1e30f;
         for (size_t i = 0; i < g_st.size(); ++i) {
             const glm::vec2 r = glm::vec2(g_st[i].p.x, g_st[i].p.z) - hint;

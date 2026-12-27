@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1464 hooks.
+1461 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -15,7 +15,6 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_AIM_FOV` | `engine/vk_engine/render/world_render.cpp` |  |  |
 | `VIBE_AIRFIELD_JET_LAND` | `engine/vk_engine/places/airfield.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
 | `VIBE_AIRFIELD_JET_SOON` | `engine/vk_engine/places/airfield.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
-| `VIBE_AIRFIELD_LIGHTS_TOWER` | `engine/island_traffic.cpp`, `engine/vk_engine/places/signals.cpp` | 2026-12-07, the third round: split phases - signals.cpp; VIBE_AIRFIELD_LIGHTS_TOWER=1: the tower's two, the left turn in giving way to the southbound lane | The airfield's mouth, third round: the staff lane, a quicker way out (2026-12-07, agent "gate") |
 | `VIBE_AIRFIELD_ROLLOUT` | `engine/vk_engine/places/airfield.cpp` |  | The aircraft: exhaust and afterburner, wheels and struts, shadows (2026-11-27, night) |
 | `VIBE_AIRFIELD_RUNUP` | `engine/vk_engine/places/airfield.cpp` | VIBE_AIRFIELD_RUNUP=1: an engine run-up on the brakes, held | The aircraft: exhaust and afterburner, wheels and struts, shadows (2026-11-27, night) |
 | `VIBE_AIRFIELD_SEARCH` | `engine/vk_engine/places/world.cpp` | where the airfield could go: vk_engine/airfield.cpp | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
@@ -664,7 +663,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_LIVE_ENGINE` | `engine/world_sound.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_LOD_FADE` | `engine/vk_engine/render/mesh_part_cull.cpp` | Batched parts only, and only with the pre-pass's dither shader. VIBE_NO_LOD_FADE=1: none. | World sound and live engines (2026-11-30) |
 | `VIBE_NO_LOW_PRIORITY` | `engine/jobs.cpp` | VIBE_NO_LOW_PRIORITY=1: the loaders at normal priority, as before 2026-12-01 - to compare | World sound and live engines (2026-11-30) |
-| `VIBE_NO_MALL_BUS` | `engine/vk_engine/npc_world.cpp` | VIBE_NO_MALL_BUS=1: the bus does not stop at the shopping centre (three places, as before) | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
+| `VIBE_NO_MALL_BUS` | `engine/bus_line.cpp` | VIBE_NO_MALL_BUS=1: the bus does not stop at the shopping centre (three places, as before) | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_NO_MALL_SIGNALS` | `engine/island_traffic.cpp`, `engine/vk_engine/places/signals.cpp` | VIBE_NO_MALL_SIGNALS=1: no lights at the shopping centre's junctions (its turns out give way). | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_NO_MALL_TRAFFIC` | `engine/island_traffic.cpp`, `engine/vk_engine/places/residential.cpp` | VIBE_NO_MALL_TRAFFIC=1: nobody drives to the shopping centre (its roads and car park as before: empty of traffic). | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_NO_MBRICKS` | `engine/vk_engine/player/mbricks_player.cpp` | VIBE_NO_MBRICKS=1: the player's body on motion matching alone (no MotionBricks, the model never loaded) | `src/engine/vk_engine/` by topic |
@@ -706,7 +705,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_PIPELINE_CACHE` | `engine/vk_engine/core/pipelines_setup.cpp`, `engine/vk_engine/loader_screen.cpp` |  | First start: shaders compile while you play |
 | `VIBE_NO_PIT_LANE` | `engine/highway.cpp` | VIBE_NO_PIT_LANE=1: the race track's pit lane is not laid as dirt (the pit stands as before 2026-12-07's ground) | The ground as drawn, the race track's pit lane, the spotters' terrace (2026-12-07, agent "ground") |
 | `VIBE_NO_PLACE` | `engine/vk_engine/npc_world.cpp`, `engine/island_traffic.cpp`, `engine/place_package.cpp` +4 | VIBE_NO_PLACE=<id>[,<id>..] or a `without` line of world_sources.txt | In the engine |
-| `VIBE_NO_PLACE_PACKAGES` | `engine/vk_engine/npc_world.cpp`, `engine/island_traffic.cpp`, `engine/vk_engine/people/custody_world.cpp` +6 | VIBE_NO_PLACE_PACKAGES=1: no place package's model or sidecar is placed (their outlines and ground are in the level file all the same) | The plane spotters' viewpoint (item 18) |
+| `VIBE_NO_PLACE_PACKAGES` | `engine/vk_engine/npc_world.cpp`, `engine/bus_line.cpp`, `engine/island_traffic.cpp` +7 | VIBE_NO_PLACE_PACKAGES=1: no place package's model or sidecar is placed (their outlines and ground are in the level file all the same) | The plane spotters' viewpoint (item 18) |
 | `VIBE_NO_PLACE_STREAM` | `engine/vk_engine/places/castle_mesh.cpp` |  | Places stream (2026-12-04, second round of the start-up work) |
 | `VIBE_NO_PLACE_TRAFFIC` | `engine/place_traffic.cpp` | VIBE_NO_PLACE_TRAFFIC=1: nobody drives to the packages with a traffic file | The specification (format 2; `engine/place_package.h` is the reader, tests `[package]` `[pkglevels]`) |
 | `VIBE_NO_PLAN` | `npc/commute.cpp`, `npc/medic.cpp`, `npc/npc_impl.h` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
@@ -799,8 +798,6 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SPOTTING` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/vehicles/car_models.cpp` | station: everybody before keeps his number. VIBE_NO_SPOTTING=1 (or no packages): none. | The plane spotters' viewpoint (item 18) |
 | `VIBE_NO_SPRAY` | `engine/vk_engine/water/water_spray.cpp` |  | Breaking waves at the beach |
 | `VIBE_NO_SSDM` | `engine/vk_engine/render/ssdm.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
-| `VIBE_NO_STAFF_LANE` | `engine/island_traffic.cpp`, `engine/vk_engine/places/gates.cpp` | VIBE_NO_STAFF_LANE=1: the airbase without its staff lane's boom and its commuters' lane (the model stays): the gate as before. | The airfield's mouth, third round: the staff lane, a quicker way out (2026-12-07, agent "gate") |
-| `VIBE_NO_STAFF_PARK` | `engine/island_traffic.cpp` | VIBE_NO_STAFF_PARK=1: as before. | The staff car park (item 25) |
 | `VIBE_NO_STARTUP_CACHE` | `engine/startup_cache.h` |  | Startup and measurement (2026-12-17) |
 | `VIBE_NO_STATIC_CLUSTERS` | `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_STATION_GAP` | `engine/highway.cpp` |  | Road joins, third look (2026-12-04) |

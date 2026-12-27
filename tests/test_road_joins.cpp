@@ -28,15 +28,14 @@ const road_joins::Join* find(const std::vector<road_joins::Join>& t, const char*
 TEST_CASE("every junction record gives its joins, at the highway's asphalt edge", "[joins]") {
     using highway::Junction;
     road_joins::Net net;
-    net.jn = { rec(Junction::kLane, { 0, 0 }, { -1, 0 }), rec(Junction::kMouth, { 100, 0 }, { -1, 0 }, 1.0f, Junction::kTagAirfield),
-               rec(Junction::kMouth, { 200, 0 }, { -1, 0 }, 0.65f, Junction::kTagLaunch), rec(Junction::kGap, { 300, 0 }, { -1, 0 }, 14.0f / 5.5f),
+    net.jn = { rec(Junction::kLane, { 0, 0 }, { -1, 0 }), rec(Junction::kMouth, { 200, 0 }, { -1, 0 }, 0.65f, Junction::kTagLaunch), rec(Junction::kGap, { 300, 0 }, { -1, 0 }, 14.0f / 5.5f),
                rec(Junction::kEnd, { 400, 50 }, { 0, 1 }), rec(Junction::kDirtMouth, { 500, 0 }, { 0, -1 }), rec(Junction::kSideMouth, { 600, 0 }, { 1, 0 }),
                rec(Junction::kBay, { 700, 0 }, { 1, 0 }, 3.0f) };
-    net.jn[7].hs[0] = 12.0f; net.jn[7].hs[1] = -12.0f;
-    net.jn_name = { "", "", "", "", "tower", "", "shoreside", "" };
+    net.jn[6].hs[0] = 12.0f; net.jn[6].hs[1] = -12.0f;
+    net.jn_name = { "", "", "", "tower", "", "shoreside", "" };
     const auto t = road_joins::table(net);
-    REQUIRE(t.size() == 12);          // (a mouth is two: the highway's edge and the model's road; the station two; a bay two)
-    for (const char* n : { "lane_mouth", "airfield_mouth", "airfield_road", "launch_mouth", "launch_road", "station_a", "station_b", "tower_gate", "quarry_mouth", "shoreside_mouth", "bus_bay_a", "bus_bay_b" })
+    REQUIRE(t.size() == 10);          // (a mouth is two: the highway's edge and the model's road; the station two; a bay two)
+    for (const char* n : { "lane_mouth", "launch_mouth", "launch_road", "station_a", "station_b", "tower_gate", "quarry_mouth", "shoreside_mouth", "bus_bay_a", "bus_bay_b" })
         CHECK(find(t, n) != nullptr);
     const auto* lm = find(t, "lane_mouth");
     REQUIRE(lm);
@@ -166,14 +165,13 @@ TEST_CASE("a model's paving goes under the ground's road at a fitted join, and o
     using highway::Junction;
     Net net;
     net.jn = { rec(Junction::kGap, { 300, 0 }, { -1, 0 }, 14.0f / 5.5f), rec(Junction::kEnd, { 400, 50 }, { 0, 1 }), rec(Junction::kEnd, { 500, 50 }, { 0, 1 }),
-               rec(Junction::kMouth, { 100, 0 }, { -1, 0 }, 1.0f, Junction::kTagAirfield), rec(Junction::kMouth, { 200, 0 }, { -1, 0 }, 0.65f, Junction::kTagLaunch) };
+               rec(Junction::kMouth, { 200, 0 }, { -1, 0 }, 0.65f, Junction::kTagLaunch) };
     net.jn_name = { "", "shoreside", "depot", "", "" };
     const auto t = table(net);
     // which joins are fitted: a gap, a road's end at a plot, the launch road - not a slab with its own threshold, not the airfield's
     CHECK(find(t, "station_a")->half > 14.0f);
     CHECK(find(t, "shoreside_gate")->half > 0.0f);
     CHECK(find(t, "depot_gate")->half == 0.0f);          // (a concrete yard with its own edge)
-    CHECK(find(t, "airfield_mouth")->half == 0.0f);
     CHECK(find(t, "launch_mouth")->half > 0.0f);
     CHECK(find(t, "launch_road")->half == 0.0f);
     const Join& g = *find(t, "shoreside_gate");          // seam at (400, 50), side B toward +z

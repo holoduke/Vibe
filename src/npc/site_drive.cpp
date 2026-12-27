@@ -100,23 +100,35 @@ float World::Impl::site_speed(Agent& c, float v, float dt) {
         if (turn_at <= 0.0f || (D.ask(key, turn_at, ground) && turn_at < stops + 0.6f)) D.moving(key, -turn_at, ground);
         else if (!D.find(key)->given) v = std::min(v, to_speed(turn_at - 0.6f));
     }
-    const bool turns = backs || off || turn_at <= 0.0f;
+    bool turns = backs || off || turn_at <= 0.0f;
     float want = std::min(stops + 3.5f, backs || !c.leaving ? left : left + 6.0f);
-    // (out on to the road: not in front of whoever is nearly there, of any system; the longer it waits, the shorter the gap it takes)
-    if (c.leaving && c.legs.empty() && !c.b_car && left < 16.0f && left > 5.0f) {
-        const float t = std::max(kGapLeast, kGapTime - 0.04f * c.held);
-        std::vector<const VBox*> near; space->around(now.c, 75.0f, near);
-        bool comes = false;
-        for (const VBox* o : near) {
-            if (comes || o->key == key || (o->flags & (kVsPerson | kVsParked)) || std::abs(o->y - now.y) > 4.0f) continue;
-            const float speed = glm::length(o->vel);
-            float s = 0.0f, off = 0.0f, dist = 0.0f;
-            if (speed < 1.0f || !locate(glm::vec3(o->c.x, o->y, o->c.y), s_out, s, off, dist) || off < 0.3f || off > kLane + 2.0f) continue;
-            const float gap = sdiff(s_out, s);
-            comes = gap > -4.0f && gap < speed * t + 6.0f;
+    // OUT ON TO THE ROAD: the way from where its nose is still clear of the lane to where it is in it is a ground, as any way over a road. It goes when
+    // nobody is nearly there, of any system (the longer it waits, the shorter the gap it takes), or when somebody has let it in; from then on it
+    // is its own. (Until 2026-12-27 it looked for a gap only, and who did not move was nobody: a bus braked for its nose, which it
+    // took for a gap - and stood beside the bus, each in the other's way, and the coast road behind them.)
+    const float before = left - (out_clear + now.hl - kOutHalf);
+    if (c.leaving && c.legs.empty() && !c.b_car && !off && before < ParkDirector::kAsk) {
+        const auto ground = [&] { return turn_in(now, c.path, left - std::max(before, 0.0f)); };
+        const ParkDirector::Ground* mine = D.find(key);
+        if (mine && mine->moving) D.moving(key, -before, ground);
+        else {
+            const float t = std::max(kGapLeast, kGapTime - 0.04f * c.held);
+            std::vector<const VBox*> near; space->around(now.c, 75.0f, near);
+            bool comes = false;
+            for (const VBox* o : near) {
+                if (comes || o->key == key || (o->flags & (kVsPerson | kVsParked)) || std::abs(o->y - now.y) > 4.0f) continue;
+                const float speed = glm::length(o->vel);
+                float s = 0.0f, side = 0.0f, dist = 0.0f;
+                if (speed < 1.0f || !locate(glm::vec3(o->c.x, o->y, o->c.y), s_out, s, side, dist) || side < 0.3f || side > kLane + 2.0f) continue;
+                const float gap = sdiff(s_out, s);
+                comes = gap > -4.0f && gap < speed * t + 6.0f;
+            }
+            const bool given = D.ask(key, std::max(before, 0.0f), ground, true);      // (who stands on it, or is about to be there, is the director's to see)
+            c.held = comes || !given ? c.held + dt : c.held;
+            if (given && !comes && before < stops + 0.6f) D.moving(key, -before, ground);
+            else if (!given || comes) { v = std::min(v, to_speed(before)); want = std::min(want, std::max(before, 0.0f)); }      // (and claims none of the road)
         }
-        c.held = comes ? c.held + dt : c.held;
-        if (comes) { v = std::min(v, to_speed(left - 6.0f)); want = std::min(want, std::max(left - 6.0f, 0.0f)); }      // (and claims none of the road)
+        turns |= D.find(key)->moving;
     }
     const bool creeps = c.site_wait > kPatient;
     uint32_t by = 0;

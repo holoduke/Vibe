@@ -167,79 +167,58 @@ def gate_lamp(mat):
 SCAN = 'g_scan'       # (rocket.cpp kMats: a lit cyan)
 
 
-def scanner():
-    """The airbase's scanner: an arch over the road, sensor masts along the bay of the lane that goes in, the
-    bay's outline lit on the road, the first boom's housing. Origin: the road's middle, the bay's middle.
-    +X: back along the road (out of the base), +Y: the side of the lane that goes in (it is 6 m wide).
-    The bay: X -8 (the second boom, on the base's island) .. +7.5 (the first boom, here)."""
-    W = 6.9
+def lane_scanner():
+    """A SCANNER OVER ONE LANE (2026-12-27, the airbase's gate plaza: a portal at each of its four ways in - until then one arch over
+    the whole road). It stands over the middle of the car that waits at the boom, its legs on the islands either side. Origin: the
+    lane's middle; +X back along the lane, +Y the lane's right. The inside is 3.6 m wide and 3.95 m high."""
+    W, H = 2.05, 3.95
     for s in (1.0, -1.0):
-        y0, y1 = sorted((s * (W - 0.4), s * (W + 0.4)))
-        rbox(DARK, (-0.5, y0, -D), (0.5, y1, 5.6), 0.06)                       # the arch's leg
-        rbox(METAL, (-0.62, y0 - 0.08, -D), (0.62, y1 + 0.08, 0.5), 0.05)      # its foot
-        yi = s * (W - 0.4)
-        ya, yb = sorted((yi - s * 0.02, yi))
-        box(SCAN, (-0.14, ya, 0.7), (0.14, yb, 5.3))                           # a lit strip down its inner face
-        for z in (1.4, 2.4, 3.4, 4.4):                                         # the sensors: dark lenses on it
-            lo, hi = sorted((yi - s * 0.03, yi))
-            box('g_black', (-0.2, lo, z - 0.09), (0.2, hi, z + 0.09))
-    rbox(DARK, (-0.55, -W - 0.4, 5.6), (0.55, W + 0.4, 6.25), 0.06)            # the beam
-    box(METAL, (-0.6, -W - 0.45, 5.9), (0.6, W + 0.45, 5.96))
-    box(SCAN, (-0.16, 0.5, 5.575), (0.16, 6.0, 5.6))                           # lit under it, over the bay
-    box('o_light', (-0.3, -5.6, 5.575), (0.3, -0.6, 5.6))                      # a plain light over the lane out
-    # the sensor masts along the bay's outer side, leaning in at the top
-    for x in (-5.6, -2.8, 2.8, 5.6):
-        rbox(DARK, (x - 0.14, 6.25, -D), (x + 0.14, 6.55, 3.5), 0.04)
-        box(SCAN, (x - 0.05, 6.23, 0.5), (x + 0.05, 6.25, 3.3))
-        rbox(DARK, (x - 0.2, 5.75, 3.5), (x + 0.2, 6.6, 3.66), 0.03)
-        box(SCAN, (x - 0.12, 5.8, 3.48), (x + 0.12, 6.2, 3.5))
-    # ... and low ones on the middle of the road (between the lanes)
-    for x in (-4.2, 0.0, 4.2):
-        rbox(DARK, (x - 0.12, -0.15, -D), (x + 0.12, 0.15, 1.1), 0.04)
-        box(SCAN, (x - 0.05, 0.15, 0.25), (x + 0.05, 0.17, 1.0))
-    # the bay on the road: its outline lit, bars across it
-    for y in (0.55, 5.95):
-        box(SCAN, (-7.6, y - 0.04, 0.012), (7.1, y + 0.04, 0.03))
-    for x in (-7.6, 7.1):
-        box(SCAN, (x - 0.04, 0.55, 0.012), (x + 0.04, 5.95, 0.03))
-    for i in range(9):
-        x = -6.0 + 1.5 * i
-        box('g_line', (x - 0.06, 0.9, 0.012), (x + 0.06, 5.6, 0.022))
-    # the first boom's housing, on the bay's outer side (the boom: boom(5.8), hinged at (7.5, 6.3, 0.95))
-    hx, hy = 7.5, 6.6
-    rbox('g_yellow', (hx - 0.22, hy - 0.22, -D), (hx + 0.22, hy + 0.22, 1.1), 0.03)
-    box(DARK, (hx - 0.24, hy - 0.24, 1.1), (hx + 0.24, hy + 0.24, 1.14))
-    cyl(DARK, (hx, hy - 0.3, 0.95), (hx, hy, 0.95), 0.06, 8)
-    cyl(DARK, (hx, 0.35, -D), (hx, 0.35, 0.86), 0.05, 8)                       # where its tip rests
+        y0, y1 = sorted((s * (W - 0.15), s * (W + 0.15)))
+        rbox(DARK, (-0.24, y0, -D), (0.24, y1, H), 0.04)
+        rbox(METAL, (-0.31, y0 - 0.05, -D), (0.31, y1 + 0.05, 0.42), 0.03)
+        yi = s * (W - 0.15)
+        ya, yb = sorted((yi - s * 0.015, yi))
+        box(SCAN, (-0.05, ya, 0.6), (0.05, yb, H - 0.2))                       # a lit strip down its inner face
+        for z in (0.95, 1.6, 2.25, 2.9):                                       # the sensors either side of it
+            for x in (-0.15, 0.15):
+                lo, hi = sorted((yi - s * 0.02, yi))
+                box('g_black', (x - 0.05, lo, z - 0.07), (x + 0.05, hi, z + 0.07))
+        # a camera on an arm, down at the plate
+        yo = s * (W - 0.05)
+        cyl(DARK, (0.24, yo, H - 0.35), (0.62, yo - s * 0.12, H - 0.42), 0.025, 8)
+        rbox(METAL, (0.55, yo - s * 0.12 - 0.07, H - 0.52), (0.85, yo - s * 0.12 + 0.07, H - 0.38), 0.02)
+        box('g_black', (0.85, yo - s * 0.12 - 0.05, H - 0.50), (0.856, yo - s * 0.12 + 0.05, H - 0.40))
+    rbox(DARK, (-0.28, -W - 0.15, H), (0.28, W + 0.15, H + 0.36), 0.05)        # the beam
+    box(METAL, (-0.30, -W - 0.17, H + 0.15), (0.30, W + 0.17, H + 0.18))
+    box(SCAN, (-0.06, -W + 0.35, H - 0.015), (0.06, W - 0.35, H))              # lit under it
+    # the bay on the road: its outline lit where the car stands
+    for y in (-1.42, 1.42): box(SCAN, (-2.4, y - 0.03, 0.010), (2.4, y + 0.03, 0.022))
+    for x in (-2.4, 2.4): box(SCAN, (x - 0.03, -1.42, 0.010), (x + 0.03, 1.42, 0.022))
 
 
-def scan_ring():
-    """The plane of light that runs along the car in the bay: a lit frame across the lane. The engine moves it."""
-    y0, y1, z0, z1, t = 0.6, 5.9, 0.12, 3.9, 0.035
-    box(SCAN, (-t, y0, z0), (t, y0 + 0.07, z1)); box(SCAN, (-t, y1 - 0.07, z0), (t, y1, z1))
-    box(SCAN, (-t, y0, z1 - 0.07), (t, y1, z1)); box(SCAN, (-t, y0, z0), (t, y1, z0 + 0.07))
-    for z in (1.0, 1.9, 2.8):
-        box(SCAN, (-0.01, y0, z - 0.012), (0.01, y1, z + 0.012))
+def lane_ring():
+    """Its plane of light: a lit frame across the lane that the engine runs along the car."""
+    y0, y1, z0, z1, t = -1.84, 1.84, 0.10, 3.6, 0.028
+    box(SCAN, (-t, y0, z0), (t, y0 + 0.05, z1)); box(SCAN, (-t, y1 - 0.05, z0), (t, y1, z1))
+    box(SCAN, (-t, y0, z1 - 0.05), (t, y1, z1)); box(SCAN, (-t, y0, z0), (t, y1, z0 + 0.05))
 
 
-def scan_light(mat):
-    """The arch's sign to whoever waits in the bay and before it: a lit bar on both faces of the beam."""
-    for x0, x1 in ((0.55, 0.58), (-0.58, -0.55)):
-        box(mat, (x0, 1.0, 5.72), (x1, 5.5, 5.82))
-        box(mat, (x0, 1.0, 6.02), (x1, 5.5, 6.12))
+def lane_light(mat):
+    """Its sign to who waits: a lit bar on both faces of the beam."""
+    for x0, x1 in ((0.28, 0.30), (-0.30, -0.28)): box(mat, (x0, -1.2, 4.17), (x1, 1.2, 4.25))
 
 
 def stats(name, n): print('%-16s %6d triangles' % (name, n))
 
 
-for nm, L in (('boom', 3.3), ('boom_long', 5.8), ('boom_mid', 5.4), ('boom_staff', 4.0)):      # (boom_staff: the airbase's staff lane, 2026-12-07)
+for nm, L in (('boom', 3.3),):
     boom(L); stats(nm + '.mesh', write(nm + '.mesh')); to_blend(nm); G.clear()
 for nm, m in (('gate_lamp_r', 'g_sig_r'), ('gate_lamp_g', 'g_sig_g')):
     gate_lamp(m); stats(nm + '.mesh', write(nm + '.mesh')); to_blend(nm); G.clear()
-scanner(); stats('scanner.mesh', write('scanner.mesh')); to_blend('scanner'); G.clear()
-scan_ring(); stats('scan_ring.mesh', write('scan_ring.mesh')); to_blend('scan_ring'); G.clear()
-for nm, m in (('scan_red', 'g_sig_r'), ('scan_green', 'g_sig_g')):
-    scan_light(m); stats(nm + '.mesh', write(nm + '.mesh')); to_blend(nm); G.clear()
+lane_scanner(); stats('lane_scanner.mesh', write('lane_scanner.mesh')); to_blend('lane_scanner'); G.clear()
+lane_ring(); stats('lane_ring.mesh', write('lane_ring.mesh')); to_blend('lane_ring'); G.clear()
+for nm, m in (('lane_red', 'g_sig_r'), ('lane_green', 'g_sig_g')):
+    lane_light(m); stats(nm + '.mesh', write(nm + '.mesh')); to_blend(nm); G.clear()
 
 
 # (the tower's own gate, gate(True), gave way to the plaza of tools/tower/make_gate_plaza.py on 2026-12-27)

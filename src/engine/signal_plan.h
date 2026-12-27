@@ -111,7 +111,7 @@ inline T plan(const highway::Junction& M, float side_lane, float walk, float wid
     P.main_half = highway::kPaved * M.km + widen;
     const float r = (M.flare > 0.0f ? M.flare : highway::kJnFlare) - widen;
     const float u_corner = P.main_half + r;
-    float u_stop = kSideBack, side_verge = P.side_half + 0.9f - side_lane;
+    float u_stop = std::max(kSideBack, widen > 0.0f ? u_corner + 0.6f : 0.0f), side_verge = P.side_half + 0.9f - side_lane;
     if (walk > 0.0f) {
         Zebra& Z = P.zebra;
         Z.on = true;
@@ -141,7 +141,7 @@ inline T plan(const highway::Junction& M, float side_lane, float walk, float wid
     return P;
 }
 
-// A T WITH TWO LANES EACH WAY IN (2026-12-27, the hotel's junction: engine/hotel_junction.h, hotel_lanes.h). Six lanes, each
+// A T WITH TWO LANES EACH WAY IN (2026-12-27, the hotel's junction: engine/gate_junction.h, gate_lanes.h). Six lanes, each
 // with a light of its own; a way's two hang from one mast's arm, over their lanes, and show arrows.
 //   phase (npc/crossing.h)   0  the main road straight on, both ways; the walkers over the side road
 //                            1  who comes from the far side turns left into the side road

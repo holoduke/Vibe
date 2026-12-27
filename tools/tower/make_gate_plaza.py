@@ -3,8 +3,8 @@
 # Writes assets/places/tower_gate/plaza.mesh, plaza.col and plaza.blend: the paving between the end of the road from the south
 # highway and the car park, four lanes in and four out, each to a gate of its own; islands with a ticket pillar a lane, a glass
 # booth in the middle and one on each side; one roof over all of it, a lit sign above every lane; kerbs, footways, hedges.
-# The booms are the game's (vk_engine/places/gates.cpp, assets/signal/boom.mesh), the paint is too (engine/hotel_paint.h).
-# Every measure the traffic needs is READ FROM src/engine/hotel_junction.h: change it there, then run this and the road bake.
+# The booms are the game's (vk_engine/places/gates.cpp, assets/signal/boom.mesh), the paint is too (engine/gate_paint.h).
+# Every measure the traffic needs is READ FROM src/engine/gate_junction.h: change it there, then run this and the road bake.
 # X east, Y north, Z up, from the tower's place (home.places `tower`). Then: vibe_placepack assets/places/tower_gate --far 800
 import bpy, math, os, re
 
@@ -14,10 +14,10 @@ _sig = open(os.path.join(_root, 'tools', 'signal', 'make_signal.py'), encoding='
 exec(_sig[:_sig.index('\n# The heads: (x, z')].replace("'assets', 'signal'", "'assets', 'places', 'tower_gate'"))      # (tri, quad, box, rbox, cyl, write, to_blend)
 G.clear()
 
-_h = open(os.path.join(_root, 'src', 'engine', 'hotel_junction.h'), encoding='utf-8').read()
+_h = open(os.path.join(_root, 'src', 'engine', 'gate_junction.h'), encoding='utf-8').read()
 def num(name):
     m = re.search(r'\b' + name + r' = ([-0-9.]+)f?[,;]', _h)
-    if not m: raise SystemExit('hotel_junction.h: no ' + name)
+    if not m: raise SystemExit('gate_junction.h: no ' + name)
     return float(m.group(1))
 SLAB_E, PLAZA_E, GATE_IN, GATE_OUT = num('kSlabE'), num('kPlazaE'), num('kGateIn'), num('kGateOut')
 GATES, LANE0, PITCH, HALF_L, HINGE = int(num('kGates')), num('kLane0'), num('kLanePitch'), num('kLaneHalf'), num('kHinge')
@@ -41,7 +41,7 @@ def smooth(t):
 
 
 def top(x, y):
-    """The paving's level: the road's camber runs out over the plaza's first metres (hotel_junction.h fall)."""
+    """The paving's level: the road's camber runs out over the plaza's first metres (gate_junction.h fall)."""
     return TOP - CAMBER * min(abs(y), ROAD_HALF) * smooth((x - (PLAZA_E - CAMBER_OUT)) / CAMBER_OUT)
 
 

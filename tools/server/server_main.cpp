@@ -22,6 +22,7 @@
 // once a simulated second what each was told and the bytes. `realtime`: a second takes a second.
 // The live listener also assembles the island's traffic, fleets, aircraft and
 // harbour from the game assets. The offline benchmark uses just the level.
+#include "engine/bus_line.h"
 #include "engine/island_traffic.h"
 #include "engine/highway.h"
 #include "engine/terrain.h"
@@ -124,6 +125,7 @@ int main(int argc, char** argv) {
             npc_commute_set(npcw,l.water_level);
             npcw.set_crossings(&w.crossings);      // (who walks asks before he steps on to a zebra)
             npc_beach_cars_set(npcw);
+            npc_bus_set(npcw,height);
         }
         npcw.configure_town("",{},0); // Match the game census without writing a player save.
         npcw.populate(20261124u + (months && argc > 3 ? uint32_t(std::atoi(argv[3])) - 1u : 0u));          // (the game's own seed)

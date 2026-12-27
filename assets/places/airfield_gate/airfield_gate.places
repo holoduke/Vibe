@@ -1,0 +1,75 @@
+# THE AIRBASE'S GATE PLAZA AND ITS BUS STATION (engine/gate_junction.h, engine/bus_station.h; the package's manifest: place.pkg; its
+# model: tools/airfield/make_air_gate.py): between the end of the base's road (x 1466) and the forecourt (x 1424), and north of the
+# road up to z -522. Its coordinates count from `at` (engine/airfield.h kPlazaX, kGateZ).
+# The ground under it lies 30 cm down (the slabs' skirts go 60 cm deep), after the airfield's own terrace (order 40). `tag roadside`:
+# the roads are searched on the land without it.
+place airfield_gate
+  order 41
+  shape rect 1422 -453 1468 -407       # the gates
+  shape rect 1438 -472.2 1462 -467.8   # the way on foot through the fence
+  shape rect 1452 -522 1498 -439       # the bus station
+  clear rocks 10
+  clear props 4
+  clear trees 5
+  at 1320 66 -430
+  tag roadside
+  tag airfield
+  ground flat 65.70 blend 16
+  woods 6 25
+
+# ... the green in the middle of the station: level with its kerbs, with its own grass (and the lawn between its two ways to the road)
+place airfield_gate_green
+  order 42
+  shape rect 1472.4 -502 1484.4 -452
+  shape rect 1473.6 -454 1483.2 -441.5
+  shape disc 1478.4 -502 6.0
+  clear rocks 3
+  clear props 2
+  clear trees 2
+  tag roadside
+  tag airfield
+  ground flat 66.14 blend 0.9
+
+# ... and the coast road's bank, which comes down over the station's far platform and the walk round its north end: gone from inside the wall
+# that holds it (make_air_gate.py back_line: x 1497.1, then in to 16.7 m round 1478.4 -502). The ground goes down under the paved ledge behind the
+# wall, 2.3 to 0.6 m from it. (The road's shelf is laid over this and takes back up to two thirds: hence the depth, and hence the second place
+# where the road is nearest. The discs lie along the ledge's bend: past the wall's end the land is not touched. On the other side it
+# begins under the setts round the green.)
+place airfield_gate_wall
+  order 43
+  shape rect 1484 -488 1499.35 -452
+  shape rect 1484 -493 1499.0 -452
+  shape rect 1484 -497.5 1498.3 -452
+  shape rect 1484 -503 1497.45 -452
+  shape disc 1490.55 -502.00 6.8
+  shape disc 1490.43 -503.69 6.8
+  shape disc 1490.08 -505.35 6.8
+  shape disc 1489.50 -506.94 6.8
+  shape disc 1488.70 -508.44 6.8
+  shape disc 1487.71 -509.81 6.8
+  shape disc 1486.53 -511.03 6.8
+  shape disc 1485.19 -512.07 6.8
+  shape disc 1483.73 -512.92 6.8
+  shape disc 1482.15 -513.56 6.8
+  shape disc 1480.51 -513.97 6.8
+  clear rocks 4
+  clear props 3
+  clear trees 3
+  tag roadside
+  tag airfield
+  ground sink 11.0 feather -1.75 -0.10
+
+place airfield_gate_wall_deep
+  order 44
+  shape rect 1486 -504 1497.45 -484
+  shape disc 1490.55 -502.00 6.8
+  shape disc 1490.43 -503.69 6.8
+  shape disc 1490.08 -505.35 6.8
+  shape disc 1489.50 -506.94 6.8
+  shape disc 1488.70 -508.44 6.8
+  shape disc 1487.71 -509.81 6.8
+  shape disc 1486.53 -511.03 6.8
+  shape disc 1485.19 -512.07 6.8
+  tag roadside
+  tag airfield
+  ground sink 11.0 feather -1.75 -0.10

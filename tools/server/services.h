@@ -91,6 +91,35 @@ public:
         }
         std::printf("[server] fleets hospital=%d quarry=%d works=%d taxi=%d\n",hospital,mine,depot,int(taxi!=nullptr));
     }
+    // What the roads' traffic keeps behind and goes round: the fleets' vehicles and the cones on or beside a road (the game's own list:
+    // vehicles/car_crash.cpp npc_feed_obstacles). Every step, before the server's.
+    void obstacles() const {
+        std::vector<npc::Obstacle> out;
+        const auto put=[&](uint32_t id,glm::vec3 at,float yaw,float speed,float hw,float hl) {
+            if(highway::distance(at.x,at.z)>20.f) return;
+            npc::Obstacle o;
+            o.id=id; o.pos=at; o.yaw=yaw; o.half_w=hw; o.half_l=hl;
+            o.vel=glm::vec3(std::sin(yaw),0,-std::cos(yaw))*speed;
+            out.push_back(o);
+        };
+        if(hospital) {
+            std::vector<npc::Medic::Unit> units; medic.units(units);
+            for(size_t i=0;i<units.size();++i) put(60000u+uint32_t(i),units[i].pos,units[i].yaw,units[i].speed,1.02f,2.70f);
+        }
+        if(mine) {
+            std::vector<npc::Quarry::Unit> units; quarry.units(units);
+            for(size_t i=0;i<units.size();++i) put(61000u+uint32_t(i),units[i].pos,units[i].yaw,units[i].speed,1.02f,3.20f);
+        }
+        if(depot) {
+            static constexpr float hl[3]={3.20f,2.25f,2.70f}, hw[3]={1.02f,.92f,1.02f};
+            std::vector<npc::Works::Unit> units; works.units(units);
+            for(size_t t=0;t<units.size();++t) {
+                for(int v=0;v<npc::Works::kVehicles;++v) if(const auto& c=units[t].car[v]; !c.gone) put(62000u+uint32_t(t*4+size_t(v)),c.pos,c.yaw,c.speed,hw[v],hl[v]);
+                for(int k=0;k<npc::Works::kCones;++k) if(units[t].cones&(1u<<k)) put(62100u+uint32_t(t*16+size_t(k)),units[t].cone[k],0,0,.25f,.25f);
+            }
+        }
+        srv().set_obstacles(std::move(out));
+    }
     void casualty(glm::vec3 at) {
         if(hospital) medic.report(at,npc::Medic::CaseKind::Dead);
     }

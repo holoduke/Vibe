@@ -4,13 +4,12 @@
 //
 //   THE RULES    npc/gate.h: one barrier is one boom across one lane - down until a vehicle stands before
 //                it, a check, up, down behind it. A lock is two of them with a bay between.
-//   WHERE        the tower's gate plaza (engine/hotel_junction.h: four ticket booms each way - quick, and each
+//   WHERE        the tower's gate plaza (engine/gate_junction.h: four ticket booms each way - quick, and each
 //                stays up for the next car that waits), the launch site (rocket.cpp place_parking: its
 //                guards look every car over), the airbase (the booms on its island, and before them THE
-//                SCANNER: a first boom, a bay under an arch, the second boom - one car at a time stands
-//                between two booms that are down while a plane of light runs along it).
+//                SCANNER - see DoorsSys::gates_setup).
 //   THE MODELS   tools/signal/make_gate.py -> assets/signal: boom*.mesh (hinged at its origin, lying along
-//                the mesh's +z), gate_lamp_r/g.mesh, scanner.mesh, scan_ring.mesh, scan_red/green.mesh.
+//                the mesh's +z), gate_lamp_r/g.mesh, lane_scanner.mesh, lane_ring.mesh, lane_red/green.mesh.
 //   WHO STOPS    as at a red light (signals.cpp): a boom that is down is a bar on its lane - an
 //                npc::Obstacle for the traffic and the commuters, a box in the one space of all vehicles for
 //                the rest. It is laid only where nothing stands. The Northbank checkpoints also hold the
@@ -28,7 +27,7 @@
 #include "engine/gpu_particles.h"
 #include "engine/airfield.h"
 #include "engine/highway.h"
-#include "engine/hotel_junction.h"
+#include "engine/gate_sites.h"
 #include "engine/northbank_parking.h"
 #include "engine/world_places.h"
 #include "engine/power_station.h"
@@ -70,7 +69,7 @@ struct Bar {
     glm::mat4 loose{1.f};
     int       last = -1;
 };
-struct Scan { int first = -1, second = -1; glm::mat4 at{1.0f}; size_t parts = 0; };      // parts: ring, red, green
+struct Scan { int first = -1, second = -1; glm::mat4 at{1.0f}; size_t parts = 0; float from = 2.7f, to = -2.7f; };      // parts: ring, red, green; the ring's run along the lane (m)
 struct Gates {
     bool tower = false, site = false, field = false, power = false, circuit = false;
     std::vector<Bar> bars;       // each boom is followed by its red and green lamps
@@ -79,8 +78,6 @@ struct Gates {
 Gates& GS() { static Gates g; return g; }
 bool gates_off() { static const bool off = std::getenv("VIBE_NO_GATES") != nullptr; return off; }
 }  // namespace
-// VIBE_NO_STAFF_LANE=1: the airbase without its staff lane's boom and its commuters' lane (the model stays): the gate as before.
-bool airfield_staff_lane_off() { static const bool off = std::getenv("VIBE_NO_STAFF_LANE") != nullptr; return off; }
 namespace {
 uint32_t gbar_key(size_t k) { return npc::vs_key(npc::VSys::None, 0xFFE000u + uint32_t(k)); }
 }  // namespace
@@ -112,10 +109,6 @@ void DoorsSys::gates_setup() {
         b.bar = glm::vec3(bp.x, eng.sys<CarGroundSys>().people_ground(bp.x, bp.y), bp.y);
         b.yaw = std::atan2(g.dir.x, -g.dir.y);
         b.part=eng.gate_parts_.size();
-        const std::string_view path=boom;
-        if (path.ends_with("boom_long.mesh")) b.length=5.8f;
-        if (path.ends_with("boom_mid.mesh")) b.length=5.4f;
-        if (path.ends_with("boom_staff.mesh")) b.length=4.f;
         G.bars.push_back(b);
         srv_world().gates.push_back({ g, name, b.bar, b.yaw, false });      // (the same list, for the server module: boom k is boom k)
         eng.gate_parts_.push_back(placed(load(boom), hinge, 8.0f));
@@ -139,29 +132,34 @@ void DoorsSys::gates_setup() {
             add(s > 0.0f ? in_name : out_name, g, H, glm::vec3(M * glm::vec4(3.9f, 1.14f, -s * 3.85f, 1.0f)), "assets/signal/boom.mesh");
         }
     };
-    if (!G.tower) {
-        // THE HOTEL'S PLAZA (2026-12-27, the owner: "a larger entry and exit gate area with more gates, 4 a direction; entry to the
-        // right, exit to the left"): four lanes in, north of its axis, four out - engine/hotel_junction.h; the islands, booths and
-        // the roof are the package tower_gate (tools/tower/make_gate_plaza.py). Ticket booms: quick, and up for the next car.
-        G.tower = true;
-        if (places::home().find("tower_gate")) {
-            using namespace hotel_junction;
-            const glm::vec3 o = places::home().origin("tower", glm::vec3(kTowerX, kTowerH, kTowerZ));
-            static const char* in_name[kGates] = { "the hotel, in 1", "the hotel, in 2", "the hotel, in 3", "the hotel, in 4" };
-            static const char* out_name[kGates] = { "the hotel, out 1", "the hotel, out 2", "the hotel, out 3", "the hotel, out 4" };
-            for (float s : { 1.0f, -1.0f }) for (int g = 0; g < kGates; ++g) {
-                npc::GateBarrier b;
-                const float X = s > 0.0f ? kGateIn : kGateOut, Y = s * lane_y(g);
-                b.at = glm::vec2(o.x + X, o.z - Y);
-                b.dir = glm::vec2(-s, 0.0f);
-                b.half_w = kLanePitch * 0.5f; b.check_s = s > 0.0f ? 0.8f : npc::kGateOutCheckS; b.tailgate = true;
-                // (the hinge on the island at the driver's left, where the booth stands: the boom lies across the lane from there)
-                const float hy = Y - s * (kLaneHalf + kHinge), gy = eng.sys<CarGroundSys>().people_ground(o.x + X, o.z - hy);
-                glm::mat4 H = glm::translate(glm::mat4(1.0f), glm::vec3(o.x + X, gy + 0.95f, o.z - hy));
-                if (s > 0.0f) H = H * glm::rotate(glm::mat4(1.0f), kPi, glm::vec3(0.0f, 1.0f, 0.0f));
-                add(s > 0.0f ? in_name[g] : out_name[g], b, H, glm::vec3(o.x + X, gy + 1.14f, o.z - hy + s * 0.3f), "assets/signal/boom.mesh");
-            }
+    // A GATE PLAZA (2026-12-27, the owner: "a larger entry and exit gate area with more gates, 4 a direction; entry to the right,
+    // exit to the left", and the same for the airfield): four lanes in, north of its axis, four out - engine/gate_junction.h, the
+    // places: gate_sites.h; the islands, booths and the roof are the packages tower_gate (tools/tower/make_gate_plaza.py) and
+    // airfield_gate (tools/airfield/make_air_gate.py). Returns the first way in's number.
+    auto plaza = [&](gate_junction::Who who, const char* const* in_name, const char* const* out_name, float check_in, bool tailgate) {
+        using namespace gate_junction;
+        const glm::vec3 o = gate_junction::site(who).at;
+        const int first = int(G.bars.size());
+        for (float s : { 1.0f, -1.0f }) for (int g = 0; g < kGates; ++g) {
+            npc::GateBarrier b;
+            const float X = s > 0.0f ? kGateIn : kGateOut, Y = s * lane_y(g);
+            b.at = glm::vec2(o.x + X, o.z - Y);
+            b.dir = glm::vec2(-s, 0.0f);
+            b.half_w = kLanePitch * 0.5f; b.check_s = s > 0.0f ? check_in : npc::kGateOutCheckS; b.tailgate = tailgate || s < 0.0f;
+            // (the hinge on the island at the driver's left, where the booth stands: the boom lies across the lane from there)
+            const float hy = Y - s * (kLaneHalf + kHinge), gy = eng.sys<CarGroundSys>().people_ground(o.x + X, o.z - hy);
+            glm::mat4 H = glm::translate(glm::mat4(1.0f), glm::vec3(o.x + X, gy + 0.95f, o.z - hy));
+            if (s > 0.0f) H = H * glm::rotate(glm::mat4(1.0f), kPi, glm::vec3(0.0f, 1.0f, 0.0f));
+            add(s > 0.0f ? in_name[g] : out_name[g], b, H, glm::vec3(o.x + X, gy + 1.14f, o.z - hy + s * 0.3f), "assets/signal/boom.mesh");
         }
+        return first;
+    };
+    if (!G.tower) {
+        // (the hotel's: ticket booms, quick, and up for the next car)
+        G.tower = true;
+        static const char* in_name[] = { "the hotel, in 1", "the hotel, in 2", "the hotel, in 3", "the hotel, in 4" };
+        static const char* out_name[] = { "the hotel, out 1", "the hotel, out 2", "the hotel, out 3", "the hotel, out 4" };
+        if (places::home().find("tower_gate")) plaza(gate_junction::Who::Hotel, in_name, out_name, 0.8f, true);
     }
     if (!G.site && eng.launch_gate_ != glm::vec3(0.0f)) {
         G.site = true;
@@ -194,53 +192,27 @@ void DoorsSys::gates_setup() {
         }
     }
     if (!G.field) {
-        bool mouth = false;
-        for (const highway::Junction& J : highway::junctions()) mouth = mouth || (J.on && J.kind == highway::Junction::kMouth && J.tag == highway::Junction::kTagAirfield);
-        if (!mouth) return;
+        if (!places::home().find("airfield_gate")) return;
         G.field = true;
-        // THE AIRBASE (tools/airfield/make_airfield.py gate(): the island between the lanes at x 1440 .. 1452, a
-        // post for each lane's boom on it at x 1447 (in, the north lane) and 1448 (out); the road z -436 .. -424).
-        // THE SCANNER stands before the fence: its middle at x 1455.5, the first boom at x 1463.
-        const float y = eng.sys<CarGroundSys>().people_ground(1455.5f, -432.5f);
-        const glm::mat4 I(1.0f);
-        npc::GateBarrier a, b, o;
-        a.at = glm::vec2(1463.0f, -432.5f); a.dir = glm::vec2(-1.0f, 0.0f); a.half_w = 2.9f; a.check_s = 1.2f; a.need_clear = true; a.beyond = 15.5f;
-        b.at = glm::vec2(1447.0f, -432.5f); b.dir = glm::vec2(-1.0f, 0.0f); b.half_w = 2.9f; b.check_s = 5.0f;
-        o.at = glm::vec2(1448.0f, -427.5f); o.dir = glm::vec2(1.0f, 0.0f);  o.half_w = 2.9f; o.check_s = npc::kGateOutCheckS; o.tailgate = true;      // (the way out: npc/gate.h kGateOutCheckS)
-        const int ia = add("the airbase's scanner, first boom", a, glm::translate(I, glm::vec3(1463.0f, y + 0.95f, -436.3f)), glm::vec3(1463.0f, y + 1.14f, -436.6f), "assets/signal/boom_long.mesh");
-        const int ib = add("the airbase's scanner, second boom", b, glm::rotate(glm::translate(I, glm::vec3(1447.0f, y + 1.05f, -430.0f)), kPi, glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(1447.0f, y + 1.2f, -430.0f), "assets/signal/boom_mid.mesh");
-        add("the airbase, out", o, glm::translate(I, glm::vec3(1448.0f, y + 1.05f, -430.0f)), glm::vec3(1448.0f, y + 1.2f, -430.0f), "assets/signal/boom_mid.mesh");
-        G.bars[size_t(ia)].g.after = ib; G.bars[size_t(ib)].g.after = ia;
-        srv_world().gates[size_t(ia)].g.after = ib; srv_world().gates[size_t(ib)].g.after = ia;
-        Scan sc; sc.first = ia; sc.second = ib;
-        const glm::vec3 so(1455.5f, y, -430.0f);
-        sc.at = glm::translate(I, so);
-        for (CastleMeshGpu& g : placed(load("assets/signal/scanner.mesh"), sc.at, 16.0f)) eng.sig_dress_.push_back(g);
-        sc.parts = eng.gate_parts_.size();
-        eng.gate_parts_.push_back(placed(load("assets/signal/scan_ring.mesh"), sc.at, 16.0f));
-        eng.gate_parts_.push_back(placed(load("assets/signal/scan_red.mesh"), sc.at, 16.0f));
-        eng.gate_parts_.push_back(placed(load("assets/signal/scan_green.mesh"), sc.at, 16.0f));
-        G.scans.push_back(sc);
-        // (solid: the arch's legs, the masts, the first boom's housing - the model's +Y is north: z = -430 - Y)
-        auto solid = [&](float x0, float y0, float x1, float y1, float h) {
-            eng.world_.aabbs.push_back({ glm::vec3(so.x + x0, y - 0.4f, so.z - y1), glm::vec3(so.x + x1, y + h, so.z - y0) });
-        };
-        for (float s : { 1.0f, -1.0f }) solid(-0.5f, std::min(s * 6.5f, s * 7.3f), 0.5f, std::max(s * 6.5f, s * 7.3f), 5.6f);
-        for (float x : { -5.6f, -2.8f, 2.8f, 5.6f }) solid(x - 0.14f, 6.25f, x + 0.14f, 6.55f, 3.5f);
-        for (float x : { -4.2f, 0.0f, 4.2f }) solid(x - 0.12f, -0.15f, x + 0.12f, 0.15f, 1.1f);
-        solid(7.28f, 6.38f, 7.72f, 6.82f, 1.1f);
-        // THE STAFF LANE (2026-12-07, the third round of "the entrance to the airfield is causing major traffic jams":
-        // the scanner lets one car in every 14 - 20 s and its queue ran back into the coast road's junction). A second
-        // lane in, north of the road (make_airfield.py staff_lane, engine/airfield.h kStaffLane*): its own booth on the
-        // island and its own boom, a badge check of a few seconds - the commuters who live at the airfield take it
-        // (npc_world.cpp); the scanner stays for everybody else. No lock: one boom, nobody follows another through.
-        if (!airfield_staff_lane_off()) {
-            const float sy = eng.sys<CarGroundSys>().people_ground(airfield::kStaffBoomX, airfield::kStaffLaneZ);
-            npc::GateBarrier s;
-            s.at = glm::vec2(airfield::kStaffBoomX, airfield::kStaffLaneZ); s.dir = glm::vec2(-1.0f, 0.0f);
-            s.half_w = airfield::kStaffLaneHalfW; s.check_s = airfield::kStaffCheckS;
-            add("the airbase's staff lane", s, glm::rotate(glm::translate(I, glm::vec3(airfield::kStaffBoomX, sy + 0.95f, airfield::kStaffHingeZ)), kPi, glm::vec3(0.0f, 1.0f, 0.0f)),
-                glm::vec3(airfield::kStaffBoomX, sy + 1.14f, airfield::kStaffHingeZ + 0.3f), "assets/signal/boom_staff.mesh");
+        // THE AIRBASE (2026-12-27, the owner: "more checkpoints to enter the airfield"; until then one scanner for everybody and a
+        // lane for the staff): four ways in, at each a guard's booth, a badge check of a few seconds and A SCANNER - a portal over
+        // the car that waits at the boom, a plane of light running along it and back while it is checked, a red or a green strip on
+        // its beam (tools/signal/make_gate.py lane_scanner). Nobody follows another through. The ways out are quick.
+        static const char* in_name[] = { "the airbase, in 1", "the airbase, in 2", "the airbase, in 3", "the airbase, in 4" };
+        static const char* out_name[] = { "the airbase, out 1", "the airbase, out 2", "the airbase, out 3", "the airbase, out 4" };
+        const int first = plaza(gate_junction::Who::Airbase, in_name, out_name, 3.5f, false);
+        for (int g = 0; g < gate_junction::kGates; ++g) {
+            const glm::vec2 at = G.bars[size_t(first + g)].g.at + glm::vec2(4.4f, 0.0f);      // (over the middle of the car that waits)
+            Scan sc; sc.first = sc.second = first + g;
+            sc.at = glm::translate(glm::mat4(1.0f), glm::vec3(at.x, eng.sys<CarGroundSys>().people_ground(at.x, at.y), at.y));
+            for (CastleMeshGpu& p : placed(load("assets/signal/lane_scanner.mesh"), sc.at, 4.0f)) eng.sig_dress_.push_back(p);
+            sc.parts = eng.gate_parts_.size();
+            for (const char* f : { "assets/signal/lane_ring.mesh", "assets/signal/lane_red.mesh", "assets/signal/lane_green.mesh" }) eng.gate_parts_.push_back(placed(load(f), sc.at, 4.0f));
+            G.scans.push_back(sc);
+            for (float s : { 1.0f, -1.0f }) {      // (its two legs, on the islands either side)
+                const glm::vec3 leg(at.x, sc.at[3].y, at.y + s * 2.05f);
+                eng.world_.aabbs.push_back({ leg - glm::vec3(0.26f, 0.4f, 0.16f), leg + glm::vec3(0.26f, 3.6f, 0.16f) });
+            }
         }
     }
 }
@@ -385,7 +357,7 @@ void DoorsSys::gates_space(npc::VehicleSpace& V, float dt) {
     for (const Scan& sc : G.scans) {
         const npc::GateBarrier& g = G.bars[size_t(sc.second)].g;
         const float ph = g.st == npc::GateBarrier::Check ? glm::clamp(g.t / std::max(g.check_s, 0.1f), 0.0f, 1.0f) : 0.0f;
-        const float x = glm::mix(6.6f, -7.0f, 0.5f - 0.5f * std::cos(ph * 4.0f * kPi));
+        const float x = glm::mix(sc.from, sc.to, 0.5f - 0.5f * std::cos(ph * 4.0f * kPi));
         const glm::mat4 M = sc.at * glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, 0.0f));
         if (sc.parts < eng.gate_parts_.size()) for (CastleMeshGpu& p : eng.gate_parts_[sc.parts]) { p.xf_prev = p.xf; p.xf = M; }
     }

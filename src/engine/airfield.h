@@ -12,7 +12,8 @@
 //   taxiways          two connectors north to a parallel taxiway at z -450 (x 1050 .. 1310)
 //   the apron         x 1070 .. 1300, z -570 .. -460; the hangar north of it, the tower, the
 //                     operations building (briefing, waiting) and the car park east of it
-//   the gate          on the east fence at z -430; a short road east to the coast road
+//   the gate          through the east fence at z -430: a plaza of four ways in and four out, before it a bus station and a road
+//                     of two lanes each way to the coast road (gate_sites.h, bus_station.h; assets/places/airfield_gate)
 //
 // THE GROUND (the landscape formula: shaders/world_map.glsl wm_airfield - KEEP IN STEP):
 //   * a level terrace over the union of three rectangles (the runway's strip, the base, the
@@ -46,7 +47,7 @@ constexpr float kPaveTop = 0.04f;          // the paving's top over the terrace 
 constexpr float kTerrace[3][4] = {
     { 100.0f, -410.0f, 1455.0f, -250.0f },     // the runway's strip
     { 1030.0f, -625.0f, 1455.0f, -410.0f },    // the base: apron, hangar, tower, operations, car park
-    { 1455.0f, -444.0f, 1510.0f, -420.0f },    // the access road to the coast road (to z -444 for the staff lane: 2026-12-07)
+    { 1455.0f, -444.0f, 1510.0f, -420.0f },    // the access road to the coast road
 };
 // The paved rectangles (the ground 40 cm under them). Where two slabs meet, one rectangle runs 2 m INTO the other
 // (2026-12-10; assets/places/airfield/airfield.places has the same numbers): the sink fades out inside each
@@ -59,19 +60,19 @@ constexpr float kPaved[kPavedN][4] = {
     { 1050.0f, -460.0f, 1070.0f, -350.0f },    // taxiway B (west connector)
     { 1050.0f, -460.0f, 1310.0f, -440.0f },    // the parallel taxiway
     { 1070.0f, -570.0f, 1300.0f, -458.0f },    // the apron
-    { 1300.0f, -436.0f, 1505.0f, -424.0f },    // the road from the gate (in through the base; its last 18 m to the coast road lie on the ground: airfield.cpp)
+    { 1300.0f, -436.0f, 1426.0f, -424.0f },    // the road inside the base, up to the gate plaza
     { 1298.0f, -490.6f, 1440.0f, -434.0f },    // the car park and the forecourt of the tower and the operations building (to its slab: 2026-12-07)
     // ... and under the buildings' floors (2026-11-29: a floor is 20 cm over the terrace, and the
     // ground's close relief - rills, clods, stones to 17 cm - and its plants came up through it)
     { 1139.0f, -616.0f, 1217.0f, -568.0f },    // the hangar
     { 1349.6f, -513.4f, 1430.4f, -488.6f },    // the operations building
-    { 1433.0f, -421.0f, 1448.0f, -410.0f },    // the guard house
+    { 1426.0f, -404.0f, 1441.0f, -393.0f },    // the guard house
     { 1298.f, -534.f, 1349.6f, -488.6f },       // regional stand and shuttle loop
-    { 1438.0f, -442.5f, 1485.0f, -434.0f },    // the staff lane outside the forecourt (2026-12-07; its taper to x 1500 lies on the ground unsunk)
+    { 1376.0f, -426.0f, 1426.0f, -409.0f },    // the ways out of the plaza's gates, fanning on to that road (2026-12-27)
 };
 // THE STAFF CAR PARK on the forecourt (2026-12-07; tools/airfield/make_airfield.py staff_car_park - KEEP IN STEP).
 // Model space (X east, Y north from the origin below; game x = kOriginX + X, z = kOriginZ - Y): one way round - in
-// from the road's lane in at X kStaffInX (the east end), north to the aisle at Y kStaffAisleY, west along it, out at X
+// from the gate plaza at X kStaffInX (the east end), north to the aisle at Y kStaffAisleY, west along it, out at X
 // kStaffOutX to the lane out: the way out crosses the lane in DOWNSTREAM of the way in, where no queue for the car
 // park stands (in at the west end and out at the east, the first layout, the way out crossed that queue and locked). kStaffBays bays a row from X kStaffBay0 every kStaffPitch, the north row's noses north, the south
 // row's south, kStaffRow from the aisle's middle; none in the north row within 2 m of X kStaffWalkX (the walk to
@@ -84,16 +85,12 @@ constexpr float kBox[4] = { 40.0f, -685.0f, 1570.0f, -190.0f };
 // The model's origin (tools/airfield/make_airfield.py: everything of the base is laid out from
 // here; x, z in home coordinates, y the terrace level there).
 constexpr float kOriginX = 1200.0f, kOriginZ = -450.0f;
-// The gate (on the east fence) and where its road meets the coast road.
-constexpr float kGateX = 1451.0f, kGateZ = -430.0f;
-// THE STAFF LANE (2026-12-07; tools/airfield/make_airfield.py staff_lane - KEEP IN STEP): a second lane in, north of
-// the road, its middle at z kStaffLaneZ, kStaffLaneHalfW either side; it leaves the road's lane in over a taper from
-// x kStaffTaper1X to kStaffTaper0X, has its own booth and boom at x kStaffBoomX (a badge check of kStaffCheckS), and
-// runs on over the forecourt into the staff car park (npc_world.cpp; the boom: vk_engine/places/gates.cpp).
-constexpr float kStaffLaneZ = -440.0f, kStaffLaneHalfW = 1.75f, kStaffBoomX = 1438.0f;
-constexpr float kStaffTaper0X = 1485.0f, kStaffTaper1X = 1500.0f, kStaffCheckS = 3.5f;
-// The boom's hinge (on its housing on the island, 0.3 m in from it, 0.95 m up; it lies across the lane to the north).
-constexpr float kStaffHingeZ = -438.0f;
+// THE GATE PLAZA (2026-12-27, the owner: "a 4 lane exit and entry, more checkpoints to enter the airfield"; engine/gate_junction.h
+// has the measures, gate_sites.h the site, tools/tower/make_gate_plaza.py the model): its numbers count from (kPlazaX, kGateZ), the
+// booms in stand at x 1433, out at 1439, the road from the coast road ends at x 1466 (assets/places/airfield/airfield.roads).
+constexpr float kPlazaX = 1320.0f, kGateZ = -430.0f;
+// ... and the base's road inside: a lane out, eastward at z kOutZ, whose cars take the gates off it.
+constexpr float kOutZ = -427.5f, kOutX0 = 1322.0f;
 
 inline float sstep(float a, float b, float x) { float t = (std::clamp)((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 // The terrace's level at x.
@@ -130,15 +127,13 @@ inline thread_local bool t_off = false;        // (and without the airfield at a
 // switches above are read where the level's shapes are asked for (terrain.cpp wm::stamps).
 // (The rectangles above are still what clear_of, grass_free and woods read: they go to the
 //  file with the claims - tests/test_world_places.cpp holds the two to each other meanwhile.)
-// Where the floors of the buildings, the guard house and the road's mouth on the coast road
+// Where the floors of the buildings and the guard house
 // stand (x0, z0, x1, z1; tools/airfield/make_airfield.py's "nograss" rectangles - keep in step).
-constexpr int kFloorsN = 5;
+constexpr int kFloorsN = 3;
 constexpr float kFloors[kFloorsN][4] = {
     { 1137.0f, -618.0f, 1219.0f, -572.0f },    // the hangar
     { 1349.0f, -515.0f, 1431.0f, -486.0f },    // the operations building, its steps
-    { 1432.0f, -422.0f, 1449.0f, -409.0f },    // the guard house and the sandbag post
-    { 1503.0f, -441.0f, 1530.0f, -419.0f },    // the road's last stretch and its mouth on the coast road
-    { 1519.0f, -444.5f, 1528.5f, -436.0f },    // the mouth's north corner (airfield.cpp: rounded, 6 m; the south one lies in the rectangle above)
+    { 1425.0f, -405.0f, 1442.0f, -392.0f },    // the guard house and the sandbag post
 };
 // NO GRASS: on the paving and 1.2 m round it, and under the floors. THE one rule every kind of
 // grass and small plant reads at the airfield: the home tile's lawn mask (terrain_textures.cpp),

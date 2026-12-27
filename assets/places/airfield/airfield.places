@@ -19,7 +19,7 @@ place airfield_terrace
   order 40
   shape rect 100 -410 1455 -250       # the runway's strip
   shape rect 1030 -625 1455 -410      # the base: apron, hangar, tower, operations, car park
-  shape rect 1455 -444 1510 -420      # the access road to the coast road (to z -444 for the staff lane: 2026-12-07)
+  shape rect 1455 -444 1510 -420      # the access road to the coast road
   tag roadside
   tag airfield
   ground slope 66 at 1000 0 to 75 at 100 0 blend 60 rough 22
@@ -38,13 +38,13 @@ place airfield_paving
   shape rect 1050 -460 1070 -350      # taxiway B
   shape rect 1050 -460 1310 -440      # the parallel taxiway
   shape rect 1070 -570 1300 -458      # the apron
-  shape rect 1300 -436 1505 -424      # the road from the gate
+  shape rect 1300 -436 1426 -424      # the road inside, up to the gate plaza (package airfield_gate)
   shape rect 1298 -490.6 1440 -434    # the car park and the forecourt (to the operations building's slab: 2026-12-07)
   shape rect 1139 -616 1217 -568      # the hangar's floor
   shape rect 1349.6 -513.4 1430.4 -488.6      # the operations building's
-  shape rect 1433 -421 1448 -410      # the guard house's
+  shape rect 1426 -404 1441 -393      # the guard house's
   shape rect 1298 -534 1349.6 -488.6    # regional stand and shuttle loop
-  shape rect 1438 -442.5 1485 -434    # the staff lane outside the forecourt (2026-12-07)
+  shape rect 1376 -426 1426 -409      # the ways out of the plaza's gates, fanning on to that road (2026-12-27)
   tag roadside
   tag airfield
   tag paving

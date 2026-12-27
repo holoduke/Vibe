@@ -333,6 +333,7 @@ void World::Impl::step_car(Agent& c, float dt) {
         if (c.round_on && c.round_key == kRecoverPass) { c.speed = 0.0f; c.pos.y = lp.y; break; }
         if (c.call) v = police_on_call(c, dt, v, lat_want);      // (THE POLICE ON A CALL)
         if (c.bus) v = bus_speed(c, v, dt, lat_want);
+        if (c.cs == OnRoute) break;      // (into the bus station)
         // (an island in the middle: the lanes run further out beside it, and nobody passes over the middle there - World::set_islands)
         if (!islands.empty()) if (const float ip = island_push(c.s); ip > 0.0f) lat_want = std::max(lat_want, kLane + ip);
         // (PEOPLE FIRST. Until 2026-12-04 not for a car with its siren on, "whom everybody hears" - and twice in two
@@ -352,7 +353,7 @@ void World::Impl::step_car(Agent& c, float dt) {
             if (!c.decided && c.cs == Cruise && to_in < kDecide) {
                 c.decided = true;
                 // (not the police, and nobody who is out passing somebody)
-                if (c.cls != Police && !c.bus && c.ov == 0 && rng.chance(0.38f) && kCarKind[car_kind(c.look)].station &&      // (a truck does not fit)
+                if (c.cls != Police && !c.bus && c.ov == 0 && rng.chance(0.38f) && body_of(c).station &&      // (a truck does not fit)
                     c.speed * c.speed < 49.0f + 2.0f * 1.9f * to_in) plan_visit(c);      // (nor who comes too fast to slow down for it from here)
             }
             // (off the throttle and on the brake in good time: 7 m/s where it turns in)
@@ -371,7 +372,7 @@ void World::Impl::step_car(Agent& c, float dt) {
         WalkerPass::Aim pass;
         if (space && (!walkers.empty() || c.walker_pass.active()) && c.cs == Cruise &&
             !c.driverless && !c.bus && !c.call && !c.turning && !c.ov && !c.round_on &&
-            c.shaken <= 0.f && lat_want == kLane && kCarKind[car_kind(c.look)].half_l <= 3.2f) {
+            c.shaken <= 0.f && lat_want == kLane && body_of(c).half_l <= 3.2f) {
             const auto lane = [&](float ds, glm::vec3& p, glm::vec2& d) {
                 const float s = wrap_s(c.s + ds * float(c.dir));
                 if (site && (std::abs(sdiff(s, s_in)) < 12.f || std::abs(sdiff(s, s_out)) < 12.f)) return false;
@@ -388,6 +389,9 @@ void World::Impl::step_car(Agent& c, float dt) {
             if (i == pass.clear) continue;
             const glm::vec3& wk = all_w[i];
             if (std::abs(wk.x - c.pos.x) > 95.0f || std::abs(wk.z - c.pos.z) > 95.0f || std::abs(wk.y - c.pos.y) > 4.0f) continue;
+            // (one of the bus's people beside the car's body or behind it, not before its nose: two who crossed behind a car in a queue
+            //  waited for it to go, and it for them - 2026-12-27. The guard and people_step see to its flank.)
+            if (i >= int(walkers.size()) && glm::dot(glm::vec2(wk.x - c.pos.x, wk.z - c.pos.z), glm::vec2(std::sin(c.yaw), -std::cos(c.yaw))) < body_of(c).half_l) continue;
             if (n_ahead < 0)
                 for (n_ahead = 0; n_ahead < 31; ++n_ahead) {
                     glm::vec3 q; glm::vec2 qf;
@@ -513,8 +517,8 @@ void World::Impl::step_commute() {
         if (a.kind != Kind::Car || a.gone > 0.0f || a.hidden) continue;
         Commute::Other o; o.pos = a.pos;
         o.vel = glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * a.speed;
-        o.hl = kCarKind[car_kind(a.look)].half_l; o.hw = kCarKind[car_kind(a.look)].half_w;
-        if (a.cs == Cruise || a.cs == Approach) { o.course = true; o.s = a.s; o.goff = a.lat * float(a.dir); o.v_s = a.speed * float(a.dir); }
+        o.hl = body_of(a).half_l; o.hw = body_of(a).half_w;
+        if (a.cs == Cruise || a.cs == Approach) { o.course = true; o.s = a.s; o.goff = (a.lat + road.swing(a.s, a.dir)) * float(a.dir); o.v_s = a.speed * float(a.dir); }
         c_others.push_back(o);
     }
     for (const Obstacle& ob : obstacles) {
@@ -569,7 +573,7 @@ void World::Impl::show_car(View& v, size_t i, bool stepped, int every, bool tick
     car_show::advance(s, every >= 5);
     if (space && glm::distance(s.at, v.pos) > 0.3f) {
         const uint32_t self = i < agents.size() ? vs_key_of(agents[i]) : vs_key(VSys::Commute, uint32_t((i - size_t(kMaxAgents)) / 2));
-        const CarKindInfo& ck = kCarKind[car_kind(v.look)];
+        const CarKindInfo& ck = car_body(v.look, (v.style & kCarBus) != 0);
         // (a car that is itself stepped once a second has its outline in the space where it was at its last step - up to a
         //  second and 25 m behind where it is and is shown: no car is held for that. In the game's first run a car far off was
         //  held 25 times a second for the stale outline of the car before it. What is published every step - every car near a
@@ -651,7 +655,7 @@ void World::Impl::show(View& v, size_t i, bool stepped, int every, bool tick) {
         bool clash = false;
         if (space && v.kind == Kind::Car && !v.hidden && f < 1.0f && glm::distance(shown_p, s.to) > 0.3f) {
             const uint32_t self = i < agents.size() ? vs_key_of(agents[i]) : vs_key(VSys::Commute, uint32_t((i - size_t(kMaxAgents)) / 2));
-            const CarKindInfo& ck = kCarKind[car_kind(v.look)];
+            const CarKindInfo& ck = car_body(v.look, (v.style & kCarBus) != 0);
             const VBox me = vs_box(self, shown_p, shown_y, ck.half_l * kVsBodyL, ck.half_w * kVsBodyW);
             std::vector<const VBox*> nb;
             space->around(glm::vec2(shown_p.x, shown_p.z), std::max(me.hl, me.hw) + kVsMaxHalf * 1.42f + 0.5f, nb);

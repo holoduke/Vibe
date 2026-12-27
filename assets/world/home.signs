@@ -46,8 +46,9 @@ road hospital_road  speed 30   mouth giveway
 road shoreside/access  speed 50   mouth none       # (traffic lights: signals.cpp)
 road harbor/access  speed 40   mouth giveway   walk 2.0
 road russet_point/access  speed 40   mouth giveway   bends auto
+road airfield/access  speed 50   mouth none       # (traffic lights: signals.cpp)
 
-dest airfield   place airfield          "Airfield"         turn 1534.8 -430   advance 400
+dest airfield   place airfield          "Airfield"         advance 400
 dest launch     place launch_site       "Launch Site"      turn 1685 734
 dest station    place service_station   "Service Station"  turn 1659 545      advance 500
 dest castle     place castle_car_park   "Castle"           name
@@ -94,11 +95,9 @@ enter deadend   castle_lane  70
 end   parking   castle_lane  60
 end   restricted quarry_road 70  "QUARRY|Works traffic only|Blasting: obey the signals"
 
-# The two gated sites: their access roads are models' paving, not lines.
+# The launch site: its access road is the model's paving, not a line. (The airbase's: a line since 2026-12-27; its board stands by its gates.)
 fixed checkpoint  1668 728.9   270  "50 m"
 fixed restricted  1643 728.9   270  "LAUNCH SITE|Restricted area|Stop at the barrier"
-fixed checkpoint  1503 -437.6  270  "50 m"
-fixed restricted  1476 -437.6  270  "AIRFIELD|Restricted area|Stop at the barrier"
 
 rocks 6 80
 confirm 220

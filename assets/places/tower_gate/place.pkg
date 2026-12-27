@@ -1,7 +1,7 @@
 # THE HOTEL'S GATE PLAZA - a place package (engine/place_package.h; a working copy: no checksums): four gates in and four out
 # between the road from the south highway and the tower's car park. plaza.mesh, plaza.col: tools/tower/make_gate_plaza.py, from the
-# measures in src/engine/hotel_junction.h; tower_gate_far.mesh: `vibe_placepack assets/places/tower_gate --far 800`. Its booms are
-# the game's (vk_engine/places/gates.cpp), hooked by the id; the lanes' paint: src/engine/hotel_paint.h.
+# measures in src/engine/gate_junction.h; tower_gate_far.mesh: `vibe_placepack assets/places/tower_gate --far 800`. Its booms are
+# the game's (vk_engine/places/gates.cpp), hooked by the id; the lanes' paint: src/engine/gate_paint.h.
 vibe-place 2
 id tower_gate
 version 1

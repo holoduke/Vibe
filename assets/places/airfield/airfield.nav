@@ -1,7 +1,7 @@
 # airfield: where its people sit, stand and walk - game space (x east, y up, z south), from its origin (engine/airfield.h kOriginX/Z)
 # kinds: guard (the gate), tech (the jets, the trucks, the workshop), group (talk), brief (the crew seats in departures), desk (operations),
 #        sofa / bench / wait (sit a while), coffee, window, wall (maps, boards), terrace (outdoors, between the buildings)
-seat guardseat 243.400 0.670 36.000 1.5708
+seat guardseat 236.400 0.670 53.000 1.5708
 seat brief 155.100 0.700 -55.300 3.1416
 seat brief 155.960 0.700 -55.300 3.1416
 seat brief 156.820 0.700 -55.300 3.1416
@@ -98,11 +98,11 @@ node ap_nw -100.000 0.040 -105.000
 node s2 -70.000 0.040 -50.000
 node s5 35.000 0.040 -50.000
 node fuel -104.000 0.040 -93.000
-node road_g 238.000 0.040 20.000
 node road_m 190.000 0.040 20.000
-node guard_n 240.000 0.040 28.000
-node hut_door 237.400 0.040 27.800
-node gate_o 249.000 0.040 20.000
+node road_g 178.000 0.040 29.000
+node guard_n 230.400 0.040 43.400
+node hut_door 230.400 0.040 45.400
+node foot_gate 238.000 0.040 -20.000
 link h_door h_e
 link h_e h_mid
 link h_mid h_w
@@ -163,12 +163,14 @@ link fc_e road_m
 link road_m road_g
 link road_g guard_n
 link guard_n hut_door
-link road_g gate_o
-spot guard 235.000 0.200 37.000 1.5708
-spot guard 248.600 0.040 27.200 0.0000
-spot guard 246.500 0.000 31.000 1.5708
-spot guard 239.000 0.040 27.600 1.5708
-spot guard 240.500 0.200 12.775 0.0000
+link fc_e foot_gate
+spot guard 228.000 0.200 54.000 1.5708
+spot guard 235.170 0.220 19.240 0.0000
+spot guard 235.170 0.220 14.900 0.0000
+spot guard 235.170 0.220 10.500 0.0000
+spot guard 235.170 0.220 6.100 0.0000
+spot guard 251.000 0.120 -22.700 3.1416
+spot guard 232.800 0.000 45.100 0.0000
 spot tech -37.800 0.150 -142.000 -1.5708
 spot tech -46.000 0.150 -146.000 1.5708
 spot tech 2.200 0.150 -142.000 -1.5708

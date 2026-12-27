@@ -126,7 +126,7 @@ bool road_point(std::string_view id, float s, glm::vec3& pos, glm::vec2& dir);  
 bool road_range(std::string_view id, float& s0, float& s1);              // its chainage at its first and last point
 float road_width(std::string_view id);                                   // its width class (line_width); 0: no such road
 const std::vector<glm::vec3>* road_points(std::string_view id);          // its centre line (line_points), nullptr: none
-int tower_road_line();              // (the hotel's road: from the south highway to its gate plaza's east edge - engine/hotel_junction.h; -1 none)
+int tower_road_line();              // (the hotel's road: from the south highway to its gate plaza's east edge - engine/gate_junction.h; -1 none)
 int hospital_road_line();         // (the side road to the hospital; -1 none)
 int shoreside_road_line();        // (the side road from the south highway down to Shoreside, the residential quarter: engine/residential.h; -1 none)
 int depot_road_line();            // (the side road from the south highway to the road works depot: engine/works_depot.h; -1 none)
@@ -286,13 +286,13 @@ constexpr int   kJnMax = 48;                            // (48 with Westvale; 32
 constexpr float kJnMouthU = 12.0f;                    // a mouth's paving from J out to here (the model's beyond)
 struct Junction {
     enum Kind { kLane = 1, kMouth = 2, kDirtMouth = 3, kBay = 4, kSideMouth = 5, kGap = 6, kEnd = 7 };
-    enum Tag { kTagAirfield = 0, kTagLaunch = 1, kTagLanes = 2 };
+    enum Tag { kTagLaunch = 1, kTagLanes = 2 };
     // (kTagLanes, a kBay: no bus stop - LANES. The road widened both sides about the junction the record lies on, and the side
-    //  road with it as far as |u| < 48: engine/hotel_junction.h. No kerb, no platform; bus_bay() is false.)
+    //  road with it as far as |u| < 48: engine/gate_junction.h. No kerb, no platform; bus_bay() is false.)
     bool bus_bay() const { return on && kind == kBay && tag != kTagLanes; }
     bool      on = false;
     int       kind = kLane;
-    int       tag = 0;             // whose mouth (kMouth): kTagAirfield, kTagLaunch - each model builds its own last stretch
+    int       tag = 0;             // whose mouth (kMouth): kTagLaunch - the model builds its own last stretch
     float     stop_side = 0.0f;    // the stop line across the whole road (0), or only where v has this sign (kSideMouth: 2 - a T with traffic lights, no give-way dashes)
     int       line = 1;            // the side road
     glm::vec2 j{0.0f}, w{0.0f};    // J (x, z) and the way the lane leaves, home coordinates

@@ -1281,7 +1281,7 @@ The scene's depth buffer is 32-bit float with the near plane at 5 cm: with near 
     *Round it*: `people/megalodon_fx.cpp`, from what each machine sees of it (nothing on the wire): wake and foam of the fin, the burst where it comes out, water pouring off, the fall along its whole length, view shake; sounds made by `engine/mega_synth.h` (`assets/sounds/mega_*.wav`): dread by distance, the rush, the crash, the swimmer's heart. Protocol 76 (kind and mood `Breach`). `VIBE_TEST_MEGALODON=<0..3>` calls it at once, `VIBE_TEST_SHARK=17,1.571,-1,0.2,2` holds one before the camera.
     *For the film*: `VIBE_TEST_MEGALODON="3,<frame>,<m off>,<m under the eye>,<bearing>"` begins the strike at that frame; `VIBE_TEST_SHARK_EATS=1` puts the film camera in its mouth from the bite on.
     *Streamed*: both shark models are read by a worker and uploaded one level a frame when a shark is near enough to be seen, and given back after 20 s unused; on land far from the sea the whole system sleeps (`near_sea`: one look every 2 s, no step, no poses).
-- **Gates that work (2026-12-02)**: `src/npc/gate.h` (header only; `tests/test_gate.cpp`, tag `[gate]`) is one barrier: a boom across one lane, DOWN until a vehicle stands before it, a CHECK (`check_s`), RISING, UP while it drives under, FALLING behind it. It reads the road from the one space of all vehicles (`gate_look`), so every system's cars and the players' open it alike. A LOCK is two barriers on one lane with `after` set to each other and `need_clear` on the first: one vehicle stands between two booms that are down for as long as the second one's check takes. `src/engine/vk_engine/places/gates.cpp` places them (called from `signals.cpp`'s three hooks - no other wiring): the tower's gate plaza (eight quick ticket booms that stay up for the next car waiting: `engine/hotel_junction.h`), the launch site (`launch_gate_`, 3 s), the airbase (the island's two booms, and before the fence THE SCANNER: first boom at x 1463, a lit bay under an arch, the second boom on the island; while the second boom checks, `scan_ring.mesh` runs along the car). A boom that is down is a bar on its lane exactly as a red light is (an `npc::Obstacle` 63000+k and a box in the vehicle space) - laid only where nothing stands; players are not held. Models: `tools/signal/make_gate.py` -> `assets/signal/boom*.mesh` (hinged at the origin, along the mesh's +z), `gate_lamp_r/g`, `scanner`, `scan_ring`, `scan_red/green`; material `g_scan` in `rocket.cpp`. `tools/airfield/make_airfield.py` no longer builds fixed arms. `VIBE_NO_GATES`, `VIBE_LOG_GATES`. Not replicated over LAN (each machine runs its own booms, as with the lights).
+- **Gates that work (2026-12-02)**: `src/npc/gate.h` (header only; `tests/test_gate.cpp`, tag `[gate]`) is one barrier: a boom across one lane, DOWN until a vehicle stands before it, a CHECK (`check_s`), RISING, UP while it drives under, FALLING behind it. It reads the road from the one space of all vehicles (`gate_look`), so every system's cars and the players' open it alike. A LOCK is two barriers on one lane with `after` set to each other and `need_clear` on the first: one vehicle stands between two booms that are down for as long as the second one's check takes. `src/engine/vk_engine/places/gates.cpp` places them (called from `signals.cpp`'s three hooks - no other wiring): the tower's gate plaza (eight quick ticket booms that stay up for the next car waiting: `engine/gate_junction.h`), the launch site (`launch_gate_`, 3 s), the airbase (the same plaza as the hotel's, each way in with a scanner over the car that waits: "The airbase's gate plaza and its bus station" below; until 2026-12-27 a scanner between two booms). A boom that is down is a bar on its lane exactly as a red light is (an `npc::Obstacle` 63000+k and a box in the vehicle space) - laid only where nothing stands; players are not held. Models: `tools/signal/make_gate.py` -> `assets/signal/boom*.mesh` (hinged at the origin, along the mesh's +z), `gate_lamp_r/g`, `lane_*`; material `g_scan` in `rocket.cpp`. `tools/airfield/make_airfield.py` no longer builds fixed arms. `VIBE_NO_GATES`, `VIBE_LOG_GATES`. Not replicated over LAN (each machine runs its own booms, as with the lights).
 - **Commuters pass a wreck (2026-12-02)**: `npc/commute.cpp` `step_drive`, "PASSING WHAT STANDS FOR GOOD". A body on the car's line that stands for good (`stands_for_good`: a dead commuter, or anything the vehicle space has as parked that is a vehicle - never a light's or a gate's bar) is stopped for 9 m further back than a waiting car, and twice a second the car looks whether the strip beside it is free (`strip_free`: left first, then right; nothing in it, nothing coming down it within 110 m). If so it moves over with the same lateral offset the siren rule uses (`c.yl`, negative = left), drives round at 5 m/s and returns to its line 4 m past it; a second wreck just beyond extends the pass. While passing, what it follows is what lies in the strip, not on its line (`by_path` gives the signed offset). Test hook `VIBE_TEST_CAR_KILL=<frame>` wrecks the nearest driven car. NOT done: turning round when neither side ever clears - such a car waits, and is taken off the road once unseen, as before.
 - **Road mouths and joins (2026-12-02)**: where a mesh road meets a field-drawn road it gets rounded corners whose circle touches the OTHER road's edge as that edge really runs (found row by row with `highway::nearest`, d < 5.4) - the airfield's mouth is 14 degrees off square (`airfield.cpp`, `Corner`), the launch access road's is near square (`rocket.cpp` `place_parking`, and it laps 0.9 m onto the coast road). Edge lines go round the corners; give-way dashes cross the leaving lane. Anything laid on the ground must be laid on the ground AS DRAWN FROM CLOSE BY: all the raymarch octaves plus `raymarch_ground_relief` - with 9 octaves the field's relief came up through the launch access road within 20 m of the eye. The tower's gate has an asphalt apron from the car park's slab back over the drawn road's rounded tip (`signals.cpp`). The launch site's fence steps out round the four houses.
 - **The shore is a beach; prints on it (2026-12-02)**: `terrain_rm_main_ground.glsl` `beach_w` was "below 2.5 m" from when the sea lay at 0, so no real shore had ripples or took prints; it is now also the band up to 1.2 m over `scene.water_params.y`. `environment.cpp` `update_footprints` lays prints in the same band (keep the two in step) and fades those within 25 cm of the sea's level in 20 s. On the beach a print is deeper near the water (0.45 .. 0.8 of the foot's depth), its floor darker and cooler the wetter the sand, with a pale rim of dry crumbs higher up (`terrain_rm_main_light.glsl`, "PRINTS ON THE BEACH").
@@ -2436,7 +2436,6 @@ to their offices or hangars." (26) "some cars can ghost through other cars. tow 
 - **The first layout locked**: in at the west end and out at the east one, the way out crossed the lane in where the queue
   for the car park stood - the queue waited for the aisle, the aisle for the way out, the way out for the queue
   (`af_jam1`: a commuter on the way out stood 105 s). Out DOWNSTREAM of the way in, no queue stands where it crosses.
-- `VIBE_NO_STAFF_PARK=1`: as before (the garage by the taxiway).
 
 ### Traffic lights at the airfield's mouth (item 20)
 
@@ -2593,14 +2592,55 @@ box. Measured worse in every figure than the same fixes without it (table).
 - Rule: **a package's paving that cars stand or drive on is a `pad` in its sidecar** (a sunk ground under it is not the
   surface).
 
-## The airfield's mouth, third round: the staff lane, a quicker way out (2026-12-07, agent "gate")
+## The airbase's gate plaza and its bus station (2026-12-27)
+
+The owner: "at the airport we also need 4 lane exit and entry", "more checkpoints to enter the airfield", "add a bus station in front of
+the airfield, so the bus stop can be removed", "make the bus station larger, more buses can stop". **This replaces the gate, the staff lane
+and the two stops of the three rounds before and after this section**; the junction: [roads.md](roads.md) "The airbase's junction".
+
+**The package `assets/places/airfield_gate`**, one script: `tools/airfield/make_air_gate.py`. It reads its measures from
+`src/engine/gate_junction.h` and `src/engine/bus_station.h` - those are the only places they stand - and runs the hotel plaza's functions
+in other finishes.
+
+- **The gates**: four in, each with a guard in a booth and a scanner (3.5 s a car), four out. Everybody goes through them: there is no lane for
+  the staff any more, and no second fence with a lock behind it. The booms, scanners and lane lights are the game's (`places/gates.cpp`,
+  `assets/signal/lane_*.mesh`), eight more barriers of the kind the hotel has.
+- **The bus station**: a ring round a green, driven one way, the platform on its OUTSIDE - on the right of every bus, and nobody on foot
+  crosses the buses' way. Three bays along the fence (1 - 3, to the north), three opposite (4 - 6, to the south), a passing lane
+  inside them, a walk round the north end, and a way on through the fence with two frames and a guard. Eight buses run (`bus_line.cpp`).
+- **The buses** (`npc/npc_bus_station.cpp`): a bus takes the first free bay of its own side, else one of the other side; with none free it drives
+  on. It stands until it is as far behind the one before it as a lap's share (75 - 200 s): so the buses stay spread over the island. Out of the
+  bay and into the road it asks the car parks' director for the ground.
+- **Who rides** waits at the platform of his way, spread along it, and boards only a bus he can still walk to. When his bus had to stand
+  opposite he walks round the north end.
+- **The coast road's bank** comes down into the station's corner, and a wall holds it, up to 5 m high. Two places sink the ground from
+  inside the wall (`airfield_gate_wall`, `_wall_deep` in `airfield_gate.places`): the road's shelf is laid over a place's own ground and takes back
+  up to two thirds of it, so the sink is far deeper than the bank is high. It goes down under a paved ledge behind the wall. The wall's height
+  is asked for, not calculated: the script writes `tools/airfield/air_gate_bank.ask`, `vibe_roadbake --at` answers (`air_gate_bank.txt`), the script reads that.
+- **To change it**: the header, `vibe_roadbake`, the script (twice when the wall moved, see its "THE COAST ROAD'S BANK"), `vibe_roadbake` again (the
+  packages are among its inputs), `vibe_placepack assets/places/airfield_gate --far 800`, `vibe_navbake assets/places/airfield_gate`, the
+  server's level (`VIBE_DUMP_LEVEL`). Then `[hotel]`, `[busstation]`, `[places]`, and some days of traffic.
+- Tests: `tests/test_gate_junction.cpp` `[busstation]`: the lines join the road's lanes, no bend sharper than a bus drives, all of it paved, every
+  bay reached and left with buses in all the others, the ground asked for ends in the passing lane.
+
+**What stood still, and why** (13 worlds of 2 to 7 days, `vibe_server --traffic`):
+
+- *A bus pulling out behind one that waits at the road*: each one's ground touched the other's. Whose ground ends right behind somebody who goes
+  the same way waits for him, not he for that one (`ParkDirector::touches_given`).
+- *A bus on its way over the lanes in, stopped by the corner of a car that waited beside its ground.* The traffic's outline of a bus is
+  narrower than the bus: over the road it asks for its true width and a hand's breadth.
+- *Two buses side by side in the bend.* The ground of the bay beside the bend ended while the bus was still 2 m beside the passing lane: one that came
+  past stopped for that ground, with its tail in the way. **A ground ends where the car is IN the lane, not beside it.**
+- *The bus was a lorry to the traffic*: 6.3 m long, and it is 8.9 m. `npc/car_kinds.h car_body` gives its true length.
+
+## The airfield's mouth, third round: the staff lane, a quicker way out (2026-12-07, agent "gate"; replaced on 2026-12-27)
 
 The owner (a third time): "the entrance to the airfield is causing major traffic jams." After the second round the limit
 was the gate's scanner (one car between two booms, 1.2 s + 5 s of checks: a car every 14 - 20 s); its queue ran back
 over the access road into the junction. **Protocol 47.**
 
 - **THE STAFF LANE** (`make_airfield.py staff_lane`, `engine/airfield.h kStaffLane*`, `places/gates.cpp`, `npc_world.cpp`;
-  `VIBE_NO_STAFF_LANE=1`: the gate as before, the model stays): a second lane in, north of the road - its middle at
+  a switch then put the gate back as before): a second lane in, north of the road - its middle at
   z -440, 3.5 m wide. It leaves the lane in over a taper (x 1500 -> 1485), runs past a traffic island between the two
   lanes (the scanner's north leg and masts stand on it; a yellow top, black bands at its nose, bollards, a sign "STAFF /
   BADGE - VISITORS / SCAN") to its OWN BOOTH and BOOM at x 1438, inside the fence: a glazed guard booth on the island
@@ -2623,8 +2663,7 @@ over the access road into the junction. **Protocol 47.**
   booms' rising no longer counts cars where a boom stays up.
 - Tests `[gate]`: a queue driven through a gate for five minutes - the scanner's lock lets 20 cars through, the staff
   lane's boom 40; the way out 56 cars in two minutes (22 at the old check).
-- **THE LIGHTS IN SPLIT PHASES** (`signals.cpp`, `npc_world.cpp`; `VIBE_AIRFIELD_LIGHTS_TOWER=1`: the tower's two phases as
-  in the first two rounds): the northbound approach together with the way out, then the southbound. **Why** (found
+- **THE LIGHTS IN SPLIT PHASES** (`signals.cpp`, `npc_world.cpp`): the northbound approach together with the way out, then the southbound. **Why** (found
   with the staff lane in, the gate no longer the limit, the mouth still at 14 standing - traced with
   `VIBE_TRACE_CAR` and a trace of the world's car that held it): the first commuter home of the evening turned left
   in the tower's phases, opposed - it waits for a gap INSIDE the box, its nose toward the southbound lane (one
@@ -2647,7 +2686,7 @@ over the access road into the junction. **Protocol 47.**
   | before, 08:00 | 21.4 | 43 | 222 s | 14 + 0 | 59 |
   | staff lane + quick way out, the tower's phases, 17:30 | 14.0 | 40 | 71 s | 0 + 32 | 68 |
   | ... 08:00 | 19.6 | 40 | 100 s | 2 + 26 | 75 |
-  | split phases + quick way out, NO staff lane (`VIBE_NO_STAFF_LANE=1`), 17:30 | 3.2 | 9 | 13 s | 34 + 0 | 93 |
+  | split phases + quick way out, NO staff lane, 17:30 | 3.2 | 9 | 13 s | 34 + 0 | 93 |
   | **as delivered** (staff lane, quick way out, split phases), 17:30 | **0.6** | **4** | **13 s** | **0 + 30** | **97** |
   | **as delivered**, 08:00 | **0.7** | **6** | **13 s** | **0 + 29** | **124** |
 

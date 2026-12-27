@@ -27,6 +27,9 @@
 //     mouth <r>                  the corners of its mouth on the road it leaves rounded to <r> metres (4 without: wider for a
 //                                road that lorries and buses turn into; at most what the mouth's record holds - the
 //                                builder says so when it cuts it)
+//     lanes 2                    TWO LANES EACH WAY, on this road and - round the junction - on the road it leaves: a lane that waits to
+//                                turn in beside the lane straight on, and traffic lights (engine/gate_junction.h has the
+//                                measures; the road is a highway wide then, `width 11`)
 //     surface asphalt | dirt     dirt: 5.2 m of earth, no asphalt, no paint (a haul road); its mouth is a dirt mouth
 //   A SEARCHED ROAD - its plan is found, not drawn: between the square-off point and each `via` in turn the cheapest way
 //   over the land (40 m stations free to lie 150 m either side; dear where it climbs, in water, in what it must avoid),
@@ -73,6 +76,7 @@ struct AccessRoad {
     float ease0 = 3.0f, ease1 = 12.0f;
     float chainage = -1.0f;         // < 0: not given (the builder gives it one by its place among the unkeyed)
     bool dirt = false;
+    int lanes = 1;                  // each way (2: engine/gate_junction.h)
     float mouth = 0.0f;             // its mouth's corner radius (0: the usual, highway::kJnFlare)
     // a searched road
     bool search = false;
@@ -133,6 +137,7 @@ inline bool parse(std::string_view text, std::vector<AccessRoad>& out, std::stri
         else if (kw == "ease") { if (!(ls >> r.ease0 >> r.ease1) || r.ease0 < 0.0f || !(r.ease1 > r.ease0)) return fail("ease <m0> <m1>"); }
         else if (kw == "chainage") { if (!(ls >> r.chainage) || r.chainage < 0.0f) return fail("chainage <m>"); }
         else if (kw == "mouth") { if (!(ls >> r.mouth) || !(r.mouth >= 1.0f && r.mouth <= 12.0f)) return fail("mouth <r> (1 .. 12)"); }
+        else if (kw == "lanes") { if (!(ls >> r.lanes) || r.lanes < 1 || r.lanes > 2) return fail("lanes 1 | 2"); }
         else if (kw == "surface") { std::string s; if (!(ls >> s) || (s != "asphalt" && s != "dirt")) return fail("surface asphalt | dirt"); r.dirt = s == "dirt"; }
         else if (kw == "search") { std::string s; if (!(ls >> s >> r.grade_ref) || s != "grade" || !(r.grade_ref > 0.0f)) return fail("search grade <g>"); r.search = true; }
         else if (kw == "water") { AccessRoad::Water w; if (!(ls >> w.below >> w.cost)) return fail("water <below m> <cost>"); r.water.push_back(w); }

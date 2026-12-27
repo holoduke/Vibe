@@ -825,8 +825,8 @@ The tower's side road used to be 30 m of two-lane road to one gate. It is now a 
 | the hotel's road | two lanes in (from the south inner, from the north outer), two out (to the north inner, to the south outer). Past the junction each way out has the spare lane to get up to speed in, then merges |
 | the plaza | four gates in (north of the axis: to the right as one drives in), four out; two gates to a road lane |
 
-**One set of numbers: `engine/hotel_junction.h`.** The road builder (a `kBay` record with `kTagLanes`: `highway::bay_widen`), the
-ground's shader (`road_field.glsl`), the lanes (`engine/hotel_lanes.h`), the paint (`engine/hotel_paint.h`), the lights
+**One set of numbers: `engine/gate_junction.h`.** The road builder (a `kBay` record with `kTagLanes`: `highway::bay_widen`), the
+ground's shader (`road_field.glsl`), the lanes (`engine/gate_lanes.h`), the paint (`engine/gate_paint.h`), the lights
 (`signal_plan.h plan_lanes`, `places/signals.cpp`), the booms (`places/gates.cpp`) and the model (`tools/tower/make_gate_plaza.py`
 reads the header) all go by it. To change it: the header, then `vibe_roadbake`, then the Blender script and
 `vibe_placepack assets/places/tower_gate --far 800`. The car park's kerb is open for it in `make_tower.py` (`GATE_HALF`).
@@ -840,7 +840,7 @@ reads the header) all go by it. To change it: the header, then `vibe_roadbake`, 
   (`RoadGraph::LineIn::way`, `service_sites::add_ways`): a route that passes a way's two ends takes the way's points between them.
 - **Everything beside the road moves out with it**: pavements (`bridges.cpp`), road signs (`road_signs.h Input::widen`), masts;
   the junction check compares widths with the widening.
-- Tests: `tests/test_hotel_junction.cpp` (`[hotel]`): lanes on the paving without a kink, streams that never share a lane, lights
+- Tests: `tests/test_gate_junction.cpp` (`[hotel]`): lanes on the paving without a kink, streams that never share a lane, lights
   that are never green together for ways that cross, a lane for each gate, the road graph's ways, the ambulances, the gates' turns.
 - **Who comes from where**: the harbour is a home of the commuters since then (`island_traffic.cpp`, `CommuteSetup::Home::every`: every
   fifth of the tower's drivers), so that both turns in and both ways out are used. A home added like this has no share of the draw:
@@ -850,3 +850,16 @@ reads the header) all go by it. To change it: the header, then `vibe_roadbake`, 
 - **A lane has to END where the next one begins.** `park-in` stopped a metre short of aisle-1, was bent to meet it, and lay 1.6 m off
   its line past aisle-2 - whose lane was then laid like a slip lane, a diagonal over the first bays: a car parked there held up all that came.
 - `assets/world/home.server.level` holds the junction and the eight booms: written again with `VIBE_DUMP_LEVEL`.
+
+### The airbase's junction: the same machine (2026-12-27, later)
+
+The owner: "at the airport we also need 4 lane exit and entry, highway and the road, also more checkpoints". `engine/gate_sites.h`
+lists the places with such a junction (`Who::Hotel`, `Who::Airbase`); the lanes, the road graph, the lights, the booms, the paint and
+the tests go through that list. A third one (Shoreside is next) is one more entry and a road with `lanes 2`.
+
+- **The base's road is data now**: `assets/places/airfield/airfield.roads`, `lanes 2` (`place_roads.h`): two lanes each way and the
+  main road widened round its mouth. Its last 200 m used to be a model of two lanes and its mouth a record of its own.
+- **The coast road is a ring**, so its through traffic is the NPC world's (`npc_traffic.cpp`), which knows one lane each way:
+  `npc::Road::Swing` moves that lane out round the one that waits to turn left (`gate_junction::swings`).
+- **The widened road carries a wider shelf**: the land beside it rises further out. What is built there asks for the ground
+  (`vibe_roadbake --at`), it does not work it out from the road's middle: that was 1.3 m wrong at the bus station.

@@ -414,7 +414,7 @@ std::vector<Arm> measure(float wl) {
         if (!J.on || (J.kind != Junction::kMouth && J.kind != Junction::kGap)) continue;
         Arm a;
         a.kind = Kind::kMouth; a.at = J.j; a.way = J.w;
-        a.road = J.kind == Junction::kGap ? "(a model's way in: kGap)" : J.tag == Junction::kTagLaunch ? "(the launch site's mouth)" : "(the airfield's mouth)";
+        a.road = J.kind == Junction::kGap ? "(a model's way in: kGap)" : "(the launch site's mouth)";
         float best = 1e30f;
         for (const std::string& oid : ids) {
             const std::vector<glm::vec3>* op = highway::road_points(oid);

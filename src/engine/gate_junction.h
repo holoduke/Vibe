@@ -1,7 +1,10 @@
 #pragma once
-// THE TOWER'S JUNCTION ON THE SOUTH HIGHWAY AND ITS GATE PLAZA (2026-12-27, the owner: "make a 4 lane exit at the hotel, 2 in
+// A JUNCTION WITH TWO LANES EACH WAY AND THE GATE PLAZA BEHIND IT (2026-12-27, the owner: "make a 4 lane exit at the hotel, 2 in
 // from 2 directions, the same for out; widen the highway there to 4 lanes, a waiting lane for the exit and a straight lane,
-// both sides; a larger gate area with more gates, 4 a direction, in to the right, out to the left").
+// both sides; a larger gate area with more gates, 4 a direction, in to the right, out to the left" - and the same day "at the
+// airport we also need a 4 lane exit and entry, highway and the road, also more checkpoints to enter the airfield").
+// TWO PLACES HAVE ONE, `Site` below: the hotel on the south highway, the airbase on the coast road (engine/gate_sites.h). The text
+// says "the hotel" and "the car park" for what both have.
 //
 //   the highway     kFull metres either side of the junction it is kWiden wider on both sides, eased in over kTaper: two lanes
 //                   each way. Southbound: straight on (inner), waiting to turn right into the hotel (outer). Northbound:
@@ -12,14 +15,14 @@
 //   the plaza       from the road's end (kPlazaE) to the car park's slab (kSlabE): each lane fans out into two gates.
 //                   Model, kerbs, booths, roof: tools/tower/make_gate_plaza.py, which READS THE NUMBERS OF THIS FILE.
 //
-// Plaza coordinates: X metres east, Y metres north of the tower's place (home.places `tower`); game x = tower.x + X,
-// z = tower.z - Y. One rule for the road builder, the ground's shader (a kBay record of the kind `lanes`), the traffic's
+// Plaza coordinates: X metres east, Y metres north of the site's `at` (the hotel's: home.places `tower`); game x = at.x + X,
+// z = at.z - Y. One rule for the road builder, the ground's shader (a kBay record of the kind `lanes`), the traffic's
 // lanes, the lights and the gates' booms: change a number here and make the plaza and the road bake again.
 #include <glm/glm.hpp>
 
 #include <algorithm>
 
-namespace vibe::hotel_junction {
+namespace vibe::gate_junction {
 
 // ---- the roads
 constexpr float kWiden = 2.4f;          // the paving's extra width each side (m): 5.5 -> 7.9 from the middle
@@ -64,4 +67,16 @@ inline float widen(float v) {
 // ... and how far the northbound's through lane lies from the road's middle there.
 inline float through(float v) { return kInner + (kOuter - kInner) * widen(v) / kWiden; }
 
-}  // namespace vibe::hotel_junction
+// ---- a place that has such a junction: where its plaza's numbers count from, and what lies behind the gates
+struct Site {
+    glm::vec3 at{0.0f};             // X = Y = 0 of the plaza
+    float level = 0.0f;             // the paving's surface there
+    float aisle = 100.0f;           // X: the aisle everybody drives into behind the gates, northward (the hotel's: tools/tower/make_tower.py)
+    // the way out comes up that aisle from the south (0) - or along the road itself, eastward at Y `out_y`, and the gates' lanes
+    // branch off it to the right, the furthest first, at X out_x[g]
+    float out_y = 0.0f;
+    float out_x[kGates]{};
+    float yard_x = 0.0f;            // X where a yard's way out crosses the road's middle (the airbase's bus station: engine/bus_station.h kOutX); 0: none
+};
+
+}  // namespace vibe::gate_junction

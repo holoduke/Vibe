@@ -316,7 +316,7 @@ struct Commute::Impl {
     std::vector<Lane> lanes;
     std::vector<Link> links;
     CommuteSetup setup;
-    float lane_off = 1.9f;
+    float lane_off = 1.9f; Road course;      // (the course they share with the world's traffic)
     bool ok = false;
     // the graph's nodes: every place a route may change lanes (and the lanes' ends)
     struct Node { int lane; float u; };
@@ -441,7 +441,7 @@ struct Commute::Impl {
         return -1.0f;      // (never clear within 14 m: the 5 m rule)
     }
     bool build(const CommuteSetup& s, const Road& road, float lane) {
-        setup = s; lane_off = lane; lanes.clear(); links.clear();
+        setup = s; lane_off = lane; course = road; lanes.clear(); links.clear();
         if (!road.at || road.length < 100.0f) return false;
         // the course, both ways
         for (int dir : { 1, -1 }) {
@@ -452,7 +452,7 @@ struct Commute::Impl {
                 glm::vec3 c; glm::vec2 d;
                 if (!road.at(std::fmod(sv, road.length), c, d)) return false;
                 const glm::vec2 f = d * float(dir);
-                L.p.push_back(c + glm::vec3(-f.y, 0.0f, f.x) * lane);
+                L.p.push_back(c + glm::vec3(-f.y, 0.0f, f.x) * (lane + road.swing(sv, dir)));
                 L.cs.push_back(std::fmod(sv, road.length));
             }
             finish(L);
@@ -2803,7 +2803,7 @@ struct Commute::Impl {
             float cs = 0.0f; lane_at(O, e.u_other, nullptr, &cs);
             const float road_len = O.len;              // (the course lane's length is the road's, near enough)
             for (const Commute::Other& o : *others) {
-                if (!o.course || std::abs(o.goff * float(O.cdir) - lane_off) > 1.6f) continue;
+                if (!o.course || std::abs(o.goff * float(O.cdir) - course.swing(o.s, O.cdir) - lane_off) > 1.6f) continue;
                 float d = (cs - o.s) * float(O.cdir);
                 d = std::fmod(d, road_len); if (d > 0.5f * road_len) d -= road_len; if (d < -0.5f * road_len) d += road_len;
                 if (!test(d, o.v_s * float(O.cdir))) { if (why) why->who = 2; return false; }
@@ -3260,7 +3260,7 @@ struct Commute::Impl {
                     const auto goes = [&] {
                         if (space) {
                             c.join_s = c.s; c.join_to = past_place(P, c.ev);
-                            c.join_go = space->director().go(key_of(c), 0.0f, [&] { return join_ground(c); });
+                            c.join_go = space->director().go(key_of(c), 0.0f, [&] { return join_ground(c); }, *space);
                             if (!c.join_go) { c.join_s = -1.0f; return false; }
                         }
                         return c.committed = true;
@@ -4528,7 +4528,7 @@ void Commute::on_course(std::vector<OnCourse>& out) const {
         if (q.lane < 0 || q.lane > 1) continue;
         const Lane& L = d_->lanes[size_t(q.lane)];
         float cs = 0.0f; lane_at(L, q.lu + (c.s - q.s), nullptr, &cs);
-        out.push_back({ cs, d_->lane_off * float(L.cdir), c.v * float(L.cdir), kCarKind[car_kind(c.look)].half_l, kCarKind[car_kind(c.look)].half_w, 200000 + int(k) });
+        out.push_back({ cs, (d_->lane_off + d_->course.swing(cs, L.cdir)) * float(L.cdir), c.v * float(L.cdir), kCarKind[car_kind(c.look)].half_l, kCarKind[car_kind(c.look)].half_w, 200000 + int(k) });
     }
 }
 

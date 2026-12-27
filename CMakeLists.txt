@@ -516,6 +516,7 @@ add_library(vibe_core STATIC
     src/npc/housing.cpp
     src/npc/npc_town.cpp
     src/npc/npc_people.cpp
+    src/npc/npc_bus_station.cpp
     src/npc/npc_shop.cpp
     src/npc/football.cpp
     src/npc/npc_beach.cpp
@@ -594,7 +595,7 @@ add_library(vibe_server_core STATIC
 target_link_libraries(vibe_server_core PUBLIC vibe_core)
 # Windowless listener, scripted clients and replication benchmarks.
 add_executable(vibe_server tools/server/exercise.cpp tools/server/server_main.cpp tools/server/crowd.cpp tools/server/listener.cpp tools/server/traffic_sim.cpp
-    src/engine/vk_engine/net/server_world.cpp src/engine/jobs.cpp src/engine/island_traffic.cpp src/engine/place_traffic.cpp
+    src/engine/vk_engine/net/server_world.cpp src/engine/jobs.cpp src/engine/island_traffic.cpp src/engine/bus_line.cpp src/engine/place_traffic.cpp
     src/engine/net/net.cpp src/engine/log.cpp
     src/engine/physics_world.cpp src/engine/thread_prio.cpp src/engine/cpu_prof.cpp
     src/engine/highway.cpp src/engine/terrain.cpp src/engine/trails.cpp src/engine/road.cpp src/engine/road_paint.cpp
@@ -958,6 +959,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/net/server_world.cpp
     src/engine/vk_engine/npc_world.cpp
     src/engine/island_traffic.cpp
+    src/engine/bus_line.cpp
     src/engine/place_traffic.cpp
     src/engine/vk_engine/people/medic_world.cpp
     src/engine/vk_engine/people/people_caps.cpp

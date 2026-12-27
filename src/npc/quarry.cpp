@@ -320,7 +320,15 @@ struct Quarry::Impl {
     bool may_turn(Lorry& L, bool home) {
         if (space) {
             space->director().ask(key_of(L), 0.0f, [&] { return turn_ground(L, home); }, false, true);
-            if (!space->director().set(key_of(L)) && (L.turn_wait += kDt) < kTurnWait) return false;
+            if (!space->director().set(key_of(L))) {
+                if ((L.turn_wait += kDt) < kTurnWait) return false;
+                // (from now on it is its ground, and whoever comes stops before it - but who is still on it drives off first: a bus stood
+                //  beside a lorry that turned all the same, and neither could move again)
+                space->director().moving(key_of(L), 0.0f, [&] { return turn_ground(L, home); });
+                const ParkDirector::Ground* g = space->director().find(key_of(L));
+                if (g && L.turn_wait < 3.0f * kTurnWait)
+                    for (const ParkDirector::Step& p : g->sweep) { VBox b = p.box; b.key = key_of(L); if (!space->free(b, 0.0f)) return false; }
+            }
         }
         if (space) space->director().moving(key_of(L), 0.0f, [&] { return turn_ground(L, home); });
         L.turn_wait = 0.0f; L.turning = true;
@@ -340,6 +348,35 @@ struct Quarry::Impl {
         L.drv = drive(w, kYardV);
         L.next.clear();
     }
+    // The end of a way beside its lane: `po` metres to the right over its last nine metres, and it gets there over the eleven before
+    // them - so that it stands ALONG the road. (Until 2026-12-27 it went over in its last six metres and stood askew, its tail half a
+    // metre in the lane: a car steered round it, a bus stood behind it until it left, and the road behind the bus.)
+    static void pull_over(std::vector<glm::vec3>& w, float po) {
+        constexpr float kAlong = 9.0f, kOver = 11.0f, kStep = 1.5f;
+        std::vector<glm::vec3> tail;                                       // (from the end back)
+        float left = kAlong + kOver + 2.0f;
+        while (w.size() > 1 && left > 0.0f) {
+            const glm::vec3 b = w.back(), a = w[w.size() - 2];
+            const float l = glm::distance(xz(a), xz(b));
+            if (l < 0.05f) { w.pop_back(); continue; }
+            const float use = std::min(l, left);
+            const int n = std::max(1, int(std::ceil(use / kStep)));
+            for (int k = 0; k < n; ++k) tail.push_back(glm::mix(b, a, use * float(k) / float(n) / l));
+            left -= use;
+            if (use < l) { w.back() = glm::mix(b, a, use / l); break; }
+            w.pop_back();
+        }
+        float u = 0.0f;                                                    // (metres to the end)
+        const std::vector<glm::vec3> t0 = tail;
+        for (size_t i = 0; i < t0.size(); ++i) {
+            const glm::vec2 on = i + 1 < t0.size() ? xz(t0[i]) - xz(t0[i + 1]) : i > 0 ? xz(t0[i - 1]) - xz(t0[i]) : glm::vec2(0.0f, -1.0f);
+            if (i) u += glm::distance(xz(t0[i]), xz(t0[i - 1]));
+            const glm::vec2 f = glm::length(on) > 1e-3f ? glm::normalize(on) : glm::vec2(0.0f, -1.0f);
+            const float x = std::clamp((kAlong + kOver - u) / kOver, 0.0f, 1.0f), o = po * x * x * (3.0f - 2.0f * x);
+            tail[i] = t0[i] + glm::vec3(-f.y * o, 0.0f, f.x * o);
+        }
+        w.insert(w.end(), tail.rbegin(), tail.rend());
+    }
     // Haul: out of the gate, by road to the drop, pulled over on the verge.
     void plan_haul(Lorry& L) {
         std::vector<glm::vec3> w{ L.pos };
@@ -352,14 +389,14 @@ struct Quarry::Impl {
         const std::vector<glm::vec3> r = by_road(w.back(), to, &partial);
         if (!r.empty()) append_road(w, r);
         L.stranded = partial;
-        // (pulled over: on along the way 6 m and 2.4 m to the right - on a one-lane road, whose lane is its shoulder
+        // (pulled over: on along the way 6 m, and 2.4 m to the right of it - on a one-lane road, whose lane is its shoulder
         //  already, only 0.4 m: its edge has a wall in places)
         const glm::vec3 e = w.back(), e0 = w.size() > 1 ? w[w.size() - 2] : w.back() - glm::vec3(0.0f, 0.0f, 1.0f);
         glm::vec2 f = xz(e) - xz(e0);
         f = glm::length(f) < 1e-3f ? glm::vec2(0.0f, -1.0f) : glm::normalize(f);
-        const glm::vec2 rt(-f.y, f.x);
         const float po = on_narrow(xz(e)) ? 0.4f : 2.4f;
-        w.push_back(e + glm::vec3(f.x * 6.0f + rt.x * po, 0.0f, f.y * 6.0f + rt.y * po));
+        w.push_back(e + glm::vec3(f.x * 6.0f, 0.0f, f.y * 6.0f));
+        pull_over(w, po);
         L.drv = drive(w, kRoadFull);
         L.next.clear();
     }

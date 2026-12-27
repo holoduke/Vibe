@@ -71,7 +71,7 @@ static void scene(const npc::World& world, glm::vec3 p, float t) {
     for (const npc::VBox* o : all) if ((p.y == 0.0f || std::abs(o->y - p.y) < 3.0f) && (!(o->flags & (npc::kVsPerson | npc::kVsParked)) || glm::distance(o->c, glm::vec2(p.x, p.z)) < 9.0f)) {
         std::printf("    %s%s at %.1f %.1f yaw %.2f, %.1f x %.1f, %.1f m/s, held %.0f s\n", o->flags & npc::kVsParked ? "parked " : o->flags & npc::kVsSiren ? "siren " : "", npc::VehicleSpace::name(o->key).c_str(), double(o->c.x), double(o->c.y), double(o->yaw), double(o->hl * 2.0f), double(o->hw * 2.0f), double(glm::length(o->vel)),
                     double(V.blocked_for(o->key)));
-        if (npc::vs_sys(o->key) == npc::VSys::People && npc::vs_index(o->key) < npc::kMaxAgents) std::printf("        %s\n", world.walk_state(int(npc::vs_index(o->key))).c_str());
+        if ((npc::vs_sys(o->key) == npc::VSys::People || npc::vs_sys(o->key) == npc::VSys::Traffic) && npc::vs_index(o->key) < npc::kMaxAgents) std::printf("        %s\n", world.walk_state(int(npc::vs_index(o->key))).c_str());
     }
     for (const auto& g : V.director().grounds()) if (glm::distance(g.c, glm::vec2(p.x, p.z)) < 45.0f && !g.sweep.empty())
         std::printf("    ground of %s: %s%s, waited %.0f s, driven %.1f of %.1f m from %.1f %.1f to %.1f %.1f, in its way: %s\n", npc::VehicleSpace::name(g.key).c_str(), g.moving ? "moving" : g.given ? "given" : "asked", g.yields ? ", yields" : "", double(g.waited), double(g.driven), double(g.sweep.back().s),
@@ -117,10 +117,13 @@ int run_traffic(int argc, char** argv, npc::World& world) {
     const int steps = int(days * kDay / dt);
     int touches = 0, drives = 0, astray = 0, told_trips = 0, trips0 = world.commute_count().trips;
     std::vector<std::pair<uint32_t, uint32_t>> pairs;
+    struct Bus { int at = -1; float since = 0.0f, longest = 0.0f; bool seen = false; };      // (the shuttle buses: which stop, since when on the way to the next)
+    std::map<int, Bus> buses; std::map<int, int> bus_calls;
     for (int i = 0; i < steps; ++i) {
         const float t = float(i) * dt;
         srv().set_time_of_day(std::fmod(hour0 + t * 24.0f / kDay, 24.0f));
         srv().set_players(eyes);
+        services.obstacles();
         srv().step(dt);
         const std::string said = srv().take_log() + world.commute_log();
         if (say_all && !said.empty()) std::printf("%s", said.c_str());
@@ -155,12 +158,25 @@ int run_traffic(int argc, char** argv, npc::World& world) {
             std::printf("[pass] t %.0f:", double(t)); for (int& n : passed) { std::printf(" %d", n); n = 0; } std::printf("\n");
         }
         if (i % 10) continue;
+        {
+            const std::string c = world.bus_census();
+            for (size_t a = 0, b; a < c.size(); a = b + 1) {
+                b = c.find('\n', a); if (b == std::string::npos) b = c.size();
+                int id = 0, dir = 0, cs = 0, at = 0; float s = 0.0f, v = 0.0f;
+                if (std::sscanf(c.c_str() + a, "[bus] %d s %f dir %d v %f cs %d at %d", &id, &s, &dir, &v, &cs, &at) != 6) continue;
+                Bus& B = buses[id];
+                if (at >= 0 && at != B.at) { ++bus_calls[at]; if (say_all) std::printf("[bus] t %.0f bus %d at stop %d, %.0f s after the last\n", double(t), id, at, double(t - B.since)); }
+                if (at >= 0) { B.since = t; B.seen = true; } else if (B.seen) B.longest = std::max(B.longest, t - B.since);
+                B.at = at;
+            }
+        }
         for (const glm::vec3& w : views) if (int(w.x) == i / 10) scene(world, glm::vec3(w.y, 0.0f, w.z), t);
         for (auto& [n, q] : tally) q.now = 0;
         for (const npc::View& v : world.state()) {
             const bool car = v.kind == npc::Kind::Car;
             Seen& s = seen[int(v.id)];
             if (v.hidden || v.pos.y < -1000.0f || (!car && (v.id < npc::kMaxAgents || v.pose != npc::Pose::Walk))) { s = Seen{}; continue; }      // (one who stands is where he meant to be: at a viewpoint's rail)
+            if (const auto b = buses.find(int(v.id)); car && b != buses.end() && b->second.at >= 0) { s = Seen{}; continue; }      // (a bus at its stop waits for its time)
             const bool parked = car && v.pose == npc::Pose::Park;
             if (!s.have || parked != s.parked || glm::distance(s.at, v.pos) > 1.5f) {
                 const bool came = car && parked && s.have && !s.parked;
@@ -194,6 +210,8 @@ int run_traffic(int argc, char** argv, npc::World& world) {
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     const npc::ParkDirector& D = srv().space().director();
     for (const auto& [n, q] : tally) std::printf("[tally] %s; arrived %d most %d long %d stuck %d foot-long %d foot-stuck %d worst %.0f\n", n.c_str(), q.arrived, q.most, q.long_car, q.stuck_car, q.long_foot, q.stuck_foot, double(q.worst));
+    float longest = 0.0f; for (const auto& [id, B] : buses) longest = std::max(longest, B.longest);
+    std::printf("[buses] %zu;", buses.size()); for (const auto& [at, n] : bus_calls) std::printf(" stop %d: %d", at, n); std::printf("; longest from stop to stop %.0f s\n", double(longest));
     const auto c = world.commute_count();
     std::printf("[total] seed %d days %.2f trips %d touches %d held-40s %d ground-given %d taken-back %d ground-wait %.0f astray %.2f%% wall %.1f s (%.0f x real time)\n", seed, double(days), c.trips - trips0, touches, c.stuck, D.n_given(), D.n_back(), double(D.worst()), 100.0 * astray / std::max(drives, 1), wall, double(days) * kDay / wall);
     jobs::shutdown();

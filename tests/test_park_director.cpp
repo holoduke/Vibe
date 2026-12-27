@@ -7,6 +7,7 @@
 #include "npc/vehicle_space.h"
 
 #include <cmath>
+#include <initializer_list>
 #include <vector>
 
 using namespace vibe::npc;
@@ -204,4 +205,44 @@ TEST_CASE("when the way out is busy most stay in a while, the hurried do not, an
         stay += ParkDirector::stays_in(ParkDirector::kLeaving, 0.0f, car(i));
     }
     CHECK(stay > 850); CHECK(stay < 960);
+}
+
+TEST_CASE("who pulls out behind somebody that waits at the road does not hold him there", "[parkdirector]") {
+    // Two buses at a station's way out: the ground of the second ends right behind the first one, whose own ground begins where he stands. The two
+    // grounds touch, and each waited for the other for good.
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 16.0f, 0.0f)); V.put(car_at(2, -3.0f, 40.0f, 0.0f));
+    const auto along = [](std::initializer_list<glm::vec3> p) {      // (a point every metre: an outline stands at each)
+        std::vector<glm::vec3> w;
+        for (const glm::vec3* a = p.begin(); a + 1 != p.end(); ++a) { const int n = int(std::ceil(glm::distance(a[0], a[1]))); for (int i = 0; i < n; ++i) w.push_back(glm::mix(a[0], a[1], float(i) / float(n))); }
+        w.push_back(*(p.end() - 1));
+        return ParkDirector::sweep(w, false, kHl, kHw);
+    };
+    const auto pull_out = [&] { return along({ { -3.0f, 0.0f, 40.0f }, { -2.0f, 0.0f, 34.0f }, { 0.0f, 0.0f, 28.0f }, { 0.0f, 0.0f, 21.0f } }); };
+    const auto cross = [&] { return along({ { 0.0f, 0.0f, 16.0f }, { 0.0f, 0.0f, 0.0f } }); };
+    bool two = false, one = false;
+    for (float t = 0.0f; t < 1.0f; t += kDt) { two = D.ask(car(2), 0.0f, pull_out); D.tick(kDt, V); }
+    REQUIRE(two);
+    for (float t = 0.0f; t < 1.0f; t += kDt) { D.moving(car(2), 1.0f, pull_out); one = D.ask(car(1), 0.0f, cross, true) || one; D.tick(kDt, V); }
+    CHECK(one);
+    // (but not somebody who would drive THROUGH where he stands: that ground is given to one of them only)
+    D.release(car(1)); D.release(car(2));
+    const auto through = [&] { return along({ { -8.0f, 0.0f, 12.0f }, { 8.0f, 0.0f, 12.0f } }); };
+    V.put(car_at(2, -12.0f, 12.0f, 1.5707963f));
+    two = false; one = false;
+    for (float t = 0.0f; t < 1.0f; t += kDt) { two = D.ask(car(2), 0.0f, through); D.tick(kDt, V); }
+    REQUIRE(two);
+    for (float t = 0.0f; t < 1.0f; t += kDt) { D.moving(car(2), 1.0f, through); one = D.ask(car(1), 0.0f, cross, true) || one; D.tick(kDt, V); }
+    CHECK_FALSE(one);
+}
+TEST_CASE("nobody turns off across a lane while somebody stands in the middle of his way", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, 0.0f, 0.0f, 0.0f));
+    const auto over = [&] { std::vector<glm::vec3> w; for (int i = 0; i <= 14; ++i) w.push_back({ -float(i), 0.0f, -4.0f }); return ParkDirector::sweep(w, false, kHl, kHw); };
+    V.put(car_at(2, -3.5f, -5.0f, 3.14159265f));                    // (in the queue of the lane he crosses, over the mouth)
+    CHECK_FALSE(D.go(car(1), 0.0f, over, V));
+    CHECK(D.find(car(1)) == nullptr);                               // (and nobody is kept off it for him)
+    V.put(car_at(2, -3.5f, 9.0f, 3.14159265f));                     // (it has driven on)
+    CHECK(D.go(car(1), 0.0f, over, V));
+    CHECK(D.find(car(1))->moving);
 }

@@ -30,6 +30,7 @@ inline Road road_table(const Road& r, float step = 1.0f) {
     t->inv = float(n) / r.length;
     Road out;
     out.length = r.length;
+    out.swings = r.swings;
     out.at = [t, n](float s, glm::vec3& po, glm::vec2& di) {
         float f = s * t->inv;
         int i = int(std::floor(f)); f -= float(i);

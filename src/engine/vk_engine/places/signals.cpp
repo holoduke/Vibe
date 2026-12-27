@@ -43,7 +43,8 @@
 #include "npc/vehicle_space.h"
 #include "engine/road_signs.h"
 #include "engine/signal_plan.h"
-#include "engine/hotel_paint.h"
+#include "engine/gate_paint.h"
+#include "engine/gate_sites.h"
 
 #include <array>
 #include <cmath>
@@ -145,8 +146,8 @@ void RoadFurnitureSys::signals_setup() {
             if (f && road_signs::parse(ss.str(), R, nullptr)) for (const road_signs::RoadRule& rr : R.roads) if (rr.name == "tower_road") walk = rr.walk;
         }
         if (signal_plan::mouth_of(highway::tower_road_line(), M)) {
-            // (2026-12-27: two lanes each way in, six lights - engine/hotel_junction.h)
-            hotel = signal_plan::plan_lanes(M, hotel_junction::kInner, hotel_junction::kOuter, walk, hotel_junction::kWiden, hotel_junction::kMainBack);
+            // (2026-12-27: two lanes each way in, six lights - engine/gate_junction.h)
+            hotel = signal_plan::plan_lanes(M, gate_junction::kInner, gate_junction::kOuter, walk, gate_junction::kWiden, gate_junction::kMainBack);
             G.tower = hotel.t;
             planned = true;
             log::infof("[signals] the tower's T by its junction record: J (%.1f, %.1f), %.1f m along the highway from its nearest point; the side road's stop line %.1f m from J%s",
@@ -197,10 +198,10 @@ void RoadFurnitureSys::signals_setup() {
             // the signs: 45 m before the junction, on the right-hand verge of each way
             // (2026-12-27: before the lanes divide, where the highway begins to widen - and clear of it)
             for (float s : { -1.0f, 1.0f }) {
-                constexpr float back = hotel_junction::kFull + hotel_junction::kTaper * 0.5f;
+                constexpr float back = gate_junction::kFull + gate_junction::kTaper * 0.5f;
                 glm::vec2 t; const float u = cm_u_near(B, jc) + (glm::dot(xz(B.back()) - xz(B.front()), d_sb) > 0.0f ? s : -s) * back;
                 const glm::vec2 c = xz(cm_at(B, u, t)), f = glm::dot(t, d_sb) * -s > 0.0f ? t : -t;
-                put(s < 0.0f ? sign_r : sign_l, c + right_of(f) * (highway::kPaved + hotel_junction::widen(back) + 2.2f), f, 0.12f);
+                put(s < 0.0f ? sign_r : sign_l, c + right_of(f) * (highway::kPaved + gate_junction::widen(back) + 2.2f), f, 0.12f);
             }
         }
     }
@@ -334,24 +335,31 @@ void RoadFurnitureSys::signals_setup() {
             gpu(post, "g_metal", ped_body); gpu(head, "g_black", ped_body); gpu(off, "g_sig_off", ped_body);
             gpu(r, "g_sig_r", ped_lamp[0]); gpu(g, "g_sig_g", ped_lamp[1]);
         }
-    {
-        // THE HOTEL'S JUNCTION (2026-12-27, the owner: "4 lane exit at the hotel, 2 in from 2 directions, same for out; widen the
-        // highway there to 4 lanes, a waiting lane for the exit and a straight lane"): six lanes, a light each - which and when:
-        // engine/signal_plan.h plan_lanes; where the lanes run: engine/hotel_lanes.h. A way's two heads hang over their lanes from
-        // one long mast and show arrows (tools/signal/make_mast.py). Without the junction's record (VIBE_NO_SIDE_MOUTH): no lights.
-        if (planned) {
-            using namespace hotel_junction;
-            const Lanes L = lanes(B, T, jc, places::home().origin("tower", glm::vec3(kTowerX, kTowerH, kTowerZ)), kTowerH + 0.06f);
-            std::vector<CastleMeshGpu> mast, head, lit[3][3];
+    // A JUNCTION WITH TWO LANES EACH WAY (2026-12-27, the owner: "4 lane exit at the hotel, 2 in from 2 directions, same for out;
+    // widen the highway there to 4 lanes, a waiting lane for the exit and a straight lane", and the same for the airfield): six
+    // lanes, a light each - which and when: engine/signal_plan.h plan_lanes; where the lanes run: engine/gate_lanes.h. A way's two
+    // heads hang over their lanes from one long mast and show arrows (tools/signal/make_mast.py). Without the junction's record
+    // (VIBE_NO_SIDE_MOUTH): no lights. Returns the traffic centre's number, or -1.
+    std::vector<CastleMeshGpu> mast, head, lit[3][3];
+    auto lane_junction = [&](gate_junction::Who who, const signal_plan::T6& P6) -> int {
+        using namespace gate_junction;
+        const Built Bt = build(who);
+        const std::string name = name_of(who);
+        if (mast.empty()) {
             load("assets/signal/mast2.mesh", mast);
             load("assets/signal/head1.mesh", head);
             for (int c = 0; c < 3; ++c) for (int w = 0; w < 3; ++w) load((std::string("assets/signal/lamp1_") + "ryg"[c] + "_" + "slr"[w] + ".mesh").c_str(), lit[c][w]);
+        }
+        const Lanes& L = Bt.L;
+        const glm::vec2 jc = Bt.M.j;
+        int id = -1;
+        {
             std::optional<glm::vec2> foot[3];
-            bool room = L.ok && !mast.empty() && !head.empty();
-            for (int m = 0; m < 3 && room; ++m) { foot[m] = site(G.tower.app[m].foot, G.tower.app[m].f, right_of(G.tower.app[m].f)); room = foot[m].has_value(); }
+            bool room = Bt.ok && !mast.empty() && !head.empty();
+            for (int m = 0; m < 3 && room; ++m) { foot[m] = site(P6.t.app[m].foot, P6.t.app[m].f, right_of(P6.t.app[m].f)); room = foot[m].has_value(); }
             if (room) {
-                npc::TcJunction J; J.name = "tower"; J.centre = jc; J.box_r = 14.0f; J.n_phase = 3;
-                for (const signal_plan::Lane6& l : hotel.lane) {
+                npc::TcJunction J; J.name = name; J.centre = jc; J.box_r = 14.0f; J.n_phase = 3;
+                for (const signal_plan::Lane6& l : P6.lane) {
                     npc::TcApproach A; A.name = l.name; A.dir = l.a.f; A.stop = l.a.stop; A.phase = l.phase; A.also = l.also;
                     A.half = 1.75f; A.keep_clear = l.mast < 2 && l.arrow == signal_plan::Arrow::Straight;
                     J.app.push_back(A);
@@ -359,11 +367,11 @@ void RoadFurnitureSys::signals_setup() {
                 // (the three whose way through the middle meets nobody's: npc/traffic_centre.h TcApproach::aside)
                 auto past = [&](const Way& w) { std::vector<glm::vec2> q; for (const glm::vec3& p : w) if (glm::distance(xz(p), jc) < 34.0f) q.push_back(xz(p)); return q; };
                 J.app[1].aside = past(L.in[0]); J.app[3].aside = past(L.north); J.app[5].aside = past(L.out[1]);
-                G.tower_junction = G.centre.add(J);
-                for (size_t a = 0; a < hotel.lane.size(); ++a) {
-                    const signal_plan::Lane6& l = hotel.lane[a];
+                id = G.centre.add(J);
+                for (size_t a = 0; a < P6.lane.size(); ++a) {
+                    const signal_plan::Lane6& l = P6.lane[a];
                     const glm::vec2 r = right_of(l.a.f), ft = *foot[l.mast], bar = l.a.stop + r * 0.3f + l.a.f * 2.0f;
-                    Sig s; s.junction = G.tower_junction; s.approach = int(a);
+                    Sig s; s.junction = id; s.approach = int(a);
                     s.foot = glm::vec3(ft.x, eng.sys<CarGroundSys>().people_ground(ft.x, ft.y), ft.y);
                     s.bar = glm::vec3(bar.x, eng.sys<CarGroundSys>().people_ground(bar.x, bar.y), bar.y);
                     s.yaw = std::atan2(l.a.f.x, -l.a.f.y);
@@ -382,15 +390,19 @@ void RoadFurnitureSys::signals_setup() {
                     eng.sig_pole_.push_back(std::move(pole));
                     const int w = l.arrow == signal_plan::Arrow::Left ? 1 : l.arrow == signal_plan::Arrow::Right ? 2 : 0;
                     for (int c = 0; c < 3; ++c) eng.sig_lamp_.push_back(at(lit[c][w], over));
-                    log::infof("[signals] tower: a light at (%.0f, %.1f, %.0f) for the lane %s, its stop line at (%.0f, %.0f)", s.foot.x, s.foot.y, s.foot.z, l.name, l.a.stop.x, l.a.stop.y);
+                    log::infof("[signals] %s: a light at (%.0f, %.1f, %.0f) for the lane %s, its stop line at (%.0f, %.0f)", name.c_str(), s.foot.x, s.foot.y, s.foot.z, l.name, l.a.stop.x, l.a.stop.y);
                     srv_world().lights.push_back({ s.foot, s.bar, s.yaw, s.junction, s.approach, false });
                     G.sigs.push_back(std::move(s));
                 }
                 if (paint_lines)
-                    for (paint::Item& it : markings(B, T, L, hotel, places::home().origin("tower", glm::vec3(kTowerX, kTowerH, kTowerZ)), [&](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); }))
+                    for (paint::Item& it : markings(Bt.main, Bt.side, L, P6, gate_junction::site(who), [&](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); }))
                         stop_paint.push_back(std::move(it));
-            } else log::warnf("[signals] tower: no lanes, no models or no room for a mast - no lights");
+            } else log::warnf("[signals] %s: no lanes, no models or no room for a mast - no lights", name.c_str());
         }
+        return id;
+    };
+    {
+        if (planned) G.tower_junction = lane_junction(gate_junction::Who::Hotel, hotel);
         // THE CROSSING OVER THE TOWER ROAD'S MOUTH (2026-12-11: the pavements' dropped kerbs - engine/road_walk.h; the plan:
         // engine/signal_plan.h): its zebra is paint, a walkers' head stands behind each kerb, and it is a crossing of this
         // junction (crossings.cpp, signals_tower_crossing): the walkers go with the highway's green, a car turning in gives way.
@@ -421,36 +433,12 @@ void RoadFurnitureSys::signals_setup() {
         }
     }
     // THE AIRFIELD'S MOUTH on the coast road (2026-12-07, the owner: "the entrance to the airfield is causing major
-    // traffic jams. add traffic lights. same intersection as at the skyscraper"). The cause (VIBE_LOG_JAM with
-    // VIBE_JAM_AT at the mouth): those who live at the airfield come home from the south and turn LEFT into it across
-    // the southbound lane; each gave way there, in the one northbound lane, and the northbound traffic stood behind
-    // it, and the side road's way out waited for gaps in both ways. The tower's two phases (the highway, then the side
-    // road) measured best: the longest stand at the mouth 66 s -> 31 s (docs/ARCHITECTURE.md "The airfield round"). Split
-    // phases (northbound with the way out, then southbound: the left turn never opposed) were tried and measured worse -
-    // a southbound car caught in the middle at the change held the way out. VIBE_NO_AIRFIELD_SIGNALS=1: no lights there.
-    if (!std::getenv("VIBE_NO_AIRFIELD_SIGNALS") && !std::getenv("VIBE_NO_AIRFIELD"))
-        for (const highway::Junction& M : highway::junctions()) {
-            if (!M.on || M.kind != highway::Junction::kMouth || M.tag != highway::Junction::kTagAirfield) continue;
-            const std::vector<glm::vec3>& C = highway::line_points(0);
-            size_t ci = 0; float cd = 1e30f;
-            for (size_t i = 0; i < C.size(); ++i) { const float d = glm::distance(xz(C[i]), M.j); if (d < cd) { cd = d; ci = i; } }
-            if (C.size() < 8 || cd > 30.0f) break;
-            ci = std::clamp<size_t>(ci, 1, C.size() - 2);
-            glm::vec2 sb = glm::normalize(xz(C[ci + 1]) - xz(C[ci - 1]));
-            if (sb.y < 0.0f) sb = -sb;
-            const glm::vec2 into = -glm::normalize(M.w);                 // (M.w: the way the side road leaves the highway)
-            // SPLIT PHASES (2026-12-07, the third round, agent "gate"): the northbound approach with the way out, then the
-            // southbound. The left turn in is never opposed - in the tower's phases it waited for gaps INSIDE the box (its
-            // nose toward the southbound lane, one car lane, nowhere else to wait); a southbound car (the bus off its stop 70 m
-            // north) came on, met it turning and stopped on its way, each waited for the other until one gave up and turned
-            // round; the way out, merging past, waited behind them both (VIBE_TRACE_CAR, docs/ARCHITECTURE.md "the third
-            // round"). Measured worse in the first round, when the gate was the limit; with the staff lane, mean standing at the
-            // mouth 14 -> 0.7 (17:30), 19.6 -> 0.4 (08:00).
-            static const int kSplit[3] = { 1, 0, 0 }, kTower[3] = { 0, 0, 1 };
-            const bool tower_like = std::getenv("VIBE_AIRFIELD_LIGHTS_TOWER") != nullptr;      // VIBE_AIRFIELD_LIGHTS_TOWER=1: the airfield's lights in the tower's two phases (the highway, then the side road; the left turn in gives way) as in the first two rounds - split phases since the third (below)
-            junction("airfield", M.j, signal_plan::approaches(M.j, sb, M.j - into * 11.0f, into, 2.5f), tower_like ? kTower : kSplit);
-            break;
-        }
+    // traffic jams. add traffic lights. same intersection as at the skyscraper"; since 2026-12-27 the hotel's six lanes). The cause
+    // then: who turned left into it stood in the one northbound lane and the northbound traffic stood behind - and in the box, its
+    // nose toward the southbound lane, with nowhere else to wait. Now each has a lane of its own, and the left turn its own phase.
+    // VIBE_NO_AIRFIELD_SIGNALS=1: no lights there.
+    if (highway::Junction M; !std::getenv("VIBE_NO_AIRFIELD_SIGNALS") && !std::getenv("VIBE_NO_AIRFIELD") && signal_plan::mouth_of(gate_junction::side_line(gate_junction::Who::Airbase), M))
+        lane_junction(gate_junction::Who::Airbase, signal_plan::plan_lanes(M, gate_junction::kInner, gate_junction::kOuter, 0.0f, gate_junction::kWiden, gate_junction::kMainBack));
     // SHORESIDE'S MOUTH on the south highway (2026-12-26, the owner: "fix rush hour, improve road works"). A third of the commuters
     // live down that road. On give-way rules alone a car that turned left into it stood in the one southbound lane until the
     // northbound rush had a gap, the whole highway behind it, and the way out needed a gap in both ways: its head stood 40 s and

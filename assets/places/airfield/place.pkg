@@ -12,6 +12,7 @@ vibe-place 2
 id airfield
 version 1
 places airfield.places
+roads airfield.roads
 box plot -1100 -175 315 200
 stream far   airfield_far.mesh read 9000 free 10000
 stream main  airfield.mesh     read 2600 free 3300
@@ -169,7 +170,7 @@ material a_poster       36 0.62 0.62 0.62 glow 0 0 0 day near 260
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh airfield.navtiles
 # Its painted markings (engine/paint.h; since 2026-12-11 no longer triangles of the model): the runway's, the taxiways' and
-# the apron's, the road in, the staff lane and car park (section `field`, make_airfield.py) and the taxi lanes' (section
+# the apron's, the road in, the staff car park (section `field`, make_airfield.py) and the taxi lanes' (section
 # `taxi`, make_taxi.py - before, the stream taxi_marks.mesh). Each item is drawn to its own range (engine/paint.h draw_range).
 paint airfield.paint
 # West apron scenery from tools/airfield/make_motor_pool.py

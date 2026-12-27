@@ -387,6 +387,8 @@ struct World::Impl {
     std::map<std::string, std::vector<glm::vec3>> paths;
     Road road;
     float s_in = 0.0f, s_out = 0.0f;         // where the site's way in leaves the road, and where its way out joins it
+    float out_clear = 6.0f;                  // m before the end of its way out where a car 2 x kOutHalf long still stands clear of the road's lane (link_road)
+    static constexpr float kOutHalf = 2.7f;
     bool site = false;
     int home_nodes = 0;                      // how many of `nodes` are the first site's (the rest: added sites')
     // THE ADDED SITES (add_site): the pavilion by the launch pad, the pad itself. Their people
@@ -436,13 +438,23 @@ struct World::Impl {
     std::vector<NoWalk> no_walk;
     bool free_heading(glm::vec2 p, glm::vec2 goal, float reach, glm::vec2& dir) const;
     void respect_no_walk(Agent& a) const;
-    struct BusStop { float s = 0.0f; glm::vec3 kerb{0.0f}, dest{0.0f}; glm::vec2 fwd{0.0f, -1.0f}; int dir = 1, place = 0; float bay = 0.0f; };      // bay: its kerb this much further from the lane (a bus bay)
+    struct BusStop { float s = 0.0f; glm::vec3 kerb{0.0f}, dest{0.0f}; glm::vec2 fwd{0.0f, -1.0f}; int dir = 1, place = 0; float bay = 0.0f; std::vector<const BusStation::Line*> lines; float due = -1e9f; glm::vec3 fwd3() const { return glm::vec3(fwd.x, 0.0f, fwd.y); } };      // (lines: at a station, npc_bus_station.cpp - a line per bay; s: where its way in leaves the course; due: when the last bus here goes, or went)
+         // bay: its kerb this much further from the lane (a bus bay)
     std::vector<glm::vec3> peds, all_w;      // the commuters on foot near the road: the traffic brakes for them as for a player
     class Crossings* crossings = nullptr;              // (npc/crossing.h: asked before a step on to a zebra - cross_ok)
     bool cross_ok(const Agent& a, glm::vec3 to);
     std::vector<BusStop> bus_stops;
+    std::vector<BusStation> bus_stations;              // per place (World::set_bus_station); no lines: its stops are at the road
+    bool  station_stop(BusStop& st) const;
+    const BusStation::Line* station_line(const Agent& c) const;      // the bay it makes for, stands in or has just left
+    bool  station_bay_free(const Agent& c, const BusStation::Line& L) const;
+    bool  station_enter(Agent& c, int stop, float to);
+    float station_speed(Agent& c, float v, float dt);
+    void  station_step(Agent& c, float dt);
+    bool  bus_stands(Agent& c, float dt);              // (it stands at its stop: true as long as it stays)
     std::vector<glm::vec3> bus_hint, bus_dest; int bus_n = 0;
     std::vector<std::vector<std::vector<glm::vec3>>> bus_routes;      // per place: the ways between its stops and where its riders go (World::set_bus_routes)
+    int bus_shops = -1;                                               // the place with the shops (World::set_bus_shops)
     std::vector<uint8_t> bus_inside;                                  // per place: at the way's end he is indoors
     const std::vector<glm::vec3>* bus_route(int place, int stop) const;      // the way of that place that begins nearest that stop, nullptr: none
     bool walk_route(Agent& a, const std::vector<glm::vec3>& R, bool forward, float dt);
@@ -474,6 +486,7 @@ struct World::Impl {
     std::vector<foot_traffic::Outline> foot_obstacles;
     std::vector<const VBox*> foot_near;
     uint32_t vs_key_of(const Agent& c) const { return vs_key(VSys::Traffic, uint32_t(&c - agents.data())); }
+    static const CarKindInfo& body_of(const Agent& c) { return car_body(c.look, c.bus); }
     VBox vs_box_of(const Agent& c) const;
     void vs_publish(const Agent& c);
     // This world's people on foot are in the space too (VSys::People: the vehicles' guard keeps out of them, and the
@@ -807,6 +820,10 @@ struct World::Impl {
     // to see it, it drives on through whatever holds it, slowly (as the commuters' cars do);
     // standing at a stop it is no car in a queue for those behind: they go round it (queued()).
     static constexpr float kBusDwell = 20.0f, kBusDwellMax = 35.0f, kBusHeldStop = 6.0f, kBusStuck = 40.0f;
+    // (a station with bays is where the line keeps its time: a bus stands there kStationDwell s, and longer behind one that is only
+    //  just away - so that they come round evenly -, never over kStationHold)
+    static constexpr float kStationDwell = 75.0f, kStationHold = 200.0f;
+    float bus_dwell_max(const Agent& c) const { return c.bus_at >= 0 && !bus_stops[size_t(c.bus_at)].lines.empty() ? kStationHold + 30.0f : kBusDwellMax; }
     static constexpr float kBusTakenFor = 300.0f;      // a bus taken by a player: this long until a new one joins the road (bus_taken)
     int n_bus_left_behind = 0, n_bus_pushed = 0;
     bool bus_holder(const Agent& o, int bus) const { return o.role == Commuter && o.cm_bus == bus && o.gone <= 0.0f && (o.cm_state == 1 || o.cm_state == 6 || o.cm_state == 7); }
@@ -1000,6 +1017,7 @@ struct World::Impl {
     // guard as ever) and is a car of the course again at the plan's end.
     // 1: it waits for its plan or drives it; 2: round; 0: no way to be had (the jam's rule: it turns round).
     static constexpr uint8_t kTrafficDetour = 7;  // OnRoute, back to the course past a stopped vehicle
+    static constexpr uint8_t kBusIn = 20, kBusAt = 21, kBusOut = 22;      // OnRoute: a bus on its station's ways (npc_bus_station.cpp)
     bool traffic_detour(Agent& c, const VBox& block);
     static constexpr int kRecoverPass = -2;   // round_key for a temporary standoff, never a road closure
     bool pass_goal(const Agent& c, const PlanGrid& grid, PlanRequest& rq) const;

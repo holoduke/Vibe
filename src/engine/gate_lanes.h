@@ -1,5 +1,5 @@
 #pragma once
-// THE LANES OF THE HOTEL'S JUNCTION AND ITS GATE PLAZA (2026-12-27; the measures: engine/hotel_junction.h), as the traffic
+// THE LANES OF A JUNCTION WITH A GATE PLAZA (2026-12-27; the measures: engine/gate_junction.h, the places: gate_sites.h), as the traffic
 // drives them - one set of lines for the commuters (island_traffic.cpp), the service vehicles (npc/road_graph.h `ways`), the
 // lights and the paint (signals.cpp) and the tests, all from the roads' own points and the junction's record.
 //
@@ -10,11 +10,11 @@
 //   ON THE WAY OUT   the inner lane turns left, to the north, the outer one right, to the south; past the junction each has
 //                    the lane nobody drives there and joins the highway where that one ends.
 //   THE GATES        each lane of the road fans out to two gates (road_lane_of), and past them everybody is in the car park's
-//                    east aisle: in, northward - out, from the south.
-// Plain geometry; tests/test_hotel_junction.cpp holds it to the baked roads.
+//                    east aisle: in, northward - out, from the south (or along the road from the west: Site::out_y).
+// Plain geometry; tests/test_gate_junction.cpp holds it to the baked roads.
 #include "engine/commute_lanes.h"
 #include "engine/highway.h"
-#include "engine/hotel_junction.h"
+#include "engine/gate_junction.h"
 
 #include <glm/glm.hpp>
 
@@ -23,7 +23,7 @@
 #include <cmath>
 #include <vector>
 
-namespace vibe::hotel_junction {
+namespace vibe::gate_junction {
 
 using Way = std::vector<glm::vec3>;
 
@@ -44,7 +44,6 @@ struct Lanes {
     bool ok = false;
 };
 
-constexpr float kAisleX = 100.0f;       // the car park's east aisle (tools/tower/make_tower.py)
 constexpr float kCorner2 = 6.5f;        // from a gate's lane into the aisle: a quarter turn this far each way
 constexpr float kLeg = 14.0f;           // the turns at the mouth: this far either side of the corner (a radius of ten metres)
 constexpr float kMergeAt = 50.0f;       // past J: the lane beside the through lane goes on this far before it has to join
@@ -70,8 +69,9 @@ inline Way along(const Way& H, float s_j, bool line_south, float v0, float v1, O
 }
 
 // H: the south highway's points, T: the hotel's road from the junction to the plaza, j: the junction on the highway's middle;
-// `tower`: the hotel's place, `level`: the car park's surface there.
-inline Lanes lanes(const Way& H, const Way& T, glm::vec2 j, glm::vec3 tower, float level) {
+// (a course that is closed: a piece of it, 140 m and more either way of j).
+inline Lanes lanes(const Way& H, const Way& T, glm::vec2 j, const Site& S) {
+    const glm::vec3 tower = S.at; const float level = S.level, kAisleX = S.aisle;
     Lanes L;
     if (H.size() < 8 || T.size() < 4) return L;
     const bool line_south = H.back().z > H.front().z;
@@ -135,8 +135,14 @@ inline Lanes lanes(const Way& H, const Way& T, glm::vec2 j, glm::vec3 tower, flo
         }
         {
             const Way& R = L.out[r == 0 ? 0 : 1];            // (the inner lane out goes to the north)
-            Way w{ G(kAisleX, -y - kCorner2 - (g ? 3.0f : 0.0f)), G(kAisleX, -y - kCorner2 + (g ? 0.0f : 0.5f)) };
-            cm_curve(w, G2(kAisleX + kCorner2, -y), kE, level);
+            Way w;
+            if (S.out_y != 0.0f) {       // (along the road: the lanes fan out to the right of it)
+                w = { G(S.out_x[g], S.out_y), G(S.out_x[g] + 2.0f, S.out_y) };
+                cm_curve(w, G2(kSlabE, -y), kE, level);
+            } else {
+                w = { G(kAisleX, -y - kCorner2 - (g ? 3.0f : 0.0f)), G(kAisleX, -y - kCorner2 + (g ? 0.0f : 0.5f)) };
+                cm_curve(w, G2(kAisleX + kCorner2, -y), kE, level);
+            }
             w.push_back(G(kGateOut, -y));
             w.push_back(G(kFanOutW, -y));
             glm::vec2 t; cm_at(R, 0.5f, t);
@@ -150,6 +156,16 @@ inline Lanes lanes(const Way& H, const Way& T, glm::vec2 j, glm::vec3 tower, flo
     }
     for (auto* gates : { &L.gate_in, &L.gate_out })
         for (Way& w : *gates) for (glm::vec3& p : w) if (const float X = p.x - tower.x; X < kPlazaE) p.y = level - fall(X, tower.z - p.z);
+    // (no two of their points far apart: a straight piece runs from curve to curve)
+    for (auto* gates : { &L.gate_in, &L.gate_out })
+        for (Way& w : *gates) {
+            Way f;
+            for (const glm::vec3& p : w) {
+                if (!f.empty()) { const glm::vec3 a = f.back(); const int n = int(glm::distance(a, p) / 8.0f); for (int i = 1; i <= n; ++i) f.push_back(glm::mix(a, p, float(i) / float(n + 1))); }
+                f.push_back(p);
+            }
+            w = std::move(f);
+        }
     L.aisle_in = L.gate_in[0].back();
     L.aisle_out = L.gate_out[0].front();
     L.ok = true;
@@ -167,4 +183,4 @@ inline std::vector<Way> ways(const Lanes& L) {
     return w;
 }
 
-}  // namespace vibe::hotel_junction
+}  // namespace vibe::gate_junction

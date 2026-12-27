@@ -438,8 +438,6 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& PackagesSys::mesh_parts_n
     eng.sys<PropsSys>().shop_parts(eng.mesh_parts_now_);                                                                             // (the mart's goods: shop_goods.cpp)
     src("mart's goods");
     const size_t n_before_af = eng.mesh_parts_now_.size();
-    eng.sys<AirfieldSys>().airfield_parts(eng.mesh_parts_now_);                                                                         // (the airfield's model, while it is in: airfield.cpp)
-    src("airfield");
     pkg_stream_parts(eng.mesh_parts_now_);                                                                       // (the streamed place packages, what is drawn of each now: package_stream.cpp)
     src("place packages");
     src("quarry");

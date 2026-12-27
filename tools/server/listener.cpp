@@ -131,6 +131,7 @@ int run_listener(int argc, char** argv, npc::World& world) {
         if (now>=next) {
             constexpr float dt=.05f;
             changes.launch.step(world,dt);
+            services.obstacles();
             next=std::max(next+dt,now-.1);
             if (weather.day_night && weather.day_len_min>0)
                 weather.time_of_day=std::fmod(weather.time_of_day+dt*.4f/weather.day_len_min,24.f);

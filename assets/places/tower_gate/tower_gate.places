@@ -1,4 +1,4 @@
-# The tower's GATE PLAZA (engine/hotel_junction.h; the package's manifest: place.pkg; its model: tools/tower/make_gate_plaza.py):
+# The tower's GATE PLAZA (engine/gate_junction.h; the package's manifest: place.pkg; its model: tools/tower/make_gate_plaza.py):
 # between the end of the road from the south highway (x 1914) and the car park's slab (x 1872), over the plot's east edge.
 # `at`: the tower's own place (the plaza's coordinates are the tower's: X east, Y north of it).
 # The ground under it is the plot's terrace drawn out 38 m (45 cm under the paving). `tag roadside`: the highway's way is
