@@ -3125,6 +3125,9 @@ private:
     void      insects_tick(float dt);                       // (places/insects.cpp)
     float     insects_flowers(glm::vec2 p) const;
     void      insects_destroy();
+    void      ducks_tick(float dt);                         // (places/ducks.cpp)
+    void      ducks_noise(glm::vec3 at, float reach);       // (a shot, a blast: they fly up)
+    void      ducks_destroy();
     void      dogs_tick(float dt);                          // (people/wildlife.cpp)
     bool      dog_collar(uint32_t owner, glm::vec3& at) const;
     void      dogs_test_walker(npc::View& v);

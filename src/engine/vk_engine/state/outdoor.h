@@ -50,9 +50,10 @@ struct VulkanEngine::OutdoorState {
     struct Gliders;  Gliders*  gliders = nullptr;
     struct Kites;    Kites*    kites = nullptr;
     struct Insects;  Insects*  insects = nullptr;
+    struct Ducks;    Ducks*    ducks = nullptr;
     std::vector<const CastleMeshGpu*> draw;      // this frame's
     float age = 0.0f;                            // s since the start
-    float cpu_ms = 0.0f, kind_ms[5]{}; int cpu_n = 0;          // (VIBE_LOG_OUTDOOR)
+    float cpu_ms = 0.0f, kind_ms[6]{}; int cpu_n = 0;          // (VIBE_LOG_OUTDOOR)
 
     // A copy's colours: the part's own tint unless the kind says otherwise.
     using Paint = std::function<void(const Part&, CastleMeshGpu&)>;

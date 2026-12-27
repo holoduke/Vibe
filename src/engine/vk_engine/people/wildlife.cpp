@@ -89,7 +89,7 @@ void VulkanEngine::destroy_wildlife() {
 }
 
 // A shot, a blast (combat.cpp fire_projectile, fx.cpp spawn_explosion): whoever hears it runs.
-void VulkanEngine::wildlife_noise(glm::vec3 at, float reach) { if (!off()) H().world.scare(at, reach); }
+void VulkanEngine::wildlife_noise(glm::vec3 at, float reach) { if (!off()) H().world.scare(at, reach); ducks_noise(at, 0.6f * reach); }
 
 void VulkanEngine::wildlife_tick(float dt) {
     Herds& S = H();
