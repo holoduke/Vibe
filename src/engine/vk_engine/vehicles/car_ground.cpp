@@ -256,7 +256,7 @@ void CarGroundSys::jeep_feed_world() {
         }
     }
     // -- what stands near --
-    const size_t sig = eng.wv_cols_.size() * 31u + eng.world_.aabbs.size() + eng.lane_rock_cols_.size() * 7u + eng.obj_cols_.size() * 19u + size_t(eng.sys<PackagesSys>().pkg_colliders_gen()) * 131u;
+    const size_t sig = eng.wv_cols_.size() * 31u + eng.world_.aabbs.size() + eng.lane_rock_cols_.size() * 7u + eng.obj_cols_.size() * 19u + size_t(eng.sys<PackagesSys>().pkg_colliders_gen()) * 131u + size_t(eng.sys<PackagesSys>().pkg_prop_gen()) * 57u;
     if (glm::distance(p2, J.obst_centre) > 22.0f || sig != J.obst_sig) {
         CPU_SCOPE("+jeep-obst");
         J.obst_centre = p2; J.obst_sig = sig;

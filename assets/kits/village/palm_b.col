@@ -1,0 +1,3 @@
+# palm_b: a piece of the village kit in its own frame (tools/planet/make_village_kit.py)
+box -0.490 -0.400 -0.240 -0.010 2.600 0.240
+box 0.010 -0.400 -0.140 0.490 2.600 0.340

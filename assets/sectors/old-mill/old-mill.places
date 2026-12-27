@@ -1,0 +1,9 @@
+# THE OLD MILL'S GROUND (what these lines are: src/engine/world_places.h). Home coordinates: metres east and south of the start.
+place old-mill
+  shape rect -23272 -2396 -23228 -2348
+  at -23250 80.300 -2375
+  clear rocks 8
+  clear props 6
+  clear trees 5
+  ground flat 80.300 blend 30
+  woods 5 34

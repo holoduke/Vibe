@@ -116,6 +116,9 @@ glm::vec2 world_river_wander(glm::vec2 wp);
 // The natural ground at a point of the planet (unit vector G), by the sphere's formula and
 // without any site's shaping: for choosing where a site goes.
 float world_natural_height(const glm::dvec3& G, float water_level, int octaves);
+// ... with home's own land near home and the climate's dunes: the ground as it is drawn there, without what a place lays on it.
+// Any thread, any chart. `land`: the world map's value there (> 0 land).
+float world_ground_at(const glm::dvec3& G, float water_level, int octaves, float* land = nullptr);
 
 // Where woods grow, 0..1 (shaders/world_map.glsl wm_forest): the rule trees beyond the home
 // tile are placed by and the far landscape is coloured by. `ny`: the ground normal's y.

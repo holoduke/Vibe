@@ -830,6 +830,7 @@ void PlantsSys::record_nf_upload(VkCommandBuffer cmd, uint32_t slot) {
 }
 
 void PlantsSys::wv_nf_invalidate() { if (eng.wv_) eng.wv_->nf_valid = false; }
+void PlantsSys::wv_nf_refresh() { if (eng.wv_) eng.wv_->nf_cover_serial = ~decltype(eng.wv_->nf_cover_serial)(0); }
 
 // A far place package's planting (package_stream.cpp pkg_side_apply; `spots`: home coordinates): filed by cell, and the
 // cells it touches are made again. Again for the same owner = replaced; an empty list takes it away.

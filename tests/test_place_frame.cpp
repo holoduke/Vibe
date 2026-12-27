@@ -84,6 +84,27 @@ TEST_CASE("an arrival is parsed apart and swapped in; a stale one is refused", "
     REQUIRE(places::home_commit(b));
     CHECK(places::home().find("planet_test_a") != nullptr);
     CHECK(places::home().find("planet_test_b") != nullptr);
+    // a third comes and the first leaves with it; then the rest, and nothing comes: the level is as it was
+    places::Prepared c, d;
+    REQUIRE(places::home_prepare("place planet_test_c\n  shape rect 170000 150000 170060 150060\n  at 170030 900 150030\n", c, { "planet_test_a" }));
+    REQUIRE(places::home_commit(c));
+    CHECK(places::home().find("planet_test_a") == nullptr); CHECK(places::home().find("planet_test_b") != nullptr); CHECK(places::home().find("planet_test_c") != nullptr);
+    REQUIRE(places::home_prepare("", d, { "planet_test_b", "planet_test_c" }));
+    REQUIRE(places::home_commit(d));
+    CHECK(places::home().all().size() == n0);
+}
+
+TEST_CASE("a place leaves the index and its number is used again", "[placeframe][arrive]") {
+    place_index::Index ix;
+    const uint32_t a = ix.add({ "a", { 0, 0, 60, 60 }, 3000.0f, 0 }), b = ix.add({ "b", { 500, 0, 560, 60 }, 3000.0f, 1 });
+    std::vector<uint32_t> hits;
+    ix.within(globe::Chart{}, 100.0, 0.0, hits); CHECK(hits.size() == 2);
+    ix.remove(a); ix.remove(a);
+    hits.clear(); ix.within(globe::Chart{}, 100.0, 0.0, hits); REQUIRE(hits.size() == 1); CHECK(ix.at(hits[0]).ref == 1);
+    CHECK(ix.size() == 1);
+    CHECK(ix.add({ "c", { 0, 0, 60, 60 }, 3000.0f, 5 }) == a);
+    hits.clear(); ix.within(globe::Chart{}, 100.0, 0.0, hits); CHECK(hits.size() == 2);
+    ix.remove(a); ix.remove(b); CHECK(ix.cells() == 0);
 }
 
 // On-demand download (engine/place_fetch.h): a sealed package fetched from a remote folder (file://, as a server would

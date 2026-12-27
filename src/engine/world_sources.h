@@ -9,6 +9,9 @@
 //          folder <path>       another folder of packages (or one package); a relative path goes from the game's folder
 //          remote <url>        packages fetched when the player comes near (engine/place_fetch.h): file:///<folder>,
 //                              http://host:port/path or https://host/path. One; the first counts
+//          register <address>  a register of sectors (engine/sector_register.h): who made what where, and at which address it is kept.
+//                              A folder with a root.sectors, or the URL of one. As many as wanted; a later one wins
+//          villages off        the planet's own villages (engine/settlements.h) stay away
 //          without <id>        this place is left out
 //   5. the environment         VIBE_PLACE_PACKAGES, VIBE_PLACE_REMOTE (tests; the remote there wins over the file's)
 // Of one id the highest version counts, and of equal versions the later in this list.
@@ -29,6 +32,8 @@ struct Sources {
     std::vector<std::string> folders;
     std::string              remote;
     std::vector<std::string> without;
+    std::vector<std::string> registers;
+    bool                     villages = true;
     std::vector<std::string> problems;      // "line 3: ..."
     bool leaves_out(std::string_view id) const {
         for (const std::string& w : without) if (w == id) return true;
@@ -57,10 +62,19 @@ inline Sources parse(std::string_view text) {
         const std::string key(l.substr(0, sp));
         std::string_view v = sp == std::string_view::npos ? std::string_view() : trim(l.substr(sp));
         if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
-        if (key != "folder" && key != "remote" && key != "without") { bad("'" + key + "' is not folder, remote or without"); continue; }
+        if (key != "folder" && key != "remote" && key != "without" && key != "register" && key != "villages") { bad("'" + key + "' is not folder, remote, register, villages or without"); continue; }
         if (v.empty()) { bad(key + " says nothing after it"); continue; }
         std::string val(v);
         if (key == "without") { s.without.push_back(val); continue; }
+        if (key == "villages") { if (val == "on" || val == "off") s.villages = val == "on"; else bad("villages on, or villages off"); continue; }
+        if (key == "register") {
+            const bool net = val.find("://") != std::string::npos;
+            if (net && val.rfind("file://", 0) != 0 && val.rfind("http://", 0) != 0 && val.rfind("https://", 0) != 0) { bad("a register is a folder, or starts with file://, http:// or https://"); continue; }
+            if (!net) for (char& c : val) if (c == '\\') c = '/';
+            while (val.size() > 1 && val.back() == '/') val.pop_back();
+            s.registers.push_back(val);
+            continue;
+        }
         if (key == "folder") {
             for (char& c : val) if (c == '\\') c = '/';
             while (val.size() > 1 && val.back() == '/') val.pop_back();

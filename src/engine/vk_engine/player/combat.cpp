@@ -36,6 +36,7 @@
 #include "engine/gpu_particles.h"
 #include "engine/vk_engine/ground_close.h"
 #include "engine/gallery_damage.h"
+#include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/stop_parts.h"
 #include "engine/world_places.h"
 #include "engine/impact_sparks.h"   // a strike's sparks by what was struck (2026-12-04)
@@ -222,6 +223,7 @@ glm::vec3 CombatSys::spread_shot_dir(glm::vec3 forward, bool rifle) {
 static constexpr float kLaserRange = 600.0f, kHitscanStep = 20.0f;
 
 void CombatSys::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle, bool shotgun) {
+    eng.sys<SectorsSys>().event(sector_logic::On::Shot, origin);
     if (!eng.physics_) return;
     glm::vec3 dir = glm::normalize(direction);
 
@@ -244,10 +246,10 @@ void CombatSys::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifl
     const float half_length = shotgun ? .014f : kProjectileHalf;
     const float mass = std::max(0.1f,eng.game_.bullet_mass) * (shotgun ? .18f : 1.f);
     // THE CROWD (npc/crowd.h): a shot is heard by the people round - the host's world decides (a replica ignores it)
-    solstice::room.frighten(origin);
-    party_frighten(origin);
-    if (eng.npc_) eng.npc_->threat(npc::Threat{ origin, rifle ? npc::crowd::kShotDb : npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot });
-    if (!wanted_npc_firing()) eng.sys<CustodySys>().security_report(2, origin, rifle ? 0.45f : 0.35f, 0.0f);      // (shots fired: the security centre - security_world.cpp; not an armed NPC's own: wanted_world.cpp)
+    const bool range = eng.sys<SectorsSys>().on_range(origin);      // (a shot from a range's firing line is what people there came for)
+    if (!range) { solstice::room.frighten(origin); party_frighten(origin); }
+    if (eng.npc_ && !range) eng.npc_->threat(npc::Threat{ origin, rifle ? npc::crowd::kShotDb : npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot });
+    if (!wanted_npc_firing() && !range) eng.sys<CustodySys>().security_report(2, origin, rifle ? 0.45f : 0.35f, 0.0f);      // (shots fired: the security centre - security_world.cpp; not an armed NPC's own: wanted_world.cpp)
     if (!eng.mp_->remote_shot) eng.sys<CustodySys>().wanted_shot(eng.net_ ? eng.net_->id() : 0u, origin, direction);      // (WANTED: this machine's player fired - a client's shots come to the host as Fire events: multiplayer.cpp)
 
     eng.sys<MultiplayerSys>().mp_on_local_fire(origin, direction, rifle);   // multiplayer: tell the others (no-op for a replayed remote shot)
@@ -520,6 +522,15 @@ void CombatSys::update_projectiles(float dt) {
                                 target.id=-1;
                             else bp=from+target.t*segment;
                         }
+                    }
+                }
+                // (a target of a place's rules: engine/sector_logic.h - the shot ends there, and the place is told)
+                bool rule_target = false;
+                if (!it->remote && target.id < 0 && eng.sys<SectorsSys>().heard(sector_logic::On::Hit)) {
+                    const auto from = std::isnan(it->prev_pos.x) ? it->spawn_origin - it->initial_dir * .5f : b_prev;
+                    if (glm::vec3 q; eng.sys<SectorsSys>().shot_target(from, bp + .05f * it->initial_dir, q)) {
+                        const float len = glm::length(q - from);
+                        if (len < .01f || !eng.physics_->raycast_shot(from, (q - from) / len, len - .01f).hit) { bp = q; rule_target = true; }
                     }
                 }
                 // Include the first half metre from the eye. A fast round can
@@ -940,10 +951,15 @@ void CombatSys::update_projectiles(float dt) {
                     target_normal=target.normal;
                     auto& struck=range.panels[target.id];
                     struck.strike(target,hole_scale);
+                    if (!it->remote && eng.sys<SectorsSys>().heard(sector_logic::On::Hit)) eng.sys<SectorsSys>().shot_struck(hit_pos, glm::distance(hit_pos, it->spawn_origin));      // (what it is worth: gallery.logic)
                     hit_mat=gallery_targets::steel(target.id) ? impact_sparks::Mat::Metal : impact_sparks::Mat::Wood;
                     if (static const bool lg=std::getenv("VIBE_LOG_BOLT")!=nullptr; lg)
                         log::infof("[gallery] target %d at %.3f %.3f %.3f, %zu marks, fixings lost %u",
                                    target.id,double(hit_pos.x),double(hit_pos.y),double(hit_pos.z),struck.marks.size(),struck.broken);
+                } else if (!drop && rule_target) {
+                    drop = was_impact = true;
+                    hit_pos = bp;
+                    eng.sys<SectorsSys>().shot_hit(glm::distance(bp, it->spawn_origin));
                 } else if (!drop && panel_car) {
                     drop = true;
                     was_impact = was_car_hit = true;

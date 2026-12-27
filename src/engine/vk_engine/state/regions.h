@@ -11,6 +11,7 @@
 #include "engine/texture.h"
 #include "engine/vehicle_ground_patch.h"
 
+#include <array>
 #include <chrono>
 #include <future>
 #include <memory>
@@ -74,15 +75,18 @@ struct VulkanEngine::RegionState {
     uint64_t prev_id[region::kSlots] = {};
     uint32_t prev_fade[region::kSlots] = {};
     std::vector<sector::Id> changed;    // tiles whose ground changed: told to what stands on it
+    std::unordered_map<uint64_t, std::array<int, 4>> diff;      // ... and of one that changed in part only, the box of its samples that did
     bool     rebuild = false;
 
     // One file is read at a time, on a worker.
-    struct Read { std::shared_ptr<region::Tile> tile; double ms = 0.0; };
+    // (old: the loaded tile it is to take the place of - a place's own ground came or went there; diff: the box of samples that differ)
+    struct Read { std::shared_ptr<region::Tile> tile; std::shared_ptr<const region::Tile> old; std::array<int, 4> diff{}; double ms = 0.0; };
     std::future<Read> job;
     sector::Id job_id;
     bool       job_active = false;
     std::unordered_map<uint64_t, double> missing;       // a listed tile whose file is not there: looked for again from then
     std::unordered_set<uint64_t> asked;                 // ... and asked for (Store::request), once
+    std::unordered_set<uint64_t> reread;                // a place's own ground came or went there (ground_guest): what is loaded of it is read again
     double     next_scan = 0.0;
     bool       budget_logged = false;
 

@@ -1,6 +1,6 @@
 vibe-place 2
 id gallery
-version 3
+version 4
 slab
 places gallery.places
 roads gallery.roads
@@ -13,6 +13,7 @@ col gallery.col
 traffic gallery.traffic
 roomlights 36 58
 nav gallery.nav
+logic gallery.logic
 material pavement 38 0.70 0.72 0.73 tile 3.2
 material tile 41 0.45 0.46 0.45 tile 2.45
 material base 24 0.69 0.66 0.59 tile 2

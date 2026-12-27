@@ -555,6 +555,24 @@ float world_natural_height(const glm::dvec3& G, float water_level, int octaves) 
     return natural_height_impl(G, water_level, octaves);
 }
 
+// The ground at a point of the planet as the drawn world has it, before anything a place lays on it and whatever chart the
+// engine is in: the landscape formula, home's flat one near home, the climate's dunes (engine/settlements.h chooses by it).
+float world_ground_at(const glm::dvec3& G, float water_level, int octaves, float* land_out) {
+    const glm::dvec2 hp = globe::home_az(G);
+    const double r = glm::length(hp);
+    const float land = wm::continent_globe(glm::vec2(hp) * 0.001f, G);
+    if (land_out) *land_out = land;
+    const climate::Here dry = r < globe::kRingReach ? climate::Here{} : climate::at(G, land);
+    float a;
+    if (r < globe::kBlend1) {
+        a = flat_fbm_d(hp, octaves);
+        if (r > globe::kBlend0) a = glm::mix(a, globe::shape3(G * globe::kR, float(octaves)), wm::sstep(float(globe::kBlend0), float(globe::kBlend1), float(r)));
+    } else {
+        a = globe::shape3(G * globe::kR, climate::octaves(float(octaves), dry));
+    }
+    return climate::ground(wm::height_globe(a, glm::vec2(hp), G, water_level, land), dry, G, water_level);
+}
+
 void world_ground_without_station(bool on) { wm::t_road_search = on; airfield::t_off = on; quarry::t_off = on; }
 float world_ground_height_natural(float x, float z, float water_level, int octaves) {
     return world_ground_height_impl(x, z, water_level, octaves);

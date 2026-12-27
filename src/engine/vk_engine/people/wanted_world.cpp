@@ -47,6 +47,7 @@
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -339,6 +340,7 @@ void CustodySys::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
         const float dist = glm::distance(c, origin);
         if (v.kind == npc::Kind::Person && !v.hidden && dist < nearest && ar::shot_passes(origin, d, c, 1.0f)) { nearest = dist; victim = int(i); }
     }
+    if (victim < 0 && eng.sys<SectorsSys>().on_range(origin)) return;      // (nobody in its way, and fired where one goes to shoot)
     bool heard = false, at_armed = false, his_call = false;
     for (size_t i = 0; i < eng.npc_views_.size(); ++i) {
         const npc::View& v = eng.npc_views_[i];

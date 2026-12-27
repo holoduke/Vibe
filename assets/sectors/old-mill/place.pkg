@@ -1,0 +1,55 @@
+# THE OLD MILL (2026-12-27): a place that is nothing but files. No line of the game knows it; the register beside this folder
+# (../root.sectors) names it for its sector. It is here to be looked at by whoever wants to make a place of their own:
+# docs/systems/hosting-a-sector.md goes through it line by line. The model: tools/planet/make_mill_sector.py.
+vibe-place 2
+id old-mill
+version 2
+places old-mill.places
+heights ground/h_2-10-509-511.vht
+heights ground/h_2-12-2038-2046.vht
+heights ground/h_2-12-2038-2047.vht
+heights ground/h_2-14-8153-8187.vht
+heights ground/h_2-14-8153-8188.vht
+heights ground/h_2-14-8154-8187.vht
+col mill.col
+logic old-mill.logic
+
+# One model file, read when the player is within 5.4 km; three versions of it in there (sets s and p, l1, l2).
+stream mill mill.mesh read 5400 free 6200
+level near in 170 out 190 draw mill:s,p,door,stone,plate1,plate2,plate3,sails
+level plain in 640 out 720 draw mill:l1,door,plate1,plate2,plate3,sails
+level far draw mill:l2,sails
+roomlights 34 46
+
+material stone      1  0.95 0.92 0.86 tile 3.4 relief 0.6
+material render     48 0.88 0.87 0.82 tile 2.0
+material wall_in    48 0.84 0.79 0.70 tile 2.0 own 0.17 0.135 0.088 night room 0.62 0.42 0.21
+material door       26 0.34 0.52 0.56 tile 0.9
+material beam       17 0.62 0.47 0.35 tile 0.9
+material slabs      1  0.80 0.78 0.73 tile 2.4 relief 0.2
+material frame      -1 0.80 0.80 0.76
+material win_a      -3 0.050 0.068 0.075
+material win_b      -3 0.050 0.068 0.075
+material win_c      -3 0.050 0.068 0.075
+material win_d      -3 0.050 0.068 0.075
+material l_win_a    -1 0.050 0.065 0.080 night windows 0 2.0
+material l_win_b    -1 0.045 0.060 0.075 night windows 1 2.0
+material l_win_c    -1 0.052 0.064 0.078 night windows 2 2.0
+material l_win_d    -1 0.046 0.066 0.078 night windows 3 2.0
+material iron       -1 0.035 0.035 0.038
+material shingle    17 0.62 0.54 0.46 tile 0.8
+material planks     17 0.94 0.90 0.84 tile 1.3
+material roof_b     17 0.44 0.42 0.40 tile 1.1
+material wood       26 0.74 0.58 0.42 tile 1.0
+material linen      29 1.05 1.00 0.90 tile 0.5
+material boards     26 0.72 0.62 0.50 tile 1.6 own 0.040 0.028 0.016 night room 0.30 0.20 0.10
+material planks_in  26 0.74 0.61 0.46 tile 1.4 own 0.050 0.034 0.019 night room 0.42 0.27 0.13
+material rope       29 0.62 0.50 0.33 tile 0.3
+material lampglow   -1 1.0 0.80 0.50 glow 1.0 0.72 0.36 night lamp 0.8 5.0
+material straw      -33 0.66 0.50 0.24
+material logs       17 0.96 0.64 0.42 tile 1.5
+material track      9  0.98 0.88 0.74 tile 2.2
+material dark       -1 0.018 0.015 0.013
+material plate      -1 0.80 0.80 0.78
+material plate_mid  -1 0.72 0.07 0.04
+material sack       29 0.95 0.86 0.68 tile 0.5 own 0.055 0.042 0.026 night room 0.40 0.28 0.15

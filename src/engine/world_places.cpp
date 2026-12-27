@@ -19,6 +19,7 @@
 #include <fstream>
 #include <mutex>
 #include <sstream>
+#include <thread>
 #include <unordered_set>
 
 namespace vibe::places {
@@ -404,7 +405,7 @@ void GpuGround::pack(void* to) const {
 }
 
 bool Registry::gpu_grid_stale(const GpuGround& g, glm::vec2 cam) const {
-    if (g.of != this) return true;
+    if (g.of != serial_) return true;
     cam -= g.o_m();      // (from the windows' own origin)
     for (int l = 0; l < kGgLevels; ++l) {
         const float inv = 1.0f / kGgCell[l];
@@ -421,7 +422,7 @@ void Registry::fill_gpu_grid(GpuGround& g, glm::vec2 cam, size_t max_v, glm::ive
     const glm::vec2 O = glm::vec2(o) * kGgCell[kGgLevels - 1];
     const glm::vec4 O4(O, O);
     cam -= O;
-    g.of = this;
+    g.of = serial_;
     g.shapes = g.dropped = g.left_out = 0;
     for (int l = 0; l < kGgLevels; ++l) {
         const float inv = 1.0f / kGgCell[l];
@@ -626,6 +627,7 @@ float Registry::woods_gpu_l(const GpuGround& g, glm::vec2 wp) const {
     return w;
 }
 
+uint64_t Registry::next_serial() { static std::atomic<uint64_t> n{ 0 }; return ++n; }
 int Registry::layer(std::string_view name) const {
 
     for (size_t i = 0; i < layers_.size(); ++i) if (layers_[i].name == name) return int(i);
@@ -701,10 +703,16 @@ bool Registry::blocked(int layer, float x, float z, float r) const { return bloc
 namespace {
 // HOME'S REGISTRY CAN BE SWAPPED (2026-12-09, step F): home() answers with the one that stands now. A package that
 // arrives while the game runs (home_add) makes a new registry from the whole level's text with its blocks and puts it
-// in place; the one before stays alive - a thread in the middle of a query still reads it - and is never freed (a
-// few kilobytes an arrival).
+// in place; the one before stays alive for kGrace seconds more - a thread in the middle of a query still reads it. (Until
+// 2026-12-27 it was never freed: 2 - 4 MB an arrival, and a planet of villages is thousands of them.) The one of the start is kept
+// for good: what looked a place up once, at the start, may hold it.
+constexpr auto kGrace = std::chrono::seconds(90);
 std::atomic<const Registry*> g_home{ nullptr };
-std::string g_home_text;
+struct Late { std::string id, text; };
+std::string g_home_text;                     // the level as it was at the start
+std::vector<Late> g_late;                    // ... and what came since, in order
+uint64_t g_home_gen = 0;
+std::vector<std::pair<const Registry*, std::chrono::steady_clock::time_point>> g_old;
 std::mutex g_home_m;
 void home_rules(Registry& R) {
     // (outlines still in code: their plans are functions - engine/airfield.h, engine/quarry.h)
@@ -718,23 +726,29 @@ void home_rules(Registry& R) {
 }  // namespace
 
 Prepared::~Prepared() { delete reg; }
-bool home_prepare(const std::string& text, Prepared& out) {
+bool home_prepare(const std::string& text, Prepared& out, const std::vector<std::string>& gone) {
     home();
+    std::vector<std::string> ids;
+    {
+        std::istringstream in(text);
+        std::string line, w, id;
+        while (std::getline(in, line)) { std::istringstream ls(line); if ((ls >> w >> id) && w == "place") ids.push_back(id); }
+    }
+    out.text = text; out.id = ids.empty() ? std::string() : ids.front(); out.gone = gone;
+    std::string all;
     {
         std::lock_guard<std::mutex> lk(g_home_m);
-        out.base = g_home_text.size();
-        out.all = g_home_text + "\n# ---- a package that arrived while the game ran\n" + text;
+        out.base = g_home_gen;
+        all = g_home_text;
+        for (const Late& l : g_late) if (std::find(gone.begin(), gone.end(), l.id) == gone.end() && l.id != out.id) all += "\n# ---- arrived\n" + l.text;
+        all += "\n# ---- arrives now\n" + text;
     }
     delete out.reg;
     out.reg = new Registry;
     home_rules(*out.reg);
     out.changed.clear();
-    if (!out.reg->parse(out.all, &out.error)) { delete out.reg; out.reg = nullptr; return false; }
+    if (!out.reg->parse(all, &out.error)) { delete out.reg; out.reg = nullptr; return false; }
     // (the boxes of the shapes its places lay: what stands on that ground is told)
-    std::vector<std::string> ids;
-    std::istringstream in(text);
-    std::string line, w, id;
-    while (std::getline(in, line)) { std::istringstream ls(line); if ((ls >> w >> id) && w == "place") ids.push_back(id); }
     for (const Stamp& s : out.reg->stamps())
         if (std::find(ids.begin(), ids.end(), out.reg->all()[s.place].id) != ids.end()) out.changed.push_back(s.box);
     return true;
@@ -742,10 +756,16 @@ bool home_prepare(const std::string& text, Prepared& out) {
 bool home_commit(Prepared& p) {
     if (!p.reg) return false;
     std::lock_guard<std::mutex> lk(g_home_m);
-    if (g_home_text.size() != p.base) return false;      // (another arrival came first: prepare again)
-    g_home_text = std::move(p.all);
-    g_home.store(p.reg, std::memory_order_release);
+    if (g_home_gen != p.base) return false;      // (another arrival came first: prepare again)
+    ++g_home_gen;
+    std::erase_if(g_late, [&](const Late& l) { return l.id == p.id || std::find(p.gone.begin(), p.gone.end(), l.id) != p.gone.end(); });
+    if (!p.text.empty()) g_late.push_back({ p.id, std::move(p.text) });
+    const auto now = std::chrono::steady_clock::now();
+    static const Registry* const first = g_home.load(std::memory_order_acquire);
+    if (const Registry* was = g_home.exchange(p.reg, std::memory_order_acq_rel); was != first) g_old.push_back({ was, now });
     p.reg = nullptr;
+    // (a registry a second at the most: tidying up is a few milliseconds of work for a list of thousands of places)
+    if (!g_old.empty() && now - g_old.front().second > kGrace) { const Registry* o = g_old.front().first; g_old.erase(g_old.begin()); std::thread([o] { delete o; }).detach(); }
     return true;
 }
 bool home_add(const std::string& text, std::vector<glm::vec4>* changed, std::string* error) {

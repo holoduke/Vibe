@@ -14,7 +14,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
-#include <semaphore>
+#include <condition_variable>
 #include <set>
 #include <string>
 #include <vector>
@@ -38,12 +38,21 @@ std::string read_base() {
 }
 bool starts(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
 std::atomic<bool> g_cancel{ false };
-std::counting_semaphore<8> g_conns{ kMaxConnections };      // (http requests open at once)
+// HTTP REQUESTS OPEN AT ONCE: kMaxConnections a host, kMaxAll over all of them - a host that does not answer holds up its own places and nobody else's.
+std::mutex g_conn_m; std::condition_variable g_conn_cv; std::map<std::string, int> g_conn_of; int g_conn_all = 0;
+struct ConnSlot {
+    std::string host;
+    explicit ConnSlot(std::string h) : host(std::move(h)) { std::unique_lock<std::mutex> lk(g_conn_m); g_conn_cv.wait(lk, [&] { return g_conn_all < kMaxAll && g_conn_of[host] < kMaxConnections; }); ++g_conn_all; ++g_conn_of[host]; }
+    ~ConnSlot() { { std::lock_guard<std::mutex> lk(g_conn_m); --g_conn_all; if (--g_conn_of[host] <= 0) g_conn_of.erase(host); } g_conn_cv.notify_all(); }
+};
+// WHERE A HOSTED PLACE'S FOLDER COMES FROM (host_place): its cache folder -> its address.
+std::mutex g_host_m; std::map<std::string, std::string> g_host_of;
+std::string norm(const std::string& root) { return fs::u8path(root).lexically_normal().generic_string(); }
+std::string host_of(const std::string& root) { std::lock_guard<std::mutex> lk(g_host_m); const auto it = g_host_of.find(norm(root)); return it == g_host_of.end() ? std::string() : it->second; }
 void fail(std::string* err, int* why, int kind, const std::string& text) { if (err) *err = text; if (why) *why = kind; }
 
 // The bytes of one remote file.
-bool fetch_bytes(const std::string& rel, std::vector<char>& out, std::string* err, int* why) {
-    const std::string& b = base();
+bool fetch_bytes(const std::string& b, const std::string& rel, uint64_t most, std::vector<char>& out, std::string* err, int* why) {
     if (g_cancel.load()) { fail(err, why, kCancelled, "stopped"); return false; }
     if (starts(b, "file://")) {
         std::string path = b.substr(7);
@@ -51,6 +60,9 @@ bool fetch_bytes(const std::string& rel, std::vector<char>& out, std::string* er
         path += "/" + rel;
         std::ifstream f(fs::u8path(path), std::ios::binary);
         if (!f) { fail(err, why, kNotThere, "not in the remote: " + path); return false; }
+        f.seekg(0, std::ios::end);
+        if (const auto n = uint64_t(f.tellg()); n > most) { fail(err, why, kTooBig, rel + " is " + std::to_string(n) + " bytes - the most is " + std::to_string(most)); return false; }
+        f.seekg(0);
         out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
         return true;
     }
@@ -71,7 +83,7 @@ bool fetch_bytes(const std::string& rel, std::vector<char>& out, std::string* er
         if (const size_t c = host.find(':'); c != std::string::npos) { port_n = std::atoi(host.c_str() + c + 1); host.resize(c); }
         if (port_n <= 0 || port_n > 65535 || host.empty()) { fail(err, why, kBadUrl, "VIBE_PLACE_REMOTE: an http remote must name its host and port (http://host:port/path) - port 80 is never assumed"); return false; }
         const INTERNET_PORT port = INTERNET_PORT(port_n);
-        struct Slot { Slot() { g_conns.acquire(); } ~Slot() { g_conns.release(); } } slot;      // (kMaxConnections at once, whoever asks)
+        ConnSlot slot(host + ":" + std::to_string(port_n));
         if (g_cancel.load()) { fail(err, why, kCancelled, "stopped"); return false; }
         auto wide = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };
         bool ok = false;
@@ -86,17 +98,19 @@ bool fetch_bytes(const std::string& rel, std::vector<char>& out, std::string* er
             WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
             if (status == 200) {
                 ok = true;
+                bool big = false;
                 for (;;) {
                     DWORD avail = 0;
                     if (g_cancel.load() || !WinHttpQueryDataAvailable(req, &avail)) { ok = false; break; }
                     if (avail == 0) break;
                     const size_t at = out.size();
+                    if (at + avail > most) { fail(err, why, kTooBig, path + " is over " + std::to_string(most) + " bytes"); big = true; ok = false; break; }
                     out.resize(at + avail);
                     DWORD got = 0;
                     if (!WinHttpReadData(req, out.data() + at, avail, &got)) { ok = false; break; }
                     out.resize(at + got);
                 }
-                if (!ok) fail(err, why, g_cancel.load() ? kCancelled : kNoAnswer, "the answer from " + host + " broke off (" + path + ")");
+                if (!ok && !big) fail(err, why, g_cancel.load() ? kCancelled : kNoAnswer, "the answer from " + host + " broke off (" + path + ")");
             } else fail(err, why, status == 404 || status == 410 ? kNotThere : kHttp, "HTTP " + std::to_string(status) + " for " + path);
         } else fail(err, why, kNoAnswer, "no answer from " + host + " (error " + std::to_string(GetLastError()) + ")");
         if (req) WinHttpCloseHandle(req);
@@ -109,14 +123,17 @@ bool fetch_bytes(const std::string& rel, std::vector<char>& out, std::string* er
     return false;
 }
 
-std::string name_of(const std::string& root) { return fs::u8path(root).filename().generic_string(); }
+// (its name in the cache's table: a hosted place's folder lies beside the remote's, `../sectors/<id>` from there)
+std::string name_of(const std::string& root) { const fs::path r = fs::u8path(root).lexically_normal(); const std::string n = r.filename().generic_string(); return r.parent_path().filename() == "sectors" ? "../sectors/" + n : n; }
 int marker_version(const std::string& file) {      // -1: no such marker
     std::ifstream f(fs::u8path(file));
     int v = -1; std::string w;
     if (f && (f >> w >> v) && w == "version") return v;
     return f ? 0 : -1;      // (a marker of before versions were written: version 0)
 }
-void write_marker(const std::string& file, int version) { std::ofstream f(fs::u8path(file), std::ios::trunc); f << "version " << version << "\nfetched from " << base() << "\n"; }
+void write_marker(const std::string& file, int version, const std::string& from) { std::ofstream f(fs::u8path(file), std::ios::trunc); f << "version " << version << "\nfetched from " << from << "\n"; }
+// A place's folder at its source: a hosted one's own address, else a folder of the remote.
+std::string source_of(const std::string& name, const std::string& root) { const std::string h = host_of(root); return h.empty() ? base() + "/" + name : h; }
 bool read_manifest(const std::string& root, place_package::Package& p, std::string* err, int* why) {
     std::ifstream mf(fs::u8path(root + "/place.pkg"), std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(mf)), std::istreambuf_iterator<char>());
@@ -125,11 +142,12 @@ bool read_manifest(const std::string& root, place_package::Package& p, std::stri
     return true;
 }
 // One file of the package `name` into `dir`, checked against the manifest's line when the package is sealed.
-bool get_checked(const place_package::Package& p, const std::string& name, const std::string& f, const std::string& dir, uint64_t& total, std::string* err, int* why) {
+bool get_checked(const place_package::Package& p, const std::string& from, const std::string& f, const std::string& dir, uint64_t& total, std::string* err, int* why) {
     uint64_t n = 0;
     const std::string dest = dir + "/" + f;
-    if (!get(name + "/" + f, dest, err, &n, why)) return false;
+    if (!get_from(from, f, dest, kFileMost, err, &n, why)) return false;
     total += n;
+    if (total > kPlaceMost) { fail(err, why, kTooBig, "the place is over " + std::to_string(kPlaceMost >> 20) + " MB"); return false; }
     for (const auto& fsum : p.files) {
         if (fsum.path != f) continue;
         std::ifstream f2(fs::u8path(dest), std::ios::binary);
@@ -189,9 +207,15 @@ bool on() { return !base().empty(); }
 void cancel() { g_cancel.store(true); }
 bool cancelled() { return g_cancel.load(); }
 
-bool get(const std::string& rel, const std::string& dest, std::string* err, uint64_t* bytes, int* why) {
+bool get(const std::string& rel, const std::string& dest, std::string* err, uint64_t* bytes, int* why) { return get_from(base(), rel, dest, kFileMost, err, bytes, why); }
+void host_place(const std::string& root, const std::string& address) {
+    std::lock_guard<std::mutex> lk(g_host_m);
+    std::string a = address; while (!a.empty() && a.back() == '/') a.pop_back();
+    g_host_of[norm(root)] = a;
+}
+bool get_from(const std::string& from, const std::string& rel, const std::string& dest, uint64_t most, std::string* err, uint64_t* bytes, int* why) {
     std::vector<char> data;
-    if (!fetch_bytes(rel, data, err, why)) return false;
+    if (!fetch_bytes(from, rel, most, data, err, why)) return false;
     std::error_code ec;
     fs::create_directories(fs::u8path(dest).parent_path(), ec);
     const std::string tmp = dest + ".part";
@@ -211,6 +235,7 @@ bool fetch_index(std::string* err) {
 }
 
 bool remote_package(const std::string& root) {
+    if (!host_of(root).empty()) return true;
     if (!on()) return false;
     const fs::path cache = fs::u8path(res::where("cache:places")).lexically_normal(), r = fs::u8path(root).lexically_normal();
     return r.parent_path() == cache;
@@ -247,7 +272,8 @@ bool ensure_standin(const std::string& name, const std::string& root, int versio
     fs::remove_all(fs::u8path(stage), ec);
     uint64_t total = 0, n = 0;
     const auto drop = [&] { std::error_code e2; fs::remove_all(fs::u8path(stage), e2); return false; };
-    if (!get(name + "/place.pkg", stage + "/place.pkg", err, &n, why)) return drop();
+    const std::string from = source_of(name, root);
+    if (!get_from(from, "place.pkg", stage + "/place.pkg", kTextMost, err, &n, why)) return drop();
     total += n;
     place_package::Package p;
     if (!read_manifest(stage, p, err, why)) return drop();
@@ -260,12 +286,12 @@ bool ensure_standin(const std::string& name, const std::string& root, int versio
     if (far_list.empty() && !p.levels.empty())
         for (const auto& r : p.levels.back().draw) if (r.stream >= 0 && !p.streams[size_t(r.stream)].file.empty()) far_list.push_back(p.streams[size_t(r.stream)].file);
     for (const auto& d:p.designs) if (!d.skyline.empty()) far_list.push_back(d.skyline);
-    for (const std::string& f : far_list) { if (!p.is_model(f)) continue; want.insert(f); add_parts(p, f, want); }      // (only what the manifest itself names: an index line is not trusted with paths)
+    for (const std::string& f : far_list) { if (!p.is_model(f) || place_package::Package::foreign(f)) continue; want.insert(f); add_parts(p, f, want); }      // (only what the manifest itself names: an index line is not trusted with paths; a kit's file is the game's own, not the host's)
     for (const std::string& f : want) {
         if (g_cancel.load()) { fail(err, why, kCancelled, "stopped"); return drop(); }
-        if (!get_checked(p, name, f, stage, total, err, why)) return drop();
+        if (!get_checked(p, from, f, stage, total, err, why)) return drop();
     }
-    write_marker(stage + "/.standin", p.version);
+    write_marker(stage + "/.standin", p.version, from);
     fs::remove_all(fs::u8path(root), ec);
     fs::rename(fs::u8path(stage), fs::u8path(root), ec);
     if (ec) { fail(err, why, kWrite, "could not put " + root + " in place"); return drop(); }
@@ -283,6 +309,7 @@ bool ensure_package(const std::string& name, const std::string& root, std::strin
     if (h == kNothing && !ensure_standin(name, root, version, {}, err, &total, why)) return false;
     place_package::Package p;
     if (!read_manifest(root, p, err, why)) return false;
+    const std::string from = source_of(name, root);
     // every file it names (and a sealed one's `file` lines: model parts x.2.mesh .. too) that is not here yet
     std::set<std::string> want;
     for (const std::string& f : p.named_files()) want.insert(f);
@@ -291,9 +318,9 @@ bool ensure_package(const std::string& name, const std::string& root, std::strin
     for (const std::string& f : want) {
         if (fs::is_regular_file(fs::u8path(root + "/" + f), ec)) continue;      // (here from step 1: checked then)
         if (g_cancel.load()) { fail(err, why, kCancelled, "stopped"); return false; }
-        if (!get_checked(p, name, f, root, total, err, why)) return false;
+        if (!get_checked(p, from, f, root, total, err, why)) return false;
     }
-    write_marker(root + "/.complete", p.version);      // (the folder is whole: have())
+    write_marker(root + "/.complete", p.version, from);      // (the folder is whole: have())
     touch(root);
     measured(root);
     if (bytes) *bytes = total;
@@ -356,9 +383,10 @@ size_t evict(uint64_t* freed) {
         std::lock_guard<std::mutex> lk(T.m);
         if (!T.scanned) {      // (once a run: every folder of the cache, its bytes and when it was last wanted)
             T.scanned = true;
-            for (fs::directory_iterator it(fs::u8path(cache), ec), end; !ec && it != end; it.increment(ec)) {
+            for (const std::string& dir : { cache, cache + "/../sectors" })      // (the hosted places' folders beside the remote's: name_of)
+            for (fs::directory_iterator it(fs::u8path(dir), ec), end; !ec && it != end; it.increment(ec)) {
                 if (!it->is_directory(ec)) continue;
-                const std::string name = it->path().filename().generic_string();
+                const std::string name = (dir == cache ? "" : "../sectors/") + it->path().filename().generic_string();
                 if (name.size() > 4 && name.compare(name.size() - 4, 4, ".new") == 0) continue;      // (a folder being built)
                 if (!fs::is_regular_file(it->path() / "place.pkg", ec)) continue;
                 CacheEntry c;

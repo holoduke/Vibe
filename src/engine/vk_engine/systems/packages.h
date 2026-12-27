@@ -5,6 +5,8 @@
 namespace vibe {
 
 using PackagesSys = VulkanEngine::Sys<struct PackagesSysTag>;
+namespace sector_logic { class Place; }
+struct PkgLogic { const std::string* id; sector_logic::Place* place; glm::mat4 X, Xi; };      // (X: the place's own frame -> the chart; Xi back)
 
 template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     using SysBase::SysBase;
@@ -27,12 +29,18 @@ template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     const std::vector<collision::AABB>& pkg_colliders() const;
     const std::vector<collision::AABB>& pkg_colliders_own() const;      // ... in the packages' own terms (home coordinates), whatever the chart: what pkg_glass_collider numbers and writes
     uint64_t  pkg_colliders_gen() const;
+    uint64_t  pkg_prop_gen() const;      // boxes of what logic moves that were put or taken (they do not count in pkg_colliders_gen)
     bool      pkg_stream_arrive(const std::string& folder);      // a package that arrives while the game runs (a server's): package_stream.cpp
     void      pkg_arrive_poll();      // (package_stream.cpp: an arrival prepared on a worker is put in place)
     bool      pkg_slot_add(const void* record);      // (a place_package::Record)
+    bool      pkg_arriving() const;      // one is on its way (its worker has it, or it waits its turn)
+    bool      pkg_slot_drop(uint32_t slot);      // (package_stream.cpp) a late place far behind gives everything back
+    int       pkg_slot_of(std::string_view id) const;      // -1: no such place in the level now
+    void      pkg_logic_list(std::vector<PkgLogic>& out) const;      // (package_stream.cpp) the places within reach whose rules are read
     void      pkg_lists_sync();      // (package_stream.cpp) the sidecars' roofs, pads, grass cuts, beds and walks in the chart the engine is in
     uint64_t  pkg_lists_gen() const;      // ... counts their changes (shelters_, drive_pads_, home_grass_cuts_ / _mown_ are the CHART's lists)
     bool      pkg_frame(int slot, glm::mat4& X) const;      // a package's frame (model -> chart) while it is within reach
+    void pkg_ground(uint32_t slot, bool here);      // its own height tiles join the stored ground, or leave it
     void      pkg_side_apply(uint32_t slot, void* side);      // (package_stream.cpp's SideData, read on a worker)
     void      pkg_stream_init();
     void      pkg_stream_poll();

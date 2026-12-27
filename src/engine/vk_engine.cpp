@@ -49,6 +49,7 @@
 #include "engine/vk_engine/systems/air_defence.h"
 #include "engine/vk_engine/systems/world_textures.h"
 #include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/sites.h"
 #include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/outdoor.h"
@@ -1109,6 +1110,7 @@ void VulkanEngine::run() {
             sys<PilotSys>().world_sound_hud();                 // (F9: the list of the world's sounds)
             sys<SpeedboatsSys>().boat_hud();                        // (a speedboat's knots, or the prompt at one: speedboat.cpp)
             { CPU_SCOPE("+ui-pilot"); sys<PilotSys>().pilot_hud(); }                       // (an aircraft's HUD, or the prompt at one: pilot.cpp)
+            { CPU_SCOPE("+ui-sectors"); sys<SectorsSys>().hud(); }                     // (what a place's rules say, and what it offers: places/sector_events.cpp)
             { CPU_SCOPE("+ui-sites"); sys<SitesSys>().site_labels_hud(); }                 // the sites' names, from high up (sites.cpp)
             sys<BodySys>().anim_debug_overlay();
             sys<BodySys>().animlab_overlay();                 // (the animation lab's numbers and keys: player/animlab.cpp)

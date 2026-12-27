@@ -1023,6 +1023,24 @@ void PhysicsWorld::static_set_group(int group, const StaticBox* boxes, size_t co
     I.replace_group(0, I.box_keys[group], fresh, [group](Impl::SCell& c) -> auto& { return c.g[group]; }, same);
 }
 
+void PhysicsWorld::static_edit_box(int group, const StaticBox* was, const StaticBox* now) {
+    if (group < 0 || group >= kStaticGroups) return;
+    Impl& I = *impl_;
+    const auto key = [&](const StaticBox& b) { return static_cells::key_of(static_cells::cell_of(b.center.x, I.scell), static_cells::cell_of(b.center.z, I.scell)); };
+    if (was) if (auto it = I.scells.find(key(*was)); it != I.scells.end()) {
+        auto& v = it->second.g[group];
+        for (size_t i = 0; i < v.size(); ++i) if (glm::distance(v[i].center, was->center) < 0.002f && glm::distance(v[i].half_extents, was->half_extents) < 0.002f) { v.erase(v.begin() + ptrdiff_t(i)); I.changed(it->second); break; }
+    }
+    if (now) {
+        const int64_t k = key(*now);
+        Impl::SCell& c = I.scells[k];
+        c.g[group].push_back(*now);
+        I.changed(c);
+        auto& keys = I.box_keys[group];
+        if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
+    }
+}
+
 size_t PhysicsWorld::static_remove_at(int group, const glm::vec2* xz, size_t n, float tol) {
     if (group < 0 || group >= kStaticGroups || n == 0) return 0;
     Impl& I = *impl_;

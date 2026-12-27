@@ -9,6 +9,7 @@
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/sites.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/ui/forest_settings.h"
@@ -142,6 +143,15 @@ bool HudSys::settings_window_ui(const float rect[4], float font_scale) {
             }
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sets you down at that place. You can also fly there: V, then up and away.");
+        // (the villages and hosted places round you: places/sectors.cpp)
+        travel_n = 0;
+        for (const SectorName& n : eng.sys<SectorsSys>().names()) {
+            if (travel_n >= 8) break;
+            if (travel_n++ % 4 != 0) ImGui::SameLine();
+            char tag[160]; std::snprintf(tag, sizeof(tag), "%s  %.0f km##%s", n.name.c_str(), n.metres * 0.001, n.id.c_str());
+            if (ImGui::Button(tag, ImVec2(140.0f, 0.0f))) { const SectorName to = n; eng.sys<SectorsSys>().travel_to(to); menu_close(); break; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(n.hosted ? "%s: a place somebody made and keeps on their own server." : "%s: a village of the planet's own.", n.name.c_str());
+        }
         ImGui::Checkbox("Show the places' names from high up", &eng.rt_.site_labels);
         ImGui::Checkbox("Minimap", &eng.game_.minimap);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The round map over the health panel, turning with you. M opens the full map either way.");

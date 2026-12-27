@@ -866,7 +866,8 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                 const float d = glm::distance(q, e2);
                 if (d < kReach) rects.push_back({ d, glm::vec4(x0 - m, z0 - m, x1 + m, z1 + m) });
             };
-            if (at_home) {
+            // (in any chart: away from home these lists hold the places round the eye, in the chart's coordinates - pkg_lists_sync)
+            {
                 for (const glm::vec4& c : eng.home_grass_cuts_) rect(c.x, c.y, c.z, c.w, 0.0f);
                 for (const DrivePad& p : eng.drive_pads_) rect(std::min(p.x0, p.x1), std::min(p.z0, p.z1), std::max(p.x0, p.x1), std::max(p.z0, p.z1), 0.3f);
                 for (const Shelter& r : eng.shelters_) rect(std::min(r.lo.x, r.hi.x), std::min(r.lo.y, r.hi.y), std::max(r.lo.x, r.hi.x), std::max(r.lo.y, r.hi.y), 0.1f);
@@ -903,9 +904,9 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
             // The grass bake already clears deck footprints, but loose rocks
             // use their own list. Include wide ground strips such as the
             // circuit's gravel beds without clearing a rectangle across a bend.
-            if (at_home) {
+            {
                 std::vector<cover::Strip> decks;
-                cover::home().gather(e2-kReach,e2+kReach,decks);
+                (at_home ? cover::home() : cover::carried()).gather(e2-kReach,e2+kReach,decks);
                 for (const auto& deck:decks) {
                     if (deck.half<3.f) continue;
                     // The shader rounds the ends of the deck to a capsule.

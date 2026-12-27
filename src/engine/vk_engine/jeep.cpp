@@ -31,6 +31,7 @@
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/sectors.h"
 
 namespace vibe {
 namespace {
@@ -181,7 +182,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     static const int use_at2 = [] { int a = -1, b = -1; if (const char* s = std::getenv("VIBE_TEST_USE")) std::sscanf(s, "%d,%d", &a, &b); return b; }();
     if (static const int use_at = std::getenv("VIBE_TEST_USE") ? std::atoi(std::getenv("VIBE_TEST_USE")) : -1; (use_at >= 0 && int(frame_number_) == use_at) || (use_at2 >= 0 && int(frame_number_) == use_at2))
     {
-        const bool used = sys<CustodySys>().weapon_pickup_use() || jeep_use();
+        const bool used = sys<CustodySys>().weapon_pickup_use() || sys<SectorsSys>().use() || jeep_use();
         log::infof("[jeep] test: use -> %d; driving %d, %zu cars; spawned %d, the eye (%.1f, %.1f, %.1f), the car at (%.1f, %.1f, %.1f)", int(used), int(jeep_->driving), jeep_all_.size(), int(jeep_->spawned),
                    double(player_.eye_position().x), double(player_.eye_position().y), double(player_.eye_position().z), double(jeep_->st.body[3].x), double(jeep_->st.body[3].y), double(jeep_->st.body[3].z));
     }

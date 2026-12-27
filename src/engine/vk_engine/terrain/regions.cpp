@@ -359,7 +359,20 @@ void TerrainDataSys::regions_update() {
     if (S.job_active && S.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         RegionState::Read rd = S.job.get();
         S.job_active = false;
-        if (!rd.tile) {
+        if (rd.old) {
+            // READ AGAIN: it takes the loaded one's place in its slot, no moment without it, and only what differs is told. (Until then it
+            // was put out and read anew: every place that came had the ground of its neighbours within 28 km leave and come back.)
+            for (int k = 0; k < region::kSlots; ++k) {
+                RegionState::Slot& sl = S.slot[k];
+                if (sl.tile != rd.old || sl.unsaved) continue;
+                if (!rd.tile) { free_slot(k, "a place's own ground left"); break; }
+                if (rd.diff[1] < rd.diff[0] && sl.tile->joined == rd.tile->joined) break;
+                sl.tile = rd.tile; sl.edit.clear(); sl.dirty = true;
+                if (sl.state == RegionState::kActive) { changed = true; S.changed.push_back(sl.tile->id); S.diff[sl.tile->id.v] = rd.diff; }
+                if (S.log) log::infof("[regions] tile %s read again in %.2f ms (worker), slot %d", sector::name(sl.tile->id).c_str(), rd.ms, k);
+                break;
+            }
+        } else if (!rd.tile) {
             // Listed, and not there (or damaged): asked for once, looked for again every 3 s.
             S.missing[S.job_id.v] = now + 3.0;
             if (S.asked.insert(S.job_id.v).second) {
@@ -471,6 +484,28 @@ void TerrainDataSys::regions_update() {
             I.tiles = std::move(known);
             if (!I.have && S.store.request && !I.asked) { I.asked = true; S.store.request(region::Store::index_file(sec)); }
         }
+        while (!S.reread.empty() && !S.job_active) {
+            const sector::Id id{ *S.reread.begin() };
+            S.reread.erase(S.reread.begin());
+            for (int k = 0; k < region::kSlots; ++k) {
+                if (!S.slot[k].tile || S.slot[k].tile->id != id || S.slot[k].unsaved) continue;
+                S.job_id = id; S.job_active = true;
+                S.job = std::async(std::launch::async, [store = S.store, id, old = std::shared_ptr<const region::Tile>(S.slot[k].tile)]() { jobs::Background bg;
+                    const auto ts = std::chrono::steady_clock::now();
+                    RegionState::Read out;
+                    out.old = old;
+                    auto t = std::make_shared<region::Tile>();
+                    if (store.load_tile(id, *t)) {
+                        t->measure();
+                        out.diff = region::differs(*old, *t);
+                        out.tile = std::move(t);
+                    }
+                    out.ms = ms_since(ts);
+                    return out;
+                });
+                break;
+            }
+        }
         for (int k = 0; k < region::kSlots; ++k)
             if (S.slot[k].state != RegionState::kEmpty && dist_to(S.slot[k].c, S.slot[k].r) > region::kFreeM[lvl(S.slot[k].tile->id)]) free_slot(k, "out of reach");
         if (!S.job_active) {
@@ -504,7 +539,7 @@ void TerrainDataSys::regions_update() {
                         const auto ts = std::chrono::steady_clock::now();
                         RegionState::Read out;
                         auto t = std::make_shared<region::Tile>();
-                        if (store.load_tile(id, *t)) out.tile = std::move(t);
+                        if (store.load_tile(id, *t)) { t->measure(); out.tile = std::move(t); }
                         out.ms = ms_since(ts);
                         return out;
                     });
@@ -526,8 +561,10 @@ void TerrainDataSys::regions_update() {
         for (int k = 0; k < region::kSlots; ++k) {
             const uint64_t idv = S.cur.slot[k].tile ? S.cur.slot[k].tile->id.v : 0;
             // (a tile that stayed but fades differently now - a neighbour came or went)
-            if (idv && idv == S.prev_id[k] && S.cur.slot[k].fade != S.prev_fade[k] &&
-                std::find(S.changed.begin(), S.changed.end(), sector::Id{ idv }) == S.changed.end()) S.changed.push_back(sector::Id{ idv });
+            if (idv && idv == S.prev_id[k] && S.cur.slot[k].fade != S.prev_fade[k]) {
+                S.diff.erase(idv);
+                if (std::find(S.changed.begin(), S.changed.end(), sector::Id{ idv }) == S.changed.end()) S.changed.push_back(sector::Id{ idv });
+            }
             S.prev_id[k] = idv; S.prev_fade[k] = S.cur.slot[k].fade;
         }
         S.cur.place_windows(chart, serial, cam);
@@ -541,18 +578,43 @@ void TerrainDataSys::regions_update() {
     // 5. Tell what stands on the ground.
     if (!S.changed.empty()) {
         g_ground_rev += 1;
-        for (sector::Id id : S.changed) regions_ground_changed(id.v);
-        S.changed.clear();
+        for (sector::Id id : S.changed) { const auto d = S.diff.find(id.v); regions_ground_changed(id.v, d == S.diff.end() ? nullptr : &d->second); }
+        S.changed.clear(); S.diff.clear();
         if (S.home_dirty) regions_refresh_home();
     }
     S.update_ms = ms_since(t0);
     if (S.log && S.update_ms > 0.5) log::infof("[regions] update took %.2f ms this frame (frame %llu)", S.update_ms, (unsigned long long)eng.frame_number_);
 }
 
+// A PLACE'S OWN GROUND (engine/region_tile.h Guest). Nothing is read here: the lists the next scan looks at are changed, and the
+// tiles come the way every tile does - a file on the worker, one copy to the GPU, one at a time.
+void TerrainDataSys::ground_guest(region::Guest g) {
+    if (!eng.rg_ || eng.rg_->off) return;
+    RegionState& S = *eng.rg_;
+    auto list = std::make_shared<std::vector<region::Guest>>(S.store.guests ? *S.store.guests : std::vector<region::Guest>{});
+    std::vector<uint64_t> was, now, other;
+    for (auto it = list->begin(); it != list->end();) {
+        if (it->id != g.id) { ++it; continue; }
+        for (const auto& q : it->tiles) was.push_back(q.first.v);
+        it = list->erase(it);
+    }
+    for (const auto& q : g.tiles) now.push_back(q.first.v);
+    std::sort(was.begin(), was.end()); std::sort(now.begin(), now.end());
+    std::set_symmetric_difference(was.begin(), was.end(), now.begin(), now.end(), std::back_inserter(other));
+    if (!other.empty()) log::infof("[regions] %s: %zu tiles of its own ground (%zu before)", g.id.c_str(), now.size(), was.size());
+    if (!g.tiles.empty()) list->push_back(std::move(g));
+    S.store.guests = list->empty() ? nullptr : std::shared_ptr<const std::vector<region::Guest>>(std::move(list));
+    for (const uint64_t v : other) {
+        S.reread.insert(v);
+        S.missing.erase(v);
+        S.index[sector::ancestor(sector::Id{ v }, region::kIndexLevel).v].next_look = 0.0;
+    }
+}
+
 // The ground under a tile has changed - it joined the loaded set, left it, fades differently
 // or was sculpted. Everything that keeps something worked out from the ground's height is told
 // here; a new such thing adds its line.
-void TerrainDataSys::regions_ground_changed(uint64_t tile) {
+void TerrainDataSys::regions_ground_changed(uint64_t tile, const std::array<int, 4>* only) {
     const sector::Id id{ tile };
     const globe::Chart& chart = globe::current();
     glm::dvec2 c = globe::to_chart(chart, sector::centre(id));
@@ -571,13 +633,15 @@ void TerrainDataSys::regions_ground_changed(uint64_t tile) {
     for (int k = 0; k < region::kSlots && !known; ++k) {
         const RegionState::Slot& sl = eng.rg_->slot[k];
         if (!sl.tile || sl.tile->id != id) continue;
-        for (int ib = 0; ib < region::kTileN; ++ib) {
-            const int16_t* row = sl.tile->h.data() + size_t(ib) * region::kTileN;
-            for (int ia = 0; ia < region::kTileN; ++ia)
-                if (row[ia] != 0) { a0 = std::min(a0, ia); a1 = std::max(a1, ia); b0 = std::min(b0, ib); b1 = std::max(b1, ib); }
+        std::array<int, 4> has = sl.tile->box;                  // (measured by the worker that read it)
+        if (!sl.tile->measured) { region::Tile look; look.h = sl.tile->h; look.measure(); has = look.box; }
+        a0 = has[0]; a1 = has[1]; b0 = has[2]; b1 = has[3];
+        if (only) {                                             // (changed in part: read again with a neighbour's ground in it, or without)
+            told[tile] = has;
+            a0 = (*only)[0]; a1 = (*only)[1]; b0 = (*only)[2]; b1 = (*only)[3];
         }
         // (the box told covers what was there before as well: a sculpted tile's old ground is ground that changed)
-        if (const auto it = told.find(tile); it != told.end() && it->second[1] >= it->second[0]) {
+        else if (const auto it = told.find(tile); it != told.end() && it->second[1] >= it->second[0]) {
             const std::array<int, 4> now{ a0, a1, b0, b1 };
             a0 = std::min(a0, it->second[0]); a1 = std::max(a1, it->second[1]); b0 = std::min(b0, it->second[2]); b1 = std::max(b1, it->second[3]);
             told[tile] = now;
@@ -604,7 +668,12 @@ void TerrainDataSys::regions_ground_changed(uint64_t tile) {
     }
     regions_box_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);
     rockf::cliff_ground_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);      // the cliff walls there (rock_cliffs.cpp)
-    eng.sys<PlantsSys>().wv_nf_invalidate();                                     // the ground the grass stands on (veg_stream.cpp)
+    // the ground the grass stands on (veg_stream.cpp): at once under a hole close by; the grass stands until the new ground is
+    // baked where more of it changed (a tile coming in: grass that is gone for a moment is seen, 4 cm of its foot is not); and
+    // not at all for land beyond the grass
+    if (const glm::vec3 e = eng.player_.eye_position(); std::max(std::abs(float(c.x) - e.x), std::abs(float(c.y) - e.z)) < r + 700.0f) {
+        if (r < 60.0f) eng.sys<PlantsSys>().wv_nf_invalidate(); else eng.sys<PlantsSys>().wv_nf_refresh();
+    }
     eng.sys<PlantsSys>().wv_ground_changed(glm::vec2(c), r);                     // the streamed woods' cells there
     // Home's own systems are built from its heightmap; a tile over the home tile adds to that.
     if (chart.home && c.x - r < 1024.0 && c.x + r > -1024.0 && c.y - r < 1024.0 && c.y + r > -1024.0) {
@@ -909,12 +978,13 @@ bool TerrainDataSys::regions_brush(float dt) {
                     float& vb = e == 1 ? B.edit[size_t(i) * kN] : B.edit[size_t(i)];
                     va = vb = 0.5f * (va + vb);
                 }
-                if (std::find(touched.begin(), touched.end(), k) == touched.end()) { B.dirty = B.unsaved = true; for (size_t i = 0; i < B.edit.size(); ++i) B.tile->h[i] = region::to_sample(B.edit[i], B.tile->unit_m); }
+                if (std::find(touched.begin(), touched.end(), k) == touched.end()) { B.dirty = B.unsaved = true; if (B.tile->measured) { B.tile->whole(); S.rebuild = true; } for (size_t i = 0; i < B.edit.size(); ++i) B.tile->h[i] = region::to_sample(B.edit[i], B.tile->unit_m); }
             }
         }
     for (int s : touched) {
         RegionState::Slot& sl = S.slot[s];
         // (the tile object is the one the loaded set holds: the CPU's ground follows at once)
+        if (sl.tile->measured) { sl.tile->whole(); S.rebuild = true; }
         for (size_t i = 0; i < sl.edit.size(); ++i) sl.tile->h[i] = region::to_sample(sl.edit[i], sl.tile->unit_m);
         sl.dirty = sl.unsaved = true;
     }

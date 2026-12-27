@@ -1,0 +1,99 @@
+vibe-logic 1
+# A SCORED MINUTE ON THE RANGE (what these lines are: src/engine/sector_logic.h). Metres from the package's origin: x east, y up,
+# z south; the firing line lies at z = 1. The targets are the ones src/engine/gallery_lanes.inc sets out: a card and a
+# steel plate in each lane (tests/test_sector_logic.cpp holds these boxes to that table). How they splinter, swing and fall
+# is the game's (src/engine/gallery_damage.h); what a hit is worth is decided here.
+wake 180
+
+area stand box -15.4 -1.5 -12.6 2.2
+area line  box -26 -2 1 2.6 range
+
+target card1  box -22.42 0.84 10.89 -21.58 2.06 11.20
+target plate1 box -21.11 0.98 20.88 -20.53 1.68 21.18
+target card2  box -18.42 0.84 15.90 -17.58 2.06 16.20
+target plate2 box -17.11 0.98 30.88 -16.53 1.68 31.18
+target card3  box -14.42 0.84 25.90 -13.58 2.06 26.20
+target plate3 box -13.11 0.98 40.88 -12.53 1.68 41.18
+target card4  box -10.42 0.84 40.90 -9.58 2.06 41.20
+target plate4 box -9.11 0.98 60.88 -8.53 1.68 61.18
+target card5  box -6.42 0.84 50.90 -5.58 2.06 51.20
+target plate5 box -5.11 0.98 75.88 -4.53 1.68 76.18
+target card6  box -2.42 0.84 100.89 -1.58 2.06 101.20
+target plate6 box -1.11 0.98 90.88 -0.53 1.68 91.18
+
+keep best = 0
+
+on start
+  set playing = 0
+  set points = 0
+  set hits = 0
+  set shots = 0
+
+on use stand "SHOOT A SCORED MINUTE"
+  if playing
+    stop
+  end
+  set playing = 1
+  set points = 0
+  set hits = 0
+  set shots = 0
+  say "Sixty seconds. The farther the target, the more it counts." 3
+  wait 3
+  sound beep at -14 2 3
+  set from = now
+  while now - from < 60 and players in line
+    set left = floor(60 - (now - from) + 0.99)
+    task "{points} points     {left} s"
+    wait 0.2
+  end
+  set playing = 0
+  task ""
+  sound beep at -14 2 3
+  if points > best
+    set best = points
+    title "{points} POINTS" "your best so far"
+  else
+    title "{points} POINTS" "{hits} hits with {shots} shots, your best is {best}"
+  end
+
+on shot in line
+  if playing
+    set shots = shots + 1
+  end
+
+# a point for every ten metres, a steel plate - it is smaller - half as much again
+on message card
+  if playing
+    set hits = hits + 1
+    set points = points + max(1, floor(value / 10 + 0.5))
+  end
+on message plate
+  if playing
+    set hits = hits + 1
+    set points = points + max(2, floor(value / 10 * 1.5 + 0.5))
+  end
+
+on hit card1
+  send card value value
+on hit plate1
+  send plate value value
+on hit card2
+  send card value value
+on hit plate2
+  send plate value value
+on hit card3
+  send card value value
+on hit plate3
+  send plate value value
+on hit card4
+  send card value value
+on hit plate4
+  send plate value value
+on hit card5
+  send card value value
+on hit plate5
+  send plate value value
+on hit card6
+  send card value value
+on hit plate6
+  send plate value value

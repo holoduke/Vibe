@@ -40,7 +40,7 @@ struct RegionWin {
 layout(std140, set = 0, binding = 49) uniform RegionTiles {
     vec4      head;                     // x: tiles loaded; yz: the bounding circle's centre; w: its radius
     RegionWin win[2];
-    vec4      slot[kRegionSlots];       // x: metres per unit, y: the fade bits
+    vec4      slot[kRegionSlots];       // x: metres per unit, y: the fade bits, z w: the box its ground lies in, steps (a * 1024 + b: from, to)
     uvec4     map[2 * kRegionLevels * 16];      // per window and level: a byte a cell (0 none, else slot + 1)
 } u_region;
 layout(set = 0, binding = 50) uniform sampler2DArray u_region_h;        // R16_SNORM, 513 x 513 a layer
@@ -101,7 +101,11 @@ float region_delta(vec2 wp) {
             if (s == 0u) continue;
             vec2 ab = lc - vec2(ci);
             vec4 sl = u_region.slot[s - 1u];
-            float v = region_raw(int(s) - 1, sl.x, ab);
+            uvec2 bx = uvec2(sl.zw + 0.5);
+            vec2 x = ab * kRegionSteps;
+            bool inside = all(greaterThanEqual(x, vec2(bx.x >> 10, bx.x & 1023u))) && all(lessThanEqual(x, vec2(bx.y >> 10, bx.y & 1023u)));
+            if (!inside && h == 0.0) continue;          // (most of a wide copy: no fetch, no mask)
+            float v = inside ? region_raw(int(s) - 1, sl.x, ab) : 0.0;
             h += (v - h) * region_mask(ab, uint(sl.y + 0.5));
         }
         return h;

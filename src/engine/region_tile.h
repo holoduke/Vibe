@@ -22,13 +22,15 @@
 //                 8  u64      sector id (sector::Id::v)
 //                16  f32      unit_m
 //                20  u8       joined (bits: kW kE kN kS, then the corners kNW kNE kSW kSE)
-//                21  u8       compression (0: none - the only one this build writes or reads)
+//                21  u8       compression (0: none; 1: packed - below)
 //                22  u16      0
 //                24  u32      payload bytes
 //                28  u32      FNV-1a of the payload
 //                32  i16[n*n] the samples, row by row (b outer, a inner)
-//              526 KB a tile. (No compressor is linked into vibe_core; the field is there for
-//              one. A newer version or an unknown compression is refused, not guessed at.)
+//              526 KB a tile. PACKED (2026-12-27, for ground that comes over a line): each sample less the plane
+//              through the three before it (left + up - upper left), zigzag, seven bits a byte, a run of nothing
+//              as 0 and its length: a hill is a third of that, an empty corner a few bytes. A newer version or an
+//              unknown compression is refused, not guessed at.
 //   Index      idx_<sector of kIndexLevel>.txt, text: one line `tile <sector>` per height tile
 //              inside that 39 km sector ('#' starts a comment; other first words are skipped,
 //              so later kinds of content can be listed in the same file). It is what tells the
@@ -47,11 +49,14 @@
 #include "engine/cache_dir.h"
 #include <glm/glm.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -96,6 +101,18 @@ struct Tile {
     float      unit_m = kUnitM;
     uint8_t    joined = 0;              // the edges / corners where it continues into a neighbour
     std::vector<int16_t> h;             // kTileN * kTileN, row b, column a; never -32768
+    // THE BOX ROUND ITS SAMPLES THAT ARE NOT NOTHING, a0 a1 b0 b1 (a1 < a0: none): outside it nobody reads a sample - a 28 km copy that
+    // holds one hill cost every pixel of the land round it four fetches and a mask. Whole until measure() has looked (the worker that
+    // read the file); who writes into `h` of a loaded tile says whole().
+    std::array<int, 4> box{ 0, kTileN - 1, 0, kTileN - 1 };
+    bool measured = false;
+    void measure();
+    void whole() { box = { 0, kTileN - 1, 0, kTileN - 1 }; measured = false; }
+    // Where a sample of it can be felt, in steps (a sample reaches the next one each way): lo a, lo b, hi a, hi b.
+    std::array<int, 4> reach() const {
+        if (box[1] < box[0]) return { kTileN, kTileN, -1, -1 };
+        return { std::max(box[0] - 1, 0), std::max(box[2] - 1, 0), std::min(box[1] + 1, kTileN - 1), std::min(box[3] + 1, kTileN - 1) };
+    }
     Tile() = default;
     explicit Tile(sector::Id id_) : id(id_), h(size_t(kTileN) * kTileN, 0) {}
     int16_t& at(int ia, int ib) { return h[size_t(ib) * kTileN + size_t(ia)]; }
@@ -109,6 +126,8 @@ float edge_mask(float a, float b, uint32_t fade);
 float sample(const Tile& t, uint32_t fade, float a, float b);
 // ... the same before the edge mask (the levels are mixed by it: ActiveSet::delta_series).
 float sample_raw(const Tile& t, float a, float b);
+// The box (as Tile::box) of the samples in which two tiles of one sector differ.
+std::array<int, 4> differs(const Tile& a, const Tile& b);
 // The edges (kW .. kS) whose samples are all nothing, and the corners (kNW ..) whose sample is:
 // there the tile needs no fade - there is nothing to step from. (A crater in the middle of a
 // tile used to dim everything within 38 m of the tile's border all the same.)
@@ -117,8 +136,24 @@ uint32_t level_edges(const Tile& t);
 int16_t to_sample(float metres, float unit_m);
 
 // ---- Files ----
-std::vector<uint8_t> encode(const Tile& t);
+std::vector<uint8_t> encode(const Tile& t, bool packed = false);
 bool decode(const uint8_t* data, size_t size, Tile& out);
+
+// GROUND OUT OF A PLACE'S OWN FOLDER (2026-12-27; docs/systems/hosting-a-sector.md "Ground of your own"). A place package - the
+// level's or one a stranger hosts - may bring height tiles (`heights <file>` in its place.pkg). While it is in the level its
+// tiles are ADDED to whatever ground is stored there, and it speaks for the land round its own middle only: beyond `reach` its
+// tiles count as nothing, whatever is in them.
+struct Guest {
+    std::string id, dir;                // the place; its folder
+    glm::dvec3  G{0.0, 1.0, 0.0};       // its middle (planet)
+    double      reach = 1e12;           // m; the tiles fade out over the last tenth of it
+    std::vector<std::pair<sector::Id, std::string>> tiles;      // a tile and its file in the folder
+};
+// The tile a file is named for ("ground/h_2-14-8191-8192.vht"); false: not a height tile's name.
+bool tile_of_file(std::string_view file, sector::Id& id);
+// A guest's tile held to its reach; one tile's ground added to another's.
+void keep_within(Tile& t, const glm::dvec3& G, double reach);
+void add_tile(Tile& to, const Tile& t);
 
 class Store {
 public:
@@ -140,6 +175,9 @@ public:
     // server client to fetch into `cache_dir`. Called on the main thread, at most every few
     // seconds per file. Unset: the place stays the formula's land.
     std::function<void(const std::string& file)> request;
+    // The places' own ground (above). Never changed in place: another list is put here, so a copy of the Store on a worker keeps its own.
+    std::shared_ptr<const std::vector<Guest>> guests;
+    bool packed = false;                // save_tile writes packed files (the makers' tool)
 
     static std::string tile_file(sector::Id tile);          // "h_2-14-8191-8192.vht"
     static std::string index_file(sector::Id sector);       // "idx_2-8-127-128.txt"
@@ -181,7 +219,7 @@ struct Window {
 struct ActiveSet {
     uint32_t chart_serial = ~0u;        // the chart the windows' mappings were made for
     int      count = 0;
-    // A circle (chart coordinates) outside which no loaded tile reaches.
+    // A circle (chart coordinates) outside which no loaded tile adds anything (round their boxes).
     glm::dvec2 bound_c{0.0};
     double     bound_r = 0.0;
     Window   win[2];                    // the camera's face; a second face when one is within reach

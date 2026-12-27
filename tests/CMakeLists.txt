@@ -20,7 +20,11 @@ add_executable(vibe_tests
     test_render_streaming.cpp
     test_globe.cpp
     test_sector.cpp
+    test_sector_logic.cpp
+    test_sector_register.cpp
+    test_settlements.cpp
     test_region_tile.cpp
+    test_region_guest.cpp
     test_settings_migrate.cpp
     test_sky_light.cpp
     test_surface_light.cpp
@@ -288,6 +292,7 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/road_paint.cpp         # (the interchange's paint the bake writes: test_road_bake.cpp)
     ${CMAKE_SOURCE_DIR}/src/engine/junction_check.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/terrain.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/settlements.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/place_traffic.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/trails.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/road.cpp

@@ -46,16 +46,24 @@ public:
     // A record, listed in every sector its box grown by its reach (+ slack) touches. `home`: home's chart (the
     // boxes are in home coordinates).
     uint32_t add(const Entry& e, const globe::Chart& home = globe::Chart{}) {
-        const uint32_t k = uint32_t(entries_.size());
-        entries_.push_back(e);
-        const glm::dvec2 c(0.5 * (double(e.box.x) + e.box.z), 0.5 * (double(e.box.y) + e.box.w));
-        const double half = 0.5 * std::hypot(double(e.box.z) - e.box.x, double(e.box.w) - e.box.y);
-        std::vector<sector::Id> ids;
-        sector::cover(globe::to_planet(home, c.x, c.y), half + double(e.reach) + double(kSlack), kLevel, ids);
-        for (const sector::Id id : ids) cells_[id.v].push_back(k);
+        uint32_t k = uint32_t(entries_.size());
+        if (free_.empty()) entries_.push_back(e); else { k = free_.back(); free_.pop_back(); entries_[k] = e; }
+        for (const sector::Id id : sectors(e, home)) cells_[id.v].push_back(k);
         return k;
     }
-    size_t size() const { return entries_.size(); }
+    // Out again (a place that came while the game ran and lies far behind): its number is given to the next one.
+    void remove(uint32_t k, const globe::Chart& home = globe::Chart{}) {
+        if (k >= entries_.size() || entries_[k].ref < 0) return;
+        for (const sector::Id id : sectors(entries_[k], home)) {
+            const auto it = cells_.find(id.v);
+            if (it == cells_.end()) continue;
+            std::erase(it->second, k);
+            if (it->second.empty()) cells_.erase(it);
+        }
+        entries_[k] = Entry{};
+        free_.push_back(k);
+    }
+    size_t size() const { return entries_.size() - free_.size(); }
     const Entry& at(uint32_t k) const { return entries_[k]; }
 
     // The records within their own reach (+ slack) of the point G of the planet, whose home coordinates are
@@ -82,6 +90,14 @@ public:
     size_t cells() const { return cells_.size(); }
 
 private:
+    static std::vector<sector::Id> sectors(const Entry& e, const globe::Chart& home) {
+        const glm::dvec2 c(0.5 * (double(e.box.x) + e.box.z), 0.5 * (double(e.box.y) + e.box.w));
+        const double half = 0.5 * std::hypot(double(e.box.z) - e.box.x, double(e.box.w) - e.box.y);
+        std::vector<sector::Id> ids;
+        sector::cover(globe::to_planet(home, c.x, c.y), half + double(e.reach) + double(kSlack), kLevel, ids);
+        return ids;
+    }
+    std::vector<uint32_t> free_;
     std::vector<Entry> entries_;
     std::unordered_map<uint64_t, std::vector<uint32_t>> cells_;
 };

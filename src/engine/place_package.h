@@ -18,6 +18,7 @@
 //   places <file>                its block(s) of the level file: outline, claims, ground, `at` (where the model stands)
 //   model <file>                 a model (.mesh, or its packed copy) placed at the place's `at`, groups `<zone>.<material>`
 //   col <file>                   its sidecar at the same `at`: box / light / shelter / deck / pad lines (pad: paving cars drive and stand on)
+//   heights <file>               a height tile of its own ground, ground/h_<sector>.vht (engine/region_tile.h; `vibe_sectors ground` makes them)
 //   material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>]
 //                                how the model's groups of that material are dressed: a texture slot (negative: a
 //                                finish of cube_surface_helpers.glsl, -1 painted), a tint, metres a repeat, a glow
@@ -49,6 +50,7 @@
 //   nav <file> | tex <file>      further content, named for the systems that will read it (nav: an NPC site, npc/npc.h)
 //   doors <file>                 the doors of a place that stands once (places/doors.cpp: hung at the place's `at`, at start-up)
 //   traffic <file>               who drives here, when, and the ways round its car park (engine/place_traffic.h)
+//   logic <file>                 what happens there: rules that wait for events and ask things of the game (engine/sector_logic.h)
 //   shelf <file>                 where a shop's goods stand (places/shop_goods.cpp)
 //   lights <file>                the lights the place's own code lights (the launch site's: places/rocket.cpp)
 //                                (2026-12-13: a place's side files are the package's, named here - no path in code. The format
@@ -79,6 +81,7 @@
 //                                taken where `toward` is 0 and where it is 1; their models are read with <stream>
 //                                `plots`: the designs on their plots, each by its own distance; `merged`: the plots' one far model
 //   design <name> model <file> col <file> [rooms <file>] [doors <file>] [far <file>]
+//                                (a file may be another package's or a kit's: `pkg:village_kit/mud_a.mesh` - engine/settlements.h)
 //                                DESIGNS ON PLOTS (engine/place_plots.h): a model with the sets shell / props / plain / box,
 //                                its sidecar in the design's own frame, its rooms (a file of their own), its doors
 //   plot <design> <mirror 0|1> <colours> <turns> <x> <y> <z> [<number>]
@@ -226,7 +229,12 @@ struct Package {
     bool plot_given = false;                                  // `box plot ..`: the manifest's own, not the outline's
     bool implicit = false;                                    // its streams were made from `model` lines (no far stand-in)
     bool streamed() const { return !streams.empty(); }
+    // ITS OWN GROUND (`heights <file>`): height tiles laid over the land round it (engine/region_tile.h Guest). The fine ones are
+    // fetched like models, when somebody comes near; their coarser copies come with the stand-in.
+    struct Heights { std::string file; uint64_t tile = 0; bool fine = false; };
+    std::vector<Heights> heights;
     bool is_model(std::string_view file) const {
+        for (const Heights& g : heights) if (g.fine && g.file == file) return true;
         for (const Stream& s : streams) if (s.file == file) return true;
         for (const Design& d : designs) if (d.model == file || d.rooms == file || d.skyline == file) return true;
         return false;
@@ -239,9 +247,11 @@ struct Package {
     const Material* material(std::string_view set, std::string_view name) const;
     std::vector<FileSum> files;
     bool sealed() const { return !files.empty(); }
-    std::string uri(const std::string& file) const { return "pkg:" + id + "/" + file; }
+    // (a file of another package or of a kit is named outright, `pkg:village_kit/mud_a.mesh`: designs shared by many places - 2026-12-27)
+    std::string uri(const std::string& file) const { return foreign(file) ? file : "pkg:" + id + "/" + file; }
+    static bool foreign(std::string_view file) { return file.substr(0, 4) == "pkg:"; }
     const Material* material(std::string_view name) const;
-    std::vector<std::string> named_files() const;      // every file the manifest names (not counting `file` lines)
+    std::vector<std::string> named_files() const;      // every file of its own the manifest names (not counting `file` lines, nor the files of a kit)
 };
 
 // A SIDECAR'S LAMP INSIDE (2026-12-10, agent "mallnight"; the owner: the shopping centre's black granite showed no

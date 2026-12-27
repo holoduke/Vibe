@@ -99,6 +99,29 @@ float sample_raw(const Tile& t, float a, float b) {
     return (h0 + (h1 - h0) * fy) * t.unit_m;
 }
 
+void Tile::measure() {
+    int a0 = kTileN, a1 = -1, b0 = kTileN, b1 = -1;
+    if (h.size() == size_t(kTileN) * kTileN)
+        for (int ib = 0; ib < kTileN; ++ib) {
+            const int16_t* row = h.data() + size_t(ib) * kTileN;
+            int l = 0, e = kTileN - 1;
+            while (l < kTileN && row[l] == 0) ++l;
+            if (l == kTileN) continue;
+            while (row[e] == 0) --e;
+            a0 = std::min(a0, l); a1 = std::max(a1, e); b0 = std::min(b0, ib); b1 = ib;
+        }
+    box = { a0, a1, b0, b1 };
+    measured = true;
+}
+
+std::array<int, 4> differs(const Tile& a, const Tile& b) {
+    if (a.unit_m != b.unit_m || a.h.size() != b.h.size()) return { 0, kTileN - 1, 0, kTileN - 1 };
+    Tile d(b.id);
+    for (size_t i = 0; i < d.h.size(); ++i) d.h[i] = a.h[i] != b.h[i];
+    d.measure();
+    return d.box;
+}
+
 uint32_t level_edges(const Tile& t) {
     if (t.h.size() != size_t(kTileN) * kTileN) return 0;
     uint32_t bits = kW | kE | kN | kS;
@@ -121,8 +144,62 @@ int16_t to_sample(float metres, float unit_m) {
 
 // ---- Files ----
 
-std::vector<uint8_t> encode(const Tile& t) {
+namespace {
+// The plane through the three samples before this one; the first row and column have fewer.
+inline int32_t foreseen(const int16_t* h, int x, int y) {
+    const int16_t* p = h + size_t(y) * kTileN + size_t(x);
+    if (x && y) return int32_t(p[-1]) + p[-kTileN] - p[-kTileN - 1];
+    return x ? p[-1] : y ? p[-kTileN] : 0;
+}
+inline void put7(std::vector<uint8_t>& o, uint32_t v) { while (v >= 128) { o.push_back(uint8_t(v | 128)); v >>= 7; } o.push_back(uint8_t(v)); }
+inline bool get7(const uint8_t*& p, const uint8_t* e, uint32_t& v) {
+    v = 0;
+    for (int s = 0; s < 35 && p < e; s += 7) { const uint8_t b = *p++; v |= uint32_t(b & 127) << s; if (!(b & 128)) return true; }
+    return false;
+}
+void pack(const std::vector<int16_t>& h, std::vector<uint8_t>& o) {
+    uint32_t run = 0;
+    const auto flush = [&] { if (run) { o.push_back(0); put7(o, run - 1); run = 0; } };
+    for (int y = 0; y < kTileN; ++y) for (int x = 0; x < kTileN; ++x) {
+        const int32_t d = int32_t(h[size_t(y) * kTileN + size_t(x)]) - foreseen(h.data(), x, y);
+        if (!d) { ++run; continue; }
+        flush();
+        put7(o, (uint32_t(d) << 1) ^ uint32_t(d >> 31));
+    }
+    flush();
+}
+// (what comes from somebody's server: never read past its end, never more samples than a tile has)
+bool unpack(const uint8_t* p, const uint8_t* e, std::vector<int16_t>& h) {
+    uint32_t run = 0;
+    for (int y = 0; y < kTileN; ++y) for (int x = 0; x < kTileN; ++x) {
+        int32_t d = 0;
+        if (run) --run;
+        else {
+            uint32_t v;
+            if (!get7(p, e, v)) return false;
+            if (!v) { if (!get7(p, e, run)) return false; }
+            else d = int32_t(v >> 1) ^ -int32_t(v & 1);
+        }
+        h[size_t(y) * kTileN + size_t(x)] = int16_t(std::clamp<int64_t>(int64_t(foreseen(h.data(), x, y)) + d, -32767, 32767));
+    }
+    return run == 0 && p == e;
+}
+}  // namespace
+
+std::vector<uint8_t> encode(const Tile& t, bool packed) {
     const size_t n = size_t(kTileN) * kTileN;
+    if (packed && t.h.size() == n) {
+        std::vector<uint8_t> o = encode(Tile{});      // (the head)
+        o.resize(32);
+        put<uint64_t>(o, 8, t.id.v);
+        put<float>(o, 16, t.unit_m);
+        o[20] = t.joined;
+        o[21] = 1;
+        pack(t.h, o);
+        put<uint32_t>(o, 24, uint32_t(o.size() - 32));
+        put<uint32_t>(o, 28, fnv1a(o.data() + 32, o.size() - 32));
+        return o;
+    }
     std::vector<uint8_t> o(32 + n * 2, 0);
     std::memcpy(o.data(), "VHT1", 4);
     put<uint16_t>(o, 4, 1);
@@ -141,16 +218,18 @@ bool decode(const uint8_t* d, size_t size, Tile& out) {
     const size_t n = size_t(kTileN) * kTileN;
     if (size < 32 || std::memcmp(d, "VHT1", 4) != 0) return false;
     if (get<uint16_t>(d, 4) != 1 || get<uint16_t>(d, 6) != kTileN) return false;
-    if (d[21] != 0) return false;                           // (a compression this build does not know)
-    if (get<uint32_t>(d, 24) != n * 2 || size != 32 + n * 2) return false;
-    if (get<uint32_t>(d, 28) != fnv1a(d + 32, n * 2)) return false;
+    const int comp = d[21];
+    if (comp > 1) return false;                             // (a compression this build does not know)
+    if (size != 32 + size_t(get<uint32_t>(d, 24)) || (comp == 0 && size != 32 + n * 2)) return false;
+    if (get<uint32_t>(d, 28) != fnv1a(d + 32, size - 32)) return false;
     Tile t;
     t.id.v = get<uint64_t>(d, 8);
     t.unit_m = get<float>(d, 16);
     t.joined = d[20];
     if (!t.id.valid() || level_index(t.id.level()) < 0 || !(t.unit_m > 0.0f) || t.unit_m > 4.0f) return false;
     t.h.resize(n);
-    std::memcpy(t.h.data(), d + 32, n * 2);
+    if (comp == 1) { if (!unpack(d + 32, d + size, t.h)) return false; }
+    else std::memcpy(t.h.data(), d + 32, n * 2);
     for (int16_t& v : t.h) if (v == INT16_MIN) v = -32767;  // (a signed-normalised texture has no -32768)
     out = std::move(t);
     return true;
@@ -158,6 +237,41 @@ bool decode(const uint8_t* d, size_t size, Tile& out) {
 
 std::string Store::tile_file(sector::Id tile)    { return "h_" + sector::name(tile) + ".vht"; }
 std::string Store::index_file(sector::Id sector) { return "idx_" + sector::name(sector) + ".txt"; }
+
+// ---- A place's own ground ----
+
+bool tile_of_file(std::string_view file, sector::Id& id) {
+    if (const size_t s = file.find_last_of('/'); s != std::string_view::npos) file.remove_prefix(s + 1);
+    if (file.size() < 7 || file.substr(0, 2) != "h_" || file.substr(file.size() - 4) != ".vht") return false;
+    return sector::parse(std::string(file.substr(2, file.size() - 6)), id) && level_index(id.level()) >= 0;
+}
+
+void keep_within(Tile& t, const glm::dvec3& G, double reach) {
+    if (reach > 1e9 || t.h.size() != size_t(kTileN) * kTileN) return;
+    const double full = reach * 0.9;
+    if (globe::ground_distance(sector::centre(t.id), G) + sector::radius_m(t.id) < full) return;
+    constexpr int kG = 64, kB = kSteps / kG;                // (the distance on a coarse grid: a line between its points is exact enough)
+    std::vector<float> m(size_t(kG + 1) * (kG + 1));
+    for (int j = 0; j <= kG; ++j) for (int i = 0; i <= kG; ++i)
+        m[size_t(j) * (kG + 1) + size_t(i)] = float(globe::ground_distance(sector::point(t.id, double(i) / kG, double(j) / kG), G));
+    for (int y = 0; y < kTileN; ++y) for (int x = 0; x < kTileN; ++x) {
+        int16_t& v = t.at(x, y);
+        if (!v) continue;
+        const int i = std::min(x / kB, kG - 1), j = std::min(y / kB, kG - 1);
+        const float fx = float(x - i * kB) / kB, fy = float(y - j * kB) / kB;
+        const float* a = &m[size_t(j) * (kG + 1) + size_t(i)];
+        const float d = (a[0] * (1 - fx) + a[1] * fx) * (1 - fy) + (a[kG + 1] * (1 - fx) + a[kG + 2] * fx) * fy;
+        if (d > float(full)) v = int16_t(std::lround(float(v) * (1.0f - sm((d - float(full)) / float(reach - full)))));
+    }
+}
+
+void add_tile(Tile& to, const Tile& t) {
+    if (to.h.size() != t.h.size()) return;
+    // (it goes on over an edge where both do, or one does and the other has nothing there)
+    const uint32_t a = to.joined | level_edges(to), b = t.joined | level_edges(t);
+    to.joined = uint8_t(a & b & (to.joined | t.joined));
+    for (size_t i = 0; i < to.h.size(); ++i) if (t.h[i]) to.h[i] = to_sample(float(to.h[i]) * to.unit_m + float(t.h[i]) * t.unit_m, to.unit_m);
+}
 
 bool Store::parse_index(const std::string& text, std::vector<sector::Id>& tiles) {
     std::istringstream in(text);
@@ -186,6 +300,11 @@ bool Store::load_index(sector::Id sector, std::vector<sector::Id>& tiles) const 
             any = true;
         }
     }
+    if (guests) for (const Guest& g : *guests) for (const auto& [id, file] : g.tiles) {
+        if (sector::ancestor(id, kIndexLevel) != sector) continue;
+        if (std::find(tiles.begin(), tiles.end(), id) == tiles.end()) tiles.push_back(id);
+        any = true;
+    }
     for (const std::string* dir : { &local_dir, &cache_dir }) {
         std::ifstream f(*dir + "/" + index_file(sector));
         if (!f) continue;
@@ -205,9 +324,16 @@ bool Store::load_tile(sector::Id tile, Tile& out) const {
     }
     std::vector<uint8_t> bytes;
     // (the cache first: a tile edited or fetched again stands in for the shipped one)
-    for (const std::string* dir : { &cache_dir, &local_dir })
-        if (read_file(*dir + "/" + tile_file(tile), bytes) && decode(bytes.data(), bytes.size(), out) && out.id == tile) return true;
-    return false;
+    const auto read = [&](const std::string& path, Tile& t) { return read_file(path, bytes) && decode(bytes.data(), bytes.size(), t) && t.id == tile; };
+    if (read(cache_dir + "/" + tile_file(tile), out)) return true;
+    bool have = read(local_dir + "/" + tile_file(tile), out);
+    if (guests) for (const Guest& g : *guests) for (const auto& [id, file] : g.tiles) {
+        Tile t;
+        if (id != tile || !read(g.dir + "/" + file, t)) continue;
+        keep_within(t, g.G, g.reach);
+        if (have) add_tile(out, t); else { out = std::move(t); have = true; }
+    }
+    return have;
 }
 
 bool Store::upgrade_cache() const {
@@ -235,6 +361,7 @@ bool Store::has_tile(sector::Id tile) const {
         std::lock_guard<std::mutex> lk(session->m);
         if (session->tiles.count(tile.v)) return true;
     }
+    if (guests) for (const Guest& g : *guests) for (const auto& q : g.tiles) if (q.first == tile) return true;
     std::error_code ec;
     return std::filesystem::exists(cache_dir + "/" + tile_file(tile), ec) || std::filesystem::exists(local_dir + "/" + tile_file(tile), ec);
 }
@@ -259,7 +386,7 @@ bool Store::save_tile(const Tile& t, bool local, bool for_session) const {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     {
-        const std::vector<uint8_t> bytes = encode(t);
+        const std::vector<uint8_t> bytes = encode(t, packed);
         // (written beside it and renamed: a reader never sees half a file)
         const std::string path = dir + "/" + tile_file(t.id), tmp = path + ".tmp";
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
@@ -438,8 +565,6 @@ bool ActiveSet::windows_fit(uint32_t serial, const glm::dvec2& cam) const {
 }
 
 void ActiveSet::update_windows(const globe::Chart& chart) {
-    glm::dvec2 sum(0.0);
-    int n = 0;
     for (Window& w : win) {
         for (Window::Level& L : w.lvl) std::memset(L.slot, 0, sizeof(L.slot));
         if (!w.on) continue;
@@ -463,13 +588,21 @@ void ActiveSet::update_windows(const globe::Chart& chart) {
         }
     }
     std::vector<std::pair<glm::dvec2, double>> discs;
+    glm::dvec2 all_lo(1e30), all_hi(-1e30);
     for (int s = 0; s < kSlots; ++s) {
         if (!slot[s].tile) continue;
-        const glm::dvec2 c = globe::to_chart(chart, sector::centre(slot[s].tile->id));
-        discs.emplace_back(c, sector::radius_m(slot[s].tile->id) + 4.0);
-        sum += c; ++n;
+        const std::array<int, 4> r = slot[s].tile->reach();
+        if (r[2] < r[0]) continue;
+        glm::dvec2 lo(1e30), hi(-1e30);
+        for (int q = 0; q < 4; ++q) {
+            const glm::dvec2 p = globe::to_chart(chart, sector::point(slot[s].tile->id, double(r[(q & 1) ? 2 : 0]) / double(kSteps), double(r[(q & 2) ? 3 : 1]) / double(kSteps)));
+            lo = glm::min(lo, p); hi = glm::max(hi, p);
+        }
+        const double rad = 0.5 * glm::length(hi - lo);
+        discs.emplace_back(0.5 * (lo + hi), rad * 1.01 + 4.0);      // (a wide tile's sides are bent a little in the chart)
+        all_lo = glm::min(all_lo, lo); all_hi = glm::max(all_hi, hi);
     }
-    bound_c = n ? sum / double(n) : glm::dvec2(0.0);
+    bound_c = discs.empty() ? glm::dvec2(0.0) : 0.5 * (all_lo + all_hi);
     bound_r = 0.0;
     for (const auto& d : discs) bound_r = std::max(bound_r, glm::length(d.first - bound_c) + d.second);
 }
@@ -493,8 +626,12 @@ float ActiveSet::delta_series(double x, double z) const {
             const int s = L.slot[cj * kWin + ci];
             if (s == 0) continue;
             const float a = float(lc.x - double(ci)), b = float(lc.y - double(cj));
-            const float v = sample_raw(*slot[s - 1].tile, a, b);
-            d += (v - d) * edge_mask(a, b, slot[s - 1].fade);
+            const Tile& t = *slot[s - 1].tile;
+            const std::array<int, 4> r = t.reach();
+            const float x = a * float(kSteps), y = b * float(kSteps);
+            const bool in = x >= float(r[0]) && y >= float(r[1]) && x <= float(r[2]) && y <= float(r[3]);      // (outside its box: nothing, and no sample read)
+            if (!in && d == 0.0f) continue;
+            d += ((in ? sample_raw(t, a, b) : 0.0f) - d) * edge_mask(a, b, slot[s - 1].fade);
         }
         return d;
     }
@@ -564,6 +701,9 @@ void fill_gpu(const ActiveSet& s, GpuTable& o) {
         if (!s.slot[i].tile) continue;
         o.slot[i][0] = s.slot[i].tile->unit_m;
         o.slot[i][1] = float(s.slot[i].fade);
+        const std::array<int, 4> r = s.slot[i].tile->reach();
+        o.slot[i][2] = r[2] < r[0] ? 1023.0f * 1024.0f + 1023.0f : float(r[0] * 1024 + r[1]);
+        o.slot[i][3] = r[2] < r[0] ? 0.0f : float(r[2] * 1024 + r[3]);
     }
 }
 

@@ -1,0 +1,6 @@
+vibe-sectors 1
+# THE GAME'S OWN REGISTER OF SECTORS: who made what where on the planet, and at which address it is kept.
+# What the statements are: src/engine/sector_register.h; how to host a sector of your own: docs/systems/hosting-a-sector.md.
+# Everything not named here is left to the planet's own rule (src/engine/settlements.h).
+
+place 2-9-254-255 old-mill 2 old-mill name "Old Mill"

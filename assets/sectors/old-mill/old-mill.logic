@@ -1,0 +1,137 @@
+vibe-logic 1
+# WHAT HAPPENS AT THE OLD MILL (what these lines are: src/engine/sector_logic.h). Metres from the middle of the mill:
+# x east, y up, z south.
+wake 320
+
+area yard   disc 2 4 32
+area door   disc 0 3.9 2.7
+area stand  box 9.3 4.6 12.8 7.9
+area plates box 7 -15.5 16.5 -9
+area summit disc 205 -235 13 40 90
+
+target plate1 box 8.25 1.0 -11.12 8.95 1.72 -10.90
+target plate2 box 10.65 1.25 -11.12 11.35 1.97 -10.90
+target plate3 box 13.05 1.5 -11.12 13.75 2.22 -10.90
+
+prop sails  at 0 11.75 4.75 axis z
+prop stone  at 0 0 -0.9 axis y
+prop door   at -0.75 0 3.86 axis y
+prop plate1 at 8.6 1.0 -11 axis x
+prop plate2 at 11 1.25 -11 axis x
+prop plate3 at 13.4 1.5 -11 axis x
+
+keep visits = 0
+keep best = 0
+
+# the sails, and the millstone under them; faster in bad weather
+on start
+  set playing = 0
+  set down = 0
+  set up1 = 1
+  set up2 = 1
+  set up3 = 1
+  while 1
+    set pace = 11 - 5 * rain
+    turn sails by 360 in pace steady
+    turn stone by -1440 in pace steady
+    wait pace
+  end
+
+on enter yard by player
+  set visits = visits + 1
+  if visits == 1
+    title "THE OLD MILL" "a place made of files"
+  elseif visits % 5 == 0
+    say "Back again. That is {visits} times now."
+  end
+
+on enter summit by player
+  title "MILLER'S HILL" "three times round"
+
+on enter door by anyone
+  turn door to 88 in 0.8
+  sound door at 0 1.2 3.9 volume 0.7
+
+on leave door by anyone
+  wait 1.4
+  if players in door + npcs in door == 0
+    turn door to 0 in 1
+    wait 0.9
+    sound shut at 0 1.2 3.9 volume 0.7
+  end
+
+# three plates against the clock
+on use stand "THREE PLATES AGAINST THE CLOCK"
+  if playing
+    stop
+  end
+  set playing = 1
+  set down = 0
+  send raise
+  say "Three plates. Wait for the signal." 2.4
+  wait 2 + random(0.6, 2)
+  sound beep at 11 2 -11
+  set from = now
+  while playing and now - from < 30
+    set t = floor((now - from) * 10) / 10
+    task "{t} s     {down} of 3"
+    wait 0.1
+  end
+  if playing
+    set playing = 0
+    task ""
+    say "Time is up."
+    send raise
+  end
+
+on hit plate1
+  if up1
+    set up1 = 0
+    turn plate1 to -86 in 0.2
+    send fell
+  end
+on hit plate2
+  if up2
+    set up2 = 0
+    turn plate2 to -86 in 0.2
+    send fell
+  end
+on hit plate3
+  if up3
+    set up3 = 0
+    turn plate3 to -86 in 0.2
+    send fell
+  end
+
+on message fell
+  sound metal at 11 1.4 -11
+  set down = down + 1
+  if playing and down >= 3
+    set playing = 0
+    set t = floor((now - from) * 100) / 100
+    task ""
+    if best == 0 or t < best
+      set best = t
+      title "{t} SECONDS" "your best so far"
+    else
+      say "{t} seconds. Your best is {best}." 4
+    end
+  end
+  if not playing
+    wait 4
+    if not playing
+      send raise
+    end
+  end
+
+on message raise
+  set down = 0
+  set up1 = 1
+  set up2 = 1
+  set up3 = 1
+  turn plate1 to 0 in 0.5
+  turn plate2 to 0 in 0.5
+  turn plate3 to 0 in 0.5
+
+on shot in door
+  say "Not in the house!" 2

@@ -503,6 +503,9 @@ add_library(vibe_core STATIC
     src/engine/place_package.cpp
     src/engine/paint.cpp
     src/engine/place_fetch.cpp
+    src/engine/sector_register.cpp
+    src/engine/sector_logic.cpp
+    src/engine/sector_check.cpp
     src/engine/world_sources.cpp
     src/engine/race_track.cpp
     src/engine/track_dress.cpp
@@ -553,6 +556,7 @@ add_library(vibe_core STATIC
     src/engine/climate.cpp
     src/engine/sector.cpp
     src/engine/region_tile.cpp
+    src/engine/region_make.cpp
     src/engine/volcano.cpp
     src/engine/range.cpp
     src/engine/home_mountains.cpp
@@ -806,6 +810,8 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/terrain/ground_shapes.cpp
     src/engine/vk_engine/terrain/trails_gpu.cpp
     src/engine/vk_engine/places/sites.cpp
+    src/engine/vk_engine/places/sectors.cpp
+    src/engine/vk_engine/places/sector_events.cpp
     src/engine/vk_engine/places/highway_field.cpp
     src/engine/vk_engine/render/light_port.cpp
     src/engine/vk_engine/render/lights.cpp
@@ -1056,6 +1062,7 @@ add_library(vibe_engine STATIC
     src/engine/world_sound.cpp
     src/engine/jingle.cpp
     src/engine/terrain.cpp
+    src/engine/settlements.cpp
     src/engine/trails.cpp
     src/engine/water_course.cpp
     src/engine/terrain_clod.cpp
@@ -1178,6 +1185,14 @@ target_link_libraries(vibe_forest_lod PRIVATE vibe_engine)
 # The places that were built in code at start-up, written once as place packages (tools/place_pkg/author_main.cpp;
 # docs/ARCHITECTURE.md "Step P"): vibe_placeauthor [<place> ..]. It links the engine for the same reason: the game's own
 # roads and land are what those places are fitted to.
+# For who hosts a sector of the planet: where, a sector to begin with, the check, a server to try it (docs/systems/hosting-a-sector.md).
+add_executable(vibe_sectors tools/planet/sectors_main.cpp)
+target_link_libraries(vibe_sectors PRIVATE vibe_engine)
+target_include_directories(vibe_sectors PRIVATE ${stb_SOURCE_DIR})      # (stb_image: `ground` reads a picture)
+if(WIN32)
+    target_link_libraries(vibe_sectors PRIVATE ws2_32)
+endif()
+
 add_executable(vibe_placeauthor tools/place_pkg/author_main.cpp)
 target_link_libraries(vibe_placeauthor PRIVATE vibe_engine)
 # cpu_check.cpp runs before anything else and must itself run on any x64 CPU: no AVX2, no whole-program pass.

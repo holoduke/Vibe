@@ -800,6 +800,57 @@ with the close-up rule, 0.4 cm with the old one" was traced with a test body at 
   body seen from 26 m and beyond lies on the land without relief, as it is drawn there - the change over the
   10 - 26 m while walking up to it was not looked at in motion.
 
+## Sectors: a planet filled by rule and by anybody (2026-12-27)
+
+The planet's surface is a grid of **sectors** (`engine/sector.h`; a sector of level 9 is 19.5 km across, `2-9-254-255` is one).
+What stands in one is decided in this order:
+
+1. **The register** (`engine/sector_register.h`): small text files that say who made what where and at which address it is kept - a
+   place, a wish about the village, or "leave it alone". A tree, read only where the player is; the sources are
+   `assets/sectors/root.sectors` and every `register <folder | URL>` line of `world_sources.txt`, later ones winning.
+2. **The rule** (`engine/settlements.h`): a farm village, an oasis, a coast village with its jetty, or huts in the hills,
+   wherever the land carries one; laid out of the kit in `assets/kits/village/` (`tools/planet/make_village_kit.py`). The same on every
+   machine. The answer is an ordinary place package, written to `cache/settlements/<id>/`: copy it, change it, name it in a
+   register, and it is yours (`vibe_sectors new` does that).
+
+`vk_engine/places/sectors.cpp` does it, all on one worker: every time the player has moved 900 m (or after a minute) the sectors
+within 52 km are looked up (their names go into the travel menu), and what stands within 7.2 km of where the player is - or will be in 9 seconds
+of flight - is handed to the package loader as a late arrival (`pkg_stream_arrive`). A hosted place has a worker of its own, so a slow
+server holds up only itself; it is looked over before it is let in (`engine/sector_check.h`). Above 9 km nothing is brought in, above 30 km
+nothing is looked up.
+
+**A place that lies 42 km behind gives everything back** (`pkg_slot_drop`): its boxes, planting, slot and number in the index; its ground
+leaves the level with the next arrival (`places::home_prepare(.., gone)`), and the level before it is freed 90 s later. Without that each arrival left 2 to 3.6 MB behind.
+
+An arrival says where the ground changed **in the player's chart**, not in home's coordinates (`pkg_arrive_poll`): the woods of a
+village far from home stayed as they were, trunks in the air over the levelled ground.
+
+**Nothing of it may cost a frame.** Measured (`vibe_sectors many`: 200 villages, 4.9 km apart, from `vibe_sectors serve` on the same machine; 1920 x 1080,
+3 km/s, 350 m up, 3,700 frames): 72 places came, mean frame **7.21 ms, with nothing there 7.15**; 1 % worst 13.5 against 13.4; no frame over 25 ms in
+either, and the longest ones are the change of chart in both. An arrival: 20 ms on its worker to fetch, 5 to read, 0.05 to 0.15 on the frame
+thread. What was made for that:
+- a thing that moves (a door) changes its own box and the physics cell it lies in (`static_edit_box`), not the whole set of 20,000 boxes with everything made from it;
+- the grass round the player is baked again only when a cut or a lawn within 700 m changed, and the old one stands until then (`wv_nf_refresh`);
+- a file named `pkg:<kit>/..` is the game's own and never asked of the host.
+
+For who hosts one: [hosting-a-sector.md](hosting-a-sector.md). `VIBE_SECTORS=0` none, `=1` only the register's; `VIBE_LOG_SECTORS=1` every round.
+Tests: `[sector]`.
+
+### Logic: what happens in a place
+
+`engine/sector_logic.h`: a package may name a `logic <file>`, rules that wait for events of the game (`on enter gate by player`) and ask
+things of it (`turn door to 90 in 1.5`). Read into steps on the package's worker; run by `vk_engine/places/sector_events.cpp` for the places
+within their `wake` of the player. The game announces, the place listens; the place asks, the game decides.
+
+- **An event to announce** from a system: `if (eng.sys<SectorsSys>().heard(On::Shot)) eng.sys<SectorsSys>().event(On::Shot, where)` - one bit when nobody waits.
+- **Props**: a set of the package's model with the name of a `prop` is drawn at the prop's pose; `box .. prop <name>` in the sidecar is solid while it stands still.
+- **Cost**: 6,000 steps a frame for all places together, 1,500 for one; people and cars are looked at five times a second, one kind a turn.
+  `VIBE_LOG_LOGIC=1` logs what is asked for and, every 600 frames, the cost (about 1 microsecond a frame at the mill).
+- `keep` variables: `cache/logic/kept.txt`.
+- **The range's scored minute** (`assets/places/gallery/gallery.logic`) is such a file: the panels' damage stays the game's, what a hit is worth is the file's
+  (`shot_struck`). **The old mill** (`assets/sectors/old-mill`) is a whole place of files only.
+- In multiplayer each machine runs the rules for its own player.
+
 ## Sites: the hand-made places (2026-11-22)
 
 The planet is procedural everywhere; a **site** is a spot where something was built on it. Home (the castle) is site 0 and is special - its content is in code and at the engine's origin. Every other site is **data**, and the design is meant for thousands of them, fetched from a server.

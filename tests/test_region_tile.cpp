@@ -37,6 +37,7 @@ std::shared_ptr<region::ActiveSet> set_of(const region::Store& st, const std::ve
     for (sector::Id id : ids) {
         auto t = std::make_shared<region::Tile>();
         REQUIRE(st.load_tile(id, *t));
+        if (k % 3) t->measure();            // (as the engine has them: the box of what they hold known, or not yet)
         s->slot[k++].tile = t;
     }
     s->update_fades();
@@ -68,7 +69,12 @@ float shader_delta(const region::GpuTable& T, const region::ActiveSet& S, glm::v
             // (the texture holds the tile's samples; the CPU's tile is that texture)
             region::Tile unit = *S.slot[s - 1].tile;
             unit.unit_m = T.slot[s - 1][0];
-            h += (region::sample_raw(unit, ab.x, ab.y) - h) * region::edge_mask(ab.x, ab.y, uint32_t(T.slot[s - 1][1] + 0.5f));
+            const uint32_t from = uint32_t(T.slot[s - 1][2] + 0.5f), to = uint32_t(T.slot[s - 1][3] + 0.5f);
+            const glm::vec2 x = ab * float(region::kTileN - 1);
+            const bool inside = x.x >= float(from >> 10) && x.y >= float(from & 1023u) && x.x <= float(to >> 10) && x.y <= float(to & 1023u);
+            if (!inside && h == 0.0f) continue;
+            const float v = inside ? region::sample_raw(unit, ab.x, ab.y) : 0.0f;
+            h += (v - h) * region::edge_mask(ab.x, ab.y, uint32_t(T.slot[s - 1][1] + 0.5f));
         }
         return h;
     }

@@ -14,6 +14,7 @@ template<> struct VulkanEngine::Sys<PlantsSysTag> : SysBase {
     // and the trunk thrown out as burning / smoking wood splinters.
     void blast_vegetation(glm::vec3 pos, float radius);
     void wv_nf_invalidate();      // (veg_stream.cpp) the near ground is baked again
+    void wv_nf_refresh();         // ... the same, but the old bake stands until the new one lands: the grass does not blink
     void wv_ground_changed(glm::vec2 c, float radius);      // (veg_stream.cpp) the ground there changed: the woods' cells are made again
     void wv_rechart(const globe::Chart& from, const globe::Chart& to, const globe::Chart* from_ptr);      // (veg_stream.cpp) the streamed woods carried into another chart
     // The globe (engine/globe.h; vk_engine/rocket.cpp): the player's chart follows them round the planet.

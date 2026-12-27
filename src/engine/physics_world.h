@@ -72,6 +72,9 @@ public:
     enum StaticGroup : int { kStaticWorld = 0, kStaticVegetation = 1, kStaticSite = 2, kStaticPaving = 3, kStaticPlaces = 4, kStaticGroups = 5 };      // (kStaticPlaces: the place packages' boxes - package_stream.cpp, set again when the set changes)      // (kStaticPaving: the sloping paved pads' triangles - world.cpp phys_stream_tick)
     // Replaces everything group `group` had (count 0: empties it). Live cells are rebuilt on the worker; the old body stays until then.
     void static_set_group(int group, const StaticBox* boxes, size_t count);
+    // One box of the group somewhere else, or (now == nullptr) gone; `was` null: a new one. Only the cells it lies in are made again, on
+    // the worker: what moves in a place (a door, a gate) costs its cell, not the world's whole set.
+    void static_edit_box(int group, const StaticBox* was, const StaticBox* now);
     // Removes the group's boxes whose centre lies within `tol` (XZ) of any point (trees blown down); live cells rebuilt at once.
     size_t static_remove_at(int group, const glm::vec2* xz, size_t n, float tol);
     // The rock formations (rock_formations_gpu.cpp) in the same cells: every placement of a triangle-mesh piece

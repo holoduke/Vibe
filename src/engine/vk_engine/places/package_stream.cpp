@@ -94,6 +94,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include "engine/sector_logic.h"
+#include "engine/vk_engine/systems/sectors.h"
+#include "engine/region_tile.h"
+#include "engine/sector_check.h"
 #include <cstring>
 #include <filesystem>
 #include <future>
@@ -497,6 +501,8 @@ struct SideData {
     // (a package of a remote - engine/place_fetch.h: whether its fetch failed and why; what of it is here; which of its
     //  streams' files are here)
     bool fetch_failed = false;
+    std::shared_ptr<sector_logic::Program> logic;          // (its rules, and which boxes stand where its props do)
+    std::vector<std::pair<uint32_t, int>> prop_boxes;
     int  fetch_why = 0, have = 2;
     std::vector<uint8_t> here;
     size_t boxes = 0;
@@ -539,7 +545,7 @@ struct VulkanEngine::PackageStreamState {
     enum Stage { Out, Reading, Building, In };
     // mask: bit i = drawn at level i; bit 8 + j = drawn with detail j; bit 16 = the plots' one far model (a level's `merged`)
     struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; int pole = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; harbor_crane::Part rig = harbor_crane::Part::Fixed;
-                  int vessel=-1; bool hawser=false;
+                  int vessel=-1; bool hawser=false; int prop=-1;
                   int chunk=-1, tier=0; bool coming=false; };      // (its block in the model's chunk file, the tier it has, another one under way: pkg_tiers_tick)
     // A ZONE of the sidecar: the groups of that set are drawn only within `show` of its box (out 15 % beyond).
     struct Zone { std::string set; glm::vec3 lo{0.0f}, hi{0.0f}; float show = 60.0f; bool on = false; };
@@ -623,6 +629,12 @@ struct VulkanEngine::PackageStreamState {
         std::vector<int> room_light_zone;               // ... and the `zone` it lies in (-1: none): lit only while that zone is drawn
         bool room_light_shown(size_t li) const { return li >= room_light_zone.size() || room_light_zone[li] < 0 || zones[size_t(room_light_zone[li])].on; }
         std::vector<Zone> zones;                        // the sidecar's `zone` lines
+        // WHAT HAPPENS IN IT (engine/sector_logic.h; run by places/sector_events.cpp): its rules, the parts and boxes they move.
+        std::unique_ptr<sector_logic::Place> logic;
+        std::vector<std::pair<uint32_t, int>> prop_boxes;      // (a collider of this package, its prop)
+        std::vector<char> prop_shown, prop_solid;       // (as drawn; whether its boxes stand: not while it moves or is hidden)
+        std::vector<glm::mat4> prop_pose;
+        int index_at = -1;                              // (its record in the index: pkg_slot_drop)
         std::vector<collision::AABB> cols;              // its colliders (a copy of what it put into the level's list: place_colliders)
         // WHAT ELSE ITS SIDECAR HOLDS, in its own terms (home coordinates near its base): carried into the chart the engine
         // is in by pkg_lists_sync - the engine's lists of roofs, pads, grass cuts, lawns, beds and walks are the CHART's.
@@ -669,10 +681,15 @@ struct VulkanEngine::PackageStreamState {
     std::vector<collision::AABB> cols;
     std::vector<uint8_t> cols_glass;
     std::vector<uint32_t> cols_see;                     // (the see-through ones among cols: pkg_see_through - sight passes them, armed.h line_seen)
+    std::vector<std::pair<size_t, size_t>> holes;       // (runs of cols a place that went left: first, how many)
+    std::vector<uint32_t> free_slots;                   // (slots of pkgs that hold nothing: pkg_slot_drop)
+    std::vector<std::string> gone;                      // (late places whose ground leaves the level with the next arrival)
+    double tidy_at = 0.0;
     std::vector<uint32_t> cols_owner;                   // (each collider's slot: the chart's copy is carried by its package's frame)
     std::vector<collision::AABB> cols_chart;            // (the colliders in a chart that is not home's: made when the chart or the set changed)
     uint64_t chart_gen = 0;                    // (1: a glass sheet's box - not in the physics' group: bolts fly through glass)
-    uint64_t cols_gen = 1, phys_gen = 0;
+    uint64_t lists_near = 0;      // (what the lists have within 700 m of the eye, summed: pkg_lists_sync)
+    uint64_t cols_gen = 1, phys_gen = 0, prop_gen = 0;      // (prop_gen: boxes of props put or taken - a gate a car stands before)
     // THE SIDECARS' LISTS IN THE CHART (pkg_lists_sync): which packages' sidecars are in, where this loader's block lies in
     // each of the engine's lists (roofs, pads, grass cuts, lawns), home's own entries set aside while the engine is in
     // another chart, and a count of every change (pkg_lists_gen: who keeps something made from the lists asks it).
@@ -751,13 +768,22 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
     D.pk = pkp;
     if (remote) {      // (which of its model files are here: the stand-in only, until the rest is wanted)
         std::error_code ec;
-        const auto there = [&](const std::string& f) { return f.empty() || std::filesystem::is_regular_file(std::filesystem::u8path(pk.root + "/" + f), ec); };
+        const auto there = [&](const std::string& f) { return f.empty() || Package::foreign(f) ||      // (a kit's file: the game's own)
+ std::filesystem::is_regular_file(std::filesystem::u8path(pk.root + "/" + f), ec); };
         for (const place_package::Stream& s : pk.streams) {
             bool h = true;
             if (s.kind == place_package::Stream::kFile) h = there(s.file);
             else for (const place_package::Design& d : pk.designs) h = h && there(s.kind == place_package::Stream::kDesigns ? d.model : d.rooms);
             D.here.push_back(h ? 1 : 0);
         }
+    }
+    // WHAT HAPPENS IN IT (engine/sector_logic.h): its rules read into steps here, on the worker. A mistake in them costs the logic, not the place.
+    if (const std::string lf = pk.file_of("logic"); !lf.empty()) {
+        const res::Blob blob = res::read(pk.uri(lf));
+        auto L = std::make_shared<sector_logic::Program>();
+        std::string err = blob.ok ? std::string() : blob.error;
+        if (blob.ok && sector_logic::parse(blob.text(), *L, &err)) D.logic = std::move(L);
+        else log::warnf("[logic] %s: %s is not used - %s", pk.id.c_str(), lf.c_str(), err.c_str());
     }
     for (const std::string& c : pk.cols) {
         const res::Blob blob = res::read(pk.uri(c));
@@ -780,6 +806,10 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 // a round in midair once the target has swung away or fallen.
                 if (pk.id=="gallery" && std::strstr(line," target")) continue;
                 if (std::strstr(line, " see")) D.see.push_back(uint32_t(D.cols.size()));
+                if (const char* pr = std::strstr(line, " prop "); pr && D.logic) {      // (`box .. prop <name>`: solid where the logic's prop stands)
+                    char pn[72] = {};
+                    if (std::sscanf(pr, " prop %71s", pn) == 1) if (const int k = D.logic->prop_at(pn); k >= 0) D.prop_boxes.push_back({ uint32_t(D.cols.size()), k });
+                }
                 D.cols.push_back({ b + glm::min(p, q), b + glm::max(p, q) });
                 ++D.boxes;
             }
@@ -905,7 +935,7 @@ bool PackagesSys::pkg_slot_add(const void* record) {
         return false;
     }
     PackageStreamState::Pkg P;
-    P.id = r.id; P.base = pl->at; P.slot = int(S.pkgs.size());
+    P.id = r.id; P.base = pl->at; P.slot = S.free_slots.empty() ? int(S.pkgs.size()) : int(S.free_slots.back());
     if (pl->at_stored) P.base.y = eng.sample_terrain_height(P.base.x, P.base.z);      // (`at <x> stored <z>`: it stands on the level's stored heights - the home tile's; world_places.h)
     PackageStreamState::frame(P);
     P.root = r.root; P.remote = place_fetch::remote_package(r.root);
@@ -915,9 +945,70 @@ bool PackagesSys::pkg_slot_add(const void* record) {
     P.plot_box = r.has_box ? glm::vec4(b.x + r.box.x, b.z + r.box.y, b.x + r.box.z, b.z + r.box.w)
                : pl->shape == places::Shape::Rect ? pl->a : glm::vec4(pl->a.x - pl->a.z, pl->a.y - pl->a.z, pl->a.x + pl->a.z, pl->a.y + pl->a.z);
     P.boxes.push_back(P.plot_box);
-    S.index.add({ r.id, P.plot_box, r.reach, P.slot });
-    S.pkgs.push_back(std::move(P));
+    P.index_at = int(S.index.add({ r.id, P.plot_box, r.reach, P.slot }));
+    if (S.free_slots.empty()) S.pkgs.push_back(std::move(P));
+    else { S.free_slots.pop_back(); const size_t at = size_t(P.slot); S.pkgs[at] = std::move(P); }
     return true;
+}
+
+// A PLACE THAT CAME WHILE THE GAME RAN AND LIES FAR BEHIND GIVES EVERYTHING BACK (2026-12-27): its boxes, its lists, its planting, its
+// slot and its number in the index; its ground leaves the level with the next arrival. A flight round a planet of villages
+// costs what the few in reach cost. False: something of it is still under way (or it has doors or posts other parts of the
+// game hold by number: such a place stays, without its models) - asked again later.
+bool PackagesSys::pkg_slot_drop(uint32_t slot) {
+    PackageStreamState& S = *eng.pkgs_;
+    PackageStreamState::Pkg& P = S.pkgs[slot];
+    if (!P.arrived || P.side == PackageStreamState::kSideReading || P.rest_job.valid() || P.fetching || !P.cars.empty() || !P.poles.empty()) return false;
+    if (std::binary_search(S.active.begin(), S.active.end(), slot) || std::find(S.was_active.begin(), S.was_active.end(), slot) != S.was_active.end()) return false;
+    for (const auto& T : P.streams) if (T.stage != PackageStreamState::Out || T.job.valid()) return false;
+    if (P.side == PackageStreamState::kSideIn) {
+        if (!P.p->file_of("doors").empty()) return false;
+        for (const place_package::Design& d : P.p->designs) if (!d.doors.empty()) return false;
+        const size_t a = P.col0, n = P.cols.size();
+        for (size_t i = a; i < a + n; ++i) { S.cols[i].min = S.cols[i].max = glm::vec3(0.0f, -9000.0f, 0.0f); if (i < S.cols_glass.size()) S.cols_glass[i] = 0; }
+        std::erase_if(S.cols_see, [&](uint32_t k) { return k >= a && k < a + n; });
+        if (n) { S.holes.push_back({ a, n }); ++S.cols_gen; }
+        std::erase(S.side_in, slot);
+        S.lists_dirty = true;
+        if (P.far_garden) eng.sys<PlantsSys>().wv_plants_set(P.id, {});
+        if (!P.decks.empty()) cover::home().set(P.id, {});
+        if (P.logic) eng.sys<SectorsSys>().logic_left(P.id, *P.logic);
+        pkg_ground(slot, false);
+    }
+    S.index.remove(uint32_t(P.index_at));
+    S.gone.push_back(P.id);
+    whole_now().erase(P.id);
+    log::infof("[packages] %s left: far behind (%zu places in the level)", P.id.c_str(), S.index.size());
+    PackageStreamState::Pkg empty;
+    empty.side = PackageStreamState::kSideFailed;
+    P = std::move(empty);
+    S.free_slots.push_back(slot);
+    return true;
+}
+bool PackagesSys::pkg_arriving() const { return eng.pkgs_ && (eng.pkgs_->arrival.valid() || !eng.pkgs_->arriving.empty()); }
+int PackagesSys::pkg_slot_of(std::string_view id) const {
+    if (eng.pkgs_) for (size_t i = 0; i < eng.pkgs_->pkgs.size(); ++i) if (eng.pkgs_->pkgs[i].id == id) return int(i);
+    return -1;
+}
+// The places within reach whose rules are read (places/sector_events.cpp runs them).
+void PackagesSys::pkg_logic_list(std::vector<PkgLogic>& out) const {
+    if (!eng.pkgs_) return;
+    for (const uint32_t slot : eng.pkgs_->active) {
+        const auto& P = eng.pkgs_->pkgs[slot];
+        if (P.side == PackageStreamState::kSideIn && P.logic && P.serial == globe::chart_serial()) out.push_back({ &P.id, P.logic.get(), P.X, P.Xi });
+    }
+}
+
+// ITS OWN GROUND (place.pkg `heights`): the tiles of it that are on the disk, for the stored ground (terrain/regions.cpp).
+void PackagesSys::pkg_ground(uint32_t slot, bool here) {
+    const PackageStreamState::Pkg& P = eng.pkgs_->pkgs[slot];
+    if (!P.p || P.p->heights.empty()) return;
+    region::Guest g;
+    g.id = P.id; g.dir = P.root;
+    g.G = globe::to_planet(globe::Chart{}, double(P.base.x), double(P.base.z));
+    if (P.arrived) g.reach = double(sector_check::kGroundMost);      // (a sector's place speaks for the land round it, the level's own for all of it)
+    if (here) for (const Package::Heights& h : P.p->heights) if (!h.fine || !P.remote || P.have == 2) g.tiles.push_back({ sector::Id{ h.tile }, h.file });
+    eng.sys<TerrainDataSys>().ground_guest(std::move(g));
 }
 
 // What p_side_read made, handed to the engine (the frame thread): the package's colliders into the packages' own set,
@@ -950,9 +1041,18 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     }
     P.have = D.have;
     for (size_t i = 0; i < P.streams.size() && i < D.here.size(); ++i) P.streams[i].here = D.here[i] != 0;      // (a remote's package: its stand-in is here, the rest comes when wanted)
+    pkg_ground(slot, true);
     P.plot_force = p_plot_force(pk);
     P.col_ok = D.col_ok;
     P.lamps = std::move(D.lamps); P.room_lights = std::move(D.room_lights); P.room_light_plot = std::move(D.room_light_plot);
+    if (D.logic) {
+        P.logic = std::make_unique<sector_logic::Place>(D.logic);
+        P.prop_boxes = std::move(D.prop_boxes);
+        const auto& pr = P.logic->program().props;
+        P.prop_shown.clear(); for (const auto& q : pr) P.prop_shown.push_back(!q.hidden);
+        P.prop_solid.assign(pr.size(), 1); P.prop_pose.assign(pr.size(), glm::mat4(1.0f));
+        eng.sys<SectorsSys>().logic_arrived(P.id, *P.logic);
+    }
     P.room_spots = std::move(D.room_spots);
     P.room_cones = std::move(D.room_cones);
     for (const SideData::Zone& z : D.zones) P.zones.push_back({ z.set, z.lo, z.hi, z.show, false });
@@ -1000,17 +1100,26 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     P.car_key = S.next_car_key; S.next_car_key += uint32_t(P.cars.size());
     // THE COLLIDERS: the packages' own set (pkg_colliders) - not the level's list, whose tail is the vegetation's and is
     // written again at every replant: a set of its own can take a package's boxes whenever its sidecar comes.
-    for (const uint32_t k : D.see) S.cols_see.push_back(uint32_t(S.cols.size()) + k);
-    P.cols = std::move(D.cols);
     P.col0 = S.cols.size();
+    for (size_t h = 0; h < S.holes.size(); ++h) if (S.holes[h].second >= D.cols.size() && !D.cols.empty()) {
+        P.col0 = S.holes[h].first;
+        S.holes[h].first += D.cols.size(); S.holes[h].second -= D.cols.size();
+        if (!S.holes[h].second) S.holes.erase(S.holes.begin() + ptrdiff_t(h));
+        break;
+    }
+    for (const uint32_t k : D.see) S.cols_see.push_back(uint32_t(P.col0) + k);
+    P.cols = std::move(D.cols);
     P.poles = std::move(D.poles);
     P.pole_down.assign(P.poles.size(), 0); P.lamp_off.assign(P.lamps.size(), 0);
     for (size_t k = 0; k < P.poles.size(); ++k) {
         const auto& q = P.poles[k];
         roadside::pole_set(place_poles::id(P.id, k), P.base + q.foot, P.lamps[size_t(q.lights.front())], q.half, q.height);
     }
-    S.cols.insert(S.cols.end(), P.cols.begin(), P.cols.end());
-    S.cols_owner.insert(S.cols_owner.end(), P.cols.size(), slot);
+    if (P.col0 == S.cols.size()) {
+        S.cols.insert(S.cols.end(), P.cols.begin(), P.cols.end());
+        S.cols_owner.insert(S.cols_owner.end(), P.cols.size(), slot);
+    } else for (size_t k = 0; k < P.cols.size(); ++k) { S.cols[P.col0 + k] = P.cols[k]; S.cols_owner[P.col0 + k] = slot; }
+    for (const auto& [ci, prop] : P.prop_boxes) if (!P.prop_shown[size_t(prop)]) { S.cols[P.col0 + ci].min = S.cols[P.col0 + ci].max = glm::vec3(0.0f, -9000.0f, 0.0f); P.prop_solid[size_t(prop)] = 0; }
     ++S.cols_gen;
     if (P.arrived) {      // (a package that arrived while the game runs: the doors of its designs, hung now - places/doors.cpp)
         bool doors = !pk.file_of("doors").empty();
@@ -1119,7 +1228,17 @@ void PackagesSys::pkg_lists_sync() {
     S.blk_n[0] = eng.shelters_.size() - S.blk_at[0]; S.blk_n[1] = eng.drive_pads_.size() - S.blk_at[1];
     S.blk_n[2] = eng.home_grass_cuts_.size() - S.blk_at[2]; S.blk_n[3] = eng.home_grass_mown_.size() - S.blk_at[3];
     ++S.lists_gen;
-    if (S.started) eng.sys<PlantsSys>().wv_nf_invalidate();      // (the grass round the eye is baked again with the cuts and lawns as they are now)
+    // The grass round the eye is baked again when the cuts and lawns NEAR IT are not what they were (2026-12-27: it was thrown away
+    // at every place that came or went anywhere, and until its new bake landed there was none); the old one stands meanwhile.
+    uint64_t near_sum = 1469598103934665603ull;
+    const auto sum = [&](const glm::vec4& c) {
+        if (c.z < eye.x - 700.0f || c.x > eye.x + 700.0f || c.w < eye.z - 700.0f || c.y > eye.z + 700.0f) return;
+        near_sum = (near_sum ^ res::fnv1a64(&c, sizeof(c))) * 1099511628211ull;
+    };
+    for (const glm::vec4& c : eng.home_grass_cuts_) sum(c);
+    for (const auto& m : eng.home_grass_mown_) { sum(m.bounds); if (m.planted) near_sum ^= 0x5bd1e995u; }
+    if (S.started && near_sum != S.lists_near) eng.sys<PlantsSys>().wv_nf_refresh();
+    S.lists_near = near_sum;
 }
 uint64_t PackagesSys::pkg_lists_gen() const { return eng.pkgs_ ? eng.pkgs_->lists_gen : 0u; }
 // A package's frame for what is kept in its model's terms elsewhere (its lit windows: render/lights.cpp; its glass):
@@ -1221,6 +1340,7 @@ void PackagesSys::pkg_stream_poll() {
         for (size_t i = 0; i < cl.size(); ++i) {
             if (i < S.cols_glass.size() && S.cols_glass[i]) continue;      // (a glass sheet: bolts fly through - render/glass.cpp)
             const collision::AABB& a = cl[i];
+            if (a.max.y < -8000.0f) continue;      // (a place that left, a prop that moves: nothing there)
             wb.push_back({ (a.min + a.max) * 0.5f, (a.max - a.min) * 0.5f });
         }
         eng.physics_->static_set_group(PhysicsWorld::kStaticPlaces, wb.data(), wb.size());
@@ -1321,6 +1441,47 @@ void PackagesSys::pkg_stream_poll() {
             continue;
         }
         const Package& pk = *P.p;
+        // (one box of a prop put, or taken away: in the set, in its copy for the chart and in the physics' cell - none of what the
+        //  whole set's number `cols_gen` makes everybody do over: the navmesh, the guards' grid, every cell of the world)
+        const auto prop_box_set = [&](PackageStreamState& S, PackageStreamState::Pkg& P, size_t i, const collision::AABB& nb) {
+            const bool current = S.phys_gen == pkg_colliders_gen();      // (else all of it is handed over at the next poll anyway)
+            const bool home = globe::current().home;
+            const collision::AABB was = home ? S.cols[i] : i < S.cols_chart.size() ? S.cols_chart[i] : S.cols[i];
+            S.cols[i] = nb;
+            collision::AABB now = nb;
+            const auto there = [](const collision::AABB& b) { return b.max.y > -8000.0f; };
+            if (!home) {
+                if (there(nb)) { CastleMeshGpu g; PackageStreamState::place_part(g, P.X, P.X, nb.min - P.base, nb.max - P.base); now.min = g.bmin; now.max = g.bmax; }
+                if (i < S.cols_chart.size() && S.chart_gen == pkg_colliders_gen()) { S.cols_chart[i].min = now.min; S.cols_chart[i].max = now.max; }
+            }
+            ++S.prop_gen;
+            if (!current || !eng.physics_) return;
+            const auto sb = [](const collision::AABB& b) { return PhysicsWorld::StaticBox{ (b.min + b.max) * 0.5f, (b.max - b.min) * 0.5f }; };
+            const PhysicsWorld::StaticBox a = sb(was), b = sb(now);
+            eng.physics_->static_edit_box(PhysicsWorld::kStaticPlaces, there(was) ? &a : nullptr, there(now) ? &b : nullptr);
+        };
+        bool props_changed = false;
+        if (P.logic && !P.prop_pose.empty()) {
+            const double t = eng.sys<SectorsSys>().logic_time();
+            for (size_t k = 0; k < P.prop_pose.size(); ++k) {
+                const sector_logic::Motion& m = P.logic->motions()[k];
+                P.prop_pose[k] = m.pose(P.logic->program().props[k], t);
+                if (bool(P.prop_shown[k]) != m.shown) { P.prop_shown[k] = m.shown; props_changed = true; }
+                // (its boxes: gone while it moves, and put where it came to rest - the solid world is made again twice a move, not every frame)
+                const char solid = m.shown && !m.moving(t);
+                if (solid == P.prop_solid[k]) continue;
+                P.prop_solid[k] = solid;
+                for (const auto& [ci, prop] : P.prop_boxes) if (prop == int(k)) {
+                    collision::AABB& box = S.cols[P.col0 + ci];
+                    if (!solid) { prop_box_set(S, P, P.col0 + ci, { glm::vec3(0.0f, -9000.0f, 0.0f), glm::vec3(0.0f, -9000.0f, 0.0f) }); continue; }
+                    const collision::AABB& q = P.cols[ci];
+                    glm::vec3 lo(1e30f), hi(-1e30f);
+                    for (int c = 0; c < 8; ++c) { const glm::vec3 p = P.base + glm::vec3(P.prop_pose[k] * glm::vec4(((c & 1) ? q.max.x : q.min.x) - P.base.x, ((c & 2) ? q.max.y : q.min.y) - P.base.y, ((c & 4) ? q.max.z : q.min.z) - P.base.z, 1.0f)); lo = glm::min(lo, p); hi = glm::max(hi, p); }
+                    collision::AABB nb = box; nb.min = lo; nb.max = hi;
+                    prop_box_set(S, P, P.col0 + ci, nb);
+                }
+            }
+        }
         auto* port=pk.id=="harbor"?eng.env_->yachts.get():nullptr;
         const float d = !home ? 1e9f : P.force == 0 ? 0.0f : PackageStreamState::box_distance(P, 0, pe);
         // STEP 2 OF A REMOTE'S PACKAGE (engine/place_fetch.h): the rest of its files, fetched on a worker when a file that
@@ -1330,6 +1491,7 @@ void PackagesSys::pkg_stream_poll() {
             --S.fetching;
             if (why == 0) {
                 P.retry.ok(); P.have = 2;
+                pkg_ground(slot, true);
                 for (size_t i = 0; i < P.streams.size(); ++i) {
                     P.streams[i].here = true;
                     if (pk.streams[i].kind == place_package::Stream::kFile) P.streams[i].path = res::resolve(pk.uri(pk.streams[i].file));
@@ -1356,7 +1518,7 @@ void PackagesSys::pkg_stream_poll() {
                 return 0;
             });
         }
-        P.want_rest = false;
+        P.want_rest = P.remote && P.have < 2 && d < 3400.0f && !pk.heights.empty();      // (its fine ground is read from 1.8 km: engine/region_tile.h kLoadM)
         // (a file of the nearest level or of a detail on it: its glass breaks, its lit windows and signs light round them)
         auto near_file = [&](size_t si) {
             if (pk.levels.empty()) return false;
@@ -1494,6 +1656,11 @@ void PackagesSys::pkg_stream_poll() {
                         }
                         part.hawser=it.set=="hawser";
                         gpu.articulated=part.vessel>=0 || part.hawser;
+                    }
+                    if (P.logic && it.design < 0 && it.car < 0) if (const int q = P.logic->program().prop_at(it.set); q >= 0) {      // (a part its logic moves: drawn with the nearest level even when no line names it)
+                        auto& part = T.building.back();
+                        part.prop = q; if (!part.mask) part.mask = 1u;
+                        gpu.articulated = true;
                     }
                     if (pk.id == "harbor" && M.name == "main") {
                         auto& rig = T.building.back().rig;
@@ -1655,6 +1822,14 @@ void PackagesSys::pkg_stream_poll() {
                     }
                 }
             }
+            if (P.logic && !P.prop_pose.empty() && P.streams[si].stage == Stage::In) for (const uint32_t j : P.streams[si].direct) {
+                auto& part = P.streams[si].parts[j];
+                if (part.prop < 0) continue;
+                const glm::mat4 previous = part.g.xf, xf = P.X * P.prop_pose[size_t(part.prop)];
+                if (xf == previous) { part.g.xf_prev = previous; continue; }
+                PackageStreamState::place_part(part.g, xf, xf, part.lmin, part.lmax);
+                if (!ch && !reframed) part.g.xf_prev = previous;
+            }
             const auto ship=port && port->ship ? port->ship->transform(port->base) : glm::mat4(1);
             if (port && P.streams[si].stage==Stage::In &&
                 (ch || reframed || P.streams[si].floating || port->active)) {
@@ -1811,6 +1986,7 @@ void PackagesSys::pkg_stream_poll() {
             for (const auto& r : D.draw) in = in && P.streams[size_t(r.stream)].stage == Stage::In;
             if (in && pkg_levels::shown((P.details_on >> k) & 1u, home ? PackageStreamState::box_distance(P, D.box, pe) : 1e9f, D.in, D.out)) det |= 1u << k;
         }
+        if (props_changed) changed = true;
         if (drawn != P.drawn || det != P.details_on) { P.drawn = drawn; P.details_on = det; changed = true; }
         bool whole = home && drawn == 0;      // (state/package_whole.h)
         for (size_t k = 0; k < pk.details.size() && whole; ++k)
@@ -1889,7 +2065,7 @@ void PackagesSys::pkg_stream_poll() {
                 for (const auto& T : P.streams)
                     if (T.stage == Stage::In) for (const uint32_t j : T.direct) {
                         const auto& p=T.parts[j];
-                        if (!(p.mask & want) || (p.pole>=0 && P.pole_down[size_t(p.pole)]) || (p.zone>=0 && !P.zones[size_t(p.zone)].on)) continue;
+                        if (!(p.mask & want) || (p.pole>=0 && P.pole_down[size_t(p.pole)]) || (p.zone>=0 && !P.zones[size_t(p.zone)].on) || (p.prop >= 0 && !P.prop_shown[size_t(p.prop)])) continue;
                         if (p.hawser) for (const auto& link:T.moorings) P.now.push_back(&link);
                         else P.now.push_back(&p.g);
                     }
@@ -2132,6 +2308,7 @@ bool PackagesSys::pkg_collider_see(size_t i) const {      // (the navmesh: no co
     return false;
 }
 // (what asks the set again when this changes: a sidecar came, glass changed, or the chart did)
+uint64_t PackagesSys::pkg_prop_gen() const { return eng.pkgs_ ? eng.pkgs_->prop_gen : 0u; }
 uint64_t PackagesSys::pkg_colliders_gen() const { return eng.pkgs_ ? eng.pkgs_->cols_gen + (uint64_t(globe::chart_serial()) << 32) : 0u; }
 // Whether the package's nearest level is what is drawn of it now (its own code asks: its lamps, its sounds).
 bool PackagesSys::place_drawn_near(const char* id) const {
@@ -2279,13 +2456,26 @@ void PackagesSys::pkg_arrive_poll() {
             places::home_add(r->places_text, &A->prep.changed, &e);
         }
         if (!A->parsed && !r->places_text.empty()) log::warnf("[packages] %s: its places do not parse (%s) - it stands on the ground as it is", r->id.c_str(), A->prep.error.c_str());
-        for (const glm::vec4& bx : A->prep.changed) {
+        const globe::Chart home;
+        bool under_grass = false;
+        for (const glm::vec4& hb : A->prep.changed) {
+            // (its boxes are in home coordinates; what is told lies in the player's chart. The woods of a village far from home stayed
+            //  as they were, their trunks in the air over the levelled ground: 2026-12-27)
+            glm::vec4 bx = hb;
+            if (!globe::current().home) {
+                bx = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
+                for (int k = 0; k < 4; ++k) {
+                    const glm::dvec2 q = globe::to_chart(globe::current(), globe::to_planet(home, double((k & 1) ? hb.z : hb.x), double((k & 2) ? hb.w : hb.y)));
+                    bx = glm::vec4(std::min(bx.x, float(q.x)), std::min(bx.y, float(q.y)), std::max(bx.z, float(q.x)), std::max(bx.w, float(q.y)));
+                }
+            }
+            if (const glm::vec3 e = eng.player_.eye_position(); bx.x < e.x + 700.0f && bx.z > e.x - 700.0f && bx.y < e.z + 700.0f && bx.w > e.z - 700.0f) under_grass = true;
             eng.sys<TerrainDataSys>().regions_box_changed(bx.x, bx.y, bx.z, bx.w);
             eng.sys<PlantsSys>().wv_ground_changed(glm::vec2(0.5f * (bx.x + bx.z), 0.5f * (bx.y + bx.w)), 0.5f * glm::length(glm::vec2(bx.z - bx.x, bx.w - bx.y)) + 2.0f);
         }
-        if (!A->prep.changed.empty()) eng.sys<PlantsSys>().wv_nf_invalidate();
+        if (under_grass) eng.sys<PlantsSys>().wv_nf_refresh();      // (the grass round the eye stands on ground that changed)
         const bool placed = pkg_slot_add(r);
-        if (placed) S.pkgs.back().arrived = true;      // (its doors are hung when its sidecar is in: pkg_side_apply)
+        if (const int at = placed ? pkg_slot_of(r->id) : -1; at >= 0) S.pkgs[size_t(at)].arrived = true;      // (its doors are hung when its sidecar is in: pkg_side_apply)
         if (!r->roads_text.empty()) log::warnf("[packages] %s arrived with roads (%s): NOT built - the road network is made at start-up (docs/ARCHITECTURE.md \"Late arrival: what the roads must provide\")", r->id.c_str(), r->roads_file.c_str());
         S.asked_at = glm::vec3(1e9f);      // (the active set is asked for again)
         log::infof("[packages] %s arrived from %s: %zu ground shapes' boxes told, %s - %.1f ms on a worker (its files, the level of %zu places parsed again), %.2f ms on the frame thread",
@@ -2295,22 +2485,34 @@ void PackagesSys::pkg_arrive_poll() {
     if (!S.arrival.valid() && !S.arriving.empty()) {
         std::string folder = std::move(S.arriving.front());
         S.arriving.erase(S.arriving.begin());
-        S.arrival = std::async(std::launch::async, [folder]() {
+        S.arrival = std::async(std::launch::async, [folder, gone = std::move(S.gone)]() {
             jobs::Background bg;
             const auto t0 = std::chrono::steady_clock::now();
             auto A = std::make_unique<PackageStreamState::Arrival>();
             A->folder = folder;
             A->rec = place_package::add_folder(folder, &A->err);
-            if (A->rec && !A->rec->places_text.empty()) A->parsed = places::home_prepare(A->rec->places_text, A->prep);
+            if (A->rec && !A->rec->places_text.empty()) A->parsed = places::home_prepare(A->rec->places_text, A->prep, gone);
             A->worker_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             return A;
         });
+        S.gone.clear();
+    }
+    // (now and then: which of the late ones lie far behind)
+    if (S.arrival.valid() || eng.sys<SectorsSys>().logic_time() < S.tidy_at) return;
+    S.tidy_at = eng.sys<SectorsSys>().logic_time() + 2.0;
+    const glm::vec3 eye = eng.player_.eye_position();
+    const glm::dvec2 h = globe::to_chart(globe::Chart{}, globe::to_planet(globe::current(), double(eye.x), double(eye.z)));
+    constexpr double kBehind = 42000.0;      // (well beyond where the sectors' plan asks for a place: systems/sectors.h)
+    for (size_t i = 0; i < S.pkgs.size(); ++i) {
+        const auto& P = S.pkgs[i];
+        if (P.arrived && glm::distance(glm::dvec2(P.base.x, P.base.z), h) > kBehind && pkg_slot_drop(uint32_t(i))) break;      // (one a turn)
     }
 }
 
 void PackagesSys::pkg_stream_destroy() {
 
     if (!eng.pkgs_) return;
+    eng.sys<SectorsSys>().stop();
     for (int id=0;id<gallery_targets::count;++id)
         if (eng.pkgs_->drops[id].body) eng.pkgs_->drops[id].stop(eng.physics_.get(),gallery_targets::session().panels[id]);
     gallery_targets::session().active=false;

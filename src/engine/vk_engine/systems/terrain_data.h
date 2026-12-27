@@ -1,6 +1,8 @@
 #pragma once
 // terrain/regions.cpp, terrain/terrain_bake.cpp, terrain/terrain_edit.cpp, terrain/terrain_textures.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
+#include "engine/region_tile.h"
+#include <array>
 
 namespace vibe {
 
@@ -36,7 +38,8 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     void regions_update();      // once a frame: what is in reach, read / free, the loaded set
     void regions_stage_table();      // the changed table -> the frame's upload ring (draw(), before the flush)
     void record_region_uploads(VkCommandBuffer cmd, uint32_t slot);      // a read or edited tile -> its layer
-    void regions_ground_changed(uint64_t tile);      // tell what stands on the ground under that tile (sector::Id::v)
+    void ground_guest(region::Guest g);      // a place's own ground (place.pkg `heights`) joins the stored ground; again: replaced; without tiles: taken away
+    void regions_ground_changed(uint64_t tile, const std::array<int, 4>* only = nullptr);      // tell what stands on the ground under that tile (sector::Id::v)
     void regions_box_changed(float x0, float z0, float x1, float z1);      // ... the cheap part of it, inside a box
     const std::vector<float>& regions_home_heights(std::vector<float>& buf) const;      // home's heightmap + the tiles over it
     void regions_refresh_home();

@@ -26,6 +26,7 @@
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/custody.h"
 #include "engine/vk_engine/systems/car_lamps.h"
@@ -229,6 +230,7 @@ void SmokeSys::tick_aa_sounds(float dt) {
 
 void SmokeSys::spawn_explosion(glm::vec3 pos, float size, bool ground) {
     eng.sys<SharksSys>().wildlife_noise(pos, 260.0f + 60.0f * size);
+    eng.sys<SectorsSys>().event(sector_logic::On::Explosion, pos, size);
     eng.sys<SharksSys>().sharks_noise(pos, 60.0f + 25.0f * size);      // (the sharks in the sea bolt: sharks.cpp)
     // A "ground" blast well above the surface (a bomb whose raycast clipped a
     // spark, a projectile or the voxel tower; the 30 s timeout) is an air

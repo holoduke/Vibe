@@ -157,7 +157,7 @@ struct GpuGround {
     int   shapes = 0;                       // records written
     int   dropped = 0;                      // list entries left out (a cell with more than kGgCellMost shapes)
     int   left_out = 0;                     // 0: all; 1: the coarse window did not fit `max_v`; 2: nothing did
-    const void* of = nullptr;               // the registry it was made from
+    uint64_t of = 0;                        // the registry it was made from (its serial number; 0: none)
     static constexpr size_t kHeadBytes = 32 * kGgLevels, kCellBytes = size_t(kGgLevels) * kGgWin * kGgWin * 4;
     size_t bytes() const { return kHeadBytes + kCellBytes + v.size() * 16; }
     void   pack(void* to) const;            // the block's bytes
@@ -255,6 +255,8 @@ public:
     float woods_gpu_l(const GpuGround& g, glm::vec2 local) const;
 
 private:
+    static uint64_t next_serial();
+    uint64_t serial_ = next_serial();                           // (what a copy of it was made from: an address may be used again)
     struct Entry { uint32_t place; float margin; };            // one claim of one place
     struct Layer {
         std::string name;
@@ -297,13 +299,15 @@ bool home_add(const std::string& text, std::vector<glm::vec4>* changed = nullptr
 // One arrival in flight at a time.
 struct Prepared {
     Registry* reg = nullptr;                // (owned until committed)
-    std::string all;                        // the level's whole text with the new blocks
-    size_t base = 0;                        // the length of the text it was prepared on
+    std::string text, id;                   // the new blocks, and the place they are about
+    std::vector<std::string> gone;          // places that came late and leave with this
+    uint64_t base = 0;                      // the state of the level it was prepared on
     std::vector<glm::vec4> changed;
     std::string error;
     ~Prepared();
 };
-bool home_prepare(const std::string& text, Prepared& out);
+// `gone`: late places (by id) that are left out from here on - far behind the player. An empty text: only that.
+bool home_prepare(const std::string& text, Prepared& out, const std::vector<std::string>& gone = {});
 bool home_commit(Prepared& p);
 
 }  // namespace vibe::places

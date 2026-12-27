@@ -1,0 +1,4 @@
+# mud_tower: a piece of the village kit in its own frame (tools/planet/make_village_kit.py)
+box -2.200 -1.300 -5.400 2.200 10.200 -1.000
+light 0.950 2.500 -0.680
+nograss -3.000 -6.200 3.000 0.600

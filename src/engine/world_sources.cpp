@@ -24,6 +24,7 @@ const Sources& get() {
         if (std::filesystem::is_directory(kFolder, ec)) r.folders.insert(r.folders.begin(), kFolder);
         for (const std::string& d : r.folders) log::infof("[sources] places from %s", d.c_str());
         if (!r.remote.empty()) log::infof("[sources] places from the remote %s", r.remote.c_str());
+        for (const std::string& d : r.registers) log::infof("[sources] sectors from the register %s", d.c_str());
         return r;
     }();
     return s;

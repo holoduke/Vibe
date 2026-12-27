@@ -43,14 +43,22 @@ void set_base(const std::string& url);         // (tests: another remote than th
 bool from_outside(const std::string& id);
 
 // Why a fetch failed. kNotThere, kMismatch and kManifest do not mend by waiting (Retry: tried again rarely).
-enum Fail : int { kOk = 0, kNoAnswer = 1, kHttp = 2, kNotThere = 3, kWrite = 4, kMismatch = 5, kManifest = 6, kCancelled = 7, kBadUrl = 8 };
-inline bool permanent(int why) { return why == kNotThere || why == kMismatch || why == kManifest || why == kBadUrl; }
+enum Fail : int { kOk = 0, kNoAnswer = 1, kHttp = 2, kNotThere = 3, kWrite = 4, kMismatch = 5, kManifest = 6, kCancelled = 7, kBadUrl = 8, kTooBig = 9 };
+inline bool permanent(int why) { return why == kTooBig || why == kNotThere || why == kMismatch || why == kManifest || why == kBadUrl; }
 constexpr int kTimeoutMs[4] = { 4000, 4000, 8000, 15000 };      // WinHTTP: resolve, connect, send, receive
+constexpr int kMaxAll = 6;                                   // ... and over all hosts together
+constexpr uint64_t kTextMost = 4u << 20, kFileMost = 256u << 20, kPlaceMost = 1024u << 20;      // the largest manifest, file and place taken from outside (bytes)
 constexpr int kMaxConnections = 2;                           // http requests open at once, whoever asks (the loader starts two jobs at most; this holds for any caller)
 
 // One file of the remote (`rel`: a path under the base, '/' between parts) into the local file `dest`, whole or not
 // at all. Any thread. `bytes`: its size.
 bool get(const std::string& rel, const std::string& dest, std::string* error = nullptr, uint64_t* bytes = nullptr, int* why = nullptr);
+// The same from any address (`from`: a folder's URL), at most `most` bytes: what one host sends never fills the memory of a player.
+bool get_from(const std::string& from, const std::string& rel, const std::string& dest, uint64_t most, std::string* error = nullptr, uint64_t* bytes = nullptr, int* why = nullptr);
+// A PLACE WITH AN ADDRESS OF ITS OWN (2026-12-27; engine/sector_register.h: anybody may host a sector): the package that is kept in the
+// folder `root` (cache:sectors/<id>) comes from `address`, its folder's URL. From then on it is a remote's package like any other: a
+// stand-in first, the rest when somebody comes near, checked, tried again, evicted.
+void host_place(const std::string& root, const std::string& address);
 // The remote's places.index into cache:places/places.index (start-up). False: not fetched - a copy cached before stays.
 bool fetch_index(std::string* error = nullptr);
 // Whether `root` is a folder of the remote's (a folder of the cache's).

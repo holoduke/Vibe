@@ -833,7 +833,7 @@ vec4 rain_shafts(ivec2 px) {
         if (k <= 0.) continue;
         vec2 n = pc.shape0.xz + ho / (kShapePeriod * size);
         float streak = textureLod(u_shape, vec3(n.x * 5., .37, n.y * 5.), 0.).r;
-        od += seg * k * (.35 + 1.3 * smoothstep(.25, .75, streak)) * mix(1., .75, h);
+        od += seg * k * (.35 + 1.3 * smoothstep(.25, .75, streak)) * mix(1., .75, h) * (1. - smoothstep(.72, 1., h));
     }
     float a = 1. - exp(-od * amount / 1500.);
     a *= .82 * smoothstep(-.03, .0, rd.y);

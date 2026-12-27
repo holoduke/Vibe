@@ -3,6 +3,7 @@
 #include "engine/place_fetch.h"
 
 #include "engine/log.h"
+#include "engine/region_tile.h"
 #include "engine/world_sources.h"
 
 #include <cmath>
@@ -51,6 +52,8 @@ std::vector<std::string> Package::named_files() const {
     for (const Design& d : designs) for (const std::string* f : { &d.model, &d.col, &d.rooms, &d.doors, &d.skyline }) if (!f->empty()) v.push_back(*f);
     v.insert(v.end(), cols.begin(), cols.end());
     for (const auto& o : other) v.push_back(o.second);
+    for (const Heights& g : heights) v.push_back(g.file);
+    std::erase_if(v, [](const std::string& f) { return foreign(f); });      // (a kit's files are the kit's to have)
     return v;
 }
 
@@ -64,6 +67,12 @@ bool word_ok(const std::string& w) {
 bool path_ok(const std::string& p) {
     if (p.empty() || p[0] == '/' || p[0] == '\\' || p.find(':') != std::string::npos) return false;
     return p.find("..") == std::string::npos;
+}
+// ... or a file of another package or a kit, named outright: `pkg:<id>/<file>`.
+bool ref_ok(const std::string& p) {
+    if (!Package::foreign(p)) return path_ok(p);
+    const size_t s = p.find('/');
+    return s != std::string::npos && word_ok(p.substr(4, s - 4)) && path_ok(p.substr(s + 1));
 }
 // A material's name: a word, or `<set>.<word>`.
 bool mat_ok(const std::string& w) {
@@ -112,13 +121,18 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             p.slab = true;
         } else if (kw == "version") {
             if (!(ls >> p.version) || p.version < 0) return fail("version <n>");
-        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "tex" || kw == "doors" || kw == "shelf" || kw == "lights" || kw == "traffic") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
+        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "tex" || kw == "doors" || kw == "logic" || kw == "shelf" || kw == "lights" || kw == "traffic") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
             std::string f;
             if (!(ls >> f) || !path_ok(f)) return fail(kw + " <file inside the package>");
             if (kw == "places") { if (!p.places.empty()) return fail("one places file"); p.places = f; }
             else if (kw == "model") p.models.push_back(f);
             else if (kw == "col") p.cols.push_back(f);
             else p.other.push_back({ kw, f });
+        } else if (kw == "heights") {
+            Package::Heights g; sector::Id id;
+            if (!(ls >> g.file) || !path_ok(g.file) || !region::tile_of_file(g.file, id)) return fail("heights <folder>/h_<sector>.vht");
+            g.tile = id.v; g.fine = id.level() == region::kTileLevel;
+            p.heights.push_back(std::move(g));
         } else if (kw == "material") {
             Material m;
             if (!(ls >> m.name >> m.tex >> m.tint.x >> m.tint.y >> m.tint.z)) return fail("material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>]");
@@ -169,7 +183,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                 if (p.design_at(d.name) >= 0) return fail("design " + d.name + " given twice");
                 while (ls >> w) {
                     std::string* f = w == "model" ? &d.model : w == "col" ? &d.col : w == "rooms" ? &d.rooms : w == "doors" ? &d.doors : w == "far" ? &d.skyline : nullptr;
-                    if (!f || !(ls >> *f) || !path_ok(*f)) return fail("design: model | col | rooms | doors | far <file inside the package>");
+                    if (!f || !(ls >> *f) || !ref_ok(*f)) return fail("design: model | col | rooms | doors | far <file inside the package>");
                 }
                 if (d.model.empty()) return fail("design " + d.name + ": no model");
                 p.designs.push_back(std::move(d));
@@ -358,6 +372,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
 }
 
 bool verify_file(const Package& p, const std::string& file, std::string* error) {
+    if (Package::foreign(file)) return true;      // (not this package's to vouch for)
     for (const FileSum& f : p.files) {
         if (f.path != file) continue;
         const res::Blob b = res::read(p.uri(f.path));
@@ -838,6 +853,8 @@ const Record* add_folder(const std::string& folder, std::string* error) {
     Store& S = store();
     std::lock_guard<std::mutex> lk(S.m);
     make_records();
+    // (it was here before in this run and left - far behind the player: the same folder and version is the same place)
+    if (const auto was = S.by_id.find(r.id); was != S.by_id.end() && was->second->root == r.root && was->second->sig == r.sig) return was->second;
     if (S.by_id.count(r.id)) { if (error) *error = r.id + " is a package of this run already"; return nullptr; }
     res::mount(r.id, r.root);
     S.recs.push_back(std::move(r));

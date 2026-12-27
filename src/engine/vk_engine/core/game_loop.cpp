@@ -33,6 +33,7 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/systems/doors.h"
+#include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
@@ -210,7 +211,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     const bool may_edit = editor_allowed(game_);
     if (!may_edit && terrain_edit_mode_) terrain_edit_mode_ = false;
     if (sys<CarSeatsSys>().ar_vehicle_input(edit_edge, in.edit_key, frame_dt)) edit_edge = false;
-    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (sys<RaceGameSys>().minigame_use() || sys<RestSys>().sleep_use() || sys<PilotSys>().pilot_use() || sys<CustodySys>().weapon_pickup_use() || sys<StrongboxSys>().strongbox_use() || sys<TalkSys>().talk_use() || sys<RestSys>().seat_use() || sys<TownLifeSys>().spot_use() || sys<PartySys>().party_use() || sys<SpeedboatsSys>().boat_use() || jeep_use() || sys<RocketSys>().rocket_press_button() || sys<PowerStationSys>().stdet_use() || sys<TowerSys>().tower_use() || sys<DoorsSys>().wdoor_use())) && may_edit) {
+    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (sys<RaceGameSys>().minigame_use() || sys<RestSys>().sleep_use() || sys<PilotSys>().pilot_use() || sys<CustodySys>().weapon_pickup_use() || sys<StrongboxSys>().strongbox_use() || sys<TalkSys>().talk_use() || sys<RestSys>().seat_use() || sys<TownLifeSys>().spot_use() || sys<PartySys>().party_use() || sys<SpeedboatsSys>().boat_use() || jeep_use() || sys<RocketSys>().rocket_press_button() || sys<PowerStationSys>().stdet_use() || sys<TowerSys>().tower_use() || sys<DoorsSys>().wdoor_use() || sys<SectorsSys>().use())) && may_edit) {
         terrain_edit_mode_ = !terrain_edit_mode_;
         log::infof("[terrain] edit mode %s (E)",
                    terrain_edit_mode_ ? "ON" : "OFF");
@@ -1180,6 +1181,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("shop"); sys<PropsSys>().shop_poll(); }                             // (the mart's goods near the station: shop_goods.cpp)
     sys<TownLifeSys>().spot_tick();                                                    // (the spotters' caravan: VIBE_TEST_SPOT_BUY - spotting.cpp)
     { CPU_SCOPE("airfield"); sys<AirfieldSys>().airfield_poll(); }                         // (the airfield's model streamed in near it: airfield.cpp)
+    { CPU_SCOPE("sectors"); sys<SectorsSys>().tick(state_ == State::Playing ? frame_dt : 0.0f); }      // (which sectors stand round the player, what happens in them: places/sectors.cpp, sector_events.cpp)
     { CPU_SCOPE("place packages"); sys<PackagesSys>().pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
     { CPU_SCOPE("power"); sys<PowerStationSys>().power_poll(); }                             // (the power station streamed in near it, the lines' nearest wires: power_station.cpp, power_lines.cpp)
     { CPU_SCOPE("doors"); sys<DoorsSys>().wdoor_tick(frame_dt); }                      // (every door of the world: doors.cpp)
