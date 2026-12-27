@@ -301,6 +301,10 @@ its local variables and are not self-contained.
 
 ## Systems (2026-12-27)
 
+Measured: a change of `vk_engine.h` compiles 215 files again, of a system's header only those that call it (doors 10, town_life 23,
+car_ground, the most used one, 56). The frame costs the same: 6.27 ms of CPU against 6.07 in the town, and the difference is the ducks that
+came in between (0.27 ms; without them the update is 0.65 ms, before 0.68).
+
 A part of the game is a **system**: a struct with its functions and its variables in a header of its own, `src/engine/vk_engine/systems/<name>.h`, its code in the `.cpp` files of its subject. `vk_engine.h` does not name them: it has one doorway, `sys<KitesSys>()`. A function or a variable added to a system rebuilds the few files that include its header; one added to `vk_engine.h` rebuilds over 260. How it is made, with an example: `src/engine/systems.h`.
 
 - In a system the engine is `eng`: `eng.rt_`, `eng.sys<PropsSys>().props_tick(dt)`. A system is a nested class of the engine, so it may use the engine's private parts - and every use of one without `eng.` is a compile error, never something else by accident.
