@@ -62,6 +62,20 @@ float rm_hw_width(vec2 wp) {         // 1 a highway; 0.364 the castle lane
 vec2 rm_hw_dh(vec2 wp) {             // x: signed distance to the centre line (the road's measure), y: the road's height
     vec2 uv = (wp - scene.hw_info.xy) / scene.hw_info.w + 0.5;
     vec4 f = textureLod(u_normal[30], uv, 0.0);
+#if !defined(VIBE_LITE)
+    // (2026-12-28: the hardware's bilinear weights have 8 bits: the distance goes in steps of 4 m / 256. On a steep bank, where the
+    //  shelf meets land twenty metres higher or lower, each was a riser of 2 cm - the ground near by lay in slats, along the road.
+    //  Between the shelf's edge and its end, close to the eye, the four texels are blended here.)
+    float dq = abs((f.r * 65280.0 + f.g * 255.0) * (128.0 / 65535.0) - 64.0);
+    vec2  dc = wp - scene.camera_pos.xz;
+    if (dq > 7.5 && dq < 36.0 && dot(dc, dc) < 1600.0) {
+        vec2  tp = uv * vec2(textureSize(u_normal[30], 0)) - 0.5, tb = floor(tp);
+        ivec2 ti = ivec2(tb);
+        tp -= tb;
+        f = mix(mix(texelFetch(u_normal[30], ti, 0), texelFetch(u_normal[30], ti + ivec2(1, 0), 0), tp.x),
+                mix(texelFetch(u_normal[30], ti + ivec2(0, 1), 0), texelFetch(u_normal[30], ti + ivec2(1, 1), 0), tp.x), tp.y);
+    }
+#endif
     vec2 dh = vec2((f.r * 65280.0 + f.g * 255.0) * (128.0 / 65535.0) - 64.0, (f.b * 65280.0 + f.a * 255.0) * (512.0 / 65535.0) - 64.0);
     // Under a bridge the field says "far" with the side's sign kept (highway.cpp bake): -64 on
     // one side of the centre line, +64 on the other. Read bilinearly that goes THROUGH ZERO

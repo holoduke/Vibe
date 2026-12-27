@@ -326,6 +326,8 @@ The owner: "more photorealistic terrain and plants ... specially the places near
 
 **Cost** (2560 x 1300, four views, medians): the frame 12.50 -> 12.48, 10.85 -> 10.89, 12.39 -> 12.43, 12.12 -> 12.24 ms; the plants' pass 0.10 - 0.16 less, the ground's hit up to 0.25 more, as lower turf hides less of it. Engine memory on the card + 8 MB. Flicker (`tools/perf/flicker.sh`): 7.18 -> 7.28 and 16.3 -> 14.9.
 
+**Slats on steep banks** (2026-12-28). The road's field has a texel every 4 m, and the card's bilinear weights have 8 bits: the distance to the road goes in steps of 1.6 cm. Where a shelf meets land twenty metres higher or lower that made risers of 2 cm along the road, and the bank was drawn in slats, its scanned rock cut to strips. Within 40 m of the eye and between 7.5 and 36 of the road's measure `rm_hw_dh` (`road_field.glsl`) now blends the four texels itself. The same can show wherever a height comes from a coarse picture read by the card: read it by `texelFetch` close by, as `nf_height_lin` does.
+
 `VIBE_NO_KEPT_GROUND=1`: open country everywhere again, for a before / after picture. `VIBE_TEST_FLORA=7` or `8` forces the two communities.
 
 ## Eroded banks
