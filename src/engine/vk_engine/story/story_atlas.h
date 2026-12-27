@@ -3,7 +3,7 @@
 // one 2D array of four layers at the scene set's binding 79 - not a texture slot (the 60 slots would grow every
 // sampler array, the ray-marched ground's among them). Read by shaders/skin_finish.glsl (-37 the skin, -38 the stone,
 // -39 pebbles and gravel).
-//   layer 0: the skin's colour (sRGB values), a = roughness      assets/story/lizard/tex/lizard_c.png + lizard_r.png
+//   layer 0: the skin's colour (sRGB values), a = roughness      levels/city/story/lizard/tex/lizard_c.png + lizard_r.png
 //   layer 1: the skin's normal x, y (y along +t), b = occlusion   lizard_n.png
 //   layer 2: the stone's colour, a = roughness                    stone_c.jpg + stone_r.png (ambientCG Rock047, CC0)
 //   layer 3: the stone's normal, b = occlusion                    stone_n.jpg

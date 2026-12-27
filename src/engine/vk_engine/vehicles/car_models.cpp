@@ -537,7 +537,7 @@ void CarStreamSys::init_jeep() {
         t.wheel_mass = 400.0f; t.grip = 0.75f; t.drag = 1.6f; t.downforce = 0.0f;
     }, -1.0f, -15);
     // THE AIRFIELD'S VEHICLES (tools/airfield/make_vehicles.py -> assets/crashtender, refueller, tug; they were baked
-    // into the airfield's mesh): players' cars from the start, standing where they stood (assets/airfield/vehicles.spots,
+    // into the airfield's mesh): players' cars from the start, standing where they stood (levels/city/airfield/vehicles.spots,
     // jeep_tick "THE AIRFIELD'S VEHICLES"), with the airfield's two cargo trucks (assets/truck, in olive; airfield.cpp
     // no longer bakes them). After every other car: the ones before keep their numbers (A CAR'S KEY).
     if (!std::getenv("VIBE_NO_AIRFIELD_CARS")) {      // VIBE_NO_AIRFIELD_CARS=1: none of them (the airfield shows no vehicles then)

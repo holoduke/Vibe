@@ -3,7 +3,7 @@
 // WHERE THE PAINT COMES FROM - "sources", each baked once into boxes in its own frame:
 //   pkg:<id>     a place package's `paint <file>` (in the package's frame, carried into the chart by its X: the
 //                packages whose sidecar is in, asked every 30 frames - pkg_paint_list)
-//   world        assets/world/home.paint (home coordinates; optional)
+//   world        levels/city/world/home.paint (home coordinates; optional)
 //   code:<name>  markings laid by code (paint_code_set: the traffic lights' stop lines), home coordinates
 // Home-coordinate sources are drawn while the engine is in home's chart.
 //

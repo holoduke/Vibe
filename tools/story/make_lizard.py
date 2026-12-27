@@ -5,7 +5,7 @@
 #    lizard.blend to look at; LIZ_RENDER=<file.png>: a close render of the lizard on its stone, textured, Cycles;
 #    LIZ_VIEWS=<prefix>: the head from the front, from below, raised with the tongue out, three-quarter, from above;
 #    LIZ_QUICK=1: the stone and the ground are left as they are)
-# Writes assets/story/lizard/:
+# Writes levels/city/story/lizard/:
 #   <part>.mesh   one file per moving part, each about its own joint (posed in code every frame: game/story_lizard.h,
 #                 joints kept in step - liz::kS is this file's K):
 #     body          origin on the ground under the middle of the trunk; the trunk, the neck's root, the tail's root
@@ -46,7 +46,7 @@ import numpy as np
 from mathutils import Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, 'assets', 'story', 'lizard')
+OUT = os.path.join(ROOT, 'levels', 'city', 'story', 'lizard')
 TEX = os.path.join(OUT, 'tex')
 os.makedirs(TEX, exist_ok=True)
 TAU = 2.0 * math.pi

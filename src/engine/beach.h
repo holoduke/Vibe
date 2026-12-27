@@ -2,7 +2,7 @@
 // SHORESIDE'S BEACH (2026-12-06; the owner: "a nice beach near the sea near the residential town. Also
 // with a cocktail bar. People on the beach (during the day; they leave in the evening)").
 // The bay lies below the bluff east of Shoreside (engine/residential.h): 170 m of sand that a
-// `ground slope` of assets/world/home.places (`place beach`) lays from the bluff's foot into the sea
+// `ground slope` of levels/city/world/home.places (`place beach`) lays from the bluff's foot into the sea
 // at 1 in 20 (1 in 15 until 2026-12-07). This header is the numbers the code shares with that file and with
 // shaders/beach_place.glsl (KEEP IN STEP; tests/test_beach.cpp reads home.places and checks), the day's rule for
 // its people (who is there at which hour) is src/npc/beach_day.h. No engine types.

@@ -113,5 +113,5 @@ with zone('in'):
         turn('brass',[(.0028,.0),(.0028,.0)],8) if False else hose('brass',[(0,.021,.004),(0,.0265,.004)],.0030,10)
         for a,l in ((35,.0105),(160,.0150)): hose('dark',[(0,0,.0086),(l*sin(radians(a)),l*cos(radians(a)),.0086)],.0005,5)
 
-print(write_mesh(str(ROOT/'assets/places/old_shed/box.mesh')),'triangles')
+print(write_mesh(str(ROOT/'levels/city/places/old_shed/box.mesh')),'triangles')
 for g in sorted(G, key=lambda g: -len(G[g])): print('  ',g,len(G[g])//3)

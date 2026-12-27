@@ -7,6 +7,7 @@
 // physics: it folds, spins and falls as its weight and the ground decide. Every frame the
 // capsules' positions are read back into the skeleton and the mesh is skinned from them.
 #include "engine/vk_engine.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/npcs.h"
@@ -755,7 +756,7 @@ void InjurySys::corpse_obstacles(float dt) {
         std::vector<PhysicsWorld::CorpseProp> props;
         auto read = [&](const char* path, glm::vec3 base) {
             if (base == glm::vec3(0.0f)) return;                      // (the site is not placed)
-            FILE* fp = std::fopen(path, "r");
+            FILE* fp = std::fopen(res::where(path).c_str(), "r");
             if (!fp) return;
             char line[256], kind[32];
             int n = 0;

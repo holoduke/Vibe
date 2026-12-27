@@ -20,10 +20,10 @@ namespace vibe {
 
 struct VulkanEngine::ShopState {
     bool tried = false, ok = false;
-    // The goods kit (assets/shop/goods.kit): per product its three levels, in its own axes
+    // The goods kit (levels/city/shop/goods.kit): per product its three levels, in its own axes
     // (x its width, y up from what it stands on, z toward its front).
     // (`tex`: the atlas it is printed from - kTexGoods for the mart's kit, kTexMall + 1 for the shopping centre's own,
-    //  assets/places/mall/mall.kit)
+    //  levels/city/places/mall/mall.kit)
     struct Sku { std::string name, cat; glm::vec3 size{0.0f}; game::LevelMesh lod[3]; int tex = 0; };
     std::vector<Sku> kit;
     // THE SITES (2026-12-10, agent mall2): each a shelf file at its place - the service station's mart, the shopping

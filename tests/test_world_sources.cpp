@@ -35,8 +35,12 @@ TEST_CASE("sources: the level's own folder, or none", "[sources][level]") {
     CHECK(two.level == "a"); CHECK(two.problems.size() == 1);
 
     // where a file of the level is
-    CHECK(res::where("asset:world/home.places") == "assets/world/home.places"); CHECK(res::level_root() == "assets"); CHECK_FALSE(res::no_level());
-    res::set_level("worlds/city");
+    const std::string own = res::level_root();      // (levels/city, from wherever the tests run)
+    CHECK(own.substr(own.size() - 11) == "levels/city"); CHECK_FALSE(res::no_level());
+    CHECK(res::where("asset:world/home.places") == own + "/world/home.places"); CHECK(res::exists("asset:world/home.places"));
+    CHECK(res::where("asset:church/graves.mesh") == own + "/church/graves.mesh");
+    CHECK(res::where("asset:tex/x.png") == "assets/tex/x.png");
+    res::set_level("worlds/city");      // (another one, with no level.txt: world, places and story)
     CHECK(res::where("asset:world/home.places") == "worlds/city/world/home.places");
     CHECK(res::where("assets/places/tower/tower.nav") == "worlds/city/places/tower/tower.nav");
     CHECK(res::where("asset:places") == "worlds/city/places");
@@ -49,5 +53,5 @@ TEST_CASE("sources: the level's own folder, or none", "[sources][level]") {
     CHECK_FALSE(res::exists("asset:world/home.places"));
     CHECK_FALSE(res::exists("assets/story/lizard/stone.mesh"));
     res::set_level("");
-    CHECK(res::where("asset:world/home.places") == "assets/world/home.places"); CHECK_FALSE(res::no_level());
+    CHECK(res::where("asset:world/home.places") == own + "/world/home.places"); CHECK_FALSE(res::no_level());
 }

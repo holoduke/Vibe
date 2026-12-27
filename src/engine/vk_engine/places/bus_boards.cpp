@@ -3,7 +3,7 @@
 //
 //   THE BOARD     case, glass, heading, column names, the bay's number: the place's own mesh (tools/airfield/make_air_gate.py), which also
 //                 says where each one hangs: `mark board` in gate.col (engine/place_marks.h).
-//   THE LETTERING one mesh an ink, laid out here from the outlines in assets/signal/board.font (tools/signal/make_board_font.py) and made
+//   THE LETTERING one mesh an ink, laid out here from the outlines in levels/city/signal/board.font (tools/signal/make_board_font.py) and made
 //                 again only when what it says changes - every ten seconds or so -, and only while somebody is near enough to read it.
 //                 All boards of a kind show the same mesh.
 #include "engine/vk_engine/systems/bus_boards.h"

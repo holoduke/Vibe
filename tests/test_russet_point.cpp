@@ -1,4 +1,4 @@
-// Raven Point, the viewpoint on the sea cliffs (assets/places/russet_point, tools/clifftop/make_viewpoint.py).
+// Raven Point, the viewpoint on the sea cliffs (levels/city/places/russet_point, tools/clifftop/make_viewpoint.py).
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -31,7 +31,7 @@ std::string text(const std::string& path) {
 }
 Side side() {
     Side s;
-    std::istringstream lines(text("/assets/places/russet_point/viewpoint.col"));
+    std::istringstream lines(text("/levels/city/places/russet_point/viewpoint.col"));
     for (std::string row; std::getline(lines, row);) {
         std::istringstream in(row);
         std::string kind;
@@ -43,7 +43,7 @@ Side side() {
     return s;
 }
 struct Net {
-    Net() { highway::roadnet::reset(); const auto t = text("/assets/world/home.roadnet"); REQUIRE(highway::roadnet::load(std::vector<uint8_t>(t.begin(), t.end()), kWl)); }
+    Net() { highway::roadnet::reset(); const auto t = text("/levels/city/world/home.roadnet"); REQUIRE(highway::roadnet::load(std::vector<uint8_t>(t.begin(), t.end()), kWl)); }
     ~Net() { highway::roadnet::reset(); }
 };
 }  // namespace

@@ -11,7 +11,7 @@ int main(){
     for(int count:{1300,100000}) {
         Population p;
         p.init(42,count,16);
-        if(count==1300){p.housing=read_housing("assets/places/shoreside");p.housing.shoreZone=2;p.assign_homes({});}
+        if(count==1300){p.housing=read_housing("levels/city/places/shoreside");p.housing.shoreZone=2;p.assign_homes({});}
         p.minute=23*60;
         for(int i=0;i<count;++i) p.settle(i,p.minute);
         const int n=count==1300?100:4;

@@ -1,4 +1,4 @@
-// Bakes the long mountain range west of the volcano (assets/world/range.vgeo): a chain 130 km long, parallel to the coast.
+// Bakes the long mountain range west of the volcano (levels/city/world/range.vgeo): a chain 130 km long, parallel to the coast.
 // Procedural, no random seed from the machine: the land is lifted along a wandering main divide with lower chains beside it, and
 // rivers cut it down while it rises (the stream power law, solved downstream to upstream), so valleys, spurs, saddles and
 // peaks hang together as they do in nature. Run make_range.ps1 from any directory. Coordinates: src/engine/range.h.

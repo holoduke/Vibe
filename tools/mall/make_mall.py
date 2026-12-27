@@ -3,7 +3,7 @@
 # twelve shop fronts, a food court, a cafe, a loading dock, roof plant), its car park (300 marked bays, islands,
 # lamp masts, trolley shelters, a plaza), and the pylon sign the highways see - in Blender, for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/mall/make_mall.py
-# Output (assets/places/mall/ - a place package: place.pkg there is written by hand and says what is drawn when):
+# Output (levels/city/places/mall/ - a place package: place.pkg there is written by hand and says what is drawn when):
 #   mall.mesh      the NEAR model, groups "s.<material>[@<metres>]" (the shell) and "p.<material>[@<metres>]" (the
 #                  car park's furniture; @metres: drawn only that near), and the MID model "l1.<material>"
 #                  ("mesh <name> <triangles>", then position, normal, uv in metres per vertex)
@@ -30,7 +30,7 @@ from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, 'assets', 'places', 'mall')
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'mall')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 RNG = random.Random(5)
@@ -771,7 +771,7 @@ with open(os.path.join(OUT, 'mall.col'), 'w') as f:
     for (x0, y0, x1, y1) in NOG: f.write('nograss %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0))       # (... nor through a pavement out in the land: mall_roads.py)
 # THE DEPOT'S ARM OF THE CROSSROADS (2026-12-11, agent "mall4"): its marks go in the depot's own sidecar, in its frame -
 # any `mark` line there is replaced (tools/works/make_depot.py keeps them when it writes the file again).
-_dc = os.path.join(ROOT, 'assets', 'places', 'works_depot', 'depot.col')
+_dc = os.path.join(ROOT, 'levels', 'city', 'places', 'works_depot', 'depot.col')
 if DEPOT_MARKS and os.path.exists(_dc):
     _keep = [l for l in open(_dc, encoding='utf-8').read().splitlines() if not l.startswith('mark ') and not l.startswith('# the crossroads')]
     with open(_dc, 'w', newline='\n') as f:

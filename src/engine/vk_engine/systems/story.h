@@ -9,7 +9,7 @@ using StorySys = VulkanEngine::Sys<struct StorySysTag>;
 template<> struct VulkanEngine::Sys<StorySysTag> : SysBase {
     using SysBase::SysBase;
 
-    bool      story_start(const std::string& name);      // plays assets/story/<name>.seq (false: not there, or the player is busy)
+    bool      story_start(const std::string& name);      // plays levels/city/story/<name>.seq (false: not there, or the player is busy)
     const char* story_refusal() const;      // why a scene may not start now (the menu's toast; game/story_seq.h refusal), nullptr = it may
     void      story_stop(bool skipped);      // ends it and gives the player back what he had
     bool      story_active() const;

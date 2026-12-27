@@ -1,5 +1,5 @@
 // THE TOWER'S INSIDE - its behaviour (2026-12-13; engine/tower.h has the rules, docs/ARCHITECTURE.md "The tower's
-// inside" the whole): the two-car lifts and the apartment as home. The place itself is the package assets/places/tower.
+// inside" the whole): the two-car lifts and the apartment as home. The place itself is the package levels/city/places/tower.
 //
 //   tower_tick        every frame. THE LIFT: which car this machine's player stands in, how far that car's doors stand
 //                     open (the door system's leaves near its front), and tower::step - which says when he is carried

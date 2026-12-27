@@ -47,6 +47,9 @@ assets/**/*_Roughness*
 assets/**/*_TONEMAPPED*
 assets/**/*.blend
 assets/**/*.blend1
+levels/**/*.blend
+levels/**/*.blend1
+levels/**/*_TONEMAPPED*
 assets/**/*.usdc
 assets/**/*.tres
 assets/**/*.mtlx

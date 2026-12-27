@@ -3,14 +3,14 @@
 //
 // THE ROAD NETWORK, FOUND ONCE (2026-12-10; engine/highway_roadnet.h; docs/ARCHITECTURE.md "Highways as data: the bake").
 // Runs the game's own road builder (highway.cpp: the searches over the land, the roads of the place packages, the
-// junction records, the bridges) and writes everything it makes to assets/world/home.roadnet, with the signature of
+// junction records, the bridges) and writes everything it makes to levels/city/world/home.roadnet, with the signature of
 // its inputs. It then reads the file back into a fresh network and compares the two bit for bit. The game reads the
 // file at start-up instead of searching, as long as the inputs are the same (it says so in its log when they are not).
 // Run it from the project root (or a staged release's root: tools/release/stage.sh does) after a change to the
 // builder, the land's formula, home.places, a place package's places or roads, or the race track.
 //
 //   --water <m>   the water level to bake for (default: the settings' default, 20.9)
-//   --out <file>  where to write (default: assets/world/home.roadnet)
+//   --out <file>  where to write (default: levels/city/world/home.roadnet)
 //   --print       write nothing: every road of today's network as text - `road <id> width <m> points <n>`, then a
 //                 line `<x> <y> <z> <chainage>` a point - and every junction record (`junction <kind> <x> <z> <way x>
 //                 <way z> <width m> <road id>`). For whoever lays something out along a road at his desk (a place's
@@ -29,7 +29,7 @@
 //   --baked       with --junctions / --picture / --print / --at: the shipped bake as it is (not today's search) - before and after
 //   --check       write nothing: say whether the file is a bake of today's inputs and, if so, whether it is today's
 //                 search bit for bit (exit 0 when it is)
-// THE INTERCHANGE'S PAINT (2026-12-11; engine/road_paint.h): with the network it writes assets/world/home.paint (next to
+// THE INTERCHANGE'S PAINT (2026-12-11; engine/road_paint.h): with the network it writes levels/city/world/home.paint (next to
 // the bake: <out>'s folder) - the ramps' edge lines and the hatched gores where they leave and join the course and the
 // south highway, in home coordinates. --check also says whether that file is today's.
 #include "engine/highway.h"
@@ -311,7 +311,7 @@ int main(int argc, char** argv) {
             // (the streams as the game lays them, places/world.cpp: the ground is cut by them, and a walker keeps out of them. Asked for
             //  with --avoid only: the roads' own questions are answered without, as ever)
             if (avoid) {
-                std::ifstream sf(res::where("assets/world/home.streams"), std::ios::binary);
+                std::ifstream sf(res::where("levels/city/world/home.streams"), std::ios::binary);
                 const std::string text((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
                 wc::build_streams(wc::parse_courses(text), water, [&](float sx, float sz) { return world_ground_height_natural(sx, sz, water, 9); }, [&](float, float) { return water; });
                 if (const char* df = std::getenv("VIBE_DUMP_STREAMS")) {      // (as the game's own hook, world.cpp)

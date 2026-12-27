@@ -5,7 +5,7 @@
 // shaders/paint.vert/.frag), not triangles of a model.
 //
 // THE FILE (`vibe-paint 1`, plain text; one per place package, named by its manifest's `paint <file>` line, in the
-// PACKAGE's frame - from its `at`, as the .col marks; and one world file assets/world/home.paint in home coordinates):
+// PACKAGE's frame - from its `at`, as the .col marks; and one world file levels/city/world/home.paint in home coordinates):
 //   vibe-paint 1
 //   wear_seed <n>
 //   line     x0 y0 z0  x1 y1 z1  width colour [dash ON OFF] ...

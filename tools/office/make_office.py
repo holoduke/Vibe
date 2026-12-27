@@ -1,7 +1,7 @@
 # Builds the launch operations pavilion - the office by the launch pad - in Blender and
 # exports it for the game:
 #   blender -b --python tools/office/make_office.py
-# Output (assets/office/):
+# Output (levels/city/office/):
 #   office.mesh   the building and everything in it, one block per material (the format of
 #                 tools/rocket/make_rocket.py: "mesh <name> <triangles>", then position, normal,
 #                 uv in metres per vertex). Origin: the middle of its footprint, at ground level.
@@ -24,7 +24,7 @@ import bpy, math, os, random
 from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'office')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'office')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 

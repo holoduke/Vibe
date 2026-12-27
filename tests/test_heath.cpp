@@ -21,8 +21,8 @@ namespace hh = vibe::heath;
 static float place_distance(glm::vec2 p) {
     struct S { float a, b, c, d; bool disc; };
     static const std::vector<S> all = [] {
-        std::vector<S> v; std::vector<std::filesystem::path> files{ VIBE_SOURCE_DIR "/assets/world/home.places" };
-        for (const auto& e : std::filesystem::recursive_directory_iterator(VIBE_SOURCE_DIR "/assets/places")) if (e.path().extension() == ".places") files.push_back(e.path());
+        std::vector<S> v; std::vector<std::filesystem::path> files{ VIBE_SOURCE_DIR "/levels/city/world/home.places" };
+        for (const auto& e : std::filesystem::recursive_directory_iterator(VIBE_SOURCE_DIR "/levels/city/places")) if (e.path().extension() == ".places") files.push_back(e.path());
         for (const auto& f : files) {
             // (the old shed stands in the heather on purpose: its own rectangle keeps the plants out, the stand round it stays)
             if (f.filename() == "old_shed.places") continue;
@@ -269,7 +269,7 @@ TEST_CASE("heath: a drift thins out over several metres - fewer, smaller clumps,
 TEST_CASE("heath: none on the race track, its run-off, the paddock or among what stands along the lap", "[heath][track]") {
     vibe::race_track::Track T;
     std::string err;
-    REQUIRE(vibe::race_track::load(VIBE_SOURCE_DIR "/assets/world/home.track", T, &err));
+    REQUIRE(vibe::race_track::load(VIBE_SOURCE_DIR "/levels/city/world/home.track", T, &err));
     // The points heath.h carries are the file's.
     REQUIRE(int(T.pts.size()) == hh::kRaceN);
     for (int i = 0; i < hh::kRaceN; ++i) { REQUIRE(T.pts[size_t(i)].x == hh::kRace[i][0]); REQUIRE(T.pts[size_t(i)].z == hh::kRace[i][1]); }
@@ -316,7 +316,7 @@ TEST_CASE("heath: the airfield's hills - drawn regions, on to the snow line, cle
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 4; ++j) REQUIRE(hh::kAirTerrace[i][j] == vibe::airfield::kTerrace[i][j]);
     {
-        std::ifstream f(VIBE_SOURCE_DIR "/assets/places/spotting/spotting.places");
+        std::ifstream f(VIBE_SOURCE_DIR "/levels/city/places/spotting/spotting.places");
         REQUIRE(f.good());
         std::string line; bool found = false;
         while (std::getline(f, line)) {

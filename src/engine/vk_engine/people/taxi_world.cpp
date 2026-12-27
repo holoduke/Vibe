@@ -1,6 +1,6 @@
 // THE AIRCRAFT THAT TAXI, IN THE GAME (2026-12-03, the owner: "make planes taxi to places").
 //
-// The sim is npc/taxi.h (the network assets/airfield/taxi.net, the ways, the steering, the reservations, the
+// The sim is npc/taxi.h (the network levels/city/airfield/taxi.net, the ways, the steering, the reservations, the
 // runway's token, the circuit); nothing of it is decided here. Here:
 //   * the sim is made once (the network at the airfield's origin, the paving's top as its ground, three aircraft
 //     on the apron's free stands 3, 4 and 6) and stepped by the machine that steps the NPC systems; a client

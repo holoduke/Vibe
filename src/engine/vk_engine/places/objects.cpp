@@ -393,7 +393,7 @@ void PropsSys::objects_poll() {
     // outcrop is (engine/ground_cells.h - the twin of shaders/ground_relief_cells.glsl, where the terrain draws the
     // collar of earth round it, the grass leaves its gap and the debris lays stones round its foot). A layer of 32 m
     // cells ahead of the visible edge; each cell's rocks a pure function of the cell (a worker makes them). Kept off every
-    // road (road_clear.h), the places that keep rocks off ("rocks" in assets/world/home.places), the shore's band
+    // road (road_clear.h), the places that keep rocks off ("rocks" in levels/city/world/home.places), the shore's band
     // (1.2 - 2.6 m over the water, as the terrain's relief), steep ground. VIBE_NO_GROUND_RELIEF=1 or
     // VIBE_NO_OUTCROP_ROCKS=1: none.
     if (!O.trails_tried) { O.trails_tried = true; eng.sys<TownLifeSys>().trail_things_init(); }      // (the walking trails' logs, posts and cairns: trail_things.cpp)

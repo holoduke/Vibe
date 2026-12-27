@@ -11,7 +11,7 @@
 // 1.5 km at 300 m over it, and so on in turn; at the end each one's bytes a second (the first five seconds - the
 // join - apart), what his packets cost the host to make, and how far what he is shown is from the world.
 //
-// WITH A LEVEL FILE (assets/world/home.server.level, written by the game with VIBE_DUMP_LEVEL - server/level.h;
+// WITH A LEVEL FILE (levels/city/world/home.server.level, written by the game with VIBE_DUMP_LEVEL - server/level.h;
 // run from the game's folder, the nav files are read from assets/): THE GAME'S OWN coast road, service
 // station, pavilion, launch pad, gates' guards, airfield, quarry and quarter with their people, the junction's
 // lights and the seven booms, populated with the game's seed. Each pretended client stands at one of the places.
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
     // (a first argument that names a level file: the game's own level - server/level.h)
     const bool months = argc>1 && std::strcmp(argv[1],"--traffic")==0;
     const bool live = months || (argc>1 && std::strcmp(argv[1],"--listen")==0);
-    const char* level_path = live ? "assets/world/home.server.level" : argc > 1 && std::strstr(argv[1], ".level") ? argv[1] : nullptr;
+    const char* level_path = live ? "levels/city/world/home.server.level" : argc > 1 && std::strstr(argv[1], ".level") ? argv[1] : nullptr;
     const int a0 = level_path ? 2 : 1;
     const double seconds = argc > a0 ? std::atof(argv[a0]) : 60.0;
     const int n_clients = argc > a0 + 1 ? std::max(1, std::min(std::atoi(argv[a0 + 1]), net::kMaxPlayers)) : 2;

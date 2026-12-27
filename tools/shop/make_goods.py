@@ -7,7 +7,7 @@
 #
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/shop/make_goods.py
 #
-# Output (assets/shop/):
+# Output (levels/city/shop/):
 #   goods.kit    the SKUs (binary, little endian):
 #                "GDK1", u32 count, u32 atlas size; per SKU: char name[24], char category[16],
 #                f32 w, h, d (its box, m), u32 levels (3); per level: u32 vertices, u32 indices,
@@ -16,7 +16,7 @@
 #                uv: 0..1 over the atlas, v = 0 at the TOP row of the picture (as it is loaded).
 #   goods.png    the atlas, 4096 x 4096 (texture slot kTexGoods; world_textures.cpp)
 #   goods_h.png  its height (paper grain, creases, embossing) for the normal map
-# Placed by src/engine/vk_engine/shop_goods.cpp from assets/places/service_station/gasstation.shelf.
+# Placed by src/engine/vk_engine/shop_goods.cpp from levels/city/places/service_station/gasstation.shelf.
 # Deterministic: every random number comes from the SKU's own seed.
 #
 # THE ATLAS: blocks of 512 x 512 (an 8 x 8 grid); a big SKU (cereal, cases, shipping
@@ -29,7 +29,7 @@ import bpy, math, os, struct
 import numpy as np
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-OUT = os.path.join(ROOT, 'assets', 'shop')
+OUT = os.path.join(ROOT, 'levels', 'city', 'shop')
 os.makedirs(OUT, exist_ok=True)
 A = 4096
 C = np.zeros((A, A, 3), np.float32) + np.float32(0.5)       # the atlas, row 0 = top

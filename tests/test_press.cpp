@@ -16,7 +16,7 @@ namespace st = vibe::game::story;
 
 namespace {
 std::string slurp_col() {
-    for (const char* r : { "assets/places/tower/tower.col", "../assets/places/tower/tower.col", "../../assets/places/tower/tower.col" }) {
+    for (const char* r : { "levels/city/places/tower/tower.col", "../levels/city/places/tower/tower.col", "../../levels/city/places/tower/tower.col" }) {
         std::ifstream f(r, std::ios::binary);
         if (!f) continue;
         std::stringstream ss; ss << f.rdbuf();

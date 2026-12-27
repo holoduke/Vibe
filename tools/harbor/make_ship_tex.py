@@ -3,7 +3,7 @@
 Sources (2048 px, made with an image model as evenly lit, straight-on material scans; not in the repository): paint (grey
 ship's paint), rust (light plating with rust that runs down), deck (non-skid), foul (red antifouling), lining (wall laminate),
 floor (flecked linoleum), canvas, and five 4:3 pictures without a letter on them: console, board, radar, mimic, chart.
-Output, assets/places/cargo_ship/tex: seven seamless ones, and sheet.jpg 2048 x 2048 - the cells of cargo_ship_kit.py SHEET."""
+Output, levels/city/places/cargo_ship/tex: seven seamless ones, and sheet.jpg 2048 x 2048 - the cells of cargo_ship_kit.py SHEET."""
 import bpy, os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))

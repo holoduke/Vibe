@@ -209,7 +209,7 @@ from the same route. Empty bins refill on the next round.
 
 `npc/collection_rig.h` positions the lift from the posed truck and lands the bin at its original curb
 height. The load comes out at the western bulk bays. Run `blender -b --python-exit-code 1 --python tools/recycling/make_collection.py`
-to rebuild `assets/places/recycling/collection.mesh`. The joint names are shared with `collection_draw.inl`.
+to rebuild `levels/city/places/recycling/collection.mesh`. The joint names are shared with `collection_draw.inl`.
 Run `bash tools/dev/bld.sh --tests=collection` after moving a stop or changing the roads.
 `VIBE_LOG_QUARRY=1` prints each stop's position and expected seconds from departure.
 
@@ -227,7 +227,7 @@ The watch deck and roof plant are present at both viewing distances. The close m
 
 The six-wheel tender uses [the Blender vehicle generator](../../tools/airfield/make_vehicles.py). Run it with `-- --crash-only --blend build/trshot/rescue03.blend` to rebuild only this truck and save an editable copy with separate wheels and steering. The pump outlets, roof equipment, cab trim and lighting use the existing material groups. The [response planner](../../src/npc/fire_response.h) and the drivable vehicle share the original wheelbase and body dimensions.
 
-The [fire station](../../assets/places/fire_station/place.pkg) is a streamed two-bay building at (1551.133, 65.90, 1827.129). The west apron meets the south highway via `fire_station/access`. Rebuild both levels and the collision sidecar with `tools/fire_station/make_station.py` in Blender. The concrete slab has an open driving pad at deck height for pedestrians and NPC vehicles. Its existing box supports physics bodies. The crew shares the emergency service's road graph and the NPC vehicle space.
+The [fire station](../../levels/city/places/fire_station/place.pkg) is a streamed two-bay building at (1551.133, 65.90, 1827.129). The west apron meets the south highway via `fire_station/access`. Rebuild both levels and the collision sidecar with `tools/fire_station/make_station.py` in Blender. The concrete slab has an open driving pad at deck height for pedestrians and NPC vehicles. Its existing box supports physics bodies. The crew shares the emergency service's road graph and the NPC vehicle space.
 
 [FireService](../../src/npc/fire_response.h) ranks reachable calls by urgency and distance. Each engine reserves one incident and carries 4,300 litres. It slows before turns, checks its swept path for stopped vehicles, and checks its body against traffic and people before moving. It returns and backs into its own bay after a call. The game scans vehicle damage and persistent ground fires five times per second. A truck needs a road within 39 metres of a fire and a clear arc for its monitor.
 
@@ -240,7 +240,7 @@ The monitor solves the launch velocity for gravity and linear drag relative to t
 ## People and cars that live their own life: the NPC engine (2026-11-24)
 
 **`src/npc/npc.h`, `npc.cpp`** - in `vibe_core`, no Vulkan, physics or network in it. Up to 100 agents (`kMaxAgents`), fixed steps of 0.1 s, a seeded generator: the same seed and number of steps give the same world. It is given
-- a **site**: a text file of nodes and links (where one walks), seats, spots (till, stove, shelves, pumps), bays, pump stops and car paths. The station's is `assets/places/service_station/gasstation.nav`, written by `nav()` in make_gasstation.py - change the model and the life follows;
+- a **site**: a text file of nodes and links (where one walks), seats, spots (till, stove, shelves, pumps), bays, pump stops and car paths. The station's is `levels/city/places/service_station/gasstation.nav`, written by `nav()` in make_gasstation.py - change the model and the life follows;
 - a **road**: a closed course as a function from metres to a point and a direction.
 
 Who lives there: a cashier, two cooks and a server at their places; 14 locals who sit (booths, stools, tables, the benches outside), look at the shelves and wander; 26 cars round the course, half each way, on their right-hand lane, keeping behind the car in front. The cars that pass the station on their side carry one to three people; 38 % of them pull in - to a pump (the driver fills up, may shop and pay) or to a bay (they eat) - wait for their people and drive on. Five cars stand parked. A car that stood 20 s on the site behind another goes anyway: nothing may stand for good.
@@ -921,7 +921,7 @@ Five open items of the MetaHuman / animation rounds. Cook-side changes work on a
 - **Parked cars in a car park** are a package's `bay x y z yaw toward` lines and its `parked` line, with `cars` on the
   near level. The hospital and the power station have them in a sidecar of their own, `parking.col`, written by their
   scripts (the hospital's `bay` lines in hospital.col are the ambulances'). The castle car park is made in code
-  (`place_castle_parking`): the package `assets/places/castle_car_park` (`tools/castle/make_castle_parking.pl`) holds
+  (`place_castle_parking`): the package `levels/city/places/castle_car_park` (`tools/castle/make_castle_parking.pl`) holds
   only its bays and wheel stops; its place is home.places' block, whose `at` is the slab's middle and top. The
   players' ambulance stands before the hospital's emergency wing (`init_jeep`, a spot car).
 - **The airfield**: the tower's shaft is smooth concrete (`a_tower`) - its texture coordinates were right; the
@@ -1153,7 +1153,7 @@ The vendor faces the queue. Bench seats stand 45 cm above the paving. Each
 porch position uses its own landing or path height.
 
 Run [make_shoreside.py](../../tools/residential/make_shoreside.py) in Blender,
-then run a rebuilt `vibe_navbake assets/places/shoreside`. Rebuild the tool
+then run a rebuilt `vibe_navbake levels/city/places/shoreside`. Rebuild the tool
 after changing the Recast settings in CMake. The tall blocks need a larger
 temporary list of overlapping regions during layer construction. A failed
 tile now stops the bake before it writes over the last good navigation file.
@@ -1174,7 +1174,7 @@ On the home map, salaries vary by occupation, some contracts change fortnightly,
 
 The separate skyline stream reads at 3,200 m and releases at 3,800 m. Its worker merges the six far designs using plot colour and window lighting. Full designs and streets read at 720 m and release at 900 m. The renderer waits for both before replacing the skyline. Neighbouring shells have staggered thresholds and a 12-frame complementary dither when batched rendering is available. Apartment furnishings use separate unit groups. Inside the building, slabs and partitions limit the visible units. Outside, the ordinary depth pyramid handles the window views.
 
-The town file retains historical identities beyond current housing capacity as inactive records. They consume no schedule slots. A request from an archived issuer releases the active quest slot. The file header counts retained records, whereas the simulation statistics report active population capacity. Rebuild Shoreside with `blender -b --python tools/residential/make_shoreside.py` and then `vibe_navbake assets/places/shoreside`. Rebuild any distribution package index.
+The town file retains historical identities beyond current housing capacity as inactive records. They consume no schedule slots. A request from an archived issuer releases the active quest slot. The file header counts retained records, whereas the simulation statistics report active population capacity. Rebuild Shoreside with `blender -b --python tools/residential/make_shoreside.py` and then `vibe_navbake levels/city/places/shoreside`. Rebuild any distribution package index.
 
 Each life records the last processed game minute, meals, food stock, stress, work shifts, last place and social contact. At wake the simulation applies crossed daily deadlines before choosing a visible activity. Only nearby people reserve chairs and request routes. An off-screen grocery order uses household funds and replenishes the pantry independently of shop inventory. An observed transaction also affects the shop. The clock comes from the game time of day. A backward jump of more than six hours counts as midnight. No elapsed time is inferred while the game is closed.
 
@@ -1186,7 +1186,7 @@ In solo play or on the host, look at a calm visitor within 2.6 metres and press 
 
 Choose "About us..." to invite a willing neighbour. One person can accompany the player for up to five minutes within the local walking network. Stop near a display to browse or sit beside an available seat. In solo free roam, a nearby companion can ride in the passenger seat. When the companion is beside a clear passenger door and the player uses the driver door, entry and exit use the vehicle animation plan. Other cases retain the direct pose transition. If there is no suitable walking node near the destination the companion returns to their own schedule. The outing ends on reload.
 
-Edit `assets/residents.cfg` directly to override generated people. Each row gives the one-based resident ID, age from 18 to 110, outgoing flag (0 or 1), name, occupation and interest. Quote fields containing spaces. Use up to 32 bytes per text field and keep the file below 256 KiB. Save the complete file in one operation. Worlds configured with a town save check for edits every three simulation seconds. Duplicate IDs and invalid rows leave all previous profiles intact. A conversation already open keeps its original lines.
+Edit `levels/city/world/residents.cfg` directly to override generated people. Each row gives the one-based resident ID, age from 18 to 110, outgoing flag (0 or 1), name, occupation and interest. Quote fields containing spaces. Use up to 32 bytes per text field and keep the file below 256 KiB. Save the complete file in one operation. Worlds configured with a town save check for edits every three simulation seconds. Duplicate IDs and invalid rows leave all previous profiles intact. A conversation already open keeps its original lines.
 
 ## Traffic offences and police witnesses
 

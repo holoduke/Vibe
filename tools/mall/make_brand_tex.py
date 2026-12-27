@@ -1,7 +1,7 @@
 # Packs Kestrel Court's brand artwork into ONE atlas (2026-12-10, agent "brand"):
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/mall/make_brand_tex.py
 # In:  tools/mall/brand_src/*.png (the generated artwork, README.txt there; sRGB, straight alpha)
-# Out: assets/places/mall/tex/brand.png, 4096 x 4096, opaque (layout: tools/mall/mall_brand.py) - texture slot kTexMall + 2,
+# Out: levels/city/places/mall/tex/brand.png, 4096 x 4096, opaque (layout: tools/mall/mall_brand.py) - texture slot kTexMall + 2,
 #      mip-mapped and block-compressed by the game's texture cache like every other picture (world_textures.cpp).
 # Only the light-on-dark versions are packed, each composited onto the charcoal panel it stands on (the engine has no
 # alpha test for a self-lit part: the texture IS the sign's light, so the panel is dark and the logo glows). Scaling is
@@ -14,7 +14,7 @@ ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
 import mall_brand as B
 SRC = os.path.join(HERE, 'brand_src')
-OUT = os.path.join(ROOT, 'assets', 'places', 'mall', 'tex')
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'mall', 'tex')
 
 
 def log(*a): print('[brandtex]', *a, flush=True)

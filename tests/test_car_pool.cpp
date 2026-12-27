@@ -62,8 +62,8 @@ TEST_CASE("Route buses enter collision traffic with their own model even at a st
 
 TEST_CASE("Airport service cannot move a struck shuttle back into the car", "[carpool][bus]") {
     World world;
-    REQUIRE(world.load_site(std::string(VIBE_SOURCE_DIR)+"/assets/places/service_station/gasstation.nav",glm::vec3(0)));
-    REQUIRE(world.add_site(std::string(VIBE_SOURCE_DIR)+"/assets/places/airfield/airfield.nav",glm::vec3(1300,66,-500)));
+    REQUIRE(world.load_site(std::string(VIBE_SOURCE_DIR)+"/levels/city/places/service_station/gasstation.nav",glm::vec3(0)));
+    REQUIRE(world.add_site(std::string(VIBE_SOURCE_DIR)+"/levels/city/places/airfield/airfield.nav",glm::vec3(1300,66,-500)));
     world.populate(9,0);
     Regional service;
     const auto start=service.shuttle();

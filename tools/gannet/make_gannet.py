@@ -9,7 +9,7 @@ exec((ROOT/'tools/mesh/site_details.py').read_text(encoding='utf8'))
 from mathutils import noise
 from math import sin, cos, pi
 bpy.ops.wm.read_factory_settings(use_empty=True)
-out = ROOT/'assets/places/gannet'
+out = ROOT/'levels/city/places/gannet'
 out.mkdir(parents=True, exist_ok=True)
 sea = -2.30
 

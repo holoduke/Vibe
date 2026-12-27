@@ -79,7 +79,7 @@ bool wk_log() { static const bool on = std::getenv("VIBE_LOG_WORKS") != nullptr;
 constexpr int kViewsPerTeam = 6;       // tipper, van, the roller's driver, three men
 // What a team draws (state/works.h Inst), in this order.
 enum : int { kFront = 0, kRear, kDrum0, kDrum1, kBar, kStack, kCone0, kCarry0 = kCone0 + W_::kCones, kRake = kCarry0 + W_::kCrew, kShovel, kHeap, kBoard0, kBoard1, kStop0, kStop1, kInstN };
-// (the roller: assets/works/roller.json)
+// (the roller: levels/city/works/roller.json)
 constexpr float kAxle = 1.45f, kDrumR = 0.60f;
 const glm::vec3 kSeat(0.0f, 1.70f, 0.46f);
 
@@ -721,7 +721,7 @@ void TownWorkSys::works_place() {
     });
     // ---- THE RECOVERY TRUCKS (2026-12-05): each one's deck (assets/towtruck/bed.mesh) on its body, slid and tipped by its
     //      tilt (npc/works.h tow_bed: the same numbers that put the wreck on it), and an amber light bar on its cab's roof
-    //      (assets/works/beaconbar.mesh) that flashes while it is out - on the model lent to its view
+    //      (levels/city/works/beaconbar.mesh) that flashes while it is out - on the model lent to its view
     vibe::fn_part([&] {
     {
         static bool tow_tried = false;

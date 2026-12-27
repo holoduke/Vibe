@@ -1,5 +1,5 @@
 # The dirt race track's DRESSING (2026-12-06): run in Blender -  blender -b --python tools/track/make_track_dress.py
-# Writes assets/track/dress.mesh: what stands round the track beside the first kit's pieces (make_track_kit.py ->
+# Writes levels/city/track/dress.mesh: what stands round the track beside the first kit's pieces (make_track_kit.py ->
 # kit.mesh) - the small things a car scatters and the bigger things of a grass-roots circuit. The game sets copies
 # of them where engine/track_dress.h says (vk_engine/places/race_track.cpp); the loose ones break as the roadside's
 # things do (engine/prop_break.h).
@@ -35,7 +35,7 @@
 import bpy, math, os
 from mathutils import Vector
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'track')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'track')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 G = {}
@@ -475,4 +475,4 @@ n = write('dress.mesh')
 pieces = sorted(set(g.split('|')[0] for g in G))
 per = {}
 for g, v in G.items(): per[g.split('|')[0]] = per.get(g.split('|')[0], 0) + len(v) // 3
-print('assets/track/dress.mesh: %d triangles, %d groups, pieces: %s' % (n, len(G), ' '.join('%s:%d' % (p, per[p]) for p in pieces)))
+print('levels/city/track/dress.mesh: %d triangles, %d groups, pieces: %s' % (n, len(G), ' '.join('%s:%d' % (p, per[p]) for p in pieces)))

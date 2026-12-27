@@ -378,10 +378,11 @@ TEST_CASE("mesh parts: the first part names their number - a missing part is tol
 
 // EVERY MODEL OF THE REPOSITORY IS WHOLE: a model in parts has all the parts its first part names, and no part
 // file lies about without a first part that counts it.
-TEST_CASE("mesh parts: every model under assets has all its parts", "[asset_pack][mesh_cook]") {
+TEST_CASE("mesh parts: every model under assets and levels has all its parts", "[asset_pack][mesh_cook]") {
     namespace fs = std::filesystem;
     int models = 0, in_parts = 0;
-    for (const fs::directory_entry& e : fs::recursive_directory_iterator(VIBE_SOURCE_DIR "/assets")) {
+    for (const char* top : { VIBE_SOURCE_DIR "/assets", VIBE_SOURCE_DIR "/levels" })
+    for (const fs::directory_entry& e : fs::recursive_directory_iterator(top)) {
         if (!e.is_regular_file() || e.path().extension() != ".mesh") continue;
         const std::string f = e.path().generic_string();
         // ("x.2.mesh": a part - its model is checked through "x.mesh", which must be there and count it)

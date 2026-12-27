@@ -1,7 +1,7 @@
 # The interior surfaces of the airfield's buildings (and any other room): five tiling 2K textures
 # with their height maps, made here from band-limited noise and drawn patterns.
 #   blender -b --python tools/airfield/make_interior_tex.py
-# -> assets/airfield/tex/<name>.png (colour) and <name>_h.png (height, white = high)
+# -> levels/city/airfield/tex/<name>.png (colour) and <name>_h.png (height, white = high)
 #
 #   plaster    painted wall: roller stipple, faint vertical roller lanes, a little soiling      2.0 m
 #   ceiling    suspended ceiling: 60 cm mineral-fibre tiles (fissures, pin holes) in a T-bar grid 1.2 m
@@ -14,7 +14,7 @@ import bpy, os, struct, zlib
 import numpy as np
 
 N = 2048
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'airfield', 'tex')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'airfield', 'tex')
 os.makedirs(OUT, exist_ok=True)
 rng = np.random.default_rng(20261129)
 fy = np.fft.fftfreq(N)[:, None] * N

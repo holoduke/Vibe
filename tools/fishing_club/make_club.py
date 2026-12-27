@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools/gasstation'))
 import make_gasstation as g
 
-OUT = ROOT/'assets/places/bruna_anglers'
+OUT = ROOT/'levels/city/places/bruna_anglers'
 OUT.mkdir(exist_ok=True, parents=True)
 box, rod, ball, hit = g.box, g.cyl, g.ball, g.collide
 sides = (-1, 1)

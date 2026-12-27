@@ -6,7 +6,7 @@
 // out what it asks for:
 //   RESUME     back into the game
 //   RESTART    (asks first) game_restart(): a fresh start - see there what is and is not put back
-//   LOCATION   the level's spots (assets/world/<level>.travel, game/travel_spots.h) with a map of the
+//   LOCATION   the level's spots (levels/city/world/<level>.travel, game/travel_spots.h) with a map of the
 //              level; choosing one fades to black, moves the player, waits for the place to stream in,
 //              sets him down on the nearest safe ground and fades in (menu_travel_*)
 //   DEMO       four previews per row, playing each film offline
@@ -129,7 +129,7 @@ float ease_out(float x) { x = glm::clamp(x, 0.0f, 1.0f); return 1.0f - (1.0f - x
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
-// The level's spots (assets/world/home.travel) with their places looked up in the registry.
+// The level's spots (levels/city/world/home.travel) with their places looked up in the registry.
 // ---------------------------------------------------------------------------------------------
 static void spots_read() {
     PauseState& G = g_pm;

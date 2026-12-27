@@ -533,7 +533,7 @@ TEST_CASE("A recovery truck takes a disabled commuter from the south highway to 
     CHECK(gap<.25f);
     const auto base = level.origin("works_depot");
     npc::WorksSite site;
-    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/works_depot/depot.col");
+    std::ifstream file(VIBE_SOURCE_DIR "/levels/city/places/works_depot/depot.col");
     for (std::string line; std::getline(file,line);) {
         glm::vec3 p; float yaw;
         if (std::sscanf(line.c_str(),"bay %f %f %f %f",&p.x,&p.y,&p.z,&yaw)==4)

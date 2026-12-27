@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 # THE TOW YARD (2026-12-09; the owner: "make a tow centre: a small fenced yard with a sign by a road"). Writes the place
-# package assets/places/tow_yard/: its model (tow_yard.mesh: a gravel yard, a steel-bar fence with a gate on the road
+# package levels/city/places/tow_yard/: its model (tow_yard.mesh: a gravel yard, a steel-bar fence with a gate on the road
 # side, a sign "TOW YARD" by the road) and its sidecar (tow_yard.col: the fence and the sign's posts as colliders, the
 # yard's floor as a pad cars stand on, no grass on it, and the BAYS towed cars are parked in - read by
 # vk_engine/places/tow_yard.cpp). The place's ground and outline are tow_yard.places, its manifest place.pkg (both by
@@ -18,7 +18,7 @@
 use strict;
 use warnings;
 
-my $dir = "assets/places/tow_yard";
+my $dir = "levels/city/places/tow_yard";
 my %groups;            # "set.material" => [ corner lines ]
 my @col;
 

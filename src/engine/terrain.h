@@ -82,11 +82,11 @@ float raymarch_ground_relief(float x, float z, float h, float water_level);
 // raymarcher uses) through the world map - the CPU's copy of shaders/world_map.glsl
 // wm_height. For everything outside the baked home tile: walking, flying low, placing things.
 float world_ground_height(float x, float z, float water_level, int octaves);
-// The sea cliffs' height over the ground without stored tiles: what assets/regions holds along that coast (vibe_placeauthor sea_cliffs
+// The sea cliffs' height over the ground without stored tiles: what levels/city/regions holds along that coast (vibe_placeauthor sea_cliffs
 // writes it). The cliffs are raised UNDER the roads and the places: on a road or a place's terrace the ground stays that road's.
 float world_sea_cliffs_delta(float x, float z, float water_level);
 // THE GROUND AS DRAWN (2026-12-07, the owner: "around the fuel station's concrete block, grass is in the air. the
-// terrain is much lower"): world_ground_height without the level's `unseen` ground shapes (assets/world/home.places:
+// terrain is much lower"): world_ground_height without the level's `unseen` ground shapes (levels/city/world/home.places:
 // walked on, not drawn - the station's terrace stands on its own walls over the slope, and its 22 m blend raised the
 // walked ground up to metres over the drawn slope round the plot). Whatever is DRAWN standing on the ground - grass
 // (the near ground's bake), trees, bushes, rock formations, the patch terrain's bounds - takes this; what WALKS or
@@ -137,7 +137,7 @@ bool world_site_clearing(float x, float z);
 constexpr float kLaunchSiteX = 1500.0f, kLaunchSiteZ = 830.0f, kLaunchSiteH = 36.0f;
 // (2026-12-02: the site was moved 100 m inland - room for an access road with a guarded gate. THE COAST ROAD
 //  STAYS: it was planned round a pad at x = 1600, and that is still what highway.cpp plans it round; the old
-//  terrace stays in assets/world/home.places as well - the road's ground is part of its plan.)
+//  terrace stays in levels/city/world/home.places as well - the road's ground is part of its plan.)
 constexpr float kLaunchRoadX = 1600.0f;
 // The service station on the coast highway (tools/gasstation; vk_engine/gasstation.cpp): the
 // middle of its plot and the level of its terrace, and the terrace's rectangle (x0, z0, x1,

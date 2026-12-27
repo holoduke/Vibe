@@ -30,7 +30,7 @@ struct VulkanEngine::AirfieldState {
     std::vector<RunwayLight> runway_lights;
     bool runway_obstructed = false;           // player, car or user-flown aircraft, independent of AI ownership
     float  jet_lift = 0.0f;                     // the parked aircraft stand this high on their landing gear (vehicles.col "jetlift")
-    // The flying aircraft's landing gear (assets/airfield/jetgear.mesh): in the model's own frame,
+    // The flying aircraft's landing gear (levels/city/airfield/jetgear.mesh): in the model's own frame,
     // drawn with its matrix; made on first use. legs: how far it goes up into the body when raised.
     // kind: 0 the legs' tops (fixed to the body), 1 a leg's lower part (slides with the strut), 2 its
     // wheels (turn about the axle). leg: 0 the nose, 1 left, 2 right. Each a mesh part with its own

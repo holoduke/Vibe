@@ -6,6 +6,7 @@
 // + fog-wisp procedural textures. Split out of world.cpp (maintainability).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/physics_world.h"
 #include "engine/gltf_loader.h"
@@ -194,22 +195,23 @@ void TerrainDataSys::reupload_grass_mask() {
 
 bool TerrainDataSys::save_grass_mask() {
     if (eng.grass_mask_data_.empty()) return false;
-    std::ofstream f("assets/level1_grass_mask.bin", std::ios::binary);
+    const std::string file = res::where("asset:world/grass_mask.bin");
+    std::ofstream f(file, std::ios::binary);
     if (!f.is_open()) {
-        log::error("save_grass_mask: failed to open assets/level1_grass_mask.bin");
+        log::errorf("save_grass_mask: failed to open %s", file.c_str());
         return false;
     }
     int32_t dim = kGrassMaskDim;
     f.write(reinterpret_cast<const char*>(&dim), sizeof(dim));
     f.write(reinterpret_cast<const char*>(eng.grass_mask_data_.data()),
             eng.grass_mask_data_.size());
-    log::infof("[grass] saved mask to assets/level1_grass_mask.bin (%zu bytes)",
-               eng.grass_mask_data_.size());
+    log::infof("[grass] saved mask to %s (%zu bytes)", file.c_str(), eng.grass_mask_data_.size());
     return true;
 }
 
 bool TerrainDataSys::load_grass_mask() {
-    std::ifstream f("assets/level1_grass_mask.bin", std::ios::binary);
+    const std::string file = res::where("asset:world/grass_mask.bin");
+    std::ifstream f(file, std::ios::binary);
     if (!f.is_open()) return false;
     int32_t fdim = 0;
     f.read(reinterpret_cast<char*>(&fdim), sizeof(fdim));
@@ -221,8 +223,7 @@ bool TerrainDataSys::load_grass_mask() {
     const size_t want = static_cast<size_t>(kGrassMaskDim) * kGrassMaskDim * 2;
     eng.grass_mask_data_.resize(want);
     f.read(reinterpret_cast<char*>(eng.grass_mask_data_.data()), want);
-    log::infof("[grass] loaded mask from assets/level1_grass_mask.bin (%zu bytes)",
-               want);
+    log::infof("[grass] loaded mask from %s (%zu bytes)", file.c_str(), want);
     return true;
 }
 

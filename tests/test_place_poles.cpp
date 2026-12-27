@@ -55,7 +55,7 @@ TEST_CASE("place poles: shaft, arm and lamp leave the model, the kerb and the be
 TEST_CASE("place poles: every place has ids of its own", "[poles]") {
     std::set<uint32_t> seen;
     size_t n = 0;
-    for (const auto& e : std::filesystem::directory_iterator("assets/places")) {
+    for (const auto& e : std::filesystem::directory_iterator("levels/city/places")) {
         if (!e.is_directory()) continue;
         ++n;
         const uint32_t id = place_poles::id(e.path().filename().string(), 0);

@@ -57,8 +57,8 @@ TEST_CASE("place traffic: a file is read as it says, and a wrong one says what i
 
 TEST_CASE("place traffic: every shipped place - its ways, bays and walks fit it", "[placetraffic]") {
     int places = 0;
-    for (const auto& e : std::filesystem::directory_iterator("assets/places")) {
-        const std::string id = e.path().filename().string(), root = "assets/places/" + id;
+    for (const auto& e : std::filesystem::directory_iterator("levels/city/places")) {
+        const std::string id = e.path().filename().string(), root = "levels/city/places/" + id;
         const res::Blob m = res::read("file:" + root + "/place.pkg");
         place_package::Package pk;
         if (!m.ok || !place_package::parse(m.text(), pk) || pk.file_of("traffic").empty()) continue;

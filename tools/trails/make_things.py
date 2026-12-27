@@ -1,7 +1,7 @@
 # blender -b -t 4 --python tools/trails/make_things.py      (after make_trails.py: it reads the posts' arms from home.trailthings)
 # WHAT STANDS ON THE WALKING TRAILS (2026-12-24): a log across the path held by two pegs, in five leans; cairns; the signposts' pole and,
 # for each post, its boards pointing their own way with cut lettering. Blender X east, Y north, Z up. Shapes: tools/shed/cabin_kit.py.
-# -> assets/trails/things.mesh, groups <kind>.<material>[@<metres>] (src/engine/vk_engine/places/trail_things.cpp).
+# -> levels/city/trails/things.mesh, groups <kind>.<material>[@<metres>] (src/engine/vk_engine/places/trail_things.cpp).
 from pathlib import Path
 import sys
 ROOT = Path(__file__).resolve().parents[2]
@@ -214,7 +214,7 @@ def words(text, size, align):
     r_ = [[me.vertices[i].co.copy() for i in t.vertices] for t in me.loop_triangles]; bpy.data.objects.remove(ob); return r_
 
 arms = {}
-for l in open(ROOT/'assets/world/home.trailthings',encoding='utf8'):
+for l in open(ROOT/'levels/city/world/home.trailthings',encoding='utf8'):
     if l.startswith('arm '): h,dist = l[4:].strip().split(' | '); w = h.split(' ',2); arms.setdefault(w[0],[]).append((float(w[1]),w[2],dist))
 for name,A in arms.items():
     for j,(yaw,text,dist) in enumerate(A):
@@ -235,6 +235,6 @@ for name,A in arms.items():
                     face('letters@45',P,(face_n,)*3,((0,0),(1,0),(0,1)))
     done('arms_'+name)
 
-G.update(OUT); (ROOT/'assets/trails').mkdir(exist_ok=True)
-print('things.mesh',write_mesh(str(ROOT/'assets/trails/things.mesh')),'triangles')
+G.update(OUT); (ROOT/'levels/city/trails').mkdir(exist_ok=True)
+print('things.mesh',write_mesh(str(ROOT/'levels/city/trails/things.mesh')),'triangles')
 for k in sorted({g.split('.')[0] for g in OUT}): print('  ',k,sum(len(v)//3 for g,v in OUT.items() if g.split('.')[0] == k))

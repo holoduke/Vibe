@@ -1,4 +1,4 @@
-// THE PARAGLIDERS at the volcano (2026-12-25). The rules: engine/gliders.h; the model: tools/outdoor/make_wing.py (assets/outdoor/wing.mesh).
+// THE PARAGLIDERS at the volcano (2026-12-25). The rules: engine/gliders.h; the model: tools/outdoor/make_wing.py (levels/city/outdoor/wing.mesh).
 //   VIBE_NO_GLIDERS=1            none
 //   VIBE_TEST_GLIDER=<i>[,m]     the player's place each frame: m metres (35) from the middle of glider i's circle, toward the coast, at its height, looking at it
 #include "engine/vk_engine/internal.h"

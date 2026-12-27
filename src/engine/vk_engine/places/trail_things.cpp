@@ -1,5 +1,5 @@
 // WHAT STANDS ON THE WALKING TRAILS (2026-12-24; docs/systems/terrain.md "Walking trails"): the logs across the steep parts,
-// the signposts, the cairns. assets/world/home.trailthings says where (tools/trails/make_trails.py), assets/trails/things.mesh
+// the signposts, the cairns. levels/city/world/home.trailthings says where (tools/trails/make_trails.py), levels/city/trails/things.mesh
 // is what they look like (tools/trails/make_things.py). They go into an object field (engine/object_field.h): one model of each
 // kind however many stand, cells of 64 m that come and go round the eye. Poles and cairns are solid; a log is stepped over.
 // (2026-12-26) Roots over the tread; plank bridges (deck_, rail_: half a metre a piece) and stepping stones (ford_) where a trail goes over

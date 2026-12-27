@@ -4,7 +4,7 @@
 //
 // No engine types: centre lines in, a list of signs out (tests/test_road_signs.cpp). The drawing
 // is vk_engine/sign_kit.h + highway_furniture.cpp; the level's rules are a file
-// (assets/world/home.signs - its statements are described there and in parse() below).
+// (levels/city/world/home.signs - its statements are described there and in parse() below).
 //
 // What is worked out here, not written down by hand:
 //   * WHERE A PLACE IS REACHED FROM. A destination is a point (a place of the registry). It is

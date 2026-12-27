@@ -1,10 +1,10 @@
 // The mart's goods: the service station's shelves filled with products.
 //
-// THE KIT is made in Blender by tools/shop/make_goods.py (assets/shop/goods.kit + the atlas
+// THE KIT is made in Blender by tools/shop/make_goods.py (levels/city/shop/goods.kit + the atlas
 // goods.png in texture slot kTexGoods): 130 invented products - boxes, cans, jars, bottles,
 // cartons, bags, sweets, books, cleaners, motor oil, small packs, tubs, cases, shipping cartons
 // - each at three levels of detail. WHERE they go is the station's own shelf file
-// (assets/places/service_station/gasstation.shelf, written by tools/gasstation/make_gasstation.py): per
+// (levels/city/places/service_station/gasstation.shelf, written by tools/gasstation/make_gasstation.py): per
 // shelf its kind, its front edge, the way it faces, its depth and its clear height.
 //
 // THE FILL (once, deterministic: a hash per shelf): along each shelf's front edge a product is

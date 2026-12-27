@@ -1,6 +1,6 @@
 // THE POWER LINES in the game (2026-12-06). The rules - the level's file, where towers stand, the catenary - are
 // engine/power_line.h (no engine types, tests/test_power_line.cpp); the models: tools/power/make_pylons.py ->
-// assets/power/pylons.mesh, pylons.def; the level's lines: assets/world/home.powerlines.
+// levels/city/power/pylons.mesh, pylons.def; the level's lines: levels/city/world/home.powerlines.
 //
 //   power_lines_init   at start-up: the file is read and every line's towers are stood on the ground as it is
 //                      drawn (numbers only: a few microseconds a tower, so thousands cost nothing to start with).

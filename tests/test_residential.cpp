@@ -1,6 +1,6 @@
 // Shoreside, the residential quarter (engine/residential.h): a plot's frame carried to the quarter's,
 // what is drawn of a house at which distance, and the model's layout as the script wrote it
-// (assets/places/shoreside/place.pkg): no two plots overlap, none stands on a street, all are on the terrace.
+// (levels/city/places/shoreside/place.pkg): no two plots overlap, none stands on a street, all are on the terrace.
 #include "engine/residential.h"
 #include "engine/place_package.h"
 #include "engine/world_places.h"
@@ -27,7 +27,7 @@ using namespace vibe;
 static bool near3(glm::vec3 a, glm::vec3 b) { return glm::distance(a, b) < 1e-4f; }
 
 TEST_CASE("resi: walk from the north square to every porch and both sides of the fruit stall", "[resi]") {
-    const std::string base = VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside";
+    const std::string base = VIBE_SOURCE_DIR "/levels/city/places/shoreside/shoreside";
     nav::Baked baked;
     REQUIRE(nav::read_baked_file(base + ".navtiles", baked));
     nav::NavMesh mesh;
@@ -184,8 +184,8 @@ TEST_CASE("resi: the level of a house goes by distance and does not flicker at a
 }
 
 TEST_CASE("resi: the quarter's plots as the model has them - on the terrace, apart, off the streets", "[resi]") {
-    // (the quarter is the place package assets/places/shoreside: the plots are its manifest's `plot` lines)
-    std::ifstream man(VIBE_SOURCE_DIR "/assets/places/shoreside/place.pkg");
+    // (the quarter is the place package levels/city/places/shoreside: the plots are its manifest's `plot` lines)
+    std::ifstream man(VIBE_SOURCE_DIR "/levels/city/places/shoreside/place.pkg");
     REQUIRE(man.good());
     const std::string text((std::istreambuf_iterator<char>(man)), std::istreambuf_iterator<char>());
     place_package::Package pk;
@@ -201,7 +201,7 @@ TEST_CASE("resi: the quarter's plots as the model has them - on the terrace, apa
         p.design = pk.designs[size_t(q.design)].name[0]; p.mirror = q.mirror; p.colours = q.colours; p.number = q.number; p.at = q.at; p.turns = q.turns;
         plots.push_back(p);
     }
-    std::ifstream in(VIBE_SOURCE_DIR "/assets/places/shoreside/street.col");
+    std::ifstream in(VIBE_SOURCE_DIR "/levels/city/places/shoreside/street.col");
     REQUIRE(in.good());
     struct Rect { float x0, z0, x1, z1; };
     std::vector<Rect> pads;
@@ -275,7 +275,7 @@ namespace {
 struct ResiTour { std::vector<collision::AABB> cols; std::vector<glm::vec4> pts; };
 ResiTour resi_tour(char design, bool mirror) {
     ResiTour T;
-    std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/shoreside/house_") + design + ".col");
+    std::ifstream in(std::string(VIBE_SOURCE_DIR "/levels/city/places/shoreside/house_") + design + ".col");
     std::string line;
     auto box = [&](glm::vec3 a, glm::vec3 b) {
         if (mirror) { a.x = -a.x; b.x = -b.x; }

@@ -1,17 +1,17 @@
 # THE HOTEL'S GATE PLAZA (2026-12-27): run in Blender -
 #   blender -b --python tools/tower/make_gate_plaza.py
-# Writes assets/places/tower_gate/plaza.mesh, plaza.col and plaza.blend: the paving between the end of the road from the south
+# Writes levels/city/places/tower_gate/plaza.mesh, plaza.col and plaza.blend: the paving between the end of the road from the south
 # highway and the car park, four lanes in and four out, each to a gate of its own; islands with a ticket pillar a lane, a glass
 # booth in the middle and one on each side; one roof over all of it, a lit sign above every lane; kerbs, footways, hedges.
-# The booms are the game's (vk_engine/places/gates.cpp, assets/signal/boom.mesh), the paint is too (engine/gate_paint.h).
+# The booms are the game's (vk_engine/places/gates.cpp, levels/city/signal/boom.mesh), the paint is too (engine/gate_paint.h).
 # Every measure the traffic needs is READ FROM src/engine/gate_junction.h: change it there, then run this and the road bake.
-# X east, Y north, Z up, from the tower's place (home.places `tower`). Then: vibe_placepack assets/places/tower_gate --far 800
+# X east, Y north, Z up, from the tower's place (home.places `tower`). Then: vibe_placepack levels/city/places/tower_gate --far 800
 import bpy, math, os, re
 
 _here = os.path.dirname(os.path.abspath(__file__))
 _root = os.path.dirname(os.path.dirname(_here))
 _sig = open(os.path.join(_root, 'tools', 'signal', 'make_signal.py'), encoding='utf-8').read()
-exec(_sig[:_sig.index('\n# The heads: (x, z')].replace("'assets', 'signal'", "'assets', 'places', 'tower_gate'"))      # (tri, quad, box, rbox, cyl, write, to_blend)
+exec(_sig[:_sig.index('\n# The heads: (x, z')].replace("'levels', 'city', 'signal'", "'levels', 'city', 'places', 'tower_gate'"))      # (tri, quad, box, rbox, cyl, write, to_blend)
 G.clear()
 
 _h = open(os.path.join(_root, 'src', 'engine', 'gate_junction.h'), encoding='utf-8').read()
@@ -346,7 +346,7 @@ def gates():
 
 
 paving(); rail_and_hedge(); gates(); roof()
-OUT = os.path.join(_root, 'assets', 'places', 'tower_gate')
+OUT = os.path.join(_root, 'levels', 'city', 'places', 'tower_gate')
 n = write('plaza.mesh')
 with open(os.path.join(OUT, 'plaza.col'), 'w', newline='\n') as f:
     f.write('# plaza.mesh: solids, lamps, paving - game space (x east, y up, z south) from the tower\'s place. Written by tools/tower/make_gate_plaza.py.\n')

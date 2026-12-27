@@ -12,11 +12,11 @@
 #     which reads it back and compares it with the text before it is kept); every .qchar and
 #     .rockf as a losslessly packed .vpk (engine/seg_pack.h, checked byte for byte).
 #     The two cast.vsi archives index the NPC rigs and hold these VPKs as independent compressed records.
-#   - the place packages' packed index, assets/places/places.index, written here from the STAGED packages
+#   - the place packages' packed index, levels/city/places/places.index, written here from the STAGED packages
 #     (build/vibe_placepack.exe --index; engine/place_package.h "THE PACKED INDEX"): the game reads that one file at
 #     start-up instead of every package's manifest. One lying in the tree is never copied (it may be out of date;
 #     the game would notice and read the folders - place_package::index_fresh - but a release ships a fresh one);
-#   - the road network, assets/world/home.roadnet, baked again from the STAGED tree (build/vibe_roadbake.exe;
+#   - the road network, levels/city/world/home.roadnet, baked again from the STAGED tree (build/vibe_roadbake.exe;
 #     engine/highway_roadnet.h): the game reads it instead of searching the roads at start-up;
 #   - the exe and build/shaders/*.spv (from build_ship/ when it exists, else build/), the upscaler / latency DLLs and Vibe.cmd from the
 #     previous staging folder; docs/screenshots, LICENSE, README.md.
@@ -105,7 +105,7 @@ fi
 LIST=$(mktemp)
 # (assets/people_mh: the MetaHuman people, git-ignored - the licence keeps them out of the public repo - cooked here by
 #  tools/character/make_mh_people.py; a release ships them when this tree has them, with the notice below)
-{ git ls-files assets docs/screenshots LICENSE README.md THIRD_PARTY.md world_sources.txt third_party/ommlod/LICENSE third_party/ommlod/meshoptimizer/LICENSE.md vibe_settings.cfg.default
+{ git ls-files assets levels docs/screenshots LICENSE README.md THIRD_PARTY.md world_sources.txt third_party/ommlod/LICENSE third_party/ommlod/meshoptimizer/LICENSE.md vibe_settings.cfg.default
   if [ -f assets/loader/haasnoot.bin ]; then echo assets/loader/haasnoot.bin; fi
   (cd "$PREV" && find assets -type f)
   if [ -d assets/people_mh ]; then find assets/people_mh -type f ! -name "*.log"; fi
@@ -172,15 +172,17 @@ for f in $PACK_TEX; do
 done
 
 # The place packages' packed index, from the packages as they were staged (their files ship as they are, above).
-if [ -d "$DEST/assets/places" ]; then
-  "$PLACEPACK" --index "$DEST/assets/places" | sed "s|^.*/assets/|  assets/|"
-  "$PLACEPACK" --check "$DEST/assets/places" | sed "s|^.*/assets/|  assets/|"
+# (the city is a level of its own, levels/city: a release without it would start on the bare planet)
+[ -f "$DEST/levels/city/level.txt" ] && [ -f "$DEST/levels/city/world/home.places" ] || { echo "levels/city is not in the release - not staged"; exit 1; }
+if [ -d "$DEST/levels/city/places" ]; then
+  "$PLACEPACK" --index "$DEST/levels/city/places" | sed "s|^.*/levels/|  levels/|"
+  "$PLACEPACK" --check "$DEST/levels/city/places" | sed "s|^.*/levels/|  levels/|"
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "the places' packed index was not written, or is not what the staged packages hold - not staged"; exit 1; }
 fi
 # The road network as data (engine/highway_roadnet.h): written AGAIN from the staged tree (its places, its index, its
 # track), so that its signature is the release's own - a stale file would only make the game search at every start,
 # but a release ships a fresh one. vibe_roadbake runs the game's builder and reads the file back bit for bit.
-( cd "$DEST" && "$ROADBAKE" ) | grep -E "home.roadnet|not " | sed "s|^.*/assets/|  assets/|"
+( cd "$DEST" && "$ROADBAKE" ) | grep -E "home.roadnet|not " | sed "s|^.*/levels/|  levels/|"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "the road network was not baked - not staged"; exit 1; }
 
 mkdir -p "$DEST/build/shaders"

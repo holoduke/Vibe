@@ -1,6 +1,6 @@
 # The service station's FINE DETAIL, a second layer over make_gasstation.py's model (2026-12-03):
 #   blender -b --python tools/gasstation/make_station_detail.py
-# Output (assets/gasstation/):
+# Output (levels/city/gasstation/):
 #   detail.mesh   one block per ZONE and material ("mesh <zone>.<material> <triangles>", the format of
 #                 gasstation.mesh). A zone is a part of the plot - the diner's two halves, the shop's two, the
 #                 forecourt, the front walk, the lots north and south, the signs of light - that the game shows

@@ -1,4 +1,4 @@
-// The dirt race track (src/engine/race_track.h, assets/world/home.track): the file reads, the lap is what the owner
+// The dirt race track (src/engine/race_track.h, levels/city/world/home.track): the file reads, the lap is what the owner
 // asked for (length, fall, hairpins, an off-camber corner, jumps), its delta is shaped as described, the grid stands
 // on the track - and THE BENCH: a cage car driven round the centre line, its jumps measured (take-off speed, flight,
 // the slope it lands on). `[track]`; the bench prints its numbers (`[track][bench]`).
@@ -25,7 +25,7 @@ const race_track::Track& home_track() {
     static bool done = false;
     if (!done) {
         std::string err;
-        const bool ok = race_track::load(VIBE_SOURCE_DIR "/assets/world/home.track", T, &err);
+        const bool ok = race_track::load(VIBE_SOURCE_DIR "/levels/city/world/home.track", T, &err);
         INFO(err);
         REQUIRE(ok);
         done = true;

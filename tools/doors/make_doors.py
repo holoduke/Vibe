@@ -1,7 +1,7 @@
 # The door kit (2026-12-04): run in Blender -
 #   blender -b --python tools/doors/make_doors.py
-# Writes assets/doors/kit.mesh (every door leaf of the world, each design once, with the frame it hangs in),
-# assets/doors/kit.txt (the designs' sizes) and assets/doors/kit.blend.
+# Writes levels/city/doors/kit.mesh (every door leaf of the world, each design once, with the frame it hangs in),
+# levels/city/doors/kit.txt (the designs' sizes) and levels/city/doors/kit.blend.
 #
 # The owner: "all doors in the game should be open or closed. and with 'e' we can open doors." A door is ONE
 # kind of thing everywhere (src/npc/door.h, vk_engine/doors.cpp): the building's script says where a door hangs
@@ -22,7 +22,7 @@ import bpy, bmesh, math, os
 _here = os.path.dirname(os.path.abspath(__file__))
 _src = open(os.path.join(os.path.dirname(_here), 'signal', 'make_signal.py')).read()
 exec(_src[:_src.index('\n# The heads:')])       # (the helpers: tri, quad, quad2, box, rbox, cyl, write, to_blend, G)
-OUT = os.path.join(os.path.dirname(os.path.dirname(_here)), 'assets', 'doors')
+OUT = os.path.join(os.path.dirname(os.path.dirname(_here)), 'levels', 'city', 'doors')
 os.makedirs(OUT, exist_ok=True)
 
 SIZES = {}          # design -> (w, h, thick)

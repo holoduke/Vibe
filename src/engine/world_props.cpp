@@ -450,7 +450,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         if (wc::stream_distance(glm::vec2(x, z), P.water_level) < 2.0f) return true;      // (not in the stream: engine/water_course.h)
         if (world_track_works(x, z, 1.5f)) return true;                    // (not on a cut track's bed, ditch, cut bank or fill: highway.h in_track_works)
         // (not on a hand-made place that keeps the clutter off - the airfield, the quarry:
-        //  assets/world/home.places, layer "props"; engine/world_places.h)
+        //  levels/city/world/home.places, layer "props"; engine/world_places.h)
         if (PL.blocked(props_layer, x, z, 0.0f)) return true;
         static const bool kSandGround = std::getenv("VIBE_NO_SANDSTONE_GROUND") == nullptr;      // (asked once: the question to the environment was in every try)
         if (kSandGround && rockf::sand_ground(x, z) > 0.0f) return true;   // (the white sandstone country is bare, its soft edge too: vk_engine/rock_sandstone.h)

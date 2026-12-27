@@ -30,7 +30,7 @@ namespace {
 const glm::vec2 kOrigin(1200.0f, -450.0f);
 TaxiNet the_net() {
     TaxiNet n;
-    REQUIRE(n.load(std::string(VIBE_SOURCE_DIR) + "/assets/airfield/taxi.net", kOrigin));
+    REQUIRE(n.load(std::string(VIBE_SOURCE_DIR) + "/levels/city/airfield/taxi.net", kOrigin));
     return n;
 }
 npc::VBox outline(const TaxiSim& S, int k) {
@@ -371,7 +371,7 @@ TEST_CASE("A runway incursion after clearance triggers a continuous climb and a 
 }
 
 TEST_CASE("Regional jet glazing sits in open frames on both sides of the aircraft", "[airfield]") {
-    const auto parts = game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/airfield/regional.mesh");
+    const auto parts = game::load_mesh_groups(VIBE_SOURCE_DIR "/levels/city/airfield/regional.mesh");
     // Probe the visible surface through the middle of each opening in aircraft space.
     // Back faces are culled in the game. A buried or reversed pane fails this test.
     auto surface = [&](glm::vec3 eye, glm::vec3 dir, bool boarding = false) {
@@ -418,7 +418,7 @@ TEST_CASE("Regional jet glazing sits in open frames on both sides of the aircraf
 }
 
 TEST_CASE("Parked service vehicles leave the passenger stand and connector clear", "[airfield][taxi]") {
-    std::ifstream spots(std::string(VIBE_SOURCE_DIR)+"/assets/airfield/vehicles.spots");
+    std::ifstream spots(std::string(VIBE_SOURCE_DIR)+"/levels/city/airfield/vehicles.spots");
     REQUIRE(spots.good());
     bool tender=false;
     for (std::string line;std::getline(spots,line);) {
@@ -486,8 +486,8 @@ TEST_CASE("A passenger boards inside, follows the aisle through takeoff and exit
 
 TEST_CASE("The shuttle and passengers have actual world slots even at maximum traffic", "[taxi][airfield]") {
     npc::World world;
-    REQUIRE(world.load_site(std::string(VIBE_SOURCE_DIR)+"/assets/places/service_station/gasstation.nav",glm::vec3(0)));
-    REQUIRE(world.add_site(std::string(VIBE_SOURCE_DIR)+"/assets/places/airfield/airfield.nav",glm::vec3(1300,66,-500)));
+    REQUIRE(world.load_site(std::string(VIBE_SOURCE_DIR)+"/levels/city/places/service_station/gasstation.nav",glm::vec3(0)));
+    REQUIRE(world.add_site(std::string(VIBE_SOURCE_DIR)+"/levels/city/places/airfield/airfield.nav",glm::vec3(1300,66,-500)));
     npc::Road road;
     road.length=18000;
     road.at=[](float s,glm::vec3& p,glm::vec2& d) {
@@ -722,7 +722,7 @@ TEST_CASE("GH-08 turbine loudness follows fan rpm and its rear exhaust", "[airfi
 
 TEST_CASE("The airside hall has headroom, seats and a clear two-way walk to the shuttle", "[airfield][taxi]") {
     using R = npc::Regional;
-    std::ifstream input(VIBE_SOURCE_DIR "/assets/places/airfield/airfield.col");
+    std::ifstream input(VIBE_SOURCE_DIR "/levels/city/places/airfield/airfield.col");
     REQUIRE(input.good());
     struct Box { glm::vec3 lo, hi; };
     std::vector<Box> hall;

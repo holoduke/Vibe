@@ -2226,7 +2226,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
     const uint32_t women_pc = d == npc::Dress::Office ? 58u : d == npc::Dress::Civilian ? 48u : d == npc::Dress::Soldier ? 18u : d == npc::Dress::Beach ? 50u : 28u;
     const bool general = (dress & kDressGeneral) != 0;
     L.female = !general && ((person * 2246822519u) >> 13) % 100u < women_pc;
-    // (the beach bar's bartender is a woman: she has lines - assets/world/tideline.dialog, people/talk.cpp. Bits 7 + 3 of the look byte)
+    // (the beach bar's bartender is a woman: she has lines - levels/city/world/tideline.dialog, people/talk.cpp. Bits 7 + 3 of the look byte)
     if (d == npc::Dress::Beach && (((person - 1u) & 0x88u) == 0x88u)) L.female = true;
     L.head = r.pick(kPeopleFirstWoman);
     if (L.female) L.head = kPeopleFirstWoman + int(((person * 3266489917u) >> 11) % uint32_t(kPeopleHeads - kPeopleFirstWoman));

@@ -1,5 +1,5 @@
 # The masts over two lanes (2026-12-27, the hotel's junction): run in Blender -  blender -b --python tools/signal/make_mast.py
-# Writes, in assets/signal:
+# Writes, in levels/city/signal:
 #   mast2.mesh            the pole, a long braced arm and the cabinet - no heads
 #   head1.mesh            ONE head with its hanger, its middle lens at x 0: placed along the arm over its lane
 #   lamp1_<r|y|g>_<s|l|r>.mesh   that head's lit lens as an ARROW: straight on, left, right (signals.cpp draws the one that is on)

@@ -2068,7 +2068,7 @@ void place_bluff() {
 }
 
 // GANNET ROCK (2026-12-24, the owner: the rocks at the General's island are "too cartoony"). Its rock was a mesh of jointed columns of its own;
-// now its steep ground (assets/places/gannet/gannet.places) carries the cliff walls every other cliff has, and what the ground cannot
+// now its steep ground (levels/city/places/gannet/gannet.places) carries the cliff walls every other cliff has, and what the ground cannot
 // be stands here: sea stacks off its open sides, blocks fallen into the surf at the cliffs' feet, armour stone along the two moles.
 void place_gannet(const Env& env) {
     const glm::vec2 o(3500.0f, 830.0f);

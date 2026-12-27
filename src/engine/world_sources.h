@@ -2,7 +2,7 @@
 // WHERE THE WORLD'S PARTS COME FROM (2026-12-25; the owner: "we want to load parts of the world from external source. with data files").
 //
 // A part of the world is a PLACE PACKAGE (engine/place_package.h): a folder with a place.pkg. The game looks for them in
-//   1. assets/places           its own
+//   1. levels/city/places           its own
 //   2. the cache               what a remote has sent before
 //   3. worlds/                 beside the game: a folder dropped in there is in the world at the next start, nothing to set
 //   4. world_sources.txt       beside the game, one statement a line ('#' a comment):
@@ -35,7 +35,7 @@ struct Sources {
     std::string              remote;
     std::vector<std::string> without;
     std::vector<std::string> registers;
-    std::string              level;         // "" = the game's own (assets/), "none", or a folder
+    std::string              level;         // "" = the game's own (levels/city), "none", or a folder
     bool                     villages = true;
     std::vector<std::string> problems;      // "line 3: ..."
     bool leaves_out(std::string_view id) const {

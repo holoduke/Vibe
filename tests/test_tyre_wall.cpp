@@ -1,5 +1,5 @@
 // THE TYRE WALLS (engine/tyre_wall.h; vk_engine/places/tyre_walls.cpp; tools/track/make_tyre_barrier.py ->
-// assets/track/tyres.mesh): a tyre's inertia, the blow that breaks a stack, the split, rolling and scrubbing on
+// levels/city/track/tyres.mesh): a tyre's inertia, the blow that breaks a stack, the split, rolling and scrubbing on
 // dirt, rest, putting back, a bolt against a tyre, the network's form, and the model's levels of detail.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -168,7 +168,7 @@ TEST_CASE("the walls are red and white in turn, now and then a black tyre", "[ty
 }
 
 TEST_CASE("the tyre model: triangles a tyre and its levels of detail", "[tyres]") {
-    std::ifstream f("assets/track/tyres.mesh");
+    std::ifstream f("levels/city/track/tyres.mesh");
     REQUIRE(f.good());
     // per piece: its vertices (welded by value) and indices
     struct P { std::vector<Vertex> v; std::vector<uint32_t> i; std::map<std::string, uint32_t> seen; };

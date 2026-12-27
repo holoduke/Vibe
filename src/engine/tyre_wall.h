@@ -5,7 +5,7 @@
 //
 // The rules, no engine types (tests: tests/test_tyre_wall.cpp, tag [tyres]); the game's side is
 // vk_engine/places/tyre_walls.cpp (the stacks, the physics' bodies, drawing, the network), the model
-// tools/track/make_tyre_barrier.py -> assets/track/tyres.mesh; docs/ARCHITECTURE.md "The tyre walls".
+// tools/track/make_tyre_barrier.py -> levels/city/track/tyres.mesh; docs/ARCHITECTURE.md "The tyre walls".
 //
 //  * A TYRE is a used 205/55 R16: 0.63 m across, 0.205 m wide, 9.5 kg, hollow - its mass lies in the tread
 //    band and the sidewalls, so it turns harder than a solid disc of its size (inertia below). Rubber on dirt

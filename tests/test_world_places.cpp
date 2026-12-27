@@ -627,7 +627,7 @@ TEST_CASE("Gulls Eye keeps Use on the gun under the crosshair across the display
 
 TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", "[places][gallery]") {
     using M = impact_sparks::Mat;
-    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.col");
+    std::ifstream file(VIBE_SOURCE_DIR "/levels/city/places/gallery/gallery.col");
     REQUIRE(file.good());
     struct Box { glm::vec3 lo, hi; };
     std::vector<Box> boxes;
@@ -674,7 +674,7 @@ TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", 
 
 TEST_CASE("Gulls Eye shots cut the card and dent the plate in the exported model", "[places][gallery]") {
     using namespace vibe::gallery_targets;
-    const auto groups = game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.mesh");
+    const auto groups = game::load_mesh_groups(VIBE_SOURCE_DIR "/levels/city/places/gallery/gallery.mesh");
     Range range;
     for (int id=0; id<count; ++id) {
         const auto c=centre(id);
@@ -884,7 +884,7 @@ TEST_CASE("Westvale keeps the entrance level and the forest outside the working 
 TEST_CASE("Westvale Auto Salvage has a clear intake on the way into the dump", "[places][salvage]") {
     place_package::Package pkg;
     std::string err;
-    const bool loaded=place_package::load(VIBE_SOURCE_DIR "/assets/places/westvale_salvage",pkg,&err,true);
+    const bool loaded=place_package::load(VIBE_SOURCE_DIR "/levels/city/places/westvale_salvage",pkg,&err,true);
     INFO(err);
     REQUIRE(loaded);
     CHECK(pkg.streamed());
@@ -914,7 +914,7 @@ TEST_CASE("Westvale Auto Salvage has a clear intake on the way into the dump", "
     }
     // Read the shipped sidecar, including the space swept by the load as
     // it rolls off the truck and the lower clearance underneath the press.
-    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/westvale_salvage/yard.col");
+    std::ifstream file(VIBE_SOURCE_DIR "/levels/city/places/westvale_salvage/yard.col");
     REQUIRE(file.good());
     bool floor=false, drive=false;
     int solids=0;
@@ -943,7 +943,7 @@ TEST_CASE("Westvale Auto Salvage has a clear intake on the way into the dump", "
 TEST_CASE("Southside Auto Repair has its own entrance and a map marker near the fire station", "[garage][places]") {
     place_package::Package pkg;
     std::string err;
-    const bool loaded=place_package::load(VIBE_SOURCE_DIR "/assets/places/south_garage",pkg,&err,true);
+    const bool loaded=place_package::load(VIBE_SOURCE_DIR "/levels/city/places/south_garage",pkg,&err,true);
     INFO(err);
     REQUIRE(loaded);
     CHECK(pkg.streamed());
@@ -961,7 +961,7 @@ TEST_CASE("Southside Auto Repair has its own entrance and a map marker near the 
     CHECK(poi.kind==game::worldmap::Poi::Garage);
     // A six metre wide, four metre tall route reaches the entire lift
     // and continues to the return lane around the back of the shop.
-    std::istringstream col(test::read_text(VIBE_SOURCE_DIR "/assets/places/south_garage/garage.col"));
+    std::istringstream col(test::read_text(VIBE_SOURCE_DIR "/levels/city/places/south_garage/garage.col"));
     int boxes=0;
     bool pad=false;
     for (std::string line; std::getline(col,line);) {
@@ -1015,7 +1015,7 @@ TEST_CASE("places: West Court opens onto the hotel and both training rooms", "[p
     place_package::Package pkg;
     std::string err;
     INFO(err);
-    REQUIRE(place_package::load(VIBE_SOURCE_DIR "/assets/places/sports", pkg, &err, true));
+    REQUIRE(place_package::load(VIBE_SOURCE_DIR "/levels/city/places/sports", pkg, &err, true));
     CHECK(pkg.streamed());
     CHECK(pkg.levels.size() == 3);
     for (auto [name, slot] : {std::pair{"turf",-68}, {"lagoon",-69}, {"floor",-70}}) {
@@ -1038,7 +1038,7 @@ TEST_CASE("places: West Court opens onto the hotel and both training rooms", "[p
     CHECK(R.ground(40.f,1492.f,p.z) == 40.f);
     CHECK_FALSE(R.blocked(R.layer("rocks"),1517.f,p.z,0.f));
     // Keep an adult-width path through the glass walls, desks and structural columns.
-    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/sports/club.col");
+    std::ifstream file(VIBE_SOURCE_DIR "/levels/city/places/sports/club.col");
     REQUIRE(file.good());
     int boxes = 0;
     for (std::string line; std::getline(file,line);) {
@@ -1058,7 +1058,7 @@ TEST_CASE("places: West Court opens onto the hotel and both training rooms", "[p
 TEST_CASE("places: Gannet Rock shelters a deep channel two km east of the pad", "[places][gannet][package]") {
     place_package::Package pkg;
     std::string err;
-    const bool loaded = place_package::load(VIBE_SOURCE_DIR "/assets/places/gannet", pkg, &err, true);
+    const bool loaded = place_package::load(VIBE_SOURCE_DIR "/levels/city/places/gannet", pkg, &err, true);
     INFO(err);
     REQUIRE(loaded);
     CHECK(pkg.streamed());
@@ -1459,7 +1459,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     REQUIRE(R.parse(test::home_level_text(false), &err));
     REQUIRE(Rr.parse(test::home_level_text(true), &err));
     // THE GROUND ITSELF: this number was taken from origin/main e7f2ccd9, where every block stood in
-    // assets/world/home.places in the file's order (the ground, the ground as drawn and the woods at 625 points over
+    // levels/city/world/home.places in the file's order (the ground, the ground as drawn and the woods at 625 points over
     // every shape's box, to the millimetre). A level designer who changes a shape on purpose writes the new number.
     size_t n = 0;
     const uint64_t print = ground_print(R, &n);
@@ -1525,14 +1525,14 @@ TEST_CASE("places: the old cabin has no light of its own", "[places][package][ca
     place_package::Package pkg;
     std::string err;
     INFO(err);
-    REQUIRE(place_package::load(VIBE_SOURCE_DIR "/assets/places/old_shed", pkg, &err, true));
+    REQUIRE(place_package::load(VIBE_SOURCE_DIR "/levels/city/places/old_shed", pkg, &err, true));
     // (2026-12-25, the owner: "make it just dark in the shed": its lantern is lit by hand - places/strongbox.cpp)
     CHECK_FALSE(pkg.roomlights);
-    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/old_shed/old_shed.col");
+    std::ifstream file(VIBE_SOURCE_DIR "/levels/city/places/old_shed/old_shed.col");
     REQUIRE(file.good());
     for (std::string line; std::getline(file, line);) CHECK(line.rfind("light", 0) != 0);
     // Every group of both models has its material.
-    for (const char* name : {"/assets/places/old_shed/old_shed.mesh", "/assets/places/old_shed/inside.mesh"}) {
+    for (const char* name : {"/levels/city/places/old_shed/old_shed.mesh", "/levels/city/places/old_shed/inside.mesh"}) {
         std::ifstream mesh(std::string(VIBE_SOURCE_DIR) + name);
         REQUIRE(mesh.good());
         for (std::string line; std::getline(mesh, line);) {

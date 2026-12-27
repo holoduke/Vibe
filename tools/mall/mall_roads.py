@@ -1,7 +1,7 @@
 # KESTREL COURT, OUTSIDE ITS PLOT (2026-12-10, agent "mallroad") - read by make_mall.py into its own namespace (exec), so
 # it uses that script's frame (X, Y, Z up from the terrace; game x = X, z = -Y since 2026-12-11), its levels, sets and writers.
 #
-# What stands and is painted ALONG THE CENTRE'S TWO ROADS (assets/places/mall/mall.roads: `mall/main` off the south
+# What stands and is painted ALONG THE CENTRE'S TWO ROADS (levels/city/places/mall/mall.roads: `mall/main` off the south
 # highway at the road works depot's crossroads, `mall/west` off the coast road - since 2026-12-11 - asphalt, lines and give-way dashes are the ground's, drawn by the road
 # system): kerbed pavements raised 12 cm with dropped kerbs, zebra crossings, stop lines and arrows, the splitter
 # island with the entrance sign before the main gate, street lamps, direction signs, trees on the verges - and the
@@ -258,7 +258,7 @@ def direction_sign(wx, wz, face, lines):
         text('sign_w', body, size, (X + d[0], Y + d[1], Z + 3.35 - i * 0.62), face, 0.0, 0.8)
 
 DEPOT_ORG = (1581.0, 53.0, 2025.0)           # the road works depot's origin (works_depot/depot.places `at`): its arm's marks go in its sidecar
-DEPOT_MARKS = []                             # (lines for assets/places/works_depot/depot.col: make_mall.py writes them there)
+DEPOT_MARKS = []                             # (lines for levels/city/places/works_depot/depot.col: make_mall.py writes them there)
 
 
 def mark(kind, wx, wz, yaw, *more, depot=False):

@@ -2,6 +2,7 @@
 #include "engine/audio_tap.h"
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
+#include "engine/resource.h"
 #include "engine/jobs.h"
 #include "engine/sound_dsp.h"
 #include "engine/wav_capture.h"
@@ -734,7 +735,7 @@ std::vector<float> AudioEngine::clip_pcm(ClipID id, int rate) const {
 bool AudioEngine::decode_file(const char* path, int& rate, int& channels, std::vector<int16_t>& pcm) {
     ma_decoder_config cfg = ma_decoder_config_init(ma_format_s16, 0, 0);      // (0: the file's own channels and rate)
     ma_decoder dec;
-    if (ma_decoder_init_file(path, &cfg, &dec) != MA_SUCCESS) return false;
+    if (ma_decoder_init_file(res::where(path).c_str(), &cfg, &dec) != MA_SUCCESS) return false;
     rate = int(dec.outputSampleRate); channels = int(dec.outputChannels);
     pcm.clear();
     std::vector<int16_t> buf(size_t(16384) * size_t(channels > 0 ? channels : 1));
@@ -798,7 +799,7 @@ uint32_t AudioEngine::music_start(const std::string& path, float volume, float f
         else ++it;
     }
     ma_sound* s = new ma_sound;
-    if (ma_sound_init_from_file(&impl_->engine, path.c_str(), MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION,
+    if (ma_sound_init_from_file(&impl_->engine, res::where(path).c_str(), MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION,
                                 nullptr, nullptr, s) != MA_SUCCESS) {
         delete s;
         return 0;
@@ -919,7 +920,8 @@ void AudioEngine::Impl::take_clips() {
     }
 }
 
-void AudioEngine::load_clip(ClipID id, std::string_view path, bool soon) {
+void AudioEngine::load_clip(ClipID id, std::string_view name, bool soon) {
+    const std::string path = res::where(name);      // (a sound of the level lies in the level's folder)
     if (!impl_->ok) return;
     auto idx = static_cast<size_t>(id);
     if (idx >= static_cast<size_t>(ClipID::Count)) return;

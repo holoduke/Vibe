@@ -23,7 +23,7 @@ def load(p):
         _c[p] = np.frombuffer(r.stdout, np.float32).reshape(-1, 2).astype(np.float64)
     return _c[p]
 def find(n):
-    if n[0] == '@': return f'assets/story/{n[1:]}.ogg'
+    if n[0] == '@': return f'levels/city/story/{n[1:]}.ogg'
     for e in ('', '.wav', '.ogg', '.mp3'):
         if os.path.isfile(f'assets/sounds/{n}{e}'): return f'assets/sounds/{n}{e}'
     raise SystemExit('no sound ' + n)

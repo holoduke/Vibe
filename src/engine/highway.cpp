@@ -1091,7 +1091,7 @@ void build_data_roads(const std::string& parent, float wl) {
     }
 }
 
-// THE DIRT RACE TRACK (2026-12-04; engine/race_track.h, assets/world/home.track; docs/ARCHITECTURE.md "The dirt race
+// THE DIRT RACE TRACK (2026-12-04; engine/race_track.h, levels/city/world/home.track; docs/ARCHITECTURE.md "The dirt race
 // track"). Its loop and its access road are lines of this system of the width class kTrackK - a shelf at the file's
 // heights, drawn as dirt -, put AFTER every road: line_count() stops before them (g_road_count), so nothing that is
 // built along the roads (traffic, signs, rails, walls, rocks) is built along them. The access road leaves the road
@@ -1584,7 +1584,7 @@ void build_northbank() {
 // same inputs - the shipped bake is then not used until `vibe_roadbake` has written it again (the test
 // [roadbake] "the shipped bake" fails while a bake that claims today's inputs is not today's search).
 // 6 adds the paved circuit and access roads branching off the power station road.
-constexpr uint32_t kBuilderVersion = 12;         // (12: a lane of its own for every turn at Shoreside's junction (2026-12-27); 11: `lanes 2` in a roads file, the airfield's road a road of its own (2026-12-27); 10: the tower's junction with four lanes, its road ends at the gate plaza (2026-12-27, gate_junction.h); 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
+constexpr uint32_t kBuilderVersion = 12;         // (12: a lane of its own for every turn at Shoreside's junction (2026-12-27); 11: `lanes 2` in a roads file, the airfield's road a road of its own (2026-12-27); 10: the tower's junction with four lanes, its road ends at the gate plaza (2026-12-27, gate_junction.h); 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, levels/city/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
 constexpr uint32_t kBakeMagic = 0x42525656u;          // "VVRB"
 constexpr uint32_t kBakeFormat = 1;
 const char* g_source = "";                             // roadnet::source()
@@ -1753,7 +1753,7 @@ void build(float water_level) {
         g_ready.store(true, std::memory_order_release);
         return;
     }
-    const char* use = std::getenv("VIBE_ROAD_BAKE");          // VIBE_ROAD_BAKE=0: the road network is always searched, the baked file (assets/world/home.roadnet) is not read
+    const char* use = std::getenv("VIBE_ROAD_BAKE");          // VIBE_ROAD_BAKE=0: the road network is always searched, the baked file (levels/city/world/home.roadnet) is not read
     const bool verify = std::getenv("VIBE_ROAD_BAKE_VERIFY") != nullptr;      // VIBE_ROAD_BAKE_VERIFY=1: the roads are searched (timed), then read from the baked file as usual (timed) and the two states compared bit for bit in the log; the game goes on with the file's
     const bool outside = !world_sources::get().folders.empty() || !world_sources::get().remote.empty();
     std::string searched;

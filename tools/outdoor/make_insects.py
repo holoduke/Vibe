@@ -1,5 +1,5 @@
 """BUTTERFLIES AND THE BUMBLEBEE (engine/butterflies.h): 0 orange with black tips and white spots, 1 white with grey tips, 2 small blue, 3 the bee.
-  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_insects.py        -> assets/outdoor/insects.mesh
+  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_insects.py        -> levels/city/outdoor/insects.mesh
 Frame: x ahead, y to port, z up. Sets b<k> (body), l<k> r<k> (the wings of a side, flat; they turn about the body's axis). Life size."""
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]

@@ -55,7 +55,7 @@ bool net_audit_on() { static const bool on = std::getenv("VIBE_LOG_NET") != null
 void MultiplayerSys::net_audit(float dt) {
     // VIBE_DUMP_LEVEL=<path>: THE LEVEL AS THE SERVER MODULE NEEDS IT, written once the world stands (the road,
     // the sites, the lights, the booms - server/level.h). `vibe_server <path>` then runs the real station, road,
-    // lights and booms with no window. The file in the repository: assets/world/home.server.level - write it
+    // lights and booms with no window. The file in the repository: levels/city/world/home.server.level - write it
     // again when a road, a site, a light or a gate moved.
     if (static const char* dump = std::getenv("VIBE_DUMP_LEVEL"); dump && eng.npc_ && !eng.npc_->replica()) {
         static bool done = false;

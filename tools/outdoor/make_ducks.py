@@ -1,5 +1,5 @@
 """MALLARDS (engine/ducks.h): 0 the drake, 1 the hen, 2 a duckling.
-  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_ducks.py        -> assets/outdoor/ducks.mesh
+  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_ducks.py        -> levels/city/outdoor/ducks.mesh
 Frame: x ahead, y to port, z up, the origin amidships at the waterline. Sets b<k> body, h<k> neck and head (turns about NECK), f<k> the folded wings,
 l<k> r<k> the spread ones, flat (they turn about the body's axis at their root, ROOT_Y off the middle and ROOT_Z up). Life size."""
 from pathlib import Path

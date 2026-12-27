@@ -598,7 +598,7 @@ int clear_fall_beds(const Course& st, std::vector<float>& heights, int stride, g
 }
 
 // ---- The streams -----------------------------------------------------------------------------
-// Their guide lines are the level's data: assets/world/home.streams (the first, from the hillside east
+// Their guide lines are the level's data: levels/city/world/home.streams (the first, from the hillside east
 // of the castle, and the small rivers that came after it - the file says where and why). Each is laid
 // along the lowest ground near its guide line, with a slow sideways wander for its bends.
 namespace { Course g_stream; }
@@ -720,7 +720,7 @@ static bool lay_course(Course& c, const CourseDef& D, int ci, float wl0, const s
         //  follows the hollow's own valley straight south, the lowest ground of the height plan
         //  (VIBE_LOG_CUT grid): 80 m at (580, 160), 72 at (568, 184), 66 at (592, 208), into the old
         //  course at (586, 238).)
-        //  (the guide line: assets/world/home.streams, `stream castle_brook`)
+        //  (the guide line: levels/city/world/home.streams, `stream castle_brook`)
         const std::vector<glm::vec2>& C = D.guide;
         const int nc = int(C.size());
         // Catmull-Rom through the control points, as close as the scene block's points allow (about

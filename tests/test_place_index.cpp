@@ -207,7 +207,7 @@ TEST_CASE("place index: a folder's packed index gives the records its manifests 
 
 TEST_CASE("place index: every shipped package gives a record - a reach, its blocks, its roads", "[package][placeindex][packed]") {
     int with_places = 0, with_roads = 0;
-    for (const std::string& folder : place_package::folders(VIBE_SOURCE_DIR "/assets/places")) {
+    for (const std::string& folder : place_package::folders(VIBE_SOURCE_DIR "/levels/city/places")) {
         place_package::Record r;
         std::string err;
         INFO(folder);

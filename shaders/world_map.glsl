@@ -240,7 +240,7 @@ float wm_height_land(float a, vec2 wp, float wl) {
 // src/engine/terrain.cpp wm::pad and kLaunchSite* in terrain.h - keep in step).
 #include "quarry_region.glsl"   // (the sandstone quarry: its pit, benches, ramp, yard - src/engine/quarry.h; a `ground feature`, number 1)
 #include "beach_shore.glsl"     // (Shoreside beach's shoreface: its bed curves away into the deep - src/engine/beach.h shore_ground; a `ground feature`, number 2)
-// THE LEVEL'S GROUND SHAPES (src/engine/world_places.h; assets/world/home.places `ground`):
+// THE LEVEL'S GROUND SHAPES (src/engine/world_places.h; levels/city/world/home.places `ground`):
 // the terraces a level's places lay over the formula - the launch site's, the tower's and the
 // hospital's were functions here (wm_pad, wm_tower) with their numbers typed in. Now the
 // numbers come from the level's file through a storage buffer (GroundShapes below), and this is the

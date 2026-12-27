@@ -1,5 +1,5 @@
 # THE TYRE BARRIER (2026-12-05): run in Blender -  blender -b --python tools/track/make_tyre_barrier.py
-# Writes assets/track/tyres.mesh: one used car tyre (205/55 R16, 0.63 m across, 9.5 kg) lying flat, in six
+# Writes levels/city/track/tyres.mesh: one used car tyre (205/55 R16, 0.63 m across, 9.5 kg) lying flat, in six
 # looks, and the straps that hold a stack of 2, 3 or 4 of them. The game stacks them along the race track's
 # tight bends (vk_engine/places/race_track.cpp hands the wall over, places/tyre_walls.cpp builds the stacks, draws
 # them and lets them loose; the rules: engine/tyre_wall.h; docs/ARCHITECTURE.md "The tyre walls").
@@ -22,7 +22,7 @@
 # paint of the lower half, mud low down - more of both on the bottom tyre of a stack.
 import math, os, random
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'track')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'track')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 
@@ -343,5 +343,5 @@ total = write(os.path.join(OUT, 'tyres.mesh'))
 per = {}
 for g, v in G.items():
     p = g.split('|')[0]; per[p] = per.get(p, 0) + len(v) // 3
-print('assets/track/tyres.mesh: %d triangles, %d groups' % (total, len(G)))
+print('levels/city/track/tyres.mesh: %d triangles, %d groups' % (total, len(G)))
 for p in sorted(per): print('  %-8s %5d triangles' % (p, per[p]))

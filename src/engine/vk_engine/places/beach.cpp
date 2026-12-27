@@ -1,12 +1,12 @@
 // SHORESIDE'S BEACH in the game (2026-12-06; the owner: "a nice beach near the sea near the residential town.
 // Also with a cocktail bar. People on the beach (during the day; they leave in the evening)").
-// Where it lies and its numbers: engine/beach.h and the place `beach` of assets/world/home.places (its sand is a
-// `ground slope`; shaders/beach_place.glsl paints it). The model: tools/beach/make_beach.py -> assets/places/beach/
+// Where it lies and its numbers: engine/beach.h and the place `beach` of levels/city/world/home.places (its sand is a
+// `ground slope`; shaders/beach_place.glsl paints it). The model: tools/beach/make_beach.py -> levels/city/places/beach/
 // beach.mesh, .col, .nav. Its people are the NPC world's: beach.nav is an added site (npc_world.cpp; the day's
 // rule: beach.h `present`, npc/npc_people.cpp "THE BEACH").
 //
 //   place_beach        at start-up (rocket.cpp place_launch_site, after the station): only what is BEHAVIOUR. Since
-//                      2026-12-09 the beach is a place package (assets/places/beach/place.pkg): its model, colliders,
+//                      2026-12-09 the beach is a place package (levels/city/places/beach/place.pkg): its model, colliders,
 //                      roofs, walks and plants are streamed by package_stream.cpp, its materials are the manifest's.
 //                      Here: the lamps as small lights of their kinds (`lamps code` in the manifest), the neon signs'
 //                      boxes, the speakers' place, the evening's rig (party.col).
@@ -47,7 +47,7 @@ namespace {
 
 glm::vec3 g_sound(0.0f);
 void party_read(glm::vec3 base, std::vector<collision::AABB>& boxes);
-// THE MATERIALS ARE THE PACKAGE'S (assets/places/beach/place.pkg `material` lines; until 2026-12-09 a table here).
+// THE MATERIALS ARE THE PACKAGE'S (levels/city/places/beach/place.pkg `material` lines; until 2026-12-09 a table here).
 // The model itself is streamed by the one loader of all packages (package_stream.cpp); only the evening's moving
 // parts (party_dyn.mesh) are dressed here, by the same lines.
 const place_package::Package* beach_pkg() {
@@ -128,7 +128,7 @@ void TownLifeSys::place_beach() {
     const bool lg = std::getenv("VIBE_LOG_BEACH") != nullptr;           // what was placed; with the NPC world: who is on the beach and what they do
     const place_package::Package* pk = beach_pkg();
     if (!pk) { log::warnf("[beach] no place package `beach` (assets/places/beach) - no beach bar's lamps, no evening"); return; }
-    const glm::vec3 base = places::home().origin("beach");      // (assets/world/home.places)
+    const glm::vec3 base = places::home().origin("beach");      // (levels/city/world/home.places)
     // THE EVENING's kit (make_party.py): party.col says where its lamps are; what stands still of it is the package's
     party_read(base, eng.world_.aabbs);
     int lights = 0;
@@ -172,7 +172,7 @@ bool beach_sound_place(glm::vec3& p) { p = g_sound; return g_sound != glm::vec3(
 // lighting effects"). The rules are engine/beach_party.h (the programme, the beat, colours, where a head points);
 // the music and the beat of this frame are places/beach_music.cpp's (beach_party_now()).
 //
-// THE KIT is tools/beach/make_party.py's: assets/places/beach/party.mesh (what stands still: the truss over the stage,
+// THE KIT is tools/beach/make_party.py's: levels/city/places/beach/party.mesh (what stands still: the truss over the stage,
 // the lamps' housings, the DJ's things, tiki torches and two fire bowls on the sand - read by place_beach with the
 // beach's own model), party_dyn.mesh (what moves or changes colour: a moving head and its lens, the mirror ball,
 // each PAR's lens, the LED strips' faces, four groups of little bulbs, the embers, the lanterns' flames) and

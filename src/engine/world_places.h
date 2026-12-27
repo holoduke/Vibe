@@ -4,7 +4,7 @@
 // The world is made of four things, in this order:
 //   1. the FORMULA   - the planet's ground, woods and water by rule (code; the same everywhere)
 //   2. the PLACES    - what somebody put there: a castle, a station, an airfield. Each is a block
-//                      in the level's file (assets/world/<level>.places): where it is, its outline,
+//                      in the level's file (levels/city/world/<level>.places): where it is, its outline,
 //                      and its CLAIMS - what it asks of the rules round it ("no rocks within 12 m")
 //   3. the RULES     - procedural placement (rocks, trees, props, grass). A rule never names a
 //                      place: it asks this registry "is something here that claims my layer?"
@@ -285,7 +285,7 @@ private:
     bool loaded_ = false;
 };
 
-// Home's places (assets/world/home.places), read at the first call; the outlines still in
+// Home's places (levels/city/world/home.places), read at the first call; the outlines still in
 // code (the airfield's, the quarry's) are given to it there. Any thread once it has returned.
 const Registry& home();
 // A PACKAGE THAT ARRIVES WHILE THE GAME RUNS: its blocks join home's level - the whole text is parsed again with them

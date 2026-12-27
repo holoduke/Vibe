@@ -16,7 +16,7 @@
 // logged with their places but kept (to see what was there).
 //
 // No placement is cached on disk: every rock list is made from the road network at start-up or as its cell streams
-// in, so a changed network (assets/world/home.roadnet) moves the rocks with it.
+// in, so a changed network (levels/city/world/home.roadnet) moves the rocks with it.
 // tests/test_road_clear.cpp holds the rule to every line of the shipped network.
 #include "engine/airfield.h"
 #include "engine/highway.h"

@@ -1,7 +1,7 @@
 #pragma once
 // POWER LINES AS DATA (2026-12-06; the owner: "make powerlines. make them high quality").
 //
-// A level's overhead lines are a file (assets/world/<level>.powerlines), not code: every line is a list of
+// A level's overhead lines are a file (levels/city/world/<level>.powerlines), not code: every line is a list of
 // waypoints, and the towers between them are STOOD BY RULE - so a new line is a few numbers, and a thousand
 // towers cost what ten do to describe. No engine types here: tests/test_power_line.cpp drives it bare.
 //
@@ -137,7 +137,7 @@ inline bool parse(std::istream& in, File& out, std::string* err = nullptr) {
 }
 
 // ---------------------------------------------------------------- kinds and supports
-// A kind of support as tools/power/make_pylons.py wrote it (assets/power/pylons.def), in its own frame:
+// A kind of support as tools/power/make_pylons.py wrote it (levels/city/power/pylons.def), in its own frame:
 // x across the line, y up, z along it.
 struct KindDef {
     std::string name;

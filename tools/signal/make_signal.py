@@ -1,5 +1,5 @@
 # Traffic lights (2026-12-02): run in Blender -  blender -b --python tools/signal/make_signal.py
-# Writes assets/signal/signal.mesh (the pole, its mast arm, two heads with dark lenses) and
+# Writes levels/city/signal/signal.mesh (the pole, its mast arm, two heads with dark lenses) and
 # lamp_r.mesh / lamp_y.mesh / lamp_g.mesh (the lit lenses of both heads: the engine draws the one
 # that is on - vk_engine/signals.cpp), and signal.blend.
 # Origin: the pole's foot, on the right-hand verge. The traffic it faces drives toward +Y; the
@@ -8,7 +8,7 @@
 import bpy, bmesh, math, os
 from mathutils import Vector, Matrix
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'signal')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'signal')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 G = {}

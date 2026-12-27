@@ -185,7 +185,7 @@ Hooks: `VIBE_LOG_EYE`, `VIBE_TEST_WALK=run|walk` (new values; `1` and `sprint` a
 ## Talking to people (2026-12-07)
 
 - (2026-12-07) **Dialogue with film cuts** (the owner: walk up to the beach-bar keeper, E, "Hello stranger, how can I help you?",
-  three choices, the camera cutting film-style on each line). *Words*: `assets/world/tideline.dialog` - a plain text format
+  three choices, the camera cutting film-style on each line). *Words*: `levels/city/world/tideline.dialog` - a plain text format
   (`dialog / who / name / role / start`, then `node` blocks of `say / mood / gesture / shot / sound / hold`,
   `choice <text> [| <note>] -> <node>`, `next`, `pay <n> [else <node>]`, `cash`, `serve`, `end`); parsed and checked by
   `game/dialog.h` (every reference exists, an end is reachable; tests `[dialog]`). The drinks are the menu boards' own
@@ -247,7 +247,7 @@ Hooks: `VIBE_LOG_EYE`, `VIBE_TEST_WALK=run|walk` (new values; `1` and `sprint` a
   completely different. First she says 'How can I help?' ... This time I also want that our player speaks. Male voice,
   tough guy, slow voice"; then "we need voice and also lip sync", "a bit more with closed lips, it's overly open now",
   "really make sure the lip sync is super realistic").
-  - *The tree* (`assets/world/tideline.dialog`): "How can I help?" -> **Drinks** (the three drinks as before, paid and
+  - *The tree* (`levels/city/world/tideline.dialog`): "How can I help?" -> **Drinks** (the three drinks as before, paid and
     served) | **Tell me more about this place** -> "What about the beachfront?" (the bar, the sea, the lounge music,
     the boardwalk) / "What can we do here in the neighbourhood?" (dirt racing at the track, the rocket from the launch
     site; then the shopping centre and the castle by the river) / back | **Can you give me your number?** (a smiling
@@ -469,8 +469,8 @@ movements." The rules and their numbers are one file, `engine/talk_calm.h` (test
 The owner: "military guards with guns at all checkpoints", "make all people have the new human models", "some attractive
 girls at the bar and beach, proper models with variations".
 - **ARMED GUARDS** (`npc/npc.h` "ARMED GUARDS", `npc/npc_people.cpp` Guard, `vk_engine/npc_world.cpp`). The checkpoints are the
-  sites' `guard` spots: the airbase's gate (`assets/places/airfield/airfield.nav`, 5 spots, a guard on 4), the launch site's
-  gate (`assets/places/launch_site/gate.nav`, 5 / 4), the power station's lock and fence (`station.nav`, 22 / 21; four of them at the
+  sites' `guard` spots: the airbase's gate (`levels/city/places/airfield/airfield.nav`, 5 spots, a guard on 4), the launch site's
+  gate (`levels/city/places/launch_site/gate.nav`, 5 / 4), the power station's lock and fence (`station.nav`, 22 / 21; four of them at the
   gate's lock) - at least two guards at every gate. (The tower's car park boom and the tow yard are no checkpoints: no guards.)
   - A guard is AT HIS POST: the spot he was made on, 4 - 10 minutes at a time, then the same spot again (no more walks to
     the guard house's seat or to another post). Style `npc::kStyleGuard` (15): no stance clip, no fidgets, no clip over
@@ -838,7 +838,7 @@ hero's hold from the front and the side; his own view ("the left hand lies flat 
      limb guard) and lowered the chair seats' boxes 6 cm under the thighs: kept.
   2. *The food court's chairs stood the wrong way round* (`tools/mall/mall_inside.py chair_at`): the chair template already
      faces +x and was turned half round more - every chair's back toward its table, the sitter (who faces the table)
-     with his legs through the back. Regenerated: `assets/places/mall/mall_in.mesh` + `mall_in.2.mesh` (blender -b
+     with his legs through the back. Regenerated: `levels/city/places/mall/mall_in.mesh` + `mall_in.2.mesh` (blender -b
      --python tools/mall/make_mall.py with VIBE_ROADBAKE set; nav, colliders and shelves unchanged).
 - **Pictures** (guns3): `build/trshot/guns3_r2_*.png` (the hero from outside with both guns, empty hands, lowered; the own view of
   three bodies at the ready and aimed; the tablet; seats; guards, an officer, an armed guard aiming) and

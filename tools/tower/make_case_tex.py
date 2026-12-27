@@ -1,4 +1,4 @@
-# The evidence wall of apartment 3304 and its pictures: ONE sheet, assets/places/tower/tex/case.jpg (texture slot kTexCase),
+# The evidence wall of apartment 3304 and its pictures: ONE sheet, levels/city/places/tower/tex/case.jpg (texture slot kTexCase),
 # and tools/tower/case_cells.json - where each picture lies on it: name: [u0, v0, u1, v1, pixels wide, pixels high].
 # Every photograph is a picture of the game itself (tools/tower/case_src/*.jpg); papers, map and handwriting are drawn here.
 # Run:  python tools/tower/make_case_tex.py [sheet.png]     (needs Pillow; then make_tower.py -- --salon-only)
@@ -214,6 +214,6 @@ for n in sorted(S, key=lambda n: -S[n].size[1]):
     sheet.paste(im.resize((w + 20, h + 20)), (x - 10, y - 10)); sheet.paste(im, (x, y))
     cells[n] = [round((x + 1) / N, 6), round((y + 1) / N, 6), round((x + w - 1) / N, 6), round((y + h - 1) / N, 6), w, h]
 print('ends at', max(sky), 'of', N, len(S), 'pictures')
-sheet.save(os.path.join(ROOT, 'assets', 'places', 'tower', 'tex', 'case.jpg'), quality=91, subsampling=0)
+sheet.save(os.path.join(ROOT, 'levels', 'city', 'places', 'tower', 'tex', 'case.jpg'), quality=91, subsampling=0)
 with open(os.path.join(HERE, 'case_cells.json'), 'w', newline='\n') as f: f.write('{\n' + ',\n'.join(' %s: %s' % (json.dumps(k), json.dumps(cells[k])) for k in sorted(cells)) + '\n}\n')
 if len(sys.argv) > 1: sheet.resize((1600, 1600), Image.LANCZOS).save(sys.argv[1])

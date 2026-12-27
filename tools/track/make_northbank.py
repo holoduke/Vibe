@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 exec((ROOT / "tools/power/power_lib.py").read_text(encoding="utf-8"))
-DEST = ROOT / "assets/places/northbank"
+DEST = ROOT / "levels/city/places/northbank"
 BAKER = ROOT / (sys.argv[sys.argv.index("--")+1] if "--" in sys.argv else "build/vibe_roadbake.exe")
 X,Y,Z = Vector((1,0,0)),Vector((0,1,0)),Vector((0,0,1))
 origin = (680,60,-3600)

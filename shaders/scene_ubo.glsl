@@ -204,7 +204,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   river_piers_u[16];
     vec4   fall_mist[8];        // the waterfalls' feet near the eye: xyz the pool at the foot, w half width (water_fx.cpp fall_mist_fill)
     vec4   fall_mist_s[2];      // ... how strongly each mists (0: none), four a vec4 (froxel_fog.comp: the mist is in the fog volume)   // the current at each stone (m/s), four a vec4 (water_fx.cpp river_piers_fill): its wave train's length and height are the stone's, not the pixel's
-    // The streams (engine/water_course.h; shaders/water_course.glsl; their lines: assets/world/home.streams):
+    // The streams (engine/water_course.h; shaders/water_course.glsl; their lines: levels/city/world/home.streams):
     // stream_info.x = points in use (all courses), .y / .z = the first course's depth at the spring / the
     // mouth, .w = courses; per course c: stream_course[c] = the union of its boxes (min x z, max x z),
     // stream_crange[c] = its first point, last point, first box, boxes, stream_cdepth[c] = its depth at
@@ -438,7 +438,7 @@ float scene_snow() { return floor(scene.ripple_info.z) / 255.0; }
 // The stream's upper reach (engine/water_course.cpp: it rises at ~106 m, above the summer snow line
 // of 70 - 90 m) runs in a valley the snow has left (2026-11-27, the owner: it ran through snow in
 // summer). 1 = snow may lie here, 0 = within 18 m of the stream's line, all of it again by 55 m.
-// Every course (assets/world/home.streams), only within their boxes. Used by every summer snow
+// Every course (levels/city/world/home.streams), only within their boxes. Used by every summer snow
 // line: the ground (getMaterial), stones (scatter.frag), rock formations (rock_form.glsl), meshes'
 // accumulation (cube_main_surfaces.glsl).
 // (the squared metres from p to the nearest course's line, `reach` squared when further: each course's

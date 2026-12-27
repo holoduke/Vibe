@@ -198,7 +198,7 @@ void RocksSys::rockf_poll() {
         // (the keep-out, given the boxes to keep clear of: the world's own for the placement here; a
         //  copy of those round a cell for the cliff walls, made on a worker: rock_cliffs.cpp)
         R.keep_out = [road, ground](float x, float z, float r, const std::vector<collision::AABB>& boxes) {
-            // (the hand-made places that keep rocks off: assets/world/home.places, layer "rocks" -
+            // (the hand-made places that keep rocks off: levels/city/world/home.places, layer "rocks" -
             //  the castle, its car park, the station, the launch site, the airfield, the quarry
             //  were named here one by one; engine/world_places.h)
             if (rockf::bluff_covers(x, z, r)) return true;                     // (the river's bluff is a wall of its own)

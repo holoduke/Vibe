@@ -16,7 +16,7 @@
 //     and players alike),
 //   - what goes over the wire (pack / unpack: the wish and the opening in one byte, the rattle count in a
 //     second) and how a client's leaf follows what it is told (follow).
-// Engine side: vk_engine/doors.cpp (the leaves' meshes from assets/doors/kit.mesh, the prompt, the sounds),
+// Engine side: vk_engine/doors.cpp (the leaves' meshes from levels/city/doors/kit.mesh, the prompt, the sounds),
 // server/server.cpp step_doors, server/views.cpp (Cls::Door).
 //
 // The frame: the leaf's own x runs from the hinge along the shut leaf, y up, z through its thickness. In the

@@ -39,7 +39,7 @@ actor car bus path 0 0 0  0 0 100 speed 10 start 2
 actor liz lizard at 1 0 1 yaw 0
   act 1 head 30 0.5
   act 2 walk 0.1 1
-music 3 assets/story/x.ogg vol 0.5 fade 2
+music 3 levels/city/story/x.ogg vol 0.5 fade 2
 sound 4 tyre_roll follow @car vol 0.8 ref 24 loop until 9
 )";
 }  // namespace
@@ -81,7 +81,7 @@ TEST_CASE("story: a scene file is read; its words and errors", "[story]") {
 }
 
 TEST_CASE("story: the intro's file is read without an error", "[story]") {
-    const std::string text = read("assets/story/intro.seq");
+    const std::string text = read("levels/city/story/intro.seq");
     REQUIRE_FALSE(text.empty());
     const Seq S = parse(text);
     for (const auto& e : S.errors) WARN(e);
@@ -339,7 +339,7 @@ TEST_CASE("story: the player's outfit and his held look (gaze) - the keys, the a
     CHECK_FALSE(parse("scene t\nlength 5\nactor r player at 0 0 0\n act 1 gaze 60\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
     CHECK_FALSE(parse("scene t\nlength 5\nactor r player at 0 0 0\n act 1 gaze off -1\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
     // the intro: Ritler in his uniform, looking out of the window
-    const Seq I = parse(read("assets/story/intro.seq"));
+    const Seq I = parse(read("levels/city/story/intro.seq"));
     REQUIRE(I.actor("ritler") >= 0);
     const Actor& R = I.actors[size_t(I.actor("ritler"))];
     CHECK(R.outfit == "uniform");
@@ -610,7 +610,7 @@ TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[st
     CHECK(grows);
     CHECK_THAT(stance_at(R, 24.0f).walked, WithinAbs(9.0, 1e-4));  // a second walk goes on from where the first ended
     // the intro: Ritler stands at the tower in part 2 and the scene hands him over before its door
-    const Seq I = parse(read("assets/story/intro.seq"));
+    const Seq I = parse(read("levels/city/story/intro.seq"));
     REQUIRE(I.actor("ritler") >= 0);
     const Actor& IR = I.actors[size_t(I.actor("ritler"))];
     CHECK(stance_at(IR, 20.0f).mode == 0);
@@ -641,7 +641,7 @@ TEST_CASE("story: a shot's own colour grade (shot .. grade <temp> <sat> <split>)
     CHECK(!parse("scene t\nlength 10\nshot 0 grade 2 1 0.5\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
     CHECK(!parse("scene t\nlength 10\nshot 0 grade 0.2 1\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
     // the intro's rocket shot has one
-    const Seq I = parse(read("assets/story/intro.seq"));
+    const Seq I = parse(read("levels/city/story/intro.seq"));
     bool rocket = false;
     for (const Shot& H : I.shots) if (H.t == 33.4f) rocket = H.has_grade;
     CHECK(rocket);
@@ -664,7 +664,7 @@ TEST_CASE("story: `walk .. moving` starts at his pace (a cut on the move); the i
     CHECK(grows);
     // the intro (round 10, the owner: "Ritler starts from still position each new scene"): at every cut into a shot he
     // walks in, he is already walking in its first frame
-    const Seq I = parse(read("assets/story/intro.seq"));
+    const Seq I = parse(read("levels/city/story/intro.seq"));
     REQUIRE(I.errors.empty());
     const Actor& IR = I.actors[size_t(I.actor("ritler"))];
     const auto buttons = place_cues(I, 79.0f, 81.1f);
@@ -724,9 +724,9 @@ TEST_CASE("story: a descent after the intro plays the General on leaving the lif
     CHECK_FALSE(a.exit(1, true));
     CHECK_FALSE(a.exit(0, false));
     CHECK_FALSE(a.exit(-1, false));
-    for (const auto* path : {"assets/story/general.seq", "assets/story/intro.seq"})
+    for (const auto* path : {"levels/city/story/general.seq", "levels/city/story/intro.seq"})
         CHECK(read(path).find("assets/story/steps_") == std::string::npos);
-    const Seq seq = parse(read("assets/story/general.seq"));
+    const Seq seq = parse(read("levels/city/story/general.seq"));
     REQUIRE(seq.errors.empty());
     const auto voice = std::find_if(seq.cues.begin(), seq.cues.end(), [](const Cue& c) {
         return c.file == "assets/story/general_voice.ogg";
@@ -848,7 +848,7 @@ TEST_CASE("story: `act t lie` puts somebody on the ground from then on; the intr
     CHECK_FALSE(parse("scene t\nlength 9\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor p passenger at 0 0 0\n act 1 lie\n").errors.empty());
     // the intro: one shot from the start to the cut into the bus; by then the bus of that shot is past the stone, and the one the
     // passengers ride in goes on from where it is
-    const Seq I = parse(read("assets/story/intro.seq"));
+    const Seq I = parse(read("levels/city/story/intro.seq"));
     REQUIRE(I.errors.empty());
     REQUIRE(I.shots.size() > 2);
     CHECK((I.shots[0].t == 0.0f && I.shots[1].t == 15.8f));

@@ -8,7 +8,7 @@
 using namespace vibe;
 
 static party::Rig rig() {
-    std::ifstream f("assets/places/afterglow/afterglow.rig"); std::stringstream s; s << f.rdbuf();
+    std::ifstream f("levels/city/places/afterglow/afterglow.rig"); std::stringstream s; s << f.rdbuf();
     return party::parse(s.str());
 }
 

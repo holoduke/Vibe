@@ -1,5 +1,5 @@
 """THE SAILING YACHT off the coast: a 12.2 m cruising sloop, own design (engine/sailing.h moves her, vk_engine/places/yachts.cpp draws her).
-  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_yacht.py        -> assets/outdoor/yacht.mesh
+  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_yacht.py        -> levels/city/outdoor/yacht.mesh
 Frame: x to the bow, y to port, z up from the waterline. Sets: hull (all that is fixed), boom (boom and what turns with it), mainP / mainS (the
 mainsail bellied to port / starboard), jibP / jibS, furl (sails stowed), chain (at anchor), wheel, light, f70_crew. The numbers of the rig are
 in sailing.h too (kMast, kTack, kHead, kWheel): move both."""

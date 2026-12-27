@@ -11,7 +11,7 @@ exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 records, paint = [], []
 exec((ROOT/'tools/clifftop/kit.py').read_text(encoding='utf8'))
-OUT = ROOT/'assets/places/russet_point'
+OUT = ROOT/'levels/city/places/russet_point'
 OUT.mkdir(exist_ok=True, parents=True)
 AT = (1610.0, 73.2, -1977.0)
 PARK, PLAZA = 1.60, 1.00                             # the car park's and the plaza's level over the terrace
@@ -551,7 +551,7 @@ def people():
             a = TAU*k/3+.4; SPOT('group', (x+.62*cos(a), y+.62*sin(a), z), (-cos(a), -sin(a)))
 
 
-GANNET = [tuple(map(float, l.split()[1::2])) for l in ''.join(p.read_text() for p in (ROOT/'assets/places/gannet').glob('*.places')).splitlines() if l.strip().startswith('at ')][0]
+GANNET = [tuple(map(float, l.split()[1::2])) for l in ''.join(p.read_text() for p in (ROOT/'levels/city/places/gannet').glob('*.places')).splitlines() if l.strip().startswith('at ')][0]
 car_park(); path(); toilets(); kiosk(); terrace(); skywalk()
 info(-23.2, 2.75, 0)
 bench(-19.6, 7.9, PLAZA, -28, 1.9); picnic(-18.4, -5.0, PLAZA, 6); picnic(-11.2, -4.9, PLAZA, -8); litter_bin(-9.0, 5.0, PLAZA); litter_bin(-33.4, 2.9, PARK)
@@ -593,7 +593,7 @@ put('russet_point.nav', "the people's places", nav)
 def rect(x0, y0, x1, y1): return '  shape rect %.2f %.2f %.2f %.2f\n' % (AT[0]+x0, AT[2]-y1, AT[0]+x1, AT[2]-y0)
 T = AT[1]
 (OUT/'viewpoint.places').write_text(HEAD % 'the ground'+f'''# The levels - car park, plaza, terrace and the ramps between them - are in the sea cliffs' rule (engine/russet_point.h:
-# the clifftop is stored in assets/regions, vibe_placeauthor sea_cliffs). Here is what stands clear of the
+# the clifftop is stored in levels/city/regions, vibe_placeauthor sea_cliffs). Here is what stands clear of the
 # place, the dip under its paving, and the car park's level once more: the road's shelf ends in it, and where the shelf
 # stops the tiles must have nothing to add.
 place russet_point

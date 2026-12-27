@@ -4,7 +4,7 @@ import struct
 import zlib
 import numpy as np
 
-OUT = Path(__file__).resolve().parents[2] / 'assets/places/sports'
+OUT = Path(__file__).resolve().parents[2] / 'levels/city/places/sports'
 OUT.mkdir(exist_ok=True, parents=True)
 rng = np.random.default_rng(815)
 colour = np.empty((1024, 2048, 4), dtype=np.uint8)

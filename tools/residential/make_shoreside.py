@@ -7,7 +7,7 @@
 #  the airfield and moonbase. really make it complete. houses, parking, interiors ... make sure the
 #  entire area is optimized for closeup, medium to large distances. objects, groups, lods".)
 #
-# Output: THE PLACE PACKAGE assets/places/shoreside/ (engine/place_package.h; docs/ARCHITECTURE.md "Places as data").
+# Output: THE PLACE PACKAGE levels/city/places/shoreside/ (engine/place_package.h; docs/ARCHITECTURE.md "Places as data").
 # place.pkg, the manifest, is written here too: its materials, colour sets and distances are the table PKG below, and
 # every plot is a `plot` line of it. After a run nothing else is needed (the far model is made when the designs are read).
 #   house_a .. house_f .mesh   one PLOT each (18 x 22 m: the house, its drive, path, patio, bins,
@@ -34,7 +34,7 @@
 # THE PLOT'S FRAME (Blender): X along the street (right, seen from the street), Y into the plot
 # (0 = the pavement's back edge, 22 = the back boundary), Z up (0 = the terrace). The house
 # faces -Y. Game space: x = X, y = Z, z = -Y. THE QUARTER'S FRAME: X east, Y north, origin at its
-# middle on the terrace (game 1916, 48.5, 2715 - assets/world/home.places `shoreside`).
+# middle on the terrace (game 1916, 48.5, 2715 - levels/city/world/home.places `shoreside`).
 #
 # One code path makes all levels of detail: every design function runs three times (LOD 0, 1, 2);
 # the helpers leave out what a level does not have.
@@ -43,7 +43,7 @@ from contextlib import contextmanager
 from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'places', 'shoreside')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'places', 'shoreside')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 RNG = random.Random(7)
@@ -1720,7 +1720,7 @@ def site():
     for (x, y, h) in ((-18, -4, 8.5), (3, -2, 7.5), (16, -14, 9.0), (-2, -24, 6.5), (17, 0, 6.0), (-45, -52, 9.0), (-40, -47, 7.0), (44, -48, 8.0), (50, -56, 7.0),
                       (42, 42, 8.0), (48, 52, 9.0), (40, 56, 7.0), (-48, 33.5, 0), (15, -34.5, 0)):
         if h > 0 and not LOD: M.TXT.append('plant tree %.3f 0 %.3f %.1f out' % (x, -y, h))
-    for (a0, b0, a1, b1) in ((-21.6, 4.2, 21.6, 5.0), (-21.9, -27.6, -21.2, -4), (36.2, 38.3, 37.0, 46.4), (36.2, 49.6, 37.0, 67.3), (36.2, 70.7, 37.0, PARK_END)):      # (the gap: the walk to the sea lookout, assets/places/sea_lookout)
+    for (a0, b0, a1, b1) in ((-21.6, 4.2, 21.6, 5.0), (-21.9, -27.6, -21.2, -4), (36.2, 38.3, 37.0, 46.4), (36.2, 49.6, 37.0, 67.3), (36.2, 70.7, 37.0, PARK_END)):      # (the gap: the walk to the sea lookout, levels/city/places/sea_lookout)
         if not LOD: M.TXT.append('planter %.3f %.3f %.3f %.3f 0 out hedge' % (a0, -b1, a1, -b0))
     # North pavement, connected on the outside of the parking bays.
     for i,(x,y) in enumerate([(38,37),(38,70),(38,94),(38,102),(27,102),(9,102),(-9,102),(-27,102),(-45,102),(-45,94),(-27,94),(-9,94),(9,94)]):
@@ -1889,7 +1889,7 @@ for pl in PLOT_LINES:
 M = STREET
 
 # WHAT STANDS ALONG THE STREET, IN 32 m CELLS (the game cut them when it read the model; the cells are the world's:
-# the quarter stands at BASE - assets/world/home.places `shoreside` at), each cell a group of its own with its distance.
+# the quarter stands at BASE - levels/city/world/home.places `shoreside` at), each cell a group of its own with its distance.
 BASE = (1916.0, 48.5, 2715.0)
 def cells(v, name):
     by = {}
@@ -1933,7 +1933,7 @@ MODELS.append(M)
 # THE MANIFEST (engine/place_package.h): what is drawn at which distance, the materials, the colour sets, the plots.
 PKG = '''# SHORESIDE, THE RESIDENTIAL QUARTER between the south highway and the coast - a place package (engine/place_package.h,
 # format 2; a working copy: no checksums). WRITTEN BY tools/residential/make_shoreside.py: change the table PKG there.
-# Its ground is assets/world/home.places `shoreside` (the beach's sand is tied to its terrace there); its road down
+# Its ground is levels/city/world/home.places `shoreside` (the beach's sand is tied to its terrace there); its road down
 # from the south highway is the road network's (engine/highway.cpp). Nothing in the loader names it.
 vibe-place 2
 id shoreside

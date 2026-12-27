@@ -2,7 +2,7 @@
 // animation when we open the box. a shot is shown from above, we see the contents. in this box is a pistol. use E to open it").
 // The rules - the latches, the lid, the camera's way, what Use does - are game/strongbox.h (tests/test_strongbox.cpp). This file:
 // where it stands, its moving parts, the camera over it, the pistol in it (the game's own model, taken like a stand's), the prompt.
-// The model: tools/shed/make_box.py -> assets/places/old_shed/box.mesh; its materials are the package's (place.pkg).
+// The model: tools/shed/make_box.py -> levels/city/places/old_shed/box.mesh; its materials are the package's (place.pkg).
 //
 // THE LANTERN (2026-12-25, the owner: "in the shed near volcano there is light. but under the shed the light is there as well. if we are
 // further away it suddently goes away. make it just dark in the shed. add a small lantarr which we can turn on with e"). The cabin has no

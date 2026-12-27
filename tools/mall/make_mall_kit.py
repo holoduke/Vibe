@@ -1,7 +1,7 @@
 # The shopping centre's own PRODUCTS - a kit in the goods' format (GDK1, as tools/shop/make_goods.py writes), printed
 # from the centre's atlas (texture slot kTexMall + 1; tools/mall/mall_atlas.py):
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/mall/make_mall_kit.py
-# Output: assets/places/mall/mall.kit. The game fills the shelves of assets/places/mall/mall.shelf with these and with
+# Output: levels/city/places/mall/mall.kit. The game fills the shelves of levels/city/places/mall/mall.shelf with these and with
 # the mart's goods (vk_engine/places/shop_goods.cpp): each product one shared mesh at three levels, merged per 3 m bin
 # near the eye - the instancing that keeps thousands of garments, books and boxes cheap.
 #   garments on hangers (shirt, dress, coat, trousers; 16 cloths each) - category shirt/dress/coat/pants
@@ -19,7 +19,7 @@ import mall_geo as GE
 from mall_geo import Mesh, rbox, pbox, lathe, tube, ellip, torus, cyl, placed
 
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
-OUT = os.path.join(ROOT, 'assets', 'places', 'mall', 'mall.kit')
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'mall', 'mall.kit')
 SKUS = []
 
 

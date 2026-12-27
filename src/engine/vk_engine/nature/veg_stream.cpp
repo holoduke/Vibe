@@ -428,7 +428,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         return 2.0f * e / std::sqrt(dx * dx + dz * dz + 4.0f * e * e);
     };
     // (nothing is planted at home - it has its own vegetation - nor on the launch site)
-    // (assets/world/home.places, layer "trees": the home tile, the launch site, the airfield -
+    // (levels/city/world/home.places, layer "trees": the home tile, the launch site, the airfield -
     //  they were named here; engine/world_places.h)
     const places::Registry& PL = places::home();      // (asked each time: the registry is swapped when a package arrives - world_places.h home_add)
     static const int trees_layer = PL.layer("trees");
@@ -1045,7 +1045,7 @@ void PlantsSys::wv_nf_poll() {
     const bool in_home_chart = globe::current().home;
     const bool dry_here = !in_home_chart && !globe::ring_now().on;
     const globe::Chart nf_chart_now = globe::current();
-    S.nf_job = std::async(std::launch::async, [dry_here, nf_chart_now, in_home_chart, c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::Background bg;
+    S.nf_job = std::async(std::launch::async, [dry_here, nf_chart_now, in_home_chart, c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::LowPriority bg;      // (no slot of the streaming: in a town seen for the first time every one is held for seconds by a building being cooked, and the ground lay bare)
         std::vector<unsigned char> px(size_t(N) * N * 4, 255);
         const float ox = c.x - kNfHalf, oz = c.y - kNfHalf;
         std::vector<float> kept_q(size_t(N) * N, kept::kFar);      // (KEPT GROUND round what is built: engine/kept_ground.h)

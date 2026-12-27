@@ -11,7 +11,7 @@
 //                minimap, the view's middle on the full map), made when one is close in and moved on as one goes.
 //   ON TOP       drawn per frame as vectors (crisp at any zoom): every road of engine/highway.h by its class (a
 //                casing and a fill), the stream, the points of interest (the level's places by game/world_map.h
-//                poi_for_place, the travel spots of assets/world/home.travel, the mini game's circle), the players,
+//                poi_for_place, the travel spots of levels/city/world/home.travel, the mini game's circle), the players,
 //                the waypoint. Labels are kept apart (worldmap::declutter).
 //   THE MINIMAP  bottom left, over the health panel: round, turning with the view (a north mark on its rim), its
 //                reach by speed (worldmap::minimap_reach); the waypoint and the mini game on its rim when beyond.
@@ -149,7 +149,7 @@ struct MapState {
     std::vector<MapRoad> roads;
     std::vector<PoiPt> pois;
     std::vector<Area> areas;
-    std::vector<std::vector<glm::vec2>> stream;      // the streams, a line each (assets/world/home.streams)
+    std::vector<std::vector<glm::vec2>> stream;      // the streams, a line each (levels/city/world/home.streams)
     std::vector<float> stream_w;
     // the waypoint
     bool wp_on = false;

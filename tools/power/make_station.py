@@ -2,7 +2,7 @@
 # reactor buildings, the turbine hall, transformers, the switchyard, the offices, and the security round it
 # (double fence, patrol strip, guard towers, the gate with its lock) - for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/power/make_station.py
-# Output (the place package assets/places/power_station/ - its manifest place.pkg is kept by hand; engine/place_package.h):
+# Output (the place package levels/city/places/power_station/ - its manifest place.pkg is kept by hand; engine/place_package.h):
 #   station.mesh       everything, one block per "<zone>.<material>[@<show metres>]" (tools/power/power_lib.py)
 #   station_far.mesh   the same place in a few thousand triangles: what stands on the horizon while the model
 #                      itself is not loaded (the towers, the domes, the stack, the hall)
@@ -21,7 +21,7 @@ import bpy, math, os, random, sys
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, 'assets', 'places', 'power_station')
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'power_station')
 if '--output-dir' in sys.argv:
     OUT = os.path.abspath(sys.argv[sys.argv.index('--output-dir') + 1])
 os.makedirs(OUT, exist_ok=True)

@@ -1,6 +1,6 @@
 #pragma once
-// HOME'S LEVEL AS THE GAME READS IT (places::home()): assets/world/home.places, then every shipped place package's own
-// blocks (assets/places/<id>/place.pkg `places <file>`), packages by id. For the tests that ask what stands where:
+// HOME'S LEVEL AS THE GAME READS IT (places::home()): levels/city/world/home.places, then every shipped place package's own
+// blocks (levels/city/places/<id>/place.pkg `places <file>`), packages by id. For the tests that ask what stands where:
 // since 2026-12-09 a package's blocks - its outline, its claims, its ground - are in its own folder.
 #include "engine/place_package.h"
 #include "engine/world_places.h"
@@ -23,8 +23,8 @@ inline std::string read_text(const std::string& path) {
 // The texts in the order given by `reversed` (false: the game's - home's file first, packages by id). `without`: package
 // ids (with spaces) left out - the tests that compare with the rules as code had them, before a place was added as data.
 inline std::string home_level_text(bool reversed = false, const std::string& without = "") {
-    std::vector<std::string> parts{ read_text(VIBE_SOURCE_DIR "/assets/world/home.places") };
-    for (const std::string& folder : place_package::folders(VIBE_SOURCE_DIR "/assets/places")) {
+    std::vector<std::string> parts{ read_text(VIBE_SOURCE_DIR "/levels/city/world/home.places") };
+    for (const std::string& folder : place_package::folders(VIBE_SOURCE_DIR "/levels/city/places")) {
         place_package::Package p;
         if (!place_package::parse(read_text(folder + "/place.pkg"), p) || p.places.empty()) continue;
         if ((" " + without + " ").find(" " + p.id + " ") != std::string::npos) continue;

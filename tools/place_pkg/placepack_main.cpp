@@ -9,7 +9,7 @@
 // material - and writes <id>_far.mesh, groups `far.<material>`, into the package. It prints the manifest lines that
 // make the package streamed in two levels. The game then reads the megabytes of the model only when the eye comes near.
 //
-//   vibe_placepack assets/places/spotting --far 560
+//   vibe_placepack levels/city/places/spotting --far 560
 //
 // vibe_placepack --index <folder of packages>
 //

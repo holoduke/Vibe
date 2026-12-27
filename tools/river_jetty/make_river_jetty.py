@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools/mesh'))
 exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = ROOT/'assets/places/river_jetty'
+OUT = ROOT/'levels/city/places/river_jetty'
 OUT.mkdir(exist_ok=True, parents=True)
 random.seed(25)
 rnd = random.uniform

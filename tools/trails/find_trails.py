@@ -1,7 +1,7 @@
 # FOOTPATHS THE WORLD FINDS BY ITSELF (2026-12-26; docs/systems/terrain.md "Walking trails"). numpy + scipy; from the project root:
 #   python tools/trails/find_trails.py [<build folder with vibe_roadbake.exe>] [--picture <file.png>]      then make_trails.py
-# The `find` block of assets/world/home.trails says from where, how many and how far apart. This script looks for walks that are
-# worth it and writes them, in home.trails' own words, to assets/world/home.trails.found; make_trails.py wears both files' trails.
+# The `find` block of levels/city/world/home.trails says from where, how many and how far apart. This script looks for walks that are
+# worth it and writes them, in home.trails' own words, to levels/city/world/home.trails.found; make_trails.py wears both files' trails.
 # 1. STARTS: beside the places people park at (`from`), and on the verge of the roads named by `road` where it is level with the
 #    road (not at a bridge, a cutting, a junction). A car park is worth more than a verge.
 # 2. GOALS: tops that stand over the land round them, and banks from which one looks out over water; the wider the look the better.
@@ -24,7 +24,7 @@ EXE = os.path.join(ROOT, args[0] if args else 'build', 'vibe_roadbake.exe'); ST 
 
 def rules():
     R = dict(paths=8, apart=900., clear=350., length=(350., 1500.), climb=.13, places=[], roads=[], river=0, river_from=[], river_road=[]); on = False
-    for l in open(os.path.join(ROOT, 'assets/world/home.trails')):
+    for l in open(os.path.join(ROOT, 'levels/city/world/home.trails')):
         w = l.split('#')[0].split()
         if not w: continue
         if w[0] == 'find': on = True; continue
@@ -66,7 +66,7 @@ def ask1(x, z, near):
 def courses():
     """The streams as the game lays them (home.streams.laid: VIBE_DUMP_STREAMS): x z surface half-width a point."""
     o = []
-    for l in open(os.path.join(ROOT, 'assets/world/home.streams.laid')):
+    for l in open(os.path.join(ROOT, 'levels/city/world/home.streams.laid')):
         if l.startswith('course'): o.append([])
         else: o[-1].append([float(v) for v in l.split()])
     return [np.array(q) for q in o]
@@ -93,7 +93,7 @@ def crossings():
 
 def places():
     P = {}
-    for f in [os.path.join(ROOT, 'assets/world/home.places')] + sorted(glob.glob(os.path.join(ROOT, 'assets/places/*/*.places'))):
+    for f in [os.path.join(ROOT, 'levels/city/world/home.places')] + sorted(glob.glob(os.path.join(ROOT, 'levels/city/places/*/*.places'))):
         name = None
         for l in open(f, encoding='utf8'):
             w = l.split('#')[0].split()
@@ -115,8 +115,8 @@ def roads():
     return R, np.array(J)
 
 def old_trails():
-    b = np.fromfile(os.path.join(ROOT, 'assets/world/home.trailnet'), '<u4'); f = b.view('<f4')
-    names = [l.split()[1] for l in open(os.path.join(ROOT, 'assets/world/home.trails')) if l.startswith('trail ')]
+    b = np.fromfile(os.path.join(ROOT, 'levels/city/world/home.trailnet'), '<u4'); f = b.view('<f4')
+    names = [l.split()[1] for l in open(os.path.join(ROOT, 'levels/city/world/home.trails')) if l.startswith('trail ')]
     s = f[b[9]:b[9] + 8 * b[3]].reshape(-1, 8); return s[s[:, 6] < len(names)][:, :2]        # (without the ones found last time)
 
 def main():
@@ -310,7 +310,7 @@ def write(R, took, xy, H):
         if park or kind == 'top' or riv: out += ['post %s %.1f %.1f 1' % (nm, *(np.array([x, z]) + (xy[o[1]] - [x, z]) * .25)), '  arm %s + 0 %s' % (nm, ('Viewpoint' if kind == 'top' else 'River walk' if riv else 'Water\'s edge'))]
         if kind == 'top': out += ['cairn %.1f %.1f 1.4' % (goal[0] + 2.2, goal[1] + .6)]
         print('%-22s %-28s %-5s %5.0f m climbs %3.0f  %s  score %.2f  from %.0f %.0f to %.0f %.0f' % (nm, name, kind, L, np.ptp(G_[o]), 'round %.0f m' % length_of(xy[loop]) if loop else '%.0f m by the water, %d ways over' % (w[14], len(w[12])) if riv else '', s, x, z, *goal))
-    open(os.path.join(ROOT, 'assets/world/home.trails.found'), 'w', newline='\n').write('\n'.join(out) + '\n')
+    open(os.path.join(ROOT, 'levels/city/world/home.trails.found'), 'w', newline='\n').write('\n'.join(out) + '\n')
 
 def length_of(p): return np.hypot(*np.diff(p, axis=0).T).sum()
 

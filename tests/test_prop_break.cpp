@@ -797,7 +797,7 @@ TEST_CASE("the session: what a car is about to snap is out of the cars' boxes un
 }
 
 TEST_CASE("Shoreside garden walls are separate removable panels", "[break][residential]") {
-    std::ifstream in("assets/places/shoreside/street.col");
+    std::ifstream in("levels/city/places/shoreside/street.col");
     REQUIRE(in.good());
     std::set<std::string> seen;
     for (std::string line; std::getline(in,line);) {

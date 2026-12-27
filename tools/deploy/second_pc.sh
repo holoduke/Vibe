@@ -10,7 +10,7 @@
 #   - waits while that build folder is being built (build/trshot/.buildlock[_<name>]);
 #   - refuses when the game runs there (--stop: closes it first; ask the owner before using it);
 #   - the exe, its DLLs and its shaders folder, mirrored (a shader that is gone here is gone there);
-#   - assets/, mirrored;
+#   - assets/ and levels/ (the city), mirrored;
 #   - reads back and compares what it wrote (count and bytes of the shaders, the exe's bytes);
 #   - writes deploy_stamp.txt there (commit, time, build folder).
 # The cache there is that machine's own. --fresh-cache: empties cache/regions and the baked ground there
@@ -58,6 +58,7 @@ echo "shaders (mirrored) ..."
 rc "$SRCW\\shaders" "$DSTW\\build\\shaders" "*.spv" hot_manifest.txt /MIR
 echo "assets (mirrored) ..."
 rc "$(cygpath -w "$REPO/assets")" "$DSTW\\assets" /MIR
+rc "$(cygpath -w "$REPO/levels")" "$DSTW\\levels" /MIR
 # read back
 n_here=$(ls "$SRC/shaders"/*.spv | wc -l); n_there=$(ls "$DST/build/shaders"/*.spv | wc -l)
 b_here=$(cat "$SRC/shaders"/*.spv | wc -c); b_there=$(cat "$DST/build/shaders"/*.spv | wc -c)

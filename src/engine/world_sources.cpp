@@ -16,7 +16,7 @@ const Sources& get() {
         const char* le = std::getenv("VIBE_LEVEL");      // VIBE_LEVEL=<folder>|none: where the hand-made level (the city) is, or none: the planet alone (engine/resource.h THE LEVEL)
         const auto level = [&](const std::string& d) {
             std::error_code ec;
-            if (d.empty() || d == "assets") return;
+            if (d.empty() || d == res::kLevel) return;
             if (d != "none" && !std::filesystem::is_directory(std::filesystem::u8path(d + "/world"), ec)) { log::errorf("[sources] the level %s is not there (no world/ in it): the game's own is taken", d.c_str()); return; }
             res::set_level(d);
             log::infof(d == "none" ? "[sources] no level: the planet alone%s" : "[sources] the level from %s", d == "none" ? "" : d.c_str());

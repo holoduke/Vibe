@@ -33,7 +33,7 @@ TEST_CASE("press: the index fingertip reaches each lift button at the contact", 
     AnimationSet set;
     if (!load_soldier(set)) return;
     REQUIRE(set.hand[1].ok);
-    std::ifstream f(std::string(VIBE_SOURCE_DIR) + "/assets/places/tower/tower.col", std::ios::binary);
+    std::ifstream f(std::string(VIBE_SOURCE_DIR) + "/levels/city/places/tower/tower.col", std::ios::binary);
     std::stringstream ss; ss << f.rdbuf();
     const std::vector<tower::ButtonAnchor> B = tower::parse_button_anchors(ss.str(), glm::vec3(0.0f));
     REQUIRE(B.size() >= 6);

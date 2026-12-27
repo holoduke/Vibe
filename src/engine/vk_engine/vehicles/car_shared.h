@@ -160,7 +160,7 @@ inline std::vector<const void*> g_hill_cars;
 inline void* g_tow_model = nullptr;      // (2026-12-05: the recovery truck's model, a JeepState - not a players' car; init_jeep)
 #define TOW_MODEL (static_cast<JeepState*>(g_tow_model))
 // (2026-12-05, "drive all cars": the road works' roller's model - not a players' car, as the recovery truck; and where the
-//  airfield's vehicles stand - assets/airfield/vehicles.spots, x z yaw by the airfield's origin: init_jeep, jeep_tick)
+//  airfield's vehicles stand - levels/city/airfield/vehicles.spots, x z yaw by the airfield's origin: init_jeep, jeep_tick)
 inline void* g_roller_model = nullptr;
 #define ROLLER_MODEL (static_cast<JeepState*>(g_roller_model))
 // (2026-12-10: the police car's model - assets/police, tools/police/make_police.py: not a players' car; only the NPC pool's copies are drawn)

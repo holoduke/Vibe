@@ -1,4 +1,4 @@
-// THE PLANE SPOTTERS' VIEWPOINT - its behaviour (2026-12-07; the place itself is a package: assets/places/spotting,
+// THE PLANE SPOTTERS' VIEWPOINT - its behaviour (2026-12-07; the place itself is a package: levels/city/places/spotting,
 // tools/spotting/make_spotting.py, engine/spotting.h has the numbers both need).
 //
 //   spot_use   E at the caravan's counter (on foot, within kReach of it): buys the item the prompt offers - the cash

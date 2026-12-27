@@ -1,5 +1,5 @@
 // THE SANDSTONE QUARRY's behaviour in the game (2026-12-01; a place package since 2026-12-09). The works themselves -
-// the model in two levels, colliders, floodlights, cabin lamps, roofs, materials - are DATA: assets/places/quarry/
+// the model in two levels, colliders, floodlights, cabin lamps, roofs, materials - are DATA: levels/city/places/quarry/
 // (place.pkg; made by tools/quarry/make_quarry.py), streamed by the one loader of all packages (package_stream.cpp).
 // Its place and ground: engine/quarry.h (+ the shader twin shaders/quarry_region.glsl); its haul road:
 // engine/highway.cpp build_quarry_road; its lorries' loop: npc/quarry.h.
@@ -178,7 +178,7 @@ void PowerStationSys::quarry_init() {
     if (q_off() || eng.quarry_) return;
     eng.quarry_ = new QuarryState();
     QuarryState& Q = *eng.quarry_;
-    Q.base = places::home().origin("quarry");      // (assets/world/home.places)
+    Q.base = places::home().origin("quarry");      // (levels/city/world/home.places)
     // (the works themselves - model, colliders, floodlights, roofs - are the package `quarry`: package_stream.cpp.
     //  Here only what the behaviour needs of its sidecar: what makes a noise.)
     const res::Blob blob = res::read("pkg:quarry/quarry.col");

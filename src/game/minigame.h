@@ -12,7 +12,7 @@
 // machine through `In` (what the game sees) and `Out` (what happened this step). Nothing here knows an engine
 // type; tests/test_minigame.cpp, tag [minigame].
 //
-// A LEVEL'S MINI GAMES ARE A FILE beside its places (assets/world/<level>.minigames), read by `parse`:
+// A LEVEL'S MINI GAMES ARE A FILE beside its places (levels/city/world/<level>.minigames), read by `parse`:
 //
 //   minigame <id> "<Name>" kind <kind> at <x> <z> | place <place id> [offset <dx> <dz>]
 //            [radius <m>] [laps <n>] [countdown <s>] [prize <1st> [<2nd> [<3rd> [<4th>]]]] [note "<one line>"]

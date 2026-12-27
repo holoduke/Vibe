@@ -1,6 +1,6 @@
 #pragma once
 // THE POLICE STATION AND THE PRISON (2026-12-13; docs/ARCHITECTURE.md "The police station and the prison").
-// The place is DATA: the package assets/places/police_station (made by tools/police_station/make_police_station.py),
+// The place is DATA: the package levels/city/places/police_station (made by tools/police_station/make_police_station.py),
 // read by the one loader. This header is for whoever writes BEHAVIOUR there (police cars that park, an arrest, a
 // release): where the place is, and its ANCHORS - named points with a facing, written by the model's script into the
 // package's sidecar police.col:

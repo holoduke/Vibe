@@ -15,7 +15,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 ## Systems
 
 - 2026-12-27. [Sectors: a planet filled by rule and by anybody](systems/places.md#sectors-a-planet-filled-by-rule-and-by-anybody-2026-12-27): the register of who made what where (`engine/sector_register.h`), villages by rule (`engine/settlements.h`), hosted places from any address, and [logic](systems/places.md#logic-what-happens-in-a-place) - rules in a file that wait for events (`engine/sector_logic.h`). For who hosts one: [hosting-a-sector.md](systems/hosting-a-sector.md); the tool: `vibe_sectors`.
-- 2026-12-25. [Raven Point, the viewpoint on the sea cliffs](systems/places.md#raven-point-the-viewpoint-on-the-sea-cliffs-2026-12-25): `assets/places/russet_point/`, `tools/clifftop/`, `world_sea_cliffs_delta` (`engine/terrain.h`).
+- 2026-12-25. [Raven Point, the viewpoint on the sea cliffs](systems/places.md#raven-point-the-viewpoint-on-the-sea-cliffs-2026-12-25): `levels/city/places/russet_point/`, `tools/clifftop/`, `world_sea_cliffs_delta` (`engine/terrain.h`).
 - 2026-12-27. [The planet's own weather](systems/rendering.md#the-planets-own-weather-2026-12-27): storms, fronts and clear skies over the whole globe, the picked weather tied to its place (`planet_weather.glsl`, `clouds_orbit.glsl`)
 - 2026-12-25. [A river's edge from afar](systems/water-and-vegetation.md#a-rivers-edge-from-afar-2026-12-25): scrub, gravel, mud and shallows that no longer end at 260 - 500 m (`veg_stream.cpp` `river_scrub`, `shore_wet.glsl` `sw_far_bank`).
 - 2026-12-25. [The river's bluff below the race circuit](systems/water-and-vegetation.md#the-rivers-bluff-below-the-race-circuit-2026-12-25): level beds of clay, silt, sand and gravel (`engine/river_bluff.h`, `rock_formations.cpp` `place_bluff`, `tools/rocks/make_formations.py --set banks`, `assets/river/`).
@@ -36,7 +36,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Blocked zebra crossings](systems/traffic-and-navigation.md#blocked-zebra-crossings) covers bus passengers passing stopped vehicles, queue clearance and siren priority.
 - 2026-12-22. [Speedboat wakes](../tools/harbor/README.md#speedboat-wakes) covers the two steered outboards, counter-rotating propellers, hull displacement, thrust in the local water simulation and entrained air. The [hull mask](../shaders/speedboat_hull.glsl) keeps water and foam out of the cockpit using each boat's drawn pose.
 
-- 2026-12-22. [Afterglow, the party centre](systems/places.md#afterglow-the-party-centre-2026-12-22): `engine/party_centre.h` (hours, guests, pins, score, dances), `engine/party_floor.h` (the dancers), `engine/party_dj.h` (the DJ), `engine/party_show.h` (the club's records and light show), `vk_engine/places/party_centre.cpp` (people, lanes, show, music, the player's game), `people/party_play.h` (poses), `tools/party/` (the model), `assets/places/afterglow`.
+- 2026-12-27. [The level](systems/places.md#the-level-the-city-as-a-part-of-its-own-2026-12-27-being-built): the city's data is `levels/city/` (`level.txt` names what it brings), the planet's and everybody's `assets/`; `VIBE_LEVEL=none` starts without it; `tools/dev/city_ref.sh` compares the city before and after a change.
+- 2026-12-22. [Afterglow, the party centre](systems/places.md#afterglow-the-party-centre-2026-12-22): `engine/party_centre.h` (hours, guests, pins, score, dances), `engine/party_floor.h` (the dancers), `engine/party_dj.h` (the DJ), `engine/party_show.h` (the club's records and light show), `vk_engine/places/party_centre.cpp` (people, lanes, show, music, the player's game), `people/party_play.h` (poses), `tools/party/` (the model), `levels/city/places/afterglow`.
 - 2026-12-22. [Vehicle floors and sliding contact](vehicle_dynamics.md#vehicle-floors-and-sliding-contact) covers the deforming underbody, sliding friction and local sump and gearbox strikes.
 - 2026-12-22. The studio card and [loading screen](systems/loading-and-streaming.md#the-loading-screen-2026-12-03) show the target rating in the upper right. Both renderers use the placement and wording in `engine/load_progress.h`. The Vulkan fallback pumps window events until the frame fences and UI are ready.
 
@@ -58,7 +59,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 
 - 2026-12-26. [The station's shop](systems/places.md#the-stations-shop-a-new-interior-and-its-people-2026-12-26): the interior `tools/gasstation/shop_kit.py`; its people `npc/npc_shop.cpp` (visits, the queue, the coffee counter); people who meet in a tight aisle no longer wait for each other for ever (`npc_people.cpp walk_toward`, A TIGHT PLACE).
-- 2026-12-24. [The station river](systems/water-and-vegetation.md#the-station-river-2026-12-24): a wide river from two springs at the western range, past Northbank's start straight, through a gorge to the bay at the power station; `river` courses in `assets/world/home.streams`.
+- 2026-12-24. [The station river](systems/water-and-vegetation.md#the-station-river-2026-12-24): a wide river from two springs at the western range, past Northbank's start straight, through a gorge to the bay at the power station; `river` courses in `levels/city/world/home.streams`.
 - 2026-12-22. [The service station](systems/places.md#the-service-station-on-the-coast-highway-2026-11-24) covers the forecourt kit, its printed sheet and finishes.
 - 2026-12-22. [Flyovers, piers and walls](systems/roads.md#flyovers-piers-and-walls) covers the interchange's beams, barriers, piers and concrete.
 - 2026-12-22. [Breaking waves at the beach](systems/water-and-vegetation.md#breaking-waves-at-the-beach) covers the scalloped swash, lit white water and spray that rides in with each breaker.
@@ -67,7 +68,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Service station traffic](systems/traffic-and-navigation.md#service-station-traffic) covers drivers passing occupied spaces and the retirement of the station aisle as a commuter garage.
 
 - 2026-12-24. [The old shed](systems/places.md#the-old-shed-2026-12-24): one small building in the open country west of the volcano (`tools/shed`; its finishes: `shaders/cabin_finish.glsl`).
-- 2026-12-24. [Walking trails](systems/terrain.md#walking-trails-2026-12-24): footpaths found over the land, worn and washed out beforehand (`assets/world/home.trails` -> `tools/trails/make_trails.py` -> `home.trailnet`), read by the ground and the plants (`shaders/trails.glsl`, `src/engine/trails.h`, `vk_engine/terrain/trails_gpu.cpp`).
+- 2026-12-24. [Walking trails](systems/terrain.md#walking-trails-2026-12-24): footpaths found over the land, worn and washed out beforehand (`levels/city/world/home.trails` -> `tools/trails/make_trails.py` -> `home.trailnet`), read by the ground and the plants (`shaders/trails.glsl`, `src/engine/trails.h`, `vk_engine/terrain/trails_gpu.cpp`).
 - 2026-12-24. [The player's run](systems/animation.md): forward lean, shoulders against the legs, gun across the chest.
 - 2026-12-22. [Lake Bruna picnic groves](systems/places.md#lake-bruna-picnic-groves) adds six timber picnic decks and denser woodland on the dry banks.
 

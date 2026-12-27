@@ -1252,7 +1252,7 @@ Hooks: `VIBE_FIELD_LIM_VIEW=1`. Scripts of the runs (outside the tree): a held v
 ## A closed room is dark (2026-12-07, agent "indoor")
 
 The owner, in the castle keep (the little house in the courtyard, `game/level.cpp` "Keep (donjon)", door in
-`assets/doors/castle.doors`): "at night with the door closed it's pitch black; during the day with the door closed
+`levels/city/doors/castle.doors`): "at night with the door closed it's pitch black; during the day with the door closed
 there is still ambient light - why? It's completely shut."
 
 - **Measured** (`deferred_lighting.frag`, the owner's settings, 1280x720 picture mean, 0..255): shut by day 2.4, the
@@ -1532,7 +1532,7 @@ rest: 10 % of the sun on skin of albedo 0.2 comes out near black beside shaded s
 - **Open**: the splashes need the depth picture, so none land on what the depth does not hold (water is drawn into it -
   they land there too); a lamp's light on the rain is unshadowed; the glints use no shadow either (a lamp behind a
   wall is mirrored in the road); the far streaks are thinner per cubic metre than the near ones (each is drawn at least a
-  pixel wide); the intro's flashback (`assets/story/intro.seq`) was left as it is.
+  pixel wide); the intro's flashback (`levels/city/story/intro.seq`) was left as it is.
 
 
 ### Stones blend with the ground: sky light, contact shade, dust and rain (2026-12-14, agent "stoneblend")

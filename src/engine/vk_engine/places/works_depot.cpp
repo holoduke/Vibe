@@ -1,6 +1,6 @@
 // THE ROAD WORKS DEPOT's behaviour in the game (2026-12-04; a place package since 2026-12-09). The depot itself -
 // its model in two levels, colliders, floodlights, room lamps, roofs, the yard's slab as a drive pad, its
-// materials - is DATA: assets/places/works_depot/ (place.pkg; made by tools/works/make_depot.py), streamed by the
+// materials - is DATA: levels/city/places/works_depot/ (place.pkg; made by tools/works/make_depot.py), streamed by the
 // one loader of all packages (package_stream.cpp). Its ground is the place `works_depot` of the level file; its road:
 // engine/highway.cpp (off the south highway, a side-mouth record and a road-end record: engine/works_depot.h).
 //
@@ -34,7 +34,7 @@ void SitesSys::works_init() {
     if (off || eng.works_) return;
     eng.works_ = new WorksState();
     WorksState& W = *eng.works_;
-    W.base = places::home().origin("works_depot");      // (assets/world/home.places)
+    W.base = places::home().origin("works_depot");      // (levels/city/world/home.places)
     const res::Blob blob = res::read("pkg:works_depot/depot.col");
     if (!blob.ok) { log::warnf("[works] the package works_depot has no depot.col - no repair teams (blender -b --python tools/works/make_depot.py)"); return; }
     const glm::vec3 b = W.base;

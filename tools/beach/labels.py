@@ -2,7 +2,7 @@
 # pictures), tools/shop/make_goods.py (puts the packed sheet into the goods atlas) and make_beach.py
 # (the bottles and their uv). exec'd, not imported. Every name and design is invented.
 #
-# WHERE THEY ARE: the goods atlas (assets/shop/goods.png, 4096 x 4096, texture slot kTexGoods) is a
+# WHERE THEY ARE: the goods atlas (levels/city/shop/goods.png, 4096 x 4096, texture slot kTexGoods) is a
 # grid of 512 px blocks of which the mart's goods use the first 49. The labels have the other 15:
 # cells of 384 x 512 px, nine in the block row at y 3072 from x 512 and ten in the row at y 3584.
 # A label's picture is 368 x 496 in its cell, the 8 px round it its own edge repeated (so the small

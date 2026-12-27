@@ -13,7 +13,7 @@
 //   the apron         x 1070 .. 1300, z -570 .. -460; the hangar north of it, the tower, the
 //                     operations building (briefing, waiting) and the car park east of it
 //   the gate          through the east fence at z -430: a plaza of four ways in and four out, before it a bus station and a road
-//                     of two lanes each way to the coast road (gate_sites.h, bus_station.h; assets/places/airfield_gate)
+//                     of two lanes each way to the coast road (gate_sites.h, bus_station.h; levels/city/places/airfield_gate)
 //
 // THE GROUND (the landscape formula: shaders/world_map.glsl wm_airfield - KEEP IN STEP):
 //   * a level terrace over the union of three rectangles (the runway's strip, the base, the
@@ -50,7 +50,7 @@ constexpr float kTerrace[3][4] = {
     { 1455.0f, -444.0f, 1510.0f, -420.0f },    // the access road to the coast road
 };
 // The paved rectangles (the ground 40 cm under them). Where two slabs meet, one rectangle runs 2 m INTO the other
-// (2026-12-10; assets/places/airfield/airfield.places has the same numbers): the sink fades out inside each
+// (2026-12-10; levels/city/places/airfield/airfield.places has the same numbers): the sink fades out inside each
 // rectangle's own edge, and two that only touched left a band of unsunk ground through the paving at the joint.
 // The area they cover together is what it was.
 constexpr int kPavedN = 12;
@@ -87,7 +87,7 @@ constexpr float kBox[4] = { 40.0f, -685.0f, 1570.0f, -190.0f };
 constexpr float kOriginX = 1200.0f, kOriginZ = -450.0f;
 // THE GATE PLAZA (2026-12-27, the owner: "a 4 lane exit and entry, more checkpoints to enter the airfield"; engine/gate_junction.h
 // has the measures, gate_sites.h the site, tools/tower/make_gate_plaza.py the model): its numbers count from (kPlazaX, kGateZ), the
-// booms in stand at x 1433, out at 1439, the road from the coast road ends at x 1466 (assets/places/airfield/airfield.roads).
+// booms in stand at x 1433, out at 1439, the road from the coast road ends at x 1466 (levels/city/places/airfield/airfield.roads).
 constexpr float kPlazaX = 1320.0f, kGateZ = -430.0f;
 // ... and the base's road inside: a lane out, eastward at z kOutZ, whose cars take the gates off it.
 constexpr float kOutZ = -427.5f, kOutX0 = 1322.0f;
@@ -123,7 +123,7 @@ inline thread_local bool t_off = false;        // (and without the airfield at a
 // THE RULE "the natural ground -> the ground with the airfield" was a function here (ground) and
 // again in shaders/world_map.glsl (wm_airfield). It is DATA now: the places airfield_terrace (a
 // `ground slope` over the three rectangles) and airfield_paving (a `ground sink` under the ten)
-// in assets/world/home.places, applied by the one rule of engine/world_places.h. The two
+// in levels/city/world/home.places, applied by the one rule of engine/world_places.h. The two
 // switches above are read where the level's shapes are asked for (terrain.cpp wm::stamps).
 // (The rectangles above are still what clear_of, grass_free and woods read: they go to the
 //  file with the claims - tests/test_world_places.cpp holds the two to each other meanwhile.)

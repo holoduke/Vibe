@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools/mesh'))
 exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = ROOT / 'assets/places/sports'
+OUT = ROOT / 'levels/city/places/sports'
 OUT.mkdir(exist_ok=True, parents=True)
 cos, sin, pi = math.cos, math.sin, math.pi
 records = ['nograss -80 -72 80 72', 'pad -80 -72 80 72 0 0', 'gate 80 0 27']

@@ -1,7 +1,7 @@
 # Builds the airfield's vehicles and the parked aircraft's landing gear in Blender and exports them
 # for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/airfield/make_vehicles.py
-# Output (assets/airfield/):
+# Output (levels/city/airfield/):
 #   vehicles.mesh  what is no car (2026-12-05: the tow bar), standing where it stands on the airfield, one
 #                  block per material ("mesh <name> <triangles>", then position, normal, uv in metres per
 #                  vertex) - in the airfield's own frame (tools/airfield/make_airfield.py: origin game (1200,
@@ -37,8 +37,8 @@ from mathutils.geometry import tessellate_polygon
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, 'assets', 'airfield')
-PKG = os.path.join(ROOT, 'assets', 'places', 'airfield')      # (vehicles.mesh / .col are the place package's)
+OUT = os.path.join(ROOT, 'levels', 'city', 'airfield')
+PKG = os.path.join(ROOT, 'levels', 'city', 'places', 'airfield')      # (vehicles.mesh / .col are the place package's)
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 

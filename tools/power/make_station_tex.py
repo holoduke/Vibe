@@ -1,6 +1,6 @@
 # The power station's own textures (texture slots kTexNuclear + 0 .. 3, world_textures.cpp; 2026-12-19, agent "nuclear"):
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/power/make_station_tex.py
-# Output (assets/places/power_station/tex/ - inside the package's folder, so a release ships them with it), each painted
+# Output (levels/city/places/power_station/tex/ - inside the package's folder, so a release ships them with it), each painted
 # in numpy from periodic noise (seamless by construction), sRGB, the relief as <name>_h.png (the engine makes the normal
 # map from it, as the shopping centre's):
 #   concrete.png  1024^2 = 4 m (material `tile 4`): cast-in-place concrete - aggregate speckle, cloudy cement tone, the
@@ -18,7 +18,7 @@ import bpy, math, os
 import numpy as np
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-OUT = os.path.join(ROOT, 'assets', 'places', 'power_station', 'tex')
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'power_station', 'tex')
 os.makedirs(OUT, exist_ok=True)
 
 

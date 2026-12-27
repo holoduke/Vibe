@@ -1,6 +1,6 @@
 # The dirt race track's PIT (2026-12-06): run in Blender -  blender -b --python tools/track/make_pit.py
-# Writes assets/track/pit.mesh (one piece, "pit|<material>", the materials the yards' q_* and the track's t_*: quarry.cpp
-# kQMats, race_track.cpp kTMats - flat paints and the scans those name, no new texture) and assets/track/pit.col (its
+# Writes levels/city/track/pit.mesh (one piece, "pit|<material>", the materials the yards' q_* and the track's t_*: quarry.cpp
+# kQMats, race_track.cpp kTMats - flat paints and the scans those name, no new texture) and levels/city/track/pit.col (its
 # colliders and the spots the game's crew uses), both in the piece's own frame.
 #
 # The frame is the track kit's: the origin on the ground in the middle of the pit's apron, +X ALONG the track (the way
@@ -23,7 +23,7 @@
 import math, os
 from mathutils import Vector
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'track')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'track')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 G = {}
@@ -688,4 +688,4 @@ def write():
 
 
 n = write()
-print('assets/track/pit.mesh: %d triangles, %d materials; pit.col: %d boxes, %d spots' % (n, len(G), len(COL), len(SPOT)))
+print('levels/city/track/pit.mesh: %d triangles, %d materials; pit.col: %d boxes, %d spots' % (n, len(G), len(COL), len(SPOT)))

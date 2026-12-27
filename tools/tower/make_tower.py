@@ -1,9 +1,9 @@
 # Builds the tower - a 300 m glass high-rise with a lobby one can walk into, its plaza and its
 # car park - in Blender and exports it for the game:
 #   blender -b --python tools/tower/make_tower.py
-# Output (assets/places/tower/): tower.mesh, tower.col (the formats of tools/gasstation), tower.doors, tower.blend.
+# Output (levels/city/places/tower/): tower.mesh, tower.col (the formats of tools/gasstation), tower.doors, tower.blend.
 # The lifts, the apartment floor and the anchors are tools/tower/tower_inside.py (run by this script); after it:
-# vibe_navbake assets/places/tower.
+# vibe_navbake levels/city/places/tower.
 #
 # The plot (194 x 152 m, level; game: src/engine/terrain.h kTowerRect, the terrace wm_tower):
 #   * west: the tower. A rounded square 46 m across at its foot that narrows to 36 m and turns
@@ -31,7 +31,7 @@ from mathutils import Vector
 bpy.ops.wm.read_factory_settings(use_empty=True)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-OUT = os.path.join(ROOT, 'assets', 'places', 'tower')      # (the place package; until 2026-12-13 the old asset folder, which is gone)
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'tower')      # (the place package; until 2026-12-13 the old asset folder, which is gone)
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 
@@ -431,7 +431,7 @@ with open(os.path.join(OUT, 'tower.col'), 'w', newline='\n') as f:
     for (kind, x, y, z, r, inside) in POTS:
         f.write('pot %s %.3f %.3f %.3f %.3f %s\n' % (kind, x, z, -y, r, 'in' if inside else 'out'))
 
-write_doors(os.path.join(ROOT, 'assets', 'places', 'tower', 'tower.doors'), "the tower's doors (tools/tower/make_tower.py)")
+write_doors(os.path.join(ROOT, 'levels', 'city', 'places', 'tower', 'tower.doors'), "the tower's doors (tools/tower/make_tower.py)")
 col = bpy.data.collections.new('tower'); bpy.context.scene.collection.children.link(col)
 for g, v in G.items():
     if not v: continue

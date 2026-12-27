@@ -335,8 +335,8 @@ TEST_CASE("the harbour has its trades at work: a welder, a fitter, a painter", "
     using namespace vibe;
     npc::World w;
     w.configure_town("", {}, 0);
-    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav", glm::vec3(0)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/harbor/harbor.nav", glm::vec3(1000, 0, 0)));
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/levels/city/places/service_station/gasstation.nav", glm::vec3(0)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/harbor/harbor.nav", glm::vec3(1000, 0, 0)));
     w.populate(20261222u);
     w.set_time_of_day(11.0f);
     int seen[3]{};

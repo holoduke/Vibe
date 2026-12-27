@@ -1,5 +1,5 @@
 // BUTTERFLIES AND BUMBLEBEES over the flowering ground near the eye (2026-12-25). The rules: engine/butterflies.h; the models:
-// tools/outdoor/make_insects.py (assets/outdoor/insects.mesh). Where flowers grow: the coast's meadow (shaders/shoreside_meadow.glsl) and the fields
+// tools/outdoor/make_insects.py (levels/city/outdoor/insects.mesh). Where flowers grow: the coast's meadow (shaders/shoreside_meadow.glsl) and the fields
 // (flower_fields_), the very shapes the plants are set by.
 //   VIBE_NO_INSECTS=1            none
 //   VIBE_TEST_INSECT=<k>[,m]     the player's place each frame: m metres (0.6) from the nearest insect of kind k (0 orange, 1 white, 2 blue, 3 bee), looking down at it

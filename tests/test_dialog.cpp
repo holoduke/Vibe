@@ -104,9 +104,9 @@ TEST_CASE("dialog: the runner goes line -> choices -> answer -> the chosen node,
     CHECK(r.phase == dialog::Phase::Done);
 }
 
-TEST_CASE("dialog: every dialogue of assets/world reads and holds together", "[dialog]") {
+TEST_CASE("dialog: every dialogue of levels/city/world reads and holds together", "[dialog]") {
     int n = 0;
-    for (const auto& e : std::filesystem::directory_iterator(VIBE_SOURCE_DIR "/assets/world")) {
+    for (const auto& e : std::filesystem::directory_iterator(VIBE_SOURCE_DIR "/levels/city/world")) {
         if (e.path().extension() != ".dialog") continue;
         std::vector<dialog::Dialog> ds; std::string err;
         INFO(e.path().string() << ": " << err);
@@ -122,7 +122,7 @@ TEST_CASE("dialog: every dialogue of assets/world reads and holds together", "[d
 
 TEST_CASE("dialog: the barkeeper asks how she can help - drinks, the place, her number, or leave", "[dialog]") {
     std::vector<dialog::Dialog> ds; std::string err;
-    REQUIRE(dialog::parse(read_all(VIBE_SOURCE_DIR "/assets/world/tideline.dialog"), ds, err));
+    REQUIRE(dialog::parse(read_all(VIBE_SOURCE_DIR "/levels/city/world/tideline.dialog"), ds, err));
     const dialog::Dialog& d = ds[0];
     CHECK(d.who == "beach_bartender");
     const dialog::Node& h = d.nodes[size_t(d.find(d.start))];
@@ -231,7 +231,7 @@ TEST_CASE("dialog: a recorded line lasts as long as its recording, the subtitle 
 
 TEST_CASE("dialog: every line of the talk is spoken - hers, and the player's for the man's and the woman's body", "[dialog]") {
     std::vector<dialog::Dialog> ds; std::string err;
-    REQUIRE(dialog::parse(read_all(VIBE_SOURCE_DIR "/assets/world/tideline.dialog"), ds, err));
+    REQUIRE(dialog::parse(read_all(VIBE_SOURCE_DIR "/levels/city/world/tideline.dialog"), ds, err));
     auto both = [](const std::string& sound) {      // the recording and its face's curve
         CHECK(std::filesystem::exists(VIBE_SOURCE_DIR "/assets/" + sound));
         CHECK(std::filesystem::exists(VIBE_SOURCE_DIR "/assets/" + sound.substr(0, sound.rfind('.')) + ".face"));

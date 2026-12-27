@@ -456,7 +456,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 // looking at the water's surface at the second point.
                 if (const char* e = std::getenv("VIBE_TEST_AT_STREAM")) {
                     float a = 0.0f, s = 0.0f, u = 2.0f, la = 10.0f, ls = 0.0f;
-                    int ci = 0;      // (a sixth value: which course of assets/world/home.streams, 0 the first)
+                    int ci = 0;      // (a sixth value: which course of levels/city/world/home.streams, 0 the first)
                     std::sscanf(e, "%f,%f,%f,%f,%f,%d", &a, &s, &u, &la, &ls, &ci);
                     const wc::Course& st = wc::stream(rt_.water_level);
                     glm::vec2 p, q; float sp = 0.0f, sq = 0.0f;
@@ -532,7 +532,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             // VIBE_TEST_VIEWS=<frames>:<x>,<y>,<z>,<yaw>,<pitch>/<x>,<y>,<z>,<yaw>,<pitch>/..: the held camera stands at each view in turn for <frames> frames, and the log has a `[test] view <n>` line followed by the GPU passes' times when it leaves one - several views measured in ONE run (yaw, pitch in radians)
             if (static const char* views = std::getenv("VIBE_TEST_VIEWS"); views) {
                 static int stay = 0, at = -1;
-                // (a view "S<course>,<along>,<side>,<up>,<look along>,<look side>": by a stream of assets/world/home.streams,
+                // (a view "S<course>,<along>,<side>,<up>,<look along>,<look side>": by a stream of levels/city/world/home.streams,
                 //  as VIBE_TEST_AT_STREAM - turned into a camera here, once the courses are laid out)
                 // (a view "H<x>,<y>,<z>,<yaw>,<pitch>": in HOME coordinates, anywhere on the planet - the camera is carried
                 //  there as a jump by the travel menu would: home's chart, then a near chart round the spot when it is beyond

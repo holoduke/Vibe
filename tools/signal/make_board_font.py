@@ -1,11 +1,11 @@
 # THE LETTERING OF THE LIVE BOARDS (2026-12-27): blender -b --python tools/signal/make_board_font.py
-# Writes assets/signal/board.font: `glyph <code> <advance> <x y> ...` (`small`: the same with fewer), three points a triangle, a capital 1 high, its foot at 0. The outlines are
+# Writes levels/city/signal/board.font: `glyph <code> <advance> <x y> ...` (`small`: the same with fewer), three points a triangle, a capital 1 high, its foot at 0. The outlines are
 # those of Inter (SIL Open Font License), which comes with Blender, drawn a little heavier. Read by vk_engine/places/bus_boards.cpp;
 # tools/airfield/make_air_gate.py writes the boards' fixed words with the same letters (board_text).
 import bpy, os
 
 _here = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(os.path.dirname(os.path.dirname(_here)), 'assets', 'signal', 'board.font')
+OUT = os.path.join(os.path.dirname(os.path.dirname(_here)), 'levels', 'city', 'signal', 'board.font')
 CHARS = [chr(c) for c in range(32, 127)]
 WEIGHT, ROUND = 0.012, 2            # (of the letter's size; points on a curve)
 

@@ -1,9 +1,10 @@
 # Fail before mirroring anything. Check actual files, including untracked
 # textures and ignored generated assets which robocopy will also send.
-param([string]$Root = "$PSScriptRoot/../../assets")
+param([string[]]$Root = @("$PSScriptRoot/../../assets", "$PSScriptRoot/../../levels"))
 $ErrorActionPreference = 'Stop'
-$rootPath = (Resolve-Path -LiteralPath $Root).Path
 $count = 0
+foreach ($folder in $Root) {
+$rootPath = (Resolve-Path -LiteralPath $folder).Path
 foreach ($path in [IO.Directory]::EnumerateFiles($rootPath,'*',[IO.SearchOption]::AllDirectories)) {
     $info = [IO.FileInfo]::new($path)
     if ($info.Length -gt 1024 -or $info.Length -lt 30) { continue }
@@ -13,5 +14,7 @@ foreach ($path in [IO.Directory]::EnumerateFiles($rootPath,'*',[IO.SearchOption]
         ++$count
     }
 }
+Write-Output "Asset check: $rootPath"
+}
 if ($count) { throw "$count unresolved assets. Run git lfs pull before syncing." }
-Write-Output "Asset check passed for $rootPath"
+Write-Output "Asset check passed"

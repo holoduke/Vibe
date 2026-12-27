@@ -1,4 +1,4 @@
-# KESTREL COURT'S BRAND ATLAS (2026-12-10, agent "brand") - the layout of assets/places/mall/tex/brand.png (texture slot
+# KESTREL COURT'S BRAND ATLAS (2026-12-10, agent "brand") - the layout of levels/city/places/mall/tex/brand.png (texture slot
 # kTexMall + 2, world_textures.cpp), shared by make_brand_tex.py (which packs it) and make_mall.py / mall_inside.py /
 # mall_shops.py / mall_roads.py (which map the signs' uv onto it). Keep the three in step by importing this file.
 #

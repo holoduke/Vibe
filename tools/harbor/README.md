@@ -8,11 +8,11 @@ Regenerate from the repository root with a built checkout.
 
 ```powershell
 blender -b -t 4 --python-exit-code 1 --python tools/harbor/make_harbor.py
-build/vibe_placepack.exe assets/places/harbor --far 1200
-build/vibe_navbake.exe assets/places/harbor
+build/vibe_placepack.exe levels/city/places/harbor --far 1200
+build/vibe_navbake.exe levels/city/places/harbor
 blender -b -t 4 --python-exit-code 1 --python tools/harbor/make_quayside.py
-build/vibe_placepack.exe assets/places/quayside --far 1200
-build/vibe_navbake.exe assets/places/quayside
+build/vibe_placepack.exe levels/city/places/quayside --far 1200
+build/vibe_navbake.exe levels/city/places/quayside
 build/vibe_roadbake.exe
 build/vibe_roadbake.exe --check
 ```
@@ -48,7 +48,7 @@ The ship and the two yachts share the [distance rules for physics](../../docs/sy
 
 ```powershell
 blender -b -t 4 --python-exit-code 1 --python tools/harbor/make_cargo_ship.py    # assets/boats/cargo_ship.mesh, .2.mesh, .col (seconds)
-blender -b --python tools/harbor/make_ship_tex.py -- <folder of the raw pictures>   # assets/places/cargo_ship/tex (only for new pictures)
+blender -b --python tools/harbor/make_ship_tex.py -- <folder of the raw pictures>   # levels/city/places/cargo_ship/tex (only for new pictures)
 ```
 
 - **Model**: `make_cargo_ship.py` runs `cargo_ship_kit.py` (shapes, walls with openings, stairs, the writer), `_hull.py` (the lines, the shell, what is fixed to it), `_deck.py` (the deck, cranes, cargo, vehicles, the gun, the flight deck), `_house.py` (the superstructure, funnel, mast, boats) and `_inside.py` (vehicle hold, engine control room, mess with galley, crew cabin, wheelhouse, chart corner). Metres in her own frame: x to the bow, y to port, z up from the waterline; the game gets x, z, -y. 96 m long, 16.4 m broad, 4.6 m deep, four decks at 2.6, 7.0, 9.8 and 12.6 m.

@@ -1,5 +1,5 @@
 // THE SERVICE STATION'S FINISHES (2026-12-22; cube.frag, before bridge_finish.glsl). A mesh part asks for one by its texture
-// index (assets/places/service_station/place.pkg, the f_* materials; tools/gasstation/forecourt_kit.py):
+// index (levels/city/places/service_station/place.pkg, the f_* materials; tools/gasstation/forecourt_kit.py):
 //   -73  PAINTED STEEL that stands outdoors: orange peel, chalked where the sun lies on it, dust low down and on ledges,
 //        thin runs, small chips with rust.   -74  MOULDED PLASTIC: a fine grain, scuffs.   -75  CLOTH: weave, faded.
 //   -76  FORECOURT CONCRETE: trowelled, blotched, tyre-polished.   -79  UPHOLSTERY: a boat's coated vinyl, satin, with a leather grain.

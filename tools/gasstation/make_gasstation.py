@@ -1,9 +1,9 @@
 # Builds the highway service station - fuel forecourt, food mart and diner - in Blender and
 # exports it for the game:
 #   blender -b --python tools/gasstation/make_gasstation.py
-# Package output (assets/places/service_station/):
+# Package output (levels/city/places/service_station/):
 #   forecourt.paint   projected markings for the asphalt and its sloped apron
-#   After export, rebuild the distant model with vibe_placepack assets/places/service_station --far 600.
+#   After export, rebuild the distant model with vibe_placepack levels/city/places/service_station --far 600.
 #   gasstation.mesh   everything, one block per material ("mesh <name> <triangles>", then
 #                     position, normal, uv in metres per vertex - the format of tools/office).
 #   gasstation.col    what the player bumps into ("box"), where its lights hang ("light"),
@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from paint_lib import pnt_b, p_rect, p_line, p_polyline, p_text, p_symbol, p_arrow, paint_write
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'gasstation')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'gasstation')
 PKG = os.path.join(os.path.dirname(OUT), 'places', 'service_station')      # (the model and its sidecar are the place package service_station since 2026-12-10)
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
@@ -833,7 +833,7 @@ def poster(i, x, y, z0, face, w=0.72):
     """Poster number i (0..17) of the atlas on a wall: (x, y) the middle of its foot on the wall's
     surface, z0 its lower edge, `face` the way it looks ('N' or 'E'). 2:3, in a thin black frame.
     The pictures: tools/gasstation/posters/p00..p17.png, packed by make_poster_atlas.ps1 into
-    assets/office/tex/screens.png under the pavilion's screens - 6 x 3 cells of 682.67 x 981 px
+    levels/city/office/tex/screens.png under the pavilion's screens - 6 x 3 cells of 682.67 x 981 px
     from row 1152 of 4096. uv = that cell (v + 2: tells cube.frag it is a picture on paper, not
     one of the displays, which share the texture)."""
     h = w * 1.5; e = 0.03; off = 0.016
@@ -1366,7 +1366,7 @@ if __name__ == '__main__':
         for (x0, y0, x1, y1, z, inside, style) in PLANTERS:      # (src/engine/garden.h plants them)
             f.write('planter %.3f %.3f %.3f %.3f %.3f %s %s\n' % (x0, -y1, x1, -y0, z, 'in' if inside else 'out', style))
     with open(os.path.join(PKG, 'gasstation.shelf'), 'w') as f:
-        f.write('# gasstation: where the mart\'s goods stand (src/engine/vk_engine/shop_goods.cpp fills them from assets/shop/goods.kit) - game space (x east, y up, z south), from its origin\n')
+        f.write('# gasstation: where the mart\'s goods stand (src/engine/vk_engine/shop_goods.cpp fills them from levels/city/shop/goods.kit) - game space (x east, y up, z south), from its origin\n')
         f.write('# shelf <kind> <front edge a: x y z> <front edge b: x y z> <facing: x z> <depth> <clear height>\n')
         for (k, a, b, o, d, h) in SHELVES:
             f.write('shelf %s %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.3f %.3f\n' % (k, a[0], a[2], -a[1], b[0], b[2], -b[1], o[0], -o[1], d, h))

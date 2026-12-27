@@ -55,7 +55,7 @@ TEST_CASE("scene clear: the statement parses - a package, a box, cars or people 
 // THE CASTLE'S CAR PARK AS SHIPPED: the bays the loader fills (its sidecar's `bay` lines, the manifest's `parked take`,
 // pkg_levels::bay_taken - what package_stream.cpp asks) and which of those cars a scene's clear leaves in the picture.
 TEST_CASE("scene clear: a cleared package's or box's bays have no parked car while the scene plays, and have them again after", "[story][sceneclear]") {
-    const std::string dir = VIBE_SOURCE_DIR "/assets/places/castle_car_park";
+    const std::string dir = VIBE_SOURCE_DIR "/levels/city/places/castle_car_park";
     place_package::Package p;
     std::string err;
     REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
@@ -114,7 +114,7 @@ TEST_CASE("scene clear: a cleared package's or box's bays have no parked car whi
 // world (the same number of views, the same ids, the world's own state untouched), and they are back with an empty list.
 TEST_CASE("scene clear: the NPC world hides who is in a box - nobody is removed - and shows them again", "[story][sceneclear][npc]") {
     npc::World w;
-    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav", glm::vec3(0.0f)));
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/levels/city/places/service_station/gasstation.nav", glm::vec3(0.0f)));
     npc::Road r;
     r.length = 2000.0f;
     r.at = [](float s, glm::vec3& pos, glm::vec2& dir) {

@@ -144,7 +144,7 @@ inline const char* poi_legend(Poi k) {
     const int i = int(k);
     return i >= 0 && i < int(Poi::Count) ? n[i] : "";
 }
-// The level's places (assets/world/home.places ids) that are a point of interest. Others (pavings, terraces, the
+// The level's places (levels/city/world/home.places ids) that are a point of interest. Others (pavings, terraces, the
 // plots under a model) are not: false.
 inline bool poi_for_place(std::string_view id, PoiInfo& out) {
     struct Row { const char* id; Poi kind; const char* name; int rank; };

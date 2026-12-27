@@ -192,7 +192,7 @@ TEST_CASE("nav: a baked package reads back and is placed by its frame", "[nav]")
 }
 
 TEST_CASE("Quayside shoppers can follow the posted aisles and reach every counter and produce stand", "[nav][quayside]") {
-    const std::string base = VIBE_SOURCE_DIR "/assets/places/quayside/quayside";
+    const std::string base = VIBE_SOURCE_DIR "/levels/city/places/quayside/quayside";
     Baked baked;
     REQUIRE(read_baked_file(base + ".navtiles", baked));
     NavMesh mesh;

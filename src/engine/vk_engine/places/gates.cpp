@@ -8,7 +8,7 @@
 //                stays up for the next car that waits), the launch site (rocket.cpp place_parking: its
 //                guards look every car over), the airbase (the booms on its island, and before them THE
 //                SCANNER - see DoorsSys::gates_setup).
-//   THE MODELS   tools/signal/make_gate.py -> assets/signal: boom*.mesh (hinged at its origin, lying along
+//   THE MODELS   tools/signal/make_gate.py -> levels/city/signal: boom*.mesh (hinged at its origin, lying along
 //                the mesh's +z), gate_lamp_r/g.mesh, lane_scanner.mesh, lane_ring.mesh, lane_red/green.mesh.
 //   WHO STOPS    as at a red light (signals.cpp): a boom that is down is a bar on its lane - an
 //                npc::Obstacle for the traffic and the commuters, a box in the one space of all vehicles for

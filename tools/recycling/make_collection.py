@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tools/mesh'))
 exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT=ROOT/'assets/places/recycling'
+OUT=ROOT/'levels/city/places/recycling'
 
 
 def part(m,x,y,z,w,d,h,r=0):

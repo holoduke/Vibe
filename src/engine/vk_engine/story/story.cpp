@@ -1,5 +1,5 @@
 // STORY SCENES: THE CUTSCENE PLAYER (2026-12-10; the rules and the file's grammar: game/story_seq.h; the lizard:
-// game/story_lizard.h; docs/ARCHITECTURE.md "Story and cutscenes"). A scene is assets/story/<name>.seq. While it plays:
+// game/story_lizard.h; docs/ARCHITECTURE.md "Story and cutscenes"). A scene is levels/city/story/<name>.seq. While it plays:
 //   - the player's keys are off (story_input); Esc / pad Start / pad B skip it;
 //   - the camera is the scene's (story_view, from world_render.cpp compute_frame_view) and the player is carried with it
 //     in free flight, unseen, so the world streams, the listener hears and the LODs choose from where the camera is;
@@ -384,7 +384,7 @@ void StorySys::story_input(InputFrame& in, float /*dt*/) {
             eng.story_->arrival.phase = st::HotelArrival::FreeWalk;
     }
     // VIBE_STORY=<scene>[:<frame>]: plays that scene at that frame (default 60) - a test, or a start straight into it
-    if (static const char* hook = std::getenv("VIBE_STORY"); hook && eng.state_ == State::Playing) {      // VIBE_STORY=<scene>[:<frame>]: plays assets/story/<scene>.seq at that frame (default 60)
+    if (static const char* hook = std::getenv("VIBE_STORY"); hook && eng.state_ == State::Playing) {      // VIBE_STORY=<scene>[:<frame>]: plays levels/city/story/<scene>.seq at that frame (default 60)
         static bool done = false;
         std::string s = hook; int at = 60;
         if (const size_t c = s.find(':'); c != std::string::npos) { at = std::atoi(s.c_str() + c + 1); s.resize(c); }
@@ -637,7 +637,7 @@ void StorySys::story_tick(float dt) {
     S.duck += std::clamp(S.duck_to - S.duck, -S.duck_rate * dt, S.duck_rate * dt);
     g_story_duck = S.duck;
     // ---- a typed card's keys (st::typed_times): one click a letter, the space bar's own for a space - four keys taken by
-    //      the letter's place so a word never repeats the same one twice running (assets/story/keys/, tools/story/make_keys.pl).
+    //      the letter's place so a word never repeats the same one twice running (levels/city/story/keys/, tools/story/make_keys.pl).
     //      Unplaced and quiet under the score; each is let go after 0.3 s (music_stop frees it). A scene started part way
     //      (VIBE_STORY_AT) hears no burst of the letters already typed.
     if (S.typed_heard.size() != S.seq.cards.size()) {

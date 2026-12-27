@@ -1,8 +1,8 @@
 # Builds the airfield - a military airbase in the green valley west of the coast road - in
 # Blender and exports it for the game:
 #   blender -b --python tools/airfield/make_airfield.py
-# Output (the place package assets/places/airfield/ - its manifest place.pkg is kept by hand; engine/place_package.h;
-# after a run: vibe_placepack assets/places/airfield --far 3300 writes its far stand-in again):
+# Output (the place package levels/city/places/airfield/ - its manifest place.pkg is kept by hand; engine/place_package.h;
+# after a run: vibe_placepack levels/city/places/airfield --far 3300 writes its far stand-in again):
 #   airfield.mesh   everything, one block per material ("mesh <name> <triangles>", then position,
 #                   normal, uv in metres per vertex - the format of tools/office, tools/gasstation)
 #   airfield.col    colliders ("box"), lights that light the ground at night ("light"), lights
@@ -33,7 +33,7 @@ import bpy, math, os, random
 from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'places', 'airfield')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'places', 'airfield')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 

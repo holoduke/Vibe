@@ -38,7 +38,7 @@ inline float section(float h) {
     return kSec[n - 1][1];
 }
 
-// Within `m` metres of the circuit's prepared site (assets/places/northbank/circuit.places; northbank_bounds.glsl).
+// Within `m` metres of the circuit's prepared site (levels/city/places/northbank/circuit.places; northbank_bounds.glsl).
 inline bool beside_circuit(glm::vec2 p, float m) { return p.x > 40.0f - m && p.x < 1230.0f + m && p.y > -4510.0f - m && p.y < -3490.0f + m; }
 
 struct Placed {

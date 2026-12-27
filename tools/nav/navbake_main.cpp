@@ -7,8 +7,8 @@
 // package's colliders change (the script that makes the place, then this); the packed index notices a new bake
 // (place_package::index_fresh) - write it again with vibe_placepack --index.
 //
-//   vibe_navbake assets/places/mall
-//   vibe_navbake --all            (every package under assets/places that has a `col`)
+//   vibe_navbake levels/city/places/mall
+//   vibe_navbake --all            (every package under levels/city/places that has a `col`)
 //
 // Designs on plots (a quarter of houses): every plot's copy of its design's sidecar - boxes and flat pads carried by
 // its quarter turns, a pad at the plot's level - as package_stream.cpp puts them in the game (engine/place_plots.h).
@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
     if (argc < 2) { std::printf("vibe_navbake <package folder> ... | --all [<folder of packages>]\n"); return 2; }
     int bad = 0;
     if (!std::strcmp(argv[1], "--all")) {
-        const std::string root = argc > 2 ? argv[2] : "assets/places";
+        const std::string root = argc > 2 ? argv[2] : "levels/city/places";
         for (const auto& e : fs::directory_iterator(root))
             if (e.is_directory() && fs::exists(e.path() / "place.pkg")) bad += bake(e.path().generic_string());
     } else {

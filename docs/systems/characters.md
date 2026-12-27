@@ -1449,7 +1449,7 @@ clothes, nobody at the hospital, a pad technician in a T-shirt - and people near
 - **The shops' staff** (`npc/npc.h is_shop_staff`, `npc_impl.h dressed`): a Clerk is Dress::Office with bits 7 and 3 of the look
   both set, as the police are on Dress::Garrison; no other office person has both (dressed() clears bit 3). The byte goes over
   the wire as before.
-- **The hospital's staff** (`assets/places/hospital/people.nav`, written by hand; `npc_world.cpp` adds it as the LAST site, so everybody
+- **The hospital's staff** (`levels/city/places/hospital/people.nav`, written by hand; `npc_world.cpp` adds it as the LAST site, so everybody
   else keeps his number): the hospital had no people of its own - paramedics only with an ambulance on a call. Six "group" spots
   in two groups on the walkway under the emergency entrance's canopy (the kerb between the wall and the bollards, clear of the
   ambulances' ways), `dress medic` (npc.cpp: a site's people all in Dress::Medic, as `dress worker`) - drawn in the paramedics'

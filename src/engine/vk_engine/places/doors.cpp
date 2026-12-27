@@ -6,9 +6,9 @@
 //   WHO DECIDES  the server module (server::Server::step_doors; server::World::doors): the host's, or a machine
 //                alone. A client's press of the key goes to the host as net::Event::Door; every leaf here
 //                follows what the host says (server::Cls::Door, views.cpp show).
-//   THE MODELS   tools/doors/make_doors.py -> assets/doors/kit.mesh: every design once ("<design>.leaf.<mat>"
+//   THE MODELS   tools/doors/make_doors.py -> levels/city/doors/kit.mesh: every design once ("<design>.leaf.<mat>"
 //                moves, "<design>.frame.<mat>" stays), and once more for the other hand ("<design>~").
-//   WHERE        each building's script writes its doors into its place package (assets/places/<id>/<x>.doors, the
+//   WHERE        each building's script writes its doors into its place package (levels/city/places/<id>/<x>.doors, the
 //                format below); the package's manifest names the file (`doors <file>`: a building that stands once;
 //                `design .. doors <file>`: one file per design, hung on every plot of it - Shoreside's houses).
 //   COST         a door is 49 numbers until the eye is within door::seen_from of it (90 m; a hangar's leaf 450 m): then its leaf's parts are drawn

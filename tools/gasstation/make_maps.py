@@ -6,12 +6,12 @@
 #   brick     the mortar is lighter than the brick but lies deeper: height from how red a pixel is;
 #   checker   black and white tiles are level, only the grout between them is lower;
 #   subway    white tiles, grey grout: the grout is lower, the tile's glaze is flat.
-# Output: assets/gasstation/tex/<name>_h.png (grey: white = high), which the loader takes in
+# Output: levels/city/gasstation/tex/<name>_h.png (grey: white = high), which the loader takes in
 # place of the brightness when it is there.
 import bpy, os, struct, zlib
 import numpy as np
 
-TEX = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'gasstation', 'tex')
+TEX = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'gasstation', 'tex')
 
 
 def load(name):

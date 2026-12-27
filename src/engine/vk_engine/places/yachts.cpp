@@ -1,5 +1,5 @@
 // THE SAILING YACHTS off the coast (2026-12-25). The rules - rounds, speeds, sails, who is out: engine/sailing.h; the model:
-// tools/outdoor/make_yacht.py (assets/outdoor/yacht.mesh). Five sail slow rounds, two lie at anchor. Where they are follows from the shared
+// tools/outdoor/make_yacht.py (levels/city/outdoor/yacht.mesh). Five sail slow rounds, two lie at anchor. Where they are follows from the shared
 // clock; the wind they trim to is the weather's (env_->sea_wind), the water they lift on the game's own.
 //   VIBE_NO_YACHTS=1            none
 //   VIBE_TEST_YACHT=<i>[,m[,deg]] the player's place each frame: m metres (30) from yacht i, deg (90) round from her bow to starboard, looking at her (0..4 sailing, 5, 6 at anchor)

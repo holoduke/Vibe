@@ -3,7 +3,7 @@
 // Make it feel cinematic and polished").
 //
 // The rules are game/dialog.h (the text format, the runner, the mouth from the text) and game/film_shot.h (the shots,
-// the 180-degree line, framing on the thirds, the handheld drift); the words are assets/world/*.dialog. Here:
+// the 180-degree line, framing on the thirds, the handheld drift); the words are levels/city/world/*.dialog. Here:
 //   talk_use    E within kReach of somebody a dialogue belongs to ("who") and looked at: the talk begins. She is held
 //               by the NPC world (npc::World::hold: she stops, turns to the player, her day waits), the weapon goes
 //               away, the third-person body is shown (tps.cpp) and the camera blends to the first shot (0.8 s).

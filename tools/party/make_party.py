@@ -2,8 +2,8 @@
 # lanes, an arcade and a pool room at the ground, a club in the cellar with a door of its own, a bar-restaurant with a roof
 # terrace on top. In Blender, for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/party/make_party.py [-- --quick]
-# then: vibe_placepack assets/places/afterglow --far 700 ; vibe_navbake assets/places/afterglow
-# Output (assets/places/afterglow; place.pkg, .places and .roads are written by hand):
+# then: vibe_placepack levels/city/places/afterglow --far 700 ; vibe_navbake levels/city/places/afterglow
+# Output (levels/city/places/afterglow; place.pkg, .places and .roads are written by hand):
 #   afterglow.mesh      sets s (the shell), p (what stands outside), m (what the lit rooms look like from far)
 #   afterglow_in.mesh   sets l (lobby, arcade, pool), b (bowling), t (top floor)       afterglow_club.mesh   set c
 #   afterglow_dyn.mesh  what the game moves (places/party_centre.cpp): pins, balls, the show's lamps, the lit floor

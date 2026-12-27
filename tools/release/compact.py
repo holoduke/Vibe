@@ -79,6 +79,7 @@ def compact(root, verifier):
             continue
         rel = path.relative_to(root)
         group = rel.parts[:2]
+        data = rel.parts[0] in ("assets", "levels")      # (the game's own files, and the city's: levels/city)
         size = path.stat().st_size
         action = "original"
         row = dict(file=rel.as_posix(), original=size, installed=size, method=action)
@@ -100,13 +101,13 @@ def compact(root, verifier):
                 action = "shared"
             elif re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,254}", path.name):
                 seen[key] = path.name, zlib.crc32(result)
-        elif path.suffix == ".wav" and group in (("assets","sounds"), ("assets","music"), ("assets","story")):
+        elif path.suffix == ".wav" and (group in (("assets","sounds"), ("assets","music")) or rel.parts[:3] == ("levels","city","story")):
             raw = path.read_bytes()
             result, action = sound(path, raw), "flac"
-        elif path.suffix == ".vtex" and rel.parts[0] == "assets":
+        elif path.suffix == ".vtex" and data:
             raw = path.read_bytes()
             result, action = tiles(raw), "paged"
-        elif rel.parts[0] == "assets" and (path.suffix in (".qfm", ".vpk", ".pmesh") or
+        elif data and (path.suffix in (".qfm", ".vpk", ".pmesh") or
                 path.name.endswith("_bake.bin") or rel.as_posix() == "assets/character/soldier.qanim"):
             raw = path.read_bytes()
             if len(raw) > 512 << 20:

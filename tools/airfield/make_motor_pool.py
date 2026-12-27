@@ -253,7 +253,7 @@ def wreck():
         box('ox_mid' if i%2 else 'ox_dark',(random.uniform(1.83,2.435),random.uniform(-.88,.8),.013),
             (random.uniform(.045,.197),random.uniform(.035,.117),.028),random.uniform(0,pi),'Z')
 def save(place,name,boxes):
-    path=Path('assets/places')/place
+    path=Path('levels/city/places')/place
     with (path/(name+'.mesh')).open('w',newline='\n') as f:
         for m,tris in groups.items():
             f.write(f'mesh {m} {len(tris)}\n')

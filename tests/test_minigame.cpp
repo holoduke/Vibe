@@ -247,7 +247,7 @@ const race_track::Track& home_track() {
     static bool done = false;
     if (!done) {
         std::string err;
-        const bool ok = race_track::load(VIBE_SOURCE_DIR "/assets/world/home.track", T, &err);
+        const bool ok = race_track::load(VIBE_SOURCE_DIR "/levels/city/world/home.track", T, &err);
         INFO(err);
         REQUIRE(ok);
         done = true;
@@ -258,7 +258,7 @@ minigame::Def race_def() { minigame::Def d; d.id = "race"; d.kind = "race"; d.na
 }  // namespace
 
 TEST_CASE("minigame: the level's file reads; a line not understood is refused with its number", "[minigame]") {
-    std::ifstream f(VIBE_SOURCE_DIR "/assets/world/home.minigames");
+    std::ifstream f(VIBE_SOURCE_DIR "/levels/city/world/home.minigames");
     REQUIRE(f.good());
     std::stringstream ss; ss << f.rdbuf();
     std::vector<minigame::Def> defs; std::string err;
@@ -621,7 +621,7 @@ TEST_CASE("A disabled rival finishes the crash before repair", "[race][racefield
 TEST_CASE("Damaged drivers slow down behind traffic and can still go around a wreck", "[race][racefield]") {
     race_track::Track track;
     std::string err;
-    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",track,&err));
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/levels/city/world/northbank.track",track,&err));
     const auto start=race_track::start_s(track);
     glm::vec2 along;
     race::DriverIn in;
@@ -666,7 +666,7 @@ TEST_CASE("Damaged drivers slow down behind traffic and can still go around a wr
 TEST_CASE("Racers leave space for a spin, passing traffic and a queue", "[race][drivingai]") {
     race_track::Track track;
     std::string err;
-    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",track,&err));
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/levels/city/world/northbank.track",track,&err));
     const float s=race_track::start_s(track);
     glm::vec2 along;
     race::DriverIn in;
@@ -740,7 +740,7 @@ TEST_CASE("Racers leave space for a spin, passing traffic and a queue", "[race][
 TEST_CASE("Northbank at speed, pass a wreck or stop short of a blocked straight", "[race][drivingai]") {
     race_track::Track track;
     std::string err;
-    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",track,&err));
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/levels/city/world/northbank.track",track,&err));
     const float s=race_track::start_s(track);
     const auto p=bench_car();
     race::HeightGrid floor;
@@ -792,7 +792,7 @@ TEST_CASE("Northbank at speed, pass a wreck or stop short of a blocked straight"
 TEST_CASE("Northbank drivers leave the apron along the pit lane and clear the wall before merging", "[race][pitexit]") {
     race_track::Track track;
     std::string err;
-    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",track,&err));
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/levels/city/world/northbank.track",track,&err));
     const auto start=race_track::start_s(track);
     auto params=bench_car();
     race::CarWorld road;
@@ -850,7 +850,7 @@ TEST_CASE("Northbank drivers leave the apron along the pit lane and clear the wa
 TEST_CASE("Northbank timing follows the pit lane and service requires a continuous stop", "[minigame][race]") {
     race_track::Track t;
     std::string err;
-    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",t,&err));
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/levels/city/world/northbank.track",t,&err));
     auto c=race::course_of(t,48);
     c.circuit=true;
     REQUIRE(race_track::grid_slots(t).size()>=4);

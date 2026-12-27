@@ -43,7 +43,7 @@ public:
         srv().set_sea(sea,true);
         npc::MedicSite ward;
         std::string line;
-        std::ifstream hospitalFile("assets/places/hospital/hospital.col");
+        std::ifstream hospitalFile("levels/city/places/hospital/hospital.col");
         auto base=home.origin("hospital",{kHospitalX,kTowerH,kHospitalZ});
         while(std::getline(hospitalFile,line)) service_sites::hospital_line(ward,line.c_str(),base);
         if(highway::tower_road_line()>=0) tower::add_ambulance_access(ward,{kTowerX,kTowerH,kTowerZ});
@@ -67,7 +67,7 @@ public:
         if(road>=0) {
             npc::WorksSite yard;
             auto at=home.origin("works_depot",{works_depot::kOriginX,works_depot::kOriginY,works_depot::kOriginZ});
-            std::ifstream file("assets/places/works_depot/depot.col");
+            std::ifstream file("levels/city/places/works_depot/depot.col");
             while(std::getline(file,line)) {
                 glm::vec3 p; float yaw;
                 if(std::sscanf(line.c_str(),"bay %f %f %f %f",&p.x,&p.y,&p.z,&yaw)==4)
@@ -83,7 +83,7 @@ public:
             }
         }
         auto air=home.origin("airfield",{airfield::kOriginX,0,airfield::kOriginZ});
-        if(apron.load("assets/airfield/taxi.net",{air.x,air.z}) && apron.check().empty()) {
+        if(apron.load("levels/city/airfield/taxi.net",{air.x,air.z}) && apron.check().empty()) {
             taxi=std::make_unique<npc::TaxiSim>(apron);
             taxi->set_ground([](float x,float){return airfield::level(x)+airfield::kPaveTop;});
             taxi->populate(0x7A21u,3);

@@ -1,4 +1,5 @@
 #include "npc/npc_impl.h"
+#include "engine/resource.h"
 #include <chrono>
 #include <map>
 #include "game/live_archive.h"
@@ -473,14 +474,14 @@ void World::Impl::town_tick() {
     if (pop.history.empty()) return;
     if (!town_file.empty() && clock>=profile_check) {
         profile_check=clock+3.f;
-        std::ifstream file("assets/residents.cfg",std::ios::binary|std::ios::ate);
+        std::ifstream file(res::where("asset:world/residents.cfg"),std::ios::binary|std::ios::ate);
         if (file && file.tellg()>=0 && file.tellg()<262144) {
             const auto length=file.tellg();
             file.seekg(0);
             std::string text{std::istreambuf_iterator<char>(file),{}};
             if (std::streamoff(text.size())==length && text!=profile_text) {
                 std::istringstream input(text);
-                if (!pop.community.configure(input)) std::fprintf(stderr,"Invalid assets/residents.cfg, keeping previous profiles\n");
+                if (!pop.community.configure(input)) std::fprintf(stderr,"Invalid residents.cfg, keeping previous profiles\n");
                 else { pop.pair_interests(); pop.pair_hearts(); }
                 profile_text=std::move(text);
             }

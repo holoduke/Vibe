@@ -2,10 +2,10 @@
 # THE CASTLE CAR PARK'S CARS (2026-12-10; the owner: "the car parks at the power station, the castle and the hospital
 # are empty"). The car park itself - slab, bay lines, kerbs, lamps - is made in code (vk_engine/places/rocket.cpp
 # place_castle_parking; its rectangle: engine/terrain.h kCastlePark). This writes the place package
-# assets/places/castle_car_park/ that stands parked cars in it the way every package does (engine/place_package.h
+# levels/city/places/castle_car_park/ that stands parked cars in it the way every package does (engine/place_package.h
 # `parked`): its sidecar castle_car_park.col with the bays a car may stand in (`bay x y z yaw toward`) and a small
 # model, castle_car_park.mesh - a concrete wheel stop at the head of every bay. The manifest place.pkg is kept by
-# hand; the place is the level's `castle_car_park` (assets/world/home.places: its `at` is the slab's middle and top).
+# hand; the place is the level's `castle_car_park` (levels/city/world/home.places: its `at` is the slab's middle and top).
 # Run from the project root:  perl tools/castle/make_castle_parking.pl
 # KEEP IN STEP with place_castle_parking: 26 x 22 m, a row of nine 2.7 m bays, 5.2 m deep, along each long side
 # (north and south), 0.5 m in from the edge, nose to the kerb; the gate is in the east side.
@@ -14,7 +14,7 @@
 use strict;
 use warnings;
 
-my $dir = "assets/places/castle_car_park";
+my $dir = "levels/city/places/castle_car_park";
 my ($X0, $Z0, $X1, $Z1) = (100.0, 324.0, 126.0, 346.0);      # kCastlePark
 my ($CX, $CZ) = (0.5 * ($X0 + $X1), 0.5 * ($Z0 + $Z1));      # the place's `at`
 my ($BAY_W, $BAY_D) = (2.7, 5.2);

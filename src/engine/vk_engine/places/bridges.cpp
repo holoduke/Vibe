@@ -646,7 +646,7 @@ void RoadFurnitureSys::place_bridges() {
         }
     }
     const float cf_road = highway::cross_fall(highway::kPaved);       // the asphalt's edge lies this far under the crown
-    // THE RAMPS' MARKINGS ARE PAINT (2026-12-11; engine/road_paint.h): their edge lines are in assets/world/home.paint, which
+    // THE RAMPS' MARKINGS ARE PAINT (2026-12-11; engine/road_paint.h): their edge lines are in levels/city/world/home.paint, which
     // vibe_roadbake writes with the gores where they leave and join the course and the south highway; here only the
     // other decks' and sheets' lines are made. With VIBE_NO_PAINT=1, or without the file, the ramps keep their mesh lines.
     const char* no_paint = std::getenv("VIBE_NO_PAINT");

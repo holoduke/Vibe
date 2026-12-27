@@ -9,7 +9,7 @@
 // change between starts unless what they are made from changes, so they are found ONCE, at the author's desk
 // (`vibe_roadbake`, which runs the same builder), and the game reads the result:
 //
-//   assets/world/home.roadnet   every piece of state highway::build makes - each line's points, metres, width
+//   levels/city/world/home.roadnet   every piece of state highway::build makes - each line's points, metres, width
 //                               class and flags, the bridges and flyovers, the junction records in the shaders'
 //                               order, the roads' ids, the special points (the lane's end, the tower's gate, the
 //                               mine's stop, the pull-out, the south highway's stations ..) - as their exact bits.

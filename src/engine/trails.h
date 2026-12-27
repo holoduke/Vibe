@@ -1,7 +1,7 @@
 #pragma once
-// THE WALKING TRAILS (2026-12-24; docs/systems/terrain.md "Walking trails"). assets/world/home.trails says where they go,
+// THE WALKING TRAILS (2026-12-24; docs/systems/terrain.md "Walking trails"). levels/city/world/home.trails says where they go,
 // tools/trails/make_trails.py finds the way over the land, wears it with feet and washes it with rain, and writes
-// assets/world/home.trailnet - the very words the shaders read (shaders/trails.glsl; listed in the script). Here: the file,
+// levels/city/world/home.trailnet - the very words the shaders read (shaders/trails.glsl; listed in the script). Here: the file,
 // checked, and the one question the CPU asks (is a tree, a rock or a prop in the way). Home coordinates.
 // No engine types: tests/test_trails.cpp.
 #include <algorithm>

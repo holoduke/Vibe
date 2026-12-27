@@ -1,4 +1,4 @@
-# The cells of assets/places/service_station/tex/forecourt.png (4096 x 4096): name x y w h, in pixels.
+# The cells of levels/city/places/service_station/tex/forecourt.png (4096 x 4096): name x y w h, in pixels.
 # Read by make_forecourt_tex.ps1, which draws them, and forecourt_kit.py, which puts them on things.
 pump_head 0 0 1024 512
 pump_door 0 512 512 512

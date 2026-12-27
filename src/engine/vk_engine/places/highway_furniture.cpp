@@ -301,7 +301,7 @@ void reflector_post(game::LevelMesh& white, game::LevelMesh& black, game::LevelM
 
 // ---------------------------------------------------------------- ROAD SIGNS (2026-12-03)
 // Which sign stands where and what it says: engine/road_signs.h, from the level's rules
-// (assets/world/home.signs), the places registry and the centre lines - made once, a few numbers
+// (levels/city/world/home.signs), the places registry and the centre lines - made once, a few numbers
 // a sign. Their meshes (sign_kit.h: put together from the kit's letters and plates) are streamed
 // like the rest: by 512 m cell of the map, made within kSignLoad of the camera, freed beyond
 // kSignFree. Stretch numbers kSignId + cell. Posts are solid (hw_rail_boxes, hw_pole_boxes).

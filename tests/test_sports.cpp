@@ -17,7 +17,7 @@ TEST_CASE("Bruna anglers stream onto separate pier spots and keep their rhythm o
     const glm::vec3 origin(-2507,300.2f,5048);
     npc::World w;
     REQUIRE(w.load_site_text("node a 0 0 0\nnode b 10 0 0\nlink a b\n",glm::vec3(0)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/bruna_anglers/bruna_anglers.nav",origin));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/bruna_anglers/bruna_anglers.nav",origin));
     w.set_ground([](float,float){return 300.2f;},[](float,float){return true;});
     w.populate(10,0);
     w.set_eyes({origin});
@@ -240,7 +240,7 @@ TEST_CASE("West Court streams real gym members and three synchronized pairs", "[
     const glm::vec3 origin(1606,66.2f,4096);
     npc::World w;
     REQUIRE(w.load_site_text("node a 0 0 0\nnode b 10 0 0\nlink a b\n",glm::vec3(0)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/sports/sports.nav",origin));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/sports/sports.nav",origin));
     w.set_ground([](float,float){return 66.2f;},[](float,float){return true;});
     w.set_time_of_day(14.f);
     w.populate(10,0);
@@ -449,7 +449,7 @@ TEST_CASE("Football has real streamed players, a shared ball and live multiplaye
     glm::vec3 origin{1606,66.2f,4096};
     for (auto* site:{&w,&standby}) {
         REQUIRE(site->load_site_text("node a 0 0 0\nnode b 10 0 0\nlink a b\n",glm::vec3(0)));
-        REQUIRE(site->add_site(VIBE_SOURCE_DIR "/assets/places/sports/sports.nav",origin));
+        REQUIRE(site->add_site(VIBE_SOURCE_DIR "/levels/city/places/sports/sports.nav",origin));
         site->set_ground([](float,float){return 66.2f;},[](float,float){return true;});
         site->set_time_of_day(14.f);
         site->populate(10,0);
@@ -520,7 +520,7 @@ TEST_CASE("Football has real streamed players, a shared ball and live multiplaye
 TEST_CASE("West Court and roadside dining rooms still fill with island traffic and every site loaded", "[sports][npc][cafes]") {
     npc::World w;
     w.configure_town("",{},0);
-    const std::string root=VIBE_SOURCE_DIR "/assets/";
+    const std::string root=VIBE_SOURCE_DIR "/levels/city/";
     REQUIRE(w.load_site(root+"places/service_station/gasstation.nav",glm::vec3(0)));
     int index=0;
     for (auto file:{"office/office.nav","launch_site/site.nav","launch_gate/gate.nav","airfield/airfield.nav",
@@ -530,7 +530,7 @@ TEST_CASE("West Court and roadside dining rooms still fill with island traffic a
         INFO(file);
         REQUIRE(w.add_site(root+"places/"+file,glm::vec3(1000.f*++index,0,0)));
     }
-    REQUIRE(w.add_site(root+"police/station_people.nav",{15000,0,0}));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/police/station_people.nav",{15000,0,0}));
     REQUIRE(w.add_site(root+"places/gallery/gallery.nav",{16000,0,0}));
     REQUIRE(w.add_site(root+"places/recycling/recycling.nav",{17000,0,0}));
     REQUIRE(w.add_site(root+"places/gannet/gannet.nav",{18000,0,0}));

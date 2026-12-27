@@ -174,7 +174,7 @@ const Mat kMats[] = {
     { "gravel",       0, { 1.05f, 1.02f, 0.98f }, 1.6f, {}, false },
     { "grate",       -5, { 0.16f, 0.17f, 0.18f }, 1.0f, {}, false },
     { "copper",      -2, { 0.78f, 0.42f, 0.24f }, 1.0f, {}, false },
-    // The launch operations pavilion (assets/office/office.mesh, tools/office/make_office.py).
+    // The launch operations pavilion (levels/city/office/office.mesh, tools/office/make_office.py).
     // -3 = glass: see-through (cube.frag), casts no shadow, lets the sun in (rt.cpp).
     { "o_concrete",  28, { 1.12f, 1.10f, 1.07f }, 3.6f, {}, false },
     { "o_joint",     -1, { 0.17f, 0.17f, 0.165f }, 1.0f, {}, false },
@@ -340,7 +340,7 @@ float hash1(float n) { return glm::fract(std::sin(n * 127.1f) * 43758.5453f); }
 
 // ------------------------------------------------------------------ the site
 // One small stone house on a site of ANOTHER PLANET (the second site's cottages - sites.cpp), its floor's underside at
-// `hp`: the model and the sidecar of the place package `control_house` (assets/places/control_house: house.mesh,
+// `hp`: the model and the sidecar of the place package `control_house` (levels/city/places/control_house: house.mesh,
 // house.col - its colliders and roof were typed in here until 2026-12-13), stood on that site's ground. At home the
 // control house is that package itself, placed and streamed by the one loader (package_stream.cpp).
 void RocketSys::place_house(game::Level& lv, glm::vec3 hp) {
@@ -364,13 +364,13 @@ void RocketSys::place_house(game::Level& lv, glm::vec3 hp) {
 }
 
 void RocketSys::place_launch_site() {
-    const glm::vec3 pad = places::home().origin("launch_site");      // (assets/world/home.places: where the package launch_site stands)
+    const glm::vec3 pad = places::home().origin("launch_site");      // (levels/city/world/home.places: where the package launch_site stands)
     // THE SITE ITSELF - the pad, its tower, the tank farm, the ground equipment, their colliders - is the place package
-    // `launch_site` (assets/places/launch_site, streamed: package_stream.cpp; 2026-12-10). What stays here is behaviour:
+    // `launch_site` (levels/city/places/launch_site, streamed: package_stream.cpp; 2026-12-10). What stays here is behaviour:
     // the rocket, the control house and its button, the pad's lights.
 
     // THE CONTROL HOUSE, THE CAR PARK, ITS ROAD, THE FENCE AND THE GATE are place packages since 2026-12-13
-    // (assets/places/control_house, launch_car_park, launch_gate: written by vibe_placeauthor, streamed by
+    // (levels/city/places/control_house, launch_car_park, launch_gate: written by vibe_placeauthor, streamed by
     // package_stream.cpp). What stays here is what behaviour asks of them - where the house and the gate stand (the
     // level's `at`), the button in the house and the car park's bays (marks of their sidecars).
     const glm::vec3 hp = places::home().origin("control_house");
@@ -439,7 +439,7 @@ void RocketSys::place_launch_site() {
 }
 
 // The launch operations pavilion: the office north of the pad, its glass front to the rocket.
-// Modelled in Blender (tools/office/make_office.py -> assets/office/): office.mesh, one group
+// Modelled in Blender (tools/office/make_office.py -> levels/city/office/): office.mesh, one group
 // per material, and office.col - what the player bumps into and where its lights hang.
 // The shelters within `reach` of the eye, nearest first, at most max_n.
 void RocketSys::shelters_near(glm::vec3 eye, float reach, std::vector<Shelter>& out, size_t max_n) const {
@@ -462,16 +462,16 @@ void RocketSys::shelters_near(glm::vec3 eye, float reach, std::vector<Shelter>& 
 //  every start - place_parking, place_castle_parking - until 2026-12-13. They are place packages now, written once by
 //  tools/place_pkg/author_main.cpp, which is that code: docs/ARCHITECTURE.md "Step P".)
 void RocketSys::place_office() {
-    // The pavilion's model, colliders, lamps, roof and grass cut are the place package `office` (assets/places/office,
+    // The pavilion's model, colliders, lamps, roof and grass cut are the place package `office` (levels/city/places/office,
     // streamed: package_stream.cpp; 2026-12-10). What its behaviour needs is where it stands.
-    eng.office_pos_ = places::home().origin("office");       // (assets/world/home.places)
+    eng.office_pos_ = places::home().origin("office");       // (levels/city/world/home.places)
 }
 
 // The service station on the coast highway, 300 m north of the launch pad (the model, its
 // colliders, lights, roofs and grass-free rectangles all come from tools/gasstation/
 // make_gasstation.py; its terrace is in the landscape formula: terrain.h kStation*).
 // THE SENIOR OFFICERS' HOUSES (2026-11-29; tools/houses/make_houses.py): four villas on the launch terrace - the place
-// package `houses` since 2026-12-10 (assets/places/houses; nothing of theirs is code).
+// package `houses` since 2026-12-10 (levels/city/places/houses; nothing of theirs is code).
 
 // THE SHUTTLE BUS AND ITS STOPS (2026-11-29; tools/bus/make_bus.py; the NPC world drives it and
 // lays out the stops: npc.cpp "THE BUS"). Mesh parts with a transform of their own, as the
@@ -726,15 +726,15 @@ void RocketSys::bus_lights(std::vector<glm::vec4>& out) const {
 }
 
 void RocketSys::place_gasstation() {
-    // THE SERVICE STATION, THE TOWER AND THE HOSPITAL are place packages since 2026-12-10 (assets/places/service_station,
+    // THE SERVICE STATION, THE TOWER AND THE HOSPITAL are place packages since 2026-12-10 (levels/city/places/service_station,
     // tower, hospital: models, colliders, lamps, roofs, pads, grass cuts, planting - streamed by package_stream.cpp, read
     // when the eye comes near). What stays here is behaviour that needs a place's position or its own lines:
-    eng.station_pos_ = places::home().origin("service_station");      // (assets/world/home.places)
+    eng.station_pos_ = places::home().origin("service_station");      // (levels/city/world/home.places)
     // THE HOSPITAL'S WAYS (2026-12-01; tools/hospital/make_hospital.py): the medics' bay / out / in / stop / apron / door
     // lines of its sidecar (medic_world.cpp, npc/medic.h) - a few hundred bytes, read here so that the ambulances have
     // their ways from the start. VIBE_NO_HOSPITAL=1: no ambulances (and no road to it); VIBE_NO_PLACE=hospital: no model.
     if (!std::getenv("VIBE_NO_HOSPITAL") && place_package::record("hospital")) {
-        const glm::vec3 hb = places::home().origin("hospital");      // (assets/world/home.places)
+        const glm::vec3 hb = places::home().origin("hospital");      // (levels/city/world/home.places)
         const res::Blob blob = res::read("pkg:hospital/hospital.col");
         int hways = 0;
         if (blob.ok) {

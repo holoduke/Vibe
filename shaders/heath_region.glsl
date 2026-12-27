@@ -46,7 +46,7 @@ const vec2 kHeathTrack[17] = vec2[17](
     vec2(1134.0, 272.0), vec2(1110.0, 220.0), vec2(1068.0, 179.0), vec2(1012.0, 158.0), vec2(967.0, 125.0), vec2(1000.0, 81.0),
     vec2(1059.0, 81.0), vec2(1100.0, 122.0), vec2(1137.0, 165.0), vec2(1175.0, 129.0), vec2(1149.0, 78.0));
 
-// THE RACE TRACK'S OWN GROUND (second pass, 2026-12-06): the lap's line (assets/world/home.track: its 33 points, a
+// THE RACE TRACK'S OWN GROUND (second pass, 2026-12-06): the lap's line (levels/city/world/home.track: its 33 points, a
 // closed loop), the access road and the paddock. No heath on the track, its run-off, the earth banks, the pit or
 // among what stands along the lap (engine/track_dress.h: cones, drums, bales, hoardings, marshals' posts - all
 // within 16 m of the line): 0 within 21 m of the line (the chords here lie up to 3 m off the curve between its
@@ -89,7 +89,7 @@ float heath_race_clear(vec2 p) {
 // viewpoint's package).
 const vec4 kHeathAirBox = vec4(-80.0, -800.0, 1530.0, -20.0);             // x0, z0, x1, z1
 const vec4 kHeathAirTerrace[3] = vec4[3](vec4(100.0, -410.0, 1455.0, -250.0), vec4(1030.0, -625.0, 1455.0, -410.0), vec4(1455.0, -444.0, 1510.0, -420.0));
-const vec4 kHeathSpot = vec4(1048.5, -199.0, 1092.0, -161.5);             // assets/places/spotting/spotting.places
+const vec4 kHeathSpot = vec4(1048.5, -199.0, 1092.0, -161.5);             // levels/city/places/spotting/spotting.places
 const int  kHeathAirNN = 9;                                               // the foot of the northern hills
 const vec2 kHeathAirN[9] = vec2[9](vec2(60.0, -465.0), vec2(300.0, -470.0), vec2(560.0, -465.0), vec2(800.0, -470.0), vec2(990.0, -500.0),
                                    vec2(1000.0, -650.0), vec2(1150.0, -665.0), vec2(1300.0, -670.0), vec2(1420.0, -655.0));

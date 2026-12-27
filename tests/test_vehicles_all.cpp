@@ -224,7 +224,7 @@ TEST_CASE("Registrations follow the car through pool reuse and a change of drive
 }
 
 TEST_CASE("the airfield's vehicles stand where they stood; every players' car keeps a key of its own", "[vehicles][net]") {
-    const std::string sp = read_file("assets/airfield/vehicles.spots");
+    const std::string sp = read_file("levels/city/airfield/vehicles.spots");
     std::istringstream ss(sp); std::string line;
     std::map<std::string, int> n;
     std::vector<uint16_t> keys;

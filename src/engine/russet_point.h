@@ -1,5 +1,5 @@
 #pragma once
-// The ground of Raven Point (assets/places/russet_point): the car park, the path, the plaza and the terrace are levelled
+// The ground of Raven Point (levels/city/places/russet_point): the car park, the path, the plaza and the terrace are levelled
 // in the sea cliffs' own rule (sea_cliffs.h ground), which is stored as height tiles. A ground shape in viewpoint.places
 // would level the LAND UNDER the cliff instead: 33 m of bank at the cliff's edge that the tiles have to take back sample
 // by sample, and a ridge 3 m high along the terrace came out of it (2026-12-25). x and z from the place's `at`, x east,

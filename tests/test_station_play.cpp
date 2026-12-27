@@ -30,7 +30,7 @@ std::string root_of(const char* rel) {
     for (const char* r : { "", "../", "../../" }) { std::ifstream f(std::string(r) + rel); if (f) return std::string(r) + rel; }
     return rel;
 }
-std::string col_text() { return slurp(root_of("assets/places/police_station/police.col")); }
+std::string col_text() { return slurp(root_of("levels/city/places/police_station/police.col")); }
 struct Box { glm::vec3 lo, hi; };
 std::vector<Box> boxes(const std::string& text) {
     std::vector<Box> out;
