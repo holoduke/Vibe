@@ -8,6 +8,7 @@
 // the vegetation pipelines and veg.vert (the instance is found through a
 // slot in the vegetation "visible" list reserved for each clustered rock).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/cache_dir.h"
 #include "engine/jobs.h"
@@ -559,7 +560,7 @@ void VulkanEngine::cull_static_clusters(VkCommandBuffer cmd) {
     struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::uvec4 loaded; glm::uvec4 skip; } pc{};
     pc.cam = glm::vec4(fv.eye_pos, ppr);
     // (the parts whose group is drawn as its far card this frame: not selected for the camera - part_impostor.cpp, run before this)
-    for (const CastleMeshGpu* gp : mesh_parts_now())
+    for (const CastleMeshGpu* gp : sys<PackagesSys>().mesh_parts_now())
         if (gp->imp_frame == frame_number_ && gp->cl_part >= 0 && gp->cl_part < 128) pc.skip[gp->cl_part / 32] |= 1u << (gp->cl_part % 32);
     pc.prev_vp = veg_cull_prev_vp_;
     pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), 0.0f);

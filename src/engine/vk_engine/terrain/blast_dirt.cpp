@@ -21,6 +21,8 @@
 // 131 072; VIBE_LOG_PARTICLES=1 gives the GPU time. Hooks: VIBE_NO_BLAST_DIRT=1 (the old burst),
 // VIBE_LOG_BLAST=1 (each blast's counts, each big clod's landing).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/gpu_particles.h"
@@ -46,12 +48,12 @@ DirtState& ds() { static DirtState s; return s; }
 const glm::vec3 kSoil(0.21f, 0.155f, 0.10f), kClod(0.17f, 0.125f, 0.085f), kStone(0.40f, 0.38f, 0.35f), kAsphalt(0.045f, 0.045f, 0.05f), kDust(0.50f, 0.42f, 0.32f);
 }  // namespace
 
-bool VulkanEngine::blast_dirt(glm::vec3 pos, float size, bool on_road) {
+bool GroundSys::blast_dirt(glm::vec3 pos, float size, bool on_road) {
     static const bool off = std::getenv("VIBE_NO_BLAST_DIRT") != nullptr;
     static const bool lg = std::getenv("VIBE_LOG_BLAST") != nullptr;
     if (off || !gpup::on() || size < 0.9f) return false;
     DirtState& D = ds();
-    auto& R = spacejet_->rng_state;
+    auto& R = eng.spacejet_->rng_state;
     const float k = std::sqrt(size), gy = pos.y;
     const float rc = 2.4f + 2.4f * size, depth = 1.0f + 1.5f * size;
     uint32_t n_all = 0;
@@ -120,13 +122,13 @@ bool VulkanEngine::blast_dirt(glm::vec3 pos, float size, bool on_road) {
 }
 
 // Every frame (tick_fx): what follows a blast, and the big clods' twins.
-void VulkanEngine::blast_dirt_tick(float dt) {
+void GroundSys::blast_dirt_tick(float dt) {
     DirtState& D = ds();
     if (dt <= 0.0f) return;
     D.t += dt;
     if (D.later.empty() && D.clods.empty()) return;
     static const bool lg = std::getenv("VIBE_LOG_BLAST") != nullptr;
-    auto& R = spacejet_->rng_state;
+    auto& R = eng.spacejet_->rng_state;
     for (size_t i = 0; i < D.later.size();) {
         const Later L = D.later[i];
         if (L.at > D.t) { ++i; continue; }
@@ -145,7 +147,7 @@ void VulkanEngine::blast_dirt_tick(float dt) {
             const float a = frand_range(R, 0.0f, 6.2831853f), rr = rc * frand_range(R, 0.6f, 3.4f);
             gpup::Burst b; b.kind = gpup::Debris; b.count = uint32_t(13.0f * k);
             b.pos = L.pos + glm::vec3(std::cos(a) * rr, frand_range(R, 14.0f, 30.0f), std::sin(a) * rr); b.pos_jit = glm::vec3(3.5f, 3.0f, 3.5f);
-            b.vel = glm::vec3(wind_vel_.x * 0.15f, -frand_range(R, 5.0f, 12.0f), wind_vel_.z * 0.15f); b.vel_jit = 2.5f;
+            b.vel = glm::vec3(eng.wind_vel_.x * 0.15f, -frand_range(R, 5.0f, 12.0f), eng.wind_vel_.z * 0.15f); b.vel_jit = 2.5f;
             const bool asph = L.road && frand_range(R, 0.0f, 1.0f) < 0.4f;
             b.size = asph ? 0.06f : 0.05f; b.size_jit = 0.7f; b.life = 7.0f; b.life_jit = 0.3f; b.color = asph ? kAsphalt : kClod;
             b.floor_y = rr < rc ? L.gy - 0.6f * (1.0f + 1.5f * L.size) : L.gy - 0.05f;
@@ -153,14 +155,14 @@ void VulkanEngine::blast_dirt_tick(float dt) {
         }
     }
     // ---- the big clods' twins: gpu_particles.comp's debris (gravity 1 g, drag 0.04 /s toward a tenth of the wind)
-    const glm::vec3 air = wind_vel_ * 0.1f;
+    const glm::vec3 air = eng.wind_vel_ * 0.1f;
     for (size_t i = 0; i < D.clods.size();) {
         Clod& c = D.clods[i];
         c.t += dt;
         c.v.y -= 9.81f * dt;
         c.v = air + (c.v - air) * std::exp(-0.04f * dt);
         c.p += c.v * dt;
-        const float g = car_ground(c.p.x, c.p.z);
+        const float g = eng.sys<CarGroundSys>().car_ground(c.p.x, c.p.z);
         if (c.p.y > g + 0.02f && c.t < 14.0f) { ++i; continue; }
         if (c.t < 14.0f && c.v.y < -2.0f) {
             // it lands: a puff of dust, crumbs knocked off it

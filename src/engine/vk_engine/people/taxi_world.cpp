@@ -27,6 +27,8 @@
 // eye is put beside the aircraft). VIBE_TAXI_SHOT_EYE=<ahead>,<right>,<up> (that picture's eye, from the aircraft).
 // VIBE_TAXI_TIPS=<out>,<up>,<back> (where the wing tips' lamps are, model units: to try others).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -98,18 +100,18 @@ void taxi_frame(const npc::TaxiPlane& w, glm::vec3& fwd, glm::vec3& up) {
 }
 }  // namespace
 
-bool VulkanEngine::taxi_runway_held() const {
+bool TownWorkSys::taxi_runway_held() const {
     const TaxiWorld& T = TW();
     return T.sim && T.sim->runway_held();
 }
 
-void VulkanEngine::taxi_tick(float dt) {
+void TownWorkSys::taxi_tick(float dt) {
     static const bool off = std::getenv("VIBE_NO_TAXI") != nullptr;
     static const int  lg = env_int("VIBE_LOG_TAXI", 0);
-    if (off || !spacejet_ || spacejet_->meshes.empty() || !airfield_) return;
+    if (off || !eng.spacejet_ || eng.spacejet_->meshes.empty() || !eng.airfield_) return;
     TaxiWorld& T = TW();
-    AirfieldState& A = *airfield_;
-    const float gear_h = spacejet_->half_h * kTaxiScale + A.jet_lift + (A.jet_lift > 0.0f ? 0.02f : 0.0f);
+    AirfieldState& A = *eng.airfield_;
+    const float gear_h = eng.spacejet_->half_h * kTaxiScale + A.jet_lift + (A.jet_lift > 0.0f ? 0.02f : 0.0f);
     auto make_sim = [&] {
         npc::TaxiParams P;
         T.sim = std::make_unique<npc::TaxiSim>(T.net, P);
@@ -136,13 +138,13 @@ void VulkanEngine::taxi_tick(float dt) {
     // is applied once at creation, independently of combat patrols.
     const bool home = globe::current().home;
 
-    const net::Role role = net_ ? net_->role() : net::Role::Off;
+    const net::Role role = eng.net_ ? eng.net_->role() : net::Role::Off;
     if (role == net::Role::Client) {
         std::vector<uint8_t> m;
-        if (net_->take_taxi(m) && !M.apply(m.data(), m.size())) log::warnf("[taxi] a damaged state from the host (%zu bytes)", m.size());
+        if (eng.net_->take_taxi(m) && !M.apply(m.data(), m.size())) log::warnf("[taxi] a damaged state from the host (%zu bytes)", m.size());
     } else if (M.replica()) {
         // (the host is gone: this machine's own from here - the aircraft start again on their stands)
-        for (auto& f : spacejet_->flights) if (f.taxi >= 0) { f.dead = true; f.taxi = -1; }
+        for (auto& f : eng.spacejet_->flights) if (f.taxi >= 0) { f.dead = true; f.taxi = -1; }
         make_sim();
         T.sim->populate(0x7A21u, std::min(3, int(T.net.of_kind(npc::TaxiKind::Stand).size())));
         log::infof("[taxi] the host is gone: this machine runs the aircraft now");
@@ -153,7 +155,7 @@ void VulkanEngine::taxi_tick(float dt) {
     if (authority) {
         npc::VehicleSpace* S = vspace_ptr();
         M.set_space(S);
-        const float sun_deg = env_->sun_elev > -999.0f ? env_->sun_elev : rt_.sun_pitch_deg;
+        const float sun_deg = eng.env_->sun_elev > -999.0f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg;
         T.night = sun_deg < 5.0f;
         M.set_night(T.night);
         // THE RUNWAY IS SOMEBODY ELSE'S: the field's own jets on it or on final, a player's aircraft on it or low
@@ -163,7 +165,7 @@ void VulkanEngine::taxi_tick(float dt) {
         bool busy = false, reserved = false;
         if (S) for (uint32_t i = 0; i < uint32_t(kOthers); ++i) S->drop(npc::vs_key(npc::VSys::Aircraft, kOtherKey0 + i));
         uint32_t oi = 0;
-        for (const auto& f : spacejet_->flights) {
+        for (const auto& f : eng.spacejet_->flights) {
             if (f.dead || f.taxi >= 0) continue;
             const float top = airfield::level(f.pos.x) + airfield::kPaveTop;
             const float agl = f.pos.y - top - gear_h;
@@ -188,8 +190,8 @@ void VulkanEngine::taxi_tick(float dt) {
             }
         }
         if (home) {
-            if (!A.regional.passenger && on_runway(player_.position, 10.0f) && std::abs(player_.position.y - (airfield::level(player_.position.x) + airfield::kPaveTop)) < 4.0f && !pilot_flying()) busy = true;
-            for (const JeepState* c : jeep_all_) {
+            if (!A.regional.passenger && on_runway(eng.player_.position, 10.0f) && std::abs(eng.player_.position.y - (airfield::level(eng.player_.position.x) + airfield::kPaveTop)) < 4.0f && !eng.sys<PilotSys>().pilot_flying()) busy = true;
+            for (const JeepState* c : eng.jeep_all_) {
                 if (!c || !c->loaded || !c->posed) continue;
                 const glm::vec3 p(c->st.body[3]);
                 if (on_runway(p, 10.0f) && std::abs(p.y - (airfield::level(p.x) + airfield::kPaveTop)) < 4.0f) busy = true;
@@ -197,8 +199,8 @@ void VulkanEngine::taxi_tick(float dt) {
         }
         bool blocked=false;
         if (home) {
-            blocked=!A.regional.passenger && npc::blocks_regional_connector(player_.position);
-            for (const JeepState* c : jeep_all_)
+            blocked=!A.regional.passenger && npc::blocks_regional_connector(eng.player_.position);
+            for (const JeepState* c : eng.jeep_all_)
                 if (c && c->loaded && c->posed && npc::blocks_regional_connector(glm::vec3(c->st.body[3]))) blocked=true;
         }
         for (const auto& plane : M.planes())
@@ -210,21 +212,21 @@ void VulkanEngine::taxi_tick(float dt) {
                 flight.journey=1; flight.p={1300,66.04f,-514};
                 flight.start(npc::Regional::Stand); flight.t=float(preview);
             }
-            flight.visitor=!flight.passenger && flight.aboard(player_.position);
+            flight.visitor=!flight.passenger && flight.aboard(eng.player_.position);
             const float previousYaw=flight.yaw;
             const auto before=flight.phase;
-            const bool active=npc::step_regional(flight,M,dt,rt_.time_of_day,busy || reserved,blocked);
+            const bool active=npc::step_regional(flight,M,dt,eng.rt_.time_of_day,busy || reserved,blocked);
             if (flight.passenger) {
-                player_.yaw+=std::remainder(flight.yaw-previousYaw,2.f*npc::Regional::pi);
+                eng.player_.yaw+=std::remainder(flight.yaw-previousYaw,2.f*npc::Regional::pi);
                 if (flight.phase==npc::Regional::Away) {
-                    flight.jump(player_.position,player_.velocity);
-                    player_.on_ground=false;
+                    flight.jump(eng.player_.position,eng.player_.velocity);
+                    eng.player_.on_ground=false;
                 } else {
-                    player_.position=flight.passenger_centre();
-                    player_.velocity={};
-                    player_.on_ground=true;
+                    eng.player_.position=flight.passenger_centre();
+                    eng.player_.velocity={};
+                    eng.player_.on_ground=true;
                 }
-                prev_player_position_=player_.position;
+                eng.prev_player_position_=eng.player_.position;
             }
             busy = busy || active;
             if (before!=flight.phase) {
@@ -264,7 +266,7 @@ void VulkanEngine::taxi_tick(float dt) {
         std::vector<uint8_t> m;
         M.serialize(m);
         // (2026-12-03: ten times a second to a client within 800 m of one of them, once a second within 2.8 km, every four seconds beyond)
-        if (!m.empty()) { std::vector<glm::vec3> where; for (const npc::TaxiPlane& p : M.planes()) where.push_back(p.pos); srv_send_fleet(*net_, 2, m, where, 800.0f); }
+        if (!m.empty()) { std::vector<glm::vec3> where; for (const npc::TaxiPlane& p : M.planes()) where.push_back(p.pos); srv_send_fleet(*eng.net_, 2, m, where, 800.0f); }
     }
     {
         std::istringstream ls(M.take_log());
@@ -278,7 +280,7 @@ void VulkanEngine::taxi_tick(float dt) {
     // ---- the sim's aircraft as flights
     const auto& P = M.planes();
     std::vector<SpacejetFlight*> of(P.size(), nullptr);
-    for (auto& f : spacejet_->flights) {
+    for (auto& f : eng.spacejet_->flights) {
         if (f.dead || f.taxi < 0) continue;
         if (size_t(f.taxi) >= P.size() || P[size_t(f.taxi)].phase == npc::TaxiPlane::Gone) { f.dead = true; f.trail.clear(); continue; }
         if (f.destroying) {
@@ -300,18 +302,18 @@ void VulkanEngine::taxi_tick(float dt) {
         taxi_frame(w, f.fwd, f.up);
         f.pos = w.pos + glm::vec3(0.0f, gear_h, 0.0f);
         f.comp[0] = 0.07f; f.comp[1] = f.comp[2] = 0.11f;
-        f.id = ++spacejet_->next_id;
+        f.id = ++eng.spacejet_->next_id;
         f.prev_pos = f.pos; f.prev_fwd = f.fwd; f.prev_up = f.up;
-        spacejet_->flights.push_back(f);
+        eng.spacejet_->flights.push_back(f);
     }
     // (off home's chart nothing of the field is drawn)
-    for (auto& f : spacejet_->flights) if (f.taxi >= 0) f.hidden = !home;
+    for (auto& f : eng.spacejet_->flights) if (f.taxi >= 0) f.hidden = !home;
 
     // ---- VIBE_TAXI_SHOT: a picture of a moment
     static const char* shot = std::getenv("VIBE_TAXI_SHOT");
     if (shot && T.shot_state == 0 && home) {
-        opts_.screenshot_after_frames = std::max(opts_.screenshot_after_frames, int(frame_number_) + 2);
-        if (opts_.max_frames >= 0) opts_.max_frames = std::max(opts_.max_frames, opts_.screenshot_after_frames + 20);
+        eng.opts_.screenshot_after_frames = std::max(eng.opts_.screenshot_after_frames, int(eng.frame_number_) + 2);
+        if (eng.opts_.max_frames >= 0) eng.opts_.max_frames = std::max(eng.opts_.max_frames, eng.opts_.screenshot_after_frames + 20);
         const std::string what = shot;
         int who = -1, other = -1;
         for (size_t k = 0; k < P.size() && who < 0; ++k) {
@@ -349,19 +351,19 @@ void VulkanEngine::taxi_tick(float dt) {
                 float a = 15.0f, b = 10.0f, c = 3.2f;
                 if (std::sscanf(e, "%f,%f,%f", &a, &b, &c) == 3) { eye = w.pos + f * a + r * b; eye.y = w.pos.y - w.agl; h = c; at = w.pos + glm::vec3(0.0f, 1.2f, 0.0f); }
             }
-            const float eye_h = player_.eye_position().y - player_.position.y;
+            const float eye_h = eng.player_.eye_position().y - eng.player_.position.y;
             const float ground = airfield::level(eye.x) + airfield::kPaveTop;
-            player_.position = glm::vec3(eye.x, std::max(eye.y, ground) + h - eye_h, eye.z);
-            const glm::vec3 d = at - player_.eye_position();
-            player_.yaw = std::atan2(d.x, -d.z);
-            player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
-            player_.velocity = glm::vec3(0.0f);
-            prev_player_position_ = player_.position; globe_moved_player_ = true;
-            opts_.screenshot_after_frames = int(frame_number_) + 150;
-            if (opts_.max_frames >= 0) opts_.max_frames = opts_.screenshot_after_frames + 20;
+            eng.player_.position = glm::vec3(eye.x, std::max(eye.y, ground) + h - eye_h, eye.z);
+            const glm::vec3 d = at - eng.player_.eye_position();
+            eng.player_.yaw = std::atan2(d.x, -d.z);
+            eng.player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+            eng.player_.velocity = glm::vec3(0.0f);
+            eng.prev_player_position_ = eng.player_.position; eng.globe_moved_player_ = true;
+            eng.opts_.screenshot_after_frames = int(eng.frame_number_) + 150;
+            if (eng.opts_.max_frames >= 0) eng.opts_.max_frames = eng.opts_.screenshot_after_frames + 20;
             log::infof("[taxi] the picture (%s): %s", shot, M.describe(who).c_str());
             if (other >= 0) log::infof("[taxi] the picture (%s): %s", shot, M.describe(other).c_str());
-        } else if (frame_number_ > 30000) {
+        } else if (eng.frame_number_ > 30000) {
             T.shot_state = 2;
             log::warnf("[taxi] VIBE_TAXI_SHOT=%s: it did not happen in 30000 frames", shot);
         }
@@ -369,12 +371,12 @@ void VulkanEngine::taxi_tick(float dt) {
 }
 
 // (spacejets.cpp's loop, mode Taxi) one aircraft's pose and what airfield_jet_state, the sound and the lights need
-void VulkanEngine::taxi_fly(SpacejetFlight& f, float dt) {
+void TownWorkSys::taxi_fly(SpacejetFlight& f, float dt) {
     (void)dt;
     const TaxiWorld& T = TW();
-    if (!T.sim || f.taxi < 0 || size_t(f.taxi) >= T.sim->planes().size() || !airfield_) { f.dead = true; return; }
+    if (!T.sim || f.taxi < 0 || size_t(f.taxi) >= T.sim->planes().size() || !eng.airfield_) { f.dead = true; return; }
     const npc::TaxiPlane& w = T.sim->planes()[size_t(f.taxi)];
-    const float gear_h = spacejet_->half_h * kTaxiScale + airfield_->jet_lift + (airfield_->jet_lift > 0.0f ? 0.02f : 0.0f);
+    const float gear_h = eng.spacejet_->half_h * kTaxiScale + eng.airfield_->jet_lift + (eng.airfield_->jet_lift > 0.0f ? 0.02f : 0.0f);
     taxi_frame(w, f.fwd, f.up);
     f.pos = w.pos + glm::vec3(0.0f, gear_h, 0.0f);
     f.speed = w.speed;
@@ -423,30 +425,30 @@ void taxi_lamps(const Flight& f, float S, float now, std::vector<TaxiLamp>& out)
 }
 }  // namespace
 
-void VulkanEngine::taxi_light_blobs(const std::function<void(glm::vec3, float, glm::vec3)>& blob, float now) const {
-    if (!spacejet_ || !TW().sim) return;
+void TownWorkSys::taxi_light_blobs(const std::function<void(glm::vec3, float, glm::vec3)>& blob, float now) const {
+    if (!eng.spacejet_ || !TW().sim) return;
     static std::vector<TaxiLamp> L;
-    const glm::vec3 eye = player_.eye_position();
-    for (const auto& f : spacejet_->flights) {
+    const glm::vec3 eye = eng.player_.eye_position();
+    for (const auto& f : eng.spacejet_->flights) {
         if (f.dead || f.destroying || f.taxi < 0 || f.hidden || !f.taxi_lights) continue;
         const float d = glm::distance(f.pos, eye);
         if (d > 4000.0f) continue;
         L.clear();
-        taxi_lamps(f, spacejet_->base_scale * f.scale, now, L);
+        taxi_lamps(f, eng.spacejet_->base_scale * f.scale, now, L);
         // (far off a lamp is still a point: no smaller than a little of the distance)
         for (const TaxiLamp& l : L) blob(l.p, std::max(l.r, d * 0.0016f), l.c);
     }
 }
 
-void VulkanEngine::taxi_glow_lights(std::vector<glm::vec4>& out) const {
-    if (!spacejet_ || !TW().sim || !TW().night) return;
+void TownWorkSys::taxi_glow_lights(std::vector<glm::vec4>& out) const {
+    if (!eng.spacejet_ || !TW().sim || !TW().night) return;
     static std::vector<TaxiLamp> L;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     const float now = static_cast<float>(glfwGetTime());
-    for (const auto& f : spacejet_->flights) {
+    for (const auto& f : eng.spacejet_->flights) {
         if (f.dead || f.destroying || f.taxi < 0 || f.hidden || !f.taxi_lights || glm::distance(f.pos, eye) > 300.0f) continue;
         L.clear();
-        taxi_lamps(f, spacejet_->base_scale * f.scale, now, L);
+        taxi_lamps(f, eng.spacejet_->base_scale * f.scale, now, L);
         for (const TaxiLamp& l : L) {
             if (l.reach <= 0.0f) continue;
             out.push_back(glm::vec4(l.p, l.reach));
@@ -458,21 +460,21 @@ void VulkanEngine::taxi_glow_lights(std::vector<glm::vec4>& out) const {
 // The taxi light (and, on the runway and coming in, the landing light) of the aircraft nearest the eye: a cone
 // from its nose leg, as a car's head lights and the player's own landing light are (jeep.cpp) - weighed
 // against the day the same way, so it shows from dusk.
-bool VulkanEngine::taxi_spot_light(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const {
-    if (!spacejet_ || !TW().sim || !globe::current().home) return false;
-    const glm::vec3 eye = player_.eye_position();
+bool TownWorkSys::taxi_spot_light(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const {
+    if (!eng.spacejet_ || !TW().sim || !globe::current().home) return false;
+    const glm::vec3 eye = eng.player_.eye_position();
     const SpacejetFlight* best = nullptr; float bd = 450.0f;
-    for (const auto& f : spacejet_->flights) {
+    for (const auto& f : eng.spacejet_->flights) {
         if (f.dead || f.destroying || f.taxi < 0 || f.hidden || !(f.taxi_lights & (npc::TaxiPlane::TaxiLight | npc::TaxiPlane::Landing))) continue;
         const float d = glm::distance(f.pos, eye);
         if (d < bd) { bd = d; best = &f; }
     }
     if (!best) return false;
-    const float sun_deg = env_->sun_elev > -999.0f ? env_->sun_elev : rt_.sun_pitch_deg;
-    const float k = std::min(1.0f, 14.0f / daylight_lux(sun_deg, env_->cloud_direct));
+    const float sun_deg = eng.env_->sun_elev > -999.0f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg;
+    const float k = std::min(1.0f, 14.0f / daylight_lux(sun_deg, eng.env_->cloud_direct));
     if (k < 2e-4f) return false;
     const bool landing = (best->taxi_lights & npc::TaxiPlane::Landing) != 0;
-    const float S = spacejet_->base_scale * best->scale;
+    const float S = eng.spacejet_->base_scale * best->scale;
     const glm::vec3 fw = glm::normalize(best->fwd), up = glm::normalize(best->up);
     pos = glm::vec4(best->pos + fw * (5.8f * S) - up * (0.9f * S), landing ? 500.0f : 160.0f);
     dir = glm::vec4(glm::normalize(fw - up * (landing ? 0.07f : 0.10f)), std::cos(glm::radians(landing ? 16.0f : 24.0f)));

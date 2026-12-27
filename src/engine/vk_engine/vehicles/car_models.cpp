@@ -1,6 +1,12 @@
 // The players' cars and where they stand at the start (init_jeep), one car read from its files (jeep_load), all let go.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_stream.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/packages.h"
 
 namespace vibe {
 namespace {
@@ -154,7 +160,7 @@ static const void* g_yard_truck = nullptr;
 const void* tow_yard_truck() { return g_yard_truck; }
 bool tow_yard_truck_spot(glm::vec3& pos, float& yaw);      // (places/tow_yard.cpp: where it is parked)
 
-void VulkanEngine::init_jeep() {
+void CarStreamSys::init_jeep() {
     g_mesh_file_cache_on = true;
     // The map is known now. Decode the two unique bodies while the regular
     // cars are loading. They are registered last to keep existing slot IDs.
@@ -172,7 +178,7 @@ void VulkanEngine::init_jeep() {
         c->tune.engine_idle_rpm = 800.0f; c->tune.torque_peak = 0.35f;
         c->tune.shift_up_full = 0.90f; c->tune.shift_up_easy = 0.50f; c->tune.shift_down_easy = 0.26f; c->tune.shift_down_full = 0.42f;
         c->tune.shift_time = 0.35f; c->tune.engine_loudness = 0.80f;
-        jeep_all_.push_back(c);
+        eng.jeep_all_.push_back(c);
     }
     // The others: a kind (its folder and what it drives like) in one or more colours.
     // (`finish`: the paint's material - -6 gloss over solid paint, -13 gloss over metallic flakes, -14 matte,
@@ -186,7 +192,7 @@ void VulkanEngine::init_jeep() {
         if (!c) return nullptr;
         for (size_t i = 0; i < c->painted.size(); ++i)
             if (c->painted[i]) {
-                auto& g=jeep_draw_[c->draw_first+i];
+                auto& g=eng.jeep_draw_[c->draw_first+i];
                 g.tint=g.fallback=paint.tint;
                 const auto coat=cup_bay>=0 ? car_paint::livery(finish,true):car_paint::Finish{finish,finish};
                 g.tex_albedo=coat.albedo;
@@ -194,7 +200,7 @@ void VulkanEngine::init_jeep() {
             }
         if (legs >= 0.0f) c->legs = legs;
         c->access = lock;
-        jeep_all_.push_back(c);
+        eng.jeep_all_.push_back(c);
         return c;
     };
     // The sports car, hatchback and roadster have taller top gears so road load
@@ -385,9 +391,9 @@ void VulkanEngine::init_jeep() {
     // (2026-12-10, the owner: "the hospital has no vehicles (no ambulance parked)" - the service's ten stand in their shed
     //  behind the building. This one, the players', stood in the launch site's car park: it stands before the emergency
     //  wing now, beside the island, clear of the ambulances' ways - hospital.col `in` / `stop` / `out`.)
-    if (!jeep_all_.empty() && jeep_all_.back()->dir == "assets/ambulance" && places::home().find("hospital")) {
+    if (!eng.jeep_all_.empty() && eng.jeep_all_.back()->dir == "assets/ambulance" && places::home().find("hospital")) {
         const glm::vec3 at = places::home().origin("hospital");
-        g_spot_cars.push_back({ jeep_all_.back(), glm::vec3(at.x + 38.6f, at.z - 16.5f, 3.14159265f) });      // (nose south, toward the way in)
+        g_spot_cars.push_back({ eng.jeep_all_.back(), glm::vec3(at.x + 38.6f, at.z - 16.5f, 3.14159265f) });      // (nose south, toward the way in)
     }
     // (2026-12-01: the quarry's tipper - npc/quarry.h; the truck's cab and chassis with a tipper body, a slow-revving
     //  straight-six diesel - its sound the bus's, 600 - 2800 rpm - and a long box, heavier than the truck)
@@ -449,8 +455,8 @@ void VulkanEngine::init_jeep() {
             JeepState* c = jeep_load("assets/banger", "car_" + std::to_string(L.number) + ".json", &paint, [&](JeepState& j){ banger(j.tune); });
             if (!c) continue;
             for (size_t i = 0; i < c->painted.size(); ++i)
-                if (c->painted[i]) { CastleMeshGpu& g = jeep_draw_[c->draw_first + i]; g.tex_albedo = g.tex_normal = L.finish; }
-            jeep_all_.push_back(c);
+                if (c->painted[i]) { CastleMeshGpu& g = eng.jeep_draw_[c->draw_first + i]; g.tex_albedo = g.tex_normal = L.finish; }
+            eng.jeep_all_.push_back(c);
         }
         // THE HILL TRACK'S PULL-OUT (2026-12-04, the owner: "also park some of those new dirt cars and jeep there"):
         // four more players' cars - enterable, driven, solid and sent over the network as every players' car is -
@@ -461,9 +467,9 @@ void VulkanEngine::init_jeep() {
             glm::vec3 olive(0.24f, 0.24f, 0.15f);
             if (JeepState* c = jeep_load("assets/jeep", "jeep.json", &olive)) {
                 for (size_t i = 0; i < c->painted.size(); ++i)
-                    if (c->painted[i]) { CastleMeshGpu& g = jeep_draw_[c->draw_first + i]; g.tex_albedo = g.tex_normal = -15; }
-                if (!jeep_all_.empty() && jeep_all_[0]->dir == c->dir) c->tune = jeep_all_[0]->tune;
-                jeep_all_.push_back(c); g_hill_cars.push_back(c);
+                    if (c->painted[i]) { CastleMeshGpu& g = eng.jeep_draw_[c->draw_first + i]; g.tex_albedo = g.tex_normal = -15; }
+                if (!eng.jeep_all_.empty() && eng.jeep_all_[0]->dir == c->dir) c->tune = eng.jeep_all_[0]->tune;
+                eng.jeep_all_.push_back(c); g_hill_cars.push_back(c);
             }
             const Livery dusty[] = { { 7, { 0.42f, 0.24f, 0.10f }, -15 }, { 41, { 0.46f, 0.40f, 0.20f }, -15 } };      // (the orange and the yellow, faded and dusty)
             for (const Livery& L : dusty) {
@@ -471,12 +477,12 @@ void VulkanEngine::init_jeep() {
                 JeepState* c = jeep_load("assets/banger", "car_" + std::to_string(L.number) + ".json", &paint, [&](JeepState& j){ banger(j.tune); });
                 if (!c) continue;
                 for (size_t i = 0; i < c->painted.size(); ++i)
-                    if (c->painted[i]) { CastleMeshGpu& g = jeep_draw_[c->draw_first + i]; g.tex_albedo = g.tex_normal = L.finish; }
-                jeep_all_.push_back(c); g_hill_cars.push_back(c);
+                    if (c->painted[i]) { CastleMeshGpu& g = eng.jeep_draw_[c->draw_first + i]; g.tex_albedo = g.tex_normal = L.finish; }
+                eng.jeep_all_.push_back(c); g_hill_cars.push_back(c);
             }
-            const size_t before = jeep_all_.size();
+            const size_t before = eng.jeep_all_.size();
             add("assets/pickup", { 0.36f, 0.31f, 0.24f }, pickup, -1.0f, -15);      // (a farm pickup, the colour of the track's dust)
-            if (jeep_all_.size() > before) g_hill_cars.push_back(jeep_all_.back());
+            if (eng.jeep_all_.size() > before) g_hill_cars.push_back(eng.jeep_all_.back());
         }
     }
     // (2026-12-05, the owner: "there is only one jeep. make it more common": a third jeep, sand-coloured, with the
@@ -485,8 +491,8 @@ void VulkanEngine::init_jeep() {
     if (!std::getenv("VIBE_NO_MORE_JEEPS")) {      // VIBE_NO_MORE_JEEPS=1: no third players' jeep (the SUVs shown as jeeps stay)
         glm::vec3 sand(0.55f, 0.47f, 0.32f);
         if (JeepState* c = jeep_load("assets/jeep", "jeep.json", &sand)) {
-            if (!jeep_all_.empty() && jeep_all_[0]->dir == c->dir) c->tune = jeep_all_[0]->tune;
-            jeep_all_.push_back(c);
+            if (!eng.jeep_all_.empty() && eng.jeep_all_[0]->dir == c->dir) c->tune = eng.jeep_all_[0]->tune;
+            eng.jeep_all_.push_back(c);
         }
     }
     // THE RECOVERY TRUCK (2026-12-05; tools/truck/make_truck.py with TRUCK_TOW=1 -> assets/towtruck; npc/works.h): the
@@ -575,13 +581,13 @@ void VulkanEngine::init_jeep() {
         }
         const glm::vec3 base = places::home().origin("airfield");
         for (const Spot& s : spots) {
-            const size_t before = jeep_all_.size();
+            const size_t before = eng.jeep_all_.size();
             if (s.kind == "tug") add("assets/tug", { 0.80f, 0.60f, 0.05f }, tug, -1.0f, -15);
             else if (s.kind == "refueller") add("assets/refueller", { 0.17f, 0.19f, 0.10f }, refueller, -1.0f, -15);
             else if (s.kind == "crashtender") add("assets/crashtender", { 0.62f, 0.035f, 0.025f }, tender, -1.0f, -6);
             else if (s.kind == "truck") add("assets/truck", { 0.17f, 0.19f, 0.10f }, truck, -1.0f, -15);
-            if (jeep_all_.size() > before)      // (game x = origin x + x, z = origin z - y; the heading from +y toward +x is the car's -yaw)
-                g_spot_cars.push_back({ jeep_all_.back(), glm::vec3(base.x + s.x, base.z - s.y, -s.hd) });
+            if (eng.jeep_all_.size() > before)      // (game x = origin x + x, z = origin z - y; the heading from +y toward +x is the car's -yaw)
+                g_spot_cars.push_back({ eng.jeep_all_.back(), glm::vec3(base.x + s.x, base.z - s.y, -s.hd) });
         }
     }
     // THE SPOTTERS' CARS (2026-12-07, the owner: "a parking spot ... park a few NPC cars"): three players' cars in the bays
@@ -591,10 +597,10 @@ void VulkanEngine::init_jeep() {
     if (!std::getenv("VIBE_NO_SPOTTING") && !std::getenv("VIBE_NO_HILL_TRACK")) {
         const glm::vec3 at = places::home().origin(spotting::kId, spotting::kAt);
         auto park = [&](int bay, const char* dir, car_colour::Factory paint, auto tune) {
-            const size_t before = jeep_all_.size();
+            const size_t before = eng.jeep_all_.size();
             add(dir,paint,tune,-1.f,-13);
-            if (jeep_all_.size() > before)
-                g_spot_cars.push_back({jeep_all_.back(), {at.x+spotting::kBays[bay].x,at.z+spotting::kBays[bay].y,-spotting::kBayYaw}});
+            if (eng.jeep_all_.size() > before)
+                g_spot_cars.push_back({eng.jeep_all_.back(), {at.x+spotting::kBays[bay].x,at.z+spotting::kBays[bay].y,-spotting::kBayYaw}});
         };
         park(0,"assets/quill",{{.042f,.35f,.29f},car_colour::spruce},[&](auto& t) {
             estate(t);
@@ -619,11 +625,11 @@ void VulkanEngine::init_jeep() {
     {
         glm::vec3 pos; float heading = 0.0f;
         if (tow_yard_truck_spot(pos, heading)) {
-            const size_t before = jeep_all_.size();
+            const size_t before = eng.jeep_all_.size();
             add("assets/towtruck", { 0.86f, 0.62f, 0.05f }, tow_tune, -1.0f, -6);
-            if (jeep_all_.size() > before) {
-                g_yard_truck = jeep_all_.back();
-                g_spot_cars.push_back({ jeep_all_.back(), glm::vec3(pos.x, pos.z, -heading) });      // (a car's yaw turns the other way)
+            if (eng.jeep_all_.size() > before) {
+                g_yard_truck = eng.jeep_all_.back();
+                g_spot_cars.push_back({ eng.jeep_all_.back(), glm::vec3(pos.x, pos.z, -heading) });      // (a car's yaw turns the other way)
             }
         }
     }
@@ -633,16 +639,16 @@ void VulkanEngine::init_jeep() {
     if (places::home().find("tower")) {
         const glm::vec3 at = places::home().origin("tower");
         auto fleet = [&](const char* path, glm::vec3 paint, float load, float north, bool panel) {
-            const size_t before = jeep_all_.size();
+            const size_t before = eng.jeep_all_.size();
             add(path, paint, [&](PhysicsWorld::VehicleDesc& t) {
                 if (panel) van(t); else pickup(t);
                 t.mass += load;
                 t.com_height += load * 0.00016f;
                 t.front_weight -= load * 0.00009f;
             }, -1.0f, -15);
-            if (jeep_all_.size() > before) {
-                equipment_load.emplace(jeep_all_.back(),load);
-                g_spot_cars.push_back({jeep_all_.back(), {at.x + 10.1f, at.z - north, -1.5707963f}});
+            if (eng.jeep_all_.size() > before) {
+                equipment_load.emplace(eng.jeep_all_.back(),load);
+                g_spot_cars.push_back({eng.jeep_all_.back(), {at.x + 10.1f, at.z - north, -1.5707963f}});
             }
         };
         fleet("assets/fleet/rescue/pickup", {0.72f,0.038f,0.02f}, 490, 17.25f, false);
@@ -657,22 +663,22 @@ void VulkanEngine::init_jeep() {
         const auto at=places::home().origin("northbank");
         auto racer = [&](int bay) {
             const auto& entry=northbank::entries[bay];
-            const size_t before=jeep_all_.size();
+            const size_t before=eng.jeep_all_.size();
             add(entry.model(),entry.paint,[&](auto& t){ northbank::race_tune(t,entry.formula); },
                 1.f,northbank::body_finish(bay),car_access::Mode::Open,bay);
-            if (jeep_all_.size()==before) return;
+            if (eng.jeep_all_.size()==before) return;
             const auto p=northbank::garage(bay);
-            g_spot_cars.push_back({jeep_all_.back(),{at.x+p.x,at.z+p.y,-northbank::garage_yaw(bay)}});
+            g_spot_cars.push_back({eng.jeep_all_.back(),{at.x+p.x,at.z+p.y,-northbank::garage_yaw(bay)}});
         };
         racer(northbank::apron_bay);
-        const auto count=jeep_all_.size();
+        const auto count=eng.jeep_all_.size();
         add("assets/luma",{{.85f,.055f,.028f},car_colour::vermilion},[&](auto& t) {
             roadster(t);
             t.mass=1025.f; t.engine_torque=322.f; t.gears={3.23f,2.13f,1.53f,1.18f,.96f,.78f};
             t.final_drive=3.85f; t.shift_time=.2f; t.grip=1.16f; t.drag=.51f; t.brake_torque=2950.f;
         },-1.f,-6);
-        if (jeep_all_.size()>count)
-            g_spot_cars.push_back({jeep_all_.back(),{at.x-27.f,at.z+24.f,-1.5707963f}});
+        if (eng.jeep_all_.size()>count)
+            g_spot_cars.push_back({eng.jeep_all_.back(),{at.x-27.f,at.z+24.f,-1.5707963f}});
         for (int bay=0;bay<northbank::bay_count;++bay)
             if (bay!=northbank::apron_bay) racer(bay);
     }
@@ -708,7 +714,7 @@ void VulkanEngine::init_jeep() {
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
     g_car_reads.clear();
     g_mesh_file_cache_on = false; g_mesh_file_cache.clear(); g_body_cut_cache.clear(); g_door_cache.clear();
-    if (jeep_all_.empty()) return;
+    if (eng.jeep_all_.empty()) return;
     // HANDLING, 2026-11-27 ("feels a bit sluggish, as if gravity is too low"). Every kind: it
     // falls at 1.45 g (lands sooner off a crest, floats less), springs a little stiffer and
     // better damped (the body settles in one swing), the tyres a little more grip, the engine
@@ -716,7 +722,7 @@ void VulkanEngine::init_jeep() {
     // VIBE_TEST_JEEP_PERF (docs/ARCHITECTURE.md "Handling, 2026-11-27"). VIBE_CAR_TUNE=old: as before.
     g_car_tune_old = std::getenv("VIBE_CAR_TUNE") && std::string(std::getenv("VIBE_CAR_TUNE")) == "old";
     if (!g_car_tune_old)
-        for (JeepState* c : jeep_all_) {
+        for (JeepState* c : eng.jeep_all_) {
             PhysicsWorld::VehicleDesc& t = c->tune;
             t.gravity = 14.2f;
             t.suspension_hz *= 1.12f;
@@ -736,7 +742,7 @@ void VulkanEngine::init_jeep() {
     {
         const char* ov = std::getenv("VIBE_CAR_OFFROAD");
         const bool offroad = !g_car_tune_old && !(ov && ov[0] == '0');
-        for (JeepState* c : (offroad ? jeep_all_ : std::vector<JeepState*>{})) {
+        for (JeepState* c : (offroad ? eng.jeep_all_ : std::vector<JeepState*>{})) {
             PhysicsWorld::VehicleDesc& t = c->tune;
             const float R = c->wheel_radius;
             const std::string leaf = c->dir.substr(c->dir.find_last_of("/\\") + 1);
@@ -764,14 +770,14 @@ void VulkanEngine::init_jeep() {
         const char* cv = std::getenv("VIBE_CAR_CAGE");
         const std::string want = cv ? cv : "";
         const bool none = want == "0" || g_car_tune_old;
-        for (JeepState* c : (none || !cdmg_ ? std::vector<JeepState*>{} : jeep_all_)) {
+        for (JeepState* c : (none || !eng.cdmg_ ? std::vector<JeepState*>{} : eng.jeep_all_)) {
             const std::string leaf = c->dir.substr(c->dir.find_last_of("/\\") + 1);
             const npc::CarHandling* hd = npc::car_handling(leaf.c_str());
             if (!hd) continue;
             const bool listed = !want.empty() && want != "1" && want != "all";
             const bool on = want == "all" ? true : listed ? ("," + want + ",").find("," + leaf + ",") != std::string::npos : hd->on;
             if (!on) continue;
-            const car_damage::Cage* cg = cdmg_->cage_of(c->dir);
+            const car_damage::Cage* cg = eng.cdmg_->cage_of(c->dir);
             if (!cg || cg->rest.size() < 8) continue;
             PhysicsWorld::VehicleDesc& t = c->tune;
             t.structure=car_structure::layout(leaf);
@@ -803,48 +809,48 @@ void VulkanEngine::init_jeep() {
     }
     // (every cage is made: the parts' vertices wait packed for a car of the kind to be hit - state/car_damage.h)
     const auto kept = pack_vehicle_parts();
-    if (cdmg_) for (auto& kv : cdmg_->models) if (kv.second) kv.second->pack_spare(kept);
+    if (eng.cdmg_) for (auto& kv : eng.cdmg_->models) if (kv.second) kv.second->pack_spare(kept);
     // (the bus: out of the players' cars, parked far under the world - only its copies are drawn)
-    for (size_t i = 0; i < jeep_all_.size(); ++i)
-        if (dir_kind(jeep_all_[i]->dir) == npc::kBus) {
-            bus_model_ = jeep_all_[i];
-            jeep_all_.erase(jeep_all_.begin() + ptrdiff_t(i));
-            jeep_park(*bus_model_, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
-            bus_model_->posed = false;
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i)
+        if (dir_kind(eng.jeep_all_[i]->dir) == npc::kBus) {
+            eng.bus_model_ = eng.jeep_all_[i];
+            eng.jeep_all_.erase(eng.jeep_all_.begin() + ptrdiff_t(i));
+            eng.sys<CarGroundSys>().jeep_park(*eng.bus_model_, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
+            eng.bus_model_->posed = false;
             break;
         }
     // (the recovery truck, the same way: only the model the NPC pool and a taken one copy)
-    for (size_t i = 0; i < jeep_all_.size(); ++i)
-        if (dir_kind(jeep_all_[i]->dir) == npc::kTow) {
-            g_tow_model = jeep_all_[i];
-            jeep_all_.erase(jeep_all_.begin() + ptrdiff_t(i));
-            jeep_park(*TOW_MODEL, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i)
+        if (dir_kind(eng.jeep_all_[i]->dir) == npc::kTow) {
+            g_tow_model = eng.jeep_all_[i];
+            eng.jeep_all_.erase(eng.jeep_all_.begin() + ptrdiff_t(i));
+            eng.sys<CarGroundSys>().jeep_park(*TOW_MODEL, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
             TOW_MODEL->posed = false;
             break;
         }
-    for (auto it=jeep_all_.begin(); it!=jeep_all_.end();) {
+    for (auto it=eng.jeep_all_.begin(); it!=eng.jeep_all_.end();) {
         const int k=dir_kind((*it)->dir);
         if (k!=npc::kMilitaryModel && k!=npc::kArmourModel) { ++it; continue; }
         g_reserve[k-npc::kMilitaryModel]=*it;
-        jeep_park(**it,glm::vec3(0,-20000,0),0.f);
+        eng.sys<CarGroundSys>().jeep_park(**it,glm::vec3(0,-20000,0),0.f);
         (*it)->posed=false;
-        it=jeep_all_.erase(it);
+        it=eng.jeep_all_.erase(it);
     }
     // (2026-12-10: the police car, the same way: the pool lends its model to the player on entry)
-    for (size_t i = 0; i < jeep_all_.size(); ++i)
-        if (dir_kind(jeep_all_[i]->dir) == npc::kPoliceCar) {
-            g_police_model = jeep_all_[i];
-            jeep_all_.erase(jeep_all_.begin() + ptrdiff_t(i));
-            jeep_park(*POLICE_MODEL, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i)
+        if (dir_kind(eng.jeep_all_[i]->dir) == npc::kPoliceCar) {
+            g_police_model = eng.jeep_all_[i];
+            eng.jeep_all_.erase(eng.jeep_all_.begin() + ptrdiff_t(i));
+            eng.sys<CarGroundSys>().jeep_park(*POLICE_MODEL, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
             POLICE_MODEL->posed = false;
             break;
         }
     // (2026-12-05: the road roller, the same way: only the model a taken one copies - works_world.cpp draws the teams')
-    for (size_t i = 0; i < jeep_all_.size(); ++i)
-        if (dir_kind(jeep_all_[i]->dir) == npc::kRoller) {
-            g_roller_model = jeep_all_[i];
-            jeep_all_.erase(jeep_all_.begin() + ptrdiff_t(i));
-            jeep_park(*ROLLER_MODEL, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i)
+        if (dir_kind(eng.jeep_all_[i]->dir) == npc::kRoller) {
+            g_roller_model = eng.jeep_all_[i];
+            eng.jeep_all_.erase(eng.jeep_all_.begin() + ptrdiff_t(i));
+            eng.sys<CarGroundSys>().jeep_park(*ROLLER_MODEL, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
             ROLLER_MODEL->posed = false;
             break;
         }
@@ -854,22 +860,22 @@ void VulkanEngine::init_jeep() {
     {
         std::string keys;
         std::vector<uint16_t> base;
-        for (const JeepState* c : jeep_all_) base.push_back(c->net_key);
-        for (size_t i = 0; i < jeep_all_.size(); ++i) {
+        for (const JeepState* c : eng.jeep_all_) base.push_back(c->net_key);
+        for (size_t i = 0; i < eng.jeep_all_.size(); ++i) {
             const int nth = int(std::count(base.begin(), base.begin() + ptrdiff_t(i), base[i]));
-            jeep_all_[i]->net_key = net::car_key_nth(base[i], nth);
-            car_plate::assign(jeep_draw_, *jeep_all_[i], jeep_all_[i]->net_key, false);
-            char b[8]; std::snprintf(b, sizeof(b), " %04X", unsigned(jeep_all_[i]->net_key)); keys += b;
+            eng.jeep_all_[i]->net_key = net::car_key_nth(base[i], nth);
+            car_plate::assign(eng.jeep_draw_, *eng.jeep_all_[i], eng.jeep_all_[i]->net_key, false);
+            char b[8]; std::snprintf(b, sizeof(b), " %04X", unsigned(eng.jeep_all_[i]->net_key)); keys += b;
         }
-        log::infof("[jeep] the players' cars' keys (%zu):%s", jeep_all_.size(), keys.c_str());
+        log::infof("[jeep] the players' cars' keys (%zu):%s", eng.jeep_all_.size(), keys.c_str());
     }
     const int pick = std::getenv("VIBE_TEST_CAR") ? std::atoi(std::getenv("VIBE_TEST_CAR")) : 0;      // (tests: which one is simulated first)
-    jeep_ = jeep_all_[size_t(std::clamp(pick, 0, int(jeep_all_.size()) - 1))];
+    eng.jeep_ = eng.jeep_all_[size_t(std::clamp(pick, 0, int(eng.jeep_all_.size()) - 1))];
     npc_cars_init();
-    log::infof("[boot] fleet staging: %zu shared parts wait for a car that shows them", vehicle_uploads_.size());
+    log::infof("[boot] fleet staging: %zu shared parts wait for a car that shows them", eng.vehicle_uploads_.size());
 }
 
-VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const std::string& json, const glm::vec3* paint, const std::function<void(JeepState&)>& configure) {
+VulkanEngine::JeepState* CarStreamSys::jeep_load(const std::string& dir, const std::string& json, const glm::vec3* paint, const std::function<void(JeepState&)>& configure) {
     if (animlab_active() && !(dir == "assets/jeep" && json == "jeep.json" && !paint)) return nullptr;      // (the animation lab: only the player's own jeep - 4 s of the start - player/animlab.h)
     auto jtm_ = [t_prev = std::chrono::steady_clock::now()](int line) mutable {
         static const bool li = std::getenv("VIBE_LOG_INIT") != nullptr;
@@ -891,7 +897,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         const float pc[3] = { paint ? paint->x : 0.0f, paint ? paint->y : 0.0f, paint ? paint->z : 0.0f };
         J.net_key = net::car_key_startup(dir.c_str(), json.c_str(), pc, 0);
     }
-    J.draw_first = jeep_draw_.size();
+    J.draw_first = eng.jeep_draw_.size();
     std::ifstream jf(base + "/" + json);
     if (!jf) { log::warnf("[jeep] %s/%s missing - no such car", dir.c_str(), json.c_str()); delete jp; return nullptr; }
     std::stringstream ss; ss << jf.rdbuf();
@@ -943,7 +949,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     const bool has_doors = dir.find("jeep") == std::string::npos && !is_bus && !std::getenv("VIBE_NO_CAR_DOORS") && !json_off("doors");      // (the jeep is open-sided)
     const bool has_pieces = !is_bus && !std::getenv("VIBE_NO_CAR_PIECES") && !json_off("pieces");
     std::vector<game::MeshGroup> body_groups = car_mesh_groups(base + "/body.mesh");
-    car_lamps_scan(J, body_groups);      // (the lamps: indicators split by side, the lit clusters found - car_lamps.cpp)
+    eng.sys<CarLampsSys>().car_lamps_scan(J, body_groups);      // (the lamps: indicators split by side, the lit clusters found - car_lamps.cpp)
     car_damage::Shape shape;
     {
         glm::vec3 lo(1e9f), hi(-1e9f);
@@ -1103,8 +1109,8 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     // (car damage keeps the body's vertices of each kind, once: car_damage.cpp bends them)
     std::shared_ptr<CarDamageState::Model> dmodel;
     bool dmodel_new = false;
-    if (cdmg_) {
-        auto& slot = cdmg_->models[dir];
+    if (eng.cdmg_) {
+        auto& slot = eng.cdmg_->models[dir];
         if (!slot) { slot = std::make_shared<CarDamageState::Model>(); dmodel_new = true; }
         dmodel = slot;
         if (dmodel_new) {
@@ -1182,7 +1188,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                     asks.push_back({ reinterpret_cast<const Vertex*>(g.mesh.verts.data()), g.mesh.verts.size(), g.mesh.idx.data(), g.mesh.idx.size() });
             prepare_mesh_lods_many(asks);
         }
-        GpuAsyncBatch uploads(device_, graphics_queue_, graphics_queue_family_);
+        GpuAsyncBatch uploads(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_);
         for (auto& g : groups) {
             if (g.mesh.idx.empty()) continue;
             game::LevelMesh& lm = g.mesh;
@@ -1197,13 +1203,13 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             } else if (pool_only) {
                 made.emplace_back();
                 fresh_made.push_back(0);
-            } else { made.push_back(make_mesh_part(lm)); fresh_made.push_back(1); }
+            } else { made.push_back(eng.sys<PackagesSys>().make_mesh_part(lm)); fresh_made.push_back(1); }
             kinds.push_back(uint8_t(car_lamps::section_of(g.name)));      // (which lamp section, if any: engine/car_lamps.h)
             bounds.push_back({ lm.bmin, lm.bmax });
             paints.push_back(g.name == "s_paint" ? 1 : 0);
             if (keep && dmodel_new) {
                 CarDamageState::Model::Part P;
-                P.offset = jeep_draw_.size() - J.draw_first + n;
+                P.offset = eng.jeep_draw_.size() - J.draw_first + n;
                 P.piece = part < 0 ? 0 : part;
                 P.inner=g.name==car_underbody::frame || g.name==car_underbody::steel;
                 P.paint=g.name.ends_with("_paint") || g.name.ends_with("_paint_dark");
@@ -1221,22 +1227,22 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                 if (!keys[gi].empty()) g_car_part_cache[keys[gi]]=made.back();
             }
             if (keep && dmodel_new && made.back().vehicle_slot)      // (one packed copy for the card and the damage)
-                dmodel->parts.back().spare=vehicle_uploads_[made.back().vehicle_slot-1]->kept;
+                dmodel->parts.back().spare=eng.vehicle_uploads_[made.back().vehicle_slot-1]->kept;
             ++n;
         }
         drop_prepared_mesh_lods();
-        if (!pool_only) build_mesh_part_blas(made, true);      // (compacted once built: state/part_blas.h - the records are copied whole below, or with their blas_id)
+        if (!pool_only) eng.sys<PackagesSys>().build_mesh_part_blas(made, true);      // (compacted once built: state/part_blas.h - the records are copied whole below, or with their blas_id)
         if (!pool_only) {
             size_t k = 0;
             for (auto& g : groups) {
                 if (g.mesh.idx.empty()) continue;
                 const size_t gi = size_t(&g - groups.data());
-                if (made_fresh[k]) { jeep_owned_.push_back(made[k]); if (!keys[gi].empty()) g_car_part_cache[keys[gi]] = made[k]; }
+                if (made_fresh[k]) { eng.jeep_owned_.push_back(made[k]); if (!keys[gi].empty()) g_car_part_cache[keys[gi]] = made[k]; }
                 ++k;
             }
         }
         for (int c = 0; c < copies; ++c)
-            for (size_t i = 0; i < made.size(); ++i) { jeep_draw_.push_back(made[i]); J.local.push_back(bounds[i]); J.kind.push_back(kinds[i]); J.painted.push_back(paints[i]); }
+            for (size_t i = 0; i < made.size(); ++i) { eng.jeep_draw_.push_back(made[i]); J.local.push_back(bounds[i]); J.kind.push_back(kinds[i]); J.painted.push_back(paints[i]); }
         return n;
     };
     auto add_file = [&](const std::string& path, int copies) { return add_groups(car_mesh_groups(path), copies, -1, false); };
@@ -1301,7 +1307,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         auto kit = car_mesh_groups(dir.substr(0, slash) + ".mesh");
         if (kit.empty()) {
             log::warnf("[jeep] missing equipment for %s", dir.c_str());
-            if (dmodel_new && cdmg_) cdmg_->models.erase(dir);
+            if (dmodel_new && eng.cdmg_) eng.cdmg_->models.erase(dir);
             delete jp;
             return nullptr;
         }
@@ -1320,12 +1326,12 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     const bool rear_own = !json_nums(js, "wheel_rear_mesh").empty();      // (2026-12-05: twin rear tyres of the front's size - the refueller: wheel_rear.mesh, no lift)
     if (J.rear_lift > 0.0f || rear_own) {
         // (wheel_rear.mesh: the same groups in the same order - the two rear wheels are its copies)
-        const size_t mark = jeep_draw_.size(), marks = J.local.size();
+        const size_t mark = eng.jeep_draw_.size(), marks = J.local.size();
         J.n_wheel = add_file(base + "/wheel.mesh", 2);
         const size_t nr = add_file(base + "/wheel_rear.mesh", 2);
         if (nr != J.n_wheel) {
             log::warnf("[jeep] %s/wheel_rear.mesh has %zu parts, wheel.mesh %zu: the front wheel all round", dir.c_str(), nr, J.n_wheel);
-            jeep_draw_.resize(mark); J.local.resize(marks); J.painted.resize(marks);
+            eng.jeep_draw_.resize(mark); J.local.resize(marks); J.painted.resize(marks);
             J.wheel_pos[2].y += J.rear_lift; J.wheel_pos[3].y += J.rear_lift; J.rear_lift = 0.0f;
             J.n_wheel = add_file(base + "/wheel.mesh", 4);
         }
@@ -1345,8 +1351,8 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     }
     J.n_steer = add_file(base + "/steering.mesh", 1);
     if (!J.n_body || !J.n_wheel) {
-        log::warnf("[jeep] %s/*.mesh missing - no such car", dir.c_str()); jeep_draw_.resize(J.draw_first);
-        if (dmodel_new && cdmg_) cdmg_->models.erase(dir);
+        log::warnf("[jeep] %s/*.mesh missing - no such car", dir.c_str()); eng.jeep_draw_.resize(J.draw_first);
+        if (dmodel_new && eng.cdmg_) eng.cdmg_->models.erase(dir);
         delete jp; return nullptr;
     } JTM();
     J.loaded = true;
@@ -1426,7 +1432,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         //  dented by its marks like the skin; `inner` keeps them out of the cage's own outline.)
         if (dmodel_new) {
             CarDamageState::Model::Part P;
-            P.offset = jeep_draw_.size() - J.draw_first;
+            P.offset = eng.jeep_draw_.size() - J.draw_first;
             P.piece = 0; P.inner = true;
             if (!p) {
                 P.corner=corner; P.pivot=in.wheel[corner]; P.radius=in.wheel_r;
@@ -1440,13 +1446,13 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             dmodel->parts.push_back(std::move(P));
         }
         if (full) {
-            std::vector<CastleMeshGpu> made{ make_mesh_part(lm) };
-            build_mesh_part_blas(made, true);      // (compacted: state/part_blas.h)
-            jeep_owned_.push_back(made[0]);
-            jeep_draw_.push_back(made[0]);
+            std::vector<CastleMeshGpu> made{ eng.sys<PackagesSys>().make_mesh_part(lm) };
+            eng.sys<PackagesSys>().build_mesh_part_blas(made, true);      // (compacted: state/part_blas.h)
+            eng.jeep_owned_.push_back(made[0]);
+            eng.jeep_draw_.push_back(made[0]);
         } else {
-            jeep_draw_.push_back(stage_vehicle_part(std::move(lm),-1));
-            if (dmodel_new) dmodel->parts.back().spare=vehicle_uploads_.back()->kept;
+            eng.jeep_draw_.push_back(stage_vehicle_part(std::move(lm),-1));
+            if (dmodel_new) dmodel->parts.back().spare=eng.vehicle_uploads_.back()->kept;
         }
         J.local.push_back({ a, b }); J.kind.push_back(0); J.painted.push_back(0);
         ++J.n_cap[p];
@@ -1502,43 +1508,43 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     return jp;
 }
 
-void VulkanEngine::destroy_jeep() {
-    car_damage_destroy();                   // (the damaged cars' own meshes, the fallen pieces: car_damage.cpp)
-    for (JeepState* c : jeep_all_) if (c->patch_busy && c->patch_job.valid()) c->patch_job.wait();
-    if (physics_ && jeep_) physics_->vehicle_remove();
-    for (auto& t : vehicle_uploads_) if (t->coming) jeep_owned_.push_back(t->next);
-    vehicle_stream_.reset(); vehicle_uploads_.clear();      // (joins its workers)
-    jeep_draw_.clear();
-    destroy_mesh_parts(jeep_owned_);
+void CarStreamSys::destroy_jeep() {
+    eng.sys<CarCrashSys>().car_damage_destroy();                   // (the damaged cars' own meshes, the fallen pieces: car_damage.cpp)
+    for (JeepState* c : eng.jeep_all_) if (c->patch_busy && c->patch_job.valid()) c->patch_job.wait();
+    if (eng.physics_ && eng.jeep_) eng.physics_->vehicle_remove();
+    for (auto& t : eng.vehicle_uploads_) if (t->coming) eng.jeep_owned_.push_back(t->next);
+    eng.vehicle_stream_.reset(); eng.vehicle_uploads_.clear();      // (joins its workers)
+    eng.jeep_draw_.clear();
+    eng.sys<PackagesSys>().destroy_mesh_parts(eng.jeep_owned_);
     ++g_car_part_gen;      // (the shared car parts' cache: their buffers were jeep_owned_'s)
-    for (JeepState* c : jeep_all_) delete c;
+    for (JeepState* c : eng.jeep_all_) delete c;
     delete TOW_MODEL; g_tow_model = nullptr;
     delete POLICE_MODEL; g_police_model = nullptr;
     for (auto& m : g_reserve) { delete static_cast<JeepState*>(m); m=nullptr; }
     delete ROLLER_MODEL; g_roller_model = nullptr; g_spot_cars.clear(); g_yard_truck = nullptr;
-    if (audio_) for (auto& kv : car_voices_) world_sound_->engine_stop(kv.second);
-    if (audio_) for (auto& kv : g_roll) world_sound_->source_stop(kv.second);
+    if (eng.audio_) for (auto& kv : eng.car_voices_) eng.world_sound_->engine_stop(kv.second);
+    if (eng.audio_) for (auto& kv : g_roll) eng.world_sound_->source_stop(kv.second);
     g_roll.clear();
-    pilot_audio_stop();
-    car_voices_.clear();
-    if (cars_x_) {
-        if (audio_) for (auto& kv : cars_x_->sirens) world_sound_->source_stop(kv.second.src);
-        cars_x_->sirens.clear();
-        if (audio_) for (auto& kv : cars_x_->horns.voices) if (kv.second.src) world_sound_->source_stop(kv.second.src);
-        cars_x_->horns.voices.clear();
-        for (auto& axle : cars_x_->tread) {
-            if (audio_ && axle.stream) world_sound_->stream_stop(axle.stream);
+    eng.sys<PilotSys>().pilot_audio_stop();
+    eng.car_voices_.clear();
+    if (eng.cars_x_) {
+        if (eng.audio_) for (auto& kv : eng.cars_x_->sirens) eng.world_sound_->source_stop(kv.second.src);
+        eng.cars_x_->sirens.clear();
+        if (eng.audio_) for (auto& kv : eng.cars_x_->horns.voices) if (kv.second.src) eng.world_sound_->source_stop(kv.second.src);
+        eng.cars_x_->horns.voices.clear();
+        for (auto& axle : eng.cars_x_->tread) {
+            if (eng.audio_ && axle.stream) eng.world_sound_->stream_stop(axle.stream);
             axle.stream=0;
             axle.contact={};
             axle.tail=0;
         }
-        if (audio_ && cars_x_->road_snd) world_sound_->stream_stop(cars_x_->road_snd);
-        cars_x_->road_snd = 0;
+        if (eng.audio_ && eng.cars_x_->road_snd) eng.world_sound_->stream_stop(eng.cars_x_->road_snd);
+        eng.cars_x_->road_snd = 0;
     }
-    for (NpcCar& c : npc_cars_) delete c.car;
-    npc_cars_.clear();
-    jeep_all_.clear();
-    jeep_ = nullptr;
+    for (NpcCar& c : eng.npc_cars_) delete c.car;
+    eng.npc_cars_.clear();
+    eng.jeep_all_.clear();
+    eng.jeep_ = nullptr;
 }
 
 }  // namespace vibe

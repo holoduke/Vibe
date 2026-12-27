@@ -47,6 +47,8 @@
 //        VIBE_TEST_GLASS_BLAST=<frame>                       a blast 2 m in front of the camera at that frame.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/fx.h"
@@ -209,7 +211,7 @@ void VulkanEngine::glass_forget_package(const CastleMeshGpu* gpu) {
     if (!glass_ || !gpu) return;
     for (auto& P : glass_->parts) {
         if (P->gpu != gpu || !P->pkg) continue;
-        for (const GlassState::Sheet& S : P->sheets) if (S.col >= 0) pkg_glass_collider(size_t(S.col), S.col_box, false);      // (the sheet's box back as it was)
+        for (const GlassState::Sheet& S : P->sheets) if (S.col >= 0) sys<PackagesSys>().pkg_glass_collider(size_t(S.col), S.col_box, false);      // (the sheet's box back as it was)
         if (P->mesh.vertex_buffer) glass_->retired.push_back({ 12, P->mesh });      // (frames in flight may still draw it)
         P->mesh = {};
         P->sheets.clear(); P->panes.clear(); P->damaged = 0; P->loose_count = 0;
@@ -245,7 +247,7 @@ int VulkanEngine::glass_take(void* prep_out, const CastleMeshGpu* gpu, glm::vec3
     // sheet's. The physics' copy of it goes (bolts fly through glass); the walker's stays
     // until a pane is out.
     int cols = 0, bodies = 0;
-    const std::vector<collision::AABB>& list = pkg ? pkg_colliders_own() : world_.aabbs;
+    const std::vector<collision::AABB>& list = pkg ? sys<PackagesSys>().pkg_colliders_own() : world_.aabbs;
     // (the thin boxes near the part, found once: every sheet through every building's boxes was 10 - 13 ms of the frame a
     //  shopping centre of 320 panes came in - 2026-12-25)
     std::vector<size_t> thin;
@@ -281,7 +283,7 @@ int VulkanEngine::glass_take(void* prep_out, const CastleMeshGpu* gpu, glm::vec3
             if ((a.max[k1] - a.min[k1]) * (a.max[k2] - a.min[k2]) < 0.5f * sheet_area) continue;
             S.col = int(ai); S.col_box = list[ai];
             ++cols;
-            if (pkg) { pkg_glass_collider(ai, a, true); ++bodies; }      // (out of the physics' static group of the packages, which is made again from the list)
+            if (pkg) { sys<PackagesSys>().pkg_glass_collider(ai, a, true); ++bodies; }      // (out of the physics' static group of the packages, which is made again from the list)
             else if (physics_ && physics_->remove_static_box(0.5f * (a.min + a.max), 0.5f * (a.max - a.min))) ++bodies;
             break;
         }
@@ -548,7 +550,7 @@ void VulkanEngine::glass_burst(int part, int pane, glm::vec3 at, glm::vec3 dir) 
     if (p.state == 0) ++P.damaged;
     p.state = 2; p.burst_t = 0.0f;
     // From now on each pane of this sheet that still stands is its own collider.
-    if (S1.col >= 0 && !S1.col_off && P.pkg) { pkg_glass_collider(size_t(S1.col), { glm::vec3(0.0f, -9000.0f, 0.0f), glm::vec3(0.0f, -9000.0f, 0.0f) }, true); S1.col_off = true; }
+    if (S1.col >= 0 && !S1.col_off && P.pkg) { sys<PackagesSys>().pkg_glass_collider(size_t(S1.col), { glm::vec3(0.0f, -9000.0f, 0.0f), glm::vec3(0.0f, -9000.0f, 0.0f) }, true); S1.col_off = true; }
     else if (S1.col >= 0 && !S1.col_off && size_t(S1.col) < world_.aabbs.size()) {
         world_.aabbs[size_t(S1.col)] = { glm::vec3(0.0f, -9000.0f, 0.0f), glm::vec3(0.0f, -9000.0f, 0.0f) };
         S1.col_off = true;
@@ -720,7 +722,7 @@ void VulkanEngine::glass_tick(float dt) {
             if (sh.vehicle) {
                 // A moving door or car roof is never a persistent floor.
                 if (glm::distance(xz, sh.fy_at) > .12f || sh.pos.y <= sh.fy + .06f) {
-                    sh.fy = car_ground(xz.x,xz.y);
+                    sh.fy = sys<CarGroundSys>().car_ground(xz.x,xz.y);
                     sh.fy_at = xz;
                 }
             } else if (glm::distance(xz, sh.fy_at) > 0.25f) {

@@ -6,6 +6,7 @@
 // + fog-wisp procedural textures. Split out of world.cpp (maintainability).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/physics_world.h"
 #include "engine/gltf_loader.h"
 #include "engine/grass.h"
@@ -150,9 +151,9 @@ static void paint_grass_mask(std::vector<uint8_t>& mask, int dim,
     }
 }
 
-void VulkanEngine::reupload_grass_mask() {
-    if (grass_mask_data_.empty() || grass_mask_.image == VK_NULL_HANDLE) return;
-    const VkDeviceSize bytes = grass_mask_data_.size();
+void TerrainDataSys::reupload_grass_mask() {
+    if (eng.grass_mask_data_.empty() || eng.grass_mask_.image == VK_NULL_HANDLE) return;
+    const VkDeviceSize bytes = eng.grass_mask_data_.size();
     VkBuffer stage = VK_NULL_HANDLE;
     VmaAllocation stage_alloc = nullptr;
     VkBufferCreateInfo bci{
@@ -166,13 +167,13 @@ void VulkanEngine::reupload_grass_mask() {
     bac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                 VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    vmaCreateBuffer(allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
+    vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &stage_alloc, nullptr);
     VmaAllocationInfo ai{};
-    vmaGetAllocationInfo(allocator_, stage_alloc, &ai);
-    std::memcpy(ai.pMappedData, grass_mask_data_.data(), bytes);
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
+    vmaGetAllocationInfo(eng.allocator_, stage_alloc, &ai);
+    std::memcpy(ai.pMappedData, eng.grass_mask_data_.data(), bytes);
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, grass_mask_.image,
+        vkinit::transition_image(cb, eng.grass_mask_.image,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy region{};
@@ -180,19 +181,19 @@ void VulkanEngine::reupload_grass_mask() {
         region.imageSubresource.layerCount = 1;
         region.imageExtent = { static_cast<uint32_t>(kGrassMaskDim),
                                 static_cast<uint32_t>(kGrassMaskDim), 1 };
-        vkCmdCopyBufferToImage(cb, stage, grass_mask_.image,
+        vkCmdCopyBufferToImage(cb, stage, eng.grass_mask_.image,
                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                 1, &region);
-        vkinit::transition_image(cb, grass_mask_.image,
+        vkinit::transition_image(cb, eng.grass_mask_.image,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
-    vmaDestroyBuffer(allocator_, stage, stage_alloc);
-    grass_mask_dirty_ = false;
+    vmaDestroyBuffer(eng.allocator_, stage, stage_alloc);
+    eng.grass_mask_dirty_ = false;
 }
 
-bool VulkanEngine::save_grass_mask() {
-    if (grass_mask_data_.empty()) return false;
+bool TerrainDataSys::save_grass_mask() {
+    if (eng.grass_mask_data_.empty()) return false;
     std::ofstream f("assets/level1_grass_mask.bin", std::ios::binary);
     if (!f.is_open()) {
         log::error("save_grass_mask: failed to open assets/level1_grass_mask.bin");
@@ -200,14 +201,14 @@ bool VulkanEngine::save_grass_mask() {
     }
     int32_t dim = kGrassMaskDim;
     f.write(reinterpret_cast<const char*>(&dim), sizeof(dim));
-    f.write(reinterpret_cast<const char*>(grass_mask_data_.data()),
-            grass_mask_data_.size());
+    f.write(reinterpret_cast<const char*>(eng.grass_mask_data_.data()),
+            eng.grass_mask_data_.size());
     log::infof("[grass] saved mask to assets/level1_grass_mask.bin (%zu bytes)",
-               grass_mask_data_.size());
+               eng.grass_mask_data_.size());
     return true;
 }
 
-bool VulkanEngine::load_grass_mask() {
+bool TerrainDataSys::load_grass_mask() {
     std::ifstream f("assets/level1_grass_mask.bin", std::ios::binary);
     if (!f.is_open()) return false;
     int32_t fdim = 0;
@@ -218,36 +219,36 @@ bool VulkanEngine::load_grass_mask() {
         return false;
     }
     const size_t want = static_cast<size_t>(kGrassMaskDim) * kGrassMaskDim * 2;
-    grass_mask_data_.resize(want);
-    f.read(reinterpret_cast<char*>(grass_mask_data_.data()), want);
+    eng.grass_mask_data_.resize(want);
+    f.read(reinterpret_cast<char*>(eng.grass_mask_data_.data()), want);
     log::infof("[grass] loaded mask from assets/level1_grass_mask.bin (%zu bytes)",
                want);
     return true;
 }
 
-void VulkanEngine::apply_terrain_brush(float dt) {
-    if (!terrain_brush_has_hit_) return;
+void TerrainDataSys::apply_terrain_brush(float dt) {
+    if (!eng.terrain_brush_has_hit_) return;
     // Grass-paint modes only touch the eligibility mask — bail before
     // the height-array path so they work even when chunks / heights
     // happen to be empty (defensive — Phase 4 always populates both).
-    if (brush_mode_is_grass(terrain_brush_mode_)) {
-        paint_grass_mask(grass_mask_data_, kGrassMaskDim,
-                          terrain_brush_world_pos_,
-                          terrain_brush_radius_,
-                          terrain_brush_strength_, dt,
-                          terrain_brush_mode_ == TerrainBrushMode::GrassAdd);
-        grass_mask_dirty_ = true;
+    if (brush_mode_is_grass(eng.terrain_brush_mode_)) {
+        paint_grass_mask(eng.grass_mask_data_, kGrassMaskDim,
+                          eng.terrain_brush_world_pos_,
+                          eng.terrain_brush_radius_,
+                          eng.terrain_brush_strength_, dt,
+                          eng.terrain_brush_mode_ == TerrainBrushMode::GrassAdd);
+        eng.grass_mask_dirty_ = true;
         return;
     }
-    if (terrain_data_.heights.empty()) return;
-    const float r = terrain_brush_radius_;
-    const float w = terrain_data_.cell;
-    const int dim = terrain_data_.dim;
+    if (eng.terrain_data_.heights.empty()) return;
+    const float r = eng.terrain_brush_radius_;
+    const float w = eng.terrain_data_.cell;
+    const int dim = eng.terrain_data_.dim;
     const int W = dim + 1;
 
     // Convert world hit point to grid coords + brush radius in cells.
-    float cx = (terrain_brush_world_pos_.x - terrain_data_.origin_x) / w;
-    float cz = (terrain_brush_world_pos_.z - terrain_data_.origin_z) / w;
+    float cx = (eng.terrain_brush_world_pos_.x - eng.terrain_data_.origin_x) / w;
+    float cz = (eng.terrain_brush_world_pos_.z - eng.terrain_data_.origin_z) / w;
     int rcells = static_cast<int>(std::ceil(r / w)) + 1;
     int ix0 = std::max(0, static_cast<int>(std::floor(cx)) - rcells);
     int ix1 = std::min(W - 1, static_cast<int>(std::ceil(cx))  + rcells);
@@ -255,17 +256,17 @@ void VulkanEngine::apply_terrain_brush(float dt) {
     int iz1 = std::min(W - 1, static_cast<int>(std::ceil(cz))  + rcells);
     if (ix0 > ix1 || iz0 > iz1) return;
 
-    const float strength = terrain_brush_strength_ * dt;
+    const float strength = eng.terrain_brush_strength_ * dt;
 
     // 3-octave value-noise via cheap hash. Centred around 0 so it
     // multiplies the sculpt delta as `1 + noise·strength` — values
     // > 1 raise more, < 1 raise less. Result: sculpted patches
     // pick up natural-looking surface variation instead of flat
     // squares. Cheap (3 hashes per cell during sculpt only).
-    const float n_str  = std::clamp(terrain_brush_noise_strength_, 0.0f, 1.0f);
-    const float n_freq = std::max(0.02f, terrain_brush_noise_freq_);
-    const bool  use_fbm_eroded = terrain_brush_use_fbm_erosion_;
-    const int   fbm_octaves    = terrain_brush_fbm_octaves_;
+    const float n_str  = std::clamp(eng.terrain_brush_noise_strength_, 0.0f, 1.0f);
+    const float n_freq = std::max(0.02f, eng.terrain_brush_noise_freq_);
+    const bool  use_fbm_eroded = eng.terrain_brush_use_fbm_erosion_;
+    const int   fbm_octaves    = eng.terrain_brush_fbm_octaves_;
     auto fbm_var = [n_freq, use_fbm_eroded, fbm_octaves](float wx, float wz) {
         if (use_fbm_eroded) {
             // Mesh has 1 m cells. The raymarcher's macro-mountain
@@ -288,7 +289,7 @@ void VulkanEngine::apply_terrain_brush(float dt) {
         return v - 0.4375f;   // re-centre on 0
     };
 
-    terrain_base_.before_edit(terrain_data_.heights, ix0, iz0, ix1, iz1);
+    eng.terrain_base_.before_edit(eng.terrain_data_.heights, ix0, iz0, ix1, iz1);
     for (int iz = iz0; iz <= iz1; ++iz) {
         for (int ix = ix0; ix <= ix1; ++ix) {
             float dx = (static_cast<float>(ix) - cx) * w;
@@ -300,13 +301,13 @@ void VulkanEngine::apply_terrain_brush(float dt) {
             float falloff = t * t * (3.0f - 2.0f * t);
             size_t idx = static_cast<size_t>(iz) * static_cast<size_t>(W) +
                          static_cast<size_t>(ix);
-            float& h = terrain_data_.heights[idx];
+            float& h = eng.terrain_data_.heights[idx];
             // Per-cell noise multiplier — only kicks in for additive
             // modes (raise / lower), not smooth / flatten.
-            float wx = terrain_data_.origin_x + ix * terrain_data_.cell;
-            float wz = terrain_data_.origin_z + iz * terrain_data_.cell;
+            float wx = eng.terrain_data_.origin_x + ix * eng.terrain_data_.cell;
+            float wz = eng.terrain_data_.origin_z + iz * eng.terrain_data_.cell;
             float n_mult = 1.0f + 2.0f * fbm_var(wx, wz) * n_str;
-            switch (terrain_brush_mode_) {
+            switch (eng.terrain_brush_mode_) {
                 case TerrainBrushMode::Raise:
                     h += strength * falloff * n_mult;
                     break;
@@ -320,7 +321,7 @@ void VulkanEngine::apply_terrain_brush(float dt) {
                     int zm = std::max(0, iz - 1);
                     int zp = std::min(W - 1, iz + 1);
                     auto at = [&](int x, int z) {
-                        return terrain_data_.heights[
+                        return eng.terrain_data_.heights[
                             static_cast<size_t>(z) * static_cast<size_t>(W) +
                             static_cast<size_t>(x)];
                     };
@@ -330,7 +331,7 @@ void VulkanEngine::apply_terrain_brush(float dt) {
                     break;
                 }
                 case TerrainBrushMode::Flatten: {
-                    float target = terrain_brush_flatten_target_;
+                    float target = eng.terrain_brush_flatten_target_;
                     h += (target - h) * std::min(1.0f, strength * 0.5f * falloff);
                     break;
                 }
@@ -349,7 +350,7 @@ void VulkanEngine::apply_terrain_brush(float dt) {
                     const float kErodeScale = 0.05f;
                     float n = terrain_fbm_eroded(
                         wx, wz, kErodeScale * n_freq * 4.0f,
-                        terrain_brush_fbm_octaves_);
+                        eng.terrain_brush_fbm_octaves_);
                     // Erosion amplitude scales with brush radius so a
                     // larger brush makes proportionally taller ridges
                     // (a 1 m brush shouldn't punch a 4 m peak). Per-
@@ -357,7 +358,7 @@ void VulkanEngine::apply_terrain_brush(float dt) {
                     // a 1-sec hold on a 6 m brush gives ~±1.5 m peak
                     // displacement — visible without obliterating the
                     // surrounding terrain.
-                    float amp = terrain_brush_radius_ * 0.6f;
+                    float amp = eng.terrain_brush_radius_ * 0.6f;
                     h += n * amp * dt * falloff;
                     break;
                 }
@@ -372,7 +373,7 @@ void VulkanEngine::apply_terrain_brush(float dt) {
                     int zm = std::max(0, iz - 1);
                     int zp = std::min(W - 1, iz + 1);
                     auto at = [&](int x, int z) {
-                        return terrain_data_.heights[
+                        return eng.terrain_data_.heights[
                             static_cast<size_t>(z) * static_cast<size_t>(W) +
                             static_cast<size_t>(x)];
                     };
@@ -395,12 +396,12 @@ void VulkanEngine::apply_terrain_brush(float dt) {
     {
         const float kSinkR = 10.5f, kSinkH = 22.0f - 0.6f;
         for (int iz = iz0; iz <= iz1; ++iz) {
-            const float wz = terrain_data_.origin_z + float(iz) * w;
+            const float wz = eng.terrain_data_.origin_z + float(iz) * w;
             if (std::abs(wz) >= kSinkR) continue;
             for (int ix = ix0; ix <= ix1; ++ix) {
-                const float wx = terrain_data_.origin_x + float(ix) * w;
+                const float wx = eng.terrain_data_.origin_x + float(ix) * w;
                 if (std::abs(wx) >= kSinkR) continue;
-                float& hv = terrain_data_.heights[size_t(iz) * W + ix];
+                float& hv = eng.terrain_data_.heights[size_t(iz) * W + ix];
                 hv = (std::min)(hv, kSinkH);
             }
         }
@@ -409,18 +410,18 @@ void VulkanEngine::apply_terrain_brush(float dt) {
     // CLOD raster picks the edit up from the heightmap TEXTURE — no mesh
     // rebake. Refresh the min/max pyramid for the touched region (culling
     // AABBs) and flag the textures + BLAS + collision for re-upload.
-    update_clod_pyramid_region(terrain_clod_pyramid_,
-                               terrain_data_.heights.data(),
-                               terrain_data_.dim, terrain_data_.cell,
+    update_clod_pyramid_region(eng.terrain_clod_pyramid_,
+                               eng.terrain_data_.heights.data(),
+                               eng.terrain_data_.dim, eng.terrain_data_.cell,
                                16.0f, ix0, ix1, iz0, iz1);
-    terrain_blas_dirty_ = true;
-    terrain_jolt_dirty_ = true;
-    terrain_height_dirty_ = true;   // re-upload delta + full height textures
+    eng.terrain_blas_dirty_ = true;
+    eng.terrain_jolt_dirty_ = true;
+    eng.terrain_height_dirty_ = true;   // re-upload delta + full height textures
 }
 
-void VulkanEngine::refresh_terrain_collision() {
-    if (!terrain_jolt_dirty_) return;
-    if (terrain_data_.heights.empty()) return;
+void TerrainDataSys::refresh_terrain_collision() {
+    if (!eng.terrain_jolt_dirty_) return;
+    if (eng.terrain_data_.heights.empty()) return;
     // Jolt has no incremental update for HeightFieldShape — we rebuild
     // the whole shape. Mirrors the sub-grid trim done at level load:
     // when sample_count would be odd Jolt's block-size requirement
@@ -438,18 +439,18 @@ void VulkanEngine::refresh_terrain_collision() {
     // ground-clamp still uses the un-lifted terrain_data_.heights
     // (separate sample_terrain_height path), so the player's feet
     // stay anchored to the visual mesh exactly as before.
-    if (physics_) {
-        const int W = terrain_data_.dim + 1;
+    if (eng.physics_) {
+        const int W = eng.terrain_data_.dim + 1;
         const int physics_samples = (W % 2 == 0) ? W : (W - 1);
         // (home's heights, with the regions' height tiles that lie over home added: regions.cpp)
         std::vector<float> with_regions;
         const std::vector<float>& src_heights = regions_home_heights(with_regions);
         if (physics_samples == W) {
-            physics_->add_static_heightfield(src_heights.data(),
-                                             terrain_data_.dim,
-                                             glm::vec2(terrain_data_.origin_x,
-                                                        terrain_data_.origin_z),
-                                             terrain_data_.cell);
+            eng.physics_->add_static_heightfield(src_heights.data(),
+                                             eng.terrain_data_.dim,
+                                             glm::vec2(eng.terrain_data_.origin_x,
+                                                        eng.terrain_data_.origin_z),
+                                             eng.terrain_data_.cell);
         } else {
             std::vector<float> jolt_heights(static_cast<size_t>(physics_samples) *
                                              static_cast<size_t>(physics_samples));
@@ -461,29 +462,29 @@ void VulkanEngine::refresh_terrain_collision() {
                                 static_cast<size_t>(z) * static_cast<size_t>(W),
                             static_cast<size_t>(physics_samples) * sizeof(float));
             }
-            physics_->add_static_heightfield(jolt_heights.data(),
+            eng.physics_->add_static_heightfield(jolt_heights.data(),
                                              physics_samples - 1,
-                                             glm::vec2(terrain_data_.origin_x,
-                                                        terrain_data_.origin_z),
-                                             terrain_data_.cell);
+                                             glm::vec2(eng.terrain_data_.origin_x,
+                                                        eng.terrain_data_.origin_z),
+                                             eng.terrain_data_.cell);
         }
     }
-    terrain_jolt_dirty_ = false;
+    eng.terrain_jolt_dirty_ = false;
 }
 
-void VulkanEngine::ensure_terrain_raster_built() {
-    if (terrain_clod_patch_.vertex_buffer) return;       // already built
-    if (terrain_data_.heights.empty()) return;          // no heightmap to build from
+void TerrainDataSys::ensure_terrain_raster_built() {
+    if (eng.terrain_clod_patch_.vertex_buffer) return;       // already built
+    if (eng.terrain_data_.heights.empty()) return;          // no heightmap to build from
     log::info("[terrain] lazy-building rasterised mesh + CLOD patch");
-    vkDeviceWaitIdle(device_);
+    vkDeviceWaitIdle(eng.device_);
     Heightmap hm{};
-    hm.dim       = terrain_data_.dim;
-    hm.cell      = terrain_data_.cell;
-    hm.origin_x  = terrain_data_.origin_x;
-    hm.origin_z  = terrain_data_.origin_z;
-    hm.heights   = terrain_data_.heights;
-    terrain_mesh_ = build_terrain_mesh(device_, allocator_,
-                                       graphics_queue_, graphics_queue_family_, hm);
+    hm.dim       = eng.terrain_data_.dim;
+    hm.cell      = eng.terrain_data_.cell;
+    hm.origin_x  = eng.terrain_data_.origin_x;
+    hm.origin_z  = eng.terrain_data_.origin_z;
+    hm.heights   = eng.terrain_data_.heights;
+    eng.terrain_mesh_ = build_terrain_mesh(eng.device_, eng.allocator_,
+                                       eng.graphics_queue_, eng.graphics_queue_family_, hm);
     init_terrain_clod();
     // Note: the terrain BLAS is built once in init_rt and not rebuilt
     // here. Toggling raymarch off mid-session draws raster terrain
@@ -493,66 +494,66 @@ void VulkanEngine::ensure_terrain_raster_built() {
     // crash risk.
 }
 
-void VulkanEngine::ensure_grass_raster_built() {
+void TerrainDataSys::ensure_grass_raster_built() {
     // Attempted once: a build that places 0 blades (empty altitude band)
     // used to repeat every frame - device wait + 800k-candidate placement
     // + a leaked blade mesh per frame.
-    if (grass_raster_attempted_ || grass_.instance_count > 0) return;
-    grass_raster_attempted_ = true;
-    if (terrain_data_.heights.empty()) return;
+    if (eng.grass_raster_attempted_ || eng.grass_.instance_count > 0) return;
+    eng.grass_raster_attempted_ = true;
+    if (eng.terrain_data_.heights.empty()) return;
     log::info("[grass] lazy-building rasterised blade placement");
-    vkDeviceWaitIdle(device_);
+    vkDeviceWaitIdle(eng.device_);
     Heightmap hm{};
-    hm.dim       = terrain_data_.dim;
-    hm.cell      = terrain_data_.cell;
-    hm.origin_x  = terrain_data_.origin_x;
-    hm.origin_z  = terrain_data_.origin_z;
-    hm.heights   = terrain_data_.heights;
+    hm.dim       = eng.terrain_data_.dim;
+    hm.cell      = eng.terrain_data_.cell;
+    hm.origin_x  = eng.terrain_data_.origin_x;
+    hm.origin_z  = eng.terrain_data_.origin_z;
+    hm.heights   = eng.terrain_data_.heights;
     GrassParams gp{};
     gp.height_min  = -20.0f;
     gp.height_max  = 200.0f;
     gp.half_extent = 200.0f;
     gp.keep_out_xz = glm::vec2(12.0f, 12.0f);  // full castle footprint
-    gp.road = &castle_road_;
+    gp.road = &eng.castle_road_;
     gp.max_blades  = 800000;
-    destroy_grass(allocator_, grass_);   // a previous empty build still owns its blade mesh
-    grass_ = build_grass(device_, allocator_,
-                         graphics_queue_, graphics_queue_family_,
+    destroy_grass(eng.allocator_, eng.grass_);   // a previous empty build still owns its blade mesh
+    eng.grass_ = build_grass(eng.device_, eng.allocator_,
+                         eng.graphics_queue_, eng.graphics_queue_family_,
                          hm, gp);
 }
 
-void VulkanEngine::refresh_terrain_blas() {
-    if (!terrain_blas_dirty_) return;
+void TerrainDataSys::refresh_terrain_blas() {
+    if (!eng.terrain_blas_dirty_) return;
     // BLAS rebuild is the heavy part. Defer to mouse-up so per-frame
     // cost stays low during a stroke. The merged terrain mesh's vertex
     // buffer is rebuilt from the current heightmap, then the BLAS is
     // re-built in place. RT shadows/GI will be slightly stale until
     // this fires, which reads as "lighting catches up after you stop
     // sculpting" — acceptable.
-    if (terrain_mesh_.vertex_buffer && !terrain_data_.heights.empty()) {
+    if (eng.terrain_mesh_.vertex_buffer && !eng.terrain_data_.heights.empty()) {
         Heightmap hm{};
-        hm.dim = terrain_data_.dim;
-        hm.cell = terrain_data_.cell;
-        hm.origin_x = terrain_data_.origin_x;
-        hm.origin_z = terrain_data_.origin_z;
+        hm.dim = eng.terrain_data_.dim;
+        hm.cell = eng.terrain_data_.cell;
+        hm.origin_x = eng.terrain_data_.origin_x;
+        hm.origin_z = eng.terrain_data_.origin_z;
         { std::vector<float> with_regions; hm.heights = regions_home_heights(with_regions); }      // (+ the regions' tiles over home)
         // Rebuild the full-mesh vertex buffer in place by abusing the
         // chunk rebuild helper on a virtual "chunk" covering the whole
         // mesh.
         TerrainChunk fake{};
-        fake.mesh = terrain_mesh_;
+        fake.mesh = eng.terrain_mesh_;
         fake.origin_ix = 0;
         fake.origin_iz = 0;
-        fake.sample_dim = terrain_data_.dim + 1;
+        fake.sample_dim = eng.terrain_data_.dim + 1;
         // Frames in flight: the previous frame may still read the vertex
         // buffer / BLAS. Mouse-up only, so a full drain is fine.
-        vkDeviceWaitIdle(device_);
-        rebuild_chunk_vertices(device_, allocator_, graphics_queue_,
-                               graphics_queue_family_, hm, fake);
+        vkDeviceWaitIdle(eng.device_);
+        rebuild_chunk_vertices(eng.device_, eng.allocator_, eng.graphics_queue_,
+                               eng.graphics_queue_family_, hm, fake);
         // Refit the terrain BLAS to the new vertices (it was never updated:
         // RT shadows / AO / GI kept tracing the pre-sculpt surface).
         VkBuffer scratch = VK_NULL_HANDLE; VmaAllocation scratch_alloc = nullptr;
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+        vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
             VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
             mb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
             mb.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
@@ -561,43 +562,43 @@ void VulkanEngine::refresh_terrain_blas() {
             VkDependencyInfo di{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
             di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
             vkCmdPipelineBarrier2(cb, &di);
-            record_terrain_blas_refit(cb, &scratch, &scratch_alloc);
+            eng.record_terrain_blas_refit(cb, &scratch, &scratch_alloc);
             mb.srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
             mb.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
             mb.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
             mb.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
             vkCmdPipelineBarrier2(cb, &di);
         });
-        if (scratch) vmaDestroyBuffer(allocator_, scratch, scratch_alloc);
+        if (scratch) vmaDestroyBuffer(eng.allocator_, scratch, scratch_alloc);
         // The TLAS caches BLAS bounds at build time: force a full rebuild.
-        prev_dyn_signature_ = 0;
-        prev_tlas_n_ = UINT32_MAX;
+        eng.prev_dyn_signature_ = 0;
+        eng.prev_tlas_n_ = UINT32_MAX;
     }
-    terrain_blas_dirty_ = false;
+    eng.terrain_blas_dirty_ = false;
 }
 
 
-bool VulkanEngine::save_terrain_heights() {
-    if (terrain_data_.heights.empty()) return false;
+bool TerrainDataSys::save_terrain_heights() {
+    if (eng.terrain_data_.heights.empty()) return false;
     std::ofstream f("assets/level1_heights.bin", std::ios::binary);
     if (!f.is_open()) {
         log::error("save_terrain_heights: failed to open assets/level1_heights.bin");
         return false;
     }
-    int32_t dim = terrain_data_.dim;
+    int32_t dim = eng.terrain_data_.dim;
     f.write(reinterpret_cast<const char*>(&dim), sizeof(dim));
-    f.write(reinterpret_cast<const char*>(&terrain_data_.cell), sizeof(float));
-    f.write(reinterpret_cast<const char*>(&terrain_data_.origin_x), sizeof(float));
-    f.write(reinterpret_cast<const char*>(&terrain_data_.origin_z), sizeof(float));
-    f.write(reinterpret_cast<const char*>(terrain_data_.heights.data()),
-            terrain_data_.heights.size() * sizeof(float));
+    f.write(reinterpret_cast<const char*>(&eng.terrain_data_.cell), sizeof(float));
+    f.write(reinterpret_cast<const char*>(&eng.terrain_data_.origin_x), sizeof(float));
+    f.write(reinterpret_cast<const char*>(&eng.terrain_data_.origin_z), sizeof(float));
+    f.write(reinterpret_cast<const char*>(eng.terrain_data_.heights.data()),
+            eng.terrain_data_.heights.size() * sizeof(float));
     log::infof("[terrain] saved %zu heights to assets/level1_heights.bin",
-               terrain_data_.heights.size());
+               eng.terrain_data_.heights.size());
     return true;
 }
 
-void VulkanEngine::add_plateau_noise(float amplitude_m, float frequency) {
-    if (terrain_data_.heights.empty()) return;
+void TerrainDataSys::add_plateau_noise(float amplitude_m, float frequency) {
+    if (eng.terrain_data_.heights.empty()) return;
     // Gameplay plateau is centred at origin with a 28 m half-extent
     // (matches HeightmapParams in init_world). Apply noise inside,
     // taper it off across the 24 m blend ring so the rim stays smooth.
@@ -612,47 +613,47 @@ void VulkanEngine::add_plateau_noise(float amplitude_m, float frequency) {
         return v - 0.4375f;   // re-centre around zero
     };
 
-    const int W = terrain_data_.dim + 1;
-    const int H = terrain_data_.dim + 1;
-    const auto cell = [&](float v, float origin) { return std::clamp(int(std::floor((v - origin) / terrain_data_.cell)), 0, W - 1); };
+    const int W = eng.terrain_data_.dim + 1;
+    const int H = eng.terrain_data_.dim + 1;
+    const auto cell = [&](float v, float origin) { return std::clamp(int(std::floor((v - origin) / eng.terrain_data_.cell)), 0, W - 1); };
     const glm::vec2 reach = plat_ext + plat_blend;
-    terrain_base_.before_edit(terrain_data_.heights, cell(plat_centre.x - reach.x, terrain_data_.origin_x), cell(plat_centre.y - reach.y, terrain_data_.origin_z),
-                              cell(plat_centre.x + reach.x, terrain_data_.origin_x) + 1, cell(plat_centre.y + reach.y, terrain_data_.origin_z) + 1);
+    eng.terrain_base_.before_edit(eng.terrain_data_.heights, cell(plat_centre.x - reach.x, eng.terrain_data_.origin_x), cell(plat_centre.y - reach.y, eng.terrain_data_.origin_z),
+                              cell(plat_centre.x + reach.x, eng.terrain_data_.origin_x) + 1, cell(plat_centre.y + reach.y, eng.terrain_data_.origin_z) + 1);
     for (int iz = 0; iz < H; ++iz) {
-        float wz = terrain_data_.origin_z + iz * terrain_data_.cell;
+        float wz = eng.terrain_data_.origin_z + iz * eng.terrain_data_.cell;
         for (int ix = 0; ix < W; ++ix) {
-            float wx = terrain_data_.origin_x + ix * terrain_data_.cell;
+            float wx = eng.terrain_data_.origin_x + ix * eng.terrain_data_.cell;
             glm::vec2 d = glm::abs(glm::vec2(wx, wz) - plat_centre) - plat_ext;
             float dout = std::max(std::max(d.x, 0.0f), std::max(d.y, 0.0f));
             float t = std::clamp(dout / plat_blend, 0.0f, 1.0f);
             float w = 1.0f - t * t * (3.0f - 2.0f * t);    // 1 inside, 0 outside
             if (w <= 0.001f) continue;
             float n = fbm2(glm::vec2(wx, wz) * frequency);
-            terrain_data_.heights[static_cast<size_t>(iz) *
+            eng.terrain_data_.heights[static_cast<size_t>(iz) *
                                    static_cast<size_t>(W) +
                                    static_cast<size_t>(ix)] +=
                 n * amplitude_m * w;
-            terrain_rev_ += 1u;
+            eng.terrain_rev_ += 1u;
         }
     }
     log::infof("[terrain] plateau noise applied (amp=%.2f m, freq=%.3f)",
                amplitude_m, frequency);
-    terrain_height_dirty_ = true;
+    eng.terrain_height_dirty_ = true;
     // Physics, RT and culling must follow the new surface too (only the
     // height textures did: walk-through bumps, stale RT shadows).
-    terrain_clod_pyramid_ = build_clod_pyramid(terrain_data_.heights.data(),
-                                               terrain_data_.dim,
-                                               terrain_data_.cell, 16.0f);
-    terrain_blas_dirty_ = true;
-    terrain_jolt_dirty_ = true;
+    eng.terrain_clod_pyramid_ = build_clod_pyramid(eng.terrain_data_.heights.data(),
+                                               eng.terrain_data_.dim,
+                                               eng.terrain_data_.cell, 16.0f);
+    eng.terrain_blas_dirty_ = true;
+    eng.terrain_jolt_dirty_ = true;
     refresh_terrain_blas();
     refresh_terrain_collision();
 }
 
-void VulkanEngine::add_fbm_erosion_to_sculpted(float amplitude_factor,
+void TerrainDataSys::add_fbm_erosion_to_sculpted(float amplitude_factor,
                                                  float frequency) {
-    if (terrain_data_.heights.empty()) return;
-    if (!terrain_base_.fits(terrain_data_.heights)) return;
+    if (eng.terrain_data_.heights.empty()) return;
+    if (!eng.terrain_base_.fits(eng.terrain_data_.heights)) return;
 
     auto fbm5 = [](glm::vec2 p) {
         // 5-octave value-noise FBM via the shared fbm_noise2 helper.
@@ -666,37 +667,37 @@ void VulkanEngine::add_fbm_erosion_to_sculpted(float amplitude_factor,
         return v - 0.484375f;   // re-centre around zero
     };
 
-    const int W = terrain_data_.dim + 1;
-    const int H = terrain_data_.dim + 1;
+    const int W = eng.terrain_data_.dim + 1;
+    const int H = eng.terrain_data_.dim + 1;
     int touched = 0;      // (only cells that differ from the baseline are touched: their tiles are kept already)
     for (int iz = 0; iz < H; ++iz) {
-        float wz = terrain_data_.origin_z + iz * terrain_data_.cell;
+        float wz = eng.terrain_data_.origin_z + iz * eng.terrain_data_.cell;
         for (int ix = 0; ix < W; ++ix) {
             const size_t idx = static_cast<size_t>(iz) *
                                static_cast<size_t>(W) +
                                static_cast<size_t>(ix);
-            float delta = terrain_data_.heights[idx] -
-                          terrain_base_.at(idx, terrain_data_.heights[idx]);
+            float delta = eng.terrain_data_.heights[idx] -
+                          eng.terrain_base_.at(idx, eng.terrain_data_.heights[idx]);
             // Only erode cells the user actually raised — preserve
             // procedural terrain + lowered areas as-is.
             if (delta <= 0.25f) continue;
-            float wx = terrain_data_.origin_x + ix * terrain_data_.cell;
+            float wx = eng.terrain_data_.origin_x + ix * eng.terrain_data_.cell;
             float n = fbm5(glm::vec2(wx, wz) * frequency);
-            terrain_data_.heights[idx] += n * delta * amplitude_factor;
+            eng.terrain_data_.heights[idx] += n * delta * amplitude_factor;
             ++touched;
         }
-    ++terrain_rev_;
+    ++eng.terrain_rev_;
     }
     log::infof("[terrain] FBM erosion baked into %d sculpted cells "
                "(amp=%.2f, freq=%.3f)", touched, amplitude_factor, frequency);
-    terrain_height_dirty_ = true;
+    eng.terrain_height_dirty_ = true;
     // CLOD raster follows the heightmap texture; refresh the whole
     // min/max pyramid since the erosion touched sculpted cells anywhere.
-    terrain_clod_pyramid_ = build_clod_pyramid(terrain_data_.heights.data(),
-                                               terrain_data_.dim,
-                                               terrain_data_.cell, 16.0f);
-    terrain_blas_dirty_ = true;     // physics + RT follow the eroded surface
-    terrain_jolt_dirty_ = true;
+    eng.terrain_clod_pyramid_ = build_clod_pyramid(eng.terrain_data_.heights.data(),
+                                               eng.terrain_data_.dim,
+                                               eng.terrain_data_.cell, 16.0f);
+    eng.terrain_blas_dirty_ = true;     // physics + RT follow the eroded surface
+    eng.terrain_jolt_dirty_ = true;
     refresh_terrain_blas();
     refresh_terrain_collision();
 }

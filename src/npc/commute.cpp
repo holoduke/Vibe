@@ -3361,7 +3361,7 @@ struct Commute::Impl {
                             if (!strip_free(c, off, len, hw, false, &mv)) { if (mv) busy = true; return false; }
                             if (solid)
                                 for (float a2 = 0.0f; a2 <= len; a2 += 4.0f) {
-                                    glm::vec2 d; const glm::vec3 q = path_at(P, std::min(c.s + a2, P.len), &d) + glm::vec3(-d.y, 0.0f, d.x) * off;
+                                    glm::vec2 d{0.0f}; glm::vec3 q = path_at(P, std::min(c.s + a2, P.len), &d); q += glm::vec3(-d.y, 0.0f, d.x) * off;     // (two steps: in one, `d` was read before it was set)
                                     if (solid(q, hw + 0.5f)) return false;
                                 }
                             return true;

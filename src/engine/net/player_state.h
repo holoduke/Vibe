@@ -2,7 +2,7 @@
 // A player as the network carries him (engine/net/net_state.h has everything else: the packed form, events, cars,
 // the buffers). This struct alone is what vk_engine.h needs of the network code - every drawn body holds one by value -
 // so it has a header of its own: a change to an event or a packet no longer rebuilds the whole engine
-// (docs/ARCHITECTURE.md "Build speed, fourth round"). A new field here still does: keep to what a player's state is.
+// (docs/systems/build-and-release.md "Build speed"). A new field here still does: keep to what a player's state is.
 #include <cstdint>
 
 namespace vibe::net {

@@ -54,6 +54,15 @@
 // darts, the brows and cheeks lifting a little on a stressed syllable (engine/talk_calm.h "A LIVE FACE").
 // VIBE_LOG_TALK prints the sound's position against the face's clock once a second.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/talk.h"
@@ -362,22 +371,22 @@ static bool talk_sight_clear(const std::vector<glm::vec3>& tris, glm::vec3 a, gl
 
 // (player_body.cpp / src/anim: the player's body language while he speaks) Is the player saying his line, and how
 // strongly right now - 0 .. 1, the eased stress of the line's face curve (0 on an unvoiced line).
-bool VulkanEngine::talk_player_speaking(float* energy) const {
-    const bool on = talk_ && talk_->run.active() && !talk_->leaving && talk_->run.phase == dlg::Phase::Answer && talk_->line_t >= 0.0f;
+bool TalkSys::talk_player_speaking(float* energy) const {
+    const bool on = eng.talk_ && eng.talk_->run.active() && !eng.talk_->leaving && eng.talk_->run.phase == dlg::Phase::Answer && eng.talk_->line_t >= 0.0f;
     if (energy) *energy = on ? V().own_stress : 0.0f;
     return on;
 }
 
-const TalkPerson* VulkanEngine::talk_person(uint16_t view_id) const {
-    if (!talk_ || talk_->person.id == 0xFFFF || talk_->person.id != view_id) return nullptr;
-    return &talk_->person;
+const TalkPerson* TalkSys::talk_person(uint16_t view_id) const {
+    if (!eng.talk_ || eng.talk_->person.id == 0xFFFF || eng.talk_->person.id != view_id) return nullptr;
+    return &eng.talk_->person;
 }
 
-bool VulkanEngine::talk_active() const { return talk_ && (talk_->run.active() || talk_->blend > 0.0f); }
+bool TalkSys::talk_active() const { return eng.talk_ && (eng.talk_->run.active() || eng.talk_->blend > 0.0f); }
 
-float VulkanEngine::talk_dof(float& focus) const {
+float TalkSys::talk_dof(float& focus) const {
     if (!talk_active()) return 0.0f;
-    const TalkState& T = *talk_;
+    const TalkState& T = *eng.talk_;
     const float k = film::ease(T.blend);
     // (sharp on the face framed; how shallow by the lens: the close-up most)
     const glm::vec3 subj = T.cam.subject;
@@ -386,10 +395,10 @@ float VulkanEngine::talk_dof(float& focus) const {
     return amount * k;
 }
 
-bool VulkanEngine::talk_glass(glm::mat4& at, int& kind) const {
-    if (!talk_ || !talk_->glass_on) return false;
-    at = glm::translate(glm::mat4(1.0f), talk_->glass_at);
-    kind = talk_->glass_kind;
+bool TalkSys::talk_glass(glm::mat4& at, int& kind) const {
+    if (!eng.talk_ || !eng.talk_->glass_on) return false;
+    at = glm::translate(glm::mat4(1.0f), eng.talk_->glass_at);
+    kind = eng.talk_->glass_kind;
     return true;
 }
 
@@ -440,20 +449,20 @@ int talk_find(const std::vector<npc::View>& views, const std::vector<dlg::Dialog
 }
 }  // namespace
 
-bool VulkanEngine::talk_use() {
-    if (!talk_) talk_ = new TalkState();
-    TalkState& T = *talk_;
+bool TalkSys::talk_use() {
+    if (!eng.talk_) eng.talk_ = new TalkState();
+    TalkState& T = *eng.talk_;
     if (!T.loaded) talk_load(T);
-    if (talk_active() || state_ != State::Playing) return false;
-    if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return false;      // (on a seat: E gets him up - player/seat.cpp)
+    if (talk_active() || eng.state_ != State::Playing) return false;
+    if (eng.jeep_driving() || eng.jeep_ride_ >= 0 || eng.sys<PilotSys>().pilot_flying() || eng.sys<SpeedboatsSys>().boat_driving() || eng.sys<CarSeatsSys>().car_entry_busy() || eng.sys<RestSys>().sleep_busy() || eng.sys<RestSys>().seat_busy() || eng.fly_mode_) return false;      // (on a seat: E gets him up - player/seat.cpp)
     int di = -1;
-    const int vi = talk_find(npc_views_, T.dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(),
-                             T.test_force ? 8.0f : kReach, !T.test_force, di, !T.test_force && npc_ && !npc_->replica());      // (the test hook: within 8 m, wherever he looks)
+    const int vi = talk_find(eng.npc_views_, T.dialogs, eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), eng.player_.eye_position(), eng.player_.forward(),
+                             T.test_force ? 8.0f : kReach, !T.test_force, di, !T.test_force && eng.npc_ && !eng.npc_->replica());      // (the test hook: within 8 m, wherever he looks)
     if (vi < 0) return false;
-    const npc::View& v = npc_views_[size_t(vi)];
+    const npc::View& v = eng.npc_views_[size_t(vi)];
     T.resident=di==-2 ? int(v.civic.resident) : 0;
     if (T.resident) {
-        const auto c=npc_->contact(v.id,T.resident);
+        const auto c=eng.npc_->contact(v.id,T.resident);
         if (c.person.name.empty()) return false;
         T.resident_dialog=dlg::resident_dialog(c);
     }
@@ -462,20 +471,20 @@ bool VulkanEngine::talk_use() {
     // would stand in him in the film's shots - he steps aside from them by what is missing, if the way is free.
     {
         constexpr float kElbow = 0.75f;
-        for (const npc::View& o : npc_views_) {
-            if (o.kind != npc::Kind::Person || o.hidden || o.id == v.id || std::abs(o.pos.y - (player_.position.y - game::Player::kHalfExtents.y)) > 1.2f) continue;
-            glm::vec3 d(player_.position.x - o.pos.x, 0.0f, player_.position.z - o.pos.z);
+        for (const npc::View& o : eng.npc_views_) {
+            if (o.kind != npc::Kind::Person || o.hidden || o.id == v.id || std::abs(o.pos.y - (eng.player_.position.y - game::Player::kHalfExtents.y)) > 1.2f) continue;
+            glm::vec3 d(eng.player_.position.x - o.pos.x, 0.0f, eng.player_.position.z - o.pos.z);
             const float l = glm::length(d);
             if (l >= kElbow) continue;
             // (aside: along the counter - across the line to her - on the side away from the guest)
-            const glm::vec3 ax = film::axis(v.pos, player_.position);
+            const glm::vec3 ax = film::axis(v.pos, eng.player_.position);
             glm::vec3 side = glm::cross(ax, glm::vec3(0.0f, 1.0f, 0.0f));
             if (glm::dot(side, d) < 0.0f) side = -side;
             const float need = kElbow - l + 0.05f;
-            const glm::vec3 to = player_.position + side * need;
-            if (talk_free(physics_.get(), tick_aabbs_, tick_static_count_, player_.position, to + side * 0.3f) >= need + 0.29f) {
+            const glm::vec3 to = eng.player_.position + side * need;
+            if (talk_free(eng.physics_.get(), eng.tick_aabbs_, eng.tick_static_count_, eng.player_.position, to + side * 0.3f) >= need + 0.29f) {
                 log::infof("[talk] a guest %.2f m from the player: he steps %.2f m aside", double(l), double(need));
-                player_.position = to;
+                eng.player_.position = to;
             } else log::infof("[talk] a guest %.2f m from the player, no room to step aside", double(l));
             break;
         }
@@ -486,40 +495,40 @@ bool VulkanEngine::talk_use() {
     T.run.start(D, player_cash());
     T.t = 0.0; T.line_t = 0.0f; T.calm_seq = 0; T.calm_at = -100.0; T.seen_entered = -1; T.seen_phase = dlg::Phase::Done;
     T.blend = 0.0f; T.leaving = false; T.heads_set = false; T.cut = false;
-    T.was_tps = tps_ && tps_->on;
-    T.start_eye = T.was_tps ? tps_->cam : player_.eye_position();
-    T.start_fwd = player_.forward(); T.start_fov = view_fov_deg_;
-    T.was_holstered = holstered_; holstered_ = true; flashlight_on_ = false;
-    T.player_yaw0 = player_.yaw;
+    T.was_tps = eng.tps_ && eng.tps_->on;
+    T.start_eye = T.was_tps ? eng.tps_->cam : eng.player_.eye_position();
+    T.start_fwd = eng.player_.forward(); T.start_fov = eng.view_fov_deg_;
+    T.was_holstered = eng.holstered_; eng.holstered_ = true; eng.flashlight_on_ = false;
+    T.player_yaw0 = eng.player_.yaw;
     T.sel = 0; for (float& a : T.sel_anim) a = 0.0f;
     T.serve_t = -1.0f; T.paid_t = -10.0f;
     T.prev_e = true; T.prev_esc = false; T.prev_fire = false; T.prev_nav = InputFrame::Nav{};
     // the 180-degree line's side: the one with more room for the over-the-shoulder and the close-up
     {
-        const glm::vec3 N = v.pos + glm::vec3(0.0f, 1.58f, 0.0f), P = player_.eye_position();
-        const float aspect = float(swapchain_extent_.width) / float(std::max(1u, swapchain_extent_.height));
+        const glm::vec3 N = v.pos + glm::vec3(0.0f, 1.58f, 0.0f), P = eng.player_.eye_position();
+        const float aspect = float(eng.swapchain_extent_.width) / float(std::max(1u, eng.swapchain_extent_.height));
         float room[2] = { 0.0f, 0.0f };
         for (int s = 0; s < 2; ++s) {
             const float side = s ? -1.0f : 1.0f;
             for (dlg::Shot sh : { dlg::Shot::Ots, dlg::Shot::Close, dlg::Shot::Reverse }) {
                 const film::Pose p = film::shot(sh, N, P, side, aspect);
                 const float full = glm::distance(p.pivot, p.eye);
-                room[s] += talk_free(physics_.get(), tick_aabbs_, tick_static_count_, p.pivot, p.eye) / std::max(full, 1e-3f);
+                room[s] += talk_free(eng.physics_.get(), eng.tick_aabbs_, eng.tick_static_count_, p.pivot, p.eye) / std::max(full, 1e-3f);
             }
         }
         T.side = room[1] > room[0] + 0.05f ? -1.0f : 1.0f;
         // what could stand between the lens and her face: the place's triangles round the two, from below the
         // counter's top to over the wide shot's lens (film_shot.h "A CLEAR VIEW OF THE FACE")
         const auto t0 = std::chrono::steady_clock::now();
-        talk_sight_gather(world_.meshes, glm::min(N, P) - glm::vec3(3.8f, 0.7f, 3.8f), glm::max(N, P) + glm::vec3(3.8f, 1.1f, 3.8f), T.sight_tris);
+        talk_sight_gather(eng.world_.meshes, glm::min(N, P) - glm::vec3(3.8f, 0.7f, 3.8f), glm::max(N, P) + glm::vec3(3.8f, 1.1f, 3.8f), T.sight_tris);
         // (a streamed place - the beach and its bar since 2026-12-10 - has no triangles in world_.meshes: its own come
         //  from its model files on a worker and are added when they are in, the shot fitted again then)
-        T.sight_job = pkg_triangles_near(glm::min(N, P) - glm::vec3(3.8f, 0.7f, 3.8f), glm::max(N, P) + glm::vec3(3.8f, 1.1f, 3.8f));
+        T.sight_job = eng.sys<PackagesSys>().pkg_triangles_near(glm::min(N, P) - glm::vec3(3.8f, 0.7f, 3.8f), glm::max(N, P) + glm::vec3(3.8f, 1.1f, 3.8f));
         T.fix = {}; T.refit = true;
         // VIBE_TALK_SIGHT_SWEEP=1: which plain shots would see her face blocked if the player stood elsewhere along the
         // counter (standing and crouched, both sides of the line), and by what (the blocking triangle's middle)
         if (std::getenv("VIBE_TALK_SIGHT_SWEEP")) {      // VIBE_TALK_SIGHT_SWEEP=1: at a talk's start, the plain shots' view of her face from player stands along the counter, and what blocks it
-            const glm::vec3 feet_p = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+            const glm::vec3 feet_p = eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
             for (float eye_h : { 1.65f, 0.98f })
                 for (float dz = -2.5f; dz <= 2.51f; dz += 0.5f)
                     for (float dx : { 1.4f, 1.8f }) {
@@ -544,26 +553,26 @@ bool VulkanEngine::talk_use() {
         log::infof("[talk] %zu triangles near the two for the camera's view (%.1f ms)", T.sight_tris.size() / 3,
                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
-    talk_hold_person(npc_, net_, int(v.id), true, player_.eye_position());
+    talk_hold_person(eng.npc_, eng.net_, int(v.id), true, eng.player_.eye_position());
     // her voice: the recordings (loading since the prompt showed), one stream for the whole talk
-    T.player_woman = player_build_ >= kBuildMh && people_ && people_->mh_rig[player_build_ - kBuildMh].female;
+    T.player_woman = eng.player_build_ >= kBuildMh && eng.people_ && eng.people_->mh_rig[eng.player_build_ - kBuildMh].female;
     voice_prefetch(D, T.player_woman);
-    if (Voices& S = V(); world_sound_ && !voice_off() && !S.snd) {
+    if (Voices& S = V(); eng.world_sound_ && !voice_off() && !S.snd) {
         S.rd.clip.store(nullptr, std::memory_order_release);
-        S.snd = world_sound_->stream_start("talk voice", voice_read, &S.rd, kVoiceRate, kVoiceShape);
+        S.snd = eng.world_sound_->stream_start("talk voice", voice_read, &S.rd, kVoiceRate, kVoiceShape);
         S.age = 0.0f; S.line = nullptr; S.playing = false;
     }
     log::infof("[talk] begins: '%s' with %s (view %d) at (%.1f %.1f %.1f), %.1f m away; the line's side %+.0f", D.id.c_str(), D.name.c_str(), int(v.id),
-               double(v.pos.x), double(v.pos.y), double(v.pos.z), double(glm::length(glm::vec2(v.pos.x - player_.position.x, v.pos.z - player_.position.z))), double(T.side));
+               double(v.pos.x), double(v.pos.y), double(v.pos.z), double(glm::length(glm::vec2(v.pos.x - eng.player_.position.x, v.pos.z - eng.player_.position.z))), double(T.side));
     return true;
 }
 
 // ---------------------------------------------------------------------------------------------
 // The keys.
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::talk_input(InputFrame& in, float /*dt*/) {
-    if (!talk_) return;
-    TalkState& T = *talk_;
+void TalkSys::talk_input(InputFrame& in, float /*dt*/) {
+    if (!eng.talk_) return;
+    TalkState& T = *eng.talk_;
     auto blank = [&]() {
         const InputFrame::Nav nav = in.nav;
         const bool pad = in.using_pad, padc = in.pad_connected, shot = in.screenshot;
@@ -616,7 +625,7 @@ void VulkanEngine::talk_input(InputFrame& in, float /*dt*/) {
         if (up) T.sel = (T.sel + n - 1) % n;
         if (down) T.sel = (T.sel + 1) % n;
         // the mouse: the entry under it (the cursor is free while the choices are shown: talk_hud keeps their boxes)
-        if (!in.using_pad && imgui_initialized_) {
+        if (!in.using_pad && eng.imgui_initialized_) {
             const ImVec2 mp = ImGui::GetIO().MousePos;
             if (mp.x != T.mouse_x || mp.y != T.mouse_y) {
                 T.mouse_x = mp.x; T.mouse_y = mp.y;
@@ -626,7 +635,7 @@ void VulkanEngine::talk_input(InputFrame& in, float /*dt*/) {
         int pick = -1;
         for (int i = 0; i < 3; ++i) if (num[i] && i < n) pick = i;
         if (acc || e_edge) pick = T.sel;
-        if (click && !in.using_pad && imgui_initialized_) {
+        if (click && !in.using_pad && eng.imgui_initialized_) {
             const ImVec2 mp = ImGui::GetIO().MousePos;
             for (int i = 0; i < n; ++i) if (mp.x >= T.sel_box[i][0] && mp.x <= T.sel_box[i][2] && mp.y >= T.sel_box[i][1] && mp.y <= T.sel_box[i][3]) pick = i;
         }
@@ -645,9 +654,9 @@ void VulkanEngine::talk_input(InputFrame& in, float /*dt*/) {
 // ---------------------------------------------------------------------------------------------
 // The talk, every frame.
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::talk_tick(float dt) {
-    if (!talk_) talk_ = new TalkState();
-    TalkState& T = *talk_;
+void TalkSys::talk_tick(float dt) {
+    if (!eng.talk_) eng.talk_ = new TalkState();
+    TalkState& T = *eng.talk_;
     if (!T.loaded) talk_load(T);
     dt = glm::clamp(dt, 0.0f, 0.1f);
     long long& cash = player_cash();
@@ -656,21 +665,21 @@ void VulkanEngine::talk_tick(float dt) {
     // (npc.h keep_stools) while a talk runs - and already while he stands still within reach of somebody he can
     // talk to, so the guest beside him has got up and gone to another seat before the first shot. They are let go
     // when the talk ends or he walks on. (The host's: a client's guests are the host's to move.)
-    if (npc_ && !npc_->replica()) {
+    if (eng.npc_ && !eng.npc_->replica()) {
         constexpr float kKeep = 1.35f;
-        const glm::vec3 feet = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+        const glm::vec3 feet = eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
         bool keep = talk_active();
         int who = keep ? int(T.who) : -1;
-        if (!keep && state_ == State::Playing && !T.dialogs.empty() && !jeep_driving() && jeep_ride_ < 0 && !fly_mode_ && !seat_busy() && glm::length(glm::vec2(player_.velocity.x, player_.velocity.z)) < 1.0f) {
+        if (!keep && eng.state_ == State::Playing && !T.dialogs.empty() && !eng.jeep_driving() && eng.jeep_ride_ < 0 && !eng.fly_mode_ && !eng.sys<RestSys>().seat_busy() && glm::length(glm::vec2(eng.player_.velocity.x, eng.player_.velocity.z)) < 1.0f) {
             int di = -1;
-            const int vi = talk_find(npc_views_, T.dialogs, feet, player_.eye_position(), player_.forward(), 3.0f, false, di);
+            const int vi = talk_find(eng.npc_views_, T.dialogs, feet, eng.player_.eye_position(), eng.player_.forward(), 3.0f, false, di);
             keep = vi >= 0;
-            if (keep) who = int(npc_views_[size_t(vi)].id);
+            if (keep) who = int(eng.npc_views_[size_t(vi)].id);
         }
         static bool kept = false;
         if (keep != kept) log::infof("[talk] the stools within %.2f m of the player are %s", double(kKeep), keep ? "kept free: a guest on one gets up" : "let go");
         kept = keep;
-        if (const int n = npc_->keep_stools(feet, keep ? kKeep : 0.0f, who); n > 0) log::infof("[talk] %d guest(s) on the stools beside the player asked to move to another seat", n);
+        if (const int n = eng.npc_->keep_stools(feet, keep ? kKeep : 0.0f, who); n > 0) log::infof("[talk] %d guest(s) on the stools beside the player asked to move to another seat", n);
     }
     // ---- the test hook
     static bool test_read = false;
@@ -683,34 +692,34 @@ void VulkanEngine::talk_tick(float dt) {
         if (const char* e = std::getenv("VIBE_TEST_TALK_SHOTS")) T.test_shots = e;      // VIBE_TEST_TALK_SHOTS=<tag>: pictures build/trshot/talk_<tag>_NN_<what>.png of the talk (with its HUD); the game closes after the end
     }
     auto shoot = [&](const char* what) {
-        if (T.test_shots.empty() || !pending_screenshot_path_.empty()) return false;
+        if (T.test_shots.empty() || !eng.pending_screenshot_path_.empty()) return false;
         char b[256];
         std::snprintf(b, sizeof(b), "build/trshot/talk_%s_%02d_%s.png", T.test_shots.c_str(), ++T.test_shot_n, what);
-        pending_screenshot_path_ = b; pending_shot_ui_ = true;
+        eng.pending_screenshot_path_ = b; eng.pending_shot_ui_ = true;
         log::infof("[talk] picture %s", b);
         return true;
     };
     if (T.test_at > 0 && !T.run.active() && T.blend <= 0.0f) {
-        const int f = int(frame_number_);
+        const int f = int(eng.frame_number_);
         if (f == T.test_at - 50 || f == T.test_at - 49) {      // (the player turned to her, then the approach's picture with the prompt)
             int di = -1;
-            const glm::vec3 feet = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
-            const int vi = talk_find(npc_views_, T.dialogs, feet, player_.eye_position(), player_.forward(), 8.0f, false, di);
+            const glm::vec3 feet = eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+            const int vi = talk_find(eng.npc_views_, T.dialogs, feet, eng.player_.eye_position(), eng.player_.forward(), 8.0f, false, di);
             if (vi >= 0) {
-                const glm::vec3 d = npc_views_[size_t(vi)].pos + glm::vec3(0.0f, 1.45f, 0.0f) - player_.eye_position();
-                player_.yaw = std::atan2(d.x, -d.z);
-                player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+                const glm::vec3 d = eng.npc_views_[size_t(vi)].pos + glm::vec3(0.0f, 1.45f, 0.0f) - eng.player_.eye_position();
+                eng.player_.yaw = std::atan2(d.x, -d.z);
+                eng.player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
             } else if (f == T.test_at - 50) log::error("[talk] test: nobody to talk to within 8 m");
         }
         if (f == T.test_at - 12) shoot("approach");
         if (f == T.test_at) {
             int di = -1;
-            const glm::vec3 feet = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
-            const int vi = talk_find(npc_views_, T.dialogs, feet, player_.eye_position(), player_.forward(), 8.0f, false, di);
+            const glm::vec3 feet = eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+            const int vi = talk_find(eng.npc_views_, T.dialogs, feet, eng.player_.eye_position(), eng.player_.forward(), 8.0f, false, di);
             if (vi >= 0) {
-                const glm::vec3 d = npc_views_[size_t(vi)].pos + glm::vec3(0.0f, 1.45f, 0.0f) - player_.eye_position();
-                player_.yaw = std::atan2(d.x, -d.z);
-                player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+                const glm::vec3 d = eng.npc_views_[size_t(vi)].pos + glm::vec3(0.0f, 1.45f, 0.0f) - eng.player_.eye_position();
+                eng.player_.yaw = std::atan2(d.x, -d.z);
+                eng.player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
                 T.test_force = true;
                 talk_use();
                 T.test_force = false;
@@ -721,7 +730,7 @@ void VulkanEngine::talk_tick(float dt) {
     // ---- the glass on the counter stays until the player has gone
     if (T.glass_on) {
         T.glass_t += dt;
-        if (glm::distance(T.glass_at, player_.position) > 7.0f || T.glass_t > 240.0f) T.glass_on = false;
+        if (glm::distance(T.glass_at, eng.player_.position) > 7.0f || T.glass_t > 240.0f) T.glass_on = false;
     }
     const float duck_want = T.run.active() ? 0.62f : 1.0f;
     g_duck += (duck_want - g_duck) * (1.0f - std::exp(-dt / 0.45f));
@@ -740,7 +749,7 @@ void VulkanEngine::talk_tick(float dt) {
         if (T.test_shot_wait >= 0.0f && !T.test_shots.empty()) {      // (after the end: its picture, then the game closes)
             T.test_shot_wait += dt;
             if (T.test_shot_wait > 1.2f && T.test_shot_n < 90 && T.test_shot_tag != "end") { if (shoot("end")) T.test_shot_tag = "end"; }
-            if (T.test_shot_wait > 2.6f && window_) { log::info("[talk] test: done, closing"); window_->request_close(); }
+            if (T.test_shot_wait > 2.6f && eng.window_) { log::info("[talk] test: done, closing"); eng.window_->request_close(); }
         }
         return;
     }
@@ -753,13 +762,13 @@ void VulkanEngine::talk_tick(float dt) {
     }
     // ---- she is still there?
     const npc::View* v = nullptr;
-    for (const npc::View& o : npc_views_) if (o.id == T.who && o.kind == npc::Kind::Person) { v = &o; break; }
+    for (const npc::View& o : eng.npc_views_) if (o.id == T.who && o.kind == npc::Kind::Person) { v = &o; break; }
     if (T.run.active() && (!v || v->hidden || npc::mood_of(v->mood) != npc::Mood::Calm)) { log::info("[talk] she is gone (or frightened): the talk ends"); T.run.stop(); }
     // ---- the two heads, eased (the camera follows a nod softly, not every jolt)
     {
         glm::vec3 N(0.0f);
-        if (!talk_head_of(npc_bodies_, people_, body_bones_, body_bone("Head"), T.who, N)) N = (v ? v->pos : T.npc_eye - glm::vec3(0.0f, 1.58f, 0.0f)) + glm::vec3(0.0f, 1.58f, 0.0f);
-        const glm::vec3 P = player_.eye_position();
+        if (!talk_head_of(eng.npc_bodies_, eng.people_, eng.body_bones_, eng.sys<BodySys>().body_bone("Head"), T.who, N)) N = (v ? v->pos : T.npc_eye - glm::vec3(0.0f, 1.58f, 0.0f)) + glm::vec3(0.0f, 1.58f, 0.0f);
+        const glm::vec3 P = eng.player_.eye_position();
         if (!T.heads_set) { T.npc_eye = N; T.player_eye = P; T.heads_set = true; }
         const float k = 1.0f - std::exp(-dt / 0.30f);
         T.npc_eye += (N - T.npc_eye) * k; T.player_eye += (P - T.player_eye) * k;
@@ -769,9 +778,9 @@ void VulkanEngine::talk_tick(float dt) {
     const glm::vec3 feet_n = v ? v->pos : N - glm::vec3(0.0f, 1.58f, 0.0f);
     // ---- a new line, choice or answer: its shot, its timers
     if (T.run.active() && (T.run.entered != T.seen_entered || T.run.phase != T.seen_phase)) {
-        if (T.resident && npc_ && T.run.entered!=T.seen_entered && T.run.phase==dlg::Phase::Line) {
+        if (T.resident && eng.npc_ && T.run.entered!=T.seen_entered && T.run.phase==dlg::Phase::Line) {
             if (const auto action=dlg::resident_action(T.run.at().id))
-                npc_->interact(T.who,T.resident,*action);
+                eng.npc_->interact(T.who,T.resident,*action);
         }
         T.seen_entered = T.run.entered; T.seen_phase = T.run.phase; T.line_t = 0.0f;
         dlg::Shot want = T.shot;
@@ -801,9 +810,9 @@ void VulkanEngine::talk_tick(float dt) {
             const float d = glm::length(glm::vec2(P.x - feet_n.x, P.z - feet_n.z));
             const glm::vec3 c = feet_n - a * std::min(0.62f, 0.45f * d) - S * 0.10f;      // (a runs from the player to her)
             glm::vec3 top(c.x, feet_n.y + 1.02f, c.z);
-            if (physics_) {
+            if (eng.physics_) {
                 const glm::vec3 from(c.x, feet_n.y + 1.6f, c.z);
-                const PhysicsWorld::RayHit h = physics_->raycast(from, glm::vec3(0.0f, -1.0f, 0.0f), 1.2f);
+                const PhysicsWorld::RayHit h = eng.physics_->raycast(from, glm::vec3(0.0f, -1.0f, 0.0f), 1.2f);
                 if (h.hit && h.distance > 0.2f && h.distance < 1.0f) top.y = from.y - h.distance;
             }
             T.counter_at = top;
@@ -813,11 +822,11 @@ void VulkanEngine::talk_tick(float dt) {
             want = dlg::Shot::Ots; T.sel = 0; T.choices_t = 0.0f; T.mouse_x = T.mouse_y = -1.0f;      // (on her, over his shoulder: the cut to him is his line)
             V().line = nullptr; V().playing = false;
             for (auto& b : T.sel_box) b[0] = b[1] = b[2] = b[3] = 0.0f;
-            if (window_ && !in_using_pad_) window_->set_cursor_captured(false);
+            if (eng.window_ && !eng.in_using_pad_) eng.window_->set_cursor_captured(false);
             break;
         case dlg::Phase::Answer:
             want = dlg::Shot::Reverse;
-            if (window_) window_->set_cursor_captured(true);
+            if (eng.window_) eng.window_->set_cursor_captured(true);
             // THE PLAYER SPEAKS: his recording of the line, for his body (none: the words alone)
             {
                 Voices& Vo = V();
@@ -847,13 +856,13 @@ void VulkanEngine::talk_tick(float dt) {
             Vo.rd.seq.fetch_add(1, std::memory_order_acq_rel);
             Vo.playing = true;
             log::infof("[talk] voice %s: %.2f s, face %d frames, from frame %llu", his ? "(the player's)" : T.run.at().sound.c_str(), double(Vo.line->seconds), Vo.line->face.frames(),
-                       static_cast<unsigned long long>(frame_number_));
+                       static_cast<unsigned long long>(eng.frame_number_));
         }
-        if (Vo.snd && world_sound_)      // (the speaker's mouth; the world is ducked in a talk, the voice is not: x 1 / duck)
-            world_sound_->stream_update(Vo.snd, (his ? P : N) - glm::vec3(0.0f, 0.09f, 0.0f), glm::vec3(0.0f), 1.0f / std::max(g_duck, 0.2f));
+        if (Vo.snd && eng.world_sound_)      // (the speaker's mouth; the world is ducked in a talk, the voice is not: x 1 / duck)
+            eng.world_sound_->stream_update(Vo.snd, (his ? P : N) - glm::vec3(0.0f, 0.09f, 0.0f), glm::vec3(0.0f), 1.0f / std::max(g_duck, 0.2f));
         // VIBE_LOG_TALK: is the face in step with the sound? The recording's position as the audio thread has read it
         // against the line's clock (the face is drawn kFaceLead ahead of that clock, and a frame or two later on screen)
-        if (static const bool lg = std::getenv("VIBE_LOG_TALK") != nullptr; lg && Vo.line && Vo.playing && frame_number_ % 20 == 0 && T.line_t < Vo.line->seconds)
+        if (static const bool lg = std::getenv("VIBE_LOG_TALK") != nullptr; lg && Vo.line && Vo.playing && eng.frame_number_ % 20 == 0 && T.line_t < Vo.line->seconds)
             log::infof("[talk] sync: line clock %.3f s, sound read to %.3f s (the mixer reads a block ahead of what is heard)", double(T.line_t),
                        double(Vo.rd.at.load(std::memory_order_relaxed)) / double(kVoiceRate));
     }
@@ -914,13 +923,13 @@ void VulkanEngine::talk_tick(float dt) {
     if (!T.run.active() && !T.leaving) {
         T.leaving = true;
         T.out_eye = T.cam.eye; T.out_fwd = T.cam.fwd; T.out_fov = T.cam.fov;
-        talk_hold_person(npc_, net_, int(T.who), false, player_.eye_position());
-        holstered_ = inventory_.empty() || T.was_holstered;
-        if (window_) window_->set_cursor_captured(true);
+        talk_hold_person(eng.npc_, eng.net_, int(T.who), false, eng.player_.eye_position());
+        eng.holstered_ = eng.inventory_.empty() || T.was_holstered;
+        if (eng.window_) eng.window_->set_cursor_captured(true);
         T.swallow = true;
         T.test_shot_wait = 0.0f; T.test_shot_tag.clear();
         if (Voices& Vo = V(); Vo.snd) {      // (her voice: the stream ends; the recordings stay a while for the next talk)
-            if (world_sound_) world_sound_->stream_stop(Vo.snd);
+            if (eng.world_sound_) eng.world_sound_->stream_stop(Vo.snd);
             Vo.snd = 0; Vo.rd.clip.store(nullptr, std::memory_order_release); Vo.line = nullptr; Vo.playing = false; Vo.idle = 0.0f;
         }
         log::infof("[talk] ends after %.1f s; cash %lld", T.t, cash);
@@ -928,7 +937,7 @@ void VulkanEngine::talk_tick(float dt) {
     // ---- the camera: in, the shots, out
     T.blend = T.leaving ? std::max(0.0f, T.blend - dt / kBlendS) : std::min(1.0f, T.blend + dt / kBlendS);
     {
-        const float aspect = float(swapchain_extent_.width) / float(std::max(1u, swapchain_extent_.height));
+        const float aspect = float(eng.swapchain_extent_.width) / float(std::max(1u, eng.swapchain_extent_.height));
         film::Pose plain = film::shot(T.shot, N, P, T.side, aspect);
         // (his line: the reverse shot with a longer lens - his face fills the picture as hers does in her close-up,
         //  her shoulder still at the edge)
@@ -936,7 +945,7 @@ void VulkanEngine::talk_tick(float dt) {
         auto pulled
  = [&](film::Pose p) {      // (kept in front of walls and the counter: a ray from the head framed to the lens)
             const float full = glm::distance(p.pivot, p.eye);
-            const float fr = talk_free(physics_.get(), tick_aabbs_, tick_static_count_, p.pivot, p.eye);
+            const float fr = talk_free(eng.physics_.get(), eng.tick_aabbs_, eng.tick_static_count_, p.pivot, p.eye);
             if (fr < full - 1e-3f) {
                 p.eye = p.pivot + (p.eye - p.pivot) / std::max(full, 1e-3f) * std::max(fr - 0.18f, 0.28f);
                 film::reframe(p, aspect);
@@ -1000,7 +1009,7 @@ void VulkanEngine::talk_tick(float dt) {
         }
         const film::Pose p = pulled(film::fix_apply(plain, T.fix, aspect));
         T.cam = p;
-        if (T.cut) { prev_view_proj_valid_ = false; T.cut = false; }      // (a cut: the upscaler and TAA start their history again)
+        if (T.cut) { eng.prev_view_proj_valid_ = false; T.cut = false; }      // (a cut: the upscaler and TAA start their history again)
     }
     if (T.blend <= 0.0f && T.leaving) {
         T.leaving = false;
@@ -1009,12 +1018,12 @@ void VulkanEngine::talk_tick(float dt) {
     }
     // ---- the player turns to her (the body in the picture, and the view he will have when it ends)
     if (!T.leaving) {
-        const glm::vec3 d = N - player_.eye_position();
+        const glm::vec3 d = N - eng.player_.eye_position();
         const float want_yaw = std::atan2(d.x, -d.z), want_pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
         const float k = 1.0f - std::exp(-dt / 0.35f);
-        player_.yaw += std::remainder(want_yaw - player_.yaw, 6.2831853f) * k;
-        player_.pitch += (want_pitch - player_.pitch) * k;
-        if (tps_) { tps_->f.body_yaw = player_.yaw; tps_->f.body_yaw_v = 0.0f; tps_->f.body_yaw_set = true; }
+        eng.player_.yaw += std::remainder(want_yaw - eng.player_.yaw, 6.2831853f) * k;
+        eng.player_.pitch += (want_pitch - eng.player_.pitch) * k;
+        if (eng.tps_) { eng.tps_->f.body_yaw = eng.player_.yaw; eng.tps_->f.body_yaw_v = 0.0f; eng.tps_->f.body_yaw_set = true; }
     }
     // ---- what she does (TalkPerson: npc_world.cpp)
     if (T.who != 0xFFFF && !T.leaving) {
@@ -1043,8 +1052,8 @@ void VulkanEngine::talk_tick(float dt) {
                                       Vo.face[facemorph::CheekSquintLeft], Vo.face[facemorph::CheekSquintRight]);
                 tp.look.y -= talkcalm::kStressNod * Vo.stress;
                 bool shaped = false;
-                for (const auto& av : npc_bodies_)
-                    if (av.id && av.drawn && av.person && ((av.person - 1u) >> 8) == uint32_t(T.who)) { shaped = face_morph_drives(av.id); break; }
+                for (const auto& av : eng.npc_bodies_)
+                    if (av.id && av.drawn && av.person && ((av.person - 1u) >> 8) == uint32_t(T.who)) { shaped = eng.sys<FacesSys>().face_morph_drives(av.id); break; }
                 if (!shaped) {
                     namespace fm = facemorph;
                     const float* w = Vo.face;
@@ -1137,7 +1146,7 @@ void VulkanEngine::talk_tick(float dt) {
         }
         if (T.resident && v && !v->item && T.run.phase==dlg::Phase::Line &&
             T.run.at().id=="hello" && lt>.12f && lt<1.12f) {
-            const glm::vec3 feet=player_.position-glm::vec3(0,game::Player::kHalfExtents.y,0);
+            const glm::vec3 feet=eng.player_.position-glm::vec3(0,game::Player::kHalfExtents.y,0);
             const float distance=glm::distance(feet,v->pos);
             if (distance>.76f && distance<1.28f && std::abs(feet.y-v->pos.y)<.2f) {
                 T.handshake=tp.reach=true;
@@ -1145,7 +1154,7 @@ void VulkanEngine::talk_tick(float dt) {
                 tp.reach_at=(feet+v->pos)*.5f+glm::vec3(0,1.08f+.032f*std::sin(lt*12.f),0);
             }
         }
-        talk_hold_person(npc_, net_, int(T.who), true, face_to);
+        talk_hold_person(eng.npc_, eng.net_, int(T.who), true, face_to);
     }
     // ---- the player's own face (talk_face_own; face_morph.cpp gives his head a slot while this is on): his line's
     // curve shaped as hers is (face_curve.h talk_gain_mh), and a live face all through the talk - blinks, small eye
@@ -1182,7 +1191,7 @@ void VulkanEngine::talk_tick(float dt) {
         g_light.key = lit + to_cam * 0.85f + r * 0.45f + glm::vec3(0.0f, 0.42f, 0.0f);
         g_light.fill = lit + to_cam * 0.9f - r * 0.75f + glm::vec3(0.0f, 0.05f, 0.0f);
     }
-    if (static const bool lg = std::getenv("VIBE_LOG_TALK") != nullptr; lg && frame_number_ % 60 == 0)      // VIBE_LOG_TALK=1: the talk's camera once a second
+    if (static const bool lg = std::getenv("VIBE_LOG_TALK") != nullptr; lg && eng.frame_number_ % 60 == 0)      // VIBE_LOG_TALK=1: the talk's camera once a second
         log::infof("[talk] shot %d blend %.2f: camera (%.2f %.2f %.2f) fov %.0f, her eyes (%.2f %.2f %.2f) %.2f m, his (%.2f %.2f %.2f)", int(T.shot), double(T.blend),
                    double(T.cam.eye.x), double(T.cam.eye.y), double(T.cam.eye.z), double(T.cam.fov), double(N.x), double(N.y), double(N.z),
                    double(glm::distance(T.cam.eye, N)), double(P.x), double(P.y), double(P.z));
@@ -1191,9 +1200,9 @@ void VulkanEngine::talk_tick(float dt) {
 // ---------------------------------------------------------------------------------------------
 // The camera (tps.cpp tps_camera and world_render.cpp ask).
 // ---------------------------------------------------------------------------------------------
-bool VulkanEngine::talk_view(glm::vec3& eye, glm::mat4& view, float& fov) {
+bool TalkSys::talk_view(glm::vec3& eye, glm::mat4& view, float& fov) {
     if (!talk_active()) return false;
-    const TalkState& T = *talk_;
+    const TalkState& T = *eng.talk_;
     // the film's camera, handheld
     const film::Drift dr = film::drift(float(T.t), 1.0f);
     glm::vec3 fe = T.cam.eye + dr.shift;
@@ -1202,9 +1211,9 @@ bool VulkanEngine::talk_view(glm::vec3& eye, glm::mat4& view, float& fov) {
     float roll = dr.roll;
     if (T.leaving) { fe = T.out_eye + dr.shift; ff = T.out_fwd; ffov = T.out_fov; }
     // the game's camera: where it was when the talk began / where it will be (the eye, or the shoulder camera)
-    const glm::vec3 ge = T.leaving ? (T.was_tps ? eye : player_.eye_position()) : T.start_eye;
-    const glm::vec3 gf = T.leaving ? player_.forward() : T.start_fwd;
-    const float gfov = T.leaving ? rt_.fov_vertical_deg() : T.start_fov;
+    const glm::vec3 ge = T.leaving ? (T.was_tps ? eye : eng.player_.eye_position()) : T.start_eye;
+    const glm::vec3 gf = T.leaving ? eng.player_.forward() : T.start_fwd;
+    const float gfov = T.leaving ? eng.rt_.fov_vertical_deg() : T.start_fov;
     const float k = film::ease(T.blend);
     eye = glm::mix(ge, fe, k);
     glm::vec3 f = glm::mix(gf, ff, k);
@@ -1219,25 +1228,25 @@ bool VulkanEngine::talk_view(glm::vec3& eye, glm::mat4& view, float& fov) {
 // ---------------------------------------------------------------------------------------------
 // The HUD: the prompt; the letterbox, subtitles, choices.
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::talk_hud() {
-    if (!talk_) talk_ = new TalkState();
-    TalkState& T = *talk_;
+void TalkSys::talk_hud() {
+    if (!eng.talk_) eng.talk_ = new TalkState();
+    TalkState& T = *eng.talk_;
     if (!T.loaded) talk_load(T);
-    if (state_ != State::Playing && !talk_active()) return;
+    if (eng.state_ != State::Playing && !talk_active()) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float W = disp.x, H = disp.y, s = hud::scale(H);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
-    ImFont* fb = font_hud_big_ ? font_hud_big_ : fs;
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
+    ImFont* fb = eng.font_hud_big_ ? eng.font_hud_big_ : fs;
     if (!talk_active()) {
         // ---- the prompt (the doors' and the jukebox's look): within reach and looked at
-        if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return;
+        if (eng.jeep_driving() || eng.jeep_ride_ >= 0 || eng.sys<PilotSys>().pilot_flying() || eng.sys<SpeedboatsSys>().boat_driving() || eng.sys<CarSeatsSys>().car_entry_busy() || eng.sys<RestSys>().sleep_busy() || eng.sys<RestSys>().seat_busy() || eng.fly_mode_) return;
         int di = -1;
-        const int vi = talk_find(npc_views_, T.dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(), kReach, true, di, npc_ && !npc_->replica());
+        const int vi = talk_find(eng.npc_views_, T.dialogs, eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), eng.player_.eye_position(), eng.player_.forward(), kReach, true, di, eng.npc_ && !eng.npc_->replica());
         if (vi < 0) return;
-        if (di>=0) voice_prefetch(T.dialogs[size_t(di)], player_build_ >= kBuildMh && people_ && people_->mh_rig[player_build_ - kBuildMh].female);      // (the recordings decoded now, on workers: the first line has them)
+        if (di>=0) voice_prefetch(T.dialogs[size_t(di)], eng.player_build_ >= kBuildMh && eng.people_ && eng.people_->mh_rig[eng.player_build_ - kBuildMh].female);      // (the recordings decoded now, on workers: the first line has them)
         const float y = H * 0.62f;
-        const float h = hud::key_prompt(dl, fs, s, W * 0.5f, y, bind_label(Action::Use).c_str(), "TALK");
+        const float h = hud::key_prompt(dl, fs, s, W * 0.5f, y, eng.sys<HudSys>().bind_label(Action::Use).c_str(), "TALK");
         const std::string who = di<0 ? "RESIDENT" : upper(T.dialogs[size_t(di)].name);
         if (!who.empty()) {
             const float px = 15.0f * s, w = hud::spaced_w(fs, px, who.c_str());
@@ -1355,7 +1364,7 @@ void VulkanEngine::talk_hud() {
         }
         // (the keys, small, under the list - the device last touched)
         {
-            const char* keys = in_using_pad_ ? "A  CHOOSE     B  LEAVE" : "1 - 4 / CLICK  CHOOSE     ESC  LEAVE";
+            const char* keys = eng.in_using_pad_ ? "A  CHOOSE     B  LEAVE" : "1 - 4 / CLICK  CHOOSE     ESC  LEAVE";
             const float px = 13.0f * s, w = hud::spaced_w(fs, px, keys);
             hud::spaced(dl, fs, px, ImVec2(W * 0.5f - 0.5f * w, list_bottom + 12.0f * s), hud::kMute, keys, A * glm::smoothstep(0.2f, 0.6f, ct));
         }
@@ -1389,10 +1398,10 @@ bool talk_face_own(float* w) { return vibe::talk_face_own_(w); }
 
 namespace vibe {
 // The [E] TALK prompt shows now (talk_hud's test): player/seat.cpp offers no seat then - a talk takes the key first.
-bool VulkanEngine::talk_offered() const {
-    if (!talk_ || talk_active() || state_ != State::Playing) return false;
-    if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || boat_driving() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return false;
+bool TalkSys::talk_offered() const {
+    if (!eng.talk_ || talk_active() || eng.state_ != State::Playing) return false;
+    if (eng.jeep_driving() || eng.jeep_ride_ >= 0 || eng.sys<PilotSys>().pilot_flying() || eng.sys<SpeedboatsSys>().boat_driving() || eng.sys<CarSeatsSys>().car_entry_busy() || eng.sys<RestSys>().sleep_busy() || eng.sys<RestSys>().seat_busy() || eng.fly_mode_) return false;
     int di = -1;
-    return talk_find(npc_views_, talk_->dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(), kReach, true, di, npc_ && !npc_->replica()) >= 0;
+    return talk_find(eng.npc_views_, eng.talk_->dialogs, eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), eng.player_.eye_position(), eng.player_.forward(), kReach, true, di, eng.npc_ && !eng.npc_->replica()) >= 0;
 }
 }  // namespace vibe

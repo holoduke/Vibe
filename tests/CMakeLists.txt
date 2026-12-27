@@ -43,6 +43,7 @@ add_executable(vibe_tests
     test_box_grid.cpp
     test_lava_streams.cpp
     test_npc.cpp
+    test_code_hot.cpp
     test_walk_path.cpp
     test_medic.cpp
     test_vehicle_space.cpp
@@ -60,6 +61,8 @@ add_executable(vibe_tests
     test_balloons.cpp
     test_gliders.cpp
     test_butterflies.cpp
+    test_fireflies.cpp
+    test_ducks.cpp
     test_dogs.cpp
     test_scene_clear.cpp
     test_world_map.cpp
@@ -216,6 +219,7 @@ add_executable(vibe_tests
     test_blood_fluid.cpp
     test_weather_surface.cpp
     test_weather_forecast.cpp
+    test_planet_weather.cpp
     test_rain_params.cpp
     test_meadow_dry.cpp
     test_heath.cpp

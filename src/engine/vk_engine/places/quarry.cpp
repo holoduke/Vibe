@@ -18,6 +18,10 @@
 // VIBE_LOG_QUARRY=1 (every 5 s every lorry's phase, place, load, drive left),
 // VIBE_QUARRY_LORRIES=<n> (how many, at most npc::Quarry::kFleet).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/resource.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/jobs.h"
@@ -170,10 +174,10 @@ constexpr float kBedFloor = 1.42f, kBedHW = 1.12f, kBedZ0 = 1.10f, kBedZ1 = 3.24
 
 npc::VehicleSpace* vspace_ptr();
 
-void VulkanEngine::quarry_init() {
-    if (q_off() || quarry_) return;
-    quarry_ = new QuarryState();
-    QuarryState& Q = *quarry_;
+void PowerStationSys::quarry_init() {
+    if (q_off() || eng.quarry_) return;
+    eng.quarry_ = new QuarryState();
+    QuarryState& Q = *eng.quarry_;
     Q.base = places::home().origin("quarry");      // (assets/world/home.places)
     // (the works themselves - model, colliders, floodlights, roofs - are the package `quarry`: package_stream.cpp.
     //  Here only what the behaviour needs of its sidecar: what makes a noise.)
@@ -192,28 +196,28 @@ void VulkanEngine::quarry_init() {
     log::infof("[quarry] at (%.0f, %.0f, %.0f): %zu noises (the works are the package quarry)", b.x, b.y, b.z, Q.noises.size());
 }
 
-void VulkanEngine::quarry_destroy() {
-    if (!quarry_) return;
-    if (quarry_->snd && world_sound_) world_sound_->stream_stop(quarry_->snd);
-    if (quarry_ && quarry_->collection.ready)
+void PowerStationSys::quarry_destroy() {
+    if (!eng.quarry_) return;
+    if (eng.quarry_->snd && eng.world_sound_) eng.world_sound_->stream_stop(eng.quarry_->snd);
+    if (eng.quarry_ && eng.quarry_->collection.ready)
         if (auto* space=vspace_ptr())
             for (int i=0;i<npc::collection::fleet;++i) space->drop(npc::vs_key(npc::VSys::Quarry,40+i));
-    delete quarry_;
-    quarry_ = nullptr;
+    delete eng.quarry_;
+    eng.quarry_ = nullptr;
 }
 
-void VulkanEngine::quarry_obstacles(std::vector<npc::Obstacle>& obs) const {
-    if (!quarry_) return;
-    if (quarry_->collection.ready) for (int i=0;i<npc::collection::fleet;++i) {
-        const auto& p=quarry_->collection.trucks[i].pose;
+void PowerStationSys::quarry_obstacles(std::vector<npc::Obstacle>& obs) const {
+    if (!eng.quarry_) return;
+    if (eng.quarry_->collection.ready) for (int i=0;i<npc::collection::fleet;++i) {
+        const auto& p=eng.quarry_->collection.trucks[i].pose;
         npc::Obstacle truck;
         truck.id=62000u+i; truck.pos=p.at; truck.yaw=p.yaw;
         truck.vel=npc::collection::forward(p.yaw)*p.speed;
         truck.half_w=1.22f; truck.half_l=3.45f;
         obs.push_back(truck);
     }
-    for (size_t k = 0; k < quarry_->units.size(); ++k) {
-        const npc::Quarry::Unit& u = quarry_->units[k];
+    for (size_t k = 0; k < eng.quarry_->units.size(); ++k) {
+        const npc::Quarry::Unit& u = eng.quarry_->units[k];
         if (highway::distance(u.pos.x, u.pos.z) > 20.0f) continue;
         npc::Obstacle o;
         o.id = 61000u + uint32_t(k); o.pos = u.pos; o.yaw = u.yaw;
@@ -224,15 +228,15 @@ void VulkanEngine::quarry_obstacles(std::vector<npc::Obstacle>& obs) const {
 }
 
 // The lorries: made once the roads are there; stepped; sent by the host; the crusher's sound; the dust.
-void VulkanEngine::quarry_tick(float dt, float fast) {
-    if (!quarry_) return;
-    QuarryState& Q = *quarry_;
+void PowerStationSys::quarry_tick(float dt, float fast) {
+    if (!eng.quarry_) return;
+    QuarryState& Q = *eng.quarry_;
     if (!Q.sim && !Q.tried) {
         if (!highway::ready()) return;
         Q.tried = true;
         const int road = highway::quarry_road_line();
         if (road < 0) { log::warnf("[quarry] no haul road (highway.cpp build_quarry_road) - no lorries"); return; }
-        auto G = [this](float x, float z) { return glm::vec3(x, people_ground(x, z), z); };
+        auto G = [this](float x, float z) { return glm::vec3(x, eng.sys<CarGroundSys>().people_ground(x, z), z); };
         auto S = service_sites::quarry_site(G);
         int lane_li = -1;
         auto lines = service_sites::roads(&S,&lane_li);
@@ -248,7 +252,7 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
         }
         auto sim = std::make_unique<npc::Quarry>();
         if (!sim->set_site(S)) { log::warnf("[quarry] the yard's ways are incomplete - no lorries"); return; }
-        sim->set_ground([this](float x, float z) { return people_ground(x, z); });
+        sim->set_ground([this](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); });
         const auto t0 = std::chrono::steady_clock::now();
         sim->set_roads(lines);
         const auto& home=places::home();
@@ -278,10 +282,10 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
     if (!Q.sim) return;
     npc::Quarry& M = *Q.sim;
     // ---- the network: the host's lorries are the lorries
-    const net::Role role = net_ ? net_->role() : net::Role::Off;
+    const net::Role role = eng.net_ ? eng.net_->role() : net::Role::Off;
     if (role == net::Role::Client) {
         std::vector<uint8_t> m;
-        if (net_->take_quarry(m)) {
+        if (eng.net_->take_quarry(m)) {
             if (!M.apply(m.data(),m.size())) log::warnf("[quarry] a damaged state from the host (%zu bytes)",m.size());
             else Q.collection.receive(m);
         }
@@ -302,7 +306,7 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
         else for (int i=0;i<npc::collection::fleet;++i) {
             auto& t=Q.collection.trucks[i];
             const float held0=t.held;
-            t.update(i,rt_.time_of_day,rt_.day_length_minutes,dt*fast,vspace_ptr());
+            t.update(i,eng.rt_.time_of_day,eng.rt_.day_length_minutes,dt*fast,vspace_ptr());
             if (vspace_ptr() && int(held0/20.f)<int(t.held/20.f)) {      // (every 20 s it stands on the road: for whom)
                 const npc::VBox* o=vspace_ptr()->get(t.met);
                 log::infof("[collection] lorry %d stands at (%.1f, %.1f) yaw %.2f for %.0f s behind %s at (%.1f, %.1f) yaw %.2f",i,double(t.pose.at.x),double(t.pose.at.z),double(t.pose.yaw),double(t.held),
@@ -318,7 +322,7 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
         // (four a second to a client within 600 m of a lorry, once a second within 2.1 km, every four seconds beyond - server_world.cpp)
         if (!m.empty()) { std::vector<npc::Quarry::Unit> us; M.units(us); std::vector<glm::vec3> where; for (const auto& u : us) where.push_back(u.pos);
             if (Q.collection.ready) for (const auto& t:Q.collection.trucks) where.push_back(t.pose.at);
-            srv_send_fleet(*net_, 1, m, where, 600.0f);
+            srv_send_fleet(*eng.net_, 1, m, where, 600.0f);
         }
     }
     M.units(Q.units);
@@ -329,15 +333,15 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
             const glm::vec3 f(std::sin(u.yaw), 0.0f, -std::cos(u.yaw)), r(-f.z, 0.0f, f.x);
             const glm::vec3 at = u.pos - f * 4.5f + glm::vec3(0.0f, 1.6f, 0.0f);
             const glm::vec3 from = u.pos - f * 15.0f - r * 3.5f;          // (behind it on the road, from the other lane)
-            player_.position = glm::vec3(from.x, people_ground(from.x, from.z) + 1.7f, from.z);
-            player_.velocity = glm::vec3(0.0f);
-            const glm::vec3 d = at - (player_.position + glm::vec3(0.0f, 0.0f, 0.0f));
-            player_.yaw = std::atan2(d.x, -d.z);
-            player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
-            prev_player_position_ = player_.position;
-            globe_moved_player_ = true;
+            eng.player_.position = glm::vec3(from.x, eng.sys<CarGroundSys>().people_ground(from.x, from.z) + 1.7f, from.z);
+            eng.player_.velocity = glm::vec3(0.0f);
+            const glm::vec3 d = at - (eng.player_.position + glm::vec3(0.0f, 0.0f, 0.0f));
+            eng.player_.yaw = std::atan2(d.x, -d.z);
+            eng.player_.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+            eng.prev_player_position_ = eng.player_.position;
+            eng.globe_moved_player_ = true;
             Q.cam_done = true;
-            log::infof("[quarry] cam: the eye at (%.1f, %.1f, %.1f) by a lorry tipping at (%.1f, %.1f, %.1f), tip %.2f, load %.2f", player_.position.x, player_.position.y, player_.position.z, u.pos.x, u.pos.y, u.pos.z, u.tip, u.load);
+            log::infof("[quarry] cam: the eye at (%.1f, %.1f, %.1f) by a lorry tipping at (%.1f, %.1f, %.1f), tip %.2f, load %.2f", eng.player_.position.x, eng.player_.position.y, eng.player_.position.z, u.pos.x, u.pos.y, u.pos.z, u.tip, u.load);
             break;
         }
     if (q_log() && (Q.log_t -= dt) <= 0.0f) {
@@ -348,19 +352,19 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
         for (std::string ln; std::getline(ds, ln);) log::infof("[quarry]   %s", ln.c_str());
     }
     if (!globe::current().home) return;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     // ---- THE CRUSHER'S SOUND (a world sound: placed, heard through what is between - WorldSound)
     CPU_SCOPE("+q-sound-dust");
-    if (world_sound_ && !Q.noises.empty()) {
+    if (eng.world_sound_ && !Q.noises.empty()) {
         const glm::vec3 at = Q.noises.front().at;
         const float de = glm::distance(eye, at);
         if (!Q.snd && de < 600.0f) {
             if (!Q.synth) Q.synth = std::make_unique<CrusherSynth>();
-            Q.snd = world_sound_->stream_start("crusher", crusher_read, Q.synth.get(), CrusherSynth::kRate, sound_space::Shape{ 14.0f, 6000.0f, 900.0f });
+            Q.snd = eng.world_sound_->stream_start("crusher", crusher_read, Q.synth.get(), CrusherSynth::kRate, sound_space::Shape{ 14.0f, 6000.0f, 900.0f });
         }
         if (Q.snd) {
-            world_sound_->stream_update(Q.snd, at, glm::vec3(0.0f), 1.1f);
-            if (de > 700.0f) { world_sound_->stream_stop(Q.snd); Q.snd = 0; }
+            eng.world_sound_->stream_update(Q.snd, at, glm::vec3(0.0f), 1.1f);
+            if (de > 700.0f) { eng.world_sound_->stream_stop(Q.snd); Q.snd = 0; }
         }
     }
     // ---- DUST (GPU particles): the lorries' wheels on the yard's and the pit's ground, the loader's bucket
@@ -380,7 +384,7 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
         if (rate > 0.0f && !pouring && !tipping) {
             car_smoke::WheelIn in;
             in.contact = true; in.v_long = 1.8f * std::abs(u.speed); in.wheel_speed = in.v_long; in.surface = car_smoke::Earth;      // (a loaded lorry's big tyres throw as much at 8 m/s as a car's at 14)
-            car_smoke::DustOut du = car_smoke::dust_step(in, std::clamp(std::max(env_->wet, env_->rain * 1.5f), 0.0f, 1.0f), 1.0f);
+            car_smoke::DustOut du = car_smoke::dust_step(in, std::clamp(std::max(eng.env_->wet, eng.env_->rain * 1.5f), 0.0f, 1.0f), 1.0f);
             du.mass *= 1.5f;      // (a lorry's twin rear wheels)
             const glm::vec3 vel = f * u.speed, up(0.0f, 1.0f, 0.0f);
             int held = 0;
@@ -400,7 +404,7 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
             else { b.pos = u.pos - f * 2.0f + r * ((k & 1) ? 0.95f : -0.95f) + glm::vec3(0.0f, 0.2f, 0.0f); b.pos_jit = glm::vec3(0.4f, 0.1f, 0.4f); b.vel = -f * u.speed * 0.15f + glm::vec3(0.0f, 0.9f, 0.0f); }
             b.vel_jit = 0.9f; b.size = 0.35f; b.size_jit = 0.4f; b.life = 4.0f; b.life_jit = 0.4f;
             b.color = glm::vec3(0.62f, 0.54f, 0.42f); b.opacity = 0.25f;
-            b.floor_y = people_ground(b.pos.x, b.pos.z) - 0.05f;
+            b.floor_y = eng.sys<CarGroundSys>().people_ground(b.pos.x, b.pos.z) - 0.05f;
             gpup::emit(b);
         }
         // (tipping: the load itself, a stream of grit off the tail as it pours)
@@ -412,7 +416,7 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
                 b.vel = -f * 1.4f + glm::vec3(0.0f, -0.5f, 0.0f); b.vel_jit = 0.7f;
                 b.size = 0.035f; b.size_jit = 0.5f; b.life = 2.5f; b.life_jit = 0.4f;
                 b.color = glm::vec3(0.62f, 0.50f, 0.36f); b.opacity = 1.0f;
-                b.floor_y = people_ground(b.pos.x, b.pos.z) - 0.02f;
+                b.floor_y = eng.sys<CarGroundSys>().people_ground(b.pos.x, b.pos.z) - 0.02f;
                 gpup::emit(b);
             }
         }
@@ -433,9 +437,9 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
 
 // The lorries as NPC views, after the NPC world's and the ambulances' (npc_tick, before the cars are placed):
 // lorry k is view view0 + k.
-void VulkanEngine::quarry_views(std::vector<npc::View>& views) {
-    if (!quarry_ || !quarry_->sim || quarry_->units.empty() || !globe::current().home) return;
-    QuarryState& Q = *quarry_;
+void PowerStationSys::quarry_views(std::vector<npc::View>& views) {
+    if (!eng.quarry_ || !eng.quarry_->sim || eng.quarry_->units.empty() || !globe::current().home) return;
+    QuarryState& Q = *eng.quarry_;
     npc::View none;
     none.kind = npc::Kind::Person; none.hidden = true; none.car = npc::kNoCar; none.pos = kAway;
     const size_t first = std::max(views.size(), size_t(npc::kMaxViews));
@@ -557,34 +561,34 @@ glm::mat4 rod(glm::vec3 a, glm::vec3 b) {
 }
 }  // namespace
 
-void VulkanEngine::quarry_place_loads() {
-    if (!quarry_ || !quarry_->sim) return;
-    QuarryState& Q = *quarry_;
+void PowerStationSys::quarry_place_loads() {
+    if (!eng.quarry_ || !eng.quarry_->sim) return;
+    QuarryState& Q = *eng.quarry_;
     const glm::mat4 away = glm::translate(glm::mat4(1.0f), kAway);
     auto is_tipper = [](const JeepState* J) { return J && J->dir.size() >= 6 && J->dir.compare(J->dir.size() - 6, 6, "tipper") == 0; };
     if (!Q.parts_made) {
         Q.parts_made = true;
-        if (jeep_all_.empty()) return;
+        if (eng.jeep_all_.empty()) return;
         std::vector<game::MeshGroup> body = game::load_mesh_groups(res::where("asset:tipper/tipbody.mesh").c_str()), gate = game::load_mesh_groups(res::where("asset:tipper/tailgate.mesh").c_str());
         if (body.empty() || gate.empty()) { log::warnf("[quarry] assets/tipper/tipbody.mesh or tailgate.mesh missing (blender -b --python tools/tipper/make_tipper.py) - no tipper bodies"); return; }
         std::vector<CastleMeshGpu> made;
-        for (auto& g : body) { tip_dress(g.mesh, g.name); made.push_back(make_mesh_part(g.mesh)); }
-        for (auto& g : gate) { tip_dress(g.mesh, g.name); made.push_back(make_mesh_part(g.mesh)); }
-        made.push_back(make_mesh_part(heap_mesh(kBedHW * 0.98f, 0.5f * (kBedZ1 - kBedZ0), kHeap, kBedFloor + 0.02f, 0.5f * (kBedZ0 + kBedZ1), glm::vec3(1.70f, 1.30f, 0.86f))));
-        made.push_back(make_mesh_part(cyl_mesh(0.12f)));
-        made.push_back(make_mesh_part(cyl_mesh(0.075f)));
-        made.push_back(make_mesh_part(heap_mesh(2.3f, 2.0f, 1.25f, -0.15f, 0.0f, glm::vec3(1.70f, 1.30f, 0.86f))));      // (a heap left at a drop)
-        build_mesh_part_blas(made);
-        for (auto& g : made) jeep_owned_.push_back(g);
+        for (auto& g : body) { tip_dress(g.mesh, g.name); made.push_back(eng.sys<PackagesSys>().make_mesh_part(g.mesh)); }
+        for (auto& g : gate) { tip_dress(g.mesh, g.name); made.push_back(eng.sys<PackagesSys>().make_mesh_part(g.mesh)); }
+        made.push_back(eng.sys<PackagesSys>().make_mesh_part(heap_mesh(kBedHW * 0.98f, 0.5f * (kBedZ1 - kBedZ0), kHeap, kBedFloor + 0.02f, 0.5f * (kBedZ0 + kBedZ1), glm::vec3(1.70f, 1.30f, 0.86f))));
+        made.push_back(eng.sys<PackagesSys>().make_mesh_part(cyl_mesh(0.12f)));
+        made.push_back(eng.sys<PackagesSys>().make_mesh_part(cyl_mesh(0.075f)));
+        made.push_back(eng.sys<PackagesSys>().make_mesh_part(heap_mesh(2.3f, 2.0f, 1.25f, -0.15f, 0.0f, glm::vec3(1.70f, 1.30f, 0.86f))));      // (a heap left at a drop)
+        eng.sys<PackagesSys>().build_mesh_part_blas(made);
+        for (auto& g : made) eng.jeep_owned_.push_back(g);
         Q.n_body = body.size(); Q.n_gate = gate.size(); Q.per = Q.n_body + Q.n_gate + 3;
         int players = 0;
-        for (const JeepState* J : jeep_all_) if (is_tipper(J)) ++players;
+        for (const JeepState* J : eng.jeep_all_) if (is_tipper(J)) ++players;
         Q.carriers = npc::Quarry::kFleet + players + npc::Quarry::kFleet + npc::Works::kTeams;      // (... and the road works' tippers last: works_world.cpp works_tipper)      // (room for every lorry of the fleet to become a players' tipper: jeep.cpp npc_car_make)
-        Q.first = jeep_draw_.size();
+        Q.first = eng.jeep_draw_.size();
         for (int c = 0; c < Q.carriers; ++c)
-            for (size_t p = 0; p < Q.per; ++p) { CastleMeshGpu g = made[p]; g.xf = g.xf_prev = away; g.bmin = g.bmax = kAway; jeep_draw_.push_back(g); }
-        Q.heaps0 = jeep_draw_.size();
-        for (int h = 0; h < kDropHeaps; ++h) { CastleMeshGpu g = made.back(); g.xf = g.xf_prev = away; g.bmin = g.bmax = kAway; jeep_draw_.push_back(g); }
+            for (size_t p = 0; p < Q.per; ++p) { CastleMeshGpu g = made[p]; g.xf = g.xf_prev = away; g.bmin = g.bmax = kAway; eng.jeep_draw_.push_back(g); }
+        Q.heaps0 = eng.jeep_draw_.size();
+        for (int h = 0; h < kDropHeaps; ++h) { CastleMeshGpu g = made.back(); g.xf = g.xf_prev = away; g.bmin = g.bmax = kAway; eng.jeep_draw_.push_back(g); }
         Q.left.assign(size_t(npc::Quarry::kFleet), 0);
         log::infof("[quarry] tipper bodies: %zu + %zu groups a body, %d carriers (%d players' tippers), %d heaps at the drops", Q.n_body, Q.n_gate, Q.carriers, players, kDropHeaps);
     }
@@ -610,20 +614,20 @@ void VulkanEngine::quarry_place_loads() {
     for (int c = 0; c < Q.carriers; ++c) {
         const JeepState* J = nullptr; float tip = 0.0f, load = 0.0f;
         if (c >= Q.carriers - npc::Works::kTeams) {
-            J = home ? static_cast<const JeepState*>(works_tipper(c - (Q.carriers - npc::Works::kTeams), tip, load)) : nullptr;
+            J = home ? static_cast<const JeepState*>(eng.sys<TownWorkSys>().works_tipper(c - (Q.carriers - npc::Works::kTeams), tip, load)) : nullptr;
         } else if (c < npc::Quarry::kFleet) {
             if (home && size_t(c) < Q.units.size()) {
                 const int view = int(Q.view0) + c;
-                for (const NpcCar& nc : npc_cars_) if (nc.agent == view && nc.car && nc.car->posed) { J = nc.car; break; }
+                for (const NpcCar& nc : eng.npc_cars_) if (nc.agent == view && nc.car && nc.car->posed) { J = nc.car; break; }
                 tip = Q.units[size_t(c)].tip; load = Q.units[size_t(c)].load;
             }
         } else {
             int seen = 0;
-            for (const JeepState* P : jeep_all_) if (is_tipper(P)) { if (seen == player_i) { J = P->posed && home ? P : nullptr; break; } ++seen; }
+            for (const JeepState* P : eng.jeep_all_) if (is_tipper(P)) { if (seen == player_i) { J = P->posed && home ? P : nullptr; break; } ++seen; }
             ++player_i;
             if (J) { tip = J->tip; load = J->load; }       // (the players' tipper: its body on the T key, the load it was taken with - jeep.cpp car_work_tick)
         }
-        CastleMeshGpu* g = &jeep_draw_[Q.first + size_t(c) * Q.per];
+        CastleMeshGpu* g = &eng.jeep_draw_[Q.first + size_t(c) * Q.per];
         if (!J) { for (size_t p = 0; p < Q.per; ++p) set(g[p], away, glm::vec3(0.0f), glm::vec3(0.0f)); continue; }
         const glm::mat4 B = J->st.body, T = tilt_of(tip), BT = B * T;
         for (size_t p = 0; p < Q.n_body; ++p) set(g[p], BT, kBodyLo, kBodyHi);
@@ -653,8 +657,8 @@ void VulkanEngine::quarry_place_loads() {
         Q.left[k] = 1;
         const glm::vec3 f(std::sin(u.yaw), 0.0f, -std::cos(u.yaw));
         glm::vec3 p = u.pos - f * 5.6f;
-        p.y = people_ground(p.x, p.z);
-        CastleMeshGpu& g = jeep_draw_[Q.heaps0 + size_t(Q.heap_next)];
+        p.y = eng.sys<CarGroundSys>().people_ground(p.x, p.z);
+        CastleMeshGpu& g = eng.jeep_draw_[Q.heaps0 + size_t(Q.heap_next)];
         Q.heap_next = (Q.heap_next + 1) % kDropHeaps;
         const glm::mat4 X = glm::translate(glm::mat4(1.0f), p) * glm::rotate(glm::mat4(1.0f), -u.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
         g.xf = g.xf_prev = X;

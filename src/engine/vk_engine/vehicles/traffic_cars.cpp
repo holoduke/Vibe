@@ -1,6 +1,13 @@
 // The traffic's cars: their models, placing them on the road, who sits in them.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_stream.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/rocket.h"
 
 namespace vibe {
 namespace {
@@ -11,20 +18,20 @@ std::vector<NpcRide> g_npc_ride;
 constexpr int kPolicePool = 8;                               // police car models lent at once (the traffic's 2, up to 3 added by a hunt, the scenes')
 }  // namespace
 
-void VulkanEngine::npc_cars_init() {
-    if (jeep_all_.size() < 2 || std::getenv("VIBE_NO_NPC")) return;
+void CarStreamSys::npc_cars_init() {
+    if (eng.jeep_all_.size() < 2 || std::getenv("VIBE_NO_NPC")) return;
     // Share each traffic class's existing budget across the bodies available on this map.
     auto lend_models = [&](JeepState& base, int kind, int n, bool parked) {
         auto copies = [&](JeepState& car, int count) {
             for (int i=0; i<count; ++i) {
                 npc_car_add(car);
-                npc_cars_.back().still=parked;
+                eng.npc_cars_.back().still=parked;
             }
         };
         for (const auto& variant : npc::kRoadVariants) {
             if (variant.wire!=kind || n<2) continue;
             const int model=npc::road_model(variant.dir);
-            for (auto* c : jeep_all_) if (dir_kind(c->dir)==model) {
+            for (auto* c : eng.jeep_all_) if (dir_kind(c->dir)==model) {
                 const int count=std::max(1,(n+variant.period/2)/variant.period);
                 copies(*c,count);
                 n-=count;
@@ -34,7 +41,7 @@ void VulkanEngine::npc_cars_init() {
         copies(base,n);
     };
     for (int k = 0; k < npc::kCarKinds; ++k) {
-        JeepState* m = kind_model(jeep_all_, k);
+        JeepState* m = kind_model(eng.jeep_all_, k);
         if (!m) continue;
         if (k == npc::kBus) continue;                       // (the shuttle bus is drawn by bus_place; its car model is bus_model_)
         static const int pool = std::getenv("VIBE_NPC_CAR_POOL") ? std::atoi(std::getenv("VIBE_NPC_CAR_POOL")) : 40;      // (for cars that move: 26 until 2026-12-01; the cars that stand have a pool of their own, below)
@@ -45,14 +52,14 @@ void VulkanEngine::npc_cars_init() {
     }
     // (the muscle car: the model of a quarter of the saloons - npc/car_kinds.h car_show_kind)
     JeepState* mm = nullptr;
-    for (JeepState* c : jeep_all_) if (dir_kind(c->dir) == npc::kMuscle) { mm = c; break; }
+    for (JeepState* c : eng.jeep_all_) if (dir_kind(c->dir) == npc::kMuscle) { mm = c; break; }
     for (int i = 0; mm && i < 3; ++i) npc_car_add(*mm);
     // (2026-12-05: the jeep - a third of the SUVs - and the depot's recovery trucks: npc/car_kinds.h kJeep, kTow)
     JeepState* jm = nullptr;
-    for (JeepState* c : jeep_all_) if (dir_kind(c->dir) == npc::kJeep) { jm = c; break; }
+    for (JeepState* c : eng.jeep_all_) if (dir_kind(c->dir) == npc::kJeep) { jm = c; break; }
     for (int i = 0; jm && i < 3; ++i) npc_car_add(*jm);
     for (int i = 0; g_tow_model && i < npc::Works::kTows; ++i) npc_car_add(*TOW_MODEL);
-    for (JeepState* c : jeep_all_) if (c->dir == "assets/crashtender") {
+    for (JeepState* c : eng.jeep_all_) if (c->dir == "assets/crashtender") {
         for (int i=0; i<npc::FireService::fleet; ++i) npc_car_add(*c);
         break;
     }
@@ -67,20 +74,20 @@ void VulkanEngine::npc_cars_init() {
     {
         static const int parked = std::getenv("VIBE_NPC_PARKED_POOL") ? std::atoi(std::getenv("VIBE_NPC_PARKED_POOL")) : 150;
         for (int k = 0; k < npc::kCarKinds; ++k) {
-            JeepState* m = kind_model(jeep_all_, k);
+            JeepState* m = kind_model(eng.jeep_all_, k);
             if (!m || k == npc::kAmbulance || k == npc::kTruck || k == npc::kTipper || k == npc::kBus) continue;
             const int n = std::max(2, (int(npc::kCarKind[k].share) * parked + 50) / 100);
             lend_models(*m,k,n,true);
         }
-        for (int i = 0; mm && i < 6; ++i) { npc_car_add(*mm); npc_cars_.back().still = true; }
-        for (int i = 0; jm && i < 8; ++i) { npc_car_add(*jm); npc_cars_.back().still = true; }
+        for (int i = 0; mm && i < 6; ++i) { npc_car_add(*mm); eng.npc_cars_.back().still = true; }
+        for (int i = 0; jm && i < 8; ++i) { npc_car_add(*jm); eng.npc_cars_.back().still = true; }
     }
-    police_init();                          // (the light bars of the police cars among them)
+    eng.sys<CarSeatsSys>().police_init();                          // (the light bars of the police cars among them)
 }
 
 // One more car without physics in the pool lent to the NPC cars: a copy of a loaded kind (the
 // same meshes, its own place). Also called when one of the pool became a players' car.
-void VulkanEngine::npc_car_add(const JeepState& T) {
+void CarStreamSys::npc_car_add(const JeepState& T) {
     {
         JeepState* c = new JeepState();
         c->loaded = true; c->dir = T.dir; c->tune = T.tune;
@@ -100,29 +107,29 @@ void VulkanEngine::npc_car_add(const JeepState& T) {
         c->n_xaxle = T.n_xaxle; c->n_xwheel = T.n_xwheel; c->n_front = T.n_front; c->front_pivot = T.front_pivot;   // (machines: state/jeep.h)
         c->xaxle_dz[0] = T.xaxle_dz[0]; c->xaxle_dz[1] = T.xaxle_dz[1];
         c->net_owner = ~0u;                                   // (so that its brake lights work: braking())
-        c->draw_first = jeep_draw_.size();
+        c->draw_first = eng.jeep_draw_.size();
         const size_t parts = T.n_parts();
-        for (size_t i = 0; i < parts; ++i) { CastleMeshGpu g = jeep_draw_[T.draw_first + i]; jeep_draw_.push_back(g); }
-        car_damage_restore(T, c->draw_first);      // (a copy of a damaged car: the kind's own meshes, not its bent ones)
+        for (size_t i = 0; i < parts; ++i) { CastleMeshGpu g = eng.jeep_draw_[T.draw_first + i]; eng.jeep_draw_.push_back(g); }
+        eng.sys<CarCrashSys>().car_damage_restore(T, c->draw_first);      // (a copy of a damaged car: the kind's own meshes, not its bent ones)
         NpcCar nc; nc.car = c;
-        npc_cars_.push_back(nc);
-        jeep_park(*c, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
+        eng.npc_cars_.push_back(nc);
+        eng.sys<CarGroundSys>().jeep_park(*c, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
         c->posed = false;
     }
 }
 
-void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt, float sim_rate) {
-    if (story_active()) {                  // (a story scene's bus on rails: one more bus view - story/story.cpp)
+void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt, float sim_rate) {
+    if (eng.sys<StorySys>().story_active()) {                  // (a story scene's bus on rails: one more bus view - story/story.cpp)
         std::vector<npc::View> with = views;
-        story_bus_views(with);
-        bus_place(with, dt);
+        eng.sys<StorySys>().story_bus_views(with);
+        eng.sys<RocketSys>().bus_place(with, dt);
     } else
-    bus_place(views, dt);
-    if (npc_cars_.empty()) return;
-    const glm::vec3 eye = player_.eye_position();
+    eng.sys<RocketSys>().bus_place(views, dt);
+    if (eng.npc_cars_.empty()) return;
+    const glm::vec3 eye = eng.player_.eye_position();
     constexpr float kReach = 700.0f;
     // ---- which NPC cars are shown: those lent a car already (while in reach), then the nearest
-    const auto want = npc::car_pool::requests(views, eye, kReach, bus_model_ != nullptr);
+    const auto want = npc::car_pool::requests(views, eye, kReach, eng.bus_model_ != nullptr);
     // (a car that stands: parked, not rolling - the pool of the cars that stand is lent to it; npc_cars_init)
     auto standing = [](const npc::View& v) { return v.pose == npc::Pose::Park && std::abs(v.speed) < 0.05f && !(v.style & npc::kCarCarried); };      // (one on a recovery truck's bed moves with it: npc.h kCarCarried)
     auto wanted = [&](int agent) { for (const auto& w : want) if (w.agent == agent) return true; return false; };
@@ -130,11 +137,11 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
     //  the car under key 1000 + its place in npc_cars_ - is not let go nor swapped for another while the body
     //  is there: the model went under the ground or to another car and the body stayed in the air)
     auto holds_body = [&](size_t k) {
-        for (const Corpse& b : corpses_) if (b.rag && b.car_pin && (b.car_pin & ~0x40000000u) == 1000u + uint32_t(k)) return true;
+        for (const Corpse& b : eng.corpses_) if (b.rag && b.car_pin && (b.car_pin & ~0x40000000u) == 1000u + uint32_t(k)) return true;
         return false;
     };
-    for (size_t k = 0; k < npc_cars_.size(); ++k) {
-        NpcCar& c = npc_cars_[k];
+    for (size_t k = 0; k < eng.npc_cars_.size(); ++k) {
+        NpcCar& c = eng.npc_cars_[k];
         if (c.agent >= 0 && c.agent < int(views.size()) && !views[size_t(c.agent)].hidden && holds_body(k)) continue;
         const bool changed = c.agent >= 0 && c.agent < int(views.size()) &&
             (((c.car->shuttle_slot >= 0) != bool(views[size_t(c.agent)].style & npc::kCarBus)) ||
@@ -146,7 +153,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
         //  was let go and another picked - its dents reset, and of another kind when its own were all lent: "cars
         //  change when pedestrians step in". npc/car_pool.h)
         if (!changed && c.agent >= 0 && c.still && c.agent < int(views.size()) && wanted(c.agent) && !standing(views[size_t(c.agent)]) && !(views[size_t(c.agent)].style & npc::kCarCarried)) {
-            const int other = npc::car_pool::hand_over_to_moving(npc_cars_, k, [](const NpcCar& e) { return e.car->dir; },
+            const int other = npc::car_pool::hand_over_to_moving(eng.npc_cars_, k, [](const NpcCar& e) { return e.car->dir; },
                 [](const NpcCar& e) { return e.car->shuttle_slot < 0; });
             if (std::getenv("VIBE_LOG_COMMUTE") || std::getenv("VIBE_TRACE_CAR"))
                 log::infof("[carpool] NPC car %d drives off: model %zu (%s) kept, model %d to the standing pool", c.agent, k, c.car->dir.c_str(), other);
@@ -154,23 +161,23 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
             continue;
         }
         if (c.agent >= 0 && (changed || !(c.agent < int(views.size()) && wanted(c.agent)) || (c.still && !standing(views[size_t(c.agent)]) && !(views[size_t(c.agent)].style & npc::kCarCarried)))) {      // (a wreck's model goes up onto the truck with it: works_world.cpp)
-            if (!changed) live_release_car(*c.car,c.agent);
-            if (net_) net_->traffic().release(c.agent);
-            if (cars_x_) cars_x_->tilt.erase(c.car);
+            if (!changed) eng.live_release_car(*c.car,c.agent);
+            if (eng.net_) eng.net_->traffic().release(c.agent);
+            if (eng.cars_x_) eng.cars_x_->tilt.erase(c.car);
             c.agent = -1;
             if (c.car->shuttle_slot >= 0) {
                 c.car->shuttle_hit = false;
-                cars_x_->tilt.erase(c.car);
+                eng.cars_x_->tilt.erase(c.car);
             }
             c.car->snd_running = false;
-            jeep_park(*c.car, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
+            eng.sys<CarGroundSys>().jeep_park(*c.car, glm::vec3(0.0f, -20000.0f, 0.0f), 0.0f);
             c.car->posed = false;
         }
     }
     vibe::fn_part([&] {
     for (const auto& w : want) {
         bool has = false;
-        for (const NpcCar& c : npc_cars_) if (c.agent == w.agent) {
+        for (const NpcCar& c : eng.npc_cars_) if (c.agent == w.agent) {
             c.car->shuttle_slot = w.shuttle_slot;
             has = true;
             break;
@@ -181,16 +188,16 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
         const bool shuttle = w.shuttle_slot >= 0;
         const int wanted = npc::car_show_kind(v.look);
         int pick = -1, best = -1;
-        for (size_t k = 0; k < npc_cars_.size(); ++k) {
-            if (npc_cars_[k].agent >= 0 || (npc_cars_[k].car->shuttle_slot >= 0) != shuttle) continue;
+        for (size_t k = 0; k < eng.npc_cars_.size(); ++k) {
+            if (eng.npc_cars_[k].agent >= 0 || (eng.npc_cars_[k].car->shuttle_slot >= 0) != shuttle) continue;
             if (shuttle) { pick = int(k); break; }
-            if (npc_cars_[k].still && !standing(v)) continue;      // (one that moves: only the pool for cars that move)
-            if (npc_cars_[k].car->dir=="assets/crashtender") {
+            if (eng.npc_cars_[k].still && !standing(v)) continue;      // (one that moves: only the pool for cars that move)
+            if (eng.npc_cars_[k].car->dir=="assets/crashtender") {
                 if (v.look==npc::kFireLook) { pick=int(k); break; }
                 continue;
             }
             if (v.look==npc::kFireLook) continue;
-            const int model=dir_kind(npc_cars_[k].car->dir);
+            const int model=dir_kind(eng.npc_cars_[k].car->dir);
             if ((model == npc::kAmbulance) != (npc::car_kind(v.look) == npc::kAmbulance)) continue;
             if ((v.style & npc::kCarPolice) && g_police_model) {
                 if (model==police_model_kind(v.look)) { pick=int(k); break; }
@@ -201,7 +208,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
             if ((model == npc::kTow) != (wanted == npc::kTow)) continue;
             // Keep parked cars in their own pool. Prefer an exact body, then a sibling
             // with the same traffic dimensions, before borrowing another class.
-            const int score = (npc_cars_[k].still == standing(v) ? 3 : 0)
+            const int score = (eng.npc_cars_[k].still == standing(v) ? 3 : 0)
                 + (model == wanted ? 2 : npc::car_wire_kind(model) == npc::car_kind(v.look) ? 1 : 0);
             if (score > best) { best = score; pick = int(k); }
             if (score == 5) break;
@@ -209,40 +216,40 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
         // Route and airport buses use the truck look byte. They always need their own
         // full-length chassis, even if the ordinary traffic pool is exhausted.
         if (pick<0 && (v.style & npc::kCarPolice) && police_model_kind(v.look)!=npc::kPoliceCar) {
-            pick=int(npc_cars_.size());
+            pick=int(eng.npc_cars_.size());
             npc_car_add(*static_cast<JeepState*>(g_reserve[police_model_kind(v.look)-npc::kMilitaryModel]));
         }
         if (pick < 0 && shuttle) {
-            pick = int(npc_cars_.size());
-            npc_car_add(*bus_model_);
+            pick = int(eng.npc_cars_.size());
+            npc_car_add(*eng.bus_model_);
         }
         if (pick < 0) continue;                                // (all of its sort lent: the far ones are not shown)
-        NpcCar& c = npc_cars_[size_t(pick)];
+        NpcCar& c = eng.npc_cars_[size_t(pick)];
         c.car->shuttle_slot = w.shuttle_slot;
-        if (net_) net_->traffic().release(w.agent);
-        if (cars_x_) cars_x_->tilt.erase(c.car);
+        if (eng.net_) eng.net_->traffic().release(w.agent);
+        if (eng.cars_x_) eng.cars_x_->tilt.erase(c.car);
         c.agent = w.agent; c.roll = 0.0f; c.pitch = 0.0f; c.steer = 0.0f; c.last = v.pos; c.last_yaw = v.yaw; c.last_speed = v.speed;
-        car_damage_reset(*c.car);                              // (the model lent to another car: the last one's shot damage is not its - car_shot.cpp)
-        car_plate::assign(jeep_draw_, *c.car, uint16_t(w.agent), true);
+        eng.sys<CarCrashSys>().car_damage_reset(*c.car);                              // (the model lent to another car: the last one's shot damage is not its - car_shot.cpp)
+        car_plate::assign(eng.jeep_draw_, *c.car, uint16_t(w.agent), true);
         c.car->snow = (v.pose == npc::Pose::Drive && std::abs(v.speed) > 2.0f) ? 0.0f : 1.0f;      // (one that is under way has driven its snow off)
         c.car->posed = false;                                  // (it jumps there: no motion from where it was)
         int ptex = -6;      // (the military police: olive drab, matte; an ambulance white; the finish: car_kinds.h car_finish)
         const glm::vec3 paint = v.look==npc::kFireLook ? glm::vec3(.76f,.028f,.012f) :
             shuttle ? glm::vec3(.93f,.94f,.95f) : npc_paint_of(v.look, (v.style & npc::kCarPolice) != 0, (v.style & npc::kCarAmbulance) != 0, ptex);
-        paint_car(jeep_draw_, *c.car, paint, ptex);
+        paint_car(eng.jeep_draw_, *c.car, paint, ptex);
     }
     });
     // The local model can be absent for the entire crash. Restore the
     // current shell once per assignment or revision without a new impact.
-    if (net_ && cdmg_ && !net_->traffic().empty()) vibe::fn_part([&] {
-        auto& traffic = net_->traffic();
-        for (const NpcCar& c : npc_cars_) {
+    if (eng.net_ && eng.cdmg_ && !eng.net_->traffic().empty()) vibe::fn_part([&] {
+        auto& traffic = eng.net_->traffic();
+        for (const NpcCar& c : eng.npc_cars_) {
             if (c.agent < 0 || !c.car || size_t(c.agent) >= views.size()) continue;
             const auto& v = views[c.agent];
             auto* entry = traffic.find(c.agent,v.look);
             if (!entry || entry->applied == c.car || (v.style & npc::kCarCarried)) continue;
             if (traffic.recording(c.agent)) { entry->applied = c.car; continue; }
-            auto* damage = cdmg_->car(*c.car,true);
+            auto* damage = eng.cdmg_->car(*c.car,true);
             if (!damage) continue;
             const auto& s = entry->shape;
             auto next = damage->st;
@@ -251,7 +258,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
                 entry->applied = c.car;
                 continue;
             }
-            const float age = s.elapsed(uint32_t(net_->session_ms()));
+            const float age = s.elapsed(uint32_t(eng.net_->session_ms()));
             if (next.fire != crashfx::kNoFire) {
                 next.fire_age += age;
                 next.fire = uint8_t(crashfx::fire_look(next.fire_age,next.fire_total).stage);
@@ -265,8 +272,8 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
             if (!damage->st.same_body_mesh(next)) ++damage->changes;
             damage->st = std::move(next);
             damage->placed_dirty = true;
-            if (cars_x_ && s.lying) {
-                auto& tilt = cars_x_->tilt[c.car];
+            if (eng.cars_x_ && s.lying) {
+                auto& tilt = eng.cars_x_->tilt[c.car];
                 float hx,z0,z1;
                 c.car->body_box(hx,z0,z1);
                 tilt.zmid = .5f*(z0+z1);
@@ -285,15 +292,15 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
         }
     });
     // ---- where they are
-    const bool dark = cars_need_lights();
+    const bool dark = eng.sys<CarLampsSys>().cars_need_lights();
     dt = std::max(dt, 1e-4f);
-    for (NpcCar& c : npc_cars_) {
+    for (NpcCar& c : eng.npc_cars_) {
         if (c.agent < 0) continue;
         const npc::View& v = views[size_t(c.agent)];
         JeepState& J = *c.car;
         // A live chassis already includes the bent mount in its wheel pose.
         // Keep that offset when traffic starts posing the wheels again.
-        const auto* damage=cdmg_ ? cdmg_->car(J,false):nullptr;
+        const auto* damage=eng.cdmg_ ? eng.cdmg_->car(J,false):nullptr;
         auto traffic_wheel=[&](const glm::mat4& body,int w,float steer,float travel,float roll) {
             auto m=jeep_wheel_from(J,body,w,steer,travel,roll);
             if (damage) m[3]+=body*glm::vec4(damage->st.wheel_shift(w,J.wheel_pos[w],J.wheel_radius),0);
@@ -302,10 +309,10 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
         };
         if (J.shuttle_slot >= 0) {
             const size_t slot = size_t(J.shuttle_slot);
-            if (!J.shuttle_hit && slot < bus_inst_.size() && !bus_inst_[slot].empty()) {
+            if (!J.shuttle_hit && slot < eng.bus_inst_.size() && !eng.bus_inst_[slot].empty()) {
                 // Same four-wheel road fit as the visible bus, without another terrain query.
                 // Keep its animated doors, lights and audio until actual contact.
-                const glm::mat4& B = bus_inst_[slot].front().xf;
+                const glm::mat4& B = eng.bus_inst_[slot].front().xf;
                 J.body_prev = J.posed ? J.st.body : B;
                 J.st.body = B;
                 J.st.velocity = -glm::vec3(B[2]) * v.speed;
@@ -317,10 +324,10 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
                 c.last = v.pos; c.last_yaw = v.yaw; c.last_speed = v.speed;
                 continue;
             }
-            if (slot < bus_shown_.size()) bus_shown_[slot] = 0;
+            if (slot < eng.bus_shown_.size()) eng.bus_shown_[slot] = 0;
         }
         // (a standing model kept for the body in it - above - goes with its car if that drives off after all)
-        if (c.still && !(v.style & npc::kCarCarried) && !(std::abs(v.speed) > 0.05f && holds_body(size_t(&c - npc_cars_.data())))) {          // (a car that stands: laid on its wheels once, when it is lent - then left alone)
+        if (c.still && !(v.style & npc::kCarCarried) && !(std::abs(v.speed) > 0.05f && holds_body(size_t(&c - eng.npc_cars_.data())))) {          // (a car that stands: laid on its wheels once, when it is lent - then left alone)
             // (on its four wheels - car_on_ground - within 320 m of the eye; beyond, at its view's height, and laid again
             //  on its wheels once the eye comes within 320 m: c.roll 1 says it was laid the simple way)
             const bool near_eye = glm::distance(v.pos, eye) < 320.0f;
@@ -329,14 +336,14 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
             //  unseen, and when the model was lent again it was suddenly somewhere else. npc/car_slide.h still_moved)
             const bool slid = J.posed && npc::car_slide::still_moved(c.last, c.last_yaw, v.pos, v.yaw);
             if (!J.posed || (near_eye && c.roll > 0.5f) || slid) {
-                const glm::mat4 G = near_eye ? car_on_ground(J, v.pos, -v.yaw) : glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+                const glm::mat4 G = near_eye ? eng.sys<CarGroundSys>().car_on_ground(J, v.pos, -v.yaw) : glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
                 const PhysicsWorld::VehicleState was = J.st;
                 c.roll = near_eye ? 0.0f : 1.0f;
-                J.st.body = (cars_x_ && !cars_x_->tilt.empty()) ? G * crash_tilt_m(cars_x_->tilt, &J) : G; J.st.steer = 0.0f;
+                J.st.body = (eng.cars_x_ && !eng.cars_x_->tilt.empty()) ? G * crash_tilt_m(eng.cars_x_->tilt, &J) : G; J.st.steer = 0.0f;
                 for (int w = 0; w < 4; ++w) J.st.wheel[w] = traffic_wheel(G, w, 0.0f, 0.0f, 0.0f);
                 J.lights_on = false; J.snd_running = false; J.brake_in = 0.0f; J.door_want[0] = J.door_want[1] = 0.0f;
                 J.body_prev = slid ? was.body : G; J.posed = true;
-                jeep_place(J, slid ? was : J.st, dt);
+                eng.sys<CarSeatsSys>().jeep_place(J, slid ? was : J.st, dt);
                 c.last = v.pos; c.last_yaw = v.yaw; c.last_speed = 0.0f;
             }
             continue;
@@ -379,7 +386,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
                                         : npc::BodyTune();
             npc::body_sway_step(J.sway, -glm::clamp(v.speed * yaw_rate, -9.0f, 9.0f), accel, bt, dt);
             c.lean = J.sway.roll; c.dip = -J.sway.pitch;
-            if (static const bool lgb = std::getenv("VIBE_LOG_NPC_BODY") != nullptr; lgb && frame_number_ % 60 == 0 && glm::distance(v.pos, player_.eye_position()) < 60.0f)
+            if (static const bool lgb = std::getenv("VIBE_LOG_NPC_BODY") != nullptr; lgb && eng.frame_number_ % 60 == 0 && glm::distance(v.pos, eng.player_.eye_position()) < 60.0f)
                 log::infof("[npc-body] car %d (%s) %.1f m/s: sideways %.2f m/s2, along %.2f m/s2 -> lean %.2f deg (steady %.2f per m/s2, %.2f Hz), dive %.2f deg (%.2f per m/s2, %.2f Hz)", c.agent, J.dir.c_str(), double(v.speed),
                            double(v.speed * yaw_rate), double(accel), double(glm::degrees(J.sway.roll)), double(glm::degrees(bt.roll_per_a)), double(bt.roll_hz), double(glm::degrees(J.sway.pitch)), double(glm::degrees(bt.pitch_per_a)), double(bt.pitch_hz));
         }
@@ -412,10 +419,10 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
             static const bool kNoRide = std::getenv("VIBE_NPC_NO_RIDE") != nullptr;
             vibe::fn_part([&] {      // (its `return`s are the lambda ground_for's)
             if (kNoRide) {
-                G = car_on_ground(J, v.pos, -v.yaw);
+                G = eng.sys<CarGroundSys>().car_on_ground(J, v.pos, -v.yaw);
             } else {
-                if (g_npc_ride.size() != npc_cars_.size()) g_npc_ride.assign(npc_cars_.size(), NpcRide{});
-                NpcRide& Rd = g_npc_ride[size_t(&c - npc_cars_.data())];
+                if (g_npc_ride.size() != eng.npc_cars_.size()) g_npc_ride.assign(eng.npc_cars_.size(), NpcRide{});
+                NpcRide& Rd = g_npc_ride[size_t(&c - eng.npc_cars_.data())];
                 const glm::mat4 Ry = glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
                 // WHICH GROUND (2026-12-03): car_ground knows no height - under a bridge it answers the deck, on a flyover
                 // the land beneath. A car that passed such a place had its ground leap by the bridge's height and fall
@@ -432,14 +439,14 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
                 // VIBE_OLD_LEVEL=1: as before. VIBE_LOG_STUCK=1 says each car the old rule would have put under a deck.
                 static const bool kOldLevel = std::getenv("VIBE_OLD_LEVEL") != nullptr, kLogLevel = std::getenv("VIBE_LOG_STUCK") != nullptr;
                 auto ground_for = [&](float x, float z) {
-                    const float g = car_ground(x, z);
+                    const float g = eng.sys<CarGroundSys>().car_ground(x, z);
                     float dk = 0.0f;
                     const int li = highway::on_line(x, z, v.pos.y);
                     const bool deck = li >= 0 && highway::deck_of(li, x, z, dk) && std::abs(dk - v.pos.y) <= 2.5f;
                     if (kLogLevel && deck && std::abs(g - v.pos.y) <= 2.5f && dk - g > 0.3f && std::abs(dk - v.pos.y) < std::abs(g - v.pos.y)) {
                         static std::vector<uint64_t> said; if (said.size() < views.size()) said.assign(views.size(), 0);
-                        if (size_t(c.agent) < said.size() && frame_number_ - said[size_t(c.agent)] > 120) {
-                            said[size_t(c.agent)] = frame_number_;
+                        if (size_t(c.agent) < said.size() && eng.frame_number_ - said[size_t(c.agent)] > 120) {
+                            said[size_t(c.agent)] = eng.frame_number_;
                             log::infof("[level] car %d at (%.1f, %.1f) %.1f m/s on line %d: its lane at %.2f, the deck at %.2f, the land beneath at %.2f - %s", c.agent, double(v.pos.x), double(v.pos.z), double(v.speed), li, double(v.pos.y), double(dk), double(g), kOldLevel ? "DRAWN ON THE LAND, inside the ramp" : "drawn on the deck (the old rule: on the land, inside the ramp)");
                         }
                     }
@@ -449,13 +456,13 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
                     return v.pos.y;
                 };
                 float h[4];
-                const bool tele = jump || Rd.agent != c.agent || dh > 5.0f || Rd.frame + 1 != frame_number_;
+                const bool tele = jump || Rd.agent != c.agent || dh > 5.0f || Rd.frame + 1 != eng.frame_number_;
                 Rd.road.heights(h,v.pos.x,v.pos.z,v.yaw,v.pos.y,glm::distance(v.pos,eye),
                                 dt*sim_rate,tele || Rd.f.air || Rd.r.air,[&](int w) {
                     const glm::vec3 p = glm::vec3(Ry * glm::vec4(J.wheel_pos[w].x, 0.0f, J.wheel_pos[w].z, 0.0f));
                     return ground_for(v.pos.x + p.x, v.pos.z + p.z);
                 });
-                Rd.frame = frame_number_;
+                Rd.frame = eng.frame_number_;
                 Rd.agent = c.agent; Rd.cool = std::max(0.0f, Rd.cool - dt);
                 npc::RideTune rt; rt.throw_max = std::min(6.0f, 0.35f * std::abs(v.speed));      // (a rim at 20 m/s throws it; a kerb at a walk does not)
                 // The change in road height happened over the simulation step.
@@ -486,16 +493,16 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
                         d.size = 0.35f; d.size_jit = 0.4f; d.life = 2.2f; d.color = glm::vec3(0.46f, 0.40f, 0.32f); d.opacity = 0.30f; d.floor_y = y - 0.3f;
                         gpup::emit(d);
                     }
-                    if (A.land_v > 5.0f && Rd.cool <= 0.0f && npc_ && !npc_->replica()) {
+                    if (A.land_v > 5.0f && Rd.cool <= 0.0f && eng.npc_ && !eng.npc_->replica()) {
                         const glm::vec3 fw(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
-                        npc_->push_car(c.agent, -fw * std::min(0.45f * std::abs(v.speed), 8.0f), 0.0f);
+                        eng.npc_->push_car(c.agent, -fw * std::min(0.45f * std::abs(v.speed), 8.0f), 0.0f);
                         Rd.cool = 2.0f;
                     }
                 }
             }
             });
             fit_us += double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()) * 1e-3; ++fit_n;
-            if (static const bool lg = std::getenv("VIBE_LOG_NPC_GROUND") != nullptr; lg && frame_number_ % 300 == 0 && fit_n > 0) {
+            if (static const bool lg = std::getenv("VIBE_LOG_NPC_GROUND") != nullptr; lg && eng.frame_number_ % 300 == 0 && fit_n > 0) {
                 log::infof("[npc-cars] on the ground: %d cars laid in 300 frames, %.1f us each, %.3f ms a frame; car %d at (%.1f, %.2f, %.1f): the lane said y %.2f, the wheels' ground %.2f",
                            fit_n, fit_us / fit_n, fit_us / 300.0 * 1e-3, c.agent, double(v.pos.x), double(G[3].y), double(v.pos.z), double(v.pos.y), double(G[3].y));
                 fit_us = 0.0; fit_n = 0;
@@ -504,15 +511,15 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
             G = glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
                 glm::rotate(glm::mat4(1.0f), c.pitch, glm::vec3(1.0f, 0.0f, 0.0f));
         }
-        if (cars_x_ && !cars_x_->tilt.empty()) {
+        if (eng.cars_x_ && !eng.cars_x_->tilt.empty()) {
             // (crashes round 5: while the driven car's cage pushes it, it is drawn WHERE THE CAGE HAS IT - its view (a commuter's carried on by
             //  its pace, npc/car_show.h) ran 0.5 m on into the striker in 0.2 s; and struck, it is pitched, rolled, on its side)
-            if (const auto ti = cars_x_->tilt.find(&J); ti != cars_x_->tilt.end() && ti->second.fed + 1 >= frame_number_) G = ti->second.plate;
-            G = G * crash_tilt_m(cars_x_->tilt, &J);
+            if (const auto ti = eng.cars_x_->tilt.find(&J); ti != eng.cars_x_->tilt.end() && ti->second.fed + 1 >= eng.frame_number_) G = ti->second.plate;
+            G = G * crash_tilt_m(eng.cars_x_->tilt, &J);
         }
         {   // (its snow: blown off as it drives, settling again where it stands in falling snow - cars_snow_tick)
             VIBE_CAR_WEATHER_IN(cw_in)
-            car_weather_tick(J, std::abs(v.speed), dt, physics_.get(), cw_in, env_->ws_rate);      // (and its wetness: engine/weather_surface.h)
+            car_weather_tick(J, std::abs(v.speed), dt, eng.physics_.get(), cw_in, eng.env_->ws_rate);      // (and its wetness: engine/weather_surface.h)
         }
         const glm::vec3 pivot(0.0f, J.wheel_radius + 0.15f, 0.0f);
         const glm::mat4 B = G * glm::translate(glm::mat4(1.0f), pivot) * glm::rotate(glm::mat4(1.0f), c.lean, glm::vec3(0.0f, 0.0f, 1.0f)) *
@@ -549,9 +556,9 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
                 if (!raw && it->second.first && it->second.second < 0.3f) ++short_raw;      // (a wink: on for under 0.3 s)
                 it->second.first = raw; it->second.second += dt;
                 if (lit && !was) ++ons_new;
-                if (&c == &npc_cars_.front()) {
+                if (&c == &eng.npc_cars_.front()) {
                     t_acc += dt;
-                    cars = 0; for (const NpcCar& o : npc_cars_) if (o.agent >= 0 && o.car->posed) ++cars;
+                    cars = 0; for (const NpcCar& o : eng.npc_cars_) if (o.agent >= 0 && o.car->posed) ++cars;
                     if (t_acc >= 10.0f) {
                         log::infof("[brake] 10 s, %d cars shown: the old rule lit a lamp %d times (%d of them winks under 0.3 s), the new rule %d times", cars, ons_raw, short_raw, ons_new);
                         t_acc = 0.0f; ons_raw = ons_new = short_raw = 0;
@@ -562,31 +569,31 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
         });
         J.body_prev = jump ? B : prev.body;
         J.posed = true;
-        jeep_place(J, jump ? J.st : prev, dt);
+        eng.sys<CarSeatsSys>().jeep_place(J, jump ? J.st : prev, dt);
         c.last = v.pos; c.last_yaw = v.yaw; c.last_speed = v.speed;
     }
 }
 
 // A seat of the car lent to an NPC car (0 the driver's, 1 beside): where the hips are and the
 // hands go - on the wheel, or on the knees. False when that car is not shown.
-bool VulkanEngine::npc_car_seat(int agent, int seat, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::CharacterAnimationInput::SeatExtras* more) const {
+bool CarStreamSys::npc_car_seat(int agent, int seat, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::CharacterAnimationInput::SeatExtras* more) const {
     if (agent>=race_seat::fleet_base) {
         const size_t slot=size_t(agent-race_seat::fleet_base);
-        if (seat!=0 || slot>=jeep_all_.size() || !jeep_all_[slot] || !jeep_all_[slot]->posed) return false;
-        jeep_seat(*jeep_all_[slot],hip,hand_l,hand_r,legs,more);
+        if (seat!=0 || slot>=eng.jeep_all_.size() || !eng.jeep_all_[slot] || !eng.jeep_all_[slot]->posed) return false;
+        eng.sys<CarSeatsSys>().jeep_seat(*eng.jeep_all_[slot],hip,hand_l,hand_r,legs,more);
         return true;
     }
-    for (const NpcCar& c : npc_cars_) {
+    for (const NpcCar& c : eng.npc_cars_) {
         if (c.agent != agent || !c.car->posed) continue;
         const JeepState& J = *c.car;
-        if (seat == 0) { jeep_seat(J, hip, hand_l, hand_r, legs, more); return true; }
+        if (seat == 0) { eng.sys<CarSeatsSys>().jeep_seat(J, hip, hand_l, hand_r, legs, more); return true; }
         if (seat != 1) return false;
         const glm::vec3 s(-J.hip.x, J.hip.y, J.hip.z);
         hip = J.st.body * glm::translate(glm::mat4(1.0f), s);
         hand_l = glm::vec3(J.st.body * glm::vec4(s + glm::vec3(-0.17f, 0.14f, -0.36f), 1.0f));
         hand_r = glm::vec3(J.st.body * glm::vec4(s + glm::vec3( 0.17f, 0.14f, -0.36f), 1.0f));
         legs = J.legs;
-        if (more) jeep_seat_feet(J, true, *more);
+        if (more) eng.sys<CarSeatsSys>().jeep_seat_feet(J, true, *more);
         return true;
     }
     return false;
@@ -594,9 +601,9 @@ bool VulkanEngine::npc_car_seat(int agent, int seat, glm::mat4& hip, glm::vec3& 
 
 // Where the cars stand (their bodies' origins): the trail in the grass is pressed under them
 // (grass_trail.cpp).
-void VulkanEngine::jeep_positions(std::vector<glm::vec3>& out) const {
+void CarStreamSys::jeep_positions(std::vector<glm::vec3>& out) const {
     out.clear();
-    for (const JeepState* c : jeep_all_)
+    for (const JeepState* c : eng.jeep_all_)
         if (c->posed) out.push_back(glm::vec3(c->st.body[3]));
 }
 

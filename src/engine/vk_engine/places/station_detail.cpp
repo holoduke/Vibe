@@ -27,6 +27,8 @@
 // zones going on and off), VIBE_PLACE_LOD=service_station:0 (every zone whatever the distance: to measure).
 #include "engine/stream_director.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/power_station.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/jobs.h"
 #include "engine/resource.h"
@@ -125,10 +127,10 @@ size_t juke_read(void* u, float* out, size_t n) { return static_cast<sm::RecordP
 float to_db(float g) { return 20.0f * std::log10(std::max(g, 1e-6f)); }
 }  // namespace
 
-void VulkanEngine::stdet_init() {
-    if (stdet_) return;
-    stdet_ = new StationDetailState();
-    StationDetailState& D = *stdet_;
+void PowerStationSys::stdet_init() {
+    if (eng.stdet_) return;
+    eng.stdet_ = new StationDetailState();
+    StationDetailState& D = *eng.stdet_;
     D.base = places::home().origin("service_station");
     D.plot_lo = D.base + glm::vec3(-28.0f, -1.0f, -36.0f); D.plot_hi = D.base + glm::vec3(26.0f, 8.0f, 36.0f);
     place_package::records();     // (the packages are mounted: pkg:service_station/)
@@ -185,20 +187,20 @@ void VulkanEngine::stdet_init() {
                D.has_juke ? "placed" : "none", D.has_radio ? "placed" : "none", double(kMusicIn));
 }
 
-void VulkanEngine::stdet_poll() {
-    if (!stdet_) return;
-    StationDetailState& D = *stdet_;
+void PowerStationSys::stdet_poll() {
+    if (!eng.stdet_) return;
+    StationDetailState& D = *eng.stdet_;
     const double now = glfwGetTime();
     const float dt = D.last_t > 0.0 ? float(std::min(now - D.last_t, 0.25)) : 0.0f;
     D.last_t = now;
     D.local_ms += double(dt) * 1000.0;
     const bool home = globe::current().home;
-    glm::vec3 eye = player_.eye_position();
+    glm::vec3 eye = eng.player_.eye_position();
     if (const director::Second& second = director::the().second; second.on && box_distance(eye, D.plot_lo, D.plot_hi) > 60.0f && box_distance(second.at, D.plot_lo, D.plot_hi) < box_distance(eye, D.plot_lo, D.plot_hi)) eye = second.at;      // (a scene's next shot is here: in before the cut)
     const float d = home ? box_distance(eye, D.plot_lo, D.plot_hi) : 1e9f;
 
     // ------------------------------------------------------------------ the music
-    if (world_sound_ && !sd_mute() && (D.has_juke || D.has_radio)) {
+    if (eng.world_sound_ && !sd_mute() && (D.has_juke || D.has_radio)) {
         switch (D.mstage) {
         case StationDetailState::MOut:
             if (d < kMusicIn) {
@@ -240,8 +242,8 @@ void VulkanEngine::stdet_poll() {
             break;
         case StationDetailState::MIn:
             if (d > kMusicOut) {
-                if (D.juke_snd) { world_sound_->stream_stop(D.juke_snd); D.juke_snd = 0; }
-                if (D.radio_snd) { world_sound_->stream_stop(D.radio_snd); D.radio_snd = 0; }
+                if (D.juke_snd) { eng.world_sound_->stream_stop(D.juke_snd); D.juke_snd = 0; }
+                if (D.radio_snd) { eng.world_sound_->stream_stop(D.radio_snd); D.radio_snd = 0; }
                 D.music.reset();                      // (the streams are stopped: nobody reads the samples any more)
                 D.mstage = StationDetailState::MOut;
                 if (sd_log()) log::infof("[station] music given back (%.0f m from the plot)", double(d));
@@ -262,28 +264,28 @@ void VulkanEngine::stdet_poll() {
             } else D.juke_share = D.radio_share = 1.0f;
             if (D.has_juke && !D.music->juke.empty()) {
                 if (!D.juke_snd && dj < jhear + 10.0f)
-                    D.juke_snd = world_sound_->stream_start(D.rooms ? "diner music" : "jukebox", juke_read, &D.juke_player, D.music->juke[0].rate,
+                    D.juke_snd = eng.world_sound_->stream_start(D.rooms ? "diner music" : "jukebox", juke_read, &D.juke_player, D.music->juke[0].rate,
                                                             D.rooms ? sound_space::Shape{ sm::kSpeakerRef, sm::kSpeakerTop, sm::kSpeakerHear } : sound_space::Shape{ sm::kJukeRef, sm::kJukeTop, sm::kJukeHear });
                 if (D.juke_snd) {
-                    D.juke_heard = world_sound_->stream_update(D.juke_snd, D.juke, glm::vec3(0.0f), (D.rooms ? sm::kDinerLevel : sm::kJukeLevel) * D.juke_share);
-                    if (dj > jhear + 40.0f) { world_sound_->stream_stop(D.juke_snd); D.juke_snd = 0; D.juke_heard = {}; }
+                    D.juke_heard = eng.world_sound_->stream_update(D.juke_snd, D.juke, glm::vec3(0.0f), (D.rooms ? sm::kDinerLevel : sm::kJukeLevel) * D.juke_share);
+                    if (dj > jhear + 40.0f) { eng.world_sound_->stream_stop(D.juke_snd); D.juke_snd = 0; D.juke_heard = {}; }
                 }
             }
             if (D.has_radio && !D.music->radio.empty()) {
                 if (!D.radio_snd && dr < rhear + 10.0f)
-                    D.radio_snd = world_sound_->stream_start(D.rooms ? "mart music" : "shop radio", juke_read, &D.radio_player, D.music->radio[0].rate,
+                    D.radio_snd = eng.world_sound_->stream_start(D.rooms ? "mart music" : "shop radio", juke_read, &D.radio_player, D.music->radio[0].rate,
                                                              D.rooms ? sound_space::Shape{ sm::kSpeakerRef, sm::kSpeakerTop, sm::kSpeakerHear } : sound_space::Shape{ sm::kRadioRef, sm::kRadioTop, sm::kRadioHear });
                 if (D.radio_snd) {
-                    D.radio_heard = world_sound_->stream_update(D.radio_snd, D.radio, glm::vec3(0.0f), (D.rooms ? sm::kMartLevel : sm::kRadioLevel) * D.radio_share);
-                    if (dr > rhear + 30.0f) { world_sound_->stream_stop(D.radio_snd); D.radio_snd = 0; D.radio_heard = {}; }
+                    D.radio_heard = eng.world_sound_->stream_update(D.radio_snd, D.radio, glm::vec3(0.0f), (D.rooms ? sm::kMartLevel : sm::kRadioLevel) * D.radio_share);
+                    if (dr > rhear + 30.0f) { eng.world_sound_->stream_stop(D.radio_snd); D.radio_snd = 0; D.radio_heard = {}; }
                 }
             }
             static const float kSkip = [] { const char* e = std::getenv("VIBE_TEST_JUKE_SKIP"); return e ? float(std::atof(e)) : 0.0f; }();
-            if (kSkip > 0.0f && D.juke_snd && (D.skip_t += dt) >= kSkip) { D.skip_t = 0.0; juke_next(net_, D); }
+            if (kSkip > 0.0f && D.juke_snd && (D.skip_t += dt) >= kSkip) { D.skip_t = 0.0; juke_next(eng.net_, D); }
             // (where the record should be by the session's clock: looked at once a second and when somebody chose another)
             if (D.juke_snd && !D.music->juke.empty()) {
                 JukeAnchor& A = juke_anchor();
-                const uint32_t ms = juke_clock(net_, D);
+                const uint32_t ms = juke_clock(eng.net_, D);
                 if (((D.sync_t += dt) >= 1.0 || A.news) && int32_t(ms - A.start_ms) >= 0) {
                     D.sync_t = 0.0; A.news = false;
                     const int rate = std::max(D.music->juke[0].rate, 1);
@@ -314,41 +316,41 @@ void VulkanEngine::stdet_poll() {
 }
 
 void beach_music_stop(WorldSound* ws);      // (places/beach_music.cpp: the other music stream - stopped here too, before the sound engine goes)
-void VulkanEngine::stdet_destroy() {
-    beach_music_stop(world_sound_.get());
-    if (!stdet_) return;
-    StationDetailState& D = *stdet_;
-    if (world_sound_) {
-        if (D.juke_snd) world_sound_->stream_stop(D.juke_snd);
-        if (D.radio_snd) world_sound_->stream_stop(D.radio_snd);
+void PowerStationSys::stdet_destroy() {
+    beach_music_stop(eng.world_sound_.get());
+    if (!eng.stdet_) return;
+    StationDetailState& D = *eng.stdet_;
+    if (eng.world_sound_) {
+        if (D.juke_snd) eng.world_sound_->stream_stop(D.juke_snd);
+        if (D.radio_snd) eng.world_sound_->stream_stop(D.radio_snd);
     }
     if (D.mjob.valid()) D.mjob.wait();
-    delete stdet_;
-    stdet_ = nullptr;
+    delete eng.stdet_;
+    eng.stdet_ = nullptr;
 }
 
 // The jukebox within reach and looked at: `Use` puts the next record on.
-bool VulkanEngine::stdet_juke_in_reach() const {
-    if (!stdet_ || !stdet_->has_juke || !stdet_->juke_snd || !stdet_->music || stdet_->music->juke.size() < 2) return false;     // (one record: it loops, nothing to choose)
-    const glm::vec3 eye = player_.eye_position();
-    const glm::vec3 to = stdet_->juke_box - eye;
+bool PowerStationSys::stdet_juke_in_reach() const {
+    if (!eng.stdet_ || !eng.stdet_->has_juke || !eng.stdet_->juke_snd || !eng.stdet_->music || eng.stdet_->music->juke.size() < 2) return false;     // (one record: it loops, nothing to choose)
+    const glm::vec3 eye = eng.player_.eye_position();
+    const glm::vec3 to = eng.stdet_->juke_box - eye;
     const float d = glm::length(to);
     if (d > 2.4f) return false;
-    const glm::vec3 fwd(std::sin(player_.yaw) * std::cos(player_.pitch), std::sin(player_.pitch), -std::cos(player_.yaw) * std::cos(player_.pitch));
+    const glm::vec3 fwd(std::sin(eng.player_.yaw) * std::cos(eng.player_.pitch), std::sin(eng.player_.pitch), -std::cos(eng.player_.yaw) * std::cos(eng.player_.pitch));
     return d < 0.7f || glm::dot(to / d, fwd) > 0.5f;
 }
 
-bool VulkanEngine::stdet_use() {
+bool PowerStationSys::stdet_use() {
     if (!stdet_juke_in_reach()) return false;
-    juke_next(net_, *stdet_);
-    stdet_->shown_t = glfwGetTime();
+    juke_next(eng.net_, *eng.stdet_);
+    eng.stdet_->shown_t = glfwGetTime();
     log::info("[station] the jukebox: next record");
     return true;
 }
 
-void VulkanEngine::stdet_hud() {
-    if (!stdet_ || state_ != State::Playing || !stdet_->music) return;
-    StationDetailState& D = *stdet_;
+void PowerStationSys::stdet_hud() {
+    if (!eng.stdet_ || eng.state_ != State::Playing || !eng.stdet_->music) return;
+    StationDetailState& D = *eng.stdet_;
     const bool reach = stdet_juke_in_reach();
     const double since = glfwGetTime() - D.shown_t;
     if (!reach && since > 5.0) return;
@@ -356,11 +358,11 @@ void VulkanEngine::stdet_hud() {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     const float s = hud::scale(H);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
     auto text = [&](float px, ImVec2 p, ImU32 col, const char* t) { hud::text(dl, fs, px, p, col, t); };      // (the look: ui/hud_style.h)
     const ImU32 kDim = hud::kSoft;
     float y = H * 0.62f;
-    if (reach) y += hud::key_prompt(dl, fs, s, W * 0.5f, y, bind_label(Action::Use).c_str(), "NEXT RECORD") + 10.0f * s;
+    if (reach) y += hud::key_prompt(dl, fs, s, W * 0.5f, y, eng.sys<HudSys>().bind_label(Action::Use).c_str(), "NEXT RECORD") + 10.0f * s;
     if (!D.music->juke.empty()) {         // what plays: at the jukebox, and for a few seconds after a record was chosen
         const int k = std::clamp(D.juke_player.now(), 0, int(D.music->juke.size()) - 1);
         char buf[160];

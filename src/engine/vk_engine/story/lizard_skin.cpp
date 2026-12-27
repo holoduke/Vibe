@@ -5,6 +5,8 @@
 // taken from the newest set whose fence says that it is built (the ray scene may be made on the other queue). The parts keep
 // their own frames, so the motion vectors are the parts' own. Runs while a scene shows the lizard within kNear of the lens.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/story.h"
 #include "engine/cpu_prof.h"
@@ -26,8 +28,8 @@ struct VulkanEngine::StoryState::LizardSkin {
 
 namespace { constexpr float kNear = 12.0f; }
 
-void VulkanEngine::story_lizard_skin(std::vector<CastleMeshGpu>* parts, const st::LizardPose& pose) {
-    StoryState& S = *story_;
+void StorySys::story_lizard_skin(std::vector<CastleMeshGpu>* parts, const st::LizardPose& pose) {
+    StoryState& S = *eng.story_;
     if (glm::distance(glm::vec3(pose.part[0][3]), S.eye) > kNear) return;
     CPU_SCOPE("+lizard-skin");
     using Skin = StoryState::LizardSkin;
@@ -47,25 +49,25 @@ void VulkanEngine::story_lizard_skin(std::vector<CastleMeshGpu>* parts, const st
         }
         if (!K.ok) { log::warnf("[story] the lizard's skin is not whole: drawn stiff"); return; }
         VkCommandPoolCreateInfo pci{ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
-        pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; pci.queueFamilyIndex = graphics_queue_family_;
-        vk_check(vkCreateCommandPool(device_, &pci, nullptr, &K.pool), "lizard skin pool");
+        pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; pci.queueFamilyIndex = eng.graphics_queue_family_;
+        vk_check(vkCreateCommandPool(eng.device_, &pci, nullptr, &K.pool), "lizard skin pool");
         for (auto& s : K.set) {
             VkCommandBufferAllocateInfo ai{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
             ai.commandPool = K.pool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = 1;
-            vk_check(vkAllocateCommandBuffers(device_, &ai, &s.cb), "lizard skin cb");
+            vk_check(vkAllocateCommandBuffers(eng.device_, &ai, &s.cb), "lizard skin cb");
             VkFenceCreateInfo fci{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-            vk_check(vkCreateFence(device_, &fci, nullptr, &s.fence), "lizard skin fence");
+            vk_check(vkCreateFence(eng.device_, &fci, nullptr, &s.fence), "lizard skin fence");
         }
         size_t nv = 0, nt = 0; for (const auto& q : K.part) { nv += q.rest.size(); nt += q.idx.size() / 3; }
         log::infof("[story] the lizard's skin: %zu vertices, %zu triangles, bent every frame", nv, nt);
     }
     Skin& K = *S.liz_skin;
     if (!K.ok) return;
-    const auto done = [&](Skin::Set& s) { return s.built && vkGetFenceStatus(device_, s.fence) == VK_SUCCESS; };
-    for (auto& s : K.set) if (!s.temp.empty() && done(s)) { for (auto& t : s.temp) vmaDestroyBuffer(allocator_, t.first, t.second); s.temp.clear(); }
+    const auto done = [&](Skin::Set& s) { return s.built && vkGetFenceStatus(eng.device_, s.fence) == VK_SUCCESS; };
+    for (auto& s : K.set) if (!s.temp.empty() && done(s)) { for (auto& t : s.temp) vmaDestroyBuffer(eng.allocator_, t.first, t.second); s.temp.clear(); }
     const int w = (K.now + 1) % Skin::kSets;
     Skin::Set& W = K.set[w];
-    if (!W.built || (w != K.traced && done(W) && frame_number_ > W.frame + kFrameOverlap + 1)) {      // (never one that a frame in flight reads)
+    if (!W.built || (w != K.traced && done(W) && eng.frame_number_ > W.frame + kFrameOverlap + 1)) {      // (never one that a frame in flight reads)
         std::vector<std::vector<Vertex>> verts(K.part.size()); std::vector<const std::vector<uint32_t>*> idx(K.part.size());
         for (size_t i = 0; i < K.part.size(); ++i) {
             Skin::Part& q = K.part[i];
@@ -75,20 +77,20 @@ void VulkanEngine::story_lizard_skin(std::vector<CastleMeshGpu>* parts, const st
         }
         const bool create = W.g.empty();
         if (create) for (size_t i = 0; i < K.part.size(); ++i) W.g.push_back(S.liz_proto[st::liz_skin_part(int(i))][K.part[i].group]);
-        vkResetFences(device_, 1, &W.fence);
+        vkResetFences(eng.device_, 1, &W.fence);
         vkResetCommandBuffer(W.cb, 0);
         VkCommandBufferBeginInfo bi{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vkBeginCommandBuffer(W.cb, &bi);
-        car_mesh_write(W.g, verts, idx, create, W.cb, W.temp);
+        eng.sys<CarCrashSys>().car_mesh_write(W.g, verts, idx, create, W.cb, W.temp);
         vkEndCommandBuffer(W.cb);
         VkSubmitInfo si{ VK_STRUCTURE_TYPE_SUBMIT_INFO }; si.commandBufferCount = 1; si.pCommandBuffers = &W.cb;
         queue_thread::check("lizard skin submit");
-        vk_check(vkQueueSubmit(graphics_queue_, 1, &si, W.fence), "lizard skin submit");
-        W.built = true; W.frame = frame_number_; K.now = w;
+        vk_check(vkQueueSubmit(eng.graphics_queue_, 1, &si, W.fence), "lizard skin submit");
+        W.built = true; W.frame = eng.frame_number_; K.now = w;
     }
     // the structure the rays take: the newest that is built
     uint64_t newest = 0; K.traced = -1;
-    for (int k = 0; k < Skin::kSets; ++k) if (done(K.set[k]) && K.set[k].frame + 3 >= frame_number_ && K.set[k].frame >= newest) { newest = K.set[k].frame; K.traced = k; }
+    for (int k = 0; k < Skin::kSets; ++k) if (done(K.set[k]) && K.set[k].frame + 3 >= eng.frame_number_ && K.set[k].frame >= newest) { newest = K.set[k].frame; K.traced = k; }
     if (K.now < 0) return;
     for (size_t i = 0; i < K.part.size(); ++i) {
         CastleMeshGpu& g = parts[st::liz_skin_part(int(i))][K.part[i].group];

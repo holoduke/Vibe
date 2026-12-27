@@ -101,6 +101,7 @@ struct RtSettings {
         int   season = 1;                    // 0 spring, 1 summer, 2 autumn, 3 winter (the look of the land; environment.cpp)
         float weather_transition_s = 1.0f;   // seconds a change of weather type or season takes (1 .. 300)
         int   weather_preset = -1;           // >= 0: hold this weather type (VulkanEngine::kWxPresets); wins over weather_manual
+        float weather_at_x = 0.0f, weather_at_z = 0.0f;      // the place that weather is for: km east and south of home (weather_here)
         float moon_brightness = 0.0f;        // 0 = moonless nights (starlight only) .. 1 = full moon
         float moon_phase = 0.48f;             // 0 new .. 0.25 first quarter .. 0.5 full .. 0.75 last quarter
         bool  moon_phases = false;           // the phase advances (8-day cycle) while the clock runs

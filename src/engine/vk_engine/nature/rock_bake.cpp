@@ -13,6 +13,7 @@
 //   VIBE_NO_ROCK_ACCUM=1    snow lying on up faces with a crisp edge, near detail roughness
 // The binding is always valid: without the file (or without the format) a 4 x 4 stand-in.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rock_bake.h"
 #include "engine/log.h"
@@ -26,14 +27,14 @@
 
 namespace vibe {
 
-void VulkanEngine::init_rock_bake() {
-    if (!rock_bake_) rock_bake_ = new RockBakeState();
-    RockBakeState& B = *rock_bake_;
+void RocksSys::init_rock_bake() {
+    if (!eng.rock_bake_) eng.rock_bake_ = new RockBakeState();
+    RockBakeState& B = *eng.rock_bake_;
     B.switches = (std::getenv("VIBE_NO_ROCK_TOPS") ? 0 : 1) | (std::getenv("VIBE_NO_ROCK_BAKE") ? 0 : 2) |
                  (std::getenv("VIBE_NO_ROCK_BREAKER") ? 0 : 4) | (std::getenv("VIBE_NO_ROCK_ACCUM") ? 0 : 8);
     const VkFormat fmt = VK_FORMAT_BC5_UNORM_BLOCK;
     VkFormatProperties fp{};
-    vkGetPhysicalDeviceFormatProperties(physical_device_, fmt, &fp);
+    vkGetPhysicalDeviceFormatProperties(eng.physical_device_, fmt, &fp);
     const bool fmt_ok = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
 
     struct BakeReader {
@@ -212,9 +213,9 @@ void VulkanEngine::init_rock_bake() {
         if (const char* e = std::getenv("VIBE_ROCK_BAKE_HALF")) drop = std::atoi(e) != 0;
         else {
             const VkPhysicalDeviceMemoryProperties* mp = nullptr;
-            vmaGetMemoryProperties(allocator_, &mp);
+            vmaGetMemoryProperties(eng.allocator_, &mp);
             VmaBudget bud[VK_MAX_MEMORY_HEAPS]{};
-            vmaGetHeapBudgets(allocator_, bud);
+            vmaGetHeapBudgets(eng.allocator_, bud);
             double budget = 0.0;
             for (uint32_t h = 0; h < mp->memoryHeapCount; ++h)
                 if (mp->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) budget += double(bud[h].budget);
@@ -258,15 +259,15 @@ void VulkanEngine::init_rock_bake() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci, &B.image, &B.alloc, nullptr), "rock bake image");
-    vmaSetAllocationName(allocator_, B.alloc, "rock bake array");
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &B.image, &B.alloc, nullptr), "rock bake image");
+    vmaSetAllocationName(eng.allocator_, B.alloc, "rock bake array");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = B.image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
     vci.format = ici.format;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, hdr[2], 0, hdr[1] };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &B.view), "rock bake view");
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &B.view), "rock bake view");
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
@@ -275,7 +276,7 @@ void VulkanEngine::init_rock_bake() {
     si.anisotropyEnable = VK_TRUE;
     si.maxAnisotropy = 4.0f;
     si.maxLod = float(hdr[2] - 1);
-    vk_check(vkCreateSampler(device_, &si, nullptr, &B.sampler), "rock bake sampler");
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &B.sampler), "rock bake sampler");
 
     // The half-size kits' array: the same format and sampler.
     if (half_pieces) {
@@ -283,12 +284,12 @@ void VulkanEngine::init_rock_bake() {
         hci.extent = { hsize, hsize, 1 };
         hci.mipLevels = hmips;
         hci.arrayLayers = half_pieces * 3;
-        vk_check(vmaCreateImage(allocator_, &hci, &aci, &B.half_image, &B.half_alloc, nullptr), "rock bake image (half size)");
-        vmaSetAllocationName(allocator_, B.half_alloc, "rock bake array (half-size kits)");
+        vk_check(vmaCreateImage(eng.allocator_, &hci, &aci, &B.half_image, &B.half_alloc, nullptr), "rock bake image (half size)");
+        vmaSetAllocationName(eng.allocator_, B.half_alloc, "rock bake array (half-size kits)");
         VkImageViewCreateInfo hv = vci;
         hv.image = B.half_image;
         hv.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, hmips, 0, half_pieces * 3 };
-        vk_check(vkCreateImageView(device_, &hv, nullptr, &B.half_view), "rock bake view (half size)");
+        vk_check(vkCreateImageView(eng.device_, &hv, nullptr, &B.half_view), "rock bake view (half size)");
     }
     // The upload: one staging buffer, a copy per layer and mip (the file's order).
     auto upload = [&](VkImage image, const std::vector<uint8_t>& data, uint32_t size0, uint32_t mips, uint32_t layers) {
@@ -304,10 +305,10 @@ void VulkanEngine::init_rock_bake() {
         bac.usage = VMA_MEMORY_USAGE_AUTO;
         bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo info{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &bac, &stage, &sa, &info), "rock bake staging");
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &sa, &info), "rock bake staging");
         if (fmt_ok) std::memcpy(info.pMappedData, data.data(), data.size());
         else std::memset(info.pMappedData, 128, 64);
-        vmaFlushAllocation(allocator_, sa, 0, VK_WHOLE_SIZE);
+        vmaFlushAllocation(eng.allocator_, sa, 0, VK_WHOLE_SIZE);
     }
     std::vector<VkBufferImageCopy> regs;
     VkDeviceSize off = 0;
@@ -321,7 +322,7 @@ void VulkanEngine::init_rock_bake() {
             regs.push_back(r);
             off += VkDeviceSize(s / 4) * (s / 4) * 16;
         }
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         VkImageMemoryBarrier b{};
         b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -338,7 +339,7 @@ void VulkanEngine::init_rock_bake() {
         b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
     });
-    vmaDestroyBuffer(allocator_, stage, sa);
+    vmaDestroyBuffer(eng.allocator_, stage, sa);
     };
     upload(B.image, data, hdr[0], hdr[2], hdr[1]);
     if (half_pieces) upload(B.half_image, hdata, hsize, hmips, half_pieces * 3);
@@ -349,19 +350,19 @@ void VulkanEngine::init_rock_bake() {
         ti.format = VK_FORMAT_R32G32_SFLOAT;
         ti.extent = { uint32_t(kRockTopsN), uint32_t(kRockTopsN), 1 };
         ti.mipLevels = 1; ti.arrayLayers = 1;
-        vk_check(vmaCreateImage(allocator_, &ti, &aci, &B.tops_image, &B.tops_alloc, nullptr), "rock tops image");
+        vk_check(vmaCreateImage(eng.allocator_, &ti, &aci, &B.tops_image, &B.tops_alloc, nullptr), "rock tops image");
         VkImageViewCreateInfo tv{};
         tv.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         tv.image = B.tops_image; tv.viewType = VK_IMAGE_VIEW_TYPE_2D; tv.format = ti.format;
         tv.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vk_check(vkCreateImageView(device_, &tv, nullptr, &B.tops_view), "rock tops view");
+        vk_check(vkCreateImageView(eng.device_, &tv, nullptr, &B.tops_view), "rock tops view");
         VkSamplerCreateInfo ts{};
         ts.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         ts.magFilter = ts.minFilter = VK_FILTER_NEAREST;
         ts.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         ts.addressModeU = ts.addressModeV = ts.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        vk_check(vkCreateSampler(device_, &ts, nullptr, &B.tops_sampler), "rock tops sampler");
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+        vk_check(vkCreateSampler(eng.device_, &ts, nullptr, &B.tops_sampler), "rock tops sampler");
+        vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
             VkImageMemoryBarrier b{};
             b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
             b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED; b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -380,34 +381,34 @@ void VulkanEngine::init_rock_bake() {
     VkDescriptorImageInfo ii{ B.sampler, B.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = scene_desc_set_; w.dstBinding = 63; w.descriptorCount = 1;
+    w.dstSet = eng.scene_desc_set_; w.dstBinding = 63; w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &ii;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     // (binding 76: the half-size kits' array - the first array when there is none, never read then)
     VkDescriptorImageInfo hi{ B.sampler, B.half_view ? B.half_view : B.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     w.dstBinding = 76; w.pImageInfo = &hi;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     if (ok) log::infof("[rocks] bake: %d pieces + the breaker pattern, %d layers of %d x %d with %d mips (%.1f MB), %d layers of %u x %u for the half-size kits (%.1f MB), switches %d",
                        B.pieces, B.layers, B.size, B.size, B.mips, double(data.size()) / (1024.0 * 1024.0), B.half_pieces * 3, hsize, hsize, double(hdata.size()) / (1024.0 * 1024.0), B.switches);
 }
 
 // (x pieces with a bake - 0: none, nothing of it may be read -, y the switches, z the breaker's first layer, w the bake's size)
-glm::vec4 VulkanEngine::rock_bake_block() const {
-    if (!rock_bake_) return glm::vec4(0.0f);
+glm::vec4 RocksSys::rock_bake_block() const {
+    if (!eng.rock_bake_) return glm::vec4(0.0f);
     // (y also carries which pieces lie in the half-size array: the first from bit 4, how many from bit 12 - rock_breaker.glsl rk_bake)
-    const RockBakeState& B = *rock_bake_;
+    const RockBakeState& B = *eng.rock_bake_;
     return glm::vec4(float(B.pieces), float(B.switches | (B.half_first << 4) | (B.half_pieces << 12)), float((B.pieces - B.half_pieces) * 3), float(B.size));
 }
 
-VkImageView VulkanEngine::rock_tops_view() const { return rock_bake_ ? rock_bake_->tops_view : VK_NULL_HANDLE; }
-VkSampler   VulkanEngine::rock_tops_sampler() const { return rock_bake_ ? rock_bake_->tops_sampler : VK_NULL_HANDLE; }
+VkImageView RocksSys::rock_tops_view() const { return eng.rock_bake_ ? eng.rock_bake_->tops_view : VK_NULL_HANDLE; }
+VkSampler   RocksSys::rock_tops_sampler() const { return eng.rock_bake_ ? eng.rock_bake_->tops_sampler : VK_NULL_HANDLE; }
 
 // The tops picture sent to the GPU (a blocking upload of 1.2 MB: only when the window moves on
 // or the formations in it change - rockf_tops_poll).
-void VulkanEngine::rock_tops_upload(const float* rg) {
-    if (!rock_bake_ || !rock_bake_->tops_image) return;
-    RockBakeState& B = *rock_bake_;
+void RocksSys::rock_tops_upload(const float* rg) {
+    if (!eng.rock_bake_ || !eng.rock_bake_->tops_image) return;
+    RockBakeState& B = *eng.rock_bake_;
     const VkDeviceSize bytes = VkDeviceSize(kRockTopsN) * kRockTopsN * 8;
     VkBuffer stage = VK_NULL_HANDLE; VmaAllocation sa = nullptr;
     VkBufferCreateInfo bci{};
@@ -417,12 +418,12 @@ void VulkanEngine::rock_tops_upload(const float* rg) {
     bac.usage = VMA_MEMORY_USAGE_AUTO;
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VmaAllocationInfo info{};
-    vk_check(vmaCreateBuffer(allocator_, &bci, &bac, &stage, &sa, &info), "rock tops staging");
+    vk_check(vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &sa, &info), "rock tops staging");
     std::memcpy(info.pMappedData, rg, size_t(bytes));
-    vmaFlushAllocation(allocator_, sa, 0, VK_WHOLE_SIZE);
+    vmaFlushAllocation(eng.allocator_, sa, 0, VK_WHOLE_SIZE);
     // (not waited for: it drained the graphics queue every 16 m; the staging goes when it is done - mesh.h)
-    VmaAllocator al = allocator_;
-    gpu_async_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    VmaAllocator al = eng.allocator_;
+    gpu_async_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         VkImageMemoryBarrier b{};
         b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         b.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -440,19 +441,19 @@ void VulkanEngine::rock_tops_upload(const float* rg) {
     }, [al, stage, sa]() { vmaDestroyBuffer(al, stage, sa); });
 }
 
-void VulkanEngine::destroy_rock_bake() {
-    if (!rock_bake_) return;
-    RockBakeState& B = *rock_bake_;
-    if (B.tops_sampler) vkDestroySampler(device_, B.tops_sampler, nullptr);
-    if (B.tops_view) vkDestroyImageView(device_, B.tops_view, nullptr);
-    if (B.tops_image) vmaDestroyImage(allocator_, B.tops_image, B.tops_alloc);
-    if (B.half_view) vkDestroyImageView(device_, B.half_view, nullptr);
-    if (B.half_image) vmaDestroyImage(allocator_, B.half_image, B.half_alloc);
-    if (B.sampler) vkDestroySampler(device_, B.sampler, nullptr);
-    if (B.view) vkDestroyImageView(device_, B.view, nullptr);
-    if (B.image) vmaDestroyImage(allocator_, B.image, B.alloc);
-    delete rock_bake_;
-    rock_bake_ = nullptr;
+void RocksSys::destroy_rock_bake() {
+    if (!eng.rock_bake_) return;
+    RockBakeState& B = *eng.rock_bake_;
+    if (B.tops_sampler) vkDestroySampler(eng.device_, B.tops_sampler, nullptr);
+    if (B.tops_view) vkDestroyImageView(eng.device_, B.tops_view, nullptr);
+    if (B.tops_image) vmaDestroyImage(eng.allocator_, B.tops_image, B.tops_alloc);
+    if (B.half_view) vkDestroyImageView(eng.device_, B.half_view, nullptr);
+    if (B.half_image) vmaDestroyImage(eng.allocator_, B.half_image, B.half_alloc);
+    if (B.sampler) vkDestroySampler(eng.device_, B.sampler, nullptr);
+    if (B.view) vkDestroyImageView(eng.device_, B.view, nullptr);
+    if (B.image) vmaDestroyImage(eng.allocator_, B.image, B.alloc);
+    delete eng.rock_bake_;
+    eng.rock_bake_ = nullptr;
 }
 
 }  // namespace vibe

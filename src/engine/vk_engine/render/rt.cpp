@@ -8,6 +8,16 @@
 #include "engine/vk_engine/state/veg_blas_bank.h"
 #include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/air_defence.h"
+#include "engine/vk_engine/systems/strongbox.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/doors.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/state/branch_shadows.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/state/part_blas.h"
@@ -58,7 +68,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     thread_prio::Watch off_cpu("tlas");
     // The soldiers near the camera: skinned and rebuilt every frame (body_rt.cpp).
     { CPU_SCOPE("+tlas-body"); record_body_rt(cmd); }
-    build_veg_blas();      // (the winter branches' structures come and go with the season: vegetation.cpp)
+    sys<PlantsSys>().build_veg_blas();      // (the winter branches' structures come and go with the season: vegetation.cpp)
 
     // Skip the entire build when nothing in the dynamic set moved since
     // last frame. Static brushes are baked + memcpyed once per change;
@@ -91,7 +101,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     sig = mix64(sig, static_brush_dirty_ ? 1u : 0u);
     // (a site's parts came, went, or the engine entered / left its chart: sites.cpp. Its old
     // parts are only freed some frames after the structure was built without them.)
-    sig = mix64(sig, uint64_t(site_gen_) * 2u + (site_here() ? 1u : 0u));
+    sig = mix64(sig, uint64_t(site_gen_) * 2u + (sys<SitesSys>().site_here() ? 1u : 0u));
     sig = mix64(sig, uint64_t(hw_gen_) + 0x9E37u);
     // Which mesh parts there are and which structure each has (2026-12-10): a part given back - a place package
     // out of reach after a travel, a level that went idle - must leave the TLAS before its 12 frames are over
@@ -99,13 +109,13 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // kept referring to freed BLAS (the validation layer's pInfos-12281 after a travel). (~20 k parts: ~30 us.)
     {
         CPU_SCOPE("+tlas-parts-sig");
-        const auto& parts = mesh_parts_now();
+        const auto& parts = sys<PackagesSys>().mesh_parts_now();
         uint64_t ph = parts.size();
         for (const CastleMeshGpu* gp : parts) ph = ph * 0x100000001B3ULL ^ uint64_t(partblas::addr(*gp));      // (the compacted copy's once it took over: state/part_blas.h)
         sig = mix64(sig, ph);
     }
-    sig = mix64(sig, jeep_signature());
-    sig = mix64(sig, airfield_jet_signature());      // (the aircraft near the eye, as mesh parts: they move every frame - airfield.cpp)
+    sig = mix64(sig, sys<CarSeatsSys>().jeep_signature());
+    sig = mix64(sig, sys<AirfieldSys>().airfield_jet_signature());      // (the aircraft near the eye, as mesh parts: they move every frame - airfield.cpp)
     sig = mix64(sig, rt_.textures_enabled ? 1u : 0u);
     sig = mix64(sig, rt_.use_merged_static_blas ? 1u : 0u);
     for (size_t i = 0; i < dyn_render_cache_.size(); ++i) {
@@ -133,7 +143,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         glm::vec3 eye = player_.eye_position();
         const glm::vec3 delta = eye - veg_rt_pick_eye_;
         const float distance2 = glm::dot(delta, delta);
-        const float scale = float(swapchain_extent_.height) * std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale();
+        const float scale = float(swapchain_extent_.height) * std::max(0.25f, rt_.veg_lod_bias) * sys<PlantsSys>().veg_lod_res_scale();
         const bool canopy = rt_.foliage_ray_mode == 3 && vegrt::adaptive_leaves(season_w_[3]);
         static const bool allow_medium = !std::getenv("VIBE_VEG_RT_NO_MEDIUM");
         const bool medium = allow_medium && canopy && rt_.adaptive_lighting;
@@ -152,7 +162,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             // refit would stretch the old tree of boxes over a tree somewhere else).
             static const bool old_pick = std::getenv("VIBE_VEG_RT_OLD_PICK") != nullptr;      // VIBE_VEG_RT_OLD_PICK=1: every pick of the traced trees is a new list and a full build, as before 2026-12-10 (to compare)
             static std::vector<uint32_t> want;
-            collect_veg_rt_instances(eye, 7000, g_veg_rt_slots, want);
+            sys<PlantsSys>().collect_veg_rt_instances(eye, 7000, g_veg_rt_slots, want);
             veg_rt_valid_ = true;
             if (old_pick) { g_veg_rt_slots.clear(); prev_tlas_n_ = UINT32_MAX; }
             const auto ch = g_veg_rt_slots.merge(want, [&](uint32_t i) {
@@ -170,8 +180,8 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         sig = mix64(sig, uint64_t(veg_rt_revision_) * 73856093ull);
     }
     for (const auto& v : aa_) { sig = mix64(sig, hash_f(v.turret_yaw)); sig = mix64(sig, hash_f(v.gun_pitch)); sig = mix64(sig, uint64_t(v.rails) + 1u); }
-    sig = mix64(sig, wdoor_signature());      // (the world's doors near the eye: which, and how far open - doors.cpp)
-    sig = mix64(sig, strongbox_signature());
+    sig = mix64(sig, sys<DoorsSys>().wdoor_signature());      // (the world's doors near the eye: which, and how far open - doors.cpp)
+    sig = mix64(sig, sys<StrongboxSys>().strongbox_signature());
     for (const auto& d : doors_) sig = mix64(sig, hash_f(d.angle));   // swinging doors move BLAS instances
     if (rocket_.stage != 0) { sig = mix64(sig, hash_f(float(rocket_.pos.y))); sig = mix64(sig, hash_f(float(rocket_.pos.x))); sig = mix64(sig, uint64_t(rocket_.stage)); }
     const int season_sig = vegrt::season_key(season_w_[0], season_w_[2], season_w_[3]);
@@ -353,7 +363,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         //  1024 and most mesh parts were left out. Read again when the parts' count moves by 64.)
         static uint32_t mesh_reserve = 0;
         {
-            const uint32_t want = std::min<uint32_t>(uint32_t(mesh_parts_now().size()), tlas_max_instances_ / 2u);
+            const uint32_t want = std::min<uint32_t>(uint32_t(sys<PackagesSys>().mesh_parts_now().size()), tlas_max_instances_ / 2u);
             if (want > mesh_reserve + 64u || want + 64u < mesh_reserve) mesh_reserve = want;
         }
         static uint32_t veg_cap_used = 0;
@@ -601,8 +611,8 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     if (!rocket_parts_.empty() && rocket_.stage != 3) {
         glm::mat4 rm, rpm; float rsc = 1.0f, rpsc = 1.0f;
         const glm::vec3 reye = current_frame_view_.eye_pos;
-        if (glm::length(reye) < 20000.0f && rocket_view(rocket_.pos, rocket_.axis, reye, rm, rsc) && rsc >= 1.0f) {
-            if (!rocket_view(rocket_.prev_pos, rocket_.prev_axis, reye, rpm, rpsc) || rpsc < 1.0f) rpm = rm;
+        if (glm::length(reye) < 20000.0f && sys<RocketSys>().rocket_view(rocket_.pos, rocket_.axis, reye, rm, rsc) && rsc >= 1.0f) {
+            if (!sys<RocketSys>().rocket_view(rocket_.prev_pos, rocket_.prev_axis, reye, rpm, rpsc) || rpsc < 1.0f) rpm = rm;
             for (const auto& g : rocket_parts_) {
                 if (!g.blas_addr || partblas::pending(g)) continue;
                 const glm::vec4 tex = (tex_on && g.tex_albedo >= 0) ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), 1.0f, 0.0f) : kNoTex;
@@ -613,8 +623,8 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // Anti-aircraft vehicles (hull, turret, guns; radar too small to matter).
     for (const auto& v : aa_) {
         glm::mat4 m[4], pm[4];
-        aa_part_models(v, false, m);
-        aa_part_models(v, true, pm);
+        sys<AirDefenceSys>().aa_part_models(v, false, m);
+        sys<AirDefenceSys>().aa_part_models(v, true, pm);
         for (size_t i = 0; i < aa_parts_.size(); ++i) {
             const auto& g = aa_parts_[i];
             const int p = aa_part_kind_[i];
@@ -663,7 +673,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     static std::vector<const CastleMeshGpu*> parts_pick;
     static tlas::PartSelection selection;
     parts_pick.clear();
-    for (const CastleMeshGpu* gp : mesh_parts_now()) {
+    for (const CastleMeshGpu* gp : sys<PackagesSys>().mesh_parts_now()) {
         if (!gp->blas_addr || gp->tex_albedo == -3) continue;  // glass lets rays through
         const uint8_t pk = parked_of(gp);
         if (pk == 2) continue;
@@ -719,7 +729,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         if (g.emissive.a > 0.5f) {
             // A lamp reflects its daytime colour without blocking the sun.
             glm::vec4 k[4];
-            mesh_part_consts(gp, k);
+            sys<PackagesSys>().mesh_part_consts(gp, k);
             if (k[1].a > 2.5f) continue;  // procedural interior pane
             const glm::vec4 etex = tex_on ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), g.uv_scale, 0.0f) : kNoTex;
             put(kept, g, far_mask(0x08u, g.bmin, g.bmax, n_far_masked),
@@ -754,7 +764,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 tex.x = -1.0f;
             }
             const uint32_t mask = parked_of(gp) == 1 ? 0x03u
-                : far_mask(mesh_part_moves(gp) ? 0xBFu : 0xFFu, g.bmin, g.bmax, masked);
+                : far_mask(sys<PackagesSys>().mesh_part_moves(gp) ? 0xBFu : 0xFFu, g.bmin, g.bmax, masked);
             put(uint32_t(i), g, mask, glm::vec4(hit_col, 0.0f), glm::vec4(0.0f), tex);
         }
         masked_parts.fetch_add(masked, std::memory_order_relaxed);
@@ -767,7 +777,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     hits.entries.resize(base + kept);
     });
     // Object fields (objects.cpp): the ones that look biggest from the eye, each an instance of its kind's ONE structure.
-    for (const ObjDraw& od : objects_near_rt()) {
+    for (const ObjDraw& od : sys<PropsSys>().objects_near_rt()) {
         const CastleMeshGpu& g = *od.proto;
         if (!g.blas_addr || partblas::pending(g) || g.tex_albedo == -3 || g.emissive.a > 0.5f) continue;
         const glm::vec4 otex = tex_on ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), g.triplanar ? g.uv_scale : 0.55f, 0.0f) : kNoTex;

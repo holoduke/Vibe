@@ -6,6 +6,10 @@
 // deferred_lighting.frag (binding 14) for terrain receivers.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/shadow_map_format.h"
@@ -132,7 +136,7 @@ void VulkanEngine::init_clutter_shadow() {
         VkVertexInputAttributeDescription k5{ 5, 1, VK_FORMAT_R32G32_SFLOAT, uint32_t(offsetof(Vertex, uv)) };
         sc.vattrs = { a0, k3, k4, k5 };
         skin_shadow_pipeline_ = vkpipe::build_graphics_pipeline(device_, sc);
-        wildlife_shadow_init(&sc);
+        sys<SharksSys>().wildlife_shadow_init(&sc);
     }
     // The grass placed on the GPU: the plants' instance layout, the colour pass's blade maths.
     clutter_->grass_vert = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/tuft_shadow.vert.spv");
@@ -297,7 +301,7 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
                 pc.lamp = glm::vec4(0.0f);
                 vkCmdPushConstants(cmd, clutter_->shadow_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
             }
-            scree_draw(cmd, in_box);           // (the streamed scree: scree_stream.cpp)
+            sys<RocksSys>().scree_draw(cmd, in_box);           // (the streamed scree: scree_stream.cpp)
         }
         if (scatter_.plant_buffer) {
             pc.p.y = 1.0f;
@@ -341,7 +345,7 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             gpc.mvp = cvp;
             gpc.model[0] = glm::vec4(cam, half * 1.42f);
             gpc.grass_params = glm::vec4(0.0f, 1.0f, anim_time_, rt_.terrain_raymarch_enabled ? 1.0f : 0.0f);
-            gpc.emissive = grass_trail_window();
+            gpc.emissive = sys<GroundSys>().grass_trail_window();
             gpc.color = glm::vec4(0.871f, 0.490f, glm::clamp(rt_.grass_wind * 12.5f, 0.0f, 1.0f), 0.0f);   // (as world_render.cpp)
             for (int sp : { 15, 17, 18, ScatterSet::kHeatherSpecies }) {      // (the heath: its heather cushions; the plume grass casts none - tuft_shadow.vert)
                 if (sp != 15 && kGrassSh == 1) continue;
@@ -350,31 +354,31 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
                 gpc.tex_params = glm::vec4(s[0], s[1], s[2], s[3]);
                 vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &gpc);
                 // (the turf and the meadow: not their coarsest level - it starts at 48 m, past the 16 m map and the torch's)
-                draw_plants_gpu(cmd, sp, sp == 15 ? 3 : 2);
+                sys<PlantsSys>().draw_plants_gpu(cmd, sp, sp == 15 ? 3 : 2);
             }
             // The small debris (species 19..29 - 27..29 the sea's strand line -, ground_fx): small contact shadows, in the near map only.
             if (layer == 1 && rt_.ground_debris)
-                for (int sp = 19; sp <= 29; ++sp) draw_plants_gpu(cmd, sp);
+                for (int sp = 19; sp <= 29; ++sp) sys<PlantsSys>().draw_plants_gpu(cmd, sp);
             // The broad shadows of fallen trunks and stumps also reach the outer map.
             if (rt_.ground_debris && layer<=1) {
                 int count = layer==1 ? ScatterSet::kFloorKinds + ScatterSet::kScrapKinds : 2;
-                for (int k=0; k<count; ++k) draw_plants_gpu(cmd, ScatterSet::kForestFloor+k);
+                for (int k=0; k<count; ++k) sys<PlantsSys>().draw_plants_gpu(cmd, ScatterSet::kForestFloor+k);
             }
             // THE WILD FLORA (species 0..14, 45..48, 2026-12-13): the flowers', ferns' and shrubs' shadows in the near map
             // (tuft_shadow.vert; the hand-placed ones in the same lists are drawn by the CPU cells above), not the coarsest level
             if (layer == 1 && pg_->flora_room > 0) {
-                for (int sp : flora::kSpecies) draw_plants_gpu(cmd, sp, 2);
+                for (int sp : flora::kSpecies) sys<PlantsSys>().draw_plants_gpu(cmd, sp, 2);
             }
             // THE STONE CARPET (species 37..44, 2026-12-13): the stones' shadows on the ground and on each other - every
             // level (round 2, the owner: "make sure pebbles are casting and receiving shadows"; round 1 left out the smallest
             // on the screen), in the near map and the 64 m map (tuft_shadow.vert: tilted and sunk as scatter.vert draws them;
             // in each map only the stones over 2.5 of its texels)
             if (layer <= 1 && rt_.ground_debris)
-                for (int sp = ScatterSet::kStoneSpecies0; sp <= ScatterSet::kStoneSpecies1; ++sp) draw_plants_gpu(cmd, sp);
+                for (int sp = ScatterSet::kStoneSpecies0; sp <= ScatterSet::kStoneSpecies1; ++sp) sys<PlantsSys>().draw_plants_gpu(cmd, sp);
         }
         // The soldiers: in the sun's two maps, and in the flashlight's (not the one holding it).
         if (layer <= 2) draw_skinned_shadows(cmd, cvp, layer != 2);
-        if (layer <= 1) draw_wildlife_shadows(cmd, cvp);
+        if (layer <= 1) sys<SharksSys>().draw_wildlife_shadows(cmd, cvp);
         vkCmdEndRendering(cmd);
     }
     vkinit::transition_image_aspect(cmd, clutter_->shadow_image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,

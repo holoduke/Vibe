@@ -5,6 +5,37 @@
 // The input that does not come from the player (autodemo, VIBE_TEST_* hooks): game_loop_test.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/cargo_ship.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_sound.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/strongbox.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/race_game.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/party.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/doors.h"
+#include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/airfield.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/vk_engine/state/scree.h"
@@ -120,7 +151,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     if (cabin && cabin->passenger && ((mp_ && mp_->health<=0.f) || !globe::current().home ||
         (net_ && net_->role()==net::Role::Client))) cabin->passenger=false;
     const bool use_on_foot = state_==State::Playing && !terrain_edit_mode_ && !fly_mode_ &&
-        !seat_busy() && !sleep_busy() && (!mp_ || mp_->health>0.f) && hud_mode()==HudMode::OnFoot;
+        !sys<RestSys>().seat_busy() && !sys<RestSys>().sleep_busy() && (!mp_ || mp_->health>0.f) && sys<HudSys>().hud_mode()==HudMode::OnFoot;
     if (cabin && edit_edge && use_on_foot && !chute.active && (cabin->passenger ||
         (player_.on_ground && (!net_ || net_->role()!=net::Role::Client) && cabin->inside(player_.position)))) {
         edit_edge=in.edit_key=false;
@@ -144,15 +175,15 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         edit_edge=false;
     }
     if (chute.active || chute.released || (!fly_mode_ && !player_.on_ground && player_.velocity.y < -2.f)) {
-        const auto mode = hud_mode();
-        const bool available = !fly_mode_ && !terrain_edit_mode_ && !sleep_busy() && !seat_busy() &&
+        const auto mode = sys<HudSys>().hud_mode();
+        const bool available = !fly_mode_ && !terrain_edit_mode_ && !sys<RestSys>().sleep_busy() && !sys<RestSys>().seat_busy() &&
                                (!mp_ || mp_->health > 0.f) && (mode == HudMode::OnFoot || mode == HudMode::FullScreen);
         if (!available || passenger || player_.on_ground || player_swimming_) chute = {};
         if (available) {
             const auto p = player_.position;
             const float feet = p.y - game::Player::kHalfExtents.y;
-            float ground = anim_ground_height(p.x,p.z,feet);
-            if (rt_.water_enabled && water_at(p.x,p.z)) ground = std::max(ground,water_surface_live(p.x,p.z));
+            float ground = sys<BodySys>().anim_ground_height(p.x,p.z,feet);
+            if (rt_.water_enabled && sys<WaterSys>().water_at(p.x,p.z)) ground = std::max(ground,sys<WaterSys>().water_surface_live(p.x,p.z));
             tps_->chute_height = std::max(0.f,feet-ground);
         }
         tps_->can_deploy = !passenger && use_on_foot &&
@@ -178,13 +209,13 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     // (the editor is a developer's since 2026-12-07: E only uses things unless editor_allowed - settings_types.h)
     const bool may_edit = editor_allowed(game_);
     if (!may_edit && terrain_edit_mode_) terrain_edit_mode_ = false;
-    if (ar_vehicle_input(edit_edge, in.edit_key, frame_dt)) edit_edge = false;
-    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || weapon_pickup_use() || strongbox_use() || talk_use() || seat_use() || spot_use() || party_use() || boat_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
+    if (sys<CarSeatsSys>().ar_vehicle_input(edit_edge, in.edit_key, frame_dt)) edit_edge = false;
+    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (sys<RaceGameSys>().minigame_use() || sys<RestSys>().sleep_use() || sys<PilotSys>().pilot_use() || sys<CustodySys>().weapon_pickup_use() || sys<StrongboxSys>().strongbox_use() || sys<TalkSys>().talk_use() || sys<RestSys>().seat_use() || sys<TownLifeSys>().spot_use() || sys<PartySys>().party_use() || sys<SpeedboatsSys>().boat_use() || jeep_use() || sys<RocketSys>().rocket_press_button() || sys<PowerStationSys>().stdet_use() || sys<TowerSys>().tower_use() || sys<DoorsSys>().wdoor_use())) && may_edit) {
         terrain_edit_mode_ = !terrain_edit_mode_;
         log::infof("[terrain] edit mode %s (E)",
                    terrain_edit_mode_ ? "ON" : "OFF");
     }
-    if (in.cam_key && !prev_cam_key_ && state_ == State::Playing) rocket_toggle_camera();      // C: ride along with the rocket
+    if (in.cam_key && !prev_cam_key_ && state_ == State::Playing) sys<RocketSys>().rocket_toggle_camera();      // C: ride along with the rocket
     prev_cam_key_ = in.cam_key;
     // Digit 9 -> toggle terrain wireframe. Same edge-detect pattern
     // as the E key above. Only fires while playing so a 9 in the
@@ -198,7 +229,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         const int pad = pad_next.step(in.weapon_next && in.using_pad, frame_dt);
         if (inventory_.empty()) {
             holstered_ = true;
-        } else if (state_ == State::Playing && !terrain_edit_mode_ && !sleep_busy() && !seat_busy() && !passenger) {
+        } else if (state_ == State::Playing && !terrain_edit_mode_ && !sys<RestSys>().sleep_busy() && !sys<RestSys>().seat_busy() && !passenger) {
             game::WeaponChoice c{ weapon_, holstered_ };
             const game::WeaponChoice was = c;
             if (in.weapon2 && !prev_weapon_key_[1]) c = game::weapon_pick(c, 1, inventory_);
@@ -232,12 +263,12 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         if (gunfx::mag_size(selected_gun)) gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, selected_gun, player_.position.y - 0.9f, true);
     }
     prev_reload_key_ = in.brush_mode_next;
-    swim_hands();                      // (no weapon in the hands of somebody who swims: player/swimming.cpp)
+    sys<RestSys>().swim_hands();                      // (no weapon in the hands of somebody who swims: player/swimming.cpp)
     // Right mouse: aim. (Test hook: VIBE_TEST_AIM=1 holds it.)
     static const bool kTestAim = std::getenv("VIBE_TEST_AIM") != nullptr;
     body_aim_ = state_ == State::Playing && !terrain_edit_mode_ && gun_in_hand() && (in.alt_fire_held || kTestAim);
     if (state_ != State::Playing) last_pin_ = game::PlayerInput{};
-    tps_keys(in);                      // T: third person; middle mouse: the other shoulder (tps.cpp)
+    sys<BodySys>().tps_keys(in);                      // T: third person; middle mouse: the other shoulder (tps.cpp)
     if (in.fly_key && !prev_fly_key_ && state_ == State::Playing) {
         fly_mode_ = !fly_mode_;
         if (cabin) cabin->passenger=false;
@@ -247,7 +278,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
             // Landing: if the player ended up inside a wall / post / rock,
             // lift them clear (straight up, in 0.5 m steps) before normal
             // collision takes over again.
-            rebuild_tick_aabbs();
+            sys<PropsSys>().rebuild_tick_aabbs();
             for (int k = 0; k < 80; ++k) {
                 const auto box = player_.shape();
                 bool inside = false;
@@ -264,7 +295,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     // facing the castle, on foot.
     if (in.home_key && !prev_home_key_ && state_ == State::Playing) {
         fly_mode_ = false;
-        globe_go_home();
+        sys<RocketSys>().globe_go_home();
         if (airfield_) airfield_->regional.passenger=false;
         chute = {};
         player_.position = glm::vec3(30.741f, 27.9f, 118.9f);
@@ -316,9 +347,9 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
                    kModeNames[m], bm_next_edge ? "R" : "Q");
     }
     // The full map (ui/ui_map.cpp): M opens and closes it; open, it takes Esc too (menu_edge is spent there).
-    map_keys(in, menu_edge, frame_dt);
+    sys<HudSys>().map_keys(in, menu_edge, frame_dt);
     // The pause menu (ui_pause.cpp): Esc / Start opens it; open, its keys are its own (game/menu_nav.h).
-    menu_keys(in, menu_edge, frame_dt);
+    sys<HudSys>().menu_keys(in, menu_edge, frame_dt);
 
     // Mouse-look at render rate (low latency). Only when window has focus
     // AND cursor is captured AND we're in Playing state.
@@ -336,13 +367,13 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     // The controller's look stick: an angular speed, so by time (the mouse is a distance).
     if (state_ == State::Playing && window_->has_focus() && (in.look_x != 0.0f || in.look_y != 0.0f)) {
         // (aim assist: slower while the reticle is on or near an enemy - player/aim_assist.cpp)
-        const float sp = glm::radians(input_.pad_look_speed) * frame_dt * aim_assist_look_scale();
+        const float sp = glm::radians(input_.pad_look_speed) * frame_dt * sys<CombatSys>().aim_assist_look_scale();
         player_.yaw   += in.look_x * sp;
         player_.pitch -= in.look_y * sp * input_.pad_look_ratio_y * (input_.pad_invert_y ? -1.0f : 1.0f);
         constexpr float kPitchCap = kHalfPi - 0.01f;
         player_.pitch = glm::clamp(player_.pitch, -kPitchCap, kPitchCap);
     }
-    aim_assist_tick(in, frame_dt);     // (the controller's aim assist: the snap when the sights go up, the pull, the next frame's friction)
+    sys<CombatSys>().aim_assist_tick(in, frame_dt);     // (the controller's aim assist: the snap when the sights go up, the pull, the next frame's friction)
 }
 
 // Firing: the weapon's timers, the network's turn, then either the terrain editor's brush
@@ -370,8 +401,8 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
         });
     }
     if (recoil_timer_       > 0.0f) recoil_timer_       -= frame_dt;
-    spread_tick(frame_dt);             // the weapon's spread: the cone of the next shot, the crosshair's opening
-    mp_update(frame_dt);              // LAN multiplayer: network, other players' shots, hits
+    sys<CombatSys>().spread_tick(frame_dt);             // the weapon's spread: the cone of the next shot, the crosshair's opening
+    sys<MultiplayerSys>().mp_update(frame_dt);              // LAN multiplayer: network, other players' shots, hits
     if (state_ == State::Playing && (window_->cursor_captured() ||
                                        std::getenv("VIBE_TEST_FIRE") || std::getenv("VIBE_TEST_NPC_SHOOT") || std::getenv("VIBE_TEST_PLAY") || std::getenv("VIBE_TEST_LAN_ACT"))) {
         // Raymarch terrain reads FBM directly in the shader — sculpting
@@ -395,12 +426,12 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
                 }
             }
             // (region tiles are sculpted anywhere on the planet: the brush is aimed at the CPU's ground)
-            if (regions_edit_on()) regions_brush_aim();
+            if (sys<TerrainDataSys>().regions_edit_on()) sys<TerrainDataSys>().regions_brush_aim();
             // Height tools only work on the mesh terrain; grass and zone
             // painting work on both renderers.
             const bool zone_tool = terrain_brush_mode_ == TerrainBrushMode::ZonePaint;
             const bool tool_ok = zone_tool || brush_mode_is_grass(terrain_brush_mode_) ||
-                                 !rt_.terrain_raymarch_enabled || regions_edit_on();
+                                 !rt_.terrain_raymarch_enabled || sys<TerrainDataSys>().regions_edit_on();
             bool sculpt_active = (in.fire_held || in.alt_fire_held) &&
                                   terrain_brush_has_hit_ && tool_ok;
             if (sculpt_active) {
@@ -421,9 +452,9 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
                     }
                 }
                 if (zone_tool)      // right button erases (back to automatic)
-                    paint_veg(in.alt_fire_held && !in.fire_held);
-                else if (!regions_brush(frame_dt))          // (a region tile's, when those are being edited: regions.cpp)
-                    apply_terrain_brush(frame_dt);
+                    sys<PlantsSys>().paint_veg(in.alt_fire_held && !in.fire_held);
+                else if (!sys<TerrainDataSys>().regions_brush(frame_dt))          // (a region tile's, when those are being edited: regions.cpp)
+                    sys<TerrainDataSys>().apply_terrain_brush(frame_dt);
                 terrain_brush_mode_ = prev_mode;
                 // CLOD raster reads the heightmap texture, so the
                 // stroke shows up via the terrain_height_dirty_
@@ -435,18 +466,18 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
                 // strokes have no dirty bits to consume — the
                 // mask reupload already happened the frame the
                 // stroke modified the CPU mirror.
-                if (regions_edit_on() && !zone_tool) {
-                    regions_stroke_end();
+                if (sys<TerrainDataSys>().regions_edit_on() && !zone_tool) {
+                    sys<TerrainDataSys>().regions_stroke_end();
                 } else if (zone_tool) {
-                    if (veg_auto_replant_) request_paint_apply(false);
+                    if (veg_auto_replant_) sys<PlantsSys>().request_paint_apply(false);
                 } else if (!brush_mode_is_grass(terrain_brush_mode_)) {
-                    refresh_terrain_blas();
-                    refresh_terrain_collision();
+                    sys<TerrainDataSys>().refresh_terrain_blas();
+                    sys<TerrainDataSys>().refresh_terrain_collision();
                     // Re-bake the curvature/sky-vis aux for the new
                     // surface (cheap ~100 ms, only at stroke end).
                     vkDeviceWaitIdle(device_);
-                    destroy_terrain_aux_texture();
-                    init_terrain_aux_texture();
+                    sys<TerrainDataSys>().destroy_terrain_aux_texture();
+                    sys<TerrainDataSys>().init_terrain_aux_texture();
                 }
                 terrain_stroke_active_ = false;
             }
@@ -459,7 +490,7 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
             airstrike_click_ = false;
         } else if (!game_.weapons_enabled) {
             airstrike_click_ = false;            // game setting: player weapons off
-        } else if (!inventory_.has(weapon_) || holstered_ || sleep_busy() || seat_busy() || strongbox_busy()) {
+        } else if (!inventory_.has(weapon_) || holstered_ || sys<RestSys>().sleep_busy() || sys<RestSys>().seat_busy() || sys<StrongboxSys>().strongbox_busy()) {
             airstrike_click_ = false;            // empty hands, or lying in a bed: nothing to fire (game/weapon_select.h)
             fire_cooldown_ = 0.0f;
         } else if (weapon_ == 1) {
@@ -487,9 +518,9 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
                 if (in.fire && (!shotgun || (fire_cooldown_ <= 0.f && (!counted || ammo.full())))) {
                     if (counted) { ammo.shot(); if (shotgun) ammo.shot(); }
                     if (shotgun) fire_cooldown_ = .215f;
-                    glm::vec3 o; const glm::vec3 d = shot_aim(o);      // (third person: toward what the crosshair is on - tps.cpp)
-                    if (shotgun) fire_projectile(o, aim_assist_bend(o, d, true), true, true);
-                    else fire_projectile(o, spread_shot_dir(aim_assist_bend(o, d, rifle), rifle), rifle);
+                    glm::vec3 o; const glm::vec3 d = sys<BodySys>().shot_aim(o);      // (third person: toward what the crosshair is on - tps.cpp)
+                    if (shotgun) sys<CombatSys>().fire_projectile(o, sys<CombatSys>().aim_assist_bend(o, d, true), true, true);
+                    else sys<CombatSys>().fire_projectile(o, sys<CombatSys>().spread_shot_dir(sys<CombatSys>().aim_assist_bend(o, d, rifle), rifle), rifle);
                 }
             } else if (in.fire_held) {
                 float interval = 1.0f / rps;
@@ -498,9 +529,9 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
                 fire_cooldown_ = std::max(fire_cooldown_, -interval);
                 if (fire_cooldown_ <= 0.0f) {
                     // (the direction: inside the cone of the weapon's spread, game/aim_spread.h)
-                    glm::vec3 o; const glm::vec3 d = shot_aim(o);      // (third person: toward what the crosshair is on - tps.cpp)
+                    glm::vec3 o; const glm::vec3 d = sys<BodySys>().shot_aim(o);      // (third person: toward what the crosshair is on - tps.cpp)
                     if (counted) ammo.shot();
-                    fire_projectile(o, spread_shot_dir(aim_assist_bend(o, d, rifle), rifle), rifle);
+                    sys<CombatSys>().fire_projectile(o, sys<CombatSys>().spread_shot_dir(sys<CombatSys>().aim_assist_bend(o, d, rifle), rifle), rifle);
                     fire_cooldown_ += interval;
                 }
             } else {
@@ -509,7 +540,7 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
         }
     }
 
-    tick_airstrike(state_ == State::Playing ? frame_dt : 0.0f, airstrike_click_ && state_ == State::Playing);
+    sys<SmokeSys>().tick_airstrike(state_ == State::Playing ? frame_dt : 0.0f, airstrike_click_ && state_ == State::Playing);
     airstrike_click_ = false;
 }
 
@@ -552,7 +583,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     }
                 }
                 fleet.advance(*physics_,kFixedDt,observer,globe::current().home && rt_.water_enabled,
-                    [&](float x,float z) { return gannet::Surface{water_surface_live(x,z),water_flow_at(x,z)}; },
+                    [&](float x,float z) { return gannet::Surface{sys<WaterSys>().water_surface_live(x,z),sys<WaterSys>().water_flow_at(x,z)}; },
                     glm::vec2(wind)*wind.z);
                 if (net_ && fleet.simulated) {
                     const double ms=net_->session_ms();
@@ -564,8 +595,8 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     }
                 }
             }
-            cargo_ship_step(kFixedDt);       // (the cargo ship, before the boats that keep clear of her: vehicles/cargo_ship.cpp)
-            boat_physics(kFixedDt);          // (the speedboats: vehicles/speedboat.cpp)
+            sys<CargoShipSys>().cargo_ship_step(kFixedDt);       // (the cargo ship, before the boats that keep clear of her: vehicles/cargo_ship.cpp)
+            sys<SpeedboatsSys>().boat_physics(kFixedDt);          // (the speedboats: vehicles/speedboat.cpp)
             player_.step_smooth_prev = player_.step_smooth_offset;      // (drawn between the ticks as the position is: compute_frame_view)
             game::PlayerInput pin{};
             pin.fwd = in.fwd; pin.back = in.back;
@@ -576,9 +607,9 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             pin.crawl = in.crawl;
             pin.aiming = body_aim_;
             pin.gravity = game_.gravity;
-            if (strongbox_busy() && (pin.fwd || pin.back || pin.left || pin.right || pin.jump || std::abs(pin.ax) + std::abs(pin.ay) > .4f)) strongbox_walk_away();
-            if (sleep_busy() || seat_busy() || strongbox_busy()) { pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false; pin.ax = pin.ay = 0.0f; }      // (in a bed: player/sleep.cpp; on a seat: player/seat.cpp)
-            if (fly_mode_ || seat_busy() || sleep_busy()) player_.traversal = {};
+            if (sys<StrongboxSys>().strongbox_busy() && (pin.fwd || pin.back || pin.left || pin.right || pin.jump || std::abs(pin.ax) + std::abs(pin.ay) > .4f)) sys<StrongboxSys>().strongbox_walk_away();
+            if (sys<RestSys>().sleep_busy() || sys<RestSys>().seat_busy() || sys<StrongboxSys>().strongbox_busy()) { pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false; pin.ax = pin.ay = 0.0f; }      // (in a bed: player/sleep.cpp; on a seat: player/seat.cpp)
+            if (fly_mode_ || sys<RestSys>().seat_busy() || sys<RestSys>().sleep_busy()) player_.traversal = {};
             if (player_.traversal.bracing()) {
                 pin.fwd = pin.back = pin.left = pin.right = pin.sprint = false;
                 pin.ax = pin.ay = 0.f;
@@ -587,12 +618,12 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             // Water: how much of the 1.8 m body is under the surface.
             // When the feet no longer reach he swims, and wades before that: game/swim.h.
             {
-                const float wl = water_surface_drawn(player_.position.x, player_.position.z);     // (the sea's swell lifts and drops it, and the solver's wave - a car's wake - as drawn)
+                const float wl = sys<WaterSys>().water_surface_drawn(player_.position.x, player_.position.z);     // (the sea's swell lifts and drops it, and the solver's wave - a car's wake - as drawn)
                 const float feet0 = player_.position.y - 0.9f;
                 // Winter: the lake is frozen - no wading or swimming, the ice carries (below).
                 // (the stream runs on through the winter: the water shader draws no ice on it)
                 const bool frozen = season_w_[3] > 0.6f && !(wc::stream_surface(glm::vec2(player_.position.x, player_.position.z), rt_.water_level) > rt_.water_level + 0.005f);
-                const bool open_w = !frozen && !fly_mode_ && water_at(player_.position.x, player_.position.z);
+                const bool open_w = !frozen && !fly_mode_ && sys<WaterSys>().water_at(player_.position.x, player_.position.z);
                 const float sub = open_w ? glm::clamp((wl - feet0) / 1.8f, 0.0f, 1.0f) : 0.0f;
                 static game::swim::Depth depth;
                 depth.afloat = player_swimming_;
@@ -605,7 +636,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 const float prev_feet = prev_player_position_.y - 0.9f;
                 (void)prev_feet;
                 if (open_w && player_water_prev_sub_ <= 0.0f && sub > 0.0f && player_.velocity.y < -2.5f)
-                    spawn_water_splash(glm::vec3(player_.position.x, wl, player_.position.z),
+                    sys<WaterSys>().spawn_water_splash(glm::vec3(player_.position.x, wl, player_.position.z),
                                        glm::clamp(1.2f + 0.25f * -player_.velocity.y, 1.5f, 5.0f));
                 player_water_prev_sub_ = sub;
                 // Moving through the surface leaves rings behind.
@@ -615,7 +646,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     swim_ripple_acc_ += kFixedDt * (0.6f + hsp);
                     if (swim_ripple_acc_ > 1.6f) {
                         swim_ripple_acc_ = 0.0f;
-                        add_water_ripple(player_.position.x, player_.position.z,
+                        sys<WaterSys>().add_water_ripple(player_.position.x, player_.position.z,
                                          player_swimming_ ? 0.009f : hsp > 0.5f ? 0.022f : 0.012f);
                     }
                 }
@@ -688,18 +719,18 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 player_.on_ground = false;
                 player_.crouch_factor = 0.0f;
                 step_world();
-                update_projectiles(kFixedDt);
-                update_particles(kFixedDt);
-                update_decals(kFixedDt);
+                sys<CombatSys>().update_projectiles(kFixedDt);
+                sys<CombatSys>().update_particles(kFixedDt);
+                sys<CombatSys>().update_decals(kFixedDt);
                 physics_accumulator_ -= kFixedDt;
                 ++last_physics_ticks_;
                 continue;
             }
-            if (seat_busy() || (airfield_ && airfield_->regional.passenger)) {
+            if (sys<RestSys>().seat_busy() || (airfield_ && airfield_->regional.passenger)) {
                 // On a seat (player/seat.cpp): the root is where sitting down or getting up puts it - no walking, no
                 // collisions (he is in the chair's box); the rest of the world steps as ever.
-                { CPU_SCOPE("tick-aabbs"); rebuild_tick_aabbs(); }
-                if (seat_busy()) seat_place_player();
+                { CPU_SCOPE("tick-aabbs"); sys<PropsSys>().rebuild_tick_aabbs(); }
+                if (sys<RestSys>().seat_busy()) sys<RestSys>().seat_place_player();
                 else {
                     auto& r=airfield_->regional;
                     r.walk(pin.ay+float(pin.fwd)-float(pin.back),pin.ax+float(pin.right)-float(pin.left),
@@ -710,14 +741,14 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     player_.step_smooth_offset=player_.step_smooth_prev=0;
                 }
                 step_world();
-                update_projectiles(kFixedDt);
-                update_particles(kFixedDt);
-                update_decals(kFixedDt);
+                sys<CombatSys>().update_projectiles(kFixedDt);
+                sys<CombatSys>().update_particles(kFixedDt);
+                sys<CombatSys>().update_decals(kFixedDt);
                 physics_accumulator_ -= kFixedDt;
                 ++last_physics_ticks_;
                 continue;
             }
-            { CPU_SCOPE("tick-aabbs"); rebuild_tick_aabbs(); }
+            { CPU_SCOPE("tick-aabbs"); sys<PropsSys>().rebuild_tick_aabbs(); }
             CPU_SCOPE("tick-rest");
             // VIBE_TEST_BROADPHASE=1: replay the tick against EVERY static
             // collider and report any difference from the near-set result.
@@ -787,7 +818,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             // water_river_flow, the CPU twin of what the water shader draws); a wader is pushed by
             // the part of the body that is in it.
             if (rt_.water_enabled && !fly_mode_ && !player_.swim_out.active && (player_swimming_ || pin.wade > 0.0f)) {
-                const glm::vec2 fl = water_flow_at(player_.position.x, player_.position.z, 1.2f);     // (the shallow-water solver's current round the body where it runs: water_solver.cpp)
+                const glm::vec2 fl = sys<WaterSys>().water_flow_at(player_.position.x, player_.position.z, 1.2f);     // (the shallow-water solver's current round the body where it runs: water_solver.cpp)
                 const float k = player_swimming_ ? 0.9f : 0.35f * pin.wade;
                 // (through the colliders: the current must not carry a body into a boulder or a pier)
                 if (fl.x != 0.0f || fl.y != 0.0f)
@@ -797,7 +828,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             // Frozen lake: the ice is a floor at the water level.
             if (season_w_[3] > 0.6f && !fly_mode_ && rt_.water_enabled &&
                 player_.position.y - 0.9f < rt_.water_level + water_level_off(player_.position.x, player_.position.z) + 0.02f &&
-                water_at(player_.position.x, player_.position.z)) {
+                sys<WaterSys>().water_at(player_.position.x, player_.position.z)) {
                 player_.position.y = rt_.water_level + water_level_off(player_.position.x, player_.position.z) + 0.92f;      // (the level here: the river falls, the sea lies 1 m under the datum)
                 if (player_.velocity.y < 0.0f) player_.velocity.y = 0.0f;
                 player_.on_ground = true;
@@ -807,7 +838,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 static std::vector<collision::AABB> full;
                 static uint64_t ticks = 0, bad = 0;
                 full.assign(world_.aabbs.begin(), world_.aabbs.end());
-                full.insert(full.end(), pkg_colliders().begin(), pkg_colliders().end());
+                full.insert(full.end(), sys<PackagesSys>().pkg_colliders().begin(), sys<PackagesSys>().pkg_colliders().end());
                 full.insert(full.end(), voxel_->collision_aabbs.begin(), voxel_->collision_aabbs.end());
                 const size_t full_static = full.size();
                 full.insert(full.end(), tick_aabbs_.begin() + static_cast<std::ptrdiff_t>(tick_static_count_), tick_aabbs_.end());
@@ -953,7 +984,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                         std::abs(0.5f * (o.min.z + o.max.z) - player_.position.z) < 4.0f + 0.5f * (o.max.z - o.min.z))
                         rounds.push_back(tricol::round_in_box(o.min, o.max));
             if (!fly_mode_ && !kWalkOld) {
-                const std::vector<const tricol::Mesh*>& rocks = rockf_walk_meshes();
+                const std::vector<const tricol::Mesh*>& rocks = sys<RocksSys>().rockf_walk_meshes();
                 if (!rocks.empty() || !rounds.empty()) {
                     // (the step itself: game/rock_walk.h; uphill the slope's own rise goes on top of it)
                     const float rise = was_on_ground ? game::rock_walk::uphill(player_, pre_step_position, [&](float x, float z) { return sample_terrain_height(x, z); }) : 0.0f;
@@ -977,7 +1008,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 }
             }
             if (!fly_mode_ && kWalkOld) {
-                const std::vector<const tricol::Mesh*>& rocks = rockf_walk_meshes();
+                const std::vector<const tricol::Mesh*>& rocks = sys<RocksSys>().rockf_walk_meshes();
                 if (!rocks.empty()) {
                     constexpr float kR = 0.3f, kWalkN = 0.55f, kStepDown = 0.45f;
                     const float half = game::Player::kHalfExtents.y;
@@ -1000,7 +1031,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     if (ground) { player_.on_ground = true; player_.air_jumps_left = game::Player::kAirJumps; }
                 }
             }
-            if (fly_mode_ || seat_busy() || player_swimming_ || player_.vault.active || ref_player.vault.active || sleep_busy()) {
+            if (fly_mode_ || sys<RestSys>().seat_busy() || player_swimming_ || player_.vault.active || ref_player.vault.active || sys<RestSys>().sleep_busy()) {
                 player_.traversal = {};
             } else {
                 const auto d = player_.position - pre_step_position;
@@ -1032,7 +1063,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 static const bool muted = std::getenv("VIBE_NO_STEPS") != nullptr;
                 static footsteps::Cadence cadence;
                 const float speed = glm::length(glm::vec2(player_.velocity.x,player_.velocity.z));
-                const bool moving = !muted && state_ == State::Playing && !story_active() &&
+                const bool moving = !muted && state_ == State::Playing && !sys<StorySys>().story_active() &&
                     player_.traversal.slide<=0 && !player_.traversal.bracing() && player_.on_ground &&
                     !player_swimming_ && !fly_mode_ && !body_seated_ && speed>.8f && speed<14;
                 const int variant = cadence.advance(speed,kFixedDt,moving);
@@ -1056,11 +1087,11 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                         log::infof("[steps] %s %d at %.1f m/s",footsteps::names[surface],variant+1,double(speed));
                 }
             }
-            { CPU_SCOPE("+pushes"); apply_player_pushes(pre_vel); }
+            { CPU_SCOPE("+pushes"); sys<CombatSys>().apply_player_pushes(pre_vel); }
             step_world();
-            { CPU_SCOPE("+projectiles"); update_projectiles(kFixedDt); }
-            { CPU_SCOPE("+particles"); update_particles(kFixedDt); }
-            { CPU_SCOPE("+decals"); update_decals(kFixedDt); }
+            { CPU_SCOPE("+projectiles"); sys<CombatSys>().update_projectiles(kFixedDt); }
+            { CPU_SCOPE("+particles"); sys<CombatSys>().update_particles(kFixedDt); }
+            { CPU_SCOPE("+decals"); sys<CombatSys>().update_decals(kFixedDt); }
             physics_accumulator_ -= kFixedDt;
             ++last_physics_ticks_;
         }
@@ -1074,7 +1105,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
         static const bool box_rain = std::getenv("VIBE_BOX_RAIN") != nullptr;
         while (spawn_timer_ >= interval) {
             spawn_timer_ -= interval;
-            if (box_rain) spawn_random_box();
+            if (box_rain) sys<PropsSys>().spawn_random_box();
         }
 
         pos_log_timer_ += frame_dt;
@@ -1111,8 +1142,8 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
 void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     // Voxel destruction: debounced heavy work (collapse + collision
     // rebuild) once per frame, off the per-bullet impact path.
-    { CPU_SCOPE("+uk-voxel"); process_voxel_updates(frame_dt); }
-    tick_flashlight(frame_dt);       // F key, sway, beam direction
+    { CPU_SCOPE("+uk-voxel"); sys<TowerSys>().process_voxel_updates(frame_dt); }
+    sys<CombatSys>().tick_flashlight(frame_dt);       // F key, sway, beam direction
     // Test hooks: VIBE_TEST_ZONE=<zone> paints a 70 m disc of that zone
     // 90 m ahead of the camera on frame 5; VIBE_TEST_EDIT=1 opens edit
     // mode with the zone tool (for UI captures).
@@ -1128,41 +1159,41 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
                 const float keep = terrain_brush_radius_;
                 terrain_brush_radius_ = 70.0f;
                 paint_active_ = std::clamp(std::atoi(kTestZone), 1, int(paint_.presets.size()) - 1);
-                paint_veg(false);
+                sys<PlantsSys>().paint_veg(false);
                 terrain_brush_radius_ = keep;
-                request_paint_apply(false);
+                sys<PlantsSys>().request_paint_apply(false);
             }
             if (kTestEdit) { terrain_edit_mode_ = true; terrain_brush_mode_ = TerrainBrushMode::ZonePaint; }
         }
     }
     if (veg_replant_request_ && !veg_job_active_) {
         veg_replant_request_ = false;
-        start_veg_replant();                 // placement runs in the background
+        sys<PlantsSys>().start_veg_replant();                 // placement runs in the background
     }
     // (each named in the hitch log: streaming that stalls a frame showed as "unaccounted")
-    { CPU_SCOPE("regions"); regions_update(); }                        // (regions.cpp: the height tiles round the camera; before what reads the ground)
-    { CPU_SCOPE("wv-nf"); wv_nf_poll(); }
-    { CPU_SCOPE("hw"); hw_poll(); }
-    { CPU_SCOPE("hw-objects"); hw_objects_poll(); }
-    { CPU_SCOPE("rockf"); rockf_poll(); }                            // (rock formations near the player: rock_formations_gpu.cpp)
-    { CPU_SCOPE("objects"); objects_poll(); }                        // (object fields: cells in and out round the eye - objects.cpp)
-    { CPU_SCOPE("shop"); shop_poll(); }                             // (the mart's goods near the station: shop_goods.cpp)
-    spot_tick();                                                    // (the spotters' caravan: VIBE_TEST_SPOT_BUY - spotting.cpp)
-    { CPU_SCOPE("airfield"); airfield_poll(); }                         // (the airfield's model streamed in near it: airfield.cpp)
-    { CPU_SCOPE("place packages"); pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
-    { CPU_SCOPE("power"); power_poll(); }                             // (the power station streamed in near it, the lines' nearest wires: power_station.cpp, power_lines.cpp)
-    { CPU_SCOPE("doors"); wdoor_tick(frame_dt); }                      // (every door of the world: doors.cpp)
-    { CPU_SCOPE("metal box"); strongbox_tick(frame_dt); }              // (the old cabin's metal box: places/strongbox.cpp)
-    { CPU_SCOPE("tower"); tower_tick(frame_dt); }                      // (the tower's lifts, the apartment as home: places/tower.cpp)
-    { CPU_SCOPE("sleep"); sleep_tick(frame_dt); }                      // (a bed: lying down, the night, getting up - player/sleep.cpp)
-    { CPU_SCOPE("station-detail"); stdet_poll(); }                    // (the service station's fine detail by zone, its jukebox and radio: station_detail.cpp)
-    { CPU_SCOPE("scree"); scree_poll(); }                            // (scree round the camera: scree_stream.cpp)
+    { CPU_SCOPE("regions"); sys<TerrainDataSys>().regions_update(); }                        // (regions.cpp: the height tiles round the camera; before what reads the ground)
+    { CPU_SCOPE("wv-nf"); sys<PlantsSys>().wv_nf_poll(); }
+    { CPU_SCOPE("hw"); sys<RoadFurnitureSys>().hw_poll(); }
+    { CPU_SCOPE("hw-objects"); sys<RoadFurnitureSys>().hw_objects_poll(); }
+    { CPU_SCOPE("rockf"); sys<RocksSys>().rockf_poll(); }                            // (rock formations near the player: rock_formations_gpu.cpp)
+    { CPU_SCOPE("objects"); sys<PropsSys>().objects_poll(); }                        // (object fields: cells in and out round the eye - objects.cpp)
+    { CPU_SCOPE("shop"); sys<PropsSys>().shop_poll(); }                             // (the mart's goods near the station: shop_goods.cpp)
+    sys<TownLifeSys>().spot_tick();                                                    // (the spotters' caravan: VIBE_TEST_SPOT_BUY - spotting.cpp)
+    { CPU_SCOPE("airfield"); sys<AirfieldSys>().airfield_poll(); }                         // (the airfield's model streamed in near it: airfield.cpp)
+    { CPU_SCOPE("place packages"); sys<PackagesSys>().pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
+    { CPU_SCOPE("power"); sys<PowerStationSys>().power_poll(); }                             // (the power station streamed in near it, the lines' nearest wires: power_station.cpp, power_lines.cpp)
+    { CPU_SCOPE("doors"); sys<DoorsSys>().wdoor_tick(frame_dt); }                      // (every door of the world: doors.cpp)
+    { CPU_SCOPE("metal box"); sys<StrongboxSys>().strongbox_tick(frame_dt); }              // (the old cabin's metal box: places/strongbox.cpp)
+    { CPU_SCOPE("tower"); sys<TowerSys>().tower_tick(frame_dt); }                      // (the tower's lifts, the apartment as home: places/tower.cpp)
+    { CPU_SCOPE("sleep"); sys<RestSys>().sleep_tick(frame_dt); }                      // (a bed: lying down, the night, getting up - player/sleep.cpp)
+    { CPU_SCOPE("station-detail"); sys<PowerStationSys>().stdet_poll(); }                    // (the service station's fine detail by zone, its jukebox and radio: station_detail.cpp)
+    { CPU_SCOPE("scree"); sys<RocksSys>().scree_poll(); }                            // (scree round the camera: scree_stream.cpp)
     { CPU_SCOPE("+uk-river"); river_stream::poll(allocator_, player_.eye_position(), globe::current().home, rt_.water_level, std::clamp(rt_.terrain_raymarch_octaves, 4, 24)); }   // (the river's plants beyond the home tile)
     if (veg_job_active_ && veg_job_.valid() &&
         veg_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         VegJobResult r = veg_job_.get();
         veg_job_active_ = false;
-        finish_veg_replant(std::move(r));
+        sys<PlantsSys>().finish_veg_replant(std::move(r));
         // Ground cover depends on where the tree crowns are - but that
         // rebuild stalls the game for most of a second, so while editing
         // it waits until edit mode is left.
@@ -1175,13 +1206,13 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     }
     if (scatter_rebuild_request_) {
         scatter_rebuild_request_ = false;
-        rebuild_scatter();
+        sys<PlantsSys>().rebuild_scatter();
     }
 
     // Castle gate animation — proximity trigger + lerp toward target
     // angles. Runs once per frame (the lerp is dt-relative so it's
     // not tied to the physics fixed-step).
-    { CPU_SCOPE("+uk-doors"); update_doors(frame_dt); }
+    { CPU_SCOPE("+uk-doors"); sys<PropsSys>().update_doors(frame_dt); }
 
     // Recompute the sun shadow-map light view-proj before update_scene_ubo
     // so the matrix copied into the UBO this frame matches the geometry
@@ -1234,9 +1265,9 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     // Lazy-build for the rasterised mesh/chunks/grass — only fires
     // the first time the user toggles a raymarch flag off (init
     // skips the build when raymarch is on to save VRAM).
-    if (!rt_.terrain_raymarch_enabled) ensure_terrain_raster_built();
+    if (!rt_.terrain_raymarch_enabled) sys<TerrainDataSys>().ensure_terrain_raster_built();
     if (rt_.grass_enabled && !rt_.grass_raymarch_enabled) {
-        ensure_grass_raster_built();
+        sys<TerrainDataSys>().ensure_grass_raster_built();
     }
     // Prepare output views before choosing the source for this entire frame.
     { CPU_SCOPE("+uk-upscale"); rewrite_compose_image_bindings(true); }
@@ -1244,7 +1275,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("+uk-cloud"); ensure_cloud_target(); }
     // Day / night clock + weather drive the sun, sky, clouds, fog and wind.
     { CPU_SCOPE("env"); apply_environment(state_ == State::Playing ? frame_dt : 0.0f); }
-    story_env();                       // (story/story.cpp: a story scene's sun, clouds and haze over the clock's and the weather's)
+    sys<StorySys>().story_env();                       // (story/story.cpp: a story scene's sun, clouds and haze over the clock's and the weather's)
     { CPU_SCOPE("+uk-horizon"); tick_sun_horizon(); }      // far-mountain sun shadow follows the light
 
     // Heightmap-shadow texture is sampled by cube.frag's mesh-terrain
@@ -1271,10 +1302,10 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
         const glm::vec3 cur_sun(std::sin(y_rad) * std::cos(p_rad), std::sin(p_rad),
                                 std::cos(y_rad) * std::cos(p_rad));
         vkDeviceWaitIdle(device_);
-        destroy_terrain_aux_texture();
-        init_terrain_aux_texture();
-        refresh_terrain_blas();
-        refresh_terrain_collision();
+        sys<TerrainDataSys>().destroy_terrain_aux_texture();
+        sys<TerrainDataSys>().init_terrain_aux_texture();
+        sys<TerrainDataSys>().refresh_terrain_blas();
+        sys<TerrainDataSys>().refresh_terrain_collision();
         enqueue_terrain_shadow_rebake(cur_sun);
         log::info("[shadow] full re-bake requested from the menu");
     }
@@ -1284,25 +1315,25 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     // dim*dim*4 bytes; happens only on the frame the dirty bit
     // is set, not every frame the brush is held.
     if (terrain_height_dirty_) {
-        terrain_bake_invalidate();          // (the baked ground texture shows the ground as it was)
-        refresh_terrain_height_texture();
-        refresh_terrain_height_full_texture();
+        sys<TerrainDataSys>().terrain_bake_invalidate();          // (the baked ground texture shows the ground as it was)
+        sys<TerrainDataSys>().refresh_terrain_height_texture();
+        sys<TerrainDataSys>().refresh_terrain_height_full_texture();
     }
     // Reupload grass eligibility mask if a GrassAdd/GrassRemove
     // stroke modified the CPU mirror this frame. Same one-shot
     // upload pattern as the heightmap delta texture above.
     if (grass_mask_dirty_) {
-        reupload_grass_mask();
+        sys<TerrainDataSys>().reupload_grass_mask();
     }
     // Audio listener follows the camera. Reaping drained one-shots
     // also runs here so the active-voice list stays small.
     if (audio_) {
         { CPU_SCOPE("+uk-listener"); world_sound_->set_listener(player_.eye_position(), player_.forward()); }
         world_sound_->player_health(mp_ ? mp_->health : 0.f);
-        { CPU_SCOPE("+uk-car-audio"); car_audio_tick(last_frame_dt_); }
+        { CPU_SCOPE("+uk-car-audio"); sys<CarSoundSys>().car_audio_tick(last_frame_dt_); }
     }
-    car_horn_tick(last_frame_dt_);         // (the horns: vehicles/car_horn.cpp)
-    car_lamps_tick(last_frame_dt_);        // (every car's lamp sections: car_lamps.cpp)
+    sys<CarSoundSys>().car_horn_tick(last_frame_dt_);         // (the horns: vehicles/car_horn.cpp)
+    sys<CarLampsSys>().car_lamps_tick(last_frame_dt_);        // (every car's lamp sections: car_lamps.cpp)
 }
 
 } // namespace vibe

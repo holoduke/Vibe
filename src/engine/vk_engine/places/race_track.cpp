@@ -22,6 +22,7 @@
 //
 // Hooks: VIBE_NO_TRACK=1 (no track at all: engine/race_track.cpp home), VIBE_LOG_TRACK=1 (what was handed over).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/race_game.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/roadside_props.h"
@@ -91,7 +92,7 @@ struct Piece { std::vector<std::pair<std::string, const game::LevelMesh*>> mats;
 
 }  // namespace
 
-void VulkanEngine::place_race_track() {
+void RaceGameSys::place_race_track() {
     const race_track::Track* T = race_track::home();
     if (!T) return;
     const places::Place* pl = places::home().find("race_track");
@@ -116,12 +117,12 @@ void VulkanEngine::place_race_track() {
         P.mats.push_back({ mat, &g.mesh });
         P.lo = glm::min(P.lo, g.mesh.bmin); P.hi = glm::max(P.hi, g.mesh.bmax);
     }
-    const float wl = rt_.water_level;
+    const float wl = eng.rt_.water_level;
     // The ground a tyre stack stands on: the land as the game has it now and the track's own delta - the same sum
     // whether the track's tiles are in yet or not.
     auto ground = [&](float x, float z) { return world_ground_height(x, z, wl, 9) - region::ground_delta(x, z) + race_track::delta(*T, x, z); };
     const glm::vec3 o = pl->at;
-    const size_t cols0 = world_.aabbs.size();
+    const size_t cols0 = eng.world_.aabbs.size();
     int loose = 0, walls = 0, unknown = 0;
     const std::string_view t = side.text();
     for (size_t a = 0; a < t.size();) {
@@ -141,7 +142,7 @@ void VulkanEngine::place_race_track() {
             std::vector<game::LevelMesh> ms;
             for (const auto& [mat, src_m] : P.mats) ms.push_back(*src_m);
             if (kind==int(prop_break::Kind::AwningLeg)) {
-                roadside::add_awning(world_,ms,{at.x,y-.1f,at.y},{fx,0,fz},{-fz,0,fx});
+                roadside::add_awning(eng.world_,ms,{at.x,y-.1f,at.y},{fx,0,fz},{-fz,0,fx});
                 ++loose;
                 continue;
             }
@@ -153,19 +154,19 @@ void VulkanEngine::place_race_track() {
                 const float r = 0.25f * ((P.hi.x - P.lo.x) + (P.hi.z - P.lo.z));
                 const glm::vec2 mid = 0.5f * (lo + hi);
                 lo = glm::max(lo, mid - glm::vec2(r)); hi = glm::min(hi, mid + glm::vec2(r));
-                col = int(world_.aabbs.size());
-                world_.aabbs.push_back({ glm::vec3(lo.x, y - 0.3f, lo.y), glm::vec3(hi.x, y + lift + P.hi.y, hi.y) });
+                col = int(eng.world_.aabbs.size());
+                eng.world_.aabbs.push_back({ glm::vec3(lo.x, y - 0.3f, lo.y), glm::vec3(hi.x, y + lift + P.hi.y, hi.y) });
             }
             roadside::track_add(prop_break::Source(src), prop_break::Kind(kind), name, ms, glm::vec3(at.x, y - 0.05f + lift, at.y), glm::vec3(fwd.x, 0.0f, fwd.y), glm::vec3(right.x, 0.0f, right.y), col, lift);
             ++loose;
         } else if (std::sscanf(ln.c_str(), "tyres %f %f %f %f %f", &x, &z, &fx, &fz, &sd) == 5) {
             // A PIECE OF TYRE WALL: loose stacks of real tyres that a car scatters (places/tyre_walls.cpp)
-            tyre_walls::add(glm::vec2(o.x + x, o.z + z), glm::vec2(fx, fz), sd, [](float gx, float gz, const void* c) { return (*static_cast<const decltype(ground)*>(c))(gx, gz); }, &ground, world_.aabbs);
+            tyre_walls::add(glm::vec2(o.x + x, o.z + z), glm::vec2(fx, fz), sd, [](float gx, float gz, const void* c) { return (*static_cast<const decltype(ground)*>(c))(gx, gz); }, &ground, eng.world_.aabbs);
             ++walls;
         }
     }
     minigame_place();      // (the race's pit and its spots: places/race_game.cpp)
-    log::infof("[track] '%s': %.0f m a lap; handed over from the package race_track: %d things that break, %d tyre wall pieces, %zu walkers' boxes%s", T->name.c_str(), double(T->length), loose, walls, world_.aabbs.size() - cols0,
+    log::infof("[track] '%s': %.0f m a lap; handed over from the package race_track: %d things that break, %d tyre wall pieces, %zu walkers' boxes%s", T->name.c_str(), double(T->length), loose, walls, eng.world_.aabbs.size() - cols0,
                unknown ? " - SOME PIECES ARE NOT IN THE KIT (assets/track/kit.mesh, dress.mesh older than track.col?)" : "");
     if (t_log())
         for (const race_track::Lip& l : race_track::lips(*T)) {

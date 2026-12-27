@@ -791,6 +791,9 @@ void main() {
 // where clouds.comp rendered them over geometry: camera above the layer's
 // base, far geometry (not the weapon in the hand, not the sky - the sky fill
 // has done that).
+// The cloud's own motion goes with it: with the sea's, far below it, the upscaler and the generated frames put a cloud where it
+// was not, and it jerked in flight.
+layout(location = 1) out vec4 outCloudMotion;       // (a: how much of it replaces the land's)
 void main() {
     float alt_m = (pc.atmo.z - 6360.0) * 1000.0;
     float depth = dz_std(texelFetch(history_depth, ivec2(gl_FragCoord.xy), 0).r);
@@ -807,19 +810,15 @@ void main() {
         float land_alt = alt_m + dir.y * t + t * t * (1.0 - dir.y * dir.y) / (2.0 * 6.36e6);
         if (land_alt < u_exposure.misc2.x + 20.0) discard;
     }
-    vec4 cl = textureLod(u_clouds, cuv, 0.0);
-    if (alt_m > u_exposure.misc.x) {
-        // From above the layer its far clouds come out of the march in coarse blocks: a small
-        // tent filter here (inside the layer the clouds are near and need none).
-        vec2 ts = 1.5 / vec2(textureSize(u_clouds, 0));
-        cl *= 4.0;
-        for (int j = -1; j <= 1; ++j)
-            for (int i = -1; i <= 1; ++i)
-                if (i != 0 || j != 0) cl += textureLod(u_clouds, cuv + vec2(i, j) * ts, 0.0) * ((i == 0 || j == 0) ? 2.0 : 1.0);
-        cl /= 16.0;
-    }
+    vec4 cl = alt_m < u_exposure.misc2.x ? textureLod(u_clouds, cuv, 0.0) : sky_cloud(cuv);
     if (cl.a <= 0.0) discard;
     outColor = cl;
+    {
+        vec3 dir = view_ray(cuv);
+        float near_ = textureLod(u_cloud_near, cuv, 0.0).r * dot(dir, view_ray(vec2(0.5)));
+        vec4 pclip = u_exposure.sky_prev0 * dir.x + u_exposure.sky_prev1 * dir.y + u_exposure.sky_prev2 * dir.z + u_exposure.sky_prev3 * near_;
+        outCloudMotion = pclip.w > 1e-6 ? vec4(cuv - (pclip.xy / pclip.w * 0.5 + 0.5), 0.0, smoothstep(0.25, 0.6, cl.a)) : vec4(0.0);
+    }
 }
 #elif defined(SUN_SHAFTS)
 // Sun shafts at render resolution, before the upscaler (additive). The same
@@ -1201,6 +1200,13 @@ void main() {
                 // terrain underneath. Resolve both shares with the same
                 // radiance there. Leave silhouettes in front of it alone.
                 float nearest = min(min(center_depth.x,center_depth.y),min(center_depth.z,center_depth.w));
+                // (The upscaler spreads the last row of dark sea over its neighbours, where every tap of this pixel says sky:
+                //  a dashed dark line along the horizon from high up. Look a pixel further.)
+                if (edge_w > 0. && alt_m > 1200. && nearest >= .9999999) {
+                    vec2 one = 1.6 / vec2(textureSize(history_depth, 0));
+                    nearest = min(dz_std(textureLod(history_depth, sample_uv + vec2(0., one.y), 0.).r),
+                                  dz_std(textureLod(history_depth, sample_uv - vec2(0., one.y), 0.).r));
+                }
                 bool rim = edge_w > 0. && nearest >= .99998 && nearest < .9999999 && alt_m > 1200.;
                 if (wf > 0.0 && (obj_w > 0. || rim)) {
                     // Into the far field's LAND, and only as far as that has come in (100 - 220 m: on the
@@ -1716,6 +1722,12 @@ void main() {
         // band at several hundred nits - in the picture (and the screenshots, which clip above paper white) the same white.
         // The sky's share of a pixel keeps the SDR grading (paper-relative: a bright, graded haze); only the sun and the glow
         // round it (about 6 degrees) are still expanded. Geometry is untouched.
+        // (The clouds in front of land and sea are the sky's as well, 2026-12-27: seen from the air they were burnt out to a
+        //  flat white, with a step along the horizon where the same cloud went on before the sky.)
+        float cloud_w = 0.0;
+        if (!uw && pc.atmo.x > 1.5 && depth > 0.9995 && edge_w < 1.0 && (pc.atmo.z - 6360.0) * 1000.0 > u_exposure.misc2.x)
+            cloud_w = (1.0 - edge_w) * textureLod(u_clouds, sample_uv, 0.0).a;
+        planet_w = max(planet_w, cloud_w);
         if (edge_w + planet_w > 0.0) {
             float sun_k = smoothstep(0.995, 0.99996, dot(view_ray(gl_FragCoord.xy * pc.viewport.zw), normalize(pc.sun_dir.xyz)));
             P = mix(P, mix(1.0, P, sun_k), clamp(edge_w + planet_w, 0.0, 1.0));

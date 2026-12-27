@@ -12,6 +12,7 @@
 #include "engine/startup_cache.h"
 #include "engine/startup_jobs.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/world_textures.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/gltf_loader.h"
@@ -109,7 +110,7 @@ uint64_t bytes(VmaAllocator alloc) {
 }
 }  // namespace nheight
 
-void VulkanEngine::init_skybox() {
+void WorldTexturesSys::init_skybox() {
     // EXR first — keeps real sun radiance so the bloom pass naturally produces
     // a glaring sun disc. Falls back to the LDR JPG if EXR is missing or
     // tinyexr can't decode it. Engine is invoked from build/ on Windows but
@@ -123,11 +124,11 @@ void VulkanEngine::init_skybox() {
         "../../assets/sky/MorningSkyHDRI002B_4K_TONEMAPPED.jpg",
     };
     for (const char* path : kSkyboxCandidates) {
-        skybox_ = load_skybox(device_, allocator_, graphics_queue_,
-                              graphics_queue_family_, path);
-        if (skybox_.image != VK_NULL_HANDLE) break;
+        eng.skybox_ = load_skybox(eng.device_, eng.allocator_, eng.graphics_queue_,
+                              eng.graphics_queue_family_, path);
+        if (eng.skybox_.image != VK_NULL_HANDLE) break;
     }
-    if (skybox_.image == VK_NULL_HANDLE) {
+    if (eng.skybox_.image == VK_NULL_HANDLE) {
         log::info("[skybox] no asset loaded — creating 1x1 placeholder so the "
                   "compose descriptor stays bound");
         // Build a 1x1 black image manually (cheap fallback).
@@ -145,19 +146,19 @@ void VulkanEngine::init_skybox() {
         ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateImage(allocator_, &ici, &aci,
-                                 &skybox_.image, &skybox_.alloc, nullptr),
+        vk_check(vmaCreateImage(eng.allocator_, &ici, &aci,
+                                 &eng.skybox_.image, &eng.skybox_.alloc, nullptr),
                  "skybox dummy image");
 
         VkImageViewCreateInfo vci{};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        vci.image = skybox_.image;
+        vci.image = eng.skybox_.image;
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
         vci.format = VK_FORMAT_R8G8B8A8_SRGB;
         vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         vci.subresourceRange.baseMipLevel = 0; vci.subresourceRange.levelCount = 1;
         vci.subresourceRange.baseArrayLayer = 0; vci.subresourceRange.layerCount = 1;
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &skybox_.view),
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.skybox_.view),
                  "skybox dummy view");
 
         VkSamplerCreateInfo si{};
@@ -166,15 +167,15 @@ void VulkanEngine::init_skybox() {
         si.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         si.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &skybox_.sampler),
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &eng.skybox_.sampler),
                  "skybox dummy sampler");
 
-        skybox_.width = 1; skybox_.height = 1;
-        skybox_.sun_direction = glm::vec3(0.45f, 0.7f, 0.55f);
+        eng.skybox_.width = 1; eng.skybox_.height = 1;
+        eng.skybox_.sun_direction = glm::vec3(0.45f, 0.7f, 0.55f);
 
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
+        vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
                                 [&](VkCommandBuffer cb) {
-            vkinit::transition_image(cb, skybox_.image,
+            vkinit::transition_image(cb, eng.skybox_.image,
                                      VK_IMAGE_LAYOUT_UNDEFINED,
                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         });
@@ -182,18 +183,18 @@ void VulkanEngine::init_skybox() {
         // Real asset loaded — sync the directional-light angles to the
         // brightest pixel in the panorama so cast shadows match the visible
         // sun.
-        glm::vec3 d = glm::normalize(skybox_.sun_direction);
+        glm::vec3 d = glm::normalize(eng.skybox_.sun_direction);
         float pitch_deg = glm::degrees(std::asin(glm::clamp(d.y, -1.0f, 1.0f)));
         float yaw_deg = glm::degrees(std::atan2(d.x, d.z));
-        rt_.sun_pitch_deg = pitch_deg;
-        rt_.sun_yaw_deg = yaw_deg;
+        eng.rt_.sun_pitch_deg = pitch_deg;
+        eng.rt_.sun_yaw_deg = yaw_deg;
         log::infof("[skybox] sun synced to UI: pitch=%.1f° yaw=%.1f°",
                    pitch_deg, yaw_deg);
     }
 }
 
-void VulkanEngine::destroy_skybox_resources() {
-    destroy_skybox(device_, allocator_, skybox_);
+void WorldTexturesSys::destroy_skybox_resources() {
+    destroy_skybox(eng.device_, eng.allocator_, eng.skybox_);
 }
 
 // Resolve "assets/tex/<tail>" trying the three roots the engine
@@ -243,8 +244,8 @@ const char* kWorldSpomPaths[] = {
 };
 }  // namespace
 
-void VulkanEngine::start_world_texture_decodes() {
-    tex_stream_opt_in();        // (which textures start with their small levels only: tex_stream_gpu.cpp)
+void WorldTexturesSys::start_world_texture_decodes() {
+    eng.tex_stream_opt_in();        // (which textures start with their small levels only: tex_stream_gpu.cpp)
     // The 4K HDR sky decode (~0.4 s) overlaps world generation too.
     skybox_prefetch("assets/sky/MorningSkyHDRI002B_4K_HDR.exr");
     // Resolve paths NOW on the main thread (filesystem access is fast)
@@ -255,17 +256,17 @@ void VulkanEngine::start_world_texture_decodes() {
         paths.push_back(resolve_tex_path(kWorldTexSpecs[i].color_jpg));
         paths.push_back(resolve_tex_path(kWorldTexSpecs[i].normal_jpg));
     }
-    world_tex_decode_handle_ = start_background_decode(paths);
+    eng.world_tex_decode_handle_ = start_background_decode(paths);
 
     std::vector<std::string> spom_paths;
     spom_paths.reserve(4);
     for (int i = 0; i < 4; ++i) {
         spom_paths.push_back(resolve_tex_path(kWorldSpomPaths[i]));
     }
-    world_spom_decode_handle_ = start_background_decode(spom_paths);
+    eng.world_spom_decode_handle_ = start_background_decode(spom_paths);
 }
 
-void VulkanEngine::init_textures() {
+void WorldTexturesSys::init_textures() {
     leaf_prep_start();       // (the leaf atlas + the tree impostors, on a worker: taken in load_foliage_textures)
     auto wtm_ = [t_prev = std::chrono::steady_clock::now()](int line) mutable {
         static const bool li = std::getenv("VIBE_LOG_INIT") != nullptr;
@@ -289,7 +290,7 @@ void VulkanEngine::init_textures() {
         // texture.cpp generates — eliminates far-distance moiré and halves
         // average sample bandwidth on receding floors/walls.
         si.maxLod = VK_LOD_CLAMP_NONE;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &texture_sampler_),
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &eng.texture_sampler_),
                  "texture sampler");
     } TTM();
 
@@ -308,8 +309,8 @@ void VulkanEngine::init_textures() {
         std::string p = resolve_path(tail);
         if (!p.empty()) {
             Texture2D r = upload_texture_from_file(
-                device_, allocator_, graphics_queue_,
-                graphics_queue_family_, p, fmt);
+                eng.device_, eng.allocator_, eng.graphics_queue_,
+                eng.graphics_queue_family_, p, fmt);
             if (r.ok) {
                 TextureSlot s{};
                 s.image = r.image; s.alloc = r.alloc; s.view = r.view;
@@ -348,9 +349,9 @@ void VulkanEngine::init_textures() {
                             items[i].first.c_str());
                 continue;
             }
-            Texture2D r = upload_decoded_pixels(device_, allocator_,
-                                                  graphics_queue_,
-                                                  graphics_queue_family_,
+            Texture2D r = upload_decoded_pixels(eng.device_, eng.allocator_,
+                                                  eng.graphics_queue_,
+                                                  eng.graphics_queue_family_,
                                                   std::move(cpu),
                                                   items[i].second);
             if (r.ok) {
@@ -396,8 +397,8 @@ void VulkanEngine::init_textures() {
     // remain — saves another ~1s over the pure-batched approach.
     {
         std::vector<TextureCpuPixels> cpu =
-            finish_background_decode(world_tex_decode_handle_);
-        world_tex_decode_handle_ = {};
+            finish_background_decode(eng.world_tex_decode_handle_);
+        eng.world_tex_decode_handle_ = {};
         for (int i = 0; i < kFileTextureCount; ++i) {
             const int ci = i * 2 + 0, ni = i * 2 + 1;
             // Re-do the path probe-log on miss so users still see which
@@ -407,15 +408,15 @@ void VulkanEngine::init_textures() {
                 log::warnf("[texture] %s missing on every probe path",
                             specs[i].color_jpg);
             } else {
-                Texture2D r = upload_decoded_pixels(device_, allocator_,
-                                                     graphics_queue_,
-                                                     graphics_queue_family_,
+                Texture2D r = upload_decoded_pixels(eng.device_, eng.allocator_,
+                                                     eng.graphics_queue_,
+                                                     eng.graphics_queue_family_,
                                                      std::move(cpu[ci]),
                                                      VK_FORMAT_R8G8B8A8_SRGB);
                 if (r.ok) {
                     TextureSlot s{};
                     s.image = r.image; s.alloc = r.alloc; s.view = r.view;
-                    albedo_textures_[i] = s;
+                    eng.albedo_textures_[i] = s;
                 }
             }
             if (cpu.size() <= static_cast<size_t>(ni) ||
@@ -423,15 +424,15 @@ void VulkanEngine::init_textures() {
                 log::warnf("[texture] %s missing on every probe path",
                             specs[i].normal_jpg);
             } else {
-                Texture2D r = upload_decoded_pixels(device_, allocator_,
-                                                     graphics_queue_,
-                                                     graphics_queue_family_,
+                Texture2D r = upload_decoded_pixels(eng.device_, eng.allocator_,
+                                                     eng.graphics_queue_,
+                                                     eng.graphics_queue_family_,
                                                      std::move(cpu[ni]),
                                                      VK_FORMAT_R8G8B8A8_UNORM);
                 if (r.ok) {
                     TextureSlot s{};
                     s.image = r.image; s.alloc = r.alloc; s.view = r.view;
-                    normal_textures_[i] = s;
+                    eng.normal_textures_[i] = s;
                 }
             }
         }
@@ -451,23 +452,23 @@ void VulkanEngine::init_textures() {
     // early-kickoff handle. Just upload the finished CPU buffers.
     {
         std::vector<TextureCpuPixels> cpu =
-            finish_background_decode(world_spom_decode_handle_);
-        world_spom_decode_handle_ = {};
+            finish_background_decode(eng.world_spom_decode_handle_);
+        eng.world_spom_decode_handle_ = {};
         for (int i = 0; i < 4; ++i) {
             if (cpu.size() <= static_cast<size_t>(i) || !cpu[i].loaded()) {
                 log::warnf("[texture] %s missing on every probe path",
                             kWorldSpomPaths[i]);
                 continue;
             }
-            Texture2D r = upload_decoded_pixels(device_, allocator_,
-                                                  graphics_queue_,
-                                                  graphics_queue_family_,
+            Texture2D r = upload_decoded_pixels(eng.device_, eng.allocator_,
+                                                  eng.graphics_queue_,
+                                                  eng.graphics_queue_family_,
                                                   std::move(cpu[i]),
                                                   VK_FORMAT_R8G8B8A8_UNORM);
             if (r.ok) {
                 TextureSlot s{};
                 s.image = r.image; s.alloc = r.alloc; s.view = r.view;
-                spom_height_textures_[i] = s;
+                eng.spom_height_textures_[i] = s;
             }
         }
     } TTM();
@@ -500,8 +501,8 @@ void VulkanEngine::init_textures() {
         std::string p = resolve_grass_path(tail);
         if (!p.empty()) {
             Texture2D r = upload_texture_from_file(
-                device_, allocator_, graphics_queue_,
-                graphics_queue_family_, p, fmt);
+                eng.device_, eng.allocator_, eng.graphics_queue_,
+                eng.graphics_queue_family_, p, fmt);
             if (r.ok) {
                 TextureSlot s{};
                 s.image = r.image; s.alloc = r.alloc; s.view = r.view;
@@ -554,8 +555,8 @@ void VulkanEngine::init_textures() {
                     stbi_image_free(ao_px);
                 }
                 Texture2D r = upload_texture_from_pixels(
-                    device_, allocator_, graphics_queue_,
-                    graphics_queue_family_, alb_px, aw, ah,
+                    eng.device_, eng.allocator_, eng.graphics_queue_,
+                    eng.graphics_queue_family_, alb_px, aw, ah,
                     VK_FORMAT_R8G8B8A8_SRGB, "stylized-grass1_albedo*AO");
                 stbi_image_free(alb_px);
                 if (r.ok) {
@@ -579,23 +580,23 @@ void VulkanEngine::init_textures() {
     // avoid leaking before overwriting. If the disk asset failed to load
     // (probe miss) we keep the procedural fallback intact.
     auto kill_slot = [&](TextureSlot& s) {
-        if (s.image) texture_upload_batch_sync(device_, allocator_, graphics_queue_);   // may be mid-upload
-        if (s.view)  vkDestroyImageView(device_, s.view, nullptr);
-        if (s.image) vmaDestroyImage(allocator_, s.image, s.alloc);
+        if (s.image) texture_upload_batch_sync(eng.device_, eng.allocator_, eng.graphics_queue_);   // may be mid-upload
+        if (s.view)  vkDestroyImageView(eng.device_, s.view, nullptr);
+        if (s.image) vmaDestroyImage(eng.allocator_, s.image, s.alloc);
         s = {};
     };
     if (sg_alb.image) {
-        kill_slot(albedo_textures_[kTexGrass]);
-        albedo_textures_[kTexGrass] = sg_alb;
+        kill_slot(eng.albedo_textures_[kTexGrass]);
+        eng.albedo_textures_[kTexGrass] = sg_alb;
     } TTM();
     if (sg_nrm.image) {
-        kill_slot(normal_textures_[kTexGrass]);
-        normal_textures_[kTexGrass] = sg_nrm;
+        kill_slot(eng.normal_textures_[kTexGrass]);
+        eng.normal_textures_[kTexGrass] = sg_nrm;
     } TTM();
     // SPOM slot 4 is the stylized-grass height. Always populated; cube.frag's
     // height_idx_for_albedo() returns 4 for albedo idx kTexGrass, and the
     // .tese reads it through u_height[4] for vertex displacement.
-    spom_height_textures_[4] = sg_h;
+    eng.spom_height_textures_[4] = sg_h;
 
     // Restore the rocky-rugged-terrain PNG on the ROCK slot (kTexRock).
     // The user originally asked for this asset; the earlier integration
@@ -619,8 +620,8 @@ void VulkanEngine::init_textures() {
         std::string p = resolve_rock_path(tail);
         if (!p.empty()) {
             Texture2D r = upload_texture_from_file(
-                device_, allocator_, graphics_queue_,
-                graphics_queue_family_, p, fmt);
+                eng.device_, eng.allocator_, eng.graphics_queue_,
+                eng.graphics_queue_family_, p, fmt);
             if (r.ok) {
                 TextureSlot s{};
                 s.image = r.image; s.alloc = r.alloc; s.view = r.view;
@@ -641,8 +642,8 @@ void VulkanEngine::init_textures() {
     // per-pixel SPOM bump where the visible STONES are (not where the
     // grass-height noise wanted them).
     if (rr_h.image) {
-        kill_slot(spom_height_textures_[5]);
-        spom_height_textures_[5] = rr_h;
+        kill_slot(eng.spom_height_textures_[5]);
+        eng.spom_height_textures_[5] = rr_h;
     } TTM();
     // Rocky-rugged goes into the GRASS-BAND NON-MASK FALLBACK slot
     // (kTexProcGrass / slot 12). cube.frag's grass splat lerps:
@@ -652,12 +653,12 @@ void VulkanEngine::init_textures() {
     // as rocky ground -- which is what the user wants visible.
     // Cliffs / steep slopes keep the procedural rock at kTexRock.
     if (rr_alb.image) {
-        kill_slot(albedo_textures_[kTexProcGrass]);
-        albedo_textures_[kTexProcGrass] = rr_alb;
+        kill_slot(eng.albedo_textures_[kTexProcGrass]);
+        eng.albedo_textures_[kTexProcGrass] = rr_alb;
     } TTM();
     if (rr_nrm.image) {
-        kill_slot(normal_textures_[kTexProcGrass]);
-        normal_textures_[kTexProcGrass] = rr_nrm;
+        kill_slot(eng.normal_textures_[kTexProcGrass]);
+        eng.normal_textures_[kTexProcGrass] = rr_nrm;
     } TTM();
 
     load_terrain_pbr_overrides(); TTM();
@@ -678,16 +679,16 @@ void VulkanEngine::init_textures() {
 // Foliage textures (assets/foliage): the leaf / needle card atlas (RGBA,
 // alpha = coverage) and tree bark. The bark ships as albedo only; its
 // The vegetation cover map (see load_foliage_textures): 2048 x 2048 RGBA8.
-std::vector<unsigned char> VulkanEngine::bake_veg_shade_pixels() const {
+std::vector<unsigned char> WorldTexturesSys::bake_veg_shade_pixels() const {
     const int N = 2048;
     std::vector<float> cov(size_t(N) * N, 0.0f);
     std::vector<float> con(size_t(N) * N, 0.0f);     // (the conifers' crowns alone, unblurred: G - the debris under them, tuft_place.comp)
-    for (const VegInstance& vi : veg_inst_cpu_) {
+    for (const VegInstance& vi : eng.veg_inst_cpu_) {
         const size_t a = size_t(vi.rot_arch_phase.y + 0.5f);
-        if (a >= veg_arch_.size() || vi.pos_scale.w <= 0.0f) continue;
-        const int sp = veg_arch_[a].species;
+        if (a >= eng.veg_arch_.size() || vi.pos_scale.w <= 0.0f) continue;
+        const int sp = eng.veg_arch_[a].species;
         if (sp > 2) continue;                                   // rocks cast no litter
-        const float r = std::max(veg_arch_[a].radius * vi.pos_scale.w * (sp == 2 ? 1.25f : 0.95f), 1.0f);
+        const float r = std::max(eng.veg_arch_[a].radius * vi.pos_scale.w * (sp == 2 ? 1.25f : 0.95f), 1.0f);
         const float k = sp == 2 ? 0.55f : 1.0f;
         const float cx = vi.pos_scale.x + 1024.0f, cz = vi.pos_scale.z + 1024.0f;
         const int x0 = std::max(0, int(cx - r)), x1 = std::min(N - 1, int(cx + r) + 1);
@@ -724,10 +725,10 @@ std::vector<unsigned char> VulkanEngine::bake_veg_shade_pixels() const {
     // moss, no turf, no hummocks (terrain_rm_main_ground.glsl / _light.glsl) - and no grass grows (tuft_place.comp).
     std::vector<float> foot(size_t(N) * N, 0.0f);
     static const bool no_rings = std::getenv("VIBE_NO_ROOT_RINGS") != nullptr;
-    for (const VegInstance& vi : veg_inst_cpu_) {
+    for (const VegInstance& vi : eng.veg_inst_cpu_) {
         const size_t a = size_t(vi.rot_arch_phase.y + 0.5f);
-        if (no_rings || a >= veg_arch_.size() || vi.pos_scale.w <= 0.0f || vi.rot_arch_phase.z < -0.5f || veg_arch_[a].foot <= 0.0f) continue;
-        const float r = veg_arch_[a].foot * vi.pos_scale.w, inner = 0.45f * r, outer = r + 1.2f;
+        if (no_rings || a >= eng.veg_arch_.size() || vi.pos_scale.w <= 0.0f || vi.rot_arch_phase.z < -0.5f || eng.veg_arch_[a].foot <= 0.0f) continue;
+        const float r = eng.veg_arch_[a].foot * vi.pos_scale.w, inner = 0.45f * r, outer = r + 1.2f;
         const float cx = vi.pos_scale.x + 1024.0f, cz = vi.pos_scale.z + 1024.0f;
         const int x0 = std::max(0, int(cx - outer)), x1 = std::min(N - 1, int(cx + outer) + 1);
         const int z0 = std::max(0, int(cz - outer)), z1 = std::min(N - 1, int(cz + outer) + 1);
@@ -751,24 +752,24 @@ std::vector<unsigned char> VulkanEngine::bake_veg_shade_pixels() const {
 
 // After the vegetation was re-planted (editor): bake again and swap the texture in.
 // The caller has waited for the device to be idle.
-void VulkanEngine::rebake_veg_shade() {
-    if (veg_inst_cpu_.empty() || !scene_desc_set_) return;
+void WorldTexturesSys::rebake_veg_shade() {
+    if (eng.veg_inst_cpu_.empty() || !eng.scene_desc_set_) return;
     const std::vector<unsigned char> px = bake_veg_shade_pixels();
-    Texture2D t = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+    Texture2D t = upload_texture_from_pixels(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                                              px.data(), 2048, 2048, VK_FORMAT_R8G8B8A8_UNORM, "veg_shade");
     if (!t.ok) return;
-    texture_upload_batch_sync(device_, allocator_, graphics_queue_);
-    TextureSlot old = albedo_textures_[kTexVegShade];
-    albedo_textures_[kTexVegShade] = { t.image, t.alloc, t.view };
-    VkDescriptorImageInfo ii{ material_sampler(), t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    texture_upload_batch_sync(eng.device_, eng.allocator_, eng.graphics_queue_);
+    TextureSlot old = eng.albedo_textures_[kTexVegShade];
+    eng.albedo_textures_[kTexVegShade] = { t.image, t.alloc, t.view };
+    VkDescriptorImageInfo ii{ eng.material_sampler(), t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = scene_desc_set_; w.dstBinding = 3; w.dstArrayElement = uint32_t(kTexVegShade); w.descriptorCount = 1;
+    w.dstSet = eng.scene_desc_set_; w.dstBinding = 3; w.dstArrayElement = uint32_t(kTexVegShade); w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &ii;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-    if (old.view) vkDestroyImageView(device_, old.view, nullptr);
-    if (old.image) vmaDestroyImage(allocator_, old.image, old.alloc);
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+    if (old.view) vkDestroyImageView(eng.device_, old.view, nullptr);
+    if (old.image) vmaDestroyImage(eng.allocator_, old.image, old.alloc);
 }
 
 // normal map (height in alpha) is derived from the luminance.
@@ -1013,8 +1014,8 @@ unsigned char* early_img_load(const char* path, int* w, int* h, int* c, int req)
 // AT THE GAME'S VERY START, before the graphics device is made (3.5 s in the driver, the
 // processor idle): what needs only the disk and the processor is begun on the workers - the
 // leaf atlas's sheet and the buildings' 19 textures. Taken in load_foliage_textures.
-void VulkanEngine::early_texture_prep() {
-    using Arch = std::remove_reference_t<decltype(veg_arch_)>;
+void WorldTexturesSys::early_texture_prep() {
+    using Arch = std::remove_reference_t<decltype(eng.veg_arch_)>;
     g_leaf_sheet = std::async(std::launch::async, []() { return leaf_prep_make<Arch>(nullptr); });
     g_office_fut.clear();
     for (int k = 0; k < 19; ++k) g_office_fut.push_back(prepare_pixels([k]{ return office_tex_make(k); }));
@@ -1039,13 +1040,13 @@ void VulkanEngine::early_texture_prep() {
 
 // Starts the leaf atlas and the tree impostors on a worker (init_textures calls it first; the
 // vegetation's archetypes are made by then and not touched until load_foliage_textures takes it).
-void VulkanEngine::leaf_prep_start() {
+void WorldTexturesSys::leaf_prep_start() {
     if (g_leaf_prep.valid()) return;                 // (begun already: init_vegetation_data starts it the moment the archetypes exist)
-    const auto* arch = &veg_arch_;
+    const auto* arch = &eng.veg_arch_;
     g_leaf_prep = std::async(std::launch::async, [arch]() { return leaf_prep_make(arch); });
 }
 
-void VulkanEngine::load_foliage_textures() {
+void WorldTexturesSys::load_foliage_textures() {
     auto resolve = [](const std::string& tail) -> std::string {
         // (the game's own folder first, by the name early_texture_prep begins it with)
         if (const std::string e = tail.rfind("../", 0) == 0 ? "assets/" + tail.substr(3) : "assets/foliage/" + tail; std::ifstream(e).good()) return e;
@@ -1063,27 +1064,27 @@ void VulkanEngine::load_foliage_textures() {
         slot = { t.image, t.alloc, t.view };
     };
     auto put = [&](TextureSlot& slot, const unsigned char* px, int w, int h, VkFormat fmt, const char* label, bool compress = true) {
-        install(slot, upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+        install(slot, upload_texture_from_pixels(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                                                  px, w, h, fmt, label, compress));
     };
     // A normal map with its height in the alpha (vk_engine/nheight.h): the normal opaque into the slot (BC5 by the
     // cook), the height as a grey picture of its own (BC4) into nheight's slot. VIBE_NO_HEIGHT_SPLIT=1: as one RGBA8.
     auto put_nh = [&](int slot, unsigned char* px, int w, int h, const char* label) {
-        if (!nheight::split_on()) { put(normal_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, label); return; }
+        if (!nheight::split_on()) { put(eng.normal_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, label); return; }
         // ssdm_height.frag only reads the split height for slots below 43.
         // These scratch pixels belong to the caller until this upload ends.
         // Keep the opaque normal identical to split_normal_height without
         // allocating or uploading an unused second image.
         if (slot >= 43) {
             for (size_t i = 3; i < size_t(w) * h * 4; i += 4) px[i] = 255;
-            put(normal_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, label);
+            put(eng.normal_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, label);
             return;
         }
         std::vector<uint8_t> nrm, hgt;
         texfmt::split_normal_height(px, w, h, nrm, hgt);
-        put(normal_textures_[slot], nrm.data(), w, h, VK_FORMAT_R8G8B8A8_UNORM, label);
+        put(eng.normal_textures_[slot], nrm.data(), w, h, VK_FORMAT_R8G8B8A8_UNORM, label);
         const std::string hl = nheight::label_for(label);      // ("office/relief": streamed as "office/" is; the normal map's bar - nheight.h)
-        Texture2D t = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_, hgt.data(), w, h, VK_FORMAT_R8G8B8A8_UNORM, hl.c_str());
+        Texture2D t = upload_texture_from_pixels(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_, hgt.data(), w, h, VK_FORMAT_R8G8B8A8_UNORM, hl.c_str());
         if (!t.ok) return;
         const nheight::Slot old = nheight::put(slot, { t.image, t.alloc, t.view });
         if (old.image) retired.push_back({ old.image, old.alloc, old.view });
@@ -1113,11 +1114,11 @@ void VulkanEngine::load_foliage_textures() {
     // (leaf_prep_start) and only taken here.
     LeafPrep lp;
     if (g_leaf_prep.valid()) lp = g_leaf_prep.get();
-    else lp = leaf_prep_make(&veg_arch_);
-    const auto plant_bytes=veglod::release_plant_meshes(veg_arch_);
+    else lp = leaf_prep_make(&eng.veg_arch_);
+    const auto plant_bytes=veglod::release_plant_meshes(eng.veg_arch_);
     if (plant_bytes) log::infof("[veg] released %.2f MiB of source meshes after baking",double(plant_bytes)/1048576.);
     if (!lp.wide.empty()) {
-        put(albedo_textures_[kTexLeaf], lp.wide.data(), lp.w, lp.h, VK_FORMAT_R8G8B8A8_SRGB, "foliage/leaf_atlas");
+        put(eng.albedo_textures_[kTexLeaf], lp.wide.data(), lp.w, lp.h, VK_FORMAT_R8G8B8A8_SRGB, "foliage/leaf_atlas");
         leaf_w = lp.w; leaf_h = lp.h;
         // The worker is done and the upload owns its copy. Release the
         // full sheet before preparing timber and the other world materials.
@@ -1130,7 +1131,7 @@ void VulkanEngine::load_foliage_textures() {
         if (p.empty()) continue;
         int w = 0, h = 0, c = 0;
         if (unsigned char* px = stbi_load(p.c_str(), &w, &h, &c, 4)) {
-            put(albedo_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "foliage/timber");
+            put(eng.albedo_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "foliage/timber");
             // Height = luminance (furrows are dark), normal = its gradient.
             std::vector<float> ht(size_t(w) * size_t(h));
             for (size_t i = 0; i < ht.size(); ++i)
@@ -1162,10 +1163,10 @@ void VulkanEngine::load_foliage_textures() {
             OTex r = (k < int(g_office_fut.size()) && g_office_fut[size_t(k)].valid()) ? g_office_fut[size_t(k)].get() : office_tex_make(k);
             if (!r.px) continue;
             const int slot = k < 5 ? kTexOffice + k : k < 7 ? kTexJeep + (k - 5) : k == 7 ? kTexScreens : k < 14 ? kTexStation + (k - 8) : kTexInterior + (k - 14);
-            put(albedo_textures_[slot], r.px, r.w, r.h, VK_FORMAT_R8G8B8A8_SRGB, "office/albedo");
+            put(eng.albedo_textures_[slot], r.px, r.w, r.h, VK_FORMAT_R8G8B8A8_SRGB, "office/albedo");
             if (slot == kTexScreens) {
                 const unsigned char flat[] = {128, 128, 255, 255};
-                put(normal_textures_[slot], flat, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, "office/screen_flat", false);
+                put(eng.normal_textures_[slot], flat, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, "office/screen_flat", false);
             } else {
                 put_nh(slot, r.nrm.data(), r.w, r.h, "office/normal");
             }
@@ -1186,7 +1187,7 @@ void VulkanEngine::load_foliage_textures() {
         unsigned char* px = early_img_load(p.c_str(), &w, &h, &c, 4);
         unsigned char* hx = early_img_load(ph.c_str(), &hw, &hh, &hc, 1);
         if (px && hx && hw == w && hh == h) {
-            put(albedo_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "rocket/albedo");
+            put(eng.albedo_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "rocket/albedo");
             std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4);
             auto Hh = [&](int x, int y) { return float(hx[size_t((y + h) % h) * size_t(w) + size_t((x + w) % w)]) / 255.0f; };
             for (int y = 0; y < h; ++y)
@@ -1214,7 +1215,7 @@ void VulkanEngine::load_foliage_textures() {
         unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
         unsigned char* hx = ph.empty() ? nullptr : early_img_load(ph.c_str(), &hw, &hh, &hc, 1);
         if (px) {
-            put(albedo_textures_[kTexGoods], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "shop/albedo");
+            put(eng.albedo_textures_[kTexGoods], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "shop/albedo");
             std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4, 128);
             const bool hok = hx && hw == w && hh == h;
             auto Hh = [&](int x, int y) { return hok ? float(hx[size_t(std::clamp(y, 0, h - 1)) * size_t(w) + size_t(std::clamp(x, 0, w - 1))]) / 255.0f : 0.5f; };
@@ -1248,10 +1249,10 @@ void VulkanEngine::load_foliage_textures() {
         unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
         unsigned char* hx = ph.empty() ? nullptr : early_img_load(ph.c_str(), &hw, &hh, &hc, 1);
         if (px && k == 2) {
-            put(albedo_textures_[kTexMall + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "shop/mall_brand");
+            put(eng.albedo_textures_[kTexMall + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "shop/mall_brand");
             ++loaded;
         } else if (px) {
-            put(albedo_textures_[kTexMall + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "shop/mall_albedo");
+            put(eng.albedo_textures_[kTexMall + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "shop/mall_albedo");
             std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4, 128);
             const bool hok = hx && hw == w && hh == h;
             const float st = k == 0 ? 1.5f : 2.0f;
@@ -1287,7 +1288,7 @@ void VulkanEngine::load_foliage_textures() {
         unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
         unsigned char* hx = (k == 3 || ph.empty()) ? nullptr : early_img_load(ph.c_str(), &hw, &hh, &hc, 1);
         if (!px) { log::warnf("[nuclear] missing texture %s", name); if (hx) stbi_image_free(hx); continue; }
-        put(albedo_textures_[kTexNuclear + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, k == 3 ? "power/screens" : "power/albedo");
+        put(eng.albedo_textures_[kTexNuclear + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, k == 3 ? "power/screens" : "power/albedo");
         if (hx && hw == w && hh == h) {
             std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4, 128);
             const float st = k == 1 ? 3.0f : 1.5f;
@@ -1321,7 +1322,7 @@ void VulkanEngine::load_foliage_textures() {
         unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
         if (!px) log::warnf("[station] missing texture forecourt.png");
         else {
-            put(albedo_textures_[kTexForecourt], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "station/forecourt");
+            put(eng.albedo_textures_[kTexForecourt], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "station/forecourt");
             std::vector<unsigned char> flat(size_t(4) * 4 * 4, 128);
             for (size_t i = 2; i < flat.size(); i += 4) flat[i] = 255;
             put_nh(kTexForecourt, flat.data(), 4, 4, "station/forecourt_flat");
@@ -1349,7 +1350,7 @@ void VulkanEngine::load_foliage_textures() {
         int w = 0, h = 0, c = 0;
         unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
         if (!px) { log::warnf("[%s] missing texture %s", own.place, own.name); continue; }
-        put(albedo_textures_[own.slot], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "place/albedo");
+        put(eng.albedo_textures_[own.slot], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "place/albedo");
         const float st = own.relief;
         if (st > 0.0f) {
             std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4, 128);
@@ -1379,7 +1380,7 @@ void VulkanEngine::load_foliage_textures() {
         const auto p = resolve("../places/roadside.jpg");
         int w = 0, h = 0, c = 0;
         if (auto* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4)) {
-            put(albedo_textures_[54], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "roadside/art");
+            put(eng.albedo_textures_[54], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "roadside/art");
             stbi_image_free(px);
         } else log::warnf("[places] missing roadside art");
     }
@@ -1388,12 +1389,12 @@ void VulkanEngine::load_foliage_textures() {
         const auto p = resolve(std::string("../places/") + port_maps[k] + ".png");
         int w = 0, h = 0, c = 0;
         if (auto* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4)) {
-            put(albedo_textures_[kTexPort + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, port_maps[k]);
+            put(eng.albedo_textures_[kTexPort + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, port_maps[k]);
             stbi_image_free(px);
         } else log::warnf("[port] missing artwork %s", port_maps[k]);
         // (flat: the slot's stand-in is a rock's relief, which stood out on the containers' steel until 2026-12-22)
         const unsigned char flat[] = {128, 128, 255, 255};
-        put(normal_textures_[kTexPort + k], flat, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, "port/flat", false);
+        put(eng.normal_textures_[kTexPort + k], flat, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, "port/flat", false);
     }
     if (std::string p = resolve("plant_atlas.png"); !p.empty()) {
         int w = 0, h = 0, c = 0;
@@ -1427,7 +1428,7 @@ void VulkanEngine::load_foliage_textures() {
                 for (size_t i = size_t(kAh / 2) * kAw; i < size_t(kAh) * kAw; ++i) { at[i * 4] = 255; at[i * 4 + 1] = 0; at[i * 4 + 2] = 200; at[i * 4 + 3] = 255; }
             }
             if (cx) stbi_image_free(cx);
-            put(albedo_textures_[kTexPlant], at.data(), kAw, kAh, VK_FORMAT_R8G8B8A8_SRGB, "foliage/plant_atlas");
+            put(eng.albedo_textures_[kTexPlant], at.data(), kAw, kAh, VK_FORMAT_R8G8B8A8_SRGB, "foliage/plant_atlas");
             stbi_image_free(px);
             ++loaded;
         }
@@ -1444,7 +1445,7 @@ void VulkanEngine::load_foliage_textures() {
                     stbi_image_free(a);
                 }
             }
-            put(albedo_textures_[kTexSoldier], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "character/soldier_atlas");
+            put(eng.albedo_textures_[kTexSoldier], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "character/soldier_atlas");
             stbi_image_free(px);
             ++loaded;
         }
@@ -1453,9 +1454,9 @@ void VulkanEngine::load_foliage_textures() {
     // pictures' full resolution with teeth, tongue and lashes; their relief / roughness / cavity; the atlas' normal maps.
     {
         struct P { const char* file; TextureSlot* slot; VkFormat fmt; const char* label; };
-        const P people[] = { { "../character/people_face.jpg",    &albedo_textures_[kTexPeople],     VK_FORMAT_R8G8B8A8_SRGB,  "character/people_face" },
-                             { "../character/people_face_n.jpg",  &normal_textures_[kTexPeople],     VK_FORMAT_R8G8B8A8_UNORM, "character/people_face_n" },
-                             { "../character/people_atlas_n.png", &normal_textures_[kTexPeople + 1], VK_FORMAT_R8G8B8A8_UNORM, "character/people_atlas_n" } };
+        const P people[] = { { "../character/people_face.jpg",    &eng.albedo_textures_[kTexPeople],     VK_FORMAT_R8G8B8A8_SRGB,  "character/people_face" },
+                             { "../character/people_face_n.jpg",  &eng.normal_textures_[kTexPeople],     VK_FORMAT_R8G8B8A8_UNORM, "character/people_face_n" },
+                             { "../character/people_atlas_n.png", &eng.normal_textures_[kTexPeople + 1], VK_FORMAT_R8G8B8A8_UNORM, "character/people_atlas_n" } };
         for (const P& q : people) {
             const std::string p = resolve(q.file);
             if (p.empty()) { log::warnf("[people] assets/character/%s missing: faces from the atlas, no normal maps", q.file + 13); continue; }
@@ -1492,8 +1493,8 @@ void VulkanEngine::load_foliage_textures() {
             // (2026-12-12, agent "perf4": by the FILE - its packed copy next to it, mh_<what>_<c|n>.png.vtex, is read without
             //  decoding the 8192-wide PNG; the four decodes were 4.3 s of every start. texture.cpp upload_texture_from_file_as)
             const std::string label = std::string("people_mh/") + what + (n ? "_normal" : "_colour");
-            TextureSlot& slot = n ? normal_textures_[kTexMetaHuman + k] : albedo_textures_[kTexMetaHuman + k];
-            if (Texture2D t = upload_texture_from_file_as(device_, allocator_, graphics_queue_, graphics_queue_family_, p,
+            TextureSlot& slot = n ? eng.normal_textures_[kTexMetaHuman + k] : eng.albedo_textures_[kTexMetaHuman + k];
+            if (Texture2D t = upload_texture_from_file_as(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_, p,
                                                           n ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_SRGB, label.c_str()); t.ok) {
                 if (slot.image) retired.push_back(slot);
                 slot = { t.image, t.alloc, t.view };
@@ -1507,7 +1508,7 @@ void VulkanEngine::load_foliage_textures() {
     if (std::string p = resolve("../rocks/rocks_bake.png"); !p.empty()) {
         int w = 0, h = 0, c = 0;
         if (unsigned char* px = stbi_load(p.c_str(), &w, &h, &c, 4)) {
-            put(normal_textures_[kTexSoldier], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, "rocks/rocks_bake");
+            put(eng.normal_textures_[kTexSoldier], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, "rocks/rocks_bake");
             stbi_image_free(px);
             ++loaded;
         }
@@ -1516,17 +1517,17 @@ void VulkanEngine::load_foliage_textures() {
     // by it): every placed tree and bush leaves a soft disc the size of its
     // crown - trees fully, bushes about half - then the map is blurred so the
     // borders are soft. 2048 x 2048 over the 2048 m world (1 m per texel).
-    if (!veg_inst_cpu_.empty()) {
+    if (!eng.veg_inst_cpu_.empty()) {
         const std::vector<unsigned char> px = bake_veg_shade_pixels();
-        put(albedo_textures_[kTexVegShade], px.data(), 2048, 2048, VK_FORMAT_R8G8B8A8_UNORM, "veg_shade");
+        put(eng.albedo_textures_[kTexVegShade], px.data(), 2048, 2048, VK_FORMAT_R8G8B8A8_UNORM, "veg_shade");
     }
     // The far trees' cards (veg_impostor.cpp): each tree archetype baked from 8 sides. The two
     // atlases take the normal-map slots of the leaf and the small-plant atlas, which nothing
     // else reads (cube.frag / veg_depth.frag: IMP_COLOR, IMP_NORMAL).
-    if (!veg_arch_.empty()) {
+    if (!eng.veg_arch_.empty()) {
         VegImpostorAtlas& ia = lp.ia;
         if (ia.rows > 0) {
-            put(normal_textures_[kTexLeaf], ia.color.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_SRGB, "tree impostor colour");      // (the label changed 2026-12-20 with its bar - tex_format.cpp min_psnr_for: a cache's RGBA8 copy under the old label is not taken again)
+            put(eng.normal_textures_[kTexLeaf], ia.color.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_SRGB, "tree impostor colour");      // (the label changed 2026-12-20 with its bar - tex_format.cpp min_psnr_for: a cache's RGBA8 copy under the old label is not taken again)
             if (const char* dump = std::getenv("VIBE_DUMP_IMPOSTORS")) {       // (test hook: the colour atlas as a raw RGBA file)
                 if (FILE* fp = std::fopen(dump, "wb")) { std::fwrite(ia.color.data(), 1, ia.color.size(), fp); std::fclose(fp); }
             }
@@ -1541,39 +1542,39 @@ void VulkanEngine::load_foliage_textures() {
                 cpu.packed = std::move(ia.normal);
                 cpu.packed_format = texpack::kFormatRGBA8;
                 cpu.packed_mips = lp.mips.levels - lp.normal_top;
-                Texture2D filtered = upload_decoded_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+                Texture2D filtered = upload_decoded_pixels(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                                                            std::move(cpu), VK_FORMAT_R8G8B8A8_UNORM);
-                install(normal_textures_[kTexPlant], filtered);
+                install(eng.normal_textures_[kTexPlant], filtered);
                 // The worker has joined, and no draw has used this mapped
                 // buffer yet. Keep the integer block index for the culler.
-                if (filtered.ok && veg_arch_alloc_ && ia.row.size() == veg_arch_.size()) {
+                if (filtered.ok && eng.veg_arch_alloc_ && ia.row.size() == eng.veg_arch_.size()) {
                     VmaAllocationInfo map{};
-                    vmaGetAllocationInfo(allocator_, veg_arch_alloc_, &map);
+                    vmaGetAllocationInfo(eng.allocator_, eng.veg_arch_alloc_, &map);
                     if (auto* info = static_cast<glm::vec4*>(map.pMappedData)) {
                         for (size_t a=0; a<ia.row.size(); ++a) {
                             const int row = ia.row[a];
                             if (row >= 0) info[a].z = float(row+1) + forest_filter::tag(lp.mips.curves[row]);
                         }
-                        vmaFlushAllocation(allocator_, veg_arch_alloc_, 0, VK_WHOLE_SIZE);
+                        vmaFlushAllocation(eng.allocator_, eng.veg_arch_alloc_, 0, VK_WHOLE_SIZE);
                         log::infof("[veg] filtered %d tree coverage curves and %d surface mips in %.0f ms on worker",
                                    ia.rows, lp.mips.levels, lp.filter_ms);
                     }
                 }
             } else {
-                put(normal_textures_[kTexPlant], ia.normal.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_UNORM, "tree impostors (normal)", /*compress=*/false);
+                put(eng.normal_textures_[kTexPlant], ia.normal.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_UNORM, "tree impostors (normal)", /*compress=*/false);
             }
             log::infof("[veg] tree impostors: %d archetypes x 64 views baked in %.0f ms on a worker (%d x %d)", ia.rows, lp.bake_ms, ia.w, ia.h);
         }
     }
-    if (!retired.empty()) texture_upload_batch_sync(device_, allocator_, graphics_queue_);
+    if (!retired.empty()) texture_upload_batch_sync(eng.device_, eng.allocator_, eng.graphics_queue_);
     for (TextureSlot& s : retired) {
-        if (s.view)  vkDestroyImageView(device_, s.view, nullptr);
-        if (s.image) vmaDestroyImage(allocator_, s.image, s.alloc);
+        if (s.view)  vkDestroyImageView(eng.device_, s.view, nullptr);
+        if (s.image) vmaDestroyImage(eng.allocator_, s.image, s.alloc);
     }
     log::infof("[foliage] %d/3 textures loaded (leaf atlas, timber, plant atlas)", loaded);
 }
 
-void VulkanEngine::load_terrain_pbr_overrides() {
+void WorldTexturesSys::load_terrain_pbr_overrides() {
 
     struct PbrSet { int slot; const char* name; const char* res = "2K"; bool rough_in_alpha = false; };
     static const PbrSet sets[] = {
@@ -1607,9 +1608,9 @@ void VulkanEngine::load_terrain_pbr_overrides() {
         return std::string();
     };
     auto kill_slot = [&](TextureSlot& s) {
-        if (s.image) texture_upload_batch_sync(device_, allocator_, graphics_queue_);   // may be mid-upload
-        if (s.view)  vkDestroyImageView(device_, s.view, nullptr);
-        if (s.image) vmaDestroyImage(allocator_, s.image, s.alloc);
+        if (s.image) texture_upload_batch_sync(eng.device_, eng.allocator_, eng.graphics_queue_);   // may be mid-upload
+        if (s.view)  vkDestroyImageView(eng.device_, s.view, nullptr);
+        if (s.image) vmaDestroyImage(eng.allocator_, s.image, s.alloc);
         s = {};
     };
     // Phase 1 (worker threads): decode + AO bake + albedo lift + displacement
@@ -1763,23 +1764,23 @@ void VulkanEngine::load_terrain_pbr_overrides() {
         CpuSet& c = cpu[si];
         if (!c.alb) { if (c.nrm) stbi_image_free(c.nrm); continue; }
         Texture2D t_alb = upload_texture_from_pixels(
-            device_, allocator_, graphics_queue_, graphics_queue_family_,
+            eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
             c.alb, c.aw, c.ah, VK_FORMAT_R8G8B8A8_SRGB, set.name);
         stbi_image_free(c.alb);
         Texture2D t_nrm{};
         if (c.nrm) {
             t_nrm = upload_texture_from_pixels(
-                device_, allocator_, graphics_queue_, graphics_queue_family_,
+                eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                 c.nrm, c.nw, c.nh, VK_FORMAT_R8G8B8A8_UNORM, set.name);
             stbi_image_free(c.nrm);
         }
         if (t_alb.ok) {
-            retired.push_back(albedo_textures_[set.slot]);
-            albedo_textures_[set.slot] = { t_alb.image, t_alb.alloc, t_alb.view };
+            retired.push_back(eng.albedo_textures_[set.slot]);
+            eng.albedo_textures_[set.slot] = { t_alb.image, t_alb.alloc, t_alb.view };
         }
         if (t_nrm.ok) {
-            retired.push_back(normal_textures_[set.slot]);
-            normal_textures_[set.slot] = { t_nrm.image, t_nrm.alloc, t_nrm.view };
+            retired.push_back(eng.normal_textures_[set.slot]);
+            eng.normal_textures_[set.slot] = { t_nrm.image, t_nrm.alloc, t_nrm.view };
         }
         ++loaded;
     }
@@ -2085,7 +2086,7 @@ void tm_generate(TmKind kind, int W, int H,
 
 } // namespace
 
-void VulkanEngine::bake_terrain_materials() {
+void WorldTexturesSys::bake_terrain_materials() {
     const int W = 512, H = 512;
     struct Mat { TmKind kind; int slot; const char* name; };
     const Mat mats[kTerrainMatCount] = {
@@ -2204,7 +2205,7 @@ void VulkanEngine::bake_terrain_materials() {
         // These slots can be replaced and freed independently during play.
         const bool mutable_slot = m.slot==kTexVegShade || m.slot==kTexRoadField || m.slot==kTexRoadField+1;
         for (int channel=0; channel<2; ++channel) {
-            auto& target = channel ? normal_textures_[m.slot] : albedo_textures_[m.slot];
+            auto& target = channel ? eng.normal_textures_[m.slot] : eng.albedo_textures_[m.slot];
             if (target.image) continue;
             auto& existing = shared[k][channel];
             if (!mutable_slot && existing.image) {
@@ -2215,8 +2216,8 @@ void VulkanEngine::bake_terrain_materials() {
             const auto& pixels = channel ? nrms[k] : albs[k];
             const auto fmt = channel ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_SRGB;
             const auto label = std::string("terrain/fallback_") + std::to_string(k);
-            Texture2D t = upload_texture_from_pixels(device_, allocator_, graphics_queue_,
-                graphics_queue_family_, pixels.data(), W, H, fmt, label.c_str());
+            Texture2D t = upload_texture_from_pixels(eng.device_, eng.allocator_, eng.graphics_queue_,
+                eng.graphics_queue_family_, pixels.data(), W, H, fmt, label.c_str());
             if (!t.ok) continue;
             ++uploads;
             target = { t.image, t.alloc, t.view };
@@ -2230,27 +2231,27 @@ void VulkanEngine::bake_terrain_materials() {
                uploads, reused, kTerrainMatCount*2-uploads-reused);
 }
 
-void VulkanEngine::destroy_textures() {
+void WorldTexturesSys::destroy_textures() {
     std::unordered_set<VkImage> freed;
     auto kill = [&](TextureSlot& s) {
         if (s.image && !freed.insert(s.image).second) { s = {}; return; }
-        if (s.view)  vkDestroyImageView(device_, s.view, nullptr);
-        if (s.image) vmaDestroyImage(allocator_, s.image, s.alloc);
+        if (s.view)  vkDestroyImageView(eng.device_, s.view, nullptr);
+        if (s.image) vmaDestroyImage(eng.allocator_, s.image, s.alloc);
         s = {};
     };
     for (int i = 0; i < kTextureCount; ++i) {
-        kill(albedo_textures_[i]);
-        kill(normal_textures_[i]);
+        kill(eng.albedo_textures_[i]);
+        kill(eng.normal_textures_[i]);
     }
     for (int i = 0; i < kSpomMaterialCount; ++i) {
-        kill(spom_height_textures_[i]);
+        kill(eng.spom_height_textures_[i]);
     }
-    nheight::destroy(device_, allocator_);
-    if (material_sampler_) vkDestroySampler(device_, material_sampler_, nullptr);
-    material_sampler_ = VK_NULL_HANDLE;
-    if (texture_sampler_) {
-        vkDestroySampler(device_, texture_sampler_, nullptr);
-        texture_sampler_ = VK_NULL_HANDLE;
+    nheight::destroy(eng.device_, eng.allocator_);
+    if (eng.material_sampler_) vkDestroySampler(eng.device_, eng.material_sampler_, nullptr);
+    eng.material_sampler_ = VK_NULL_HANDLE;
+    if (eng.texture_sampler_) {
+        vkDestroySampler(eng.device_, eng.texture_sampler_, nullptr);
+        eng.texture_sampler_ = VK_NULL_HANDLE;
     }
 }
 
@@ -2268,45 +2269,45 @@ static float material_bias(bool enabled, uint32_t render, uint32_t display) {
 }
 
 // Keep the startup sampler alive for auxiliary descriptors that aren't material arrays.
-void VulkanEngine::refresh_material_sampler() {
-    if (!scene_desc_set_ || !texture_sampler_ || !g_texture_sampler_ci.sType) return;
+void WorldTexturesSys::refresh_material_sampler() {
+    if (!eng.scene_desc_set_ || !eng.texture_sampler_ || !g_texture_sampler_ci.sType) return;
     auto si = g_texture_sampler_ci;
-    si.mipLodBias = material_bias(compose_->external(), render_extent_.width, swapchain_extent_.width);
+    si.mipLodBias = material_bias(eng.compose_->external(), eng.render_extent_.width, eng.swapchain_extent_.width);
     if (si.mipLodBias == g_texture_sampler_ci.mipLodBias) return;
     // The scene set is rewritten and the old sampler destroyed below: no frame in flight may still
     // use either. Waited here, not left to the caller (nothing to wait for when the caller already did).
-    wait_gpu_frames_idle();
+    eng.wait_gpu_frames_idle();
     VkSampler next{};
-    vk_check(vkCreateSampler(device_, &si, nullptr, &next), "resize material sampler");
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &next), "resize material sampler");
     auto bind = [&](uint32_t binding, const TextureSlot* slots, uint32_t count) {
         std::vector<VkDescriptorImageInfo> infos(count);
         for (uint32_t i = 0; i < count; ++i)
-            infos[i] = {next, slots[i].view ? slots[i].view : albedo_textures_[1].view,
+            infos[i] = {next, slots[i].view ? slots[i].view : eng.albedo_textures_[1].view,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet = scene_desc_set_;
+        w.dstSet = eng.scene_desc_set_;
         w.dstBinding = binding;
         w.descriptorCount = count;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w.pImageInfo = infos.data();
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     };
-    bind(3, albedo_textures_, kTextureCount);
-    bind(4, normal_textures_, kTextureCount);
-    bind(12, spom_height_textures_, kSpomMaterialCount);
-    nheight::write(device_, scene_desc_set_, next, kTextureCount);
-    if (material_sampler_) vkDestroySampler(device_, material_sampler_, nullptr);
-    material_sampler_ = next;
+    bind(3, eng.albedo_textures_, kTextureCount);
+    bind(4, eng.normal_textures_, kTextureCount);
+    bind(12, eng.spom_height_textures_, kSpomMaterialCount);
+    nheight::write(eng.device_, eng.scene_desc_set_, next, kTextureCount);
+    if (eng.material_sampler_) vkDestroySampler(eng.device_, eng.material_sampler_, nullptr);
+    eng.material_sampler_ = next;
     g_texture_sampler_ci = si;
 }
 
-void VulkanEngine::update_texture_sampler_for_fsr2() {
-    if (!device_) return;
-    const float bias = material_bias(rt_.fsr2_enabled, render_extent_.width, swapchain_extent_.width);
-    if (texture_sampler_) {
-        vkDestroySampler(device_, texture_sampler_, nullptr);
-        texture_sampler_ = VK_NULL_HANDLE;
+void WorldTexturesSys::update_texture_sampler_for_fsr2() {
+    if (!eng.device_) return;
+    const float bias = material_bias(eng.rt_.fsr2_enabled, eng.render_extent_.width, eng.swapchain_extent_.width);
+    if (eng.texture_sampler_) {
+        vkDestroySampler(eng.device_, eng.texture_sampler_, nullptr);
+        eng.texture_sampler_ = VK_NULL_HANDLE;
     }
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -2320,7 +2321,7 @@ void VulkanEngine::update_texture_sampler_for_fsr2() {
     // angles (the dominant "blurry everywhere" cause for a big flat
     // surface). Clamp to the device's supported max.
     VkPhysicalDeviceProperties props{};
-    vkGetPhysicalDeviceProperties(physical_device_, &props);
+    vkGetPhysicalDeviceProperties(eng.physical_device_, &props);
     // 4x, not 16x: terrain is triplanar (3 albedo + 3 normal taps per
     // fragment), so anisotropy cost is multiplied 6x over a screen-
     // filling ground. 4x removes essentially all the grazing-angle blur
@@ -2330,7 +2331,7 @@ void VulkanEngine::update_texture_sampler_for_fsr2() {
     si.maxAnisotropy = aniso;
     si.maxLod = VK_LOD_CLAMP_NONE;
     si.mipLodBias = bias;
-    vk_check(vkCreateSampler(device_, &si, nullptr, &texture_sampler_),
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &eng.texture_sampler_),
              "texture sampler (fsr2 update)");
     g_texture_sampler_ci = si;      // (texture streaming's fade makes samplers like it: tex_stream_gpu.cpp)
     if (bias != 0.0f) {

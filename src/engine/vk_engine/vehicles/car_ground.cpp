@@ -1,6 +1,10 @@
 // A car on the ground: the height under it, how it settles, where it is set down, the ground patches given to the physics.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/trails.h"
 
 namespace vibe {
@@ -11,13 +15,13 @@ constexpr float kPatchCell = vehicle_ground::spacing;
 }  // namespace
 
 // A car standing somewhere, not simulated: its parts where they would be at rest.
-void VulkanEngine::jeep_park(JeepState& J, glm::vec3 pos, float yaw) {
+void CarGroundSys::jeep_park(JeepState& J, glm::vec3 pos, float yaw) {
     J.st = PhysicsWorld::VehicleState{};
     J.st.body = glm::translate(glm::mat4(1.0f), pos) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
     for (int i = 0; i < 4; ++i) J.st.wheel[i] = J.st.body * glm::translate(glm::mat4(1.0f), J.wheel_pos[i]);
     J.body_prev = J.st.body;
     J.posed = true;
-    jeep_place(J, J.st, 0.0f);
+    eng.sys<CarSeatsSys>().jeep_place(J, J.st, 0.0f);
 }
 
 // WHAT A WHEEL STANDS ON at (x, z): the same ground the simulated car's physics is given
@@ -27,9 +31,9 @@ void VulkanEngine::jeep_park(JeepState& J, glm::vec3 pos, float yaw) {
 // one that is struck and slides) stand on this too, so that they are neither in the road nor
 // over it (2026-11-27: the NPC cars took their height from the course's centre line, which runs
 // in 20 m pieces and knows nothing of a bridge's deck or a region's ground).
-float VulkanEngine::car_ground(float x, float z) const {
-    float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? sample_terrain_height(x, z) : world_ground_height(x, z, rt_.water_level, 9);
-    for (const DrivePad& p : drive_pads_) {
+float CarGroundSys::car_ground(float x, float z) const {
+    float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? eng.sample_terrain_height(x, z) : world_ground_height(x, z, eng.rt_.water_level, 9);
+    for (const DrivePad& p : eng.drive_pads_) {
         const float dx = std::max({ p.x0 - x, x - p.x1, 0.0f }), dz = std::max({ p.z0 - z, z - p.z1, 0.0f });
         const float d = std::sqrt(dx * dx + dz * dz);
         if (d > 1.5f) continue;
@@ -48,10 +52,10 @@ float VulkanEngine::car_ground(float x, float z) const {
 // the 0.25 m of a step's tread outside it, so that a foot does not drop at the last stride),
 // the land outside; and a bridge's deck only where it is within 1.2 m of the land (the ends of
 // a bridge, an embankment) - under a span one walks on the land.
-float VulkanEngine::people_ground(float x, float z) const {
-    float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? sample_terrain_height(x, z) : world_ground_height(x, z, rt_.water_level, 9);
+float CarGroundSys::people_ground(float x, float z) const {
+    float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? eng.sample_terrain_height(x, z) : world_ground_height(x, z, eng.rt_.water_level, 9);
     const float land = gh;
-    for (const DrivePad& p : drive_pads_) {
+    for (const DrivePad& p : eng.drive_pads_) {
         const float dx = std::max({ p.x0 - x, x - p.x1, 0.0f }), dz = std::max({ p.z0 - z, z - p.z1, 0.0f });
         if (std::max(dx, dz) > 0.25f) continue;
         const float t = glm::clamp((x - p.x0) / std::max(p.x1 - p.x0, 0.01f), 0.0f, 1.0f);
@@ -62,13 +66,13 @@ float VulkanEngine::people_ground(float x, float z) const {
     if (float wh = 0.0f; road_walk_floor().at(x, z, wh)) gh = std::max(gh, wh);
     // (a walking trail's plank bridge or stepping stones over a brook: engine/trails.h)
     if (float th = 0.0f; globe::current().home && trails::over_at(trails::home_overs(), x, z, th)) gh = std::max(gh, th);
-    return npc_ ? npc_->bus_floor({x,z},gh) : gh;
+    return eng.npc_ ? eng.npc_->bus_floor({x,z},gh) : gh;
 }
 
 // A car standing on that ground at (pos.x, pos.z), turned by `yaw` (as jeep_park): the ground is
 // found under each of its four wheels, and the body lies on the plane through them - height,
 // pitch along it and roll across it. `tilt` (if given) gets (pitch, roll) in radians.
-glm::mat4 VulkanEngine::car_on_ground(const JeepState& J, glm::vec3 pos, float yaw, glm::vec2* tilt) const {
+glm::mat4 CarGroundSys::car_on_ground(const JeepState& J, glm::vec3 pos, float yaw, glm::vec2* tilt) const {
     const glm::mat4 R = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
     float h[4];
     for (int w = 0; w < 4; ++w) {
@@ -90,36 +94,36 @@ glm::mat4 VulkanEngine::car_on_ground(const JeepState& J, glm::vec3 pos, float y
 }
 
 // A car standing on the ground where it is put (car_on_ground), not simulated.
-void VulkanEngine::car_settle(JeepState& J, glm::vec3 pos, float yaw) {
+void CarGroundSys::car_settle(JeepState& J, glm::vec3 pos, float yaw) {
     jeep_park(J, pos, yaw);
     J.st.body = car_on_ground(J, pos, yaw);
     for (int i = 0; i < 4; ++i) J.st.wheel[i] = J.st.body * glm::translate(glm::mat4(1.0f), J.wheel_pos[i]);
     J.body_prev = J.st.body;
-    jeep_place(J, J.st, 0.0f);
+    eng.sys<CarSeatsSys>().jeep_place(J, J.st, 0.0f);
 }
 
 // The simulated car: made in the physics where it stands.
-void VulkanEngine::jeep_spawn() {
+void CarGroundSys::jeep_spawn() {
 
-    JeepState& J = *jeep_;
-    if (!J.loaded || !physics_ || !launch_site_placed_) return;
+    JeepState& J = *eng.jeep_;
+    if (!J.loaded || !eng.physics_ || !eng.launch_site_placed_) return;
     if (!J.posed) return;
     PhysicsWorld::VehicleDesc d = J.tune;
     const glm::vec3 p(J.st.body[3]);
     const glm::vec3 f0 = -glm::vec3(J.st.body[2]);
     d.position = p + glm::vec3(0.0f, 0.12f, 0.0f);
     d.yaw = std::atan2(-f0.x, -f0.z);
-    J.spawned = physics_->vehicle_create(d) != 0;
+    J.spawned = eng.physics_->vehicle_create(d) != 0;
     // (a car with dents is made with them: its cage starts in its bent shape, standing still - car_damage.cpp)
-    if (J.spawned && cdmg_ && physics_->vehicle_is_cage())
-        if (auto* C = cdmg_->car(J, false)) {
+    if (J.spawned && eng.cdmg_ && eng.physics_->vehicle_is_cage())
+        if (auto* C = eng.cdmg_->car(J, false)) {
             std::vector<float> rest;
             for (const auto& b : C->st.cage.beams) rest.push_back(b.rest);
-            physics_->vehicle_set_cage_shape(rest, C->st.cage.pos);
+            eng.physics_->vehicle_set_cage_shape(rest, C->st.cage.pos);
         }
     J.patch_valid = false; J.patch_centre = glm::vec2(1e9f); J.obst_centre = glm::vec2(1e9f);
     if (J.spawned) {
-        physics_->vehicle_state(J.st);
+        eng.physics_->vehicle_state(J.st);
         J.body_prev = J.st.body;
         log::infof("[jeep] parked at (%.1f, %.1f, %.1f)", p.x, p.y, p.z);
     }
@@ -181,7 +185,7 @@ void VulkanEngine::JeepState::prefetch_patch(VulkanEngine& E) {
     const glm::vec2 c = glm::round(glm::vec2(pos.x, pos.z) / 16.0f) * 16.0f;
     const int line = highway::on_line(pos.x, pos.z, pos.y);
     const vehicle_ground::Source want{c, line, E.rt_.water_level, globe::chart_serial(),
-                                      E.drive_pads_.size(), E.pkg_lists_gen()};
+                                      E.drive_pads_.size(), E.sys<PackagesSys>().pkg_lists_gen()};
     auto& source = E.rg_->prefetch;
     source.check_pads(want, E.drive_pads_);
     if (pre.valid() && source.matches(want)) return;
@@ -195,20 +199,20 @@ void VulkanEngine::JeepState::prefetch_patch(VulkanEngine& E) {
     });
 }
 
-void VulkanEngine::jeep_feed_world() {
-    JeepState& J = *jeep_;
+void CarGroundSys::jeep_feed_world() {
+    JeepState& J = *eng.jeep_;
     const glm::vec3 pos(J.st.body[3]);
     const glm::vec2 p2(pos.x, pos.z);
     // -- the ground patch --
     const auto covered = [&](glm::vec2 c) { return vehicle_ground::covers(c,p2); };
     const glm::vec2 c = glm::round(p2 / 16.f) * 16.f;
     const int line = highway::on_line(pos.x,pos.z,pos.y);
-    const vehicle_ground::Source want{c,line,rt_.water_level,globe::chart_serial(),
-                                      drive_pads_.size(),pkg_lists_gen()};
-    auto& source = rg_->vehicle;
-    source.check_pads(want, drive_pads_);
+    const vehicle_ground::Source want{c,line,eng.rt_.water_level,globe::chart_serial(),
+                                      eng.drive_pads_.size(),eng.sys<PackagesSys>().pkg_lists_gen()};
+    auto& source = eng.rg_->vehicle;
+    source.check_pads(want, eng.drive_pads_);
     auto install = [&](JeepState::Patch P) {
-        physics_->vehicle_set_ground(std::move(P.h), kPatchN, P.org, kPatchCell);
+        eng.physics_->vehicle_set_ground(std::move(P.h), kPatchN, P.org, kPatchCell);
         J.patch_centre = P.centre;
         J.patch_valid = true;
     };
@@ -224,7 +228,7 @@ void VulkanEngine::jeep_feed_world() {
     }
     if (!covered(J.patch_centre) || source.chart != want.chart) J.patch_valid = false;
     if (!J.patch_busy && (!J.patch_valid || glm::distance(p2,J.patch_centre) > 48.f || !source.current(want))) {
-        source.capture(want, drive_pads_);
+        source.capture(want, eng.drive_pads_);
         if (J.patch_valid) {
             J.patch_busy = true;
             J.patch_job = std::async(std::launch::async, [c, wl = want.water, pads = source.local, line]() {
@@ -238,8 +242,8 @@ void VulkanEngine::jeep_feed_world() {
             // First ground after taking a car or teleporting must precede the physics step.
             CPU_SCOPE("+jeep-patch-wait");
             auto& pre = JeepState::patch_prefetch();
-            rg_->prefetch.check_pads(want, drive_pads_);
-            if (pre.valid() && rg_->prefetch.matches(want)) {
+            eng.rg_->prefetch.check_pads(want, eng.drive_pads_);
+            if (pre.valid() && eng.rg_->prefetch.matches(want)) {
                 install(pre.get());
             } else {
                 JeepState::Patch P;
@@ -252,7 +256,7 @@ void VulkanEngine::jeep_feed_world() {
         }
     }
     // -- what stands near --
-    const size_t sig = wv_cols_.size() * 31u + world_.aabbs.size() + lane_rock_cols_.size() * 7u + obj_cols_.size() * 19u + size_t(pkg_colliders_gen()) * 131u;
+    const size_t sig = eng.wv_cols_.size() * 31u + eng.world_.aabbs.size() + eng.lane_rock_cols_.size() * 7u + eng.obj_cols_.size() * 19u + size_t(eng.sys<PackagesSys>().pkg_colliders_gen()) * 131u;
     if (glm::distance(p2, J.obst_centre) > 22.0f || sig != J.obst_sig) {
         CPU_SCOPE("+jeep-obst");
         J.obst_centre = p2; J.obst_sig = sig;
@@ -265,18 +269,18 @@ void VulkanEngine::jeep_feed_world() {
             if (a.max.y < pos.y + 0.45f && (h.x > 0.24f && h.z > 0.24f) && (h.x > 2.0f || h.z > 2.0f)) return;       // (a floor under the wheels: that is the ground patch's, not a wall)
             ob.push_back({ c, h, 0.0f, material });
         };
-        for (const auto& a : wv_cols_) take(a,ObstacleMaterial::Timber);
-        for (size_t i=0;i<world_.aabbs.size();++i)
+        for (const auto& a : eng.wv_cols_) take(a,ObstacleMaterial::Timber);
+        for (size_t i=0;i<eng.world_.aabbs.size();++i)
             // The streamed cap already supports the tyres and body.
             // A second upright box here would catch the bumper first.
-            if (world_.aabbs[i].round!=road_rock::boulder && !ramp_wall::walk_boxes.contains(i)) take(world_.aabbs[i]);
-        const auto& places = pkg_colliders();                      // (the place packages': package_stream.cpp)
+            if (eng.world_.aabbs[i].round!=road_rock::boulder && !ramp_wall::walk_boxes.contains(i)) take(eng.world_.aabbs[i]);
+        const auto& places = eng.sys<PackagesSys>().pkg_colliders();                      // (the place packages': package_stream.cpp)
         for (size_t i = 0; i < places.size(); ++i) if (!roadside::pole_col(i)) take(places[i]);      // (a lamp post that can fall is hw_rail_boxes')
-        for (const auto& a : obj_cols_) take(a);                   // (object fields: objects.cpp)
-        hw_rail_boxes(pos, reach, ob);
+        for (const auto& a : eng.obj_cols_) take(a);                   // (object fields: objects.cpp)
+        eng.sys<RoadFurnitureSys>().hw_rail_boxes(pos, reach, ob);
         // (the rock formations are in the physics world as their own surface: rock_formations_gpu.cpp)
         if (ob.size() > 900) ob.resize(900);
-        physics_->vehicle_set_obstacles(ob.data(), ob.size());
+        eng.physics_->vehicle_set_obstacles(ob.data(), ob.size());
     }
 }
 

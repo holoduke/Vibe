@@ -13,6 +13,9 @@
 // vec4 is written by exposure.comp. All of this file's images stay in VK_IMAGE_LAYOUT_GENERAL.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/car_crash.h"
 #include "engine/render_plan.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/post_fx.h"
@@ -617,7 +620,7 @@ void VulkanEngine::post_fx_prepare() {
     }
     // Aim zoom changes in compute_frame_view later in the frame. Prewarm
     // the targets here, and keep the actual lens calculation at upload.
-    if (!P.dof_half.image && (rt_.dof_strength > 0.f || talk_active() || story_active())) {
+    if (!P.dof_half.image && (rt_.dof_strength > 0.f || sys<TalkSys>().talk_active() || sys<StorySys>().story_active())) {
         wait_gpu_frames_idle();
         pfx_create_dof_targets();
         pfx_write_sets();
@@ -676,16 +679,16 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
         // Motion blur: x strength (shutter share of a frame's motion), y longest blur (px),
         // z camera-turn blur, w the reference's 4-pixel dead zone (at 1080 lines).
         // (the car's boost: the motion blur of what streams past - the road's edge, the verges - is 80 % longer while it pushes: car_smoke.cpp)
-        g.mb = glm::vec4(rt_.motion_blur * (1.0f + 0.8f * car_boost_view()), 48.0f * hk * story_blur_reach(), rt_.motion_blur_camera ? 1.0f : 0.0f, 4.0f * hk);
+        g.mb = glm::vec4(rt_.motion_blur * (1.0f + 0.8f * sys<CarCrashSys>().car_boost_view()), 48.0f * hk * sys<StorySys>().story_blur_reach(), rt_.motion_blur_camera ? 1.0f : 0.0f, 4.0f * hk);
         // Depth of field, while aiming down the sights: x amount, y largest radius (half-size
         // pixels; 3.5 at 1080 lines - subtle: 6 blurred the castle away), w the aperture term A of the reference's coc.
         const float aim = pfx_aim();
         float talk_focus = 0.0f;
-        const float talk_k = talk_dof(talk_focus);      // (a talk's film camera: a shallower field, sharp on the face - people/talk.cpp)
+        const float talk_k = sys<TalkSys>().talk_dof(talk_focus);      // (a talk's film camera: a shallower field, sharp on the face - people/talk.cpp)
         g.dof = glm::vec4(std::max(aim * rt_.dof_strength, talk_k), 3.5f * hk * (talk_k > aim * rt_.dof_strength ? 1.6f : 1.0f), talk_k > 0.0f ? talk_focus : 0.0f, 1.0f);
         // (a story scene's lens: a thin lens's blur, sharp at its focus - story/story.cpp story_dof)
         float sf = 0.0f, sa = 1.0f, sr = 0.0f;
-        const bool story = story_dof(sf, sa, sr, float(swapchain_extent_.height)) > 0.0f;
+        const bool story = sys<StorySys>().story_dof(sf, sa, sr, float(swapchain_extent_.height)) > 0.0f;
         if (story) g.dof = glm::vec4(1.0f, sr, sf, sa);
         // Keep the 64 taps inside the actual active lens, even if a different
         // camera effect with a larger radius is fading out.

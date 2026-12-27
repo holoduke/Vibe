@@ -40,6 +40,7 @@
 // Switches: VIBE_NO_SSDM=1 off (the stonework is back on its parallax / box relief);
 // VIBE_SSDM_NO_BRUSHES=1 mesh parts only; VIBE_SSDM_DEBUG=1 paints the covered pixels red.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/ssdm.h"
@@ -408,7 +409,7 @@ bool VulkanEngine::render_ssdm(VkCommandBuffer cmd) {
 
     // ---- What is in view within the reach ----
     std::vector<const CastleMeshGpu*> parts;
-    for (const CastleMeshGpu* gp : mesh_parts_now()) {
+    for (const CastleMeshGpu* gp : sys<PackagesSys>().mesh_parts_now()) {
         const CastleMeshGpu& g = *gp;
         if (g.ssdm <= 0.0f || g.tex_albedo == -3) continue;
         if (g.rock_piece >= 0 && g.plot_direction < 0) continue;

@@ -26,6 +26,8 @@
 // rings alone). Hooks: VIBE_TEST_RIPPLE=<k> (a made-up wader circling 6 m in front of the camera,
 // k = its strength), VIBE_LOG_WATER_SIM=1 (the spectrum's figures, the field's window, once a second).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/environment.h"
@@ -190,16 +192,16 @@ float water_fft_height(float x, float z) {
 float water_fft_bound() { return 4.0f * g_ws.sig_h; }
 void water_sim_grad_view(VkImageView& view, VkSampler& sampler) { view = g_ws.grad.view; sampler = g_ws.s_grad; }
 
-void VulkanEngine::init_water_sim() {
+void WaterSys::init_water_sim() {
     WaterSim& W = g_ws;
     const VkFormat f32 = VK_FORMAT_R32G32B32A32_SFLOAT, f16 = VK_FORMAT_R16G16B16A16_SFLOAT;
-    make_img(device_, allocator_, W.spec, VK_IMAGE_TYPE_2D, f32, kN, kN, kCasc, 1, "water spectrum");
-    make_img(device_, allocator_, W.tmp,  VK_IMAGE_TYPE_2D, f32, kN, kN, kCasc, 1, "water fft rows");
-    make_img(device_, allocator_, W.disp, VK_IMAGE_TYPE_2D, f16, kN, kN, kCasc, 1, "water displacement");
-    make_img(device_, allocator_, W.grad, VK_IMAGE_TYPE_2D, f16, kN, kN, kCasc, kMips, "water gradient");
-    make_img(device_, allocator_, W.ripA, VK_IMAGE_TYPE_2D, f16, kRipN, kRipN, 1, 1, "ripple field A");
-    make_img(device_, allocator_, W.ripB, VK_IMAGE_TYPE_2D, f16, kRipN, kRipN, 1, 1, "ripple field B");
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    make_img(eng.device_, eng.allocator_, W.spec, VK_IMAGE_TYPE_2D, f32, kN, kN, kCasc, 1, "water spectrum");
+    make_img(eng.device_, eng.allocator_, W.tmp,  VK_IMAGE_TYPE_2D, f32, kN, kN, kCasc, 1, "water fft rows");
+    make_img(eng.device_, eng.allocator_, W.disp, VK_IMAGE_TYPE_2D, f16, kN, kN, kCasc, 1, "water displacement");
+    make_img(eng.device_, eng.allocator_, W.grad, VK_IMAGE_TYPE_2D, f16, kN, kN, kCasc, kMips, "water gradient");
+    make_img(eng.device_, eng.allocator_, W.ripA, VK_IMAGE_TYPE_2D, f16, kRipN, kRipN, 1, 1, "ripple field A");
+    make_img(eng.device_, eng.allocator_, W.ripB, VK_IMAGE_TYPE_2D, f16, kRipN, kRipN, 1, 1, "ripple field B");
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         for (Img* im : { &W.spec, &W.tmp, &W.disp, &W.grad, &W.ripA, &W.ripB }) {
             VkImageMemoryBarrier2 b{};
             b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
@@ -220,7 +222,7 @@ void VulkanEngine::init_water_sim() {
     });
     {
         VkPhysicalDeviceProperties props{};
-        vkGetPhysicalDeviceProperties(physical_device_, &props);
+        vkGetPhysicalDeviceProperties(eng.physical_device_, &props);
         VkSamplerCreateInfo si{};
         si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         si.magFilter = si.minFilter = VK_FILTER_LINEAR;
@@ -230,13 +232,13 @@ void VulkanEngine::init_water_sim() {
         const float aniso = std::min(8.0f, props.limits.maxSamplerAnisotropy);
         si.anisotropyEnable = aniso > 1.0f ? VK_TRUE : VK_FALSE;
         si.maxAnisotropy = aniso;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &W.s_grad), "water gradient sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &W.s_grad), "water gradient sampler");
         si.anisotropyEnable = VK_FALSE; si.maxAnisotropy = 1.0f;
         si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST; si.maxLod = 0.0f;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &W.s_disp), "water displacement sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &W.s_disp), "water displacement sampler");
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
         si.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &W.s_rip), "ripple sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &W.s_rip), "ripple sampler");
     }
     {
         VkBufferCreateInfo bci{};
@@ -245,7 +247,7 @@ void VulkanEngine::init_water_sim() {
         bci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &W.params, &W.params_alloc, nullptr), "water sim params");
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &W.params, &W.params_alloc, nullptr), "water sim params");
         for (uint32_t s = 0; s < kSlots; ++s) {
             VkBufferCreateInfo r = bci;
             r.size = size_t(kN) * kN * kCasc * 8;
@@ -254,7 +256,7 @@ void VulkanEngine::init_water_sim() {
             ra.usage = VMA_MEMORY_USAGE_AUTO;
             ra.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
             VmaAllocationInfo info{};
-            vk_check(vmaCreateBuffer(allocator_, &r, &ra, &W.rb[s], &W.rb_alloc[s], &info), "water read-back");
+            vk_check(vmaCreateBuffer(eng.allocator_, &r, &ra, &W.rb[s], &W.rb_alloc[s], &info), "water read-back");
             W.rb_ptr[s] = info.pMappedData;
         }
     }
@@ -270,19 +272,19 @@ void VulkanEngine::init_water_sim() {
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = 11; lci.pBindings = b;
-        vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &W.dsl), "water sim dsl");
+        vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &W.dsl), "water sim dsl");
         VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 12 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6 } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = 2; pci.poolSizeCount = 3; pci.pPoolSizes = ps;
-        vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &W.pool), "water sim pool");
+        vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &W.pool), "water sim pool");
         VkDescriptorSetLayout ls[2] = { W.dsl, W.dsl };
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = W.pool; dai.descriptorSetCount = 2; dai.pSetLayouts = ls;
-        vk_check(vkAllocateDescriptorSets(device_, &dai, W.set), "water sim sets");
+        vk_check(vkAllocateDescriptorSets(eng.device_, &dai, W.set), "water sim sets");
         for (int s = 0; s < 2; ++s) {
-            VkDescriptorBufferInfo bu{ scene_ubo_buffer_, 0, VK_WHOLE_SIZE }, bp{ W.params, 0, VK_WHOLE_SIZE };
+            VkDescriptorBufferInfo bu{ eng.scene_ubo_buffer_, 0, VK_WHOLE_SIZE }, bp{ W.params, 0, VK_WHOLE_SIZE };
             VkDescriptorImageInfo ii[6] = {
                 { VK_NULL_HANDLE, W.spec.view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, W.tmp.view, VK_IMAGE_LAYOUT_GENERAL },
                 { VK_NULL_HANDLE, W.disp.view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, W.grad.mip0, VK_IMAGE_LAYOUT_GENERAL },
@@ -295,15 +297,15 @@ void VulkanEngine::init_water_sim() {
             for (int i = 0; i < 6; ++i) { w[2 + i].dstBinding = uint32_t(2 + i); w[2 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; w[2 + i].pImageInfo = &ii[i]; }
             w[8].dstBinding = 9;  w[8].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[8].pImageInfo = &rs[0];
             w[9].dstBinding = 10; w[9].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[9].pImageInfo = &rs[1];
-            vkUpdateDescriptorSets(device_, 10, w, 0, nullptr);
+            vkUpdateDescriptorSets(eng.device_, 10, w, 0, nullptr);
         }
         VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Push) };
         VkPipelineLayoutCreateInfo pli{};
         pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         pli.setLayoutCount = 1; pli.pSetLayouts = &W.dsl;
         pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pcr;
-        vk_check(vkCreatePipelineLayout(device_, &pli, nullptr, &W.layout), "water sim layout");
-        VkShaderModule m = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/water_sim.comp.spv");
+        vk_check(vkCreatePipelineLayout(eng.device_, &pli, nullptr, &W.layout), "water sim layout");
+        VkShaderModule m = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/water_sim.comp.spv");
         if (m) {
             VkComputePipelineCreateInfo cci{};
             cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -311,8 +313,8 @@ void VulkanEngine::init_water_sim() {
             cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
             cci.stage.module = m; cci.stage.pName = "main";
             cci.layout = W.layout;
-            vk_check(vkCreateComputePipelines(device_, pipeline_cache_, 1, &cci, nullptr, &W.pipe), "water sim pipeline");
-            vkDestroyShaderModule(device_, m, nullptr);
+            vk_check(vkCreateComputePipelines(eng.device_, eng.pipeline_cache_, 1, &cci, nullptr, &W.pipe), "water sim pipeline");
+            vkDestroyShaderModule(eng.device_, m, nullptr);
         }
     }
     // The scene set: 51 slope / fold / height (mips, anisotropic, repeat), 52 the displacement, 53 the ripple field.
@@ -322,11 +324,11 @@ void VulkanEngine::init_water_sim() {
                                         { W.s_rip,  W.ripA.view, VK_IMAGE_LAYOUT_GENERAL } };
         VkWriteDescriptorSet w[3]{};
         for (int i = 0; i < 3; ++i) {
-            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = scene_desc_set_;
+            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = eng.scene_desc_set_;
             w[i].dstBinding = uint32_t(51 + i); w[i].descriptorCount = 1;
             w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &ii[i];
         }
-        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 3, w, 0, nullptr);
     }
     W.h.assign(size_t(kN) * kN * kCasc, 0.0f);
     W.ok = W.pipe != VK_NULL_HANDLE;
@@ -335,25 +337,25 @@ void VulkanEngine::init_water_sim() {
                     kN, double(kL[0]), double(kL[1]), double(kL[2]), double(kL[3]), kRipN, double(kRipCell));
 }
 
-void VulkanEngine::destroy_water_sim() {
+void WaterSys::destroy_water_sim() {
     WaterSim& W = g_ws;
-    if (W.pipe) vkDestroyPipeline(device_, W.pipe, nullptr);
-    if (W.layout) vkDestroyPipelineLayout(device_, W.layout, nullptr);
-    if (W.pool) vkDestroyDescriptorPool(device_, W.pool, nullptr);
-    if (W.dsl) vkDestroyDescriptorSetLayout(device_, W.dsl, nullptr);
-    for (VkSampler s : { W.s_grad, W.s_disp, W.s_rip }) if (s) vkDestroySampler(device_, s, nullptr);
-    if (W.params) vmaDestroyBuffer(allocator_, W.params, W.params_alloc);
-    for (uint32_t s = 0; s < kSlots; ++s) if (W.rb[s]) vmaDestroyBuffer(allocator_, W.rb[s], W.rb_alloc[s]);
-    for (Img* im : { &W.spec, &W.tmp, &W.disp, &W.grad, &W.ripA, &W.ripB }) free_img(device_, allocator_, *im);
+    if (W.pipe) vkDestroyPipeline(eng.device_, W.pipe, nullptr);
+    if (W.layout) vkDestroyPipelineLayout(eng.device_, W.layout, nullptr);
+    if (W.pool) vkDestroyDescriptorPool(eng.device_, W.pool, nullptr);
+    if (W.dsl) vkDestroyDescriptorSetLayout(eng.device_, W.dsl, nullptr);
+    for (VkSampler s : { W.s_grad, W.s_disp, W.s_rip }) if (s) vkDestroySampler(eng.device_, s, nullptr);
+    if (W.params) vmaDestroyBuffer(eng.allocator_, W.params, W.params_alloc);
+    for (uint32_t s = 0; s < kSlots; ++s) if (W.rb[s]) vmaDestroyBuffer(eng.allocator_, W.rb[s], W.rb_alloc[s]);
+    for (Img* im : { &W.spec, &W.tmp, &W.disp, &W.grad, &W.ripA, &W.ripB }) free_img(eng.device_, eng.allocator_, *im);
     g_ws = WaterSim{};
 }
 
 // The scene block's part (update_scene_ubo).
-void VulkanEngine::water_sim_fill(SceneUBO& d) {
+void WaterSys::water_sim_fill(SceneUBO& d) {
     static const bool no_fft = env_on("VIBE_NO_FFT"), no_rip = env_on("VIBE_NO_RIPPLE_FIELD");
     static const bool no_refr = env_on("VIBE_NO_WATER_REFRACT"), no_caus = env_on("VIBE_NO_REFL_CAUSTICS");
     static const bool no_sdf = env_on("VIBE_NO_SHORE_SDF"), no_sky = env_on("VIBE_NO_WATER_SKY_AMB");
-    const bool ok = g_ws.ok && rt_.water_enabled;
+    const bool ok = g_ws.ok && eng.rt_.water_enabled;
     // (y: 2 = the choppy sea seen right - the hit refined on the grid, shading at the undisplaced place, the
     //  slope variance in the glint (2026-12-01; terrain_raymarch.frag wt_sea_new); VIBE_OLD_SEA=1: 1, as before)
     static const bool old_sea = env_on("VIBE_OLD_SEA");
@@ -365,24 +367,24 @@ void VulkanEngine::water_sim_fill(SceneUBO& d) {
     d.water_flags = glm::vec4(no_refr ? 0.0f : 1.0f, no_caus ?  0.0f : (env_on("VIBE_DEBUG_REFL_CAUSTICS") ? 2.0f : 1.0f), no_sdf ? 0.0f : 1.0f, no_sky ? 0.0f : 1.0f);
     // The sun's disc through the cloud deck: a closed overcast hides it (the glint and the caustics are
     // images of the disc - the diffuse light under the deck is the scene's dimmed sun, kept for the rest).
-    { const float oc = rt_.weather_enabled ? glm::clamp(wx_cur_.overcast, 0.0f, 1.0f) : 0.0f;
-      d.water_sun = glm::vec4(std::pow(1.0f - oc, 2.0f), oc, env_ ? env_->sea_wind : 7.0f, 0.0f);
+    { const float oc = eng.rt_.weather_enabled ? glm::clamp(eng.wx_cur_.overcast, 0.0f, 1.0f) : 0.0f;
+      d.water_sun = glm::vec4(std::pow(1.0f - oc, 2.0f), oc, eng.env_ ? eng.env_->sea_wind : 7.0f, 0.0f);
       static float prev_clock = 0.0f;                  // (w: the animation clock's step this frame - scatter.vert, what swims)
-      d.water_sun.w = std::clamp(anim_time_ - prev_clock, 0.0f, 0.1f); prev_clock = anim_time_; }      // (z: the open sea's wind, environment.cpp)
+      d.water_sun.w = std::clamp(eng.anim_time_ - prev_clock, 0.0f, 0.1f); prev_clock = eng.anim_time_; }      // (z: the open sea's wind, environment.cpp)
 }
 
-void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
+void WaterSys::water_sim_update(VkCommandBuffer cmd) {
     WaterSim& W = g_ws;
-    if (!W.ok || !rt_.water_enabled || !env_) return;
-    const uint32_t slot = uint32_t(frame_number_ % kSlots);
-    const uint32_t fset = uint32_t(frame_number_ % 2);
+    if (!W.ok || !eng.rt_.water_enabled || !eng.env_) return;
+    const uint32_t slot = uint32_t(eng.frame_number_ % kSlots);
+    const uint32_t fset = uint32_t(eng.frame_number_ % 2);
 
     // ---- the CPU twin: the read-back two frames old is complete (its frame's fence was waited on)
     {
         CPU_SCOPE("+ws-twin");
-        const uint32_t rs = uint32_t((frame_number_ + kSlots - 2) % kSlots);
-        if (W.rb_valid[rs] && frame_number_ >= W.rb_frame[rs] + 2) {
-            vmaInvalidateAllocation(allocator_, W.rb_alloc[rs], 0, VK_WHOLE_SIZE);
+        const uint32_t rs = uint32_t((eng.frame_number_ + kSlots - 2) % kSlots);
+        if (W.rb_valid[rs] && eng.frame_number_ >= W.rb_frame[rs] + 2) {
+            vmaInvalidateAllocation(eng.allocator_, W.rb_alloc[rs], 0, VK_WHOLE_SIZE);
             const uint16_t* src = static_cast<const uint16_t*>(W.rb_ptr[rs]);
             for (size_t i = 0; i < size_t(kN) * kN * kCasc; ++i) W.h[i] = glm::unpackHalf1x16(src[i * 4 + 1]);
             W.h_valid = true;
@@ -390,9 +392,9 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
     }
 
     // ---- the spectrum's scale (Cox-Munk) when the wind speed changed
-    const glm::vec4 wnd = env_->water_wind;
+    const glm::vec4 wnd = eng.env_->water_wind;
     // (the open sea's wind, not the local one: environment.cpp water_wind_now - a sea breeze at least)
-    const float Usea = env_->sea_wind;
+    const float Usea = eng.env_->sea_wind;
     const glm::vec2 wd = glm::normalize(glm::vec2(wnd.x, wnd.y) + glm::vec2(1e-6f, 0.0f));
     for (uint32_t c = 0; c < kCasc; ++c)
         W.band[int(c)] = c == 0 ? 0.0f : std::sqrt((2.0f * kWsPi / kL[c]) * (2.0f * kWsPi * 32.0f / kL[c - 1]));
@@ -432,18 +434,18 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
     }
 
     // ---- the ripple field's window (whole cells round the camera) and what feeds it
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     const float half = 0.5f * float(kRipN) * kRipCell;
     W.prev_org = W.have_org ? W.org : glm::vec2(1e9f);
     W.org = glm::floor((glm::vec2(eye.x, eye.z) - glm::vec2(half)) / kRipCell) * kRipCell;
     if (!W.have_org) W.prev_org = W.org + glm::vec2(1e6f);      // (first frame: everything new)
     W.have_org = true;
-    const float elapsed = anim_time_ - W.last_t;
+    const float elapsed = eng.anim_time_ - W.last_t;
     const float dt = std::clamp(elapsed < -1800.0f ? elapsed + 3600.0f : elapsed, 0.0f, 0.05f);
-    W.last_t = anim_time_;
+    W.last_t = eng.anim_time_;
 
     Params P{};
-    P.wind = glm::vec4(wd, Usea, anim_time_);      // (the clock the water shader uses: scene.water_params.w)
+    P.wind = glm::vec4(wd, Usea, eng.anim_time_);      // (the clock the water shader uses: scene.water_params.w)
     P.L = glm::vec4(kL[0], kL[1], kL[2], kL[3]);
     P.band = W.band;
     static const bool no_fft = env_on("VIBE_NO_FFT"), no_rip = env_on("VIBE_NO_RIPPLE_FIELD");
@@ -477,22 +479,22 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
     };
     if (!no_rip && dt > 0.0f && globe::current().home) {
         CPU_SCOPE("+ws-movers");
-        if (!body_seated_) mover(player_.position, player_.velocity, 0.35f, player_.position.y - 0.9f);
+        if (!eng.body_seated_) mover(eng.player_.position, eng.player_.velocity, 0.35f, eng.player_.position.y - 0.9f);
         std::vector<glm::vec3> cars;
-        jeep_positions(cars);
+        eng.sys<CarStreamSys>().jeep_positions(cars);
         for (size_t i = 0; i < cars.size(); ++i)
             if (W.cars_prev.size() == cars.size()) {
                 const glm::vec3 vel = (cars[i] - W.cars_prev[i]) / dt;
                 if (glm::dot(vel, vel) < 80.0f * 80.0f) mover(cars[i], vel, 1.6f, cars[i].y - 0.4f);
             }
         W.cars_prev = cars;
-        for (const npc::View& v : npc_views_) {
+        for (const npc::View& v : eng.npc_views_) {
             if (v.hidden) continue;
             const bool car = v.kind == npc::Kind::Car;
             mover(v.pos, glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * v.speed, car ? 1.6f : 0.35f, v.pos.y - (car ? 0.4f : 0.9f));
         }
         // new splash rings (bullets, bodies, droplets): one push down at the impact
-        for (const auto& r : water_ripples_)
+        for (const auto& r : eng.water_ripples_)
             if (r.age <= dt + 1e-4f) {
                 const float s = glm::clamp(r.amp * 28.5f, 1.0f, 6.0f);
                 add_imp(r.xz, 0.12f * std::sqrt(s) + 0.05f, -1.2f * r.amp);
@@ -500,16 +502,16 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
         // VIBE_TEST_RIPPLE=<k>: a made-up wader circling 6 m in front of the camera
         static const float test = std::getenv("VIBE_TEST_RIPPLE") ? float(std::atof(std::getenv("VIBE_TEST_RIPPLE"))) : 0.0f;
         if (test > 0.0f) {
-            const glm::mat4& vm = current_frame_view_.view;
+            const glm::mat4& vm = eng.current_frame_view_.view;
             glm::vec2 fw(-vm[0][2], -vm[2][2]);
             fw = glm::dot(fw, fw) > 1e-6f ? glm::normalize(fw) : glm::vec2(0.0f, -1.0f);
             const glm::vec2 c = glm::vec2(eye.x, eye.z) + fw * 6.0f;
-            const float a = anim_time_ * 0.6f;
+            const float a = eng.anim_time_ * 0.6f;
             const glm::vec2 p = c + 2.0f * glm::vec2(std::cos(a), std::sin(a));
             const glm::vec2 v = 1.2f * glm::vec2(-std::sin(a), std::cos(a));
             add_imp(p + glm::normalize(v) * 0.35f, 0.35f, 0.12f * test * 1.2f * dt);
             add_imp(p - glm::normalize(v) * 0.2f, 0.3f, -0.08f * test * 1.2f * dt);
-            if (std::fmod(anim_time_, 1.5f) < dt) add_imp(c + glm::vec2(-3.0f, 1.0f), 0.2f, -0.04f * test);     // (and a stone dropped in every 1.5 s)
+            if (std::fmod(eng.anim_time_, 1.5f) < dt) add_imp(c + glm::vec2(-3.0f, 1.0f), 0.2f, -0.04f * test);     // (and a stone dropped in every 1.5 s)
         }
     }
     // the current on a 16 x 16 grid of 4 m (the CPU's twin of the shader's; every 10th frame or when the window moved)
@@ -543,13 +545,13 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
     barrier_all(cmd);       // (last frame's readers of the pictures and the parameters are done)
     vkCmdUpdateBuffer(cmd, W.params, 0, sizeof(P), &P);
     // the home tile's ground for the banks (its view changes when the ground is baked again)
-    if (W.set_hgen[fset] != height_full_gen_ && terrain_height_full_view_) {
-        VkDescriptorImageInfo hi{ terrain_height_full_sampler_, terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    if (W.set_hgen[fset] != eng.height_full_gen_ && eng.terrain_height_full_view_) {
+        VkDescriptorImageInfo hi{ eng.terrain_height_full_sampler_, eng.terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = W.set[fset]; w.dstBinding = 8; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &hi;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-        W.set_hgen[fset] = height_full_gen_;
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+        W.set_hgen[fset] = eng.height_full_gen_;
     }
     if (!W.set_hgen[fset]) return;
     barrier_all(cmd);
@@ -581,7 +583,7 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
         r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, kCasc };
         r.imageExtent = { kN, kN, 1 };
         vkCmdCopyImageToBuffer(cmd, W.disp.image, VK_IMAGE_LAYOUT_GENERAL, W.rb[slot], 1, &r);
-        W.rb_frame[slot] = frame_number_; W.rb_valid[slot] = true;
+        W.rb_frame[slot] = eng.frame_number_; W.rb_valid[slot] = true;
     }
     // the ripple field: two steps, A -> B (scroll, impulses) and B -> A (the scene reads A)
     if (!no_rip) {

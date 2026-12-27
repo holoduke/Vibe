@@ -17,6 +17,9 @@
 
 #include "engine/range.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/jobs.h"
@@ -69,8 +72,8 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 }
 }  // namespace
 
-void VulkanEngine::init_regions() {
-    RegionState& S = *rg_;
+void TerrainDataSys::init_regions() {
+    RegionState& S = *eng.rg_;
     S.off = std::getenv("VIBE_NO_REGIONS") != nullptr;
     S.log = std::getenv("VIBE_LOG_REGIONS") != nullptr;
     if (const char* d = std::getenv("VIBE_REGION_DIR")) S.store.cache_dir = d;
@@ -97,21 +100,21 @@ void VulkanEngine::init_regions() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci, &S.image, &S.alloc, nullptr), "region tiles image");
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &S.image, &S.alloc, nullptr), "region tiles image");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = S.image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
     vci.format = VK_FORMAT_R16_SNORM;
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, uint32_t(region::kSlots) };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &S.view), "region tiles view");
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &S.view), "region tiles view");
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     si.magFilter = si.minFilter = VK_FILTER_NEAREST;        // (read with texelFetch: region_tiles.glsl)
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    vk_check(vkCreateSampler(device_, &si, nullptr, &S.sampler), "region tiles sampler");
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &S.sampler), "region tiles sampler");
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         layer_barrier(cb, S.image, 0, uint32_t(region::kSlots), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
 
@@ -124,25 +127,25 @@ void VulkanEngine::init_regions() {
     bac.usage = VMA_MEMORY_USAGE_AUTO;
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VmaAllocationInfo info{};
-    vk_check(vmaCreateBuffer(allocator_, &bci, &bac, &S.ubo, &S.ubo_alloc, &info), "region table buffer");
+    vk_check(vmaCreateBuffer(eng.allocator_, &bci, &bac, &S.ubo, &S.ubo_alloc, &info), "region table buffer");
     S.ubo_map = info.pMappedData;
     region::GpuTable empty;
     region::fill_gpu(region::ActiveSet{}, empty);
     std::memcpy(S.ubo_map, &empty, sizeof(empty));
-    vmaFlushAllocation(allocator_, S.ubo_alloc, 0, VK_WHOLE_SIZE);
+    vmaFlushAllocation(eng.allocator_, S.ubo_alloc, 0, VK_WHOLE_SIZE);
 
     VkDescriptorBufferInfo bi{ S.ubo, 0, sizeof(region::GpuTable) };
     VkDescriptorImageInfo ii{ S.sampler, S.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkWriteDescriptorSet w[2]{};
     w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w[0].dstSet = scene_desc_set_; w[0].dstBinding = 49; w[0].descriptorCount = 1;
+    w[0].dstSet = eng.scene_desc_set_; w[0].dstBinding = 49; w[0].descriptorCount = 1;
     w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     w[0].pBufferInfo = &bi;
     w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w[1].dstSet = scene_desc_set_; w[1].dstBinding = 50; w[1].descriptorCount = 1;
+    w[1].dstSet = eng.scene_desc_set_; w[1].dstBinding = 50; w[1].descriptorCount = 1;
     w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w[1].pImageInfo = &ii;
-    vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 2, w, 0, nullptr);
 
     const auto land = volcano::relief::field_for_upload();
     const uint8_t empty_texel[] = {0,0,255,0};
@@ -151,16 +154,16 @@ void VulkanEngine::init_regions() {
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     si.addressModeU = si.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     si.maxLod = 12;
-    vk_check(vkCreateSampler(device_, &si, nullptr, &S.volcano_sampler), "volcano terrain sampler");
+    vk_check(vkCreateSampler(eng.device_, &si, nullptr, &S.volcano_sampler), "volcano terrain sampler");
     auto upload = [&](Texture2D& tex, uint32_t slot, int width, int height, const std::vector<uint8_t>& pixels, const char* name) {
         if (pixels.empty()) width=height=1;
-        tex = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+        tex = upload_texture_from_pixels(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
             pixels.empty() ? empty_texel : pixels.data(), width,height,VK_FORMAT_R8G8B8A8_UNORM, name, false);
         VkDescriptorImageInfo image{S.volcano_sampler,tex.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         auto write = w[1];
         write.dstBinding = slot;
         write.pImageInfo = &image;
-        vkUpdateDescriptorSets(device_,1,&write,0,nullptr);
+        vkUpdateDescriptorSets(eng.device_,1,&write,0,nullptr);
     };
     upload(S.volcano_field,81,volcano::side,volcano::relief::brunaRows,land,"Bruna height, road and relief");
     {   // THE LONG RANGE (engine/range.h, shaders/range.glsl): the height in two bytes, R the high one
@@ -170,15 +173,15 @@ void VulkanEngine::init_regions() {
         for (size_t i = 0; i < f.size(); ++i) { px[4 * i] = uint8_t(f[i] >> 8); px[4 * i + 1] = uint8_t(f[i]); }
         VkSamplerCreateInfo ri = si;
         ri.addressModeU = ri.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        vk_check(vkCreateSampler(device_, &ri, nullptr, &S.range_sampler), "range sampler");
-        S.range_field = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+        vk_check(vkCreateSampler(eng.device_, &ri, nullptr, &S.range_sampler), "range sampler");
+        S.range_field = upload_texture_from_pixels(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
             px.data(), f.empty() ? 1 : range::width, f.empty() ? 1 : range::depth,
             VK_FORMAT_R8G8B8A8_UNORM, "Long range height", false);
         VkDescriptorImageInfo image{ S.range_sampler, S.range_field.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         auto write = w[1];
         write.dstBinding = 83;
         write.pImageInfo = &image;
-        vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &write, 0, nullptr);
     }
     upload(S.volcano_crust,82,volcano::tile,volcano::tile,volcano::cold::crust_for_upload(),"Basalt clinker");
     log::infof("[regions] height tiles: %d slots of %d x %d (%.1f MB), folders %s, %s%s", region::kSlots, kN, kN,
@@ -186,26 +189,26 @@ void VulkanEngine::init_regions() {
 }
 
 static void crater_job_wait();
-void VulkanEngine::destroy_regions() {
+void TerrainDataSys::destroy_regions() {
     crater_job_wait();                  // (a crater still being written)
-    if (!rg_) return;
-    RegionState& S = *rg_;
+    if (!eng.rg_) return;
+    RegionState& S = *eng.rg_;
     if (S.job_active && S.job.valid()) S.job.wait();
     S.job_active = false;
     region::set_active(nullptr);
     for (uint32_t i = 0; i < kFrameOverlap; ++i)
-        if (S.stage[i]) { vmaDestroyBuffer(allocator_, S.stage[i], S.stage_alloc[i]); S.stage[i] = VK_NULL_HANDLE; }
-    if (S.ubo) vmaDestroyBuffer(allocator_, S.ubo, S.ubo_alloc);
-    destroy_texture_2d(device_,allocator_,S.volcano_field);
-    destroy_texture_2d(device_,allocator_,S.volcano_crust);
-    destroy_texture_2d(device_,allocator_,S.range_field);
-    if (S.range_sampler) vkDestroySampler(device_, S.range_sampler, nullptr);
+        if (S.stage[i]) { vmaDestroyBuffer(eng.allocator_, S.stage[i], S.stage_alloc[i]); S.stage[i] = VK_NULL_HANDLE; }
+    if (S.ubo) vmaDestroyBuffer(eng.allocator_, S.ubo, S.ubo_alloc);
+    destroy_texture_2d(eng.device_,eng.allocator_,S.volcano_field);
+    destroy_texture_2d(eng.device_,eng.allocator_,S.volcano_crust);
+    destroy_texture_2d(eng.device_,eng.allocator_,S.range_field);
+    if (S.range_sampler) vkDestroySampler(eng.device_, S.range_sampler, nullptr);
     S.range_sampler = VK_NULL_HANDLE;
-    if (S.volcano_sampler) vkDestroySampler(device_, S.volcano_sampler, nullptr);
+    if (S.volcano_sampler) vkDestroySampler(eng.device_, S.volcano_sampler, nullptr);
     S.volcano_sampler = VK_NULL_HANDLE;
-    if (S.sampler) vkDestroySampler(device_, S.sampler, nullptr);
-    if (S.view) vkDestroyImageView(device_, S.view, nullptr);
-    if (S.image) vmaDestroyImage(allocator_, S.image, S.alloc);
+    if (S.sampler) vkDestroySampler(eng.device_, S.sampler, nullptr);
+    if (S.view) vkDestroyImageView(eng.device_, S.view, nullptr);
+    if (S.image) vmaDestroyImage(eng.allocator_, S.image, S.alloc);
     S.ubo = VK_NULL_HANDLE; S.sampler = VK_NULL_HANDLE; S.view = VK_NULL_HANDLE; S.image = VK_NULL_HANDLE;
     S.ubo_map = nullptr;
 }
@@ -213,18 +216,18 @@ void VulkanEngine::destroy_regions() {
 // The table the shaders read (scene binding 49), when the loaded set changed: through the frame's upload
 // ring, as the scene block goes (frame_upload.cpp) - the copy runs on the GPU after the frame before this
 // one has finished reading. Called in draw() while the ring is open, before flush_frame_uploads.
-void VulkanEngine::regions_stage_table() {
-    if (!rg_ || !rg_->ubo || !rg_->table_dirty) return;
-    RegionState& S = *rg_;
-    upload(S.ubo, 0, &S.table, sizeof(S.table), S.ubo_map);
-    vmaFlushAllocation(allocator_, S.ubo_alloc, 0, VK_WHOLE_SIZE);      // (for the direct write of a ring that is not open; nothing to do otherwise)
+void TerrainDataSys::regions_stage_table() {
+    if (!eng.rg_ || !eng.rg_->ubo || !eng.rg_->table_dirty) return;
+    RegionState& S = *eng.rg_;
+    eng.upload(S.ubo, 0, &S.table, sizeof(S.table), S.ubo_map);
+    vmaFlushAllocation(eng.allocator_, S.ubo_alloc, 0, VK_WHOLE_SIZE);      // (for the direct write of a ring that is not open; nothing to do otherwise)
     S.table_dirty = false;
 }
 
 // A read or edited tile goes into its layer: one a frame (526 KB), with the frame's other uploads.
-void VulkanEngine::record_region_uploads(VkCommandBuffer cmd, uint32_t fslot) {
-    if (!rg_ || !rg_->image) return;
-    RegionState& S = *rg_;
+void TerrainDataSys::record_region_uploads(VkCommandBuffer cmd, uint32_t fslot) {
+    if (!eng.rg_ || !eng.rg_->image) return;
+    RegionState& S = *eng.rg_;
     int s = -1;
     for (int k = 0; k < region::kSlots && s < 0; ++k)
         if (S.slot[k].tile && (S.slot[k].state == RegionState::kLoaded || (S.slot[k].state == RegionState::kActive && S.slot[k].dirty))) s = k;
@@ -238,12 +241,12 @@ void VulkanEngine::record_region_uploads(VkCommandBuffer cmd, uint32_t fslot) {
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        if (vmaCreateBuffer(allocator_, &bci, &aci, &S.stage[fslot], &S.stage_alloc[fslot], &ai) != VK_SUCCESS) return;
+        if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &S.stage[fslot], &S.stage_alloc[fslot], &ai) != VK_SUCCESS) return;
         S.stage_map[fslot] = ai.pMappedData;
     }
     RegionState::Slot& sl = S.slot[s];
     std::memcpy(S.stage_map[fslot], sl.tile->h.data(), size_t(kTileBytes));
-    vmaFlushAllocation(allocator_, S.stage_alloc[fslot], 0, VK_WHOLE_SIZE);
+    vmaFlushAllocation(eng.allocator_, S.stage_alloc[fslot], 0, VK_WHOLE_SIZE);
     layer_barrier(cmd, S.image, uint32_t(s), 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkBufferImageCopy reg{};
     reg.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, uint32_t(s), 1 };
@@ -254,8 +257,8 @@ void VulkanEngine::record_region_uploads(VkCommandBuffer cmd, uint32_t fslot) {
     if (sl.state == RegionState::kLoaded) {
         // (part of the loaded set once no frame in flight can read the layer half-written)
         sl.state = RegionState::kUploaded;
-        sl.ready_frame = frame_number_ + kFrameOverlap;
-        S.ev_upload = frame_number_;
+        sl.ready_frame = eng.frame_number_ + kFrameOverlap;
+        S.ev_upload = eng.frame_number_;
     }
 }
 
@@ -281,14 +284,14 @@ void region_crater_request(const glm::dvec3& G, double bowl_radius, double depth
     if (g_crater_wait.size() < 64) g_crater_wait.push_back({ G, bowl_radius, depth });
 }
 
-void VulkanEngine::regions_update() {
-    if (!rg_ || rg_->off || !rg_->image) return;
-    RegionState& S = *rg_;
+void TerrainDataSys::regions_update() {
+    if (!eng.rg_ || eng.rg_->off || !eng.rg_->image) return;
+    RegionState& S = *eng.rg_;
     const auto t0 = std::chrono::steady_clock::now();
     // (wall-clock time from this call to the next: the test hooks run the game on a fixed step)
-    S.dt_ring[frame_number_ % 16] = float(ms_since(S.last_call) * 0.001);
+    S.dt_ring[eng.frame_number_ % 16] = float(ms_since(S.last_call) * 0.001);
     S.last_call = t0;
-    if (S.log && S.ev_active != ~0ull && S.ev_active >= 5 && frame_number_ == S.ev_active + 4) {
+    if (S.log && S.ev_active != ~0ull && S.ev_active >= 5 && eng.frame_number_ == S.ev_active + 4) {
         // (the frame time stored at frame f is that of frame f - 1)
         std::string line;
         for (uint64_t f = S.ev_active - 5; f <= S.ev_active + 3; ++f) {
@@ -302,7 +305,7 @@ void VulkanEngine::regions_update() {
     const double now = glfwGetTime();
     const globe::Chart& chart = globe::current();
     const uint32_t serial = globe::chart_serial();
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     const glm::dvec3 G = globe::to_planet(chart, double(eye.x), double(eye.z));
     const auto dist_to = [&](const glm::dvec3& c, double r) { return std::max(0.0, globe::ground_distance(G, c) - r); };
     // (levels of detail: a tile's distance as a share of its level's reach - what is compared
@@ -340,8 +343,8 @@ void VulkanEngine::regions_update() {
     // VIBE_TEST_CRATER=<frame>,<x>,<z>[,<size>]: a bomb's hole at that place of the chart at that frame (tests).
     if (static const char* tc = std::getenv("VIBE_TEST_CRATER"); tc) {
         int fr = 0; float cx = 0.0f, cz = 0.0f, size = 1.0f;
-        if (std::sscanf(tc, "%d,%f,%f,%f", &fr, &cx, &cz, &size) >= 3 && frame_number_ == uint64_t(fr))
-            make_crater(glm::vec3(cx, world_ground_height(cx, cz, rt_.water_level, 9), cz), size);
+        if (std::sscanf(tc, "%d,%f,%f,%f", &fr, &cx, &cz, &size) >= 3 && eng.frame_number_ == uint64_t(fr))
+            eng.sys<GroundSys>().make_crater(glm::vec3(cx, world_ground_height(cx, cz, eng.rt_.water_level, 9), cz), size);
     }
     bool changed = false;
     const auto free_slot = [&](int s, const char* why) {
@@ -441,12 +444,12 @@ void VulkanEngine::regions_update() {
     // 2. Uploaded two frames ago: part of the loaded set from now.
     for (int k = 0; k < region::kSlots; ++k) {
         RegionState::Slot& sl = S.slot[k];
-        if (sl.state != RegionState::kUploaded || frame_number_ < sl.ready_frame) continue;
+        if (sl.state != RegionState::kUploaded || eng.frame_number_ < sl.ready_frame) continue;
         sl.state = RegionState::kActive;
         changed = true;
         S.changed.push_back(sl.tile->id);
-        S.ev_active = frame_number_;
-        if (S.log) log::infof("[regions] slot %d: tile %s is part of the ground (frame %llu)", k, sector::name(sl.tile->id).c_str(), (unsigned long long)frame_number_);
+        S.ev_active = eng.frame_number_;
+        if (S.log) log::infof("[regions] slot %d: tile %s is part of the ground (frame %llu)", k, sector::name(sl.tile->id).c_str(), (unsigned long long)eng.frame_number_);
     }
     // 3. What is within reach: the index files of the sectors round the camera, then the tiles.
     if (now >= S.next_scan) {
@@ -543,13 +546,13 @@ void VulkanEngine::regions_update() {
         if (S.home_dirty) regions_refresh_home();
     }
     S.update_ms = ms_since(t0);
-    if (S.log && S.update_ms > 0.5) log::infof("[regions] update took %.2f ms this frame (frame %llu)", S.update_ms, (unsigned long long)frame_number_);
+    if (S.log && S.update_ms > 0.5) log::infof("[regions] update took %.2f ms this frame (frame %llu)", S.update_ms, (unsigned long long)eng.frame_number_);
 }
 
 // The ground under a tile has changed - it joined the loaded set, left it, fades differently
 // or was sculpted. Everything that keeps something worked out from the ground's height is told
 // here; a new such thing adds its line.
-void VulkanEngine::regions_ground_changed(uint64_t tile) {
+void TerrainDataSys::regions_ground_changed(uint64_t tile) {
     const sector::Id id{ tile };
     const globe::Chart& chart = globe::current();
     glm::dvec2 c = globe::to_chart(chart, sector::centre(id));
@@ -566,7 +569,7 @@ void VulkanEngine::regions_ground_changed(uint64_t tile) {
     int a0 = region::kTileN, a1 = -1, b0 = region::kTileN, b1 = -1;
     bool known = false;
     for (int k = 0; k < region::kSlots && !known; ++k) {
-        const RegionState::Slot& sl = rg_->slot[k];
+        const RegionState::Slot& sl = eng.rg_->slot[k];
         if (!sl.tile || sl.tile->id != id) continue;
         for (int ib = 0; ib < region::kTileN; ++ib) {
             const int16_t* row = sl.tile->h.data() + size_t(ib) * region::kTileN;
@@ -601,30 +604,30 @@ void VulkanEngine::regions_ground_changed(uint64_t tile) {
     }
     regions_box_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);
     rockf::cliff_ground_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);      // the cliff walls there (rock_cliffs.cpp)
-    wv_nf_invalidate();                                     // the ground the grass stands on (veg_stream.cpp)
-    wv_ground_changed(glm::vec2(c), r);                     // the streamed woods' cells there
+    eng.sys<PlantsSys>().wv_nf_invalidate();                                     // the ground the grass stands on (veg_stream.cpp)
+    eng.sys<PlantsSys>().wv_ground_changed(glm::vec2(c), r);                     // the streamed woods' cells there
     // Home's own systems are built from its heightmap; a tile over the home tile adds to that.
     if (chart.home && c.x - r < 1024.0 && c.x + r > -1024.0 && c.y - r < 1024.0 && c.y + r > -1024.0) {
-        rg_->home_dirty = true;
-        glm::vec4& b = rg_->home_box;
+        eng.rg_->home_dirty = true;
+        glm::vec4& b = eng.rg_->home_box;
         b = glm::vec4(std::min(b.x, float(c.x) - r), std::min(b.y, float(c.y) - r), std::max(b.z, float(c.x) + r), std::max(b.w, float(c.y) + r));
     }
 }
 
 // ... the part that is cheap enough for every frame of a brush stroke: the patch terrain's kept
 // node bounds and the baked ground texture, inside a box (chart x, z).
-void VulkanEngine::regions_box_changed(float x0, float z0, float x1, float z1) {
-    rg_->vehicle.edited(x0,z0,x1,z1);
-    rg_->prefetch.edited(x0,z0,x1,z1);
-    if (tp_) {
-        for (auto it = tp_->bounds.begin(); it != tp_->bounds.end();) {
+void TerrainDataSys::regions_box_changed(float x0, float z0, float x1, float z1) {
+    eng.rg_->vehicle.edited(x0,z0,x1,z1);
+    eng.rg_->prefetch.edited(x0,z0,x1,z1);
+    if (eng.tp_) {
+        for (auto it = eng.tp_->bounds.begin(); it != eng.tp_->bounds.end();) {
             const uint64_t key = it->first;
             const int level = int(key >> 56);
             // (28 bits each, sign carried: terrain_patches.cpp node_bounds)
             const int ix = int(int32_t(uint32_t((key >> 28) & 0xFFFFFFFu) << 4) >> 4), iz = int(int32_t(uint32_t(key & 0xFFFFFFFu) << 4) >> 4);
             const float size = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << level);
             const bool hit = float(ix) * size < x1 && float(ix + 1) * size > x0 && float(iz) * size < z1 && float(iz + 1) * size > z0;
-            if (hit) it = tp_->bounds.erase(it); else ++it;
+            if (hit) it = eng.tp_->bounds.erase(it); else ++it;
         }
     }
     terrain_bake_redraw(x0, z0, x1, z1);
@@ -665,20 +668,20 @@ void add_tile_over_home(const region::Tile& t, float fade, const sector::ChartMa
 // Home's heightmap with the loaded tiles that lie over it added: what home's full-height
 // texture, physics heightfield and ray-tracing mesh are built from. `buf` is used only when a
 // tile does lie over home.
-const std::vector<float>& VulkanEngine::regions_home_heights(std::vector<float>& buf) const {
+const std::vector<float>& TerrainDataSys::regions_home_heights(std::vector<float>& buf) const {
     const std::shared_ptr<const region::ActiveSet> set = region::active();
-    if (!set || set->count == 0 || terrain_data_.heights.empty()) return terrain_data_.heights;
-    const HomeGrid grid{ terrain_data_.dim, terrain_data_.cell, terrain_data_.origin_x, terrain_data_.origin_z };
-    const int W = terrain_data_.dim + 1;
+    if (!set || set->count == 0 || eng.terrain_data_.heights.empty()) return eng.terrain_data_.heights;
+    const HomeGrid grid{ eng.terrain_data_.dim, eng.terrain_data_.cell, eng.terrain_data_.origin_x, eng.terrain_data_.origin_z };
+    const int W = eng.terrain_data_.dim + 1;
     bool any = false;
     for (int s = 0; s < region::kSlots; ++s) {
         if (!set->slot[s].tile) continue;
         int x0, z0, x1, z1; sector::ChartMap m;
         if (!tile_over_home(*set->slot[s].tile, grid, x0, z0, x1, z1, m)) continue;
-        if (!any) { buf = terrain_data_.heights; any = true; }
+        if (!any) { buf = eng.terrain_data_.heights; any = true; }
         add_tile_over_home(*set->slot[s].tile, set->slot[s].fade, m, grid, x0, z0, x1, z1, buf.data(), W, 0, 0);
     }
-    return any ? buf : terrain_data_.heights;
+    return any ? buf : eng.terrain_data_.heights;
 }
 
 // A tile over the home tile came, went or changed: home's full-height texture (the grass and
@@ -692,14 +695,14 @@ const std::vector<float>& VulkanEngine::regions_home_heights(std::vector<float>&
 // recorded into the next frame (flush_pending_craters), the physics heightfield's rect, and the trees in
 // the box. A box over 512 x 512 cells (a tile joining or leaving the set as a whole), or VIBE_REGIONS_HOME_FULL=1:
 // the whole grid, as before.
-void VulkanEngine::regions_refresh_home() {
-    RegionState& S = *rg_;
+void TerrainDataSys::regions_refresh_home() {
+    RegionState& S = *eng.rg_;
     S.home_dirty = false;
     const glm::vec4 box = S.home_box;
     S.home_box = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
-    if (terrain_data_.heights.empty()) return;
+    if (eng.terrain_data_.heights.empty()) return;
     const auto t0 = std::chrono::steady_clock::now();
-    const TerrainData& td = terrain_data_;
+    const TerrainData& td = eng.terrain_data_;
     const HomeGrid grid{ td.dim, td.cell, td.origin_x, td.origin_z };
     const int W = td.dim + 1;
     // (the box in cells, two beyond for the normals at its edge)
@@ -740,16 +743,16 @@ void VulkanEngine::regions_refresh_home() {
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         PendingCrater pc{};
         VmaAllocationInfo sai{};
-        if (vmaCreateBuffer(allocator_, &bci, &aci, &pc.stage, &pc.stage_alloc, &sai) == VK_SUCCESS) {
+        if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &pc.stage, &pc.stage_alloc, &sai) == VK_SUCCESS) {
             float* full = static_cast<float*>(sai.pMappedData);
             float* dlt = full + size_t(rw) * size_t(rh);
             auto* vtx = reinterpret_cast<Vertex*>(dlt + size_t(rw) * size_t(rh));
-            const bool has_base = terrain_base_.fits(td.heights);
+            const bool has_base = eng.terrain_base_.fits(td.heights);
             for (int z = 0; z < rh; ++z)
                 for (int x = 0; x < rw; ++x) {
                     const size_t i = size_t(z0 + z) * size_t(W) + size_t(x0 + x);
                     full[size_t(z) * rw + x] = Hm(x0 + x, z0 + z);
-                    dlt[size_t(z) * rw + x] = has_base ? td.heights[i] - terrain_base_.at(i, td.heights[i]) : td.heights[i];
+                    dlt[size_t(z) * rw + x] = has_base ? td.heights[i] - eng.terrain_base_.at(i, td.heights[i]) : td.heights[i];
                 }
             for (int z = 0; z < vh; ++z)
                 for (int x = 0; x < vw; ++x) {
@@ -760,27 +763,27 @@ void VulkanEngine::regions_refresh_home() {
                     const float dhdz = (Hm(gx, zp) - Hm(gx, zm)) / (float(zp - zm) * td.cell);
                     vtx[size_t(z) * vw + x] = { p, glm::normalize(glm::vec3(-dhdx, 1.0f, -dhdz)), glm::vec2(p.x, p.z) };
                 }
-            vmaFlushAllocation(allocator_, pc.stage_alloc, 0, VK_WHOLE_SIZE);
+            vmaFlushAllocation(eng.allocator_, pc.stage_alloc, 0, VK_WHOLE_SIZE);
             pc.x0 = x0; pc.z0 = z0; pc.rw = rw; pc.rh = rh;
             pc.vx0 = vx0; pc.vz0 = vz0; pc.vw = vw; pc.vh = vh; pc.W = W;
             pc.tex_bytes = tex_bytes;
-            pending_craters_.push_back(pc);
+            eng.pending_craters_.push_back(pc);
         }
-        if (physics_) physics_->update_heightfield_region(M.data(), mw, x0, z0, x1, z1, mx0, mz0);
+        if (eng.physics_) eng.physics_->update_heightfield_region(M.data(), mw, x0, z0, x1, z1, mx0, mz0);
     } else {
-        wait_gpu_frames_idle();
+        eng.wait_gpu_frames_idle();
         refresh_terrain_height_full_texture();
-        terrain_blas_dirty_ = true;
-        terrain_jolt_dirty_ = true;
+        eng.terrain_blas_dirty_ = true;
+        eng.terrain_jolt_dirty_ = true;
         refresh_terrain_blas();
         refresh_terrain_collision();
     }
     // Home's fixed trees: lifted by what the tiles add where each stands (in the box only, when there is one).
-    const uint32_t n = uint32_t(std::min<size_t>(veg_world_first_ == UINT32_MAX ? veg_inst_cpu_.size() : size_t(veg_world_first_), veg_inst_cpu_.size()));
+    const uint32_t n = uint32_t(std::min<size_t>(eng.veg_world_first_ == UINT32_MAX ? eng.veg_inst_cpu_.size() : size_t(eng.veg_world_first_), eng.veg_inst_cpu_.size()));
     S.veg_lift.resize(n, { -1e30f, 0.0f });
     uint32_t moved = 0;
     for (uint32_t i = 0; i < n; ++i) {
-        VegInstance& vi = veg_inst_cpu_[i];
+        VegInstance& vi = eng.veg_inst_cpu_[i];
         if (vi.pos_scale.w <= 0.0f) continue;
         if (local && (vi.pos_scale.x < box.x - 1.0f || vi.pos_scale.x > box.z + 1.0f || vi.pos_scale.z < box.y - 1.0f || vi.pos_scale.z > box.w + 1.0f)) continue;
         const float before = S.veg_lift[i].first == vi.pos_scale.y ? S.veg_lift[i].second : 0.0f;
@@ -788,11 +791,11 @@ void VulkanEngine::regions_refresh_home() {
         if (lift == before) continue;
         vi.pos_scale.y += lift - before;
         S.veg_lift[i] = { vi.pos_scale.y, lift };
-        touch_veg_instance(i);
+        eng.touch_veg_instance(i);
         ++moved;
     }
     if (moved) {
-        veg_rt_valid_ = false;
+        eng.veg_rt_valid_ = false;
     }
     if (local)
         log::infof("[regions] a tile over the home tile: home's ground made again in a %d x %d cell box at (%.0f, %.0f), %u trees moved, in %.2f ms",
@@ -802,25 +805,25 @@ void VulkanEngine::regions_refresh_home() {
 }
 
 // ---- Editing ----
-bool VulkanEngine::regions_edit_on() const { return rg_ && !rg_->off && rg_->edit; }
+bool TerrainDataSys::regions_edit_on() const { return eng.rg_ && !eng.rg_->off && eng.rg_->edit; }
 
 // Where the brush meets the ground: a march over the CPU's ground along the view (the physics
 // world has no ground away from home to cast a ray at).
-void VulkanEngine::regions_brush_aim() {
-    const glm::vec3 o = player_.eye_position(), d = player_.forward();
-    terrain_brush_has_hit_ = false;
+void TerrainDataSys::regions_brush_aim() {
+    const glm::vec3 o = eng.player_.eye_position(), d = eng.player_.forward();
+    eng.terrain_brush_has_hit_ = false;
     float t = 0.5f, prev = 0.0f;
     while (t < 800.0f) {
         const glm::vec3 p = o + d * t;
-        if (p.y < sample_terrain_height(p.x, p.z)) {
+        if (p.y < eng.sample_terrain_height(p.x, p.z)) {
             float a = prev, b = t;
             for (int k = 0; k < 10; ++k) {
                 const float m = 0.5f * (a + b);
                 const glm::vec3 q = o + d * m;
-                if (q.y < sample_terrain_height(q.x, q.z)) b = m; else a = m;
+                if (q.y < eng.sample_terrain_height(q.x, q.z)) b = m; else a = m;
             }
-            terrain_brush_world_pos_ = o + d * b;
-            terrain_brush_has_hit_ = true;
+            eng.terrain_brush_world_pos_ = o + d * b;
+            eng.terrain_brush_has_hit_ = true;
             return;
         }
         prev = t;
@@ -830,15 +833,15 @@ void VulkanEngine::regions_brush_aim() {
 
 // One frame of the brush on the region tiles under it. False: region editing is off (the brush
 // is home's). Raise, lower, smooth and flatten; the other modes do nothing here.
-bool VulkanEngine::regions_brush(float dt) {
+bool TerrainDataSys::regions_brush(float dt) {
     if (!regions_edit_on()) return false;
-    RegionState& S = *rg_;
-    if (!terrain_brush_has_hit_) return true;
-    const TerrainBrushMode mode = terrain_brush_mode_;
+    RegionState& S = *eng.rg_;
+    if (!eng.terrain_brush_has_hit_) return true;
+    const TerrainBrushMode mode = eng.terrain_brush_mode_;
     if (mode != TerrainBrushMode::Raise && mode != TerrainBrushMode::Lower && mode != TerrainBrushMode::Smooth && mode != TerrainBrushMode::Flatten) return true;
     const globe::Chart& chart = globe::current();
-    const glm::dvec2 P(double(terrain_brush_world_pos_.x), double(terrain_brush_world_pos_.z));
-    const float r = terrain_brush_radius_, strength = terrain_brush_strength_ * dt;
+    const glm::dvec2 P(double(eng.terrain_brush_world_pos_.x), double(eng.terrain_brush_world_pos_.z));
+    const float r = eng.terrain_brush_radius_, strength = eng.terrain_brush_strength_ * dt;
     const int steps = kN - 1;
     std::vector<int> touched;
     for (int s = 0; s < region::kSlots; ++s) {
@@ -882,7 +885,7 @@ bool VulkanEngine::regions_brush(float dt) {
                     }
                     case TerrainBrushMode::Flatten:
                         // (toward the wanted height of the ground itself, whatever the formula does under it)
-                        e += (terrain_brush_flatten_target_ - sample_terrain_height(float(p.x), float(p.y))) * std::min(1.0f, strength * 0.5f * fall);
+                        e += (eng.terrain_brush_flatten_target_ - eng.sample_terrain_height(float(p.x), float(p.y))) * std::min(1.0f, strength * 0.5f * fall);
                         break;
                     default: break;
                 }
@@ -921,9 +924,9 @@ bool VulkanEngine::regions_brush(float dt) {
 }
 
 // The stroke is over: the tiles are saved, and what stands on the ground is told.
-void VulkanEngine::regions_stroke_end() {
-    if (!rg_ || !rg_->stroke) return;
-    RegionState& S = *rg_;
+void TerrainDataSys::regions_stroke_end() {
+    if (!eng.rg_ || !eng.rg_->stroke) return;
+    RegionState& S = *eng.rg_;
     S.stroke = false;
     int saved = 0;
     for (int s = 0; s < region::kSlots; ++s) {
@@ -948,10 +951,10 @@ void VulkanEngine::regions_stroke_end() {
 
 // An empty tile for the sector under the camera, joined to the tiles round it whose edges are
 // level with it; the streamer picks it up like any other.
-bool VulkanEngine::regions_new_tile_here() {
-    if (!rg_ || rg_->off) return false;
-    RegionState& S = *rg_;
-    const glm::vec3 eye = player_.eye_position();
+bool TerrainDataSys::regions_new_tile_here() {
+    if (!eng.rg_ || eng.rg_->off) return false;
+    RegionState& S = *eng.rg_;
+    const glm::vec3 eye = eng.player_.eye_position();
     const sector::Id id = sector::from_chart(globe::current(), double(eye.x), double(eye.z), region::kTileLevel);
     if (S.store.has_tile(id)) { log::infof("[regions] new tile: sector %s has one already", sector::name(id).c_str()); return false; }
     region::Tile t(id);
@@ -979,10 +982,10 @@ bool VulkanEngine::regions_new_tile_here() {
 }
 
 // A test shape (0 mesa, 1 crater) where the brush points, or under the camera.
-void VulkanEngine::regions_stamp_here(int shape, float radius, float height) {
-    if (!rg_ || rg_->off) return;
-    RegionState& S = *rg_;
-    const glm::vec3 at = terrain_brush_has_hit_ && terrain_edit_mode_ ? terrain_brush_world_pos_ : player_.eye_position();
+void TerrainDataSys::regions_stamp_here(int shape, float radius, float height) {
+    if (!eng.rg_ || eng.rg_->off) return;
+    RegionState& S = *eng.rg_;
+    const glm::vec3 at = eng.terrain_brush_has_hit_ && eng.terrain_edit_mode_ ? eng.terrain_brush_world_pos_ : eng.player_.eye_position();
     const glm::dvec3 G = globe::to_planet(globe::current(), double(at.x), double(at.z));
     for (int k = 0; k < region::kSlots; ++k)
         if (S.slot[k].unsaved && S.slot[k].tile) { S.store.save_tile(*S.slot[k].tile); S.slot[k].unsaved = false; }
@@ -1000,11 +1003,11 @@ void VulkanEngine::regions_stamp_here(int shape, float radius, float height) {
     log::infof("[regions] stamped a %s (%.0f m, %.0f m high) into %zu tiles in %.0f ms", shape == 1 ? "crater" : "mesa", double(radius), double(height), ids.size(), ms_since(t0));
 }
 
-void VulkanEngine::regions_menu() {
-    if (!rg_ || rg_->off) return;
-    RegionState& S = *rg_;
+void TerrainDataSys::regions_menu() {
+    if (!eng.rg_ || eng.rg_->off) return;
+    RegionState& S = *eng.rg_;
     ImGui::SeparatorText("Region tiles: stored ground anywhere on the planet");
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     const sector::Id id = sector::from_chart(globe::current(), double(eye.x), double(eye.z), region::kTileLevel);
     int used = 0; bool here = false;
     for (int k = 0; k < region::kSlots; ++k) {

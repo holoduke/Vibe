@@ -36,6 +36,7 @@
 
 #include "engine/clipmap_scroll.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -161,7 +162,7 @@ void VulkanEngine::update_ground_sun(VkCommandBuffer cmd) {
         S.pipeline = S.build.get();
         log::info("[ground sun] its shader is compiled");
     }
-    if (!S.on || !S.pipeline || !terrain_patches_active() || !rt_.shadow_enabled) return;
+    if (!S.on || !S.pipeline || !sys<GroundSys>().terrain_patches_active() || !rt_.shadow_enabled) return;
 
     const int N = GS::kSize, H = N / 2;
     const glm::vec3 eye = current_frame_view_.eye_pos;

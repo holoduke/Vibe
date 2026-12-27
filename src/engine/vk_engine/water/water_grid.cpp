@@ -25,6 +25,7 @@
 // animation clock is the wall clock, the faster frames reached frame 2500 at another moment of the surf's
 // cycle. With the clock held (VIBE_TEST_ANIM_TIME) the two draw the same picture (0.2 - 0.4 of 255).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -112,7 +113,7 @@ static void wg_rebuild(VkDevice dev, VmaAllocator al, VkFormat fmt, VkExtent2D e
     vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
 }
 
-void VulkanEngine::init_water_grid() {
+void WaterSys::init_water_grid() {
     Grid& G = g_wg;
     {
         VkSamplerCreateInfo si{};
@@ -121,17 +122,17 @@ void VulkanEngine::init_water_grid() {
         si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         si.maxLod = 0.0f;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &G.samp), "sea grid sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &G.samp), "sea grid sampler");
     }
-    wg_rebuild(device_, allocator_, depth_format_, render_extent_, graphics_queue_, graphics_queue_family_, scene_desc_set_);
-    G.vert = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/water_grid.vert.spv");
+    wg_rebuild(eng.device_, eng.allocator_, eng.depth_format_, eng.render_extent_, eng.graphics_queue_, eng.graphics_queue_family_, eng.scene_desc_set_);
+    G.vert = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/water_grid.vert.spv");
     if (G.vert) {
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = G.vert;
         cfg.frag = VK_NULL_HANDLE;                   // depth only
-        cfg.layout = pipeline_layout_;
+        cfg.layout = eng.pipeline_layout_;
         cfg.color_attachment_count = 0;
-        cfg.depth_format = depth_format_;
+        cfg.depth_format = eng.depth_format_;
         cfg.cull = VK_CULL_MODE_NONE;                // (a folded crest turns cells over)
         cfg.depth_test = true;
         cfg.depth_write = true;
@@ -139,38 +140,38 @@ void VulkanEngine::init_water_grid() {
         cfg.depth_compare = VK_COMPARE_OP_GREATER;   // reversed depth
         { const char* e = std::getenv("VIBE_SEA_GRID_STRIP"); G.strip = !(e && *e == '0'); }      // VIBE_SEA_GRID_STRIP=0: the list of six vertices a cell, as before 2026-12-05 (strips are the default)
         cfg.triangle_strip = G.strip;
-        G.pipe = vkpipe::build_graphics_pipeline(device_, cfg);
+        G.pipe = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     }
     log::infof("[sea-grid] projected grid: %s", G.pipe ? "pipeline built" : "NO pipeline (water_grid.vert missing)");
 }
 
-void VulkanEngine::destroy_water_grid() {
+void WaterSys::destroy_water_grid() {
     Grid& G = g_wg;
-    if (G.pipe) vkDestroyPipeline(device_, G.pipe, nullptr);
-    if (G.vert) vkDestroyShaderModule(device_, G.vert, nullptr);
-    if (G.view) vkDestroyImageView(device_, G.view, nullptr);
-    if (G.image) vmaDestroyImage(allocator_, G.image, G.alloc);
-    if (G.samp) vkDestroySampler(device_, G.samp, nullptr);
+    if (G.pipe) vkDestroyPipeline(eng.device_, G.pipe, nullptr);
+    if (G.vert) vkDestroyShaderModule(eng.device_, G.vert, nullptr);
+    if (G.view) vkDestroyImageView(eng.device_, G.view, nullptr);
+    if (G.image) vmaDestroyImage(eng.allocator_, G.image, G.alloc);
+    if (G.samp) vkDestroySampler(eng.device_, G.samp, nullptr);
     G = Grid{};
 }
 
-void VulkanEngine::water_grid_prepare() {
+void WaterSys::water_grid_prepare() {
     Grid& G = g_wg;
     static const bool off = wg_env_on("VIBE_NO_SEA_GRID");
     G.active = false;
-    if (!G.pipe || off || !rt_.water_enabled || !rt_.terrain_raymarch_enabled) { water_grid_set_active(false); return; }
-    if (render_extent_.width != G.extent.width || render_extent_.height != G.extent.height) {
-        wait_gpu_frames_idle();
-        wg_rebuild(device_, allocator_, depth_format_, render_extent_, graphics_queue_, graphics_queue_family_, scene_desc_set_);
+    if (!G.pipe || off || !eng.rt_.water_enabled || !eng.rt_.terrain_raymarch_enabled) { water_grid_set_active(false); return; }
+    if (eng.render_extent_.width != G.extent.width || eng.render_extent_.height != G.extent.height) {
+        eng.wait_gpu_frames_idle();
+        wg_rebuild(eng.device_, eng.allocator_, eng.depth_format_, eng.render_extent_, eng.graphics_queue_, eng.graphics_queue_family_, eng.scene_desc_set_);
     }
     // (the sea has height only with wind or the cascades on; from below the surface the march does it)
-    const glm::vec3 eye = current_frame_view_.eye_pos;
-    const bool waves = env_->water_wind.w > 1e-4f || water_fft_bound() > 0.0f;
-    G.active = waves && !party_sealed() && eye.y > rt_.water_level - 0.5f && eye.y < rt_.water_level + 3000.0f;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
+    const bool waves = eng.env_->water_wind.w > 1e-4f || water_fft_bound() > 0.0f;
+    G.active = waves && !party_sealed() && eye.y > eng.rt_.water_level - 0.5f && eye.y < eng.rt_.water_level + 3000.0f;
     water_grid_set_active(G.active);
 }
 
-void VulkanEngine::render_water_grid(VkCommandBuffer cmd) {
+void WaterSys::render_water_grid(VkCommandBuffer cmd) {
     Grid& G = g_wg;
     if (!G.active) return;
     G.cols = (int(G.extent.width) + kCellPx - 1) / kCellPx + 2 * kBorder;
@@ -206,8 +207,8 @@ void VulkanEngine::render_water_grid(VkCommandBuffer cmd) {
     VkRect2D sc{ {0, 0}, G.extent };
     vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.pipe);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
-    const FrameView& fv = current_frame_view_;
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_, 0, 1, &eng.scene_desc_set_, 0, nullptr);
+    const FrameView& fv = eng.current_frame_view_;
     PushConstants pc{};
     pc.mvp = fv.vp;
     glm::mat4 proj = fv.proj;
@@ -218,23 +219,23 @@ void VulkanEngine::render_water_grid(VkCommandBuffer cmd) {
     pc.color = glm::vec4(float(G.cols), float(G.rows), float(kBorder), float(kBorder));
     // (the height formula's constants, as the terrain's full-screen pass has them: the bed's depth)
     pc.emissive = glm::vec4(
-        -std::clamp(rt_.terrain_raymarch_step_factor, 0.05f, 0.8f),
-        std::max(1.0f, rt_.terrain_raymarch_lod_near_m * rm_air_lod_k_),
-        std::max(rt_.terrain_raymarch_lod_near_m * rm_air_lod_k_ + 1.0f, rt_.terrain_raymarch_lod_far_m * rm_air_lod_k_),
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_lod_min_octaves, 2, 8)));
+        -std::clamp(eng.rt_.terrain_raymarch_step_factor, 0.05f, 0.8f),
+        std::max(1.0f, eng.rt_.terrain_raymarch_lod_near_m * eng.rm_air_lod_k_),
+        std::max(eng.rt_.terrain_raymarch_lod_near_m * eng.rm_air_lod_k_ + 1.0f, eng.rt_.terrain_raymarch_lod_far_m * eng.rm_air_lod_k_),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_lod_min_octaves, 2, 8)));
     pc.tex_params = glm::vec4(
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_max_steps, 60, 300)),
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_shadow_steps, 16, 96)),
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_octaves, 4, 24)),
-        static_cast<float>(std::clamp(rt_.terrain_raymarch_normal_octaves, 4, 32)));
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_max_steps, 60, 300)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_shadow_steps, 16, 96)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_octaves, 4, 24)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_normal_octaves, 4, 32)));
     pc.grass_params.z = G.strip ? 1.0f : 0.0f;       // (x and y stay as every pass has them: the height formula reads them)
-    vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+    vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     if (G.strip) vkCmdDraw(cmd, 2u * (uint32_t(G.cols) + 1u), uint32_t(G.rows), 0, 0);      // (a row: its two lines of grid points, zigzag)
     else vkCmdDraw(cmd, uint32_t(G.cols) * uint32_t(G.rows) * 6u, 1, 0, 0);
     vkCmdEndRendering(cmd);
     vkinit::transition_image_aspect(cmd, G.image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
     static const bool kLog = wg_env_on("VIBE_LOG_SEA_GRID");
-    if (kLog && (frame_number_ % 120) == 100)
+    if (kLog && (eng.frame_number_ % 120) == 100)
         log::infof("[sea-grid] %d x %d cells (%d px, %d stretched at the sides and bottom), %u x %u depth picture",
                    G.cols, G.rows, kCellPx, kBorder, G.extent.width, G.extent.height);
 }

@@ -5,6 +5,21 @@
 // and grew large enough to crowd the main engine file.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/strongbox.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/party.h"
+#include "engine/vk_engine/systems/doors.h"
+#include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "npc/npc.h"
 #include "npc/fishing.h"
 #include "engine/vk_engine/state/environment.h"
@@ -29,51 +44,51 @@ namespace vibe {
 
 // The one decision of what the HUD shows this frame (hud_mode.h). VIBE_TEST_HUD_MODE=<n> forces
 // a mode (0 on foot, 1 driving, 2 riding, 3 rocket view, 4 full screen, 5 getting in or out) for a look at its set.
-HudMode VulkanEngine::hud_mode() const {
+HudMode HudSys::hud_mode() const {
     static const char* forced = std::getenv("VIBE_TEST_HUD_MODE");
     if (forced) return HudMode(std::clamp(std::atoi(forced), 0, 6));
     if (map_is_open()) return HudMode::FullScreen;        // (the full map: ui_map.cpp)
-    if (story_active()) return HudMode::Cutscene;         // (a story scene: story/story.cpp)
-    if (talk_active()) return HudMode::Talk;              // (talking to somebody: people/talk.cpp)
-    if (rocket_.cam) return HudMode::RocketView;
-    if (car_entry_busy()) return HudMode::Boarding;
-    if (jeep_driving() || pilot_flying() || boat_driving()) return HudMode::Driving;
-    if (jeep_ride_ >= 0) return HudMode::Riding;          // (a passenger may shoot: weapon HUD kept)
+    if (eng.sys<StorySys>().story_active()) return HudMode::Cutscene;         // (a story scene: story/story.cpp)
+    if (eng.sys<TalkSys>().talk_active()) return HudMode::Talk;              // (talking to somebody: people/talk.cpp)
+    if (eng.rocket_.cam) return HudMode::RocketView;
+    if (eng.sys<CarSeatsSys>().car_entry_busy()) return HudMode::Boarding;
+    if (eng.jeep_driving() || eng.sys<PilotSys>().pilot_flying() || eng.sys<SpeedboatsSys>().boat_driving()) return HudMode::Driving;
+    if (eng.jeep_ride_ >= 0) return HudMode::Riding;          // (a passenger may shoot: weapon HUD kept)
     return HudMode::OnFoot;
 }
 
-HudSet VulkanEngine::hud_set() const {
+HudSet HudSys::hud_set() const {
     auto hud = hud_set_for(hud_mode());
-    if (tps_ && tps_->chute.active) {
+    if (eng.tps_ && eng.tps_->chute.active) {
         hud.weapon = hud.crosshair = hud.vehicle = false;
     }
     return hud;
 }
 
-void VulkanEngine::build_hud_ui() {
+void HudSys::build_hud_ui() {
     // Lightning bolt: a jagged, forked line from the cloud base down to
     // where the strike lands, drawn for the length of the flash. Hidden
     // where a hill stands between the camera and the bolt.
-    if (env_->lightning > 0.03f && state_ == State::Playing) {
+    if (eng.env_->lightning > 0.03f && eng.state_ == State::Playing) {
         ImGuiIO& lio = ImGui::GetIO();
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
-        const glm::vec3 eye = player_.eye_position();
-        uint32_t rs = uint32_t(lightning_seed_ * 65535.0f) * 2654435761u | 1u;
+        const glm::vec3 eye = eng.player_.eye_position();
+        uint32_t rs = uint32_t(eng.lightning_seed_ * 65535.0f) * 2654435761u | 1u;
         auto rnd = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f - 0.5f; };
-        const float dist = glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(lightning_pos_.x, lightning_pos_.z));
-        const float top = lightning_pos_.y + 520.0f;
+        const float dist = glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(eng.lightning_pos_.x, eng.lightning_pos_.z));
+        const float top = eng.lightning_pos_.y + 520.0f;
         auto project = [&](const glm::vec3& p, ImVec2& out) {
-            const glm::vec4 c = last_view_proj_ * glm::vec4(p, 1.0f);
+            const glm::vec4 c = eng.last_view_proj_ * glm::vec4(p, 1.0f);
             if (c.w < 1.0f) return false;
             out = ImVec2((c.x / c.w * 0.5f + 0.5f) * lio.DisplaySize.x, (c.y / c.w * 0.5f + 0.5f) * lio.DisplaySize.y);
             // Terrain between the eye and the point hides it.
             for (int k = 1; k < 10; ++k) {
                 const glm::vec3 q = glm::mix(eye, p, float(k) / 10.0f);
-                if (sample_terrain_height(q.x, q.z) > q.y + 2.0f) return false;
+                if (eng.sample_terrain_height(q.x, q.z) > q.y + 2.0f) return false;
             }
             return true;
         };
-        const float a = std::min(env_->lightning, 1.0f);
+        const float a = std::min(eng.env_->lightning, 1.0f);
         const float w = glm::clamp(900.0f / std::max(dist, 150.0f), 1.2f, 4.5f);
         auto strand = [&](glm::vec3 from, glm::vec3 to, int segs, float wob, float width, int depth) {
             auto self = [&](auto& me, glm::vec3 f, glm::vec3 t, int n, float wb, float wd, int dp) -> void {
@@ -97,18 +112,18 @@ void VulkanEngine::build_hud_ui() {
             };
             self(self, from, to, segs, wob, width, depth);
         };
-        const glm::vec3 foot = lightning_pos_;
+        const glm::vec3 foot = eng.lightning_pos_;
         const glm::vec3 head(foot.x + rnd() * 160.0f, top, foot.z + rnd() * 160.0f);
         strand(head, foot, 16, 34.0f, w, 2);
     }
-    if (state_ != State::Playing) return;
+    if (eng.state_ != State::Playing) return;
 
     // Push current frame samples into the rolling history (Three.js
     // stats-style ring buffer).
     {
-        int& head = stats_history_head_;
-        fps_history_[head] = ema_fps_;
-        ms_history_[head]  = last_frame_dt_ * 1000.0f;
+        int& head = eng.stats_history_head_;
+        eng.fps_history_[head] = eng.ema_fps_;
+        eng.ms_history_[head]  = eng.last_frame_dt_ * 1000.0f;
         head = (head + 1) % kStatsHistory;
     }
 
@@ -158,22 +173,22 @@ void VulkanEngine::build_hud_ui() {
     const HudSet hs = hud_set();   // what this view shows (hud_mode.h); every element below asks it
     draw_game_hud();          // health, weapon, slots, frame rate (ui_gamehud.cpp; asks hud_set itself)
     if (hs.minimap) draw_minimap();     // the minimap (ui_map.cpp: asks the settings and the state itself)
-    if (hs.rocket) draw_rocket_hud();   // launch prompt, count, mission panel (rocket.cpp)
-    tower_hud();                        // a lift's button the eye looks at (places/tower.cpp)
-    wdoor_hud();                        // a door within reach: the key and what it does (doors.cpp)
-    strongbox_hud();                    // the metal box in the old cabin: the key and what it does (places/strongbox.cpp)
-    sleep_hud();                        // a bed within reach: the key; in bed: the dark, the night that passed (player/sleep.cpp)
-    seat_hud();                         // a free seat within reach: the key; seated: get up (player/seat.cpp)
-    stdet_hud();                        // the jukebox: the key for the next record, what plays (station_detail.cpp)
-    spot_hud();                         // the spotters' caravan: the key to buy, what was bought (spotting.cpp)
-    party_hud();                        // the party centre: the bowling lane's key, sheet and meter (places/party_centre.cpp)
+    if (hs.rocket) eng.sys<RocketSys>().draw_rocket_hud();   // launch prompt, count, mission panel (rocket.cpp)
+    eng.sys<TowerSys>().tower_hud();                        // a lift's button the eye looks at (places/tower.cpp)
+    eng.sys<DoorsSys>().wdoor_hud();                        // a door within reach: the key and what it does (doors.cpp)
+    eng.sys<StrongboxSys>().strongbox_hud();                    // the metal box in the old cabin: the key and what it does (places/strongbox.cpp)
+    eng.sys<RestSys>().sleep_hud();                        // a bed within reach: the key; in bed: the dark, the night that passed (player/sleep.cpp)
+    eng.sys<RestSys>().seat_hud();                         // a free seat within reach: the key; seated: get up (player/seat.cpp)
+    eng.sys<PowerStationSys>().stdet_hud();                        // the jukebox: the key for the next record, what plays (station_detail.cpp)
+    eng.sys<TownLifeSys>().spot_hud();                         // the spotters' caravan: the key to buy, what was bought (spotting.cpp)
+    eng.sys<PartySys>().party_hud();                        // the party centre: the bowling lane's key, sheet and meter (places/party_centre.cpp)
 
     // EDIT MODE banner — centered top, bright orange, impossible to
     // miss. Earlier issue: user pressed E by accident (next to D walk
     // key) and was in edit mode without realizing; left-click then
     // sculpted terrain instead of firing. With this banner the state
     // is always obvious.
-    if (hs.edit) build_edit_ui();     // tool panel + zone overlay (veg_zones.cpp)
+    if (hs.edit) eng.sys<PlantsSys>().build_edit_ui();     // tool panel + zone overlay (veg_zones.cpp)
 
     // Last-target damage indicator — industry-standard FPS placement:
     // a single bar at TOP-CENTER showing the most-recently-hit plane's
@@ -182,11 +197,11 @@ void VulkanEngine::build_hud_ui() {
     // and overlapped the plane silhouette itself; a single fixed-
     // position bar at top of HUD is what Halo / Battlefield / Destiny
     // use for "you just damaged a target."
-    if (hs.target_bar && last_target_hud_ttl_ > 0.0f && last_target_plane_hp_ >= 0) {
+    if (hs.target_bar && eng.last_target_hud_ttl_ > 0.0f && eng.last_target_plane_hp_ >= 0) {
         ImGuiIO& io_pl = ImGui::GetIO();
         ImDrawList* dl_pl = ImGui::GetForegroundDrawList();
         const float W = io_pl.DisplaySize.x;
-        const float fade = glm::clamp(last_target_hud_ttl_ / 0.5f, 0.0f, 1.0f);
+        const float fade = glm::clamp(eng.last_target_hud_ttl_ / 0.5f, 0.0f, 1.0f);
         const float bar_w = 220.0f;
         const float bar_h = 10.0f;
         const float pad   = 2.0f;
@@ -205,8 +220,8 @@ void VulkanEngine::build_hud_ui() {
         // defaults to 3 and combat.cpp always rewrites it on every hit, but
         // a future caller (or a load-from-savefile path) that zeros the max
         // would otherwise divide-by-zero and produce NaN/inf alpha here.
-        const int max_hp = std::max(1, last_target_plane_hp_max_);
-        const float frac = glm::clamp(float(last_target_plane_hp_) /
+        const int max_hp = std::max(1, eng.last_target_plane_hp_max_);
+        const float frac = glm::clamp(float(eng.last_target_plane_hp_) /
                                        float(max_hp), 0.0f, 1.0f);
         ImU32 col;
         if (frac > 0.66f)      col = IM_COL32( 80, 220,  80, alpha_fg);
@@ -218,7 +233,7 @@ void VulkanEngine::build_hud_ui() {
         // Label centred over the bar, "JET  hp/max".
         char tlbl[24];
         snprintf(tlbl, sizeof(tlbl), "JET   %d / %d",
-                 last_target_plane_hp_, last_target_plane_hp_max_);
+                 eng.last_target_plane_hp_, eng.last_target_plane_hp_max_);
         ImVec2 ts = ImGui::CalcTextSize(tlbl);
         dl_pl->AddText(ImVec2(cx - ts.x * 0.5f, cy - bar_h * 0.5f - 16.0f),
                        IM_COL32(255, 255, 255, alpha_fg), tlbl);
@@ -229,10 +244,10 @@ void VulkanEngine::build_hud_ui() {
     // Kill-flash fullscreen overlay (white, fades over kKillFlashDuration).
     // Painted BEFORE the crosshair so the crosshair stays readable on the
     // brightest frame.
-    if (hs.target_bar && kill_flash_t_ > 0.0f) {
+    if (hs.target_bar && eng.kill_flash_t_ > 0.0f) {
         ImGuiIO& io_kf = ImGui::GetIO();
         ImDrawList* dl_kf = ImGui::GetForegroundDrawList();
-        const float f = glm::clamp(kill_flash_t_ / kKillFlashDuration,
+        const float f = glm::clamp(eng.kill_flash_t_ / kKillFlashDuration,
                                     0.0f, 1.0f);
         // Ease the alpha curve so the spike is sharp and the fade gentle.
         const float a = f * f;
@@ -254,11 +269,11 @@ void VulkanEngine::build_hud_ui() {
     if (hud_mode()==HudMode::OnFoot && hs.target_bar) {
         const npc::View* watching=nullptr;
         float best=1.f;
-        for (const auto& v:npc_views_) {
+        for (const auto& v:eng.npc_views_) {
             if (v.hidden || v.kind!=npc::Kind::Person || !npc::sports::fishing(v.style) ||
                 v.act!=npc::Act::None || v.pose!=npc::Pose::Stand || v.item ||
-                npc::mood_of(v.mood)!=npc::Mood::Calm || glm::distance(v.pos,player_.position)>8.f) continue;
-            const auto c=last_view_proj_*glm::vec4(v.pos+glm::vec3(0,1.15f,0),1);
+                npc::mood_of(v.mood)!=npc::Mood::Calm || glm::distance(v.pos,eng.player_.position)>8.f) continue;
+            const auto c=eng.last_view_proj_*glm::vec4(v.pos+glm::vec3(0,1.15f,0),1);
             if (c.w<=.35f) continue;
             const float dx=c.x*io.DisplaySize.x/io.DisplaySize.y,dy=c.y;
             const float score=(dx*dx+dy*dy*.36f)/(.31f+.038f*c.w)/(.31f+.038f*c.w);
@@ -281,9 +296,9 @@ void VulkanEngine::build_hud_ui() {
     dl->AddCircleFilled(ImVec2(cen.x, cen.y), 1.5f, col);
     // The four arms stand apart by the weapon's spread (game/aim_spread.h): the angle of the
     // cone, as far from the middle as it is on the screen. Closed (4 px) when aiming at rest.
-    const float g = std::max(4.0f, std::tan(glm::radians(spread_->model.shown_deg)) /
-                                   std::tan(glm::radians(view_fov_deg_) * 0.5f) * io.DisplaySize.y * 0.5f);
-    if (weapon_ == 4 && gun_in_hand() && g > 6.f) {
+    const float g = std::max(4.0f, std::tan(glm::radians(eng.spread_->model.shown_deg)) /
+                                   std::tan(glm::radians(eng.view_fov_deg_) * 0.5f) * io.DisplaySize.y * 0.5f);
+    if (eng.weapon_ == 4 && eng.gun_in_hand() && g > 6.f) {
         // Each short arc sits on the projected outer edge of the pellet pattern.
         for (int i=0; i<4; ++i) {
             const float a = 1.57079633f*i;

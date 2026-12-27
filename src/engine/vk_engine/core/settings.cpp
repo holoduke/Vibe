@@ -6,6 +6,10 @@
 #include "game/showcase.h"
 #include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/tower.h"
 #include "game/resume.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -107,7 +111,7 @@ void VulkanEngine::reset_player() {
     if (!terrain_data_.heights.empty()) {
         player_.position.y += 16.0f;
     }
-    if (game_.home_tower && tower_home()) return;      // (the setting `home_tower`: home is the apartment - places/tower.cpp)
+    if (game_.home_tower && sys<TowerSys>().tower_home()) return;      // (the setting `home_tower`: home is the apartment - places/tower.cpp)
     log::info("player reset to spawn");
 }
 
@@ -317,7 +321,7 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     // (the driver's compiled shaders go to disk as soon as a batch of background builds is done)
     if (vkpipe::take_batch_done()) pipeline_cache_checkpoint();
     if (showcase::active) return;
-    if (story_active()) return;        // (a story scene's light and look are not the player's settings: story/story.cpp gives his back at its end)
+    if (sys<StorySys>().story_active()) return;        // (a story scene's light and look are not the player's settings: story/story.cpp gives his back at its end)
     // SETTINGS HOT RELOAD: the settings file edited while the game runs (by hand, by a script: a test
     // run's `sed` on its cfg) is read again - no restart for a tuning value. Looked at twice a second;
     // taken when its write time has stood still for one look (the editor has finished). The player
@@ -449,6 +453,8 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("weather_change_minutes", s.rt_.weather_change_minutes);
     f("weather_manual", s.rt_.weather_manual);
     f("weather_preset", s.rt_.weather_preset);
+    f("weather_at_x", s.rt_.weather_at_x);
+    f("weather_at_z", s.rt_.weather_at_z);
     f("season", s.rt_.season);
     f("weather_transition_s", s.rt_.weather_transition_s);
     f("moon_brightness", s.rt_.moon_brightness);
@@ -896,8 +902,8 @@ bool VulkanEngine::save_settings(bool autosave) const {
         // A multiplayer client shows the host's weather and clock: the file keeps its own (multiplayer.cpp mp_world_swap_own)
         struct OwnWorldSwap {
             VulkanEngine* e;
-            explicit OwnWorldSwap(VulkanEngine* x) : e(x) { e->mp_world_swap_own(); }
-            ~OwnWorldSwap() { e->mp_world_swap_own(); }
+            explicit OwnWorldSwap(VulkanEngine* x) : e(x) { e->sys<MultiplayerSys>().mp_world_swap_own(); }
+            ~OwnWorldSwap() { e->sys<MultiplayerSys>().mp_world_swap_own(); }
         } own_world_swap(const_cast<VulkanEngine*>(this));
         game::Resume resume;
         const bool visiting=npc_ && npc_->replica();
@@ -936,7 +942,7 @@ bool VulkanEngine::save_settings(bool autosave) const {
         if (resume.driving && !visiting && jeep_ && resume.valid()) {
             // Save a fallback outside the door. In chase view player_.position is the camera.
             auto door=glm::vec3(jeep_->st.body*glm::vec4(jeep_->exit_left,1.f));
-            door.y=std::max(door.y,car_ground(door.x,door.z))+1.f;
+            door.y=std::max(door.y,sys<CarGroundSys>().car_ground(door.x,door.z))+1.f;
             place_swap.e->player_.position=door;
         }
         f << "settings_version = " << settings_migrate::kVersion << "\n";      // (engine/settings_migrate.h)

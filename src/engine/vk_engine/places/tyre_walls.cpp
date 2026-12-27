@@ -33,6 +33,7 @@
 // it at that speed, 40 by default; cam 1: the eye put 7 m beside the wall looking at it - a still camera for pictures).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/roadside_break.h"
@@ -395,10 +396,10 @@ bool VulkanEngine::RoadBreakState::Tyres::build(VulkanEngine& E) {
         for (auto& [mat, lm] : s) {
             if (lm.idx.empty()) continue;
             P.lo = glm::min(P.lo, lm.bmin); P.hi = glm::max(P.hi, lm.bmax);
-            P.parts.push_back(E.make_mesh_part(lm));
+            P.parts.push_back(E.sys<PackagesSys>().make_mesh_part(lm));
             tris += lm.idx.size() / 3; verts += lm.verts.size();
         }
-        E.build_mesh_part_blas(P.parts);
+        E.sys<PackagesSys>().build_mesh_part_blas(P.parts);
         protos.push_back(std::move(P));
     }
     drop_prepared_mesh_lods();
@@ -1249,7 +1250,7 @@ void VulkanEngine::RoadBreakState::tyres_destroy(VulkanEngine& E) {
     for (auto& kv : g_cells) if (kv.second.body && E.physics_) E.physics_->remove_body(kv.second.body);
     g_cells.clear();
     TY.sparts.clear(); TY.tparts.clear();
-    for (Tyres::Proto& P : TY.protos) E.destroy_mesh_parts(P.parts);
+    for (Tyres::Proto& P : TY.protos) E.sys<PackagesSys>().destroy_mesh_parts(P.parts);
     TY.protos.clear(); TY.stack_proto.clear();
     g_built = false;
 }

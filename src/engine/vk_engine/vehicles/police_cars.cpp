@@ -1,6 +1,8 @@
 // The police cars' light bars and stickers.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/packages.h"
 
 namespace vibe {
 namespace {
@@ -27,8 +29,8 @@ const glm::vec3 kBarH[3] = { { 0.58f, 0.03f, 0.15f }, { 0.24f, 0.05f, 0.12f }, {
 const glm::vec3 kBarLamp[2] = { { 0.05f, 0.16f, 1.0f }, { 1.0f, 0.05f, 0.04f } };      // blue on the left, red on the right
 }  // namespace
 
-void VulkanEngine::police_init() {
-    if (!cars_x_ || npc_cars_.empty()) return;
+void CarSeatsSys::police_init() {
+    if (!eng.cars_x_ || eng.npc_cars_.empty()) return;
     std::vector<CastleMeshGpu> made;
     for (int p = 0; p < 3; ++p) {
         game::LevelMesh lm;
@@ -50,45 +52,45 @@ void VulkanEngine::police_init() {
         if (p > 0) { lm.emissive = kBarLamp[p - 1]; lm.full_emissive = true; }
         lm.relief = 0.0f;
         lm.bmin = kBarC[p] - kBarH[p]; lm.bmax = kBarC[p] + kBarH[p];
-        made.push_back(make_mesh_part(lm));
+        made.push_back(eng.sys<PackagesSys>().make_mesh_part(lm));
     }
-    build_mesh_part_blas(made);
-    for (auto& g : made) jeep_owned_.push_back(g);
+    eng.sys<PackagesSys>().build_mesh_part_blas(made);
+    for (auto& g : made) eng.jeep_owned_.push_back(g);
     const glm::mat4 away = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -20000.0f, 0.0f));
     for (int k = 0; k < 2 + npc::Medic::kFleet + 4; ++k) {   // (the two police cars' and the ambulances': npc/medic.h; 4 for the players' ambulances: car_work_tick)
         CarTrafficState::Bar b;
-        b.first = jeep_draw_.size();
+        b.first = eng.jeep_draw_.size();
         for (int p = 0; p < 3; ++p) {
             CastleMeshGpu g = made[size_t(p)];
             g.xf = g.xf_prev = away; g.bmin = g.bmax = glm::vec3(0.0f, -20000.0f, 0.0f); g.emissive = glm::vec4(0.0f);
-            jeep_draw_.push_back(g);
+            eng.jeep_draw_.push_back(g);
         }
-        cars_x_->bars.push_back(b);
+        eng.cars_x_->bars.push_back(b);
     }
 }
 
-void VulkanEngine::police_place(float dt) {
-    if (!cars_x_) return;
-    CarTrafficState& X = *cars_x_;
+void CarSeatsSys::police_place(float dt) {
+    if (!eng.cars_x_) return;
+    CarTrafficState& X = *eng.cars_x_;
     X.flash_t += dt;
     static const bool lg = std::getenv("VIBE_LOG_TRAFFIC") != nullptr;
     // (the log: what changed about a car since the last frame)
-    for (size_t i = 0; i < npc_views_.size() && i < 100; ++i) {
-        const npc::View& v = npc_views_[i];
+    for (size_t i = 0; i < eng.npc_views_.size() && i < 100; ++i) {
+        const npc::View& v = eng.npc_views_[i];
         const uint8_t st = v.kind == npc::Kind::Car && !v.hidden ? v.style : uint8_t(0);
         const uint8_t ch = uint8_t(st ^ X.style_was[i]);
         if (lg && ch) {
             if (ch & npc::kCarOvertaking) log::infof("[traffic] car %d %s at (%.0f, %.0f), %.1f m/s%s", int(i), (st & npc::kCarOvertaking) ? "pulls out to pass" : "is back in its lane", v.pos.x, v.pos.z, double(v.speed), (st & npc::kCarPolice) ? " (police)" : "");
-            if (ch & npc::kCarSiren) log::infof("[traffic] police car %d: siren %s at (%.0f, %.0f), %.0f m from the eye", int(i), (st & npc::kCarSiren) ? "ON" : "off", v.pos.x, v.pos.z, double(glm::distance(v.pos, player_.eye_position())));
+            if (ch & npc::kCarSiren) log::infof("[traffic] police car %d: siren %s at (%.0f, %.0f), %.0f m from the eye", int(i), (st & npc::kCarSiren) ? "ON" : "off", v.pos.x, v.pos.z, double(glm::distance(v.pos, eng.player_.eye_position())));
         }
         X.style_was[i] = st;
     }
-    if (lg && npc_ && !npc_->replica() && frame_number_ % 600 == 0) {
-        const npc::World::Traffic t = npc_->traffic();
+    if (lg && eng.npc_ && !eng.npc_->replica() && eng.frame_number_ % 600 == 0) {
+        const npc::World::Traffic t = eng.npc_->traffic();
         log::infof("[traffic] on the road: %d slow, %d speeders, %d police (%d with the siren on), %d passing now; overtakes so far %d, given up %d; the fastest drives %.1f m/s",
                    t.slow, t.speeders, t.police, t.sirens, t.overtaking, t.overtakes, t.given_up, double(t.fastest));
         // (what stands on the road for the traffic, and who is held up by it: npc.cpp "A JAM")
-        std::istringstream ds(npc_->describe_road());
+        std::istringstream ds(eng.npc_->describe_road());
         for (std::string ln; std::getline(ds, ln);) log::infof("[traffic]   %s", ln.c_str());
     }
     // ---- the light bars: one on each police car that is shown
@@ -96,10 +98,10 @@ void VulkanEngine::police_place(float dt) {
     std::vector<int> was;
     for (CarTrafficState::Bar& b : X.bars) { was.push_back(b.agent); b.agent = -1; b.lit[0] = b.lit[1] = false; }
     size_t k = 0;
-    for (const NpcCar& nc : npc_cars_) {
+    for (const NpcCar& nc : eng.npc_cars_) {
         if (k >= X.bars.size()) break;
-        if (nc.agent < 0 || !nc.car->posed || size_t(nc.agent) >= npc_views_.size()) continue;
-        const npc::View& v = npc_views_[size_t(nc.agent)];
+        if (nc.agent < 0 || !nc.car->posed || size_t(nc.agent) >= eng.npc_views_.size()) continue;
+        const npc::View& v = eng.npc_views_[size_t(nc.agent)];
         if (v.kind != npc::Kind::Car || v.hidden || !(v.style & (npc::kCarPolice | npc::kCarAmbulance))) continue;      // (and the ambulances': npc/medic.h)
         const JeepState& J = *nc.car;
         CarTrafficState::Bar& b = X.bars[k];
@@ -119,7 +121,7 @@ void VulkanEngine::police_place(float dt) {
             b.lit[1] = ph >= 0.5f && sub < 0.62f;
         }
         for (int p = 0; p < 3; ++p) {
-            CastleMeshGpu& g = jeep_draw_[b.first + size_t(p)];
+            CastleMeshGpu& g = eng.jeep_draw_[b.first + size_t(p)];
             g.xf_prev = Mp; g.xf = M;
             world_aabb_of_box(M * glm::translate(glm::mat4(1.0f), kBarC[p]), kBarH[p], g.bmin, g.bmax);
             if (p > 0) g.emissive = b.lit[p - 1] ? glm::vec4(kBarLamp[b.blue ? 0 : p - 1] * 9.0f, 2.0f) : glm::vec4(0.0f);
@@ -128,8 +130,8 @@ void VulkanEngine::police_place(float dt) {
         ++k;
     }
     // (the players' ambulances with the siren on - their driver's G: car_work_tick - flash blue the same way)
-    for (size_t pi = 0; pi < jeep_all_.size() && k < X.bars.size(); ++pi) {
-        const JeepState& J = *jeep_all_[pi];
+    for (size_t pi = 0; pi < eng.jeep_all_.size() && k < X.bars.size(); ++pi) {
+        const JeepState& J = *eng.jeep_all_[pi];
         if (!J.posed || !J.siren || dir_kind(J.dir) != npc::kAmbulance) continue;
         CarTrafficState::Bar& b = X.bars[k];
         b.agent = 100000 + int(pi); b.siren = true; b.blue = true;
@@ -142,7 +144,7 @@ void VulkanEngine::police_place(float dt) {
         b.lit[0] = ph < 0.5f && sub < 0.62f;
         b.lit[1] = ph >= 0.5f && sub < 0.62f;
         for (int p = 0; p < 3; ++p) {
-            CastleMeshGpu& g = jeep_draw_[b.first + size_t(p)];
+            CastleMeshGpu& g = eng.jeep_draw_[b.first + size_t(p)];
             g.xf_prev = Mp; g.xf = M;
             world_aabb_of_box(M * glm::translate(glm::mat4(1.0f), kBarC[p]), kBarH[p], g.bmin, g.bmax);
             if (p > 0) g.emissive = b.lit[p - 1] ? glm::vec4(kBarLamp[0] * 9.0f, 2.0f) : glm::vec4(0.0f);
@@ -152,7 +154,7 @@ void VulkanEngine::police_place(float dt) {
     }
     for (size_t i = k; i < X.bars.size(); ++i)
         for (int p = 0; p < 3; ++p) {
-            CastleMeshGpu& g = jeep_draw_[X.bars[i].first + size_t(p)];
+            CastleMeshGpu& g = eng.jeep_draw_[X.bars[i].first + size_t(p)];
             g.xf = g.xf_prev = away; g.bmin = g.bmax = glm::vec3(0.0f, -20000.0f, 0.0f); g.emissive = glm::vec4(0.0f);
         }
 }

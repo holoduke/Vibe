@@ -16,6 +16,11 @@
 
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/world_textures.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -103,81 +108,81 @@ VkBuffer make_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage
 }
 }  // namespace
 
-void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
+void PlantsSys::init_vegetation_data(const Heightmap& hm) {
     load_paint();                                   // painted presets steer the placement
     const WorldPropParams wp = veg_place_params();
     const auto tv0 = std::chrono::steady_clock::now();
-    veg_arch_ = build_veg_archetypes(0xF0E57);
+    eng.veg_arch_ = build_veg_archetypes(0xF0E57);
     const auto tv1 = std::chrono::steady_clock::now();
     std::vector<collision::AABB> cols;
     WorldPropStats st{};
-    veg_inst_cpu_ = place_vegetation(hm, &castle_road_, wp, veg_arch_, cols, st);
-    leaf_prep_start();                              // (2026-12-04: the leaf atlas + the tree impostors, 2.5 s on workers - begun here and not at init_textures, which waited for it. After the placement: begun before it, the two fought for the cores and the placement took 1.4 s instead of 0.2)
-    veglod::give_home_reaches(veg_inst_cpu_, veg_arch_);      // (the home tile's woods thin with distance as the streamed ones do)
-    garden_instances(veg_inst_cpu_);                 // the buildings' planters and pots (garden_world.cpp)
-    if (!grass_mask_data_.empty()) { veg_cut_grass_rings(); reupload_grass_mask(); }      // (bare soil round the trees' feet; the mask may come first or after: init_grass_mask_texture does it too)
+    eng.veg_inst_cpu_ = place_vegetation(hm, &eng.castle_road_, wp, eng.veg_arch_, cols, st);
+    eng.sys<WorldTexturesSys>().leaf_prep_start();                              // (2026-12-04: the leaf atlas + the tree impostors, 2.5 s on workers - begun here and not at init_textures, which waited for it. After the placement: begun before it, the two fought for the cores and the placement took 1.4 s instead of 0.2)
+    veglod::give_home_reaches(eng.veg_inst_cpu_, eng.veg_arch_);      // (the home tile's woods thin with distance as the streamed ones do)
+    eng.sys<TownLifeSys>().garden_instances(eng.veg_inst_cpu_);                 // the buildings' planters and pots (garden_world.cpp)
+    if (!eng.grass_mask_data_.empty()) { veg_cut_grass_rings(); eng.sys<TerrainDataSys>().reupload_grass_mask(); }      // (bare soil round the trees' feet; the mask may come first or after: init_grass_mask_texture does it too)
     log::infof("[init] veg archetypes %.0f ms, placement %.0f ms",
                std::chrono::duration<double, std::milli>(tv1 - tv0).count(),
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tv1).count());
-    veg_col_begin_ = world_.aabbs.size();
-    veg_col_count_ = cols.size();
-    for (const auto& a : cols) world_.aabbs.push_back(a);
+    eng.veg_col_begin_ = eng.world_.aabbs.size();
+    eng.veg_col_count_ = cols.size();
+    for (const auto& a : cols) eng.world_.aabbs.push_back(a);
 
     // Merge every archetype's LODs into one VB/IB; build the indirect
     // template (one command per archetype x LOD).
     std::vector<Vertex> verts;
     std::vector<uint32_t> idx;
-    veg_cmd_template_.clear();
-    veg_lod_ranges_.clear();
-    branch_shadow::models.assign(branch_shadow::enabled ? veg_arch_.size() : 0, {});
+    eng.veg_cmd_template_.clear();
+    eng.veg_lod_ranges_.clear();
+    branch_shadow::models.assign(branch_shadow::enabled ? eng.veg_arch_.size() : 0, {});
     std::vector<uint32_t> branch_indices;
     size_t bark_vertices = 0;
     forest_lod::Statistics progressive;
-    veg_split_cards_ = deferred_lighting_active_ && !std::getenv("VIBE_VEG_NO_ORDER") &&
+    eng.veg_split_cards_ = eng.deferred_lighting_active_ && !std::getenv("VIBE_VEG_NO_ORDER") &&
         !std::getenv("VIBE_VEG_NO_EQ") && !std::getenv("VIBE_VEG_NO_EARLY") &&
         !std::getenv("VIBE_VEG_NO_FLAT");  // Keep all baked trees on the depth-exporting path for comparison.
     size_t tris_lod[kVegLods]{};
-    veg_has_imp_.assign(veg_arch_.size(), 0);
-    for (size_t a = 0; a < veg_arch_.size(); ++a) {
+    eng.veg_has_imp_.assign(eng.veg_arch_.size(), 0);
+    for (size_t a = 0; a < eng.veg_arch_.size(); ++a) {
         // LOD 4 = impostor card for trees (procedural silhouette in
         // cube.frag): one quad, local x = u * half width, y = v * height;
         // the normal slot carries (u, v, kind) and uv.y = 5 (material).
         game::LevelMesh imp;
-        const int sp = veg_arch_[a].species;
-        if (sp <= 1 && !veg_arch_[a].lods[0].verts.empty()) {
+        const int sp = eng.veg_arch_[a].species;
+        if (sp <= 1 && !eng.veg_arch_[a].lods[0].verts.empty()) {
             // (a square facing the camera over the sphere the tree was baked in: veg.vert)
             float cy = 0.0f, rcap = 1.0f;
-            veg_impostor_frame(veg_arch_[a].lods[0], cy, rcap);
+            veg_impostor_frame(eng.veg_arch_[a].lods[0], cy, rcap);
             const float kind = (sp == 0) ? 1.0f : 2.0f;
             const float us[4] = { -1.0f, 1.0f, 1.0f, -1.0f }, vs[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
             for (int k = 0; k < 4; ++k)
                 imp.verts.push_back({ glm::vec3(us[k], vs[k], rcap),
                                       glm::vec3(cy, kind, 0.0f), 0.0f, 5.0f });
             imp.idx = { 0, 1, 2, 0, 2, 3 };
-            veg_has_imp_[a] = 1;
+            eng.veg_has_imp_[a] = 1;
         }
         // Rocks: also as a cluster hierarchy (seamless detail per part of the rock).
-        if (veg_cluster_meshes_.size() != veg_arch_.size()) veg_cluster_meshes_.assign(veg_arch_.size(), ClusterMesh{});
-        if (veg_arch_[a].species == 3 && !std::getenv("VIBE_NO_CLUSTERS")) {
-            const auto& src = veg_arch_[a].lods[0];
+        if (eng.veg_cluster_meshes_.size() != eng.veg_arch_.size()) eng.veg_cluster_meshes_.assign(eng.veg_arch_.size(), ClusterMesh{});
+        if (eng.veg_arch_[a].species == 3 && !std::getenv("VIBE_NO_CLUSTERS")) {
+            const auto& src = eng.veg_arch_[a].lods[0];
             std::vector<Vertex> cv(src.verts.size());
             for (size_t k = 0; k < cv.size(); ++k) cv[k] = { src.verts[k].p, src.verts[k].n, glm::vec2(src.verts[k].u, src.verts[k].v) };
-            veg_cluster_meshes_[a] = build_cluster_mesh_cached(cv.data(), cv.size(), src.idx.data(), src.idx.size());
-            const ClusterMesh& cm = veg_cluster_meshes_[a];
+            eng.veg_cluster_meshes_[a] = build_cluster_mesh_cached(cv.data(), cv.size(), src.idx.data(), src.idx.size());
+            const ClusterMesh& cm = eng.veg_cluster_meshes_[a];
             if (!cm.clusters.empty())
                 log::infof("[cluster] rock archetype %zu: %u tris -> %zu clusters in %d levels (coarsest %u tris)",
                            a, cm.base_tris, cm.clusters.size(), cm.levels, cm.coarsest_tris);
         }
         static_assert(kVegDrawLods == veglod::kDrawBuckets + 1 && veglod::kLastBuilt == 2 * (kVegLods - 1), "draw buckets: the built meshes are the even ones up to kLastBuilt");
-        const bool woody = forest_lod::outdoor_wood(sp, veg_arch_[a].garden);
-        const bool split_roots = sp <= 1 && veg_arch_[a].garden < 0 && veglod::root_lod_enabled();
+        const bool woody = forest_lod::outdoor_wood(sp, eng.veg_arch_[a].garden);
+        const bool split_roots = sp <= 1 && eng.veg_arch_[a].garden < 0 && veglod::root_lod_enabled();
         size_t par_vb = 0, par_ib = 0, par_split = 0, par_rt = 0;      // the built mesh before an in-between bucket: where its vertices and indices lie (par_rt: its first traced index)
         for (int l = 0; l < kVegDrawLods; ++l) {
             // A FILTERED BUCKET (the odd ones, and those past the coarsest built mesh; engine/veg_lod.h kDrawBuckets): the triangles of the finer
             // built mesh whose element has a priority up to this bucket's detail - a second index
             // list over that mesh's vertices. Trees and bushes only (a rock has no elements).
             if (l < veglod::kDrawBuckets && veglod::bucket_filtered(l)) {
-                const auto& pm = veg_arch_[a].lods[veglod::bucket_mesh(l)];
+                const auto& pm = eng.veg_arch_[a].lods[veglod::bucket_mesh(l)];
                 VkDrawIndexedIndirectCommand c{};
                 c.firstIndex = uint32_t(idx.size());
                 c.vertexOffset = int32_t(par_vb);
@@ -203,13 +208,13 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                     if (par_split < n_par && card_start == 0xFFFFFFFFu) card_start = uint32_t(idx.size()) - c.firstIndex;
                 }
                 c.indexCount = uint32_t(idx.size()) - c.firstIndex;
-                veg_cmd_template_.push_back(c);
-                veg_lod_ranges_.push_back({ uint32_t(par_vb), uint32_t(pm.verts.size()), c.firstIndex, c.indexCount,
+                eng.veg_cmd_template_.push_back(c);
+                eng.veg_lod_ranges_.push_back({ uint32_t(par_vb), uint32_t(pm.verts.size()), c.firstIndex, c.indexCount,
                                             (card_start != 0xFFFFFFFFu && card_start < c.indexCount) ? card_start : 0xFFFFFFFFu, pm.card_cell,
                                             std::min(rt_start, c.indexCount) });
                 continue;
             }
-            const auto& m = (l < veglod::kDrawBuckets) ? veg_arch_[a].lods[l / 2] : imp;
+            const auto& m = (l < veglod::kDrawBuckets) ? eng.veg_arch_[a].lods[l / 2] : imp;
             par_vb = verts.size(); par_ib = idx.size();
             par_split = (m.card_index_start != 0xFFFFFFFFu && m.card_index_start < m.idx.size()) ? m.card_index_start : m.idx.size();
             par_rt = std::min<size_t>(m.rt_index_start, par_split);
@@ -218,8 +223,8 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
             c.instanceCount = 0;
             c.firstIndex = uint32_t(idx.size());
             c.vertexOffset = int32_t(verts.size());
-            veg_cmd_template_.push_back(c);
-            veg_lod_ranges_.push_back({ uint32_t(verts.size()), uint32_t(m.verts.size()),
+            eng.veg_cmd_template_.push_back(c);
+            eng.veg_lod_ranges_.push_back({ uint32_t(verts.size()), uint32_t(m.verts.size()),
                                         uint32_t(idx.size()), uint32_t(m.idx.size()),
                                         m.card_index_start, m.card_cell, uint32_t(par_rt) });
             // Triangle and vertex order for the GPU (meshoptimizer): triangles
@@ -257,13 +262,13 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                     });
                 }
             }
-            if (branch_shadow::enabled && l == 0 && woody && !veg_arch_[a].dead)
-                branch_shadow::models[a] = branch_shadow::split(m, remap, veg_arch_[a].height, branch_indices);
+            if (branch_shadow::enabled && l == 0 && woody && !eng.veg_arch_[a].dead)
+                branch_shadow::models[a] = branch_shadow::split(m, remap, eng.veg_arch_[a].height, branch_indices);
             idx.insert(idx.end(), oi.begin(), oi.end());
             if (split_roots && l == 2) {
-                const auto& full = veg_lod_ranges_[a * kVegDrawLods];
-                auto& mixed = veg_lod_ranges_[a * kVegDrawLods + 1];
-                auto& draw = veg_cmd_template_[a * kVegDrawLods + 1];
+                const auto& full = eng.veg_lod_ranges_[a * kVegDrawLods];
+                auto& mixed = eng.veg_lod_ranges_[a * kVegDrawLods + 1];
+                auto& draw = eng.veg_cmd_template_[a * kVegDrawLods + 1];
                 const auto roots = veglod::medium_roots(
                     std::span<const uint32_t>(idx).subspan(full.first_index, full.index_count), oi,
                     full.vertex_count, uint32_t(par_rt), [&](uint32_t i) { return verts[full.first_vertex + i].uv.y; });
@@ -280,14 +285,14 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     if (forest_omm::enabled) {
         // The source ranges are disjoint once the bank stops growing.
         // Each worker owns a complete model, including its filtered lists.
-        std::vector<forest_lod::Statistics> per_model(veg_arch_.size());
-        jobs::parallel_for(int(veg_arch_.size()),1,[&](int first,int end) {
+        std::vector<forest_lod::Statistics> per_model(eng.veg_arch_.size());
+        jobs::parallel_for(int(eng.veg_arch_.size()),1,[&](int first,int end) {
             for (int a=first;a<end;++a) {
-                const auto& model=veg_arch_[a];
+                const auto& model=eng.veg_arch_[a];
                 if (!forest_lod::outdoor_wood(model.species,model.garden) || model.dead) continue;
                 const size_t offset=size_t(a)*kVegDrawLods;
                 for (int base : {2,4,6})
-                    forest_lod::reduce<Vertex>(verts,idx,veg_lod_ranges_.data()+offset,veg_cmd_template_.data()+offset,
+                    forest_lod::reduce<Vertex>(verts,idx,eng.veg_lod_ranges_.data()+offset,eng.veg_cmd_template_.data()+offset,
                         base,base==6?8:base+1,model.radius,per_model[a]);
             }
         });
@@ -299,7 +304,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         }
     }
     if (progressive.ranges) {
-        forest_lod::pack(idx,veg_lod_ranges_,veg_cmd_template_);
+        forest_lod::pack(idx,eng.veg_lod_ranges_,eng.veg_cmd_template_);
         log::infof("[forest] progressive wood: %zu schedules, %zu ranges, %zu -> %zu branch triangles",
                    progressive.schedules,progressive.ranges,progressive.before,progressive.after);
     }
@@ -307,31 +312,31 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     if (forest_omm::enabled) log::infof("[forest] mapped bark along %zu trunk and branch vertices", bark_vertices);
     // Extra index lists reuse the full-detail vertices. Original draw ranges
     // (including ray geometry and the two card lists) stay in place.
-    const size_t lower = veglod::lower_first(veg_arch_.size(), veg_split_cards_);
-    veg_cmd_template_.resize(lower + veg_arch_.size());
-    std::vector<veglod::PlantBounds> bounds(veg_arch_.size());
-    for (size_t a = 0; a < veg_arch_.size(); ++a) {
-        const auto& model = veg_arch_[a];
+    const size_t lower = veglod::lower_first(eng.veg_arch_.size(), eng.veg_split_cards_);
+    eng.veg_cmd_template_.resize(lower + eng.veg_arch_.size());
+    std::vector<veglod::PlantBounds> bounds(eng.veg_arch_.size());
+    for (size_t a = 0; a < eng.veg_arch_.size(); ++a) {
+        const auto& model = eng.veg_arch_[a];
         if (model.species > 2) continue;
         auto& b = bounds[a];
         for (const auto& mesh : model.lods)
             for (const auto& v : mesh.verts)
                 b.add(v.p, v.n, v.u, v.v);
         if (model.species > 1 || model.garden >= 0) continue;
-        auto& trunk = veg_cmd_template_[lower + a];
+        auto& trunk = eng.veg_cmd_template_[lower + a];
         b.wood.w = model.height * .6f;
-        trunk = lower_tree(veg_cmd_template_[a * kVegDrawLods], verts, idx, b.wood.w);
+        trunk = lower_tree(eng.veg_cmd_template_[a * kVegDrawLods], verts, idx, b.wood.w);
         if (trunk.indexCount) b.roots.w = float(lower + a);
     }
     if (forest_omm::enabled) {
-        const size_t first=veg_cmd_template_.size();
-        veg_cmd_template_.resize(first+veglod::wood_levels*veg_arch_.size());
-        for (size_t a=0;a<veg_arch_.size();++a) {
-            const auto& model=veg_arch_[a];
+        const size_t first=eng.veg_cmd_template_.size();
+        eng.veg_cmd_template_.resize(first+veglod::wood_levels*eng.veg_arch_.size());
+        for (size_t a=0;a<eng.veg_arch_.size();++a) {
+            const auto& model=eng.veg_arch_[a];
             if (!forest_lod::outdoor_wood(model.species,model.garden)) continue;
             const size_t base=a*kVegDrawLods;
-            forest_lod::wood_draws<Vertex>(verts,idx,veg_lod_ranges_.data()+base,
-                veg_cmd_template_.data()+base,veg_cmd_template_.data()+first+a*veglod::wood_levels,
+            forest_lod::wood_draws<Vertex>(verts,idx,eng.veg_lod_ranges_.data()+base,
+                eng.veg_cmd_template_.data()+base,eng.veg_cmd_template_.data()+first+a*veglod::wood_levels,
                 veglod::root_lod_enabled(),model.species==2);
         }
     }
@@ -343,7 +348,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     }
     idx.insert(idx.end(), branch_indices.begin(), branch_indices.end());
     uint32_t vis_base=0;
-    veg_mesh_ = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,
+    eng.veg_mesh_ = create_mesh_from_data(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
                                       verts.data(), uint32_t(verts.size()),
                                       idx.data(), uint32_t(idx.size()));
     // Clustered archetypes (rocks with a cluster hierarchy): their instances
@@ -353,61 +358,61 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     {
         auto clustered = [&](const VegInstance& vi) {
             const size_t a = size_t(vi.rot_arch_phase.y + 0.5f);
-            return a < veg_cluster_meshes_.size() && !veg_cluster_meshes_[a].clusters.empty();
+            return a < eng.veg_cluster_meshes_.size() && !eng.veg_cluster_meshes_[a].clusters.empty();
         };
-        const auto mid = std::stable_partition(veg_inst_cpu_.begin(), veg_inst_cpu_.end(),
+        const auto mid = std::stable_partition(eng.veg_inst_cpu_.begin(), eng.veg_inst_cpu_.end(),
                                                [&](const VegInstance& vi) { return !clustered(vi); });
-        veg_cluster_first_ = uint32_t(mid - veg_inst_cpu_.begin());
-        veg_cluster_count_ = uint32_t(veg_inst_cpu_.end() - mid);
+        eng.veg_cluster_first_ = uint32_t(mid - eng.veg_inst_cpu_.begin());
+        eng.veg_cluster_count_ = uint32_t(eng.veg_inst_cpu_.end() - mid);
         // Clustered rocks have their own single slot. Only the ordinary
         // placements and streaming quotas can enter the paired draw lists.
-        std::vector<uint32_t> per_arch(veg_arch_.size(),0);
-        for (auto it=veg_inst_cpu_.begin();it!=mid;++it) ++per_arch[size_t(it->rot_arch_phase.y+.5f)];
+        std::vector<uint32_t> per_arch(eng.veg_arch_.size(),0);
+        for (auto it=eng.veg_inst_cpu_.begin();it!=mid;++it) ++per_arch[size_t(it->rot_arch_phase.y+.5f)];
         for (size_t a=0;a<per_arch.size();++a) per_arch[a]+=wv_quota(a);
         uint64_t saved=0;
-        vis_base=veglod::layout_draws(veg_cmd_template_,per_arch,veg_split_cards_,&saved);
-        saved+=uint64_t(veg_cluster_count_)*veglod::kDrawBuckets;
+        vis_base=veglod::layout_draws(eng.veg_cmd_template_,per_arch,eng.veg_split_cards_,&saved);
+        saved+=uint64_t(eng.veg_cluster_count_)*veglod::kDrawBuckets;
         log::infof("[veg] visible IDs and fades %.2f MiB, saved %.2f MiB",
-                   double(vis_base+veg_cluster_count_)/131072.,double(saved)/131072.);
+                   double(vis_base+eng.veg_cluster_count_)/131072.,double(saved)/131072.);
         wv_insert_pool();
-        cl_->vis_base = vis_base;
-        vis_base += veg_cluster_count_;
+        eng.cl_->vis_base = vis_base;
+        vis_base += eng.veg_cluster_count_;
     }
-    veg_count_ = uint32_t(veg_inst_cpu_.size());
-    veg_boxes_.reset();
-    veg_rt_valid_ = false;
-    veg_vis_capacity_ = std::max(vis_base, 1u);
+    eng.veg_count_ = uint32_t(eng.veg_inst_cpu_.size());
+    eng.veg_boxes_.reset();
+    eng.veg_rt_valid_ = false;
+    eng.veg_vis_capacity_ = std::max(vis_base, 1u);
 
     const VkBufferUsageFlags ssbo = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     void* mp = nullptr;
-    veg_inst_buf_ = make_buffer(allocator_, sizeof(VegInstance) * std::max<size_t>(veg_count_, 1),
+    eng.veg_inst_buf_ = make_buffer(eng.allocator_, sizeof(VegInstance) * std::max<size_t>(eng.veg_count_, 1),
                                 ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                true, veg_inst_alloc_, &mp);
-    if (mp && veg_count_) std::memcpy(mp, veg_inst_cpu_.data(), sizeof(VegInstance) * veg_count_);
-    veg_changes_.reset();
-    vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, VK_WHOLE_SIZE);
-    veg_vis_buf_ = make_buffer(allocator_, sizeof(uint32_t) * veg_vis_capacity_, ssbo, false,
-                               veg_vis_alloc_, nullptr);
+                                true, eng.veg_inst_alloc_, &mp);
+    if (mp && eng.veg_count_) std::memcpy(mp, eng.veg_inst_cpu_.data(), sizeof(VegInstance) * eng.veg_count_);
+    eng.veg_changes_.reset();
+    vmaFlushAllocation(eng.allocator_, eng.veg_inst_alloc_, 0, VK_WHOLE_SIZE);
+    eng.veg_vis_buf_ = make_buffer(eng.allocator_, sizeof(uint32_t) * eng.veg_vis_capacity_, ssbo, false,
+                               eng.veg_vis_alloc_, nullptr);
     forest_omm::poses=forest_omm::enabled && branch_shadow::enabled;
     forest_omm::reset_poses=true;
-    veg_fade_buf_ = make_buffer(allocator_, forest_omm::draw_bytes(veg_vis_capacity_, veg_count_), ssbo, false,
-                                veg_fade_alloc_, nullptr);
+    eng.veg_fade_buf_ = make_buffer(eng.allocator_, forest_omm::draw_bytes(eng.veg_vis_capacity_, eng.veg_count_), ssbo, false,
+                                eng.veg_fade_alloc_, nullptr);
     create_veg_hiz();
-    veg_ind_buf_ = make_buffer(allocator_, sizeof(VkDrawIndexedIndirectCommand) * veg_cmd_template_.size(),
+    eng.veg_ind_buf_ = make_buffer(eng.allocator_, sizeof(VkDrawIndexedIndirectCommand) * eng.veg_cmd_template_.size(),
                                ssbo | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                               false, veg_ind_alloc_, nullptr);
+                               false, eng.veg_ind_alloc_, nullptr);
     std::vector<glm::vec4> ainfo;
-    ainfo.reserve(4 * veg_arch_.size());
+    ainfo.reserve(4 * eng.veg_arch_.size());
     int rock_variant = 0;
     int imp_row = 0;       // (the row of tiles in the impostor atlas: in the order of bake_veg_impostors)
-    for (size_t a = 0; a < veg_arch_.size(); ++a) {
-        const bool rock = veg_arch_[a].species == 3;
+    for (size_t a = 0; a < eng.veg_arch_.size(); ++a) {
+        const bool rock = eng.veg_arch_[a].species == 3;
         // Rocks: .z = -(variant + 1) (cube.frag derives the shape parameters
         // of the per-pixel detail from it).
-        ainfo.push_back(glm::vec4(veg_arch_[a].radius, veg_arch_[a].height * 0.5f,
+        ainfo.push_back(glm::vec4(eng.veg_arch_[a].radius, eng.veg_arch_[a].height * 0.5f,
                                   // (+100 = sculpted and baked in Blender: detail comes from its texture)
-                                  rock ? -float(++rock_variant + (veg_arch_[a].baked >= 0 ? 100 : 0)) : (veg_has_imp_[a] ? float(++imp_row) : 0.0f),
-                                  float(veg_arch_[a].species) + (veg_arch_[a].dead ? 0.25f : 0.0f)));      // (.25: a dead tree - its bark is grey, veg.vert)
+                                  rock ? -float(++rock_variant + (eng.veg_arch_[a].baked >= 0 ? 100 : 0)) : (eng.veg_has_imp_[a] ? float(++imp_row) : 0.0f),
+                                  float(eng.veg_arch_[a].species) + (eng.veg_arch_[a].dead ? 0.25f : 0.0f)));      // (.25: a dead tree - its bark is grey, veg.vert)
     }
     // Keep the original archetype prefix for vertex, cluster and card
     // shaders. The culler alone reads the three cylinders per archetype.
@@ -424,10 +429,10 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         }
         log::infof("[forest] %u motion schedules, %u GPU pose slots",rigs,forest_omm::pose_slots);
     }
-    veg_arch_buf_ = make_buffer(allocator_, sizeof(glm::vec4) * ainfo.size(), ssbo, true, veg_arch_alloc_, &mp);
+    eng.veg_arch_buf_ = make_buffer(eng.allocator_, sizeof(glm::vec4) * ainfo.size(), ssbo, true, eng.veg_arch_alloc_, &mp);
     if (mp) std::memcpy(mp, ainfo.data(), sizeof(glm::vec4) * ainfo.size());
-    vmaFlushAllocation(allocator_, veg_arch_alloc_, 0, VK_WHOLE_SIZE);
-    init_cluster_draw();
+    vmaFlushAllocation(eng.allocator_, eng.veg_arch_alloc_, 0, VK_WHOLE_SIZE);
+    eng.init_cluster_draw();
 
     // Descriptor set (set 1): instances, visible list, indirect, arch info.
     VkDescriptorSetLayoutBinding b[6]{};
@@ -441,63 +446,63 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     lci.bindingCount = 6; lci.pBindings = b;
-    vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &veg_set_layout_), "veg set layout");
+    vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &eng.veg_set_layout_), "veg set layout");
     VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5 },
                                    { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
-    vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &veg_pool_), "veg pool");
+    vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &eng.veg_pool_), "veg pool");
     VkDescriptorSetAllocateInfo dai{};
     dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    dai.descriptorPool = veg_pool_; dai.descriptorSetCount = 1; dai.pSetLayouts = &veg_set_layout_;
-    vk_check(vkAllocateDescriptorSets(device_, &dai, &veg_set_), "veg set");
+    dai.descriptorPool = eng.veg_pool_; dai.descriptorSetCount = 1; dai.pSetLayouts = &eng.veg_set_layout_;
+    vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &eng.veg_set_), "veg set");
     VkDescriptorBufferInfo bi[5] = {
-        { veg_inst_buf_, 0, VK_WHOLE_SIZE }, { veg_vis_buf_, 0, VK_WHOLE_SIZE },
-        { veg_ind_buf_, 0, VK_WHOLE_SIZE },  { veg_arch_buf_, 0, VK_WHOLE_SIZE },
-        { veg_fade_buf_, 0, VK_WHOLE_SIZE } };
+        { eng.veg_inst_buf_, 0, VK_WHOLE_SIZE }, { eng.veg_vis_buf_, 0, VK_WHOLE_SIZE },
+        { eng.veg_ind_buf_, 0, VK_WHOLE_SIZE },  { eng.veg_arch_buf_, 0, VK_WHOLE_SIZE },
+        { eng.veg_fade_buf_, 0, VK_WHOLE_SIZE } };
     const uint32_t bmap[5] = { 0, 1, 2, 3, 5 };
     VkWriteDescriptorSet w[4 + 1]{};
     for (uint32_t i = 0; i < 5; ++i) {
         w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[i].dstSet = veg_set_; w[i].dstBinding = bmap[i]; w[i].descriptorCount = 1;
+        w[i].dstSet = eng.veg_set_; w[i].dstBinding = bmap[i]; w[i].descriptorCount = 1;
         w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         w[i].pBufferInfo = &bi[i];
     }
-    vkUpdateDescriptorSets(device_, 5, w, 0, nullptr);
+    vkUpdateDescriptorSets(eng.device_, 5, w, 0, nullptr);
     write_veg_hiz_binding();
 
     log::infof("[veg] %d old-growth trees", st.old);
     log::infof("[veg] %d river-bank shrubs", st.river_shrubs);
     log::infof("[veg] %u instances (%d pines, %d broadleaf, %d bushes, %d rock formations, "
                "%d boulders), %zu archetypes; LOD tris per archetype avg %zu/%zu/%zu/%zu",
-               veg_count_, st.pines, st.broadleaf, st.bushes, st.formations, st.boulders,
-               veg_arch_.size(), tris_lod[0] / veg_arch_.size(), tris_lod[1] / veg_arch_.size(),
-               tris_lod[2] / veg_arch_.size(), tris_lod[3] / veg_arch_.size());
+               eng.veg_count_, st.pines, st.broadleaf, st.bushes, st.formations, st.boulders,
+               eng.veg_arch_.size(), tris_lod[0] / eng.veg_arch_.size(), tris_lod[1] / eng.veg_arch_.size(),
+               tris_lod[2] / eng.veg_arch_.size(), tris_lod[3] / eng.veg_arch_.size());
 }
 
-void VulkanEngine::prepare_vegetation_draw_pipelines() {
-    if (!veg_set_layout_ || veg_layout_) return;
+void PlantsSys::prepare_vegetation_draw_pipelines() {
+    if (!eng.veg_set_layout_ || eng.veg_layout_) return;
     const std::string sd = VIBE_SHADER_DIR;
-    veg_vert_module_ = vkpipe::load_shader_module(device_, sd + "/veg.vert.spv");
+    eng.veg_vert_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg.vert.spv");
     VkPushConstantRange pc{};
     pc.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
                     VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
                     VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
     pc.size = sizeof(PushConstants);
-    VkDescriptorSetLayout sets[2] = { scene_desc_set_layout_, veg_set_layout_ };
+    VkDescriptorSetLayout sets[2] = { eng.scene_desc_set_layout_, eng.veg_set_layout_ };
     VkPipelineLayoutCreateInfo plci{};
     plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     plci.setLayoutCount = 2; plci.pSetLayouts = sets;
     plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pc;
-    vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &veg_layout_), "veg layout");
+    vk_check(vkCreatePipelineLayout(eng.device_, &plci, nullptr, &eng.veg_layout_), "veg layout");
 
     vkpipe::GraphicsPipelineConfig cfg{};
-    cfg.vert = veg_vert_module_;
-    cfg.frag = frag_module_;
-    cfg.layout = veg_layout_;
-    cfg.color_formats = { scene_color_format_, motion_vec_format_, gbuffer0_format_, gbuffer1_format_ };
-    cfg.depth_format = depth_format_;
+    cfg.vert = eng.veg_vert_module_;
+    cfg.frag = eng.frag_module_;
+    cfg.layout = eng.veg_layout_;
+    cfg.color_formats = { eng.scene_color_format_, eng.motion_vec_format_, eng.gbuffer0_format_, eng.gbuffer1_format_ };
+    cfg.depth_format = eng.depth_format_;
     VkVertexInputBindingDescription vb{ 0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX };
     cfg.vbindings = { vb };
     VkVertexInputAttributeDescription a0{ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, uint32_t(offsetof(Vertex, position)) };
@@ -505,122 +510,122 @@ void VulkanEngine::prepare_vegetation_draw_pipelines() {
     VkVertexInputAttributeDescription a2{ 2, 0, VK_FORMAT_R32G32_SFLOAT, uint32_t(offsetof(Vertex, uv)) };
     cfg.vattrs = { a0, a1, a2 };
     cfg.cull = VK_CULL_MODE_NONE;       // leaf cards are seen from both sides
-    if (startup_shaders_.forward)
-        vkpipe::build_graphics_pipeline_startup(device_, cfg, &veg_color_pipeline_);
-    if (frag_gbuf_module_) {
-        auto g = cfg; g.frag = veg_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_gbuf.frag.spv");      // (cube.frag without what is never a plant)
+    if (eng.startup_shaders_.forward)
+        vkpipe::build_graphics_pipeline_startup(eng.device_, cfg, &eng.veg_color_pipeline_);
+    if (eng.frag_gbuf_module_) {
+        auto g = cfg; g.frag = eng.veg_gbuf_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_gbuf.frag.spv");      // (cube.frag without what is never a plant)
         // The depth pre-pass has already laid down exactly these surfaces (same
         // vertex shader, `invariant gl_Position`): draw only the pixels that
         // ARE them. Before, every cut-out leaf pixel and every pixel of a
         // fading LOD ran the whole material shader up to its discard.
         if (!std::getenv("VIBE_VEG_NO_EQ")) { g.depth_compare = VK_COMPARE_OP_EQUAL; g.depth_write = false; }
-        vkpipe::build_graphics_pipeline_startup(device_, g, &veg_gbuf_pipeline_);
+        vkpipe::build_graphics_pipeline_startup(eng.device_, g, &eng.veg_gbuf_pipeline_);
     }
     auto d = cfg;
-    veg_depth_frag_module_ = vkpipe::load_shader_module(device_, sd + "/veg_depth.frag.spv");
-    d.frag = veg_depth_frag_module_;
+    eng.veg_depth_frag_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_depth.frag.spv");
+    d.frag = eng.veg_depth_frag_module_;
     d.color_formats.clear();
     d.color_attachment_count = 0;
     d.depth_compare = VK_COMPARE_OP_LESS;
-    vkpipe::build_graphics_pipeline_startup(device_, d, &veg_depth_pipeline_);
+    vkpipe::build_graphics_pipeline_startup(eng.device_, d, &eng.veg_depth_pipeline_);
     // Use fixed-function depth in BOTH passes so EQUAL is bit-exact even with reversed Z.
-    if (frag_gbuf_module_ && !std::getenv("VIBE_VEG_NO_EQ") && !std::getenv("VIBE_VEG_NO_EARLY")) {
-        veg_mesh_depth_module_ = vkpipe::load_shader_module(device_, sd + "/veg_mesh_depth.frag.spv");
-        veg_mesh_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_mesh_gbuf.frag.spv");
-        if (veg_mesh_depth_module_ && veg_mesh_gbuf_module_) {
+    if (eng.frag_gbuf_module_ && !std::getenv("VIBE_VEG_NO_EQ") && !std::getenv("VIBE_VEG_NO_EARLY")) {
+        eng.veg_mesh_depth_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_mesh_depth.frag.spv");
+        eng.veg_mesh_gbuf_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_mesh_gbuf.frag.spv");
+        if (eng.veg_mesh_depth_module_ && eng.veg_mesh_gbuf_module_) {
             auto pre = d;
-            pre.frag = veg_mesh_depth_module_;
+            pre.frag = eng.veg_mesh_depth_module_;
             auto color = cfg;
-            color.frag = veg_mesh_gbuf_module_;
+            color.frag = eng.veg_mesh_gbuf_module_;
             color.depth_compare = VK_COMPARE_OP_EQUAL;
             color.depth_write = false;
-            vkpipe::build_graphics_pipeline_startup(device_, pre, &veg_mesh_depth_pipeline_);
-            vkpipe::build_graphics_pipeline_startup(device_, color, &veg_mesh_gbuf_pipeline_);
-            veg_card_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_card_gbuf.frag.spv");
-            if (veg_card_gbuf_module_) {
-                color.frag = veg_card_gbuf_module_;
-                vkpipe::build_graphics_pipeline_startup(device_, color, &veg_card_gbuf_pipeline_);
+            vkpipe::build_graphics_pipeline_startup(eng.device_, pre, &eng.veg_mesh_depth_pipeline_);
+            vkpipe::build_graphics_pipeline_startup(eng.device_, color, &eng.veg_mesh_gbuf_pipeline_);
+            eng.veg_card_gbuf_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_card_gbuf.frag.spv");
+            if (eng.veg_card_gbuf_module_) {
+                color.frag = eng.veg_card_gbuf_module_;
+                vkpipe::build_graphics_pipeline_startup(eng.device_, color, &eng.veg_card_gbuf_pipeline_);
             }
-            if (veg_split_cards_) {
-                veg_flat_depth_module_ = vkpipe::load_shader_module(device_, sd + "/veg_flat_depth.frag.spv");
-                veg_flat_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_flat_gbuf.frag.spv");
-                if (veg_flat_depth_module_ && veg_flat_gbuf_module_) {
-                    pre.frag = veg_flat_depth_module_;
-                    color.frag = veg_flat_gbuf_module_;
-                    vkpipe::build_graphics_pipeline_startup(device_, pre, &veg_flat_depth_pipeline_);
-                    vkpipe::build_graphics_pipeline_startup(device_, color, &veg_flat_gbuf_pipeline_);
+            if (eng.veg_split_cards_) {
+                eng.veg_flat_depth_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_flat_depth.frag.spv");
+                eng.veg_flat_gbuf_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_flat_gbuf.frag.spv");
+                if (eng.veg_flat_depth_module_ && eng.veg_flat_gbuf_module_) {
+                    pre.frag = eng.veg_flat_depth_module_;
+                    color.frag = eng.veg_flat_gbuf_module_;
+                    vkpipe::build_graphics_pipeline_startup(eng.device_, pre, &eng.veg_flat_depth_pipeline_);
+                    vkpipe::build_graphics_pipeline_startup(eng.device_, color, &eng.veg_flat_gbuf_pipeline_);
                 }
             }
         }
     }
     // The far cards write the baked tree's own depth: their own pre-pass shader.
-    veg_imp_depth_frag_module_ = vkpipe::load_shader_module(device_, sd + "/veg_imp_depth.frag.spv");
-    if (veg_imp_depth_frag_module_) {
-        d.frag = veg_imp_depth_frag_module_;
-        vkpipe::build_graphics_pipeline_startup(device_, d, &veg_imp_depth_pipeline_);
+    eng.veg_imp_depth_frag_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_imp_depth.frag.spv");
+    if (eng.veg_imp_depth_frag_module_) {
+        d.frag = eng.veg_imp_depth_frag_module_;
+        vkpipe::build_graphics_pipeline_startup(eng.device_, d, &eng.veg_imp_depth_pipeline_);
     }
 }
 
-void VulkanEngine::init_vegetation_pipelines() {
-    if (!veg_set_layout_) return;
+void PlantsSys::init_vegetation_pipelines() {
+    if (!eng.veg_set_layout_) return;
     prepare_vegetation_draw_pipelines();
     const std::string sd = VIBE_SHADER_DIR;
     VkPhysicalDeviceSubgroupProperties sub{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
     VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
     props.pNext = &sub;
-    vkGetPhysicalDeviceProperties2(physical_device_, &props);
+    vkGetPhysicalDeviceProperties2(eng.physical_device_, &props);
     constexpr VkSubgroupFeatureFlags ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT;
     const bool vote = (sub.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && (sub.supportedOperations & ops) == ops &&
                       !std::getenv("VIBE_VEG_NO_VOTE");  // Use one atomic per visible instance.
-    if (vote) veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_vote.comp.spv");
-    if (!veg_cull_module_) veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_cull.comp.spv");
+    if (vote) eng.veg_cull_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_vote.comp.spv");
+    if (!eng.veg_cull_module_) eng.veg_cull_module_ = vkpipe::load_shader_module(eng.device_, sd + "/veg_cull.comp.spv");
 
-    VkDescriptorSetLayout sets[2] = { scene_desc_set_layout_, veg_set_layout_ };
+    VkDescriptorSetLayout sets[2] = { eng.scene_desc_set_layout_, eng.veg_set_layout_ };
     VkPipelineLayoutCreateInfo cplci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     cplci.setLayoutCount = 2;
     cplci.pSetLayouts = sets;
     cplci.pushConstantRangeCount = 1;
     VkPushConstantRange cpc{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 256 };
     cplci.pPushConstantRanges = &cpc;
-    vk_check(vkCreatePipelineLayout(device_, &cplci, nullptr, &veg_cull_layout_), "veg cull layout");
+    vk_check(vkCreatePipelineLayout(eng.device_, &cplci, nullptr, &eng.veg_cull_layout_), "veg cull layout");
     VkComputePipelineCreateInfo cci{};
     cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    cci.stage.module = veg_cull_module_;
+    cci.stage.module = eng.veg_cull_module_;
     cci.stage.pName = "main";
-    cci.layout = veg_cull_layout_;
-    vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &veg_cull_pipeline_),
+    cci.layout = eng.veg_cull_layout_;
+    vk_check(vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &eng.veg_cull_pipeline_),
              "veg cull pipeline");
     init_tree_shadows();
 
     if (!std::getenv("VIBE_VEG_NO_GROUPS")) {  // Use direct, per-instance vegetation culling.
         const char* async = std::getenv("VIBE_VEG_ASYNC");
-        veg_groups_async_ = compute_queue_distinct_ && (async ? std::atoi(async) != 0 : rt_.async_vegetation);
-        log::infof("[gpu] vegetation groups on %s queue", veg_groups_async_ ? "compute" : "graphics");
-        cci.stage.module = vkpipe::load_shader_module(device_, sd + (veg_groups_async_ ? "/veg_groups.comp.spv" : "/veg_groups_hiz.comp.spv"));
+        eng.veg_groups_async_ = eng.compute_queue_distinct_ && (async ? std::atoi(async) != 0 : eng.rt_.async_vegetation);
+        log::infof("[gpu] vegetation groups on %s queue", eng.veg_groups_async_ ? "compute" : "graphics");
+        cci.stage.module = vkpipe::load_shader_module(eng.device_, sd + (eng.veg_groups_async_ ? "/veg_groups.comp.spv" : "/veg_groups_hiz.comp.spv"));
         if (cci.stage.module) {
-            const auto result = vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &veg_groups_pipeline_);
-            vkDestroyShaderModule(device_, cci.stage.module, nullptr);
-            if (result != VK_SUCCESS) veg_groups_pipeline_ = VK_NULL_HANDLE;
+            const auto result = vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &eng.veg_groups_pipeline_);
+            vkDestroyShaderModule(eng.device_, cci.stage.module, nullptr);
+            if (result != VK_SUCCESS) eng.veg_groups_pipeline_ = VK_NULL_HANDLE;
         }
-        if (veg_groups_pipeline_) {
+        if (eng.veg_groups_pipeline_) {
             VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
             const auto words=forest_omm::enabled ? 1u+4u*kVegMaxGroups : kVegMaxGroups;
             bi.size = kVegDispatchOffset*(forest_omm::enabled?5u:1u) + sizeof(VkDispatchIndirectCommand) + sizeof(uint32_t)*words;
             bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-            const uint32_t families[] = {graphics_queue_family_, compute_queue_family_};
-            if (veg_groups_async_) {
+            const uint32_t families[] = {eng.graphics_queue_family_, eng.compute_queue_family_};
+            if (eng.veg_groups_async_) {
                 bi.sharingMode = VK_SHARING_MODE_CONCURRENT;
                 bi.queueFamilyIndexCount = 2;
                 bi.pQueueFamilyIndices = families;
             }
             VmaAllocationCreateInfo alloc{};
             alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            for (auto& slot : veg_group_slot_) {
-                vk_check(vmaCreateBuffer(allocator_, &bi, &alloc, &slot.buffer, &slot.alloc, nullptr), "vegetation group buffer");
-                slot.address = buffer_device_address(device_, slot.buffer);
+            for (auto& slot : eng.veg_group_slot_) {
+                vk_check(vmaCreateBuffer(eng.allocator_, &bi, &alloc, &slot.buffer, &slot.alloc, nullptr), "vegetation group buffer");
+                slot.address = buffer_device_address(eng.device_, slot.buffer);
             }
         }
     }
@@ -629,34 +634,34 @@ void VulkanEngine::init_vegetation_pipelines() {
 
 // Per-frame buffers are reused only after the slot fence. The optional
 // compute queue reads a snapshot of the boxes, never the live instance pool.
-void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
-    veg_groups_ready_ = false;
-    if (!veg_groups_pipeline_) return;
-    const uint32_t count = veg_cluster_count_ ? veg_cluster_first_ : veg_count_;
+void PlantsSys::prepare_veg_groups(VkCommandBuffer cmd) {
+    eng.veg_groups_ready_ = false;
+    if (!eng.veg_groups_pipeline_) return;
+    const uint32_t count = eng.veg_cluster_count_ ? eng.veg_cluster_first_ : eng.veg_count_;
     const uint32_t n = (count + veggroups::width - 1) / veggroups::width;
     if (!n || n > kVegMaxGroups) return; // oversized editor scenes retain direct culling
-    auto& slot = veg_group_slot_[frame_number_ % kFrameOverlap];
+    auto& slot = eng.veg_group_slot_[eng.frame_number_ % kFrameOverlap];
     if (!slot.buffer) return;
-    veg_boxes_.refresh(count, [&](veggroups::Box& box, uint32_t i) {
-        const auto& v = veg_inst_cpu_[i];
+    eng.veg_boxes_.refresh(count, [&](veggroups::Box& box, uint32_t i) {
+        const auto& v = eng.veg_inst_cpu_[i];
         if (v.pos_scale.w <= 0.f) return;
-        const auto& arch = veg_arch_[size_t(v.rot_arch_phase.y + .5f)];
+        const auto& arch = eng.veg_arch_[size_t(v.rot_arch_phase.y + .5f)];
         box.add(v.pos_scale, arch.height, arch.radius, v.rot_arch_phase.w);
-        if (arch.species < 2 && v.rot_arch_phase.z >= -.5f) veg_boxes_.mark_tree(i);
+        if (arch.species < 2 && v.rot_arch_phase.z >= -.5f) eng.veg_boxes_.mark_tree(i);
     }, [&](uint32_t group) {
         // Each in-flight slot keeps its own copy. A skipped slot must
         // still receive everything changed since the last time it ran.
-        for (auto& target : veg_group_slot_) target.changes.mark(group);
+        for (auto& target : eng.veg_group_slot_) target.changes.mark(group);
     });
     veggroups::AsyncView view;
-    for (int i = 0; i < 6; ++i) view.planes[i] = current_frame_view_.frustum.planes[i];
-    view.eye_range = glm::vec4(current_frame_view_.eye_pos, std::min(object_far_, rt_.tree_draw_distance));
+    for (int i = 0; i < 6; ++i) view.planes[i] = eng.current_frame_view_.frustum.planes[i];
+    view.eye_range = glm::vec4(eng.current_frame_view_.eye_pos, std::min(eng.object_far_, eng.rt_.tree_draw_distance));
     view.groups = n;
     // The graphics queue only reads this list. After the slot fence, the
     // exact same async inputs can reuse both the count and the list.
-    if (veg_groups_async_) {
+    if (eng.veg_groups_async_) {
         if (slot.changes.empty() && slot.last_view == view) {
-            veg_groups_ready_ = true;
+            eng.veg_groups_ready_ = true;
             return;
         }
         slot.last_view = view;
@@ -667,18 +672,18 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
             const uint32_t batch = std::min(groups, max_boxes);
             if (!forest_omm::enabled) {
                 vkCmdUpdateBuffer(cmd, slot.buffer, first*sizeof(veggroups::Box), batch*sizeof(veggroups::Box),
-                                  veg_boxes_.boxes.data()+first);
+                                  eng.veg_boxes_.boxes.data()+first);
             } else {
                 // Parent plus four children per block, entirely slot-local.
                 // Rebuild only the runs marked dirty by edits and streaming.
                 std::vector<veggroups::Box> split(5*batch);
                 for (uint32_t j=0;j<batch;++j) {
                     const uint32_t base=(first+j)*veggroups::width;
-                    split[5*j]=veg_boxes_.boxes[first+j];
+                    split[5*j]=eng.veg_boxes_.boxes[first+j];
                     for (uint32_t id=base;id<std::min(count,base+veggroups::width);++id) {
-                        const auto& v=veg_inst_cpu_[id];
+                        const auto& v=eng.veg_inst_cpu_[id];
                         if (!(v.pos_scale.w>0.f)) continue;
-                        const auto& model=veg_arch_[size_t(v.rot_arch_phase.y+.5f)];
+                        const auto& model=eng.veg_arch_[size_t(v.rot_arch_phase.y+.5f)];
                         split[5*j+1+(id-base)/32].add(v.pos_scale,model.height,model.radius,v.rot_arch_phase.w);
                     }
                 }
@@ -714,99 +719,99 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
     pc.output = slot.address + (kVegDispatchOffset*(forest_omm::enabled?5u:1u));
     pc.count = n | (forest_omm::enabled ? 0x80000000u : 0u);
     static_assert(offsetof(decltype(pc), prev_vp) == 144);
-    if (!veg_groups_async_) {
-        pc.mode = uint32_t(occl_mode_ + .5f);
-        pc.prev_vp = veg_cull_prev_vp_;
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_cull_layout_, 1, 1, &veg_set_, 0, nullptr);
+    if (!eng.veg_groups_async_) {
+        pc.mode = uint32_t(eng.occl_mode_ + .5f);
+        pc.prev_vp = eng.veg_cull_prev_vp_;
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_cull_layout_, 1, 1, &eng.veg_set_, 0, nullptr);
     }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_groups_pipeline_);
-    vkCmdPushConstants(cmd, veg_cull_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_groups_pipeline_);
+    vkCmdPushConstants(cmd, eng.veg_cull_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
     vkCmdDispatch(cmd, (n + 63) / 64, 1, 1);
-    if (!veg_groups_async_) {
+    if (!eng.veg_groups_async_) {
         mb.srcStageMask |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         mb.srcAccessMask |= VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
         mb.dstStageMask |= VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
         mb.dstAccessMask |= VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
         vkCmdPipelineBarrier2(cmd, &dep);
     }
-    veg_groups_ready_ = true;
+    eng.veg_groups_ready_ = true;
 }
 
-bool VulkanEngine::veg_flat_cards_ready() const {
-    return veg_split_cards_ && veg_flat_depth_pipeline_ && veg_flat_gbuf_pipeline_ &&
-           veg_mesh_depth_pipeline_ && veg_mesh_gbuf_pipeline_ &&
-           veg_gbuf_pipeline_ && deferred_owns_lighting();
+bool PlantsSys::veg_flat_cards_ready() const {
+    return eng.veg_split_cards_ && eng.veg_flat_depth_pipeline_ && eng.veg_flat_gbuf_pipeline_ &&
+           eng.veg_mesh_depth_pipeline_ && eng.veg_mesh_gbuf_pipeline_ &&
+           eng.veg_gbuf_pipeline_ && eng.deferred_owns_lighting();
 }
 
 static float previous_wind = 0.f;
 
-void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
-    if (!veg_cull_pipeline_ || veg_count_ == 0 || party_sealed()) return;
-    if (!veg_groups_async_) prepare_veg_groups(cmd);
+void PlantsSys::cull_vegetation(VkCommandBuffer cmd) {
+    if (!eng.veg_cull_pipeline_ || eng.veg_count_ == 0 || party_sealed()) return;
+    if (!eng.veg_groups_async_) prepare_veg_groups(cmd);
     // The command template and instances were uploaded together at frame start.
     VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
     VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dep.memoryBarrierCount = 1;
     dep.pMemoryBarriers = &mb;
 
-    const FrameView& fv = current_frame_view_;
+    const FrameView& fv = eng.current_frame_view_;
     // (the depth pyramids, the camera-cut test and the occlusion mode: occlusion_begin, earlier this frame)
     struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz;
              float tri_budget, wind_time; uint32_t flags; float altitude;
              VkDeviceAddress groups; float tree_pixels; float prev_wind; glm::uvec4 forest_cover; } pc{};
     static_assert(offsetof(decltype(pc), groups) == 224 && offsetof(decltype(pc), tree_pixels) == 232 &&
                   offsetof(decltype(pc), prev_wind) == 236 && offsetof(decltype(pc), forest_cover) == 240 && sizeof(pc) == 256);
-    const auto& group_slot = veg_group_slot_[frame_number_ % kFrameOverlap];
-    if (veg_groups_ready_) pc.groups = group_slot.address + (kVegDispatchOffset*(forest_omm::enabled?5u:1u));
+    const auto& group_slot = eng.veg_group_slot_[eng.frame_number_ % kFrameOverlap];
+    if (eng.veg_groups_ready_) pc.groups = group_slot.address + (kVegDispatchOffset*(forest_omm::enabled?5u:1u));
     // (veg_cull.comp: the trees' triangle budget; the hooks of engine/veg_lod.h; the camera's height
     //  as the streamed woods count it - veg_stream.cpp eye_h - for the trees' reach)
     pc.tri_budget = veg_tri_budget();
-    pc.altitude = volcano::snags::eye_height(fv.eye_pos, rt_.water_level);
+    pc.altitude = volcano::snags::eye_height(fv.eye_pos, eng.rt_.water_level);
     pc.flags = (veglod::hook_colours() ? 1u : 0u) | (veglod::hook_no_fade() ? 2u : 0u) |
                (veglod::hook_old_buckets() ? 4u : 0u) | 8u | (veglod::hook_seven_buckets() ? 16u : 0u) |
                (veglod::root_lod_enabled() ? 32u : 0u) | (uint32_t(veglod::hook_force_lod() + 1) << 9);
     for (int i = 0; i < 6; ++i) pc.planes[i] = fv.frustum.planes[i];
     // Detail is chosen for the OUTPUT resolution (the upscaler reconstructs
     // to it), not the internal render resolution.
-    const float ppr = veglod::pixels_per_radian(float(swapchain_extent_.height));
+    const float ppr = veglod::pixels_per_radian(float(eng.swapchain_extent_.height));
     pc.cam = glm::vec4(fv.eye_pos, ppr);
-    const uint32_t regular = veg_cluster_count_ ? veg_cluster_first_ : veg_count_;     // (clustered rocks: cull_clusters)
-    pc.params = glm::vec4(float(regular), std::min(object_far_, rt_.tree_draw_distance), std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale(),
-                          occl_mode_);
-    pc.tree_pixels = veglod::tree_pixels(float(swapchain_extent_.height), fv.proj[1][1], pc.params.z, veglod::hook_no_fade());
+    const uint32_t regular = eng.veg_cluster_count_ ? eng.veg_cluster_first_ : eng.veg_count_;     // (clustered rocks: cull_clusters)
+    pc.params = glm::vec4(float(regular), std::min(eng.object_far_, eng.rt_.tree_draw_distance), std::max(0.25f, eng.rt_.veg_lod_bias) * veg_lod_res_scale(),
+                          eng.occl_mode_);
+    pc.tree_pixels = veglod::tree_pixels(float(eng.swapchain_extent_.height), fv.proj[1][1], pc.params.z, veglod::hook_no_fade());
     pc.flags |= 128u;  // ArchInfo includes the fitted plant bounds.
     if (veg_flat_cards_ready()) pc.flags |= 64u;
     if (forest_omm::poses) pc.flags |= 16384u;
     // Keep the full 28-bit ID path for exceptionally large editor scenes.
-    if (forest_omm::enabled && veg_count_<=veglod::wood_id_limit && !(pc.flags&(2u|4u|16u))) pc.flags |= 32768u;
+    if (forest_omm::enabled && eng.veg_count_<=veglod::wood_id_limit && !(pc.flags&(2u|4u|16u))) pc.flags |= 32768u;
     if (forest_omm::enabled) {
         // Keep the 256-byte push range and the graphics-only scene UBO.
-        const float strength = glm::clamp(rt_.grass_wind * 12.5f, 0.f, 1.f);
+        const float strength = glm::clamp(eng.rt_.grass_wind * 12.5f, 0.f, 1.f);
         pc.flags |= 256u | (uint32_t(strength * 65535.f + .5f) << 16);
-        pc.wind_time = anim_time_;
-        pc.prev_wind = prev_view_proj_valid_ ? previous_wind : anim_time_;
+        pc.wind_time = eng.anim_time_;
+        pc.prev_wind = eng.prev_view_proj_valid_ ? previous_wind : eng.anim_time_;
     }
-    pc.prev_vp = veg_cull_prev_vp_;
+    pc.prev_vp = eng.veg_cull_prev_vp_;
     static const bool forest_lod = !std::getenv("VIBE_VEG_NO_FOREST_LOD"); // Use projected size alone even behind dense rows of trees.
     const auto t_cover = veglod::hook_log() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     forest::Shelter shelter;
     pc.forest_cover = glm::uvec4(0);
-    if (veg_groups_ready_) {
-        const auto& local = forest::nearby(veg_boxes_,fv.eye_pos,[&](uint32_t i) { return veg_inst_cpu_[i].pos_scale; });
+    if (eng.veg_groups_ready_) {
+        const auto& local = forest::nearby(eng.veg_boxes_,fv.eye_pos,[&](uint32_t i) { return eng.veg_inst_cpu_[i].pos_scale; });
         for (uint32_t i : local) {
-            const auto& v = veg_inst_cpu_[i];
-            const auto& arch = veg_arch_[size_t(v.rot_arch_phase.y+.5f)];
+            const auto& v = eng.veg_inst_cpu_[i];
+            const auto& arch = eng.veg_arch_[size_t(v.rot_arch_phase.y+.5f)];
             const float height = arch.height * v.pos_scale.w * (v.rot_arch_phase.w>0.f ? v.rot_arch_phase.w : 1.f);
-            shelter.add(glm::vec3(v.pos_scale)-fv.eye_pos, height, arch.species == 1 ? 1.f-.8f*season_w_[3] : 1.f);
+            shelter.add(glm::vec3(v.pos_scale)-fv.eye_pos, height, arch.species == 1 ? 1.f-.8f*eng.season_w_[3] : 1.f);
         }
-        if (pfx_) pfx_->canopy = shelter.shade();
+        if (eng.pfx_) eng.pfx_->canopy = shelter.shade();
         if (forest_lod && !veglod::hook_no_fade() && veglod::hook_force_lod() < 0)
             pc.forest_cover = shelter.pack(fv.proj[1][1]);
     }
-    pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), glm::clamp(rt_.tree_impostor_px, 7.0f, 64.0f) * pc.params.z);   // .w: the size at which a tree becomes its card - in pixels of the OUTPUT, whatever the detail setting (the shader's measure carries that factor)
+    pc.hiz = glm::vec4(float(eng.veg_hiz_w_), float(eng.veg_hiz_h_), float(eng.veg_hiz_mips_), glm::clamp(eng.rt_.tree_impostor_px, 7.0f, 64.0f) * pc.params.z);   // .w: the size at which a tree becomes its card - in pixels of the OUTPUT, whatever the detail setting (the shader's measure carries that factor)
     // The first depth level rounds up to half resolution. With no pyramid
     // (e.g. at startup), still supply the bound for the stem test.
-    if (occl_mode_ == 0) pc.hiz.y = float((render_extent_.height + 1u) / 2u);
+    if (eng.occl_mode_ == 0) pc.hiz.y = float((eng.render_extent_.height + 1u) / 2u);
     // VIBE_LOG_VEGLOD=1: once a second, what the cull shader decides - counted here with the same
     // numbers (engine/veg_lod.h; the frustum, not the occlusion test): trees and bushes per level,
     // how many are blending with their card or fading in / out, how many changed level since the
@@ -821,24 +826,24 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
             for (unsigned j=0; j<16; ++j) mean += forest::forest_bin(pc.forest_cover,j)/16.f;
             log::infof("[woods] local %.1f, mean cover %.3f, shade %.2f, CPU %.1f us", double(shelter.local), double(mean), double(shelter.shade()),
                        std::chrono::duration<double,std::micro>(t_now-t_cover).count());
-            if (was.size() != veg_count_) was.assign(veg_count_, 0xFF);
+            if (was.size() != eng.veg_count_) was.assign(eng.veg_count_, 0xFF);
             uint32_t n_lvl[5]{}, n_blend = 0, n_fade = 0, n_change = 0;
             double tris = 0.0, tris_sp[3] = {};
             uint32_t n_sp[3][5] = {};
             const float scale = ppr * pc.params.z, far_m = pc.params.y;
             for (uint32_t i = 0; i < regular; ++i) {
-                const VegInstance& v = veg_inst_cpu_[i];
+                const VegInstance& v = eng.veg_inst_cpu_[i];
                 const size_t a = size_t(veglod::decode_arch(v.rot_arch_phase.y));
                 uint8_t code = 0xFF;
-                if (v.pos_scale.w > 0.0f && a < veg_arch_.size() && veg_arch_[a].species <= 2) {
+                if (v.pos_scale.w > 0.0f && a < eng.veg_arch_.size() && eng.veg_arch_[a].species <= 2) {
                     const float ysq = v.rot_arch_phase.w > 0.0f ? v.rot_arch_phase.w : 1.0f;
-                    glm::vec3 c = glm::vec3(v.pos_scale) + glm::vec3(0.0f, veg_arch_[a].height * 0.5f * v.pos_scale.w * ysq, 0.0f);
-                    float r = veg_arch_[a].radius * v.pos_scale.w * std::max(ysq, 1.0f) + 0.6f;
+                    glm::vec3 c = glm::vec3(v.pos_scale) + glm::vec3(0.0f, eng.veg_arch_[a].height * 0.5f * v.pos_scale.w * ysq, 0.0f);
+                    float r = eng.veg_arch_[a].radius * v.pos_scale.w * std::max(ysq, 1.0f) + 0.6f;
                     const float d = glm::distance(c, fv.eye_pos);
-                    const bool tree = veg_arch_[a].species < 2 && veg_has_imp_[a] != 0;
+                    const bool tree = eng.veg_arch_[a].species < 2 && eng.veg_has_imp_[a] != 0;
                     if (tree) {
                         const float g = 1.0f + 0.35f * veglod::smoothstep(1500.0f, 3200.0f, d);
-                        c.y += veg_arch_[a].height * 0.5f * v.pos_scale.w * ysq * (g - 1.0f);
+                        c.y += eng.veg_arch_[a].height * 0.5f * v.pos_scale.w * ysq * (g - 1.0f);
                         r = (r - 0.6f) * g + 0.6f;
                     }
                     bool in = d <= far_m + r;
@@ -855,38 +860,38 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                             const float shelter = tree && v.rot_arch_phase.z >= -.5f
                                 ? forest::forest_shelter(pc.forest_cover,c-fv.eye_pos,d,r) : 0.f;
                             px *= forest::forest_lod_scale(shelter,d-r);
-                            const float full = float(veg_cmd_template_[a * kVegDrawLods].indexCount) / 3.0f;
-                            const float raw = veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full);
+                            const float full = float(eng.veg_cmd_template_[a * kVegDrawLods].indexCount) / 3.0f;
+                            const float raw = veglod::tree_detail(px, eng.veg_arch_[a].species == 2, veg_tri_budget(), full);
                             const float detail = tree && v.rot_arch_phase.z >= -.5f
                                 ? forest::forest_mesh_detail(raw,shelter,d-r,px) : raw;
                             const int lvl = veglod::detail_bucket(detail);
-                            const veglod::CardBlend b = veglod::card_blend(px, pc.hiz.w, veg_has_imp_[a] != 0, tree, detail);
+                            const veglod::CardBlend b = veglod::card_blend(px, pc.hiz.w, eng.veg_has_imp_[a] != 0, tree, detail);
                             code = uint8_t(b.card && !b.mesh ? veglod::kCardLevel : lvl);
                             ++n_lvl[code];
                             if (b.card && b.mesh) ++n_blend;
                             if (pres < 1.0f) ++n_fade;
                             int db = veglod::hook_old_buckets() ? veglod::bucket_of_level(lvl) : veglod::draw_bucket(detail);
-                            if (veglod::root_lod_enabled() && !veglod::hook_old_buckets() && veg_arch_[a].species < 2 && v.rot_arch_phase.z >= -0.5f)
+                            if (veglod::root_lod_enabled() && !veglod::hook_old_buckets() && eng.veg_arch_[a].species < 2 && v.rot_arch_phase.z >= -0.5f)
                                 db = veglod::root_bucket(db, d, r, v.pos_scale.w, ppr, veglod::inst_dither(v.rot_arch_phase.z));
                             if (veglod::hook_seven_buckets()) db = std::min(db, veglod::kLastBuilt);
                             if (db >= 3 && veglod::bucket_filtered(db)) {
                                 const float foot = glm::distance(glm::vec3(v.pos_scale), fv.eye_pos);
-                                db = int(veglod::plant_stem_level(db, float(veg_arch_[a].species), foot, v.pos_scale.w, 2.f * pc.hiz.y));
+                                db = int(veglod::plant_stem_level(db, float(eng.veg_arch_[a].species), foot, v.pos_scale.w, 2.f * pc.hiz.y));
                             }
-                            double submitted = (b.mesh ? double(veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0 : 0.0)
+                            double submitted = (b.mesh ? double(eng.veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0 : 0.0)
                                              + (b.card ? 2.0 : 0.0);
-                            if (b.mesh && (pc.flags&32768u) && veglod::wood_transition(db,float(veg_arch_[a].species),v.rot_arch_phase.z)) {
+                            if (b.mesh && (pc.flags&32768u) && veglod::wood_transition(db,float(eng.veg_arch_[a].species),v.rot_arch_phase.z)) {
                                 const float rootPx=ppr*v.pos_scale.w*veglod::inst_dither(v.rot_arch_phase.z)/std::max(d-r,.001f);
                                 if (veglod::wood_share(db,detail,rootPx)) {
                                     const float foot=glm::distance(glm::vec3(v.pos_scale),fv.eye_pos);
-                                    const auto fine=veglod::plant_stem_level(db-1,float(veg_arch_[a].species),foot,v.pos_scale.w,2.f*pc.hiz.y);
-                                    const size_t first=veg_cmd_template_.size()-veg_arch_.size()*veglod::wood_levels;
-                                    submitted+=double(veg_cmd_template_[first+a*veglod::wood_levels+fine].indexCount)/3.;
+                                    const auto fine=veglod::plant_stem_level(db-1,float(eng.veg_arch_[a].species),foot,v.pos_scale.w,2.f*pc.hiz.y);
+                                    const size_t first=eng.veg_cmd_template_.size()-eng.veg_arch_.size()*veglod::wood_levels;
+                                    submitted+=double(eng.veg_cmd_template_[first+a*veglod::wood_levels+fine].indexCount)/3.;
                                 }
                             }
                             tris += submitted;
-                            ++n_sp[veg_arch_[a].species][code];
-                            tris_sp[veg_arch_[a].species] += submitted;
+                            ++n_sp[eng.veg_arch_[a].species][code];
+                            tris_sp[eng.veg_arch_[a].species] += submitted;
                         }
                     }
                 }
@@ -902,8 +907,8 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                            n_sp[sp][0], n_sp[sp][1], n_sp[sp][2], n_sp[sp][3], n_sp[sp][4], tris_sp[sp] * 1e-6);
         }
     }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_cull_pipeline_);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_cull_layout_, 1, 1, &veg_set_, 0, nullptr);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_cull_pipeline_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_cull_layout_, 1, 1, &eng.veg_set_, 0, nullptr);
     if (pc.flags&16384u) {
         // The pose pool outlives a frame. Finish the previous frame's
         // readers, retire untouched owners, then permit fresh claims.
@@ -919,12 +924,12 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
             forest_omm::reset_poses=false;
         }
         retire.flags=pc.flags|4096u;
-        vkCmdPushConstants(cmd,veg_cull_layout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(retire),&retire);
+        vkCmdPushConstants(cmd,eng.veg_cull_layout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(retire),&retire);
         vkCmdDispatch(cmd,forest_omm::pose_slots/128,1,1);
         vkCmdPipelineBarrier2(cmd,&dep);
     }
-    vkCmdPushConstants(cmd, veg_cull_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-    if (veg_groups_ready_) vkCmdDispatchIndirect(cmd, group_slot.buffer, (kVegDispatchOffset*(forest_omm::enabled?5u:1u)));
+    vkCmdPushConstants(cmd, eng.veg_cull_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+    if (eng.veg_groups_ready_) vkCmdDispatchIndirect(cmd, group_slot.buffer, (kVegDispatchOffset*(forest_omm::enabled?5u:1u)));
     else vkCmdDispatch(cmd, (regular + 127) / 128, 1, 1);
 
     mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -939,28 +944,28 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
 // rasterised to cost their full price and show nothing. So the size is counted mostly in the
 // pixels actually drawn - three quarters of the way from output to render resolution (the
 // upscaler does win back some detail finer than a drawn pixel, from the frames before).
-float VulkanEngine::veg_lod_res_scale() const {
-    const float rs = glm::clamp(float(render_extent_.height) / float(std::max(1u, swapchain_extent_.height)), 0.25f, 1.0f);
+float PlantsSys::veg_lod_res_scale() const {
+    const float rs = glm::clamp(float(eng.render_extent_.height) / float(std::max(1u, eng.swapchain_extent_.height)), 0.25f, 1.0f);
     return glm::mix(1.0f, rs, 0.75f);
 }
 
-void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
-    if (veg_count_ == 0 || party_sealed()) return;
-    const FrameView& fv = current_frame_view_;
-    VkPipeline p = depth_only ? veg_depth_pipeline_
-                 : (deferred_owns_lighting() && veg_gbuf_pipeline_) ? veg_gbuf_pipeline_
-                 : veg_color_pipeline_;
+void PlantsSys::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
+    if (eng.veg_count_ == 0 || party_sealed()) return;
+    const FrameView& fv = eng.current_frame_view_;
+    VkPipeline p = depth_only ? eng.veg_depth_pipeline_
+                 : (eng.deferred_owns_lighting() && eng.veg_gbuf_pipeline_) ? eng.veg_gbuf_pipeline_
+                 : eng.veg_color_pipeline_;
     if (!p) return;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-    VkDescriptorSet sets[2] = { scene_desc_set_, veg_set_ };
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, veg_layout_, 0, 2, sets, 0, nullptr);
+    VkDescriptorSet sets[2] = { eng.scene_desc_set_, eng.veg_set_ };
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.veg_layout_, 0, 2, sets, 0, nullptr);
     VkDeviceSize off = 0;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &veg_mesh_.vertex_buffer, &off);
-    vkCmdBindIndexBuffer(cmd, veg_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdBindVertexBuffers(cmd, 0, 1, &eng.veg_mesh_.vertex_buffer, &off);
+    vkCmdBindIndexBuffer(cmd, eng.veg_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     PushConstants pc{};
     pc.mvp = fv.vp;
     pc.model = glm::mat4(1.0f);
-    pc.prev_mvp = prev_view_proj_valid_ ? prev_view_proj_ : fv.vp;
+    pc.prev_mvp = eng.prev_view_proj_valid_ ? eng.prev_view_proj_ : fv.vp;
     pc.color = glm::vec4(1.0f);
     // Instance vertices are already in world space. Pass the previous wind
     // sample in the unused homogeneous row of the vegetation model matrix.
@@ -968,70 +973,70 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
     // path. The depth pass needs neither previous wind nor material colour.
     pc.model[1].w = depth_only ? 1.f : 0.f;
     pc.model[2].w = forest_omm::poses ? 2.f : (forest_omm::enabled ? 1.f : 0.f);
-    if (forest_omm::enabled && veg_count_<=veglod::wood_id_limit) pc.model[3].w=-1.f;
-    pc.model[0].w = prev_view_proj_valid_ ? previous_wind : anim_time_;
-    if (!depth_only) previous_wind = anim_time_;
-    pc.emissive = grass_trail_window();                    // (veg.vert: low plants lean away from who walks through them)
+    if (forest_omm::enabled && eng.veg_count_<=veglod::wood_id_limit) pc.model[3].w=-1.f;
+    pc.model[0].w = eng.prev_view_proj_valid_ ? previous_wind : eng.anim_time_;
+    if (!depth_only) previous_wind = eng.anim_time_;
+    pc.emissive = eng.sys<GroundSys>().grass_trail_window();                    // (veg.vert: low plants lean away from who walks through them)
     pc.tex_params = glm::vec4(-1.0f, -1.0f, 1.0f, 0.0f);
     pc.grass_params = glm::vec4(1.0f, 1.0f, 1.0f, -1.0f);   // veg draw, mesh mode, triplanar
-    vkCmdPushConstants(cmd, veg_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+    vkCmdPushConstants(cmd, eng.veg_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     // Near detail levels first, then the next, ...: the level follows the
     // distance, so this is roughly front to back - what is drawn first hides
     // what comes after and the depth test rejects it before its (cut-out)
     // fragment shader runs. (The commands lie archetype by archetype, one per
     // level: a stride of kVegDrawLods picks one level of every archetype.)
     {
-        const uint32_t n_arch = uint32_t(veg_arch_.size());
+        const uint32_t n_arch = uint32_t(eng.veg_arch_.size());
         static const bool by_level = !std::getenv("VIBE_VEG_NO_ORDER");
         static_assert(prims::kVegBuckets == kVegDrawLods + 1);
         const bool count_levels = !depth_only && prims::active_kind() == prims::kVeg;
         if (by_level || depth_only) {
-            const bool early = by_level && deferred_owns_lighting() && veg_gbuf_pipeline_ &&
-                               veg_mesh_gbuf_pipeline_ && veg_mesh_depth_pipeline_;
+            const bool early = by_level && eng.deferred_owns_lighting() && eng.veg_gbuf_pipeline_ &&
+                               eng.veg_mesh_gbuf_pipeline_ && eng.veg_mesh_depth_pipeline_;
             if (early) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                         depth_only ? veg_mesh_depth_pipeline_ : veg_mesh_gbuf_pipeline_);
+                                         depth_only ? eng.veg_mesh_depth_pipeline_ : eng.veg_mesh_gbuf_pipeline_);
             for (int l = 0; l < kVegDrawLods; ++l) {
-                if (prof_detail_ && l == kVegDrawLods - 1) prof_mark(cmd, depth_only ? "d_veg_mesh" : "w_veg_mesh");
+                if (eng.prof_detail_ && l == kVegDrawLods - 1) eng.prof_mark(cmd, depth_only ? "d_veg_mesh" : "w_veg_mesh");
                 if (veglod::hook_skip() & (depth_only ? 64u : l == kVegDrawLods - 1 ? 32u : 16u)) continue;
                 if (count_levels) prims::prim_switch(cmd, prims::kVeg, l);
                 if (l == kVegDrawLods - 1) {
                     VkPipeline card = p;
-                    if (depth_only && veg_imp_depth_pipeline_) card = veg_imp_depth_pipeline_;
-                    if (!depth_only && early && veg_card_gbuf_pipeline_) card = veg_card_gbuf_pipeline_;
+                    if (depth_only && eng.veg_imp_depth_pipeline_) card = eng.veg_imp_depth_pipeline_;
+                    if (!depth_only && early && eng.veg_card_gbuf_pipeline_) card = eng.veg_card_gbuf_pipeline_;
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, card);
                 }
-                vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(l) * sizeof(VkDrawIndexedIndirectCommand), n_arch,
+                vkCmdDrawIndexedIndirect(cmd, eng.veg_ind_buf_, VkDeviceSize(l) * sizeof(VkDrawIndexedIndirectCommand), n_arch,
                                          uint32_t(kVegDrawLods) * sizeof(VkDrawIndexedIndirectCommand));
                 if (l == 0) {
-                    const size_t first=veglod::lower_first(n_arch,veg_split_cards_);
-                    vkCmdDrawIndexedIndirect(cmd,veg_ind_buf_,first*sizeof(VkDrawIndexedIndirectCommand),
-                                             uint32_t(veg_cmd_template_.size()-first),sizeof(VkDrawIndexedIndirectCommand));
+                    const size_t first=veglod::lower_first(n_arch,eng.veg_split_cards_);
+                    vkCmdDrawIndexedIndirect(cmd,eng.veg_ind_buf_,first*sizeof(VkDrawIndexedIndirectCommand),
+                                             uint32_t(eng.veg_cmd_template_.size()-first),sizeof(VkDrawIndexedIndirectCommand));
                 }
             }
             if (veg_flat_cards_ready() && !(veglod::hook_skip() & (depth_only ? 64u : 32u))) {
                 // Relief cards are already in the depth buffer. Flat cards
                 // run hardware EQUAL in colour before the atlas lookup.
-                if (prof_detail_) prof_mark(cmd, depth_only ? "d_veg_relief" : "w_veg_relief");
+                if (eng.prof_detail_) eng.prof_mark(cmd, depth_only ? "d_veg_relief" : "w_veg_relief");
                 if (count_levels) prims::prim_switch(cmd, prims::kVeg, kVegDrawLods);
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                  depth_only ? veg_flat_depth_pipeline_ : veg_flat_gbuf_pipeline_);
-                vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(n_arch) * kVegDrawLods * sizeof(VkDrawIndexedIndirectCommand),
+                                  depth_only ? eng.veg_flat_depth_pipeline_ : eng.veg_flat_gbuf_pipeline_);
+                vkCmdDrawIndexedIndirect(cmd, eng.veg_ind_buf_, VkDeviceSize(n_arch) * kVegDrawLods * sizeof(VkDrawIndexedIndirectCommand),
                                          n_arch, sizeof(VkDrawIndexedIndirectCommand));
             }
-            if (prof_detail_) prof_mark(cmd, depth_only ? "d_veg_cards" : "w_veg_cards");
-            if (early || (depth_only && veg_imp_depth_pipeline_)) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);      // (the rocks' clusters below)
+            if (eng.prof_detail_) eng.prof_mark(cmd, depth_only ? "d_veg_cards" : "w_veg_cards");
+            if (early || (depth_only && eng.veg_imp_depth_pipeline_)) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);      // (the rocks' clusters below)
         } else {
-            vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, 0, uint32_t(veg_cmd_template_.size()),
+            vkCmdDrawIndexedIndirect(cmd, eng.veg_ind_buf_, 0, uint32_t(eng.veg_cmd_template_.size()),
                                      sizeof(VkDrawIndexedIndirectCommand));
         }
     }
     const bool prim_split = prims::active_kind() == prims::kVeg;       // (VIBE_LOG_PRIMS: the rocks counted on their own)
     if (prim_split) prims::prim_switch(cmd, prims::kRockClusters);
-    draw_clusters(cmd);     // the rocks, as clusters (same pipeline and sets)
+    eng.draw_clusters(cmd);     // the rocks, as clusters (same pipeline and sets)
     if (prim_split) prims::prim_switch(cmd, prims::kVeg);
     // Restore set 0 on the world layout for the callers' following draws.
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1,
-                            &scene_desc_set_, 0, nullptr);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_, 0, 1,
+                            &eng.scene_desc_set_, 0, nullptr);
 }
 
 // ---- The trees' ray-tracing shapes (engine/vk_engine/state/veg_blas_bank.h) ----
@@ -1132,28 +1137,28 @@ int winter_state() {
 uint64_t signature() { return uint64_t(g_veg_bank.gen) * 4u + uint64_t(winter_state()); }
 } // namespace vegbank
 
-void VulkanEngine::build_veg_blas() {
-    if (veg_arch_.empty() || !veg_mesh_.vertex_buffer) return;
+void PlantsSys::build_veg_blas() {
+    if (eng.veg_arch_.empty() || !eng.veg_mesh_.vertex_buffer) return;
     VegBankState& S = g_veg_bank;
     // (winter shapes given back: freed when no frame in flight can trace them and their build is over)
     for (size_t i = 0; i < S.grave.size();) {
         const DeadBlas d = S.grave[i];
-        if (frame_number_ < d.frame + kFrameOverlap + 2 || gpu_async_as_pending(d.pending)) { ++i; continue; }
-        if (d.as) g_rt.destroy_as(device_, d.as, nullptr);
-        if (d.buf) vmaDestroyBuffer(allocator_, d.buf, d.alloc);
+        if (eng.frame_number_ < d.frame + kFrameOverlap + 2 || gpu_async_as_pending(d.pending)) { ++i; continue; }
+        if (d.as) g_rt.destroy_as(eng.device_, d.as, nullptr);
+        if (d.buf) vmaDestroyBuffer(eng.allocator_, d.buf, d.alloc);
         S.grave[i] = S.grave.back();
         S.grave.pop_back();
     }
-    const size_t bank = veg_arch_.size() * kVegRtLevels;
-    const bool first = veg_blas_.empty();
-    const bool want_winter = vegrt::winter_bank_wanted(season_w_[3], S.winter);
+    const size_t bank = eng.veg_arch_.size() * kVegRtLevels;
+    const bool first = eng.veg_blas_.empty();
+    const bool want_winter = vegrt::winter_bank_wanted(eng.season_w_[3], S.winter);
     if (!first && want_winter == S.winter) return;
-    if (first) veg_blas_.resize(2 * bank);
+    if (first) eng.veg_blas_.resize(2 * bank);
     if (!first && !want_winter) {
         size_t n = 0;
         for (size_t q = bank; q < 2 * bank; ++q) {
-            VegBlas& B = veg_blas_[q];
-            if (B.as) { S.grave.push_back({ B.as, B.buf, B.alloc, frame_number_, S.winter_first }); ++n; }
+            VegBlas& B = eng.veg_blas_[q];
+            if (B.as) { S.grave.push_back({ B.as, B.buf, B.alloc, eng.frame_number_, S.winter_first }); ++n; }
             B = {};
         }
         S.winter = false; S.winter_first = 0; ++S.gen;
@@ -1161,25 +1166,25 @@ void VulkanEngine::build_veg_blas() {
         return;
     }
 
-    const uint32_t shared_families[2] = { graphics_queue_family_, compute_queue_family_ };
-    const VkDeviceAddress vbo = buffer_device_address(device_, veg_mesh_.vertex_buffer);
-    const VkDeviceAddress ibo = buffer_device_address(device_, veg_mesh_.index_buffer);
+    const uint32_t shared_families[2] = { eng.graphics_queue_family_, eng.compute_queue_family_ };
+    const VkDeviceAddress vbo = buffer_device_address(eng.device_, eng.veg_mesh_.vertex_buffer);
+    const VkDeviceAddress ibo = buffer_device_address(eng.device_, eng.veg_mesh_.index_buffer);
     // Each mesh LOD has a corresponding ray shape. The optional forest
     // path substitutes a whole-tree proxy at the last level.
     static constexpr int kRtLod[kVegRtLevels] = { 0, 2, 4, 6 };      // (the built meshes' draw buckets: veg_lod.h bucket_of_level)
     // Only the synchronous leafy bank consumes the map. All its builds and
     // compaction copies finish before the temporary build inputs go away.
-    forest_omm::LeafMicromaps maps(device_, allocator_);
+    forest_omm::LeafMicromaps maps(eng.device_, eng.allocator_);
     unsigned mapped_shapes = 0, mapped_shrubs = 0, mapped_pots = 0, crown_shapes = 0, replaced = 0;
     if (first && forest_omm::hardware) {
         uint32_t longest = 0;
-        for (const auto& r : veg_lod_ranges_)
+        for (const auto& r : eng.veg_lod_ranges_)
             if (r.card_start < r.index_count) longest = std::max(longest, (r.index_count - r.card_start) / 3u);
-        forest_omm::built = maps.build(forest_omm::masks, longest, graphics_queue_, graphics_queue_family_,
-                                         compute_queue_distinct_ ? compute_queue_family_ : graphics_queue_family_);
+        forest_omm::built = maps.build(forest_omm::masks, longest, eng.graphics_queue_, eng.graphics_queue_family_,
+                                         eng.compute_queue_distinct_ ? eng.compute_queue_family_ : eng.graphics_queue_family_);
         if (forest_omm::built) {
-            forest_omm::upload_surfaces(device_,allocator_,forest_omm::crowns.positions.size()/3);
-            forest_omm::surface_first.assign(veg_arch_.size(),-1);
+            forest_omm::upload_surfaces(eng.device_,eng.allocator_,forest_omm::crowns.positions.size()/3);
+            forest_omm::surface_first.assign(eng.veg_arch_.size(),-1);
         }
         forest_omm::masks = {};
         forest_omm::crowns = {};
@@ -1187,8 +1192,8 @@ void VulkanEngine::build_veg_blas() {
     }
     auto& crowns = forest_omm::crown_clusters;
     if (first && forest_omm::built && forest_omm::clusters &&
-        !crowns.build(device_, physical_device_, allocator_, graphics_queue_, graphics_queue_family_,
-                      compute_queue_distinct_ ? compute_queue_family_ : graphics_queue_family_, maps, blas_data_access_flag()))
+        !crowns.build(eng.device_, eng.physical_device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
+                      eng.compute_queue_distinct_ ? eng.compute_queue_family_ : eng.graphics_queue_family_, maps, blas_data_access_flag()))
         log::info("[clas] unavailable, retaining conventional tree BLAS");
     // What one bank is built from. (pGeometries is set by the caller: the list may still move.)
     auto collect = [&](bool winter, VkBuildAccelerationStructureFlagsKHR extra, uint64_t& skipped_cards) {
@@ -1198,14 +1203,14 @@ void VulkanEngine::build_veg_blas() {
         out.reserve(bank + (winter ? 0 : (1+2*branch_shadow::sectors)*branch_shadow::models.size()));
         for (size_t q = winter ? bank : 0; q < (winter ? 2 * bank : bank); ++q) {
             const size_t a = (q % bank) / kVegRtLevels;
-            const auto& r = veg_lod_ranges_[a * kVegDrawLods + kRtLod[q % kVegRtLevels]];
+            const auto& r = eng.veg_lod_ranges_[a * kVegDrawLods + kRtLod[q % kVegRtLevels]];
             if (winter) {
-                if (!vegrt::winter_shape(veg_arch_[a].species, r.card_start, r.index_count)) continue;
+                if (!vegrt::winter_shape(eng.veg_arch_[a].species, r.card_start, r.index_count)) continue;
                 skipped_cards += (r.index_count - r.card_start) / 3;
                 if (r.card_start <= r.rt_start) continue;
             }
             if (!winter && q % kVegRtLevels == kVegRtLevels-1 && a < crowns.shapes.size() && crowns.shapes[a]) {
-                veg_blas_[q].addr = crowns.shapes[a];
+                eng.veg_blas_[q].addr = crowns.shapes[a];
                 forest_omm::surface_first[a] = maps.crown_offsets()[a];
                 ++crown_shapes;
                 replaced += (r.index_count - std::min(r.rt_start, r.index_count)) / 3u;
@@ -1264,14 +1269,14 @@ void VulkanEngine::build_veg_blas() {
                 } else if (maps.attach(b.leaves, b.geoms[1].geometry.triangles, r.card_cell, b.prim_counts[1],
                                        q % kVegRtLevels >= 2)) {
                     ++mapped_shapes;
-                    if (veg_arch_[a].garden >= 0) ++mapped_pots;
-                    else if (veg_arch_[a].species == 2) ++mapped_shrubs;
+                    if (eng.veg_arch_[a].garden >= 0) ++mapped_pots;
+                    else if (eng.veg_arch_[a].species == 2) ++mapped_shrubs;
                 }
             }
             b.bgi.geometryCount = ngeo;
             b.bgi.pGeometries = b.geoms;
             b.sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-            g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &b.bgi, b.prim_counts, &b.sizes);
+            g_rt.get_as_build_sizes(eng.device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &b.bgi, b.prim_counts, &b.sizes);
             b.bgi.pGeometries = nullptr;
             if (winter || q % kVegRtLevels || ngeo != 2 || a >= branch_shadow::models.size()) continue;
             auto& tree = branch_shadow::models[a];
@@ -1280,8 +1285,8 @@ void VulkanEngine::build_veg_blas() {
             // triangle. The reserved vector keeps the micromap links stable.
             auto piece = [&](const branch_shadow::Sector* sector) {
                 auto& part = out.emplace_back();
-                part.q = veg_blas_.size();
-                veg_blas_.emplace_back();
+                part.q = eng.veg_blas_.size();
+                eng.veg_blas_.emplace_back();
                 part.bgi = b.bgi;
                 part.bgi.geometryCount = 1;
                 part.geoms[0] = b.geoms[0];
@@ -1296,7 +1301,7 @@ void VulkanEngine::build_veg_blas() {
                 part.prim_counts[0] = part.ranges[0].primitiveCount;
                 part.bgi.pGeometries = part.geoms;
                 part.sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-                g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                g_rt.get_as_build_sizes(eng.device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
                                        &part.bgi, part.prim_counts, &part.sizes);
                 part.bgi.pGeometries = nullptr;
                 return uint32_t(part.q);
@@ -1313,19 +1318,19 @@ void VulkanEngine::build_veg_blas() {
         bci.size = size;
         bci.usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-        bci.sharingMode = compute_queue_distinct_ ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
-        bci.queueFamilyIndexCount = compute_queue_distinct_ ? 2u : 0u;
-        bci.pQueueFamilyIndices = compute_queue_distinct_ ? shared_families : nullptr;
+        bci.sharingMode = eng.compute_queue_distinct_ ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
+        bci.queueFamilyIndexCount = eng.compute_queue_distinct_ ? 2u : 0u;
+        bci.pQueueFamilyIndices = eng.compute_queue_distinct_ ? shared_families : nullptr;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        if (for_a_while) aci.pool = partblas::build_pool(allocator_);
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &B.buf, &B.alloc, nullptr), "veg blas buf");
-        vmaSetAllocationName(allocator_, B.alloc, "tree ray shapes");
+        if (for_a_while) aci.pool = partblas::build_pool(eng.allocator_);
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &B.buf, &B.alloc, nullptr), "veg blas buf");
+        vmaSetAllocationName(eng.allocator_, B.alloc, "tree ray shapes");
         VkAccelerationStructureCreateInfoKHR ci{};
         ci.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
         ci.buffer = B.buf; ci.size = size;
         ci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        vk_check(g_rt.create_as(device_, &ci, nullptr, &B.as), "veg blas");
+        vk_check(g_rt.create_as(eng.device_, &ci, nullptr, &B.as), "veg blas");
     };
 
     if (first) {
@@ -1339,22 +1344,22 @@ void VulkanEngine::build_veg_blas() {
             qpci.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
             qpci.queryType = VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
             qpci.queryCount = uint32_t(builds.size());
-            vk_check(vkCreateQueryPool(device_, &qpci, nullptr, &qpool), "veg blas compaction queries");
+            vk_check(vkCreateQueryPool(eng.device_, &qpci, nullptr, &qpool), "veg blas compaction queries");
         }
         VkDeviceSize bytes_built = 0;
         for (size_t i = 0; i < builds.size(); ++i) {
             VegBlasBuild& b = builds[i];
-            VegBlas& B = veg_blas_[b.q];
+            VegBlas& B = eng.veg_blas_[b.q];
             make_as(b.sizes.accelerationStructureSize, B, true);
             bytes_built += b.sizes.accelerationStructureSize;
             b.bgi.pGeometries = b.geoms;
             b.bgi.dstAccelerationStructure = B.as;
             VmaAllocation salloc = nullptr;
-            VkBuffer scratch = make_buffer(allocator_, b.sizes.buildScratchSize + kAsScratchPad,
+            VkBuffer scratch = make_buffer(eng.allocator_, b.sizes.buildScratchSize + kAsScratchPad,
                                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                            false, salloc, nullptr);
-            b.bgi.scratchData.deviceAddress = scratch_device_address(device_, scratch);
-            vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+            b.bgi.scratchData.deviceAddress = scratch_device_address(eng.device_, scratch);
+            vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
                 if (qpool) vkCmdResetQueryPool(cb, qpool, uint32_t(i), 1);
                 const VkAccelerationStructureBuildRangeInfoKHR* pr = b.ranges;
                 g_rt.cmd_build_as(cb, 1, &b.bgi, &pr);
@@ -1373,26 +1378,26 @@ void VulkanEngine::build_veg_blas() {
                 vkCmdPipelineBarrier2(cb, &dep);
                 g_rt.cmd_write_as_props(cb, 1, &B.as, VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, qpool, uint32_t(i));
             });
-            vmaDestroyBuffer(allocator_, scratch, salloc);
+            vmaDestroyBuffer(eng.allocator_, scratch, salloc);
         }
         VkDeviceSize bytes_kept = bytes_built;
         if (qpool) {
             std::vector<VkDeviceSize> tsize(builds.size(), 0);
-            const VkResult qr = vkGetQueryPoolResults(device_, qpool, 0, uint32_t(builds.size()), tsize.size() * sizeof(VkDeviceSize),
+            const VkResult qr = vkGetQueryPoolResults(eng.device_, qpool, 0, uint32_t(builds.size()), tsize.size() * sizeof(VkDeviceSize),
                                                       tsize.data(), sizeof(VkDeviceSize), VK_QUERY_RESULT_WAIT_BIT | VK_QUERY_RESULT_64_BIT);
-            vkDestroyQueryPool(device_, qpool, nullptr);
+            vkDestroyQueryPool(eng.device_, qpool, nullptr);
             std::vector<VegBlas> tight(builds.size());
             bool any = false;
             if (qr == VK_SUCCESS)
                 for (size_t i = 0; i < builds.size(); ++i)
                     if (tsize[i] > 0 && tsize[i] < builds[i].sizes.accelerationStructureSize) { make_as(tsize[i], tight[i]); any = true; }
             if (any) {
-                vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+                vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
                     for (size_t i = 0; i < builds.size(); ++i) {
                         if (!tight[i].as) continue;
                         VkCopyAccelerationStructureInfoKHR ci{};
                         ci.sType = VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR;
-                        ci.src = veg_blas_[builds[i].q].as;
+                        ci.src = eng.veg_blas_[builds[i].q].as;
                         ci.dst = tight[i].as;
                         ci.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
                         g_rt.cmd_copy_as(cb, &ci);
@@ -1401,22 +1406,22 @@ void VulkanEngine::build_veg_blas() {
                 // (waited for above, and no TLAS has been built yet: the originals go at once)
                 for (size_t i = 0; i < builds.size(); ++i) {
                     if (!tight[i].as) continue;
-                    VegBlas& B = veg_blas_[builds[i].q];
-                    g_rt.destroy_as(device_, B.as, nullptr);
-                    vmaDestroyBuffer(allocator_, B.buf, B.alloc);
+                    VegBlas& B = eng.veg_blas_[builds[i].q];
+                    g_rt.destroy_as(eng.device_, B.as, nullptr);
+                    vmaDestroyBuffer(eng.allocator_, B.buf, B.alloc);
                     B = tight[i];
                     bytes_kept -= builds[i].sizes.accelerationStructureSize - tsize[i];
                 }
             }
         }
-        for (const VegBlasBuild& b : builds) veg_blas_[b.q].addr = as_device_address(device_, veg_blas_[b.q].as);
+        for (const VegBlasBuild& b : builds) eng.veg_blas_[b.q].addr = as_device_address(eng.device_, eng.veg_blas_[b.q].as);
         ++S.gen;
         if (branch_shadow::enabled)
-            log::infof("[forest] %zu ray shapes for moving crowns and their trunks", veg_blas_.size()-2*bank);
+            log::infof("[forest] %zu ray shapes for moving crowns and their trunks", eng.veg_blas_.size()-2*bank);
         if (forest_omm::built && forest_omm::surface_address)
-            groves::build(device_,allocator_,graphics_queue_,graphics_queue_family_,
-                          compute_queue_distinct_?compute_queue_family_:graphics_queue_family_,
-                          maps,veg_blas_,veg_inst_cpu_,veg_arch_);
+            groves::build(eng.device_,eng.allocator_,eng.graphics_queue_,eng.graphics_queue_family_,
+                          eng.compute_queue_distinct_?eng.compute_queue_family_:eng.graphics_queue_family_,
+                          maps,eng.veg_blas_,eng.veg_inst_cpu_,eng.veg_arch_);
         maps.retain_if_needed(S.resident);
         if (forest_omm::built) log::infof("[forest] %u leafy ray shapes (%u shrubs, %u garden), %u whole trees (%u -> %u distant triangles)",
             mapped_shapes, mapped_shrubs, mapped_pots, crown_shapes, replaced, crown_shapes * forest_omm::CrownBake::triangles);
@@ -1431,9 +1436,9 @@ void VulkanEngine::build_veg_blas() {
     std::vector<VegBlasBuild> builds = collect(true, 0u, skipped_cards);
     VkDeviceSize scratch_total = 0, bytes = 0;
     for (VegBlasBuild& b : builds) {
-        VegBlas& B = veg_blas_[b.q];
+        VegBlas& B = eng.veg_blas_[b.q];
         make_as(b.sizes.accelerationStructureSize, B);
-        B.addr = as_device_address(device_, B.as);
+        B.addr = as_device_address(eng.device_, B.as);
         bytes += b.sizes.accelerationStructureSize;
         b.bgi.dstAccelerationStructure = B.as;
         b.scratch_off = scratch_total;
@@ -1444,10 +1449,10 @@ void VulkanEngine::build_veg_blas() {
                double(bytes) / 1048576.0, builds.size(), (unsigned long long)skipped_cards);
     if (builds.empty()) return;
     VmaAllocation salloc = nullptr;
-    VkBuffer scratch = make_buffer(allocator_, scratch_total + kAsScratchPad,
+    VkBuffer scratch = make_buffer(eng.allocator_, scratch_total + kAsScratchPad,
                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                    false, salloc, nullptr);
-    const VkDeviceAddress base = scratch_device_address(device_, scratch);
+    const VkDeviceAddress base = scratch_device_address(eng.device_, scratch);
     std::vector<uint64_t> pending;
     pending.reserve(builds.size());
     for (VegBlasBuild& b : builds) {
@@ -1457,8 +1462,8 @@ void VulkanEngine::build_veg_blas() {
     }
     S.winter_first = pending.front();
     pending.erase(pending.begin());
-    VmaAllocator al = allocator_;
-    gpu_async_submit(device_, graphics_queue_, graphics_queue_family_,
+    VmaAllocator al = eng.allocator_;
+    gpu_async_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
         [&](VkCommandBuffer cb) {
             constexpr size_t kGroup = 64;      // (in groups: the driver takes the infos as arrays)
             std::vector<VkAccelerationStructureBuildGeometryInfoKHR> infos;
@@ -1474,66 +1479,66 @@ void VulkanEngine::build_veg_blas() {
         S.winter_first, std::move(pending));
 }
 
-void VulkanEngine::destroy_vegetation() {
+void PlantsSys::destroy_vegetation() {
     destroy_tree_shadows();
     wv_shutdown();
-    veg_bank_shutdown(device_, allocator_, !device_lost_);      // (the winter shapes given back and not yet freed)
-    for (auto& B : veg_blas_) {
-        if (B.as) g_rt.destroy_as(device_, B.as, nullptr);
-        if (B.buf) vmaDestroyBuffer(allocator_, B.buf, B.alloc);
+    veg_bank_shutdown(eng.device_, eng.allocator_, !eng.device_lost_);      // (the winter shapes given back and not yet freed)
+    for (auto& B : eng.veg_blas_) {
+        if (B.as) g_rt.destroy_as(eng.device_, B.as, nullptr);
+        if (B.buf) vmaDestroyBuffer(eng.allocator_, B.buf, B.alloc);
     }
-    veg_blas_.clear();
+    eng.veg_blas_.clear();
     branch_shadow::models.clear();
     branch_shadow::moving = false;
-    forest_omm::crown_clusters.release(allocator_);
-    forest_omm::surface_buffer.release(allocator_);
+    forest_omm::crown_clusters.release(eng.allocator_);
+    forest_omm::surface_buffer.release(eng.allocator_);
     forest_omm::surface_first.clear();
     forest_omm::surface_address = 0;
-    groves::records.release(allocator_);
-    groves::shapes.release(allocator_);
+    groves::records.release(eng.allocator_);
+    groves::shapes.release(eng.allocator_);
     groves::forest={};
     groves::selection={};
     forest_omm::grove_address=0;
-    g_veg_bank.resident.release(device_, allocator_);
+    g_veg_bank.resident.release(eng.device_, eng.allocator_);
     forest_omm::built = false;
-    for (VkPipeline* p : { &veg_groups_pipeline_, &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_card_gbuf_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_,
-                           &veg_flat_depth_pipeline_, &veg_flat_gbuf_pipeline_ })
-        if (*p) { vkDestroyPipeline(device_, *p, nullptr); *p = VK_NULL_HANDLE; }
-    if (veg_layout_) vkDestroyPipelineLayout(device_, veg_layout_, nullptr);
-    if (veg_cull_layout_) vkDestroyPipelineLayout(device_, veg_cull_layout_, nullptr);
-    veg_layout_ = veg_cull_layout_ = VK_NULL_HANDLE;
+    for (VkPipeline* p : { &eng.veg_groups_pipeline_, &eng.veg_cull_pipeline_, &eng.veg_color_pipeline_, &eng.veg_gbuf_pipeline_, &eng.veg_depth_pipeline_, &eng.veg_card_gbuf_pipeline_, &eng.veg_mesh_depth_pipeline_, &eng.veg_mesh_gbuf_pipeline_, &eng.veg_imp_depth_pipeline_,
+                           &eng.veg_flat_depth_pipeline_, &eng.veg_flat_gbuf_pipeline_ })
+        if (*p) { vkDestroyPipeline(eng.device_, *p, nullptr); *p = VK_NULL_HANDLE; }
+    if (eng.veg_layout_) vkDestroyPipelineLayout(eng.device_, eng.veg_layout_, nullptr);
+    if (eng.veg_cull_layout_) vkDestroyPipelineLayout(eng.device_, eng.veg_cull_layout_, nullptr);
+    eng.veg_layout_ = eng.veg_cull_layout_ = VK_NULL_HANDLE;
     destroy_veg_hiz();
     destroy_veg_hiz_pipeline();
-    if (veg_fade_buf_) { vmaDestroyBuffer(allocator_, veg_fade_buf_, veg_fade_alloc_); veg_fade_buf_ = VK_NULL_HANDLE; }
-    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_card_gbuf_module_, &veg_gbuf_module_, &veg_mesh_depth_module_, &veg_mesh_gbuf_module_, &veg_imp_depth_frag_module_,
-                               &veg_flat_depth_module_, &veg_flat_gbuf_module_ })
-        if (*m) { vkDestroyShaderModule(device_, *m, nullptr); *m = VK_NULL_HANDLE; }
-    if (veg_pool_) vkDestroyDescriptorPool(device_, veg_pool_, nullptr);
-    if (veg_set_layout_) vkDestroyDescriptorSetLayout(device_, veg_set_layout_, nullptr);
-    veg_pool_ = VK_NULL_HANDLE; veg_set_layout_ = VK_NULL_HANDLE;
-    auto kill = [&](VkBuffer& b, VmaAllocation& a) { if (b) vmaDestroyBuffer(allocator_, b, a); b = VK_NULL_HANDLE; };
-    for (auto& slot : veg_group_slot_) { kill(slot.buffer, slot.alloc); slot = {}; }
-    veg_groups_ready_ = veg_groups_async_ = false;
-    veg_boxes_.reset();
-    kill(veg_inst_buf_, veg_inst_alloc_);
-    veg_changes_.reset();
-    kill(veg_vis_buf_, veg_vis_alloc_);
-    kill(veg_ind_buf_, veg_ind_alloc_);
-    kill(veg_arch_buf_, veg_arch_alloc_);
-    destroy_cluster_draw();
-    if (veg_mesh_.vertex_buffer) destroy_mesh(allocator_, veg_mesh_);
+    if (eng.veg_fade_buf_) { vmaDestroyBuffer(eng.allocator_, eng.veg_fade_buf_, eng.veg_fade_alloc_); eng.veg_fade_buf_ = VK_NULL_HANDLE; }
+    for (VkShaderModule* m : { &eng.veg_vert_module_, &eng.veg_cull_module_, &eng.veg_depth_frag_module_, &eng.veg_hiz_module_, &eng.veg_card_gbuf_module_, &eng.veg_gbuf_module_, &eng.veg_mesh_depth_module_, &eng.veg_mesh_gbuf_module_, &eng.veg_imp_depth_frag_module_,
+                               &eng.veg_flat_depth_module_, &eng.veg_flat_gbuf_module_ })
+        if (*m) { vkDestroyShaderModule(eng.device_, *m, nullptr); *m = VK_NULL_HANDLE; }
+    if (eng.veg_pool_) vkDestroyDescriptorPool(eng.device_, eng.veg_pool_, nullptr);
+    if (eng.veg_set_layout_) vkDestroyDescriptorSetLayout(eng.device_, eng.veg_set_layout_, nullptr);
+    eng.veg_pool_ = VK_NULL_HANDLE; eng.veg_set_layout_ = VK_NULL_HANDLE;
+    auto kill = [&](VkBuffer& b, VmaAllocation& a) { if (b) vmaDestroyBuffer(eng.allocator_, b, a); b = VK_NULL_HANDLE; };
+    for (auto& slot : eng.veg_group_slot_) { kill(slot.buffer, slot.alloc); slot = {}; }
+    eng.veg_groups_ready_ = eng.veg_groups_async_ = false;
+    eng.veg_boxes_.reset();
+    kill(eng.veg_inst_buf_, eng.veg_inst_alloc_);
+    eng.veg_changes_.reset();
+    kill(eng.veg_vis_buf_, eng.veg_vis_alloc_);
+    kill(eng.veg_ind_buf_, eng.veg_ind_alloc_);
+    kill(eng.veg_arch_buf_, eng.veg_arch_alloc_);
+    eng.destroy_cluster_draw();
+    if (eng.veg_mesh_.vertex_buffer) destroy_mesh(eng.allocator_, eng.veg_mesh_);
 }
 
 // TLAS: the instances nearest the camera (RT shadows / AO / GI).
-void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const vegrt::Slots& previous,
+void PlantsSys::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const vegrt::Slots& previous,
                                             std::vector<uint32_t>& out) {
     out.clear();
     constexpr float R = vegrt::Candidates::radius;
     static thread_local std::vector<std::pair<float, uint32_t>> cand;
-    veg_rt_candidates_.collect(eye.x, eye.z, veg_count_, !veg_rt_valid_,
-        [&](uint32_t i) -> const auto& { return veg_inst_cpu_[i].pos_scale; }, cand);
-    tree_rt_rim_ = 0.0f;
-    if (veg_blas_.empty()) return;
+    eng.veg_rt_candidates_.collect(eye.x, eye.z, eng.veg_count_, !eng.veg_rt_valid_,
+        [&](uint32_t i) -> const auto& { return eng.veg_inst_cpu_[i].pos_scale; }, cand);
+    eng.tree_rt_rim_ = 0.0f;
+    if (eng.veg_blas_.empty()) return;
     // THE RIM OF THE SET (2026-12-03). The set is picked again every 12 m the camera moves: a tree
     // crossing its rim got or lost its whole shadow in one frame. The rim is where the set ends -
     // the search radius, or the furthest tree kept when there are more than `cap`. Over the last 18 % toward it
@@ -1543,9 +1548,9 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const v
     // whose crowns can resolve from the air. Fade short plants before culling.
     constexpr float bush_limit = 430.f;
     auto short_plant = [&](uint32_t i) {
-        const auto& v = veg_inst_cpu_[i];
+        const auto& v = eng.veg_inst_cpu_[i];
         const size_t a = size_t(v.rot_arch_phase.y + .5f);
-        return a < veg_arch_.size() && veg_arch_[a].height * v.pos_scale.w < 3.5f;
+        return a < eng.veg_arch_.size() && eng.veg_arch_[a].height * v.pos_scale.w < 3.5f;
     };
     cand.erase(std::remove_if(cand.begin(), cand.end(), [&](const auto& c) {
         return c.first > bush_limit*bush_limit && short_plant(c.second);
@@ -1558,38 +1563,38 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const v
         for (const auto& c : cand) rim2 = std::max(rim2, c.first);
     }
     const float rim = std::sqrt(rim2);
-    if (!cand.empty()) tree_rt_rim_ = rim;
+    if (!cand.empty()) eng.tree_rt_rim_ = rim;
     // A LEVEL WITH A MEMORY: the shape a ray meets only changes once the tree's detail is 15 % past
     // the border (veg_lod.h detail_bucket_hyst) - picking again at a border flipped it both ways.
     // Encode the RT shape level in the top 2 bits. It follows the LOD the
     // rasteriser picks (same pixel-radius thresholds as veg_cull.comp):
     // with a finer shape in the TLAS than on screen, the extra leaf clumps
     // of the fine model shadowed the coarse crown in black patches.
-    const float ppr = float(swapchain_extent_.height) / (2.0f * std::tan(glm::radians(80.0f) * 0.5f)) *
-                      std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale();
+    const float ppr = float(eng.swapchain_extent_.height) / (2.0f * std::tan(glm::radians(80.0f) * 0.5f)) *
+                      std::max(0.25f, eng.rt_.veg_lod_bias) * veg_lod_res_scale();
     for (const auto& c : cand) {
-        const auto& v = veg_inst_cpu_[c.second];
+        const auto& v = eng.veg_inst_cpu_[c.second];
         const size_t a = size_t(v.rot_arch_phase.y + 0.5f);
         const float ysq = v.rot_arch_phase.w > 0.0f ? v.rot_arch_phase.w : 1.0f;
         // Exactly veg_cull.comp's measure: 3D distance to the crown centre
         // and the same per-instance dither, so the shadow shape is the
         // bucket that is drawn (horizontal distance picked a finer one
         // looking down from hills, the missing dither one off at edges).
-        const float hh = a < veg_arch_.size() ? veg_arch_[a].height * 0.5f : 0.0f;
-        const float r = (a < veg_arch_.size() ? veg_arch_[a].radius : 1.0f) * v.pos_scale.w * std::max(ysq, 1.0f) + 0.6f;
+        const float hh = a < eng.veg_arch_.size() ? eng.veg_arch_[a].height * 0.5f : 0.0f;
+        const float r = (a < eng.veg_arch_.size() ? eng.veg_arch_[a].radius : 1.0f) * v.pos_scale.w * std::max(ysq, 1.0f) + 0.6f;
         const glm::vec3 cc = glm::vec3(v.pos_scale) + glm::vec3(0.0f, hh * v.pos_scale.w * ysq, 0.0f);
         const float px = veglod::screen_px(r, glm::distance(cc, eye), ppr, v.rot_arch_phase.z);
         uint32_t lvl = px > 85.0f ? 0u : px > 40.0f ? 1u : px > 16.0f ? 2u : 3u;
-        if (a < veg_arch_.size() && veg_arch_[a].species <= 2) {     // trees / bushes: same detail curve as veg_cull.comp
-            const float full = size_t(a) * kVegDrawLods < veg_cmd_template_.size() ? float(veg_cmd_template_[size_t(a) * kVegDrawLods].indexCount) / 3.0f : 1.0f;
-            const float detail = veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full);      // (veg_cull.comp's curve and triangle budget)
+        if (a < eng.veg_arch_.size() && eng.veg_arch_[a].species <= 2) {     // trees / bushes: same detail curve as veg_cull.comp
+            const float full = size_t(a) * kVegDrawLods < eng.veg_cmd_template_.size() ? float(eng.veg_cmd_template_[size_t(a) * kVegDrawLods].indexCount) / 3.0f : 1.0f;
+            const float detail = veglod::tree_detail(px, eng.veg_arch_[a].species == 2, veg_tri_budget(), full);      // (veg_cull.comp's curve and triangle budget)
             const int was = previous.previous_level(c.second, vegrt::identity(v));
             lvl = uint32_t(veglod::detail_bucket_hyst(detail, was));
             // Leave visible geometry untouched. A distant crown gets a coarser
             // ray proxy only when both its distance and projected size allow it.
-            if (veg_rt_pick_canopy_) {
+            if (eng.veg_rt_pick_canopy_) {
                 const float d=glm::distance(cc,eye)-r;
-                lvl = render::canopy_level(lvl, was, d, px, veg_rt_pick_medium_ && veg_arch_[a].species < 2);
+                lvl = render::canopy_level(lvl, was, d, px, eng.veg_rt_pick_medium_ && eng.veg_arch_[a].species < 2);
             }
             if (veglod::hook_force_lod() >= 0) lvl = uint32_t(std::min(veglod::hook_force_lod(), 3));
         }
@@ -1607,53 +1612,53 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const v
 // start of each frame from the previous world depth while it is still
 // shader-readable. The first depth attachment transition retires this read.
 // ---------------------------------------------------------------------
-void VulkanEngine::create_veg_hiz() {
-    if (!depth_image_ || !depth_view_) return;
-    veg_hiz_w_ = std::max(1u, (render_extent_.width + 1) / 2);
-    veg_hiz_h_ = std::max(1u, (render_extent_.height + 1) / 2);
-    veg_hiz_mips_ = 1;
-    for (uint32_t m = std::max(veg_hiz_w_, veg_hiz_h_); m > 1; m >>= 1) ++veg_hiz_mips_;
-    veg_hiz_mips_ = std::min(veg_hiz_mips_, uint32_t(kVegHizMaxMips));
-    veg_hiz_src_view_ = depth_view_;
+void PlantsSys::create_veg_hiz() {
+    if (!eng.depth_image_ || !eng.depth_view_) return;
+    eng.veg_hiz_w_ = std::max(1u, (eng.render_extent_.width + 1) / 2);
+    eng.veg_hiz_h_ = std::max(1u, (eng.render_extent_.height + 1) / 2);
+    eng.veg_hiz_mips_ = 1;
+    for (uint32_t m = std::max(eng.veg_hiz_w_, eng.veg_hiz_h_); m > 1; m >>= 1) ++eng.veg_hiz_mips_;
+    eng.veg_hiz_mips_ = std::min(eng.veg_hiz_mips_, uint32_t(kVegHizMaxMips));
+    eng.veg_hiz_src_view_ = eng.depth_view_;
 
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType = VK_IMAGE_TYPE_2D;
     ici.format = VK_FORMAT_R32_SFLOAT;
-    ici.extent = { veg_hiz_w_, veg_hiz_h_, 1 };
-    ici.mipLevels = veg_hiz_mips_; ici.arrayLayers = 2;      // (layer 1: this frame's terrain - build_terrain_hiz)
+    ici.extent = { eng.veg_hiz_w_, eng.veg_hiz_h_, 1 };
+    ici.mipLevels = eng.veg_hiz_mips_; ici.arrayLayers = 2;      // (layer 1: this frame's terrain - build_terrain_hiz)
     ici.samples = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling = VK_IMAGE_TILING_OPTIMAL;
     ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci, &veg_hiz_image_, &veg_hiz_alloc_, nullptr), "hiz image");
+    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &eng.veg_hiz_image_, &eng.veg_hiz_alloc_, nullptr), "hiz image");
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = veg_hiz_image_;
+    vci.image = eng.veg_hiz_image_;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = VK_FORMAT_R32_SFLOAT;
-    vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, veg_hiz_mips_, 0, 1 };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &veg_hiz_view_), "hiz view");
-    for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
+    vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, eng.veg_hiz_mips_, 0, 1 };
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.veg_hiz_view_), "hiz view");
+    for (uint32_t m = 0; m < eng.veg_hiz_mips_; ++m) {
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, m, 1, 0, 1 };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &veg_hiz_mip_views_[m]), "hiz mip view");
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.veg_hiz_mip_views_[m]), "hiz mip view");
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, m, 1, 1, 1 };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &veg_hiz_t_mip_views_[m]), "hiz terrain mip view");
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.veg_hiz_t_mip_views_[m]), "hiz terrain mip view");
     }
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-    vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, veg_hiz_mips_, 0, 2 };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &veg_hiz_arr_view_), "hiz array view");
-    if (!veg_hiz_sampler_) {
+    vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, eng.veg_hiz_mips_, 0, 2 };
+    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &eng.veg_hiz_arr_view_), "hiz array view");
+    if (!eng.veg_hiz_sampler_) {
         VkSamplerCreateInfo si{};
         si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         si.magFilter = si.minFilter = VK_FILTER_NEAREST;
         si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         si.maxLod = VK_LOD_CLAMP_NONE;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &veg_hiz_sampler_), "hiz sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &eng.veg_hiz_sampler_), "hiz sampler");
     }
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
         VkImageMemoryBarrier2 b{};
         b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
         b.srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
@@ -1661,8 +1666,8 @@ void VulkanEngine::create_veg_hiz() {
         b.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
         b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-        b.image = veg_hiz_image_;
-        b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, veg_hiz_mips_, 0, 2 };
+        b.image = eng.veg_hiz_image_;
+        b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, eng.veg_hiz_mips_, 0, 2 };
         VkDependencyInfo dep{};
         dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
         dep.imageMemoryBarrierCount = 1; dep.pImageMemoryBarriers = &b;
@@ -1670,7 +1675,7 @@ void VulkanEngine::create_veg_hiz() {
     });
 
     // Build pipeline (once) + per-mip descriptor sets.
-    if (!veg_hiz_pipeline_) {
+    if (!eng.veg_hiz_pipeline_) {
         VkDescriptorSetLayoutBinding hb[4]{};
         hb[0] = { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         hb[1] = { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
@@ -1679,126 +1684,126 @@ void VulkanEngine::create_veg_hiz() {
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         hb[3] = { 3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         lci.bindingCount = 4; lci.pBindings = hb;
-        vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &veg_hiz_set_layout_), "hiz set layout");
+        vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &eng.veg_hiz_set_layout_), "hiz set layout");
         VkPushConstantRange pr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 16 };
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        plci.setLayoutCount = 1; plci.pSetLayouts = &veg_hiz_set_layout_;
+        plci.setLayoutCount = 1; plci.pSetLayouts = &eng.veg_hiz_set_layout_;
         plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pr;
-        vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &veg_hiz_layout_), "hiz layout");
-        veg_hiz_module_ = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/hiz_build.comp.spv");
+        vk_check(vkCreatePipelineLayout(eng.device_, &plci, nullptr, &eng.veg_hiz_layout_), "hiz layout");
+        eng.veg_hiz_module_ = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/hiz_build.comp.spv");
         VkComputePipelineCreateInfo cci{};
         cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
         cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        cci.stage.module = veg_hiz_module_;
+        cci.stage.module = eng.veg_hiz_module_;
         cci.stage.pName = "main";
-        cci.layout = veg_hiz_layout_;
-        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &veg_hiz_pipeline_), "hiz pipeline");
+        cci.layout = eng.veg_hiz_layout_;
+        vk_check(vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &eng.veg_hiz_pipeline_), "hiz pipeline");
     }
     VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, uint32_t(2 * kVegHizMaxMips) },
                                    { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, uint32_t(6 * kVegHizMaxMips) } };     // (two layers)
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = 2 * kVegHizMaxMips; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
-    vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &veg_hiz_pool_), "hiz pool");
-    for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
+    vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &eng.veg_hiz_pool_), "hiz pool");
+    for (uint32_t m = 0; m < eng.veg_hiz_mips_; ++m) {
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dai.descriptorPool = veg_hiz_pool_; dai.descriptorSetCount = 1; dai.pSetLayouts = &veg_hiz_set_layout_;
-        vk_check(vkAllocateDescriptorSets(device_, &dai, &veg_hiz_sets_[m]), "hiz set");
-        VkDescriptorImageInfo di0{ depth_copy_sampler_, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkDescriptorImageInfo di1{ VK_NULL_HANDLE, veg_hiz_mip_views_[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
-        VkDescriptorImageInfo di2{ VK_NULL_HANDLE, veg_hiz_mip_views_[m], VK_IMAGE_LAYOUT_GENERAL };
-        VkDescriptorImageInfo di3{ VK_NULL_HANDLE, veg_hiz_mip_views_[m + 1 < veg_hiz_mips_ ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
+        dai.descriptorPool = eng.veg_hiz_pool_; dai.descriptorSetCount = 1; dai.pSetLayouts = &eng.veg_hiz_set_layout_;
+        vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &eng.veg_hiz_sets_[m]), "hiz set");
+        VkDescriptorImageInfo di0{ eng.depth_copy_sampler_, eng.depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo di1{ VK_NULL_HANDLE, eng.veg_hiz_mip_views_[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo di2{ VK_NULL_HANDLE, eng.veg_hiz_mip_views_[m], VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo di3{ VK_NULL_HANDLE, eng.veg_hiz_mip_views_[m + 1 < eng.veg_hiz_mips_ ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet w[4]{};
         for (int k = 0; k < 4; ++k) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w[k].dstSet = veg_hiz_sets_[m]; w[k].dstBinding = uint32_t(k); w[k].descriptorCount = 1;
+            w[k].dstSet = eng.veg_hiz_sets_[m]; w[k].dstBinding = uint32_t(k); w[k].descriptorCount = 1;
         }
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[0].pImageInfo = &di0;
         w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[1].pImageInfo = &di1;
         w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[2].pImageInfo = &di2;
         w[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[3].pImageInfo = &di3;
-        vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 4, w, 0, nullptr);
     }
     // Layer 1's sets: the patch depth goes into binding 0 when it is there (build_terrain_hiz).
-    for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
+    for (uint32_t m = 0; m < eng.veg_hiz_mips_; ++m) {
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dai.descriptorPool = veg_hiz_pool_; dai.descriptorSetCount = 1; dai.pSetLayouts = &veg_hiz_set_layout_;
-        vk_check(vkAllocateDescriptorSets(device_, &dai, &veg_hiz_t_sets_[m]), "hiz terrain set");
-        VkDescriptorImageInfo di0{ depth_copy_sampler_, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkDescriptorImageInfo di1{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
-        VkDescriptorImageInfo di2{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m], VK_IMAGE_LAYOUT_GENERAL };
-        VkDescriptorImageInfo di3{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m + 1 < veg_hiz_mips_ ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
+        dai.descriptorPool = eng.veg_hiz_pool_; dai.descriptorSetCount = 1; dai.pSetLayouts = &eng.veg_hiz_set_layout_;
+        vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &eng.veg_hiz_t_sets_[m]), "hiz terrain set");
+        VkDescriptorImageInfo di0{ eng.depth_copy_sampler_, eng.depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo di1{ VK_NULL_HANDLE, eng.veg_hiz_t_mip_views_[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo di2{ VK_NULL_HANDLE, eng.veg_hiz_t_mip_views_[m], VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo di3{ VK_NULL_HANDLE, eng.veg_hiz_t_mip_views_[m + 1 < eng.veg_hiz_mips_ ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet w[4]{};
         for (int k = 0; k < 4; ++k) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w[k].dstSet = veg_hiz_t_sets_[m]; w[k].dstBinding = uint32_t(k); w[k].descriptorCount = 1;
+            w[k].dstSet = eng.veg_hiz_t_sets_[m]; w[k].dstBinding = uint32_t(k); w[k].descriptorCount = 1;
         }
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[0].pImageInfo = &di0;
         w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[1].pImageInfo = &di1;
         w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[2].pImageInfo = &di2;
         w[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[3].pImageInfo = &di3;
-        vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 4, w, 0, nullptr);
     }
-    veg_hiz_t_src_ = VK_NULL_HANDLE;
-    veg_hiz_terrain_ok_ = false;
-    veg_hiz_ready_ = false;
+    eng.veg_hiz_t_src_ = VK_NULL_HANDLE;
+    eng.veg_hiz_terrain_ok_ = false;
+    eng.veg_hiz_ready_ = false;
 }
 
-void VulkanEngine::write_veg_hiz_binding() {
-    if (!veg_set_ || !veg_hiz_view_) return;
-    VkDescriptorImageInfo di{ veg_hiz_sampler_, veg_hiz_arr_view_, VK_IMAGE_LAYOUT_GENERAL };
+void PlantsSys::write_veg_hiz_binding() {
+    if (!eng.veg_set_ || !eng.veg_hiz_view_) return;
+    VkDescriptorImageInfo di{ eng.veg_hiz_sampler_, eng.veg_hiz_arr_view_, VK_IMAGE_LAYOUT_GENERAL };
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = veg_set_; w.dstBinding = 4; w.descriptorCount = 1;
+    w.dstSet = eng.veg_set_; w.dstBinding = 4; w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &di;
-    vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-    write_cluster_hiz_binding();
+    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+    eng.write_cluster_hiz_binding();
     write_plant_hiz_binding();
-    write_patch_hiz_binding();
+    eng.sys<GroundSys>().write_patch_hiz_binding();
 }
 
-void VulkanEngine::destroy_veg_hiz() {
-    for (auto& v : veg_hiz_mip_views_) if (v) { vkDestroyImageView(device_, v, nullptr); v = VK_NULL_HANDLE; }
-    for (auto& v : veg_hiz_t_mip_views_) if (v) { vkDestroyImageView(device_, v, nullptr); v = VK_NULL_HANDLE; }
-    if (veg_hiz_arr_view_) { vkDestroyImageView(device_, veg_hiz_arr_view_, nullptr); veg_hiz_arr_view_ = VK_NULL_HANDLE; }
-    veg_hiz_t_src_ = VK_NULL_HANDLE; veg_hiz_terrain_ok_ = false;
-    if (veg_hiz_view_) vkDestroyImageView(device_, veg_hiz_view_, nullptr);
-    if (veg_hiz_image_) vmaDestroyImage(allocator_, veg_hiz_image_, veg_hiz_alloc_);
-    if (veg_hiz_pool_) vkDestroyDescriptorPool(device_, veg_hiz_pool_, nullptr);
-    veg_hiz_view_ = VK_NULL_HANDLE; veg_hiz_image_ = VK_NULL_HANDLE; veg_hiz_pool_ = VK_NULL_HANDLE;
-    veg_hiz_ready_ = false;
+void PlantsSys::destroy_veg_hiz() {
+    for (auto& v : eng.veg_hiz_mip_views_) if (v) { vkDestroyImageView(eng.device_, v, nullptr); v = VK_NULL_HANDLE; }
+    for (auto& v : eng.veg_hiz_t_mip_views_) if (v) { vkDestroyImageView(eng.device_, v, nullptr); v = VK_NULL_HANDLE; }
+    if (eng.veg_hiz_arr_view_) { vkDestroyImageView(eng.device_, eng.veg_hiz_arr_view_, nullptr); eng.veg_hiz_arr_view_ = VK_NULL_HANDLE; }
+    eng.veg_hiz_t_src_ = VK_NULL_HANDLE; eng.veg_hiz_terrain_ok_ = false;
+    if (eng.veg_hiz_view_) vkDestroyImageView(eng.device_, eng.veg_hiz_view_, nullptr);
+    if (eng.veg_hiz_image_) vmaDestroyImage(eng.allocator_, eng.veg_hiz_image_, eng.veg_hiz_alloc_);
+    if (eng.veg_hiz_pool_) vkDestroyDescriptorPool(eng.device_, eng.veg_hiz_pool_, nullptr);
+    eng.veg_hiz_view_ = VK_NULL_HANDLE; eng.veg_hiz_image_ = VK_NULL_HANDLE; eng.veg_hiz_pool_ = VK_NULL_HANDLE;
+    eng.veg_hiz_ready_ = false;
 }
 
-void VulkanEngine::destroy_veg_hiz_pipeline() {
-    if (veg_hiz_pipeline_) vkDestroyPipeline(device_, veg_hiz_pipeline_, nullptr);
-    if (veg_hiz_layout_) vkDestroyPipelineLayout(device_, veg_hiz_layout_, nullptr);
-    if (veg_hiz_set_layout_) vkDestroyDescriptorSetLayout(device_, veg_hiz_set_layout_, nullptr);
-    if (veg_hiz_sampler_) vkDestroySampler(device_, veg_hiz_sampler_, nullptr);
-    veg_hiz_pipeline_ = VK_NULL_HANDLE; veg_hiz_layout_ = VK_NULL_HANDLE;
-    veg_hiz_set_layout_ = VK_NULL_HANDLE; veg_hiz_sampler_ = VK_NULL_HANDLE;
+void PlantsSys::destroy_veg_hiz_pipeline() {
+    if (eng.veg_hiz_pipeline_) vkDestroyPipeline(eng.device_, eng.veg_hiz_pipeline_, nullptr);
+    if (eng.veg_hiz_layout_) vkDestroyPipelineLayout(eng.device_, eng.veg_hiz_layout_, nullptr);
+    if (eng.veg_hiz_set_layout_) vkDestroyDescriptorSetLayout(eng.device_, eng.veg_hiz_set_layout_, nullptr);
+    if (eng.veg_hiz_sampler_) vkDestroySampler(eng.device_, eng.veg_hiz_sampler_, nullptr);
+    eng.veg_hiz_pipeline_ = VK_NULL_HANDLE; eng.veg_hiz_layout_ = VK_NULL_HANDLE;
+    eng.veg_hiz_set_layout_ = VK_NULL_HANDLE; eng.veg_hiz_sampler_ = VK_NULL_HANDLE;
 }
 
-void VulkanEngine::build_veg_hiz(VkCommandBuffer cmd, bool previous) {
-    if (!depth_image_) return;
+void PlantsSys::build_veg_hiz(VkCommandBuffer cmd, bool previous) {
+    if (!eng.depth_image_) return;
     // Rebuild descriptors after resize even when numeric handles were recycled.
-    if (veg_hiz_src_view_ != depth_view_ ||
-        veg_hiz_w_ != std::max(1u, (render_extent_.width + 1) / 2) ||
-        veg_hiz_h_ != std::max(1u, (render_extent_.height + 1) / 2) || !veg_hiz_image_) {
-        vkDeviceWaitIdle(device_);
+    if (eng.veg_hiz_src_view_ != eng.depth_view_ ||
+        eng.veg_hiz_w_ != std::max(1u, (eng.render_extent_.width + 1) / 2) ||
+        eng.veg_hiz_h_ != std::max(1u, (eng.render_extent_.height + 1) / 2) || !eng.veg_hiz_image_) {
+        vkDeviceWaitIdle(eng.device_);
         destroy_veg_hiz();
         create_veg_hiz();
         write_veg_hiz_binding();
     }
-    if (!previous || !veg_hiz_pipeline_ || !world_depth_readable_) {
-        veg_hiz_ready_ = false;
+    if (!previous || !eng.veg_hiz_pipeline_ || !eng.world_depth_readable_) {
+        eng.veg_hiz_ready_ = false;
         return;
     }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_hiz_pipeline_);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_hiz_pipeline_);
     VkMemoryBarrier2 mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
     mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -1810,21 +1815,21 @@ void VulkanEngine::build_veg_hiz(VkCommandBuffer cmd, bool previous) {
     dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &mb;
     vkCmdPipelineBarrier2(cmd, &dep);   // previous frame's cull read the pyramid
-    uint32_t sw = render_extent_.width, sh = render_extent_.height;
-    for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
-        uint32_t dw = std::max(1u, veg_hiz_w_ >> m), dh = std::max(1u, veg_hiz_h_ >> m);
+    uint32_t sw = eng.render_extent_.width, sh = eng.render_extent_.height;
+    for (uint32_t m = 0; m < eng.veg_hiz_mips_; ++m) {
+        uint32_t dw = std::max(1u, eng.veg_hiz_w_ >> m), dh = std::max(1u, eng.veg_hiz_h_ >> m);
         static const bool fuse = !std::getenv("VIBE_HIZ_SINGLE");  // Build one depth level per dispatch.
-        const bool pair = fuse && m + 1 < veg_hiz_mips_ && ((dw | dh) & 1u) == 0;
+        const bool pair = fuse && m + 1 < eng.veg_hiz_mips_ && ((dw | dh) & 1u) == 0;
         int32_t info[4] = { m == 0 ? 1 : 0, int32_t(sw), int32_t(sh), int32_t(pair) };
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_hiz_layout_, 0, 1,
-                                &veg_hiz_sets_[m], 0, nullptr);
-        vkCmdPushConstants(cmd, veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, info);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_hiz_layout_, 0, 1,
+                                &eng.veg_hiz_sets_[m], 0, nullptr);
+        vkCmdPushConstants(cmd, eng.veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, info);
         vkCmdDispatch(cmd, (dw + 7) / 8, (dh + 7) / 8, 1);
         vkCmdPipelineBarrier2(cmd, &dep);
         sw = dw; sh = dh;
         if (pair) { ++m; sw /= 2; sh /= 2; }
     }
-    veg_hiz_ready_ = true;
+    eng.veg_hiz_ready_ = true;
 }
 
 // Once a frame, before any cull (frame.cpp): layer 0 of the pyramid from last frame's depth,
@@ -1834,42 +1839,42 @@ void VulkanEngine::build_veg_hiz(VkCommandBuffer cmd, bool previous) {
 // With the new test only a teleport (> 8 m) or a turn of more than 60 degrees in a frame is a
 // cut: it widens its rect by the motion on screen instead, and this frame's terrain (layer 1,
 // build_terrain_hiz) still culls on a cut.
-void VulkanEngine::occlusion_begin(VkCommandBuffer cmd) {
+void PlantsSys::occlusion_begin(VkCommandBuffer cmd) {
     static const bool off = std::getenv("VIBE_NO_HIZ") != nullptr;
     static const bool old = std::getenv("VIBE_HIZ_OLD") != nullptr;
-    const FrameView& fv = current_frame_view_;
+    const FrameView& fv = eng.current_frame_view_;
     const glm::vec3 fwd = -glm::vec3(fv.inv_view[2]);
-    const bool cut = !prev_view_proj_valid_ || glm::distance(fv.eye_pos, veg_prev_eye_) > 8.0f ||
-                     glm::dot(fwd, veg_prev_fwd_) < (old ? 0.9f : 0.5f);
+    const bool cut = !eng.prev_view_proj_valid_ || glm::distance(fv.eye_pos, eng.veg_prev_eye_) > 8.0f ||
+                     glm::dot(fwd, eng.veg_prev_fwd_) < (old ? 0.9f : 0.5f);
     // A cut invalidates previous depth, but layer 1 still needs the resized pyramid.
     build_veg_hiz(cmd, !off && !cut);
-    veg_prev_eye_ = fv.eye_pos;
-    veg_prev_fwd_ = fwd;
-    veg_cull_prev_vp_ = veg_prev_vp_;          // the view the pyramid's layer 0 was made for
-    veg_cull_hiz_on_ = veg_hiz_ready_ && !off && !cut;
-    veg_prev_vp_ = fv.vp;                      // next frame's layer 0 = this frame's depth
-    veg_hiz_terrain_ok_ = false;
-    occl_mode_ = !veg_cull_hiz_on_ ? 0.0f : (old ? 1.0f : 2.0f);
+    eng.veg_prev_eye_ = fv.eye_pos;
+    eng.veg_prev_fwd_ = fwd;
+    eng.veg_cull_prev_vp_ = eng.veg_prev_vp_;          // the view the pyramid's layer 0 was made for
+    eng.veg_cull_hiz_on_ = eng.veg_hiz_ready_ && !off && !cut;
+    eng.veg_prev_vp_ = fv.vp;                      // next frame's layer 0 = this frame's depth
+    eng.veg_hiz_terrain_ok_ = false;
+    eng.occl_mode_ = !eng.veg_cull_hiz_on_ ? 0.0f : (old ? 1.0f : 2.0f);
 }
 
 // Layer 1 of the pyramid: this frame's patch terrain, drawn before the culls
 // (terrain_patches_early). View distance in metres, MAX of each 2 x 2 (hiz_build.comp mode 2).
-void VulkanEngine::build_terrain_hiz(VkCommandBuffer cmd) {
+void PlantsSys::build_terrain_hiz(VkCommandBuffer cmd) {
     static const bool off = std::getenv("VIBE_NO_HIZ") != nullptr || std::getenv("VIBE_HIZ_OLD") != nullptr;
-    if (off || !veg_hiz_pipeline_ || !veg_hiz_image_ || !tr_ || !tr_->lr_depth_view) return;
-    if (tr_->lr_extent.width != render_extent_.width || tr_->lr_extent.height != render_extent_.height) return;
-    if (veg_hiz_t_src_ != tr_->lr_depth_view) {
+    if (off || !eng.veg_hiz_pipeline_ || !eng.veg_hiz_image_ || !eng.tr_ || !eng.tr_->lr_depth_view) return;
+    if (eng.tr_->lr_extent.width != eng.render_extent_.width || eng.tr_->lr_extent.height != eng.render_extent_.height) return;
+    if (eng.veg_hiz_t_src_ != eng.tr_->lr_depth_view) {
         // (the patch depth was made anew - a resize, the setting: rare; the sets may be in use)
-        vkDeviceWaitIdle(device_);
-        VkDescriptorImageInfo di0{ depth_copy_sampler_, tr_->lr_depth_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
+        vkDeviceWaitIdle(eng.device_);
+        VkDescriptorImageInfo di0{ eng.depth_copy_sampler_, eng.tr_->lr_depth_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        for (uint32_t m = 0; m < eng.veg_hiz_mips_; ++m) {
             VkWriteDescriptorSet w{};
             w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w.dstSet = veg_hiz_t_sets_[m]; w.dstBinding = 0; w.descriptorCount = 1;
+            w.dstSet = eng.veg_hiz_t_sets_[m]; w.dstBinding = 0; w.descriptorCount = 1;
             w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &di0;
-            vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+            vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
         }
-        veg_hiz_t_src_ = tr_->lr_depth_view;
+        eng.veg_hiz_t_src_ = eng.tr_->lr_depth_view;
     }
     VkMemoryBarrier2 mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
@@ -1884,23 +1889,23 @@ void VulkanEngine::build_terrain_hiz(VkCommandBuffer cmd) {
     vkCmdPipelineBarrier2(cmd, &dep);
     mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_hiz_pipeline_);
-    uint32_t sw = render_extent_.width, sh = render_extent_.height;
-    for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
-        uint32_t dw = std::max(1u, veg_hiz_w_ >> m), dh = std::max(1u, veg_hiz_h_ >> m);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_hiz_pipeline_);
+    uint32_t sw = eng.render_extent_.width, sh = eng.render_extent_.height;
+    for (uint32_t m = 0; m < eng.veg_hiz_mips_; ++m) {
+        uint32_t dw = std::max(1u, eng.veg_hiz_w_ >> m), dh = std::max(1u, eng.veg_hiz_h_ >> m);
         static const bool fuse = !std::getenv("VIBE_HIZ_SINGLE");  // Build one depth level per dispatch.
-        const bool pair = fuse && m + 1 < veg_hiz_mips_ && ((dw | dh) & 1u) == 0;
+        const bool pair = fuse && m + 1 < eng.veg_hiz_mips_ && ((dw | dh) & 1u) == 0;
         int32_t info[4] = { m == 0 ? 2 : 0, int32_t(sw), int32_t(sh), int32_t(pair) };
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_hiz_layout_, 0, 1,
-                                &veg_hiz_t_sets_[m], 0, nullptr);
-        vkCmdPushConstants(cmd, veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, info);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_hiz_layout_, 0, 1,
+                                &eng.veg_hiz_t_sets_[m], 0, nullptr);
+        vkCmdPushConstants(cmd, eng.veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, info);
         vkCmdDispatch(cmd, (dw + 7) / 8, (dh + 7) / 8, 1);
         vkCmdPipelineBarrier2(cmd, &dep);
         sw = dw; sh = dh;
         if (pair) { ++m; sw /= 2; sh /= 2; }
     }
-    veg_hiz_terrain_ok_ = true;
-    occl_mode_ = float(int(occl_mode_ + 0.5f) | 4);
+    eng.veg_hiz_terrain_ok_ = true;
+    eng.occl_mode_ = float(int(eng.occl_mode_ + 0.5f) | 4);
 }
 
 // Blast damage to the forest. Every tree / bush whose base lies inside the
@@ -1910,34 +1915,34 @@ void VulkanEngine::build_terrain_hiz(VkCommandBuffer cmd) {
 // thrown out as wood splinters - pushed away from the blast, harder the
 // closer the tree was, some burning / smoking. The foliage simply goes up
 // in the explosion (no green debris). Rocks are left alone.
-void VulkanEngine::blast_vegetation(glm::vec3 pos, float radius) {
-    if (veg_inst_cpu_.empty() || radius <= 0.5f) return;
-    auto& R = spacejet_->rng_state;
+void PlantsSys::blast_vegetation(glm::vec3 pos, float radius) {
+    if (eng.veg_inst_cpu_.empty() || radius <= 0.5f) return;
+    auto& R = eng.spacejet_->rng_state;
     std::vector<glm::vec2> trunks;
     int n_trees = 0;
     static uint32_t next_id = 0x40000000u;
-    for (size_t i = 0; i < veg_inst_cpu_.size(); ++i) {
-        VegInstance& v = veg_inst_cpu_[i];
+    for (size_t i = 0; i < eng.veg_inst_cpu_.size(); ++i) {
+        VegInstance& v = eng.veg_inst_cpu_[i];
         const float s = v.pos_scale.w;
         if (s <= 0.0f) continue;
         const glm::vec3 p(v.pos_scale);
         const float dx = p.x - pos.x, dz = p.z - pos.z;
         const float d2 = dx * dx + dz * dz;
         const int a = int(v.rot_arch_phase.y + 0.5f);
-        if (a < 0 || size_t(a) >= veg_arch_.size()) continue;
-        const int sp = veg_arch_[size_t(a)].species;
+        if (a < 0 || size_t(a) >= eng.veg_arch_.size()) continue;
+        const int sp = eng.veg_arch_[size_t(a)].species;
         if (sp == 3) continue;                                    // rocks survive
         const float r_eff = radius * (sp == 2 ? 1.15f : 1.0f);   // bushes go a bit further out
         if (d2 > r_eff * r_eff || std::abs(p.y - pos.y) > 25.0f) continue;
 
         v.pos_scale.w = 0.0f;
-        touch_veg_instance(uint32_t(i));
+        eng.touch_veg_instance(uint32_t(i));
         trunks.push_back(glm::vec2(p.x, p.z));
         ++n_trees;
 
         // Splinters: the trunk breaks into pieces along its height.
         const float d = std::sqrt(d2);
-        const float h = veg_arch_[size_t(a)].height * s * (v.rot_arch_phase.w > 0.0f ? v.rot_arch_phase.w : 1.0f);
+        const float h = eng.veg_arch_[size_t(a)].height * s * (v.rot_arch_phase.w > 0.0f ? v.rot_arch_phase.w : 1.0f);
         const float closeness = 1.0f - glm::clamp(d / r_eff, 0.0f, 1.0f);
         glm::vec3 away = glm::vec3(dx, 0.0f, dz);
         away = glm::length(away) > 0.1f ? glm::normalize(away) : glm::vec3(1, 0, 0);
@@ -1962,14 +1967,14 @@ void VulkanEngine::blast_vegetation(glm::vec3 pos, float radius) {
             w.vt = frand_range(R, 30.0f, 55.0f);
             w.burning = (xorshift32(R) % 4u) == 0u;
             w.id = next_id++;
-            jet_debris_.push_back(std::move(w));
+            eng.jet_debris_.push_back(std::move(w));
         }
     }
     if (n_trees == 0) return;
-    if (jet_debris_.size() > 400) jet_debris_.erase(jet_debris_.begin(), jet_debris_.begin() + (jet_debris_.size() - 400));
-    size_t cols = !physics_ ? 0 : physics_->remove_compound_boxes_at(trunks.data(), trunks.size(), 0.8f) +
-                                  physics_->static_remove_at(PhysicsWorld::kStaticVegetation, trunks.data(), trunks.size(), 0.8f);      // (the static world by cell: physics_world.h)
-    veg_rt_valid_ = false;          // re-pick the RT tree set (destroyed ones drop out)
+    if (eng.jet_debris_.size() > 400) eng.jet_debris_.erase(eng.jet_debris_.begin(), eng.jet_debris_.begin() + (eng.jet_debris_.size() - 400));
+    size_t cols = !eng.physics_ ? 0 : eng.physics_->remove_compound_boxes_at(trunks.data(), trunks.size(), 0.8f) +
+                                  eng.physics_->static_remove_at(PhysicsWorld::kStaticVegetation, trunks.data(), trunks.size(), 0.8f);      // (the static world by cell: physics_world.h)
+    eng.veg_rt_valid_ = false;          // re-pick the RT tree set (destroyed ones drop out)
     log::infof("[veg] blast at (%.0f, %.0f, %.0f) r %.0f m: %d trees/bushes destroyed, %zu colliders removed",
                pos.x, pos.y, pos.z, radius, n_trees, cols);
 }
@@ -1981,11 +1986,11 @@ void VulkanEngine::blast_vegetation(glm::vec3 pos, float radius) {
 // as bare earth (clods, litter: terrain_rm_main_ground.glsl), the collar the roots lie in. Never
 // raises a texel (min), so it may run twice. The streamed woods: veg_stream.cpp wv_nf_poll does the
 // same in the near-field bake's alpha.
-void VulkanEngine::veg_cut_grass_rings() {
-    if (veg_inst_cpu_.empty() || veg_arch_.empty()) return;
+void PlantsSys::veg_cut_grass_rings() {
+    if (eng.veg_inst_cpu_.empty() || eng.veg_arch_.empty()) return;
     static const bool off = std::getenv("VIBE_NO_ROOT_RINGS") != nullptr;      // VIBE_NO_ROOT_RINGS=1: no bare ring round the trees' feet (grass grows to the trunk, as before 2026-12-12)
     if (off) return;
-    const size_t n = std::min<size_t>(veg_inst_cpu_.size(), veg_world_first_ == UINT32_MAX ? veg_inst_cpu_.size() : veg_world_first_);
+    const size_t n = std::min<size_t>(eng.veg_inst_cpu_.size(), eng.veg_world_first_ == UINT32_MAX ? eng.veg_inst_cpu_.size() : eng.veg_world_first_);
     // One rule, two pictures: the lawn's mask (2 m a texel; the turf and the lawn's green) and the long
     // grass tufts' rules picture (scatter.h tuft_rules - its .r is "may grow, how dense": kept at 6/255 in
     // the ring, so the litter and needles of the forest floor still lie there, the tufts are gone).
@@ -1993,11 +1998,11 @@ void VulkanEngine::veg_cut_grass_rings() {
         const float cell = 2.0f * ext / float(dim);
         size_t rings = 0;
         for (size_t i = 0; i < n; ++i) {
-            const VegInstance& v = veg_inst_cpu_[i];
+            const VegInstance& v = eng.veg_inst_cpu_[i];
             if (v.rot_arch_phase.z < -0.5f || v.pos_scale.w <= 0.0f) continue;                  // (garden plants: their pots)
             const size_t a = size_t(veglod::decode_arch(v.rot_arch_phase.y));
-            if (a >= veg_arch_.size() || veg_arch_[a].foot <= 0.0f) continue;
-            const float r = veg_arch_[a].foot * v.pos_scale.w, outer = r + 1.2f;
+            if (a >= eng.veg_arch_.size() || eng.veg_arch_[a].foot <= 0.0f) continue;
+            const float r = eng.veg_arch_[a].foot * v.pos_scale.w, outer = r + 1.2f;
             const int x0 = std::max(0, int((v.pos_scale.x - outer + ext) / cell)), x1 = std::min(dim - 1, int((v.pos_scale.x + outer + ext) / cell));
             const int z0 = std::max(0, int((v.pos_scale.z - outer + ext) / cell)), z1 = std::min(dim - 1, int((v.pos_scale.z + outer + ext) / cell));
             for (int mz = z0; mz <= z1; ++mz)
@@ -2012,12 +2017,12 @@ void VulkanEngine::veg_cut_grass_rings() {
         }
         return rings;
     };
-    if (!grass_mask_data_.empty())
-        log::infof("[roots] bare rings round %zu trees in the lawn mask", stamp(grass_mask_data_.data(), kGrassMaskDim, 2, 1024.0f, 0));
-    if (!scatter_.tuft_rules.empty() && scatter_.tuft_cap_ext > 0.0f) {
+    if (!eng.grass_mask_data_.empty())
+        log::infof("[roots] bare rings round %zu trees in the lawn mask", stamp(eng.grass_mask_data_.data(), kGrassMaskDim, 2, 1024.0f, 0));
+    if (!eng.scatter_.tuft_rules.empty() && eng.scatter_.tuft_cap_ext > 0.0f) {
         log::infof("[roots] bare rings round %zu trees in the tufts' rules picture",
-                   stamp(scatter_.tuft_rules.data(), ScatterSet::kTuftCapN, 4, scatter_.tuft_cap_ext, 6));
-        ++scatter_.tuft_cap_gen;
+                   stamp(eng.scatter_.tuft_rules.data(), ScatterSet::kTuftCapN, 4, eng.scatter_.tuft_cap_ext, 6));
+        ++eng.scatter_.tuft_cap_gen;
     }
 }
 

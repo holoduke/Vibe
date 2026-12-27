@@ -3,6 +3,16 @@
 // horizontal-impulse loop. All depend on `physics_` (Jolt) being live.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/state/party.h"
 #include "engine/solstice.h"
 #include "engine/vk_engine/settings_types.h"
@@ -44,8 +54,8 @@ namespace vibe {
 
 bool wanted_npc_firing();      // (wanted_world.cpp: an armed NPC's shot is being made)
 
-void VulkanEngine::apply_player_pushes(glm::vec3 pre_velocity) {
-    if (!physics_) return;
+void CombatSys::apply_player_pushes(glm::vec3 pre_velocity) {
+    if (!eng.physics_) return;
     // We push horizontally only; vertical pushes from walking would lift boxes
     // when the player walks "up against" them, which feels wrong.
     glm::vec3 horiz_vel(pre_velocity.x, 0.0f, pre_velocity.z);
@@ -55,8 +65,8 @@ void VulkanEngine::apply_player_pushes(glm::vec3 pre_velocity) {
     // push when slide_move has parked the player a few cm short of the box.
     constexpr float kSkin = 0.06f;
     glm::vec3 phe = game::Player::kHalfExtents + glm::vec3(kSkin);
-    glm::vec3 p_min = player_.position - phe;
-    glm::vec3 p_max = player_.position + phe;
+    glm::vec3 p_min = eng.player_.position - phe;
+    glm::vec3 p_max = eng.player_.position + phe;
 
     // Effective player "mass" for the impulse equation. Real mass would be
     // ~70 kg; we use a higher figure so pushes feel meaty (a 1 m³ crate at
@@ -67,20 +77,20 @@ void VulkanEngine::apply_player_pushes(glm::vec3 pre_velocity) {
     // saves a Jolt body-mutex acquire + 8-corner mat-vec per dyn prop.
     // Falls back to a fresh query if the cache slot is for a different body
     // or isn't populated yet.
-    const bool have_cache = dyn_tick_aabb_cache_.size() == dyn_props_.size();
-    for (size_t i = 0; i < dyn_props_.size(); ++i) {
-        const auto& dp = dyn_props_[i];
+    const bool have_cache = eng.dyn_tick_aabb_cache_.size() == eng.dyn_props_.size();
+    for (size_t i = 0; i < eng.dyn_props_.size(); ++i) {
+        const auto& dp = eng.dyn_props_[i];
         glm::vec3 b_min, b_max;
-        if (have_cache && dyn_tick_aabb_cache_[i].body_id == dp.body_id) {
-            b_min = dyn_tick_aabb_cache_[i].aabb.min;
-            b_max = dyn_tick_aabb_cache_[i].aabb.max;
+        if (have_cache && eng.dyn_tick_aabb_cache_[i].body_id == dp.body_id) {
+            b_min = eng.dyn_tick_aabb_cache_[i].aabb.min;
+            b_max = eng.dyn_tick_aabb_cache_[i].aabb.max;
         } else {
             // Handle-based query skips the unordered_map.find that the
             // id-based path does. jolt_handle is already cached on the
             // DynamicProp at spawn — no reason to look it up again.
             glm::mat4 m;
             if (dp.jolt_handle == 0 ||
-                !physics_->get_body_world_matrix_h(dp.jolt_handle, m))
+                !eng.physics_->get_body_world_matrix_h(dp.jolt_handle, m))
                 continue;
             world_aabb_of_box(m, dp.full_size * 0.5f, b_min, b_max);
         }
@@ -93,9 +103,9 @@ void VulkanEngine::apply_player_pushes(glm::vec3 pre_velocity) {
         // Direction from player toward the box center, projected to the
         // horizontal plane (no boost-jumping by walking into stuff).
         glm::vec3 box_center = (b_min + b_max) * 0.5f;
-        glm::vec3 dir(box_center.x - player_.position.x,
+        glm::vec3 dir(box_center.x - eng.player_.position.x,
                       0.0f,
-                      box_center.z - player_.position.z);
+                      box_center.z - eng.player_.position.z);
         float d_len = glm::length(dir);
         if (d_len < 1e-3f) continue;
         dir /= d_len;
@@ -108,7 +118,7 @@ void VulkanEngine::apply_player_pushes(glm::vec3 pre_velocity) {
         // by the body's mass internally, so heavier crates accelerate less
         // for the same impulse — bigger boxes are stiffer.
         glm::vec3 impulse = dir * (into_box * kPlayerMass);
-        physics_->apply_impulse_h(dp.jolt_handle, impulse);
+        eng.physics_->apply_impulse_h(dp.jolt_handle, impulse);
     }
 }
 
@@ -116,10 +126,10 @@ void VulkanEngine::apply_player_pushes(glm::vec3 pre_velocity) {
 // the cooling of the burst, and the eased angle the crosshair draws (ui_hud.cpp).
 // VIBE_LOG_SPREAD=1: writes the angle at every shot, and once, at the start, what the model
 // gives for a few set bursts of the rifle.
-void VulkanEngine::spread_tick(float dt) {
+void CombatSys::spread_tick(float dt) {
     static const bool kLog = std::getenv("VIBE_LOG_SPREAD") != nullptr;
-    if (kLog && !spread_->logged_demo) {
-        spread_->logged_demo = true;
+    if (kLog && !eng.spread_->logged_demo) {
+        eng.spread_->logged_demo = true;
         const game::SpreadDef& d = game::kRifleSpread;
         const float step = 1.0f / 240.0f, gap = 1.0f / kRifleRps;
         auto run = [&](const char* name, float aim, int shots, float pause, int shots2) {
@@ -142,16 +152,16 @@ void VulkanEngine::spread_tick(float dt) {
         run("aimed, 14 held, rest, 3", 1.0f, 14, 0.30f, 3);
         run("aimed, bursts of 3", 1.0f, 3, 0.25f, 3);
     }
-    const game::SpreadDef& d = weapon_ == 2 ? game::kRifleSpread : game::kLaserSpread;
+    const game::SpreadDef& d = eng.weapon_ == 2 ? game::kRifleSpread : game::kLaserSpread;
     game::SpreadInput in;
-    in.aim = glm::smoothstep(0.0f, 1.0f, aim_zoom_);                 // (the same easing as the zoom of the view)
-    in.move = glm::length(glm::vec2(player_.velocity.x, player_.velocity.z)) / game::kPlayerMove.max_walk_speed;
-    in.airborne = !player_.on_ground && !fly_mode_ && !player_swimming_ && jeep_ride_ < 0;
-    in.crouch = player_.crouch_factor;
-    spread_->now_deg = weapon_ == 4 ? glm::degrees(std::atan(rook::cone)) : spread_->model.angle_deg(d, in);
+    in.aim = glm::smoothstep(0.0f, 1.0f, eng.aim_zoom_);                 // (the same easing as the zoom of the view)
+    in.move = glm::length(glm::vec2(eng.player_.velocity.x, eng.player_.velocity.z)) / game::kPlayerMove.max_walk_speed;
+    in.airborne = !eng.player_.on_ground && !eng.fly_mode_ && !eng.player_swimming_ && eng.jeep_ride_ < 0;
+    in.crouch = eng.player_.crouch_factor;
+    eng.spread_->now_deg = eng.weapon_ == 4 ? glm::degrees(std::atan(rook::cone)) : eng.spread_->model.angle_deg(d, in);
     // No gun in the hand (the tablet, the lamp, the editor): the crosshair is closed.
-    const bool gun = state_ == State::Playing && gun_in_hand() && !terrain_edit_mode_ && game_.weapons_enabled;
-    spread_->model.tick(d, std::clamp(dt, 0.0f, 0.1f), gun ? spread_->now_deg : 0.0f);
+    const bool gun = eng.state_ == State::Playing && eng.gun_in_hand() && !eng.terrain_edit_mode_ && eng.game_.weapons_enabled;
+    eng.spread_->model.tick(d, std::clamp(dt, 0.0f, 0.1f), gun ? eng.spread_->now_deg : 0.0f);
 
     tick_rifle_sounds(std::clamp(dt, 0.0f, 0.1f));
     // VIEW RECOIL (game/aim_spread.h ViewRecoil): the kick of the shots fired so far, given to the
@@ -161,49 +171,49 @@ void VulkanEngine::spread_tick(float dt) {
     {
         static const bool kOff = std::getenv("VIBE_NO_RECOIL") != nullptr;
         static const bool kLogR = std::getenv("VIBE_LOG_RECOIL") != nullptr;
-        AimSpreadState& S = *spread_;
-        if (!S.have_last) { S.last_pitch = player_.pitch; S.last_yaw = player_.yaw; S.have_last = true; }
-        const float user_p = glm::degrees(player_.pitch - S.last_pitch), user_y = glm::degrees(player_.yaw - S.last_yaw);
-        if (!kOff && dt > 0.0f && state_ == State::Playing) {
+        AimSpreadState& S = *eng.spread_;
+        if (!S.have_last) { S.last_pitch = eng.player_.pitch; S.last_yaw = eng.player_.yaw; S.have_last = true; }
+        const float user_p = glm::degrees(eng.player_.pitch - S.last_pitch), user_y = glm::degrees(eng.player_.yaw - S.last_yaw);
+        if (!kOff && dt > 0.0f && eng.state_ == State::Playing) {
             const game::RecoilDef& rd = S.recoil_rifle ? game::kRifleRecoil : game::kLaserRecoil;
             float add_p = 0.0f, add_y = 0.0f;
             // (yaw: + turns right in the recoil's terms and in the view's)
             S.recoil.tick(rd, std::clamp(dt, 0.0f, 0.1f), user_p, user_y, add_p, add_y);
             constexpr float kPitchCap = kHalfPi - 0.01f;
-            player_.pitch = glm::clamp(player_.pitch + glm::radians(add_p), -kPitchCap, kPitchCap);
-            player_.yaw += glm::radians(add_y);
-            if (kLogR && (std::abs(add_p) > 1e-3f || std::abs(add_y) > 1e-3f) && (frame_number_ % 4) == 0)
+            eng.player_.pitch = glm::clamp(eng.player_.pitch + glm::radians(add_p), -kPitchCap, kPitchCap);
+            eng.player_.yaw += glm::radians(add_y);
+            if (kLogR && (std::abs(add_p) > 1e-3f || std::abs(add_y) > 1e-3f) && (eng.frame_number_ % 4) == 0)
                 log::infof("[recoil] owed %.2f deg up, %.2f deg right (shot %d of the burst); this frame %+.3f / %+.3f; the player turned %+.3f / %+.3f",
                            double(S.recoil.owe_pitch), double(S.recoil.owe_yaw), int(S.recoil.shots), double(add_p), double(add_y), double(user_p), double(user_y));
         }
-        S.last_pitch = player_.pitch; S.last_yaw = player_.yaw;
+        S.last_pitch = eng.player_.pitch; S.last_yaw = eng.player_.yaw;
     }
 }
 
-glm::vec3 VulkanEngine::spread_shot_dir(glm::vec3 forward, bool rifle) {
+glm::vec3 CombatSys::spread_shot_dir(glm::vec3 forward, bool rifle) {
     const game::SpreadDef& d = rifle ? game::kRifleSpread : game::kLaserSpread;
-    const float deg = spread_->now_deg;
-    const float u = frand(spawn_rng_state_), v = frand(spawn_rng_state_);
+    const float deg = eng.spread_->now_deg;
+    const float u = frand(eng.spawn_rng_state_), v = frand(eng.spawn_rng_state_);
     // ON SOMEBODY NEAR BY THE SHOT GOES WHERE THE CROSSHAIR IS (2026-12-24): the cone, wider than a head at 10 m from the hip, grows
     // from nothing at 30 m to its whole width at 60 (game/aim_spread.h on_person).
     glm::vec3 aim = glm::normalize(forward), who;
     float cone = deg;
-    if (const glm::vec3 eye = player_.eye_position(); person_aim(eye, aim, 60.0f, 0.03f, who)) {
+    if (const glm::vec3 eye = eng.player_.eye_position(); eng.sys<InjurySys>().person_aim(eye, aim, 60.0f, 0.03f, who)) {
         const float far_off = glm::distance(eye, who);
         if (far_off > 0.3f) { cone *= game::AimSpread::on_person(far_off); aim = (who - eye) / far_off; }
     }
     const glm::vec3 dir = game::AimSpread::perturb(aim, cone, u, v);
-    spread_->model.on_shot(d);
+    eng.spread_->model.on_shot(d);
     // (and the view kicks: ViewRecoil, given out over the next frames by spread_tick)
     {
-        const float aim = glm::smoothstep(0.0f, 1.0f, aim_zoom_);
-        spread_->recoil_rifle = rifle;
-        spread_->recoil.on_shot(rifle ? game::kRifleRecoil : game::kLaserRecoil, frand(spawn_rng_state_), aim, player_.crouch_factor);
+        const float aim = glm::smoothstep(0.0f, 1.0f, eng.aim_zoom_);
+        eng.spread_->recoil_rifle = rifle;
+        eng.spread_->recoil.on_shot(rifle ? game::kRifleRecoil : game::kLaserRecoil, frand(eng.spawn_rng_state_), aim, eng.player_.crouch_factor);
     }
     static const bool kLog = std::getenv("VIBE_LOG_SPREAD") != nullptr;
     if (kLog) log::infof("[spread] shot %s: cone %.2f deg, off by %.2f deg, heat %.1f", rifle ? "rifle" : "laser", double(deg),
                          double(glm::degrees(std::acos(std::clamp(glm::dot(dir, glm::normalize(forward)), -1.0f, 1.0f)))),
-                         double(spread_->model.heat));
+                         double(eng.spread_->model.heat));
     return dir;
 }
 
@@ -211,15 +221,15 @@ glm::vec3 VulkanEngine::spread_shot_dir(glm::vec3 forward, bool rifle) {
 // tower, water, trees, the road's rails, the ground beyond the physics - nearest first within a step).
 static constexpr float kLaserRange = 600.0f, kHitscanStep = 20.0f;
 
-void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle, bool shotgun) {
-    if (!physics_) return;
+void CombatSys::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle, bool shotgun) {
+    if (!eng.physics_) return;
     glm::vec3 dir = glm::normalize(direction);
 
-    wildlife_noise(origin, 170.0f);      // (people/wildlife.cpp: a shot sends the deer and the crows off)
+    eng.sys<SharksSys>().wildlife_noise(origin, 170.0f);      // (people/wildlife.cpp: a shot sends the deer and the crows off)
     const glm::vec3 spawn = origin + dir*.5f;
 
     // A rifle bullet flies faster than a laser bolt (and is drawn shorter, below).
-    float speed = std::max(10.0f, game_.bullet_speed) * (rifle ? kRifleSpeedScale : 1.0f);
+    float speed = std::max(10.0f, eng.game_.bullet_speed) * (rifle ? kRifleSpeedScale : 1.0f);
     // THE LASER IS A STRAIGHT RAY (2026-12-01, the owner: "the laser goes in a parabola"). It was a body of the
     // physics like the rifle's bullet: it fell under the world's 25 m/s2 (6 m over 100 m at the default
     // speed), carried the shooter's own velocity, and its trail was bent from the barrel onto the flight line
@@ -232,37 +242,37 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     // especially near a wall where a long body can start on the far side.
     const float radius = shotgun ? .009f : kProjectileRad;
     const float half_length = shotgun ? .014f : kProjectileHalf;
-    const float mass = std::max(0.1f,game_.bullet_mass) * (shotgun ? .18f : 1.f);
+    const float mass = std::max(0.1f,eng.game_.bullet_mass) * (shotgun ? .18f : 1.f);
     // THE CROWD (npc/crowd.h): a shot is heard by the people round - the host's world decides (a replica ignores it)
     solstice::room.frighten(origin);
     party_frighten(origin);
-    if (npc_) npc_->threat(npc::Threat{ origin, rifle ? npc::crowd::kShotDb : npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot });
-    if (!wanted_npc_firing()) security_report(2, origin, rifle ? 0.45f : 0.35f, 0.0f);      // (shots fired: the security centre - security_world.cpp; not an armed NPC's own: wanted_world.cpp)
-    if (!mp_->remote_shot) wanted_shot(net_ ? net_->id() : 0u, origin, direction);      // (WANTED: this machine's player fired - a client's shots come to the host as Fire events: multiplayer.cpp)
+    if (eng.npc_) eng.npc_->threat(npc::Threat{ origin, rifle ? npc::crowd::kShotDb : npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot });
+    if (!wanted_npc_firing()) eng.sys<CustodySys>().security_report(2, origin, rifle ? 0.45f : 0.35f, 0.0f);      // (shots fired: the security centre - security_world.cpp; not an armed NPC's own: wanted_world.cpp)
+    if (!eng.mp_->remote_shot) eng.sys<CustodySys>().wanted_shot(eng.net_ ? eng.net_->id() : 0u, origin, direction);      // (WANTED: this machine's player fired - a client's shots come to the host as Fire events: multiplayer.cpp)
 
-    mp_on_local_fire(origin, direction, rifle);   // multiplayer: tell the others (no-op for a replayed remote shot)
-    if (!mp_->remote_shot) {                // (a remote shot: their avatar kicks, the sound comes from there)
-        ++body_shot_seq_;                  // the body's recoil; replicated, so others see it too
+    eng.sys<MultiplayerSys>().mp_on_local_fire(origin, direction, rifle);   // multiplayer: tell the others (no-op for a replayed remote shot)
+    if (!eng.mp_->remote_shot) {                // (a remote shot: their avatar kicks, the sound comes from there)
+        ++eng.body_shot_seq_;                  // the body's recoil; replicated, so others see it too
         if (shotgun) {
             // One impulse for both barrels. Recover with the long-gun spring.
             auto kick = game::kRifleRecoil;
             kick.pitch_per_shot = 2.35f;
             kick.first_scale = 1.f;
             kick.yaw_per_shot = .36f;
-            spread_->recoil_rifle = true;
-            spread_->recoil.on_shot(kick,frand(spawn_rng_state_),glm::smoothstep(0.f,1.f,aim_zoom_),player_.crouch_factor);
+            eng.spread_->recoil_rifle = true;
+            eng.spread_->recoil.on_shot(kick,frand(eng.spawn_rng_state_),glm::smoothstep(0.f,1.f,eng.aim_zoom_),eng.player_.crouch_factor);
         }
-        body_reload_left_ = 0.0f;          // firing ends a reload at once: it never holds a shot back
-        muzzle_flash_timer_ = kMuzzleFlashDuration;
-        recoil_timer_       = kRecoilDuration;
+        eng.body_reload_left_ = 0.0f;          // firing ends a reload at once: it never holds a shot back
+        eng.muzzle_flash_timer_ = kMuzzleFlashDuration;
+        eng.recoil_timer_       = kRecoilDuration;
     }
-    if (audio_ && !mp_->remote_shot) {
+    if (eng.audio_ && !eng.mp_->remote_shot) {
         // Shot is "local" — happens at the camera, mostly bypasses 3D
         // attenuation. Light pitch jitter so rapid fire doesn't sound
         // mechanical.
-        if (shotgun) audio_->play_local(ClipID::RookBlast,.91f,.025f,.022f);
-        else if (rifle) play_rifle_shot(origin, true, weapon_ == 3);            // (the close layer, dry: player/gun_audio.cpp)
-        else       audio_->play_local(ClipID::Laser, 0.7f, 0.05f, 0.06f);
+        if (shotgun) eng.audio_->play_local(ClipID::RookBlast,.91f,.025f,.022f);
+        else if (rifle) play_rifle_shot(origin, true, eng.weapon_ == 3);            // (the close layer, dry: player/gun_audio.cpp)
+        else       eng.audio_->play_local(ClipID::Laser, 0.7f, 0.05f, 0.06f);
     }
 
     Projectile p{};
@@ -272,7 +282,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     // shots a second, down to a quarter at 24 and above (the look only -
     // the physics body keeps its size).
     p.half_length = shotgun ? half_length : rifle ? kProjectileHalf * 0.22f
-                          : kProjectileHalf * std::clamp(6.0f / std::max(game_.fire_rate_rps, 0.1f), 0.25f, 1.0f);
+                          : kProjectileHalf * std::clamp(6.0f / std::max(eng.game_.fire_rate_rps, 0.1f), 0.25f, 1.0f);
     p.ttl = kProjectileTtl;
     p.initial_speed = speed;
     p.initial_dir = dir;
@@ -303,10 +313,10 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         glm::vec3 up = glm::cross(right, dir);
         // ... of the weapon as it is held: at the ready it is lower than when aimed, and somebody
         // else's is in their shoulder. (Same frame the weapon is drawn in: view x offset.)
-        const glm::vec3 tip = shotgun ? rook::muzzle : (mp_->remote_shot ? mp_->remote_pistol : weapon_ == 3) ? pistol_muzzle_ : held_muzzle(rifle);
+        const glm::vec3 tip = shotgun ? rook::muzzle : (eng.mp_->remote_shot ? eng.mp_->remote_pistol : eng.weapon_ == 3) ? eng.pistol_muzzle_ : eng.held_muzzle(rifle);
         glm::vec3 m = tip;                // (the top barrel's tip: props.cpp)
-        const glm::mat4* wo = shot_weapon_offset_ ? shot_weapon_offset_
-                            : (!mp_->remote_shot && body_animator_ && game_.player_body ? &body_fire_offset_ : nullptr);
+        const glm::mat4* wo = eng.shot_weapon_offset_ ? eng.shot_weapon_offset_
+                            : (!eng.mp_->remote_shot && eng.body_animator_ && eng.game_.player_body ? &eng.body_fire_offset_ : nullptr);
         if (wo) m = glm::vec3(*wo * glm::vec4(m, 1.0f));
         glm::vec3 barrel = origin + right * m.x + up * m.y - dir * m.z;
         // THE DRAWN MUZZLE (2026-12-01, the owner: "the laser starts too close to the camera"): the player's own
@@ -314,21 +324,21 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         // places it (the camera as last drawn x body_weapon_offset_), in third person the gun in the
         // body's hands (tps.cpp: the avatar's view x its fire offset). The basis above was built from the shot's direction
         // round the EYE: in third person that is the head, not the hands, and the gun's sway was not in it.
-        if (!mp_->remote_shot && !shot_weapon_offset_) {
+        if (!eng.mp_->remote_shot && !eng.shot_weapon_offset_) {
             const glm::vec4 mv(tip, 1.0f);
-            if (tps_ && tps_->on && tps_->body_ok) barrel = glm::vec3(tps_->av.view_inv * tps_->av.fire_offset * mv);
+            if (eng.tps_ && eng.tps_->on && eng.tps_->body_ok) barrel = glm::vec3(eng.tps_->av.view_inv * eng.tps_->av.fire_offset * mv);
             // (first person: the camera as last drawn - player_.view_matrix() is the eye of the physics step, not the camera
             //  with its smoothing and bob: the beam started half a metre below the gun on the screen)
-            else barrel = glm::vec3(current_frame_view_.inv_view * ((body_animator_ && game_.player_body) ? body_weapon_offset_ : glm::mat4(1.0f)) * mv);
+            else barrel = glm::vec3(eng.current_frame_view_.inv_view * ((eng.body_animator_ && eng.game_.player_body) ? eng.body_weapon_offset_ : glm::mat4(1.0f)) * mv);
             if (static const bool lg = std::getenv("VIBE_LOG_BOLT") != nullptr; lg) {
                 // (where the beam starts and where the gun was last drawn, on the last frame's screen: x, y -1..1, and depth)
-                const glm::mat4& V = current_frame_view_.view;
-                auto scr = [&](glm::vec3 w) { const glm::vec4 c = current_frame_view_.vp * glm::vec4(w, 1.0f); const glm::vec3 v(V * glm::vec4(w, 1.0f)); return glm::vec4(c.x / c.w, -c.y / c.w, -v.z, glm::length(v)); };
-                const glm::vec3 drawn = (tps_ && tps_->on && tps_->body_ok) ? glm::vec3(tps_->av.view_inv * tps_->av.weapon_offset * mv)
-                                                                         : glm::vec3(current_frame_view_.inv_view * ((body_animator_ && game_.player_body) ? body_weapon_offset_ : glm::mat4(1.0f)) * mv);
+                const glm::mat4& V = eng.current_frame_view_.view;
+                auto scr = [&](glm::vec3 w) { const glm::vec4 c = eng.current_frame_view_.vp * glm::vec4(w, 1.0f); const glm::vec3 v(V * glm::vec4(w, 1.0f)); return glm::vec4(c.x / c.w, -c.y / c.w, -v.z, glm::length(v)); };
+                const glm::vec3 drawn = (eng.tps_ && eng.tps_->on && eng.tps_->body_ok) ? glm::vec3(eng.tps_->av.view_inv * eng.tps_->av.weapon_offset * mv)
+                                                                         : glm::vec3(eng.current_frame_view_.inv_view * ((eng.body_animator_ && eng.game_.player_body) ? eng.body_weapon_offset_ : glm::mat4(1.0f)) * mv);
                 const glm::vec4 a = scr(barrel), b = scr(drawn);
                 log::infof("[laser] muzzle: the beam's start on screen (%.2f, %.2f) %.2f m ahead; the gun as last drawn (%.2f, %.2f) %.2f m ahead; %s; player_body %d",
-                           double(a.x), double(a.y), double(a.z), double(b.x), double(b.y), double(b.z), (tps_ && tps_->on && tps_->body_ok) ? "third person" : "first person", int(body_animator_ && game_.player_body));
+                           double(a.x), double(a.y), double(a.z), double(b.x), double(b.y), double(b.z), (eng.tps_ && eng.tps_->on && eng.tps_->body_ok) ? "third person" : "first person", int(eng.body_animator_ && eng.game_.player_body));
             }
         }
         p.trail_prev   = barrel + dir * 1.0f;      // (the beam is seen from a metre in front of the gun)
@@ -339,45 +349,45 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         gunfx::Gun g; uint32_t key = 0;
         gunfx_take_next(rifle, g, key);
         if (shotgun) g = gunfx::Gun::Shotgun;
-        else if ((mp_->remote_shot ? mp_->remote_pistol : weapon_ == 3)) g = gunfx::Gun::Pistol;
+        else if ((eng.mp_->remote_shot ? eng.mp_->remote_pistol : eng.weapon_ == 3)) g = gunfx::Gun::Pistol;
         p.tracer_k = rifle ? gunfx_tracer(g, key) : 1.0f;
         if (!wanted_npc_firing()) {
-            const bool fp = !mp_->remote_shot && !shot_weapon_offset_ && !(tps_ && tps_->on && tps_->body_ok);
-            const float fy = std::max(sample_terrain_height(barrel.x, barrel.z), barrel.y - 1.8f);
+            const bool fp = !eng.mp_->remote_shot && !eng.shot_weapon_offset_ && !(eng.tps_ && eng.tps_->on && eng.tps_->body_ok);
+            const float fy = std::max(eng.sample_terrain_height(barrel.x, barrel.z), barrel.y - 1.8f);
             for (float dx : {-.015f,.015f}) {
-                gunfx_shot(shotgun ? barrel+dx*right : barrel, dir, g, fp, current_frame_view_.view,
-                           mp_->remote_shot ? glm::vec3(0.0f) : player_.velocity, fy);
+                gunfx_shot(shotgun ? barrel+dx*right : barrel, dir, g, fp, eng.current_frame_view_.view,
+                           eng.mp_->remote_shot ? glm::vec3(0.0f) : eng.player_.velocity, fy);
                 if (!shotgun) break;
             }
-            if (!mp_->remote_shot && gunfx_on()) view_shake_add(shotgun ? .185f : rifle ? 0.07f : 0.04f, -dir, "a shot");      // (a small kick of the view, by the camera_shake setting)
+            if (!eng.mp_->remote_shot && gunfx_on()) eng.view_shake_add(shotgun ? .185f : rifle ? 0.07f : 0.04f, -dir, "a shot");      // (a small kick of the view, by the camera_shake setting)
         }
     }
-    p.remote = mp_->remote_shot;
+    p.remote = eng.mp_->remote_shot;
     p.rifle = rifle;
     p.pellet = shotgun;
-    p.heavy_bullet = rifle && !shotgun && !(mp_->remote_shot ? mp_->remote_pistol : weapon_ == 3);
+    p.heavy_bullet = rifle && !shotgun && !(eng.mp_->remote_shot ? eng.mp_->remote_pistol : eng.weapon_ == 3);
     // Do the muzzle check separately for each pellet. A blocked round uses
     // the existing segment path so a closer panel, target or pane still wins.
     auto launch = [&](Projectile shot, glm::vec3 aim) {
-        const auto start = physics_->raycast_shot(origin,aim,.5f+half_length+radius);
+        const auto start = eng.physics_->raycast_shot(origin,aim,.5f+half_length+radius);
         if (start.hit && start.distance < .001f) return;
         const bool blocked = bullet_mark::blocks_launch(start.hit,start.dynamic,start.normal);
         shot.initial_dir = aim;
         // (somebody in its way within 80 m: settled now, along the line itself - a body of the physics can meet the wall behind him
         //  and be back before it is looked at, and he walks on meanwhile)
         glm::vec3 who;
-        const bool met = !hitscan && !blocked && !shotgun && !shot.remote && person_aim(origin,aim,80.f,0.f,who);
+        const bool met = !hitscan && !blocked && !shotgun && !shot.remote && eng.sys<InjurySys>().person_aim(origin,aim,80.f,0.f,who);
         if (hitscan || blocked || met) {
             shot.hitscan = true;
             shot.spawn_origin = blocked ? origin : spawn;
             shot.prev_pos = shot.spawn_origin;
             shot.trail_prev = shot.beam_from;
-            const auto rh = blocked ? start : physics_->raycast_shot(spawn,aim,kLaserRange);
+            const auto rh = blocked ? start : eng.physics_->raycast_shot(spawn,aim,kLaserRange);
             shot.hs_end = rh.hit ? rh.distance : kLaserRange;
             shot.hs_stop = rh.hit ? 1 : 0;
             glm::vec3 ch, cn;
             JeepState* car = nullptr;
-            if (car_shot_find(shot.spawn_origin,shot.spawn_origin + aim*shot.hs_end,ch,cn,car,&shot.hs_panel)) {
+            if (eng.sys<CarCrashSys>().car_shot_find(shot.spawn_origin,shot.spawn_origin + aim*shot.hs_end,ch,cn,car,&shot.hs_panel)) {
                 shot.hs_normal = cn;
                 shot.hs_end = glm::distance(ch,shot.spawn_origin);
                 shot.hs_stop = 2;
@@ -385,12 +395,12 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
             }
             shot.ttl = 1.f;
         } else {
-            shot.body_id = physics_->add_dynamic_cylinder_ccd(spawn,radius,half_length,
-                align_local_y_to_quat(aim),aim*(speed + std::max(0.f,glm::dot(player_.velocity,aim))),mass);      // (his own walking does not carry it off the crosshair)
+            shot.body_id = eng.physics_->add_dynamic_cylinder_ccd(spawn,radius,half_length,
+                align_local_y_to_quat(aim),aim*(speed + std::max(0.f,glm::dot(eng.player_.velocity,aim))),mass);      // (his own walking does not carry it off the crosshair)
             if (!shot.body_id) return;
-            shot.jolt_handle = physics_->handle_of(shot.body_id);
+            shot.jolt_handle = eng.physics_->handle_of(shot.body_id);
         }
-        projectiles_.push_back(shot);
+        eng.projectiles_.push_back(shot);
     };
     if (shotgun) {
         // (its reach is rook::reach_m, by the metre in update_projectiles. It was a time worked out from `speed`, which the physics caps at
@@ -402,18 +412,18 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     launch(p,dir);
 }
 
-void VulkanEngine::update_projectiles(float dt) {
-    if (!physics_) return;
+void CombatSys::update_projectiles(float dt) {
+    if (!eng.physics_) return;
     // Age tracer afterimages (runs even when no projectile is alive —
     // trails outlive their bullet by kTracerFade seconds).
-    if (!tracer_segs_.empty()) {
-        for (auto& t : tracer_segs_) t.age += dt;
-        tracer_segs_.erase(
-            std::remove_if(tracer_segs_.begin(), tracer_segs_.end(),
+    if (!eng.tracer_segs_.empty()) {
+        for (auto& t : eng.tracer_segs_) t.age += dt;
+        eng.tracer_segs_.erase(
+            std::remove_if(eng.tracer_segs_.begin(), eng.tracer_segs_.end(),
                            [](const TracerSeg& t) {
                                return t.age >= (t.beam ? kBeamFade : kTracerFade);
                            }),
-            tracer_segs_.end());
+            eng.tracer_segs_.end());
     }
     // Per-spacejet AABB half-extents in WORLD space (model is centred,
     // base scale ≈ 6 m / max_side, per-flight scale jitter ±0.4). We
@@ -422,7 +432,7 @@ void VulkanEngine::update_projectiles(float dt) {
     // bullets that pass through in 1 frame still register.
     auto spacejet_aabb = [&](const SpacejetFlight& f,
                               glm::vec3& mn, glm::vec3& mx) {
-        const float s = spacejet_->base_scale * f.scale;
+        const float s = eng.spacejet_->base_scale * f.scale;
         // Half-extents bumped (was 3.6 / 1.0 / 3.6 m) so the hit box
         // generously surrounds the visible plane silhouette — the
         // user could see clean misses on what looked like solid hits.
@@ -430,7 +440,7 @@ void VulkanEngine::update_projectiles(float dt) {
         mn = f.pos - he;
         mx = f.pos + he;
     };
-    for (auto it = projectiles_.begin(); it != projectiles_.end(); ) {
+    for (auto it = eng.projectiles_.begin(); it != eng.projectiles_.end(); ) {
         it->ttl -= dt;
         bool drop = it->ttl <= 0.0f || (it->pellet && !it->hitscan && !std::isnan(it->prev_pos.x) && glm::distance(it->prev_pos, it->spawn_origin) > rook::reach_m);
         bool was_impact = false;
@@ -456,7 +466,7 @@ void VulkanEngine::update_projectiles(float dt) {
                 hs_at = it->spawn_origin + it->initial_dir * std::min(done + kHitscanStep, it->hs_end);
                 m = glm::translate(glm::mat4(1.0f), hs_at);
             }
-            if (!it->hitscan && !physics_->get_body_world_matrix_h(it->jolt_handle, m)) {
+            if (!it->hitscan && !eng.physics_->get_body_world_matrix_h(it->jolt_handle, m)) {
                 drop = true;
             } else if (m[3].y < -100.0f) {
                 drop = true;     // fell out of the world
@@ -486,10 +496,10 @@ void VulkanEngine::update_projectiles(float dt) {
                     const glm::vec3 travel = it->last_vel;
                     // Include the contact skin and the gap between the collision hull and paint.
                     const glm::vec3 front = bp + (tip + .12f)*(glm::dot(travel,travel) > 1.f ? glm::normalize(travel) : it->initial_dir);
-                    if (car_shot_find(from, front, panel_hit, panel_normal, panel_car, &panel)) {
+                    if (eng.sys<CarCrashSys>().car_shot_find(from, front, panel_hit, panel_normal, panel_car, &panel)) {
                         const glm::vec3 leg = panel_hit-from;
                         const float length = glm::length(leg);
-                        const bool blocked = length > .01f && physics_->raycast_shot(from,leg/length,length-.01f).hit;
+                        const bool blocked = length > .01f && eng.physics_->raycast_shot(from,leg/length,length-.01f).hit;
                         if (blocked) panel_car = nullptr;
                         else bp = panel_hit;
                     }
@@ -506,7 +516,7 @@ void VulkanEngine::update_projectiles(float dt) {
                         target=range.trace(from-place->at,segment,1.f);
                         if (target.id>=0) {
                             const float len=glm::length(segment);
-                            if (target.t*len>.01f && physics_->raycast_shot(from,segment/len,target.t*len-.01f).hit)
+                            if (target.t*len>.01f && eng.physics_->raycast_shot(from,segment/len,target.t*len-.01f).hit)
                                 target.id=-1;
                             else bp=from+target.t*segment;
                         }
@@ -516,14 +526,14 @@ void VulkanEngine::update_projectiles(float dt) {
                 // already be beyond the shelter on its first physics sample.
                 const auto shot_from=std::isnan(it->prev_pos.x) ? it->spawn_origin-it->initial_dir*.5f : b_prev;
                 roadside::stops::Hit shelter;
-                shelter_trace(shot_from,bp-shot_from,shelter);
+                eng.sys<RoadFurnitureSys>().shelter_trace(shot_from,bp-shot_from,shelter);
                 if (shelter.id) bp=shot_from+(bp-shot_from)*shelter.t;
                 // somebody else's bullet going past the listener: the crack or the whiz (gun_audio.cpp)
                 if (it->rifle && it->remote && !it->hitscan) { bullet_passby(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, it->spawn_origin); gunfx_near_miss(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp); }      // (and a faint streak past the head: gun_fx.cpp)
                 // Multiplayer: did this bolt of ours pass through another player?
-                if (net_ && !it->remote) {
+                if (eng.net_ && !it->remote) {
                     glm::vec3 mp_hit;
-                    if (mp_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, mp_hit)) {
+                    if (eng.sys<MultiplayerSys>().mp_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, mp_hit)) {
                         spawn_hit_particles(mp_hit, -it->initial_dir, it->initial_dir);
                         drop = true;
                     }
@@ -531,18 +541,18 @@ void VulkanEngine::update_projectiles(float dt) {
                 // The station's people (npc_world.cpp).
                 if (!drop && !it->remote) {
                     glm::vec3 np_hit;
-                    if (npc_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, np_hit,
+                    if (eng.sys<InjurySys>().npc_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, np_hit,
                                       it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f, it->pellet && glm::distance(bp,it->spawn_origin) < gore::kBlastReach)) { drop = true; person_at = np_hit; }
                 }
                 // A shark in the sea (sharks.cpp).
                 if (!drop && !it->remote) {
                     glm::vec3 sh_hit;
-                    if (shark_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, sh_hit)) drop = true;
+                    if (eng.sys<SharksSys>().shark_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, sh_hit)) drop = true;
                 }
                 // Somebody who fell already (ragdoll.cpp): a knock, not the bolt's own weight.
                 if (!drop) {
                     glm::vec3 c_hit;
-                    if (corpse_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, c_hit,
+                    if (eng.sys<InjurySys>().corpse_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, c_hit,
                                          it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f, it->pellet && glm::distance(bp,it->spawn_origin) < gore::kBlastReach)) drop = true;
                 }
                 // Glass (glass.cpp): the bolt leaves its mark on the pane it went through and
@@ -553,18 +563,18 @@ void VulkanEngine::update_projectiles(float dt) {
                     glm::vec3 to = bp;
                     if (it->hitscan) { if (!it->rifle && !shelter.id && hs_last && it->hs_stop == 1) to = bp + it->initial_dir * 1.3f; }
                     else if (!shelter.id) {
-                    const glm::vec3 gv = physics_->get_linear_velocity_h(it->jolt_handle);
+                    const glm::vec3 gv = eng.physics_->get_linear_velocity_h(it->jolt_handle);
                     const float gs = glm::length(gv);
                     if (!panel_car && (gs < 30.0f || glm::dot(gv / std::max(gs, 1e-3f), it->initial_dir) < 0.906f)) to = bp + it->initial_dir * 1.3f;
                     }
-                    glass_ray(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, to, it->initial_dir, 1.0f);
-                    car_glass_ray(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, to, it->initial_dir);      // (the cars' windows: car_damage.cpp)
+                    eng.glass_ray(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, to, it->initial_dir, 1.0f);
+                    eng.sys<CarCrashSys>().car_glass_ray(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, to, it->initial_dir);      // (the cars' windows: car_damage.cpp)
                 }
                 // Pre-compute segment midpoint + half-length for the
                 // cheap sphere-vs-sphere distance gate below.
                 const glm::vec3 seg_mid = 0.5f * (bp + b_prev);
                 const float     seg_half_len = 0.5f * glm::length(bp - b_prev);
-                for (auto& f : spacejet_->flights) {
+                for (auto& f : eng.spacejet_->flights) {
                     if (f.dead || f.destroying || f.hp <= 0) continue;
                     glm::vec3 mn, mx;
                     spacejet_aabb(f, mn, mx);
@@ -608,7 +618,7 @@ void VulkanEngine::update_projectiles(float dt) {
                         // Register hit on this plane, terminate bullet.
                         f.hp           -= 1;
                         f.hit_flash_t   = 0.20f;
-                        mp_->hitmark     = 0.25f;      // (the hit marker: multiplayer.cpp, mp_hud)
+                        eng.mp_->hitmark     = 0.25f;      // (the hit marker: multiplayer.cpp, mp_hud)
                         drop            = true;
                         was_impact      = true;
                         hit_pos         = bp;
@@ -617,9 +627,9 @@ void VulkanEngine::update_projectiles(float dt) {
                         // 3 s window lets the player register the hit
                         // and watch the next bullet land before the
                         // bar fades.
-                        last_target_plane_hp_     = f.hp;
-                        last_target_plane_hp_max_ = 3;
-                        last_target_hud_ttl_      = 3.0f;
+                        eng.last_target_plane_hp_     = f.hp;
+                        eng.last_target_plane_hp_max_ = 3;
+                        eng.last_target_hud_ttl_      = 3.0f;
                         hit_mat = impact_sparks::Mat::Metal;
                         if (f.hp <= 0) {
                             // BIG explosion: 6-cone sphere coverage (was
@@ -629,7 +639,7 @@ void VulkanEngine::update_projectiles(float dt) {
                             f.destroy_t  = 0.0f;
                             // Mid-air fireball; the wreck then crashes and
                             // explodes again on the ground (tick_spacejet).
-                            spawn_explosion(f.pos, 0.55f, false);
+                            eng.sys<SmokeSys>().spawn_explosion(f.pos, 0.55f, false);
                             glm::vec3 dirs[6] = {
                                 glm::vec3( 1, 0, 0),
                                 glm::vec3(-1, 0, 0),
@@ -651,9 +661,9 @@ void VulkanEngine::update_projectiles(float dt) {
                             // that fades out over kKillFlashDuration.
                             // Brightness scales with distance so far
                             // kills don't blind, close kills white-out.
-                            float dist = glm::length(f.pos - player_.eye_position());
+                            float dist = glm::length(f.pos - eng.player_.eye_position());
                             float close = glm::clamp(1.0f - dist / 500.0f, 0.15f, 1.0f);
-                            kill_flash_t_ = kKillFlashDuration * close;
+                            eng.kill_flash_t_ = kKillFlashDuration * close;
                             // Boom: spawn_explosion above plays the
                             // distance-modelled explosion sound.
                         }
@@ -668,7 +678,7 @@ void VulkanEngine::update_projectiles(float dt) {
                 // carve at the contact point and kill the bullet. This is
                 // why destruction is now consistent regardless of how many
                 // holes already exist or how far away the shooter is.
-                if (!drop && voxel_->world) {
+                if (!drop && eng.voxel_->world) {
                     glm::vec3 seg = bp - b_prev;
                     float seglen = glm::length(seg);
                     if (seglen > 1e-4f) {
@@ -687,7 +697,7 @@ void VulkanEngine::update_projectiles(float dt) {
                         int   hit_shape = -1;
                         float best_t    = seglen + 0.5f;
                         glm::vec3 best_n(0.0f);
-                        const auto& shapes_v = voxel_->world->shapes();
+                        const auto& shapes_v = eng.voxel_->world->shapes();
                         for (int si = 0; si < (int)shapes_v.size(); ++si) {
                             glm::vec3 ro_q = b_prev;
                             glm::vec3 rd_q = vd;
@@ -695,12 +705,12 @@ void VulkanEngine::update_projectiles(float dt) {
                             if (si > 0) {
                                 // Find this shape's chunk entry + body pose.
                                 const VoxelChunk* ch = nullptr;
-                                for (const auto& c : voxel_->chunks) {
+                                for (const auto& c : eng.voxel_->chunks) {
                                     if (c.shape_index == si) { ch = &c; break; }
                                 }
                                 if (!ch) continue;
                                 glm::mat4 body_world;
-                                if (!physics_->get_body_world_matrix_h(
+                                if (!eng.physics_->get_body_world_matrix_h(
                                         ch->jolt_handle, body_world))
                                     continue;
                                 const auto& sh = shapes_v[si];
@@ -724,7 +734,7 @@ void VulkanEngine::update_projectiles(float dt) {
                                 rot_world = glm::mat3(chunk_world);
                             }
                             float st = 0.0f; glm::vec3 sn(0.0f);
-                            if (voxel_->world->raycast(si, ro_q, rd_q,
+                            if (eng.voxel_->world->raycast(si, ro_q, rd_q,
                                                       best_t, st, sn)) {
                                 if (st < best_t) {
                                     best_t = st;
@@ -769,12 +779,12 @@ void VulkanEngine::update_projectiles(float dt) {
                                         int(streak / (radius * 0.7f)) + 1, 2, 6);
                                     for (int g = 0; g < n; ++g) {
                                         float f = float(g) / float(n - 1);
-                                        apply_voxel_carve(hit_shape,
+                                        eng.sys<TowerSys>().apply_voxel_carve(hit_shape,
                                                           base + td * (f * streak),
                                                           radius * 0.8f);
                                     }
                                 } else {
-                                    apply_voxel_carve(hit_shape, base, radius);
+                                    eng.sys<TowerSys>().apply_voxel_carve(hit_shape, base, radius);
                                 }
                                 was_voxel_hit = true;   // suppress decal — hole is the mark
                             }
@@ -789,13 +799,13 @@ void VulkanEngine::update_projectiles(float dt) {
                 // (The surface as it is drawn - the sea's swell, the stream above the sea:
                 //  water_surface_y at both ends of the step; it was the flat sea level, so the
                 //  stream and the swell took no shots.)
-                if (!drop && rt_.water_enabled) {
+                if (!drop && eng.rt_.water_enabled) {
                     const glm::vec3 a0 = std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos;
-                    const float f0 = a0.y - water_surface_y(a0.x, a0.z), f1 = bp.y - water_surface_y(bp.x, bp.z);
+                    const float f0 = a0.y - eng.sys<WaterSys>().water_surface_y(a0.x, a0.z), f1 = bp.y - eng.sys<WaterSys>().water_surface_y(bp.x, bp.z);
                     if (f0 > 0.0f && f1 <= 0.0f) {
                         const float k = f0 / std::max(f0 - f1, 1e-5f);
                         const glm::vec3 wp = a0 + (bp - a0) * k;
-                        if (water_at(wp.x, wp.z)) {
+                        if (eng.sys<WaterSys>().water_at(wp.x, wp.z)) {
                             drop = true; was_impact = true; was_water_hit = true;
                             hit_pos = wp;
                         }
@@ -824,15 +834,15 @@ void VulkanEngine::update_projectiles(float dt) {
                         return t0;
                     };
                     const float reach = glm::length(seg) + 2.0f;
-                    for (const auto& c : wv_cols_) {
+                    for (const auto& c : eng.wv_cols_) {
                         if (std::abs(0.5f * (c.min.x + c.max.x) - bp.x) > reach || std::abs(0.5f * (c.min.z + c.max.z) - bp.z) > reach) continue;
                         const float t = seg_box(from, seg, c.min, c.max);
                         if (t < t_best) { t_best = t; what = "a tree beyond the home tile"; hit_mat = impact_sparks::Mat::Wood; }
                     }
                     static std::vector<PhysicsWorld::OrientedBox> road;
                     road.clear();
-                    hw_rail_boxes(bp,reach+6.f,road,false); // shelters were tested against their meshes above
-                    hw_pole_boxes(bp, reach + 6.0f, road);
+                    eng.sys<RoadFurnitureSys>().hw_rail_boxes(bp,reach+6.f,road,false); // shelters were tested against their meshes above
+                    eng.sys<RoadFurnitureSys>().hw_pole_boxes(bp, reach + 6.0f, road);
                     for (const auto& o : road) {
                         // (into the box's own frame: turned by -yaw about the vertical)
                         const float cs = std::cos(o.yaw), sn = std::sin(o.yaw);
@@ -843,7 +853,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     // (a sign, a post, a lamp - standing or broken loose - takes the shot: holes, swings, falls; roadside_break.cpp.
                     //  Its hole is its mark: no decal in the world behind it)
                     uint8_t m=uint8_t(impact_sparks::Mat::Metal);
-                    if (rbreak_bolt(from,seg,t_best,&m,hole_scale,shelter)) {
+                    if (eng.sys<RoadFurnitureSys>().rbreak_bolt(from,seg,t_best,&m,hole_scale,shelter)) {
                         if (shelter.id && t_best==1.f) shelter_normal=shelter.world_normal;
                         what=glm::dot(shelter_normal,shelter_normal)>.5f ? "a bus shelter" : "a roadside sign, post or lamp";
                         was_voxel_hit=true;
@@ -863,17 +873,17 @@ void VulkanEngine::update_projectiles(float dt) {
                 // tested against the ground as it is drawn: sample_terrain_height (the world's
                 // formula with the highway's shelf and the regions' tiles), the paved pads and a
                 // bridge's deck under it; stepped at <= 1 m and refined by halving.
-                if (!drop && !terrain_data_.heights.empty()) {
+                if (!drop && !eng.terrain_data_.heights.empty()) {
                     const glm::vec3 a0 = std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos;
-                    const float hx0 = terrain_data_.origin_x + 1.0f, hz0 = terrain_data_.origin_z + 1.0f;
-                    const float hx1 = terrain_data_.origin_x + terrain_data_.dim * terrain_data_.cell - 1.0f;
-                    const float hz1 = terrain_data_.origin_z + terrain_data_.dim * terrain_data_.cell - 1.0f;
+                    const float hx0 = eng.terrain_data_.origin_x + 1.0f, hz0 = eng.terrain_data_.origin_z + 1.0f;
+                    const float hx1 = eng.terrain_data_.origin_x + eng.terrain_data_.dim * eng.terrain_data_.cell - 1.0f;
+                    const float hz1 = eng.terrain_data_.origin_z + eng.terrain_data_.dim * eng.terrain_data_.cell - 1.0f;
                     const auto in_home = [&](glm::vec3 p) { return p.x > hx0 && p.x < hx1 && p.z > hz0 && p.z < hz1; };
                     if (!in_home(a0) || !in_home(bp)) {
                         const auto ground = [&](glm::vec3 p) {
                             if (in_home(p)) return -1e9f;                 // (Jolt's heightfield there)
-                            float g = sample_terrain_height(p.x, p.z);
-                            for (const DrivePad& pd : drive_pads_) {
+                            float g = eng.sample_terrain_height(p.x, p.z);
+                            for (const DrivePad& pd : eng.drive_pads_) {
                                 if (p.x < pd.x0 || p.x > pd.x1 || p.z < pd.z0 || p.z > pd.z1) continue;
                                 const float t = glm::clamp((p.x - pd.x0) / std::max(pd.x1 - pd.x0, 0.01f), 0.0f, 1.0f);
                                 g = std::max(g, glm::mix(pd.h0, pd.h1, t));
@@ -905,8 +915,8 @@ void VulkanEngine::update_projectiles(float dt) {
                                 hit_pos = hp;
                                 ground_hit = true; ground_n = gn;
                                 // (the water over it takes the shot first)
-                                const float ws = water_surface_y(hp.x, hp.z);
-                                if (rt_.water_enabled && hp.y < ws && a0.y > ws && water_at(hp.x, hp.z) && sd.y < -1e-4f) {
+                                const float ws = eng.sys<WaterSys>().water_surface_y(hp.x, hp.z);
+                                if (eng.rt_.water_enabled && hp.y < ws && a0.y > ws && eng.sys<WaterSys>().water_at(hp.x, hp.z) && sd.y < -1e-4f) {
                                     const float tw = (ws - a0.y) / sd.y;
                                     hit_pos = a0 + sd * tw; was_water_hit = true; ground_hit = false;
                                 }
@@ -938,18 +948,18 @@ void VulkanEngine::update_projectiles(float dt) {
                     drop = true;
                     was_impact = was_car_hit = true;
                     hit_pos = panel_hit;
-                    car_shot_apply(*panel_car, hit_pos, it->initial_dir, !it->remote, panel, panel_normal, hole_scale);
+                    eng.sys<CarCrashSys>().car_shot_apply(*panel_car, hit_pos, it->initial_dir, !it->remote, panel, panel_normal, hole_scale);
                 } else if (!drop && it->hitscan) {
                     if (hs_last) {
                         drop = true;
                         if (it->hs_stop) { was_impact = true; hit_pos = bp; }
                         if (it->hs_stop == 2 && it->hs_car) {
                             was_car_hit = true;
-                            car_shot_apply(*static_cast<JeepState*>(it->hs_car), bp, it->initial_dir, !it->remote, it->hs_panel, it->hs_normal, hole_scale);
+                            eng.sys<CarCrashSys>().car_shot_apply(*static_cast<JeepState*>(it->hs_car), bp, it->initial_dir, !it->remote, it->hs_panel, it->hs_normal, hole_scale);
                         }
                     }
                 } else if (!drop) {
-                    glm::vec3 v = physics_->get_linear_velocity_h(it->jolt_handle);
+                    glm::vec3 v = eng.physics_->get_linear_velocity_h(it->jolt_handle);
                     float speed = glm::length(v);
                     // (half its own launch speed at most: the bolt-speed slider goes down to 20 m/s, and a
                     //  bolt slower than 30 counted as an impact on its first tick, in mid-air)
@@ -981,7 +991,7 @@ void VulkanEngine::update_projectiles(float dt) {
                         // Falls back to the body position if the raycast
                         // finds no surface (e.g. impact via dir_change in
                         // mid-air).
-                        auto aim_hit = physics_->raycast(it->spawn_origin,
+                        auto aim_hit = eng.physics_->raycast(it->spawn_origin,
                                                          it->initial_dir,
                                                          500.0f);
                         // ... but only when that is where the bolt is: it carries the shooter's
@@ -995,7 +1005,7 @@ void VulkanEngine::update_projectiles(float dt) {
                             const glm::vec3 step = body - it->prev_pos;
                             const float sl = glm::length(step);
                             if (sl > 1e-3f) {
-                                auto step_hit = physics_->raycast(it->prev_pos, step / sl, sl + 0.5f);
+                                auto step_hit = eng.physics_->raycast(it->prev_pos, step / sl, sl + 0.5f);
                                 if (step_hit.hit) hit_pos = step_hit.position;
                             }
                         }
@@ -1003,12 +1013,12 @@ void VulkanEngine::update_projectiles(float dt) {
                         // the surface first (Jolt resolved the ground contact
                         // within the same tick) - splash where it entered.
                         // (the surface over the hit: the stream's, or the sea with its swell)
-                        const float ws = water_surface_y(hit_pos.x, hit_pos.z);
-                        if (rt_.water_enabled && hit_pos.y < ws &&
+                        const float ws = eng.sys<WaterSys>().water_surface_y(hit_pos.x, hit_pos.z);
+                        if (eng.rt_.water_enabled && hit_pos.y < ws &&
                             it->spawn_origin.y > ws && it->initial_dir.y < -1e-4f) {
                             const float tw = (ws - it->spawn_origin.y) / it->initial_dir.y;
                             const glm::vec3 wp = it->spawn_origin + it->initial_dir * tw;
-                            if (water_at(wp.x, wp.z) && std::abs(water_surface_y(wp.x, wp.z) - ws) < 0.5f) { hit_pos = wp; was_water_hit = true; }
+                            if (eng.sys<WaterSys>().water_at(wp.x, wp.z) && std::abs(eng.sys<WaterSys>().water_surface_y(wp.x, wp.z) - ws) < 0.5f) { hit_pos = wp; was_water_hit = true; }
                         }
                         if (static const bool lg = std::getenv("VIBE_LOG_BOLT") != nullptr; lg)
                             log::infof("[bolt] stopped by the physics at (%.1f, %.1f, %.1f), %.0f m from the muzzle, aim ray %s", double(hit_pos.x), double(hit_pos.y), double(hit_pos.z),
@@ -1036,13 +1046,13 @@ void VulkanEngine::update_projectiles(float dt) {
                     glm::vec3 vis = bp + it->trail_offset * conv;
                     glm::vec3 ta = it->trail_prev;
                     if (it->tracer_k > 0.f && glm::distance(ta, vis) > 0.05f && dflown < 300.0f) {
-                        if (tracer_segs_.size() >= kTracerMax) {
+                        if (eng.tracer_segs_.size() >= kTracerMax) {
                             // Pool full: drop the oldest (front — pushed
                             // chronologically, aged uniformly), never the
                             // new segment near the player.
-                            tracer_segs_.erase(tracer_segs_.begin());
+                            eng.tracer_segs_.erase(eng.tracer_segs_.begin());
                         }
-                        tracer_segs_.push_back({ta, vis, 0.0f, false, it->rifle});
+                        eng.tracer_segs_.push_back({ta, vis, 0.0f, false, it->rifle});
                     }
                     it->trail_prev = vis;
                     it->prev_pos = bp;
@@ -1054,9 +1064,9 @@ void VulkanEngine::update_projectiles(float dt) {
             // THE LASER'S BEAM: one straight segment from the muzzle as it was when it fired to where the shot
             // stopped (its range: the end of its way), fixed in the world - the gun moving on does not move it
             const glm::vec3 end = was_impact ? hit_pos : hs_at;
-            if (tracer_segs_.size() >= kTracerMax) tracer_segs_.erase(tracer_segs_.begin());
+            if (eng.tracer_segs_.size() >= kTracerMax) eng.tracer_segs_.erase(eng.tracer_segs_.begin());
             TracerSeg s; s.a = it->beam_from; s.b = end; s.beam = true;
-            tracer_segs_.push_back(s);
+            eng.tracer_segs_.push_back(s);
             if (static const bool lg = std::getenv("VIBE_LOG_BOLT") != nullptr; lg)
                 log::infof("[laser] beam (%.2f, %.2f, %.2f) -> (%.2f, %.2f, %.2f), %.1f m; aim line from (%.2f, %.2f, %.2f) dir (%.3f, %.3f, %.3f); the end is %.3f m off the aim line; %s",
                            double(s.a.x), double(s.a.y), double(s.a.z), double(end.x), double(end.y), double(end.z), double(glm::distance(s.a, end)),
@@ -1069,8 +1079,8 @@ void VulkanEngine::update_projectiles(float dt) {
             // (a bullet settled at once: its tracer, from the muzzle to where it went in)
             const glm::vec3 end = was_impact ? hit_pos : person_at;
             if (!std::isnan(end.x) && glm::distance(it->beam_from, end) > 1.f) {
-                if (tracer_segs_.size() >= kTracerMax) tracer_segs_.erase(tracer_segs_.begin());
-                tracer_segs_.push_back({ it->beam_from, end, 0.0f, false, true });
+                if (eng.tracer_segs_.size() >= kTracerMax) eng.tracer_segs_.erase(eng.tracer_segs_.begin());
+                eng.tracer_segs_.push_back({ it->beam_from, end, 0.0f, false, true });
             }
         }
         vibe::fn_part([&] {
@@ -1080,14 +1090,14 @@ void VulkanEngine::update_projectiles(float dt) {
                 // trail visually reaches the surface it hit.
                 if (!it->hitscan && it->tracer_k > 0.f && glm::distance(it->trail_prev, hit_pos) < 30.0f &&
                     glm::distance(it->trail_prev, hit_pos) > 0.05f) {
-                    if (tracer_segs_.size() >= kTracerMax) {
-                        tracer_segs_.erase(tracer_segs_.begin());
+                    if (eng.tracer_segs_.size() >= kTracerMax) {
+                        eng.tracer_segs_.erase(eng.tracer_segs_.begin());
                     }
-                    tracer_segs_.push_back({it->trail_prev, hit_pos, 0.0f});
+                    eng.tracer_segs_.push_back({it->trail_prev, hit_pos, 0.0f});
                 }
                 // Use the bullet's post-impact velocity as the spark spray
                 // axis — that's the actual reflection direction.
-                glm::vec3 post_vel = physics_->get_linear_velocity_h(it->jolt_handle);
+                glm::vec3 post_vel = eng.physics_->get_linear_velocity_h(it->jolt_handle);
                 glm::vec3 reflect = glm::length(post_vel) > 0.5f
                                          ? glm::normalize(post_vel)
                                          : -it->initial_dir;
@@ -1105,16 +1115,16 @@ void VulkanEngine::update_projectiles(float dt) {
                 // (that's what made decals float in midair). Then place
                 // the decal BEFORE spawning sparks so the ray doesn't
                 // hit the freshly-spawned spark spheres either.
-                if (saved_body) physics_->remove_body(saved_body);
+                if (saved_body) eng.physics_->remove_body(saved_body);
                 if (was_water_hit) {
-                    if (world_sound_) world_sound_->impact(impact_audio::Water, hit_pos);
-                    spawn_water_splash(hit_pos, 1.0f);
+                    if (eng.world_sound_) eng.world_sound_->impact(impact_audio::Water, hit_pos);
+                    eng.sys<WaterSys>().spawn_water_splash(hit_pos, 1.0f);
                 } else if (was_car_hit) {
                     // (car_shot_apply: the sound of what was struck, the car's own scorch, sparks and knock - no decal in the world behind it)
                 } else {
                 // (GPU particles: a hit in the earth throws up chips and a puff of dust, no sparks;
                 //  anything harder sparks - engine/gpu_particles.h)
-                const float gy = world_ground_height(hit_pos.x, hit_pos.z, rt_.water_level, 9);
+                const float gy = world_ground_height(hit_pos.x, hit_pos.z, eng.rt_.water_level, 9);
                 // WHAT WAS STRUCK (2026-12-14, gun_fx): the natural ground is soil / grass / sand - but not the road (the highway's
                 // deck, its shoulders): asphalt is struck like stone (dust, chips, a flash). Anything above the ground keeps hit_mat.
                 const bool on_road = highway::distance(hit_pos.x, hit_pos.z) < 5.7f;
@@ -1151,7 +1161,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     auto surface = static_cast<bullet_mark::Surface>(hit_mat);
                     if (surface == bullet_mark::Stone && (ground_hit || std::abs(hit_pos.y - gy) < .35f)) {
                         const bool paved = on_road || ground_relief_keep(hit_pos.x, hit_pos.z) < .1f || hit_pos.y > gy+.35f;
-                        surface = paved ? bullet_mark::Asphalt : gy < rt_.water_level + 1.8f ? bullet_mark::Sand : bullet_mark::Soil;
+                        surface = paved ? bullet_mark::Asphalt : gy < eng.rt_.water_level + 1.8f ? bullet_mark::Sand : bullet_mark::Soil;
                     }
                     spawn_impact_decal(hit_pos, saved_dir, ground_hit ? &ground_n : nullptr, surface, hole_scale);
                 }
@@ -1176,26 +1186,26 @@ void VulkanEngine::update_projectiles(float dt) {
                     const glm::vec3 fwd = glm::length(reflect) > 1e-3f ? glm::normalize(reflect) : glm::vec3(0.0f, 1.0f, 0.0f);
                     const float head_on = target_hit || shelter_hit ? std::abs(glm::dot(target_hit ? target_normal : shelter_normal,saved_dir))
                         : glm::clamp(glm::dot(fwd, -glm::normalize(saved_dir + glm::vec3(1e-5f))), 0.0f, 1.0f);
-                    const impact_sparks::Spec sp = impact_sparks::of(hit_mat, it->initial_speed, head_on, game_.spark_scale);
+                    const impact_sparks::Spec sp = impact_sparks::of(hit_mat, it->initial_speed, head_on, eng.game_.spark_scale);
                     if (sp.count > 0) {
                         gpup::Burst b; b.kind = gpup::Spark; b.count = uint32_t(sp.count);
                         b.pos = hit_pos + fwd * 0.02f; b.pos_jit = glm::vec3(0.01f);
                         b.vel = fwd * sp.speed + glm::vec3(0.0f, 0.6f, 0.0f); b.cone = 0.3f; b.speed_jit = 0.7f; b.vel_jit = 0.4f * sp.speed;
                         b.size = sp.radius; b.size_jit = 0.4f; b.life = sp.life; b.life_jit = 0.5f;
                         b.color = glm::vec3(1.0f, 0.6f, 0.2f); b.opacity = 1.0f;
-                        b.floor_y = sample_terrain_height(hit_pos.x, hit_pos.z) - 0.02f;
+                        b.floor_y = eng.sample_terrain_height(hit_pos.x, hit_pos.z) - 0.02f;
                         gpup::emit(b);
                         if (sp.fast > 0) { b.count = uint32_t(sp.fast); b.vel = fwd * (sp.speed * 2.0f); b.cone = 0.5f; b.life = sp.life * 1.4f; gpup::emit(b); }
                     }
                     // (a strike's flash, chips and a lingering puff on stone, splinters on wood: gun_fx.cpp)
-                    if (gunfx_impact(hit_pos, glm::normalize(fwd - glm::normalize(saved_dir + glm::vec3(1e-5f)) + glm::vec3(0.0f, 1e-4f, 0.0f)), saved_dir, int(hit_mat), sample_terrain_height(hit_pos.x, hit_pos.z) - 0.02f) && audio_)
-                        world_sound_->impact(impact_audio::Ricochet, hit_pos);
+                    if (gunfx_impact(hit_pos, glm::normalize(fwd - glm::normalize(saved_dir + glm::vec3(1e-5f)) + glm::vec3(0.0f, 1e-4f, 0.0f)), saved_dir, int(hit_mat), eng.sample_terrain_height(hit_pos.x, hit_pos.z) - 0.02f) && eng.audio_)
+                        eng.world_sound_->impact(impact_audio::Ricochet, hit_pos);
                     if (static const bool lg = std::getenv("VIBE_LOG_SPARKS") != nullptr; lg)      // VIBE_LOG_SPARKS=1: each strike's sparks (material, count, speed, streak length)
                         log::infof("[sparks] material %d, struck at %.0f m/s, head-on %.2f: %d + %d flecks at %.1f m/s, r %.1f mm, %.2f s, streak %.0f mm",
                                    int(hit_mat), double(it->initial_speed), double(head_on), sp.count, sp.fast, double(sp.speed), double(sp.radius * 1000.0f), double(sp.life),
                                    double(impact_sparks::streak_length(sp.speed, sp.radius) * 1000.0f));
                 } else spawn_hit_particles(hit_pos, reflect, saved_dir);
-                if (world_sound_) {
+                if (eng.world_sound_) {
                     using M = impact_sparks::Mat;
                     auto surface = impact_audio::Stone;
                     // Explicit prop materials win even at ground level.
@@ -1207,18 +1217,18 @@ void VulkanEngine::update_projectiles(float dt) {
                     else if (was_voxel_hit) surface = impact_audio::Concrete;
                     else if (ground_hit || std::abs(hit_pos.y - gy) < 0.35f) {
                         if (on_road) surface = impact_audio::Asphalt;
-                        else if (gy - rt_.water_level < 1.8f) surface = impact_audio::Sand;
+                        else if (gy - eng.rt_.water_level < 1.8f) surface = impact_audio::Sand;
                         else surface = impact_audio::Dirt;
                     }
                     const float incidence = ground_hit ? std::abs(glm::dot(ground_n, saved_dir))
                         : std::sqrt(glm::clamp(.5f - .5f * glm::dot(saved_dir, reflect), 0.f, 1.f));
-                    world_sound_->impact(surface, hit_pos, incidence);
+                    eng.world_sound_->impact(surface, hit_pos, incidence);
                 }
                 }
             } else if (it->body_id) {
-                physics_->remove_body(it->body_id);
+                eng.physics_->remove_body(it->body_id);
             }
-            it = projectiles_.erase(it);
+            it = eng.projectiles_.erase(it);
         } else {
             ++it;
         }
@@ -1226,7 +1236,7 @@ void VulkanEngine::update_projectiles(float dt) {
     }
 }
 
-void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
+void CombatSys::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
                                        glm::vec3 incoming_dir) {
     // GPU SPARKS (engine/gpu_particles.h; 2026-12-01): the sparks are GPU particles now - they bounce off
     // whatever the depth buffer and the ground show, come to rest and cool - instead of a Jolt body and a
@@ -1234,7 +1244,7 @@ void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
     // VIBE_NO_GPU_PARTICLES=1: the physics sparks as they were.
     if (gpup::on()) {
         const glm::vec3 fwd = glm::length(reflect_dir) > 1e-3f ? glm::normalize(reflect_dir) : glm::vec3(0, 1, 0);
-        const float scale = std::max(0.05f, game_.spark_scale);
+        const float scale = std::max(0.05f, eng.game_.spark_scale);
         const float head_on = glm::clamp(glm::dot(fwd, -glm::normalize(incoming_dir + glm::vec3(1e-5f))), 0.0f, 1.0f);
         const float sp = 9.0f * (1.0f - 0.5f * head_on) * scale;
         gpup::Burst b; b.kind = gpup::Spark;
@@ -1244,15 +1254,15 @@ void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
         b.size = 0.010f; b.size_jit = 0.4f;
         b.life = kParticleTtl * 1.6f; b.life_jit = 0.4f;
         b.color = glm::vec3(1.0f, 0.6f, 0.2f); b.opacity = 1.0f;
-        b.floor_y = sample_terrain_height(pos.x, pos.z) - 0.02f;
+        b.floor_y = eng.sample_terrain_height(pos.x, pos.z) - 0.02f;
         gpup::emit(b);
         // a few long screamers
         b.count = 2; b.vel = fwd * (sp * 2.6f) + glm::vec3(0.0f, 3.0f * scale, 0.0f); b.cone = 0.6f; b.life *= 1.5f;
         gpup::emit(b);
         return;
     }
-    if (!physics_) return;
-    if (static_cast<int>(particles_.size()) >= kMaxParticles) return;
+    if (!eng.physics_) return;
+    if (static_cast<int>(eng.particles_.size()) >= kMaxParticles) return;
 
     // Spray axis = reflection direction. Build an orthonormal basis so we
     // can sample the cone around it.
@@ -1269,15 +1279,15 @@ void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
     glm::vec3 back_to_shooter = -incoming;
     float head_on = glm::clamp(glm::dot(fwd, back_to_shooter), 0.0f, 1.0f);
 
-    const float scale = std::max(0.05f, game_.spark_scale);
+    const float scale = std::max(0.05f, eng.game_.spark_scale);
     int count = std::max(1, static_cast<int>(kParticlesPerHit * scale + 0.5f));
     for (int i = 0; i < count; ++i) {
-        if (static_cast<int>(particles_.size()) >= kMaxParticles) break;
+        if (static_cast<int>(eng.particles_.size()) >= kMaxParticles) break;
 
-        bool wide = frand(spawn_rng_state_) < 0.15f;
+        bool wide = frand(eng.spawn_rng_state_) < 0.15f;
         float cone_lo = wide ? -0.2f : 0.30f;
-        float u = frand(spawn_rng_state_);
-        float v = frand(spawn_rng_state_);
+        float u = frand(eng.spawn_rng_state_);
+        float v = frand(eng.spawn_rng_state_);
         float cone_cos = cone_lo + (1.0f - cone_lo) * (1.0f - u);
         float ang = 6.28318531f * v;
         float r = std::sqrt(std::max(0.0f, 1.0f - cone_cos * cone_cos));
@@ -1290,23 +1300,23 @@ void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
         float speed_envelope = (1.0f - 0.6f * head_on) *
                                (0.55f + 0.45f * aligned) *
                                (1.0f - 0.35f * backward);
-        float jitter = frand_range(spawn_rng_state_, 0.85f, 1.15f);
+        float jitter = frand_range(eng.spawn_rng_state_, 0.85f, 1.15f);
         // ~4% of sparks get a "screamer" boost — flies way harder, gives
         // each impact a couple of long streakers among the cluster of
         // short hops. Looks like sparks ricocheting off something extra
         // hard. Bonus also kicks the upward y-velocity.
-        bool screamer = frand(spawn_rng_state_) < 0.04f;
+        bool screamer = frand(eng.spawn_rng_state_) < 0.04f;
         float boost = screamer
-                       ? frand_range(spawn_rng_state_, 3.0f, 5.0f)
+                       ? frand_range(eng.spawn_rng_state_, 3.0f, 5.0f)
                        : 1.0f;
-        float speed = frand_range(spawn_rng_state_, 4.5f, 11.0f) *
+        float speed = frand_range(eng.spawn_rng_state_, 4.5f, 11.0f) *
                       speed_envelope * jitter * scale * boost;
 
         glm::vec3 vel = dir * speed;
-        vel.y += frand_range(spawn_rng_state_, 0.6f, 2.2f) *
+        vel.y += frand_range(eng.spawn_rng_state_, 0.6f, 2.2f) *
                  speed_envelope * scale * boost;
 
-        float spawn_dist = frand_range(spawn_rng_state_, 0.05f, 0.18f);
+        float spawn_dist = frand_range(eng.spawn_rng_state_, 0.05f, 0.18f);
         // Prevent spark spawn inside thin geometry: probe the spray
         // direction; if a surface is closer than the planned spawn
         // distance, pull the spawn back to half that distance.
@@ -1315,7 +1325,7 @@ void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
         // far enough out that the probe just costs a Jolt mutex with
         // nothing in range to clip against. Skips ~half the raycasts.
         if (spawn_dist < 0.08f) {
-            auto srh = physics_->raycast(pos, dir, spawn_dist * 1.2f);
+            auto srh = eng.physics_->raycast(pos, dir, spawn_dist * 1.2f);
             if (srh.hit && srh.distance < spawn_dist) {
                 spawn_dist = std::max(0.002f, srh.distance * 0.5f);
             }
@@ -1325,48 +1335,48 @@ void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
         // Low restitution: sparks land with a small hop and stop, instead
         // of bouncing all over the room. Friction also bumped a little so
         // they don't slide on the floor.
-        uint32_t id = physics_->add_dynamic_sphere(
+        uint32_t id = eng.physics_->add_dynamic_sphere(
             spawn, kParticleColRad, vel, /*mass*/ 0.02f,
             /*restitution*/ 0.20f, /*friction*/ 0.45f);
         if (id == 0) continue;
 
         Particle pa{};
         pa.body_id = id;
-        pa.jolt_handle = physics_->handle_of(id);
-        float ttl_jitter = frand_range(spawn_rng_state_, 0.75f, 1.25f);
+        pa.jolt_handle = eng.physics_->handle_of(id);
+        float ttl_jitter = frand_range(eng.spawn_rng_state_, 0.75f, 1.25f);
         pa.ttl_max = kParticleTtl * ttl_jitter;
         pa.ttl = pa.ttl_max;
         pa.vis_radius = kParticleVisRad;
         pa.vis_base_half = kParticleVisBase;
-        particles_.push_back(pa);
+        eng.particles_.push_back(pa);
     }
 }
 
-bool VulkanEngine::decal_world(const Decal& d, bullet_mark::Frame& out) const {
+bool CombatSys::decal_world(const Decal& d, bullet_mark::Frame& out) const {
     if (d.shelter) {
         glm::mat4 world;
-        if (!shelter_pose(d.shelter,world)) return false;
+        if (!eng.sys<RoadFurnitureSys>().shelter_pose(d.shelter,world)) return false;
         out=d.mark.transformed(world);
     } else if (d.panel != SIZE_MAX) {
-        if (d.panel >= jeep_draw_.size()) return false;
-        out = d.mark.transformed(jeep_draw_[d.panel].xf);
+        if (d.panel >= eng.jeep_draw_.size()) return false;
+        out = d.mark.transformed(eng.jeep_draw_[d.panel].xf);
     } else if (d.parent_body_id) {
         glm::mat4 world;
-        if (!physics_ || !physics_->get_body_world_matrix_h(d.parent_handle, world)) return false;
+        if (!eng.physics_ || !eng.physics_->get_body_world_matrix_h(d.parent_handle, world)) return false;
         out = d.mark.transformed(world);
     } else out = d.mark;
     return glm::dot(out.y,out.y) > 1e-8f && glm::dot(out.x,out.x) > 1e-8f && glm::dot(out.z,out.z) > 1e-8f;
 }
 
 // Depth-projected fallback when the deferred decal store is disabled.
-void VulkanEngine::draw_decals(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& inv_vp) {
-    if (gpu_decals_on() || decals_.empty() || !fx_->decal_pipeline) return;
+void CombatSys::draw_decals(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& inv_vp) {
+    if (eng.gpu_decals_on() || eng.decals_.empty() || !eng.fx_->decal_pipeline) return;
     VkDeviceSize off = 0;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &off);
-    vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->decal_pipeline);
-    for (const auto& d : decals_) {
-        if (rt_.ground_decals && deferred_lighting_active_ && !d.moving()) continue;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &eng.cube_mesh_.vertex_buffer, &off);
+    vkCmdBindIndexBuffer(cmd, eng.cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->decal_pipeline);
+    for (const auto& d : eng.decals_) {
+        if (eng.rt_.ground_decals && eng.deferred_lighting_active_ && !d.moving()) continue;
         bullet_mark::Frame m;
         if (!decal_world(d,m)) continue;
         glm::mat4 model(glm::vec4(2.f*m.x,0), glm::vec4(2.f*m.y,0), glm::vec4(2.f*m.z,0), glm::vec4(m.pos,1));
@@ -1380,13 +1390,13 @@ void VulkanEngine::draw_decals(VkCommandBuffer cmd, const glm::mat4& vp, const g
         pc.emissive = glm::vec4(axis, std::clamp((d.ttl-d.age)/5.f,0.f,1.f));
         pc.tex_params = glm::vec4(along, m.seed);
         pc.grass_params = glm::vec4(float(m.look()),glm::dot(m.y,axis),glm::length(m.x),glm::dot(m.y,along));
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
-        vkCmdDrawIndexed(cmd, cube_mesh_.index_count, 1, 0, 0, 0);
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        vkCmdDrawIndexed(cmd, eng.cube_mesh_.index_count, 1, 0, 0, 0);
     }
 }
 
-void VulkanEngine::draw_spark_trails(VkCommandBuffer cmd, const glm::mat4& vp) {
-    if (!physics_) return;
+void CombatSys::draw_spark_trails(VkCommandBuffer cmd, const glm::mat4& vp) {
+    if (!eng.physics_) return;
 
     auto draw_segment = [&](glm::vec3 a, glm::vec3 b, float radius,
                             const glm::vec3& emissive) {
@@ -1405,13 +1415,13 @@ void VulkanEngine::draw_spark_trails(VkCommandBuffer cmd, const glm::mat4& vp) {
         pc.prev_mvp = pc.mvp;
         pc.color = glm::vec4(glm::min(emissive, glm::vec3(1.0f)), 1.0f);
         pc.emissive = glm::vec4(emissive, 1.0f);    // full_emissive
-        vkCmdPushConstants(cmd, pipeline_layout_,
+        vkCmdPushConstants(cmd, eng.pipeline_layout_,
                            kPushConstantStages,
                            0, sizeof(PushConstants), &pc);
-        vkCmdDrawIndexed(cmd, cylinder_mesh_.index_count, 1, 0, 0, 0);
+        vkCmdDrawIndexed(cmd, eng.cylinder_mesh_.index_count, 1, 0, 0, 0);
     };
 
-    for (auto& pa : particles_) {
+    for (auto& pa : eng.particles_) {
         // Reuse the world matrix update_particles already cached this frame.
         // Falling back to a Jolt query here would re-acquire the body mutex
         // for every particle every frame — the dominant CPU cost when sparks
@@ -1432,7 +1442,7 @@ void VulkanEngine::draw_spark_trails(VkCommandBuffer cmd, const glm::mat4& vp) {
         if (pa.trail_count < 2) continue;
         const float life_t = pa.ttl_max > 0.0f ? (pa.ttl / pa.ttl_max) : 0.0f;
         const float thin_factor = 0.7f;
-        const float spark_bloom = std::max(0.0f, rt_.spark_bloom);
+        const float spark_bloom = std::max(0.0f, eng.rt_.spark_bloom);
         // Scale visual radius by sqrt(spark_bloom). Bloom halo width is
         // limited by source spatial footprint — a 1-pixel emissive vanishes
         // by mip 2, so cranking emissive alone only brightens the center,
@@ -1452,7 +1462,7 @@ void VulkanEngine::draw_spark_trails(VkCommandBuffer cmd, const glm::mat4& vp) {
     }
 }
 
-void VulkanEngine::draw_tracers(VkCommandBuffer cmd, const glm::mat4& vp) {
+void CombatSys::draw_tracers(VkCommandBuffer cmd, const glm::mat4& vp) {
     // Caller binds the cylinder mesh. Newest segments (age ~0) sit right
     // behind the bullet: full radius, hot emissive. Older ones thin out
     // and dim with fade^2 — the ribbon reads as motion blur of a fast
@@ -1461,10 +1471,10 @@ void VulkanEngine::draw_tracers(VkCommandBuffer cmd, const glm::mat4& vp) {
     // (THE WIDTH BY THE DISTANCE OF EACH PIECE - beam_pieces.h: one width from the segment's middle made a long
     //  beam metres wide where it passed the camera, an almost screen-wide streak; the part nearer than 0.12 m in
     //  front of the camera is cut away, and a laser's beam comes up over its first 0.3 m from the muzzle)
-    const glm::vec3 cam(current_frame_view_.inv_view[3]);
-    const glm::vec3 cam_fwd = -glm::normalize(glm::vec3(current_frame_view_.inv_view[2]));
-    const float px_ang = 1.678f / std::max(1.0f, static_cast<float>(render_extent_.height));
-    for (const auto& t : tracer_segs_) {
+    const glm::vec3 cam(eng.current_frame_view_.inv_view[3]);
+    const glm::vec3 cam_fwd = -glm::normalize(glm::vec3(eng.current_frame_view_.inv_view[2]));
+    const float px_ang = 1.678f / std::max(1.0f, static_cast<float>(eng.render_extent_.height));
+    for (const auto& t : eng.tracer_segs_) {
         float fade = 1.0f - t.age / (t.beam ? kBeamFade : kTracerFade);      // (a laser's beam fades a little slower)
         if (fade <= 0.0f) continue;
         beam_pieces(t.a, t.b, cam, cam_fwd, 0.12f, [&](glm::vec3 p0, glm::vec3 p1, float s0, float s1) {
@@ -1496,16 +1506,16 @@ void VulkanEngine::draw_tracers(VkCommandBuffer cmd, const glm::mat4& vp) {
             pc.prev_mvp = pc.mvp;
             pc.color = glm::vec4(glm::min(emi, glm::vec3(1.0f)), 1.0f);
             pc.emissive = glm::vec4(emi, 1.0f);    // .a > 0 → unlit emissive
-            vkCmdPushConstants(cmd, pipeline_layout_,
+            vkCmdPushConstants(cmd, eng.pipeline_layout_,
                                kPushConstantStages,
                                0, sizeof(PushConstants), &pc);
-            vkCmdDrawIndexed(cmd, cylinder_mesh_.index_count, 1, 0, 0, 0);
+            vkCmdDrawIndexed(cmd, eng.cylinder_mesh_.index_count, 1, 0, 0, 0);
         });
     }
 }
 
-void VulkanEngine::draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp) {
-    if (!rt_.shadow_debug_overlay) return;
+void CombatSys::draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp) {
+    if (!eng.rt_.shadow_debug_overlay) return;
 
     // Re-use the cylinder mesh as a "line": thin radius, scaled along Y.
     auto draw_line = [&](glm::vec3 a, glm::vec3 b, glm::vec3 emissive,
@@ -1524,20 +1534,20 @@ void VulkanEngine::draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp) {
         pc.prev_mvp = pc.mvp;
         pc.color = glm::vec4(glm::min(emissive, glm::vec3(1.0f)), 1.0f);
         pc.emissive = glm::vec4(emissive, 1.0f);  // .a > 0 → skip lighting in cube.frag
-        vkCmdPushConstants(cmd, pipeline_layout_,
+        vkCmdPushConstants(cmd, eng.pipeline_layout_,
                            kPushConstantStages,
                            0, sizeof(PushConstants), &pc);
-        vkCmdDrawIndexed(cmd, cylinder_mesh_.index_count, 1, 0, 0, 0);
+        vkCmdDrawIndexed(cmd, eng.cylinder_mesh_.index_count, 1, 0, 0, 0);
     };
 
     VkDeviceSize off = 0;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &cylinder_mesh_.vertex_buffer, &off);
-    vkCmdBindIndexBuffer(cmd, cylinder_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdBindVertexBuffers(cmd, 0, 1, &eng.cylinder_mesh_.vertex_buffer, &off);
+    vkCmdBindIndexBuffer(cmd, eng.cylinder_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
 
     // -------- Shadow ortho frustum (8 corners → 12 edges) --------
     // Recover world-space corners by inverting light_vp and projecting
     // the 8 NDC cube corners. Vulkan NDC: x,y ∈ [-1, 1], z ∈ [0, 1].
-    glm::mat4 inv_light = glm::inverse(sun_->shadow_light_vp);
+    glm::mat4 inv_light = glm::inverse(eng.sun_->shadow_light_vp);
     glm::vec3 corners[8];
     int idx = 0;
     for (int z = 0; z <= 1; ++z) {
@@ -1567,8 +1577,8 @@ void VulkanEngine::draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp) {
     // Approximate the smoothstep boundary as a horizontal circle around
     // the player at height = camera Y, radius = shadow_map_world_half.
     // Visualises where grass switches from shadow map → bake.
-    glm::vec3 cam = player_.eye_position();
-    const float kBoundaryR = std::max(rt_.shadow_map_world_half, 30.0f);
+    glm::vec3 cam = eng.player_.eye_position();
+    const float kBoundaryR = std::max(eng.rt_.shadow_map_world_half, 30.0f);
     const int kSegs = 48;
     const glm::vec3 kBoundaryColor(0.4f, 0.4f, 3.0f);  // bright blue
     glm::vec3 prev = cam + glm::vec3(kBoundaryR, 0.0f, 0.0f);
@@ -1583,8 +1593,8 @@ void VulkanEngine::draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp) {
 
     // -------- Sun direction line (shadow camera "look") --------------
     // Anchor at the player; length matches the light eye distance.
-    float p_rad = glm::radians(rt_.sun_pitch_deg);
-    float y_rad = glm::radians(rt_.sun_yaw_deg);
+    float p_rad = glm::radians(eng.rt_.sun_pitch_deg);
+    float y_rad = glm::radians(eng.rt_.sun_yaw_deg);
     glm::vec3 sun_dir = glm::normalize(glm::vec3(
         std::sin(y_rad) * std::cos(p_rad), std::sin(p_rad),
         std::cos(y_rad) * std::cos(p_rad)));
@@ -1596,8 +1606,8 @@ void VulkanEngine::draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp) {
     // The bake covers [-side/2, +side/2] in X and Z. Drawn as a light
     // grey square at terrain Y so the user can see how far the bake
     // extends compared to the shadow map.
-    if (terrain_data_.dim > 0) {
-        float side = static_cast<float>(terrain_data_.dim) * terrain_data_.cell;
+    if (eng.terrain_data_.dim > 0) {
+        float side = static_cast<float>(eng.terrain_data_.dim) * eng.terrain_data_.cell;
         float h = 0.5f;
         glm::vec3 a(-side * 0.5f, h, -side * 0.5f);
         glm::vec3 b( side * 0.5f, h, -side * 0.5f);
@@ -1611,16 +1621,16 @@ void VulkanEngine::draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp) {
     }
 }
 
-void VulkanEngine::spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 dir, const glm::vec3* surface_n,
+void CombatSys::spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 dir, const glm::vec3* surface_n,
                                       bullet_mark::Surface material, float scale) {
-    if (!physics_) return;
+    if (!eng.physics_) return;
     // The swept test has the contact already. Re-probe locally for a moving
     // body's handle and normal. Never snap to another wall metres behind it.
     PhysicsWorld::RayHit rh{};
     if (!surface_n) {
-        rh = physics_->raycast(hit_pos - dir*.18f, dir, .42f);
+        rh = eng.physics_->raycast(hit_pos - dir*.18f, dir, .42f);
         if (!rh.hit && material == bullet_mark::Stone)
-            rh = physics_->raycast(hit_pos - dir*1.05f, dir, 2.1f);
+            rh = eng.physics_->raycast(hit_pos - dir*1.05f, dir, 2.1f);
     }
     glm::vec3 normal = surface_n ? *surface_n : rh.hit ? rh.normal : -dir;
     glm::vec3 p = rh.hit ? rh.position : hit_pos;
@@ -1629,27 +1639,27 @@ void VulkanEngine::spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 dir, const gl
         if (material == bullet_mark::Soil || material == bullet_mark::Sand || material == bullet_mark::Asphalt)
             material = bullet_mark::Stone;
     } else if (material == bullet_mark::Soil || material == bullet_mark::Sand) {
-        const float h = world_ground_height(p.x,p.z,rt_.water_level,9);
+        const float h = world_ground_height(p.x,p.z,eng.rt_.water_level,9);
         if (std::abs(p.y-h) < .35f)
-            p.y = h + ground_relief_keep(p.x,p.z)*std::max(0.f,raymarch_ground_relief(p.x,p.z,h,rt_.water_level));
+            p.y = h + ground_relief_keep(p.x,p.z)*std::max(0.f,raymarch_ground_relief(p.x,p.z,h,eng.rt_.water_level));
     }
     Decal d;
-    d.mark = bullet_mark::make(p, normal, dir, material, scale, frand(spawn_rng_state_));
+    d.mark = bullet_mark::make(p, normal, dir, material, scale, frand(eng.spawn_rng_state_));
     if (rh.hit && !rh.dynamic) bullet_mark::project_wall(d.mark,dir);
     if (rh.dynamic && rh.body_id) {
         glm::mat4 world;
-        if (!physics_->get_body_world_matrix(rh.body_id,world)) return;
+        if (!eng.physics_->get_body_world_matrix(rh.body_id,world)) return;
         d.mark = d.mark.transformed(glm::inverse(world));
         d.parent_body_id = rh.body_id;
-        d.parent_handle = physics_->handle_of(rh.body_id);
+        d.parent_handle = eng.physics_->handle_of(rh.body_id);
     }
     add_impact_decal(d);
 }
 
-void VulkanEngine::add_impact_decal(const Decal& d) {
-    if (d.moving() || !gpu_decals_on()) {
-        if (decals_.size() == kMaxDecals) decals_.erase(decals_.begin());
-        decals_.push_back(d);
+void CombatSys::add_impact_decal(const Decal& d) {
+    if (d.moving() || !eng.gpu_decals_on()) {
+        if (eng.decals_.size() == kMaxDecals) eng.decals_.erase(eng.decals_.begin());
+        eng.decals_.push_back(d);
     } else {
         const auto& m = d.mark;
         GpuDecalSpec s;
@@ -1657,7 +1667,7 @@ void VulkanEngine::add_impact_decal(const Decal& d) {
         s.look = m.look();
         s.flags = 1u | 2u | 4u | 32u;  // albedo, normal, roughness, metal
         s.seed = m.seed; s.life = d.ttl; s.fade_out = 5.f;
-        gpu_decal_add(s);
+        eng.gpu_decal_add(s);
     }
     if (static const bool log_hits = std::getenv("VIBE_LOG_BOLT") != nullptr; log_hits)
         log::infof("[impact] material %u panel %d at (%.3f %.3f %.3f) radius %.3f",
@@ -1665,28 +1675,28 @@ void VulkanEngine::add_impact_decal(const Decal& d) {
                    double(d.mark.pos.y), double(d.mark.pos.z), double(glm::length(d.mark.z)));
 }
 
-void VulkanEngine::update_decals(float dt) {
-    for (auto& d : decals_) d.age += dt;
+void CombatSys::update_decals(float dt) {
+    for (auto& d : eng.decals_) d.age += dt;
     // Drop expired decals + decals whose parent body has been removed
     // (FIFO eviction of the dyn prop they were stuck to).
-    decals_.erase(
-        std::remove_if(decals_.begin(), decals_.end(),
+    eng.decals_.erase(
+        std::remove_if(eng.decals_.begin(), eng.decals_.end(),
                         [this](const Decal& d) {
                             if (d.age >= d.ttl) return true;
-                            if (d.parent_body_id != 0 && physics_) {
+                            if (d.parent_body_id != 0 && eng.physics_) {
                                 glm::mat4 m;
-                                if (!physics_->get_body_world_matrix_h(d.parent_handle, m)) {
+                                if (!eng.physics_->get_body_world_matrix_h(d.parent_handle, m)) {
                                     return true;
                                 }
                             }
                             return false;
                         }),
-        decals_.end());
+        eng.decals_.end());
 }
 
-void VulkanEngine::update_particles(float dt) {
-    if (!physics_) return;
-    for (auto it = particles_.begin(); it != particles_.end(); ) {
+void CombatSys::update_particles(float dt) {
+    if (!eng.physics_) return;
+    for (auto it = eng.particles_.begin(); it != eng.particles_.end(); ) {
         it->ttl -= dt;
         bool drop = it->ttl <= 0.0f;
         // Cache the body's world matrix once per frame. rebuild_tlas (now
@@ -1695,7 +1705,7 @@ void VulkanEngine::update_particles(float dt) {
         // mutex locks per particle per frame.
         it->valid_world = false;
         if (!drop) {
-            if (!physics_->get_body_world_matrix_h(it->jolt_handle, it->world)) {
+            if (!eng.physics_->get_body_world_matrix_h(it->jolt_handle, it->world)) {
                 drop = true;
             } else if (it->world[3].y < -100.0f) {
                 drop = true;
@@ -1704,8 +1714,8 @@ void VulkanEngine::update_particles(float dt) {
             }
         }
         if (drop) {
-            physics_->remove_body(it->body_id);
-            it = particles_.erase(it);
+            eng.physics_->remove_body(it->body_id);
+            it = eng.particles_.erase(it);
         } else {
             ++it;
         }

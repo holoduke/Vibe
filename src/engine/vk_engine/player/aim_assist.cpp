@@ -18,6 +18,10 @@
 // Hooks: VIBE_TEST_AIMASSIST=walk[,<metres>] | wall | people (below); the `[pad] aim assist` lines
 // with VIBE_LOG_PAD=1 or a synthetic controller (VIBE_TEST_PAD).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -80,14 +84,14 @@ const char* kind_name(aim::Kind k) { return k == aim::Kind::Person ? "person" : 
 }  // namespace
 
 // Is the target in sight from the eye? (`blocked_at`: how far along the line it is not.)
-bool VulkanEngine::aim_assist_sight(glm::vec3 eye, glm::vec3 at, float radius, float* blocked_at) const {
+bool CombatSys::aim_assist_sight(glm::vec3 eye, glm::vec3 at, float radius, float* blocked_at) const {
     const glm::vec3 d = at - eye;
     const float len = glm::length(d);
     const float reach = len - radius - 0.4f;
     if (reach <= 0.6f) return true;
     const glm::vec3 dir = d / len;
-    if (physics_) {
-        const PhysicsWorld::RayHit h = physics_->raycast(eye + dir * 0.5f, dir, reach - 0.5f);
+    if (eng.physics_) {
+        const PhysicsWorld::RayHit h = eng.physics_->raycast(eye + dir * 0.5f, dir, reach - 0.5f);
         if (h.hit) { if (blocked_at) *blocked_at = h.distance + 0.5f; return false; }
     }
     // the ground (the physics has it only near the player): a hill between the two
@@ -95,8 +99,8 @@ bool VulkanEngine::aim_assist_sight(glm::vec3 eye, glm::vec3 at, float radius, f
     const float far_s = std::min(reach, 900.0f);
     while (s < far_s) {
         const glm::vec3 p = eye + dir * s;
-        const float g = (std::abs(p.x) < 1022.0f && std::abs(p.z) < 1022.0f) ? sample_terrain_height(p.x, p.z)
-                                                                              : world_ground_height(p.x, p.z, rt_.water_level, 6);
+        const float g = (std::abs(p.x) < 1022.0f && std::abs(p.z) < 1022.0f) ? eng.sample_terrain_height(p.x, p.z)
+                                                                              : world_ground_height(p.x, p.z, eng.rt_.water_level, 6);
         if (p.y < g - 0.15f) { if (blocked_at) *blocked_at = s; return false; }
         s += step;
         step = std::min(step * 1.1f, 10.0f);
@@ -105,33 +109,33 @@ bool VulkanEngine::aim_assist_sight(glm::vec3 eye, glm::vec3 at, float radius, f
 }
 
 // FRICTION: what the look stick's turn is multiplied by this frame (worked out by the last tick).
-float VulkanEngine::aim_assist_look_scale() const { return g_aa.on ? g_aa.scale : 1.0f; }
+float CombatSys::aim_assist_look_scale() const { return g_aa.on ? g_aa.scale : 1.0f; }
 
-void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
+void CombatSys::aim_assist_tick(const InputFrame& in, float dt) {
     AimAssistState& S = g_aa;
-    const int strength = std::clamp(input_.pad_aim_assist, 0, 3);
-    const bool rifle = weapon_ == 2 || weapon_ == 4;
-    S.on = state_ == State::Playing && in_using_pad_ && strength > 0 && game_.weapons_enabled && gun_in_hand() && !terrain_edit_mode_ &&
-           !fly_mode_ && !jeep_driving() && !pilot_flying() && !boat_driving() && !sleep_busy();
+    const int strength = std::clamp(eng.input_.pad_aim_assist, 0, 3);
+    const bool rifle = eng.weapon_ == 2 || eng.weapon_ == 4;
+    S.on = eng.state_ == State::Playing && eng.in_using_pad_ && strength > 0 && eng.game_.weapons_enabled && eng.gun_in_hand() && !eng.terrain_edit_mode_ &&
+           !eng.fly_mode_ && !eng.jeep_driving() && !eng.sys<PilotSys>().pilot_flying() && !eng.sys<SpeedboatsSys>().boat_driving() && !eng.sys<RestSys>().sleep_busy();
     S.scale = 1.0f;
     const char* test = test_mode();
     // the test's own target: where it is now (it walks whether or not the assist is on)
-    if (test && state_ == State::Playing && (!std::strncmp(test, "walk", 4) || !std::strncmp(test, "wall", 4))) {
-        if (!S.syn_set && frame_number_ >= 30) {
-            const glm::vec3 eye = player_.eye_position();
-            const glm::vec3 fw(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
+    if (test && eng.state_ == State::Playing && (!std::strncmp(test, "walk", 4) || !std::strncmp(test, "wall", 4))) {
+        if (!S.syn_set && eng.frame_number_ >= 30) {
+            const glm::vec3 eye = eng.player_.eye_position();
+            const glm::vec3 fw(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw));
             S.syn_right = glm::vec3(-fw.z, 0.0f, fw.x);
             float ahead = 18.0f;
             if (test[2] == 'l' && test[3] == 'k') { if (const char* c = std::strchr(test, ',')) ahead = std::max(3.0f, float(std::atof(c + 1))); }
             else {
                 // behind the first solid thing along the view
                 float hit = 60.0f;
-                if (float b = 0.0f; !aim_assist_sight(eye, eye + player_.forward() * 60.0f, 0.0f, &b)) hit = b;
+                if (float b = 0.0f; !aim_assist_sight(eye, eye + eng.player_.forward() * 60.0f, 0.0f, &b)) hit = b;
                 ahead = hit + 4.0f;
                 S.syn_right = glm::vec3(0.0f);
                 log::infof("[pad] aim assist test: the target stands %.1f m ahead, 4 m behind what is solid at %.1f m", double(ahead), double(hit));
             }
-            S.syn_origin = eye + (test[2] == 'l' && test[3] == 'k' ? fw : player_.forward()) * ahead - glm::vec3(0.0f, 0.25f, 0.0f);
+            S.syn_origin = eye + (test[2] == 'l' && test[3] == 'k' ? fw : eng.player_.forward()) * ahead - glm::vec3(0.0f, 0.25f, 0.0f);
             S.syn_set = true; S.syn_t = 0.0f;
         }
         if (S.syn_set) {
@@ -144,18 +148,18 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
         }
     }
     if (!S.on) {
-        S.tracker.reset(); S.snap.stop(); S.pick = aim::Pick{}; S.was_aim = body_aim_;
+        S.tracker.reset(); S.snap.stop(); S.pick = aim::Pick{}; S.was_aim = eng.body_aim_;
         return;
     }
     S.tuning = aim::tuning(strength, rifle ? aim::Weapon::Rifle : aim::Weapon::Laser);
     const aim::Tuning& T = S.tuning;
-    S.zoom = glm::clamp(std::tan(glm::radians(view_fov_deg_) * 0.5f) / std::tan(glm::radians(rt_.fov_vertical_deg()) * 0.5f), 0.1f, 1.0f);
-    const glm::vec3 eye = player_.eye_position();
+    S.zoom = glm::clamp(std::tan(glm::radians(eng.view_fov_deg_) * 0.5f) / std::tan(glm::radians(eng.rt_.fov_vertical_deg()) * 0.5f), 0.1f, 1.0f);
+    const glm::vec3 eye = eng.player_.eye_position();
 
     // ---- who is a target ----
     S.targets.clear();
-    if (net_ && mp_) {
-        for (const MpAvatar& a : mp_->avatars) {
+    if (eng.net_ && eng.mp_) {
+        for (const MpAvatar& a : eng.mp_->avatars) {
             if (a.id == 0 || !a.present || a.die || a.dying_t >= 0.0f) continue;
             aim::Target t;
             t.id = kIdPlayer | a.id; t.kind = aim::Kind::Person; t.hostile = true;
@@ -163,8 +167,8 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
             S.targets.push_back(t);
         }
     }
-    if (spacejet_ && game_.aircraft_enabled) {
-        for (const SpacejetFlight& f : spacejet_->flights) {
+    if (eng.spacejet_ && eng.game_.aircraft_enabled) {
+        for (const SpacejetFlight& f : eng.spacejet_->flights) {
             if (f.strike || f.dead || f.destroying) continue;
             aim::Target t;
             t.id = kIdJet | (f.id & 0x0FFFFFFFu); t.kind = aim::Kind::Aircraft; t.hostile = true;
@@ -173,7 +177,7 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
         }
     }
     if (test && !std::strcmp(test, "people")) {
-        for (const npc::View& v : npc_views_) {
+        for (const npc::View& v : eng.npc_views_) {
             if (v.kind != npc::Kind::Person || v.hidden) continue;
             aim::Target t;
             t.id = kIdPerson | v.id; t.kind = aim::Kind::Person; t.hostile = true;
@@ -204,8 +208,8 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
     const int n = int(S.targets.size());
 
     // ---- SNAP: the sights went up ----
-    if (body_aim_ && !S.was_aim && n > 0) {
-        const aim::Pick p = aim::pick(eye, player_.yaw, player_.pitch, S.targets.data(), n, T, T.snap_cone, S.zoom, visible);
+    if (eng.body_aim_ && !S.was_aim && n > 0) {
+        const aim::Pick p = aim::pick(eye, eng.player_.yaw, eng.player_.pitch, S.targets.data(), n, T, T.snap_cone, S.zoom, visible);
         S.snap.start(p, T);
         if (logging()) {
             if (p) log::infof("[pad] aim assist: sights up - snap toward a %s at %.1f m, %.2f deg off (turning %.2f deg over %.2f s)", kind_name(S.targets[size_t(p.index)].kind),
@@ -213,16 +217,16 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
             else log::infof("[pad] aim assist: sights up - nobody in the snap cone (%.0f deg)%s", double(glm::degrees(T.snap_cone)), p.blocked ? ", somebody there is not in sight" : "");
         }
     }
-    if (!body_aim_) S.snap.stop();
-    S.was_aim = body_aim_;
+    if (!eng.body_aim_) S.snap.stop();
+    S.was_aim = eng.body_aim_;
     {
         const glm::vec2 d = S.snap.step(dt);
-        player_.yaw += d.x; player_.pitch += d.y;
+        eng.player_.yaw += d.x; eng.player_.pitch += d.y;
     }
 
     // ---- the target under or near the reticle: FRICTION for the next turn of the stick, PULL now ----
     aim::Pick p;
-    if (n > 0) p = aim::pick(eye, player_.yaw, player_.pitch, S.targets.data(), n, T, std::max(T.friction_margin, T.pull_margin), S.zoom, visible);
+    if (n > 0) p = aim::pick(eye, eng.player_.yaw, eng.player_.pitch, S.targets.data(), n, T, std::max(T.friction_margin, T.pull_margin), S.zoom, visible);
     S.pick = p;
     glm::vec2 pulled(0.0f);
     if (p) {
@@ -230,12 +234,12 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
         S.scale = aim::friction(p, T, S.zoom);
         const bool active = in.move_x != 0.0f || in.move_y != 0.0f || in.look_x != 0.0f || in.look_y != 0.0f || in.fwd || in.back || in.left || in.right;
         pulled = S.tracker.pull(p, &S.target, eye, T, S.zoom, active, dt);
-        player_.yaw += pulled.x; player_.pitch += pulled.y;
+        eng.player_.yaw += pulled.x; eng.player_.pitch += pulled.y;
     } else {
         S.tracker.reset();
     }
     constexpr float kPitchCap = 1.5607963f;
-    player_.pitch = glm::clamp(player_.pitch, -kPitchCap, kPitchCap);
+    eng.player_.pitch = glm::clamp(eng.player_.pitch, -kPitchCap, kPitchCap);
 
     if (logging()) {
         S.log_t -= dt;
@@ -249,7 +253,7 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
             S.blocked_logged = p.blocked;
             float at = 0.0f;
             // (which one: the nearest to the reticle of those in the cone)
-            const aim::Pick q = aim::pick(eye, player_.yaw, player_.pitch, S.targets.data(), n, T, std::max(T.friction_margin, T.pull_margin), S.zoom, [](const aim::Target&) { return true; });
+            const aim::Pick q = aim::pick(eye, eng.player_.yaw, eng.player_.pitch, S.targets.data(), n, T, std::max(T.friction_margin, T.pull_margin), S.zoom, [](const aim::Target&) { return true; });
             if (q) aim_assist_sight(eye, S.targets[size_t(q.index)].pos, S.targets[size_t(q.index)].radius, &at);
             log::infof("[pad] aim assist: %d in the cone, none in sight (a %s at %.1f m, %.2f deg off: the line to it is blocked at %.1f m) - no help", p.blocked,
                        q ? kind_name(S.targets[size_t(q.index)].kind) : "target", double(q.dist), double(glm::degrees(q.ang)), double(at));
@@ -260,10 +264,10 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
 }
 
 // BEND: the direction the next shot leaves in, before the weapon's spread.
-glm::vec3 VulkanEngine::aim_assist_bend(glm::vec3 origin, glm::vec3 dir, bool rifle) {
+glm::vec3 CombatSys::aim_assist_bend(glm::vec3 origin, glm::vec3 dir, bool rifle) {
     const AimAssistState& S = g_aa;
     if (!S.on || !S.pick) return dir;
-    const float speed = std::max(10.0f, game_.bullet_speed) * (rifle ? kRifleSpeedScale : 1.0f);
+    const float speed = std::max(10.0f, eng.game_.bullet_speed) * (rifle ? kRifleSpeedScale : 1.0f);
     const glm::vec3 out = aim::bend(dir, origin, S.target, S.tuning, S.zoom, speed);
     if (logging() && glm::dot(out, dir) < 0.9999999f)
         log::infof("[pad] aim assist: shot bent %.2f deg onto the %s at %.1f m", double(glm::degrees(std::acos(std::min(1.0f, glm::dot(out, dir))))), kind_name(S.target.kind), double(S.pick.dist));
@@ -272,12 +276,12 @@ glm::vec3 VulkanEngine::aim_assist_bend(glm::vec3 origin, glm::vec3 dir, bool ri
 
 // The test's own target, as a frame on the screen (VIBE_TEST_AIMASSIST=walk / wall): amber while it
 // is the assist's target, grey otherwise.
-void VulkanEngine::aim_assist_hud() {
+void CombatSys::aim_assist_hud() {
     const AimAssistState& S = g_aa;
-    if (!S.syn_set || !imgui_initialized_ || state_ != State::Playing) return;
+    if (!S.syn_set || !eng.imgui_initialized_ || eng.state_ != State::Playing) return;
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     auto proj = [&](glm::vec3 w, ImVec2& out) {
-        const glm::vec4 cl = current_frame_view_.vp * glm::vec4(w, 1.0f);
+        const glm::vec4 cl = eng.current_frame_view_.vp * glm::vec4(w, 1.0f);
         if (cl.w < 0.2f) return false;
         out = ImVec2((cl.x / cl.w * 0.5f + 0.5f) * disp.x, (cl.y / cl.w * 0.5f + 0.5f) * disp.y);
         return true;

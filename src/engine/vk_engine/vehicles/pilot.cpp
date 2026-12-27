@@ -28,6 +28,15 @@
 // VIBE_TEST_PILOT_CAM=1 the view from behind; VIBE_PILOT_EYE=<x>,<y>,<z> the eye in the aircraft's frame
 // (right, up, ahead of its middle); VIBE_LOG_PILOT=1.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/air_defence.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/airfield.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/spacejets.h"
@@ -95,41 +104,41 @@ const CockpitMat kCockpitMats[] = {
 static bool pilot_online(const net::Session* s) { return s && (s->role() == net::Role::Host || s->role() == net::Role::Client); }
 static uint32_t pilot_my_id(const net::Session* s) { return pilot_online(s) ? s->id() : 1u; }
 
-VulkanEngine::SpacejetFlight* VulkanEngine::pilot_plane() {
-    if (!pilot_id_ || !spacejet_) return nullptr;
-    for (auto& f : spacejet_->flights) if (f.id == pilot_id_ && !f.dead && f.flyable) return &f;
+VulkanEngine::SpacejetFlight* PilotSys::pilot_plane() {
+    if (!eng.pilot_id_ || !eng.spacejet_) return nullptr;
+    for (auto& f : eng.spacejet_->flights) if (f.id == eng.pilot_id_ && !f.dead && f.flyable) return &f;
     return nullptr;
 }
-bool VulkanEngine::pilot_flying() const { return pilot_id_ != 0; }
-float VulkanEngine::pilot_view_roll() const { return pilot_id_ != 0 ? pilot_view_roll_ : 0.0f; }
+bool PilotSys::pilot_flying() const { return eng.pilot_id_ != 0; }
+float PilotSys::pilot_view_roll() const { return eng.pilot_id_ != 0 ? eng.pilot_view_roll_ : 0.0f; }
 
 namespace { constexpr int kPilotCams = 7; }      // (pilot_after: the cameras)
 
-void VulkanEngine::pilot_keep_planes() {
-    if (!spacejet_ || spacejet_->meshes.empty() || !globe::current().home) return;
-    const int n = std::min(airfield_flyable_count(), net::kMaxPlanes);
+void PilotSys::pilot_keep_planes() {
+    if (!eng.spacejet_ || eng.spacejet_->meshes.empty() || !globe::current().home) return;
+    const int n = std::min(eng.sys<AirfieldSys>().airfield_flyable_count(), net::kMaxPlanes);
     for (int i = 0; i < n; ++i) {
         bool have = false;
-        for (const auto& f : spacejet_->flights) if (f.flyable && f.plane == i && !f.dead) have = true;
+        for (const auto& f : eng.spacejet_->flights) if (f.flyable && f.plane == i && !f.dead) have = true;
         if (have) continue;
-        if (pilot_respawn_t_[i] > 0.0f) continue;
+        if (eng.pilot_respawn_t_[i] > 0.0f) continue;
         glm::vec3 pos, fwd; float gh = 1.5f;
-        if (!airfield_flyable_place(i, pos, fwd, gh)) continue;
+        if (!eng.sys<AirfieldSys>().airfield_flyable_place(i, pos, fwd, gh)) continue;
         SpacejetFlight f{};
         f.flyable = true; f.plane = i; f.mode = JetMode::Player; f.scale = kPlaneScale;
         f.pos = pos; f.fwd = fwd; f.up = glm::vec3(0.0f, 1.0f, 0.0f); f.speed = 0.0f;
         f.gear_up = 0.0f; f.on_wheels = true; f.thr = 0.0f; f.ab = 0.0f;
-        f.id = ++spacejet_->next_id;
+        f.id = ++eng.spacejet_->next_id;
         f.prev_pos = f.pos; f.prev_fwd = f.fwd; f.prev_up = f.up;
         f.fm.pos = pos; f.fm.fwd = fwd; f.fm.up = f.up; f.fm.vel = glm::vec3(0.0f); f.fm.on_ground = true;
         f.fc.gear_down = true; f.fc.brake = 1.0f;
-        spacejet_->flights.push_back(f);
+        eng.spacejet_->flights.push_back(f);
         if (p_log()) log::infof("[pilot] flyable aircraft %d on its stand at (%.1f, %.1f, %.1f)", i, pos.x, pos.y, pos.z);
     }
 }
 
-bool VulkanEngine::pilot_use() {
-    if (!spacejet_ || state_ != State::Playing) return false;
+bool PilotSys::pilot_use() {
+    if (!eng.spacejet_ || eng.state_ != State::Playing) return false;
     if (SpacejetFlight* f = pilot_plane()) {
         // Only a rolling aircraft locks the exit. A low jump can leave
         // too little time for the next Use press to inflate the canopy.
@@ -140,24 +149,24 @@ bool VulkanEngine::pilot_use() {
         const auto side = bail && right.y > .05f ? right : -right;
         glm::vec3 out = f->pos + side * (aircraft::trainer(f->plane) ? 5.55f : 4.0f);
         if (bail) out += f->up * 3.f + side * 3.f;
-        else out.y = car_ground(out.x, out.z) + 1.0f;
+        else out.y = eng.sys<CarGroundSys>().car_ground(out.x, out.z) + 1.0f;
         f->pilot = 0; f->hidden = false; f->fc.throttle = 0.0f; f->fc.afterburner = false; f->fc.brake = 1.0f;
-        pilot_id_ = 0; pilot_view_roll_ = 0.0f;
-        player_.position = out; player_.velocity = glm::vec3(0.0f); prev_player_position_ = out;
+        eng.pilot_id_ = 0; eng.pilot_view_roll_ = 0.0f;
+        eng.player_.position = out; eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = out;
         if (bail) {
-            player_.on_ground = false;
-            player_.velocity = f->fm.vel * std::min(1.f, 37.f / std::max(1.f,glm::length(f->fm.vel))) + side*3.f;
-            player_.yaw = std::atan2(f->fwd.x, -f->fwd.z);
+            eng.player_.on_ground = false;
+            eng.player_.velocity = f->fm.vel * std::min(1.f, 37.f / std::max(1.f,glm::length(f->fm.vel))) + side*3.f;
+            eng.player_.yaw = std::atan2(f->fwd.x, -f->fwd.z);
         }
-        player_.pitch = 0.0f;
+        eng.player_.pitch = 0.0f;
         log::infof("[pilot] out of aircraft %d at (%.1f, %.1f, %.1f)", f->plane, out.x, out.y, out.z);
         return true;
     }
-    if (jeep_driving() || jeep_ride_ >= 0 || boat_driving()) return false;
-    const glm::vec3 me = player_.position;
+    if (eng.jeep_driving() || eng.jeep_ride_ >= 0 || eng.sys<SpeedboatsSys>().boat_driving()) return false;
+    const glm::vec3 me = eng.player_.position;
     SpacejetFlight* best = nullptr; float bd = kBoardReach;
-    const uint32_t my = pilot_my_id(net_);
-    for (auto& f : spacejet_->flights) {
+    const uint32_t my = pilot_my_id(eng.net_);
+    for (auto& f : eng.spacejet_->flights) {
         if (!f.flyable || f.dead || f.destroying) continue;
         if (f.pilot == 2 && f.owner != my) continue;                                  // (another player sits in it)
         const float d = glm::distance(glm::vec2(f.pos.x, f.pos.z), glm::vec2(me.x, me.z));
@@ -169,17 +178,17 @@ bool VulkanEngine::pilot_use() {
     f.fm.pos = f.pos; f.fm.fwd = f.fwd; f.fm.up = f.up;
     if (!f.fm.on_ground && glm::length(f.fm.vel) < 1.0f) f.fm.vel = f.fwd * f.speed;
     f.fc = flight::Controls{}; f.fc.gear_down = f.gear_up < 0.5f;
-    pilot_id_ = f.id; pilot_throttle_ = 0.0f; pilot_stick_[0] = pilot_stick_[1] = 0.0f; pilot_gear_ = f.fc.gear_down;
+    eng.pilot_id_ = f.id; eng.pilot_throttle_ = 0.0f; eng.pilot_stick_[0] = eng.pilot_stick_[1] = 0.0f; eng.pilot_gear_ = f.fc.gear_down;
     // (VIBE_TEST_PILOT_CAM=n: start in camera n; set to anything else it is 1, as it was)
-    { const char* e = std::getenv("VIBE_TEST_PILOT_CAM"); pilot_cam_ = e ? ((e[0] >= '0' && e[0] <= '9') ? (e[0] - '0') % kPilotCams : 1) : 0; }
-    fly_mode_ = false;
+    { const char* e = std::getenv("VIBE_TEST_PILOT_CAM"); eng.pilot_cam_ = e ? ((e[0] >= '0' && e[0] <= '9') ? (e[0] - '0') % kPilotCams : 1) : 0; }
+    eng.fly_mode_ = false;
     log::infof("[pilot] in aircraft %d (flight %u) at (%.1f, %.1f, %.1f)", f.plane, f.id, f.pos.x, f.pos.y, f.pos.z);
     return true;
 }
 
-void VulkanEngine::pilot_tick(InputFrame& in, float dt) {
+void PilotSys::pilot_tick(InputFrame& in, float dt) {
     pilot_net_receive();
-    for (float& t : pilot_respawn_t_) t = std::max(0.0f, t - dt);
+    for (float& t : eng.pilot_respawn_t_) t = std::max(0.0f, t - dt);
     pilot_keep_planes();
     // VIBE_TEST_PILOT=<frame>[,<auto>[,<plane>]]: into flyable aircraft <plane> (default 0; -1: the
     // parked one nearest the player) at that frame (tests). auto 2: it taxis from its stand onto the
@@ -188,65 +197,65 @@ void VulkanEngine::pilot_tick(InputFrame& in, float dt) {
     static int t_at = -1, t_auto = 0, t_plane = 0;
     static bool t_init = false;
     if (!t_init) { t_init = true; if (const char* s = std::getenv("VIBE_TEST_PILOT")) std::sscanf(s, "%d,%d,%d", &t_at, &t_auto, &t_plane); }
-    if (t_at >= 0 && int(frame_number_) == t_at && !pilot_flying() && spacejet_) {
+    if (t_at >= 0 && int(eng.frame_number_) == t_at && !pilot_flying() && eng.spacejet_) {
         SpacejetFlight* pick = nullptr; float bd = 1e30f;
-        for (auto& f : spacejet_->flights) {
+        for (auto& f : eng.spacejet_->flights) {
             if (!f.flyable || f.dead || f.pilot != 0) continue;
-            const float d = t_plane < 0 ? glm::distance(f.pos, player_.position) : (f.plane == t_plane ? 0.0f : 1e30f);
+            const float d = t_plane < 0 ? glm::distance(f.pos, eng.player_.position) : (f.plane == t_plane ? 0.0f : 1e30f);
             if (d < bd) { bd = d; pick = &f; }
         }
-        if (pick) player_.position = pick->pos - glm::cross(pick->fwd, pick->up) * 3.0f;
+        if (pick) eng.player_.position = pick->pos - glm::cross(pick->fwd, pick->up) * 3.0f;
         const bool ok = pilot_use();
         if (ok && t_auto == 3) if (SpacejetFlight* af = pilot_plane()) {
             const float mx = 0.5f * (airfield::kRwyX0 + airfield::kRwyX1);
                         const char* tcl = std::getenv("VIBE_TEST_PILOT_CLIMB");      // VIBE_TEST_PILOT_CLIMB=<y0>,<y1>,<frames>: with VIBE_TEST_PILOT=<f>,3 the aircraft starts at height y0 and the test autopilot climbs evenly to y1 at ~90 m/s
-            const float y0 = tcl ? float(std::atof(tcl)) : car_ground(mx, airfield::kRwyZ) + 300.0f;
+            const float y0 = tcl ? float(std::atof(tcl)) : eng.sys<CarGroundSys>().car_ground(mx, airfield::kRwyZ) + 300.0f;
             af->fm.pos = af->pos = glm::vec3(mx, y0, airfield::kRwyZ);
             af->fm.fwd = af->fwd = glm::vec3(1.0f, 0.0f, 0.0f); af->fm.up = af->up = glm::vec3(0.0f, 1.0f, 0.0f);
             af->fm.vel = af->fm.fwd * 90.0f; af->fm.on_ground = false;
-            pilot_throttle_ = 0.8f; pilot_gear_ = false;
+            eng.pilot_throttle_ = 0.8f; eng.pilot_gear_ = false;
             log::infof("[pilot] test: in the air, 300 m over the runway at 90 m/s - the controls are the player's");
         }
         log::infof("[pilot] test: boarding aircraft %d -> %d", pick ? pick->plane : -1, int(ok));
     }
     SpacejetFlight* f = pilot_plane();
-    if (pilot_id_ && !f) {                                   // (lost: it crashed, or went - the player is on foot again where it was)
-        pilot_id_ = 0; pilot_view_roll_ = 0.0f;
+    if (eng.pilot_id_ && !f) {                                   // (lost: it crashed, or went - the player is on foot again where it was)
+        eng.pilot_id_ = 0; eng.pilot_view_roll_ = 0.0f;
     }
     if (!f) return;
     // ---- the controls ----
     const bool pad = in.using_pad;
-    if (pad) { pilot_stick_[0] = in.look_x; pilot_stick_[1] = in.look_y; }
+    if (pad) { eng.pilot_stick_[0] = in.look_x; eng.pilot_stick_[1] = in.look_y; }
     else {
         const float k = 0.0035f;
-        pilot_stick_[0] = glm::clamp(pilot_stick_[0] + float(in.mouse_dx) * k, -1.0f, 1.0f);
-        pilot_stick_[1] = glm::clamp(pilot_stick_[1] + float(in.mouse_dy) * k, -1.0f, 1.0f);       // (mouse back: the nose up)
+        eng.pilot_stick_[0] = glm::clamp(eng.pilot_stick_[0] + float(in.mouse_dx) * k, -1.0f, 1.0f);
+        eng.pilot_stick_[1] = glm::clamp(eng.pilot_stick_[1] + float(in.mouse_dy) * k, -1.0f, 1.0f);       // (mouse back: the nose up)
         const float spring = std::exp(-dt * 2.2f);
-        pilot_stick_[0] *= spring; pilot_stick_[1] *= spring;
+        eng.pilot_stick_[0] *= spring; eng.pilot_stick_[1] *= spring;
     }
     float thr_in = (in.fwd ? 1.0f : 0.0f) - (in.back ? 1.0f : 0.0f) + in.move_y;
-    pilot_throttle_ = glm::clamp(pilot_throttle_ + thr_in * 0.45f * dt, 0.0f, 1.0f);
+    eng.pilot_throttle_ = glm::clamp(eng.pilot_throttle_ + thr_in * 0.45f * dt, 0.0f, 1.0f);
     const float yaw_in = glm::clamp((in.right ? 1.0f : 0.0f) - (in.left ? 1.0f : 0.0f) + in.move_x, -1.0f, 1.0f);
-    if (in.reload && !pilot_prev_gear_key_ && !f->fm.on_ground) pilot_gear_ = !pilot_gear_;
-    if (f->fm.on_ground && !f->fm.belly) pilot_gear_ = true;      // (on its belly the gear stays where it is: air_combat.cpp)
-    pilot_prev_gear_key_ = in.reload;
+    if (in.reload && !eng.pilot_prev_gear_key_ && !f->fm.on_ground) eng.pilot_gear_ = !eng.pilot_gear_;
+    if (f->fm.on_ground && !f->fm.belly) eng.pilot_gear_ = true;      // (on its belly the gear stays where it is: air_combat.cpp)
+    eng.pilot_prev_gear_key_ = in.reload;
     // THE NEXT CAMERA: the middle mouse button, or the camera key (kPilotCams of them, pilot_after)
-    if ((in.cam_key && !pilot_prev_cam_key_) || (in.mid_mouse && !pilot_prev_mid_)) pilot_cam_ = (pilot_cam_ + 1) % kPilotCams;
-    pilot_prev_cam_key_ = in.cam_key; pilot_prev_mid_ = in.mid_mouse;
+    if ((in.cam_key && !eng.pilot_prev_cam_key_) || (in.mid_mouse && !eng.pilot_prev_mid_)) eng.pilot_cam_ = (eng.pilot_cam_ + 1) % kPilotCams;
+    eng.pilot_prev_cam_key_ = in.cam_key; eng.pilot_prev_mid_ = in.mid_mouse;
     // L: THE LIGHTS (2026-11-29, the owner: "enable 'l' lighting on aircraft" - as in a car): the
     // landing light under the nose, and the navigation lights - red on the left wing tip, green
     // on the right, white on the tail. (jeep.cpp pilot_landing_light, pilot_nav_lights)
     {
-        const bool l = glfwGetKey(window_->handle(), GLFW_KEY_L) == GLFW_PRESS;
-        if (l && !pilot_prev_l_) pilot_lights_ = !pilot_lights_;
-        pilot_prev_l_ = l;
-        if (static const bool tl = std::getenv("VIBE_TEST_PILOT_LIGHTS") != nullptr; tl) pilot_lights_ = true;
+        const bool l = glfwGetKey(eng.window_->handle(), GLFW_KEY_L) == GLFW_PRESS;
+        if (l && !eng.pilot_prev_l_) eng.pilot_lights_ = !eng.pilot_lights_;
+        eng.pilot_prev_l_ = l;
+        if (static const bool tl = std::getenv("VIBE_TEST_PILOT_LIGHTS") != nullptr; tl) eng.pilot_lights_ = true;
     }
     flight::Controls& c = f->fc;
-    c.roll = pilot_stick_[0]; c.pitch = pilot_stick_[1]; c.yaw = yaw_in;
-    c.throttle = pilot_throttle_; c.afterburner = in.sprint && pilot_throttle_ > 0.95f;
-    c.brake = in.jump ? 1.0f : 0.0f; c.gear_down = pilot_gear_;
-    air_input(in, *f, dt);      // (the afterburner, flaps, the gun, bombs, flares, the controller's buttons: air_combat.cpp)
+    c.roll = eng.pilot_stick_[0]; c.pitch = eng.pilot_stick_[1]; c.yaw = yaw_in;
+    c.throttle = eng.pilot_throttle_; c.afterburner = in.sprint && eng.pilot_throttle_ > 0.95f;
+    c.brake = in.jump ? 1.0f : 0.0f; c.gear_down = eng.pilot_gear_;
+    eng.sys<AirDefenceSys>().air_input(in, *f, dt);      // (the afterburner, flaps, the gun, bombs, flares, the controller's buttons: air_combat.cpp)
     // the test's autopilot: full power, rotate at take-off speed, gear up at 30 m, level off at 150 m
     // (auto 2: first the taxi from the stand - steered at a point on the runway's centre line, ~9 m/s -
     //  then, lined up on it, the same take-off along it)
@@ -265,16 +274,16 @@ void VulkanEngine::pilot_tick(InputFrame& in, float dt) {
         c.yaw = glm::clamp(2.5f * std::atan2(glm::dot(to, rh), glm::dot(to, fh)), -1.0f, 1.0f);
         if (tx_phase == 0) {
             const float sp = glm::length(f->fm.vel);
-            c.throttle = pilot_throttle_ = sp < 8.0f ? 0.6f : 0.0f; c.afterburner = false;
+            c.throttle = eng.pilot_throttle_ = sp < 8.0f ? 0.6f : 0.0f; c.afterburner = false;
             c.brake = sp > 11.0f ? 0.6f : 0.0f; c.roll = c.pitch = 0.0f;
             taxiing = true;
         }
     }
     if (ta && !taxiing) {
-        const float sp = glm::length(f->fm.vel), h = f->fm.pos.y - car_ground(f->fm.pos.x, f->fm.pos.z);
-        c.throttle = pilot_throttle_ = 1.0f; c.afterburner = h < 150.0f; c.brake = 0.0f; c.roll = 0.0f;
+        const float sp = glm::length(f->fm.vel), h = f->fm.pos.y - eng.sys<CarGroundSys>().car_ground(f->fm.pos.x, f->fm.pos.z);
+        c.throttle = eng.pilot_throttle_ = 1.0f; c.afterburner = h < 150.0f; c.brake = 0.0f; c.roll = 0.0f;
         c.pitch = f->fm.on_ground ? (sp > 1.15f * flight::stall_speed(flight::for_stand(f->plane)) ? 0.55f : 0.0f) : (h < 150.0f ? 0.25f : -0.1f * std::asin(glm::clamp(f->fm.fwd.y, -1.0f, 1.0f)) * 10.0f);
-        if (h > 30.0f) pilot_gear_ = c.gear_down = false;
+        if (h > 30.0f) eng.pilot_gear_ = c.gear_down = false;
         if (!f->fm.on_ground && ta == 2) c.yaw = 0.0f;
         if (aircraft::trainer(f->plane) && !f->fm.on_ground) flight::trainer_climb(f->fm, c, h);
     }
@@ -284,30 +293,30 @@ void VulkanEngine::pilot_tick(InputFrame& in, float dt) {
     if (static const char* tcl = std::getenv("VIBE_TEST_PILOT_CLIMB"); tcl && t_auto == 3 && t_at >= 0) {      // VIBE_TEST_PILOT_CLIMB=<y0>,<y1>,<frames>: with VIBE_TEST_PILOT=<f>,3 the test autopilot climbs evenly from y0 to y1 at ~90 m/s
         static const glm::vec3 cl = [] { glm::vec3 v(100.0f, 500.0f, 6000.0f); std::sscanf(std::getenv("VIBE_TEST_PILOT_CLIMB"), "%f,%f,%f", &v.x, &v.y, &v.z); return v; }();
         const float fr = std::max(cl.z, 1.0f);
-        const float k = glm::clamp((float(frame_number_) - float(t_at)) / fr, 0.0f, 1.0f);
+        const float k = glm::clamp((float(eng.frame_number_) - float(t_at)) / fr, 0.0f, 1.0f);
         const float sp = std::max(glm::length(f->fm.vel), 1.0f);
         const float want_vy = (k < 1.0f ? (cl.y - cl.x) / fr * 60.0f : 0.0f) + 0.5f * (glm::mix(cl.x, cl.y, k) - f->fm.pos.y);
         const float gamma_want = std::asin(glm::clamp(want_vy / sp, -0.3f, 0.3f));
         const float gamma = std::asin(glm::clamp(f->fm.vel.y / sp, -1.0f, 1.0f));
         c.pitch = glm::clamp(3.0f * (gamma_want - gamma), -0.6f, 0.6f);
         c.roll = 0.0f; c.yaw = 0.0f; c.afterburner = false; c.brake = 0.0f;
-        c.throttle = pilot_throttle_ = glm::clamp(0.7f + 0.05f * (90.0f - sp), 0.2f, 1.0f);
-        pilot_gear_ = c.gear_down = false;
+        c.throttle = eng.pilot_throttle_ = glm::clamp(0.7f + 0.05f * (90.0f - sp), 0.2f, 1.0f);
+        eng.pilot_gear_ = c.gear_down = false;
     }
     // VIBE_TEST_PILOT_ROLL=<frame>,<stick>,<frames>: from that frame the roll stick is held that far over (-1 .. 1) for that many frames -
     // a roll flown under the test autopilot (video captures of the flown aircraft)
     if (static const char* trl = std::getenv("VIBE_TEST_PILOT_ROLL"); trl) {      // VIBE_TEST_PILOT_ROLL=<frame>,<stick>,<frames>: the test autopilot holds the roll stick over for that long
         static const glm::vec3 rl = [] { glm::vec3 v(0.0f, 1.0f, 90.0f); std::sscanf(std::getenv("VIBE_TEST_PILOT_ROLL"), "%f,%f,%f", &v.x, &v.y, &v.z); return v; }();
-        if (float(frame_number_) >= rl.x && float(frame_number_) < rl.x + rl.z) c.roll = glm::clamp(rl.y, -1.0f, 1.0f);
+        if (float(eng.frame_number_) >= rl.x && float(eng.frame_number_) < rl.x + rl.z) c.roll = glm::clamp(rl.y, -1.0f, 1.0f);
     }
     if (aircraft::trainer(f->plane)) {
-        pilot_gear_ = c.gear_down = true;
+        eng.pilot_gear_ = c.gear_down = true;
         c.afterburner = false;
     }
-    if (static const bool tp = std::getenv("VIBE_TEST_PAD") != nullptr; tp && frame_number_ % 30 == 0)      // (the synthetic controller's test: what the aircraft made of it - window.cpp)
+    if (static const bool tp = std::getenv("VIBE_TEST_PAD") != nullptr; tp && eng.frame_number_ % 30 == 0)      // (the synthetic controller's test: what the aircraft made of it - window.cpp)
         log::infof("[pad] aircraft: stick pitch %+.2f roll %+.2f rudder %+.2f throttle %.2f afterburner %d brakes %.0f gear %s lights %d view %d -> %.0f km/h, %.0f m up, nose %+.0f deg, bank %+.0f deg",
-                   double(c.pitch), double(c.roll), double(c.yaw), double(c.throttle), int(c.afterburner), double(c.brake), c.gear_down ? "down" : "up", int(pilot_lights_), pilot_cam_,
-                   double(glm::length(f->fm.vel) * 3.6f), double(f->fm.pos.y - car_ground(f->fm.pos.x, f->fm.pos.z)),
+                   double(c.pitch), double(c.roll), double(c.yaw), double(c.throttle), int(c.afterburner), double(c.brake), c.gear_down ? "down" : "up", int(eng.pilot_lights_), eng.pilot_cam_,
+                   double(glm::length(f->fm.vel) * 3.6f), double(f->fm.pos.y - eng.sys<CarGroundSys>().car_ground(f->fm.pos.x, f->fm.pos.z)),
                    double(glm::degrees(std::asin(glm::clamp(f->fm.fwd.y, -1.0f, 1.0f)))),
                    double(glm::degrees(std::asin(glm::clamp(glm::dot(glm::normalize(glm::cross(f->fm.fwd, f->fm.up)), glm::vec3(0.0f, -1.0f, 0.0f)), -1.0f, 1.0f)))));
     // the player's own body does nothing while flying
@@ -318,8 +327,8 @@ void VulkanEngine::pilot_tick(InputFrame& in, float dt) {
     in.cam_key = false; in.fly_key = false; in.reload = false;
 }
 
-void VulkanEngine::pilot_fly(SpacejetFlight& f, float dt) {
-    const uint32_t my = pilot_my_id(net_);
+void PilotSys::pilot_fly(SpacejetFlight& f, float dt) {
+    const uint32_t my = pilot_my_id(eng.net_);
     const bool mine = f.owner == 0 || f.owner == my;
     if (!mine) {
         // ANOTHER MACHINE'S: towards its last state, carried on along its velocity since (mode_t: the age)
@@ -342,13 +351,13 @@ void VulkanEngine::pilot_fly(SpacejetFlight& f, float dt) {
         return;
     }
     flight::Airframe a = flight::for_stand(f.plane);
-    a.gear_h = (spacejet_ ? spacejet_->half_h : 0.6f) * f.scale + 0.02f;
-    { glm::vec3 p, fw; float gh; if (airfield_flyable_place(std::max(f.plane, 0), p, fw, gh)) a.gear_h = gh; }
-    const float wl0 = rt_.water_level;
+    a.gear_h = (eng.spacejet_ ? eng.spacejet_->half_h : 0.6f) * f.scale + 0.02f;
+    { glm::vec3 p, fw; float gh; if (eng.sys<AirfieldSys>().airfield_flyable_place(std::max(f.plane, 0), p, fw, gh)) a.gear_h = gh; }
+    const float wl0 = eng.rt_.water_level;
     flight::Ground g;
-    g.height = [this, wl0](float x, float z) { return std::max(car_ground(x, z), wl0 + water_level_off(x, z)); };
-    g.water = [this, wl0](float x, float z) { return car_ground(x, z) < wl0 + water_level_off(x, z) - 0.05f; };
-    air_airframe(f, a);         // (its damage, the flaps, the gear's travel: air_combat.cpp)
+    g.height = [this, wl0](float x, float z) { return std::max(eng.sys<CarGroundSys>().car_ground(x, z), wl0 + water_level_off(x, z)); };
+    g.water = [this, wl0](float x, float z) { return eng.sys<CarGroundSys>().car_ground(x, z) < wl0 + water_level_off(x, z) - 0.05f; };
+    eng.sys<AirDefenceSys>().air_airframe(f, a);         // (its damage, the flaps, the gear's travel: air_combat.cpp)
     const int n = std::max(1, int(std::ceil(dt * 120.0f)));
     for (int i = 0; i < n && !f.fm.crashed; ++i) flight::step(f.fm, f.fc, a, g, dt / float(n));
     // VIBE_TEST_PILOT_PATH=<m/s>;<h1>,<h2>,..;x,z;x,z;..: the flown aircraft is carried round the points (a closed
@@ -363,9 +372,9 @@ void VulkanEngine::pilot_fly(SpacejetFlight& f, float dt) {
             if (c) for (const char* s = c + 1; *s && *s != ';';) { hs.push_back(float(std::atof(s))); while (*s && *s != ',' && *s != ';') ++s; if (*s == ',') ++s; }
             for (c = c ? std::strchr(c + 1, ';') : nullptr; c; c = std::strchr(c + 1, ';')) { glm::vec2 p(0.0f); if (std::sscanf(c + 1, "%f,%f", &p.x, &p.y) == 2) pts.push_back(p); }
             if (!hs.empty() && pts.size() >= 2) {
-                lap = 0; at = glm::vec3(pts[0].x, rt_.water_level + hs[0], pts[0].y); wp = 1;
+                lap = 0; at = glm::vec3(pts[0].x, eng.rt_.water_level + hs[0], pts[0].y); wp = 1;
                 yaw = std::atan2(pts[1].x - pts[0].x, -(pts[1].y - pts[0].y));
-                log::infof("[path] lap 0 at %.0f m starts at frame %llu", double(hs[0]), static_cast<unsigned long long>(frame_number_));
+                log::infof("[path] lap 0 at %.0f m starts at frame %llu", double(hs[0]), static_cast<unsigned long long>(eng.frame_number_));
             }
         }
         if (lap >= 0 && lap < int(hs.size())) {
@@ -373,8 +382,8 @@ void VulkanEngine::pilot_fly(SpacejetFlight& f, float dt) {
             const glm::vec2 d = pts[size_t(wp)] - glm::vec2(p.x, p.z);
             if (glm::length(d) < 260.0f) {
                 if (wp == 0) {
-                    if (++lap >= int(hs.size())) { log::infof("[path] done at frame %llu", static_cast<unsigned long long>(frame_number_)); opts_.max_frames = int(frame_number_) + 3; }
-                    else log::infof("[path] lap %d at %.0f m starts at frame %llu", lap, double(hs[size_t(lap)]), static_cast<unsigned long long>(frame_number_));
+                    if (++lap >= int(hs.size())) { log::infof("[path] done at frame %llu", static_cast<unsigned long long>(eng.frame_number_)); eng.opts_.max_frames = int(eng.frame_number_) + 3; }
+                    else log::infof("[path] lap %d at %.0f m starts at frame %llu", lap, double(hs[size_t(lap)]), static_cast<unsigned long long>(eng.frame_number_));
                 }
                 wp = (wp + 1) % int(pts.size());
             }
@@ -382,7 +391,7 @@ void VulkanEngine::pilot_fly(SpacejetFlight& f, float dt) {
             while (turn > 3.14159265f) turn -= 6.2831853f;
             while (turn < -3.14159265f) turn += 6.2831853f;
             yaw += glm::clamp(turn, -1.0f * dt, 1.0f * dt);
-            const float hy = rt_.water_level + hs[size_t(std::min(lap, int(hs.size()) - 1))];
+            const float hy = eng.rt_.water_level + hs[size_t(std::min(lap, int(hs.size()) - 1))];
             const float vy = glm::clamp((hy - p.y) * 0.5f, -80.0f, 80.0f);
             const glm::vec3 vel(std::sin(yaw) * v, vy, -std::cos(yaw) * v);
             at = p + vel * dt; f.fm.pos = at; f.fm.vel = vel; f.fm.fwd = glm::normalize(vel);
@@ -396,39 +405,39 @@ void VulkanEngine::pilot_fly(SpacejetFlight& f, float dt) {
             const glm::vec3 p = f.fm.pos;
             return p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && p.y > b.min.y && p.y < b.max.y;
         };
-        for (const auto& b : world_.aabbs) if (inside(b)) { f.fm.crashed = true; break; }
-        if (!f.fm.crashed) for (const auto& b : pkg_colliders()) if (inside(b)) { f.fm.crashed = true; break; }
-        if (!f.fm.crashed && power_wire_hit(f.fm.pos, 3.0f)) f.fm.crashed = true;       // (a power line's conductors: power_lines.cpp)
+        for (const auto& b : eng.world_.aabbs) if (inside(b)) { f.fm.crashed = true; break; }
+        if (!f.fm.crashed) for (const auto& b : eng.sys<PackagesSys>().pkg_colliders()) if (inside(b)) { f.fm.crashed = true; break; }
+        if (!f.fm.crashed && eng.sys<RoadFurnitureSys>().power_wire_hit(f.fm.pos, 3.0f)) f.fm.crashed = true;       // (a power line's conductors: power_lines.cpp)
     }
-    air_after_fly(f, dt);       // (a belly's scrape, shot down: air_combat.cpp)
+    eng.sys<AirDefenceSys>().air_after_fly(f, dt);       // (a belly's scrape, shot down: air_combat.cpp)
     f.pos = f.fm.pos; f.fwd = f.fm.fwd; f.up = f.fm.up;
     f.speed = glm::length(f.fm.vel);
     f.turn_g = std::max(0.0f, f.fm.g_load - 1.0f);
     f.gear_up += glm::clamp((f.fc.gear_down ? 0.0f : 1.0f) - f.gear_up, -dt / 3.0f, dt / 3.0f);
     if (f.fm.crashed && !f.dead) {
         // THE CRASH: the blast where it went in, more along its way; the pilot thrown clear (the blast hurts)
-        spawn_explosion(f.pos, 2.3f, true);
+        eng.sys<SmokeSys>().spawn_explosion(f.pos, 2.3f, true);
         glm::vec3 hv(f.fm.vel.x, 0.0f, f.fm.vel.z);
         const glm::vec3 hd = glm::length(hv) > 1.0f ? glm::normalize(hv) : f.fwd;
         for (int k = 1; k <= 2; ++k) {
             glm::vec3 p = f.pos + hd * (9.0f * float(k));
-            p.y = car_ground(p.x, p.z);
-            pending_booms_.push_back({ p, 1.0f, true, 0.3f * float(k) });
+            p.y = eng.sys<CarGroundSys>().car_ground(p.x, p.z);
+            eng.pending_booms_.push_back({ p, 1.0f, true, 0.3f * float(k) });
         }
         log::infof("[pilot] aircraft %d crashed at (%.0f, %.0f, %.0f), %.0f m/s, coming down at %.1f m/s", f.plane, f.pos.x, f.pos.y, f.pos.z, f.speed, double(f.fm.impact));
         if (f.pilot == 1) {
             glm::vec3 out = f.pos - hd * 6.0f;
-            out.y = car_ground(out.x, out.z) + 1.2f;
-            player_.position = out; player_.velocity = glm::vec3(0.0f); prev_player_position_ = out;
-            pilot_id_ = 0; pilot_view_roll_ = 0.0f;
+            out.y = eng.sys<CarGroundSys>().car_ground(out.x, out.z) + 1.2f;
+            eng.player_.position = out; eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = out;
+            eng.pilot_id_ = 0; eng.pilot_view_roll_ = 0.0f;
         }
-        if (pilot_online(net_) && f.plane >= 0) {
+        if (pilot_online(eng.net_) && f.plane >= 0) {
             net::PlaneState s; s.plane = uint8_t(f.plane); s.flags = net::kPlaneCrashed;
             for (int k = 0; k < 3; ++k) { s.p[k] = f.pos[k]; s.fwd[k] = f.fwd[k]; s.up[k] = f.up[k]; }
-            net_->send_plane(s);
+            eng.net_->send_plane(s);
         }
         f.dead = true; f.hidden = false;
-        if (f.plane >= 0 && f.plane < net::kMaxPlanes) pilot_respawn_t_[f.plane] = kRespawn;
+        if (f.plane >= 0 && f.plane < net::kMaxPlanes) eng.pilot_respawn_t_[f.plane] = kRespawn;
     }
 }
 
@@ -569,26 +578,26 @@ struct RegionalAudio {
 RegionalAudio g_regional_audio;
 }  // namespace
 
-void VulkanEngine::pilot_audio_stop() {
-    g_regional_audio.stop(world_sound_.get());
-    if (world_sound_) for (auto& kv : g_jet_voices) world_sound_->stream_stop(kv.second.snd);
-    if (world_sound_ && g_air_snd) world_sound_->stream_stop(g_air_snd);
+void PilotSys::pilot_audio_stop() {
+    g_regional_audio.stop(eng.world_sound_.get());
+    if (eng.world_sound_) for (auto& kv : g_jet_voices) eng.world_sound_->stream_stop(kv.second.snd);
+    if (eng.world_sound_ && g_air_snd) eng.world_sound_->stream_stop(g_air_snd);
     g_air_snd = 0;
     g_jet_voices.clear();
-    if (world_sound_) for (auto& kv : g_heard) if (kv.second.snd) world_sound_->stream_stop(kv.second.snd);
+    if (eng.world_sound_) for (auto& kv : g_heard) if (kv.second.snd) eng.world_sound_->stream_stop(kv.second.snd);
     g_heard.clear();
 }
 
-void VulkanEngine::pilot_audio_tick(float dt) {
-    if (!audio_ || !audio_->ok() || !world_sound_ || !spacejet_) return;
+void PilotSys::pilot_audio_tick(float dt) {
+    if (!eng.audio_ || !eng.audio_->ok() || !eng.world_sound_ || !eng.spacejet_) return;
     for (auto& kv : g_jet_voices) kv.second.seen = false;
     bool own_seen = false;
     // The aircraft the game flies itself: the nearest three within 3 km have an engine too (one
     // that has a voice counts as a little nearer: two equally far do not take it in turn).
     static const bool recorded = std::getenv("VIBE_JET_RECORDED") != nullptr;
-    const glm::vec3 eye = player_.eye_position();
-    g_regional_audio.tick(*world_sound_, airfield_ && globe::current().home ? &airfield_->regional : nullptr,
-                          eye, dt, p_log() && frame_number_ % 120 == 0);
+    const glm::vec3 eye = eng.player_.eye_position();
+    g_regional_audio.tick(*eng.world_sound_, eng.airfield_ && globe::current().home ? &eng.airfield_->regional : nullptr,
+                          eye, dt, p_log() && eng.frame_number_ % 120 == 0);
     // JETS HEARD FROM AFAR (engine/jet_roar.h). First, for every aircraft in the air: its track, where
     // its sound heard now left from (the moment found in the track), its height over the ground there,
     // and its share of the recordings' roar, followed. VIBE_NO_JET_ROAR=1: the engine alone, as before.
@@ -599,7 +608,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
     static std::future<std::vector<float>> roar_job;
     if (!g_roar_tried && !no_roar) {
         g_roar_tried = true;
-        AudioEngine* au = audio_.get();
+        AudioEngine* au = eng.audio_.get();
         roar_job = std::async(std::launch::async, [au] {
             jobs::Background bg;
             const auto t0 = std::chrono::steady_clock::now();
@@ -615,13 +624,13 @@ void VulkanEngine::pilot_audio_tick(float dt) {
     }
     if (roar_job.valid() && roar_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) g_roar_loop = roar_job.get();
     g_heard_clock += double(dt);
-    const float ear_gh = std::max(sample_terrain_height(eye.x, eye.z), rt_.water_level), ear_agl = eye.y - ear_gh;
+    const float ear_gh = std::max(eng.sample_terrain_height(eye.x, eye.z), eng.rt_.water_level), ear_agl = eye.y - ear_gh;
     for (auto& kv : g_heard) kv.second.live = false;
     float jets_e = 0.0f;                                  // (the jets' energy together, as the curve has them)
-    for (const auto& f : spacejet_->flights) {
+    for (const auto& f : eng.spacejet_->flights) {
         if (f.dead || f.destroying) continue;
         JetHeard& J = g_heard[f.id];
-        J.live = true; J.own = f.id == pilot_id_; J.now = f.pos; J.syn_gain = J.syn_out = 0.0f;
+        J.live = true; J.own = f.id == eng.pilot_id_; J.now = f.pos; J.syn_gain = J.syn_out = 0.0f;
         J.runs = (!f.flyable && (f.taxi < 0 || f.taxi_engine)) || f.pilot != 0;      // (a parked aircraft of npc/taxi.h: silent until it starts up)
         J.thr = std::clamp(std::max(f.thr, f.fc.throttle), 0.0f, 1.0f);
         {   // THE SPOOL (2026-12-07): N1 follows the throttle slowly, a shut-down engine runs down. A parked aircraft
@@ -633,15 +642,15 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         const glm::vec3 vel = f.flyable ? f.fm.vel : f.fwd * f.speed;
         J.track.push(g_heard_clock, f.pos, vel);
         if (J.own || !J.track.heard(g_heard_clock, eye, J.p, J.v, J.tau)) { J.p = f.pos; J.v = vel; J.tau = 0.0f; }
-        J.agl = J.p.y - std::max(sample_terrain_height(J.p.x, J.p.z), rt_.water_level);
+        J.agl = J.p.y - std::max(eng.sample_terrain_height(J.p.x, J.p.z), eng.rt_.water_level);
         J.d = glm::distance(J.p, eye);
         J.aim = glm::dot(glm::normalize(f.fwd), (eye - J.p) / std::max(J.d, 0.1f));
         J.aim_db = jet_layers::aim_db(std::max(J.n1, 0.0f), J.ab, J.aim);      // (the inlet forward, the exhaust aft: jet_synth.h)
         J.heard_db = jet_roar::heard_dbfs(J.d, J.n1, J.ab, J.agl, ear_agl) + J.aim_db;
         float want = jet_roar::roar_share(J.agl, J.d);
-        if (aircraft::trainer(f.plane) || no_roar || g_roar_loop.empty() || !J.runs || (J.own && pilot_cam_ == 0)) want = 0.0f;      // (from the cockpit: its own engine)
+        if (aircraft::trainer(f.plane) || no_roar || g_roar_loop.empty() || !J.runs || (J.own && eng.pilot_cam_ == 0)) want = 0.0f;      // (from the cockpit: its own engine)
         J.share = J.share < 0.0f ? want : J.share + (want - J.share) * (1.0f - std::exp(-dt / jet_roar::kFollowS));
-        J.pass = f.snd_voice != 0 && world_sound_->voice_playing(f.snd_voice);
+        J.pass = f.snd_voice != 0 && eng.world_sound_->voice_playing(f.snd_voice);
         J.duck += ((J.pass ? jet_roar::kPassDuck : 1.0f) - J.duck) * (1.0f - std::exp(-dt / 0.8f));
         if (J.n1 > 0.02f && !J.own && !aircraft::trainer(f.plane)) jets_e += std::pow(10.0f, J.heard_db / 10.0f) * jet_roar::audible(J.heard_db);      // (by its power and the ground: an idling jet on the ground is not a jet overhead)
     }
@@ -656,9 +665,9 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         g_jet_duck += (want - g_jet_duck) * (1.0f - std::exp(-dt / (want < g_jet_duck ? 0.25f : 1.5f)));
         float talk_world_duck();      // (people/talk.cpp: a talk lowers the world a little)
         float story_duck();           // (story/story.cpp: a scene's `duck` - the mix under its voice-over)
-        audio_->set_duck(g_jet_duck * talk_world_duck() * jingle::tick(*audio_, dt) * story_duck());      // (engine/jingle.h: the signature tune's frame, and the world 6 dB down under "busted")
+        eng.audio_->set_duck(g_jet_duck * talk_world_duck() * jingle::tick(*eng.audio_, dt) * story_duck());      // (engine/jingle.h: the signature tune's frame, and the world 6 dB down under "busted")
     }
-    const float undo_duck = 1.0f / std::max(audio_->duck(), 0.05f);
+    const float undo_duck = 1.0f / std::max(eng.audio_->duck(), 0.05f);
     jet_roar::live.undo_duck = undo_duck;
     const float jets_gain = jet_roar::live.knee * undo_duck;
     // The engines' voices: the three LOUDEST as heard (jet_roar.h heard_dbfs: power, distance, the ground), not
@@ -667,7 +676,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
     //  recordings' roar - high up, far off - counts quieter: the engine's voices go to the low and close)
     uint32_t ai[3] = { 0, 0, 0 }; float ai_d[3] = { 1.0e9f, 1.0e9f, 1.0e9f };
     if (!recorded)
-        for (const auto& f : spacejet_->flights) {
+        for (const auto& f : eng.spacejet_->flights) {
             if (f.flyable || f.dead || f.destroying || f.hidden) continue;
             const JetHeard& J = g_heard[f.id];
             if (J.n1 <= 0.02f || jet_roar::audible(J.heard_db) <= 0.0f) continue;      // (shut down and run down, or too far to hear)
@@ -675,7 +684,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
             uint32_t id = f.id;
             for (int k = 0; k < 3; ++k) if (d < ai_d[k]) { std::swap(d, ai_d[k]); std::swap(id, ai[k]); }
         }
-    for (auto& f : spacejet_->flights) {
+    for (auto& f : eng.spacejet_->flights) {
         if (f.dead || f.destroying) continue;
         const bool flown_by_game = !f.flyable;
         if (flown_by_game && f.id != ai[0] && f.id != ai[1] && f.id != ai[2]) continue;
@@ -685,7 +694,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
             if (!runs) continue;                        // (it stands, nobody in it: no engine runs)
             JetVoice v;
             v.syn = std::make_unique<AircraftVoice>(f.id, aircraft::trainer(f.plane));
-            v.snd = world_sound_->stream_start(v.syn->prop ? "trainer" : "jet", jet_read, v.syn.get(), JetSynth::kRate,
+            v.snd = eng.world_sound_->stream_start(v.syn->prop ? "trainer" : "jet", jet_read, v.syn.get(), JetSynth::kRate,
                                                v.syn->prop ? kTrainerShape : kJetShape);
             if (!v.snd) continue;
             it = g_jet_voices.emplace(f.id, std::move(v)).first;
@@ -693,7 +702,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         }
         JetVoice& v = it->second;
         v.seen = true;
-        const bool own = f.id == pilot_id_;
+        const bool own = f.id == eng.pilot_id_;
         JetHeard& J = g_heard[f.id];
         if (v.syn->prop) {
             // The radial sits ahead of the cockpit. Use the actual camera's
@@ -703,7 +712,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
             v.vel = J.v;
             const float distance = glm::distance(eye, v.at);
             const float aim = glm::dot(forward, eye - v.at) / std::max(distance, .1f);
-            const bool inside = own && pilot_cam_ == 0;
+            const bool inside = own && eng.pilot_cam_ == 0;
             v.syn->aim.store(aim, std::memory_order_relaxed);
             v.syn->airspeed.store(glm::length(J.v), std::memory_order_relaxed);
             v.syn->in_trainer.store(inside, std::memory_order_relaxed);
@@ -712,11 +721,11 @@ void VulkanEngine::pilot_audio_tick(float dt) {
             // world propagation, Doppler, obstruction and distance falloff.
             const float level = inside ? 1.18f : own ? 1.52f / (1.f + .018f * distance) : 1.48f;
             const float hz = inside ? 5400.f : own ? 10500.f : 0.f;
-            const auto heard = world_sound_->stream_update(v.snd, v.at, v.vel, level, hz);
+            const auto heard = eng.world_sound_->stream_update(v.snd, v.at, v.vel, level, hz);
             J.syn_gain = heard.gain;
             J.syn_out = heard.out_rms;
             const float rpm = v.syn->now.load(std::memory_order_relaxed) * aircraft::kTrainerMaxRpm;
-            if (p_log() && frame_number_ % 120 == 0)
+            if (p_log() && eng.frame_number_ % 120 == 0)
                 log::infof("[pilot] trainer %d %s: %.0f rpm, %.0f m/s, aim %+.2f, %.1f dBFS",
                            f.plane, inside ? "cockpit" : "exterior", double(rpm), double(glm::length(J.v)),
                            double(aim), dbfs(heard.out_rms));
@@ -728,13 +737,13 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         //  aft: jet_synth.h. From the cockpit: beside the intakes)
         v.syn->want.store(std::max(J.n1, 0.0f), std::memory_order_relaxed);
         v.syn->burner.store(J.ab, std::memory_order_relaxed);
-        v.syn->aim.store(own && pilot_cam_ == 0 ? 0.3f : J.aim, std::memory_order_relaxed);
+        v.syn->aim.store(own && eng.pilot_cam_ == 0 ? 0.3f : J.aim, std::memory_order_relaxed);
         const glm::vec3 at = J.p - glm::normalize(f.fwd) * 4.0f;
         // (the synthesiser's own output is low - about 0.05 rms at full power: a jet beside it is
         // four times that, the flown one's 1.5 in the cockpit and 2.2 from the outside cameras;
         // set by numbers against the cars' engines, not by ear)
         float level = flown_by_game ? 1.6f : 3.0f, ridden_hz = 0.0f;
-        if (own) { ridden_hz = pilot_cam_ == 0 ? 2600.0f : 6000.0f; level = (pilot_cam_ == 0 ? 1.5f : 2.2f) * jet_roar::db_to_amp(0.5f * jet_roar::power_db(std::max(J.n1, 0.01f), J.ab)); }      // (2026-12-07: the synthesiser's output is the same at every power - half its loudness range, the rest of the cockpit's)
+        if (own) { ridden_hz = eng.pilot_cam_ == 0 ? 2600.0f : 6000.0f; level = (eng.pilot_cam_ == 0 ? 1.5f : 2.2f) * jet_roar::db_to_amp(0.5f * jet_roar::power_db(std::max(J.n1, 0.01f), J.ab)); }      // (2026-12-07: the synthesiser's output is the same at every power - half its loudness range, the rest of the cockpit's)
         // THE AIR PAST THE FLOWN AIRCRAFT (2026-11-30): the rush over the canopy, by the airspeed
         // (road_synth.h's wind alone, no tyres): little at 60 m/s, all of
         // it at 250 m/s. In the cockpit it is most of what is heard beside the engine.
@@ -743,13 +752,13 @@ void VulkanEngine::pilot_audio_tick(float dt) {
             const float air = glm::length(f.fm.vel);
             if (!g_air_snd) {
                 if (!g_air) g_air = std::make_unique<RoadSynth>();
-                g_air_snd = world_sound_->stream_start("air", [](void* u, float* out, size_t n) { return static_cast<RoadSynth*>(u)->read(out, n); }, g_air.get(), RoadSynth::kRate, sound_space::Shape{ 6.0f, 9000.0f });
+                g_air_snd = eng.world_sound_->stream_start("air", [](void* u, float* out, size_t n) { return static_cast<RoadSynth*>(u)->read(out, n); }, g_air.get(), RoadSynth::kRate, sound_space::Shape{ 6.0f, 9000.0f });
             }
             if (g_air_snd) {
                 g_air->wind.store(std::clamp(0.25f + 0.75f * (air - 40.0f) / 210.0f, 0.0f, 1.0f) * std::min(1.0f, air / 40.0f));
                 g_air->roll.store(0.0f);
-                const AudioEngine::Heard ah = world_sound_->stream_update(g_air_snd, f.pos, f.fm.vel, pilot_cam_ == 0 ? 0.55f : 0.35f, pilot_cam_ == 0 ? 2200.0f : 7000.0f);
-                if (p_log() && frame_number_ % 120 == 0) log::infof("[pilot] the air past it: %.0f m/s, out rms %.4f, heard %.4f", double(air), double(g_air->rms.load()), double(ah.gain));
+                const AudioEngine::Heard ah = eng.world_sound_->stream_update(g_air_snd, f.pos, f.fm.vel, eng.pilot_cam_ == 0 ? 0.55f : 0.35f, eng.pilot_cam_ == 0 ? 2200.0f : 7000.0f);
+                if (p_log() && eng.frame_number_ % 120 == 0) log::infof("[pilot] the air past it: %.0f m/s, out rms %.4f, heard %.4f", double(air), double(g_air->rms.load()), double(ah.gain));
             }
         }
         v.at = at; v.vel = J.v;
@@ -758,20 +767,20 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         //  up or far off it goes over into the recordings' roar)
         if (!own) level = jet_roar::layer_level(jet_roar::kSynthRms) * jets_gain * jet_roar::level_factor(J.d, std::max(J.n1, 0.0f), J.ab, J.agl, ear_agl, J.aim_db);
         level *= jet_roar::mix_of(J.share).synth * J.duck;
-        const AudioEngine::Heard h = world_sound_->stream_update(v.snd, at, v.vel, level, ridden_hz);
+        const AudioEngine::Heard h = eng.world_sound_->stream_update(v.snd, at, v.vel, level, ridden_hz);
         J.syn_gain = h.gain; J.syn_out = h.out_rms;
-        if (p_log() && frame_number_ % 120 == 0)
+        if (p_log() && eng.frame_number_ % 120 == 0)
             log::infof("[pilot] aircraft %d engine: asked %.2f, turns at %.2f, afterburner %.2f, heard %.4f at %.0f m%s", f.plane,
                        double(v.syn->want.load()), double(v.syn->now.load()), double(v.syn->burner.load()), double(h.gain), double(h.distance), own ? " (flown)" : "");
         if (!runs && v.syn->now.load(std::memory_order_relaxed) < 0.02f) v.seen = false;       // (run down: let go below)
     }
-    if (!own_seen && g_air_snd && world_sound_->stream_update(g_air_snd, eye, glm::vec3(0.0f), 0.0f, 7000.0f).gain < sound_space::kFloor) { world_sound_->stream_stop(g_air_snd); g_air_snd = 0; }
+    if (!own_seen && g_air_snd && eng.world_sound_->stream_update(g_air_snd, eye, glm::vec3(0.0f), 0.0f, 7000.0f).gain < sound_space::kFloor) { eng.world_sound_->stream_stop(g_air_snd); g_air_snd = 0; }
     for (auto it = g_jet_voices.begin(); it != g_jet_voices.end();) {
         if (it->second.seen) { ++it; continue; }
         // (let go - a nearer one took its place, it is gone: turned down to nothing where it was, then freed; nothing is cut)
         it->second.at += it->second.vel * dt;
-        if (world_sound_->stream_update(it->second.snd, it->second.at, it->second.vel, 0.0f, 0.0f).gain >= sound_space::kFloor) { ++it; continue; }
-        world_sound_->stream_stop(it->second.snd);
+        if (eng.world_sound_->stream_update(it->second.snd, it->second.at, it->second.vel, 0.0f, 0.0f).gain >= sound_space::kFloor) { ++it; continue; }
+        eng.world_sound_->stream_stop(it->second.snd);
         it = g_jet_voices.erase(it);
     }
     // THE ROAR: the nearest kRoarVoices aircraft that have a share of it get the loop (jet_roar.h
@@ -791,7 +800,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
     if (mix_log) {
         mix_log_t = mix_log_every;
         log::infof("[jet-mix] the jets together %.1f dBFS (the curve): the rest of the mix ducked %.1f dB; the output limiter's lowest gain %.3f",
-                   double(g_jets_db), 20.0 * std::log10(double(std::max(audio_->duck(), 1.0e-4f))), double(audio_->limiter_take()));
+                   double(g_jets_db), 20.0 * std::log10(double(std::max(eng.audio_->duck(), 1.0e-4f))), double(eng.audio_->limiter_take()));
     }
     for (auto it = g_heard.begin(); it != g_heard.end();) {
         JetHeard& J = it->second;
@@ -799,7 +808,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         for (uint32_t id : pick) chosen = chosen || (id != 0 && id == it->first);
         if (chosen && !J.snd) {
             J.roar = std::make_unique<jet_roar::RoarStream>(&g_roar_loop, it->first);
-            J.snd = world_sound_->stream_start("jet roar", roar_read, J.roar.get(), jet_roar::RoarStream::kRate, jet_roar::kRoarShape);
+            J.snd = eng.world_sound_->stream_start("jet roar", roar_read, J.roar.get(), jet_roar::RoarStream::kRate, jet_roar::kRoarShape);
             J.fade = 0.0f;
             if (!J.snd) J.roar.reset();
         }
@@ -815,10 +824,10 @@ void VulkanEngine::pilot_audio_tick(float dt) {
             // (on the jets' physical curve as the engine is: by its power - patrol power is the curve's - and the ground)
             const float level = jet_roar::layer_level(jet_roar::kRoarRms) * jets_gain * jet_roar::mix_of(J.share).roar * J.duck * J.fade
                               * jet_roar::level_factor(J.d, std::max(J.n1, 0.0f), J.ab, J.agl, ear_agl, J.aim_db);
-            const AudioEngine::Heard h = world_sound_->stream_update(J.snd, J.p, J.v, level);
+            const AudioEngine::Heard h = eng.world_sound_->stream_update(J.snd, J.p, J.v, level);
             J.roar_gain = h.gain; J.roar_out = h.out_rms;
             if (!chosen && J.fade <= 0.0f && h.gain < sound_space::kFloor) {
-                world_sound_->stream_stop(J.snd); J.snd = 0; J.roar.reset(); J.roar_gain = J.roar_out = 0.0f;
+                eng.world_sound_->stream_stop(J.snd); J.snd = 0; J.roar.reset(); J.roar_gain = J.roar_out = 0.0f;
             }
         }
         if (mix_log && J.live && (J.snd || g_jet_voices.count(it->first))) {
@@ -837,10 +846,10 @@ void VulkanEngine::pilot_audio_tick(float dt) {
     }
 }
 
-void VulkanEngine::pilot_after(float dt) {
+void PilotSys::pilot_after(float dt) {
 
     SpacejetFlight* f = pilot_plane();
-    if (!f) { if (spacejet_) for (auto& o : spacejet_->flights) o.hidden = false; return; }
+    if (!f) { if (eng.spacejet_) for (auto& o : eng.spacejet_->flights) o.hidden = false; return; }
     const glm::vec3 right = glm::cross(f->fwd, f->up);
     glm::vec3 eye, look, up;
     // THE CAMERAS (2026-11-29, the owner: "can we have more camera positions. with middle mouse"):
@@ -849,27 +858,27 @@ void VulkanEngine::pilot_after(float dt) {
     //   2 behind, close, rolling 5 on the tail fin, rolling
     // "rolling": fixed to the aircraft, the horizon tilts as it banks. L: half the aircraft's length.
     const glm::vec3 Y(0.0f, 1.0f, 0.0f);
-    const float L = aircraft::trainer(f->plane) ? 3.8f : 6.4f * (spacejet_ ? spacejet_->base_scale : 1.0f) * f->scale;
+    const float L = aircraft::trainer(f->plane) ? 3.8f : 6.4f * (eng.spacejet_ ? eng.spacejet_->base_scale : 1.0f) * f->scale;
     const glm::vec3 fl = glm::normalize(f->fwd);
     bool rolling = false;
     f->hidden = false;
-    if (pilot_cam_ == 0) {
+    if (eng.pilot_cam_ == 0) {
         eye = eye_at(f->pos, f->fwd, f->up); look = f->fwd; up = f->up;
         f->hidden = !aircraft::trainer(f->plane); rolling = true;
         if (!f->hidden) eye = f->pos - fl * 0.88f + f->up * 0.91f;
-    } else if (pilot_cam_ == 2) {
+    } else if (eng.pilot_cam_ == 2) {
         eye = f->pos - fl * (L * 2.3f) + f->up * (L * 0.55f);
         look = glm::normalize(fl - f->up * 0.14f); up = f->up; rolling = true;
-    } else if (pilot_cam_ == 5) {
+    } else if (eng.pilot_cam_ == 5) {
         eye = f->pos - fl * (L * 1.15f) + f->up * (L * 0.62f);
         look = glm::normalize(fl - f->up * 0.20f); up = f->up; rolling = true;
-    } else if (pilot_cam_ == 3) {
+    } else if (eng.pilot_cam_ == 3) {
         eye = f->pos - right * (L * 2.6f) + Y * (L * 0.25f) + fl * (L * 0.3f);
         look = glm::normalize(f->pos - eye); up = Y;
-    } else if (pilot_cam_ == 4) {
+    } else if (eng.pilot_cam_ == 4) {
         eye = f->pos + fl * (L * 2.8f) + Y * (L * 0.35f) + right * (L * 0.5f);
         look = glm::normalize(f->pos - eye); up = Y;
-    } else if (pilot_cam_ == 6) {
+    } else if (eng.pilot_cam_ == 6) {
         glm::vec3 hd(fl.x, 0.0f, fl.z);
         hd = glm::length(hd) > 1e-3f ? glm::normalize(hd) : glm::vec3(0.0f, 0.0f, -1.0f);
         eye = f->pos + Y * (L * 5.5f) - hd * (L * 1.2f);
@@ -878,34 +887,34 @@ void VulkanEngine::pilot_after(float dt) {
         // behind it, a little above, following its heading and climb (not its roll), late
         const float yaw_t = std::atan2(fl.x, -fl.z), pitch_t = std::asin(glm::clamp(fl.y, -1.0f, 1.0f)) * 0.6f - 0.12f;
         const float k = 1.0f - std::exp(-dt * 4.0f);
-        pilot_chase_yaw_ += std::remainder(yaw_t - pilot_chase_yaw_, 6.2831853f) * k;
-        pilot_chase_pitch_ += (pitch_t - pilot_chase_pitch_) * k;
-        look = glm::vec3(std::sin(pilot_chase_yaw_) * std::cos(pilot_chase_pitch_), std::sin(pilot_chase_pitch_), -std::cos(pilot_chase_yaw_) * std::cos(pilot_chase_pitch_));
+        eng.pilot_chase_yaw_ += std::remainder(yaw_t - eng.pilot_chase_yaw_, 6.2831853f) * k;
+        eng.pilot_chase_pitch_ += (pitch_t - eng.pilot_chase_pitch_) * k;
+        look = glm::vec3(std::sin(eng.pilot_chase_yaw_) * std::cos(eng.pilot_chase_pitch_), std::sin(eng.pilot_chase_pitch_), -std::cos(eng.pilot_chase_yaw_) * std::cos(eng.pilot_chase_pitch_));
         eye = f->pos - look * 24.0f + glm::vec3(0.0f, 4.0f, 0.0f);
         up = Y;
     }
-    if (pilot_cam_ != 0) {                      // (an outside camera never goes under the ground)
-        const float gy = car_ground(eye.x, eye.z) + 1.5f;
+    if (eng.pilot_cam_ != 0) {                      // (an outside camera never goes under the ground)
+        const float gy = eng.sys<CarGroundSys>().car_ground(eye.x, eye.z) + 1.5f;
         if (eye.y < gy) eye.y = gy;
     }
-    if (air_test_cam(eye, look)) rolling = false;      // (VIBE_TEST_AIR w: air_combat.cpp)
-    player_.yaw = std::atan2(look.x, -look.z);
-    player_.pitch = glm::clamp(std::asin(glm::clamp(look.y, -1.0f, 1.0f)), -1.55f, 1.55f);
+    if (eng.sys<AirDefenceSys>().air_test_cam(eye, look)) rolling = false;      // (VIBE_TEST_AIR w: air_combat.cpp)
+    eng.player_.yaw = std::atan2(look.x, -look.z);
+    eng.player_.pitch = glm::clamp(std::asin(glm::clamp(look.y, -1.0f, 1.0f)), -1.55f, 1.55f);
     {
-        const glm::vec3 lf = player_.forward();
+        const glm::vec3 lf = eng.player_.forward();
         glm::vec3 lr = glm::cross(lf, glm::vec3(0.0f, 1.0f, 0.0f));
-        lr = glm::length(lr) > 1e-4f ? glm::normalize(lr) : glm::vec3(std::cos(player_.yaw), 0.0f, std::sin(player_.yaw));
+        lr = glm::length(lr) > 1e-4f ? glm::normalize(lr) : glm::vec3(std::cos(eng.player_.yaw), 0.0f, std::sin(eng.player_.yaw));
         const glm::vec3 lu = glm::cross(lr, lf);
-        pilot_view_roll_ = rolling ? std::atan2(glm::dot(up, lr), glm::dot(up, lu)) : 0.0f;
+        eng.pilot_view_roll_ = rolling ? std::atan2(glm::dot(up, lr), glm::dot(up, lu)) : 0.0f;
     }
-    player_.position = eye - (player_.eye_position() - player_.position);
-    player_.velocity = f->fm.vel;
-    player_.on_ground = true;
-    prev_player_position_ = player_.position;
+    eng.player_.position = eye - (eng.player_.eye_position() - eng.player_.position);
+    eng.player_.velocity = f->fm.vel;
+    eng.player_.on_ground = true;
+    eng.prev_player_position_ = eng.player_.position;
     if (aircraft::trainer(f->plane)) return; // the rear seat is part of the exterior mesh
     // the cockpit's parts, at the eye
-    if (!pilot_cockpit_tried_) {
-        pilot_cockpit_tried_ = true;
+    if (!eng.pilot_cockpit_tried_) {
+        eng.pilot_cockpit_tried_ = true;
         for (auto& g : game::load_mesh_groups("assets/aircraft/cockpit.mesh")) {
             if (g.name == "hud") continue;                    // (the HUD's glass: the symbols are pilot_hud's, over the picture)
             game::LevelMesh& m = g.mesh;
@@ -916,37 +925,37 @@ void VulkanEngine::pilot_after(float dt) {
             m.fallback = m.tint;
             m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
             for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-            std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
-            build_mesh_part_blas(one);
-            pilot_cockpit_.push_back(one[0]);
+            std::vector<CastleMeshGpu> one{ eng.sys<PackagesSys>().make_mesh_part(m) };
+            eng.sys<PackagesSys>().build_mesh_part_blas(one);
+            eng.pilot_cockpit_.push_back(one[0]);
         }
-        log::infof("[pilot] the cockpit: %zu parts", pilot_cockpit_.size());
+        log::infof("[pilot] the cockpit: %zu parts", eng.pilot_cockpit_.size());
     }
     const glm::vec3 ce = eye_at(f->pos, f->fwd, f->up);
     const glm::mat4 M(glm::vec4(right, 0.0f), glm::vec4(f->up, 0.0f), glm::vec4(-f->fwd, 0.0f), glm::vec4(ce, 1.0f));
-    for (CastleMeshGpu& g : pilot_cockpit_) {
+    for (CastleMeshGpu& g : eng.pilot_cockpit_) {
         g.xf_prev = g.xf; g.xf = M;
         if (g.xf_prev == glm::mat4(0.0f)) g.xf_prev = M;
         g.bmin = ce - glm::vec3(1.6f); g.bmax = ce + glm::vec3(1.6f);
     }
 }
 
-void VulkanEngine::pilot_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!spacejet_ || !pilot_id_ || pilot_cam_ != 0) return;
-    for (const auto& f : spacejet_->flights)
-        if (f.id == pilot_id_ && aircraft::trainer(f.plane)) return;
-    for (const CastleMeshGpu& g : pilot_cockpit_) out.push_back(&g);
+void PilotSys::pilot_parts(std::vector<const CastleMeshGpu*>& out) const {
+    if (!eng.spacejet_ || !eng.pilot_id_ || eng.pilot_cam_ != 0) return;
+    for (const auto& f : eng.spacejet_->flights)
+        if (f.id == eng.pilot_id_ && aircraft::trainer(f.plane)) return;
+    for (const CastleMeshGpu& g : eng.pilot_cockpit_) out.push_back(&g);
 }
 
-void VulkanEngine::pilot_net_send(float dt) {
-    if (!pilot_online(net_) || !spacejet_) return;
-    pilot_net_t_ -= dt;
-    const uint32_t my = net_->id();
+void PilotSys::pilot_net_send(float dt) {
+    if (!pilot_online(eng.net_) || !eng.spacejet_) return;
+    eng.pilot_net_t_ -= dt;
+    const uint32_t my = eng.net_->id();
     bool moving = false;
-    for (const auto& f : spacejet_->flights) if (f.flyable && !f.dead && f.owner == my && (f.pilot == 1 || glm::length(f.fm.vel) > 0.1f)) moving = true;
-    if (pilot_net_t_ > 0.0f) return;
-    pilot_net_t_ = moving ? 1.0f / 30.0f : 1.0f;
-    for (const auto& f : spacejet_->flights) {
+    for (const auto& f : eng.spacejet_->flights) if (f.flyable && !f.dead && f.owner == my && (f.pilot == 1 || glm::length(f.fm.vel) > 0.1f)) moving = true;
+    if (eng.pilot_net_t_ > 0.0f) return;
+    eng.pilot_net_t_ = moving ? 1.0f / 30.0f : 1.0f;
+    for (const auto& f : eng.spacejet_->flights) {
         if (!f.flyable || f.dead || f.owner != my || f.plane < 0 || f.plane >= net::kMaxPlanes) continue;
         net::PlaneState s;
         s.plane = uint8_t(f.plane);
@@ -954,37 +963,37 @@ void VulkanEngine::pilot_net_send(float dt) {
                           (f.fc.afterburner ? net::kPlaneAfterburner : 0) | (f.fm.on_ground ? net::kPlaneOnGround : 0));
         for (int k = 0; k < 3; ++k) { s.p[k] = f.fm.pos[k]; s.fwd[k] = f.fm.fwd[k]; s.up[k] = f.fm.up[k]; s.v[k] = f.fm.vel[k]; }
         s.throttle = f.fc.throttle;
-        net_->send_plane(s);
+        eng.net_->send_plane(s);
     }
 }
 
-void VulkanEngine::pilot_net_receive() {
-    if (!net_ || !spacejet_) return;
+void PilotSys::pilot_net_receive() {
+    if (!eng.net_ || !eng.spacejet_) return;
     net::PlaneState s; uint32_t from = 0;
-    while (net_->take_plane(s, from)) {
-        if (s.plane >= net::kBoatFirst) { boat_net_take(s, from); continue; }      // (a speedboat: speedboat.cpp)
+    while (eng.net_->take_plane(s, from)) {
+        if (s.plane >= net::kBoatFirst) { eng.sys<SpeedboatsSys>().boat_net_take(s, from); continue; }      // (a speedboat: speedboat.cpp)
         if (s.plane >= net::kMaxPlanes) continue;
         SpacejetFlight* f = nullptr;
-        for (auto& o : spacejet_->flights) if (o.flyable && o.plane == int(s.plane) && !o.dead) f = &o;
+        for (auto& o : eng.spacejet_->flights) if (o.flyable && o.plane == int(s.plane) && !o.dead) f = &o;
         if (s.flags & net::kPlaneCrashed) {
             if (f) {
-                if (f->id == pilot_id_) { pilot_id_ = 0; pilot_view_roll_ = 0.0f; }
-                spawn_explosion(glm::vec3(s.p[0], s.p[1], s.p[2]), 2.3f, true);
+                if (f->id == eng.pilot_id_) { eng.pilot_id_ = 0; eng.pilot_view_roll_ = 0.0f; }
+                eng.sys<SmokeSys>().spawn_explosion(glm::vec3(s.p[0], s.p[1], s.p[2]), 2.3f, true);
                 f->dead = true;
             }
-            pilot_respawn_t_[s.plane] = kRespawn;
+            eng.pilot_respawn_t_[s.plane] = kRespawn;
             continue;
         }
         if (!f) {
-            if (pilot_respawn_t_[s.plane] > 0.0f) continue;
+            if (eng.pilot_respawn_t_[s.plane] > 0.0f) continue;
             SpacejetFlight n{};
             n.flyable = true; n.plane = int(s.plane); n.mode = JetMode::Player; n.scale = kPlaneScale;
-            n.id = ++spacejet_->next_id;
+            n.id = ++eng.spacejet_->next_id;
             n.pos = glm::vec3(s.p[0], s.p[1], s.p[2]);
             n.fwd = glm::normalize(glm::vec3(s.fwd[0], s.fwd[1], s.fwd[2])); n.up = glm::normalize(glm::vec3(s.up[0], s.up[1], s.up[2]));
             n.prev_pos = n.pos; n.prev_fwd = n.fwd; n.prev_up = n.up;
-            spacejet_->flights.push_back(n);
-            f = &spacejet_->flights.back();
+            eng.spacejet_->flights.push_back(n);
+            f = &eng.spacejet_->flights.back();
         }
         if (f->pilot == 1) continue;                          // (this player flies it: what another machine says of it is old news)
         f->owner = from;
@@ -1005,18 +1014,18 @@ void VulkanEngine::pilot_net_receive() {
 // further off (to 400 m, beyond on the rim), the brighter the louder, red when something is
 // between - and the list beside it: what, how far, where, how much is between, how loud, its
 // tone, and LIVE for an engine that is simulated or synthesised as it sounds.
-void VulkanEngine::world_sound_hud() {
-    if (!imgui_initialized_ || !world_sound_ || !window_) return;
+void PilotSys::world_sound_hud() {
+    if (!eng.imgui_initialized_ || !eng.world_sound_ || !eng.window_) return;
     static bool show = std::getenv("VIBE_SOUND_HUD") != nullptr, was = false;
-    const bool down = glfwGetKey(window_->handle(), GLFW_KEY_F9) == GLFW_PRESS;
+    const bool down = glfwGetKey(eng.window_->handle(), GLFW_KEY_F9) == GLFW_PRESS;
     if (down && !was) show = !show;
     was = down;
-    if (!show || state_ != State::Playing) return;
+    if (!show || eng.state_ != State::Playing) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float k = disp.y / 1080.0f, R = 110.0f * k;
     const ImVec2 c(40.0f * k + R, 300.0f * k + R);
-    const auto& list = world_sound_->active();
+    const auto& list = eng.world_sound_->active();
     const float rows = float(std::min<size_t>(list.size(), 24));
     dl->AddRectFilled(ImVec2(c.x - R - 14.0f * k, c.y - R - 44.0f * k), ImVec2(c.x + R + 645.0f * k, c.y + std::max(R + 14.0f * k, -R + 34.0f * k + rows * 22.0f * k)), IM_COL32(8, 10, 14, 170), 8.0f * k);
     dl->AddCircleFilled(c, R, IM_COL32(20, 26, 34, 200), 48);
@@ -1026,7 +1035,7 @@ void VulkanEngine::world_sound_hud() {
     dl->AddLine(ImVec2(c.x - R, c.y), ImVec2(c.x + R, c.y), IM_COL32(80, 95, 110, 110), 1.0f * k);
     dl->AddTriangleFilled(ImVec2(c.x, c.y - 7.0f * k), ImVec2(c.x - 5.0f * k, c.y + 5.0f * k), ImVec2(c.x + 5.0f * k, c.y + 5.0f * k), IM_COL32(230, 235, 240, 255));
     char b[200];
-    const WorldSound::LiveCost lc = world_sound_->live_cost();
+    const WorldSound::LiveCost lc = eng.world_sound_->live_cost();
     std::snprintf(b, sizeof(b), "WORLD SOUND  %zu active   live engines: %d sounding, %.0f%% of a core   (F9)", list.size(), lc.sounding, double(lc.core_share) * 100.0);
     dl->AddText(nullptr, 20.0f * k, ImVec2(c.x - R, c.y - R - 36.0f * k), IM_COL32(235, 240, 245, 255), b);
     static const char* kKind[] = { "engine", "source", "voice", "shot" };
@@ -1063,18 +1072,18 @@ void VulkanEngine::world_sound_hud() {
     }
 }
 
-void VulkanEngine::pilot_hud() {
+void PilotSys::pilot_hud() {
 
-    if (!imgui_initialized_ || state_ != State::Playing) return;
+    if (!eng.imgui_initialized_ || eng.state_ != State::Playing) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float k = disp.y / 1080.0f;
     SpacejetFlight* f = pilot_plane();
     if (!f) {
         // on foot by a flyable aircraft: the prompt
-        if (!spacejet_ || jeep_driving()) return;
-        const glm::vec3 me = player_.position;
-        for (const auto& o : spacejet_->flights) {
+        if (!eng.spacejet_ || eng.jeep_driving()) return;
+        const glm::vec3 me = eng.player_.position;
+        for (const auto& o : eng.spacejet_->flights) {
             if (!o.flyable || o.dead || o.destroying || o.pilot == 2) continue;
             if (glm::distance(glm::vec2(o.pos.x, o.pos.z), glm::vec2(me.x, me.z)) > kBoardReach || std::abs(o.pos.y - me.y) > 6.0f) continue;
             const char* t = aircraft::trainer(o.plane) ? "E  fly the tandem trainer" : "E  fly the aircraft";
@@ -1087,11 +1096,11 @@ void VulkanEngine::pilot_hud() {
     const ImU32 G = IM_COL32(120, 255, 150, 230), Gd = IM_COL32(120, 255, 150, 140), R = IM_COL32(255, 80, 60, 240);
     // (this frame's camera, as pilot_after left it: current_frame_view_ is the last frame's - at 175 m/s its eye
     //  stood 3 m back, and the displays and the flight path marker came out where the HUD's frame is)
-    const glm::mat4 vp_now = current_frame_view_.proj * glm::rotate(glm::mat4(1.0f), pilot_view_roll(), glm::vec3(0.0f, 0.0f, 1.0f)) * player_.view_matrix();
+    const glm::mat4 vp_now = eng.current_frame_view_.proj * glm::rotate(glm::mat4(1.0f), pilot_view_roll(), glm::vec3(0.0f, 0.0f, 1.0f)) * eng.player_.view_matrix();
     // THE DISPLAYS in the cockpit (the three screens of make_cockpit.py - their corners in the cockpit's frame,
     // projected): what each shows is drawn into its quad - the engine (left), the attitude (middle), a map
     // heading up with the runway and the aircraft about (right). Only from the cockpit.
-    if (pilot_cam_ == 0 && !aircraft::trainer(f->plane)) {
+    if (eng.pilot_cam_ == 0 && !aircraft::trainer(f->plane)) {
         const glm::vec3 right = glm::cross(f->fwd, f->up);
         const glm::vec3 ce = eye_at(f->pos, f->fwd, f->up);
         const glm::mat4 M(glm::vec4(right, 0.0f), glm::vec4(f->up, 0.0f), glm::vec4(-f->fwd, 0.0f), glm::vec4(ce, 1.0f));
@@ -1172,8 +1181,8 @@ void VulkanEngine::pilot_hud() {
                 ImVec2 a, bb;
                 if (Mp(glm::vec2(airfield::kRwyX0, airfield::kRwyZ), a) | Mp(glm::vec2(airfield::kRwyX1, airfield::kRwyZ), bb))
                     dl->AddLine(a, bb, IM_COL32(220, 220, 220, 220), 3.0f * px);
-                if (spacejet_)
-                    for (const auto& o : spacejet_->flights) {
+                if (eng.spacejet_)
+                    for (const auto& o : eng.spacejet_->flights) {
                         if (&o == f || o.dead) continue;
                         ImVec2 p;
                         if (Mp(glm::vec2(o.pos.x, o.pos.z), p)) dl->AddCircleFilled(p, 3.5f * px, o.flyable ? C : IM_COL32(255, 90, 70, 235));
@@ -1185,7 +1194,7 @@ void VulkanEngine::pilot_hud() {
     const float cx = 0.5f * disp.x, cy = 0.5f * disp.y;
     const flight::State& s = f->fm;
     const float spd = glm::length(s.vel);
-    const float agl = s.pos.y - std::max(car_ground(s.pos.x, s.pos.z), rt_.water_level);
+    const float agl = s.pos.y - std::max(eng.sys<CarGroundSys>().car_ground(s.pos.x, s.pos.z), eng.rt_.water_level);
     const float hdg = std::fmod(glm::degrees(std::atan2(s.fwd.x, -s.fwd.z)) + 360.0f, 360.0f);
     const float pitch = std::asin(glm::clamp(s.fwd.y, -1.0f, 1.0f));
     const float roll = flight::bank_angle(s);
@@ -1195,7 +1204,7 @@ void VulkanEngine::pilot_hud() {
     const float cr = std::cos(-roll), sr = std::sin(-roll);
     auto rot = [&](float x, float y) { return ImVec2(cx + x * cr - y * sr, cy + x * sr + y * cr); };
     // (from the cockpit the symbols stay above the glare shield, as a real head-up display's: not over the panel)
-    const bool clip_hud = pilot_cam_ == 0;
+    const bool clip_hud = eng.pilot_cam_ == 0;
     if (clip_hud) dl->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(disp.x, disp.y * 0.6f), true);
     for (int deg = -30; deg <= 30; deg += 10) {
         const float y = (pitch - glm::radians(float(deg))) * ppr;
@@ -1211,7 +1220,7 @@ void VulkanEngine::pilot_hud() {
     dl->AddLine(ImVec2(cx, cy), ImVec2(cx + 10 * k, cy + 8 * k), G, 2.0f * k);
     dl->AddLine(ImVec2(cx + 10 * k, cy + 8 * k), ImVec2(cx + 22 * k, cy), G, 2.0f * k);
     if (spd > 5.0f) {
-        const glm::vec4 cl = vp_now * glm::vec4(player_.eye_position() + s.vel / spd * 500.0f, 1.0f);
+        const glm::vec4 cl = vp_now * glm::vec4(eng.player_.eye_position() + s.vel / spd * 500.0f, 1.0f);
         if (cl.w > 0.1f) {
             const ImVec2 p((cl.x / cl.w * 0.5f + 0.5f) * disp.x, (cl.y / cl.w * 0.5f + 0.5f) * disp.y);
             dl->AddCircle(p, 8.0f * k, G, 16, 2.0f * k);
@@ -1245,21 +1254,21 @@ void VulkanEngine::pilot_hud() {
     if (!s.on_ground && agl < 120.0f && s.vel.y < -8.0f && s.vel.y * 4.0f < -agl)
         dl->AddText(nullptr, 34.0f * k, ImVec2(cx - 72 * k, cy + 130 * k), R, "PULL UP");
     // the keys, for the first seconds
-    air_hud();                  // (weapons, flaps, damage, the lock and the missile warning: air_combat.cpp)
+    eng.sys<AirDefenceSys>().air_hud();                  // (weapons, flaps, damage, the lock and the missile warning: air_combat.cpp)
     if (!s.on_ground) {
-        const std::string key = in_using_pad_ ? pad_binding_name(input_.air_pad[static_cast<int>(game::AirAct::Exit)])
-                                              : bind_label(Action::Use);
-        hud::key_prompt(dl, font_hud_ ? font_hud_ : ImGui::GetFont(), .75f * hud::scale(disp.y),
+        const std::string key = eng.in_using_pad_ ? pad_binding_name(eng.input_.air_pad[static_cast<int>(game::AirAct::Exit)])
+                                              : eng.sys<HudSys>().bind_label(Action::Use);
+        hud::key_prompt(dl, eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont(), .75f * hud::scale(disp.y),
                         cx, disp.y - 78.f * k, key.c_str(), "JUMP OUT");
     } else if (f->t < 2.0f || spd < 1.0f) {
-        auto ap = [&](game::AirAct a) { return std::string(pad_binding_name(input_.air_pad[static_cast<int>(a)])); };      // (the pilot's pad table, game/pad_map.h)
+        auto ap = [&](game::AirAct a) { return std::string(pad_binding_name(eng.input_.air_pad[static_cast<int>(a)])); };      // (the pilot's pad table, game/pad_map.h)
         const std::string pad_t = "L stick pitch, roll   " + ap(game::AirAct::ThrottleUp) + "/" + ap(game::AirAct::ThrottleDown) + " throttle   " +
             ap(game::AirAct::RudderLeft) + "/" + ap(game::AirAct::RudderRight) + " rudder   " + ap(game::AirAct::Afterburner) + " afterburner   " + ap(game::AirAct::Gun) + " gun   " +
             ap(game::AirAct::Bomb) + " bomb   " + ap(game::AirAct::Flares) + " flares   " + ap(game::AirAct::Gear) + " gear   " + ap(game::AirAct::FlapsUp) + "/" + ap(game::AirAct::FlapsDown) + " flaps   " +
             ap(game::AirAct::Brakes) + " brakes   " + ap(game::AirAct::Camera) + " view   " + ap(game::AirAct::Exit) + " get out";
-        const char* t = in_using_pad_ ? pad_t.c_str()
+        const char* t = eng.in_using_pad_ ? pad_t.c_str()
                                       : "W/S throttle   mouse: pitch, roll   A/D rudder   Shift afterburner   LMB gun   RMB/B bomb   X/Ctrl flares   R gear   F flaps   Space brakes   C view   E get out";
-        if (aircraft::trainer(f->plane)) t = in_using_pad_ ?
+        if (aircraft::trainer(f->plane)) t = eng.in_using_pad_ ?
             "Tandem trainer    L stick pitch and roll    Fixed gear    Rotate at 80 km/h" :
             "Tandem trainer    W/S throttle    mouse pitch and roll    A/D rudder    Space brakes    C view    E exit    Rotate at 80 km/h";
         const ImVec2 ts = ImGui::CalcTextSize(t);

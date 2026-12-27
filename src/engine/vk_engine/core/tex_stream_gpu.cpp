@@ -32,6 +32,7 @@
 // totals every 2 s), VIBE_TEX_STREAM_BUDGET=<MB>, VIBE_TEX_STREAM_NO_FADE=1,
 // VIBE_TEX_STREAM_TAIL=<px> (the levels kept for ever, 256).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine/settings_types.h"
 
@@ -357,7 +358,7 @@ void VulkanEngine::tex_stream_tick() {
     if (!S.settled || frame_number_ % 4 == 0) {
         texstream::MaterialDemand<kTextureCount> demand;
         const glm::vec3 eye = current_frame_view_.eye_pos;
-        for (const CastleMeshGpu* gp : mesh_parts_now()) {
+        for (const CastleMeshGpu* gp : sys<PackagesSys>().mesh_parts_now()) {
             const CastleMeshGpu& g = *gp;
             if (g.tex_albedo < 0 && g.tex_normal < 0) continue;
             const float d = std::max(glm::distance(eye, glm::clamp(eye, g.bmin, g.bmax)), 0.05f);

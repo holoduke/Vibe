@@ -19,6 +19,9 @@
 //   power_wire_hit     an aircraft against the conductors (pilot.cpp)
 //   power_map          VIBE_DUMP_MAP: the lines on the plan (drawn into world.cpp's file at the end of power_lines_init)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/power.h"
 #include "engine/frustum.h"
@@ -96,9 +99,9 @@ void tube(game::LevelMesh& m, const power::Catenary& c, float r, glm::vec3 off, 
 }
 }  // namespace
 
-void VulkanEngine::power_lines_init() {
-    if (!power_) return;
-    PowerState& P = *power_;
+void RoadFurnitureSys::power_lines_init() {
+    if (!eng.power_) return;
+    PowerState& P = *eng.power_;
     {
         std::ifstream kd("assets/power/pylons.def");
         if (!kd.good() || !power::parse_kinds(kd, P.kinds)) { log::warnf("[power] assets/power/pylons.def missing - no power lines (blender -b --python tools/power/make_pylons.py)"); return; }
@@ -110,7 +113,7 @@ void VulkanEngine::power_lines_init() {
         if (!in.good()) { log::warnf("[power] assets/world/home.powerlines missing - no power lines"); return; }
         if (!power::parse(in, F, &err)) { log::warnf("[power] assets/world/home.powerlines: %s - no power lines", err.c_str()); return; }
     }
-    const float wl = rt_.water_level;
+    const float wl = eng.rt_.water_level;
     const places::Registry& R = places::home();
     const int rocks = R.layer("rocks"), trees = R.layer("trees");
     // a bridge's or a flyover's deck over (x, z): the wires must clear it as they clear the ground, and no tower stands under it
@@ -201,7 +204,7 @@ void VulkanEngine::power_lines_init() {
                 glm::vec3 lo = b.first, hi = b.second;
                 if (e.x > e.z) { lo.x = b.first.x + e.x * float(c) / float(cut); hi.x = b.first.x + e.x * float(c + 1) / float(cut); }
                 else { lo.z = b.first.z + e.z * float(c) / float(cut); hi.z = b.first.z + e.z * float(c + 1) / float(cut); }
-                world_.aabbs.push_back(placed_box(s, lo, hi)); ++boxes;
+                eng.world_.aabbs.push_back(placed_box(s, lo, hi)); ++boxes;
             }
         }
         const glm::vec2 f = power::dir_of(s.yaw), r(-f.y, f.x);
@@ -216,7 +219,7 @@ void VulkanEngine::power_lines_init() {
             power::Support s; s.foot = sb.at; s.yaw = float(sb.turns) * 1.5707963f; s.scale = 1.0f;
             objf::Inst I; I.pos = sb.at; I.yaw = -s.yaw; I.scale = 1.0f; I.kind = 5u;
             data->cells[cell_of(sb.at)].push_back(I);
-            for (const auto& b : ks->boxes) { world_.aabbs.push_back(placed_box(s, b.first, b.second)); ++boxes; }
+            for (const auto& b : ks->boxes) { eng.world_.aabbs.push_back(placed_box(s, b.first, b.second)); ++boxes; }
             const glm::vec2 f = power::dir_of(s.yaw), r(-f.y, f.x);
             strips.push_back({ glm::vec2(sb.at.x, sb.at.z) - f * 16.0f, glm::vec2(sb.at.x, sb.at.z) + f * 16.0f, 18.0f });
             for (const glm::vec3& l : ks->lights) { const glm::vec2 q = glm::vec2(sb.at.x, sb.at.z) + r * l.x + f * l.z; P.line_lamps.push_back(glm::vec3(q.x, sb.at.y + l.y, q.y)); }
@@ -285,9 +288,9 @@ void VulkanEngine::power_lines_init() {
     }
 }
 
-void VulkanEngine::power_lines_poll() {
-    if (!power_ || !power_->lines_ok) return;
-    PowerState& P = *power_;
+void RoadFurnitureSys::power_lines_poll() {
+    if (!eng.power_ || !eng.power_->lines_ok) return;
+    PowerState& P = *eng.power_;
     if (!P.kinds_made) {
         P.kinds_made = true;
         // THE KINDS: pylons.mesh's blocks by their first word. A kind's silhouette (material p_sil) is drawn only
@@ -307,12 +310,12 @@ void VulkanEngine::power_lines_poll() {
                 else g.mesh.show_m = g.mesh.show_m > 0.0f ? std::min(g.mesh.show_m, lim) : lim;
                 ms.push_back(std::move(g.mesh));
             }
-            if (!ms.empty()) P.obj_kind[k] = objects_add_kind(kKindName[k], ms, false);
+            if (!ms.empty()) P.obj_kind[k] = eng.sys<PropsSys>().objects_add_kind(kKindName[k], ms, false);
         }
         // the kinds' numbers in the cells are 0..5 in that order: the field's fill maps them
         std::shared_ptr<FieldData> data = g_field;
         int map[6]; for (int k = 0; k < 6; ++k) map[k] = P.obj_kind[k];
-        objects_add_layer(data->cell, 7000.0f, [data, map](glm::ivec2 c, float, std::vector<objf::Inst>& out) {
+        eng.sys<PropsSys>().objects_add_layer(data->cell, 7000.0f, [data, map](glm::ivec2 c, float, std::vector<objf::Inst>& out) {
             auto it = data->cells.find(objf::cell_key(c));
             if (it == data->cells.end()) return;
             for (objf::Inst I : it->second) { if (I.kind > 5u || map[I.kind] < 0) continue; I.kind = uint32_t(map[I.kind]); out.push_back(I); }
@@ -320,7 +323,7 @@ void VulkanEngine::power_lines_poll() {
     }
     // THE NEAREST SPANS' WIRES AS TUBES: one span a frame is made, those left behind are given back
     if (!globe::current().home) return;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     auto span_dist = [&](const power::Span& sp) {
         const power::Support &A = P.net.supports[sp.a], &B = P.net.supports[sp.b];
         const glm::vec3 a = 0.5f * (A.out[0] + A.out[3]), b = 0.5f * (B.in[0] + B.in[3]);
@@ -330,7 +333,7 @@ void VulkanEngine::power_lines_poll() {
         if (span_dist(P.net.spans[P.near_spans[i].span]) < kTubeOut) { ++i; continue; }
         P.retired.emplace_back(12, std::move(P.near_spans[i].part));
         P.near_spans.erase(P.near_spans.begin() + ptrdiff_t(i));
-        ++hw_gen_;
+        ++eng.hw_gen_;
     }
     P.index.spans_near(eye.x, eye.z, kTubeIn + 30.0f, P.scratch);
     for (uint32_t si : P.scratch) {
@@ -350,24 +353,24 @@ void VulkanEngine::power_lines_poll() {
             tube(lm, c, w == 6 ? kEarthR : kCondR * 2.0f, glm::vec3(0.0f), std::clamp(int(c.L / 9.0f), 8, 40));
         }
         PowerState::Near nr; nr.span = si;
-        nr.part.push_back(make_mesh_part(lm));
-        build_mesh_part_blas(nr.part);
+        nr.part.push_back(eng.sys<PackagesSys>().make_mesh_part(lm));
+        eng.sys<PackagesSys>().build_mesh_part_blas(nr.part);
         P.near_spans.push_back(std::move(nr));
-        ++hw_gen_;
+        ++eng.hw_gen_;
         break;      // (one a frame)
     }
 }
 
-void VulkanEngine::power_lines_fx(glm::vec3 eye, float night, float now, float px_ang,
+void RoadFurnitureSys::power_lines_fx(glm::vec3 eye, float night, float now, float px_ang,
                                   const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow,
                                   const std::function<void(const std::vector<glm::vec3>&, const std::vector<float>&, const std::vector<float>&, glm::vec3)>& wire) {
     (void)now;
-    if (!power_ || !power_->lines_ok) return;
-    PowerState& P = *power_;
+    if (!eng.power_ || !eng.power_->lines_ok) return;
+    PowerState& P = *eng.power_;
     const auto t0 = std::chrono::steady_clock::now();
     static const bool no_wires = std::getenv("VIBE_NO_POWER_WIRES") != nullptr;      // VIBE_NO_POWER_WIRES=1: the power lines' wires are not drawn (what they cost: a before / after)
     static const bool thin = std::getenv("VIBE_POWER_WIRES_THIN") != nullptr;        // VIBE_POWER_WIRES_THIN=1: the wires at their true width at every distance, opaque (the crawl the ribbons' rule takes away)
-    const FrameView& fv = current_frame_view_;
+    const FrameView& fv = eng.current_frame_view_;
     static std::vector<glm::vec3> pts; static std::vector<float> ws, as;
     size_t n_wires = 0, n_spans = 0;
     P.index.spans_near(eye.x, eye.z, kWireReach, P.scratch);
@@ -429,18 +432,18 @@ void VulkanEngine::power_lines_fx(glm::vec3 eye, float night, float now, float p
     }
 }
 
-bool VulkanEngine::power_wire_hit(glm::vec3 p, float r) const {
-    if (!power_ || !power_->lines_ok) return false;
+bool RoadFurnitureSys::power_wire_hit(glm::vec3 p, float r) const {
+    if (!eng.power_ || !eng.power_->lines_ok) return false;
     static thread_local std::vector<uint32_t> nearby;
-    power_->index.spans_near(p.x, p.z, r + 20.0f, nearby);
-    for (uint32_t si : nearby) if (power::span_hit(power_->net, power_->net.spans[si], p, r)) return true;
+    eng.power_->index.spans_near(p.x, p.z, r + 20.0f, nearby);
+    for (uint32_t si : nearby) if (power::span_hit(eng.power_->net, eng.power_->net.spans[si], p, r)) return true;
     return false;
 }
 
 // (VIBE_DUMP_MAP) The lines on the plan: towers as dots (angle towers bigger), spans as lines, yards as squares.
-void VulkanEngine::power_map(std::vector<uint8_t>& img, int W, int H, float x0, float z0, float mpp) const {
-    if (!power_) return;
-    const PowerState& P = *power_;
+void RoadFurnitureSys::power_map(std::vector<uint8_t>& img, int W, int H, float x0, float z0, float mpp) const {
+    if (!eng.power_) return;
+    const PowerState& P = *eng.power_;
     auto px = [&](float x, float z, int r, glm::vec3 c) {
         const int cx = int((x - x0) / mpp), cy = int((z - z0) / mpp);
         for (int j = cy - r; j <= cy + r; ++j) for (int i = cx - r; i <= cx + r; ++i) {

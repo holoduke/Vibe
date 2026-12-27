@@ -2,6 +2,9 @@
 // The per-frame scene assembly and command recording live in rt.cpp.
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/render/tlas_parts.h"
 
@@ -145,8 +148,8 @@ void VulkanEngine::init_rt() {
     // and (more importantly) keeps RT load below the GPU TDR threshold
     // when many dyn props + projectiles + particles share the TLAS.
     bake_merged_static_blas();
-    build_castle_mesh_blas();
-    build_veg_blas();
+    sys<PackagesSys>().build_castle_mesh_blas();
+    sys<PlantsSys>().build_veg_blas();
     // The launcher, missiles and rocket went out with their world uploads.
     // Reap completed staging and BLAS scratch before allocating TLAS storage.
     gpu_async_reap(device_,false);
@@ -479,7 +482,7 @@ void VulkanEngine::destroy_rt() {
     if (merged_static_mesh_.vertex_buffer) destroy_mesh(allocator_, merged_static_mesh_);
     if (terrain_blas_buffer_) vmaDestroyBuffer(allocator_, terrain_blas_buffer_, terrain_blas_alloc_);
     if (terrain_mesh_.vertex_buffer) destroy_mesh(allocator_, terrain_mesh_);
-    destroy_terrain_clod();
+    sys<TerrainDataSys>().destroy_terrain_clod();
     tlas_ = blas_ = cylinder_blas_ = merged_static_blas_ = terrain_blas_ = VK_NULL_HANDLE;
     tlas_buffer_ = blas_buffer_ = cylinder_blas_buffer_ = merged_static_blas_buffer_ =
         terrain_blas_buffer_ =

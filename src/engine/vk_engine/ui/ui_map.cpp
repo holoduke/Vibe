@@ -29,6 +29,9 @@
 // Hooks: VIBE_TEST_MAP=<metres a pixel>[,x,z] opens the full map at frame 5 (there; the player's place without x, z);
 // VIBE_LOG_MAP=1 logs the bakes and the gathering.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -376,19 +379,19 @@ static void pq_code(std::vector<uint8_t>& px, float paper) {
     for (size_t k = 0; k + 3 < px.size(); k += 4) { px[k] = lut[px[k]]; px[k + 1] = lut[px[k + 1]]; px[k + 2] = lut[px[k + 2]]; }
 }
 
-void VulkanEngine::map_destroy() {
+void HudSys::map_destroy() {
     MapState& M = g_map;
     for (Layer* L : { &M.overview, &M.base, &M.detail }) {
         jobs::wait(L->grp);
         L->job.reset();
         if (L->id) { L->id = 0; }                    // (its descriptor set goes with ImGui's pool)
-        if (L->tex.ok) destroy_texture_2d(device_, allocator_, L->tex);
-        if (L->next_tex.ok) destroy_texture_2d(device_, allocator_, L->next_tex);      // (shutdown: the device is idle)
+        if (L->tex.ok) destroy_texture_2d(eng.device_, eng.allocator_, L->tex);
+        if (L->next_tex.ok) destroy_texture_2d(eng.device_, eng.allocator_, L->next_tex);      // (shutdown: the device is idle)
         L->next_done.reset();
     }
-    for (auto& r : M.retired) if (r.tex.ok) destroy_texture_2d(device_, allocator_, r.tex);
+    for (auto& r : M.retired) if (r.tex.ok) destroy_texture_2d(eng.device_, eng.allocator_, r.tex);
     M.retired.clear();
-    if (M.sampler) { vkDestroySampler(device_, M.sampler, nullptr); M.sampler = VK_NULL_HANDLE; }
+    if (M.sampler) { vkDestroySampler(eng.device_, M.sampler, nullptr); M.sampler = VK_NULL_HANDLE; }
 }
 
 // (2026-12-08, agent fps1) NOT WAITED FOR. It drained the whole GPU twice (vkDeviceWaitIdle for the old picture,
@@ -797,30 +800,30 @@ bool ar_destination(glm::vec2& point) {
     return g_map.wp_on;
 }
 
-bool VulkanEngine::map_is_open() const { return g_map.open; }
+bool HudSys::map_is_open() const { return g_map.open; }
 
-void VulkanEngine::map_set_open(bool on) {
+void HudSys::map_set_open(bool on) {
     MapState& M = g_map;
     if (on == M.open) return;
     M.open = on;
     if (on) {
-        state_ = State::Paused;              // (alone: the world stands still; with others it goes on - vk_engine.cpp world_runs)
-        window_->set_cursor_captured(false);
+        eng.state_ = State::Paused;              // (alone: the world stands still; with others it goes on - vk_engine.cpp world_runs)
+        eng.window_->set_cursor_captured(false);
         M.open_t = 0.0f;
         M.dragging = M.pressed = false;
-        if (globe::current().home) M.view.centre = glm::vec2(player_.position.x, player_.position.z);
+        if (globe::current().home) M.view.centre = glm::vec2(eng.player_.position.x, eng.player_.position.z);
         else M.view.centre = 0.5f * glm::vec2(M.bounds.x + M.bounds.z, M.bounds.y + M.bounds.w);
         if (!M.view_set) { M.view.mpp = M.want_mpp = 3.0f; M.view_set = true; }
         M.want_mpp = M.view.mpp;
         log::info("[map] open");
     } else {
-        state_ = State::Playing;
-        window_->set_cursor_captured(true);
+        eng.state_ = State::Playing;
+        eng.window_->set_cursor_captured(true);
         log::info("[map] closed");
     }
 }
 
-void VulkanEngine::map_keys(InputFrame& in, bool& menu_edge, float /*dt*/) {
+void HudSys::map_keys(InputFrame& in, bool& menu_edge, float /*dt*/) {
     MapState& M = g_map;
     const bool m_edge = in.map_key && !M.prev_map_key;
     M.prev_map_key = in.map_key;
@@ -828,10 +831,10 @@ void VulkanEngine::map_keys(InputFrame& in, bool& menu_edge, float /*dt*/) {
         if (m_edge || menu_edge) { map_set_open(false); menu_edge = false; }
         return;
     }
-    if (m_edge && state_ == State::Playing) map_set_open(true);
+    if (m_edge && eng.state_ == State::Playing) map_set_open(true);
     // VIBE_TEST_MAP=<metres a pixel>[,x,z]: the full map open at frame 5 (at x, z; else where the player is)
     static const char* test = std::getenv("VIBE_TEST_MAP");
-    if (test && frame_number_ == 5) {
+    if (test && eng.frame_number_ == 5) {
         float mpp = 3.0f, x = 1e9f, z = 1e9f;
         std::sscanf(test, "%f,%f,%f", &mpp, &x, &z);
         map_set_open(true);
@@ -843,38 +846,38 @@ void VulkanEngine::map_keys(InputFrame& in, bool& menu_edge, float /*dt*/) {
 // ---------------------------------------------------------------------------------------------------------------
 // THE MINIMAP
 // ---------------------------------------------------------------------------------------------------------------
-void VulkanEngine::draw_minimap() {
+void HudSys::draw_minimap() {
     MapState& M = g_map;
     ImGuiIO& io = ImGui::GetIO();
     const float dt = std::clamp(io.DeltaTime, 0.0f, 0.1f);
     // the speed (of the view: on foot, in a car, in the air alike) and the reach it asks for
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     if (M.have_eye && dt > 0.0f) {
         const float v = glm::length(glm::vec2(eye.x - M.last_eye.x, eye.z - M.last_eye.z)) / dt;
         if (v < 400.0f) M.speed += (v - M.speed) * std::min(1.0f, dt * 2.0f);      // (a jump - travel, a teleport - is not a speed)
     }
     M.last_eye = eye; M.have_eye = true;
-    const wm::Moving mv = (pilot_flying() || fly_mode_) ? wm::Moving::Air : (jeep_driving() || jeep_ride_ >= 0) ? wm::Moving::Car : wm::Moving::Foot;
+    const wm::Moving mv = (eng.sys<PilotSys>().pilot_flying() || eng.fly_mode_) ? wm::Moving::Air : (eng.jeep_driving() || eng.jeep_ride_ >= 0) ? wm::Moving::Car : wm::Moving::Foot;
     M.reach = wm::ease_reach(M.reach, wm::minimap_reach(mv, M.speed), dt);
 
     const bool home = globe::current().home;
     CPU_SCOPE("+map-upkeep");
-    map_upkeep(*this, M, dt, rt_.water_level, glm::vec2(eye.x, eye.z), home && M.reach < 260.0f, device_, allocator_, graphics_queue_, graphics_queue_family_,
-               hdr_active_, std::max(80.0f, rt_.hdr_paper_nits));
-    if (!game_.minimap || state_ != State::Playing || M.open || !home) return;
+    map_upkeep(eng, M, dt, eng.rt_.water_level, glm::vec2(eye.x, eye.z), home && M.reach < 260.0f, eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
+               eng.hdr_active_, std::max(80.0f, eng.rt_.hdr_paper_nits));
+    if (!eng.game_.minimap || eng.state_ != State::Playing || M.open || !home) return;
 
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     (void)W;
     const float s = std::clamp(H / 1080.0f, 0.6f, 2.5f);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
     const float R = 104.0f * s;
     const ImVec2 o(hud::kHealthLeft * s + R + 4.0f * s, H - (hud::kHealthBottom + hud::kHealthH) * s - 18.0f * s - R - 4.0f * s);      // (over the health panel: ui/hud_style.h)
     const float k = R / M.reach;                    // px a metre
     // the view's heading: up on the minimap
-    glm::vec3 f3 = -glm::vec3(current_frame_view_.inv_view[2]);
+    glm::vec3 f3 = -glm::vec3(eng.current_frame_view_.inv_view[2]);
     glm::vec2 f(f3.x, f3.z);
-    if (glm::length(f) < 1e-3f) f = glm::vec2(std::sin(player_.yaw), -std::cos(player_.yaw));
+    if (glm::length(f) < 1e-3f) f = glm::vec2(std::sin(eng.player_.yaw), -std::cos(eng.player_.yaw));
     f = glm::normalize(f);
     const glm::vec2 rgt(-f.y, f.x);
     const glm::vec2 me(eye.x, eye.z);
@@ -933,7 +936,7 @@ void VulkanEngine::draw_minimap() {
         if ((q.x - o.x) * (q.x - o.x) + (q.y - o.y) * (q.y - o.y) > (R - 10.0f * s) * (R - 10.0f * s)) continue;
         draw_icon(dl, p.kind, q, 8.5f * s, 1.0f, fs);
     }
-    if (works_) for (const auto& u : works_->units) {
+    if (eng.works_) for (const auto& u : eng.works_->units) {
         if (!repair_note(u)) continue;
         const ImVec2 q = to(glm::vec2(u.hole.x, u.hole.z));
         if (std::hypot(q.x - o.x, q.y - o.y) <= R - 13.0f * s)
@@ -956,15 +959,15 @@ void VulkanEngine::draw_minimap() {
         else pinned(M.wp, wm::Poi::Waypoint);
     }
     // other players
-    if (net_) for (const net::RemotePlayer& rp : net_->players()) {
-        if (!rp.fresh || rp.id==net_->id()) continue;
+    if (eng.net_) for (const net::RemotePlayer& rp : eng.net_->players()) {
+        if (!rp.fresh || rp.id==eng.net_->id()) continue;
         const auto remote=net::local_position(rp.state);
         const auto m=wm::contact(glm::vec2(remote.px,remote.pz)-me,remote.yaw,f,k,glm::vec2(R-12*s),true);
         const float d=glm::length(m.offset);
         const auto offset=d<.001f ? glm::vec2(0,-16*s) : m.offset*std::max(1.f,16*s/d);
         player_marker(dl,{o.x+offset.x,o.y+offset.y},m,.98f*s,1.f);
     }
-    if (pursuit_visible(net_ ? net_->id() : 0u, !npc_ || !npc_->replica())) {
+    if (pursuit_visible(eng.net_ ? eng.net_->id() : 0u, !eng.npc_ || !eng.npc_->replica())) {
         dl->AddCircleFilled(o, R * 0.52f, IM_COL32(226, 43, 52, 48), 64);
         dl->AddCircle(o, R * 0.52f, IM_COL32(255, 67, 74, 226), 64, 2.0f*s);
     }
@@ -1000,23 +1003,23 @@ void VulkanEngine::draw_minimap() {
 // ---------------------------------------------------------------------------------------------------------------
 // THE FULL MAP
 // ---------------------------------------------------------------------------------------------------------------
-void VulkanEngine::build_map_ui() {
+void HudSys::build_map_ui() {
     MapState& M = g_map;
     ImGuiIO& io = ImGui::GetIO();
     const float dt = std::clamp(io.DeltaTime, 0.0f, 0.1f);
     M.fade = std::clamp(M.fade + (M.open ? dt / 0.15f : -dt / 0.10f), 0.0f, 1.0f);
-    if (M.open) map_upkeep(*this, M, dt, rt_.water_level, M.view.centre, M.view.mpp < 2.0f, device_, allocator_, graphics_queue_, graphics_queue_family_,
-                           hdr_active_, std::max(80.0f, rt_.hdr_paper_nits));
+    if (M.open) map_upkeep(eng, M, dt, eng.rt_.water_level, M.view.centre, M.view.mpp < 2.0f, eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
+                           eng.hdr_active_, std::max(80.0f, eng.rt_.hdr_paper_nits));
     if (M.fade <= 0.0f) return;
     const float A = M.fade;
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     const float s = std::clamp(H / 1080.0f, 0.6f, 2.5f);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
-    ImFont* fb = font_hud_big_ ? font_hud_big_ : fs;
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
+    ImFont* fb = eng.font_hud_big_ ? eng.font_hud_big_ : fs;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 mid(0.5f * W, 0.5f * H);
     const bool home = globe::current().home;
-    const glm::vec2 me(player_.position.x, player_.position.z);
+    const glm::vec2 me(eng.player_.position.x, eng.player_.position.z);
     // (the farthest zoom: the world - the overview's box - still fills the screen; until 2026-12-08 it was the content's
     //  box at 80 % of the screen's height, a square of land in an empty blue)
     const float max_mpp = wm::max_mpp(M.world, W, H);
@@ -1025,7 +1028,7 @@ void VulkanEngine::build_map_ui() {
     // ---- input (only while open) ----
     const auto& spots = pause_spots();
     int hover_poi = -1;
-    const bool pad = in_using_pad_;
+    const bool pad = eng.in_using_pad_;
     const bool mouse=wm::pointer_on_map({io.MousePos.x,io.MousePos.y},{W,H});
     const ImVec2 cursor = pad || !mouse ? mid : io.MousePos;
     if (M.open) {
@@ -1111,7 +1114,7 @@ void VulkanEngine::build_map_ui() {
 
     // ---- points of interest, labels ----
     std::vector<PoiPt> pts = M.pois;
-    if (works_) for (const auto& u : works_->units) {
+    if (eng.works_) for (const auto& u : eng.works_->units) {
         if (const char* note = repair_note(u))
             pts.push_back({ wm::Poi::Roadworks, "Road works", note, {u.hole.x, u.hole.z}, 0 });
     }
@@ -1172,8 +1175,8 @@ void VulkanEngine::build_map_ui() {
     }
     // Keep party tags separate even when everybody rides in the same car.
     std::vector<glm::vec4> tags;
-    if (net_) for (const net::RemotePlayer& rp : net_->players()) {
-        if (!rp.fresh || rp.id==net_->id()) continue;
+    if (eng.net_) for (const net::RemotePlayer& rp : eng.net_->players()) {
+        if (!rp.fresh || rp.id==eng.net_->id()) continue;
         const auto remote=net::local_position(rp.state);
         const glm::vec2 w(remote.px,remote.pz);
         const auto m=wm::contact(w-V.centre,remote.yaw,{0,-1},1.f/V.mpp,{mid.x-24*s,mid.y-72*s},false);
@@ -1188,7 +1191,7 @@ void VulkanEngine::build_map_ui() {
         const auto label=name+distance;
         const float width=fs->CalcTextSizeA(16*s,1e9f,0.f,label.c_str()).x+16*s;
         if (tags.empty()) {
-            tags.reserve(4+net_->players().size());
+            tags.reserve(4+eng.net_->players().size());
             tags.emplace_back(0,0,365*s,145*s);
             tags.emplace_back(0,H-365*s,425*s,H);
             tags.emplace_back(W-120*s,0,W,110*s);
@@ -1210,11 +1213,11 @@ void VulkanEngine::build_map_ui() {
     // the player: an arrow the way he looks
     if (home) {
         const ImVec2 q = to(me);
-        const glm::vec2 fw(std::sin(player_.yaw), -std::cos(player_.yaw)), rr(-fw.y, fw.x);
+        const glm::vec2 fw(std::sin(eng.player_.yaw), -std::cos(eng.player_.yaw)), rr(-fw.y, fw.x);
         const float u = 12.0f * s;
         auto P = [&](float a, float b) { return ImVec2(q.x + fw.x * u * a + rr.x * u * b, q.y + fw.y * u * a + rr.y * u * b); };
         const float pulse = 0.5f + 0.5f * std::sin(M.open_t * 3.0f);
-        if (pursuit_visible(net_ ? net_->id() : 0u, !npc_ || !npc_->replica())) {
+        if (pursuit_visible(eng.net_ ? eng.net_->id() : 0u, !eng.npc_ || !eng.npc_->replica())) {
             dl->AddCircleFilled(q, u * 3.2f, col_a(IM_COL32(226, 43, 52, 48), A), 64);
             dl->AddCircle(q, u * 3.2f, col_a(IM_COL32(255, 67, 74, 226), A), 64, 2.0f*s);
         } else dl->AddCircle(q, u * (1.6f + 0.5f * pulse), col_a(IM_COL32(120, 210, 255, 255), A * (0.7f - 0.5f * pulse)), 32, 2.0f * s);
@@ -1223,7 +1226,7 @@ void VulkanEngine::build_map_ui() {
     }
 
     // ---- what the cursor is on: a card; a click / A on a travel spot travels ----
-    const bool can_travel = !pilot_flying() && !boat_driving();
+    const bool can_travel = !eng.sys<PilotSys>().pilot_flying() && !eng.sys<SpeedboatsSys>().boat_driving();
     if (hover_poi >= 0) {
         const PoiPt& p = pts[size_t(hover_poi)];
         std::string up = p.name; for (char& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));
@@ -1277,7 +1280,7 @@ void VulkanEngine::build_map_ui() {
         dl->AddText(fb, 44.0f * s, p0, white, "MAP");
         char b[96];
         const glm::vec2 cw = wm::to_world(V, glm::vec2(cursor.x - mid.x, cursor.y - mid.y));
-        std::snprintf(b, sizeof(b), "%s   %.0f E  %.0f S", net_ && net_->shared() ? "THE WORLD GOES ON" : "GAME PAUSED", double(cw.x), double(cw.y));
+        std::snprintf(b, sizeof(b), "%s   %.0f E  %.0f S", eng.net_ && eng.net_->shared() ? "THE WORLD GOES ON" : "GAME PAUSED", double(cw.x), double(cw.y));
         dl->AddText(fs, 16.0f * s, ImVec2(p0.x + 2.0f * s, p0.y + t.y + 8.0f * s), dim, b);
         if (!home) dl->AddText(fs, 16.0f * s, ImVec2(p0.x + 2.0f * s, p0.y + t.y + 30.0f * s), white, "YOU ARE FAR FROM THIS COUNTRY");
     }

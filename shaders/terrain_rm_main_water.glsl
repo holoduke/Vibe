@@ -1575,8 +1575,11 @@
         // the analytical sky.
         // (the stream lies in a channel: its banks stand in the low reflections - march for them
         //  down to the horizon there; elsewhere a low ray goes on far over open water)
+        // (LAKE BRUNA lies in a bowl, 2026-12-27: however flat a ray leaves it, it meets the shore. Not marched it showed the
+        //  bright horizon: a white strip along the far bank and white patches round every swimmer.)
+        float refl_low = highLake ? 0.003 : mix(0.02, 0.003, wt_sk);
         bool do_rt_refl = scene.water_params.x > 0.5 &&
-                          (int(pc.grass_params.w) & 1) != 0 && refl.y > mix(0.02, 0.003, wt_sk) && !WSKIP(5);
+                          (int(pc.grass_params.w) & 1) != 0 && refl.y > refl_low && !WSKIP(5);
         if (do_rt_refl) {
             // Lift the origin slightly along refl so we don't
             // immediately self-intersect the wave bumps below the
@@ -1730,7 +1733,7 @@
         // water 280 to 380 m from the eye, and past that their ray is not traced (a tree in a
         // pixel of water that far off is less than the pixel).
         float tl_k = 1.0 - smoothstep(280.0, 380.0, t_water);
-        if (tlas_refl_on && refl.y > 0.02 && tl_k > 0.0 && !WSKIP(6)) {
+        if (tlas_refl_on && refl.y > (highLake ? 0.003 : 0.02) && tl_k > 0.0 && !WSKIP(6)) {
             vec3 r_ro = wpos + wnor * 0.05;
             // TLAS (castle, props, trees, vehicles, jets) plus the voxel
             // tower, which is not in the TLAS and needs its own march.
@@ -1790,6 +1793,8 @@
                             float ln = noise2(hit_pos.xz * 0.23);
                             albedo = mix(mix(vec3(0.042, 0.058, 0.022), vec3(0.085, 0.082, 0.040), ln), vec3(0.10, 0.095, 0.085) * (0.6 + 0.7 * ln), smoothstep(0.7, 1.2, lsl));
                         } else albedo *= materials[r_mi].tex.x >= 0.0 ? 0.24 : 0.55;      // (a crag, a boulder: its colour is in its picture, white here - real rock gives back an eighth)
+                    } else if (highLake && materials[r_mi].tex.x >= 0.0 && max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b)) < 0.10) {
+                        albedo *= 0.13;      // (the boulders round the lake, the same: they stood in its mirror as white blots)
                     }
                 }
                 if (use_vox) {

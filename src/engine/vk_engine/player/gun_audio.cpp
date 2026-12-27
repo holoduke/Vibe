@@ -20,6 +20,8 @@
 // VIBE_TEST_GUNSFX=<frame>: the demonstration (below): bursts at 10, 80, 400 m, then 400 m among the hills, then bullets
 // going past - for a recording (VIBE_AUDIO_RECORD).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/sound_env.h"
@@ -91,20 +93,20 @@ static bool gun_ready(AudioEngine& audio) {
     return g_state > 0;
 }
 
-void VulkanEngine::play_rifle_shot(glm::vec3 at, bool local, bool pistol) {
-    if (!audio_ || !world_sound_) return;
-    if (!gun_ready(*audio_)) { world_sound_->play_at(ClipID::Shot, at, 0.8f); return; }
-    const float echo = sound_env_ ? gs::echo_amount(sound_env_->echo_land, sound_env_->echo_walls, sound_env_->echo_hills) : 0.0f;
+void CombatSys::play_rifle_shot(glm::vec3 at, bool local, bool pistol) {
+    if (!eng.audio_ || !eng.world_sound_) return;
+    if (!gun_ready(*eng.audio_)) { eng.world_sound_->play_at(ClipID::Shot, at, 0.8f); return; }
+    const float echo = eng.sound_env_ ? gs::echo_amount(eng.sound_env_->echo_land, eng.sound_env_->echo_walls, eng.sound_env_->echo_hills) : 0.0f;
     const float wl = pistol ? kPistolLevel : 1.0f;
-    const float jit = 1.0f + 0.03f * (frand(spawn_rng_state_) - 0.5f);
+    const float jit = 1.0f + 0.03f * (frand(eng.spawn_rng_state_) - 0.5f);
     if (local) {
-        audio_->play_local(pick(set_of(pistol, gs::Close)), kLocalLevel * wl, 0.02f, 0.05f);
+        eng.audio_->play_local(pick(set_of(pistol, gs::Close)), kLocalLevel * wl, 0.02f, 0.05f);
         const float e = gs::smooth(gs::kEchoFrom, gs::kEchoFull, echo);
         if (e > 0.05f && g_hills.allow(now_s(), kHillsGapS))
-            world_sound_->play_effect(pick(set_of(false, gs::FarHills)), at, kOwnEchoLevel * e * wl, jit * (pistol ? kPistolFarPitch : 1.0f), 0.0f, 0.0f, 2, kOwnEchoSkipS, false);
+            eng.world_sound_->play_effect(pick(set_of(false, gs::FarHills)), at, kOwnEchoLevel * e * wl, jit * (pistol ? kPistolFarPitch : 1.0f), 0.0f, 0.0f, 2, kOwnEchoSkipS, false);
         return;
     }
-    const float d = glm::distance(at, audio_->ear());
+    const float d = glm::distance(at, eng.audio_->ear());
     if (d >= gs::kHearM) return;
     gs::Mix m = gs::layers(d, echo);
     if (m.g[gs::FarHills] > 0.0f && !g_hills.allow(now_s(), kHillsGapS)) {        // (its echoes are still rolling: this round's far crack in the open layer)
@@ -112,7 +114,7 @@ void VulkanEngine::play_rifle_shot(glm::vec3 at, bool local, bool pistol) {
         m.g[gs::FarHills] = 0.0f;
     }
     // what is between: asked once for the shot, softened (gun_sound.h occ_gain: a shot carries over a rise)
-    const sound_occl::Result oc = audio_->occlusion_at(at);
+    const sound_occl::Result oc = eng.audio_->occlusion_at(at);
     const float level = gs::level(d) * kRemoteLevel * wl * gs::occ_gain(oc.gain), delay = gs::delay_s(d);
     const float air = (std::min)(gs::air_cutoff_hz(d), gs::occ_cutoff_hz(oc.cutoff_hz));
     // One recorded attack for the entire near/mid crossfade. Independent
@@ -122,7 +124,7 @@ void VulkanEngine::play_rifle_shot(glm::vec3 at, bool local, bool pistol) {
         static unsigned sequence[2]{};
         const unsigned take = (sequence[pistol ? 0 : 1]++ * 7u) % 25u;
         const ClipID first = pistol ? ClipID::NpcPoliceFirst : ClipID::NpcSoldierFirst;
-        world_sound_->play_effect(ClipID(int(first) + int(take)), at, level * direct,
+        eng.world_sound_->play_effect(ClipID(int(first) + int(take)), at, level * direct,
                                   jit, delay, air, 2, 0.0f, false);
         if (lg()) log::infof("[gunsfx] NPC %s sample %u", pistol ? "police" : "soldier", take);
     }
@@ -130,64 +132,64 @@ void VulkanEngine::play_rifle_shot(glm::vec3 at, bool local, bool pistol) {
         if (m.g[L] < 0.03f) continue;
         const bool far_layer = L >= gs::FarOpen;
         const float lp = far_layer ? (std::min)(air * 2.0f, 18000.0f) : air;            // (the far layers are dull already)
-        world_sound_->play_effect(pick(set_of(pistol, L)), at, level * m.g[L] * kLayerTrim[L], jit * (pistol && far_layer ? kPistolFarPitch : 1.0f), delay, lp, 2, 0.0f, false);
+        eng.world_sound_->play_effect(pick(set_of(pistol, L)), at, level * m.g[L] * kLayerTrim[L], jit * (pistol && far_layer ? kPistolFarPitch : 1.0f), delay, lp, 2, 0.0f, false);
     }
     if (lg()) {
         log::infof("[gunsfx] shot %s at %.0f m, echo %.2f: close %.2f mid %.2f far-open %.2f far-hills %.2f, level %.3f, after %.2f s, air %.0f Hz; between: gain %.2f, %.0f Hz (what 0x%x: land at %.1f m, %d trees)",
                    pistol ? "pistol" : "rifle", double(d), double(echo), double(m.g[0]), double(m.g[1]), double(m.g[2]), double(m.g[3]), double(level), double(delay), double(air), double(oc.gain), double(oc.cutoff_hz), unsigned(oc.what), double(oc.land_z), oc.trees); }
 }
 
-void VulkanEngine::bullet_passby(glm::vec3 a, glm::vec3 b, glm::vec3 muzzle) {
-    if (!audio_ || !world_sound_ || g_state <= 0) return;
-    const glm::vec3 ear = audio_->ear();
+void CombatSys::bullet_passby(glm::vec3 a, glm::vec3 b, glm::vec3 muzzle) {
+    if (!eng.audio_ || !eng.world_sound_ || g_state <= 0) return;
+    const glm::vec3 ear = eng.audio_->ear();
     float t = 0.0f, miss = 0.0f;
     if (!gs::closest(a, b, ear, t, miss)) return;
     const glm::vec3 p = a + (b - a) * t;
     if (!gs::pass_heard(miss, glm::distance(p, muzzle))) { if (lg() && miss < 10.0f) log::infof("[gunsfx] a bullet %.1f m from the ear, %.0f m from its gun: no pass-by", double(miss), double(glm::distance(p, muzzle))); return; }
     if (!g_pass.allow(now_s())) { if (lg()) log::infof("[gunsfx] pass-by at %.1f m: held back (one in %.1f s)", double(miss), double(gs::kPassGapS)); return; }
     const int k = (miss < kCrackMissM ? 0 : 2) + int(g_turn++ & 1u);
-    world_sound_->play_effect(ClipID(int(ClipID::BulletPass1) + k), p, gs::pass_level(miss), 1.0f + 0.06f * (frand(spawn_rng_state_) - 0.5f), gs::delay_s(miss), 0.0f, 2, 0.0f, false);
+    eng.world_sound_->play_effect(ClipID(int(ClipID::BulletPass1) + k), p, gs::pass_level(miss), 1.0f + 0.06f * (frand(eng.spawn_rng_state_) - 0.5f), gs::delay_s(miss), 0.0f, 2, 0.0f, false);
     if (lg()) log::infof("[gunsfx] pass-by at %.1f m: %s", double(miss), k < 2 ? "crack" : "whiz");
 }
 
 // Once a frame (combat.cpp): the demonstration's rounds.
-void VulkanEngine::tick_rifle_sounds(float dt) {
-    if (static bool scanned = false; !scanned && frame_number_ > 200) {     // VIBE_LOG_GUNSFX=2: also, once, the hills measure on a 400 m grid 2.4 km round the player (to find open land and hills)
+void CombatSys::tick_rifle_sounds(float dt) {
+    if (static bool scanned = false; !scanned && eng.frame_number_ > 200) {     // VIBE_LOG_GUNSFX=2: also, once, the hills measure on a 400 m grid 2.4 km round the player (to find open land and hills)
         scanned = true;
         if (const char* l = std::getenv("VIBE_LOG_GUNSFX"); l && std::atoi(l) >= 2) {
-            const glm::vec3 c = player_.position;
+            const glm::vec3 c = eng.player_.position;
             for (int j = -6; j <= 6; ++j) {
                 char row[512]; int at = 0;
                 for (int i = -6; i <= 6 && at < 480; ++i) {
-                    const float x = c.x + 400.0f * float(i), z = c.z + 400.0f * float(j), y = car_ground(x, z) + 1.7f;
-                    at += std::snprintf(row + at, sizeof(row) - size_t(at), " %4.2f", double(gs::hills_measure(x, y, z, rt_.water_level, [this](float a, float b) { return sample_terrain_height(a, b); })));
+                    const float x = c.x + 400.0f * float(i), z = c.z + 400.0f * float(j), y = eng.sys<CarGroundSys>().car_ground(x, z) + 1.7f;
+                    at += std::snprintf(row + at, sizeof(row) - size_t(at), " %4.2f", double(gs::hills_measure(x, y, z, eng.rt_.water_level, [this](float a, float b) { return eng.sample_terrain_height(a, b); })));
                 }
                 log::infof("[gunsfx] hills z %+6.0f (x %+.0f .. %+.0f by 400 m):%s", double(c.z + 400.0f * float(j)), double(c.x - 2400.0f), double(c.x + 2400.0f), row);
             }
         }
     }
     static const char* tg = std::getenv("VIBE_TEST_GUNSFX");      // VIBE_TEST_GUNSFX=<frame>: the gunshot demonstration from that frame - bursts at 10, 80 and 400 m from where the player stands, then (VIBE_TEST_GUNSFX_HILLS=<x>,<z>[,<yaw>]: put there) 400 m among the hills, then bullets going past; about 40 s, then the run ends
-    if (!tg || !audio_) return;
+    if (!tg || !eng.audio_) return;
     Test& T = g_test;
     if (!T.built) {
-        if (int64_t(frame_number_) < std::atoll(tg)) return;
+        if (int64_t(eng.frame_number_) < std::atoll(tg)) return;
         T.built = true; T.on = true;
         // a burst of n rounds from `right` m to the right and `ahead` m ahead of the listener as he stands when it fires;
         // `miss` > 0: real bullets, aimed that far beside his ear
         auto burst = [&](float t0, float right, float ahead, int n, float miss = 0.0f) {
             for (int i = 0; i < n; ++i) T.rounds.push_back({ t0 + float(i) / kRifleRps, glm::vec3(right, 0.0f, ahead), glm::vec3(miss, 0.0f, 0.0f), miss > 0.0f });
         };
-        float ox = 0.0f, oz = 0.0f, oyaw = player_.yaw;
+        float ox = 0.0f, oz = 0.0f, oyaw = eng.player_.yaw;
         if (const char* o = std::getenv("VIBE_TEST_GUNSFX_OPEN"); o && std::sscanf(o, "%f,%f,%f", &ox, &oz, &oyaw) >= 2) T.goes.push_back({ 0.1f, ox, oz, oyaw });   // VIBE_TEST_GUNSFX_OPEN=<x>,<z>[,<yaw>]: where the demonstration's first part (open land) is heard
         burst(1.0f, 3.0f, 10.0f, 6);          // 10 m
         burst(4.5f, 10.0f, 80.0f, 6);         // 80 m
         burst(8.0f, 60.0f, 400.0f, 6);        // 400 m, here (open land)
         for (int b = 0; b < 3; ++b) burst(12.0f + 2.5f * float(b), 25.0f, 120.0f, 6, 1.5f + float(b));     // bullets going past, 1.5 .. 3.5 m (open land: nothing in their way)
-        float x = 0.0f, z = 0.0f, yaw = player_.yaw;
+        float x = 0.0f, z = 0.0f, yaw = eng.player_.yaw;
         if (const char* h = std::getenv("VIBE_TEST_GUNSFX_HILLS"); h && std::sscanf(h, "%f,%f,%f", &x, &z, &yaw) >= 2) T.goes.push_back({ 20.5f, x, z, yaw });   // VIBE_TEST_GUNSFX_HILLS=<x>,<z>[,<yaw>]: where the demonstration's hills part is heard
         burst(22.5f, 60.0f, 400.0f, 6);       // 400 m among the hills
         burst(28.5f, 10.0f, 80.0f, 6);        // 80 m among the hills
-        log::infof("[gunsfx] test: the demonstration starts at frame %llu (%zu rounds)", static_cast<unsigned long long>(frame_number_), T.rounds.size());
+        log::infof("[gunsfx] test: the demonstration starts at frame %llu (%zu rounds)", static_cast<unsigned long long>(eng.frame_number_), T.rounds.size());
     }
     if (!T.on) return;
     (void)dt;
@@ -195,26 +197,26 @@ void VulkanEngine::tick_rifle_sounds(float dt) {
     T.clock = float(now_s() - T.t0);      // (the wall clock: a test run's frame time may be fixed, the sound is not)
     while (T.next_go < T.goes.size() && T.goes[T.next_go].t <= T.clock) {
         const TestGo& g = T.goes[T.next_go++];
-        player_.position = glm::vec3(g.x, car_ground(g.x, g.z) + game::Player::kHalfExtents.y + 0.15f, g.z);
-        player_.velocity = glm::vec3(0.0f); prev_player_position_ = player_.position; player_.yaw = g.yaw; player_.pitch = 0.0f;
-        log::infof("[gunsfx] test: the listener put at (%.0f, %.1f, %.0f)", double(g.x), double(player_.position.y), double(g.z));
+        eng.player_.position = glm::vec3(g.x, eng.sys<CarGroundSys>().car_ground(g.x, g.z) + game::Player::kHalfExtents.y + 0.15f, g.z);
+        eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = eng.player_.position; eng.player_.yaw = g.yaw; eng.player_.pitch = 0.0f;
+        log::infof("[gunsfx] test: the listener put at (%.0f, %.1f, %.0f)", double(g.x), double(eng.player_.position.y), double(g.z));
     }
     while (T.next < T.rounds.size() && T.rounds[T.next].t <= T.clock) {
         const TestRound& R = T.rounds[T.next++];
-        const glm::vec3 eye = player_.eye_position();
-        const glm::vec3 f(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw)), r(-f.z, 0.0f, f.x);
+        const glm::vec3 eye = eng.player_.eye_position();
+        const glm::vec3 f(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw)), r(-f.z, 0.0f, f.x);
         glm::vec3 from = eye + r * R.from.x + f * R.from.z;
-        from.y = car_ground(from.x, from.z) + 1.6f;
+        from.y = eng.sys<CarGroundSys>().car_ground(from.x, from.z) + 1.6f;
         if (R.bullet) from.y = (std::max)(from.y, eye.y + 12.0f);      // (as from a rise: the bullets clear the ground between)
         if (R.bullet) {
             const glm::vec3 aim = eye + r * R.dir.x;               // (beside the ear, on the shooter's side)
-            mp_->remote_shot = true;
+            eng.mp_->remote_shot = true;
             fire_projectile(from, glm::normalize(aim - from), true);
-            mp_->remote_shot = false;
+            eng.mp_->remote_shot = false;
         }
         play_rifle_shot(from, false);
     }
-    if (T.next >= T.rounds.size() && T.clock > T.rounds.back().t + 6.0f) { T.on = false; log::info("[gunsfx] test: the demonstration is over - the run ends"); opts_.max_frames = int(frame_number_) + 2; }
+    if (T.next >= T.rounds.size() && T.clock > T.rounds.back().t + 6.0f) { T.on = false; log::info("[gunsfx] test: the demonstration is over - the run ends"); eng.opts_.max_frames = int(eng.frame_number_) + 2; }
 }
 
 }  // namespace vibe

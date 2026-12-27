@@ -51,6 +51,9 @@
 // VIBE_LOG_PART_RECORD=1 (castle_mesh.cpp: the CPU time of recording the parts' draws).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rel_view.h"
@@ -485,8 +488,8 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
     static const bool no_part_lod = std::getenv("VIBE_NO_PART_LOD") != nullptr;
     const bool fade_on = !no_fade && !no_part_lod && S.bfrag_depth != VK_NULL_HANDLE;
     plot_fades_ready_=fade_on && batch_on;
-    const auto& parts = mesh_parts_now();
-    const auto& groups = mesh_part_groups();
+    const auto& parts = sys<PackagesSys>().mesh_parts_now();
+    const auto& groups = sys<PackagesSys>().mesh_part_groups();
     // ---- The sun map's casters (on the frames it is drawn: record_shadow_passes) ----
     uint32_t ns = 0;
     const bool shadow_frame = (frame_number_ & 1) == 0;
@@ -615,7 +618,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
                 I.model = g.xf;
                 I.prev_model = g.xf_prev;
                 glm::vec4 k[4];
-                mesh_part_consts(gp, k);
+                sys<PackagesSys>().mesh_part_consts(gp, k);
                 I.color = k[0]; I.emissive = k[1]; I.tex_params = k[2]; I.grass_params = k[3];
                 I.lod_fade = glm::vec4(0.0f);
                 if (fade_on && g.rock_piece >= 0 && g.show_m > 0.f) {
@@ -652,7 +655,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         const CastleMeshGpu* last = nullptr;
         const PartCullState::ArenaEntry* le = nullptr;
         uint32_t last_cap = 0;
-        for (const ObjDraw& od : objects_visible(lod_scale, half_h, lod_px)) {
+        for (const ObjDraw& od : sys<PropsSys>().objects_visible(lod_scale, half_h, lod_px)) {
             if (n + nfade + 2 >= PartCullState::kCap) break;
             const CastleMeshGpu& g = *od.proto;
             if (od.proto != last) {
@@ -864,7 +867,7 @@ void VulkanEngine::part_batch_draw(VkCommandBuffer cmd, bool depth_only, const g
     struct { glm::mat4 vp, prev_vp; glm::uvec4 addr; glm::vec4 cam, prev_cam, proj3; } pc{ vp, prev_vp,
         glm::uvec4(uint32_t(F.inst_addr & 0xFFFFFFFFull), uint32_t(F.inst_addr >> 32), 0u, 0u), glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f) };
     if (vp == current_frame_view_.vp) {
-        const RelView& rv = rel_view(uint64_t(frame_number_), current_frame_view_.proj, current_frame_view_.view, current_frame_view_.inv_view, current_frame_view_.eye_pos, story_active());
+        const RelView& rv = rel_view(uint64_t(frame_number_), current_frame_view_.proj, current_frame_view_.view, current_frame_view_.inv_view, current_frame_view_.eye_pos, sys<StorySys>().story_active());
         pc.cam = glm::vec4(rv.cam, 1.0f);
         pc.proj3 = current_frame_view_.proj[3];
         // (last frame's rotation: prev_vp's own first three columns - the same projection's last column)

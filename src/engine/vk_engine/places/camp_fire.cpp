@@ -3,6 +3,9 @@
 // gpup::add_fire's: those are wrecks and craters, which the fire brigade comes out for. Only the camps within kSeen are lit at all.
 //   VIBE_LOG_CAMP=1      once a second: the nearest camp, how far, how high it burns
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/lights.h"
@@ -29,15 +32,15 @@ std::vector<Fire> g_fires;
 uint32_t g_src = 0; int g_clip = 0, g_heard = -1;
 }  // namespace
 
-void VulkanEngine::camp_fires_tick(float dt) {
+void TownLifeSys::camp_fires_tick(float dt) {
     if (dt <= 0.0f || !globe::current().home) { for (Fire& f : g_fires) f.near_ = false; return; }
     const auto& all = camps::home();
     if (g_fires.size() != all.size()) {
         g_fires.assign(all.size(), {});
         for (size_t i = 0; i < all.size(); ++i) { g_fires[i].at = { all[i].x, -1e6f, all[i].z }; g_fires[i].seed = 7919u * uint32_t(i + 3); g_fires[i].t = 13.7 * double(i); }
     }
-    const glm::vec3 eye = cam_eye();
-    const float night = env_ && env_->night >= 0.0f ? env_->night : 0.0f, wet = env_ ? glm::clamp(env_->rain, 0.0f, 1.0f) : 0.0f;
+    const glm::vec3 eye = eng.sys<CarCrashSys>().cam_eye();
+    const float night = eng.env_ && eng.env_->night >= 0.0f ? eng.env_->night : 0.0f, wet = eng.env_ ? glm::clamp(eng.env_->rain, 0.0f, 1.0f) : 0.0f;
     int best = -1; float bd = 1e9f;
     for (size_t i = 0; i < g_fires.size(); ++i) {
         Fire& f = g_fires[i];
@@ -45,7 +48,7 @@ void VulkanEngine::camp_fires_tick(float dt) {
         f.near_ = d < kSeen;
         if (!f.near_) continue;
         if (d < bd) { bd = d; best = int(i); }
-        f.at.y = people_ground(f.at.x, f.at.z);
+        f.at.y = eng.sys<CarGroundSys>().people_ground(f.at.x, f.at.z);
         f.t += dt;
         f.high = (0.55f + 0.45f * night) * (1.0f - 0.6f * wet);
         const float k = f.high * fire_light::fuel(f.t, f.seed);
@@ -76,18 +79,18 @@ void VulkanEngine::camp_fires_tick(float dt) {
         }
     }
     // the crackle, of the nearest
-    if (audio_ && world_sound_) {
+    if (eng.audio_ && eng.world_sound_) {
         const bool want = best >= 0 && bd < kShape.hear_m;
-        if (g_src && (!want || g_heard != best)) { world_sound_->source_stop(g_src); g_src = 0; }
+        if (g_src && (!want || g_heard != best)) { eng.world_sound_->source_stop(g_src); g_src = 0; }
         if (want && g_clip == 0) {
             const char* path = "assets/sounds/campfire_loop.wav";
             std::error_code ec;
             g_clip = std::filesystem::exists(path, ec) ? 1 : -1;
-            if (g_clip > 0) audio_->load_clip(ClipID::Campfire, path); else log::warnf("[camp] %s missing: the fires are silent", path);
+            if (g_clip > 0) eng.audio_->load_clip(ClipID::Campfire, path); else log::warnf("[camp] %s missing: the fires are silent", path);
         }
         if (want && g_clip > 0) {
-            if (!g_src) { g_src = world_sound_->source_start(ClipID::Campfire, kShape, true, 0.0f); g_heard = best; }
-            if (g_src) world_sound_->source_update(g_src, g_fires[size_t(best)].at + glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0.0f), 0.55f + 0.35f * g_fires[size_t(best)].high, 1.0f);
+            if (!g_src) { g_src = eng.world_sound_->source_start(ClipID::Campfire, kShape, true, 0.0f); g_heard = best; }
+            if (g_src) eng.world_sound_->source_update(g_src, g_fires[size_t(best)].at + glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0.0f), 0.55f + 0.35f * g_fires[size_t(best)].high, 1.0f);
         }
     }
     static const bool lg = std::getenv("VIBE_LOG_CAMP") != nullptr;      // VIBE_LOG_CAMP=1: the nearest camp once a second (places/camp_fire.cpp)
@@ -95,9 +98,9 @@ void VulkanEngine::camp_fires_tick(float dt) {
     if (lg && best >= 0 && (log_t -= dt) <= 0.0f) { log_t = 1.0f; log::infof("[camp] %d, %.0f m off at (%.1f, %.2f, %.1f), burns %.2f", best, double(bd), double(g_fires[size_t(best)].at.x), double(g_fires[size_t(best)].at.y), double(g_fires[size_t(best)].at.z), double(g_fires[size_t(best)].high)); }
 }
 
-void VulkanEngine::camp_fire_lights(std::vector<glm::vec4>& out) const {
-    const float night = env_ && env_->night >= 0.0f ? env_->night : 0.0f;
-    const bool listed = light_port_pick_on(rt_.lp_lamp_pick);
+void TownLifeSys::camp_fire_lights(std::vector<glm::vec4>& out) const {
+    const float night = eng.env_ && eng.env_->night >= 0.0f ? eng.env_->night : 0.0f;
+    const bool listed = light_port_pick_on(eng.rt_.lp_lamp_pick);
     for (const Fire& f : g_fires) {
         if (!f.near_ || f.high < 0.05f) continue;
         fire_light::Light l = fire_light::sample(f.t, f.seed, 0.42f * f.high, night);

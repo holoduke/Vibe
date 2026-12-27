@@ -84,6 +84,19 @@ void main() {
         outColor = vec4(gp_fog(c * a * vColor.a, 0.0, dist), 0.0);
         return;
     }
+    if (kind == K_FIREFLY) {
+        // the lantern under its tail and the glow round it in the damp air; up quickly, down slowly
+        float rr = dot(vUv, vUv);
+        if (rr >= 1.0) discard;
+        float on = smoothstep(0.0, 0.16, k) * (1.0 - smoothstep(0.42, 1.0, k));
+        float edge = 1.0 - rr;
+        // (the lantern is a centimetre: never drawn thinner than a pixel, and dimmer then, but a point the eye still finds)
+        float pix = fwidth(vUv.x) + fwidth(vUv.y), core = 0.012 / max(r, 1e-3), u = max(core, 0.55 * pix);
+        float far = clamp(core * core / (u * u), 0.22, 1.0);
+        float glow = 9.0 * far * exp(-rr / (u * u)) + 0.11 * min(1.0, 0.3 + far) * exp(-rr * 5.0) * edge * edge;
+        outColor = vec4(gp_fog(mix(vColor.rgb, vec3(1.0, 1.0, 0.6), 0.5 * exp(-rr / (0.5 * u * u))) * (glow * on * vColor.a * smoothstep(0.15, 0.6, dist)), 0.0, dist), 0.0);
+        return;
+    }
     if (kind == K_SPRAY) {
         // a droplet's streak: a bright bead (the sky and the sun in it), soft across
         float a = exp(-vUv.y * vUv.y * 3.5) * smoothstep(1.0, 0.4, abs(vUv.x)) * (1.0 - k * k) * vColor.a * 0.8;

@@ -12,6 +12,7 @@
 // the body is in open water).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
@@ -50,25 +51,25 @@ constexpr size_t kMaxDrops = 1400;
 }
 
 namespace { float stream_relief(glm::vec2 p, const wc::At& A); float sea_weight(float x, float z); }
-float VulkanEngine::water_surface_y(float x, float z) const {
-    float s = wc::stream_surface(glm::vec2(x, z), rt_.water_level);
+float WaterSys::water_surface_y(float x, float z) const {
+    float s = wc::stream_surface(glm::vec2(x, z), eng.rt_.water_level);
     if (s > -1e8f) {
-        const wc::At A = wc::at(wc::stream(rt_.water_level), glm::vec2(x, z));
+        const wc::At A = wc::at(wc::stream(eng.rt_.water_level), glm::vec2(x, z));
         if (A.on && A.dist < wc::wet_reach(A)) s += stream_relief(glm::vec2(x, z), A);
     }
-    return std::max(rt_.water_level + water_level_off(x, z) + water_swell_height(x, z), s);
+    return std::max(eng.rt_.water_level + water_level_off(x, z) + water_swell_height(x, z), s);
 }
 
 // The surface as the picture has it (2026-12-26): what floats half under it - a swimmer - shows every difference. KEEP IN STEP with
 // terrain_rm_main_hit.glsl (the stream's walk back, wake_k) and water_relief.glsl (wr_stream_surface): a stream is drawn only where it
 // stands over the sea's FLAT level; the sea has its own waves, and the solver's only while a boat's wake runs; a lake has none of it.
 // (water_surface_live adds the solver's everywhere and takes the higher of the two: in the station river's mouth up to 0.35 m off.)
-float VulkanEngine::water_surface_drawn(float x, float z) const {
+float WaterSys::water_surface_drawn(float x, float z) const {
     const glm::vec2 p(x, z);
-    const float level = rt_.water_level + water_level_off(x, z);
+    const float level = eng.rt_.water_level + water_level_off(x, z);
     bool wake = false;
-    if (float s = wc::stream_surface(p, rt_.water_level); s > -1e8f) {
-        const wc::At A = wc::at(wc::stream(rt_.water_level), p);
+    if (float s = wc::stream_surface(p, eng.rt_.water_level); s > -1e8f) {
+        const wc::At A = wc::at(wc::stream(eng.rt_.water_level), p);
         const float reach = wc::wet_reach(A), over = A.dist - reach, d = water_solver_rise(x, z, std::max(s, level), wake);
         const float k = A.relief * (1.0f - 0.85f * glm::smoothstep(0.02f, 0.40f, A.foot));
         if (A.on && over < 0.0f) s += stream_relief(p, A);
@@ -79,17 +80,17 @@ float VulkanEngine::water_surface_drawn(float x, float z) const {
     float h = level + water_swell_height(x, z);
     if (const float d = water_solver_rise(x, z, level, wake); wake) {
         const float sea = sea_weight(x, z);
-        h += (sea < 0.5f ? 1.0f : sea) * glm::smoothstep(0.0f, 0.40f, level - sample_terrain_height(x, z)) * std::clamp(d, -0.32f, 0.55f);
+        h += (sea < 0.5f ? 1.0f : sea) * glm::smoothstep(0.0f, 0.40f, level - eng.sample_terrain_height(x, z)) * std::clamp(d, -0.32f, 0.55f);
     }
     return h;
 }
 
 // The lean of the surface round the eye (m a metre along x and z), for the line where it cuts the lens
 // (shaders/underwater.glsl THE LENS: the hit pass and compose must find the same line, so both are given this number).
-float VulkanEngine::water_lens_slope(glm::vec3 eye) const {
+float WaterSys::water_lens_slope(glm::vec3 eye) const {
     glm::vec2 s(0.0f);
     constexpr float e = 0.3f;
-    if (rt_.water_enabled && water_at(eye.x, eye.z) && std::abs(eye.y - water_surface_y(eye.x, eye.z)) < 2.0f)
+    if (eng.rt_.water_enabled && water_at(eye.x, eye.z) && std::abs(eye.y - water_surface_y(eye.x, eye.z)) < 2.0f)
         s = glm::vec2(water_surface_y(eye.x + e, eye.z) - water_surface_y(eye.x - e, eye.z),
                       water_surface_y(eye.x, eye.z + e) - water_surface_y(eye.x, eye.z - e)) / (2.0f * e);
     s = glm::clamp(s, glm::vec2(-0.7f), glm::vec2(0.7f));
@@ -97,12 +98,12 @@ float VulkanEngine::water_lens_slope(glm::vec3 eye) const {
 }
 
 // Open water at (x, z): the water plane is above the ground there.
-bool VulkanEngine::water_at(float x, float z) const {
-    if (!rt_.water_enabled) return false;
-    const float g = sample_terrain_height(x, z);
-    if (g < rt_.water_level + water_level_off(x, z) - 0.02f) return true;
+bool WaterSys::water_at(float x, float z) const {
+    if (!eng.rt_.water_enabled) return false;
+    const float g = eng.sample_terrain_height(x, z);
+    if (g < eng.rt_.water_level + water_level_off(x, z) - 0.02f) return true;
     // (the stream: water above the sea - engine/water_course.h)
-    return g < wc::stream_surface(glm::vec2(x, z), rt_.water_level) - 0.02f;
+    return g < wc::stream_surface(glm::vec2(x, z), eng.rt_.water_level) - 0.02f;
 }
 
 // The sea's swell - the CPU twin of terrain_rm_water.glsl wt_swell / wt_sea_k / wt_swell_shore
@@ -272,31 +273,31 @@ float surf_eta(float x, float z, float z0, float beta, float t, float W, glm::ve
     return surf::eta(glm::vec2(x, z), z0, beta, t, W, drift, brk);
 }
 
-float VulkanEngine::water_swell_height(float x, float z) const {
-    const glm::vec4 W = env_->water_wind;
+float WaterSys::water_swell_height(float x, float z) const {
+    const glm::vec4 W = eng.env_->water_wind;
     static const bool no_fft = std::getenv("VIBE_NO_FFT") != nullptr, no_sdf = std::getenv("VIBE_NO_SHORE_SDF") != nullptr;
     const float fft_b = no_fft ? 0.0f : water_fft_bound();
-    if (!rt_.water_enabled || (W.w < 1e-5f && fft_b <= 0.0f)) return 0.0f;
+    if (!eng.rt_.water_enabled || (W.w < 1e-5f && fft_b <= 0.0f)) return 0.0f;
     // The open sea only: beyond home's lakes, not on land-locked water.
     const float sea_k = sea_weight(x, z) * (globe::current().home ? harbor::harborWaveScale({x,z}) : 1.f);
     if (sea_k <= 0.0f) return 0.0f;
-    const float g0 = sample_terrain_height(x, z);
-    const float depth = rt_.water_level + water_level_off(x, z) - g0;
+    const float g0 = eng.sample_terrain_height(x, z);
+    const float depth = eng.rt_.water_level + water_level_off(x, z) - g0;
     // (the cargo ship's waves: shaders/ship_wake.glsl, weighed as the sea's hit weighs them)
     float ship = 0.0f;
-    if (cargo_ship_ && cargo_ship_->wake.on() && globe::current().home) ship = sea_weight(x, z) * glm::smoothstep(0.0f, 3.0f, depth) * cargo_ship::wake::height(cargo_ship_->wake, { x, z });
+    if (eng.cargo_ship_ && eng.cargo_ship_->wake.on() && globe::current().home) ship = sea_weight(x, z) * glm::smoothstep(0.0f, 3.0f, depth) * cargo_ship::wake::height(eng.cargo_ship_->wake, { x, z });
     // The swell and the wind sea's cascades fade toward the coast by its distance (the shader's
     // ww_shore_dist: depth / the bed's slope, two more taps; within 60 m of depth only) and by the
     // depth (terrain_raymarch.frag, the sea's hit - keep in step).
     float dk = 1.0f;
     float su = 0.0f;
     if (!no_sdf && depth < 60.0f) {
-        const float gx = sample_terrain_height(x + 2.0f, z), gz = sample_terrain_height(x, z + 2.0f);
+        const float gx = eng.sample_terrain_height(x + 2.0f, z), gz = eng.sample_terrain_height(x, z + 2.0f);
         const float dist = std::max(depth, 0.0f) / std::max(glm::length(glm::vec2(gx - g0, gz - g0) * 0.5f), 0.004f);
         dk = glm::smoothstep(0.0f, 1.0f, dist / 150.0f);
         dk = std::max(dk, glm::smoothstep(25.0f, 55.0f, depth));      // (2026-12-07: deep water feels no coast - terrain_raymarch.frag)
         // (the surf: water_surf.glsl, its height over the sea's level - on the sea's side of the waterline)
-        if (depth > 0.0f) su = sea_k * surf_weight(x, z) * surf_eta(x, z, -depth, glm::length(glm::vec2(gx - g0, gz - g0) * 0.5f), anim_time_, std::max(W.z, env_->sea_wind), env_->water_drift, nullptr);
+        if (depth > 0.0f) su = sea_k * surf_weight(x, z) * surf_eta(x, z, -depth, glm::length(glm::vec2(gx - g0, gz - g0) * 0.5f), eng.anim_time_, std::max(W.z, eng.env_->sea_wind), eng.env_->water_drift, nullptr);
     }
     const float k = W.w * sea_k * std::min(dk, glm::smoothstep(0.0f, 1.0f, depth / (2.0f + 39.0f * W.w)));
     const float kf = fft_b > 0.0f ? sea_k * std::min(dk, glm::smoothstep(0.0f, 1.0f, depth / (0.5f + 3.0f * fft_b))) : 0.0f;
@@ -306,8 +307,8 @@ float VulkanEngine::water_swell_height(float x, float z) const {
     //  veer turned them about the world's origin, sideways at up to 30 m/s by the beach 3 km out)
     constexpr glm::vec2 kWaterAxis(0.94375f, 0.33063f);
     const glm::vec2 wd = kWaterAxis, p(x, z);
-    const float t = anim_time_;
-    const float n = swell_noise(p, env_->water_drift);
+    const float t = eng.anim_time_;
+    const float n = swell_noise(p, eng.env_->water_drift);
     float h = 0.0f;
     for (int i = 0; i < 5; ++i) {
         // (the reference's direction: minus the wind turned by the wave's angle; the crests travel with the wind)
@@ -630,21 +631,21 @@ static glm::vec2 obstacle_bend(glm::vec2 p, glm::vec2 f) {
     return out;
 }
 
-glm::vec2 VulkanEngine::water_river_flow(float x, float z) const {
+glm::vec2 WaterSys::water_river_flow(float x, float z) const {
     const glm::vec2 f = water_course_flow(x, z);
     return (f.x != 0.0f || f.y != 0.0f) ? obstacle_bend(glm::vec2(x, z), f) : f;
 }
 
 // The course's own current, before the obstacles bend it: what the shallow-water solver's
 // velocity is pulled toward (water_solver.cpp - the solver bends it round them by itself).
-glm::vec2 VulkanEngine::water_course_flow(float x, float z) const {
-    if (!rt_.water_enabled) return glm::vec2(0.0f);
+glm::vec2 WaterSys::water_course_flow(float x, float z) const {
+    if (!eng.rt_.water_enabled) return glm::vec2(0.0f);
     // The stream first (engine/water_course.h: the reference game's speed rule on its slope) -
     // where its surface stands above the river's: its last points lie in the river at the river's
     // level, and there the shader draws the river (the plane is met first), so the river's current
     // is what carries things there too.
-    if (wc::stream_surface(glm::vec2(x, z), rt_.water_level) > rt_.water_level + water_level_off(x, z) + 0.005f) {
-        const glm::vec2 sf = wc::stream_flow(glm::vec2(x, z), rt_.water_level);
+    if (wc::stream_surface(glm::vec2(x, z), eng.rt_.water_level) > eng.rt_.water_level + water_level_off(x, z) + 0.005f) {
+        const glm::vec2 sf = wc::stream_flow(glm::vec2(x, z), eng.rt_.water_level);
         if (sf.x != 0.0f || sf.y != 0.0f) return sf;
     }
     const RiverAt rv = river_at(glm::vec2(x, z));
@@ -654,7 +655,7 @@ glm::vec2 VulkanEngine::water_course_flow(float x, float z) const {
               (1.0f - glm::smoothstep(1880.0f, 1990.0f, x));
     if (k <= 0.0f) return glm::vec2(0.0f);
     k *= 1.0f - sea_weight(x, z);
-    const float depth = std::max(0.0f, rt_.water_level + water_level_off(x, z) - sample_terrain_height(x, z));
+    const float depth = std::max(0.0f, eng.rt_.water_level + water_level_off(x, z) - eng.sample_terrain_height(x, z));
     if (depth <= 0.0f) return glm::vec2(0.0f);
     float speed = 0.30f + 1.10f * glm::smoothstep(0.3f, 2.2f, depth);
     // The natural channel (terrain.cpp river_section): the section's speed U - the same discharge
@@ -666,11 +667,11 @@ glm::vec2 VulkanEngine::water_course_flow(float x, float z) const {
     // (the rapids where the river's level falls: terrain_rm_main_water.glsl, the same)
     static const bool flat_river = [] { const char* e = std::getenv("VIBE_NO_SLOPED_RIVER"); return e && *e && *e != '0'; }();
     if (!flat_river) speed += 3.0f * std::clamp((river_level_drop(rv.along - 6.0f) - river_level_drop(rv.along + 6.0f)) / 12.0f, 0.0f, 0.03f) * 25.0f;
-    const glm::vec4 W = env_->water_wind;
+    const glm::vec4 W = eng.env_->water_wind;
     return k * (rv.dir * speed + glm::vec2(W.x, W.y) * (0.012f * W.z));
 }
 
-void VulkanEngine::add_water_ripple(float x, float z, float amp) {
+void WaterSys::add_water_ripple(float x, float z, float amp) {
     WaterRipple r{ glm::vec2(x, z), 0.0f, amp };
     // How visible a ring still is: its amplitude times the fade the water
     // shader applies (fade^1.5 over its life).
@@ -688,47 +689,47 @@ void VulkanEngine::add_water_ripple(float x, float z, float amp) {
     const bool is_small = amp < kSmallAmp;
     size_t n_small = 0, weakest = SIZE_MAX, weakest_small = SIZE_MAX;
     float weakest_k = 1.0e9f, weakest_small_k = 1.0e9f;
-    for (size_t i = 0; i < water_ripples_.size(); ++i) {
-        const float k = strength(water_ripples_[i]);
+    for (size_t i = 0; i < eng.water_ripples_.size(); ++i) {
+        const float k = strength(eng.water_ripples_[i]);
         if (k < weakest_k) { weakest_k = k; weakest = i; }
-        if (water_ripples_[i].amp < kSmallAmp) {
+        if (eng.water_ripples_[i].amp < kSmallAmp) {
             ++n_small;
             if (k < weakest_small_k) { weakest_small_k = k; weakest_small = i; }
         }
     }
-    if (is_small && n_small >= kMaxSmall) { water_ripples_[weakest_small] = r; return; }
-    if (water_ripples_.size() < kMaxRipples) { water_ripples_.push_back(r); return; }
+    if (is_small && n_small >= kMaxSmall) { eng.water_ripples_[weakest_small] = r; return; }
+    if (eng.water_ripples_.size() < kMaxRipples) { eng.water_ripples_.push_back(r); return; }
     // Full: the new ring replaces the faintest one - never a stronger one.
     // and only one that has nearly faded, so a visible ring is not cut off
     // (under sustained fire some impacts then get a splash but no ring).
-    if (weakest_k < 0.35f * amp) water_ripples_[weakest] = r;
+    if (weakest_k < 0.35f * amp) eng.water_ripples_[weakest] = r;
 }
 
 // scale 1 = rifle bullet (jet ~1.3 m), ~3 = a body dropping in, 8+ = bomb.
-void VulkanEngine::spawn_water_splash(glm::vec3 pos, float scale) {
+void WaterSys::spawn_water_splash(glm::vec3 pos, float scale) {
     pos.y = water_surface_y(pos.x, pos.z);       // (on the swell, where there is one)
-    if (std::getenv("VIBE_LOG_WATER")) log::infof("[water-probe] splash at (%.2f, %.3f, %.2f), size %.2f (stream surface there %.3f)", double(pos.x), double(pos.y), double(pos.z), double(scale), double(wc::stream_surface(glm::vec2(pos.x, pos.z), rt_.water_level)));
+    if (std::getenv("VIBE_LOG_WATER")) log::infof("[water-probe] splash at (%.2f, %.3f, %.2f), size %.2f (stream surface there %.3f)", double(pos.x), double(pos.y), double(pos.z), double(scale), double(wc::stream_surface(glm::vec2(pos.x, pos.z), eng.rt_.water_level)));
     scale = glm::clamp(scale, 0.3f, 16.0f);
     const float vs = std::sqrt(scale);            // ballistic height ~ v^2
-    uint32_t& rng = spacejet_->rng_state;
+    uint32_t& rng = eng.spacejet_->rng_state;
 
     WaterSplash s{ pos, 0.0f, scale, frand_range(rng, 0.0f, 100.0f) };
-    water_splashes_.push_back(s);
-    if (water_splashes_.size() > 24) water_splashes_.erase(water_splashes_.begin());
+    eng.water_splashes_.push_back(s);
+    if (eng.water_splashes_.size() > 24) eng.water_splashes_.erase(eng.water_splashes_.begin());
 
     add_water_ripple(pos.x, pos.z, 0.035f * vs);
 
     auto drop = [&](glm::vec3 v, float size, float delay) {
-        if (water_drops_.size() >= kMaxDrops) return;
+        if (eng.water_drops_.size() >= kMaxDrops) return;
         WaterDrop d{};
         d.pos = pos + glm::vec3(v.x, 0.0f, v.z) * 0.02f;
         d.vel = v;
         d.t = -delay;                               // negative = not yet released
         d.life = 4.0f + 2.0f * vs;
         d.size = size;
-        water_drops_.push_back(d);
+        eng.water_drops_.push_back(d);
     };
-    const float far_k = glm::clamp(1.0f - glm::distance(pos, player_.eye_position()) / 350.0f, 0.25f, 1.0f);
+    const float far_k = glm::clamp(1.0f - glm::distance(pos, eng.player_.eye_position()) / 350.0f, 0.25f, 1.0f);
     // Crown: a ring of droplets thrown outward at 50-75 degrees as the
     // cavity opens.
     const int n_crown = int((26.0f + 10.0f * vs) * far_k);
@@ -760,21 +761,21 @@ void VulkanEngine::spawn_water_splash(glm::vec3 pos, float scale) {
              frand_range(rng, 0.004f, 0.008f) * vs, 0.0f);
     }
 
-    if (audio_) {
-        const float d = glm::distance(pos, player_.eye_position());
+    if (eng.audio_) {
+        const float d = glm::distance(pos, eng.player_.eye_position());
         if (d < 260.0f)
-            world_sound_->play_at(ClipID::Splash, pos, glm::clamp(0.45f + 0.18f * scale, 0.3f, 1.6f),
+            eng.world_sound_->play_at(ClipID::Splash, pos, glm::clamp(0.45f + 0.18f * scale, 0.3f, 1.6f),
                             0.12f, 0.08f);
     }
 }
 
 // A hand or a foot of a swimmer through the surface: a dozen drops at most, low, and a small ring (player/swimming.cpp).
-void VulkanEngine::swim_drops(glm::vec3 pos, glm::vec3 velocity, float k) {
+void WaterSys::swim_drops(glm::vec3 pos, glm::vec3 velocity, float k) {
     pos.y = water_surface_live(pos.x, pos.z);
-    uint32_t& rng = spacejet_->rng_state;
+    uint32_t& rng = eng.spacejet_->rng_state;
     add_water_ripple(pos.x, pos.z, 0.006f + 0.007f * k);
-    const int n = int(12.0f * k * glm::clamp(1.2f - glm::distance(pos, player_.eye_position()) / 45.0f, 0.0f, 1.0f));
-    for (int i = 0; i < n && water_drops_.size() < kMaxDrops; ++i) {
+    const int n = int(12.0f * k * glm::clamp(1.2f - glm::distance(pos, eng.player_.eye_position()) / 45.0f, 0.0f, 1.0f));
+    for (int i = 0; i < n && eng.water_drops_.size() < kMaxDrops; ++i) {
         const float a = frand(rng) * 6.2831853f, el = frand_range(rng, 0.7f, 1.3f), sp = frand_range(rng, 0.8f, 2.1f);
         WaterDrop d{};
         d.vel = glm::vec3(std::cos(a) * std::cos(el), std::sin(el), std::sin(a) * std::cos(el)) * sp + glm::vec3(velocity.x, 0.0f, velocity.z) * 0.6f;
@@ -782,35 +783,35 @@ void VulkanEngine::swim_drops(glm::vec3 pos, glm::vec3 velocity, float k) {
         d.t = -frand_range(rng, 0.0f, 0.06f);
         d.life = 3.0f;
         d.size = frand_range(rng, 0.004f, 0.010f);
-        water_drops_.push_back(d);
+        eng.water_drops_.push_back(d);
     }
 }
 
 // UNDER WATER (2026-12-25): the ears' sound, and the breath's bubbles - every few seconds a puff at the diver's mouth, three
 // at once as the head goes under. A puff is a place and the clock when it left; plant_gpu.cpp hands them to
 // tuft_place.comp, sea_life.glsl sl_bubble moves them (each bubble wobbles up and is gone at the surface).
-void VulkanEngine::tick_under_water(float dt) {
-    const glm::vec3 eye = current_frame_view_.eye_pos;
-    if (audio_) audio_->set_under_water(rt_.water_enabled && water_at(eye.x, eye.z) && eye.y < water_surface_drawn(eye.x, eye.z) - 0.02f);
-    if (!pg_) return;
+void WaterSys::tick_under_water(float dt) {
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
+    if (eng.audio_) eng.audio_->set_under_water(eng.rt_.water_enabled && water_at(eye.x, eye.z) && eye.y < water_surface_drawn(eye.x, eye.z) - 0.02f);
+    if (!eng.pg_) return;
     static float next = 0.0f;
     static bool was_under = false;
     static int at = 0;
-    const glm::vec3 fwd = player_.forward();
-    const glm::vec3 mouth = player_.position + glm::vec3(0.0f, 0.62f, 0.0f) + glm::vec3(fwd.x, 0.0f, fwd.z) * 0.22f;
-    const bool under = player_swimming_ && !fly_mode_ && mouth.y < water_surface_y(mouth.x, mouth.z) - 0.05f;
-    auto puff = [&](glm::vec3 p) { pg_->puffs[size_t(at)] = glm::vec4(p, anim_time_); at = (at + 1) % int(std::size(pg_->puffs)); };
+    const glm::vec3 fwd = eng.player_.forward();
+    const glm::vec3 mouth = eng.player_.position + glm::vec3(0.0f, 0.62f, 0.0f) + glm::vec3(fwd.x, 0.0f, fwd.z) * 0.22f;
+    const bool under = eng.player_swimming_ && !eng.fly_mode_ && mouth.y < water_surface_y(mouth.x, mouth.z) - 0.05f;
+    auto puff = [&](glm::vec3 p) { eng.pg_->puffs[size_t(at)] = glm::vec4(p, eng.anim_time_); at = (at + 1) % int(std::size(eng.pg_->puffs)); };
     if (under && !was_under) {
         for (int i = 0; i < 3; ++i) puff(mouth + glm::vec3(0.18f * float(i - 1), -0.15f * float(i), 0.12f * float((i & 1) * 2 - 1)));
         next = 3.0f;
     }
     was_under = under;
     next -= dt;
-    if (under && next <= 0.0f) { puff(mouth); next = 2.6f + 0.9f * std::sin(anim_time_ * 1.7f); }
-    for (glm::vec4& p : pg_->puffs) if (p.w >= 0.0f && (anim_time_ < p.w || anim_time_ - p.w > 24.0f)) p.w = -1.0f;
+    if (under && next <= 0.0f) { puff(mouth); next = 2.6f + 0.9f * std::sin(eng.anim_time_ * 1.7f); }
+    for (glm::vec4& p : eng.pg_->puffs) if (p.w >= 0.0f && (eng.anim_time_ < p.w || eng.anim_time_ - p.w > 24.0f)) p.w = -1.0f;
 }
 
-void VulkanEngine::tick_water_fx(float dt) {
+void WaterSys::tick_water_fx(float dt) {
     if (dt <= 0.0f) return;
     dt = std::min(dt, 0.05f);
     tick_river_sound(dt);
@@ -825,23 +826,23 @@ void VulkanEngine::tick_water_fx(float dt) {
     static float log_water_t = 0.0f;
     if (log_water && (log_water_t -= dt) <= 0.0f) {
         log_water_t = 1.0f;
-        const glm::vec3 pp = player_.position;
+        const glm::vec3 pp = eng.player_.position;
         const glm::vec2 pf = water_river_flow(pp.x, pp.z);
         log::infof("[water-probe] player (%.2f, %.2f, %.2f): surface %.3f (swell %.3f, stream %.3f), water %d, ground %.3f, current (%.2f, %.2f)",
                    double(pp.x), double(pp.y), double(pp.z), double(water_surface_y(pp.x, pp.z)), double(water_swell_height(pp.x, pp.z)),
-                   double(wc::stream_surface(glm::vec2(pp.x, pp.z), rt_.water_level)), int(water_at(pp.x, pp.z)), double(sample_terrain_height(pp.x, pp.z)), double(pf.x), double(pf.y));
+                   double(wc::stream_surface(glm::vec2(pp.x, pp.z), eng.rt_.water_level)), int(water_at(pp.x, pp.z)), double(eng.sample_terrain_height(pp.x, pp.z)), double(pf.x), double(pf.y));
         {
             std::vector<collision::AABB> nb; water_boulder_colliders(pp, 3.0f, nb);
             { std::vector<collision::AABB> wide; water_boulder_colliders(pp, 60.0f, wide); float bd = 1e9f; glm::vec3 bc(0.0f);
               for (const collision::AABB& a : wide) { const glm::vec3 c = 0.5f * (a.min + a.max); const float d = glm::distance(glm::vec2(c.x, c.z), glm::vec2(pp.x, pp.z)); if (d < bd) { bd = d; bc = c; } }
               if (bd < 1e8f) log::infof("[water-probe] nearest boulder box at (%.2f, %.2f, %.2f), %.1f m away, %zu within 60 m", double(bc.x), double(bc.y), double(bc.z), double(bd), wide.size()); }
-            log::infof("[water-probe] moon dir (%.2f, %.2f, %.2f), sun dir (%.2f, %.2f, %.2f); boulder boxes within 3 m: %zu", double(env_->moon_dir.x), double(env_->moon_dir.y), double(env_->moon_dir.z),
-                       double(env_->sun_dir.x), double(env_->sun_dir.y), double(env_->sun_dir.z), nb.size());
+            log::infof("[water-probe] moon dir (%.2f, %.2f, %.2f), sun dir (%.2f, %.2f, %.2f); boulder boxes within 3 m: %zu", double(eng.env_->moon_dir.x), double(eng.env_->moon_dir.y), double(eng.env_->moon_dir.z),
+                       double(eng.env_->sun_dir.x), double(eng.env_->sun_dir.y), double(eng.env_->sun_dir.z), nb.size());
         }
-        const FrameView& fv = current_frame_view_;
+        const FrameView& fv = eng.current_frame_view_;
         auto unproj = [&](float nx, float ny, float nz) { const glm::vec4 h = fv.inv_vp * glm::vec4(nx, ny, nz, 1.0f); return glm::vec3(h) / h.w; };
         const glm::vec3 fwd = glm::normalize(unproj(0.0f, 0.0f, 0.8f) - unproj(0.0f, 0.0f, 0.2f));
-        auto surf = [&](float x, float z, bool& wet) { wet = water_at(x, z); return wet ? water_surface_y(x, z) : sample_terrain_height(x, z); };
+        auto surf = [&](float x, float z, bool& wet) { wet = water_at(x, z); return wet ? water_surface_y(x, z) : eng.sample_terrain_height(x, z); };
         float best = 1e9f; glm::vec3 bp(0.0f); bool bwet = false; float bdy = 0.0f;
         for (int k = 0; k < 4; ++k) {
             const float nx = (k & 1) ? 0.04f : -0.04f, ny = (k & 2) ? 0.04f : -0.04f;     // (uv +-0.02)
@@ -864,33 +865,33 @@ void VulkanEngine::tick_water_fx(float dt) {
         if (best < 1e8f)
             log::infof("[water-probe] centre taps: CPU depth %.3f m at (%.2f, %.3f, %.2f), %s (surface %.3f, ground %.3f), dy/dlin %.3f",
                        double(best), double(bp.x), double(bp.y), double(bp.z), bwet ? "water" : "ground", double(water_surface_y(bp.x, bp.z)),
-                       double(sample_terrain_height(bp.x, bp.z)), double(bdy));
+                       double(eng.sample_terrain_height(bp.x, bp.z)), double(bdy));
     }
     // Rings and splashes ride the current (the river's and the stream's: water_river_flow) -
     // on running water they slide downstream instead of standing still. (The reference game's
     // ripples do not drift.)
     // (inside the shallow-water solver's window its current, read back from the GPU: water_flow_at)
-    for (auto& r : water_ripples_) { r.age += dt; r.xz += water_flow_at(r.xz.x, r.xz.y) * dt; }
-    water_ripples_.erase(std::remove_if(water_ripples_.begin(), water_ripples_.end(),
+    for (auto& r : eng.water_ripples_) { r.age += dt; r.xz += water_flow_at(r.xz.x, r.xz.y) * dt; }
+    eng.water_ripples_.erase(std::remove_if(eng.water_ripples_.begin(), eng.water_ripples_.end(),
                                         [](const WaterRipple& r) {
                                             const float s = glm::clamp(r.amp * 28.5f, 1.0f, 6.0f);
                                             return r.age > 2.5f + 1.5f * s;
                                         }),
-                         water_ripples_.end());
+                         eng.water_ripples_.end());
     // (2026-11-29, the owner: "the little fountain follows the speed of the river - not realistic".
     //  The column is water thrown UP out of the river: it stands where it was struck and falls back
     //  there. Only the rings on the surface, above, ride the current.)
-    for (auto& s : water_splashes_) s.t += dt;
+    for (auto& s : eng.water_splashes_) s.t += dt;
     { CPU_SCOPE("w-spray"); tick_water_spray(dt); }      // (spray and mist at the falls, the rocks, the sea's whitecaps: water_spray.cpp)
-    water_splashes_.erase(std::remove_if(water_splashes_.begin(), water_splashes_.end(),
+    eng.water_splashes_.erase(std::remove_if(eng.water_splashes_.begin(), eng.water_splashes_.end(),
                                          [](const WaterSplash& s) { return s.t > 1.2f + 0.9f * std::sqrt(s.scale); }),
-                          water_splashes_.end());
+                          eng.water_splashes_.end());
 
-    const float wl = rt_.water_level;
+    const float wl = eng.rt_.water_level;
     CPU_SCOPE("w-drops");
     int rings = 0;
-    for (size_t i = 0; i < water_drops_.size();) {
-        WaterDrop& d = water_drops_[i];
+    for (size_t i = 0; i < eng.water_drops_.size();) {
+        WaterDrop& d = eng.water_drops_[i];
         d.t += dt;
         if (d.t < 0.0f) { ++i; continue; }
         // Air drag: small droplets stall fast (terminal ~ 9 m/s at 3 mm,
@@ -909,10 +910,10 @@ void VulkanEngine::tick_water_fx(float dt) {
                 add_water_ripple(d.pos.x, d.pos.z, 0.010f);
                 ++rings;
             }
-        } else if (!dead && d.vel.y < 0.0f && d.pos.y <= sample_terrain_height(d.pos.x, d.pos.z)) {
+        } else if (!dead && d.vel.y < 0.0f && d.pos.y <= eng.sample_terrain_height(d.pos.x, d.pos.z)) {
             dead = true;
         }
-        if (dead) { water_drops_[i] = water_drops_.back(); water_drops_.pop_back(); }
+        if (dead) { eng.water_drops_[i] = eng.water_drops_.back(); eng.water_drops_.pop_back(); }
         else ++i;
     }
 }
@@ -994,16 +995,16 @@ template <class World, class Audio> void tick_falls(World& ws, Audio& audio, glm
 }
 }  // namespace
 
-void VulkanEngine::tick_river_sound(float dt) {
+void WaterSys::tick_river_sound(float dt) {
     // VIBE_LOG_STREAM=1: the stream's points against the ground the game stands on (once).
     static bool logged = false;
     if (!logged && std::getenv("VIBE_LOG_STREAM")) {
         logged = true;
-        const wc::Course& st = wc::stream(rt_.water_level);
+        const wc::Course& st = wc::stream(eng.rt_.water_level);
         for (size_t i = 0; i < st.pts.size(); i += 4) {
             const glm::vec4 p = st.pts[i];
             log::infof("[stream] %2zu (%.0f, %.0f): water %.2f, ground here %.2f (formula %.2f, natural %.2f), half width %.1f", i, double(p.x), double(p.y), double(p.z),
-                       double(sample_terrain_height(p.x, p.y)), double(world_ground_height(p.x, p.y, rt_.water_level, 9)), double(world_ground_height_natural(p.x, p.y, rt_.water_level, 9)), double(p.w));
+                       double(eng.sample_terrain_height(p.x, p.y)), double(world_ground_height(p.x, p.y, eng.rt_.water_level, 9)), double(world_ground_height_natural(p.x, p.y, eng.rt_.water_level, 9)), double(p.w));
         }
         // Where the water's reach ends (wc::wet_reach) the ground must stand above the surface, or
         // the water stops there in a cut edge: the lowest ground there less the surface, along
@@ -1022,8 +1023,8 @@ void VulkanEngine::tick_river_sound(float dt) {
                         const glm::vec2 q = c + nrm * (sd * wc::wet_reach(A0));
                         const wc::At A = wc::at(st, q);
                         if (!A.on || A.dist + 0.5f < glm::distance(c, q)) continue;       // (nearer another reach: a bend's inside)
-                        if (A.surf <= rt_.water_level + 0.01f) continue;                   // (in the river: its water goes on)
-                        const float m = sample_terrain_height(q.x, q.y) - A.surf;
+                        if (A.surf <= eng.rt_.water_level + 0.01f) continue;                   // (in the river: its water goes on)
+                        const float m = eng.sample_terrain_height(q.x, q.y) - A.surf;
                         ++n; if (m < 0.0f) ++under;
                         if (m < worst) { worst = m; wp = q; }
                     }
@@ -1031,11 +1032,11 @@ void VulkanEngine::tick_river_sound(float dt) {
             log::infof("[stream] at the water's reach: %d of %d places have ground under the surface; the lowest %.2f m at (%.0f, %.0f)", under, n, double(worst), double(wp.x), double(wp.y));
         }
     }
-    if (!audio_) return;
+    if (!eng.audio_) return;
     const sound_space::Shape shape{ 9.0f, 7000.0f, 260.0f, 0.04f, 90.0f };
-    const glm::vec3 ear = player_.eye_position();
-    bool want = rt_.water_enabled && globe::current().home;
-    if (world_sound_) tick_falls(*world_sound_, *audio_, ear, rt_.water_level, want, dt);
+    const glm::vec3 ear = eng.player_.eye_position();
+    bool want = eng.rt_.water_enabled && globe::current().home;
+    if (eng.world_sound_) tick_falls(*eng.world_sound_, *eng.audio_, ear, eng.rt_.water_level, want, dt);
     glm::vec3 best_p(0.0f);
     float best_k = 0.0f, best_level = 0.0f;
     if (want) {
@@ -1056,14 +1057,14 @@ void VulkanEngine::tick_river_sound(float dt) {
             const float spd = glm::length(water_river_flow(p.x, p.y));
             if (spd > 0.05f) {
                 const float lvl = 0.30f + 0.35f * spd;
-                const float d = glm::distance(glm::vec3(p.x, rt_.water_level, p.y), ear);
+                const float d = glm::distance(glm::vec3(p.x, eng.rt_.water_level, p.y), ear);
                 const float k = lvl / (1.0f + d / shape.ref_m);
-                if (k > best_k) { best_k = k; best_level = lvl; best_p = glm::vec3(p.x, rt_.water_level + 0.3f, p.y); }
+                if (k > best_k) { best_k = k; best_level = lvl; best_p = glm::vec3(p.x, eng.rt_.water_level + 0.3f, p.y); }
             }
         }
         // The stream: the nearest point of its centre line; its steps roar.
         {
-            const wc::Course& st = wc::stream(rt_.water_level);
+            const wc::Course& st = wc::stream(eng.rt_.water_level);
             if (st.ok) {
                 const glm::vec2 L(ear.x, ear.z);
                 float d2 = 1e18f; glm::vec2 np = L;
@@ -1092,7 +1093,7 @@ void VulkanEngine::tick_river_sound(float dt) {
         want = best_k > 0.0f && glm::distance(best_p, ear) < shape.hear_m;
     }
     if (!want) {
-        if (g_rs.src) { world_sound_->source_stop(g_rs.src); g_rs.src = 0; }
+        if (g_rs.src) { eng.world_sound_->source_stop(g_rs.src); g_rs.src = 0; }
         return;
     }
     if (g_rs.clip == 0) {
@@ -1100,15 +1101,15 @@ void VulkanEngine::tick_river_sound(float dt) {
         std::error_code ec;
         const bool made = !std::filesystem::exists(path, ec) && river_synth::write_wav(path);
         g_rs.clip = std::filesystem::exists(path, ec) ? 1 : -1;
-        if (g_rs.clip > 0) audio_->load_clip(ClipID::River, path);
+        if (g_rs.clip > 0) eng.audio_->load_clip(ClipID::River, path);
         log::infof("[river] its sound: %s%s", g_rs.clip > 0 ? path : "could not be written - none", made ? " (made now: 16 s, engine/river_synth.h)" : "");
     }
     if (g_rs.clip <= 0) return;
-    if (!g_rs.src) { g_rs.src = world_sound_->source_start(ClipID::River, shape, true, 0.0f); g_rs.pos = best_p; }
+    if (!g_rs.src) { g_rs.src = eng.world_sound_->source_start(ClipID::River, shape, true, 0.0f); g_rs.pos = best_p; }
     if (!g_rs.src) return;
     // (the point slides along the bank with the listener; a jump to the other course is eased)
     g_rs.pos = glm::mix(g_rs.pos, best_p, std::min(1.0f, dt * 2.0f));
-    world_sound_->source_update(g_rs.src, g_rs.pos, glm::vec3(0.0f), std::min(best_level, 2.2f), 1.0f);
+    eng.world_sound_->source_update(g_rs.src, g_rs.pos, glm::vec3(0.0f), std::min(best_level, 2.2f), 1.0f);
     static const bool lg = std::getenv("VIBE_LOG_RIVER") != nullptr;
     g_rs.log_t -= dt;
     if (lg && g_rs.log_t <= 0.0f) {
@@ -1124,60 +1125,60 @@ void VulkanEngine::tick_river_sound(float dt) {
 // is dragged toward the current (water_flow_at); what crosses the surface fast splashes. How well each floats:
 // a crate, timber, a tyre float; a stone, a car's steel, a wall's rubble sink - slowly, held by the water.
 // Within 120 m of the eye. VIBE_LOG_FLOAT=1: how many are in the water, every second.
-void VulkanEngine::water_bodies_tick(float dt) {
-    if (!physics_ || !rt_.water_enabled || dt <= 0.0f) return;
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+void WaterSys::water_bodies_tick(float dt) {
+    if (!eng.physics_ || !eng.rt_.water_enabled || dt <= 0.0f) return;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     // VIBE_TEST_FLOAT_BOX=<frame>: at that frame a crate drops 2.5 m into the water 5 m before the eye (a stone
     // beside it with VIBE_TEST_FLOAT_STONE=1) - VIBE_LOG_FLOAT=1 tells where they are
     static const int test_at = std::getenv("VIBE_TEST_FLOAT_BOX") ? std::atoi(std::getenv("VIBE_TEST_FLOAT_BOX")) : -1;
     static std::vector<uint32_t> test_ids;
-    if (test_at >= 0 && int(frame_number_) == test_at) {
-        const glm::vec3 f = -glm::vec3(current_frame_view_.inv_view[2]);
+    if (test_at >= 0 && int(eng.frame_number_) == test_at) {
+        const glm::vec3 f = -glm::vec3(eng.current_frame_view_.inv_view[2]);
         const glm::vec3 fh = glm::length(glm::vec2(f.x, f.z)) > 1e-3f ? glm::normalize(glm::vec3(f.x, 0.0f, f.z)) : glm::vec3(0.0f, 0.0f, -1.0f);
         const glm::vec3 at = eye + fh * 5.0f;
         for (int s = 0; s < (std::getenv("VIBE_TEST_FLOAT_STONE") ? 2 : 1); ++s) {
             const glm::vec3 pos(at.x + float(s) * 1.5f, water_surface_y(at.x, at.z) + 2.5f, at.z);
-            const uint32_t id = physics_->add_dynamic_box(pos, glm::vec3(0.35f), glm::vec3(0.3f, 0.5f, 0.2f), s == 0 ? 1000.0f : 2400.0f);
+            const uint32_t id = eng.physics_->add_dynamic_box(pos, glm::vec3(0.35f), glm::vec3(0.3f, 0.5f, 0.2f), s == 0 ? 1000.0f : 2400.0f);
             if (!id) continue;
             DynamicProp p{};
-            p.body_id = id; p.jolt_handle = physics_->handle_of(id); p.full_size = glm::vec3(0.7f);
+            p.body_id = id; p.jolt_handle = eng.physics_->handle_of(id); p.full_size = glm::vec3(0.7f);
             p.color = p.fallback_color = s == 0 ? glm::vec4(0.8f, 0.6f, 0.4f, 1.0f) : glm::vec4(0.5f, 0.5f, 0.5f, 1.0f);
             p.tex_albedo = p.tex_normal = 1 + s;
             p.buoy = s == 0 ? 1.6f : 0.45f;
-            dyn_props_.push_back(p);
+            eng.dyn_props_.push_back(p);
             test_ids.push_back(p.jolt_handle);
         }
     }
-    if (static const bool lg = std::getenv("VIBE_LOG_FLOAT") != nullptr; lg && !test_ids.empty() && frame_number_ % 60 == 0)
+    if (static const bool lg = std::getenv("VIBE_LOG_FLOAT") != nullptr; lg && !test_ids.empty() && eng.frame_number_ % 60 == 0)
         for (uint32_t h : test_ids) {
             glm::vec3 p, v;
-            if (physics_->body_state_h(h, p, v))
+            if (eng.physics_->body_state_h(h, p, v))
                 log::infof("[float] test body at (%.2f, %.2f, %.2f), surface %.2f, velocity (%.2f, %.2f, %.2f)", p.x, p.y, p.z, water_surface_live(p.x, p.z), v.x, v.y, v.z);
         }
     int n_in = 0;
     auto one = [&](uint32_t h, float buoy, float size) {
         glm::vec3 p, v;
-        if (!physics_->body_state_h(h, p, v)) return;
+        if (!eng.physics_->body_state_h(h, p, v)) return;
         if (glm::distance(p, eye) > 120.0f || !water_at(p.x, p.z)) return;
         const float ws = water_surface_live(p.x, p.z);
         if (p.y - size > ws) return;                       // (well above it)
         const glm::vec2 cur = water_flow_at(p.x, p.z);
-        if (physics_->water_float_h(h, ws, glm::vec3(cur.x, 0.0f, cur.y), buoy, dt)) ++n_in;
+        if (eng.physics_->water_float_h(h, ws, glm::vec3(cur.x, 0.0f, cur.y), buoy, dt)) ++n_in;
         // (just through the surface this frame, falling fast: a splash its size)
         if (v.y < -2.5f && p.y <= ws && p.y - v.y * dt > ws)
             spawn_water_splash(glm::vec3(p.x, ws, p.z), std::clamp(size * 1.5f * (-v.y / 5.0f), 0.3f, 1.4f));
     };
-    for (const DynamicProp& d : dyn_props_)
+    for (const DynamicProp& d : eng.dyn_props_)
         one(d.jolt_handle, d.buoy, 0.5f * std::max({ d.full_size.x, d.full_size.y, d.full_size.z }));
-    if (voxel_)
-        for (const VoxelChunk& c : voxel_->chunks) one(c.jolt_handle, 0.55f, 0.5f);      // (rubble: sinks, slowly)
-    if (cdmg_)
-        for (auto& kv : cdmg_->cars) {
+    if (eng.voxel_)
+        for (const VoxelChunk& c : eng.voxel_->chunks) one(c.jolt_handle, 0.55f, 0.5f);      // (rubble: sinks, slowly)
+    if (eng.cdmg_)
+        for (auto& kv : eng.cdmg_->cars) {
             if (!kv.second) continue;
-            for (uint32_t id : kv.second->debris) if (id) one(physics_->handle_of(id), 0.6f, 0.5f);      // (panels: sink, slowly)
-            for (uint32_t id : kv.second->wdebris) if (id) one(physics_->handle_of(id), 1.3f, 0.4f);     // (a wheel: its tyre floats)
+            for (uint32_t id : kv.second->debris) if (id) one(eng.physics_->handle_of(id), 0.6f, 0.5f);      // (panels: sink, slowly)
+            for (uint32_t id : kv.second->wdebris) if (id) one(eng.physics_->handle_of(id), 1.3f, 0.4f);     // (a wheel: its tyre floats)
         }
-    if (static const bool lg = std::getenv("VIBE_LOG_FLOAT") != nullptr; lg && n_in > 0 && frame_number_ % 60 == 0)
+    if (static const bool lg = std::getenv("VIBE_LOG_FLOAT") != nullptr; lg && n_in > 0 && eng.frame_number_ % 60 == 0)
         log::infof("[float] %d loose things in the water", n_in);
 }
 

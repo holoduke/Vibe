@@ -4,6 +4,10 @@
 // are in the reflections. The model: tools/hiking/make_gear.py -> assets/hiking/gear.mesh, in the people's own frame at rest, so
 // the spine joint's skinning matrix places it. Clothes: assets/people_mh/wear.txt; where they walk: npc_people.cpp step_trail_hiker.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
@@ -43,21 +47,21 @@ struct Gear {
 } gear;
 }  // namespace
 
-void VulkanEngine::hiker_gear_destroy() {
+void FacesSys::hiker_gear_destroy() {
     if (gear.reading.valid()) gear.reading.wait();
-    destroy_mesh_parts(hiker_mesh_);
-    hiker_draw_.clear(); gear = {};
+    eng.sys<PackagesSys>().destroy_mesh_parts(eng.hiker_mesh_);
+    eng.hiker_draw_.clear(); gear = {};
 }
 
-void VulkanEngine::hiker_gear_parts(std::vector<const CastleMeshGpu*>& out) {
-    hiker_draw_.clear();
-    if (!people_ || !people_->ok) return;
+void FacesSys::hiker_gear_parts(std::vector<const CastleMeshGpu*>& out) {
+    eng.hiker_draw_.clear();
+    if (!eng.people_ || !eng.people_->ok) return;
     struct One { const MpAvatar* a; PersonLook look; uint32_t who; };
     static std::vector<One> on; on.clear();
-    for (const MpAvatar& a : npc_bodies_) {
-        if (!a.id || !a.drawn || a.corpse || !a.person || a.pose_rows.size() < body_bones_.size() * 3) continue;
+    for (const MpAvatar& a : eng.npc_bodies_) {
+        if (!a.id || !a.drawn || a.corpse || !a.person || a.pose_rows.size() < eng.body_bones_.size() * 3) continue;
         const PersonLook L = people_look(a.person, a.dress);
-        if (L.ctx == mhp::kCtxHike && L.mh >= 0 && glm::distance(glm::vec3(a.model[3]), current_frame_view_.eye_pos) < kFar) on.push_back({ &a, L, a.person });
+        if (L.ctx == mhp::kCtxHike && L.mh >= 0 && glm::distance(glm::vec3(a.model[3]), eng.current_frame_view_.eye_pos) < kFar) on.push_back({ &a, L, a.person });
     }
     if (on.empty()) { gear.was.clear(); return; }
     if (!gear.asked) {
@@ -71,32 +75,32 @@ void VulkanEngine::hiker_gear_parts(std::vector<const CastleMeshGpu*>& out) {
             int m = 0;
             for (int i = 0; i < int(std::size(kFinish)); ++i) if (g.name.substr(dot + 1) == kFinish[i].name) m = i;
             g.mesh.tex_albedo = g.mesh.tex_normal = kFinish[m].tex; g.mesh.tint = g.mesh.fallback = kFinish[m].tint; g.mesh.relief = 0.f;
-            hiker_mesh_.push_back(make_mesh_part(g.mesh));
+            eng.hiker_mesh_.push_back(eng.sys<PackagesSys>().make_mesh_part(g.mesh));
             gear.part.push_back({ g.name.substr(0, dot), m });
         }
-        build_mesh_part_blas(hiker_mesh_);
-        if (hiker_mesh_.empty()) log::warn("[people] assets/hiking/gear.mesh missing: the hikers carry nothing (tools/hiking/make_gear.py)");
-        else log::infof("[people] the hikers' gear: %zu parts", hiker_mesh_.size());
+        eng.sys<PackagesSys>().build_mesh_part_blas(eng.hiker_mesh_);
+        if (eng.hiker_mesh_.empty()) log::warn("[people] assets/hiking/gear.mesh missing: the hikers carry nothing (tools/hiking/make_gear.py)");
+        else log::infof("[people] the hikers' gear: %zu parts", eng.hiker_mesh_.size());
     }
-    if (hiker_mesh_.empty()) return;
-    static const int kSpine = body_bone("Spine2");
+    if (eng.hiker_mesh_.empty()) return;
+    static const int kSpine = eng.sys<BodySys>().body_bone("Spine2");
     if (kSpine < 0) return;
     // VIBE_DUMP_HIKER_POSE=<file>: the hikers' mean pose as they walk, every bone against the upper spine - what make_gear.py lays the straps over
     static const char* dump = std::getenv("VIBE_DUMP_HIKER_POSE");
     if (dump) {
-        static std::vector<glm::mat4> sum(body_bones_.size(), glm::mat4(0.f)); static int n = 0;
+        static std::vector<glm::mat4> sum(eng.body_bones_.size(), glm::mat4(0.f)); static int n = 0;
         const auto bone = [&](const One& o, size_t b) { const glm::vec4* r = &o.a->pose_rows[b * 3]; return glm::transpose(glm::mat4(r[0], r[1], r[2], glm::vec4(0, 0, 0, 1))); };
         for (const One& o : on) {
             const glm::mat4 inv = glm::inverse(bone(o, size_t(kSpine)));
             for (size_t b = 0; b < sum.size(); ++b) sum[b] += inv * bone(o, b);
             ++n;
         }
-        if (n > 0 && frame_number_ % 60 == 0)
+        if (n > 0 && eng.frame_number_ % 60 == 0)
             if (FILE* f = std::fopen(dump, "w")) {
                 std::fprintf(f, "# bone and the three rows of its skinning matrix against Spine2's: the mean of %d, in the body files' metres (VIBE_DUMP_HIKER_POSE, people/hiker_gear.cpp)\n", n);
                 for (size_t b = 0; b < sum.size(); ++b) {
-                    std::fprintf(f, "%s", body_bones_[b].name.c_str());
-                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) std::fprintf(f, " %.5f", double(sum[b][c][r] / float(n) / (c == 3 ? body_scale_ : 1.f)));
+                    std::fprintf(f, "%s", eng.body_bones_[b].name.c_str());
+                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) std::fprintf(f, " %.5f", double(sum[b][c][r] / float(n) / (c == 3 ? eng.body_scale_ : 1.f)));
                     std::fprintf(f, "\n");
                 }
                 std::fclose(f);
@@ -107,27 +111,27 @@ void VulkanEngine::hiker_gear_parts(std::vector<const CastleMeshGpu*>& out) {
         const glm::vec4* r = &o.a->pose_rows[size_t(kSpine) * 3];
         // (the gear is in the people's FILES' metres; load_skin_mesh draws those bodies body_scale_ as big: without it the pack was a tenth too large, its straps 9 cm over the shoulders)
         const glm::mat4 M = o.a->model * glm::scale(glm::mat4(1.f), glm::vec3(o.look.width, o.look.height, o.look.width)) *
-                            glm::transpose(glm::mat4(r[0], r[1], r[2], glm::vec4(0, 0, 0, 1))) * glm::scale(glm::mat4(1.f), glm::vec3(body_scale_));
+                            glm::transpose(glm::mat4(r[0], r[1], r[2], glm::vec4(0, 0, 0, 1))) * glm::scale(glm::mat4(1.f), glm::vec3(eng.body_scale_));
         now[o.who] = M;
         const auto w = gear.was.find(o.who);
         const uint32_t h = (o.who * 2654435761u) >> 8;
         const std::string mine = people_mh_wears(o.look);
         const glm::vec3 at(M * glm::vec4(0.f, 1.3f, .15f, 1.f));
-        if (at.y - people_ground(at.x, at.z) < 1.10f * o.look.height) continue;      // (he sits, at a camp's fire: his pack is off)
-        for (size_t i = 0; i < hiker_mesh_.size(); ++i) {
+        if (at.y - eng.sys<CarGroundSys>().people_ground(at.x, at.z) < 1.10f * o.look.height) continue;      // (he sits, at a camp's fire: his pack is off)
+        for (size_t i = 0; i < eng.hiker_mesh_.size(); ++i) {
             const std::string& s = gear.part[i].set;
             if (s != mine && s != "pack" && !(s == "mat" && h % 5u < 3u) && !(s == "poles" && h % 5u > 1u) && !(s == "bottle" && h % 7u > 1u)) continue;
-            CastleMeshGpu g = hiker_mesh_[i];
+            CastleMeshGpu g = eng.hiker_mesh_[i];
             g.xf = M; g.xf_prev = w == gear.was.end() ? M : w->second;
             g.bmin = at - glm::vec3(.75f); g.bmax = at + glm::vec3(.75f);
             g.articulated = true;
             if (gear.part[i].mat == 0) g.tint = g.fallback = kSack[(h >> 5) % std::size(kSack)];
             if (gear.part[i].mat == 5) g.tint = g.fallback = kMat[(h >> 9) % std::size(kMat)];
-            hiker_draw_.push_back(g);
+            eng.hiker_draw_.push_back(g);
         }
     }
     gear.was.swap(now);
-    for (const CastleMeshGpu& g : hiker_draw_) out.push_back(&g);
+    for (const CastleMeshGpu& g : eng.hiker_draw_) out.push_back(&g);
 }
 
 }  // namespace vibe

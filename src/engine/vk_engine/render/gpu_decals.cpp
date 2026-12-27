@@ -32,6 +32,8 @@
 // tiles), VIBE_TEST_DECALS=1 (a row of every mark kind on the ground ahead of the player at start).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/gpu_decals.h"
 #include "engine/vk_pipelines.h"
@@ -365,7 +367,7 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     if (test && !test_done && frame_number_ >= 30) {
         test_done = true;
         gd_test_row<GpuDecalSpec>(player_.position, player_.yaw,
-                    [this](float x, float z) { return people_ground(x, z); },
+                    [this](float x, float z) { return sys<CarGroundSys>().people_ground(x, z); },
                     [this](const GpuDecalSpec& s) { gpu_decal_add(s); });
     }
     S.now = gd_clock(S);
@@ -375,7 +377,7 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     for (const auto& d : decals_) {
         if (!d.moving()) continue;
         bullet_mark::Frame m;
-        if (!decal_world(d, m)) continue;
+        if (!sys<CombatSys>().decal_world(d, m)) continue;
         GpuDecalSpec spec;
         spec.c = m.pos; spec.ax = m.x; spec.ay = m.y; spec.az = m.z;
         spec.look = m.look();

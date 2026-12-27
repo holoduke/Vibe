@@ -9,6 +9,21 @@
 // and draws it with the ordinary mesh shader. The animator never touches the controller.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/limbs.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/strongbox.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/startup_jobs.h"
 #include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
@@ -124,19 +139,19 @@ inline float support_ground(float g, float support) { return ground::with_suppor
 
 }  // namespace
 
-int VulkanEngine::body_bone(const char* name) const {
-    for (size_t i = 0; i < body_bones_.size(); ++i)
-        if (body_bones_[i].name == name) return int(i);
+int BodySys::body_bone(const char* name) const {
+    for (size_t i = 0; i < eng.body_bones_.size(); ++i)
+        if (eng.body_bones_[i].name == name) return int(i);
     return -1;
 }
 
 // Reads one .qchar. with_bones: this is the file the skeleton is taken from (and the scale that
 // puts the model's eyes at the player's eye height); every other file must be on that skeleton.
-bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, bool rt_part, std::vector<glm::vec3>* joints,
+bool BodySys::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, bool rt_part, std::vector<glm::vec3>* joints,
                                   bool defer, bool rt_only) {
-    if (rt_only && people_) {
-        auto it = people_->rt_sources.find(file);
-        if (it != people_->rt_sources.end()) {
+    if (rt_only && eng.people_) {
+        auto it = eng.people_->rt_sources.find(file);
+        if (it != eng.people_->rt_sources.end()) {
             append_rt_skin(it->second);
             return true;
         }
@@ -151,7 +166,7 @@ bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bon
     if (path.empty()) return false;
     // (the file, or in a release its packed copy unpacked to the same bytes - engine/seg_pack.h)
     std::vector<uint8_t> bytes;
-    defer = defer && !with_bones && !rt_part && !rt_only && people_ && segpack::skin_prefix(path,bytes);
+    defer = defer && !with_bones && !rt_part && !rt_only && eng.people_ && segpack::skin_prefix(path,bytes);
     if (!defer && !segpack::read_file_or_packed(path, bytes)) {
         log::warnf("[body] %s: cannot be read", file);
         return false;
@@ -183,34 +198,34 @@ bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bon
     }
     if (!f.good() || ni<3 || ni%3) return false;
     startup::SkinData data;
-    if (!defer && !data.decode(bytes, with_bones ? 1.f : body_scale_, nv, ni)) {
+    if (!defer && !data.decode(bytes, with_bones ? 1.f : eng.body_scale_, nv, ni)) {
         log::warnf("[body] %s: bad character geometry", file);
         return false;
     }
     if (with_bones) {
-        body_bones_ = std::move(bones);
+        eng.body_bones_ = std::move(bones);
         // Scale so the model's eyes are at the player's standing eye height.
         float top = 0.0f;
         for (const auto& v : data.rest) top = std::max(top, v.position.y);
         const int head = body_bone("Head");
         // (the head is not in this mesh: its height is the neck joint plus a head)
-        const float model_eye = head >= 0 ? body_bones_[head].head.y + 0.035f : top + 0.13f;
+        const float model_eye = head >= 0 ? eng.body_bones_[head].head.y + 0.035f : top + 0.13f;
         const float stand_eye = game::Player::kBodyEyeHeight;
-        body_scale_ = stand_eye / std::max(model_eye, 0.5f);
-        for (auto& vertex : data.rest) vertex.position *= body_scale_;
-        for (BodyBone& b : body_bones_) { b.head *= body_scale_; b.tail *= body_scale_; }
-        log::infof("[body] soldier: %u bones, scale %.3f (model eye %.3f m)", nb, body_scale_, model_eye);
+        eng.body_scale_ = stand_eye / std::max(model_eye, 0.5f);
+        for (auto& vertex : data.rest) vertex.position *= eng.body_scale_;
+        for (BodyBone& b : eng.body_bones_) { b.head *= eng.body_scale_; b.tail *= eng.body_scale_; }
+        log::infof("[body] soldier: %u bones, scale %.3f (model eye %.3f m)", nb, eng.body_scale_, model_eye);
     } else {
         // (a MetaHuman's: the 62 first, then the look block's rows and its own extra joints - engine/mh_people.h)
-        bool same = bones.size() == body_bones_.size() || (mh && bones.size() > body_bones_.size() && bones.size() <= kSkinBones);
-        for (size_t i = 0; same && i < body_bones_.size(); ++i) same = bones[i].name == body_bones_[i].name && bones[i].parent == body_bones_[i].parent;
+        bool same = bones.size() == eng.body_bones_.size() || (mh && bones.size() > eng.body_bones_.size() && bones.size() <= kSkinBones);
+        for (size_t i = 0; same && i < eng.body_bones_.size(); ++i) same = bones[i].name == eng.body_bones_[i].name && bones[i].parent == eng.body_bones_[i].parent;
         if (!same) {
             log::warnf("[body] %s is on another skeleton than the body: not used (export the character again)", file);
             return false;
         }
         if (joints) {                   // (a build's: the same bones, its own joints)
             joints->resize(bones.size());
-            for (size_t i = 0; i < bones.size(); ++i) (*joints)[i] = bones[i].head * body_scale_;
+            for (size_t i = 0; i < bones.size(); ++i) (*joints)[i] = bones[i].head * eng.body_scale_;
         }
     }
     if (rt_part) append_rt_skin(data);
@@ -218,38 +233,38 @@ bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bon
     out.index_count = ni;
     out.vertex_count = nv;
     if (defer) {
-        people_->detail.push_back({&out, std::move(path), std::move(bytes)});
-        out.detail_slot = uint32_t(people_->detail.size());
+        eng.people_->detail.push_back({&out, std::move(path), std::move(bytes)});
+        out.detail_slot = uint32_t(eng.people_->detail.size());
     } else {
         upload_skin(out,data);
         // Keep only the CPU copies needed for the ray-traced bodies. The
         // same head can be referenced by multiple outfits.
         const std::string_view name(file);
-        if (people_ && name.ends_with("_lod2.qchar") && name.find("hair")==name.npos)
-            people_->rt_sources.emplace(file,std::move(data));
+        if (eng.people_ && name.ends_with("_lod2.qchar") && name.find("hair")==name.npos)
+            eng.people_->rt_sources.emplace(file,std::move(data));
     }
     return true;
 }
 
-void VulkanEngine::append_rt_skin(const startup::SkinData& data) {
-    const uint32_t first = uint32_t(body_rt_rest_.size());
-    body_rt_rest_.insert(body_rt_rest_.end(),data.rest.begin(),data.rest.end());
-    body_rt_skin_.insert(body_rt_skin_.end(),data.skin.begin(),data.skin.end());
-    for (auto i : data.indices) body_rt_idx_.push_back(first+i);
+void BodySys::append_rt_skin(const startup::SkinData& data) {
+    const uint32_t first = uint32_t(eng.body_rt_rest_.size());
+    eng.body_rt_rest_.insert(eng.body_rt_rest_.end(),data.rest.begin(),data.rest.end());
+    eng.body_rt_skin_.insert(eng.body_rt_skin_.end(),data.skin.begin(),data.skin.end());
+    for (auto i : data.indices) eng.body_rt_idx_.push_back(first+i);
 }
 
-void VulkanEngine::upload_skin(SkinMesh& out,const startup::SkinData& data) {
-    out.rest = create_mesh_from_data(device_,allocator_,graphics_queue_,graphics_queue_family_,
+void BodySys::upload_skin(SkinMesh& out,const startup::SkinData& data) {
+    out.rest = create_mesh_from_data(eng.device_,eng.allocator_,eng.graphics_queue_,eng.graphics_queue_family_,
                                     data.rest.data(),out.vertex_count,data.indices.data(),out.index_count);
-    out.skin = create_mesh_from_data(device_,allocator_,graphics_queue_,graphics_queue_family_,
+    out.skin = create_mesh_from_data(eng.device_,eng.allocator_,eng.graphics_queue_,eng.graphics_queue_family_,
                                     data.skin.data(),out.vertex_count,data.indices.data(),3);
 }
 
 // A request is made by the mesh selector, never by distance to an unrelated
 // NPC. First publish the nearest detail, then prefetch for the next LOD.
-bool VulkanEngine::stream_people(startup::FrameBudget& budget) {
-    if (!people_ || !people_->workers) return false;
-    auto& p=*people_;
+bool BodySys::stream_people(startup::FrameBudget& budget) {
+    if (!eng.people_ || !eng.people_->workers) return false;
+    auto& p=*eng.people_;
     // The close-up meshes of people nobody has seen close by for a minute go back (up to 320 MB after an evening in town,
     // 2026-12-23); the coarser one stands in while they are read again.
     if (const double now=glfwGetTime(); now-p.swept>2.0) {
@@ -259,8 +274,8 @@ bool VulkanEngine::stream_people(startup::FrameBudget& budget) {
             auto& m=*d.target;
             if (d.own || d.demand || d.ready.valid() || !m.rest.vertex_buffer || now-d.used<60.0) continue;
             for (Mesh* one : {&m.rest,&m.skin}) {
-                retire_buffer(one->vertex_buffer,one->vertex_alloc);
-                retire_buffer(one->index_buffer,one->index_alloc);
+                eng.retire_buffer(one->vertex_buffer,one->vertex_alloc);
+                eng.retire_buffer(one->index_buffer,one->index_alloc);
                 *one=Mesh{};
             }
             freed+=size_t(m.vertex_count)*sizeof(Vertex)*2+m.index_count*4; ++n;
@@ -278,7 +293,7 @@ bool VulkanEngine::stream_people(startup::FrameBudget& budget) {
         if (!d.ready.valid() && active<8) {
             ++active;
             d.ready=p.workers->submit(-urgency,16,
-                [path=d.path, prefix=d.prefix, scale=body_scale_, nv=m.vertex_count, ni=m.index_count] {
+                [path=d.path, prefix=d.prefix, scale=eng.body_scale_, nv=m.vertex_count, ni=m.index_count] {
                     startup::SkinData mesh;
                     std::vector<uint8_t> raw;
                     if (!segpack::read_file_or_packed(path,raw) || raw.size()<prefix.size() ||
@@ -295,7 +310,7 @@ bool VulkanEngine::stream_people(startup::FrameBudget& budget) {
         auto mesh=d.ready.get();
         --active;
         if (!mesh.indices.empty()) {
-            if (!uploads) uploads.emplace(device_,graphics_queue_,graphics_queue_family_);
+            if (!uploads) uploads.emplace(eng.device_,eng.graphics_queue_,eng.graphics_queue_family_);
             upload_skin(m,mesh);
         }
         else log::warnf("[people] keeping adjacent LOD for %s",d.path.c_str());
@@ -324,93 +339,93 @@ static bool load_body_animation(anim::AnimationSet& set, const std::string& lafa
     return loaded;
 }
 
-void VulkanEngine::prepare_body_animation() {
+void BodySys::prepare_body_animation() {
     // The animation set has a single writer until init_player_body; the
     // startup queue is drained even if Vulkan initialization fails.
     if (!startup::preparation || std::getenv("VIBE_NO_BOOT_PREFETCH")) return;
-    animation_source_ = std::getenv("VIBE_ANIM_ASSET") ? std::string{} : lafan_prep::asset_for_start();
-    animation_load_ = startup::preparation->submit(1, 128, [this] {
+    eng.animation_source_ = std::getenv("VIBE_ANIM_ASSET") ? std::string{} : lafan_prep::asset_for_start();
+    eng.animation_load_ = startup::preparation->submit(1, 128, [this] {
         std::string why;
-        bool ok = load_body_animation(anim_set_, animation_source_, why);
+        bool ok = load_body_animation(eng.anim_set_, eng.animation_source_, why);
         return std::make_pair(ok, std::move(why));
     });
 }
 
-void VulkanEngine::init_player_body() {
-    if (!load_skin_mesh("soldier_fp.qchar", body_lod_[0], true)) {
+void BodySys::init_player_body() {
+    if (!load_skin_mesh("soldier_fp.qchar", eng.body_lod_[0], true)) {
         log::info("[body] no assets/character/soldier_fp.qchar - no visible player body");
-        body_bones_.clear();
+        eng.body_bones_.clear();
         return;
     }
-    const uint32_t nb = uint32_t(body_bones_.size());
-    load_skin_mesh("soldier_fp_lod1.qchar", body_lod_[1], false);
-    body_rt_rest_.clear(); body_rt_skin_.clear(); body_rt_idx_.clear();
-    load_skin_mesh("soldier_fp_lod2.qchar", body_lod_[2], false, true);
-    load_skin_mesh("soldier_head.qchar", head_lod_[0], false);
-    load_skin_mesh("soldier_head_lod1.qchar", head_lod_[1], false);
-    load_skin_mesh("soldier_head_lod2.qchar", head_lod_[2], false, true);
+    const uint32_t nb = uint32_t(eng.body_bones_.size());
+    load_skin_mesh("soldier_fp_lod1.qchar", eng.body_lod_[1], false);
+    eng.body_rt_rest_.clear(); eng.body_rt_skin_.clear(); eng.body_rt_idx_.clear();
+    load_skin_mesh("soldier_fp_lod2.qchar", eng.body_lod_[2], false, true);
+    load_skin_mesh("soldier_head.qchar", eng.head_lod_[0], false);
+    load_skin_mesh("soldier_head_lod1.qchar", eng.head_lod_[1], false);
+    load_skin_mesh("soldier_head_lod2.qchar", eng.head_lod_[2], false, true);
     // (the ray-traced copies: kind 0 is the soldier as just read; init_people adds a kind for each build - state/body_rt_kinds.h)
-    rt_body_kinds().assign(1, RtBodyKind{ 0u, uint32_t(body_rt_rest_.size()), 0u, uint32_t(body_rt_idx_.size()) });
+    rt_body_kinds().assign(1, RtBodyKind{ 0u, uint32_t(eng.body_rt_rest_.size()), 0u, uint32_t(eng.body_rt_idx_.size()) });
     init_people();
-    sway_init();
-    init_body_rt();
+    eng.sys<LimbsSys>().sway_init();
+    eng.init_body_rt();
     {   // (the card has the ray-traced copies, or nothing is traced: what the bodies on the ground need of them stays)
         std::vector<RtBodyPoint>& points = rt_body_points();
-        points.assign(std::min(body_rt_rest_.size(), body_rt_skin_.size()), RtBodyPoint{});
+        points.assign(std::min(eng.body_rt_rest_.size(), eng.body_rt_skin_.size()), RtBodyPoint{});
         for (size_t i = 0; i < points.size(); ++i) {
-            const Vertex& s = body_rt_skin_[i];
+            const Vertex& s = eng.body_rt_skin_[i];
             const float bone[4] = { s.position.x, s.position.y, s.position.z, s.normal.x }, w[4] = { s.normal.y, s.normal.z, s.uv.x, s.uv.y };
-            points[i].position = body_rt_rest_[i].position;
+            points[i].position = eng.body_rt_rest_[i].position;
             for (int k = 0; k < 4; ++k) {
                 points[i].bone[k] = uint16_t(std::clamp(bone[k] + 0.5f, 0.0f, 65535.0f));
                 points[i].part[k] = uint16_t(std::clamp(w[k], 0.0f, 1.0f) * 65535.0f + 0.5f);
             }
         }
-        std::vector<Vertex>().swap(body_rt_rest_); std::vector<Vertex>().swap(body_rt_skin_); std::vector<uint32_t>().swap(body_rt_idx_);
+        std::vector<Vertex>().swap(eng.body_rt_rest_); std::vector<Vertex>().swap(eng.body_rt_skin_); std::vector<uint32_t>().swap(eng.body_rt_idx_);
     }
     log::infof("[body] triangles by level of detail: body %u / %u / %u, head %u / %u / %u (0 = file missing: the level before is drawn)",
-               body_lod_[0].index_count / 3, body_lod_[1].index_count / 3, body_lod_[2].index_count / 3,
-               head_lod_[0].index_count / 3, head_lod_[1].index_count / 3, head_lod_[2].index_count / 3);
+               eng.body_lod_[0].index_count / 3, eng.body_lod_[1].index_count / 3, eng.body_lod_[2].index_count / 3,
+               eng.head_lod_[0].index_count / 3, eng.head_lod_[1].index_count / 3, eng.head_lod_[2].index_count / 3);
     if (nb > kSkinBones) log::warnf("[body] %u bones: more than the palette holds (%u)", nb, kSkinBones);
-    body_R_.assign(nb, glm::mat3(1.0f));
-    body_P_.assign(nb, glm::vec3(0.0f));
+    eng.body_R_.assign(nb, glm::mat3(1.0f));
+    eng.body_P_.assign(nb, glm::vec3(0.0f));
 
     // Animation: the cooked asset (tools/anim/cook_main.cpp -> vibe_animcook). Its skeleton must
     // be this mesh's, joint for joint, or the skin would follow the wrong bones.
-    body_animator_.reset();
+    eng.body_animator_.reset();
     std::string why;
     bool loaded = false;
     const auto selected = std::getenv("VIBE_ANIM_ASSET") ? std::string{} : lafan_prep::asset_for_start();
-    if (animation_load_.valid()) {
-        auto result = animation_load_.get();
+    if (eng.animation_load_.valid()) {
+        auto result = eng.animation_load_.get();
         loaded = result.first;
         why = std::move(result.second);
     }
     // A local cook may have completed while preparing the world.
-    if (!loaded || selected != animation_source_)
-        loaded = load_body_animation(anim_set_, selected, why);
+    if (!loaded || selected != eng.animation_source_)
+        loaded = load_body_animation(eng.anim_set_, selected, why);
     if (loaded) {
-        const anim::SkeletonDef& s = anim_set_.runtime->skeleton();
-        bool same = size_t(s.size()) == body_bones_.size();
-        for (size_t i = 0; same && i < body_bones_.size(); ++i)
-            same = s.names[i] == body_bones_[i].name && s.parents[i] == body_bones_[i].parent &&
-                   glm::length(s.rest_pos[i] - body_bones_[i].head) < 2e-3f;
+        const anim::SkeletonDef& s = eng.anim_set_.runtime->skeleton();
+        bool same = size_t(s.size()) == eng.body_bones_.size();
+        for (size_t i = 0; same && i < eng.body_bones_.size(); ++i)
+            same = s.names[i] == eng.body_bones_[i].name && s.parents[i] == eng.body_bones_[i].parent &&
+                   glm::length(s.rest_pos[i] - eng.body_bones_[i].head) < 2e-3f;
         if (!same) { loaded = false; why = "its skeleton is not the character mesh's (cook the asset again)"; }
     }
     if (!loaded) {
         log::warnf("[body] no animation: assets/character/soldier.qanim %s - the body is not drawn",
                    why.empty() ? "is missing (run vibe_animcook)" : why.c_str());
-        anim_set_ = anim::AnimationSet{};
+        eng.anim_set_ = anim::AnimationSet{};
         return;
     }
-    body_animator_ = std::make_unique<anim::CharacterAnimator>(anim_set_);
-    body_drive::tune_new(*body_animator_, anim_set_.db);      // (the player's own: anim/player_tuning.h - every other player's copy gets the same, multiplayer.cpp)
-    apply_anim_tuning(body_animator_->tuning);
-    if (std::getenv("VIBE_LOG_AIMHEAD")) body_animator_->tuning.debug_head = true;      // ([aimhead] lines: body_push_pose)
-    anim_debug_ = std::getenv("VIBE_ANIM_DEBUG") != nullptr;
+    eng.body_animator_ = std::make_unique<anim::CharacterAnimator>(eng.anim_set_);
+    body_drive::tune_new(*eng.body_animator_, eng.anim_set_.db);      // (the player's own: anim/player_tuning.h - every other player's copy gets the same, multiplayer.cpp)
+    apply_anim_tuning(eng.body_animator_->tuning);
+    if (std::getenv("VIBE_LOG_AIMHEAD")) eng.body_animator_->tuning.debug_head = true;      // ([aimhead] lines: body_push_pose)
+    eng.anim_debug_ = std::getenv("VIBE_ANIM_DEBUG") != nullptr;
     log::infof("[body] animation: %s, %d clips (%.1f MB compressed), motion database %u frames (%.1f MB), %zu jumps",
-               anim_set_.runtime->name(), anim_set_.runtime->num_clips(), double(anim_set_.runtime->clip_bytes()) / 1048576.0,
-               anim_set_.db.frames(), double(anim_set_.db.memory_bytes()) / 1048576.0, anim_set_.db.jumps().size());
+               eng.anim_set_.runtime->name(), eng.anim_set_.runtime->num_clips(), double(eng.anim_set_.runtime->clip_bytes()) / 1048576.0,
+               eng.anim_set_.db.frames(), double(eng.anim_set_.db.memory_bytes()) / 1048576.0, eng.anim_set_.db.jumps().size());
 }
 
 // The animation's style, without a rebuild: VIBE_ANIM_TUNE="name=value,name=value". Names:
@@ -418,7 +433,7 @@ void VulkanEngine::init_player_body() {
 //   max_rate  max_stride  max_warp (rad)  lean (0 = none)  foot_ik  foot_lock  stride_warp  orient_warp
 //   hand_ik (0/1)   air (airborne pose strength)   air_sway   land_dip   reach_time (s)
 //   search (s between searches)   lock_speed (m/s above which feet are not held)
-void VulkanEngine::apply_anim_tuning(anim::AnimTuning& t) const {
+void BodySys::apply_anim_tuning(anim::AnimTuning& t) const {
     const char* s = std::getenv("VIBE_ANIM_TUNE");
     if (!s) return;
     std::string spec(s);
@@ -480,51 +495,51 @@ void VulkanEngine::apply_anim_tuning(anim::AnimTuning& t) const {
     }
 }
 
-void VulkanEngine::destroy_player_body() {
+void BodySys::destroy_player_body() {
     tps_destroy();                          // (tps.cpp)
-    destroy_body_rt();
+    eng.destroy_body_rt();
     destroy_people();
-    destroy_skin_blur();
-    for (SkinMesh* set : { body_lod_, head_lod_ })
+    eng.destroy_skin_blur();
+    for (SkinMesh* set : { eng.body_lod_, eng.head_lod_ })
         for (int i = 0; i < kBodyLods; ++i) {
-            destroy_mesh(allocator_, set[i].rest);
-            destroy_mesh(allocator_, set[i].skin);
+            destroy_mesh(eng.allocator_, set[i].rest);
+            destroy_mesh(eng.allocator_, set[i].skin);
             set[i] = SkinMesh{};
         }
-    body_animator_.reset();
-    body_bones_.clear();
+    eng.body_animator_.reset();
+    eng.body_bones_.clear();
 }
 
 // What a foot at world (x, z) stands on, for a character whose feet are at feet_y: the terrain,
 // or the top of a level box (floor, stair, bridge) under that point that the character could be
 // standing on. Level boxes are known near the local player only (the collision broadphase).
-float VulkanEngine::anim_ground_height(float x, float z, float feet_y, float box_top) const {
-    float g = sample_terrain_height(x, z);
+float BodySys::anim_ground_height(float x, float z, float feet_y, float box_top) const {
+    float g = eng.sample_terrain_height(x, z);
     // Match the mover's non-box floors, including ledges above deep terrain.
-    if (bridge_placed_) {
-        const float deck = game::stone_bridge_deck_height(bridge_a_, bridge_b_, 2.0f * castle_road_.half_width, x, z);
+    if (eng.bridge_placed_) {
+        const float deck = game::stone_bridge_deck_height(eng.bridge_a_, eng.bridge_b_, 2.0f * eng.castle_road_.half_width, x, z);
         if (deck > g && deck <= feet_y + .6f) g = deck;
     }
-    const auto& rocks = rockf_walk_meshes();
+    const auto& rocks = eng.sys<RocksSys>().rockf_walk_meshes();
     if (!rocks.empty()) {
         float y; glm::vec3 normal;
         if (tricol::floor_below(rocks, x, z, feet_y + .6f, g, .55f, y, normal)) g = y;
     }
-    if (const float sp = sloped_pad_top(drive_pads_, x, z); sp > g && sp < feet_y + 0.6f) g = sp;      // (a paved ramp: internal.h)
+    if (const float sp = sloped_pad_top(eng.drive_pads_, x, z); sp > g && sp < feet_y + 0.6f) g = sp;      // (a paved ramp: internal.h)
     if (float wh = 0.0f; road_walk_floor().at(x, z, wh) && wh > g && wh < feet_y + 0.6f) g = wh;       // (a road's pavement: road_walk.h Floor)
     // The shelter's platform is a mesh. Probe it at each foot, even when
     // the body centre has already crossed the edge on its way to the bus.
-    if (npc_) {
-        const float stop = npc_->bus_floor({x,z},g);
+    if (eng.npc_) {
+        const float stop = eng.npc_->bus_floor({x,z},g);
         if (stop <= feet_y + .6f) g = stop;
     }
-    for (const collision::AABB& a : near_static_) {
+    for (const collision::AABB& a : eng.near_static_) {
         if (x < a.min.x || x > a.max.x || z < a.min.z || z > a.max.z) continue;
         if (a.max.y > feet_y + 0.6f || a.max.y > box_top) continue;               // above the knees: a wall, not a floor
         g = std::max(g, a.max.y);
     }
     // (a boulder's round top: the walker stands on the stone, not on its box - tri_collision.h)
-    for (const collision::AABB& a : near_round_) {
+    for (const collision::AABB& a : eng.near_round_) {
         if (x < a.min.x || x > a.max.x || z < a.min.z || z > a.max.z) continue;
         const tricol::Round one[] = { tricol::round_in_box(a.min, a.max) };
         float y = 0.0f; glm::vec3 n;
@@ -537,13 +552,13 @@ float VulkanEngine::anim_ground_height(float x, float z, float feet_y, float box
 // and its pose goes into the bone palette (`palette` gets its first row; nullptr: pose only).
 // Leaves the pose in body_R_ / body_P_ (model space) for whoever needs it next (a ragdoll
 // taking over).
-void VulkanEngine::pose_character(anim::CharacterAnimator& a, anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep, float scale) {
+void BodySys::pose_character(anim::CharacterAnimator& a, anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep, float scale) {
     PoseJob job{ &a, &in, scale };
     pose_update_all(&job, 1);
     pose_finish(a, in, palette, keep);
 }
 
-void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
+void BodySys::pose_update_all(PoseJob* jobs, int count) {
     if (count <= 0) return;
     static const auto ground_cb = [](void* user, float x, float z) -> float {
         const GroundProbe* p = static_cast<const GroundProbe*>(user);
@@ -555,26 +570,26 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
         // close-range soil relief as npc_feet_on_ground_impl at each one.
         if (p->close_ground) {
             const auto& engine = *p->engine;
-            const float floor = engine.anim_ground_height(x,z,p->feet_y);
+            const float floor = engine.sys<BodySys>().anim_ground_height(x,z,p->feet_y);
             const float land = engine.sample_terrain_height(x,z);
-            const float close = ground_close(x,z,engine.people_ground(x,z),land,engine.rt_.water_level,
+            const float close = ground_close(x,z,engine.sys<CarGroundSys>().people_ground(x,z),land,engine.rt_.water_level,
                 std::clamp(engine.rt_.terrain_raymarch_octaves,4,24),0.f);
             return support_ground(std::max({floor,close,p->floor}),p->support);
         }
-        if (p->scale == 1.0f) return support_ground(std::max(p->engine->anim_ground_height(x, z, p->feet_y, box_top), p->floor), p->support);
-        return support_ground(std::max(p->engine->anim_ground_height(x * p->scale, z * p->scale, p->feet_y, box_top), p->floor), p->support) / p->scale;
+        if (p->scale == 1.0f) return support_ground(std::max(p->engine->sys<BodySys>().anim_ground_height(x, z, p->feet_y, box_top), p->floor), p->support);
+        return support_ground(std::max(p->engine->sys<BodySys>().anim_ground_height(x * p->scale, z * p->scale, p->feet_y, box_top), p->floor), p->support) / p->scale;
     };
     GroundProbe probes[1 + net::kMaxPlayers];
     count = std::min(count, int(std::size(probes)));
     for (int i = 0; i < count; ++i) {
         anim::CharacterAnimationInput& in = *jobs[i].in;
         const float s = jobs[i].scale > 0.0f ? jobs[i].scale : 1.0f;
-        probes[i] = GroundProbe{ this, in.position.y, s, jobs[i].floor, jobs[i].support, s == 1.f && in.injury.low > 0.f };
+        probes[i] = GroundProbe{ &eng, in.position.y, s, jobs[i].floor, jobs[i].support, s == 1.f && in.injury.low > 0.f };
         // (level floors are known within the broadphase's reach of the local player; further out a
         // character's feet stay level rather than follow terrain that may lie under a floor)
-        const glm::vec2 dc(in.position.x - near_static_center_.x, in.position.z - near_static_center_.y);
+        const glm::vec2 dc(in.position.x - eng.near_static_center_.x, in.position.z - eng.near_static_center_.y);
         if (glm::dot(dc, dc) < 20.0f * 20.0f) { in.ground_height = ground_cb; in.ground_user = &probes[i]; }
-        in.gravity = game_.gravity;
+        in.gravity = eng.game_.gravity;
         // A body drawn at `s` of the model's size (a player's soldier: net_anim.h player_body_frame):
         // the animator's world is the real one divided by s, so a stride, a fall, a held foot and the
         // ground under it are in the model's own units (what was model space is the caller's: eye_local, ...)
@@ -583,12 +598,12 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
             in.gravity /= s;
         }
         in.stand_eye_height = game::Player::kBodyEyeHeight;
-        ++anim_lod_count_[glm::clamp(in.lod, 0, 3)];
+        ++eng.anim_lod_count_[glm::clamp(in.lod, 0, 3)];
         // VIBE_TEST_SHOULDER=<frame>,<frame>..: the collarbones turned straight to a held hand (no floor: as before 2026-12-10)
         // until the first frame, with their floor (anim/shoulder_girdle.h) until the next, ... (before / after pictures in one run)
         static const std::vector<int> kShoulderAt = [] { std::vector<int> f; if (const char* e = std::getenv("VIBE_TEST_SHOULDER")) { std::stringstream ss(e); std::string t; while (std::getline(ss, t, ',')) f.push_back(std::atoi(t.c_str())); } return f; }();      // VIBE_TEST_SHOULDER=<frame>,<frame>..: the collarbones without their floor (as before 2026-12-10) until the first frame, with it until the next, and so on (before / after pictures in one run)
         if (!kShoulderAt.empty()) {
-            size_t n = 0; while (n < kShoulderAt.size() && int(frame_number_) >= kShoulderAt[n]) ++n;
+            size_t n = 0; while (n < kShoulderAt.size() && int(eng.frame_number_) >= kShoulderAt[n]) ++n;
             jobs[i].animator->tuning.clav_drop_max = (n & 1u) ? anim::girdle::kMaxDrop : -1.0f;
         }
     }
@@ -607,27 +622,27 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
         anim::CharacterAnimationInput& in = *jobs[i].in;
         in.position *= s; in.velocity *= s; in.desired_velocity *= s; in.ground_velocity *= s; in.gravity *= s;
     }
-    anim_ms_ += float(now_ms() - t0);          // (wall time: what the frame waits for)
+    eng.anim_ms_ += float(now_ms() - t0);          // (wall time: what the frame waits for)
 }
 
-void VulkanEngine::pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep, int build,
+void BodySys::pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep, int build,
                                const anim::limb::World* world) {
     if (in.lod >= 3) return;
     const double t1 = now_ms();
     const std::span<const glm::mat4> m = a.model();
-    const size_t nb = std::min(body_bones_.size(), m.size());
+    const size_t nb = std::min(eng.body_bones_.size(), m.size());
     for (size_t i = 0; i < nb; ++i) {
-        body_R_[i] = glm::mat3(m[i]);
-        body_P_[i] = glm::vec3(m[i][3]);
+        eng.body_R_[i] = glm::mat3(m[i]);
+        eng.body_P_[i] = glm::vec3(m[i][3]);
     }
     if (palette) {
-        limb_guard_pending_ = world;            // (the limb guard, for this pose only: body_push_pose)
-        if (limb_guard_) limb_guard_->key = &a;      // (whose pose: its correction is eased from its own last one - people/limb_guard.cpp)
+        eng.limb_guard_pending_ = world;            // (the limb guard, for this pose only: body_push_pose)
+        if (eng.limb_guard_) eng.limb_guard_->key = &a;      // (whose pose: its correction is eased from its own last one - people/limb_guard.cpp)
         // (ON A SEAT - build_fit.h seat_shift: the seat pose, a seated loop, or as far as sitting down / getting up / a car's
         //  door clip has carried the hips to the seat - the animator's own weight of that warp)
         float seat = in.seated || (in.action_warp && in.action_warp_full && in.action_clip >= 0) ? 1.0f : 0.0f;
         if (seat == 0.0f && in.action_warp && in.action_clip >= 0) {
-            const float dur = anim_set_.runtime->clip(in.action_clip).duration;
+            const float dur = eng.anim_set_.runtime->clip(in.action_clip).duration;
             const float u = dur > 0.05f ? glm::clamp(in.action_time / dur, 0.0f, 1.0f) : 1.0f;
             seat = u * u * (3.0f - 2.0f * u);
             if (in.action_warp_from_start) seat = 1.0f - seat;
@@ -646,43 +661,43 @@ void VulkanEngine::pose_finish(anim::CharacterAnimator& a, const anim::Character
         for (int s = 0; s < 2; ++s) if (a.shape_on(s)) { fit.tip_w[s] = a.shape_weights(s); fit.tip_at[s] = a.shape_grip(s); }
         t_build_fit = &fit;
         *palette = body_push_pose(keep, build);
-        limb_guard_pending_ = nullptr;
-        if (limb_guard_) limb_guard_->key = nullptr;
+        eng.limb_guard_pending_ = nullptr;
+        if (eng.limb_guard_) eng.limb_guard_->key = nullptr;
         t_build_fit = nullptr;
-        skin_ms_ += float(now_ms() - t1);
+        eng.skin_ms_ += float(now_ms() - t1);
     }
 }
 
 // The local player's body for this frame. Called once the frame's camera is known (the body
 // rides on the interpolated camera, like the flashlight).
-void VulkanEngine::update_player_body(float dt) {
-    body_drawn_ = false;
-    anim_ms_ = skin_ms_ = 0.0f;
-    body_palette_used_ = 0;                // (first of the frame's three: this, mp_pose_avatars, corpses_update)
-    body_palette_prev_ = body_palette_;
-    body_palette_ = -1;
-    body_cam_bob_ = glm::vec4(0.0f);                  // (the first-person camera bob: set below when the body is posed on foot)
-    for (int& c : anim_lod_count_) c = 0;
+void BodySys::update_player_body(float dt) {
+    eng.body_drawn_ = false;
+    eng.anim_ms_ = eng.skin_ms_ = 0.0f;
+    eng.body_palette_used_ = 0;                // (first of the frame's three: this, mp_pose_avatars, corpses_update)
+    eng.body_palette_prev_ = eng.body_palette_;
+    eng.body_palette_ = -1;
+    eng.body_cam_bob_ = glm::vec4(0.0f);                  // (the first-person camera bob: set below when the body is posed on foot)
+    for (int& c : eng.anim_lod_count_) c = 0;
     // The cosmetic reload runs out by itself; firing ends it at once (combat.cpp).
-    if (body_reload_left_ > 0.0f) body_reload_left_ = std::max(0.0f, body_reload_left_ - glm::clamp(dt, 0.0f, 0.1f));
-    if (!gun_in_hand()) body_reload_left_ = 0.0f;
+    if (eng.body_reload_left_ > 0.0f) eng.body_reload_left_ = std::max(0.0f, eng.body_reload_left_ - glm::clamp(dt, 0.0f, 0.1f));
+    if (!eng.gun_in_hand()) eng.body_reload_left_ = 0.0f;
     // (the MetaHumans: who the NPC world shows as one, and the player's own body - settings people_mh, player_mh;
     //  VIBE_MH=<0|1|2> and VIBE_PLAYER_MH=<0|1|2> for test pictures)
     {
         static const int kMh = std::getenv("VIBE_MH") ? std::atoi(std::getenv("VIBE_MH")) : -1;            // VIBE_MH=<0 none, 1 most, 2 all but uniforms>: MetaHuman people (settings people_mh)
         static const int kPmh = std::getenv("VIBE_PLAYER_MH") ? std::atoi(std::getenv("VIBE_PLAYER_MH")) : -1;   // VIBE_PLAYER_MH=<0 the soldier, 1 the MetaHuman man, 2 the woman>: the player's body (settings player_mh)
-        g_mh_mode = kMh >= 0 ? kMh : game_.people_mh;
-        player_build_ = player_mh_build(kPmh >= 0 ? kPmh : game_.player_mh);
+        g_mh_mode = kMh >= 0 ? kMh : eng.game_.people_mh;
+        eng.player_build_ = player_mh_build(kPmh >= 0 ? kPmh : eng.game_.player_mh);
     }
     // A STORY SCENE'S SEAT (story/story.cpp, actor kind `player`: Ritler in the bus): his own body seated where the scene
     // puts it - not where the camera is (the player is carried with the scene's camera) - and drawn from outside.
     PlayerSeat story_seat;
-    const bool story_sit = story_player_seat(story_seat);
+    const bool story_sit = eng.sys<StorySys>().story_player_seat(story_seat);
     // (2026-12-13, part 2: ... or ON HIS FEET where the scene puts him - `act t stand <place>`, `act t walk <m> <s>`: no seat is
     //  active then, story_seat.seat_pos is where his feet are, story_walk his velocity)
     glm::vec3 story_walk(0.0f);
-    const bool story_stand = story_sit && story_player_stands(story_walk);
-    if (body_bones_.empty() || !body_animator_ || (!game_.player_body && !tps_active() && !story_sit)) return;
+    const bool story_stand = story_sit && eng.sys<StorySys>().story_player_stands(story_walk);
+    if (eng.body_bones_.empty() || !eng.body_animator_ || (!eng.game_.player_body && !tps_active() && !story_sit)) return;
     CPU_SCOPE("player body");
     dt = glm::clamp(dt, 0.0f, 0.05f);
 
@@ -692,7 +707,7 @@ void VulkanEngine::update_player_body(float dt) {
     // body go through the same step / fill as this one
     body_drive::Drive drv;
     body_drive_local(drv);
-    float yaw = player_.yaw, pitch = player_.pitch;
+    float yaw = eng.player_.yaw, pitch = eng.player_.pitch;
     float tps_aim_yaw = 0.0f;                          // (third person: the aim's yaw from the hips - the chest twists to it)
     const bool tps = tps_body_frame(drv, yaw, pitch, tps_aim_yaw);       // third person: the body faces and aims its own way (tps.cpp)
     if (story_sit) { yaw = story_seat.seat_yaw; pitch = 0.0f; tps_aim_yaw = 0.0f; }
@@ -706,16 +721,16 @@ void VulkanEngine::update_player_body(float dt) {
     static float talk_w = 0.0f;
     {
         static const bool kNoTall = std::getenv("VIBE_NO_TALK_PRESENCE") != nullptr;      // VIBE_NO_TALK_PRESENCE=1: in a talk the player's body aims after the film camera and stands as the idle take has him (as before 2026-12-09, to compare)
-        talk_w += ((talk_active() && !kNoTall ? 1.0f : 0.0f) - talk_w) * (1.0f - std::exp(-glm::clamp(dt, 0.0f, 0.05f) / 0.35f));
+        talk_w += ((eng.sys<TalkSys>().talk_active() && !kNoTall ? 1.0f : 0.0f) - talk_w) * (1.0f - std::exp(-glm::clamp(dt, 0.0f, 0.05f) / 0.35f));
         if (talk_w < 1e-3f) talk_w = 0.0f;
         if (tps && talk_w > 0.0f) {
-            pitch = glm::mix(pitch, glm::clamp(player_.pitch, -0.35f, 0.35f), talk_w);
-            tps_aim_yaw = glm::mix(tps_aim_yaw, glm::clamp(float(std::remainder(player_.yaw - yaw, 6.2831853f)), -1.0f, 1.0f), talk_w);
+            pitch = glm::mix(pitch, glm::clamp(eng.player_.pitch, -0.35f, 0.35f), talk_w);
+            tps_aim_yaw = glm::mix(tps_aim_yaw, glm::clamp(float(std::remainder(eng.player_.yaw - yaw, 6.2831853f)), -1.0f, 1.0f), talk_w);
         }
     }
     const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
-    const float eye_h = game::Player::kHalfExtents.y + player_.eye_offset_y();
-    const float crouch = glm::clamp(player_.crouch_factor, 0.0f, 1.0f);
+    const float eye_h = game::Player::kHalfExtents.y + eng.player_.eye_offset_y();
+    const float crouch = glm::clamp(eng.player_.crouch_factor, 0.0f, 1.0f);
     const float look_down = glm::smoothstep(0.15f, 1.25f, -pitch);
     // The eye sits in front of the neck; further when looking down, so the view is never inside the chest.
     static const float kBack0 = env_float("VIBE_BODY_BACK", body_drive::kBack0);
@@ -730,17 +745,17 @@ void VulkanEngine::update_player_body(float dt) {
     // has no head in its own view. VIBE_BODY_BACK_FP=<m>: another (0.11: as before).
     static const float kBackFp = env_float("VIBE_BODY_BACK_FP", 0.04f);      // VIBE_BODY_BACK_FP=<m>: in first person, looking level, the eye this far in front of the body (0.04; 0.11 as before 2026-12-10)
     const float back = (tps ? kBack0 : glm::mix(kBackFp, kBack0, look_down)) + kBackDown * look_down + 0.25f * crouch;
-    const glm::vec3 eye = player_eye_drawn_;              // (the camera's eye in first person; in third person the camera is behind)
+    const glm::vec3 eye = eng.player_eye_drawn_;              // (the camera's eye in first person; in third person the camera is behind)
     // (seated in a story scene: the root where game/seat_choice.h seated_root has it - 0.30 m before the seat, on the floor under it)
     glm::vec3 feet = story_stand ? story_seat.seat_pos
                    : story_sit ? glm::vec3(story_seat.seat_pos.x, story_seat.seat_pos.y - 0.44f, story_seat.seat_pos.z) + fwd * 0.30f
                                : eye - glm::vec3(0.0f, eye_h, 0.0f) - fwd * back;
     // OVER A LOW OBSTACLE (game/vault.h), seen from outside: the clip has the leap in it, so its root stays on the floor under the path,
     // raised or lowered by what this top is over or under the clip's own (kVaultTop), as far as he is up
-    static const anim::ClipId vault_clip = anim_set_.runtime ? anim_set_.runtime->find_clip("vault") : anim::ClipId(-1);
+    static const anim::ClipId vault_clip = eng.anim_set_.runtime ? eng.anim_set_.runtime->find_clip("vault") : anim::ClipId(-1);
     constexpr float kVaultTop = 0.86f;
-    game::VaultPlan leap = player_.vault;
-    leap.t = std::max(leap.t - (1.0f - std::clamp(physics_accumulator_ * 120.0f, 0.0f, 1.0f)) / 120.0f, 0.0f);      // (drawn between two ticks, as his place is)
+    game::VaultPlan leap = eng.player_.vault;
+    leap.t = std::max(leap.t - (1.0f - std::clamp(eng.physics_accumulator_ * 120.0f, 0.0f, 1.0f)) / 120.0f, 0.0f);      // (drawn between two ticks, as his place is)
     const bool leaping = leap.active && tps && vault_clip >= 0 && !story_stand && !story_sit;
     if (leaping) feet.y = leap.from.y - game::Player::kHalfExtents.y + leap.floor(leap.t) + (leap.top - leap.floor(leap.t) + game::VaultPlan::kClear - kVaultTop) * leap.share(leap.t);
     // THE HUMAN PACE AND SOFT SYNC (2026-12-12, agent "gait2"; anim/pace_sync.h, docs/animation/lafan.md "Motion"): third
@@ -749,33 +764,33 @@ void VulkanEngine::update_player_body(float dt) {
     // default: measured worse on the LaFAN1 database (more slide and pops in strafes, aimed walks, turns about).
     static anim::PaceSync pace;
     static body_drive::ViewRate view_turn;
-    const float view_rate = view_turn.step(player_.yaw, dt);
+    const float view_rate = view_turn.step(eng.player_.yaw, dt);
     const glm::vec3 pace_wish = drv.wish;      // (the keys OR the stick, as far as it is pushed: body_drive_local)
-    const glm::vec3 foot_center = player_.position - glm::vec3(0, game::Player::kHalfExtents.y, 0);
-    const bool walk_mode = !story_sit && !player_swimming_ && !fly_mode_ && !player_.vault.active &&
-                           !player_seat().active && jeep_ride_ < 0 && !jeep_driving() && !sleep_busy();
-    if (!walk_mode) walk_contact_ = {};
-    else drv.grounded = walk_contact_.grounded(player_.on_ground, drv.jump, player_.velocity.y, dt,
+    const glm::vec3 foot_center = eng.player_.position - glm::vec3(0, game::Player::kHalfExtents.y, 0);
+    const bool walk_mode = !story_sit && !eng.player_swimming_ && !eng.fly_mode_ && !eng.player_.vault.active &&
+                           !eng.sys<RestSys>().player_seat().active && eng.jeep_ride_ < 0 && !eng.jeep_driving() && !eng.sys<RestSys>().sleep_busy();
+    if (!walk_mode) eng.walk_contact_ = {};
+    else drv.grounded = eng.walk_contact_.grounded(eng.player_.on_ground, drv.jump, eng.player_.velocity.y, dt,
         foot_center.y, game::Player::kHalfExtents.x * .9f, [&](float x, float z) {
             // The general IK probe accepts a tread 60 cm above the foot.
             // Limit this search to the contact band so a higher obstacle
             // cannot hide a valid floor underneath it.
             return anim_ground_height(foot_center.x+x, foot_center.z+z, foot_center.y + .18f - .60f);
         });
-    const bool pace_on = tps && game_.tps_pace && walk_mode && drv.grounded && std::getenv("VIBE_BODY_WALK") == nullptr;
+    const bool pace_on = tps && eng.game_.tps_pace && walk_mode && drv.grounded && std::getenv("VIBE_BODY_WALK") == nullptr;
     {
         anim::PaceParams pp;
-        pp.start_time = game_.tps_pace_start; pp.stop_time = game_.tps_pace_stop; pp.turn_rate = game_.tps_pace_turn;
-        const glm::vec2 drawn = pace.update(glm::vec2(feet.x, feet.z), glm::vec2(player_.velocity.x, player_.velocity.z), glm::vec2(pace_wish.x, pace_wish.z), pp, dt, pace_on);
+        pp.start_time = eng.game_.tps_pace_start; pp.stop_time = eng.game_.tps_pace_stop; pp.turn_rate = eng.game_.tps_pace_turn;
+        const glm::vec2 drawn = pace.update(glm::vec2(feet.x, feet.z), glm::vec2(eng.player_.velocity.x, eng.player_.velocity.z), glm::vec2(pace_wish.x, pace_wish.z), pp, dt, pace_on);
         if (!story_sit) { feet.x = drawn.x; feet.z = drawn.y; }
     }
     // Model space: +X right, +Y up, -Z forward, in the model's units: the player's soldier is drawn
     // kBodyScale of the model's size (its eyes at the camera's height - net_anim.h player_body_frame),
     // so the eye is at (0, eye_h, -back) / S there.
     const float S = game::Player::kBodyScale;
-    body_model_ = net::player_body_frame(glm::mat4(glm::vec4(right, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(feet, 1.0f)));
-    if (tps && tps_->chute.active)
-        body_model_ = parachute_pose::body(tps_->chute,tps_->eye,eye_h);
+    eng.body_model_ = net::player_body_frame(glm::mat4(glm::vec4(right, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(feet, 1.0f)));
+    if (tps && eng.tps_->chute.active)
+        eng.body_model_ = parachute_pose::body(eng.tps_->chute,eng.tps_->eye,eye_h);
     auto to_model = [&](glm::vec3 world) {
         const glm::vec3 d = world - feet;
         return glm::vec3(glm::dot(d, right), d.y, -glm::dot(d, fwd)) / S;
@@ -806,18 +821,18 @@ void VulkanEngine::update_player_body(float dt) {
         body_drive::fill(in, drv, aim, feet, back, tps, !tps || tps_faces_view(), !tps || tps_aim_target(ap) ? 1.0f : 0.0f, view_rate);
     }
     in.first_person = std::getenv("VIBE_BODY_FRONT") == nullptr && !tps && !story_sit;      // (looked at from outside by the test hook or in third person: as others see it)
-    if (in.first_person && player_.vault.active) in.grounded = true;      // (over an obstacle in his own view: the legs go on under him - in the air they came up into the picture)
+    if (in.first_person && eng.player_.vault.active) in.grounded = true;      // (over an obstacle in his own view: the legs go on under him - in the air they came up into the picture)
     // (a story scene's `gaze`: his head held turned - out of the bus's window - by the animator's held look, 2026-12-11 "uniform")
-    if (float gy = 0.0f, gp = 0.0f, gw = 0.0f; story_sit && story_player_look(gy, gp, gw)) {
+    if (float gy = 0.0f, gp = 0.0f, gw = 0.0f; story_sit && eng.sys<StorySys>().story_player_look(gy, gp, gw)) {
         in.head_look_aim = false;
         in.head_look_w = gw; in.head_look_yaw = glm::radians(gy); in.head_look_pitch = glm::radians(gp);
     }
     if (pace_on) {      // (the drawn root's own velocity and the human pace: anim/pace_sync.h, above)
-        in.velocity = glm::vec3(pace.drawn_vel.x, player_.velocity.y, pace.drawn_vel.y);
+        in.velocity = glm::vec3(pace.drawn_vel.x, eng.player_.velocity.y, pace.drawn_vel.y);
         in.pace = true;
         in.pace_vel = glm::vec3(pace.vel.x, 0.0f, pace.vel.y);
         in.pace_acc = glm::vec3(pace.acc.x, 0.0f, pace.acc.y);
-        in.pace_start_time = game_.tps_pace_start; in.pace_stop_time = game_.tps_pace_stop; in.pace_turn_rate = game_.tps_pace_turn;
+        in.pace_start_time = eng.game_.tps_pace_start; in.pace_stop_time = eng.game_.tps_pace_stop; in.pace_turn_rate = eng.game_.tps_pace_turn;
     }
     if (hooked) {
         in.velocity = (kWalk >= 0.0f ? fwd * (kWalk - kWalkBack) + right * kStrafe : glm::vec3(0.0f)) + glm::vec3(0.0f, kAir < 1e8f ? kAir : 0.0f, 0.0f);
@@ -825,14 +840,14 @@ void VulkanEngine::update_player_body(float dt) {
         in.grounded = kAir > 1e8f;
         in.swimming = false;
     }
-    if (walk_mode && !hooked && !story_stand) in.traversal = player_.traversal.pose(physics_accumulator_ * 120.0f);
+    if (walk_mode && !hooked && !story_stand) in.traversal = eng.player_.traversal.pose(eng.physics_accumulator_ * 120.0f);
     if (leaping) {
         in.action_clip = vault_clip; in.action_time = leap.clip_time(); in.action_in_place = true;
         in.first_person = false;
         // the right hand on the obstacle's real edge while the body goes past it
         const float s = leap.speed * leap.t - (leap.near_d + 0.12f);
         if (s > -0.75f && s < 0.35f) {
-            const glm::mat4 inv = glm::inverse(body_model_);
+            const glm::mat4 inv = glm::inverse(eng.body_model_);
             in.hold_hands = 2;
             in.hold_grip[1] = glm::vec3(inv * glm::vec4(game::vault_hand(leap, game::Player::kHalfExtents.y, 0.34f) + glm::vec3(0.0f, 0.02f, 0.0f), 1.0f));
             in.hold_fingers[1] = glm::normalize(glm::vec3(0.25f, -0.1f, -1.0f));
@@ -841,64 +856,64 @@ void VulkanEngine::update_player_body(float dt) {
         }
         in.hold_halflife = 0.045f;
     }
-    if (kFire > 0.0f) body_shot_seq_ = uint32_t(glfwGetTime() * double(kFire));
-    if (kReload && body_reload_left_ <= 0.0f && std::fmod(glfwGetTime(), 3.0) < 0.1) { ++body_reload_seq_; body_reload_left_ = body_animator_->weapon.reload_time; }
-    in.held = flashlight_on_ ? anim::HeldItem::Torch : holstered_ ? anim::HeldItem::None : (weapon_ == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle);
-    if (flashlight_on_) {
-        in.torch_pos = to_model(flash_pos_);
-        in.torch_fwd = dir_to_model(flash_fwd_);
-        in.torch_right = dir_to_model(flash_right_);
+    if (kFire > 0.0f) eng.body_shot_seq_ = uint32_t(glfwGetTime() * double(kFire));
+    if (kReload && eng.body_reload_left_ <= 0.0f && std::fmod(glfwGetTime(), 3.0) < 0.1) { ++eng.body_reload_seq_; eng.body_reload_left_ = eng.body_animator_->weapon.reload_time; }
+    in.held = eng.flashlight_on_ ? anim::HeldItem::Torch : eng.holstered_ ? anim::HeldItem::None : (eng.weapon_ == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle);
+    if (eng.flashlight_on_) {
+        in.torch_pos = to_model(eng.flash_pos_);
+        in.torch_fwd = dir_to_model(eng.flash_fwd_);
+        in.torch_right = dir_to_model(eng.flash_right_);
     }
     if (leaping) in.held = anim::HeldItem::None;      // (his hands are the leap's: tps.cpp puts the weapon away for it, as for a climb)
     if (in.swimming && !leaping && !story_sit) {      // (the water as drawn, and an edge he gets up on: anim/swim_pose.h)
-        const glm::vec2 wl = swim_surface(eye, fwd);
+        const glm::vec2 wl = eng.sys<RestSys>().swim_surface(eye, fwd);
         body_drive::water(in, wl.x, wl.y, eye, feet);
         in.held = anim::HeldItem::None;
-        if (const game::swim::Out& o = player_.swim_out; o.active) {
+        if (const game::swim::Out& o = eng.player_.swim_out; o.active) {
             in.swim.climb = o.u();
             const glm::vec3 across(-o.dir.y, 0.0f, o.dir.x);
             for (int s = 0; s < 2; ++s) in.swim.edge[s] = to_model(o.edge + glm::vec3(o.dir.x, 0.0f, o.dir.y) * 0.07f + across * (s ? 0.24f : -0.24f));
             for (int s = 0; s < 2; ++s) in.swim.stand[s] = to_model(o.edge + glm::vec3(o.dir.x, 0.0f, o.dir.y) * (s ? 0.27f : 0.34f) + across * (s ? 0.10f : -0.10f)) + glm::vec3(0.0f, 0.10f, 0.0f);
         }
     }
-    in.shot_seq = body_shot_seq_;
-    in.reload_seq = body_reload_seq_;
-    in.aiming = body_aim_ && !leaping && !in.swimming;
+    in.shot_seq = eng.body_shot_seq_;
+    in.reload_seq = eng.body_reload_seq_;
+    in.aiming = eng.body_aim_ && !leaping && !in.swimming;
     if (!in.first_person && in.traversal.move != game::Traverse::None &&
-        in.traversal.move != game::Traverse::Step && anim_set_.traversal[int(in.traversal.move)] >= 0) {
+        in.traversal.move != game::Traverse::Step && eng.anim_set_.traversal[int(in.traversal.move)] >= 0) {
         in.aiming = false;
     }
     // VIBE_BODY_CARRY=1 (with VIBE_BODY_FRONT): the rifle carried low, as somebody else running with it is seen (net_anim.h)
     if (static const bool kCarry = std::getenv("VIBE_BODY_CARRY") != nullptr; kCarry) { in.carry = 1.0f; in.aiming = false; }
     {   // (VIBE_TEST_RAGDOLL: the 23 frames before it the body buckles, as a killed player's does)
         static const int kRagAt = int(env_float("VIBE_TEST_RAGDOLL", -1.0f));
-        const int to_go = kRagAt - int(frame_number_);
+        const int to_go = kRagAt - int(eng.frame_number_);
         if (kRagAt >= 0 && to_go >= 0 && to_go < 23) { in.dying = 1.0f - float(to_go) / 23.0f; in.hit_dir = dir_to_model(fwd); in.first_person = false; }
     }
-    in.hit_seq = body_hit_seq_;
-    in.hit_dir = dir_to_model(body_hit_dir_);
-    in.reloading = body_reload_left_ > 0.0f;
+    in.hit_seq = eng.body_hit_seq_;
+    in.hit_dir = dir_to_model(eng.body_hit_dir_);
+    in.reloading = eng.body_reload_left_ > 0.0f;
     // (2026-12-13, "scenewalk") A STORY SCENE HAS THE BODY: where it puts him, his facing and walking speed - nothing of his own
     // weapon, aim, view or crouch (engine/body_drive.h scene; the scene draws him unarmed)
     if (story_sit) body_drive::scene(in, feet, yaw, story_walk);
     // ("duffel") ... and the bag he carries in his right hand, puts down or picks up (engine/carry_bag.h; story.cpp draws it)
     if (int ph = 0; story_sit) {
         float u = 0.0f, by = 0.0f, sw = -1.0f; glm::vec3 base(0.0f); int hand = 1;
-        if (story_player_carry(ph, u, base, by, &hand, &sw) && ph != game::story::Carry::Down) {
+        if (eng.sys<StorySys>().story_player_carry(ph, u, base, by, &hand, &sw) && ph != game::story::Carry::Down) {
             const carry_bag::Motion m = ph == game::story::Carry::PuttingDown ? carry_bag::put_down(u) : ph == game::story::Carry::PickingUp ? carry_bag::pick_up(u) : carry_bag::Motion{};
             // (duffel3: the arm swings with the stride - the carrying hand forward as the other foot is; last frame's feet)
-            const anim::Rig& brig = anim_set_.runtime->rig();
+            const anim::Rig& brig = eng.anim_set_.runtime->rig();
             const int lf = brig[anim::Role::LeftFoot], rf = brig[anim::Role::RightFoot];
-            const float lz = lf >= 0 ? body_animator_->model()[size_t(lf)][3].z : 0.0f, rz = rf >= 0 ? body_animator_->model()[size_t(rf)][3].z : 0.0f;
+            const float lz = lf >= 0 ? eng.body_animator_->model()[size_t(lf)][3].z : 0.0f, rz = rf >= 0 ? eng.body_animator_->model()[size_t(rf)][3].z : 0.0f;
             const float fore = hand == 1 ? carry_bag::arm_fore(lz, rz) : carry_bag::arm_fore(rz, lz);
             // (duffel4: in either hand; switching, from the other hand to this one)
-            if (sw >= 0.0f) carry_bag::apply_switch(in, carry_bag::side_hold(anim_set_, 1 - hand), carry_bag::side_hold(anim_set_, hand), sw);
-            else carry_bag::apply(in, carry_bag::side_hold(anim_set_, hand), to_model(base + carry_bag::kGrip), m, fore);
+            if (sw >= 0.0f) carry_bag::apply_switch(in, carry_bag::side_hold(eng.anim_set_, 1 - hand), carry_bag::side_hold(eng.anim_set_, hand), sw);
+            else carry_bag::apply(in, carry_bag::side_hold(eng.anim_set_, hand), to_model(base + carry_bag::kGrip), m, fore);
         }
     }
     // ... or a recording has all of him (story_player_clip): the clip in place - the scene carries him -, the bag's hand on top
     if (float ct = 0.0f; story_sit) {
-        if (const int clip = story_player_clip(ct); clip >= 0) {
+        if (const int clip = eng.sys<StorySys>().story_player_clip(ct); clip >= 0) {
             in.action_clip = clip; in.action_time = ct; in.action_in_place = true;
             in.hold_lean *= 0.25f;                    // (the recording leans by itself)
         }
@@ -906,14 +921,14 @@ void VulkanEngine::update_player_body(float dt) {
     // ("press") ... and a tower button he presses with a finger (`act t press <button>`: engine/press_motion.h)
     if (glm::vec3 bp(0.0f), bn(0.0f); story_sit) {
         float u = 0.0f, secs = 0.0f;
-        if (story_player_press(bp, bn, u, secs)) press::apply(in, to_model(bp), dir_to_model(bn), u, secs);
+        if (eng.sys<StorySys>().story_player_press(bp, bn, u, secs)) press::apply(in, to_model(bp), dir_to_model(bn), u, secs);
     }
     in.presence = talk_w;    // (standing tall in a talk: anim/posture.h upright_turns - the back straight, the chest open, the chin level)
     // (and his eyes on who he talks to: the head goes to the view's line - talk.cpp keeps that on her head - and stays
     //  there, instead of the idle's looking about, at the ground now and then: CharacterAnimator look_layer, weight 4)
     if (talk_w > 0.5f && tps) {
         in.has_look_at = true;
-        in.look_at = to_model(player_.eye_position() + player_.forward() * 1.6f);
+        in.look_at = to_model(eng.player_.eye_position() + eng.player_.forward() * 1.6f);
         in.look_weight = 4.0f; in.look_id = 4243u;
     }
     // HE SPEAKS (2026-12-10, agent "brows"; the owner: the player says his lines now and his body stood still while his
@@ -927,7 +942,7 @@ void VulkanEngine::update_player_body(float dt) {
         static const bool kNoSpeak = std::getenv("VIBE_NO_SPEAK_BODY") != nullptr;      // VIBE_NO_SPEAK_BODY=1: the player's body does not move with his line in a talk (no nods, tilt, talking hand, soldier's jaw - as before 2026-12-10)
         static anim::speak::State speak;
         float energy = 0.0f;
-        const bool speaking = !kNoSpeak && tps && talk_player_speaking(&energy);
+        const bool speaking = !kNoSpeak && tps && eng.sys<TalkSys>().talk_player_speaking(&energy);
         const anim::speak::Out so = anim::speak::update(speak, dt, speaking, energy, talkcalm::kLineGestureAt, talkcalm::kMinGap);
         in.head_nod = so.nod; in.head_tilt = so.tilt;
         if (so.move != anim::speak::kNone && !kNoSpeak) {
@@ -936,37 +951,37 @@ void VulkanEngine::update_player_body(float dt) {
             in.gesture_seq = 0x5EA0000u + so.seq;
             in.gesture_amp = 1.2f * gs.amp;      // (0.54 of the way: the hand in front of the stomach - at 0.36 it stayed under a counter's edge in the talk's shot) in.gesture_rate = gs.rate; in.gesture_blend = gs.blend;
         }
-        if (speaking && player_build_ < kBuildMh) in.face_jaw = std::max(in.face_jaw, 0.03f + 0.30f * energy);      // (0.33 rad at full stress: a MakeHuman talker's 0.38 x jawOpen, npc_world.cpp)
-        if (static const bool kLog = std::getenv("VIBE_LOG_SPEAK_BODY") != nullptr; kLog && speaking && frame_number_ % 6u == 0u)      // VIBE_LOG_SPEAK_BODY=1: while the player says a line in a talk, every 6 frames his stress, the nod and tilt (degrees), the move asked for and the animator's gesture
+        if (speaking && eng.player_build_ < kBuildMh) in.face_jaw = std::max(in.face_jaw, 0.03f + 0.30f * energy);      // (0.33 rad at full stress: a MakeHuman talker's 0.38 x jawOpen, npc_world.cpp)
+        if (static const bool kLog = std::getenv("VIBE_LOG_SPEAK_BODY") != nullptr; kLog && speaking && eng.frame_number_ % 6u == 0u)      // VIBE_LOG_SPEAK_BODY=1: while the player says a line in a talk, every 6 frames his stress, the nod and tilt (degrees), the move asked for and the animator's gesture
             log::infof("[speak] energy %.2f nod %.1f tilt %.1f deg, move %d seq %u; gesture %d (w %.2f), jaw %.2f", double(energy), double(glm::degrees(so.nod)), double(glm::degrees(so.tilt)), so.move, so.seq,
-                       int(body_animator_->gesture()), double(body_animator_->gesture_weight()), double(body_animator_->jaw()));
-        if (static const char* kShots = std::getenv("VIBE_TEST_SPEAK_SHOTS"); kShots && speaking && pending_screenshot_path_.empty() && frame_number_ % 9u == 0u) {      // VIBE_TEST_SPEAK_SHOTS=<tag>: while the player says a line in a talk, a picture every 9 frames - build/trshot/<tag>_speak_NN.png (60 at most)
+                       int(eng.body_animator_->gesture()), double(eng.body_animator_->gesture_weight()), double(eng.body_animator_->jaw()));
+        if (static const char* kShots = std::getenv("VIBE_TEST_SPEAK_SHOTS"); kShots && speaking && eng.pending_screenshot_path_.empty() && eng.frame_number_ % 9u == 0u) {      // VIBE_TEST_SPEAK_SHOTS=<tag>: while the player says a line in a talk, a picture every 9 frames - build/trshot/<tag>_speak_NN.png (60 at most)
             static int shot_n = 0;
-            if (shot_n < 60) { char b[200]; std::snprintf(b, sizeof(b), "build/trshot/%s_speak_%02d.png", kShots, ++shot_n); pending_screenshot_path_ = b; pending_shot_ui_ = true; }
+            if (shot_n < 60) { char b[200]; std::snprintf(b, sizeof(b), "build/trshot/%s_speak_%02d.png", kShots, ++shot_n); eng.pending_screenshot_path_ = b; eng.pending_shot_ui_ = true; }
         }
     }
     // VIBE_TEST_RELOAD_SHOTS=<tag> (2026-12-13, agent "magpart"; with VIBE_BODY_RELOAD=1): through the player's first reload, a picture
     // at the middle of each phase and just after each phase's end - build/trshot/<tag>_reload_NN_<phase>.png (the magazine on the
     // gun, out of it, in the hand)
-    if (static const char* kRs = std::getenv("VIBE_TEST_RELOAD_SHOTS"); kRs && body_animator_ && body_animator_->reloading_now() && pending_screenshot_path_.empty()) {
+    if (static const char* kRs = std::getenv("VIBE_TEST_RELOAD_SHOTS"); kRs && eng.body_animator_ && eng.body_animator_->reloading_now() && eng.pending_screenshot_path_.empty()) {
         static const float kAt[] = { 0.09f, 0.20f, 0.30f, 0.50f, 0.63f, 0.70f, 0.78f, 0.90f };
         static int next = 0;
         static const char* const kName[] = { "none", "magout", "fetch", "magin", "chamber", "done" };
-        if (next < int(std::size(kAt)) && body_animator_->reload_progress() >= kAt[next]) {
+        if (next < int(std::size(kAt)) && eng.body_animator_->reload_progress() >= kAt[next]) {
             char b[200];
-            std::snprintf(b, sizeof(b), "build/trshot/%s_reload_%02d_%s.png", kRs, next, kName[int(body_animator_->reload_phase())]);
-            pending_screenshot_path_ = b;
-            log::infof("[reload] picture %s at %.2f: magazine on the gun %d, in the hand %d", b, double(body_animator_->reload_progress()), int(body_animator_->magazine_on_gun()), int(body_animator_->magazine_in_hand()));
+            std::snprintf(b, sizeof(b), "build/trshot/%s_reload_%02d_%s.png", kRs, next, kName[int(eng.body_animator_->reload_phase())]);
+            eng.pending_screenshot_path_ = b;
+            log::infof("[reload] picture %s at %.2f: magazine on the gun %d, in the hand %d", b, double(eng.body_animator_->reload_progress()), int(eng.body_animator_->magazine_on_gun()), int(eng.body_animator_->magazine_in_hand()));
             ++next;
         }
     }
     // A respawn or a jump to another place: nothing remembered in world space survives it.
     static glm::vec3 last_feet(1e9f);
-    in.teleported = glm::length(feet - last_feet) > 6.0f + 2.0f * glm::length(player_.velocity) * dt;
+    in.teleported = glm::length(feet - last_feet) > 6.0f + 2.0f * glm::length(eng.player_.velocity) * dt;
     last_feet = feet;
     if (in.teleported) {
-        walk_contact_ = {};
-        if (walk_mode && !hooked) in.grounded = player_.on_ground;
+        eng.walk_contact_ = {};
+        if (walk_mode && !hooked) in.grounded = eng.player_.on_ground;
     }
     // THE CAPSULE'S SUPPORT (2026-12-14, agent "outfit_floor"): the height the controller last had him standing on (the feet of his
     // box), kept 0.3 s through a grounded flag that drops for a few frames. The ground lookup (anim_ground_height: the terrain, the
@@ -976,18 +991,18 @@ void VulkanEngine::update_player_body(float dt) {
     // flight rule's drop see the floor he stands on. A real fall still falls: off the ground the support lapses after 0.3 s.
     {
         static float since = 1e9f;
-        if (player_.on_ground && !player_swimming_) { capsule_support_y_ = player_.position.y - game::Player::kHalfExtents.y; since = 0.0f; }
+        if (eng.player_.on_ground && !eng.player_swimming_) { eng.capsule_support_y_ = eng.player_.position.y - game::Player::kHalfExtents.y; since = 0.0f; }
         else since += dt;
         // (off the ground it lapses after 0.3 s, or at once when his feet sink 15 cm under it - walked off an edge, jumped down: a fall is a fall)
-        if (since > 0.3f || in.teleported || player_.position.y - game::Player::kHalfExtents.y < capsule_support_y_ - 0.15f) capsule_support_y_ = -1e30f;
+        if (since > 0.3f || in.teleported || eng.player_.position.y - game::Player::kHalfExtents.y < eng.capsule_support_y_ - 0.15f) eng.capsule_support_y_ = -1e30f;
         // (VIBE_LOG_HILLS=1 also: every 15th frame the support, the lookup under his feet and 1 m ahead, and what the animator gets)
         static const bool kLogHills = std::getenv("VIBE_LOG_HILLS") != nullptr;
-        if (kLogHills && frame_number_ % 15u == 0u) {
-            const glm::vec3 f(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
-            const float fy = player_.position.y - game::Player::kHalfExtents.y;
-            const float here = anim_ground_height(player_.position.x, player_.position.z, fy), ahead = anim_ground_height(player_.position.x + f.x, player_.position.z + f.z, fy);
+        if (kLogHills && eng.frame_number_ % 15u == 0u) {
+            const glm::vec3 f(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw));
+            const float fy = eng.player_.position.y - game::Player::kHalfExtents.y;
+            const float here = anim_ground_height(eng.player_.position.x, eng.player_.position.z, fy), ahead = anim_ground_height(eng.player_.position.x + f.x, eng.player_.position.z + f.z, fy);
             log::infof("[hills] ground: support %.2f, feet %.2f, lookup here %.2f ahead %.2f -> given %.2f / %.2f; grounded %d",
-                       double(capsule_support_y_), double(fy), double(here), double(ahead), double(support_ground(here, capsule_support_y_)), double(support_ground(ahead, capsule_support_y_)), int(player_.on_ground));
+                       double(eng.capsule_support_y_), double(fy), double(here), double(ahead), double(support_ground(here, eng.capsule_support_y_)), double(support_ground(ahead, eng.capsule_support_y_)), int(eng.player_.on_ground));
         }
     }
 
@@ -995,40 +1010,40 @@ void VulkanEngine::update_player_body(float dt) {
     // (VIBE_ADS="x,y,z": where the aimed weapon goes in the player's own view, metres from its usual place)
     // The support hand goes under THIS gun's fore-end, the bore and the sight are this gun's (measured from the model:
     // props.cpp); third person: the low ready, hip fire and recoil seen from outside - one place for every body (tps.cpp held_weapon_def).
-    auto& held = body_animator_->weapon;
-    if (weapon_ == 3) {
+    auto& held = eng.body_animator_->weapon;
+    if (eng.weapon_ == 3) {
         held_pistol_def(held);
         held.ready_shift_fp = glm::vec3(-.05f,.112f,-.23f);
         held.ads_shift_fp = glm::vec3(-held.sight.x,-held.sight.y,-.32f);
     } else {
         // Switching away restores all hand pose and presentation overrides.
         held = anim::default_rifle();
-        held_weapon_def(held, weapon_ == 2 || weapon_ == 4, tps);
-        if (weapon_ == 4) anim::fit_rook(held);
+        held_weapon_def(held, eng.weapon_ == 2 || eng.weapon_ == 4, tps);
+        if (eng.weapon_ == 4) anim::fit_rook(held);
     }
     if (static const char* e = std::getenv("VIBE_ADS"); e) {
-        glm::vec3 v = body_animator_->weapon.ads_shift_fp;
-        if (std::sscanf(e, "%f,%f,%f", &v.x, &v.y, &v.z) == 3) body_animator_->weapon.ads_shift_fp = v;
+        glm::vec3 v = eng.body_animator_->weapon.ads_shift_fp;
+        if (std::sscanf(e, "%f,%f,%f", &v.x, &v.y, &v.z) == 3) eng.body_animator_->weapon.ads_shift_fp = v;
     }
     // (VIBE_READY="x,y,z": where the weapon is held when NOT aiming, in the player's own view - right, up, towards the eye)
     if (static const char* e = std::getenv("VIBE_READY"); e) {
-        glm::vec3 v = body_animator_->weapon.ready_shift_fp;
-        if (std::sscanf(e, "%f,%f,%f", &v.x, &v.y, &v.z) == 3) body_animator_->weapon.ready_shift_fp = v;
+        glm::vec3 v = eng.body_animator_->weapon.ready_shift_fp;
+        if (std::sscanf(e, "%f,%f,%f", &v.x, &v.y, &v.z) == 3) eng.body_animator_->weapon.ready_shift_fp = v;
     }
     // At the wheel: the body sits in the car's seat, its hands on the steering wheel (jeep.cpp).
-    body_seated_ = false;
+    eng.body_seated_ = false;
     // Getting into or out of a car: the body as the plan has it (car_entry.cpp); the eye is in its head
-    const bool entering = car_entry_pose(0, in, body_model_);
-    if (entering) body_seated_ = in.seated;
+    const bool entering = eng.sys<CarSeatsSys>().car_entry_pose(0, in, eng.body_model_);
+    if (entering) eng.body_seated_ = in.seated;
     anim::CharacterAnimationInput::SeatExtras seat_more;
     // (beside another player's driver: in that seat, leaning out of the window while aiming - car_entry.cpp ride_seat_pose)
-    if (glm::mat4 hip; !entering && (jeep_driver(hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more) || boat_seat(0, hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more) ||
-                                     (jeep_ride_ >= 0 && ride_seat_pose(jeep_ride_, ride_lean_, ride_aim_yaw_, ride_aim_pitch_, hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more)))) {
-        const anim::IAnimationRuntime& art = *anim_set_.runtime;
+    if (glm::mat4 hip; !entering && (eng.sys<CarSeatsSys>().jeep_driver(hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more) || eng.sys<SpeedboatsSys>().boat_seat(0, hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more) ||
+                                     (eng.jeep_ride_ >= 0 && eng.sys<CarSeatsSys>().ride_seat_pose(eng.jeep_ride_, eng.ride_lean_, eng.ride_aim_yaw_, eng.ride_aim_pitch_, hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more)))) {
+        const anim::IAnimationRuntime& art = *eng.anim_set_.runtime;
         const int hj = art.rig()[anim::Role::Hips];
         const glm::vec3 rest = hj >= 0 ? art.skeleton().rest_pos[size_t(hj)] : glm::vec3(0.0f, 0.95f, 0.0f);
-        body_model_ = net::player_body_frame(hip) * glm::translate(glm::mat4(1.0f), -rest);      // (the hips on the seat, the smaller body about them)
-        const glm::mat4 inv = glm::inverse(body_model_);
+        eng.body_model_ = net::player_body_frame(hip) * glm::translate(glm::mat4(1.0f), -rest);      // (the hips on the seat, the smaller body about them)
+        const glm::mat4 inv = glm::inverse(eng.body_model_);
         in.take_seat(seat_more, inv);                    // (the wheel's frame, the feet's places, the backrest: this car's own)
         in.seat_hand_l = glm::vec3(inv * glm::vec4(in.seat_hand_l, 1.0f));
         in.seat_hand_r = glm::vec3(inv * glm::vec4(in.seat_hand_r, 1.0f));
@@ -1036,40 +1051,40 @@ void VulkanEngine::update_player_body(float dt) {
         in.first_person = false;
         in.teleported = false;
         in.dying = 0.0f;
-        body_seated_ = true;
+        eng.body_seated_ = true;
     }
-    if (!entering && jeep_ride_ >= 0 && in.seated && !jeep_driving()) {      // (leaning out: the lean's clips over the upper body - car_entry.cpp)
+    if (!entering && eng.jeep_ride_ >= 0 && in.seated && !eng.jeep_driving()) {      // (leaning out: the lean's clips over the upper body - car_entry.cpp)
         static float last = 0.0f;
-        ride_lean_layer(jeep_ride_, ride_lean_, ride_lean_ >= last, in);
-        last = ride_lean_;
+        eng.sys<CarSeatsSys>().ride_lean_layer(eng.jeep_ride_, eng.ride_lean_, eng.ride_lean_ >= last, in);
+        last = eng.ride_lean_;
     }
     // In a bed (player/sleep.cpp): standing still with empty hands, the body laid on the mattress after the pose.
-    const bool lying = !entering && !body_seated_ && sleep_busy();
+    const bool lying = !entering && !eng.body_seated_ && eng.sys<RestSys>().sleep_busy();
     if (lying) { in.velocity = in.desired_velocity = glm::vec3(0.0f); in.held = anim::HeldItem::None; in.aiming = false; in.grounded = true; in.first_person = false; }
     // ON A SEAT (state/player_seat.h, player/seat_body.h): sitting down, seated, lying, getting up - the NPC world's seated
     // paths, with or without MotionBricks (which then has the approach and the sitting down: mbricks_player::drives_seat)
-    const PlayerSeat& pseat = story_sit ? story_seat : player_seat();
+    const PlayerSeat& pseat = story_sit ? story_seat : eng.sys<RestSys>().player_seat();
     static seat_body::Loop seat_loop;
     seat_body::Result seat_r;
-    if (pseat.active && !entering && !body_seated_ && !lying) {
-        const anim::IAnimationRuntime& srt = *anim_set_.runtime;
+    if (pseat.active && !entering && !eng.body_seated_ && !lying) {
+        const anim::IAnimationRuntime& srt = *eng.anim_set_.runtime;
         const int shj = srt.rig()[anim::Role::Hips];
         const glm::vec3 hips_rest = shj >= 0 ? srt.skeleton().rest_pos[size_t(shj)] : glm::vec3(0.0f, 0.95f, 0.0f);
-        seat_r = seat_body::apply(pseat, srt, hips_rest, seat_loop, dt, mbricks_player::drives_seat(pseat, player_build_ >= kBuildMh), body_model_, in);
+        seat_r = seat_body::apply(pseat, srt, hips_rest, seat_loop, dt, mbricks_player::drives_seat(pseat, eng.player_build_ >= kBuildMh), eng.body_model_, in);
         if (seat_r.posed) { in.held = anim::HeldItem::None; in.aiming = false; in.first_person = false; in.teleported = false; }
     }
     // DANCING in the club (places/party_centre.cpp: E on the floor): a dance of the floor's, on the record's beat, empty hands
-    if (const PlayerDance pd = party_player_dance(); pd.clip && !entering && !body_seated_ && !lying && !pseat.active) {
-        if (const anim::ClipId id = anim_set_.runtime->find_clip(pd.clip); id >= 0) {
-            in.action_clip = id; in.action_time = pd.share * anim_set_.runtime->clip(id).duration; in.action_mirror = false; in.action_in_place = true;
+    if (const PlayerDance pd = party_player_dance(); pd.clip && !entering && !eng.body_seated_ && !lying && !pseat.active) {
+        if (const anim::ClipId id = eng.anim_set_.runtime->find_clip(pd.clip); id >= 0) {
+            in.action_clip = id; in.action_time = pd.share * eng.anim_set_.runtime->clip(id).duration; in.action_mirror = false; in.action_in_place = true;
             in.velocity = in.desired_velocity = glm::vec3(0.0f); in.held = anim::HeldItem::None; in.aiming = false; in.first_person = false; in.has_look_at = false;
         }
     }
     // BOWLING (places/party_centre.cpp): empty hands, the ball in them, and on E the guests' throw
-    if (const PlayerBowl pb = party_player_bowl(); pb.on && !entering && !body_seated_ && !lying && !pseat.active) {
+    if (const PlayerBowl pb = party_player_bowl(); pb.on && !entering && !eng.body_seated_ && !lying && !pseat.active) {
         in.held = anim::HeldItem::None; in.aiming = false;
-        if (const anim::ClipId id = pb.throws && !in.first_person ? anim_set_.runtime->find_clip("kimodo_party_bowl_throw_b") : anim::ClipId(-1); id >= 0) {
-            in.action_clip = id; in.action_time = std::clamp(pb.t + partyplay::kClipRelease, 0.0f, anim_set_.runtime->clip(id).duration); in.action_mirror = true; in.action_in_place = true;
+        if (const anim::ClipId id = pb.throws && !in.first_person ? eng.anim_set_.runtime->find_clip("kimodo_party_bowl_throw_b") : anim::ClipId(-1); id >= 0) {
+            in.action_clip = id; in.action_time = std::clamp(pb.t + partyplay::kClipRelease, 0.0f, eng.anim_set_.runtime->clip(id).duration); in.action_mirror = true; in.action_in_place = true;
             in.velocity = in.desired_velocity = glm::vec3(0.0f); in.has_look_at = false;
         }
         const partyplay::Hand h = partyplay::own_bowler(pb.t, in.first_person);
@@ -1083,38 +1098,38 @@ void VulkanEngine::update_player_body(float dt) {
         // THE LIMB GUARD (people/limb_guard.cpp) on the body seen from outside - third person, at a wheel or beside the
         // driver - not on the own arms in first person (they are the view's): the car's seat, door and wheel around it
         anim::limb::World lw;
-        lw.weight = in.first_person ? 0.0f : limb_guard_ ? 1.0f : 0.0f;
+        lw.weight = in.first_person ? 0.0f : eng.limb_guard_ ? 1.0f : 0.0f;
         if (in.held != anim::HeldItem::None && !in.seated) lw.skip_arms = 3;      // (the hands on the rifle, the tablet, the torch)
-        if (lw.weight > 0.0f && body_seated_ && !entering) {
+        if (lw.weight > 0.0f && eng.body_seated_ && !entering) {
             lw.free_feet = true;
             glm::mat4 hip; glm::vec3 hl, hr; float legs = 0.0f;
             anim::SeatExtras more;
-            const JeepState* car = jeep_ride_ >= 0 ? (size_t(jeep_ride_) < jeep_all_.size() ? jeep_all_[size_t(jeep_ride_)] : nullptr) : jeep_;
-            const bool seat = jeep_ride_ >= 0 ? jeep_passenger_seat(jeep_ride_, hip, hl, hr, legs, &more) : jeep_driver(hip, hl, hr, legs, &more);
+            const JeepState* car = eng.jeep_ride_ >= 0 ? (size_t(eng.jeep_ride_) < eng.jeep_all_.size() ? eng.jeep_all_[size_t(eng.jeep_ride_)] : nullptr) : eng.jeep_;
+            const bool seat = eng.jeep_ride_ >= 0 ? eng.sys<CarSeatsSys>().jeep_passenger_seat(eng.jeep_ride_, hip, hl, hr, legs, &more) : eng.sys<CarSeatsSys>().jeep_driver(hip, hl, hr, legs, &more);
             if (car && seat) {
                 const float side = glm::dot(glm::vec3(hip[3]) - glm::vec3(car->st.body[3]), glm::vec3(hip[0])) >= 0.0f ? 1.0f : -1.0f;
-                limbworld::car_seat(lw, limbworld::Into{ glm::inverse(body_model_) }, hip, side, &more);
+                limbworld::car_seat(lw, limbworld::Into{ glm::inverse(eng.body_model_) }, hip, side, &more);
             }
-            if (jeep_ride_ >= 0 && ride_lean_ > 0.01f) lw.skip_arms = 3;      // (leaning out of the window: the arms on the gun)
+            if (eng.jeep_ride_ >= 0 && eng.ride_lean_ > 0.01f) lw.skip_arms = 3;      // (leaning out of the window: the arms on the gun)
         }
-        if (lw.weight > 0.0f) seat_body::guard(seat_r, pseat, body_model_, lw);      // (lying on a sunbed or a towel: the bed under him)
-        in.body_rest = people_ ? people_->rest_of(player_build_) : std::span<const glm::vec3>();      // (the gun is held by THIS body's arms: character_animator.cpp arms)
-        if (tps && tps_->chute.active)
-            parachute_pose::grip(in,body_model_,tps_->chute,tps_->eye);
-        if (talk_active() && talk_->handshake && !in.hold_hands) {
+        if (lw.weight > 0.0f) seat_body::guard(seat_r, pseat, eng.body_model_, lw);      // (lying on a sunbed or a towel: the bed under him)
+        in.body_rest = eng.people_ ? eng.people_->rest_of(eng.player_build_) : std::span<const glm::vec3>();      // (the gun is held by THIS body's arms: character_animator.cpp arms)
+        if (tps && eng.tps_->chute.active)
+            parachute_pose::grip(in,eng.body_model_,eng.tps_->chute,eng.tps_->eye);
+        if (eng.sys<TalkSys>().talk_active() && eng.talk_->handshake && !in.hold_hands) {
             in.hold_hands=2;
-            in.hold_grip[1]=glm::vec3(glm::inverse(body_model_)*glm::vec4(talk_->person.reach_at,1.f));
+            in.hold_grip[1]=glm::vec3(glm::inverse(eng.body_model_)*glm::vec4(eng.talk_->person.reach_at,1.f));
             in.hold_fingers[1]=glm::vec3(0,0,-1);
             in.hold_palm[1]=glm::vec3(-1,0,0);
             in.hold_curl[1]=.5f;
             in.hold_halflife=.16f;
         }
-        in.stow = weapon_lowered_ || talk_active();      // (the weapon down at the side: vk_engine.h set_weapon_lowered; in a talk by itself)
+        in.stow = eng.weapon_lowered_ || eng.sys<TalkSys>().talk_active();      // (the weapon down at the side: vk_engine.h set_weapon_lowered; in a talk by itself)
         // THE AIRBORNE LOG (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement"): one line when
         // the body takes a flight (anim/airborne.h is_flight: a jump's or a fall's pose) and one when it is down again - the
         // trigger, the last 16 frames' grounded flags, the drop to the ground, where, the clip and MotionBricks' state. Always on.
         // (body_animator_'s state is the last frame's: it is posed below)
-        const anim::AnimDebug& air_dbg = body_animator_->debug();
+        const anim::AnimDebug& air_dbg = eng.body_animator_->debug();
         const bool in_flight = air_dbg.air_phase != anim::AirPhase::Ground && air_dbg.air_phase != anim::AirPhase::Land;
         {
             static uint32_t grounded_bits = ~0u;
@@ -1126,12 +1141,12 @@ void VulkanEngine::update_player_body(float dt) {
                 for (int b = 0; b < 16; ++b) hist[b] = ((grounded_bits >> (15 - b)) & 1u) ? 'g' : '-';
                 hist[16] = 0;
                 const float drop = feet.y - anim_ground_height(feet.x, feet.z, feet.y);
-                const char* clip = air_dbg.clip >= 0 ? anim_set_.runtime->clip(air_dbg.clip).name.c_str() : "-";
+                const char* clip = air_dbg.clip >= 0 ? eng.anim_set_.runtime->clip(air_dbg.clip).name.c_str() : "-";
                 const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
                 if (in_flight) {
                     flight_t0 = glfwGetTime();
                     log::infof("[body] airborne: %s - grounded %s (newest last), drop %.2f m, vy %.2f m/s, at (%.1f, %.1f, %.1f), clip %s, mbricks state %d model %d",
-                               player_.velocity.y > 1.0f ? "a jump" : drop > 0.6f ? "a drop" : "off the ground long", hist, double(drop), double(player_.velocity.y),
+                               eng.player_.velocity.y > 1.0f ? "a jump" : drop > 0.6f ? "a drop" : "off the ground long", hist, double(drop), double(eng.player_.velocity.y),
                                double(feet.x), double(feet.y), double(feet.z), clip, mb.state, int(mb.model));
                 } else {
                     log::infof("[body] landed after %.2f s: impact %.1f m/s, %s - grounded %s, at (%.1f, %.1f, %.1f), clip %s, mbricks state %d model %d",
@@ -1145,26 +1160,26 @@ void VulkanEngine::update_player_body(float dt) {
         // layer (motion matching keeps running under it and has the body whenever the model has nothing ready)
         {
             mbricks_player::Want mw;
-            mw.body_ok = player_build_ >= kBuildMh;
-            mw.mode = game_.player_mbricks;      // (settings player_mbricks: anim/mbricks_policy.h)
-            mw.on_foot = in.grounded && !in.swimming && !in.seated && in.action_clip < 0 && !entering && !lying && in.dying <= 0.0f && !fly_mode_ && !hooked;
+            mw.body_ok = eng.player_build_ >= kBuildMh;
+            mw.mode = eng.game_.player_mbricks;      // (settings player_mbricks: anim/mbricks_policy.h)
+            mw.on_foot = in.grounded && !in.swimming && !in.seated && in.action_clip < 0 && !entering && !lying && in.dying <= 0.0f && !eng.fly_mode_ && !hooked;
             if (pseat.active) { mw.seat.active = true; mw.seat.kind = pseat.kind; mw.seat.pos = pseat.seat_pos; mw.seat.yaw = pseat.seat_yaw; mw.seat.leaving = pseat.leaving; }
-            else if (!mbricks_player::test_seat(mw.seat, feet, yaw, frame_number_)) mw.seat = {};      // (the VIBE_TEST_MBRICKS script's own seat)
+            else if (!mbricks_player::test_seat(mw.seat, feet, yaw, eng.frame_number_)) mw.seat = {};      // (the VIBE_TEST_MBRICKS script's own seat)
             // in the air (a jump, a fall): where and how fast it will land (the ground there, by the controller's gravity)
             // (2026-12-13, "falls") only in a flight - the animator's (anim/airborne.h is_flight), not every frame the capsule is
             // off the ground: a step off a 50 cm edge asked for the landing of a 2 m fall, a deep knee bend held for a second
-            if (!in.grounded && in_flight && player_.traversal.allow_landing_plan() &&
-                !in.swimming && !player_.vault.active && !in.seated && !entering && !fly_mode_ && !hooked) {
-                const float g = std::max(1.0f, game_.gravity), vy = player_.velocity.y;
+            if (!in.grounded && in_flight && eng.player_.traversal.allow_landing_plan() &&
+                !in.swimming && !eng.player_.vault.active && !in.seated && !entering && !eng.fly_mode_ && !hooked) {
+                const float g = std::max(1.0f, eng.game_.gravity), vy = eng.player_.velocity.y;
                 float tc = anim::time_to_contact(feet.y - anim_ground_height(feet.x, feet.z, feet.y), vy, g);
                 if (tc < 5.0f) {
-                    glm::vec3 at = feet + glm::vec3(player_.velocity.x, 0.0f, player_.velocity.z) * tc;
+                    glm::vec3 at = feet + glm::vec3(eng.player_.velocity.x, 0.0f, eng.player_.velocity.z) * tc;
                     const float ga = anim_ground_height(at.x, at.z, feet.y);
                     tc = anim::time_to_contact(feet.y - ga, vy, g);          // (once more, with the ground where it lands)
                     if (tc < 5.0f) {
-                        at = feet + glm::vec3(player_.velocity.x, 0.0f, player_.velocity.z) * tc;
+                        at = feet + glm::vec3(eng.player_.velocity.x, 0.0f, eng.player_.velocity.z) * tc;
                         at.y = ga;
-                        mw.air = anim::mbricks::Air{ true, tc, at, glm::vec3(player_.velocity.x, vy - g * tc, player_.velocity.z) };
+                        mw.air = anim::mbricks::Air{ true, tc, at, glm::vec3(eng.player_.velocity.x, vy - g * tc, eng.player_.velocity.z) };
                     }
                 }
             }
@@ -1174,43 +1189,43 @@ void VulkanEngine::update_player_body(float dt) {
             // (2026-12-14, the owner: "when walking outside the elevator, he is inside the ground" - a story scene's floors are not in the
             //  ground probe: on floor 33 it gave the terrain 132 m below his feet (198.22 / 65.55), and the planner took that for a drop.
             //  The scene's floor is under his feet, as for the pose below: job.floor)
-            ga_user = GroundAt{ this, feet.y, story_sit ? feet.y - 0.05f : -1e30f, story_sit ? -1e30f : capsule_support_y_ };      // ("outfit_floor": in free play, the capsule's support)
+            ga_user = GroundAt{ &eng, feet.y, story_sit ? feet.y - 0.05f : -1e30f, story_sit ? -1e30f : eng.capsule_support_y_ };      // ("outfit_floor": in free play, the capsule's support)
             mw.ground = [](void* u, float x, float z, float reach_up) {
                 const GroundAt* p = static_cast<const GroundAt*>(u);
-                return support_ground(std::max(p->e->anim_ground_height(x, z, p->feet_y + reach_up - 0.6f), p->floor), p->support);      // (it takes a box up to 0.6 m over feet_y as a floor)
+                return support_ground(std::max(p->e->sys<BodySys>().anim_ground_height(x, z, p->feet_y + reach_up - 0.6f), p->floor), p->support);      // (it takes a box up to 0.6 m over feet_y as a floor)
             };
             mw.ground_user = &ga_user;
-            in.base_override = mbricks_player::tick(anim_set_, in, *body_animator_, body_model_, mw, frame_number_);
+            in.base_override = mbricks_player::tick(eng.anim_set_, in, *eng.body_animator_, eng.body_model_, mw, eng.frame_number_);
         }
-        body_drive::tune_frame(*body_animator_, in.aiming);      // (anim/player_tuning.h: a brisk walk asked for as the captured walk)
-        PoseJob job{ body_animator_.get(), &in, S };
+        body_drive::tune_frame(*eng.body_animator_, in.aiming);      // (anim/player_tuning.h: a brisk walk asked for as the captured walk)
+        PoseJob job{ eng.body_animator_.get(), &in, S };
         if (story_sit) job.floor = feet.y - 0.05f;      // ("scenewalk": his floor is the scene's, under his feet)
-        else job.support = capsule_support_y_;      // ("outfit_floor": free play - the floor his capsule stands on)
+        else job.support = eng.capsule_support_y_;      // ("outfit_floor": free play - the floor his capsule stands on)
         pose_update_all(&job, 1);
         // (SWAY - people/sway_people.cpp: the player's own loose cloth and long hair, on a MetaHuman body that has any)
         SwayCtx sway_c;
-        if (sway_ctx(0xFFFFFFF0u, player_build_, 0, 0, body_model_, in.dt, true, sway_c)) sway_pending_ = &sway_c;
+        if (eng.sys<LimbsSys>().sway_ctx(0xFFFFFFF0u, eng.player_build_, 0, 0, eng.body_model_, in.dt, true, sway_c)) eng.sway_pending_ = &sway_c;
         t_own_view = in.first_person && !in.seated;
         t_player_body = true;
-        pose_finish(*body_animator_, in, &body_palette_, nullptr, player_build_, &lw);
-        if (in.swimming) swim_stroke(*body_animator_, body_model_, player_.velocity, true);
-        mbricks_player::after_pose(anim_set_, *body_animator_, body_model_, in.desired_velocity, frame_number_);      // (VIBE_LOG_MBRICKS_HIPS)
+        pose_finish(*eng.body_animator_, in, &eng.body_palette_, nullptr, eng.player_build_, &lw);
+        if (in.swimming) eng.sys<RestSys>().swim_stroke(*eng.body_animator_, eng.body_model_, eng.player_.velocity, true);
+        mbricks_player::after_pose(eng.anim_set_, *eng.body_animator_, eng.body_model_, in.desired_velocity, eng.frame_number_);      // (VIBE_LOG_MBRICKS_HIPS)
         if (walk_course::on()) {      // (VIBE_TEST_COURSE)
-            const anim::Rig& rg = anim_set_.runtime->rig();
-            auto w = [&](anim::Role r) { const int j = rg[r]; return j >= 0 ? glm::vec3(body_model_ * body_animator_->model()[size_t(j)][3]) : glm::vec3(0.0f); };
-            const anim::AnimDebug& ad = body_animator_->debug();
+            const anim::Rig& rg = eng.anim_set_.runtime->rig();
+            auto w = [&](anim::Role r) { const int j = rg[r]; return j >= 0 ? glm::vec3(eng.body_model_ * eng.body_animator_->model()[size_t(j)][3]) : glm::vec3(0.0f); };
+            const anim::AnimDebug& ad = eng.body_animator_->debug();
             const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
-            walk_course::after(player_, walk_course::Drawn{ w(anim::Role::Hips), { w(anim::Role::LeftFoot), w(anim::Role::RightFoot) }, { w(anim::Role::LeftHand), w(anim::Role::RightHand) },
-                                                            in.swimming ? ad.mode : ad.clip >= 0 ? anim_set_.runtime->clip(ad.clip).name.c_str() : "-", mb.state, mb.model, water_surface_drawn(player_.position.x, player_.position.z) });
+            walk_course::after(eng.player_, walk_course::Drawn{ w(anim::Role::Hips), { w(anim::Role::LeftFoot), w(anim::Role::RightFoot) }, { w(anim::Role::LeftHand), w(anim::Role::RightHand) },
+                                                            in.swimming ? ad.mode : ad.clip >= 0 ? eng.anim_set_.runtime->clip(ad.clip).name.c_str() : "-", mb.state, mb.model, eng.sys<WaterSys>().water_surface_drawn(eng.player_.position.x, eng.player_.position.z) });
         }
-        if (static const bool kLogSceneWalk = std::getenv("VIBE_LOG_SCENE_WALK") != nullptr; kLogSceneWalk && story_sit && frame_number_ % 5u == 0u) {      // VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pose and the drawn joints), the clip, MotionBricks, the ground under the feet
-            const anim::Rig& rg = anim_set_.runtime->rig();
+        if (static const bool kLogSceneWalk = std::getenv("VIBE_LOG_SCENE_WALK") != nullptr; kLogSceneWalk && story_sit && eng.frame_number_ % 5u == 0u) {      // VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pose and the drawn joints), the clip, MotionBricks, the ground under the feet
+            const anim::Rig& rg = eng.anim_set_.runtime->rig();
             const int hj = rg[anim::Role::Hips], nj = rg[anim::Role::Neck];
             auto lean_of = [](glm::vec3 h, glm::vec3 n) { const glm::vec3 d = n - h; return glm::degrees(std::atan2(d.x, d.y)); };
-            const auto am = body_animator_->model();
+            const auto am = eng.body_animator_->model();
             const float lean_anim = (hj >= 0 && nj >= 0) ? lean_of(glm::vec3(am[size_t(hj)][3]), glm::vec3(am[size_t(nj)][3])) : 0.0f;
-            const float lean_drawn = (hj >= 0 && nj >= 0 && size_t(nj) < body_P_.size()) ? lean_of(body_P_[size_t(hj)], body_P_[size_t(nj)]) : 0.0f;
-            const anim::AnimDebug& d = body_animator_->debug();
+            const float lean_drawn = (hj >= 0 && nj >= 0 && size_t(nj) < eng.body_P_.size()) ? lean_of(eng.body_P_[size_t(hj)], eng.body_P_[size_t(nj)]) : 0.0f;
+            const anim::AnimDebug& d = eng.body_animator_->debug();
             const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
             // (the whole figure: the feet's middle to the head, to the side; the hips over the feet; the chest's and hips' yaw against the frame)
             const int lf = rg[anim::Role::LeftFoot], rf = rg[anim::Role::RightFoot], hd = rg[anim::Role::Head], s2 = rg[anim::Role::Spine2];
@@ -1226,8 +1241,8 @@ void VulkanEngine::update_player_body(float dt) {
             log::infof("[scenewalk] stand %d vel %.2f facing %.1f deg: lean anim %.1f drawn %.1f, figure %.1f deg, hips over the feet %.3f m, yaw hips %.1f chest %.1f deg, clip %s, mode %s, mbricks state %d model %d, feet y %.2f ground %.2f, build %d",
                        int(story_stand), double(glm::length(story_walk)), double(glm::degrees(yaw)), double(lean_anim), double(lean_drawn),
                        double(fig), double(hips_x), double(hips_yaw), double(chest_yaw),
-                       d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", d.mode, mb.state, int(mb.model), double(feet.y),
-                       double(anim_ground_height(feet.x, feet.z, feet.y)), player_build_);
+                       d.clip >= 0 ? eng.anim_set_.runtime->clip(d.clip).name.c_str() : "-", d.mode, mb.state, int(mb.model), double(feet.y),
+                       double(anim_ground_height(feet.x, feet.z, feet.y)), eng.player_build_);
             // ("lean") ... and each foot: held or not, how far it is held from the pose's own foot, its target (model x / z, m) and
             // where the drawn foot is; the legs' warp; how far the body REALLY moved since the last line against the velocity told
             static glm::vec3 last_feet_w(0.0f);
@@ -1242,53 +1257,53 @@ void VulkanEngine::update_player_body(float dt) {
             // lookup under the feet, the support; the animator's own root height (in.position, the model's units x S)
             {
                 const int lt = rg[anim::Role::LeftToe], rt = rg[anim::Role::RightToe];
-                auto wy = [&](int j) { return j >= 0 && size_t(j) < am.size() ? (body_model_ * am[size_t(j)])[3].y : -1.0f; };
+                auto wy = [&](int j) { return j >= 0 && size_t(j) < am.size() ? (eng.body_model_ * am[size_t(j)])[3].y : -1.0f; };
                 log::infof("[scenewalk]   heights: feet %.3f, root %.3f, ankles %.3f %.3f, toes %.3f %.3f, lookup %.3f, support %.3f, anim root %.3f (x S %.3f)",
-                           double(feet.y), double(body_model_[3].y), double(wy(lf)), double(wy(rf)), double(wy(lt)), double(wy(rt)),
-                           double(anim_ground_height(feet.x, feet.z, feet.y)), double(capsule_support_y_), double(in.position.y), double(S));
+                           double(feet.y), double(eng.body_model_[3].y), double(wy(lf)), double(wy(rf)), double(wy(lt)), double(wy(rt)),
+                           double(anim_ground_height(feet.x, feet.z, feet.y)), double(eng.capsule_support_y_), double(in.position.y), double(S));
             }
         }
         t_player_body = false;
         t_own_view = false;
-        sway_pending_ = nullptr;
+        eng.sway_pending_ = nullptr;
     }
     if (seat_r.posed) {      // (the seated eye follows the posed head: seat.cpp - first person draws the body then)
-        const anim::IAnimationRuntime& srt = *anim_set_.runtime;
+        const anim::IAnimationRuntime& srt = *eng.anim_set_.runtime;
         const int le = srt.skeleton().find("LeftEye"), re = srt.skeleton().find("RightEye"), hd = srt.rig()[anim::Role::Head];
-        const auto m = body_animator_->model();
+        const auto m = eng.body_animator_->model();
         const glm::vec3 pm = le >= 0 && re >= 0 ? 0.5f * (glm::vec3(m[size_t(le)][3]) + glm::vec3(m[size_t(re)][3])) : hd >= 0 ? glm::vec3(m[size_t(hd)][3]) + glm::vec3(0.0f, 0.08f, -0.08f) : glm::vec3(0.0f, 1.6f, 0.0f);
-        seat_pose_eye(glm::vec3(body_model_ * glm::vec4(pm, 1.0f)));
+        eng.sys<RestSys>().seat_pose_eye(glm::vec3(eng.body_model_ * glm::vec4(pm, 1.0f)));
     }
-    if (entering) car_entry_after_pose(*body_animator_, body_model_);
-    if (lying) sleep_body(body_model_);
+    if (entering) eng.sys<CarSeatsSys>().car_entry_after_pose(*eng.body_animator_, eng.body_model_);
+    if (lying) eng.sys<RestSys>().sleep_body(eng.body_model_);
     // (the animator's are in the model's units: in metres for the smaller body)
-    body_weapon_offset_ = net::held_offset_scaled(body_animator_->weapon_offset());
+    eng.body_weapon_offset_ = net::held_offset_scaled(eng.body_animator_->weapon_offset());
     // The first-person camera bob from the feet's plants (CharacterAnimator::fp_camera_bob; world_render.cpp)
     // (nor in an aircraft, 2026-12-23: the walker under its cameras "ran" at the aircraft's speed, and every view from it - the
     //  outside ones, the paused menu's too - shook by his steps, up to 2.4 cm)
-    if (in.first_person && !in.seated && !entering && !in.swimming && !pilot_flying()) {
-        const glm::vec4 b = body_animator_->fp_camera_bob();
-        body_cam_bob_ = glm::vec4(glm::vec3(b) * S, b.w);
+    if (in.first_person && !in.seated && !entering && !in.swimming && !eng.sys<PilotSys>().pilot_flying()) {
+        const glm::vec4 b = eng.body_animator_->fp_camera_bob();
+        eng.body_cam_bob_ = glm::vec4(glm::vec3(b) * S, b.w);
     }
 
-    body_fire_offset_ = net::held_offset_scaled(body_animator_->weapon_fire_offset());
+    eng.body_fire_offset_ = net::held_offset_scaled(eng.body_animator_->weapon_fire_offset());
     tps_after_pose(eye, yaw + tps_aim_yaw, pitch);        // (third person: the body is drawn whole, as another player's; its view frame turned with the aim - tps.cpp)
     animlab_after_pose();                                // (the animation lab's gait numbers: player/animlab.cpp)
-    if (static const bool kLogGrip = std::getenv("VIBE_LOG_GRIP") != nullptr; kLogGrip && frame_number_ % 250 == 0) grip_log();      // VIBE_LOG_GRIP=1: the held hands' fingers (as the animator made them and as drawn) and the held weapon's bore against the crosshair's point, every 250 frames
+    if (static const bool kLogGrip = std::getenv("VIBE_LOG_GRIP") != nullptr; kLogGrip && eng.frame_number_ % 250 == 0) grip_log();      // VIBE_LOG_GRIP=1: the held hands' fingers (as the animator made them and as drawn) and the held weapon's bore against the crosshair's point, every 250 frames
 
     // Test hooks: VIBE_BODY_FRONT=<m> stands the body that far in front of the camera (turned
     // by VIBE_BODY_TURN degrees) to look at the pose from outside; VIBE_BODY_REST=1 shows the
     // rest pose; VIBE_BODY_DEBUG=1 logs what the animator is doing once a second.
     static const float kFront = env_float("VIBE_BODY_FRONT", 0.0f), kTurn = glm::radians(env_float("VIBE_BODY_TURN", 180.0f));
     static const bool kRest = std::getenv("VIBE_BODY_REST") != nullptr, kDebug = std::getenv("VIBE_BODY_DEBUG") != nullptr;
-    body_front_ = kFront > 0.0f;
+    eng.body_front_ = kFront > 0.0f;
     if (kFront > 0.0f) {
         const glm::mat4 T = glm::translate(glm::mat4(1.0f), glm::vec3(eye.x, eye.y - eye_h, eye.z) + fwd * kFront);
-        body_model_ = T * glm::rotate(glm::mat4(1.0f), kTurn - yaw, glm::vec3(0, 1, 0));
+        eng.body_model_ = T * glm::rotate(glm::mat4(1.0f), kTurn - yaw, glm::vec3(0, 1, 0));
     }
     if (kRest) {
-        for (size_t i = 0; i < body_bones_.size(); ++i) { body_R_[i] = glm::mat3(1.0f); body_P_[i] = body_bones_[i].head; }
-        body_palette_ = body_push_pose(nullptr, player_build_);
+        for (size_t i = 0; i < eng.body_bones_.size(); ++i) { eng.body_R_[i] = glm::mat3(1.0f); eng.body_P_[i] = eng.body_bones_[i].head; }
+        eng.body_palette_ = body_push_pose(nullptr, eng.player_build_);
     }
     // VIBE_BODY_CLIP="<clip>,<clip>,..." (with VIBE_BODY_FRONT): picture strips of action clips as cooked - each clip sampled straight
     // (no blending, no feet fitted, no life layers) at VIBE_BODY_CLIP_POSES=<n> (6) even moments from its first frame to its last, each
@@ -1301,7 +1316,7 @@ void VulkanEngine::update_player_body(float dt) {
         static std::vector<anim::ClipId> ids;
         static std::unique_ptr<anim::EvalContext> ctx;
         static int shown = -1;
-        const anim::IAnimationRuntime& art = *anim_set_.runtime;
+        const anim::IAnimationRuntime& art = *eng.anim_set_.runtime;
         if (!ctx) {
             ctx = art.create_context(1);
             for (const char* q = kClips; q && *q;) {
@@ -1314,7 +1329,7 @@ void VulkanEngine::update_player_body(float dt) {
             }
         }
         if (!ids.empty()) {
-            const int k = std::clamp((int(frame_number_) - kFrom + kHold / 2) / kHold, 0, int(ids.size()) * kPoses - 1);
+            const int k = std::clamp((int(eng.frame_number_) - kFrom + kHold / 2) / kHold, 0, int(ids.size()) * kPoses - 1);
             const anim::ClipId id = ids[size_t(k / kPoses)];
             const float t = art.clip(id).duration * float(k % kPoses) / float(kPoses - 1);
             const size_t nj = size_t(art.skeleton().size());
@@ -1323,40 +1338,40 @@ void VulkanEngine::update_player_body(float dt) {
             art.sample(*ctx, 0, id, t, local);
             local[0].t.x = local[0].t.z = 0.0f;
             art.local_to_model(*ctx, local, model);
-            for (size_t i = 0; i < std::min(nj, body_bones_.size()); ++i) { body_R_[i] = glm::mat3(model[i]); body_P_[i] = glm::vec3(model[i][3]); }
+            for (size_t i = 0; i < std::min(nj, eng.body_bones_.size()); ++i) { eng.body_R_[i] = glm::mat3(model[i]); eng.body_P_[i] = glm::vec3(model[i][3]); }
             // (as the game shows it: the feet fitted - engine/build_fit.h, the hands free, no grip here - and the limb guard on, nothing around)
             static const BuildFitIn kFeet{};
             static const anim::limb::World kNothing{};
             t_build_fit = &kFeet;
-            limb_guard_pending_ = std::getenv("VIBE_NO_LIMB_GUARD") ? nullptr : &kNothing;
-            body_palette_ = body_push_pose(nullptr, player_build_);
-            limb_guard_pending_ = nullptr;
+            eng.limb_guard_pending_ = std::getenv("VIBE_NO_LIMB_GUARD") ? nullptr : &kNothing;
+            eng.body_palette_ = body_push_pose(nullptr, eng.player_build_);
+            eng.limb_guard_pending_ = nullptr;
             t_build_fit = nullptr;
-            body_model_[3].y = anim_ground_height(body_model_[3].x, body_model_[3].z, body_model_[3].y);      // (on the ground where it stands, not at the camera's feet)
-            if (k != shown) { shown = k; log::infof("[body] clip strip: %s pose %d/%d at %.2f s (frame %llu)", art.clip(id).name.c_str(), k % kPoses + 1, kPoses, t, (unsigned long long)frame_number_); }
+            eng.body_model_[3].y = anim_ground_height(eng.body_model_[3].x, eng.body_model_[3].z, eng.body_model_[3].y);      // (on the ground where it stands, not at the camera's feet)
+            if (k != shown) { shown = k; log::infof("[body] clip strip: %s pose %d/%d at %.2f s (frame %llu)", art.clip(id).name.c_str(), k % kPoses + 1, kPoses, t, (unsigned long long)eng.frame_number_); }
         }
     }
-    if (kDebug && frame_number_ % 60 == 0) {
-        const anim::AnimDebug& d = body_animator_->debug();
+    if (kDebug && eng.frame_number_ % 60 == 0) {
+        const anim::AnimDebug& d = eng.body_animator_->debug();
         log::infof("[body] %s clip %s t %.2f%s  speed %.2f (anim %.2f) rate %.2f stride %.2f warp %.2f  air %s ttc %.2f  contact %d%d lock %d%d  "
                    "cost %.2f (cur %.2f)%s  searches %u switches %u  invalid %u  %.3f ms (search %.3f)",
-                   d.mode, d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", d.clip_time, d.mirrored ? " mirrored" : "",
+                   d.mode, d.clip >= 0 ? eng.anim_set_.runtime->clip(d.clip).name.c_str() : "-", d.clip_time, d.mirrored ? " mirrored" : "",
                    d.speed, d.anim_speed, d.rate, d.stride, d.warp, anim::air_phase_name(d.air_phase), std::min(d.time_to_contact, 99.0f),
                    int(d.contact[0]), int(d.contact[1]), int(d.locked[0]), int(d.locked[1]), d.match.cost, d.current_cost,
                    d.fallback ? " fallback" : "", d.searches, d.switches, d.invalid_poses, d.update_ms, d.search_ms);
     }
     {
         static uint32_t reported = 0;
-        const uint32_t bad = body_animator_->debug().invalid_poses;
+        const uint32_t bad = eng.body_animator_->debug().invalid_poses;
         if (bad != reported) { log::warnf("[body] the animator produced %u pose(s) that were not finite; the last good pose was shown", bad); reported = bad; }
     }
     // Test hook: VIBE_TEST_RAGDOLL=<frame>: at that frame the body as posed here is shot (from
     // the camera, at chest height unless VIBE_TEST_RAGDOLL_Y=<m above the feet>) and falls.
     {
         static const int kRag = int(env_float("VIBE_TEST_RAGDOLL", -1.0f));
-        if (kRag >= 0 && int(frame_number_) == kRag) {
-            glm::mat4 bm = body_model_;
-            bm[3].y = people_ground(bm[3].x, bm[3].z);          // (standing on the ground there: what feet stand on - a car park's or a pad's paving too, not the terrain under it; 2026-12-09: on the beach car park the body began 0.46 m into the paving and lay with its legs in it)
+        if (kRag >= 0 && int(eng.frame_number_) == kRag) {
+            glm::mat4 bm = eng.body_model_;
+            bm[3].y = eng.sys<CarGroundSys>().people_ground(bm[3].x, bm[3].z);          // (standing on the ground there: what feet stand on - a car park's or a pad's paving too, not the terrain under it; 2026-12-09: on the beach car park the body began 0.46 m into the paving and lay with its legs in it)
             const glm::vec3 base = glm::vec3(bm[3]);
             const glm::vec3 hp = base + glm::vec3(0.0f, env_float("VIBE_TEST_RAGDOLL_Y", 1.25f), 0.0f);
             const glm::mat4 vi = bm * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, eye_h, -back) / S) * glm::scale(glm::mat4(1.0f), glm::vec3(1.0f / S));
@@ -1367,30 +1382,30 @@ void VulkanEngine::update_player_body(float dt) {
                 const glm::vec3 off = across * (2.6f * (float(k) - 0.5f * float(rn - 1)));
                 glm::mat4 bk = bm, vk = vi;
                 bk[3] += glm::vec4(off, 0.0f); vk[3] += glm::vec4(off, 0.0f);
-                bk[3].y = people_ground(bk[3].x, bk[3].z); vk[3].y += bk[3].y - bm[3].y;
+                bk[3].y = eng.sys<CarGroundSys>().people_ground(bk[3].x, bk[3].z); vk[3].y += bk[3].y - bm[3].y;
                 const glm::vec3 dk = glm::vec3(glm::rotate(glm::mat4(1.0f), glm::radians(60.0f * float(k)), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(shot, 0.0f));
-                corpse_spawn(bk, vk, in.velocity, hp + off, dk, env_float("VIBE_TEST_RAGDOLL_POWER", 1.0f));
+                eng.sys<InjurySys>().corpse_spawn(bk, vk, in.velocity, hp + off, dk, env_float("VIBE_TEST_RAGDOLL_POWER", 1.0f));
             }
         }
     }
-    body_drawn_ = body_palette_ >= 0 && !(lying && !tps);      // (in a bed, first person: the eye is in the head - nothing of the body is drawn)
+    eng.body_drawn_ = eng.body_palette_ >= 0 && !(lying && !tps);      // (in a bed, first person: the eye is in the head - nothing of the body is drawn)
     // VIBE_SHOT_NO_BODY=1 (with VIBE_SHOT_NO_HUD): clean pictures taken on foot - the player's own
     // arms and weapon are not drawn, nor their shadow (tools/splash/pictures.sh). At a car's wheel
     // the driver stays: there the hands belong to the picture.
-    if (static const bool kNoBody = std::getenv("VIBE_SHOT_NO_BODY") != nullptr; kNoBody && !body_seated_) body_drawn_ = false;
-    if (!tps && strongbox_look() > .12f) body_drawn_ = false;      // (first person, the camera over the metal box: his body has no head to be seen from there)
-    if (story_active()) {           // (a story scene: the player is carried with its camera, unseen - story/story.cpp; seated in it, he is drawn there)
-        body_drawn_ = false;
-        if (story_sit && body_palette_ >= 0) story_body_after_pose(yaw);
+    if (static const bool kNoBody = std::getenv("VIBE_SHOT_NO_BODY") != nullptr; kNoBody && !eng.body_seated_) eng.body_drawn_ = false;
+    if (!tps && eng.sys<StrongboxSys>().strongbox_look() > .12f) eng.body_drawn_ = false;      // (first person, the camera over the metal box: his body has no head to be seen from there)
+    if (eng.sys<StorySys>().story_active()) {           // (a story scene: the player is carried with its camera, unseen - story/story.cpp; seated in it, he is drawn there)
+        eng.body_drawn_ = false;
+        if (story_sit && eng.body_palette_ >= 0) eng.sys<StorySys>().story_body_after_pose(yaw);
     }
 }
 
 // What the animation is doing, drawn over the game: the chosen clip and frame, the match's cost
 // by feature group, the predicted path, foot contacts and locks, IK targets, phases and timings
 // for the local player; levels of detail and cost for everybody. (VIBE_ANIM_DEBUG=1, or the menu.)
-void VulkanEngine::anim_debug_overlay() {
-    if (!anim_debug_ || !body_animator_) return;
-    const anim::AnimDebug& d = body_animator_->debug();
+void BodySys::anim_debug_overlay() {
+    if (!eng.anim_debug_ || !eng.body_animator_) return;
+    const anim::AnimDebug& d = eng.body_animator_->debug();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     char line[256];
@@ -1401,7 +1416,7 @@ void VulkanEngine::anim_debug_overlay() {
         y += ImGui::GetTextLineHeight() + 2.0f;
     };
     const ImU32 white = IM_COL32(235, 235, 235, 255), dim = IM_COL32(170, 200, 255, 255), warn = IM_COL32(255, 170, 90, 255);
-    std::snprintf(line, sizeof(line), "ANIM  %s  |  %s  t %.2f s%s", d.mode, d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-",
+    std::snprintf(line, sizeof(line), "ANIM  %s  |  %s  t %.2f s%s", d.mode, d.clip >= 0 ? eng.anim_set_.runtime->clip(d.clip).name.c_str() : "-",
                   d.clip_time, d.mirrored ? "  (mirrored)" : "");
     text(white);
     std::snprintf(line, sizeof(line), "speed %.2f m/s  root velocity of the clip %.2f  ->  rate x%.2f  stride x%.2f  leg turn %.0f deg  lean %.1f / %.1f deg",
@@ -1418,25 +1433,25 @@ void VulkanEngine::anim_debug_overlay() {
                   int(d.contact[0]), int(d.contact[1]), int(d.locked[0]), int(d.locked[1]), d.pelvis_offset, d.recoil, d.reload, d.equip);
     text(dim);
     std::snprintf(line, sizeof(line), "this frame: animation %.3f ms (local %.3f, search %.3f)  skinning %.3f ms   characters by level 0/1/2/3: %d / %d / %d / %d",
-                  anim_ms_, d.update_ms, d.search_ms, skin_ms_, anim_lod_count_[0], anim_lod_count_[1], anim_lod_count_[2], anim_lod_count_[3]);
+                  eng.anim_ms_, d.update_ms, d.search_ms, eng.skin_ms_, eng.anim_lod_count_[0], eng.anim_lod_count_[1], eng.anim_lod_count_[2], eng.anim_lod_count_[3]);
     text(white);
     if (d.invalid_poses) { std::snprintf(line, sizeof(line), "INVALID POSES: %u", d.invalid_poses); text(warn); }
-    if (net_) {
-        const net::Session::Stats& ns = net_->stats();
+    if (eng.net_) {
+        const net::Session::Stats& ns = eng.net_->stats();
         std::snprintf(line, sizeof(line), "net: sent %.1f kB  received %.1f kB  duplicate events dropped %u  states dropped %u",
                       double(ns.tx_bytes) / 1024.0, double(ns.rx_bytes) / 1024.0, ns.duplicate_events, ns.dropped_states);
         text(dim);
     }
 
     // In the world: the predicted path, foot targets (green = planted and held), hand targets, the muzzle line.
-    const glm::mat4 vp = current_frame_view_.vp;
+    const glm::mat4 vp = eng.current_frame_view_.vp;
     auto project = [&](glm::vec3 w, ImVec2& out) {
         const glm::vec4 c = vp * glm::vec4(w, 1.0f);
         if (c.w < 0.05f) return false;
         out = ImVec2((c.x / c.w * 0.5f + 0.5f) * disp.x, (c.y / c.w * 0.5f + 0.5f) * disp.y);
         return true;
     };
-    auto model_pt = [&](glm::vec3 m) { return glm::vec3(body_model_ * glm::vec4(m, 1.0f)); };
+    auto model_pt = [&](glm::vec3 m) { return glm::vec3(eng.body_model_ * glm::vec4(m, 1.0f)); };
     ImVec2 a, b;
     glm::vec3 prev(0.0f, 0.02f, 0.0f);
     for (int h = 0; h < anim::MotionSchema::kHorizons; ++h) {
@@ -1454,14 +1469,14 @@ void VulkanEngine::anim_debug_overlay() {
             dl->AddCircle(a, 7.0f, d.locked[s] ? IM_COL32(80, 255, 120, 255) : (d.contact[s] ? IM_COL32(255, 220, 80, 255) : IM_COL32(255, 90, 90, 255)), 12, 2.0f);
         if (project(model_pt(d.hand_target[s]), a)) dl->AddRect(ImVec2(a.x - 4.0f, a.y - 4.0f), ImVec2(a.x + 4.0f, a.y + 4.0f), IM_COL32(255, 140, 255, 255));
     }
-    const glm::vec3 mz = body_animator_->muzzle_position();
-    if (project(model_pt(mz), a) && project(model_pt(mz + body_animator_->muzzle_direction() * 1.5f), b)) dl->AddLine(a, b, IM_COL32(255, 80, 60, 200), 1.5f);
+    const glm::vec3 mz = eng.body_animator_->muzzle_position();
+    if (project(model_pt(mz), a) && project(model_pt(mz + eng.body_animator_->muzzle_direction() * 1.5f), b)) dl->AddLine(a, b, IM_COL32(255, 80, 60, 200), 1.5f);
     // Other players: their level of detail and clip over their heads.
-    for (const auto& av : mp_->avatars) {
+    for (const auto& av : eng.mp_->avatars) {
         if (!av.id || !av.animator || !av.drawn) continue;
         const anim::AnimDebug& ad = av.animator->debug();
         if (!project(av.eye + glm::vec3(0.0f, 0.55f, 0.0f), a)) continue;
-        std::snprintf(line, sizeof(line), "L%d %s %s %.2f ms", av.lod, ad.mode, ad.clip >= 0 ? anim_set_.runtime->clip(ad.clip).name.c_str() : "-", ad.update_ms);
+        std::snprintf(line, sizeof(line), "L%d %s %s %.2f ms", av.lod, ad.mode, ad.clip >= 0 ? eng.anim_set_.runtime->clip(ad.clip).name.c_str() : "-", ad.update_ms);
         dl->AddText(ImVec2(a.x - ImGui::CalcTextSize(line).x * 0.5f, a.y), IM_COL32(170, 255, 200, 255), line);
     }
 }
@@ -1478,8 +1493,8 @@ void VulkanEngine::anim_debug_overlay() {
 // hips their own width. On the soldier's joints this gives back the soldier's pose exactly.
 //
 // on_build: body_P_ are the build's own joints already (a ragdoll made on them: people/ragdoll.cpp) - nothing to carry.
-int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_build) {
-    const size_t nb = std::min<size_t>(body_bones_.size(), kSkinBones);
+int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_build) {
+    const size_t nb = std::min<size_t>(eng.body_bones_.size(), kSkinBones);
     // (VIBE_LOG_LYING: the elbows, wrists, hips and chest after each step, in the bed's frame - right, up, toward the feet)
     auto lylog = [&](const char* stage, const std::vector<glm::vec3>& J) {
         if (!t_lying_log) return;
@@ -1495,19 +1510,19 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
         log::infof("[lying]   %-9s kneeL (%.2f %.2f %.2f) ankleL (%.2f %.2f %.2f) kneeR (%.2f %.2f %.2f) ankleR (%.2f %.2f %.2f)", stage,
                    l[0].x, l[0].y, l[0].z, l[1].x, l[1].y, l[1].z, l[2].x, l[2].y, l[2].z, l[3].x, l[3].y, l[3].z);
     };
-    lylog("animator", body_P_);
-    const std::vector<glm::vec3>* g = build > 0 && build < kPeopleBuilds && people_ && people_->build_joints[build].size() >= nb ? &people_->build_joints[build] : nullptr;
-    body_Pb_.resize(nb);
+    lylog("animator", eng.body_P_);
+    const std::vector<glm::vec3>* g = build > 0 && build < kPeopleBuilds && eng.people_ && eng.people_->build_joints[build].size() >= nb ? &eng.people_->build_joints[build] : nullptr;
+    eng.body_Pb_.resize(nb);
     if (g && !on_build) {
         for (size_t i = 0; i < nb; ++i) {
-            const int p = body_bones_[i].parent;
-            const glm::vec3& h = body_bones_[i].head;
-            if (p < 0 || size_t(p) >= i) { body_Pb_[i] = body_P_[i] + body_R_[i] * ((*g)[i] - h); continue; }
-            const glm::mat3& Rp = body_R_[size_t(p)];
-            const glm::vec3 beyond = body_P_[i] - body_P_[size_t(p)] - Rp * (h - body_bones_[size_t(p)].head);
-            body_Pb_[i] = body_Pb_[size_t(p)] + Rp * ((*g)[i] - (*g)[size_t(p)]) + beyond;
+            const int p = eng.body_bones_[i].parent;
+            const glm::vec3& h = eng.body_bones_[i].head;
+            if (p < 0 || size_t(p) >= i) { eng.body_Pb_[i] = eng.body_P_[i] + eng.body_R_[i] * ((*g)[i] - h); continue; }
+            const glm::mat3& Rp = eng.body_R_[size_t(p)];
+            const glm::vec3 beyond = eng.body_P_[i] - eng.body_P_[size_t(p)] - Rp * (h - eng.body_bones_[size_t(p)].head);
+            eng.body_Pb_[i] = eng.body_Pb_[size_t(p)] + Rp * ((*g)[i] - (*g)[size_t(p)]) + beyond;
         }
-    } else for (size_t i = 0; i < nb; ++i) body_Pb_[i] = body_P_[i];
+    } else for (size_t i = 0; i < nb; ++i) eng.body_Pb_[i] = eng.body_P_[i];
     // THE COLLARBONES' FLOOR ON THIS BODY (anim/shoulder_girdle.h; 2026-12-10, agent "shoulder"): this build's collarbone as the
     // pose has it before any reach - now, plus what the animator's reach turned the canonical one (clav_e0 - now) - less
     // clav_drop. build_fit's reaches turn it forward and up, never below that. `clav_ref`: that elevation (the grip log's drop).
@@ -1516,8 +1531,8 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
     float clav_floor[2] = { anim::girdle::kNoFloor, anim::girdle::kNoFloor }, clav_ref[2] = { 0.0f, 0.0f };
     for (int s = 0; s < 2; ++s) {
         if (!t_build_fit || kClav[s] < 0 || kUpArm[s] < 0 || size_t(std::max(kClav[s], kUpArm[s])) >= nb) continue;
-        const float e_clip = anim::girdle::elevation(body_P_[size_t(kUpArm[s])] - body_P_[size_t(kClav[s])]);
-        clav_ref[s] = anim::girdle::elevation(body_Pb_[size_t(kUpArm[s])] - body_Pb_[size_t(kClav[s])]) + (t_build_fit->clav_e0[s] - e_clip);
+        const float e_clip = anim::girdle::elevation(eng.body_P_[size_t(kUpArm[s])] - eng.body_P_[size_t(kClav[s])]);
+        clav_ref[s] = anim::girdle::elevation(eng.body_Pb_[size_t(kUpArm[s])] - eng.body_Pb_[size_t(kClav[s])]) + (t_build_fit->clav_e0[s] - e_clip);
         if (t_build_fit->clav_drop >= 0.0f) clav_floor[s] = clav_ref[s] - t_build_fit->clav_drop;
         const float lift = s == 1 ? t_build_fit->right_clav_lift : t_build_fit->clav_lift;
         if (lift >= 0.0f) clav_ceil[s] = clav_ref[s] + lift;
@@ -1531,17 +1546,17 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
     static const int kHips = body_bone("Hips");
     const bool seated = seat > 0.0f && kHips >= 0 && size_t(kHips) < nb && (g || std::abs(drawn - 1.0f) > 1e-3f);
     if (seated) {
-        const glm::vec3 d = build_fit::seat_shift(body_P_[size_t(kHips)], body_Pb_[size_t(kHips)], drawn, seat);
-        for (size_t i = 0; i < nb; ++i) body_Pb_[i] += d;
+        const glm::vec3 d = build_fit::seat_shift(eng.body_P_[size_t(kHips)], eng.body_Pb_[size_t(kHips)], drawn, seat);
+        for (size_t i = 0; i < nb; ++i) eng.body_Pb_[i] += d;
     }
-    lylog("seat", body_Pb_);
+    lylog("seat", eng.body_Pb_);
     // (VIBE_LOG_GRIP, the player's free arms: each wrist's place after every step of this chain - who moves them off the clip's)
     static const bool kLogArms = std::getenv("VIBE_LOG_GRIP") != nullptr;
-    const bool log_arms = kLogArms && t_player_body && t_build_fit && frame_number_ % 250 == 0 && t_build_fit->hand[0] <= 0.0f && t_build_fit->hand[1] <= 0.0f;
+    const bool log_arms = kLogArms && t_player_body && t_build_fit && eng.frame_number_ % 250 == 0 && t_build_fit->hand[0] <= 0.0f && t_build_fit->hand[1] <= 0.0f;
     glm::vec3 arm_mark[4][4]{};
     auto mark_arms = [&](int k) {
         static const int kJ[4] = { body_bone("LeftForeArm"), body_bone("LeftHand"), body_bone("RightForeArm"), body_bone("RightHand") };
-        if (log_arms) for (int i = 0; i < 4; ++i) if (kJ[i] >= 0 && size_t(kJ[i]) < nb) arm_mark[k][i] = body_Pb_[size_t(kJ[i])];
+        if (log_arms) for (int i = 0; i < 4; ++i) if (kJ[i] >= 0 && size_t(kJ[i]) < nb) arm_mark[k][i] = eng.body_Pb_[size_t(kJ[i])];
     };
     mark_arms(0);
     struct Fit { build_fit::Limbs L; std::vector<int> below[4], below_clav[2]; };
@@ -1551,17 +1566,17 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
             f.L.legs[1] = { body_bone("RightUpLeg"), body_bone("RightLeg"), body_bone("RightFoot") };
             f.L.arms[0] = { body_bone("LeftArm"), body_bone("LeftForeArm"), body_bone("LeftHand") };
             f.L.arms[1] = { body_bone("RightArm"), body_bone("RightForeArm"), body_bone("RightHand") };
-            for (size_t j = 0; j < body_bones_.size(); ++j)
+            for (size_t j = 0; j < eng.body_bones_.size(); ++j)
                 for (int k = 0; k < 4; ++k) {
                     const int e = k < 2 ? f.L.legs[k].end : f.L.arms[k - 2].end;
-                    for (int x = body_bones_[j].parent; x >= 0; x = body_bones_[size_t(x)].parent) if (x == e) { f.below[k].push_back(int(j)); break; }
+                    for (int x = eng.body_bones_[j].parent; x >= 0; x = eng.body_bones_[size_t(x)].parent) if (x == e) { f.below[k].push_back(int(j)); break; }
                 }
             // (the collarbones: a held hand beyond this body's arm is reached with them - build_fit.h Limbs::clav)
             f.L.clav[0] = body_bone("LeftShoulder"); f.L.clav[1] = body_bone("RightShoulder");
             for (int s = 0; s < 2; ++s)
                 if (f.L.clav[s] >= 0)
-                    for (size_t j = 0; j < body_bones_.size(); ++j)
-                        for (int x = body_bones_[j].parent; x >= 0; x = body_bones_[size_t(x)].parent) if (x == f.L.clav[s]) { f.below_clav[s].push_back(int(j)); break; }
+                    for (size_t j = 0; j < eng.body_bones_.size(); ++j)
+                        for (int x = eng.body_bones_[j].parent; x >= 0; x = eng.body_bones_[size_t(x)].parent) if (x == f.L.clav[s]) { f.below_clav[s].push_back(int(j)); break; }
             return f;
         }();
     if ((g || seated) && t_build_fit) {
@@ -1573,41 +1588,41 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
         // (a free arm round this body's own trunk, not the soldier's: build_fit.h Trunk - VIBE_NO_ARM_CLEAR=1: without, to compare)
         static const bool kArmClear = !std::getenv("VIBE_NO_ARM_CLEAR");
         static const int kSpine = body_bone("Spine"), kChest = body_bone("Spine2");
-        if (kArmClear && g && limb_guard_ && build > 0 && build < kPeopleBuilds) {
+        if (kArmClear && g && eng.limb_guard_ && build > 0 && build < kPeopleBuilds) {
             L.spine = kSpine; L.chest = kChest;
-            L.trunk_clip = &limb_guard_->trunk[0]; L.trunk_own = &limb_guard_->trunk[build];
+            L.trunk_clip = &eng.limb_guard_->trunk[0]; L.trunk_own = &eng.limb_guard_->trunk[build];
         }
         thread_local std::vector<glm::vec3> rest;
         rest.resize(nb);
-        for (size_t i = 0; i < nb; ++i) rest[i] = body_bones_[i].head;
-        build_fit::fit_pose(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, std::span<const glm::vec3>(body_P_.data(), nb), rest,
+        for (size_t i = 0; i < nb; ++i) rest[i] = eng.body_bones_[i].head;
+        build_fit::fit_pose(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, std::span<const glm::vec3>(eng.body_P_.data(), nb), rest,
                             g ? std::span<const glm::vec3>(g->data(), nb) : std::span<const glm::vec3>(rest), L, t_build_fit->hand, drawn, seat);
     }
     // NO LIMB INSIDE A BODY OR WHAT IT TOUCHES (people/limb_guard.cpp): the pose's turns and joints corrected in place
-    lylog("fit", body_Pb_);
+    lylog("fit", eng.body_Pb_);
     mark_arms(1);
-    if (limb_guard_pending_) limb_guard_apply(body_Pb_, build, limb_guard_pending_);
+    if (eng.limb_guard_pending_) eng.sys<LimbsSys>().limb_guard_apply(eng.body_Pb_, build, eng.limb_guard_pending_);
     // Keep an animated shoe from passing through a hard tread. Bend the
     // knee on its current plane and carry the toes with the ankle. Never
     // pull down a swinging foot or move the other leg to correct this one.
-    if (limb_guard_pending_) for (int s=0;s<2;++s) {
-        const auto floor = limb_guard_pending_->sole_floor[s];
+    if (eng.limb_guard_pending_) for (int s=0;s<2;++s) {
+        const auto floor = eng.limb_guard_pending_->sole_floor[s];
         if (std::max(floor.x,floor.y)<-1.f) continue;
         static const int toes[]{body_bone("LeftToeBase"),body_bone("RightToeBase")};
         const auto& leg = F.L.legs[s];
         if (size_t(leg.end)>=nb || size_t(toes[s])>=nb) continue;
         const auto sole = [&](size_t k) {
-            const float rest = g ? (*g)[k].y : body_bones_[k].head.y;
-            return body_Pb_[k].y-body_R_[k][1].y*rest;
+            const float rest = g ? (*g)[k].y : eng.body_bones_[k].head.y;
+            return eng.body_Pb_[k].y-eng.body_R_[k][1].y*rest;
         };
         const float lift = std::max(floor.x-sole(leg.end),floor.y-sole(toes[s]));
         if (lift>.003f) {
-            const glm::vec3 target = body_Pb_[leg.end]+glm::vec3(0,std::min(lift-.003f,.075f),0);
-            build_fit::reach(body_R_,body_Pb_,leg,target,1.f,F.below[s]);
+            const glm::vec3 target = eng.body_Pb_[leg.end]+glm::vec3(0,std::min(lift-.003f,.075f),0);
+            build_fit::reach(eng.body_R_,eng.body_Pb_,leg,target,1.f,F.below[s]);
         }
     }
     mark_arms(2);
-    lylog("guard", body_Pb_);
+    lylog("guard", eng.body_Pb_);
     // AN ARM THAT HANGS, HANGS BY THE SIDE (2026-12-10, agent "guns2"; the owner's tour: with empty hands the hero "stands in a stiff
     // A-pose"). Measured (VIBE_LOG_GRIP "free arms", the hero standing): the clip leaves his wrists 12.9 / 13.4 cm outside the hip
     // joints - at his sides; the fit's "arms round the trunk" took the left one to 17.0 and the limb guard to 22.2: 9 cm out, the
@@ -1615,20 +1630,20 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
     // capsule 4 cm, the trunk's slabs as wide as the cloth's widest) - where cloth just lies on cloth. A free arm whose wrist
     // hangs below the hips, the body standing, is brought back in: no further out than the clip had it plus 2 cm, or than the
     // pelvis' slab plus a hand (3.5 cm) - whichever is further out, so a broad body's hand is still not in its hip.
-    if (t_build_fit && limb_guard_ && seat <= 0.0f && build >= 0 && build < kPeopleBuilds && limb_guard_->trunk[build].ok && kHips >= 0 && size_t(kHips) < nb) {
+    if (t_build_fit && eng.limb_guard_ && seat <= 0.0f && build >= 0 && build < kPeopleBuilds && eng.limb_guard_->trunk[build].ok && kHips >= 0 && size_t(kHips) < nb) {
         static const bool kNoHang = std::getenv("VIBE_NO_ARM_HANG") != nullptr;      // VIBE_NO_ARM_HANG=1: a free hanging arm stays where the arm clearance and the limb guard pushed it (as before 2026-12-10, to compare)
         static const int kHand0[2] = { body_bone("LeftHand"), body_bone("RightHand") };
-        const glm::vec3 rx = glm::normalize(body_R_[size_t(kHips)] * glm::vec3(1.0f, 0.0f, 0.0f)), hp = body_Pb_[size_t(kHips)];
+        const glm::vec3 rx = glm::normalize(eng.body_R_[size_t(kHips)] * glm::vec3(1.0f, 0.0f, 0.0f)), hp = eng.body_Pb_[size_t(kHips)];
         for (int s = 0; s < 2 && !kNoHang; ++s) {
             const int hj = F.L.arms[s].end;
             if (hj < 0 || size_t(hj) >= nb || hj != kHand0[s] || t_build_fit->hand[s] > 0.0f) continue;
             const float sg = s == 0 ? -1.0f : 1.0f;
-            const glm::vec3 clip_w = body_P_[size_t(hj)] + (body_Pb_[size_t(kHips)] - body_P_[size_t(kHips)]);      // (the clip's wrist, carried with this body's hips)
-            const float d = sg * glm::dot(body_Pb_[size_t(hj)] - hp, rx), d_clip = sg * glm::dot(clip_w - hp, rx);
-            const float lim = std::max(d_clip + 0.02f, limb_guard_->trunk[build].a[0] + 0.035f);
-            const float low = glm::smoothstep(0.02f, 0.12f, hp.y + 0.05f - body_Pb_[size_t(hj)].y);      // (hanging: the wrist under the hips)
+            const glm::vec3 clip_w = eng.body_P_[size_t(hj)] + (eng.body_Pb_[size_t(kHips)] - eng.body_P_[size_t(kHips)]);      // (the clip's wrist, carried with this body's hips)
+            const float d = sg * glm::dot(eng.body_Pb_[size_t(hj)] - hp, rx), d_clip = sg * glm::dot(clip_w - hp, rx);
+            const float lim = std::max(d_clip + 0.02f, eng.limb_guard_->trunk[build].a[0] + 0.035f);
+            const float low = glm::smoothstep(0.02f, 0.12f, hp.y + 0.05f - eng.body_Pb_[size_t(hj)].y);      // (hanging: the wrist under the hips)
             if (d > lim && low > 0.0f)
-                build_fit::reach(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, F.L.arms[s], body_Pb_[size_t(hj)] - rx * (sg * (d - lim)), low, F.below[2 + s]);
+                build_fit::reach(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, F.L.arms[s], eng.body_Pb_[size_t(hj)] - rx * (sg * (d - lim)), low, F.below[2 + s]);
         }
     }
     // HUMAN JOINT RANGES (anim/joint_limits.h; 2026-12-08): the very last step on the pose that is drawn - after the look,
@@ -1644,11 +1659,11 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
     static const bool kHandHold = !std::getenv("VIBE_NO_HAND_HOLD");      // VIBE_NO_HAND_HOLD=1: the joint limits may take a held hand off its grip (as 2026-12-08, to compare)
     glm::vec3 held_p[2]{}; glm::mat3 held_r[2]{}; float held_w[2] = { 0.0f, 0.0f };
     static const int kGripFrom = std::getenv("VIBE_TEST_GRIP") ? std::atoi(std::getenv("VIBE_TEST_GRIP")) : 0;      // VIBE_TEST_GRIP=<frame>: held hands are kept on their grips only from that frame on (before / after pictures in one run, with VIBE_SHOT_SEQ)
-    if (kLimits && kHandHold && t_build_fit && int(frame_number_) >= kGripFrom)
+    if (kLimits && kHandHold && t_build_fit && int(eng.frame_number_) >= kGripFrom)
         for (int s = 0; s < 2; ++s) {
             const int hj = F.L.arms[s].end;
             if (hj < 0 || size_t(hj) >= nb || t_build_fit->hand[s] <= 0.0f) continue;
-            held_w[s] = std::min(t_build_fit->hand[s], 1.0f); held_p[s] = body_Pb_[size_t(hj)]; held_r[s] = body_R_[size_t(hj)];
+            held_w[s] = std::min(t_build_fit->hand[s], 1.0f); held_p[s] = eng.body_Pb_[size_t(hj)]; held_r[s] = eng.body_R_[size_t(hj)];
         }
     if (kLimits) {
         static const anim::limits::Joints J = [&] {
@@ -1671,19 +1686,19 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
         thread_local anim::limits::Scratch scratch;
         q.resize(nb);
         par.resize(nb);
-        for (size_t i = 0; i < nb; ++i) { q[i] = glm::normalize(glm::quat_cast(body_R_[i])); par[i] = body_bones_[i].parent; }
-        if (anim::limits::clamp_pose(q, std::span<glm::vec3>(body_Pb_.data(), nb), par, J, T, scratch))
-            for (size_t i = 0; i < nb; ++i) body_R_[i] = glm::mat3_cast(q[i]);
+        for (size_t i = 0; i < nb; ++i) { q[i] = glm::normalize(glm::quat_cast(eng.body_R_[i])); par[i] = eng.body_bones_[i].parent; }
+        if (anim::limits::clamp_pose(q, std::span<glm::vec3>(eng.body_Pb_.data(), nb), par, J, T, scratch))
+            for (size_t i = 0; i < nb; ++i) eng.body_R_[i] = glm::mat3_cast(q[i]);
         build_fit::Limbs Lh = F.L;              // (a collarbone the limits turned back helps again: build_fit.h Limbs::clav)
         for (int s = 0; s < 2; ++s) Lh.below_clav[s] = F.below_clav[s];
         for (int s = 0; s < 2; ++s) Lh.clav_floor[s] = clav_floor[s];
         for (int s = 0; s < 2; ++s) Lh.clav_ceil[s] = clav_ceil[s];
         for (int s = 0; s < 2; ++s)
-            if (held_w[s] > 0.0f) build_fit::clav_reach(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, Lh, s, glm::mix(body_Pb_[size_t(F.L.arms[s].end)], held_p[s], held_w[s]));
+            if (held_w[s] > 0.0f) build_fit::clav_reach(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, Lh, s, glm::mix(eng.body_Pb_[size_t(F.L.arms[s].end)], held_p[s], held_w[s]));
         for (int s = 0; s < 2; ++s)
-            if (held_w[s] > 0.0f) build_fit::hold(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, F.L.arms[s], held_p[s], held_r[s], held_w[s], F.below[2 + s]);
+            if (held_w[s] > 0.0f) build_fit::hold(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, F.L.arms[s], held_p[s], held_r[s], held_w[s], F.below[2 + s]);
     }
-    lylog("limits", body_Pb_);
+    lylog("limits", eng.body_Pb_);
     // THE ELBOWS WHERE THE FOREARMS LINE UP WITH A RIFLE'S HANDS (build_fit.h inline_elbow; 2026-12-10, agent "guns2"; the
     // owner: "The wrist for the machine gun is still wrong. Too much bent"): the hand is where the hold put it; this body's own
     // arm - other lengths from another shoulder than the canonical one the animator bent - is turned about its
@@ -1691,32 +1706,32 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
     if (t_build_fit && (t_build_fit->inl[0] > 0.0f || t_build_fit->inl[1] > 0.0f))
         for (int s = 0; s < 2; ++s) {
             const int hj = F.L.arms[s].end;
-            if (hj < 0 || size_t(hj) >= nb || t_build_fit->inl[s] <= 0.0f || t_build_fit->hand[s] <= 0.0f || !anim_set_.hand[s].ok) continue;
+            if (hj < 0 || size_t(hj) >= nb || t_build_fit->inl[s] <= 0.0f || t_build_fit->hand[s] <= 0.0f || !eng.anim_set_.hand[s].ok) continue;
             // (an arm a person has: the forearm's pronation and the upper arm's twist inside their ranges, then the two bones
             //  turned about themselves as that arm has them - build_fit.h ArmFrame, settle_arm)
             static const int kChest = body_bone("Spine2");
             if (kChest < 0 || size_t(kChest) >= nb) continue;
             const build_fit::Limb& arm = F.L.arms[s];
-            auto rest_of = [&](int j) { return g ? (*g)[size_t(j)] : body_bones_[size_t(j)].head; };
-            const build_fit::ArmFrame fr{ body_R_[size_t(hj)] * anim_set_.hand[s].a0, body_R_[size_t(hj)] * anim_set_.hand[s].n0, s == 0 ? -1.0f : 1.0f, body_R_[size_t(kChest)],
+            auto rest_of = [&](int j) { return g ? (*g)[size_t(j)] : eng.body_bones_[size_t(j)].head; };
+            const build_fit::ArmFrame fr{ eng.body_R_[size_t(hj)] * eng.anim_set_.hand[s].a0, eng.body_R_[size_t(hj)] * eng.anim_set_.hand[s].n0, s == 0 ? -1.0f : 1.0f, eng.body_R_[size_t(kChest)],
                                           t_own_view ? glm::vec3(0.0f) : rest_of(arm.mid) - rest_of(arm.root),
                                           !t_own_view ? t_build_fit->elbow_weight : 0.f };      // (the own view: the shoulder joint is the view's)
             const float k = t_build_fit->inl[s] * std::min(t_build_fit->hand[s], 1.0f);
-            build_fit::inline_elbow(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, arm, fr, t_build_fit->inl_top[s], k);
-            build_fit::settle_arm(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, arm, rest_of(arm.mid) - rest_of(arm.root), rest_of(arm.end) - rest_of(arm.mid), k);
+            build_fit::inline_elbow(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, arm, fr, t_build_fit->inl_top[s], k);
+            build_fit::settle_arm(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, arm, rest_of(arm.mid) - rest_of(arm.root), rest_of(arm.end) - rest_of(arm.mid), k);
         }
     // VIBE_LOG_AIMHEAD=1 (2026-12-12, agent "aimgrid5"): twice a second, the local player's head pitch on his chest after each
     // stage of the animator (AnimDebug::head_stage) and as drawn on this body (after the fit, the limb guard, the joint limits)
-    if (static const bool kLogHead = std::getenv("VIBE_LOG_AIMHEAD") != nullptr; kLogHead && t_player_body && body_animator_ && frame_number_ % 30 == 0) {
+    if (static const bool kLogHead = std::getenv("VIBE_LOG_AIMHEAD") != nullptr; kLogHead && t_player_body && eng.body_animator_ && eng.frame_number_ % 30 == 0) {
         static const int kS2 = body_bone("Spine2"), kNeckB = body_bone("Neck"), kHeadB = body_bone("Head");
         if (kS2 >= 0 && kHeadB >= 0 && kNeckB >= 0 && size_t(std::max({ kS2, kHeadB, kNeckB })) < nb) {
             auto pitch_on = [&](int a, int b) {
-                const glm::vec3 f = glm::transpose(body_R_[size_t(a)]) * (body_R_[size_t(b)] * glm::vec3(0.0f, 0.0f, -1.0f));
+                const glm::vec3 f = glm::transpose(eng.body_R_[size_t(a)]) * (eng.body_R_[size_t(b)] * glm::vec3(0.0f, 0.0f, -1.0f));
                 return glm::degrees(std::asin(glm::clamp(f.y, -1.0f, 1.0f)));
             };
-            const auto& hs = body_animator_->debug().head_stage;
+            const auto& hs = eng.body_animator_->debug().head_stage;
             log::infof("[aimhead] frame %llu aim %.2f: head on chest (deg, + up) - clip %+.1f, captured aim %+.1f, upper body %+.1f, shouldered %+.1f, animator out %+.1f; drawn: neck on chest %+.1f, head on chest %+.1f",
-                       static_cast<unsigned long long>(frame_number_), double(body_animator_->sight_weight()), double(hs[0]), double(hs[1]), double(hs[2]), double(hs[3]), double(hs[4]),
+                       static_cast<unsigned long long>(eng.frame_number_), double(eng.body_animator_->sight_weight()), double(hs[0]), double(hs[1]), double(hs[2]), double(hs[3]), double(hs[4]),
                        double(pitch_on(kS2, kNeckB)), double(pitch_on(kS2, kHeadB)));
         }
     }
@@ -1725,39 +1740,39 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
         static const int kHipL = body_bone("LeftUpLeg"), kHipR = body_bone("RightUpLeg"), kHj = body_bone("Hips"), kNk = body_bone("Neck");
         if (kHipL >= 0 && kHipR >= 0 && kHj >= 0 && kNk >= 0) {
             static const char* const kStep[4] = { "the clip on this body", "after the fit (arms round the trunk)", "after the limb guard", "after the joint limits" };
-            const glm::vec3 up = body_Pb_[size_t(kNk)] - body_Pb_[size_t(kHj)];
+            const glm::vec3 up = eng.body_Pb_[size_t(kNk)] - eng.body_Pb_[size_t(kHj)];
             log::infof("[grip] free arms frame %llu build %d: trunk leans %.1f deg back; elbows / wrists outside the hip joints (cm, left elbow, left wrist, right elbow, right wrist):",
-                       static_cast<unsigned long long>(frame_number_), build, double(glm::degrees(std::atan2(up.z, up.y))));
+                       static_cast<unsigned long long>(eng.frame_number_), build, double(glm::degrees(std::atan2(up.z, up.y))));
             for (int k = 0; k < 4; ++k)
-                log::infof("[grip]   %-38s %.1f %.1f %.1f %.1f", kStep[k], 100.0 * double(body_Pb_[size_t(kHipL)].x - arm_mark[k][0].x), 100.0 * double(body_Pb_[size_t(kHipL)].x - arm_mark[k][1].x),
-                           100.0 * double(arm_mark[k][2].x - body_Pb_[size_t(kHipR)].x), 100.0 * double(arm_mark[k][3].x - body_Pb_[size_t(kHipR)].x));
+                log::infof("[grip]   %-38s %.1f %.1f %.1f %.1f", kStep[k], 100.0 * double(eng.body_Pb_[size_t(kHipL)].x - arm_mark[k][0].x), 100.0 * double(eng.body_Pb_[size_t(kHipL)].x - arm_mark[k][1].x),
+                           100.0 * double(arm_mark[k][2].x - eng.body_Pb_[size_t(kHipR)].x), 100.0 * double(arm_mark[k][3].x - eng.body_Pb_[size_t(kHipR)].x));
         }
     }
     // THE SHOULDERS' DROP (VIBE_LOG_GRIP, every 250 frames, each body with a held hand): how far each collarbone sank under
     // the pose's own before any reach - the animator's (canonical skeleton) and as drawn on this body (after build_fit and the
     // joint limits). Degrees, + lower; the floor allows anim/shoulder_girdle.h kMaxDrop (about 3).
-    if (static const bool kLogGrip = std::getenv("VIBE_LOG_GRIP") != nullptr; kLogGrip && frame_number_ % 250 == 0 && t_build_fit &&
+    if (static const bool kLogGrip = std::getenv("VIBE_LOG_GRIP") != nullptr; kLogGrip && eng.frame_number_ % 250 == 0 && t_build_fit &&
         (t_build_fit->hand[0] > 0.0f || t_build_fit->hand[1] > 0.0f) && kClav[0] >= 0 && kClav[1] >= 0 && kUpArm[0] >= 0 && kUpArm[1] >= 0) {
         float da[2], dd[2];
         for (int s = 0; s < 2; ++s) {
-            da[s] = glm::degrees(t_build_fit->clav_e0[s] - anim::girdle::elevation(body_P_[size_t(kUpArm[s])] - body_P_[size_t(kClav[s])]));
-            dd[s] = glm::degrees(clav_ref[s] - anim::girdle::elevation(body_Pb_[size_t(kUpArm[s])] - body_Pb_[size_t(kClav[s])]));
+            da[s] = glm::degrees(t_build_fit->clav_e0[s] - anim::girdle::elevation(eng.body_P_[size_t(kUpArm[s])] - eng.body_P_[size_t(kClav[s])]));
+            dd[s] = glm::degrees(clav_ref[s] - anim::girdle::elevation(eng.body_Pb_[size_t(kUpArm[s])] - eng.body_Pb_[size_t(kClav[s])]));
         }
         log::infof("[grip] shoulders frame %llu build %d (hands held %.2f / %.2f, floor %s): collarbone drop left %.1f deg (animator %.1f), right %.1f deg (animator %.1f)",
-                   static_cast<unsigned long long>(frame_number_), build, double(t_build_fit->hand[0]), double(t_build_fit->hand[1]),
+                   static_cast<unsigned long long>(eng.frame_number_), build, double(t_build_fit->hand[0]), double(t_build_fit->hand[1]),
                    t_build_fit->clav_drop >= 0.0f ? "on" : "OFF", double(dd[0]), double(da[0]), double(dd[1]), double(da[1]));
     }
     // THE SUPPORT FINGERS CLOSED ON THE FORE-END WITH THIS BODY'S OWN FINGERS (build_fit.h wrap_fingers; 2026-12-10, agent
     // "grip4": the hero's fingertips ended up to 2 cm inside the gun - the animator closes them on the canonical skeleton's
     // shorter fingers). The last step on the hand: after the fit, the limits and the hold. VIBE_NO_FINGER_WRAP=1: without.
     static const bool kNoWrap = std::getenv("VIBE_NO_FINGER_WRAP") != nullptr;      // VIBE_NO_FINGER_WRAP=1: the support fingers as the animator closed them on the canonical skeleton, not again on the body's own fingers (as before 2026-12-10, to compare)
-    if (!kNoWrap && t_build_fit && t_build_fit->wrap.w > 0.0f && anim_set_.hand[0].ok) {
-        const anim::AnimationSet::Hand& H = anim_set_.hand[0];
+    if (!kNoWrap && t_build_fit && t_build_fit->wrap.w > 0.0f && eng.anim_set_.hand[0].ok) {
+        const anim::AnimationSet::Hand& H = eng.anim_set_.hand[0];
         thread_local std::vector<glm::vec3> at_rest;
         thread_local std::vector<int> par;
         par.resize(nb);
-        for (size_t i = 0; i < nb; ++i) par[i] = body_bones_[i].parent;
-        if (!g) { at_rest.resize(nb); for (size_t i = 0; i < nb; ++i) at_rest[i] = body_bones_[i].head; }
+        for (size_t i = 0; i < nb; ++i) par[i] = eng.body_bones_[i].parent;
+        if (!g) { at_rest.resize(nb); for (size_t i = 0; i < nb; ++i) at_rest[i] = eng.body_bones_[i].head; }
         const std::span<const glm::vec3> gs = g ? std::span<const glm::vec3>(g->data(), nb) : std::span<const glm::vec3>(at_rest.data(), nb);
         int fj[4][3];
         glm::vec3 tip[4];
@@ -1765,52 +1780,52 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
             for (int j = 0; j < 3; ++j) fj[f][j] = H.finger[f][j] < int(nb) ? H.finger[f][j] : -1;
             // (the last bone's tip on this build: the canonical one, as long as its middle bone is to the soldier's)
             const int a = fj[f][1], b = fj[f][2];
-            const float lc = a >= 0 && b >= 0 ? glm::distance(body_bones_[size_t(a)].head, body_bones_[size_t(b)].head) : 0.0f;
+            const float lc = a >= 0 && b >= 0 ? glm::distance(eng.body_bones_[size_t(a)].head, eng.body_bones_[size_t(b)].head) : 0.0f;
             tip[f] = H.tip[f] * (lc > 1e-4f ? glm::distance(gs[size_t(a)], gs[size_t(b)]) / lc : 1.0f);
         }
-        build_fit::wrap_fingers(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, gs, par, fj, tip, H.b0, t_build_fit->wrap);
+        build_fit::wrap_fingers(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, gs, par, fj, tip, H.b0, t_build_fit->wrap);
     }
     // THE FINGERTIPS ON WHAT THEY TOUCH WITH THIS BODY'S OWN FINGERS (2026-12-24, the DJ): the animator put the tips of the canonical
     // skeleton's hand on the knob; the drawn wrist went where that one's was, and longer or shorter fingers ended past it, in it or short of it.
     if (t_build_fit) for (int s = 0; s < 2; ++s) {
-        const float* w = t_build_fit->tip_w[s]; const anim::AnimationSet::Hand& H = anim_set_.hand[s];
+        const float* w = t_build_fit->tip_w[s]; const anim::AnimationSet::Hand& H = eng.anim_set_.hand[s];
         const int hj = F.L.arms[s].end, i3 = H.finger[0][2], m3 = H.finger[1][2], t2 = H.thumb[1], t3 = H.thumb[2];
         if (!w || !H.ok || hj < 0 || std::max({ hj, i3, m3, t2, t3 }) >= int(nb) || std::min({ i3, m3, t2, t3 }) < 0) continue;
-        const auto rest_at = [&](int j) { return g ? (*g)[size_t(j)] : body_bones_[size_t(j)].head; };
+        const auto rest_at = [&](int j) { return g ? (*g)[size_t(j)] : eng.body_bones_[size_t(j)].head; };
         const auto tip = [&](int f) {
-            const int a = H.finger[f][1], b = H.finger[f][2]; const float lc = glm::distance(body_bones_[size_t(a)].head, body_bones_[size_t(b)].head);
-            return body_Pb_[size_t(b)] + body_R_[size_t(b)] * (H.tip[f] * (lc > 1e-4f ? glm::distance(rest_at(a), rest_at(b)) / lc : 1.0f));
+            const int a = H.finger[f][1], b = H.finger[f][2]; const float lc = glm::distance(eng.body_bones_[size_t(a)].head, eng.body_bones_[size_t(b)].head);
+            return eng.body_Pb_[size_t(b)] + eng.body_R_[size_t(b)] * (H.tip[f] * (lc > 1e-4f ? glm::distance(rest_at(a), rest_at(b)) / lc : 1.0f));
         };
         const float touch = w[1] + w[2] + w[3]; if (touch < 0.02f) continue;
-        const glm::vec3 thumb = body_Pb_[size_t(t3)] + 0.8f * (body_Pb_[size_t(t3)] - body_Pb_[size_t(t2)]);
+        const glm::vec3 thumb = eng.body_Pb_[size_t(t3)] + 0.8f * (eng.body_Pb_[size_t(t3)] - eng.body_Pb_[size_t(t2)]);
         const glm::vec3 on = (w[1] * 0.5f * (tip(0) + thumb) + w[2] * 0.5f * (tip(0) + tip(1)) + w[3] * tip(0)) / touch;
         glm::vec3 by = (t_build_fit->tip_at[s] - on) * std::min(touch, 1.0f); const float l = glm::length(by); if (l > 0.10f) by *= 0.10f / l;
-        const glm::mat3 turn = body_R_[size_t(hj)];
-        build_fit::hold(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, F.L.arms[s], body_Pb_[size_t(hj)] + by, turn, 1.0f, F.below[2 + s]);
+        const glm::mat3 turn = eng.body_R_[size_t(hj)];
+        build_fit::hold(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, F.L.arms[s], eng.body_Pb_[size_t(hj)] + by, turn, 1.0f, F.below[2 + s]);
     }
-    body_rows_.resize(nb * 3);
+    eng.body_rows_.resize(nb * 3);
     for (size_t i = 0; i < nb; ++i) {
-        const glm::mat3& R = body_R_[i];
-        const glm::vec3 T = body_Pb_[i] - R * (g ? (*g)[i] : body_bones_[i].head);
-        body_rows_[i * 3 + 0] = glm::vec4(R[0][0], R[1][0], R[2][0], T.x);
-        body_rows_[i * 3 + 1] = glm::vec4(R[0][1], R[1][1], R[2][1], T.y);
-        body_rows_[i * 3 + 2] = glm::vec4(R[0][2], R[1][2], R[2][2], T.z);
+        const glm::mat3& R = eng.body_R_[i];
+        const glm::vec3 T = eng.body_Pb_[i] - R * (g ? (*g)[i] : eng.body_bones_[i].head);
+        eng.body_rows_[i * 3 + 0] = glm::vec4(R[0][0], R[1][0], R[2][0], T.x);
+        eng.body_rows_[i * 3 + 1] = glm::vec4(R[0][1], R[1][1], R[2][1], T.y);
+        eng.body_rows_[i * 3 + 2] = glm::vec4(R[0][2], R[1][2], R[2][2], T.z);
     }
     // A METAHUMAN (engine/mh_people.h): its own joints beyond the canonical ones - the spine's and the neck's between
     // them, the twist joints, the metacarpals - from this pose, in the rows after the look block and the wounds
-    if (const int mh = mh_of_build(build); mh >= 0 && g && people_->mh_ok[mh]) {
-        const mhp::Rig& rig = people_->mh_rig[mh];
+    if (const int mh = mh_of_build(build); mh >= 0 && g && eng.people_->mh_ok[mh]) {
+        const mhp::Rig& rig = eng.people_->mh_rig[mh];
         size_t rows = nb;
         for (const mhp::Extra& e : rig.extras) rows = std::max(rows, size_t(e.row) + 1);
         rows = std::min<size_t>(rows, kSkinBones);
-        body_rows_.resize(rows * 3, glm::vec4(0.0f));        // (rows 62..65: the look block and wounds, written when drawn)
+        eng.body_rows_.resize(rows * 3, glm::vec4(0.0f));        // (rows 62..65: the look block and wounds, written when drawn)
         thread_local std::vector<int> parents;
         parents.resize(nb);
-        for (size_t i = 0; i < nb; ++i) parents[i] = body_bones_[i].parent;
-        mhp::extra_rows(rig, std::span<const glm::mat3>(body_R_.data(), nb), std::span<const glm::vec3>(body_Pb_.data(), nb),
-                        std::span<const glm::vec3>(g->data(), nb), parents, body_rows_);
+        for (size_t i = 0; i < nb; ++i) parents[i] = eng.body_bones_[i].parent;
+        mhp::extra_rows(rig, std::span<const glm::mat3>(eng.body_R_.data(), nb), std::span<const glm::vec3>(eng.body_Pb_.data(), nb),
+                        std::span<const glm::vec3>(g->data(), nb), parents, eng.body_rows_);
         // SWAY (people/sway_people.cpp): the chain bones of its loose cloth and long hair, in the rows after those
-        sway_rows(build, body_rows_);
+        eng.sys<LimbsSys>().sway_rows(build, eng.body_rows_);
     }
     // THE SLEEVE IN THE PLAYER'S OWN VIEW (build_fit.h cuff_radius / thin_row; 2026-12-10, agent "grip4"; the owner: "fix the
     // grip and sleeve"). Seen from 30 - 40 cm, a sleeve's cuff hid the support hand and filled the lower left of the picture.
@@ -1821,39 +1836,39 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
     // (2026-12-10, agent "guns3"; the owner, playing: "the underarm is very thin and not really having a strong grip on the
     //  weapon". With the own-eyes body - its cuffs end 2.5 cm short of the wrists, commit 0c21e9f2 - the trim made the forearm
     //  a stick. OFF by default now: the forearm at its own thickness, the shortened cuff alone shows the wrist. VIBE_FP_CUFF=0.028: as before.)
-    if (t_own_view && limb_guard_ && build >= 0 && build < kPeopleBuilds && limb_guard_->cuff[build] > 0.0f) {
+    if (t_own_view && eng.limb_guard_ && build >= 0 && build < kPeopleBuilds && eng.limb_guard_->cuff[build] > 0.0f) {
         static const float kFpCuff = env_float("VIBE_FP_CUFF", 0.0f);      // VIBE_FP_CUFF=<m>: in first person the own forearms are made no thicker than this near the wrist (0: as made - the default since 2026-12-10; 0.028 as before)
-        const float k = kFpCuff > 0.0f ? std::clamp(kFpCuff / limb_guard_->cuff[build], 0.6f, 1.0f) : 1.0f;
+        const float k = kFpCuff > 0.0f ? std::clamp(kFpCuff / eng.limb_guard_->cuff[build], 0.6f, 1.0f) : 1.0f;
         const int mh = mh_of_build(build);
         for (const char* s : { "Left", "Right" }) {
             if (k > 0.999f) break;
             const int fa = body_bone((std::string(s) + "ForeArm").c_str()), hd = body_bone((std::string(s) + "Hand").c_str());
             if (fa < 0 || hd < 0 || size_t(std::max(fa, hd)) >= nb) continue;
-            const glm::vec3 c = body_Pb_[size_t(fa)], d = body_Pb_[size_t(hd)] - c;
-            build_fit::thin_row(&body_rows_[size_t(fa) * 3], c, d, k);
-            if (mh >= 0 && g && people_->mh_ok[mh])
-                for (const mhp::Extra& e : people_->mh_rig[mh].extras)
-                    if (e.a == fa && e.kind != mhp::Kind::Slerp && size_t(e.row) * 3 + 2 < body_rows_.size()) build_fit::thin_row(&body_rows_[size_t(e.row) * 3], c, d, k);
+            const glm::vec3 c = eng.body_Pb_[size_t(fa)], d = eng.body_Pb_[size_t(hd)] - c;
+            build_fit::thin_row(&eng.body_rows_[size_t(fa) * 3], c, d, k);
+            if (mh >= 0 && g && eng.people_->mh_ok[mh])
+                for (const mhp::Extra& e : eng.people_->mh_rig[mh].extras)
+                    if (e.a == fa && e.kind != mhp::Kind::Slerp && size_t(e.row) * 3 + 2 < eng.body_rows_.size()) build_fit::thin_row(&eng.body_rows_[size_t(e.row) * 3], c, d, k);
         }
     }
-    if (keep) *keep = body_rows_;
-    return body_push_rows(body_rows_);
+    if (keep) *keep = eng.body_rows_;
+    return body_push_rows(eng.body_rows_);
 }
 
-int VulkanEngine::body_push_rows(const std::vector<glm::vec4>& rows) {
-    if (!body_palette_map_ || rows.empty() || body_palette_used_ >= kSkinCharacters) return -1;
-    const uint32_t slot = frame_number_ % kPaletteSlots;
-    const uint32_t first = (slot * kSkinCharacters + body_palette_used_++) * kPaletteStride;
-    std::memcpy(body_palette_map_ + first, rows.data(), std::min<size_t>(rows.size(), kSkinBones * 3) * sizeof(glm::vec4));
+int BodySys::body_push_rows(const std::vector<glm::vec4>& rows) {
+    if (!eng.body_palette_map_ || rows.empty() || eng.body_palette_used_ >= kSkinCharacters) return -1;
+    const uint32_t slot = eng.frame_number_ % kPaletteSlots;
+    const uint32_t first = (slot * kSkinCharacters + eng.body_palette_used_++) * kPaletteStride;
+    std::memcpy(eng.body_palette_map_ + first, rows.data(), std::min<size_t>(rows.size(), kSkinBones * 3) * sizeof(glm::vec4));
     return int(first);
 }
 
 // Which of the soldier's meshes a character at `pos` (its eye) is drawn with: by its height on
 // screen, with a margin against flipping back and forth at a boundary.
-int VulkanEngine::body_mesh_lod(glm::vec3 pos, int previous) const {
-    const float tan_half = current_frame_view_.proj[1][1] != 0.0f ? 1.0f / std::abs(current_frame_view_.proj[1][1]) : 0.7f;
-    const float dist = std::max(glm::length(pos - current_frame_view_.eye_pos), 0.1f);
-    const float px = 1.8f / (dist * tan_half) * 0.5f * float(swapchain_extent_.height);
+int BodySys::body_mesh_lod(glm::vec3 pos, int previous) const {
+    const float tan_half = eng.current_frame_view_.proj[1][1] != 0.0f ? 1.0f / std::abs(eng.current_frame_view_.proj[1][1]) : 0.7f;
+    const float dist = std::max(glm::length(pos - eng.current_frame_view_.eye_pos), 0.1f);
+    const float px = 1.8f / (dist * tan_half) * 0.5f * float(eng.swapchain_extent_.height);
     // full above 300 px, the middle one above 100
     const float up = 1.12f, down = 0.89f;
     int lod = px > 300.0f ? 0 : px > 100.0f ? 1 : 2;
@@ -1901,99 +1916,99 @@ static void people_check(uint32_t person, uint8_t dress, const PersonLook& L, in
     if ((++calls & 0xFFFu) == 0 && n_drawn != last_said) { last_said = n_drawn; log::infof("[castcheck] %d people drawn so far, %d with a fault", n_drawn, n_fault); }
 }
 
-void VulkanEngine::draw_player_body(
+void BodySys::draw_player_body(
 VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
-    if (!mp_->draw && !body_drawn_) return;
-    const int palette = mp_->draw ? mp_->draw->palette : body_palette_;
-    const int palette_prev = mp_->draw ? mp_->draw->palette_prev : body_palette_prev_;
-    if (palette < 0 || !skin_pipeline()) return;
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skin_pipeline());
+    if (!eng.mp_->draw && !eng.body_drawn_) return;
+    const int palette = eng.mp_->draw ? eng.mp_->draw->palette : eng.body_palette_;
+    const int palette_prev = eng.mp_->draw ? eng.mp_->draw->palette_prev : eng.body_palette_prev_;
+    if (palette < 0 || !eng.skin_pipeline()) return;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.skin_pipeline());
     // Which mesh: the player's own body is always the full one; others by their size on screen.
     static const int kForceMesh = std::getenv("VIBE_MESH_LOD") ? std::atoi(std::getenv("VIBE_MESH_LOD")) : -1;
-    int lod = kForceMesh >= 0 ? kForceMesh : (mp_->draw ? mp_->draw->mesh_lod : 0);
+    int lod = kForceMesh >= 0 ? kForceMesh : (eng.mp_->draw ? eng.mp_->draw->mesh_lod : 0);
     lod = glm::clamp(lod, 0, kBodyLods - 1);
     auto level = [&](const SkinMesh* set) -> const SkinMesh* {
         if (set->detail_slot && lod<=1) {
-            auto& d=people_->detail[set->detail_slot-1];
+            auto& d=eng.people_->detail[set->detail_slot-1];
             d.used=glfwGetTime();
             if (!set->rest.vertex_buffer) {
-                people_->streaming=true;
+                eng.people_->streaming=true;
                 d.demand=std::max(d.demand,2-lod);
             }
         }
         const int chosen=startup::resident_level(set,kBodyLods,lod);
         return chosen<0 ? nullptr : set+chosen;
     };
-    const SkinMesh* body = level(body_lod_);
+    const SkinMesh* body = level(eng.body_lod_);
     // The head: on everybody but the player himself (who looks out of it).
     static const bool t_entry_cam = std::getenv("VIBE_TEST_ENTRY_CAM") != nullptr, t_ride_cam = std::getenv("VIBE_TEST_RIDE_CAM") != nullptr;   // (read once: this runs every frame)
-    const SkinMesh* head = (mp_->draw || body_front_ || (car_entry_busy() ? t_entry_cam : (body_seated_ && !jeep_cockpit() && !boat_cockpit() && (jeep_ride_ < 0 || t_ride_cam)))) ? level(head_lod_) : nullptr;      // (and on the driver, seen from behind the car - not from his own seat)
+    const SkinMesh* head = (eng.mp_->draw || eng.body_front_ || (eng.sys<CarSeatsSys>().car_entry_busy() ? t_entry_cam : (eng.body_seated_ && !eng.sys<CarSeatsSys>().jeep_cockpit() && !eng.sys<SpeedboatsSys>().boat_cockpit() && (eng.jeep_ride_ < 0 || t_ride_cam)))) ? level(eng.head_lod_) : nullptr;      // (and on the driver, seen from behind the car - not from his own seat)
     // PEOPLE (below): somebody of the NPC world is somebody - an outfit, a face, hair, headgear.
-    const bool person = mp_->draw && mp_->draw->person != 0 && people_ && people_->ok;
-    PersonLook look = person ? people_look(mp_->draw->person, mp_->draw->dress) : people_soldier_look();
+    const bool person = eng.mp_->draw && eng.mp_->draw->person != 0 && eng.people_ && eng.people_->ok;
+    PersonLook look = person ? people_look(eng.mp_->draw->person, eng.mp_->draw->dress) : people_soldier_look();
     const SkinMesh* extra[2] = { nullptr, nullptr };
     // A METAHUMAN (engine/mh_people.h): by the build it was posed on - somebody of the NPC world, a player who chose one,
     // the local player's own body (player_mh). Its body in its outfit, its head and its hair; the colours of its look.
-    const int pbuild = mp_->draw ? int(mp_->draw->build) : player_build_;
-    const int mh = people_ ? mh_of_build(pbuild) : -1;
-    if (mh >= 0 && people_->mh_ok[mh]) {
-        if (!person) look = people_mh_player_look(mh, mp_->draw ? int(mp_->draw->outfit) : player_outfit_now());      // (a player: drawn at the soldier's size - the eyes at the camera; in the outfit he chose)
+    const int pbuild = eng.mp_->draw ? int(eng.mp_->draw->build) : eng.player_build_;
+    const int mh = eng.people_ ? mh_of_build(pbuild) : -1;
+    if (mh >= 0 && eng.people_->mh_ok[mh]) {
+        if (!person) look = people_mh_player_look(mh, eng.mp_->draw ? int(eng.mp_->draw->outfit) : player_outfit_now());      // (a player: drawn at the soldier's size - the eyes at the camera; in the outfit he chose)
         // The portrait landmarks are in the export's metres. Send the actual
         // vertex scale to both shaders. Negative values identify special kit.
-        if (look.row[4].w >= 0.f) look.row[4].w = body_scale_;
+        if (look.row[4].w >= 0.f) look.row[4].w = eng.body_scale_;
         // Request only the worn outfit. Its default body is a fallback.
         const int outfit=look.mh==mh ? look.outfit : kOutfitTee;
-        const SkinMesh* worn=level(people_->bodies[pbuild][outfit]);
-        if (!worn && outfit!=kOutfitTee) worn=level(people_->bodies[pbuild][kOutfitTee]);
+        const SkinMesh* worn=level(eng.people_->bodies[pbuild][outfit]);
+        if (!worn && outfit!=kOutfitTee) worn=level(eng.people_->bodies[pbuild][kOutfitTee]);
         if (worn) body=worn;
         const bool own_view = head == nullptr;      // (the player's own eyes: no head, no hair)
-        head = own_view ? nullptr : level(people_->mh_head[mh]);
-        extra[0] = own_view ? nullptr : level(people_->mh_hair[mh]);
+        head = own_view ? nullptr : level(eng.people_->mh_head[mh]);
+        extra[0] = own_view ? nullptr : level(eng.people_->mh_hair[mh]);
         // Thin back cards lose scalp coverage before the face can drop a level.
-        if (!own_view && look.female && lod > 0 && people_->mh_hair[mh][lod-1].rest.vertex_buffer)
-            extra[0] = &people_->mh_hair[mh][lod-1];
+        if (!own_view && look.female && lod > 0 && eng.people_->mh_hair[mh][lod-1].rest.vertex_buffer)
+            extra[0] = &eng.people_->mh_hair[mh][lod-1];
         // (an outfit with a hat: the hair that is left under it - none where the hat covers it all)
-        if (const int oi = look.mh == mh ? mh_outfit_of_slot(look.outfit) : 0; !own_view && oi >= 1 && size_t(oi - 1) < people_->mh_rig[mh].outfits.more.size() &&
-                                                                                 people_->mh_rig[mh].outfits.more[size_t(oi - 1)].hat)
-            if (const auto* covered = level(people_->mh_hat_hair[mh][oi - 1])) extra[0] = covered;
+        if (const int oi = look.mh == mh ? mh_outfit_of_slot(look.outfit) : 0; !own_view && oi >= 1 && size_t(oi - 1) < eng.people_->mh_rig[mh].outfits.more.size() &&
+                                                                                 eng.people_->mh_rig[mh].outfits.more[size_t(oi - 1)].hat)
+            if (const auto* covered = level(eng.people_->mh_hat_hair[mh][oi - 1])) extra[0] = covered;
         // (his own eyes, his first outfit: the body whose sleeves end short of the wrists. VIBE_NO_FP_BODY=1: the body everybody sees)
         static const bool kNoFpBody = std::getenv("VIBE_NO_FP_BODY") != nullptr;      // VIBE_NO_FP_BODY=1: the player's own view draws the body everybody sees, not the one with the sleeves' ends pulled back (mh_<who>_body_fp_lod0)
-        if (fpbody::use_own_eyes_body(own_view, mp_->draw != nullptr, people_->mh_body_fp[mh].index_count != 0, look.mh == mh && look.outfit != kOutfitTee, kNoFpBody)) body = &people_->mh_body_fp[mh];      // (engine/fp_body.h: one rule, tested)
+        if (fpbody::use_own_eyes_body(own_view, eng.mp_->draw != nullptr, eng.people_->mh_body_fp[mh].index_count != 0, look.mh == mh && look.outfit != kOutfitTee, kNoFpBody)) body = &eng.people_->mh_body_fp[mh];      // (engine/fp_body.h: one rule, tested)
     } else if (person) {
         // (the build its pose was put on: the same choice, made when it was posed)
-        const int build = mp_->draw->build;
-        if (build > 0 || look.outfit > 0) if (const SkinMesh* b = level(people_->bodies[build][look.outfit])) body = b;
-        if (const SkinMesh* h = level(people_->heads[look.head])) head = h;
-        if (look.hair) extra[0] = level(people_->hair[look.head]);
-        if (look.gear == 1) extra[1] = level(people_->helmet);
-        else if (look.gear == 2) extra[1] = level(people_->cap[look.head]);
+        const int build = eng.mp_->draw->build;
+        if (build > 0 || look.outfit > 0) if (const SkinMesh* b = level(eng.people_->bodies[build][look.outfit])) body = b;
+        if (const SkinMesh* h = level(eng.people_->heads[look.head])) head = h;
+        if (look.hair) extra[0] = level(eng.people_->hair[look.head]);
+        if (look.gear == 1) extra[1] = level(eng.people_->helmet);
+        else if (look.gear == 2) extra[1] = level(eng.people_->cap[look.head]);
     }
     if (!body) return;
-    const int piece = mp_->draw ? mp_->draw->piece_drawn : 0;      // (a limb that came off, people/gore.cpp: the body's mesh alone)
+    const int piece = eng.mp_->draw ? eng.mp_->draw->piece_drawn : 0;      // (a limb that came off, people/gore.cpp: the body's mesh alone)
     if (piece) { head = nullptr; extra[0] = extra[1] = nullptr; }
-    const bool cap=!piece && mp_->draw && mp_->draw->corpse && mp_->draw->head_damage.gone();
+    const bool cap=!piece && eng.mp_->draw && eng.mp_->draw->corpse && eng.mp_->draw->head_damage.gone();
     if (cap) extra[0]=extra[1]=nullptr;
-    if (person) people_check(mp_->draw->person, mp_->draw->dress, look, pbuild);
+    if (person) people_check(eng.mp_->draw->person, eng.mp_->draw->dress, look, pbuild);
     // the look block: six rows after the bones in this character's region (shaders/people.glsl)
-    if (body_palette_map_) std::memcpy(body_palette_map_ + size_t(palette) + kLookRow, look.row, sizeof(look.row));
+    if (eng.body_palette_map_) std::memcpy(eng.body_palette_map_ + size_t(palette) + kLookRow, look.row, sizeof(look.row));
     // its wounds (avatar_wound): where each is now - its bone's row of this pose - and how old
     static_assert(kWoundRow + 6 <= kSkinBones * 3, "the palette region holds the wounds");
-    if (body_palette_map_) {
+    if (eng.body_palette_map_) {
         glm::vec4 w[kBodyWounds*2];
-        const bool fallen=mp_->draw && mp_->draw->corpse;
+        const bool fallen=eng.mp_->draw && eng.mp_->draw->corpse;
         for (glm::vec4& x : w) x = glm::vec4(0.0f, 0.0f, 0.0f, -1.0f);
-        if (mp_->draw) {
+        if (eng.mp_->draw) {
             const double now = now_ms() * 0.001;
             for (size_t k = 0; k < (fallen ? kBodyWounds : 3u); ++k) {
-                const MpAvatar::Wound& wd = mp_->draw->wounds[k];
-                if (wd.bone < 0 || size_t(wd.bone) >= body_bones_.size()) continue;
-                const glm::vec4* r = body_palette_map_ + size_t(palette) + size_t(wd.bone) * 3;
+                const MpAvatar::Wound& wd = eng.mp_->draw->wounds[k];
+                if (wd.bone < 0 || size_t(wd.bone) >= eng.body_bones_.size()) continue;
+                const glm::vec4* r = eng.body_palette_map_ + size_t(palette) + size_t(wd.bone) * 3;
                 const glm::vec3 c(glm::dot(glm::vec3(r[0]), wd.c) + r[0].w, glm::dot(glm::vec3(r[1]), wd.c) + r[1].w, glm::dot(glm::vec3(r[2]), wd.c) + r[2].w);
                 const glm::vec3 n(glm::dot(glm::vec3(r[0]), wd.n), glm::dot(glm::vec3(r[1]), wd.n), glm::dot(glm::vec3(r[2]), wd.n));
                 // (the way its blood runs: down as the body is now, slower to follow the longer it has bled - packed over the age, people.glsl)
                 const float age = float(std::clamp(now - wd.born, 0.0, 1000.0));
                 const glm::mat3 R(glm::vec3(r[0].x, r[1].x, r[2].x), glm::vec3(r[0].y, r[1].y, r[2].y), glm::vec3(r[0].z, r[1].z, r[2].z));
-                const glm::vec3 fall = glm::transpose(R) * (glm::transpose(glm::mat3(mp_->draw->model)) * glm::vec3(0.0f, -1.0f, 0.0f));
+                const glm::vec3 fall = glm::transpose(R) * (glm::transpose(glm::mat3(eng.mp_->draw->model)) * glm::vec3(0.0f, -1.0f, 0.0f));
                 const float follow = wd.run_age > 0.0f ? std::clamp((age - wd.run_age) * 1.6f / (1.0f + age), 0.0f, 1.0f) : 1.0f;
                 wd.run = glm::mix(wd.run, fall, follow); wd.run_age = std::max(age, 1e-3f);
                 glm::vec3 t = R * wd.run;
@@ -2005,8 +2020,8 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
                 w[k * 2 + 1] = glm::vec4(n, wd.size);
             }
         }
-        if (fallen) gore_stumps(*mp_->draw, w, int(kBodyWounds));
-        auto* rows=body_palette_map_+size_t(palette);
+        if (fallen) eng.sys<InjurySys>().gore_stumps(*eng.mp_->draw, w, int(kBodyWounds));
+        auto* rows=eng.body_palette_map_+size_t(palette);
         std::memcpy(rows+kWoundRow,w,6*sizeof(*w));
         // Extra slots follow all bones including cloth and hair chains.
         if (fallen) std::memcpy(rows+kSkinBones*3,w+6,sizeof(w)-6*sizeof(*w));
@@ -2018,37 +2033,37 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
         const VkDeviceSize offs[2] = { 0, 0 };
         vkCmdBindVertexBuffers(cmd, 0, 2, streams, offs);
         vkCmdBindIndexBuffer(cmd, m.rest.index_buffer, 0, VK_INDEX_TYPE_UINT32);
-        if (!chr_occl_draw(cmd, mp_->draw, k, m.index_count))
+        if (!eng.chr_occl_draw(cmd, eng.mp_->draw, k, m.index_count))
             vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
     };
     PushConstants pc{};
     // (somebody taller or broader than the soldier: the whole body, from the feet)
     // (a body that fell has the build in its pose already: corpse_spawn)
-    const bool built_in = mp_->draw && mp_->draw->corpse;
+    const bool built_in = eng.mp_->draw && eng.mp_->draw->corpse;
     const glm::mat4 build = built_in ? glm::mat4(1.0f) : glm::scale(glm::mat4(1.0f), glm::vec3(look.width, look.height, look.width));
-    const glm::mat4 bm = (mp_->draw ? mp_->draw->model : body_model_) * build;
+    const glm::mat4 bm = (eng.mp_->draw ? eng.mp_->draw->model : eng.body_model_) * build;
     // `vp` is relative to `cam` (draw_viewmodel): so is the matrix it multiplies; the lighting keeps the world one.
     glm::mat4 bm_rel = bm;
     bm_rel[3] = glm::vec4(glm::vec3(bm[3]) - cam, 1.0f);
     pc.mvp = vp * bm_rel;
     pc.model = bm;
     pc.prev_mvp = pc.mvp;                  // rides on the camera: no motion vectors
-    if (mp_->draw) {
+    if (eng.mp_->draw) {
         // Another player: a real object in the world, with real motion.
-        if (prev_view_proj_valid_) {
-            pc.prev_mvp = prev_view_proj_ * mp_->draw->prev_model * build;
+        if (eng.prev_view_proj_valid_) {
+            pc.prev_mvp = eng.prev_view_proj_ * eng.mp_->draw->prev_model * build;
             // (2026-12-12: where it WAS on the screen, made as it was drawn then - relative to last frame's eye, state/rel_view.h.
             //  The line above lets the eye's and the body's kilometres cancel in floats: up to a pixel off, another way every
             //  frame - seen from a metre in the moving bus the upscaler never settled, the skin and the cloth stayed grainy)
-            const RelView& rv = rel_view(uint64_t(frame_number_), current_frame_view_.proj, current_frame_view_.view, current_frame_view_.inv_view, current_frame_view_.eye_pos, story_active());
+            const RelView& rv = rel_view(uint64_t(eng.frame_number_), eng.current_frame_view_.proj, eng.current_frame_view_.view, eng.current_frame_view_.inv_view, eng.current_frame_view_.eye_pos, eng.sys<StorySys>().story_active());
             if (rv.prev_ok && vp == rv.vp && cam == rv.cam) {
-                glm::mat4 pm = mp_->draw->prev_model * build;
+                glm::mat4 pm = eng.mp_->draw->prev_model * build;
                 pm[3] = glm::vec4(glm::vec3(pm[3]) - rv.prev_cam, 1.0f);
                 pc.prev_mvp = rv.prev_vp * pm;
             }
         }
     } else {
-        pc.prev_mvp = current_frame_view_.camera_fixed_previous(pc.mvp);
+        pc.prev_mvp = eng.current_frame_view_.camera_fixed_previous(pc.mvp);
     }
     pc.color = glm::vec4(1.0f);
     pc.emissive = glm::vec4(0.0f);
@@ -2056,38 +2071,38 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     // (.z: this character's first palette row - the fragment finds its look block there)
     // Stay inside the neutral (-.5, .5) texture flags range. All skinned parts
     // including the face and hair share the same rest-space scorch pattern.
-    pc.tex_params = glm::vec4(float(kTexSoldier), -8.0f, float(palette), built_in ? -.125f - .25f * mp_->draw->cabin_char : 0.f);
+    pc.tex_params = glm::vec4(float(kTexSoldier), -8.0f, float(palette), built_in ? -.125f - .25f * eng.mp_->draw->cabin_char : 0.f);
     // .y: first palette row; .z: 1 + last frame's (cube_skin.vert: the limbs' own motion)
     // (.x: the face's expression, packed and NEGATIVE - cube_skin.vert shapes the mouth, the cheeks and the brows by it; 0 = none)
-    pc.grass_params = glm::vec4(mp_->draw && mh < 0 ? -mp_->draw->face_pack : 0.0f,      // (a MetaHuman: no hand-made pushes - other landmarks; its jaw and lids are joints)
+    pc.grass_params = glm::vec4(eng.mp_->draw && mh < 0 ? -eng.mp_->draw->face_pack : 0.0f,      // (a MetaHuman: no hand-made pushes - other landmarks; its jaw and lids are joints)
                                  float(palette), palette_prev >= 0 ? float(palette_prev + 1) : 0.0f, 0.0f);
     if (cap) pc.grass_params.x=float(body_bone("Head")+1);
-    vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+    vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     draw_mesh(*body, piece ? 4u : 0u);
     // (a full-detail head among the nearest faces: its face shapes - .w = 1 + its first vec4 in the shapes' output; face_morph.cpp)
     // (the player's own head, seen in a talk: it speaks - its slot goes by kOwnFaceId, people/face_morph.cpp)
-    const uint32_t face_id = mp_->draw ? (mp_->draw->own ? kOwnFaceId : (person ? mp_->draw->id : 0u)) : 0u;
+    const uint32_t face_id = eng.mp_->draw ? (eng.mp_->draw->own ? kOwnFaceId : (person ? eng.mp_->draw->id : 0u)) : 0u;
     if (cap && head) {
         pc.tex_params.w=-.45f;
         pc.grass_params.x=0.f;
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     }
-    const float fm_w = (face_id && head && !cap) ? face_morph_gp_w(face_id, head) : 0.0f;      // (an old head's level 0; a MetaHuman's level 0 or 1)
-    if (fm_w > 0.0f) { pc.grass_params.w = fm_w; vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
+    const float fm_w = (face_id && head && !cap) ? eng.sys<FacesSys>().face_morph_gp_w(face_id, head) : 0.0f;      // (an old head's level 0; a MetaHuman's level 0 or 1)
+    if (fm_w > 0.0f) { pc.grass_params.w = fm_w; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     if (head) draw_mesh(*head, 1u);
-    if (fm_w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
+    if (fm_w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     // (a shaped MetaHuman's facial hair follows its face: the hair draw reads the head's deltas at the skin its cards grow from)
-    const float hair_w = (fm_w > 0.0f && mh >= 0 && extra[0]) ? face_morph_gp_w(face_id, extra[0]) : 0.0f;
+    const float hair_w = (fm_w > 0.0f && mh >= 0 && extra[0]) ? eng.sys<FacesSys>().face_morph_gp_w(face_id, extra[0]) : 0.0f;
     for (uint32_t xi = 0; xi < 2; ++xi) {
         if (!extra[xi]) continue;
-        if (xi == 0 && hair_w > 0.0f) { pc.grass_params.w = hair_w; vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
+        if (xi == 0 && hair_w > 0.0f) { pc.grass_params.w = hair_w; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
         draw_mesh(*extra[xi], 2u + xi);
-        if (xi == 0 && hair_w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
+        if (xi == 0 && hair_w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     }
     // Test hook: VIBE_BODY_CROWD=<n> draws the local body n more times in a block ahead
     // (the same pose): what n skinned characters cost the GPU (gpu-passes: w_viewmodel).
     static const int kCrowd = std::getenv("VIBE_BODY_CROWD") ? std::atoi(std::getenv("VIBE_BODY_CROWD")) : 0;
-    if (kCrowd > 0 && !mp_->draw) {
+    if (kCrowd > 0 && !eng.mp_->draw) {
         const int side = int(std::ceil(std::sqrt(float(kCrowd))));
         for (int i = 0; i < kCrowd; ++i) {
             const glm::vec3 off = glm::vec3(bm * glm::vec4(float(i % side - side / 2) * 1.2f, 0.0f, -2.0f - float(i / side) * 1.2f, 0.0f));
@@ -2097,12 +2112,12 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
             pc.mvp = vp * mr;
             pc.prev_mvp = pc.mvp;
             pc.model = m;
-            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+            vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
             draw_mesh(*body);
             if (head) draw_mesh(*head);
         }
     }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());      // (the caller goes on with rigid parts)
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.world_pipeline());      // (the caller goes on with rigid parts)
 }
 
 // =====================================================================================
@@ -2601,8 +2616,8 @@ PersonLook people_look(uint32_t person,uint8_t dress) {
 
 // Reconstruct only nearby candidates, from the exact skin palette that was
 // displayed. Build-specific joints and the final height/width scale both matter.
-bool VulkanEngine::avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const {
-    const size_t nb = body_bones_.size();
+bool BodySys::avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const {
+    const size_t nb = eng.body_bones_.size();
     if (!nb || a.pose_rows.size() < nb*3) return false;
     glm::mat4 m = a.model;
     float width = 1.f;
@@ -2611,13 +2626,13 @@ bool VulkanEngine::avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const 
         m = glm::scale(m,glm::vec3(look.width,look.height,look.width));
         width = look.width;
     }
-    const auto* rest = a.build > 0 && a.build < kPeopleBuilds && people_ &&
-        people_->build_joints[a.build].size() >= nb ? &people_->build_joints[a.build] : nullptr;
+    const auto* rest = a.build > 0 && a.build < kPeopleBuilds && eng.people_ &&
+        eng.people_->build_joints[a.build].size() >= nb ? &eng.people_->build_joints[a.build] : nullptr;
     bool ok = true;
     auto joint = [&](const char* name, glm::vec3 offset = glm::vec3(0.f)) {
         const int i = body_bone(name);
         if (i < 0 || size_t(i) >= nb) { ok=false; return glm::vec3(0.f); }
-        const glm::vec4 q((rest ? (*rest)[i] : body_bones_[i].head)+offset,1.f);
+        const glm::vec4 q((rest ? (*rest)[i] : eng.body_bones_[i].head)+offset,1.f);
         const auto* r = &a.pose_rows[i*3];
         return glm::vec3(m*glm::vec4(glm::dot(r[0],q),glm::dot(r[1],q),glm::dot(r[2],q),1.f));
     };
@@ -2653,20 +2668,20 @@ bool VulkanEngine::avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const 
 
 // Store the centre line in the struck bone's rest frame. This keeps the entry
 // and exit on that limb when it crosses the torso or the body falls.
-void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site, bool down, bool open) {
-    const size_t nb = std::min<size_t>(body_bones_.size(), kSkinBones);
+void BodySys::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site, bool down, bool open) {
+    const size_t nb = std::min<size_t>(eng.body_bones_.size(), kSkinBones);
     if (!nb || a.pose_rows.size() < nb * 3 || !(glm::dot(dir,dir)>1e-8f)) return;
     glm::mat4 bm = a.model;
     if (!a.corpse && a.person) { const PersonLook L = people_look(a.person, a.dress); bm = bm * glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width)); }
     const glm::mat4 inv = glm::inverse(bm);
     const glm::vec3 q(inv * glm::vec4(hit, 1.0f)), d = glm::normalize(glm::mat3(inv) * dir);
-    const std::vector<glm::vec3>* g = a.build > 0 && a.build < kPeopleBuilds && people_ && people_->build_joints[a.build].size() >= nb ? &people_->build_joints[a.build] : nullptr;
+    const std::vector<glm::vec3>* g = a.build > 0 && a.build < kPeopleBuilds && eng.people_ && eng.people_->build_joints[a.build].size() >= nb ? &eng.people_->build_joints[a.build] : nullptr;
     auto R_of = [&](size_t i) { const glm::vec4* r = &a.pose_rows[i * 3]; return glm::mat3(glm::vec3(r[0].x, r[1].x, r[2].x), glm::vec3(r[0].y, r[1].y, r[2].y), glm::vec3(r[0].z, r[1].z, r[2].z)); };
     auto T_of = [&](size_t i) { const glm::vec4* r = &a.pose_rows[i * 3]; return glm::vec3(r[0].w, r[1].w, r[2].w); };
-    auto joint = [&](size_t i) { return R_of(i) * (g ? (*g)[i] : body_bones_[i].head) + T_of(i); };
+    auto joint = [&](size_t i) { return R_of(i) * (g ? (*g)[i] : eng.body_bones_[i].head) + T_of(i); };
     int best = -1; float bd = 0.35f; glm::vec3 at(0.0f);
     for (size_t c = 0; c < nb; ++c) {
-        const int p = body_bones_[c].parent;
+        const int p = eng.body_bones_[c].parent;
         if (p < 0) continue;
         const glm::vec3 s0 = joint(size_t(p)), s = joint(c) - s0;
         const float l2 = glm::dot(s, s);
@@ -2758,51 +2773,51 @@ void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyh
     w.size = !torn ? site.size(down) : down ? bodyhit::tear_size(site.heavy,previous) : std::min(bodyhit::tear_size(false,previous),6.0f);
 }
 
-bool VulkanEngine::metahumans_available() const {
-    return people_ && (people_->mh_ok[0] || people_->mh_ok[1]);
+bool BodySys::metahumans_available() const {
+    return eng.people_ && (eng.people_->mh_ok[0] || eng.people_->mh_ok[1]);
 }
 
-int VulkanEngine::player_mh_build(int choice) const {
+int BodySys::player_mh_build(int choice) const {
     // (2026-12-09: choice 1 is the identity made for the player - "places player", the soldier out of uniform - when the cast
     //  has one; else the cast's first man as before. 2 the woman. The wire carries the choice, not the identity.)
-    if (choice == 1 && people_)
+    if (choice == 1 && eng.people_)
         for (int i = 0; i < kMhIds; ++i)
-            if (people_->mh_ok[i] && (people_->mh_rig[i].places & mhp::kPlayer)) return kBuildMh + i;
+            if (eng.people_->mh_ok[i] && (eng.people_->mh_rig[i].places & mhp::kPlayer)) return kBuildMh + i;
     const int k = choice - 1;
-    return k >= 0 && k < kMhIds && people_ && people_->mh_ok[k] ? kBuildMh + k : 0;
+    return k >= 0 && k < kMhIds && eng.people_ && eng.people_->mh_ok[k] ? kBuildMh + k : 0;
 }
 
 // THE PLAYER'S OUTFIT (2026-12-11, agent "uniform"; docs/ARCHITECTURE.md "The player's uniform"). A player's look is CHOSEN, not
 // a hash: by the outfit's NAME (the .outfits file's: "uniform" - Ritler's field uniform - on the player's identity), resolved
 // against the body he has now, so a change of body (player_mh) keeps the choice where that body has the outfit too. A story
 // scene's player actor with `outfit <name>` wins while it plays (story_player_outfit). Sent as PlayerState::outfit (protocol 54).
-bool VulkanEngine::player_outfit_set(std::string_view name) {
-    player_outfit_name_ = std::string(name);
-    game_.player_outfit = player_outfit_name_;      // (2026-12-14, "outfit_floor": kept in the settings - the next start wears it too)
-    const int mh = people_ ? mh_of_build(player_build_) : -1;
-    return mh >= 0 && people_->mh_ok[mh] && mhp::find_outfit(people_->mh_rig[mh].outfits, name) >= 0;
+bool BodySys::player_outfit_set(std::string_view name) {
+    eng.player_outfit_name_ = std::string(name);
+    eng.game_.player_outfit = eng.player_outfit_name_;      // (2026-12-14, "outfit_floor": kept in the settings - the next start wears it too)
+    const int mh = eng.people_ ? mh_of_build(eng.player_build_) : -1;
+    return mh >= 0 && eng.people_->mh_ok[mh] && mhp::find_outfit(eng.people_->mh_rig[mh].outfits, name) >= 0;
 }
-int VulkanEngine::player_outfit_now() const {
-    const int mh = people_ ? mh_of_build(player_build_) : -1;
-    if (mh < 0 || !people_->mh_ok[mh]) return 0;
-    std::string_view name = player_outfit_name_;
-    if (std::string_view s; story_player_outfit(s)) name = s;
-    return std::max(mhp::find_outfit(people_->mh_rig[mh].outfits, name), 0);
+int BodySys::player_outfit_now() const {
+    const int mh = eng.people_ ? mh_of_build(eng.player_build_) : -1;
+    if (mh < 0 || !eng.people_->mh_ok[mh]) return 0;
+    std::string_view name = eng.player_outfit_name_;
+    if (std::string_view s; eng.sys<StorySys>().story_player_outfit(s)) name = s;
+    return std::max(mhp::find_outfit(eng.people_->mh_rig[mh].outfits, name), 0);
 }
 
 // The build somebody is posed and drawn on: theirs, when its body in their outfit is there
 // (else the soldier's - the files of the builds are missing).
-int VulkanEngine::people_body_build(uint32_t person, uint8_t dress) const {
-    if (!person || !people_ || !people_->ok) return 0;
+int BodySys::people_body_build(uint32_t person, uint8_t dress) const {
+    if (!person || !eng.people_ || !eng.people_->ok) return 0;
     const PersonLook L = people_look(person, dress);
     if (L.build <= 0 || L.build >= kPeopleBuilds) return 0;
-    return people_->build_joints[L.build].empty() || !people_->bodies[L.build][L.outfit][0].index_count ? 0 : L.build;
+    return eng.people_->build_joints[L.build].empty() || !eng.people_->bodies[L.build][L.outfit][0].index_count ? 0 : L.build;
 }
 
-void VulkanEngine::init_people() {
+void BodySys::init_people() {
     destroy_people();
-    people_ = new PeopleState();
-    PeopleState& P = *people_;
+    eng.people_ = new PeopleState();
+    PeopleState& P = *eng.people_;
     static const char* kOutfit[kPeopleOutfits] = { "kit", "fatigues", "tee", "civil", "work", "jacket", "blouse", "jeans", "shorts", "swim", "swimtee", "bar", "bikini", "swimsuit" };
     static const char* kLod[kBodyLods] = { "", "_lod1", "_lod2" };
     int files = 0;
@@ -2813,7 +2828,7 @@ void VulkanEngine::init_people() {
     std::optional<GpuAsyncBatch> batch;
     size_t group_bytes=0;
     auto load = [&](const std::string& name, SkinMesh& m, std::vector<glm::vec3>* joints = nullptr) {
-        if (!batch) batch.emplace(device_,graphics_queue_,graphics_queue_family_);
+        if (!batch) batch.emplace(eng.device_,eng.graphics_queue_,eng.graphics_queue_family_);
         const bool fine = name.ends_with("_lod0") && name.find("_fp_")==name.npos;
         const bool basic = name.starts_with("people_body_") && name.find("_lod")==name.npos;
         if (!load_skin_mesh((name + ".qchar").c_str(), m, false, false, joints, stream && (fine || basic))) return false;
@@ -2822,7 +2837,7 @@ void VulkanEngine::init_people() {
         const size_t size=size_t(m.vertex_count)*2*sizeof(Vertex)+size_t(m.index_count)*4;
         bytes+=size;
         group_bytes+=size;
-        if (group_bytes >= (16u<<20)) { batch.reset(); gpu_async_reap(device_,false); group_bytes=0; }
+        if (group_bytes >= (16u<<20)) { batch.reset(); gpu_async_reap(eng.device_,false); group_bytes=0; }
         return true;
     };
     // the soldier's body: people_body_<outfit> (the kit is the player's own, body_lod_); a build's:
@@ -2834,8 +2849,8 @@ void VulkanEngine::init_people() {
                 load(name, P.bodies[b][o][l], b && P.build_joints[b].empty() ? &P.build_joints[b] : nullptr);
             }
     // (a build's pose is worked out parent before child: the skeleton's order must allow it)
-    for (size_t i = 0; i < body_bones_.size(); ++i)
-        if (body_bones_[i].parent >= int(i)) { for (auto& j : P.build_joints) j.clear(); log::warn("[people] the skeleton has a child before its parent: no builds"); break; }
+    for (size_t i = 0; i < eng.body_bones_.size(); ++i)
+        if (eng.body_bones_[i].parent >= int(i)) { for (auto& j : P.build_joints) j.clear(); log::warn("[people] the skeleton has a child before its parent: no builds"); break; }
     for (int h = 0; h < kPeopleHeads; ++h)
         for (int l = 0; l < kBodyLods; ++l) {
             load("people_head_" + std::to_string(h) + kLod[l], P.heads[h][l]);
@@ -2886,8 +2901,8 @@ void VulkanEngine::init_people() {
         for (mhp::Extra& e : P.mh_rig[k].extras)
             if (size_t(e.row) < joints.size()) e.rest = joints[size_t(e.row)];
             else all = false;
-        if (!all || joints.size() < body_bones_.size()) { P.build_joints[b].clear(); continue; }
-        joints.resize(body_bones_.size());
+        if (!all || joints.size() < eng.body_bones_.size()) { P.build_joints[b].clear(); continue; }
+        joints.resize(eng.body_bones_.size());
         P.build_joints[b] = std::move(joints);
         // ITS FURTHER OUTFITS (engine/mh_people.h Outfits; the cook's --outfit): mh_<who>.outfits and each one's body files. An
         // outfit whose files are missing keeps its place in the list with weight 0 (the hash picks the same on every machine
@@ -2972,7 +2987,7 @@ void VulkanEngine::init_people() {
         std::vector<RtBodyKind>& kinds = rt_body_kinds();
         kinds.resize(1);
         static const bool kOld = std::getenv("VIBE_BODY_RT_ONE") != nullptr;      // VIBE_BODY_RT_ONE=1: everybody's ray-traced copy is the soldier in his kit, as before 2026-12-06 (to compare)
-        for (int b = 0; b < kPeopleBuilds && P.ok && !kOld && !body_rt_idx_.empty(); ++b) {
+        for (int b = 0; b < kPeopleBuilds && P.ok && !kOld && !eng.body_rt_idx_.empty(); ++b) {
             const bool woman = b >= kBuildWoman && b < kBuildWoman + 3;
             const int mh = mh_of_build(b);       // (a MetaHuman: its body in its one outfit, its own head)
             const std::string body = mh >= 0 ? "mh_" + P.mh_name[mh] + "_body_lod2.qchar"
@@ -2980,14 +2995,14 @@ void VulkanEngine::init_people() {
                                             : std::string("people_body_") + (woman ? "bikini" : "swim") + "_b" + std::to_string(b) + "_lod2.qchar";
             const std::string head = mh >= 0 ? "mh_" + P.mh_name[mh] + "_head_lod2.qchar" : woman ? "people_head_8_lod2.qchar" : "soldier_head_lod2.qchar";
             if (mh >= 0 && !P.mh_ok[mh]) { kinds.push_back(RtBodyKind{}); continue; }      // (an identity the cast has not got: an empty kind, the build count stays)
-            RtBodyKind k{ uint32_t(body_rt_rest_.size()), 0u, uint32_t(body_rt_idx_.size()), 0u };
+            RtBodyKind k{ uint32_t(eng.body_rt_rest_.size()), 0u, uint32_t(eng.body_rt_idx_.size()), 0u };
             SkinMesh tmp{};
             if (load_skin_mesh(body.c_str(), tmp, false, true, nullptr, false, true)) {
                 load_skin_mesh(head.c_str(), tmp, false, true, nullptr, false, true);
                 if (mh >= 0) load_skin_mesh(("mh_" + P.mh_name[mh] + "_hair_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true);      // (its hair as the shell drawn from far: a mirror, a shadow - nobody is bald there)
-                k.vcount = uint32_t(body_rt_rest_.size()) - k.vfirst;
-                k.icount = uint32_t(body_rt_idx_.size()) - k.ifirst;
-                for (uint32_t i = k.ifirst; i < k.ifirst + k.icount; ++i) body_rt_idx_[i] -= k.vfirst;      // (from the kind's first vertex)
+                k.vcount = uint32_t(eng.body_rt_rest_.size()) - k.vfirst;
+                k.icount = uint32_t(eng.body_rt_idx_.size()) - k.ifirst;
+                for (uint32_t i = k.ifirst; i < k.ifirst + k.icount; ++i) eng.body_rt_idx_[i] -= k.vfirst;      // (from the kind's first vertex)
             }
             kinds.push_back(k);
         }
@@ -2996,22 +3011,22 @@ void VulkanEngine::init_people() {
         if (kinds.size() == size_t(1 + kPeopleBuilds))
             for (int m = 0; m < kMhIds; ++m)
                 for (int o = 1; o <= mhp::kMaxOutfits; ++o) {
-                    RtBodyKind k{ uint32_t(body_rt_rest_.size()), 0u, uint32_t(body_rt_idx_.size()), 0u };
+                    RtBodyKind k{ uint32_t(eng.body_rt_rest_.size()), 0u, uint32_t(eng.body_rt_idx_.size()), 0u };
                     SkinMesh tmp{};
                     const std::vector<mhp::Outfit>& more = P.mh_rig[m].outfits.more;
                     if (P.mh_ok[m] && size_t(o) <= more.size() && more[size_t(o) - 1].weight > 0.0f &&
                         load_skin_mesh(("mh_" + P.mh_name[m] + "_body_" + more[size_t(o) - 1].name + "_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true)) {
                         load_skin_mesh(("mh_" + P.mh_name[m] + "_head_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true);
                         if (!more[size_t(o) - 1].hat) load_skin_mesh(("mh_" + P.mh_name[m] + "_hair_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true);
-                        k.vcount = uint32_t(body_rt_rest_.size()) - k.vfirst;
-                        k.icount = uint32_t(body_rt_idx_.size()) - k.ifirst;
-                        for (uint32_t i = k.ifirst; i < k.ifirst + k.icount; ++i) body_rt_idx_[i] -= k.vfirst;
+                        k.vcount = uint32_t(eng.body_rt_rest_.size()) - k.vfirst;
+                        k.icount = uint32_t(eng.body_rt_idx_.size()) - k.ifirst;
+                        for (uint32_t i = k.ifirst; i < k.ifirst + k.icount; ++i) eng.body_rt_idx_[i] -= k.vfirst;
                     }
                     kinds.push_back(k);
                 }
-        log::infof("[body] ray-traced copies: %zu kinds, %zu vertices, %zu triangles in all", kinds.size(), body_rt_rest_.size(), body_rt_idx_.size() / 3);
+        log::infof("[body] ray-traced copies: %zu kinds, %zu vertices, %zu triangles in all", kinds.size(), eng.body_rt_rest_.size(), eng.body_rt_idx_.size() / 3);
     }
-    if (body_bones_.size() > size_t(kLookRow / 3)) { log::warnf("[people] %zu bones: no room for the look block - everybody is the soldier", body_bones_.size()); P.ok = false; }
+    if (eng.body_bones_.size() > size_t(kLookRow / 3)) { log::warnf("[people] %zu bones: no room for the look block - everybody is the soldier", eng.body_bones_.size()); P.ok = false; }
     log::infof("[people] %d meshes (%.1f MB on the GPU)%s", files, double(bytes) / 1048576.0,
                P.ok ? "" : " - not all there: everybody is the soldier (blender -b soldier.blend --python tools/character/make_people.py)");
     batch.reset();
@@ -3020,12 +3035,12 @@ void VulkanEngine::init_people() {
     // and a missing lower level falls back to its original full geometry.
     const char* forced = std::getenv("VIBE_PLAYER_MH");
     const int choice = forced ? std::atoi(forced) : -1;
-    const int own = mh_of_build(player_mh_build(choice>=0 ? choice : game_.player_mh));
+    const int own = mh_of_build(player_mh_build(choice>=0 ? choice : eng.game_.player_mh));
     const auto own_prefix = own>=0 ? "mh_"+P.mh_name[own]+"_" : std::string{};
     unsigned pending=0;
     size_t deferred_bytes=0;
     {
-        GpuAsyncBatch prime(device_,graphics_queue_,graphics_queue_family_);
+        GpuAsyncBatch prime(eng.device_,eng.graphics_queue_,eng.graphics_queue_family_);
         for (auto& d:P.detail) {
             auto& m=*d.target;
             const auto leaf=d.path.substr(d.path.find_last_of("/")+1);
@@ -3043,21 +3058,21 @@ void VulkanEngine::init_people() {
     if (pending) P.workers=std::make_unique<startup::Queue>(std::thread::hardware_concurrency()>=8 ? 2 : 1,48);
     log::infof("[boot] character detail on demand: %u meshes, %.1f MiB deferred uploads",
                pending,double(deferred_bytes)/(1u<<20));
-    init_face_morph();          // (the full-detail heads' face shapes: people/face_morph.cpp)
-    init_limb_guard();          // (each build's shapes for "no limb inside a body": people/limb_guard.cpp)
+    eng.sys<FacesSys>().init_face_morph();          // (the full-detail heads' face shapes: people/face_morph.cpp)
+    eng.sys<LimbsSys>().init_limb_guard();          // (each build's shapes for "no limb inside a body": people/limb_guard.cpp)
 }
 
 void destroy_street_cats(VmaAllocator allocator);
-void VulkanEngine::destroy_people() {
-    destroy_street_cats(allocator_);
-    destroy_wildlife();
-    destroy_face_morph();
-    destroy_limb_guard();
-    if (!people_) return;
-    PeopleState& P = *people_;
+void BodySys::destroy_people() {
+    destroy_street_cats(eng.allocator_);
+    eng.sys<SharksSys>().destroy_wildlife();
+    eng.sys<FacesSys>().destroy_face_morph();
+    eng.sys<LimbsSys>().destroy_limb_guard();
+    if (!eng.people_) return;
+    PeopleState& P = *eng.people_;
     P.workers.reset();
-    destroy_mesh(allocator_, P.sports_kit);
-    auto kill = [&](SkinMesh& m) { destroy_mesh(allocator_, m.rest); destroy_mesh(allocator_, m.skin); m = SkinMesh{}; };
+    destroy_mesh(eng.allocator_, P.sports_kit);
+    auto kill = [&](SkinMesh& m) { destroy_mesh(eng.allocator_, m.rest); destroy_mesh(eng.allocator_, m.skin); m = SkinMesh{}; };
     for (auto& b : P.bodies) for (auto& o : b) for (SkinMesh& m : o) kill(m);
     for (auto& o : P.heads) for (SkinMesh& m : o) kill(m);
     for (auto& o : P.hair) for (SkinMesh& m : o) kill(m);
@@ -3067,9 +3082,9 @@ void VulkanEngine::destroy_people() {
     for (auto& o : P.mh_hair) for (SkinMesh& m : o) kill(m);
     for (auto& o : P.mh_hat_hair) for (auto& h : o) for (SkinMesh& m : h) kill(m);
     for (SkinMesh& m : P.mh_body_fp) kill(m);
-    sway_shutdown();
-    delete people_;
-    people_ = nullptr;
+    eng.sys<LimbsSys>().sway_shutdown();
+    delete eng.people_;
+    eng.people_ = nullptr;
 }
 
 }  // namespace vibe

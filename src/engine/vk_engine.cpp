@@ -26,6 +26,37 @@
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
+#include "engine/code_hot.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/cargo_ship.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_stream.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/air_defence.h"
+#include "engine/vk_engine/systems/world_textures.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/race_game.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/yachts.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "game/showcase_camera.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -162,7 +193,10 @@ VulkanEngine::VulkanEngine()
       game_prev_frame_(settings_->game_prev_frame_),
       rt_last_saved_(settings_->rt_last_saved_),
       simple_saved_rt_(settings_->simple_saved_rt_),
-      rt_prev_frame_(settings_->rt_prev_frame_) { alloc_private_state(); }
+      rt_prev_frame_(settings_->rt_prev_frame_) {
+    alloc_private_state();
+    for (const auto& k : systems::kinds()) sys_.push_back(k.make(*this));      // (engine/systems.h)
+}
 
 render::LightingPlan VulkanEngine::lighting_plan() const {
     return render::lighting(deferred_pass_ready(), rt_.gi_restir_enabled,
@@ -189,7 +223,12 @@ bool VulkanEngine::needs_heightmap_shadow() const {
         return !rt_.terrain_raymarch_enabled ||
                (rt_.grass_enabled && !rt_.grass_raymarch_enabled);
     }
-VulkanEngine::~VulkanEngine() { shutdown(); free_private_state(); delete &anim_set_; }
+VulkanEngine::~VulkanEngine() {
+    shutdown();
+    for (size_t i = sys_.size(); i-- > 0;) systems::kinds()[i].free(sys_[i]);
+    free_private_state();
+    delete &anim_set_;
+}
 
 void VulkanEngine::init(const RunOptions& opts) {
     // Know the active lighting path before any graphics builds enter the queue.
@@ -343,9 +382,9 @@ void VulkanEngine::init(const RunOptions& opts) {
             return startup::capacity(cores,unsigned(vkpipe::active_compilers()+jobs::background_running()),free);
         });
     struct DrainPreparation { ~DrainPreparation() { startup::preparation.reset(); } } drain;
-    prepare_body_animation();
-    prepare_vehicle_meshes();
-    early_texture_prep();                 // (world_textures.cpp: disk + processor work, while the device comes up)
+    sys<BodySys>().prepare_body_animation();
+    sys<CarStreamSys>().prepare_vehicle_meshes();
+    sys<WorldTexturesSys>().early_texture_prep();                 // (world_textures.cpp: disk + processor work, while the device comes up)
     tm("start CPU preparation");
     init_vulkan(); tm("init_vulkan");
     boot::mark("device");
@@ -360,7 +399,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     init_gpu_query_pool(); tm("init_gpu_query_pool");
     // Upscaler outputs are allocated after the backend and final size are known.
     // ImGui before everything else that is long: the loading screen is drawn with it (loader_screen.cpp).
-    init_imgui(); tm("init_imgui");
+    sys<HudSys>().init_imgui(); tm("init_imgui");
     loader_upload_art_();                 // (the two pictures as textures: for the fade over the game's first frames)
     // Loader is presentable from here on. Each subsequent step is the
     // long-running ones (init_world / init_rt / shadow bake) that the
@@ -386,19 +425,19 @@ void VulkanEngine::init(const RunOptions& opts) {
     // run on worker threads while the main thread is busy with terrain;
     // by the time init_textures() needs them they're (mostly) already
     // available and only the serial graphics-queue uploads remain.
-    start_world_texture_decodes();
+    sys<WorldTexturesSys>().start_world_texture_decodes();
     mem_mark("vulkan + cache");
     loader::stage(loader::kLandscape);      // (init_world moves on to kPlaces and kForests itself)
-    init_world(); tm("init_world");
+    sys<SitesSys>().init_world(); tm("init_world");
     // The vegetation set layout now exists. Overlap the draw shaders
     // with texture uploads, collision preparation and the RT build.
-    if (pipeline_layout_) prepare_vegetation_draw_pipelines();
+    if (pipeline_layout_) sys<PlantsSys>().prepare_vegetation_draw_pipelines();
     boot::mark("world");
     mem_mark("world");
     loader::stage(loader::kTextures);
     texture_upload_batch_begin(); tm("texture_upload_batch_begin");
-    init_skybox(); tm("init_skybox");
-    init_textures(); tm("init_textures");
+    sys<WorldTexturesSys>().init_skybox(); tm("init_skybox");
+    sys<WorldTexturesSys>().init_textures(); tm("init_textures");
     startup::preparation.reset(); tm("join CPU preparation");
     texture_upload_batch_flush(device_, allocator_, graphics_queue_); tm("texture_upload_batch_flush");
     if (physics_) physics_->finish_async();
@@ -432,17 +471,17 @@ void VulkanEngine::init(const RunOptions& opts) {
         if (imgui_initialized_ && swapchain_format_ != fmt_before) {
             vkDeviceWaitIdle(device_);
             destroy_loader_bg_();          // (its textures are registered with ImGui: uploaded again at the next loading frame)
-            destroy_imgui();
-            init_imgui();
+            sys<HudSys>().destroy_imgui();
+            sys<HudSys>().init_imgui();
         }
     }
     // FSR2 mip-bias depends on the loaded fsr2_enabled flag + the actual
     // render_extent_, both of which are only known after the two calls
     // above. The recreated sampler is what write_scene_descriptors_once
     // below captures — without this the FSR2 path runs with bias 0.
-    update_texture_sampler_for_fsr2();
+    sys<WorldTexturesSys>().update_texture_sampler_for_fsr2();
     init_descriptors(); tm("init_descriptors");
-    init_ground_fx(); tm("init_ground_fx");            // (scene set bindings 60, 61 - written here, with the layout; the deferred set's 30 when that set is made: ground_fx.cpp)
+    sys<GroundSys>().init_ground_fx(); tm("init_ground_fx");            // (scene set bindings 60, 61 - written here, with the layout; the deferred set's 30 when that set is made: ground_fx.cpp)
     loader::stage(loader::kLight);
     init_rt(); tm("init_rt");
     tex_stream_register();      // (the packed textures in the slots: streamed by need from here on - tex_stream_gpu.cpp)
@@ -459,9 +498,9 @@ void VulkanEngine::init(const RunOptions& opts) {
         // Bake grass mask + fog wisp BEFORE descriptor write so the
         // binding-13/14 image views are real (not the slot-0 albedo
         // fallback). Both are CPU-baked, ~1 MB total, runs once.
-        init_grass_mask_texture();
-        init_terrain_aux_texture();
-        init_fog_wisp_texture();
+        sys<TerrainDataSys>().init_grass_mask_texture();
+        sys<TerrainDataSys>().init_terrain_aux_texture();
+        sys<TerrainDataSys>().init_fog_wisp_texture();
         // ReSTIR reservoir SSBOs at scene_desc bindings 15/16. Allocated
         // here so the descriptor write below captures live handles.
         init_restir();
@@ -483,8 +522,8 @@ void VulkanEngine::init(const RunOptions& opts) {
     loader::stage(loader::kShaders);
     if (!vert_module_) init_pipeline();
     tm("init_pipeline");
-    init_voxel(); tm("init_voxel");
-    init_doors(); tm("init_doors");
+    sys<TowerSys>().init_voxel(); tm("init_voxel");
+    sys<PropsSys>().init_doors(); tm("init_doors");
     init_sun_horizon(); tm("init_sun_horizon");          // before the deferred / fog sets that bind it
     init_cloud_shadow_map(); tm("init_cloud_shadow_map");     // likewise (scene set binding 32, deferred 23)
     init_deferred_lighting(); tm("init_deferred_lighting");
@@ -493,14 +532,14 @@ void VulkanEngine::init(const RunOptions& opts) {
     vkpipe::hold_queued_builds(true);    // (the large background builds start by priority once all are asked for: below)
     init_terrain_raymarch_pipeline(); tm("init_terrain_raymarch_pipeline");
     mem_mark("terrain rm (started)");
-    init_terrain_patches(); tm("init_terrain_patches");      // before the low-resolution targets: their size depends on it
-    init_terrain_bake(); tm("init_terrain_bake");
-    init_kit_atlas(); tm("init_kit_atlas");          // (scene set binding 68: valid before any mesh is drawn)
+    sys<GroundSys>().init_terrain_patches(); tm("init_terrain_patches");      // before the low-resolution targets: their size depends on it
+    sys<TerrainDataSys>().init_terrain_bake(); tm("init_terrain_bake");
+    sys<GroundSys>().init_kit_atlas(); tm("init_kit_atlas");          // (scene set binding 68: valid before any mesh is drawn)
     story_atlas::init(device_, allocator_, graphics_queue_, graphics_queue_family_, scene_desc_set_); tm("story_atlas::init");      // (scene set binding 79: a placeholder until a story scene loads it - story/story_atlas.h)
     init_ground_sun(); tm("init_ground_sun");        // (scene set binding 67: valid before any terrain shader runs)
-    init_trails();                                    // (scene set binding 84: valid before any terrain shader runs)
-    init_ground_shapes();                             // (scene set binding 78: valid before any terrain shader runs)
-    init_regions(); tm("init_regions");              // (scene set bindings 49, 50: valid before any terrain shader runs)
+    sys<GroundSys>().init_trails();                                    // (scene set binding 84: valid before any terrain shader runs)
+    sys<GroundSys>().init_ground_shapes();                             // (scene set binding 78: valid before any terrain shader runs)
+    sys<TerrainDataSys>().init_regions(); tm("init_regions");              // (scene set bindings 49, 50: valid before any terrain shader runs)
     mem_mark("bake + regions");
     init_terrain_water_pipeline(); tm("init_terrain_water_pipeline");
     vkpipe::hold_queued_builds(false);
@@ -519,8 +558,8 @@ void VulkanEngine::init(const RunOptions& opts) {
     // raymarched terrain shader. Uploaded once, after descriptors and
     // init_world have populated terrain_data_. Cheap (~16 MB at 2048²
     // R32F).
-    init_terrain_height_texture(); tm("init_terrain_height_texture");
-    init_terrain_height_full_texture(); tm("init_terrain_height_full_texture");
+    sys<TerrainDataSys>().init_terrain_height_texture(); tm("init_terrain_height_texture");
+    sys<TerrainDataSys>().init_terrain_height_full_texture(); tm("init_terrain_height_full_texture");
     // Heightmap shadow texture must be baked AFTER descriptors and the
     // texture itself can be created; depends on terrain_data_ which
     // init_world fills. Done here so the descriptor write at the end
@@ -553,20 +592,20 @@ void VulkanEngine::init(const RunOptions& opts) {
     init_grass_raymarch_pipeline(); tm("init_grass_raymarch_pipeline");
     mem_mark("shadows + post");
     init_wm_cache(); tm("init_wm_cache");              // (after init_taa: the same full-screen triangle)
-    init_grass_trail(); tm("init_grass_trail");           // (the same triangle; scene bindings 41, 42)
-    init_wind_fluid(); tm("init_wind_fluid");            // (scene binding 45)
-    init_water_sim(); tm("init_water_sim");             // (scene bindings 51..53)
-    init_water_solver(); tm("init_water_solver");          // (scene binding 54)
-    init_gpu_particles(); tm("init_gpu_particles");        // (copies scene bindings 17, 29, 45 each frame)
-    init_pebbles(); tm("init_pebbles");                    // (stones off the wheels: vehicles/pebbles.cpp)
-    init_water_grid(); tm("init_water_grid");            // (scene binding 62: the sea's projected grid)
+    sys<GroundSys>().init_grass_trail(); tm("init_grass_trail");           // (the same triangle; scene bindings 41, 42)
+    sys<GroundSys>().init_wind_fluid(); tm("init_wind_fluid");            // (scene binding 45)
+    sys<WaterSys>().init_water_sim(); tm("init_water_sim");             // (scene bindings 51..53)
+    sys<WaterSys>().init_water_solver(); tm("init_water_solver");          // (scene binding 54)
+    sys<SmokeSys>().init_gpu_particles(); tm("init_gpu_particles");        // (copies scene bindings 17, 29, 45 each frame)
+    sys<CarGroundSys>().init_pebbles(); tm("init_pebbles");                    // (stones off the wheels: vehicles/pebbles.cpp)
+    sys<WaterSys>().init_water_grid(); tm("init_water_grid");            // (scene binding 62: the sea's projected grid)
     mem_mark("water");
     loader::stage(loader::kModels);
-    init_viewmodel(); tm("init_viewmodel");
-    init_spacejet(); tm("init_spacejet");
-    init_fx(); tm("init_fx");
-    init_flags(); tm("init_flags");
-    init_vegetation_pipelines(); tm("init_vegetation_pipelines");
+    sys<PropsSys>().init_viewmodel(); tm("init_viewmodel");
+    sys<RocketSys>().init_spacejet(); tm("init_spacejet");
+    sys<SmokeSys>().init_fx(); tm("init_fx");
+    sys<SmokeSys>().init_flags(); tm("init_flags");
+    sys<PlantsSys>().init_vegetation_pipelines(); tm("init_vegetation_pipelines");
     init_clutter_shadow(); tm("init_clutter_shadow");
     mem_mark("veg + ui (init done)");
     // (The terrain shaders go on compiling in the background; the game starts on the lite build:
@@ -669,7 +708,7 @@ void VulkanEngine::run() {
                opts_.screenshot_after_frames);
 
     bool headless = opts_.max_frames > 0 || !opts_.screenshot_path.empty();
-    mp_init();
+    sys<MultiplayerSys>().mp_init();
     bool autodemo = opts_.autodemo_seconds > 0.0f;
     if (!headless) window_->set_cursor_captured(true);
     if (autodemo) {
@@ -708,14 +747,14 @@ void VulkanEngine::run() {
     if (const char* ts = std::getenv("VIBE_TEST_SITE")) {
         int k = 0; float dx = 0.0f, dz = 0.0f, yaw = 0.0f, pitch = 0.0f, up = 0.0f;
         std::sscanf(ts, "%d,%f,%f,%f,%f,%f", &k, &dx, &dz, &yaw, &pitch, &up);
-        travel_to_site(std::abs(k));
+        sys<SitesSys>().travel_to_site(std::abs(k));
         player_.position += glm::vec3(dx, up, dz);
         if (k < 0) {
             // (a negative number: arrive as a traveller does - in a wandering chart anchored
             // at that spot; globe_update then has to take up the site's chart, or not)
             const globe::Chart sc = globe::current();
             GlobeChartRef w; w.c = globe::near_chart(sc, double(player_.position.x), double(player_.position.z));
-            globe_enter(w);
+            sys<RocketSys>().globe_enter(w);
         }
         player_.yaw = yaw; player_.pitch = pitch;
         prev_player_position_ = player_.position;
@@ -754,6 +793,7 @@ void VulkanEngine::run() {
         render_scale_pending_ = false;
         if (tr_lowres_recreate_pending_) { tr_lowres_recreate_pending_ = false; recreate_terrain_raymarch_lowres(); }
         if (!rt_.terrain_raymarch_enabled && !terrain_water_pipeline_) init_terrain_water_pipeline();
+        hot::code_tick();             // (engine/code_hot.h: functions compiled while the game runs are taken in between two frames)
         in_frame_ = true;
 
         // Frame-rate cap (see frame_pacer.h). Skipped in headless mode
@@ -818,9 +858,9 @@ void VulkanEngine::run() {
         };
         // Alternate first choice so slow frames cannot starve either queue.
         const bool cars_first = (frame_number_ & 1u) != 0;
-        const auto cars = [&](startup::FrameBudget& b) { return stream_vehicle_parts(b); };
+        const auto cars = [&](startup::FrameBudget& b) { return sys<CarStreamSys>().stream_vehicle_parts(b); };
         bool fleet_busy = cars_first && serve(director::kCars, cars);
-        const bool cast_busy = serve(director::kPeople, [&](startup::FrameBudget& b) { return stream_people(b); });
+        const bool cast_busy = serve(director::kPeople, [&](startup::FrameBudget& b) { return sys<BodySys>().stream_people(b); });
         if (!cars_first) fleet_busy = serve(director::kCars, cars);
         if (static FILE* fms = std::getenv("VIBE_LOG_FRAME_MS") ? std::fopen(std::getenv("VIBE_LOG_FRAME_MS"), "w") : nullptr; fms)      // VIBE_LOG_FRAME_MS=<file>: every frame's number, wall time (ms) and the eye's height, a line each (a frame-time trace; use it with VIBE_TEST_REALTIME)
             std::fprintf(fms, "%llu %.3f %.1f\n", static_cast<unsigned long long>(frame_number_), double(hz_frame_ms), double(current_frame_view_.eye_pos.y)), std::fflush(fms);
@@ -887,8 +927,8 @@ void VulkanEngine::run() {
                    : (ema_fps_ * 0.9f + (1.0f / frame_dt) * 0.1f);
 
         // (how the controller is read: the player's state of the last frame - game/pad_map.h)
-        const game::PadMode pad_mode = state_ != State::Playing ? game::PadMode::Menu : pilot_flying() ? game::PadMode::Pilot
-                                     : jeep_driving() || boat_driving() ? game::PadMode::Driver : jeep_ride_ >= 0 ? game::PadMode::Passenger : game::PadMode::Foot;
+        const game::PadMode pad_mode = state_ != State::Playing ? game::PadMode::Menu : sys<PilotSys>().pilot_flying() ? game::PadMode::Pilot
+                                     : jeep_driving() || sys<SpeedboatsSys>().boat_driving() ? game::PadMode::Driver : jeep_ride_ >= 0 ? game::PadMode::Passenger : game::PadMode::Foot;
         InputFrame in; { CPU_SCOPE("up-input"); in = window_->consume_input(input_, pad_mode); }
         {   // zoomed in (aiming), the same hand movement turns the view less: the picture moves as much as ever
             const double zoom_k = double(std::tan(glm::radians(view_fov_deg_) * 0.5f) / std::tan(glm::radians(rt_.fov_vertical_deg()) * 0.5f));
@@ -967,17 +1007,17 @@ void VulkanEngine::run() {
             }
         }
         { CPU_SCOPE("up-test-input"); loop_test_input(in, frame_dt, autodemo, headless, now, demo_start); }
-        talk_input(in, frame_dt);                                     // (people/talk.cpp: a talk takes the keys - the choices, the next line, Esc)
-        { CPU_SCOPE("up-seat"); seat_input(in, frame_dt); }              // (player/seat.cpp: on a seat - the keys that get him up, the phases; the seat offered; the seats held for the players)
-        custody_input(in, frame_dt);                                  // (people/custody_world.cpp: arrested - the keys are taken, the hands empty)
-        if (first_run::story_pending && state_ == State::Playing && !story_active()) {
+        sys<TalkSys>().talk_input(in, frame_dt);                                     // (people/talk.cpp: a talk takes the keys - the choices, the next line, Esc)
+        { CPU_SCOPE("up-seat"); sys<RestSys>().seat_input(in, frame_dt); }              // (player/seat.cpp: on a seat - the keys that get him up, the phases; the seat offered; the seats held for the players)
+        sys<CustodySys>().custody_input(in, frame_dt);                                  // (people/custody_world.cpp: arrested - the keys are taken, the hands empty)
+        if (first_run::story_pending && state_ == State::Playing && !sys<StorySys>().story_active()) {
             first_run::story_pending = false;
-            if (!story_refusal()) {
+            if (!sys<StorySys>().story_refusal()) {
                 save_settings(); // persist the ordinary starting state before the cinematic changes it
-                story_start("intro");
+                sys<StorySys>().story_start("intro");
             }
         }
-        story_input(in, frame_dt);                                    // (story/story.cpp: a story scene takes the keys - Esc / pad B skip it)
+        sys<StorySys>().story_input(in, frame_dt);                                    // (story/story.cpp: a story scene takes the keys - Esc / pad B skip it)
         const bool replay=car_replay_tick(frame_dt);
         // A busy swapchain can skip drawing. Never leave the review camera
         // or the recorded transforms installed across a frame boundary.
@@ -986,25 +1026,25 @@ void VulkanEngine::run() {
             ~RestoreReplay() { if (engine) engine->car_replay_restore(); }
         } restore_review{replay ? this : nullptr};
         if (!replay) {
-        { CPU_SCOPE("up-phys-stream"); phys_stream_tick(); }                // (world.cpp: the static world's cells where they are needed, before anything asks the physics)
+        { CPU_SCOPE("up-phys-stream"); sys<SitesSys>().phys_stream_tick(); }                // (world.cpp: the static world's cells where they are needed, before anything asks the physics)
         { CPU_SCOPE("up-jeep"); jeep_tick(in, frame_dt); }           // (jeep.cpp: the driver's controls, before the physics)
-        minigame_drive(frame_dt);                                    // (places/race_game.cpp: a race car held on the grid, or driven by the crew)
-        { CPU_SCOPE("up-pilot"); pilot_tick(in, frame_dt); }          // (pilot.cpp: an aircraft's controls - the stick, the throttle, the gear, the view)
-        { CPU_SCOPE("up-boat"); boat_tick(in, frame_dt); }            // (speedboat.cpp: a boat's throttle, wheel and view)
+        sys<RaceGameSys>().minigame_drive(frame_dt);                                    // (places/race_game.cpp: a race car held on the grid, or driven by the crew)
+        { CPU_SCOPE("up-pilot"); sys<PilotSys>().pilot_tick(in, frame_dt); }          // (pilot.cpp: an aircraft's controls - the stick, the throttle, the gear, the view)
+        { CPU_SCOPE("up-boat"); sys<SpeedboatsSys>().boat_tick(in, frame_dt); }            // (speedboat.cpp: a boat's throttle, wheel and view)
         { CPU_SCOPE("up-keys"); loop_handle_keys(in, frame_dt); }
 
         { CPU_SCOPE("up-weapons"); loop_weapons_and_edit(in, frame_dt); }
 
         { CPU_SCOPE("up-simulate"); loop_simulate(in, frame_dt); }
-        { CPU_SCOPE("up-jeep-after"); jeep_after_sim(frame_dt); }
-        { CPU_SCOPE("up-boat-after"); boat_after(frame_dt); cargo_ship_after(frame_dt); boat_net_send(frame_dt); harbor_life_tick(frame_dt); }
-        { CPU_SCOPE("up-outdoor"); outdoor_tick(frame_dt); }          // (the yachts and all that flies: places/outdoor.cpp)
-        { CPU_SCOPE("up-minigame"); minigame_tick(frame_dt); }      // (the mini games: the race at the dirt track - places/race_game.cpp)
+        { CPU_SCOPE("up-jeep-after"); sys<CarSeatsSys>().jeep_after_sim(frame_dt); }
+        { CPU_SCOPE("up-boat-after"); sys<SpeedboatsSys>().boat_after(frame_dt); sys<CargoShipSys>().cargo_ship_after(frame_dt); sys<SpeedboatsSys>().boat_net_send(frame_dt); sys<YachtsSys>().harbor_life_tick(frame_dt); }
+        { CPU_SCOPE("up-outdoor"); sys<OutdoorSys>().outdoor_tick(frame_dt); }          // (the yachts and all that flies: places/outdoor.cpp)
+        { CPU_SCOPE("up-minigame"); sys<RaceGameSys>().minigame_tick(frame_dt); }      // (the mini games: the race at the dirt track - places/race_game.cpp)
         car_replay_record(frame_dt);
-        { CPU_SCOPE("up-net"); jeep_net_send(frame_dt); }           // (multiplayer: the cars simulated here, as they are now)
-        { CPU_SCOPE("up-pilot-net"); pilot_net_send(frame_dt); }          // (... and the aircraft flown here: pilot.cpp)
+        { CPU_SCOPE("up-net"); sys<CarStreamSys>().jeep_net_send(frame_dt); }           // (multiplayer: the cars simulated here, as they are now)
+        { CPU_SCOPE("up-pilot-net"); sys<PilotSys>().pilot_net_send(frame_dt); }          // (... and the aircraft flown here: pilot.cpp)
 
-        { CPU_SCOPE("up-story"); story_tick(frame_dt); }            // (story/story.cpp: the scene's clock, actors, cues and camera - before the upkeep: the ear and the streaming follow its camera)
+        { CPU_SCOPE("up-story"); sys<StorySys>().story_tick(frame_dt); }            // (story/story.cpp: the scene's clock, actors, cues and camera - before the upkeep: the ear and the streaming follow its camera)
         if (showcase::active == showcase::Island || showcase::active == showcase::Rooms ||
             showcase::active == showcase::Launch || showcase::active == showcase::Descent) {
             auto view = showcase::camera(showcase::elapsed);
@@ -1018,7 +1058,7 @@ void VulkanEngine::run() {
             player_.pitch = std::atan2(aim.y,std::hypot(aim.x,aim.z));
         }
         { CPU_SCOPE("up-upkeep"); loop_upkeep(in, frame_dt); }
-        { CPU_SCOPE("up-talk"); talk_tick(frame_dt); }              // (people/talk.cpp: the dialogue, the film camera, the person talked to)
+        { CPU_SCOPE("up-talk"); sys<TalkSys>().talk_tick(frame_dt); }              // (people/talk.cpp: the dialogue, the film camera, the person talked to)
         }
         hz_ms[0] = hz_mark(hz_t);
         // Spacejet flyovers: advance active flights, spawn next wave.
@@ -1036,17 +1076,17 @@ void VulkanEngine::run() {
             float rem = sim_dt;
             for (int n = 0; n < 8; ++n) {
                 const float step = std::min(rem, 0.05f);
-                { CPU_SCOPE("jets"); tick_spacejet(step); }
-                { CPU_SCOPE("fx"); tick_fx(step); }
+                { CPU_SCOPE("jets"); sys<RocketSys>().tick_spacejet(step); }
+                { CPU_SCOPE("fx"); sys<SmokeSys>().tick_fx(step); }
                 rem -= step;
                 if (rem <= 1e-5f) break;
             }
         }
-        { CPU_SCOPE("pilot-after"); pilot_after(frame_dt); }             // (pilot.cpp: the view from the aircraft as it is after this frame's steps, the cockpit placed)
-        { CPU_SCOPE("water-fx"); tick_water_fx(sim_dt); }
-        { CPU_SCOPE("aa"); tick_aa(sim_dt); }
-        { CPU_SCOPE("globe"); globe_update(); }
-        { CPU_SCOPE("rocket"); tick_rocket(sim_dt); }
+        { CPU_SCOPE("pilot-after"); sys<PilotSys>().pilot_after(frame_dt); }             // (pilot.cpp: the view from the aircraft as it is after this frame's steps, the cockpit placed)
+        { CPU_SCOPE("water-fx"); sys<WaterSys>().tick_water_fx(sim_dt); }
+        { CPU_SCOPE("aa"); sys<AirDefenceSys>().tick_aa(sim_dt); }
+        { CPU_SCOPE("globe"); sys<RocketSys>().globe_update(); }
+        { CPU_SCOPE("rocket"); sys<RocketSys>().tick_rocket(sim_dt); }
         if (!replay) { CPU_SCOPE("autosave"); maybe_autosave_settings(frame_dt); }
         hz_ms[1] = hz_mark(hz_t);
 
@@ -1060,26 +1100,26 @@ void VulkanEngine::run() {
             else
                 ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
             { CPU_SCOPE("+ui-new"); ImGui_ImplVulkan_NewFrame(); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame(); }
-            if (!replay) { CPU_SCOPE("+ui-hud"); build_hud_ui(); }
-            { CPU_SCOPE("+ui-mp"); mp_hud(); }
-            if (!replay) { CPU_SCOPE("+ui-jeep"); jeep_hud(); }
-            { CPU_SCOPE("+ui-minigame"); minigame_hud(); }                    // (a mini game's label, lights, places and results: places/race_game.cpp)
-            { CPU_SCOPE("+ui-talk"); talk_hud(); }                        // (people/talk.cpp: the [E] TALK prompt; in a talk the letterbox, subtitles, choices)
-            { CPU_SCOPE("+ui-story"); story_hud(); }                      // (story/story.cpp: a scene's letterbox, fades, title cards)
-            world_sound_hud();                 // (F9: the list of the world's sounds)
-            boat_hud();                        // (a speedboat's knots, or the prompt at one: speedboat.cpp)
-            { CPU_SCOPE("+ui-pilot"); pilot_hud(); }                       // (an aircraft's HUD, or the prompt at one: pilot.cpp)
-            { CPU_SCOPE("+ui-sites"); site_labels_hud(); }                 // the sites' names, from high up (sites.cpp)
-            anim_debug_overlay();
-            animlab_overlay();                 // (the animation lab's numbers and keys: player/animlab.cpp)
-            nav_debug_draw();                  // (VIBE_NAV_DEBUG: the navmesh, paths, cover, obstacles - people/nav_glue.cpp)
+            if (!replay) { CPU_SCOPE("+ui-hud"); sys<HudSys>().build_hud_ui(); }
+            { CPU_SCOPE("+ui-mp"); sys<MultiplayerSys>().mp_hud(); }
+            if (!replay) { CPU_SCOPE("+ui-jeep"); sys<CarSeatsSys>().jeep_hud(); }
+            { CPU_SCOPE("+ui-minigame"); sys<RaceGameSys>().minigame_hud(); }                    // (a mini game's label, lights, places and results: places/race_game.cpp)
+            { CPU_SCOPE("+ui-talk"); sys<TalkSys>().talk_hud(); }                        // (people/talk.cpp: the [E] TALK prompt; in a talk the letterbox, subtitles, choices)
+            { CPU_SCOPE("+ui-story"); sys<StorySys>().story_hud(); }                      // (story/story.cpp: a scene's letterbox, fades, title cards)
+            sys<PilotSys>().world_sound_hud();                 // (F9: the list of the world's sounds)
+            sys<SpeedboatsSys>().boat_hud();                        // (a speedboat's knots, or the prompt at one: speedboat.cpp)
+            { CPU_SCOPE("+ui-pilot"); sys<PilotSys>().pilot_hud(); }                       // (an aircraft's HUD, or the prompt at one: pilot.cpp)
+            { CPU_SCOPE("+ui-sites"); sys<SitesSys>().site_labels_hud(); }                 // the sites' names, from high up (sites.cpp)
+            sys<BodySys>().anim_debug_overlay();
+            sys<BodySys>().animlab_overlay();                 // (the animation lab's numbers and keys: player/animlab.cpp)
+            sys<TownWorkSys>().nav_debug_draw();                  // (VIBE_NAV_DEBUG: the navmesh, paths, cover, obstacles - people/nav_glue.cpp)
             // First start after a shader or driver change: what is compiling, how far, how long
             // (loader_screen.cpp; from the background build queue, vk_pipelines.cpp).
             draw_compile_notice(font_hud_);
             hot::draw_notice();          // (engine/shader_hot.h: VIBE_HOT=1 - what was reloaded, or the compile error)
             loader_fade_draw_();               // (the loading screen fading away over the first frames: loader_screen.cpp)
-            { CPU_SCOPE("+ui-map"); build_map_ui(); }                    // the full map on M (ui/ui_map.cpp; over the HUD, under the menu and its fade)
-            { CPU_SCOPE("+ui-menu"); build_menu_ui(); }
+            { CPU_SCOPE("+ui-map"); sys<HudSys>().build_map_ui(); }                    // the full map on M (ui/ui_map.cpp; over the HUD, under the menu and its fade)
+            { CPU_SCOPE("+ui-menu"); sys<HudSys>().build_menu_ui(); }
             video_rec::draw_hud();             // (the recorder's REC dot and notices: UI only, never in the video - engine/video_rec.h)
             // VIBE_TEST_SCALE_UI="300:0.72,600:0.5": the render scale changed at those frames from
             // here, where the menu changes it (in the middle of a frame: the targets
@@ -1321,7 +1361,7 @@ void VulkanEngine::run() {
                 log::infof("[mem] frame %llu at (%.0f, %.0f): vram %.0f MB (engine %.0f MB, %llu allocations in %llu blocks), host-visible system memory %.0f MB (engine %.0f MB), ram %.0f MB in use, %.0f MB committed (heaps %.0f of %.0f, the driver and the rest %.0f) | road stretches %zu, mesh parts %zu, boxes %zu, frame %.2f ms",
                            static_cast<unsigned long long>(frame_number_), double(player_.position.x), double(player_.position.z),
                            used / 1048576.0, ours / 1048576.0, static_cast<unsigned long long>(allocs), static_cast<unsigned long long>(blocks),
-                           host_used / 1048576.0, host_ours / 1048576.0, ws, pv, hu, hc, pv - hc, hw_chunks_.size(), mesh_parts_now().size(), world_.aabbs.size() + wv_cols_.size(), double(frame_dt) * 1000.0);
+                           host_used / 1048576.0, host_ours / 1048576.0, ws, pv, hu, hc, pv - hc, hw_chunks_.size(), sys<PackagesSys>().mesh_parts_now().size(), world_.aabbs.size() + wv_cols_.size(), double(frame_dt) * 1000.0);
             }
             // VIBE_SHOT_WAIT_FULL=1: a test copy's frame count and screenshot wait while the full
             // terrain shader is still compiling (the lite build is drawn meanwhile; how long that takes
@@ -1331,7 +1371,7 @@ void VulkanEngine::run() {
                 // (... and while the hit pass's pipeline is: game_loop_test.cpp's views wait for it too, and a run ended
                 //  before its views had begun - never more than 30 000 frames of it; 2026-12-12)
                 static uint64_t hit_waited = 0;
-                const bool hit_wait = wait_full && !terrain_rm_build_[0].valid() && !terrain_water_pass_ready(false) && hit_waited < 30000;
+                const bool hit_wait = wait_full && !terrain_rm_build_[0].valid() && !sys<WaterSys>().terrain_water_pass_ready(false) && hit_waited < 30000;
                 if (hit_wait) { ++hit_waited; if (opts_.max_frames >= 0) ++opts_.max_frames; ++opts_.screenshot_after_frames; }
                 if (wait_full && terrain_rm_build_[0].valid()) {
                     if (opts_.max_frames >= 0) ++opts_.max_frames;
@@ -1397,7 +1437,7 @@ void VulkanEngine::run() {
     if (device_ && !device_lost_) vkDeviceWaitIdle(device_);
     cpuprof::report_frame_times();      // (VIBE_LOG_FRAME_TIMES=1: the run's slow-frame counts)
     g_exit_stage.store("mp_shutdown");
-    mp_shutdown();
+    sys<MultiplayerSys>().mp_shutdown();
     g_exit_stage.store("after run (main)");
 }
 
@@ -1420,7 +1460,7 @@ void VulkanEngine::shutdown() {
     as_check_idle();      // (VIBE_CHECK_TLAS: nothing is in flight now - helpers.cpp)
     log::infof("VulkanEngine::shutdown() (device_lost=%d)",
                device_lost_ ? 1 : 0);
-    seat_destroy();
+    sys<RestSys>().seat_destroy();
 
     // Each cleanup step is wrapped so a single failure can't propagate out
     // and abort the whole shutdown — leaving Vulkan / GLFW in a half-torn-
@@ -1445,7 +1485,7 @@ void VulkanEngine::shutdown() {
 
     // (a story scene's hour, stopped clock, season, lens and camera place are not the player's: quitting during the intro
     //  wrote them to his settings file - 2026-12-13. Its end gives his own back first.)
-    guarded("story_stop",     [&]{ if (story_active()) story_stop(true); });
+    guarded("story_stop",     [&]{ if (sys<StorySys>().story_active()) sys<StorySys>().story_stop(true); });
     guarded("save_settings",  [&]{ save_settings(); });
     // The Windows fast exit bypasses World::~World. Finish the last snapshot here.
     guarded("save_town", [&]{
@@ -1462,7 +1502,7 @@ void VulkanEngine::shutdown() {
     guarded("retired_buffers", [&]{
         for (auto& c : pending_craters_) { retire_buffer(c.stage, c.stage_alloc); retire_buffer(c.mask_stage, c.mask_alloc); }
         pending_craters_.clear();
-        collect_retired_buffers(true);
+        sys<GroundSys>().collect_retired_buffers(true);
     });
     guarded("destroy_rr_guides", [&]{ destroy_rr_guides(); });
     // Destroy SwapChain proxy first — it holds Vulkan resources tied
@@ -1471,11 +1511,11 @@ void VulkanEngine::shutdown() {
     guarded("destroy_fsr3_fg",[&]{ destroy_fsr3_fg(); });
     guarded("destroy_fsr3",   [&]{ destroy_fsr3(); });
     guarded("destroy_restir", [&]{ destroy_restir(); });
-    guarded("destroy_imgui",  [&]{ destroy_imgui(); });
+    guarded("destroy_imgui",  [&]{ sys<HudSys>().destroy_imgui(); });
     guarded("destroy_loader_bg", [&]{ destroy_loader_bg_(); });
-    guarded("destroy_viewmodel", [&]{ destroy_viewmodel(); });
-    guarded("destroy_spacejet",  [&]{ destroy_spacejet(); });
-    guarded("destroy_fx",        [&]{ destroy_fx(); });
+    guarded("destroy_viewmodel", [&]{ sys<PropsSys>().destroy_viewmodel(); });
+    guarded("destroy_spacejet",  [&]{ sys<RocketSys>().destroy_spacejet(); });
+    guarded("destroy_fx",        [&]{ sys<SmokeSys>().destroy_fx(); });
     // Reverse of init order: compose first (samples bloom + TAA history),
     // then bloom (samples scene), then TAA (owns linear_sampler_ + history).
     guarded("destroy_compose", [&]{ destroy_compose(); });
@@ -1491,16 +1531,16 @@ void VulkanEngine::shutdown() {
     // matrices (TLAS instance buffer) BEFORE destroying the physics world that
     // owns those bodies. Otherwise the renderer's deferred destruction could
     // deref freed Jolt body data.
-    guarded("destroy_veg",    [&]{ destroy_vegetation(); });
-    guarded("destroy_aa",     [&]{ destroy_aa(); });
-    guarded("destroy_rocket", [&]{ destroy_rocket(); });
+    guarded("destroy_veg",    [&]{ sys<PlantsSys>().destroy_vegetation(); });
+    guarded("destroy_aa",     [&]{ sys<AirDefenceSys>().destroy_aa(); });
+    guarded("destroy_rocket", [&]{ sys<RocketSys>().destroy_rocket(); });
     guarded("destroy_clutter_shadow", [&]{ destroy_clutter_shadow(); });
-    guarded("destroy_sharks", [&]{ destroy_sharks(); });
-    guarded("destroy_castle", [&]{ destroy_castle_meshes(); });
+    guarded("destroy_sharks", [&]{ sys<SharksSys>().destroy_sharks(); });
+    guarded("destroy_castle", [&]{ sys<PackagesSys>().destroy_castle_meshes(); });
     guarded("destroy_rt",     [&]{ destroy_rt(); });
     guarded("physics_.reset", [&]{ physics_.reset(); });
     guarded("jobs::shutdown", [&]{ jobs::shutdown(); });
-    guarded("destroy_ground_fx", [&]{ destroy_ground_fx(); });
+    guarded("destroy_ground_fx", [&]{ sys<GroundSys>().destroy_ground_fx(); });
     guarded("destroy_descriptors", [&]{ destroy_descriptors(); });
     guarded("destroy_upload_ring", [&]{ destroy_upload_ring(); });
     guarded("destroy_meshes", [&]{
@@ -1508,48 +1548,48 @@ void VulkanEngine::shutdown() {
         destroy_mesh(allocator_, cylinder_mesh_);
     });
     guarded("destroy_gpu_query_pool", [&]{ destroy_gpu_query_pool(); });
-    guarded("destroy_skybox", [&]{ destroy_skybox_resources(); });
-    guarded("destroy_grass_mask_texture", [&]{ destroy_grass_mask_texture(); });
-    guarded("destroy_terrain_aux_texture", [&]{ destroy_terrain_aux_texture(); });
+    guarded("destroy_skybox", [&]{ sys<WorldTexturesSys>().destroy_skybox_resources(); });
+    guarded("destroy_grass_mask_texture", [&]{ sys<TerrainDataSys>().destroy_grass_mask_texture(); });
+    guarded("destroy_terrain_aux_texture", [&]{ sys<TerrainDataSys>().destroy_terrain_aux_texture(); });
     guarded("destroy_sun_horizon", [&]{ destroy_sun_horizon(); });
     guarded("destroy_cloud_shadow_map", [&]{ destroy_cloud_shadow_map(); });
-    guarded("destroy_fog_wisp_texture",   [&]{ destroy_fog_wisp_texture(); });
-    guarded("destroy_textures", [&]{ tex_stream_shutdown(); destroy_textures(); });
+    guarded("destroy_fog_wisp_texture",   [&]{ sys<TerrainDataSys>().destroy_fog_wisp_texture(); });
+    guarded("destroy_textures", [&]{ tex_stream_shutdown(); sys<WorldTexturesSys>().destroy_textures(); });
     guarded("destroy_grass_raymarch_pipeline", [&]{ destroy_grass_raymarch_pipeline(); });
     guarded("destroy_wm_cache", [&]{ destroy_wm_cache(); });
-    guarded("destroy_grass_trail", [&]{ destroy_grass_trail(); });
-    guarded("destroy_wind_fluid", [&]{ destroy_wind_fluid(); });
-    guarded("destroy_water_sim", [&]{ destroy_water_sim(); });
-    guarded("destroy_water_solver", [&]{ destroy_water_solver(); });
-    guarded("destroy_gpu_particles", [&]{ destroy_gpu_particles(); });
-    guarded("destroy_pebbles", [&]{ destroy_pebbles(); });
+    guarded("destroy_grass_trail", [&]{ sys<GroundSys>().destroy_grass_trail(); });
+    guarded("destroy_wind_fluid", [&]{ sys<GroundSys>().destroy_wind_fluid(); });
+    guarded("destroy_water_sim", [&]{ sys<WaterSys>().destroy_water_sim(); });
+    guarded("destroy_water_solver", [&]{ sys<WaterSys>().destroy_water_solver(); });
+    guarded("destroy_gpu_particles", [&]{ sys<SmokeSys>().destroy_gpu_particles(); });
+    guarded("destroy_pebbles", [&]{ sys<CarGroundSys>().destroy_pebbles(); });
     guarded("destroy_blood_fluid", [&]{ destroy_blood_fluid(); });
-    guarded("destroy_water_grid", [&]{ destroy_water_grid(); });
+    guarded("destroy_water_grid", [&]{ sys<WaterSys>().destroy_water_grid(); });
     guarded("destroy_grass_pipeline", [&]{ destroy_grass_pipeline(); });
     guarded("destroy_scatter_pipeline", [&]{ destroy_scatter_pipeline(); });
-    guarded("destroy_terrain_height_texture", [&]{ destroy_terrain_height_texture(); });
+    guarded("destroy_terrain_height_texture", [&]{ sys<TerrainDataSys>().destroy_terrain_height_texture(); });
     guarded("destroy_vrs_attachment", [&]{ destroy_vrs_attachment(); });
     guarded("destroy_terrain_raymarch_lowres", [&]{ destroy_terrain_raymarch_lowres(); });
     guarded("destroy_shadow_lr", [&]{ destroy_shadow_lr(); });
     guarded("destroy_svgf_targets", [&]{ destroy_svgf_targets(); });
     guarded("destroy_terrain_raymarch_compose_pipeline", [&]{ destroy_terrain_raymarch_compose_pipeline(); });
     guarded("destroy_terrain_raymarch_pipeline", [&]{ destroy_terrain_raymarch_pipeline(); });
-    guarded("destroy_terrain_patches", [&]{ destroy_terrain_patches(); });
-    guarded("destroy_terrain_bake", [&]{ destroy_terrain_bake(); });
+    guarded("destroy_terrain_patches", [&]{ sys<GroundSys>().destroy_terrain_patches(); });
+    guarded("destroy_terrain_bake", [&]{ sys<TerrainDataSys>().destroy_terrain_bake(); });
     guarded("destroy_ground_sun", [&]{ destroy_ground_sun(); });
-    guarded("destroy_kit_atlas", [&]{ destroy_kit_atlas(); });
+    guarded("destroy_kit_atlas", [&]{ sys<GroundSys>().destroy_kit_atlas(); });
     guarded("story_atlas::destroy", [&]{ story_atlas::destroy(device_, allocator_); });
-    guarded("destroy_regions", [&]{ destroy_regions(); });
-    guarded("destroy_trails", [&]{ destroy_trails(); });
-    guarded("destroy_ground_shapes", [&]{ destroy_ground_shapes(); });
+    guarded("destroy_regions", [&]{ sys<TerrainDataSys>().destroy_regions(); });
+    guarded("destroy_trails", [&]{ sys<GroundSys>().destroy_trails(); });
+    guarded("destroy_ground_shapes", [&]{ sys<GroundSys>().destroy_ground_shapes(); });
     guarded("destroy_terrain_water_pipeline", [&]{ destroy_terrain_water_pipeline(); });
     guarded("destroy_terrain_pipelines", [&]{ destroy_terrain_pipelines(); });
     guarded("destroy_sun_shadow_pipeline", [&]{ destroy_sun_shadow_pipeline(); });
-    guarded("destroy_voxel", [&]{ destroy_voxel(); });
+    guarded("destroy_voxel", [&]{ sys<TowerSys>().destroy_voxel(); });
     guarded("destroy_deferred_lighting", [&]{ destroy_deferred_lighting(); });
     guarded("destroy_pipeline", [&]{ destroy_pipeline(); });
     guarded("destroy_grass", [&]{ destroy_grass(allocator_, grass_); });
-    guarded("destroy_plant_gpu", [&]{ destroy_plant_gpu(); });
+    guarded("destroy_plant_gpu", [&]{ sys<PlantsSys>().destroy_plant_gpu(); });
     guarded("destroy_scatter", [&]{ destroy_scatter(allocator_, scatter_); });
     guarded("stop_terrain_shadow_worker", [&]{ stop_terrain_shadow_worker(); });
     guarded("destroy_terrain_shadow_texture", [&]{ destroy_terrain_shadow_texture(); });
@@ -1585,7 +1625,7 @@ void VulkanEngine::shutdown() {
     });
     guarded("destroy_swapchain",   [&]{ destroy_swapchain(); });
 
-    guarded("mesh_parts_grave", [&]{ mesh_parts_grave_flush(); std::vector<CastleMeshGpu> none; destroy_mesh_parts(none); });      // (the given-back parts still waiting: castle_mesh.cpp)
+    guarded("mesh_parts_grave", [&]{ mesh_parts_grave_flush(); std::vector<CastleMeshGpu> none; sys<PackagesSys>().destroy_mesh_parts(none); });      // (the given-back parts still waiting: castle_mesh.cpp)
     guarded("part_blas", [&]{ partblas::shutdown(device_); });
     guarded("vmaDestroyAllocator", [&]{
         if (allocator_) partblas::destroy_build_pool(allocator_);

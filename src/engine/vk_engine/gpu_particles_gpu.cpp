@@ -18,6 +18,8 @@
 // (a fire and a dust stream on the ground 14 m in front of the camera, for pictures and timings),
 // VIBE_NO_PARTICLE_COLLIDE=1 (no collisions).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/gpu_particles.h"
@@ -74,22 +76,22 @@ void barrier(VkCommandBuffer cmd, VkPipelineStageFlags2 src, VkPipelineStageFlag
 constexpr VkPipelineStageFlags2 kComp = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
 }  // namespace
 
-void VulkanEngine::init_gpu_particles() {
+void SmokeSys::init_gpu_particles() {
     using namespace gpup;
     GpuState& G = g_gp;
     const VkBufferUsageFlags ssbo = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    make_buf(allocator_, G.parts,    VkDeviceSize(kPoolSize) * 64, ssbo, 0, "gpu particles");
-    make_buf(allocator_, G.dead,     VkDeviceSize(kPoolSize) * 4, ssbo, 0, "gpu particles dead");
-    make_buf(allocator_, G.alive[0], VkDeviceSize(kPoolSize) * 4, ssbo, 0, "gpu particles alive 0");
-    make_buf(allocator_, G.alive[1], VkDeviceSize(kPoolSize) * 4, ssbo, 0, "gpu particles alive 1");
-    make_buf(allocator_, G.vis,      VkDeviceSize(kPoolSize) * 8, ssbo, 0, "gpu particles in view");
-    make_buf(allocator_, G.sorted,   VkDeviceSize(kPoolSize) * 4, ssbo, 0, "gpu particles sorted");
-    make_buf(allocator_, G.counters, kCounters * 4, ssbo | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, "gpu particles counters");
-    make_buf(allocator_, G.bins,     kBins * 4 * 4, ssbo, 0, "gpu particles bins");
-    make_buf(allocator_, G.params,   sizeof(GpuParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0, "gpu particles params");
+    make_buf(eng.allocator_, G.parts,    VkDeviceSize(kPoolSize) * 64, ssbo, 0, "gpu particles");
+    make_buf(eng.allocator_, G.dead,     VkDeviceSize(kPoolSize) * 4, ssbo, 0, "gpu particles dead");
+    make_buf(eng.allocator_, G.alive[0], VkDeviceSize(kPoolSize) * 4, ssbo, 0, "gpu particles alive 0");
+    make_buf(eng.allocator_, G.alive[1], VkDeviceSize(kPoolSize) * 4, ssbo, 0, "gpu particles alive 1");
+    make_buf(eng.allocator_, G.vis,      VkDeviceSize(kPoolSize) * 8, ssbo, 0, "gpu particles in view");
+    make_buf(eng.allocator_, G.sorted,   VkDeviceSize(kPoolSize) * 4, ssbo, 0, "gpu particles sorted");
+    make_buf(eng.allocator_, G.counters, kCounters * 4, ssbo | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, "gpu particles counters");
+    make_buf(eng.allocator_, G.bins,     kBins * 4 * 4, ssbo, 0, "gpu particles bins");
+    make_buf(eng.allocator_, G.params,   sizeof(GpuParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0, "gpu particles params");
     for (uint32_t s = 0; s < kFrameOverlap; ++s) {
-        make_buf(allocator_, G.req[s], VkDeviceSize(kMaxRequests) * sizeof(GpuRequest), ssbo, 1, "gpu particles requests");
-        make_buf(allocator_, G.readback[s], kCounters * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 2, "gpu particles read-back");
+        make_buf(eng.allocator_, G.req[s], VkDeviceSize(kMaxRequests) * sizeof(GpuRequest), ssbo, 1, "gpu particles requests");
+        make_buf(eng.allocator_, G.readback[s], kCounters * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 2, "gpu particles read-back");
         std::memset(G.readback[s].ptr, 0, kCounters * 4);
     }
     // The set: 0 the scene block, 1 the parameters, 2..9 the pool and its lists, 10 the requests,
@@ -106,20 +108,20 @@ void VulkanEngine::init_gpu_particles() {
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     lci.bindingCount = 17; lci.pBindings = b;
-    vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &G.dsl), "gpu particles dsl");
+    vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &G.dsl), "gpu particles dsl");
     VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * kFrameOverlap }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9 * kFrameOverlap },
                                    { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6 * kFrameOverlap } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = kFrameOverlap; pci.poolSizeCount = 3; pci.pPoolSizes = ps;
-    vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &G.pool), "gpu particles pool");
+    vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &G.pool), "gpu particles pool");
     for (uint32_t s = 0; s < kFrameOverlap; ++s) {
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = G.pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &G.dsl;
-        vk_check(vkAllocateDescriptorSets(device_, &dai, &G.set[s]), "gpu particles set");
+        vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &G.set[s]), "gpu particles set");
         VkDescriptorBufferInfo bi[11] = {
-            { scene_ubo_buffer_, 0, VK_WHOLE_SIZE }, { G.params.buf, 0, VK_WHOLE_SIZE },
+            { eng.scene_ubo_buffer_, 0, VK_WHOLE_SIZE }, { G.params.buf, 0, VK_WHOLE_SIZE },
             { G.parts.buf, 0, VK_WHOLE_SIZE }, { G.dead.buf, 0, VK_WHOLE_SIZE }, { G.alive[0].buf, 0, VK_WHOLE_SIZE }, { G.alive[1].buf, 0, VK_WHOLE_SIZE },
             { G.vis.buf, 0, VK_WHOLE_SIZE }, { G.sorted.buf, 0, VK_WHOLE_SIZE }, { G.counters.buf, 0, VK_WHOLE_SIZE }, { G.bins.buf, 0, VK_WHOLE_SIZE },
             { G.req[s].buf, 0, VK_WHOLE_SIZE } };
@@ -129,7 +131,7 @@ void VulkanEngine::init_gpu_particles() {
             w[i].descriptorType = i <= 1 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             w[i].pBufferInfo = &bi[i];
         }
-        vkUpdateDescriptorSets(device_, 11, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 11, w, 0, nullptr);
     }
     {
         VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(glm::ivec4) };
@@ -137,74 +139,74 @@ void VulkanEngine::init_gpu_particles() {
         pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         pli.setLayoutCount = 1; pli.pSetLayouts = &G.dsl;
         pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pcr;
-        vk_check(vkCreatePipelineLayout(device_, &pli, nullptr, &G.comp_layout), "gpu particles compute layout");
-        VkDescriptorSetLayout sets[2] = { scene_desc_set_layout_, G.dsl };
+        vk_check(vkCreatePipelineLayout(eng.device_, &pli, nullptr, &G.comp_layout), "gpu particles compute layout");
+        VkDescriptorSetLayout sets[2] = { eng.scene_desc_set_layout_, G.dsl };
         VkPushConstantRange dpc{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(glm::ivec4) };
         VkPipelineLayoutCreateInfo pld{};
         pld.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         pld.setLayoutCount = 2; pld.pSetLayouts = sets;
         pld.pushConstantRangeCount = 1; pld.pPushConstantRanges = &dpc;
-        vk_check(vkCreatePipelineLayout(device_, &pld, nullptr, &G.draw_layout), "gpu particles draw layout");
+        vk_check(vkCreatePipelineLayout(eng.device_, &pld, nullptr, &G.draw_layout), "gpu particles draw layout");
     }
     const std::string sd = VIBE_SHADER_DIR;
-    if (VkShaderModule m = vkpipe::load_shader_module(device_, sd + "/gpu_particles.comp.spv")) {
+    if (VkShaderModule m = vkpipe::load_shader_module(eng.device_, sd + "/gpu_particles.comp.spv")) {
         VkComputePipelineCreateInfo cci{};
         cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
         cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
         cci.stage.module = m; cci.stage.pName = "main";
         cci.layout = G.comp_layout;
-        vk_check(vkCreateComputePipelines(device_, pipeline_cache_, 1, &cci, nullptr, &G.comp), "gpu particles compute");
-        vkDestroyShaderModule(device_, m, nullptr);
+        vk_check(vkCreateComputePipelines(eng.device_, eng.pipeline_cache_, 1, &cci, nullptr, &G.comp), "gpu particles compute");
+        vkDestroyShaderModule(eng.device_, m, nullptr);
     }
-    VkShaderModule vm = vkpipe::load_shader_module(device_, sd + "/gpu_particles.vert.spv");
-    VkShaderModule fm = vkpipe::load_shader_module(device_, sd + "/gpu_particles.frag.spv");
+    VkShaderModule vm = vkpipe::load_shader_module(eng.device_, sd + "/gpu_particles.vert.spv");
+    VkShaderModule fm = vkpipe::load_shader_module(eng.device_, sd + "/gpu_particles.frag.spv");
     if (vm && fm) {
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = vm; cfg.frag = fm;
         cfg.layout = G.draw_layout;
-        cfg.color_format = scene_color_format_;
+        cfg.color_format = eng.scene_color_format_;
         cfg.color_attachment_count = 1;
-        cfg.depth_format = depth_format_;
+        cfg.depth_format = eng.depth_format_;
         cfg.cull = VK_CULL_MODE_NONE;
         cfg.depth_test = true;
         cfg.depth_write = false;
         cfg.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
         cfg.premultiplied_blend = true;
-        G.draw = vkpipe::build_graphics_pipeline(device_, cfg);
+        G.draw = vkpipe::build_graphics_pipeline(eng.device_, cfg);
         // the big puffs at half resolution: their own picture, no depth attachment (the shader tests the depth)
         cfg.color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
         cfg.depth_format = VK_FORMAT_UNDEFINED;
         cfg.depth_test = false;
-        G.draw_half = vkpipe::build_graphics_pipeline(device_, cfg);
+        G.draw_half = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     }
-    if (vm) vkDestroyShaderModule(device_, vm, nullptr);
-    if (fm) vkDestroyShaderModule(device_, fm, nullptr);
+    if (vm) vkDestroyShaderModule(eng.device_, vm, nullptr);
+    if (fm) vkDestroyShaderModule(eng.device_, fm, nullptr);
     {
-        VkShaderModule uv = vkpipe::load_shader_module(device_, sd + "/gpu_particles_full.vert.spv");
-        VkShaderModule uf = vkpipe::load_shader_module(device_, sd + "/gpu_particles_up.frag.spv");
+        VkShaderModule uv = vkpipe::load_shader_module(eng.device_, sd + "/gpu_particles_full.vert.spv");
+        VkShaderModule uf = vkpipe::load_shader_module(eng.device_, sd + "/gpu_particles_up.frag.spv");
         if (uv && uf) {
             vkpipe::GraphicsPipelineConfig cfg{};
             cfg.vert = uv; cfg.frag = uf;
             cfg.layout = G.draw_layout;
-            cfg.color_format = scene_color_format_;
+            cfg.color_format = eng.scene_color_format_;
             cfg.color_attachment_count = 1;
-            cfg.depth_format = depth_format_;
+            cfg.depth_format = eng.depth_format_;
             cfg.cull = VK_CULL_MODE_NONE;
             cfg.depth_test = false;
             cfg.depth_write = false;
             cfg.premultiplied_blend = true;
-            G.up = vkpipe::build_graphics_pipeline(device_, cfg);
+            G.up = vkpipe::build_graphics_pipeline(eng.device_, cfg);
         }
-        if (uv) vkDestroyShaderModule(device_, uv, nullptr);
-        if (uf) vkDestroyShaderModule(device_, uf, nullptr);
+        if (uv) vkDestroyShaderModule(eng.device_, uv, nullptr);
+        if (uf) vkDestroyShaderModule(eng.device_, uf, nullptr);
         VkSamplerCreateInfo si{};
         si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         si.magFilter = si.minFilter = VK_FILTER_NEAREST;
         si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         si.maxLod = 0.0f;
-        vk_check(vkCreateSampler(device_, &si, nullptr, &G.samp), "gpu particles sampler");
+        vk_check(vkCreateSampler(eng.device_, &si, nullptr, &G.samp), "gpu particles sampler");
     }
     G.ok = G.comp != VK_NULL_HANDLE && G.draw != VK_NULL_HANDLE;
     gpup::set_ready(G.ok);
@@ -214,34 +216,34 @@ void VulkanEngine::init_gpu_particles() {
                     env_on("VIBE_NO_GPU_PARTICLES") ? " - switched off (VIBE_NO_GPU_PARTICLES)" : "");
 }
 
-void VulkanEngine::destroy_gpu_particles() {
+void SmokeSys::destroy_gpu_particles() {
     using namespace gpup;
     GpuState& G = g_gp;
     gpup::set_ready(false);
     smoke_volume_destroy();
-    if (G.comp) vkDestroyPipeline(device_, G.comp, nullptr);
-    if (G.draw) vkDestroyPipeline(device_, G.draw, nullptr);
-    if (G.draw_half) vkDestroyPipeline(device_, G.draw_half, nullptr);
-    if (G.up) vkDestroyPipeline(device_, G.up, nullptr);
-    if (G.samp) vkDestroySampler(device_, G.samp, nullptr);
+    if (G.comp) vkDestroyPipeline(eng.device_, G.comp, nullptr);
+    if (G.draw) vkDestroyPipeline(eng.device_, G.draw, nullptr);
+    if (G.draw_half) vkDestroyPipeline(eng.device_, G.draw_half, nullptr);
+    if (G.up) vkDestroyPipeline(eng.device_, G.up, nullptr);
+    if (G.samp) vkDestroySampler(eng.device_, G.samp, nullptr);
     if (G.half_img) G.grave.push_back({ G.half_img, G.half_alloc, G.half_view, 0 });
-    for (const GpuState::Grave& g : G.grave) { vkDestroyImageView(device_, g.view, nullptr); vmaDestroyImage(allocator_, g.img, g.alloc); }
-    if (G.comp_layout) vkDestroyPipelineLayout(device_, G.comp_layout, nullptr);
-    if (G.draw_layout) vkDestroyPipelineLayout(device_, G.draw_layout, nullptr);
-    if (G.pool) vkDestroyDescriptorPool(device_, G.pool, nullptr);
-    if (G.dsl) vkDestroyDescriptorSetLayout(device_, G.dsl, nullptr);
-    for (GpuState::Buf* b : { &G.parts, &G.dead, &G.alive[0], &G.alive[1], &G.vis, &G.sorted, &G.counters, &G.bins, &G.params }) free_buf(allocator_, *b);
-    for (uint32_t s = 0; s < kFrameOverlap; ++s) { free_buf(allocator_, G.req[s]); free_buf(allocator_, G.readback[s]); }
+    for (const GpuState::Grave& g : G.grave) { vkDestroyImageView(eng.device_, g.view, nullptr); vmaDestroyImage(eng.allocator_, g.img, g.alloc); }
+    if (G.comp_layout) vkDestroyPipelineLayout(eng.device_, G.comp_layout, nullptr);
+    if (G.draw_layout) vkDestroyPipelineLayout(eng.device_, G.draw_layout, nullptr);
+    if (G.pool) vkDestroyDescriptorPool(eng.device_, G.pool, nullptr);
+    if (G.dsl) vkDestroyDescriptorSetLayout(eng.device_, G.dsl, nullptr);
+    for (GpuState::Buf* b : { &G.parts, &G.dead, &G.alive[0], &G.alive[1], &G.vis, &G.sorted, &G.counters, &G.bins, &G.params }) free_buf(eng.allocator_, *b);
+    for (uint32_t s = 0; s < kFrameOverlap; ++s) { free_buf(eng.allocator_, G.req[s]); free_buf(eng.allocator_, G.readback[s]); }
     g_gp = GpuState{};
 }
 
-bool VulkanEngine::gpu_particles_drawing() const { return g_gp.drawing; }
+bool SmokeSys::gpu_particles_drawing() const { return g_gp.drawing; }
 
 VkDescriptorImageInfo wind_fluid_plants_image();      // (wind_fluid.cpp: what scene binding 45 holds)
 
 // Once a frame, after the lit picture and before render_fx (the depth buffer is this frame's and
 // still in SHADER_READ_ONLY).
-void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
+void SmokeSys::gpu_particles_update(VkCommandBuffer cmd) {
     using namespace gpup;
     GpuState& G = g_gp;
     G.drawing = false;
@@ -250,14 +252,14 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
     // VIBE_SMOKE_DRAW_HIDDEN=1: tyre-smoke particles hidden inside the smoke volume are listed and rasterised as
     // before 2026-12-04 (every pixel of them discarded) - for an A/B of the `particles` mark.
     static const bool draw_hidden = env_on("VIBE_SMOKE_DRAW_HIDDEN");
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
-    const FrameView& fv = current_frame_view_;
-    const float dt = G.last_time < 0.0f ? 0.0f : std::clamp(anim_time_ - G.last_time, 0.0f, 0.1f);
-    G.last_time = anim_time_;
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
+    const FrameView& fv = eng.current_frame_view_;
+    const float dt = G.last_time < 0.0f ? 0.0f : std::clamp(eng.anim_time_ - G.last_time, 0.0f, 0.1f);
+    G.last_time = eng.anim_time_;
 
     // ---- the counters two frames old (this slot's last copy): VIBE_LOG_PARTICLES
     if (log_on && G.rb_frame[slot] != 0) {
-        vmaInvalidateAllocation(allocator_, G.readback[slot].alloc, 0, VK_WHOLE_SIZE);
+        vmaInvalidateAllocation(eng.allocator_, G.readback[slot].alloc, 0, VK_WHOLE_SIZE);
         const uint32_t* c = static_cast<const uint32_t*>(G.readback[slot].ptr);
         G.emitted_s += c[16];
         if ((G.log_t -= dt) <= 0.0f) {
@@ -282,8 +284,8 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
             const glm::vec3 side(-fw.z, 0.0f, fw.x);
             // (what stands there: the physics' surfaces - a courtyard's paving, a road - else the ground's formula)
             auto ground_at = [&](glm::vec3 p) {
-                float y = world_ground_height(p.x, p.z, rt_.water_level, 9);
-                if (physics_) { auto rh = physics_->raycast(glm::vec3(p.x, fv.eye_pos.y + 25.0f, p.z), glm::vec3(0.0f, -1.0f, 0.0f), 80.0f); if (rh.hit) y = std::max(y, rh.position.y); }
+                float y = world_ground_height(p.x, p.z, eng.rt_.water_level, 9);
+                if (eng.physics_) { auto rh = eng.physics_->raycast(glm::vec3(p.x, fv.eye_pos.y + 25.0f, p.z), glm::vec3(0.0f, -1.0f, 0.0f), 80.0f); if (rh.hit) y = std::max(y, rh.position.y); }
                 return y;
             };
             if (!fired && fire > 0.0f) {
@@ -307,28 +309,29 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
         }
     }
     gpup::tick_fires(dt);
-    camp_fires_tick(dt);      // (the hikers' camps: places/camp_fire.cpp)
+    eng.sys<TownLifeSys>().fireflies_tick(dt);       // (places/fireflies.cpp)
+    eng.sys<TownLifeSys>().camp_fires_tick(dt);      // (the hikers' camps: places/camp_fire.cpp)
 
     // ---- this frame's requests
-    const uint32_t total = gpup::pack(G.reqs, kMaxEmit, kMaxRequests, uint32_t(frame_number_));
+    const uint32_t total = gpup::pack(G.reqs, kMaxEmit, kMaxRequests, uint32_t(eng.frame_number_));
     if (!G.reqs.empty()) {
         std::memcpy(G.req[slot].ptr, G.reqs.data(), G.reqs.size() * sizeof(GpuRequest));
-        vmaFlushAllocation(allocator_, G.req[slot].alloc, 0, G.reqs.size() * sizeof(GpuRequest));
+        vmaFlushAllocation(eng.allocator_, G.req[slot].alloc, 0, G.reqs.size() * sizeof(GpuRequest));
     }
     for (const GpuRequest& r : G.reqs)
-        if (r.meta.z == Smoke || r.meta.z == Dust || r.meta.z == Exhaust || r.meta.z == TyreSmoke) { G.puff_t = anim_time_; break; }
+        if (r.meta.z == Smoke || r.meta.z == Dust || r.meta.z == Exhaust || r.meta.z == TyreSmoke) { G.puff_t = eng.anim_time_; break; }
     // ---- big puffs at half resolution (VIBE_NO_PARTICLE_HALF=1: all at full): while any puff may live -
     //      45 s after the last smoke, dust or exhaust burst. Its picture follows the render size.
     static const bool no_half = env_on("VIBE_NO_PARTICLE_HALF");
-    const bool want_half = G.draw_half && G.up && !no_half && anim_time_ - G.puff_t < 45.0f;
+    const bool want_half = G.draw_half && G.up && !no_half && eng.anim_time_ - G.puff_t < 45.0f;
     for (size_t i = 0; i < G.grave.size();)
-        if (G.grave[i].frame + kFrameOverlap + 1 <= frame_number_) {
-            vkDestroyImageView(device_, G.grave[i].view, nullptr); vmaDestroyImage(allocator_, G.grave[i].img, G.grave[i].alloc);
+        if (G.grave[i].frame + kFrameOverlap + 1 <= eng.frame_number_) {
+            vkDestroyImageView(eng.device_, G.grave[i].view, nullptr); vmaDestroyImage(eng.allocator_, G.grave[i].img, G.grave[i].alloc);
             G.grave[i] = G.grave.back(); G.grave.pop_back();
         } else ++i;
-    const VkExtent2D hx{ (render_extent_.width + 1) / 2, (render_extent_.height + 1) / 2 };
+    const VkExtent2D hx{ (eng.render_extent_.width + 1) / 2, (eng.render_extent_.height + 1) / 2 };
     if (want_half && (G.half_ext.width != hx.width || G.half_ext.height != hx.height || !G.half_img)) {
-        if (G.half_img) G.grave.push_back({ G.half_img, G.half_alloc, G.half_view, frame_number_ });
+        if (G.half_img) G.grave.push_back({ G.half_img, G.half_alloc, G.half_view, eng.frame_number_ });
         VkImageCreateInfo ici{};
         ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         ici.imageType = VK_IMAGE_TYPE_2D; ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -336,12 +339,12 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
         ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
         ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateImage(allocator_, &ici, &aci, &G.half_img, &G.half_alloc, nullptr), "gpu particles half picture");
+        vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &G.half_img, &G.half_alloc, nullptr), "gpu particles half picture");
         VkImageViewCreateInfo vci{};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = G.half_img; vci.viewType = VK_IMAGE_VIEW_TYPE_2D; vci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &G.half_view), "gpu particles half view");
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &G.half_view), "gpu particles half view");
         G.half_ext = hx;
     }
     if (want_half) {
@@ -349,26 +352,26 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = G.set[slot]; w.dstBinding = 14; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     }
     // ---- the scene's pictures this frame: depth, the home tile's heights (17), the wind field (45).
     //      The depth is written here, not copied from scene binding 29: that one says DEPTH_READ_ONLY (the
     //      FX pass, depth bound as attachment too), while these dispatches run with the depth in
     //      SHADER_READ_ONLY (render_fx moves it on afterwards) - the layout must be the one at use.
     {
-        VkDescriptorImageInfo di{ depth_copy_sampler_, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo di{ eng.depth_copy_sampler_, eng.depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = G.set[slot]; w.dstBinding = 11; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &di;
-        if (depth_view_ && depth_copy_sampler_) vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        if (eng.depth_view_ && eng.depth_copy_sampler_) vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
         // (written, not copied from the scene set: that set's layout and pool are update-after-bind and this
         //  one's are not - a copy between them breaks VkCopyDescriptorSet-srcSet-01918 / 01920)
-        VkDescriptorImageInfo hi{ terrain_height_full_sampler_, terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo hi{ eng.terrain_height_full_sampler_, eng.terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         w.dstBinding = 12; w.pImageInfo = &hi;
-        if (hi.imageView) vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        if (hi.imageView) vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
         VkDescriptorImageInfo wi = wind_fluid_plants_image();
         w.dstBinding = 13; w.pImageInfo = &wi;
-        if (wi.imageView) vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        if (wi.imageView) vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     }
     // ---- the air behind a smoking car (its passes run here, before the particles'), and the flipbook
     const glm::vec4 sair = smoke_volume_update(cmd, slot, dt);
@@ -385,15 +388,15 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
     const glm::vec3 fwd = -glm::normalize(glm::vec3(fv.inv_view[2]));
     P.planes[4] = glm::vec4(fwd, -glm::dot(fwd, fv.eye_pos));
     P.cam = glm::vec4(fv.eye_pos, dt);
-    P.fwd = glm::vec4(fwd, std::fmod(anim_time_, 1000.0f));
-    const float px_ang = 2.0f / (std::max(std::abs(fv.proj[1][1]), 1e-3f) * float(std::max(render_extent_.height, 1u)));
+    P.fwd = glm::vec4(fwd, std::fmod(eng.anim_time_, 1000.0f));
+    const float px_ang = 2.0f / (std::max(std::abs(fv.proj[1][1]), 1e-3f) * float(std::max(eng.render_extent_.height, 1u)));
     P.right = glm::vec4(glm::normalize(glm::vec3(fv.inv_view[0])), px_ang);
     P.up = glm::vec4(glm::normalize(glm::vec3(fv.inv_view[1])), 1.0f);
-    P.wind = glm::vec4(wind_vel_, 1.0f);
-    const bool hmap = globe::current().home && terrain_height_full_view_ != VK_NULL_HANDLE;
+    P.wind = glm::vec4(eng.wind_vel_, 1.0f);
+    const bool hmap = globe::current().home && eng.terrain_height_full_view_ != VK_NULL_HANDLE;
     P.misc = glm::vec4(float(G.reqs.size()), float(total), float(kPoolSize), hmap ? 1.0f : 0.0f);
-    P.screen = glm::vec4(float(render_extent_.width), float(render_extent_.height), 1.0f / float(std::max(render_extent_.width, 1u)), 1.0f / float(std::max(render_extent_.height, 1u)));
-    P.lp = glm::vec4(fv.proj[3][2], fv.proj[2][2], no_coll ? 0.0f : 1.0f, float(frame_number_ & 0xFFFF));
+    P.screen = glm::vec4(float(eng.render_extent_.width), float(eng.render_extent_.height), 1.0f / float(std::max(eng.render_extent_.width, 1u)), 1.0f / float(std::max(eng.render_extent_.height, 1u)));
+    P.lp = glm::vec4(fv.proj[3][2], fv.proj[2][2], no_coll ? 0.0f : 1.0f, float(eng.frame_number_ & 0xFFFF));
     P.opt = glm::vec4(want_half ? 1.0f : 0.0f, 20.0f, 0.0f, 0.0f);       // (half resolution from 20 render pixels of radius)
 
     {   // the air round the smoke: vortons and small lamps (engine/gpu_particles.h; car_smoke.cpp sets them)
@@ -437,7 +440,7 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
     if (log_on) {
         VkBufferCopy bc{ 0, 0, kCounters * 4 };
         vkCmdCopyBuffer(cmd, G.counters.buf, G.readback[slot].buf, 1, &bc);
-        G.rb_frame[slot] = frame_number_ + 1;
+        G.rb_frame[slot] = eng.frame_number_ + 1;
         G.rb_list[slot] = G.cur;
     }
     barrier(cmd, kComp, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
@@ -449,7 +452,7 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
         // (the fragment shader reads the depth through scene binding 29, which says DEPTH_READ_ONLY - the layout of
         //  the FX pass, where the full-resolution particles are drawn with the same shader; it is in that layout
         //  for this pass too, and back to SHADER_READ_ONLY after, where render_fx expects it)
-        vkinit::transition_image_aspect(cmd, depth_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+        vkinit::transition_image_aspect(cmd, eng.depth_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
         VkRenderingAttachmentInfo ca{};
         ca.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
         ca.imageView = G.half_view;
@@ -468,26 +471,26 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
         vkCmdSetViewport(cmd, 0, 1, &vpt);
         vkCmdSetScissor(cmd, 0, 1, &sc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.draw_half);
-        VkDescriptorSet sets[2] = { scene_desc_set_, G.set[slot] };
+        VkDescriptorSet sets[2] = { eng.scene_desc_set_, G.set[slot] };
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.draw_layout, 0, 2, sets, 0, nullptr);
         const glm::ivec4 dpc(1, 0, 0, 0);
         vkCmdPushConstants(cmd, G.draw_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(dpc), &dpc);
         vkCmdDrawIndirect(cmd, G.counters.buf, 80, 1, sizeof(VkDrawIndirectCommand));
         vkCmdEndRendering(cmd);
-        vkinit::transition_image_aspect(cmd, depth_image_, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+        vkinit::transition_image_aspect(cmd, eng.depth_image_, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
         vkinit::transition_image(cmd, G.half_img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         G.half_drawn = true;
     }
-    prof_mark(cmd, "particles");
+    eng.prof_mark(cmd, "particles");
 }
 
 // In the FX pass (render_fx): the scene set at set 0, the particles' at set 1; indirect, the count
 // from the sort.
-void VulkanEngine::gpu_particles_draw(VkCommandBuffer cmd) {
+void SmokeSys::gpu_particles_draw(VkCommandBuffer cmd) {
     gpup::GpuState& G = g_gp;
     if (!G.drawing || !G.draw) return;
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
-    VkDescriptorSet sets[2] = { scene_desc_set_, G.set[slot] };
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
+    VkDescriptorSet sets[2] = { eng.scene_desc_set_, G.set[slot] };
     const glm::ivec4 dpc(0, 0, 0, 0);
     // the half-resolution puffs first (they are the big, mostly far smoke), brought up with the depth in mind
     if (G.half_drawn) {

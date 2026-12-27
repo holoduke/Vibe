@@ -4,6 +4,7 @@
 // used to live here moved to pipelines_setup.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/multiplayer.h"
 #include "engine/vk_engine/state/height_maps.h"
 #include "engine/vk_engine/state/branch_shadows.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
@@ -972,7 +973,7 @@ void VulkanEngine::recreate_swapchain() {
             const double now = glfwGetTime();
             frame_clock_s_ = now;       // (what the network stamps and samples with: run()'s clock, which stands still here)
             const float step=float(std::min(now-net_t,0.1));
-            mp_update(step);
+            sys<MultiplayerSys>().mp_update(step);
             srv_background(*net_,npc_.get(),step);
             net_t = now;
         }

@@ -26,6 +26,9 @@
 // volume does not reach - outside its field (about 100 m round the smoke it holds) or with the volume off - and within kDustReach.
 // VIBE_DUST_SPRITES=1: the old way, every wheel's dust as particles (to compare).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
 #include "engine/rolling_tyre.h"
 #include "engine/banger.h"
 #include "engine/vk_engine/settings_types.h"
@@ -152,17 +155,17 @@ car_smoke::Engine engine_of(const std::string& dir) {
 }  // namespace
 
 
-float VulkanEngine::car_exhaust_shimmer(const JeepState* c) const {
+float CarCrashSys::car_exhaust_shimmer(const JeepState* c) const {
     auto it = g_fx.find(c);
     return it == g_fx.end() ? 0.0f : it->second.shimmer;
 }
 
 // One wheel of a car simulated here (jeep_marks): g the contact patch, axle / up the wheel's, v the
 // patch's velocity over the ground, hard: on asphalt or paving. Returns how hard it smokes (0..1).
-float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 axle, glm::vec3 up, glm::vec3 v, float dt, bool hard) {
+float CarCrashSys::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 axle, glm::vec3 up, glm::vec3 v, float dt, bool hard) {
     if (dt <= 0.0f || w < 0 || w > 3) return 0.0f;
     CarFx& F = g_fx[&J];
-    F.seen = frame_number_;
+    F.seen = eng.frame_number_;
     const glm::mat4& B = J.st.body;
     const glm::vec3 fwd = -glm::normalize(glm::vec3(B[2]));
     glm::vec3 fw = glm::cross(up, axle);
@@ -195,7 +198,7 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
     F.load[w] = in.load;
     in.grip = J.surf_grip[w];
     in.surface = hard ? car_smoke::Asphalt : car_smoke::Earth;
-    in.wet = glm::clamp(std::max(env_->wet, env_->rain * 1.5f), 0.0f, 1.0f);
+    in.wet = glm::clamp(std::max(eng.env_->wet, eng.env_->rain * 1.5f), 0.0f, 1.0f);
     // STONES OFF THE WHEEL (2026-12-13, vehicles/pebbles.cpp; engine/pebbles.h): on loose ground, by how the tread slides over it
     {
         const int sk = hard ? 0 : (J.surf_kind[w] != 0 ? J.surf_kind[w] : 4);
@@ -205,7 +208,7 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
         pw.fw = fw; pw.up = up; pw.out = out; pw.vel = v; pw.tread = wheel_speed * way;
         pw.radius = radius; pw.width = J.wheel_width; pw.load = in.load; pw.wet = in.wet;
         pw.loose = J.water_depth > 0.05f ? 0.0f : pebbles::loose_of(sk, dirt);
-        pebbles_wheel(&J, w, pw, sk, dirt, car_smoke::ground_dust(sk == 0 ? 4 : sk, dirt).color, 1.0f, dt);
+        eng.sys<CarGroundSys>().pebbles_wheel(&J, w, pw, sk, dirt, car_smoke::ground_dust(sk == 0 ? 4 : sk, dirt).color, 1.0f, dt);
     }
     // DUST OFF UNMADE GROUND (2026-12-04; it was jeep_marks' own particles): into the smoke volume as its own kind - tan, heavy,
     // it settles and is gone sooner (engine/smoke_volume.h KindTune) -; particles where the volume does not reach or is off
@@ -217,19 +220,19 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
         auto du = car_smoke::dust_step(in, in.wet, gd.loose);
         // Keep the following driver's view readable when all four cars
         // throw dust together. Sliding wheels still throw the heavier plume.
-        if (&J!=jeep_ && du.mass>0 && banger::is_banger_dir(J.dir)) {
+        if (&J!=eng.jeep_ && du.mass>0 && banger::is_banger_dir(J.dir)) {
             const float share=.40f+.16f*du.slide;
             du.mass*=share; du.rate*=share;
         }
         if (du.mass > 0.01f) {
             glm::vec3 dpos, dvel;
             // A powered wheel can turn against a rollback on a slope.
-            const float dust_way = &J==jeep_ && physics_ && physics_->vehicle_is_cage() && std::abs(J.st.wheel_spin[w])>1.0f
+            const float dust_way = &J==eng.jeep_ && eng.physics_ && eng.physics_->vehicle_is_cage() && std::abs(J.st.wheel_spin[w])>1.0f
                 ? (J.st.wheel_spin[w]<0 ? -1.0f : 1.0f) : way;
             car_smoke::dust_throw(fw, up, out, v, wheel_speed * dust_way, radius, g, du.roll, du.slide, dpos, dvel);
             const bool held = !dust_sprites_only() && smokevol::feed_dust(&J, dpos, g + up * radius, smokevol::spin_axis(fw, up)*dust_way, radius, v, dvel, du.mass, gd.color,
                                                                           std::max(0.5f * J.wheel_width, 0.08f), wheel_speed / std::max(radius, 0.1f));
-            if (!held && gpup::on() && glm::distance(g, glm::vec3(current_frame_view_.inv_view[3])) < kDustReach)
+            if (!held && gpup::on() && glm::distance(g, glm::vec3(eng.current_frame_view_.inv_view[3])) < kDustReach)
                 dust_particles(J.dust_acc[w], du, dpos, dvel, gd.color, g.y - 0.05f, dt);
         }
     }
@@ -242,7 +245,7 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
     // WHERE THE SMOKE GOES: into the simulated volume (smoke_volume.cpp) - any car's, at any place the grids hold.
     // Particles only where the volume is switched off, or for a wheel the grids do not reach (a second car smoking
     // 150 m from the first): those are not hidden (`apart`).
-    const bool vol = smoke_volume_wanted();
+    const bool vol = eng.sys<SmokeSys>().smoke_volume_wanted();
     const glm::vec4 field = smokevol::field_corner();
     const bool held = smokevol::wheel_uses_volume(vol, &J == g_driven, pos, field);
     if (const uint32_t n = held ? 0u : gpup::take_rate(F.tyre[w].acc, o.rate, dt)) {
@@ -300,56 +303,56 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
     return o.smoke;
 }
 
-void VulkanEngine::car_smoke_tick(float dt) {
+void CarCrashSys::car_smoke_tick(float dt) {
     // VIBE_SHOT_SEQ=<every>,<count>: pictures before the --screenshot one, `every` frames apart
-    if (static const char* sq = std::getenv("VIBE_SHOT_SEQ"); sq && !opts_.screenshot_path.empty()) {
+    if (static const char* sq = std::getenv("VIBE_SHOT_SEQ"); sq && !eng.opts_.screenshot_path.empty()) {
         static int every = 0, count = 0;
         if (every == 0) { std::sscanf(sq, "%d,%d", &every, &count); every = std::max(every, 1); }
         for (int k = 0; k < count; ++k)
-            if (int(frame_number_) == opts_.screenshot_after_frames - every * (count - k)) {
-                std::string p = opts_.screenshot_path;
+            if (int(eng.frame_number_) == eng.opts_.screenshot_after_frames - every * (count - k)) {
+                std::string p = eng.opts_.screenshot_path;
                 const size_t dot = p.rfind('.');
-                pending_screenshot_path_ = p.substr(0, dot) + "_s" + std::to_string(k) + (dot == std::string::npos ? std::string(".png") : p.substr(dot));
+                eng.pending_screenshot_path_ = p.substr(0, dot) + "_s" + std::to_string(k) + (dot == std::string::npos ? std::string(".png") : p.substr(dot));
             }
     }
     // VIBE_SHOT_AT="<s>,<s>,...": pictures by the CLOCK - seconds since the driver took the wheel (the clock
     // VIBE_TEST_KEYS goes by): P_t0.png, P_t1.png ...; the last time is the --screenshot picture itself and ends
     // the run (so a series shows the same moments whatever the frame rate; give --frames a large number).
-    if (static const char* sa = std::getenv("VIBE_SHOT_AT"); sa && !opts_.screenshot_path.empty() && jeep_ && jeep_->driving) {      // VIBE_SHOT_AT="<s>,<s>,...": pictures P_t0.png .. by seconds at the wheel; the last is the --screenshot one and ends the run
+    if (static const char* sa = std::getenv("VIBE_SHOT_AT"); sa && !eng.opts_.screenshot_path.empty() && eng.jeep_ && eng.jeep_->driving) {      // VIBE_SHOT_AT="<s>,<s>,...": pictures P_t0.png .. by seconds at the wheel; the last is the --screenshot one and ends the run
         static std::vector<float> at; static size_t next = 0; static float tt = 0.0f;
         if (at.empty()) for (const char* q = sa; q && *q; q = std::strchr(q, ','), q = q ? q + 1 : q) at.push_back(float(std::atof(q)));
         tt += dt;
         if (next < at.size() && tt >= at[next]) {
             if (next + 1 == at.size()) {
-                opts_.screenshot_after_frames = int(frame_number_) + 1;
-                if (opts_.max_frames >= 0) opts_.max_frames = opts_.screenshot_after_frames + 20;
+                eng.opts_.screenshot_after_frames = int(eng.frame_number_) + 1;
+                if (eng.opts_.max_frames >= 0) eng.opts_.max_frames = eng.opts_.screenshot_after_frames + 20;
             } else {
-                std::string p = opts_.screenshot_path;
+                std::string p = eng.opts_.screenshot_path;
                 const size_t dot = p.rfind('.');
-                pending_screenshot_path_ = p.substr(0, dot) + "_t" + std::to_string(next) + (dot == std::string::npos ? std::string(".png") : p.substr(dot));
+                eng.pending_screenshot_path_ = p.substr(0, dot) + "_t" + std::to_string(next) + (dot == std::string::npos ? std::string(".png") : p.substr(dot));
             }
             ++next;
         }
     }
     if (dt <= 0.0f || !globe::current().home) { gpup::set_vortons({}); gpup::set_smoke_lamps({}); return; }
     dt = std::min(dt, 0.1f);
-    gpup::set_smoke_quality(rt_.smoke_quality);
+    gpup::set_smoke_quality(eng.rt_.smoke_quality);
     g_seen.clear();
-    const bool vol_on = smoke_volume_wanted();
+    const bool vol_on = eng.sys<SmokeSys>().smoke_volume_wanted();
     static const bool fire_sprites = std::getenv("VIBE_FIRE_SPRITES") != nullptr;
     // (the eye: the picture's own - at the wheel the player's body is not where the view is)
-    const glm::vec3 eye = frame_number_ > 2 ? glm::vec3(current_frame_view_.inv_view[3]) : player_.eye_position();
+    const glm::vec3 eye = eng.frame_number_ > 2 ? glm::vec3(eng.current_frame_view_.inv_view[3]) : eng.player_.eye_position();
     const int quality = gpup::on() ? gpup::smoke_quality() : 0;
     static const bool log_on = std::getenv("VIBE_LOG_SMOKE") != nullptr;
     static const bool test_cold = std::getenv("VIBE_TEST_SMOKE_COLD") != nullptr;
-    const bool cold = test_cold || env_->temp_c < 6.0f;
+    const bool cold = test_cold || eng.env_->temp_c < 6.0f;
     g_smoke_t += dt;
     g_feed_ok = quality > 0 && vol_on;
-    g_driven = jeep_ && jeep_->driving ? static_cast<const void*>(jeep_) : nullptr;
+    g_driven = eng.jeep_ && eng.jeep_->driving ? static_cast<const void*>(eng.jeep_) : nullptr;
     g_budget_eye = eye;
 
     // (a lamp against the day: as the cars' own glow is weighed - nothing at noon, all of it at night)
-    const float lamp_k = std::min(1.0f, 14.0f / day_lux(env_->sun_elev > -999.0f ? env_->sun_elev : rt_.sun_pitch_deg, env_->cloud_direct));
+    const float lamp_k = std::min(1.0f, 14.0f / day_lux(eng.env_->sun_elev > -999.0f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg, eng.env_->cloud_direct));
     struct Lamp { float d; glm::vec4 a, b; glm::vec3 dir{0.0f}; };     // dir: the way it shines (0: all ways)
     std::vector<Lamp> lamps;
 
@@ -360,7 +363,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
         const float de = glm::distance(p0, eye);
         if (de > 90.0f) return;
         CarFx& F = g_fx[c];
-        F.seen = frame_number_;
+        F.seen = eng.frame_number_;
         glm::vec3 vel = c->st.velocity;
         if (npc) {
             // (an NPC car has no physics: its speed from where it was)
@@ -378,7 +381,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 car_smoke::WheelIn in;
                 in.contact = true; in.v_long = speed; in.wheel_speed = lock ? 0.35f * speed : speed;
                 in.surface = highway::on_dirt(g.x, g.z) ? car_smoke::Earth : car_smoke::Asphalt;
-                in.wet = glm::clamp(std::max(env_->wet, env_->rain * 1.5f), 0.0f, 1.0f);
+                in.wet = glm::clamp(std::max(eng.env_->wet, eng.env_->rain * 1.5f), 0.0f, 1.0f);
                 const car_smoke::TyreOut o = car_smoke::tyre_step(F.tyre[w], in, dt, quality);
                 if (o.rate <= 0.0f && o.mass <= 0.01f) continue;
                 g_smoke_t = 0.0f;
@@ -398,7 +401,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
                     add_src(c, q);
                     F.mass_now = std::max(F.mass_now, o.mass);
                     static uint64_t said = 0;
-                    if (log_on && frame_number_ > said + 30) { said = frame_number_; log::infof("[smoke] an NPC car (%s) brakes at %.1f m/s2 from %.0f km/h, %.0f m from the eye: its tyres smoke into the volume (mass %.2f)", c->dir.c_str(), double(decel), double(speed * 3.6f), double(de), double(o.mass)); }
+                    if (log_on && eng.frame_number_ > said + 30) { said = eng.frame_number_; log::infof("[smoke] an NPC car (%s) brakes at %.1f m/s2 from %.0f km/h, %.0f m from the eye: its tyres smoke into the volume (mass %.2f)", c->dir.c_str(), double(decel), double(speed * 3.6f), double(de), double(o.mass)); }
                 }
                 if (const uint32_t n = held ? 0u : gpup::take_rate(F.tyre[w].acc, o.rate, dt)) {
                     gpup::Burst b; b.kind = gpup::TyreSmoke; b.count = n; b.apart = true;
@@ -408,7 +411,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
                     b.color = o.color; b.opacity = o.opacity; b.floor_y = g.y - 0.05f;
                     gpup::emit(b);
                     static uint64_t said = 0;
-                    if (log_on && frame_number_ > said + 30) { said = frame_number_; log::infof("[smoke] an NPC car (%s) brakes at %.1f m/s2 from %.0f km/h, %.0f m from the eye: its tyres smoke (%.2f)", c->dir.c_str(), double(decel), double(speed * 3.6f), double(de), double(o.smoke)); }
+                    if (log_on && eng.frame_number_ > said + 30) { said = eng.frame_number_; log::infof("[smoke] an NPC car (%s) brakes at %.1f m/s2 from %.0f km/h, %.0f m from the eye: its tyres smoke (%.2f)", c->dir.c_str(), double(decel), double(speed * 3.6f), double(de), double(o.smoke)); }
                 }
             }
         }
@@ -424,7 +427,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 car_smoke::WheelIn in;
                 in.contact = true; in.v_long = speed; in.wheel_speed = lock ? 0.35f * speed : speed; in.surface = car_smoke::Earth;
                 const car_smoke::GroundDust gd = car_smoke::ground_dust(4, true);
-                car_smoke::DustOut du = car_smoke::dust_step(in, glm::clamp(std::max(env_->wet, env_->rain * 1.5f), 0.0f, 1.0f), gd.loose);
+                car_smoke::DustOut du = car_smoke::dust_step(in, glm::clamp(std::max(eng.env_->wet, eng.env_->rain * 1.5f), 0.0f, 1.0f), gd.loose);
                 du.mass *= 1.7f; du.rate *= 1.7f;      // (the front wheel's too)
                 if (du.mass <= 0.01f) continue;
                 const glm::vec3 out = axle * (c->wheel_pos[w].x < 0.0f ? -1.0f : 1.0f);
@@ -432,15 +435,15 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 {   // (its stones: vehicles/pebbles.cpp - traffic gets a smaller share of the room)
                     pebbles::Wheel pw;
                     pw.contact = true; pw.centre = g + up * c->wheel_radius; pw.fw = fwd; pw.up = up; pw.out = out; pw.vel = vel;
-                    pw.tread = in.wheel_speed; pw.radius = c->wheel_radius; pw.width = c->wheel_width; pw.loose = 1.0f; pw.wet = glm::clamp(std::max(env_->wet, env_->rain * 1.5f), 0.0f, 1.0f);
-                    pebbles_wheel(c, w, pw, 4, true, gd.color, 0.6f, dt);
+                    pw.tread = in.wheel_speed; pw.radius = c->wheel_radius; pw.width = c->wheel_width; pw.loose = 1.0f; pw.wet = glm::clamp(std::max(eng.env_->wet, eng.env_->rain * 1.5f), 0.0f, 1.0f);
+                    eng.sys<CarGroundSys>().pebbles_wheel(c, w, pw, 4, true, gd.color, 0.6f, dt);
                 }
                 car_smoke::dust_throw(fwd, up, out, vel, in.wheel_speed, c->wheel_radius, g, du.roll, du.slide, dpos, dvel);
                 if (!smokevol::feed_dust(c, dpos, g + up * c->wheel_radius, smokevol::spin_axis(fwd, up), c->wheel_radius, vel, dvel, du.mass, gd.color,
                                          std::max(0.5f * c->wheel_width, 0.08f), in.wheel_speed / std::max(c->wheel_radius, 0.1f)))
                     dust_particles(F.dust_acc[w], du, dpos, dvel, gd.color, g.y - 0.05f, dt);      // (only: volume off, VIBE_DUST_SPRITES, beyond the field)
                 static uint64_t said = 0;
-                if (log_on && frame_number_ > said + 60) { said = frame_number_; log::infof("[smoke] an NPC car (%s) on dirt at %.0f km/h, %.0f m from the eye: dust %.2f%s", c->dir.c_str(), double(speed * 3.6f), double(de), double(du.mass), lock ? " (locked)" : ""); }
+                if (log_on && eng.frame_number_ > said + 60) { said = eng.frame_number_; log::infof("[smoke] an NPC car (%s) on dirt at %.0f km/h, %.0f m from the eye: dust %.2f%s", c->dir.c_str(), double(speed * 3.6f), double(de), double(du.mass), lock ? " (locked)" : ""); }
             }
         }
         F.prev = p0; F.prev_speed = speed; F.has_prev = true;
@@ -487,7 +490,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
         for (int s = 0; s < 2; ++s) pipe[s] = glm::vec3(B * glm::vec4(c->tail[s].x * 0.55f, 0.30f, tz + 0.06f, 1.0f)) + vel * (npc ? dt : 2.0f * dt);
         const bool twin = in.engine == car_smoke::Old || c->boosting;       // (the old V8: a pipe each side; the others one, on the right)
         if (o.puffs > 0 && quality > 0) {
-            if (log_on && c == jeep_) log::infof("[smoke] exhaust: %u puffs at frame %llu (cold %d, load %.2f, opacity %.2f, size %.2f)", o.puffs, static_cast<unsigned long long>(frame_number_), cold ? 1 : 0, double(in.load), double(o.opacity), double(o.size));
+            if (log_on && c == eng.jeep_) log::infof("[smoke] exhaust: %u puffs at frame %llu (cold %d, load %.2f, opacity %.2f, size %.2f)", o.puffs, static_cast<unsigned long long>(eng.frame_number_), cold ? 1 : 0, double(in.load), double(o.opacity), double(o.size));
             gpup::Burst b; b.kind = gpup::Smoke; b.count = o.puffs;
             b.pos = pipe[1] + back * 0.12f; b.pos_jit = glm::vec3(0.03f);
             if (twin && r01() < 0.5f) b.pos = pipe[0] + back * 0.12f;
@@ -505,7 +508,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
         F.boost_was = c->boosting;
         if (pop && gpup::on()) {
             F.pop_t = 0.10f;
-            if (log_on) log::infof("[smoke] afterfire at frame %llu (%s, %.0f km/h)", static_cast<unsigned long long>(frame_number_), c->dir.c_str(), double(speed * 3.6f));
+            if (log_on) log::infof("[smoke] afterfire at frame %llu (%s, %.0f km/h)", static_cast<unsigned long long>(eng.frame_number_), c->dir.c_str(), double(speed * 3.6f));
             for (int s = twin ? 0 : 1; s < 2; ++s) {
                 gpup::Burst b; b.kind = gpup::Flame; b.count = 14;
                 b.pos = pipe[s] + back * 0.10f; b.pos_jit = glm::vec3(0.03f);
@@ -559,7 +562,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
             }
         }
         F.smoke_now *= std::exp(-3.0f * dt);
-        if (log_on && c == jeep_ && frame_number_ % 60 == 0) {
+        if (log_on && c == eng.jeep_ && eng.frame_number_ % 60 == 0) {
             log::infof("[smoke] %s: tyre heat %.1f %.1f %.1f %.1f (smokes from %.1f), smoking %.2f, mass %.2f; exhaust shimmer %.2f, load %.2f, %.0f km/h; %u particles in the last second; %zu vortons; wheel loads %.2f %.2f %.2f %.2f",
                        c->dir.c_str(), double(F.tyre[0].heat), double(F.tyre[1].heat), double(F.tyre[2].heat), double(F.tyre[3].heat), double(car_smoke::kSmokePoint),
                        double(F.smoke_now), double(F.mass_now), double(F.shimmer), double(in.load), double(speed * 3.6f), F.emitted, g_vortons.size(), double(F.load[0]), double(F.load[1]), double(F.load[2]), double(F.load[3]));
@@ -567,15 +570,15 @@ void VulkanEngine::car_smoke_tick(float dt) {
         }
     };
     // Build the current body masks before placing any engine vents.
-    for (JeepState* c : jeep_all_) one(c, false);
-    for (const NpcCar& nc : npc_cars_)
-        if (nc.agent >= 0 && !nc.still && std::find(jeep_all_.begin(), jeep_all_.end(), nc.car) == jeep_all_.end()) one(nc.car, true);
+    for (JeepState* c : eng.jeep_all_) one(c, false);
+    for (const NpcCar& nc : eng.npc_cars_)
+        if (nc.agent >= 0 && !nc.still && std::find(eng.jeep_all_.begin(), eng.jeep_all_.end(), nc.car) == eng.jeep_all_.end()) one(nc.car, true);
 
     // ---- A DAMAGED ENGINE SMOKES (2026-12-04; it was jeep_after_sim's billboards - those stay only where the GPU particles are off):
     //      below 75 % of its health, from under the bonnet, into the smoke volume as its own kind - hot, so it climbs; pale grey
     //      at first, black when the engine is nearly gone (engine/car_smoke.h engine_smoke) -; GPU particles where the volume
     //      does not reach or is off. For every car within 250 m of the eye: a crashed car left standing goes on smoking.
-    if (cdmg_ && gpup::on()) {
+    if (eng.cdmg_ && gpup::on()) {
         auto engine = [&](JeepState* c, bool traffic) {
             if (!c || !c->posed) return;
             // VIBE_TEST_ENGINE_SMOKE=<health 0..1>[,<frame>:<health>...]: the driven car's engine smokes as at that health (0.6 pale, 0.3 grey, 0.05 a black column); from each <frame> on the next health (1 = none: the dust alone)
@@ -583,17 +586,17 @@ void VulkanEngine::car_smoke_tick(float dt) {
             float force = force_s ? float(std::atof(force_s)) : -1.0f;
             for (const char* s = force_s ? std::strchr(force_s, ',') : nullptr; s; s = std::strchr(s + 1, ',')) {
                 int fr = 0; float hv = 0.0f;
-                if (std::sscanf(s + 1, "%d:%f", &fr, &hv) == 2 && frame_number_ >= uint64_t(std::max(fr, 0))) force = hv;
+                if (std::sscanf(s + 1, "%d:%f", &fr, &hv) == 2 && eng.frame_number_ >= uint64_t(std::max(fr, 0))) force = hv;
             }
-            auto it = cdmg_->cars.find(c);
-            CarDamageState::Car* Cp = it != cdmg_->cars.end() ? it->second.get() : (force >= 0.0f && c == jeep_ ? cdmg_->car(*c, true) : nullptr);
+            auto it = eng.cdmg_->cars.find(c);
+            CarDamageState::Car* Cp = it != eng.cdmg_->cars.end() ? it->second.get() : (force >= 0.0f && c == eng.jeep_ ? eng.cdmg_->car(*c, true) : nullptr);
             if (!Cp) return;
             const bool fuel_fire = !Cp->st.exploded && Cp->st.burn >= .6f;
             if (traffic && Cp->st.fire == crashfx::kNoFire && !fuel_fire) return;
             const glm::mat4& B = c->st.body;
             const float distance = glm::distance(glm::vec3(B[3]),eye);
             if (distance > (traffic ? 400.f : fire_plume::kRange)) return;
-            const float health = force >= 0.0f && c == jeep_ ? force : car_engine_health(*c);
+            const float health = force >= 0.0f && c == eng.jeep_ ? force : car_engine_health(*c);
             car_smoke::EngineSmoke es = car_smoke::engine_smoke(health);
             float fire_rk = 1.0f;      // (an engine fire's smoke: thick and black, wider - car_crashfx.cpp car_fire_smoke)
             bool burning = car_fire_smoke(*c, es.mass, es.soot, es.heat, es.rise, es.rate, es.bright, fire_rk);
@@ -633,7 +636,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
             if (traffic && C.flap_have) vel = C.flap_v;
             if (traffic) for (const auto& seen : g_seen)
                 if (seen.car == c) { vel = seen.box.vel; break; }
-            const glm::vec3 wind = fire_plume::road_wind(wind_vel_);
+            const glm::vec3 wind = fire_plume::road_wind(eng.wind_vel_);
             const auto toward_cabin=glm::normalize(glm::vec3(B[2]))*(parts.rear_engine ? -1.f:1.f);
             const auto air = fire_plume::airflow(vel, wind).over_bonnet(toward_cabin, hi.y - by, hi.z - lo.z);
             const glm::vec4 field = smokevol::field_corner();
@@ -663,11 +666,11 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 // a total wreck, out of the cabin. It burns out into the soot above it within a fraction of a second, and its heat lifts
                 // the column (engine/smoke_volume.h FlameTune). car_crashfx.cpp then limits particles to the panel gaps (flame_vol_frame).
                 // its light, the shimmer and the embers stay.
-                if (cdmg_ && !fire_sprites && (Cp->st.fire != crashfx::kNoFire || fuel_fire)) {
+                if (eng.cdmg_ && !fire_sprites && (Cp->st.fire != crashfx::kNoFire || fuel_fire)) {
                     const auto& s = Cp->st;
                     auto fl = crashfx::fire_sources(s.fire, s.fire_age, s.fire_total, s.burn, s.exploded, Cp->since_blast);
-                    fl.flame *= fire_light::fuel(cdmg_->fire_seconds, c->net_key);
-                    fl.cabin *= fire_light::fuel(cdmg_->fire_seconds, crashfx::cabin_seed(c->net_key));
+                    fl.flame *= fire_light::fuel(eng.cdmg_->fire_seconds, c->net_key);
+                    fl.cabin *= fire_light::fuel(eng.cdmg_->fire_seconds, crashfx::cabin_seed(c->net_key));
                     const bool bonnet_gone=(Cp->st.lost & (1u<<parts.engine_cover()))!=0;
                     const float len = hi.z - lo.z, wid = hi.x - lo.x;
                     const smokevol::Box* body = nullptr;
@@ -726,12 +729,12 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 gpup::emit(b);
             }
         };
-        for (JeepState* c : jeep_all_) engine(c,false);
-        for (const NpcCar& nc : npc_cars_) {
+        for (JeepState* c : eng.jeep_all_) engine(c,false);
+        for (const NpcCar& nc : eng.npc_cars_) {
             if (nc.agent < 0 || !nc.car) continue;
-            const auto it = cdmg_->cars.find(nc.car);
-            if (it == cdmg_->cars.end() || !it->second) continue;
-            if (std::find(jeep_all_.begin(),jeep_all_.end(),nc.car) != jeep_all_.end()) continue;
+            const auto it = eng.cdmg_->cars.find(nc.car);
+            if (it == eng.cdmg_->cars.end() || !it->second) continue;
+            if (std::find(eng.jeep_all_.begin(),eng.jeep_all_.end(),nc.car) != eng.jeep_all_.end()) continue;
             // A parked vehicle normally has no wake. While it burns we
             // also need its body mask, the ground plane and the open vents.
             const auto& damage = it->second->st;
@@ -741,8 +744,8 @@ void VulkanEngine::car_smoke_tick(float dt) {
     }
 
     // (cars not looked at for a while: forgotten)
-    if (frame_number_ % 600 == 0)
-        for (auto it = g_fx.begin(); it != g_fx.end();) it = it->second.seen + 600 < frame_number_ ? g_fx.erase(it) : std::next(it);
+    if (eng.frame_number_ % 600 == 0)
+        for (auto it = g_fx.begin(); it != g_fx.end();) it = it->second.seen + 600 < eng.frame_number_ ? g_fx.erase(it) : std::next(it);
 
     // ---- THE SMOKE VOLUME: which car the finest grid serves, where the three grids lie (over the smoke, not on the
     //      car: smokevol::place_cascade), the ground and the cars' bodies in them, every wheel that smoked since the
@@ -750,7 +753,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
     {
         smokevol::Inputs& sv = smokevol::inputs();
         sv.volume = quality > 0 && vol_on;
-        const float keep = sv.volume ? smokevol::clear_after(glm::length(smokevol::test_wind(wind_vel_))) : 10.0f;       // (the volume's smoke hangs on until diluted away)
+        const float keep = sv.volume ? smokevol::clear_after(glm::length(smokevol::test_wind(eng.wind_vel_))) : 10.0f;       // (the volume's smoke hangs on until diluted away)
         // the car the finest grid serves: kept while it smokes; when it has not for a second and a half and another
         // car does, the driven car if it is one of those, else the one nearest the eye
         g_prim_t += dt;
@@ -817,10 +820,10 @@ void VulkanEngine::car_smoke_tick(float dt) {
         for (const Src& q : g_srcs) if (q.car != g_air_car && sv.src.size() < size_t(smokevol::kMaxSources)) sv.src.push_back(q.q);
         // A later source may have displaced a vent from the fixed budget.
         // Suppress backup flame particles only for cars still represented.
-        if (sv.volume && cdmg_) for (const Src& q : g_srcs) {
+        if (sv.volume && eng.cdmg_) for (const Src& q : g_srcs) {
             if (q.q.kind != smokevol::KFlame || q.q.smoke <= 0.0f) continue;
-            const auto it = cdmg_->cars.find(q.car);
-            if (it != cdmg_->cars.end() && it->second) it->second->flame_vol_frame = frame_number_;
+            const auto it = eng.cdmg_->cars.find(q.car);
+            if (it != eng.cdmg_->cars.end() && it->second) it->second->flame_vol_frame = eng.frame_number_;
         }
         g_srcs.clear();
         const Seen* c = nullptr;
@@ -841,7 +844,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
         if (sv.on) {
             const glm::vec3 p0 = g_air_p0;
             const float half_len = g_air_half_len;
-            const glm::vec3 wind_t = smokevol::test_wind(wind_vel_), wind_h(wind_t.x, 0.0f, wind_t.z);
+            const glm::vec3 wind_t = smokevol::test_wind(eng.wind_vel_), wind_h(wind_t.x, 0.0f, wind_t.z);
             const bool anchored = sv.wheels > 0 || g_prim_t < 1.0f;      // (that car is smoking: the finer grids hold on to it)
             if (sv.wheels > 0) {
                 // where this smoke will be in a second or so: off the patches, thrown and blown
@@ -894,21 +897,21 @@ void VulkanEngine::car_smoke_tick(float dt) {
             // (those round the car first), 24 for the field (engine/smoke_volume.h FloorMap).
             if (sv.volume) {
                 const bool home = globe::current().home;
-                const float wl = rt_.water_level;
+                const float wl = eng.rt_.water_level;
                 static const bool no_walls = std::getenv("VIBE_SMOKE_NO_WALLS") != nullptr;      // VIBE_SMOKE_NO_WALLS=1: the smoke's ground is the land alone, nothing that stands on it
                 auto ground_at = [&](float x, float z) {
                     // A crater cuts through road decks and paved pads. Their old tops would seal in the smoke.
-                    for (const glm::vec4& hole : craters_) {
+                    for (const glm::vec4& hole : eng.craters_) {
                         const float dx = x - hole.x, dz = z - hole.z;
-                        if (dx * dx + dz * dz < hole.w * hole.w) return sample_terrain_height(x, z);
+                        if (dx * dx + dz * dz < hole.w * hole.w) return eng.sample_terrain_height(x, z);
                     }
-                    float y = people_ground(x, z);
+                    float y = eng.sys<CarGroundSys>().people_ground(x, z);
                     if (home) {
                         if (float rd = 0.0f, rh = 0.0f, rs = 0.0f; highway::nearest(x, z, 8.0f, rd, rh, rs) && rd < 5.6f) y = std::max(y, rh - highway::cross_fall(rd));
                         else { const float gh = world_ground_height(x, z, wl, 9); y = std::max(y, gh + std::max(0.0f, raymarch_ground_relief(x, z, gh, wl))); }
                     }
-                    if (physics_ && !no_walls) {
-                        const auto r = physics_->raycast_static(glm::vec3(x, y + 3.0f, z), glm::vec3(0.0f, -1.0f, 0.0f), 2.7f);
+                    if (eng.physics_ && !no_walls) {
+                        const auto r = eng.physics_->raycast_static(glm::vec3(x, y + 3.0f, z), glm::vec3(0.0f, -1.0f, 0.0f), 2.7f);
                         if (r.hit && r.distance > 0.02f) y = std::max(y, r.position.y);
                     }
                     return y;
@@ -928,7 +931,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
         } else if (g_smoke_t >= keep) { g_air_car = nullptr; g_air_have_want = false; g_air_have_want2 = false; g_air_have_want3 = false; g_air_have_p0 = false; }
     }
     // ---- the vortons, and what the particles are told of them
-    car_smoke::vortons_step(g_vortons, wind_vel_, dt);
+    car_smoke::vortons_step(g_vortons, eng.wind_vel_, dt);
     std::vector<glm::vec4> pairs;
     pairs.reserve(g_vortons.size() * 2);
     for (const car_smoke::Vorton& q : g_vortons) {
@@ -962,5 +965,5 @@ bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axl
 }  // namespace vibe::smokevol
 
 namespace vibe {
-float VulkanEngine::car_boost_view() const { return jeep_ && jeep_->driving ? glm::clamp(jeep_->boost_k, 0.0f, 1.0f) : 0.0f; }
+float CarCrashSys::car_boost_view() const { return eng.jeep_ && eng.jeep_->driving ? glm::clamp(eng.jeep_->boost_k, 0.0f, 1.0f) : 0.0f; }
 }  // namespace vibe

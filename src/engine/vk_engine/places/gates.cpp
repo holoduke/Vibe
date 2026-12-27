@@ -17,6 +17,9 @@
 //                player's car until its lane has clearance (northbank::gate_boxes).
 // VIBE_NO_GATES=1: no booms (the gates stand open, as before). VIBE_LOG_GATES=1: every change.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/doors.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -83,15 +86,15 @@ uint32_t gbar_key(size_t k) { return npc::vs_key(npc::VSys::None, 0xFFE000u + ui
 }  // namespace
 
 // Once the places stand: their barriers. (Called every step until all sites are ready.)
-void VulkanEngine::gates_setup() {
+void DoorsSys::gates_setup() {
     Gates& G = GS();
     if (gates_off() || (G.tower && G.site && G.field && G.power && G.circuit) || !globe::current().home) return;
     auto load = [&](const char* file) {
         std::vector<CastleMeshGpu> out;
         for (auto& g : game::load_mesh_groups(file)) {
             dress_group(g.mesh, g.name);
-            std::vector<CastleMeshGpu> one{ make_mesh_part(g.mesh) };
-            build_mesh_part_blas(one);
+            std::vector<CastleMeshGpu> one{ eng.sys<PackagesSys>().make_mesh_part(g.mesh) };
+            eng.sys<PackagesSys>().build_mesh_part_blas(one);
             out.push_back(one[0]);
         }
         if (out.empty()) log::warnf("[gates] %s missing (blender -b --python tools/signal/make_gate.py)", file);
@@ -106,19 +109,19 @@ void VulkanEngine::gates_setup() {
     auto add = [&](const char* name, npc::GateBarrier g, const glm::mat4& hinge, glm::vec3 lamp, const char* boom) {
         Bar b; b.g = g; b.name = name; b.hinge = hinge;
         const glm::vec2 r(-g.dir.y, g.dir.x), bp = g.at + r * 0.3f;
-        b.bar = glm::vec3(bp.x, people_ground(bp.x, bp.y), bp.y);
+        b.bar = glm::vec3(bp.x, eng.sys<CarGroundSys>().people_ground(bp.x, bp.y), bp.y);
         b.yaw = std::atan2(g.dir.x, -g.dir.y);
-        b.part=gate_parts_.size();
+        b.part=eng.gate_parts_.size();
         const std::string_view path=boom;
         if (path.ends_with("boom_long.mesh")) b.length=5.8f;
         if (path.ends_with("boom_mid.mesh")) b.length=5.4f;
         if (path.ends_with("boom_staff.mesh")) b.length=4.f;
         G.bars.push_back(b);
         srv_world().gates.push_back({ g, name, b.bar, b.yaw, false });      // (the same list, for the server module: boom k is boom k)
-        gate_parts_.push_back(placed(load(boom), hinge, 8.0f));
+        eng.gate_parts_.push_back(placed(load(boom), hinge, 8.0f));
         const glm::mat4 L = glm::translate(glm::mat4(1.0f), lamp);
-        gate_parts_.push_back(placed(load("assets/signal/gate_lamp_r.mesh"), L, 2.0f));
-        gate_parts_.push_back(placed(load("assets/signal/gate_lamp_g.mesh"), L, 2.0f));
+        eng.gate_parts_.push_back(placed(load("assets/signal/gate_lamp_r.mesh"), L, 2.0f));
+        eng.gate_parts_.push_back(placed(load("assets/signal/gate_lamp_g.mesh"), L, 2.0f));
         log::infof("[gates] %s: a boom at (%.0f, %.0f), the lane driven (%.2f, %.2f), checked %.1f s", name, g.at.x, g.at.y, g.dir.x, g.dir.y, g.check_s);
         return int(G.bars.size()) - 1;
     };
@@ -153,16 +156,16 @@ void VulkanEngine::gates_setup() {
                 b.dir = glm::vec2(-s, 0.0f);
                 b.half_w = kLanePitch * 0.5f; b.check_s = s > 0.0f ? 0.8f : npc::kGateOutCheckS; b.tailgate = true;
                 // (the hinge on the island at the driver's left, where the booth stands: the boom lies across the lane from there)
-                const float hy = Y - s * (kLaneHalf + kHinge), gy = people_ground(o.x + X, o.z - hy);
+                const float hy = Y - s * (kLaneHalf + kHinge), gy = eng.sys<CarGroundSys>().people_ground(o.x + X, o.z - hy);
                 glm::mat4 H = glm::translate(glm::mat4(1.0f), glm::vec3(o.x + X, gy + 0.95f, o.z - hy));
                 if (s > 0.0f) H = H * glm::rotate(glm::mat4(1.0f), kPi, glm::vec3(0.0f, 1.0f, 0.0f));
                 add(s > 0.0f ? in_name[g] : out_name[g], b, H, glm::vec3(o.x + X, gy + 1.14f, o.z - hy + s * 0.3f), "assets/signal/boom.mesh");
             }
         }
     }
-    if (!G.site && launch_gate_ != glm::vec3(0.0f)) {
+    if (!G.site && eng.launch_gate_ != glm::vec3(0.0f)) {
         G.site = true;
-        pair("the launch site, in", "the launch site, out", launch_gate_, glm::vec2(1.0f, 0.0f), 3.0f, false);
+        pair("the launch site, in", "the launch site, out", eng.launch_gate_, glm::vec2(1.0f, 0.0f), 3.0f, false);
     }
     if (!G.power) {
         // THE POWER STATION (tools/power/make_station.py gate_complex: the lock between its two fences; engine/
@@ -198,7 +201,7 @@ void VulkanEngine::gates_setup() {
         // THE AIRBASE (tools/airfield/make_airfield.py gate(): the island between the lanes at x 1440 .. 1452, a
         // post for each lane's boom on it at x 1447 (in, the north lane) and 1448 (out); the road z -436 .. -424).
         // THE SCANNER stands before the fence: its middle at x 1455.5, the first boom at x 1463.
-        const float y = people_ground(1455.5f, -432.5f);
+        const float y = eng.sys<CarGroundSys>().people_ground(1455.5f, -432.5f);
         const glm::mat4 I(1.0f);
         npc::GateBarrier a, b, o;
         a.at = glm::vec2(1463.0f, -432.5f); a.dir = glm::vec2(-1.0f, 0.0f); a.half_w = 2.9f; a.check_s = 1.2f; a.need_clear = true; a.beyond = 15.5f;
@@ -212,15 +215,15 @@ void VulkanEngine::gates_setup() {
         Scan sc; sc.first = ia; sc.second = ib;
         const glm::vec3 so(1455.5f, y, -430.0f);
         sc.at = glm::translate(I, so);
-        for (CastleMeshGpu& g : placed(load("assets/signal/scanner.mesh"), sc.at, 16.0f)) sig_dress_.push_back(g);
-        sc.parts = gate_parts_.size();
-        gate_parts_.push_back(placed(load("assets/signal/scan_ring.mesh"), sc.at, 16.0f));
-        gate_parts_.push_back(placed(load("assets/signal/scan_red.mesh"), sc.at, 16.0f));
-        gate_parts_.push_back(placed(load("assets/signal/scan_green.mesh"), sc.at, 16.0f));
+        for (CastleMeshGpu& g : placed(load("assets/signal/scanner.mesh"), sc.at, 16.0f)) eng.sig_dress_.push_back(g);
+        sc.parts = eng.gate_parts_.size();
+        eng.gate_parts_.push_back(placed(load("assets/signal/scan_ring.mesh"), sc.at, 16.0f));
+        eng.gate_parts_.push_back(placed(load("assets/signal/scan_red.mesh"), sc.at, 16.0f));
+        eng.gate_parts_.push_back(placed(load("assets/signal/scan_green.mesh"), sc.at, 16.0f));
         G.scans.push_back(sc);
         // (solid: the arch's legs, the masts, the first boom's housing - the model's +Y is north: z = -430 - Y)
         auto solid = [&](float x0, float y0, float x1, float y1, float h) {
-            world_.aabbs.push_back({ glm::vec3(so.x + x0, y - 0.4f, so.z - y1), glm::vec3(so.x + x1, y + h, so.z - y0) });
+            eng.world_.aabbs.push_back({ glm::vec3(so.x + x0, y - 0.4f, so.z - y1), glm::vec3(so.x + x1, y + h, so.z - y0) });
         };
         for (float s : { 1.0f, -1.0f }) solid(-0.5f, std::min(s * 6.5f, s * 7.3f), 0.5f, std::max(s * 6.5f, s * 7.3f), 5.6f);
         for (float x : { -5.6f, -2.8f, 2.8f, 5.6f }) solid(x - 0.14f, 6.25f, x + 0.14f, 6.55f, 3.5f);
@@ -232,7 +235,7 @@ void VulkanEngine::gates_setup() {
         // island and its own boom, a badge check of a few seconds - the commuters who live at the airfield take it
         // (npc_world.cpp); the scanner stays for everybody else. No lock: one boom, nobody follows another through.
         if (!airfield_staff_lane_off()) {
-            const float sy = people_ground(airfield::kStaffBoomX, airfield::kStaffLaneZ);
+            const float sy = eng.sys<CarGroundSys>().people_ground(airfield::kStaffBoomX, airfield::kStaffLaneZ);
             npc::GateBarrier s;
             s.at = glm::vec2(airfield::kStaffBoomX, airfield::kStaffLaneZ); s.dir = glm::vec2(-1.0f, 0.0f);
             s.half_w = airfield::kStaffLaneHalfW; s.check_s = airfield::kStaffCheckS;
@@ -256,7 +259,7 @@ void northbank::gate_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBo
 }
 
 // (signals_space) every barrier's step, its boom, its bar
-void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
+void DoorsSys::gates_space(npc::VehicleSpace& V, float dt) {
     gates_setup();
     Gates& G = GS();
     static const bool lg = std::getenv("VIBE_LOG_GATES") != nullptr;
@@ -280,8 +283,8 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
         // the actual crossing, so braking short leaves the arm intact.
         if (b.paddock) {
             bool clear=false;
-            if (jeep_ && jeep_->spawned && jeep_->posed) {
-                const auto& J=*jeep_;
+            if (eng.jeep_ && eng.jeep_->spawned && eng.jeep_->posed) {
+                const auto& J=*eng.jeep_;
                 float hw,z0,z1; J.body_box(hw,z0,z1);
                 const glm::vec3 p(J.st.body*glm::vec4(0,0,.5f*(z0+z1),1));
                 const float along=glm::dot(glm::vec2(p.x,p.z)-b.g.at,b.g.dir);
@@ -299,7 +302,7 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
         // The vehicle caches nearby boxes across frames. Refresh only at
         // the clearance threshold, including when a remote host opens it.
         if (b.stops_car() != stopped || (b.last < 0 && b.paddock))
-            for (JeepState* car : jeep_all_) if (car) car->obst_sig = ~size_t(0);
+            for (JeepState* car : eng.jeep_all_) if (car) car->obst_sig = ~size_t(0);
         const bool broken=b.g.st==npc::GateBarrier::Broken;
         const bool just_broke=broken && b.last!=npc::GateBarrier::Broken;
         b.last=int(b.g.st);
@@ -316,8 +319,8 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
             b.loose=b.hinge;
             b.loose[3]=glm::vec4(hinge+travel*2.f,1.f);
             b.loose[3].y=b.bar.y+.1f;
-            if (physics_ && b.g.t<.75f) {
-                const float mass=jeep_ ? std::max(300.f,jeep_->tune.mass):1500.f;
+            if (eng.physics_ && b.g.t<.75f) {
+                const float mass=eng.jeep_ ? std::max(300.f,eng.jeep_->tune.mass):1500.f;
                 const auto hit=prop_break::car_strike(kind,mass,speed);
                 const float throw_speed=std::min(16.f,.68f*hit.piece_v);
                 const glm::vec3 vel=travel*throw_speed+glm::vec3(0,1.4f+.13f*throw_speed,0);
@@ -325,7 +328,7 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
                 const PhysicsWorld::StaticBox boxes[]={
                     {{0,0,b.length*.5f},{.05f,.055f,b.length*.5f}},
                     {{0,0,-.2f},{.085f,.09f,.2f}}};
-                b.body=physics_->add_debris_compound(boxes,2,hinge+travel*.24f,glm::quat_cast(glm::mat3(M)),
+                b.body=eng.physics_->add_debris_compound(boxes,2,hinge+travel*.24f,glm::quat_cast(glm::mat3(M)),
                     prop_break::spec(kind).mass,vel,spin);
                 if (b.body && (std::abs(hinge.x)>1000 || std::abs(hinge.z)>1000)) {
                     // The gate can be outside the persistent physics tile.
@@ -335,21 +338,21 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
                     const auto org=glm::vec2(mid.x,mid.z)-glm::vec2(.5f*cell*(n-1));
                     float h[n*n];
                     for (int z=0;z<n;++z) for (int x=0;x<n;++x)
-                        h[z*n+x]=sample_terrain_height(org.x+x*cell,org.y+z*cell);
-                    b.ground=physics_->add_ground_patch(h,n,org,cell);
+                        h[z*n+x]=eng.sample_terrain_height(org.x+x*cell,org.y+z*cell);
+                    b.ground=eng.physics_->add_ground_patch(h,n,org,cell);
                 }
                 if (b.body) b.loose=M;
-                if (jeep_ && jeep_->spawned && jeep_->posed) {
-                    const auto centre=glm::vec3(jeep_->st.body[3]);
+                if (eng.jeep_ && eng.jeep_->spawned && eng.jeep_->posed) {
+                    const auto centre=glm::vec3(eng.jeep_->st.body[3]);
                     const auto point=hinge+span*std::clamp(glm::dot(centre-hinge,span),.1f,b.length);
-                    const float approach=glm::dot(jeep_->st.velocity,travel);
+                    const float approach=glm::dot(eng.jeep_->st.velocity,travel);
                     if (glm::distance(centre,point)<8.f && approach>npc::kGateBreakSpeed*.6f &&
-                        (dt<0.f || (npc::vs_index(b.g.striker)<jeep_all_.size() && jeep_all_[npc::vs_index(b.g.striker)]==jeep_))) {
-                        physics_->vehicle_impulse(-travel*(mass*(speed-hit.car_v)),point);
-                        if (cdmg_) {
-                            cdmg_->struck_t=.2f;
-                            if (cdmg_->bangs.size()<32) cdmg_->bangs.push_back({point,std::min(8.f,2.f+.14f*speed),0.f});
-                            if (hit.dent_speed>1.5f) cdmg_->hit(*jeep_,point,travel,hit.dent_speed,0.f,"gate arm");
+                        (dt<0.f || (npc::vs_index(b.g.striker)<eng.jeep_all_.size() && eng.jeep_all_[npc::vs_index(b.g.striker)]==eng.jeep_))) {
+                        eng.physics_->vehicle_impulse(-travel*(mass*(speed-hit.car_v)),point);
+                        if (eng.cdmg_) {
+                            eng.cdmg_->struck_t=.2f;
+                            if (eng.cdmg_->bangs.size()<32) eng.cdmg_->bangs.push_back({point,std::min(8.f,2.f+.14f*speed),0.f});
+                            if (hit.dent_speed>1.5f) eng.cdmg_->hit(*eng.jeep_,point,travel,hit.dent_speed,0.f,"gate arm");
                         }
                     }
                 }
@@ -362,16 +365,16 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
                 if (lg) log::infof("[gates] %s arm freed at %.1f m/s, debris %u",b.name,double(speed),b.body);
             }
         }
-        if (b.body && physics_) {
+        if (b.body && eng.physics_) {
             glm::mat4 pose(1.f);
-            if (physics_->get_body_world_matrix(b.body,pose)) b.loose=pose;
-            if (!broken || b.g.t>10.f || (b.g.t>.5f && !physics_->is_body_active(b.body))) {
-                physics_->remove_body(b.body); b.body=0;
-                if (b.ground) { physics_->remove_body(b.ground); b.ground=0; }
+            if (eng.physics_->get_body_world_matrix(b.body,pose)) b.loose=pose;
+            if (!broken || b.g.t>10.f || (b.g.t>.5f && !eng.physics_->is_body_active(b.body))) {
+                eng.physics_->remove_body(b.body); b.body=0;
+                if (b.ground) { eng.physics_->remove_body(b.ground); b.ground=0; }
             }
         }
         if (broken) M=b.loose;
-        if (b.part<gate_parts_.size()) for (auto& p:gate_parts_[b.part]) {
+        if (b.part<eng.gate_parts_.size()) for (auto& p:eng.gate_parts_[b.part]) {
             p.xf_prev=p.xf; p.xf=M;
             const auto centre=glm::vec3(M[3])+glm::vec3(M[2])*(b.length*.5f);
             p.bmin=centre-glm::vec3(.5f*b.length+.6f);
@@ -384,12 +387,12 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
         const float ph = g.st == npc::GateBarrier::Check ? glm::clamp(g.t / std::max(g.check_s, 0.1f), 0.0f, 1.0f) : 0.0f;
         const float x = glm::mix(6.6f, -7.0f, 0.5f - 0.5f * std::cos(ph * 4.0f * kPi));
         const glm::mat4 M = sc.at * glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, 0.0f));
-        if (sc.parts < gate_parts_.size()) for (CastleMeshGpu& p : gate_parts_[sc.parts]) { p.xf_prev = p.xf; p.xf = M; }
+        if (sc.parts < eng.gate_parts_.size()) for (CastleMeshGpu& p : eng.gate_parts_[sc.parts]) { p.xf_prev = p.xf; p.xf = M; }
     }
 }
 
 // (signals_obstacles) the booms that are down, as things that stand on the road
-void VulkanEngine::gates_obstacles(std::vector<npc::Obstacle>& obs) const {
+void DoorsSys::gates_obstacles(std::vector<npc::Obstacle>& obs) const {
     const Gates& G = GS();
     for (size_t k = 0; k < G.bars.size(); ++k) {
         const Bar& b = G.bars[k];
@@ -400,22 +403,22 @@ void VulkanEngine::gates_obstacles(std::vector<npc::Obstacle>& obs) const {
     }
 }
 
-void VulkanEngine::gates_parts(std::vector<const CastleMeshGpu*>& out) const {
+void DoorsSys::gates_parts(std::vector<const CastleMeshGpu*>& out) const {
     const Gates& G = GS();
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     for (const Bar& b:G.bars) {
-        if (b.part+2>=gate_parts_.size()) continue;
+        if (b.part+2>=eng.gate_parts_.size()) continue;
         if (glm::distance(b.bar, eye) > 700.0f) continue;
-        for (const auto& g:gate_parts_[b.part]) out.push_back(&g);
+        for (const auto& g:eng.gate_parts_[b.part]) out.push_back(&g);
         if (b.g.st!=npc::GateBarrier::Broken)
-            for (const auto& g:gate_parts_[b.part+(b.g.green() ? 2:1)]) out.push_back(&g);
+            for (const auto& g:eng.gate_parts_[b.part+(b.g.green() ? 2:1)]) out.push_back(&g);
     }
     for (const Scan& sc : G.scans) {
-        if (sc.parts + 2 >= gate_parts_.size() || glm::distance(glm::vec3(sc.at[3]), eye) > 900.0f) continue;
+        if (sc.parts + 2 >= eng.gate_parts_.size() || glm::distance(glm::vec3(sc.at[3]), eye) > 900.0f) continue;
         const npc::GateBarrier& g = G.bars[size_t(sc.second)].g;
         if (g.st==npc::GateBarrier::Broken) continue;
-        if (g.st == npc::GateBarrier::Check) for (const CastleMeshGpu& p : gate_parts_[sc.parts]) out.push_back(&p);
-        for (const CastleMeshGpu& p : gate_parts_[sc.parts + (g.green() ? 2 : 1)]) out.push_back(&p);
+        if (g.st == npc::GateBarrier::Check) for (const CastleMeshGpu& p : eng.gate_parts_[sc.parts]) out.push_back(&p);
+        for (const CastleMeshGpu& p : eng.gate_parts_[sc.parts + (g.green() ? 2 : 1)]) out.push_back(&p);
     }
 }
 

@@ -15,6 +15,7 @@
 // Hooks: VIBE_NO_PEBBLES=1, VIBE_PEBBLE_QUALITY=<0..3>, VIBE_LOG_PEBBLES=1 (a line a second), VIBE_TEST_PEBBLES=<stones a
 // second> (the rear wheels of every car told here throw that many as if spinning at 12 m/s, on any ground, standing too).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/pebbles.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -59,13 +60,13 @@ glm::vec3 to_world(const pebbles::Wheel& w, glm::vec3 l) { return w.fw * l.x + w
 }  // namespace
 
 // ---- a wheel's stones of this frame ------------------------------------------------------------------------------------
-void VulkanEngine::pebbles_wheel(const void* car, int wheel, const pebbles::Wheel& wh_in, int surf, bool dirt_road, glm::vec3 dust_col, float share, float dt) {
+void CarGroundSys::pebbles_wheel(const void* car, int wheel, const pebbles::Wheel& wh_in, int surf, bool dirt_road, glm::vec3 dust_col, float share, float dt) {
     using namespace pebbles;
     PebbleState& S = g_pb;
-    const int cap = budget(quality_of(rt_.pebble_quality));
+    const int cap = budget(quality_of(eng.rt_.pebble_quality));
     if (cap <= 0 || dt <= 0.0f || !globe::current().home) return;
     Wheel wh = wh_in;
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     const float d_eye = glm::distance(wh.centre, eye);
     share *= distance_share(d_eye);
     if (share <= 0.0f) return;
@@ -76,16 +77,16 @@ void VulkanEngine::pebbles_wheel(const void* car, int wheel, const pebbles::Whee
     for (Emitter& e : S.emit) if (e.car == car && e.wheel == wheel) { E = &e; break; }
     if (!E) {
         if (!wh.contact || wh.loose <= 0.0f) return;
-        for (Emitter& e : S.emit) if (!e.car || e.seen + 600 < frame_number_) { E = &e; break; }
+        for (Emitter& e : S.emit) if (!e.car || e.seen + 600 < eng.frame_number_) { E = &e; break; }
         if (!E) return;
         *E = Emitter{};
         E->car = car; E->wheel = wheel; E->prev_vel = wh.vel;
     }
     // (the car's own acceleration at the wheel, eased: what a stone in the arch feels)
     const glm::vec3 a_now = glm::clamp((wh.vel - E->prev_vel) / dt, glm::vec3(-15.0f), glm::vec3(15.0f));
-    E->acc = E->seen + 1 == frame_number_ ? glm::mix(E->acc, a_now, 0.3f) : glm::vec3(0.0f);
+    E->acc = E->seen + 1 == eng.frame_number_ ? glm::mix(E->acc, a_now, 0.3f) : glm::vec3(0.0f);
     E->prev_vel = wh.vel;
-    E->seen = frame_number_;
+    E->seen = eng.frame_number_;
     E->w = wh;
     E->ground = ground_of(surf, dirt_road);
     E->dust_col = dust_col;
@@ -166,12 +167,12 @@ void VulkanEngine::pebbles_wheel(const void* car, int wheel, const pebbles::Whee
 }
 
 // ---- the simulation ----------------------------------------------------------------------------------------------------
-void VulkanEngine::pebbles_sim(float dt) {
+void CarGroundSys::pebbles_sim(float dt) {
     using namespace pebbles;
     PebbleState& S = g_pb;
-    const glm::vec3 eye = current_frame_view_.eye_pos;
-    const glm::vec3 wind = wind_vel_ * 0.25f;         // (at the ground the wind is a quarter of the sky's)
-    const int cap = std::max(budget(quality_of(rt_.pebble_quality)), 1);
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
+    const glm::vec3 wind = eng.wind_vel_ * 0.25f;         // (at the ground the wind is a quarter of the sky's)
+    const int cap = std::max(budget(quality_of(eng.rt_.pebble_quality)), 1);
     const bool crowded = float(S.stones.size()) > 0.85f * float(cap);
     // THE CARS' BODIES near the eye, as boxes (sills to roof, between the wheels' outer faces): a stone bounces off another
     // car; its own car is the arch's business
@@ -189,8 +190,8 @@ void VulkanEngine::pebbles_sim(float dt) {
         b.centre = glm::vec3(B * glm::vec4(b.mid, 1.0f)); b.reach2 = glm::dot(b.half, b.half);
         S.boxes.push_back(b);
     };
-    for (const JeepState* c : jeep_all_) add_box(c);
-    for (const NpcCar& c : npc_cars_) if (c.agent >= 0) add_box(c.car);
+    for (const JeepState* c : eng.jeep_all_) add_box(c);
+    for (const NpcCar& c : eng.npc_cars_) if (c.agent >= 0) add_box(c.car);
 
     int asked_left = 24;       // real ground lookups a frame
     int puffs_left = 6, ticks_left = 12;
@@ -220,7 +221,7 @@ void VulkanEngine::pebbles_sim(float dt) {
         const Emitter& E = S.emit[s.emitter % kEmitters];
         switch (s.state) {
         case kArch: {
-            if (E.seen + 2 < frame_number_) { release(s, E); break; }      // (its car is no longer told: let go where it was)
+            if (E.seen + 2 < eng.frame_number_) { release(s, E); break; }      // (its car is no longer told: let go where it was)
             const Wheel& w = E.w;
             const Arch A = arch_of(w.radius, w.width);
             const glm::vec3 a_w = glm::vec3(0.0f, -kG, 0.0f) - E.acc;
@@ -346,17 +347,17 @@ void VulkanEngine::pebbles_sim(float dt) {
 }
 
 // ---- the sound ---------------------------------------------------------------------------------------------------------
-void VulkanEngine::pebbles_sound(float dt) {
+void CarGroundSys::pebbles_sound(float dt) {
     using namespace pebbles;
     PebbleState& S = g_pb;
-    if (!audio_ || !audio_->ok() || !world_sound_ || dt <= 0.0f) return;
+    if (!eng.audio_ || !eng.audio_->ok() || !eng.world_sound_ || dt <= 0.0f) return;
     static const bool off = std::getenv("VIBE_NO_PEBBLE_SOUND") != nullptr;      // VIBE_NO_PEBBLE_SOUND=1: the stones are silent
     if (off) return;
     // (who throws most, nearest: where the spray is heard from)
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     float best = 0.0f;
     for (const Emitter& e : S.emit) {
-        if (!e.car || e.seen != frame_number_) continue;
+        if (!e.car || e.seen != eng.frame_number_) continue;
         const float r = emission(e.w).rate * e.share / (1.0f + 0.02f * glm::distance(e.w.centre, eye));
         if (r > best) { best = r; S.spray_pos = e.w.centre - e.w.up * e.w.radius; S.spray_vel = e.w.vel; }
     }
@@ -369,11 +370,11 @@ void VulkanEngine::pebbles_sound(float dt) {
         const char* spray = "assets/sounds/pebble_spray.wav";
         if (!std::filesystem::exists(spray, ec)) pebble_synth::write_spray_wav(spray);
         bool ok = std::filesystem::exists(spray, ec);
-        if (ok) audio_->load_clip(ClipID::PebbleSpray, spray);
+        if (ok) eng.audio_->load_clip(ClipID::PebbleSpray, spray);
         for (int k = 0; k < 3; ++k) {
             const std::string p = "assets/sounds/pebble_ping_" + std::to_string(k + 1) + ".wav";
             if (!std::filesystem::exists(p, ec)) pebble_synth::write_ping_wav(p, k);
-            if (std::filesystem::exists(p, ec)) audio_->load_clip(static_cast<ClipID>(int(ClipID::PebblePing1) + k), p); else ok = false;
+            if (std::filesystem::exists(p, ec)) eng.audio_->load_clip(static_cast<ClipID>(int(ClipID::PebblePing1) + k), p); else ok = false;
         }
         S.clips = ok ? 1 : -1;
     }
@@ -383,16 +384,16 @@ void VulkanEngine::pebbles_sound(float dt) {
     constexpr float kSprayGain = 0.30f;
     S.spray_idle = S.spray_level > 0.01f ? 0.0f : S.spray_idle + dt;
     if (!S.spray && S.spray_level > 0.01f) {
-        S.spray = world_sound_->source_start(ClipID::PebbleSpray, sound_space::Shape{ 4.0f, 9000.0f }, true, 0.0f);
+        S.spray = eng.world_sound_->source_start(ClipID::PebbleSpray, sound_space::Shape{ 4.0f, 9000.0f }, true, 0.0f);
         ++S.spray_starts;
         if (log_on()) log::infof("[pebbles] sound: the spray's source starts (%u thrown a second, level %.3f)", uint32_t(per_s), double(S.spray_level * kSprayGain));
     }
     if (S.spray) {
-        const AudioEngine::Heard h = world_sound_->source_update(S.spray, S.spray_pos, S.spray_vel, S.spray_level * kSprayGain, 1.0f);
+        const AudioEngine::Heard h = eng.world_sound_->source_update(S.spray, S.spray_pos, S.spray_vel, S.spray_level * kSprayGain, 1.0f);
         S.spray_heard = h.gain; S.spray_given = S.spray_level * kSprayGain;
         S.s_spray_heard = std::max(S.s_spray_heard, h.gain);
         if (S.spray_idle > 3.0f) {
-            world_sound_->source_stop(S.spray);
+            eng.world_sound_->source_stop(S.spray);
             S.spray = 0; S.spray_heard = 0.0f; S.spray_given = 0.0f;
             ++S.spray_stops;
             if (log_on()) log::info("[pebbles] sound: the spray's source stops (nothing thrown for 3 s)");
@@ -404,7 +405,7 @@ void VulkanEngine::pebbles_sound(float dt) {
     if (S.f_arch_hits > 0 && S.ping_wait <= 0.0f) {
         const int k = int(pcg(S.rng) % 3u);
         const float vol = std::clamp(0.05f + 0.02f * S.f_hit_speed, 0.06f, 0.30f);
-        world_sound_->play_at(static_cast<ClipID>(int(ClipID::PebblePing1) + k), S.f_hit_pos, vol, 0.22f, 0.25f);
+        eng.world_sound_->play_at(static_cast<ClipID>(int(ClipID::PebblePing1) + k), S.f_hit_pos, vol, 0.22f, 0.25f);
         S.ping_wait = (0.05f + 0.07f * rnd(S.rng)) / std::min(float(S.f_arch_hits), 2.0f);
         ++S.s_pings;
         S.s_ping_vol = std::max(S.s_ping_vol, vol);
@@ -412,7 +413,7 @@ void VulkanEngine::pebbles_sound(float dt) {
 }
 
 // ---- set-up ------------------------------------------------------------------------------------------------------------
-void VulkanEngine::init_pebbles() {
+void CarGroundSys::init_pebbles() {
     using namespace pebbles;
     PebbleState& S = g_pb;
     S.inited = true;
@@ -428,7 +429,7 @@ void VulkanEngine::init_pebbles() {
             for (size_t i = 0; i < M.p.size(); ++i) verts.push_back(Vertex{ M.p[i], M.n[i], glm::vec2(0.0f) });
             idx.insert(idx.end(), M.idx.begin(), M.idx.end());
         }
-    S.mesh = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_, verts.data(), uint32_t(verts.size()), idx.data(), uint32_t(idx.size()));
+    S.mesh = create_mesh_from_data(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_, verts.data(), uint32_t(verts.size()), idx.data(), uint32_t(idx.size()));
     for (uint32_t f = 0; f < kFrameOverlap; ++f) {
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -438,8 +439,8 @@ void VulkanEngine::init_pebbles() {
         aci.usage = VMA_MEMORY_USAGE_AUTO;
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo info{};
-        if (vmaCreateBuffer(allocator_, &bci, &aci, &S.inst[f].buf, &S.inst[f].alloc, &info) != VK_SUCCESS) { log::warn("[pebbles] no instance buffer - off"); return; }
-        vmaSetAllocationName(allocator_, S.inst[f].alloc, "pebbles instances");
+        if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &S.inst[f].buf, &S.inst[f].alloc, &info) != VK_SUCCESS) { log::warn("[pebbles] no instance buffer - off"); return; }
+        vmaSetAllocationName(eng.allocator_, S.inst[f].alloc, "pebbles instances");
         S.inst[f].ptr = info.pMappedData;
     }
     // THE PIPELINES: the scene's layout, the mesh at binding 0, an instance at 1.
@@ -448,15 +449,15 @@ void VulkanEngine::init_pebbles() {
     //     there and then, tested against the scene's depth but not against the dust - the wheel's own dust hid the
     //     whole spray (pebbles_fx.frag).
     const std::string sd = VIBE_SHADER_DIR;
-    S.vert = vkpipe::load_shader_module(device_, sd + "/pebbles.vert.spv");
-    S.frag = vkpipe::load_shader_module(device_, sd + "/pebbles.frag.spv");
-    S.frag_fx = vkpipe::load_shader_module(device_, sd + "/pebbles_fx.frag.spv");
+    S.vert = vkpipe::load_shader_module(eng.device_, sd + "/pebbles.vert.spv");
+    S.frag = vkpipe::load_shader_module(eng.device_, sd + "/pebbles.frag.spv");
+    S.frag_fx = vkpipe::load_shader_module(eng.device_, sd + "/pebbles_fx.frag.spv");
     if (!S.vert || !S.frag || !S.frag_fx) { log::warn("[pebbles] shaders missing - off"); return; }
     vkpipe::GraphicsPipelineConfig cfg{};
     cfg.vert = S.vert; cfg.frag = S.frag;
-    cfg.layout = pipeline_layout_;
-    cfg.color_formats = { scene_color_format_, motion_vec_format_, gbuffer0_format_, gbuffer1_format_ };
-    cfg.depth_format = depth_format_;
+    cfg.layout = eng.pipeline_layout_;
+    cfg.color_formats = { eng.scene_color_format_, eng.motion_vec_format_, eng.gbuffer0_format_, eng.gbuffer1_format_ };
+    cfg.depth_format = eng.depth_format_;
     cfg.cull = VK_CULL_MODE_BACK_BIT;
     cfg.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
     VkVertexInputBindingDescription b0{}, b1{};
@@ -477,49 +478,49 @@ void VulkanEngine::init_pebbles() {
         attr(5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 32),
         attr(6, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 48),
     };
-    S.pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    S.pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     vkpipe::GraphicsPipelineConfig fx = cfg;
     fx.frag = S.frag_fx;
     fx.color_formats.clear();
-    fx.color_format = scene_color_format_;
+    fx.color_format = eng.scene_color_format_;
     fx.color_attachment_count = 1;
     fx.depth_test = true;
     fx.depth_write = false;
     fx.premultiplied_blend = true;
-    S.pipeline_fx = vkpipe::build_graphics_pipeline(device_, fx);
+    S.pipeline_fx = vkpipe::build_graphics_pipeline(eng.device_, fx);
     S.ok = S.pipeline != VK_NULL_HANDLE;
     log::infof("[pebbles] ready: %d shapes x %d levels, %zu vertices, room for %d stones", kShapes, kLevels, verts.size(), kMaxStones);
 }
 
-void VulkanEngine::destroy_pebbles() {
+void CarGroundSys::destroy_pebbles() {
     pebbles::PebbleState& S = g_pb;
     if (!S.inited) return;
-    if (S.spray && world_sound_) world_sound_->source_stop(S.spray);
-    if (S.pipeline) vkDestroyPipeline(device_, S.pipeline, nullptr);
-    if (S.pipeline_fx) vkDestroyPipeline(device_, S.pipeline_fx, nullptr);
-    if (S.vert) vkDestroyShaderModule(device_, S.vert, nullptr);
-    if (S.frag) vkDestroyShaderModule(device_, S.frag, nullptr);
-    if (S.frag_fx) vkDestroyShaderModule(device_, S.frag_fx, nullptr);
-    for (auto& b : S.inst) if (b.buf) vmaDestroyBuffer(allocator_, b.buf, b.alloc);
-    destroy_mesh(allocator_, S.mesh);
+    if (S.spray && eng.world_sound_) eng.world_sound_->source_stop(S.spray);
+    if (S.pipeline) vkDestroyPipeline(eng.device_, S.pipeline, nullptr);
+    if (S.pipeline_fx) vkDestroyPipeline(eng.device_, S.pipeline_fx, nullptr);
+    if (S.vert) vkDestroyShaderModule(eng.device_, S.vert, nullptr);
+    if (S.frag) vkDestroyShaderModule(eng.device_, S.frag, nullptr);
+    if (S.frag_fx) vkDestroyShaderModule(eng.device_, S.frag_fx, nullptr);
+    for (auto& b : S.inst) if (b.buf) vmaDestroyBuffer(eng.allocator_, b.buf, b.alloc);
+    destroy_mesh(eng.allocator_, S.mesh);
     S = pebbles::PebbleState{};
 }
 
 // ---- once a frame, in the world pass -----------------------------------------------------------------------------------
 // The simulation the first time it is called in a frame, then the draw. False: nothing was drawn (the caller's pipeline
 // and buffers are still bound).
-bool VulkanEngine::pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp) {
+bool CarGroundSys::pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp) {
     using namespace pebbles;
     PebbleState& S = g_pb;
     if (!S.ok) return false;
-    const glm::vec3 eye = current_frame_view_.eye_pos;
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
-    if (S.sim_frame != frame_number_) {
-        S.sim_frame = frame_number_;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
+    if (S.sim_frame != eng.frame_number_) {
+        S.sim_frame = eng.frame_number_;
         CPU_SCOPE("+pebbles");
         const auto t0 = std::chrono::steady_clock::now();
-        const float dt = S.last_time < 0.0f ? 0.0f : std::clamp(anim_time_ - S.last_time, 0.0f, 0.05f);
-        S.last_time = anim_time_;
+        const float dt = S.last_time < 0.0f ? 0.0f : std::clamp(eng.anim_time_ - S.last_time, 0.0f, 0.05f);
+        S.last_time = eng.anim_time_;
         if (dt > 0.0f && !S.stones.empty()) pebbles_sim(dt);
         pebbles_sound(dt);
         // THE INSTANCES: by air / ground, shape and level, from an origin near the eye (the positions stay small numbers)
@@ -573,7 +574,7 @@ bool VulkanEngine::pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const 
             I.col_seed = glm::vec4(s.col, s.seed);
             s.prev = v.p;
         }
-        if (at) vmaFlushAllocation(allocator_, S.inst[slot].alloc, 0, VkDeviceSize(at) * sizeof(Inst));
+        if (at) vmaFlushAllocation(eng.allocator_, S.inst[slot].alloc, 0, VkDeviceSize(at) * sizeof(Inst));
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         S.s_cpu_ms += ms; S.s_cpu_max = std::max(S.s_cpu_max, ms);
         ++S.s_frames;
@@ -586,7 +587,7 @@ bool VulkanEngine::pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const 
             for (const Stone& s : S.stones) ++st[s.state & 3];
             log::infof("[pebbles] live %zu (peak %u; flying %d, rolling %d, at rest %d, in an arch %d), drawn %u (in the air, over the dust: %u), thrown %u/s, arch and body hits %u/s, ground hits %u/s, ground asked %u/s; cpu %.3f ms a frame (worst %.3f) over %u frames; quality %d; sound: spray %s given %.3f heard %.4f (most %.4f), pings %u (loudest %.2f), starts %u stops %u",
                        S.stones.size(), S.s_peak, st[kFly], st[kRoll], st[kRest], st[kArch], S.s_drawn, S.s_air, S.s_emit, S.s_arch_hits, S.s_ground_hits, S.s_asked,
-                       S.s_frames ? S.s_cpu_ms / double(S.s_frames) : 0.0, S.s_cpu_max, S.s_frames, quality_of(rt_.pebble_quality),
+                       S.s_frames ? S.s_cpu_ms / double(S.s_frames) : 0.0, S.s_cpu_max, S.s_frames, quality_of(eng.rt_.pebble_quality),
                        S.spray ? "on" : "off", double(S.spray_given), double(S.spray_heard), double(S.s_spray_heard), S.s_pings, double(S.s_ping_vol), S.spray_starts, S.spray_stops);
             S.log_t = 0.0f; S.s_emit = S.s_arch_hits = S.s_ground_hits = S.s_frames = S.s_asked = S.s_peak = S.s_drawn = S.s_pings = S.s_air = 0; S.s_cpu_ms = S.s_cpu_max = 0.0;
             S.s_spray_heard = 0.0f; S.s_ping_vol = 0.0f;
@@ -603,7 +604,7 @@ bool VulkanEngine::pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const 
     pc.prev_mvp = prev_vp;
     pc.color = glm::vec4(S.origin, 0.0f);
     pc.emissive = glm::vec4(0.0f, kStreak, 0.0f, 0.0f);
-    vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+    vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     for (int a = 0; a < 2; ++a)
         for (int lv = 0; lv < kLevels; ++lv)
             for (int k = 0; k < kShapes; ++k)
@@ -615,30 +616,30 @@ bool VulkanEngine::pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const 
 // The stones in the air once more, OVER the smoke volume and the particles (render_fx, after gpu_particles_draw): the same
 // instances and vertex shader, drawn a hair nearer the eye so they pass their own depth, lit by pebbles_fx.frag. Binds the
 // scene set itself (the particles' layout is another).
-void VulkanEngine::pebbles_draw_fx(VkCommandBuffer cmd) {
+void CarGroundSys::pebbles_draw_fx(VkCommandBuffer cmd) {
     using namespace pebbles;
     PebbleState& S = g_pb;
     static const bool off = std::getenv("VIBE_NO_PEBBLE_OVER") != nullptr;      // VIBE_NO_PEBBLE_OVER=1: flying stones are not drawn again over the dust (as the first round)
     static const bool no_blob = std::getenv("VIBE_NO_PEBBLE_SHADE") != nullptr;      // VIBE_NO_PEBBLE_SHADE=1: no dark patch on the ground under a stone that lies or rolls
     const bool blobs = !no_blob && S.n_inst > S.n_air, air = !off && S.n_air > 0;
-    if (!S.ok || !S.pipeline_fx || S.sim_frame != frame_number_ || (!blobs && !air)) return;
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
+    if (!S.ok || !S.pipeline_fx || S.sim_frame != eng.frame_number_ || (!blobs && !air)) return;
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.pipeline_fx);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_layout_, 0, 1, &eng.scene_desc_set_, 0, nullptr);
     VkBuffer bufs[2] = { S.mesh.vertex_buffer, S.inst[slot].buf };
     VkDeviceSize offs[2] = { 0, 0 };
     vkCmdBindVertexBuffers(cmd, 0, 2, bufs, offs);
     vkCmdBindIndexBuffer(cmd, S.mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     PushConstants pc{};
-    pc.mvp = current_frame_view_.vp;
-    pc.prev_mvp = prev_view_proj_;
+    pc.mvp = eng.current_frame_view_.vp;
+    pc.prev_mvp = eng.prev_view_proj_;
     pc.color = glm::vec4(S.origin, 0.0f);
     if (blobs) {
         // THE SHADE UNDER A STONE that lies or rolls (round 3: "so it doesn't float"; stones are not in the ray-tracing
         // structure and cast no shadow): the same mesh pressed flat on the ground under it, 1.9 widths across, drawn dark
         // and soft into the lit picture (pebbles.vert / pebbles_fx.frag, emissive.z = 1). Level 2 meshes: it is a disc.
         pc.emissive = glm::vec4(0.002f, 0.0f, 1.0f, 0.0f);
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         for (int lv = 0; lv < kLevels; ++lv)
             for (int k = 0; k < kShapes; ++k)
                 if (S.n_part[0][lv][k])
@@ -646,7 +647,7 @@ void VulkanEngine::pebbles_draw_fx(VkCommandBuffer cmd) {
     }
     if (!air) return;
     pc.emissive = glm::vec4(0.004f, kStreak, 0.0f, 0.0f);       // (x: pulled this share of its distance toward the eye)
-    vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+    vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     for (int lv = 0; lv < kLevels; ++lv)
         for (int k = 0; k < kShapes; ++k)
             if (S.n_part[1][lv][k])

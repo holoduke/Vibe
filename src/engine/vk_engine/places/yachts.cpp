@@ -5,6 +5,9 @@
 //   VIBE_TEST_YACHT=<i>[,m[,deg]] the player's place each frame: m metres (30) from yacht i, deg (90) round from her bow to starboard, looking at her (0..4 sailing, 5, 6 at anchor)
 // The clock for pictures: VIBE_TEST_ANIM_TIME, VIBE_TEST_ANIM_FROM.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/yachts.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/lights.h"
@@ -48,34 +51,34 @@ constexpr glm::vec3 kPortLamp{ 5.62f, 1.72f, -0.40f }, kStarLamp{ 5.62f, 1.72f, 
 glm::vec3 on(const glm::mat4& M, glm::vec3 p) { return glm::vec3(M * glm::vec4(p, 1.0f)); }
 } // namespace
 
-void VulkanEngine::yachts_tick(float dt) {
+void YachtsSys::yachts_tick(float dt) {
     static const bool off = std::getenv("VIBE_NO_YACHTS") != nullptr;      // VIBE_NO_YACHTS=1: none 
-    if (off || !rt_.water_enabled) return;
-    if (!outdoor_->yachts) outdoor_->yachts = new OutdoorState::Yachts{ { "assets/outdoor/yacht.mesh", kMats, int(std::size(kMats)), 3500.0f, 3900.0f, true }, {} };
-    OutdoorState::Yachts& Y = *outdoor_->yachts;
-    const float t = anim_time_, night = outdoor_night();
-    const glm::vec4 W = env_->water_wind; const glm::vec2 blows = glm::normalize(glm::vec2(W) + glm::vec2(1e-5f, 0.0f));
-    const float wind = std::max(env_->sea_wind, 2.0f);
+    if (off || !eng.rt_.water_enabled) return;
+    if (!eng.outdoor_->yachts) eng.outdoor_->yachts = new OutdoorState::Yachts{ { "assets/outdoor/yacht.mesh", kMats, int(std::size(kMats)), 3500.0f, 3900.0f, true }, {} };
+    OutdoorState::Yachts& Y = *eng.outdoor_->yachts;
+    const float t = eng.anim_time_, night = eng.sys<OutdoorSys>().outdoor_night();
+    const glm::vec4 W = eng.env_->water_wind; const glm::vec2 blows = glm::normalize(glm::vec2(W) + glm::vec2(1e-5f, 0.0f));
+    const float wind = std::max(eng.env_->sea_wind, 2.0f);
     static const char* own = std::getenv("VIBE_TEST_YACHT");
-    if (const char* tp = outdoor_test("YACHT", own); tp) {      // VIBE_TEST_YACHT=<i>[,m[,deg]]: the player m metres from yacht i, deg round from her bow, looking at her
+    if (const char* tp = eng.sys<OutdoorSys>().outdoor_test("YACHT", own); tp) {      // VIBE_TEST_YACHT=<i>[,m[,deg]]: the player m metres from yacht i, deg round from her bow, looking at her
         int i = 0; float m = 30.0f, deg = 90.0f; std::sscanf(tp, "%d,%f,%f", &i, &m, &deg); i = std::clamp(i, 0, kCount - 1);
         const Point p = place(i, t, blows); const glm::vec2 q = p.at + ahead(p.yaw + deg * kDeg) * m;
-        player_.position = glm::vec3(q.x, rt_.water_level + water_level_off(q.x, q.y) + 0.018f * m + 2.6f, q.y); player_.velocity = glm::vec3(0.0f);
-        OutdoorState::look_at(player_, glm::vec3(p.at.x, rt_.water_level + (m < 14.0f ? 2.0f : 6.0f), p.at.y));
+        eng.player_.position = glm::vec3(q.x, eng.rt_.water_level + water_level_off(q.x, q.y) + 0.018f * m + 2.6f, q.y); eng.player_.velocity = glm::vec3(0.0f);
+        OutdoorState::look_at(eng.player_, glm::vec3(p.at.x, eng.rt_.water_level + (m < 14.0f ? 2.0f : 6.0f), p.at.y));
     }
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     float nearest = 1e9f; ++Y.frame;
     for (int i = 0; i < kCount; ++i) {
         auto& B = Y.b[i]; const Point was = B.at;
         B.at = place(i, t, blows);
-        glm::vec3 pos(B.at.at.x, rt_.water_level + water_level_off(B.at.at.x, B.at.at.y), B.at.at.y);
+        glm::vec3 pos(B.at.at.x, eng.rt_.water_level + water_level_off(B.at.at.x, B.at.at.y), B.at.at.y);
         B.away = glm::distance(eye, pos);
-        if (!outdoor_out(B.out.on, B.out.set, sailing::out(i, rt_.time_of_day, W.z, wx_cur_.thunder, wx_cur_.snowfall), pos + glm::vec3(0, 8, 0), 11.0f, 3400.0f)) { B.copy.placed = false; std::fill(B.copy.show.begin(), B.copy.show.end(), uint8_t(0)); continue; }
+        if (!eng.sys<OutdoorSys>().outdoor_out(B.out.on, B.out.set, sailing::out(i, eng.rt_.time_of_day, W.z, eng.wx_cur_.thunder, eng.wx_cur_.snowfall), pos + glm::vec3(0, 8, 0), 11.0f, 3400.0f)) { B.copy.placed = false; std::fill(B.copy.show.begin(), B.copy.show.end(), uint8_t(0)); continue; }
         nearest = std::min(nearest, B.away);
         B.trim = i < kSailing ? trim(B.at, blows, wind) : Trim{};
         // the water under her: four places close by, one from afar (she is smaller than the swell)
         const glm::vec2 a = ahead(B.at.yaw), r = right(B.at.yaw); glm::vec3 want(0.0f);
-        auto sea = [&](float x, float z) { const glm::vec2 q = B.at.at + a * x + r * z; return rt_.water_level + water_level_off(q.x, q.y) + water_swell_height(q.x, q.y) - pos.y; };      // (the open sea: no river to look for)
+        auto sea = [&](float x, float z) { const glm::vec2 q = B.at.at + a * x + r * z; return eng.rt_.water_level + water_level_off(q.x, q.y) + eng.sys<WaterSys>().water_swell_height(q.x, q.y) - pos.y; };      // (the open sea: no river to look for)
         // (far ones ask for the water in turns, one frame in four: their heave is a few pixels and eased anyway)
         if (B.set && B.away > 250.0f && dt < 0.1f && (Y.frame + uint32_t(i)) % 4 != 0) want = B.want;
         else if (B.away < 250.0f) {
@@ -113,7 +116,7 @@ void VulkanEngine::yachts_tick(float dt) {
             if (B.away > 520.0f && !p.big) { B.copy.show[j] = 0; continue; }      // (rails, wires, ropes: under a pixel from there)
             if (s == Crew && night > 0.6f && !sails) { B.copy.show[j] = 0; continue; }
             OutdoorState::put(Y.model, B.copy, j, s == Boom ? boom : main ? mainM : jb ? jib : s == Wheel ? wheel : M, B.away, s == Nav && !sails ? 0.0f : night);
-            if (B.copy.show[j]) outdoor_->draw.push_back(&B.copy.g[j]);
+            if (B.copy.show[j]) eng.outdoor_->draw.push_back(&B.copy.g[j]);
         }
         B.copy.placed = true;
         // the water she parts: a small white roll at each side of the stem, a smooth wake
@@ -125,25 +128,25 @@ void VulkanEngine::yachts_tick(float dt) {
             q.color = glm::vec3(0.86f, 0.92f, 0.95f); q.opacity = 0.6f; q.floor_y = pos.y - 0.4f; gpup::emit(q);
         }
         B.ring += dt * v;
-        if (B.ring > 2.6f && B.away < 140.0f) { B.ring = 0.0f; const glm::vec3 p = on(M, { -6.2f, 0, 0 }); add_water_ripple(p.x, p.z, 0.035f); }
+        if (B.ring > 2.6f && B.away < 140.0f) { B.ring = 0.0f; const glm::vec3 p = on(M, { -6.2f, 0, 0 }); eng.sys<WaterSys>().add_water_ripple(p.x, p.z, 0.035f); }
         (void)was;
     }
-    outdoor_model(&Y.model, nearest);
+    eng.sys<OutdoorSys>().outdoor_model(&Y.model, nearest);
 }
 
 // What a speedboat meets (vehicles/speedboat.cpp): the hulls near it, as boxes that lie with them.
-void VulkanEngine::yachts_keep_out(const std::function<void(glm::vec3, glm::vec2, glm::vec2)>& out) const {
-    if (!outdoor_ || !outdoor_->yachts) return;
-    for (const auto& B : outdoor_->yachts->b) if (B.out.on && B.set) {
+void YachtsSys::yachts_keep_out(const std::function<void(glm::vec3, glm::vec2, glm::vec2)>& out) const {
+    if (!eng.outdoor_ || !eng.outdoor_->yachts) return;
+    for (const auto& B : eng.outdoor_->yachts->b) if (B.out.on && B.set) {
         const glm::vec2 a = ahead(B.at.yaw);
         for (float x : { -4.4f, -1.5f, 1.5f, 4.4f }) { const glm::vec2 p = B.at.at + a * x; out(glm::vec3(p.x, B.copy.at.y, p.y), glm::vec2(2.0f), a * B.at.speed); }
     }
 }
 
-void VulkanEngine::yachts_lamps(glm::vec3 eye, float night) const {
-    if (night <= 0.02f || !outdoor_->yachts) return;
+void YachtsSys::yachts_lamps(glm::vec3 eye, float night) const {
+    if (night <= 0.02f || !eng.outdoor_->yachts) return;
     for (int i = 0; i < kCount; ++i) {
-        const auto& B = outdoor_->yachts->b[i];
+        const auto& B = eng.outdoor_->yachts->b[i];
         if (!B.out.on || B.away > 260.0f) continue;
         auto lamp = [&](glm::vec3 p, glm::vec3 c, float reach) { LightIn L; L.pos = on(B.M, p); L.reach = reach; L.size = 0.05f; L.col = c * night; L.falloff = -0.6f; light_list_add(L); };
         if (i < kSailing) { lamp(kPortLamp + glm::vec3(0, 0, -0.12f), { 0.9f, 0.03f, 0.02f }, 7.0f); lamp(kStarLamp + glm::vec3(0, 0, 0.12f), { 0.03f, 0.8f, 0.25f }, 7.0f); lamp(kSternLamp + glm::vec3(-0.1f, 0, 0), { 0.8f, 0.72f, 0.6f }, 8.0f); }
@@ -151,10 +154,10 @@ void VulkanEngine::yachts_lamps(glm::vec3 eye, float night) const {
     }
 }
 // Seen from afar: red to port, green to starboard, each from right ahead to a little abaft the beam; white astern; an all-round white at anchor.
-void VulkanEngine::yachts_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
-    if (night <= 0.05f || !outdoor_->yachts) return;
+void YachtsSys::yachts_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
+    if (night <= 0.05f || !eng.outdoor_->yachts) return;
     for (int i = 0; i < kCount; ++i) {
-        const auto& B = outdoor_->yachts->b[i];
+        const auto& B = eng.outdoor_->yachts->b[i];
         if (!B.out.on || B.away > 3600.0f) continue;
         const glm::vec2 to = glm::normalize(glm::vec2(eye.x, eye.z) - B.at.at + glm::vec2(1e-3f, 0)); const float f = glm::dot(to, ahead(B.at.yaw)), s = glm::dot(to, right(B.at.yaw));
         const float side = std::atan2(s, f) / kDeg;      // (+: she shows us her starboard side)
@@ -167,11 +170,11 @@ void VulkanEngine::yachts_glows(glm::vec3 eye, float night, const std::function<
 }
 
 // Two aboard: real people while she is near (the model carries stand-ins from 70 m on), below at night on the anchored ones.
-void VulkanEngine::yachts_people(npc::View* v) const {
-    if (!outdoor_->yachts) return;
-    const float night = outdoor_night();
+void YachtsSys::yachts_people(npc::View* v) const {
+    if (!eng.outdoor_->yachts) return;
+    const float night = eng.sys<OutdoorSys>().outdoor_night();
     for (int i = 0; i < kCount; ++i) {
-        const auto& B = outdoor_->yachts->b[i];
+        const auto& B = eng.outdoor_->yachts->b[i];
         if (!B.out.on || !B.copy.placed || B.away >= 70.0f || (i >= kSailing && night > 0.6f)) continue;
         for (int k = 0; k < 2; ++k) {
             npc::View& q = v[2 * i + k];
@@ -181,9 +184,9 @@ void VulkanEngine::yachts_people(npc::View* v) const {
         }
     }
 }
-int VulkanEngine::yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
-    if (!outdoor_->yachts) return 0;
-    const int i = n / 2; const auto& B = outdoor_->yachts->b[i]; const glm::mat3 R(B.M);
+int YachtsSys::yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
+    if (!eng.outdoor_->yachts) return 0;
+    const int i = n / 2; const auto& B = eng.outdoor_->yachts->b[i]; const glm::mat3 R(B.M);
     look = on(B.M, n % 2 ? glm::vec3(12.0f, 2.2f, 14.0f) : glm::vec3(40.0f, 3.0f, (i & 1) ? 6.0f : -6.0f));
     if (n % 2 || i >= kSailing) return 0;
     const float a = std::clamp(B.at.turn * 6.0f, -0.4f, 0.4f);      // (the hands go a little with the wheel and take it over)
@@ -194,9 +197,9 @@ int VulkanEngine::yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)
     }
     return 3;
 }
-void VulkanEngine::yachts_destroy() {
-    if (!outdoor_->yachts) return;
-    outdoor_model_free(&outdoor_->yachts->model);
-    delete outdoor_->yachts; outdoor_->yachts = nullptr;
+void YachtsSys::yachts_destroy() {
+    if (!eng.outdoor_->yachts) return;
+    eng.sys<OutdoorSys>().outdoor_model_free(&eng.outdoor_->yachts->model);
+    delete eng.outdoor_->yachts; eng.outdoor_->yachts = nullptr;
 }
 } // namespace vibe

@@ -3,6 +3,8 @@
 //   VIBE_NO_BALLOONS=1            none
 //   VIBE_TEST_BALLOON=<i>[,m[,h]] balloon i flies at any hour; the player's place each frame: m metres (45) north of it, h (0) over its basket, looking at it
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/balloons.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/lights.h"
@@ -34,26 +36,26 @@ const glm::vec3 kCloth[balloons::kCount][3] = { { { 0.60f, 0.050f, 0.035f }, { 0
 } // namespace
 
 static constexpr float kSoftFlame = 120.0f;      // (m: nearer than this the burner's flame is soft discs, further off the model's)
-void VulkanEngine::balloons_tick(float) {
+void BalloonsSys::balloons_tick(float) {
     static const bool off = std::getenv("VIBE_NO_BALLOONS") != nullptr;      // VIBE_NO_BALLOONS=1: none 
     if (off) return;
-    if (!outdoor_->balloons) outdoor_->balloons = new OutdoorState::Balloons{ { "assets/outdoor/balloon.mesh", kMats, int(std::size(kMats)), 3600.0f, 4000.0f } };
-    OutdoorState::Balloons& S = *outdoor_->balloons;
-    if (!S.set) { S.set = true; for (int i = 0; i < balloons::kCount; ++i) S.course[i] = balloons::Course(i, [&](float x, float z) { return world_ground_height(x, z, rt_.water_level, 4); }); }
-    const float t = anim_time_, night = outdoor_night();
+    if (!eng.outdoor_->balloons) eng.outdoor_->balloons = new OutdoorState::Balloons{ { "assets/outdoor/balloon.mesh", kMats, int(std::size(kMats)), 3600.0f, 4000.0f } };
+    OutdoorState::Balloons& S = *eng.outdoor_->balloons;
+    if (!S.set) { S.set = true; for (int i = 0; i < balloons::kCount; ++i) S.course[i] = balloons::Course(i, [&](float x, float z) { return world_ground_height(x, z, eng.rt_.water_level, 4); }); }
+    const float t = eng.anim_time_, night = eng.sys<OutdoorSys>().outdoor_night();
     int test = -1; float tm = 45.0f, th = 0.0f;
     static const char* own = std::getenv("VIBE_TEST_BALLOON");
-    if (const char* tp = outdoor_test("BALLOON", own); tp) {      // VIBE_TEST_BALLOON=<i>[,m[,h]]: balloon i flies at any hour, the player m metres north of it, h over its basket
+    if (const char* tp = eng.sys<OutdoorSys>().outdoor_test("BALLOON", own); tp) {      // VIBE_TEST_BALLOON=<i>[,m[,h]]: balloon i flies at any hour, the player m metres north of it, h over its basket
         std::sscanf(tp, "%d,%f,%f", &test, &tm, &th); test = std::clamp(test, 0, balloons::kCount - 1); }
     float nearest = 1e9f;
     for (int i = 0; i < balloons::kCount; ++i) {
         auto& B = S.b[i]; const float p = balloons::phase(i, t); const glm::vec2 q = balloons::over(i, p);
         const float k = 2.0f * sailing::kPi / 3600.0f;
         const glm::vec3 at(q.x, S.course[i].at(p) + 0.35f * std::sin(t * k * 97.0f + float(i)), q.y);
-        if (i == test) { B.out.set = false; player_.position = at + glm::vec3(0.0f, th, tm); player_.velocity = glm::vec3(0.0f); OutdoorState::look_at(player_, at + glm::vec3(0, tm < 12.0f ? 1.5f : 12.0f, 0)); }
-        B.away = glm::distance(player_.eye_position(), at + glm::vec3(0, 6, 0));
-        const bool want = i == test || balloons::out(i, t, rt_.time_of_day, env_->water_wind.z, wx_cur_.rain, wx_cur_.thunder, wx_cur_.snowfall, wx_cur_.fog, wx_cur_.cover, night);
-        if (!outdoor_out(B.out.on, B.out.set, want, at + glm::vec3(0, 13, 0), 14.0f, 3550.0f)) { B.copy.placed = false; continue; }
+        if (i == test) { B.out.set = false; eng.player_.position = at + glm::vec3(0.0f, th, tm); eng.player_.velocity = glm::vec3(0.0f); OutdoorState::look_at(eng.player_, at + glm::vec3(0, tm < 12.0f ? 1.5f : 12.0f, 0)); }
+        B.away = glm::distance(eng.player_.eye_position(), at + glm::vec3(0, 6, 0));
+        const bool want = i == test || balloons::out(i, t, eng.rt_.time_of_day, eng.env_->water_wind.z, eng.wx_cur_.rain, eng.wx_cur_.thunder, eng.wx_cur_.snowfall, eng.wx_cur_.fog, eng.wx_cur_.cover, night);
+        if (!eng.sys<OutdoorSys>().outdoor_out(B.out.on, B.out.set, want, at + glm::vec3(0, 13, 0), 14.0f, 3550.0f)) { B.copy.placed = false; continue; }
         nearest = std::min(nearest, B.away);
         B.burn = balloons::burn(i, t);
         glm::mat4 M = glm::rotate(glm::translate(glm::mat4(1.0f), at), balloons::turn(i, t), glm::vec3(0, 1, 0));
@@ -73,27 +75,27 @@ void VulkanEngine::balloons_tick(float) {
             OutdoorState::put(S.model, B.copy, j, fl ? flame : M, B.away, 1.0f);
             if (!B.copy.show[j]) continue;
             if (p.glow != glm::vec3(0.0f)) B.copy.g[j].emissive = glm::vec4(p.set == "inside" ? B.copy.g[j].tint * shine : p.glow, 2.0f);
-            outdoor_->draw.push_back(&B.copy.g[j]);
+            eng.outdoor_->draw.push_back(&B.copy.g[j]);
         }
         B.copy.placed = true;
     }
-    outdoor_model(&S.model, nearest);
+    eng.sys<OutdoorSys>().outdoor_model(&S.model, nearest);
 }
-void VulkanEngine::balloons_lamps(glm::vec3, float night) const {
-    if (!outdoor_->balloons) return;
-    for (const auto& B : outdoor_->balloons->b) {
+void BalloonsSys::balloons_lamps(glm::vec3, float night) const {
+    if (!eng.outdoor_->balloons) return;
+    for (const auto& B : eng.outdoor_->balloons->b) {
         if (!B.out.on || !B.copy.placed || B.burn < 0.05f || B.away > 400.0f) continue;
         LightIn L; L.pos = glm::vec3(B.M * glm::vec4(balloons::kBurner + glm::vec3(0, 0.7f, 0), 1.0f)); L.reach = 22.0f; L.size = 0.25f; L.falloff = -3.0f; L.col = glm::vec3(5.0f, 2.4f, 0.8f) * (B.burn * (0.35f + 0.65f * night)); light_list_add(L);
     }
 }
-void VulkanEngine::balloons_glows(glm::vec3, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
-    if (!outdoor_->balloons) return;
-    for (const auto& B : outdoor_->balloons->b)
+void BalloonsSys::balloons_glows(glm::vec3, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
+    if (!eng.outdoor_->balloons) return;
+    for (const auto& B : eng.outdoor_->balloons->b)
         if (B.out.on && B.copy.placed && B.burn > 0.05f) glow(glm::vec3(B.M * glm::vec4(balloons::kBurner + glm::vec3(0, 0.9f, 0), 1.0f)), 0.75f, 2.0f, 500.0f, glm::vec3(1.1f, 0.50f, 0.14f) * (B.burn * (0.12f + 0.55f * night)));
     // THE FLAME NEAR BY: a row of soft discs up each burner's jet, blue at the foot, wide and orange in the middle, thin and
     // red at the tip, licking a little from side to side. (The model's own flame is a turned solid with a hard edge: only from afar.)
-    const float now = anim_time_;
-    for (const auto& B : outdoor_->balloons->b) {
+    const float now = eng.anim_time_;
+    for (const auto& B : eng.outdoor_->balloons->b) {
         if (!B.out.on || !B.copy.placed || B.burn < 0.05f || B.away >= kSoftFlame) continue;
         const float len = 2.5f * B.burn * (1.0f + 0.10f * std::sin(now * 71.0f) + 0.07f * std::sin(now * 113.0f + 1.0f));
         for (int side = -1; side <= 1; side += 2)
@@ -112,11 +114,11 @@ constexpr Aboard kAboard[3] = { { { -0.08f, 0.055f, 0.0f }, { 1, 0, 0 }, { { 0.1
                                 { { 0.40f, 0.055f, -0.28f }, { 0.71f, 0, -0.71f }, { { 0.52f, 1.19f, -0.57f }, { 0.74f, 1.19f, -0.30f } }, 3 },
                                 { { -0.46f, 0.055f, 0.24f }, { -0.42f, 0, 0.91f }, { { -0.36f, 1.19f, 0.56f }, { -0.73f, 1.19f, 0.36f } }, 3 } };
 }
-void VulkanEngine::balloons_people(npc::View* v) const {
-    if (!outdoor_->balloons) return;
+void BalloonsSys::balloons_people(npc::View* v) const {
+    if (!eng.outdoor_->balloons) return;
     const OutdoorState::Balloons::One* near_b = nullptr;
-    for (const auto& B : outdoor_->balloons->b) if (B.out.on && B.copy.placed && B.away < 80.0f && (!near_b || B.away < near_b->away)) near_b = &B;
-    outdoor_->balloons->manned = near_b;
+    for (const auto& B : eng.outdoor_->balloons->b) if (B.out.on && B.copy.placed && B.away < 80.0f && (!near_b || B.away < near_b->away)) near_b = &B;
+    eng.outdoor_->balloons->manned = near_b;
     if (!near_b) return;
     for (int k = 0; k < 3; ++k) {
         npc::View& q = v[k]; const glm::vec3 f = glm::mat3(near_b->M) * kAboard[k].faces;
@@ -124,9 +126,9 @@ void VulkanEngine::balloons_people(npc::View* v) const {
         q.pos = q.aim = glm::vec3(near_b->M * glm::vec4(kAboard[k].at, 1.0f)); q.yaw = std::atan2(f.x, -f.z);
     }
 }
-int VulkanEngine::balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
-    if (!outdoor_->balloons || !outdoor_->balloons->manned || i >= 3) return 0;
-    const glm::mat4& M = outdoor_->balloons->manned->M; const glm::mat3 R(M); const Aboard& A = kAboard[i];
+int BalloonsSys::balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
+    if (!eng.outdoor_->balloons || !eng.outdoor_->balloons->manned || i >= 3) return 0;
+    const glm::mat4& M = eng.outdoor_->balloons->manned->M; const glm::mat3 R(M); const Aboard& A = kAboard[i];
     look = glm::vec3(M * glm::vec4(A.at + A.faces * 60.0f + glm::vec3(0, i ? -22.0f : 4.0f, 0), 1.0f));
     for (int h = 0; h < 2; ++h) {
         grip[h] = glm::vec3(M * glm::vec4(A.hand[h], 1.0f));
@@ -134,9 +136,9 @@ int VulkanEngine::balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&finger
     }
     return A.hands;
 }
-void VulkanEngine::balloons_destroy() {
+void BalloonsSys::balloons_destroy() {
 
-    if (!outdoor_->balloons) return;
-    outdoor_model_free(&outdoor_->balloons->model); delete outdoor_->balloons; outdoor_->balloons = nullptr;
+    if (!eng.outdoor_->balloons) return;
+    eng.sys<OutdoorSys>().outdoor_model_free(&eng.outdoor_->balloons->model); delete eng.outdoor_->balloons; eng.outdoor_->balloons = nullptr;
 }
 } // namespace vibe

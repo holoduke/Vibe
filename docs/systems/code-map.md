@@ -21,10 +21,12 @@ src/engine/                  engine modules that are NOT the VulkanEngine class:
                              sound_*.h, *_synth.h), textures and packs, jobs.h, frame_jobs.h, log.h
   net/                         LAN: discovery, snapshots, what is replicated (net_state.h; a player's state alone: player_state.h)
   voxel/                       the voxel tower's world
-src/engine/vk_engine.h       the one big class: every member + method declaration
+src/engine/vk_engine.h       the one big class: what the engine itself holds and does, and the doorway to its systems
+src/engine/systems.h         how a system is made ("Systems" below); code_hot.h, shader_hot.h: changes taken in while the game runs
 src/engine/vk_engine.cpp     init(), run() (the frame loop), shutdown()
 src/engine/vk_engine/        the class's methods, one subject per file, in folders by subject (next section);
                              headers shared between those files lie at its top (internal.h, scene_ubo.h, ...)
+  systems/*.h                  THE PARTS OF THE GAME, one header each: their functions and variables ("Systems" below)
   state/*.h                    private state of the subsystems, one header each ("Private state" below)
 shaders/                     GLSL 4.60, flat; a file's first word is its family ("Shaders" below);
                              *.glsl = includes, compiled into the others
@@ -87,7 +89,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Upscaling / frame generation | `dlss.cpp`, `fsr2.cpp`, `fsr3.cpp`, `taa.cpp` |
 | Post: bloom, exposure, compose | `bloom.cpp`, `post.cpp`; metering, AgX look, local tone mapping, glare, motion blur, depth of field, colour-blind view, smoke from the fog volume, tracks in snow: `post_fx.cpp` ("Post effects" below) |
 | Sky, clouds, froxel fog (incl. lake mist) | `atmosphere.cpp` |
-| Day / night, weather, rain, lightning | `environment.cpp`; what weather comes next: `engine/weather_forecast.h` |
+| Day / night, weather, rain, lightning | `environment.cpp`; what weather comes next: `engine/weather_forecast.h`; the planet's own weather, storms and what is felt where: `shaders/planet_weather.glsl` + `engine/planet_weather.h`, drawn by `shaders/clouds_orbit.glsl` |
 | Sun shadows (16-bit depth maps: `engine/shadow_map_format.h`, tests `[shadow][format]`) | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached), `far_object_shadow.cpp` (still objects' shadows past 620 m, in the tree grid's third square: `engine/tree_shadow.h`, `shaders/far_object_shadow.comp`, `tree_shadow.glsl`) |
 | Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `state/height_maps.h` + `height_maps.cpp` (how much of the two height maps is on the card), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp`, `engine/terrain_baseline.h` (the ground before an edit, kept only for tiles that were edited) |
 | Trees and bushes (GPU culled) | `vegetation.cpp` |
@@ -222,6 +224,8 @@ its local variables and are not self-contained.
 | The viewpoint on the sea cliffs, Raven Point (car park, kiosk, terrace, skywalk, its road) | package `assets/places/russet_point/`, made by `tools/clifftop/make_viewpoint.py`; its ground levels: `engine/russet_point.h` (tests `[russet]`) |
 | The metal box in the old cabin | rules `game/strongbox.h`; `vk_engine/places/strongbox.cpp`; model `tools/shed/make_box.py` |
 | Hikers' camps: where, the fire, who sits there | `tools/trails/make_trails.py camps()`, `engine/camps.h`, `vk_engine/places/camp_fire.cpp`, `npc/npc_people.cpp step_camper` |
+| Fireflies: where, when, how one flashes | `engine/fireflies.h`, `vk_engine/places/fireflies.cpp`, `K_FIREFLY` in `shaders/gpu_particles.*` |
+| Ducks: where a family lives, what frightens it | `engine/ducks.h`, `vk_engine/places/ducks.cpp`, `tools/outdoor/make_ducks.py` |
 | Hikers: their trails, clothes, rucksacks | `npc/npc_people.cpp step_trail_hiker`; `people_mh/wear.txt` rows `hike`; `vk_engine/people/hiker_gear.cpp`, `tools/hiking/make_gear.py` |
 | A place as data: the package format, the streamed loader, package roads, the per-package hooks | `state/package_whole.h` (is a place all there for the eye), `engine/place_package.h` (the manifest), `engine/package_levels.h` (levels by distance, bays), `engine/place_roads.h`, `vk_engine/places/package_stream.cpp`, `engine/place_frame.h` (a package in any chart: its frame, its rectangles, the ground shapes' windows), `engine/place_fetch.h` (fetched on demand: two steps, retries, the bounded cache), `highway.cpp build_package_roads` - section "Places as data: the place package format" |
 | The nuclear power station (cooling towers, reactors, hall, switchyard, fences, the gate's lock; its place, road, steam, guards) | model: `tools/power/make_station.py` (+ `power_lib.py`); place: `engine/power_station.h` + `power_station` in `assets/world/home.places`; engine: `vk_engine/places/power_station.cpp` (materials `kPMats`, streaming, `power_fx`); its road: `highway.cpp build_power_road`; its booms: `gates.cpp`; its people: `assets/power/station.nav` - section "The power station and the power lines" |
@@ -288,8 +292,7 @@ its local variables and are not self-contained.
 ## Conventions
 
 - One topic per file; a file over ~1200 lines is a candidate for a split.
-- New `VulkanEngine` methods go in the topic file under `vk_engine/`; declare
-  them in `vk_engine.h` next to the related members.
+- New functions and variables go in a SYSTEM (below), not in `vk_engine.h`.
 - Settings names are `snake_case` and identical in the cfg file, the struct
   field and the `f("...")` line.
 - Shader includes are named `<owner>_<topic>.glsl`.
@@ -297,6 +300,21 @@ its local variables and are not self-contained.
   hooks, the `vibe_engine` library); the product name is Vibe.
 
 ---
+
+## Systems (2026-12-27)
+
+Measured: a change of `vk_engine.h` compiles 215 files again, of a system's header only those that call it (doors 10, town_life 23,
+car_ground, the most used one, 56). The frame costs the same: 6.27 ms of CPU against 6.07 in the town, and the difference is the ducks that
+came in between (0.27 ms; without them the update is 0.65 ms, before 0.68).
+
+A part of the game is a **system**: a struct with its functions and its variables in a header of its own, `src/engine/vk_engine/systems/<name>.h`, its code in the `.cpp` files of its subject. `vk_engine.h` does not name them: it has one doorway, `sys<KitesSys>()`. A function or a variable added to a system rebuilds the few files that include its header; one added to `vk_engine.h` rebuilds over 260. How it is made, with an example: `src/engine/systems.h`.
+
+- In a system the engine is `eng`: `eng.rt_`, `eng.sys<PropsSys>().props_tick(dt)`. A system is a nested class of the engine, so it may use the engine's private parts - and every use of one without `eng.` is a compile error, never something else by accident.
+- A call from the engine's own files: `sys<PropsSys>().props_tick(dt)`, with the system's header included.
+- One of each is made with the engine, before anything runs, and lives as long as it does. What a system made on the graphics card it gives back in a destroy function of its own, called from the engine's shutdown.
+- **A new part of the game**: write its header by the example, put its variables IN it (the older parts still have theirs behind pointers in `state/`), and call it from where it belongs in the frame. `vk_engine.h` is not touched.
+- **An old part still in the engine**: `perl tools/dev/to_system.pl <Name> <files>`, then `perl tools/dev/to_system.pl --fix --build=build_<x>`: the compiler shows every place, the tool writes it. That is how the first 49 were moved (1100 functions). Still in the engine: `core/`, most of `render/`, `jeep.cpp`.
+- **A merge conflict** because your branch has a file from before it became a system: take the version of `main`, put your own lines in again, run the `--fix` step on that file (`--files=<file>`); it adds the `eng.` and the `sys<..>()`.
 
 ## Private state (2026-11-22)
 

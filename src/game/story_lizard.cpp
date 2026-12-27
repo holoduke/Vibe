@@ -1,6 +1,7 @@
 // The intro's lizard: its step and its pose (game/story_lizard.h has what they are and the small helpers).
 // Out of the header since 2026-12-13: lizard_pose alone was 8 s of the optimiser in every file that used it.
 #include "game/story_lizard.h"
+#include "engine/fn_part.h"
 
 namespace vibe::game::story {
 
@@ -230,6 +231,7 @@ LizardPose lizard_pose(const Lizard& L, const std::function<float(float, float)>
     mat4 T = B * liz::spine(liz::tail(0).z, L.bend);
     vec3 prev(0.0f);
     float acc = yaw - liz::arc(liz::tail(0).z, L.bend).a;                    // (the heading the chain has so far)
+    vibe::fn_part([&] {
     for (int k = 0; k < liz::kTails; ++k) {
         const float wave = sk * glm::radians(L.fast ? 13.0f : 9.0f) * std::sin(L.phase - 0.8f * float(k + 1)) * (0.7f + 0.15f * float(k));
         const float follow = L.tail_init ? (L.tail_yaw[k] - acc) : 0.0f;        // (positive yaw = to its LEFT here: the rotation's sign)
@@ -249,8 +251,10 @@ LizardPose lizard_pose(const Lizard& L, const std::function<float(float, float)>
         prev = liz::tail(k);
         P.part[liz::kTail1 + k] = T;
     }
+    });
     // THE LEGS: the shoulder or hip where the spine has it, the foot where it stands; between them two links, the elbow up and
     // back, the knee up and forward, as they are in the model at rest.
+    vibe::fn_part([&] {
     for (int k = 0; k < 4; ++k) {
         const vec3 S0 = liz::leg(k), E0 = liz::knee(k), W0 = liz::wrist(k);
         const mat4 G = B * liz::spine(S0.z, L.bend);
@@ -286,6 +290,7 @@ LizardPose lizard_pose(const Lizard& L, const std::function<float(float, float)>
         mat4 F(glm::vec4(fx, 0.0f), glm::vec4(up, 0.0f), glm::vec4(fz, 0.0f), glm::vec4(W, 1.0f));
         P.part[liz::kFootFL + k] = F * rotate(mat4(1.0f), -std::min(0.7f, L.lift[k] / (0.0065f * liz::kS) * 0.7f), vec3(1, 0, 0));
     }
+    });
     return P;
 }
 

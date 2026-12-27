@@ -4,6 +4,8 @@
 #include "engine/film_cam.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/log.h"
 #include "npc/npc.h"
@@ -91,7 +93,7 @@ bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, fl
     }
     eye = k.eye; look = k.look; fov = k.fov;
     director::the().cinema = true;
-    shark_eats(eye, look);
+    sys<SharksSys>().shark_eats(eye, look);
     return true;
 }
 
@@ -120,7 +122,7 @@ void VulkanEngine::film_tick(InputFrame& in, bool held) {
     if (w.to.empty()) return;
     if (int(frame_number_) < w.from) {      // (he waits at the first of them, facing the second)
         const glm::vec2 a = w.to[0], d = (w.to.size() > 1 ? w.to[1] : a + glm::vec2(0.0f, -1.0f)) - a;
-        if (frame_number_ == 40) { player_.position = { a.x, std::max(people_ground(a.x, a.y), sample_terrain_height(a.x, a.y)) + game::Player::kHalfExtents.y + 0.05f, a.y }; player_.velocity = glm::vec3(0.0f); }
+        if (frame_number_ == 40) { player_.position = { a.x, std::max(sys<CarGroundSys>().people_ground(a.x, a.y), sample_terrain_height(a.x, a.y)) + game::Player::kHalfExtents.y + 0.05f, a.y }; player_.velocity = glm::vec3(0.0f); }
         player_.yaw = std::atan2(d.x, -d.y);
         return;
     }

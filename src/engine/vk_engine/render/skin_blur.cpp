@@ -10,6 +10,7 @@
 // Every other pixel is left as it is (both passes discard it). Only while somebody is near enough
 // for a face to be more than a few pixels (skin_blur_wanted). VIBE_NO_SKIN_BLUR=1: never.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -52,7 +53,7 @@ bool VulkanEngine::skin_blur_wanted() const {
         if (a.id && a.drawn && glm::distance(a.eye, eye) < 25.0f) return true;
     if (mp_) for (const MpAvatar& a : mp_->avatars)
         if (a.id && a.drawn && glm::distance(a.eye, eye) < 25.0f) return true;
-    return body_front_ || tps_active();      // (third person: the own face and hands seen from outside - tps.cpp)
+    return body_front_ || sys<BodySys>().tps_active();      // (third person: the own face and hands seen from outside - tps.cpp)
 }
 
 void VulkanEngine::render_skin_blur(VkCommandBuffer cmd) {

@@ -4,6 +4,12 @@
 // (ui_setup.cpp: font_hud_ / font_hud_big_, Bahnschrift from Windows).
 // The look (colours, panels, text shadow) is ui/hud_style.h, shared by every HUD drawer.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -73,17 +79,17 @@ void hud_notice(const char* text, float seconds) {
     notice().until = static_cast<float>(glfwGetTime()) + seconds;
 }
 
-void VulkanEngine::draw_game_hud() {
-    pedestrian_debug(npc_.get(),npc_views_,player_.position,player_.yaw);
+void HudSys::draw_game_hud() {
+    pedestrian_debug(eng.npc_.get(),eng.npc_views_,eng.player_.position,eng.player_.yaw);
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     const float s = hud::scale(H);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
-    ImFont* fb = font_hud_big_ ? font_hud_big_ : ImGui::GetFont();
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
+    ImFont* fb = eng.font_hud_big_ ? eng.font_hud_big_ : ImGui::GetFont();
     const float now = static_cast<float>(glfwGetTime());
     GameHudMemo& m = memo();
-    ar_vehicle_ = {};
+    eng.ar_vehicle_ = {};
 
     const ImU32 kDim    = IM_COL32(190, 196, 205, 220);
     auto size_of = [&](ImFont* f, float px, const char* t) { return f->CalcTextSizeA(px, 1e9f, 0.0f, t); };
@@ -94,7 +100,7 @@ void VulkanEngine::draw_game_hud() {
     const HudSet hs = hud_set();
     if (!hs.cash) {
         m.conversation.stop(now);
-        town_voice::update(world_sound_.get(),0,{});
+        town_voice::update(eng.world_sound_.get(),0,{});
     }
 
     // ---------------- busted (people/custody_world.cpp): the picture dimmed to grey with the caption, then black under
@@ -135,15 +141,15 @@ void VulkanEngine::draw_game_hud() {
             const ImVec2 lw = size_of(fs, 22.0f * s, ch.line.c_str());
             text(fs, 22.0f * s, ImVec2(0.5f * (W - lw.x), 0.82f * H), hud::fade(hud::kText, a), ch.line.c_str());
         }
-    } else if (state_ == State::Playing && (hud_mode()==HudMode::OnFoot || hud_mode()==HudMode::Driving)) {
+    } else if (eng.state_ == State::Playing && (hud_mode()==HudMode::OnFoot || hud_mode()==HudMode::Driving)) {
         // The glasses stay with the player even when death or arrest clears the inventory.
         if (!io.WantTextInput && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_GraveAccent,false))
             m.ar_on = !m.ar_on;
         if (m.ar_on && W>0 && H>0) {
-            const glm::vec3 eye=current_frame_view_.eye_pos;
-            arhud::Scan scan{eye,last_view_proj_,W/H};
-            for (size_t i=0;i<npc_views_.size();++i) {
-                const auto& v=npc_views_[i];
+            const glm::vec3 eye=eng.current_frame_view_.eye_pos;
+            arhud::Scan scan{eye,eng.last_view_proj_,W/H};
+            for (size_t i=0;i<eng.npc_views_.size();++i) {
+                const auto& v=eng.npc_views_[i];
                 if (v.hidden) continue;
                 if (v.kind==npc::Kind::Person)
                     scan.consider(v.pos+glm::vec3(0,v.pose==npc::Pose::Sit ? .63f : 1.15f,0),-1,int(i),v.speed);
@@ -165,14 +171,14 @@ void VulkanEngine::draw_game_hud() {
                     scan.consider(point,model,-1,v.speed,patrol,-1,int(i));
                 }
             }
-            for (size_t slot=0;slot<jeep_all_.size();++slot) {
-                const auto* c=jeep_all_[slot];
-                if (!c || !c->posed || (c==jeep_ && jeep_driving())) continue;
+            for (size_t slot=0;slot<eng.jeep_all_.size();++slot) {
+                const auto* c=eng.jeep_all_[slot];
+                if (!c || !c->posed || (c==eng.jeep_ && eng.jeep_driving())) continue;
                 const glm::vec3 centre(c->st.body[3]);
                 if (glm::distance(centre,eye)>58.f) continue;
                 float hx,z0,z1;
                 c->body_box(hx,z0,z1);
-                const int model=car_wire_kind(*c);
+                const int model=eng.sys<CarSeatsSys>().car_wire_kind(*c);
                 // Open roadsters have no roof above the seats.
                 const int chassis=npc::car_wire_kind(model);
                 const bool low=chassis==npc::kRoadster || chassis==npc::kSportsCar;
@@ -180,7 +186,7 @@ void VulkanEngine::draw_game_hud() {
                                                 {hx*.8f,low ? .31f : .68f,(z1-z0)*.39f});
                 scan.consider(point,model,-1,glm::length(c->st.velocity),model==npc::kPoliceCar,-1,c->net_mine ? -2 : c->net_owner ? -3 : -1,int(slot));
             }
-            ar_parked(scan);
+            eng.sys<PackagesSys>().ar_parked(scan);
             for (size_t i=0;i<std::size(arhud::sites);++i)
                 scan.consider(arhud::sites[i].point,-1,-1,0,false,int(i));
             arhud::Card data;
@@ -188,9 +194,9 @@ void VulkanEngine::draw_game_hud() {
             float distance=0;
             for (int i=0;i<scan.count;++i) {
                 const auto& t=scan.targets[i];
-                if (!sight_clear(eye,t.point,t.person>=0 ? .12f : t.place>=0 ? 1.1f : 1.4f)) continue;
+                if (!eng.sys<CustodySys>().sight_clear(eye,t.point,t.person>=0 ? .12f : t.place>=0 ? 1.1f : 1.4f)) continue;
                 if (t.person>=0) {
-                    const auto& v = npc_views_[size_t(t.person)];
+                    const auto& v = eng.npc_views_[size_t(t.person)];
                     const auto look = people_look(((uint32_t(v.id)<<8) | uint32_t(v.look))+1u, uint8_t(npc::dress_of(v.look)));
                     data=arhud::resident(v, look.mh);
                 }
@@ -201,31 +207,31 @@ void VulkanEngine::draw_game_hud() {
                     auto vehicle=t;
                     // In a full traffic pool a sibling body may have been lent to this car.
                     if (t.vehicle_id>=0 && !t.patrol && t.model!=npc::kBus)
-                        for (const auto& c : npc_cars_) if (c.agent==t.vehicle_id && c.car) {
-                            vehicle.model=car_wire_kind(*c.car);
+                        for (const auto& c : eng.npc_cars_) if (c.agent==t.vehicle_id && c.car) {
+                            vehicle.model=eng.sys<CarSeatsSys>().car_wire_kind(*c.car);
                             break;
                         }
                     data=arhud::vehicle(vehicle);
-                    const auto access = t.fleet >= 0 ? fleet_access(t.fleet) :
-                                        t.vehicle_id >= 0 ? npc_access(t.vehicle_id) :
-                                        parked_access(t.point);
-                    const bool on_foot = hud_mode()==HudMode::OnFoot && !terrain_edit_mode_ &&
+                    const auto access = t.fleet >= 0 ? eng.sys<CarSeatsSys>().fleet_access(t.fleet) :
+                                        t.vehicle_id >= 0 ? eng.sys<CarSeatsSys>().npc_access(t.vehicle_id) :
+                                        eng.sys<CarSeatsSys>().parked_access(t.point);
+                    const bool on_foot = hud_mode()==HudMode::OnFoot && !eng.terrain_edit_mode_ &&
                                          !io.WantTextInput && !ImGui::IsAnyItemActive();
                     if (on_foot) {
-                        ar_vehicle_ = access;
-                        ar_vehicle_frame_ = frame_number_;
+                        eng.ar_vehicle_ = access;
+                        eng.ar_vehicle_frame_ = eng.frame_number_;
                     }
                     arhud::show_access(data,access,on_foot,bind_label(Action::Use),
-                                       ar_hold_.pending.same(access) ? ar_hold_.progress() : 0.f);
+                                       eng.ar_hold_.pending.same(access) ? eng.ar_hold_.progress() : 0.f);
                     if (t.vehicle_id>=0 && !t.patrol && t.model!=npc::kBus) {
-                        for (const auto& rider:npc_views_) {
-                            if (rider.kind!=npc::Kind::Person || !rider.hidden || rider.car!=npc_views_[size_t(t.vehicle_id)].id || rider.seat!=0) continue;
+                        for (const auto& rider:eng.npc_views_) {
+                            if (rider.kind!=npc::Kind::Person || !rider.hidden || rider.car!=eng.npc_views_[size_t(t.vehicle_id)].id || rider.seat!=0) continue;
                             data.third="Driver   "+arhud::resident(rider).title;
                             break;
                         }
                     }
                 }
-                const auto q=last_view_proj_*glm::vec4(t.point,1);
+                const auto q=eng.last_view_proj_*glm::vec4(t.point,1);
                 anchor={(q.x/q.w*.5f+.5f)*W,(q.y/q.w*.5f+.5f)*H};
                 distance=t.distance;
                 break;
@@ -239,7 +245,7 @@ void VulkanEngine::draw_game_hud() {
 
     // ---------------- health (bottom left): a small panel, the number, a thin bar ----------------
     if (hs.health) {
-        const float hp = glm::clamp(mp_->health, 0.0f, 100.0f);
+        const float hp = glm::clamp(eng.mp_->health, 0.0f, 100.0f);
         if (m.shown_hp < 0.0f || hp > m.shown_hp) m.shown_hp = hp;
         if (hp < m.shown_hp - 0.01f && now - m.hit_t > 0.45f) m.shown_hp = std::max(hp, m.shown_hp - io.DeltaTime * 60.0f);   // (the lost part runs out after a beat)
         static float last_hp = hp;
@@ -298,35 +304,35 @@ void VulkanEngine::draw_game_hud() {
     //                  search (nobody sees the player) - wanted_world.cpp, game/wanted.h ----------------
     if (hs.cash) {
         int stars = 0; bool searching = false;
-        wanted_local(stars, searching, net_ ? net_->id() : 0u, !npc_ || !npc_->replica());
+        wanted_local(stars, searching, eng.net_ ? eng.net_->id() : 0u, !eng.npc_ || !eng.npc_->replica());
         auto& conversation = m.conversation;
-        if (!stars && !story_active() && !talk_active() && !jeep_driving() && !fly_mode_ && now > notice().until) {
-            const auto eye = player_.eye_position();
-            conversation.tick(now, rt_.time_of_day, eye, npc_views_,
+        if (!stars && !eng.sys<StorySys>().story_active() && !eng.sys<TalkSys>().talk_active() && !eng.jeep_driving() && !eng.fly_mode_ && now > notice().until) {
+            const auto eye = eng.player_.eye_position();
+            conversation.tick(now, eng.rt_.time_of_day, eye, eng.npc_views_,
                 [&](const npc::View& v, glm::vec3 head, game::encounter::Context& context, bool starting) {
-                    if (npc_gone_[v.id] > 0 || npc_injury_[v.id].person(v.id, v.look)) return false;
-                    const auto body = std::find_if(npc_bodies_.begin(), npc_bodies_.end(), [&](const MpAvatar& a) {
+                    if (eng.npc_gone_[v.id] > 0 || eng.npc_injury_[v.id].person(v.id, v.look)) return false;
+                    const auto body = std::find_if(eng.npc_bodies_.begin(), eng.npc_bodies_.end(), [&](const MpAvatar& a) {
                         return a.present && a.id == uint32_t(v.id) + 1u;
                     });
-                    if (body == npc_bodies_.end() || body->die) return false;
+                    if (body == eng.npc_bodies_.end() || body->die) return false;
                     if (!starting) return true;
-                    if (!sight_clear(eye, head, .15f)) {
+                    if (!eng.sys<CustodySys>().sight_clear(eye, head, .15f)) {
                         // The bar's collision box can reach above the worktop. Honour the
                         // talk prompt when facing the bartender across that counter.
                         if (v.style != 12 || glm::distance(eye, head) > 2.65f ||
-                            glm::dot(head - eye, player_.forward()) <= 0.f || !talk_offered()) return false;
+                            glm::dot(head - eye, eng.player_.forward()) <= 0.f || !eng.sys<TalkSys>().talk_offered()) return false;
                     }
                     context.female = people_look(body->person, body->dress).female;
                     context.street = (body->dress & kDressStreet) != 0 && !dress_is_club(body->dress);
-                    if (v.pose == npc::Pose::Stand && npc_ && v.style < 5) {
+                    if (v.pose == npc::Pose::Stand && eng.npc_ && v.style < 5) {
                         glm::vec3 kerb;
                         float yaw;
-                        for (int i = 0; npc_->bus_stop(i, kerb, yaw); ++i) {
+                        for (int i = 0; eng.npc_->bus_stop(i, kerb, yaw); ++i) {
                             if (glm::distance(kerb, v.pos) < 6.f) { context.bus = true; break; }
                         }
                     }
-                    context.rain = v.pose == npc::Pose::Walk && env_->rain > .15f &&
-                                   sight_clear(head, head + glm::vec3(0, 25.f, 0), .1f);
+                    context.rain = v.pose == npc::Pose::Walk && eng.env_->rain > .15f &&
+                                   eng.sys<CustodySys>().sight_clear(head, head + glm::vec3(0, 25.f, 0), .1f);
                     return true;
                 });
         } else conversation.stop(now);
@@ -337,9 +343,9 @@ void VulkanEngine::draw_game_hud() {
             conversation.line = say + n % 63; conversation.end = now + 1.0f;
             conversation.resident = 100u + unsigned(n / 2 % 40) * 2u + unsigned(n & 1); conversation.view = -2 - (n & 1);
             conversation.woman = ((n / 2 + (n & 1) * (n / 4)) & 1) != 0;
-            conversation.mouth = player_.eye_position() + 2.0f * player_.forward();
+            conversation.mouth = eng.player_.eye_position() + 2.0f * eng.player_.forward();
         }
-        town_voice::update(world_sound_.get(), conversation.line, conversation.mouth,
+        town_voice::update(eng.world_sound_.get(), conversation.line, conversation.mouth,
                            conversation.resident, conversation.view, conversation.woman);
         if (conversation.line) {
             const auto* line = town_voice::text(conversation.line);
@@ -378,12 +384,12 @@ void VulkanEngine::draw_game_hud() {
         }
     }
 
-    if (tps_ && state_ == State::Playing && hud_mode() == HudMode::OnFoot) {
-        const auto& wing = tps_->chute;
-        if (airfield_ && !fly_mode_ && !wing.active && (!net_ || net_->role()!=net::Role::Client)) {
-            const auto& r=airfield_->regional;
+    if (eng.tps_ && eng.state_ == State::Playing && hud_mode() == HudMode::OnFoot) {
+        const auto& wing = eng.tps_->chute;
+        if (eng.airfield_ && !eng.fly_mode_ && !wing.active && (!eng.net_ || eng.net_->role()!=net::Role::Client)) {
+            const auto& r=eng.airfield_->regional;
             if (r.can_jump() || (r.passenger && r.phase==npc::Regional::Stand) ||
-                (!r.passenger && player_.on_ground && r.inside(player_.position))) {
+                (!r.passenger && eng.player_.on_ground && r.inside(eng.player_.position))) {
                 char caption[80]="BOARD GH-08";
                 if (r.can_jump()) std::snprintf(caption,sizeof caption,"JUMP FROM GH-08");
                 else if (r.passenger && r.t>=r.visit) std::snprintf(caption,sizeof caption,"LEAVE FLIGHT    /    AWAITING CLEARANCE");
@@ -391,13 +397,13 @@ void VulkanEngine::draw_game_hud() {
                 hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),caption);
             }
         }
-        if (tps_->can_deploy)
+        if (eng.tps_->can_deploy)
             hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),"DEPLOY PARACHUTE");
         if (wing.active) {
-            const float altitude = tps_->chute_height;
+            const float altitude = eng.tps_->chute_height;
             char instruments[128], keys[128];
             std::snprintf(instruments, sizeof instruments, "%s    %.0f m AGL     %.0f km/h AIR     %+.1f m/s",
-                wing.fill < .98f ? "OPENING" : altitude < 6.f ? "FLARE" : "GLIDE", altitude, 3.6f*wing.airspeed, player_.velocity.y);
+                wing.fill < .98f ? "OPENING" : altitude < 6.f ? "FLARE" : "GLIDE", altitude, 3.6f*wing.airspeed, eng.player_.velocity.y);
             std::snprintf(keys, sizeof keys, "%s / %s  Steer       %s  Dive       %s  Brake / flare       %s  Release",
                 bind_label(Action::Left).c_str(), bind_label(Action::Right).c_str(),
                 bind_label(Action::Fwd).c_str(), bind_label(Action::Back).c_str(),bind_label(Action::Use).c_str());
@@ -411,7 +417,7 @@ void VulkanEngine::draw_game_hud() {
     }
     // ---------------- weapon bar (bottom centre) ----------------
     if (hs.weapon) {
-        if (const int w = weapon_pickup_focus().slot) {
+        if (const int w = eng.sys<CustodySys>().weapon_pickup_focus().slot) {
             for (const auto& stand : police_station::stands) if (stand.slot == w) {
                 char prompt[80];
                 std::snprintf(prompt, sizeof(prompt), "PICK UP %s", stand.name);
@@ -420,26 +426,26 @@ void VulkanEngine::draw_game_hud() {
         }
     }
     // Only the player's own slots, in wheel order, then the light.
-    if (hs.weapon && !inventory_.empty()) {
-        const int sel = (flashlight_on_ ? 100 : 0) + (holstered_ ? 10 : 0) + weapon_ + 128*int(inventory_.slots());
+    if (hs.weapon && !eng.inventory_.empty()) {
+        const int sel = (eng.flashlight_on_ ? 100 : 0) + (eng.holstered_ ? 10 : 0) + eng.weapon_ + 128*int(eng.inventory_.slots());
         if (sel != m.sel) { m.sel = sel; m.sel_t = now; }
         static const bool keep = std::getenv("VIBE_TEST_HUD_BAR") != nullptr;      // VIBE_TEST_HUD_BAR=1: the weapon bar never fades (pictures)
         const float ba = keep ? 1.0f : glm::clamp(1.0f - (now - m.sel_t - kBarShow) / kBarFade, 0.0f, 1.0f);
         if (ba > 0.0f) {
             struct Slot { const char* key; const char* name; bool on; int cell; bool owned; };
-            const bool held = !flashlight_on_ && !holstered_;
-            const Slot slots[] = { { "2", "AIRSTRIKE", held && weapon_ == 1, 1, inventory_.has(1) },
-                                   { "3", "RIFLE", held && weapon_ == 2, 2, inventory_.has(2) },
-                                   { "4", "PISTOL", held && weapon_ == 3, -1, inventory_.has(3) },
-                                   { "5", "ROOK", held && weapon_ == 4, -2, inventory_.has(4) },
-                                   { "0", "HANDS", !flashlight_on_ && holstered_, 4, true },
-                                   { "F", "LIGHT", flashlight_on_, 3, inventory_.starter } };
+            const bool held = !eng.flashlight_on_ && !eng.holstered_;
+            const Slot slots[] = { { "2", "AIRSTRIKE", held && eng.weapon_ == 1, 1, eng.inventory_.has(1) },
+                                   { "3", "RIFLE", held && eng.weapon_ == 2, 2, eng.inventory_.has(2) },
+                                   { "4", "PISTOL", held && eng.weapon_ == 3, -1, eng.inventory_.has(3) },
+                                   { "5", "ROOK", held && eng.weapon_ == 4, -2, eng.inventory_.has(4) },
+                                   { "0", "HANDS", !eng.flashlight_on_ && eng.holstered_, 4, true },
+                                   { "F", "LIGHT", eng.flashlight_on_, 3, eng.inventory_.starter } };
             const float tile = 56.0f * s, big = 64.0f * s, gap = 8.0f * s;
             float total = -gap;
             for (const Slot& sl : slots) if (sl.owned) total += (sl.on ? big : tile) + gap;
             float x = (W - total) * 0.5f;
             const float bottom = H - 30.0f * s;
-            const ImTextureID tex = static_cast<ImTextureID>(hud_icons_id_);
+            const ImTextureID tex = static_cast<ImTextureID>(eng.hud_icons_id_);
             for (const Slot& sl : slots) {
                 if (!sl.owned) continue;
                 const float sz = sl.on ? big : tile;
@@ -460,7 +466,7 @@ void VulkanEngine::draw_game_hud() {
                     dl->AddQuadFilled(pt(.26f,.46f),pt(.46f,.46f),pt(.38f,.76f),pt(.20f,.76f),ink);
                     dl->AddRect(pt(.4f,.44f),pt(.59f,.59f),ink,2*s,0,1.5f*s);
                     }
-                } else if (hud_icons_id_) {
+                } else if (eng.hud_icons_id_) {
                     const float cells = 5.0f;   // (the atlas: one 256 px cell per slot, tools/hud/make_hands_icon.ps1)
                     const ImVec2 uv0(float(sl.cell) / cells, 0.0f), uv1(float(sl.cell + 1) / cells, 1.0f);
                     dl->AddImage(tex, ImVec2(p0.x + pad + 1.5f * s, p0.y + pad + drop + 1.5f * s), ImVec2(p1.x - pad + 1.5f * s, p1.y - pad + drop + 1.5f * s),
@@ -474,8 +480,8 @@ void VulkanEngine::draw_game_hud() {
                 // the key, small in the corner
                 hud::text(dl, fs, 14.0f * s, ImVec2(p0.x + 5.0f * s, p0.y + 2.0f * s), sl.on ? hud::kText : hud::kMute, sl.key, ba);
                 // the light's level on its tile
-                if (sl.on && flashlight_on_) {
-                    char lv[8]; std::snprintf(lv, sizeof(lv), "%d/4", std::clamp(flash_level_, 0, 3) + 1);
+                if (sl.on && eng.flashlight_on_) {
+                    char lv[8]; std::snprintf(lv, sizeof(lv), "%d/4", std::clamp(eng.flash_level_, 0, 3) + 1);
                     const ImVec2 ls = size_of(fs, 13.0f * s, lv);
                     hud::text(dl, fs, 13.0f * s, ImVec2(p1.x - ls.x - 5.0f * s, p1.y - ls.y - 2.0f * s), hud::kSoft, lv, ba);
                 }
@@ -490,8 +496,8 @@ void VulkanEngine::draw_game_hud() {
     }
 
     // ---------------- the magazine (bottom right; gunfire's look 2026-12-13, player/gun_fx.cpp): rounds left / its size ----------------
-    if (hs.weapon && inventory_.has(weapon_) && gun_in_hand() && gunfx_on()) {
-        const gunfx::Ammo& am = gunfx_player_ammo(gunfx::player_slot(weapon_));
+    if (hs.weapon && eng.inventory_.has(eng.weapon_) && eng.gun_in_hand() && gunfx_on()) {
+        const gunfx::Ammo& am = gunfx_player_ammo(gunfx::player_slot(eng.weapon_));
         if (am.counted()) {
             const float x1 = W - hud::kHealthLeft * s, y1 = H - hud::kHealthBottom * s, y0 = y1 - hud::kHealthH * s, x0 = x1 - 190.0f * s;
             hud::panel(dl, ImVec2(x0, y0), ImVec2(x1, y1), s);
@@ -503,32 +509,32 @@ void VulkanEngine::draw_game_hud() {
             const ImVec2 ns = size_of(fb, 38.0f * s, num);
             text(fb, 38.0f * s, ImVec2(x0 + 22.0f * s, cy - 0.5f * ns.y), low ? hud::kBad : hud::kText, num);
             label(ImVec2(x0 + 30.0f * s + ns.x, cy - 2.0f * s), hud::kSoft, cap);
-            const char* st = body_reload_left_ > 0.0f ? "RELOADING" : am.empty() ? "PRESS R" : nullptr;
-            if (st) { const float lw = hud::spaced_w(fs, 13.0f * s, st); hud::spaced(dl, fs, 13.0f * s, ImVec2(x1 - lw - 14.0f * s, y0 + 8.0f * s), am.empty() && body_reload_left_ <= 0.0f ? hud::kBad : hud::kSoft, st); }
+            const char* st = eng.body_reload_left_ > 0.0f ? "RELOADING" : am.empty() ? "PRESS R" : nullptr;
+            if (st) { const float lw = hud::spaced_w(fs, 13.0f * s, st); hud::spaced(dl, fs, 13.0f * s, ImVec2(x1 - lw - 14.0f * s, y0 + 8.0f * s), am.empty() && eng.body_reload_left_ <= 0.0f ? hud::kBad : hud::kSoft, st); }
         }
     }
 
     // ---------------- the air strike's state, under the crosshair ----------------
-    if (hs.weapon && inventory_.has(1) && !flashlight_on_) {
+    if (hs.weapon && eng.inventory_.has(1) && !eng.flashlight_on_) {
         const char* sub = nullptr; ImU32 sub_col = hud::kSoft;
-        if (tablet_in_hand()) {
-            switch (airstrike_.phase) {
-            case 0:  sub = airstrike_.aim_valid ? "CLICK TO MARK" : "AIM AT THE GROUND"; break;
+        if (eng.tablet_in_hand()) {
+            switch (eng.airstrike_.phase) {
+            case 0:  sub = eng.airstrike_.aim_valid ? "CLICK TO MARK" : "AIM AT THE GROUND"; break;
             case 1:  sub = "STRIKE INBOUND"; sub_col = hud::kText; break;
             case 2:  sub = "BOMB AWAY"; sub_col = hud::kBad; break;
             default: sub = "STAND BY"; break;
             }
-        } else if (airstrike_.phase == 1) { sub = "STRIKE INBOUND"; sub_col = hud::kText; }
-        else if (airstrike_.phase == 2) { sub = "BOMB AWAY"; sub_col = hud::kBad; }
+        } else if (eng.airstrike_.phase == 1) { sub = "STRIKE INBOUND"; sub_col = hud::kText; }
+        else if (eng.airstrike_.phase == 2) { sub = "BOMB AWAY"; sub_col = hud::kBad; }
         if (sub) {
             const float lw = hud::spaced_w(fs, 15.0f * s, sub);
             hud::spaced(dl, fs, 15.0f * s, ImVec2(0.5f * (W - lw), 0.5f * H + 40.0f * s), sub_col, sub);
         }
     }
 
-    if (cars_x_ && jeep_driving() && hud_mode()==HudMode::Driving &&
-        cars_x_->garage_visit.phase!=garage::Phase::Away) {
-        const auto& visit=cars_x_->garage_visit;
+    if (eng.cars_x_ && eng.jeep_driving() && hud_mode()==HudMode::Driving &&
+        eng.cars_x_->garage_visit.phase!=garage::Phase::Away) {
+        const auto& visit=eng.cars_x_->garage_visit;
         const bool working=visit.phase==garage::Phase::Service;
         const bool done=visit.phase==garage::Phase::Complete;
         const float x=W*.5f-201*s, y=H*.125f, w=402*s;
@@ -554,18 +560,18 @@ void VulkanEngine::draw_game_hud() {
     if (hs.status) {
         const float x0 = 34.0f * s, y0 = 26.0f * s;
         char buf[64];
-        std::snprintf(buf, sizeof(buf), "%.0f", ema_fps_);
-        const ImU32 fc = ema_fps_ >= 55.0f ? IM_COL32(170, 235, 90, 255) : (ema_fps_ >= 30.0f ? IM_COL32(255, 200, 70, 255) : IM_COL32(255, 80, 60, 255));
+        std::snprintf(buf, sizeof(buf), "%.0f", eng.ema_fps_);
+        const ImU32 fc = eng.ema_fps_ >= 55.0f ? IM_COL32(170, 235, 90, 255) : (eng.ema_fps_ >= 30.0f ? IM_COL32(255, 200, 70, 255) : IM_COL32(255, 80, 60, 255));
         text(fb, 40.0f * s, ImVec2(x0, y0), fc, buf);
         const float nw = size_of(fb, 40.0f * s, buf).x;
         label(ImVec2(x0 + nw + 8.0f * s, y0 + 6.0f * s), kDim, "FPS");
-        std::snprintf(buf, sizeof(buf), "%.1f MS", last_frame_dt_ * 1000.0f);
+        std::snprintf(buf, sizeof(buf), "%.1f MS", eng.last_frame_dt_ * 1000.0f);
         label(ImVec2(x0 + nw + 8.0f * s, y0 + 24.0f * s), IM_COL32(150, 156, 166, 210), buf);
         float y = y0 + 50.0f * s;
-        const bool fsr_fg = fsr3_->swapchain_active && fsr3_->fg_context_valid && rt_.fg_enabled && !fg_runtime_disabled_;      // (FSR 3's: the measured ratio, fsr3.cpp fsr3_fg_ratio_tick)
-        if (dlss_fg_active() || fsr_fg) {
-            const float ratio = fsr_fg ? fg_present_ratio_ : dlssg_present_ratio_;
-            const float shown = fsr_fg ? fsr3_->shown_fps : dlss_->present_rate.fps;
+        const bool fsr_fg = eng.fsr3_->swapchain_active && eng.fsr3_->fg_context_valid && eng.rt_.fg_enabled && !eng.fg_runtime_disabled_;      // (FSR 3's: the measured ratio, fsr3.cpp fsr3_fg_ratio_tick)
+        if (eng.dlss_fg_active() || fsr_fg) {
+            const float ratio = fsr_fg ? eng.fg_present_ratio_ : eng.dlssg_present_ratio_;
+            const float shown = fsr_fg ? eng.fsr3_->shown_fps : eng.dlss_->present_rate.fps;
             if (ratio > 0.0f)
                 std::snprintf(buf, sizeof(buf), "%.0f SHOWN  (FRAME GEN %.1fX)", shown, ratio);
             else
@@ -573,11 +579,11 @@ void VulkanEngine::draw_game_hud() {
             label(ImVec2(x0, y), IM_COL32(120, 200, 255, 230), buf);
             y += 22.0f * s;
         }
-        if (rt_.day_night_enabled || rt_.weather_enabled) {
+        if (eng.rt_.day_night_enabled || eng.rt_.weather_enabled) {
             char w[40] = "";
-            if (rt_.weather_enabled) { std::snprintf(w, sizeof(w), "%s", weather_name()); for (char* c = w; *c; ++c) *c = char(std::toupper(static_cast<unsigned char>(*c))); }
-            if (rt_.day_night_enabled) {
-                const int minute = env_->local_minute;
+            if (eng.rt_.weather_enabled) { std::snprintf(w, sizeof(w), "%s", eng.weather_name()); for (char* c = w; *c; ++c) *c = char(std::toupper(static_cast<unsigned char>(*c))); }
+            if (eng.rt_.day_night_enabled) {
+                const int minute = eng.env_->local_minute;
                 std::snprintf(buf, sizeof(buf), "%02d:%02d LOCAL   %s", minute / 60, minute % 60, w);
             } else std::snprintf(buf, sizeof(buf), "%s", w);
             label(ImVec2(x0, y), kDim, buf);

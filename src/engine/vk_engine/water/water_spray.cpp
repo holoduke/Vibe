@@ -8,6 +8,7 @@
 // mist as soft billboards (kind 8, fx_ribbon.frag). Rates: engine/water_solver_cpu.h.
 // Switch: VIBE_NO_SPRAY=1. Hook: VIBE_LOG_SPRAY=1 (once a second: emitters, droplets, mist puffs).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/globe.h"
@@ -54,12 +55,12 @@ float rr(float a, float b) { return a + (b - a) * rnd(); }
 int count(float rate, float dt) { const float n = rate * dt; const int k = int(n); return k + (rnd() < n - float(k) ? 1 : 0); }
 }  // namespace
 
-void VulkanEngine::tick_water_spray(float dt) {
+void WaterSys::tick_water_spray(float dt) {
     static const bool off = std::getenv("VIBE_NO_SPRAY") != nullptr, lg = std::getenv("VIBE_LOG_SPRAY") != nullptr;
     Spray& S = g_sp;
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     S.emitters = 0;
-    if (!off && rt_.water_enabled && globe::current().home) {
+    if (!off && eng.rt_.water_enabled && globe::current().home) {
         auto drop = [&](glm::vec3 p, glm::vec3 v, float size, float life) {
             if (S.drops.size() < kMaxDrops) S.drops.push_back(Drop{ p, v, 0.0f, life, size, p.y - 0.06f });
         };
@@ -67,7 +68,7 @@ void VulkanEngine::tick_water_spray(float dt) {
             if (S.mist.size() < kMaxMist) S.mist.push_back(Mist{ p, v, 0.0f, life, r, a, rr(0.0f, 100.0f) });
         };
         // ---- the stream's falls: at the foot of each step within reach
-        const wc::Course& st = wc::stream(rt_.water_level);
+        const wc::Course& st = wc::stream(eng.rt_.water_level);
         static bool listed = false;
         if (lg && !listed && st.ok) {
             listed = true;
@@ -213,8 +214,8 @@ void VulkanEngine::tick_water_spray(float dt) {
             if (glm::distance(c, glm::vec2(eye.x, eye.z)) > 60.0f) continue;
             const uint64_t key = (uint64_t(uint32_t(int32_t(std::floor(c.x * 4.0f)))) << 32) ^ uint64_t(uint32_t(int32_t(std::floor(c.y * 4.0f))));
             ObsWater& ow = obs_water[key];
-            if (ow.frame == 0 || frame_number_ > ow.frame + 120 + (key % 31)) {
-                ow.frame = frame_number_ + 1; ow.ok = false;
+            if (ow.frame == 0 || eng.frame_number_ > ow.frame + 120 + (key % 31)) {
+                ow.frame = eng.frame_number_ + 1; ow.ok = false;
                 const glm::vec2 fl0 = water_course_flow(c.x, c.y);
                 const float sp0 = glm::length(fl0);
                 if (sp0 >= 0.5f) {
@@ -245,7 +246,7 @@ void VulkanEngine::tick_water_spray(float dt) {
                 puff(glm::vec3(up.x, ys + 0.15f, up.y), glm::vec3(fd.x * 0.3f, 0.2f, fd.y * 0.3f), rr(0.2f, 0.4f) * std::clamp(r, 0.5f, 1.5f), rr(0.03f, 0.06f), rr(0.7f, 1.3f));
         }
         // ---- the open sea's whitecaps in a strong wind
-        const glm::vec4 W = env_->water_wind;
+        const glm::vec4 W = eng.env_->water_wind;
         const float rate = sw::spray_rate_sea(W.z);
         if (rate > 0.0f) {
             const glm::vec2 wd(W.x, W.y);
@@ -271,24 +272,24 @@ void VulkanEngine::tick_water_spray(float dt) {
     //        * crowns of torn white water (fx_ribbon.frag kind 14, tint.z = 2) - one burst as it breaks, then smaller ones
     //          along the bore; on a steep shore (rocks, a sea wall) both go up two to three times as high;
     //        * a mist the wind takes off the crest (more of it the harder it blows).
-    if (!off && rt_.water_enabled && globe::current().home) {
+    if (!off && eng.rt_.water_enabled && globe::current().home) {
         static const bool no_surf = [] { const char* e = std::getenv("VIBE_NO_SURF"); return e && *e && *e != '0'; }();
-        const glm::vec4 W4 = env_->water_wind;
-        const float Ws = std::max(W4.z, env_->sea_wind);
+        const glm::vec4 W4 = eng.env_->water_wind;
+        const float Ws = std::max(W4.z, eng.env_->sea_wind);
         const float wk = std::clamp((Ws - 5.0f) / 5.0f, 0.0f, 1.0f);      // (the mist's share: none in a breeze)
         const glm::vec2 wd(W4.x, W4.y);
         const float R = surf::reach(Ws);
         // What the surf does at q: false where there is none.
         struct At { float brk, eta, lv, ground, slope; glm::vec2 up; };
         auto look = [&](glm::vec2 q, At& o) {
-            o.lv = rt_.water_level + water_level_off(q.x, q.y);
-            o.ground = sample_terrain_height(q.x, q.y);
+            o.lv = eng.rt_.water_level + water_level_off(q.x, q.y);
+            o.ground = eng.sample_terrain_height(q.x, q.y);
             const float depth = o.lv - o.ground;
             if (depth <= 0.05f || depth > 3.5f || water_sea_weight(q.x, q.y) < 0.5f) return false;
-            const glm::vec2 g(sample_terrain_height(q.x + 1.0f, q.y) - o.ground, sample_terrain_height(q.x, q.y + 1.0f) - o.ground);
+            const glm::vec2 g(eng.sample_terrain_height(q.x + 1.0f, q.y) - o.ground, eng.sample_terrain_height(q.x, q.y + 1.0f) - o.ground);
             o.slope = glm::length(g);
             o.up = o.slope > 1e-4f ? g / o.slope : glm::vec2(0.0f);
-            o.eta = surf_eta(q.x, q.y, -depth, o.slope, anim_time_, Ws, env_->water_drift, &o.brk);
+            o.eta = surf_eta(q.x, q.y, -depth, o.slope, eng.anim_time_, Ws, eng.env_->water_drift, &o.brk);
             return true;
         };
         auto crown = [&](glm::vec3 p, glm::vec3 v, float w, float h, float life) {
@@ -356,7 +357,7 @@ void VulkanEngine::tick_water_spray(float dt) {
     }
     // ---- the droplets fly and fall (air drag as the splashes' droplets: water_fx.cpp)
     CPU_SCOPE("+sp-drops");
-    const glm::vec3 air = [&] { const glm::vec4 w = env_->water_wind; return glm::vec3(w.x, 0.0f, w.y) * (0.5f * w.z); }();      // (they are dragged along by the wind near the water)
+    const glm::vec3 air = [&] { const glm::vec4 w = eng.env_->water_wind; return glm::vec3(w.x, 0.0f, w.y) * (0.5f * w.z); }();      // (they are dragged along by the wind near the water)
     for (size_t i = 0; i < S.drops.size();) {
         Drop& d = S.drops[i];
         d.t += dt;
@@ -383,9 +384,9 @@ void VulkanEngine::tick_water_spray(float dt) {
 
 // The vertices for render_fx: droplets as short streaks (kind 4), mist as soft sheets (kind 8:
 // tint = alpha, brightness, seed).
-void VulkanEngine::water_spray_fx(std::vector<Vertex>& drops, std::vector<Vertex>& mist, glm::vec3 eye, glm::vec3 R, glm::vec3 U) {
+void WaterSys::water_spray_fx(std::vector<Vertex>& drops, std::vector<Vertex>& mist, glm::vec3 eye, glm::vec3 R, glm::vec3 U) {
     const Spray& S = g_sp;
-    const float px_ang = 1.678f / std::max(1.0f, float(render_extent_.height));
+    const float px_ang = 1.678f / std::max(1.0f, float(eng.render_extent_.height));
     for (const Drop& d : S.drops) {
         const float dist = glm::distance(d.p, eye);
         const float sp = glm::length(d.v);
@@ -429,7 +430,7 @@ void VulkanEngine::water_spray_fx(std::vector<Vertex>& drops, std::vector<Vertex
 // time since the lip, and draws it solid - white where the water is torn to air, glassy green just over the
 // lip. The splash crowns (kind 14, tint.z = 2) stand along the line where it meets the pool.
 // VIBE_NO_CURTAIN=1: none.
-void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
+void WaterSys::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
     // (the breaking waves' crowns first: a splash is the same sheet at a fall's foot and on a crest)
     for (const Crown& c : g_sp.crowns) {
         glm::vec3 rgt(eye.z - c.p.z, 0.0f, c.p.x - eye.x);
@@ -445,10 +446,10 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
     struct Curtain { glm::vec2 mid, lip{ 0.0f }, dir{ 0.0f }; std::vector<Vertex> v; std::vector<size_t> rows; std::vector<glm::vec3> foot; float drop = 0.0f; };
     static std::vector<Curtain> cur;
     static float made_wl = -1e9f;
-    const wc::Course& st = wc::stream(rt_.water_level);
+    const wc::Course& st = wc::stream(eng.rt_.water_level);
     if (!st.ok) return;
-    if (made_wl != rt_.water_level) {
-        made_wl = rt_.water_level;
+    if (made_wl != eng.rt_.water_level) {
+        made_wl = eng.rt_.water_level;
         cur.clear();
         constexpr int NO = 8;      // rows of the roll-over
         constexpr float g = wc::sheet::gravity;
@@ -475,7 +476,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                 for (float q = -R; q <= R + 0.6f; q += 0.5f) {
                     float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k) - 1, q, al, fl);
                     const glm::vec2 p = a + dir * (al - 0.2f) + side * q;
-                    const bool plunge = q <= R && fl < 2.6f && world_ground_height(p.x, p.y, rt_.water_level, 9) < A.z - 0.12f;
+                    const bool plunge = q <= R && fl < 2.6f && world_ground_height(p.x, p.y, eng.rt_.water_level, 9) < A.z - 0.12f;
                     if (plunge && !in) { in = true; from = q; }
                     if (!plunge && in) { in = false; if (q - from > 1.6f) parts.push_back({ 0.5f * (from + q - 0.5f), 0.5f * (q - 0.5f - from) }); }
                 }
@@ -493,7 +494,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
             std::vector<float> slip(static_cast<size_t>(NC), -1.0f);
             auto lat_of = [&](int ci) { return mid + (float(ci) / float(NC - 1) * 2.0f - 1.0f) * hw; };
             // (the surface with its relief - the humps by the stones - as it is drawn: the sheet must lie over it)
-            auto at_l = [&](float s, float lat) { const glm::vec2 p = a + dir * s + side * lat; float y = wc::stream_surface(p, rt_.water_level); if (y > -1e8f) y = std::max(y, water_surface_y(p.x, p.y)); return glm::vec3(p.x, y, p.y); };
+            auto at_l = [&](float s, float lat) { const glm::vec2 p = a + dir * s + side * lat; float y = wc::stream_surface(p, eng.rt_.water_level); if (y > -1e8f) y = std::max(y, water_surface_y(p.x, p.y)); return glm::vec3(p.x, y, p.y); };
             // 1. each column's lip: the last point at the pool's level above before the surface drops (gaps in the
             //    water - a stone in it - are stepped over, not taken for its end)
             for (int ci = 0; ci < NC; ++ci) {
@@ -529,7 +530,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                 if (!col[i].ok) continue;
                 const float lat = lat_of(i);
                 slip[i] = wc::sheet::launch(slip[i], L + 1.25f, A.z + .08f, B.z, [&](float x) {
-                    return wc::stream_surface(a + dir*x + side*lat, rt_.water_level);
+                    return wc::stream_surface(a + dir*x + side*lat, eng.rt_.water_level);
                 }, v0);
             }
             const auto launch = slip;
@@ -642,7 +643,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
     // from a hash), and each cycle lands at its own place - so nothing is ticked or stored. Drawn by kind 14
     // with tint = (age 0..1, seed, 2), uv = (-1..1 across, 0..1 up).
     auto hsh = [](uint32_t x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return float(x >> 8) * (1.0f / 16777216.0f); };
-    const float now = float(std::fmod(double(anim_time_), 3600.0));
+    const float now = float(std::fmod(double(eng.anim_time_), 3600.0));
     for (size_t ci = 0; ci < cur.size(); ++ci) {
         const Curtain& C = cur[ci];
         if (glm::distance(C.mid, glm::vec2(eye.x, eye.z)) >= (C.drop < wc::sheet::big_drop ? 60.0f : 160.0f)) continue;

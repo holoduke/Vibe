@@ -1,5 +1,8 @@
 #include "anim/character_animator.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/car_damage.h"
@@ -285,7 +288,7 @@ void VulkanEngine::live_fleet() {
     auto& w=*live_;
     if (!w.taken.empty() && npc_cars_.empty()) return;
     for (auto& t:w.taken) {
-        if (t.car!=jeep_all_.size() || !npc_car_make(t)) break;
+        if (t.car!=jeep_all_.size() || !sys<CarSeatsSys>().npc_car_make(t)) break;
     }
     w.fleet=true;
     const auto resume=game::Resume::load(kSettingsPath);
@@ -295,8 +298,8 @@ void VulkanEngine::live_fleet() {
         if (!car.loaded || car.net_owner || game::Resume::key(car.dir)!=c.model) continue;
         if (resume.slot!=c.id && !car.driving && !car.spawned) {
             glm::vec3 at=c.at;
-            at.y=car_ground(at.x,at.z);
-            if (at.y>rt_.water_level && std::abs(at.y-c.at.y)<3.f) car_settle(car,at,c.yaw);
+            at.y=sys<CarGroundSys>().car_ground(at.x,at.z);
+            if (at.y>rt_.water_level && std::abs(at.y-c.at.y)<3.f) sys<CarGroundSys>().car_settle(car,at,c.yaw);
         }
         if (!c.damage.empty() && cdmg_) {
             try {
@@ -383,7 +386,7 @@ void VulkanEngine::live_tick() {
             const glm::vec2 org(centre.x-16,centre.z-16);
             std::vector<float> ground(64*64);
             for (int y=0;y<64;++y) for (int x=0;x<64;++x)
-                ground[y*64+x]=people_ground(org.x+.5f*x,org.y+.5f*y);
+                ground[y*64+x]=sys<CarGroundSys>().people_ground(org.x+.5f*x,org.y+.5f*y);
             c.rag=physics_->add_ragdoll(bind,kCorpseParts,glm::vec3(0),nullptr,{0,1,0},ground.data(),64,org,.5f,60.f);
             if (!c.rag) continue;
             if (survivor && !npc_->fall(c.fallen,c.fallen_look)) {
@@ -403,7 +406,7 @@ void VulkanEngine::live_tick() {
             c.age+=float(w.away.seconds);
             c.told=true;
             slot=std::move(c);
-            for (int k=gore::kFirstLimb;k<kCorpseParts;++k) if (slot.av.loss.cut(k)) gore_cut(slot,k,{},false);
+            for (int k=gore::kFirstLimb;k<kCorpseParts;++k) if (slot.av.loss.cut(k)) sys<InjurySys>().gore_cut(slot,k,{},false);
             log::infof("[live] restored body %d at %.2f %.2f, %d joints",slot.source_agent,
                 double(centre.x),double(centre.z),kCorpseParts-1);
         }

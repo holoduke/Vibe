@@ -9,6 +9,7 @@
 #include "engine/car_edge_sweep.h"
 #include "engine/car_contact_rays.h"
 #include "engine/car_tyre_contact.h"
+#include "engine/fn_part.h"
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -1847,6 +1848,7 @@ void Car::solve_pair(Car& b,float h,PairStats& stats,FrontLoad& front,int step) 
         ++stats.contacts;
         if (jn>0) stats.exchange(J,load_a-c_,load_b-b.c_);
         stats.impulse += jn;
+        vibe::fn_part([&] {
         if (noses || jn>stats.strongest) {
             glm::vec3 a(0),other(0);
             for (int k=0;k<3;++k) {
@@ -1871,7 +1873,9 @@ void Car::solve_pair(Car& b,float h,PairStats& stats,FrontLoad& front,int step) 
                 stats.skin_b=other;
             }
         }
+        });
     }
+    vibe::fn_part([&] {
     if (armImpulse>0 && work>0) {
         // Shift the line of action of the normal impulse, conserving
         // linear and angular momentum. Only spend kinetic energy actually
@@ -1895,6 +1899,7 @@ void Car::solve_pair(Car& b,float h,PairStats& stats,FrontLoad& front,int step) 
         stats.moment_a+=scale*L;
         stats.moment_b-=scale*L;
     }
+    });
     // When the front guard bottoms out, distribute the remaining
     // compression across both chassis. Translate all points equally
     // within each vehicle to avoid loading the springs on separation.
@@ -1917,6 +1922,7 @@ void Car::solve_pair(Car& b,float h,PairStats& stats,FrontLoad& front,int step) 
     // two centres in inverse mass ratio preserves their shared height.
     const bool stacked=!level && !sill;
     const float stop=rearGuard ? (underride ? guardStroke:.040f):sill ? stroke+.008f:.062f;
+    vibe::fn_part([&] {
     if (squeeze && deepest>.052f) {
         // A wall reacts to the trapped car's share. Only move the
         // unblocked chassis out of the remaining overlap, without
@@ -1941,6 +1947,7 @@ void Car::solve_pair(Car& b,float h,PairStats& stats,FrontLoad& front,int step) 
         c_-=da; b.c_+=db;
         stats.correction+=gap;
     }
+    });
     stats.penetration = std::max(stats.penetration, deepest);
 }
 
@@ -2641,6 +2648,7 @@ void Car::substep(float h, int index) {
         M_=total; fuel_mass_=fuel;
     }
     frame();
+    vibe::fn_part([&] {
     for (int unit=0;unit<2;++unit) {
         const float slack=unit ? gearbox_slack_:engine_slack_;
         if (slack<=0) continue;
@@ -2666,6 +2674,7 @@ void Car::substep(float h, int index) {
         v_[core]-=im_[core]*J;
         for (int k=0;k<4;++k) v_[base+k]+=weights[k]*im_[base+k]*J;
     }
+    });
     for (size_t o = 0; o < others_.size(); ++o) { oc_[o] += glm::vec3(others_[o].v.x, 0.0f, others_[o].v.z) * h; others_[o].yaw += others_[o].w * h; }      // (the other cars of finite mass move on: crashes round 4)
     for (OtherBody& B : others_) car_tilt::step(B.tilt, B.tcar, h);      // (crashes round 5: its pitch and roll)
     for (OtherBody& B : others_) {      // (round 5: its tyres scrub its sideways slide and trip it - car_tilt::trip; car_slide's scrub, 8 m/s2)
@@ -3012,6 +3021,7 @@ void Car::substep(float h, int index) {
         const float error=glm::dot(w_,up)-steer_*v_fwd/base;
         brake_yaw=v_fwd>0 ? error:-error;
     }
+    vibe::fn_part([&] {
     for (int wi = 0; wi < 4; ++wi) {
         Wheel& W = wheel_[wi];
         W.contact = on[wi]; W.len = len[wi]; W.load = F[wi];
@@ -3286,6 +3296,7 @@ void Car::substep(float h, int index) {
             apply_at(wi, -fl * ((vl > 0.0f ? 1.0f : -1.0f) * std::min(std::abs(vl) / 1.5f, 1.0f) * surf_drag_[wi] * load0_[wi] * h));
         W.slip = std::max(std::abs(slip_l) / std::max(std::abs(vl), 2.0f), slide * 0.5f);
     }
+    });
     // A LOCKED DIFFERENTIAL (VehicleDesc::locked_diff, as the studied car's): the driven wheels' spins are
     // pulled to their average - a wheel in the air does not take all the drive.
     // (2026-12-04: ACROSS EACH DRIVEN AXLE IT IS A SHAFT - the two wheels' spins made one, the faster giving its
@@ -3373,6 +3384,7 @@ void Car::substep(float h, int index) {
     // for), not at a crawl (a doughnut), by the wheels on the ground. VehicleDesc::stability per kind;
     // VIBE_CAR_STAB=0: none.
     stab_now_ = 0.0f;
+    vibe::fn_part([&] {
     if (use_brush && d.stability > 0.0f && hand_ < 0.5f && !burnout_ && tyre::stability_on()) {
         // A ray touching the road should not switch on a quarter of
         // the controller in a single step as the suspension extends.
@@ -3436,6 +3448,7 @@ void Car::substep(float h, int index) {
             for (size_t i = 0; i < x_.size(); ++i) v_[i] += dv+glm::cross(dw, x_[i] - c_);
         }
     }
+    });
     const float sp = glm::length(v_cm_), vf = glm::dot(v_cm_, fwd_car);
     const float zf=d.wheel_pos[0].z-c0_.z,zr=d.wheel_pos[2].z-c0_.z;
     telemetry_.nose=std::max(aero_loss_[0],fit_[0].spoiler_loss);
@@ -3452,6 +3465,7 @@ void Car::substep(float h, int index) {
     const size_t N = x_.size();
     static thread_local std::vector<glm::vec3> xp;
     // (a dent being taken: the points moved toward it, no speed - before the step's positions are kept)
+    vibe::fn_part([&] {
     if (morph_t_ > 0.0f && morph_.size() == N) {
         const float k = std::min(1.0f, h / morph_t_);
         glm::vec3 c(0.0f);
@@ -3480,6 +3494,7 @@ void Car::substep(float h, int index) {
         for (size_t b = 0; b < rest_.size(); ++b) rest_[b] = std::clamp(glm::distance(x_[P_.beams[b].first], x_[P_.beams[b].second]), 0.5f * rest0_[b], 1.5f * rest0_[b]);
         morph_t_ -= h;
     }
+    });
     static thread_local std::vector<glm::vec3> vpre;
     vpre = v_;
     xp = x_;
@@ -3559,6 +3574,7 @@ void Car::substep(float h, int index) {
                 mark_bent();
             }
         }
+    vibe::fn_part([&] {
     for (int it = 0; it < 2; ++it) {
         // Alternate sweeps through the unloaded frame to avoid giving the
         // last side solved a permanent steering bias. During a crush
@@ -3588,6 +3604,7 @@ void Car::substep(float h, int index) {
             opening_[w].solve(xp,x_,im_,alpha,corner_[w]);
         if (!core_w_.empty()) solve_core();      // (the hidden core held at its station's corners)
     }
+    });
     // THE DENTS ARE THE CAGE'S OWN (2026-11-27): a beam strained past its yield (1.2 %) keeps the excess -
     // its rest length moves by a quarter of the excess over the yield each substep (as the studied car's
     // beams do), within 0.5 .. 1.5 of how it was built. The
@@ -3613,6 +3630,7 @@ void Car::substep(float h, int index) {
     struct HubStrike { float work=0, closing=0; glm::vec3 n{0}; };
     HubStrike arch[4]{};
     glm::vec3 out_sum(0.0f); int out_n = 0;
+    vibe::fn_part([&] {
     for (size_t k = 0; k < cc_.size(); ++k) {
         CContact& c = cc_[k];
         glm::vec3 xc(0.0f);
@@ -3777,6 +3795,7 @@ void Car::substep(float h, int index) {
         }
         corr[k] = -C;
     }
+    });
     for (int w=0;w<4;++w) if (arch[w].work>0)
         corner_[w].strike(arch[w].n,arch[w].work,arch[w].closing,load0_[w],P_.d.wheel_radius);
     if (out_n > 0) { const glm::vec3 dl = out_sum / float(out_n); for (size_t i = 0; i < N; ++i) { x_[i] += dl; xp[i] += dl; } }      // (the way out, rigid: no speed)
@@ -3794,6 +3813,7 @@ void Car::substep(float h, int index) {
         drift*=settling/M_;
         for (auto& v:v_) v-=drift;
     }
+    vibe::fn_part([&] {
     for (size_t k = 0; k < cc_.size(); ++k) {
         if (corr[k] <= 0.0f) continue;
         const CContact& c = cc_[k];
@@ -3866,6 +3886,7 @@ void Car::substep(float h, int index) {
             tie_add(n, dvn, v_);
         }
     }
+    });
     // (the rigid motion as it is now, after this substep's forces: only what moves against it is damped)
     glm::vec3 c2(0.0f), vc2(0.0f), L2(0.0f);
     for (size_t i = 0; i < N; ++i) { c2 += m_[i] * x_[i]; vc2 += m_[i] * v_[i]; }

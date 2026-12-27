@@ -39,6 +39,13 @@
 // VIBE_TEST_HIT_BURST=<frame>[,<bolts>,<part>,<heavy>] - one bolt every other frame, trunk by default
 //   of every body that lies, from the eye (VIBE_TEST_OLD_KNOCK=1: with the push a bolt had before).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/internal.h"
 #include "game/resume.h"
 #include "game/body_hit.h"
@@ -113,33 +120,33 @@ std::vector<float> bump_cool;                   // ... and each person bumped ag
 // its front edge): knocked down or thrown, hurt or dead by the speed. The body drawn for him here falls from
 // the pose it has (npc_pose: corpse_spawn with the blow), and he leaves the NPC world as somebody shot does.
 // `tell`: this machine saw it - the others are told. False: nobody there to strike.
-bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell, uint32_t driver, uint32_t car) {
-    if (!npc_ || agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) return false;
-    const npc::View& v = npc_views_[size_t(agent)];
+bool CarCrashSys::npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell, uint32_t driver, uint32_t car) {
+    if (!eng.npc_ || agent < 0 || size_t(agent) >= eng.npc_views_.size() || agent >= npc::kMaxViews) return false;
+    const npc::View& v = eng.npc_views_[size_t(agent)];
     if (v.kind != npc::Kind::Person || v.hidden || !std::isfinite(car_vel.x + car_vel.z + closing)) return false;
     const glm::vec3 dir = flat_dir(car_vel, glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)));
     // Peer IDs may use all 32 bits. Tag them only for the town's memory,
     // keeping the actual sender intact for the host's wanted list.
     const uint32_t remembered=tell ? driver : (driver|0x80000000u);
     auto send=[&] {
-        if (!tell || !net_) return;
+        if (!tell || !eng.net_) return;
         net::Event e{};
-        e.kind=net::Event::NpcHit; e.from=net_->id(); e.to=uint32_t(agent);
+        e.kind=net::Event::NpcHit; e.from=eng.net_->id(); e.to=uint32_t(agent);
         e.a[0]=closing; e.a[1]=car_mass; e.b[0]=car_vel.x; e.b[2]=car_vel.z; e.v=1.f+edge;
-        net_->send_event(e);
+        eng.net_->send_event(e);
     };
     // VIBE_TEST_HIT_SHOT=<frames> (with a screenshot asked for): the picture is taken that many frames after the FIRST
     // strike of the run - the body in the air over the bonnet, not the road before or after (the picture's fixed
     // frame never met the moment).
-    if (static const char* hs = std::getenv("VIBE_TEST_HIT_SHOT"); hs && !opts_.screenshot_path.empty()) {
+    if (static const char* hs = std::getenv("VIBE_TEST_HIT_SHOT"); hs && !eng.opts_.screenshot_path.empty()) {
         static bool once = false;
-        if (!once) { once = true; opts_.screenshot_after_frames = int(frame_number_) + std::max(1, std::atoi(hs)); log::infof("[hits] test: the picture is taken %d frames after this strike (frame %d)", std::max(1, std::atoi(hs)), opts_.screenshot_after_frames); }
+        if (!once) { once = true; eng.opts_.screenshot_after_frames = int(eng.frame_number_) + std::max(1, std::atoi(hs)); log::infof("[hits] test: the picture is taken %d frames after this strike (frame %d)", std::max(1, std::atoi(hs)), eng.opts_.screenshot_after_frames); }
     }
     if (closing<hit::balance(v.recovery).knock) {
         if (closing<=0) return false;
-        if (!npc_->replica()) npc_->avoid_car(agent,hit::avoidance(v.id,{dir.x,dir.z},{-dir.z,dir.x},0,.85f,closing,true));
+        if (!eng.npc_->replica()) eng.npc_->avoid_car(agent,hit::avoidance(v.id,{dir.x,dir.z},{-dir.z,dir.x},0,.85f,closing,true));
         if (closing>=hit::kBumpSpeed) {
-            npc_->road_incident(agent,closing,false,remembered,car);
+            eng.npc_->road_incident(agent,closing,false,remembered,car);
             npc_bumped(agent,dir);
         }
         send();
@@ -148,13 +155,13 @@ bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float
     }
     const hit::CarBlow blow = hit::car_blow(closing, car_mass);
     const bool dead = hit::car_kills(closing, uint32_t(v.id));
-    npc_->road_incident(agent,closing,dead,remembered,car);
-    if (!dead) npc_reaction(world_sound_.get(),v,reactions::Cue::Grunt,v.pos+glm::vec3(0,1.4f,0));
+    eng.npc_->road_incident(agent,closing,dead,remembered,car);
+    if (!dead) npc_reaction(eng.world_sound_.get(),v,reactions::Cue::Grunt,v.pos+glm::vec3(0,1.4f,0));
     const glm::vec3 at = v.pos - dir * 0.2f + glm::vec3(0.0f, std::min(edge, 1.2f) * 0.75f, 0.0f);      // (where the bumper met him)
-    if (closing * 3.6f >= 25.0f) spawn_blood(at, dir, dead);
+    if (closing * 3.6f >= 25.0f) eng.sys<InjurySys>().spawn_blood(at, dir, dead);
     const uint32_t id = uint32_t(v.id) + 1u;
     bool body = false;
-    for (MpAvatar& av : npc_bodies_)
+    for (MpAvatar& av : eng.npc_bodies_)
         if (av.id == id && av.present) {
             av.die = true; av.hit_kind = 1; av.hit_lives = !dead; av.hit_vel = dir * blow.person_gain; av.hit_edge = edge;
             av.hit_pos = at; av.hit_dir = dir; av.hit_power = 1.0f; av.hit_age = 0.0f;
@@ -165,22 +172,22 @@ bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float
     if (!body) {
         // A living person with no allocated skeleton cannot enter the
         // medic system through a ragdoll. Keep them in the walking world.
-        if (!dead) npc_->avoid_car(agent,hit::avoidance(v.id,{dir.x,dir.z},{-dir.z,dir.x},0,1.f,closing,true));
-        else if (npc_->replica()) npc_gone_[agent]=3.f;
-        else npc_->kill(agent);
+        if (!dead) eng.npc_->avoid_car(agent,hit::avoidance(v.id,{dir.x,dir.z},{-dir.z,dir.x},0,1.f,closing,true));
+        else if (eng.npc_->replica()) eng.npc_gone_[agent]=3.f;
+        else eng.npc_->kill(agent);
     }
     // (the security centre: somebody run over - the police come as the ambulance does; security_world.cpp)
-    if (!npc_->replica()) {
+    if (!eng.npc_->replica()) {
         const float approach=glm::length(glm::vec2(car_vel.x,car_vel.z));
         const bool officer=npc::is_police(v.look);
         const auto response=hit::road_response(closing,approach,dead,driver!=0,officer);
         if (response!=hit::RoadResponse::None)
-            security_report(int(npc::IncidentKind::PersonHit),v.pos,glm::clamp(.45f+closing/40.f,.45f,.85f),0.f);
+            eng.sys<CustodySys>().security_report(int(npc::IncidentKind::PersonHit),v.pos,glm::clamp(.45f+closing/40.f,.45f,.85f),0.f);
         if (response==hit::RoadResponse::Hurt || response==hit::RoadResponse::Fatal || response==hit::RoadResponse::Officer) {
             using game::wanted::Crime;
             const auto crime=dead ? (officer ? Crime::KillArmed : Crime::Kill)
                                  : response==hit::RoadResponse::Officer ? Crime::OfficerHit : Crime::Hurt;
-            wanted_crime(tell ? (net_ ? net_->id() : 0u) : driver,int(crime),v.pos,agent);
+            eng.sys<CustodySys>().wanted_crime(tell ? (eng.net_ ? eng.net_->id() : 0u) : driver,int(crime),v.pos,agent);
         }
     }
     send();
@@ -191,11 +198,11 @@ bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float
 }
 
 // Touched by a car that creeps: a flinch and a push where it touched (npc_pose hands them to the animator).
-void VulkanEngine::npc_bumped(int agent, glm::vec3 dir) {
-    if (agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) return;
-    const npc::View& v = npc_views_[size_t(agent)];
-    npc_reaction(world_sound_.get(),v,reactions::Cue::Wince,v.pos+glm::vec3(0,1.5f,0));
-    for (MpAvatar& av : npc_bodies_)
+void CarCrashSys::npc_bumped(int agent, glm::vec3 dir) {
+    if (agent < 0 || size_t(agent) >= eng.npc_views_.size() || agent >= npc::kMaxViews) return;
+    const npc::View& v = eng.npc_views_[size_t(agent)];
+    npc_reaction(eng.world_sound_.get(),v,reactions::Cue::Wince,v.pos+glm::vec3(0,1.5f,0));
+    for (MpAvatar& av : eng.npc_bodies_)
         if (av.id == uint32_t(v.id) + 1u && av.present) {
             av.shot_site = {};
             av.hit_pos = v.pos + glm::vec3(0.0f, 0.75f, 0.0f) - dir * 0.2f; av.hit_dir = dir; av.hit_power = 0.7f; av.hit_age = 0.0f; ++av.hit_seq;
@@ -203,14 +210,14 @@ void VulkanEngine::npc_bumped(int agent, glm::vec3 dir) {
 }
 
 // Thrown by a blast (one person; `vel`: what it gives him).
-void VulkanEngine::npc_blasted(int agent, glm::vec3 vel) {
-    if (!npc_ || agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews || !std::isfinite(vel.x + vel.y + vel.z)) return;
-    const npc::View& v = npc_views_[size_t(agent)];
+void CarCrashSys::npc_blasted(int agent, glm::vec3 vel) {
+    if (!eng.npc_ || agent < 0 || size_t(agent) >= eng.npc_views_.size() || agent >= npc::kMaxViews || !std::isfinite(vel.x + vel.y + vel.z)) return;
+    const npc::View& v = eng.npc_views_[size_t(agent)];
     if (v.kind != npc::Kind::Person || v.hidden) return;
     vel = hit::limit_speed(vel, 25.0f);
     const uint32_t id = uint32_t(v.id) + 1u;
     bool body = false;
-    for (MpAvatar& av : npc_bodies_)
+    for (MpAvatar& av : eng.npc_bodies_)
         if (av.id == id && av.present) {
             av.loss = {}; av.loss.off = gore::blast_takes(glm::length(vel), vel.x + 3.0f * vel.z);      // (what it tears off: game/gore.h)
             av.die = true; av.hit_kind = 2; av.hit_lives = false; av.hit_vel = vel; av.hit_edge = 0.0f;
@@ -219,96 +226,96 @@ void VulkanEngine::npc_blasted(int agent, glm::vec3 vel) {
             body = true;
             break;
         }
-    if (!body) { if (npc_->replica()) npc_gone_[agent] = 3.0f; else npc_->kill(agent); }
+    if (!body) { if (eng.npc_->replica()) eng.npc_gone_[agent] = 3.0f; else eng.npc_->kill(agent); }
     log::infof("[hit] person %d thrown by a blast at %.1f m/s%s", agent, double(glm::length(vel)), body ? "" : " (no body drawn: gone at once)");
 }
 
 // A blast at `centre`: everybody of the NPC world on foot within `reach` is thrown (within 6/7 of it: killed;
 // beyond, the blast is too weak to take anybody off his feet), and every body that lies there already.
-void VulkanEngine::npc_blast(glm::vec3 centre, float reach, float at_centre) {
-    if (npc_)
-        for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
-            const npc::View& v = npc_views_[i];
+void CarCrashSys::npc_blast(glm::vec3 centre, float reach, float at_centre) {
+    if (eng.npc_)
+        for (size_t i = 0; i < eng.npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
+            const npc::View& v = eng.npc_views_[i];
             if (v.kind != npc::Kind::Person || v.hidden) continue;
             const glm::vec3 mid = v.pos + glm::vec3(0.0f, 1.0f, 0.0f);
             if (glm::distance(mid, centre) >= reach * (6.0f / 7.0f)) continue;
             const glm::vec3 vel = hit::blast_velocity(centre, mid, reach, at_centre);
             npc_blasted(int(i), vel);
-            if (net_) {
+            if (eng.net_) {
                 net::Event e{};
-                e.kind = net::Event::NpcHit; e.from = net_->id(); e.to = uint32_t(i);
+                e.kind = net::Event::NpcHit; e.from = eng.net_->id(); e.to = uint32_t(i);
                 e.b[0] = vel.x; e.b[1] = vel.y; e.b[2] = vel.z; e.v = -1.0f;
-                net_->send_event(e);
+                eng.net_->send_event(e);
             }
         }
-    if (!physics_) return;
-    for (Corpse& c : corpses_) {
+    if (!eng.physics_) return;
+    for (Corpse& c : eng.corpses_) {
         if (!c.rag) continue;
         glm::vec3 pel = c.p0[0]; glm::quat q;
-        physics_->ragdoll_part(c.rag, 0, pel, q);
+        eng.physics_->ragdoll_part(c.rag, 0, pel, q);
         const glm::vec3 vel = hit::blast_velocity(centre, pel + glm::vec3(0.0f, 0.3f, 0.0f), reach, at_centre);
         if (glm::length(vel) < 0.5f) continue;
         for (int k = 0; k < kCorpseParts; ++k) {
             glm::vec3 p = c.p0[k];
-            physics_->ragdoll_part(c.rag, size_t(k), p, q);
-            physics_->ragdoll_impulse(c.rag, size_t(k), vel * c.mass[k], p);
+            eng.physics_->ragdoll_part(c.rag, size_t(k), p, q);
+            eng.physics_->ragdoll_impulse(c.rag, size_t(k), vel * c.mass[k], p);
         }
         c.blow = 2;       // (thrown: no longer held to a fall's speeds)
         if (!c.car_pin && c.fallen < 0 && c.fate != 1)
             for (const uint16_t off = gore::blast_takes(glm::length(vel), vel.x + 3.0f * vel.z); int k : { 3, 4, 5, 6, 7, 8, 9, 10 })
-                if ((off >> k & 1u) && c.av.loss.attached(k)) gore_cut(c, k, vel, true);
+                if ((off >> k & 1u) && c.av.loss.attached(k)) eng.sys<InjurySys>().gore_cut(c, k, vel, true);
     }
 }
 
 // This machine's player, on foot, struck by a car: hurt by the speed, knocked along; with no health left,
 // back where the session began (as when shot: multiplayer.cpp).
-void VulkanEngine::player_struck(glm::vec3 car_vel, float closing, float car_mass) {
-    if (player_cool > 0.0f || fly_mode_ || jeep_driving() || jeep_ride_ >= 0 || !mp_) return;
+void CarCrashSys::player_struck(glm::vec3 car_vel, float closing, float car_mass) {
+    if (player_cool > 0.0f || eng.fly_mode_ || eng.jeep_driving() || eng.jeep_ride_ >= 0 || !eng.mp_) return;
     player_cool = 1.5f;
     const glm::vec3 dir = flat_dir(car_vel);
     const hit::CarBlow blow = hit::car_blow(closing, car_mass);
     const float dmg = hit::car_damage(closing);
-    player_.velocity += dir * blow.person_gain + glm::vec3(0.0f, std::min(1.5f + 0.15f * blow.person_gain, 4.5f), 0.0f);
-    player_.on_ground = false;
-    mp_->health -= dmg;
-    mp_->hurt = 1.0f;
-    ++body_hit_seq_;
-    body_hit_dir_ = dir;
-    if (audio_) audio_->play_local(ClipID::Impact, 1.0f);
-    view_shake_add(0.25f + cam_shake::trauma_of(closing), dir, "struck by a car on foot");      // (engine/cam_shake.h)
+    eng.player_.velocity += dir * blow.person_gain + glm::vec3(0.0f, std::min(1.5f + 0.15f * blow.person_gain, 4.5f), 0.0f);
+    eng.player_.on_ground = false;
+    eng.mp_->health -= dmg;
+    eng.mp_->hurt = 1.0f;
+    ++eng.body_hit_seq_;
+    eng.body_hit_dir_ = dir;
+    if (eng.audio_) eng.audio_->play_local(ClipID::Impact, 1.0f);
+    eng.view_shake_add(0.25f + cam_shake::trauma_of(closing), dir, "struck by a car on foot");      // (engine/cam_shake.h)
     log::infof("[hit] the player struck by a car (%.0f kg) at %.1f m/s (%.0f km/h): knocked along at %.1f m/s, hurt %.0f, health left %.0f", double(car_mass), double(closing), double(closing * 3.6f),
-               double(blow.person_gain), double(dmg), double(std::max(mp_->health, 0.0f)));
-    if (mp_->health > 0.0f) return;
-    if (net_) {
-        net::Event d{}; d.kind = net::Event::Death; d.from = net_->id(); d.to = net_->id();
-        net_->send_event(d);
-        mp_feed(net_->name_of(net_->id()) + " was run over");
+               double(blow.person_gain), double(dmg), double(std::max(eng.mp_->health, 0.0f)));
+    if (eng.mp_->health > 0.0f) return;
+    if (eng.net_) {
+        net::Event d{}; d.kind = net::Event::Death; d.from = eng.net_->id(); d.to = eng.net_->id();
+        eng.net_->send_event(d);
+        eng.sys<MultiplayerSys>().mp_feed(eng.net_->name_of(eng.net_->id()) + " was run over");
     }
-    if (glm::dot(mp_->spawn, mp_->spawn) > 1.0f) {
-        player_.position = mp_->spawn;
-        player_.velocity = glm::vec3(0.0f);
-        prev_player_position_ = player_.position;
-        player_.crouch_factor = 0.0f;
-        player_.step_smooth_offset = 0.0f; player_.step_smooth_vel = 0.0f; player_.step_smooth_prev = 0.0f;
-        player_.on_ground = false;
+    if (glm::dot(eng.mp_->spawn, eng.mp_->spawn) > 1.0f) {
+        eng.player_.position = eng.mp_->spawn;
+        eng.player_.velocity = glm::vec3(0.0f);
+        eng.prev_player_position_ = eng.player_.position;
+        eng.player_.crouch_factor = 0.0f;
+        eng.player_.step_smooth_offset = 0.0f; eng.player_.step_smooth_vel = 0.0f; eng.player_.step_smooth_prev = 0.0f;
+        eng.player_.on_ground = false;
     }
-    body_reload_left_ = 0.0f;
-    mp_->health = 100.0f;
-    wanted_died(net_ ? net_->id() : 0u);      // (WANTED: death clears the stars)
+    eng.body_reload_left_ = 0.0f;
+    eng.mp_->health = 100.0f;
+    eng.sys<CustodySys>().wanted_died(eng.net_ ? eng.net_->id() : 0u);      // (WANTED: death clears the stars)
 }
 
-void VulkanEngine::car_hits_tick(float dt) {
-    if (!npc_) return;
+void CarCrashSys::car_hits_tick(float dt) {
+    if (!eng.npc_) return;
     uint32_t model=0;
-    if (jeep_ && jeep_->driving && !jeep_->dir.empty()) {
-        model=game::Resume::key(jeep_->dir);
+    if (eng.jeep_ && eng.jeep_->driving && !eng.jeep_->dir.empty()) {
+        model=game::Resume::key(eng.jeep_->dir);
     }
-    npc_->driven_car(model);
+    eng.npc_->driven_car(model);
     player_cool = std::max(player_cool - dt, 0.0f);
     if (bump_cool.size() != size_t(npc::kMaxViews)) bump_cool.assign(size_t(npc::kMaxViews), 0.0f);
     for (float& b : bump_cool) b = std::max(b - dt, 0.0f);
     npc::VehicleSpace* S = vspace_ptr();
-    const bool authority = !npc_->replica();
+    const bool authority = !eng.npc_->replica();
 
     // ---- the NPC cars' strikes (noted by the guard while the systems stepped)
     if (S && authority) {
@@ -325,8 +332,8 @@ void VulkanEngine::car_hits_tick(float dt) {
             else if (vsys == npc::VSys::Commute) car_view = npc::kMaxAgents + 2 * int(vi);
             else if (vsys == npc::VSys::Medic) fr = front_of_kind(npc::kAmbulance);
             else if (vsys == npc::VSys::Quarry) fr = front_of_kind(npc::kTipper);
-            if (car_view >= 0 && size_t(car_view) < npc_views_.size() && npc_views_[size_t(car_view)].kind == npc::Kind::Car) {
-                const npc::View& cv = npc_views_[size_t(car_view)];
+            if (car_view >= 0 && size_t(car_view) < eng.npc_views_.size() && eng.npc_views_[size_t(car_view)].kind == npc::Kind::Car) {
+                const npc::View& cv = eng.npc_views_[size_t(car_view)];
                 fr = front_of_kind((cv.style & npc::kCarBus) ? int(npc::kBus) : npc::car_kind(cv.look));
             }
             const glm::vec3 vel(k.vel.x, 0.0f, k.vel.y);
@@ -334,21 +341,21 @@ void VulkanEngine::car_hits_tick(float dt) {
             const uint32_t pi = npc::vs_index(k.person);
             if (psys == npc::VSys::Walker) {
                 // (the feet as npc_tick listed them: this machine's player first if on foot, then the others)
-                const bool local_on_foot = !jeep_driving() && jeep_ride_ < 0 && !fly_mode_;
+                const bool local_on_foot = !eng.jeep_driving() && eng.jeep_ride_ < 0 && !eng.fly_mode_;
                 if (pi == 0 && local_on_foot) player_struck(vel, k.closing, fr.mass);
-                else if (mp_ && net_) {
+                else if (eng.mp_ && eng.net_) {
                     uint32_t n = local_on_foot ? 1u : 0u;
-                    for (const MpAvatar& a : mp_->avatars) {
+                    for (const MpAvatar& a : eng.mp_->avatars) {
                         if (!(a.id && a.present && !a.seated && a.ride == 0 && !a.corpse)) continue;
                         if (n++ != pi) continue;
                         // (another player: told as a hit, by the damage - their own machine takes it from their health)
                         net::Event e{};
-                        e.kind = net::Event::Hit; e.from = net_->id(); e.to = a.id;
+                        e.kind = net::Event::Hit; e.from = eng.net_->id(); e.to = a.id;
                         e.a[0] = a.st.px; e.a[1] = a.st.py; e.a[2] = a.st.pz;
                         const glm::vec3 d = flat_dir(vel);
                         e.b[0] = d.x; e.b[1] = d.y; e.b[2] = d.z; e.v = glm::clamp(hit::car_damage(k.closing), 1.0f, net::kMaxHitDamage);
                         net::chart_event(e,true);
-                        net_->send_event(e);
+                        eng.net_->send_event(e);
                         break;
                     }
                 }
@@ -360,9 +367,9 @@ void VulkanEngine::car_hits_tick(float dt) {
             if (!npc_struck(agent, vel, k.closing, fr.mass, fr.edge, true, 0, k.vehicle)) { S->unstrike(k.person); continue; }
             // the driver: on the brake, and he stays a few seconds; everybody near hears it
             const hit::CarBlow blow = hit::car_blow(k.closing, fr.mass);
-            if (car_view >= 0) npc_->push_car(car_view, -flat_dir(vel) * std::max(blow.car_loss, 3.5f), 0.0f);
+            if (car_view >= 0) eng.npc_->push_car(car_view, -flat_dir(vel) * std::max(blow.car_loss, 3.5f), 0.0f);
             npc::Threat t; t.pos = glm::vec3(k.at.x, k.y, k.at.y); t.loud = 118.0f; t.kind = npc::ThreatKind::Crash;
-            npc_->threat(t);
+            eng.npc_->threat(t);
         }
     }
 
@@ -373,19 +380,19 @@ void VulkanEngine::car_hits_tick(float dt) {
     // (keys from 300000: over VehicleSpace's limit). VIBE_NO_BODY_STOP=1: as before.
     if (S && authority) {
         static const bool no_stop = std::getenv("VIBE_NO_BODY_STOP") != nullptr;
-        for (size_t ci = 0; ci < corpses_.size(); ++ci) {
-            const Corpse& c = corpses_[ci];
+        for (size_t ci = 0; ci < eng.corpses_.size(); ++ci) {
+            const Corpse& c = eng.corpses_[ci];
             const uint32_t key = hit::fallen_key(uint32_t(ci));
-            if (no_stop || !c.rag || c.car_pin || c.age < 1.5f || !physics_) { S->drop(key); continue; }
+            if (no_stop || !c.rag || c.car_pin || c.age < 1.5f || !eng.physics_) { S->drop(key); continue; }
             glm::vec3 pel = c.p0[0]; glm::quat q;
-            physics_->ragdoll_part(c.rag, 0, pel, q);
-            S->put(npc::vs_box(key, glm::vec3(pel.x, people_ground(pel.x, pel.z), pel.z), 0.0f, 0.5f, 0.5f, 0.0f, npc::kVsPerson));
+            eng.physics_->ragdoll_part(c.rag, 0, pel, q);
+            S->put(npc::vs_box(key, glm::vec3(pel.x, eng.sys<CarGroundSys>().people_ground(pel.x, pel.z), pel.z), 0.0f, 0.5f, 0.5f, 0.0f, npc::kVsPerson));
         }
     }
 
     // ---- the car this machine simulates against everybody on foot
-    if (!hits_off() && jeep_ && jeep_->posed && jeep_->spawned && physics_ && physics_->vehicle_exists() && (jeep_->driving || jeep_->net_mine)) {
-        const JeepState& J = *jeep_;
+    if (!hits_off() && eng.jeep_ && eng.jeep_->posed && eng.jeep_->spawned && eng.physics_ && eng.physics_->vehicle_exists() && (eng.jeep_->driving || eng.jeep_->net_mine)) {
+        const JeepState& J = *eng.jeep_;
         const glm::vec3 cv = J.st.velocity;
         const float sp = glm::length(glm::vec2(cv.x, cv.z));
         if (sp >= 0.05f && std::isfinite(sp)) {
@@ -404,8 +411,8 @@ void VulkanEngine::car_hits_tick(float dt) {
             const float reach=std::min(72.f,hl+hx+2.f+(sp+7.f)*warning);
             const glm::vec3 travel=flat_dir(cv), lateral_axis(-travel.z,0,travel.x);
             const float span=hx*std::abs(glm::dot(right,lateral_axis))+hl*std::abs(glm::dot(fwd,lateral_axis));
-            for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
-                const npc::View& v = npc_views_[i];
+            for (size_t i = 0; i < eng.npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
+                const npc::View& v = eng.npc_views_[i];
                 if (v.kind != npc::Kind::Person || v.hidden || v.act == npc::Act::CarEnter || v.act == npc::Act::CarExit) continue;
                 const glm::vec3 d=v.pos-c;
                 if (std::abs(d.x)>reach || std::abs(d.z)>reach || d.y>1.2f || d.y< -2.f ||
@@ -453,7 +460,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                         // the walker back under the following wheel.
                         auto move=hit::avoidance(v.id,{travel.x,travel.z},{lateral_axis.x,lateral_axis.z},
                             glm::dot(d,lateral_axis),span,sp,false,contact.time);
-                        if (npc_->avoid_car(int(i),move)) {
+                        if (eng.npc_->avoid_car(int(i),move)) {
                             if (log_hits()) log::infof("[hit] person %zu evades %.2f s before contact, pace %.1f, style %d",i,
                                 double(contact.time),double(move.pace),int(move.style));
                             bump_cool[i]=move.duration+.35f;
@@ -468,14 +475,14 @@ void VulkanEngine::car_hits_tick(float dt) {
                     if (v.traffic.struck && v.traffic.weight>0 && contact.depth<.10f) continue;
                     if (v.traffic.struck && v.traffic.weight>0 && contact.depth>=.10f) {
                         const float stop=std::clamp(glm::dot(at_velocity,n),0.f,12.f*dt);
-                        if (stop>0) physics_->vehicle_impulse(-n*(fr.mass*stop),at);
+                        if (stop>0) eng.physics_->vehicle_impulse(-n*(fr.mass*stop),at);
                         continue;
                     }
                     if (authority) {
                         auto move=hit::avoidance(v.id,{n.x,n.z},{across.x,across.z},lateral,width,closing,true);
-                        if (!npc_->avoid_car(int(i),move)) {
+                        if (!eng.npc_->avoid_car(int(i),move)) {
                             const float stop=std::clamp(glm::dot(at_velocity,n),0.f,12.f*dt);
-                            if (stop>0) physics_->vehicle_impulse(-n*(fr.mass*stop),at);
+                            if (stop>0) eng.physics_->vehicle_impulse(-n*(fr.mass*stop),at);
                             continue;
                         }
                         bump_cool[i]=move.duration+.35f;
@@ -483,7 +490,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                     else bump_cool[i]=1.f;
                     npc_struck(int(i),hit::panel_velocity(n,at_velocity),closing,fr.mass,fr.edge,true);
                     const auto transfer=hit::car_blow(closing,fr.mass);
-                    physics_->vehicle_impulse(-n*(fr.mass*transfer.car_loss),at);
+                    eng.physics_->vehicle_impulse(-n*(fr.mass*transfer.car_loss),at);
                     continue;
                 }
                 // A side swipe and a reversing van present a wall. Only a
@@ -492,12 +499,12 @@ void VulkanEngine::car_hits_tick(float dt) {
                     std::clamp(top,fr.edge-.18f,fr.edge+.24f);
                 if (!npc_struck(int(i),hit::panel_velocity(n,at_velocity),closing,fr.mass,edge,true)) continue;
                 const hit::CarBlow blow = hit::car_blow(closing, fr.mass);
-                physics_->vehicle_impulse(-n * (fr.mass * blow.car_loss), at);
-                if (cdmg_) {
-                    if (cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ at, std::min(closing * 0.5f, 6.0f), 0.0f });      // (a thud: CarDamageState::sound)
-                    if (closing * 3.6f >= 30.0f) cdmg_->hit(J, at, n, closing * 0.3f, 0.0f, "struck somebody");            // (a person dents a car as a third of that speed against a car would)
+                eng.physics_->vehicle_impulse(-n * (fr.mass * blow.car_loss), at);
+                if (eng.cdmg_) {
+                    if (eng.cdmg_->bangs.size() < 32) eng.cdmg_->bangs.push_back({ at, std::min(closing * 0.5f, 6.0f), 0.0f });      // (a thud: CarDamageState::sound)
+                    if (closing * 3.6f >= 30.0f) eng.cdmg_->hit(J, at, n, closing * 0.3f, 0.0f, "struck somebody");            // (a person dents a car as a third of that speed against a car would)
                 }
-                if (authority) { npc::Threat t; t.pos = v.pos; t.loud = 118.0f; t.kind = npc::ThreatKind::Crash; npc_->threat(t); }
+                if (authority) { npc::Threat t; t.pos = v.pos; t.loud = 118.0f; t.kind = npc::ThreatKind::Crash; eng.npc_->threat(t); }
             }
         }
     }
@@ -505,17 +512,17 @@ void VulkanEngine::car_hits_tick(float dt) {
     // ---- hooks
     auto on_foot_nearest = [&]() {
         std::vector<std::pair<float, int>> who;
-        for (const MpAvatar& a : npc_bodies_)
-            if (a.present && a.id >= 1 && a.id <= uint32_t(npc::kMaxViews) && a.id <= npc_views_.size() && !npc_views_[a.id - 1].hidden && npc_views_[a.id - 1].pose != npc::Pose::Sit)
-                who.push_back({ glm::distance(npc_views_[a.id - 1].pos, current_frame_view_.eye_pos), int(a.id) - 1 });
+        for (const MpAvatar& a : eng.npc_bodies_)
+            if (a.present && a.id >= 1 && a.id <= uint32_t(npc::kMaxViews) && a.id <= eng.npc_views_.size() && !eng.npc_views_[a.id - 1].hidden && eng.npc_views_[a.id - 1].pose != npc::Pose::Sit)
+                who.push_back({ glm::distance(eng.npc_views_[a.id - 1].pos, eng.current_frame_view_.eye_pos), int(a.id) - 1 });
         std::sort(who.begin(), who.end());
         return who;
     };
     if (static const char* th = std::getenv("VIBE_TEST_CAR_HIT"); th) {
         int at = 0, flat = 0, skip = 0; float kmh = 50.0f;
         std::sscanf(th, "%d,%f,%d,%d", &at, &kmh, &flat, &skip);
-        const bool timed=at<0 && net_ && net_->clock_known() && net_->session_ms()>=-double(at);
-        if (int(frame_number_) == at || timed) {
+        const bool timed=at<0 && eng.net_ && eng.net_->clock_known() && eng.net_->session_ms()>=-double(at);
+        if (int(eng.frame_number_) == at || timed) {
             th=std::strchr(th,';');
             if (th) ++th;
             const auto who = on_foot_nearest();
@@ -526,25 +533,25 @@ void VulkanEngine::car_hits_tick(float dt) {
                 for (size_t j = 0; j < 4 && size_t(skip) + j < who.size(); ++j) {
                     const int ag = who[size_t(skip) + j].second;
                     const Front fr = front_of_kind(flat ? int(npc::kBus) : int(npc::kSaloon));
-                    const glm::vec3 dir = flat_dir(npc_views_[size_t(ag)].pos - current_frame_view_.eye_pos);
-                    log::infof("[hit] test: person %d at (%.1f, %.1f) struck at %.0f km/h by a %s", ag, npc_views_[size_t(ag)].pos.x, npc_views_[size_t(ag)].pos.z, double(sweep[j]), flat ? "bus" : "car");
+                    const glm::vec3 dir = flat_dir(eng.npc_views_[size_t(ag)].pos - eng.current_frame_view_.eye_pos);
+                    log::infof("[hit] test: person %d at (%.1f, %.1f) struck at %.0f km/h by a %s", ag, eng.npc_views_[size_t(ag)].pos.x, eng.npc_views_[size_t(ag)].pos.z, double(sweep[j]), flat ? "bus" : "car");
                     npc_struck(ag, dir * (sweep[j] / 3.6f), sweep[j] / 3.6f, fr.mass, fr.edge, true);
                 }
             } else {
-                const npc::View& v = npc_views_[size_t(who[size_t(skip)].second)];
+                const npc::View& v = eng.npc_views_[size_t(who[size_t(skip)].second)];
                 const Front fr = front_of_kind(flat ? int(npc::kBus) : int(npc::kSaloon));
-                const glm::vec3 dir = flat_dir(v.pos - current_frame_view_.eye_pos);
+                const glm::vec3 dir = flat_dir(v.pos - eng.current_frame_view_.eye_pos);
                 log::infof("[hit] test: person %d, %.1f m off, struck at %.0f km/h by a %s", who[size_t(skip)].second, double(who[size_t(skip)].first), double(kmh), flat ? "bus" : "car");
                 npc_struck(who[size_t(skip)].second, dir * (kmh / 3.6f), kmh / 3.6f, fr.mass, fr.edge, true);
             }
         }
     }
-    if (static const char* tr = std::getenv("VIBE_TEST_CAR_RUN"); tr && jeep_ && physics_ && physics_->vehicle_exists()) {
+    if (static const char* tr = std::getenv("VIBE_TEST_CAR_RUN"); tr && eng.jeep_ && eng.physics_ && eng.physics_->vehicle_exists()) {
         int at = 0; float kmh = 40.0f, distance=12.f;
         std::sscanf(tr, "%d,%f,%f", &at, &kmh,&distance);
         distance=std::clamp(distance,2.7f,30.f);
         static glm::vec3 run_dir(0.0f), run_from(0.0f); static bool run_keep = false;
-        if (int(frame_number_) == at) {
+        if (int(eng.frame_number_) == at) {
             const auto who = on_foot_nearest();
             bool done = false;
             // (2026-12-03: two passes. The strict one asked for 20 m of ground level to 12 cm and no ray touched at
@@ -554,20 +561,20 @@ void VulkanEngine::car_hits_tick(float dt) {
             int n_far = 0, n_solid = 0, n_step = 0;
             for (int pass = 0; pass < 2 && !done; ++pass)
             for (size_t w = 0; w < who.size() && !done; ++w) {
-                const npc::View& v = npc_views_[size_t(who[w].second)];
+                const npc::View& v = eng.npc_views_[size_t(who[w].second)];
                 for (int a = 0; a < 16 && !done; ++a) {
                     const float ang = float(a) * 0.3926991f;
                     const glm::vec3 dir(std::sin(ang), 0.0f, -std::cos(ang));
                     glm::vec3 from = v.pos - dir * distance;
-                    from.y = people_ground(from.x, from.z);
+                    from.y = eng.sys<CarGroundSys>().people_ground(from.x, from.z);
                     if (std::abs(from.y - v.pos.y) > (pass ? 1.2f : 0.4f)) { n_far += pass; continue; }
                     // (a clear run: nothing solid on the way, the ground no step)
                     bool clear = true;
                     const glm::vec3 side(-dir.z, 0.0f, dir.x);
                     if (!pass) {
                         for (float h : { 0.22f, 0.6f, 1.2f })
-                            for (float o : { -1.15f, 0.0f, 1.15f }) { const auto r = physics_->raycast_static(from + glm::vec3(0.0f, h, 0.0f) - dir * 3.0f + side * o, dir, distance+(o==0 ? 2.5f:8.f)); if (r.hit) clear = false; }
-                        for (float s = -3.0f; s < distance+5.f && clear; s += 0.5f) if (std::abs(people_ground(from.x + dir.x * s, from.z + dir.z * s) - v.pos.y) > 0.12f) clear = false;
+                            for (float o : { -1.15f, 0.0f, 1.15f }) { const auto r = eng.physics_->raycast_static(from + glm::vec3(0.0f, h, 0.0f) - dir * 3.0f + side * o, dir, distance+(o==0 ? 2.5f:8.f)); if (r.hit) clear = false; }
+                        for (float s = -3.0f; s < distance+5.f && clear; s += 0.5f) if (std::abs(eng.sys<CarGroundSys>().people_ground(from.x + dir.x * s, from.z + dir.z * s) - v.pos.y) > 0.12f) clear = false;
                     } else {
                         // (rays from the car's start to the person, along the ground's own line, at bumper and chest height)
                         const glm::vec3 to(v.pos.x, v.pos.y, v.pos.z);
@@ -576,23 +583,23 @@ void VulkanEngine::car_hits_tick(float dt) {
                                 const glm::vec3 p0 = from + glm::vec3(0.0f, h, 0.0f) - dir * 2.5f + side * o;
                                 const glm::vec3 p1 = to + glm::vec3(0.0f, h, 0.0f) - dir * 0.6f + side * o;
                                 const glm::vec3 d = p1 - p0; const float l = glm::length(d);
-                                const auto r = physics_->raycast_static(p0, d / l, l);
+                                const auto r = eng.physics_->raycast_static(p0, d / l, l);
                                 if (r.hit) clear = false;
                             }
                         if (!clear) ++n_solid;
-                        float g0 = people_ground(from.x - dir.x * 3.0f, from.z - dir.z * 3.0f);
-                        for (float s = -2.5f; s < distance+2.f && clear; s += 0.5f) { const float g = people_ground(from.x + dir.x * s, from.z + dir.z * s); if (std::abs(g - g0) > 0.12f) { clear = false; ++n_step; } g0 = g; }
+                        float g0 = eng.sys<CarGroundSys>().people_ground(from.x - dir.x * 3.0f, from.z - dir.z * 3.0f);
+                        for (float s = -2.5f; s < distance+2.f && clear; s += 0.5f) { const float g = eng.sys<CarGroundSys>().people_ground(from.x + dir.x * s, from.z + dir.z * s); if (std::abs(g - g0) > 0.12f) { clear = false; ++n_step; } g0 = g; }
                     }
                     if (!clear) continue;
                     // (at the height it rides at over its ground now; the physics' yaw turns the other way than a view's)
-                    const float ride = jeep_->posed ? glm::clamp(jeep_->st.body[3].y - people_ground(jeep_->st.body[3].x, jeep_->st.body[3].z), 0.2f, 1.5f) : 0.7f;
+                    const float ride = eng.jeep_->posed ? glm::clamp(eng.jeep_->st.body[3].y - eng.sys<CarGroundSys>().people_ground(eng.jeep_->st.body[3].x, eng.jeep_->st.body[3].z), 0.2f, 1.5f) : 0.7f;
                     from.y += ride + 0.05f;
-                    physics_->vehicle_teleport(from, -ang);
-                    jeep_->driving = true; jeep_->net_mine = true; jeep_->cam_init = false;      // (at its wheel, feet off the pedals: it rolls on)
+                    eng.physics_->vehicle_teleport(from, -ang);
+                    eng.jeep_->driving = true; eng.jeep_->net_mine = true; eng.jeep_->cam_init = false;      // (at its wheel, feet off the pedals: it rolls on)
                     // (through its centre of mass: given at the ground under it, a third of the push went into pitching it nose down)
-                    physics_->vehicle_push(dir * (jeep_->tune.mass * kmh / 3.6f));      // (it stood after the teleport)
+                    eng.physics_->vehicle_push(dir * (eng.jeep_->tune.mass * kmh / 3.6f));      // (it stood after the teleport)
                     run_dir = dir; run_from = from; run_keep = true;
-                    log::infof("[hit] test: the car (%s, %.0f kg) put %.2f m from person %d at (%.1f, %.1f, %.1f), driven at him at %.0f km/h", jeep_->dir.c_str(), double(jeep_->tune.mass), double(distance), who[w].second, v.pos.x, v.pos.y, v.pos.z, double(kmh));
+                    log::infof("[hit] test: the car (%s, %.0f kg) put %.2f m from person %d at (%.1f, %.1f, %.1f), driven at him at %.0f km/h", eng.jeep_->dir.c_str(), double(eng.jeep_->tune.mass), double(distance), who[w].second, v.pos.x, v.pos.y, v.pos.z, double(kmh));
                     done = true;
                 }
             }
@@ -600,75 +607,75 @@ void VulkanEngine::car_hits_tick(float dt) {
         }
         // (2026-12-03: it KEEPS that speed up to a metre before him. Without a foot on the pedal the car's own drag and
         //  its brake took 75 km/h down to 19 within the 12 m, nose down: every run struck at a walking pace.)
-        if (run_keep && jeep_->posed) {
-            const glm::vec3 p(jeep_->st.body[3]);
-            const float gone = glm::dot(p - run_from, run_dir), v = glm::dot(jeep_->st.velocity, run_dir);
-            if (gone > distance - 3.3f || int(frame_number_) - at > 600) run_keep = false;      // (its bumper is a metre from him)
-            else if (v < kmh / 3.6f) physics_->vehicle_push(run_dir * (jeep_->tune.mass * std::min(kmh / 3.6f - v, 2.0f)));
+        if (run_keep && eng.jeep_->posed) {
+            const glm::vec3 p(eng.jeep_->st.body[3]);
+            const float gone = glm::dot(p - run_from, run_dir), v = glm::dot(eng.jeep_->st.velocity, run_dir);
+            if (gone > distance - 3.3f || int(eng.frame_number_) - at > 600) run_keep = false;      // (its bumper is a metre from him)
+            else if (v < kmh / 3.6f) eng.physics_->vehicle_push(run_dir * (eng.jeep_->tune.mass * std::min(kmh / 3.6f - v, 2.0f)));
         }
-        if (const int f = int(frame_number_) - at; f > 0 && f <= 120 && f % 10 == 0 && jeep_->posed)
-            log::infof("[hit] test: the car at (%.1f, %.1f, %.1f), %.1f m/s", jeep_->st.body[3].x, jeep_->st.body[3].y, jeep_->st.body[3].z, double(glm::length(jeep_->st.velocity)));
+        if (const int f = int(eng.frame_number_) - at; f > 0 && f <= 120 && f % 10 == 0 && eng.jeep_->posed)
+            log::infof("[hit] test: the car at (%.1f, %.1f, %.1f), %.1f m/s", eng.jeep_->st.body[3].x, eng.jeep_->st.body[3].y, eng.jeep_->st.body[3].z, double(glm::length(eng.jeep_->st.velocity)));
     }
-    if (static const char* ts = std::getenv("VIBE_TEST_STEP_OUT"); ts && int(frame_number_) == std::atoi(ts)) {
+    if (static const char* ts = std::getenv("VIBE_TEST_STEP_OUT"); ts && int(eng.frame_number_) == std::atoi(ts)) {
         int best = -1; float bd = 1e9f;
-        for (size_t i = 0; i < npc_views_.size(); ++i) {
-            const npc::View& v = npc_views_[i];
+        for (size_t i = 0; i < eng.npc_views_.size(); ++i) {
+            const npc::View& v = eng.npc_views_[i];
             if (v.kind != npc::Kind::Car || v.hidden || v.pose != npc::Pose::Drive || v.speed < 8.0f) continue;
-            const float d = glm::distance(v.pos, current_frame_view_.eye_pos);
+            const float d = glm::distance(v.pos, eng.current_frame_view_.eye_pos);
             if (d < bd) { bd = d; best = int(i); }
         }
         if (best < 0) log::warnf("[hit] test: no car that drives faster than 8 m/s to step out in front of");
         else {
-            const npc::View& v = npc_views_[size_t(best)];
+            const npc::View& v = eng.npc_views_[size_t(best)];
             const glm::vec3 f(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
             glm::vec3 p = v.pos + f * (npc::kCarKind[npc::car_kind(v.look)].half_l + 2.0f);
-            p.y = people_ground(p.x, p.z) + game::Player::kHalfExtents.y + 0.02f;
-            player_.position = p; player_.velocity = glm::vec3(0.0f); prev_player_position_ = p;
+            p.y = eng.sys<CarGroundSys>().people_ground(p.x, p.z) + game::Player::kHalfExtents.y + 0.02f;
+            eng.player_.position = p; eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = p;
             log::infof("[hit] test: the player put 2 m in front of car %d, which drives %.1f m/s (%.0f km/h), at (%.1f, %.1f, %.1f)", best, double(v.speed), double(v.speed * 3.6f), p.x, p.y, p.z);
         }
     }
     if (static const char* tb = std::getenv("VIBE_TEST_BLAST"); tb) {
         int at = 0; float off = 2.5f;
         std::sscanf(tb, "%d,%f", &at, &off);
-        if (int(frame_number_) == at) {
+        if (int(eng.frame_number_) == at) {
             const auto who = on_foot_nearest();
-            glm::vec3 p = current_frame_view_.eye_pos + flat_dir(glm::vec3(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw))) * 6.0f;
-            if (!who.empty()) { const glm::vec3 q = npc_views_[size_t(who[0].second)].pos; p = q + flat_dir(current_frame_view_.eye_pos - q) * off; }
-            p.y = people_ground(p.x, p.z) + 0.3f;
+            glm::vec3 p = eng.current_frame_view_.eye_pos + flat_dir(glm::vec3(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw))) * 6.0f;
+            if (!who.empty()) { const glm::vec3 q = eng.npc_views_[size_t(who[0].second)].pos; p = q + flat_dir(eng.current_frame_view_.eye_pos - q) * off; }
+            p.y = eng.sys<CarGroundSys>().people_ground(p.x, p.z) + 0.3f;
             log::infof("[hit] test: a blast at (%.1f, %.1f, %.1f), reach 7 m", p.x, p.y, p.z);
-            spawn_explosion(p, 0.8f, true);
+            eng.sys<SmokeSys>().spawn_explosion(p, 0.8f, true);
             npc_blast(p, 7.0f, 11.0f);
         }
     }
-    if (static const char* tu = std::getenv("VIBE_TEST_HIT_BURST"); tu && physics_) {
+    if (static const char* tu = std::getenv("VIBE_TEST_HIT_BURST"); tu && eng.physics_) {
         int at = 0, n = 30, part=1, heavy=0;
         std::sscanf(tu, "%d,%d,%d,%d", &at, &n, &part, &heavy);
         part=std::clamp(part,0,int(kCorpseParts)-1);
-        const int f = int(frame_number_) - at;
+        const int f = int(eng.frame_number_) - at;
         if (f >= 0 && f < 2 * n && (f % 2) == 0) {
             int hits = 0;
-            for (Corpse& c : corpses_) {
+            for (Corpse& c : eng.corpses_) {
                 if (!c.rag) continue;
                 glm::vec3 p = c.p0[part]; glm::quat q;
-                physics_->ragdoll_part(c.rag, part, p, q);
+                eng.physics_->ragdoll_part(c.rag, part, p, q);
                 if (part==2 && !c.av.head_damage.gone()) {
                     bodyhit::Shape shape;
-                    if (avatar_shape(c.av,shape)) {
+                    if (eng.sys<BodySys>().avatar_shape(c.av,shape)) {
                         const auto& head=shape.parts[int(bodyhit::Zone::Head)];
                         p=(head.a+head.b)*.5f;
                     }
                 }
-                const glm::vec3 from = current_frame_view_.eye_pos;
+                const glm::vec3 from = eng.current_frame_view_.eye_pos;
                 glm::vec3 h;
-                if (corpse_bolt_hits(from, p + glm::normalize(p - from) * 0.5f, h,heavy!=0)) ++hits;
+                if (eng.sys<InjurySys>().corpse_bolt_hits(from, p + glm::normalize(p - from) * 0.5f, h,heavy!=0)) ++hits;
             }
             if (f == 0) log::infof("[hit] test: a burst of %d bolts at every body that lies (%d now), one every other frame", n, hits);
         }
         if (f == 2 * n + 150)
-            for (const Corpse& c : corpses_) {
+            for (const Corpse& c : eng.corpses_) {
                 if (!c.rag) continue;
                 glm::vec3 p = c.p0[0]; glm::quat q;
-                physics_->ragdoll_part(c.rag, 0, p, q);
+                eng.physics_->ragdoll_part(c.rag, 0, p, q);
                 log::infof("[hit] test: after the burst a body lies %.1f m from where it fell (the furthest it was: %.1f m), top speed %.1f m/s", double(glm::distance(p, c.p0[0])), double(c.went), double(c.fastest));
             }
     }

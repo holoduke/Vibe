@@ -39,6 +39,11 @@
 // test: the nearest lamp and sign within 60 m of the eye knocked over as by a car at that speed, without a car).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/roadside_break.h"
 #include "engine/track_awning.h"
@@ -611,26 +616,26 @@ void VulkanEngine::RoadBreakState::piece_mesh(Piece& P, std::vector<game::LevelM
     P.rev = st ? st->rev : 0u;
 }
 
-void VulkanEngine::rbreak_destroy() {
-    RoadBreakState::tyres_destroy(*this);          // (the race track's tyre walls: tyre_walls.cpp)
+void RoadFurnitureSys::rbreak_destroy() {
+    RoadBreakState::tyres_destroy(eng);          // (the race track's tyre walls: tyre_walls.cpp)
     if (g_tseat_job.valid()) g_tseat_job.wait();   // (its result is let go)
     g_tseat_job = {};
-    if (!rbreak_) return;
-    for (auto& P : rbreak_->pieces) {
-        if (physics_ && P.body) physics_->remove_body(P.body);
-        if (physics_ && P.right_body) physics_->remove_body(P.right_body);
-        rbreak_->release_ground(P,physics_.get());
-        destroy_mesh_parts(P.parts);
+    if (!eng.rbreak_) return;
+    for (auto& P : eng.rbreak_->pieces) {
+        if (eng.physics_ && P.body) eng.physics_->remove_body(P.body);
+        if (eng.physics_ && P.right_body) eng.physics_->remove_body(P.right_body);
+        eng.rbreak_->release_ground(P,eng.physics_.get());
+        eng.sys<PackagesSys>().destroy_mesh_parts(P.parts);
     }
-    for (auto& r : rbreak_->retired) destroy_mesh_parts(r.second);
-    delete rbreak_;
-    rbreak_ = nullptr;
+    for (auto& r : eng.rbreak_->retired) eng.sys<PackagesSys>().destroy_mesh_parts(r.second);
+    delete eng.rbreak_;
+    eng.rbreak_ = nullptr;
 }
 
-void VulkanEngine::rbreak_parts(std::vector<const CastleMeshGpu*>& out) const {
+void RoadFurnitureSys::rbreak_parts(std::vector<const CastleMeshGpu*>& out) const {
     RoadBreakState::tyres_parts(out);              // (the race track's tyre walls: tyre_walls.cpp)
-    if (!rbreak_ || !globe::current().home) return;
-    for (const auto& P : rbreak_->pieces) for (const CastleMeshGpu& g : P.parts) out.push_back(&g);
+    if (!eng.rbreak_ || !globe::current().home) return;
+    for (const auto& P : eng.rbreak_->pieces) for (const CastleMeshGpu& g : P.parts) out.push_back(&g);
 }
 
 // THE PIECE of thing `id` (made now if there is none); null when it is not a thing of this world
@@ -978,36 +983,36 @@ void VulkanEngine::RoadBreakState::track_seat(VulkanEngine& E) {
     if (log_on() || moved) log::infof("[break] the race track's things put on the ground as drawn: %d of %zu moved, by up to %.2f m", moved, g_tt.size(), double(worst));
 }
 
-void VulkanEngine::rbreak_tick(float dt) {
+void RoadFurnitureSys::rbreak_tick(float dt) {
     if (off()) return;
-    if (!rbreak_) rbreak_ = new RoadBreakState();
-    RoadBreakState& R = *rbreak_;
-    R.wall.tick(dt,jeep_);
-    RoadBreakState::tyres_tick(*this, dt);         // (the race track's tyre walls: tyre_walls.cpp)
-    if (globe::current().home) RoadBreakState::track_seat(*this);
+    if (!eng.rbreak_) eng.rbreak_ = new RoadBreakState();
+    RoadBreakState& R = *eng.rbreak_;
+    R.wall.tick(dt,eng.jeep_);
+    RoadBreakState::tyres_tick(eng, dt);         // (the race track's tyre walls: tyre_walls.cpp)
+    if (globe::current().home) RoadBreakState::track_seat(eng);
     dt = std::clamp(dt, 0.0f, 0.1f);
     for (auto it = R.retired.begin(); it != R.retired.end();) {
         if (--it->first > 0) { ++it; continue; }
-        destroy_mesh_parts(it->second);
+        eng.sys<PackagesSys>().destroy_mesh_parts(it->second);
         it = R.retired.erase(it);
     }
     const bool home = globe::current().home;
-    auto ground = [this](float x, float z) { return sample_terrain_height(x, z); };
+    auto ground = [this](float x, float z) { return eng.sample_terrain_height(x, z); };
     if (!home) {
         // (another chart: no piece is drawn - each is a body or a memory; bodies stop where they are)
         for (auto& P : R.pieces) {
-            if (physics_ && P.body) {      // (a moving one stops where it is - remembered there, as the far free below does)
+            if (eng.physics_ && P.body) {      // (a moving one stops where it is - remembered there, as the far free below does)
                 prop_break::session().rest(P.id, glm::vec3(P.xf[3]), glm::normalize(glm::quat_cast(glm::mat3(P.xf))));
-                physics_->remove_body(P.body); P.body = 0;
+                eng.physics_->remove_body(P.body); P.body = 0;
             }
-            R.retire_split(P,physics_.get());
-            R.release_ground(P,physics_.get());
+            R.retire_split(P,eng.physics_.get());
+            R.release_ground(P,eng.physics_.get());
             if (!P.parts.empty()) { R.retired.emplace_back(12, std::move(P.parts)); P.parts.clear(); }
         }
         R.pieces.clear();
         return;
     }
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     bool changed = false;
 
     // VIBE_TEST_KNOCK=<frame>[,<km/h>]: a still test (the camera stays where the cfg puts it): the nearest lamp and the
@@ -1016,7 +1021,7 @@ void VulkanEngine::rbreak_tick(float dt) {
     vibe::fn_part([&] {
     if (static const char* tk = std::getenv("VIBE_TEST_KNOCK"); tk) {      // VIBE_TEST_KNOCK=<frame>[,<km/h>]: the nearest lamp and sign knocked over as by a car (a still test)
         static bool done = false;
-        if (!done && int(frame_number_) >= std::atoi(tk)) {
+        if (!done && int(eng.frame_number_) >= std::atoi(tk)) {
             done = true;
             const char* c = std::strchr(tk, ',');
             const float kmh = c ? float(std::atof(c + 1)) : 60.0f, M = 1450.0f;
@@ -1039,7 +1044,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                 const glm::vec3 spin = glm::cross(nb, glm::vec3(0.0f, 1.0f, 0.0f)) * prop_break::strike_spin(it.kind, s.piece_v, it.com_h, 0.6f, it.len,impact_depth(it,nb));
                 log::infof("[break] test: %s %u knocked as by a %.0f kg car at %.0f km/h: %s, the car would keep %.0f km/h, the piece leaves at %.1f m/s",
                            prop_break::spec(it.kind).name, it.id, double(M), double(kmh), s.breaks ? "it snaps" : "it holds", double(s.car_v * 3.6f), double(s.piece_v));
-                if (s.breaks) { ++R.n_car; RoadBreakState::fall(*this, it.id, v, spin, 0, false, "knocked (test)"); changed = true; }
+                if (s.breaks) { ++R.n_car; RoadBreakState::fall(eng, it.id, v, spin, 0, false, "knocked (test)"); changed = true; }
             }
             if (!pick[0] && !pick[1]) log::infof("[break] test: no lamp or sign within 60 m of the eye");
         }
@@ -1049,8 +1054,8 @@ void VulkanEngine::rbreak_tick(float dt) {
     // ---- A CAR this machine simulates, against what stands
     R.keep_clear.clear();          // (what stays out of the car's way after this frame: below)
     vibe::fn_part([&] {
-    if (jeep_ && jeep_->posed && jeep_->spawned && physics_ && physics_->vehicle_exists() && (jeep_->driving || jeep_->net_mine)) {
-        JeepState& J = *jeep_;
+    if (eng.jeep_ && eng.jeep_->posed && eng.jeep_->spawned && eng.physics_ && eng.physics_->vehicle_exists() && (eng.jeep_->driving || eng.jeep_->net_mine)) {
+        JeepState& J = *eng.jeep_;
         // VIBE_TEST_BREAK=<frame>[,<km/h>[,<kind>]]: the car put 14 m before the nearest breakable thing ahead of the eye (or of that kind, within 2.5 km) and driven into it
         // (several drives: ";<km/h>,<kind>" more, each after the last; a kind ending in "!" puts a 60 ms stall in the frame
         //  before the car reaches it. Each ends with a "[break] test result" line - the speed before the blow, just after it,
@@ -1063,7 +1068,7 @@ void VulkanEngine::rbreak_tick(float dt) {
             static bool stall = false, stalled = false; static glm::vec3 target_at(0.0f);
             static int clip = 0; static float clip_deg = 0.0f, clip_run = 14.0f, clip_cl = 0.0f, v_held = -1.0f, t_held = 0.0f, a_coast = 0.0f; static glm::vec3 clip_head(0.0f); static float after_t_soon = 0.05f;
             static bool rail = false; static glm::vec3 rail_p(0.0f), rail_n(0.0f), rail_ax(0.0f);      // ("rail@<degrees>": the guard rail, below)
-            if (stage == 0 && int(frame_number_) >= start) {
+            if (stage == 0 && int(eng.frame_number_) >= start) {
                 const char* c = std::strchr(next, ','), * semi = std::strchr(next, ';');
                 if (next != tb) c = next - 1;                       // (a later drive: "<km/h>,<kind>")
                 if (c && (!semi || c < semi)) {
@@ -1085,7 +1090,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                 }
                 stall = stalled = !want.empty() && want.back() == '!';
                 if (stall) want.pop_back();
-                const glm::vec3 fw(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
+                const glm::vec3 fw(std::sin(eng.player_.yaw), 0.0f, -std::cos(eng.player_.yaw));
                 // ("rail@<degrees>": the guard rail - the nearest straight run of it (its boxes in line 14 m round) - met with
                 //  the car's front corner at that angle, as a rail's crash test; the speed 0.3 s and 0.6 s after the first touch)
                 // "wall@<degrees>" uses the concrete on an interchange ramp.
@@ -1115,7 +1120,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                         rail_n = glm::vec3(rail_ax.z, 0.0f, -rail_ax.x);      // (its face toward the road: the side nearer the centre line)
                         if (highway::distance(b.center.x + rail_n.x * 2.0f, b.center.z + rail_n.z * 2.0f) > highway::distance(b.center.x - rail_n.x * 2.0f, b.center.z - rail_n.z * 2.0f)) rail_n = -rail_n;
                         rail_p = b.center + rail_n * b.half_extents.x;
-                    } else { log::infof("[break] test: no suitable %s",want.c_str()); stage=next ? 0:3; start=int(frame_number_)+30; }
+                    } else { log::infof("[break] test: no suitable %s",want.c_str()); stage=next ? 0:3; start=int(eng.frame_number_)+30; }
                     if (stage==1) {
                         const float a = glm::radians(clip_deg);
                         run_dir = glm::normalize(rail_ax * std::cos(a) - rail_n * std::sin(a));
@@ -1123,16 +1128,16 @@ void VulkanEngine::rbreak_tick(float dt) {
                         float hx, z0, z1; J.body_box(hx, z0, z1);
                         clip_run = 16.0f; clip_head = run_dir; target = 0;
                         run_from = rail_p - (run_dir * -z0 + sv * hx) - run_dir * clip_run;
-                        car_damage_reset(J);
-                        if (cdmg_) if (auto* C = cdmg_->car(J, false); C && C->model) {
+                        eng.sys<CarCrashSys>().car_damage_reset(J);
+                        if (eng.cdmg_) if (auto* C = eng.cdmg_->car(J, false); C && C->model) {
                             std::vector<float> rest; for (const auto& bm : C->model->cage.beams) rest.push_back(bm.rest);
-                            physics_->vehicle_set_cage_shape(rest, C->model->cage.rest);
+                            eng.physics_->vehicle_set_cage_shape(rest, C->model->cage.rest);
                         }
-                        for (int w = 0; w < 4; ++w) physics_->vehicle_wheel_off(w, false);
-                        physics_->vehicle_teleport(glm::vec3(run_from.x, ground(run_from.x, run_from.z) + 0.6f, run_from.z), std::atan2(-run_dir.x, -run_dir.z));
-                        physics_->vehicle_state(J.st);
+                        for (int w = 0; w < 4; ++w) eng.physics_->vehicle_wheel_off(w, false);
+                        eng.physics_->vehicle_teleport(glm::vec3(run_from.x, ground(run_from.x, run_from.z) + 0.6f, run_from.z), std::atan2(-run_dir.x, -run_dir.z));
+                        eng.physics_->vehicle_state(J.st);
                         J.body_prev = J.st.body; J.patch_valid = false; J.patch_centre = glm::vec2(1e9f); J.obst_centre = glm::vec2(1e9f);
-                        if (cdmg_) cdmg_->blow_skip = 3;
+                        if (eng.cdmg_) eng.cdmg_->blow_skip = 3;
                         stage = 2;
                         log::infof("[break] test: the car (%s, %.0f kg) put %.0f m before the %s at (%.1f, %.1f, %.1f), face normal (%.2f, %.2f), driven at it at %.0f km/h, %.0f deg", J.dir.c_str(), double(J.tune.mass),
                                    double(clip_run), wall ? "ramp wall":"guard rail", double(rail_p.x), double(rail_p.y), double(rail_p.z), double(rail_n.x), double(rail_n.z), double(kmh), double(clip_deg));
@@ -1193,20 +1198,20 @@ void VulkanEngine::rbreak_tick(float dt) {
                     clip_head = head;
                     // (each drive in a car as new: the blows of the drives before - a wheel torn off, a bent cage - held later
                     //  drives up where nothing stood; the cage's shape and the wheels put back as the kicker test does)
-                    car_damage_reset(J);
-                    if (cdmg_) if (auto* C = cdmg_->car(J, false); C && C->model) {
+                    eng.sys<CarCrashSys>().car_damage_reset(J);
+                    if (eng.cdmg_) if (auto* C = eng.cdmg_->car(J, false); C && C->model) {
                         std::vector<float> rest; for (const auto& bm : C->model->cage.beams) rest.push_back(bm.rest);
-                        physics_->vehicle_set_cage_shape(rest, C->model->cage.rest);
+                        eng.physics_->vehicle_set_cage_shape(rest, C->model->cage.rest);
                     }
-                    for (int w = 0; w < 4; ++w) physics_->vehicle_wheel_off(w, false);
+                    for (int w = 0; w < 4; ++w) eng.physics_->vehicle_wheel_off(w, false);
                     // (the simulated car is moved in the physics - car_settle is for a parked one and would park it)
-                    physics_->vehicle_teleport(glm::vec3(run_from.x, ground(run_from.x, run_from.z) + 0.6f, run_from.z), std::atan2(-head.x, -head.z));
-                    physics_->vehicle_state(J.st);
+                    eng.physics_->vehicle_teleport(glm::vec3(run_from.x, ground(run_from.x, run_from.z) + 0.6f, run_from.z), std::atan2(-head.x, -head.z));
+                    eng.physics_->vehicle_state(J.st);
                     J.body_prev = J.st.body; J.patch_valid = false; J.patch_centre = glm::vec2(1e9f); J.obst_centre = glm::vec2(1e9f);      // (its ground and obstacles where it now is)
-                    if (cdmg_) cdmg_->blow_skip = 3;
+                    if (eng.cdmg_) eng.cdmg_->blow_skip = 3;
                     stage = 2;
                     log::infof("[break] test: the car (%s, %.0f kg) put %.0f m before %s %u at (%.1f, %.1f, %.1f), driven at it at %.0f km/h%s", J.dir.c_str(), double(J.tune.mass), double(clip_run), prop_break::spec(best.kind).name, best.id, double(post.x), double(post.y), double(post.z), double(kmh), clip ? " (glancing)" : "");
-                } else { log::infof("[break] test: nothing breakable (%s) ahead of the eye within 80 m (2.5 km for a kind)", want.c_str()); stage = next ? 0 : 3; start = int(frame_number_) + 30; }
+                } else { log::infof("[break] test: nothing breakable (%s) ahead of the eye within 80 m (2.5 km for a kind)", want.c_str()); stage = next ? 0 : 3; start = int(eng.frame_number_) + 30; }
                 }      // (!rail)
             }
             if (stage == 2 && rail) {
@@ -1220,7 +1225,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                 float gap = 1e9f;
                 for (float cx : { -hx, hx }) for (float cz : { z0, z1 }) gap = std::min(gap, glm::dot(glm::vec3(J.st.body * glm::vec4(cx, 0.0f, cz, 1.0f)) - rail_p, rail_n));
                 if (after_t < 0.0f && (gap < 0.02f || (want=="wall" && gone>=clip_run))) { after_t = 0.0f; v_before = v_last; v_low = v; v_soon = -1.0f; }
-                std::vector<std::string> walls; physics_->vehicle_debug_walls(walls);
+                std::vector<std::string> walls; eng.physics_->vehicle_debug_walls(walls);
                 bool done = false;
                 if (after_t >= 0.0f) {
                     after_t += dt; v_low = std::min(v_low, v);
@@ -1237,13 +1242,13 @@ void VulkanEngine::rbreak_tick(float dt) {
                     }
                 } else if (gone > clip_run + 10.0f || run_t > 6.0f) { log::infof("[break] test result: guard rail at %.0f km/h, %.0f deg: MISSED (%.2f m off it)", double(kmh), double(clip_deg), double(gap)); done = true; }
                 if (done) {
-                    stage = next ? 0 : 3; start = int(frame_number_) + 30;
-                    physics_->vehicle_teleport(glm::vec3(run_from.x, ground(run_from.x, run_from.z) + 0.6f, run_from.z), std::atan2(-run_dir.x, -run_dir.z));
-                    physics_->vehicle_state(J.st);
+                    stage = next ? 0 : 3; start = int(eng.frame_number_) + 30;
+                    eng.physics_->vehicle_teleport(glm::vec3(run_from.x, ground(run_from.x, run_from.z) + 0.6f, run_from.z), std::atan2(-run_dir.x, -run_dir.z));
+                    eng.physics_->vehicle_state(J.st);
                     J.body_prev = J.st.body; J.patch_valid = false; J.patch_centre = glm::vec2(1e9f); J.obst_centre = glm::vec2(1e9f);
-                    if (cdmg_) cdmg_->blow_skip = 3;
+                    if (eng.cdmg_) eng.cdmg_->blow_skip = 3;
                 }
-                if (!done && after_t < 0.0f && gone < clip_run - std::max(1.0f, v * 0.08f)) physics_->vehicle_push((run_dir * (kmh / 3.6f) - vh) * J.tune.mass);
+                if (!done && after_t < 0.0f && gone < clip_run - std::max(1.0f, v * 0.08f)) eng.physics_->vehicle_push((run_dir * (kmh / 3.6f) - vh) * J.tune.mass);
                 v_last = v;
             }
             if (stage == 2 && !rail) {
@@ -1254,27 +1259,27 @@ void VulkanEngine::rbreak_tick(float dt) {
                 const bool fell = prop_break::session().phase(target) == Phase::Fallen;
                 if (fell && v_before < 0.0f) { v_before = v_last; v_low = v; after_t = 0.0f; if (v_held > 0.0f && run_t - dt > t_held + 0.01f) a_coast = (v_held - v_last) / (run_t - dt - t_held); }     // (v_last: this car's speed the frame before the blow)
                 if (after_t >= 0.0f) { v_low = std::min(v_low, v); after_t += dt; if (v_soon < 0.0f && after_t >= 0.05f) { v_soon = v; after_t_soon = after_t; } }
-                std::vector<std::string> walls; physics_->vehicle_debug_walls(walls);      // (the cage's side contacts of this frame's steps)
+                std::vector<std::string> walls; eng.physics_->vehicle_debug_walls(walls);      // (the cage's side contacts of this frame's steps)
                 auto tell_walls = [&]() { for (size_t k = 0; k < walls.size() && k < 6; ++k) log::infof("[break] test:   %s", walls[k].c_str()); };
                 // (what the car's body met that was solid, and the boxes the car is given there - a drive that held is told why)
-                if (static int told = 0; cdmg_ && run_t > 0.2f) {
+                if (static int told = 0; eng.cdmg_ && run_t > 0.2f) {
                     if (run_t <= dt + 0.2f) told = 0;
-                    for (const auto& ct : cdmg_->contacts) {
+                    for (const auto& ct : eng.cdmg_->contacts) {
                         if (!ct.fresh || ct.closing < 1.0f || ct.other_car || told >= 4) continue;
                         ++told;
                         log::infof("[break] test: the car met something at (%.2f, %.2f, %.2f), normal (%.2f, %.2f, %.2f), closing %.1f m/s, %.2f m from the post; the post %s", double(ct.point.x), double(ct.point.y), double(ct.point.z),
                                    double(ct.normal.x), double(ct.normal.y), double(ct.normal.z), double(ct.closing), double(glm::length(glm::vec2(ct.point.x - target_at.x, ct.point.z - target_at.z))),
                                    fell ? "fallen" : prop_break::session().car_clear(target) ? "cleared" : "standing (its box in the car's way)");
-                        log::infof("[break] test:   the ground there %.2f m drawn, %.2f m the cars' (car_ground) (the contact %.2f m above the drawn)", double(ground(ct.point.x, ct.point.z)), double(car_ground(ct.point.x, ct.point.z)), double(ct.point.y - ground(ct.point.x, ct.point.z)));
+                        log::infof("[break] test:   the ground there %.2f m drawn, %.2f m the cars' (car_ground) (the contact %.2f m above the drawn)", double(ground(ct.point.x, ct.point.z)), double(eng.sys<CarGroundSys>().car_ground(ct.point.x, ct.point.z)), double(ct.point.y - ground(ct.point.x, ct.point.z)));
                         {      // (the bodies of the physics there: which one it was - PhysicsWorld::debug_bodies_near)
-                            std::vector<std::string> bl; physics_->debug_bodies_near(ct.point, 0.7f, bl);
+                            std::vector<std::string> bl; eng.physics_->debug_bodies_near(ct.point, 0.7f, bl);
                             for (const std::string& s : bl) log::infof("[break] test:   %s", s.c_str());
                             tell_walls();
                         }
                         std::vector<PhysicsWorld::OrientedBox> near_b; hw_rail_boxes(ct.point, 12.0f, near_b);      // (12: a rail is found by its road's centre line, 6.35 m from it)
                         const size_t n_road = near_b.size();
-                        std::vector<std::pair<const char*, const std::vector<collision::AABB>*>> lists = { { "level", &world_.aabbs }, { "objects", &obj_cols_ }, { "trees", &wv_cols_ },
-                            { "places", &pkg_colliders() } };
+                        std::vector<std::pair<const char*, const std::vector<collision::AABB>*>> lists = { { "level", &eng.world_.aabbs }, { "objects", &eng.obj_cols_ }, { "trees", &eng.wv_cols_ },
+                            { "places", &eng.sys<PackagesSys>().pkg_colliders() } };
                         std::vector<const char*> from(n_road, "road (rails, posts, lamps, track)");
                         for (const auto& L : lists) for (const auto& a : *L.second) { near_b.push_back({ 0.5f * (a.min + a.max), 0.5f * (a.max - a.min), 0.0f }); from.push_back(L.first); }
                         for (size_t bi = 0; bi < near_b.size(); ++bi) {
@@ -1308,9 +1313,9 @@ void VulkanEngine::rbreak_tick(float dt) {
                                    double(nose.x), double(nose.y), double(nose.z), double(nose.y - ground(nose.x, nose.z)));
                         for (float a = -1.0f; a <= 2.01f; a += 0.5f) {
                             const glm::vec3 q = nose + glm::normalize(glm::vec3(J.st.velocity.x, 0.0f, J.st.velocity.z) + glm::vec3(1e-6f, 0.0f, 0.0f)) * a;
-                            log::infof("[break] test:   %+.1f m along its way: the ground %.2f drawn, %.2f the cars'", double(a), double(ground(q.x, q.z)), double(car_ground(q.x, q.z)));
+                            log::infof("[break] test:   %+.1f m along its way: the ground %.2f drawn, %.2f the cars'", double(a), double(ground(q.x, q.z)), double(eng.sys<CarGroundSys>().car_ground(q.x, q.z)));
                         }
-                        std::vector<std::string> bl; physics_->debug_bodies_near(nose, 0.9f, bl);
+                        std::vector<std::string> bl; eng.physics_->debug_bodies_near(nose, 0.9f, bl);
                         for (const std::string& s : bl) log::infof("[break] test:   %s", s.c_str());
                         tell_walls();
                     }
@@ -1346,21 +1351,21 @@ void VulkanEngine::rbreak_tick(float dt) {
                     done = true;
                 }
                 if (done) {
-                    stage = next ? 0 : 3; start = int(frame_number_) + 30;
+                    stage = next ? 0 : 3; start = int(eng.frame_number_) + 30;
                     // (stopped where it started: what stands behind the thing is no part of the test)
-                    physics_->vehicle_teleport(glm::vec3(run_from.x, ground(run_from.x, run_from.z) + 0.6f, run_from.z), std::atan2(-clip_head.x, -clip_head.z));
-                    physics_->vehicle_state(J.st);
+                    eng.physics_->vehicle_teleport(glm::vec3(run_from.x, ground(run_from.x, run_from.z) + 0.6f, run_from.z), std::atan2(-clip_head.x, -clip_head.z));
+                    eng.physics_->vehicle_state(J.st);
                     J.body_prev = J.st.body; J.patch_valid = false; J.patch_centre = glm::vec2(1e9f); J.obst_centre = glm::vec2(1e9f);
-                    if (cdmg_) cdmg_->blow_skip = 3;
+                    if (eng.cdmg_) eng.cdmg_->blow_skip = 3;
                 }
                 // (glancing: held on its line at its speed until just before - the tyres of a car turned to its way pull it off)
                 if (!done && clip && !fell && gone < clip_run - std::max(1.0f, v * 0.08f)) {
                     const glm::vec3 vh(J.st.velocity.x, 0.0f, J.st.velocity.z);
-                    physics_->vehicle_push((run_dir * (kmh / 3.6f) - vh) * J.tune.mass);
+                    eng.physics_->vehicle_push((run_dir * (kmh / 3.6f) - vh) * J.tune.mass);
                     v_held = kmh / 3.6f; t_held = run_t;
                 }
                 // (pushed to its speed for the first 7 m only: from there it coasts in - what it loses at the blow is the blow's)
-                if (!done && !clip && gone < 7.0f && v < kmh / 3.6f) physics_->vehicle_push(run_dir * (J.tune.mass * std::min(kmh / 3.6f - v, 3.0f)));
+                if (!done && !clip && gone < 7.0f && v < kmh / 3.6f) eng.physics_->vehicle_push(run_dir * (J.tune.mass * std::min(kmh / 3.6f - v, 3.0f)));
                 v_last = v;
                 if (static float lt = 0.0f; (lt += dt) > 0.25f) { lt = 0.0f; log::infof("[break] test: the car %.1f m on, %.1f m/s (%.0f km/h)", double(gone), double(v), double(v * 3.6f)); }
             }
@@ -1369,11 +1374,11 @@ void VulkanEngine::rbreak_tick(float dt) {
         // The world keeps the scrape while the car drives away. Reuse the
         // projected decal ring for its lifetime, culling and chart shifts.
         structure_impact::Mark scar;
-        if (cdmg_ && gpu_decals_on() && R.wall.sample(cdmg_->contacts,J.tune.mass,scar)) {
+        if (eng.cdmg_ && eng.gpu_decals_on() && R.wall.sample(eng.cdmg_->contacts,J.tune.mass,scar)) {
             glm::vec3 paint(.13f);
-            for (size_t i=0;i<J.painted.size() && J.draw_first+i<jeep_draw_.size();++i) {
+            for (size_t i=0;i<J.painted.size() && J.draw_first+i<eng.jeep_draw_.size();++i) {
                 if (!J.painted[i]) continue;
-                paint=jeep_draw_[J.draw_first+i].tint;
+                paint=eng.jeep_draw_[J.draw_first+i].tint;
                 break;
             }
             GpuDecalSpec mark;
@@ -1386,19 +1391,19 @@ void VulkanEngine::rbreak_tick(float dt) {
             mark.tint=glm::vec4(glm::clamp(paint,0.f,1.f),0.f);
             mark.strength=scar.strength;
             mark.ratio=scar.crush;
-            mark.seed=float(frame_number_%317u)*.173f;
+            mark.seed=float(eng.frame_number_%317u)*.173f;
             mark.life=300.f;
             mark.fade_out=50.f;
-            gpu_decal_add(mark);
+            eng.gpu_decal_add(mark);
             if (log_on()) log::infof("[break] wall mark material %d, crush %.2f, length %.2f m",
                 int(scar.material),double(scar.crush),double(2.f*glm::length(scar.along)));
         }
         // Use the normal closing speed recorded at impact, before the
         // barrier slows the chassis. One deformation per fresh contact patch.
-        const bool localDamage=!net_ || net_->role()==net::Role::Solo || net_->role()==net::Role::Off;
+        const bool localDamage=!eng.net_ || eng.net_->role()==net::Role::Solo || eng.net_->role()==net::Role::Off;
         std::vector<uint32_t> updates;
         bool railBent=false;
-        if (cdmg_) for (const auto& ct:cdmg_->contacts) {
+        if (eng.cdmg_) for (const auto& ct:eng.cdmg_->contacts) {
             if (!ct.fresh || ct.other_car || ct.closing<2.f) continue;
             // VehicleContact points into the barrier. Match its road-facing normal.
             const float work=.5f*J.tune.mass*ct.closing*ct.closing;
@@ -1424,9 +1429,9 @@ void VulkanEngine::rbreak_tick(float dt) {
         if (!localDamage) for (auto id:updates) {
             net::Event e{};
             e.kind=net::Event::PropBreak;
-            e.from=net_->id();
+            e.from=eng.net_->id();
             e.to=id;
-            net_->send_event(e);
+            eng.net_->send_event(e);
         }
         const glm::vec3 cv = J.st.velocity;
         const float sp = glm::length(glm::vec2(cv.x, cv.z));
@@ -1511,11 +1516,11 @@ void VulkanEngine::rbreak_tick(float dt) {
                     }
                     const glm::vec3 at = c + right * qx + fwd * qz + glm::vec3(0.0f, 0.5f, 0.0f);
                     // the car: the blow's momentum and the post's energy, then the dent of what it absorbed
-                    physics_->vehicle_impulse(-n * (M * (closing - s.car_v)), at);
-                    if (cdmg_) {
-                        cdmg_->struck_t = 0.3f;                                 // (not dented again by the speed it lost: below)
-                        if (cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ at, std::min(s.dent_speed + 0.15f * closing, 9.0f), 0.0f });
-                        if (s.dent_speed > 1.5f) cdmg_->hit(J, at, n, s.dent_speed, 0.0f, prop_break::spec(it.kind).name);
+                    eng.physics_->vehicle_impulse(-n * (M * (closing - s.car_v)), at);
+                    if (eng.cdmg_) {
+                        eng.cdmg_->struck_t = 0.3f;                                 // (not dented again by the speed it lost: below)
+                        if (eng.cdmg_->bangs.size() < 32) eng.cdmg_->bangs.push_back({ at, std::min(s.dent_speed + 0.15f * closing, 9.0f), 0.0f });
+                        if (s.dent_speed > 1.5f) eng.cdmg_->hit(J, at, n, s.dent_speed, 0.0f, prop_break::spec(it.kind).name);
                     }
                     // the loose part: along the blow at its speed, some of the car's slide, a little up; the spin that
                     // turns its top back over the car (struck under its middle)
@@ -1550,7 +1555,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                             prop_break::session().strain_panel(next.id,.25f*s.absorbed);
                         }
                     }
-                    RoadBreakState::fall(*this, it.id, v, spin, 0, true, "struck by a car",at);
+                    RoadBreakState::fall(eng, it.id, v, spin, 0, true, "struck by a car",at);
                     J.obst_sig = ~size_t(0);           // (the car's obstacles are gathered again: that box is gone - jeep.cpp jeep_feed_world)
                     changed = true;
                     break;
@@ -1601,11 +1606,11 @@ void VulkanEngine::rbreak_tick(float dt) {
                     const float inertia=std::max(.08f,radius*radius/3.f);
                     const float transfer=inertia/(inertia+glm::dot(twist,twist));
                     const prop_break::Strike s=prop_break::car_knock(P.it.kind,M,closing,share*transfer);
-                    physics_->vehicle_impulse(-n * (M * (closing - s.car_v)), at);
-                    if (cdmg_) {
-                        cdmg_->struck_t = 0.3f;
-                        if (cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ at, std::min(s.dent_speed + 0.1f * closing, 9.0f), 0.0f });
-                        if (s.dent_speed > 1.5f) cdmg_->hit(J, at, n, s.dent_speed, 0.0f, prop_break::spec(P.it.kind).name);
+                    eng.physics_->vehicle_impulse(-n * (M * (closing - s.car_v)), at);
+                    if (eng.cdmg_) {
+                        eng.cdmg_->struck_t = 0.3f;
+                        if (eng.cdmg_->bangs.size() < 32) eng.cdmg_->bangs.push_back({ at, std::min(s.dent_speed + 0.1f * closing, 9.0f), 0.0f });
+                        if (s.dent_speed > 1.5f) eng.cdmg_->hit(J, at, n, s.dent_speed, 0.0f, prop_break::spec(P.it.kind).name);
                     }
                     const float shove=s.piece_v*transfer;
                     const auto tang=relative-n*closing;
@@ -1613,7 +1618,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                     const glm::vec3 v=glm::vec3(pv.x,0.f,pv.z)+n*shove+tang*drag+glm::vec3(0,.25f+.04f*shove,0);
                     const glm::vec3 spin=twist*std::min(shove/inertia,18.f/std::max(.01f,glm::length(twist)));
                     xf[3]+=glm::vec4(n*.12f+glm::vec3(0,.03f,0),0.f);
-                    RoadBreakState::launch(*this, P, v, spin,false,secondary);
+                    RoadBreakState::launch(eng, P, v, spin,false,secondary);
                     cooldown = 0.3f; P.moved = true;
                     ++R.n_car;
                     if (log_on()) log::infof("[break] the car (%.0f kg) knocked a lying %s on at %.1f m/s (%.0f km/h): the car keeps %.2f m/s less, the piece leaves at %.1f m/s",
@@ -1630,7 +1635,7 @@ void VulkanEngine::rbreak_tick(float dt) {
         const uint32_t id = prop_break::session().car_cleared()[q];
         if (std::find(R.keep_clear.begin(), R.keep_clear.end(), id) != R.keep_clear.end()) continue;
         prop_break::session().set_car_clear(id, false);
-        if (jeep_ && prop_break::session().phase(id) != Phase::Fallen) jeep_->obst_sig = ~size_t(0);
+        if (eng.jeep_ && prop_break::session().phase(id) != Phase::Fallen) eng.jeep_->obst_sig = ~size_t(0);
     }
 
     // ---- the pieces
@@ -1643,40 +1648,40 @@ void VulkanEngine::rbreak_tick(float dt) {
         for (auto& cooldown:P.knock_t) cooldown=std::max(0.f,cooldown-dt);
         prop_break::State& st = prop_break::session().at(P.id);
         P.right_prev=P.remains.right;
-        if (P.right_body && physics_) {
+        if (P.right_body && eng.physics_) {
             glm::mat4 m(1.f);
-            if (physics_->get_body_world_matrix(P.right_body,m) && std::isfinite(m[3].x+m[3].y+m[3].z)) {
+            if (eng.physics_->get_body_world_matrix(P.right_body,m) && std::isfinite(m[3].x+m[3].y+m[3].z)) {
                 P.remains.right=m;
                 P.moved=true;
             }
             const auto p=glm::vec3(P.remains.right[3]);
             const float floor=ground(p.x,p.z);
             const bool below=p.y<floor-2.f;
-            if (below || P.t>20.f || (P.t>.5f && !physics_->is_body_active(P.right_body))) {
+            if (below || P.t>20.f || (P.t>.5f && !eng.physics_->is_body_active(P.right_body))) {
                 if (below) P.remains.right[3].y=floor+.1f;
-                physics_->remove_body(P.right_body);
+                eng.physics_->remove_body(P.right_body);
                 P.right_body=0;
-                if (!P.body) R.release_ground(P,physics_.get());
+                if (!P.body) R.release_ground(P,eng.physics_.get());
             }
         }
         if (P.body || P.right_body) P.t+=dt;
-        if (P.body && physics_) {
+        if (P.body && eng.physics_) {
             glm::mat4 m;
-            if (physics_->get_body_world_matrix(P.body, m) && std::isfinite(m[3].x + m[3].y + m[3].z)) { P.xf = m; P.moved = true; }
+            if (eng.physics_->get_body_world_matrix(P.body, m) && std::isfinite(m[3].x + m[3].y + m[3].z)) { P.xf = m; P.moved = true; }
             const glm::vec3 p(P.xf[3]);
             const float g = ground(p.x, p.z);
             const bool below = p.y < g - 2.0f;
-            if ((!physics_->is_body_active(P.body) && P.t > 0.5f) || P.t > 20.0f || below) {
+            if ((!eng.physics_->is_body_active(P.body) && P.t > 0.5f) || P.t > 20.0f || below) {
                 // come to rest (or through the ground: laid on it where it went through)
                 if (below) P.xf[3].y = g + 0.1f;
-                physics_->remove_body(P.body); P.body = 0;
-                if (!P.right_body) R.release_ground(P,physics_.get());
+                eng.physics_->remove_body(P.body); P.body = 0;
+                if (!P.right_body) R.release_ground(P,eng.physics_.get());
                 prop_break::session().rest(P.id, glm::vec3(P.xf[3]), glm::normalize(glm::quat_cast(glm::mat3(P.xf))));
-                if (net_ && net_->role()==net::Role::Host) {
+                if (eng.net_ && eng.net_->role()==net::Role::Host) {
                     net::Event e{};
-                    e.kind=net::Event::PropBreak; e.from=net_->id(); e.to=P.id|net::kRestFlag;
+                    e.kind=net::Event::PropBreak; e.from=eng.net_->id(); e.to=P.id|net::kRestFlag;
                     net::write_pose(e,st.rest_p,st.rest_q);
-                    net_->send_event(e);
+                    eng.net_->send_event(e);
                 }
                 if (log_on()) log::infof("[break] %s %u came to rest after %.1f s, %.1f m from where it stood", prop_break::spec(P.it.kind).name, P.id, double(P.t), double(glm::distance(glm::vec3(P.xf[3]), P.it.o)));
             }
@@ -1699,9 +1704,9 @@ void VulkanEngine::rbreak_tick(float dt) {
         // far: freed (the session keeps it); a moving one stops where it is
         const glm::vec3 p(P.xf[3]);
         if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(eye.x, eye.z)) > kKeep) {
-            if (P.body && physics_) { prop_break::session().rest(P.id, p, glm::normalize(glm::quat_cast(glm::mat3(P.xf)))); physics_->remove_body(P.body); }
-            R.retire_split(P,physics_.get());
-            R.release_ground(P,physics_.get());
+            if (P.body && eng.physics_) { prop_break::session().rest(P.id, p, glm::normalize(glm::quat_cast(glm::mat3(P.xf)))); eng.physics_->remove_body(P.body); }
+            R.retire_split(P,eng.physics_.get());
+            R.release_ground(P,eng.physics_.get());
             if (!P.parts.empty()) R.retired.emplace_back(12, std::move(P.parts));
             R.pieces.erase(R.pieces.begin() + std::ptrdiff_t(i));
             changed = true;
@@ -1715,7 +1720,7 @@ void VulkanEngine::rbreak_tick(float dt) {
             auto append=[&](auto& meshes) {
                 for (auto& lm:meshes) {
                     if (lm.idx.empty()) continue;
-                    CastleMeshGpu g=make_mesh_part(lm);
+                    CastleMeshGpu g=eng.sys<PackagesSys>().make_mesh_part(lm);
                     g.lod_levels=0;
                     parts.push_back(std::move(g));
                 }
@@ -1723,7 +1728,7 @@ void VulkanEngine::rbreak_tick(float dt) {
             append(lms);
             P.right_part=parts.size();
             append(right);
-            build_mesh_part_blas(parts);
+            eng.sys<PackagesSys>().build_mesh_part_blas(parts);
             if (!P.parts.empty()) R.retired.emplace_back(12, std::move(P.parts));
             P.parts = std::move(parts);
             R.hole_t = 0.1f;
@@ -1771,13 +1776,13 @@ void VulkanEngine::rbreak_tick(float dt) {
         R.remake.erase(std::unique(R.remake.begin(), R.remake.end()), R.remake.end());
         for (int ch : R.remake) {
             bool loaded = false;
-            for (const auto& c : hw_chunks_) loaded = loaded || c.first == ch;
+            for (const auto& c : eng.hw_chunks_) loaded = loaded || c.first == ch;
             if (loaded) hw_chunk_remake(ch);          // (not loaded: it is made without it when it is)
         }
         R.remake.clear();
     }
-    if (changed) ++hw_gen_;          // (the ray-tracing structure takes the pieces where they are now: rt.cpp)
-    if (log_on() && frame_number_ % 600 == 0 && !R.pieces.empty())
+    if (changed) ++eng.hw_gen_;          // (the ray-tracing structure takes the pieces where they are now: rt.cpp)
+    if (log_on() && eng.frame_number_ % 600 == 0 && !R.pieces.empty())
         log::infof("[break] %zu pieces drawn (%zu things touched this session, %zu fallen); breaks: %d by cars, %d by shots, %d by blasts, %d told by others",
                    R.pieces.size(), prop_break::session().size(), prop_break::session().fallen(), R.n_car, R.n_shot, R.n_blast, R.n_told);
 }
@@ -1797,7 +1802,7 @@ static impact_sparks::Mat struck_material(Kind k, int part) {
 
 // Clip the step before testing scenery and people beyond the shelter.
 // The impact itself waits until the nearer tests have had their turn.
-void VulkanEngine::shelter_trace(glm::vec3 from, glm::vec3 step, roadside::stops::Hit& hit) const {
+void RoadFurnitureSys::shelter_trace(glm::vec3 from, glm::vec3 step, roadside::stops::Hit& hit) const {
     if (off() || !globe::current().home || roadside::stops::items.empty()) return;
     const auto mid=from+step*.5f;
     const float reach=glm::length(step)*.5f+4.f;
@@ -1805,7 +1810,7 @@ void VulkanEngine::shelter_trace(glm::vec3 from, glm::vec3 step, roadside::stops
         if (roadside::stops::standing(it.id))
             roadside::stops::consider(hit,it.id,frame_of(it),from,step);
     });
-    if (rbreak_) for (const auto& p:rbreak_->pieces) {
+    if (eng.rbreak_) for (const auto& p:eng.rbreak_->pieces) {
         if (prop_break::source_of(p.id)==Source::Shelter && glm::distance(mid,glm::vec3(p.xf[3]))<reach+2.f)
             roadside::stops::consider(hit,p.id,p.xf,from,step);
     }
@@ -1813,7 +1818,7 @@ void VulkanEngine::shelter_trace(glm::vec3 from, glm::vec3 step, roadside::stops
 
 // A decal stays in the assembly frame across the handoff to a moving
 // physics body. Don't leave marks hanging in mid-air while it's streamed out.
-bool VulkanEngine::shelter_pose(uint32_t id, glm::mat4& world) const {
+bool RoadFurnitureSys::shelter_pose(uint32_t id, glm::mat4& world) const {
     if (!globe::current().home) return false;
     if (roadside::stops::standing(id)) {
         const auto* it=roadside::stops::find(id);
@@ -1821,7 +1826,7 @@ bool VulkanEngine::shelter_pose(uint32_t id, glm::mat4& world) const {
         world=frame_of(*it);
         return true;
     }
-    if (rbreak_) for (const auto& p:rbreak_->pieces) if (p.id==id) {
+    if (eng.rbreak_) for (const auto& p:eng.rbreak_->pieces) if (p.id==id) {
         world=p.xf;
         return true;
     }
@@ -1830,13 +1835,13 @@ bool VulkanEngine::shelter_pose(uint32_t id, glm::mat4& world) const {
 
 // A bolt's way since the last physics step (from a, along seg): the nearest breakable thing it meets before
 // t_best (0..1 of seg) - a post, a plate, a lamp's head, a loose piece. What it does to it; t_best is moved there.
-bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_t* mat, float scale, const roadside::stops::Hit& shelter_hit) {
+bool RoadFurnitureSys::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_t* mat, float scale, const roadside::stops::Hit& shelter_hit) {
     if (off() || !globe::current().home) return false;
-    if (!rbreak_) rbreak_ = new RoadBreakState();
-    RoadBreakState& R = *rbreak_;
+    if (!eng.rbreak_) eng.rbreak_ = new RoadBreakState();
+    RoadBreakState& R = *eng.rbreak_;
     const float len = glm::length(seg);
     if (len < 1e-5f) return false;
-    if (RoadBreakState::tyres_bolt(*this, a, seg, t_best, mat)) return true;      // (a tyre of the race track's walls: tyre_walls.cpp)
+    if (RoadBreakState::tyres_bolt(eng, a, seg, t_best, mat)) return true;      // (a tyre of the race track's walls: tyre_walls.cpp)
     // what is hit: thing, which part (0 post, 1 plate, 2 head, 3 a loose piece's box), where in its own frame
     // (the road's boxes the bolt was tested against first are thicker than the posts - a car's corner must not pass
     //  them between two steps: what is within 30 cm behind that is still this one's)
@@ -1896,10 +1901,10 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
             Decal d;
             d.shelter=hid;
             d.mark=bullet_mark::make(lp,shelter_hit.normal,ld,bullet_mark::Surface(shelter_hit.material),
-                                     scale,frand(spawn_rng_state_));
+                                     scale,frand(eng.spawn_rng_state_));
             // Don't project through a thin board onto the pane behind it.
             d.mark.y=shelter_hit.normal*.018f;
-            add_impact_decal(d);
+            eng.sys<CombatSys>().add_impact_decal(d);
         }
         if (log_on()) log::infof("[break] shelter %u %s hit at (%.3f %.3f %.3f), material %u",
             stop_damage::index(hid),stop_damage::mounts[stop_damage::part(hid)].name,
@@ -1911,14 +1916,14 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
     if (o.dark) {
         const int ch = roadside::road_chunk_of(hid);
         if (ch >= 0) R.remake.push_back(ch);
-        if (net_ && net_->role() != net::Role::Off && net_->role() != net::Role::Solo) {
+        if (eng.net_ && eng.net_->role() != net::Role::Off && eng.net_->role() != net::Role::Solo) {
             prop_break::Told t; t.id = hid; t.why = 3;
-            net::Event e{}; e.kind = net::Event::PropBreak; e.from = net_->id(); prop_break::pack(t, e.to, e.a, e.b, e.v); net_->send_event(e);
+            net::Event e{}; e.kind = net::Event::PropBreak; e.from = eng.net_->id(); prop_break::pack(t, e.to, e.a, e.b, e.v); eng.net_->send_event(e);
         }
         if (gpup::on()) {      // (its glass and the lamp's last light)
             gpup::Burst b; b.kind = gpup::Debris; b.count = 14; b.pos = a + seg * tb; b.pos_jit = glm::vec3(0.1f);
             b.vel = glm::vec3(0.0f, -1.0f, 0.0f) + wdir * 1.5f; b.cone = 0.9f; b.speed_jit = 0.6f; b.size = 0.012f; b.size_jit = 0.5f;
-            b.life = 2.0f; b.color = glm::vec3(0.75f, 0.78f, 0.80f); b.floor_y = sample_terrain_height(b.pos.x, b.pos.z);
+            b.life = 2.0f; b.color = glm::vec3(0.75f, 0.78f, 0.80f); b.floor_y = eng.sample_terrain_height(b.pos.x, b.pos.z);
             gpup::emit(b);
         }
         if (log_on()) log::infof("[break] lamp %u shot dark", hid);
@@ -1929,9 +1934,9 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
         prop_break::session().add_hole(hid, h);
     }
     if (st.phase == Phase::Fallen) {
-        if (P && physics_) {
+        if (P && eng.physics_) {
             const auto body=hit_right ? P->right_body:P->body;
-            if (body) physics_->apply_impulse(body,wdir*prop_break::kBullet*(shelter ? scale*scale : 1.f));
+            if (body) eng.physics_->apply_impulse(body,wdir*prop_break::kBullet*(shelter ? scale*scale : 1.f));
         }
         return true;
     }
@@ -1940,7 +1945,7 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
         const float m = prop_break::spec(k).mass;
         const glm::vec3 v = wdir * (prop_break::kBullet / m);
         const glm::vec3 flat = glm::normalize(glm::vec3(wdir.x, 0.0f, wdir.z) + glm::vec3(1e-4f));
-        RoadBreakState::fall(*this, hid, v, glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), flat) * 0.6f, 1, true, "shot through", a + seg*tb);
+        RoadBreakState::fall(eng, hid, v, glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), flat) * 0.6f, 1, true, "shot through", a + seg*tb);
         return true;
     }
     // a plate that swings: the sign stands loose from now on, kicked by the bullet about its foot and its post
@@ -1962,11 +1967,11 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
 }
 
 // A blast at `pos` of reach `radius`: what stands within it goes over, away from it - a lamp only close by.
-void VulkanEngine::rbreak_blast(glm::vec3 pos, float radius) {
+void RoadFurnitureSys::rbreak_blast(glm::vec3 pos, float radius) {
     if (off() || !globe::current().home || radius <= 0.0f) return;
-    RoadBreakState::tyres_blast(*this, pos, radius);      // (the race track's tyre walls: tyre_walls.cpp)
-    if (!rbreak_) rbreak_ = new RoadBreakState();
-    RoadBreakState& R = *rbreak_;
+    RoadBreakState::tyres_blast(eng, pos, radius);      // (the race track's tyre walls: tyre_walls.cpp)
+    if (!eng.rbreak_) eng.rbreak_ = new RoadBreakState();
+    RoadBreakState& R = *eng.rbreak_;
     R.scratch.clear();
     roadside::items_near(pos, radius * 1.2f, R.scratch);
     for (const roadside::Item& it : R.scratch) {
@@ -1981,40 +1986,40 @@ void VulkanEngine::rbreak_blast(glm::vec3 pos, float radius) {
         // (a blast's push grows with the face it meets and falls with the mass: up to 9 m/s for a light post)
         const float v = std::min(9.0f, 9.0f * s * std::sqrt(10.0f / std::max(prop_break::spec(it.kind).mass, 1.0f)) + 1.0f);
         ++R.n_blast;
-        RoadBreakState::fall(*this, it.id, away * v, glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(glm::vec3(away.x, 0.0f, away.z) + glm::vec3(1e-4f))) * (2.0f * s), 2, true, "a blast");
+        RoadBreakState::fall(eng, it.id, away * v, glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), glm::normalize(glm::vec3(away.x, 0.0f, away.z) + glm::vec3(1e-4f))) * (2.0f * s), 2, true, "a blast");
     }
 }
 
 // Another machine says something fell (or a lamp went dark): the same here, from how it left there.
-void VulkanEngine::rbreak_told(uint32_t to, const float* a, const float* b, float v, uint32_t from) {
+void RoadFurnitureSys::rbreak_told(uint32_t to, const float* a, const float* b, float v, uint32_t from) {
     if (off()) return;
-    if (net_ && from == net_->id()) return;
+    if (eng.net_ && from == eng.net_->id()) return;
     if (net::prop_rest(to)) {
         const uint32_t id=to & ~net::kRestFlag;
         glm::vec3 centre;
         glm::quat rotation;
-        if (!net_ || net_->role()!=net::Role::Client || !net::read_pose(a,b,v,centre,rotation) ||
+        if (!eng.net_ || eng.net_->role()!=net::Role::Client || !net::read_pose(a,b,v,centre,rotation) ||
             prop_break::session().phase(id)!=Phase::Fallen) return;
-        if (rbreak_ && physics_) for (auto& P:rbreak_->pieces) if (P.id==id) {
-            if (P.body) {physics_->remove_body(P.body); P.body=0;}
-            if (!P.right_body) rbreak_->release_ground(P,physics_.get());
+        if (eng.rbreak_ && eng.physics_) for (auto& P:eng.rbreak_->pieces) if (P.id==id) {
+            if (P.body) {eng.physics_->remove_body(P.body); P.body=0;}
+            if (!P.right_body) eng.rbreak_->release_ground(P,eng.physics_.get());
             break;
         }
         prop_break::session().rest(id,centre,rotation);
         if (log_on()) log::infof("[break] host rest %u at %.2f %.2f %.2f",id,double(centre.x),double(centre.y),double(centre.z));
         return;
     }
-    if (tyre_wall::is_tyre(to)) { RoadBreakState::tyres_told(*this, to, a, b, v, from); return; }      // (the tyre walls' word: tyre_walls.cpp)
+    if (tyre_wall::is_tyre(to)) { RoadBreakState::tyres_told(eng, to, a, b, v, from); return; }      // (the tyre walls' word: tyre_walls.cpp)
     if (prop_break::is_set(to)) {
-        if (!rbreak_) rbreak_ = new RoadBreakState();
-        if (roadside::apply_set(to,rbreak_->remake))
-            for (auto* c:jeep_all_) if (c) c->obst_sig=~size_t(0);
+        if (!eng.rbreak_) eng.rbreak_ = new RoadBreakState();
+        if (roadside::apply_set(to,eng.rbreak_->remake))
+            for (auto* c:eng.jeep_all_) if (c) c->obst_sig=~size_t(0);
         return;
     }
     prop_break::Told t;
     if (!prop_break::unpack(to, a, b, v, t)) return;
-    if (!rbreak_) rbreak_ = new RoadBreakState();
-    RoadBreakState& R = *rbreak_;
+    if (!eng.rbreak_) eng.rbreak_ = new RoadBreakState();
+    RoadBreakState& R = *eng.rbreak_;
     ++R.n_told;
     if (t.why == 3) {
         prop_break::State& st = prop_break::session().at(t.id);
@@ -2023,18 +2028,18 @@ void VulkanEngine::rbreak_told(uint32_t to, const float* a, const float* b, floa
     }
     // (on another chart, or far away, it is only noted: it falls here, unseen, and is brought back lying at its foot)
     roadside::Item it;
-    if (!globe::current().home || !roadside::item(t.id, it) || glm::distance(glm::vec2(it.o.x, it.o.z), glm::vec2(player_.eye_position().x, player_.eye_position().z)) > kKeep) {
+    if (!globe::current().home || !roadside::item(t.id, it) || glm::distance(glm::vec2(it.o.x, it.o.z), glm::vec2(eng.player_.eye_position().x, eng.player_.eye_position().z)) > kKeep) {
         if (prop_break::session().fall(t.id) && roadside::road_chunk_of(t.id) >= 0) R.remake.push_back(roadside::road_chunk_of(t.id));
-        walk_box_off(world_.aabbs, t.id, physics_.get(), lamp_lights_);
-        if (roadside::is_track(t.id)) for (JeepState* c : jeep_all_) if (c) c->obst_sig = ~size_t(0);
+        walk_box_off(eng.world_.aabbs, t.id, eng.physics_.get(), eng.lamp_lights_);
+        if (roadside::is_track(t.id)) for (JeepState* c : eng.jeep_all_) if (c) c->obst_sig = ~size_t(0);
         return;
     }
-    RoadBreakState::fall(*this, t.id, t.v, t.spin, t.why, false, "told by another machine",{},false,t.cut);
+    RoadBreakState::fall(eng, t.id, t.v, t.spin, t.why, false, "told by another machine",{},false,t.cut);
 }
 
 // A LATE JOINER (2026-12-05 review; engine/net/join_state.h, protocol 39): every Event PropBreak of the session was
 // before he came, so the host tells him what fell (and where it lies) and which lamps went dark.
-void VulkanEngine::rbreak_join_collect(join_state::Extra& x) const {
+void RoadFurnitureSys::rbreak_join_collect(join_state::Extra& x) const {
     prop_break::session().each([&](uint32_t id, const prop_break::State& st) {
         if (!prop_break::known_source(prop_break::source_of(id)) || (st.phase != prop_break::Phase::Fallen && !st.dark)) return;      // (the tyre walls are the host's: tyre_walls.cpp)
         join_state::Prop p; p.id = id; p.fallen = st.phase == prop_break::Phase::Fallen; p.dark = st.dark;
@@ -2045,15 +2050,15 @@ void VulkanEngine::rbreak_join_collect(join_state::Extra& x) const {
         if (id) x.props.push_back(join_state::Prop{id});
     });
 }
-void VulkanEngine::rbreak_join_apply(const join_state::Extra& x) {
+void RoadFurnitureSys::rbreak_join_apply(const join_state::Extra& x) {
     if (off() || x.props.empty()) return;
-    if (!rbreak_) rbreak_ = new RoadBreakState();
-    RoadBreakState& R = *rbreak_;
+    if (!eng.rbreak_) eng.rbreak_ = new RoadBreakState();
+    RoadBreakState& R = *eng.rbreak_;
     size_t fell = 0, dark = 0;
     for (const join_state::Prop& p : x.props) {
         if (prop_break::is_set(p.id)) {
             if (roadside::apply_set(p.id,R.remake))
-                for (auto* c:jeep_all_) if (c) c->obst_sig=~size_t(0);
+                for (auto* c:eng.jeep_all_) if (c) c->obst_sig=~size_t(0);
             continue;
         }
         if (!prop_break::known_source(prop_break::source_of(p.id))) continue;
@@ -2062,8 +2067,8 @@ void VulkanEngine::rbreak_join_apply(const join_state::Extra& x) {
             // (as one told far away: noted, its box out of the way, brought back lying where the host has it)
             if (p.rest_known && std::isfinite(p.p.x + p.p.y + p.p.z)) prop_break::session().rest(p.id, p.p, p.q);
             if (prop_break::session().fall(p.id)) { ++fell; if (ch >= 0) R.remake.push_back(ch); }
-            walk_box_off(world_.aabbs, p.id, physics_.get(), lamp_lights_);
-            if (roadside::is_track(p.id)) for (JeepState* c : jeep_all_) if (c) c->obst_sig = ~size_t(0);
+            walk_box_off(eng.world_.aabbs, p.id, eng.physics_.get(), eng.lamp_lights_);
+            if (roadside::is_track(p.id)) for (JeepState* c : eng.jeep_all_) if (c) c->obst_sig = ~size_t(0);
         } else if (p.dark) {
             prop_break::State& st = prop_break::session().at(p.id);
             if (!st.dark) { st.dark = true; ++dark; if (ch >= 0) R.remake.push_back(ch); }

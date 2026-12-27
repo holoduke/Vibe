@@ -14,6 +14,7 @@
 // voxel pixels.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/tower.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/voxel.h"
@@ -74,11 +75,11 @@ constexpr float kTowerCenterZ = 50.0f;
 
 } // namespace
 
-void VulkanEngine::init_voxel() {
+void TowerSys::init_voxel() {
     using namespace voxel;
 
     // ---- CPU side: build the procedural tower ----
-    voxel_->world = std::make_unique<VoxelWorld>();
+    eng.voxel_->world = std::make_unique<VoxelWorld>();
 
     // 8×24×8 bricks → 12.8 × 38.4 × 12.8 m. Slimmer footprint than the
     // original 12×18×12 + a stepped narrower upper turret on top, so
@@ -91,53 +92,53 @@ void VulkanEngine::init_voxel() {
     // so the bottom row of voxels embeds in the ground rather than floating.
     // Sample the four corners of the footprint and take the min so the tower
     // doesn't levitate over a sloped patch.
-    const float h0 = sample_terrain_height(-kTowerSizeX * 0.5f,
+    const float h0 = eng.sample_terrain_height(-kTowerSizeX * 0.5f,
                                             kTowerCenterZ - kTowerSizeZ * 0.5f);
-    const float h1 = sample_terrain_height( kTowerSizeX * 0.5f,
+    const float h1 = eng.sample_terrain_height( kTowerSizeX * 0.5f,
                                             kTowerCenterZ - kTowerSizeZ * 0.5f);
-    const float h2 = sample_terrain_height(-kTowerSizeX * 0.5f,
+    const float h2 = eng.sample_terrain_height(-kTowerSizeX * 0.5f,
                                             kTowerCenterZ + kTowerSizeZ * 0.5f);
-    const float h3 = sample_terrain_height( kTowerSizeX * 0.5f,
+    const float h3 = eng.sample_terrain_height( kTowerSizeX * 0.5f,
                                             kTowerCenterZ + kTowerSizeZ * 0.5f);
     const float base_y = std::min(std::min(h0, h1), std::min(h2, h3)) - 2.0f;
     glm::vec3 base_corner(-kTowerSizeX * 0.5f, base_y,
                           kTowerCenterZ - kTowerSizeZ * 0.5f);
     // Switched off for now ('voxel_tower_enabled' in the cfg brings it back).
-    if (rt_.voxel_tower_enabled) voxel_->world->add_procedural_tower(base_corner);
+    if (eng.rt_.voxel_tower_enabled) eng.voxel_->world->add_procedural_tower(base_corner);
     else {
         log::info("[voxel] destructible tower disabled");
-        voxel_->world.reset();
+        eng.voxel_->world.reset();
         // The world shaders still declare the voxel SSBOs (scene set,
         // bindings 24 / 25): give them a small dummy buffer. They never
         // read it - scene.voxel_origin.w stays 0 without a voxel world.
-        if (scene_desc_set_ != VK_NULL_HANDLE && !voxel_->dir_buffer) {
+        if (eng.scene_desc_set_ != VK_NULL_HANDLE && !eng.voxel_->dir_buffer) {
             VkBufferCreateInfo bci{};
             bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
             bci.size = 4608;                                  // >= one brick record
             bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
             VmaAllocationCreateInfo aci{};
             aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            if (vmaCreateBuffer(allocator_, &bci, &aci, &voxel_->dir_buffer, &voxel_->dir_alloc, nullptr) == VK_SUCCESS) {
-                VkDescriptorBufferInfo bi{ voxel_->dir_buffer, 0, VK_WHOLE_SIZE };
+            if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &eng.voxel_->dir_buffer, &eng.voxel_->dir_alloc, nullptr) == VK_SUCCESS) {
+                VkDescriptorBufferInfo bi{ eng.voxel_->dir_buffer, 0, VK_WHOLE_SIZE };
                 VkWriteDescriptorSet w[2]{};
                 w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                w[0].dstSet = scene_desc_set_; w[0].dstBinding = 24;
+                w[0].dstSet = eng.scene_desc_set_; w[0].dstBinding = 24;
                 w[0].descriptorCount = 1;
                 w[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
                 w[0].pBufferInfo = &bi;
                 w[1] = w[0];
                 w[1].dstBinding = 25;
-                vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
+                vkUpdateDescriptorSets(eng.device_, 2, w, 0, nullptr);
             }
         }
         return;
     }
 
-    const auto& bricks = voxel_->world->bricks();
-    const auto& shapes = voxel_->world->shapes();
+    const auto& bricks = eng.voxel_->world->bricks();
+    const auto& shapes = eng.voxel_->world->shapes();
     if (shapes.empty() || bricks.empty()) {
         log::error("[voxel] no shape/brick data produced; skipping init");
-        voxel_->world.reset();
+        eng.voxel_->world.reset();
         return;
     }
     const VoxelShape& s0 = shapes[0];
@@ -163,7 +164,7 @@ void VulkanEngine::init_voxel() {
             aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                         VMA_ALLOCATION_CREATE_MAPPED_BIT;
             VmaAllocationInfo ai{};
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
+            vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci,
                                      &staging, &staging_alloc, &ai),
                      tag);
             std::memcpy(ai.pMappedData, data, static_cast<size_t>(bytes));
@@ -181,17 +182,17 @@ void VulkanEngine::init_voxel() {
             };
             VmaAllocationCreateInfo aci{};
             aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
+            vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci,
                                      &out_buf, &out_alloc, nullptr),
                      tag);
         }
         // Copy staging → device.
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
+        vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_,
                                 [&](VkCommandBuffer cb) {
             VkBufferCopy region{0, 0, bytes};
             vkCmdCopyBuffer(cb, staging, out_buf, 1, &region);
         });
-        vmaDestroyBuffer(allocator_, staging, staging_alloc);
+        vmaDestroyBuffer(eng.allocator_, staging, staging_alloc);
     };
 
     // Brick atlas is host-mapped (not staged) so carves + chunk extraction
@@ -215,15 +216,15 @@ void VulkanEngine::init_voxel() {
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                     VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &voxel_->atlas_buffer, &voxel_->atlas_alloc, &ai),
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci,
+                                 &eng.voxel_->atlas_buffer, &eng.voxel_->atlas_alloc, &ai),
                  "voxel brick atlas");
         // Upload only the populated prefix; the rest stays uninitialised.
         const size_t init_bytes = bricks.size() * sizeof(voxel::BrickPayload);
         std::memcpy(ai.pMappedData, bricks.data(), init_bytes);
-        voxel_->atlas_mapped   = ai.pMappedData;
-        voxel_->atlas_bytes    = atlas_bytes;
-        voxel_->atlas_uploaded = static_cast<uint32_t>(bricks.size());
+        eng.voxel_->atlas_mapped   = ai.pMappedData;
+        eng.voxel_->atlas_bytes    = atlas_bytes;
+        eng.voxel_->atlas_uploaded = static_cast<uint32_t>(bricks.size());
     }
 
     // Directory: a single FLAT global array of `uint entries[]`. The main
@@ -245,23 +246,23 @@ void VulkanEngine::init_voxel() {
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                     VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &voxel_->dir_buffer, &voxel_->dir_alloc, &ai),
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci,
+                                 &eng.voxel_->dir_buffer, &eng.voxel_->dir_alloc, &ai),
                  "voxel shape directory");
         std::memcpy(ai.pMappedData, s0.directory.data(),
                     s0.directory.size() * sizeof(uint32_t));
-        voxel_->dir_mapped   = ai.pMappedData;
-        voxel_->dir_bytes    = dir_bytes;
-        voxel_->dir_uploaded   = static_cast<uint32_t>(s0.directory.size());
-        voxel_->dir_next_shape = 1;   // shape 0 (main) is already uploaded
+        eng.voxel_->dir_mapped   = ai.pMappedData;
+        eng.voxel_->dir_bytes    = dir_bytes;
+        eng.voxel_->dir_uploaded   = static_cast<uint32_t>(s0.directory.size());
+        eng.voxel_->dir_next_shape = 1;   // shape 0 (main) is already uploaded
     }
 
     log::infof("[voxel] GPU pools: atlas cap=%llu KB (%u bricks live), "
                "dir cap=%llu KB (%u entries live)",
                (unsigned long long)(atlas_bytes / 1024),
-               voxel_->atlas_uploaded,
+               eng.voxel_->atlas_uploaded,
                (unsigned long long)(dir_bytes  / 1024),
-               voxel_->dir_uploaded);
+               eng.voxel_->dir_uploaded);
 
     // ---- Camera UBO (host-mapped, per-frame memcpy) ----
     {
@@ -278,10 +279,10 @@ void VulkanEngine::init_voxel() {
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                     VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &voxel_->camera_ubo, &voxel_->camera_alloc, &ai),
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci,
+                                 &eng.voxel_->camera_ubo, &eng.voxel_->camera_alloc, &ai),
                  "voxel camera ubo");
-        voxel_->camera_mapped = ai.pMappedData;
+        eng.voxel_->camera_mapped = ai.pMappedData;
     }
 
     // ---- Descriptor set layout ----
@@ -309,8 +310,8 @@ void VulkanEngine::init_voxel() {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .bindingCount = 4, .pBindings = b,
         };
-        vk_check(vkCreateDescriptorSetLayout(device_, &dlci, nullptr,
-                                              &voxel_->desc_set_layout),
+        vk_check(vkCreateDescriptorSetLayout(eng.device_, &dlci, nullptr,
+                                              &eng.voxel_->desc_set_layout),
                  "voxel desc set layout");
     }
 
@@ -322,27 +323,27 @@ void VulkanEngine::init_voxel() {
         pc.size = sizeof(VoxelPushConstants);
         VkPipelineLayoutCreateInfo plci{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-            .setLayoutCount = 1, .pSetLayouts = &voxel_->desc_set_layout,
+            .setLayoutCount = 1, .pSetLayouts = &eng.voxel_->desc_set_layout,
             .pushConstantRangeCount = 1, .pPushConstantRanges = &pc,
         };
-        vk_check(vkCreatePipelineLayout(device_, &plci, nullptr,
-                                         &voxel_->pipeline_layout),
+        vk_check(vkCreatePipelineLayout(eng.device_, &plci, nullptr,
+                                         &eng.voxel_->pipeline_layout),
                  "voxel pipeline layout");
     }
 
     // ---- Pipeline ----
     {
         std::string sd = VIBE_SHADER_DIR;
-        voxel_->vert_module = vkpipe::load_shader_module(device_, sd + "/voxel.vert.spv");
-        voxel_->frag_module = vkpipe::load_shader_module(device_, sd + "/voxel.frag.spv");
+        eng.voxel_->vert_module = vkpipe::load_shader_module(eng.device_, sd + "/voxel.vert.spv");
+        eng.voxel_->frag_module = vkpipe::load_shader_module(eng.device_, sd + "/voxel.frag.spv");
 
         vkpipe::GraphicsPipelineConfig cfg{};
-        cfg.vert = voxel_->vert_module;
-        cfg.frag = voxel_->frag_module;
-        cfg.layout = voxel_->pipeline_layout;
-        cfg.color_formats = { scene_color_format_, motion_vec_format_,
-                              gbuffer0_format_,    gbuffer1_format_ };
-        cfg.depth_format = depth_format_;
+        cfg.vert = eng.voxel_->vert_module;
+        cfg.frag = eng.voxel_->frag_module;
+        cfg.layout = eng.voxel_->pipeline_layout;
+        cfg.color_formats = { eng.scene_color_format_, eng.motion_vec_format_,
+                              eng.gbuffer0_format_,    eng.gbuffer1_format_ };
+        cfg.depth_format = eng.depth_format_;
         cfg.depth_test = true;
         cfg.depth_write = true;
         cfg.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
@@ -357,7 +358,7 @@ void VulkanEngine::init_voxel() {
         // No vertex buffer — vertex shader derives corners from gl_VertexIndex.
         cfg.vbindings.clear();
         cfg.vattrs.clear();
-        voxel_->pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+        eng.voxel_->pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg);
     }
 
     // ---- Descriptor pool + set + write ----
@@ -373,33 +374,33 @@ void VulkanEngine::init_voxel() {
             .maxSets = 1,
             .poolSizeCount = 3, .pPoolSizes = sizes,
         };
-        vk_check(vkCreateDescriptorPool(device_, &pci, nullptr,
-                                         &voxel_->desc_pool),
+        vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr,
+                                         &eng.voxel_->desc_pool),
                  "voxel desc pool");
 
         VkDescriptorSetAllocateInfo dsai{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-            .descriptorPool = voxel_->desc_pool,
-            .descriptorSetCount = 1, .pSetLayouts = &voxel_->desc_set_layout,
+            .descriptorPool = eng.voxel_->desc_pool,
+            .descriptorSetCount = 1, .pSetLayouts = &eng.voxel_->desc_set_layout,
         };
-        vk_check(vkAllocateDescriptorSets(device_, &dsai, &voxel_->desc_set),
+        vk_check(vkAllocateDescriptorSets(eng.device_, &dsai, &eng.voxel_->desc_set),
                  "voxel alloc desc set");
 
-        VkDescriptorBufferInfo ubo_bi  { voxel_->camera_ubo,   0, VK_WHOLE_SIZE };
-        VkDescriptorBufferInfo atlas_bi{ voxel_->atlas_buffer, 0, VK_WHOLE_SIZE };
-        VkDescriptorBufferInfo dir_bi  { voxel_->dir_buffer,   0, VK_WHOLE_SIZE };
+        VkDescriptorBufferInfo ubo_bi  { eng.voxel_->camera_ubo,   0, VK_WHOLE_SIZE };
+        VkDescriptorBufferInfo atlas_bi{ eng.voxel_->atlas_buffer, 0, VK_WHOLE_SIZE };
+        VkDescriptorBufferInfo dir_bi  { eng.voxel_->dir_buffer,   0, VK_WHOLE_SIZE };
         // Bricks078 lives at albedo index 1 (see init_textures specs[]). If
         // that ever drops below 2, the fallback writes the first available
         // albedo so the shader still gets a real texture.
         const int wall_idx = (kFileTextureCount > 1) ? 1 : 0;
         VkDescriptorImageInfo wall_ii{
-            .sampler     = texture_sampler_,
-            .imageView   = albedo_textures_[wall_idx].view,
+            .sampler     = eng.texture_sampler_,
+            .imageView   = eng.albedo_textures_[wall_idx].view,
             .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         };
         VkWriteDescriptorSet w[4]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[0].dstSet = voxel_->desc_set; w[0].dstBinding = 0;
+        w[0].dstSet = eng.voxel_->desc_set; w[0].dstBinding = 0;
         w[0].descriptorCount = 1;
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         w[0].pBufferInfo = &ubo_bi;
@@ -415,7 +416,7 @@ void VulkanEngine::init_voxel() {
         w[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w[3].pBufferInfo = nullptr;
         w[3].pImageInfo  = &wall_ii;
-        vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 4, w, 0, nullptr);
     }
 
     // ---- Session B: also bind the brick atlas + directory into the
@@ -423,19 +424,19 @@ void VulkanEngine::init_voxel() {
     // shadow + GI rays can DDA-march the same buffers. init_voxel runs
     // after init_descriptors + write_scene_descriptors_once, so the set
     // exists; we just fill the two trailing bindings here.
-    if (scene_desc_set_ != VK_NULL_HANDLE) {
-        VkDescriptorBufferInfo atlas_bi{ voxel_->atlas_buffer, 0, VK_WHOLE_SIZE };
-        VkDescriptorBufferInfo dir_bi  { voxel_->dir_buffer,   0, VK_WHOLE_SIZE };
+    if (eng.scene_desc_set_ != VK_NULL_HANDLE) {
+        VkDescriptorBufferInfo atlas_bi{ eng.voxel_->atlas_buffer, 0, VK_WHOLE_SIZE };
+        VkDescriptorBufferInfo dir_bi  { eng.voxel_->dir_buffer,   0, VK_WHOLE_SIZE };
         VkWriteDescriptorSet w[2]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[0].dstSet = scene_desc_set_; w[0].dstBinding = 24;
+        w[0].dstSet = eng.scene_desc_set_; w[0].dstBinding = 24;
         w[0].descriptorCount = 1;
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         w[0].pBufferInfo = &atlas_bi;
         w[1] = w[0];
         w[1].dstBinding = 25;
         w[1].pBufferInfo = &dir_bi;
-        vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 2, w, 0, nullptr);
     }
 
     // ---- Session C: build collision (player AABBs + Jolt static body) ----
@@ -444,48 +445,48 @@ void VulkanEngine::init_voxel() {
     log::info("[voxel] init complete — tower live, 1 shape, 1 pipeline");
 }
 
-void VulkanEngine::rebuild_voxel_collision() {
-    if (!voxel_->world || voxel_->world->shapes().empty()) return;
+void TowerSys::rebuild_voxel_collision() {
+    if (!eng.voxel_->world || eng.voxel_->world->shapes().empty()) return;
     std::vector<voxel::CollisionBox> boxes;
-    voxel_->world->build_collision_boxes(0, boxes);
+    eng.voxel_->world->build_collision_boxes(0, boxes);
 
     // Player kinematic collision (game::collision AABBs). Rebuilt wholesale;
     // rebuild_tick_aabbs appends these to the static prefix each frame.
-    voxel_->collision_aabbs.clear();
-    voxel_->collision_aabbs.reserve(boxes.size());
+    eng.voxel_->collision_aabbs.clear();
+    eng.voxel_->collision_aabbs.reserve(boxes.size());
     for (const auto& b : boxes) {
-        voxel_->collision_aabbs.push_back(
+        eng.voxel_->collision_aabbs.push_back(
             collision::AABB{ b.center - b.half, b.center + b.half });
     }
 
     // Projectile collision: one Jolt StaticCompound body.
-    if (physics_) {
+    if (eng.physics_) {
         std::vector<PhysicsWorld::StaticBox> jb;
         jb.reserve(boxes.size());
         for (const auto& b : boxes) jb.push_back({ b.center, b.half });
-        physics_->set_voxel_collision(jb.data(), jb.size());
+        eng.physics_->set_voxel_collision(jb.data(), jb.size());
     }
 }
 
-void VulkanEngine::flush_voxel_brick_(uint32_t slot) {
-    if (!voxel_->atlas_mapped) return;
-    const voxel::BrickPayload& bp = voxel_->world->brick(slot);
+void TowerSys::flush_voxel_brick_(uint32_t slot) {
+    if (!eng.voxel_->atlas_mapped) return;
+    const voxel::BrickPayload& bp = eng.voxel_->world->brick(slot);
     size_t off = static_cast<size_t>(slot) * sizeof(voxel::BrickPayload);
-    if (off + sizeof(voxel::BrickPayload) > voxel_->atlas_bytes) return;
-    std::memcpy(static_cast<char*>(voxel_->atlas_mapped) + off,
+    if (off + sizeof(voxel::BrickPayload) > eng.voxel_->atlas_bytes) return;
+    std::memcpy(static_cast<char*>(eng.voxel_->atlas_mapped) + off,
                 &bp, sizeof(voxel::BrickPayload));
     // Flush just this brick's range (non-coherent memory). Cheap vs the
     // whole-atlas flush we used to do every carve.
-    vmaFlushAllocation(allocator_, voxel_->atlas_alloc, off,
+    vmaFlushAllocation(eng.allocator_, eng.voxel_->atlas_alloc, off,
                        sizeof(voxel::BrickPayload));
 }
 
-void VulkanEngine::flush_voxel_bricks_batched_(const std::vector<uint32_t>& slots) {
+void TowerSys::flush_voxel_bricks_batched_(const std::vector<uint32_t>& slots) {
     // Batched memcpy + single vmaFlushAllocation across the [min,max] slot
     // range. One driver call instead of N. Wasted flush bytes for unmodified
     // bricks inside the range are cheap (non-coherent memory; flush is a
     // CPU-side cache line writeback, not a GPU upload).
-    if (!voxel_->atlas_mapped || slots.empty()) return;
+    if (!eng.voxel_->atlas_mapped || slots.empty()) return;
     uint32_t mn = slots.front(), mx = slots.front();
     for (uint32_t s : slots) {
         if (s < mn) mn = s;
@@ -494,23 +495,23 @@ void VulkanEngine::flush_voxel_bricks_batched_(const std::vector<uint32_t>& slot
         // in the range as-is. A whole-range memcpy would also work since the
         // host mirror IS authoritative, but per-slot is symmetric with the
         // single-brick path.
-        const voxel::BrickPayload& bp = voxel_->world->brick(s);
+        const voxel::BrickPayload& bp = eng.voxel_->world->brick(s);
         size_t off = static_cast<size_t>(s) * sizeof(voxel::BrickPayload);
-        if (off + sizeof(voxel::BrickPayload) > voxel_->atlas_bytes) continue;
-        std::memcpy(static_cast<char*>(voxel_->atlas_mapped) + off,
+        if (off + sizeof(voxel::BrickPayload) > eng.voxel_->atlas_bytes) continue;
+        std::memcpy(static_cast<char*>(eng.voxel_->atlas_mapped) + off,
                     &bp, sizeof(voxel::BrickPayload));
     }
     size_t off0 = static_cast<size_t>(mn) * sizeof(voxel::BrickPayload);
     size_t bytes = static_cast<size_t>(mx - mn + 1) * sizeof(voxel::BrickPayload);
-    if (off0 + bytes > voxel_->atlas_bytes)
-        bytes = voxel_->atlas_bytes - off0;
-    vmaFlushAllocation(allocator_, voxel_->atlas_alloc, off0, bytes);
+    if (off0 + bytes > eng.voxel_->atlas_bytes)
+        bytes = eng.voxel_->atlas_bytes - off0;
+    vmaFlushAllocation(eng.allocator_, eng.voxel_->atlas_alloc, off0, bytes);
 }
 
-int VulkanEngine::apply_voxel_carve(int shape_idx, glm::vec3 world_center,
+int TowerSys::apply_voxel_carve(int shape_idx, glm::vec3 world_center,
                                     float radius) {
-    if (!voxel_->world || shape_idx < 0 ||
-        shape_idx >= (int)voxel_->world->shapes().size()) return 0;
+    if (!eng.voxel_->world || shape_idx < 0 ||
+        shape_idx >= (int)eng.voxel_->world->shapes().size()) return 0;
 
     // For falling chunks (shape_idx > 0), the carve point is in world space
     // but carve_sphere works in shape-local. Compute the chunk's CURRENT
@@ -518,13 +519,13 @@ int VulkanEngine::apply_voxel_carve(int shape_idx, glm::vec3 world_center,
     // into shape-local, then translate back by the shape's recorded
     // origin_world (since carve_sphere subtracts that out internally).
     glm::vec3 carve_pos = world_center;
-    if (shape_idx > 0 && physics_) {
-        for (const auto& ch : voxel_->chunks) {
+    if (shape_idx > 0 && eng.physics_) {
+        for (const auto& ch : eng.voxel_->chunks) {
             if (ch.shape_index != shape_idx) continue;
             glm::mat4 body_world;
-            if (!physics_->get_body_world_matrix_h(ch.jolt_handle, body_world))
+            if (!eng.physics_->get_body_world_matrix_h(ch.jolt_handle, body_world))
                 return 0;
-            const auto& s = voxel_->world->shapes()[shape_idx];
+            const auto& s = eng.voxel_->world->shapes()[shape_idx];
             glm::vec3 half = 0.5f * glm::vec3(s.dim_bricks[0],
                                               s.dim_bricks[1],
                                               s.dim_bricks[2]) * voxel::kBrickSize;
@@ -547,44 +548,44 @@ int VulkanEngine::apply_voxel_carve(int shape_idx, glm::vec3 world_center,
     // The expensive collapse + collision rebuild are deferred to
     // process_voxel_updates (debounced) so rapid fire never stalls a frame.
     std::vector<uint32_t> dirty;
-    int removed = voxel_->world->carve_sphere(shape_idx, carve_pos, radius, dirty);
+    int removed = eng.voxel_->world->carve_sphere(shape_idx, carve_pos, radius, dirty);
     if (removed == 0) return 0;
     flush_voxel_bricks_batched_(dirty);
-    voxel_->update_pending = true;
-    voxel_->removed_accum += removed;
+    eng.voxel_->update_pending = true;
+    eng.voxel_->removed_accum += removed;
     // Mark this shape dirty (dedupe).
     bool already = false;
-    for (int s : voxel_->dirty_shapes) if (s == shape_idx) { already = true; break; }
-    if (!already) voxel_->dirty_shapes.push_back(shape_idx);
+    for (int s : eng.voxel_->dirty_shapes) if (s == shape_idx) { already = true; break; }
+    if (!already) eng.voxel_->dirty_shapes.push_back(shape_idx);
     return removed;
 }
 
-void VulkanEngine::upload_voxel_growth_() {
+void TowerSys::upload_voxel_growth_() {
     // Push any newly-allocated bricks (slot ≥ voxel_->atlas_uploaded) to the
     // host-mapped atlas, and any newly-claimed directory entries (offset ≥
     // voxel_->dir_uploaded) to the host-mapped dir buffer. Both are bounded
     // memcpys + a single vmaFlushAllocation each — cheap.
-    if (!voxel_->world) return;
-    if (voxel_->atlas_mapped) {
-        uint32_t target = voxel_->world->brick_pool_size();
-        if (target > voxel_->atlas_uploaded) {
-            const auto& bricks = voxel_->world->bricks();
+    if (!eng.voxel_->world) return;
+    if (eng.voxel_->atlas_mapped) {
+        uint32_t target = eng.voxel_->world->brick_pool_size();
+        if (target > eng.voxel_->atlas_uploaded) {
+            const auto& bricks = eng.voxel_->world->bricks();
             if (target > kVoxelAtlasCapacityBricks) {
                 target = kVoxelAtlasCapacityBricks;     // bound to capacity
                 log::error("[voxel] brick atlas capacity exceeded — chunks dropped");
             }
-            size_t off = size_t(voxel_->atlas_uploaded) * sizeof(voxel::BrickPayload);
-            size_t cnt = size_t(target - voxel_->atlas_uploaded)
+            size_t off = size_t(eng.voxel_->atlas_uploaded) * sizeof(voxel::BrickPayload);
+            size_t cnt = size_t(target - eng.voxel_->atlas_uploaded)
                        * sizeof(voxel::BrickPayload);
-            std::memcpy((char*)voxel_->atlas_mapped + off,
-                        bricks.data() + voxel_->atlas_uploaded, cnt);
-            vmaFlushAllocation(allocator_, voxel_->atlas_alloc, off, cnt);
-            voxel_->atlas_uploaded = target;
+            std::memcpy((char*)eng.voxel_->atlas_mapped + off,
+                        bricks.data() + eng.voxel_->atlas_uploaded, cnt);
+            vmaFlushAllocation(eng.allocator_, eng.voxel_->atlas_alloc, off, cnt);
+            eng.voxel_->atlas_uploaded = target;
         }
     }
-    if (voxel_->dir_mapped) {
-        uint32_t target = voxel_->world->total_directory_size();
-        if (target > voxel_->dir_uploaded) {
+    if (eng.voxel_->dir_mapped) {
+        uint32_t target = eng.voxel_->world->total_directory_size();
+        if (target > eng.voxel_->dir_uploaded) {
             if (target > kVoxelDirCapacityEntries) {
                 target = kVoxelDirCapacityEntries;
                 log::error("[voxel] directory capacity exceeded — chunks dropped");
@@ -593,26 +594,26 @@ void VulkanEngine::upload_voxel_growth_() {
             // voxel_->dir_next_shape). Old code re-scanned every shape ever
             // created on each collapse — cost grew linearly with session-
             // long debris history.
-            const auto& shapes = voxel_->world->shapes();
-            for (size_t si = voxel_->dir_next_shape; si < shapes.size(); ++si) {
+            const auto& shapes = eng.voxel_->world->shapes();
+            for (size_t si = eng.voxel_->dir_next_shape; si < shapes.size(); ++si) {
                 const auto& s = shapes[si];
                 size_t off = size_t(s.dir_base) * sizeof(uint32_t);
                 size_t bytes = s.directory.size() * sizeof(uint32_t);
-                if (off + bytes > size_t(voxel_->dir_bytes)) continue;
-                std::memcpy((char*)voxel_->dir_mapped + off,
+                if (off + bytes > size_t(eng.voxel_->dir_bytes)) continue;
+                std::memcpy((char*)eng.voxel_->dir_mapped + off,
                             s.directory.data(), bytes);
-                vmaFlushAllocation(allocator_, voxel_->dir_alloc, off, bytes);
+                vmaFlushAllocation(eng.allocator_, eng.voxel_->dir_alloc, off, bytes);
             }
-            voxel_->dir_next_shape = static_cast<uint32_t>(shapes.size());
-            voxel_->dir_uploaded   = target;
+            eng.voxel_->dir_next_shape = static_cast<uint32_t>(shapes.size());
+            eng.voxel_->dir_uploaded   = target;
         }
     }
 }
 
-void VulkanEngine::process_voxel_updates(float dt) {
-    if (!voxel_->world || voxel_->world->shapes().empty()) return;
-    if (voxel_->collapse_cd  > 0.0f) voxel_->collapse_cd  -= dt;
-    if (voxel_->collision_cd > 0.0f) voxel_->collision_cd -= dt;
+void TowerSys::process_voxel_updates(float dt) {
+    if (!eng.voxel_->world || eng.voxel_->world->shapes().empty()) return;
+    if (eng.voxel_->collapse_cd  > 0.0f) eng.voxel_->collapse_cd  -= dt;
+    if (eng.voxel_->collision_cd > 0.0f) eng.voxel_->collision_cd -= dt;
 
     // Tick chunk lifetime each frame regardless of pending state. A chunk
     // despawns when EITHER its TTL hits zero (hard cap) or Jolt has put
@@ -621,20 +622,20 @@ void VulkanEngine::process_voxel_updates(float dt) {
     // The age gate replaces a magic-number TTL threshold (was `ttl < 6.5f`,
     // which silently broke if the initial TTL was changed).
     constexpr float kMinAgeBeforeSleepCull = 1.0f;   // seconds
-    for (auto it = voxel_->chunks.begin(); it != voxel_->chunks.end(); ) {
+    for (auto it = eng.voxel_->chunks.begin(); it != eng.voxel_->chunks.end(); ) {
         it->ttl -= dt;
         it->age += dt;
-        const bool active = physics_ &&
-                            physics_->is_body_active_h(it->jolt_handle);
+        const bool active = eng.physics_ &&
+                            eng.physics_->is_body_active_h(it->jolt_handle);
         const bool slept = it->age >= kMinAgeBeforeSleepCull && !active;
         if (it->ttl <= 0.0f || slept) {
-            if (physics_) physics_->remove_body(it->body_id);
-            voxel_->world->drop_shape(it->shape_index);
-            it = voxel_->chunks.erase(it);
+            if (eng.physics_) eng.physics_->remove_body(it->body_id);
+            eng.voxel_->world->drop_shape(it->shape_index);
+            it = eng.voxel_->chunks.erase(it);
         } else { ++it; }
     }
 
-    if (!voxel_->update_pending) return;
+    if (!eng.voxel_->update_pending) return;
 
     // Collapse (the ~20 ms BFS) only when enough has been carved to plausibly
     // disconnect a chunk, and rate-limited — a single bullet hole never pays
@@ -642,14 +643,14 @@ void VulkanEngine::process_voxel_updates(float dt) {
     // structural check; each detached connected component falls as its own
     // VOXEL CHUNK (own shape, own brick atlas slice, own Jolt body).
     bool collapsed = false;
-    if (voxel_->removed_accum >= 3000 && voxel_->collapse_cd <= 0.0f) {
-        voxel_->removed_accum = 0;
-        voxel_->collapse_cd   = 0.25f;
+    if (eng.voxel_->removed_accum >= 3000 && eng.voxel_->collapse_cd <= 0.0f) {
+        eng.voxel_->removed_accum = 0;
+        eng.voxel_->collapse_cd   = 0.25f;
         collapsed = true;
 
         std::vector<uint32_t> main_dirty;
         std::vector<voxel::VoxelWorld::ChunkOut> chunks;
-        voxel_->world->collapse_into_chunks(0, 8, chunks, main_dirty);
+        eng.voxel_->world->collapse_into_chunks(0, 8, chunks, main_dirty);
         // Flush the main shape's cleared voxels (batched).
         flush_voxel_bricks_batched_(main_dirty);
         // Push the new chunks' bricks + directories to the GPU buffers.
@@ -659,7 +660,7 @@ void VulkanEngine::process_voxel_updates(float dt) {
         // to the chunk's bounding extent). Each chunk's voxel structure is
         // preserved in its own VoxelShape; voxel.frag draws it at the body's
         // pose, so it READS as a falling voxel piece (not a smooth log).
-        if (physics_ && !chunks.empty()) {
+        if (eng.physics_ && !chunks.empty()) {
             constexpr size_t kMaxChunks = 24;
             const size_t n = std::min(chunks.size(), kMaxChunks);
             for (size_t i = 0; i < n; ++i) {
@@ -670,27 +671,27 @@ void VulkanEngine::process_voxel_updates(float dt) {
                 // visual gain — drop the shape entry, don't spawn.
                 float vol = 8.0f * he.x * he.y * he.z;
                 if (std::min({he.x, he.y, he.z}) < 0.05f || vol < 0.001f) {
-                    voxel_->world->drop_shape(chunks[i].shape_index);
+                    eng.voxel_->world->drop_shape(chunks[i].shape_index);
                     continue;
                 }
-                uint32_t id = physics_->add_dynamic_box(
+                uint32_t id = eng.physics_->add_dynamic_box(
                     chunks[i].center_world, he, glm::vec3(0.0f), 250.0f);
                 if (id == 0) {
-                    voxel_->world->drop_shape(chunks[i].shape_index);
+                    eng.voxel_->world->drop_shape(chunks[i].shape_index);
                     continue;
                 }
                 VoxelChunk vc{};
                 vc.shape_index = chunks[i].shape_index;
                 vc.body_id     = id;
-                vc.jolt_handle = physics_->handle_of(id);
+                vc.jolt_handle = eng.physics_->handle_of(id);
                 vc.ttl         = 9.0f;
-                voxel_->chunks.push_back(vc);
+                eng.voxel_->chunks.push_back(vc);
             }
             // Drop any chunks past the cap (they were extracted from the main
             // shape but we don't want a fleet of dynamic bodies — keep the
             // biggest, leak the rest as orphaned shapes that don't render).
             for (size_t i = n; i < chunks.size(); ++i)
-                voxel_->world->drop_shape(chunks[i].shape_index);
+                eng.voxel_->world->drop_shape(chunks[i].shape_index);
             log::infof("[voxel] collapse: %zu voxel chunks spawned (of %zu)",
                        n, chunks.size());
         }
@@ -700,28 +701,28 @@ void VulkanEngine::process_voxel_updates(float dt) {
     // it into multiple pieces, drop the smaller pieces as new chunks (the
     // largest stays in the parent's Jolt body). This is the "chunks can
     // break again" path — voxels remain voxels at every level.
-    if (physics_ && !voxel_->dirty_shapes.empty()) {
+    if (eng.physics_ && !eng.voxel_->dirty_shapes.empty()) {
         // Snapshot inheritance: pulling the parent body's pose + velocity
         // before split lets each new piece get a Jolt body that's roughly
         // where it visibly was (no teleport) and continues the bulk motion.
-        for (int dirty_shape : voxel_->dirty_shapes) {
+        for (int dirty_shape : eng.voxel_->dirty_shapes) {
             if (dirty_shape <= 0) continue;  // shape 0 = main, handled above
             // Find the parent chunk entry.
             VoxelChunk* parent_ch = nullptr;
-            for (auto& c : voxel_->chunks) {
+            for (auto& c : eng.voxel_->chunks) {
                 if (c.shape_index == dirty_shape) { parent_ch = &c; break; }
             }
             if (!parent_ch) continue;
             glm::mat4 parent_world;
-            if (!physics_->get_body_world_matrix_h(parent_ch->jolt_handle,
+            if (!eng.physics_->get_body_world_matrix_h(parent_ch->jolt_handle,
                                                    parent_world)) continue;
             const glm::vec3 parent_lin =
-                physics_->get_linear_velocity_h(parent_ch->jolt_handle);
+                eng.physics_->get_linear_velocity_h(parent_ch->jolt_handle);
 
             std::vector<uint32_t> piece_dirty;
             std::vector<voxel::VoxelWorld::ChunkOut> pieces;
             constexpr int kMinPieceVoxels = 8;   // tiny shards become dust
-            int removed = voxel_->world->split_floating_chunk(
+            int removed = eng.voxel_->world->split_floating_chunk(
                 dirty_shape, kMinPieceVoxels, pieces, piece_dirty);
             if (removed == 0 && pieces.empty()) continue;  // still 1 CC
 
@@ -732,7 +733,7 @@ void VulkanEngine::process_voxel_updates(float dt) {
             // Spawn a body per new piece. Inherit parent velocity so they
             // continue along its trajectory + a small outward kick from the
             // parent centroid so they separate visibly.
-            const auto& parent_sh = voxel_->world->shapes()[dirty_shape];
+            const auto& parent_sh = eng.voxel_->world->shapes()[dirty_shape];
             const glm::vec3 parent_half = 0.5f * glm::vec3(
                 parent_sh.dim_bricks[0],
                 parent_sh.dim_bricks[1],
@@ -743,7 +744,7 @@ void VulkanEngine::process_voxel_updates(float dt) {
                 glm::vec3 he = p.half_extents;
                 float vol = 8.0f * he.x * he.y * he.z;
                 if (std::min({he.x, he.y, he.z}) < 0.05f || vol < 0.001f) {
-                    voxel_->world->drop_shape(p.shape_index);
+                    eng.voxel_->world->drop_shape(p.shape_index);
                     continue;
                 }
                 // p.center_world is in the parent's SHAPE-LOCAL frame
@@ -759,15 +760,15 @@ void VulkanEngine::process_voxel_updates(float dt) {
                 glm::vec3 kick = (ol > 1e-3f) ? outward * (1.5f / ol)
                                               : glm::vec3(0.0f);
                 glm::vec3 init_vel = parent_lin + kick;
-                uint32_t id = physics_->add_dynamic_box(
+                uint32_t id = eng.physics_->add_dynamic_box(
                     spawn_world, he, init_vel, 100.0f);
-                if (id == 0) { voxel_->world->drop_shape(p.shape_index); continue; }
+                if (id == 0) { eng.voxel_->world->drop_shape(p.shape_index); continue; }
                 VoxelChunk vc{};
                 vc.shape_index = p.shape_index;
                 vc.body_id     = id;
-                vc.jolt_handle = physics_->handle_of(id);
+                vc.jolt_handle = eng.physics_->handle_of(id);
                 vc.ttl         = 9.0f;
-                voxel_->chunks.push_back(vc);
+                eng.voxel_->chunks.push_back(vc);
             }
             log::infof("[voxel] chunk split: shape %d -> %zu new pieces",
                        dirty_shape, pieces.size());
@@ -775,7 +776,7 @@ void VulkanEngine::process_voxel_updates(float dt) {
             // — do NOT touch it past this point.
         }
     }
-    voxel_->dirty_shapes.clear();
+    eng.voxel_->dirty_shapes.clear();
 
     // Collision rebuild (player AABBs + Jolt body): voxel_->update_pending is
     // the "collision is stale" flag, set by every carve. Rebuild on a slow
@@ -784,88 +785,88 @@ void VulkanEngine::process_voxel_updates(float dt) {
     // from the tower — shooting it from a distance never needs up-to-date
     // physics solidity (the hole's VISUAL already updated in the carve). It
     // catches up the moment they approach. Stays flagged dirty until then.
-    if (!voxel_->update_pending) return;
-    const auto& s0 = voxel_->world->shapes()[0];
+    if (!eng.voxel_->update_pending) return;
+    const auto& s0 = eng.voxel_->world->shapes()[0];
     glm::vec3 tower_c = s0.origin_world + 0.5f * glm::vec3(
         s0.dim_bricks[0], s0.dim_bricks[1], s0.dim_bricks[2]) * voxel::kBrickSize;
-    glm::vec3 d = player_.eye_position() - tower_c;
+    glm::vec3 d = eng.player_.eye_position() - tower_c;
     const bool near_tower = glm::dot(d, d) < (45.0f * 45.0f);
-    if (collapsed) voxel_->collision_cd = 0.0f;
-    if (near_tower && voxel_->collision_cd <= 0.0f) {
+    if (collapsed) eng.voxel_->collision_cd = 0.0f;
+    if (near_tower && eng.voxel_->collision_cd <= 0.0f) {
         rebuild_voxel_collision();
-        voxel_->collision_cd   = 0.5f;
-        voxel_->update_pending = false;
+        eng.voxel_->collision_cd   = 0.5f;
+        eng.voxel_->update_pending = false;
     }
 }
 
-void VulkanEngine::destroy_voxel() {
-    if (voxel_->pipeline) {
-        vkDestroyPipeline(device_, voxel_->pipeline, nullptr);
-        voxel_->pipeline = VK_NULL_HANDLE;
+void TowerSys::destroy_voxel() {
+    if (eng.voxel_->pipeline) {
+        vkDestroyPipeline(eng.device_, eng.voxel_->pipeline, nullptr);
+        eng.voxel_->pipeline = VK_NULL_HANDLE;
     }
-    if (voxel_->pipeline_layout) {
-        vkDestroyPipelineLayout(device_, voxel_->pipeline_layout, nullptr);
-        voxel_->pipeline_layout = VK_NULL_HANDLE;
+    if (eng.voxel_->pipeline_layout) {
+        vkDestroyPipelineLayout(eng.device_, eng.voxel_->pipeline_layout, nullptr);
+        eng.voxel_->pipeline_layout = VK_NULL_HANDLE;
     }
-    if (voxel_->desc_pool) {
-        vkDestroyDescriptorPool(device_, voxel_->desc_pool, nullptr);
-        voxel_->desc_pool = VK_NULL_HANDLE;
-        voxel_->desc_set = VK_NULL_HANDLE;
+    if (eng.voxel_->desc_pool) {
+        vkDestroyDescriptorPool(eng.device_, eng.voxel_->desc_pool, nullptr);
+        eng.voxel_->desc_pool = VK_NULL_HANDLE;
+        eng.voxel_->desc_set = VK_NULL_HANDLE;
     }
-    if (voxel_->desc_set_layout) {
-        vkDestroyDescriptorSetLayout(device_, voxel_->desc_set_layout, nullptr);
-        voxel_->desc_set_layout = VK_NULL_HANDLE;
+    if (eng.voxel_->desc_set_layout) {
+        vkDestroyDescriptorSetLayout(eng.device_, eng.voxel_->desc_set_layout, nullptr);
+        eng.voxel_->desc_set_layout = VK_NULL_HANDLE;
     }
-    if (voxel_->vert_module) {
-        vkDestroyShaderModule(device_, voxel_->vert_module, nullptr);
-        voxel_->vert_module = VK_NULL_HANDLE;
+    if (eng.voxel_->vert_module) {
+        vkDestroyShaderModule(eng.device_, eng.voxel_->vert_module, nullptr);
+        eng.voxel_->vert_module = VK_NULL_HANDLE;
     }
-    if (voxel_->frag_module) {
-        vkDestroyShaderModule(device_, voxel_->frag_module, nullptr);
-        voxel_->frag_module = VK_NULL_HANDLE;
+    if (eng.voxel_->frag_module) {
+        vkDestroyShaderModule(eng.device_, eng.voxel_->frag_module, nullptr);
+        eng.voxel_->frag_module = VK_NULL_HANDLE;
     }
-    if (voxel_->camera_ubo) {
-        vmaDestroyBuffer(allocator_, voxel_->camera_ubo, voxel_->camera_alloc);
-        voxel_->camera_ubo = VK_NULL_HANDLE;
-        voxel_->camera_alloc = nullptr;
-        voxel_->camera_mapped = nullptr;
+    if (eng.voxel_->camera_ubo) {
+        vmaDestroyBuffer(eng.allocator_, eng.voxel_->camera_ubo, eng.voxel_->camera_alloc);
+        eng.voxel_->camera_ubo = VK_NULL_HANDLE;
+        eng.voxel_->camera_alloc = nullptr;
+        eng.voxel_->camera_mapped = nullptr;
     }
-    if (voxel_->atlas_buffer) {
-        vmaDestroyBuffer(allocator_, voxel_->atlas_buffer, voxel_->atlas_alloc);
-        voxel_->atlas_buffer = VK_NULL_HANDLE;
-        voxel_->atlas_alloc = nullptr;
-        voxel_->atlas_mapped = nullptr;
-        voxel_->atlas_bytes = 0;
-        voxel_->atlas_uploaded = 0;
+    if (eng.voxel_->atlas_buffer) {
+        vmaDestroyBuffer(eng.allocator_, eng.voxel_->atlas_buffer, eng.voxel_->atlas_alloc);
+        eng.voxel_->atlas_buffer = VK_NULL_HANDLE;
+        eng.voxel_->atlas_alloc = nullptr;
+        eng.voxel_->atlas_mapped = nullptr;
+        eng.voxel_->atlas_bytes = 0;
+        eng.voxel_->atlas_uploaded = 0;
     }
-    if (voxel_->dir_buffer) {
-        vmaDestroyBuffer(allocator_, voxel_->dir_buffer, voxel_->dir_alloc);
-        voxel_->dir_buffer = VK_NULL_HANDLE;
-        voxel_->dir_alloc = nullptr;
-        voxel_->dir_mapped = nullptr;
-        voxel_->dir_bytes = 0;
-        voxel_->dir_uploaded = 0;
-        voxel_->dir_next_shape = 0;
+    if (eng.voxel_->dir_buffer) {
+        vmaDestroyBuffer(eng.allocator_, eng.voxel_->dir_buffer, eng.voxel_->dir_alloc);
+        eng.voxel_->dir_buffer = VK_NULL_HANDLE;
+        eng.voxel_->dir_alloc = nullptr;
+        eng.voxel_->dir_mapped = nullptr;
+        eng.voxel_->dir_bytes = 0;
+        eng.voxel_->dir_uploaded = 0;
+        eng.voxel_->dir_next_shape = 0;
     }
     // Remove any active chunks' Jolt bodies before tearing physics down.
-    if (physics_) {
-        for (const auto& ch : voxel_->chunks) physics_->remove_body(ch.body_id);
+    if (eng.physics_) {
+        for (const auto& ch : eng.voxel_->chunks) eng.physics_->remove_body(ch.body_id);
     }
-    voxel_->chunks.clear();
-    voxel_->dirty_shapes.clear();
-    voxel_->world.reset();
+    eng.voxel_->chunks.clear();
+    eng.voxel_->dirty_shapes.clear();
+    eng.voxel_->world.reset();
 }
 
-void VulkanEngine::update_voxel_camera_ubo() {
-    if (!voxel_->camera_mapped) return;
+void TowerSys::update_voxel_camera_ubo() {
+    if (!eng.voxel_->camera_mapped) return;
 
     VoxelCameraUboData data{};
-    const FrameView& fv = current_frame_view_;
+    const FrameView& fv = eng.current_frame_view_;
     data.view_proj      = fv.vp;
     // voxel.frag writes raw (cur - prev) motion with no jitter cancel, so
     // re-jitter the previous VP with THIS frame's jitter: the difference is
     // then pure geometric motion (the tower's edges shimmered under DLSS).
-    data.prev_view_proj = prev_view_proj_;
+    data.prev_view_proj = eng.prev_view_proj_;
     for (int i = 0; i < 4; ++i) {
         data.prev_view_proj[i].x -= fv.motion_jitter.x * data.prev_view_proj[i].w;
         data.prev_view_proj[i].y -= fv.motion_jitter.y * data.prev_view_proj[i].w;
@@ -875,8 +876,8 @@ void VulkanEngine::update_voxel_camera_ubo() {
     // Match the sun direction computation used by descriptors.cpp /
     // combat.cpp / sun_shadow.cpp — keeps voxel shading consistent
     // with the rest of the scene.
-    float p_rad = glm::radians(rt_.sun_pitch_deg);
-    float y_rad = glm::radians(rt_.sun_yaw_deg);
+    float p_rad = glm::radians(eng.rt_.sun_pitch_deg);
+    float y_rad = glm::radians(eng.rt_.sun_yaw_deg);
     glm::vec3 sun = glm::normalize(glm::vec3(
         std::cos(p_rad) * std::sin(y_rad),
         std::sin(p_rad),
@@ -887,8 +888,8 @@ void VulkanEngine::update_voxel_camera_ubo() {
     data.sun_color = glm::vec4(1.0f, 0.96f, 0.88f, 1.0f);
     data.ambient   = glm::vec4(0.18f, 0.20f, 0.24f, 1.0f);
 
-    float w = static_cast<float>(render_extent_.width);
-    float h = static_cast<float>(render_extent_.height);
+    float w = static_cast<float>(eng.render_extent_.width);
+    float h = static_cast<float>(eng.render_extent_.height);
     data.viewport = glm::vec4(w, h, 1.0f / w, 1.0f / h);
 
     // 16-entry palette. 0 = grey, 1 = sandstone, 2 = warm wood, 3-15 =
@@ -906,20 +907,20 @@ void VulkanEngine::update_voxel_camera_ubo() {
         data.pal[i] = glm::vec4(col, 1.0f);
     }
 
-    upload(voxel_->camera_ubo, 0, &data, sizeof(data), voxel_->camera_mapped);
+    eng.upload(eng.voxel_->camera_ubo, 0, &data, sizeof(data), eng.voxel_->camera_mapped);
 }
 
-void VulkanEngine::render_voxels(VkCommandBuffer cmd) {
-    if (!voxel_->pipeline || !voxel_->world || voxel_->world->shapes().empty()) return;
+void TowerSys::render_voxels(VkCommandBuffer cmd) {
+    if (!eng.voxel_->pipeline || !eng.voxel_->world || eng.voxel_->world->shapes().empty()) return;
     // (camera UBO: staged in write_pass_ubos().)
 
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, voxel_->pipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.voxel_->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            voxel_->pipeline_layout, 0, 1,
-                            &voxel_->desc_set, 0, nullptr);
+                            eng.voxel_->pipeline_layout, 0, 1,
+                            &eng.voxel_->desc_set, 0, nullptr);
 
     // Helper: push a shape's PC + draw the 36-vert AABB cube.
-    const Frustum& frustum = current_frame_view_.frustum;
+    const Frustum& frustum = eng.current_frame_view_.frustum;
     auto draw_shape = [&](const voxel::VoxelShape& s, const glm::mat4& model) {
         // Skip dropped shapes (dim_bricks zeroed) or shapes whose grid is
         // empty.
@@ -930,9 +931,9 @@ void VulkanEngine::render_voxels(VkCommandBuffer cmd) {
         // capacity (upload_voxel_growth_ clamps and drops them). voxel.frag
         // has no bounds checks - drawing such a shape would read past both
         // buffers. Skip any shape not fully resident.
-        if (size_t(s.dir_base) + s.directory.size() > size_t(voxel_->dir_uploaded)) return;
+        if (size_t(s.dir_base) + s.directory.size() > size_t(eng.voxel_->dir_uploaded)) return;
         for (uint32_t bp : s.directory)
-            if (bp != voxel::kEmptyBrick && bp >= voxel_->atlas_uploaded) return;
+            if (bp != voxel::kEmptyBrick && bp >= eng.voxel_->atlas_uploaded) return;
         // World-space AABB frustum cull. Even with rotation, the shape's
         // axis-aligned box around its CURRENT transform is a conservative
         // bound — rotate the 8 local corners and take min/max. Off-screen
@@ -967,14 +968,14 @@ void VulkanEngine::render_voxels(VkCommandBuffer cmd) {
             voxel::kVoxelSize);
         pc.grid_dir = glm::ivec4(s.dim_bricks[0], s.dim_bricks[1],
                                   s.dim_bricks[2], (int)s.dir_base);
-        vkCmdPushConstants(cmd, voxel_->pipeline_layout,
+        vkCmdPushConstants(cmd, eng.voxel_->pipeline_layout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(pc), &pc);
         vkCmdDraw(cmd, 36, 1, 0, 0);
     };
 
     // Draw the main shape (translation-only).
-    const auto& shapes = voxel_->world->shapes();
+    const auto& shapes = eng.voxel_->world->shapes();
     {
         const voxel::VoxelShape& s = shapes[0];
         glm::mat4 model = glm::translate(glm::mat4(1.0f), s.origin_world);
@@ -986,12 +987,12 @@ void VulkanEngine::render_voxels(VkCommandBuffer cmd) {
     // matrix moves to the Jolt body's centre AND rotates around the chunk's
     // own centre — translate(centre) · rotate · translate(-half) — so the
     // chunk's local centre lines up with the body's centre.
-    if (physics_) {
-        for (const auto& ch : voxel_->chunks) {
+    if (eng.physics_) {
+        for (const auto& ch : eng.voxel_->chunks) {
             if (ch.shape_index < 0 || ch.shape_index >= (int)shapes.size()) continue;
             const voxel::VoxelShape& s = shapes[ch.shape_index];
             glm::mat4 body_world;
-            if (!physics_->get_body_world_matrix_h(ch.jolt_handle, body_world))
+            if (!eng.physics_->get_body_world_matrix_h(ch.jolt_handle, body_world))
                 continue;
             // body_world is centred at the chunk's centre. The shape's local
             // origin is at (0,0,0); its centre is at half_extent. We want:

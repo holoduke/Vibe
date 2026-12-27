@@ -9,6 +9,10 @@
 
 #include "engine/clipmap_scroll.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/air_defence.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/state/scree.h"
 #include "engine/shadow_map_format.h"
 #include "engine/vk_engine/settings_types.h"
@@ -465,19 +469,19 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
             }
         if (!castle_meshes_.empty()) {
             if (kNoShadowCut && which == 3) {
-                draw_castle_meshes(cmd, vp, vp, light_frustum, true, S.shadow_pipeline_layout);
+                sys<PackagesSys>().draw_castle_meshes(cmd, vp, vp, light_frustum, true, S.shadow_pipeline_layout);
             } else {
                 // The mesh parts with the caster cut: the sun map's own selection (the same draws as
                 // draw_castle_meshes' depth-only shadow branch - glass skipped, the sun's cluster
                 // selection for clustered parts - minus the parts too small to show in the map).
                 VkDeviceSize off = 0;
-                const auto& parts_list = mesh_parts_now();
-                for (const MeshPartGroup& G : mesh_part_groups()) {
+                const auto& parts_list = sys<PackagesSys>().mesh_parts_now();
+                for (const MeshPartGroup& G : sys<PackagesSys>().mesh_part_groups()) {
                   if (!aabb_visible(light_frustum, G.bmin, G.bmax)) continue;      // (group by group: castle_mesh.cpp mesh_part_groups)
                   for (uint32_t gi = G.first; gi < G.first + G.count; ++gi) {
                     const CastleMeshGpu* gp = parts_list[gi];
                     const CastleMeshGpu& g = *gp;
-                    if (which != 3 && !(which & (mesh_part_moves(gp) ? 2 : 1))) continue;
+                    if (which != 3 && !(which & (sys<PackagesSys>().mesh_part_moves(gp) ? 2 : 1))) continue;
                     if (!aabb_visible(light_frustum, g.bmin, g.bmax)) continue;
                     if (g.tex_albedo == -3) continue;
                     if (!cut.keep(g.bmin, g.bmax)) { ++n_cut[1]; continue; }
@@ -504,11 +508,11 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
                 if (dyn_rects)
                     for (const auto& v : aa_)
                         if (aabb_visible(light_frustum, v.pos - glm::vec3(9.0f), v.pos + glm::vec3(9.0f))) rect_of(v.pos - glm::vec3(9.0f), v.pos + glm::vec3(9.0f));
-                draw_aa(cmd, vp, vp, light_frustum, true, S.shadow_pipeline_layout);
+                sys<AirDefenceSys>().draw_aa(cmd, vp, vp, light_frustum, true, S.shadow_pipeline_layout);
                 if (dyn_rects && !rocket_parts_.empty() && rocket_.stage != 3) {
                     // (its parts' boxes are in the rocket's own frame: carried to the world by its matrix)
                     glm::mat4 rm; float rs = 1.0f;
-                    if (!rocket_view(rocket_.pos, rocket_.axis, current_frame_view_.eye_pos, rm, rs)) {}
+                    if (!sys<RocketSys>().rocket_view(rocket_.pos, rocket_.axis, current_frame_view_.eye_pos, rm, rs)) {}
                     else if (rs >= 1.0f)
                         for (const auto& g : rocket_parts_) {
                             glm::vec3 mn(1e30f), mx(-1e30f);
@@ -520,7 +524,7 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
                             rect_of(mn, mx);
                         }
                 }
-                draw_rocket(cmd, vp, vp, true, S.shadow_pipeline_layout);
+                sys<RocketSys>().draw_rocket(cmd, vp, vp, true, S.shadow_pipeline_layout);
             }
             vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &cube_off);
             vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
@@ -592,7 +596,7 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
             PushConstants pc{};
             pc.mvp = vp;                      // light view-proj
             pc.model = glm::mat4(1.0f);
-            pc.emissive = terrain_clod_hm_params();
+            pc.emissive = sys<TerrainDataSys>().terrain_clod_hm_params();
             pc.grass_params = glm::vec4(rt_.terrain_sand_ripple_scale,
                                         rt_.terrain_grass_line_scale,
                                         rt_.terrain_disp_amp,

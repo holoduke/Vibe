@@ -52,6 +52,17 @@
 // VIBE_TEST_PILOT; VIBE_AA_HUNT=1 every players' aircraft in the air is a target; VIBE_LOG_AIR=1 logs it all.
 #include "engine/crash_bank.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/vk_engine/systems/air_defence.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
@@ -185,16 +196,16 @@ glm::vec3 sphere_hit(glm::vec3 a, glm::vec3 b, glm::vec3 c, float r, bool& hit) 
 // ---------------------------------------------------------------------------------------------
 // The network: one event for everything (what | plane << 8 | id << 16)
 // ---------------------------------------------------------------------------------------------
-#define AIR_SEND(W_, P_, I_, A, B, V) do { if (online(net_)) { net::Event e_{}; e_.kind = net::Event::Air; e_.from = net_->id(); \
+#define AIR_SEND(W_, P_, I_, A, B, V) do { if (online(eng.net_)) { net::Event e_{}; e_.kind = net::Event::Air; e_.from = eng.net_->id(); \
     e_.to = uint32_t(W_) | (uint32_t((P_) & 0xFF) << 8) | (uint32_t((I_) & 0xFFFF) << 16); \
-    const glm::vec3 a_ = (A), b_ = (B); for (int k_ = 0; k_ < 3; ++k_) { e_.a[k_] = a_[k_]; e_.b[k_] = b_[k_]; } e_.v = float(V); net_->send_event(e_); } } while (0)
+    const glm::vec3 a_ = (A), b_ = (B); for (int k_ = 0; k_ < 3; ++k_) { e_.a[k_] = a_[k_]; e_.b[k_] = b_[k_]; } e_.v = float(V); eng.net_->send_event(e_); } } while (0)
 
 // ---------------------------------------------------------------------------------------------
 // The controls (pilot_tick, before it takes the inputs away from the walker)
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
+void AirDefenceSys::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
     PlaneSys& P = ps_of(f);
-    GLFWwindow* w = window_ ? window_->handle() : nullptr;
+    GLFWwindow* w = eng.window_ ? eng.window_->handle() : nullptr;
     // (the controller: the pilot's table, game/pad_map.h - read by window.cpp into in.air and the usual fields)
     auto key = [&](int k) { return w && glfwGetKey(w, k) == GLFW_PRESS; };
     if (aircraft::trainer(f.plane)) {
@@ -218,18 +229,18 @@ void VulkanEngine::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
     }
     bool t_bomb = false, t_flare = false;
     for (TestAct& t : g_test) {
-        if (t.done || int(frame_number_) < t.frame) continue;
+        if (t.done || int(eng.frame_number_) < t.frame) continue;
         t.done = true;
         if (t.what == 'g') g_test_gun = t.n;
         else if (t.what == 'a') g_test_ab = t.n;
         else if (t.what == 'b') t_bomb = true;
         else if (t.what == 'f') t_flare = true;
-        else if (t.what == 'u') pilot_gear_ = false;
+        else if (t.what == 'u') eng.pilot_gear_ = false;
         else if (t.what == 'p') P.flaps_cmd = flaps_notch(P.flaps_cmd, 1);
         else if (t.what == 'h') P.hostile_t = kHostileAfterShots;
         else if (t.what == 'm') g_test_msl = true;
         else if (t.what == 'w') g_tcam = 1;
-        log::infof("[air] test: %c %.1f at frame %llu", t.what, double(t.n), (unsigned long long)frame_number_);
+        log::infof("[air] test: %c %.1f at frame %llu", t.what, double(t.n), (unsigned long long)eng.frame_number_);
     }
     g_test_gun = std::max(0.0f, g_test_gun - dt);
     const bool t_ab = g_test_ab > 0.0f;
@@ -238,22 +249,22 @@ void VulkanEngine::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
     // THE AFTERBURNER (air_weapons.h burner_step): Shift held, or the left stick pressed (a latch)
     const bool l3 = in.air.afterburner;
     const float thr_in = (in.fwd ? 1.0f : 0.0f) - (in.back ? 1.0f : 0.0f) + in.move_y;
-    float thr = pilot_throttle_;
+    float thr = eng.pilot_throttle_;
     burner_step(P.burner, (in.sprint && !in.using_pad) || t_ab, l3 && !P.prev_l3, thr_in, thr);
     P.prev_l3 = l3;
     if (dead) P.burner = Burner{};
-    pilot_throttle_ = thr;
+    eng.pilot_throttle_ = thr;
     f.fc.throttle = thr;
     f.fc.afterburner = P.burner.lit;
     // FLAPS: F round the notches; the D-pad up / down a notch (F is the torch's on foot: not here)
     const bool fk = in.flashlight;
     if (fk && !P.prev_flapkey) P.flaps_cmd = flaps_notch(P.flaps_cmd, 0);
     P.prev_flapkey = fk;
-    in_flashlight_ = false;
+    eng.in_flashlight_ = false;
     const bool dup = in.air.flaps_up, ddn = in.air.flaps_down, dleft = in.air.lights;
     if (dup && !P.prev_dup) P.flaps_cmd = flaps_notch(P.flaps_cmd, -1);
     if (ddn && !P.prev_ddn) P.flaps_cmd = flaps_notch(P.flaps_cmd, 1);
-    if (dleft && !P.prev_dleft) pilot_lights_ = !pilot_lights_;      // (L on the keyboard: pilot.cpp)
+    if (dleft && !P.prev_dleft) eng.pilot_lights_ = !eng.pilot_lights_;      // (L on the keyboard: pilot.cpp)
     P.prev_dup = dup; P.prev_ddn = ddn; P.prev_dleft = dleft;
     P.flaps = flaps_step(P.flaps, P.flaps_cmd, glm::length(f.fm.vel), dt);
     // THE GUN: held
@@ -268,7 +279,7 @@ void VulkanEngine::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
         const glm::vec3 pos = f.fm.pos - f.up * 1.4f, vel = f.fm.vel - f.up * 2.5f;
         g_bomb_tag = g_bomb_tag % 190 + 1;
         Bomb b{}; b.pos = pos; b.prev_pos = pos; b.vel = vel; b.size = kBombSize + 0.001f * float(g_bomb_tag);
-        bombs_.push_back(b);
+        eng.bombs_.push_back(b);
         g_bombs.push_back({ pos, vel, 0.0f, b.size, true, f.plane });
         g_last_bomb_p = pos; g_last_bomb_v = vel;
         AIR_SEND(EvBomb, f.plane, g_bomb_tag, pos, vel, g_bomb_tag);
@@ -282,7 +293,7 @@ void VulkanEngine::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
     if (flare && !P.prev_flare && P.flares > 0 && P.flare_cool <= 0.0f && !dead) {
         const int n = std::min(kFlaresPerPress, P.flares);
         P.flares -= n; P.flare_cool = 0.3f;
-        const float L = 6.4f * spacejet_->base_scale * f.scale;
+        const float L = 6.4f * eng.spacejet_->base_scale * f.scale;
         const glm::vec3 base = f.fm.pos - f.fwd * (L * 0.55f) - f.up * 0.6f;
         for (int k = 0; k < n; ++k) {
             Flare fl{};
@@ -290,8 +301,8 @@ void VulkanEngine::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
             fl.pos = base + right * (0.8f * side);
             fl.vel = f.fm.vel * 0.92f - f.up * (16.0f + 6.0f * rnd()) + right * (side * (9.0f + 6.0f * rnd()));
             fl.life = kFlareLife;
-            fl.id = flare_next_id_++;
-            flares_.push_back(fl);
+            fl.id = eng.flare_next_id_++;
+            eng.flares_.push_back(fl);
             g_flares[fl.id] = FlareRec{ f.plane, float(g_clock), 0.0f, {} };
         }
         AIR_SEND(EvFlares, f.plane, 0, base, f.fm.vel, n);
@@ -304,7 +315,7 @@ void VulkanEngine::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
 // ---------------------------------------------------------------------------------------------
 // Into the flight model's step, and out of it (pilot_fly)
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::air_airframe(SpacejetFlight& f, flight::Airframe& a) {
+void AirDefenceSys::air_airframe(SpacejetFlight& f, flight::Airframe& a) {
     PlaneSys& P = ps_of(f);
     f.fc.flaps = P.flaps;
     f.fc.gear_ext = 1.0f - std::clamp(f.gear_up, 0.0f, 1.0f);      // (the gear's travel: pilot_fly moves gear_up over 3 s)
@@ -316,7 +327,7 @@ void VulkanEngine::air_airframe(SpacejetFlight& f, flight::Airframe& a) {
     a.cd0 += 0.012f * (1.0f - std::clamp(P.hp, 0.0f, 100.0f) / 100.0f);      // (holes, a panel off)
 }
 
-void VulkanEngine::air_after_fly(SpacejetFlight& f, float dt) {
+void AirDefenceSys::air_after_fly(SpacejetFlight& f, float dt) {
     PlaneSys& P = ps_of(f);
     // ON ITS BELLY: the scrape (flight_model.h) - sparks and dust where it slides, the cost of it once, the sound
     if (f.fm.scrape > 0.5f && !f.fm.crashed) {
@@ -334,12 +345,12 @@ void VulkanEngine::air_after_fly(SpacejetFlight& f, float dt) {
             s.pos = under; s.pos_jit = glm::vec3(1.2f, 0.1f, 1.2f);
             s.vel = -f.fm.vel * 0.4f + glm::vec3(0.0f, 2.5f, 0.0f); s.vel_jit = 4.0f;
             s.size = 0.012f; s.life = 0.7f; s.life_jit = 0.5f; s.color = glm::vec3(1.0f, 0.6f, 0.25f);
-            s.floor_y = car_ground(under.x, under.z) - 0.02f;
+            s.floor_y = eng.sys<CarGroundSys>().car_ground(under.x, under.z) - 0.02f;
             gpup::emit(s);
             gpup::Burst d = s; d.kind = gpup::Dust; d.count = 2; d.size = 0.6f; d.life = 3.0f; d.color = glm::vec3(0.45f, 0.40f, 0.33f); d.opacity = 0.6f; d.vel = glm::vec3(0.0f, 1.0f, 0.0f); d.vel_jit = 1.0f;
             gpup::emit(d);
         }
-        if ((P.scrape_snd -= dt) <= 0.0f && world_sound_) { P.scrape_snd = 0.28f; world_sound_->play_at(ClipID(int(ClipID::CarCrashFirst) + crash_bank::kFirst[crash_bank::Scrape] + int(frame_number_ / 16u % 4u)), under, std::clamp(f.fm.scrape / 40.0f, 0.3f, 1.4f)); }
+        if ((P.scrape_snd -= dt) <= 0.0f && eng.world_sound_) { P.scrape_snd = 0.28f; eng.world_sound_->play_at(ClipID(int(ClipID::CarCrashFirst) + crash_bank::kFirst[crash_bank::Scrape] + int(eng.frame_number_ / 16u % 4u)), under, std::clamp(f.fm.scrape / 40.0f, 0.3f, 1.4f)); }
     }
     if (f.fm.belly) { f.gear_up = 1.0f; f.fc.gear_down = false; }
     // SHOT DOWN: the hull is gone - it is a crash where it is (pilot_fly does the rest)
@@ -352,30 +363,30 @@ void VulkanEngine::air_after_fly(SpacejetFlight& f, float dt) {
 // ---------------------------------------------------------------------------------------------
 // The AA's questions (aa.cpp)
 // ---------------------------------------------------------------------------------------------
-bool VulkanEngine::air_aa_target(const SpacejetFlight& f, bool missile) const {
+bool AirDefenceSys::air_aa_target(const SpacejetFlight& f, bool missile) const {
     if (!f.flyable || f.dead || f.destroying || f.fm.on_ground || f.plane < 0 || f.plane >= kPlanes) return false;
     const PlaneSys& P = g_ps[f.plane];
     if (P.flight != f.id) return aa_hunt() && !missile;
     if (!(aa_hunt() || P.hostile_t > 0.0f || P.hostile_remote_t > 0.0f)) return false;
     if (missile) {
-        if (!is_mine(f, net_)) return false;                  // (the machine that flies it launches at it, and tells)
+        if (!is_mine(f, eng.net_)) return false;                  // (the machine that flies it launches at it, and tells)
         for (const auto& kv : g_msl) if (!kv.second.dead && kv.second.mine && kv.second.plane == f.plane) return false;      // (one at a time)
     }
     return true;
 }
 
-bool VulkanEngine::air_aa_off(const AaVehicle& v) const {
-    const size_t i = size_t(&v - aa_.data());
+bool AirDefenceSys::air_aa_off(const AaVehicle& v) const {
+    const size_t i = size_t(&v - eng.aa_.data());
     return i < g_aa_dead.size() && g_aa_dead[i] != 0;
 }
 
-bool VulkanEngine::air_round_hit(SpacejetFlight& f, glm::vec3 a, glm::vec3 b) {
+bool AirDefenceSys::air_round_hit(SpacejetFlight& f, glm::vec3 a, glm::vec3 b) {
     if (f.fm.on_ground) return false;
     bool hit = false;
     const glm::vec3 q = sphere_hit(a, b, f.pos, 3.0f, hit);
     if (!hit) return false;
     f.hit_flash_t = 0.1f;
-    if (is_mine(f, net_)) {
+    if (is_mine(f, eng.net_)) {
         PlaneSys& P = ps_of(f);
         P.hp -= kAaRoundDamage; P.hit_flash = std::max(P.hit_flash, 0.25f);
         if (a_log()) log::infof("[air] an AA round hit aircraft %d: hp %.0f", f.plane, double(P.hp));
@@ -389,10 +400,10 @@ bool VulkanEngine::air_round_hit(SpacejetFlight& f, glm::vec3 a, glm::vec3 b) {
 }
 
 // A launcher fired at a players' aircraft (on the machine that flies it - air_aa_target): ours from now on.
-void VulkanEngine::air_sam_launched(SamMissile& s, const AaVehicle& v, int rail) {
-    if (!spacejet_) return;
+void AirDefenceSys::air_sam_launched(SamMissile& s, const AaVehicle& v, int rail) {
+    if (!eng.spacejet_) return;
     const SpacejetFlight* tf = nullptr;
-    for (const auto& f : spacejet_->flights) if (f.id == s.target_id && f.flyable) tf = &f;
+    for (const auto& f : eng.spacejet_->flights) if (f.id == s.target_id && f.flyable) tf = &f;
     if (!tf) return;
     uint16_t key = g_msl_next++;
     while (key == 0 || g_msl.count(key)) key = g_msl_next++;
@@ -400,13 +411,13 @@ void VulkanEngine::air_sam_launched(SamMissile& s, const AaVehicle& v, int rail)
     M.m.pos = s.pos; M.m.vel = s.dir * std::max(s.speed, 20.0f); M.m.t = 0.0f;
     g_msl[key] = M;
     s.target_id = kMslMark | key;
-    const int site = int(&v - aa_.data());
+    const int site = int(&v - eng.aa_.data());
     AIR_SEND(EvMslLaunch, tf->plane, key, s.pos, s.dir, site * 4 + rail);
     log::infof("[air] a missile from AA vehicle %d at aircraft %d, %.0f m off", site, tf->plane, double(glm::distance(s.pos, tf->pos)));
 }
 
 // A missile at a players' aircraft (tick_sam hands every one of ours here).
-bool VulkanEngine::air_missile(SamMissile& s, float dt) {
+bool AirDefenceSys::air_missile(SamMissile& s, float dt) {
     if ((s.target_id & 0xFFFF0000u) != kMslMark || s.target_id == 0xFFFFFFFFu) return false;
     auto prune = [&] {
         size_t keep = 0;
@@ -419,11 +430,11 @@ bool VulkanEngine::air_missile(SamMissile& s, float dt) {
     Msl& M = it->second;
     if (s.dead || M.dead) { s.dead = true; return true; }
     SpacejetFlight* tf = nullptr;
-    for (auto& f : spacejet_->flights) if (f.flyable && !f.dead && f.plane == M.plane && f.id == M.flight) tf = &f;
+    for (auto& f : eng.spacejet_->flights) if (f.flyable && !f.dead && f.plane == M.plane && f.id == M.flight) tf = &f;
     // what it steers at: the flare that drew it, or the aircraft while its seeker sees it
     glm::vec3 tp(0.0f), tv(0.0f); bool have = false;
     if (M.decoy) {
-        for (const auto& fl : flares_) if (fl.id == M.decoy) { tp = fl.pos; tv = fl.vel; have = true; }
+        for (const auto& fl : eng.flares_) if (fl.id == M.decoy) { tp = fl.pos; tv = fl.vel; have = true; }
     } else if (M.decoy_pos) {
         tp = M.decoy_at; have = true;
     } else if (tf) {
@@ -432,7 +443,7 @@ bool VulkanEngine::air_missile(SamMissile& s, float dt) {
     }
     // THE FLARES (the flying machine's): each of this aircraft's flares, bright and in the seeker's view, is one roll
     if (M.mine && tf && !M.decoy && have) {
-        for (const auto& fl : flares_) {
+        for (const auto& fl : eng.flares_) {
             auto fr = g_flares.find(fl.id);
             if (fr == g_flares.end() || fr->second.plane != M.plane) continue;
             if (std::find(M.rolled.begin(), M.rolled.end(), fl.id) != M.rolled.end()) continue;
@@ -461,10 +472,10 @@ bool VulkanEngine::air_missile(SamMissile& s, float dt) {
     if (!have) M.lost_t += dt; else M.lost_t = 0.0f;
     auto end = [&](int kind, glm::vec3 at) {
         s.dead = true; M.dead = true;
-        spawn_explosion(at, kind == EndGround ? 0.5f : 0.6f, kind == EndGround);
+        eng.sys<SmokeSys>().spawn_explosion(at, kind == EndGround ? 0.5f : 0.6f, kind == EndGround);
         if (M.mine) AIR_SEND(EvMslEnd, M.plane, it->first, at, glm::vec3(0.0f), kind);
     };
-    const float gh = std::max(car_ground(M.m.pos.x, M.m.pos.z), rt_.water_level);
+    const float gh = std::max(eng.sys<CarGroundSys>().car_ground(M.m.pos.x, M.m.pos.z), eng.rt_.water_level);
     if (M.mine) {
         if (have) {
             float at = 0.0f;
@@ -496,33 +507,33 @@ bool VulkanEngine::air_missile(SamMissile& s, float dt) {
 // ---------------------------------------------------------------------------------------------
 // Every frame (tick_aa, the simulation's step)
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::air_tick(float dt) {
-    if (!spacejet_ || dt <= 0.0f) return;
+void AirDefenceSys::air_tick(float dt) {
+    if (!eng.spacejet_ || dt <= 0.0f) return;
     g_clock += double(dt);
-    const uint32_t me = my_id(net_);
+    const uint32_t me = my_id(eng.net_);
     // ---- THE AA SITES by the airfield and the launch site (once, when both are there) ----
-    if (g_sites_done && (aa_.size() < g_sites_from + g_sites_n)) { g_sites_done = false; }      // (the castle's were placed again: ours too)
-    if (!g_sites_done && globe::current().home && airfield_ && launch_site_placed_ && !aa_.empty()) {
+    if (g_sites_done && (eng.aa_.size() < g_sites_from + g_sites_n)) { g_sites_done = false; }      // (the castle's were placed again: ours too)
+    if (!g_sites_done && globe::current().home && eng.airfield_ && eng.launch_site_placed_ && !eng.aa_.empty()) {
         g_sites_done = true;
-        g_sites_from = aa_.size();
-        const float wl = rt_.water_level;
+        g_sites_from = eng.aa_.size();
+        const float wl = eng.rt_.water_level;
         auto clear = [&](float x, float z, float& y) {
             float lo = 1e9f, hi = -1e9f;
             for (int k = 0; k < 9; ++k) {
                 const float a = float(k) * 0.785f, r = k == 8 ? 0.0f : 4.5f;
-                const float h = car_ground(x + std::cos(a) * r, z + std::sin(a) * r);
+                const float h = eng.sys<CarGroundSys>().car_ground(x + std::cos(a) * r, z + std::sin(a) * r);
                 lo = std::min(lo, h); hi = std::max(hi, h);
             }
             if (hi - lo > 0.9f || lo < wl + 1.5f) return false;
             if (world_highway_distance(x, z) < 16.0f) return false;
             if (airfield::in_box(x, z) && airfield::paved_sd(x, z) < 22.0f) return false;
-            for (const auto& b : world_.aabbs) if (x > b.min.x - 10.0f && x < b.max.x + 10.0f && z > b.min.z - 10.0f && z < b.max.z + 10.0f) return false;
-            for (const auto& b : pkg_colliders()) if (x > b.min.x - 10.0f && x < b.max.x + 10.0f && z > b.min.z - 10.0f && z < b.max.z + 10.0f) return false;
-            for (const auto& o : aa_) if (glm::distance(glm::vec2(o.pos.x, o.pos.z), glm::vec2(x, z)) < 40.0f) return false;
+            for (const auto& b : eng.world_.aabbs) if (x > b.min.x - 10.0f && x < b.max.x + 10.0f && z > b.min.z - 10.0f && z < b.max.z + 10.0f) return false;
+            for (const auto& b : eng.sys<PackagesSys>().pkg_colliders()) if (x > b.min.x - 10.0f && x < b.max.x + 10.0f && z > b.min.z - 10.0f && z < b.max.z + 10.0f) return false;
+            for (const auto& o : eng.aa_) if (glm::distance(glm::vec2(o.pos.x, o.pos.z), glm::vec2(x, z)) < 40.0f) return false;
             y = 0.5f * (lo + hi);
             return true;
         };
-        const glm::vec2 lp(launch_pad_.x, launch_pad_.z);
+        const glm::vec2 lp(eng.launch_pad_.x, eng.launch_pad_.z);
         const float rmid = 0.5f * (airfield::kRwyX0 + airfield::kRwyX1);
         struct Want { glm::vec2 p; int kind; };
         const Want wants[] = {
@@ -549,35 +560,35 @@ void VulkanEngine::air_tick(float dt) {
                     v.cooldown = wn.kind == 1 ? frand_range(g_rng, 3.0f, 9.0f) : 0.0f;
                     v.radar_spin = frand_range(g_rng, 0.0f, 6.28f);
                     v.prev_turret_yaw = v.turret_yaw; v.prev_gun_pitch = v.gun_pitch; v.prev_radar_spin = v.radar_spin;
-                    aa_.push_back(v);
+                    eng.aa_.push_back(v);
                     placed = true;
                     log::infof("[air] AA %s placed at (%.0f, %.1f, %.0f)", wn.kind == 1 ? "missile launcher" : "gun vehicle", x, y, z);
                 }
             if (!placed) log::warnf("[air] no clear ground for an AA vehicle near (%.0f, %.0f)", wn.p.x, wn.p.y);
         }
-        g_sites_n = aa_.size() - g_sites_from;
+        g_sites_n = eng.aa_.size() - g_sites_from;
     }
-    if (g_aa_hp.size() != aa_.size()) { g_aa_hp.assign(aa_.size(), kAaHp); g_aa_dead.assign(aa_.size(), 0); g_aa_down_marked = 0; }
+    if (g_aa_hp.size() != eng.aa_.size()) { g_aa_hp.assign(eng.aa_.size(), kAaHp); g_aa_dead.assign(eng.aa_.size(), 0); g_aa_down_marked = 0; }
     for (; g_aa_down_marked < g_aa_down_at.size(); ++g_aa_down_marked) {      // (those destroyed before, by their place: quietly)
-        const int i = aa_near(aa_, g_aa_down_at[g_aa_down_marked], 6.0f);
+        const int i = aa_near(eng.aa_, g_aa_down_at[g_aa_down_marked], 6.0f);
         if (i < 0 || g_aa_dead[size_t(i)]) continue;
-        AaVehicle& v = aa_[size_t(i)];
+        AaVehicle& v = eng.aa_[size_t(i)];
         g_aa_dead[size_t(i)] = 1; g_aa_hp[size_t(i)] = 0.0f;
         v.rails = 0; v.lock_t = 0.0f; v.rounds_left = 0; v.gun_pitch = v.prev_gun_pitch = -0.04f;
     }
     auto aa_down = [&](size_t i, bool tell) {
-        if (i >= aa_.size() || g_aa_dead[i]) return;
+        if (i >= eng.aa_.size() || g_aa_dead[i]) return;
         g_aa_dead[i] = 1; g_aa_hp[i] = 0.0f;
-        AaVehicle& v = aa_[i];
+        AaVehicle& v = eng.aa_[i];
         g_aa_down_at.push_back(v.pos);
         v.rails = 0; v.lock_t = 0.0f; v.rounds_left = 0; v.gun_pitch = -0.04f; v.prev_gun_pitch = v.gun_pitch;
-        spawn_explosion(v.pos + glm::vec3(0.0f, 1.2f, 0.0f), 1.1f, true);
+        eng.sys<SmokeSys>().spawn_explosion(v.pos + glm::vec3(0.0f, 1.2f, 0.0f), 1.1f, true);
         if (gpup::on()) gpup::add_fire(v.pos + glm::vec3(0.0f, 1.0f, 0.0f), 1.4f, 150.0f, v.pos.y);
         log::infof("[air] AA vehicle %zu destroyed at (%.0f, %.0f, %.0f)", i, v.pos.x, v.pos.y, v.pos.z);
         if (tell) AIR_SEND(EvAaDown, 0xFF, 0, v.pos, glm::vec3(0.0f), i);
     };
     auto aa_damage = [&](size_t i, float d) {
-        if (i >= aa_.size() || g_aa_dead[i]) return;
+        if (i >= eng.aa_.size() || g_aa_dead[i]) return;
         g_aa_hp[i] -= d;
         if (g_aa_hp[i] <= 0.0f) aa_down(i, true);
     };
@@ -586,25 +597,25 @@ void VulkanEngine::air_tick(float dt) {
     int nz = 0;
     if (globe::current().home) {
         zones[nz++] = Restricted{ 0.0f, 0.0f, 320.0f, 450.0f };                              // (the castle, low)
-        if (launch_site_placed_) zones[nz++] = Restricted{ launch_pad_.x, launch_pad_.z, 650.0f, 1200.0f };      // (the launch site)
+        if (eng.launch_site_placed_) zones[nz++] = Restricted{ eng.launch_pad_.x, eng.launch_pad_.z, 650.0f, 1200.0f };      // (the launch site)
     }
     // ---- every players' aircraft ----
-    const glm::vec3 eye = player_.eye_position();
-    for (auto& f : spacejet_->flights) {
+    const glm::vec3 eye = eng.player_.eye_position();
+    for (auto& f : eng.spacejet_->flights) {
         if (!f.flyable || f.plane < 0 || f.plane >= kPlanes) continue;
         if (f.dead) continue;
         PlaneSys& P = ps_of(f);
-        const bool mine = is_mine(f, net_);
+        const bool mine = is_mine(f, eng.net_);
         if (g_join_hp[f.plane] >= 0.0f) { P.hp = g_join_hp[f.plane]; P.hp_sent = P.hp; g_join_hp[f.plane] = -1.0f; }      // (joined late: air_join_apply)
         P.hit_flash = std::max(0.0f, P.hit_flash - dt);
         P.muzzle_t = std::max(0.0f, P.muzzle_t - dt);
         P.remote_fire_t = std::max(0.0f, P.remote_fire_t - dt);
         P.hostile_remote_t = std::max(0.0f, P.hostile_remote_t - dt);
-        const float L = 6.4f * spacejet_->base_scale * f.scale;
+        const float L = 6.4f * eng.spacejet_->base_scale * f.scale;
         const glm::vec3 fpos = mine ? f.fm.pos : f.pos;
         if (mine) {
             P.hostile_t = std::max(0.0f, P.hostile_t - dt);
-            const float agl = fpos.y - std::max(car_ground(fpos.x, fpos.z), rt_.water_level);
+            const float agl = fpos.y - std::max(eng.sys<CarGroundSys>().car_ground(fpos.x, fpos.z), eng.rt_.water_level);
             P.restricted = f.pilot == 1 && !f.fm.on_ground && in_restricted(fpos, agl, zones, nz);
             P.near_restricted = f.pilot == 1 && !f.fm.on_ground && !P.restricted && in_restricted(fpos, agl, zones, nz, 1.35f);
             if (P.restricted) P.hostile_t = std::max(P.hostile_t, 30.0f);
@@ -622,14 +633,14 @@ void VulkanEngine::air_tick(float dt) {
             // A BELLY-LANDED WRECK nobody sits in burns out and goes (made again on its stand)
             if (f.fm.belly && f.pilot == 0 && glm::length(f.fm.vel) < 0.5f) {
                 if ((P.wreck_t += dt) > 25.0f) {
-                    spawn_explosion(f.pos, 2.3f, true);
-                    if (online(net_)) {
+                    eng.sys<SmokeSys>().spawn_explosion(f.pos, 2.3f, true);
+                    if (online(eng.net_)) {
                         net::PlaneState s; s.plane = uint8_t(f.plane); s.flags = net::kPlaneCrashed;
                         for (int k = 0; k < 3; ++k) { s.p[k] = f.pos[k]; s.fwd[k] = f.fwd[k]; s.up[k] = f.up[k]; }
-                        net_->send_plane(s);
+                        eng.net_->send_plane(s);
                     }
                     f.dead = true;
-                    pilot_respawn_t_[f.plane] = 20.0f;
+                    eng.pilot_respawn_t_[f.plane] = 20.0f;
                     log::infof("[air] the belly-landed aircraft %d burnt out", f.plane);
                     continue;
                 }
@@ -656,7 +667,7 @@ void VulkanEngine::air_tick(float dt) {
                 P.gun_net_t -= dt;
                 if (P.gun_net_t <= 0.0f && P.gun_net_n > 0) { P.gun_net_t = 0.1f; AIR_SEND(EvGun, f.plane, 0, muzzle, rv, P.gun_net_n); P.gun_net_n = 0; }
                 static float threat_t = 0.0f;
-                if ((threat_t -= dt) <= 0.0f && npc_) { threat_t = 0.3f; npc_->threat(npc::Threat{ muzzle, npc::crowd::kShotDb + 6.0f, npc::ThreatKind::Shot }); }
+                if ((threat_t -= dt) <= 0.0f && eng.npc_) { threat_t = 0.3f; eng.npc_->threat(npc::Threat{ muzzle, npc::crowd::kShotDb + 6.0f, npc::ThreatKind::Shot }); }
             } else { P.gun_acc = 1.0f; P.gun_net_t = 0.0f; }
             // another player's aircraft struck by our gun: told to its owner (10 a second)
             for (int k = 0; k < kPlanes; ++k) {
@@ -675,7 +686,7 @@ void VulkanEngine::air_tick(float dt) {
     }
     // ---- ROUNDS ----
     {
-        const float wl = rt_.water_level;
+        const float wl = eng.rt_.water_level;
         int impacts = 0;
         for (Round& r : g_rounds) {
             if (r.dead) continue;
@@ -688,9 +699,9 @@ void VulkanEngine::air_tick(float dt) {
             if (len < 1e-4f) continue;
             const glm::vec3 dir = seg / len;
             float best = len; glm::vec3 n(0.0f, 1.0f, 0.0f); int what = 0;      // 1 solid, 2 ground, 3 water, 4 somebody, 5 car, 6 metal (a vehicle, an aircraft)
-            if (physics_) { const auto rh = physics_->raycast_shot(r.prev, dir, len); if (rh.hit && rh.distance < best) { best = rh.distance; n = rh.normal; what = 1; } }
+            if (eng.physics_) { const auto rh = eng.physics_->raycast_shot(r.prev, dir, len); if (rh.hit && rh.distance < best) { best = rh.distance; n = rh.normal; what = 1; } }
             {   // the ground (and the water) as the cars have it: past the physics' cells too
-                const float g0 = car_ground(r.prev.x, r.prev.z), g1 = car_ground(r.p.x, r.p.z);
+                const float g0 = eng.sys<CarGroundSys>().car_ground(r.prev.x, r.prev.z), g1 = eng.sys<CarGroundSys>().car_ground(r.p.x, r.p.z);
                 const float s0 = r.prev.y - std::max(g0, wl), s1 = r.p.y - std::max(g1, wl);
                 if (s1 < 0.0f && s0 >= 0.0f) {
                     const float k = s0 / std::max(s0 - s1, 1e-4f);
@@ -701,26 +712,26 @@ void VulkanEngine::air_tick(float dt) {
             // what only the shooter's machine decides: people, cars, the AA, other aircraft
             if (r.mine) {
                 glm::vec3 h;
-                if (npc_bolt_hits(r.prev, end, h)) { end = h; best = glm::distance(r.prev, h); what = 4; }
-                else if (online(net_) && mp_bolt_hits(r.prev, end, h)) { end = h; best = glm::distance(r.prev, h); what = 4; }
+                if (eng.sys<InjurySys>().npc_bolt_hits(r.prev, end, h)) { end = h; best = glm::distance(r.prev, h); what = 4; }
+                else if (online(eng.net_) && eng.sys<MultiplayerSys>().mp_bolt_hits(r.prev, end, h)) { end = h; best = glm::distance(r.prev, h); what = 4; }
                 JeepState* car = nullptr; glm::vec3 ch, cn;
                 size_t panel = SIZE_MAX;
-                if (what != 4 && car_shot_find(r.prev, end, ch, cn, car, &panel) && car) { car_shot_apply(*car, ch, dir, true, panel, cn, 1.5f); end = ch; n = cn; what = 5; }
-                for (size_t i = 0; i < aa_.size(); ++i) {
+                if (what != 4 && eng.sys<CarCrashSys>().car_shot_find(r.prev, end, ch, cn, car, &panel) && car) { eng.sys<CarCrashSys>().car_shot_apply(*car, ch, dir, true, panel, cn, 1.5f); end = ch; n = cn; what = 5; }
+                for (size_t i = 0; i < eng.aa_.size(); ++i) {
                     if (i < g_aa_dead.size() && g_aa_dead[i]) continue;
                     bool hit = false;
-                    const glm::vec3 q = sphere_hit(r.prev, end, aa_[i].pos + glm::vec3(0.0f, 1.4f, 0.0f), 3.0f, hit);
+                    const glm::vec3 q = sphere_hit(r.prev, end, eng.aa_[i].pos + glm::vec3(0.0f, 1.4f, 0.0f), 3.0f, hit);
                     if (hit) { aa_damage(i, 3.0f); end = q; n = -dir; what = 6; break; }
                 }
-                for (auto& f : spacejet_->flights) {
-                    if (!f.flyable || f.dead || f.plane == r.plane || is_mine(f, net_) || f.plane < 0 || f.plane >= kPlanes) continue;
+                for (auto& f : eng.spacejet_->flights) {
+                    if (!f.flyable || f.dead || f.plane == r.plane || is_mine(f, eng.net_) || f.plane < 0 || f.plane >= kPlanes) continue;
                     bool hit = false;
                     const glm::vec3 q = sphere_hit(r.prev, end, f.pos, 4.5f, hit);
                     if (hit) { g_ps[f.plane].pending_dmg += kGunOnPlane; f.hit_flash_t = 0.1f; end = q; n = -dir; what = 6; break; }
                 }
             }
             // the patrol aircraft (every machine: they are flown on every machine alike, as the AA's rounds strike them)
-            for (auto& f : spacejet_->flights) {
+            for (auto& f : eng.spacejet_->flights) {
                 if (f.flyable || f.dead || f.destroying || f.strike || f.taxi >= 0 || f.on_wheels) continue;
                 bool hit = false;
                 const glm::vec3 q = sphere_hit(r.prev, end, f.pos, 3.6f * f.scale, hit);
@@ -729,7 +740,7 @@ void VulkanEngine::air_tick(float dt) {
                 f.aa_hits += 3;
                 if (f.aa_hits >= 32) {
                     f.hp = 0; f.destroying = true; f.destroy_t = 0.0f;
-                    spawn_explosion(f.pos, 0.55f, false);
+                    eng.sys<SmokeSys>().spawn_explosion(f.pos, 0.55f, false);
                     log::infof("[air] patrol aircraft %u shot down by aircraft %d's gun", f.id, r.plane);
                 }
                 break;
@@ -738,7 +749,7 @@ void VulkanEngine::air_tick(float dt) {
             r.dead = true; r.p = end;
             // THE IMPACT: sparks off metal and stone, earth thrown up from the ground, a splash on the water
             ++impacts;
-            if (what == 3) { if (impacts % 2 == 0) spawn_water_splash(end, 1.1f); continue; }
+            if (what == 3) { if (impacts % 2 == 0) eng.sys<WaterSys>().spawn_water_splash(end, 1.1f); continue; }
             if (what == 4) continue;                      // (blood: npc_hit's)
             if (gpup::on()) {
                 if (what == 2) {
@@ -749,11 +760,11 @@ void VulkanEngine::air_tick(float dt) {
                     gpup::Burst c = d; c.kind = gpup::Debris; c.count = 4; c.size = 0.03f; c.vel = glm::vec3(0.0f, 7.0f, 0.0f); c.vel_jit = 4.0f; c.life = 2.5f; c.color = glm::vec3(0.28f, 0.23f, 0.17f); c.opacity = 1.0f;
                     gpup::emit(c);
                 } else {
-                    spawn_hit_particles(end, glm::reflect(dir, n), dir);
+                    eng.sys<CombatSys>().spawn_hit_particles(end, glm::reflect(dir, n), dir);
                 }
             }
             if ((what == 1 || what == 2) && impacts % 3 == 0)
-                spawn_impact_decal(end, dir, &n, what == 2 ? bullet_mark::Soil : bullet_mark::Stone, 1.5f);
+                eng.sys<CombatSys>().spawn_impact_decal(end, dir, &n, what == 2 ? bullet_mark::Soil : bullet_mark::Stone, 1.5f);
         }
         g_rounds.erase(std::remove_if(g_rounds.begin(), g_rounds.end(), [](const Round& r) { return r.dead; }), g_rounds.end());
     }
@@ -763,23 +774,23 @@ void VulkanEngine::air_tick(float dt) {
         bomb_step(b.p, b.v, dt);
         b.t += dt;
         bool twin = false;
-        for (const Bomb& o : bombs_) if (o.size == b.tag) twin = true;
+        for (const Bomb& o : eng.bombs_) if (o.size == b.tag) twin = true;
         if (twin && b.t < 60.0f) { ++it; continue; }
         // gone: it went off (where fx.cpp found something in its way: the ground, a roof)
         glm::vec3 at = b.p;
-        const float g = std::max(car_ground(at.x, at.z), rt_.water_level);
+        const float g = std::max(eng.sys<CarGroundSys>().car_ground(at.x, at.z), eng.rt_.water_level);
         if (at.y < g + 4.0f) at.y = g;
         if (b.mine && !twin) {
             // what the blast does that only one machine may decide: people thrown (and told), AA wrecked, aircraft
-            npc_blast(at, 30.0f, 26.0f);
-            for (size_t i = 0; i < aa_.size(); ++i) if (glm::distance(aa_[i].pos, at) < 18.0f) aa_down(i, true);
-            for (auto& f : spacejet_->flights) {
-                if (!f.flyable || f.dead || is_mine(f, net_) || f.plane < 0 || f.plane >= kPlanes) continue;
+            eng.sys<CarCrashSys>().npc_blast(at, 30.0f, 26.0f);
+            for (size_t i = 0; i < eng.aa_.size(); ++i) if (glm::distance(eng.aa_[i].pos, at) < 18.0f) aa_down(i, true);
+            for (auto& f : eng.spacejet_->flights) {
+                if (!f.flyable || f.dead || is_mine(f, eng.net_) || f.plane < 0 || f.plane >= kPlanes) continue;
                 const float d = glm::distance(f.pos, at);
                 if (d < 30.0f) g_ps[f.plane].pending_dmg += 100.0f * (1.0f - d / 30.0f);
             }
             // the crater even when the eye is far up (spawn_explosion digs only within 380 m of it)
-            if (glm::distance(at, player_.eye_position()) >= 380.0f && at.y <= g + 0.5f && at.y > rt_.water_level + 0.3f) make_crater(at, kBombSize);
+            if (glm::distance(at, eng.player_.eye_position()) >= 380.0f && at.y <= g + 0.5f && at.y > eng.rt_.water_level + 0.3f) eng.sys<GroundSys>().make_crater(at, kBombSize);
             if (a_log()) log::infof("[air] bomb of aircraft %d went off at (%.0f, %.0f, %.0f) after %.1f s", b.plane, at.x, at.y, at.z, double(b.t));
         }
         it = g_bombs.erase(it);
@@ -787,7 +798,7 @@ void VulkanEngine::air_tick(float dt) {
     // ---- FLARES: their smoke trails; forgotten when they burnt out ----
     for (auto it = g_flares.begin(); it != g_flares.end();) {
         const Flare* fl = nullptr;
-        for (const auto& o : flares_) if (o.id == it->first) fl = &o;
+        for (const auto& o : eng.flares_) if (o.id == it->first) fl = &o;
         FlareRec& R = it->second;
         while (!R.trail.empty() && float(g_clock) - R.trail.front().w > 3.0f) R.trail.pop_front();
         if (!fl) { if (R.trail.empty()) { it = g_flares.erase(it); continue; } ++it; continue; }
@@ -798,35 +809,35 @@ void VulkanEngine::air_tick(float dt) {
     // ---- MISSILES no longer in the list ----
     for (auto it = g_msl.begin(); it != g_msl.end();) {
         bool there = false;
-        for (const auto& s : sam_missiles_) if ((s.target_id & 0xFFFFu) == it->first && (s.target_id & 0xFFFF0000u) == kMslMark) there = true;
+        for (const auto& s : eng.sam_missiles_) if ((s.target_id & 0xFFFFu) == it->first && (s.target_id & 0xFFFF0000u) == kMslMark) there = true;
         if (!there) it = g_msl.erase(it); else ++it;
     }
     // ---- TEST (VIBE_TEST_AIR m): a missile at the aircraft flown here now, from the launcher nearest 1.5 km off ----
     if (g_test_msl) {
         g_test_msl = false;
-        SpacejetFlight* tf = pilot_plane();
+        SpacejetFlight* tf = eng.sys<PilotSys>().pilot_plane();
         int best = -1; float bd = 1e9f;
-        for (size_t i = 0; tf && i < aa_.size(); ++i) {
-            if (aa_[i].kind != 1 || (i < g_aa_dead.size() && g_aa_dead[i])) continue;
-            const float d = std::abs(glm::distance(aa_[i].pos, tf->fm.pos) - 1500.0f);
+        for (size_t i = 0; tf && i < eng.aa_.size(); ++i) {
+            if (eng.aa_[i].kind != 1 || (i < g_aa_dead.size() && g_aa_dead[i])) continue;
+            const float d = std::abs(glm::distance(eng.aa_[i].pos, tf->fm.pos) - 1500.0f);
             if (d < bd) { bd = d; best = int(i); }
         }
         if (best >= 0) {
-            const AaVehicle& v = aa_[size_t(best)];
+            const AaVehicle& v = eng.aa_[size_t(best)];
             SamMissile s{};
             s.pos = s.prev_pos = v.pos + glm::vec3(0.0f, 3.0f, 0.0f);
             s.dir = s.prev_dir = glm::normalize(glm::normalize(tf->fm.pos - s.pos) + glm::vec3(0.0f, 0.3f, 0.0f));
             s.speed = 20.0f; s.target_id = tf->id;
-            sam_missiles_.push_back(std::move(s));
-            air_sam_launched(sam_missiles_.back(), v, 0);
+            eng.sam_missiles_.push_back(std::move(s));
+            air_sam_launched(eng.sam_missiles_.back(), v, 0);
         }
     }
     // ---- THE WARNING: a launcher locking on the aircraft this player flies; a missile in the air at it ----
-    SpacejetFlight* mf = pilot_plane();
+    SpacejetFlight* mf = eng.sys<PilotSys>().pilot_plane();
     g_lock = false; g_msl_up = false;
     uint32_t n_msl = 0;
     if (mf) {
-        for (const auto& v : aa_) if (v.kind == 1 && v.lock_id == mf->id && v.lock_t > 0.15f) g_lock = true;
+        for (const auto& v : eng.aa_) if (v.kind == 1 && v.lock_id == mf->id && v.lock_t > 0.15f) g_lock = true;
         float bestd = 1e9f;
         for (const auto& kv : g_msl) {
             const Msl& M = kv.second;
@@ -847,44 +858,44 @@ void VulkanEngine::air_tick(float dt) {
     g_msl_seen_n = n_msl;
     g_flash = std::max(0.0f, g_flash - dt * 1.6f);
     // ---- SOUND: the cockpit's tones (at the ear), the guns of the others' aircraft (where they are) ----
-    if (audio_ && audio_->ok() && world_sound_) {
+    if (eng.audio_ && eng.audio_->ok() && eng.world_sound_) {
         if (!g_tones) g_tones = std::make_unique<CockpitTones>();
         const bool want = mf != nullptr;
-        if (want && !g_tones_snd) g_tones_snd = world_sound_->stream_start("cockpit tones", tones_read, g_tones.get(), CockpitTones::kRate, sound_space::Shape{ 4.0f, 12000.0f });
+        if (want && !g_tones_snd) g_tones_snd = eng.world_sound_->stream_start("cockpit tones", tones_read, g_tones.get(), CockpitTones::kRate, sound_space::Shape{ 4.0f, 12000.0f });
         if (g_tones_snd) {
             g_tones->mode.store(g_msl_up ? CockpitTones::Launch : g_lock ? CockpitTones::Lock : CockpitTones::Off);
             g_tones->gun.store(mf && g_ps[std::clamp(mf->plane, 0, kPlanes - 1)].firing);
-            world_sound_->stream_update(g_tones_snd, eye, glm::vec3(0.0f), want ? 0.9f : 0.0f, 12000.0f);
-            if (!want && g_tones->mode.load() == CockpitTones::Off) { world_sound_->stream_stop(g_tones_snd); g_tones_snd = 0; }
+            eng.world_sound_->stream_update(g_tones_snd, eye, glm::vec3(0.0f), want ? 0.9f : 0.0f, 12000.0f);
+            if (!want && g_tones->mode.load() == CockpitTones::Off) { eng.world_sound_->stream_stop(g_tones_snd); g_tones_snd = 0; }
         }
-        for (auto& f : spacejet_->flights) {
+        for (auto& f : eng.spacejet_->flights) {
             if (!f.flyable || f.dead || f.plane < 0 || f.plane >= kPlanes || (mf && &f == mf)) continue;
             PlaneSys& P = g_ps[f.plane];
-            const bool firing = P.remote_fire_t > 0.0f || (P.firing && is_mine(f, net_) && f.pilot == 1);
+            const bool firing = P.remote_fire_t > 0.0f || (P.firing && is_mine(f, eng.net_) && f.pilot == 1);
             if (firing && !g_gun_snd[f.plane]) {
                 if (!g_gun_syn[f.plane]) g_gun_syn[f.plane] = std::make_unique<CockpitTones>();
-                g_gun_snd[f.plane] = world_sound_->stream_start("aircraft gun", tones_read, g_gun_syn[f.plane].get(), CockpitTones::kRate, sound_space::Shape{ 25.0f, 9000.0f, 2500.0f });
+                g_gun_snd[f.plane] = eng.world_sound_->stream_start("aircraft gun", tones_read, g_gun_syn[f.plane].get(), CockpitTones::kRate, sound_space::Shape{ 25.0f, 9000.0f, 2500.0f });
             }
             if (g_gun_snd[f.plane]) {
                 g_gun_syn[f.plane]->gun.store(firing);
-                const auto h = world_sound_->stream_update(g_gun_snd[f.plane], f.pos + f.fwd * 6.0f, f.fm.vel, firing ? 2.5f : 0.0f);
-                if (!firing && h.gain < sound_space::kFloor) { world_sound_->stream_stop(g_gun_snd[f.plane]); g_gun_snd[f.plane] = 0; }
+                const auto h = eng.world_sound_->stream_update(g_gun_snd[f.plane], f.pos + f.fwd * 6.0f, f.fm.vel, firing ? 2.5f : 0.0f);
+                if (!firing && h.gain < sound_space::kFloor) { eng.world_sound_->stream_stop(g_gun_snd[f.plane]); g_gun_snd[f.plane] = 0; }
             }
         }
     }
 }
 
 // The test camera (VIBE_TEST_AIR w; pilot_after): held 75 m short of where the last bomb lands, 30 m up, looking at it.
-bool VulkanEngine::air_test_cam(glm::vec3& eye, glm::vec3& look) {
+bool AirDefenceSys::air_test_cam(glm::vec3& eye, glm::vec3& look) {
     if (g_tcam == 0) return false;
     if (g_tcam == 1) {
         g_tcam = 2;
-        const Impact im = bomb_impact(g_last_bomb_p, g_last_bomb_v, [this](float x, float z) { return std::max(car_ground(x, z), rt_.water_level); }, 0.02f, 60.0f);
+        const Impact im = bomb_impact(g_last_bomb_p, g_last_bomb_v, [this](float x, float z) { return std::max(eng.sys<CarGroundSys>().car_ground(x, z), eng.rt_.water_level); }, 0.02f, 60.0f);
         g_tcam_at = im.hit ? im.at : g_last_bomb_p;
         glm::vec3 back(g_last_bomb_p.x - g_tcam_at.x, 0.0f, g_last_bomb_p.z - g_tcam_at.z);
         back = glm::length(back) > 1.0f ? glm::normalize(back) : glm::vec3(0.0f, 0.0f, 1.0f);
         g_tcam_eye = g_tcam_at + back * 75.0f + glm::vec3(0.0f, 30.0f, 0.0f);      // (75 m short of it, 30 m up)
-        g_tcam_eye.y = std::max(g_tcam_eye.y, car_ground(g_tcam_eye.x, g_tcam_eye.z) + 8.0f);
+        g_tcam_eye.y = std::max(g_tcam_eye.y, eng.sys<CarGroundSys>().car_ground(g_tcam_eye.x, g_tcam_eye.z) + 8.0f);
         log::infof("[air] test camera at (%.0f, %.0f, %.0f) on the bomb's impact (%.0f, %.0f, %.0f) in %.1f s", g_tcam_eye.x, g_tcam_eye.y, g_tcam_eye.z, g_tcam_at.x, g_tcam_at.y, g_tcam_at.z, double(im.t));
     }
     eye = g_tcam_eye;
@@ -895,26 +906,26 @@ bool VulkanEngine::air_test_cam(glm::vec3& eye, glm::vec3& look) {
 // ---------------------------------------------------------------------------------------------
 // From the network
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::air_net_event(const net::Event& e) {
-    if (!spacejet_) return;
+void AirDefenceSys::air_net_event(const net::Event& e) {
+    if (!eng.spacejet_) return;
     const uint32_t what = e.to & 0xFFu;
     const int plane = int((e.to >> 8) & 0xFFu);
     const uint16_t id = uint16_t(e.to >> 16);
     const glm::vec3 A(e.a[0], e.a[1], e.a[2]), B(e.b[0], e.b[1], e.b[2]);
     auto flight_of = [&](int p) -> SpacejetFlight* {
-        for (auto& f : spacejet_->flights) if (f.flyable && !f.dead && f.plane == p) return &f;
+        for (auto& f : eng.spacejet_->flights) if (f.flyable && !f.dead && f.plane == p) return &f;
         return nullptr;
     };
     if (what == EvAaDown) {
         // (by its place - a = where it stood; e.v, the sender's number, is no key: g_aa_down_at)
         if (!std::isfinite(A.x + A.y + A.z)) return;
         g_aa_down_at.push_back(A);
-        const int k = aa_near(aa_, A, 6.0f);
-        const size_t i = k < 0 ? aa_.size() : size_t(k);
-        if (i < aa_.size() && i < g_aa_dead.size() && !g_aa_dead[i]) {
+        const int k = aa_near(eng.aa_, A, 6.0f);
+        const size_t i = k < 0 ? eng.aa_.size() : size_t(k);
+        if (i < eng.aa_.size() && i < g_aa_dead.size() && !g_aa_dead[i]) {
             g_aa_dead[i] = 1; g_aa_hp[i] = 0.0f;
-            AaVehicle& v = aa_[i]; v.rails = 0; v.lock_t = 0.0f; v.rounds_left = 0; v.gun_pitch = v.prev_gun_pitch = -0.04f;
-            spawn_explosion(v.pos + glm::vec3(0.0f, 1.2f, 0.0f), 1.1f, true);
+            AaVehicle& v = eng.aa_[i]; v.rails = 0; v.lock_t = 0.0f; v.rounds_left = 0; v.gun_pitch = v.prev_gun_pitch = -0.04f;
+            eng.sys<SmokeSys>().spawn_explosion(v.pos + glm::vec3(0.0f, 1.2f, 0.0f), 1.1f, true);
             if (gpup::on()) gpup::add_fire(v.pos + glm::vec3(0.0f, 1.0f, 0.0f), 1.4f, 150.0f, v.pos.y);
         }
         return;
@@ -939,7 +950,7 @@ void VulkanEngine::air_net_event(const net::Event& e) {
         if (glm::length(B) > 2000.0f) return;
         g_bomb_tag = g_bomb_tag % 190 + 1;
         Bomb b{}; b.pos = A; b.prev_pos = A; b.vel = B; b.size = kBombSize + 0.001f * float(g_bomb_tag);
-        bombs_.push_back(b);
+        eng.bombs_.push_back(b);
         g_bombs.push_back({ A, B, 0.0f, b.size, false, plane });
         break;
     }
@@ -952,8 +963,8 @@ void VulkanEngine::air_net_event(const net::Event& e) {
             const float side = (k & 1) ? 1.0f : -1.0f;
             fl.pos = A + right * (0.8f * side);
             fl.vel = B * 0.92f - up * (16.0f + 6.0f * rnd()) + right * (side * (9.0f + 6.0f * rnd()));
-            fl.life = kFlareLife; fl.id = flare_next_id_++;
-            flares_.push_back(fl);
+            fl.life = kFlareLife; fl.id = eng.flare_next_id_++;
+            eng.flares_.push_back(fl);
             g_flares[fl.id] = FlareRec{ plane, float(g_clock), 0.0f, {} };
         }
         break;
@@ -968,10 +979,10 @@ void VulkanEngine::air_net_event(const net::Event& e) {
         g_msl[key] = M;
         SamMissile s{};
         s.pos = s.prev_pos = A; s.dir = s.prev_dir = d; s.speed = 20.0f; s.target_id = kMslMark | key;
-        sam_missiles_.push_back(std::move(s));
-        const int site = aa_near(aa_, A, 15.0f, 1), rail = std::clamp(int(e.v), 0, 1023) % 4;      // (the launcher by its place: the missile leaves its rails)
-        if (site >= 0) aa_[size_t(site)].rails &= ~(1u << rail);
-        queue_distant_sound(int(ClipID::SamLaunch), A, 0.0f, 2.2f, false);
+        eng.sam_missiles_.push_back(std::move(s));
+        const int site = aa_near(eng.aa_, A, 15.0f, 1), rail = std::clamp(int(e.v), 0, 1023) % 4;      // (the launcher by its place: the missile leaves its rails)
+        if (site >= 0) eng.aa_[size_t(site)].rails &= ~(1u << rail);
+        eng.sys<SmokeSys>().queue_distant_sound(int(ClipID::SamLaunch), A, 0.0f, 2.2f, false);
         break;
     }
     case EvMslEnd: case EvMslDecoy: {
@@ -980,18 +991,18 @@ void VulkanEngine::air_net_event(const net::Event& e) {
             if (M.mine || M.from != e.from || M.remote_key != id || M.dead) continue;
             if (what == EvMslDecoy) { M.decoy_pos = true; M.decoy_at = A; break; }
             M.dead = true;
-            for (auto& s : sam_missiles_) if (s.target_id == (kMslMark | kv.first)) s.dead = true;
-            spawn_explosion(A, int(e.v) == EndGround ? 0.5f : 0.6f, int(e.v) == EndGround);
+            for (auto& s : eng.sam_missiles_) if (s.target_id == (kMslMark | kv.first)) s.dead = true;
+            eng.sys<SmokeSys>().spawn_explosion(A, int(e.v) == EndGround ? 0.5f : 0.6f, int(e.v) == EndGround);
             break;
         }
         break;
     }
     case EvPlaneHit: {
-        if (f && P && is_mine(*f, net_) && e.v > 0.0f && e.v <= 100.0f) { P->hp -= e.v; P->hit_flash = std::max(P->hit_flash, 0.4f); f->hit_flash_t = 0.1f; }
+        if (f && P && is_mine(*f, eng.net_) && e.v > 0.0f && e.v <= 100.0f) { P->hp -= e.v; P->hit_flash = std::max(P->hit_flash, 0.4f); f->hit_flash_t = 0.1f; }
         break;
     }
     case EvPlaneHp: {
-        if (f && P && !is_mine(*f, net_)) P->hp = std::clamp(e.v, 0.0f, 100.0f);
+        if (f && P && !is_mine(*f, eng.net_)) P->hp = std::clamp(e.v, 0.0f, 100.0f);
         break;
     }
     case EvHostile: {
@@ -1004,17 +1015,17 @@ void VulkanEngine::air_net_event(const net::Event& e) {
 
 // A LATE JOINER (2026-12-05 review; engine/net/join_state.h, protocol 39): the AA vehicles destroyed before he came
 // (by their place) and every aircraft's damage as the host knows it (EvPlaneHp is sent only when it changes).
-void VulkanEngine::air_join_collect(join_state::Extra& x) const {
+void AirDefenceSys::air_join_collect(join_state::Extra& x) const {
     for (const glm::vec3& p : g_aa_down_at) x.aa_down.push_back(p);
-    if (!spacejet_) return;
-    for (const auto& f : spacejet_->flights) {
+    if (!eng.spacejet_) return;
+    for (const auto& f : eng.spacejet_->flights) {
         if (!f.flyable || f.dead || f.plane < 0 || f.plane >= kPlanes || g_ps[f.plane].flight != f.id) continue;
         if (g_ps[f.plane].hp >= 99.5f) continue;
         join_state::Plane p; p.plane = uint8_t(f.plane); p.hp = std::max(g_ps[f.plane].hp, 0.0f);
         x.planes.push_back(p);
     }
 }
-void VulkanEngine::air_join_apply(const join_state::Extra& x) {
+void AirDefenceSys::air_join_apply(const join_state::Extra& x) {
     for (const glm::vec3& p : x.aa_down) if (std::isfinite(p.x + p.y + p.z)) g_aa_down_at.push_back(p);      // (marked by air_tick, now or when they are placed)
     for (const join_state::Plane& p : x.planes) if (p.plane < kPlanes) g_join_hp[p.plane] = std::clamp(p.hp, 0.0f, 100.0f);
     log::infof("[air] joined late: %zu AA vehicles destroyed, %zu aircraft damaged in this session", x.aa_down.size(), x.planes.size());
@@ -1023,9 +1034,9 @@ void VulkanEngine::air_join_apply(const join_state::Extra& x) {
 // ---------------------------------------------------------------------------------------------
 // Drawn (fx.cpp's ribbons): tracers, the muzzle, the flares' smoke, a damaged aircraft's smoke and fire
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::air_fx(const std::function<void(glm::vec3, glm::vec3, float, float, float, glm::vec3, int)>& seg,
+void AirDefenceSys::air_fx(const std::function<void(glm::vec3, glm::vec3, float, float, float, glm::vec3, int)>& seg,
                           const std::function<void(glm::vec3, float, float, glm::vec3)>& pt, float now) {
-    if (!spacejet_) return;
+    if (!eng.spacejet_) return;
     for (const Round& r : g_rounds) {
         const float burn = 1.0f - glm::smoothstep(1.4f, 1.8f, r.t);
         if (burn <= 0.0f) continue;
@@ -1034,13 +1045,13 @@ void VulkanEngine::air_fx(const std::function<void(glm::vec3, glm::vec3, float, 
         const float len = std::min({ 14.0f, sp * 0.016f, glm::distance(r.p, r.prev) + 6.0f });
         seg(r.p - d * len, r.p, 0.07f, 1.3f, 1.6f * burn, glm::vec3(1.0f, 0.58f, 0.18f), 1);
     }
-    for (const auto& f : spacejet_->flights) {
+    for (const auto& f : eng.spacejet_->flights) {
         if (!f.flyable || f.dead || f.plane < 0 || f.plane >= kPlanes) continue;
         const PlaneSys& P = g_ps[f.plane];
         if (P.flight != f.id) continue;
-        const float L = 6.4f * spacejet_->base_scale * f.scale;
+        const float L = 6.4f * eng.spacejet_->base_scale * f.scale;
         const glm::vec3 right = glm::normalize(glm::cross(f.fwd, f.up));
-        if (P.muzzle_t > 0.0f && !(f.hidden && f.id == pilot_id_ && pilot_cam_ == 0)) {
+        if (P.muzzle_t > 0.0f && !(f.hidden && f.id == eng.pilot_id_ && eng.pilot_cam_ == 0)) {
             const float flick = 0.7f + 0.3f * std::sin(now * 97.0f + float(f.id));
             const glm::vec3 m = f.pos + f.fwd * (L * 0.85f) + right * 0.55f + f.up * 0.15f;
             pt(m + f.fwd * 0.4f, 0.55f * flick, 1.5f, glm::vec3(1.0f, 0.72f, 0.35f) * 4.0f);
@@ -1054,7 +1065,7 @@ void VulkanEngine::air_fx(const std::function<void(glm::vec3, glm::vec3, float, 
                 const float age = float(g_clock) - P.smoke[i].w;
                 const float k = glm::clamp(1.0f - age / 5.0f, 0.0f, 1.0f);
                 const glm::vec3 c = fire ? glm::vec3(0.07f) : glm::vec3(0.35f);
-                seg(a + wind_vel_ * (0.3f * age), b + wind_vel_ * (0.3f * age), 0.6f + 2.2f * std::sqrt(age), 1.0f, 0.55f * k * k, c, 0);
+                seg(a + eng.wind_vel_ * (0.3f * age), b + eng.wind_vel_ * (0.3f * age), 0.6f + 2.2f * std::sqrt(age), 1.0f, 0.55f * k * k, c, 0);
             }
             if (fire) {
                 const glm::vec3 t = f.pos - f.fwd * (L * 0.85f);
@@ -1069,7 +1080,7 @@ void VulkanEngine::air_fx(const std::function<void(glm::vec3, glm::vec3, float, 
         for (size_t i = 0; i + 1 < T.size(); ++i) {
             const float age = float(g_clock) - T[i].w;
             const float k = glm::clamp(1.0f - age / 3.0f, 0.0f, 1.0f);
-            seg(glm::vec3(T[i]) + wind_vel_ * (0.25f * age), glm::vec3(T[i + 1]) + wind_vel_ * (0.25f * age), 0.25f + 1.2f * std::sqrt(age), 1.0f, 0.45f * k, glm::vec3(0.92f), 0);
+            seg(glm::vec3(T[i]) + eng.wind_vel_ * (0.25f * age), glm::vec3(T[i + 1]) + eng.wind_vel_ * (0.25f * age), 0.25f + 1.2f * std::sqrt(age), 1.0f, 0.45f * k, glm::vec3(0.92f), 0);
         }
     }
 }
@@ -1077,9 +1088,9 @@ void VulkanEngine::air_fx(const std::function<void(glm::vec3, glm::vec3, float, 
 // ---------------------------------------------------------------------------------------------
 // The HUD (pilot_hud, while flying): weapons, flaps, the hull; the aiming marks; the warnings
 // ---------------------------------------------------------------------------------------------
-void VulkanEngine::air_hud() {
-    SpacejetFlight* f = pilot_plane();
-    if (!f || !imgui_initialized_ || aircraft::trainer(f->plane)) return;
+void AirDefenceSys::air_hud() {
+    SpacejetFlight* f = eng.sys<PilotSys>().pilot_plane();
+    if (!f || !eng.imgui_initialized_ || aircraft::trainer(f->plane)) return;
     PlaneSys& P = ps_of(*f);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
@@ -1087,7 +1098,7 @@ void VulkanEngine::air_hud() {
     const float now = float(g_clock);
     const ImU32 G = IM_COL32(120, 255, 150, 230), Gd = IM_COL32(120, 255, 150, 140), R = IM_COL32(255, 70, 50, 245), Am = IM_COL32(255, 185, 50, 245);
     const bool blink = std::fmod(now, 0.5f) < 0.28f;
-    const glm::mat4 vp = current_frame_view_.proj * glm::rotate(glm::mat4(1.0f), pilot_view_roll(), glm::vec3(0.0f, 0.0f, 1.0f)) * player_.view_matrix();
+    const glm::mat4 vp = eng.current_frame_view_.proj * glm::rotate(glm::mat4(1.0f), eng.sys<PilotSys>().pilot_view_roll(), glm::vec3(0.0f, 0.0f, 1.0f)) * eng.player_.view_matrix();
     auto proj = [&](glm::vec3 w, ImVec2& o) {
         const glm::vec4 c = vp * glm::vec4(w, 1.0f);
         if (c.w < 0.1f) return false;
@@ -1113,7 +1124,7 @@ void VulkanEngine::air_hud() {
     else if (smoking(P.hp)) dl->AddText(nullptr, 24.0f * k, ImVec2(cx - 50.0f * k, cy - 250.0f * k), Am, "DAMAGE");
     if (f->fm.belly) dl->AddText(nullptr, 28.0f * k, ImVec2(cx - 115.0f * k, cy - 215.0f * k), Am, "ON ITS BELLY - E: OUT");
     // the gear: up, low, slow and coming down
-    const float agl = f->fm.pos.y - std::max(car_ground(f->fm.pos.x, f->fm.pos.z), rt_.water_level);
+    const float agl = f->fm.pos.y - std::max(eng.sys<CarGroundSys>().car_ground(f->fm.pos.x, f->fm.pos.z), eng.rt_.water_level);
     if (!f->fc.gear_down && !f->fm.on_ground && agl < 150.0f && glm::length(f->fm.vel) < 100.0f && f->fm.vel.y < -1.0f && blink)
         dl->AddText(nullptr, 34.0f * k, ImVec2(cx - 45.0f * k, cy + 50.0f * k), R, "GEAR");
     // restricted air: the AA's
@@ -1126,7 +1137,7 @@ void VulkanEngine::air_hud() {
     if (!f->fm.on_ground) {
         // THE BOMB'S MARK: where one released now lands (when there are bombs), and how long it falls
         if (P.bombs > 0) {
-            const Impact im = bomb_impact(f->fm.pos - f->up * 1.4f, f->fm.vel, [this](float x, float z) { return std::max(car_ground(x, z), rt_.water_level); }, 0.05f, 40.0f);
+            const Impact im = bomb_impact(f->fm.pos - f->up * 1.4f, f->fm.vel, [this](float x, float z) { return std::max(eng.sys<CarGroundSys>().car_ground(x, z), eng.rt_.water_level); }, 0.05f, 40.0f);
             ImVec2 s;
             if (im.hit && proj(im.at, s)) {
                 dl->AddCircle(s, 13.0f * k, G, 24, 2.0f * k);
@@ -1138,7 +1149,7 @@ void VulkanEngine::air_hud() {
         // THE GUN'S MARK: where its rounds are 600 m out
         if (P.rounds > 0) {
             const glm::vec3 right = glm::normalize(glm::cross(f->fwd, f->up));
-            const float L = 6.4f * spacejet_->base_scale * f->scale;
+            const float L = 6.4f * eng.spacejet_->base_scale * f->scale;
             glm::vec3 p = f->fm.pos + f->fwd * (L * 0.85f) + right * 0.55f, v = f->fm.vel + f->fwd * kGunSpeed;
             const glm::vec3 p0 = p;
             for (int i = 0; i < 120 && glm::distance(p, p0) < 600.0f; ++i) round_step(p, v, 1.0f / 120.0f);

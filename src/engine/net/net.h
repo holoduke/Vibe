@@ -55,6 +55,7 @@ struct WorldState {
     float   manual, time_of_day, day_len_min, change_min;
     float   tgt[9];            // weather target amounts (host -> clients)
     float   cur[9];            // weather current amounts (host -> clients)
+    float   at[2];             // the place that weather is for: km east and south of home
 };
 #pragma pack(pop)
 // (net.cpp drops a world state that is not: a NaN clock or weather amount, sent by one machine,
@@ -65,6 +66,7 @@ inline bool world_is_sane(const WorldState& w) {
         !fin(w.day_len_min, 0.0f, 1e5f) || !fin(w.change_min, 0.0f, 1e5f)) return false;
     if (w.season < 0 || w.season > 3 || w.preset < -1 || w.preset > 63) return false;
     for (int i = 0; i < 9; ++i) if (!fin(w.tgt[i], -10.0f, 10.0f) || !fin(w.cur[i], -10.0f, 10.0f)) return false;
+    if (!fin(w.at[0], -2.1e4f, 2.1e4f) || !fin(w.at[1], -2.1e4f, 2.1e4f)) return false;
     return true;
 }
 // WHAT A CLIENT TAKES OF THE HOST'S WORLD (2026-12-05; the owner: "stars and moon brightness not working in
@@ -77,7 +79,7 @@ inline bool world_is_sane(const WorldState& w) {
 // the sun's colour and strength, the clouds' and the fog's look are each machine's own settings: WorldState has
 // no field for them.
 // (net_state.h host_clock_taken: the rule, tested)
-static_assert(sizeof(WorldState) == 1 + 2 + 1 + 1 + 5 * 4 + 18 * 4, "the host's world state is the weather and the clock, nothing of the sky's look");
+static_assert(sizeof(WorldState) == 1 + 2 + 1 + 1 + 5 * 4 + 20 * 4, "the host's world state is the weather and the clock, nothing of the sky's look");
 struct WorldTake { bool weather = false, clock = false; };
 inline WorldTake world_take(bool client, const WorldState& host) {
     WorldTake t;

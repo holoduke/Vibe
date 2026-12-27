@@ -7,6 +7,9 @@
 // makes haste (World::horn, on the machine that steps the people).
 // Hooks: VIBE_NO_HORN=1 none; VIBE_LOG_HORN=1 says who sounds it at whom (2: every near driver once a second); VIBE_TEST_HORN=1 the driven car's is held.
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/car_sound.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/horn_synth.h"
 #include "engine/platform_carry.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -29,16 +32,16 @@ carhorn::Kind horn_of(int show_kind) {
 
 }  // namespace
 
-void VulkanEngine::car_horn_tick(float dt) {
-    if (!cars_x_ || dt <= 0.0f) return;
+void CarSoundSys::car_horn_tick(float dt) {
+    if (!eng.cars_x_ || dt <= 0.0f) return;
     CPU_SCOPE("+uk-horns");
-    CarHorns& H = cars_x_->horns;
+    CarHorns& H = eng.cars_x_->horns;
     static const bool off = std::getenv("VIBE_NO_HORN") != nullptr, lg = std::getenv("VIBE_LOG_HORN") != nullptr;
     static const bool held = std::getenv("VIBE_TEST_HORN") != nullptr;
     for (CarHorns::Heard& h : H.heard) h.t -= dt;
     std::erase_if(H.heard, [](const CarHorns::Heard& h) { return h.t <= 0.0f; });
     for (auto& kv : H.voices) kv.second.live = false;
-    const glm::vec3 eye = player_.eye_position();
+    const glm::vec3 eye = eng.player_.eye_position();
     const bool here = !off && globe::current().home;
 
     size_t sounding = 0;
@@ -58,11 +61,11 @@ void VulkanEngine::car_horn_tick(float dt) {
         if (begins) {
             H.heard.push_back({ pos, npc::horn::kLook, V.since > npc::horn::kEarRest ? 0.65f : 0.2f, ++H.seq });
             V.since = 0.0f;
-            if (npc_ && !npc_->replica()) npc_->horn(pos, yaw);
+            if (eng.npc_ && !eng.npc_->replica()) eng.npc_->horn(pos, yaw);
         }
         V.on = on;
         V.quiet = on ? 0.0f : V.quiet + dt;
-        if (audio_ && audio_->ok()) {
+        if (eng.audio_ && eng.audio_->ok()) {
             int& st = H.clip[V.kind];
             if (st == 0) {
                 const carhorn::Kind kind = carhorn::Kind(V.kind);
@@ -70,11 +73,11 @@ void VulkanEngine::car_horn_tick(float dt) {
                 std::error_code ec;
                 if (!std::filesystem::exists(path, ec)) siren::write_wav(path, carhorn::make(kind));
                 st = std::filesystem::exists(path, ec) ? 1 : -1;
-                if (st > 0) audio_->load_clip(ClipID(int(ClipID::HornSmall) + V.kind), path);
+                if (st > 0) eng.audio_->load_clip(ClipID(int(ClipID::HornSmall) + V.kind), path);
             }
-            if (st > 0 && !V.src && on) V.src = world_sound_->source_start(ClipID(int(ClipID::HornSmall) + V.kind), kHornShape, true, float(key % 9) * 0.31f);
+            if (st > 0 && !V.src && on) V.src = eng.world_sound_->source_start(ClipID(int(ClipID::HornSmall) + V.kind), kHornShape, true, float(key % 9) * 0.31f);
             // (each car's a little higher or lower: no two alike)
-            if (V.src) world_sound_->source_update(V.src, pos, vel, on ? level : 0.0f, 0.95f + 0.1f * float((uint32_t(key) * 2654435761u) >> 24) / 255.0f);
+            if (V.src) eng.world_sound_->source_update(V.src, pos, vel, on ? level : 0.0f, 0.95f + 0.1f * float((uint32_t(key) * 2654435761u) >> 24) / 255.0f);
         }
         return begins;
     };
@@ -83,13 +86,13 @@ void VulkanEngine::car_horn_tick(float dt) {
     struct InWay { glm::vec2 p; float y, v, yaw; const JeepState* car; };
     static std::vector<InWay> way;
     way.clear();
-    if (here && !story_active()) {
+    if (here && !eng.sys<StorySys>().story_active()) {
         const float half = game::Player::kHalfExtents.y;
-        if (!jeep_driving() && jeep_ride_ < 0 && !fly_mode_ && !platform::pending().carry.on)
-            way.push_back({ { player_.position.x, player_.position.z }, player_.position.y - half, 0.0f, 0.0f, nullptr });
-        if (mp_) for (const MpAvatar& a : mp_->avatars)
+        if (!eng.jeep_driving() && eng.jeep_ride_ < 0 && !eng.fly_mode_ && !platform::pending().carry.on)
+            way.push_back({ { eng.player_.position.x, eng.player_.position.z }, eng.player_.position.y - half, 0.0f, 0.0f, nullptr });
+        if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars)
             if (a.id && a.present && !a.seated && a.ride == 0 && !a.corpse) way.push_back({ { a.st.px, a.st.pz }, a.st.py - half, 0.0f, 0.0f, nullptr });
-        for (const JeepState* J : jeep_all_) {
+        for (const JeepState* J : eng.jeep_all_) {
             if (!J->loaded || !J->posed) continue;
             const glm::vec3 c(J->st.body[3]);
             if (glm::distance(c, eye) > kNear + 30.0f) continue;
@@ -99,16 +102,16 @@ void VulkanEngine::car_horn_tick(float dt) {
     }
 
     // THE TRAFFIC'S DRIVERS.
-    if (H.drivers.size() < npc_views_.size()) H.drivers.resize(npc_views_.size());
+    if (H.drivers.size() < eng.npc_views_.size()) H.drivers.resize(eng.npc_views_.size());
     static std::vector<npc::Obstacle> bars;          // (the red lights' bars, a zebra's, a gate's: asked for when somebody is in a way)
     bool have_bars = false;
     auto barred = [&](glm::vec2 c, float yaw, float to) {
-        if (!have_bars) { bars.clear(); signals_obstacles(bars); have_bars = true; }
+        if (!have_bars) { bars.clear(); eng.sys<RoadFurnitureSys>().signals_obstacles(bars); have_bars = true; }
         for (const npc::Obstacle& o : bars) if (npc::horn::ahead(c, yaw, { o.pos.x, o.pos.z }, 0.0f, to, 2.6f) >= 0.0f) return true;
         return false;
     };
     auto queue_ahead = [&](const InWay& w) {
-        for (const npc::View& o : npc_views_)
+        for (const npc::View& o : eng.npc_views_)
             if (o.kind == npc::Kind::Car && !o.hidden && std::abs(o.speed) < 2.5f && std::abs(o.pos.y - w.y) < 3.0f && npc::horn::ahead(w.p, w.yaw, { o.pos.x, o.pos.z }, 2.0f, 13.0f, 1.8f) >= 0.0f) return true;
         for (const InWay& o : way)
             if (o.car && o.car != w.car && o.v < 2.5f && std::abs(o.y - w.y) < 3.0f && npc::horn::ahead(w.p, w.yaw, o.p, 2.0f, 13.0f, 1.8f) >= 0.0f) return true;
@@ -116,12 +119,12 @@ void VulkanEngine::car_horn_tick(float dt) {
     };
     // (another car of the traffic between him and it: that one is held up, he stands in a queue)
     auto car_between = [&](size_t me, glm::vec2 c, float yaw, float to) {
-        for (size_t j = 0; j < npc_views_.size(); ++j)
-            if (const npc::View& o = npc_views_[j]; j != me && o.kind == npc::Kind::Car && !o.hidden && npc::horn::ahead(c, yaw, { o.pos.x, o.pos.z }, 2.0f, to, 1.8f) >= 0.0f) return true;
+        for (size_t j = 0; j < eng.npc_views_.size(); ++j)
+            if (const npc::View& o = eng.npc_views_[j]; j != me && o.kind == npc::Kind::Car && !o.hidden && npc::horn::ahead(c, yaw, { o.pos.x, o.pos.z }, 2.0f, to, 1.8f) >= 0.0f) return true;
         return false;
     };
-    for (size_t i = 0; i < npc_views_.size(); ++i) {
-        const npc::View& v = npc_views_[i];
+    for (size_t i = 0; i < eng.npc_views_.size(); ++i) {
+        const npc::View& v = eng.npc_views_[i];
         if (v.kind != npc::Kind::Car) continue;
         CarHorns::Driver& D = H.drivers[i];
         const glm::vec3 d = v.pos - eye;
@@ -149,11 +152,11 @@ void VulkanEngine::car_horn_tick(float dt) {
         // (the driver behind one who has sounded it twice joins in, in his own time)
         float patience = npc::jam_patience(uint32_t(i));
         if (!s.blocked && sp < npc::horn::kCreep && !way.empty())
-            for (size_t j = 0; j < npc_views_.size() && !s.blocked; ++j) {
-                if (j == i || !H.drivers[j].near_ || H.drivers[j].d.n < 2 || std::cos(npc_views_[j].yaw - v.yaw) < 0.7f) continue;
-                if (npc::horn::ahead(c, v.yaw, { npc_views_[j].pos.x, npc_views_[j].pos.z }, 2.0f, 11.0f, 1.6f) >= 0.0f) { s.blocked = true; patience *= 1.7f; }
+            for (size_t j = 0; j < eng.npc_views_.size() && !s.blocked; ++j) {
+                if (j == i || !H.drivers[j].near_ || H.drivers[j].d.n < 2 || std::cos(eng.npc_views_[j].yaw - v.yaw) < 0.7f) continue;
+                if (npc::horn::ahead(c, v.yaw, { eng.npc_views_[j].pos.x, eng.npc_views_[j].pos.z }, 2.0f, 11.0f, 1.6f) >= 0.0f) { s.blocked = true; patience *= 1.7f; }
             }
-        if (static const bool all = lg && std::atoi(std::getenv("VIBE_LOG_HORN")) > 1; all && frame_number_ % 60 == 0 && glm::length(d) < 45.0f && !way.empty()) {
+        if (static const bool all = lg && std::atoi(std::getenv("VIBE_LOG_HORN")) > 1; all && eng.frame_number_ % 60 == 0 && glm::length(d) < 45.0f && !way.empty()) {
             const glm::vec2 q = way.back().p - c, f2(std::sin(v.yaw), -std::cos(v.yaw));
             log::infof("[horn] ... car %d at %.1f m/s: the last player's thing %.1f m ahead, %.1f m beside its line (blocked %d, close %d, stood %.1f s, %d blasts)", int(i), double(v.speed), double(glm::dot(q, f2)), double(q.x * -f2.y + q.y * f2.x), int(s.blocked), int(s.close), double(D.d.stood), D.d.n);
         }
@@ -167,13 +170,13 @@ void VulkanEngine::car_horn_tick(float dt) {
     }
 
     // THE PLAYERS' CARS: held.
-    for (size_t pi = 0; here && pi < jeep_all_.size(); ++pi) {
-        JeepState& J = *jeep_all_[pi];
+    for (size_t pi = 0; here && pi < eng.jeep_all_.size(); ++pi) {
+        JeepState& J = *eng.jeep_all_[pi];
         const int kind = dir_kind(J.dir);
         if (kind == npc::kAmbulance) continue;                       // (its G is the siren: car_audio.cpp)
         if (J.siren && !J.driving && J.net_owner == 0) J.siren = false;      // (left with the hand still on it)
         const int key = 100000 + int(pi);
-        const bool on = (J.siren || (held && &J == jeep_ && J.driving)) && J.posed;
+        const bool on = (J.siren || (held && &J == eng.jeep_ && J.driving)) && J.posed;
         if (!on && !H.voices.count(key)) continue;
         const glm::vec3 f = -glm::vec3(J.st.body[2]);
         if (sound(key, horn_of(kind), glm::vec3(J.st.body[3]) + f * 1.9f, J.st.velocity, std::atan2(f.x, -f.z), on, 0.42f) && lg)
@@ -184,8 +187,8 @@ void VulkanEngine::car_horn_tick(float dt) {
     for (auto it = H.voices.begin(); it != H.voices.end();) {
         CarHorns::Voice& V = it->second;
         if (V.live && V.quiet < (V.src ? 1.0f : npc::horn::kEarRest)) { ++it; continue; }
-        if (V.live && V.src) { world_sound_->source_stop(V.src); V.src = 0; ++it; continue; }      // (its voice goes; when it last sounded is kept a while)
-        if (V.src && audio_) world_sound_->source_stop(V.src);
+        if (V.live && V.src) { eng.world_sound_->source_stop(V.src); V.src = 0; ++it; continue; }      // (its voice goes; when it last sounded is kept a while)
+        if (V.src && eng.audio_) eng.world_sound_->source_stop(V.src);
         it = H.voices.erase(it);
     }
 }

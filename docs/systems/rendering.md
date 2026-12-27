@@ -771,6 +771,42 @@ At 384 × 216 without history, the three sky views had mean absolute opacity cha
 
 The [cloudlight tests](../../tests/test_renderer_budget.cpp) trace fixed cloud positions from 10 km to 10,600 km and check filtering, atmospheric path length and sampling of thin layers. For a moving view, use `VIBE_TEST_HOLD=1` with `VIBE_TEST_FLIGHT=750,10600000,1300,0,0,160` and look down over the coast.
 
+## The planet's own weather (2026-12-27)
+
+The owner: "High in space our clouds are not good. There are repetitions", "when we select different weather it's for our location", "we should have no tiling".
+
+**One map, read by both sides.** [planet_weather.glsl](../../shaders/planet_weather.glsl) is GLSL and C++ at once: `planet_sky(G)` gives cloud, rain, sheet and high ice over any point of the globe. It has 14 lows of the middle latitudes (a comma with its cold front and the dry air behind it), 5 tropical storms, the belt at the equator, sheets of low cloud over the cool seas and clear regions. [planet_weather.h](../../src/engine/planet_weather.h) moves the storms by the UTC clock (24 times as fast), so every machine has the same planet, and `felt()` says what somebody standing there gets. A storm seen from orbit is therefore the storm one lands in.
+
+**The site.** The weather that is picked in the menu, or that changes by itself, belongs to a place: `weather_here()` stores where the player stood (`weather_at_x/z`, km from home, saved and sent to the other players). `wx_site_` is that weather; `wx_cur_`, which everything else reads, is `wx_site_` near the site (all of it within about 150 km, none beyond about 700) and the planet's own away from it. A site with bad weather gets a low of its own on the map. In the story the site's weather holds everywhere. Above the clouds no rain falls and the light is the open sky's.
+
+**Three distances, one sky** ([clouds_orbit.glsl](../../shaders/clouds_orbit.glsl)):
+- to 25 km from the eye the marched clouds are as they were, with the coverage of `wx_cur_`;
+- from 25 to 80 km their coverage comes from the *window* (mode 12, 512 x 512, every frame): the map round the eye, with the site and the patterns of 900 to 23 km;
+- from 24 to 80 km of height the marched clouds give way to `orbit_clouds`: the same height field, drawn with relief, shadows on the ground and veils of ice. `orbit_stand` is the one formula for both, so a bank stays in its place all the way up.
+
+The globe's map is baked once and then 32 rows a frame (mode 11, 1024 x 1024, octahedral).
+
+**No tiling.** `orbit_noise` reads the shape texture along a rotated axis for every octave, so no two repeat together. In `lab_shape` every row of cells stands at an offset of its own and the formations differ in size by more than two. The cirrus stands in patches of the globe's noise. The deck of bad weather has swells on its top. The land in `compose_planet.glsl` has regions of wood and meadow instead of one speckle.
+
+`VIBE_TEST_PLANET_T=<s>` holds the planet's weather, `VIBE_LOG_PLANET=1` logs what it has here and where the storms are, and `VIBE_TEST_PLANET_MAP=<ppm>` with the `[planet_weather]` tests draws the whole map. `VIBE_TEST_VIEWS` with `H<x>,<y>,<z>,<yaw>,<pitch>` looks from anywhere on the globe.
+
+### Clouds seen from among and above them (2026-12-27, second round)
+
+The owner: "superb quality of clouds. Mega realistic and not jerky". What was wrong, and where it is put right:
+
+- **They jerked in flight.** A cloud in front of land or sea carried the *sea's* motion vector, so the upscaler and the generated frames moved it by the wrong amount. `CLOUDS_OVER` in [compose.frag](../../shaders/compose.frag) writes the cloud's own (a second attachment, by its opacity), as the sky fill does for clouds before the sky. `resolve()` in [clouds.comp](../../shaders/clouds.comp) keeps the history in front of far land and sea as well, once the eye is above the base; `render::cloud_update` allows more way per frame the higher the eye is.
+- **Soft.** The layer had the points that were marched, a quarter to half of the picture's a side. The rays now go to a picture of their own (`raw`, `near_map`, size `w` x `h`), and `resolve()` builds the layer (`layer_w` x `layer_h`, up to twice as fine a side) from them and the history: each ray lands where it was shot, a point of the layer takes it by how near it came. A ray that looked at something in front leaves alpha -1, so the sky beside a tree or a ridge does not take it for a clear sky.
+- **Grain.** With a history (`with_history()`: `params2.x` from 64 on) every frame looks at another point of the pixel and of the step (`sub_pixel()`, golden ratio), and the picture is the mean of them.
+- **Cut off flat at the horizon.** The land's stored depth ends at a few kilometres (`dz_cap`). Beyond it `cumulus()` takes the place where the ray meets the sea.
+- **Burnt out, with a step along the horizon.** On an HDR display the last step stretches highlights towards the display's peak for everything but the sky, and clouds over the sea counted as land. They count as sky now (`cloud_w`). `g_over` in [cloud_lab.glsl](../../shaders/cloud_lab.glsl) holds the sunlit tops back a little and deepens the folds from the base to 3 km over it. From the ground nothing of this applies.
+- **Every cloud the same formation turned round.** Each cell of `lab_shape` bends it in its own way: broad waves only, nothing at the walls. The fine billows (`boundary`) are read at the unbent place; bent with the rest they look melted or combed.
+- **Cirrus** is made of fibres of three widths, bent at two sizes, in patches. It was a few strokes with a flat inside.
+- **The closed deck** (bad weather) had a smooth top. Its smaller swells are read at the height as well, so they bulge, and the hollows between them never go quite level (`sample_cloud`).
+- **A dashed dark line along the horizon** from high up: the upscaler spreads the last row of sea over pixels whose depth says sky. The far fade in `compose.frag` looks one pixel further for that row (`rim`).
+- **A weave in the clouds seen from space.** A noise tile of 8.5 km repeats dozens of times in a view from 300 km. `orbit_loose` in [clouds_orbit.glsl](../../shaders/clouds_orbit.glsl) reads another part of the tile from one region to the next, with a soft seam, at every scale from 130 km down. `planet_frayed` draws the outlines of the storms out, and their closed banks have arms and threads (`band`, `thread`); they were flat white slabs. The window round the eye reads the same functions: both must, or a bank jumps when one comes down to it.
+
+Measured with `tools/video/capture.sh` at 1280 x 720 (mean second difference in time round the cloud, of 65535): flying past from below 30, before it 36; over them at 7 km 48, without the history 177; standing still 13, before it 11. With the finer layer: 33, 59 and 13 (more detail moves). In a turn of 60 degrees a second a cloud's edge moves in steps that are even within half a pixel. The finer layer costs little: `cloud_view` is 0.95 ms before and after (rays 320 x 180); `cloud_reproject` and `cloud_resolve` together 0.12 ms for a layer of 1920 x 1080.
+
 ## Sky and cloud rendering
 
 The sky-view table places 30 samples along each ray. [Sky math](../../shaders/sky_math.glsl)

@@ -7,6 +7,32 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // casings and magazines (2026-12-14)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/combat.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/npcs.h"
+#include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/sharks.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_seats.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/air_defence.h"
+#include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/strongbox.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/airfield.h"
+#include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/state/scree.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/upscale_inputs.h"
@@ -71,9 +97,9 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     player_.step_smooth_offset = glm::mix(player_.step_smooth_prev, saved_ease, alpha);
     fv.view = player_.view_matrix();
     // The seat view rolls with the car (jeep.cpp jeep_after_sim): a turn about the line of sight.
-    if (const float vr = jeep_view_roll() + pilot_view_roll(); vr != 0.0f) fv.view = glm::rotate(glm::mat4(1.0f), vr, glm::vec3(0.0f, 0.0f, 1.0f)) * fv.view;
+    if (const float vr = sys<CarSeatsSys>().jeep_view_roll() + sys<PilotSys>().pilot_view_roll(); vr != 0.0f) fv.view = glm::rotate(glm::mat4(1.0f), vr, glm::vec3(0.0f, 0.0f, 1.0f)) * fv.view;
     // Third person: the camera over the shoulder, behind the body (tps.cpp; on foot and swimming only)
-    const bool tps_view = tps_camera(fv.view);
+    const bool tps_view = sys<BodySys>().tps_camera(fv.view);
     // A CRASH, a hard landing, a jolt, a blast, a rocket's rumble (2026-12-03; engine/cam_shake.h): the view turns by smooth noise, is pushed the way
     // the blow went and swings back; the eye moves with it (below). Once a frame; the HUD is not part of this.
     {
@@ -81,7 +107,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
         if (view_shake_frame_ != uint64_t(frame_number_)) {
             view_shake_frame_ = uint64_t(frame_number_);
             if (static const char* ts = std::getenv("VIBE_TEST_SHAKE"); ts) { int at = 0; float tr = 0.6f; std::sscanf(ts, "%d,%f", &at, &tr); if (int(frame_number_) == at) view_shake_add(tr, -glm::vec3(inv[2]), "test"); }
-            view_shake_out_ = cam_shake::step(view_shake_, last_frame_dt_, rt_.camera_shake * 0.01f, jeep_cockpit(), glm::vec3(inv[0]), glm::vec3(inv[1]), -glm::vec3(inv[2]));
+            view_shake_out_ = cam_shake::step(view_shake_, last_frame_dt_, rt_.camera_shake * 0.01f, sys<CarSeatsSys>().jeep_cockpit(), glm::vec3(inv[0]), glm::vec3(inv[1]), -glm::vec3(inv[2]));
             if (static const bool lg = std::getenv("VIBE_LOG_SHAKE") != nullptr; lg && (view_shake_.trauma > 0.0f || glm::length(view_shake_out_.offset) > 1e-4f))
                 log::infof("[shake] frame %d: trauma %.3f, turn pitch %+.2f yaw %+.2f roll %+.2f deg, push %.1f cm, fov %+.2f deg", int(frame_number_), double(view_shake_.trauma),
                            double(glm::degrees(view_shake_out_.pitch)), double(glm::degrees(view_shake_out_.yaw)), double(glm::degrees(view_shake_out_.roll)), double(glm::length(view_shake_out_.offset) * 100.0f), double(view_shake_out_.fov_deg));
@@ -108,11 +134,11 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     }
     // In a bed: first person the eye on the pillow, looking up; third person a camera by the bed - player/sleep.cpp.
     glm::vec3 bed_eye(0.0f); glm::mat4 bed_view(1.0f);
-    const bool in_bed = sleep_view(bed_eye, bed_view);
+    const bool in_bed = sys<RestSys>().sleep_view(bed_eye, bed_view);
     if (in_bed) { fv.view = bed_view; if (!tps_view) fv.eye_pos = bed_eye; }
     // On a seat: first person the eye low in it (the posed head when there is one); third person an orbit round him - player/seat.cpp.
     glm::vec3 seat_eye(0.0f); glm::mat4 seat_v(1.0f);
-    const bool on_seat = !in_bed && seat_view(seat_eye, seat_v, tps_view);
+    const bool on_seat = !in_bed && sys<RestSys>().seat_view(seat_eye, seat_v, tps_view);
     if (on_seat) { fv.view = seat_v; if (!tps_view) fv.eye_pos = seat_eye; }
     player_eye_drawn_ = fv.eye_pos;               // (the player's own eye, wherever the camera is)
     if (static const bool le = std::getenv("VIBE_LOG_EYE") != nullptr; le) {      // VIBE_LOG_EYE=1: every frame the eye as drawn (x, y), the body's lerped centre, the step ease and the feet's camera bob - stairs' smoothness (docs/ARCHITECTURE.md "Stairs")
@@ -120,16 +146,16 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
         log::infof("[eye] %llu %.4f x %.3f z %.3f eye %.4f body %.4f ease %.4f bob %.4f ground %d", static_cast<unsigned long long>(frame_number_), double(t),
                    double(fv.eye_pos.x), double(fv.eye_pos.z), double(fv.eye_pos.y), double(fv.render_pos.y), double(player_.step_smooth_offset), double(body_cam_bob_.y), int(player_.on_ground));
     }
-    if (tps_view) fv.eye_pos = in_bed ? bed_eye : on_seat ? seat_eye : tps_camera_pos();
+    if (tps_view) fv.eye_pos = in_bed ? bed_eye : on_seat ? seat_eye : sys<BodySys>().tps_camera_pos();
     // A STORY SCENE's camera (story/story.cpp): its eye, its view and (below) its lens, over everything of the player's.
     glm::vec3 story_eye(0.0f); glm::mat4 story_vw(1.0f); float story_fov = 0.0f;
-    const bool story_cam = story_view(story_eye, story_vw, story_fov);
+    const bool story_cam = sys<StorySys>().story_view(story_eye, story_vw, story_fov);
     if (story_cam) { fv.view = story_vw; fv.eye_pos = story_eye; }
     // The metal box in the old cabin, open: from his eyes to over it and back - places/strongbox.cpp.
     float box_fov = rt_.fov_vertical_deg();
-    const bool box_cam = !story_cam && strongbox_view(fv.eye_pos, fv.view, box_fov);
-    gore_cam(fv.eye_pos, fv.view);                // (VIBE_GORE_CAM: people/gore.cpp)
-    if (glm::vec3 lab_eye; !story_cam && animlab_view(fv.render_pos, lab_eye, fv.view)) fv.eye_pos = lab_eye;      // (the animation lab's side, top and orbit cameras: player/animlab.cpp)
+    const bool box_cam = !story_cam && sys<StrongboxSys>().strongbox_view(fv.eye_pos, fv.view, box_fov);
+    sys<InjurySys>().gore_cam(fv.eye_pos, fv.view);                // (VIBE_GORE_CAM: people/gore.cpp)
+    if (glm::vec3 lab_eye; !story_cam && sys<BodySys>().animlab_view(fv.render_pos, lab_eye, fv.view)) fv.eye_pos = lab_eye;      // (the animation lab's side, top and orbit cameras: player/animlab.cpp)
     // THE FILM CAMERA (film_view.cpp; the trailer's captures): over everything but a story scene.
     float film_fov = 0.0f;
     glm::vec3 film_eye(0.0f), film_look(0.0f);
@@ -172,8 +198,8 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
         const float dtz = glm::clamp(last_frame_dt_, 0.0f, 0.1f);
         aim_zoom_ += ((body_aim_ ? 1.0f : 0.0f) - aim_zoom_) * (1.0f - std::exp(-dtz / 0.07f));
         view_fov_deg_ = glm::mix(base_fov, aim_fov, glm::smoothstep(0.0f, 1.0f, aim_zoom_));
-        view_fov_deg_ = std::min(view_fov_deg_ + jeep_fov_extra() + boat_fov_extra() + view_shake_out_.fov_deg, 115.0f);       // (driving: a little wider with speed and the boost - jeep.cpp)
-        if (tps_view) { glm::vec3 te; glm::mat4 tv; float tf = 0.0f; if (talk_view(te, tv, tf)) view_fov_deg_ = tf; }      // (a talk's film camera: its lens - people/talk.cpp)
+        view_fov_deg_ = std::min(view_fov_deg_ + sys<CarSeatsSys>().jeep_fov_extra() + sys<SpeedboatsSys>().boat_fov_extra() + view_shake_out_.fov_deg, 115.0f);       // (driving: a little wider with speed and the boost - jeep.cpp)
+        if (tps_view) { glm::vec3 te; glm::mat4 tv; float tf = 0.0f; if (sys<TalkSys>().talk_view(te, tv, tf)) view_fov_deg_ = tf; }      // (a talk's film camera: its lens - people/talk.cpp)
         if (story_cam) view_fov_deg_ = story_fov;
         if (box_cam) view_fov_deg_ = box_fov;
         if (film_cam && film_fov > 1.0f) view_fov_deg_ = glm::degrees(2.0f * std::atan(std::tan(glm::radians(film_fov) * 0.5f) * (9.0f / 16.0f)));
@@ -310,7 +336,7 @@ void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid, int 
         // The patch terrain (terrain_patches.cpp): the ground within the march's reach is in
         // its depth picture this frame - a negative step count tells the shader to read it
         // there instead of marching (terrain_raymarch.frag `patch_mode`).
-        if (terrain_patches_active()) pc.tex_params.x = -pc.tex_params.x;
+        if (sys<GroundSys>().terrain_patches_active()) pc.tex_params.x = -pc.tex_params.x;
         // emissive layout — mirrors render_terrain_raymarch_lr:
         //   x = step factor (0.15..0.8)
         //   y = lod_near_m  — ray-t at which FBM LOD ramp starts
@@ -340,8 +366,8 @@ void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid, int 
         if (grid) pc.grass_params.w = (temporal_grid ? -1.f : 1.f) * std::clamp(rt_.terrain_raymarch_scale, .25f, 1.f);
         else pc.grass_params.w += (tr_->grid_ready ? (temporal_grid ? 10.f : 2.f) : 0.f) +
                                   (plants_first::g_drawn ? 4.f : 0.f);
-        if (terrain_patches_active()) pc.grass_params.y = terrain_bake_readable() ? terrain_bake_read_t0() : 0.0f;
-        else if (terrain_bake_readable()) pc.grass_params.y = -terrain_bake_read_t0();      // (from the air: terrain_bake.cpp; negative - the flag above is never)
+        if (sys<GroundSys>().terrain_patches_active()) pc.grass_params.y = sys<TerrainDataSys>().terrain_bake_readable() ? sys<TerrainDataSys>().terrain_bake_read_t0() : 0.0f;
+        else if (sys<TerrainDataSys>().terrain_bake_readable()) pc.grass_params.y = -sys<TerrainDataSys>().terrain_bake_read_t0();      // (from the air: terrain_bake.cpp; negative - the flag above is never)
         if (!grid) pc.grass_params.w += float(whose);      // (16, 32: which of the ground's two draws this is - terrain_rm_main_ground.glsl)
         vkCmdPushConstants(cmd, pipeline_layout_,
                            kPushConstantStages,
@@ -363,7 +389,7 @@ void VulkanEngine::render_terrain_raymarch_lr(VkCommandBuffer cmd) {
 
     // (the ground builds only with the water pass ready: terrain_water_pass.cpp)
     terrain_rm_request_variant(2);      // (compiled when first wanted)
-    VkPipeline lr_pipe = !terrain_water_pass_ready(true) ? terrain_raymarch_lite_lr_pipeline_
+    VkPipeline lr_pipe = !sys<WaterSys>().terrain_water_pass_ready(true) ? terrain_raymarch_lite_lr_pipeline_
                        : terrain_raymarch_lr_pipeline_ ? terrain_raymarch_lr_pipeline_
                        : terrain_raymarch_lite_lr_pipeline_;
     if (simple_shading_ && shade_test_[0] <= 1 && terrain_raymarch_lite_lr_pipeline_)      // (shading test, the ground flat or simple: the first-start build)
@@ -376,7 +402,7 @@ void VulkanEngine::render_terrain_raymarch_lr(VkCommandBuffer cmd) {
 
     terrain_rm_push(cmd, true);
     vkCmdDraw(cmd, 3, 1, 0, 0);
-    if (lr_pipe != terrain_raymarch_lite_lr_pipeline_) draw_terrain_water_pass(cmd, true);
+    if (lr_pipe != terrain_raymarch_lite_lr_pipeline_) sys<WaterSys>().draw_terrain_water_pass(cmd, true);
 }
 
 // The terrain's low-resolution march (frame.cpp "march pre-pass"): the cut-down terrain shader
@@ -628,17 +654,17 @@ void VulkanEngine::render_world_depth_pass(VkCommandBuffer cmd) {
     }
     // Castle mesh parts (no discard in mesh mode -> safe in the prepass).
     if (!castle_meshes_.empty()) {
-        draw_castle_meshes(cmd, vp, vp, frustum, true, VK_NULL_HANDLE);
+        sys<PackagesSys>().draw_castle_meshes(cmd, vp, vp, frustum, true, VK_NULL_HANDLE);
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
     if (!aa_.empty()) {
-        draw_aa(cmd, vp, vp, frustum, true, VK_NULL_HANDLE);
+        sys<AirDefenceSys>().draw_aa(cmd, vp, vp, frustum, true, VK_NULL_HANDLE);
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
     if (!rocket_parts_.empty()) {
-        draw_rocket(cmd, vp, vp, true, VK_NULL_HANDLE);
+        sys<RocketSys>().draw_rocket(cmd, vp, vp, true, VK_NULL_HANDLE);
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
@@ -646,7 +672,7 @@ void VulkanEngine::render_world_depth_pass(VkCommandBuffer cmd) {
     // GPU-instanced vegetation + rocks (indirect, culled on the GPU).
     if (veg_count_ > 0) {
         prims::prim_switch(cmd, prims::kPrepassVeg);
-        draw_vegetation(cmd, true);
+        sys<PlantsSys>().draw_vegetation(cmd, true);
         prims::prim_switch(cmd, prims::kPrepass);
         prof_mark(cmd, "d_veg");
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, depth_pipeline_);
@@ -654,8 +680,8 @@ void VulkanEngine::render_world_depth_pass(VkCommandBuffer cmd) {
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
     // What lives under the water (sea grass, kelp, fish): the water's cut-out finds it here (plant_gpu.cpp).
-    draw_sea_life_depth(cmd);
-    draw_sharks_depth(cmd);                // (sharks.cpp)
+    sys<PlantsSys>().draw_sea_life_depth(cmd);
+    sys<SharksSys>().draw_sharks_depth(cmd);                // (sharks.cpp)
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, depth_pipeline_);
     vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
     vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
@@ -687,7 +713,7 @@ void VulkanEngine::render_world_depth_pass(VkCommandBuffer cmd) {
         PushConstants pc{};
         pc.mvp = vp;
         pc.model = glm::mat4(1.0f);
-        pc.emissive = terrain_clod_hm_params();
+        pc.emissive = sys<TerrainDataSys>().terrain_clod_hm_params();
         pc.tex_params = glm::vec4(rt_.terrain_pom_strength, 0.0f, 1.0f, 2.0f);
         pc.grass_params = glm::vec4(rt_.terrain_sand_ripple_scale,
                                     rt_.terrain_grass_line_scale,
@@ -917,7 +943,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         const float rock_d = spc.grass_params.x;
         scatter_draw_cells(cmd, scatter_.rock_mesh.index_count, scatter_.rock_cells,
                            [&](const ScatterCell& c) { return cell_in(c, rock_d); });
-        scree_draw(cmd, [&](const ScatterCell& c) { return cell_in(c, rock_d); });      // (the streamed scree: scree_stream.cpp)
+        sys<RocksSys>().scree_draw(cmd, [&](const ScatterCell& c) { return cell_in(c, rock_d); });      // (the streamed scree: scree_stream.cpp)
         // Flowers + ferns: per-species mesh, instance ranges in one buffer.
         if (scatter_.plant_buffer && scatter_plant_pipeline_) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scatter_plant_pipeline_);
@@ -926,7 +952,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
                                          anim_time_, rt_.terrain_raymarch_enabled ? 1.0f : 0.0f);
             // Grass tufts (scatter.vert): the trail window they lean away from, and the wind
             // (direction x, z; strength 0..1).
-            ppc.emissive = grass_trail_window();
+            ppc.emissive = sys<GroundSys>().grass_trail_window();
             ppc.color = glm::vec4(0.871f, 0.490f, glm::clamp(rt_.grass_wind * 12.5f, 0.0f, 1.0f), 0.0f);      // (the grass wind setting's default 0.04 = half strength)
             // (.w 2: VIBE_TEST_STONE_CARPET=2 - the stone carpet in the baked ground's colour under each stone, red where it is not read: scatter.frag)
             { static const char* tsc = std::getenv("VIBE_TEST_STONE_CARPET"); if (tsc && std::atoi(tsc) == 2) ppc.color.w = 2.0f; }
@@ -948,7 +974,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
                 const bool gmark = mark_grass && (sp == 15 || sp == 17 || sp == 18 || heath_sp);
                 if (gmark) prof_mark(cmd, "w_scatter_pre");
                 // GPU path: only the plants that can be seen, each with the mesh its distance needs.
-                if (draw_plants_gpu(cmd, sp)) { if (gmark) prof_mark(cmd, sp == 15 ? "w_g_tufts" : sp == 17 ? "w_g_turf" : heath_sp ? "w_g_heath" : "w_g_meadow"); continue; }
+                if (sys<PlantsSys>().draw_plants_gpu(cmd, sp)) { if (gmark) prof_mark(cmd, sp == 15 ? "w_g_tufts" : sp == 17 ? "w_g_turf" : heath_sp ? "w_g_heath" : "w_g_meadow"); continue; }
                 if (scatter_.plant_count[sp] == 0) continue;
                 VkBuffer pb[2] = { scatter_.plant_mesh[sp].vertex_buffer, scatter_.plant_buffer };
                 VkDeviceSize po[2] = { 0, 0 };
@@ -1034,7 +1060,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         pc.model = glm::mat4(1.0f);
         pc.prev_mvp = prev_vp;
         // .emissive = heightmap mapping (origin XZ, 1/cell, 1/(dim+1)).
-        pc.emissive = terrain_clod_hm_params();
+        pc.emissive = sys<TerrainDataSys>().terrain_clod_hm_params();
         // .x = terrain parallax-occlusion strength, .w = 2 → is_terrain.
         pc.tex_params = glm::vec4(rt_.terrain_pom_strength, 0.0f, 1.0f, 2.0f);
         // .xy = shore ripple scales (fragment), .zw = rocky detail
@@ -1071,7 +1097,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         // occlude correctly. Misses (sky) discard, leaving compose's
         // sky pass to fill those pixels.
         // (the ground builds shade no water: drawn only once the water pass is there - terrain_water_pass.cpp)
-        const bool rm_split_ok = terrain_split_ready();
+        const bool rm_split_ok = sys<WaterSys>().terrain_split_ready();
         if (env_->snow * 255.0f < 1.0f && !std::getenv("VIBE_NO_SUMMER_SHADER")) terrain_rm_request_variant(1);   // (compiled when first wanted)
         // The build with snow in it: from the first flakes on (or a winter coming), some time before any lies. Until it is there the
         // summer one goes on, the ground without its snow - not the flat stand-in.
@@ -1087,7 +1113,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         if (!rm_pipe) rm_pipe = terrain_raymarch_pipeline_;
         // The ground that is read from its baked picture first (terrain_water_pass.cpp), then the full build for the rest of it.
         const bool rm_no_snow = env_->snow * 255.0f < 1.0f && !std::getenv("VIBE_NO_SUMMER_SHADER");
-        const VkPipeline rm_read = rm_split_ok && rm_no_snow && !kForceLite && !simple_shading_ ? terrain_ground_read() : VK_NULL_HANDLE;
+        const VkPipeline rm_read = rm_split_ok && rm_no_snow && !kForceLite && !simple_shading_ ? sys<WaterSys>().terrain_ground_read() : VK_NULL_HANDLE;
         const bool rm_full = rm_pipe && rm_pipe != terrain_raymarch_lite_pipeline_;
         if (rm_read) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rm_read);
@@ -1102,7 +1128,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         // The water over the pixels the ground build marked (terrain_water_pass.cpp; the lite build shades its own).
         if (rm_pipe != terrain_raymarch_lite_pipeline_) {
             prof_mark(cmd, "w_terrain_ground");
-            draw_terrain_water_pass(cmd, false);
+            sys<WaterSys>().draw_terrain_water_pass(cmd, false);
             // (a mark's time is the work since the mark before: without this one the water pass was
             //  counted as "w_terrain_raymarch" below - 5-7 ms at the coast read as terrain cost)
             prof_mark(cmd, "w_terrain_water");
@@ -1121,7 +1147,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     // scene_color/depth buffer and blends over them. Without this swap,
     // voxel pixels written after the water draw replace the water tint
     // entirely — a submerged tower reads as fully opaque dry stone.
-    render_voxels(cmd);
+    sys<TowerSys>().render_voxels(cmd);
     // Re-bind cube pipeline + mesh: voxel pass swapped them out.
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -1134,7 +1160,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     // the entrance wall) but before the water raster so submerged panels
     // would also blend correctly. Same cube pipeline, just an extra two
     // draws with per-panel hinge-rotated model matrices.
-    draw_doors(cmd, vp, prev_vp);
+    sys<PropsSys>().draw_doors(cmd, vp, prev_vp);
     prof_mark(cmd, "w_voxels_doors");
     CPU_LAP(rw_lap, "+rw-voxels-doors");
 
@@ -1259,7 +1285,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
                                    0, sizeof(PushConstants), &pc);
                 vkCmdDrawIndexed(cmd, sm.mesh.index_count, 1, 0, 0, 0);
             }
-            if (f.home_base || f.flyable) airfield_draw_jet_gear(cmd, f, vp, prev_vp, model, prev_model);      // (the airfield's aircraft: their landing gear - airfield.cpp)
+            if (f.home_base || f.flyable) sys<AirfieldSys>().airfield_draw_jet_gear(cmd, f, vp, prev_vp, model, prev_model);      // (the airfield's aircraft: their landing gear - airfield.cpp)
         }
         // Restore cube mesh binding for the grass / dust passes that
         // assume the cube vertex/index buffer is current.
@@ -1396,7 +1422,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     prof_mark(cmd, "w_scatter");
     CPU_LAP(rw_lap, "+rw-scatter");
     // PEBBLES OFF THE WHEELS (vehicles/pebbles.cpp): simulated here once a frame, then instanced stone meshes into the G-buffer
-    if (pebbles_draw(cmd, vp, prev_vp)) {
+    if (sys<CarGroundSys>().pebbles_draw(cmd, vp, prev_vp)) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
@@ -1420,17 +1446,17 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     CPU_LAP(rw_lap, "+rw-brushes");
     prims::prim_switch(cmd, prims::kParts);
     if (!castle_meshes_.empty()) {
-        draw_castle_meshes(cmd, vp, prev_vp, frustum, false, VK_NULL_HANDLE);
+        sys<PackagesSys>().draw_castle_meshes(cmd, vp, prev_vp, frustum, false, VK_NULL_HANDLE);
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
     if (!aa_.empty()) {
-        draw_aa(cmd, vp, prev_vp, frustum, false, VK_NULL_HANDLE);
+        sys<AirDefenceSys>().draw_aa(cmd, vp, prev_vp, frustum, false, VK_NULL_HANDLE);
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
     if (!rocket_parts_.empty()) {
-        draw_rocket(cmd, vp, prev_vp, false, VK_NULL_HANDLE);
+        sys<RocketSys>().draw_rocket(cmd, vp, prev_vp, false, VK_NULL_HANDLE);
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
@@ -1450,7 +1476,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     }
     if (veg_count_ > 0) {
         prims::prim_switch(cmd, prims::kVeg);
-        draw_vegetation(cmd, false);
+        sys<PlantsSys>().draw_vegetation(cmd, false);
         prims::prim_stop(cmd);
         prof_mark(cmd, "w_veg");
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
@@ -1479,18 +1505,18 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         const glm::vec4 basalt = tex_on ? glm::vec4(.76f,.68f,.63f,1) : glm::vec4(.14f,.12f,.11f,1);
         draw_brush(r.model, r.previous, basalt, glm::vec3(0), false, kTexRock, kTexRock, .7f, true, -1, n);
     });
-    draw_weapon_stands(cmd, vp);
-    strongbox_draw(cmd, vp);
+    sys<PropsSys>().draw_weapon_stands(cmd, vp);
+    sys<StrongboxSys>().strongbox_draw(cmd, vp);
     prof_mark(cmd, "w_brushes_dyn");
     CPU_LAP(rw_lap, "+rw-ssdm-veg-dyn");
     // Hit sparks (raster path).
     if (physics_ && !particles_.empty()) {
         vkCmdBindVertexBuffers(cmd, 0, 1, &cylinder_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cylinder_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
-        draw_spark_trails(cmd, vp);
+        sys<CombatSys>().draw_spark_trails(cmd, vp);
     }
     // Shadow debug overlay (gated by rt_.shadow_debug_overlay).
-    draw_shadow_debug(cmd, vp);
+    sys<CombatSys>().draw_shadow_debug(cmd, vp);
 
     // Laser bolts + tracer streaks are drawn as glow ribbons in the FX
     // pass (fx.cpp, after deferred lighting). Falling bombs: dark body
@@ -1524,7 +1550,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         vkCmdBindIndexBuffer(cmd, cylinder_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
         for (const auto& b : bombs_) {
             // Under a canopy the bomb hangs nose-down along the lines.
-            glm::vec3 d = (b.chute && b.open > 0.05f) ? -bomb_chute_axis(b)
+            glm::vec3 d = (b.chute && b.open > 0.05f) ? -sys<SmokeSys>().bomb_chute_axis(b)
                                                        : glm::normalize(b.vel + glm::vec3(1e-4f));
             auto push = [&](glm::vec3 c, float r, float hl, glm::vec4 col) {
                 glm::mat4 model = align_local_y_to(c, d) *
@@ -1554,7 +1580,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     // which made translucent blades in front of the castle show sky
     // colour through them.
     // (not when the short grass is drawn as turf clumps - plant_gpu.cpp, tuft_place.comp)
-    if (rt_.grass_enabled && rt_.grass_raymarch_enabled && !turf_on() &&
+    if (rt_.grass_enabled && rt_.grass_raymarch_enabled && !sys<PlantsSys>().turf_on() &&
         grass_rm_pipeline_ != VK_NULL_HANDLE) {
         render_grass_raymarch(cmd);
         // Restore the world cube pipeline + cube mesh for the
@@ -1572,13 +1598,13 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     // glm::inverse(fv.view) here -- a full 4x4 mat inverse is ~80 fmuls).
     prof_mark(cmd, "w_grass_rm");
     prims::prim_switch(cmd, prims::kChars);
-    draw_remote_players(cmd, vp);          // multiplayer: the other players, with their guns
-    draw_npc_bodies(cmd, vp);              // the station's people (npc_world.cpp)
-    draw_corpses(cmd, vp);
-    draw_sharks(cmd);                      // the sharks in the sea (sharks.cpp)
+    sys<MultiplayerSys>().draw_remote_players(cmd, vp);          // multiplayer: the other players, with their guns
+    sys<NpcsSys>().draw_npc_bodies(cmd, vp);              // the station's people (npc_world.cpp)
+    sys<InjurySys>().draw_corpses(cmd, vp);
+    sys<SharksSys>().draw_sharks(cmd);                      // the sharks in the sea (sharks.cpp)
     prims::prim_switch(cmd, prims::kViewmodel);
     static const bool kShotNoBody = std::getenv("VIBE_SHOT_NO_BODY") != nullptr;      // (clean pictures on foot: no arms, no weapon - player_body.cpp)
-    if (!pilot_flying() && !(kShotNoBody && !body_seated_) && !story_draw_body(cmd, vp) && !tps_draw_body(cmd, vp)) draw_viewmodel(cmd, vp, fv.inv_view);      // (in an aircraft: no body, no gun - pilot.cpp draws the cockpit; third person: the whole body, tps.cpp)
+    if (!sys<PilotSys>().pilot_flying() && !(kShotNoBody && !body_seated_) && !sys<StorySys>().story_draw_body(cmd, vp) && !sys<BodySys>().tps_draw_body(cmd, vp)) sys<PropsSys>().draw_viewmodel(cmd, vp, fv.inv_view);      // (in an aircraft: no body, no gun - pilot.cpp draws the cockpit; third person: the whole body, tps.cpp)
     prof_mark(cmd, "w_viewmodel");
     CPU_LAP(rw_lap, "+rw-grass-rm-view");
     prims::prim_stop(cmd);

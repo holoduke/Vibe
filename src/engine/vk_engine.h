@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/systems.h"
 #include "engine/render_plan.h"
 #include "engine/autosave.h"
 #include "engine/bullet_mark.h"
@@ -161,6 +162,14 @@ public:
     VulkanEngine(const VulkanEngine&) = delete;
     VulkanEngine& operator=(const VulkanEngine&) = delete;
 
+    // A part of the game with a header of its own (engine/systems.h says how; vk_engine/systems/): sys<SpeedboatsSys>().boat_tick(..).
+    // NEW FUNCTIONS AND VARIABLES GO THERE, not into this file.
+    template<class Tag> struct Sys;
+    template<class S> S& sys() const { return *static_cast<S*>(sys_[size_t(systems::number<S>)]); }
+private:
+    std::vector<void*> sys_;
+public:
+
     void init(const RunOptions& opts = {});
     void run();
     void shutdown();
@@ -247,40 +256,6 @@ private:
     void destroy_readback_buffer();
     void init_pipeline();
     void destroy_pipeline();
-    void init_world();
-    // Lazy-build paths for the rasterised terrain mesh/chunks and the
-    // 800k-blade grass buffer. init_world skips these when the matching
-    // raymarch flag is on (saves hundreds of MB of VRAM). If the user
-    // toggles the flag OFF at runtime, the per-frame settings tick calls
-    // these to materialise the buffers on demand. Idempotent — no-op
-    // when already built.
-    void ensure_terrain_raster_built();
-    void ensure_grass_raster_built();
-    void init_imgui();
-    void destroy_imgui();
-    void build_menu_ui();
-    // The pause menu (ui/ui_pause.cpp; its logic: game/menu_nav.h, game/travel_spots.h) and the settings window on its Settings page (ui/ui_menu.cpp).
-    bool settings_window_ui(const float rect[4], float font_scale);
-    void menu_keys(InputFrame& in, bool menu_edge, float dt);
-    void menu_close();
-    void game_restart();
-    void menu_travel_tick(float dt);
-    void menu_travel_move(int spot);
-    void menu_travel_set_down(int spot);
-    bool menu_travel_to(int spot);       // (from the map: refused with a line on screen at an aircraft's controls or while travelling)
-    // The map (ui/ui_map.cpp; its rules: game/world_map.h): the minimap in the HUD, the full map on M.
-    void map_keys(InputFrame& in, bool& menu_edge, float dt);
-    void map_set_open(bool on);
-    bool map_is_open() const;
-    void build_map_ui();
-    void draw_minimap();
-    void map_destroy();
-    // Aim assist on the controller (player/aim_assist.cpp; its rules: game/aim_assist.h).
-    float     aim_assist_look_scale() const;
-    void      aim_assist_tick(const InputFrame& in, float dt);
-    glm::vec3 aim_assist_bend(glm::vec3 origin, glm::vec3 dir, bool rifle);
-    bool      aim_assist_sight(glm::vec3 eye, glm::vec3 at, float radius, float* blocked_at = nullptr) const;
-    void      aim_assist_hud();
     void reset_player();
     void init_descriptors();
     void destroy_descriptors();
@@ -289,7 +264,6 @@ private:
     void update_scene_ubo();
     void light_port_fill(struct SceneUBO& d);   // the lighting ports' part of the scene block (light_port.cpp)
     void light_list_fill(struct SceneUBO& d);   // the light list for this frame (lights.cpp; state/lights.h)
-    void people_caps_fill(struct SceneUBO& d);  // people's capsules for the light (people/people_caps.cpp; engine/people_caps.h)
     void light_list_gather(const struct SceneUBO& d, glm::vec3 eye);   // its cars' and launch site's lights (lights.cpp)
     void rebuild_tlas(VkCommandBuffer cmd);
     // Rebuild static_brush_instances_ / static_brush_materials_ from
@@ -310,7 +284,6 @@ private:
     // before cube.frag's heavy inline-RT body runs. Particles, projectiles
     // and the viewmodel skip the prepass (sparse / screen-space).
     void render_world_depth_pass(VkCommandBuffer cmd);
-    void build_hud_ui();
     void load_settings();
     // Scheduling hint only. The restored player pose wins during RT priming.
     glm::vec3 startup_focus_{1610.13f,43.1f,521.11f};
@@ -335,15 +308,6 @@ private:
     void init_taa();
     void destroy_taa();
     void recreate_taa_targets();
-    // Voxel buildings (Session A — visuals only). Builds a procedural
-    // tower 100 m north of the castle origin, stores it as a brickmap
-    // (16³ bricks of 0.1 m voxels), uploads brick atlas + shape directory
-    // as SSBOs, and ray-marches it during the world MRT pass. See
-    // src/engine/vk_engine/voxel.cpp + shaders/voxel.{vert,frag}.
-    void init_voxel();
-    void destroy_voxel();
-    void update_voxel_camera_ubo();
-    void render_voxels(VkCommandBuffer cmd);
     void init_bloom();
     void destroy_bloom();
     void recreate_bloom_targets();
@@ -419,43 +383,12 @@ private:
     uint64_t deferred_desc_sig_ = 0;   // deferred-lighting descriptor handles last written
     bool bloom_active() const;
     void run_bloom_chain(VkCommandBuffer cmd);
-    void init_skybox();
-    void destroy_skybox_resources();
-    void init_textures();
-    // Background-decode kick-off — called BEFORE init_world() so JPG
-    // decodes overlap with the terrain mesh upload. Stashes the handle
-    // in world_tex_decode_handle_; init_textures() picks it back up.
-    void start_world_texture_decodes();
-    // CPU-generate the 5 seamless tiling terrain materials (albedo+normal)
-    // into texture-array slots 7-11. Called at the end of init_textures().
-    void bake_terrain_materials();
-    // Phase 1 AAA terrain: photogrammetry PBR sets over the procedural
-    // bakes (assets/terrain_pbr). AO baked into albedo, displacement
-    // packed into the normal alpha for the POM marcher.
-    void load_terrain_pbr_overrides();
-    void load_foliage_textures();
-    void      leaf_prep_start();
-    void      early_texture_prep();
-    void destroy_textures();
-    // Recreate texture_sampler_ with the FSR2 mip-bias if applicable.
-    // Idempotent — bias resolves to 0 when fsr2 is off or render scale
-    // == 1.0, producing the same sampler as init_textures.
-    void update_texture_sampler_for_fsr2();
-    void refresh_material_sampler();
     VkSampler material_sampler_ = VK_NULL_HANDLE;
     VkSampler material_sampler() const { return material_sampler_ ? material_sampler_ : texture_sampler_; }
-    void init_grass_mask_texture();
-    // Terrain aux bake (AAA Phases 4/5): RG8 1024² — R = curvature
-    // (0.5 flat), G = sky visibility (horizon AO). Binding 26.
-    void init_terrain_aux_texture();
-    void destroy_terrain_aux_texture();
     VkImage       terrain_aux_image_   = VK_NULL_HANDLE;
     VmaAllocation terrain_aux_alloc_   = nullptr;
     VkImageView   terrain_aux_view_    = VK_NULL_HANDLE;
     VkSampler     terrain_aux_sampler_ = VK_NULL_HANDLE;
-    void destroy_grass_mask_texture();
-    void init_fog_wisp_texture();
-    void destroy_fog_wisp_texture();
     void init_pipeline_cache();
     void destroy_pipeline_cache();
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
@@ -662,19 +595,7 @@ private:
     void finish_terrain_raymarch_pipeline(int mode = 2);
     void destroy_terrain_raymarch_pipeline();
     void terrain_rm_request_variant(int i);              // (0 with snow, 1 summer, 2 low-resolution: compiled when first wanted)
-    // The terrain's hit pass and water pass (vk_engine/terrain_water_pass.cpp): the hit pass finds
-    // each pixel's surface and leaves it at binding 64; the ground builds (VIBE_GROUND) shade the
-    // ground's pixels from it, the water pass the water's. lr = the low-resolution terrain pass.
-    void init_terrain_water_pass();                      // (from init_terrain_raymarch_pipeline)
-    void destroy_terrain_water_pass();
-    void water_history_fill(SceneUBO& data);
-    void terrain_water_pass_prepare();                   // (per frame, before recording: the hit picture's size)
     bool terrain_detail_ready();                       // full procedural ground, hit and water for this frame
-    bool terrain_split_ready() const;                    // (... be it with the stand-in water: the native terrain may be drawn in passes)
-    VkPipeline terrain_ground_read() const;              // (the build that only reads the baked ground; null: not this frame)
-    bool terrain_water_pass_ready(bool lr);              // (hit and water pass built: the ground builds may be drawn)
-    void render_terrain_hit(VkCommandBuffer cmd, bool lr);   // (a pass of its own, before the terrain's draw)
-    void draw_terrain_water_pass(VkCommandBuffer cmd, bool lr);   // (inside the terrain's pass, after the ground)
     void terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid = false, int whose = 0);  // (world_render.cpp: the terrain passes' push constants)
 
     // Rasterised water plane (mesh-terrain mode). A real plane mesh at
@@ -697,22 +618,10 @@ private:
     // instead of the march (vk_engine/terrain_patches.cpp; state: vk_engine/state/terrain_patches.h).
     struct TerrainPatchState;
     TerrainPatchState* tp_ = nullptr;
-    void init_terrain_patches();
-    void destroy_terrain_patches();
-    void update_terrain_patches();                          // pick this frame's patches (before update_scene_ubo)
-    void render_terrain_patch_depth(VkCommandBuffer cmd);   // their depth picture, in a pass of its own
-    bool terrain_patches_on() const;                        // the setting is on and the renderer can run
-    bool terrain_patches_active() const;                    // ... and this frame's ground comes from it
     // The baked ground texture: the ground's material kept in pictures round the camera
     // (vk_engine/terrain_bake.cpp; state: vk_engine/state/terrain_bake.h; shaders/terrain_rm_bake.glsl).
     struct TerrainBakeState;
     TerrainBakeState* tb_ = nullptr;
-    void init_terrain_bake();
-    void destroy_terrain_bake();
-    void update_terrain_bake(VkCommandBuffer cmd);          // draw what is missing of the pictures (before the world pass)
-    void terrain_bake_signature(const struct SceneUBO& d);  // hash what the material depends on (update_scene_ubo)
-    void terrain_bake_invalidate();                         // the ground itself was changed
-    void terrain_bake_redraw(float x0, float z0, float x1, float z1);   // ... inside this box only (chart x, z)
     // The ground's cached sun visibility: the still objects' sun shadow per texel of the far levels
     // of the ground's pictures (vk_engine/ground_sun.cpp; state: vk_engine/state/ground_sun.h;
     // shaders/ground_sun_cache.glsl). The terrain pass reads it beyond the soft-shadow band.
@@ -720,40 +629,12 @@ private:
     GroundSunState* gsun_ = nullptr;
     void init_ground_sun();
     void destroy_ground_sun();
-    void init_kit_atlas();            // the launch site's equipment atlas at scene binding 68 (kit_atlas.cpp)
-    void destroy_kit_atlas();
     void update_ground_sun(VkCommandBuffer cmd);            // what is missing or stale of it (after update_terrain_bake)
     // Regions: stored ground (height tiles) anywhere on the planet, streamed round the camera
     // (vk_engine/regions.cpp; state: vk_engine/state/regions.h; engine/region_tile.h, engine/sector.h;
     // docs/ARCHITECTURE.md "Regions").
     struct RegionState;
     RegionState* rg_ = nullptr;
-    void init_ground_shapes();                              // the level's ground shapes by cell round the camera: scene binding 78 (vk_engine/terrain/ground_shapes.cpp)
-    void destroy_ground_shapes();
-    void init_trails();                                     // the walking trails' words: scene binding 84 (terrain/trails_gpu.cpp)
-    void destroy_trails();
-    VkBuffer trails_buffer() const;
-    void record_ground_shapes_upload(VkCommandBuffer cmd, uint32_t fslot);
-    void init_regions();                                    // the tiles' array texture and the shaders' table
-    void destroy_regions();
-    void regions_update();                                  // once a frame: what is in reach, read / free, the loaded set
-    void regions_stage_table();                             // the changed table -> the frame's upload ring (draw(), before the flush)
-    void record_region_uploads(VkCommandBuffer cmd, uint32_t slot);     // a read or edited tile -> its layer
-    void regions_ground_changed(uint64_t tile);             // tell what stands on the ground under that tile (sector::Id::v)
-    void regions_box_changed(float x0, float z0, float x1, float z1);   // ... the cheap part of it, inside a box
-    const std::vector<float>& regions_home_heights(std::vector<float>& buf) const;     // home's heightmap + the tiles over it
-    void regions_refresh_home();
-    bool regions_edit_on() const;                           // the terrain brush works on region tiles
-    void regions_brush_aim();
-    bool regions_brush(float dt);
-    void regions_stroke_end();
-    bool regions_new_tile_here();
-    void regions_stamp_here(int shape, float radius, float height);
-    void regions_menu();
-    bool terrain_bake_ready() const;                        // the terrain pass may read the pictures this frame
-    bool terrain_bake_readable() const;                     // ... or some of them: a fill is under way
-    float terrain_bake_t0() const;                          // ... and the distance their first level is made for
-    float terrain_bake_read_t0() const;                     // ... as the terrain pass reads it (+4: no far levels)
 
     void request_terrain_march(bool startup);
     VkPipeline terrain_march_pipeline() const;
@@ -962,9 +843,6 @@ private:
     std::vector<uint8_t> grass_mask_data_;
     bool grass_mask_dirty_ = false;
     bool grass_raster_attempted_ = false;   // ensure_grass_raster_built ran (even if 0 blades)
-    void reupload_grass_mask();
-    bool save_grass_mask();
-    bool load_grass_mask();
     // (the state of this is private to its own files: vk_engine/state/fog.h)
     struct FogState;
     FogState* fog_ = nullptr;
@@ -976,10 +854,6 @@ private:
     void destroy_lens_fx();
     void write_lens_fx_compose_bindings();     // compose bindings 12 - 14 (both sets)
     void dispatch_lens_fx(VkCommandBuffer cmd);   // per frame, before the sky fill / compose
-    // Hot air for the shimmer: [2i] xyz centre, w radius (m); [2i+1] strength, rise (m/s),
-    // height / width, pattern scale (1/m). Running cars' exhausts (jeep.cpp). Returns whether
-    // the camera is in a car's cabin.
-    bool jeep_heat_sources(std::vector<glm::vec4>& out, glm::vec3 eye) const;
     static constexpr int kFogWispDim = 256;
     VkSampler   texture_sampler_ = VK_NULL_HANDLE;
     // Texture index assigned to the four spawnable box variants (so dynamic
@@ -1032,10 +906,6 @@ private:
     // Seconds since the player was last inside the open-trigger radius.
     // Starts large so doors begin closed. Drives the auto-close timer.
     float door_far_time_ = 999.0f;
-    void  init_doors();
-    void  update_doors(float dt);
-    void  draw_doors(VkCommandBuffer cmd, const glm::mat4& vp,
-                     const glm::mat4& prev_vp);
 
     // Hyper-fast cylinder bullets. Jolt body uses LinearCast motion quality
     // (sweep-cast at the start of each step) so the projectile cannot tunnel
@@ -1085,8 +955,6 @@ private:
         glm::vec3 last_vel{0.0f};  // its velocity at the last update (an impact = a turn since then, not since the muzzle: gun_fx 2026-12-13)
     };
     std::vector<Projectile> projectiles_;
-    void fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle = false, bool shotgun = false);   // rifle: a bullet, not a laser bolt
-    void update_projectiles(float dt);
     // Bullet tracer afterimage. Every frame a projectile lives, the
     // segment it travelled is pushed here and fades over kTracerFade
     // seconds: bright/thick right behind the bullet, dimming and
@@ -1106,7 +974,6 @@ private:
     // that read as a static fading beam.
     static constexpr float  kTracerFade = 0.07f;  // seconds to fade out
     static constexpr size_t kTracerMax  = 768;    // hard cap (rapid fire)
-    void draw_tracers(VkCommandBuffer cmd, const glm::mat4& vp);
     static constexpr float kProjectileTtl     = 8.0f;   // ~1.7 km flight
     static constexpr float kProjectileSpeed   = 220.0f;   // m/s
     // Laser-beam dimensions. Thicker (4 cm radius) + much longer
@@ -1152,15 +1019,6 @@ private:
         int       trail_count = 0;
     };
     std::vector<Particle> particles_;
-    void spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
-                             glm::vec3 incoming_dir);
-    void update_particles(float dt);
-    void draw_spark_trails(VkCommandBuffer cmd, const glm::mat4& vp);
-    // Renders shadow-map debug visuals when rt_.shadow_debug_overlay is on:
-    // wireframe of the light ortho frustum, sun-direction line at the
-    // player, and a circle at the bake/shadow-map cross-fade boundary.
-    // Lines are drawn as thin emissive cylinders (re-uses cylinder mesh).
-    void draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp);
     static constexpr int   kParticlesPerHit   = 14;
     static constexpr float kParticleTtl       = 0.6f;
     static constexpr float kParticleColRad    = 0.018f;  // collision sphere
@@ -1180,12 +1038,6 @@ private:
     };
     std::vector<Decal> decals_;
     static constexpr int kMaxDecals = 192;
-    void add_impact_decal(const Decal& d);
-    bool decal_world(const Decal& d, bullet_mark::Frame& out) const;
-    void spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 incoming_dir, const glm::vec3* surface_n,
-                            bullet_mark::Surface material, float scale);
-    void update_decals(float dt);
-    void draw_decals(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& inv_vp);
     // Speed range / count are scaled by GameSettings::spark_scale at spawn.
 
     // Viewmodel: a "gun" rendered at a fixed offset from the camera. Two
@@ -1200,10 +1052,6 @@ private:
         glm::vec4 color;
     };
     std::vector<ViewmodelPart> viewmodel_proc_parts_;
-    void init_viewmodel();
-    void destroy_viewmodel();
-    void draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp,
-                        const glm::mat4& view_inv);
 
     // glTF-loaded viewmodel (optional). Each primitive becomes its own Mesh
     // (no separate BLAS — viewmodel is raster-only, so it doesn't cast world
@@ -1245,7 +1093,6 @@ private:
     std::vector<ViewmodelMesh> pistol_gltf_[2];
     glm::mat4 pistol_root_offset_[2]{ glm::mat4(1.0f), glm::mat4(1.0f) };
     glm::vec3 pistol_muzzle_{ 0.165f, -0.224f, -0.36f };
-    void held_pistol_def(anim::WeaponDef& w) const;      // the pistol in two hands, seen from outside (tps.cpp)
     const glm::vec3& held_muzzle(bool rifle) const { return rifle && !rifle_gltf_.empty() ? rifle_muzzle_ : viewmodel_muzzle_; }
 
     // Spacejet flyover system — glTF asset loaded once, rendered as
@@ -1406,13 +1253,11 @@ private:
         int mx0 = 0, mz0 = 0, mw = 0, mh = 0;               // grass-mask rect
     };
     std::vector<PendingCrater> pending_craters_;
-    void flush_pending_craters(VkCommandBuffer cmd);
     // Buffers still referenced by in-flight frames: destroyed once every
     // frame slot has cycled (frame_upload.cpp).
     struct RetiredBuffer { VkBuffer buf; VmaAllocation alloc; uint64_t frame; };
     std::vector<RetiredBuffer> retired_buffers_;
     void retire_buffer(VkBuffer b, VmaAllocation a) { if (b) retired_buffers_.push_back({ b, a, frame_number_ }); }
-    void collect_retired_buffers(bool all);
     std::vector<glm::vec4> craters_;
     // ---- Weapons: 0 = laser gun, 1 = airstrike tablet, 2 = rifle (keys 1 / 2 / 3) ----
     int  weapon_ = 2;
@@ -1421,47 +1266,18 @@ private:
     bool holstered_ = false;
     game::Inventory inventory_;
     void reset_inventory(game::Inventory inventory);
-    bool weapon_pickup_use();
-    game::WeaponPickup weapon_pickup_focus() const;
-    bool station_weapon_origin(glm::vec3& origin) const;
-    void draw_weapon_stands(VkCommandBuffer cmd, const glm::mat4& vp);
     bool gun_in_hand() const { return (weapon_ == 0 || weapon_ == 2 || weapon_ == 3 || weapon_ == 4) && !flashlight_on_ && !holstered_; }
     bool tablet_in_hand() const { return weapon_ == 1 && !flashlight_on_ && !holstered_; }
     // SLEEP in a bed (2026-12-05; vk_engine/player/sleep.cpp, the rules: game/sleep.h): E at a bed of a house.
     struct SleepState;
     SleepState* sleep_ = nullptr;
-    void      sleep_bed_add(glm::vec3 mid, glm::vec3 head, float width);      // (residential.cpp) a bed of a house
-    bool      sleep_use();                            // E: lie down at the bed looked at / get up again
-    void      sleep_tick(float dt);                   // the lying down, the fade, the time skip, the getting up
-    bool      sleep_busy() const;                     // in a bed: the keys do not move the player, nothing fires
-    bool      sleep_view(glm::vec3& eye, glm::mat4& view) const;   // (world_render.cpp) the eye on the pillow
-    bool      sleep_body(glm::mat4& model) const;     // (player_body.cpp) the body lying on the bed (third person)
-    void      sleep_hud();                            // the prompt at a bed, the fade, the clock
-    bool      sleep_flag() const;                     // (multiplayer.cpp) asleep: the others know (net::kFlagSleep)
-    void      sleep_destroy();
     // A SEAT (2026-12-10; vk_engine/player/seat.cpp, the rules: game/seat_choice.h, the interface: state/player_seat.h): E at a
     // free chair, bar stool, sunbed or towel of the sites (the NPCs' seats) sits down on it / lies down; E, a movement key or a
     // jump gets up again.
     struct SeatState;
     SeatState* seat_ = nullptr;
 public:
-    const PlayerSeat& player_seat() const;            // the player's own seat: what the body's clips and pose follow
-    // (the body's pose code, every frame it poses the player seated) the posed eye (world, between the eyes): the first-person
-    // camera follows it and the body stays drawn in first person. Without it the camera goes to game/seat_choice.h seated_eye
-    // and the standing body is not drawn in first person while he is down.
-    void      seat_pose_eye(glm::vec3 eye);
 private:
-    bool      seat_use();                             // E: sit down on the seat offered / get up again
-    void      seat_input(InputFrame& in, float dt);   // the keys while seated (any movement or a jump gets up; nothing moves him), the phases, the prompt's seat, the seats held for the players
-    bool      seat_busy() const;                      // on a seat, sitting down or getting up: the root is the seat's to move (no walking, no collisions)
-    void      seat_place_player();                    // (game_loop.cpp, each physics tick while seat_busy) the root where the seat's phases put it
-    bool      seat_view(glm::vec3& eye, glm::mat4& view, bool tps);      // (world_render.cpp) the eye low in the seat (first person) or an orbit round him (third)
-    void      seat_after_body();                      // (frame.cpp, after the player's body was posed) no standing body round a seated eye
-    void      seat_hud();                             // the prompt at a seat ("SIT" / "LIE DOWN"), "GET UP" while seated
-    void      seat_net(net::PlayerState& ls) const;   // (multiplayer.cpp) the seat into this player's state (protocol 53)
-    void      seat_destroy();
-    void      seat_get_up_(const char* why);          // the place he will stand at, the getting up begins
-    bool      seat_somebody_at_(glm::vec3 p, float r, float r_player) const;      // an NPC or another player on / at that place
     // Hand flashlight (F): replaces the weapon in the hand. The lamp lags a
     // little behind the view and bobs with the steps; the beam is a ray-
     // traced spot light (flashlight.cpp).
@@ -1476,8 +1292,6 @@ private:
     int   rebind_action_ = -1;         // menu: the action waiting for a key (-1: none)
     bool  rebind_pad_ = false;         //   ... for a controller button, not a key
     bool  rebind_armed_ = false;       //   ... everything was let go since it was clicked
-    // The name of what an action is bound to on the device in use ("E", "Y"): for prompts.
-    std::string bind_label(Action a) const;
     bool  flash_init_ = false;
     float flash_yaw_ = 0.0f, flash_pitch_ = 0.0f;   // eased aim
     float flash_phase_ = 0.0f;                       // step cycle
@@ -1491,7 +1305,6 @@ private:
     glm::vec3 flash_off_{0.0f};                      // lamp position relative to the eye
     float flash_move_ = 0.0f;                        // eased 0..1 walking amount
     glm::vec3 flash_pos_{0.0f}, flash_fwd_{0.0f, 0.0f, -1.0f}, flash_right_{1.0f, 0.0f, 0.0f}, flash_up_{0.0f, 1.0f, 0.0f};
-    void tick_flashlight(float dt);
     // The private state structs (vk_engine/state/*.h): made in the constructor, freed in the
     // destructor (vk_engine/private_state.cpp).
     void alloc_private_state();
@@ -1509,55 +1322,28 @@ private:
     void car_replay_record(float dt);
     void car_replay_restore();
     void loop_upkeep(InputFrame& in, float frame_dt);
-    void phys_stream_tick();      // (world.cpp: the static world's cells near the player and what moves - physics_world.h static_stream)
-    void draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& vp);
     Mesh flash_mesh_[9]{};           // body, bezel, reflector, emitter, glass, switch, sphere, forearm, (spare)
     int   flash_level_ = 1;          // brightness 0..3 (left click cycles; after the brightest back to the lowest)
-    void init_flashlight_meshes();
-    void destroy_flashlight_meshes();
 
     // ---- The player's own body (player_body.cpp): a skinned soldier,
     // posed with IK every frame and skinned on the CPU. ----
     struct BodyBone { std::string name; int parent = -1; glm::vec3 head{0.0f}, tail{0.0f}; };
-    // Animation (src/anim): one shared set (skeleton, clips, motion database) and one animator per
-    // character. The animator turns controller state - or, for another player, the interpolated
-    // network state - into joint matrices; pose_character sends them to the GPU, which skins (cube_skin.vert). See docs/animation.
-    void prepare_body_animation();
     std::future<std::pair<bool, std::string>> animation_load_;
     std::string animation_source_;
     anim::AnimationSet& anim_set_;                                 // (made in the constructor: its type is not known here)
     std::unique_ptr<anim::CharacterAnimator> body_animator_;      // the local player's
-    void pose_character(anim::CharacterAnimator& a, anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep = nullptr, float scale = 1.0f);
     // The same in two steps, for several characters at once: every animator updated (on the job
     // threads: an animator touches nothing but itself and the shared, read-only set), then each
     // pose taken over in turn (pose_finish: the palette and the scratch pose are the engine's).
     // (scale: the body drawn against the model's size - a player's soldier game::Player::kBodyScale; the
     //  input's world-space parts are brought into the model's units for the animator: net_anim.h player_body_frame)
     struct PoseJob { anim::CharacterAnimator* animator; anim::CharacterAnimationInput* in; float scale = 1.0f; float floor = -1e30f; float support = -1e30f; };      // (support: the height its capsule stands on, world y - the ground lookup more than kSupportDrop under it is not believed: player_body.cpp)      // (floor: a story scene's body - the ground it is given no lower than this, world y; body_drive.h scene)
-    void pose_update_all(PoseJob* jobs, int count);
-    // (world: what is around the body for the limb guard - people/limb_guard.cpp; nullptr: the body alone, at full weight)
-    void pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep = nullptr, int build = 0,
-                     const anim::limb::World* world = nullptr);
     // LIMB GUARD (people/limb_guard.cpp, anim/limb_guard.h; 2026-12-07): no limb inside its body or what it touches. Each
     // build's shapes are fitted to its mesh at start (assets/character/limb_guard.txt names them); applied to the pose
     // in body_R_ / the joints just before the palette is written.
     struct LimbGuardState;
     LimbGuardState* limb_guard_ = nullptr;
     const anim::limb::World* limb_guard_pending_ = nullptr;      // (pose_finish -> body_push_pose: the world of the pose being written)
-    void init_limb_guard();
-    void destroy_limb_guard();
-    void limb_guard_apply(std::vector<glm::vec3>& joints, int build, const anim::limb::World* world);
-    float limb_guard_weight(glm::vec3 centre) const;      // somebody whose middle is there: near and seen 1, fading out from 25 to 30 m, else 0
-    float anim_ground_height(float x, float z, float feet_y, float box_top = 1e30f) const;   // what a foot at (x, z) stands on (box_top: a box higher than that is nothing to stand on - a seat, a table)
-    void apply_anim_tuning(anim::AnimTuning& t) const; // VIBE_ANIM_TUNE
-    void anim_debug_overlay();                         // VIBE_ANIM_DEBUG=1 / the menu: chosen clip, costs, contacts, IK targets
-    // The animation lab (--animlab / VIBE_ANIMLAB; player/animlab.cpp, docs/animation/animlab.md): its floor, the script's
-    // input and keys, the gait numbers after the pose, its cameras, its overlay. All do nothing outside the lab.
-    void animlab_build_world();
-    void animlab_input(InputFrame& in);
-    void animlab_after_pose();
-    bool animlab_view(glm::vec3 body, glm::vec3& eye, glm::mat4& view);
-    void animlab_overlay();
     bool anim_debug_ = false;
     game::PlayerInput last_pin_{};                     // the movement keys of the last tick (what the player wants)
     uint32_t  body_hit_seq_ = 0;                       // hits the local player took (his own body flinches)
@@ -1572,15 +1358,6 @@ private:
     // game/aim_spread.h; the state of this is private to its own files: vk_engine/state/aim_spread.h)
     struct AimSpreadState;
     AimSpreadState* spread_ = nullptr;
-    void      spread_tick(float dt);                   // once a frame (combat.cpp)
-    glm::vec3 spread_shot_dir(glm::vec3 forward, bool rifle);   // the direction of the local player's next shot; heats the burst
-    // A shot's sound (player/gun_audio.cpp; the layers engine/gun_sound.h, engine/gunfire_synth.h): `local` = the
-    // player's own (the close layer at the ear, dry), else somebody else's at `at`, its layers by distance and the
-    // surroundings, delayed by the speed of sound. `pistol`: the service pistol's.
-    void play_rifle_shot(glm::vec3 at, bool local, bool pistol = false);
-    void tick_rifle_sounds(float dt);
-    // A bullet's step a -> b (somebody else's, fired at `muzzle`): if it passes the listener near, the pass-by (gun_audio.cpp).
-    void bullet_passby(glm::vec3 a, glm::vec3 b, glm::vec3 muzzle);
     glm::mat4 body_weapon_offset_{1.0f};               // recoil, reload, equip: what is carried is drawn at view * this
     glm::vec4 body_cam_bob_{0.0f};                     // first person on foot: the camera's bob from the foot plants (view x, y, z metres; w roll)
     float     anim_ms_ = 0.0f, skin_ms_ = 0.0f;        // this frame, all characters
@@ -1600,7 +1377,6 @@ private:
     };
     static constexpr int kBodyLods = 3;
     SkinMesh      body_lod_[kBodyLods], head_lod_[kBodyLods];
-    bool load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, bool rt_part = false, std::vector<glm::vec3>* joints = nullptr, bool defer = false, bool rt_only = false);   // joints: the file's own (a build's), at the soldier's scale
     // The other people (player_body.cpp "PEOPLE", state/people.h): outfits, faces, hair, headgear and
     // what they carry; chosen per person from its number (people_look).
     struct PeopleState;
@@ -1609,29 +1385,11 @@ private:
     struct SwayState;
     SwayState* sway_ = nullptr;
     const struct SwayCtx* sway_pending_ = nullptr;      // (round body_push_pose: whose pose it is - state/sway.h)
-    void sway_init();
-    void sway_shutdown();
-    bool sway_ctx(uint32_t key, int build, uint32_t person, uint8_t dress, const glm::mat4& model, float dt, bool near_eye, struct SwayCtx& out) const;
-    void sway_rows(int build, std::vector<glm::vec4>& rows);
-    void init_people();
-    void upload_skin(SkinMesh& out, const startup::SkinData& data);
-    void append_rt_skin(const startup::SkinData& data);
-    bool stream_people(startup::FrameBudget& budget);
-    bool stream_vehicle_parts(startup::FrameBudget& budget);
-    void destroy_people();
     // Face shapes (people/face_morph.cpp, state/face_morph.h; 2026-12-07): the nearest full-detail heads reshaped by
     // 52 face units on the GPU before they are skinned. Binding 77 of the scene set exists from the start.
     struct FaceMorphState;
     FaceMorphState* face_morph_ = nullptr;
     bool face_morph_async_ = false;  // fixed at output creation, determines queue sharing
-    void face_morph_stream(std::vector<std::pair<float, int>>& want);      // (whose face shapes are in memory: the nearest people's)
-    void face_morph_create_output();                  // (descriptors.cpp) the state, the output buffer, binding 77
-    void face_morph_destroy_output();
-    void init_face_morph();                           // (init_people) the heads' shapes from their files, the pass
-    void destroy_face_morph();
-    bool face_morph_dispatch(VkCommandBuffer cmd);    // (frame.cpp, after the poses, before any draw) this frame's faces
-    float face_morph_gp_w(uint32_t avatar_id, const SkinMesh* drawn) const;  // pc.grass_params.w for that avatar's head when `drawn` is the shaped mesh (0 = not shaped)
-    bool face_morph_drives(uint32_t avatar_id) const; // its jaw, brows and lids are shapes, not bones (npc_world.cpp)
     // Light under the skin: a screen-space blur of the lit skin pixels (skin_blur.cpp, shaders/skin_blur.frag).
     struct SkinBlurState;
     SkinBlurState* skin_blur_ = nullptr;
@@ -1666,7 +1424,6 @@ private:
     void destroy_body_rt();
     void record_body_rt(VkCommandBuffer cmd);
     void pose_characters_for_frame();                        // camera of the frame + every soldier's pose (before the TLAS build)
-    int  body_mesh_lod(glm::vec3 pos, int previous) const;    // by height on screen
     bool          body_front_ = false;                // VIBE_BODY_FRONT: the local body is looked at from outside (head drawn)
     // The bone palette: three rows (a 3x4 matrix, rest -> posed, model space) per bone, for every
     // character drawn this frame, one region per frame in flight. Binding 33 of the scene set.
@@ -1684,26 +1441,15 @@ private:
     int           body_palette_ = -1;                 // the local body: its first row this frame
     int           body_palette_prev_ = -1;            //   ... and last frame (-1: none)
     std::vector<glm::vec4> body_rows_;
-    int  body_push_pose(std::vector<glm::vec4>* keep = nullptr, int build = 0, bool on_build = false);     // body_R_ / body_P_ -> palette (on a build's joints: people.h); first row, or -1 when full
-    int  people_body_build(uint32_t person, uint8_t dress) const;    // which build somebody is drawn and posed on (0 when its meshes are missing)
     int  player_build_ = 0;                                          // the local player's body: 0 the soldier, or a MetaHuman's build (settings player_mh; state/people.h kBuildMh)
-    bool metahumans_available() const;                               // the MetaHuman files are there (assets/people_mh: player_body.cpp init_people)
-    int  player_mh_build(int choice) const;                          // settings player_mh (0 soldier, 1 man, 2 woman) -> the build, 0 when its files are missing
     // THE PLAYER'S OUTFIT (2026-12-11, agent uniform; player_body.cpp): chosen by name ("uniform" - Ritler's field uniform; "" or
     // "own" his first), resolved against his body now; a story scene's player actor with `outfit` wins while it plays. Sent as
     // net PlayerState::outfit. player_outfit_set: false when the body he has now has no outfit of that name (the name is kept).
     std::string player_outfit_name_;
     anim::WalkContact walk_contact_;
     float capsule_support_y_ = -1e30f;      // (player_body.cpp: the height his capsule last stood on, world y; -1e30 none - the ground lookup is not believed under it)
-    bool player_outfit_set(std::string_view name);
-    int  player_outfit_now() const;                                  // which of his identity's outfits he wears now (0 the first)
-    void grip_log();                                                 // VIBE_LOG_GRIP: the held hands and the held weapon's bore against the crosshair (tps.cpp)
-    glm::vec3 view_aim_point(glm::vec3 eye, glm::vec3 fwd) const;    // what a view ray from the eye meets first (the physics, then the ground; tps.cpp) - the first-person weapon's bore converges on it
     struct MpAvatar;
-    bool avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const;
     static constexpr uint32_t kPaletteStride = kSkinBones*3 + (kBodyWounds-3)*2;
-    void avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site = {}, bool down = false, bool open = false);      // a bullet hole in somebody drawn (player_body.cpp): it stays on the body
-    int  body_push_rows(const std::vector<glm::vec4>& rows);
     VkPipeline pipeline_skin_ = VK_NULL_HANDLE, pipeline_skin_gbuf_ = VK_NULL_HANDLE;
     VkShaderModule skin_vert_module_ = VK_NULL_HANDLE;
     VkPipeline skin_pipeline() const { return (pipeline_skin_gbuf_ && deferred_owns_lighting()) ? pipeline_skin_gbuf_ : pipeline_skin_; }
@@ -1805,15 +1551,6 @@ private:
     // ---- The ambulances (medic_world.cpp; the service: npc/medic.h; state: vk_engine/state/medic.h). ----
     struct MedicState;
     MedicState* medic_ = nullptr;
-    bool medic_hospital_line(const char* line, glm::vec3 base);      // a line of hospital.col that is one of the medics' ways (rocket.cpp)
-    void medic_tick(float dt, float fast);                           // (npc_tick) the service: made, stepped, sent; the bodies it took removed
-    void medic_views(std::vector<npc::View>& views);                 // (npc_tick) its ambulances and paramedics after the NPC world's views
-    void medic_place_stretchers();                                   // (npc_tick) the stretchers' drawn parts
-    void medic_obstacles(std::vector<npc::Obstacle>& obs) const;     // (jeep.cpp npc_feed_obstacles) the traffic keeps clear of them
-    // ---- One space for every vehicle (vehicle_space_world.cpp; npc/vehicle_space.h; its state is that file's). ----
-    void vspace_tick(const std::vector<glm::vec3>& feet, const std::vector<glm::vec3>& eyes, const std::vector<glm::vec2>& eye_dirs);   // (npc_tick) the players in it, the systems given it
-    void vspace_check();                                             // (npc_tick, after the systems stepped) VIBE_LOG_OVERLAP
-    bool vspace_free(glm::vec3 pos, float yaw, float half_l, float half_w) const;   // a car put there would touch no vehicle and nobody on foot (spawns, parked cars)
     // ---- Ragdolls (ragdoll.cpp): a killed player's body, handed to the physics. ----
     static constexpr int kCorpseParts = 11;
     struct Corpse {
@@ -1853,55 +1590,14 @@ private:
         float     expect = 0.0f;                       // how far the blow's speed should take it (logged against how far it went)
     };
     std::array<Corpse, 12> corpses_{};
-    // What struck, when it was not a shot (car_hits.cpp; npc/hit_physics.h): kind 1 a car, 2 a blast; `vel` what it gives
-    // the body's middle; `edge` the car's front edge above the road; `fate` 0 dead, 1 hurt, -1 by where a shot struck;
-    // `walk` the speed it had on its feet (a shot body's limit along the ground).
-    void finish_fall(Corpse& c);
-    bool corpse_get_up(Corpse& c, float dt);
-    void cancel_aid(Corpse& c);
     struct CorpseBlow { int agent = -1; int kind = 0; glm::vec3 vel{0.0f}; float edge = 0.8f; int fate = -1; float walk = 0.0f; };
-    void corpse_spawn(const glm::mat4& model, const glm::mat4& view_inv, glm::vec3 velocity,
-                      glm::vec3 hit_pos, glm::vec3 hit_dir, float power, const glm::vec3* part_velocity = nullptr,
-                      const MpAvatar* from = nullptr, const CorpseBlow* blow = nullptr);     // from the pose in body_R_/body_P_; `from`: the body that was drawn (its look, its last frame)
-    bool corpse_part_centres(const glm::mat4& model, glm::vec3* out) const;      // where the ragdoll's parts are in the pose in body_P_ (kCorpseParts of them)
-    bool corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy = false, bool close = false);              // a bolt through a body that fell: a knock, blood
     // Somebody of the NPC world who was shot standing or walking: the body plays the reaction made
     // for where it was hit (a death clip: docs/animation/actions.md) and, as it loses its balance,
     // becomes the physics' (npc_world.cpp npc_dying_pose).
     struct NpcDying;                                   // (vk_engine/state/npc_dying.h)
     std::vector<NpcDying> npc_dying_;
-    void npc_dying_pose(float dt);
-    bool dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy, bool close);      // a bolt through somebody on his way down: the physics has him at once
-    void corpses_update(float dt);
-    // LIMBS SHOT OFF (people/gore.cpp; game/gore.h)
-    void gore_cut(Corpse& c, int part, glm::vec3 dir, bool thrown);         // (thrown: with the bullet's push, blood and bleeding; else as loaded)
-    void gore_rows(Corpse& c, const std::vector<int>& part_of);             // the body without them, and each on its own, after body_push_pose
-    void gore_push_asleep(Corpse& c);                                       // a body at rest: the same rows again
-    void gore_tick(Corpse& c, float dt);
-    void gore_cam(glm::vec3& eye_out, glm::mat4& view) const;                                                        // (VIBE_GORE_CAM: captures)
-    void gore_stumps(const MpAvatar& a, glm::vec4* wounds, int slots) const;  // the raw ends, in the last wound slots (people.glsl)
-    void water_bodies_tick(float dt);      // loose things in the water float or sink, drift (water_fx.cpp)
-    void corpse_obstacles(float dt);    // (ragdoll.cpp) chairs and the cars without physics, for the bodies that fell
     bool corpse_props_made_ = false;
-    void medic_corpse_fell(Corpse& c, glm::vec3 hit_pos, const MpAvatar* from);      // (corpse_spawn) a body fell: a case for the ambulances - dead, or only wounded (an NPC hit in a limb) - medic_world.cpp
-    bool medic_keeps_corpse(const Corpse& c) const;        // (corpses_update) not cleared away while an ambulance comes for it
-    void corpses_destroy();
-    void draw_corpses(VkCommandBuffer cmd, const glm::mat4& vp);
-    void mp_init();
-    void mp_shutdown();
-    void mp_update(float dt);                          // network + events (main loop)
-    void net_audit(float dt);                          // (mp_update) VIBE_LOG_NET: what this machine shows of every shared system, once a second (net_audit.cpp)
-    void mp_pose_avatars(float dt);                    // after the local body was posed (frame.cpp)
-    void mp_on_local_fire(glm::vec3 origin, glm::vec3 dir, bool rifle);
-    bool mp_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit);
-    void mp_feed(const std::string& line);
-    void mp_hud();
-    std::vector<unsigned char> bake_veg_shade_pixels() const;   // world_textures.cpp: vegetation cover map
-    void rebake_veg_shade();
     void rebind_cluster_instance_buffers();                     // cluster_draw.cpp: after the vegetation buffers were re-made
-    void draw_game_hud();                              // ui_gamehud.cpp
-    HudMode hud_mode() const;                          // ui_hud.cpp: on foot, driving, riding, rocket view... (hud_mode.h)
-    HudSet  hud_set() const;                           // what this frame's HUD shows: every HUD element asks it
     ::ImFont* font_hud_ = nullptr;                // HUD fonts (null: the default font)
     ::ImFont* font_hud_big_ = nullptr;
     // Weapon icons for the HUD bay: assets/hud/weapon_icons.png, four 256 px
@@ -1909,43 +1605,8 @@ private:
     Texture2D   hud_icons_tex_{};
     VkSampler   hud_icons_sampler_ = VK_NULL_HANDLE;
     uint64_t    hud_icons_id_ = 0;                     // ImTextureID (0 = not loaded)
-    void mp_sync_world(float dt);                      // weather + clock: the same on every machine
-    void mp_world_swap_own();                          // save_settings: a client's own weather + clock in place while the file is written (twice: back)
-    void draw_remote_players(VkCommandBuffer cmd, const glm::mat4& vp);
-    void init_player_body();
-    void destroy_player_body();
-    int  body_bone(const char* name) const;
-    void update_player_body(float dt);
-    void draw_player_body(VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam);
-    // ---- Sharks in the sea (vk_engine/sharks.cpp; the animals: npc/shark.h) ----
-    void sharks_tick(float dt);                      // (pose_characters_for_frame) their step, their poses into the bone palette
-    void draw_sharks(VkCommandBuffer cmd);           // (the world pass, after the people)
-    void draw_sharks_depth(VkCommandBuffer cmd);     // (the depth pre-pass: the water's cut-out finds them there)
-    bool shark_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit);      // (combat.cpp, beside npc_bolt_hits)
-    void sharks_noise(glm::vec3 at, float reach);    // (a blast: they bolt)
-    bool shark_eats(glm::vec3& eye, glm::vec3& look);      // (the film camera in the megalodon's mouth: film_view.cpp)
-    // the wild animals of the open land (people/wildlife.cpp, npc/wildlife.h)
-    void wildlife_tick(float dt);
-    void draw_wildlife(VkCommandBuffer cmd, const glm::mat4& vp);
-    void wildlife_shadow_init(const void* config);
-    void draw_wildlife_shadows(VkCommandBuffer cmd, const glm::mat4& light);
-    void wildlife_noise(glm::vec3 at, float reach);
-    void destroy_wildlife();
-    void destroy_sharks();
-    void megalodon_fx(const npc::shark::Shark* s, float dt);      // (people/megalodon_fx.cpp) its wake, its breach, its sound; null: none is there
     // ---- Third person (tps.cpp; state: vk_engine/state/tps.h). T toggles, middle mouse swaps the shoulder. ----
     glm::vec3 player_eye_drawn_{0.0f};                 // the player's own eye this frame (interpolated), also when the camera is elsewhere
-    bool tps_active() const;                           // the setting is on and the player is on foot / swimming
-    void tps_keys(InputFrame& in);                     // (loop_handle_keys) T, the shoulder; VIBE_TEST_TPS, VIBE_TEST_TPS_WALK (presses keys)
-    bool tps_camera(glm::mat4& view);                  // (compute_frame_view) the camera behind the body; false: first person
-    glm::vec3 tps_camera_pos() const;
-    bool tps_faces_view() const;                                     // (third person) the body faces the aim this frame, not its travel
-    void tps_head_look(body_drive::Aim& a) const;      // where the head looks: the crosshair (body_drive.h step)
-    bool tps_body_frame(const body_drive::Drive& d, float& yaw, float& pitch, float& aim_yaw);   // (update_player_body) which way the hips face, the aim's pitch, the aim's yaw from the hips; false: first person
-    bool tps_aim_target(glm::vec3& p) const;           // (update_player_body) the crosshair's point the rifle's line goes through, smoothed (world)
-    void body_drive_local(body_drive::Drive& d);      // (tps.cpp) what the own body is driven by this frame: posed from it (update_player_body) and sent (mp_update)
-    glm::vec3 held_sight(bool rifle) const;            // the gun's rear sight (its rearmost lens) in the weapon frame (tps.cpp)
-    void tps_weapon_style(anim::WeaponDef& w, bool on) const;      // a player seen from outside: low ready, hip fire, recoil, eye relief (tps.cpp)
     // THE HELD WEAPON LOWERED (2026-12-10, agent "guns2"; anim CharacterAnimationInput::stow, character_animator.cpp arms "STOWED"):
     // the local player holds what he carries down at his right side in one hand, the muzzle to the ground, the other arm free -
     // eased in and out over about 0.3 s; in his own view it goes down out of the picture. For a talk, a cut scene, a shop:
@@ -1953,19 +1614,10 @@ private:
     // see the gun as before.
     void set_weapon_lowered(bool on) { weapon_lowered_ = on; }
     bool weapon_lowered_ = false;
-    void held_weapon_def(anim::WeaponDef& w, bool rifle, bool third_person) const;      // THE gun in the hands as drawn - fore-end, muzzle, sight, sight shift + the outside style: the player, other players, the NPCs (tps.cpp)
 public:
-    // AN NPC'S MUZZLE (2026-12-10, agent "cops"; for the firing code - wanted_world.cpp): the drawn gun's muzzle tip in world space
-    // and its bore's direction, from the pose last made for that view index (npc_views_, the agent's index); false when that
-    // person is not drawn or holds no gun (then: eye height + the aim). Host and clients alike (npc_world.cpp, engine/held_muzzle.h).
-    bool npc_muzzle(uint32_t agent_index, glm::vec3& pos, glm::vec3& dir) const;
 private:
-    void tps_after_pose(glm::vec3 eye, float yaw, float pitch);      // (update_player_body) what draws the body this frame
     struct TpsState;
     TpsState* tps_ = nullptr;                          // made on first use (tps.cpp), freed by destroy_player_body
-    void tps_destroy();
-    bool tps_draw_body(VkCommandBuffer cmd, const glm::mat4& vp);      // (world_render) the body + what it holds; false: first person
-    glm::vec3 shot_aim(glm::vec3& origin);             // where a shot leaves and its direction: the eye along the view, or (third person) toward what the crosshair is on
 
     bool prev_weapon_key_[5]{};
     bool airstrike_click_ = false;
@@ -1977,12 +1629,6 @@ private:
         bool      aim_valid = false;
         glm::vec3 aim{};            // ground point under the crosshair (tablet equipped)
     } airstrike_;
-    void tick_airstrike(float dt, bool fire_pressed);
-    bool airstrike_ground_point(glm::vec3 origin, glm::vec3 dir, glm::vec3& out) const;
-    void call_airstrike(glm::vec3 target);
-    void spawn_airstrike(glm::vec3 target, glm::vec3 dir, bool remote);   // the run itself (also another player's, multiplayer)
-    // Unit vector from a parachute bomb toward its canopy.
-    glm::vec3 bomb_chute_axis(const Bomb& b) const;
     // Explosion instance (fx.cpp). Rendered as layered effects: flash
     // billboard, raymarched fireball + smoke + ground dust volumes, spark
     // debris (spawn_hit_particles), point light, camera shake, scorch.
@@ -2022,8 +1668,6 @@ private:
     jobs::Group flags_jobs_;        // cloth sim running on the workers (joined in render_fx)
     glm::vec3 wind_vel_{6.0f, 0.0f, 2.0f};
     float     wind_t_ = 0.0f;
-    void init_flags();
-    void tick_flags(float dt);
     // THE VIEW SHAKES ON A BLOW (2026-12-03; engine/cam_shake.h - trauma, noise, the push, the field-of-view kick; the
     // setting rt_.camera_shake). view_shake_add: a crash, a hard landing, a jolt, being struck on foot - `dir` the way
     // the view is thrown (world). Stepped once a frame in compute_frame_view (world_render.cpp). VIBE_LOG_SHAKE=1: every
@@ -2040,44 +1684,7 @@ private:
     std::vector<WaterRipple> water_ripples_;
     std::vector<WaterDrop>   water_drops_;
     std::vector<WaterSplash> water_splashes_;
-    bool  water_at(float x, float z) const;
-    // The sea's swell at (x, z) now: the surface about water_level (m), the CPU twin of the
-    // water shader's wt_swell (terrain_rm_water.glsl). 0 on lakes, the river, at the shore.
-    float water_swell_height(float x, float z) const;
-    // The water surface at (x, z): the sea's level with its swell, or the stream's own surface
-    // where that stands higher (water_fx.cpp; engine/water_course.h).
-    float water_surface_y(float x, float z) const;
-    float water_lens_slope(glm::vec3 eye) const;      // the surface's lean at the eye, two numbers in one float (shaders/underwater.glsl uw_unpack_slope); 0 lean away from the water
-    // The river's current at (x, z) (m/s, world x z): the CPU twin of the water shader's
-    // (terrain_rm_water.glsl wt_river + the current block). 0 away from the river.
-    glm::vec2 water_river_flow(float x, float z) const;
-    // ... before the piers and rocks bend it (water_fx.cpp): what the shallow-water solver pulls toward.
-    glm::vec2 water_course_flow(float x, float z) const;
-    // The current that carries things: the shallow-water solver's (read back from the GPU, a few
-    // frames late) inside its window round the camera, else water_river_flow (water_solver.cpp).
-    // `ring` > 0: the mean round a ring of that radius - the free stream round a body, without the
-    // water the body itself drags along (a wader was carried by his own wake).
-    glm::vec2 water_flow_at(float x, float z, float ring = 0.0f) const;
-    float water_surface_live(float x, float z) const;      // water_surface_y + the solver's wave there, as drawn (water_solver.cpp)
     float water_lens_y_ = 0.0f;                           // ... at this frame's eye, asked once (descriptors.cpp): the line on the lens
-    float water_surface_drawn(float x, float z) const;     // ... as the shader draws it, to the hand: what swims (water_fx.cpp)
-    // Spray and mist at the stream's falls, at rocks the water hits hard, off the sea's whitecaps
-    // in a strong wind (water_spray.cpp; drawn by render_fx: droplets kind 4, mist kind 8).
-    void tick_water_spray(float dt);
-    void water_spray_fx(std::vector<Vertex>& drops, std::vector<Vertex>& mist, glm::vec3 eye, glm::vec3 cam_right, glm::vec3 cam_up);
-    void water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye);
-    // The river's sound: one source on the course nearest the listener (water_fx.cpp).
-    void  tick_river_sound(float dt);
-    void  camp_fires_tick(float dt);                                   // (the hikers' campfires: places/camp_fire.cpp)
-    void  camp_fire_lights(std::vector<glm::vec4>& out) const;         // ... their light, as car_crashfx_lights
-    void  add_water_ripple(float x, float z, float amp);
-    void  spawn_water_splash(glm::vec3 pos, float scale);
-    void  tick_water_fx(float dt);
-    void  tick_under_water(float dt);      // the ears under water, the breath's bubbles (water_fx.cpp)
-    void  swim_hands();                    // (player/swimming.cpp) the weapon away while he swims
-    void  swim_stroke(const anim::CharacterAnimator& a, const glm::mat4& model, glm::vec3 velocity, bool own);      // ... what a stroke does to the water
-    glm::vec2 swim_surface(glm::vec3 eye, glm::vec3 fwd) const;      // ... the water about his head, and its rise from his feet to there
-    void  swim_drops(glm::vec3 pos, glm::vec3 velocity, float k);      // (water_fx.cpp)
     bool  player_swimming_ = false;
     // Environment driver (environment.cpp): day / night clock + weather.
     struct EnvBase {
@@ -2104,7 +1711,11 @@ private:
     struct WxPreset { const char* name; Wx wx; float hour; };
     static constexpr int kWxPresetCount = 18;      // (weather::Kind, engine/weather_forecast.h)
     static const WxPreset kWxPresets[kWxPresetCount];
-    Wx    wx_cur_{}, wx_tgt_{};
+    // The weather HERE, what every other part reads: the picked or forecast weather (wx_site_, gliding toward wx_tgt_) near the
+    // place it was picked for, the planet's own (engine/planet_weather.h) away from it.
+    Wx    wx_cur_{}, wx_tgt_{}, wx_site_{};
+    void  planet_weather_step(float dt);
+    void  weather_here();             // the weather being picked now is for the place where the player is (environment.cpp)
     // Seasons: how much of each is showing (they cross-fade over the transition time).
     float season_w_[4] = { 0.0f, 1.0f, 0.0f, 0.0f };   // spring, summer, autumn, winter
     bool  season_init_ = false;
@@ -2125,25 +1736,16 @@ private:
     float lightning_timer_ = 6.0f, lightning_t_ = -1.0f, lightning_seed_ = 0.0f;
     uint32_t rain_voice_[2]{};
     void  apply_environment(float dt);
-    void  weather_shelter_init();                          // the shelter map round the player (weather_shelter.cpp): with the scene set
-    glm::vec4 weather_shelter_window() const;
-    void  weather_shelter_dispatch(VkCommandBuffer cmd);
-    void  weather_shelter_destroy();
     void  env_swap_base();
     void  tick_rain_audio(float rain);
     const char* weather_name() const;
     float swim_ripple_acc_ = 0.0f;
     float swim_stroke_t_ = 0.0f;       // swim bob phase
     float player_water_prev_sub_ = 0.0f;
-    void spawn_explosion(glm::vec3 pos, float size, bool ground);
-    void tick_fx(float dt);
     // (the state of this is private to its own files: vk_engine/state/fx.h)
     struct FxState;
     FxState* fx_ = nullptr;
     static constexpr uint32_t kFxMaxVerts = 65536;
-    void init_fx();
-    void destroy_fx();
-    void render_fx(VkCommandBuffer cmd);
     // (the state of this is private to its own files: vk_engine/state/spacejets.h)
     struct SpacejetState;
     SpacejetState* spacejet_ = nullptr;
@@ -2188,73 +1790,15 @@ private:
         bool      dead = false;
     };
     std::vector<JetDebris> jet_debris_;
-    void prepare_jet_breakup();
-    void spawn_jet_breakup(const SpacejetFlight& f);
-    void tick_jet_debris(float dt);
-    // Trees / bushes inside a ground blast are destroyed: hidden (scale 0
-    // in the instance buffer), trunk collider disabled, RT list refreshed,
-    // and the trunk thrown out as burning / smoking wood splinters.
-    void blast_vegetation(glm::vec3 pos, float radius);
-    // Dynamic crater (craters.cpp): bowl + rim pressed into the terrain
-    // heightmap, propagated by REGION to the height textures, terrain mesh
-    // vertices + BLAS refit, Jolt heightfield and scatter instances.
-    void make_crater(glm::vec3 pos, float size);
-    // Craters that last, holes in the road, the security centre (security_world.cpp; its state is that file's),
-    // and the earth a bomb throws up (blast_dirt.cpp).
-    void crater_note(glm::vec3 pos, float rc, float depth, bool stored);   // (make_crater) a new crater: the list, the hazard, the incident
-    void craters_frame();                                                  // (tick_fx) the scene UBO's slots - the nearest to the eye - and the hazards
-    void hazard_obstacles(std::vector<npc::Obstacle>& obs) const;          // (jeep.cpp npc_feed_obstacles) the holes near a road
-    bool offroad_solid(glm::vec3 p, float r) const;                        // what stands off the road there (going round a hole)
-    void security_report(int kind, glm::vec3 pos, float severity, float radius = 0.0f);   // THE ONE WAY IN for an incident (npc/security.h IncidentKind)
-    void security_tick(float dt);                                          // (tick_fx) dispatch, the flares
-    // WANTED (people/wanted_world.cpp, game/wanted.h, npc/armed.h; its state is that file's): the players' stars, the
-    // police that hunt them, the armed people's fire. The host's (or a game alone) decides; a client is told.
-    void wanted_crime(uint32_t who, int crime, glm::vec3 at, int victim = -1);              // a crime by that player (game::wanted::Crime); who: net id, 0 alone
-    bool wanted_seen(glm::vec3 at, uint32_t who, int victim);              // does anybody but the victim see it, there or at that player?
-    bool wanted_standing(int view) const;                                   // that person is there, not shot down
-    void wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir);       // a shot of that player's: near people, near armed people
-    void wanted_clear(uint32_t who);                                       // clear stars on death or a manual restart
-    void wanted_died(uint32_t who);
-    void wanted_tick(float dt);                                            // (tick_fx) seen, decay, the hunt, arrests, the armed people's fire
-    void wanted_event(const net::Event& e);                                // (multiplayer.cpp) Event NpcFire / Wanted from the host
-    void wanted_player_hit(float dmg, glm::vec3 from, glm::vec3 dir);      // this machine's player hit by an NPC's shot
-    // BUSTED (people/custody_world.cpp, game/custody.h; its state is that file's): an arrest - the caption, a fade, and the player
-    // stands outside the police station, his weapons and some of his money gone; the host decides, each machine runs its own player's.
-    void custody_arrest(uint32_t who, int stars, glm::vec3 at);            // (the authority's: wanted_world.cpp's arrest) the verdict, told to his machine
-    void custody_begin_local(const game::custody::Verdict& v);             // this machine's player: the sequence begins
-    void custody_input(InputFrame& in, float dt);                          // (vk_engine.cpp) held: the keys taken, the hands empty
-    void custody_event(const net::Event& e);                               // (multiplayer.cpp) Event::Custody
-    void custody_tick(float dt);                                           // (tick_fx) the sequence, the hooks
-    void custody_tour(float dt);                                           // (VIBE_STATION_TOUR: the pictures)
-    bool sight_clear(glm::vec3 a, glm::vec3 b, float margin = 0.8f) const; // a line of sight: the static world, through see-through things (npc/armed.h line_seen)
-    bool pkg_see_through(glm::vec3 p, glm::vec3 dir, float& through) const; // (package_stream.cpp) p on a see-through collider (`box .. see`): how far along dir to its far side
-    bool pkg_collider_see(size_t i) const;                                  // (package_stream.cpp) the packages' collider i (pkg_colliders) is see-through
-    // NAVIGATION (people/nav_glue.cpp, src/nav; docs/ARCHITECTURE.md "Navigation"; its state is that file's): the navmesh
-    // thread, fed the players, the tiles' ground, the packages' bakes and the obstacles; the host's (or a game alone).
-    void nav_tick(float dt);                                               // (npc_tick) feed it, the debug view's snapshot, its log
-    void nav_debug_draw();                                                 // (the HUD's pass) VIBE_NAV_DEBUG: the mesh, the paths, cover
-    void cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out);      // places to hide within r: walls, cars, trees
-    npc::NavQuery* nav_query();                                            // the navmesh's queries (null: none yet) - the fight's, the people's
     struct PkgNav { std::string id, root, navmesh; glm::mat4 X{1.0f}; glm::vec4 plot{0.0f}; std::vector<glm::vec4> cars; std::vector<glm::vec3> probes; };      // (probes: the tops of its widest floors, in the chart - the bake's line-up check)      // (cars: x, y, z, yaw in the package's frame; w the yaw)
-    void pkg_nav_list(std::vector<PkgNav>& out, bool probes = false) const;                    // (package_stream.cpp) the packages whose sidecar is in, with a baked navmesh
-    bool blast_dirt(glm::vec3 pos, float size, bool on_road);              // (spawn_explosion) false: not done (too small, or off)
-    void blast_dirt_tick(float dt);                                        // (tick_fx)
     void record_terrain_blas_refit(VkCommandBuffer cb, VkBuffer* scratch, VmaAllocation* scratch_alloc);
     size_t veg_col_count_ = 0;
-    void init_spacejet();
-    void destroy_spacejet();
-    void tick_spacejet(float dt);                 // move + spawn + despawn
-    void tick_jet_audio(float dt);                // predictive flyby sounds
-    void play_explosion_audio(glm::vec3 pos, float size);   // distance-modelled boom
-    void play_aa_burst_audio(glm::vec3 muzzle, float start_s = 0.0f);   // distance-modelled AA burst recording
-    void queue_distant_sound(int clip, glm::vec3 pos, float start_s, float gain, bool gated);
     float aa_burst_gate_t_ = 0.0f;     // s until another gun may start a recording
     float aa_burst_gate_level_ = 0.0f; // loudness of the recording holding the gate
     // AA reports waiting out their speed-of-sound delay (started only when
     // due, so a scheduled shot does not hold an audio voice).
     struct AaSound { float due; glm::vec3 pos; int clip; float vol, pitch, lpf; int order = 2; float start = 0.0f; };
     std::vector<AaSound> aa_sounds_;
-    void tick_aa_sounds(float dt);
 
     // 60 dynamic crates: 100 still let the autodemo TDR (~2.4s on a 4080
     // even with the merged-static BLAS), so we drop further. The bottleneck
@@ -2265,7 +1809,6 @@ private:
     static constexpr float kSpawnInterval  = 0.4f;  // seconds between spawns
     float spawn_timer_ = 0.0f;
     uint32_t spawn_rng_state_ = 0xc0ffee42u;
-    void spawn_random_box();
 
     // Reused buffer of "static brush AABBs + per-tick dynamic-box AABBs" so
     // the player can't walk through Jolt-driven boxes.
@@ -2296,7 +1839,6 @@ private:
         uint32_t body_id = 0;   // 0 = invalid / not populated
     };
     std::vector<DynTickAabb> dyn_tick_aabb_cache_;
-    void rebuild_tick_aabbs();
 
     // Per-frame cache of dynamic-box render state. Computed once at the top of
     // draw() and reused by both rebuild_tlas() (instance writes) and
@@ -2328,7 +1870,6 @@ private:
         glm::vec3 aabb_max{0.0f};
     };
     std::vector<DynRender> dyn_render_cache_;
-    void rebuild_dyn_render_cache();
 
     // Shooting state.
     int score_ = 0;
@@ -2339,10 +1880,6 @@ private:
     static constexpr float kRecoilDuration      = 0.14f;   // total kick-then-return
     static constexpr float kRecoilStroke        = 0.05f;   // m of pull-back
 
-    // After the player's tick: push any dynamic box the player is in contact
-    // with. `pre_velocity` is the player's velocity *before* slide_move
-    // clamped it — that's the velocity that would have continued into the box.
-    void apply_player_pushes(glm::vec3 pre_velocity);
 
     enum class State { Playing, Paused };
     State state_ = State::Playing;
@@ -2441,15 +1978,6 @@ private:
     uint32_t      terrain_clod_cam_offset_    = 0;   // bytes, this frame
     uint32_t      terrain_clod_shadow_offset_ = 0;   // bytes, this frame
     static constexpr uint32_t kClodMaxInstances = 4096;  // per list
-    void init_terrain_clod();
-    void destroy_terrain_clod();
-    // Selects quadtree nodes + fills this frame's instance ranges.
-    // Camera list culled by current_frame_view_.frustum, shadow list by
-    // the sun_shadow_light_vp_ frustum.
-    void update_terrain_clod_instances();
-    // Fills the shared heightmap-mapping push-constant slots (emissive)
-    // used by terrain.vert / terrain_shadow.vert.
-    glm::vec4 terrain_clod_hm_params() const;
 
     // Instanced grass — one shared blade mesh + per-blade transforms.
     // Built once at level load via build_grass(). Pipeline is separate
@@ -2484,25 +2012,12 @@ private:
     std::vector<collision::AABB> site_cols_;     // its colliders
     std::vector<glm::vec2> site_phys_xz_;        // ... as given to the physics world (for taking them out again)
     size_t    site_lamp0_ = 0;                   // its lanterns: lamp_lights_ from here on
-    void      init_sites();
-    void      update_sites();
-    bool      load_site(int k);
-    void      unload_site();
-    void      destroy_sites();
-    bool      site_here() const;                 // the slot's content exists where the engine is now
-    void      place_house(game::Level& lv, glm::vec3 hp);    // (rocket.cpp)
     std::vector<glm::vec4> room_lights_;         // rooms' ceiling lamps of buildings in the home world (position, strength): lit day and night
-    void      place_office();                    // (rocket.cpp) the pavilion by the launch pad
-    void      place_gasstation();                // (rocket.cpp) the service station on the coast highway (tools/gasstation)
-    void      place_beach();                     // (places/beach.cpp) Shoreside's beach and its bar (tools/beach)
-    void      place_packages();                  // (places/place_packages.cpp) every place package's model and sidecars (engine/place_package.h)
-    void      place_race_track();                // (places/race_track.cpp) the dirt race track's pieces, paddock and ground tiles (assets/world/home.track)
     // Shelters: what has a roof - a box on the ground plan and the roof's height. Rain and snow
     // do not fall inside them (fx.cpp) and nothing in them gets wet or snowed on (the shaders:
     // scene_sheltered). shelters_: home's; site_shelters_: the loaded site's (sites.cpp).
     struct Shelter { glm::vec2 lo{0.0f}, hi{0.0f}; float top = 0.0f; float clear = 0.0f; };      // (clear: metres round it of paved ground kept clear of snow - the station's forecourt, the airfield's aprons: scene_ubo.glsl scene_cleared)
     std::vector<Shelter> shelters_, site_shelters_;
-    void      shelters_near(glm::vec3 eye, float reach, std::vector<Shelter>& out, size_t max_n) const;
     glm::vec3 office_pos_{0.0f};
     glm::vec3 launch_gate_{0.0f};        // the launch site's gate on its access road (rocket.cpp place_parking): its guards' site
     glm::vec3 station_pos_{0.0f};
@@ -2512,16 +2027,11 @@ private:
     struct DrivePad { float x0, z0, x1, z1, h0, h1; };
     std::vector<DrivePad> drive_pads_;
     std::vector<glm::vec4> parking_bays_;        // the car park's bays: x, y, z of the middle, w = yaw
-    void      place_bridges();                   // (bridges.cpp)
     std::vector<near_ground::Lawn> home_grass_mown_;   // clipped grass and planted lawns (veg_stream.cpp)
     std::vector<glm::vec4> home_grass_cuts_;     // home's chart: where no grass may grow beyond the home tile (min x, min z, max x, max z)
     // Fields of the flowering meadow (plant_gpu.cpp, tuft_place.comp; at most four): x, z of the
     // middle, radius, how frayed the edge is (m). It grows there wherever the short grass does.
     std::vector<glm::vec4> flower_fields_;
-    void      travel_to_site(int k);
-    std::vector<int> sites_by_distance(int max_n) const;
-    glm::vec4 site_uniform(glm::vec4* shape = nullptr) const;
-    void      site_labels_hud();
     std::vector<glm::vec3> lamp_lights_;   // road lantern positions (point lights)
     // Castle mesh parts (round towers, roofs, gate arch) from
     // Level::meshes, lifted to the plateau. Raster through the world
@@ -2601,39 +2111,20 @@ private:
     std::vector<std::pair<glm::vec3, glm::vec3>> landmark_box_;      // each part's bounds in home coordinates
     glm::vec3 landmark_home_{0.0f};
     bool      landmark_placed_ = false;
-    void init_landmarks();
-    void destroy_landmarks();
-    void landmark_parts(std::vector<const CastleMeshGpu*>& out);
     std::vector<std::pair<int, std::vector<CastleMeshGpu>>> site_retired_;
     std::vector<const CastleMeshGpu*> mesh_parts_now_;
-    const std::vector<const CastleMeshGpu*>& mesh_parts_now();
     // The list is made once a frame (mesh_parts_frame_), in groups of neighbours that stand together, each with
     // the box round its parts (castle_mesh.cpp): a pass tests a group's box before it walks its parts.
     struct MeshPartGroup { uint32_t first = 0, count = 0; glm::vec3 bmin{0.0f}, bmax{0.0f}; bool keep = false; };      // (keep: a lamp among them - never "too small")
     std::vector<MeshPartGroup> mesh_part_groups_;
     uint64_t mesh_parts_frame_ = ~0ull;
-    const std::vector<MeshPartGroup>& mesh_part_groups();
     // Of mesh_parts_now: the parts that can move (aircraft, cars, cockpit, bus), sorted - kept out of
     // the cached sun shadows (sun_shadow.cpp, ground_sun.cpp) and of the TLAS's still-caster bit 0x40.
     std::vector<const CastleMeshGpu*> mesh_parts_moving_;
-    bool mesh_part_moves(const CastleMeshGpu* gp) const;
-    CastleMeshGpu make_mesh_part(const game::LevelMesh& lm);
-    void destroy_mesh_parts(std::vector<CastleMeshGpu>& parts);
     // What breaks beside the road: signs, lamps, posts, the track's boards and bales (2026-12-04; places/roadside_break.cpp,
     // its state vk_engine/state/roadside_break.h, the rules engine/prop_break.h; docs/ARCHITECTURE.md "What breaks beside the road").
     struct RoadBreakState;
     RoadBreakState* rbreak_ = nullptr;
-    void rbreak_tick(float dt);                                              // cars that strike things, the loose pieces (from hw_objects_poll)
-    bool rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_t* mat, float scale, const roadside::stops::Hit& hit);
-    void shelter_trace(glm::vec3 from, glm::vec3 step, roadside::stops::Hit& hit) const;
-    bool shelter_pose(uint32_t id, glm::mat4& world) const;
-    void rbreak_blast(glm::vec3 pos, float radius);                         // a blast throws down what stands near it (fx.cpp spawn_explosion)
-    void rbreak_parts(std::vector<const CastleMeshGpu*>& out) const;        // the loose pieces, drawn and traced (castle_mesh.cpp mesh_parts_now)
-    void rbreak_told(uint32_t to, const float* a, const float* b, float v, uint32_t from);      // another machine's Event PropBreak (multiplayer.cpp)
-    void rbreak_join_collect(join_state::Extra& x) const;      // what fell or went dark this session, for a late joiner (multiplayer.cpp)
-    void rbreak_join_apply(const join_state::Extra& x);         // (a late joiner: the host's word of it)
-    void rbreak_destroy();
-    void hw_chunk_remake(int id);                                           // a roadside chunk made (again): highway_furniture.cpp
     // Breakable glass and the weapons' lenses (glass.cpp; its state is private to it:
     // vk_engine/state/glass.h; docs/ARCHITECTURE.md "Breakable glass").
     struct GlassState;
@@ -2648,7 +2139,6 @@ private:
     void glass_forget_package(const CastleMeshGpu* gpu);
     void glass_set_inside(int part, float shade, glm::vec3 at);      // (a package's glass material `inside ..`: place_package.h)
     int  glass_take(void* prep_out, const CastleMeshGpu* gpu, glm::vec3 bmin, glm::vec3 bmax, glm::vec3 tint, bool pkg, double t_begin);
-    void pkg_glass_collider(size_t i, const collision::AABB& box, bool glass);      // (package_stream.cpp: a glass sheet's box in the packages' colliders - moved, and out of the physics' group or back)
 public:
     static std::shared_ptr<void> glass_prep_package(const game::LevelMesh& glass, std::vector<glm::vec3>&& near_tris);      // (any thread; render/glass.cpp)
 private:
@@ -2667,13 +2157,6 @@ private:
     VkImage glass_lens_hr_target(VkImageView* view = nullptr) const;   // the upscaler's output the lenses go into (none: before the upscaler)
     void glass_lens_hr_init();
     void glass_draw_lenses_hr(VkCommandBuffer cmd);     // after the upscaler, at the output's resolution
-    void wv_nf_invalidate();                     // (veg_stream.cpp) the near ground is baked again
-    void wv_ground_changed(glm::vec2 c, float radius);      // (veg_stream.cpp) the ground there changed: the woods' cells are made again
-    void wv_rechart(const globe::Chart& from, const globe::Chart& to, const globe::Chart* from_ptr);       // (veg_stream.cpp) the streamed woods carried into another chart
-    // The engine's coordinates have just shifted by whole tiles (old = new + s): what the
-    // renderer remembers of the last frame in coordinates is shifted with them, so that
-    // nothing reads the shift as motion (rocket.cpp globe_shift_history).
-    void globe_shift_history(glm::dvec2 s);
     // The launch site and its rocket (vk_engine/rocket.cpp).
     struct RocketTrailPt { glm::vec3 p; float t; float alt; glm::vec3 v; };
     struct Rocket {
@@ -2719,17 +2202,7 @@ private:
         uint32_t net_from = 0;                           // whose launch this machine follows (0: its own / none)
     };
     bool prev_cam_key_ = false;
-    // The globe (engine/globe.h; vk_engine/rocket.cpp): the player's chart follows them round the planet.
-    bool wv_nf_ok() const;
-    struct RainBake wv_rain_bake() const;
-    float veg_lod_res_scale() const;
-    void record_nf_upload(VkCommandBuffer cmd, uint32_t slot);
     bool globe_moved_player_ = false;                    // a re-anchoring changed the player's coordinates this frame
-    void globe_update();                                 // re-anchor when the player has left the chart's reach
-    void globe_enter(const struct GlobeChartRef& c);     // move the player (same place on the planet) into another chart
-    void globe_go_home();                                // ... into home's chart (before anything sets home coordinates)
-    glm::dvec3 globe_planet_pos(glm::vec3 p) const;      // a chart position in the planet frame (m from the centre)
-    void rocket_toggle_camera();
     Rocket rocket_;
     std::vector<CastleMeshGpu> rocket_parts_;
     std::vector<int>           rocket_part_glow_;
@@ -2737,16 +2210,6 @@ private:
     bool      launch_site_placed_ = false;
     struct RocketFxStrip { std::vector<glm::vec3> p; std::vector<float> w, a; glm::vec3 tint{1.0f}; int kind = 0; };   // 0 smoke, 1 glow
     struct RocketFxFlash { glm::vec3 pos; float r; glm::vec3 tint; };
-    void place_launch_site();
-    void init_rocket_meshes();
-    void destroy_rocket();
-    void tick_rocket(float dt);
-    bool rocket_button_in_reach() const;
-    bool rocket_press_button();
-    bool rocket_view(glm::dvec3 pos, glm::vec3 axis, glm::vec3 eye, glm::mat4& model, float& scale, glm::vec3* rel_out = nullptr) const;
-    void draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp, bool depth_only, VkPipelineLayout shadow_layout);
-    void rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<RocketFxStrip>& strips, std::vector<RocketFxFlash>& flashes) const;
-    void draw_rocket_hud();
     // Anti-aircraft vehicles (vk_engine/aa.cpp, model in engine/aa_vehicle.cpp).
     struct AaVehicle {
         glm::vec3 pos{0.0f};
@@ -2783,8 +2246,6 @@ private:
     std::vector<CastleMeshGpu> sam_missile_parts_;
     glm::vec3 sam_rail_[4]{};
     std::vector<int> aa_part_vtype_;     // 0 gun vehicle, 1 missile launcher (per aa_parts_ entry)
-    void tick_sam(float dt);
-    glm::mat4 sam_missile_model(glm::vec3 pos, glm::vec3 dir) const;
     struct AaRound { glm::vec3 pos{0.0f}, prev{0.0f}, vel{0.0f}; float t = 0.0f; bool dead = false; };
     // Screen-space displacement mapping (vk_engine/ssdm.cpp).
     struct SsdmImage { VkImage image = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; VkImageView view = VK_NULL_HANDLE; };
@@ -2804,8 +2265,6 @@ private:
     size_t    bridge_col_begin_ = 0, bridge_col_end_ = 0;      // its colliders in world_.aabbs
     // world_.meshes index -> castle_meshes_ index (-1: not drawn), for world_.loose.
     std::vector<int> castle_of_level_mesh_;
-    // Lamp posts / gravestones whose ground was blown away: gone, a physics body falls instead.
-    void drop_loose_objects(glm::vec3 pos, float radius);
     glm::vec3 church_pos_{0.0f};           // chapel site (world.cpp); y = pad height, valid when church_placed_
     bool      church_placed_ = false;
     std::vector<glm::vec3> outposts_;    // outpost tower base points (world.cpp)
@@ -2816,14 +2275,6 @@ private:
     glm::vec3 aa_model_pivots_[2][3]{};
     glm::vec3 aa_muzzle_[2]{};
     uint32_t  aa_rng_ = 0xF1A7u;
-    void place_aa_vehicles();                       // (vehicles/aa.cpp: from the package castle_grounds' `aa` marks)
-    void castle_grounds_marks(const Heightmap& hm); // (places/world.cpp: the castle's surroundings' lanterns, bridge and towers, from their packages)
-    void init_aa_meshes();
-    void destroy_aa();
-    void tick_aa(float dt);
-    void aa_part_models(const AaVehicle& v, bool prev, glm::mat4 out[4]) const;
-    void draw_aa(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp,
-                 const Frustum& fr, bool depth_only, VkPipelineLayout shadow_layout);
     // GPU-driven vegetation + rocks (vk_engine/vegetation.cpp).
     std::vector<VegArchetype> veg_arch_;
     std::vector<VegInstance>  veg_inst_cpu_;
@@ -2845,25 +2296,10 @@ private:
     uint32_t  veg_world_first_ = UINT32_MAX;
     std::vector<collision::AABB> lane_rock_cols_; // the castle lane's dry-stone wall, for a walker (lane_edge.cpp; set in highway_furniture.cpp)
     std::vector<collision::AABB> wv_cols_;       // trunk colliders of the cells around the player
-    uint32_t  wv_quota(size_t arch) const;       // pool slots one archetype may use (its visible lists are sized for it)
-    void      wv_insert_pool();                  // (after the instance list was built / rebuilt)
-    void      wv_reset();                        // every cell re-applies (the buffers were re-made)
-    void      wv_update(glm::vec3 eye);
-    void      wv_shutdown();
-    void      wv_nf_poll();                      // the baked ground around the camera for the world's grass (frame start)
-    // The highways' field (highway_field.cpp): baked round the camera, uploaded with the frame.
-    void      hw_poll();
-    void      record_hw_upload(VkCommandBuffer cmd, uint32_t slot);
-    void      hw_shutdown();
     // The launch site's lights (assets/places/launch_site/site.lights, written by tools/rocket/make_rocket.py):
     // kind 0 = floodlight (dir: where it points), 1 = red obstruction light, 2 = a flashing one.
     struct PadLight { int kind = 0; glm::vec3 pos{0.0f}, dir{0.0f, -1.0f, 0.0f}; };
     std::vector<PadLight> pad_lights_;
-    void      hw_shift(glm::dvec2 s);            // the field's window after a shift by whole tiles (old = new + s): moved, not baked again
-    // What stands beside a highway (highway_furniture.cpp): streamed - a stretch's objects are
-    // made when the camera comes near and freed when it has left.
-    void      hw_objects_poll();
-    void      hw_objects_destroy();
     // Rock formations (vk_engine/rock_formations.h: the kit and the rule; rock_formations_gpu.cpp:
     // which are drawn at which level, their colliders; state in state/rock_formations.h).
     struct RockfState;
@@ -2872,172 +2308,38 @@ private:
     // goods kit, merged into a few parts per level of detail, made near the station, freed away.
     struct ShopState;
     ShopState* shop_ = nullptr;
-    void      shop_poll();
-    void      shop_parts(std::vector<const CastleMeshGpu*>& out) const;
-    bool      shop_owns(const CastleMeshGpu* g) const;
-    void      shop_destroy();
     // Garden and house plants (vk_engine/garden_world.cpp, state/garden.h, engine/garden.h): the
     // buildings' planters and pots (.col lines) planted with the foliage generator's garden archetypes.
     struct GardenState;
     GardenState* garden_ = nullptr;
-    bool      garden_line(const char* line, glm::vec3 base);           // a .col line: true if it was a planter / pot / plant
-    void      garden_instances(std::vector<VegInstance>& out) const;   // appends them as vegetation instances
-    bool      garden_instance(const garden::Spot& s, VegInstance& vi) const;      // one plant (a far package's: veg_stream.cpp wv_plants_set)
-    void      garden_destroy();
     // The airfield north of the river (vk_engine/airfield.cpp, state/airfield.h; its ground: engine/
     // airfield.h): the model streamed in near it, its colliders and lights, the aircraft based there.
     struct AirfieldState;
     AirfieldState* airfield_ = nullptr;
     struct TierPool;                         // (state/tier_pool.h: the aircraft's geometry at the detail their distance needs)
     TierPool* tier_pool_ = nullptr;
-    void      airfield_init();
-    void      airfield_poll();
-    void      airfield_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      airfield_destroy();
-    const std::vector<collision::AABB>& place_colliders(const char* id) const;      // (package_stream.cpp: a place package's colliders by its id)
-    bool      place_drawn_near(const char* id) const;
-    // THE PLACE PACKAGES' COLLIDERS, A SET OF THEIR OWN (2026-12-09, step F): the boxes of the packages whose sidecars
-    // are in - those within reach of the player, read when they come within it. Everything that asks the level's
-    // list (world_.aabbs) for what is solid asks this one too; `gen` changes when the set does.
-    const std::vector<collision::AABB>& pkg_colliders() const;
-    const std::vector<collision::AABB>& pkg_colliders_own() const;      // ... in the packages' own terms (home coordinates), whatever the chart: what pkg_glass_collider numbers and writes
-    uint64_t  pkg_colliders_gen() const;
-    bool      pkg_stream_arrive(const std::string& folder);      // a package that arrives while the game runs (a server's): package_stream.cpp
-    void      pkg_arrive_poll();      // (package_stream.cpp: an arrival prepared on a worker is put in place)
-    bool      pkg_slot_add(const void* record);                  // (a place_package::Record)
-    void      pkg_lists_sync();                                  // (package_stream.cpp) the sidecars' roofs, pads, grass cuts, beds and walks in the chart the engine is in
-    uint64_t  pkg_lists_gen() const;                             // ... counts their changes (shelters_, drive_pads_, home_grass_cuts_ / _mown_ are the CHART's lists)
-    bool      pkg_frame(int slot, glm::mat4& X) const;           // a package's frame (model -> chart) while it is within reach
-    bool      sleep_beds_clear();                                // (player/sleep.cpp) false: somebody lies in one
-    void      wv_plants_set(const std::string& owner, const std::vector<garden::Spot>& spots);      // (veg_stream.cpp) a far package's planting, in the streamed woods' cells (home coordinates)
-    void      pkg_side_apply(uint32_t slot, void* side);         // (package_stream.cpp's SideData, read on a worker)
-    void      airfield_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const;
-    // Shoreside, the residential quarter, is the place package `shoreside` (package_stream.cpp); its behaviour: places/residential.cpp.
-    void      resi_test_walk(InputFrame& in);                                           // VIBE_TEST_RESI_WALK: the player walks a house's tour (residential.cpp)
     // The streamed place packages (vk_engine/places/package_stream.cpp; engine/place_package.h format 2): a place in
     // several detail levels, its files streamed by distance, parked cars, lamps - all from its manifest.
     struct PackageStreamState;
     PackageStreamState* pkgs_ = nullptr;
-    void      pkg_stream_init();
-    void      pkg_stream_poll();
-    void      scene_clear_set(const std::vector<game::story::Clear>& clears);      // (package_stream.cpp) a story scene's `clear` lines, while it plays (engine/scene_clear.h); empty: none
-    void      ar_parked(arhud::Scan& scan) const;
     struct ParkedCar { glm::vec3 pos{0.0f}; float yaw = 0.0f; int kind = 0; uint32_t id = 0; };      // a car in a package's bay (npc/car_kinds.h kind)
-    bool      pkg_parked(glm::vec3 at, float reach, ParkedCar& out) const;      // the nearest one drawn within reach of `at`
-    bool      pkg_parked_id(uint32_t id, ParkedCar& out) const;
-    bool      pkg_parked_take(glm::vec3 at, glm::vec3& paint);                  // out of its bay for good: its picture, box and place among the vehicles
-    void      pkg_stream_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      pkg_tiers_tick(double& ms);      // (its blocks between their tiers of detail: engine/chunk_store.h)
-    std::future<std::vector<glm::vec3>> pkg_triangles_near(glm::vec3 lo, glm::vec3 hi) const;      // (package_stream.cpp: the streamed places' triangles that touch the box, read again from their files on a worker)
-    void      pkg_stream_destroy();
-    void      pkg_stream_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out, std::vector<glm::vec3>* in_rooms = nullptr) const;      // (in_rooms: the `roomlights .. day` lamps at night - lamps in rooms, a lantern's light kept low)
-    bool      pkg_stream_room_lights(glm::vec3 eye, std::vector<glm::vec4>& out) const;      // (appends; true if it added any)
     // The service station's fine detail (a second model layer shown by zone and distance) and its music - the
     // diner's jukebox, the shop's radio (vk_engine/station_detail.cpp; engine/station_music.h).
     struct StationDetailState;
     StationDetailState* stdet_ = nullptr;
-    void      stdet_init();
-    void      stdet_poll();
-    void      stdet_destroy();
-    bool      stdet_juke_in_reach() const;
-    bool      stdet_use();                          // E at the jukebox: the next record
-    void      stdet_hud();
     // The sandstone quarry west of the castle (vk_engine/quarry.cpp, state/quarry.h; its ground: engine/quarry.h;
     // its lorries: npc/quarry.h): the lorries, the crusher's sound. The works themselves are the place package `quarry`.
     struct QuarryState;
     QuarryState* quarry_ = nullptr;
-    void      quarry_init();
-    void      quarry_destroy();
-    void      quarry_tick(float dt, float fast);                        // (npc_tick) the lorries: made, stepped, sent; the crusher's sound; dust
-    void      quarry_views(std::vector<npc::View>& views);              // (npc_tick) the lorries after the NPC world's and the ambulances' views
-    void      quarry_place_loads();                                     // (npc_tick) the heap in each body
-    void      quarry_obstacles(std::vector<npc::Obstacle>& obs) const;  // (jeep.cpp) the traffic keeps clear of them
     // The road works (vk_engine/works_depot.cpp, works_world.cpp, state/works.h; the depot's place: engine/works_depot.h;
     // the teams: npc/works.h): the repair teams. The depot itself is the place package `works_depot`.
     struct WorksState;
     WorksState* works_ = nullptr;
-    void      works_init();
-    void      works_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      works_destroy();
     // The nuclear power station and the power lines (vk_engine/places/power_station.cpp, power_lines.cpp, state/power.h;
     // the station's place: engine/power_station.h; the lines' rules: engine/power_line.h).
     struct PowerState;
     PowerState* power_ = nullptr;
-    void      power_init();
-    void      power_poll();
-    void      power_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      power_destroy();
-    void      power_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const;
-    void      power_fx(glm::vec3 eye, float night, float now, float px_ang, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow,
-                       const std::function<void(const std::vector<glm::vec3>&, const std::vector<float>&, const std::vector<float>&, glm::vec3)>& wire,
-                       const std::function<void(glm::vec3, float, float, float, float, float, float, float)>& steam);
-    void      power_lines_init();
-    void      power_lines_poll();
-    void      power_lines_fx(glm::vec3 eye, float night, float now, float px_ang, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow,
-                             const std::function<void(const std::vector<glm::vec3>&, const std::vector<float>&, const std::vector<float>&, glm::vec3)>& wire);
-    bool      power_wire_hit(glm::vec3 p, float r) const;                // (pilot.cpp) an aircraft against the conductors
-    void      power_map(std::vector<uint8_t>& img, int W, int H, float x0, float z0, float mpp) const;      // (world.cpp VIBE_DUMP_MAP)
-    void      works_tick(float dt, float fast);                        // (npc_tick) the teams: made, fed the holes in the roads, stepped, sent; what they do to the ground
-    void      works_views(std::vector<npc::View>& views);              // (npc_tick) their vehicles and crews after the quarry's views
-    // MINI GAMES (2026-12-06; places/race_game.cpp, game/minigame.h, game/race.h): the dirt track's race - its start circle, its pit, the AI cars, the crew
-    void      minigame_place();                                    // (place_race_track) the circle's ring and the pit, into the level's meshes
-    void      minigame_drive(float dt);                            // after jeep_tick: a race car held through the count, or driven by the crew
-    bool      minigame_use();
-    bool      solo_event_active() const;
-    void      minigame_tick(float dt);                             // after the physics: the phases, the AI cars, the laps, the crew
-    void      minigame_views(std::vector<npc::View>& views);       // (npc_tick) the drivers, the mechanics, their pickup - after the works' views
-    void      minigame_hud();
-    void      works_place();                                           // (npc_tick) the roller, the tipping body, cones, tools, the fill, the patches
-    void      works_obstacles(std::vector<npc::Obstacle>& obs) const;  // (jeep.cpp) the traffic keeps clear of them
     int       works_car_kind(int agent) const;                         // (jeep.cpp) a view of theirs: which model it is lent (npc/car_kinds.h); -1 not theirs
-    const void* works_tipper(int team, float& tip, float& load) const;           // (quarry.cpp quarry_place_loads) the model lent to a team's tipper (a JeepState), its body and load
-    void      crater_filled(glm::vec3 pos, float radius);                // (security_world.cpp) a hole made good: its record goes
-    bool      works_fill_crater(uint32_t hole, glm::vec3 pos, float radius, float from, float to);      // (works_world.cpp -> craters) the hole's ground raised from one fill to another
-    void      airfield_jets_tick(float dt);
-    bool      airfield_take_home(SpacejetFlight& f);
-    // (world_render.cpp, in the aircraft's draw: its landing gear, for one of the field's, while it is not up)
-    void      airfield_draw_jet_gear(VkCommandBuffer cmd, const SpacejetFlight& f, const glm::mat4& vp, const glm::mat4& prev_vp, const glm::mat4& model, const glm::mat4& prev_model);
-    void      airfield_jet_parts_make();
-    void      airfield_jet_state(SpacejetFlight& f, float dt);
-    void      airfield_jet_instances();
-    void      airfield_jet_parts(std::vector<const CastleMeshGpu*>& out) const;
-    uint64_t  airfield_jet_signature() const;   // (rt.cpp: the ray-tracing structure is built again while an aircraft is drawn as parts)
-    glm::mat4 airfield_gear_xf(const SpacejetFlight& f, int kind, int leg, float S, bool with_body) const;
-    glm::mat4 airfield_body_xf(const SpacejetFlight& f, float S) const;
-    // (seg: a ribbon from, to, width, alpha, colour, kind; blob: a round soft puff of flame - its middle, radius, colour x strength)
-    void      airfield_jet_fx(const std::function<void(glm::vec3, glm::vec3, float, float, glm::vec3, int)>& seg,
-                              const std::function<void(glm::vec3, float, glm::vec3)>& blob, float now);
-    void      airfield_exhaust_lights(std::vector<glm::vec4>& out) const;      // (descriptors.cpp: the flames light the runway - pairs: position + radius, colour x strength)
-    void      airfield_heat_sources(std::vector<glm::vec4>& out, glm::vec3 eye) const;
-    void      airfield_fly(SpacejetFlight& f, float dt);
-    // THE AIRCRAFT THAT TAXI (vk_engine/taxi_world.cpp; the sim: npc/taxi.h)
-    void      taxi_tick(float dt);                              // (tick_spacejet) the sim's step, its aircraft as flights
-    void      taxi_fly(SpacejetFlight& f, float dt);            // (spacejets.cpp's loop, mode Taxi) one aircraft's pose from the sim
-    bool      taxi_runway_held() const;                         // one of them has the runway (airfield.cpp: the field's own jets wait)
-    void      taxi_light_blobs(const std::function<void(glm::vec3, float, glm::vec3)>& blob, float now) const;   // (airfield_jet_fx) beacon, navigation lights, strobes, the taxi light's lamp
-    void      taxi_glow_lights(std::vector<glm::vec4>& out) const;                                               // (airfield_exhaust_lights) ... as lights on what is round them
-    bool      taxi_spot_light(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const;                           // (descriptors.cpp) the nearest one's taxi / landing light after dusk, in the torch's slot
-    // THE AIRCRAFT A PLAYER FLIES (vk_engine/pilot.cpp; the flight model: engine/flight_model.h). The first
-    // stands of the airfield hold flyable aircraft (airfield_flyable_place, airfield.cpp: kept out of the
-    // parked model); E at one boards it, the flight model flies it, the cockpit (assets/aircraft/
-    // cockpit.mesh) is drawn from the pilot's eye, the HUD over it; its states go to the other machines.
-    bool      airfield_flyable_place(int stand, glm::vec3& pos, glm::vec3& fwd, float& gear_h) const;   // (airfield.cpp)
-    int       airfield_flyable_count() const;
-    void      pilot_keep_planes();                  // the flyable aircraft exist (made on their stands, again after a crash)
-    bool      pilot_use();                          // E: board the aircraft at hand, or get out of it (stopped on the ground)
-    bool      pilot_flying() const;                 // this player sits in an aircraft
-    void      pilot_tick(InputFrame& in, float dt); // the controls (before the simulation): stick, throttle, gear, view
-    void      pilot_fly(SpacejetFlight& f, float dt);   // one step of a flyable aircraft (spacejets.cpp's loop, mode Player)
-    void      pilot_audio_tick(float dt);           // a piloted aircraft's engine, synthesised as it sounds (engine/jet_synth.h)
-    void      pilot_audio_stop();
-    void      pilot_after(float dt);                // the camera at the cockpit or behind, the cockpit's parts placed
-    float     pilot_view_roll() const;              // the cockpit view's roll about the line of sight (world_render.cpp)
-    void      pilot_parts(std::vector<const CastleMeshGpu*>& out) const;   // the cockpit, from the eye (castle_mesh.cpp)
-    void      world_sound_hud();                    // F9: the world's active sounds on the screen (pilot.cpp)
-    void      pilot_hud();                          // speed, height, heading, throttle, the pitch ladder
-    void      pilot_net_send(float dt);
-    void      pilot_net_receive();
-    SpacejetFlight* pilot_plane();                  // the aircraft this player flies (null: none)
     uint32_t  pilot_id_ = 0;                        // its flight's id
     float     pilot_stick_[2] = { 0.0f, 0.0f };     // the stick: roll, pitch (-1 .. 1; the mouse moves it, it springs back)
     float     pilot_throttle_ = 0.0f;
@@ -3046,8 +2348,6 @@ private:
     int       pilot_cam_ = 0;                       // the camera: pilot.cpp kPilotCams (0 the cockpit)
     bool      pilot_prev_mid_ = false;
     bool      pilot_lights_ = false, pilot_prev_l_ = false;      // L while flying: the landing light and the navigation lights
-    bool      pilot_landing_light(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const;
-    void      pilot_nav_lights(std::vector<glm::vec4>& out) const;
     float     pilot_view_roll_ = 0.0f;
     float     pilot_chase_yaw_ = 0.0f, pilot_chase_pitch_ = 0.0f;
     float     pilot_net_t_ = 0.0f;
@@ -3056,99 +2356,12 @@ private:
     // THE SPEEDBOATS at Port Shoreside (vehicles/speedboat.cpp; the physics: engine/speedboat.h).
     struct SpeedboatState;
     SpeedboatState* speedboats_ = nullptr;
-    bool      boat_use();                           // E: aboard the boat at hand, or ashore
-    bool      boat_driving() const;                 // this player is at a boat's wheel
-    bool      boat_cockpit() const;                 // ... and sees from there
-    float     boat_fov_extra() const;
-    void      boat_load();
-    void      boat_unload();                        // ... and gives it back when nobody is near one
-    void      boats_destroy();
-    void      boat_tick(InputFrame& in, float dt);  // the controls (before the simulation)
-    void      boat_physics(float dt);               // one fixed step
-    void      boat_after(float dt);                 // the pose drawn, the camera, the spray, the sound
-    void      boat_parts(std::vector<const CastleMeshGpu*>& out) const;
-    bool      boat_seat(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more) const;      // (player 0: this one)
-    void      boat_player_colliders(std::vector<collision::AABB>& out) const;
-    void      boat_net_send(float dt);
-    void      boat_net_take(const net::PlaneState& s, uint32_t from);
-    void      boat_hud();
     // THE CARGO SHIP that calls at Port Shoreside (vehicles/cargo_ship.cpp; the rules: engine/cargo_ship.h).
     struct CargoShipState;
     CargoShipState* cargo_ship_ = nullptr;
-    void      cargo_ship_stream(float away);        // her model comes and goes by the eye's distance (m)
-    void      cargo_ship_make(int bank);
-    void      cargo_ship_destroy();
-    void      cargo_ship_step(float dt);            // one fixed step
-    void      cargo_ship_boxes(std::vector<collision::AABB>& out) const;
-    void      cargo_ship_carry();                   // who stands on her goes with her
-    void      cargo_ship_after(float dt);
-    void      cargo_ship_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      cargo_ship_lamps(glm::vec3 eye, float night) const;
-    glm::vec4 cargo_ship_at() const;                // xyz amidships at the waterline, w m/s to the east
     // THE OPEN AIR'S OWN LIFE (places/outdoor.cpp, state/outdoor.h): the sailing yachts (places/yachts.cpp).
     struct OutdoorState;
     OutdoorState* outdoor_ = nullptr;
-    void      outdoor_cloth(void* part, glm::vec3 cloth, float share) const;
-    void      outdoor_tick(float dt);
-    void      outdoor_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      outdoor_lamps(glm::vec3 eye, float night) const;
-    void      outdoor_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
-    void      outdoor_people(std::vector<npc::View>& views);
-    int       outdoor_hands(const npc::View& v, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
-    void      outdoor_destroy();
-    void      outdoor_model(void* model, float away);      // (OutdoorState::Model: read, made, given back by the eye's distance)
-    void      outdoor_model_free(void* model);
-    float     outdoor_night() const;
-    const char* outdoor_test(const char* kind, const char* own) const;      // (which test place is set for that kind in this frame)
-    bool      outdoor_seen(glm::vec3 at, float radius) const;
-    bool      outdoor_out(bool& on, bool& set, bool want, glm::vec3 at, float radius, float speck) const;
-    void      yachts_tick(float dt);
-    void      yachts_keep_out(const std::function<void(glm::vec3 mid, glm::vec2 half, glm::vec2 speed)>& out) const;
-    void      yachts_lamps(glm::vec3 eye, float night) const;
-    void      yachts_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
-    void      yachts_people(npc::View* v) const;
-    int       yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
-    void      yachts_destroy();
-    void      balloons_tick(float dt);                      // (places/balloons.cpp)
-    void      balloons_lamps(glm::vec3 eye, float night) const;
-    void      balloons_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const;
-    void      balloons_people(npc::View* v) const;
-    int       balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
-    void      balloons_destroy();
-    void      gliders_tick(float dt);                       // (places/gliders.cpp)
-    void      gliders_destroy();
-    void      kites_tick(float dt);                         // (places/kites.cpp)
-    void      kites_people(npc::View* v) const;
-    int       kites_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const;
-    void      kites_destroy();
-    void      insects_tick(float dt);                       // (places/insects.cpp)
-    float     insects_flowers(glm::vec2 p) const;
-    void      insects_destroy();
-    void      dogs_tick(float dt);                          // (people/wildlife.cpp)
-    bool      dog_collar(uint32_t owner, glm::vec3& at) const;
-    void      dogs_test_walker(npc::View& v);
-    // THE HARBOUR'S OWN LIFE (places/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
-    void      harbor_life_tick(float dt);
-    void      harbor_people_views(std::vector<npc::View>& views) const;      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's
-    // THE FLOWN AIRCRAFT'S SYSTEMS AND WEAPONS (vehicles/air_combat.cpp, its state file-local there; the numbers:
-    // engine/air_weapons.h): gear, flaps, afterburner, the controller, the gun, bombs, flares, damage; the
-    // anti-aircraft fire at it and the missile warning; all on the network (net::Event::Air).
-    void      air_input(InputFrame& in, SpacejetFlight& f, float dt);          // (pilot_tick) keys and the controller
-    void      air_airframe(SpacejetFlight& f, flight::Airframe& a);          // (pilot_fly) damage, flaps, the gear's travel into the step
-    void      air_after_fly(SpacejetFlight& f, float dt);                    // (pilot_fly) a belly's scrape; shot down
-    void      air_tick(float dt);                                           // (tick_aa) rounds, bombs, missiles, the AA sites, the network
-    void      air_fx(const std::function<void(glm::vec3, glm::vec3, float, float, float, glm::vec3, int)>& seg,
-                     const std::function<void(glm::vec3, float, float, glm::vec3)>& pt, float now);      // (fx.cpp) tracers, smoke
-    void      air_hud();                                                    // (pilot_hud) weapons, warnings, the red flash
-    void      air_net_event(const net::Event& e);                           // (multiplayer.cpp)
-    void      air_join_collect(join_state::Extra& x) const;            // the AA vehicles destroyed, the aircraft's damage, for a late joiner (multiplayer.cpp)
-    void      air_join_apply(const join_state::Extra& x);
-    bool      air_aa_target(const SpacejetFlight& f, bool missile) const;    // (aa.cpp) may the AA fire at this players' aircraft
-    bool      air_aa_off(const AaVehicle& v) const;                          // (aa.cpp) this AA vehicle was destroyed
-    bool      air_round_hit(SpacejetFlight& f, glm::vec3 a, glm::vec3 b);    // (aa.cpp) an AA round's way against a players' aircraft
-    void      air_sam_launched(SamMissile& s, const AaVehicle& v, int rail); // (aa.cpp) a launcher fired at a players' aircraft
-    bool      air_missile(SamMissile& s, float dt);                         // (aa.cpp tick_sam) a missile at a players' aircraft: moved there
-    bool      air_test_cam(glm::vec3& eye, glm::vec3& look);                 // (pilot.cpp, VIBE_TEST_AIR w) the test camera
     // the shuttle bus and its stops (rocket.cpp bus_place: drawn where the NPC world has them)
     std::vector<CastleMeshGpu> bus_proto_, stop_proto_;
     std::vector<std::vector<CastleMeshGpu>> bus_inst_, stop_inst_;
@@ -3159,158 +2372,33 @@ private:
     struct BusLive { std::vector<CastleMeshGpu> wheel[6], door_open, door_shut, leaf[2]; float spin = 0.0f; bool doors = false; float door_u = 0.0f; glm::vec3 pos{0.0f}, fwd{0.0f, 0.0f, -1.0f}; float speed = 0.0f, speed_prev = 0.0f; };
     std::vector<BusLive> bus_live_;
     uint32_t  bus_voice_ = 0; int bus_snd_set_ = -2;
-    void      bus_lights(std::vector<glm::vec4>& out) const;
-    void      bus_place(const std::vector<npc::View>& views, float dt);
-    glm::mat4 bus_body_frame(glm::vec3 pos, float yaw, bool on_wheels) const;   // its frame as drawn (on its four wheels' ground)
-    void      bus_parts(std::vector<const CastleMeshGpu*>& out) const;
-    // traffic lights (signals.cpp): the model, the junction's clock, the red lights' bars for every vehicle system
-    void      signals_setup();
-    void      signals_tick(float dt);
-    void      signals_space(npc::VehicleSpace& V);
-    void      signals_obstacles(std::vector<npc::Obstacle>& obs) const;
-    void      signals_parts(std::vector<const CastleMeshGpu*>& out) const;
     std::vector<CastleMeshGpu> sig_dress_;                              // (what stands with them: the car park's gate, the stop lines)
     std::vector<std::vector<CastleMeshGpu>> sig_pole_, sig_lamp_;      // (per light; the lamps three per light)
-    // The gates' barriers (vk_engine/gates.cpp; the rules: npc/gate.h): booms that rise for a car and fall behind it.
-    void      gates_setup();
     // THE DOORS of the world (vk_engine/doors.cpp; the rules: npc/door.h): shut or open, the key moves them.
     struct WorldDoors;
     WorldDoors* wdoors_ = nullptr;
-    void      wdoor_tick(float dt);
-    // THE TOWER'S INSIDE (places/tower.cpp; engine/tower.h): the two-car lifts, the apartment as home.
-    void      tower_tick(float dt);
-    void      tower_lift_press(int shaft, int stop);      // the key at a stop's doors (0 the lobby, 1 floor 33), for a scene
-    int       tower_lift_at(bool* riding = nullptr) const; // the stop of the car the player is in (-1: none)
-    bool      tower_home();                                // the player to the apartment (anchor apartment_spawn)
-    bool      tower_cue(std::string_view what, bool open); // a scene's cue by name: lobby_lift, lift_car, floor_lift, floor_car, apartment_door
-    bool      tower_press(std::string_view button);         // ("press") a button anchor pressed by a scene's finger: it lights and does what E on it does
-    bool      tower_button_anchor(std::string_view name, glm::vec3& p, glm::vec3& n) const;      // ("press") a button anchor (tower.col `button`): its face point and normal, in the world
-    bool      tower_button(int i, bool by_scene);            // ("press") the button i pressed (E or a scene's finger): the light and what it does
-    bool      tower_use();                             // E at a lift's button the eye looks at (game_loop.cpp's chain)
-    bool      tower_button_looked() const;                 // ... one is looked at (the doors' prompt gives way)
-    void      tower_hud();                                 // its prompt
-    void      tower_parts(std::vector<const CastleMeshGpu*>& out) const;      // the floor indicators' digits (signals_parts)
-    void      tower_destroy();                             // their parts, the hum (shutdown)
-    void      wdoor_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      wdoor_player_colliders(std::vector<collision::AABB>& out) const;
-    bool      wdoor_use();
-    void      wdoor_package_arrived(const std::string& id);      // (doors.cpp) a package that came while the game runs: its designs' doors are hung at the next tick
-    void      wdoor_hud();
     // THE HIKERS' GEAR (people/hiker_gear.cpp): rucksacks, mats, poles on the people of wear.txt's hike rows.
     std::vector<CastleMeshGpu> hiker_mesh_, hiker_draw_;
-    void      hiker_gear_parts(std::vector<const CastleMeshGpu*>& out);
-    void      hiker_gear_destroy();
     // THE METAL BOX IN THE OLD CABIN (places/strongbox.cpp; the rules: game/strongbox.h): E opens it, the camera goes over it, a pistol in it.
     struct StrongboxState;
     StrongboxState* strongbox_ = nullptr;
-    void      strongbox_tick(float dt);
-    void      strongbox_destroy();
-    bool      strongbox_use();
-    bool      strongbox_busy() const;                       // the camera is over it, or on its way there or back
-    float     strongbox_look() const;                       // 0 his own eyes .. 1 over the box
-    void      strongbox_walk_away();                        // he pushes a movement key
-    bool      strongbox_view(glm::vec3& eye, glm::mat4& view, float& fov) const;
-    void      strongbox_parts(std::vector<const CastleMeshGpu*>& out) const;
-    uint64_t  strongbox_signature() const;
-    void      strongbox_draw(VkCommandBuffer cmd, const glm::mat4& vp);      // the pistol in it
-    void      strongbox_hud();
-    // THE PLANE SPOTTERS' VIEWPOINT (places/spotting.cpp; engine/spotting.h): E at the caravan's counter buys, its prompt
-    bool      spot_use();
-    void      spot_hud();
-    void      spot_tick();
-    // THE PARTY CENTRE (places/party_centre.cpp)
-    void      party_tick(float dt);
-    void      party_people_views(std::vector<npc::View>& views, float dt);
-    void      party_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      party_destroy();
-    bool      party_use();
-    void      party_hud();
     // TALKING TO PEOPLE (2026-12-07; people/talk.cpp - the rules: game/dialog.h, game/film_shot.h; data assets/world/*.dialog)
     struct TalkState;
     TalkState* talk_ = nullptr;
-    bool      talk_use();                                     // E: talk to the person looked at
-    bool      talk_offered() const;                           // the [E] TALK prompt shows now (player/seat.cpp: a talk takes the key before a seat)
-    void      talk_input(InputFrame& in, float dt);           // the talk's keys; the game's are blanked while it runs
-    void      talk_tick(float dt);                            // the dialogue, the camera's shots, what the person does
-    bool      talk_player_speaking(float* energy = nullptr) const;   // (people/talk.cpp) the player is saying his line in a talk; energy 0 .. 1: his stress now (the eased jaw opening of his line's face curve)
-    bool      talk_active() const;                            // a talk (or its camera's way back) is on
-    bool      talk_view(glm::vec3& eye, glm::mat4& view, float& fov);   // (world_render.cpp) the film camera
-    void      talk_hud();                                     // the prompt, the letterbox, subtitles and choices
-    const struct TalkPerson* talk_person(uint16_t view_id) const;   // (npc_world.cpp) how the person talked to is posed
-    float     talk_dof(float& focus) const;                   // (post_fx.cpp) depth of field (0 none) and where it is sharp
-    bool      talk_glass(glm::mat4& at, int& kind) const;     // (npc_world.cpp) the drink served on the counter
     // STORY SCENES (2026-12-10; vk_engine/story/story.cpp - the rules: game/story_seq.h, game/story_lizard.h; data assets/story/*.seq)
     struct StoryState;
     StoryState* story_ = nullptr;
-    bool      story_start(const std::string& name);           // plays assets/story/<name>.seq (false: not there, or the player is busy)
-    const char* story_refusal() const;                        // why a scene may not start now (the menu's toast; game/story_seq.h refusal), nullptr = it may
-    void      story_stop(bool skipped);                       // ends it and gives the player back what he had
-    bool      story_active() const;
-    void      story_input(InputFrame& in, float dt);          // its keys (skip); the game's are blanked while it runs
-    void      story_tick(float dt);                           // the clock, the actors, the cues, the camera
-    void      story_actors(float dt);
-    void      story_env();                                    // (game_loop.cpp, after apply_environment) the scene's sun, clouds, haze
-    bool      story_view(glm::vec3& eye, glm::mat4& view, float& fov) const;   // (world_render.cpp) the scene's camera
-    bool      story_cut_now() const;        // this frame is the first of a film scene's new shot (veg_stream.cpp)
-    float     story_dof(float& focus, float& aperture, float& radius, float out_height) const;   // (post_fx.cpp) the lens's depth of field
-    float     story_blur_reach() const;                       // (post_fx.cpp) how much longer the motion blur may reach
-    void      story_hud();                                    // the letterbox, the fades, the title cards
-    void      story_bus_views(std::vector<npc::View>& views) const;   // (jeep.cpp) a bus on rails, drawn as the shuttle bus
-    void      story_obstacles(std::vector<npc::Obstacle>& obs) const; // (jeep.cpp) ... and the traffic keeps clear of it
-    void      story_parts(std::vector<const CastleMeshGpu*>& out) const;   // (castle_mesh.cpp) the props: the lizard, its stone
-    void      story_props_setup();
-    void      story_props_place();
-    void      story_lizard_skin(std::vector<CastleMeshGpu>* parts, const game::story::LizardPose& pose);      // (story/lizard_skin.cpp)
-    float     story_ground(float x, float z) const;
-    glm::vec3 story_place(const game::story::Place& p) const;
-    void      story_people_views(std::vector<npc::View>& views) const;   // (npc_world.cpp) the seated passengers, after the NPC world's views
-    bool      story_player_seat(PlayerSeat& out) const;       // (player_body.cpp) the player's own body seated in the scene (Ritler)
-    void      story_body_after_pose(float yaw);              // (player_body.cpp) ... posed: drawn as a body seen from outside
-    bool      story_player_outfit(std::string_view& name) const;   // the player actor's `outfit <name>` while a scene plays (false: none)
-    bool      story_player_look(float& yaw, float& pitch, float& w) const;   // the player actor's `gaze` now: degrees from his seat's way, its weight 0..1
-    void      story_bag_place(float yaw);                    // (story.cpp) ... the bag's frame, after his pose
-    bool      story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw, int* hand = nullptr, float* sw = nullptr) const;      // (player_body.cpp, agent "duffel") ... the duffel: game::story::Carry's phase and u, where it stands / goes (its bottom) and its yaw; the hand (1 right, 0 left) and switching (0 .. 1, < 0 none)
-    bool      story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const;      // ("press") ... pressing a tower button now: its face point, normal, the press's share and seconds
-    int       story_player_clip(float& time) const;                                         // the clip that is his whole motion now (`act t take`, the walk with the bag), -1 none
-    bool      story_player_presses() const;                                                 // ("press") ... the scene has him press buttons (the story lift's doors are theirs)
-    float     story_player_next_place() const;                                              // ("press2") ... seconds until the scene next places him (-1 none): a scene's lift ride's length
-    bool      story_player_stands(glm::vec3& vel) const;      // (player_body.cpp) ... he is on his feet there (story_player_seat's place is where they are), walking at vel
-    void      story_weather();                                // the scene's light and weather at its clock: the hour, rain, a strike of lightning (story_tick)
-    bool      story_draw_body(VkCommandBuffer cmd, const glm::mat4& vp);   // (world_render.cpp) ... and drawn
-    float     story_lizard_surface(float x, float z) const;  // the ground as drawn, or the stone's own top (its mesh)
-    uint64_t  wdoor_signature() const;
-    void      gates_space(npc::VehicleSpace& V, float dt);
-    void      gates_obstacles(std::vector<npc::Obstacle>& obs) const;
-    void      gates_parts(std::vector<const CastleMeshGpu*>& out) const;
-    // THE BEACH BAR'S RIG (places/beach.cpp "THE EVENING"): moving heads, the mirror ball, lamps whose colour follows the music
-    void      beach_party_tick(float dt);
-    void      beach_party_parts(std::vector<const CastleMeshGpu*>& out) const;
     std::vector<std::vector<CastleMeshGpu>> gate_parts_;               // (per barrier: boom, red lamp, green lamp; then a scanner's ring, red, green)
     bool      pilot_cockpit_tried_ = false;
     // Scree streamed round the camera (vk_engine/scree_stream.cpp, state/scree.h; the rule is
     // scatter.cpp scree_place): generated in cells near the eye, freed out of sight.
     struct ScreeState;
     ScreeState* scree_ = nullptr;
-    void      scree_set_params(const ScatterParams& p);
-    void      scree_poll();
-    void      scree_ground_changed(float x, float z, float r);   // a crater: the chunks there are made again
-    void      scree_draw(VkCommandBuffer cmd, const std::function<bool(const ScatterCell&)>& visible);
-    void      scree_destroy();
-    void      rockf_poll();
-    void      rockf_destroy();
-    void      rockf_parts(std::vector<const CastleMeshGpu*>& out) const;
-    const std::vector<const tricol::Mesh*>& rockf_walk_meshes() const;     // the rock formations' surfaces near the player (the walker)
-    void      rockf_drop_colliders();
-    void      hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBox>& out, bool shelters=true) const;
     // The jeep (jeep.cpp): a vehicle to drive.
     bool      body_seated_ = false;              // the player's body is in a car's seat this frame
     JeepState* jeep_ = nullptr;                  // the car that is simulated (the one last got into)
     std::vector<JeepState*> jeep_all_;           // all of them; the others stand where they were left
     JeepState* bus_model_ = nullptr;             // the shuttle bus's car (assets/bus): not one of jeep_all_ - the model a taken bus is copied from (jeep.cpp npc_car_make)
-    // Car smoke (vk_engine/car_smoke.cpp; the rules: engine/car_smoke.h): exhaust puffs, tyre smoke, the boost's afterfire.
-    void  car_smoke_tick(float dt);
-    float car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 axle, glm::vec3 up, glm::vec3 v, float dt, bool hard);
-    float car_exhaust_shimmer(const JeepState* c) const;
     // Blood as a fluid on the ground (vk_engine/blood_fluid_gpu.cpp; the flow: engine/blood_fluid.h).
     void init_blood_fluid();
     void destroy_blood_fluid();
@@ -3321,57 +2409,16 @@ private:
     void blood_fluid_tick(float dt);
     void blood_fluid_upload(VkCommandBuffer cmd);
     void blood_fluid_draw(VkCommandBuffer cmd);
-    float car_boost_view() const;     // 0..1: how far the driven car's boost is in (the view's motion blur: post_fx.cpp)
-    // The tyre smoke's flipbook and the air grid behind a smoking car (vk_engine/smoke_volume.cpp).
-    void smoke_volume_init();
-    void smoke_volume_destroy();
-    void smoke_volume_bind(VkDescriptorSet set);
-    glm::vec4 smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, float dt);
-    void smoke_volume_draw(VkCommandBuffer cmd);        // the marched volume into the FX pass
-    void smoke_volume_motion(VkCommandBuffer cmd);      // its motion vectors, after the FX pass
-    bool smoke_volume_wanted() const;                   // the setting smoke_volume (VIBE_SMOKE_VOLUME wins)
-    int  smoke_detail() const;                          // the setting smoke_detail, 0 low .. 3 ultra (VIBE_SMOKE_DETAIL wins)
-    bool smoke_volume_drawing() const;                  // this frame the volume is drawn (the particles hide inside it)
-    int  smoke_look() const;          // 0 the procedural billow, 1 the flipbook (VIBE_SMOKE_LOOK)
-    int  smoke_air() const;           // 0 vortons, 1 the grid, 2 both (VIBE_SMOKE_AIR)
-    void jeep_positions(std::vector<glm::vec3>& out) const;    // where the posed cars stand (grass_trail.cpp)
-    JeepState* jeep_load(const std::string& dir, const std::string& json, const glm::vec3* paint = nullptr, const std::function<void(JeepState&)>& configure = {});
-    void      jeep_park(JeepState& J, glm::vec3 pos, float yaw);
-    bool      race_car_impulse(JeepState& J, glm::vec3 impulse, glm::vec3 at, bool blow);      // an AI race car (its own cage, race_game.cpp) struck or leaned on: false when J is none (blow: its own contact deals no dent for 0.5 s)
-    void      jeep_marks(JeepState& J, float dt);
-    bool      jeep_driver(glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more = nullptr) const;     // the driver's seat and the wheel's rim, world (player_body.cpp)
-    void      jeep_place(JeepState& J, const PhysVehicleState& prev, float dt);
-    void      jeep_fx(std::vector<Vertex>& marks, std::vector<Vertex>& puffs, std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 cam_right, glm::vec3 cam_up);
-    bool      jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const;     // a car's beam, as the torch's uniforms (descriptors.cpp)   // tyre marks and smoke (fx.cpp)
     struct VehicleUpload;
     std::vector<std::shared_ptr<VehicleUpload>> vehicle_uploads_;
     struct VehicleStream;
     std::shared_ptr<VehicleStream> vehicle_stream_;
-    CastleMeshGpu stage_vehicle_part(game::LevelMesh&& lm, int kind);
-    std::shared_future<void> pack_vehicle_parts();
-    bool vehicle_part_missing(const CastleMeshGpu& g) const;
-    void show_vehicle_parts(std::vector<const CastleMeshGpu*>& out);
-    void make_car_miniatures();
-    bool vehicle_parts_ready(const JeepState& J) const;
-    void show_car_miniatures(std::vector<uint8_t>& instead);
-    void release_vehicle_parts(double now);
-    float vehicle_zoom() const;
-    void upload_vehicle_parts(const std::vector<uint32_t>& ids);
-    void resolve_vehicle_part(CastleMeshGpu& g);
     std::vector<CastleMeshGpu> jeep_owned_;      // its meshes (body, one wheel, steering wheel)
     std::vector<CastleMeshGpu> jeep_draw_;       // what is drawn: the same, the wheel four times, each with its place
-    void      prepare_vehicle_meshes();
-    void      init_jeep();
-    void      destroy_jeep();
-    void      jeep_spawn();
-    void      jeep_feed_world();
     car_access::Target ar_vehicle_{};
     uint64_t  ar_vehicle_frame_ = 0;
     car_access::Hold ar_hold_;
     std::unordered_map<uint32_t, car_access::RemoteHold> ar_remote_;
-    bool      ar_vehicle_input(bool pressed, bool held, float dt);
-    car_access::Target fleet_access(int slot) const;
-    car_access::Target npc_access(int agent, const JeepState* shown = nullptr) const;
     bool      jeep_enter(int selected);
     bool      jeep_use(bool instant = false);      // (instant: no getting in or out - killed at the wheel, the car taken over)
     bool      jeep_driving() const;
@@ -3380,15 +2427,6 @@ private:
     // ... and leaning out of the window to shoot (car_entry.cpp): 0 in .. 1 out, eased; the arc it may fire in
     float     ride_lean_ = 0.0f, ride_bump_t_ = 0.0f;
     float     ride_aim_yaw_ = 0.0f, ride_aim_pitch_ = 0.0f;      // where the passenger aims (the view, or a test's)
-    void      ride_test_view();                          // (jeep_ride_place) VIBE_TEST_RIDE_AIM / VIBE_TEST_RIDE_CAM
-    glm::mat4 ride_hip(int car, float lean) const;
-    bool      ride_seat_pose(int car, float lean, float yaw, float pitch, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more) const;
-    void      ride_tick(InputFrame& in, float dt);       // (jeep_tick, a passenger) the lean, the arc
-    void      ride_check_bump();                         // (jeep_ride_place) the head out of the window strikes something
-    // the lean's clip over the upper body (car_lean_out going out, car_lean_in coming back; `rising`: going out) - car_entry.cpp
-    void      ride_lean_layer(int car, float lean, bool rising, anim::CharacterAnimationInput& in) const;
-    void      jeep_player_colliders(std::vector<collision::AABB>& out) const;   // the cars as obstacles for a player on foot (jeep.cpp)
-    float     corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysCorpseCar>& out, bool exterior) const;   // returns fire inside the occupied cabin (jeep.cpp)
     // The people and cars of the NPC engine (src/npc), as shown here (npc_world.cpp; the cars: jeep.cpp).
     std::unique_ptr<npc::World> npc_;
     std::vector<npc::View>      npc_views_;      // this frame's
@@ -3396,11 +2434,6 @@ private:
     std::vector<MpAvatar>       npc_bodies_;     // the people near enough to be drawn
     struct NpcCar { JeepState* car = nullptr; int agent = -1; float roll = 0.0f, pitch = 0.0f, steer = 0.0f, last_speed = 0.0f, lean = 0.0f, dip = 0.0f; glm::vec3 last{0.0f}; float last_yaw = 0.0f; bool still = false; };      // (still: of the pool for cars that stand - posed once, never moved: npc_cars_place)
     std::vector<NpcCar>         npc_cars_;       // cars without physics, lent to the NPC cars nearest the eye
-    void      npc_tick(float dt);
-    void      npc_pose(float dt);
-    void      draw_npc_bodies(VkCommandBuffer cmd, const glm::mat4& vp);
-    // Shooting the station's people (npc_world.cpp) and what it leaves (blood: fx.cpp draws it).
-    bool      npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy = true, bool close = false);
     // (in_dir: the way a drop was going when it landed - its stain is drawn out along it; grow / max_size:
     //  a pool under a body that spreads - npc_hits.cpp)
     struct Blood { glm::vec3 pos{0.0f}, vel{0.0f}; float t = 0.0f, life = 1.0f, size = 0.05f; bool stain = false, fragment = false; float seed = 0.0f;
@@ -3411,92 +2444,26 @@ private:
     // A body's wound that bleeds (2026-12-01): spurts for the first seconds, then drips that pool under it.
     struct Bleeder { int corpse = -1, part = 0; glm::vec3 local{0.0f}; float t = 0.0f, life = 45.0f, next = 0.0f, pulse = 0.0f; uint32_t rag = 0; float flow = 1.0f; glm::vec3 out{0.0f}; };      // (flow, out: a severed limb's end - how much more, and which way)
     std::vector<Bleeder> bleeders_;
-    void      blood_wound(int corpse, int part, glm::vec3 local, float flow = 1.0f, glm::vec3 out = glm::vec3(0.0f));                  // (ragdoll.cpp corpse_spawn: where the shot struck the body)
-    void      spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal = false, bodyhit::Site site = {}, bool burst = false);       // (fatal: a pool spreads where the body lies)
-    void      blood_update(float dt);
-    car_access::Target nearby_car() const;
-    car_access::Target parked_access(glm::vec3 at) const;    // a car in a place's bay (jeep.cpp)
-    bool      take_parked(glm::vec3 at, uint32_t taker);
-    bool      parked_make(net::NpcCarTaken t);
-    bool      enter_target(const car_access::Target& target, bool hacked = false);
-    bool      npc_request_car(int agent, bool hacked);
-    void      npc_remote_take(const net::Event& e);
     // Multiplayer (docs/ARCHITECTURE.md "NPCs and every player"): a shot at somebody and a car that is
     // taken are events; the host's NPC world decides, every machine shows it.
     game::NpcInjury npc_injury_[npc::kMaxViews] = {};
     float     npc_gone_[npc::kMaxViews] = {};
-    void      npc_set_ground();                   // (npc_world.cpp: the open land, for the hikers)
-    void      npc_crowd_show(float dt);           // (npc_world.cpp THE CROWD: screams, VIBE_LOG_CROWD, VIBE_CROWD_CAM, VIBE_TEST_CROWD_KILL)
     //                // seconds an agent is not shown here although the copy of the host's world still has it (a replica: shot or taken a moment ago)
     std::vector<net::NpcCarTaken> npc_taken_;     // the NPC cars that became players' cars, in the order of their numbers
     std::vector<net::NpcCarTaken> npc_taken_wait_; // ... told of before the ones in front of them
     float     npc_taken_resend_ = -1.0f;          // seconds until this machine tells a player who joined of them
     float     npc_take_asked_ = 0.0f;             // (a client asked the host for a car: not again for a moment)
     float     npc_nodriver_[npc::kMaxViews] = {};            // seconds a car is shown without the driver nobody of the NPC world sits for (he was shot, and a copy of the host's world has not heard yet)
-    // Whom a shot along a -> a + dir * len meets first, nothing solid before him: `at` a point on his body (npc_hits.cpp)
-    bool      person_aim(glm::vec3 a, glm::vec3 dir, float len, float pad, glm::vec3& at);
-    void      npc_test_input(InputFrame& in);     // (npc_world.cpp) VIBE_TEST_NPC_SHOOT: aims at somebody and pulls the trigger
-    void      npc_car_test(InputFrame& in);       // (jeep.cpp) VIBE_TEST_NPC_CAR: into an NPC car, and away
-    void      npc_car_add(const JeepState& kind); // (jeep.cpp) one more car without physics of that kind in the pool lent to the NPC cars
-    void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false, bodyhit::Site site = {}, bool cabin_fire = false);
-    void      body_hit_sound(glm::vec3 at, bodyhit::Site site, bool plated);
-    // ---- Cars that strike people, blasts that throw them (car_hits.cpp; the maths: npc/hit_physics.h) ----
-    void      car_hits_tick(float dt);                                    // (npc_tick, after the systems stepped) the NPC cars' strikes, the driven car against people
-    bool      npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell, uint32_t driver=1, uint32_t car=0);   // somebody of the NPC world struck by a car: down, hurt or dead
-    void      npc_bumped(int agent, glm::vec3 dir);                       // ... touched by one that creeps: a stagger
-    void      npc_blast(glm::vec3 centre, float reach, float at_centre);  // a blast: whoever is within reach is thrown (the fallen too)
-    void      npc_blasted(int agent, glm::vec3 vel);                      // ... one of them (also told by the network)
-    void      player_struck(glm::vec3 car_vel, float closing, float car_mass);   // this machine's player on foot struck by a car
-    void      npc_event(const net::Event& e);     // (npc_world.cpp) from the network
-    void      rocket_net_event(const net::Event& e);   // (rocket.cpp) another player's launch: the count, the flight's time
-    void      rocket_net_send();                       // (rocket.cpp) ours, to the others: on the button, then every 2 s while it counts or flies
-    bool      npc_host_take(int agent, uint32_t taker, bool hacked);              // (jeep.cpp) the authority lets the car go and tells everybody
-    bool      npc_car_make(const net::NpcCarTaken& t);               // (jeep.cpp) ... and every machine makes it one of the players' cars
-    void      npc_taken_record(int agent, net::NpcCarTaken& t) const;  // (jeep.cpp) what a taken car's record says of it (kind, look, paint, where it stands)
-    int       car_wire_kind(const JeepState& J) const;                // (jeep.cpp) what kind a players' car is (npc/car_kinds.h; -1 none)
-    // THE TOW YARD (places/tow_yard.cpp, 2026-12-09): the players' cars left in a lane are reported to the recovery
-    // trucks (tow_yard_scan, the authority, every second); a towed car is parked in the yard (tow_yard_winched: a
-    // players' car at once, an NPC car's record kept; tow_yard_delivered: the NPC car made a players' car in a free bay)
-    void      tow_yard_scan(float dt, npc::Works& works, std::vector<uint32_t>& reported);
-    bool      tow_yard_winched(uint32_t wreck, int view);             // true: the wreck was a players' car
-    void      tow_yard_delivered(uint32_t wreck);
-    void      tow_yard_feed(npc::Works& works);                       // (2026-12-10: the trucks bring NPC wrecks to the yard itself - the gate, the free bays)
-    void      tow_yard_note(uint32_t wreck, int view);
-    void      tow_yard_forget(uint32_t wreck, bool unseen);
-    void      tow_yard_set(uint32_t wreck, glm::vec3 pos, float yaw);
-    void      tow_yard_drop(uint32_t wreck);
-    bool      yard_make(net::NpcCarTaken t, glm::vec4 at, const char* what);
-    int       npc_service_of(int agent, int& k) const;              // (jeep.cpp) a view that is an ambulance (1) or a quarry lorry (2), its number k; 0 neither
-    void      car_work_tick(JeepState& J, float dt, bool driven, bool key = false);   // (jeep.cpp) the vehicle function key (G, Action::Vehicle): an ambulance's siren, a tipper's body; its load
-    void      npc_enter_test(InputFrame& in);                       // (jeep.cpp) VIBE_TEST_ENTER=<kind>: to the nearest vehicle of that kind, in, and away
-    void      npc_taken_tick(float dt);
-    void      car_audio_tick(float dt);          // (jeep.cpp) the engines' sound: the player's car and the nearest others
     // The surroundings for the ear: how much echo where the listener stands, and whether a hill
     // or a wall is between the ear and a source (vk_engine/sound_env.cpp; the state of this is
     // private to its own files: vk_engine/state/sound_env.h).
     struct SoundEnvState;
     SoundEnvState* sound_env_ = nullptr;
-    void      sound_env_tick(float dt, bool cabin);
-    sound_occl::Result sound_occlusion(glm::vec3 ear, glm::vec3 source) const;    // what is between (engine/sound_occlusion.h)
 public:
-    // A box that stands between sounds (a prop, a wall without a collision box): heard as its
-    // material. Anything with a collider is heard without this (the physics rays find it).
-    uint32_t  sound_occluder_add(glm::vec3 lo, glm::vec3 hi, sound_occl::Mat mat);
-    void      sound_occluder_remove(uint32_t id);
 private:
     std::unordered_map<JeepState*, uint32_t> car_voices_;
     glm::vec3 car_ear_last_{0.0f}, car_ear_vel_{0.0f};
     bool      car_ear_has_ = false;
-    bool      cars_need_lights() const;          // (jeep.cpp) evening or night: a car that drives has its lights on
-    // A car's lamps as sections (vk_engine/car_lamps.cpp; the rule: engine/car_lamps.h): the model's lamp groups read,
-    // each section's emissive from what the car does, the glare per lit cluster, hazard lights after a crash.
-    void      car_lamps_scan(JeepState& J, std::vector<game::MeshGroup>& groups);
-    glm::vec4 car_lamp_emissive(const JeepState& J, uint8_t section) const;
-    void      car_lamps_tick(float dt);
-    void      car_lamps_hazard(JeepState& J, float seconds);
-    void      car_lamps_glare(std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 cam_right, glm::vec3 cam_up, float day_k);
-    void      npc_cars_init();
-    void      npc_cars_place(const std::vector<npc::View>& views, float dt, float sim_rate = 1.0f);
     // Cars among cars (jeep.cpp; state: vk_engine/state/car_traffic.h): cars strike each other, the
     // traffic is told of the players' cars, the military police's light bars and sirens.
     struct CarTrafficState;
@@ -3507,98 +2474,9 @@ private:
     // the walk to the door, the hand on the handle, the door swung, the step in, the door pulled shut.
     struct CarEntryState;
     CarEntryState* centry_ = nullptr;
-    bool      car_entry_begin(JeepState& J, bool enter);
-    bool      car_entry_busy() const;                       // the local player is getting in or out
-    void      car_entry_hurry();                            // the key again: quicker
-    void      car_entry_cancel();                           // stopped where it is (killed)
-    void      car_entry_tick(float dt);                     // (jeep_after_sim) the runs on, the doors, the camera, the ends
-    bool      car_entry_pose(uint32_t who, anim::CharacterAnimationInput& in, glm::mat4& model);      // 0: the local player; else a remote player id
-    void      car_entry_after_pose(const anim::CharacterAnimator& a, const glm::mat4& model);      // the head, for the camera
-    void      car_entry_event(const net::Event& e);
     struct CarDamageState;
     CarDamageState* cdmg_ = nullptr;
-    void      car_damage_tick(float dt);            // after the physics: blows and scrapes, fallen pieces, bent meshes, the network
-    void      car_damage_destroy();
-    glm::mat4 car_piece_m(const JeepState& J, int piece, const glm::mat4& attached, bool prev) const;      // a piece's place: attached, hanging loose, fallen
-    glm::mat4 car_cap_m(const JeepState& J, int piece, const glm::mat4& body) const;                     // the dark panel behind a piece: there once it came off
-    float     car_steer_bias(const JeepState& J) const;                  // a bent front pulls the steering a little
-    float     car_engine_health(const JeepState& J) const;               // 0..1: a crushed front loses power, smokes, dies (car_damage.cpp)
-    float     car_engine_power(const JeepState& J) const;                // what of the engine's power is left (0: dead)
-    glm::mat4 car_window_m(const JeepState& J, int window, const glm::mat4& host) const;    // a window's glass: in place, wound down, or gone (broken; car_damage.cpp)
-    glm::mat4 car_wheel_m(const JeepState& J, int wheel, const glm::mat4& attached) const;  // a wheel: on its car, or come off (on its own tumbling body)
-    bool      car_glass_ray(glm::vec3 a, glm::vec3 b, glm::vec3 dir);                     // a bolt's way against the cars' windows (combat.cpp)
-    void      car_glass_blast(glm::vec3 pos, float radius);                                // a blast bursts the cars' windows near it
-    // The crumple field (car_damage.cpp, at its end; engine/car_deform.h): every car shown can be dented
-    void      car_blast(glm::vec3 pos, float size);                                        // a blast dents the cars round it
-    void      car_npc_impact(int agent, glm::vec3 p, glm::vec3 n_out, float closing, bool tell);   // a blow to a car of the NPC world (p, the way out of it: world); tell: the other machines too
-    void      car_impact_event(const net::Event& e);                                       // ... as another machine tells it (Event::CarImpact)
-    float     car_wheel_grip(const JeepState& J, int wheel) const;                         // what a wheel knocked out of line keeps of its grip
-    void      car_deform_tests();                                                          // VIBE_TEST_CAR_WALL / _NPC_HIT / _BLAST
-    // LASER SHOTS AT CARS (car_shot.cpp, 2026-12-01): the first car on the segment a..b (every car shown: the
-    // players', the NPC world's; its body as two boxes - below the windows and the cabin - and its wheels; a
-    // ray through a window goes on), and what the shot does to it (car_damage::shot: scorch, tyre, engine, fire,
-    // blowing up). car_shot_tick: the fires, the blasts, the flat tyres' sparks (car_damage_tick calls it).
-    bool      car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::vec3& n_out, JeepState*& car, size_t* panel = nullptr);
-    void      car_shot_apply(JeepState& car, glm::vec3 hit, glm::vec3 dir, bool ours,
-                             size_t panel = SIZE_MAX, glm::vec3 normal = {}, float scale = 1.f);
-    void      car_shot_tick(float dt);
-    bool      car_tyre_flat(const JeepState& J, int wheel) const;
-    void      car_cabin_hit(JeepState& J, glm::vec3 centre, glm::vec3 up, bool fire);
-    void      car_explode_fx(JeepState& J);
-    void      car_damage_reset(JeepState& J);      // as new (an NPC car's model lent to another car of the traffic)
-    void      car_glass_burst(const JeepState& J, int window);                             // a broken window's glass flies (glass.cpp's pieces)
-    // CRASH SPECTACLE (vk_engine/car_crashfx.cpp, 2026-12-05; the rules: engine/car_crashfx.h): a torn-off wheel rolls
-    // away on a rubber body, cracked panes, sparks off scraping steel, a wrecked engine's fire; Event::CarFx.
-    void      car_crashfx_tick(float dt);                                                  // (car_damage_tick, at its end)
-    void      car_crashfx_wheel_spawn(JeepState& J, int wheel);                            // (car_damage_tick) the wheel that came off, as a body of its own
-    void      car_crashfx_lights(std::vector<glm::vec4>& out) const;                       // (descriptors.cpp) the fires' and the scrapes' light: pairs (place + reach, colour x strength)
-    void      car_crashfx_heat(std::vector<glm::vec4>& out, glm::vec3 eye) const;          // (lens_fx.cpp) the hot air over a burning car shimmers: pairs as airfield_heat_sources
-    glm::vec3 cam_eye() const;                                                             // where the camera is (the view's; a test drive may leave the player's body far behind)
-    bool      car_glass_crack(const CastleMeshGpu* gp, glm::vec4& at, float& code) const;  // (fx.cpp) a car pane's web: where it was struck (world) + how far it has grown; glass.frag's code
-    bool      car_fire_smoke(const JeepState& J, float& mass, float& soot, float& heat, float& rise, float& rate, float& bright, float& radius_k) const;      // (car_smoke.cpp) a burning engine's smoke
-    void      car_crashfx_event(const net::Event& e);                                      // (multiplayer.cpp) Event::CarFx from the machine that speaks for the car
-    float     jeep_draw_w(const CastleMeshGpu* g) const;                 // tex_params.w of a car's part: -2 a damaged car's (scratches), else -1
-    void      car_damage_restore(const JeepState& from, size_t first);   // a copy of a car's parts made at `first`: the kind's own meshes, not the bent ones
-    uint64_t  car_damage_signature() const;
-    void      car_damage_receive(const uint8_t* d, size_t n, uint16_t key);      // another machine's word on one of its cars (key: which, net_state.h car_key_*)
-    void      car_mesh_write(std::vector<CastleMeshGpu>& parts, const std::vector<std::vector<Vertex>>& verts, const std::vector<const std::vector<uint32_t>*>& idx, bool create, VkCommandBuffer cb, std::vector<std::pair<VkBuffer, VmaAllocation>>& temp);
-    void      cars_collide(float dt);            // the other cars as bodies for the simulated one; who strikes whom
-    void      npc_feed_obstacles();              // the players' cars near the road, for the NPC engine's traffic
-    void      npc_car_push(const net::Event& e); // (the host's) a client's car struck an NPC car
-    void      police_init();                     // the light bars' meshes
-    void      police_place(float dt);            // ... where they are and whether they flash; the traffic's log
-    void      car_horn_tick(float dt);           // the horns: when a driver sounds his, the players' own (vehicles/car_horn.cpp)
-    void      siren_audio_tick(float dt);        // the sirens' sound: one voice a police car whose siren is on
-    bool      npc_car_seat(int agent, int seat, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more = nullptr) const;
-    void      jeep_ride_place();
-    bool      jeep_passenger_seat(int car, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more = nullptr) const;
-    void      hw_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const;      // the road's street lamps (highway_furniture.cpp)
-    void      hw_pole_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBox>& out) const;
-    void      jeep_grass_press(glm::vec4 out[4]) const;     // the cars the grass lies down under (scene UBO car_press)
-    void      jeep_snow_fill(glm::vec4 out[16]) const;      // the snow each car still carries (scene UBO car_snow)
-    glm::vec4 jeep_flex() const;                            // the driven cage car's live twist and bend, as shown (scene UBO car_flex)
-    void      cars_snow_tick(float dt);                     // snow blown off the cars that drive, settling on those that stand
-    float     jeep_fov_extra() const;                       // degrees the driven car's view widens with speed and boost (world_render.cpp)
-    float     jeep_view_roll() const;                       // the seat view's roll about the line of sight, radians (world_render.cpp)
-    bool      jeep_cockpit() const;                         // the eye is in the driver's seat (the seat view): the driver's head is not drawn
-    void      car_tyre_audio(float dt);                     // the driven car's tyres squealing
-    void      join_shots_tick();                            // (vk_engine/places/join_shots.cpp, VIBE_JOIN_SHOTS: the road joins' pictures and numbers)
-    float     people_ground(float x, float z) const;        // what a person's foot stands on at (x, z): the pads with their edges as they are seen (jeep.cpp)
-    float     car_ground(float x, float z) const;           // what a car's wheel stands on at (x, z) (jeep.cpp)
-    glm::mat4 car_on_ground(const JeepState& J, glm::vec3 pos, float yaw, glm::vec2* tilt = nullptr) const;     // a car laid on that ground under its four wheels
-    void      car_settle(JeepState& J, glm::vec3 pos, float yaw);       // a car standing there on its four wheels, not simulated
-    // Multiplayer: the cars this machine simulates are told to the others; theirs are drawn from what they tell (jeep.cpp).
-    void      jeep_net_send(float dt);
-    void      jeep_net_receive(float dt);
-    bool      jeep_seat_of(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more = nullptr) const;     // the seat of the car that player drives
-    static void      jeep_seat(const JeepState& J, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more = nullptr);
-    static void      jeep_seat_feet(const JeepState& J, bool passenger, anim::SeatExtras& e);       // where that car has its occupant's feet and back
-    static glm::mat4 jeep_wheel_from(const JeepState& J, const glm::mat4& body, int w, float steer, float susp, float roll);
     void      jeep_tick(InputFrame& in, float dt);
-    void      jeep_after_sim(float dt);
-    void      jeep_hud();
-    uint64_t  jeep_signature() const;
-    void      hw_objects_shift(glm::dvec2 s);    // after a shift by whole tiles (old = new + s): the parts are moved, in the same step
     std::vector<std::pair<int, std::vector<CastleMeshGpu>>> hw_chunks_;      // stretch index, its parts
     std::vector<CastleMeshGpu> hw_coming_;       // a stretch made again at other tiers of detail, its ray-tracing structures still being built
     std::vector<std::pair<int, std::vector<CastleMeshGpu>>> hw_retired_;     // frames left, parts waiting to be destroyed
@@ -3624,15 +2502,6 @@ private:
     // (the state of this is private to its own files: vk_engine/state/plant_gpu.h)
     struct PlantGpuState;
     PlantGpuState* pg_ = nullptr;
-    void init_plant_gpu();
-    void destroy_plant_gpu();
-    void write_plant_hiz_binding();
-    void cull_plants(VkCommandBuffer cmd);
-    void upload_tuft_ground(bool first);            // (plant_gpu.cpp) the rules picture tuft_place.comp reads
-    void write_tuft_ground_bindings();              // ... and the height map and lawn mask it reads
-    bool turf_on() const;                           // the short grass is drawn as turf clumps (not the raymarched lawn)
-    bool draw_plants_gpu(VkCommandBuffer cmd, int species, int levels = 3);
-    void draw_sea_life_depth(VkCommandBuffer cmd);  // (plant_gpu.cpp) what lives under water, into the depth pre-pass
     // Cluster LOD of the static world meshes (castle, chapel, gravestones).
     // (the state of this is private to its own files: vk_engine/state/static_clusters.h)
     struct StaticClusterState;
@@ -3675,15 +2544,6 @@ private:
         float coarse_share = 0.0f;   // >0 splits that fraction between two levels
     };
     std::vector<collision::AABB> obj_cols_;      // the solid ones near the player
-    int  objects_add_kind(const char* name, std::vector<game::LevelMesh>& meshes, bool collide);
-    int  objects_add_layer(float cell_m, float load_r, ObjFill fill);
-    void trail_things_init();        // the walking trails' logs, signposts and cairns (places/trail_things.cpp)
-    void objects_test_setup();
-    void objects_poll();
-    void objects_craters();                                  // (objects_poll) a crater came, was dug or went: its stones
-    const std::vector<ObjDraw>& objects_visible(float lod_scale, float half_h, float lod_px);
-    const std::vector<ObjDraw>& objects_near_rt() const;
-    void objects_destroy();
     void cull_mesh_parts(VkCommandBuffer cmd);
     bool part_cull_draw(VkCommandBuffer cmd, const CastleMeshGpu* gp, bool shadow);
     void destroy_part_cull();
@@ -3709,7 +2569,6 @@ private:
     // geometry dropped after its vertices were rewritten (craters.cpp); the MAX pyramid of the sun
     // map built after it is drawn, and what the static clusters' sun selection needs to test against it.
     void part_batch_draw(VkCommandBuffer cmd, bool depth_only, const glm::mat4& vp, const glm::mat4& prev_vp);
-    void mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]);
     void part_geometry_changed(const CastleMeshGpu& g);
     void build_shadow_pyramid(VkCommandBuffer cmd);
     void shadow_pyramid_prepare();
@@ -3737,7 +2596,6 @@ private:
     VkPipeline veg_flat_depth_pipeline_ = VK_NULL_HANDLE, veg_flat_gbuf_pipeline_ = VK_NULL_HANDLE;
     VkShaderModule veg_flat_depth_module_ = VK_NULL_HANDLE, veg_flat_gbuf_module_ = VK_NULL_HANDLE;
     bool veg_split_cards_ = false;
-    bool veg_flat_cards_ready() const;
     VkPipeline veg_mesh_depth_pipeline_ = VK_NULL_HANDLE, veg_mesh_gbuf_pipeline_ = VK_NULL_HANDLE;
     VkShaderModule veg_mesh_depth_module_ = VK_NULL_HANDLE, veg_mesh_gbuf_module_ = VK_NULL_HANDLE, veg_gbuf_module_ = VK_NULL_HANDLE;
     VkShaderModule veg_vert_module_ = VK_NULL_HANDLE, veg_cull_module_ = VK_NULL_HANDLE;
@@ -3759,10 +2617,6 @@ private:
     } tree_shadow_;
     uint32_t tree_shadow_revision_ = 0;
     float tree_rt_rim_ = 0.0f;
-    void init_tree_shadows();
-    void destroy_tree_shadows();
-    void prepare_tree_shadows(struct SceneUBO& data);
-    void record_tree_shadows(VkCommandBuffer cmd);
     // Still objects' far shadows in the same buffer's third square (render/far_object_shadow.cpp).
     struct FarObjectShadowState;
     FarObjectShadowState* farobj_ = nullptr;
@@ -3826,20 +2680,6 @@ private:
     VkImageView   veg_hiz_t_src_ = VK_NULL_HANDLE;      // the patch depth the layer-1 sets read
     bool          veg_hiz_terrain_ok_ = false;          // layer 1 holds this frame's terrain
     float         occl_mode_ = 0.0f;                    // this frame's occlusion mode for the culls (hiz_test.glsl)
-    void occlusion_begin(VkCommandBuffer cmd);          // vegetation.cpp: layer 0, the camera-cut test, the mode
-    void build_terrain_hiz(VkCommandBuffer cmd);        // vegetation.cpp: layer 1 from the patch depth
-    void terrain_patches_early(VkCommandBuffer cmd);    // terrain_patches.cpp: cull + draw the patches before the object culls
-    void write_patch_hiz_binding();                     // terrain_patches.cpp
-    void create_veg_hiz();
-    void destroy_veg_hiz();
-    void destroy_veg_hiz_pipeline();
-    void write_veg_hiz_binding();
-    void build_veg_hiz(VkCommandBuffer cmd, bool previous);
-    void init_vegetation_data(const Heightmap& hm);
-    void prepare_vegetation_draw_pipelines();
-    void init_vegetation_pipelines();
-    void build_veg_blas();
-    void veg_cut_grass_rings();      // the home tile's lawn mask: a ring of bare soil round every tree's foot (vegetation.cpp, tree_roots.h)
     static constexpr uint32_t kVegMaxGroups = 4096;
     static constexpr VkDeviceSize kVegDispatchOffset = kVegMaxGroups * sizeof(veggroups::Box);
     struct VegGroupSlot {
@@ -3852,26 +2692,9 @@ private:
     VkPipeline veg_groups_pipeline_ = VK_NULL_HANDLE;
     bool veg_groups_async_ = false, veg_groups_ready_ = false;
     veggroups::Cache veg_boxes_;
-    void prepare_veg_groups(VkCommandBuffer cmd);
-    void cull_vegetation(VkCommandBuffer cmd);
-    void draw_vegetation(VkCommandBuffer cmd, bool depth_only);
-    void destroy_vegetation();
-    void collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const vegrt::Slots& previous, std::vector<uint32_t>& out);
     // Small-plant species draw distance for scatter.vert / clutter_shadow.vert
     // (`max_d`: the shader fades plants out by 0.85 x max_d).
     float plant_max_d(int species) const;
-    void init_castle_meshes();       // GPU upload (init_world)
-    void build_castle_mesh_blas();   // BLAS per part (init_rt)
-    // `compact`: the structures are exchanged for compacted copies once built (state/part_blas.h) - only for parts
-    // whose geometry never changes and that are freed through destroy_mesh_parts / partblas::destroy.
-    void build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool compact = false, const std::vector<char>* compact_only = nullptr);      // (compact_only: per part, when not all of them may be)
-    void destroy_castle_meshes();
-    // Draws every visible castle mesh with the bound pipeline. `depth_only`
-    // pushes the depth-prepass constants; `shadow_layout` != null pushes
-    // just the light MVP (sun shadow-map pipeline).
-    void draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
-                            const glm::mat4& prev_vp, const Frustum& fr,
-                            bool depth_only, VkPipelineLayout shadow_layout);
     VkPipeline     scatter_pipeline_    = VK_NULL_HANDLE;
     VkPipeline     scatter_plant_pipeline_ = VK_NULL_HANDLE;
     VkShaderModule scatter_vert_module_ = VK_NULL_HANDLE;
@@ -3915,50 +2738,6 @@ private:
     VkShaderModule   grass_trail_frag_     = VK_NULL_HANDLE;
     glm::vec2        grass_trail_org_ = glm::vec2(0.0f);    // world x, z of the window's corner
     float            grass_trail_time_ = 0.0f;
-    void init_grass_trail();
-    void destroy_grass_trail();
-    void grass_trail_update(VkCommandBuffer cmd);
-    // The wind field round the camera (vk_engine/wind_fluid.cpp): scene binding 45.
-    void init_wind_fluid();
-    void destroy_wind_fluid();
-    void wind_fluid_update(VkCommandBuffer cmd);
-    // The water's simulation (vk_engine/water_sim.cpp): the wind sea's FFT cascades, the ripple
-    // field round the camera; scene bindings 51..53. State private to that file.
-    void init_water_sim();
-    void destroy_water_sim();
-    void water_sim_update(VkCommandBuffer cmd);
-    void water_sim_fill(struct SceneUBO& d);
-    // The local shallow-water solver round the camera (vk_engine/water_solver.cpp): scene binding
-    // 54, its foam particles drawn at the end of render_fx. State private to that file.
-    void init_water_solver();
-    void destroy_water_solver();
-    void water_solver_update(VkCommandBuffer cmd);
-    void water_solver_fill(struct SceneUBO& d);
-    void water_solver_draw(VkCommandBuffer cmd);
-    bool water_solver_drawing() const;
-    // GPU particles (vk_engine/gpu_particles_gpu.cpp; emitters: engine/gpu_particles.h): simulated
-    // and sorted before render_fx, drawn in it. State private to that file (state/gpu_particles.h).
-    void init_gpu_particles();
-    void destroy_gpu_particles();
-    void gpu_particles_update(VkCommandBuffer cmd);
-    void gpu_particles_draw(VkCommandBuffer cmd);
-    bool gpu_particles_drawing() const;
-    // Pebbles off the wheels (vk_engine/vehicles/pebbles.cpp; the maths: engine/pebbles.h): thrown by a wheel on loose
-    // ground, simulated on the CPU and drawn as instanced stone meshes in the world pass. State private to that file.
-    void init_pebbles();
-    void destroy_pebbles();
-    void pebbles_wheel(const void* car, int wheel, const pebbles::Wheel& w, int surf, bool dirt_road, glm::vec3 dust_col, float share, float dt);
-    void pebbles_sim(float dt);
-    void pebbles_sound(float dt);
-    bool pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp);
-    void pebbles_draw_fx(VkCommandBuffer cmd);      // (the flying ones again, over the dust: render_fx)
-    // The open sea's camera-projected grid (vk_engine/water_grid.cpp): its depth picture, scene
-    // binding 62, read by the terrain pass for the sea's hit. State private to that file.
-    void init_water_grid();
-    void destroy_water_grid();
-    void water_grid_prepare();                       // (before any recording: size, this frame's on / off)
-    void render_water_grid(VkCommandBuffer cmd);
-    glm::vec4 grass_trail_window() const;
 
     // Heightmap raw heights as an R32_SFLOAT texture. Used by the
     // procedural raymarched terrain shader (binding 8) so the
@@ -3970,8 +2749,6 @@ private:
     VkImageView       terrain_height_view_    = VK_NULL_HANDLE;
     VkSampler         terrain_height_sampler_ = VK_NULL_HANDLE;
     float             terrain_height_max_     = 0.0f;   // upper-bound for raymarch early-out
-    void init_terrain_height_texture();
-    void destroy_terrain_height_texture();
     // FULL (non-delta) baked terrain height as its own R32F texture at
     // binding 17 — the exact array the CDLOD mesh + physics are built
     // from. The water path in terrain_raymarch.frag samples THIS in
@@ -3984,22 +2761,7 @@ private:
     VkSampler         terrain_height_full_sampler_ = VK_NULL_HANDLE;
     struct HeightMaps;                       // (state/height_maps.h: how much of the two maps is on the card)
     HeightMaps* height_maps_ = nullptr;
-    void write_height_full_bindings();
     uint32_t height_full_gen_ = 1;           // (one up with every exchange: a new view may have the handle of one that was freed)
-    void init_terrain_height_full_texture();
-    void refresh_terrain_height_full_texture();
-    void upload_terrain_height_full_payload(VkImageLayout src_layout);
-    // Persist / load the live (possibly sculpt-edited) heightmap to
-    // assets/level1_heights.bin. Save writes dim/cell/origin header +
-    // raw float data; load is automatic in init_world if the file
-    // exists and metadata matches.
-    bool save_terrain_heights();
-    // Re-upload the heightmap delta (current - baseline) into binding
-    // 8 so the raymarch shader's terrainM picks up sculpt edits +
-    // plateau-noise + saved-overlay changes. Baseline is captured at
-    // level load (the procedural FBM result); only deltas are sent.
-    // Cheap (one staging copy of dim×dim×4 bytes); use sparingly.
-    void refresh_terrain_height_texture();
     // Set after sculpt / plateau-noise / load so the next frame can
     // call refresh_terrain_height_texture once instead of every brush
     // step.
@@ -4012,19 +2774,6 @@ private:
     std::array<float, 1024> terrain_max_grid_{};
     bool terrain_max_grid_ready_ = false;
     uint32_t terrain_height_upload_ = 0;
-    // Add stratified noise to the heightmap inside the rectangular
-    // plateau region — gives the castle pad some natural relief
-    // instead of being a perfect flat. Modifies terrain_data_ in
-    // place; caller can save it. Amplitude is in metres.
-    void add_plateau_noise(float amplitude_m, float frequency);
-    // Re-bake an FBM erosion-style perturbation into every cell that
-    // has been raised above the procedural baseline. The result is
-    // that smooth dome-shaped sculpt strokes pick up natural-looking
-    // ridges + valleys + grain. amplitude_factor controls how strong
-    // the perturbation is relative to the local sculpt amount;
-    // frequency is the base FBM scale (cycles per metre). Marks all
-    // chunks dirty + triggers a delta-texture refresh.
-    void add_fbm_erosion_to_sculpted(float amplitude_factor, float frequency);
 
     // CPU-baked heightmap sun-shadow texture (R8). Sampled by
     // grass.vert per blade so distant grass picks up mountain
@@ -4081,8 +2830,6 @@ private:
     void enqueue_terrain_shadow_rebake(glm::vec3 target_sun);
     void tick_terrain_shadow_progressive();
     void destroy_terrain_shadow_texture();
-    // Shared upload helper for init_/refresh_terrain_height_texture.
-    void upload_terrain_height_payload(VkImageLayout src_layout);
     void start_terrain_shadow_worker();
     void stop_terrain_shadow_worker();
     void terrain_shadow_worker_loop();
@@ -4139,11 +2886,6 @@ private:
     bool  edit_cursor_free_ = false;          // M: mouse works the edit panel
     bool  edit_m_prev_ = false;
     HeightmapParams terrain_hp_{};            // kept for rebuilding the small plants
-    void  load_paint();
-    bool  save_paint();
-    void  paint_veg(bool erase);
-    void  request_paint_apply(bool everything);
-    void  replant_vegetation();
     // The placement itself (the slow part) runs on a worker thread so the
     // game keeps running while a painted stroke is applied.
     struct VegJobResult { std::vector<VegInstance> inst; std::vector<collision::AABB> cols; WorldPropStats st; double ms = 0.0; };
@@ -4152,12 +2894,6 @@ private:
     PaintMap  veg_job_paint_;
     Heightmap veg_job_hm_;
     bool      scatter_after_edit_ = false;    // ground cover catches up when edit mode is left
-    void  start_veg_replant();
-    void  finish_veg_replant(VegJobResult&& r);
-    void  build_scatter_from(const Heightmap& hm);
-    void  rebuild_scatter();
-    void  build_edit_ui();
-    WorldPropParams veg_place_params() const;
     static bool brush_mode_is_grass(TerrainBrushMode m) {
         return m == TerrainBrushMode::GrassAdd ||
                m == TerrainBrushMode::GrassRemove;
@@ -4189,9 +2925,6 @@ private:
     int   terrain_brush_fbm_octaves_     = 6;
     glm::vec3 terrain_brush_world_pos_{0.0f}; // last hit point (UI gizmo)
     bool  terrain_brush_has_hit_ = false;
-    void apply_terrain_brush(float dt);
-    void refresh_terrain_blas();
-    void refresh_terrain_collision();
 
     VkBuffer tlas_buffer_ = VK_NULL_HANDLE;
     VmaAllocation tlas_alloc_ = nullptr;
@@ -4449,26 +3182,11 @@ private:
     // objects, the deferred decals. Scene set bindings 60 (block) and 61 (capture); deferred set 30.
     struct GroundFxState;
     GroundFxState* gfx_ = nullptr;
-    void init_ground_fx();
-    void destroy_ground_fx();
     // The rock kit's bake and the breaker pattern (vk_engine/rock_bake.cpp; state/rock_bake.h): scene binding 63.
     struct RockBakeState;
     RockBakeState* rock_bake_ = nullptr;
-    void init_rock_bake();
-    void destroy_rock_bake();
-    glm::vec4 rock_bake_block() const;                 // what the shaders may read of it (gfx.rock)
-    // The formations' tops from above, round the camera (rock_bake.cpp / rock_formations_gpu.cpp): what the
-    // grass placement stands blades on (tuft_place.comp binding 10).
-    void rock_tops_upload(const float* rg);            // kRockTopsN x kRockTopsN pairs (height, flag); row 0 = the header
-    VkImageView rock_tops_view() const;
-    VkSampler   rock_tops_sampler() const;
-    void rockf_tops_poll();
     static constexpr int   kRockTopsN = 384;
     static constexpr float kRockTopsTexel = 0.25f;
-    void ground_fx_frame(VkCommandBuffer cmd);         // after the baked ground texture, before the world pass
-    void ground_fx_bind_deferred();                    // the block into the deferred lighting set (binding 30)
-    void gfx_lsd_capture(VkCommandBuffer cmd);         // the top-down capture: what came into the window / changed
-    void gfx_decals_frame();                           // the decals near the camera, culled and binned into tiles
     // GPU DECALS (vk_engine/gpu_decals.cpp; state/gpu_decals.h; shaders/gpu_decal_*): one store of box
     // decals on the GPU - the authored ground decals, the gun's marks, dried blood, tyre marks, crater
     // earth - culled and binned into 16 x 16 tiles every frame, applied to the G-buffer before the
@@ -4497,7 +3215,6 @@ private:
     struct PaintState;
     PaintState* marks_paint_ = nullptr;
     struct PkgPaint { std::string id, root, file; glm::mat4 X{1.0f}; };
-    void pkg_paint_list(std::vector<PkgPaint>& out) const;      // (package_stream.cpp) the packages whose sidecar is in, with a paint file
     void paint_code_set(const std::string& name, const std::vector<paint::Item>& items);      // markings laid by code, home coordinates (replaces that name's)
     void paint_render(VkCommandBuffer cmd);            // before gpu_decals_render (frame.cpp)
     void destroy_paint();
@@ -4736,28 +3453,6 @@ private:
     // (the state of this is private to its own files: vk_engine/state/voxel.h)
     struct VoxelState;
     VoxelState* voxel_ = nullptr;
-    // Carve at world `center`/`radius`: clears voxels and flushes ONLY the
-    // touched bricks to the GPU atlas (the hole appears instantly, cheap).
-    // The expensive structural-collapse + collision rebuild are NOT done
-    // here — they're deferred + debounced via process_voxel_updates so a
-    // burst of impacts doesn't stall the frame. Returns voxels removed.
-    // Carve a sphere out of voxel shape `shape_idx`. shape 0 = main static
-    // tower; >0 = a falling chunk (the carve point is in world space and is
-    // transformed into the chunk's local frame using its current Jolt body
-    // pose). Returns number of voxels removed. Marks the shape dirty so the
-    // next process_voxel_updates tick re-runs the collapse on JUST that
-    // shape (chunks can split into smaller pieces when shot).
-    int  apply_voxel_carve(int shape_idx, glm::vec3 world_center, float radius);
-    // Once-per-frame: if a carve happened, run the debounced heavy work
-    // (collapse → debris → collision rebuild) at most ~5×/sec, off the
-    // bullet-impact hot path. dt in seconds.
-    void process_voxel_updates(float dt);
-    void rebuild_voxel_collision();
-    // Flush a single brick slot's payload to the host-mapped GPU atlas.
-    void  flush_voxel_brick_(uint32_t slot);
-    // Batched flush: memcpy each slot's brick + a single vmaFlushAllocation
-    // across the [min,max] range. Saves ~200 driver calls per large carve.
-    void  flush_voxel_bricks_batched_(const std::vector<uint32_t>& slots);
 
     // ---- Multi-shape chunk support (Session E) ----
     // Active falling voxel chunks. Each is a new VoxelShape in voxel_world_
@@ -4770,9 +3465,6 @@ private:
         float    ttl;             // seconds remaining before forced despawn
         float    age = 0.0f;      // seconds since spawn — gates sleep-cull
     };
-    // Push fresh chunks (their bricks + directory) to the GPU, sized once at
-    // init for thousands of bricks so growth is lock-free memcpys.
-    void upload_voxel_growth_();
 
     bool initialized_ = false;
     // Set when run() catches a DEVICE_LOST-class exception. shutdown() skips

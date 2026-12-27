@@ -4,6 +4,7 @@
 // feeds binding 3 lives in vk_engine/bloom.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/world_textures.h"
 #include "engine/river_table.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/atmosphere.h"
@@ -116,7 +117,16 @@ void VulkanEngine::prepare_compose_pipelines(VkPipeline* revised_display) {
             vkpipe::GraphicsPipelineConfig ocfg = ccfg;
             ocfg.frag = clouds_over_frag_module_;
             ocfg.color_format = scene_color_format_;
-            ocfg.premultiplied_blend = true;
+            ocfg.color_formats = { scene_color_format_, motion_vec_format_ };
+            // Colour: premultiplied over the land, alpha the transmittance. Motion: the cloud's, by its opacity.
+            VkPipelineColorBlendAttachmentState over{};
+            over.blendEnable = VK_TRUE;
+            over.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;  over.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; over.colorBlendOp = VK_BLEND_OP_ADD;
+            over.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; over.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; over.alphaBlendOp = VK_BLEND_OP_ADD;
+            over.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+            VkPipelineColorBlendAttachmentState moves = over;
+            moves.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            ocfg.blend_states = { over, moves };
             compose_->clouds = vkpipe::build_graphics_pipeline_async(device_, ocfg, 1);
         }
     }
@@ -227,7 +237,7 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
                    next == Source::Fsr3 ? "FSR3" : next == Source::Fsr2 ? "FSR2" :
                    next == Source::Taau ? "TAAU" : "TAA");
     }
-    refresh_material_sampler();
+    sys<WorldTexturesSys>().refresh_material_sampler();
     // Update every size-dependent source before the post and DoF copies
     // inherit bindings 12-14. No shimmer image can be replaced during draw.
     pfx_resize_targets();

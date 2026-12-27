@@ -28,6 +28,8 @@
 // either kit by category; a bin holds the products of one atlas. A site is filled when the eye first comes within
 // its reach (not at start-up); the centre's bins are fine detail: none beyond 30 m of the eye.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/state/shop_goods.h"
 #include "engine/globe.h"
 #include "engine/resource.h"
@@ -306,20 +308,20 @@ void fill_site(const std::vector<SkuT>& kit, int site, glm::vec3 base, const std
 }
 }  // namespace
 
-void VulkanEngine::shop_poll() {
+void PropsSys::shop_poll() {
     static const bool off = std::getenv("VIBE_NO_SHOP_GOODS") != nullptr;
     static const bool verbose = std::getenv("VIBE_LOG_SHOP") != nullptr;
     if (off) return;
-    if (shop_) {
-        for (auto it = shop_->retired.begin(); it != shop_->retired.end();) {
+    if (eng.shop_) {
+        for (auto it = eng.shop_->retired.begin(); it != eng.shop_->retired.end();) {
             if (--it->first > 0) { ++it; continue; }
-            destroy_mesh_parts(it->second);
-            it = shop_->retired.erase(it);
+            eng.sys<PackagesSys>().destroy_mesh_parts(it->second);
+            it = eng.shop_->retired.erase(it);
         }
     }
-    if (station_pos_ == glm::vec3(0.0f) || !scene_desc_set_) return;
-    if (!shop_) shop_ = new ShopState();
-    ShopState& S = *shop_;
+    if (eng.station_pos_ == glm::vec3(0.0f) || !eng.scene_desc_set_) return;
+    if (!eng.shop_) eng.shop_ = new ShopState();
+    ShopState& S = *eng.shop_;
     if (!S.tried) {
         S.tried = true;
         if (!load_kit("assets/shop/goods.kit", S.kit, kTexGoods)) { log::warnf("[shop] assets/shop/goods.kit missing or not understood - no goods on the shelves (tools/shop/make_goods.py makes it)"); return; }
@@ -332,7 +334,7 @@ void VulkanEngine::shop_poll() {
             if (f.empty()) log::warnf("[shop] the package service_station names no `shelf` file - the mart's shelves stay empty (tools/gasstation/make_gasstation.py)");
             else S.sites.back().name = res::resolve(st->uri(f));
         }
-        S.sites.back().origin = station_pos_; S.sites.back().reach = 400.0f;
+        S.sites.back().origin = eng.station_pos_; S.sites.back().reach = 400.0f;
         if (const place_package::Package* pk = std::getenv("VIBE_NO_PLACE_PACKAGES") ? nullptr : place_package::open("mall")) {
             const std::string kit = res::resolve(pk->uri("mall.kit")), shelf = pk->file_of("shelf").empty() ? std::string() : res::resolve(pk->uri(pk->file_of("shelf")));
             const glm::vec3 at = places::home().origin("mall", glm::vec3(0.0f));
@@ -344,13 +346,13 @@ void VulkanEngine::shop_poll() {
                 m.lo = at - glm::vec3(80.0f, 5.0f, 80.0f); m.hi = at + glm::vec3(80.0f, 15.0f, 80.0f);
             } else log::warnf("[shop] the shopping centre's mall.kit / mall.shelf missing - its shelves stay empty (tools/mall/make_mall_kit.py, make_mall.py)");
         }
-        S.sites[0].lo = station_pos_ - glm::vec3(60.0f); S.sites[0].hi = station_pos_ + glm::vec3(60.0f);
+        S.sites[0].lo = eng.station_pos_ - glm::vec3(60.0f); S.sites[0].hi = eng.station_pos_ + glm::vec3(60.0f);
         S.ok = true;
     }
     if (!S.ok) return;
     const bool home = globe::current().home;
-    const glm::vec3 eye = player_.eye_position();
-    const uint32_t now = uint32_t(frame_number_);
+    const glm::vec3 eye = eng.player_.eye_position();
+    const uint32_t now = uint32_t(eng.frame_number_);
     // A SITE IS FILLED when the eye first comes within its reach: on a worker (jobs::Background - the shopping centre's
     // 112 000 products took 0.75 s on the frame thread), taken in when done. The kits are not changed after start-up.
     std::vector<float> sd(S.sites.size(), 1e30f);
@@ -469,8 +471,8 @@ void VulkanEngine::shop_poll() {
         else {
             if (R.has_lods) stash_mesh_lods(reinterpret_cast<const Vertex*>(R.lm.verts.data()), R.lm.verts.size(), R.lm.idx.data(), R.lm.idx.size(), std::move(R.lods));
             std::vector<CastleMeshGpu> one;
-            one.push_back(make_mesh_part(R.lm));
-            build_mesh_part_blas(one);
+            one.push_back(eng.sys<PackagesSys>().make_mesh_part(R.lm));
+            eng.sys<PackagesSys>().build_mesh_part_blas(one);
             L.part = one[0];
             L.tris = uint32_t(R.lm.idx.size() / 3);
         }
@@ -508,30 +510,30 @@ void VulkanEngine::shop_poll() {
         S.tris += L.tris;
         ++per[B.level];
     }
-    ++hw_gen_;
+    ++eng.hw_gen_;
     if (verbose) log::infof("[shop] goods: %zu parts drawn (%d at level 0, %d at 1, %d at 2), %u triangles", S.parts.size(), per[0], per[1], per[2], S.tris);
 }
 
 
-void VulkanEngine::shop_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!shop_ || !globe::current().home) return;
-    for (const CastleMeshGpu& g : shop_->parts) out.push_back(&g);
+void PropsSys::shop_parts(std::vector<const CastleMeshGpu*>& out) const {
+    if (!eng.shop_ || !globe::current().home) return;
+    for (const CastleMeshGpu& g : eng.shop_->parts) out.push_back(&g);
 }
 
-bool VulkanEngine::shop_owns(const CastleMeshGpu* g) const {
-    return shop_ && !shop_->parts.empty() && g >= shop_->parts.data() && g < shop_->parts.data() + shop_->parts.size();
+bool PropsSys::shop_owns(const CastleMeshGpu* g) const {
+    return eng.shop_ && !eng.shop_->parts.empty() && g >= eng.shop_->parts.data() && g < eng.shop_->parts.data() + eng.shop_->parts.size();
 }
 
-void VulkanEngine::shop_destroy() {
-    if (!shop_) return;
-    for (ShopState::Site& St : shop_->sites) if (St.job.valid()) St.job.wait();      // (a fill still on its worker: it reads the kit)
-    if (shop_->build.valid()) shop_->build.wait();      // (a bin still on its worker: it reads the kit)
-    for (ShopState::Bin& B : shop_->bin)                 // (the drawn parts are copies of these)
+void PropsSys::shop_destroy() {
+    if (!eng.shop_) return;
+    for (ShopState::Site& St : eng.shop_->sites) if (St.job.valid()) St.job.wait();      // (a fill still on its worker: it reads the kit)
+    if (eng.shop_->build.valid()) eng.shop_->build.wait();      // (a bin still on its worker: it reads the kit)
+    for (ShopState::Bin& B : eng.shop_->bin)                 // (the drawn parts are copies of these)
         for (ShopState::Level& L : B.lv)
-            if (L.made && !L.empty) { std::vector<CastleMeshGpu> one{ L.part }; destroy_mesh_parts(one); }
-    for (auto& r : shop_->retired) destroy_mesh_parts(r.second);
-    delete shop_;
-    shop_ = nullptr;
+            if (L.made && !L.empty) { std::vector<CastleMeshGpu> one{ L.part }; eng.sys<PackagesSys>().destroy_mesh_parts(one); }
+    for (auto& r : eng.shop_->retired) eng.sys<PackagesSys>().destroy_mesh_parts(r.second);
+    delete eng.shop_;
+    eng.shop_ = nullptr;
 }
 
 }  // namespace vibe

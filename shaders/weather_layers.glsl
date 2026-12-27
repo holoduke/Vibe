@@ -4,8 +4,8 @@ float cirrus_opacity(float amount, float sheet, float fibres) {
     float a = clamp(amount, 0.0f, 1.0f);
     float edge = 0.41f - 0.29f * a;
     float mass = sheet + 0.72f * (fibres - 0.5f);
-    return smoothstep(edge, edge + 0.32f, mass) * smoothstep(0.0f, 0.30f, a)
-         * (0.28f + 0.24f * a);
+    return smoothstep(edge, edge + 0.55f, mass) * smoothstep(0.0f, 0.30f, a)
+         * (0.30f + 0.23f * a);
 }
 
 // Extinction per metre above the valley floor. The regular height fog

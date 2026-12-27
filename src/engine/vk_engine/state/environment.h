@@ -8,6 +8,7 @@
 #include "engine/vk_engine.h"
 #include "engine/weather_surface.h"
 #include "engine/weather_forecast.h"
+#include "engine/planet_weather.h"
 #include "engine/rain_runoff.h"
 
 namespace vibe {
@@ -59,6 +60,10 @@ struct VulkanEngine::EnvState {
     weather::Forecast forecast;  // the weather that changes by itself (weather_forecast.h)
     double live_day = 0.0;       // turns of the clock the showers go by, without the day clock
     double gust_t = 0.0;         // seconds, for the gusts
+    planet_weather::State planet{};      // the planet's weather now, with the site's (clouds.comp reads it too)
+    glm::vec4 planet_here{ 0.0f };       // what the planet has here: planet_sky, eased
+    float site_w = 1.0f;                 // how much of the site's weather holds here (1: all of it)
+    glm::vec3 planet_at{ 0.0f };         // the place it is for (a jump across the planet: no easing)
     float gust = 1.0f;           // the wind now against the weather's own (a gust > 1)
     float recent_rain = 0.0f;    // the rain of the last minute (the drops a rainbow stands in)
     float fog_veil = 0.0f;       // fog before the sky, packed for compose.frag (0: none)

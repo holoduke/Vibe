@@ -10,6 +10,7 @@
 // start of frame N, after frame N-1's commands in queue order.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
 
 #include <cstring>
@@ -118,7 +119,7 @@ void VulkanEngine::flush_frame_uploads(VkCommandBuffer cmd) {
     di.memoryBarrierCount = 1;
     di.pMemoryBarriers = &pre;
     if (strict || !r.copies.empty()) vkCmdPipelineBarrier2(cmd, &di);
-    collect_retired_buffers(false);
+    sys<GroundSys>().collect_retired_buffers(false);
     VkDeviceSize remaining = r.used;
     for (const auto& page : r.pages[slot]) {
         if (!remaining) break;
@@ -161,7 +162,7 @@ void VulkanEngine::flush_frame_uploads(VkCommandBuffer cmd) {
     di.memoryBarrierCount = strict ? 1u : 2u;
     di.pMemoryBarriers = post;
     vkCmdPipelineBarrier2(cmd, &di);
-    flush_pending_craters(cmd);
+    sys<GroundSys>().flush_pending_craters(cmd);
     r.copies.clear();
 }
 

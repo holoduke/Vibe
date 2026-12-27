@@ -12,6 +12,8 @@
 // Hooks: VIBE_TEST_SPOT_BUY=<frame>[,<n>] (n purchases from that frame on, one every 30 frames, as if E was pressed at the
 // counter wherever the player stands - the log says what was bought).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -50,11 +52,11 @@ static bool spot_in_reach(glm::vec3 p, bool driving) {
     return spotting::at_counter(glm::vec2(p.x, p.z), spot_at()) && std::abs(p.y - spot_at().y) < 3.0f;
 }
 
-bool VulkanEngine::spot_use() {
-    const bool driving = jeep_ && jeep_->driving;
+bool TownLifeSys::spot_use() {
+    const bool driving = eng.jeep_ && eng.jeep_->driving;
     static const char* tb = std::getenv("VIBE_TEST_SPOT_BUY");      // VIBE_TEST_SPOT_BUY=<frame>[,<n>]: buys at the counter from that frame on, one every 30 frames (tests)
     const bool test = tb != nullptr;
-    if (!test && !spot_in_reach(player_.position, driving)) return false;
+    if (!test && !spot_in_reach(eng.player_.position, driving)) return false;
     SpotState& S = SS();
     const spotting::Item& it = spotting::kMenu[S.next % spotting::kMenuN];
     long long& cash = player_cash();
@@ -73,30 +75,30 @@ bool VulkanEngine::spot_use() {
     return true;
 }
 
-void VulkanEngine::spot_tick() {
+void TownLifeSys::spot_tick() {
     static const char* tb = std::getenv("VIBE_TEST_SPOT_BUY");      // (the purchases of the test hook, from that frame on)
     if (!tb) return;
     static int at = -1, n = 1, done = 0;
     if (at < 0) { at = 0; std::sscanf(tb, "%d,%d", &at, &n); }
-    if (done < n && int(frame_number_) >= at + done * 30) { ++done; spot_use(); }
+    if (done < n && int(eng.frame_number_) >= at + done * 30) { ++done; spot_use(); }
 }
 
-void VulkanEngine::spot_hud() {
-    if (state_ != State::Playing) return;
+void TownLifeSys::spot_hud() {
+    if (eng.state_ != State::Playing) return;
     SpotState& S = SS();
-    const bool reach = spot_in_reach(player_.position, jeep_ && jeep_->driving);
+    const bool reach = spot_in_reach(eng.player_.position, eng.jeep_ && eng.jeep_->driving);
     const double since = glfwGetTime() - S.said_t;
     if (!reach && since > 4.0) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float s = hud::scale(disp.y);
-    ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont();
+    ImFont* fs = eng.font_hud_ ? eng.font_hud_ : ImGui::GetFont();
     float y = disp.y * 0.62f;
     char b[160];
     if (reach) {      // (the cash itself stands top right: ui_gamehud.cpp)
         const spotting::Item& it = spotting::kMenu[S.next % spotting::kMenuN];
         std::snprintf(b, sizeof(b), "BUY %s  $%d", it.name, it.price);
-        y += hud::key_prompt(dl, fs, s, disp.x * 0.5f, y, bind_label(Action::Use).c_str(), b) + 14.0f * s;
+        y += hud::key_prompt(dl, fs, s, disp.x * 0.5f, y, eng.sys<HudSys>().bind_label(Action::Use).c_str(), b) + 14.0f * s;
     }
     if (since < 4.0 && !S.said.empty()) {
         const float a = float(glm::clamp((4.0 - since) / 0.6, 0.0, 1.0));

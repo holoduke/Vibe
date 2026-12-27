@@ -41,11 +41,11 @@ The `VIBE_*` hooks are listed in `docs/HOOKS.md` (`perl tools/dev/hooks.pl` writ
 
 ## Build, run, look
 - `cd /c/Users/gillis/dev/quake-like` first in EVERY Bash call (cwd drifts).
-- Build (docs/ARCHITECTURE.md "Build speed"):
+- Build (docs/systems/build-and-release.md "Build speed"):
   - `bash tools/dev/bld.sh <name>` - YOUR OWN build folder `build_<name>\` (your agent's short name).
     Use this for your work: no queue behind other builds, nobody's build closes your test run, and what
-    any folder compiled before comes out of the compiler cache (a new folder is built in about a
-    minute). Run it with `bash tools/dev/run.sh <shot> <frames> BUILD=<name>`.
+    any folder or worktree compiled before comes out of the shared compile cache. All builds share
+    one pool of compile slots: set no number of jobs. Run it with `bash tools/dev/run.sh <shot> <frames> BUILD=<name>`.
   - `bash tools/dev/bld.sh` - the shared `build\` (what the owner plays). It closes the game copy
     that runs from `build\`. Build it when your work is to be seen there, not for every try.
   - `--tests=<tags>` builds the tests and runs only those categories (before a commit of your
@@ -58,9 +58,9 @@ The `VIBE_*` hooks are listed in `docs/HOOKS.md` (`perl tools/dev/hooks.pl` writ
   you play): a saved shader is compiled and swapped in while the game runs; one that does not compile
   keeps the old one and says why on screen and in the log (`[hot]`). The settings file is read again
   when it is saved from outside the game - a value edited in your cfg shows in the running game.
-- Keep compiles short: a new piece of state goes in its OWN header (`vk_engine/state/<x>.h`, a struct
-  the engine holds by pointer), not in `vk_engine.h` (129 files rebuild for a line there); a function
-  past ~300 lines that is slow to compile is cut in parts with `vibe::fn_part` (`engine/fn_part.h`).
+- Keep compiles short: new functions and state go in a system (`vk_engine/systems/<x>.h`, example in
+  `src/engine/systems.h`), not in `vk_engine.h` (over 260 files rebuild for a line there); a file
+  that takes over 20 s to compile has its longest function cut with `tools/dev/fn_parts.pl`.
 - A picture: make a cfg from `build/trshot/jam2.cfg` (sed the `player_pos_x/y/z`, `player_yaw`,
   `player_pitch` lines into `build/trshot/<name>.cfg`), then
   `bash tools/dev/run.sh <name> <frames> [VAR=val ...]` -> `build/trshot/<name>.png` + `<name>.log`.

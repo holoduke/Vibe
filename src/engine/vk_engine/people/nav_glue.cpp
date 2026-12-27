@@ -17,6 +17,11 @@
 // player drawn (its outline yellow, its polygons' edges dim, cover points - low green, high blue - the latest paths
 // magenta, the obstacles' footprints red) and every tile's build time in the log. VIBE_LOG_NAV=1: the log alone.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/power_station.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -110,27 +115,27 @@ void nav_shutdown() {
 }
 
 // Where somebody can hide within r of c: what the navmesh knows (walls, low things, standing cars) and behind the trees near him.
-void VulkanEngine::cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) {
+void TownWorkSys::cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) {
     if (auto* q = nav_query()) q->cover_candidates(c, r, out);
     int trees = 0;
-    for (const auto& a : wv_cols_) {
+    for (const auto& a : eng.wv_cols_) {
         const float x = 0.5f * (a.min.x + a.max.x), z = 0.5f * (a.min.z + a.max.z);
         if ((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) > r * r) continue;
-        const float half = 0.25f * (a.max.x - a.min.x + a.max.z - a.min.z), y = car_ground(x, z);
+        const float half = 0.25f * (a.max.x - a.min.x + a.max.z - a.min.z), y = eng.sys<CarGroundSys>().car_ground(x, z);
         if (half < 0.16f || half > 1.2f || a.max.y - y < 1.8f || std::abs(y - c.y) > 4.0f) continue;      // (a sapling hides nobody)
         npc::trunk_cover(glm::vec3(x, y, z), half, out);
         if (++trees == 24) break;
     }
 }
 
-npc::NavQuery* VulkanEngine::nav_query() {
+npc::NavQuery* TownWorkSys::nav_query() {
     NavGlue& G = ng();
     return G.w ? static_cast<npc::NavQuery*>(G.w.get()) : nullptr;
 }
 
-void VulkanEngine::nav_tick(float dt) {
+void TownWorkSys::nav_tick(float dt) {
     if (off()) return;
-    if (net_ && net_->role() == net::Role::Client) return;          // (the host's: a client has no NPC to walk)
+    if (eng.net_ && eng.net_->role() == net::Role::Client) return;          // (the host's: a client has no NPC to walk)
     NavGlue& G = ng();
     const double t0 = now_ms();
     if (!G.w) {
@@ -147,16 +152,16 @@ void VulkanEngine::nav_tick(float dt) {
     if (static const char* tour = std::getenv("VIBE_NAV_TOUR"); tour) {
         for (const char* q = tour; q && *q; q = std::strchr(q, ';'), q = q ? q + 1 : q) {
             int at = 0; float x = 0.0f, z = 0.0f, yaw = 0.0f;
-            if (std::sscanf(q, "%d,%f,%f,%f", &at, &x, &z, &yaw) < 3 || int(frame_number_) != at) continue;
-            if (jeep_driving() || jeep_ride_ >= 0) jeep_use(true);
-            player_.position = glm::vec3(x, car_ground(x, z) + game::Player::kHalfExtents.y + 0.15f, z);
-            player_.velocity = glm::vec3(0.0f); prev_player_position_ = player_.position; player_.yaw = yaw; player_.pitch = -0.12f;
-            log::infof("[nav] tour: the player put at (%.0f, %.1f, %.0f) at frame %d", double(x), double(player_.position.y), double(z), at);
+            if (std::sscanf(q, "%d,%f,%f,%f", &at, &x, &z, &yaw) < 3 || int(eng.frame_number_) != at) continue;
+            if (eng.jeep_driving() || eng.jeep_ride_ >= 0) eng.jeep_use(true);
+            eng.player_.position = glm::vec3(x, eng.sys<CarGroundSys>().car_ground(x, z) + game::Player::kHalfExtents.y + 0.15f, z);
+            eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = eng.player_.position; eng.player_.yaw = yaw; eng.player_.pitch = -0.12f;
+            log::infof("[nav] tour: the player put at (%.0f, %.1f, %.0f) at frame %d", double(x), double(eng.player_.position.y), double(z), at);
         }
     }
     // the fallback: the physics' rays and the standing cars (what the fight had before)
-    G.fb.phys = physics_.get(); G.fb.views = &npc_views_;
-    if (!G.fb.ground) G.fb.ground = [this](float x, float z) { return car_ground(x, z); };
+    G.fb.phys = eng.physics_.get(); G.fb.views = &eng.npc_views_;
+    if (!G.fb.ground) G.fb.ground = [this](float x, float z) { return eng.sys<CarGroundSys>().car_ground(x, z); };
     G.fb.tick();
 
     // ---- the chart: the world's tiles are in it
@@ -174,12 +179,12 @@ void VulkanEngine::nav_tick(float dt) {
     //      or moved (a burst glass sheet) are built anew (NavWorld::invalidate_tiles), and the gather under way
     //      starts its boxes again. Looked at box by box: the set is a few ten thousand, the change is rare.
     {
-        const uint64_t gen = pkg_colliders_gen();
-        const size_t lvl = world_.aabbs.size();
+        const uint64_t gen = eng.sys<PackagesSys>().pkg_colliders_gen();
+        const size_t lvl = eng.world_.aabbs.size();
         if (gen != G.col_gen || lvl != G.lvl_n) {
             if (G.on) { G.scan = 0; G.in.boxes.clear(); }
             if (gen != G.col_gen) {
-                const std::vector<collision::AABB>& now = pkg_colliders();
+                const std::vector<collision::AABB>& now = eng.sys<PackagesSys>().pkg_colliders();
                 std::unordered_set<int64_t> keys;
                 const auto mark = [&](const collision::AABB& b) {
                     if (!(b.max.x - b.min.x < 800.0f) || !(b.max.z - b.min.z < 800.0f)) return;      // (no real box; and not a NaN)
@@ -207,8 +212,8 @@ void VulkanEngine::nav_tick(float dt) {
     {
         std::vector<glm::vec3> c;
         const float half = game::Player::kHalfExtents.y;
-        c.push_back(player_.position - glm::vec3(0.0f, half, 0.0f));
-        if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.present) c.push_back(glm::vec3(a.st.px, a.st.py - half, a.st.pz));
+        c.push_back(eng.player_.position - glm::vec3(0.0f, half, 0.0f));
+        if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars) if (a.id && a.present) c.push_back(glm::vec3(a.st.px, a.st.py - half, a.st.pz));
         W.set_centres(c);
     }
 
@@ -225,7 +230,7 @@ void VulkanEngine::nav_tick(float dt) {
             g.h.assign(size_t(g.nx) * size_t(g.nz), 0.0f);
             G.wet.assign(g.h.size(), 0); G.road.assign(g.h.size(), 0);
             G.scan = 0;
-            G.aabbs_seen = world_.aabbs.size() + pkg_colliders().size();
+            G.aabbs_seen = eng.world_.aabbs.size() + eng.sys<PackagesSys>().pkg_colliders().size();
         }
     }
     if (G.on) {
@@ -233,7 +238,7 @@ void VulkanEngine::nav_tick(float dt) {
         const int n = g.nx * g.nz;
         const double tg = now_ms();
         // the colliders over it - the level's, then the packages' - kScanSlice a frame (there are tens of thousands)
-        const std::vector<collision::AABB>* lists[2] = { &world_.aabbs, &pkg_colliders() };
+        const std::vector<collision::AABB>* lists[2] = { &eng.world_.aabbs, &eng.sys<PackagesSys>().pkg_colliders() };
         const size_t total = lists[0]->size() + lists[1]->size();
         if (G.scan < total) {
             const glm::vec4 r = nav::tile_input_rect(G.in.tx, G.in.tz);
@@ -241,16 +246,16 @@ void VulkanEngine::nav_tick(float dt) {
             for (; G.scan < end; ++G.scan) {
                 const bool first = G.scan < lists[0]->size();
                 const collision::AABB& b = first ? (*lists[0])[G.scan] : (*lists[1])[G.scan - lists[0]->size()];
-                if (b.max.x >= r.x && b.min.x <= r.z && b.max.z >= r.y && b.min.z <= r.w) G.in.boxes.push_back({ b.min, b.max, nav::kAreaPaved, !first && pkg_collider_see(G.scan - lists[0]->size()) });
+                if (b.max.x >= r.x && b.min.x <= r.z && b.max.z >= r.y && b.min.z <= r.w) G.in.boxes.push_back({ b.min, b.max, nav::kAreaPaved, !first && eng.sys<PackagesSys>().pkg_collider_see(G.scan - lists[0]->size()) });
             }
         }
         while (G.scan >= total && G.next < n) {
             for (int k = 0; k < 8 && G.next < n; ++k, ++G.next) {
                 const int i = G.next % g.nx, j = G.next / g.nx;
                 const float x = g.x0 + float(i) * g.step, z = g.z0 + float(j) * g.step;
-                const float h = people_ground(x, z);
+                const float h = eng.sys<CarGroundSys>().people_ground(x, z);
                 g.h[size_t(G.next)] = h;
-                G.wet[size_t(G.next)] = h < rt_.water_level + 0.3f;
+                G.wet[size_t(G.next)] = h < eng.rt_.water_level + 0.3f;
                 G.road[size_t(G.next)] = world_highway_distance(x, z) < 5.0f && !crossing_at(x, z);      // (a zebra is no road to a walker: places/crossings.cpp - paths route over them)
             }
             if (now_ms() - tg > kGatherMs) break;
@@ -273,14 +278,14 @@ void VulkanEngine::nav_tick(float dt) {
     if ((G.obs_t -= dt) <= 0.0f) {
         G.obs_t = 0.1f;
         std::vector<nav::Obstacle> obs;
-        for (const npc::View& v : npc_views_) {
+        for (const npc::View& v : eng.npc_views_) {
             if (v.kind != npc::Kind::Car || v.hidden) continue;
             const float hl = (v.style & npc::kCarBus) ? 6.0f : 2.35f;
             obs.push_back({ 1000u + uint32_t(v.id), v.pos + glm::vec3(0.0f, 0.7f, 0.0f), v.yaw, glm::vec3(1.02f, 1.0f, hl), std::abs(v.speed) > 0.5f, int(v.id) });
         }
         std::vector<npc::Obstacle> o2;
-        for (size_t i = 0; i < jeep_all_.size(); ++i) {
-            const JeepState& J = *jeep_all_[i];
+        for (size_t i = 0; i < eng.jeep_all_.size(); ++i) {
+            const JeepState& J = *eng.jeep_all_[i];
             if (!J.loaded || !J.posed) continue;
             float hx, z0, z1; J.body_box(hx, z0, z1);
             npc::Obstacle o;
@@ -293,7 +298,7 @@ void VulkanEngine::nav_tick(float dt) {
             o2.push_back(o);
         }
         const size_t own = o2.size();
-        medic_obstacles(o2); quarry_obstacles(o2); works_obstacles(o2);
+        eng.sys<InjurySys>().medic_obstacles(o2); eng.sys<PowerStationSys>().quarry_obstacles(o2); works_obstacles(o2);
         for (size_t i = 0; i < o2.size(); ++i) {
             const npc::Obstacle& o = o2[i];
             if (o.hole) continue;
@@ -305,11 +310,11 @@ void VulkanEngine::nav_tick(float dt) {
         {
             const server::World& SW = srv_world();
             for (size_t k = 0; k < SW.doors.size(); ++k) {
-                if (!nav::door_blocks(SW.doors[k].def, SW.doors[k].st) || glm::distance(SW.doors[k].mid, player_.position) > 150.0f) continue;
+                if (!nav::door_blocks(SW.doors[k].def, SW.doors[k].st) || glm::distance(SW.doors[k].mid, eng.player_.position) > 150.0f) continue;
                 obs.push_back(nav::door_obstacle(SW.doors[k].def, 0x50000000u + uint32_t(k)));
             }
-            for (size_t i = 0; i < jeep_all_.size(); ++i) {
-                const JeepState& J = *jeep_all_[i];
+            for (size_t i = 0; i < eng.jeep_all_.size(); ++i) {
+                const JeepState& J = *eng.jeep_all_[i];
                 if (!J.loaded || !J.posed) continue;
                 for (int k = 0; k < 2; ++k) {
                     if (J.door[k] < 0.3f || J.n_door[k] == 0) continue;
@@ -324,7 +329,7 @@ void VulkanEngine::nav_tick(float dt) {
         // the packages' parked cars (their bakes have none)
         uint32_t k = 0;
         std::vector<PkgNav> pn;
-        pkg_nav_list(pn);
+        eng.sys<PackagesSys>().pkg_nav_list(pn);
         for (const PkgNav& p : pn) {
             const float fy = std::atan2(p.X[0][0], -p.X[0][2]) - 1.5707963f;      // (the frame's turn)
             for (const glm::vec4& c : p.cars)
@@ -337,7 +342,7 @@ void VulkanEngine::nav_tick(float dt) {
     if ((G.pkg_t -= dt) <= 0.0f) {
         G.pkg_t = 1.0f;
         std::vector<PkgNav> pn;
-        pkg_nav_list(pn);
+        eng.sys<PackagesSys>().pkg_nav_list(pn);
         // (a baked navmesh that could not be read - the file not fetched yet - was listed as given and never given again:
         //  the package had no mesh for the session. Given again 5, 10, 15, 20 s later; after five tries it is left.)
         for (const std::string& id : W.take_failed_packages()) {
@@ -364,7 +369,7 @@ void VulkanEngine::nav_tick(float dt) {
         for (const auto& kv : G.pkgs) want = want || G.lined[kv.first] >= 0;
         if (want) {
             std::vector<PkgNav> pp;
-            pkg_nav_list(pp, true);
+            eng.sys<PackagesSys>().pkg_nav_list(pp, true);
             for (const PkgNav& p : pp) {
                 int& tries = G.lined[p.id];
                 if (tries < 0) continue;
@@ -383,11 +388,11 @@ void VulkanEngine::nav_tick(float dt) {
     }
 
     // ---- the NPC world's walkers: the people of every site walk by the navmesh where it is (round 2: not only the mall's)
-    if (npc_.get() != G.npc_was) { G.npc_was = npc_.get(); G.npc_wired = false; }
-    if (npc_ && !G.npc_wired && !npc_->replica()) {
+    if (eng.npc_.get() != G.npc_was) { G.npc_was = eng.npc_.get(); G.npc_wired = false; }
+    if (eng.npc_ && !G.npc_wired && !eng.npc_->replica()) {
         G.npc_wired = true;
-        npc_->set_nav(&G.strict);
-        npc_->set_cover_spots([this](glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) { cover_spots(c, r, out); });
+        eng.npc_->set_nav(&G.strict);
+        eng.npc_->set_cover_spots([this](glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) { cover_spots(c, r, out); });
         // (the site files as npc_world.cpp gave them to add_site / load_site)
         static const char* kSiteNavs[] = { "assets/places/service_station/gasstation.nav", "assets/places/beach/beach.nav", "assets/places/office/office.nav", "assets/places/launch_site/site.nav",
             "assets/places/launch_gate/gate.nav", "assets/places/airfield/airfield.nav", "assets/places/quarry/quarry.nav", "assets/places/works_depot/depot.nav",
@@ -395,21 +400,21 @@ void VulkanEngine::nav_tick(float dt) {
         std::string on;
         for (const char* s : kSiteNavs) {
             const std::string f = res::resolve(s);
-            if (!f.empty() && npc_->nav_site(f)) on += std::string(on.empty() ? "" : ", ") + s;
+            if (!f.empty() && eng.npc_->nav_site(f)) on += std::string(on.empty() ? "" : ", ") + s;
         }
         for (const place_package::Record& r : place_package::records()) {      // (a place from outside, when it brings a navmesh)
             if (!place_fetch::from_outside(r.id)) continue;
             const place_package::Package* p = place_fetch::remote_package(r.root) && !place_fetch::complete(r.root, r.version) ? nullptr : place_package::open(r.id);
             if (!p || p->file_of("nav").empty() || p->file_of("navmesh").empty()) continue;
-            if (npc_->nav_site(res::resolve(p->uri(p->file_of("nav"))))) on += std::string(on.empty() ? "" : ", ") + r.id;
+            if (eng.npc_->nav_site(res::resolve(p->uri(p->file_of("nav"))))) on += std::string(on.empty() ? "" : ", ") + r.id;
         }
         log::infof("[nav] the people of these sites walk by the navmesh: %s", on.empty() ? "none (no site in the NPC world)" : on.c_str());
     }
 
     // ---- the debug view, the log, the costs
     if (dbg()) {
-        W.set_debug(true, player_.position, 45.0f);
-        if (!pending_screenshot_path_.empty()) pending_shot_ui_ = true;      // (a test view's picture keeps the overlay: what it is for)
+        W.set_debug(true, eng.player_.position, 45.0f);
+        if (!eng.pending_screenshot_path_.empty()) eng.pending_shot_ui_ = true;      // (a test view's picture keeps the overlay: what it is for)
     }
     for (const std::string& l : W.take_log()) if (lg() || l.find("package") != std::string::npos || l.find("not") != std::string::npos) log::infof("%s", l.c_str());
     const double us = (now_ms() - t0) * 1000.0;
@@ -419,7 +424,7 @@ void VulkanEngine::nav_tick(float dt) {
         if (lg() && G.frames > 0) {
             const nav::Stats s = W.stats();
             npc::World::NavCount nc;
-            if (npc_) nc = npc_->nav_count();
+            if (eng.npc_) nc = eng.npc_->nav_count();
             log::infof("[nav] game thread %.3f ms a frame (worst %.3f); nav thread busy %.1f %%; world tiles %d (built %d, %.1f ms mean, %.1f worst), packages %d (%d tiles), "
                        "obstacles %d, paths %d (%.0f us mean, %d without a mesh, %d partial), %.1f MB; colliders looked at %zu; NPC walks by the mesh %d (no way %d, late %d, walking now %d); crowd %d walkers, %.1f us a step of the NPC world (%d velocities picked); ways as curves %d planned, %.1f us a step of the NPC world (plan, follow, walk ahead); cover asked %d times of the mesh, %d of the fallback; package edges crossed %d (%d on one world path)",
                        G.us_sum / 1000.0 / G.frames, G.us_max / 1000.0, double(s.busy) * 100.0, s.world_tiles, s.tiles_built, double(s.tile_ms_mean), double(s.tile_ms_max),
@@ -430,9 +435,9 @@ void VulkanEngine::nav_tick(float dt) {
     }
 }
 
-void VulkanEngine::nav_debug_draw() {
+void TownWorkSys::nav_debug_draw() {
     if (!dbg()) return;
-    if (!pending_screenshot_path_.empty()) pending_shot_ui_ = true;      // (a test view's picture keeps the overlay: what it is for)
+    if (!eng.pending_screenshot_path_.empty()) eng.pending_shot_ui_ = true;      // (a test view's picture keeps the overlay: what it is for)
     NavGlue& G = ng();
     if (!G.w) return;
     nav::DebugView v;
@@ -440,7 +445,7 @@ void VulkanEngine::nav_debug_draw() {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const ImVec2 ds = ImGui::GetIO().DisplaySize;
     const auto scr = [&](glm::vec3 p, ImVec2& out) {
-        const glm::vec4 c = last_view_proj_ * glm::vec4(p, 1.0f);
+        const glm::vec4 c = eng.last_view_proj_ * glm::vec4(p, 1.0f);
         if (c.w < 0.3f) return false;
         out = ImVec2((c.x / c.w * 0.5f + 0.5f) * ds.x, (c.y / c.w * 0.5f + 0.5f) * ds.y);
         return std::abs(c.x / c.w) < 1.5f && std::abs(c.y / c.w) < 1.5f;
@@ -450,18 +455,18 @@ void VulkanEngine::nav_debug_draw() {
     // frame - an end not asked yet is not drawn). VIBE_NAV_DEBUG=xray: drawn through everything, as before.
     constexpr int kDbgRays = 2500;
     static const bool xray = [] { const char* e = std::getenv("VIBE_NAV_DEBUG"); return e && std::strcmp(e, "xray") == 0; }();
-    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     if (glm::distance(eye, G.seen_eye) > 0.5f) { G.seen.clear(); G.seen_eye = eye; }
     int rays = 0;
     const auto vis = [&](glm::vec3 p) {
-        if (xray || !physics_) return true;
+        if (xray || !eng.physics_) return true;
         const int64_t k = (int64_t(std::lround(p.x * 4.0f)) & 0x1FFFFF) | ((int64_t(std::lround(p.y * 4.0f)) & 0x1FFFFF) << 21) | ((int64_t(std::lround(p.z * 4.0f)) & 0x1FFFFF) << 42);
         if (const auto it = G.seen.find(k); it != G.seen.end()) return it->second == 1;
         if (rays >= kDbgRays) return false;
         ++rays;
         const glm::vec3 q = p + glm::vec3(0.0f, 0.3f, 0.0f), d = q - eye;
         const float l = glm::length(d);
-        const bool clear = l < 0.5f || !physics_->raycast_static(eye, d / l, l - 0.35f).hit;
+        const bool clear = l < 0.5f || !eng.physics_->raycast_static(eye, d / l, l - 0.35f).hit;
         G.seen[k] = clear ? 1 : 2;
         return clear;
     };

@@ -127,7 +127,7 @@ void VulkanEngine::init_atmosphere() {
         };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
+        pci.maxSets = 1; pci.poolSizeCount = 3; pci.pPoolSizes = sizes;
         vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &atmo_->pool), "atmo pool");
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -194,6 +194,7 @@ namespace {
 constexpr uint32_t kCloudW = 1920, kCloudH = 1080;
 constexpr uint32_t kShapeN = 128, kDetailN = 64;
 constexpr uint32_t kWeatherN = cloud_sampling::cloud_weather_side;
+constexpr uint32_t kPlanetN = 1024, kPlanetStrip = 32, kWindowN = 512;      // the planet's map (made anew a strip a frame), the window round the eye
 static_assert(kWeatherN % 8 == 0);
 struct CloudPC {
     glm::mat4 inv_vp;
@@ -318,6 +319,15 @@ void VulkanEngine::init_clouds() {
     make(cloud_->shape,  VK_IMAGE_TYPE_3D, VK_FORMAT_R16_SFLOAT, kShapeN, kShapeN, kShapeN, "cloud shape noise");
     make(cloud_->detail, VK_IMAGE_TYPE_3D, VK_FORMAT_R16_SFLOAT, kDetailN, kDetailN, kDetailN, "cloud detail noise");
     make(cloud_->weather, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, kWeatherN, kWeatherN, 1, "cloud weather");
+    make(cloud_->planet, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, kPlanetN, kPlanetN, 1, "planet weather");
+    make(cloud_->window, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, kWindowN, kWindowN, 1, "planet weather round the eye");
+    cloud_->planet_row = -1;
+    {
+        VkBufferCreateInfo bi{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+        bi.size = sizeof(planet_weather::State); bi.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        VmaAllocationCreateInfo ai{}; ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        vk_check(vmaCreateBuffer(allocator_, &bi, &ai, &cloud_->planet_ubo, &cloud_->planet_ubo_alloc, nullptr), "planet weather block");
+    }
     // Two immutable volumes. A missing asset falls back to Classic with valid dummy views.
     const auto forms = res::read("asset:clouds/forms.dat");
     const auto cells = res::read("asset:clouds/cells.dat");
@@ -354,7 +364,7 @@ void VulkanEngine::init_clouds() {
     }
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
         for (AtmoImage* im : { &cloud_->img, &cloud_->raw, &cloud_->near_map, &cloud_->shape, &cloud_->detail,
-                           &cloud_->history, &cloud_->cells, &cloud_->forms, &cloud_->field, &cloud_->density, &cloud_->lighting, &cloud_->advection, &cloud_->weather })
+                           &cloud_->history, &cloud_->cells, &cloud_->forms, &cloud_->field, &cloud_->density, &cloud_->lighting, &cloud_->advection, &cloud_->weather, &cloud_->planet, &cloud_->window })
             vkinit::transition_image(cb, im->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
         VkClearColorValue z{};
         VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
@@ -380,11 +390,12 @@ void VulkanEngine::init_clouds() {
     });
     if (staging) vmaDestroyBuffer(allocator_, staging, allocation);
     {
-        constexpr int bindings = 24;
+        constexpr int bindings = 30;
         VkDescriptorSetLayoutBinding b[bindings]{};
         for (int i = 0; i < bindings; ++i) {
             b[i].binding = uint32_t(i);
-            b[i].descriptorType = (i < 5 || (i >= 9 && i <= 13) || i == 18 || i == 20) ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+            b[i].descriptorType = (i < 5 || (i >= 9 && i <= 13) || i == 18 || i == 20 || i == 24 || i == 26 || i == 29) ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                          : i == 28 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                                           : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             b[i].descriptorCount = 1;
             b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -394,12 +405,13 @@ void VulkanEngine::init_clouds() {
         lci.bindingCount = bindings; lci.pBindings = b;
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &cloud_->set_layout), "cloud set layout");
         VkDescriptorPoolSize sizes[] = {
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12 },
-            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          12 },
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 15 },
+            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          14 },
+            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,          1 },
         };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
+        pci.maxSets = 1; pci.poolSizeCount = 3; pci.pPoolSizes = sizes;
         vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &cloud_->pool), "cloud pool");
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -431,7 +443,14 @@ void VulkanEngine::init_clouds() {
             { VK_NULL_HANDLE, cloud_->weather.view, VK_IMAGE_LAYOUT_GENERAL },
             { VK_NULL_HANDLE, cloud_->near_map.view, VK_IMAGE_LAYOUT_GENERAL },
             { VK_NULL_HANDLE, cloud_->raw.view, VK_IMAGE_LAYOUT_GENERAL },
+            { cloud_->sampler, cloud_->planet.view, VK_IMAGE_LAYOUT_GENERAL },
+            { VK_NULL_HANDLE, cloud_->planet.view, VK_IMAGE_LAYOUT_GENERAL },
+            { cloud_->sampler, cloud_->window.view, VK_IMAGE_LAYOUT_GENERAL },
+            { VK_NULL_HANDLE, cloud_->window.view, VK_IMAGE_LAYOUT_GENERAL },
+            {},
+            { atmo_->sampler, cloud_->img.view, VK_IMAGE_LAYOUT_GENERAL },
         };
+        const VkDescriptorBufferInfo planet_block{ cloud_->planet_ubo, 0, sizeof(planet_weather::State) };
         VkWriteDescriptorSet w[bindings-1]{};
         int n = 0;
         for (int i = 0; i < bindings; ++i) {
@@ -441,7 +460,7 @@ void VulkanEngine::init_clouds() {
             w[n].dstBinding = uint32_t(i);
             w[n].descriptorCount = 1;
             w[n].descriptorType = b[i].descriptorType;
-            w[n].pImageInfo = &ii[i];
+            if (i == 28) w[n].pBufferInfo = &planet_block; else w[n].pImageInfo = &ii[i];
             ++n;
         }
         vkUpdateDescriptorSets(device_, uint32_t(n), w, 0, nullptr);
@@ -479,11 +498,13 @@ void VulkanEngine::destroy_clouds() {
     if (cloud_->pool) vkDestroyDescriptorPool(device_, cloud_->pool, nullptr);
     if (cloud_->set_layout) vkDestroyDescriptorSetLayout(device_, cloud_->set_layout, nullptr);
     for (AtmoImage* im : { &cloud_->img, &cloud_->raw, &cloud_->near_map, &cloud_->shape, &cloud_->detail,
-                           &cloud_->history, &cloud_->cells, &cloud_->forms, &cloud_->field, &cloud_->density, &cloud_->lighting, &cloud_->advection, &cloud_->weather }) {
+                           &cloud_->history, &cloud_->cells, &cloud_->forms, &cloud_->field, &cloud_->density, &cloud_->lighting, &cloud_->advection, &cloud_->weather, &cloud_->planet, &cloud_->window }) {
         if (im->view) vkDestroyImageView(device_, im->view, nullptr);
         if (im->image) vmaDestroyImage(allocator_, im->image, im->alloc);
         *im = {};
     }
+    if (cloud_->planet_ubo) vmaDestroyBuffer(allocator_, cloud_->planet_ubo, cloud_->planet_ubo_alloc);
+    cloud_->planet_ubo = VK_NULL_HANDLE; cloud_->planet_ubo_alloc = nullptr;
     cloud_->pipeline = VK_NULL_HANDLE; cloud_->pipeline_layout = VK_NULL_HANDLE;
     cloud_->pool = VK_NULL_HANDLE; cloud_->set_layout = VK_NULL_HANDLE; cloud_->set = VK_NULL_HANDLE;
 }
@@ -598,8 +619,8 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         vkCmdDispatch(cmd, gx, gy, gz);
         barrier();
     };
-    enum : render::Mask { Shape=1, Detail=2, Field=4, Density=8, Light=16, Shadow=32, History=64, Sky=128, Advection=256, Weather=512, Raw=1024 };
-    render::Graph<8> graph;
+    enum : render::Mask { Shape=1, Detail=2, Field=4, Density=8, Light=16, Shadow=32, History=64, Sky=128, Advection=256, Weather=512, Raw=1024, Planet=2048, Window=4096 };
+    render::Graph<10> graph;
     render::Mask imports = 0;
     const bool lab = pc.params.z > 0.f;
     const bool rebake = cloud_->baked_form != int(pc.params.z) || cloud_->baked_erosion != pc.params3.w;
@@ -634,6 +655,10 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
             graph.add({"cloud_weather",Shape,Weather,9});
             cloud_->weather_cell = cell;
         } else imports |= Weather;
+        // The planet's weather: the storms of this moment, a strip of the globe's map (all of it at first), and the
+        // window round the eye, which has the site's weather in it.
+        graph.add({"cloud_planet",0,Planet,11});
+        graph.add({"cloud_window",Shape|Planet,Window,12});
         if (!lab || !rebake) imports |= Field;
         else graph.add({"cloud_form",0,Field,4});
         // The deformation lives in formation space, independent of the
@@ -641,22 +666,36 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         if (advect)
             graph.add({"cloud_advect",Field,Advection,8});
         else imports |= Advection;
-        graph.add({"cloud_shadow",Shape|Detail|Field|Advection|Weather,Shadow,3});
+        graph.add({"cloud_shadow",Shape|Detail|Field|Advection|Weather|Window,Shadow,3});
         barrier();
+        {   // (this frame's block goes in once the frame before has read it: the clouds are its only readers)
+            VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT,
+                                 VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT };
+            VkDependencyInfo di{}; di.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO; di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
+            vkCmdPipelineBarrier2(cmd, &di);
+            planet_weather::State now = env_->planet;
+            const auto q = glm::quat_cast(globe::frame_at(globe::current(), pc.eye.x, pc.eye.z));      // (the camera's own place)
+            now.eye = glm::vec4(float(q.x), float(q.y), float(q.z), float(q.w));
+            vkCmdUpdateBuffer(cmd, cloud_->planet_ubo, 0, sizeof(now), &now);
+            std::swap(mb.srcStageMask, mb.dstStageMask); std::swap(mb.srcAccessMask, mb.dstAccessMask);
+            vkCmdPipelineBarrier2(cmd, &di);
+        }
     } else {
-        imports = Shape | Detail | Field | Shadow | Advection | Weather;
+
+        imports = Shape | Detail | Field | Shadow | Advection | Weather | Planet | Window;
         // The local light cache may be one frame old only in slow motion.
         if (volume_active && update.light) {
-            graph.add({"cloud_density",Shape|Field|Advection|Weather,Density,5});
+            graph.add({"cloud_density",Shape|Field|Advection|Weather|Window,Density,5});
             graph.add({"cloud_light",Density,Light,6});
         } else imports |= Light;
         if (update.history) graph.add({"cloud_reproject",0,History,7});
         else imports |= History;
-        // With a history the rays go to a picture of their own, and the resolve makes the layer of the two.
-        graph.add({"cloud_view",Shape|Detail|Field|Light|History|Shadow|Advection|Weather,update.history ? Raw : Sky,2});
-        if (update.history) graph.add({"cloud_resolve",Raw|History,Sky,10});
+        // The rays go to a picture of their own; the resolve makes the finer layer of it and of the history.
+        graph.add({"cloud_view",Shape|Detail|Field|Light|History|Shadow|Advection|Weather|Planet|Window,Raw,2});
+        graph.add({"cloud_resolve",Raw|History,Sky,10});
     }
     const auto gx = (cloud_->w+7)/8, gy = (cloud_->h+7)/8;
+    const auto lx = (cloud_->layer_w+7)/8, ly = (cloud_->layer_h+7)/8;
     graph.record(imports, [&](const render::Pass& pass) {
         switch (pass.mode) {
         case 0: run(0,kShapeN/8,kShapeN/8,kShapeN); break;
@@ -676,10 +715,19 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         case 3:
             if (update.partial_shadow) pc.params2.x += 64.f;
             run(3,64,64,1); break;
-        case 10: run(10,gx,gy,1); break;
+        case 10: run(10,lx,ly,1); break;
         case 4: run(4,20,14,160); break;
         case 8: run(8,14,10,112); break;
         case 9: run(9,kWeatherN/8,kWeatherN/8,1); break;
+        case 11: {
+            const auto light = pc.light_col;
+            const bool all = cloud_->planet_row < 0;
+            pc.light_col.x = all ? 0.f : float(cloud_->planet_row);
+            run(11,kPlanetN/8,(all ? kPlanetN : kPlanetStrip)/8,1);
+            pc.light_col = light;
+            cloud_->planet_row = all ? 0 : (cloud_->planet_row + int(kPlanetStrip)) % int(kPlanetN);
+        } break;
+        case 12: run(12,kWindowN/8,kWindowN/8,1); break;
         case 5: case 6: run(float(pass.mode),16,5,128); break;
         case 7:
             // This pixel's ray through last frame's camera: columns 0, 1 and 2 make the ray one metre deep, column 3
@@ -692,7 +740,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
                 pc.inv_vp = glm::mat4(last * glm::dmat4(glm::dvec4(glm::dvec3(rays[0]) * double(deep), 0.), glm::dvec4(glm::dvec3(rays[1]) * double(deep), 0.),
                                                         glm::dvec4(glm::dvec3(rays[3]) * double(deep), 0.), glm::dvec4(glm::dvec3(fv.eye_pos), 1.)));
             }
-            run(7,gx,gy,1);
+            run(7,lx,ly,1);
             pc.inv_vp = fv.inv_vp;
             break;
         }
@@ -741,9 +789,12 @@ void VulkanEngine::ensure_cloud_target() {
         w = std::max(16u, uint32_t(double(w) * k));
         h = std::max(16u, uint32_t(double(h) * k));
     }
-    if (w == cloud_->w && h == cloud_->h) return;
+    // The layer itself: twice as many points a side, no more than the picture it is laid into (clouds.comp resolve).
+    const double finer = std::clamp(std::min(double(render_extent_.width) / w, std::sqrt(1.5 * budget / (double(w) * h))), 1.0, 2.0);
+    const uint32_t lw = uint32_t(w * finer), lh = uint32_t(h * finer);
+    if (w == cloud_->w && h == cloud_->h && lw == cloud_->layer_w && lh == cloud_->layer_h) return;
     wait_gpu_frames_idle();
-    auto resize = [&](AtmoImage& target, uint32_t binding, VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT) {
+    auto resize = [&](AtmoImage& target, uint32_t binding, uint32_t w, uint32_t h, VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT) {
         if (target.view) vkDestroyImageView(device_, target.view, nullptr);
         if (target.image) vmaDestroyImage(allocator_, target.image, target.alloc);
         target = {};
@@ -779,15 +830,20 @@ void VulkanEngine::ensure_cloud_target() {
         wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         wr.pImageInfo = &ii;
         vkUpdateDescriptorSets(device_, 1, &wr, 0, nullptr);
+        if (binding == 5) {      // (the layer is also read with a filter)
+            ii.sampler = atmo_->sampler; wr.dstBinding = 29; wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            vkUpdateDescriptorSets(device_, 1, &wr, 0, nullptr);
+        }
     };
-    resize(cloud_->img,5);
-    resize(cloud_->history,17);
-    resize(cloud_->raw,23);
-    resize(cloud_->near_map,22,VK_FORMAT_R16_SFLOAT);
+    resize(cloud_->img,5,lw,lh);
+    resize(cloud_->history,17,lw,lh);
+    resize(cloud_->raw,23,w,h);
+    resize(cloud_->near_map,22,w,h,VK_FORMAT_R16_SFLOAT);
+    cloud_->layer_w = lw; cloud_->layer_h = lh;
     cloud_->last_chart = ~0u;
     cloud_->w = w; cloud_->h = h;
     rewrite_compose_image_bindings();     // compose / sky fill sample it (binding 8)
-    log::infof("[clouds] layer %ux%u (render extent %ux%u)", w, h, render_extent_.width, render_extent_.height);
+    log::infof("[clouds] rays %ux%u, layer %ux%u (render extent %ux%u)", w, h, lw, lh, render_extent_.width, render_extent_.height);
 }
 
 void VulkanEngine::destroy_atmosphere() {

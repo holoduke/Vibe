@@ -14,6 +14,7 @@
 //
 // VIBE_NO_GARDEN=1: none. VIBE_LOG_GARDEN=1: every plant in the log.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/state/garden.h"
 #include "engine/world_props.h"
 #include "engine/log.h"
@@ -24,42 +25,42 @@
 
 namespace vibe {
 
-bool VulkanEngine::garden_line(const char* line, glm::vec3 base) {
+bool TownLifeSys::garden_line(const char* line, glm::vec3 base) {
     if (line[0] != 'p') return false;                  // (planter / pot / plant: the rest of a .col file goes by)
-    if (!garden_) garden_ = new GardenState();
-    const size_t old = garden_->spots.size();
-    if (!garden::parse_line(line, base, garden_->spots)) return false;
+    if (!eng.garden_) eng.garden_ = new GardenState();
+    const size_t old = eng.garden_->spots.size();
+    if (!garden::parse_line(line, base, eng.garden_->spots)) return false;
     // During startup these spots go into the ordinary placement. After that,
     // a sidecar only dirties its own instances, bounds and shadow candidates.
-    if (!garden_->late.ready() || std::getenv("VIBE_NO_GARDEN")) return true;
-    const auto first = garden_->late.claim(garden_->spots.size() - old);
+    if (!eng.garden_->late.ready() || std::getenv("VIBE_NO_GARDEN")) return true;
+    const auto first = eng.garden_->late.claim(eng.garden_->spots.size() - old);
     if (first == UINT32_MAX) {
-        veg_replant_request_ = true; // overflow is rare, and a rebuild keeps all the spots
+        eng.veg_replant_request_ = true; // overflow is rare, and a rebuild keeps all the spots
         return true;
     }
-    for (size_t i = old; i < garden_->spots.size(); ++i) {
+    for (size_t i = old; i < eng.garden_->spots.size(); ++i) {
         const auto index = first + uint32_t(i-old);
-        if (!garden_instance(garden_->spots[i], veg_inst_cpu_[index])) continue;
-        touch_veg_instance(index);
-        veg_rt_valid_ = false;
+        if (!garden_instance(eng.garden_->spots[i], eng.veg_inst_cpu_[index])) continue;
+        eng.touch_veg_instance(index);
+        eng.veg_rt_valid_ = false;
     }
     return true;
 }
 
 // One plant as a vegetation instance (what garden_instances does for each of home's; a far package's planting asks it
 // plant by plant: veg_stream.cpp wv_plants_set). False: no archetype of its kind.
-bool VulkanEngine::garden_instance(const garden::Spot& s, VegInstance& vi) const {
+bool TownLifeSys::garden_instance(const garden::Spot& s, VegInstance& vi) const {
     if (s.kind < 0 || s.kind >= garden::kKinds || std::getenv("VIBE_NO_GARDEN")) return false;
     int a = -1, a0 = -1;
-    for (size_t i = 0; i < veg_arch_.size(); ++i) {
-        const VegArchetype& A = veg_arch_[i];
+    for (size_t i = 0; i < eng.veg_arch_.size(); ++i) {
+        const VegArchetype& A = eng.veg_arch_[i];
         if (A.garden != s.kind) continue;
         if (A.garden_variant == (s.variant & 1)) a = int(i);
         if (A.garden_variant == 0) a0 = int(i);
     }
     if (a < 0) a = a0;
     if (a < 0) return false;
-    const VegArchetype& A = veg_arch_[size_t(a)];
+    const VegArchetype& A = eng.veg_arch_[size_t(a)];
     const float gh = std::max(A.garden_h, 0.05f);
     float sc = s.height / gh, ysq = 1.0f;
     if (s.width > 0.0f && A.garden_w > 0.0f) {
@@ -74,23 +75,23 @@ bool VulkanEngine::garden_instance(const garden::Spot& s, VegInstance& vi) const
     return true;
 }
 
-void VulkanEngine::garden_instances(std::vector<VegInstance>& out) const {
-    if (!garden_ || garden_->spots.empty() || std::getenv("VIBE_NO_GARDEN")) return;
+void TownLifeSys::garden_instances(std::vector<VegInstance>& out) const {
+    if (!eng.garden_ || eng.garden_->spots.empty() || std::getenv("VIBE_NO_GARDEN")) return;
     int arch[garden::kKinds][garden::kVariants];
     for (auto& k : arch) for (int& v : k) v = -1;
-    for (size_t a = 0; a < veg_arch_.size(); ++a) {
-        const VegArchetype& A = veg_arch_[a];
+    for (size_t a = 0; a < eng.veg_arch_.size(); ++a) {
+        const VegArchetype& A = eng.veg_arch_[a];
         if (A.garden >= 0 && A.garden < garden::kKinds && A.garden_variant >= 0 && A.garden_variant < garden::kVariants)
             arch[A.garden][A.garden_variant] = int(a);
     }
     const bool log_each = std::getenv("VIBE_LOG_GARDEN") != nullptr;
     int n = 0, per_kind[garden::kKinds] = {};
-    for (const garden::Spot& s : garden_->spots) {
+    for (const garden::Spot& s : eng.garden_->spots) {
         if (s.kind < 0 || s.kind >= garden::kKinds) continue;
         int a = arch[s.kind][s.variant & 1];
         if (a < 0) a = arch[s.kind][0];
         if (a < 0) continue;
-        const VegArchetype& A = veg_arch_[size_t(a)];
+        const VegArchetype& A = eng.veg_arch_[size_t(a)];
         const float gh = std::max(A.garden_h, 0.05f);
         float sc = s.height / gh, ysq = 1.0f;
         if (s.width > 0.0f && A.garden_w > 0.0f) {      // a shrub: as wide as asked, as tall as asked
@@ -114,9 +115,9 @@ void VulkanEngine::garden_instances(std::vector<VegInstance>& out) const {
                n, per_kind[0], per_kind[1], per_kind[2], per_kind[3], per_kind[4], per_kind[5], per_kind[6], per_kind[7], per_kind[8]);
 }
 
-void VulkanEngine::garden_destroy() {
-    delete garden_;
-    garden_ = nullptr;
+void TownLifeSys::garden_destroy() {
+    delete eng.garden_;
+    eng.garden_ = nullptr;
 }
 
 }  // namespace vibe

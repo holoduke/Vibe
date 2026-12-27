@@ -3,6 +3,15 @@
 // for captures, and the --scene teleport. run() calls loop_test_input first in a loop turn
 // (game_loop.cpp has the rest: keys, weapons, simulation, upkeep).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/animlab.h"   // (animlab_active: the lab moves the player itself)
 #include "engine/globe.h"
@@ -110,9 +119,9 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             in.fire = true;
             in.fire_held = true;
         }
-        resi_test_walk(in);                // (residential.cpp: VIBE_TEST_RESI_WALK walks the player through Shoreside's houses)
-        npc_test_input(in);                // (npc_world.cpp: VIBE_TEST_NPC_SHOOT aims at somebody of the NPC world and fires)
-        animlab_input(in);                 // (player/animlab.cpp: the animation lab's keys and its scripted scenarios)
+        sys<SitesSys>().resi_test_walk(in);                // (residential.cpp: VIBE_TEST_RESI_WALK walks the player through Shoreside's houses)
+        sys<InjurySys>().npc_test_input(in);                // (npc_world.cpp: VIBE_TEST_NPC_SHOOT aims at somebody of the NPC world and fires)
+        sys<BodySys>().animlab_input(in);                 // (player/animlab.cpp: the animation lab's keys and its scripted scenarios)
         // VIBE_TEST_MOVE=1: real movement keys on a 9 s loop (forward with a jump, sprint,
         // strafe, back, a turning arc) - an unattended player for watching animation and
         // netcode from a second instance.
@@ -202,7 +211,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
         if (static const char* ds = std::getenv("VIBE_DUMP_SOLIDS"); ds && frame_number_ > 0 && frame_number_ % 500 == 0 && globe::current().home) {
             if (FILE* fp = std::fopen((std::string(ds) + "_" + std::to_string(frame_number_) + ".txt").c_str(), "w")) {
                 for (const collision::AABB& b : world_.aabbs) std::fprintf(fp, "L %.3f %.3f %.3f %.3f %.3f %.3f\n", b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
-                for (const collision::AABB& b : pkg_colliders_own()) std::fprintf(fp, "P %.3f %.3f %.3f %.3f %.3f %.3f\n", b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+                for (const collision::AABB& b : sys<PackagesSys>().pkg_colliders_own()) std::fprintf(fp, "P %.3f %.3f %.3f %.3f %.3f %.3f\n", b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
                 for (const auto& d : drive_pads_) std::fprintf(fp, "D %.3f %.3f %.3f %.3f %.3f %.3f\n", d.x0, d.z0, d.x1, d.z1, d.h0, d.h1);
                 for (const glm::vec4& c : home_grass_cuts_) std::fprintf(fp, "G %.3f %.3f %.3f %.3f\n", c.x, c.y, c.z, c.w);
                 for (const glm::vec3& l : lamp_lights_) std::fprintf(fp, "A %.3f %.3f %.3f\n", l.x, l.y, l.z);
@@ -365,7 +374,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 for (const collision::AABB& a : world_.aabbs)
                     if (x >= a.min.x && x <= a.max.x && z >= a.min.z && z <= a.max.z && a.max.y < ter + 1.5f) box = std::max(box, a.max.y);
                 log::infof("[feet] %s (%.1f, %.1f): feet %.3f  terrain %.3f  pad %.3f  collider top %.3f  people_ground %.3f  car_ground %.3f",
-                           what, double(x), double(z), double(feet), double(ter), double(pad), double(box), double(people_ground(x, z)), double(car_ground(x, z)));
+                           what, double(x), double(z), double(feet), double(ter), double(pad), double(box), double(sys<CarGroundSys>().people_ground(x, z)), double(sys<CarGroundSys>().car_ground(x, z)));
             };
             probe("player", player_.position.x, player_.position.z, player_.position.y - game::Player::kHalfExtents.y);
             // VIBE_FEET_PADS=1: once, every paved pad of the world at five points (its middle and 1 m in from its
@@ -381,7 +390,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                     for (const glm::vec2& q : pts) {
                         const float top = glm::mix(p.h0, p.h1, glm::clamp((q.x - p.x0) / std::max(p.x1 - p.x0, 0.01f), 0.0f, 1.0f));
                         float stand = std::max(sample_terrain_height(q.x, q.y), sloped_pad_top(drive_pads_, q.x, q.y));      // (the player's floor: game_loop.cpp ground_at)
-                        const std::vector<collision::AABB>* sets[2] = { &world_.aabbs, &pkg_colliders() };      // (the airfield's are a place package's)
+                        const std::vector<collision::AABB>* sets[2] = { &world_.aabbs, &sys<PackagesSys>().pkg_colliders() };      // (the airfield's are a place package's)
                         for (const std::vector<collision::AABB>* set : sets)
                             for (const collision::AABB& a : *set)
                                 if (q.x >= a.min.x && q.x <= a.max.x && q.y >= a.min.z && q.y <= a.max.z && a.max.y < top + 0.3f) stand = std::max(stand, a.max.y);
@@ -416,9 +425,9 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             f = glm::normalize(f + glm::vec3(1e-4f));
             glm::vec3 p = player_.eye_position() + f * static_cast<float>(std::atof(test_boom));
             p.y = std::max(sample_terrain_height(p.x, p.z), rt_.water_level);
-            spawn_explosion(p, 1.0f, true);
+            sys<SmokeSys>().spawn_explosion(p, 1.0f, true);
         }
-        join_shots_tick();      // (VIBE_JOIN_SHOTS: the held camera goes round the road joins - join_shots.cpp)
+        sys<PackagesSys>().join_shots_tick();      // (VIBE_JOIN_SHOTS: the held camera goes round the road joins - join_shots.cpp)
         if (test_hold && !drop) {
             if (!hold_init) {
                 hold_pos = player_.position; hold_init = true;
@@ -571,7 +580,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 static uint64_t vclock = 0, vwaited = 0;
                 // (... and while the hit pass is (terrain_water_pass_ready): without it the ground is drawn by the plain march - a
                 //  run's pictures had none of the hit pass's work; never more than 30 000 frames, so a path without it cannot hang)
-                const bool vready = !terrain_shaders_compiling() && (terrain_water_pass_ready(false) || vwaited > 30000);
+                const bool vready = !terrain_shaders_compiling() && (sys<WaterSys>().terrain_water_pass_ready(false) || vwaited > 30000);
                 if (!views_wait || vready) ++vclock; else ++vwaited;
                 // VIBE_TEST_VIEWS_SHOT=<path.png>: a picture of each view, 20 frames before it ends (<path>_<n>.png)
                 if (static const char* vs = std::getenv("VIBE_TEST_VIEWS_SHOT"); vs && at >= 0 && at < int(list.size()) &&
@@ -597,9 +606,9 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                             if (e[2] >= 0.0f) { rt_.weather_enabled = true; rt_.weather_preset = int(e[2]); }
                         }
                         if (size_t(at) < home_view.size() && home_view[size_t(at)]) {
-                            if (!globe::current().home) globe_go_home();
+                            if (!globe::current().home) sys<RocketSys>().globe_go_home();
                             player_.position = hold_pos; player_.yaw = q[3]; player_.pitch = q[4];
-                            if (std::hypot(double(q[0]), double(q[2])) > globe::kHomeNear) { GlobeChartRef nw; nw.c = globe::near_chart(globe::current(), double(q[0]), double(q[2])); globe_enter(nw); }
+                            if (std::hypot(double(q[0]), double(q[2])) > globe::kHomeNear) { GlobeChartRef nw; nw.c = globe::near_chart(globe::current(), double(q[0]), double(q[2])); sys<RocketSys>().globe_enter(nw); }
                             hold_pos = player_.position;
                             log::infof("[test] view %d: home (%.0f, %.0f) is (%.1f, %.1f) in the chart", at, double(q[0]), double(q[2]), double(hold_pos.x), double(hold_pos.z));
                         }
@@ -675,7 +684,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             //  then (pilot.cpp pilot_after); pinned here it heard the flown aircraft from where it was
             //  boarded, kilometres off. On leaving it the hold takes the place the player was set down.)
             static bool held_pilot = false;
-            if (pilot_plane()) held_pilot = true;
+            if (sys<PilotSys>().pilot_plane()) held_pilot = true;
             else {
                 if (held_pilot) { hold_pos = player_.position; held_pilot = false; }
                 player_.position = hold_pos;

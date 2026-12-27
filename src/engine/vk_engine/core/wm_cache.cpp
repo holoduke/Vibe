@@ -18,6 +18,8 @@
 // A picture is drawn again when the camera has moved on from its middle (1 km / 1.9 km), or
 // the chart's mapping has changed. VIBE_LOG_WM_CACHE=1 logs each drawing.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/car_lamps.h"
+#include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_initializers.h"
@@ -134,9 +136,9 @@ void VulkanEngine::wm_cache_plan(SceneUBO& data) {
     }
     data.wm_cache  = glm::vec4(wm_cache_org_[0].x, wm_cache_org_[0].y, 1.0f / kWmTexel[0], float(kWmN[0]));
     data.wm_cache1 = glm::vec4(wm_cache_org_[1].x, wm_cache_org_[1].y, 1.0f / kWmTexel[1], float(kWmN[1]));
-    jeep_grass_press(data.car_press);
-    jeep_snow_fill(data.car_snow);              // (the snow each car still carries: jeep.cpp)
-    data.car_flex = jeep_flex();                // (the driven car's live twist and bend: jeep.cpp)
+    sys<CarLampsSys>().jeep_grass_press(data.car_press);
+    sys<CarLampsSys>().jeep_snow_fill(data.car_snow);              // (the snow each car still carries: jeep.cpp)
+    data.car_flex = sys<CarCrashSys>().jeep_flex();                // (the driven car's live twist and bend: jeep.cpp)
 }
 
 void VulkanEngine::wm_cache_bake(VkCommandBuffer cmd) {
