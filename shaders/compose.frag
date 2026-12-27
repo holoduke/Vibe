@@ -1272,6 +1272,9 @@ void main() {
                 // atmosphere. Use the common global curve across the join
                 // and restore local contrast gradually on either side.
                 float join = wf * (1.-smoothstep(1.05,1.85,range)) * smoothstep(220.,1200.,alt_m);
+                // (with a cloud before both sides there is no join to see: inside a dark deck the band without local contrast was
+                //  itself the line along the horizon)
+                if (join > 0. && pc.atmo.x > 1.5 && alt_m > u_exposure.misc2.x) join *= 1. - clamp(textureLod(u_clouds, uvp, 0.).a, 0., 1.);
                 ltm_strength *= 1.-join;
                 // At the last terrain texel, upscaled coverage can say
                 // pure sky while one depth tap still belongs to the dark
