@@ -297,23 +297,32 @@ struct Quarry::Impl {
     }
     // ITS THREE-POINT TURN IS ITS GROUND as well (npc/park_director.h, 2026-12-27): right across the road and back. It asks for it where it
     // stands, and begins when nobody is on it or nearly there. (It turned in front of whoever came: a car drove up to its flank while it was
-    // backing, and the two stood wedged with the road behind them.)
-    std::vector<ParkDirector::Step> turn_ground(const Lorry& L) const {
-        std::vector<glm::vec3> leg[3]; turn_legs(L, leg[0], leg[1], leg[2]);
+    // backing, and the two stood wedged with the road behind them.) The way on belongs to it until the lorry is straight in its lane:
+    // given up 14 m along, it stood across the road still, and a police car drove into the gap.
+    static float turned_by(const Drive& D) {      // metres along its new way until its tail is out of the turn
+        float to = 14.0f;
+        for (const glm::vec2& t : D.turns) if (t.x < to + ParkDirector::kAsk) to = std::max(to, t.y + 2.0f * kHalfL);
+        return std::min(to, D.length());
+    }
+    std::vector<ParkDirector::Step> turn_ground(Lorry L, bool home) {
+        if (home) plan_turn_home(L); else plan_turn_haul(L);
         std::vector<ParkDirector::Step> out;
-        for (int k = 0; k < 3; ++k)
-            for (size_t i = 1; i < leg[k].size(); i += 2) {
-                const glm::vec2 d = glm::normalize(xz(leg[k][i]) - xz(leg[k][i - 1])) * (k == 1 ? -1.0f : 1.0f);
-                out.push_back({ vs_box(0, leg[k][i], yaw_of(d), kHalfL + ParkDirector::kRoom, kHalfW + ParkDirector::kRoom), k < 2 ? 0.0f : 1.0f + 0.5f * float(i) });
+        const auto along = [&](const Drive& D, float to, bool last) {
+            for (float x = 1.0f; x <= to; x += 1.0f) {
+                glm::vec2 q; float y;
+                if (way_at(D, x, 0.0f, q, y)) out.push_back({ vs_box(0, glm::vec3(q.x, D.point(x).y, q.y), y, kHalfL + ParkDirector::kRoom, kHalfW + ParkDirector::kRoom), last ? 1.0f + x : 0.0f });
             }
+        };
+        along(L.drv, L.drv.length(), false);
+        for (size_t i = 0; i < L.next.size(); ++i) { const bool last = i + 1 == L.next.size(); along(L.next[i], last ? turned_by(L.next[i]) : L.next[i].length(), last); }
         return out;
     }
-    bool may_turn(Lorry& L) {
+    bool may_turn(Lorry& L, bool home) {
         if (space) {
-            space->director().ask(key_of(L), 0.0f, [&] { return turn_ground(L); }, false, true);
+            space->director().ask(key_of(L), 0.0f, [&] { return turn_ground(L, home); }, false, true);
             if (!space->director().set(key_of(L)) && (L.turn_wait += kDt) < kTurnWait) return false;
         }
-        if (space) space->director().moving(key_of(L), 0.0f, [&] { return turn_ground(L); });
+        if (space) space->director().moving(key_of(L), 0.0f, [&] { return turn_ground(L, home); });
         L.turn_wait = 0.0f; L.turning = true;
         return true;
     }
@@ -321,7 +330,7 @@ struct Quarry::Impl {
     void hold_turn(Lorry& L) {
         if (!L.turning || !space) return;
         const float on = L.next.empty() ? 1.0f + L.drv.at : 0.0f;
-        if (on > 14.0f || L.taken > 0.0f || !space->director().find(key_of(L))) { L.turning = false; space->director().release(key_of(L)); return; }
+        if (on > 1.0f + turned_by(L.drv) || L.taken > 0.0f || !space->director().find(key_of(L))) { L.turning = false; space->director().release(key_of(L)); return; }
         space->director().moving(key_of(L), on, [&] { return std::vector<ParkDirector::Step>{}; });
     }
     // Weigh: from the loading bay to the weighbridge.
@@ -381,6 +390,25 @@ struct Quarry::Impl {
         }
         return lim;
     }
+    // TWO FOR THE SAME DROP: the second waits on the shoulder, so far before it that the first can tip and turn. (It stood close behind it, in the
+    // very ground that one needed to turn, and both waited: the road behind them as well.) `waits`: it is held so.
+    float drop_limit(const Lorry& A, bool& waits) const {
+        waits = false;
+        if (A.phase != Phase::Haul || !A.next.empty() || A.load < 0.05f || A.stranded) return 1e9f;
+        const glm::vec2 end = xz(A.drv.p.back());
+        const float left = A.drv.length() - A.drv.at;
+        if (left > 200.0f) return 1e9f;
+        for (const Lorry& B : fleet) {
+            if (&B == &A || B.taken > 0.0f) continue;
+            const float d = glm::distance(xz(B.pos), end);
+            const bool first = B.phase == Phase::Haul && B.next.empty() && glm::distance(xz(B.drv.p.back()), end) < 12.0f && B.drv.length() - B.drv.at < left;
+            if (!first && !(B.phase == Phase::Tip && d < 12.0f) && !(B.turning && d < 40.0f)) continue;
+            waits = left < kDropRoom + 25.0f;
+            return std::sqrt(2.0f * kBrake * 0.8f * std::max(left - kDropRoom, 0.0f));
+        }
+        return 1e9f;
+    }
+    static constexpr float kDropRoom = 45.0f;     // m before its drop
     // MEETING ON A ONE-LANE ROAD: two lorries on one, coming at each other within 90 m. The empty one (or, both
     // alike, the one with the higher number) stops where it is - on its own shoulder - until the other is past;
     // the other goes by at walking pace once they are within 35 m.
@@ -459,6 +487,8 @@ struct Quarry::Impl {
         Drive& D = L.drv;
         if (D.p.size() < 2) { L.speed = 0.0f; return; }
         float vmax = std::min({ D.limit(D.at + std::abs(L.speed) * 0.5f), D.reverse ? 1e9f : follow_limit(L), meet_limit(L) });
+        bool for_drop = false;
+        vmax = std::min(vmax, drop_limit(L, for_drop));
         const float v0 = std::abs(L.speed);
         bool follows = false;
         if (space && !D.reverse) {
@@ -591,10 +621,21 @@ struct Quarry::Impl {
                 else if (before < stops) director.moving(key_of(L), -before, ground);
                 break;
             }
+            // ... and somebody else's turn is his: it stops before it, as everybody does. (The next lorry for the same place drove up into the middle of
+            //  the turn of the one before it, and the two stood across the road.)
+            if (!D.reverse && !in_turn && !L.turning && space->director().anything_near(me.c, 12.0f + v0 * v0 / (2.0f * kBrake))) {
+                ParkDirector::Mind mind{ 1e9f };      // (on the road nobody waits out of courtesy)
+                const float room = space->director().drive(mind, me, 8.0f + v0 * v0 / (2.0f * kBrake), 1e9f, kDt, *space, [&](float d) {
+                    glm::vec2 q = me.c; float y = L.yaw;
+                    way_at(D, std::min(D.at + d, D.length()), L.lat, q, y);
+                    return vs_box(me.key, glm::vec3(q.x, L.pos.y, q.y), y, kHalfL, kHalfW);
+                });
+                if (room < 1e8f) vmax = std::min(vmax, std::sqrt(2.0f * kBrake * 0.8f * std::max(room - 0.5f, 0.0f)));
+            }
             // (a siren behind on its way, or coming toward it: to the shoulder, slowly; stopped when it is close)
             //  (not stopped while still in its way, nor for a siren that itself stands: npc/commute.cpp A SIREN)
             const bool narrow = D.narrow_at(D.at) || in_yard(L.pos);
-            L.lat_to = sd > 0.0f && !narrow ? 1.1f : 0.0f;
+            L.lat_to = (sd > 0.0f || for_drop) && !narrow ? 1.1f : 0.0f;
             const bool stop = !passing && !in_turn && siren_speed > 1.0f && !space->in_way(key_of(L)) && (narrow || std::abs(L.lat - L.lat_to) < 0.15f);
             if (sd > 0.0f) vmax = std::min(vmax, sd < 45.0f && stop ? 0.0f : 4.0f);
             if (L.pass_until > D.at) L.lat_to = L.pass_lat;      // (round a hole)
@@ -704,7 +745,7 @@ struct Quarry::Impl {
         // and round again - by then the road may be open. Not on a one-lane road nor in the yard: there it waits (and
         // is put back in the yard once nobody sees it, as a stranded lorry is).
         if ((L.phase == Phase::In || L.phase == Phase::Haul) && (L.hole_t > kHoleWait || L.turn_now) && L.next.empty() && !L.drv.reverse && !L.drv.narrow_at(L.drv.at) && !in_yard(L.pos)) {
-            if (!may_turn(L)) { L.speed = 0.0f; publish(L); return; }
+            if (!may_turn(L, L.phase == Phase::Haul)) { L.speed = 0.0f; publish(L); return; }
             if (L.turn_now) ++turned_early;
             L.hole_t = 0.0f; L.cl_ahead = false; L.turn_now = false; L.cl_look = 3.0f; L.pass_until = -1.0f; L.lat_to = 0.0f; ++turned_away;
             if (L.phase == Phase::Haul) { plan_turn_home(L); set_phase(L, Phase::In); }
@@ -769,7 +810,7 @@ struct Quarry::Impl {
             if (L.drv.done()) {
                 if (!L.next.empty()) { if (L.t > 1.0f) { L.drv = L.next.front(); L.next.erase(L.next.begin()); L.t = 0.0f; } break; }      // (the legs of a turn away)
                 if (L.stranded) { strand_wait(L); break; }
-                if (L.load < 0.05f && !may_turn(L)) break;
+                if (L.load < 0.05f && !may_turn(L, true)) break;
                 if (L.load < 0.05f) { plan_turn_home(L); set_phase(L, Phase::In); }      // (it came empty - turned away on its way in: nothing to tip)
                 else set_phase(L, Phase::Tip);
             } else if (!L.next.empty()) L.t = 0.0f;
@@ -778,7 +819,7 @@ struct Quarry::Impl {
             L.speed = 0.0f;
             L.tip = L.t < 6.0f ? L.t / 6.0f : L.t < 14.0f ? 1.0f : std::max(0.0f, 1.0f - (L.t - 14.0f) / 8.0f);
             if (L.t > 6.0f) L.load = std::max(0.0f, 1.0f - (L.t - 6.0f) / 8.0f);
-            if (L.t >= kTipT && may_turn(L)) {
+            if (L.t >= kTipT && may_turn(L, true)) {
                 L.tip = 0.0f; L.load = 0.0f; ++tipped;
                 L.drop = (L.drop + 1) % int(std::max<size_t>(site.drops.size(), 1));
                 plan_turn_home(L); set_phase(L, Phase::In);

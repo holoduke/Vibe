@@ -102,6 +102,7 @@ public:
     // increasing s, half length and width.
     struct OnCourse { float s, goff, v, hl, hw; int key; };
     void on_course(std::vector<OnCourse>& out) const;
+    const std::vector<float>& mouths() const;      // where other roads meet the course: metres along it
     // ... and its cars on the lanes that leave the course or join it (a turn in, a turn out - npc_world.cpp), while
     // they are within reach of it: where they are, which way they face, how fast, and the course's metres near them (a
     // hint for finding them on it, -1: none). The world's traffic did not know them: a southbound car drove up to a car

@@ -152,6 +152,13 @@ class ParkDirector {
         g.quiet = 0.0f; g.given = g.moving = true; g.driven = driven;
         std::erase_if(g.sweep, [&](const Step& p) { return p.s < driven - 0.5f; });
     }
+    // He would go this moment, `driven` metres on - over a road, in a gap he has seen: it is his at once, unless some of it is another's.
+    template <class Make> bool go(uint32_t key, float driven, Make&& make) {
+        Ground& g = at(key, make); g.yields = true; g.driven = driven;
+        if (!g.moving && touches_given(g)) { release(key); return false; }
+        moving(key, driven, make);
+        return true;
+    }
     bool set(uint32_t key) const { const Ground* g = find(key); return g && g->given && (g->moving || g->unused > kSet); }
     void release(uint32_t key) { std::erase_if(grounds_, [&](const Ground& g) { return g.key == key; }); }
 
@@ -351,9 +358,10 @@ class ParkDirector {
     }
     // WHO GOES AHEAD OF HIM where two ways meet - the same way, and already some metres on - he follows, as in any queue; he does not wait
     // until the place is empty (that let six cars a minute out of the hotel's car park).
+    // The same for who turns round in the road: a car that drives away along his new way is no hindrance.
     // (`left`: metres until he is over it)
     static bool ahead(const Ground& g, const VBox& o, glm::vec2 dir, float left) {
-        if (!g.yields || g.sweep.empty() || glm::dot(dir, g.sweep.back().box.fwd()) < 0.8f || glm::dot(o.c - g.c, dir) < 0.0f) return false;
+        if (!(g.yields || g.backs) || g.sweep.empty() || glm::dot(dir, g.sweep.back().box.fwd()) < 0.8f || glm::dot(o.c - g.c, dir) < 0.0f) return false;
         for (const Step& s : g.sweep) if (s.s - std::max(g.driven, 0.0f) < kHead + left && vs_gap(s.box, o) < 0.0f) return false;
         return true;
     }

@@ -474,6 +474,12 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
     secs += 3.0f;                                              // (out, and back in)
     if (secs > (hole ? 45.0f : 18.0f)) return false;
     const float travel = 0.5f * (me_v + v_pass) * std::min(secs, t_a) + v_pass * std::max(secs - t_a, 0.0f);
+    // ---- not where a side road comes out (2026-12-27, months of traffic: one overtook a car that slowed to turn in at the party centre, met
+    //      another that turned out of it, and the two stood nose to nose for 24 minutes)
+    if (!c.siren && commute)
+        for (const float m : commute->mouths())
+            if (const float d = sdiff(m, c.s) * float(c.dir); d > -8.0f && d < travel + 25.0f)
+                for (int i = 0; i < n; ++i) if (!line[i]->forgood && !line[i]->hole) return false;
     // ---- not where the lights are (2026-12-27: who had stood behind another at the red light set out to overtake him as he drove off, and
     //      stood nose to nose with one that turned out of the side road). Round what stands there for good: yes
     if (!c.siren && lights_ahead(c) < travel + 20.0f)

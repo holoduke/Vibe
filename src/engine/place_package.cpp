@@ -112,7 +112,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             p.slab = true;
         } else if (kw == "version") {
             if (!(ls >> p.version) || p.version < 0) return fail("version <n>");
-        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "tex" || kw == "doors" || kw == "shelf" || kw == "lights") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
+        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "tex" || kw == "doors" || kw == "shelf" || kw == "lights" || kw == "traffic") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
             std::string f;
             if (!(ls >> f) || !path_ok(f)) return fail(kw + " <file inside the package>");
             if (kw == "places") { if (!p.places.empty()) return fail("one places file"); p.places = f; }
@@ -598,6 +598,7 @@ void record_of(const Package& p, Record& r) {
     r.places_text.clear(); r.roads_text.clear(); r.places_file.clear(); r.roads_file.clear();
     if (!p.places.empty()) { const res::Blob b = res::read("file:" + p.root + "/" + p.places); if (b.ok) { r.places_text = std::string(b.text()); r.places_file = p.places; } }
     if (const std::string f = p.file_of("roads"); !f.empty()) { const res::Blob b = res::read("file:" + p.root + "/" + f); if (b.ok) { r.roads_text = std::string(b.text()); r.roads_file = f; } }
+    r.traffic_file = p.file_of("traffic");
     r.far_files.clear();
     for (const auto& d:p.designs) if (!d.skyline.empty()) r.far_files.push_back(d.skyline);
     if (!p.levels.empty() && !p.implicit)
@@ -754,6 +755,7 @@ bool write_index(const std::string& places_folder, size_t* count, std::string* e
         // (`far <file>,..` after the fifteen fields, 2026-12-10: the stand-in's files - a reader of before skips it)
         std::string far_s;
         for (const std::string& f : r.far_files) if (f.find_first_of(" ,") == std::string::npos) far_s += (far_s.empty() ? " far " : ",") + f;
+        if (!r.traffic_file.empty()) far_s += (far_s.empty() ? " far - traffic " : " traffic ") + r.traffic_file;
         char line[1400];
         std::snprintf(line, sizeof(line), "package %s %d %s %.3f %d %.3f %.3f %.3f %.3f %d %zu %zu %016llx %s %s%s\n", r.id.c_str(), r.version, name.c_str(), double(r.reach), r.has_box ? 1 : 0,
                       double(r.box.x), double(r.box.y), double(r.box.z), double(r.box.w), r.doors ? 1 : 0, r.places_text.size(), r.roads_text.size(),
@@ -796,6 +798,7 @@ bool read_index(const std::string& file, const std::string& places_folder, std::
         if (fa != std::string::npos && line.compare(fa, 4, "far ") == 0) {
             std::string list = line.substr(fa + 4);
             while (!list.empty() && (list.back() == char(13) || list.back() == char(32))) list.pop_back();
+            if (const size_t tr = list.find(" traffic "); tr != std::string::npos) { r.traffic_file = list.substr(tr + 9); list.resize(tr); if (list == "-") list.clear(); }
             for (size_t s = 0; s <= list.size();) { const size_t c = list.find(char(44), s); const std::string f = list.substr(s, c == std::string::npos ? std::string::npos : c - s); if (!f.empty()) r.far_files.push_back(f); if (c == std::string::npos) break; s = c + 1; }
         }
         r.places_text = std::string(t.substr(a, np)); a += np + 1;

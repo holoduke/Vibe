@@ -1,0 +1,19 @@
+vibe-traffic 1
+# THE HOSPITAL'S CAR PARK (engine/place_traffic.h; its rows: tools/hospital/make_hospital.py ground())
+name the hospital
+for visit
+open 8 20.5
+stay 160 420
+staff 12 medic nights
+road hospital 1.75 speed 11
+from south
+level 0.02
+# in through the opening on its west side, west along the front, down the end, east between the first two rows, up the other end and back out:
+# no two of its ways cross. (both a little to the north of their lanes on the drive: the turn out needs the room)
+way round 5 : in 68 -4 40.2 -4 40.2 10.2 r4.5 -71.8 10.2 -71.8 24.75 71.8 24.75 71.8 10.2 r5.3 47.6 10.2 r5.3 47.6 -0.5 68 -0.5 out
+# between the rows opposite the doors, over the plaza and in
+walk : -43.75 24.75  -43.75 9  -44.3 7 y0.18 -44.3 4  -44.3 -9.5  -44.3 -14
+take -68 17 -12 32
+clear 67.3 12 70.1 22
+clear -70.1 12 -67.3 22
+clear -45.1 12 -42.4 22

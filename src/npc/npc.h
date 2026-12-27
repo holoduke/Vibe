@@ -34,6 +34,7 @@
 #include "npc/unease.h"
 #include "npc/pedestrian_cue.h"
 #include "npc/town.h"
+#include "npc/outings.h"
 #include "npc/limits.h"
 #include "npc/response.h"
 #include "npc/road_graph.h"
@@ -260,17 +261,21 @@ struct CommuteSetup {
     // walks to his door (`walk` >= 0: the line walks[walk], ending inside the door; -1: `walk` above) and is home;
     // his car stands there until nobody sees it, then it is gone. He leaves home the same way round: out of the
     // door to a car standing in a free bay (put there unseen) - or, when none can be, from the garage as before.
-    // Work 0 is the tower, 1 the shopping centre, 2 the power station and 3 Northbank. A commuter
+    // `work` is the place's number in `sites`: 0 the tower, 1 the shopping centre, 2 the power station, 3 Northbank, then the
+    // packages that bring their own traffic (engine/place_traffic.h). A commuter
     // is given one of them for good (work_share: how many of every hundred go to each; a place without bays gets nobody)
     // and parks only in its bays. `aisle_out`: the lane he backs out onto and leaves by when it is not the aisle he came in
     // by (a dead-end aisle with a lane each way). `via_aisle`: with a walk of his own he still goes from his door to the
     // aisle and along it to that walk (the tower's way), not straight to its nearest point (a footpath behind the rows).
     struct Bay { glm::vec3 p{0.0f}; float yaw = 0.0f; int aisle = -1; int home = -1; int walk = -1; int aisle_out = -1; int work = 0; bool via_aisle = false; };
+    std::vector<outings::Site> sites = outings::first_sites();
     std::vector<float>     work_share;
     bool residential_tower=false;
     std::vector<Bay>       bays;
     std::vector<glm::vec4> standing;      // x, y, z, yaw: bays among them where others' cars stand (a turn keeps clear of these too)
-    int                    late_bays = 0;  // the last so many bays came after saves were made: one without them is still good
+    // How many bays earlier versions had: their saves are still good. The bays after those are free then, and a car that stood in one
+    // of a table of another length (a place came or went) is at home.
+    std::vector<int>       layouts;
     std::vector<glm::vec3> walk;
     std::vector<std::vector<glm::vec3>> walks;
     // Fixed destinations for the last drivers. Appending staff keeps older

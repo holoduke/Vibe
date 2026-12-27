@@ -22,6 +22,7 @@ detail rooms in 90 out 105 from building with near draw inside:*
 detail hall  in 5 out 7.5 from cellar with near draw club:*
 parked take 0.10 0.55 with main
 col afterglow.col
+traffic afterglow.traffic
 paint afterglow.paint
 doors afterglow.doors
 navmesh afterglow.navtiles
