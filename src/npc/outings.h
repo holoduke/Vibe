@@ -6,19 +6,56 @@
 // what he works at - npc/lives.h), and asks here what there is to go to. What is shared is only the way there: the
 // drivers' planner over all the lanes (npc/commute.cpp plan), the sites' graphs and meshes for who walks.
 //
-// The places a car can go to are the car parks the commuters have (npc.h CommuteSetup::Bay::work). A driver off duty
+// The places a car can go to are the car parks the commuters have (npc.h CommuteSetup::Bay::work, `sites`: what people come
+// for, when, for how long - the first four are written here, the others in their packages: engine/place_traffic.h). A driver off duty
 // asks now and then (Commute::update_drivers hands him the answer); he walks to his car, drives, parks, is inside for a
 // while and drives home again - or straight on to his work when his shift begins.
 // Numbers only: tests/test_lives.cpp ([outings]).
 #include "npc/town.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <vector>
+
 namespace vibe::npc::outings {
 
-enum Site : int { None = -1, Tower = 0, Shops = 1, Circuit = 3 };       // (as CommuteSetup::Bay::work; 2, the power station, has no visitors)
+enum : int { None = -1, Tower = 0, Shops = 1, Power = 2, Circuit = 3, kFirst = 4 };       // (as CommuteSetup::Bay::work; from kFirst on: the packages' own)
 
-struct Hours { float from, to; };
-inline Hours hours(int site) { return site == Shops ? Hours{ 8.5f, 20.0f } : site == Circuit ? Hours{ 10.0f, 19.0f } : Hours{ 8.0f, 22.0f }; }
-inline bool open(int site, float hour) { const Hours h = hours(site); return hour >= h.from && hour < h.to; }
+// WHAT PEOPLE COME FOR: one bit each; the hobbies in the order of town::Hobby.
+constexpr uint32_t kShop = 1, kMeal = 2, kCompany = 4, kVisit = 8;       // (kVisit: to see somebody who is ill, or a doctor)
+constexpr uint32_t hobby_bit(town::Hobby h) { return 16u << uint32_t(h); }
+struct Word { const char* word; uint32_t bit; };
+inline constexpr Word kWords[] = {
+    { "shop", kShop }, { "meal", kMeal }, { "company", kCompany }, { "visit", kVisit },
+    { "cycling", hobby_bit(town::Hobby::Cycling) }, { "photography", hobby_bit(town::Hobby::Photography) }, { "dancing", hobby_bit(town::Hobby::Dancing) },
+    { "jazz", hobby_bit(town::Hobby::Jazz) }, { "gardening", hobby_bit(town::Hobby::Gardening) }, { "hiking", hobby_bit(town::Hobby::Hiking) },
+    { "painting", hobby_bit(town::Hobby::Painting) }, { "football", hobby_bit(town::Hobby::Football) }, { "other", hobby_bit(town::Hobby::Other) } };
+
+struct Site {
+    std::string name;
+    uint32_t what = 0;                  // the bits above; 0: nobody but its staff comes
+    float from = 8.0f, to = 22.0f;      // open (`to` past midnight: 26)
+    float stay0 = 140.0f, stay1 = 380.0f;       // s of the game's clock
+    float weight = 1.0f;                // how often it is chosen among the places that offer the same
+    int   staff = 0;                    // so many of the island's drivers work here (a package's: taken from the hotel's, so that a new place makes no new cars)
+    uint8_t dress = 1;                  // what they wear: 0 their own clothes, 1 the office's, 2 a technician's, 3 a paramedic's, 4 the yard's
+    float later = 0.0f;                 // their shift begins so many hours after the others'
+    bool  nights = false;               // ... and is as long at night
+    bool  outside = false;              // there is no door to go in at: who comes stands about in the open while he is there
+    bool open(float hour) const { return (hour >= from && hour < to) || hour + 24.0f < to; }
+};
+// The first four, by code: the hotel and its tower, the shopping centre, the power station, Northbank.
+inline const std::vector<Site>& first_sites() {
+    using H = town::Hobby;
+    static const std::vector<Site> S = {
+        { "tower", kMeal | kCompany | hobby_bit(H::Dancing) | hobby_bit(H::Jazz), 8.0f, 22.0f, 140.0f, 380.0f, 1.0f, 0, 1 },
+        { "shopping centre", kShop | kMeal | kCompany | hobby_bit(H::Gardening) | hobby_bit(H::Hiking) | hobby_bit(H::Painting) | hobby_bit(H::Other), 8.5f, 20.0f, 90.0f, 260.0f, 1.0f, 0, 1 },
+        { "power station", 0, 0.0f, 24.0f, 360.0f, 1200.0f, 1.0f, 0, 2, 0.0f, true },
+        { "Northbank", kCompany | hobby_bit(H::Cycling) | hobby_bit(H::Football) | hobby_bit(H::Photography), 10.0f, 19.0f, 180.0f, 480.0f, 1.0f, 0, 2 } };
+    return S;
+}
+inline bool open(int site, float hour) { return site >= 0 && size_t(site) < first_sites().size() && first_sites()[size_t(site)].open(hour); }
 // How many of the drivers may be out for themselves at once: few while the others drive to work and home - nobody goes to the
 // shops for fun through the evening's queue (2026-12-26: with 28 out at 17 h the way out of Shoreside stood twice as often).
 inline int most_out(float hour) { return (hour >= 6.5f && hour < 9.5f) || (hour >= 15.5f && hour < 18.0f) ? 6 : 28; }
@@ -36,7 +73,7 @@ inline By travel(float metres, bool has_car, bool bus, float wet) {
 
 // Where the driver `id` would like to go to now; None: he stays in. The same answer all through one window: whoever
 // asks ten times does not go out ten times as often. `base`: the site he lives or works at (never an outing).
-inline int wish(const town::Population& p, int id, float hour, float fair, int base) {
+inline int wish(const town::Population& p, int id, float hour, float fair, int base, const std::vector<Site>& sites = first_sites()) {
     if (id < 0 || id >= p.stats.population || p.minute < 0) return None;
     if (p.on_duty(id, p.minute / 1440, hour) || p.on_leave(id, p.minute) || p.limping(id)) return None;
     const uint32_t luck = town::hash(p.key(id) ^ uint32_t(p.minute / kWindow) * 0x2f6eu);
@@ -45,21 +82,28 @@ inline int wish(const town::Population& p, int id, float hour, float fair, int b
     const auto c = p.character(id);
     // (how often: somebody who likes company twice as often as somebody who does not; in the rain less, but for food)
     float urge = 0.18f + 0.22f * c.sociability;
-    int to = None;
+    uint32_t want = 0;
     switch (day.intent) {
-    case town::Intent::Shop: to = Shops; urge = 0.8f; break;
-    case town::Intent::Meal: to = luck & 1 ? Shops : Tower; break;
-    case town::Intent::Social: to = (luck & 3) == 0 ? Circuit : (luck & 3) == 1 ? Shops : Tower; urge += 0.15f; break;
-    case town::Intent::Hobby:
-        to = day.hobby == town::Hobby::Cycling || day.hobby == town::Hobby::Football || day.hobby == town::Hobby::Photography ? Circuit :
-             day.hobby == town::Hobby::Dancing || day.hobby == town::Hobby::Jazz ? Tower : Shops;
-        break;
+    case town::Intent::Shop: want = kShop; urge = 0.8f; break;
+    case town::Intent::Meal: want = kMeal; break;
+    case town::Intent::Social: want = kCompany; urge += 0.15f; break;
+    case town::Intent::Hobby: want = hobby_bit(day.hobby); break;
     default: return None;                               // (tired: he stays in)
     }
-    if (day.goal == town::Goal::Save && to != None && day.intent != town::Intent::Shop) urge *= 0.5f;       // (it all costs money)
-    if (day.intent != town::Intent::Shop) urge *= 0.5f + 0.5f * std::clamp(fair, 0.0f, 1.0f);
-    if (to == base) to = base == Tower ? Shops : Tower;
-    if (float((luck >> 8) & 0xffffu) / 65535.0f >= urge || !open(to, hour) || !open(to, hour + 0.4f)) return None;
+    // (somebody he is close to is ill: he goes to see him; and now and then anybody has to see a doctor)
+    const int with = p.partner(id, p.minute / 1440), friend_ = size_t(id) < p.history.size() ? int(p.history[size_t(id)].friend_id) - 1 : -1;
+    if ((with >= 0 && p.on_leave(with, p.minute)) || (friend_ >= 0 && friend_ < p.stats.population && p.on_leave(friend_, p.minute))) { want = kVisit; urge = 0.6f; }
+    else if ((luck >> 26) == 7u) { want = kVisit; urge = 0.5f; }
+    if (day.goal == town::Goal::Save && want > kShop && want != kVisit) urge *= 0.5f;       // (it all costs money)
+    if (want != kShop && want != kVisit) urge *= 0.5f + 0.5f * std::clamp(fair, 0.0f, 1.0f);
+    if (float((luck >> 8) & 0xffffu) / 65535.0f >= urge) return None;
+    // of the places that offer it, open now and for a while yet, one: each as often as its weight
+    const auto fits = [&](size_t s) { return int(s) != base && (sites[s].what & want) && sites[s].open(hour) && sites[s].open(std::fmod(hour + 0.4f, 24.0f)); };
+    float all = 0.0f;
+    for (size_t s = 0; s < sites.size(); ++s) if (fits(s)) all += sites[s].weight;
+    float r = town::chance(luck, 9) * all;
+    int to = None;
+    for (size_t s = 0; s < sites.size(); ++s) if (fits(s)) { to = int(s); if ((r -= sites[s].weight) <= 0.0f) break; }
     return to;
 }
 
@@ -94,6 +138,6 @@ inline int ride_to(const town::Population& p, int id, float hour, float fair, in
 }
 
 // How long he stays there, in seconds of the game's clock (work_stay's kind: npc/commute.cpp).
-inline float stay(int site, uint32_t luck) { const float r = town::chance(luck, 5); return site == Shops ? 90.0f + 170.0f * r : site == Circuit ? 180.0f + 300.0f * r : 140.0f + 240.0f * r; }
+inline float stay(const Site& s, uint32_t luck) { return s.stay0 + (s.stay1 - s.stay0) * town::chance(luck, 5); }
 
 }  // namespace vibe::npc::outings

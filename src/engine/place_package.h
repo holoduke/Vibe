@@ -48,6 +48,7 @@
 //                                has none, markings it models as meshes are drawn as they are.
 //   nav <file> | tex <file>      further content, named for the systems that will read it (nav: an NPC site, npc/npc.h)
 //   doors <file>                 the doors of a place that stands once (places/doors.cpp: hung at the place's `at`, at start-up)
+//   traffic <file>               who drives here, when, and the ways round its car park (engine/place_traffic.h)
 //   shelf <file>                 where a shop's goods stand (places/shop_goods.cpp)
 //   lights <file>                the lights the place's own code lights (the launch site's: places/rocket.cpp)
 //                                (2026-12-13: a place's side files are the package's, named here - no path in code. The format
@@ -314,6 +315,7 @@ struct Record {
     bool doors = false;                     // it has doors - a `doors` file of its own, or designs with doors (they are hung at start-up: places/doors.cpp)
     std::string places_text, roads_text;    // its level-file blocks, its roads file ("" none)
     std::string places_file, roads_file;    // ... and the files they were read from, in its folder ("" none)
+    std::string traffic_file;               // its traffic (engine/place_traffic.h; "" none)
     uint64_t sig = 0;                       // its manifest's bytes as one number (FNV-1a): what index_fresh holds the folder to
     std::vector<std::string> far_files;     // the model files of its last level - its far stand-in (an index line's `far a.mesh,b.mesh`): what a remote's package is
                                             // seen by before its folder is here (engine/place_fetch.h, step 1). Empty: an index written before 2026-12-10

@@ -20,6 +20,7 @@ level near in 700 out 800 draw main:* road:*
 level far draw far:*
 detail fence in 700 out 800 with near draw fence:*
 col car_park.col
+traffic launch_car_park.traffic
 paint car_park.paint
 # materials: 32 asphalt (the road in the roads' own tone: vk_engine/road_tone.h), 24 concrete, -5 dark steel, -1 painted
 material asphalt 32 0.92 0.92 0.92

@@ -3588,6 +3588,20 @@ A package is a folder `assets/places/<id>/` (shipped), `cache:places/<id>/` (fet
 | `<x>.col` | the sidecar, from the place's `at`: `box x0 y0 z0 x1 y1 z1` (solid), `light x y z` (a lamp at night), `lightin x y z [strength] [spot dx dy dz inner outer]` (a lamp inside, day and night; `spot`: a spot lamp - its axis and the half angles of its cone in degrees, `place_package.h RoomLamp`, since 2026-12-10), `shelter x0 z0 x1 z1 top [clear]` (a roof: no rain or snow under it), `pad x0 z0 x1 z1 h0 h1` (paving cars drive and stand on), `bay x y z yaw toward` (a parking bay; `toward` 0 the far rows .. 1 by the doors), `nograss x0 z0 x1 z1`, `planter` / `pot` / `plant` (`engine/garden.h`), `deck` (a walk: `engine/ground_cover.h`), `zone <set> x0 y0 z0 x1 y1 z1 <m>` (that set's groups are drawn only within <m> of that box). Lines it does not know are skipped (a script may write notes: `building`, `gate`) | |
 | `<x>.roads` | its roads into the network: `road <name>`, `width <m>`, `leave <x> <z>` (the main road's point nearest this: a T), `via <x> <z>` .., `arrive <x> <y> <z>` (the gate, at that height), `end <m>` (paving takes over there, that wide) | `engine/place_roads.h`; home coordinates |
 | `<x>.nav` | where people sit, stand and walk (kept; a package's people need an NPC site, see "not data yet") | |
+| `<x>.traffic` | who drives here and when, the ways round the car park, the walk to the door ("A place's traffic") | |
+
+<a id="a-places-traffic"></a>**A place's traffic** (2026-12-27; `engine/place_traffic.h` holds the format line by line, tests `[placetraffic]`). A car park with a road to it
+gets visitors and staff by a file of a dozen lines, no code: `name`, `for` (what people come for), `open`, `stay`, `staff`, the `road` or `line` that
+leads here and the one it leaves, one or more `way`s (one-way lanes in plot metres; corners are rounded by the reader), the `walk` to the door, and which
+bays (`take`). How to draw the ways, learned with the first six:
+
+- In on the right-hand side and out on the other, so that no two ways cross: the hospital's first drawing had them the wrong way round and cars waited for one another in
+  its mouth. Two ways that must meet: one `gives`; of two that both give, the higher rank waits.
+- A corner needs a radius of 5 m, a turn right round 10 m of width. A road that arrives at an angle carries that angle on: straighten it with a point some 10 m in.
+- An aisle with one end has a way in and a way back (`back <way>`). The way passes a bay at 3.5 to 9.5 m, at a right angle.
+- The test drives a car's outline along every way and says what it touches and where. Then `vibe_server --traffic 2.7 <seed> near log` shows whether it flows.
+
+A package from outside may bring one; its roads and its traffic come at the next start. `VIBE_NO_PLACE_TRAFFIC=1` leaves all of them out.
 
 **The manifest**:
 
@@ -3595,7 +3609,7 @@ A package is a folder `assets/places/<id>/` (shipped), `cache:places/<id>/` (fet
 vibe-place 2                      the format (a newer one is refused: an old build does not guess)
 id <word>                         its name: its files are pkg:<id>/<file>; its place in <x>.places has the same id
 version <n>                       of two copies of an id the higher stands (a tie: the fetched one)
-places <file>   col <file>   roads <file>   nav <file>
+places <file>   col <file>   roads <file>   nav <file>   traffic <file>
 box <name> <x0> <z0> <x1> <z1> [top <y>]
                                   a box on the ground in the place's frame; `plot` is always there (the outline).
                                   `box plot ..` gives it in the manifest: for a place whose outline is a rule in

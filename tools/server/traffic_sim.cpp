@@ -51,6 +51,7 @@ std::vector<Spot> spots() {
     add("harbour", "harbor", {}, 260.0f);
     add("party centre", "afterglow", {}, 120.0f);
     add("viewpoint", "russet_point", {}, 120.0f);
+    add("recycling", "recycling", {}, 90.0f);
     add("quarry", "quarry", {}, 260.0f);
     add("works depot", "works_depot", {}, 90.0f);
     add("tow yard", "tow_yard", {}, 90.0f);
@@ -159,7 +160,7 @@ int run_traffic(int argc, char** argv, npc::World& world) {
         for (const npc::View& v : world.state()) {
             const bool car = v.kind == npc::Kind::Car;
             Seen& s = seen[int(v.id)];
-            if (v.hidden || v.pos.y < -1000.0f || (!car && (v.id < npc::kMaxAgents || (v.pose != npc::Pose::Walk && v.pose != npc::Pose::Stand)))) { s = Seen{}; continue; }
+            if (v.hidden || v.pos.y < -1000.0f || (!car && (v.id < npc::kMaxAgents || v.pose != npc::Pose::Walk))) { s = Seen{}; continue; }      // (one who stands is where he meant to be: at a viewpoint's rail)
             const bool parked = car && v.pose == npc::Pose::Park;
             if (!s.have || parked != s.parked || glm::distance(s.at, v.pos) > 1.5f) {
                 const bool came = car && parked && s.have && !s.parked;

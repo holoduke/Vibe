@@ -1,0 +1,21 @@
+vibe-traffic 1
+# THE ROCKET'S CAR PARK (engine/place_traffic.h): those who work at the launch site, and people who come to see the rocket.
+# Its road is no road of the network: from the coast road in along the north aisle's line, through the gate (launch_gate).
+name the rocket
+for photography other company
+open 9 19
+stay 150 420
+weight 0.6
+staff 8 technician
+line 1.75 speed 9 : 126 -0.42 -8  124 -0.39 -8  116 -0.17 -8  108 -0.05 -8  100 -0.03 -8  90 -0.03 -8  80 -0.03 -8  70 -0.03 -8  60 -0.03 -8  50 -0.03 -8  40 -0.03 -8  30 -0.02 -8  23 0 -8
+from course
+level 0.02
+# one way round: west along the north aisle, down the west end, east along the south aisle, up the east end and out
+way round 4 : in 14 -8 -20.4 -8 -20.4 10.4 20.2 10.4 20.2 -6.25 out
+# the pavilion's terrace and its south door
+walk : 16 15.6  -20 15.6  -26 15 y0.45 -30 15  -47 14.6  -49.8 11  -50 8.4  -50 4
+take -22 -18 22 7
+# (the cars that stand here for the player: jeep.cpp puts them three side by side, every seven bays)
+others 3 7
+others 4 7
+others 5 7

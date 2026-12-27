@@ -2624,7 +2624,19 @@ bool World::Impl::follow_plan(Agent& a, float dt) {
     glm::vec3 on_curve;
     const bool leash = nav && !a.zone && a.crowd;
     const float off_was = leash ? off_curve(on_curve) : 0.0f;
-    walk_toward(a, target, dt, arrived, end ? a.wp_near : -1.0f, 0.0f, end ? 1e9f : v_plan);
+    // (BESIDE HIS CURVE - he made way for somebody - the straight line to that point may lead through a shelf's corner: then he makes for a
+    //  nearer one, round it as his curve goes. One shopper in eighty crowds walked through the corner, 2026-12-27)
+    glm::vec3 to = target; bool nearer = false;
+    if (leash && off_was > 0.15f && nav->raycast_walkable(a.pos, a.pos))
+        for (float on = std::min(s_aim, a.wp.len) - a.wp_s; on > 0.1f && !nav->raycast_walkable(a.pos, to); nearer = true) to = walkpath::at(a.wp, a.wp_s + (on *= 0.6f));
+    // (... and none of it in reach, further off it than a corner's rounding: it lies behind a shelf - pushed into the next aisle, one walked through
+    //  the counter back to it. He finds a new way from where he is)
+    if (nearer && off_was > 0.6f && !nav->raycast_walkable(a.pos, to) && !a.tasks.empty() && a.tasks.back().type == GoNode && !a.nav_pts.empty()) {
+        a.tasks.back().step = 0; a.nav_pts.clear(); drop_plan(a);
+        return true;
+    }
+    const bool stops = end && !nearer;
+    walk_toward(a, to, dt, arrived, stops ? a.wp_near : -1.0f, 0.0f, stops ? 1e9f : v_plan);
     if (leash && !nav->raycast_walkable(a.pos, a.pos)) {
         const float off = off_curve(on_curve), most = std::max(0.08f, off_was);
         if (off > most) { a.pos.x = on_curve.x + (a.pos.x - on_curve.x) * most / off; a.pos.z = on_curve.z + (a.pos.z - on_curve.z) * most / off; }

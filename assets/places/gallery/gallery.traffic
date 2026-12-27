@@ -1,0 +1,20 @@
+vibe-traffic 1
+# GULL'S EYE, THE RIFLE RANGE (engine/place_traffic.h)
+name the shooting range
+for other football company
+open 9 18
+stay 180 480
+weight 0.6
+staff 2 civilian
+road gallery/access 1.75 speed 9
+from course
+level 0.02
+# two half aisles with one end each: a lane in and a lane back
+way west 3.5 : in -1.75 -15.6 r4 -22.4 -15.6
+way west-back 3.5 gives 1 back west : -22.4 -12.2 1.75 -12.2 r3.5 out
+way east 3.5 gives : -1.75 -23 -1.75 -12.2 r3.5 22.4 -12.2
+way east-back 3.5 gives 2 back east : 22.4 -15.6 1.75 -15.6 r4 1.75 -21
+# over the crossing, left under the porch: behind those who shoot
+walk : 0 -15  0 -9  -1.2 -7
+stand : -4 -4.6  -8 -4.6  -12 -4.6  -14 -4.6  -16 -4.6  -20 -4.6  -22 -4.6  -6 -4.6
+take -27 -25 27 -19

@@ -10,6 +10,7 @@ stream main hospital.mesh read 800 free 1000 joins
 level near in 620 out 700 draw main:* cars
 level far draw far:*
 col hospital.col
+traffic hospital.traffic
 # THE VISITORS' CARS (2026-12-10): parking.col holds the car park's bays (`bay x y z yaw toward`; the script writes it);
 # a parked car in one bay in ten of the two far double rows, in one in three of the row by the plaza, each drawn
 # within 150 m.

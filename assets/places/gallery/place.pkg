@@ -10,6 +10,7 @@ level near in 480 out 560 draw main:* cars
 level far draw far:*
 parked take 0.46 0.67 with main within 180 230
 col gallery.col
+traffic gallery.traffic
 roomlights 36 58
 nav gallery.nav
 material pavement 38 0.70 0.72 0.73 tile 3.2

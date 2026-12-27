@@ -7,6 +7,7 @@
 #include "engine/mall_park.h"
 #include "engine/north_commute.h"
 #include "engine/place_package.h"
+#include "engine/place_traffic.h"
 #include "engine/residential.h"
 #include "engine/resource.h"
 #include "engine/signal_plan.h"
@@ -470,8 +471,10 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
     }
     if (harbor_in >= 0) S.homes.push_back({ "harbour", harbor_out, harbor_in, 0.0f, -1, 5 });      // (last: the homes before it keep their numbers)
     north_commute::append(S,places::home().origin("power_station",glm::vec3(0)),places::home().origin("northbank",glm::vec3(0)));
+    S.layouts.push_back(int(S.bays.size()));
     S.bays.insert(S.bays.end(), late.begin(), late.end());
-    S.late_bays = int(late.size());
+    S.layouts.push_back(int(S.bays.size()));
+    place_traffic::append_all(S);      // (the packages that say themselves who drives there: after everything a save knows by number)
     // THE LANES ARE LOOKED OVER (2026-12-11, agent "jx"; engine/commute_lanes.h cm_worst_turn): a lane that turns more than
     // 50 degrees from one piece to the next has a kink or a hook in it - a curve given its end\x27s way in the wrong frame,
     // two points in the wrong order. Said once at the start; the lanes on the public roads are also held to the paving

@@ -12,6 +12,7 @@ level middle in 690 out 795 draw yard:* carboxes
 level far draw far:*
 parked take 0.36 0.65 with yard within 175 220
 col recycling.col
+traffic recycling.traffic
 nav recycling.nav
 roomlights 175 235 night
 material apron 24 0.68 0.68 0.65 tile 3.8

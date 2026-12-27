@@ -352,13 +352,15 @@ void World::Impl::step_car(Agent& c, float dt) {
             if (!c.decided && c.cs == Cruise && to_in < kDecide) {
                 c.decided = true;
                 // (not the police, and nobody who is out passing somebody)
-                if (c.cls != Police && !c.bus && c.ov == 0 && rng.chance(0.38f) && kCarKind[car_kind(c.look)].station) plan_visit(c);      // (a truck does not fit)
+                if (c.cls != Police && !c.bus && c.ov == 0 && rng.chance(0.38f) && kCarKind[car_kind(c.look)].station &&      // (a truck does not fit)
+                    c.speed * c.speed < 49.0f + 2.0f * 1.9f * to_in) plan_visit(c);      // (nor who comes too fast to slow down for it from here)
             }
             // (off the throttle and on the brake in good time: 7 m/s where it turns in)
             if (c.cs == Approach) v = std::min(v, std::sqrt(49.0f + 2.0f * 1.9f * to_in));
         }
         if (c.cs == Approach && !c.driverless && (to_in <= std::abs(c.speed) * dt + 0.5f || to_in > road.length - 20.0f)) {
-            if (visit_accessible(c)) { begin_leg(c); break; }
+            // (2026-12-27, months of traffic: one turned in at 21 m/s, came to rest beside his bay, and from there backed out over the fields)
+            if (std::abs(c.speed) < 9.0f && visit_accessible(c)) { begin_leg(c); break; }
             // Something took the space during the approach. Stay in lane
             // and keep the decision until the next lap, with the same riders.
             release_visit(c);

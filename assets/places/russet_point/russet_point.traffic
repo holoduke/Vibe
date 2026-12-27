@@ -1,0 +1,15 @@
+vibe-traffic 1
+# RUSSET POINT (engine/place_traffic.h): for the view
+name the viewpoint
+for photography painting hiking company cycling
+open 6 21
+stay 90 300
+road russet_point/access 1.75 speed 11
+from power_station/access 1.72
+level 1.62
+# a car park with one end: in along the south half, out along the north half
+way lot 3 : in -36 1.9
+way lot-back 3 back lot : -36 -1.9 out
+walk : -56 0  -35 0  y1.2 -24 0  y1.0 -15 -1  y0.98 -8 0  y0.02 8 0  18.5 0  25 0
+stand : 28.5 -7.5  28.8 -5.8  29 -4  29 4  28.8 5.8  28.5 7.5
+take -58 -8 -38 8

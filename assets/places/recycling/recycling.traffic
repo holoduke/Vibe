@@ -1,0 +1,16 @@
+vibe-traffic 1
+# WESTVALE RECYCLING (engine/place_traffic.h): people bring their garden's waste; the yard's hands
+name the recycling yard
+for gardening other
+open 8 18
+stay 60 160
+weight 0.5
+staff 4 worker
+road recycling/access 2.0 speed 9
+from course
+level 0.02
+# right behind the gate, short of the weighbridge, east past the bays, round and back
+way yard 4 : in 2 70.7 r4 13 70.7 21 63 81 63 81 55 17 55 11 67.6 -2 67.6 out
+walk : 27 60  40 60  48 52  50 44
+stand : 34 39  38.5 39  43 39  47.5 39  52 39  56.5 39  61 39  65.5 39  36 41  45 41  54 41  63 41
+take 24 66 76 72

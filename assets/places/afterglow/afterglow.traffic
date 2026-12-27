@@ -1,0 +1,17 @@
+vibe-traffic 1
+# THE PARTY CENTRE'S CAR PARK (engine/place_traffic.h; its rows and arrows: tools/party/party_shell.py)
+name the party centre
+for dancing jazz company meal
+open 12 26
+stay 260 700
+weight 1.6
+staff 9 civilian later 6 nights
+road afterglow/access 1.75 speed 9
+from course
+level 0.02
+# up the way in, right into one of the two aisles (as their arrows point), up the east side and back along the front
+way aisle-2 4.5 : in -43.25 28.7 62 28.7 62 10.4 -46.75 10.4 out
+way aisle-1 4.5 gives : -43.25 55 -43.25 48.1 62 48.1 62 21
+# along the rows' ends, over the front drive, past the fountain, in at the doors
+walk : -40.4 47  -40.4 13  -37 6 y0.2 -35 3.4  -9 3.4  -8.4 0  -8.2 -7  -3.9 -11.5  -3.9 -18
+take -38 20 12 44

@@ -13,6 +13,7 @@ level middle in 480 out 560 draw main:* carboxes
 level far draw far:*
 parked take 0.45 0.55 with main within 170 210
 col viewpoint.col
+traffic russet_point.traffic
 paint viewpoint.paint
 nav russet_point.nav
 roomlights 110 145
