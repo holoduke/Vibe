@@ -3,6 +3,11 @@
 
 namespace {
 
+// (a photographed leaf: scatter_photo_meshes.inl)
+constexpr float kPhotoLeaf = 76.0f, kPhotoFlower = 77.0f;
+void photo_leaf(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int id, glm::vec3 foot, glm::vec3 dir, float len,
+                float droop, float roll, int segs, float fold, float wide = 1.0f, float part = kPhotoLeaf);
+
 float hash31(glm::vec3 p) {
     float h = p.x * 12.9898f + p.y * 78.233f + p.z * 37.719f;
     float s = std::sin(h) * 43758.5453f;
@@ -219,76 +224,6 @@ void plant_head(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 hc,
     }
 }
 
-// Fern (L-system): a crown of fronds in a 137.5 deg spiral. Each frond is
-// a rachis R(i) that puts out a pair of pinnae per node and arches over
-// under gravity; pinna length follows the lance-shaped outline of a real
-// frond (short at the base, longest a third up, tapering to the tip).
-//   axiom : [ /(137.5 k) &(tilt) R(0, len) ] for every frond k
-//   R(i,l): i < n -> F(l/n) [ +(a) P(w_i) ] [ -(a) P(w_i) ] R(i+1, l)
-//           i = n -> P(tip)
-void build_fern(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
-    using namespace lsys;
-    const int fronds = 8, n = 11;
-    Grammar g;
-    {
-        Rng r{ 7u };
-        for (int k = 0; k < fronds; ++k) {
-            g.axiom.push_back({ '[' });
-            g.axiom.push_back({ '/', 137.5f * float(k) + r.range(-12.0f, 12.0f) });
-            g.axiom.push_back({ '&', r.range(34.0f, 52.0f) });
-            g.axiom.push_back({ 'R', 0.0f, r.range(0.78f, 1.12f) });
-            g.axiom.push_back({ ']' });
-        }
-    }
-    g.rules['R'] = [n](const Module& m, Rng& r, Str& o) {
-        const int i = int(m.a + 0.5f);
-        const float len = m.b;
-        if (i >= n) { o.push_back({ 'P', 0.07f * len, 1.0f }); return; }
-        const float t = (float(i) + 1.0f) / float(n);
-        const float w = len * 0.25f * std::pow(std::sin(3.14159f * (0.10f + 0.88f * t)), 0.85f);
-        const float a = 74.0f - 26.0f * t;                    // pinnae sweep forward toward the tip
-        o.push_back({ 'F', len / float(n) });
-        o.push_back({ '[' }); o.push_back({ '+', a + r.range(-5.0f, 5.0f) }); o.push_back({ 'P', w, t }); o.push_back({ ']' });
-        o.push_back({ '[' }); o.push_back({ '-', a + r.range(-5.0f, 5.0f) }); o.push_back({ 'P', w, t }); o.push_back({ ']' });
-        o.push_back({ 'R', float(i + 1), len });
-    };
-    TurtleParams tp;
-    tp.radius = 0.007f; tp.taper = 0.9f;
-    tp.bend = 1.75f;                                           // fronds arch over
-    tp.organs = "P";
-    const Shape sh = interpret(g.derive(n + 1, 11u), tp);
-    float reach = 1e-3f;
-    for (const auto& s : sh.segs) reach = std::max(reach, s.d1);
-    // Rachis: a thin ribbon facing up.
-    for (const auto& s : sh.segs) {
-        glm::vec3 d = glm::normalize(s.b - s.a);
-        glm::vec3 side = glm::normalize(glm::cross(d, glm::vec3(0.0f, 1.0f, 0.0f)));
-        plant_quad(v, ix, s.a - side * s.r0, s.a + side * s.r0, s.b + side * s.r1, s.b - side * s.r1,
-                   0.0f, s.d0 / reach, s.d1 / reach);
-    }
-    // Pinnae: folded, drooping blades (two triangles each).
-    for (const auto& o : sh.organs) {
-        const float len = o.a, sw = glm::clamp(o.dist / reach, 0.0f, 1.0f);
-        const glm::vec3 droop(0.0f, -0.22f * len, 0.0f);
-        const glm::vec3 base = o.pos, tip = o.pos + o.H * len + droop;
-        const glm::vec3 mid = o.pos + o.H * (len * 0.42f) + droop * 0.3f;
-        // Width runs along the rachis (perpendicular to the pinna, in the frond plane).
-        const glm::vec3 w = glm::normalize(glm::cross(o.U, o.H)) * (len * 0.20f + 0.004f);
-        const glm::vec3 fold = o.U * (len * 0.05f);
-        glm::vec3 n1 = glm::normalize(glm::cross(mid + w - base, tip - base));
-        glm::vec3 n2 = glm::normalize(glm::cross(tip - base, mid - w - base));
-        if (n1.y < 0.0f) n1 = -n1;
-        if (n2.y < 0.0f) n2 = -n2;
-        uint32_t k = uint32_t(v.size());
-        // Part 3 (leaf blade) with leaf-space coordinates, like plant_leaf.
-        const float sk = std::floor(sw * 32.0f) / 32.0f;
-        const float t0 = sk, tm = sk + 0.42f * (0.98f / 32.0f), t1 = sk + 0.98f / 32.0f;
-        v.push_back({ base, n1, { 3.0f, t0 } }); v.push_back({ mid + w + fold, n1, { 3.4f, tm } }); v.push_back({ tip, n1, { 3.0f, t1 } });
-        v.push_back({ base, n2, { 3.0f, t0 } }); v.push_back({ tip, n2, { 3.0f, t1 } }); v.push_back({ mid - w + fold, n2, { 2.6f, tm } });
-        ix.insert(ix.end(), { k, k + 1, k + 2, k + 3, k + 4, k + 5 });
-    }
-}
-
 // Flowering herb (L-system). One grammar covers the species; the numbers
 // pick the habit:
 //   S(i)  stem apex : i < nodes -> F [leaf] [side branch] /(137.5) S(i+1)
@@ -313,6 +248,8 @@ struct Herb {
     float pedicel_pitch = 62.0f;
     float lean = 0.0f;          // stem arches over (tropism strength)
     uint32_t seed = 1u;
+    int   card = -1;            // its leaves are this photographed one (engine/plant_cards.h); -1: drawn by code
+    float card_len = 1.0f;      // ... that many times as long as leaf_len says
 };
 
 void build_herb(std::vector<Vertex>& v, std::vector<uint32_t>& ix, const Herb& h) {
@@ -384,7 +321,9 @@ void build_herb(std::vector<Vertex>& v, std::vector<uint32_t>& ix, const Herb& h
         } else {
             glm::vec3 d = o.H;
             if (std::abs(d.y) > 0.92f) d = glm::normalize(d + o.U * 0.5f);
-            if (o.s == 'L') {
+            if (o.s == 'L' && h.card >= 0) {
+                photo_leaf(v, ix, h.card, o.pos, d, o.a * h.card_len, 0.35f, 0.0f, 3, 0.18f);
+            } else if (o.s == 'L') {
                 plant_leaf(v, ix, o.pos, d, o.a, h.leaf_w * (o.a / h.leaf_len), o.a * 0.5f, sway(o.pos));
             } else {                                           // palmate: leaflets fanned around a short stalk
                 const glm::vec3 hub = o.pos + d * (o.a * 0.45f);
@@ -551,40 +490,6 @@ void build_grass_turf(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int lev
     }
 }
 
-// Species 18: flowering meadow - the dense, low, yellow-flowered plants of a field (the
-// reference game's flower fields are its ordinary placed clumps with their own meshes; ours: a clump of
-// 16 from a 0.4 m wide base - leaf blades round the outside, and stalks that end in a flower
-// head (part 10: scatter.frag colours the head) standing a little above them. Placed by
-// shaders/tuft_place.comp in the fields the engine lists (flower_fields_).
-// `level`: 0 the full clump; 1 (from 22 m) the stalks alone, one blade each; 2 (from 48 m) every
-// other stalk with a head twice as wide - the same yellow from far off with a sixth of the
-// triangles (the general simplifier lost the heads: the field turned green in a ring round
-// the camera).
-void build_meadow(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int level = 0) {
-    uint32_t seed = 0x51F7u;
-    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return float((seed >> 8) & 0xFFFFu) / 65535.0f; };
-    const int n = 16;
-    for (int i = 0; i < n; ++i) {
-        const glm::vec3 base = tuft_root(i, n, 0.20f, 0.05f);
-        const float outer = glm::length(glm::vec2(base.x, base.z)) / 0.20f;
-        const float a = std::atan2(base.z, base.x) + (rnd() - 0.5f) * 2.0f;
-        const glm::vec3 lean(std::cos(a), 0.0f, std::sin(a));
-        if (i % 3 != 2) {
-            // a stalk with its head: two crossed blades with one number (they turn as one)
-            const float len = 0.05f + 0.38f + 0.30f * rnd();          // (half as long again as at first: 0.43 - 0.73 m)
-            const float arch = 0.10f + 0.35f * outer * rnd(), hw = 0.011f + 0.006f * rnd();
-            if (level == 2 && (i % 2) == 1) continue;
-            const float wide = level == 2 ? 1.9f : level == 1 ? 1.3f : 1.0f;
-            grass_blade(v, ix, base, lean, len, 0.0050f * wide, arch, 0.0f, i, 10.0f, hw * wide);
-            if (level == 0) grass_blade(v, ix, base, lean, len, 0.0050f, arch, 2.2f, i, 10.0f, hw * 0.8f);
-        } else {
-            const float len = 0.05f + 0.26f + 0.24f * rnd();
-            const float wid = 0.0100f + 0.0050f * rnd(), ar = 0.25f + 0.75f * outer * rnd(), tw = (rnd() - 0.5f) * 1.6f;
-            if (level == 0) grass_blade(v, ix, base, lean, len, wid, ar, tw, i);
-        }
-    }
-}
-
 // ---- THE HEATH (2026-12-06; shaders/heath_region.glsl, engine/heath.h): plume grass and heather ----
 // A flat strip along a leaning, arching spine with a width of its own at every station `ts` (the
 // plume grass's stalks, the heather's sprigs). Two vertices a station - what it shows is drawn by
@@ -615,6 +520,43 @@ void heath_strip(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 ba
     for (int s = 0; s + 1 < n_ts; ++s) {
         const uint32_t r0 = b0 + uint32_t(s) * 2u, r1 = r0 + 2u;
         ix.insert(ix.end(), { r0, r0 + 1, r1 + 1, r0, r1 + 1, r1 });
+    }
+}
+
+constexpr float kMeadowHead = ScatterSet::kMeadowHead;
+// Species 18: flowering meadow - the dense yellow-flowered plants of a field (the reference game's flower fields are its
+// ordinary placed clumps with their own meshes; ours: a clump of 16 from a 0.4 m wide base - leaf blades, and thin green
+// stalks that carry a SPIKE OF SMALL YELLOW FLOWERS over their upper three tenths: a card cut out of a picture put together
+// from photographed blossoms (part 14: scatter.frag; engine/plant_cards.h raceme_a / _b). 2026-12-27: the heads were the
+// stalk itself, swollen and coloured - a field of yellow blades. Placed by shaders/tuft_place.comp in the fields the
+// engine lists (flower_fields_).
+// `level`: 0 the full clump, every head two cards across each other; 1 (from 22 m) the stalks alone, one card each;
+// 2 (from 48 m) every other stalk with a head twice as wide - the same yellow from far off.
+void build_meadow(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int level = 0) {
+    uint32_t seed = 0x51F7u;
+    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return float((seed >> 8) & 0xFFFFu) / 65535.0f; };
+    const int n = 16;
+    for (int i = 0; i < n; ++i) {
+        const glm::vec3 base = tuft_root(i, n, 0.20f, 0.05f);
+        const float outer = glm::length(glm::vec2(base.x, base.z)) / 0.20f;
+        const float a = std::atan2(base.z, base.x) + (rnd() - 0.5f) * 2.0f;
+        const glm::vec3 lean(std::cos(a), 0.0f, std::sin(a));
+        if (i % 3 != 2) {
+            const float len = 0.05f + 0.38f + 0.30f * rnd();          // (0.43 - 0.73 m)
+            const float arch = 0.10f + 0.35f * outer * rnd(), tw = rnd() * 3.0f;
+            if (level == 2 && (i % 2) == 1) continue;
+            const float wide = level == 2 ? 1.9f : level == 1 ? 1.3f : 1.0f;
+            const float hw = 0.5f * (1.0f - kMeadowHead) * len * (cards::kCard[cards::k_raceme_a].aspect * 1.12f) * wide;
+            auto width = [&](float t) { return t < kMeadowHead - 0.002f ? 0.0019f * wide : hw; };
+            static const float t0[5] = { 0.0f, 0.36f, kMeadowHead - 0.005f, kMeadowHead, 1.0f };
+            static const float th[2] = { kMeadowHead, 1.0f };
+            heath_strip(v, ix, base, lean, len, arch, tw, i, 14.0f, t0, 5, width);
+            if (level == 0) heath_strip(v, ix, base, lean, len, arch, tw + 1.5708f, i, 14.0f, th, 2, width);
+        } else {
+            const float len = 0.05f + 0.26f + 0.24f * rnd();
+            const float wid = 0.0100f + 0.0050f * rnd(), ar = 0.25f + 0.75f * outer * rnd(), tw = (rnd() - 0.5f) * 1.6f;
+            if (level == 0) grass_blade(v, ix, base, lean, len, wid, ar, tw, i);
+        }
     }
 }
 
@@ -797,109 +739,6 @@ void seed_spike(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 a, 
 
 uint32_t g_seed = 1u;
 float grnd() { g_seed = g_seed * 1664525u + 1013904223u; return float((g_seed >> 8) & 0xFFFFu) / 65535.0f; }
-
-// White clover (Trifolium repens): a creeping patch of trifoliate leaves
-// on petioles of different lengths, a few round white flower heads.
-void build_clover(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
-    g_seed = 0xC10Fu;
-    const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    for (int i = 0; i < 11; ++i) {
-        const float a = 6.2831853f * grnd(), r = 0.20f * std::sqrt(grnd());
-        const glm::vec3 b(std::cos(a) * r, -0.01f, std::sin(a) * r);
-        const float hgt = 0.035f + 0.075f * grnd();
-        const glm::vec3 top = b + up * hgt + glm::vec3(grnd() - 0.5f, 0.0f, grnd() - 0.5f) * 0.03f;
-        plant_tube(v, ix, { b, top }, 0.0016f, 0.0013f, 3, 0.0f, 0.6f);
-        const float roll = 6.2831853f * grnd(), size = 0.018f + 0.012f * grnd();
-        for (int k = 0; k < 3; ++k) {
-            const float la = roll + 2.0944f * float(k);
-            const glm::vec3 d = glm::normalize(glm::vec3(std::cos(la), 0.12f, std::sin(la)));
-            plant_leaf(v, ix, top, d, size, size * 0.55f, size * 0.12f, 0.6f, 3, 2, 1.0f);
-        }
-    }
-    for (int i = 0; i < 3; ++i) {                       // flower heads on taller stalks
-        const float a = 6.2831853f * grnd(), r = 0.14f * std::sqrt(grnd());
-        const glm::vec3 b(std::cos(a) * r, -0.01f, std::sin(a) * r);
-        const glm::vec3 top = b + up * (0.10f + 0.05f * grnd());
-        plant_tube(v, ix, { b, top }, 0.0016f, 0.0012f, 3, 0.0f, 1.0f);
-        plant_head(v, ix, top, up, 14, 0.011f, 2.4f, 0.75f, grnd() * 6.0f, 1.0f, 2);
-    }
-}
-
-// Greater plantain (Plantago major): a flat rosette of broad, ribbed,
-// spoon-shaped leaves pressed to the ground and slim brown seed spikes.
-void build_plantain(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
-    g_seed = 0x91A7u;
-    const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    const int n = 8;
-    for (int i = 0; i < n; ++i) {
-        const float a = 6.2831853f * (float(i) + 0.3f * grnd()) / float(n) + float(i % 2) * 0.3f;
-        const glm::vec3 d = glm::normalize(glm::vec3(std::cos(a), 0.22f + 0.15f * grnd(), std::sin(a)));
-        const float len = 0.13f + 0.07f * grnd();
-        plant_leaf(v, ix, glm::vec3(0.0f, 0.005f, 0.0f), d, len, len * 0.36f, len * 0.08f, 0.2f, 5, 2, 0.85f);
-    }
-    for (int i = 0; i < 3; ++i) {
-        const float a = 6.2831853f * grnd();
-        const glm::vec3 lean = glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (0.02f + 0.03f * grnd());
-        const float H = 0.16f + 0.10f * grnd();
-        const glm::vec3 b(0.0f, 0.0f, 0.0f), m = b + up * (H * 0.55f) + lean, t = b + up * H + lean * 1.8f;
-        plant_tube(v, ix, { b, m }, 0.0018f, 0.0015f, 3, 0.0f, 0.6f);
-        seed_spike(v, ix, m, t, 0.0035f);
-    }
-}
-
-// Dandelion: a rosette of deeply toothed leaves, hollow stalks with
-// yellow heads (many strap florets) and a closed bud.
-void build_dandelion(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
-    g_seed = 0xDA4Du;
-    const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    for (int i = 0; i < 8; ++i) {
-        const float a = 6.2831853f * (float(i) + 0.4f * grnd()) / 8.0f;
-        const glm::vec3 d = glm::normalize(glm::vec3(std::cos(a), 0.30f + 0.2f * grnd(), std::sin(a)));
-        const float len = 0.12f + 0.06f * grnd();
-        plant_leaf(v, ix, glm::vec3(0.0f, 0.004f, 0.0f), d, len, len * 0.17f, len * 0.10f, 0.25f, 10, 2, 0.0f, 4.0f);
-    }
-    for (int i = 0; i < 2; ++i) {
-        const float a = 6.2831853f * grnd();
-        const glm::vec3 lean = glm::vec3(std::cos(a), 0.0f, std::sin(a)) * 0.03f;
-        const float H = 0.14f + 0.10f * grnd();
-        const glm::vec3 m = up * (H * 0.5f) + lean * 0.4f, t = up * H + lean;
-        plant_tube(v, ix, { glm::vec3(0.0f), m, t }, 0.0024f, 0.0020f, 4, 0.0f, 1.0f);
-        const glm::vec3 face = glm::normalize(up + lean * 6.0f);
-        if (i == 0) plant_head(v, ix, t, face, 24, 0.020f, 0.35f, 0.55f, grnd() * 6.0f, 1.0f, 2);
-        else        plant_head(v, ix, t, face, 6, 0.010f, 2.6f, 0.9f, grnd() * 6.0f, 1.0f, 2);   // bud
-    }
-}
-
-// Stinging nettle: a few upright square-ish stems with opposite,
-// decussate pairs of heart-shaped, serrated leaves angled down, smaller
-// toward the tip. Grows in clumps along forest edges.
-void build_nettle(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
-    g_seed = 0x2E77u;
-    const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    for (int s = 0; s < 4; ++s) {
-        const float a = 6.2831853f * grnd(), r = 0.10f * std::sqrt(grnd());
-        const glm::vec3 b(std::cos(a) * r, -0.02f, std::sin(a) * r);
-        const float H = 0.45f + 0.35f * grnd();
-        const glm::vec3 lean = glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (0.04f + 0.05f * grnd());
-        auto P = [&](float t) { return b + up * (H * t) + lean * (t * t); };
-        std::vector<glm::vec3> path;
-        for (int k = 0; k <= 6; ++k) path.push_back(P(float(k) / 6.0f));
-        plant_tube(v, ix, path, 0.0035f, 0.0016f, 4, 0.0f, 1.0f);
-        const int nodes = 6;
-        float roll = grnd() * 3.14159f;
-        for (int k = 1; k <= nodes; ++k) {
-            const float t = float(k) / float(nodes + 1);
-            const glm::vec3 p = P(t);
-            const float len = (0.10f - 0.055f * t) * (0.85f + 0.3f * grnd());
-            for (int side = 0; side < 2; ++side) {
-                const float la = roll + 3.14159f * float(side);
-                const glm::vec3 d = glm::normalize(glm::vec3(std::cos(la), -0.15f - 0.25f * t, std::sin(la)));
-                plant_leaf(v, ix, p, d, len, len * 0.38f, len * 0.05f, t, 8, 2, 0.35f, 5.0f);
-            }
-            roll += 1.5708f;                              // decussate
-        }
-    }
-}
 
 // Mushrooms: a small cluster of capped fungi (stem + gills part 6, cap
 // part 7 = instance colour). Rigid - no sway.

@@ -312,6 +312,22 @@ Median GPU milliseconds over the last 19 frame reports with the full terrain sha
 
 These captures exclude driver compilation. Differences in overall frame time were small. Moving cameras, streaming and other GPUs can give different results.
 
+## Kept ground: beside roads and between buildings (2026-12-27)
+
+The owner: "more photorealistic terrain and plants ... specially the places near roads between buildings, where we have grass or no grass". Until then the open country's ground ran up to the walls and kerbs: dried mud with its cracks, broken sward, outcrops, loose stones and heather in front gardens, and beside the asphalt a bare strip of grey-green paste.
+
+**The rule** ([kept_ground.h](../../src/engine/kept_ground.h), tests `[kept]`): a share 0..1 from what the engine knows already - the boxes grass is cut out of (`home_grass_cuts_`) and the distance to a road's verge. The larger the footprint, the wider the ground kept round it: 1.35 x the root of its area, 1.5 to 22 m. A new place has kept ground without a word about it.
+
+**How it travels.** The near ground's bake ([veg_stream.cpp](../../src/engine/vk_engine/nature/veg_stream.cpp)) stamps it into the lowest three bits of the packed height (2 mm at most; `near_ground::tag_kept`); shaders read it with one gather (`near_kept`). Readers: the terrain's features (`g_grc_kept` in `ground_relief_cells.glsl`), its colour and normal (`g_rm_tidy`: no scree, pebbles or stony layer, a turf floor in their place), the plants (`tuft_place.comp`: communities 7 = kept turf, 8 = its unmown edge along walls, kerbs and verges), the blades' hue and deadness (`scatter.vert`; the share rides in thirds, + 200 each, on the green's whole part next to the snow line), the outcrops' meshes (`objects.cpp`), the rocks' foot (`ground_paste.glsl`).
+
+**The verge.** The cut mask's values 64..100 are a road's verge from its gravel to its outer edge (`near_ground::verge`). Its soil is a scan, slot 94 `kTexVerge` (`assets/terrain_pbr/grass_path_2`, 1.9 m a tile), laid over the gravel by height; tufts stand where the ground shader draws them (`verge_tuft` in `tuft_place.comp` is the twin of `hw_tuft`: keep in step). All of it is in the baked ground pictures, so a frame does not pay for it.
+
+**Paving on a verge.** The verge was bare before, so pavements laid on one never had to declare that no grass grows there. They need not now either: a package's low solid boxes, a stride wide, on a verge are footprints (`package_stream.cpp` "PAVING ON A ROAD'S VERGE"); the bus bays' footways are entered by `highway_furniture.cpp` ("bus_bays").
+
+**Cost** (2560 x 1300, four views, medians): the frame 12.50 -> 12.48, 10.85 -> 10.89, 12.39 -> 12.43, 12.12 -> 12.24 ms; the plants' pass 0.10 - 0.16 less, the ground's hit up to 0.25 more, as lower turf hides less of it. Engine memory on the card + 8 MB. Flicker (`tools/perf/flicker.sh`): 7.18 -> 7.28 and 16.3 -> 14.9.
+
+`VIBE_NO_KEPT_GROUND=1`: open country everywhere again, for a before / after picture. `VIBE_TEST_FLORA=7` or `8` forces the two communities.
+
 ## Eroded banks
 
 The [shoreline survey](../../src/engine/vk_engine/nature/rock_formations.cpp) finds exposed banks on the home height grid, follows the main river beyond that grid and samples the small watercourses. On rivers, curvature signed against the side of the channel picks the outside of a bend. Faster flow, tighter bends and higher ground give a stronger cut. The inside keeps its gravel bar. Open shores need a raised terrace with deeper water out in front. The survey rejects road crossings, occupied sites, sharp steps in the water and banks too narrow to support the lip.

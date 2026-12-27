@@ -63,6 +63,7 @@
 #include "npc/car_kinds.h"
 #include "engine/blast_solids.h"
 #include "engine/ground_cover.h"
+#include "engine/highway.h"
 #include "engine/garden.h"
 #include "engine/mesh_lod.h"
 #include "engine/world_places.h"
@@ -837,6 +838,18 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             else if (cover::Strip st; cover::parse_line(line, b, st)) D.decks.push_back(st);
         }
     }
+    // PAVING ON A ROAD'S VERGE (2026-12-27): tufts come back through a verge's gravel (near_ground.h verge) - not through the slabs of
+    // a pavement laid there, which no sidecar tells of, the verge having been bare. Its solids are what a walker stands on: low
+    // boxes about a stride wide, let into the ground.
+    if (highway::ready())
+        for (const auto& s : D.cols) {
+            const glm::vec3 z = s.max - s.min;
+            float d, h, along; int ln = 0;
+            if (z.x < 0.8f || z.z < 0.8f || z.x > 6.0f || z.z > 6.0f || z.y > 1.5f) continue;
+            const glm::vec2 m(0.5f * (s.min.x + s.max.x), 0.5f * (s.min.z + s.max.z));
+            if (!highway::nearest(m.x, m.y, 14.0f, d, h, along, ln) || std::abs(d) > highway::kVerge + 1.0f || s.min.y > h || s.max.y < h - 1.0f || s.max.y > h + 0.6f) continue;
+            D.decks.push_back({ glm::vec2(s.min.x, m.y), glm::vec2(s.max.x, m.y), 0.5f * z.z });
+        }
     if (std::getenv("VIBE_NO_BREAK") == nullptr) {
         D.poles = place_poles::find(D.cols, D.lamps);
         for (auto& p : D.poles) p.foot -= b;

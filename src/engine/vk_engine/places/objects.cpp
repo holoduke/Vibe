@@ -49,6 +49,8 @@
 #include "engine/log.h"
 #include "engine/terrain.h"
 #include "engine/ground_cells.h"
+#include "engine/kept_ground.h"
+#include "engine/road_surface.h"
 #include "engine/bruna_rocks.h"
 #include "engine/rock_lod.h"
 #include "engine/bruna_columns.h"
@@ -442,6 +444,15 @@ void PropsSys::objects_poll() {
                     }
                     return false;
                 };
+                // KEPT GROUND (engine/kept_ground.h): no rock breaks through beside a road or between buildings - the shaders'
+                // rule (ground_relief_cells.glsl grc_outcrop), on the same footprints.
+                auto kept_here = [cuts = std::make_shared<const std::vector<glm::vec4>>(eng.home_grass_cuts_)](float x, float z) {
+                    float q = kept::kFar;
+                    if (globe::current().home || globe::ring_now().on) if (const float d = highway::distance(x, z); d < 20.0f) q = kept::road_q(d - road_surface::verge_edge(x, z));
+                    for (const glm::vec4& b : *cuts) if (q > 0.0f) q = std::min(q, kept::box_q(b, x, z));
+                    return kept::share(q, x, z) > 0.4f;
+                };
+                log::infof("[objects] kept ground: %zu footprints known", eng.home_grass_cuts_.size());
                 auto ground = [this, wl](float x, float z) {
                     return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? eng.sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
                 };
@@ -606,7 +617,7 @@ void PropsSys::objects_poll() {
                     if (kind >= 0) beds.push_back({kind, e, top});
                 }
                 if (!beds.empty()) rock_layer(24.f, 205.f,
-                    [beds, ground, wl, rocks_layer, built, mask = std::make_shared<const std::vector<uint8_t>>(eng.grass_mask_data_)](glm::ivec2 cell, float size, std::vector<objf::Inst>& out) {
+                    [beds, ground, wl, rocks_layer, built, kept_here, mask = std::make_shared<const std::vector<uint8_t>>(eng.grass_mask_data_)](glm::ivec2 cell, float size, std::vector<objf::Inst>& out) {
                     uint32_t seed = hash2(cell.x, cell.y, 0x540c1u);
                     if (rnd(seed) > .71f) return;
                     const float x = (float(cell.x) + .18f + .64f * rnd(seed)) * size;
@@ -615,7 +626,7 @@ void PropsSys::objects_poll() {
                     const float yaw = rnd(seed) * 6.2831853f;
                     const float scale = .8f + .34f * rnd(seed);
                     const float radius = scale * glm::length(glm::vec2(bed.extent.x, bed.extent.z));
-                    if (road_clear::on_road(x,z,radius+2.f) || built(x,z,radius) ||
+                    if (road_clear::on_road(x,z,radius+2.f) || built(x,z,radius) || kept_here(x,z) ||
                         places::home().blocked(rocks_layer,x,z,radius) || rockf::sand_ground(x,z) > 0.f) return;
                     const float h = ground(x,z);
                     if (h < wl + 6.f || h > 125.f || scarpet::weight(x,z,h,1.f,wl,0.f) > .32f) return;
@@ -642,7 +653,7 @@ void PropsSys::objects_poll() {
                     out.push_back({glm::vec3(x,y,z),yaw,scale,uint32_t(bed.kind)});
                     if (std::getenv("VIBE_LOG_SHELVES")) log::infof("[shelf] %.2f %.2f %.2f exposure %.3f", x,y,z,y+bed.top*scale-low);
                 });
-                rock_layer(32.0f, rock_lod::outcrop_range, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built, octaves=std::clamp(eng.rt_.terrain_raymarch_octaves,4,24)](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
+                rock_layer(32.0f, rock_lod::outcrop_range, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built, kept_here, octaves=std::clamp(eng.rt_.terrain_raymarch_octaves,4,24)](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
                     // Use the full close-up surface to seat the blocks and the chips
                     // independently. Check the rotated footprint of every piece.
                     const auto surface=[&](float x,float z) {
@@ -703,7 +714,7 @@ void PropsSys::objects_poll() {
                             }
                             if (oc.r <= 0.0f || oc.cx < x0 || oc.cx >= x1 || oc.cz < z0 || oc.cz >= z1) continue;      // (each in the cell its middle lies in)
                             if (volcano::touches_lava(oc.cx,oc.cz,1.f+oc.r)) continue;
-                            if (road_clear::on_road(oc.cx, oc.cz, oc.r) || places::home().blocked(rocks_layer, oc.cx, oc.cz, oc.r) || built(oc.cx, oc.cz, oc.r)) continue;
+                            if (road_clear::on_road(oc.cx, oc.cz, oc.r) || places::home().blocked(rocks_layer, oc.cx, oc.cz, oc.r) || built(oc.cx, oc.cz, oc.r) || kept_here(oc.cx, oc.cz)) continue;
                             // (stood on the lowest ground under it, so no edge hangs in the air on a slope)
                             float gy = ground(oc.cx, oc.cz);
                             for (int k = 0; k < 4; ++k) {

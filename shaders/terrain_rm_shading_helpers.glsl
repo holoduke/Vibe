@@ -27,6 +27,7 @@ float terrainCavityAO(vec2 p) {
 
 float grassEligibility(vec2 worldXZ, float terrainY);
 float rm_tree_foot(vec2 xz);
+float g_rm_tidy = 0.0;      // kept or planted ground here, 0..1 (terrain_rm_main_ground.glsl keptGround): no loose stones on it
 vec3 calcNormal(vec3 pos, float t) {
     g_nb_ok = false;
     // From the air (hits of raymarch_far, beyond the normal range): the slope of the
@@ -125,7 +126,7 @@ vec3 calcNormal(vec3 pos, float t) {
     if (t < 26.0 && tpl < 0.99 && !RMDBG(2)) {
         // Reuse the centre tap. On paving g_pebN_h stays -1, so loose soil
         // stones contribute neither a normal, displacement nor a near shadow.
-        float pw = (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - tpl) * g_rm_detail_mul * kf * stone_keep;
+        float pw = (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - tpl) * g_rm_detail_mul * kf * stone_keep * (1.0 - g_rm_tidy);
         // Under a dense lawn the stones cannot be seen: skip all their work
         // there (most of the terrain).
         if (pw > 0.01) pw *= 1.0 - smoothstep(0.55, 0.80, lawn >= 0.0 ? lawn : grassEligibility(pos.xz, pos.y));

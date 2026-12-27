@@ -112,6 +112,7 @@ struct ScatterSet {
     static constexpr int   kPlumeSpecies = 35, kHeatherSpecies = 36;
     static constexpr int   kStoneSpecies0 = 37, kStoneSpecies1 = 44;      // THE STONE CARPET (= scarpet::kSpecies0 .. + kShapes - 1)
     static constexpr float kPlumeHead = 0.58f;      // a plume grass's stalk carries its seed head from this share of its length on (scatter.frag part 11: KEEP IN STEP)
+    static constexpr float kMeadowHead = 0.70f;     // a meadow stalk its spike of yellow flowers (part 14: KEEP IN STEP)
 };
 
 struct ScatterParams {

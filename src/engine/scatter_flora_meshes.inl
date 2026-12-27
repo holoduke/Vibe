@@ -147,7 +147,7 @@ void build_bramble(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
             for (int q = 0; q < 3; ++q) {
                 const float b = a + 1.5708f * (q == 0 ? 0.0f : (q == 1 ? 1.0f : -1.0f)) + r.range(-0.3f, 0.3f);
                 const glm::vec3 d = glm::normalize(glm::vec3(std::cos(b), 0.25f, std::sin(b)));
-                plant_leaf(v, ix, p, d, r.range(0.07f, 0.10f), 0.030f, 0.015f, std::sin(t * 2.6f), 3, 2);
+                photo_leaf(v, ix, cards::k_herb_leaf_a + (q & 1), p, d, r.range(0.095f, 0.135f), 0.35f, 0.0f, 2, 0.20f);
             }
             if (j >= 2 && r.u() < 0.75f) flora_blossom(v, ix, p + glm::vec3(0.0f, 0.04f, 0.0f), glm::vec3(0, 1, 0), 0.020f, std::sin(t * 2.6f), r.range(0.0f, 3.0f));
         }

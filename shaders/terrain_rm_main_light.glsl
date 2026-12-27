@@ -580,7 +580,7 @@
         float wl = scene.water_params.y;
         float turf = out_k * smoothstep(wl + 1.2, wl + 2.6, pos.y) * (1.0 - smoothstep(52.0, 70.0, pos.y)) *
                      (1.0 - smoothstep(0.25, 0.60, 1.0 - nor.y));
-        float land_s = turf > 0.0 && !rm_far_chart() ? rm_stony(pos) : 0.0;      // (the rich rocky stretches: stony_land.glsl)
+        float land_s = turf > 0.0 && !rm_far_chart() ? rm_stony(pos) * (1.0 - g_rm_tidy) : 0.0;      // (the rich rocky stretches: stony_land.glsl)
         if (land_s > 0.0) {
             float sp = smoothstep(0.30, 0.62, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3);
             sp = mix(sp, 0.55, smoothstep(150.0, 500.0, t));
@@ -602,12 +602,14 @@
             // The broad field survives in the distance as small details average
             // away. Use the existing warp to break up stretches of uniform turf.
             float green = smoothstep(0.26, 0.61, tn + 0.26 * warp.x);
+            green = mix(green, 0.52 + 0.48 * green, g_rm_tidy);      // (kept ground, engine/kept_ground.h: mown and trodden, seldom bare or dead)
             vec3 turfc = mix(vec3(0.160, 0.125, 0.067), vec3(0.051, 0.097, 0.035), green);
             turfc *= 1.0 + 0.32 * warp.y;
             if (t < 400.0) turfc *= 1.0 + 0.40 * (tile_noise2(pos.xz, 1.9, vec2(0.0)) - 0.5) * (1.0 - smoothstep(120.0, 400.0, t));
             if (t < 60.0) turfc *= 1.0 + 0.16 * (tile_noise2(pos.xz, 11.0, vec2(0.0)) - 0.5) * (1.0 - smoothstep(18.0, 60.0, t));
             if (turf_dry > 0.2) turfc = dry_grass(turfc, turf_dry, turf_n);
-            mate = mix(mate, turfc, turf * 0.85);
+            turfc *= mix(vec3(1.0), g_gl_turf_k, g_rm_tidy * g_gl_turf_w);      // (... its floor close by: the matted leaves of the lawn's scan, not the open land's soil)
+            mate = mix(mate, turfc, turf * mix(0.85, 0.97, g_rm_tidy));
         }
     }
     // Tint the scanned ground before covering it with the same clods,
@@ -769,7 +771,7 @@
     // pale ones), darker round its rim where it sits in the soil.
     float peb_cover = 0.0;
     if (t < 26.0) {
-        float pw = brunaLoose * (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - plateauWeight(pos.xz)) * (1.0 - bed_sub);   // the bed has its own stones
+        float pw = brunaLoose * (1.0 - g_rm_tidy) * (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - plateauWeight(pos.xz)) * (1.0 - bed_sub);   // the bed has its own stones
         if (pw > 0.01 && peb0_h > 0.0) {
             float id = peb0_id, k = peb0_k;
             // Brightness relative to the soil they lie on (the ground palette
@@ -985,7 +987,7 @@
 
     // A highway's surface (hw_* from terrain_rm_main_ground.glsl; rm_hw_asphalt).
     // [road 2026-12-03] (the fringe beyond the verge: dull trodden ground and litter where the blades begin thin)
-    if (hw_fringe > 0.001) mate = mix(mate, mix(vec3(0.075, 0.078, 0.042), mate * 0.6, 0.4) * mix(0.8, 1.2, tile_noise2(pos.xz, 1.3, vec2(61.0))), 0.7 * hw_fringe);
+    if (hw_fringe > 0.001) mate = mix(mate, mate * vec3(0.84, 0.77, 0.62) * mix(0.8, 1.2, tile_noise2(pos.xz, 1.3, vec2(61.0))), 0.7 * hw_fringe);
     // [hill track 2026-12-04] A cut track's banks (hw_bank / hw_fill: terrain_rm_main_ground.glsl): the CUT is fresh subsoil -
     // ochre-brown earth with stones standing out of it, banded where the layers run, paler toward its top, a few roots
     // and tufts hanging over its rim; the FILL is spoil the land's cover has partly taken back: earth in patches
@@ -1010,15 +1012,19 @@
         // strip the wheels have pressed dark and fine, single pale stones, and the land's own cover back in
         // tufts (hw_* from terrain_rm_main_ground.glsl).
         vec3 earth = vec3(0.150, 0.118, 0.084) * mix(0.80, 1.18, tile_noise2(pos.xz, 0.22, vec2(41.0)));
-        vec3 shoulder = mix(grav, earth * (0.75 + 0.5 * hw_hgt), 0.50 * smoothstep(0.36, 0.62, tile_noise2(pos.xz, 0.31, vec2(77.0))));
-        shoulder = mix(shoulder, mix(earth * 0.68, grav, 0.34), hw_wear);
-        shoulder = mix(shoulder, vec3(0.185, 0.178, 0.165) * mix(0.60, 1.25, tile_noise2(pos.xz, 5.0, vec2(5.0))), hw_stone);
+        // (2026-12-27, the owner: "more realism ... near roads": the earth is a scan now - trodden soil with its small stones
+        //  and first tufts, kRmMatVerge -, not a flat colour under drawn blots; the gravel lies along the asphalt and in patches)
+        vec3 shoulder = grav;
+        if (hw_soil > 0.001) shoulder = mix(grav, rm_at_albedo(kRmMatVerge, vg_at, vg_lod) * vec3(0.60, 0.59, 0.60) * mix(0.80, 1.14, tile_noise2(pos.xz, 0.22, vec2(41.0))), hw_soil);
+        shoulder = mix(shoulder, shoulder * vec3(0.66, 0.63, 0.60), hw_wear);
         // (the land's own cover comes back through it toward its outer edge)
         float grav_w = hw_verge * (1.0 - 0.55 * smoothstep(hw_vout - 1.0, hw_vout + 0.6, hw_ad) * tile_noise2(pos.xz, 1.9, vec2(0.0)));
         // (close by the gravel thins out stone by stone: the land comes up between the stones first)
         if (GND_SSDM && t < 45.0 && hw_pave < 0.5) grav_w = mix(rm_height_blend(0.45, hw_hgt, grav_w), grav_w, smoothstep(20.0, 45.0, t));
         // (a tuft: low growth and its litter over the gravel - dull, not the lawn's green: no blades stand here)
-        shoulder = mix(shoulder, mix(vec3(0.060, 0.072, 0.034), mate * 0.55, 0.35) * (0.8 + 0.5 * hw_hgt), 0.85 * hw_tuft * (1.0 - 0.6 * hw_stone));
+        // (2026-12-27: the land's own floor, a little worn, coming up between the stones - blades do stand there now, veg_stream.cpp)
+        float tuft_w = t < 45.0 ? mix(rm_height_blend(hw_hgt, 0.45, hw_tuft), hw_tuft, smoothstep(20.0, 45.0, t)) : hw_tuft;
+        shoulder = mix(shoulder, mate * vec3(0.94, 0.88, 0.76), 0.92 * tuft_w);
         mate = mix(mate, shoulder, grav_w);
         // A DIRT ROAD (hw_dbody): compacted earth with the gravel through it; two wheel ruts pressed fine and
         // dark, hollows in them darker still (damp), the crown between them stony and in places grown over,
@@ -1099,7 +1105,7 @@
         float patchiness = tile_noise2_rot(pos.xz, vec3(4,3,5), vec2(0.36), vec2(3.0));
         float blade = (tile_noise2(pos.xz, 6.7, vec2(12.0)) - 0.5) * (1.0 - smoothstep(18.0, 65.0, t));
         float pass = sin(pos.z * 2.2 + 0.4 * patchiness);
-        vec3 lawn = mix(vec3(0.043, 0.093, 0.021), vec3(0.099, 0.178, 0.045), patchiness);
+        vec3 lawn = mix(vec3(0.043, 0.093, 0.021), vec3(0.099, 0.178, 0.045), patchiness) * mix(vec3(1.0), g_gl_turf_k, g_gl_turf_w);
         mate = mix(mate, lawn * (1.0 + 0.065 * pass + 0.40 * blade), 0.94 * plantedTurf * (1.0 - hw_pave));
     }
     // A close-cut grass apron between the white line, beds and rail.

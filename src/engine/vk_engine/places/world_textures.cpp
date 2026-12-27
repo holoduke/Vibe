@@ -1403,6 +1403,9 @@ void WorldTexturesSys::load_foliage_textures() {
             // G = leaf, B = brightness, A = cover - tools/foliage/make_heath_cards.py) in the lower half.
             // scatter.frag reads the leaf and the petal at v * 0.5 and the cards at 0.5 + v * 0.5. Without the
             // cards' file the lower half is plain flower colour, opaque (the cards are then drawn as strips).
+            // Since 2026-12-27 that picture is the slot's LEFT half; the right half is THE PLANT CARDS: leaves and flowers cut out of
+            // photo scans (assets/foliage/plant_cards.png, 1024 x 1024 - tools/foliage/make_plant_cards.py; engine/plant_cards.h says
+            // where each lies). 2048 x 1024 in all, the old half at its old texel size.
             constexpr int kAw = 1024, kAh = 1024;
             std::vector<unsigned char> at(size_t(kAw) * kAh * 4);
             for (int y = 0; y < kAh / 2; ++y)
@@ -1426,7 +1429,17 @@ void WorldTexturesSys::load_foliage_textures() {
                 for (size_t i = size_t(kAh / 2) * kAw; i < size_t(kAh) * kAw; ++i) { at[i * 4] = 255; at[i * 4 + 1] = 0; at[i * 4 + 2] = 200; at[i * 4 + 3] = 255; }
             }
             if (cx) stbi_image_free(cx);
-            put(eng.albedo_textures_[kTexPlant], at.data(), kAw, kAh, VK_FORMAT_R8G8B8A8_SRGB, "foliage/plant_atlas");
+            std::vector<unsigned char> both(size_t(kAw) * 2 * kAh * 4, 0);
+            int pw = 0, ph = 0, pc = 0;
+            unsigned char* cards = nullptr;
+            if (std::string cp = resolve("plant_cards.png"); !cp.empty()) cards = stbi_load(cp.c_str(), &pw, &ph, &pc, 4);
+            if (!cards || pw != kAw || ph != kAh) log::warnf("[foliage] assets/foliage/plant_cards.png missing or not 1024 x 1024: ferns, daisies, clover, docks and nettles are not drawn");
+            for (int y = 0; y < kAh; ++y) {
+                std::memcpy(&both[size_t(y) * kAw * 8], &at[size_t(y) * kAw * 4], size_t(kAw) * 4);
+                if (cards && pw == kAw && ph == kAh) std::memcpy(&both[size_t(y) * kAw * 8 + size_t(kAw) * 4], cards + size_t(y) * kAw * 4, size_t(kAw) * 4);
+            }
+            if (cards) stbi_image_free(cards);
+            put(eng.albedo_textures_[kTexPlant], both.data(), kAw * 2, kAh, VK_FORMAT_R8G8B8A8_SRGB, "foliage/plant_atlas");
             stbi_image_free(px);
             ++loaded;
         }
@@ -1592,6 +1605,7 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
         { kTexBed + 1, "Ground083", "1K", true },
         { kTexBed + 2, "Rock046S",  "1K", true },
         { kTexBed + 3, "Moss001",   "1K", true },
+        { kTexVerge,   "grass_path_2", "1K" },      // (the soil beside a road)
     };
     auto resolve = [](const std::string& tail) -> std::string {
         const std::string roots[] = {
@@ -2180,6 +2194,7 @@ void WorldTexturesSys::bake_terrain_materials() {
         { TM_ROCK,  kTexBusStation + 2, "bus/placeholder" },
         { TM_ROCK,  kTexBusStation + 3, "bus/placeholder" },
         { TM_ROCK,  kTexBusStation + 4, "bus/placeholder" },
+        { TM_DIRT,  kTexVerge, "verge/placeholder" },            // (load_terrain_pbr_overrides)
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

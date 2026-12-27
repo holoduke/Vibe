@@ -245,6 +245,12 @@ bool on_hard(uint PB, vec2 xz, float r) {
 
 #include "road_debris.glsl"
 
+// THE TUFTS OF A ROAD'S VERGE (near_ground.glsl near_verge): where the ground draws them - terrain_rm_main_ground.glsl hw_tuft, keep in step.
+float verge_tuft(vec2 xz, float w) {
+    float tn = tile_noise2(xz, 1.6, vec2(19.0)) * 0.7 + tile_noise2(xz, 5.0, vec2(3.0)) * 0.3;
+    return smoothstep(0.50, 0.62, tn + 0.30 * (w - 0.5));
+}
+
 // How much of a field this place is in (kinds that grow in fields only): 1 inside, 0 outside,
 // the edge frayed by the clustering noise.
 #include "flower_drift.glsl"
@@ -812,6 +818,8 @@ void carpet_place(uint PB, uint idx) {
     // (the bay below Shoreside: a stone here and there out of the sand, none where people walk - beach_place.glsl; after the rings
     //  round outcrops and the banks of streams, which laid heaps of them on the open sand)
     { float bs = beach_sand(xz); if (bs > 0.01) w *= 1.0 - bs * (0.90 + 0.10 * smoothstep(0.02, 0.25, beach_use(xz))); }
+    // (kept ground - beside roads, between buildings: somebody picks them up; engine/kept_ground.h)
+    if (!home) w *= 1.0 - near_kept(u_near, xz - g_nf_org);
     if (w <= 0.01 && h < 92. && hole <= 0.0) return;
     // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
     if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) - 6.0,
@@ -1061,7 +1069,8 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     const bool home = on_tile(xz);
     nf_setup();
     if (!home && !nf_inside(xz)) return;
-    float grows = 0.0, nf_edge = 1.0;
+    float grows = 0.0, nf_edge = 1.0, kept = 0.0, lawn = 0.0, verge = -1.0;
+    int   keptComm = -1;
     if (home) {
         grows = textureLod(u_lawn, xz / kSide + 0.5, 0.0).r * (1.0 - textureLod(u_shade, xz / kSide + 0.5, 0.0).b);
     } else {
@@ -1069,7 +1078,20 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         float mown = smoothstep(0.80, 0.85, nfa) * (1.0 - smoothstep(0.89, 0.94, nfa));      // (a mown lawn: no wild flowers)
         nf_edge = nf_rim(xz, P_CELL.yz);
         if (nf_edge <= 0.004) return;
-        grows = smoothstep(0.25, 0.75, nfa) * (1.0 - mown);
+        // KEPT GROUND (engine/kept_ground.h): the turf's small plants, on a mown lawn fewer and lower; along what the mower
+        // does not reach - a wall, a kerb, a fence's foot: nothing grows a step away - the unmown edge's docks and nettles.
+        kept = max(near_kept(u_near, xz - g_nf_org), mown);
+        g_grc_kept = kept;
+        lawn = mown;
+        verge = near_verge(nfa, kept);
+        grows = verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa);
+        if (kept > 0.0 && cl_hash01(cell_id, 0x79000000u + cand, kind_k) < kept) {
+            keptComm = kFlKept;
+            if (mown < 0.5 && verge < 0.0) for (int k = 0; k < 4; ++k) {
+                vec2 o = vec2(k == 0 ? 1.0 : (k == 1 ? -1.0 : 0.0), k == 2 ? 1.0 : (k == 3 ? -1.0 : 0.0));
+                if (near_unmown(texelFetch(u_near, ivec2(floor(xz + o - g_nf_org + 0.5)), 0).a)) keptComm = kFlKept + 1;
+            }
+        } else grows *= 1.0 - mown;
     }
     if (grows <= 0.02) return;
     if (trail_at(xz, 0.0, false).x > 0.12) return;                  // (the walking trails)
@@ -1103,7 +1125,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         if (hk > 0.0 && cl_hash01(cell_id, 0x58000000u + cand, kind_k) < 0.4 + 0.6 * hk) return;
     }
     float carpet = 0.0;
-    if (pc.misc.w > 2.5) carpet = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz);
+    if (pc.misc.w > 2.5) carpet = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - kept);
     if (fl_excluded(grows, G.hw, carpet, false)) return;
     if (carpet > 0.03 && cl_hash01(cell_id, 0x5D000000u + cand, kind_k) < carpet) return;
     if (fl_sb > 0.01 && cl_hash01(cell_id, 0x5F000000u + cand, kind_k) < fl_sb * 1.3) return;      // (THE STONY STREAM BANKS: the wet plants stand at the band's top, not on the gravel)
@@ -1139,19 +1161,22 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         G.sea = 0.0; G.hw = max(G.hw, 3.0); G.forest = 0.0; G.river = 1e4;
         comm = int(P_FIELD(1).x + 0.5);
         slot = fl_pick_in(G, season, comm, u1, u2);
+    } else if (keptComm >= 0) {
+        comm = keptComm;
+        slot = fl_pick_in(G, season, comm, u1 * (1.0 + 0.9 * lawn), u2);
     } else slot = fl_pick(G, season, u0, u1, u2, comm);
     if (slot < 0) return;
     // These counters also include the tufts and heather placed by other dispatches.
     int mesh = kFlMesh[slot];
     uint room = uint(mesh == 15 ? P_FIELD(1).w : mesh == 36 ? P_FIELD(1).z : P_CAP.z);
     if (room == 0u) return;
-    if (on_hard(PB, xz, (home && h > 52.0) ? 9.0 : 2.5)) return;                                                 // (paved, built: never - and 2.5 m off them: a road's paved shoulder reaches past its verge line; round 2: 9 m on the home tile over 52 m, where the turf (cut there by height) no longer shows the lawn mask lets grass onto a highway's wide paved shoulder)
+    if (verge < 0.0 && on_hard(PB, xz, (home && h > 52.0) ? 9.0 : keptComm >= 0 ? 0.2 : 2.5)) return;                                                 // (paved, built: never - and 2.5 m off them: a road's paved shoulder reaches past its verge line; round 2: 9 m on the home tile over 52 m, where the turf (cut there by height) no longer shows the lawn mask lets grass onto a highway's wide paved shoulder)
     vec3  pos = vec3(xz.x, h - 0.02, xz.y);
     float d3 = distance(pos, pc.cam.xyz);
     if (d3 >= range) return;
     // ---- size: the slot's, the thinning with distance (a share keeps its size, the rest shrinks away; what stands grows) ----
     float sz = mix(kFlSize[slot].x, kFlSize[slot].y, cl_hash01(cell_id, 0x76000000u + cand, kind_k));
-    float size = sz * fade;
+    float size = sz * fade * (keptComm == kFlKept ? mix(0.80, 0.55, lawn) : 1.0);
     {
         float f = 1.0 - clamp(max(d2 - P_FADE2.x * range, 0.0) / max((P_FADE2.y - P_FADE2.x) * range, 0.01), 0.0, 1.0);
         size *= inversesqrt(max(P_FADE.z + (1.0 - P_FADE.z) * f * f, 0.05));
@@ -1342,6 +1367,9 @@ void main() {
     float grows = 0.0, dryness = 0.0;
     float brunaTurf = 0.;
     bool planted = !home && near_lawn(u_near, xz - g_nf_org);
+    float kept = home ? 0.0 : near_kept(u_near, xz - g_nf_org);      // (beside roads, between buildings: engine/kept_ground.h)
+    g_grc_kept = kept;
+    float verge = -1.0;                // 0..1 across a road's verge
     float mown = 0.0;                  // 1 = a mown lawn (a garden, a green: the near-field bake's alpha 222 - veg_stream.cpp home_grass_mown_)
     float nf_edge = 1.0;               // beyond the home tile: the near ground window's edge (dissolved, step 7)
     int woodland = -1;
@@ -1532,6 +1560,7 @@ void main() {
                 float gwv = grc_worn_at(xz, grc_worn(xz) * (1.0 - gdry));
                 p_peb += 0.22 * gwv + 0.08 * gdry; p_grit = 0.30 * gwv + 0.05 * gdry;
             }
+            p_sto *= 1.0 - kept; p_peb *= 1.0 - 0.92 * kept;
             dkind = r < p_sto ? 7 : (r < p_sto + p_peb ? 2 : (r < p_sto + p_peb + p_grit ? 6 : (r < p_sto + p_peb + p_grit + 0.05 * autumn ? 1 : -1)));
         }
         if (dkind < 0) return;
@@ -1564,8 +1593,9 @@ void main() {
         if (nf_edge <= 0.004) return;
         if (hkind==0 && h0>65. && xz.x< -360. && xz.y>340.)
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);
+        if (hkind == 0 && P_CAP.w < 1.5) verge = near_verge(nfa, kept);      // (the turf)
         grows = smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h0) * (planted || hkind > 0 ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0))) *
-                smoothstep(0.25, 0.75, nfa) * fieldw;
+                (verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa)) * fieldw;
     } else {
         if (!home) return;
         if (abs(xz.x) >= P_CAP.x || abs(xz.y) >= P_CAP.x) return;              // outside the picture
@@ -1703,7 +1733,7 @@ void main() {
     // THE STONE CARPET (2026-12-13; pc.misc.w > 2.5 while it is drawn): the grass gives way where the stones lie thick -
     // the same rule and clumps (stone_carpet.glsl). Only the dense near layer needs to displace grass.
     if (!planted && P_CAP.w < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
-        float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3));
+        float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3)) * (1.0 - kept);
         sw = max(sw, 1.45 * scp_stony(xz, h - pc.misc.z) * smoothstep(0.34, 0.66, scp_noise(xz, 0.19, vec2(57.0)) * 0.7 + scp_noise(xz, 0.71, vec2(11.0)) * 0.3) * (1.0 - smoothstep(30.0, 45.0, d3)));      // (where the ground shows its scree)
         if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + candidate, kind_k) < 0.45 * sw) return;      // (round 2: 0.45, was 0.8 - blades stand among the stones and over some of them)
     }
@@ -1747,6 +1777,16 @@ void main() {
     if (hkind > 0) size *= heath_size(heath_k);      // (smaller plants where a drift frays out)
     if (planted && dkind < 0) size *= 0.76 + 0.19 * h_sqrt(f + 5.0);
     else size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);
+    // KEPT GROUND: the turf short, a little longer here and there, uncut for a step along what the mower does not reach.
+    if (kept > 0.0 && mown < 0.5 && !planted && dkind < 0 && hkind == 0 && P_CAP.w < 1.5) {
+        float cut = mix(0.42, 0.72, smoothstep(-0.35, 0.45, crowd_noise(xz * 0.13 + 5.3)));
+        if (d3 < 60.0) for (int k = 0; k < 4; ++k) {
+            vec2 o = vec2(k == 0 ? 0.9 : (k == 1 ? -0.9 : 0.0), k == 2 ? 0.9 : (k == 3 ? -0.9 : 0.0));
+            if (near_unmown(texelFetch(u_near, ivec2(floor(xz + o - g_nf_org + 0.5)), 0).a)) cut = mix(max(cut, 0.55), 0.92, h_sqrt(f + 13.0));
+        }
+        if (verge >= 0.0) cut *= mix(0.62, 0.90, verge);      // (thin and low beside the wheels)
+        size *= mix(1.0, cut, kept);
+    }
     if (far_ring) size *= P_FAR.x;                                 // (the far ring: the near kind's kept share, grown as it is there)
     if (woodland>=0) {
         size *= mix(0.79,1.16,cl_hash01(cell_id,0x66000000u+candidate,kind_k));
@@ -1981,8 +2021,9 @@ void main() {
     // GRASS BY ALTITUDE (2026-12-06; scene_ubo.glsl grass_alt_dry, the owner: grass a bit yellower toward the snow
     // border, not near rivers): a clump of grass carries where the snow starts on its own ground (step 4's line: the
     // slow noise and the aspect) in the green's whole part, in metres over 40; scatter.vert works its dryness out from
-    // that - the same number the ground under it is coloured by. Not the debris (its colour is plain).
-    float gpack = dkind < 0 && P_CAP.w < 2.5 ? min(col.g, 0.98) * 0.99 + (line > 0.0 ? floor(clamp(line - 40.0, 1.0, 150.0) + 0.5) : 0.0) : col.g;      // (0: under any dryness - the line was not worked out there)
+    // that - the same number the ground under it is coloured by. Not the debris (its colour is plain). + 200, 400, 600: a third,
+    // two thirds, all of it kept ground (mown and trodden, seldom dead).
+    float gpack = dkind < 0 && P_CAP.w < 2.5 ? min(col.g, 0.98) * 0.99 + (line > 0.0 ? floor(clamp(line - 40.0, 1.0, 150.0) + 0.5) : 0.0) + 200.0 * floor(kept * 3.0 + 0.5) : col.g;      // (0: under any dryness - the line was not worked out there)
     I.rot_tint  = vec4(yaw + 6.2831853 * lift, min(col.r, 0.98) * 0.99 + (255.0 - fbyte), gpack, col.b);
     if (dkind>=0) I.rot_tint.zw = strand_pack(col.gb, Nn);
     packed[cmd[b + 4u] + slot] = I;

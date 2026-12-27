@@ -27,3 +27,9 @@ data the game's people move with. A release carries the same lines in `CREDITS.t
   link is in `assets/sounds/crash/LICENSE.md`.
 - **The residents' voices** (`assets/voice/town`): spoken on this computer by Kokoro-82M (hexgrad, Apache 2.0,
   https://huggingface.co/hexgrad/Kokoro-82M) through kokoro-onnx (MIT); how: `tools/voice/make_town.sh`.
+
+## Plants and ground
+
+- **The plant cards** (`assets/foliage/plant_cards.png`) are cut from Poly Haven's plant scans, and the verge's soil
+  (`assets/terrain_pbr/grass_path_2`) is its texture "Grass Path 2": CC0 1.0, https://polyhaven.com. The other ground scans:
+  `assets/terrain_pbr/LICENSE.md`.

@@ -21,6 +21,7 @@
 #include "engine/vk_engine/state/chunk_view.h"
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/ground_cover.h"
 #include "engine/highway.h"
 #include "engine/volcano.h"
 #include "engine/vk_engine/lane_edge.h"
@@ -627,6 +628,25 @@ void make_stations(glm::vec3 base, float wl) {
         const glm::vec2 f = jn.j + jn.w * su + right * sv;
         if (jn_station >= 0) g_signs.push_back({ jn_station, glm::vec3(f.x, highway::junction_lane_h(jn, su) - 0.05f, f.y), jn.w });
     }
+    // No grass through the footways behind the bays' kerbs (engine/ground_cover.h; laid by the same measures in the stretches' meshes below).
+    std::vector<cover::Strip> walks;
+    for (const Bay& bay : g_bays) {
+        const highway::Junction& J = bay.J;
+        const glm::vec2 side(-J.w.y, J.w.x);
+        for (float sgn : { 1.0f, -1.0f }) {
+            const float vc = sgn > 0.0f ? J.hs[0] : J.hs[1];
+            bool have = false; glm::vec2 was{ 0.0f };
+            for (long i = std::max(1L, long(bay.station) - 12); i < std::min(long(g_st.size()) - 1, long(bay.station) + 13); ++i) {
+                const St& s = g_st[size_t(i)];
+                const float av = std::abs(glm::dot(glm::vec2(s.p.x, s.p.z) - J.j, side) - vc);
+                const float e = J.hs[2] + J.hs[3] > av ? J.k * (1.0f - glm::smoothstep(J.hs[2], J.hs[2] + J.hs[3], av)) : 0.0f;
+                const glm::vec2 m = glm::vec2(s.p.x, s.p.z) + glm::vec2(-s.dir.z, s.dir.x) * (sgn * (highway::kPaved + e + 0.85f));      // (its middle: 1.7 m wide)
+                if (have && e >= 0.06f) walks.push_back({ was, m, 0.85f });
+                have = e >= 0.06f; was = m;
+            }
+        }
+    }
+    cover::home().set("bus_bays", walks);
     // The bus's places (bus_stop_hints): a stop either side of the road, 12 m before and
     // after the nearest point, each 9 m long on a strip 3.4 m deep from the verge - no guard rail
     // along them (2026-11-30: it ran between the kerb and the shelter), no lamp or reflector post

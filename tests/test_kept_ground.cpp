@@ -1,0 +1,87 @@
+// Kept ground (engine/kept_ground.h) and the verge's tufts (near_ground.h): the ground beside roads and between buildings.
+// The rule's own logic and what is packed into the near ground's four bytes; the shader's reading of them against the C++.
+#include "engine/kept_ground.h"
+#include "engine/near_ground.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+using namespace vibe;
+using Catch::Approx;
+
+TEST_CASE("kept ground: a house keeps its garden, a post nothing, never more than 22 m", "[kept]") {
+    const glm::vec4 house(0.0f, 0.0f, 12.0f, 10.0f), post(0.0f, 0.0f, 0.4f, 0.4f), hall(0.0f, 0.0f, 150.0f, 150.0f);
+    CHECK(kept::reach(house) > 12.0f);
+    CHECK(kept::reach(post) == Approx(1.5f));
+    CHECK(kept::reach(hall) == Approx(22.0f));
+    CHECK(kept::box_q(house, 5.0f, 5.0f) == Approx(0.0f));                                   // on it
+    CHECK(kept::share(kept::box_q(house, 14.0f, 5.0f), 14.0f, 5.0f) == Approx(1.0f));        // beside its wall
+    for (int k = 0; k < 64; ++k) {                                                           // open country, whatever the edge's wander
+        const float x = 12.0f + 1.5f * kept::reach(house) + float(k), z = 3.0f * float(k);
+        CHECK(kept::share(kept::box_q(house, x, 5.0f), x, z) == 0.0f);
+    }
+}
+
+TEST_CASE("kept ground: a road's sides, and it never grows with the distance", "[kept]") {
+    CHECK(kept::road_q(-3.0f) == 0.0f);
+    CHECK(kept::share(kept::road_q(0.5f), 40.0f, 70.0f) == Approx(1.0f));
+    CHECK(kept::share(kept::road_q(12.0f), 40.0f, 70.0f) == 0.0f);
+    float was = 1.0f;
+    for (float past = -2.0f; past < 12.0f; past += 0.1f) {
+        const float s = kept::share(kept::road_q(past), 40.0f, 70.0f);
+        CHECK(s <= was + 1e-5f);
+        CHECK(was - s < 0.12f);                                                               // (no hard edge)
+        was = s;
+    }
+}
+
+TEST_CASE("kept ground: the stamp of a footprint is the rule at every texel, the nearest footprint wins", "[kept]") {
+    constexpr int N = 64;
+    const glm::vec4 a(110.0f, 210.0f, 118.0f, 216.0f), b(130.0f, 212.0f, 133.0f, 215.0f), out(400.0f, 400.0f, 420.0f, 420.0f);
+    std::vector<float> q(size_t(N) * N, kept::kFar);
+    for (const glm::vec4& f : { a, b, out }) kept::stamp(q, N, 100.0f, 200.0f, f);
+    for (int j = 0; j < N; ++j)
+        for (int i = 0; i < N; ++i) {
+            const float x = 100.0f + float(i), z = 200.0f + float(j);
+            const float want = std::min(kept::box_q(a, x, z), kept::box_q(b, x, z)), got = q[size_t(j) * N + size_t(i)];
+            if (want < 1.4f) CHECK(got == Approx(want).margin(1e-4f));
+            else CHECK(got >= 1.4f);
+        }
+}
+
+TEST_CASE("near ground: the kept share rides in the height's last bits and moves it two millimetres at most", "[kept]") {
+    for (const float h : { -12.3f, 0.0f, 41.77f, 880.875f })
+        for (int k = 0; k <= 7; ++k) {
+            unsigned char px[4] = {};
+            near_ground::pack(px, h);
+            near_ground::tag_kept(px, float(k) / 7.0f);
+            CHECK(near_ground::kept(px) == Approx(float(k) / 7.0f));
+            CHECK(std::abs(near_ground::unpack(px) - h) < 0.0022f);
+        }
+}
+
+TEST_CASE("near ground: a verge's tag - none on the asphalt, more tufts outward, below every other grass", "[kept]") {
+    CHECK(near_ground::verge(5.0f, -3.0f) == 0);
+    int was = 0;
+    for (float past = -2.5f; past < 1.0f; past += 0.1f) {
+        const int v = near_ground::verge(6.5f, past);
+        CHECK(v >= near_ground::verge0);
+        CHECK(v <= near_ground::verge1);
+        CHECK(v >= was);
+        was = v;
+    }
+    CHECK(was == near_ground::verge1);
+    CHECK(near_ground::verge1 < near_ground::planted);
+    // the shader reads the same two ends
+    std::ifstream f("shaders/near_ground.glsl", std::ios::binary);
+    REQUIRE(f.good());
+    const std::string t((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    CHECK(t.find(std::to_string(near_ground::verge0) + ".0") != std::string::npos);
+    CHECK(t.find("near_verge(") != std::string::npos);
+}

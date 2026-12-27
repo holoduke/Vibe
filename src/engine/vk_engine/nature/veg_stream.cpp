@@ -54,6 +54,7 @@
 #include "engine/road_surface.h"
 #include "engine/airfield.h"
 #include "engine/ground_cover.h"
+#include "engine/kept_ground.h"
 #include "engine/garden.h"
 #include "engine/vk_engine/state/garden.h"
 #include "engine/tree_roots.h"
@@ -930,6 +931,12 @@ void PlantsSys::wv_nf_poll() {
                 eng.sys<TerrainDataSys>().terrain_bake_redraw(b.x - 1.f, b.y - 1.f, b.z + 1.f, b.w + 1.f);
             }
         }
+        // KEPT GROUND (engine/kept_ground.h): the pictures round the eye were drawn as open country's while no bake covered it -
+        // at the start of a game, after a jump.
+        if (!S.nf_valid || S.nf_chart != S.nf_job_chart || glm::distance(S.nf_center, S.nf_job_center) > 300.0f) {
+            const glm::vec2 lo = glm::max(S.nf_job_center - (kNfHalf - 4.f), glm::vec2(eye.x, eye.z) - 230.f), hi = glm::min(S.nf_job_center + (kNfHalf - 4.f), glm::vec2(eye.x, eye.z) + 230.f);
+            if (lo.x < hi.x && lo.y < hi.y) eng.sys<TerrainDataSys>().terrain_bake_redraw(lo.x, lo.y, hi.x, hi.y);
+        }
         // (into the texture made at the first call; S.nf_pending is kept: a shift by whole tiles uploads it again with a new origin)
         S.nf_pending = px;
         S.nf_upload_pending = true;
@@ -1041,6 +1048,8 @@ void PlantsSys::wv_nf_poll() {
     S.nf_job = std::async(std::launch::async, [dry_here, nf_chart_now, in_home_chart, c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::Background bg;
         std::vector<unsigned char> px(size_t(N) * N * 4, 255);
         const float ox = c.x - kNfHalf, oz = c.y - kNfHalf;
+        std::vector<float> kept_q(size_t(N) * N, kept::kFar);      // (KEPT GROUND round what is built: engine/kept_ground.h)
+        for (const glm::vec4& b : cut_boxes) kept::stamp(kept_q, N, ox, oz, b);
         const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 6u);
         std::vector<std::thread> th;
         // The climate every 16 m (engine/climate.h: it changes over hundreds of metres), read between.
@@ -1080,19 +1089,29 @@ void PlantsSys::wv_nf_poll() {
                                 bare=bare || (h>wl+64.f && (volcano::cold::cover(hx,hz)>=volcano::woodland::bare_bed || volcano::touches_lava(hx,hz,2.5f)));
                             }
                         }
+                        {
+                            float q = kept_q[size_t(j) * N + size_t(i)];
+                            if (hwd < 20.0f) q = std::min(q, kept::road_q(hwd - road_surface::verge_edge(ox + float(i), oz + float(j))));
+                            near_ground::tag_kept(p, kept::share(q, ox + float(i), oz + float(j)));
+                        }
                         if (!cut_road.empty() || !cut_boxes.empty() || hwd < 12.0f) {
                             const float x = ox + float(i), z = oz + float(j);
                             // (a highway: none on it or its verge - and the verge's outer edge wanders, road_surface.h verge_edge:
                             //  the blades begin where the ground shader ends the gravel, 2026-12-03)
-                            float keep = glm::clamp((hwd - road_surface::verge_edge(x, z) + 0.5f) / 1.0f, 0.0f, 1.0f);
+                            const float past = hwd - road_surface::verge_edge(x, z);
+                            float keep = glm::clamp((past + 0.5f) / 1.0f, 0.0f, 1.0f);
+                            bool  verge = keep < 0.4f && !any_dry && !kept::hook_off();      // (tufts come back through its gravel: near_ground.h verge)
                             for (const glm::vec4& b : cut_boxes)
-                                if (x >= b.x && x <= b.z && z >= b.y && z <= b.w) { keep = 0.0f; break; }
-                            if (keep > 0.0f && !cut_road.empty() && x > cut_road.bb_min.x && x < cut_road.bb_max.x &&
+                                if (x >= b.x && x <= b.z && z >= b.y && z <= b.w) { keep = 0.0f; verge = false; break; }
+                            if ((keep > 0.0f || verge) && !cut_road.empty() && x > cut_road.bb_min.x && x < cut_road.bb_max.x &&
                                 z > cut_road.bb_min.y && z < cut_road.bb_max.y) {
                                 const float d = cut_road.distance(x, z);
                                 keep = glm::clamp((d - cut_road.half_width - 0.2f) / 1.4f, 0.0f, 1.0f);
+                                verge = false;
                             }
                             p[3] = (unsigned char)(keep * 255.0f + 0.5f);
+                            if (verge) p[3] = near_ground::verge(hwd, past);
+                            else if (hwd < 20.0f && past > -0.1f && past < 0.5f && p[3] > 100 && !any_dry && !kept::hook_off()) p[3] = 255;      // (the turf whole from the verge on: no bald step between them)
                             if (p[3] == near_ground::planted) --p[3]; // reserve the tag along graded verges
                         }
                         // Dry country: fewer and fewer tufts, at last none; no stone either on loose sand.

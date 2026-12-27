@@ -10,9 +10,9 @@
 
 namespace vibe::flora {
 
-constexpr int kComm = 7, kSlots = 33;
+constexpr int kComm = 9, kSlots = 33;
 constexpr int kPurpleGrass = 32;
-enum Comm { kCoast = 0, kMeadow = 1, kWet = 2, kWood = 3, kHill = 4, kAlpine = 5, kRare = 6 };
+enum Comm { kCoast = 0, kMeadow = 1, kWet = 2, kWood = 3, kHill = 4, kAlpine = 5, kRare = 6, kKept = 7, kKeptEdge = 8 };      // (the last two by the place, not by weights(): beside roads, between buildings - engine/kept_ground.h)
 
 // The GPU kind's numbers (plant_gpu.cpp kinds[14]).
 constexpr float kRange = 80.0f;            // m
@@ -54,7 +54,7 @@ constexpr int kFlag[kSlots] = { 24, 1, 1, 1, 1, 9, 1, 1, 1, 1, 9, 1, 1, 8, 1, 1,
 constexpr int kCommSlot[kComm * 8] = {
     0, 1, 2, 3, 4, 5, 31, 10,   6, 7, 8, 9, 10, 11, 31, 12,   13, 14, 15, 16, 17, 7, 22, 10,
     17, 18, 19, 20, 21, 22, 23, 8,   24, 5, 25, 26, 27, 1, 7, 10,   28, 29, 30, 26, 1, 27, 25, 0,
-    12, 6, 20, 23, 9, 8, 7, 16 };
+    12, 6, 20, 23, 9, 8, 7, 16,   10, 11, 8, 7, 31, 29, 26, 19,   31, 22, 11, 26, 7, 10, 23, 8 };
 // (slot 5, the alpine rose: the hills only, 0 on the coast)
 constexpr float kCommW[kComm * 8] = {
     3.0f, 3.0f, 1.5f, 0.6f, 0.5f, 0.0f, 0.3f, 0.3f,
@@ -63,8 +63,10 @@ constexpr float kCommW[kComm * 8] = {
     3.0f, 1.5f, 1.0f, 0.5f, 0.6f, 0.6f, 0.5f, 0.15f,
     3.0f, 1.2f, 1.2f, 1.5f, 0.6f, 0.2f, 0.2f, 0.2f,
     2.0f, 0.8f, 1.0f, 1.2f, 0.6f, 0.4f, 0.3f, 0.0f,
-    0.0f, 0.0f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f, 0.15f };
-constexpr float kDensity[kComm] = { 0.70f, 0.38f, 0.65f, 0.50f, 0.56f, 0.35f, 0.62f };
+    0.0f, 0.0f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f, 0.15f,
+    2.6f, 1.7f, 1.1f, 0.9f, 0.35f, 0.0f, 0.0f, 0.0f,
+    1.5f, 0.8f, 1.3f, 1.2f, 0.5f, 0.5f, 0.12f, 0.35f };
+constexpr float kDensity[kComm] = { 0.70f, 0.38f, 0.65f, 0.50f, 0.56f, 0.35f, 0.62f, 0.46f, 0.72f };
 // The meshes the flora draws into (plant_gpu.cpp gives their lists room): every kMesh value.
 constexpr int kSpecies[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 45, 46, 47, 48 };      // (15, 36: the tufts' and the heather's own lists)
 
@@ -89,6 +91,7 @@ inline void weights(const Ground& g, float w[kComm]) {
     const float rare = 0.9f * smoothstep(0.77f, 0.90f, vn(g.x * (1.0f / 75.0f) + 31.7f, g.z * (1.0f / 75.0f) - 4.3f));
     w[6] = rare * (w[1] + w[4]);
     w[1] *= 1.0f - rare; w[4] *= 1.0f - rare;
+    w[7] = w[8] = 0.0f;
 }
 
 inline float season_share(int flag, const float season[4]) {

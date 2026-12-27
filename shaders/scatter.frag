@@ -43,7 +43,7 @@ layout(location = 1) out vec2 outMotion;
 layout(location = 2) out vec4 outGBuffer0;
 layout(location = 3) out vec4 outGBuffer1;
 
-const int kTextureCount = 94;      // (the whole set, cube.frag's: 45 = the rock scan for THE STONE CARPET)
+const int kTextureCount = 95;      // (the whole set, cube.frag's: 45 = the rock scan for THE STONE CARPET)
 layout(set = 0, binding = 3) uniform sampler2D u_albedo[kTextureCount];
 layout(set = 0, binding = 4) uniform sampler2D u_normal[kTextureCount];
 
@@ -60,6 +60,7 @@ layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight th
 #include "shore_wet.glsl"      // materials at the water: a stone at the waterline is wet, weed on its top under water
 #include "shore_tidal.glsl"    // the tidal zone on stones by the sea (sw_tidal)
 #include "heath_cards_cut.glsl"   // the heath's cards: the cut that keeps a mip's cover (written by tools/foliage/make_heath_cards.py)
+#include "plant_cards_cut.glsl"   // the photographed leaves and flowers: the same for theirs (tools/foliage/make_plant_cards.py)
 #include "sea_life.glsl"       // the sea's life (parts 31..35): sl_sea_level
 
 #include "ground_sample.glsl"
@@ -95,6 +96,7 @@ void main() {
     int part = plant ? int(vUv.x + 0.5) : -1;
     bool carpet = part == 40;
     bool gravel = part == 22 || part == 26 || part == 27;
+    bool photo = part == 76 || part == 77;      // (a photographed leaf or flower)
     vec3 wpos = vWorldPos;
     gl_FragDepth = gl_FragCoord.z;
     float stone_cav = 0.0, stone_ground = 0.0, stone_acc = 0.0, stone_rough = 1.0;
@@ -322,7 +324,8 @@ void main() {
     // (THE HEATH, 2026-12-06 - heath_region.glsl: 11 = a plume grass's stalk and plume, 12 = a heather sprig, 13 = a
     //  plume grass's leaf. Blades in how they stand, move and are lit; what they show is drawn below.)
     bool  plume = part == 11, sprig = part == 12, hleaf = part == 13;
-    if (plume || sprig || hleaf) { stalk_u = float(part) - 8.0; part = 8; }
+    bool  spike = part == 14;      // (the meadow's stalk with its spike of small yellow flowers, a card: scatter_plant_meshes.inl build_meadow)
+    if (plume || sprig || hleaf || spike) { stalk_u = float(part) - 8.0; part = 8; }
     // (dissolve + 2: the instance's colour is the plant's own - scatter.vert, tuft_place.comp THE HEATH)
     float dis = vRotSeed.y;
     bool  own_col = false;
@@ -724,8 +727,8 @@ void main() {
             // Petal: the photographed petal structure (atlas right half), tinted.
             float pu = clamp((vUv.x - 4.0) / 0.4, -1.0, 1.0);
             float pt = clamp(fract(vUv.y * 32.0) / 0.98, 0.0, 1.0);
-            vec3 pet = texture(u_albedo[18], vec2(0.5 + (pu * 0.5 + 0.5) * 0.5, (1.0 - pt) * 0.498)).rgb;      // (the atlas is the slot's upper half: world_textures.cpp)
-            vec3 pm  = textureLod(u_albedo[18], vec2(0.75, 0.25), 9.0).rgb;
+            vec3 pet = texture(u_albedo[18], vec2(0.25 + (pu * 0.5 + 0.5) * 0.25, (1.0 - pt) * 0.498)).rgb;      // (the atlas is the upper half of the slot's left half: world_textures.cpp)
+            vec3 pm  = textureLod(u_albedo[18], vec2(0.375, 0.25), 9.0).rgb;
             albedo = vColor * clamp(pet / max(pm, vec3(0.05)), vec3(0.5), vec3(1.4));
             albedo *= mix(0.80, 1.0, smoothstep(0.0, 0.35, pt));      // deeper toward the centre
         }
@@ -739,6 +742,13 @@ void main() {
             vec3 bladec = vColor;
             // (a plume grass's leaves: fine, grey-green, flushed with the clump's own red toward the tips)
             if (hleaf) bladec = mix(vec3(0.085, 0.125, 0.050), vColor * 0.55, 0.18 + 0.42 * smoothstep(0.35, 1.0, t));
+            // (the purple moor grass, flora_community.glsl slot 32: green leaves; the purple is its seed heads, over them on every
+            //  other stalk and dusty - whole tufts in it stood in the meadow like pink sponges, 2026-12-27)
+            else if (own_col && min(vColor.r, vColor.b) > 1.4 * vColor.g) {
+                float bh = fract(sin(floor(vUv.y * 32.0) * 12.9898 + vInst.x * 0.37 + vInst.z * 0.61) * 43758.5453);
+                vec3 leafc = mix(vec3(0.080, 0.140, 0.042), vec3(0.160, 0.170, 0.066), fract(bh * 5.17));
+                bladec = mix(leafc, mix(vColor, vec3(0.62, 0.46, 0.44) * max(vColor.r, vColor.b), 0.45), smoothstep(0.40, 0.72, t) * step(0.42, bh));
+            }
             albedo = bladec * mix(0.42, 1.12, smoothstep(0.0, 0.75, t));
             albedo = mix(albedo, albedo * vec3(1.25, 1.18, 0.80), smoothstep(0.6, 1.0, t) * 0.6);
             albedo *= 1.0 + 0.18 * mid;
@@ -790,7 +800,7 @@ void main() {
                 if (tt > 0.0) {
                     float col = (sprig ? 0.0 : 2.0) + step(0.5, hsh);
                     float uu  = fract(hsh * 7.31) < 0.5 ? u : -u;
-                    vec2  cuv = vec2((col + 0.5 + 0.47 * uu) * 0.25, 0.5 + 0.5 * clamp(1.0 - tt, 0.004, 0.996));
+                    vec2  cuv = vec2((col + 0.5 + 0.47 * uu) * 0.125, 0.5 + 0.5 * clamp(1.0 - tt, 0.004, 0.996));
                     float lod = max(textureQueryLod(u_albedo[18], cuv).y - 0.5, 0.0);      // (the mip the read below takes)
                     vec4  card = texture(u_albedo[18], cuv, -0.5);
                     int   l0  = int(min(lod, 6.0));
@@ -819,9 +829,25 @@ void main() {
 
             // (the game brightens the face turned from the camera a little: thin blades let light through)
             if (!gl_FrontFacing) albedo *= 1.1;
+            // THE MEADOW'S SPIKE OF FLOWERS (2026-12-27): the stalk green, over its upper three tenths the card - cut where its mip keeps its cover.
+            if (spike) {
+                albedo = mix(vec3(0.075, 0.115, 0.030), vec3(0.15, 0.20, 0.055), t) * mix(0.55, 1.0, smoothstep(0.0, 0.5, t));
+                float tt = (t - 0.70) / 0.30;                      // (0.70: ScatterSet::kMeadowHead)
+                if (tt > 0.0) {
+                    float hsh = fract(sin(floor(vUv.y * 32.0) * 12.9898 + vInst.x * 0.37 + vInst.z * 0.61) * 43758.5453);
+                    vec4  R   = kPlantRaceme[hsh < 0.5 ? 0 : 1];
+                    float uu  = fract(hsh * 7.31) < 0.5 ? u : -u;
+                    vec2  cuv = vec2(mix(R.x, R.z, 0.5 + 0.5 * uu), mix(R.w, R.y, clamp(tt, 0.004, 0.996)));
+                    float lod = max(textureQueryLod(u_albedo[18], cuv).y - 0.5, 0.0);
+                    vec4  card = texture(u_albedo[18], cuv, -0.5);
+                    int   l0  = int(min(lod, 6.0));
+                    if (card.a < mix(kPlantCut[l0], kPlantCut[l0 + 1], clamp(lod - float(l0), 0.0, 1.0)) * mix(1.0, 0.7, smoothstep(3.0, 6.0, lod))) discard;
+                    albedo = card.rgb * mix(0.92, 1.18, fract(hsh * 3.17)) * (gl_FrontFacing ? 1.0 : 1.08);
+                }
+            }
             // The meadow's flower head: yellow from where the stalk swells, a little deeper at its
             // base and paler at the tip, each clump its own shade (from its tint).
-            if (stalk && !plume && !sprig && !hleaf) {
+            if (stalk && !plume && !sprig && !hleaf && !spike) {
                 float hd = smoothstep(0.58, 0.68, t);
                 float sh = dot(vColor, vec3(2.0, 1.2, 4.0));
                 vec3  yel = mix(vec3(0.80, 0.50, 0.02), vec3(0.93, 0.72, 0.05), clamp(sh * 0.9 - 0.25 + 0.4 * t, 0.0, 1.0));
@@ -855,8 +881,8 @@ void main() {
             albedo = mix(blade, vec3(0.30, 0.42, 0.14), vein);
             // Photographed leaf surface (atlas left half) as the fine structure.
             {
-                vec3 lt = texture(u_albedo[18], vec2((u * 0.5 + 0.5) * 0.5, (1.0 - t) * 0.498)).rgb;
-                vec3 lm = textureLod(u_albedo[18], vec2(0.25, 0.25), 9.0).rgb;
+                vec3 lt = texture(u_albedo[18], vec2((u * 0.5 + 0.5) * 0.25, (1.0 - t) * 0.498)).rgb;
+                vec3 lm = textureLod(u_albedo[18], vec2(0.125, 0.25), 9.0).rgb;
                 albedo *= clamp(lt / max(lm, vec3(0.03)), vec3(0.55), vec3(1.6));
                 if (fern) albedo = albedo * (vColor / vec3(0.085, 0.20, 0.045)) * 0.9;   // ferns keep their own green
                 // Reed blades: grey-green with straw tips, parallel veins only.
@@ -869,6 +895,24 @@ void main() {
             vec3 across = normalize(cross(N, vec3(0.0, 1.0, 0.0)) + vec3(1e-4));
             float bump = (fract(vph) - 0.5) * (1.0 - vein) * (1.0 - smoothstep(0.25, 0.9, vfw));
             N = normalize(N + across * (sign(u) * 0.10 * (1.0 - mid)) + cross(N, across) * (bump * 0.35));
+        }
+        // A PHOTOGRAPHED LEAF (76) OR FLOWER (77) - 2026-12-27; engine/plant_cards.h, scatter_photo_meshes.inl: the photo's own
+        // colours, cut where its mip leaves as much standing as the full picture. A plant's leaves lean a little lighter or
+        // yellower than the next one's; a flower of another colour than its photo (a gentian on the buttercup's mesh) takes
+        // the instance's colour by the photo's light and dark. From here on they are a leaf (3) and a petal (4).
+        if (photo) {
+            vec2  cuv = vec2(0.5 + 0.5 * ((vUv.x - float(part)) / 0.8 + 0.5), vUv.y);
+            float lod = max(textureQueryLod(u_albedo[18], cuv).y - 0.35, 0.0);
+            vec4  card = texture(u_albedo[18], cuv, -0.35);
+            int   l0 = int(min(lod, 6.0));
+            if (card.a < mix(kPlantCut[l0], kPlantCut[l0 + 1], clamp(lod - float(l0), 0.0, 1.0))) discard;
+            albedo = card.rgb;
+            float ph = fract(sin(dot(floor(vInst.xz * 64.0), vec2(12.9898, 78.233))) * 43758.5453);
+            if (part == 76) albedo *= mix(vec3(0.98, 1.05, 0.95), vec3(1.42, 1.32, 1.05), ph);
+            else if (vColor.b > max(vColor.r, vColor.g) * 1.15) albedo = vColor * (dot(card.rgb, vec3(0.5, 0.45, 0.05)) * 1.9);
+            else albedo *= mix(0.92, 1.12, ph);
+            if (!gl_FrontFacing) albedo *= part == 76 ? vec3(1.12, 1.15, 1.10) : vec3(0.92);
+            part = part == 76 ? 3 : 4;
         }
     }
 
@@ -889,9 +933,10 @@ void main() {
         float side = rl > 1e-4 ? dot(rel / rl, Lh) : 0.0;  // +1 sun side .. -1 shade side
         float k    = smoothstep(0.0, 0.05 * sc, rl);
         if (part == 6 || part == 7) k *= 0.25;                         // mushrooms: solid caps keep their own shape
+        if (photo) k *= 0.35;                                          // (its leaves lie as they were built: a mat, a rosette - no ball)
         if (part >= 20) k = 0.0;                                       // (debris: lying flat, no plant-scale shade)
         float lit_side = mix(0.38, 1.10, smoothstep(-0.8, 0.7, side));
-        float h01  = clamp((wpos.y - vInst.y) / (0.45 * sc), 0.0, 1.0);
+        float h01  = clamp((wpos.y - vInst.y) / ((photo ? 0.16 : 0.45) * sc), 0.0, 1.0);
         // Plant-level normal (the crown trick of the trees): bend the
         // shading normal outward from the stem, so the deferred sun term
         // itself goes dark on the far side. Scaling the albedo alone was
@@ -922,6 +967,7 @@ void main() {
     if (plant && part != 1 && part != 2 && part != 9 && part < 20) {
         float zone = (part == 8 ? 0.09 : 0.14) * clamp(vInst.w, 0.4, 2.5);
         float rb = 1.0 - smoothstep(0.0, zone, wpos.y - vInst.y);
+        if (photo) rb *= 0.35;      // (low plants: they would be all foot)
         vec3 gcl;
         if (rb > 0.001 && sc_ground_colour(vInst.xz, vDistToCam, gcl)) {
             const vec3 kLumR = vec3(0.212671, 0.71516, 0.072169);
@@ -934,7 +980,7 @@ void main() {
         // As individual blades become subpixel, blend their contrasting
         // flanks toward the canopy normal and the local ground colour.
         // Keep the dry patches, flower heads and coloured heath distinct.
-        if (part == 8 && !own_col && !stalk && !plume && !sprig && !hleaf && vDistToCam > 10.0) {
+        if (part == 8 && !own_col && !stalk && !plume && !sprig && !hleaf && !spike && vDistToCam > 10.0) {
             float field = smoothstep(10.0, 46.0, vDistToCam);
             N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.32 * field));
             vec3 soil = clamp(vGround.rgb * 0.65, 0.55 * albedo, 1.65 * albedo);
