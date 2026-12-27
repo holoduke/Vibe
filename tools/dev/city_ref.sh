@@ -1,6 +1,9 @@
 #!/bin/bash
 # THE CITY AS IT IS (2026-12-27, the owner on moving the city out of the engine: "graphics must still be the same, no degradation").
-#   city_ref.sh make <name> [BUILD=<x>] [VAR=..]   30 fixed pictures of the city and its frame times -> build/trshot/city/<name>/
+#   city_ref.sh make <name> [BUILD=<x>] [VAR=..]   30 fixed pictures of the city and its frame times -> build/trshot/city/<name>/;
+#                                                  and what makes it behave: everything solid, the ground, the roads, lights, gates and
+#                                                  people's places (level.txt), and a day of its traffic by the server's simulation, seed 1
+#                                                  (trips.txt): `cmp` wants those the same to the last digit
 #   city_ref.sh cmp <before> <after> [<again>]     both side by side. <again>: a second `make` of the build BEFORE the change - what two
 #                                                  runs of one build differ by (leaves, water, smoke); a picture over that is named
 # Make <before> and <again> first, change something, make <after>. People and traffic are left out of the pictures (they are
@@ -49,11 +52,15 @@ make)
   V=$(echo "$VIEWS" | awk 'NF >= 8 { printf "%sH%s,%s,%s,%.4f,%s,%s", s, $2, $3 - 10000, $4, atan2($5 - $2, $4 - $6), $7, $8; s = "/" }')
   c=$(echo "$VIEWS" | awk 'NF >= 8' | wc -l)
   bash tools/dev/run.sh city_$n $(( 120 * c + 200 )) "$@" VIBE_TEST_HIDE=1 VIBE_TEST_NO_CLOSE=1 VIBE_TEST_SIZE=1920x1080 VIBE_SHOT_NO_HUD=1 VIBE_SHOT_NO_BODY=1 VIBE_NO_NPC=1 \
-    VIBE_SHOT_WAIT_FULL=1 VIBE_TEST_PLANET_T=4.27e10 "VIBE_TEST_VIEWS=120:$V" VIBE_TEST_VIEWS_SHOT=build/trshot/city_$n.png | tail -1
+    VIBE_SHOT_WAIT_FULL=1 VIBE_TEST_PLANET_T=4.27e10 "VIBE_TEST_VIEWS=120:$V" VIBE_TEST_VIEWS_SHOT=build/trshot/city_$n.png \
+    VIBE_DUMP_SOLIDS=$D/$n/solids VIBE_DUMP_HOME_GROUND=$D/$n/ground.bin | tail -1
+  cat $D/$n/solids_*.txt | LC_ALL=C sort -u > $D/$n/solids.txt; rm -f $D/$n/solids_*.txt      # (what stood in any of the views)
   i=0; for w in $(echo "$VIEWS" | awk 'NF >= 8 { print $1 }'); do mv build/trshot/city_${n}_$i.png $D/$n/$w.png || echo "no picture of $w"; i=$((i + 1)); done
   # a minute along the coast at 60 m/s, 12 m up, people and traffic about
   bash tools/dev/run.sh cityt_$n ${FR:-7000} "$@" VIBE_TEST_HIDE=1 VIBE_TEST_NO_CLOSE=1 VIBE_TEST_SIZE=1920x1080 VIBE_TEST_REALTIME=1 VIBE_TEST_PLANET_T=4.27e10 \
-    "VIBE_TEST_VIEWS=999999:H1660,-9988,300,3.14,-0.08,11" VIBE_TEST_DOLLY=0,0,60 VIBE_TEST_DOLLY_GROUND=12 VIBE_LOG_FRAME_TIMES=1000 | tail -1
+    "VIBE_TEST_VIEWS=999999:H1660,-9988,300,3.14,-0.08,11" VIBE_TEST_DOLLY=0,0,60 VIBE_TEST_DOLLY_GROUND=12 VIBE_LOG_FRAME_TIMES=1000 VIBE_DUMP_LEVEL=$D/$n/level.txt | tail -1
+  b=build; for v in "$@"; do case "$v" in BUILD=build*) b=${v#BUILD=} ;; BUILD=*) b=build_${v#BUILD=} ;; esac; done
+  [ -x $b/vibe_server.exe ] && $b/vibe_server.exe --traffic 1 1 near 2>&1 | sed -E "s, wall .*,,; s,^[0-9:.]+ ,,; s,[0-9.]+ ms,- ms,g" > $D/$n/trips.txt
   grep -a "\[frame-times\]" build/trshot/cityt_$n.log | cut -c14- > $D/$n/times.txt
   grep -aE "ERROR|WARN" build/trshot/city_$n.log | cut -c14-220 | sort | uniq -c | sort -rn > $D/$n/complaints.txt
   tail -3 $D/$n/times.txt | cut -c1-160; echo "$D/$n: $(ls $D/$n/*.png | wc -l) pictures" ;;
@@ -67,6 +74,12 @@ cmp)
     printf "%-16s %8s %8s%s\n" $w "$s" "$r" "$m"
   done
   for t in $a $b ${4:+$z}; do echo "-- $t"; cut -c1-170 $t/times.txt; done
+  for f in solids.txt ground.bin level.txt trips.txt; do      # (the level's own files may lie in another folder now)
+    norm() { [ "${f#*.}" = bin ] && cat "$1" || sed 's#levels/city/#assets/#g' "$1"; }
+    if [ ! -s $a/$f ] || [ ! -s $b/$f ]; then echo "$f: not there to compare"
+    elif cmp -s <(norm $a/$f) <(norm $b/$f); then echo "$f: the same ($(wc -l < $a/$f) lines)"
+    else echo "$f: DIFFERENT, $(diff <(norm $a/$f) <(norm $b/$f) | grep -c "^[<>]") lines${4:+ (two runs of one build: $(diff <(norm $a/$f) <(norm $z/$f) | grep -c "^[<>]"))}"; fi
+  done
   echo "$over pictures differ more than two runs of one build do" ;;
 *) sed -n 2,9p "$0" ;;
 esac
