@@ -257,6 +257,16 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     float elevation = dot(N,solar);
     float fill = .75 * (.5 + .5 * dot(nl,N));
     float water = (1.-land) * (.60+.8*field);
+    // The clouds' shadows, as on the land near by (scene_ubo.glsl cloud_shadow). From high up, and beyond 64 km, the cloud
+    // pass lays them under the clouds itself.
+    float open_ = 1.;
+    float dark = lfx.cloud_shade.z * (1. - smoothstep(150.,400.,alt));
+    if (dark > .001) {
+        const float kNear = 16384.;
+        vec2 dc = abs(P.xz) * (1000. / kNear), g = lfx.cloud_shade.xy + P.xz * 1000.;
+        float edge = max(dc.x,dc.y), wide = smoothstep(.39,.49,edge), out_ = smoothstep(.39,.49,edge/8.);
+        if (out_ < 1.) open_ = 1. - dark * (1.-out_) * (1. - clamp(mix(textureLod(u_cloud_shade,fract(g/kNear),0.).r, textureLod(u_cloud_shade,fract(g/(kNear*8.)),0.).g, wide),0.,1.));
+    }
     vec3 lit = vec3(0.);
     if (orbit < 1.) {
         // Match the nearby raymarched landscape during the handover.
@@ -265,9 +275,9 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         vec3 local = textureLod(u_atmo_trans,trans_uv(Rg+.02,max(sun.y,-.15)),0.).rgb;
         vec3 relative = clamp(ts / max(local,vec3(2e-3)),0.,1.6);
         float day = min(smoothstep(-.15,.10,ndl) / max(smoothstep(-.15,.10,sun.y),.06),1.);
-        lit = col * (u_exposure.sun_land.rgb * relative * max(dot(nl,sun),0.) +
+        lit = col * (u_exposure.sun_land.rgb * relative * (open_ * max(dot(nl,sun),0.)) +
                      pc.sky_color.rgb * (fill*day)) * .74;
-        lit += water * ts * pl_glint(dir,sun,N) * smoothstep(-.02,.08,ndl) * atmo_sun_illum();
+        lit += open_ * water * ts * pl_glint(dir,sun,N) * smoothstep(-.02,.08,ndl) * atmo_sun_illum();
     }
     if (orbit > 0.) {
         // Attenuate once at the surface. Clip the light at the tangent
@@ -276,9 +286,9 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         ts *= smoothstep(-.005,.014,elevation);
         float sky = smoothstep(-.105,.22,elevation);
         vec3 ambient = u_exposure.skylight.rgb * mix(vec3(.050,.105,.205),vec3(1.),sky);
-        vec3 radiance = col * (u_exposure.daylight.rgb * ts * (1.16*max(dot(nl,solar),0.)) +
+        vec3 radiance = col * (u_exposure.daylight.rgb * ts * (1.16*open_*max(dot(nl,solar),0.)) +
                                ambient * fill) * .74;
-        radiance += water * ts * pl_glint(dir,solar,N) * smoothstep(0.,.08,elevation) * planet_illum();
+        radiance += open_ * water * ts * pl_glint(dir,solar,N) * smoothstep(0.,.08,elevation) * planet_illum();
         lit = mix(lit,radiance,orbit);
     }
     lit += vec3(1.,.62,.28) * (site_glow * .9 * (1.-smoothstep(-.12,.02,elevation)));

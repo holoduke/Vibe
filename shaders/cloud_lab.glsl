@@ -31,6 +31,9 @@ void lab_setup() {
     // tile before rounding so the key stays put across camera cell edges.
     shapeCell = ivec2(round((pc.wx_a.xy+pc.wx_a.zw)*(kWeatherCell/kShapePeriod)-pc.shape0.xz));
 }
+// A read between the nodes of a coarse volume has a crease at every node: seen from the air a tower was a stack of contour
+// lines, 90 m a step. Two reads this far to either side of the place are the smooth curve through them instead.
+vec3 lab_round(vec3 uv, vec3 n) { vec3 q=fract(uv*n); return (q*(q-1.)+.5)/n; }
 bool blanket(){return kind==5||kind==7;}
 float textureStrength(){
   if(kind==3)return .132;
@@ -51,8 +54,14 @@ vec3 atlasUV(vec3 p) {
     uv.z = (uv.z+float(kind))/8.;
     return uv;
 }
+// (the form is a coarse grid, 94 m from layer to layer, and on a gentle slope its layers stood out as terraces: read with a
+//  soft kernel over its neighbours. Only the bake does this, once)
 float macro(vec3 p){
-  return (textureLod(form,atlasUV(p),0.).x-.5)*1.68;
+  vec3 step_=span/vec3(112,80,112);
+  float sum=0.;
+  for(int k=-1;k<=1;++k) for(int j=-1;j<=1;++j) for(int i=-1;i<=1;++i)
+    sum+=float((2-abs(i))*(2-abs(j))*(2-abs(k)))*textureLod(form,atlasUV(p+vec3(i,j,k)*step_),0.).x;
+  return (sum/64.-.5)*1.68;
 }
 float structure(vec3 p){
   float base=macro(p);
@@ -137,7 +146,7 @@ vec3 advect(vec3 p){
   float wall=blanket()?edge.y:max(max(edge.x,edge.y),edge.z);
   return mix(q,p,smoothstep(.396,.499,wall));
 }
-float boundary(vec3 p,float d,bool fine){
+float boundary(vec3 p,float d,float fine){
   vec3 scroll=seconds*vec3(-.0031,-.0018,.00048);
   if(kind==2){
     p.y-=.24*sin(.75*p.x+.48*p.z+offset.z*4.)+.13*p.x-.019*p.x*p.x;
@@ -146,9 +155,9 @@ float boundary(vec3 p,float d,bool fine){
   vec4 a=noise3(p*1.48+scroll);
   vec4 b=noise3(p*3.84+.047*(a.brg-.5)+scroll*1.72);
   float ripple=.207*cell(a)+.101*(a.r-.5)+.096*cell(b);
-  if(fine){
+  if(fine>0.){
     vec4 c=noise3(p*9.5+.052*(b.rab-.5)+scroll*2.96);
-    ripple+=.052*cell(c)+.029*(c.r-.5);
+    ripple+=fine*(.052*cell(c)+.029*(c.r-.5));
   }
   return d+erosion*ripple*textureStrength();
 }
@@ -183,7 +192,8 @@ void lab_advect(ivec3 id) {
 // Position a formation with one transform for the entire cell. Distorting
 // the horizontal lattice per sample can fold it over itself and turn a
 // single lobe into many parallel streaks. Detail belongs in the 3D field.
-float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
+// `detail`: x the finest billows, close by; y the ones of a hundred metres and the full erosion field, seen from afar too.
+float lab_shape(vec2 ho, float hp, float mapCov, float base, vec2 detail) {
     vec2 grid = pc.shape0.xz + ho/(kShapePeriod*pc.params2.w);
     // Every row of cells stands at an offset of its own: no columns, seen from the air.
     if (!blanket()) grid.x += wx_hash(ivec2(int(floor(grid.y)) + shapeCell.y, 911));
@@ -234,14 +244,15 @@ float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
         st+=bent*vec3(2.4,1.*smoothstep(0.,.35,hp),2.4)/span*give;
     }
     vec3 n=vec3(textureSize(advection,0));
-    vec4 flowSample=textureLod(advection,(clamp(st,0.,1.)*(n-1.)+.5)/n,0.);
+    vec3 at=(clamp(st,0.,1.)*(n-1.)+.5)/n, aside=lab_round(at,n);
+    vec4 flowSample=.5*(textureLod(advection,at-aside,0.)+textureLod(advection,at+aside,0.));
     vec3 q=world(st)+flowSample.xyz;
     // Preserve the full erosion field close up. Fade to its filtered
     // sample over the same distance as the fine boundary noise.
     float d=flowSample.w;
-    if (detail>0.) d=mix(d,lab_field(q),detail);
+    if (detail.y>0.) d=mix(d,lab_field(q),detail.y);
     if (d<-.33) return 0.;
-    if (detail>0. && d<.39) d=mix(d,boundary(plain+flowSample.xyz,d,true),detail);      // (the fine billows are not bent with it: they stay round)
+    if (detail.y>0. && d<.39) d=mix(d,boundary(plain+flowSample.xyz,d,detail.x),detail.y);      // (the fine billows are not bent with it: they stay round)
     d += (kind==0?.33:.15)*(base-.5)-.16*(1.-mapCov);
     return mask(d)*mapCov;
 }
@@ -285,8 +296,10 @@ void lab_light(ivec3 id) {
 }
 
 vec4 lab_fetch(vec3 uv) {
-    vec3 halfCell=.5/vec3(textureSize(lighting,0));
-    return textureLod(lighting,clamp(uv,halfCell,1.-halfCell),0.);
+    vec3 n=vec3(textureSize(lighting,0)), halfCell=.5/n;
+    uv=clamp(uv,halfCell,1.-halfCell);
+    vec3 aside=lab_round(uv,n);
+    return .5*(textureLod(lighting,uv-aside,0.)+textureLod(lighting,uv+aside,0.));
 }
 float lab_weight(vec3 uv) {
     return 1.-smoothstep(.35,.49,max(abs(uv.x-.5),abs(uv.z-.5)));

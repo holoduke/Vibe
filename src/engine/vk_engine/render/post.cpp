@@ -32,8 +32,8 @@ void VulkanEngine::prepare_compose_layout() {
     if (!taa_->vert_module)
         taa_->vert_module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/taa.vert.spv");
     {
-        VkDescriptorSetLayoutBinding b[18]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp; 15: the terrain's hit record; 16: the clouds' distance; 17: the planet's relief)
-        for (int i = 0; i < 18; ++i) {
+        VkDescriptorSetLayoutBinding b[kComposeBindings]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp; 15: the terrain's hit record; 16: the clouds' distance; 17: the planet's relief; 18: the clouds' shadows)
+        for (uint32_t i = 0; i < kComposeBindings; ++i) {
             b[i].binding = i;
             b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             b[i].descriptorCount = 1;
@@ -45,7 +45,7 @@ void VulkanEngine::prepare_compose_layout() {
         VkDescriptorSetLayoutCreateInfo lci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
-            .bindingCount = 18, .pBindings = b,
+            .bindingCount = kComposeBindings, .pBindings = b,
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr,
                                              &compose_->desc_set_layout),
@@ -154,7 +154,7 @@ void VulkanEngine::init_compose() {
         VkDescriptorPoolSize sizes[] = {
             { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 10 },
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots * 2 },   // + binding 10: post_fx.cpp's parameter block
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 5 },   // + 12, 13: lens_fx.cpp (lens water, shimmer), 15: the terrain's hit record, 16: the clouds' distance, 17: the planet's relief
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 6 },   // + 12, 13: lens_fx.cpp (lens water, shimmer), 15: the terrain's hit record, 16: the clouds' distance, 17: the planet's relief, 18: the clouds' shadows
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots },       // + 14: lens_fx.cpp's block (moon, lens, shimmer)
         };
         VkDescriptorPoolCreateInfo pci{
@@ -310,6 +310,10 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
             VkDescriptorImageInfo ir{ texture_sampler_, compose_->relief.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
             if (!compose_->relief.ok) ir = in;
             wa[0].dstBinding = 17; wa[0].pImageInfo = &ir;
+            vkUpdateDescriptorSets(device_, 1, wa, 0, nullptr);
+            init_cloud_shadow_map();
+            VkDescriptorImageInfo is{ cloud_->shadow_sampler, cloud_->shadow_map.view, VK_IMAGE_LAYOUT_GENERAL };
+            wa[0].dstBinding = 18; wa[0].pImageInfo = &is;
             vkUpdateDescriptorSets(device_, 1, wa, 0, nullptr);
         }
         // Exposure compute reads the same image compose shows.

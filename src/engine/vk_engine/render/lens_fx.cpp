@@ -29,6 +29,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/lens_fx.h"
 #include "engine/vk_engine/state/compose.h"
+#include "engine/vk_engine/state/clouds.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/vk_initializers.h"
@@ -63,6 +64,7 @@ struct LensFxUBO {
     glm::vec4 src[2 * kHotMax];
     glm::vec4 plume[2 * volcano::activity::kPuffs];      // the volcano's smoke: [2i] from the eye, w radius; [2i+1] x density, y fade; plume[1].w: how many
     glm::vec4 land_hit;    // xy the part of the terrain's hit record that this frame fills (texels): the picture itself may be larger
+    glm::vec4 cloud_shade; // xy the camera's place in the clouds' shadow map (m), z how dark they are (compose_planet.glsl)
 };
 static_assert(sizeof(LensFxUBO) % 16 == 0, "std140");
 struct LensPC { glm::vec4 mode; };
@@ -300,6 +302,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
     {
         const VkExtent2D filled = tr_use_lowres() ? tr_->lr_extent : render_extent_;
         u.land_hit = glm::vec4(float(filled.width), float(filled.height), 0.0f, 0.0f);
+        u.cloud_shade = glm::vec4(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z, cloud_->shadow_k_now, 0.0f);
     }
 
     // ---- the moon ----

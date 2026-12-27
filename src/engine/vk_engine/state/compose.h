@@ -13,6 +13,8 @@
 
 namespace vibe {
 
+constexpr uint32_t kComposeBindings = 19;      // of compose.frag's set (post.cpp; post_fx.cpp copies them all)
+
 struct VulkanEngine::ComposeState {
     using Source = upscale_plan::Source;
     Source source = Source::Taa;

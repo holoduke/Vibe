@@ -730,15 +730,17 @@ float cloud_shadow(vec3 wp) {
     vec3 L = scene.sun_direction.xyz;
     // The map is laid out on the y = 0 plane: slide down the sun ray to it.
     vec2 g = wp.xz - L.xz / max(L.y, 0.10) * wp.y;
-    // The map wraps and covers kCloudShadowExtent round the camera (clouds.comp shadow_map):
-    // a point's texel is its place modulo the extent. Toward the map's edge the shadows fade
-    // out (beyond it the same texels would stand for other ground).
+    // The map wraps and covers kCloudShadowExtent round the camera (clouds.comp shadow_map): a point's texel is its place
+    // modulo the extent. Its second channel is a map eight times as wide: past the edge of the first one the shadows come
+    // from there, and toward its own edge (64 km) they fade out (beyond it the same texels would stand for other ground).
     const float kCloudShadowExtent = 16384.0;      // m (keep in step: atmosphere.cpp kCloudShadowExtent)
-    vec2 dc = abs(g - scene.camera_pos.xz) / (0.5 * kCloudShadowExtent);
-    float edge = max(dc.x, dc.y);
-    if (edge >= 0.98) return 1.0;
-    float t = textureLod(CLOUD_SHADOW_MAP, fract(g / kCloudShadowExtent), 0.0).r;      // (fract: right whatever the sampler does outside 0..1)
-    return 1.0 - k * (1.0 - smoothstep(0.78, 0.98, edge)) * (1.0 - clamp(t, 0.0, 1.0));
+    vec2 dc = abs(g - scene.camera_pos.xz) / kCloudShadowExtent;
+    float edge = max(dc.x, dc.y), wide = smoothstep(0.39, 0.49, edge), out_ = smoothstep(0.39, 0.49, edge / 8.0);
+    if (out_ >= 1.0) return 1.0;
+    float t = 1.0;
+    if (wide < 1.0) t = textureLod(CLOUD_SHADOW_MAP, fract(g / kCloudShadowExtent), 0.0).r;      // (fract: right whatever the sampler does outside 0..1)
+    if (wide > 0.0) t = mix(t, textureLod(CLOUD_SHADOW_MAP, fract(g / (kCloudShadowExtent * 8.0)), 0.0).g, wide);
+    return 1.0 - k * (1.0 - out_) * (1.0 - clamp(t, 0.0, 1.0));
 }
 #endif
 

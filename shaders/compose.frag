@@ -93,6 +93,7 @@ layout(set = 0, binding = 8) uniform sampler2D u_clouds;
 layout(set = 0, binding = 16) uniform sampler2D u_cloud_near;    // 1 / the clouds' distance along the view's axis (clouds.comp)
 // Froxel volumetric fog, integrated (rgb in-scatter, a transmittance).
 layout(set = 0, binding = 17) uniform sampler2D u_relief;       // the planet's land from high up: planet_relief.glsl
+layout(set = 0, binding = 18) uniform sampler2D u_cloud_shade;  // the clouds' shadows (scene_ubo.glsl cloud_shadow)
 layout(set = 0, binding = 9) uniform sampler3D u_fog;
 // Post-processing parameters + the metered exposure (vk_engine/post_fx.cpp, shaders/post_fx.glsl).
 #include "post_fx.glsl"
@@ -118,6 +119,7 @@ layout(std430, set = 0, binding = 14) readonly buffer LensFx {
     vec4 src[32];
     vec4 plume[34];    // the volcano's smoke (render/lens_fx.cpp): [2i] from the eye, w radius; [2i+1] x density, y fade
     vec4 land_hit;     // xy the part of u_land_hit that is filled (texels)
+    vec4 cloud_shade;  // xy the camera's place in the clouds' shadow map (m), z how dark they are
 } lfx;
 
 // What the volcano's smoke lets through along `dir` (0 .. 1): fx_volume.frag's ash without its noise. The far haze is laid

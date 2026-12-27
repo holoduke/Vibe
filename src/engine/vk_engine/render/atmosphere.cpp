@@ -226,7 +226,7 @@ void VulkanEngine::init_cloud_shadow_map() {
         VkImageCreateInfo ici{};
         ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         ici.imageType = VK_IMAGE_TYPE_2D;
-        ici.format = VK_FORMAT_R16_SFLOAT;
+        ici.format = VK_FORMAT_R16G16_SFLOAT;      // r: the extent round the camera, g: eight times as wide
         ici.extent = { 512, 512, 1 };
         ici.mipLevels = 1; ici.arrayLayers = 1;
         ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -239,7 +239,7 @@ void VulkanEngine::init_cloud_shadow_map() {
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = cloud_->shadow_map.image;
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        vci.format = VK_FORMAT_R16_SFLOAT;
+        vci.format = VK_FORMAT_R16G16_SFLOAT;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         vk_check(vkCreateImageView(device_, &vci, nullptr, &cloud_->shadow_map.view), "cloud shadow map view");
         VkSamplerCreateInfo si{};
@@ -714,6 +714,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
             run(2,gx,gy,1); break;
         case 3:
             if (update.partial_shadow) pc.params2.x += 64.f;
+            if (!continuous) pc.params2.x += 128.f;       // (the wide map whole, not an eighth of it)
             run(3,64,64,1); break;
         case 10: run(10,lx,ly,1); break;
         case 4: run(4,20,14,160); break;
