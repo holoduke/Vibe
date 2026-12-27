@@ -20,6 +20,8 @@ The [survey loader](../../src/engine/volcano.cpp) shapes a basin around (−2560
 
 [Water intersection](../../shaders/water_level.glsl) tests the high surface separately so a lake hit cannot redirect the river and ocean level search. The hit record preserves that height for the [water pass](../../shaders/terrain_rm_main_water.glsl). The lake uses short wind ripples, depth-dependent mineral colour, underwater light attenuation, reflections, wakes and winter ice. The [reflection search](../../shaders/bruna_lake_water.glsl) follows the volcano survey beyond the castle height map and stops at the outer edge of the survey. Sea swell, wave cascades, surf and tides have zero weight here. [Swimming and the solver](../../src/engine/vk_engine/water/water_fx.cpp) use the same local water level.
 
+The lake lies in a bowl, so in its mirror every ray, however flat, is marched to the shore, and the boulders round it are darkened as the rivers' are (2026-12-27; `terrain_rm_main_water.glsl`). Rays under 1 degree used to show the bright horizon: a white strip along the far bank for anybody in the water.
+
 [Wetland planting](../../src/engine/bruna_lake_plants.h) samples the actual bed along twelve arcs and uses the existing river plant slots. Shallow shelves favour lilies and reeds, while steep banks and the landing stay open. The volcano tests check shoreline dimensions, rim clearance, depth, plant spacing at the landing and the instance budget per arc.
 
 ## Mountain rock transitions
