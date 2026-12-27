@@ -101,13 +101,15 @@ float orbit_height(vec3 G, vec3 flow, float cov, float sheet, float broad, float
     return orbit_stand(cov, broad + fine);
 }
 // The picture: colour (times its opacity) and opacity; `shade`: how much of the ground's light the clouds beside it take.
-vec4 orbit_clouds(vec3 G, float foot, float incidence, vec3 sunP, float solar, vec3 sun_l, vec3 amb, out float shade) {
+// `open_`: 1 where the weather leaves the sky open, 0 where it closes it.
+vec4 orbit_clouds(vec3 G, float foot, float incidence, vec3 sunP, float solar, vec3 sun_l, vec3 amb, out float shade, out float open_) {
     shade = 0.;
     vec3 e = normalize(cross(pw.pole.xyz, G) + vec3(1e-6)), n = cross(G, e);
     float f = foot / sqrt(max(incidence, .05));
     vec4 raw = planet_frayed(G, e, n);
     vec3 flow = orbit_flow(G, e, n, raw.x);
     vec4 s = pw_with_site(G, raw);
+    open_ = 1. - smoothstep(.50, .72, s.x);
     float broad = orbit_broad(G, flow);
     float h = orbit_height(G, flow, s.x, s.z, broad, f);
     // The bands a wind draws: long ones, and threads in them. The veils are made of them, and a storm's closed banks have them
