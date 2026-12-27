@@ -20,7 +20,6 @@
 #include "engine/water_course.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
-#include "npc/npc.h"
 #include "../../../../shaders/bruna_lake.glsl"
 #include <chrono>
 #include <filesystem>
@@ -31,7 +30,7 @@ struct VulkanEngine::OutdoorState::Ducks {
     Copy c[ducks::kFamilies][ducks::kMost];
     ducks::World world;
     struct Parts { std::vector<size_t> body, head, fold, left, right; } parts[3];
-    uint32_t version = 0; float idle = 1e9f, wait = 2.0f, call = 6.0f, log = 0.0f, us = 0.0f; int n = 0, clips = 0;
+    bool frozen = false; uint32_t version = 0; float idle = 1e9f, wait = 2.0f, call = 6.0f, log = 0.0f, us = 0.0f; int n = 0, clips = 0;
     std::vector<glm::vec3> feared;
 };
 namespace {
@@ -54,13 +53,15 @@ void TownLifeSys::ducks_tick(float dt) {
     if ((S.wait -= dt) > 0.0f) return;      // (the rivers are laid first)
     using Clock = std::chrono::steady_clock; const auto t0 = Clock::now();
     const float wl = eng.rt_.water_level, t = eng.anim_time_;
+    // (winter: the lake and the old river freeze, only running streams stay open - core/game_loop.cpp `frozen`; they live elsewhere then)
+    if (const bool frozen = eng.season_w_[3] > 0.6f; frozen != S.frozen) { S.frozen = frozen; S.world = {}; }
     const auto water = [&](glm::vec2 p) {
-        dk::Water w; const bool lake = volcano::lake::brunaLakeZone(p);
+        dk::Water w; const bool lake = volcano::lake::brunaLakeZone(p); if (lake && S.frozen) return w;
         float river = 1e9f;
         if (!lake) {
             const wc::At A = wc::at(wc::stream(wl), p);
             if (A.on && A.big && A.dist < wc::wet_reach(A)) { river = 0.0f; w.flow = wc::flow_speed(A); if (A.foot > 0.05f || A.relief < 0.5f) w.flow += 2.0f; }
-            else if (world_river_distance(p.x, p.y) < 2.0f) { river = 0.0f; w.flow = 0.55f; }
+            else if (!S.frozen && world_river_distance(p.x, p.y) < 2.0f) { river = 0.0f; w.flow = 0.55f; }
         }
         if (!lake && river > 0.0f) return w;
         w.y = eng.sys<WaterSys>().water_surface_drawn(p.x, p.y); w.deep = w.y - eng.sample_terrain_height(p.x, p.y);
@@ -72,7 +73,7 @@ void TownLifeSys::ducks_tick(float dt) {
     S.feared.clear();
     if (!test) S.feared.push_back(eng.player_.position);
     if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars) if (a.id && a.dying_t < 0.0f) S.feared.push_back({ a.st.px, a.st.py - 0.9f, a.st.pz });
-    for (const npc::View& v : eng.npc_views_) if (!v.hidden && v.kind == npc::Kind::Person && glm::distance(v.pos, eye) < 190.0f && S.feared.size() < 16) S.feared.push_back(v.pos);
+    // (townspeople do not count: ducks are used to walkers on the bank)
     // (only those who are near a family: the rest is left out at once)
     std::erase_if(S.feared, [&](const glm::vec3& p) { for (const auto& L : S.world.live) if (L.on && glm::distance(glm::vec2(p.x, p.z), L.home + L.off) < L.r + 25.0f) return false; return true; });
     if (static const char* sc = std::getenv("VIBE_TEST_DUCKS_SCARE"); sc && uint64_t(std::atoll(sc)) == eng.frame_number_) S.world.scare(eye, 200.0f);      // VIBE_TEST_DUCKS_SCARE=<frame>: a shot is heard then (places/ducks.cpp)
