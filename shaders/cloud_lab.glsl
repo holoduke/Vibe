@@ -185,6 +185,8 @@ void lab_advect(ivec3 id) {
 // single lobe into many parallel streaks. Detail belongs in the 3D field.
 float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
     vec2 grid = pc.shape0.xz + ho/(kShapePeriod*pc.params2.w);
+    // Every row of cells stands at an offset of its own: no columns, seen from the air.
+    if (!blanket()) grid.x += wx_hash(ivec2(int(floor(grid.y)) + shapeCell.y, 911));
     vec2 uv = fract(grid);
     ivec2 tile = ivec2(floor(grid)) + shapeCell;
     float stretch = 1.;
@@ -200,7 +202,8 @@ float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
         if ((orientation & 1) != 0) uv.x=1.-uv.x;
         if ((orientation & 2) != 0) uv.y=1.-uv.y;
         if ((orientation & 4) != 0) uv=uv.yx;
-        stretch = mix(1.,1.22,fract(r));
+        float small = fract(r);
+        stretch = 1. + 1.35*small*small;      // (large ones and small ones: down to under half the size, and lower)
         if (kind == 0) {
             // Mix lower and taller plumes above the same condensation
             // level. The lee side leans with height inside the cell.

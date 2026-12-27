@@ -395,11 +395,12 @@ bool HudSys::settings_window_ui(const float rect[4], float font_scale) {
                         eng.rt_.weather_enabled = true;
                         eng.rt_.weather_preset = i;
                         eng.wx_last_preset_ = -1;          // (picking the same type again turns the clock again)
+                        eng.weather_here();
                     }
                     if (on) ImGui::PopStyleColor();
                 }
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Night thunder and Pitch black turn the clock to night; the Sunny types turn it to midday. Snow leaves snow on the ground.");
+                    ImGui::SetTooltip("The weather you pick is for the place where you are now; the rest of the planet has its own. Night thunder and Pitch black turn the clock to night; the Sunny types turn it to midday. Snow leaves snow on the ground.");
                 if (eng.rt_.weather_enabled) ImGui::Text("Now: %s%s", eng.weather_name(), (eng.rt_.weather_preset < 0 && eng.rt_.weather_manual < 0.0f) ? " (changing by itself)" : "");
                 else ImGui::TextUnformatted("Now: weather off (always clear)");
             }
@@ -409,7 +410,7 @@ bool HudSys::settings_window_ui(const float rect[4], float font_scale) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("A low layer of mist over the lake. Thickest at dawn and dusk, nearly gone at midday.");
             if (eng.rt_.weather_enabled) {
                 bool random = eng.rt_.weather_manual < 0.0f && eng.rt_.weather_preset < 0;
-                if (ImGui::Checkbox("Changes by itself", &random)) { eng.rt_.weather_manual = -1.0f; eng.rt_.weather_preset = random ? -1 : 0; }
+                if (ImGui::Checkbox("Changes by itself", &random)) { eng.rt_.weather_manual = -1.0f; eng.rt_.weather_preset = random ? -1 : 0; eng.weather_here(); }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the weather system picks new weather now and then. Off: the type above is held.");
                 if (random) {
                     ImGui::SliderFloat("Bad weather chance", &eng.rt_.weather_bad_chance, 0.0f, 1.0f, "%.2f");

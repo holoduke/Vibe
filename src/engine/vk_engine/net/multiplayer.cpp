@@ -277,7 +277,7 @@ void MultiplayerSys::mp_update(float dt) {
         static bool done = false;
         float at = 0.0f; int ty = 0, se = -1;
         if (!done && std::sscanf(tw, "%f:%d:%d", &at, &ty, &se) >= 2 && glfwGetTime() > double(at)) {
-            done = true; eng.rt_.weather_enabled = true; eng.rt_.weather_preset = ty;
+            done = true; eng.rt_.weather_enabled = true; eng.rt_.weather_preset = ty; eng.weather_here();
             if (se >= 0) eng.rt_.season = se;            // VIBE_TEST_WX=<seconds>:<type>:<season>
         }
     }
@@ -802,12 +802,13 @@ void MultiplayerSys::mp_sync_world(float dt) {
         w.preset = int8_t(eng.rt_.weather_preset); w.manual = eng.rt_.weather_manual;
         w.season = int8_t(eng.rt_.season); w.transition_s = eng.rt_.weather_transition_s;
         w.time_of_day = eng.rt_.time_of_day; w.day_len_min = eng.rt_.day_length_minutes; w.change_min = eng.rt_.weather_change_minutes;
-        const float* t = &eng.wx_tgt_.cover; const float* c = &eng.wx_cur_.cover;
+        const float* t = &eng.wx_tgt_.cover; const float* c = &eng.wx_site_.cover;
         for (int i = 0; i < 9; ++i) { w.tgt[i] = t[i]; w.cur[i] = c[i]; }
+        w.at[0] = eng.rt_.weather_at_x; w.at[1] = eng.rt_.weather_at_z;
         return w;
     };
     auto same_choice = [](const net::WorldState& a, const net::WorldState& b) {
-        return a.weather_on == b.weather_on && a.day_night == b.day_night && a.preset == b.preset && a.manual == b.manual &&
+        return a.weather_on == b.weather_on && a.day_night == b.day_night && a.preset == b.preset && a.manual == b.manual && a.at[0] == b.at[0] && a.at[1] == b.at[1] &&
                a.season == b.season && a.transition_s == b.transition_s &&
                a.day_len_min == b.day_len_min && a.change_min == b.change_min;
     };
@@ -819,7 +820,7 @@ void MultiplayerSys::mp_sync_world(float dt) {
         const net::WorldState& o = eng.mp_->own;
         eng.rt_.weather_enabled = o.weather_on != 0;
         if (eng.rt_.weather_preset != o.preset) eng.wx_last_preset_ = -2;
-        eng.rt_.weather_preset = o.preset; eng.rt_.weather_manual = o.manual; eng.rt_.season = o.season;
+        eng.rt_.weather_preset = o.preset; eng.rt_.weather_manual = o.manual; eng.rt_.season = o.season; eng.rt_.weather_at_x = o.at[0]; eng.rt_.weather_at_z = o.at[1];
         eng.rt_.weather_transition_s = o.transition_s; eng.rt_.weather_change_minutes = o.change_min;
         if (eng.mp_->own_clock_taken) { eng.rt_.day_night_enabled = o.day_night != 0; eng.rt_.day_length_minutes = o.day_len_min; eng.rt_.time_of_day = o.time_of_day; }
         eng.mp_->own_valid = eng.mp_->own_clock_taken = eng.mp_->host_known = false;
@@ -838,7 +839,7 @@ void MultiplayerSys::mp_sync_world(float dt) {
         eng.rt_.weather_enabled = in.weather_on != 0;
         if (take.clock) eng.rt_.day_night_enabled = in.day_night != 0;
         if (eng.rt_.weather_preset != in.preset) eng.wx_last_preset_ = -2;      // start that type (and its clock turn) here too
-        eng.rt_.weather_preset = in.preset; eng.rt_.weather_manual = in.manual;
+        eng.rt_.weather_preset = in.preset; eng.rt_.weather_manual = in.manual; eng.rt_.weather_at_x = in.at[0]; eng.rt_.weather_at_z = in.at[1];
         eng.rt_.season = in.season; eng.rt_.weather_transition_s = in.transition_s;
         if (take.clock) eng.rt_.day_length_minutes = in.day_len_min;
         eng.rt_.weather_change_minutes = in.change_min;
@@ -846,7 +847,7 @@ void MultiplayerSys::mp_sync_world(float dt) {
             // The clock: follow the host unless a weather type is turning it right now (both turn it the same way).
             const float d = std::fmod(in.time_of_day - eng.rt_.time_of_day + 36.0f, 24.0f) - 12.0f;
             if (take.clock && eng.wx_clock_target_ < 0.0f && !choice_changed && std::abs(d) > 0.01f) eng.rt_.time_of_day = in.time_of_day;
-            float* t = &eng.mp_->host_tgt.cover; float* c = &eng.wx_cur_.cover;
+            float* t = &eng.mp_->host_tgt.cover; float* c = &eng.wx_site_.cover;
             float worst = 0.0f;
             for (int i = 0; i < 9; ++i) { t[i] = in.tgt[i]; worst = std::max(worst, std::abs(c[i] - in.cur[i])); }
             eng.mp_->host_tgt_valid = true;
@@ -880,6 +881,7 @@ void MultiplayerSys::mp_world_swap_own() {
     bool on = eng.rt_.weather_enabled; eng.rt_.weather_enabled = o.weather_on != 0; o.weather_on = on;
     int pr = eng.rt_.weather_preset; eng.rt_.weather_preset = o.preset; o.preset = int8_t(pr);
     std::swap(eng.rt_.weather_manual, o.manual);
+    std::swap(eng.rt_.weather_at_x, o.at[0]); std::swap(eng.rt_.weather_at_z, o.at[1]);
     int se = eng.rt_.season; eng.rt_.season = o.season; o.season = int8_t(se);
     std::swap(eng.rt_.weather_transition_s, o.transition_s);
     std::swap(eng.rt_.weather_change_minutes, o.change_min);

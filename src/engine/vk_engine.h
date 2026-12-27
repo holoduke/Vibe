@@ -1711,7 +1711,11 @@ private:
     struct WxPreset { const char* name; Wx wx; float hour; };
     static constexpr int kWxPresetCount = 18;      // (weather::Kind, engine/weather_forecast.h)
     static const WxPreset kWxPresets[kWxPresetCount];
-    Wx    wx_cur_{}, wx_tgt_{};
+    // The weather HERE, what every other part reads: the picked or forecast weather (wx_site_, gliding toward wx_tgt_) near the
+    // place it was picked for, the planet's own (engine/planet_weather.h) away from it.
+    Wx    wx_cur_{}, wx_tgt_{}, wx_site_{};
+    void  planet_weather_step(float dt);
+    void  weather_here();             // the weather being picked now is for the place where the player is (environment.cpp)
     // Seasons: how much of each is showing (they cross-fade over the transition time).
     float season_w_[4] = { 0.0f, 1.0f, 0.0f, 0.0f };   // spring, summer, autumn, winter
     bool  season_init_ = false;

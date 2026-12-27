@@ -173,7 +173,12 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     float ridge = 1. - smoothstep(.0,.20,abs(folds.x-.52));
     float arid = smoothstep(.43,.71,climate + .18*(relief.x-.5) + .09*(field-.5))
                * smoothstep(.005,.15,wm_v) * (1.-smoothstep(.55,.82,lat));
-    vec3 forest = mix(vec3(.021,.055,.022),vec3(.078,.132,.047),smoothstep(.2,.8,field + .32*(relief.x-.5)));
+    // Woods and meadows lie in regions: the small patches alone, equally strong everywhere, were one even speckle from the air.
+    float region = 1.1*(folds.x-.5) + .9*(relief.x-.5) + .5*(climate-.5);
+    float patchy = mix(.16, .85, smoothstep(.38, .62, .5*relief.x + .3*folds.x + .2*climate + .9*(relief.x-.5)*(folds.x-.5)));
+    float meadow = smoothstep(.2, .8, .5 + patchy*(field-.5) + region);
+    vec3 forest = mix(vec3(.021,.055,.022),vec3(.078,.132,.047), meadow);
+    forest = mix(forest, vec3(.108,.118,.052), .55*smoothstep(.50,.68, .55*climate + .45*relief.x + .25*(folds.x-.5)));
     vec3 soil = mix(vec3(.147,.104,.057),vec3(.33,.222,.122),field);
     vec3 col = mix(forest,soil,arid);
     col = mix(col,mix(vec3(.065,.060,.046),vec3(.142,.126,.100),ridge),high*(.29+.39*ridge));
@@ -186,7 +191,7 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     // Deeper water absorbs red first. Keep broad changes in water colour
     // at orbital distances and let the existing coastline define the shelf.
     float shelf = smoothstep(-.097,-.003,wm_v + .038*(relief.x-.5));
-    float shoal = smoothstep(-.033,.002,wm_v + .010*(field-.5));
+    float shoal = smoothstep(-.033,.002,wm_v + .006*(field-.5) + .018*(folds.x-.5) + .016*(relief.x-.5));
     vec3 deep = mix(vec3(.004,.012,.038),vec3(.006,.034,.077),smoothstep(.19,.81,climate + .33*(relief.x-.5)));
     vec3 sea = mix(deep, vec3(.009,.077,.113), shelf*.86);
     sea = mix(sea, vec3(.032,.174,.165), shoal*.76);

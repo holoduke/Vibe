@@ -771,6 +771,25 @@ At 384 × 216 without history, the three sky views had mean absolute opacity cha
 
 The [cloudlight tests](../../tests/test_renderer_budget.cpp) trace fixed cloud positions from 10 km to 10,600 km and check filtering, atmospheric path length and sampling of thin layers. For a moving view, use `VIBE_TEST_HOLD=1` with `VIBE_TEST_FLIGHT=750,10600000,1300,0,0,160` and look down over the coast.
 
+## The planet's own weather (2026-12-27)
+
+The owner: "High in space our clouds are not good. There are repetitions", "when we select different weather it's for our location", "we should have no tiling".
+
+**One map, read by both sides.** [planet_weather.glsl](../../shaders/planet_weather.glsl) is GLSL and C++ at once: `planet_sky(G)` gives cloud, rain, sheet and high ice over any point of the globe. It has 14 lows of the middle latitudes (a comma with its cold front and the dry air behind it), 5 tropical storms, the belt at the equator, sheets of low cloud over the cool seas and clear regions. [planet_weather.h](../../src/engine/planet_weather.h) moves the storms by the UTC clock (24 times as fast), so every machine has the same planet, and `felt()` says what somebody standing there gets. A storm seen from orbit is therefore the storm one lands in.
+
+**The site.** The weather that is picked in the menu, or that changes by itself, belongs to a place: `weather_here()` stores where the player stood (`weather_at_x/z`, km from home, saved and sent to the other players). `wx_site_` is that weather; `wx_cur_`, which everything else reads, is `wx_site_` near the site (all of it within about 150 km, none beyond about 700) and the planet's own away from it. A site with bad weather gets a low of its own on the map. In the story the site's weather holds everywhere. Above the clouds no rain falls and the light is the open sky's.
+
+**Three distances, one sky** ([clouds_orbit.glsl](../../shaders/clouds_orbit.glsl)):
+- to 25 km from the eye the marched clouds are as they were, with the coverage of `wx_cur_`;
+- from 25 to 80 km their coverage comes from the *window* (mode 12, 512 x 512, every frame): the map round the eye, with the site and the patterns of 900 to 23 km;
+- from 24 to 80 km of height the marched clouds give way to `orbit_clouds`: the same height field, drawn with relief, shadows on the ground and veils of ice. `orbit_stand` is the one formula for both, so a bank stays in its place all the way up.
+
+The globe's map is baked once and then 32 rows a frame (mode 11, 1024 x 1024, octahedral).
+
+**No tiling.** `orbit_noise` reads the shape texture along a rotated axis for every octave, so no two repeat together. In `lab_shape` every row of cells stands at an offset of its own and the formations differ in size by more than two. The cirrus stands in patches of the globe's noise. The deck of bad weather has swells on its top. The land in `compose_planet.glsl` has regions of wood and meadow instead of one speckle.
+
+`VIBE_TEST_PLANET_T=<s>` holds the planet's weather, `VIBE_LOG_PLANET=1` logs what it has here and where the storms are, and `VIBE_TEST_PLANET_MAP=<ppm>` with the `[planet_weather]` tests draws the whole map. `VIBE_TEST_VIEWS` with `H<x>,<y>,<z>,<yaw>,<pitch>` looks from anywhere on the globe.
+
 ## Sky and cloud rendering
 
 The sky-view table places 30 samples along each ray. [Sky math](../../shaders/sky_math.glsl)

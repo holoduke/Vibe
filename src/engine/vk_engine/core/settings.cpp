@@ -453,6 +453,8 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("weather_change_minutes", s.rt_.weather_change_minutes);
     f("weather_manual", s.rt_.weather_manual);
     f("weather_preset", s.rt_.weather_preset);
+    f("weather_at_x", s.rt_.weather_at_x);
+    f("weather_at_z", s.rt_.weather_at_z);
     f("season", s.rt_.season);
     f("weather_transition_s", s.rt_.weather_transition_s);
     f("moon_brightness", s.rt_.moon_brightness);

@@ -15,6 +15,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 ## Systems
 
 - 2026-12-25. [Raven Point, the viewpoint on the sea cliffs](systems/places.md#raven-point-the-viewpoint-on-the-sea-cliffs-2026-12-25): `assets/places/russet_point/`, `tools/clifftop/`, `world_sea_cliffs_delta` (`engine/terrain.h`).
+- 2026-12-27. [The planet's own weather](systems/rendering.md#the-planets-own-weather-2026-12-27): storms, fronts and clear skies over the whole globe, the picked weather tied to its place (`planet_weather.glsl`, `clouds_orbit.glsl`)
 - 2026-12-25. [A river's edge from afar](systems/water-and-vegetation.md#a-rivers-edge-from-afar-2026-12-25): scrub, gravel, mud and shallows that no longer end at 260 - 500 m (`veg_stream.cpp` `river_scrub`, `shore_wet.glsl` `sw_far_bank`).
 - 2026-12-25. [The river's bluff below the race circuit](systems/water-and-vegetation.md#the-rivers-bluff-below-the-race-circuit-2026-12-25): level beds of clay, silt, sand and gravel (`engine/river_bluff.h`, `rock_formations.cpp` `place_bluff`, `tools/rocks/make_formations.py --set banks`, `assets/river/`).
 - 2026-12-25. [Tennis players from generated clips](animation/actions.md) (`people/tennis_pose.h`, `npc/tennis_paths.inl`, `tools/anim/kimodo_tennis.py`, `tennis_join.py`, `raw_clip.h` `plant_toes`).

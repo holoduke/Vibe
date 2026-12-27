@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1461 hooks.
+1463 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -384,6 +384,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_PLACES` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/places/highway_furniture.cpp`, `engine/vk_engine/places/package_stream.cpp` |  | Places stream (2026-12-04, second round of the start-up work) |
 | `VIBE_LOG_PLACE_COST` | `engine/vk_engine/places/package_stream.cpp` | VIBE_LOG_PLACE_COST=1: every 600 frames what the streamed place packages cost the frame thread (microseconds a frame), how many are within reach, how many th... | Step 2: nothing far away costs at start-up; packages are found by coordinates |
 | `VIBE_LOG_PLAN` | `engine/vk_engine/people/security_world.cpp` |  | 2026-12-25: the single stutter that waited for the traffic (`+npc-sim-wait`) |
+| `VIBE_LOG_PLANET` | (not committed yet) `engine/vk_engine/render/environment.cpp` | VIBE_LOG_PLANET=1: every 2 s what the planet has here and how much of the site's weather holds | The planet's own weather (2026-12-27) |
 | `VIBE_LOG_PLANT_LISTS` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Video memory, round 3 (2026-12-20, rmem3) |
 | `VIBE_LOG_POLICE_VOICE` | `engine/vk_engine/people/police_voice.cpp` | VIBE_LOG_POLICE_VOICE=1: every line an officer says (who, his voice, the words, how far) and every one refused for want of its recording | Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice") |
 | `VIBE_LOG_POWER` | `engine/vk_engine/places/power_lines.cpp`, `engine/vk_engine/places/power_station.cpp` | VIBE_LOG_POWER=1: the station's streaming, the lines' towers and spans, what the wires cost a frame | The power station and the power lines (2026-12-06) |
@@ -1304,6 +1305,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_PILOT_PATH` | `engine/vk_engine/vehicles/pilot.cpp` | VIBE_TEST_PILOT_PATH=<m/s>;<h1>,<h2>,..;x,z;x,z;..: the flown aircraft does the circuit once at each height; [path] lines; the run ends after the last lap | Defects of the picture tour, second half (2026-12-10, agent "tourB") |
 | `VIBE_TEST_PILOT_ROLL` | `engine/vk_engine/vehicles/pilot.cpp`, `main.cpp` | VIBE_TEST_PILOT_ROLL=<frame>,<stick>,<frames>: the test autopilot holds the roll stick over for that long |  |
 | `VIBE_TEST_PLACE_ARRIVE` | `engine/vk_engine/places/package_stream.cpp` | VIBE_TEST_PLACE_ARRIVE=<frame>:<folder>: at that frame the place package in that folder arrives as a server's would - its ground into the level's registry, t... | Step F: the packed index, lazy sidecars, colliders of their own, a package that arrives (2026-12-09, agent "pkgd") |
+| `VIBE_TEST_PLANET_T` | (not committed yet) `engine/vk_engine/render/environment.cpp` | VIBE_TEST_PLANET_T=<s>: the planet's weather of that moment, held (pictures that must be the same every time) | The planet's own weather (2026-12-27) |
 | `VIBE_TEST_PLAY` | `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/game_loop_test.cpp`, `main.cpp` | VIBE_TEST_PLAY="<frame>:<keys>[,<turn>[,<pitch>]];...": a scripted player - W S A D, B sprint, J jump, F fire, R aim, L reload, 2 3 4 5 0 weapons, E use, T t... | Player parachute |
 | `VIBE_TEST_POLICE_VOICE` | `engine/vk_engine/people/police_voice.cpp` | VIBE_TEST_POLICE_VOICE=<frame>,<m>[,<group>]: a police line every 3 s from <m> metres ahead of the listener (negative: from behind the nearest car) | Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice") |
 | `VIBE_TEST_RACE` | `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/places/race_game.cpp` | VIBE_TEST_RACE=run/quick/results/wreck/armed: a race at the dirt track run by hooks (places/race_game.cpp); the camera's hold is off with it (and off with VI... | The HUD's look (2026-12-07) |

@@ -24,6 +24,9 @@ struct VulkanEngine::CloudState {
     // Volumetric clouds (clouds.comp): 960x540 cloud layer + tileable noise.
     AtmoImage              img, shape, detail, weather;
     glm::ivec2             weather_cell{};
+    AtmoImage              planet, window;                 // the planet's weather, whole and round the eye (clouds.comp modes 11 and 12)
+    VkBuffer               planet_ubo = VK_NULL_HANDLE; VmaAllocation planet_ubo_alloc = nullptr;      // planet_weather.glsl's block
+    int                    planet_row = -1;                // the next strip of the map to make (-1: the whole of it)
     AtmoImage              cells, forms, field, density, lighting, history, advection;
     AtmoImage              raw;                            // this frame's rays, before they are laid with the history (clouds.comp mode 10)
     AtmoImage              near_map;                       // 1 / the distance of the cloud in each pixel (clouds.comp o_cloud_near)

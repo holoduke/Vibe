@@ -201,7 +201,7 @@ bool StorySys::story_start(const std::string& name) {
     for (int i = 0; i < 4; ++i) S.saved_season_w[i] = eng.season_w_[i];
     S.saved_pos = eng.player_.position; S.saved_yaw = eng.player_.yaw; S.saved_pitch = eng.player_.pitch;
     S.saved_fly = eng.fly_mode_; S.saved_holster = eng.holstered_;
-    S.saved_wx_cur = eng.wx_cur_; S.saved_wx_tgt = eng.wx_tgt_; S.saved_weather_timer = eng.weather_timer_; S.saved_weather_init = eng.weather_init_;
+    S.saved_wx_cur = eng.wx_site_; S.saved_wx_tgt = eng.wx_tgt_; S.saved_weather_timer = eng.weather_timer_; S.saved_weather_init = eng.weather_init_;
     S.saved_lightning_timer = eng.lightning_timer_; S.saved_ws = eng.env_->ws;
     S.env_i = -1; S.raining = false; S.next_bolt = 0; S.hand = false;
     S.duck = S.duck_to = 1.0f; S.duck_rate = 0.0f;
@@ -343,7 +343,7 @@ void StorySys::story_stop(bool skipped) {
     eng.rt_ = S.saved_rt;
     eng.env_->applied = false;
     // (the weather's own state, which a scene's rain took over: as it was)
-    eng.wx_cur_ = S.saved_wx_cur; eng.wx_tgt_ = S.saved_wx_tgt; eng.weather_timer_ = S.saved_weather_timer; eng.weather_init_ = S.saved_weather_init;
+    eng.wx_cur_ = eng.wx_site_ = S.saved_wx_cur; eng.wx_tgt_ = S.saved_wx_tgt; eng.weather_timer_ = S.saved_weather_timer; eng.weather_init_ = S.saved_weather_init;
     eng.lightning_timer_ = S.saved_lightning_timer; eng.lightning_t_ = -1.0f;
     if (S.raining) eng.env_->ws = S.saved_ws;
     S.raining = false;
@@ -878,14 +878,14 @@ void StorySys::story_weather() {
         eng.rt_.exposure_comp_ev = E.exposure > -50.0f ? E.exposure : S.seq.look_v("exposure", S.saved_rt.exposure_comp_ev);
         eng.env_->sky_init = false;      // (the sky's eased direction starts at the new hour's, not on its way there)
         const bool rain = E.rain > 0.0f;
-        if (!rain && S.raining) { eng.wx_cur_ = S.saved_wx_cur; eng.wx_tgt_ = S.saved_wx_tgt; eng.env_->ws = S.saved_ws; eng.rt_.weather_enabled = false; }
+        if (!rain && S.raining) { eng.wx_cur_ = eng.wx_site_ = S.saved_wx_cur; eng.wx_tgt_ = S.saved_wx_tgt; eng.env_->ws = S.saved_ws; eng.rt_.weather_enabled = false; }
         S.raining = rain;
         log::infof("[story] %.2f s: the light and weather: hour %.1f%s", double(S.t), double(eng.rt_.time_of_day), rain ? ", rain" : "");
     }
     if (S.raining) {
         Wx w; w.cover = 1.0f; w.overcast = 1.0f; w.rain = E.rain; w.thunder = 0.0f; w.wind = 0.55f; w.fog = 0.12f;
         eng.rt_.weather_enabled = true; eng.rt_.weather_preset = -1; eng.rt_.weather_manual = -1.0f;
-        eng.wx_cur_ = eng.wx_tgt_ = w; eng.weather_init_ = true; eng.weather_timer_ = 1.0e6f; eng.lightning_timer_ = 1.0e6f;
+        eng.wx_cur_ = eng.wx_site_ = eng.wx_tgt_ = w; eng.weather_init_ = true; eng.weather_timer_ = 1.0e6f; eng.lightning_timer_ = 1.0e6f;
     }
     while (S.next_bolt < S.seq.lightning.size() && S.seq.lightning[S.next_bolt] <= S.t) {
         if (S.t - S.seq.lightning[S.next_bolt] < 0.5f && S.have_view) {      // (a scene started part way does not strike for what is past)

@@ -39,6 +39,7 @@
 #include "sky_math.glsl"
 #include "weather_layers.glsl"
 #include "cloud_sampling.glsl"
+#include "planet_weather.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -56,6 +57,12 @@ layout(set=0, binding=23, rgba16f) uniform image2D raw_clouds;      // this fram
 float g_cloud_t = 0.;      // cumulus(): the mean distance of what the ray saw (m), 0 none
 layout(binding=20) uniform sampler2D weather_map;
 layout(binding=21, rgba16f) uniform writeonly image2D out_weather;
+// The planet's own weather (planet_weather.glsl): the whole globe (mode 11, a strip a frame), and what of it lies round the eye
+// with the site's weather and the patterns between the two scales in it (mode 12, every frame): x coverage, y rain, z sheet, w humidity.
+layout(binding=24) uniform sampler2D planet_map;
+layout(binding=25, rgba16f) uniform writeonly image2D out_planet;
+layout(binding=26) uniform sampler2D sky_window;
+layout(binding=27, rgba16f) uniform writeonly image2D out_window;
 layout(set = 0, binding = 6, r16f) uniform writeonly image3D o_shape;
 layout(set = 0, binding = 7, r16f) uniform writeonly image3D o_detail;
 // Mode 3: how much direct sunlight the cloud layer lets through to the
@@ -246,7 +253,9 @@ vec4 read_weather(vec2 offsetCell, vec2 fromEye) {
     if (w < 1.) local = mix(weather_at(offsetCell),local,w);
     return local;
 }
+#include "clouds_orbit.glsl"
 float regional_cover(vec2 cells, inout float humidity) {
+
     float cov = clamp(pc.params.x, 0., 1.);
     float scale = kWeatherCell * pc.params2.w;
     vec2 wind = vec2(1.,.35) * pc.eye.w / scale;
@@ -283,7 +292,18 @@ float sample_cloud(vec3 p, bool detail) {
     vec2 cells = pc.wx_a.xy + offsetCell;
     float humidity = weather.y;
     float cov = regional_cover(cells, humidity);
-    float map_cov = smoothstep(0.2, 0.8, clamp(smoothstep(0.2, 0.8, wn) + (cov - 0.5) * 1.5, 0.0, 1.0));
+    // Out from the eye the planet's own weather takes over (by the distance along the ground alone: climbing changes no cloud).
+    vec2 out_there = p.xz - pc.eye.xz;
+    float away2 = dot(out_there, out_there);
+    if (away2 > kLocalSky.x * kLocalSky.x) {
+        float d = sqrt(away2);
+        if (pc.sun.w == 2.0 && above_clouds()) out_there *= kPlanetR * atan(d, kPlanetR + p.y) / d;
+        vec4 s = textureLod(sky_window, pw_window_uv(out_there), 0.);
+        float w = smoothstep(kLocalSky.x, kLocalSky.y, d + (wn - .5) * min(d - kLocalSky.x, 30000.) * 1.8);       // (ragged: no ring round the eye)
+        cov = mix(cov, s.x, w); humidity = mix(humidity, s.w, w);
+    }
+    float map_cov
+ = smoothstep(0.2, 0.8, clamp(smoothstep(0.2, 0.8, wn) + (cov - 0.5) * 1.5, 0.0, 1.0));
     map_cov *= smoothstep(0.,.10,cov);
     if (map_cov <= 0.01) return -1.0;        // (no weather here at any height: the march strides on)
 
@@ -309,7 +329,14 @@ float sample_cloud(vec3 p, bool detail) {
     // Bad weather closes the sky: a stratus sheet fills the lower part of
     // the layer once the coverage is high (the shape noise alone always
     // leaves holes), the towers rising out of it.
-    float deck = smoothstep(0.68, 0.92, cov) * (1.0 - smoothstep(0.05, 0.40 + .28*humidity, hp)) * (0.45 + 0.35 * base);
+    // Its top is a landscape of its own, swells of some kilometres with smaller ones on them: seen from above it is no table.
+    float swell = 0.;
+    if (cov > .68 && hp > .05 && hp < .95) {
+        vec2 a = (cells * kWeatherCell) / 1000.;       // (km, travelling with the clouds)
+        swell = .52 * (textureLod(u_shape, fract(vec3(a.x, 3.1, a.y) / 23.7), 0.).r - .45)
+              + .34 * (textureLod(u_shape, fract(vec3(a.y + .31 * a.x, 7.7, a.x - .31 * a.y) / 9.3), 0.).r - .45);
+    }
+    float deck = smoothstep(0.68, 0.92, cov) * (1.0 - smoothstep(0.05, max(0.16, 0.40 + .28*humidity + swell), hp)) * (0.45 + 0.35 * base);
     if (pc.params.z > 0.) {
         float detailWeight = detail ? 1. - smoothstep(9500., 18000., length(p - pc.eye.xyz)) : 0.;
         float formation = lab_shape(ho + drift * (kShapePeriod*size*1.35),hp,map_cov,base,detailWeight);
@@ -449,27 +476,18 @@ vec4 cumulus(ivec2 px, float far_depth) {
     float incidence = max(dot(up,-rd),0.);
     float unresolved = 0.;
     vec4 meanCloud = vec4(0.);
+    float groundShade = 0.;
     if (above > 0.) {
         // The direction basis includes field of view and aspect ratio.
         // Measure metres per ray at the layer, independent of eye height.
         float cone = 2. * length(pc.inv_vp[1].xyz) / (float(sz.y) * length(pc.inv_vp[2].xyz));
         unresolved = cloud_unresolved(t_near*cone, incidence, kShapePeriod*pc.params2.w);
+        // Higher up the layer is drawn as the picture of it that the planet's weather makes (clouds_orbit.glsl).
+        unresolved = max(unresolved, max(smoothstep(24000., 80000., above), smoothstep(9000., 22000., above) * smoothstep(90000., 240000., t_near)));
         if (unresolved > 0.) {
-            // Integrate unresolved cells using the same drifting humidity
-            // and deck thresholds as sample_cloud, at the shell intersection.
             vec3 centre = ro + rd * (.5 * (t_near + t_far));
-            vec3 hit = planet_frame(normalize(vec3(centre.x-pc.eye.x,kPlanetR+centre.y,centre.z-pc.eye.z)));
-            vec2 cells = (cloud_home(hit.xz,hit.y,kPlanetR) + vec2(1.,.35)*pc.eye.w) / (kWeatherCell * pc.params2.w);
-            float humidity = front_humidity(cells);
-            float cover = regional_cover(cells, humidity);
-            float sheet = smoothstep(.68,.92,cover);
-            float fraction = mix(.16 * smoothstep(.20,.80,cover), .91, sheet);
-            float depth = dens_k * kSigma * min(pc.params3.y,t_far-t_near) * (.20+.14*humidity);
-            float a = fraction * (1. - exp(-depth));
-            float lit = smoothstep(-.05,.05,solar);
-            vec3 col = sun_l * (.09 + .12 * max(solar,0.)) * lit + amb * .55;
-            col *= 1. + sheet * humidity;
-            meanCloud = vec4(col*a,a);
+            vec3 G = planet_frame(normalize(vec3(centre.x-pc.eye.x,kPlanetR+centre.y,centre.z-pc.eye.z)));
+            meanCloud = orbit_clouds(G, t_near * cone, incidence, planet_frame(sun), solar, sun_l, amb, groundShade);
             if (unresolved >= 1.) t = t_far;
         }
     }
@@ -571,6 +589,8 @@ vec4 cumulus(ivec2 px, float far_depth) {
         alpha *= 1.0 - haze * haze * 0.85;
         L *= 1.0 - haze * haze * 0.85;
     }
+    // (the shade of the clouds on the sea and the land under them: black, laid under the cloud)
+    alpha += (1. - alpha) * groundShade * unresolved;
     return vec4(L, alpha);
 }
 
@@ -620,7 +640,14 @@ vec4 cirrus(ivec2 px) {
                  + 0.40 * (fine - 0.50) * (1.0 - smoothstep(0.004, 0.015, footprint));
     float d = cirrus_opacity(pc.cirrus.x, base, fibres);
     d *= smoothstep(0.03, 0.16, incidence) * smoothstep(0.,200.,abs(cam_alt-hc));
-    if (overhead) d *= .48 * (1. - smoothstep(550., 2800., t / float(sz.y)));
+    if (overhead) {
+        // From above one sees many tiles of this pattern at once: it stands in patches that the globe's own noise makes, near
+        // by alone; further off the veils of the planet's weather take its place (clouds_orbit.glsl).
+        vec2 l = p.xz - pc.eye.xz;
+        vec3 G = eye_to_planet(normalize(vec3(l.x, kPlanetR + p.y, l.y)));
+        float patch_ = orbit_noise(G, 340., 1) + .8 * orbit_noise(G, 130., 2) + .5 * orbit_noise(G, 46., 3);
+        d *= .48 * smoothstep(-.02, .26, patch_) * (1. - smoothstep(550., 2800., t / float(sz.y))) * (1. - smoothstep(30000., 110000., t));
+    }
     if (d <= 0.001) return vec4(0.0);
     // Light: the REAL sun (pc.sun_true - at dusk the scene's light is the glow under the
     // horizon), which still reaches the sheet a little after sunset at the ground; ice
@@ -820,6 +847,8 @@ void main() {
         imageStore(out_weather,id.xy,weather_at(cloud_weather_offset(vec2(id.xy))));
         return;
     }
+    if (mode == 11) { planet_bake(id.xy); return; }
+    if (mode == 12) { window_bake(id.xy); return; }
     if (mode == 7) { reproject(id.xy); return; }
     if (mode == 10) { resolve(ivec2(id.xy)); return; }
     if (mode == 8) { lab_advect(id); return; }

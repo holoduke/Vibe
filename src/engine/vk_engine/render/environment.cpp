@@ -38,6 +38,7 @@
 #include "engine/world_sound.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include "engine/beach.h"
@@ -170,7 +171,64 @@ const char* VulkanEngine::weather_name() const {
     return "clear";
 }
 
+// THE WEATHER HERE (2026-12-27; the owner: "when we select different weather it's for our location"). A weather that is picked,
+// or that changes by itself, belongs to a place: the site, where the player stood when it was picked. The rest of the planet has
+// its own (engine/planet_weather.h), the one seen from orbit. Between the two the amounts go over with the way travelled.
+void VulkanEngine::weather_here() {
+    const glm::dvec2 at = globe::home_az(globe::to_planet(globe::current(), double(player_.position.x), double(player_.position.z))) / 1000.0;
+    rt_.weather_at_x = float(at.x); rt_.weather_at_z = float(at.y);
+    wx_site_ = wx_cur_;               // (it changes from what is seen now)
+    log::infof("[weather] picked for the place %.1f km east, %.1f km south of home", at.x, at.y);
+}
+void VulkanEngine::planet_weather_step(float dt) {
+    const EnvBase& base = env_->base;
+    const float clear = std::min(base.cloud_coverage, 0.30f);
+    // VIBE_TEST_PLANET_T=<s>: the planet's weather of that moment, held (pictures that must be the same every time)
+    static const char* held = std::getenv("VIBE_TEST_PLANET_T");
+    const double now = held ? std::atof(held) : std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count() * planet_weather::kRate;
+    const glm::dvec3 G = globe::to_planet(globe::current(), double(player_.position.x), double(player_.position.z));
+    planet_weather::Site site;
+    { const glm::dvec2 at = glm::dvec2(rt_.weather_at_x, rt_.weather_at_z) * 1000.0; const double d = glm::length(at), a = d / globe::kR;
+      if (d > 1.0) site.way = { at.x / d * std::sin(a), std::cos(a), at.y / d * std::sin(a) }; }
+    site.cover = wx_site_.cover; site.rain = std::max(wx_site_.rain, wx_site_.snowfall); site.sheet = wx_site_.overcast;
+    site.coverage = rt_.weather_enabled ? glm::mix(clear, 0.97f, wx_site_.cover) : base.cloud_coverage;
+    const glm::dvec3 pole = solar::Frame(base.sun_yaw_deg).pole;
+    env_->planet = planet_weather::state_at(now, pole, clear, glm::quat_cast(globe::frame_at(globe::current(), double(player_.position.x), double(player_.position.z))), site);
+    const glm::vec3 g(G);
+    float w = sys<StorySys>().story_active() ? 1.0f : planet_weather::pw_site(g, env_->planet);
+    glm::vec4 there = w < 1.0f ? planet_weather::planet_sky(g, env_->planet) : glm::vec4(0.0f);
+    const float k = glm::distance(g, env_->planet_at) < 0.002f ? 1.0f - std::exp(-dt / 5.0f) : 1.0f;      // (at a jet's speed the edge of a storm takes some seconds)
+    env_->planet_here += (there - env_->planet_here) * k; if (w < 1.0f) env_->planet_at = g; env_->site_w = w;
+    wx_cur_ = wx_site_;
+    if (w < 1.0f && rt_.weather_enabled) {
+        const planet_weather::Felt f = planet_weather::felt(env_->planet_here, float(glm::dot(glm::dvec3(g), pole)));
+        wx_cur_.cover = glm::mix(f.cover, wx_site_.cover, w); wx_cur_.overcast = glm::mix(f.overcast, wx_site_.overcast, w);
+        wx_cur_.rain = glm::mix(f.rain, wx_site_.rain, w); wx_cur_.thunder = glm::mix(f.thunder, wx_site_.thunder, w);
+        wx_cur_.wind = glm::mix(f.wind, wx_site_.wind, w); wx_cur_.snowfall = glm::mix(f.snowfall, wx_site_.snowfall, w);
+        wx_cur_.fog = wx_site_.fog * w; wx_cur_.dark = wx_site_.dark * w;
+    }
+    {   // Above the clouds no rain falls and the light is the open sky's: their tops are in the sun.
+        const float under = 1.0f - glm::smoothstep(rt_.cloud_base_m + 800.0f, rt_.cloud_base_m + 4500.0f, player_.position.y);
+        wx_cur_.rain *= under; wx_cur_.snowfall *= under; wx_cur_.fog *= under; wx_cur_.thunder *= under; wx_cur_.overcast *= under; wx_cur_.dark *= under;
+    }
+    // VIBE_LOG_PLANET=1: every 2 s what the planet has here and how much of the site's weather holds
+    static const bool lg = std::getenv("VIBE_LOG_PLANET") != nullptr;
+    static float log_t = 0.0f;
+    if (lg && (log_t -= dt) <= 0.0f) {
+        log_t = 2.0f;
+        log::infof("[planet] site holds %.2f; the planet here: cloud %.2f rain %.2f sheet %.2f high %.2f; felt: %s, cover %.2f rain %.2f wind %.2f", double(w), double(there.x), double(there.y),
+                   double(there.z), double(there.w), weather_name(), double(wx_cur_.cover), double(wx_cur_.rain), double(wx_cur_.wind));
+        static bool said = false;
+        if (!said) for (int i = 0; i < planet_weather::kStorms; ++i) if (const auto& B = env_->planet.storm_b[i]; B.x > 0.5f) {
+            const glm::dvec2 az = globe::home_az(glm::dvec3(env_->planet.storm_a[i])) / 1000.0;
+            log::infof("[planet] storm %d%s: %.0f km east, %.0f km south of home, radius %.0f km, strength %.2f", i, B.w > 0.5f ? " (tropical)" : "", az.x, az.y, double(env_->planet.storm_a[i].w) * 6360.0, double(B.x));
+        }
+        said = true;
+    }
+}
+
 void VulkanEngine::apply_environment(float dt) {
+
     // VIBE_TEST_WEATHER_SEQ=<frame>:<preset>,... : at that frame (of this function's calls) the weather
     // type becomes that preset - its index in kWxPresets or the start of its name ("0:rain,300:clear").
     // VIBE_TEST_WEATHER_SCALE=<k>: the weather on surfaces runs k times faster (weather_surface.h).
@@ -195,7 +253,7 @@ void VulkanEngine::apply_environment(float dt) {
                     if (k == len) pick = i;
                 }
                 if (pick >= 0 && pick < kWxPresetCount) {
-                    rt_.weather_enabled = true; rt_.weather_preset = pick;
+                    rt_.weather_enabled = true; rt_.weather_preset = pick; weather_here();
                     log::infof("[weather] test sequence: frame %ld -> %s", frame, kWxPresets[pick].name);
                 }
             }
@@ -328,21 +386,21 @@ void VulkanEngine::apply_environment(float dt) {
         auto ease = [&](float& c, float t, float rate) { c += glm::clamp(t - c, -step * rate, step * rate); };
         // Clouds come first and leave last: rain only starts under a closed
         // deck, and the deck only opens once the rain has stopped.
-        const float deck = showers ? glm::smoothstep(0.35f, 0.52f, wx_cur_.cover)
-                                   : glm::smoothstep(0.75f, 0.89f, wx_cur_.cover) * glm::smoothstep(0.6f, 0.84f, wx_cur_.overcast);
-        const bool raining = wx_cur_.rain > 0.03f;
-        ease(wx_cur_.cover, raining && !showers ? std::max(wx_tgt_.cover, wx_cur_.cover) : wx_tgt_.cover, 1.6f);
-        ease(wx_cur_.overcast, raining && !showers ? std::max(wx_tgt_.overcast, wx_cur_.overcast) : wx_tgt_.overcast, 1.6f);
-        ease(wx_cur_.rain, wx_tgt_.rain * (weather_init_ ? deck : 1.0f), 1.3f);
-        ease(wx_cur_.thunder, wx_tgt_.thunder * (weather_init_ ? glm::smoothstep(0.5f, 0.9f, wx_cur_.overcast) : 1.0f), 1.0f);
-        ease(wx_cur_.wind, wx_tgt_.wind, 1.0f);
-        ease(wx_cur_.fog, wx_tgt_.fog, 1.0f);
+        const float deck = showers ? glm::smoothstep(0.35f, 0.52f, wx_site_.cover)
+                                   : glm::smoothstep(0.75f, 0.89f, wx_site_.cover) * glm::smoothstep(0.6f, 0.84f, wx_site_.overcast);
+        const bool raining = wx_site_.rain > 0.03f;
+        ease(wx_site_.cover, raining && !showers ? std::max(wx_tgt_.cover, wx_site_.cover) : wx_tgt_.cover, 1.6f);
+        ease(wx_site_.overcast, raining && !showers ? std::max(wx_tgt_.overcast, wx_site_.overcast) : wx_tgt_.overcast, 1.6f);
+        ease(wx_site_.rain, wx_tgt_.rain * (weather_init_ ? deck : 1.0f), 1.3f);
+        ease(wx_site_.thunder, wx_tgt_.thunder * (weather_init_ ? glm::smoothstep(0.5f, 0.9f, wx_site_.overcast) : 1.0f), 1.0f);
+        ease(wx_site_.wind, wx_tgt_.wind, 1.0f);
+        ease(wx_site_.fog, wx_tgt_.fog, 1.0f);
         // Snow on the ground is what the snowfall leaves: it builds up while it snows and the air is
         // cold, and melts by the temperature and the sun (engine/weather_surface.h, stepped below in
         // game time; 2026-12-01 - was a fixed time per season, in real seconds).
-        wx_cur_.snow = env_->ws.snow;
-        ease(wx_cur_.snowfall, wx_tgt_.snowfall, 1.0f);
-        ease(wx_cur_.dark, wx_tgt_.dark, 1.0f);
+        wx_site_.snow = env_->ws.snow;
+        ease(wx_site_.snowfall, wx_tgt_.snowfall, 1.0f);
+        ease(wx_site_.dark, wx_tgt_.dark, 1.0f);
         weather_init_ = true;
         // Turn the clock toward the hour the type asked for (2 game hours a second, the short way round).
         if (wx_clock_target_ >= 0.0f && rt_.day_night_enabled) {
@@ -352,8 +410,9 @@ void VulkanEngine::apply_environment(float dt) {
             if (std::abs(d) < 0.03f) wx_clock_target_ = -1.0f;
         }
     } else {
-        wx_cur_ = Wx{}; wx_tgt_ = Wx{}; weather_init_ = false; weather_timer_ = 0.0f; wx_last_preset_ = -1; wx_clock_target_ = -1.0f;
+        wx_site_ = Wx{}; wx_tgt_ = Wx{}; weather_init_ = false; weather_timer_ = 0.0f; wx_last_preset_ = -1; wx_clock_target_ = -1.0f;
     }
+    planet_weather_step(dt);
     // ---------------- season ----------------
     // The look of the land, apart from the weather: spring (fresh green),
     // summer, autumn (the leaves turn) and winter (snow lies, the lake is
@@ -364,7 +423,7 @@ void VulkanEngine::apply_environment(float dt) {
             static bool done = false; int fr = 0, se = 1, ty = -1;
             if (!done && std::sscanf(ts, "%d:%d:%d", &fr, &se, &ty) >= 2 && frame_number_ >= uint64_t(std::max(fr, 0))) {
                 done = true; rt_.season = glm::clamp(se, 0, 3);
-                if (ty >= 0) { rt_.weather_enabled = true; rt_.weather_preset = std::min(ty, kWxPresetCount - 1); }
+                if (ty >= 0) { rt_.weather_enabled = true; rt_.weather_preset = std::min(ty, kWxPresetCount - 1); weather_here(); }
             }
         }
         const int want = glm::clamp(rt_.season, 0, 3);
@@ -384,7 +443,7 @@ void VulkanEngine::apply_environment(float dt) {
         season_init_ = true;
         // (a season set away from winter takes the lying snow with it: weather_surface.h SeasonThaw)
         const float cap = season_thaw_step(env_->thaw, want, season_w_[want], env_->ws.snow);
-        if (env_->ws.snow > cap) { env_->ws.snow = cap; wx_cur_.snow = cap; }
+        if (env_->ws.snow > cap) { env_->ws.snow = cap; wx_cur_.snow = wx_site_.snow = cap; }
     }
     const float winter = season_w_[3];
     // THE WEATHER THIS MOMENT (weather_forecast.h live): showers that pass, rain that swells, gusts, banks of fog. By the
@@ -685,7 +744,7 @@ void VulkanEngine::apply_environment(float dt) {
         env_->amb_k = std::max(env_->amb_k, std::min(1.0f, 0.9f * fl));
     }
     rt_.cloud_coverage = glm::mix(std::min(base.cloud_coverage, 0.30f), 0.97f, now.cover);
-    if (!rt_.weather_enabled) rt_.cloud_coverage = base.cloud_coverage;
+    if (!rt_.weather_enabled) rt_.cloud_coverage = glm::mix(glm::mix(std::min(base.cloud_coverage, 0.30f), 0.97f, env_->planet_here.x), base.cloud_coverage, env_->site_w);      // (the planet keeps its clouds)
     // Rain clouds are thicker than a dry overcast.
     rt_.cloud_density = base.cloud_density * glm::mix(1.0f, 2.4f, overcast) * (1.0f + 0.6f * rain);
     rt_.cloud_speed = base.cloud_speed * glm::mix(1.0f, 3.2f, wind_k);
