@@ -213,7 +213,14 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     float far_soft = waterReceiver ? 0.0 : smoothstep(250.0, 900.0, recv_dist);
     float wide = far_soft * 3.0 * recv_dist * 2.0 * scene.viewport.w;
     if (far_soft > 0.0) t = max(t, min(wide, 24.0));
-#define RM_SH_EDGE(hh, tt) { float w_ = max((tt) / k, min(wide, 0.3 * (tt))), o_ = 0.5 * min(wide, 0.3 * (tt)); \
+    // A DUNE'S SHADOW (2026-12-27): sand slides at 30 degrees, so for hours the sun runs along a slip face, and there centimetres
+    // of height decide between lit and dark. The bake's packed heights blended by the sampler and its metre grid came out as a saw's
+    // teeth. The decoded heights then, and an edge 8 degrees wide.
+    float dune_sh = 0.0;
+#ifndef VIBE_WATER
+    if (!waterReceiver && recv_dist < 1200.0 && rm_dry_on()) dune_sh = 0.14 * smoothstep(0.15, 0.60, dry_sand_here(pos.xz));
+#endif
+#define RM_SH_EDGE(hh, tt) { float e_ = max(min(wide, 0.3 * (tt)), dune_sh * (tt)), w_ = max((tt) / k, e_), o_ = 0.5 * e_; \
         if ((hh) < 0.001 - o_) { res = 0.0; break; } res = min(res, ((hh) + o_) / w_); }
     // Open air: while the baked heightmap proves the ray is far enough
     // above the ground that this step cannot lower `res` (k * h / t >= 1
@@ -229,7 +236,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // step worked the whole landscape out - 5.7 of the ground's 17 ms on the range at 2305 x 917. Read exactly, between the decoded
     // texels, and from the receiver's own height over it, the same bake serves a slope as well.
 #ifndef VIBE_WATER
-    bool high = pos.y > 180.0 && !RMDBG(16384);
+    bool high = (pos.y > 180.0 || dune_sh > 0.0) && !RMDBG(16384);
 #else
     const bool high = false;
 #endif
@@ -705,6 +712,9 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     float upland = smoothstep(42.0, 78.0, h);
     float exposure = upland_exposure(h, broad, local);
     grass = upland_soil(grass, upland, exposure);
+    // (dry country: olive, yellow, straw, bare earth - dry_ground.glsl; no snow lies in it)
+    vec4 clim = rm_dry_on() ? rm_world_vr4(pos.xz) : vec4(0.0);
+    if (clim.z > 0.0) grass = dry_grass(grass, clim.z, dry_patches(pos.xz));
     // Shoulders shed soil more readily than sheltered slopes. Keep the
     // photographed relief visible through the broken edge of the turf.
     rock_edge = upland * (0.12 * exposure + 0.06 * (local - 0.5));
@@ -725,6 +735,9 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     //  at about 6 m (g_mat_nm: terrain_rm_main_light.glsl, before this call); the pixel's normal still shades it.)
     float snowMask = summerKeep * smoothstep(snow_line, snow_line + kSnowBand, h)
                    * smoothstep(0.3, 0.7, nor_snow.y);
+#ifndef VIBE_WATER
+    snowMask *= 1.0 - smoothstep(0.40, 0.62, clim.z);
+#endif
     if (snowMask > 0.001) snowMask *= stream_snow_clear(pos.xz) * sand_snow_keep(pos.xz);     // (none in the dry white sandstone country, thinning out in patches round it: sandstone_region.glsl)
 #ifndef VIBE_WATER
     if (snowMask > 0.0) {      // (the soft amount above decides how much, this decides where: snow_surface.glsl)
@@ -751,6 +764,9 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     // below the snow, thinner where grass grows thick; a reddish stain
     // also creeps onto the dry slopes around them.
     float red_amt = scene.rm_ground_green.w;
+#ifndef VIBE_WATER
+    red_amt *= 1.0 - smoothstep(0.36, 0.56, clim.z);
+#endif
     if (red_amt > 1e-3 && h < 80.0) {
         float rs = 1.0 / max(scene.rm_red_sand.w, 0.2);
         float rn = tile_noise2(pos.xz, 0.018 * rs, vec2(41.0)) * 0.6 + tile_noise2(pos.xz, 0.071 * rs, vec2(7.0)) * 0.28 + tile_noise2(pos.xz, 0.31 * rs, vec2(0.0)) * 0.12;
@@ -835,6 +851,10 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
             if (qh > 0.001) col = mix(col, qr_grit(pos.xz, cam_d), qh);      // (quarry_region.glsl qr_grit; the light pass lays it again over the scan's tint)
         }
     }
+
+#ifndef VIBE_WATER
+    if (clim.z > 0.68) col = dry_ground(col, pos, nor, slope, clim, max(cam_d, 1.0) * 0.0016);
+#endif
 
     // Two-region shore tint — grass-area gets one colour, bare-
     // terrain gets another. Both fade smoothly with height above the

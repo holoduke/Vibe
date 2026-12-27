@@ -550,6 +550,7 @@ add_library(vibe_core STATIC
     src/engine/air_weapons.cpp
     src/engine/site_store.cpp
     src/engine/globe.cpp
+    src/engine/climate.cpp
     src/engine/sector.cpp
     src/engine/region_tile.cpp
     src/engine/volcano.cpp

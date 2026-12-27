@@ -3,13 +3,14 @@
 #include "depth_conv.glsl"
 
 // The world's slow fields round the camera, drawn into a texture (vk_engine/wm_cache.cpp):
-// .r = land (> 0) or sea (< 0), .g = where the ranges stand - for every 4 m of the chart,
+// .r = land (> 0) or sea (< 0), .g = where the ranges stand, .b = how dry the country is, .a = sand or rock (climate.glsl) -
+// for every 4 m of the chart,
 // by the terrain shader's own functions (rm_world_vr_f), so what is read back from the
 // texture is what the formula gives there.
 //   pc.emissive.xy  the chart position of texel (0, 0)'s centre
 //   pc.emissive.z   metres a texel
 
-layout(location = 0) out vec2 outVR;
+layout(location = 0) out vec4 outVR;
 
 #include "scene_ubo.glsl"
 

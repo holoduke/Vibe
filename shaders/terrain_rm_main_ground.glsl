@@ -177,7 +177,9 @@
             }
             if (gw > 0.03) {
                 float k = min(gw, 1.0);
-                mate *= mix(vec3(1.0), ga / gw, k) * (1.0 + 0.9 * gh / gw * k);                    // (and a little of the height: pits darker)
+                vec3 gak = ga / gw;
+                if (rm_dry_on()) gak = mix(gak, vec3(dot(gak, vec3(0.299, 0.587, 0.114))), smoothstep(0.40, 0.62, rm_dry(pos.xz)));      // (as below)
+                mate *= mix(vec3(1.0), gak, k) * (1.0 + 0.9 * gh / gw * k);                    // (and a little of the height: pits darker)
                 vec3 dT = normalize(vec3(1.0, 0.0, 0.0) - gm * gm.x);
                 vec3 dB = cross(gm, dT);
                 nor = normalize(nor + (dT * gn.x + dB * gn.y) * (2.7 / gw * k));
@@ -197,6 +199,7 @@
             float ers  = smoothstep(0.15, 0.6, rockw);
             float kf   = smoothstep(mix(5.0, 20.0, ers), mix(10.0, 32.0, ers), t) * (1.0 - smoothstep(1300.0, 2200.0, t));
             if (pos.y > kSnowLowest - 1.0) kf *= 1.0 - smoothstep(0.32, 0.48, mate.g) * (1.0 - smoothstep(-0.02, 0.03, mate.r - mate.b));      // (old snow: as above)
+            if (rm_dry_on()) kf *= 1.0 - 0.96 * dry_sand_here(pos.xz);      // (nor on a dune: sand that has slid is smooth)
             float bL = max(log2(t / 6.0) * 0.5, 0.0), bi = floor(bL), bw = smoothstep(0.0, 1.0, bL - bi);
             // (not the soil's own scan: its twigs, at the size of the far bands, lay on the hills as roots metres thick - the mossy
             //  rock of the near layer on a slope, the plain silt on level ground)
@@ -246,7 +249,9 @@
             }
             if (gw > 0.05) {
                 float k = kf * min(gw, 1.0);
-                mate *= mix(vec3(1.0), gr / gw, k);
+                vec3 grk = gr / gw;
+                if (rm_dry_on()) grk = mix(grk, vec3(dot(grk, vec3(0.299, 0.587, 0.114))), smoothstep(0.40, 0.62, rm_dry(pos.xz)));      // (no moss of a scan's in dry country)
+                mate *= mix(vec3(1.0), grk, k);
                 vec3 dT = normalize(vec3(1.0, 0.0, 0.0) - gm * gm.x), dB = cross(gm, dT);
                 nor = normalize(nor + (dT * gn.x + dB * gn.y) * (2.8 / gw * k));
             }
@@ -490,8 +495,16 @@
         // repeats of either is ever in view, the two never line up, and the ground keeps
         // structure of about the same size on screen out to the end of the landscape.
         float dw = (1.0 - smoothstep(1300.0, 2600.0, t)) * (1.0 - rm_road.x);
+        float dry_sand = dry_sand_here(pos.xz);
+        dw *= 1.0 - 0.94 * dry_sand;      // (loose sand has none of the soil's scan)
         if (dw > 0.01 && !RMDBG(1)) {
-            const int kSoil = 9, kRock = 7;
+            const int kRock = 7;
+            int kSoil = 9;
+            // (dry country: the wood's floor, twigs and moss, gives way to plain silt, and what colour a scan has left to its light and dark)
+            float det_dry = rm_dry_on() ? rm_dry(pos.xz) : 0.0;
+            if (det_dry > 0.30) det_dry += 0.26 * dry_patches(pos.xz);
+            if (det_dry > 0.62) kSoil = 44;
+            det_dry = smoothstep(0.40, 0.62, det_dry);
             float rockw = 1.0 - smoothstep(0.5, 0.8, nor.y);
             float fp = t * 2.0 * scene.viewport.w;                       // ~metres per pixel
             float bL = max(log2(t / 6.0) * 0.5, 0.0);                    // band: 0 to 6 m, +1 per four times the distance
@@ -699,6 +712,18 @@
                         rm_cliff_alb = mix(rm_cliff_alb, sc, rm_cliff_sand);
                     }
 
+                    // RED ROCK in the deserts (dry_ground.glsl), the same.
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+                    if (rm_dry_on()) {
+                        vec4 cv = rm_world_vr4(pos.xz);
+                        vec3 ck = cl_kinds(cv.z, cv.w, cv.x);
+                        if (ck.z > 0.001) {
+                            float grain = mix(1.0, clamp(dot(aK, vec3(0.299, 0.587, 0.114)), 0.55, 1.6), 0.45);
+                            rm_cliff_alb = mix(rm_cliff_alb, red_rock_colour(sand_strata_key(pos, nor, fp)) * grain, ck.z);
+                            rm_cliff_sand = max(rm_cliff_sand, ck.z);
+                        }
+                    }
+#endif
                     // THE SEA CLIFFS (sea_cliffs.glsl, 2026-12-13): the face keeps the rock's relief here, but its colour is
                     // getMaterial's (scl_colour, called there only: a second call ran the terrain shader out of the
                     // compiler's ids) - the light pass lays rm_cliff_alb by rm_cliff, so that share goes.
@@ -730,6 +755,7 @@
             {
                 float sdw = smoothstep(0.35, 0.5, sand_ground(pos.xz));
                 if (sdw > 0.001) rm_det_tint = mix(rm_det_tint, vec3(mix(1.0, dot(rm_det_tint, vec3(0.299, 0.587, 0.114)), 0.4)), sdw);
+                if (det_dry > 0.001) rm_det_tint = mix(rm_det_tint, vec3(mix(1.0, dot(rm_det_tint, vec3(0.299, 0.587, 0.114)), 0.75)), det_dry);
             }
         }
     }
@@ -945,7 +971,17 @@
     if (t < 24.0 && !water_only && nor.y > 0.5 && (pos.y < 2.5 || beach_up < 1.2 || rm_sandw > 0.05) && g_snow < 0.3) {
         beach_w = max(max(1.0 - smoothstep(1.0, 2.5, pos.y), 1.0 - smoothstep(0.7, 1.2, beach_up)), smoothstep(0.25, 0.65, rm_sandw)) * smoothstep(0.5, 0.9, nor.y) * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0));
         float rip_f = (1.0 - smoothstep(6.0, 18.0, t)) * beach_w * smoothstep(0.30, 0.55, tile_noise2(pos.xz, 0.9, vec2(31.0)));
-        if (beach_w > 0.01 && scene.water_params.x > 0.5 && rm_home_dist(pos.xz) > 1350.0 && beach_up < 9.0) {
+        if (rm_dry_on() && rm_sandw > 0.05) {
+            // (a dune: ripples wherever the wind runs over it, none where the sand has slid)
+            float drift = tile_noise2_rot(pos.xz, vec3(12,-5,13), vec2(0.37,0.83), vec2(19.0));
+            float bend = 13.0 * (drift - 0.5) + 2.6 * tile_noise2(pos.xz, 1.9, vec2(5.0));
+            float open = beach_w * smoothstep(0.885, 0.935, nor.y) * (1.0 - smoothstep(11.0, 24.0, t)) * mix(0.35, 1.0, smoothstep(0.25, 0.55, tile_noise2(pos.xz, 0.21, vec2(31.0))));
+            if (open > 0.01) {
+                vec3 relief = open * dune_ripples(pos.xz, bend, smoothstep(0.27, 0.77, tile_noise2(pos.xz, 0.62, vec2(41.0))));
+                nor = normalize(nor - vec3(relief.y, 0.0, relief.z));
+                beach_rip += relief.x / 0.008;
+            }
+        } else if (beach_w > 0.01 && scene.water_params.x > 0.5 && rm_home_dist(pos.xz) > 1350.0 && beach_up < 9.0) {
             // Compacted at the water's edge. Farther up, only the loose patches
             // carry ripples. Rotate the drift across them so the ridges wander.
             float drift = tile_noise2_rot(pos.xz, vec3(12,-5,13), vec2(0.37,0.83), vec2(19.0));
@@ -1004,7 +1040,7 @@
             gr_clay = grc_dry(pos.xz, g_nb_ok ? inversesqrt(1.0 + dot(g_nb, g_nb)) : nor.y) * grc_clay_fade(t);
             if (detail <= 0.0 && gr_clay < 0.01) gr_wc = 0.0;
         }
-        if (gr_wc > 0.01) gr_wc *= gr_open(pos);
+        if (gr_wc > 0.01) gr_wc *= gr_open(pos) * (1.0 - smoothstep(0.50, 0.68, rm_dry(pos.xz)));      // (a meadow's features: none in the desert)
         // (a tree's foot is forest floor: no hummocks, no turf - the B of the cover picture, world_textures.cpp; roots round 2)
         if (gr_wc > 0.01) gr_wc *= 1.0 - rm_tree_foot(pos.xz);
         gr_clay *= gr_wc * (1.0 - detail);

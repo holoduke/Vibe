@@ -49,7 +49,7 @@ void VulkanEngine::init_wm_cache() {
         VkImageCreateInfo ici{};
         ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         ici.imageType = VK_IMAGE_TYPE_2D;
-        ici.format = VK_FORMAT_R32G32_SFLOAT;
+        ici.format = VK_FORMAT_R32G32B32A32_SFLOAT;
         ici.extent = { kWmN[l], kWmN[l], 1 };
         ici.mipLevels = 1; ici.arrayLayers = 1;
         ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -64,7 +64,7 @@ void VulkanEngine::init_wm_cache() {
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = wm_cache_image_[l];
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        vci.format = VK_FORMAT_R32G32_SFLOAT;
+        vci.format = VK_FORMAT_R32G32B32A32_SFLOAT;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         vk_check(vkCreateImageView(device_, &vci, nullptr, &wm_cache_view_[l]), "wm_cache view");
         // (readable from the start: the binding must be valid before anything is drawn into it)
@@ -90,7 +90,7 @@ void VulkanEngine::init_wm_cache() {
     cfg.vert = taa_->vert_module;            // (the full-screen triangle)
     cfg.frag = wm_cache_frag_;
     cfg.layout = pipeline_layout_;
-    cfg.color_format = VK_FORMAT_R32G32_SFLOAT;
+    cfg.color_format = VK_FORMAT_R32G32B32A32_SFLOAT;
     cfg.cull = VK_CULL_MODE_NONE;
     cfg.depth_test = false;
     cfg.depth_write = false;

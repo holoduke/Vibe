@@ -550,7 +550,8 @@ float wm_height_globe(float a, vec2 hp, vec3 G, float wl) {
     return wm_height_core(a * 120.0, a, 1.0, wm_ranges_globe(mk, G), WM_LAND_AT_GLOBE(mk, G), wl);
 }
 // Woods, anywhere.
-float wm_forest_globe_at(vec2 hp, vec2 lp, vec3 G, float h, float ny, float wl) {
+// (`dry`: climate.glsl cl_here - in dry country the woods shrink to stands, and then there are none)
+float wm_forest_globe_at(vec2 hp, vec2 lp, vec3 G, float h, float ny, float wl, float dry) {
     float wT = smoothstep(wm_blend0, wm_blend1, length(hp));
     float f2 = wT < 1.0 ? wm_forest_at(hp, lp, h, ny, wl) : 0.0;
     if (wT <= 0.0) return f2;
@@ -562,11 +563,11 @@ float wm_forest_globe_at(vec2 hp, vec2 lp, vec3 G, float h, float ny, float wl) 
         float m = wm_noise3(P * 0.0011 + 3.7) * 0.55 + wm_noise3(P * 0.0043 + 17.0) * 0.30 + wm_noise3(P * 0.017 + 5.0) * 0.15;
         m += 0.10 * (1.0 - smoothstep(4.0, 25.0, alt));
         m += (wm_noise3(P * 0.00013 + 41.0) - 0.5) * 0.35;
-        f3 = band * smoothstep(0.37, 0.53, m);
+        f3 = band * smoothstep(0.37, 0.53, m - 0.42 * smoothstep(0.24, 0.62, dry)) * (1.0 - smoothstep(0.48, 0.66, dry));
     }
     return mix(f2, f3, wT);
 }
-float wm_forest_globe(vec2 hp, vec3 G, float h, float ny, float wl) { return wm_forest_globe_at(hp, hp, G, h, ny, wl); }
+float wm_forest_globe(vec2 hp, vec3 G, float h, float ny, float wl) { return wm_forest_globe_at(hp, hp, G, h, ny, wl, 0.0); }
 // The fine shape of the land on the sphere: the landscape's FBM made from 3D noise. A float
 // cannot hold a position on the planet finely enough for its small octaves, so the includer
 // supplies, per octave, the lattice cell and the position in it of a nearby origin

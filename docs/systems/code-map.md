@@ -138,6 +138,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | `froxel_fog.comp` | volumetric fog, lake mist | |
 | `compose.frag` | sky fill, fog apply, tonemap, final image | |
 | `compose_planet.glsl`, `planet_relief.glsl` | the planet past the real landscape: its land, rivers and sea from 10 km up to orbit (home's mountains on it: `src/engine/home_mountains.h`; map: `assets/planet/relief.png`, made by `tools/planet/`) | |
+| `climate.glsl`, `climate_read.glsl`, `dry_ground.glsl` | how dry the country is, the dunes and red rock of the deserts, the ground's colour from green land to desert (the game's side: `src/engine/climate.cpp`; terrain.md, "Deserts and dry country") | |
 | `scene_ubo.glsl` | the scene uniform block shared by all | |
 
 **Shaders by family.** The folder is flat on purpose (the build's glob, the hot reload, `#include` and the start-up

@@ -338,6 +338,7 @@ struct SceneUBO {
     glm::mat4  ray_mat;          // screen -> view ray, camera at the origin (scene_ubo.glsl scene_ray)
     glm::vec4  wm_cache;         // the world's slow fields as textures, near and far (wm_cache.cpp; shaders: rm_world_vr)
     glm::vec4  wm_cache1;
+    glm::vec4  dune_map[4];      // the dunes' map from this chart (engine/climate.h DuneMap; shaders: rm_dune_q)
     glm::vec4  car_press[4];     // cars pressing the grass down (scene_ubo.glsl car_press)
     glm::vec4  car_snow[16];     // the snow each car still carries (jeep.cpp jeep_snow_fill; scene_ubo.glsl car_snow)
     glm::vec4  flower_field[4];  // the flowering meadow's fields (flower_fields_; scene_ubo.glsl flower_field)

@@ -41,6 +41,7 @@ layout(set = 0, binding = 43) uniform sampler2D u_trail_h;     // ... and betwee
 layout(set = 0, binding = 45) uniform sampler3D u_wind;        // the wind field round the camera (wind_fluid.cpp)
 #include "veg_wind.glsl"
 #include "veg_roots.glsl"     // a tree's roots laid on the ground (vr_follow_ground)
+#include "climate_read.glsl"  // (rm_dry_lo)
 
 layout(location = 0) out vec3 vNormal;
 layout(location = 1) flat out vec3 vColor;
@@ -360,6 +361,8 @@ void main() {
     float hj = fract(I.rot_arch_phase.z * 0.6180339);
     bool needles = mat == 1 || (mat == 7 && mod(floor(card_uvk.z), 2.0) > 0.5) || (mat0 == 5 && species.w < 0.5);
     vec3 tree_tint = veg_tree_tint(hj, veg_draw_stand(draw_word), needles);
+    // (dry country: small leathery leaves, olive to grey - dry_ground.glsl)
+    if (rm_dry_on()) tree_tint *= mix(vec3(1.0), needles ? vec3(1.24, 1.00, 0.84) : vec3(1.72, 1.06, 0.98), smoothstep(0.26, 0.62, rm_dry_lo(I.pos_scale.xz)));
     if ((mat >= 1 && mat <= 3) || mat == 6 || mat == 7) col *= tree_tint;
 
     vColor      = col;

@@ -45,7 +45,8 @@ bool SiteStore::parse_index_line(const std::string& raw, SiteHeader& out) {
     }
     if (!(is >> h.flat >> h.slope >> h.rise >> h.clearing)) return false;
     if (!sane(h.flat) || !sane(h.slope) || !sane(h.rise) || !sane(h.clearing)) return false;
-    if (h.flat < 10.0f || h.slope <= h.flat) return false;
+    const bool as_is = h.flat == 0.0f && h.slope == 0.0f;      // (the land as it lies)
+    if (!as_is && (h.flat < 10.0f || h.slope <= h.flat)) return false;
     std::string word;
     while (is >> word) h.name += (h.name.empty() ? "" : " ") + word;
     if (h.name.empty()) h.name = id;

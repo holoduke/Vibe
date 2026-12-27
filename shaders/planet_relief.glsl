@@ -76,30 +76,23 @@ PR_FN PrGround pr_ground(vec3 P, vec3 G, float place, float highland, float pixe
     g.height = clamp(g.height, 0.f, 1.f);
     return g;
 }
-// How dry the country is, 0 rain forest .. 1 desert. Belts by the latitude as on a turning planet with weather: wet at the
-// equator (home), dry at 17 - 30 degrees, green again, cold woods, ice; bent and broken by `zone` (2600 km) and `climate`.
-PR_FN float pr_dry(float zone, float climate, float relief, float lat, float sea) {
-    float d = (lat - .40f) / .15f, belt = exp(-d * d);
-    float dry = .24f + .50f * belt + 1.15f * (zone - .5f) + .62f * (climate - .5f) + .16f * (relief - .5f);
-    return clamp(dry + .16f * smoothstep(.05f, .30f, sea) - .10f * (1.f - smoothstep(.0f, .08f, sea)) - .55f * smoothstep(.55f, .72f, lat), 0.f, 1.f);
-}
-// Its colour. `zone`, `climate`, `relief`, `field`: slow patterns there (2600, 850, 105 and 3 km), about .5 each; `lat` 0..1;
-// `sea`: how far inland (world_map's continent value); `winter`: 1 when snow lies.
-PR_FN vec3 pr_colour(PrGround g, float zone, float climate, float relief, float field, float lat, float sea, float winter) {
+// Its colour. `dry`: 0 rain forest .. 1 desert, `kinds`: what the desert is (climate.glsl cl_dry, cl_kinds - the ground's own
+// rule); `climate`, `relief`, `field`: slow patterns there (850, 105 and 3 km), about .5 each; `lat` 0..1; `winter`: 1 when snow lies.
+PR_FN vec3 pr_colour(PrGround g, float dry, vec3 kinds, float climate, float relief, float field, float lat, float winter) {
     float steep = length(g.slope);
     float mount = smoothstep(.46f, .74f, g.height + .10f * min(steep, 1.f));
-    float dry = pr_dry(zone, climate, relief, lat, sea);
     // Woods on the hills and flanks, open land on the wide floors by the rivers; more of it the drier the country.
     float open_ = smoothstep(.10f, .90f, .5f + 1.5f * (relief - .5f) + .8f * (field - .5f) + 1.7f * (.36f - g.height) + .5f * (g.vale - .2f) - .3f * steep);
-    float a = clamp(dry + .42f * (open_ - .5f) - .22f * g.vale * (1.f - smoothstep(.75f, .95f, dry)), 0.f, 1.f);
+    float a = clamp(dry + .42f * (open_ - .5f) * (1.f - .8f * smoothstep(.45f, .68f, dry)) - .22f * g.vale * (1.f - smoothstep(.75f, .95f, dry)), 0.f, 1.f);
     vec3 col = mix(vec3(.024f, .052f, .021f), vec3(.044f, .084f, .030f), smoothstep(.0f, .20f, a));
     col = mix(col, vec3(.112f, .146f, .050f), smoothstep(.18f, .38f, a));                  // meadow and open wood
     col = mix(col, vec3(.200f, .172f, .078f), smoothstep(.40f, .56f, a));                  // savanna
     col = mix(col, vec3(.270f, .206f, .118f), smoothstep(.56f, .70f, a));                  // steppe
-    // desert: red rock and gravel on the heights, pale sand in the wide basins
-    vec3 sand = mix(vec3(.330f, .188f, .098f), vec3(.470f, .372f, .238f), clamp(.45f + 1.3f * (relief - .5f) + .3f * (field - .5f) + .7f * (.40f - g.height), 0.f, 1.f));
-    sand = mix(sand, vec3(.190f, .134f, .094f), .65f * smoothstep(.40f, .62f, g.height + .25f * min(steep, 1.f)));
-    col = mix(col, sand, smoothstep(.68f, .84f, a));
+    // desert (dry_ground.glsl): gravel plains, red rock, seas of sand
+    vec3 desert = mix(vec3(.300f, .208f, .130f), vec3(.225f, .150f, .100f), clamp(.5f + 1.6f * (field - .5f), 0.f, 1.f));
+    desert = mix(desert, mix(vec3(.365f, .185f, .102f), vec3(.270f, .138f, .084f), smoothstep(.36f, .60f, g.height + .25f * min(steep, 1.f))), kinds.y);
+    desert = mix(desert, mix(vec3(.500f, .325f, .172f), vec3(.545f, .395f, .232f), clamp(.5f + 1.2f * (field - .5f), 0.f, 1.f)), kinds.x);
+    col = mix(col, desert, kinds.z);
     // the cold country: dark needle woods, then bare tundra
     float cold = lat + .10f * (climate - .5f) + .04f * (relief - .5f);
     col = mix(col, mix(vec3(.026f, .044f, .028f), vec3(.060f, .072f, .042f), open_), smoothstep(.60f, .72f, cold));

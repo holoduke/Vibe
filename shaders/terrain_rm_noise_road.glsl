@@ -1,5 +1,6 @@
 // terrain_rm_noise_road.glsl - part of terrain_raymarch.frag (included there, in place; not a standalone shader).
 // Noise, plateau weight, road distance
+#define CLIMATE_SAND      // (beach_place.glsl: away from home its sand is the deserts')
 // The castle road's paving: metres per repeat of its texture. The scan (old cobbles) covers
 // about 2.7 m - 1.6 x the ground materials' repeat, so a stone is 13 - 16 cm across, not 9.
 #define RM_ROAD_TILE (max(scene.spom_params.z, 0.25) * 1.6)
@@ -73,6 +74,7 @@ const float TERRAIN_HEIGHT = 120.0;
 #define WM_CELL(i) scene.globe_cell[i].xyz
 #define WM_FRAC(i) scene.globe_frac[i].xyz
 #define WM_RIVER scene.river
+#include "climate_read.glsl"
 #include "world_map.glsl"
 #include "water_course.glsl"     // the stream: water above the sea, its channel (wc_stream_carve in rm_world_h)
 #ifndef RM_WATER_LEVEL
@@ -131,15 +133,21 @@ vec3 rm_chart_local(vec2 wp) {
     vec2 l = vec2(wp.x - scene.globe_info.y, wp.y - scene.ring_info.w);
     float d = length(l);
     if (d < 1.0) return vec3(l.x, 0.0, l.y);
-    float th = d / wm_R, sh = sin(0.5 * th), k = wm_R * sin(th) / d;
-    return vec3(l.x * k, -2.0 * wm_R * sh * sh, l.y * k);
+    // (the series, not sin(): the GPU's is good to 2^-22, and that times the planet's radius cut the ground into steps 1.5 m
+    //  apart round the chart's origin - the grass hid them, on bare sand they were dark lines. Exact to a millimetre at 3000 km.)
+    float th = d / wm_R, q = th * th;
+    float k = 1.0 - q / 6.0 * (1.0 - q / 20.0 * (1.0 - q / 42.0 * (1.0 - q / 72.0)));
+    return vec3(l.x * k, -0.5 * wm_R * q * (1.0 - q / 12.0 * (1.0 - q / 30.0 * (1.0 - q / 56.0))), l.y * k);
 }
 vec3 rm_planet_G(vec2 wp) { return normalize(mat3(scene.globe_frame) * (rm_chart_local(wp) + vec3(0.0, wm_R, 0.0))); }
 // The landscape FBM's value: `a` as the flat formula made it, handed over to the sphere's
 // between 40 and 90 km from home (a far chart is all sphere).
 float rm_shape(float a, vec2 wp, float oct_f) {
     if (rm_far_chart()) {
-        if (!rm_ring()) return wm_shape3(mat3(scene.globe_frame) * rm_chart_local(wp), oct_f);
+        if (!rm_ring()) {
+            vec4 vr = rm_world_vr4(wp);
+            return wm_shape3(mat3(scene.globe_frame) * rm_chart_local(wp), cl_octaves(oct_f, cl_kinds(vr.z, vr.w, vr.x).x));      // (sand has none of the small shapes)
+        }
         float rd2 = length(rm_ring_hp(wp));                 // (within reach of home's flat formula: `a` is that)
         if (rd2 < wm_blend0) return a;
         return mix(a, wm_shape3(mat3(scene.globe_frame) * rm_chart_local(wp), oct_f), smoothstep(wm_blend0, wm_blend1, rd2));
@@ -244,42 +252,20 @@ float rm_highway(float h, vec2 wp) {
 }
 // Land or sea (.x, wm_continent's value) and the ranges (.y) at a chart position, as the
 // height formula reads them - from the formula itself.
-vec2 rm_world_vr_f(vec2 wp) {
-    if (!rm_far_chart()) return vec2(wm_continent(wp * 0.001), wm_ranges(wp * 0.001));
+// .zw: how dry the country is and whether its desert is sand or rock (climate.glsl cl_here; 0 round home).
+vec4 rm_world_vr_f(vec2 wp) {
+    if (!rm_far_chart()) return vec4(wm_continent(wp * 0.001), wm_ranges(wp * 0.001), 0.0, 0.0);
     vec3 G = rm_planet_G(wp);
     vec2 mk = (rm_ring() ? rm_ring_hp(wp) : wm_az(G)) * 0.001;
-    return vec2(wm_continent_globe(mk, G), wm_ranges_globe(mk, G));
+    float land = wm_continent_globe(mk, G);
+    return vec4(land, wm_ranges_globe(mk, G), rm_ring() ? vec2(0.0) : cl_here(G * (wm_R * 0.001), abs(G.z), length(mk), land));
 }
 // The same from the two pictures drawn round the camera (vk_engine/wm_cache.cpp: 4 m a texel
 // out to 4 km, 160 m a texel out to 82 km, both made by rm_world_vr_f). Both fields change
 // over hundreds of metres; the formula is 23 to 31 noise look-ups, and it was paid at every
 // step of the march and three times for the normal. This shader no longer holds it.
-// The four texels are summed here, not by the sampler: a filtered read moves in 1/256 steps
-// of a texel, and the normal takes its slope over 2 cm.
-#ifdef WM_CACHE_BAKE
-vec2 rm_world_vr(vec2 wp) { return rm_world_vr_f(wp); }
-#else
-layout(set = 0, binding = 39) uniform sampler2D u_wm_cache;
-layout(set = 0, binding = 40) uniform sampler2D u_wm_cache1;
-vec2 rm_wm_tex(sampler2D s, vec4 c, vec2 wp) {
-    vec2  q = clamp((wp - c.xy) * c.z, vec2(0.0), vec2(c.w - 1.001));
-    ivec2 i = ivec2(q);
-    vec2  f = q - vec2(i);
-    vec2 a = texelFetch(s, i, 0).rg, b = texelFetch(s, i + ivec2(1, 0), 0).rg;
-    vec2 d = texelFetch(s, i + ivec2(0, 1), 0).rg, e = texelFetch(s, i + ivec2(1, 1), 0).rg;
-    return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
-}
-vec2 rm_world_vr(vec2 wp) {
-    // (how many texels inside the near picture's edge; over its last 64 - 256 m - the far
-    // picture is blended in, so the two meet without a step)
-    vec2  q = (wp - scene.wm_cache.xy) * scene.wm_cache.z;
-    float edge = min(min(q.x, q.y), scene.wm_cache.w - 1.0 - max(q.x, q.y));
-    if (edge > 65.0) return rm_wm_tex(u_wm_cache, scene.wm_cache, wp);
-    vec2 far = rm_wm_tex(u_wm_cache1, scene.wm_cache1, wp);
-    if (edge <= 1.0) return far;
-    return mix(far, rm_wm_tex(u_wm_cache, scene.wm_cache, wp), (edge - 1.0) / 64.0);
-}
-#endif
+// (climate_read.glsl rm_world_vr4; the deserts: rm_dune_q, rm_dry_on there)
+vec2 rm_world_vr(vec2 wp) { return rm_world_vr4(wp).xy; }
 // (wm_height and wm_height_globe of world_map.glsl, with the two slow fields from rm_world_vr)
 // Exact broad phase. Outside the table use every candidate. Where a stream
 // can reach the cell, retain the original three-way seam and bank selection.
@@ -333,9 +319,10 @@ float rm_world_h(float a, vec2 wp) {
 #endif
 #endif
     }
-    vec2 vr = rm_world_vr(wp);
+    vec4 vr = rm_world_vr4(wp);
     float R = rangeHeight(wp);
     float hg = wm_height_core(a * 120.0, a, 1.0, max(vr.y, smoothstep(40.0, 260.0, R)), vr.x, RM_WATER_LEVEL) + R;
+    if (vr.z > 0.68 && rm_dry_on()) hg = cl_ground(hg, cl_kinds(vr.z, vr.w, vr.x), rm_dune_q(wp), RM_WATER_LEVEL);
     hg = wm_stamps_l(hg, wm_gs_chart(wp));       // (the level's ground shapes in ANY chart that is not home's, 2026-12-10: the windows are round the camera, the chart point goes to their own small coordinates - world_map.glsl wm_gs_chart; until then only within the ring round home, through home coordinates in a float. Home's branch above is untouched.)
     return rm_site_ground(rm_highway(hg, wp), wp);
 }
@@ -357,7 +344,7 @@ float rm_forest(vec2 wp, float h, float ny, float wl) {
     }
     if ((!far || rm_ring()) && dot(hpf, hpf) < wm_blend0 * wm_blend0) return wm_forest_at(hpf, lpf, h, ny, wl);
     vec3 G = rm_planet_G(wp);
-    return wm_forest_globe_at((far && !rm_ring()) ? wm_az(G) : hpf, lpf, G, h, ny, wl);
+    return wm_forest_globe_at((far && !rm_ring()) ? wm_az(G) : hpf, lpf, G, h, ny, wl, rm_dry_on() ? rm_world_vr4(wp).z : 0.0);
 }
 
 

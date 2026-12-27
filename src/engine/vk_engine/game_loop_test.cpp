@@ -610,6 +610,8 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                             player_.position = hold_pos; player_.yaw = q[3]; player_.pitch = q[4];
                             if (std::hypot(double(q[0]), double(q[2])) > globe::kHomeNear) { GlobeChartRef nw; nw.c = globe::near_chart(globe::current(), double(q[0]), double(q[2])); sys<RocketSys>().globe_enter(nw); }
                             hold_pos = player_.position;
+                            // (a y under -9000, as below: q[1] + 10000 metres over the ground there)
+                            if (q[1] < -9000.0f) player_.position.y = hold_pos.y = std::max(sample_terrain_height(hold_pos.x, hold_pos.z), rt_.water_level) + (q[1] + 10000.0f) - 0.75f;
                             log::infof("[test] view %d: home (%.0f, %.0f) is (%.1f, %.1f) in the chart", at, double(q[0]), double(q[2]), double(hold_pos.x), double(hold_pos.z));
                         }
                         log::infof("[test] view %d: (%.1f, %.1f, %.1f) yaw %.3f pitch %.3f", at, double(q[0]), double(q[1]), double(q[2]), double(q[3]), double(q[4]));

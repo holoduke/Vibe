@@ -768,7 +768,8 @@ void main() {
                     float bh = fract(sin(floor(vUv.y * 32.0) * 12.9898 + vInst.x * 0.37 + vInst.z * 0.61) * 43758.5453);
                     vec3  sc = mix(vec3(1.50, 1.28, 0.60), vec3(1.32, 1.00, 0.66), bh);
                     vec3  straw = sc * (dot(albedo, kLum) / dot(sc, kLum)) * mix(0.95, 1.18, fract(bh * 7.13));
-                    albedo = mix(albedo, straw, vGround.a * mix(0.55, 1.0, fract(bh * 3.71)));
+                    albedo = mix(albedo, straw, vGround.a * mix(vDry > 1.0 ? 0.80 : 0.55, 1.0, fract(bh * 3.71)));
+                    albedo *= 1.0 + 0.85 * clamp(vDry - 1.0, 0.0, 1.0);
                 }
             }
             }

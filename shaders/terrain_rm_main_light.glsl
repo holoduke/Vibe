@@ -343,6 +343,7 @@
 #endif
         mate = getMaterial(pos, nor, summerKeep);
         g_snow_own = false;
+        if (beach_w > 0.01 && rm_dry_on()) mate *= 1.0 + 0.26 * beach_w * (beach_rip - 0.5);      // (the coarse grains gather on the ripples' crests)
         // (under the summer snow the scan's tint gives way: laid from above and along the wall it streaked the snow down
         //  a slope and spotted it with the rock's dark - the snow lies over what the scan shows)
         mate *= mix(rm_det_tint, vec3(mix(1.0, dot(rm_det_tint, vec3(0.333)), 0.08)), g_mat_snow);
@@ -585,6 +586,9 @@
             sp = mix(sp, 0.55, smoothstep(150.0, 500.0, t));
             turf *= 1.0 - 0.86 * land_s * sp;
         }
+        // (dry country: the turf yellows, thins out and is gone - dry_ground.glsl)
+        float turf_dry = turf > 0.0 ? rm_dry(pos.xz) : 0.0, turf_n = 0.0;
+        if (turf_dry > 0.2) { turf_n = dry_patches(pos.xz); turf *= 1.0 - smoothstep(0.52, 0.70, turf_dry + 0.26 * turf_n); }
         if (turf > 0.0) {
             // The patches of green and brown: value noise read straight has edges along the world's
             // grid (ruled lines across the meadow, seen from a little way up). Read on a bent copy
@@ -602,6 +606,7 @@
             turfc *= 1.0 + 0.32 * warp.y;
             if (t < 400.0) turfc *= 1.0 + 0.40 * (tile_noise2(pos.xz, 1.9, vec2(0.0)) - 0.5) * (1.0 - smoothstep(120.0, 400.0, t));
             if (t < 60.0) turfc *= 1.0 + 0.16 * (tile_noise2(pos.xz, 11.0, vec2(0.0)) - 0.5) * (1.0 - smoothstep(18.0, 60.0, t));
+            if (turf_dry > 0.2) turfc = dry_grass(turfc, turf_dry, turf_n);
             mate = mix(mate, turfc, turf * 0.85);
         }
     }
@@ -812,6 +817,14 @@
                 ps = mix(ps, vec3(0.22, 0.15, 0.10), step(0.92, fract(id * 3.1)));        // varnished
                 ps *= mix(0.80, 1.10, fract(id * 23.1));
                 pc0 = mix(pc0, ps, smoothstep(0.1, 0.5, peb_sw));
+            }
+            // (dry country: buff, brown and red stones, a few dark with varnish; neither moss nor lichen)
+            float peb_dry = rm_dry_on() ? smoothstep(0.50, 0.70, rm_dry(pos.xz)) : 0.0;
+            if (peb_dry > 0.01) {
+                vec3 ps = mix(vec3(0.340, 0.250, 0.165), vec3(0.390, 0.225, 0.135), fract(id * 5.3));
+                ps = mix(ps, vec3(0.480, 0.385, 0.270), step(0.86, fract(id * 9.7)));
+                ps = mix(ps, vec3(0.140, 0.092, 0.066), step(0.80, fract(id * 3.1)));
+                pc0 = mix(pc0, ps * mix(0.80, 1.12, fract(id * 23.1)), peb_dry);
             }
             pc0 *= mix(0.85, 1.15, tile_noise2(pos.xz, 140.0, vec2(id * 50.0)));                    // speckle
             // Salt-worn flint, warm shingle and an occasional milky stone.

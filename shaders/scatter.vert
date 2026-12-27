@@ -47,6 +47,8 @@ layout(set = 0, binding = 6) uniform sampler2D u_terrain_shadow;
 layout(set = 0, binding = 7) uniform sampler2DShadow u_sun_shadow_map;
 layout(set = 0, binding = 17) uniform sampler2D u_heightmap_full;      // the home tile's heights (m), 2048 m square
 layout(set = 0, binding = 13) uniform sampler2D u_grass_mask;          // the lawn: r = grass, g = slope
+#include "climate_read.glsl"
+#include "dry_ground.glsl"
 #include "grass_ground.glsl"      // the ground's colour under a clump (getMaterial's twin): the blades take its hue, dead on brown ground
 layout(set = 0, binding = 41) uniform sampler2D u_trail;               // where people and cars have just been (grass_trail.cpp)
 layout(set = 0, binding = 43) uniform sampler2D u_trail_h;             // ... and between which heights they stood
@@ -128,8 +130,15 @@ void main() {
         // its own takes this hue and turns straw where the ground is brown (scatter.frag) - so the grass near by has
         // the patches the ground shows from afar. Once per clump (flat): the same at every vertex.
         if (dissolve < 1.5) {
-            vec3 g = grass_ground_colour(base, distance(base, scene.camera_pos.xyz), vDry);
+            float dry = rm_dry(base.xz);
+            vDry = max(vDry, smoothstep(0.22, 0.46, dry));
+            vec3 g = grass_ground_colour(base, distance(base, scene.camera_pos.xyz), vDry, dry);
             vGround = vec4(g, grass_ground_dead(g));
+            // (dry country: straw, blade by blade, and paler than green grass - vDry over 1: scatter.frag)
+            if (dry > 0.2) {
+                float k = smoothstep(0.26, 0.52, dry + 0.26 * dry_patches(base.xz));
+                vGround.a = max(vGround.a, k); vDry += k;
+            }
         }
     }
 

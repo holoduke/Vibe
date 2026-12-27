@@ -1,4 +1,7 @@
 # The planet's hand-made places. One line per site (format: src/engine/site_store.h):
 #   <id> <east_km> <south_km> | auto -   <flat_m> <slope_m> <rise_m> <clearing_m>   <name>
+# flat 0, slope 0: nothing is built, the land lies as it is - a place to travel to.
 # "auto": the engine picks the first open sea on a fixed walk out from home (sites.cpp).
 seawatch 563.624 -205.739 300 1500 14 330 Seawatch
+dunes  745.418 -1552.553 0 0 0 0 Red Dunes
+steppe 2222.442 -1700.425 0 0 0 0 Desert's Edge

@@ -138,12 +138,21 @@ void lite_main(vec3 ro, vec3 rd, float t_water_plane) {
         alb = mix(alb, vec3(0.27, 0.235, 0.165), (1.0 - smoothstep(wl + 0.3, wl + 1.6, pos.y)) * float(scene.water_params.x > 0.5));
         alb = mix(alb, vec3(0.80, 0.83, 0.88), smoothstep(0.55, 0.75, up) * max(g_snow, smoothstep(250.0, 330.0, rangeClimateY(pos.y, pos.xz) + 40.0 * v)));
         if (!rm_far_chart()) brunaGround(pos, t, brunaField(pos.xz), vec3(1.0), alb, nor);
+        float shade_l = 1.0;
+        if (rm_dry_on()) {      // (dry country and desert, dry_ground.glsl in short)
+            vec4 vr = rm_world_vr4(pos.xz);
+            vec3 kinds = cl_kinds(vr.z, vr.w, vr.x);
+            alb = dry_grass(alb, vr.z, v - 0.5);
+            alb = mix(alb, mix(vec3(0.290, 0.200, 0.126), vec3(0.375, 0.190, 0.104), kinds.y) * mix(0.85, 1.1, v), kinds.z);
+            alb = mix(alb, vec3(0.560, 0.388, 0.216), dry_sand_here(pos.xz) * smoothstep(0.50, 0.68, up));
+            shade_l = mix(1.0, 1.9, smoothstep(0.50, 0.76, vr.z));
+        }
         vec2 ruv, rdir;
         vec2 road = g_far_chart ? vec2(0.0) : roadWeights(pos.xz, ruv, rdir);
         alb = mix(alb, vec3(0.115, 0.095, 0.070), road.y);
         alb = mix(alb, vec3(0.20, 0.20, 0.19) * mix(0.85, 1.1, v), road.x);
         float dif = max(dot(nor, scene.sun_direction.xyz), 0.0) * sun_horizon_lit(u_sun_horizon, pos);
-        vec3 lin = dif * scene.sun_color.rgb * scene.sun_color.a + (0.45 + 0.35 * up) * scene.sky_color.rgb * 0.75;
+        vec3 lin = dif * scene.sun_color.rgb * scene.sun_color.a + shade_l * (0.45 + 0.35 * up) * scene.sky_color.rgb * 0.75;
         if (FLAT_GROUND) lin = flat_light();        // ("simplest shading")
         col = alb * lin;
         brunaLava(pos, nor, rd, t, col);

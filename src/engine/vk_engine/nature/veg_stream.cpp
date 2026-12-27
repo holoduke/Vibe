@@ -25,6 +25,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "engine/climate.h"
 #include "engine/bruna_vent.h"
 #include "engine/bruna_giants.h"
 #include "engine/range.h"
@@ -432,6 +433,24 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
     static const int trees_layer = PL.layer("trees");
     auto in_home = [&PL](float x, float z) { return PL.blocked(trees_layer, x, z, 0.0f); };
 
+    // Dry country (engine/climate.h): asked at the cell's corners - it changes over hundreds of metres - and read between.
+    climate::Here dry_c[4];
+    float dry_max = 0.0f;
+    if (!C.home && !globe::ring_now().on)
+        for (int k = 0; k < 4; ++k) {
+            const float a = (k & 1) ? kCell : 0.0f, b = (k & 2) ? kCell : 0.0f;
+            dry_c[k] = climate::here(cx_of(a, b), cz_of(a, b));
+            dry_max = std::max(dry_max, dry_c[k].dry);
+        }
+    auto dry_at = [&](float lx, float lz) {
+        climate::Here c;
+        if (dry_max < 0.24f) return c;
+        const float fx = lx / kCell, fz = lz / kCell;
+        c.dry = glm::mix(glm::mix(dry_c[0].dry, dry_c[1].dry, fx), glm::mix(dry_c[2].dry, dry_c[3].dry, fx), fz);
+        c.kinds = glm::mix(glm::mix(dry_c[0].kinds, dry_c[1].kinds, fx), glm::mix(dry_c[2].kinds, dry_c[3].kinds, fx), fz);
+        return c;
+    };
+
     struct Ranked { float rank; VegInstance vi; collision::AABB col; float reach = 0.0f; };      // (reach: its own, m; 0: by its place in the order)
     std::vector<Ranked> trees;
     // (the drawn ground's rise round a tree's foot: tree_roots.h encode_lift)
@@ -480,7 +499,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     }
                 }
             }
-            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f : 0.0f);
+            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f : 0.0f) * (dry_max < 0.24f ? 1.0f : 1.0f - stand::smoothstep(0.26f, 0.46f, dry_at(lx, lz).dry));
             const bool snag=pick<grove.density*density;
             if (!snag && pick>=dens*density) continue;
             if (on_bruna && (volcano::touches_lava(x0+lx,z0+lz,6.f) || volcano::in_giant(x0+lx,z0+lz,.6f))) continue;      // (the streams on the flanks)
@@ -547,6 +566,11 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         const float x = cx_of(t.lx, t.lz), z = cz_of(t.lx, t.lz);
         if (globe::current().home && wc::stream_distance(glm::vec2(x, z), wl) < 1.5f) return false;      // (none in a stream or a river)
         s.cover = world_forest(x, z, hc, s.ny, wl);
+        if (dry_max >= 0.24f) {
+            const climate::Here c = dry_at(t.lx, t.lz);
+            const climate::Cover cv = climate::cover(c, globe::to_planet(C, double(x), double(z)), x, z);
+            s.dry = c.dry; s.wadi = cv.wadi; s.sand = cv.sand;
+        }
         // (beside a river high in the land the ground is as wet as by the sea's level: alders and aspens, wild_trees.h `wet`)
         if (globe::current().home && s.alt > 6.5f && wc::stream_distance(glm::vec2(x, z), wl) < 14.0f) { s.alt = 6.5f; s.cover *= 0.4f; }
         return !(world_highway_distance(x, z) < margin || world_site_clearing(x, z) || world_track_works(x, z, margin - 9.0f) ||
@@ -1011,11 +1035,25 @@ void PlantsSys::wv_nf_poll() {
         }
     }
     const bool in_home_chart = globe::current().home;
-    S.nf_job = std::async(std::launch::async, [in_home_chart, c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::Background bg;
+    const bool dry_here = !in_home_chart && !globe::ring_now().on;
+    const globe::Chart nf_chart_now = globe::current();
+    S.nf_job = std::async(std::launch::async, [dry_here, nf_chart_now, in_home_chart, c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::Background bg;
         std::vector<unsigned char> px(size_t(N) * N * 4, 255);
         const float ox = c.x - kNfHalf, oz = c.y - kNfHalf;
         const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 6u);
         std::vector<std::thread> th;
+        // The climate every 16 m (engine/climate.h: it changes over hundreds of metres), read between.
+        constexpr int kDry = 16, kDryN = N / kDry + 2;
+        std::vector<climate::Here> dry;
+        bool any_dry = false;
+        if (dry_here) {
+            dry.resize(size_t(kDryN) * kDryN);
+            for (int j = 0; j < kDryN; ++j)
+                for (int i = 0; i < kDryN; ++i) {
+                    climate::Here& c = dry[size_t(j) * kDryN + i] = climate::here(ox + float(i * kDry), oz + float(j * kDry));
+                    any_dry |= c.dry > 0.24f;
+                }
+        }
         for (unsigned t = 0; t < nt; ++t)
             th.emplace_back([&, t]() {
                 jobs::LowPriority lp;
@@ -1055,6 +1093,19 @@ void PlantsSys::wv_nf_poll() {
                             }
                             p[3] = (unsigned char)(keep * 255.0f + 0.5f);
                             if (p[3] == near_ground::planted) --p[3]; // reserve the tag along graded verges
+                        }
+                        // Dry country: fewer and fewer tufts, at last none; no stone either on loose sand.
+                        if (any_dry && p[3] == 255) {
+                            const int a = i / kDry, b = j / kDry;
+                            const float fx = float(i % kDry) / kDry, fz = float(j % kDry) / kDry;
+                            const climate::Here *q0 = &dry[size_t(b) * kDryN + a], *q1 = q0 + kDryN;
+                            climate::Here c;
+                            c.dry = glm::mix(glm::mix(q0[0].dry, q0[1].dry, fx), glm::mix(q1[0].dry, q1[1].dry, fx), fz);
+                            c.kinds = glm::mix(glm::mix(q0[0].kinds, q0[1].kinds, fx), glm::mix(q1[0].kinds, q1[1].kinds, fx), fz);
+                            const climate::Cover cv = climate::cover(c, globe::to_planet(nf_chart_now, double(ox) + i, double(oz) + j), ox + float(i), oz + float(j));
+                            // (its readers: smoothstep(64, 191); 204 - 240 would be a mown lawn)
+                            if (cv.grass < 0.995f) p[3] = (unsigned char)(64.0f + 127.0f * cv.grass);
+                            if (cv.sand > 0.5f) p[3] = 0;
                         }
                         // 63 excludes grass but still permits loose stones.
                         // Preserve zero for paving, where neither can grow.

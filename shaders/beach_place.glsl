@@ -8,7 +8,13 @@
 #ifndef BEACH_PLACE_GLSL
 #define BEACH_PLACE_GLSL
 const vec4 kBeachSandBox = vec4(2009.0, 2616.0, 2175.0, 2804.0);     // min x, min z, max x, max z
+#ifdef CLIMATE_SAND
+float dry_sand_here(vec2 p);      // (climate_read.glsl: loose sand of the deserts - the same ripples, prints and bare ground)
+#endif
 float beach_sand(vec2 p) {
+#ifdef CLIMATE_SAND
+    if (scene.globe_info.x > 0.5) return dry_sand_here(p);
+#endif
     if (p.x < kBeachSandBox.x - 9.0 || p.x > kBeachSandBox.z + 9.0 || p.y < kBeachSandBox.y - 9.0 || p.y > kBeachSandBox.w + 9.0) return 0.0;
     float d = max(max(kBeachSandBox.x - p.x, p.x - kBeachSandBox.z), max(kBeachSandBox.y - p.y, p.y - kBeachSandBox.w));
     // The edge noise moves the boundary by at most 4.5 m. The stone

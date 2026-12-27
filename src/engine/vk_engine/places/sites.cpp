@@ -299,6 +299,11 @@ void SitesSys::travel_to_site(int k) {
         // 120 m south of the centre, facing it
         eng.player_.position = glm::vec3(float(S.at.x), eng.rt_.water_level + S.rise + 1.0f, float(S.at.y) + 120.0f);
         eng.player_.yaw = 0.0f; eng.player_.pitch = 0.0f;
+        // (a place that is only a place - no ground of its own: site_store.h - the player stands on the land as it is)
+        if (S.slope <= 0.0f) {
+            eng.player_.position.z = float(S.at.y);
+            eng.player_.position.y = std::max(world_ground_height(float(S.at.x), float(S.at.y), eng.rt_.water_level, 9), eng.rt_.water_level) + 1.0f;
+        }
     }
     eng.player_.velocity = glm::vec3(0.0f);
     eng.prev_player_position_ = eng.player_.position;
@@ -374,6 +379,7 @@ glm::vec4 SitesSys::site_uniform(glm::vec4* shape) const {
     const globe::Chart& c = globe::current();
     if (c.home || eng.site_near_ <= 0 || eng.site_near_dist_ > 150000.0) return glm::vec4(0.0f);
     const globe::Site& s = globe::site(eng.site_near_);
+    if (s.slope <= 0.0f) return glm::vec4(0.0f);      // (only a place: the land as it lies)
     if (shape) *shape = glm::vec4(s.flat, s.slope, s.rise, s.clearing);
     const glm::dvec2 at = c.site == eng.site_near_ ? s.at : globe::to_chart(c, s.G);
     return glm::vec4(float(at.x), float(at.y), 1.0f, float(eng.site_near_));
