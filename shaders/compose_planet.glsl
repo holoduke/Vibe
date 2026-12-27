@@ -7,13 +7,9 @@
 // transmittance LUT gives how much of the surface comes through).
 // This is the far field only - the landscape you walk on is still the
 // 2 km tile; see docs/ARCHITECTURE.md "Leaving the planet".
-// (`precise`, here and in pl_h21: a corner of the lattice is worked out in every cell that touches it, and folded its own way
-//  in each; where the value lies by the wrap of fract it was 0 for the one and 1 for the other: a ruled cut through a lake)
-float pl_hash(vec3 c) {
-    precise vec3 p = fract(c * 0.3183099 + 0.1) * 17.0;
-    precise float h = p.x * p.y * p.z * (p.x + p.y + p.z);
-    return h - floor(h);
-}
+// (the climate's own hash of whole numbers: the regions seen from here are the ones the ground is made by)
+#include "climate.glsl"
+float pl_hash(vec3 c) { return cl_hash(ivec3(c)); }
 #include "planet_detail.glsl"
 #include "snow_line.glsl"
 #define PR_MAP(uv, lod) textureLod(u_relief, uv, lod)
@@ -212,7 +208,13 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     float own = smoothstep(60.,140.,md);
     ground.river *= own; ground.vale *= .1 + .9*own;
     ground.height = mix(ground.height, .40, .85*home);                // (nor its valleys: a green one lay across the woods and was gone on the way down)
-    vec3 col = pr_colour(ground, zone, region.x, region.y, field, lat, wm_v, u_exposure.planet.w);
+    // (the ground's rule for the dry country, climate.glsl cl_here: its tongues and its patches of sand, as far as they are seen)
+    float tongue = pl_bands(Pf / 7.3 + 23.1, pixel_km / 7.3, 4).x;
+    float dry = clamp(cl_dry(vec3(zone, region), lat, wm_v) + .16 * (tongue - .5), 0., 1.);
+    dry = min(dry, mix(.50, 1., smoothstep(150., 450., md)));
+    vec3 kinds = vec3(0.);
+    if (dry > .66) kinds = cl_kinds(dry, cl_sand(pl_bands(Pf / 390. + 17.3, pixel_km / 390., 3).x, region.y, pl_bands(Pf / 17. + 31.7, pixel_km / 17., 3).x), wm_v);
+    vec3 col = pr_colour(ground, dry, kinds, region.x, region.y, field, lat, u_exposure.planet.w);
     vec3 forest = col;
     // Deeper water absorbs red first. Keep broad changes in water colour
     // at orbital distances and let the existing coastline define the shelf.
@@ -255,9 +257,10 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         // ground. Each noise band tends to .5 when no longer resolved.
         float summit = snow_summer(h0, fine * patchn, tn.z) * smoothstep(.3,.7,tn.y);
         mc = mix(mc, vec3(0.80, 0.83, 0.88), summit);
+        mc = mix(mc, forest, smoothstep(.26, .50, dry));                                    // dry country has its own colours
         mc = mix(vec3(0.30, 0.26, 0.18), mc, smoothstep(wl + 0.4, wl + 2.5, h0));          // the sand at the water's edge
         mc = mix(mc, vec3(0.80, 0.83, 0.88), gsnow * smoothstep(0.55, 0.85, tn.y));         // snow lying on it
-        float wet = 1.0 - smoothstep(wl - 0.3, wl + 0.3, h0);
+        float wet = (1.0 - smoothstep(wl - 0.3, wl + 0.3, h0)) * (1.0 - kinds.z);           // (no lakes in a desert: cl_ground)
         vec3 lake = mix(vec3(0.012, 0.045, 0.060), vec3(0.62, 0.70, 0.76), smoothstep(0.5, 0.9, gsnow));   // frozen in winter
         mc = mix(mc, lake, wet);
         // Inland water follows the seasonal lake colour. In the ocean the

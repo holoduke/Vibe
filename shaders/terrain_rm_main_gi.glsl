@@ -303,6 +303,8 @@
     // (above the tree line it is rock that hides the sky, not leaves: green light through a boulder turned the snow beside it green)
     float leaves = (1.0 - bay_sky) * tree_line;
     vec3 prb_fill = sl_ground_sky(rm_fill, ao_shaped, mix(rm_sky_open, 1.0, 0.45 * bay_sky), leaves) + land_light(nor) * ao_shaped;
+    // (a desert's shade is full of light: pale bare ground all round throws the sun back, where a meadow keeps it)
+    if (rm_dry_on()) prb_fill *= mix(vec3(1.0), vec3(2.25, 1.95, 1.65), smoothstep(0.50, 0.76, rm_dry(pos.xz)));
     lin += prb_fill;
     vec3 prb_sun = sl_sun(dif * sha * cl_sh) * g_rm_sun_tint;      // (road_probe.glsl)
     vec3 prb_sheen = vec3(0.0);

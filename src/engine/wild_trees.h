@@ -106,6 +106,9 @@ struct Site {
     float cover;            // the closed woods here, 0..1
     float sunny;            // -1..1, + = faces south
     float allowed = 1.0f;   // 0 on a place that wants no woods .. 1
+    float dry = 0.0f;       // engine/climate.h: 0 green country .. .7 the desert's edge .. 1
+    float wadi = 0.0f;      // the floor of a dry river
+    float sand = 0.0f;      // loose sand
 };
 struct Plant { int kind = -1; float scale = 1.0f; };
 
@@ -119,6 +122,16 @@ inline float copse(float x, float z) {
     const float rich = stand::vnoise(x / 950.0f + 8.8f, z / 950.0f - 6.1f);
     return stand::smoothstep(0.63f - 0.18f * rich, 0.75f - 0.18f * rich, n);
 }
+// DRY COUNTRY (climate.glsl): the copses go first, then the lone trees stand further and further apart - broad, bent crowns -
+// and in the desert there are only those on the floors of the dry rivers. Bushes hold out longer.
+inline float dry_trees(float green, const Site& s) {
+    const float few = 0.030f * (1.0f - stand::smoothstep(0.44f, 0.72f, s.dry)) + 0.0006f;
+    return (stand::smoothstep(0.26f, 0.48f, s.dry) * (few - green) + green) * (1.0f - s.wadi) * (1.0f - s.sand) + 0.050f * s.wadi * (1.0f - s.sand);
+}
+inline float dry_bushes(float green, float thicket, const Site& s) {
+    const float few = (0.030f + 0.11f * stand::smoothstep(0.52f, 0.80f, thicket)) * (1.0f - 0.90f * stand::smoothstep(0.55f, 0.80f, s.dry));
+    return (stand::smoothstep(0.26f, 0.50f, s.dry) * (few - green) + green) * (1.0f - s.wadi) * (1.0f - 0.985f * s.sand) + 0.20f * s.wadi * (1.0f - s.sand);
+}
 constexpr float kMaxTree = 0.62f, kMaxBush = 0.48f;          // no density is over these: a pick beyond needs no question
 
 inline Plant tree_at(const Site& s, const Try& t, float density) {
@@ -131,11 +144,15 @@ inline Plant tree_at(const Site& s, const Try& t, float density) {
     const float open = 0.040f + 0.55f * grove;
     const float high = (0.120f + 0.44f * grove) * (1.0f - 0.80f * stand::smoothstep(0.55f, 1.0f, s.alt / line));
     float d = (1.0f - wood) * (open + (high - open) * hill) + wood * 0.24f;
+    if (s.dry > 0.26f) d = dry_trees(d, s);
     d *= stand::smoothstep(2.5f, 6.0f, s.alt) * stand::smoothstep(0.68f, 0.80f, s.ny) * s.allowed;
     if (t.pick >= d * density) return out;
     // Neighbours are mostly alike: the pick leans on a noise of ~50 m.
     const float roll = std::clamp(0.62f * (1.7f * stand::vnoise(s.x / 48.0f + 27.0f, s.z / 48.0f + 90.0f) - 0.35f) + 0.38f * t.which, 0.0f, 0.999f);
-    if (wood > 0.5f) {
+    if (stand::smoothstep(0.28f, 0.50f, s.dry) > t.which) {
+        static constexpr int steppe[] = { StormPine, Hawthorn, StormPine, JuniperTree, StormPine, Hawthorn };
+        out.kind = one_of(steppe, roll);
+    } else if (wood > 0.5f) {
         static constexpr int under[] = { YoungSpruce, YoungFir, HollyTree, Rowan, YoungAspen, YoungSpruce, Hawthorn, YoungPine };
         out.kind = one_of(under, roll);
     } else if (hill > t.which) {
@@ -167,10 +184,14 @@ inline Plant bush_at(const Site& s, const Try& t, float density) {
     const float open = 0.045f + 0.42f * stand::smoothstep(0.58f, 0.82f, thicket + 0.22f * grove);
     const float high = 0.070f + 0.40f * stand::smoothstep(0.46f, 0.78f, thicket);
     float d = (1.0f - wood) * (open + (high - open) * hill) + wood * (0.05f + 0.26f * stand::smoothstep(0.45f, 0.80f, thicket));
+    if (s.dry > 0.26f) d = dry_bushes(d, thicket, s);
     d *= stand::smoothstep(1.8f, 4.5f, s.alt) * stand::smoothstep(0.62f, 0.74f, s.ny) * (1.0f - stand::smoothstep(line - 24.0f, line, s.alt)) * s.allowed;
     if (t.pick >= d * density) return out;
     const float roll = std::clamp(0.70f * (1.7f * stand::vnoise(s.x / 23.0f - 11.0f, s.z / 23.0f + 52.0f) - 0.35f) + 0.30f * t.which, 0.0f, 0.999f);
-    if (wood > 0.5f) {
+    if (stand::smoothstep(0.28f, 0.50f, s.dry) > t.which) {
+        static constexpr int steppe[] = { JuniperMat, Gorse, HawthornBush, JuniperMat, Gorse };
+        out.kind = one_of(steppe, roll);
+    } else if (wood > 0.5f) {
         static constexpr int shade[] = { HollyBush, BeechShoot, RowanShoot, HollyBush, BeechShoot, HawthornBush };
         out.kind = one_of(shade, roll);
     } else if (hill > t.which) {

@@ -1,5 +1,6 @@
 #include "engine/startup_cache.h"
 #include "engine/terrain.h"
+#include "engine/climate.h"
 #include "engine/terrain_noise.h"
 #include "engine/trails.h"
 #include "engine/camps.h"
@@ -312,11 +313,11 @@ inline float ranges_globe(glm::vec2 mk, const glm::dvec3& G) {
     if (wC > 0.0f) v = glm::mix(v, globe::ranges3(G), wC);
     return v;
 }
-inline float height_globe(float a, glm::vec2 hp, const glm::dvec3& G, float wl) {
+inline float height_globe(float a, glm::vec2 hp, const glm::dvec3& G, float wl, float land) {
     const glm::vec2 mk = hp * 0.001f;
     const float R = range::height(hp.x, hp.y);
     const float rng = std::max(ranges_globe(mk, G), range::relief(R));
-    return height_core(a * 120.0f, a, 1.0f, rng, continent_globe(mk, G), wl) + R;
+    return height_core(a * 120.0f, a, 1.0f, rng, land, wl) + R;
 }
 // THE LEVEL'S GROUND SHAPES (engine/world_places.h; assets/world/home.places `ground`): the
 // terraces of the launch site and of the tower's and the hospital's plot were two functions
@@ -347,7 +348,7 @@ inline float forest(glm::vec2 wp, float h, float ny, float wl) {
     const places::Registry& PL = places::home();      // (asked each time: the registry is swapped when a package arrives - world_places.h home_add)
     return band * PL.woods(wp.x, wp.y) * sstep(0.37f, 0.53f, m);
 }
-inline float forest_globe(glm::vec2 hp, const glm::dvec3& G, float h, float ny, float wl) {
+inline float forest_globe(glm::vec2 hp, const glm::dvec3& G, float h, float ny, float wl, float dry) {
     const float wT = sstep(float(globe::kBlend0), float(globe::kBlend1), glm::length(hp));
     const float f2 = wT < 1.0f ? forest(hp, h, ny, wl) : 0.0f;
     if (wT <= 0.0f) return f2;
@@ -359,7 +360,8 @@ inline float forest_globe(glm::vec2 hp, const glm::dvec3& G, float h, float ny, 
         float m = globe::noise3(P * 0.0011 + glm::dvec3(3.7)) * 0.55f + globe::noise3(P * 0.0043 + glm::dvec3(17.0)) * 0.30f + globe::noise3(P * 0.017 + glm::dvec3(5.0)) * 0.15f;
         m += 0.10f * (1.0f - sstep(4.0f, 25.0f, alt));
         m += (globe::noise3(P * 0.00013 + glm::dvec3(41.0)) - 0.5f) * 0.35f;
-        f3 = band * places::home().woods(hp.x, hp.y) * sstep(0.37f, 0.53f, m);      // (no woods on a far place either - 2026-12-10)
+        m -= 0.42f * sstep(0.24f, 0.62f, dry);
+        f3 = band * places::home().woods(hp.x, hp.y) * sstep(0.37f, 0.53f, m) * (1.0f - sstep(0.48f, 0.66f, dry));      // (no woods on a far place either - 2026-12-10)
     }
     return glm::mix(f2, f3, wT);
 }
@@ -372,7 +374,7 @@ static float site_ground(float h, const glm::dvec3& G, float water_level) {
     for (const globe::SiteShape& s : globe::sites_nearby()) {       // (the few near the player, of thousands)
         const glm::dvec3 d = G - s.G;
         const double r2 = glm::dot(d, d) * globe::kR * globe::kR;           // (the chord: as good as the arc here)
-        if (r2 > double(s.slope) * double(s.slope)) continue;
+        if (s.slope <= 0.0f || r2 > double(s.slope) * double(s.slope)) continue;
         const float w = 1.0f - wm::sstep(s.flat, s.slope, float(std::sqrt(r2)));
         return glm::mix(h, water_level + s.rise, w);
     }
@@ -387,7 +389,8 @@ static bool site_clearing(const glm::dvec3& G) {
 }
 
 float natural_height_impl(const glm::dvec3& G, float water_level, int octaves) {
-    return wm::height_globe(globe::shape3(G * globe::kR, float(octaves)), glm::vec2(globe::home_az(G)), G, water_level);
+    const glm::vec2 hp(globe::home_az(G));
+    return wm::height_globe(globe::shape3(G * globe::kR, float(octaves)), hp, G, water_level, wm::continent_globe(hp * 0.001f, G));      // (the land before the climate: no dunes)
 }
 
 // The flat formula's FBM at home coordinates given in doubles: per octave the lattice cell and
@@ -431,13 +434,15 @@ float world_ground_height_impl(float x, float z, float water_level, int octaves)
         const glm::dvec2 hp = globe::home_az(G);
         const double r = glm::length(hp);
         float a;
+        const float land = wm::continent_globe(glm::vec2(hp) * 0.001f, G);
+        const climate::Here dry = globe::ring_now().on ? climate::Here{} : climate::at(G, land);
         if (globe::ring_now().on && r < globe::kBlend1) {
             a = flat_fbm_d(hp, octaves);                   // within reach of home's flat formula
             if (r > globe::kBlend0) a = glm::mix(a, globe::shape3(G * globe::kR, float(octaves)), wm::sstep(float(globe::kBlend0), float(globe::kBlend1), float(r)));
         } else {
-            a = globe::shape3(G * globe::kR, float(octaves));
+            a = globe::shape3(G * globe::kR, climate::octaves(float(octaves), dry));
         }
-        float hg = wm::height_globe(a, glm::vec2(hp), G, water_level);
+        float hg = climate::ground(wm::height_globe(a, glm::vec2(hp), G, water_level, land), dry, G, water_level);      // (deserts: shaders/climate.glsl)
             hg = wm::stamps(hg, glm::vec2(hp));       // (the level's ground shapes, in any chart - 2026-12-10: a place 200 km out has its terrace; shaders rm_world_h asks the same shapes through the cells round the camera, world_map.glsl wm_gs_chart)
         return site_ground(hg, G, water_level);
     }
@@ -511,7 +516,7 @@ float world_forest(float x, float z, float h, float ny, float water_level) {
     }
     const glm::dvec3 G = globe::to_planet(C, x, z);
     if (site_clearing(G)) return 0.0f;        // (a site's own ground: what grows there is placed by hand)
-    return wm::forest_globe(C.home ? glm::vec2(x, z) : glm::vec2(globe::home_az(G)), G, h, ny, water_level);
+    return wm::forest_globe(C.home ? glm::vec2(x, z) : glm::vec2(globe::home_az(G)), G, h, ny, water_level, climate::here(x, z).dry);
 }
 
 float world_forest_flat(float hx, float hz, float h, float ny, float water_level) { return volcano::bare(hx,hz) ? 0.f : wm::forest(glm::vec2(hx, hz), h, ny, water_level); }
@@ -622,6 +627,12 @@ float world_continent_at(float x, float z) {
     if (C.home) return wm::continent(glm::vec2(x, z) * 0.001f);
     const glm::dvec3 G = globe::to_planet(C, x, z);
     return wm::continent_globe(glm::vec2(globe::home_az(G)) * 0.001f, G);       // (shaders: rm_world_vr_f .x)
+}
+climate::Here climate::here(float x, float z) {
+    const globe::Chart& C = globe::current();
+    if (C.home || globe::ring_now().on) return {};
+    const glm::dvec3 G = globe::to_planet(C, x, z);
+    return at(G, wm::continent_globe(glm::vec2(globe::home_az(G)) * 0.001f, G));
 }
 float world_home_distance(float x, float z) {
     glm::dvec2 hp;
@@ -1170,6 +1181,10 @@ float raymarch_ground_relief(float x, float z, float h, float water_level) {
             hw_keep *= k * k * (3.0f - 2.0f * k);
             if (hw_keep <= 0.0f) return 0.0f;
         }
+    }
+    if (!globe::current().home) {      // (a sea of sand has no rills)
+        hw_keep *= 1.0f - climate::here(x, z).kinds.x;
+        if (hw_keep <= 0.0f) return 0.0f;
     }
     // Mirror of terrain_raymarch.frag rm_ground_detail() (keep in sync).
     // (scene_ubo.glsl tile_noise2: value noise that repeats once a tile - the same wherever the

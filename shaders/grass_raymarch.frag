@@ -59,6 +59,8 @@ layout(set = 0, binding = 3) uniform sampler2D u_albedo[19];
 // dominant cost in this pass per the latest perf review.
 layout(set = 0, binding = 13) uniform sampler2D u_grass_mask;
 #include "grass_blades.glsl"
+#include "climate_read.glsl"
+#include "dry_ground.glsl"
 // Depth PRE-PASS copy (binding 27). Bounds the march: nothing behind the
 // nearest opaque surface can be visible, so stop there.
 layout(set = 0, binding = 27) uniform sampler2D u_prepass_depth;
@@ -962,6 +964,15 @@ void main() {
     } else if (g_blade_kind == 2) {
         float fk = fract(g_blade_r.y * 57.1);
         grassCol = fk < 0.45 ? vec3(0.60, 0.60, 0.56) : (fk < 0.80 ? vec3(0.70, 0.52, 0.06) : vec3(0.36, 0.22, 0.55));
+    }
+    // Dry country (dry_ground.glsl): blade by blade the grass turns to straw, paler than green grass, and flowers no more.
+    {
+        float dry = rm_dry(p.xz);
+        if (dry > 0.2) {
+            float k = smoothstep(0.24, 0.52, dry + 0.26 * dry_patches(p.xz) + 0.14 * (fract(g_blade_r.z * 13.7) - 0.5));
+            vec3 dead = mix(vec3(0.235, 0.182, 0.082), mix(vec3(0.420, 0.335, 0.170), vec3(0.345, 0.262, 0.142), fract(g_blade_r.x * 5.3)), h_t) * mix(0.82, 1.15, fract(g_blade_r.y * 31.7));
+            grassCol = mix(grassCol, dead, k * mix(0.80, 1.0, fract(g_blade_r.x * 7.1)));
+        }
     }
     // Winter: snow lies on the grass, thickest on the tips.
     grassCol = mix(grassCol, vec3(0.86, 0.89, 0.93), scene_snow() * mix(0.45, 0.92, h_t));

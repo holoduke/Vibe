@@ -5,6 +5,8 @@
 // fills the bindings; from then on update_scene_ubo() is the only per-frame
 // descriptor work (memcpy into a host-mapped UBO buffer).
 
+#include "engine/climate.h"
+#include "engine/globe.h"
 #include "engine/terrain.h"
 #include <glm/packing.hpp>
 #include "engine/vk_engine/settings_types.h"
@@ -387,7 +389,7 @@ void VulkanEngine::init_descriptors() {
     // Binding 38: a copy of the lit frame, for the glass (glass.frag).
     bindings[38] = bindings[29];
     bindings[38].binding = 38;
-    // Bindings 39, 40: the world's slow fields round the camera, near and far (RG32F; wm_cache.cpp).
+    // Bindings 39, 40: the world's slow fields round the camera, near and far (RGBA32F; wm_cache.cpp).
     bindings[39] = bindings[31];
     bindings[39].binding = 39;
     bindings[39].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;     // (vertex: the height formula in terrain_patch.vert)
@@ -1601,6 +1603,13 @@ void VulkanEngine::update_scene_ubo() {
         globe::flat_lattice(rg.h0, lat);
         for (int i = 0; i < globe::kFlatOctaves; ++i)
             data.ring_cell[i] = rg.on ? glm::vec4(lat[i][0], lat[i][1], lat[i][2], lat[i][3]) : glm::vec4(0.0f);
+        static uint32_t dunes_of = ~0u;
+        static climate::DuneMap dm;
+        if (dunes_of != globe::chart_serial()) { dunes_of = globe::chart_serial(); dm = climate::dune_map_of(globe::current()); }
+        data.dune_map[0] = glm::vec4(glm::vec2(dm.wp0), glm::vec2(dm.q0));
+        data.dune_map[1] = glm::vec4(glm::vec2(dm.jx), glm::vec2(dm.jz));
+        data.dune_map[2] = glm::vec4(glm::vec2(dm.h0), glm::vec2(dm.h1));
+        data.dune_map[3] = glm::vec4(glm::vec2(dm.h2), 0.0f, 0.0f);
     }
     {   // what is roofed near the camera (no rain, wet or snow inside: scene_ubo.glsl scene_sheltered)
         std::vector<Shelter> sh;

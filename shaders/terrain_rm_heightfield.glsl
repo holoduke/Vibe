@@ -141,6 +141,8 @@ float rm_ground_relief_keep(vec2 wp, float t) {
         st = min(st, max(max(100.0 - wp.x, wp.x - 126.0), max(324.0 - wp.y, wp.y - 346.0)));      // (and the castle lane's car park, terrain.h kCastlePark: its slab lies 45 cm over the terrace and the relief stood up through it in patches - 2026-12-10)
         if (st < 1.0) keep *= smoothstep(0.0, 1.0, st);
     }
+    // (no rills in a sea of sand: the wind smooths it - terrain.cpp raymarch_ground_relief the same)
+    if (t < 26.0 && rm_dry_on()) { vec4 vr = rm_world_vr4(wp); if (vr.z > 0.68) keep *= 1.0 - cl_kinds(vr.z, vr.w, vr.x).x; }
     return keep;
 }
 float rm_ground_detail(vec2 wp, float t, float h, out float keep) {

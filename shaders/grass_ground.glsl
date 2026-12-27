@@ -24,15 +24,17 @@ float gg_eligibility(vec2 xz, float y) {      // = terrain_rm_shading_helpers.gl
     return mg.r * slope_w * alt_w * underwater;
 }
 
-vec3 grass_ground_colour(vec3 p, float cam_d, float alt_dry) {
+// (`dry`: climate_read.glsl rm_dry there)
+vec3 grass_ground_colour(vec3 p, float cam_d, float alt_dry, float dry) {
     float local = tile_noise2(p.xz, 0.04, vec2(0.0));
     float broad = tile_noise2(p.xz, 0.005, vec2(0.0));
     float nz = local * broad;
     float gmix = clamp(mix(nz, 1.0, scene.rm_ground_dry.w) + (nz - 0.25) * 0.5, 0.0, 1.0);
     vec3 col = grass_alt_tint(mix(scene.rm_ground_dry.rgb, scene.rm_ground_green.rgb, gmix), alt_dry);
     col = upland_soil(col, smoothstep(42.0, 78.0, p.y), upland_exposure(p.y, broad, local));
+    if (dry > 0.0) col = dry_grass(col, dry, dry_patches(p.xz));
     float grass_amt = gg_eligibility(p.xz, p.y);
-    float red_amt = scene.rm_ground_green.w;
+    float red_amt = scene.rm_ground_green.w * (1.0 - smoothstep(0.36, 0.56, dry));
     if (red_amt > 1e-3 && p.y < 80.0) {
         float rs = 1.0 / max(scene.rm_red_sand.w, 0.2);
         float rn = tile_noise2(p.xz, 0.018 * rs, vec2(41.0)) * 0.6 + tile_noise2(p.xz, 0.071 * rs, vec2(7.0)) * 0.28 + tile_noise2(p.xz, 0.31 * rs, vec2(0.0)) * 0.12;

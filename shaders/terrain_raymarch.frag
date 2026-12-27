@@ -707,6 +707,7 @@ vec3 sample_sky(vec3 dir) {
 #ifdef VIBE_WATER_PASS
 #include "water_history.glsl"
 #endif
+#include "dry_ground.glsl"           // the ground's colour from green land to desert
 #include "snow_surface.glsl"         // lying snow: relief, edge, colour, glints
 #include "terrain_rm_shading_helpers.glsl"   // Normal, terrain / grass shadows, road weights, ground material, reflection marches
 #include "bruna_lake.glsl"

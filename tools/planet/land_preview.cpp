@@ -14,8 +14,9 @@ using namespace glm; using vibe::planet_detail::planet_resolve;
 static std::vector<std::vector<vec4>> mips; static vec4 lv(int l,vec2 uv){ int n=1024>>l; uv=fract(uv)*float(n)-.5f; ivec2 i=ivec2(floor(uv)); vec2 f=uv-vec2(i); auto a=[&](int x,int y){ return mips[l][((i.y+y)&(n-1))*n+((i.x+x)&(n-1))]; }; return mix(mix(a(0,0),a(1,0),f.x),mix(a(0,1),a(1,1),f.x),f.y); }
 static vec4 PR_MAP(vec2 uv,float lod){ lod=clamp(lod,0.f,9.f); int l=int(lod); return mix(lv(l,uv),lv(min(l+1,9),uv),lod-l); }
 static void load(const char*f){ int w,h,c; auto*p=stbi_load(f,&w,&h,&c,4); mips.emplace_back(w*h); for(int i=0;i<w*h;++i) mips[0][i]=vec4(p[i*4],p[i*4+1],p[i*4+2],p[i*4+3])/255.f; for(int n=w/2;n>=2;n/=2){ auto&a=mips.back(); std::vector<vec4> b(n*n); for(int y=0;y<n;++y)for(int x=0;x<n;++x) b[y*n+x]=(a[2*y*2*n+2*x]+a[2*y*2*n+2*x+1]+a[(2*y+1)*2*n+2*x]+a[(2*y+1)*2*n+2*x+1])*.25f; mips.push_back(b);} }
+#include "climate.glsl"
 #include "planet_relief.glsl"
-static float h3(vec3 p){ p=fract(p*0.3183099f+0.1f); p*=17.0f; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+static float h3(vec3 p){ return cl_hash(ivec3(p)); }
 static vec4 ng(vec3 p){ vec3 i=floor(p),f=p-i; vec3 u=f*f*(3.f-2.f*f);
   vec4 a(h3(i),h3(i+vec3(1,0,0)),h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0))), b(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),h3(i+vec3(0,1,1)),h3(i+1.f));
   vec4 c=mix(a,b,u.z); vec2 y=mix(vec2(c.x,c.z),vec2(c.y,c.w),u.x); vec4 dz=b-a; vec2 z=mix(vec2(dz.x,dz.z),vec2(dz.y,dz.w),u.x);
@@ -38,7 +39,7 @@ int main(int c,char**v){ // out.ppm size km cx cz mode
       float patchy=mix(.16f,.85f,smoothstep(.38f,.62f,.5f*relief.x+.3f*folds.x+.2f*climate)); float meadow=smoothstep(.2f,.8f,.5f+patchy*(field-.5f)+region);
       col=mix(vec3(.021f,.055f,.022f),vec3(.078f,.132f,.047f),meadow); float arid=smoothstep(.43f,.71f,climate+.18f*(relief.x-.5f)+.09f*(field-.5f)); col=mix(col,mix(vec3(.147f,.104f,.057f),vec3(.33f,.222f,.122f),field),arid);
       col=mix(col,mix(vec3(.065f,.06f,.046f),vec3(.142f,.126f,.1f),ridge),high*(.29f+.39f*ridge)); sl=s0; }
-    else { PrGround g=pr_ground(P,G,9.f*ng(P*(1.f/620.f)+4.4f).x+2.5f*ng(P*(1.f/240.f)+8.1f).x,highland,pk); sl=g.slope*.62f; col=pr_colour(g,clamp(.5f+1.5f*(ng(P*(1.f/2600.f)+6.7f).x-.5f),0.f,1.f),climate,relief.x,field,abs(G.z),.2f,0.f); if(mode==2) col=vec3(.3f*g.height); if(mode==3) col=vec3(.2f); }
+    else { PrGround g=pr_ground(P,G,9.f*ng(P*(1.f/620.f)+4.4f).x+2.5f*ng(P*(1.f/240.f)+8.1f).x,highland,pk); sl=g.slope*.62f; { float zone=clamp(.5f+1.5f*(ng(P*(1.f/2600.f)+6.7f).x-.5f),0.f,1.f), dry=clamp(cl_dry(vec3(zone,climate,relief.x),abs(G.z),.2f)+.16f*(bands(P/7.3f+23.1f,pk/7.3f,4).x-.5f),0.f,1.f); vec3 kinds=cl_kinds(dry,cl_sand(bands(P/390.f+17.3f,pk/390.f,3).x,relief.x,bands(P/17.f+31.7f,pk/17.f,3).x),.2f); col=pr_colour(g,dry,kinds,climate,relief.x,field,abs(G.z),0.f); } if(mode==2) col=vec3(.3f*g.height); if(mode==3) col=vec3(.2f); }
     vec3 N=normalize(G-sl), sun=normalize(vec3(-.55f,.72f,-.42f)); float dif=max(dot(N,sun),0.f);
     vec3 L=col*(vec3(1.f,.95f,.86f)*3.1f*dif+vec3(.35f,.45f,.62f)*.55f*(.5f+.5f*dot(N,G)))*1.5f; L=1.f-exp(-L*1.6f);
     for(int k=0;k<3;++k) px[(y*n+x)*3+k]=(unsigned char)(255.f*pow(clamp(L[k],0.f,1.f),1.f/2.2f)); } };

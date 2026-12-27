@@ -147,13 +147,19 @@ float g_pebN_h = 0.0, g_pebN_id = 0.0, g_pebN_k = 0.0, g_pebN_sz = 0.0, g_pebN_a
 // Loose sand buries most of the gravel. Use the same distribution in
 // the surface intersection, shadows and shading, including the big stones.
 #include "sandstone_region.glsl" // beach_sand for the patch and water grid vertices as well
+// (dune sand has none at all; between the dunes, where it thins out, the gravel's show)
+#ifdef CLIMATE_READ_GLSL
+float peb_dune(float bay) { return rm_dry_on() ? 1.0 - smoothstep(0.05, 0.60, bay) : 1.0; }
+#else
+float peb_dune(float bay) { return 1.0; }
+#endif
 vec3 peb_density(vec2 wp, float bay) {
     float dens = smoothstep(0.30, 0.75, peb_vnoise(wp, 0.45, vec2(7.1)));
     vec3 count = vec3(0.05, 0.10, 0.45) + vec3(0.38, 0.45, 0.40) * dens;
-    return count * mix(vec3(1.0), vec3(0.07, 0.10, 0.20) * (1.0 - 0.85 * (bay > 0.0 ? beach_use(wp) : 0.0)), bay);      // (2026-12-22: a third of before, next to none where people walk)
+    return count * peb_dune(bay) * mix(vec3(1.0), vec3(0.07, 0.10, 0.20) * (1.0 - 0.85 * (bay > 0.0 ? beach_use(wp) : 0.0)), bay);      // (2026-12-22: a third of before, next to none where people walk)
 }
 float peb_cobble_density(vec2 wp, float bay) {
-    return (0.03 + 0.30 * smoothstep(0.45, 0.80, peb_vnoise(wp, 0.30, vec2(31.7)))) * (1.0 - bay * (bay > 0.0 ? 0.95 + 0.05 * beach_use(wp) : 0.0));
+    return peb_dune(bay) * (0.03 + 0.30 * smoothstep(0.45, 0.80, peb_vnoise(wp, 0.30, vec2(31.7)))) * (1.0 - bay * (bay > 0.0 ? 0.95 + 0.05 * beach_use(wp) : 0.0));
 }
 // Height of the stones at wp (metres). t = distance along the view ray.
 float rm_pebbles(vec2 wp, float t) {

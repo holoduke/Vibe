@@ -488,7 +488,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
     // Where the camera is on the planet's map, the water level and the snow: for the ground seen from high up (compose.frag planet_surface).
     if (exposure_buf_) {
         // (the nearest site: the one the view from high up can show - compose.frag planet_surface)
-        const glm::vec3 site_planet = site_near_ > 0 ? glm::vec3(globe::site(site_near_).G) : glm::vec3(0.0f);
+        const glm::vec3 site_planet = site_near_ > 0 && globe::site(site_near_).slope > 0.0f ? glm::vec3(globe::site(site_near_).G) : glm::vec3(0.0f);
         const float pl[24] = { current_frame_view_.eye_pos.x * 0.001f, current_frame_view_.eye_pos.z * 0.001f, rt_.water_level, env_->snow,
                                rt_.terrain_h_sand_grass_start, rt_.terrain_h_sand_grass_end, rt_.terrain_h_grass_dirt_start, rt_.terrain_h_grass_dirt_end,
                                rt_.terrain_h_dirt_rock_start, rt_.terrain_h_dirt_rock_end, rt_.terrain_h_rock_snow_start, rt_.terrain_h_rock_snow_end,

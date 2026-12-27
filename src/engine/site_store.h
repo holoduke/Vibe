@@ -28,6 +28,7 @@
 //               the ground). flat / slope: the ground is level within `flat` of the centre
 //               and meets the natural ground at `slope`; rise: its height above the water;
 //               clearing: no woods within this radius.
+//               flat 0 and slope 0: the land stays as it lies - a place to go to, nothing built.
 //
 //   <id>.site   tower     <x> <z> <style 0..3> <seed>
 //               house     <x> <z>
