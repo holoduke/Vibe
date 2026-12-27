@@ -1,0 +1,15 @@
+# The tower's GATE PLAZA (engine/hotel_junction.h; the package's manifest: place.pkg; its model: tools/tower/make_gate_plaza.py):
+# between the end of the road from the south highway (x 1914) and the car park's slab (x 1872), over the plot's east edge.
+# `at`: the tower's own place (the plaza's coordinates are the tower's: X east, Y north of it).
+# The ground under it is the plot's terrace drawn out 38 m (45 cm under the paving). `tag roadside`: the highway's way is
+# searched on the land without it (engine/terrain.cpp stamps).
+place tower_gate
+  order 31
+  shape rect 1870 4073 1916 4119
+  clear rocks 10
+  clear props 4
+  clear trees 5
+  at 1768 66 4096
+  tag roadside
+  ground flat 65.55 blend 18
+  woods 6 25

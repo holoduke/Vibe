@@ -1,8 +1,10 @@
 #pragma once
 #include "engine/highway.h"
+#include "engine/hotel_lanes.h"
 #include "engine/quarry.h"
 #include "engine/terrain.h"
 #include "engine/works_depot.h"
+#include "engine/world_places.h"
 #include "npc/medic.h"
 #include "npc/quarry.h"
 #include "npc/works.h"
@@ -31,12 +33,28 @@ inline bool hospital_line(npc::MedicSite& S,const char* line,glm::vec3 base) {
     return true;
 }
 
+// How one drives through the hotel's junction, which has two lanes each way (engine/hotel_lanes.h): every list of lines a road
+// graph is built from ends with these.
+inline void add_ways(std::vector<npc::RoadGraph::LineIn>& lines) {
+    const int south=highway::road_line("south"), tower=highway::tower_road_line();
+    if (south<0 || tower<0) return;
+    glm::vec2 j(0.f); bool lanes=false;
+    for (const highway::Junction& J:highway::junctions())
+        if (J.on && J.kind==highway::Junction::kBay && J.tag==highway::Junction::kTagLanes) { j=J.j; lanes=true; }
+    if (!lanes) return;
+    const auto L=hotel_junction::lanes(highway::line_points(south),highway::line_points(tower),j,
+                                       places::home().origin("tower",glm::vec3(kTowerX,kTowerH,kTowerZ)),kTowerH+.06f);
+    for (auto& w:hotel_junction::ways(L)) {
+        npc::RoadGraph::LineIn W;
+        W.way=true; W.pts=std::move(w);
+        lines.push_back(std::move(W));
+    }
+}
 inline auto roads(npc::QuarrySite* haul=nullptr,int* lane=nullptr,bool medical=false) {
     std::vector<npc::RoadGraph::LineIn> lines;
-    const int tower=medical?highway::tower_road_line():-1;
     for (int li=0;li<highway::line_count();++li) {
         npc::RoadGraph::LineIn L;
-        L.pts=li==tower?highway::tower_road_to_gate():highway::line_points(li);
+        L.pts=highway::line_points(li);
         L.closed=li==0;
         const float w=highway::line_width(li);
         L.lane=highway::line_is_ramp(li)?0.f:w<.45f?(medical?0.f:1.5f):w<.9f?1.4f:1.9f;
@@ -51,6 +69,7 @@ inline auto roads(npc::QuarrySite* haul=nullptr,int* lane=nullptr,bool medical=f
         }
         lines.push_back(std::move(L));
     }
+    add_ways(lines);
     return lines;
 }
 template<class Point>

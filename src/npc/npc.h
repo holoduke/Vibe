@@ -233,6 +233,9 @@ struct CommuteLane {
     // rank gives way and the other does not (a turn out of a side road waits for a turn off the main road into it);
     // equal ranks: each gives way to the other, as before - never give two turns of one mouth the same rank.
     int                    rank = 0;
+    // SEVERAL LANES FOR ONE WAY (2026-12-27, the hotel's gates): lanes of one `bank` (> 0) lead to the same place side by side;
+    // each trip is planned through one of them, the next trip through the next (commute.cpp plan).
+    int                    bank = 0;
 };
 // Does a lane (minor, rank) give way where it meets or crosses another (o_minor, o_rank)? Of two lanes never both
 // unless they are minor and of one rank.
@@ -244,7 +247,9 @@ struct CommuteSetup {
     // the world as soon as nobody is near to see it go; meanwhile it stands, and those behind it queue).
     // A retired home retains its index for saved journeys and seeded
     // assignments. Its replacement is another home with a garage.
-    struct Home { std::string name; int out_lane = -1, in_lane = -1; float share = 1.0f; int redirect = -1; };
+    // `every` (> 0): a home made after the others. It has no share of the draw - that would give every driver of an older save
+    // another home - but every nth of the tower's drivers, once all are given theirs, lives here instead.
+    struct Home { std::string name; int out_lane = -1, in_lane = -1; float share = 1.0f; int redirect = -1; int every = 0; };
     std::vector<Home> homes;
     // THE CAR PARK at the tower: its bays (the middle of the bay, the way a car stands in it nose
     // first, the aisle lane it is reached from), the walk from the car park to the lobby (a line of

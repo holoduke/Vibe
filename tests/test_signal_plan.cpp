@@ -3,7 +3,7 @@
 // on the BAKED road network as the game lays it, and held to the roads' own lines and paving - move a road, bake, and
 // this says what no longer fits:
 //   * the tower's lights (engine/signal_plan.h): its stop lines, poles, the crossing over the mouth and its heads;
-//   * the commuters' lanes and turns at the tower's T and at Shoreside's mouth (engine/commute_lanes.h);
+//   * the commuters' lanes and turns at Shoreside's mouth (engine/commute_lanes.h; the hotel's: test_hotel_junction.cpp);
 //   * the road graph the ambulances, the works' lorries and the guards plan on (npc/road_graph.h), and its ways to the
 //     ends of the moved roads.
 // (The shopping centre's junctions stand on their place's marks: test_crossing.cpp, test_paint_places.cpp.)
@@ -14,6 +14,7 @@
 #include "npc/commute.h"
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
+#include "engine/hotel_junction.h"
 #include "engine/place_marks.h"
 #include "engine/world_places.h"
 #include "engine/resource.h"
@@ -216,9 +217,11 @@ TEST_CASE("signal plan: the tower's lights, stop lines and crossing lie on the b
     REQUIRE(signal_plan::mouth_of(tl, M));
     CHECK(M.stop_side > 1.5f);      // (a T with lights: the road's own paint has no give-way dashes - our stop line is the only one)
     const std::vector<glm::vec3>& B = highway::line_points(bl);
-    const std::vector<glm::vec3> T = highway::tower_road_to_gate();
+    const std::vector<glm::vec3> T = highway::line_points(highway::tower_road_line());
     const float walk = tower_walk();
-    const signal_plan::T P = signal_plan::plan(M, 1.5f, walk);
+    // (both roads are wider round this junction: engine/hotel_junction.h; its six lanes: test_hotel_junction.cpp)
+    constexpr float kWiden = hotel_junction::kWiden;
+    const signal_plan::T P = signal_plan::plan(M, hotel_junction::kInner, walk, kWiden, hotel_junction::kMainBack);
     const float half = P.side_half;
 
     // the middle: on the highway's centre line, the side road square to it and on its own line
@@ -239,11 +242,12 @@ TEST_CASE("signal plan: the tower's lights, stop lines and crossing lie on the b
         CHECK(side * glm::dot(way, A.f) > 0.0f);                       // (right of the way it is driven)
         CHECK(std::abs(glm::dot(way, A.f)) > 0.995f);                  // (the line lies square across the lane)
         CHECK(highway::distance(A.stop.x, A.stop.y) < kLaneEdge);
-        CHECK(std::abs(std::abs(glm::dot(A.stop - P.jc, P.d_sb)) - signal_plan::kMainBack) < 0.5f);
+        CHECK(std::abs(std::abs(glm::dot(A.stop - P.jc, P.d_sb)) - hotel_junction::kMainBack) < 0.5f);
         // its pole: off the lanes, on the verge side of its lane, not on the side road's pavement
         const float fd = off_line(B, A.foot);
         CHECK(fd > kLaneEdge + 0.8f);
-        CHECK(fd < highway::kPaved + 3.0f);
+        CHECK(fd > highway::kPaved + kWiden + 0.4f);
+        CHECK(fd < highway::kPaved + kWiden + 3.0f);
         CHECK(std::abs(glm::dot(A.foot - P.jc, P.d_sb)) > half + 4.0f + road_walk::kRunOn + 1.0f);      // (clear of the corner's kerb and its run along the highway)
     }
     // the side road's way out: in its lane on the side road, before the mouth's corners end - and before the crossing
@@ -285,7 +289,7 @@ TEST_CASE("signal plan: the tower's lights, stop lines and crossing lie on the b
         std::vector<glm::vec2> road;
         for (const glm::vec3& p : T) road.push_back(xz(p));
         road_walk::Mouth RM;
-        RM.on = true; RM.j = M.j; RM.w = M.w; RM.half = half; RM.main_half = P.main_half; RM.r = M.flare > 0.0f ? M.flare : highway::kJnFlare;
+        RM.on = true; RM.j = M.j; RM.w = M.w; RM.half = half; RM.main_half = P.main_half; RM.r = (M.flare > 0.0f ? M.flare : highway::kJnFlare) - kWiden;
         const std::vector<road_walk::Kerb> K = road_walk::kerbs(road, half, RM);
         REQUIRE(K.size() == 2);
         for (const road_walk::Kerb& k : K) {
@@ -317,7 +321,7 @@ TEST_CASE("signal plan: the tower's lights, stop lines and crossing lie on the b
     highway::roadnet::reset();
 }
 
-TEST_CASE("roadfit: the commuters' lanes and turns at the tower's T and Shoreside's mouth stay on the paving, without a kink", "[roadfit]") {
+TEST_CASE("roadfit: the commuters' lanes and turns at Shoreside's mouth stay on the paving, without a kink", "[roadfit]") {
     roads();
     REQUIRE(highway::ready());
     float len = 0, lo = 0, hi = 0, steep = 0; int bl = -1;
@@ -326,15 +330,7 @@ TEST_CASE("roadfit: the commuters' lanes and turns at the tower's T and Shoresid
     const std::vector<glm::vec3> sb = cm_lane(B, 1.9f, false, 0.0f), nb = cm_lane(B, 1.9f, true, 0.0f);
     struct Named { std::string name; std::vector<glm::vec3> pts; const std::vector<glm::vec3>* from; const std::vector<glm::vec3>* to; };
     std::vector<Named> lanes;
-    // the tower's road and its turns (npc_world.cpp commute_setup)
-    REQUIRE(highway::tower_road_line() >= 0);
-    const std::vector<glm::vec3> T = highway::tower_road_to_gate();
-    const std::vector<glm::vec3> tin = cm_lane(T, 1.5f, false, 0.0f), tout = cm_lane(T, 1.5f, true, 0.0f);
-    const CmTurns tt = cm_t_turns(sb, nb, tin, tout, xz(T.front()));
-    lanes.push_back({ "tower-in", tin, nullptr, nullptr });
-    lanes.push_back({ "tower-out", tout, nullptr, nullptr });
-    lanes.push_back({ "turn-in", tt.in, &sb, &tin });
-    lanes.push_back({ "turn-out", tt.out, &tout, &nb });
+    // (the hotel's junction: test_hotel_junction.cpp)
     // Shoreside's road and the four turns at its mouth
     std::vector<glm::vec3> s_in, s_out;
     if (highway::shoreside_road_line() >= 0) {
@@ -473,7 +469,7 @@ TEST_CASE("roadfit: all signal bases and cabinets clear the paving and slip lane
     }
     highway::Junction M;
     REQUIRE(signal_plan::mouth_of(highway::tower_road_line(), M));
-    const auto T=signal_plan::plan(M,1.5f,tower_walk());
+    const auto T=signal_plan::plan(M,hotel_junction::kInner,tower_walk(),hotel_junction::kWiden,hotel_junction::kMainBack);
     for (const auto& a:T.app) verify("tower",a.foot,a.f);
     REQUIRE(T.zebra.on);
     for (const auto& p:T.zebra.head) verify("tower:walk",p,T.zebra.walk,true);

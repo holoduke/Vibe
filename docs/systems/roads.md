@@ -391,14 +391,14 @@ The owner: "het moet echt perfect aansluiten." What the second look left open, m
 - **The "sky fill weighs twice as much in the deferred pass" was not so.** At the tower's gate at noon (`world3b_p1.png` with the old rule, `world3b_p4.png` after): sun 1.625 on both; fill 0.563 on the ground and 0.549 on the mesh once it is switched back on; bounce 0.137 / 0.125; sheen 0.019 / 0.017; occlusion 1 / 1. The formula weighs the same. What differs is the ALBEDO: the ground's road, read from its baked texture, 0.055 - 0.058 where the mesh has 0.064 - 0.066 at the same place (`world3b_p5.png`: the ground drawn where the apron lay). The second look had dropped the fill on the mesh where bounce rays are traced to hide that: about right in the sun, a fifth to a third wrong in shade. The line is gone (`deferred_lighting.frag`, the road block).
 - **Asphalt on a mesh now takes every step the ground takes** (`deferred_lighting.frag`, each marked KEEP IN STEP with `terrain_rm_main_gi.glsl`): the fill always; the occlusion on the whole pixel by 'AO final strength'; the raymarched ground's contrast curve; local lights without a highlight of their own and with the ground's rule for a lamp that grazes (the cosine of the surface without its grain); soaked 0.68 as the ground (was 0.58).
 - **NOT solved: the albedo itself.** The ground worked out per pixel has 0.060 (`world3b_p3.png`), its baked texture 0.055 for the same place, the mesh 0.064 - 0.066. Not the block compression (`VIBE_GROUND_VT_RAW=1`, `world3b_p6.png`: the same 0.055). Suspects not yet tested: the baked texture is stored as a square root and filtered so (a filter over grain then reads low), the distance the bake hands `rm_hw_asphalt`, the mip each side samples the scan at. Until it is found a mesh's asphalt is 12 - 13 % brighter than the ground's beside it in every light (the old apron at noon 78/86/97 beside 69/76/86, `world3b_m_noon.png`; low sun 66/55/58 beside 59/49/51, `world3b_m_low.png`; from above at the launch mouth 90/97/108 beside 75/83/93, `world3b_tl.png`). Wet (`world3b_m_wet.png`) the mesh is the darker one, 37/43/54 beside 47/53/62: the ground's film mirrors the sky, the mesh's does not yet. Night with lamps: the picture was black (`world3b_m_night.png`), nothing measured.
-- **The tower car park's gate: the ground draws the road through the gate to the slab** (`highway.cpp` the tower road, three more points; `highway::tower_road_to_gate()` is the road for the traffic, the barrier and the furniture - it still ends at the gate; `VIBE_NO_GATE_ROAD=1` as before). The asphalt apron as a mesh is gone and with it the lap, the lip, the paint that ended and the change of grain; in its place two concrete shoulders and a concrete strip at the slab's edge (`signals.cpp`). Seen: `world3b_g1.png`, `world3b_g2.png`, `world3b_g5.png` (from above), `world3b_c1.png` / `world3b_c2.png` against `world2_c1.png` / `world2_c2.png`. Low sun: `world3b_g2l.png`.
+- **The tower car park's gate**: rebuilt as a plaza with eight gates on 2026-12-27 ("The hotel's junction and its gate plaza" at the end).
 - **A road that ends at a paved plot: `Junction::kEnd` (kind 7; `road_field.glsl` `rm_jn_open`, `road_mesh.glsl`).** A mesh's asphalt takes its place on the road from the highway's field: on a slab a road runs up to, the road's wheel tracks and dusty edges were drawn on as a fan round its end (`world3b_g4.png`, the same on the hospital's plot, its picture before was overwritten). Beyond the record's line a mesh's asphalt is open paving. Records for the tower road, the hospital's road and Shoreside's road. `VIBE_NO_ROAD_END=1`: none.
 - **The highway's edge line across the service station's way in and out: `Junction::kGap` (kind 6).** In dashes across the opening, on the station's side only; nothing else (the model has its own corners and paint). `world3b_s1.png` against `world3b_s1_before.png` (`VIBE_NO_STATION_GAP=1`).
 - **Twelve junction records** (`highway.h` `kJnMax`, `road_field.glsl` `RM_JN_MAX`, `scene.hw_jn[48]` in `scene_ubo.h` and `scene_ubo.glsl`, the size check in `helpers.cpp`; the network protocol is not touched). Ten are in use. The cost of the longer loops in the terrain pass was NOT measured.
 
 | join | who draws each side | state |
 |---|---|---|
-| tower car park's gate | ground, to the slab (mesh) | one surface through the gate; concrete at the slab's edge; no fan on the slab |
+| tower's gate plaza | ground to the plaza's edge, then the plaza's own model (`assets/places/tower_gate`) | the kerbs, the footways and the lanes' lines run on over the seam |
 | hospital's road at its plot | ground, to the plot (mesh) | a `kEnd` record: the fan on the plot is gone (`world3b_th.png`); the road's lines end at the plot's edge |
 | Shoreside's road at the quarter's gate | ground, to the streets (mesh) | a `kEnd` record added; NOT looked at (the small flares, the wedge of dirt at the left corner: open) |
 | launch site's mouth on the coast road | ground / mesh (`kMouth`) | lines and corners right (`world3b_tl.png`); the mesh 18 % brighter from above |
@@ -581,7 +581,7 @@ lines, junction records (red), arms that break a limit (magenta).
 
 | arm | before | after / what changed |
 |---|---|---|
-| tower T (south highway) | no junction record: the paving the field's union (the side road's round tip lay on the highway, no corners, the edge line ran on across), 5 deg off square, smoothstep climb | from the gate's FOOT on the highway, square and straight to the gate (`side_road` in `build_south_highway`; from the nearest 8 m station it would need an S), `kSideMouth` record with traffic-light flag (`stop_side = 2`: no give-way dashes, signals.cpp paints the stop line - `road_field.glsl`, `hw_jn[4r+3].z`), level first 14 m and last 12 m, even grade between eased over up to 12 m, points 2 m apart; pavements (below) |
+| tower T (south highway) | no junction record: the paving the field's union (the side road's round tip lay on the highway, no corners, the edge line ran on across), 5 deg off square, smoothstep climb | (2026-12-27: with lanes of their own, see the last section) from the gate's FOOT on the highway, square and straight to the gate (`side_road` in `build_south_highway`; from the nearest 8 m station it would need an S), `kSideMouth` record with traffic-light flag (`stop_side = 2`: no give-way dashes, signals.cpp paints the stop line - `road_field.glsl`, `hw_jn[4r+3].z`), level first 14 m and last 12 m, even grade between eased over up to 12 m, points 2 m apart; pavements (below) |
 | hospital T | no record, edge step 5.9 cm (a 12 % climb eased over 6 m between 4 m points) | the same rule as the tower: square, record, 2 m points, 12 m ease - step gone |
 | Shoreside mouth | bends 17.8 m between 22 and 40 m | `square 7 22` (straight to 22 m, then a long bend) |
 | Shoreside gate | 8.6 m bend 9 m before the gate | the last vias on a 12 m arc and 16 m straight (shoreside.roads; `residential.h kRoadVia`) |
@@ -814,3 +814,39 @@ The owner: "check if lines have no jitter at junctions (i see sometimes small be
 - **Metres along a road** are written in the field from the MIDDLE of that road (`bake_field ref_of`): 24 bits of millimetres reach 8.4 km, and a road whose count starts at 40000 was cut off to one value - a solid centre line, no wear along it.
 - **A side road's mouth**: its edge lines end short of the give-way dashes; its edge dust fades in beyond the mouth.
 - **Pavements**: pavers (texture 41) are tinted 0.52 0.55 0.58 (an albedo of 0.2) in every `place.pkg` and in code, and matt underfoot; at 1.0 they burnt out to white beside the asphalt.
+
+## The hotel's junction and its gate plaza (2026-12-27)
+
+The tower's side road used to be 30 m of two-lane road to one gate. It is now a junction with a lane for every stream:
+
+| | |
+|---|---|
+| the south highway, 56 m either side of the junction (eased in over 72 m) | 2.4 m wider each side: two lanes each way. Southbound the inner lane goes straight on and the outer waits to turn right into the hotel; northbound the inner waits to turn left and the outer goes straight on (it swings out and back, radius 230 m) |
+| the hotel's road | two lanes in (from the south inner, from the north outer), two out (to the north inner, to the south outer). Past the junction each way out has the spare lane to get up to speed in, then merges |
+| the plaza | four gates in (north of the axis: to the right as one drives in), four out; two gates to a road lane |
+
+**One set of numbers: `engine/hotel_junction.h`.** The road builder (a `kBay` record with `kTagLanes`: `highway::bay_widen`), the
+ground's shader (`road_field.glsl`), the lanes (`engine/hotel_lanes.h`), the paint (`engine/hotel_paint.h`), the lights
+(`signal_plan.h plan_lanes`, `places/signals.cpp`), the booms (`places/gates.cpp`) and the model (`tools/tower/make_gate_plaza.py`
+reads the header) all go by it. To change it: the header, then `vibe_roadbake`, then the Blender script and
+`vibe_placepack assets/places/tower_gate --far 800`. The car park's kerb is open for it in `make_tower.py` (`GATE_HALF`).
+
+- **The lights** have six lanes and three phases: the highway straight on (with the walkers over the hotel's road), the left turn
+  in, the way out. Three ways cross nobody's and count as `TcApproach::aside` (`npc/traffic_centre.h`): the northbound through
+  lane (always green), the right turn in and the right turn out. Who drives there does not hold up the change of the lights.
+- **The commuters** take the gates in turn: lanes of one `CommuteLane::bank` are one choice, and every planned trip passes the
+  next of them.
+- **Service vehicles** plan on the road graph, whose roads have one lane each way. A junction with more lanes gives it its WAYS
+  (`RoadGraph::LineIn::way`, `service_sites::add_ways`): a route that passes a way's two ends takes the way's points between them.
+- **Everything beside the road moves out with it**: pavements (`bridges.cpp`), road signs (`road_signs.h Input::widen`), masts;
+  the junction check compares widths with the widening.
+- Tests: `tests/test_hotel_junction.cpp` (`[hotel]`): lanes on the paving without a kink, streams that never share a lane, lights
+  that are never green together for ways that cross, a lane for each gate, the road graph's ways, the ambulances, the gates' turns.
+- **Who comes from where**: the harbour is a home of the commuters since then (`island_traffic.cpp`, `CommuteSetup::Home::every`: every
+  fifth of the tower's drivers), so that both turns in and both ways out are used. A home added like this has no share of the draw:
+  the drivers of an older save keep theirs.
+- **A save from before the lanes changed** names lanes by number. `Commute::restore_moving` keeps a trip only while its way lies on the
+  lanes it names; the driver of any other is at home and sets out again.
+- **A lane has to END where the next one begins.** `park-in` stopped a metre short of aisle-1, was bent to meet it, and lay 1.6 m off
+  its line past aisle-2 - whose lane was then laid like a slip lane, a diagonal over the first bays: a car parked there held up all that came.
+- `assets/world/home.server.level` holds the junction and the eight booms: written again with `VIBE_DUMP_LEVEL`.

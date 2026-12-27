@@ -275,6 +275,7 @@ struct Input {
     std::vector<Road> roads;
     std::function<bool(std::string_view place, glm::vec2& at)> place;           // a place of the registry: where it is
     std::map<std::string, std::vector<glm::vec2>> points;                       // named sets ("bus_stop": the bus's places)
+    std::function<float(glm::vec2 p)> widen;                                    // metres the paving is wider each side there (lanes added at a junction); none: nowhere
     std::function<bool(int road, int i)> on_span;                               // a bridge or a deck at the road's point i
     std::function<bool(const Sign&)> supports_sign;                           // all posts on usable ground
     std::function<float(float x, float z)> land;                                // the land's own height (for cuttings); none: no rock signs
@@ -489,7 +490,8 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
     };
     auto foot_of = [&](Kind kind, int r, int i, int dir, int side = 1) {
         const glm::vec2 t = N.tangent(r, i) * float(dir);
-        return N.pt(r, i) + right_of(t) * (lateral(kind, roads[size_t(r)].k) * float(side));
+        const float wide = in.widen ? in.widen(N.pt(r, i)) : 0.0f;
+        return N.pt(r, i) + right_of(t) * ((lateral(kind, roads[size_t(r)].k) + wide) * float(side));
     };
     auto foot_clear = [&](glm::vec2 f, int r) {
         for (const glm::vec3& c : in.keep_clear) if (glm::distance(f, glm::vec2(c.x, c.y)) < c.z) return false;

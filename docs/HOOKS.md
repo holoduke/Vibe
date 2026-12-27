@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1454 hooks.
+1453 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -594,7 +594,6 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_GANNET_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp` | VIBE_NO_GANNET_ROCKS=1: without its stacks, blocks and armour stone | Island geology |
 | `VIBE_NO_GARDEN` | `engine/vk_engine/places/garden_world.cpp`, `engine/vk_engine/player/animlab.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_GATES` | `engine/vk_engine/places/gates.cpp` |  | World sound and live engines (2026-11-30) |
-| `VIBE_NO_GATE_ROAD` | `engine/highway.cpp` |  | Road joins, third look (2026-12-04) |
 | `VIBE_NO_GIANT_BOULDERS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_formations.cpp` |  | Giant boulders (2026-12-24) |
 | `VIBE_NO_GLIDERS` | `engine/vk_engine/places/gliders.cpp` | VIBE_NO_GLIDERS=1: none |  |
 | `VIBE_NO_GORE_PAVING` | `engine/vk_engine/places/bridges.cpp` |  | Junctions, measured: every mouth by rule, the tower's T, gores, pavements (2026-12-11, agent "junctions") |
@@ -778,7 +777,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SHORE_SDF` | `engine/vk_engine/water/water_fx.cpp`, `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_SHORE_SIGNALS` | `engine/island_traffic.cpp`, `engine/vk_engine/places/signals.cpp` | cornered turns: they stay on the mouth's paving | Exits and junctions: the standard, an inventory, what the bake now refuses (2026-12-12, agent "exits") |
 | `VIBE_NO_SIDE_MOUTH` | `engine/highway.cpp` | ... and Shoreside's road on the south highway (highway.h Junction kSideMouth; VIBE_NO_SIDE_MOUTH=1: the field's raw union). | Kestrel Court: the shopping centre by the interchange (2026-12-09) |
-| `VIBE_NO_SIGNALS` | `engine/island_traffic.cpp`, `engine/vk_engine/places/signals.cpp` | nobody. Without the lights, VIBE_NO_SIGNALS, it gives way as before.) | World sound and live engines (2026-11-30) |
+| `VIBE_NO_SIGNALS` | `engine/island_traffic.cpp`, `engine/vk_engine/places/signals.cpp` | VIBE_NO_AIRFIELD_SIGNALS=1: no traffic lights at the airfield's mouth (its turns give way, as before) | World sound and live engines (2026-11-30) |
 | `VIBE_NO_SIGNS` | `engine/vk_engine/places/highway_furniture.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_SIREN` | `engine/vk_engine/vehicles/car_audio.cpp` |  | Cars strike cars; traffic that follows and overtakes; the military police (2026-11-25, night) |
 | `VIBE_NO_SKIN_BLUR` | `engine/vk_engine/render/skin_blur.cpp` |  | People who look like people; what people carry (2026-11-27) |

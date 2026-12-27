@@ -1,0 +1,33 @@
+# THE HOTEL'S GATE PLAZA - a place package (engine/place_package.h; a working copy: no checksums): four gates in and four out
+# between the road from the south highway and the tower's car park. plaza.mesh, plaza.col: tools/tower/make_gate_plaza.py, from the
+# measures in src/engine/hotel_junction.h; tower_gate_far.mesh: `vibe_placepack assets/places/tower_gate --far 800`. Its booms are
+# the game's (vk_engine/places/gates.cpp), hooked by the id; the lanes' paint: src/engine/hotel_paint.h.
+vibe-place 2
+id tower_gate
+version 1
+places tower_gate.places
+slab
+stream far  tower_gate_far.mesh read 6000 free 7000
+stream main plaza.mesh read 900 free 1100
+level near in 700 out 800 draw main:*
+level far draw far:*
+col plaza.col
+# materials: the tower's own finishes (assets/places/tower/place.pkg) and the gates' (launch_gate)
+material g_asphalt 38 0.85 0.85 0.87 tile 3.0
+material g_kerb -1 0.29 0.29 0.28
+material g_paver 41 0.52 0.55 0.58 tile 1.8
+material g_t_stone 27 0.26 0.25 0.24 tile 2.4 own 0.012 0.012 0.012
+material g_t_frame -2 0.26 0.21 0.15
+material g_t_brass -2 0.95 0.70 0.28
+material g_wood 26 0.95 0.90 0.82 tile 1.6
+material g_roof -2 0.22 0.23 0.25
+material g_white -1 0.86 0.86 0.84
+material g_metal -2 0.52 0.54 0.56
+material g_black -1 0.018 0.018 0.02
+material g_yellow -1 0.86 0.62 0.03
+material o_glass -3 0.055 0.085 0.095
+material o_soil -1 0.05 0.038 0.028
+material g_lamp -1 1.0 0.95 0.84 glow 3.4 3.2 2.7 night lamp 0.5 4.0
+material sign_lit -1 1.0 0.92 0.78 glow 2.2 2.0 1.6 day
+material g_sig_g -1 0.10 1.0 0.55 glow 0.25 4.6 2.2 day
+material screen -1 0.02 0.05 0.07 glow 0.10 0.34 0.46 day

@@ -49,6 +49,7 @@
 #include "engine/highway.h"
 #include "engine/jobs.h"
 #include "engine/log.h"
+#include "engine/service_sites.h"
 #include "engine/terrain.h"
 #include "npc/hazard.h"
 #include "npc/manoeuvre.h"
@@ -410,6 +411,7 @@ void VulkanEngine::security_tick(float dt) {
             for (int r = 0; r < 4; ++r) if (highway::ramp_line(r) == li) { L.oneway = true; if (r >= 2) std::reverse(L.pts.begin(), L.pts.end()); }
             lines.push_back(std::move(L));
         }
+        service_sites::add_ways(lines);
         npc_->set_road_lines(lines);
         log::infof("[security] the police drive every road: %d lines given to the NPC world", int(lines.size()));
     }

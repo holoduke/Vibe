@@ -100,15 +100,16 @@ inline Approaches approaches(glm::vec2 jc, glm::vec2 sb, glm::vec2 side, glm::ve
 }
 
 // `side_lane`: the side road's lanes from its middle; `walk`: its pavements' width (0: none - no crossing).
-inline T plan(const highway::Junction& M, float side_lane, float walk) {
+// `widen`: both roads this much wider each side round the junction (highway.h kTagLanes); `back`: the main road's stop lines.
+inline T plan(const highway::Junction& M, float side_lane, float walk, float widen = 0.0f, float back_m = kMainBack) {
     T P;
     P.jc = M.j;
     P.out = glm::normalize(M.w);
     P.d_sb = right_of(P.out);
     if (P.d_sb.y < 0.0f) P.d_sb = -P.d_sb;
-    P.side_half = highway::kPaved * M.k;
-    P.main_half = highway::kPaved * M.km;
-    const float r = M.flare > 0.0f ? M.flare : highway::kJnFlare;
+    P.side_half = highway::kPaved * M.k + widen;
+    P.main_half = highway::kPaved * M.km + widen;
+    const float r = (M.flare > 0.0f ? M.flare : highway::kJnFlare) - widen;
     const float u_corner = P.main_half + r;
     float u_stop = kSideBack, side_verge = P.side_half + 0.9f - side_lane;
     if (walk > 0.0f) {
@@ -126,8 +127,8 @@ inline T plan(const highway::Junction& M, float side_lane, float walk) {
         for (int k = 0; k < 2; ++k) Z.head[k] = Z.c + Z.walk * ((k ? -1.0f : 1.0f) * back) - P.out * (0.5f * Z.width + 0.3f);
     }
     const struct { glm::vec2 at, f; float lane, verge; } in[3] = {
-        { P.jc - P.d_sb * kMainBack, P.d_sb, kMainLane * M.km, kMainVerge },
-        { P.jc + P.d_sb * kMainBack, -P.d_sb, kMainLane * M.km, kMainVerge },
+        { P.jc - P.d_sb * back_m, P.d_sb, kMainLane * M.km, kMainVerge + widen },
+        { P.jc + P.d_sb * back_m, -P.d_sb, kMainLane * M.km, kMainVerge + widen },
         { P.jc + P.out * u_stop, -P.out, side_lane, side_verge },
     };
     for (int a = 0; a < 3; ++a) {
@@ -137,6 +138,36 @@ inline T plan(const highway::Junction& M, float side_lane, float walk) {
         A.stop = in[a].at + r2 * in[a].lane;
         A.foot = A.stop + r2 * in[a].verge + in[a].f * 0.45f;
     }
+    return P;
+}
+
+// A T WITH TWO LANES EACH WAY IN (2026-12-27, the hotel's junction: engine/hotel_junction.h, hotel_lanes.h). Six lanes, each
+// with a light of its own; a way's two hang from one mast's arm, over their lanes, and show arrows.
+//   phase (npc/crossing.h)   0  the main road straight on, both ways; the walkers over the side road
+//                            1  who comes from the far side turns left into the side road
+//                            2  the side road out, left and right
+//   the far side's through lane meets nobody's way: green always, as the right turn in (it gives way to who is on the zebra);
+//   the right turn out goes with 1 as well - the left turn in crosses the lane beside its own.
+enum class Arrow { Straight, Left, Right };
+struct Lane6 { Approach a; int mast; Arrow arrow; int phase; uint32_t also; const char* name; };
+struct T6 { T t; std::array<Lane6, 6> lane; };
+inline T6 plan_lanes(const highway::Junction& M, float inner, float outer, float walk, float widen, float back_m) {
+    T6 P;
+    P.t = plan(M, inner, walk, widen, back_m);
+    const Approach (&way)[3] = P.t.app;
+    auto lane = [&](int mast, float off, Arrow ar, int phase, uint32_t also, const char* name) {
+        Lane6 L{ way[size_t(mast)], mast, ar, phase, also, name };
+        const glm::vec2 r = right_of(L.a.f);
+        L.a.stop += r * (off - L.a.lane);
+        L.a.lane = off;
+        return L;
+    };
+    P.lane = { lane(0, inner, Arrow::Straight, 0, 0u, "southbound, straight on"),
+               lane(0, outer, Arrow::Right, 0, 6u, "southbound, right into the side road"),
+               lane(1, inner, Arrow::Left, 1, 0u, "northbound, left into the side road"),
+               lane(1, outer, Arrow::Straight, 0, 6u, "northbound, straight on"),
+               lane(2, inner, Arrow::Left, 2, 0u, "out, left to the north"),
+               lane(2, outer, Arrow::Right, 2, 2u, "out, right to the south") };
     return P;
 }
 

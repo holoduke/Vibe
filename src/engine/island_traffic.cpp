@@ -2,12 +2,14 @@
 #include "engine/airfield.h"
 #include "engine/commute_lanes.h"
 #include "engine/highway.h"
+#include "engine/hotel_lanes.h"
 #include "engine/log.h"
 #include "engine/mall_park.h"
 #include "engine/north_commute.h"
 #include "engine/place_package.h"
 #include "engine/residential.h"
 #include "engine/resource.h"
+#include "engine/signal_plan.h"
 #include "engine/terrain.h"
 #include "engine/tower.h"
 #include "engine/world_places.h"
@@ -36,7 +38,7 @@ std::vector<place_marks::Mark> place_marks_read(const char* uri, glm::vec3 base)
 static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_shore) {
     npc::CommuteSetup S;
     S.residential_tower=true;
-    int shore_home=-1;
+    int shore_home=-1, harbor_in=-1, harbor_out=-1;
     auto add = [&](const char* name, std::vector<glm::vec3> pts, float v, bool minor, bool attach, int rank = 0) {
         npc::CommuteLane L; L.name = name; L.pts = std::move(pts); L.v_max = v; L.minor = minor; L.attach = attach; L.rank = rank;
         S.lanes.push_back(std::move(L)); return int(S.lanes.size()) - 1;
@@ -45,8 +47,14 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
     if (!highway::south_highway(len, lo, hi, steep, bl) || highway::tower_road_line() < 0) return S;
     const std::vector<glm::vec3>& B = highway::line_points(bl);
     const std::vector<glm::vec3> sb = cm_lane(B, 1.9f, false, highway::cross_fall(1.9f)), nb = cm_lane(B, 1.9f, true, highway::cross_fall(1.9f));
-    add("south-sb", sb, 24.0f, false, false);
-    add("south-nb", nb, 24.0f, false, false);
+    // (past the hotel's junction the highway has two lanes each way: the northbound through lane swings out along them -
+    //  engine/hotel_lanes.h. `sb`, `nb` are the plain lanes, for the junctions further along)
+    const std::vector<glm::vec3>& T = highway::line_points(highway::tower_road_line());
+    highway::Junction TJ;
+    const hotel_junction::Lanes HL = signal_plan::mouth_of(highway::tower_road_line(), TJ) ? hotel_junction::lanes(B, T, TJ.j, glm::vec3(kTowerX, kTowerH, kTowerZ), kTowerH + 0.06f) : hotel_junction::Lanes{};
+    if (!HL.ok) return S;
+    add("south-sb", HL.south, 24.0f, false, false);
+    add("south-nb", HL.north, 24.0f, false, false);
     // the ramps, each in the order it is driven (R4 and R3 have their points the other way: highway.h ramp_line)
     const char* rname[4] = { "R1", "R2", "R4", "R3" };
     for (int r = 0; r < 4; ++r) {
@@ -56,19 +64,17 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         if (r >= 2) std::reverse(p.begin(), p.end());
         add(rname[r], p, 15.0f, true, true);
     }
-    // the side road to the tower and its T junction with the south highway: in on a right turn, out on a left
-    // turn across the southbound lane (it gives way)
-    const std::vector<glm::vec3> T = highway::tower_road_to_gate();      // (to the gate: the line itself runs on under it to the slab)
-    const std::vector<glm::vec3> tin = cm_lane(T, 1.5f, false, 0.03f), tout = cm_lane(T, 1.5f, true, 0.03f);
-    const int l_tin = add("tower-in", tin, 11.0f, false, false), l_tout = add("tower-out", tout, 11.0f, false, false);
-    (void)l_tin; (void)l_tout;
+    // THE HOTEL'S JUNCTION (2026-12-27, engine/hotel_lanes.h): in from the north and from the south each in a lane of its own from
+    // the highway to the gates, out to the north and to the south the same. Its lights decide who goes (signals.cpp): the turns give
+    // way to nobody; past the junction the way out runs beside the through lane and joins it where its own lane ends.
     {
-        CmTurns tt = cm_t_turns(sb, nb, tin, tout, glm::vec2(T.front().x, T.front().z));      // (engine/commute_lanes.h)
-        std::vector<glm::vec3>& t_in = tt.in; std::vector<glm::vec3>& t_out = tt.out;
-        add("turn-in", std::move(t_in), 7.0f, false, true);
-        // (2026-12-02: traffic lights stand here - signals.cpp - and decide who goes: the way out gives way to
-        //  nobody. Without the lights, VIBE_NO_SIGNALS, it gives way as before.)
-        add("turn-out", std::move(t_out), 7.0f, std::getenv("VIBE_NO_SIGNALS") != nullptr, true);
+        const bool no_lights = std::getenv("VIBE_NO_SIGNALS") != nullptr;
+        add("hotel-from-north", HL.in[0], 16.0f, false, true);
+        add("hotel-from-south", HL.in[1], 16.0f, no_lights, true);
+        add("hotel-to-north", HL.out[0], 16.0f, no_lights, true);
+        add("hotel-to-south", HL.out[1], 16.0f, no_lights, true);
+        add("hotel-merge-north", HL.merge[0], 22.0f, true, true);
+        add("hotel-merge-south", HL.merge[1], 22.0f, true, true);
     }
     // THE CAR PARK (make_tower.py: Blender X east, Y north, from the plot's middle; game x = kTowerX + X, z = kTowerZ - Y)
     {
@@ -77,14 +83,21 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         auto G2 = [&](float X, float Y) { return glm::vec2(kTowerX + X, kTowerZ - Y); };
         const glm::vec2 kE(1.0f, 0.0f), kW(-1.0f, 0.0f), kN(0.0f, -1.0f), kS(0.0f, 1.0f);
         float AX[5]; for (int k = 0; k < 5; ++k) AX[k] = 13.5f + 15.5f * float(k) + 7.75f;
-        // in at the gate (the lane's end), north up the east aisle, west along the north end
-        std::vector<glm::vec3> pin; pin.push_back(tin.back());
-        pin.push_back(G(106.0f, 1.5f));
-        cm_curve(pin, G2(100.0f, 8.0f), kN, yv);
+        // in through one of the four gates (hotel-in-1 .. 4: the two of a road lane are one choice, `bank`), each with its own
+        // quarter turn into the east aisle; north up that aisle, west along the north end
+        static const char* gin[hotel_junction::kGates] = { "hotel-in-1", "hotel-in-2", "hotel-in-3", "hotel-in-4" };
+        static const char* gout[hotel_junction::kGates] = { "hotel-out-1", "hotel-out-2", "hotel-out-3", "hotel-out-4" };
+        for (int g = 0; g < hotel_junction::kGates; ++g) {
+            const int l = add(gin[g], HL.gate_in[size_t(g)], 5.0f, g > 0, true, g);
+            S.lanes[size_t(l)].bank = 1 + hotel_junction::road_lane_of(g);
+        }
+        std::vector<glm::vec3> pin{ HL.aisle_in, G(100.0f, kTowerZ - HL.aisle_in.z + 2.0f) };
         pin.push_back(G(100.0f, 58.0f));
         cm_curve(pin, G2(93.0f, 67.0f), kW, yv);
+        // (it ENDS where aisle-1 begins. A metre short of that it was bent to meet it - 1.6 m off its line past aisle-2, whose lane
+        //  was then taken for one BESIDE it and laid as a slip lane: a diagonal over the first bays. 2026-12-27)
         for (float X = 90.0f; X > AX[0] + 7.0f; X -= 3.0f) pin.push_back(G(X, 67.0f));
-        pin.push_back(G(AX[0] + 7.0f, 67.0f));
+        pin.push_back(G(AX[0] + 6.0f, 67.0f));
         add("park-in", pin, 4.5f, false, true);
         // down each aisle (it gives way where it runs into the way out)
         const int aisle0 = int(S.lanes.size());
@@ -105,10 +118,13 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         for (float X = AX[0] + 11.0f; X < 93.0f; X += 3.0f) pout.push_back(G(X, -67.0f));
         pout.push_back(G(93.0f, -67.0f));
         cm_curve(pout, G2(100.0f, -58.0f), kN, yv);
-        pout.push_back(G(100.0f, -8.0f));
-        cm_curve(pout, G2(106.0f, -1.5f), kE, yv);
-        pout.push_back(tout.front());
+        pout.push_back(HL.aisle_out);
         add("park-out", pout, 4.5f, false, true);
+        // (out: from the aisle to a gate of the way one goes - 1 and 2 to the north, 3 and 4 to the south - and on to the road)
+        for (int g = 0; g < hotel_junction::kGates; ++g) {
+            const int l = add(gout[g], HL.gate_out[size_t(g)], 5.0f, g % 2 != 0, true, g);
+            S.lanes[size_t(l)].bank = 3 + hotel_junction::road_lane_of(g);
+        }
         // the bays either side of each aisle, not by the walkway (|Y| < 4.5) nor where the aisles turn
         for (int k = 0; k < 5; ++k) {
             const float xr = 13.5f + 15.5f * float(k);
@@ -316,6 +332,16 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
                         S.homes.push_back({ "shoreside", l_out, l_in, 0.3f });
                     }
                 }
+                // THE HARBOUR, A HOME TO THE SOUTH (2026-12-27: all of them came to the hotel from the north, and its junction has lanes
+                // for both ways): some come from the quay, 400 m down the south highway. Home is the end of the harbour's road.
+                if (const std::vector<glm::vec3>* HR = highway::road_points("harbor/access"); HR && HR->size() >= 12) {
+                    const std::vector<glm::vec3> h_in = cm_lane(*HR, 1.75f, false, 0.03f), h_out = cm_lane(*HR, 1.75f, true, 0.03f);
+                    harbor_in = add("harbor-in", h_in, 11.0f, false, false); harbor_out = add("harbor-out", h_out, 11.0f, false, false);
+                    const glm::vec2 hq = xz2((*HR)[3]);
+                    auto hdmin = [&](const std::vector<glm::vec3>& L) { float d = 1e9f; for (const glm::vec3& p : L) d = std::min(d, glm::distance(xz2(p), hq)); return d; };
+                    const bool s_near = hdmin(sb) < hdmin(nb);
+                    mouth("harbor", s_near ? sb : nb, s_near ? nb : sb, h_in, h_out, xz2(HR->front()), false, true);
+                }
             }
             // THE RING ROAD, one way: west along the north leg, south down the west leg, east before the front, north up the east leg
             const float RN = mp::kRingN, RX = mp::kRingX, FZ = mp::kFrontZ;
@@ -436,6 +462,7 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         add("site-turn:inpark", {}, 6.0f, true, true);         // (in from the far lane: a left turn across the near one)
         S.homes.push_back({ "station", l_out, l_in, 0.2f, shore_home });
     }
+    if (harbor_in >= 0) S.homes.push_back({ "harbour", harbor_out, harbor_in, 0.0f, -1, 5 });      // (last: the homes before it keep their numbers)
     north_commute::append(S,places::home().origin("power_station",glm::vec3(0)),places::home().origin("northbank",glm::vec3(0)));
     // THE LANES ARE LOOKED OVER (2026-12-11, agent "jx"; engine/commute_lanes.h cm_worst_turn): a lane that turns more than
     // 50 degrees from one piece to the next has a kink or a hook in it - a curve given its end\x27s way in the wrong frame,

@@ -242,7 +242,7 @@ for nm, m in (('scan_red', 'g_sig_r'), ('scan_green', 'g_sig_g')):
     scan_light(m); stats(nm + '.mesh', write(nm + '.mesh')); to_blend(nm); G.clear()
 
 
-gate(); stats('gate.mesh', write('gate.mesh')); to_blend('gate'); G.clear()
+# (the tower's own gate, gate(True), gave way to the plaza of tools/tower/make_gate_plaza.py on 2026-12-27)
 stopline(); stats('stopline.mesh', write('stopline.mesh')); to_blend('stopline'); G.clear()
 # (the launch site's gate: the model of the place package launch_gate since 2026-12-13 - assets/places/launch_gate/gate.mesh)
 gate(False); stats('gate_site.mesh', write(os.path.join('..', 'places', 'launch_gate', 'gate.mesh'))); to_blend('gate_site'); G.clear()

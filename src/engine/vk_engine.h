@@ -3286,8 +3286,6 @@ private:
     void      beach_party_tick(float dt);
     void      beach_party_parts(std::vector<const CastleMeshGpu*>& out) const;
     std::vector<std::vector<CastleMeshGpu>> gate_parts_;               // (per barrier: boom, red lamp, green lamp; then a scanner's ring, red, green)
-    glm::vec3 tower_gate_{0.0f};                                        // the tower's car park gate (signals.cpp), and the way back along its road
-    glm::vec2 tower_gate_dir_{1.0f, 0.0f};
     bool      pilot_cockpit_tried_ = false;
     // Scree streamed round the camera (vk_engine/scree_stream.cpp, state/scree.h; the rule is
     // scatter.cpp scree_place): generated in cells near the eye, freed out of sight.

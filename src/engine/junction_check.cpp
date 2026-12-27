@@ -262,7 +262,9 @@ std::vector<Arm> measure(float wl) {
             }
             Limits L = limits(a.kind);
             if (ramp) L.arm_len = kRampArm;      // (a ramp of the interchange: its bends are looked at through the whole lane and the bend beyond it)
-            const float len = (std::min)(L.arm_len, A.len() - 2.0f);
+            float len = (std::min)(L.arm_len, A.len() - 2.0f);
+            if (parent.empty())      // (a short road's end: as far as the corners of its mouth at the other end, which that arm looks at)
+                for (const Junction& J : jns) if (J.on && J.line == li && J.kind == Junction::kSideMouth) len = (std::min)(len, glm::distance(q, J.j) - (kPaved * J.km + J.flare + 2.0f));
             if (len < 4.0f) continue;
             a.way = A.dir(1.0f);
             // where the arm leaves the parent's asphalt (and clears its mouth's corners)
@@ -308,7 +310,7 @@ std::vector<Arm> measure(float wl) {
                     half[sd] = s;
                 }
                 const float w = half[0] + half[1];
-                a.dwidth_abs = (std::max)(a.dwidth_abs, std::abs(w - 2.0f * hw));
+                a.dwidth_abs = (std::max)(a.dwidth_abs, std::abs(w - 2.0f * (hw + highway::bay_widen(c.x, c.y))));      // (lanes added at a junction: highway.h kTagLanes)
                 if (w_prev >= 0.0f) {
                     const float dw = std::abs(w - w_prev);
                     if (dw > a.dwidth) { a.dwidth = dw; if (dw > L.max_dwidth) a.worst_at = t; }

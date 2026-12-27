@@ -166,7 +166,7 @@ static bool in_shoreside(float x, float z) {
 // Home's own file against the rules as they were typed into the code before it (rock_formations_gpu.cpp
 // keep_out, world_props.cpp excluded): the same answer everywhere, so no rock and no tuft has moved.
 TEST_CASE("places: home's file keeps the rocks and props where the code's lists kept them", "[places]") {
-    std::stringstream ss(test::home_level_text(false, "mall spotting bruna_fuel poppy_cafe pine_ember tide_club river_jetty"));      // (home.places and the place packages' own blocks: tests/home_level.h)
+    std::stringstream ss(test::home_level_text(false, "mall spotting bruna_fuel poppy_cafe pine_ember tide_club river_jetty tower_gate"));      // (home.places and the place packages' own blocks: tests/home_level.h)
     Registry R;
     R.code_shape("airfield", [](float x, float z, float reach) { return airfield::clear_of(x, z, reach); });
     R.code_shape("quarry", [](float x, float z, float reach) { return quarry::clear_of(x, z, reach); });
@@ -1257,7 +1257,7 @@ TEST_CASE("places: home's file gives the airfield the ground the code gave it", 
 // The station's terrace (terrain.cpp wm::station) and the woods' clearings (wm::forest's four
 // lines) as the code had them, against home's file.
 TEST_CASE("places: home's file gives the station its ground and every place its clearing in the woods", "[places]") {
-    std::stringstream ss(test::home_level_text(false, "mall spotting bruna_fuel poppy_cafe pine_ember tide_club river_jetty"));      // (home.places and the place packages' own blocks: tests/home_level.h)
+    std::stringstream ss(test::home_level_text(false, "mall spotting bruna_fuel poppy_cafe pine_ember tide_club river_jetty tower_gate"));      // (home.places and the place packages' own blocks: tests/home_level.h)
     Registry R;
     std::string err;
     REQUIRE(R.parse(ss.str(), &err));
@@ -1507,7 +1507,10 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(40.f,1560.f,-1977.f) - 74.37f) < .001f);
     CHECK(std::abs(R.ground(73.18f,1630.f,-1977.f) - 72.83f) < .001f);
     CHECK(R.ground(73.18f,1645.f,-1965.f) == 73.18f);
-    CHECK(print == 12683168605378643988ull);
+    // The hotel's gate plaza: a level bed under its paving, the hillock either side of the road taken off it.
+    CHECK(std::abs(R.ground(70.f,1893.f,4096.f) - 65.55f) < .001f);
+    CHECK(std::abs(R.ground(70.f,1893.f,4075.f) - 65.55f) < .001f);
+    CHECK(print == 4191071432046079571ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

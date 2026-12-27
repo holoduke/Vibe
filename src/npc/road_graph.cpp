@@ -57,9 +57,12 @@ float foot_on(const std::vector<glm::vec3>& P, const Arc& A, bool closed, glm::v
 }
 }  // namespace
 
-void RoadGraph::build(const std::vector<LineIn>& given, float step) {
+void RoadGraph::build(const std::vector<LineIn>& all, float step) {
     // (2026-12-26: a side road whose last point lies in the MIDDLE of the road it meets - the castle lane on the coast road -
     //  sent whoever left it to that middle and only then round: it is cut back to that road's edge, as every other mouth is)
+    std::vector<LineIn> given;
+    ways_.clear();
+    for (const LineIn& L : all) if (L.way) { if (L.pts.size() > 2) ways_.push_back(L.pts); } else given.push_back(L);
     std::vector<LineIn> lines = given;
     for (size_t li = 0; li < lines.size(); ++li) for (int e = 0; e < 2; ++e) {
         std::vector<glm::vec3>& P = lines[li].pts;
@@ -421,7 +424,42 @@ std::vector<glm::vec3> RoadGraph::lane_points(const std::vector<int>& path) cons
         const glm::vec2 right(-f.y, f.x);                   // (forward (sin yaw, -cos yaw) -> right (cos yaw, sin yaw))
         out.push_back(N.p + glm::vec3(right.x, 0.0f, right.y) * lane);
     }
+    if (!ways_.empty()) take_ways(out);
     return out;
+}
+
+// THE WAYS THROUGH A JUNCTION WITH SEVERAL LANES (LineIn::way): a route that passes beside a way's first point and, further on,
+// beside its last one, both times driving as the way does, takes the way's points between the two. A route that begins or ends
+// on the way takes its part of it when it lies in that way's own lane; else it stays as it was.
+void RoadGraph::take_ways(std::vector<glm::vec3>& lane) const {
+    constexpr float kBeside = 4.4f;      // (the next lane's middle is within it: a road's one lane in this graph is two there)
+    for (const std::vector<glm::vec3>& W : ways_) {
+        if (lane.size() < 2) return;
+        // the place on the route nearest a point of the way, driving its way: the piece, and where on it
+        auto beside = [&](glm::vec3 p, glm::vec2 t, size_t from, size_t& i_at, glm::vec3& at) {
+            float best = kBeside;
+            bool hit = false;
+            for (size_t i = from; i + 1 < lane.size(); ++i) {
+                const glm::vec2 a = xz(lane[i]), ab = xz(lane[i + 1]) - a;
+                const float l2 = glm::dot(ab, ab);
+                if (l2 < 1e-6f || std::abs(lane[i].y - p.y) > 4.0f || glm::dot(ab, t) < 0.8f * std::sqrt(l2)) continue;
+                const float u = std::clamp(glm::dot(xz(p) - a, ab) / l2, 0.0f, 1.0f), d = glm::distance(xz(p), a + ab * u);
+                if (d < best) { best = d; i_at = i; at = glm::mix(lane[i], lane[i + 1], u); hit = true; }
+            }
+            return hit;
+        };
+        const size_t n = W.size();
+        size_t i0 = 0, i1 = 0; glm::vec3 p0(0.0f), p1(0.0f);
+        if (!beside(W.front(), glm::normalize(xz(W[1]) - xz(W[0])), 0, i0, p0)) continue;
+        if (!beside(W.back(), glm::normalize(xz(W[n - 1]) - xz(W[n - 2])), i0, i1, p1) || (i1 == i0 && glm::distance(p0, p1) < 20.0f)) continue;
+        std::vector<glm::vec3> q(lane.begin(), lane.begin() + long(i0) + 1);
+        while (!q.empty() && flat_dist(q.back(), W.front()) < 6.0f) q.pop_back();
+        q.insert(q.end(), W.begin(), W.end());
+        size_t k = i1 + 1;
+        while (k < lane.size() && flat_dist(lane[k], W.back()) < 6.0f) ++k;
+        q.insert(q.end(), lane.begin() + long(k), lane.end());
+        lane = std::move(q);
+    }
 }
 
 int RoadGraph::components() const {
@@ -456,6 +494,14 @@ float RoadGraph::off_road_at(glm::vec3 p) const {
             best = std::min(best, glm::length(q - (a + ab * t)) - L.half_w);
         }
     }
+    constexpr float kLaneW = 2.2f;      // (a way through a wide junction: the lane it runs in)
+    for (const std::vector<glm::vec3>& W : ways_)
+        for (size_t i = 0; i + 1 < W.size(); ++i) {
+            const glm::vec2 a = xz(W[i]), ab = xz(W[i + 1]) - a;
+            const float l2 = glm::dot(ab, ab);
+            const float t = l2 > 1e-8f ? std::clamp(glm::dot(q - a, ab) / l2, 0.0f, 1.0f) : 0.0f;
+            best = std::min(best, glm::length(q - (a + ab * t)) - kLaneW);
+        }
     return best;
 }
 

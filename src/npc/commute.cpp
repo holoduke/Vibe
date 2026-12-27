@@ -70,6 +70,7 @@ struct Lane {
     float v_max = 14.0f;
     bool minor = false, attach = true, ring = false;
     int rank = 0;                       // (among minor lanes that cross: the higher gives way, the lower does not - npc.h CommuteLane::rank)
+    int bank = 0;                       // (> 0: one of several lanes for one way - npc.h CommuteLane::bank)
     int cdir = 0;                       // the course: +1 / -1 (increasing / decreasing road s), else 0
     std::vector<float> cs;              // ... and the road's s at each point
     int start_parent = -1, end_target = -1;
@@ -432,7 +433,7 @@ struct Commute::Impl {
             lanes.push_back(std::move(L));
         }
         for (const CommuteLane& in : s.lanes) {
-            Lane L; L.name = in.name; L.v_max = in.v_max; L.minor = in.minor; L.attach = in.attach; L.rank = in.rank;
+            Lane L; L.name = in.name; L.v_max = in.v_max; L.minor = in.minor; L.attach = in.attach; L.rank = in.rank; L.bank = in.bank;
             if (in.pts.size() >= 2) L.p = resample(chaikin(resample(in.pts, kStepPts)), kStepPts);
             finish(L);
             lanes.push_back(std::move(L));
@@ -537,6 +538,7 @@ struct Commute::Impl {
                             if (j == int(i)) continue;
                             const Lane& O = lanes[size_t(j)];
                             if (!commute_gives_way(L.minor, L.rank, O.minor, O.rank)) continue;      // (that one gives way to this one: one of two waits, never both)
+                            if (L.bank > 0 && O.bank == L.bank && O.start_parent == L.start_parent && L.u[k] < 25.0f) continue;      // (the next gate's lane: the two part here)
                             if ((j == L.start_parent && L.u[k] < 40.0f) || O.start_parent == int(i) || O.end_target == int(i)) continue;
                             auto lt = last.find(j);
                             if (lt != last.end() && L.u[k] - lt->second < 1.0f) continue;      // (this point seen already, by another cell)
@@ -567,6 +569,9 @@ struct Commute::Impl {
             }
         }
         // ---- the nodes: each lane's ends and every link's two places
+        banks.clear();
+        for (size_t l = 0; l < lanes.size(); ++l) if (const int b = lanes[l].bank; b > 0) { if (size_t(b) >= banks.size()) banks.resize(size_t(b) + 1); banks[size_t(b)].push_back(int(l)); }
+        bank_turn.assign(banks.size(), 0u);
         nodes.clear(); lane_nodes.assign(lanes.size(), {});
         auto node_at = [&](int l, float u) {
             for (int n : lane_nodes[size_t(l)]) if (std::abs(nodes[size_t(n)].u - u) < 0.05f) return n;
@@ -729,6 +734,16 @@ struct Commute::Impl {
     // ------------------------------------------------------------ NAVIGATION: Dijkstra over the junctions
     // (ban_lane, ban_u: a place on a lane no route may pass - what a car that turns round is turning away from)
     mutable int ban_lane = -1; mutable float ban_u = 0.0f;
+    // (lanes of one bank, several gates for one way: a trip takes the next of them; `bank_turn` which. Every plan that passes one
+    //  hands the turn on, so that cars that set out one after another do not all queue at the nearest gate)
+    std::vector<std::vector<int>> banks;
+    mutable std::vector<uint32_t> bank_turn;
+    bool bank_open(int lane, int from, int to) const {      // (may a way go from lane `from` into `lane`, to end on `to`)
+        const int b = lanes[size_t(lane)].bank;
+        if (lane == to || (b > 0 && lanes[size_t(from)].bank == b)) return true;      // (its own end; the second gate's lane runs into the first's)
+        if (b <= 0 || size_t(b) >= banks.size() || banks[size_t(b)].size() < 2) return true;
+        return banks[size_t(b)][bank_turn[size_t(b)] % banks[size_t(b)].size()] == lane;
+    }
     bool plan(int la, float ua, int lb, float ub, std::vector<Seg>& out) const {
         out.clear();
         if (la < 0 || lb < 0) return false;
@@ -769,6 +784,7 @@ struct Commute::Impl {
             }
             for (const auto& [m, c] : adj[size_t(e.second)]) {
                 if (nodes[size_t(m)].lane == nd.lane && banned(nd.lane, nd.u, nodes[size_t(m)].u)) continue;
+                if (nodes[size_t(m)].lane != nd.lane && !bank_open(nodes[size_t(m)].lane, nd.lane, lb)) continue;
                 const float nc = e.first + c;
                 if (nc < dist[size_t(m)]) { dist[size_t(m)] = nc; from[size_t(m)] = e.second; q.push({ nc, m }); }
             }
@@ -786,6 +802,7 @@ struct Commute::Impl {
             else { cl = nd.lane; cu = nd.u; }        // (a link: the same place on another lane)
         }
         if (std::abs(ub - cu) > 0.01f || out.empty()) out.push_back({ lb, cu, ub });
+        for (int last = 0; const Seg& s : out) { const int b = lanes[size_t(s.lane)].bank; if (b > 0 && b != last) ++bank_turn[size_t(b)]; last = b; }
         return true;
     }
     // The path of a route (and what is added after it: into a bay), with its speeds and places to give way.
@@ -1574,6 +1591,8 @@ struct Commute::Impl {
         for (int k=0;k<count;++k) {
             auto& c=cars[size_t(k)];
             redirect_home(c);
+            for (size_t h=0;h<setup.homes.size();++h)
+                if (const int n=setup.homes[h].every; n>0 && k%n==n-1 && c.work==0 && (c.phase==Inside || c.phase==ToWork || (c.phase==Home && c.bay<0))) c.home=int(h);
             if (c.path) log_plan(k,c,*c.path,c.phase==ToWork ? "home -> destination" : "destination -> home");
         }
     }
@@ -3935,7 +3954,8 @@ bool Commute::restore_moving(const std::string& data) {
             const auto& original=d_->cars[index++];
             moving_commuter(in,c,d_->lanes.size());
             c.recovery_watch={};
-            live::check(size_t(c.home)<setup.homes.size() && d_->current_home(c.home)==original.home &&
+            live::check(size_t(c.home)<setup.homes.size() && size_t(original.home)<setup.homes.size() &&
+                (d_->current_home(c.home)==original.home || setup.homes[size_t(original.home)].every>0) &&
                 c.work==original.work &&
                 c.phase<=AtGarage && bay(c.bay) && bay(c.bay2) && bay(c.park_bay) &&
                 glm::length(c.pos)<1000000 && std::abs(c.v)<250 &&
@@ -3954,6 +3974,18 @@ bool Commute::restore_moving(const std::string& data) {
         d_->cars=std::move(cars);
         d_->bay_user=std::move(users);
         d_->rng.s=seed;
+        // THE ROADS MAY HAVE CHANGED since the save (2026-12-27, the hotel's junction got lanes of its own): a trip is kept
+        // while its way lies on the lanes it names. One that does not is over - its driver is at home, and sets out again.
+        const auto lies=[&](const std::shared_ptr<Path>& p) {
+            if (!p) return true;
+            int n=0, off=0;
+            for (const auto& pt:p->pts) if (pt.lane>=0) { ++n; off+=glm::distance(xz(pt.p),xz(lane_at(d_->lanes[size_t(pt.lane)],pt.lu)))>5.f; }
+            return off*5<=n;
+        };
+        for (auto& c:d_->cars) {
+            if (!lies(c.path)) d_->go_home(c,false);
+            else if (!lies(c.next) && !(c.bay>=0 && (c.next=d_->path_home(c,c.bay)))) d_->go_home(c,false);
+        }
         // Keep new arrivals already at the two sites. A newly seeded car on
         // the public road could overlap a restored journey, so start those
         // drivers at home and release them at intervals.

@@ -48,6 +48,10 @@ struct TcApproach {
     // there with less than a car's length behind it before the box's edge) and its first car can still stop.
     bool      keep_clear = false;
     bool      kc = false;      // (measured) held for that now: the light's bar goes down at green
+    // ASIDE (2026-12-27, the hotel's junction with lanes of their own): the line its traffic drives past the middle, when that
+    // crosses nobody's way (the through lane on the far side, a right turn into a lane of its own). Who drives on it is not "in
+    // the middle", it keeps no other stream's green alive, and the middle is waited for though it drives on. Empty: as ever.
+    std::vector<glm::vec2> aside;
     float     blocked = 0.0f;  // (measured) seconds its queue has stood at green
     // measured (tick)
     int   queued = 0;          // stand or crawl before the line

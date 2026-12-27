@@ -36,11 +36,13 @@
 #include "npc/vehicle_space.h"
 #include "engine/road_signs.h"
 #include "engine/signal_plan.h"
+#include "engine/hotel_paint.h"
 
 #include <array>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -98,7 +100,7 @@ void VulkanEngine::signals_setup() {
     if (!highway::south_highway(len, lo, hi, steep, bl) || highway::road_line("tower") < 0) return;
     G.tried = true;
     const std::vector<glm::vec3>& B = highway::line_points(bl);
-    const std::vector<glm::vec3> T = highway::tower_road_to_gate();      // (to the gate: the line itself runs on under it)
+    const std::vector<glm::vec3>& T = highway::line_points(highway::tower_road_line());
     if (B.size() < 8 || T.size() < 8) return;
     auto xz = [](glm::vec3 p) { return glm::vec2(p.x, p.z); };
     // the junction: the highway's point nearest the side road's end at it
@@ -124,6 +126,7 @@ void VulkanEngine::signals_setup() {
     //  unevenly about the mouth, the corner posts beside it. The search above is only for a build without the record,
     //  VIBE_NO_SIDE_MOUTH. With the road's pavements - home.signs `walk` - the plan has the crossing over the mouth too.)
     G.tower = signal_plan::T{};
+    signal_plan::T6 hotel;
     bool planned = false;
     {
         highway::Junction M;
@@ -135,7 +138,9 @@ void VulkanEngine::signals_setup() {
             if (f && road_signs::parse(ss.str(), R, nullptr)) for (const road_signs::RoadRule& rr : R.roads) if (rr.name == "tower_road") walk = rr.walk;
         }
         if (signal_plan::mouth_of(highway::tower_road_line(), M)) {
-            G.tower = signal_plan::plan(M, 1.5f, walk);
+            // (2026-12-27: two lanes each way in, six lights - engine/hotel_junction.h)
+            hotel = signal_plan::plan_lanes(M, hotel_junction::kInner, hotel_junction::kOuter, walk, hotel_junction::kWiden, hotel_junction::kMainBack);
+            G.tower = hotel.t;
             planned = true;
             log::infof("[signals] the tower's T by its junction record: J (%.1f, %.1f), %.1f m along the highway from its nearest point; the side road's stop line %.1f m from J%s",
                        double(G.tower.jc.x), double(G.tower.jc.y), double(glm::dot(G.tower.jc - jc, G.tower.d_sb)), double(glm::dot(G.tower.app[2].stop - G.tower.jc, G.tower.out)),
@@ -151,132 +156,6 @@ void VulkanEngine::signals_setup() {
             out.push_back(one[0]);
         }
     };
-    // THE CAR PARK'S GATE (tools/signal/make_gate.py): at the other end of the side road, turned to it. Its
-    // +X runs back along the road, +Y to the left of that; walls, booths and columns are solid.
-    {
-        const glm::vec3 g_end = t_front ? T.back() : T.front();
-        glm::vec2 e(1.0f, 0.0f);
-        for (size_t k = 0; k < T.size(); ++k) {
-            const glm::vec3& p = t_front ? T[T.size() - 1 - k] : T[k];
-            if (glm::distance(xz(p), xz(g_end)) >= 12.0f) { e = glm::normalize(xz(p) - xz(g_end)); break; }
-        }
-        const glm::vec3 o(g_end.x, people_ground(g_end.x, g_end.z), g_end.z);
-        const glm::vec3 ex(e.x, 0.0f, e.y), ny(e.y, 0.0f, -e.x);
-        const glm::mat4 M(glm::vec4(ex, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-ny, 0.0f), glm::vec4(o, 1.0f));
-        std::vector<CastleMeshGpu> gate;
-        load("assets/signal/gate.mesh", gate);
-        for (CastleMeshGpu& g : gate) { g.xf = g.xf_prev = M; g.bmin = o - glm::vec3(18.0f, 1.0f, 18.0f); g.bmax = o + glm::vec3(18.0f, 8.0f, 18.0f); sig_dress_.push_back(g); }
-        if (!gate.empty()) {
-            tower_gate_ = o; tower_gate_dir_ = e;      // (its booms: gates.cpp)
-            auto solid = [&](float x0, float y0, float x1, float y1, float h) {
-                glm::vec3 lo(1e30f), hi(-1e30f);
-                for (int c = 0; c < 4; ++c) {
-                    const glm::vec3 p = o + ex * ((c & 1) ? x1 : x0) + ny * ((c & 2) ? y1 : y0);
-                    lo = glm::min(lo, p); hi = glm::max(hi, p);
-                }
-                lo.y = o.y - 0.5f; hi.y = o.y + h;
-                world_.aabbs.push_back({ lo, hi });
-            };
-            for (float s : { 1.0f, -1.0f }) {
-                solid(0.3f, s * 4.3f, 0.85f, s * 14.6f, 1.1f);       // the flank wall
-                solid(8.7f, s * 4.35f, 9.3f, s * 4.95f, 5.0f);       // the portal's column
-                solid(4.9f, s * 3.95f, 7.3f, s * 5.65f, 2.5f);       // the booth
-                solid(3.68f, s * 3.63f, 4.12f, s * 4.07f, 1.1f);     // the barrier's housing
-            }
-            log::infof("[signals] the car park's gate at (%.0f, %.1f, %.0f), the road back along (%.2f, %.2f)", o.x, o.y, o.z, e.x, e.y);
-            // THE APRON (2026-12-02, the owner: "I saw ground material through the concrete at some entrances"):
-            // the drawn road ends rounded some metres short of the car park's slab (make_tower.py: its east edge
-            // 104 m from the tower) - grass lay between the two, under the gate. Asphalt from the slab's edge to
-            // 6 m back along the road, on the ground as people stand on it, widening to the gap in the kerb.
-            // (2026-12-04, third round: THE ROAD ITSELF NOW RUNS UNDER THE GATE to the slab - highway.cpp, the tower
-            //  road's last 10 m - so the asphalt and its lines are the ground's all the way and no sheet of asphalt
-            //  lies across the lanes. What is left for a mesh, and it is CONCRETE, a material of its own: a shoulder
-            //  each side from the road's edge out to the gap in the slab's kerb, and a short ramp across the lanes
-            //  up onto the slab, which lies a few centimetres over the road. VIBE_NO_GATE_ROAD=1: the sheet, as before.)
-            if (highway::tower_road_under_gate()) {
-                game::LevelMesh ap;
-                const float Xa = (kTowerX + 104.0f - 0.15f - o.x) / std::max(e.x, 0.2f), Xb = 0.75f, Xr = Xa + 0.7f;
-                const float kIn = 2.95f, kFace = 2.84f;                       // the shoulder's inner edge, the foot of its face
-                const int nx = 14;
-                const float top = kTowerH + 0.085f;
-                auto drawn = [&](const glm::vec3& p) {
-                    const float gh = world_ground_height(p.x, p.z, rt_.water_level, std::clamp(rt_.terrain_raymarch_octaves, 4, 24));
-                    return std::max(people_ground(p.x, p.z), gh + std::max(0.0f, raymarch_ground_relief(p.x, p.z, gh, rt_.water_level)));
-                };
-                for (int i = 0; i <= nx; ++i) {
-                    const float X = glm::mix(Xa, Xb, float(i) / float(nx));
-                    const float half = glm::mix(4.6f, 3.62f, glm::clamp((X - Xa) / std::max(2.0f - Xa, 0.5f), 0.0f, 1.0f));
-                    const float end = glm::clamp((Xb - X) / 0.45f, 0.0f, 1.0f);       // (the shoulder runs out into the ground at its road end)
-                    const float V[6] = { -half, -kIn, -kFace, kFace, kIn, half };
-                    for (int j = 0; j < 6; ++j) {
-                        const glm::vec3 p = o + ex * X + ny * V[j];
-                        const float g = drawn(p);
-                        float y;
-                        if (j == 0 || j == 1 || j == 4 || j == 5) y = glm::mix(g - 0.05f, std::max(g + 0.05f, top), end);          // the shoulder's top
-                        else y = glm::mix(g - 0.06f, kTowerH + 0.075f, glm::clamp((Xr - X) / 0.7f, 0.0f, 1.0f));                  // the ramp: on the slab's top at its edge, into the road 0.7 m out
-                        ap.verts.push_back({ glm::vec3(p.x, y, p.z), glm::vec3(0.0f, 1.0f, 0.0f), p.x / 2.0f, p.z / 2.0f });
-                    }
-                }
-                for (int i = 0; i < nx; ++i) for (int j = 0; j < 5; ++j) {
-                    const float X0 = glm::mix(Xa, Xb, float(i) / float(nx));
-                    if (j == 2 && X0 > Xr + 0.05f) continue;                  // (between the shoulders only the ramp)
-                    const uint32_t a = uint32_t(i * 6 + j), b = a + 1, d = a + 6, c = d + 1;
-                    const bool up = glm::cross(ap.verts[b].p - ap.verts[a].p, ap.verts[d].p - ap.verts[a].p).y > 0.0f;
-                    if (up) ap.idx.insert(ap.idx.end(), { a, b, c, a, c, d }); else ap.idx.insert(ap.idx.end(), { a, c, b, a, d, c });
-                }
-                // (flat shading would need split vertices: the faces' own normals, a vertex's the mean of its faces')
-                std::vector<glm::vec3> nacc(ap.verts.size(), glm::vec3(0.0f));
-                for (size_t t = 0; t + 2 < ap.idx.size(); t += 3) {
-                    const glm::vec3 fn = glm::cross(ap.verts[ap.idx[t + 1]].p - ap.verts[ap.idx[t]].p, ap.verts[ap.idx[t + 2]].p - ap.verts[ap.idx[t]].p);
-                    for (int q = 0; q < 3; ++q) nacc[ap.idx[t + size_t(q)]] += fn;
-                }
-                for (size_t v = 0; v < ap.verts.size(); ++v) if (glm::dot(nacc[v], nacc[v]) > 1e-12f) ap.verts[v].n = glm::normalize(nacc[v]);
-                ap.bmin = glm::vec3(1e9f); ap.bmax = glm::vec3(-1e9f);
-                for (const auto& v : ap.verts) { ap.bmin = glm::min(ap.bmin, v.p); ap.bmax = glm::max(ap.bmax, v.p); }
-                dress_group(ap, "o_concrete");
-                std::vector<CastleMeshGpu> one{ make_mesh_part(ap) };
-                build_mesh_part_blas(one);
-                one[0].xf = one[0].xf_prev = glm::mat4(1.0f);
-                one[0].bmin = o - glm::vec3(18.0f, 1.0f, 18.0f); one[0].bmax = o + glm::vec3(18.0f, 8.0f, 18.0f);
-                sig_dress_.push_back(one[0]);
-            } else
-            {
-                game::LevelMesh ap;
-                const float Xa = (kTowerX + 104.0f - 0.15f - o.x) / std::max(e.x, 0.2f), Xb = 6.0f;
-                const int nx = 16, nw = 8;
-                for (int i = 0; i <= nx; ++i) {
-                    const float X = glm::mix(Xa, Xb, float(i) / float(nx));
-                    const float half = glm::mix(4.6f, 3.6f, glm::clamp((X - Xa) / std::max(2.0f - Xa, 0.5f), 0.0f, 1.0f));
-                    for (int j = 0; j <= nw; ++j) {
-                        const glm::vec3 p = o + ex * X + ny * glm::mix(-half, half, float(j) / float(nw));
-                        const float lift = 0.008f + 0.03f * glm::clamp((Xb - X) / 1.5f, 0.0f, 1.0f);      // (down to the road at its far end)
-                        // (never under the ground as it is drawn there, and never much below the slab's top:
-                        //  what people stand on is the sunk ground beside the slab, not what is seen)
-                        const float gh = world_ground_height(p.x, p.z, rt_.water_level, std::clamp(rt_.terrain_raymarch_octaves, 4, 24));      // (as it is drawn from close by)
-                        const float g = std::max(people_ground(p.x, p.z), gh + std::max(0.0f, raymarch_ground_relief(p.x, p.z, gh, rt_.water_level)));
-                        const float y = std::max(g + lift, kTowerH + 0.065f + 0.04f * glm::clamp((X - Xa) / 1.5f, 0.0f, 1.0f) - 0.005f * (X - Xa));      // (over the drawn road's rounded tip as well)
-                        ap.verts.push_back({ glm::vec3(p.x, y, p.z), glm::vec3(0.0f, 1.0f, 0.0f), p.x / 3.0f, p.z / 3.0f });
-                    }
-                }
-                for (int i = 0; i < nx; ++i) for (int j = 0; j < nw; ++j) {
-                    const uint32_t a = uint32_t(i * (nw + 1) + j), b = a + 1, d = a + uint32_t(nw + 1), c = d + 1;
-                    const bool up = glm::cross(ap.verts[b].p - ap.verts[a].p, ap.verts[d].p - ap.verts[a].p).y > 0.0f;
-                    if (up) ap.idx.insert(ap.idx.end(), { a, b, c, a, c, d }); else ap.idx.insert(ap.idx.end(), { a, c, b, a, d, c });
-                }
-                ap.bmin = glm::vec3(1e9f); ap.bmax = glm::vec3(-1e9f);
-                for (const auto& v : ap.verts) { ap.bmin = glm::min(ap.bmin, v.p); ap.bmax = glm::max(ap.bmax, v.p); }
-                dress_group(ap, "g_asphalt");
-                // (one paving with the road the ground draws up to it: road_tone.h - the gate's own asphalt, a
-                //  lighter scanned set, made a line across the lane under the portal)
-                ap.tex_albedo = ap.tex_normal = kTexAsphalt; ap.tint = kRoadMeshTint; ap.fallback = kRoadMeshTint * 0.25f;
-                std::vector<CastleMeshGpu> one{ make_mesh_part(ap) };
-                build_mesh_part_blas(one);
-                one[0].xf = one[0].xf_prev = glm::mat4(1.0f);
-                one[0].bmin = o - glm::vec3(18.0f, 1.0f, 18.0f); one[0].bmax = o + glm::vec3(18.0f, 8.0f, 18.0f);
-                sig_dress_.push_back(one[0]);
-            }
-        }
-    }
     // THE CORNERS (2026-12-02, the owner: "the exit to the main road nicer"): marker posts round both corners of the
     // mouth, and a parking sign with an arrow before the junction on each side of the highway. (Tried and
     // dropped: a sheet of asphalt over the mouth with rounded corners, as the ramps have - lying on the road the
@@ -309,8 +188,13 @@ void VulkanEngine::signals_setup() {
                 }
             }
             // the signs: 45 m before the junction, on the right-hand verge of each way
-            put(sign_r, jc - d_sb * 45.0f + right_of(d_sb) * (highway::kPaved + 2.2f), d_sb, 0.12f);
-            put(sign_l, jc + d_sb * 45.0f - right_of(d_sb) * (highway::kPaved + 2.2f), -d_sb, 0.12f);
+            // (2026-12-27: before the lanes divide, where the highway begins to widen - and clear of it)
+            for (float s : { -1.0f, 1.0f }) {
+                constexpr float back = hotel_junction::kFull + hotel_junction::kTaper * 0.5f;
+                glm::vec2 t; const float u = cm_u_near(B, jc) + (glm::dot(xz(B.back()) - xz(B.front()), d_sb) > 0.0f ? s : -s) * back;
+                const glm::vec2 c = xz(cm_at(B, u, t)), f = glm::dot(t, d_sb) * -s > 0.0f ? t : -t;
+                put(s < 0.0f ? sign_r : sign_l, c + right_of(f) * (highway::kPaved + hotel_junction::widen(back) + 2.2f), f, 0.12f);
+            }
         }
     }
     if (sig_off()) return;
@@ -444,10 +328,62 @@ void VulkanEngine::signals_setup() {
             gpu(r, "g_sig_r", ped_lamp[0]); gpu(g, "g_sig_g", ped_lamp[1]);
         }
     {
-        static const int kTowerPh[3] = { 0, 0, 1 };
-        auto ti = signal_plan::approaches(jc, d_sb, t_at, t_dir, 1.5f);
-        if (planned) for (int a = 0; a < 3; ++a) ti[size_t(a)] = G.tower.app[a];
-        G.tower_junction = junction("tower", jc, ti, kTowerPh);
+        // THE HOTEL'S JUNCTION (2026-12-27, the owner: "4 lane exit at the hotel, 2 in from 2 directions, same for out; widen the
+        // highway there to 4 lanes, a waiting lane for the exit and a straight lane"): six lanes, a light each - which and when:
+        // engine/signal_plan.h plan_lanes; where the lanes run: engine/hotel_lanes.h. A way's two heads hang over their lanes from
+        // one long mast and show arrows (tools/signal/make_mast.py). Without the junction's record (VIBE_NO_SIDE_MOUTH): no lights.
+        if (planned) {
+            using namespace hotel_junction;
+            const Lanes L = lanes(B, T, jc, places::home().origin("tower", glm::vec3(kTowerX, kTowerH, kTowerZ)), kTowerH + 0.06f);
+            std::vector<CastleMeshGpu> mast, head, lit[3][3];
+            load("assets/signal/mast2.mesh", mast);
+            load("assets/signal/head1.mesh", head);
+            for (int c = 0; c < 3; ++c) for (int w = 0; w < 3; ++w) load((std::string("assets/signal/lamp1_") + "ryg"[c] + "_" + "slr"[w] + ".mesh").c_str(), lit[c][w]);
+            std::optional<glm::vec2> foot[3];
+            bool room = L.ok && !mast.empty() && !head.empty();
+            for (int m = 0; m < 3 && room; ++m) { foot[m] = site(G.tower.app[m].foot, G.tower.app[m].f, right_of(G.tower.app[m].f)); room = foot[m].has_value(); }
+            if (room) {
+                npc::TcJunction J; J.name = "tower"; J.centre = jc; J.box_r = 14.0f; J.n_phase = 3;
+                for (const signal_plan::Lane6& l : hotel.lane) {
+                    npc::TcApproach A; A.name = l.name; A.dir = l.a.f; A.stop = l.a.stop; A.phase = l.phase; A.also = l.also;
+                    A.half = 1.75f; A.keep_clear = l.mast < 2 && l.arrow == signal_plan::Arrow::Straight;
+                    J.app.push_back(A);
+                }
+                // (the three whose way through the middle meets nobody's: npc/traffic_centre.h TcApproach::aside)
+                auto past = [&](const Way& w) { std::vector<glm::vec2> q; for (const glm::vec3& p : w) if (glm::distance(xz(p), jc) < 34.0f) q.push_back(xz(p)); return q; };
+                J.app[1].aside = past(L.in[0]); J.app[3].aside = past(L.north); J.app[5].aside = past(L.out[1]);
+                G.tower_junction = G.centre.add(J);
+                for (size_t a = 0; a < hotel.lane.size(); ++a) {
+                    const signal_plan::Lane6& l = hotel.lane[a];
+                    const glm::vec2 r = right_of(l.a.f), ft = *foot[l.mast], bar = l.a.stop + r * 0.3f + l.a.f * 2.0f;
+                    Sig s; s.junction = G.tower_junction; s.approach = int(a);
+                    s.foot = glm::vec3(ft.x, people_ground(ft.x, ft.y), ft.y);
+                    s.bar = glm::vec3(bar.x, people_ground(bar.x, bar.y), bar.y);
+                    s.yaw = std::atan2(l.a.f.x, -l.a.f.y);
+                    const glm::vec3 fw(l.a.f.x, 0.0f, l.a.f.y), rt(r.x, 0.0f, r.y);
+                    const glm::mat4 M(glm::vec4(rt, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fw, 0.0f), glm::vec4(s.foot, 1.0f));
+                    const glm::mat4 over = M * glm::translate(glm::mat4(1.0f), glm::vec3(glm::dot(l.a.stop - ft, r), 0.0f, 0.0f));
+                    auto at = [&](std::vector<CastleMeshGpu> parts, const glm::mat4& X) {
+                        for (CastleMeshGpu& g : parts) { g.xf = g.xf_prev = X; g.bmin = s.foot - glm::vec3(10.0f, 0.5f, 10.0f); g.bmax = s.foot + glm::vec3(10.0f, 8.0f, 10.0f); }
+                        return parts;
+                    };
+                    std::vector<CastleMeshGpu> pole = at(head, over);
+                    if (a % 2 == 0) {      // (the mast comes with its first head)
+                        for (const CastleMeshGpu& g : at(mast, M)) pole.push_back(g);
+                        world_.aabbs.push_back({ s.foot - glm::vec3(0.18f, 0.0f, 0.18f), s.foot + glm::vec3(0.18f, 7.2f, 0.18f) });
+                    }
+                    sig_pole_.push_back(std::move(pole));
+                    const int w = l.arrow == signal_plan::Arrow::Left ? 1 : l.arrow == signal_plan::Arrow::Right ? 2 : 0;
+                    for (int c = 0; c < 3; ++c) sig_lamp_.push_back(at(lit[c][w], over));
+                    log::infof("[signals] tower: a light at (%.0f, %.1f, %.0f) for the lane %s, its stop line at (%.0f, %.0f)", s.foot.x, s.foot.y, s.foot.z, l.name, l.a.stop.x, l.a.stop.y);
+                    srv_world().lights.push_back({ s.foot, s.bar, s.yaw, s.junction, s.approach, false });
+                    G.sigs.push_back(std::move(s));
+                }
+                if (paint_lines)
+                    for (paint::Item& it : markings(B, T, L, hotel, places::home().origin("tower", glm::vec3(kTowerX, kTowerH, kTowerZ)), [&](float x, float z) { return people_ground(x, z); }))
+                        stop_paint.push_back(std::move(it));
+            } else log::warnf("[signals] tower: no lanes, no models or no room for a mast - no lights");
+        }
         // THE CROSSING OVER THE TOWER ROAD'S MOUTH (2026-12-11: the pavements' dropped kerbs - engine/road_walk.h; the plan:
         // engine/signal_plan.h): its zebra is paint, a walkers' head stands behind each kerb, and it is a crossing of this
         // junction (crossings.cpp, signals_tower_crossing): the walkers go with the highway's green, a car turning in gives way.

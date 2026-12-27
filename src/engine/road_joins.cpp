@@ -53,6 +53,7 @@ std::vector<Join> table(const Net& net) {
         case Junction::kDirtMouth: out.push_back(make("quarry_mouth", edge, y, w, "ground", "dirt")); break;
         case Junction::kSideMouth: out.push_back(make((who.empty() ? "side" + std::to_string(r) : who) + "_mouth", edge, y, w, "ground", "ground")); break;
         case Junction::kBay:
+            if (!J.bus_bay()) break;      // (lanes added at a junction: the asphalt's own edge, no join)
             // (hs[0] / hs[1]: where along v the bay of the +u / -u side has its middle)
             out.push_back(make("bus_bay_a", J.j + w * highway::kPaved + v * J.hs[0], nan, w, "ground", "ground"));
             out.push_back(make("bus_bay_b", J.j - w * highway::kPaved + v * J.hs[1], nan, -w, "ground", "ground"));

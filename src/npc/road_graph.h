@@ -38,6 +38,9 @@ public:
         bool  oneway = false;          // only in the order of its points (a ramp)
         float lane = 1.8f;             // metres from the middle to the right-hand lane's middle
         float half_w = 3.0f;           // the asphalt's half width (m): where a road can be met, the check
+        // NOT A ROAD BUT A WAY (2026-12-27, the hotel's junction): how one drives through a junction with several lanes each way,
+        // from one road's lane to another's. A route that has both its ends on its way takes these points between them (lane_points).
+        bool  way = false;
     };
     struct Node { glm::vec3 p{0.0f}; int line = -1; float lane = 1.8f; };
 
@@ -85,6 +88,8 @@ private:
     std::vector<Node> nodes_;
     std::vector<std::vector<Edge>> adj_;
     std::vector<Ln> lines_;
+    std::vector<std::vector<glm::vec3>> ways_;         // (LineIn::way)
+    void take_ways(std::vector<glm::vec3>& lane) const;
     int joins_ = 0, turns_ = 0;
     std::string join_log_;
     mutable int routes_ = 0, no_route_ = 0, backwards_ = 0;

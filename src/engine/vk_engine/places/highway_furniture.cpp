@@ -392,7 +392,7 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
     };
     in.points["bus_stop"] = bus_stop_hints(wl);
     for (const highway::BusPlace& b : highway::bus_places()) in.points["bus_stop"].push_back(b.at);      // (the packages' stops: place_roads.h `busstop`)
-    for (const highway::Junction& jn : highway::junctions()) if (jn.on && jn.kind == highway::Junction::kBay) in.points["bus_bay"].push_back(jn.j);      // (its paving reaches further: no sign's foot along it)
+    for (const highway::Junction& jn : highway::junctions()) if (jn.bus_bay()) in.points["bus_bay"].push_back(jn.j);      // (its paving reaches further: no sign's foot along it)
     // (a bridge: at the point, or within two points of it either way - the foot stands 7 m to the side)
     in.on_span = [&in](int r, int i) {
         const std::vector<glm::vec3>& P = in.roads[size_t(r)].p;
@@ -403,6 +403,7 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
         }
         return false;
     };
+    in.widen = [](glm::vec2 p) { return highway::bay_widen(p.x, p.y); };      // (lanes added at a junction: a sign stands that much further out)
     in.land = [wl](float x, float z) { return world_ground_height_natural(x, z, wl, 9); };
     for (const highway::Junction& jn : highway::junctions()) if (jn.on && jn.kind == highway::Junction::kMouth) in.keep_clear.push_back(glm::vec3(jn.j.x + jn.w.x * 14.0f, jn.j.y + jn.w.y * 14.0f, 20.0f));
     in.keep_clear.push_back(glm::vec3(kStationX + 42.7f, kStationZ, 24.0f));           // (the service station's way in: terrain.h)
@@ -637,6 +638,7 @@ void make_stations(glm::vec3 base, float wl) {
     for (const highway::Junction& jn : highway::junctions()) {
         if (!jn.on || jn.kind == highway::Junction::kGap || jn.kind == highway::Junction::kEnd) continue;
         if (jn.kind == highway::Junction::kBay) {
+            if (!jn.bus_bay()) continue;      // (lanes added at a junction of the south highway: no kerb, no platform)
             // (no rail, lamp or reflector post along the bay, taper to taper: 40 m either way of its middle)
             Bay b; b.J = jn; float bd = 1e30f;
             for (size_t i = 0; i < g_st.size(); ++i) { const glm::vec2 r = glm::vec2(g_st[i].p.x, g_st[i].p.z) - jn.j; if (glm::dot(r, r) < bd) { bd = glm::dot(r, r); b.station = int(i); } }

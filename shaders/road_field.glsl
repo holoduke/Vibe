@@ -186,7 +186,7 @@ bool rm_jn_surf_in(int r, vec2 uv) {
     if (uv.x <= -8.0 || uv.x >= (kd == 2 ? 12.0 : rm_jn_sq(kd) ? 22.0 : 43.5) || abs(uv.y) >= (rm_jn_sq(kd) ? 16.0 : 24.0)) return false;
     // Both the asphalt distance and the markings must pick the arm on this side.
     // A single T still reconstructs the main road across its entire width.
-    return kd != 5 || uv.x >= -0.02 || scene.hw_jn[4 * r + 3].w == 0.0;
+    return kd != 5 || uv.x >= -0.02 || scene.hw_jn[4 * r + 3].w <= 0.0;
 }
 
 // Metres from the highway's centre line: the field's distance - not in the side road's corridor
@@ -227,7 +227,7 @@ float rm_jn_ad(int r, vec2 uv, float xh) {
 // paving's edge, 8 = the verge's): the field's distance, and at a junction the two roads
 // and the rounded corners between them. d: rm_hw_dh's distance here.
 float rm_hw_ad(vec2 wp, float d) {
-    float ad = rm_bay_ad(abs(d), rm_bay_w(wp));
+    float ad = abs(d);
     for (int r = 0; r < RM_JN_MAX; ++r) {
         int kd6 = rm_jn_kind(r);
         if (kd6 == 0) break;
@@ -265,7 +265,9 @@ float rm_hw_ad(vec2 wp, float d) {
         if (rm_jn_sq(rm_jn_kind(r))) { ad = rm_jn_ad(r, uv, rm_jn_xh(r, uv, d)); continue; }
         ad = min(ad, rm_jn_ad(r, uv, rm_jn_xh(r, uv, d)));
     }
-    return ad;
+    // (a bay LAST, as highway.cpp distance(): the lanes added at a junction - highway.h kTagLanes - widen its corners and the
+    //  side road with the highway; a bus bay lies clear of every junction, there the order is the same)
+    return rm_bay_ad(ad, rm_bay_w(wp));
 }
 // The surface at a junction: whose asphalt this is, and the paint that belongs to the junction.
 // In: d, s, wk as the field has them (the highway's, round a junction). Out: the same of the
@@ -285,20 +287,9 @@ float g_hw_apron = -1.0, g_hw_spill = 0.0;
 // mouth a sixth brighter than the road it leaves (the launch site's).
 float g_hw_dust = 1.0;
 float g_hw_bay = 0.0;
-void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout float wk, out vec2 mk) {
+void rm_hw_jn_roads(vec2 wp, float t, inout float d, inout float s, inout float wk, out vec2 mk) {
     mk = vec2(1.0, 0.0);
     g_hw_apron = -1.0; g_hw_spill = 0.0; g_hw_dust = 1.0;
-    {   // a bus bay (kind 4): the paving runs on outward; the edge line in dashes along it, a line along its kerb
-        float bw = rm_bay_w(wp);
-        g_hw_bay = bw;
-        if (bw > 0.0 && wk > 0.9) {
-            float adp = rm_bay_ad(abs(d), bw), pw = max(t * 0.0022, 0.01);
-            float dash = clamp((0.25 - abs(fract(s * 0.5) - 0.5)) * 2.0 / pw + 0.5, 0.0, 1.0);        // (1 m of every 2)
-            mk.x = mix(1.0, dash, smoothstep(0.05, 0.25, bw));
-            mk.y = clamp((0.06 - abs(adp - 5.28)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.12 / pw) * smoothstep(0.25, 0.6, bw) * step(5.6, abs(d));
-            d = sign(d) * adp;
-        }
-    }
     for (int r = 0; r < RM_JN_MAX; ++r) {
     int kind = rm_jn_kind(r);
     if (kind == 0) break;
@@ -333,7 +324,9 @@ void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout floa
             d = uv.y / k; s = scene.hw_jn[4 * r + 2].z + u; wk = k;
             // (its edge lines end short of the give-way dashes - they ran through them to the highway's edge -, and its
             //  edge dust comes in beyond the mouth: it began there in a hard wedge)
-            mk = vec2(clamp((u - 7.1) / pw + 0.5, 0.0, 1.0), gw); g_hw_dust = smoothstep(6.0, 14.0, u); return;
+            // (a junction with several lanes each way, [3].w < 0: no paint before the stop lines - signals.cpp lays what there is)
+            mk = scene.hw_jn[4 * r + 3].w < 0.0 && u < 21.2 ? vec2(-1.0, 0.0) : vec2(clamp((u - 7.1) / pw + 0.5, 0.0, 1.0), gw);
+            g_hw_dust = smoothstep(6.0, 14.0, u); return;
         }
     }
     if (kind == 3) {
@@ -354,7 +347,9 @@ void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout floa
         float uc = u - 0.5 * scene.hw_jn[4 * r + 2].w * uv.y * uv.y;
         d = mix(scene.hw_jn[4 * r + 1].w * uc / kmq, d, wf); s = mix(scene.hw_jn[4 * r + 2].x + scene.hw_jn[4 * r + 2].y * uv.y, s, wf); wk = kmq;
         // Leave the central box clear of through-road lines, including the edge dashes.
-        if (kind == 5 && av < scene.hw_jn[4 * r + 3].w) { g_hw_dust = 0.0; mk = vec2(-1.0, 0.0); return; }
+        // ([3].w < 0, highway.h kTagLanes: a junction with several lanes each way - the whole box is clear, stop line to stop line)
+        float cw = scene.hw_jn[4 * r + 3].w;
+        if (kind == 5 && (cw < 0.0 || av < cw)) { g_hw_dust = cw < 0.0 ? smoothstep(10.0, 16.0, av) : 0.0; mk = vec2(-1.0, 0.0); return; }
         if (u > 0.0) g_hw_dust = smoothstep(5.5 * k + 1.0, 5.5 * k + 4.0, av);      // (no edge dust in the mouth)
         if (u > 0.0 && u < 5.5 * kmq) {                        // (the highway's edge line: broken across the mouth; no stop line)
             float in_m = clamp((5.5 * k + rm_jn_rr(r) - av) / pw + 0.5, 0.0, 1.0);
@@ -377,6 +372,22 @@ void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout floa
         return;
     }
     if (kind == 1 && av < 12.0) { d = uv.y / k; s = scene.hw_jn[4 * r + 1].z + u; wk = k; g_hw_dust = 1.0; return; }      // (the lane's own surface from here: its own edges, its own dust)
+    }
+}
+// ... and a bay over it (kind 4: a bus bay, or the lanes added at a junction): the paving runs on outward; the edge line in
+// dashes along it, a line along its outer edge. After the junctions: at one, the road whose surface this is is widened.
+void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout float wk, out vec2 mk) {
+    rm_hw_jn_roads(wp, t, d, s, wk, mk);
+    float bw = rm_bay_w(wp);
+    g_hw_bay = bw;
+    if (bw > 0.0 && wk > 0.9) {
+        float adp = rm_bay_ad(abs(d), bw), pw = max(t * 0.0022, 0.01);
+        float dash = clamp((0.25 - abs(fract(s * 0.5) - 0.5)) * 2.0 / pw + 0.5, 0.0, 1.0);        // (1 m of every 2)
+        if (mk.x >= 0.0) {
+            mk.x = min(mk.x, mix(1.0, dash, smoothstep(0.05, 0.25, bw)));
+            mk.y = max(mk.y, clamp((0.06 - abs(adp - 5.28)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.12 / pw) * smoothstep(0.25, 0.6, bw) * step(5.6, abs(d)));
+        }
+        d = sign(d) * adp;
     }
 }
 

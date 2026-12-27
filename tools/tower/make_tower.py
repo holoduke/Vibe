@@ -321,6 +321,7 @@ def podium():
 
 # ------------------------------------------------------------------ the plaza and the car park
 CPX0, CPX1, CPY0, CPY1 = 4.0, 104.0, -70.0, 70.0
+GATE_HALF = 19.7      # its kerb is open this far either side of the axis: the gate plaza (tools/tower/make_gate_plaza.py OPEN)
 
 
 def mast(x, y, h=9.0):
@@ -356,7 +357,7 @@ def site():
     # the car park: asphalt, a kerb round it, six double rows of bays (5 x 2.5 m), aisles of 7 m
     box('g_asphalt', (CPX0, CPY0, DEEP), (CPX1, CPY1, ASPH))
     PADS.append((CPX0, CPY0, CPX1, CPY1, ASPH, ASPH))
-    for (a, b) in (((CPX0, CPY0 - 0.3), (CPX1, CPY0)), ((CPX0, CPY1), (CPX1, CPY1 + 0.3)), ((CPX1, CPY0), (CPX1 + 0.3, -5.0)), ((CPX1, 5.0), (CPX1 + 0.3, CPY1))):
+    for (a, b) in (((CPX0, CPY0 - 0.3), (CPX1, CPY0)), ((CPX0, CPY1), (CPX1, CPY1 + 0.3)), ((CPX1, CPY0), (CPX1 + 0.3, -GATE_HALF)), ((CPX1, GATE_HALF), (CPX1 + 0.3, CPY1))):
         box('g_kerb', (a[0], a[1], DEEP), (b[0], b[1], ASPH + 0.14), col=True)
     parking_uv(G['g_asphalt'])
     paint_atlas(os.path.join(OUT,'parking.png'))

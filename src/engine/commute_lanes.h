@@ -118,24 +118,13 @@ inline float cm_worst_turn(const std::vector<glm::vec3>& L, glm::vec3* at = null
 }
 inline float cm_len(const std::vector<glm::vec3>& p) { float l = 0.0f; for (size_t i = 1; i < p.size(); ++i) l += glm::distance(p[i], p[i - 1]); return l; }
 
-// THE TOWER'S T: the turn in (a right turn off the main road's lane `sb` into the side road's lane in) and the turn out
-// (a left turn from the lane out onto `nb`, across `sb`). j: the side road's first point.
-struct CmTurns { std::vector<glm::vec3> in, out; };
-inline CmTurns cm_t_turns(const std::vector<glm::vec3>& sb, const std::vector<glm::vec3>& nb, const std::vector<glm::vec3>& tin, const std::vector<glm::vec3>& tout, glm::vec2 j) {
-    const float us = cm_u_near(sb, j), un = cm_u_near(nb, j), tl = cm_len(tout);
-    CmTurns T;
-    T.in = cm_corner(sb, tin, true, 7.0f, 7.0f); T.out = cm_corner(tout, nb, false, 12.0f, 12.0f);
-    if (T.in.empty()) T.in = cm_join(sb, std::max(us - 16.0f, 0.0f), tin, 9.0f);
-    if (T.out.empty()) T.out = cm_join(tout, std::max(tl - 5.0f, 0.0f), nb, un + 16.0f);
-    return T;
-}
 // THE TURNS AT A SIDE ROAD'S MOUTH: `near_l` is the public road's lane on the side the road leaves it, `far_l` the
 // other; `in` / `out` the side road's lanes; j its end on the public road. In the order right-in, left-in, right-out,
 // left-out. (The two turns in end 6 m apart on the lane in, the two out begin 6 m apart on the lane out: a lane's end
 // joins the NEAREST lane - npc/commute.cpp find_join - and two turns ending at one point joined each other's end.)
 struct CmMouth { std::vector<glm::vec3> right_in, left_in, right_out, left_out; };
 // `corner` (2026-12-11, Shoreside's mouth): each turn a curve CORNERED where the two lanes' lines meet (cm_corner, as the
-// tower's T) - the connectors below, from 14 m before the mouth to 9 m into the side road, cut the inner corner: the
+// tower's T had) - the connectors below, from 14 m before the mouth to 9 m into the side road, cut the inner corner: the
 // right turns ran 0.7 m outside the asphalt over the verge (tests/test_signal_plan.cpp measures it). The right turns
 // 7 m either side of the corner, the left turns 12 m on the public road and 17 m on the side road - so the two turns
 // in still end, and the two out still begin, 6 m apart. Without it (the shopping centre's mouths, whose model's

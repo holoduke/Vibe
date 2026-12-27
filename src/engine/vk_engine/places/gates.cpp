@@ -4,7 +4,7 @@
 //
 //   THE RULES    npc/gate.h: one barrier is one boom across one lane - down until a vehicle stands before
 //                it, a check, up, down behind it. A lock is two of them with a bay between.
-//   WHERE        the tower's car park (signals.cpp places its gate: a ticket boom each way - quick, and it
+//   WHERE        the tower's gate plaza (engine/hotel_junction.h: four ticket booms each way - quick, and each
 //                stays up for the next car that waits), the launch site (rocket.cpp place_parking: its
 //                guards look every car over), the airbase (the booms on its island, and before them THE
 //                SCANNER: a first boom, a bay under an arch, the second boom - one car at a time stands
@@ -25,6 +25,7 @@
 #include "engine/gpu_particles.h"
 #include "engine/airfield.h"
 #include "engine/highway.h"
+#include "engine/hotel_junction.h"
 #include "engine/northbank_parking.h"
 #include "engine/world_places.h"
 #include "engine/power_station.h"
@@ -135,9 +136,29 @@ void VulkanEngine::gates_setup() {
             add(s > 0.0f ? in_name : out_name, g, H, glm::vec3(M * glm::vec4(3.9f, 1.14f, -s * 3.85f, 1.0f)), "assets/signal/boom.mesh");
         }
     };
-    if (!G.tower && tower_gate_ != glm::vec3(0.0f)) {
+    if (!G.tower) {
+        // THE HOTEL'S PLAZA (2026-12-27, the owner: "a larger entry and exit gate area with more gates, 4 a direction; entry to the
+        // right, exit to the left"): four lanes in, north of its axis, four out - engine/hotel_junction.h; the islands, booths and
+        // the roof are the package tower_gate (tools/tower/make_gate_plaza.py). Ticket booms: quick, and up for the next car.
         G.tower = true;
-        pair("the car park, in", "the car park, out", tower_gate_, tower_gate_dir_, 0.8f, true);
+        if (places::home().find("tower_gate")) {
+            using namespace hotel_junction;
+            const glm::vec3 o = places::home().origin("tower", glm::vec3(kTowerX, kTowerH, kTowerZ));
+            static const char* in_name[kGates] = { "the hotel, in 1", "the hotel, in 2", "the hotel, in 3", "the hotel, in 4" };
+            static const char* out_name[kGates] = { "the hotel, out 1", "the hotel, out 2", "the hotel, out 3", "the hotel, out 4" };
+            for (float s : { 1.0f, -1.0f }) for (int g = 0; g < kGates; ++g) {
+                npc::GateBarrier b;
+                const float X = s > 0.0f ? kGateIn : kGateOut, Y = s * lane_y(g);
+                b.at = glm::vec2(o.x + X, o.z - Y);
+                b.dir = glm::vec2(-s, 0.0f);
+                b.half_w = kLanePitch * 0.5f; b.check_s = s > 0.0f ? 0.8f : npc::kGateOutCheckS; b.tailgate = true;
+                // (the hinge on the island at the driver's left, where the booth stands: the boom lies across the lane from there)
+                const float hy = Y - s * (kLaneHalf + kHinge), gy = people_ground(o.x + X, o.z - hy);
+                glm::mat4 H = glm::translate(glm::mat4(1.0f), glm::vec3(o.x + X, gy + 0.95f, o.z - hy));
+                if (s > 0.0f) H = H * glm::rotate(glm::mat4(1.0f), kPi, glm::vec3(0.0f, 1.0f, 0.0f));
+                add(s > 0.0f ? in_name[g] : out_name[g], b, H, glm::vec3(o.x + X, gy + 1.14f, o.z - hy + s * 0.3f), "assets/signal/boom.mesh");
+            }
+        }
     }
     if (!G.site && launch_gate_ != glm::vec3(0.0f)) {
         G.site = true;

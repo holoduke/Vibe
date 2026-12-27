@@ -13,6 +13,16 @@ namespace {
 constexpr float kZone = 90.0f;      // how far up an approach it looks for the queue
 constexpr float kSirenZone = 160.0f;
 constexpr float kClose = 40.0f;     // "somebody is coming"
+// (within a lane's half width of a line of points)
+bool on_way(const std::vector<glm::vec2>& P, glm::vec2 q) {
+    for (size_t i = 1; i < P.size(); ++i) {
+        const glm::vec2 ab = P[i] - P[i - 1];
+        const float t = std::clamp(glm::dot(q - P[i - 1], ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+        const glm::vec2 d = q - (P[i - 1] + ab * t);
+        if (glm::dot(d, d) < 1.5f * 1.5f) return true;
+    }
+    return false;
+}
 bool is_vehicle(const VBox& b) {
     const VSys s = vs_sys(b.key);
     return s != VSys::None && s != VSys::Walker && s != VSys::People && s != VSys::Hazard && !(b.flags & kVsPerson);
@@ -25,8 +35,9 @@ void TrafficCentre::measure(TcJunction& J, const VehicleSpace& V, float dt) {
     bool box_stands = false;
     near.clear();
     V.around(J.centre, J.box_r + 8.0f, near);
+    auto beside = [&](glm::vec2 q) { for (const TcApproach& A : J.app) if (!A.aside.empty() && on_way(A.aside, q)) return true; return false; };
     for (const VBox* b : near)
-        if (is_vehicle(*b) && !(b->flags & kVsParked) && glm::distance(b->c, J.centre) < J.box_r) { ++J.box; if (glm::length(b->vel) < 1.0f) { box_stands = true; J.box_dir = b->fwd(); } }
+        if (is_vehicle(*b) && !(b->flags & kVsParked) && glm::distance(b->c, J.centre) < J.box_r && !beside(b->c)) { ++J.box; if (glm::length(b->vel) < 1.0f) { box_stands = true; J.box_dir = b->fwd(); } }
     J.box_stand = (box_stands && J.stage == 0) ? J.box_stand + dt : 0.0f;
     for (TcApproach& A : J.app) {
         const glm::vec2 right(-A.dir.y, A.dir.x);
@@ -80,6 +91,12 @@ void TrafficCentre::measure(TcJunction& J, const VehicleSpace& V, float dt) {
     }
 }
 
+// (green in every phase: nothing at this junction depends on who comes there)
+static bool free_way(const TcJunction& J, const TcApproach& A) {
+    for (int p = 0; p < J.n_phase; ++p) if (!TrafficCentre::green_in(A, p)) return false;
+    return true;
+}
+
 void TrafficCentre::tick(float dt, const VehicleSpace& V) {
     for (TcJunction& J : j_) {
         measure(J, V, dt);
@@ -99,7 +116,7 @@ void TrafficCentre::tick(float dt, const VehicleSpace& V) {
             const bool g = green_in(A, J.phase);
             if (!g) queue[size_t(A.phase)] += A.queued + ((A.present && A.queued == 0) ? 1 : 0);
             if (A.siren && siren < 0) siren = g ? J.phase : A.phase;
-            if (g && A.present) cur_present = true;
+            if (g && A.present && (A.aside.empty() || (A.phase == J.phase && !free_way(J, A)))) cur_present = true;
             // (THE PROTECTED TURN: its lane stands at green - somebody at its head waits to turn across the oncoming traffic -
             //  or he stands in the middle: its own phase is called, in which the oncoming way has red)
             if (g && J.stage == 0 && A.turn >= 0 && A.turn < J.n_phase && A.turn != J.phase && (A.blocked > kTurnCall || (J.box_stand > kTurnCall && int(a) == box_turner))) { queue[size_t(A.turn)] += std::max(A.queued, 1); turn_call = A.turn; }
@@ -137,14 +154,14 @@ void TrafficCentre::tick(float dt, const VehicleSpace& V) {
         } else {
             // (a way that keeps its green into the next phase drives on through the middle: no waiting for it to be empty)
             bool keeps = false;
-            for (const TcApproach& A : J.app) if (green_in(A, J.phase) && green_in(A, J.next)) keeps = true;
+            for (const TcApproach& A : J.app) if (A.aside.empty() && green_in(A, J.phase) && green_in(A, J.next)) keeps = true;
             if (J.t >= kAllRed && (((J.box == 0 || keeps) && J.walkers == 0) || J.t >= kBoxWait)) {
                 if (J.t > kAllRed + 1.0f) ++J.n_box;      // (it waited for the middle to clear)
                 J.phase = J.next; J.stage = 0; J.t = 0.0f; J.gap = 0.0f; ++J.n_green;
                 // (the LONGEST of its lanes: they drive off side by side. The sum of the main road's two ways, 7 + 10, made a green of 45 s
                 //  where 30 clears both, and whoever came to the side road's red light a moment too late stood 50 s - 2026-12-26)
                 int lane = 0;
-                for (const TcApproach& A : J.app) if (green_in(A, J.phase)) lane = std::max(lane, A.queued);
+                for (const TcApproach& A : J.app) if (green_in(A, J.phase) && !free_way(J, A)) lane = std::max(lane, A.queued);
                 J.max_green = std::clamp(8.0f + 2.2f * float(lane), 10.0f, kMaxGreen);
                 { bool own = false; for (const TcApproach& A : J.app) if (A.phase == J.phase) own = true; if (!own) J.max_green = kTurnGreen; }      // (a turn's phase: short)
                 if (J.max_green > 30.0f) ++J.n_long;

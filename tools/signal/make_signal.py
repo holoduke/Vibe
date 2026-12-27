@@ -87,7 +87,7 @@ def cyl(g, p0, p1, r, seg=14, caps=True):
 
 
 def write(name):
-    with open(os.path.join(OUT, name), 'w') as f:
+    with open(os.path.join(OUT, name), 'w', newline='\n') as f:
         for g, v in G.items():
             f.write('mesh %s %d\n' % (g, len(v) // 3))
             for p, n, uv in v:

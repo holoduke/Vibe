@@ -203,7 +203,7 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::Le
                      : rr.name == "quarry_road" ? highway::quarry_road_line() : highway::road_line(rr.name);
         if (li < 0) continue;
         std::vector<glm::vec2> road;
-        const std::vector<glm::vec3> pts = li == highway::tower_road_line() ? highway::tower_road_to_gate() : highway::line_points(li);      // (the tower's: to its gate)
+        const std::vector<glm::vec3>& pts = highway::line_points(li);
         for (const glm::vec3& p : pts) road.push_back(glm::vec2(p.x, p.z));
         road_walk::Mouth M;
         for (const highway::Junction& J : highway::junctions())
@@ -211,6 +211,7 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::Le
                 M.on = true; M.j = J.j; M.w = J.w; M.half = highway::kPaved * J.k; M.main_half = highway::kPaved * J.km; M.r = J.flare > 0.0f ? J.flare : highway::kJnFlare;
             }
         M.half = highway::kPaved * highway::line_width(li);
+        if (M.on) { const float w = highway::bay_widen(M.j.x, M.j.y); M.half += w; M.main_half += w; M.r -= w; }      // (lanes added at its junction: highway.h kTagLanes)
         ++n_roads;
         for (const road_walk::Kerb& K : road_walk::kerbs(road, M.half, M)) {
             // per point: the kerb's foot, the footway's outer edge (away from the asphalt), their heights
