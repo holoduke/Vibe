@@ -109,5 +109,5 @@ sub fix {
     }
     unlink glob "$b/fix_*.obj";
 }
-my %has; sub engine_has { my $w = shift; if (!%has) { my $m = mask(rd($H)); $has{$1} = 1 while $m =~ /\b([A-Za-z_]\w*)\b/g } $has{$w} }
+my %has; sub engine_has { my $w = shift; if (!%has) { my $m = mask(rd($H)); 1 while $m =~ s{\([^()]*\)}{ }g; $has{$1} = 1 while $m =~ /\b([A-Za-z_]\w*)\b/g } $has{$w} }
 my %own; sub owner { if (!%own) { for my $h (glob "src/engine/vk_engine/systems/*.h") { my $t = rd($h); my ($n) = $t =~ /using (\w+) = VulkanEngine::Sys</ or next; my $m = mask($t); (my $inc = $h) =~ s{^src/}{}; while ($m =~ /\b([a-z]\w*)\s*\(/g) { $own{$1} = [$n, $inc] } } } $own{$_[0]} }

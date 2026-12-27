@@ -1685,7 +1685,6 @@ private:
     std::vector<WaterDrop>   water_drops_;
     std::vector<WaterSplash> water_splashes_;
     float water_lens_y_ = 0.0f;                           // ... at this frame's eye, asked once (descriptors.cpp): the line on the lens
-    void  fireflies_tick(float dt);                                    // (warm evenings, woods and river: places/fireflies.cpp)
     bool  player_swimming_ = false;
     // Environment driver (environment.cpp): day / night clock + weather.
     struct EnvBase {

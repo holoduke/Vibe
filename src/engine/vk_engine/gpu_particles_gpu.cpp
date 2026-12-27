@@ -309,7 +309,7 @@ void SmokeSys::gpu_particles_update(VkCommandBuffer cmd) {
         }
     }
     gpup::tick_fires(dt);
-    eng.fireflies_tick(dt);       // (places/fireflies.cpp)
+    eng.sys<TownLifeSys>().fireflies_tick(dt);       // (places/fireflies.cpp)
     eng.sys<TownLifeSys>().camp_fires_tick(dt);      // (the hikers' camps: places/camp_fire.cpp)
 
     // ---- this frame's requests
