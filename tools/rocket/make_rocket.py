@@ -6,7 +6,7 @@
 #                pad_kit.py (the apron's rim, flame deflector, tank farm, pipe rack, deluge ring,
 #                cabinets, hydrants) (origin: pad centre at ground level)
 #   site.col     the ground equipment's colliders
-#   house.mesh   (assets/places/control_house) the control house with the launch button (origin: floor centre at ground level)
+#   house.mesh   (levels/city/places/control_house) the control house with the launch button (origin: floor centre at ground level)
 #   hull.png / hull_h.png, concrete.png / concrete_h.png   colour + height (the game derives the
 #                normal maps from the heights)
 #   rocket.blend the same geometry as Blender objects, to look at

@@ -1,8 +1,8 @@
 // THE NUCLEAR POWER STATION's behaviour in the game (2026-12-06; a place package since 2026-12-09). The station itself
 // - its model, the far model its author made, colliders, floodlights, the lamps under roofs, roofs, the paving as a
-// pad, its materials - is DATA: assets/places/power_station/ (place.pkg; made by tools/power/make_station.py),
+// pad, its materials - is DATA: levels/city/places/power_station/ (place.pkg; made by tools/power/make_station.py),
 // streamed by the one loader of all packages (package_stream.cpp). Where it stands: the place `power_station` of
-// assets/world/home.places (its terrace) and engine/power_station.h; its road: engine/highway.cpp build_power_road;
+// levels/city/world/home.places (its terrace) and engine/power_station.h; its road: engine/highway.cpp build_power_road;
 // its gate's booms: gates.cpp; the lines that leave it: power_lines.cpp.
 //
 // What is left here is found by the place's id:
@@ -14,7 +14,7 @@
 //                      from far, and the lines' wires (power_lines.cpp)
 // Its people are the NPC world's: the package's station.nav is an added site (npc_world.cpp); its "guard" spots
 // are soldiers with rifles, as at the airfield's gate.
-// kPMats / power_dress below dress the LINES' towers (assets/power/pylons.mesh); the station's materials are its manifest's.
+// kPMats / power_dress below dress the LINES' towers (levels/city/power/pylons.mesh); the station's materials are its manifest's.
 //
 // Hooks: VIBE_NO_POWER=1 (no road, lines, steam, people; the model goes with VIBE_NO_PLACE=power_station),
 // VIBE_LOG_POWER=1 (the lines' towers, what the wires cost; the station's streaming: VIBE_LOG_PLACE=power_station),
@@ -132,7 +132,7 @@ void PowerStationSys::power_init() {
     if (p_off() || eng.power_) return;
     eng.power_ = new PowerState();
     PowerState& P = *eng.power_;
-    P.base = places::home().origin("power_station");      // (assets/world/home.places)
+    P.base = places::home().origin("power_station");      // (levels/city/world/home.places)
     const glm::vec3 b = P.base;
     place_package::records();     // (the packages are mounted: pkg:power_station/)
     const res::Blob blob = res::read("pkg:power_station/station.col");

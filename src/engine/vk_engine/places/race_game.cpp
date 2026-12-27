@@ -392,7 +392,7 @@ bool minigame_circle(glm::vec2& xz, std::string& name, bool& open_now, int index
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// THE CIRCLE'S RING AND THE PIT are the place package `race_pit` (assets/places/race_pit; 2026-12-13): its model, its
+// THE CIRCLE'S RING AND THE PIT are the place package `race_pit` (levels/city/places/race_pit; 2026-12-13): its model, its
 // colliders and its lamps are streamed by the one loader (package_stream.cpp). They were built here at every start -
 // the ring laid on the ground, the pit piece turned along the pit lane - and that code is now the author's tool
 // (tools/place_pkg/author_main.cpp `race_pit`), which writes the piece's frame and the game's spots into the sidecar

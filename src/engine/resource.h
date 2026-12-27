@@ -64,9 +64,11 @@ void set_worker_wrap(std::function<void(const std::function<void()>&)> wrap);
 void set_root(std::string_view scheme, const std::string& dir);
 
 // THE LEVEL (2026-12-27, the owner: "can we put all our city in a separate location, so we can load it"). Everything of the hand-made city is
-// found under one root: its data (world/), its places (places/), its story (story/). "" = in assets/, as shipped; "none" = there is no level, the
-// planet alone; else a folder with these three in it. Said by world_sources.txt (`level <folder>`) or VIBE_LEVEL before anything is read.
+// found under one root, levels/city: its data (world/), its places (places/), its story (story/) and what else only it uses. Its level.txt says which
+// folders it brings (`has world places story church ...`); the rest of asset: is the game's. set_level: "" = the game's own, "none" = there is no level,
+// the planet alone; else another folder. Said by world_sources.txt (`level <folder>`) or VIBE_LEVEL before anything is read.
 // A file of it is asked for by its old name - `asset:world/home.places`, `assets/places/tower/x.png` - and where() says where it is.
+inline constexpr const char* kLevel = "levels/city";
 void set_level(const std::string& dir);
 std::string level_root();
 bool no_level();

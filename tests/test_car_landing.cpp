@@ -335,7 +335,7 @@ Result jump(const char* dir, const std::vector<glm::vec2>& prof, float kmh, bool
 }
 
 // ---- the jumps (z decreasing; the lip at z = 0)
-// THE KICKER of the race track (assets/world/home.track: 1.0 m over 9 m, on the drop's 12 - 14 % down slope)
+// THE KICKER of the race track (levels/city/world/home.track: 1.0 m over 9 m, on the drop's 12 - 14 % down slope)
 std::vector<glm::vec2> kicker() {
     const float s = 0.13f;      // (the drop's grade)
     return { { 9.0f, 0.0f + 9.0f * s - 1.0f + 0.0f }, { 0.0f, 0.0f }, { -0.01f, -1.0f }, { -120.0f, -1.0f - 120.0f * s } };

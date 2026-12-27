@@ -1,0 +1,7 @@
+# THE CITY: the hand-made level, everything that is only its own (src/engine/resource.h "THE LEVEL"; docs/systems/places.md "The level").
+# The game asks for a file by its name under asset: - asset:world/home.places - and looks here for the folders named below, in assets/ for the rest.
+# Without this folder, or with VIBE_LEVEL=none, the game starts on the planet alone.
+title The city
+has world places story regions                          # the land and the roads, the places, the storyline, the ground shaped by hand
+has church doors office shop gasstation works signs     # its buildings' models and textures
+has airfield power signal track trails outdoor          # the airfield, the power lines, the lights and gates, the race track, the paths, yachts, balloons and birds

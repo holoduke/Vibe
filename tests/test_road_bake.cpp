@@ -1,5 +1,5 @@
 // THE ROAD NETWORK AS A FILE (engine/highway_roadnet.h; docs/ARCHITECTURE.md "Highways as data: the bake").
-// The game reads assets/world/home.roadnet instead of searching the roads at every start. These hold the bake to the
+// The game reads levels/city/world/home.roadnet instead of searching the roads at every start. These hold the bake to the
 // search: a searched network written and read back is the same state bit for bit and answers every query alike; the
 // shipped file, when it claims today's inputs, IS today's search; the signature moves with what the roads are made of.
 #include <catch2/catch_test_macros.hpp>
@@ -66,7 +66,7 @@ void check_northbank() {
     // the sidecar are relative to the timing line.
     struct Solid { glm::vec3 lo,hi; };
     std::vector<Solid> solids;
-    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/northbank/circuit.col");
+    std::ifstream file(VIBE_SOURCE_DIR "/levels/city/places/northbank/circuit.col");
     for (std::string line;std::getline(file,line);) {
         std::istringstream row(line);
         std::string key;
@@ -316,7 +316,7 @@ TEST_CASE("Pavement rolls gently, fades before kerbs and leaves loose ground alo
 TEST_CASE("Northbank guard rail contacts follow the steel through turns and after a strike", "[roadbake][break]") {
     northbank::Rails rails;
     const glm::vec3 origin(680,60,-3600);
-    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/northbank/circuit.col");
+    std::ifstream file(VIBE_SOURCE_DIR "/levels/city/places/northbank/circuit.col");
     REQUIRE(file.good());
     struct Box { glm::vec3 lo,hi; };
     std::vector<Box> fixed;
@@ -421,7 +421,7 @@ TEST_CASE("Northbank guard rail contacts follow the steel through turns and afte
 TEST_CASE("Roadside cafes have a clear entrance and meet the road along the full driveway", "[cafes][places][roadbake]") {
     const auto& home = places::home();
     highway::roadnet::reset();
-    REQUIRE(highway::roadnet::load(read_file(VIBE_SOURCE_DIR "/assets/world/home.roadnet"), kWl));
+    REQUIRE(highway::roadnet::load(read_file(VIBE_SOURCE_DIR "/levels/city/world/home.roadnet"), kWl));
     struct Stop { const char* id; const char* road; float side; };
     for (auto stop : {Stop{"poppy_cafe","course",-1}, Stop{"pine_ember","power_station/access",1},
                       Stop{"tide_club","south",-1}}) {
@@ -430,7 +430,7 @@ TEST_CASE("Roadside cafes have a clear entrance and meet the road along the full
         CHECK(std::abs(home.ground(24.f,base.x,base.z) - (base.y-.4f)) < .001f);
         CHECK(home.blocked(home.layer("road_posts"),base.x+15.f*stop.side,base.z));
         CHECK_FALSE(home.blocked(home.layer("road_posts"),base.x+27.f*stop.side,base.z));
-        std::ifstream file(std::string(VIBE_SOURCE_DIR "/assets/places/")+stop.id+"/cafe.col");
+        std::ifstream file(std::string(VIBE_SOURCE_DIR "/levels/city/places/")+stop.id+"/cafe.col");
         REQUIRE(file);
         int strips=0;
         for (std::string row; std::getline(file,row);) {
@@ -551,7 +551,7 @@ TEST_CASE("Westvale dispatches two daily collection rounds over home roads", "[c
         // Test the authored portions against the same solids and parking
         // bays the game loads. Wheel height excludes paving and kerbs.
         auto clear=[&](P origin,const char* file) {
-            std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/")+file);
+            std::ifstream in(std::string(VIBE_SOURCE_DIR "/levels/city/places/")+file);
             REQUIRE(in.good());
             std::string line;
             while(std::getline(in,line)) {
@@ -846,7 +846,7 @@ TEST_CASE("roadbake: a searched network written and read back is the same, bit f
         CHECK(exits == 3);
     }
 
-    // THE INTERCHANGE'S PAINT (engine/road_paint.h): what vibe_roadbake writes as assets/world/home.paint parses with the
+    // THE INTERCHANGE'S PAINT (engine/road_paint.h): what vibe_roadbake writes as levels/city/world/home.paint parses with the
     // engine's own parser (engine/paint.h), has both edge lines of every ramp and a gore at least where each ramp leaves
     // or joins a road, its polygons within one atlas layer; the shipped file, when there is one, is today's.
     {
@@ -870,7 +870,7 @@ TEST_CASE("roadbake: a searched network written and read back is the same, bit f
         paint::bake(pf, boxes, tiles);
         CHECK(!boxes.empty());
         const res::Blob shipped_paint = res::read(highway::roadnet::kPaintFile);
-        if (shipped_paint.ok) { INFO("assets/world/home.paint is not today's: run vibe_roadbake from the project root"); CHECK(shipped_paint.text() == text); }
+        if (shipped_paint.ok) { INFO("levels/city/world/home.paint is not today's: run vibe_roadbake from the project root"); CHECK(shipped_paint.text() == text); }
     }
 
     // a bake for another water level, or a damaged one, is refused and changes nothing
@@ -886,11 +886,11 @@ TEST_CASE("roadbake: a searched network written and read back is the same, bit f
     // a warning here, not a failure - `vibe_roadbake` writes it again.
     const std::vector<uint8_t> shipped = read_file(res::where(highway::roadnet::kFile));
     if (highway::roadnet::load(shipped, kWl, &why)) {
-        INFO("assets/world/home.roadnet claims today's inputs but is not today's search: the builder changed without "
+        INFO("levels/city/world/home.roadnet claims today's inputs but is not today's search: the builder changed without "
              "kBuilderVersion being bumped. Run vibe_roadbake from the project root (build_<name>/vibe_roadbake.exe).");
         { const std::string sh = highway::roadnet::state(); size_t i = 0; while (i < sh.size() && i < searched.size() && sh[i] == searched[i]) ++i; INFO("first difference at byte " << i << " of " << sh.size() << " / " << searched.size()); CHECK(sh == searched); }
     } else {
-        WARN("assets/world/home.roadnet is not used by the game now (" << why << "): run vibe_roadbake from the project root");
+        WARN("levels/city/world/home.roadnet is not used by the game now (" << why << "): run vibe_roadbake from the project root");
     }
     highway::roadnet::reset();
 }
@@ -927,7 +927,7 @@ TEST_CASE("roadbake: the signature moves with the water level and the hooks, and
 
 // A car on a dirt track's bridge threw up dust (2026-12-26): the deck is not earth, the track before and after it is.
 TEST_CASE("A bridge's deck is never dirt, also on a dirt track", "[roadbake][bridge_dirt]") {
-    REQUIRE(highway::roadnet::load(read_file(VIBE_SOURCE_DIR "/assets/world/home.roadnet"), kWl));
+    REQUIRE(highway::roadnet::load(read_file(VIBE_SOURCE_DIR "/levels/city/world/home.roadnet"), kWl));
     int decks = 0, earth = 0;
     for (int line = 0; line < highway::line_count(); ++line)
         for (const glm::vec3& p : highway::line_points(line)) {

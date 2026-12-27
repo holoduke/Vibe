@@ -289,7 +289,7 @@ TEST_CASE("power: an aircraft against the wires", "[power]") {
 }
 
 TEST_CASE("power: home's lines and the models' table", "[power]") {
-    std::ifstream in(VIBE_SOURCE_DIR "/assets/world/home.powerlines");
+    std::ifstream in(VIBE_SOURCE_DIR "/levels/city/world/home.powerlines");
     REQUIRE(in.good());
     power::File F; std::string err;
     REQUIRE(power::parse(in, F, &err));
@@ -298,7 +298,7 @@ TEST_CASE("power: home's lines and the models' table", "[power]") {
     // out of the home tile (its ground is a stored grid the placing does not read)
     for (const power::LineDef& l : F.lines)
         for (const power::Node& n : l.nodes) if (n.kind != power::Node::Sub) CHECK((std::abs(n.p.x) > 1020.0f || std::abs(n.p.y) > 1020.0f));
-    std::ifstream kd(VIBE_SOURCE_DIR "/assets/power/pylons.def");
+    std::ifstream kd(VIBE_SOURCE_DIR "/levels/city/power/pylons.def");
     REQUIRE(kd.good());
     std::vector<power::KindDef> kinds;
     REQUIRE(power::parse_kinds(kd, kinds));

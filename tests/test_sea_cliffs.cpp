@@ -92,13 +92,13 @@ TEST_CASE("sea cliffs: the shader's numbers are the header's", "[seacliff]") {
     REQUIRE(s.find("clamp(37.0 + 15.0 * n, 20.0, 56.0)") != std::string::npos);
 }
 
-// THE SHIPPED TILES ARE THE RULE (assets/regions, written by `vibe_placeauthor sea_cliffs`): every inner sample of the
+// THE SHIPPED TILES ARE THE RULE (levels/city/regions, written by `vibe_placeauthor sea_cliffs`): every inner sample of the
 // level-14 tiles that lie on the cliffs holds the rule's delta over the land, to a few centimetres.
 TEST_CASE("sea cliffs: deterministic, and the shipped height tiles hold the rule's delta", "[seacliff]") {
     REQUIRE(sc::ground(10.0f, 1640.0f, -1900.0f) == sc::ground(10.0f, 1640.0f, -1900.0f));
     // The tiles are added over everything else, so on the clifftop's road and on Raven Point's terraces they hold what is left
     // of the rule there (nothing): terrain.h world_sea_cliffs_delta, the function the tool writes them with.
-    std::ifstream net(VIBE_SOURCE_DIR "/assets/world/home.roadnet", std::ios::binary);
+    std::ifstream net(VIBE_SOURCE_DIR "/levels/city/world/home.roadnet", std::ios::binary);
     highway::roadnet::reset();
     struct Reset { ~Reset() { highway::roadnet::reset(); } } reset;
     REQUIRE(highway::roadnet::load(std::vector<uint8_t>((std::istreambuf_iterator<char>(net)), std::istreambuf_iterator<char>()), 20.9f));
@@ -106,7 +106,7 @@ TEST_CASE("sea cliffs: deterministic, and the shipped height tiles hold the rule
     namespace fs = std::filesystem;
     int tiles = 0; size_t raised = 0, off = 0;
     float top = 0.0f;
-    for (const auto& e : fs::directory_iterator(VIBE_SOURCE_DIR "/assets/regions")) {
+    for (const auto& e : fs::directory_iterator(VIBE_SOURCE_DIR "/levels/city/regions")) {
         const std::string name = e.path().filename().string();
         if (name.rfind("h_2-14-", 0) != 0) continue;
         std::ifstream f(e.path(), std::ios::binary);

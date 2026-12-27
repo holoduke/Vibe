@@ -27,7 +27,7 @@ const race_track::Track& home_track() {
     static bool done = false;
     if (!done) {
         std::string err;
-        const bool ok = race_track::load(VIBE_SOURCE_DIR "/assets/world/home.track", T, &err);
+        const bool ok = race_track::load(VIBE_SOURCE_DIR "/levels/city/world/home.track", T, &err);
         INFO(err);
         REQUIRE(ok);
         done = true;

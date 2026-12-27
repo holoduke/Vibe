@@ -4,7 +4,7 @@
 // A place in several detail levels is DATA: its manifest names model files (`stream`), what of them is drawn at
 // which distance (`level`, `detail`), its parked cars, its lamps and what the night does to its materials. This
 // file is the one loader of all of them - it names no place. (It was the shopping centre's own loader, mall.cpp;
-// the centre is assets/places/mall now.)
+// the centre is levels/city/places/mall now.)
 //
 //   pkg_stream_init    at start-up (from place_packages), per package from its sidecar - a few kilobytes: colliders
 //                      (into the level's own list: a walker, a car and the server find the place solid at any
@@ -1318,7 +1318,7 @@ void PackagesSys::pkg_stream_poll() {
     }
     if (!eng.scene_desc_set_) return;
     {   // (the test of give-back and re-read: jumps as the travel menu makes them)
-        static const char* trips = std::getenv("VIBE_TEST_TRAVEL");      // VIBE_TEST_TRAVEL=<frame>:<spot>[,<frame>:<spot>..]: at each frame the player travels to that travel spot (its number in assets/world/home.travel, from 0) as the menu does - what streams by distance is given back and read again
+        static const char* trips = std::getenv("VIBE_TEST_TRAVEL");      // VIBE_TEST_TRAVEL=<frame>:<spot>[,<frame>:<spot>..]: at each frame the player travels to that travel spot (its number in levels/city/world/home.travel, from 0) as the menu does - what streams by distance is given back and read again
         for (const char* c = trips; c && *c;) {
             int f = 0, sp = 0;
             if (std::sscanf(c, "%d:%d", &f, &sp) == 2 && uint64_t(f) == eng.frame_number_) { const bool ok = eng.sys<HudSys>().menu_travel_to(sp); log::infof("[test] frame %d: travel to spot %d%s", f, sp, ok ? "" : " REFUSED"); }

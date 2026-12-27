@@ -1,8 +1,8 @@
 #!/usr/bin/perl
-# make_keys.pl - the typewriter keys of the intro's title (assets/story/intro.seq `card ... typed`), synthesised:
+# make_keys.pl - the typewriter keys of the intro's title (levels/city/story/intro.seq `card ... typed`), synthesised:
 # soft mechanical key clicks, four of them, and the space bar. No recordings, no sound library: each is made here from
 # filtered noise and damped sines and written as a 48 kHz mono 16-bit WAV.
-#   perl tools/story/make_keys.pl            -> assets/story/keys/key_1.wav .. key_4.wav, space.wav
+#   perl tools/story/make_keys.pl            -> levels/city/story/keys/key_1.wav .. key_4.wav, space.wav
 #
 # A KEY: the keycap hitting the bottom (a short burst of noise, band-passed round 2 - 5 kHz, gone in ~4 ms), the
 # plastic's ring (a damped sine of 1.6 - 3.2 kHz, ~6 ms), the board's thump under it (a damped sine of 170 - 320 Hz,
@@ -13,8 +13,8 @@ use strict;
 use warnings;
 
 my $rate = 48000;
-my $out = 'assets/story/keys';
-mkdir 'assets/story' unless -d 'assets/story';
+my $out = 'levels/city/story/keys';
+mkdir 'levels/city/story' unless -d 'levels/city/story';
 mkdir $out unless -d $out;
 
 my $seed = 12345;

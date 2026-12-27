@@ -1,7 +1,7 @@
 # Draws the service station's printed things - pump faces, instructions, labels, vending fronts, newspapers, signs -
 # into one sheet (texture slot kTexForecourt, material f_print). Everything on it is invented.
 #   powershell -ExecutionPolicy Bypass -File tools/gasstation/make_forecourt_tex.ps1
-# Cells: tools/gasstation/forecourt_cells.txt. Out: assets/places/service_station/tex/forecourt.png
+# Cells: tools/gasstation/forecourt_cells.txt. Out: levels/city/places/service_station/tex/forecourt.png
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path (Split-Path $PSScriptRoot)
 $C = @{}
@@ -127,6 +127,6 @@ $g.ResetClip()
 for ($i = 0; $i -lt 2600; $i++) { $x = $rnd.Next(4096); $y = $rnd.Next(2048); $a = 6 + $rnd.Next(16); if ($i % 3) { $g.FillEllipse((Br '#6B6152' $a), $x, $y, 2 + $rnd.Next(9), 2 + $rnd.Next(5)) } else { $g.DrawLine((Pn '#F4F1E8' 1 (20 + $rnd.Next(40))), $x, $y, $x + $rnd.Next(60) - 30, $y + $rnd.Next(24) - 12) } }
 . "$PSScriptRoot/shop_cells.ps1"      # (the shop's half, 2026-12-26: clean - it hangs indoors)
 $g.Dispose()
-$dir = "$root/assets/places/service_station/tex"; [void](New-Item -ItemType Directory -Force $dir)
+$dir = "$root/levels/city/places/service_station/tex"; [void](New-Item -ItemType Directory -Force $dir)
 $bmp.Save("$dir/forecourt.png", [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
 "forecourt.png written: $((Get-Item "$dir/forecourt.png").Length) bytes"

@@ -131,7 +131,7 @@ def paint():
         for q in (70, 300): d.rectangle((q*S, 0, (q+5)*S, 37*S), fill=tuple(int(c*.6) for c in tone[i]))
         mid(d, 186*S, 8*S, ttl[i], font('serif', 14), g); hh = np.zeros((384, 37)); hh[:] = -6*np.abs(np.linspace(-1, 1, 37))**3; put(f'spine{i}', t.rotate(90, expand=True), .6, hh, .7)
     gy, gx = np.gradient(hgt); n = np.stack((-gx*.16, gy*.16), -1); l = np.sqrt(1+(n**2).sum(-1, keepdims=True)); n = n/l*.5+.5
-    rough = np.clip(rough+.10*(noise(H, W, 60, 3)-.5), .05, 1); out = Path(__file__).resolve().parents[2]/'assets/places/old_shed'
+    rough = np.clip(rough+.10*(noise(H, W, 60, 3)-.5), .05, 1); out = Path(__file__).resolve().parents[2]/'levels/city/places/old_shed'
     c8 = lambda a: (np.clip(a, 0, 1)*255+.5).astype('uint8')
     Image.fromarray(np.dstack((c8(col), c8(rough))), 'RGBA').save(out/'sheet.png', optimize=True); Image.fromarray(np.dstack((c8(n), c8(np.zeros((H, W))), c8(occ))), 'RGBA').save(out/'sheet_n.png', optimize=True)
     Image.fromarray(c8(col)).save(out.parents[2]/'build/shed_sheet.png')

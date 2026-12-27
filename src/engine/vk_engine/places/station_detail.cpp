@@ -1,7 +1,7 @@
 // THE SERVICE STATION'S FINE DETAIL AND ITS MUSIC (2026-12-03; "make some music in the restaurant", "add
 // higher detail objects in the restaurant and fuelstation shop. also outside").
 //
-// THE DETAIL IS A PLACE PACKAGE since 2026-12-09: assets/places/service_station/ (place.pkg; made by
+// THE DETAIL IS A PLACE PACKAGE since 2026-12-09: levels/city/places/service_station/ (place.pkg; made by
 // tools/gasstation/make_station_detail.py) - the small things of the diner, the shop and the forecourt, a second
 // layer on the station's own model, read within 170 m, each zone drawn within its own distance of its box (the
 // sidecar's `zone` lines), its colliders the level's from the start. The one loader of all packages streams it

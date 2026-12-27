@@ -1,6 +1,7 @@
 // The walking trails (engine/trails.h): the shipped network is whole, runs where home.trails says, and a broken file is no trails.
 #include <catch2/catch_test_macros.hpp>
 #include "engine/trails.h"
+#include "engine/resource.h"
 #include "engine/camps.h"
 #include <fstream>
 #include <iterator>
@@ -11,12 +12,12 @@
 using namespace vibe;
 
 TEST_CASE("trails: the shipped network reads back and passes its points", "[trails]") {
-    std::ifstream f(trails::kFile, std::ios::binary);
+    std::ifstream f(vibe::res::where(vibe::trails::kFile), std::ios::binary);
     REQUIRE(f);
     std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     trails::Net n;
     REQUIRE(n.load(b));
-    std::ifstream t("assets/world/home.trails");
+    std::ifstream t("levels/city/world/home.trails");
     REQUIRE(t);
     int points = 0;
     for (std::string l; std::getline(t, l);) {
@@ -31,7 +32,7 @@ TEST_CASE("trails: the shipped network reads back and passes its points", "[trai
     }
     CHECK(points > 10);
     // the ones the world found by itself (find_trails.py): their points are stations of the search, the worn way rounds them off
-    std::ifstream found("assets/world/home.trails.found");
+    std::ifstream found("levels/city/world/home.trails.found");
     REQUIRE(found);
     int walks = 0;
     for (std::string l; std::getline(found, l);) {
@@ -53,18 +54,18 @@ TEST_CASE("trails: the shipped network reads back and passes its points", "[trai
 }
 
 TEST_CASE("trails: what stands on them has a model and its place", "[trails]") {
-    std::ifstream f(trails::kFile, std::ios::binary);
+    std::ifstream f(vibe::res::where(vibe::trails::kFile), std::ios::binary);
     std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     trails::Net n;
     REQUIRE(n.load(b));
     std::set<std::string> models;
-    std::ifstream m("assets/trails/things.mesh");
+    std::ifstream m("levels/city/trails/things.mesh");
     REQUIRE(m);
     for (std::string l; std::getline(m, l);) {
         const size_t dot = l.find('.');
         if (l.rfind("mesh ", 0) == 0 && dot != std::string::npos) models.insert(l.substr(5, dot - 5));
     }
-    std::ifstream t("assets/world/home.trailthings");
+    std::ifstream t("levels/city/world/home.trailthings");
     REQUIRE(t);
     std::map<std::string, int> count;
     for (std::string l; std::getline(t, l);) {
@@ -97,7 +98,7 @@ TEST_CASE("trails: what stands on them has a model and its place", "[trails]") {
 }
 
 TEST_CASE("the trails as lines are the net's own, unbroken", "[trails]") {
-    std::ifstream f(vibe::trails::kFile, std::ios::binary);
+    std::ifstream f(vibe::res::where(vibe::trails::kFile), std::ios::binary);
     REQUIRE(f);
     const std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
     vibe::trails::Net n;
@@ -121,7 +122,7 @@ TEST_CASE("the trails as lines are the net's own, unbroken", "[trails]") {
 }
 
 TEST_CASE("trails: where one goes over a brook there is a floor from bank to bank", "[trails]") {
-    std::ifstream f("assets/world/home.trailthings", std::ios::binary);
+    std::ifstream f("levels/city/world/home.trailthings", std::ios::binary);
     REQUIRE(f);
     const std::string text((std::istreambuf_iterator<char>(f)), {});
     const auto all = trails::overs(text);
@@ -144,7 +145,7 @@ TEST_CASE("trails: where one goes over a brook there is a floor from bank to ban
 }
 
 TEST_CASE("trails: a camp has its fire, its seats and dry level ground a little off the way", "[trails][camps]") {
-    std::ifstream f("assets/world/home.trailthings", std::ios::binary);
+    std::ifstream f("levels/city/world/home.trailthings", std::ios::binary);
     REQUIRE(f);
     const auto all = vibe::camps::read(std::string((std::istreambuf_iterator<char>(f)), {}));
     CHECK(all.size() >= 3);

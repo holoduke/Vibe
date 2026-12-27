@@ -1,5 +1,5 @@
 // beach_shore.glsl - SHORESIDE BEACH'S SHOREFACE (2026-12-07): a `ground feature` (number 2; place `beach_shore`
-// of assets/world/home.places). Beyond the slope's outline (16 m past the waterline) the bay's bed goes on as a
+// of levels/city/world/home.places). Beyond the slope's outline (16 m past the waterline) the bay's bed goes on as a
 // beach's shoreface and SHELF (second pass, 2026-12-07: the pale band's hard outline): the 1 in 20 bent down by one
 // smooth curve (kBsA x d^2 + kBsC x d^3) to meet the natural bed in a smooth max (kBsSoft); toward the bay's
 // ends the shelf sinks away over 80 m (kBsEnd). Never below the ground under it.

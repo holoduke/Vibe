@@ -35,7 +35,7 @@
 //              inside that 39 km sector ('#' starts a comment; other first words are skipped,
 //              so later kinds of content can be listed in the same file). It is what tells the
 //              engine that a place has stored ground at all - nothing is ever probed per cell.
-//   Folders    `local` (assets/regions, shipped) then `cache` (cache/regions, fetched or made
+//   Folders    `local` (levels/city/regions, shipped) then `cache` (cache/regions, fetched or made
 //              in the editor). A file that is wanted and in neither is asked for through
 //              `Store::request` - the door for a server client, as in engine/site_store.h.
 //

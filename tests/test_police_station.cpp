@@ -1,4 +1,4 @@
-// THE POLICE STATION AND THE PRISON (engine/police_station.h; assets/places/police_station): the package is there, every
+// THE POLICE STATION AND THE PRISON (engine/police_station.h; levels/city/places/police_station): the package is there, every
 // anchor the behaviour's author is promised exists and stands on the paving, clear of every collider; the bays do not
 // overlap; its road ends at the plot's edge and its junction on the south highway keeps the standard.
 #include "engine/highway.h"
@@ -30,7 +30,7 @@ std::string slurp(const std::string& path) {
     return ss.str();
 }
 bool load_pkg(place_package::Package& p, std::string& err) {
-    const char* roots[] = { "assets/places/police_station", "../assets/places/police_station", "../../assets/places/police_station" };
+    const char* roots[] = { "levels/city/places/police_station", "../levels/city/places/police_station", "../../levels/city/places/police_station" };
     for (const char* r : roots) if (place_package::load(r, p, &err)) return true;
     return false;
 }
@@ -256,7 +256,7 @@ TEST_CASE("police station: its road ends square at the plot's edge; its junction
     highway::roadnet::inputs(wl);
     std::string why;
     if (!highway::roadnet::load(file, wl, &why)) {
-        WARN("assets/world/home.roadnet is not today's (" << why << "): the junction is checked by the [roadbake] test's search instead");
+        WARN("levels/city/world/home.roadnet is not today's (" << why << "): the junction is checked by the [roadbake] test's search instead");
         highway::roadnet::reset();
         return;
     }

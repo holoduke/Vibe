@@ -1,5 +1,5 @@
 // THE LONG RANGE (2026-12-22): a chain of mountains 130 km long behind the volcano, parallel to the coast. Its height over the
-// plain is a picture baked by tools/range (assets/world/range.vgeo, 32 m a sample, 1/64 m); the landscape formula lies on it at
+// plain is a picture baked by tools/range (levels/city/world/range.vgeo, 32 m a sample, 1/64 m); the landscape formula lies on it at
 // full strength, which gives the crags. CPU twin: src/engine/range.h / range.cpp - KEEP IN STEP (test [range]).
 // Needs scene_ubo.glsl. The terrain also takes the ray test (RANGE_RAY, after volcano.glsl); a mesh only the climate.
 layout(set = 0, binding = 83) uniform sampler2D u_range;

@@ -1,6 +1,6 @@
 // SHORESIDE'S BEHAVIOUR, and the game's car models as parked cars (2026-12-09).
 //
-// The residential quarter itself is DATA now: the place package assets/places/shoreside (made by
+// The residential quarter itself is DATA now: the place package levels/city/places/shoreside (made by
 // tools/residential/make_shoreside.py), read by the one loader of all packages (places/package_stream.cpp) - its
 // houses are the format's "designs on plots" (engine/place_plots.h). What is left here is what a manifest cannot say:
 //   place_bay_reserved   the car park's bays the beach's guests drive into stay free of the quarter's own parked cars

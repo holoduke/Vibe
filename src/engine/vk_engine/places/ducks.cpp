@@ -1,5 +1,5 @@
 // MALLARDS on the lake and the calm reaches of the rivers (2026-12-27). The rules: engine/ducks.h; the models: tools/outdoor/make_ducks.py
-// (assets/outdoor/ducks.mesh), read when a family is near and given back after the last has left (places/outdoor.cpp).
+// (levels/city/outdoor/ducks.mesh), read when a family is near and given back after the last has left (places/outdoor.cpp).
 //   VIBE_NO_DUCKS=1              none
 //   VIBE_LOG_DUCKS=1             every 2 s which families are near, where, how far, and what a step costs
 //   VIBE_TEST_DUCKS_SCARE=<frame> as if a shot were heard at that frame

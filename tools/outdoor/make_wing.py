@@ -1,5 +1,5 @@
 """THE PARAGLIDER: a wing of 46 cells, 11 m across as it flies, its lines, and the pilot in the harness with the legs hanging.
-  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_wing.py        -> assets/outdoor/wing.mesh
+  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_wing.py        -> levels/city/outdoor/wing.mesh
 Frame: x ahead, z up, the origin at the pilot's hips (engine/gliders.h kHang: the wing's middle 7.2 m over it). Sets: wing, d260_lines, pilot."""
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]

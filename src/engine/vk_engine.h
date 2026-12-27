@@ -729,22 +729,22 @@ private:
     // atlas, 16 bark, 17 lamp timber, 18 the small-plant atlas.
     static constexpr int kFileTextureCount   = 7;
     static constexpr int kTexJeep            = 34;    // the jeep's paint, 35 its seat canvas (assets/jeep/tex)
-    static constexpr int kTexScreens         = 36;    // what the pavilion's displays show: 8 pictures, 4 x 2 (assets/office/tex/screens.png)
-    static constexpr int kTexStation         = 37;    // the service station's six surfaces, 37..42: brick, asphalt, checker tile, cladding, pavers, wall tile (assets/gasstation/tex)
+    static constexpr int kTexScreens         = 36;    // what the pavilion's displays show: 8 pictures, 4 x 2 (levels/city/office/tex/screens.png)
+    static constexpr int kTexStation         = 37;    // the service station's six surfaces, 37..42: brick, asphalt, checker tile, cladding, pavers, wall tile (levels/city/gasstation/tex)
     static constexpr int kTexBed             = 43;    // the water's bed, 43..46: river stones, silt, steep rock, growth (assets/terrain_pbr; albedo.a = roughness; shaders/water_bed.glsl)
-    static constexpr int kTexGoods           = 47;    // the mart's goods: one atlas of every product's print (assets/shop/goods.png; tools/shop/make_goods.py, shop_goods.cpp)
-    static constexpr int kTexInterior        = 48;    // room surfaces, 48..52: painted plaster, ceiling tiles, leather, painted metal, veneer (assets/airfield/tex; tools/airfield/make_interior_tex.py)
+    static constexpr int kTexGoods           = 47;    // the mart's goods: one atlas of every product's print (levels/city/shop/goods.png; tools/shop/make_goods.py, shop_goods.cpp)
+    static constexpr int kTexInterior        = 48;    // room surfaces, 48..52: painted plaster, ceiling tiles, leather, painted metal, veneer (levels/city/airfield/tex; tools/airfield/make_interior_tex.py)
     static constexpr int kTexPeople          = 53;    // people (2026-12-07; tools/character/make_people.py, shaders/people.glsl): 53 albedo the faces (people_face.jpg), 53 normal their relief / roughness (people_face_n.jpg), 54 normal the atlas' normal maps (people_atlas_n.png)
     static constexpr int kTexMetaHuman       = 55;    // the MetaHuman identities (2026-12-08; tools/character/make_mh_people.py, assets/people_mh/ - git-ignored): 55 the man, 56 the woman - albedo the colour atlas (+ coverage), normal its normal xy, roughness, specular (shaders/people.glsl people_mh_surface)
-    static constexpr int kTexMall            = 57;    // the shopping centre (2026-12-10, agent mall2; assets/places/mall/tex, tools/mall/make_mall_tex.py): 57 the concourse's polished black granite (tiles 1.2 m), 58 its atlas - menu boards, posters, screens, packaging, book spines, garment prints; 59 its BRAND atlas - the logos of the self-lit signs (2026-12-10, agent brand; tools/mall/make_brand_tex.py)
+    static constexpr int kTexMall            = 57;    // the shopping centre (2026-12-10, agent mall2; levels/city/places/mall/tex, tools/mall/make_mall_tex.py): 57 the concourse's polished black granite (tiles 1.2 m), 58 its atlas - menu boards, posters, screens, packaging, book spines, garment prints; 59 its BRAND atlas - the logos of the self-lit signs (2026-12-10, agent brand; tools/mall/make_brand_tex.py)
     static constexpr int kTexPort = 60; // freight, quayside signs, shop interiors
-    static constexpr int kTexNuclear         = 63;    // the power station (2026-12-19, agent nuclear; assets/places/power_station/tex, tools/power/make_station_tex.py): 63 weathered cast concrete (4 m), 64 profiled steel cladding (2 m), 65 open-mesh grating (1 m), 66 the control room's screens' atlas; world-space weathering on 63/64: shaders/nuke_finish.glsl
-    static constexpr int kTexTower           = 67;    // the hotel lobby (2026-12-22; assets/places/tower/tex, tools/tower/make_lobby_tex.py): 67 ivory marble, 68 dark green marble, 69 walnut veneer, 70 onyx (lit from behind), 71 the lounge's rug over its painting
+    static constexpr int kTexNuclear         = 63;    // the power station (2026-12-19, agent nuclear; levels/city/places/power_station/tex, tools/power/make_station_tex.py): 63 weathered cast concrete (4 m), 64 profiled steel cladding (2 m), 65 open-mesh grating (1 m), 66 the control room's screens' atlas; world-space weathering on 63/64: shaders/nuke_finish.glsl
+    static constexpr int kTexTower           = 67;    // the hotel lobby (2026-12-22; levels/city/places/tower/tex, tools/tower/make_lobby_tex.py): 67 ivory marble, 68 dark green marble, 69 walnut veneer, 70 onyx (lit from behind), 71 the lounge's rug over its painting
     static constexpr int kTexForecourt       = 72;    // the service station's printed sheet: pump faces, labels, signs, machine fronts (2026-12-22; tools/gasstation/make_forecourt_tex.ps1)
-    static constexpr int kTexParty           = 73;    // the party centre (2026-12-22; assets/places/afterglow/tex, tools/party/make_party_tex.py): 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 wall paintings, 78 posters, screens, food, 79 the wall pictures
-    static constexpr int kTexShip            = 80;    // the cargo ship (2026-12-25; assets/places/cargo_ship/tex, tools/harbor/make_ship_tex.py): 80 grey paint, 81 rust that runs down, 82 non-skid, 83 antifouling, 84 wall lining, 85 linoleum, 86 its sheet (consoles, screens, a chart), 87 canvas
-    static constexpr int kTexCase            = 88;    // the evidence wall of apartment 3304 and its pictures: one sheet (2026-12-25; assets/places/tower/tex/case.jpg, tools/tower/make_case_tex.py)
-    static constexpr int kTexBusStation      = 89;    // the airbase's bus station (2026-12-27; assets/places/airfield_gate/tex, tools/airfield/make_station_tex.py): 89 granite slabs, 90 terrazzo, 91 oak, 92 zinc, 93 its printed sheet (posters, a map, machines, screens)
+    static constexpr int kTexParty           = 73;    // the party centre (2026-12-22; levels/city/places/afterglow/tex, tools/party/make_party_tex.py): 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 wall paintings, 78 posters, screens, food, 79 the wall pictures
+    static constexpr int kTexShip            = 80;    // the cargo ship (2026-12-25; levels/city/places/cargo_ship/tex, tools/harbor/make_ship_tex.py): 80 grey paint, 81 rust that runs down, 82 non-skid, 83 antifouling, 84 wall lining, 85 linoleum, 86 its sheet (consoles, screens, a chart), 87 canvas
+    static constexpr int kTexCase            = 88;    // the evidence wall of apartment 3304 and its pictures: one sheet (2026-12-25; levels/city/places/tower/tex/case.jpg, tools/tower/make_case_tex.py)
+    static constexpr int kTexBusStation      = 89;    // the airbase's bus station (2026-12-27; levels/city/places/airfield_gate/tex, tools/airfield/make_station_tex.py): 89 granite slabs, 90 terrazzo, 91 oak, 92 zinc, 93 its printed sheet (posters, a map, machines, screens)
     static constexpr int kTerrainMatCount    = 87;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
@@ -772,12 +772,12 @@ private:
     static constexpr int kTexTimber = kFileTextureCount + 10;  // 17: weathered timber (lamp posts)
     static constexpr int kTexPlant  = kFileTextureCount + 11;  // 18: small-plant atlas (leaf | petal)
     static constexpr int kTexSoldier = kFileTextureCount + 12;  // 19: the player character's texture atlas
-    static constexpr int kTexGlass   = kFileTextureCount + 14;  // 21: leaded stained glass (assets/church/stained_glass.png)
+    static constexpr int kTexGlass   = kFileTextureCount + 14;  // 21: leaded stained glass (levels/city/church/stained_glass.png)
     static constexpr int kTexVegShade = kFileTextureCount + 15; // 22: how much vegetation stands over the ground (baked from the placed trees / bushes; world_textures.cpp)
-    static constexpr int kTexGrave   = kFileTextureCount + 13;  // 20: old gravestone (assets/church/grave_stone.png)
+    static constexpr int kTexGrave   = kFileTextureCount + 13;  // 20: old gravestone (levels/city/church/grave_stone.png)
     static constexpr int kTexHull     = kFileTextureCount + 16;  // 23: the rocket's stainless hull (assets/rocket/hull.png)
     static constexpr int kTexConcrete = kFileTextureCount + 17;  // 24: concrete slabs (assets/rocket/concrete.png)
-    // 25..29: the pavilion's materials (assets/office/tex/*.png, 2K; world_textures.cpp): weathering
+    // 25..29: the pavilion's materials (levels/city/office/tex/*.png, 2K; world_textures.cpp): weathering
     // steel, oak boards, polished concrete, board-marked concrete, woven fabric.
     static constexpr int kTexOffice = kFileTextureCount + 18;   // 25: the first of the five
     // 30, 31: the highways' field round the camera (highway_field.cpp; engine/highway.h bake()).
@@ -2297,7 +2297,7 @@ private:
     uint32_t  veg_world_first_ = UINT32_MAX;
     std::vector<collision::AABB> lane_rock_cols_; // the castle lane's dry-stone wall, for a walker (lane_edge.cpp; set in highway_furniture.cpp)
     std::vector<collision::AABB> wv_cols_;       // trunk colliders of the cells around the player
-    // The launch site's lights (assets/places/launch_site/site.lights, written by tools/rocket/make_rocket.py):
+    // The launch site's lights (levels/city/places/launch_site/site.lights, written by tools/rocket/make_rocket.py):
     // kind 0 = floodlight (dir: where it points), 1 = red obstruction light, 2 = a flashing one.
     struct PadLight { int kind = 0; glm::vec3 pos{0.0f}, dir{0.0f, -1.0f, 0.0f}; };
     std::vector<PadLight> pad_lights_;
@@ -2383,10 +2383,10 @@ private:
     // THE METAL BOX IN THE OLD CABIN (places/strongbox.cpp; the rules: game/strongbox.h): E opens it, the camera goes over it, a pistol in it.
     struct StrongboxState;
     StrongboxState* strongbox_ = nullptr;
-    // TALKING TO PEOPLE (2026-12-07; people/talk.cpp - the rules: game/dialog.h, game/film_shot.h; data assets/world/*.dialog)
+    // TALKING TO PEOPLE (2026-12-07; people/talk.cpp - the rules: game/dialog.h, game/film_shot.h; data levels/city/world/*.dialog)
     struct TalkState;
     TalkState* talk_ = nullptr;
-    // STORY SCENES (2026-12-10; vk_engine/story/story.cpp - the rules: game/story_seq.h, game/story_lizard.h; data assets/story/*.seq)
+    // STORY SCENES (2026-12-10; vk_engine/story/story.cpp - the rules: game/story_seq.h, game/story_lizard.h; data levels/city/story/*.seq)
     struct StoryState;
     StoryState* story_ = nullptr;
     std::vector<std::vector<CastleMeshGpu>> gate_parts_;               // (per barrier: boom, red lamp, green lamp; then a scanner's ring, red, green)
@@ -3210,7 +3210,7 @@ private:
     void gpu_decals_render(VkCommandBuffer cmd);       // after the world pass, before the deferred lighting (frame.cpp)
     void destroy_gpu_decals();
     // PAINTED MARKINGS (render/paint.cpp; state/paint.h; the file and the bake: engine/paint.h; shaders/paint.*): the
-    // places' `paint` files, assets/world/home.paint and the markings code lays (stop lines), as boxes projected onto
+    // places' `paint` files, levels/city/world/home.paint and the markings code lays (stop lines), as boxes projected onto
     // the G-buffer before tyre marks and other decals. VIBE_NO_PAINT=1 disables road paint.
     // VIBE_LOG_PAINT=1 logs sources and boxes drawn.
     struct PaintState;

@@ -220,7 +220,7 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
         }
     }
     // THE SHOPPING CENTRE (2026-12-10, the owner: "the entrance to the shopping mall must be much more serious, also
-    // from the other side"; the roads: assets/places/mall/mall.roads - since 2026-12-11 (agent "mall4": the centre moved
+    // from the other side"; the roads: levels/city/places/mall/mall.roads - since 2026-12-11 (agent "mall4": the centre moved
     // 50 m south and turned to face south) mall/main off the SOUTH HIGHWAY at the road works depot's crossroads, mall/west
     // off the coast road; the car park: engine/mall_park.h, whose layout lies turned half round in the plot: to_plot). A lane each way on both roads, the four turns at each mouth
     // (the left turn in gives way to the oncoming lane - the lights give it a phase of its own when it holds its lane:
@@ -498,7 +498,7 @@ void npc_commute_set(npc::World& w, float wl) {
 // THE BEACH GUESTS' CARS (npc/beach_cars.h the geometry, npc/npc_beach.cpp the driving; 2026-12-06): the way from the
 // south highway down Shoreside's road (highway.cpp: its line, a lane 1.5 m right of its middle), along the quarter's
 // north street and left into the car park's aisle - and the way out again - and the car park's bays
-// (assets/places/shoreside/street.col `bay`; residential.cpp place_bay_reserved leaves those a car can use free of the quarter's own cars).
+// (levels/city/places/shoreside/street.col `bay`; residential.cpp place_bay_reserved leaves those a car can use free of the quarter's own cars).
 void npc_beach_cars_set(npc::World& w) {
     // VIBE_NO_BEACH_CARS=1: no cars for the beach's guests - everybody comes and goes on foot along the quarter's street
     if (std::getenv("VIBE_NO_BEACH") || std::getenv("VIBE_NO_BEACH_CARS") || std::getenv("VIBE_NO_SHORESIDE")) return;

@@ -8,7 +8,7 @@ from math import cos, sin, pi
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tools/fire_station'))
 from make_station import face, solid, box, tube, sign, groups, cols
-OUT = ROOT/'assets/places/westvale_salvage'
+OUT = ROOT/'levels/city/places/westvale_salvage'
 
 
 def apron(near):

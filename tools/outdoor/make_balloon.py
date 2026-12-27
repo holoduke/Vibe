@@ -1,5 +1,5 @@
 """THE HOT-AIR BALLOON: 24 gores, 17 m across, 26 m from the basket's floor to the crown (engine/balloons.h flies it, places/pastimes_air.cpp draws it).
-  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_balloon.py        -> assets/outdoor/balloon.mesh
+  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_balloon.py        -> levels/city/outdoor/balloon.mesh
 Frame: z up from the basket's underside. Sets: bag (outside; g0 g1 g2 are the balloon's own colours), inside (the cloth seen from under, lit
 by the burner), car (basket, frame, burner, cables), flame, f80_people."""
 from pathlib import Path

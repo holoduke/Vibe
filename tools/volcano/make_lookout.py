@@ -12,7 +12,7 @@ import bpy
 import bmesh
 from mathutils import Vector
 
-OUT = Path(__file__).resolve().parents[2] / "assets" / "places" / "bruna_lookout"
+OUT = Path(__file__).resolve().parents[2] / "levels" / "city" / "places" / "bruna_lookout"
 OUT.mkdir(parents=True, exist_ok=True)
 rng = random.Random(1837)
 geometry = defaultdict(list)

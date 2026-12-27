@@ -1,5 +1,5 @@
 // THE OLD CABIN'S FINISHES (2026-12-24; the owner: "make high quality textures and shaders"): cube.frag, after gse_kit.glsl.
-// A mesh part asks for one by its texture index (assets/places/old_shed/place.pkg; tools/shed/make_shed.py):
+// A mesh part asks for one by its texture index (levels/city/places/old_shed/place.pkg; tools/shed/make_shed.py):
 //   -80  BOARDS THAT STOOD OUTSIDE: silver, dark and damp at their foot, lichen, checks, knots, the black stain under each nail.
 //   -81  WOOD INDOORS: its own warm colour, the saw's marks, dust on what looks up, worn smooth where hands go.
 //   -82  SHEET IRON GONE TO RUST: the tint is what is left of its zinc or paint.   -83  FORGED AND CAST IRON: tools, the stove.

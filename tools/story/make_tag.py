@@ -1,7 +1,7 @@
 # WHAT IS LEFT OF HER: Lieutenant Laura's identity tags on their ball chain, lying where she fell (the intro's flashback,
 # 2026-12-23; instead of a covered shape on the ground). Run in Blender:
 #   blender -b --python tools/story/make_tag.py            (TAG_PREVIEW=<file.png>: a look at it)
-# Writes assets/story/tag/tag.mesh (groups `g_brushed` the two plates with their stamped lines, `g_brushed_u` the balls).
+# Writes levels/city/story/tag/tag.mesh (groups `g_brushed` the two plates with their stamped lines, `g_brushed_u` the balls).
 # THE FRAME: the origin on the ground under the upper plate's middle; x along the plate (its lines read left to right), y up,
 # z down the plate (toward the reader). Metres: a plate is 50 x 29 mm.
 import bpy, math, os, random
@@ -70,7 +70,7 @@ d, last = 0.0, pts[0]; sphere(pts[0], 0.0012)
 for p in pts[1:]:
     d += (p - last).length; last = p
     if d >= 0.0031: sphere(p, 0.0012); d = 0.0
-out = os.path.join(ROOT, 'assets', 'story', 'tag'); os.makedirs(out, exist_ok=True)
+out = os.path.join(ROOT, 'levels', 'city', 'story', 'tag'); os.makedirs(out, exist_ok=True)
 # (written here, to a hundredth of a millimetre: power_lib's writer rounds to whole ones)
 with open(os.path.join(out, 'tag.mesh'), 'w', newline='\n') as fo:
     for g, v in G.items():

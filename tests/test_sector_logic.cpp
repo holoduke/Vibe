@@ -162,7 +162,7 @@ TEST_CASE("logic: what goes round for ever keeps its speed", "[sector][logic]") 
     CHECK(std::abs(last) < 800.0f);
 }
 
-// The shooting range's rules (assets/places/gallery/gallery.logic) stand round the targets the game itself sets out.
+// The shooting range's rules (levels/city/places/gallery/gallery.logic) stand round the targets the game itself sets out.
 TEST_CASE("logic: the range's score knows every target of its lanes", "[sector][logic][gallery]") {
     const res::Blob b = res::read("asset:places/gallery/gallery.logic");
     REQUIRE(b.ok);

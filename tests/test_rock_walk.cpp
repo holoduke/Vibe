@@ -61,7 +61,7 @@ TEST_CASE("a walker goes over knee-low stones, on the level and uphill", "[movem
 
 TEST_CASE("one can walk into the old shed", "[movement][rockwalk][shed]") {
     // the door's leaf stood in its own doorway: 47 cm were left for a body of 60 (2026-12-24)
-    std::FILE* f = std::fopen(VIBE_SOURCE_DIR "/assets/places/old_shed/old_shed.col", "r"); REQUIRE(f);
+    std::FILE* f = std::fopen(VIBE_SOURCE_DIR "/levels/city/places/old_shed/old_shed.col", "r"); REQUIRE(f);
     std::vector<collision::AABB> boxes; char line[256]; glm::vec3 a, b;
     while (std::fgets(line, sizeof line, f)) if (std::sscanf(line, "box %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) == 6) boxes.push_back({ a, b });
     std::fclose(f); REQUIRE(boxes.size() > 10);

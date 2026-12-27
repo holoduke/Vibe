@@ -1,6 +1,6 @@
 # The car park's gate and the stop line (2026-12-02): run in Blender -
 #   blender -b --python tools/signal/make_gate.py
-# Writes assets/signal/gate.mesh (the entrance of the tower's car park: kerbs, flank walls with hedges, a
+# Writes levels/city/signal/gate.mesh (the entrance of the tower's car park: kerbs, flank walls with hedges, a
 # portal over the road, two booths with raised barriers, a parking sign, bollards, lamps), stopline.mesh (a
 # white line 1 m wide: the engine widens it to the lane) and gate.blend.
 # Origin: the end of the tower's road at the car park's kerb, on the road's middle. +X: back along the road,
@@ -223,7 +223,7 @@ for nm, m in (('lane_red', 'g_sig_r'), ('lane_green', 'g_sig_g')):
 
 # (the tower's own gate, gate(True), gave way to the plaza of tools/tower/make_gate_plaza.py on 2026-12-27)
 stopline(); stats('stopline.mesh', write('stopline.mesh')); to_blend('stopline'); G.clear()
-# (the launch site's gate: the model of the place package launch_gate since 2026-12-13 - assets/places/launch_gate/gate.mesh)
+# (the launch site's gate: the model of the place package launch_gate since 2026-12-13 - levels/city/places/launch_gate/gate.mesh)
 gate(False); stats('gate_site.mesh', write(os.path.join('..', 'places', 'launch_gate', 'gate.mesh'))); to_blend('gate_site'); G.clear()
 post(); stats('post.mesh', write('post.mesh')); to_blend('post'); G.clear()
 for nm, sd in (('psign_r', 1.0), ('psign_l', -1.0)):

@@ -9,7 +9,7 @@ import math, pathlib, sys, zlib
 import numpy as np
 
 root = pathlib.Path(__file__).resolve().parents[2]
-raw = np.frombuffer(zlib.decompress((root / "assets/world/bruna.vgeo").read_bytes(), -15), np.uint8)
+raw = np.frombuffer(zlib.decompress((root / "levels/city/world/bruna.vgeo").read_bytes(), -15), np.uint8)
 N = 2305
 f = raw[:N * N * 4].reshape(N, N, 4)
 h = (f[..., 0].astype(float) * 256 + f[..., 1]) / 32

@@ -1,7 +1,7 @@
 """Blender -b --python tools/roadside_cafes/make_art.py, after baking the base places.
 
 Local coordinates in metres, +Z up. A visitor looks along +Y at each display.
-The art sheet is assets/places/roadside.jpg, four rows of four framed prints.
+The art sheet is levels/city/places/roadside.jpg, four rows of four framed prints.
 """
 import sys
 from contextlib import contextmanager

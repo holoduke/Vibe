@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools/gasstation'))
 import make_gasstation as g
 
-OUT = ROOT/'assets/places/bruna_picnic'
+OUT = ROOT/'levels/city/places/bruna_picnic'
 box, rod, ball, hit = g.box, g.cyl, g.ball, g.collide
 sides = (-1, 1)
 g.STRUCT.update(('pine', 'post', 'cedar', 'honey', 'plank', 'linen', 'rose', 'red'))

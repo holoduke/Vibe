@@ -1,6 +1,6 @@
 // A place package in several streamed levels (engine/place_package.h format 2, engine/package_levels.h,
 // engine/place_roads.h): the manifest's statements and what is refused, the level by distance without flicker, which
-// bays have a car - and the first such package, the shopping centre (assets/places/mall): its manifest, its place,
+// bays have a car - and the first such package, the shopping centre (levels/city/places/mall): its manifest, its place,
 // its road and its sidecar agree with each other (they were constants in code, held together by a header).
 #include "engine/package_levels.h"
 #include "engine/place_package.h"
@@ -202,7 +202,7 @@ TEST_CASE("package levels: a stream with `below` is not read from the air", "[pa
     REQUIRE(pkg_levels::read_distance(400.0f, 100.0f, 90.0f, 180.0f) == 400.0f);    // (far away it is the distance)
     // the shopping centre uses it, with room for what its `shops` detail shows through the roof's glass
     place_package::Package m;
-    REQUIRE(place_package::parse(slurp(std::string(VIBE_SOURCE_DIR) + "/assets/places/mall/place.pkg"), m, &err));
+    REQUIRE(place_package::parse(slurp(std::string(VIBE_SOURCE_DIR) + "/levels/city/places/mall/place.pkg"), m, &err));
     const int in = m.stream_at("inside");
     REQUIRE(in >= 0); REQUIRE(m.streams[size_t(in)].below > 0.0f);
     for (const place_package::Detail& d : m.details) for (const place_package::DrawRef& r : d.draw) if (r.stream == in) REQUIRE(m.streams[size_t(in)].below >= d.out);
@@ -270,7 +270,7 @@ TEST_CASE("package levels: a roads file", "[package][pkglevels]") {
 
 // THE SHOPPING CENTRE AS A PACKAGE: its files agree with each other.
 TEST_CASE("package levels: the shopping centre's package - manifest, place, road and sidecar agree", "[package][pkglevels]") {
-    const std::string dir = VIBE_SOURCE_DIR "/assets/places/mall/";
+    const std::string dir = VIBE_SOURCE_DIR "/levels/city/places/mall/";
     place_package::Package p;
     std::string err;
     REQUIRE(place_package::parse(slurp(dir + "place.pkg"), p, &err));
@@ -377,7 +377,7 @@ TEST_CASE("package levels: the shopping centre's package - manifest, place, road
 }
 
 TEST_CASE("roadside displays use the shared print sheet and cover all sixteen designs", "[cafes][package]") {
-    const std::string root = VIBE_SOURCE_DIR "/assets/places/";
+    const std::string root = VIBE_SOURCE_DIR "/levels/city/places/";
     REQUIRE(std::ifstream(root + "roadside.jpg", std::ios::binary).good());
     unsigned designs = 0;
     for (const char* id : {"poppy_cafe", "pine_ember", "tide_club", "bruna_fuel", "bruna_lookout", "service_station", "beach"}) {
@@ -421,7 +421,7 @@ TEST_CASE("roadside displays use the shared print sheet and cover all sixteen de
 }
 
 TEST_CASE("Island billboards have two outward-facing prints and solid supports", "[cafes][package]") {
-    const std::string root = VIBE_SOURCE_DIR "/assets/places/";
+    const std::string root = VIBE_SOURCE_DIR "/levels/city/places/";
     unsigned used = 0;
     for (const char* id : {"billboard_poppy","billboard_ember","billboard_tide"}) {
         INFO(id);
@@ -487,10 +487,10 @@ TEST_CASE("Island billboards have two outward-facing prints and solid supports",
     }
 }
 
-// EVERY SHIPPED PACKAGE (assets/places/*): its manifest parses, every file it names is there, and every group of
+// EVERY SHIPPED PACKAGE (levels/city/places/*): its manifest parses, every file it names is there, and every group of
 // every model it streams has a material in the manifest (`sway_<material>`: the cloth's material).
 TEST_CASE("package levels: every shipped package is whole - files there, a material for every group", "[package][pkglevels]") {
-    const std::vector<std::string> dirs = place_package::folders(VIBE_SOURCE_DIR "/assets/places");
+    const std::vector<std::string> dirs = place_package::folders(VIBE_SOURCE_DIR "/levels/city/places");
     REQUIRE(dirs.size() >= 3);
     for (const std::string& dir : dirs) {
         INFO(dir);
@@ -633,7 +633,7 @@ TEST_CASE("plots: the manifest's designs, plots, colour sets, and what is refuse
 }
 
 TEST_CASE("plots: Shoreside's package - six designs on thirty-four plots, each design's files there, a bay on every drive", "[package][plots]") {
-    const std::string dir = VIBE_SOURCE_DIR "/assets/places/shoreside";
+    const std::string dir = VIBE_SOURCE_DIR "/levels/city/places/shoreside";
     place_package::Package p;
     std::string err;
     INFO(err);
@@ -695,7 +695,7 @@ TEST_CASE("plots: Shoreside's package - six designs on thirty-four plots, each d
 
 TEST_CASE("roads: the packages' roads files are the roads the code built - ids, parents, gates, chainage", "[package][pkglevels][roads]") {
     auto road = [](const char* pkg, const char* file) {
-        std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/") + pkg + "/" + file, std::ios::binary);
+        std::ifstream in(std::string(VIBE_SOURCE_DIR "/levels/city/places/") + pkg + "/" + file, std::ios::binary);
         REQUIRE(in.good());
         std::stringstream ss; ss << in.rdbuf();
         std::vector<place_roads::AccessRoad> v;
@@ -778,7 +778,7 @@ TEST_CASE("package side files: every place has the doors, people, shelves and li
     };
     for (const Row& r : rows) {
         INFO(r.id << " " << r.file << " " << r.word);
-        const std::string dir = std::string(VIBE_SOURCE_DIR "/assets/places/") + r.id;
+        const std::string dir = std::string(VIBE_SOURCE_DIR "/levels/city/places/") + r.id;
         place_package::Package p;
         std::string err;
         REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
@@ -790,7 +790,7 @@ TEST_CASE("package side files: every place has the doors, people, shelves and li
     // its record says so (start-up opens only such a package's manifest for its doors).
     const places::Registry& R = places::home();
     int with_doors = 0;
-    for (const std::string& dir : place_package::folders(VIBE_SOURCE_DIR "/assets/places")) {
+    for (const std::string& dir : place_package::folders(VIBE_SOURCE_DIR "/levels/city/places")) {
         place_package::Package p;
         std::string err;
         REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
@@ -869,7 +869,7 @@ TEST_CASE("places from code: each package holds the solids, bays, lamps and mark
     };
     for (const Row& r : rows) {
         INFO(r.id << " " << r.file << " " << r.word);
-        const std::string dir = std::string(VIBE_SOURCE_DIR "/assets/places/") + r.id;
+        const std::string dir = std::string(VIBE_SOURCE_DIR "/levels/city/places/") + r.id;
         place_package::Package p;
         std::string err;
         REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
@@ -897,7 +897,7 @@ TEST_CASE("places from code: each package holds the solids, bays, lamps and mark
     REQUIRE(cp->at.x == 0.5f * (kCastlePark[0] + kCastlePark[2])); REQUIRE(cp->at.z == 0.5f * (kCastlePark[1] + kCastlePark[3]));
     // a bay of the launch car park, from its `at`: on the slab (44 x 36 m), at its top
     {
-        std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/launch_car_park/car_park.col"));
+        std::ifstream in(std::string(VIBE_SOURCE_DIR "/levels/city/places/launch_car_park/car_park.col"));
         std::string line; int bays = 0;
         while (std::getline(in, line)) {
             glm::vec3 p; float yaw = 0.0f, toward = 0.0f;
@@ -909,7 +909,7 @@ TEST_CASE("places from code: each package holds the solids, bays, lamps and mark
     }
     // the launch button's mark: on the console, 1.39 m over the house's `at` (make_rocket.py BUTTON)
     {
-        const std::string t = slurp(std::string(VIBE_SOURCE_DIR "/assets/places/control_house/house.col"));
+        const std::string t = slurp(std::string(VIBE_SOURCE_DIR "/levels/city/places/control_house/house.col"));
         const size_t at = t.find("\nbutton ");
         REQUIRE(at != std::string::npos);
         glm::vec3 b(0.0f);
@@ -918,7 +918,7 @@ TEST_CASE("places from code: each package holds the solids, bays, lamps and mark
     }
     // the pit's frame is a direction, and every person of the game has a spot
     {
-        std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/race_pit/pit.col"));
+        std::ifstream in(std::string(VIBE_SOURCE_DIR "/levels/city/places/race_pit/pit.col"));
         std::string line, names;
         glm::vec2 f(0.0f);
         while (std::getline(in, line)) {
@@ -936,7 +936,7 @@ TEST_CASE("places from code: each package holds the solids, bays, lamps and mark
 TEST_CASE("places from code: an open pad is in a sidecar beside the box that is its solid", "[package][pkgcode]") {
     for (const char* f : { "launch_car_park/car_park.col", "castle_car_park/slab.col", "launch_site/site.col" }) {
         INFO(f);
-        std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/") + f);
+        std::ifstream in(std::string(VIBE_SOURCE_DIR "/levels/city/places/") + f);
         std::string line; int open = 0, boxes = 0;
         while (std::getline(in, line)) {
             if (line.rfind("pad ", 0) == 0) { REQUIRE(line.find(" open") != std::string::npos); ++open; }
@@ -952,7 +952,7 @@ TEST_CASE("places from code: an open pad is in a sidecar beside the box that is 
 TEST_CASE("The paddock kit has four separate thin legs and an open approach below the canvas", "[track][break]") {
     std::vector<game::LevelMesh> source;
     size_t triangles=0;
-    for (const auto& group:game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/track/dress.mesh")) {
+    for (const auto& group:game::load_mesh_groups(VIBE_SOURCE_DIR "/levels/city/track/dress.mesh")) {
         if (group.name.find("tent|")!=0) continue;
         source.push_back(group.mesh);
         triangles+=group.mesh.idx.size()/3;
@@ -994,7 +994,7 @@ TEST_CASE("The paddock kit has four separate thin legs and an open approach belo
 }
 
 TEST_CASE("places from code: the race track's package holds what the code made; its grid and gates are the track's own", "[package][pkgcode][track]") {
-    const std::string dir = VIBE_SOURCE_DIR "/assets/places/race_track";
+    const std::string dir = VIBE_SOURCE_DIR "/levels/city/places/race_track";
     place_package::Package p;
     std::string err;
     REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
@@ -1007,7 +1007,7 @@ TEST_CASE("places from code: the race track's package holds what the code made; 
     const places::Place* pl = places::home().find("race_track");
     REQUIRE(pl); REQUIRE(pl->has_at);
     race_track::Track T;
-    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/home.track", T, &err));
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/levels/city/world/home.track", T, &err));
     const std::vector<race_track::Slot> slots = race_track::grid_slots(T);
     const game::race::Course C = game::race::course_of(T);
     std::ifstream in(dir + "/track.col");
@@ -1045,7 +1045,7 @@ TEST_CASE("places from code: the race track's package holds what the code made; 
 // bridge's 2, the road's 6, the chapel's), 26 gravestones, 1593 bridge colliders, 5 vehicles (3 guns, 2 launchers); 8
 // colliders a tower.
 TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, graveyard, towers and a wreck", "[package][pkgcode][castle]") {
-    const std::string dir = VIBE_SOURCE_DIR "/assets/places/castle_grounds";
+    const std::string dir = VIBE_SOURCE_DIR "/levels/city/places/castle_grounds";
     place_package::Package p;
     std::string err;
     REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
@@ -1079,7 +1079,7 @@ TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, grave
     REQUIRE(lamps == 13);
     REQUIRE(lines_of(dir + "/rusted_coupe.col", "box") == 2);
     REQUIRE(lines_of(dir + "/rusted_coupe.mesh", "mesh") == 8);
-    const std::string apron = VIBE_SOURCE_DIR "/assets/places/airfield";
+    const std::string apron = VIBE_SOURCE_DIR "/levels/city/places/airfield";
     REQUIRE(lines_of(apron + "/motor_pool.col", "box") == 10);
     REQUIRE(lines_of(apron + "/motor_pool.mesh", "mesh") == 14);
     // the towers: seven, each its own package, on the foothills 210 .. 560 m out and at least 150 m apart (the placement's rules)
@@ -1088,8 +1088,8 @@ TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, grave
         const std::string id = "castle_outpost_" + std::to_string(k);
         INFO(id);
         place_package::Package q;
-        REQUIRE(place_package::parse(slurp(std::string(VIBE_SOURCE_DIR "/assets/places/") + id + "/place.pkg"), q, &err));
-        REQUIRE(lines_of(std::string(VIBE_SOURCE_DIR "/assets/places/") + id + "/tower.col", "box") == 8);
+        REQUIRE(place_package::parse(slurp(std::string(VIBE_SOURCE_DIR "/levels/city/places/") + id + "/place.pkg"), q, &err));
+        REQUIRE(lines_of(std::string(VIBE_SOURCE_DIR "/levels/city/places/") + id + "/tower.col", "box") == 8);
         const places::Place* t = R.find(id);
         REQUIRE(t); REQUIRE(t->has_at);
         const float d = std::hypot(t->at.x, t->at.z);
@@ -1100,7 +1100,7 @@ TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, grave
     REQUIRE(R.find("castle_outpost_8") == nullptr);
 }
 
-// THE TRACK'S GROUND IS THE SAME GROUND: the height tiles that ship (assets/regions, written by vibe_placeauthor
+// THE TRACK'S GROUND IS THE SAME GROUND: the height tiles that ship (levels/city/regions, written by vibe_placeauthor
 // race_track) hold, sample by sample, the track's own delta over the land (race_track::delta, as a tile stores a height:
 // region::to_sample) - what the code wrote into the session's tiles at every start. Compared on the tiles' own grid
 // (1.2 m): every sample inside the track's box but those on a tile's edge, which the join with its neighbour may set
@@ -1108,10 +1108,10 @@ TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, grave
 TEST_CASE("places from code: the race track's shipped height tiles are the track's delta, sample by sample", "[package][pkgcode][track]") {
     race_track::Track T;
     std::string err;
-    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/home.track", T, &err));
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/levels/city/world/home.track", T, &err));
     namespace fs = std::filesystem;
     int tiles = 0; size_t shaped = 0, compared = 0, edge_off = 0;
-    for (const auto& e : fs::directory_iterator(VIBE_SOURCE_DIR "/assets/regions")) {
+    for (const auto& e : fs::directory_iterator(VIBE_SOURCE_DIR "/levels/city/regions")) {
         const std::string name = e.path().filename().string();
         if (name.rfind("h_2-14-", 0) != 0) continue;      // (the fine tiles: level 14; the coarser copies are made from them)
         const std::string bytes = slurp(e.path().string());

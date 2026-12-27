@@ -900,8 +900,8 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
 // The buildings' textures: read, and their normal maps made (load_foliage_textures uploads them).
 struct OT { const char* file; float strength; };
         // (and the jeep's: its paint and its seat canvas - assets/jeep/tex/)
-        // (and the service station's six: assets/gasstation/tex/)
-        // (and the rooms' five: assets/airfield/tex/)
+        // (and the service station's six: levels/city/gasstation/tex/)
+        // (and the rooms' five: levels/city/airfield/tex/)
         // ("towerlight" 2026-12-14: the plaster's relief 1.2 -> 0.45 - its roller stipple, 2 - 3 mm in a 2 m tile, stood out of
         //  every lamp-lit wall and ceiling as a speckle of light and dark dots; painted plaster reads smooth)
 const OT ot[19] = { { "corten", 2.6f }, { "oak", 1.6f }, { "floor", 0.7f }, { "board", 3.2f }, { "fabric", 3.0f },
@@ -1143,7 +1143,7 @@ void WorldTexturesSys::load_foliage_textures() {
             ++loaded;
         }
     }
-    // The pavilion's materials (assets/office/tex/, made with an image generator and upscaled to
+    // The pavilion's materials (levels/city/office/tex/, made with an image generator and upscaled to
     // 2K): colour as it is; the normal map and the height (its alpha) from the picture's own
     // light and dark, which for these surfaces - grain, weave, rust, pores - is what the relief is.
     {

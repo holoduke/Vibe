@@ -1,6 +1,6 @@
 // THE TOW YARD - its behaviour (2026-12-09; the owner: "cars that stand in the middle of the highway (or another road
 // lane) for a long time get towed away. Make a tow centre ... Towed cars are taken there and parked ... the player can
-// fetch their car from it"). The place itself is a package: assets/places/tow_yard (tools/towyard/make_towyard.pl) - a
+// fetch their car from it"). The place itself is a package: levels/city/places/tow_yard (tools/towyard/make_towyard.pl) - a
 // fenced gravel yard with a sign, by the road works depot's access road, beside the depot whose recovery trucks do the
 // towing (npc/works.h Tow; people/works_world.cpp). Its sidecar's `towbay` lines are the bays (read here).
 //

@@ -1,6 +1,6 @@
 #pragma once
 // THE TOWER'S INSIDE (2026-12-13; docs/ARCHITECTURE.md "The tower's inside"): the lobby's lifts, floor 33, Ritler's
-// apartment. The place is DATA - the package assets/places/tower, made by tools/tower/make_tower.py +
+// apartment. The place is DATA - the package levels/city/places/tower, made by tools/tower/make_tower.py +
 // tower_inside.py. This header is what code reads of it: its ANCHORS, its LIFTS, and the rule of a ride.
 //
 // ANCHORS: lines of tower.col, `anchor <name> <x> <y> <z> <yaw>`, in the place's frame (from its `at`; x east, y up,

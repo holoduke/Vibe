@@ -12,7 +12,7 @@
 using namespace vibe;
 
 static party::Rig rig() {
-    for (const char* p : { "assets/places/afterglow/afterglow.rig", "../assets/places/afterglow/afterglow.rig", "../../assets/places/afterglow/afterglow.rig" }) {
+    for (const char* p : { "levels/city/places/afterglow/afterglow.rig", "../levels/city/places/afterglow/afterglow.rig", "../../levels/city/places/afterglow/afterglow.rig" }) {
         std::ifstream f(p, std::ios::binary); if (!f) continue;
         std::stringstream s; s << f.rdbuf(); return party::parse(s.str());
     }

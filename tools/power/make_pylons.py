@@ -1,7 +1,7 @@
 # Builds what the POWER LINES are made of - the lattice transmission towers (suspension, tall suspension, angle /
 # terminal), the aerial marker balls, the substation at a line's end - for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/power/make_pylons.py
-# Output (assets/power/):
+# Output (levels/city/power/):
 #   pylons.mesh       one block per "<kind>.<material>[@<show metres>]": kinds sus, tall, ang, ball_r, ball_w, sub.
 #                     Material p_sil is a kind's SILHOUETTE: the engine draws it only from far (in place of the
 #                     lattice), everything else only near - a tower is a few hundred triangles on the horizon.
@@ -17,7 +17,7 @@ import bpy, math, os, random
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, 'assets', 'power')
+OUT = os.path.join(ROOT, 'levels', 'city', 'power')
 os.makedirs(OUT, exist_ok=True)
 exec(open(os.path.join(ROOT, 'tools', 'power', 'power_lib.py')).read())
 PREVIEWS = os.environ.get('POWER_NO_PREVIEW') is None

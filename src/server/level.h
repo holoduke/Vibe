@@ -1,7 +1,7 @@
-// THE LEVEL AS THE SERVER NEEDS IT, IN A FILE (assets/world/home.server.level).
+// THE LEVEL AS THE SERVER NEEDS IT, IN A FILE (levels/city/world/home.server.level).
 //
 // The game's engine puts its level together at start-up from the terrain's formula, the roads' centre lines
-// (engine/highway.h), the places (assets/world/home.places) and code that knows where each thing stands
+// (engine/highway.h), the places (levels/city/world/home.places) and code that knows where each thing stands
 // (vk_engine/npc_world.cpp, signals.cpp, gates.cpp). None of that can run without the engine yet - so the
 // engine WRITES DOWN what came out, and the server module reads it alone:
 //   * the coast road's course (points every 2.5 m at the lane's height: npc::Road),
@@ -10,7 +10,7 @@
 //   * the junctions with their approaches (which streams go together, which turn has a green of its own, whose way
 //     meets nobody's: until 2026-12-27 those were left out, and on a server no left turn ever had its green),
 //     the lights' heads, the booms, the zebras.
-// `vibe_server assets/world/home.server.level` runs the real station, road, lights and booms with no window.
+// `vibe_server levels/city/world/home.server.level` runs the real station, road, lights and booms with no window.
 // Written by the game with VIBE_DUMP_LEVEL=<path> (vk_engine/net_audit.cpp), once the world stands; write it
 // again whenever a road, a site, a light or a gate moved (the file's first line carries the count it checks).
 // NOT IN IT YET (docs/ARCHITECTURE.md "The server module" lists why): the commuters' lanes, the open land

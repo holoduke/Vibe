@@ -99,7 +99,7 @@ TEST_CASE("lives: sixty days of a town", "[lives]") {
 }
 
 TEST_CASE("lives: a couple moves in together, one who is left finds a place of his own, and a save keeps who lives where", "[lives][housing]") {
-    auto housing = read_housing(VIBE_SOURCE_DIR "/assets/places/shoreside");
+    auto housing = read_housing(VIBE_SOURCE_DIR "/levels/city/places/shoreside");
     REQUIRE(housing.beds() > 0);
     housing.shoreZone = 1;
     Population p;

@@ -1,7 +1,7 @@
 # Builds the ROAD-REPAIR TEAM's kit in Blender and exports it for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/works/make_roller.py
 # (WORKS_PREVIEW=0 skips the preview pictures)
-# Output (assets/works/), all in the engine frame of the cars (+y up, FRONT = -z, +x = right, metres):
+# Output (levels/city/works/), all in the engine frame of the cars (+y up, FRONT = -z, +x = right, metres):
 #   roller_front.mesh  the tandem roller's front half: the yoke round the front drum, scrapers, spray bar,
 #                      water tank, bonnet, front lamps. Origin: on the ground under the ARTICULATION PIVOT.
 #                      Front drum axle at (0, 0.60, -1.45).
@@ -21,7 +21,7 @@ from mathutils.geometry import tessellate_polygon
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, "assets", "works")
+OUT = os.path.join(ROOT, "levels", "city", "works")
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 rad = math.radians

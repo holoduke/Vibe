@@ -322,7 +322,7 @@ TEST_CASE("travel spots: the points tried round a spot go outward, all different
 }
 
 TEST_CASE("travel spots: the level's own file reads, and every place it names is in the level", "[menu]") {
-    std::ifstream f(VIBE_SOURCE_DIR "/assets/world/home.travel", std::ios::binary);
+    std::ifstream f(VIBE_SOURCE_DIR "/levels/city/world/home.travel", std::ios::binary);
     REQUIRE(f.good());
     std::stringstream ss; ss << f.rdbuf();
     std::vector<travel::Spot> spots;

@@ -7,7 +7,7 @@ from math import sin, cos, pi
 import bpy
 from mathutils import Vector
 
-OUT = Path(__file__).resolve().parents[2] / "assets/places/fire_station"
+OUT = Path(__file__).resolve().parents[2] / "levels/city/places/fire_station"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 groups = defaultdict(list)
 cols = []

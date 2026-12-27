@@ -7,7 +7,7 @@ sys.path.insert(0, str(ROOT/'tools/mesh'))
 exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
 exec((ROOT/'tools/mesh/site_details.py').read_text(encoding='utf8'))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-out = ROOT/'assets/places/gallery'
+out = ROOT/'levels/city/places/gallery'
 rng = random.Random(389)
 lanes = [tuple(map(int, row.split(','))) for row in
          re.findall(r'{([\d, -]+)}', (ROOT/'src/engine/gallery_lanes.inc').read_text())]

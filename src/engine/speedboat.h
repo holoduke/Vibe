@@ -53,9 +53,9 @@ inline float beside(const glm::mat4& body, glm::vec3 p) {
 }
 
 // The berths, from the origin of the package they lie in (east, south), and the way the bows point (the game's yaw).
-constexpr vec3  kPlace { 2200.0f, 24.08f, 4470.0f };          // (assets/places/harbor/harbor.places `at`)
-constexpr vec3  kGannet{ 3500.0f, 22.20f,  830.0f };          // (assets/places/gannet/gannet.places `at`)
-constexpr vec3  kRiver { 1420.0f, 21.55f, -3066.0f };         // (assets/places/river_jetty/jetty.places `at`)
+constexpr vec3  kPlace { 2200.0f, 24.08f, 4470.0f };          // (levels/city/places/harbor/harbor.places `at`)
+constexpr vec3  kGannet{ 3500.0f, 22.20f,  830.0f };          // (levels/city/places/gannet/gannet.places `at`)
+constexpr vec3  kRiver { 1420.0f, 21.55f, -3066.0f };         // (levels/city/places/river_jetty/jetty.places `at`)
 struct Berth {
     vec3 port; float x, z, yaw;
     constexpr vec3 at() const { return { port.x + x, 0.0f, port.z + z }; }      // (its height is the water's)

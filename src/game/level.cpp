@@ -703,7 +703,7 @@ void append_outpost_tower(Level& lv, glm::vec3 base, int style, uint32_t seed) {
 
 // ---------------------------------------------------------------------
 // The chapel. Geometry comes from Blender (tools/church/make_church.py ->
-// assets/church/church.mesh): blocks of "mesh <name> <triangles>" followed
+// levels/city/church/church.mesh): blocks of "mesh <name> <triangles>" followed
 // by 3 lines per triangle: px py pz  nx ny nz  u v  (game axes, metres; uv
 // in metres along the surface). Each block becomes one LevelMesh with the
 // game's own materials: castle masonry (with stone relief), roof tiles,
@@ -1107,7 +1107,7 @@ bool append_church(Level& lv, glm::vec3 base) {
 }
 
 // ---------------------------------------------------------------------
-// The graveyard: ten stone models from Blender (assets/church/graves.mesh), placed ~26 times in
+// The graveyard: ten stone models from Blender (levels/city/church/graves.mesh), placed ~26 times in
 // loose rows on the south side of the chapel. Each stands on the ground where it is, turned a
 // little and leaning as old stones do; some have sunk. All of them go into one mesh (one draw)
 // with the gravestone texture. Split in two (2026-12-13, batch 4): graveyard_layout (where each

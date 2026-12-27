@@ -6,7 +6,7 @@
 // sheds) left the lap bare. This header says WHERE the dressing goes - rules over the track's own data (its
 // corners, its ramps, its spectators' banks, its start), no engine types, tested by tests/test_track_dress.cpp
 // [track][dress]. vk_engine/places/race_track.cpp puts the kit's pieces there (tools/track/make_track_dress.py ->
-// assets/track/dress.mesh); the loose ones are handed to what breaks beside the road (engine/prop_break.h,
+// levels/city/track/dress.mesh); the loose ones are handed to what breaks beside the road (engine/prop_break.h,
 // places/roadside_break.cpp) - they are streamed, drawn by 128 m cell, and scatter or snap when a car, a shot or a
 // blast meets them.
 //

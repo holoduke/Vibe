@@ -8,7 +8,7 @@ nobody looks). `VIBE_LOG_OUTDOOR=1` logs what is read, what is drawn and what it
 ## The yachts
 
 Five sail slow rounds off the coast, two lie at anchor (before the beach, off the launch site's shore). Rules `engine/sailing.h`, drawing
-`places/yachts.cpp`, model `make_yacht.py` -> `assets/outdoor/yacht.mesh`, tests `[sailing]`.
+`places/yachts.cpp`, model `make_yacht.py` -> `levels/city/outdoor/yacht.mesh`, tests `[sailing]`.
 
 - A round is a ring of marks whose legs keep off the wind (it blows offshore, east-south-east, and veers by 25 degrees): to get back up it she tacks.
   Speed by the course to the wind (1.5 to 3.4 m/s); the round fits a whole number of times in the clock's hour.

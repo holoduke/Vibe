@@ -1,6 +1,6 @@
 // THE AIRFIELD's behaviour in the green valley north of the river (its place and its ground: engine/airfield.h).
 // The field itself - model, vehicles, taxi paint, far stand-in, materials, colliders, lamps, roofs, pads - is a
-// PLACE PACKAGE since 2026-12-09: assets/places/airfield/ (tools/airfield/make_airfield.py, make_vehicles.py,
+// PLACE PACKAGE since 2026-12-09: levels/city/places/airfield/ (tools/airfield/make_airfield.py, make_vehicles.py,
 // make_taxi.py), streamed by the one loader of all packages (package_stream.cpp).
 //
 //   airfield_init      at start-up: the aircraft's stands from the package's sidecar (`jet`, `jetlift`); the road's
@@ -177,7 +177,7 @@ void airfield_site_search(const std::function<float(float, float)>& ground, floa
 }
 
 // ====================================================================== the place
-// THE AIRFIELD ITSELF IS A PLACE PACKAGE since 2026-12-09 (assets/places/airfield/place.pkg): its model, vehicles and
+// THE AIRFIELD ITSELF IS A PLACE PACKAGE since 2026-12-09 (levels/city/places/airfield/place.pkg): its model, vehicles and
 // taxi paint in levels, its far stand-in, the materials (with which are fine detail - `near` - and which stop a bomb -
 // `blast`), colliders, lamps, room lamps, roofs, pads and grass-free boxes are data, streamed by the one loader of
 // all packages (package_stream.cpp). What is left here is behaviour, found by the place's id: the aircraft's stands
@@ -197,7 +197,7 @@ void AirfieldSys::airfield_init() {
     if (af_off() || eng.airfield_) return;
     eng.airfield_ = new AirfieldState();
     AirfieldState& A = *eng.airfield_;
-    A.base = places::home().origin("airfield");      // (assets/world/home.places)
+    A.base = places::home().origin("airfield");      // (levels/city/world/home.places)
     place_package::records();     // (the packages are mounted: pkg:airfield/)
     const glm::vec3 b = A.base;
     // The aircraft's stands, and how high the aircraft stand on their gear (the package's sidecars; everything else in
@@ -668,7 +668,7 @@ void AirfieldSys::airfield_fly(SpacejetFlight& f, float dt) {
 // ====================================================================== the aircraft, near: parts, gear, exhaust
 // THE AIRCRAFT'S PARTS (made on first use: airfield_poll). The patrol aircraft's model, each of its
 // primitives a mesh part in the model's own frame with a ray-tracing structure; the landing gear
-// (assets/airfield/jetgear.mesh: "u_" the legs' tops, "lN_" leg N's lower part, "wN_" its wheels)
+// (levels/city/airfield/jetgear.mesh: "u_" the legs' tops, "lN_" leg N's lower part, "wN_" its wheels)
 // the same; the axles and wheel radii from jetgear.txt.
 void AirfieldSys::airfield_jet_parts_make() {
     AirfieldState& A = *eng.airfield_;

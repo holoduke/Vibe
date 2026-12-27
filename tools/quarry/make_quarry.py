@@ -2,7 +2,7 @@
 # site office, the weighbridge, the fuel tank, floodlight masts, a tracked excavator, a wheel loader,
 # a rigid haul truck, cut blocks on pallets, spoil heaps - in Blender and exports it for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/quarry/make_quarry.py
-# Output (assets/places/quarry/ - the place package; its manifest place.pkg is written by hand):
+# Output (levels/city/places/quarry/ - the place package; its manifest place.pkg is written by hand):
 #   quarry.mesh   everything, one block per material ("mesh <name> <triangles>", then position,
 #                 normal, uv in metres per vertex - the format of tools/airfield, tools/gasstation)
 #   quarry.col    colliders ("box"), the floodlights ("light"), lamps in the cabins ("lightin"),
@@ -21,7 +21,7 @@ import bpy, math, os, random
 from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'places', 'quarry')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'places', 'quarry')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 

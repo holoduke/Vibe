@@ -900,14 +900,14 @@ void NpcsSys::npc_tick(float dt) {
             // LAST: a site's people are made in the order the sites are added - everybody else keeps the number he had.
             if (!std::getenv("VIBE_NO_POWER") && !eng.npc_->add_site(res::resolve("assets/places/power_station/station.nav"), places_origin_power()))
                 log::warnf("[npc] the package power_station's station.nav missing - nobody at the power station");
-            // THE SPOTTERS' VIEWPOINT (2026-12-07; a place package, assets/places/spotting - its nav is the package's): the caravan's
+            // THE SPOTTERS' VIEWPOINT (2026-12-07; a place package, levels/city/places/spotting - its nav is the package's): the caravan's
             // vendor, spotters with binoculars and cameras at the fence and on the ladders, people at the tables. After the power
             // station: everybody before keeps his number. VIBE_NO_SPOTTING=1 (or no packages): none.
             if (!std::getenv("VIBE_NO_SPOTTING") && !std::getenv("VIBE_NO_PLACE_PACKAGES")) {
                 const std::string nav = res::resolve("pkg:spotting/spotting.nav");
                 if (nav.empty() || !eng.npc_->add_site(nav, places::home().origin(spotting::kId, spotting::kAt))) log::warnf("[npc] the spotters' viewpoint's nav (pkg:spotting/spotting.nav) missing - nobody there");
             }
-            // THE SHOPPING CENTRE (2026-12-10, agent mall2; a place package, assets/places/mall - tools/mall/make_mall.py writes its nav):
+            // THE SHOPPING CENTRE (2026-12-10, agent mall2; a place package, levels/city/places/mall - tools/mall/make_mall.py writes its nav):
             // clerks at the tills of its shops, the food court and the checkouts, shoppers from shop to shop, in the queues, at the
             // tables. After the viewpoint: everybody before keeps his number. VIBE_NO_PLACE=mall (or no packages): none.
             if (!std::getenv("VIBE_NO_PLACE_PACKAGES") && !place_package::hook_names(std::getenv("VIBE_NO_PLACE"), "mall")) {
@@ -925,7 +925,7 @@ void NpcsSys::npc_tick(float dt) {
                 }
             }
             // THE HOSPITAL'S STAFF (2026-12-10, agent "castfix"; the owner's tour: "hospital walkers are civilians, no medic"): the
-            // hospital had no people of its own - paramedics only with an ambulance on a call. assets/places/hospital/people.nav (written by
+            // hospital had no people of its own - paramedics only with an ambulance on a call. levels/city/places/hospital/people.nav (written by
             // hand): two groups on the walkway under the emergency entrance's canopy, "dress medic". After the shopping centre:
             // everybody before keeps his number. VIBE_NO_HOSPITAL=1: none.
             if (!std::getenv("VIBE_NO_HOSPITAL") && place_package::record("hospital")) {

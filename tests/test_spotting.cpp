@@ -38,7 +38,7 @@ TEST_CASE("spotting: a purchase takes its price, or nothing when the cash is sho
 TEST_CASE("spotting: the package is there and its people, its caravan and its bays are where the code thinks", "[spotting][package]") {
     place_package::Package p;
     std::string err;
-    const char* roots[] = { "assets/places/spotting", "../assets/places/spotting", "../../assets/places/spotting" };
+    const char* roots[] = { "levels/city/places/spotting", "../levels/city/places/spotting", "../../levels/city/places/spotting" };
     bool ok = false;
     for (const char* r : roots) if (place_package::load(r, p, &err)) { ok = true; break; }
     INFO(err);

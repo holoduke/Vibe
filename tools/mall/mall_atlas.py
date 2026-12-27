@@ -1,4 +1,4 @@
-# The shopping centre's atlas (texture slot kTexMall + 1, assets/places/mall/tex/atlas.png, 4096 x 4096): where each
+# The shopping centre's atlas (texture slot kTexMall + 1, levels/city/places/mall/tex/atlas.png, 4096 x 4096): where each
 # picture is - in pixels, v = 0 the TOP row (as the game loads it). Read by make_mall_tex.py (which paints it) and by
 # make_mall.py (which maps the model's uv onto it). Keep the two in step by importing this file in both.
 A = 4096

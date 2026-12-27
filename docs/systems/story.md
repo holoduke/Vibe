@@ -49,19 +49,19 @@ This replaces the older notes below where they speak of twelve rigid parts and o
 
 ## Business hotel arrival
 
-The intro hands control back in the apartment. Leaving either lift after a descent from floor 33 starts assets/story/general.seq once. The gate in src/game/hotel_arrival.h reads the actual lift state. Finishing or skipping the scene places Ritler outside on the hotel entrance runner, facing the forecourt. Ritler?s Gideon narration is in general_voice.ogg. Run the story and tower tests after changing the ride or handover.
+The intro hands control back in the apartment. Leaving either lift after a descent from floor 33 starts levels/city/story/general.seq once. The gate in src/game/hotel_arrival.h reads the actual lift state. Finishing or skipping the scene places Ritler outside on the hotel entrance runner, facing the forecourt. Ritler?s Gideon narration is in general_voice.ogg. Run the story and tower tests after changing the ride or handover.
 
 ## Story and cutscenes (2026-12-10, agent "intro")
 
 The story mode's scenes are plain-text timelines, played by one small sequencer. The first is the intro's road scene:
-`assets/story/intro.seq` - the access road between the power station and the airbase, a lizard on a stone, the bus
+`levels/city/story/intro.seq` - the access road between the power station and the airbase, a lizard on a stone, the bus
 rushing past, a drone shot after it. Start it with `VIBE_STORY=intro` or the main menu's STORY MODE (it starts the story - the intro, for now; the game's own start stays free play).
 
 - **Files.** Grammar, parse and every rule without the engine: `game/story_seq.h` (the camera between keys, letterbox,
   fades, cards, rails, the lens). The lizard's acts and pose: `game/story_lizard.h`. The engine side: `vk_engine/story/story.cpp`,
   state `state/story.h`. Tests: `tests/test_story.cpp` `[story]` (it also reads `intro.seq`: a scene with a mistake fails it).
-  The lizard and its stone: `tools/story/make_lizard.py` -> `assets/story/lizard/*.mesh` (twelve rigid parts, each about its
-  joint; materials `l_*` in `rocket.cpp` kMats). The score: `assets/story/intro_score.ogg` (generated, instrumental, 90 s).
+  The lizard and its stone: `tools/story/make_lizard.py` -> `levels/city/story/lizard/*.mesh` (twelve rigid parts, each about its
+  joint; materials `l_*` in `rocket.cpp` kMats). The score: `levels/city/story/intro_score.ogg` (generated, instrumental, 90 s).
 - **The format** (`story_seq.h` has it in full): one statement a line, `#` comments, times in seconds.
   `scene`, `length`, `end`; `anchor x z heading` (the scene's frame: every place is *right up forward* metres in it, and
   *up is above the ground as drawn there* - a scene moved to another road is one line); a place may be `@actor r u f`, in an
@@ -94,10 +94,10 @@ rushing past, a drone shot after it. Start it with `VIBE_STORY=intro` or the mai
     the spatialiser (Doppler for `follow`); any other file plays unplaced.
   - *Timing*: four seconds of black before the clock runs (`kPreroll`, the place streams in); the clock is the frame's time.
     `VIBE_STORY_AT=<s>` starts a scene that far in (actors stepped there) for a look at one moment.
-- **Adding a scene** (the bus interior, the flashback): a new `.seq` in `assets/story/` (chained from the one before when the story goes on) and,
+- **Adding a scene** (the bus interior, the flashback): a new `.seq` in `levels/city/story/` (chained from the one before when the story goes on) and,
   when it needs one, a new actor kind in `story.cpp` (`kind_of`, `story_actors`, `story_props_*`). A flashback's cut is a
   `fade t 0.4 white flash` and a `sound`; a scene at night is `env hour 23 ...`.
-- **A typed title (2026-12-11)**: `card .. typed <chars/s>` shows the card as if typed - letter by letter behind a cursor (a bar, solid while keys come, blinking at 1.06 s once they stop), an uneven hand (`story_seq.h typed_times`: each key 0.6 .. 1.4 of the beat by a fixed hash of its place, a little longer before a capital, 0.38 s after a number ends and 0.32 s after a dash; the cursor alone for the first 0.5 s), the card there at once (0.2 s) and gone by its fade. Each letter plays a key click, unplaced, quiet under the score (`story_tick`, through `music_start`, let go after 0.3 s): four keys and the space bar, SYNTHESISED by `perl tools/story/make_keys.pl` -> `assets/story/keys/key_1..4.wav`, `space.wav` (filtered noise and damped sines: the cap bottoming, the plastic's ring, the board's thump, the spring's tick; the space bar lower with its stabiliser's rattle). The intro's title "December 2026 - North West Island": `card 2.2 9.4 1.3 typed 15` - all of it there by 5.5 s, read until the fade at 8.1. Tests `[story]`.
+- **A typed title (2026-12-11)**: `card .. typed <chars/s>` shows the card as if typed - letter by letter behind a cursor (a bar, solid while keys come, blinking at 1.06 s once they stop), an uneven hand (`story_seq.h typed_times`: each key 0.6 .. 1.4 of the beat by a fixed hash of its place, a little longer before a capital, 0.38 s after a number ends and 0.32 s after a dash; the cursor alone for the first 0.5 s), the card there at once (0.2 s) and gone by its fade. Each letter plays a key click, unplaced, quiet under the score (`story_tick`, through `music_start`, let go after 0.3 s): four keys and the space bar, SYNTHESISED by `perl tools/story/make_keys.pl` -> `levels/city/story/keys/key_1..4.wav`, `space.wav` (filtered noise and damped sines: the cap bottoming, the plastic's ring, the board's thump, the spring's tick; the space bar lower with its stabiliser's rattle). The intro's title "December 2026 - North West Island": `card 2.2 9.4 1.3 typed 15` - all of it there by 5.5 s, read until the fade at 8.1. Tests `[story]`.
 - **Hooks**: `VIBE_STORY=<scene>[:<frame>]`, `VIBE_STORY_AT=<s>`, `VIBE_LOG_STORY=1`; `VIBE_AUDIO_RECORD=<file.wav>` writes the game's whole mix to a file as it plays (a video's soundtrack: the log's "[story] the clock starts: ... audio frame N" says where in it the scene begins - frames from a `--screenshot-burst` run are not in real time, so the sound is taken from a second, real-time run).
 - **Menu**: STORY MODE on the pause menu's Main page (under RESUME) starts the story (`story_start("intro")`); the game's own start is free play as before. At a scene's end the player plays on where he was. (2026-12-11: the game has no start screen of its own - the loading screen goes straight into free play, and this Main page is its one main menu; STORY MODE is there.)
 - **Second pass (2026-12-11, agent "intro2")** - what a viewer noticed first, each with its cause:
@@ -457,7 +457,7 @@ the pose (`game/story_lizard.h`); the camera and the lights are as liz3 left the
 
 ## The intro, part 2: the tower, the flashback (2026-12-13, agent "story2")
 
-`assets/story/intro.seq` goes on after the dip to black at 32.2 s: 78 s in all. Pictures `build/trshot/story2_01..13_*.png`
+`levels/city/story/intro.seq` goes on after the dip to black at 32.2 s: 78 s in all. Pictures `build/trshot/story2_01..13_*.png`
 (one per shot), a silent clip `build/trshot/story2.mp4` (34.3 - 77.3 s from a `--screenshot-burst` run at the fixed 60 Hz step: the
 game's picture only - the bars, the fades to black and white and the title are the HUD's and are not in it).
 
@@ -473,7 +473,7 @@ game's picture only - the bars, the fades to black and white and the title are t
 - (2026-12-25, the owner: "are you sure you used the same one as the other?") The first line, "My name is Vibe. John Vibe.", was
   made with the right voice (Gideon) but sounded thinner than the recording it is joined to. Compared by the SPECTRUM, not by pitch
   only: the recording's own parts differ 0.06 - 0.17 from each other, the old line 0.28, the new one 0.20 (best of eight takes).
-- **The voice-over** is the owner's own recording (58.4 s; `assets/story/intro_voice.ogg`, mono, -18 LUFS), laid BY TIME -
+- **The voice-over** is the owner's own recording (58.4 s; `levels/city/story/intro_voice.ogg`, mono, -18 LUFS), laid BY TIME -
   there is no text of it in the repo, so no subtitles and no cut is tied to a word. It starts at 16.5 s (after the bus has
   passed the stone) and ends at 74.9. The cuts are put in its pauses (found with a silence detector; scene seconds
   33.5 - 35.2, 42.7 - 44.6, 52.5 - 53.5, 60.1 - 61.0, 65.3 - 66.9): the cut to the tower, Ritler on the pavement, both
@@ -784,7 +784,7 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   the FX already "multiply it down to transmittance". Checked: the bus at the tower (`story9_bus_windows.png`: the car park
   and sky through both sides, no red), the apartment's window (`story9_window.png`, unchanged look).
 - **The ending's sound**: the score was at 0.3 from 75.5 (music_vol); now 0.6, plus the scene's own sounds, made with
-  ffmpeg into `assets/story/`: `steps_hard.ogg` / `steps_soft.ogg` (the game's step sounds at a walk, `follow @ritler`
+  ffmpeg into `levels/city/story/`: `steps_hard.ogg` / `steps_soft.ogg` (the game's step sounds at a walk, `follow @ritler`
   while he walks: stone in the lobby, carpet upstairs), `lift_chime.ogg` (two bell tones, at each landing),
   `lift_hum.ogg` (the ride), `city_air.ogg` (brown + pink noise, the city and the wind at the apartment's glass). The doors
   make their own sounds. Measured on the recording: lift to door -24.3 -> -15.4 LUFS, the window -20.6 -> -15.0; the rest
@@ -885,7 +885,7 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   `[story]`): a shot's own colour grade (`rt_.grade_*`, the player's own outside such shots) - 0.25 / 1.15 / 0.6 there.
 - **Pop-in at every cut**: `kStreamJump` 200 -> 25 m (the 76 m jump to the coast's fixed shot was not warmed). Frames every
   0.1 s after 23.3, 28.3 and 33.4 show nothing coming in.
-- **The bus's doors**: open as it comes to rest (41.6) with a hiss (`assets/story/bus_hiss.ogg`, ffmpeg), the hiss again as
+- **The bus's doors**: open as it comes to rest (41.6) with a hiss (`levels/city/story/bus_hiss.ogg`, ffmpeg), the hiss again as
   they shut. They still jump open: `assets/bus/door_open.mesh` / `door_shut.mesh` hold both leaves in one mesh at two places,
   so nothing can slide them. Needed from the model (tools/bus/make_bus.py `door`): each leaf its own mesh in the SHUT place
   (`door_leaf0.mesh`, `door_leaf1.mesh`); the engine then moves leaf 0 by u x (0.045, -0.60, 0) and leaf 1 by u x (0.09,

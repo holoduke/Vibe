@@ -1,6 +1,6 @@
 #pragma once
 // THE POLICE STATION'S CARS AND PEOPLE - what is made of the place's ANCHORS (2026-12-13; engine/police_station.h has
-// the names, assets/places/police_station/police.col the points). No engine types (tests/test_station_play.cpp
+// the names, levels/city/places/police_station/police.col the points). No engine types (tests/test_station_play.cpp
 // "[station_play]"); the driving is npc_station.cpp (World::set_police_station), the game's side vk_engine/npc_world.cpp.
 //
 //   THE WAYS (plan). Lines of points along the middle of the lane, the way they are driven, corners rounded:

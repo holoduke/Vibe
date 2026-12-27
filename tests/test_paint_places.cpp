@@ -20,7 +20,7 @@ using namespace vibe;
 TEST_CASE("paint: every place package's paint file parses whole and bakes", "[paint]") {
     namespace fs = std::filesystem;
     int files = 0;
-    for (const auto& dir : fs::directory_iterator("assets/places")) {
+    for (const auto& dir : fs::directory_iterator("levels/city/places")) {
         if (!dir.is_directory()) continue;
         std::ifstream m(dir.path() / "place.pkg");
         std::string line;
@@ -51,8 +51,8 @@ TEST_CASE("paint: every place package's paint file parses whole and bakes", "[pa
 }
 
 TEST_CASE("Fuel station markings use surface paint at every model level", "[paint]") {
-    const std::string dir = "assets/places/service_station/";
-    for (const std::string& path : {dir+"forecourt.paint", std::string("assets/places/bruna_fuel/stop.paint")}) {
+    const std::string dir = "levels/city/places/service_station/";
+    for (const std::string& path : {dir+"forecourt.paint", std::string("levels/city/places/bruna_fuel/stop.paint")}) {
         INFO(path);
         std::ifstream manifest(std::filesystem::path(path).parent_path() / "place.pkg");
         std::string line;
@@ -120,7 +120,7 @@ TEST_CASE("Fuel station markings use surface paint at every model level", "[pain
 // white or blue line as triangles (`line`, `line_b`; `line_y` stays: the studded strips at dropped kerbs and the dock
 // doors' yellow edges are things, not paint).
 TEST_CASE("paint: the shopping centre's markings are paint, in no model", "[paint]") {
-    const std::string dir = "assets/places/mall/";
+    const std::string dir = "levels/city/places/mall/";
     std::ifstream f(dir + "mall.paint", std::ios::binary);
     REQUIRE(f.good());
     std::stringstream ss; ss << f.rdbuf();

@@ -1,6 +1,6 @@
 #pragma once
 // STORY SCENES: THE CUTSCENE SEQUENCER (2026-12-10; the engine side is vk_engine/story/story.cpp, the rules are in
-// docs/ARCHITECTURE.md "Story and cutscenes"). A scene is a plain-text timeline (assets/story/<name>.seq) of timed
+// docs/ARCHITECTURE.md "Story and cutscenes"). A scene is a plain-text timeline (levels/city/story/<name>.seq) of timed
 // events: camera shots from keyframes, letterbox, fades, text cards, music and sounds, the light and the weather, and
 // actors that act on cue. This header holds the file's grammar and every rule that can be stated without the engine:
 // the parse, where the camera is at a time, what a card's / a fade's / the letterbox's level is, where an actor on
@@ -28,7 +28,7 @@
 //   fade <t> <seconds> <black|white|r,g,b> <in|out|flash>    in: from the colour; out: to it; flash: up and back
 //   card <t0> <t1> <fade s> [typed <chars/s>] <text ...>  a title card, bottom left above the lower bar; `typed`: it
 //                                      appears as if typed - letter by letter behind a cursor, an uneven hand
-//                                      (typed_times), a key's click each (the engine: assets/story/keys/)
+//                                      (typed_times), a key's click each (the engine: levels/city/story/keys/)
 //   shot <t> [handheld <amount>] [smooth] [back <k> <az> <elev>] [key <k>] [fill <k>] [grade <temp> <sat> <split>]     a cut; the keys that follow belong to it. back: this
 //                                      shot's own second low light on the stone (strength, where it stands: degrees from the
 //                                      anchor's forward + to the right, degrees over the horizon): the subject's long shadow

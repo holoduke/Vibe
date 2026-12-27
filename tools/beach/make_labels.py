@@ -4,7 +4,7 @@
 # size near 3:4; too large for the repository - only the packed sheet is kept). Writes
 # tools/beach/labels_sheet.png: the lower quarter of the goods atlas (4096 x 1024), every label
 # scaled into its cell (labels.py). Then:
-#   blender -b --python tools/shop/make_goods.py      (pastes the sheet into assets/shop/goods.png)
+#   blender -b --python tools/shop/make_goods.py      (pastes the sheet into levels/city/shop/goods.png)
 #   blender -b --python tools/beach/make_beach.py     (the bottles read the cells by their uv)
 import bpy, os, sys
 import numpy as np

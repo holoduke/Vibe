@@ -66,8 +66,8 @@ TEST_CASE("garden: the same planter is planted the same way every time", "[garde
 
 TEST_CASE("garden: terrace plants stand in the raised soil in every bed", "[garden][places]") {
     for (bool quay : {false, true}) {
-        const char* path = quay ? VIBE_SOURCE_DIR "/assets/places/quayside/quayside.col"
-                                : VIBE_SOURCE_DIR "/assets/places/gallery/gallery.col";
+        const char* path = quay ? VIBE_SOURCE_DIR "/levels/city/places/quayside/quayside.col"
+                                : VIBE_SOURCE_DIR "/levels/city/places/gallery/gallery.col";
         INFO(path);
         std::ifstream file(path);
         REQUIRE(file.good());

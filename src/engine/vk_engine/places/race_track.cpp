@@ -1,14 +1,14 @@
 // THE DIRT RACE TRACK in the game (2026-12-04; docs/ARCHITECTURE.md "The dirt race track", "Step Q"). The track is data:
-// assets/world/home.track, read and worked out by engine/race_track.h. Its ground is the road system's (its lines:
+// levels/city/world/home.track, read and worked out by engine/race_track.h. Its ground is the road system's (its lines:
 // highway.cpp build_tracks - a shelf at the file's heights, drawn as dirt) plus the track's delta - banks, berms, the
 // kicker, the tabletop, the spectators' earth banks - which ships as height tiles of the region system
-// (assets/regions, written by vibe_placeauthor race_track; until 2026-12-13 this file made them at every start, for
+// (levels/city/regions, written by vibe_placeauthor race_track; until 2026-12-13 this file made them at every start, for
 // the session).
 //
 // WHAT STANDS along it and in its paddock - the gantry, the stands, sheds, trailers, race control, the floodlight
-// masts - is the place package `race_track` (assets/places/race_track: along.mesh, paddock.mesh, track.col,
+// masts - is the place package `race_track` (levels/city/places/race_track: along.mesh, paddock.mesh, track.col,
 // track.paint), written by the same tool from the kit (tools/track/make_track_kit.py, make_track_dress.py ->
-// assets/track/kit.mesh, dress.mesh) and streamed by the one loader (package_stream.cpp). Until 2026-12-13 this file
+// levels/city/track/kit.mesh, dress.mesh) and streamed by the one loader (package_stream.cpp). Until 2026-12-13 this file
 // put every piece there at every start and handed the meshes to the places stream.
 //
 // WHAT STAYS HERE is behaviour, fed from the package's sidecar (marks the loader skips, in the order the code made

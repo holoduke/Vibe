@@ -1630,7 +1630,7 @@ bool HudSys::settings_window_ui(const float rect[4], float font_scale) {
             eng.sys<TerrainDataSys>().save_grass_mask();
         }
         ImGui::SameLine();
-        ImGui::TextDisabled("→ assets/level1_grass_mask.bin (auto-loaded next launch)");
+        ImGui::TextDisabled("→ levels/city/world/grass_mask.bin (auto-loaded next launch)");
 
         // Plateau noise — adds gentle relief on the castle pad so it
         // isn't a perfect flat. Two sliders (amplitude + frequency)

@@ -1,5 +1,5 @@
 # Packs the pavilion's eight screen pictures and the station's posters into ONE picture
-# (assets/office/tex/screens.png, texture slot 36): 4096 x 6144 -
+# (levels/city/office/tex/screens.png, texture slot 36): 4096 x 6144 -
 #   rows 0..1151:      the screens, 4 x 2 cells of 1024 x 576 (tools/office/screens_src.png, as it was)
 #   rows 1152..4094:   the posters, 6 x 3 cells of 682.67 x 981 (tools/gasstation/posters/p00..p17.png, 2:3)
 #   rows 4096..6143:   the airfield's award posters, 6 x 2 cells of 682.67 x 1024 (tools/airfield/award/a00..a11.png:
@@ -33,5 +33,5 @@ for ($i = 0; $i -lt 12; $i++) {
     $p.Dispose()
 }
 $g.Dispose()
-$bmp.Save("$root/assets/office/tex/screens.png", [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+$bmp.Save("$root/levels/city/office/tex/screens.png", [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
 "atlas written"

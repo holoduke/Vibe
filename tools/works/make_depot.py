@@ -2,7 +2,7 @@
 # sliding gate, the office (a real interior), the vehicle shed, an asphalt plant, material bays with heaps,
 # parked machines and stores, floodlights, six marked bays for the works vehicles - in Blender, for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/works/make_depot.py
-# Output (assets/places/works_depot/ - the place package; its manifest place.pkg is written by hand):
+# Output (levels/city/places/works_depot/ - the place package; its manifest place.pkg is written by hand):
 #   depot.mesh    everything, one block per material ("mesh <name> <triangles>", then position, normal,
 #                 uv in metres per vertex - the format of tools/quarry/make_quarry.py)
 #   depot.col     colliders ("box"), floodlights and wall lamps ("light"), lamps in the rooms ("lightin"),
@@ -26,7 +26,7 @@ GATE_SIDE = os.environ.get('DEPOT_GATE', GATE_SIDE)       # (a test: DEPOT_GATE=
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.environ.get('DEPOT_OUT', os.path.join(ROOT, 'assets', 'places', 'works_depot'))
+OUT = os.environ.get('DEPOT_OUT', os.path.join(ROOT, 'levels', 'city', 'places', 'works_depot'))
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 MIRROR = GATE_SIDE == 'east'

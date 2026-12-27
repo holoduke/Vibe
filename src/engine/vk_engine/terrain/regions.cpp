@@ -77,6 +77,7 @@ void TerrainDataSys::init_regions() {
     RegionState& S = *eng.rg_;
     S.off = std::getenv("VIBE_NO_REGIONS") != nullptr;
     S.log = std::getenv("VIBE_LOG_REGIONS") != nullptr;
+    S.store.local_dir = res::where("asset:regions");      // (the ground shaped by hand round home is the level's)
     if (const char* d = std::getenv("VIBE_REGION_DIR")) S.store.cache_dir = d;
     {   // (2026-12-04: the crater list of earlier sessions is no more - a fresh start has no craters)
         std::error_code ec;

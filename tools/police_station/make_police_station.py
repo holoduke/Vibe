@@ -1,6 +1,6 @@
-# Builds the POLICE STATION and the PRISON beside it (the place package assets/places/police_station/):
+# Builds the POLICE STATION and the PRISON beside it (the place package levels/city/places/police_station/):
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/police_station/make_police_station.py
-# then  vibe_navbake assets/places/police_station  and  vibe_roadbake  (docs/ARCHITECTURE.md "The police station and the prison").
+# then  vibe_navbake levels/city/places/police_station  and  vibe_roadbake  (docs/ARCHITECTURE.md "The police station and the prison").
 # Output (place.pkg, police.places and police.roads are kept by hand):
 #   police.mesh        everything, one block per "<zone>.<material>[@<show metres>]" (tools/power/power_lib.py)
 #   police_far.mesh    the same place in a few hundred triangles (what stands there from kilometres away)
@@ -26,7 +26,7 @@ import bpy, math, os, random, sys
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.environ.get('POLICE_OUT') or os.path.join(ROOT, 'assets', 'places', 'police_station')
+OUT = os.environ.get('POLICE_OUT') or os.path.join(ROOT, 'levels', 'city', 'places', 'police_station')
 os.makedirs(OUT, exist_ok=True)
 exec(open(os.path.join(ROOT, 'tools', 'power', 'power_lib.py')).read())
 exec(open(os.path.join(ROOT, 'tools', 'paint', 'paint_lib.py')).read())

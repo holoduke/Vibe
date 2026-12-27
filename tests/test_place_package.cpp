@@ -265,12 +265,12 @@ TEST_CASE("packages: a material's relief, and a place on the level's stored heig
     CHECK_FALSE(B.parse("place a\n shape rect 0 0 1 1\n ground stored blend 9 west 3\n", &err));
 }
 
-// THE CHAPEL IS A PACKAGE (assets/places/chapel): its manifest reads, its stone has the relief the code gave it, its
+// THE CHAPEL IS A PACKAGE (levels/city/places/chapel): its manifest reads, its stone has the relief the code gave it, its
 // place stands on the stored heights where the code's pad was, and its sidecar holds the colliders the code typed in.
 TEST_CASE("packages: the chapel is a place package on the home tile's stored heights", "[package][places]") {
     place_package::Package p;
     std::string err;
-    REQUIRE(place_package::load(VIBE_SOURCE_DIR "/assets/places/chapel", p, &err, true));
+    REQUIRE(place_package::load(VIBE_SOURCE_DIR "/levels/city/places/chapel", p, &err, true));
     INFO(err);
     CHECK(p.id == "chapel");
     CHECK(p.streamed());
@@ -283,7 +283,7 @@ TEST_CASE("packages: the chapel is a place package on the home tile's stored hei
     CHECK(std::abs(p.material("stone")->tile - 1.0f / 0.22f) < 1e-4f);
     CHECK(p.material("flame")->full);
     // every group of its model has a material line
-    for (const game::MeshGroup& g : game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/places/chapel/church.mesh")) { INFO(g.name); CHECK(p.material(g.name) != nullptr); }
+    for (const game::MeshGroup& g : game::load_mesh_groups(VIBE_SOURCE_DIR "/levels/city/places/chapel/church.mesh")) { INFO(g.name); CHECK(p.material(g.name) != nullptr); }
     places::Registry R;
     REQUIRE(R.parse(place_package::level_text(p), &err));
     const places::Place* pl = R.find("chapel");
@@ -296,7 +296,7 @@ TEST_CASE("packages: the chapel is a place package on the home tile's stored hei
     CHECK(std::abs(0.5f * (pl->a.y + pl->a.w) - 118.8f) < 1e-3f);
     CHECK(std::abs(0.5f * (pl->a.z - pl->a.x) - 9.0f) < 1e-3f);
     CHECK(std::abs(0.5f * (pl->a.w - pl->a.y) - 5.5f) < 1e-3f);
-    const res::Blob col = res::read("file:" VIBE_SOURCE_DIR "/assets/places/chapel/chapel.col");
+    const res::Blob col = res::read("file:" VIBE_SOURCE_DIR "/levels/city/places/chapel/chapel.col");
     REQUIRE(col.ok);
     int boxes = 0;
     for (size_t a = 0; a < col.text().size();) { if (col.text().compare(a, 4, "box ") == 0) ++boxes; const size_t e = col.text().find('\n', a); if (e == std::string_view::npos) break; a = e + 1; }

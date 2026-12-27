@@ -5,7 +5,7 @@
 //
 // The rules (the tyre's numbers, a stack's break and split, rolling, scrubbing, rest, what the car pays, when a wall
 // is put back, the network's messages) are engine/tyre_wall.h (tested: tests/test_tyre_wall.cpp [tyres]). The model:
-// tools/track/make_tyre_barrier.py -> assets/track/tyres.mesh. Here they meet the game:
+// tools/track/make_tyre_barrier.py -> levels/city/track/tyres.mesh. Here they meet the game:
 //   * WHAT: race_track.cpp hands over each 2.4 m piece of wall (tyre_walls::add): three stacks of 2 - 4 strapped
 //     tyres, red and white in turn, now and then an unpainted one; a walkers' box per stack in the level.
 //   * DRAWN as copies of a few prototypes that share one mesh and one ray-tracing structure each (a stack of each
@@ -111,7 +111,7 @@ void dress(game::LevelMesh& m, const std::string& mat) {
     quarry_dress(m, mat, glm::vec3(0.0f));
 }
 
-// ---- the source meshes (assets/track/tyres.mesh): per piece, its groups by material, welded
+// ---- the source meshes (levels/city/track/tyres.mesh): per piece, its groups by material, welded
 struct Src { std::vector<std::pair<std::string, game::LevelMesh>> mats; };
 std::map<std::string, Src> g_src;
 

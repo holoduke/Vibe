@@ -6,7 +6,7 @@
 // own system. One car caught half across was enough to lock the junction for good. Lights take the
 // decision away from the cars: only one stream moves at a time.
 //
-//   THE MODEL    tools/signal/make_signal.py (Blender) -> assets/signal: a pole with a mast arm over the
+//   THE MODEL    tools/signal/make_signal.py (Blender) -> levels/city/signal: a pole with a mast arm over the
 //                lane and two heads; the three lit lenses are parts of their own - the one that is on is drawn.
 //   WHO DECIDES  the traffic centre (npc/traffic_centre.h): it measures the queues from the one space of all
 //                vehicles and gives each stream the green it needs; it clears the middle before the next green
@@ -298,7 +298,7 @@ void RoadFurnitureSys::signals_setup() {
     }
     return ji;
     };
-        // the walkers' head (no model in assets/signal: made here - a post, a head, a red and a green field)
+        // the walkers' head (no model in levels/city/signal: made here - a post, a head, a red and a green field)
         std::vector<CastleMeshGpu> ped_body, ped_lamp[2];
         {
             auto quad = [](game::LevelMesh& m, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 n) {

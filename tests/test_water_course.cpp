@@ -252,10 +252,10 @@ TEST_CASE("where the course doubles back, a bank stands between its two reaches"
     REQUIRE(banks > 5);
 }
 
-// ---- Several courses as data (assets/world/home.streams; 2026-12-10) --------------------------
+// ---- Several courses as data (levels/city/world/home.streams; 2026-12-10) --------------------------
 
 TEST_CASE("the level's streams file is read: every course with its guide line", "[water]") {
-    std::ifstream f("assets/world/home.streams", std::ios::binary);
+    std::ifstream f("levels/city/world/home.streams", std::ios::binary);
     REQUIRE(f.is_open());
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     std::string err;
@@ -384,7 +384,7 @@ TEST_CASE("The surface is one piece where three reaches of a winding stair meet"
     CHECK(worst < .10f);      // (5 mm on the steepest face is 3 cm)
 }
 
-// ---- The station river (assets/world/home.streams `river`; 2026-12-24) --------------------------
+// ---- The station river (levels/city/world/home.streams `river`; 2026-12-24) --------------------------
 
 TEST_CASE("the station river falls from two springs through one fork to the sea", "[water][station_river]") {
     const wc::Course& c = wc::rivers();

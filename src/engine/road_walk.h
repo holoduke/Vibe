@@ -1,6 +1,6 @@
 #pragma once
 // PAVEMENTS ALONG A ROAD (2026-12-11, agent "junctions"; the owner at the tower: "add pavements at both sides of the
-// road"). A road whose rule in the level's road file says `walk <m>` (assets/world/home.signs, engine/road_signs.h
+// road"). A road whose rule in the level's road file says `walk <m>` (levels/city/world/home.signs, engine/road_signs.h
 // RoadRule::walk) gets a raised footway each side: a kerb kKerbH high standing kKerbIn inside the asphalt's edge, the
 // footway `walk` metres wide behind it. At the road's MOUTH on its main road (a kSideMouth record: engine/highway.h)
 // the kerb follows the mouth's rounded corner (the record's radius) and runs on along the main road's edge for

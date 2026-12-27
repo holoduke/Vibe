@@ -2,7 +2,7 @@
 // keep the two in step). Their points come from the scene block (scene_ubo.glsl stream_*):
 // x, z, the water surface, the channel's half width (negative: a STEP ends at this point); the
 // courses one after the other, each its own range of points and boxes (stream_crange; the lines
-// themselves: assets/world/home.streams).
+// themselves: levels/city/world/home.streams).
 // Along a segment the surface runs evenly, or - for a step - lies level (the pool) and drops at
 // the lower end, its lip wandering up and down the stream across the width (wc_n1 of the
 // distance across). Included by terrain_rm_noise_road.glsl (after scene_ubo.glsl) and cube.frag.

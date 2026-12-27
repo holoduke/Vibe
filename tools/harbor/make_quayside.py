@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tools/mesh'))
 exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-out=ROOT/'assets/places/quayside'
+out=ROOT/'levels/city/places/quayside'
 out.mkdir(parents=True,exist_ok=True)
 
 exec((ROOT/'tools/mesh/site_details.py').read_text(encoding='utf8'))

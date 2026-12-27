@@ -319,7 +319,7 @@ inline float height_globe(float a, glm::vec2 hp, const glm::dvec3& G, float wl, 
     const float rng = std::max(ranges_globe(mk, G), range::relief(R));
     return height_core(a * 120.0f, a, 1.0f, rng, land, wl) + R;
 }
-// THE LEVEL'S GROUND SHAPES (engine/world_places.h; assets/world/home.places `ground`): the
+// THE LEVEL'S GROUND SHAPES (engine/world_places.h; levels/city/world/home.places `ground`): the
 // terraces of the launch site and of the tower's and the hospital's plot were two functions
 // here (pad, tower) and two more in shaders/world_map.glsl. They are data now, and one rule
 // (places::Registry::ground; the shader's twin: wm_stamps).
@@ -344,7 +344,7 @@ inline float forest(glm::vec2 wp, float h, float ny, float wl) {
     m += 0.10f * (1.0f - sstep(4.0f, 25.0f, alt));
     m += (noise(wp * 0.00013f + glm::vec2(41.0f)) - 0.5f) * 0.35f;
     // (no woods on the level's places - the station, the tower, the airfield, the launch site were
-    //  named here: assets/world/home.places `woods`, places::Registry::woods; the shader: wm_level_woods)
+    //  named here: levels/city/world/home.places `woods`, places::Registry::woods; the shader: wm_level_woods)
     const places::Registry& PL = places::home();      // (asked each time: the registry is swapped when a package arrives - world_places.h home_add)
     return band * PL.woods(wp.x, wp.y) * sstep(0.37f, 0.53f, m);
 }

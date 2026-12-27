@@ -32,7 +32,7 @@ struct TalkPerson {
 };
 
 struct VulkanEngine::TalkState {
-    // the dialogues read (assets/world/*.dialog)
+    // the dialogues read (levels/city/world/*.dialog)
     bool loaded = false;
     std::vector<game::dialog::Dialog> dialogs;
     // the talk now

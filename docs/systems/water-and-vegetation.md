@@ -571,7 +571,7 @@ race track's dressing stood in it.
   and the ground keeps its grass colour until the cover is real. `tuft_place.comp` and `terrain_rm_main_light.glsl`
   use the same functions, so clumps and ground colour end together.
 - **The race track.** `heath_race_clear`: nothing within 21 m of the lap's line (`kHeathRace` = the points of
-  `assets/world/home.track`; all of it from 32 m), nor on the access road, the paddock and the hairpin's infield.
+  `levels/city/world/home.track`; all of it from 32 m), nor on the access road, the paddock and the hairpin's infield.
   Tests `[heath][track]` hold the table against the file and the cover at 0 on every dressed object.
 - **Cost** at (1012, 58.8, 158) yaw 0.72, 1280 x 720 at half render scale: `w_g_heath` 0.40 -> 0.30 ms,
   `c_place_heath` 0.05 -> 0.08 ms.
@@ -613,7 +613,7 @@ box in `heath_open` (`kHeathAirBox` = `heath.h kBoxAir`, x -80 .. 1530, z -800 .
   on ground to ~40 degrees (`steep` 0.18 - 0.26 instead of 0.13 - 0.20), or there was hardly any.
 - **Kept clear** (`heath_air_clear`): the airfield's terrace (`engine/airfield.h kTerrace` - every runway, taxiway,
   apron, road, car park and floor lies on it) with a frayed margin of 5 - 36 m (11 - 30 m, +- 6 m of noise), the viewpoint's gravel
-  (`assets/places/spotting/spotting.places`) by 8 - 18 m, and a fade toward the box's sides. On top of that the masks
+  (`levels/city/places/spotting/spotting.places`) by 8 - 18 m, and a fade toward the box's sides. On top of that the masks
   every grass reads (the home tile's lawn, the near ground's bake beyond it: `airfield::grass_free`, place
   footprints, roads) cut the plants beyond the home tile. ON the home tile (the runway's western two thirds) the
   lawn's mask is a patchy noise (half its texels 0 there) that the other regions follow; these do not - the plants
@@ -747,7 +747,7 @@ bit more yellow. But not near rivers."
 
 ## Streams as data: small rivers into the big river (2026-12-10)
 
-The owner: "a few more small rivers flowing into the big river". The one stream (`water_course.cpp build_stream`, its guide line in code) became **courses read from the level's data**: `assets/world/home.streams` (format at its top; `wc::parse_courses`, laid out by `wc::build_streams` in `world.cpp`). Four courses now: `castle_brook` (the old stream, same numbers), `south_glen`, `west_brook`, `east_beck`.
+The owner: "a few more small rivers flowing into the big river". The one stream (`water_course.cpp build_stream`, its guide line in code) became **courses read from the level's data**: `levels/city/world/home.streams` (format at its top; `wc::parse_courses`, laid out by `wc::build_streams` in `world.cpp`). Four courses now: `castle_brook` (the old stream, same numbers), `south_glen`, `west_brook`, `east_beck`.
 
 - **How they are packed.** All courses' points lie one after the other in the one `wc::Course` (`stream()`), each with a `wc::Run` (first / last point, first box / boxes, depth at spring and mouth, the union of its boxes). A box of 8 segments never holds two courses. Scene block (`scene_ubo.glsl`): `stream_info.w` = courses, `stream_course[8]` (each course's box), `stream_crange[8]` (first, last point, first box, boxes), `stream_cdepth[8]`, `stream_box[64]`, `stream_pts[512]` (+7296 bytes). Every rule that looked at a neighbour point (`k - 1`, `k + 2`), the spring (`k <= 0`), the mouth (`pts[n - 1]`) or `k / (n - 1)` now takes the course's own range: `wc_range` / `WcAt.rng` in the shaders, `wc::run_of` / `At.first, last` on the CPU. A loop over points skips the step from one course's mouth to the next one's spring: `wc::joined(c, k)` (scatter, rock formations, boulders, the falls' mist and spray, the map, the logs). The look-up (`wc_stream_at`, `stream_line_d2` for snow and dry grass) tests each course's box first: away from all of them a height costs one box test per course (it was 16 box tests).
 - **Where they run** (laid out from a height dump, `VIBE_DUMP_HEIGHTS`, and the ground's own drainage: every 8 m cell to its lowest neighbour after filling the hollows, the main stem of each large catchment that reaches the river): `south_glen` (-100, 864) -> (422, 636), 749 m, 45 -> 20.6 m, into the river from the south just west of the castle lane's bridge; `west_brook` (-220, 632) -> (27, 331), 466 m, from 66 m, into the river from the west 40 m below the stone bridge; `east_beck` (404, 32) -> (102, 87), 335 m, from 110 m, a steep sheet into the river's first reach below the castle. 4 - 10 m wide (`width`), 0.35 - 0.9 m deep (`depth`). No road crosses any (the lane is on the other bank at each mouth): `world.cpp` logs per course whether a road comes within its banks (`[stream] course N ...`).
@@ -766,7 +766,7 @@ starts").** What the text below says of falls in the main run and in the gorge i
 - **Falling water has one pattern**, `shaders/falling_water.glsl` (the curtain in `fx_ribbon.frag` kind 14, the chutes in `terrain_rm_main_water.glsl`):
   clumps with tails and rags of water, two octaves changed over by the falling speed so that nothing is drawn out into a stripe, sides that thin and come
   apart over a metre and more. `tools/water/fall_preview.cpp` draws it without the game.
-- **The river jetty** (`assets/places/river_jetty/`, model `tools/river_jetty/make_river_jetty.py`): a small timber jetty with an open shelter on the south bank
+- **The river jetty** (`levels/city/places/river_jetty/`, model `tools/river_jetty/make_river_jetty.py`): a small timber jetty with an open shelter on the south bank
   of the mouth, the sixth speedboat beside it (`src/engine/speedboat.h` kRiver). At most `kHulls` = 5 boats are kept dry and stir the water at a time.
 
 
@@ -776,7 +776,7 @@ the western range (x -7560, 50 m of land between them), fall in chains of 7 - 10
 9.2 km east as one river some 50 m wide: round Northbank's west corners, along the first part of its start straight, down
 seven falls in a gorge, under the station's road and into the bay.
 
-- **Data**: three `river` blocks in `assets/world/home.streams`: `reach` (how far its valley is shaped), `depth`, and
+- **Data**: three `river` blocks in `levels/city/world/home.streams`: `reach` (how far its valley is shaped), `depth`, and
   every point given (`at <x> <z> <level> <half width> [fall]`); no search, unlike a `stream`. An arm ends on the main
   river's first point. `wc::rivers()` reads them without a world: `highway.cpp` asks it, so a road over a river becomes a
   bridge. After any change of a `river` run `vibe_roadbake`.

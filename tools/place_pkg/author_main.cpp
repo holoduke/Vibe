@@ -1,4 +1,4 @@
-// vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [castle_grounds] [castle_outposts] [sea_cliffs] [--water <m>] [--out <assets/places>] [--ground <home ground dump>]
+// vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [castle_grounds] [castle_outposts] [sea_cliffs] [--water <m>] [--out <levels/city/places>] [--ground <home ground dump>]
 //
 // THE PLACES THAT WERE BUILT IN CODE AT START-UP, WRITTEN ONCE AS PACKAGES (2026-12-13, agent "pkg2"; the owner: "make
 // all objects go through our loading system"; docs/ARCHITECTURE.md "Step P"). Until now vk_engine/places/rocket.cpp
@@ -12,21 +12,21 @@
 // to the road builder, the land's formula, the level file or one of the models it places, then
 // `vibe_roadbake` (the packages' places are inputs of the road bake).
 //
-//   control_house    assets/places/control_house: house.col (the model house.mesh is tools/rocket/make_rocket.py's),
+//   control_house    levels/city/places/control_house: house.col (the model house.mesh is tools/rocket/make_rocket.py's),
 //                    path.mesh / path.col (the slab before the door and the gravel path to the pad's apron)
-//   launch_car_park  assets/places/launch_car_park (slab, bays, kerb, lamps, the access road and its mouth, the fence)
-//                    and assets/places/launch_gate (the gate building's sidecar; its model gate.mesh is
+//   launch_car_park  levels/city/places/launch_car_park (slab, bays, kerb, lamps, the access road and its mouth, the fence)
+//                    and levels/city/places/launch_gate (the gate building's sidecar; its model gate.mesh is
 //                    tools/signal/make_gate.py's, its people gate.nav)
-//   castle_car_park  assets/places/castle_car_park: slab.mesh (fitted at the lane's join), kerbs.mesh, slab.col -
+//   castle_car_park  levels/city/places/castle_car_park: slab.mesh (fitted at the lane's join), kerbs.mesh, slab.col -
 //                    beside the wheel stops, bays and paint tools/castle/make_castle_parking.pl writes
-//   race_track       assets/places/race_track: what stands along the dirt track and in its paddock (along.mesh,
+//   race_track       levels/city/places/race_track: what stands along the dirt track and in its paddock (along.mesh,
 //                    paddock.mesh, track.col with the colliders, the floodlights and - as marks - what breaks, the tyre
-//                    walls, the grid and the gates; track.paint) and assets/regions: the track's ground as height tiles
-//   race_pit         assets/places/race_pit: the mini game's ring on the ground and the pit (assets/track/pit.mesh and
+//                    walls, the grid and the gates; track.paint) and levels/city/regions: the track's ground as height tiles
+//   race_pit         levels/city/places/race_pit: the mini game's ring on the ground and the pit (levels/city/track/pit.mesh and
 //                    pit.col of tools/track/make_pit.py, turned along the pit lane), its spots as marks
-//   castle_grounds   assets/places/castle_grounds: the castle's and the castle road's lamp posts, the stone bridge, the
+//   castle_grounds   levels/city/places/castle_grounds: the castle's and the castle road's lamp posts, the stone bridge, the
 //                    graveyard, the chapel's lantern and bridge marks. The rusted coupe is authored separately.
-//   castle_outposts  assets/places/castle_outpost_1 .. 7: the outpost towers
+//   castle_outposts  levels/city/places/castle_outpost_1 .. 7: the outpost towers
 //                    (both: placed on the game's home ground, a file the game writes - `--ground`, VIBE_DUMP_HOME_GROUND;
 //                    not in the default list, as they need that file)
 #define NOMINMAX
@@ -84,7 +84,7 @@ constexpr float kHouseFloor = 0.30f;
 constexpr int   kOctaves = 18;      // (the settings' default: the ground as drawn from close by)
 
 float g_water = highway::roadnet::kWaterLevel;
-std::string g_out = "assets/places";
+std::string g_out = "levels/city/places";
 
 struct Grp { std::string name; game::LevelMesh m; };
 
@@ -508,7 +508,7 @@ void launch_car_park() {
             };
             run({ fx1, azc - 14.6f }, { fx1, fz0 });                               // east, north of the gate
             run({ fx1, azc + 14.6f }, { fx1, fz1 });                               //       south of it
-            // (the north side steps out round the houses' plot, assets/world/home.places `houses` and 5 m)
+            // (the north side steps out round the houses' plot, levels/city/world/home.places `houses` and 5 m)
             const float nx0 = kSiteX - 45.0f, nx1 = kSiteX + 58.0f, nz = kSiteZ - 162.0f;      // (the row stands askew: its east house reaches x +50)
             run({ fx1, fz0 }, { nx1, fz0 });                                       // north, east of the houses
             run({ nx1, fz0 }, { nx1, nz });                                        // round them: east,
@@ -664,8 +664,8 @@ void castle_car_park() {
 
 // ---------------------------------------------------------------------------------------------------------------
 // THE DIRT RACE TRACK (vk_engine/places/race_track.cpp place_race_track, as it was; docs/ARCHITECTURE.md "Step Q").
-// The track is data (assets/world/home.track, engine/race_track.h); what stands along it was put there at every
-// start, piece by piece of the kit (assets/track/kit.mesh, dress.mesh), on the ground as the track shapes it.
+// The track is data (levels/city/world/home.track, engine/race_track.h); what stands along it was put there at every
+// start, piece by piece of the kit (levels/city/track/kit.mesh, dress.mesh), on the ground as the track shapes it.
 //   WHAT STANDS      (the gantry, the stands, the paddock's sheds, masts ..) is merged by material into along.mesh and
 //                    paddock.mesh, with its boxes and lamps in track.col
 //   WHAT BREAKS      (posts, boards, bales, cones, drums, hoardings, fences, poles ..: places/roadside_break.cpp) and
@@ -678,7 +678,7 @@ void castle_car_park() {
 //                    `gate <k> <x> <z>` (where gate k crosses the line: places/race_game.cpp reads slot and course)
 //   THE MARKINGS     the start line, each slot's bar and number: track.paint
 //   THE GROUND       banks, berms, the kicker, the tabletop, the spectators' banks: race_track::delta over the land,
-//                    written as the region system's height tiles into assets/regions (engine/region_tile.h) - the code
+//                    written as the region system's height tiles into levels/city/regions (engine/region_tile.h) - the code
 //                    made the same tiles at every start, for the session.
 void dirt_track() {
     const race_track::Track* T = race_track::home();
@@ -686,7 +686,7 @@ void dirt_track() {
     Pack P; P.id = "race_track";
     const places::Place* pl = places::home().find(P.id);
     P.at = pl && pl->has_at ? pl->at : glm::vec3(std::round(0.5f * (T->box.x + T->box.z)), 76.0f, std::round(0.5f * (T->box.y + T->box.w)));
-    if (!pl || !pl->has_at) std::printf("race_track: the level's place `race_track` has no `at` - add `at %.0f %.0f %.0f` to it (assets/world/home.places)\n", P.at.x, P.at.y, P.at.z);
+    if (!pl || !pl->has_at) std::printf("race_track: the level's place `race_track` has no `at` - add `at %.0f %.0f %.0f` to it (levels/city/world/home.places)\n", P.at.x, P.at.y, P.at.z);
     // ---- the ground: the tiles
     {
         region::Store store;
@@ -718,13 +718,13 @@ void dirt_track() {
             for (size_t j = i + 1; j < tiles.size(); ++j) region::join_tiles(tiles[i], tiles[j]);
         const auto has = [&](sector::Id id) { for (const region::Tile& t : tiles) if (t.id == id) return true; return false; };
         int saved = 0;
-        for (region::Tile& t : tiles) { region::join_corners(t, has); if (store.save_tile(t, true, false)) { ++saved; std::printf("  assets/regions/%s\n", region::Store::tile_file(t.id).c_str()); } }
-        std::printf("race_track: the ground's finer shape: %d height tiles in assets/regions, %zu samples\n", saved, touched_samples);
+        for (region::Tile& t : tiles) { region::join_corners(t, has); if (store.save_tile(t, true, false)) { ++saved; std::printf("  levels/city/regions/%s\n", region::Store::tile_file(t.id).c_str()); } }
+        std::printf("race_track: the ground's finer shape: %d height tiles in levels/city/regions, %zu samples\n", saved, touched_samples);
     }
     // ---- the kit
-    auto groups = game::load_mesh_groups("assets/track/kit.mesh");
-    auto groups2 = game::load_mesh_groups("assets/track/dress.mesh");
-    if (groups.empty() || groups2.empty()) { std::printf("race_track: assets/track/kit.mesh / dress.mesh missing (tools/track/make_track_kit.py, make_track_dress.py) - nothing more written\n"); return; }
+    auto groups = game::load_mesh_groups("levels/city/track/kit.mesh");
+    auto groups2 = game::load_mesh_groups("levels/city/track/dress.mesh");
+    if (groups.empty() || groups2.empty()) { std::printf("race_track: levels/city/track/kit.mesh / dress.mesh missing (tools/track/make_track_kit.py, make_track_dress.py) - nothing more written\n"); return; }
     struct Piece { std::vector<std::pair<std::string, const game::LevelMesh*>> mats; glm::vec3 lo{1e9f}, hi{-1e9f}; };
     std::map<std::string, Piece> kit;
     for (auto* gs : { &groups, &groups2 }) for (auto& g : *gs) {
@@ -969,7 +969,7 @@ void dirt_track() {
 
 // ---------------------------------------------------------------------------------------------------------------
 // THE MINI GAME'S RING AND PIT (race_game.cpp minigame_place, as it was): the start circle's lit ring on the ground as
-// it lies with four posts, and the pit - tools/track/make_pit.py's piece (assets/track/pit.mesh, pit.col, in its own
+// it lies with four posts, and the pit - tools/track/make_pit.py's piece (levels/city/track/pit.mesh, pit.col, in its own
 // frame: x along the track, z away from it) set on the pit lane, turned along it. A package's model is not turned
 // when it is placed, so the piece is written turned; its colliders are the boxes round the turned ones, as the code
 // made them; its frame and its spots are marks of the sidecar (race_game.cpp reads them).
@@ -979,9 +979,9 @@ void race_pit() {
     std::vector<mg::Def> defs;
     std::string err;
     {
-        std::ifstream f("assets/world/home.minigames");
+        std::ifstream f("levels/city/world/home.minigames");
         std::stringstream ss; ss << f.rdbuf();
-        if (!f || !mg::parse(ss.str(), defs, &err)) { std::printf("race_pit: assets/world/home.minigames - %s\n", err.c_str()); return; }
+        if (!f || !mg::parse(ss.str(), defs, &err)) { std::printf("race_pit: levels/city/world/home.minigames - %s\n", err.c_str()); return; }
     }
     const places::Registry& reg = places::home();
     glm::vec2 circle(0.0f); float radius = 0.0f; bool usable = false;
@@ -1039,9 +1039,9 @@ void race_pit() {
     }
     // THE PIT
     const glm::vec2 kPitAt(1360.5f, 2279.0f);
-    auto groups = game::load_mesh_groups("assets/track/pit.mesh");
-    std::ifstream cf("assets/track/pit.col");
-    if (groups.empty() || !cf) { std::printf("race_pit: assets/track/pit.mesh / pit.col missing (blender -b --python tools/track/make_pit.py) - nothing written\n"); return; }
+    auto groups = game::load_mesh_groups("levels/city/track/pit.mesh");
+    std::ifstream cf("levels/city/track/pit.col");
+    if (groups.empty() || !cf) { std::printf("race_pit: levels/city/track/pit.mesh / pit.col missing (blender -b --python tools/track/make_pit.py) - nothing written\n"); return; }
     race_track::Near nr;
     glm::vec2 f(0.0f, -1.0f);
     float pit_s = -1.0f;
@@ -1108,7 +1108,7 @@ void race_pit() {
     P.col.push_back("#   frame <fx> <fz>: the way along the track here, in the world (the piece's x axis; its z axis is (-fz, fx))");
     P.col.push_back("#   size <half length> <half depth> <slab top>; slab <z0> <z1>: the concrete across; lane <z>: the lane's middle (the piece's frame)");
     P.col.push_back("#   spot <name> <x> <z> <yaw>: where somebody or something of the game stands - from `at`, yaw the game's, in the world");
-    P.col.push_back("#   circle <x> <z> <radius>: the start circle (assets/world/home.minigames), from `at`");
+    P.col.push_back("#   circle <x> <z> <radius>: the start circle (levels/city/world/home.minigames), from `at`");
     P.line(P.col, "frame %.6f %.6f", pit_f.x, pit_f.y);
     P.line(P.col, "size %.3f %.3f %.3f", pit_hx, pit_hz, pit_slab);
     P.line(P.col, "slab %.3f %.3f", slab_z0, slab_z1);
@@ -1137,7 +1137,7 @@ void race_pit() {
 // of which this tool can make (they are the game's start-up: a saved sculpt, the river and stream cuts, the shelves,
 // the chapel's pad), so the game writes them once (VIBE_DUMP_HOME_GROUND=<file>, engine/home_ground_dump.h) and the
 // tool runs the old placement on that file (`--ground <file>`, default build/trshot/home_ground.bin):
-//   castle_grounds   assets/places/castle_grounds: the stone bridge - bridge.mesh (by material), grounds.col (its
+//   castle_grounds   levels/city/places/castle_grounds: the stone bridge - bridge.mesh (by material), grounds.col (its
 //                    colliders) - and as marks:
 //                      stone_bridge <ax> <ay> <az> <bx> <by> <bz> <width>   the deck's ends and width (the walker's floor,
 //                                    the physics' deck, the piers in the river, the sound, the grass keep out of it)
@@ -1145,7 +1145,7 @@ void race_pit() {
 //                                    <sink> <scale> <u> <v>: the castle's, the bridge's, the road's and the chapel's lamp
 //                                    posts and the gravestones, in the old order - the game builds them (a crater
 //                                    collapses them: Level::Loose)
-//   castle_outposts  assets/places/castle_outpost_1 .. 7: one tower each (game/level.cpp append_outpost_tower), `at`
+//   castle_outposts  levels/city/places/castle_outpost_1 .. 7: one tower each (game/level.cpp append_outpost_tower), `at`
 //                    its base point - which the game reads for the woods' keep-out
 // The models' code stays in game/level.cpp (append_lamp_post, append_outpost_tower, append_stone_bridge,
 // append_graveyard): the author's desk runs it; the game no longer does.
@@ -1317,7 +1317,7 @@ void castle_grounds() {
     P.col.push_back("#   stone_bridge <ax> <ay> <az> <bx> <by> <bz> <width>: the deck's ends and its width");
     P.col.push_back("#   lamp_post <x> <y> <z> <arm x> <arm z> <seed> <snap>: a timber lamp post with its lantern (game/level.cpp append_lamp_post);");
     P.col.push_back("#                 snap 1: its foot on the ground as it is there (y: what it stood on at the bake)");
-    P.col.push_back("#   grave <model> <x> <z> <yaw> <lean> <lean dir> <sink> <scale> <u> <v>: a gravestone of assets/church/graves.mesh on");
+    P.col.push_back("#   grave <model> <x> <z> <yaw> <lean> <lean dir> <sink> <scale> <u> <v>: a gravestone of levels/city/church/graves.mesh on");
     P.col.push_back("#                 the ground as it is (game/level.cpp append_graves)");
     P.col.push_back("#   (lamp posts and gravestones are built by the game in this order - each a Level::Loose a crater collapses)");
     if (bridge) {
@@ -1412,17 +1412,17 @@ void castle_outposts() {
             "# 2026-12-13 the seven were placed in code at every start, on prominent spots of the home tile's stored heights\n"
             "# (vk_engine/places/world.cpp; their model: game/level.cpp append_outpost_tower). Every file but the far stand-in is written\n"
             "# by `vibe_placeauthor castle_outposts` (tools/place_pkg/author_main.cpp) from the game's home ground (VIBE_DUMP_HOME_GROUND);\n"
-            "# the far stand-in: `vibe_placepack assets/places/" + P.id + " --far 800`. The game reads its `at` (the woods keep off it).\n",
+            "# the far stand-in: `vibe_placepack levels/city/places/" + P.id + " --far 800`. The game reads its `at` (the woods keep off it).\n",
             { "stream main tower.mesh read 900 free 1100" }, "main:*", "tower.col", mats, ""));
         std::printf("%s: %s at (%.2f, %.3f, %.2f), %zu triangles, %zu colliders\n", P.id.c_str(), style_name[st], cd.p.x, cd.p.y, cd.p.z, tris, lv.aabbs.size());
     }
 }
 // THE SEA CLIFFS (2026-12-13; engine/sea_cliffs.h): the coast south-east of home raised into sandstone cliffs with the
 // clifftop behind them - the rule's delta over the land (sea_cliffs::ground(h) - h, h the land without any stored
-// tile), written as height tiles into assets/regions. Run it again when the rule or the land there changes.
+// tile), written as height tiles into levels/city/regions. Run it again when the rule or the land there changes.
 void sea_cliffs_tiles() {
     region::Store store;
-    store.local_dir = "assets/regions";
+    store.local_dir = "levels/city/regions";
     const float* b = sea_cliffs::kBox;
     const glm::dvec2 c(0.5 * double(b[0] + b[2]), 0.5 * double(b[1] + b[3]));
     const double radius = 0.5 * std::sqrt(double(b[2] - b[0]) * double(b[2] - b[0]) + double(b[3] - b[1]) * double(b[3] - b[1])) + 20.0;
@@ -1452,8 +1452,8 @@ void sea_cliffs_tiles() {
         for (size_t j = i + 1; j < tiles.size(); ++j) region::join_tiles(tiles[i], tiles[j]);
     const auto has = [&](sector::Id id) { for (const region::Tile& t : tiles) if (t.id == id) return true; return false; };
     int saved = 0;
-    for (region::Tile& t : tiles) { region::join_corners(t, has); if (store.save_tile(t, true, false)) { ++saved; std::printf("  assets/regions/%s\n", region::Store::tile_file(t.id).c_str()); } }
-    std::printf("sea_cliffs: %d height tiles in assets/regions, %zu samples raised, at most %.1f m\n", saved, touched_samples, double(top));
+    for (region::Tile& t : tiles) { region::join_corners(t, has); if (store.save_tile(t, true, false)) { ++saved; std::printf("  levels/city/regions/%s\n", region::Store::tile_file(t.id).c_str()); } }
+    std::printf("sea_cliffs: %d height tiles in levels/city/regions, %zu samples raised, at most %.1f m\n", saved, touched_samples, double(top));
 }
 }  // namespace
 
@@ -1465,7 +1465,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--ground") && i + 1 < argc) g_ground = argv[++i];
         else if (!std::strcmp(argv[i], "--other") && i + 1 < argc) g_other = argv[++i];
         else if (argv[i][0] != '-') what.push_back(argv[i]);
-        else { std::fprintf(stderr, "usage: vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [castle_grounds] [castle_outposts] [--water <m>] [--out <assets/places>] [--ground <home ground dump>]\n"); return 2; }
+        else { std::fprintf(stderr, "usage: vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [castle_grounds] [castle_outposts] [--water <m>] [--out <levels/city/places>] [--ground <home ground dump>]\n"); return 2; }
     }
     if (what.empty()) what = { "control_house", "launch_car_park", "castle_car_park", "race_track", "race_pit" };
     // (the roads as the game has them: the shipped bake when it is one of today's inputs, else today's search)

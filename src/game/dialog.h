@@ -5,7 +5,7 @@
 // a line's text. The engine's side (the prompt, the film camera, the subtitles, the person's face and body, the
 // drink served) is vk_engine/people/talk.cpp; the camera's rules are game/film_shot.h. Tests: tests/test_dialog.cpp [dialog].
 //
-// THE FILE (assets/world/<place>.dialog; every *.dialog of assets/world is read). Lines; '#' starts a comment;
+// THE FILE (levels/city/world/<place>.dialog; every *.dialog of levels/city/world is read). Lines; '#' starts a comment;
 // indentation is free. A file holds one or more dialogues:
 //
 //   dialog <id>                  a new dialogue

@@ -1,6 +1,6 @@
 // AFTERGLOW, THE PARTY CENTRE (2026-12-22; the owner: "a bowling track, a club with underground disco and bouncers during the
 // evening night, a bar restaurant top level"): what lives and moves there. The building is a place package
-// (assets/places/afterglow, tools/party/make_party.py, streamed as every package); the rules - hours, who is there, the pins,
+// (levels/city/places/afterglow, tools/party/make_party.py, streamed as every package); the rules - hours, who is there, the pins,
 // the score, the dances - are engine/party_centre.h; how its people are posed people/party_play.h + npc_world.cpp.
 //
 //   party_tick          every frame: the clock and the club's beat, the lanes (balls, pins, the machine), the show's lamps, the

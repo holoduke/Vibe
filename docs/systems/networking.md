@@ -8,7 +8,7 @@ Protocol 69 requires matching builds on every machine. A normal game host has 23
 
 From the game folder, run `build\vibe_server.exe --listen 192.168.1.50:47778` with the host's LAN address. Use the same `VIBE_NET_JOIN` setting below on every client. Stop the server with Ctrl+C or supply a final argument giving the run length in seconds. The server keeps running between groups of players. Session changes live in memory and end with the process.
 
-The headless host loads `assets/world/home.server.level` and the navigation assets. It runs the server simulation at 20 Hz and uses the same world snapshots, acknowledgments and player transport as a game host. It supports the exported sites, roads, NPCs, signals and gates, weather and clock requests, door use, car traffic, and late-join crater, aircraft damage and broken prop records.
+The headless host loads `levels/city/world/home.server.level` and the navigation assets. It runs the server simulation at 20 Hz and uses the same world snapshots, acknowledgments and player transport as a game host. It supports the exported sites, roads, NPCs, signals and gates, weather and clock requests, door use, car traffic, and late-join crater, aircraft damage and broken prop records.
 
 The listener builds the commuter routes and beach car park from the same road network as the game. It runs ambulance dispatch, quarry trucks, repair crews, apron traffic and sharks. It schedules ambient flights and sends the actual aircraft transforms. The dedicated flight controller tracks waypoints. A graphical host still supplies the full flight controller, local wave wakes, detailed scene collision and player interactions such as taking over an NPC vehicle.
 
@@ -176,7 +176,7 @@ clock advances locally between changes. Seats, props, targeted actions, cars
 and player-specific greetings retain their normal encoding. Run matching
 builds for the same behaviour on every screen.
 
-Run `build/vibe_server.exe assets/world/home.server.level 12 240 mix` from the
+Run `build/vibe_server.exe levels/city/world/home.server.level 12 240 mix` from the
 repository root to exercise the NPC world, entity replication and player stream
 with standing, driving and flying clients. The runner checks presence gaps and
 packet sizes. The reported stream time includes simulated receive and ACK.
@@ -472,11 +472,11 @@ session's clock - `VIBE_SHOT_AT_MS`). Pictures and logs are in `build/trshot/` u
   hole into `cache/regions`: give both `VIBE_REGION_DIR=<a scratch folder>`. Other sessions' build scripts
   close every running copy: the pair runs with `VIBE_TEST_NO_CLOSE=1`.
 
-**The level in a file (`server/level.h`, `assets/world/home.server.level`).** The engine cannot be linked
+**The level in a file (`server/level.h`, `levels/city/world/home.server.level`).** The engine cannot be linked
 into a server; so it writes down what its set-up made - `VIBE_DUMP_LEVEL=<path>`: the coast road's course
 (a point every 2.5 m), every site's nav file with its origin (the station, the pavilion, the pad, the
 gate's guards, the airfield, the quarry, the quarter), the soldiers' run, the junction with its approaches,
-the lights' heads, the seven booms (version 2, 2026-12-27: the zebras too, `zebra` lines). `build/vibe_server.exe assets/world/home.server.level 60 3` runs THAT
+the lights' heads, the seven booms (version 2, 2026-12-27: the zebras too, `zebra` lines). `build/vibe_server.exe levels/city/world/home.server.level 60 3` runs THAT
 world with no window: 222 agents (the
 station's, the sites', the highway's traffic), 3 lights, 7 booms, four pretended clients at the station, the
 pavilion, the pad and the gate, each told 85 - 100 entities in 0.7 - 2 kB/s; the world is sane after 400 steps.
@@ -626,7 +626,7 @@ as "stands" and "goes" by turns (1201 of its 7863 motions) and at their band's r
 that should come off the 773 B/s - not measured in the game again (the six paired runs were used). The players' cars
 did not move in these runs (nobody drove): `car_interest.h` is covered by its unit test only.
 
-*In `vibe_server assets/world/home.server.level 120 <n> mix`* (the game's level without its commuters, 343 agents,
+*In `vibe_server levels/city/world/home.server.level 120 <n> mix`* (the game's level without its commuters, 343 agents,
 plus 160 cars on the 12 km course at 20 - 30 m/s whose pace swells and ebbs; pretended clients, no sockets, no loss;
 one stands at a busy place, one drives the course at 28 m/s, one flies a 1.5 km circle 300 m up; B/s after the
 first five seconds, in brackets the join's five seconds):
@@ -783,7 +783,7 @@ over a kerb or a ledge: the buffer's vertical velocity (two states' heights) car
 thinned state keeps the velocity it was told with; unit test with kerbs and a ledge) - AFTER the last paired run:
 not seen in the game again. The notice: one copy with `VIBE_TEST_NET_NOTICE=1`, picture taken.
 
-*In `vibe_server assets/world/home.server.level 120 <n> mix`* (as the first round; B/s after the first five seconds):
+*In `vibe_server levels/city/world/home.server.level 120 <n> mix`* (as the first round; B/s after the first five seconds):
 
 | | before (57) | after |
 |---|---|---|

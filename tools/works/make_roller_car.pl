@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # THE ROAD ROLLER AS A DRIVABLE CAR (2026-12-05; the owner: "drive all cars").
 #   perl tools/works/make_roller_car.pl        (after tools/works/make_roller.py; from the project root)
-# Writes assets/roller/ from the road works' roller (assets/works/roller_*.mesh, roller.json), in the cars' frame
+# Writes assets/roller/ from the road works' roller (levels/city/works/roller_*.mesh, roller.json), in the cars' frame
 # (+y up, front = -z, +x right, metres; the origin on the ground under the articulation pivot = the middle of the
 # wheelbase):
 #   body.mesh   the rear half (roller_rear.mesh: platform, seat, steering wheel, canopy, engine) - the physics body
@@ -12,7 +12,7 @@
 #               the front half (as one drum, turned with it)
 #   car.json    the numbers jeep_load reads.
 use strict; use warnings;
-my $in = 'assets/works'; my $out = 'assets/roller';
+my $in = 'levels/city/works'; my $out = 'assets/roller';
 mkdir $out unless -d $out;
 sub copy_mesh {
     my ($src, $dst, $sx) = @_;
@@ -41,7 +41,7 @@ unlink "$out/steering.mesh";          # (its steering wheel is part of the rear 
 open my $j, '>', "$out/car.json" or die;
 print $j <<'JSON';
 {
-  "comment": "engine frame: +y up, front = -z, +x = right; metres. Made by tools/works/make_roller_car.pl from assets/works (the road works' roller) - do not edit. The origin: on the ground under the articulation pivot. Each drum is two wheels of the physics (wheel.mesh: half a drum).",
+  "comment": "engine frame: +y up, front = -z, +x = right; metres. Made by tools/works/make_roller_car.pl from levels/city/works (the road works' roller) - do not edit. The origin: on the ground under the articulation pivot. Each drum is two wheels of the physics (wheel.mesh: half a drum).",
   "wheel_radius": 0.6,
   "wheel_width": 0.75,
   "wheelbase": 2.9,

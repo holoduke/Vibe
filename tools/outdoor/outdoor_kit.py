@@ -95,7 +95,7 @@ def seated(hip, face=0.0, hands=None, lean=.10, legs='down'):
 
 def num(x, d): s = ('%.*f' % (d, x)).rstrip('0').rstrip('.'); return '0' if s in ('-0', '') else s
 def write(name, fine=3):
-    out = ROOT/('assets/outdoor/%s.mesh' % name); out.parent.mkdir(exist_ok=True); total = 0; per = {}
+    out = ROOT/('levels/city/outdoor/%s.mesh' % name); out.parent.mkdir(exist_ok=True); total = 0; per = {}
     with MeshParts(str(out)) as f:
         for g in sorted(G):
             v = G[g]; f.group(g, len(v)//3); total += len(v)//3; z = g.split('.')[0]; per[z] = per.get(z, 0) + len(v)//3

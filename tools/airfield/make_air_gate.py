@@ -1,7 +1,7 @@
 # THE AIRBASE'S GATE PLAZA AND THE BUS STATION BEFORE IT (2026-12-27): run in Blender -
 #   blender -b --python tools/airfield/make_air_gate.py
-# Writes assets/places/airfield_gate/gate.mesh, station.mesh (its fine detail), gate.col, gate.paint and gate.blend. Then: vibe_placepack
-# assets/places/airfield_gate --far 800, vibe_navbake assets/places/airfield_gate.
+# Writes levels/city/places/airfield_gate/gate.mesh, station.mesh (its fine detail), gate.col, gate.paint and gate.blend. Then: vibe_placepack
+# levels/city/places/airfield_gate --far 800, vibe_navbake levels/city/places/airfield_gate.
 #   the plaza       between the end of the base's road (x 1466) and the forecourt (x 1424): four lanes in, each with a guard's booth
 #                   and a scanner of its own (the scanners and the booms are the game's: vk_engine/places/gates.cpp), four out; one
 #                   flat canopy over all of it. Paving, kerbs, islands and booths are the hotel's plaza's (tools/tower/
@@ -15,10 +15,10 @@ import bpy, math, os, re, sys
 _here = os.path.dirname(os.path.abspath(__file__))
 _root = os.path.dirname(os.path.dirname(_here))
 _src = open(os.path.join(_root, 'tools', 'tower', 'make_gate_plaza.py'), encoding='utf-8').read()
-exec(_src[:_src.index('\npaving(); rail_and_hedge(); gates(); roof()')].replace("'assets', 'places', 'tower_gate'", "'assets', 'places', 'airfield_gate'").replace(
+exec(_src[:_src.index('\npaving(); rail_and_hedge(); gates(); roof()')].replace("'levels', 'city', 'places', 'tower_gate'", "'levels', 'city', 'places', 'airfield_gate'").replace(
     "os.path.abspath(__file__)", "os.path.join(%r, 'tools', 'tower', 'x.py')" % _root))
 exec(open(os.path.join(_root, 'tools', 'paint', 'paint_lib.py'), encoding='utf-8').read())
-OUT = os.path.join(_root, 'assets', 'places', 'airfield_gate')
+OUT = os.path.join(_root, 'levels', 'city', 'places', 'airfield_gate')
 _b = open(os.path.join(_root, 'src', 'engine', 'bus_station.h'), encoding='utf-8').read()
 def bus(name):
     m = re.search(r'\b' + name + r' = ([-0-9.]+)f?[,;]', _b)
@@ -250,7 +250,7 @@ exec(open(os.path.join(_root, 'tools', 'airfield', 'bus_station_kit.py'), encodi
 CASE, RIM, FACE, HEAD, BAND, INK, DIM, C1, C2 = 'board_case', 'board_rim', 'board_face', 'board_head', 'board_band', 'board_ink', 'board_dim', 'board_c1', 'board_c2'
 BOARDS = []
 FONT, SMALL = {}, {}
-for _l in open(os.path.join(_root, 'assets', 'signal', 'board.font'), encoding='ascii'):
+for _l in open(os.path.join(_root, 'levels', 'city', 'signal', 'board.font'), encoding='ascii'):
     if _l[0] != '#':
         _v = _l.split(); _p = [float(q) for q in _v[3:]]; (FONT if _v[0] == 'glyph' else SMALL)[chr(int(_v[1]))] = (float(_v[2]), [(_p[i], _p[i + 1]) for i in range(0, len(_p), 2)])
 

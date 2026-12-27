@@ -120,18 +120,18 @@ Level make_arena(float radius = 30.0f, float wall_height = 8.0f);
 // style 0 watchtower, 1 beacon, 2 ruin, 3 two-storey keep. Adds its mesh
 // parts and player colliders to the level.
 void append_outpost_tower(Level& lv, glm::vec3 base, int style, uint32_t seed);
-// The little stone chapel (assets/church/church.mesh, built in Blender by
+// The little stone chapel (levels/city/church/church.mesh, built in Blender by
 // tools/church/make_church.py). `base` = ground point under its centre; the
 // long axis runs along world x, the door faces -x. Returns false if the
 // mesh file is missing.
 bool append_church(Level& lv, glm::vec3 base);
-// Old gravestones (assets/church/graves.mesh, tools/church/make_graves.py)
+// Old gravestones (levels/city/church/graves.mesh, tools/church/make_graves.py)
 // set out in rows beside the chapel. `ground(x, z)` gives the terrain
 // height. Returns how many stones were placed (0 = mesh file missing).
 int append_graveyard(Level& lv, glm::vec3 church, const std::function<float(float, float)>& ground);
 // ... in two halves (2026-12-13): where each stone goes (the author's tool writes these as the package
 // castle_grounds' `grave` marks), and the stones on the ground as it is (the game: each a Loose a crater
-// collapses). `model` is a group of assets/church/graves.mesh; x z world; us vs its patch of the texture.
+// collapses). `model` is a group of levels/city/church/graves.mesh; x z world; us vs its patch of the texture.
 struct GravePlace { std::string model; float x = 0, z = 0, yaw = 0, lean = 0, lean_dir = 0, sink = 0, scale = 1, us = 0, vs = 0; };
 std::vector<GravePlace> graveyard_layout(glm::vec3 church);
 int append_graves(Level& lv, const std::vector<GravePlace>& stones, const std::function<float(float, float)>& ground);

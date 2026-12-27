@@ -4,7 +4,7 @@
 #   salon_shell()   the walls, floor, ceiling, sill and colliders: in tower.mesh / tower.col (what the glass shows from outside)
 #   build_salon()   everything in it: salon.mesh / salon.col, a file of its own (make_tower.py -- --salon-only makes only that)
 # Frame as the flat's: P(ax, ay, z) - metres east of the flat's west wall, north of its south wall, over the finished floor.
-# The evidence wall's pictures are one sheet: assets/places/tower/tex/case.jpg, tools/tower/make_case_tex.py; case_cells.json
+# The evidence wall's pictures are one sheet: levels/city/places/tower/tex/case.jpg, tools/tower/make_case_tex.py; case_cells.json
 # says where each lies on it.
 import json
 SAL_K0, SAL_K1 = 9, 17                       # the facade's posts it runs from and to (17 = the flat's own post 1)

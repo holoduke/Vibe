@@ -2,7 +2,7 @@
 
 // A road sign's mesh, put together from the kit (2026-12-03).
 //
-// assets/signs/kit.mesh (tools/signs/make_signs.py) holds flat parts: every character of the
+// levels/city/signs/kit.mesh (tools/signs/make_signs.py) holds flat parts: every character of the
 // sign font as triangles (capital height 1), and plates and pictograms about 1 across. A sign
 // (engine/road_signs.h Sign: its kind, its lines of text, its number) is laid out here in its
 // own plane - x to the reader's right, y up from the road's surface, layers a few millimetres

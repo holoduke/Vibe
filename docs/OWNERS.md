@@ -4,8 +4,8 @@ Use one writer per area in a shared checkout. The role follows the files across 
 
 | Owner | Primary paths | Responsibility |
 | --- | --- | --- |
-| Story | `assets/story`, `src/game/story*`, `src/game/hotel_arrival.h`, `src/engine/vk_engine/story`, `tools/story` | Sequencing, cameras, audio cues, narrative |
-| Places | `assets/places`, `tools/tower`, `src/engine/vk_engine/places` | Place generators, models, collisions, anchors, lifts and doors |
+| Story | `levels/city/story`, `src/game/story*`, `src/game/hotel_arrival.h`, `src/engine/vk_engine/story`, `tools/story` | Sequencing, cameras, audio cues, narrative |
+| Places | `levels/city/places`, `tools/tower`, `src/engine/vk_engine/places` | Place generators, models, collisions, anchors, lifts and doors |
 | Crashes | `src/engine/car_*`, `src/engine/cage_car*`, `src/engine/crumple*`, `src/engine/vk_engine/car_*` | Deformation, vehicle contact and damage |
 | Driving | `src/engine/vk_engine/jeep.cpp`, `tools/jeep` | Vehicle handling and integration with crashes |
 | Terrain | `shaders/terrain*`, `src/engine/vk_engine/terrain` | Height, ground materials, patch geometry, terrain passes |

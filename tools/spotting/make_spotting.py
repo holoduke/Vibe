@@ -8,7 +8,7 @@
 # the runway lies 32 m below, 150 m to the north. The plot is a level gravel terrace at 98 m north of the track's end,
 # 38 x 34 m, with its north edge on the brow of the slope down to the runway.
 #
-# Output (assets/places/spotting/, a working copy of a package - no checksums):
+# Output (levels/city/places/spotting/, a working copy of a package - no checksums):
 #   place.pkg        the manifest: its files, how each material is dressed
 #   spotting.places  its blocks of the level file: outline, claims, ground, `at` (where the model stands)
 #   spotting.mesh    the model, groups `<zone>.<material>` (zone d<m>_...: fine detail drawn within that distance)
@@ -23,7 +23,7 @@ from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, 'assets', 'places', 'spotting')
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'spotting')
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 RNG = random.Random(11)

@@ -1952,7 +1952,7 @@ TEST_CASE("npc: commuters drive to work, park, go in, come out and drive home", 
     }
     SECTION("delivery drivers reach the shops and hand over stock") {
         const glm::vec3 at(900,0,0);
-        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
+        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/mall/mall.nav",at));
         S.residential_tower=true;
         S.work_share={0.f,1.f};
         for (size_t i=2;i<S.bays.size();++i) S.bays[i].work=1;
@@ -2626,7 +2626,7 @@ TEST_CASE("Depot workers break off work and conversations while a gun fires at t
     npc::World w;
     REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
     w.set_road(ring_road());
-    constexpr auto file=VIBE_SOURCE_DIR "/assets/places/works_depot/depot.nav";
+    constexpr auto file=VIBE_SOURCE_DIR "/levels/city/places/works_depot/depot.nav";
     REQUIRE(w.add_site(file,{1581,53,2025}));
     w.set_nav(&yard);
     REQUIRE(w.nav_site(file,true));
@@ -3317,7 +3317,7 @@ TEST_CASE("An apron loaded during ascent is already clear", "[npc][rocket][pad_c
     const glm::vec3 centre(1500,36,830);
     npc::World w;
     REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/launch_site/site.nav",centre));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/launch_site/site.nav",centre));
     w.set_road(ring_road());
     w.populate(20261125u,0);
     server::LaunchPad launch;
@@ -3343,8 +3343,8 @@ TEST_CASE("Launch crew and visitors leave the mount, watch at the edge and resum
     const glm::vec3 centre(1500,36,830);
     npc::World w;
     REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/office/office.nav",centre+glm::vec3(0,0,-86)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/launch_site/site.nav",centre));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/office/office.nav",centre+glm::vec3(0,0,-86)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/launch_site/site.nav",centre));
     w.set_road(ring_road());
     w.populate(20261124u,0);
     w.set_eyes({centre+glm::vec3(-90,2,0)});
@@ -3394,9 +3394,9 @@ TEST_CASE("Launch crew and visitors leave the mount, watch at the edge and resum
 
 TEST_CASE("npc: the station's and the pavilion's people change what they do as one committed step - nobody gets up to sit straight down again", "[npc][transitions]") {
     npc::World w;
-    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav", glm::vec3(0.0f)));
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/levels/city/places/service_station/gasstation.nav", glm::vec3(0.0f)));
     const glm::vec3 office(600.0f, 0.0f, 0.0f);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/office/office.nav", office));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/office/office.nav", office));
     w.set_road(ring_road());
     w.populate(20261124u);
     w.set_eyes({ office, glm::vec3(0.0f) });
@@ -3553,7 +3553,7 @@ TEST_CASE("Gannet Rock wakes its eleven armed posts together and releases them a
     npc::World w;
     const glm::vec3 at(3500,22.2f,830);
     REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/gannet/gannet.nav", at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/gannet/gannet.nav", at));
     w.populate(71);
     w.set_eyes({ at + glm::vec3(-44,1,0) });
     run(w, 2.f);
@@ -3636,10 +3636,10 @@ TEST_CASE("npc: the shopping centre's clerks stay at their tills, its shoppers g
     REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
     w.set_road(ring_road());
     const glm::vec3 at(900.0f, 0.0f, 0.0f);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav", at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/mall/mall.nav", at));
     int clerk_spots = 0;
     {
-        std::ifstream f(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav");
+        std::ifstream f(VIBE_SOURCE_DIR "/levels/city/places/mall/mall.nav");
         std::string line;
         while (std::getline(f, line)) if (line.rfind("spot clerk ", 0) == 0) ++clerk_spots;
     }
@@ -3652,7 +3652,7 @@ TEST_CASE("npc: the shopping centre's clerks stay at their tills, its shoppers g
     // (a clerk a till, 28 shoppers, and those who stand talking on its "group" spots: every one but each third three)
     int groups = 0;
     {
-        std::ifstream f(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav");
+        std::ifstream f(VIBE_SOURCE_DIR "/levels/city/places/mall/mall.nav");
         std::string line;
         while (std::getline(f, line)) if (line.rfind("spot group ", 0) == 0) ++groups;
     }
@@ -4367,7 +4367,7 @@ TEST_CASE("town: a wall blocks a mall greeting and a group welcomes a visitor on
     REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
     w.set_road(ring_road());
     const glm::vec3 at(900,0,0);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/mall/mall.nav",at));
     w.populate(7);
     w.set_eyes({at+glm::vec3(0,1.7f,-30)});
     run(w,2.f);
@@ -4449,7 +4449,7 @@ TEST_CASE("town: shoppers meet, take turns speaking and join queues", "[npc][tow
     REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
     w.set_road(ring_road());
     const glm::vec3 at(900,0,0);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/mall/mall.nav",at));
     w.populate(5);      // (7 until 2026-12-26: with kMaxAgents 704 the residents are drawn anew, and 7 is the one of 1 .. 16 whose four minutes have no story)
     w.set_eyes({at+glm::vec3(0,1.7f,-30)});
     bool event=false, queue=false, question=false, reply=false, highOpener=false, lowOpener=false;
@@ -4505,7 +4505,7 @@ TEST_CASE("town: shoppers meet, take turns speaking and join queues", "[npc][tow
 }
 
 TEST_CASE("town: the lobby walk reaches lift B on solid ground past reception", "[town][tower]") {
-    std::ifstream input(VIBE_SOURCE_DIR "/assets/places/tower/tower.col");
+    std::ifstream input(VIBE_SOURCE_DIR "/levels/city/places/tower/tower.col");
     REQUIRE(input.good());
     struct Bounds { glm::vec3 lo,hi; };
     std::vector<Bounds> boxes;
@@ -4554,7 +4554,7 @@ TEST_CASE("town: a conversation binds the resident, never just the recycled slot
     REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
     w.set_road(ring_road());
     const glm::vec3 at(900,0,0);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/mall/mall.nav",at));
     w.populate(7);
     w.set_eyes({at+glm::vec3(0,1.7f,-30)});
     run(w,1.f);
@@ -4575,7 +4575,7 @@ TEST_CASE("town: a conversation binds the resident, never just the recycled slot
         CHECK(w.contact(v.id,id).following);
         CHECK(w.contact(v.id,id).bond.meetings==3);
         w.set_nav(&nav);
-        REQUIRE(w.nav_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",true));
+        REQUIRE(w.nav_site(VIBE_SOURCE_DIR "/levels/city/places/mall/mall.nav",true));
         const auto destination=v.pos+glm::vec3(5,0,0);
         w.local_player(destination,false,false);
         run(w,5.f);
@@ -4608,7 +4608,7 @@ TEST_CASE("town: a conversation binds the resident, never just the recycled slot
 
 TEST_CASE("town: each resident fits a real home and the six blocks have sixty separate addresses","[town][housing]") {
     using namespace npc::town;
-    auto h=read_housing(VIBE_SOURCE_DIR "/assets/places/shoreside");
+    auto h=read_housing(VIBE_SOURCE_DIR "/levels/city/places/shoreside");
     REQUIRE(h.houses.size()==88);
     REQUIRE(h.beds()==212);
     Population p;
@@ -4634,10 +4634,10 @@ TEST_CASE("town: each resident fits a real home and the six blocks have sixty se
     CHECK(p.district(107)==2);
     npc::World w;
     w.configure_town("",{},0);
-    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav",glm::vec3(0)));
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/levels/city/places/service_station/gasstation.nav",glm::vec3(0)));
     w.set_road(ring_road());
     const glm::vec3 at(900,0,0);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/shoreside/shoreside.nav",at));
     w.populate(7);
     REQUIRE(w.town_stats().population==1300);
     w.set_time_of_day(6.f);
@@ -4902,9 +4902,9 @@ TEST_CASE("town: excess legacy identities stay archived without losing their sav
     {
         npc::World w;
         w.configure_town(path.string(),{},0);
-        REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav",glm::vec3(0)));
+        REQUIRE(w.load_site(VIBE_SOURCE_DIR "/levels/city/places/service_station/gasstation.nav",glm::vec3(0)));
         w.set_road(ring_road());
-        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",glm::vec3(900,0,0)));
+        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/shoreside/shoreside.nav",glm::vec3(900,0,0)));
         w.populate(7);
         w.set_time_of_day(15);
         run(w,1.f);
@@ -4923,7 +4923,7 @@ TEST_CASE("town: excess legacy identities stay archived without losing their sav
 
 TEST_CASE("town: rent, vacancies, changing contracts and saved leases","[town][housing]") {
     using namespace npc::town;
-    auto housing=read_housing(VIBE_SOURCE_DIR "/assets/places/shoreside");
+    auto housing=read_housing(VIBE_SOURCE_DIR "/levels/city/places/shoreside");
     housing.shoreZone=1;
     Population p;
     p.init(92,housing.target(),2); p.housing=housing; p.tower=true;
@@ -4959,10 +4959,10 @@ TEST_CASE("town: rent, vacancies, changing contracts and saved leases","[town][h
 TEST_CASE("town: Shoreside residents wake and walk from their homes","[town][housing]") {
     npc::World w;
     w.configure_town("",{},0);
-    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav",glm::vec3(0)));
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/levels/city/places/service_station/gasstation.nav",glm::vec3(0)));
     w.set_road(ring_road());
     const glm::vec3 at(900,0,0);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/shoreside/shoreside.nav",at));
     w.populate(7);
     w.set_eyes({at+glm::vec3(0,1.7f,-98)});
     auto outside=[&] {
@@ -5009,7 +5009,7 @@ TEST_CASE("town: sleeping visitors leave a staffed site quiet until morning","[t
     REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
     w.set_road(ring_road());
     const glm::vec3 at(900,0,0);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/spotting/spotting.nav",at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/spotting/spotting.nav",at));
     w.set_time_of_day(2);
     w.populate(7);
     w.set_eyes({at+glm::vec3(0,2,60)});
@@ -5049,7 +5049,7 @@ TEST_CASE("town: inline sites do not shift housing or site navigation indices","
     REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
     w.set_road(ring_road());
     const glm::vec3 at(900,0,0);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",at));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/shoreside/shoreside.nav",at));
     w.populate(7);
     REQUIRE(w.town_stats().dwellings==632);
     REQUIRE(w.town_stats().population==1300);
@@ -5099,7 +5099,7 @@ TEST_CASE("town: a larger district does not backdate the rent of new arrivals","
         w.configure_town(path.string(),{},0);
         REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
         w.set_road(ring_road());
-        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",glm::vec3(900,0,0)));
+        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/shoreside/shoreside.nav",glm::vec3(900,0,0)));
         w.set_time_of_day(14);
         w.populate(7);
         run(w,1.f);
@@ -5122,7 +5122,7 @@ TEST_CASE("The range excludes hiker spawns even when the site is asleep", "[npc]
     auto hiker_count=[&](bool with_range) {
         npc::World w;
         REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
-        if (with_range) REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.nav",site));
+        if (with_range) REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/gallery/gallery.nav",site));
         w.set_ground([](float,float){return 61.f;},[](float,float){return true;});
         w.set_time_of_day(23.f);
         w.populate(10,0);
@@ -5144,7 +5144,7 @@ TEST_CASE("Gulls Eye keeps walkers off the lanes while visitors use the bays", "
     npc::World w;
     REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
     const glm::vec3 site(532,61,1918);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.nav",site));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/gallery/gallery.nav",site));
     w.set_ground([](float,float){return 61.f;},[](float,float){return true;});
     w.set_time_of_day(14.f);
     w.populate(10,0);
@@ -5186,7 +5186,7 @@ TEST_CASE("Gulls Eye keeps walkers off the lanes while visitors use the bays", "
 
 static void populate_all_sites(npc::World& w) {
     w.configure_town("",{},0);
-    const std::string root=VIBE_SOURCE_DIR "/assets/places/";
+    const std::string root=VIBE_SOURCE_DIR "/levels/city/places/";
     REQUIRE(w.load_site(root+"service_station/gasstation.nav",glm::vec3(0)));
     w.set_road(ring_road());
     int index=0;

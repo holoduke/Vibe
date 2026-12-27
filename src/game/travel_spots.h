@@ -1,5 +1,5 @@
 // WHERE THE MENU'S "LOCATION" PAGE CAN SET THE PLAYER DOWN (2026-12-06). A level's list of spots is a
-// file beside its places (assets/world/<level>.travel) - nothing of it is typed into code:
+// file beside its places (levels/city/world/<level>.travel) - nothing of it is typed into code:
 //
 //   spot <id> "<Name>" at <x> <z> [yaw <radians>] [note "<one line>"]
 //   spot <id> "<Name>" place <place id> [offset <dx> <dz>] [yaw <radians>] [note "<one line>"]

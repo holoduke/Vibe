@@ -313,7 +313,7 @@ void SitesSys::init_world() {
         // rule: the shader carves the formula (rm_world_h) and adds (ground - baseline).
         {
             const int DW = hm.dim + 1;
-            // (the courses are the level's data: assets/world/home.streams)
+            // (the courses are the level's data: levels/city/world/home.streams)
             std::vector<wc::CourseDef> courses;
             {
                 std::ifstream sf(res::where("asset:world/home.streams"), std::ios::binary);
@@ -479,7 +479,7 @@ void SitesSys::init_world() {
                 for (int x = x0; x <= x1; ++x) {
                     const size_t k = size_t(z) * Wv + x;
                     const float wx = hm.origin_x + float(x) * hm.cell, wz = hm.origin_z + float(z) * hm.cell;
-                    // (the airfield's ground shapes: assets/world/home.places, tag `airfield` - engine/world_places.h)
+                    // (the airfield's ground shapes: levels/city/world/home.places, tag `airfield` - engine/world_places.h)
                     const float nh = PL.ground(hm.heights[k], wx, wz, 0u, af_tag);
                     if (nh != hm.heights[k]) { hm.heights[k] = nh; ++cut; }
                     if (base_ok) terrain_baseline[k] = PL.ground(terrain_baseline[k], wx, wz, 0u, af_tag);
@@ -498,7 +498,7 @@ void SitesSys::init_world() {
                 for (int x = x0; x <= x1; ++x) {
                     const size_t k = size_t(z) * Wv + x;
                     const float wx = hm.origin_x + float(x) * hm.cell, wz = hm.origin_z + float(z) * hm.cell;
-                    // (the quarry's ground: assets/world/home.places, tag `quarry` - a `ground feature`)
+                    // (the quarry's ground: levels/city/world/home.places, tag `quarry` - a `ground feature`)
                     const float nh = places::home().ground(hm.heights[k], wx, wz, 0u, qr_tag);
                     if (nh != hm.heights[k]) { hm.heights[k] = nh; ++cut; }
                     if (base_ok) terrain_baseline[k] = places::home().ground(terrain_baseline[k], wx, wz, 0u, qr_tag);
@@ -676,7 +676,7 @@ void SitesSys::init_world() {
                            A.on ? "near" : "-", double(A.dist), double(world_river_distance(b.x, b.z)));
             }
         } WTM();
-        // The streams keep off the roads (assets/world/home.streams has no crossings: no bridge or culvert is
+        // The streams keep off the roads (levels/city/world/home.streams has no crossings: no bridge or culvert is
         // made for one). A course that comes within its carve of a road's middle is named in the log.
         {
             const wc::Course& st = wc::stream(eng.rt_.water_level);
@@ -775,7 +775,7 @@ void SitesSys::init_world() {
         if (std::getenv("VIBE_AIRFIELD_SEARCH"))          // (where the airfield could go: vk_engine/airfield.cpp)
             airfield_site_search([&](float x, float z) { return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? hm.sample_world(x, z) : world_ground_height(x, z, eng.rt_.water_level, 9); }, eng.rt_.water_level);
         // THE PLACES THAT STAND ON THE STORED HEIGHTS (`ground stored blend <m>` in a places file - engine/world_places.h;
-        // 2026-12-10: the chapel is a place package, assets/places/chapel, and this was its own block with its numbers
+        // 2026-12-10: the chapel is a place package, levels/city/places/chapel, and this was its own block with its numbers
         // typed in): a level pad cut into the SOURCE heights (so the drawn ground, physics and plants all agree) on the
         // place's outline, at the mean height under its middle, easing back into the slope over the blend.
         for (const places::Place& spl : places::home().all()) {
@@ -918,7 +918,7 @@ void SitesSys::init_world() {
             m.bmax.y += hp.plateau_height;
         } WTM();
         eng.sys<BodySys>().animlab_build_world();                  // (the animation lab's floor, with --animlab only: player/animlab.cpp)
-        // (the chapel is a place package since 2026-12-10 - assets/places/chapel, streamed by the one loader; it is "placed"
+        // (the chapel is a place package since 2026-12-10 - levels/city/places/chapel, streamed by the one loader; it is "placed"
         //  when its package is of this run and its pad was cut above)
         eng.church_placed_ = eng.church_pos_ != glm::vec3(0.0f) && place_package::record("chapel") != nullptr && !std::getenv("VIBE_NO_PLACE_PACKAGES");
         // VIBE_DUMP_HOME_GROUND=<file>: the stored heights and the castle road as they are now - what the castle's
@@ -930,7 +930,7 @@ void SitesSys::init_world() {
             log::infof("[home ground] %s %s (%d cells a side, %.2f m)", home_ground::write(hg, d) ? "written to" : "NOT written to", hg, hm.dim, double(hm.cell));
         }
         // THE CASTLE'S SURROUNDINGS ARE PLACE PACKAGES (2026-12-13, batch 4, agent "pkg4"; docs/ARCHITECTURE.md "Step R"):
-        // the stone bridge is assets/places/castle_grounds, the seven outpost towers assets/places/castle_outpost_1 .. 7 -
+        // the stone bridge is levels/city/places/castle_grounds, the seven outpost towers levels/city/places/castle_outpost_1 .. 7 -
         // written by vibe_placeauthor castle_grounds / castle_outposts from what this function placed them on until then
         // (the dump above), streamed by the one loader. What stays here is behaviour, fed from castle_grounds' marks: the
         // lamp posts and gravestones (built here in the old order: a crater collapses them), the bridge's deck, piers and

@@ -70,7 +70,7 @@ float worst_paving(const std::vector<glm::vec3>& L, glm::vec3* at = nullptr) {
     return worst;
 }
 float tower_walk() {
-    std::ifstream f(res::where("assets/world/home.signs"), std::ios::binary);
+    std::ifstream f(res::where("levels/city/world/home.signs"), std::ios::binary);
     std::stringstream ss; ss << f.rdbuf();
     road_signs::Rules R;
     if (!road_signs::parse(ss.str(), R, nullptr)) return 0.0f;
@@ -540,7 +540,7 @@ TEST_CASE("roadfit: the shopping centre's stop lines, zebras and poles lie on th
     const glm::vec3 O = places::home().origin("mall", glm::vec3(0.0f));
     const std::vector<glm::vec3>* Mp = highway::road_points("mall/main");
     const std::vector<glm::vec3>* Wp = highway::road_points("mall/west");
-    std::ifstream f(res::where("assets/places/mall/mall.col"), std::ios::binary);
+    std::ifstream f(res::where("levels/city/places/mall/mall.col"), std::ios::binary);
     if (O == glm::vec3(0.0f) || !Mp || !Wp || !f) { WARN("no shopping centre in this level - nothing checked"); highway::roadnet::reset(); return; }
     std::stringstream ss; ss << f.rdbuf();
     const std::vector<place_marks::Mark> marks = place_marks::parse(ss.str(), O);

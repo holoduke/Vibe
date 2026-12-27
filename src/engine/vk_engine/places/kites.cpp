@@ -1,5 +1,5 @@
 // THE KITES on Shoreside's beach and who holds them (2026-12-25). The rules: engine/kites.h; the models: tools/outdoor/make_kites.py
-// (assets/outdoor/kites.mesh). The holders are people of the views (npc_world.cpp), their hands at the reel the line comes from.
+// (levels/city/outdoor/kites.mesh). The holders are people of the views (npc_world.cpp), their hands at the reel the line comes from.
 //   VIBE_NO_KITES=1            none
 //   VIBE_TEST_KITE=<i>[,m]     the player's place each frame: m metres (6) up the beach from holder i, looking at them; m under 0: -m metres from the kite, a little under its line
 #include "engine/vk_engine/internal.h"

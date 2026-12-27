@@ -2,7 +2,7 @@
 // THE SEA CLIFFS (2026-12-13; the owner: "greatly improve the cliffs. make them higher. variations. also fill the
 // gap behind. there is nothing behind it. make it realistic and nice"). The open coast south-east of home
 // (z -2400 .. -1400, the sea to the east) is a `ground feature` (number 3; place `sea_cliffs` of
-// assets/world/home.places; shaders/sea_cliffs.glsl is its twin - KEEP IN STEP): the land itself is the cliff.
+// levels/city/world/home.places; shaders/sea_cliffs.glsl is its twin - KEEP IN STEP): the land itself is the cliff.
 // Before, a row of white face meshes stood on a 40-degree slope; the land behind their tops was lower than the
 // tops (a thin wall with nothing behind it). Now:
 //   - THE LINE: the natural waterline, a fit of it (kLineC, read from the formula at sea level 20.9 m),

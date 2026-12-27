@@ -2,7 +2,7 @@
 // THE INTERCHANGE'S PAINT (2026-12-11; docs/ARCHITECTURE.md "Painted markings"). The four ramps of the interchange
 // (highway.h ramp_line: R1..R4, where the south highway meets the course) are meshes - sheets on the ground, decks on
 // the flyovers - and their markings were triangles of those meshes (vk_engine/places/bridges.cpp). They are paint now,
-// in the world's paint file assets/world/home.paint (home coordinates; read by vk_engine/render/paint.cpp), written by
+// in the world's paint file levels/city/world/home.paint (home coordinates; read by vk_engine/render/paint.cpp), written by
 // vibe_roadbake from the road records next to home.roadnet, so the paint is always the bake's network:
 //   - an EDGE LINE along each side of every ramp, 14 cm wide, 26 cm inside the asphalt's edge (where the mesh had it);
 //     on the side toward the road it runs beside, while it lies on that road's own paving, broken (4 m on, 2 m off);

@@ -1,4 +1,4 @@
-# THE WALKING TRAILS (assets/world/home.trails -> assets/world/home.trailnet). numpy + scipy; run from the project root:
+# THE WALKING TRAILS (levels/city/world/home.trails -> levels/city/world/home.trailnet). numpy + scipy; run from the project root:
 #   python tools/trails/make_trails.py [<build folder with vibe_roadbake.exe>] [--picture <folder>]
 # After home.trails' own it takes the footpaths the world found by itself (home.trails.found, find_trails.py): the same three steps.
 # 1. THE WAY: the cheapest walk over the land's own heights (4 m stations, 32 directions; a metre costs more the steeper it
@@ -70,7 +70,7 @@ def read(path):
 def built():
     """The places' outlines (home.places and the packages'), for the found ones: they were not laid by hand round what stands there."""
     out = []; import glob
-    for f in [os.path.join(ROOT, 'assets/world/home.places')] + sorted(glob.glob(os.path.join(ROOT, 'assets/places/*/*.places'))):
+    for f in [os.path.join(ROOT, 'levels/city/world/home.places')] + sorted(glob.glob(os.path.join(ROOT, 'levels/city/places/*/*.places'))):
         name = ''
         for l in open(f, encoding='utf8'):
             w = l.split('#')[0].split()
@@ -336,7 +336,7 @@ def things(shown):
         for s in np.arange(T['cairns'] * .6, len(p) * DS - 10, T['cairns']):
             i = int((s + r.uniform(-8, 8)) / DS); cairn(spot(p, p[i], r.choice([-1, 1]), 1.35)[1], r.uniform(.75, 1.05))
     out += camp_things()
-    with open(os.path.join(ROOT, 'assets/world/home.trailthings'), 'w', newline='\n') as f:
+    with open(os.path.join(ROOT, 'levels/city/world/home.trailthings'), 'w', newline='\n') as f:
         f.write('# Written by tools/trails/make_trails.py. What stands on the trails: kind x z yaw scale over-the-ground; `arm` lines are for make_things.py.\n')
         for T, *_ in shown: out += overs(T)
         for q in out + THINGS: f.write(q + '\n' if isinstance(q, str) else '%s %.3f %.3f %.4f %.3f %.3f\n' % tuple(q))
@@ -392,7 +392,7 @@ def one(ti, T, p):
     THINGS.clear(); q, H, lie = strip(p, T, 100 * ti + 7); return T, p, q, H, list(THINGS), lie
 
 def main():
-    TR = read(os.path.join(ROOT, 'assets/world/home.trails')); f = os.path.join(ROOT, 'assets/world/home.trails.found')
+    TR = read(os.path.join(ROOT, 'levels/city/world/home.trails')); f = os.path.join(ROOT, 'levels/city/world/home.trails.found')
     if os.path.exists(f): TR += read(f)
     segs, texels, row = [], [], 0; shown = []; LIES = []
     with ProcessPoolExecutor(5) as ex:
@@ -420,7 +420,7 @@ def main():
     o = [16, 16 + grid.size, 16 + grid.size + lst.size]; o.append(o[2] + S.size); total = o[3] + tex.size
     fl = lambda v: np.array([v], np.float32).view(np.uint32)[0]
     head = np.array([0x314c5254, nx, nz, len(S), fl(lo[0]), fl(lo[1]), fl(C), *o, NA, fl(DD), fl(DS), row, total], np.uint32)
-    np.concatenate([head, grid, lst, SW.ravel(), tex]).astype('<u4').tofile(os.path.join(ROOT, 'assets/world/home.trailnet'))
+    np.concatenate([head, grid, lst, SW.ravel(), tex]).astype('<u4').tofile(os.path.join(ROOT, 'levels/city/world/home.trailnet'))
     print('home.trailnet: %.1f MB, %.2f km, %d cells of which %d with a trail, at most %d segments in one' % (total * 4 / 1e6, row * DS / 1000, nx * nz, sum(1 for c in cells if c), max(map(len, cells))))
     things(shown)
     if PIC: picture(shown)

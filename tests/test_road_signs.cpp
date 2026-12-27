@@ -534,7 +534,7 @@ dest a at 2000 -407 "First")",R));
 }
 
 TEST_CASE("signs: home's own file is read", "[signs]") {
-    std::ifstream f(std::string(VIBE_SOURCE_DIR) + "/assets/world/home.signs");
+    std::ifstream f(std::string(VIBE_SOURCE_DIR) + "/levels/city/world/home.signs");
     REQUIRE(f.good());
     std::stringstream ss; ss << f.rdbuf();
     Rules R; std::string err;

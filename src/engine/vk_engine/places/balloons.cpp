@@ -1,5 +1,5 @@
 // THE HOT-AIR BALLOONS (2026-12-25). The rules - flights, height, burner, hours: engine/balloons.h; the model: tools/outdoor/make_balloon.py
-// (assets/outdoor/balloon.mesh). They are there or not only as nobody sees it change (outdoor.cpp outdoor_out).
+// (levels/city/outdoor/balloon.mesh). They are there or not only as nobody sees it change (outdoor.cpp outdoor_out).
 //   VIBE_NO_BALLOONS=1            none
 //   VIBE_TEST_BALLOON=<i>[,m[,h]] balloon i flies at any hour; the player's place each frame: m metres (45) north of it, h (0) over its basket, looking at it
 #include "engine/vk_engine/internal.h"

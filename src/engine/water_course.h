@@ -42,10 +42,10 @@ struct Course {
     std::vector<glm::vec4> box;         // per kSegsPerBox segments of ONE course: min x, min z, max x, max z (padded)
     float depth0 = 0.75f, depth1 = 1.8f;   // the channel's depth under the surface, spring .. mouth, when `runs` is empty (2026-11-28: was 0.45 .. 1.3 - the owner: "a bit deeper, more water streaming through")
     bool  ok = false;
-    std::vector<Run> runs;              // the courses (assets/world/home.streams); empty: one course over all points and boxes
+    std::vector<Run> runs;              // the courses (levels/city/world/home.streams); empty: one course over all points and boxes
 };
 
-// A course as the level file gives it (assets/world/home.streams; parse_courses): its guide line,
+// A course as the level file gives it (levels/city/world/home.streams; parse_courses): its guide line,
 // spring to mouth (the last point a little short of the big river: the course runs on into it), and
 // how it is laid out. Lengths in metres.
 struct CourseDef {
@@ -65,7 +65,7 @@ struct CourseDef {
 // `depth <d0> <d1>`, `wander <m> <m steep> <wave>`, `search <m>`, `points <n>`, `falls <n>`; `#` begins a
 // comment. A line it cannot read is reported in *err (if given) and skipped.
 std::vector<CourseDef> parse_courses(const std::string& text, std::string* err = nullptr);
-// THE RIVERS ALONE (assets/world/home.streams `river`), from the file, without the ground: what the road builder asks
+// THE RIVERS ALONE (levels/city/world/home.streams `river`), from the file, without the ground: what the road builder asks
 // before there is a world (highway.cpp: a road over a river gets a bridge). Same points as in stream().
 const Course& rivers();
 // The file's `river` blocks as text, for the road bake's signature ("" when there are none).

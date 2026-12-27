@@ -1,5 +1,5 @@
 // Shoreside's beach: the day's rule for its people (npc/beach_day.h), the place's numbers against the
-// level file (engine/beach.h, assets/world/home.places), and its people in the NPC world: there by day,
+// level file (engine/beach.h, levels/city/world/home.places), and its people in the NPC world: there by day,
 // at the bar in the evening, nobody at night; nobody vanishes on the sand.
 #include "home_level.h"
 #include <catch2/catch_test_macros.hpp>
@@ -223,7 +223,7 @@ TEST_CASE("the beach's bed curves away into the deep: no platform, no wall, neve
 TEST_CASE("the beach's people: there by day, at the bar in the evening, gone at night - and nobody vanishes on the sand", "[beach]") {
     npc::World w;
     REQUIRE(w.load_site_text(kFirst, glm::vec3(0.0f)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/beach/beach.nav", kAt));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/beach/beach.nav", kAt));
     w.populate(7);
     REQUIRE(w.agent_count() <= npc::kMaxAgents);
     const glm::vec3 town = kAt + glm::vec3(-65.5f, 25.6f, 0.0f);       // (beach.nav: bch_town)
@@ -274,7 +274,7 @@ namespace {
 namespace bc = vibe::npc::beachcars;
 // Shoreside's car park as engine/residential.h has it (the aisle north off the north street, a dead end 49 m on - 23 before 2026-12-07)
 const bc::Park kPark{ glm::vec3(1943.0f, 48.56f, 2679.0f), glm::vec2(0.0f, -1.0f), resi::kParkLength };
-std::vector<glm::vec4> park_bays() {          // (assets/places/shoreside/street.col: eighteen east of the aisle, seventeen west)
+std::vector<glm::vec4> park_bays() {          // (levels/city/places/shoreside/street.col: eighteen east of the aisle, seventeen west)
     std::vector<glm::vec4> b;
     for (int i = 0; i < 18; ++i) b.push_back(glm::vec4(1948.6f, 48.56f, 2675.7f - 2.6f * float(i), 1.5708f));
     for (int i = 0; i < 17; ++i) b.push_back(glm::vec4(1937.4f, 48.56f, 2673.3f - 2.6f * float(i), -1.5708f));
@@ -329,7 +329,7 @@ TEST_CASE("the beach guests' cars: which bays a car can use, the turn in and the
     }
     CHECK(good >= 26);                 // (those residential.cpp keeps free of the quarter's own cars: 6 before the aisle ran on north)
     {   // (the bays above are the model's: street.col has as many)
-        std::ifstream in(VIBE_SOURCE_DIR "/assets/places/shoreside/street.col");
+        std::ifstream in(VIBE_SOURCE_DIR "/levels/city/places/shoreside/street.col");
         REQUIRE(in.good());
         std::string line; int n = 0;
         while (std::getline(in, line)) n += line.rfind("bay ", 0) == 0 ? 1 : 0;
@@ -350,7 +350,7 @@ TEST_CASE("the beach's friends: games, rings and walks begin, last and end; enou
     namespace bl = npc::beachlife;
     npc::World w;
     REQUIRE(w.load_site_text(kFirst, glm::vec3(0.0f)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/beach/beach.nav", kAt));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/beach/beach.nav", kAt));
     npc::BeachCarSetup S = car_setup();
     w.set_beach_cars(S);
     w.populate(7);
@@ -387,7 +387,7 @@ TEST_CASE("the beach's friends: games, rings and walks begin, last and end; enou
 TEST_CASE("the beach guests' cars: they stand in bays by day, drive off in the evening and come back in the morning - nobody vanishes at the car park", "[beach]") {
     npc::World w;
     REQUIRE(w.load_site_text(kFirst, glm::vec3(0.0f)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/beach/beach.nav", kAt));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/beach/beach.nav", kAt));
     const npc::BeachCarSetup S = car_setup();
     w.set_beach_cars(S);
     w.populate(7, 0);
@@ -640,7 +640,7 @@ TEST_CASE("the beach bar's crowd: it builds after sunset, peaks at half past nin
     // in the world: at the evening's height people stand on the dance floor (style 13), the DJ at his decks (14)
     npc::World w;
     REQUIRE(w.load_site_text(kFirst, glm::vec3(0.0f)));
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/beach/beach.nav", kAt));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/levels/city/places/beach/beach.nav", kAt));
     w.populate(7);
     REQUIRE(w.agent_count() <= npc::kMaxAgents);
     w.set_eyes({ kAt + glm::vec3(20.0f, 0.0f, 20.0f) });

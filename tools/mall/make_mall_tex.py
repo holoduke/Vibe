@@ -1,6 +1,6 @@
 # The shopping centre's two textures (Kestrel Court; texture slots kTexMall + 0 and + 1, world_textures.cpp):
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/mall/make_mall_tex.py
-# Output (assets/places/mall/tex/ - inside the package's folder, so a release ships them with it):
+# Output (levels/city/places/mall/tex/ - inside the package's folder, so a release ships them with it):
 #   granite.png + granite_h.png   2048 x 2048: polished BLACK GRANITE (linear ~0.02), four 1.2 m tiles (2 x 2) with their 2 mm joints, so
 #                                 the floor's uv (material tile 2.4) repeats every 2.4 m and neighbouring tiles differ;
 #                                 painted from periodic noise (seamless by construction): a near-black ground, grey
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
 import mall_atlas as M
-OUT = os.path.join(ROOT, 'assets', 'places', 'mall', 'tex')
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'mall', 'tex')
 os.makedirs(OUT, exist_ok=True)
 
 # the goods' painting helpers (rect, grad, ellipse, stripes, text, greek_line, barcode, ...) on a 4096 canvas C / HM
@@ -290,11 +290,11 @@ def lens():
 
 
 def slats():
-    """The oak slat walls' picture (mall_atlas.SLATS): slats of the game's own oak (assets/office/tex/oak.png, slot 26 -
+    """The oak slat walls' picture (mall_atlas.SLATS): slats of the game's own oak (levels/city/office/tex/oak.png, slot 26 -
     what the near slats are made of, so the two agree), a strip of another board each, its grain upright, over a gap in
     the backing's shaded walnut. The height: the slats' fronts proud of the gap, their edges eased - the normal map
     world_textures.cpp makes of it gives every slat its two lit / shaded edges."""
-    oak = load_png(os.path.join(ROOT, 'assets', 'office', 'tex', 'oak.png'), 2160, 2160)
+    oak = load_png(os.path.join(ROOT, 'levels', 'city', 'office', 'tex', 'oak.png'), 2160, 2160)
     lin = lambda c: np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     srgb = lambda c: np.where(c <= 0.0031308, c * 12.92, 1.055 * np.maximum(c, 1e-6) ** (1 / 2.4) - 0.055)
     mean = lin(oak.reshape(-1, 3)).mean(0)

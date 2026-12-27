@@ -1,7 +1,7 @@
 # The airfield's TAXI NETWORK - what the aircraft that live on the ground follow (src/npc/taxi.h) -
 # and the paint that shows it:
 #   blender -b --python tools/airfield/make_taxi.py
-# Output (assets/airfield/):
+# Output (levels/city/airfield/):
 #   taxi.net          nodes and one-way edges, game space from the airfield's origin (x east, z south),
 #                     as airfield.col: "node <name> <x> <z> <kind> <corner radius>", "edge <a> <b> <m/s>",
 #                     "runway <x0> <x1> <z> <half width>"
@@ -28,7 +28,7 @@ import bpy, math, os
 from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'airfield')
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'airfield')
 PKG = os.path.join(os.path.dirname(OUT), 'places', 'airfield')      # (airfield.paint is the place package's; so are the colliders read below)
 exec(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'paint', 'paint_lib.py')).read())
 PAVE = 0.04

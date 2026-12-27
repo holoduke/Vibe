@@ -5,7 +5,7 @@
 // pulls out, taxis to a place - the hangar's doors, the fuel point, another stand, the holding point
 // short of the runway and back by the runway - or lines up, takes off, flies a circuit and lands.
 //
-//   THE NETWORK   (TaxiNet; assets/airfield/taxi.net, written by tools/airfield/make_taxi.py beside the
+//   THE NETWORK   (TaxiNet; levels/city/airfield/taxi.net, written by tools/airfield/make_taxi.py beside the
 //                 model, so the paint and the ways are the same lines) nodes - ways, stands, the hangar
 //                 stop, the fuel point, the holding point, the runway's, the line-up point - and ONE-WAY
 //                 edges with a speed. Routes are shortest ways over it (Dijkstra).

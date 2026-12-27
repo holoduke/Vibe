@@ -84,7 +84,7 @@ struct Arm {
 struct Known { std::string road; bool at_start; std::string why; };
 const std::vector<Known>& known();
 
-// WHERE THE LEVEL'S SIGN RULES LEAD (assets/world/home.signs `dest`): each destination's point - where its road is left
+// WHERE THE LEVEL'S SIGN RULES LEAD (levels/city/world/home.signs `dest`): each destination's point - where its road is left
 // for it (`turn`), else where it is (`at`, or its place in the registry). An arm that leaves a through road must be
 // the way to one of them: the sign rules then put a direction board before it and a fingerpost at it. Empty without
 // the file (the check is then not made).

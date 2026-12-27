@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / 'tools/mesh'))
 exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
 exec((ROOT/'tools/mesh/site_details.py').read_text(encoding='utf8'))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = ROOT / 'assets/places/recycling'
+OUT = ROOT / 'levels/city/places/recycling'
 OUT.mkdir(exist_ok=True, parents=True)
 noise.seed_set(2316)
 rng = random.Random(2316)

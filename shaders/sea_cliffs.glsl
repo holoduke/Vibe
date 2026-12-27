@@ -1,5 +1,5 @@
 // sea_cliffs.glsl - THE SEA CLIFFS (2026-12-13): the land itself is the cliff along the coast south-east of home - its
-// ground ships as height tiles (assets/regions, written by `vibe_placeauthor sea_cliffs` from src/engine/sea_cliffs.h) -
+// ground ships as height tiles (levels/city/regions, written by `vibe_placeauthor sea_cliffs` from src/engine/sea_cliffs.h) -
 // and here are where they are (scl_zone) and their colour, black basalt since 2026-12-25 (scl_colour: the terrain's steep face there, the cliff walls and stacks in the sea cliff's look).
 // CPU twin: src/engine/sea_cliffs.h - KEEP IN STEP (the line, the height, the zone).
 #ifndef SEA_CLIFFS_GLSL

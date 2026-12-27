@@ -1,4 +1,4 @@
-// THE TOWER'S INSIDE (engine/tower.h; assets/places/tower): the anchors exist and stand clear on a floor; the doors are
+// THE TOWER'S INSIDE (engine/tower.h; levels/city/places/tower): the anchors exist and stand clear on a floor; the doors are
 // declared - six lift fronts, the two working lifts' leaves at both stops, Ritler's door; the two cars of a shaft stand
 // in one plan 132 m apart; the rule of a ride; and a way to walk from the entrance to the apartment on the baked
 // navmesh, the lift's hop apart.
@@ -114,7 +114,7 @@ std::string slurp(const std::string& path) {
     return ss.str();
 }
 bool load_pkg(place_package::Package& p, std::string& err) {
-    const char* roots[] = { "assets/places/tower", "../assets/places/tower", "../../assets/places/tower" };
+    const char* roots[] = { "levels/city/places/tower", "../levels/city/places/tower", "../../levels/city/places/tower" };
     for (const char* r : roots) if (place_package::load(r, p, &err)) return true;
     return false;
 }

@@ -1,5 +1,5 @@
 # Doors for a building's script (2026-12-04). A building's script says WHERE a door hangs and names a design
-# of the kit (tools/doors/make_doors.py -> assets/doors/kit.mesh); the engine hangs the leaf and moves it
+# of the kit (tools/doors/make_doors.py -> levels/city/doors/kit.mesh); the engine hangs the leaf and moves it
 # (src/npc/door.h, src/engine/vk_engine/doors.cpp - the line's format is at the top of that file).
 #
 #   exec(open(os.path.join(ROOT, 'tools', 'doors', 'door_lib.py')).read())

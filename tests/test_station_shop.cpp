@@ -23,7 +23,7 @@ using namespace vibe;
 
 namespace {
 // (VIBE_SHOP_TEST_DIR: other files than the package's - an older layout, to compare)
-const std::string kPlace = std::getenv("VIBE_SHOP_TEST_DIR") ? std::string(std::getenv("VIBE_SHOP_TEST_DIR")) + "/" : std::string(VIBE_SOURCE_DIR) + "/assets/places/service_station/";
+const std::string kPlace = std::getenv("VIBE_SHOP_TEST_DIR") ? std::string(std::getenv("VIBE_SHOP_TEST_DIR")) + "/" : std::string(VIBE_SOURCE_DIR) + "/levels/city/places/service_station/";
 constexpr float kFloor = 0.22f;
 
 struct Box { glm::vec3 lo, hi; };

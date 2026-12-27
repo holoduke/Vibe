@@ -7,7 +7,7 @@
 // the villas, whatever a content function pushes into world_.meshes - were all put on the graphics
 // card whole at start-up, each part with its ray-tracing structure, and stayed there. Now:
 //   WHICH   every mesh of world_.meshes whose box's middle lies in the outline of a PLACE of the
-//           level's file (assets/world/<level>.places, engine/world_places.h) belongs to that
+//           level's file (levels/city/world/<level>.places, engine/world_places.h) belongs to that
 //           place's stream. Nothing names a place in code: a place that is registered and whose
 //           content is in world_.meshes streams. What stands in no place (the castle on its rock,
 //           bridges, lamp posts, gravestones) is resident as before; so are glass (the glass pass

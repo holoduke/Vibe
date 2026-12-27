@@ -1,7 +1,7 @@
 """The bus station's five pictures (texture slots kTexBusStation + 0..4, world_textures.cpp):
   python tools/airfield/make_station_tex.py <folder with the scans> <vibe_roadbake>        (Python 3 with numpy and Pillow)
 Scans: CC0 material scans from ambientCG, 2K JPG, each unpacked to <folder>/src_<name>: Granite005A, Terrazzo005, Wood058, Metal046A.
-Output, assets/places/airfield_gate/tex (2048 x 2048):
+Output, levels/city/places/airfield_gate/tex (2048 x 2048):
   granite   flamed granite slabs, 0.8 x 0.4 m in half bond, 2.4 m a repeat; granite_h.png their height (kerb stones and copings take
             their pieces out of single slabs: bus_station_kit.py stone())
   terrazzo  ground terrazzo in 1.2 m bays between zinc strips, 2.4 m a repeat
@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 SRC, BAKE = sys.argv[1], sys.argv[2]
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-OUT = os.path.join(ROOT, 'assets', 'places', 'airfield_gate', 'tex'); os.makedirs(OUT, exist_ok=True)
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'airfield_gate', 'tex'); os.makedirs(OUT, exist_ok=True)
 N = 2048
 rng = np.random.default_rng(7)
 
@@ -106,7 +106,7 @@ def zinc():
 # ---------------------------------------------------------------- the printed sheet, drawn at twice its size
 Q = 2
 FONT = {}
-for ln in open(os.path.join(ROOT, 'assets', 'signal', 'board.font'), encoding='ascii'):
+for ln in open(os.path.join(ROOT, 'levels', 'city', 'signal', 'board.font'), encoding='ascii'):
     w = ln.split()
     if w and w[0] == 'glyph': p = [float(q) for q in w[3:]]; FONT[chr(int(w[1]))] = (float(w[2]), [(p[i], p[i + 1]) for i in range(0, len(p), 2)])
 INK, NAVY, TEAL, ORANGE, DARK, SOFT = (240, 246, 250), (18, 58, 92), (16, 150, 142), (238, 104, 38), (12, 20, 30), (150, 172, 190)

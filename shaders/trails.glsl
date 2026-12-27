@@ -1,5 +1,5 @@
 // trails.glsl - THE WALKING TRAILS (2026-12-24): where feet have worn a path and rain has washed it out. Everything is worked
-// out beforehand (tools/trails/make_trails.py -> assets/world/home.trailnet; the words are listed there) and read here:
+// out beforehand (tools/trails/make_trails.py -> levels/city/world/home.trailnet; the words are listed there) and read here:
 //   trail_at(xz, fp, slope)
 //                      x bare earth 0..1, y the ground's height against the land (m, -0.36 .. 0.12), z stones washed clean,
 //                      w silt; fp: the pixel's size on the ground (m). Zeros where no trail is within 4 m.

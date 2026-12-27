@@ -565,7 +565,7 @@ void World::populate(uint32_t seed, int traffic) {
             for (int sp : of_kind(w.spots,"inmate_gym")) add(Inmate,-1,sp);
             for (size_t i = 0; i < cells.size() && i < 2; ++i) add(Inmate, -1, cells[i]);
         }
-        // THE SPOTTERS' VIEWPOINT (2026-12-07, assets/places/spotting): the caravan's vendor, a spotter on three places in four
+        // THE SPOTTERS' VIEWPOINT (2026-12-07, levels/city/places/spotting): the caravan's vendor, a spotter on three places in four
         // at the fence and on every ladder and the step
         for (int sp : of_kind(w.spots, "gallery")) {
             w.zones[zi].daytime_gallery = true;

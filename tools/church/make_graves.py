@@ -1,6 +1,6 @@
 # Old gravestones for the chapel yard, built in Blender.
 #   blender -b --python tools/church/make_graves.py
-# Output: assets/church/graves.mesh (same text format as church.mesh: one
+# Output: levels/city/church/graves.mesh (same text format as church.mesh: one
 # block per stone, game axes, origin at the ground under the stone, +x =
 # the stone's face width, the carved face looks toward -z in game space).
 #
@@ -253,7 +253,7 @@ def export(ob, f):
             f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, vn.x, vn.z, -vn.y, u_m, v_m))
     bm.free()
 
-out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'church')
+out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'levels', 'city', 'church')
 with open(os.path.join(out_dir, 'graves.mesh'), 'w') as f:
     for ob in stones:
         export(ob, f)

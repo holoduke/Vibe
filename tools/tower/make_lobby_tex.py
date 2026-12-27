@@ -3,12 +3,12 @@
 Sources (4096 px, made with an image model as evenly lit, straight-on material scans; not in the repository):
 marble (ivory slab, grey-gold veins), verde (dark green slab, white veins), walnut (crown-cut veneer, grain upright),
 onyx (honey, lit from behind), rug and art (4:3).
-Output, assets/places/tower/tex: the four stones and woods 2048 x 2048, seamless (each is crossfaded with itself
+Output, levels/city/places/tower/tex: the four stones and woods 2048 x 2048, seamless (each is crossfaded with itself
 shifted by half); lounge.jpg 2736 x 4096: the rug over the painting, each 2736 x 2048."""
 import bpy, os, sys
 import numpy as np
 SRC = sys.argv[sys.argv.index('--') + 1]
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets', 'places', 'tower', 'tex')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'levels', 'city', 'places', 'tower', 'tex')
 
 
 def load(n):

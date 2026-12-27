@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools/mesh'))
 exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-OUT = ROOT/'assets/places/sea_lookout'
+OUT = ROOT/'levels/city/places/sea_lookout'
 OUT.mkdir(exist_ok=True, parents=True)
 cos, sin, pi = math.cos, math.sin, math.pi
 HOME = (1976.0, 2646.0)

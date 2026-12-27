@@ -49,7 +49,7 @@ TEST_CASE("the strobe never flashes faster than ten times a second and can be pu
 }
 
 TEST_CASE("lasers stay over the crowd's heads and in the room", "[party]") {
-    std::ifstream f("assets/places/afterglow/afterglow.rig"); std::stringstream ss; ss << f.rdbuf(); const auto rig = party::parse(ss.str());
+    std::ifstream f("levels/city/places/afterglow/afterglow.rig"); std::stringstream ss; ss << f.rdbuf(); const auto rig = party::parse(ss.str());
     REQUIRE(rig.lasers.size() == 4); REQUIRE(rig.fogs.size() == 2); REQUIRE(rig.strobes.size() == 4); REQUIRE(rig.tubes.size() == 8);
     const glm::vec3 lo(-10.0f, -5.40f, -49.0f), hi(18.0f, -0.62f, -18.0f); float lowest = 9.0f;
     for (int form = 0; form < 4; ++form) for (int k = 0; k < 4; ++k) for (int i = 0; i < party::kLaserBeams[form]; ++i) for (double b = 0.0; b < 32.0; b += 0.7) {

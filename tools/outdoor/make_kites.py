@@ -1,5 +1,5 @@
 """THE KITES on the beach: a delta, a diamond with a cross of spars and a small flat sled (engine/kites.h flies them; the line and the tails' waving are the game's).
-  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_kites.py        -> assets/outdoor/kites.mesh
+  blender -b -t 4 --python-exit-code 1 --python tools/outdoor/make_kites.py        -> levels/city/outdoor/kites.mesh
 Frame: x to the nose (up the line's side as it flies), y to port, z out of its back. The origin is the bridle's knot. Sets: k0 k1 k2 (a kite), tail (one piece, 0.42 m along -x, a hand broad)."""
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]

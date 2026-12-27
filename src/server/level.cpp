@@ -1,4 +1,5 @@
 #include "server/level.h"
+#include "engine/resource.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,7 @@ namespace {
 std::string word(std::string s) { for (char& c : s) if (c == ' ' || c == '\t') c = '_'; return s.empty() ? std::string("-") : s; }
 std::string name(std::string s) { for (char& c : s) if (c == '_') c = ' '; return s == "-" ? std::string() : s; }
 // A FILE'S PATH as one word: a space is written %20 and nothing else is touched. (Until 2026-12-09 a path went through
-// word() / name() as a name does - every `_` came back a space, and `assets/places/works_depot/depot.nav` was
+// word() / name() as a name does - every `_` came back a space, and `levels/city/places/works_depot/depot.nav` was
 // "works depot": the server could not start once a place's folder had an underscore.)
 std::string path_word(const std::string& s) { std::string o; for (char c : s) { if (c == ' ') o += "%20"; else o += c; } return o.empty() ? std::string("-") : o; }
 std::string path_name(const std::string& s) { if (s == "-") return {}; std::string o; for (size_t i = 0; i < s.size(); ++i) { if (s.compare(i, 3, "%20") == 0) { o += ' '; i += 2; } else o += s[i]; } return o; }
@@ -103,7 +104,7 @@ bool load_level(Level& l, const std::string& path) {
         else if (key == "road") { size_t n = 0; in >> n >> l.road_step; if (n > 4000000 || !points(n, l.road)) return false; }
         else if (key == "swing") { npc::Road::Swing s; in >> s.s >> s.dir >> s.full >> s.taper >> s.push; l.swings.push_back(s); }
         else if (key == "run") { size_t n = 0; in >> n; if (n > 4000000 || !points(n, l.run)) return false; }
-        else if (key == "site") { std::string nav; glm::vec3 p(0.0f); in >> nav >> p.x >> p.y >> p.z; l.sites.push_back({ path_name(nav), p }); }
+        else if (key == "site") { std::string nav; glm::vec3 p(0.0f); in >> nav >> p.x >> p.y >> p.z; l.sites.push_back({ res::where(path_name(nav)), p }); }      // (a level's file: engine/resource.h THE LEVEL)
         else if (key == "junction") {
             npc::TcJunction j; std::string nm;
             in >> nm >> j.centre.x >> j.centre.y >> j.box_r >> j.n_phase >> j.max_green;

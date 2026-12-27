@@ -222,7 +222,7 @@ TEST_CASE("Walking remains smooth across large planetary coordinates", "[transpo
 }
 TEST_CASE("The shipped server world has its full site list", "[server]") {
     vibe::server::Level level;
-    REQUIRE(vibe::server::load_level(level, VIBE_SOURCE_DIR "/assets/world/home.server.level"));
+    REQUIRE(vibe::server::load_level(level, VIBE_SOURCE_DIR "/levels/city/world/home.server.level"));
     size_t i=0;
     for (auto file : {"sports.nav","poppy_cafe.nav","pine_ember.nav","tide_club.nav","bruna_anglers.nav","russet_point.nav"}) {
         while (i<level.sites.size() && !level.sites[i].first.ends_with(file)) ++i;

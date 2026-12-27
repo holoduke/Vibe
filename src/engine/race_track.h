@@ -2,7 +2,7 @@
 // THE DIRT RACE TRACK (2026-12-04, the owner: "add a dirt race track somewhere, between some areas. make it a nice
 // race track with hills, corners and jumps"). docs/ARCHITECTURE.md "The dirt race track".
 //
-// A level's race track is DATA: assets/world/<level>.track (home.track). This header reads it and works out from
+// A level's race track is DATA: levels/city/world/<level>.track (home.track). This header reads it and works out from
 // it everything that is not drawing or streaming - no engine types, tested by tests/test_race_track.cpp [track].
 //
 // How the track becomes ground (the two layers the architecture has for designed ground):
@@ -168,7 +168,7 @@ float pit_distance(const Track& t, float x, float z);
 float pit_entry_s(const Track& t);
 float pit_exit_s(const Track& t);
 
-// The home level's track, read once from assets/world/home.track (null when there is none or it does not parse;
+// The home level's track, read once from levels/city/world/home.track (null when there is none or it does not parse;
 // VIBE_NO_TRACK=1: none).
 const Track* home();
 

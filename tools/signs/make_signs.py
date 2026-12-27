@@ -1,10 +1,10 @@
 # The road sign kit (2026-12-03): run in Blender -  blender -b --python tools/signs/make_signs.py
-# Writes assets/signs/kit.mesh and kit.blend.
+# Writes levels/city/signs/kit.mesh and kit.blend.
 #
 # The kit is FLAT PARTS, not finished signs: the game puts a sign together from them when the
 # stretch of road it stands on is streamed in (src/engine/vk_engine/sign_kit.h), because what a
 # sign says is worked out there - names from the places registry, distances along the centre
-# lines (src/engine/road_signs.h, assets/world/home.signs).
+# lines (src/engine/road_signs.h, levels/city/world/home.signs).
 #   c.<code>   a character: its outline filled with triangles, capital height 1, the pen at (0, 0)
 #   a.<code>   its advance: one triangle (0,0) (advance,0) (0,1)
 #   p.<name>   a plate or a pictogram, about 1 across, its middle at (0, 0); one colour each -
@@ -14,7 +14,7 @@ import bpy, math, os
 
 _here = os.path.dirname(os.path.abspath(__file__))
 exec(open(os.path.join(_here, 'sign_lib.py')).read())
-OUT = os.path.join(os.path.dirname(os.path.dirname(_here)), 'assets', 'signs')
+OUT = os.path.join(os.path.dirname(os.path.dirname(_here)), 'levels', 'city', 'signs')
 os.makedirs(OUT, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 

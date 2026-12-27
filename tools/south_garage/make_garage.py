@@ -8,7 +8,7 @@ from math import sin, cos, pi
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tools/fire_station'))
 from make_station import face, solid, box, tube, sign, groups, cols
-OUT = ROOT/'assets/places/south_garage'
+OUT = ROOT/'levels/city/places/south_garage'
 
 
 def arrow(x,z,y,dx,dz,size=1,mat='white'):
