@@ -855,6 +855,11 @@ The owner: "superb quality of clouds. Mega realistic and not jerky". What was wr
   and the join of the local tone map that the plain beside it gets. What one of the two does, the other must do.
 - **Inside a cloud the picture was cut in two**, grey above and blue below the horizon: the haze of the far land (`ap` in `compose.frag`)
   was laid on the cloud in front of it. It goes on what is seen past the cloud only.
+- **Far towers flicked between blue and brown** on the way out of a deck: a cloud's air went by the first wisp the ray met, so a shred
+  before the eye took it from everything behind. `cumulus()` lays the air on each step by its own distance (`air_col`, `kept`).
+- **Far land without its blue in a block with a straight edge** (15 to 5 km up, and far slopes from the ground), only after a step
+  down in resolution. The terrain's hit record is as large as the largest picture so far; `compose.frag` read it by its size. It goes by
+  the filled part now (`lfx.land_hit`), and the record is made with the other render targets (`terrain_hit_fit`), not a frame later.
 - **Rain out of a blue sky above the clouds.** The rain and snow now end at the top of the closed deck (`falls` in `environment.cpp`: .10 to
   .26 of the tower height over the cloud base); the light and the fog go over more slowly, as before.
 - **A weave in the clouds seen from space.** A noise tile of 8.5 km repeats dozens of times in a view from 300 km. `orbit_loose` in [clouds_orbit.glsl](../../shaders/clouds_orbit.glsl) reads another part of the tile from one region to the next, with a soft seam, at every scale from 130 km down. `planet_frayed` draws the outlines of the storms out, and their closed banks have arms and threads (`band`, `thread`); they were flat white slabs. The window round the eye reads the same functions: both must, or a bank jumps when one comes down to it.

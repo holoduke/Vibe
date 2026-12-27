@@ -15,7 +15,8 @@ template<> struct VulkanEngine::Sys<WaterSysTag> : SysBase {
     void init_terrain_water_pass();      // (from init_terrain_raymarch_pipeline)
     void destroy_terrain_water_pass();
     void water_history_fill(SceneUBO& data);
-    void terrain_water_pass_prepare();      // (per frame, before recording: the hit picture's size)
+    void terrain_water_pass_prepare();      // (per frame, before recording)
+    void terrain_hit_fit();      // (the hit picture at least as large as the render extent; the GPU idle, before the sets that read it are written)
     bool terrain_split_ready() const;      // (... be it with the stand-in water: the native terrain may be drawn in passes)
     VkPipeline terrain_ground_read() const;      // (the build that only reads the baked ground; null: not this frame)
     bool terrain_water_pass_ready(bool lr);      // (hit and water pass built: the ground builds may be drawn)

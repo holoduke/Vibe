@@ -267,12 +267,17 @@ void WaterSys::terrain_water_pass_prepare() {
     // Climbing, the patches end some kilometres up: the full build is asked for on the way, or the plain stand-in shows there.
     if (W.no_patches == 0 && eng.current_frame_view_.eye_pos.y > 1200.0f)
         tp_ask_hit(eng.device_, eng.terrain_raymarch_vert_module_, eng.pipeline_layout_, false);
+}
+
+// Called with the other pictures' rebuild (setup.cpp rebuild_render_targets), not a frame later: the sets of the lighting and
+// the final picture that read it are written there, and kept the old one's view.
+void WaterSys::terrain_hit_fit() {
+    TerrainPasses& W = g_tp;
     if (!W.image) return;
     // (the full-resolution pass is the larger of the two that use it)
-    if (eng.render_extent_.width > W.extent.width || eng.render_extent_.height > W.extent.height) {
-        eng.wait_gpu_frames_idle();
-        tp_make_image(eng.device_, eng.allocator_, eng.render_extent_, eng.graphics_queue_, eng.graphics_queue_family_, eng.scene_desc_set_);
-    }
+    if (eng.render_extent_.width <= W.extent.width && eng.render_extent_.height <= W.extent.height) return;
+    eng.wait_gpu_frames_idle();
+    tp_make_image(eng.device_, eng.allocator_, eng.render_extent_, eng.graphics_queue_, eng.graphics_queue_family_, eng.scene_desc_set_);
 }
 
 void WaterSys::water_history_fill(SceneUBO& data) {

@@ -117,6 +117,7 @@ layout(std430, set = 0, binding = 14) readonly buffer LensFx {
     vec4 sh_info;
     vec4 src[32];
     vec4 plume[34];    // the volcano's smoke (render/lens_fx.cpp): [2i] from the eye, w radius; [2i+1] x density, y fade
+    vec4 land_hit;     // xy the part of u_land_hit that is filled (texels)
 } lfx;
 
 // What the volcano's smoke lets through along `dir` (0 .. 1): fx_volume.frag's ash without its noise. The far haze is laid
@@ -1199,7 +1200,9 @@ void main() {
         float on_range = 0.0;
         // SOMETHING BUILT THAT STANDS BEFORE THE FAR LAND (2026-12-26, the owner: "horizon is seen through the skyscraper"): its depth is
         // its own (the ground's stops at 0.999989, dz_cap), so it is as far as it is, not as far as its ray would meet the plain.
-        vec4 land0 = texelFetch(u_land_hit, ivec2(uvp * vec2(textureSize(u_land_hit, 0))), 0);
+        // (by the part of the record that is filled, not by its size: it is as large as the largest picture so far, and after a
+        //  step down in resolution the distances came from another place - far land without its blue in a straight-edged block)
+        vec4 land0 = texelFetch(u_land_hit, ivec2(uvp * lfx.land_hit.xy), 0);
         bool built = obj_w > 0.0 && abs(obj_depth - 0.999989) > 4e-7 && !(land0.y == 3.0 && abs(obj_dist - land0.x) < 0.04 * land0.x);
         if (!uw && !built && obj_w > 0.0 && obj_depth > 0.9995 && u_exposure.gf1.y > 0.9999) {
             vec4 land = land0;
