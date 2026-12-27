@@ -222,6 +222,16 @@ float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
     }
     float y = .5-origin.y/span.y-.035;
     vec3 st=vec3(uv.x,mix(y,.98,hp*stretch*rise),uv.y);
+    vec3 plain=world(st);
+    if (!blanket()) {
+        // There is one formation of a kind. Every cell bends it in its own way, by a kilometre or two over the breadth of a
+        // tower and nothing at the walls: no cloud is the one next to it turned round.
+        vec3 own=vec3(wx_hash(tile+ivec2(17,5)),wx_hash(tile+ivec2(-9,41)),wx_hash(tile+ivec2(63,-27)));
+        // (broad waves only: a bend shorter than the billows smears them out like something melted)
+        vec3 bent=textureLod(cells,world(st)*.013+own,0.).gba+.35*textureLod(cells,world(st)*.031+own.zxy,0.).gba-.675;
+        float give=1.-smoothstep(.10,.48,max(abs(st.x-.5),abs(st.z-.5)));
+        st+=bent*vec3(3.,1.*smoothstep(0.,.35,hp),3.)/span*give;
+    }
     vec3 n=vec3(textureSize(advection,0));
     vec4 flowSample=textureLod(advection,(clamp(st,0.,1.)*(n-1.)+.5)/n,0.);
     vec3 q=world(st)+flowSample.xyz;
@@ -230,7 +240,7 @@ float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
     float d=flowSample.w;
     if (detail>0.) d=mix(d,lab_field(q),detail);
     if (d<-.33) return 0.;
-    if (detail>0. && d<.39) d=mix(d,boundary(q,d,true),detail);
+    if (detail>0. && d<.39) d=mix(d,boundary(plain+flowSample.xyz,d,true),detail);      // (the fine billows are not bent with it: they stay round)
     d += (kind==0?.33:.15)*(base-.5)-.16*(1.-mapCov);
     return mask(d)*mapCov;
 }
@@ -280,6 +290,9 @@ vec4 lab_fetch(vec3 uv) {
 float lab_weight(vec3 uv) {
     return 1.-smoothstep(.35,.49,max(abs(uv.x-.5),abs(uv.z-.5)));
 }
+// 0 under the clouds .. 1 from among and above them. Up there one looks at their sunlit side only, all of it brighter than
+// the picture can show: the light is held back a little and what is folded in lies deeper, so the billows keep their form.
+float g_over = 0.;
 vec3 lab_scatter(vec3 p,float mu,float weight,float nearDepth,float farDepth,vec3 sunLight,vec3 sky) {
     vec3 uv=lab_uv(p);
     // Beyond the local lighting volume the analytical solution has full
@@ -315,5 +328,8 @@ vec3 lab_scatter(vec3 p,float mu,float weight,float nearDepth,float farDepth,vec
     fill+=mix(.5,aperture.a,weight)*baseLight*(bounce*.76+sunLight*.041+sky*.092);
 #endif
     float shoulder=mix(1.,.49*mix(.42,1.,openSky)+.06,smoothstep(.03,.91,-mu));
-    return (sunLight*(beam+multiple+indirect)*.22+fill)*shoulder;
+    float lit=beam+multiple+indirect;
+    lit/=1.+.30*g_over*lit;
+    shoulder*=mix(1.,.56+.36*smoothstep(.10,.95,openSky),g_over);
+    return (sunLight*lit*.22+fill)*shoulder;
 }

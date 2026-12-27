@@ -790,6 +790,19 @@ The globe's map is baked once and then 32 rows a frame (mode 11, 1024 x 1024, oc
 
 `VIBE_TEST_PLANET_T=<s>` holds the planet's weather, `VIBE_LOG_PLANET=1` logs what it has here and where the storms are, and `VIBE_TEST_PLANET_MAP=<ppm>` with the `[planet_weather]` tests draws the whole map. `VIBE_TEST_VIEWS` with `H<x>,<y>,<z>,<yaw>,<pitch>` looks from anywhere on the globe.
 
+### Clouds seen from among and above them (2026-12-27, second round)
+
+The owner: "superb quality of clouds. Mega realistic and not jerky". What was wrong, and where it is put right:
+
+- **They jerked in flight.** A cloud in front of land or sea carried the *sea's* motion vector, so the upscaler and the generated frames moved it by the wrong amount. `CLOUDS_OVER` in [compose.frag](../../shaders/compose.frag) writes the cloud's own (a second attachment, by its opacity), as the sky fill does for clouds before the sky. `resolve()` in [clouds.comp](../../shaders/clouds.comp) keeps the history in front of far land and sea as well, once the eye is above the base; `render::cloud_update` allows more way per frame the higher the eye is.
+- **Grain.** With a history (`with_history()`: `params2.x` from 64 on) every frame looks at another point of the pixel and of the step (`sub_pixel()`, golden ratio), and the picture is the mean of them.
+- **Cut off flat at the horizon.** The land's stored depth ends at a few kilometres (`dz_cap`). Beyond it `cumulus()` takes the place where the ray meets the sea.
+- **Burnt out, with a step along the horizon.** On an HDR display the last step stretches highlights towards the display's peak for everything but the sky, and clouds over the sea counted as land. They count as sky now (`cloud_w`). `g_over` in [cloud_lab.glsl](../../shaders/cloud_lab.glsl) holds the sunlit tops back a little and deepens the folds from the base to 3 km over it. From the ground nothing of this applies.
+- **Every cloud the same formation turned round.** Each cell of `lab_shape` bends it in its own way: broad waves only, nothing at the walls. The fine billows (`boundary`) are read at the unbent place; bent with the rest they look melted or combed.
+- **Cirrus** is made of fibres of three widths, bent at two sizes, in patches. It was a few strokes with a flat inside.
+
+Measured with `tools/video/capture.sh` at 1280 x 720 (mean second difference in time round the cloud, of 65535): flying past from below 30, before it 36; over them at 7 km 48, without the history 177; standing still 13, before it 11.
+
 ## Sky and cloud rendering
 
 The sky-view table places 30 samples along each ray. [Sky math](../../shaders/sky_math.glsl)

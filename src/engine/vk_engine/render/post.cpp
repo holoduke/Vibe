@@ -117,7 +117,16 @@ void VulkanEngine::prepare_compose_pipelines(VkPipeline* revised_display) {
             vkpipe::GraphicsPipelineConfig ocfg = ccfg;
             ocfg.frag = clouds_over_frag_module_;
             ocfg.color_format = scene_color_format_;
-            ocfg.premultiplied_blend = true;
+            ocfg.color_formats = { scene_color_format_, motion_vec_format_ };
+            // Colour: premultiplied over the land, alpha the transmittance. Motion: the cloud's, by its opacity.
+            VkPipelineColorBlendAttachmentState over{};
+            over.blendEnable = VK_TRUE;
+            over.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;  over.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; over.colorBlendOp = VK_BLEND_OP_ADD;
+            over.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; over.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; over.alphaBlendOp = VK_BLEND_OP_ADD;
+            over.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+            VkPipelineColorBlendAttachmentState moves = over;
+            moves.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            ocfg.blend_states = { over, moves };
             compose_->clouds = vkpipe::build_graphics_pipeline_async(device_, ocfg, 1);
         }
     }

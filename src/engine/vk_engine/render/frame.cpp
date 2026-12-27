@@ -1334,13 +1334,17 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
             VkCommandBuffer cmd = frame.command_buffer;
             vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            auto att = vkinit::color_attachment_info(scene_color_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            vkinit::transition_image(cmd, motion_vec_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            const VkRenderingAttachmentInfo att[2] = {
+                vkinit::color_attachment_info(scene_color_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
+                vkinit::color_attachment_info(motion_vec_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) };
             VkRenderingInfo ri{
                 .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
                 .pNext = nullptr, .flags = 0,
                 .renderArea = { {0, 0}, render_extent_ },
                 .layerCount = 1, .viewMask = 0,
-                .colorAttachmentCount = 1, .pColorAttachments = &att,
+                .colorAttachmentCount = 2, .pColorAttachments = att,
                 .pDepthAttachment = nullptr, .pStencilAttachment = nullptr,
             };
             vkCmdBeginRendering(cmd, &ri);
@@ -1362,6 +1366,8 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
             vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
             vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            vkinit::transition_image(cmd, motion_vec_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         prof_mark(frame.command_buffer, "clouds_over");
