@@ -889,6 +889,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/signals.cpp
     src/engine/vk_engine/places/crossings.cpp
     src/engine/vk_engine/places/gates.cpp
+    src/engine/vk_engine/places/bus_boards.cpp
     src/engine/vk_engine/people/sharks.cpp
     src/engine/vk_engine/people/megalodon_fx.cpp
     src/engine/vk_engine/people/wildlife.cpp

@@ -16,12 +16,32 @@
 
 namespace vibe::npc {
 
+namespace { constexpr float kBusPace = 12.5f; }      // m/s round the course, its stops counted in
 namespace { float length_of(const std::vector<glm::vec3>& p) { float l = 0.0f; for (size_t i = 1; i < p.size(); ++i) l += glm::distance(p[i - 1], p[i]); return l; } }
 
 void World::set_bus_station(int place, BusStation s) {
     if (place < 0) return;
     if (d_->bus_stations.size() <= size_t(place)) d_->bus_stations.resize(size_t(place) + 1);
     d_->bus_stations[size_t(place)] = std::move(s);
+}
+
+float World::bus_every() const { return d_->road.length / (kBusPace * float(std::max(d_->bus_n, 1))); }
+std::vector<World::BusDue> World::bus_due(int place) const {
+    std::vector<BusDue> out;
+    if (place < 0 || place >= d_->bus_places() || d_->is_replica) return out;
+    for (const Agent& c : d_->agents) {
+        if (!c.bus || c.gone > 0.0f) continue;
+        const int stop = d_->bus_stop_of(place, c.dir); const Impl::BusStop& st = d_->bus_stops[size_t(stop)];
+        BusDue d; glm::vec3 p;
+        if (d_->road.at(d_->wrap_s(st.s), p, d.way)) d.way *= float(c.dir);
+        const bool on_line = c.cs == OnRoute && c.bus_next == stop && (c.call_route == Impl::kBusIn || c.call_route == Impl::kBusAt);
+        if (on_line) if (const BusStation::Line* L = d_->station_line(c)) { d.placed = true; d.bay = L->in.back(); }
+        if (on_line && c.call_route == Impl::kBusAt) { d.here = true; d.s = std::max(c.bus_wait, 0.0f); }
+        else if (on_line) d.s = (c.path_len - c.along) / 6.0f + d_->kStationDwell;
+        else d.s = d_->wrap_s((st.s - c.s) * float(c.dir)) / kBusPace + d_->kStationDwell;
+        out.push_back(d);
+    }
+    return out;
 }
 
 // The stop of a place with a station, on the way `dir` round: false when the place has none (or none this way).
@@ -138,7 +158,7 @@ void World::Impl::station_step(Agent& c, float dt) {
         if (space) space->director().release(vs_key_of(c));
         c.call_route = kBusAt; c.speed = 0.0f; c.route_held = 0.0f;
         // when it goes: one after another, a lap's share apart
-        const float apart = road.length / (12.5f * float(std::max(bus_n, 1)));
+        const float apart = road.length / (kBusPace * float(std::max(bus_n, 1)));
         st.due = std::clamp(st.due + apart, clock + kStationDwell, clock + kStationHold);
         c.bus_wait = st.due - clock; c.bus_dwell = 0.0f; c.bus_at = c.bus_next;
     } else if (c.call_route == kBusAt) {

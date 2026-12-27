@@ -390,6 +390,12 @@ public:
         float top = 0.0f;               // the platform's level
     };
     void set_bus_station(int place, BusStation s);
+    // THE NEXT BUSES of a place with a station, for its boards (vk_engine/places/bus_boards.cpp): which way each goes on, in how many seconds it leaves
+    // (its way round so far off at the line's own pace, and its stay), whether it stands there, and - once it has one - its bay.
+    // A replica knows none of it. `bus_every`: seconds between two of one way.
+    struct BusDue { glm::vec2 way{0.0f}; float s = 0.0f; bool here = false, placed = false; glm::vec3 bay{0.0f}; };
+    std::vector<BusDue> bus_due(int place) const;
+    float bus_every() const;
     // ISLANDS IN THE COURSE'S MIDDLE (2026-12-10; before populate): a refuge at `at` reaching `reach` metres along the road
     // either way. Beside one both lanes run kIslandPush further out (eased in over kIslandEase m) and nobody drives over the
     // middle there: a bus 2.5 m wide passed the shopping centre's 1.2 m refuge with 5 cm to spare.

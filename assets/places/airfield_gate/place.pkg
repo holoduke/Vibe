@@ -34,11 +34,20 @@ material g_wood 26 0.95 0.80 0.62 tile 1.6
 material g_flag_g -1 0.10 0.30 0.10
 material o_glass -3 0.055 0.085 0.095
 material clock -1 0.90 0.90 0.86 glow 1.1 1.08 1.0 night lamp 1 1
-material map -1 0.70 0.72 0.68 glow 0.10 0.105 0.10 day
 material g_amber -1 1.0 0.56 0.075 glow 1.5 0.66 0.05 day
 material g_lamp -1 1.0 0.96 0.88 glow 3.4 3.25 2.9 night lamp 0.5 4.0
 material sign_lit -1 0.96 0.96 0.94 glow 1.9 1.9 1.85 day
 material g_sig_g -1 0.10 1.0 0.55 glow 0.25 4.6 2.2 day
 material screen -1 0.02 0.05 0.07 glow 0.10 0.34 0.46 day
+# the station's boards: glowing dark displays, their fixed words, the two ways round (what changes on them: vk_engine/places/bus_boards.cpp)
+material board_case -1 0.030 0.034 0.040
+material board_rim -2 0.62 0.64 0.66
+material board_face -1 0.010 0.016 0.024 glow 0.006 0.011 0.018 day
+material board_head -1 0.020 0.070 0.120 glow 0.012 0.050 0.095 day
+material board_band -1 0.018 0.030 0.044 glow 0.012 0.022 0.035 day
+material board_ink -1 0.94 0.97 1.0 glow 1.08 1.13 1.19 day
+material board_dim -1 0.45 0.56 0.66 glow 0.42 0.52 0.62 day
+material board_c1 -1 0.0 0.42 0.40 glow 0.0 0.125 0.115 day
+material board_c2 -1 0.90 0.20 0.02 glow 0.36 0.070 0.006 day
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh airfield_gate.navtiles

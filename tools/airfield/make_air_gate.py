@@ -284,12 +284,122 @@ def bin_(x, y):
     cyl(STEEL, (x, y, PT), (x, y, PT + 0.86), 0.21, 16); cyl(BLACK, (x, y, PT + 0.86), (x, y, PT + 0.90), 0.225, 16); col((x - 0.21, y - 0.21, 0.0), (x + 0.21, y + 0.21, PT + 0.9))
 
 
-def bay_sign(x, y, no, to, top):
-    """A number hanging from the roof where a bus's door is, lit both ways."""
-    z = 3.10
-    for dx in (-0.42, 0.42): cyl(STEEL, (x + dx, y, z + 0.52), (x + dx, y, top(x + dx)), 0.014, 6, caps=False)
-    rbox(NAVY, (x - 0.62, y - 0.05, z), (x + 0.62, y + 0.05, z + 0.52), 0.02)
-    for f in (1.0, -1.0): text_ns(LIT, no + '  ' + to, 0.22, x, y + f * 0.052, z + 0.18, f > 0, 0.006)
+# ---- THE STATION'S BOARDS (the owner, 2026-12-27: "make the schedule boards much more modern and nicer"): flat dark displays in a thin metal rim,
+# one family from the departures to the plan of the line. What changes on them - times, bays, the clock - the game writes
+# (vk_engine/places/bus_boards.cpp; its numbers for where a row and a column lie are these); a `mark board` in gate.col says where each face is.
+CASE, RIM, FACE, HEAD, BAND, INK, DIM, C1, C2 = 'board_case', 'board_rim', 'board_face', 'board_head', 'board_band', 'board_ink', 'board_dim', 'board_c1', 'board_c2'
+BOARDS = []
+FONT, SMALL = {}, {}
+for _l in open(os.path.join(_root, 'assets', 'signal', 'board.font'), encoding='ascii'):
+    if _l[0] != '#':
+        _v = _l.split(); _p = [float(q) for q in _v[3:]]; (FONT if _v[0] == 'glyph' else SMALL)[chr(int(_v[1]))] = (float(_v[2]), [(_p[i], _p[i + 1]) for i in range(0, len(_p), 2)])
+
+
+class Screen:
+    """A board's face: o its lower left corner as one sees it, f the way one looks to read it (X, Y)."""
+    def __init__(s, o, f, w, h): s.o, s.f, s.r, s.w, s.h = o, f, (f[1], -f[0]), w, h
+    def P(s, x, z, d=0.0): return (s.o[0] + s.r[0] * x - s.f[0] * d, s.o[1] + s.r[1] * x - s.f[1] * d, s.o[2] + z)
+    def tri(s, g, a, b, c, d):
+        q = [s.P(*p, d) for p in (a, b, c)]; m = (Vector(q[1]) - Vector(q[0])).cross(Vector(q[2]) - Vector(q[0]))
+        tri(g, *(q if -(m.x * s.f[0] + m.y * s.f[1]) > 0.0 else q[::-1]))
+    def rect(s, g, x0, z0, x1, z1, d=0.002): s.tri(g, (x0, z0), (x1, z0), (x1, z1), d); s.tri(g, (x0, z0), (x1, z1), (x0, z1), d)
+    def poly(s, g, pts, d=0.002):
+        for a, b in zip(pts[1:], pts[2:]): s.tri(g, pts[0], a, b, d)
+    def pill(s, g, x0, z0, x1, z1, r, d=0.003, n=5):
+        s.poly(g, [(cx + r * math.cos(TAU * (k + i / n) / 4), cz + r * math.sin(TAU * (k + i / n) / 4)) for k, (cx, cz) in enumerate(((x1 - r, z1 - r), (x0 + r, z1 - r), (x0 + r, z0 + r), (x1 - r, z0 + r))) for i in range(n + 1)], d)
+    def dot(s, g, x, z, r, d=0.003, n=20): s.poly(g, [(x + r * math.cos(TAU * i / n), z + r * math.sin(TAU * i / n)) for i in range(n)], d)
+    def text(s, g, body, x, z, cap, align=0.0, d=0.004):
+        x -= align * cap * sum(FONT[c][0] for c in body)
+        for c in body:
+            a, t = (FONT if cap > 0.065 else SMALL)[c]
+            for i in range(0, len(t), 3): s.tri(g, *[(x + cap * u, z + cap * v) for u, v in t[i:i + 3]], d)
+            x += cap * a
+    def line(s, g, pts, t, d=0.003):
+        """A line through pts, t wide, its corners filled."""
+        for (xa, za), (xb, zb) in zip(pts, pts[1:]):
+            l = math.hypot(xb - xa, zb - za); u, v = -(zb - za) / l * t / 2, (xb - xa) / l * t / 2
+            s.poly(g, [(xa + u, za + v), (xb + u, zb + v), (xb - u, zb - v), (xa - u, za - v)], d)
+        for x, z in pts[1:-1]: s.dot(g, x, z, t / 2, d, 10)
+    def badge(s, k, x, z, h): s.pill(C1 if k == 1 else C2, x, z, x + 1.75 * h, z + h, 0.28 * h); s.text(INK, 'C%d' % k, x + 0.875 * h, z + 0.27 * h, 0.50 * h, 0.5)
+    def bus(s, g, x, z, h, ground):
+        """A bus from the side, h high: body, windows and wheels cut out in the ground's finish."""
+        w = 1.9 * h
+        s.pill(g, x, z + 0.14 * h, x + w, z + h, 0.16 * h)
+        for i in range(4): s.rect(ground, x + (0.14 + 0.43 * i) * h, z + 0.52 * h, x + (0.47 + 0.43 * i) * h, z + 0.84 * h, 0.004)
+        for c in (0.45, 1.45): s.dot(ground, x + c * h, z + 0.15 * h, 0.21 * h, 0.004, 14); s.dot(g, x + c * h, z + 0.15 * h, 0.13 * h, 0.005, 12)
+    def arrow(s, g, x, z, h, turn):
+        """An arrow h high, its middle at (x, z): turn 0 up, 1 to the left, 2 down, 3 to the right."""
+        c, q = math.cos(TAU * turn / 4), math.sin(TAU * turn / 4)
+        for p in (((-0.075, -0.5), (0.075, -0.5), (0.075, 0.3), (-0.075, 0.3)), ((0.0, 0.5), (-0.40, 0.10), (-0.29, -0.01), (0.0, 0.28)), ((0.0, 0.5), (0.0, 0.28), (0.29, -0.01), (0.40, 0.10))):
+            s.poly(g, [(x + h * (u * c - v * q), z + h * (u * q + v * c)) for u, v in p], 0.005)
+    def live(s, name): p = s.P(0.0, 0.0, 0.005); BOARDS.append((p, math.atan2(s.f[0], s.f[1]), name))
+
+
+def cased(x, y, z, w, h, along=(1.0, 0.0), t=0.09, faces=(1.0, -1.0)):
+    """A flat case with its middle at (x, y), its foot at z, w wide along `along`: the faces it shows, each with a glowing dark ground."""
+    a, b = along, (-along[1], along[0]); m = 0.025
+    def ext(hw, ht, z0, z1): return ((x - abs(a[0]) * hw - abs(b[0]) * ht, y - abs(a[1]) * hw - abs(b[1]) * ht, z0), (x + abs(a[0]) * hw + abs(b[0]) * ht, y + abs(a[1]) * hw + abs(b[1]) * ht, z1))
+    rbox(CASE, *ext(w / 2 + m, t / 2 - 0.004, z - m, z + h + m), 0.012); rbox(RIM, *ext(w / 2 + m + 0.008, t / 2 - 0.022, z - m - 0.008, z + h + m + 0.008), 0.006)
+    out = []
+    for s in faces:
+        f = (b[0] * s, b[1] * s); r = (f[1], -f[0]); d = t / 2
+        S = Screen((x - r[0] * w / 2 - f[0] * d, y - r[1] * w / 2 - f[1] * d, z), f, w, h); S.rect(FACE, 0.0, 0.0, w, h, 0.0); out.append(S)
+    return out
+
+
+DEP_W, DEP_H, ROW_TOP, ROW_H, PAD = 2.90, 1.22, 0.830, 0.148, 0.10       # (bus_boards.cpp: kW, kRowTop, kRowH, kPad)
+def departures(x, y, z, top=None):
+    """The next five buses, seen from the north and the south. top: the roof it hangs from (None: it stands on two posts)."""
+    if top:
+        for dx in (-1.05, 1.05): rbox(CASE, (x + dx - 0.05, y - 0.012, z + DEP_H), (x + dx + 0.05, y + 0.012, top(x + dx) + 0.03), 0.004)
+    else:
+        for dx in (-DEP_W / 2 - 0.09, DEP_W / 2 + 0.09): rbox(CASE, (x + dx - 0.05, y - 0.06, PT), (x + dx + 0.05, y + 0.06, z + DEP_H + 0.10), 0.01); col((x + dx - 0.05, y - 0.06, 0.0), (x + dx + 0.05, y + 0.06, z + DEP_H))
+        for zz in (z + 0.25, z + DEP_H - 0.25): rbox(CASE, (x - DEP_W / 2 - 0.08, y - 0.02, zz - 0.02), (x + DEP_W / 2 + 0.08, y + 0.02, zz + 0.02), 0.004)
+    for S in cased(x, y, z, DEP_W, DEP_H):
+        S.rect(HEAD, 0.0, 0.94, DEP_W, DEP_H); S.bus(INK, PAD, 1.018, 0.125, HEAD); S.text(INK, 'Departures', PAD + 0.33, 1.035, 0.098)
+        S.text(DIM, 'Coast Shuttle', DEP_W - 0.52, 1.049, 0.058, 1.0)
+        for t, cx, al in (('Line', PAD, 0.0), ('Towards', 0.47, 0.0), ('Bay', 2.13, 0.5), ('Departs', DEP_W - PAD, 1.0)): S.text(DIM, t, cx, 0.866, 0.036, al)
+        for k in range(0, 5, 2): S.rect(BAND, 0.0, ROW_TOP - ROW_H * (k + 1), DEP_W, ROW_TOP - ROW_H * k)
+        S.live('departures')
+    col((x - DEP_W / 2, y - 0.05, z), (x + DEP_W / 2, y + 0.05, z + DEP_H))
+
+
+BAY_W, BAY_H = 1.90, 0.46
+def bay_sign(x, y, no, top):
+    """Hanging where a bus's door is: the bay's number, its line, and when the next one goes (that the game writes)."""
+    z, k = 3.02, 1 if no < 4 else 2
+    for dx in (-0.62, 0.62): rbox(CASE, (x + dx - 0.04, y - 0.010, z + BAY_H), (x + dx + 0.04, y + 0.010, top(x + dx) + 0.03), 0.004)
+    for S in cased(x, y, z, BAY_W, BAY_H, t=0.08):
+        S.rect(C1 if k == 1 else C2, 0.0, 0.0, BAY_H, BAY_H); S.text(INK, str(no), BAY_H / 2, 0.115, 0.235, 0.5)
+        S.text(INK, 'Quarry, Kestrel Court' if k == 1 else 'Launch Site, Kestrel Court', BAY_H + 0.10, 0.285, 0.060 if k == 1 else 0.052); S.live('bay%d' % no)
+
+
+STOPS = ('Airfield', 'Launch Site', 'Kestrel Court', 'Quarry')      # (the shuttle bus's places, the way C2 goes round: engine/bus_line.cpp)
+def plan(S):
+    """The plan of the line: round the coast and back, one colour a way; the stop it hangs at in a white field."""
+    w, h = S.w, S.h
+    S.rect(HEAD, 0.0, h - 0.20, w, h); S.bus(INK, 0.07, h - 0.148, 0.085, HEAD); S.text(INK, 'Coast Shuttle', 0.28, h - 0.128, 0.060)
+    if w > 1.5: S.badge(1, w - 0.36, h - 0.135, 0.075); S.badge(2, w - 0.20, h - 0.135, 0.075)
+    x, z1, z0, e, t = 0.33, h - 0.34, 0.24, 0.026, 0.026
+    for g, o in ((C1, e), (C2, -e)):        # (two rounds, one in the other: down past the stops and back up at the left)
+        l, r, a, b, q = 0.12 - o, x + o, z1 + 0.055 + o, z0 - 0.055 - o, 0.06 + max(o, 0.0)
+        pts = []
+        for cx, cz, k in ((r - q, a - q, 0), (l + q, a - q, 1), (l + q, b + q, 2), (r - q, b + q, 3)): pts += [(cx + q * math.cos(TAU * (k + i / 5) / 4), cz + q * math.sin(TAU * (k + i / 5) / 4)) for i in range(6)]
+        S.line(g, pts + pts[:2], t)
+        s = 1.0 if g == C1 else -1.0        # (which way it goes: arrowheads on the way back up)
+        for zz in (0.40 * z0 + 0.60 * z1, 0.75 * z0 + 0.25 * z1): S.poly(FACE, [(l - 0.016, zz + s * 0.014), (l + 0.016, zz + s * 0.014), (l, zz - s * 0.020)], 0.005)
+    for k, name in enumerate(STOPS):
+        z = z1 - (z1 - z0) * k / 3.0
+        S.pill(INK, x - e - 0.030, z - 0.026, x + e + 0.030, z + 0.026, 0.0259, 0.005); S.pill(FACE, x - e - 0.017, z - 0.013, x + e + 0.017, z + 0.013, 0.0129, 0.006)
+        if k == 0:
+            l = 0.058 * sum(FONT[c][0] for c in name); S.pill(DIM, x + 0.115, z - 0.052, x + 0.185 + l, z + 0.052, 0.022, 0.004); S.text(FACE, name, x + 0.15, z - 0.029, 0.058, d=0.006)
+            S.text(DIM, 'You are here', x + 0.225 + l, z - 0.019, 0.038)
+        else: S.text(INK, name, x + 0.15, z - 0.027, 0.054)
+    S.rect(BAND, 0.0, 0.0, w, 0.115); S.text(DIM, 'All round the coast, day and night', 0.07, 0.040, 0.034)
+def framed_plan(x, y, f, w):
+    """... in its case on a wall: (x, y) the middle of its face, f the way one looks at it."""
+    b = 0.05
+    for S in cased(x + f[0] * b, y + f[1] * b, PT + 0.80, w, 1.18, (abs(f[1]), abs(f[0])), 0.10, (f[1] or -f[0],)): plan(S)
 
 
 def edge_strip(x, w, y0, y1):
@@ -340,21 +450,12 @@ def platform():
         rbox('g_roof', (hx0 - 0.15, hy0 - 0.15, hz), (hx1 + 0.25, hy1 + 0.15, hz + 0.10), 0.03); box(LAMP, (hx0 + 1.2, hy0 + 0.5, hz - 0.02), (hx0 + 1.3, hy1 - 0.5, hz - 0.005))
         col((hx0 - 0.05, hy0, 0.0), (hx0 + 0.05, hy1, hz)); LIGHTS.append((hx0 + 1.3, 0.5 * (hy0 + hy1), hz - 0.3))
         bench(hx0 + 0.55, hy0 + 0.6, hy0 + 4.4, 1.0); bench(hx0 + 0.55, hy1 - 4.4, hy1 - 0.6, 1.0)
-        yp = hy1 - 0.09
-        rbox(BLACK, (hx0 + 0.7, yp - 0.05, PT + 0.75), (hx1 - 0.25, yp + 0.02, PT + 2.05), 0.015)
-        plan((hx0 + 0.76, yp - 0.052, PT + 0.81), (1.0, 0.0), (0.0, -1.0), hx1 - hx0 - 1.07, 1.18)
+        framed_plan(0.5 * (hx0 + hx1) + 0.22, hy1 - 0.16, (0.0, 1.0), 1.36)
     for a, b in zip(trees, trees[1:]):              # (benches between the trees, their backs to the halls; none in the gap before the way on)
         if b - a < 7.0: bench(XC + 0.55, 0.5 * (a + b) - 1.3, 0.5 * (a + b) + 1.3, 1.0)
-    for k, y in enumerate(BAYS_Y): bay_sign(PX1 - 1.75, y + 5.2, str(k + 1), 'NORTH', under)
-    # departures: two boards over the way from the gate, seen from both sides
-    x, z = PX1 - 4.2, 2.86
-    for y in (WALK_Y - 6.2, WALK_Y + 6.2):
-        for dx in (-0.7, 0.7): cyl(STEEL, (x + dx, y, z + 0.75), (x + dx, y, under(x + dx)), 0.016, 6, caps=False)
-        rbox(BLACK, (x - 0.95, y - 0.06, z), (x + 0.95, y + 0.06, z + 0.75), 0.02)
-        for f in (1.0, -1.0):
-            for k, (l, r) in enumerate((('1  QUARRY', 'NORTH'), ('2  KESTREL COURT', 'NORTH'), ('4  LAUNCH SITE', 'SOUTH'), ('5  KESTREL COURT', 'SOUTH'))):
-                zz = z + 0.575 - 0.158 * k
-                label('g_amber', l, 0.125, (x - f * -0.86, y + f * 0.062, zz), (-f, 0.0), (0.0, f)); label('g_amber', r, 0.125, (x + f * -0.86, y + f * 0.062, zz), (-f, 0.0), (0.0, f), 'RIGHT')
+    for k, y in enumerate(BAYS_Y): bay_sign(PX1 - 1.75, y + 5.2, k + 1, under)
+    # departures: a board either side of the way from the gate
+    for y in (WALK_Y - 3.6, WALK_Y + 3.6): departures(PX1 - 3.72, y, 2.56, under)
     # two ticket machines beside the way on, bins, racks for bicycles at the south end
     for ty in (WALK_Y - 4.9, WALK_Y + 4.9):
         tx = PX0 + 1.0
@@ -502,48 +603,17 @@ def far_side():
         ym = 0.5 * (a + b)
         if k % 2 == 0: bench(XC + 0.05, ym - 1.5, ym + 1.5, -1.0)
         elif k == 3:
-            rbox(BLACK, (FX1 - 0.10, ym - 1.0, PT + 0.75), (FX1 - 0.02, ym + 1.0, PT + 2.05), 0.015); plan((FX1 - 0.102, ym + 0.94, PT + 0.81), (0.0, -1.0), (-1.0, 0.0), 1.88, 1.18)
+            framed_plan(FX1 - 0.12, ym, (1.0, 0.0), 1.90)
         else: bin_(XC, ym)
-    for k, y in enumerate(reversed(BAYS_Y)): bay_sign(FX0 + 1.75, y - 5.2, str(k + 4), 'SOUTH', under)
+    for k, y in enumerate(reversed(BAYS_Y)): bay_sign(FX0 + 1.75, y - 5.2, k + 4, under)
     # and which way out: a sign over the walk's beginning, seen from the platform
     x, y = FX0 + 1.5, LOOP_Y + 0.4
-    for dx in (-1.2, 1.2): cyl(STEEL, (x + dx, y, PT), (x + dx, y, 3.25), 0.045, 10, caps=False); col((x + dx - 0.05, y - 0.05, 0.0), (x + dx + 0.05, y + 0.05, 3.2))
-    rbox(NAVY, (x - 1.25, y - 0.05, 2.62), (x + 1.25, y + 0.05, 3.25), 0.02); text_ns(LIT, 'TO THE GATE', 0.25, x, y - 0.052, 2.83, False, 0.006); text_ns(LIT, 'BAYS 4 - 6', 0.25, x, y + 0.052, 2.83, True, 0.006)
-
-
-def label(g, body, size, o, u, n, align='LEFT', res=1, depth=0.002):
-    """Small upright letters at o, written along u (X, Y), looking along n: few triangles, for boards."""
-    cu = bpy.data.curves.new('t', 'FONT')
-    cu.body = body; cu.size = size; cu.extrude = 0.0; cu.align_x = align; cu.resolution_u = res
-    ob = bpy.data.objects.new('t', cu); bpy.context.scene.collection.objects.link(ob)
-    me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get())); me.calc_loop_triangles()
-    for t in me.loop_triangles:
-        P = [(o[0] + u[0] * me.vertices[i].co.x + n[0] * depth, o[1] + u[1] * me.vertices[i].co.x + n[1] * depth, o[2] + me.vertices[i].co.y) for i in t.vertices]
-        f = (Vector(P[1]) - Vector(P[0])).cross(Vector(P[2]) - Vector(P[0]))
-        tri(g, *(P if f.x * n[0] + f.y * n[1] > 0.0 else P[::-1]))
-    bpy.data.objects.remove(ob)
-
-
-STOPS = ('AIRFIELD', 'LAUNCH SITE', 'KESTREL COURT', 'QUARRY')      # (the shuttle bus's places, the way it goes round: engine/bus_line.cpp)
-def plan(o, u, n, w, h):
-    """The line's plan on a board: o its lower left corner, u to the right, n towards who reads it: a ring with the four stops, the one here in yellow."""
-    P = lambda x, z, d=0.0: (o[0] + u[0] * x + n[0] * d, o[1] + u[1] * x + n[1] * d, o[2] + z)
-    def strip(g, x0, z0, x1, z1, d):
-        q = [P(x0, z0, d), P(x1, z0, d), P(x1, z1, d), P(x0, z1, d)]; f = (Vector(q[1]) - Vector(q[0])).cross(Vector(q[2]) - Vector(q[0]))
-        quad(g, *(q if f.x * n[0] + f.y * n[1] > 0.0 else q[::-1]))
-    strip('map', 0.0, 0.0, w, h, 0.0); strip(NAVY, 0.0, h - 0.19, w, h, 0.002)
-    label(LIT, 'COAST SHUTTLE', 0.105, P(0.07, h - 0.135), u, n, depth=0.004)
-    xl, xr, z0, z1, t = 0.14, 0.40, 0.13, h - 0.33, 0.014
-    for a in ((xl - t, z0, xl + t, z1), (xr - t, z0, xr + t, z1), (xl - t, z0 - t, xr + t, z0 + t), (xl - t, z1 - t, xr + t, z1 + t)): strip(NAVY, *a, 0.002)
-    for k, name in enumerate(STOPS):
-        z = z1 - (z1 - z0) * k / 3.0
-        for g, r, d in ((NAVY, 0.040, 0.003), (YEL if k == 0 else WHITE, 0.026, 0.005)):
-            c = P(xr, z, d)
-            for i in range(12):
-                a, b = TAU * i / 12, TAU * (i + 1) / 12
-                q = [c, P(xr + r * math.cos(a), z + r * math.sin(a), d), P(xr + r * math.cos(b), z + r * math.sin(b), d)]; f = (Vector(q[1]) - Vector(q[0])).cross(Vector(q[2]) - Vector(q[0]))
-                tri(g, *(q if f.x * n[0] + f.y * n[1] > 0.0 else q[::-1]))
-        label(NAVY, name, 0.082, P(xr + 0.09, z - 0.028), u, n, depth=0.003)
+    for dx in (-1.2, 1.2): cyl(STEEL, (x + dx, y, PT), (x + dx, y, 3.30), 0.045, 10, caps=False); col((x + dx - 0.05, y - 0.05, 0.0), (x + dx + 0.05, y + 0.05, 3.2))
+    A, B = cased(x, y, 2.66, 2.30, 0.50, t=0.12)
+    A.arrow(INK, 0.30, 0.25, 0.30, 1); A.text(INK, 'Airbase gate', 0.62, 0.175, 0.150)
+    B.rect(C2, 0.0, 0.0, 0.50, 0.50); B.bus(INK, 0.10, 0.155, 0.16, C2); B.text(INK, 'Bays 4 - 6', 0.66, 0.175, 0.150)
+    # the next buses, for who comes round the bend: on posts of its own beyond the roof
+    departures(FX0 + 2.45, LOOP_Y - 4.2, PT + 1.20)
 
 
 def text_ns(g, body, size, x, y, z, north, depth=0.02):
@@ -584,7 +654,8 @@ def way_on():
     guard_booth(x - 1.45, x + 1.45, y1 + 0.45, y1 + 1.95, TOP + 0.08, -1.0, 0)
     for s, yy in ((-1.0, y0), (1.0, y1)):      # (a rail along the path before it)
         cyl(GALV, (x + 0.9, yy - s * 0.1, 0.0), (x + 0.9, yy - s * 0.1, TOP + 1.0), 0.028, 8); cyl(GALV, (PX0 - 0.1, yy - s * 0.1, 0.0), (PX0 - 0.1, yy - s * 0.1, TOP + 1.0), 0.028, 8); cyl(GALV, (x + 0.9, yy - s * 0.1, TOP + 1.0), (PX0 - 0.1, yy - s * 0.1, TOP + 1.0), 0.028, 8)
-    rbox(NAVY, (x + 2.10, WALK_Y - 1.45, 3.13), (x + 2.18, WALK_Y + 1.45, 3.61), 0.02); text(LIT, 'PASS CONTROL', 0.27, x + 2.185, WALK_Y, 3.27, True, 0.006)
+    S, = cased(x + 2.12, WALK_Y, 3.16, 2.90, 0.46, (0.0, 1.0), 0.09, (1.0,))
+    S.rect(HEAD, 0.0, 0.0, 2.90, 0.46); S.arrow(INK, 0.34, 0.23, 0.28, 0); S.text(INK, 'Pass control', 0.66, 0.155, 0.150)
 
 
 def green():
@@ -615,12 +686,13 @@ def green():
             a = TAU * k / 12; c, s = math.cos(a), math.sin(a); q = 0.014 if k % 3 else 0.022
             P = [(0.29 * s - q * c, 0.29 * c + q * s), (0.29 * s + q * c, 0.29 * c - q * s), (0.345 * s + q * c, 0.345 * c - q * s), (0.345 * s - q * c, 0.345 * c + q * s)]
             quad2(BLACK, *[D(u, v, 0.009) for u, v in P])
-        for a, l, q in ((TAU * (10.0 + 8.0 / 60.0) / 12.0, 0.20, 0.017), (TAU * 8.0 / 60.0, 0.29, 0.011)):
-            c, s = math.cos(a), math.sin(a); quad2(BLACK, *[D(u, v, 0.012) for u, v in ((-q * c - 0.04 * s, q * s - 0.04 * c), (q * c - 0.04 * s, -q * s - 0.04 * c), (l * s + q * c, l * c - q * s), (l * s - q * c, l * c + q * s))])
+        BOARDS.append((D(0, 0, 0.012), math.atan2(-dx, -dy), 'clock'))      # (its hands: the game's)
     # the station's name between the two ways, seen from the road; lamps in the green and round the bend
     bx, by = CX, 15.6
     rbox(CONC, (bx - 2.3, by - 0.24, DEEP), (bx + 2.3, by + 0.24, 0.50), 0.03); rbox(NAVY, (bx - 2.2, by - 0.09, 0.50), (bx + 2.2, by + 0.09, 1.75), 0.02)
-    for f in (1.0, -1.0): text_ns(LIT, 'BUS STATION', 0.46, bx, by + f * 0.095, 0.96, f > 0, 0.012)
+    for f in (1.0, -1.0):
+        S = Screen((bx - f * 2.2, by - f * 0.092, 0.50), (0.0, f), 4.4, 1.25)
+        S.rect(C1, 0.0, 0.0, 2.2, 0.07); S.rect(C2, 2.2, 0.0, 4.4, 0.07); S.bus(LIT, 0.28, 0.42, 0.42, NAVY); S.text(LIT, 'Bus station', 1.36, 0.47, 0.335)
     col((bx - 2.3, by - 0.24, 0.0), (bx + 2.3, by + 0.24, 1.75))
     def lamp(x, y, arms):
         cyl(STEEL, (x, y, -0.3), (x, y, 7.4), 0.07, 12); col((x - 0.1, y - 0.1, 0.0), (x + 0.1, y + 0.1, 7.4))
@@ -663,6 +735,7 @@ with open(os.path.join(OUT, 'gate.col'), 'w', newline='\n') as f:
     for (x0, y0, x1, y1, h0, h1) in PADS: f.write('pad %.3f %.3f %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0, h0, h1))
     for (x0, y0, x1, y1, t) in SHELTER: f.write('shelter %.3f %.3f %.3f %.3f %.3f 5\n' % (x0, -y1, x1, -y0, t))
     for g in GREEN: f.write(g + '\n')
+    for (x, y, z), yaw, name in BOARDS: f.write('mark board %.3f %.3f %.3f %.4f %s\n' % (x, z, -y, yaw, name))
     f.write('nograss %.3f %.3f %.3f %.3f\n' % (SLAB_E, -(OPEN + 3.4), PLAZA_E + 1.0, OPEN + 3.4))
     for (x0, y0, x1, y1) in NOGRASS: f.write('nograss %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0))
 paint_write(os.path.join(OUT, 'gate.paint'), 7307, "the bus station's markings, in the place's frame (as gate.col). Written by tools/airfield/make_air_gate.py.\n(the gates' lanes and the junction's: src/engine/gate_paint.h)")

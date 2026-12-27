@@ -19,6 +19,7 @@
 #include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/bus_boards.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/sites.h"
 #include "engine/vk_engine/systems/rocket.h"
@@ -600,7 +601,7 @@ void PackagesSys::destroy_castle_meshes() {
     eng.sys<SitesSys>().works_destroy();
     eng.sys<PowerStationSys>().power_destroy();
     eng.sys<PowerStationSys>().stdet_destroy();
-    eng.sys<TowerSys>().tower_destroy(); eng.sys<PartySys>().party_destroy();
+    eng.sys<TowerSys>().tower_destroy(); eng.sys<PartySys>().party_destroy(); eng.sys<BusBoardsSys>().destroy();
     eng.sys<PropsSys>().objects_destroy();
     eng.sys<RocksSys>().scree_destroy();
     river_stream::destroy(eng.allocator_);

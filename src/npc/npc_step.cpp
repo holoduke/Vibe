@@ -2,6 +2,7 @@
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/npc_impl.h"
 #include "npc/park_director.h"
+#include "npc/step_aside.h"
 #include "npc/sports.h"
 #include "npc/tow_rule.h"
 #include "npc/truck_recovery.h"
@@ -387,6 +388,9 @@ void World::Impl::step_car(Agent& c, float dt) {
         glm::vec2 ahead[31]; int n_ahead = -1;
         for (int i = 0; i < int(all_w.size()); ++i) {
             if (i == pass.clear) continue;
+            // (one of the town's own on foot: eight seconds, then the rule for people above has the word - it creeps up to him, and the guard asks him
+            //  to step aside. A bus stood for good before somebody on his way to its stop, and he before the bus - 2026-12-27)
+            if (i >= int(walkers.size()) && c.still_t > 8.0f) break;
             const glm::vec3& wk = all_w[i];
             if (std::abs(wk.x - c.pos.x) > 95.0f || std::abs(wk.z - c.pos.z) > 95.0f || std::abs(wk.y - c.pos.y) > 4.0f) continue;
             // (one of the bus's people beside the car's body or behind it, not before its nose: two who crossed behind a car in a queue
@@ -806,6 +810,10 @@ void World::Impl::step() {
             }
             o.aside_dir = lat >= 0.0f ? v->right() : -v->right();
             o.aside_go = std::max(0.5f, v->hw + 0.7f - std::abs(lat));      // (its nose or its tail swings out to him: half a step at the least)
+            const StepAside way(*space, pk, o.pos, *v); glm::vec3 to;
+            if (!way.good(o.pos + glm::vec3(o.aside_dir.x, 0.0f, o.aside_dir.y) * o.aside_go) && way.find(o.yaw, to)) {      // (something stands there: npc/step_aside.h)
+                const glm::vec2 d(to.x - o.pos.x, to.z - o.pos.z); o.aside_go = glm::length(d); o.aside_dir = d / o.aside_go;
+            }
             o.aside = 5.0f;
         }
     }

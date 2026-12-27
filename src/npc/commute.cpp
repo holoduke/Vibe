@@ -23,6 +23,7 @@
 #include "npc/own_line.h"
 #include "npc/walk_path.h"
 #include "npc/escape_path.h"
+#include "npc/step_aside.h"
 
 #include <algorithm>
 #include <map>
@@ -1489,23 +1490,8 @@ struct Commute::Impl {
             c.asked_t -= dt;
             const VBox* v = space->get(c.asked);
             if (c.p_v > 0.1f || !v) return false;
-            const EscapePath path(space, person_key(c), c.p_pos);
-            const auto good = [&](glm::vec3 to) {
-                const glm::vec2 d = xz(to) - v->c;
-                if (std::abs(glm::dot(d, v->right())) < v->hw + 0.4f && std::abs(glm::dot(d, v->fwd())) < v->hl + 5.0f) return false;
-                VBox b = person_box(c); b.c = xz(to);
-                if (space->director().driven_on(b)) return false;
-                const int n = int(glm::distance(c.p_pos, to) / 0.15f) + 1;
-                for (int i = 1; i <= n; ++i) if (!path.clear(glm::mix(c.p_pos, to, float(i - 1) / float(n)), glm::mix(c.p_pos, to, float(i) / float(n)))) return false;
-                return true;
-            };
-            const glm::vec2 f = fwd_of(c.p_yaw);
-            for (const float r : { 0.5f, 0.9f, 1.4f, 2.0f, 2.7f }) for (int i = 0; i < 12 && !c.aside_on; ++i) {      // (rather the way he goes: 0, 30, -30, 60 ... degrees from it)
-                const float a = float((i + 1) / 2) * 0.5235988f * (i & 1 ? 1.0f : -1.0f);
-                const glm::vec3 to = c.p_pos + glm::vec3(f.x * std::cos(a) - f.y * std::sin(a), 0.0f, f.x * std::sin(a) + f.y * std::cos(a)) * r;
-                if (good(to)) { c.aside = to; c.aside_on = true; }
-            }
-            if (!c.aside_on) return false;
+            if (!StepAside(*space, person_key(c), c.p_pos, *v).find(c.p_yaw, c.aside)) return false;
+            c.aside_on = true;
         }
         const EscapePath path(space, person_key(c), c.p_pos);
         const glm::vec3 d = c.aside - c.p_pos; const float l = glm::length(xz(d)), go = std::min(l, 1.1f * dt);
@@ -3108,7 +3094,7 @@ struct Commute::Impl {
             const uint32_t me = key_of(c);
             float turn_at = 1e9f, room = 1e9f;      // (metres to its own turn; to where it waits)
             const bool told = c.mind.waited > 0.0f;     // (it waits for somebody else's: it asks for its own from here)
-            if (P.rev && c.bay >= 0) D.moving(me, c.s, [&] { return turn_ground(c, true); });
+            if (P.rev && c.bay >= 0) { D.moving(me, c.s, [&] { return turn_ground(c, true); }); if (!D.goes_on(me, *space)) room = 0.0f; }
             else if (c.bay >= 0 && P.len - c.s < 40.0f) {
                 size_t i = path_idx(P, c.s);
                 if (P.pts[i].lane >= 0) while (i + 1 < P.pts.size() && P.pts[i].lane >= 0) ++i;
@@ -3132,7 +3118,7 @@ struct Commute::Impl {
                 else if (before < stops_in) { D.moving(me, -before, ground); c.join_go = c.committed = true; }
             } else if (c.bay >= 0 && !P.rev && P.len - c.s < 40.0f) {
                 const auto ground = [&] { return turn_ground(c, false); };
-                if (turn_at <= 0.0f) D.moving(me, -turn_at, ground);
+                if (turn_at <= 0.0f) { D.moving(me, -turn_at, ground); if (!D.goes_on(me, *space)) room = 0.0f; }
                 else if (turn_at < ParkDirector::kAsk || (told && c.q_by < 0)) {
                     if (!D.ask(me, turn_at, ground)) room = turn_at - 0.6f;
                     else if (turn_at < stops_in) D.moving(me, -turn_at, ground);      // (too late to stop: it goes)
