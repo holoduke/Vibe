@@ -1584,7 +1584,7 @@ void build_northbank() {
 // same inputs - the shipped bake is then not used until `vibe_roadbake` has written it again (the test
 // [roadbake] "the shipped bake" fails while a bake that claims today's inputs is not today's search).
 // 6 adds the paved circuit and access roads branching off the power station road.
-constexpr uint32_t kBuilderVersion = 11;         // (11: `lanes 2` in a roads file, the airfield's road a road of its own (2026-12-27); 10: the tower's junction with four lanes, its road ends at the gate plaza (2026-12-27, gate_junction.h); 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
+constexpr uint32_t kBuilderVersion = 12;         // (12: a lane of its own for every turn at Shoreside's junction (2026-12-27); 11: `lanes 2` in a roads file, the airfield's road a road of its own (2026-12-27); 10: the tower's junction with four lanes, its road ends at the gate plaza (2026-12-27, gate_junction.h); 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
 constexpr uint32_t kBakeMagic = 0x42525656u;          // "VVRB"
 constexpr uint32_t kBakeFormat = 1;
 const char* g_source = "";                             // roadnet::source()
@@ -2008,7 +2008,8 @@ static void search_network(float water_level) {
     if (g_jn.on) g_jns.push_back(g_jn);
     // A JUNCTION WITH TWO LANES EACH WAY (2026-12-27; engine/gate_junction.h; the hotel's, and every package's road with `lanes 2`):
     // both roads widened by one record - a kBay laid about the junction itself, both sides at once (kTagLanes).
-    const auto add_lanes = [](const Junction& J) {
+    // (`gates` false: Shoreside's - its narrow road has three lanes near the junction only: gate_junction.h kSideIn)
+    const auto add_lanes = [](const Junction& J, bool gates = true) {
         if (int(g_jns.size()) >= kJnMax) return;
         Junction W;
         W.on = true; W.kind = Junction::kBay; W.tag = Junction::kTagLanes; W.line = -1;
@@ -2018,7 +2019,13 @@ static void search_network(float water_level) {
         // (a record reaches 48 m to either side of the road it lies along: a side road longer than that has one of its own, along it)
         const Line& S = g_lines[size_t(J.line)];
         const float all = S.s.back() - J.s0;
-        if (all < 46.0f || int(g_jns.size()) >= kJnMax) return;
+        if (!gates && int(g_jns.size()) < kJnMax) {
+            using namespace gate_junction;
+            W.j = J.j + J.w * kFanAt; W.w = glm::vec2(-J.w.y, J.w.x); W.k = kFanWiden;
+            W.hs[2] = kFanFull - kFanAt; W.hs[3] = kFanEnd - kFanFull;
+            g_jns.push_back(W);
+        }
+        if (!gates || all < 46.0f || int(g_jns.size()) >= kJnMax) return;
         const LineAt m = line_at(S, J.s0 + 0.5f * all);
         W.j = m.p; W.w = glm::vec2(-m.t.y, m.t.x);
         W.hs[2] = 0.5f * all; W.hs[3] = 1.0f;
@@ -2109,7 +2116,9 @@ static void search_network(float water_level) {
             J.w = glm::normalize(p1 - p0); J.j = p0 - J.w * 7.0f;       // (its line starts 7 m from the highway's centre line, square to it)
             J.k = S.k; J.s0 = S.s[0] - 7.0f;
             for (float& h : J.hs) h = S.p[0].y;
+            J.flare = gate_junction::kSideCorner;
             g_jns.push_back(J);
+            add_lanes(J, false);
             log::infof("[highway] Shoreside's road meets the south highway at (%.0f, %.1f, %.0f), leaving it toward (%.2f, %.2f)", double(J.j.x), double(S.p[0].y), double(J.j.y), double(J.w.x), double(J.w.y));
         }
     }

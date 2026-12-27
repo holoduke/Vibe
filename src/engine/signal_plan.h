@@ -101,13 +101,14 @@ inline Approaches approaches(glm::vec2 jc, glm::vec2 sb, glm::vec2 side, glm::ve
 
 // `side_lane`: the side road's lanes from its middle; `walk`: its pavements' width (0: none - no crossing).
 // `widen`: both roads this much wider each side round the junction (highway.h kTagLanes); `back`: the main road's stop lines.
-inline T plan(const highway::Junction& M, float side_lane, float walk, float widen = 0.0f, float back_m = kMainBack) {
+// `side_widen`: the side road's own, where it differs (< 0: the same).
+inline T plan(const highway::Junction& M, float side_lane, float walk, float widen = 0.0f, float back_m = kMainBack, float side_widen = -1.0f) {
     T P;
     P.jc = M.j;
     P.out = glm::normalize(M.w);
     P.d_sb = right_of(P.out);
     if (P.d_sb.y < 0.0f) P.d_sb = -P.d_sb;
-    P.side_half = highway::kPaved * M.k + widen;
+    P.side_half = highway::kPaved * M.k + (side_widen < 0.0f ? widen : side_widen);
     P.main_half = highway::kPaved * M.km + widen;
     const float r = (M.flare > 0.0f ? M.flare : highway::kJnFlare) - widen;
     const float u_corner = P.main_half + r;
@@ -148,12 +149,18 @@ inline T plan(const highway::Junction& M, float side_lane, float walk, float wid
 //                            2  the side road out, left and right
 //   the far side's through lane meets nobody's way: green always, as the right turn in (it gives way to who is on the zebra);
 //   the right turn out goes with 1 as well - the left turn in crosses the lane beside its own.
+//   The lanes stand in this order: the near way straight on and right in (its approach has the side road on its right), the far way left
+//   in and straight on, out to the left and to the right. `mast`: the approach (0 southbound, 1 northbound, 2 out).
+// `Side`: the side road's lanes where they are its own (Shoreside: one lane in for both turns, so the right turn in has red while the left
+// turn has green).
 enum class Arrow { Straight, Left, Right };
 struct Lane6 { Approach a; int mast; Arrow arrow; int phase; uint32_t also; const char* name; };
 struct T6 { T t; std::array<Lane6, 6> lane; };
-inline T6 plan_lanes(const highway::Junction& M, float inner, float outer, float walk, float widen, float back_m) {
+struct Side { float left, right, widen; };
+inline int turner(const T& P);
+inline T6 plan_lanes(const highway::Junction& M, float inner, float outer, float walk, float widen, float back_m, const Side* side = nullptr) {
     T6 P;
-    P.t = plan(M, inner, walk, widen, back_m);
+    P.t = side ? plan(M, side->right, walk, widen, back_m, side->widen) : plan(M, inner, walk, widen, back_m);
     const Approach (&way)[3] = P.t.app;
     auto lane = [&](int mast, float off, Arrow ar, int phase, uint32_t also, const char* name) {
         Lane6 L{ way[size_t(mast)], mast, ar, phase, also, name };
@@ -162,12 +169,13 @@ inline T6 plan_lanes(const highway::Junction& M, float inner, float outer, float
         L.a.lane = off;
         return L;
     };
-    P.lane = { lane(0, inner, Arrow::Straight, 0, 0u, "southbound, straight on"),
-               lane(0, outer, Arrow::Right, 0, 6u, "southbound, right into the side road"),
-               lane(1, inner, Arrow::Left, 1, 0u, "northbound, left into the side road"),
-               lane(1, outer, Arrow::Straight, 0, 6u, "northbound, straight on"),
-               lane(2, inner, Arrow::Left, 2, 0u, "out, left to the north"),
-               lane(2, outer, Arrow::Right, 2, 2u, "out, right to the south") };
+    const int f = turner(P.t), n = 1 - f;
+    P.lane = { lane(n, inner, Arrow::Straight, 0, 0u, n == 0 ? "southbound, straight on" : "northbound, straight on"),
+               lane(n, outer, Arrow::Right, 0, side ? 4u : 6u, n == 0 ? "southbound, right into the side road" : "northbound, right into the side road"),
+               lane(f, inner, Arrow::Left, 1, 0u, f == 1 ? "northbound, left into the side road" : "southbound, left into the side road"),
+               lane(f, outer, Arrow::Straight, 0, 6u, f == 1 ? "northbound, straight on" : "southbound, straight on"),
+               lane(2, side ? side->left : inner, Arrow::Left, 2, 0u, f == 1 ? "out, left to the north" : "out, left to the south"),
+               lane(2, side ? side->right : outer, Arrow::Right, 2, 2u, f == 1 ? "out, right to the south" : "out, right to the north") };
     return P;
 }
 

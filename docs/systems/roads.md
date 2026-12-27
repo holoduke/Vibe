@@ -855,7 +855,7 @@ reads the header) all go by it. To change it: the header, then `vibe_roadbake`, 
 
 The owner: "at the airport we also need 4 lane exit and entry, highway and the road, also more checkpoints". `engine/gate_sites.h`
 lists the places with such a junction (`Who::Hotel`, `Who::Airbase`); the lanes, the road graph, the lights, the booms, the paint and
-the tests go through that list. A third one (Shoreside is next) is one more entry and a road with `lanes 2`.
+the tests go through that list. The third one is Shoreside's, without the gates (below).
 
 - **The base's road is data now**: `assets/places/airfield/airfield.roads`, `lanes 2` (`place_roads.h`): two lanes each way and the
   main road widened round its mouth. Its last 200 m used to be a model of two lanes and its mouth a record of its own.
@@ -863,3 +863,20 @@ the tests go through that list. A third one (Shoreside is next) is one more entr
   `npc::Road::Swing` moves that lane out round the one that waits to turn left (`gate_junction::swings`).
 - **The widened road carries a wider shelf**: the land beside it rises further out. What is built there asks for the ground
   (`vibe_roadbake --at`), it does not work it out from the road's middle: that was 1.3 m wrong at the bus station.
+
+### Shoreside's junction: the same lanes, no gates (2026-12-27, evening)
+
+Three quarters of all waits over 40 s on the island were here: one lane out for both ways, and on the highway everybody stood behind
+the one that waited to turn left in. `Who::Shoreside` in `engine/gate_sites.h`, `Site::gates` false.
+
+- **The highway** is widened as at the hotel: a lane to wait in before the left turn, one that goes straight on beside it, and one to
+  turn right from. The road leaves to the EAST, so `gate_lanes.h` counts in *near* (the side road on its right) and *far*, not in south
+  and north.
+- **The side road** is 6 m wide and stays so further on: a record of its own (`kFanWiden`, `kFanAt`) makes room for three lanes over its
+  first 48 m - one in (3.0 m right of the middle), out to the left on the middle, out to the right 3.0 m -, eased into one each way
+  until 66 m. Corners `kSideCorner` 11.4 m (a mouth's record holds 14.5 m from the axis).
+- **The lights** (`signal_plan.h plan_lanes`, `Side`): as at the hotel, but the right turn in has red while the left turn in has green -
+  both end on the one lane in.
+- `Lanes::ways()` has a fifth way: straight on, the far way, so that a lorry or an ambulance does not stand in the waiting lane.
+- Simulated (13 worlds, 7 days each, somebody near): waits over 40 s 926 -> 422, of them on the south highway 333 -> 0, at Shoreside's
+  way out 294 -> 166 (the morning's queue; it moves). In the game, rush hour, three runs: 22 / 16 / 18 cars that waited long -> 4 / 2 / 3.

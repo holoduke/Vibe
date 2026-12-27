@@ -488,7 +488,12 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
                 for (int i = 0; i < n; ++i) if (!line[i]->forgood && !line[i]->hole) return false;
     // ---- not where the lights are (2026-12-27: who had stood behind another at the red light set out to overtake him as he drove off, and
     //      stood nose to nose with one that turned out of the side road). Round what stands there for good: yes
-    if (!c.siren && lights_ahead(c) < travel + 20.0f)
+    // ---- nor where the road is wider for a junction (an unbroken line down its middle): somebody waits there to turn, buses come in. (One was
+    //      out beside a queue that rolled on and let nobody in when a bus joined the road before it: nose to nose for half an hour. 2026-12-27)
+    bool wider = false;
+    for (float d = 0.0f; d < travel + 45.0f && !wider && !road.swings.empty(); d += 15.0f)
+        for (const int dir : { -1, 1 }) wider |= road.swing(c.s + d * float(c.dir), dir) > 0.05f;
+    if (!c.siren && (wider || lights_ahead(c) < travel + 20.0f))
         for (int i = 0; i < n; ++i) if (!line[i]->forgood && !line[i]->hole) return false;
     // ---- a straight enough road to have seen it all
     {
@@ -1326,12 +1331,13 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
     bool home_clear = true, danger = false, make_way = false, meets = false, pass_ahead = false, verge_taken = false;
     float beside_v = 1e9f;
     const float range = 70.0f + me_v * me_v / (2.0f * 2.4f);
-    // WHO STANDS BESIDE IT is in its way only if its next metres would touch him: his middle a hand's breadth before its own, and his place across the
-    // road counted with the length he stands askew by, he was "ahead" - a police car stood for good beside a bus that waited to turn (2026-12-27)
+    // WHO STANDS BESIDE IT, or right before it but further across, is in its way only if its next metres would touch him: his middle a hand's breadth
+    // before its own, and his place across the road counted with the length he stands askew by, he was "ahead" - a police car stood for good beside a
+    // bus that waited to turn, and a car that had moved over for a siren behind the corner of a bus that waited for it to go by (2026-12-27)
     const auto beside_only = [&](const Thing& t, const Rel& r) {
-        if (!space || t.hole || r.gap > -1.0f || std::abs(r.v) > 0.5f || t.key < 0 || size_t(t.key) >= agents.size() || c.ov || c.turning) return false;
+        if (!space || t.hole || r.gap > 1.5f || std::abs(r.v) > 0.5f || t.key < 0 || size_t(t.key) >= agents.size() || c.ov || c.turning) return false;
         const VBox now = vs_box_of(c), his = vs_box_of(agents[size_t(t.key)]);
-        for (float d = 0.0f; d <= now.hl + his.hl + 1.0f; d += 1.0f) {
+        for (float d = 0.0f; d <= std::max(r.gc, 0.0f) + now.hl + his.hl + 1.0f; d += 1.0f) {
             glm::vec3 q; glm::vec2 qf;
             if (!lane_at(c, c.s + d * float(c.dir), q, qf, c.lat) || vs_gap(vs_box(now.key, q, yaw_of(qf), now.hl, now.hw), his) < 0.15f) return false;
         }
@@ -1341,7 +1347,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         if (t.key == me) continue;
         const Rel r = rel_of(c, t);
         if (c.turning && r.lat < 0.0f && r.v > -0.5f) continue;     // (turning round: the queue it leaves is not in its way)
-        if (beside_only(t, r)) continue;
+        if (beside_only(t, r)) { v = std::min(v, 4.0f); continue; }
         if (c.ov && t.key == c.ov_key) { target = &t; target_r = r; }
         const float w = t.hw + w0;
         if (space && !c.ov && r.gc > 0.0f && r.gc < range && queued(t.key)) {

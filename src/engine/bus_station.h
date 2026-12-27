@@ -142,7 +142,7 @@ inline std::array<std::vector<Line>, 2> lines(const gate_junction::Built& B, con
             cat(L.out, cut(Q, near_u(Q, c.back()), cm_len(Q)));
             cat(L.out, B.L.merge[size_t(k)]);
             // INTO THE THROUGH LANE, where its own runs out: from where its nose is still clear of who drives in that one, until it is in it
-            const Way& T = k ? B.L.south : B.L.north;
+            const Way& T = k ? B.L.near_way : B.L.far_way;
             const auto beside = [&](float u) { glm::vec2 t; const glm::vec3 p = cm_at(L.out, u, t), q = cm_at(T, near_u(T, p), t); return glm::distance(glm::vec2(p.x, p.z), glm::vec2(q.x, q.z)); };
             const float all = cm_len(L.out);
             float u1 = all; while (u1 > L.cross_out[1].over && beside(u1 - 1.0f) < 0.4f) u1 -= 1.0f;

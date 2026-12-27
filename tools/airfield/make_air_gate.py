@@ -495,7 +495,7 @@ def far_side():
         for q in range(n):
             t0, t1 = q / n, (q + 1) / n; L = [(p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t) for p, r in ((a, b), (oa, ob)) for t in (t0, t1)]
             col((min(p[0] for p in L), min(p[1] for p in L), DEEP), (max(p[0] for p in L), max(p[1] for p in L), min(za, zb) + 0.08))
-        if i % 9 == 4: LIGHTS.append((a[0] - na[0] * 0.9, a[1] - na[1] * 0.9, za - 0.1))
+        if i % 9 == 4: LIGHTS.append((a[0] - na[0] * 1.7, a[1] - na[1] * 1.7, max(za - 0.3, PT + 2.4), 0.30))
     for k, w in ((0, (0.0, -1.0)), (len(W) - 1, (-out(len(W) - 1)[1], out(len(W) - 1)[0]))):      # (its two ends, and the ledge's)
         p, q, z = W[k], out(k), tops[k]; zl = min(z - 0.04, land[k] + 0.05)
         wall_quad4(KERBS, (p[0] + q[0] * T, p[1] + q[1] * T, DEEP), (p[0] + q[0] * (T + LEDGE), p[1] + q[1] * (T + LEDGE), DEEP), (p[0] + q[0] * (T + LEDGE), p[1] + q[1] * (T + LEDGE), land[k] + 0.05), (p[0] + q[0] * T, p[1] + q[1] * T, zl), (w[0], w[1], 0.0))
@@ -659,7 +659,8 @@ G.clear(); G.update(fine); m = write_parts('station.mesh'); G.update(coarse)
 with open(os.path.join(OUT, 'gate.col'), 'w', newline='\n') as f:
     f.write('# gate.mesh: solids, lamps, paving - game space (x east, y up, z south) from (1320, 66, -430). Written by tools/airfield/make_air_gate.py.\n')
     for lo, hi in COL: f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
-    for p in LIGHTS: f.write('light %.3f %.3f %.3f\n' % (p[0], p[2], -p[1]))
+    # (one with a fourth number is a small lamp near a wall or low under a roof: that strong, by night. A street lamp there burned it white)
+    for p in LIGHTS: f.write('light %.3f %.3f %.3f\n' % (p[0], p[2], -p[1]) if len(p) < 4 else 'lightin %.3f %.3f %.3f %.2f night\n' % (p[0], p[2], -p[1], p[3]))
     for (x0, y0, x1, y1, h0, h1) in PADS: f.write('pad %.3f %.3f %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0, h0, h1))
     for (x0, y0, x1, y1, t) in SHELTER: f.write('shelter %.3f %.3f %.3f %.3f %.3f 5\n' % (x0, -y1, x1, -y0, t))
     for g in GREEN: f.write(g + '\n')

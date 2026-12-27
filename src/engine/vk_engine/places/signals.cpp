@@ -367,7 +367,7 @@ void RoadFurnitureSys::signals_setup() {
                 }
                 // (the three whose way through the middle meets nobody's: npc/traffic_centre.h TcApproach::aside)
                 auto past = [&](const Way& w) { std::vector<glm::vec2> q; for (const glm::vec3& p : w) if (glm::distance(xz(p), jc) < 34.0f) q.push_back(xz(p)); return q; };
-                J.app[1].aside = past(L.in[0]); J.app[3].aside = past(L.north); J.app[5].aside = past(L.out[1]);
+                J.app[1].aside = past(L.in[0]); J.app[3].aside = past(L.far_way); J.app[5].aside = past(L.out[1]);
                 id = G.centre.add(J);
                 for (size_t a = 0; a < P6.lane.size(); ++a) {
                     const signal_plan::Lane6& l = P6.lane[a];
@@ -439,17 +439,16 @@ void RoadFurnitureSys::signals_setup() {
     // nose toward the southbound lane, with nowhere else to wait. Now each has a lane of its own, and the left turn its own phase.
     // VIBE_NO_AIRFIELD_SIGNALS=1: no lights there.
     if (highway::Junction M; !std::getenv("VIBE_NO_AIRFIELD_SIGNALS") && !std::getenv("VIBE_NO_AIRFIELD") && signal_plan::mouth_of(gate_junction::side_line(gate_junction::Who::Airbase), M))
-        lane_junction(gate_junction::Who::Airbase, signal_plan::plan_lanes(M, gate_junction::kInner, gate_junction::kOuter, 0.0f, gate_junction::kWiden, gate_junction::kMainBack));
+        lane_junction(gate_junction::Who::Airbase, gate_junction::lights(gate_junction::Who::Airbase, M));
     // SHORESIDE'S MOUTH on the south highway (2026-12-26, the owner: "fix rush hour, improve road works"). A third of the commuters
     // live down that road. On give-way rules alone a car that turned left into it stood in the one southbound lane until the
     // northbound rush had a gap, the whole highway behind it, and the way out needed a gap in both ways: its head stood 40 s and
     // more with up to eight behind it. The shopping centre's phases: the highway both ways, the left turn in alone when somebody
     // waits for it, the side road when somebody waits there. VIBE_NO_SHORE_SIGNALS=1: no lights there.
-    if (highway::Junction M; !std::getenv("VIBE_NO_SHORE_SIGNALS") && !std::getenv("VIBE_NO_SHORESIDE") && signal_plan::mouth_of(highway::shoreside_road_line(), M)) {
-        const signal_plan::T P = signal_plan::plan(M, 1.5f, 0.0f);
-        static const int kPh[3] = { 0, 0, 1 };
-        junction("shoreside", P.jc, { P.app[0], P.app[1], P.app[2] }, kPh, signal_plan::turner(P));
-    }
+    // (Since 2026-12-27 with a lane of its own for every turn: who waited to turn left in stood before everybody behind him, and one lane
+    // out let half as many go in a green. gate_junction.h kSideIn.)
+    if (highway::Junction M; !std::getenv("VIBE_NO_SHORE_SIGNALS") && !std::getenv("VIBE_NO_SHORESIDE") && signal_plan::mouth_of(highway::shoreside_road_line(), M))
+        lane_junction(gate_junction::Who::Shoreside, gate_junction::lights(gate_junction::Who::Shoreside, M));
     // THE SHOPPING CENTRE'S TWO JUNCTIONS (2026-12-10, the owner: "the entrance to the shopping mall must be much more
     // serious, also from the other side ... including stoplights"): mall/main on the coast road, mall/east on the south
     // highway. The poles stand at the marks of the place's sidecar (engine/place_marks.h; the way out's stop line is

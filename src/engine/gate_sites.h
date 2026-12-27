@@ -13,9 +13,9 @@
 
 namespace vibe::gate_junction {
 
-enum class Who { Hotel, Airbase };
-constexpr Who kSites[] = { Who::Hotel, Who::Airbase };
-inline const char* name_of(Who w) { return w == Who::Hotel ? "tower" : "airfield"; }
+enum class Who { Hotel, Airbase, Shoreside };
+constexpr Who kSites[] = { Who::Hotel, Who::Airbase, Who::Shoreside };
+inline const char* name_of(Who w) { return w == Who::Hotel ? "tower" : w == Who::Airbase ? "airfield" : "shoreside"; }
 
 inline Site hotel_site() {
     Site S; S.at = glm::vec3(kTowerX, kTowerH, kTowerZ); S.level = kTowerH + 0.06f;
@@ -32,12 +32,14 @@ inline Site airbase_site() {
     S.yard_x = 149.4f;                    // (bus_station::kOutX)
     return S;
 }
-inline Site site(Who w) { return w == Who::Hotel ? hotel_site() : airbase_site(); }
-inline int side_line(Who w) { return w == Who::Hotel ? highway::tower_road_line() : highway::road_line("airfield/access"); }
+// Shoreside's: the junction alone, no gates (gate_junction.h kSideIn).
+inline Site shoreside_site() { Site S; S.gates = false; return S; }
+inline Site site(Who w) { return w == Who::Hotel ? hotel_site() : w == Who::Airbase ? airbase_site() : shoreside_site(); }
+inline int side_line(Who w) { return w == Who::Hotel ? highway::tower_road_line() : w == Who::Airbase ? highway::road_line("airfield/access") : highway::shoreside_road_line(); }
 
 // The main road past the junction at j: the south highway whole, or the coast road's (it is a ring) 170 m either way.
 inline Way main_road(Who w, glm::vec2 j) {
-    if (w == Who::Hotel) { const int li = highway::road_line("south"); return li < 0 ? Way{} : highway::line_points(li); }
+    if (w != Who::Airbase) { const int li = highway::road_line("south"); return li < 0 ? Way{} : highway::line_points(li); }
     const Way& C = highway::line_points(0);
     const int n = int(C.size());
     if (n < 120) return {};
@@ -64,6 +66,12 @@ inline std::vector<Swing> swings(const At& at, float length) {
     }
     if (found) { w.full = kFull; w.taper = kTaper; w.push = kOuter - kInner; out.push_back(w); }
     return out;
+}
+
+// Its six lights (`walk`: the pavements' width of the side road, 0: nobody walks over it).
+inline signal_plan::T6 lights(Who w, const highway::Junction& M, float walk = 0.0f) {
+    const signal_plan::Side narrow{ kSideLeft, kSideRight, kFanWiden * M.k };
+    return signal_plan::plan_lanes(M, kInner, kOuter, walk, kWiden, kMainBack, w == Who::Shoreside ? &narrow : nullptr);
 }
 
 struct Built { highway::Junction M; Way main, side; Lanes L; bool ok = false; };

@@ -4,7 +4,7 @@
 // both sides; a larger gate area with more gates, 4 a direction, in to the right, out to the left" - and the same day "at the
 // airport we also need a 4 lane exit and entry, highway and the road, also more checkpoints to enter the airfield").
 // TWO PLACES HAVE ONE, `Site` below: the hotel on the south highway, the airbase on the coast road (engine/gate_sites.h). The text
-// says "the hotel" and "the car park" for what both have.
+// says "the hotel" and "the car park" for what both have. A THIRD HAS THE JUNCTION WITHOUT THE GATES: Shoreside (below, kSideIn).
 //
 //   the highway     kFull metres either side of the junction it is kWiden wider on both sides, eased in over kTaper: two lanes
 //                   each way. Southbound: straight on (inner), waiting to turn right into the hotel (outer). Northbound:
@@ -51,6 +51,19 @@ constexpr float lane_y(int g) { return kLane0 + kLanePitch * float(g); }
 constexpr int road_lane_of(int g) { return g / 2; }
 constexpr float kHalf = kLane0 + kLanePitch * float(kGates - 1) + kLaneHalf;      // the paving's half width at the gates
 
+// ---- a side road without gates (Shoreside's, 2026-12-27: three quarters of all long waits on the island were at its one lane out and
+// behind who turned left into it). The public road is widened as above; the side road, 6 m wide, has three lanes from the junction to
+// kFanEnd: one in, and out one to the left and one to the right. u: metres along it from J; the lanes' middles from its own middle.
+constexpr float kSideIn = 3.0f, kSideLeft = 0.0f, kSideRight = 3.0f;
+constexpr float kSideCorner = 11.4f;    // its corners: rounder than the plazas', the lanes that turn right lie further out on a narrow road (a mouth's record holds 14.5 m from the axis)
+constexpr float kSideLane = 1.5f;       // ... and further on, one lane each way
+constexpr float kFanFull = 48.0f, kFanEnd = 66.0f;      // three lanes up to here; one each way from here on
+constexpr float kFanWiden = 3.0f;       // the paving's extra width each side there, in the road's own measure (highway.h width class: 0.545 of it in metres)
+constexpr float kFanAt = 35.0f;         // the middle of the record that widens it
+constexpr float kJoinIn = 24.0f;        // the turn in from the near side ends here, the other one kJoinApart further on
+constexpr float kJoinApart = 6.0f;      // (a lane's end joins the nearest lane: two that end at one point would join each other)
+inline float fan(float u) { const float t = std::clamp((u - kFanFull) / (kFanEnd - kFanFull), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
+
 // THE CAMBER runs out over the plaza's first metres: the road falls 2 % from its middle to its edge, the plaza is level. How far
 // the paving lies below the plaza's level at (X, Y).
 constexpr float kCamber = 0.02f, kCamberOut = 10.0f;
@@ -69,6 +82,7 @@ inline float through(float v) { return kInner + (kOuter - kInner) * widen(v) / k
 
 // ---- a place that has such a junction: where its plaza's numbers count from, and what lies behind the gates
 struct Site {
+    bool gates = true;              // false: the junction alone, on a narrow side road (kSideIn); nothing below counts then
     glm::vec3 at{0.0f};             // X = Y = 0 of the plaza
     float level = 0.0f;             // the paving's surface there
     float aisle = 100.0f;           // X: the aisle everybody drives into behind the gates, northward (the hotel's: tools/tower/make_tower.py)

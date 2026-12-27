@@ -4,6 +4,13 @@
 
 ## Service station traffic
 
+**Two standstills at the airbase's junction (2026-12-27, evening; one world in thirteen, each half an hour and more).** (1) A car had moved
+over for a siren and came to a stand askew behind the corner of a bus that waited to join: it kept its distance to the bus although it
+could drive past, the bus waited for it, the police car for both. `npc_traffic.cpp beside_only`: who stands beside or just before a car but
+further across is no leader when the car's next metres pass him. (2) A car overtook a queue where the road widens for the junction; the
+queue rolled on, a bus joined before it, nose to nose. `can_pass`: no overtaking where `Road::swing` says the lanes lie further out - an
+unbroken line. The simulation is the same every time for the same seed: `vibe_server --traffic <days> <seed> near log`, then a print of the one car.
+
 The coast road station used to double as a commuter garage. Its arrivals stopped in the public aisle until they were out of sight, or for 25 seconds with another arrival behind them. The [island setup](../../src/engine/island_traffic.cpp) now directs those residents to Shoreside. The original slot and lane numbers preserve existing saves. [Commuters](../../src/npc/commute.cpp) change destination after initial placement and when restoring a legacy journey. A car already at the end of the aisle takes the exit from its current position.
 
 [Station visitors](../../src/npc/npc_traffic.cpp) check reservations and the vehicle footprint at each candidate space. The approach begins about 90 m out. A car with nowhere to stop stays in its lane. At the turn it [checks again](../../src/npc/npc_step.cpp) and releases the reservation if another vehicle has taken the space. The next opportunity is on the next lap.

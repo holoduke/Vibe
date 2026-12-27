@@ -310,7 +310,7 @@ std::vector<Arm> measure(float wl) {
                     half[sd] = s;
                 }
                 const float w = half[0] + half[1];
-                a.dwidth_abs = (std::max)(a.dwidth_abs, std::abs(w - 2.0f * (hw + highway::bay_widen(c.x, c.y))));      // (lanes added at a junction: highway.h kTagLanes)
+                a.dwidth_abs = (std::max)(a.dwidth_abs, std::abs(w - 2.0f * (hw + highway::bay_widen(c.x, c.y) * hw / kPaved)));      // (lanes added at a junction: highway.h kTagLanes; in the road's own measure)
                 if (w_prev >= 0.0f) {
                     const float dw = std::abs(w - w_prev);
                     if (dw > a.dwidth) { a.dwidth = dw; if (dw > L.max_dwidth) a.worst_at = t; }

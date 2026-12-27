@@ -89,7 +89,7 @@ float BusBoardsSys::put(game::LevelMesh& m, std::string_view s, float x, float y
     for (const char c : s) {
         const Glyph& g = font[size_t(c) & 127u];
         for (const glm::vec2& t : g.tri) {
-            const glm::vec3 p(x + t.x * cap, y + t.y * cap, 0.0f);
+            const glm::vec3 p(x + t.x * cap, y + t.y * cap, 0.005f);      // (5 mm before the plates it stands on: in one plane with them the line numbers showed in shreds)
             m.idx.push_back(uint32_t(m.verts.size()));
             m.verts.push_back({ p, glm::vec3(0.0f, 0.0f, 1.0f), p.x, p.y });
             m.bmin = glm::min(m.bmin, p); m.bmax = glm::max(m.bmax, p);
