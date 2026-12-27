@@ -25,6 +25,7 @@ enum Kind : uint32_t {
     Flame   = 6,    // a tongue of fire: rises fast, shrinks, light
     TyreSmoke = 7,  // burnt rubber off a sliding tyre: dense, white-blue, rolls with the vortons, hangs 5 - 10 s (engine/car_smoke.h)
     Bubble  = 8,    // entrained air in water, rises and bursts at the surface
+    Firefly = 9,    // one flash of a firefly: a small light that dips and swings up (engine/fireflies.h)
 };
 
 // A burst of particles. The position is a box of half extents pos_jit round pos; the velocity a ball

@@ -307,6 +307,7 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
         }
     }
     gpup::tick_fires(dt);
+    fireflies_tick(dt);       // (places/fireflies.cpp)
     camp_fires_tick(dt);      // (the hikers' camps: places/camp_fire.cpp)
 
     // ---- this frame's requests

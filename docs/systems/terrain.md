@@ -2011,6 +2011,10 @@ The fire is [camp_fire.cpp](../../src/engine/vk_engine/places/camp_fire.cpp): fl
 
 The relief is drawn, not walked: feet, wheels and physics use the land without it (it is at most a hand deep on screen). Trails are not roads; no traffic knows them. After a change to the land, the roads or `home.trails`, build `vibe_roadbake` and run the script. `VIBE_NO_TRAILS=1`: none. Tests: `[trails]`.
 
+## Fireflies (2026-12-27)
+
+On warm, dry evenings fireflies glow in the woods and along the river: most from dusk to one o'clock, a few until the morning, none in winter, rain or a strong wind, or high up. The rules are [fireflies.h](../../src/engine/fireflies.h): the land in squares of 4 m, one or none in each by its own number, thick in drifts of some 40 m and thin between them. One is only seen while it glows, so nothing is stored: when a square's clock (the shared one) comes to a flash, [fireflies.cpp](../../src/engine/vk_engine/places/fireflies.cpp) asks what the land is there (`world_forest`, `world_river_distance`, `wc::stream_distance`) and sends off one GPU particle (`gpup::Firefly`) that dips and swings up over 1.6 s. Seen to 70 m. They light themselves only, not the grass. `VIBE_NO_FIREFLIES=1`: none, `VIBE_LOG_FIREFLIES=1`: once a second how many. Tests: `[fireflies]`.
+
 ## Snow: prints all year, burnt banks, stones that stand in it (2026-12-24)
 - **Prints in the old snow.** The high ground's snow lies all year; prints were only made and drawn in winter's sheet. `render/environment.cpp` `old_snow_at` lets a foot leave one there, and `terrain_rm_main_light.glsl` "PRINTS IN THE OLD SNOW" presses it: after the old snow is laid, or the snow paints over it. Winter's prints take their slope over 18 mm instead of 50 mm (a sole is narrower than a wheel's rut).
 - **No white caps by the lava.** `volcanic_ground.glsl` `brunaBurnt`: where the lava has burnt the ground there is no snow in the ground's own colour either, so nothing that is drawn from it (stones, rock tops) wears it.

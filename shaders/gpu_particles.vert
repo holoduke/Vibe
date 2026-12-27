@@ -68,6 +68,7 @@ void main() {
         ay = up*(width*(0.86+0.90*stretch));
     } else {
         float w = r;
+        if (kind == K_FIREFLY) w = max(r, px * 4.0);      // (far off: a point of light, not nothing)
         if (kind == K_DEBRIS) { w = max(r, px * 0.6); strength *= clamp(r / w, 0.3, 1.0); }
         float spin = (fl & 1) != 0 ? 0.0 : (kind == K_DEBRIS ? 9.0 : 0.25) * (q.info.z - 0.5);
         float ang = q.info.z * 6.2831853 + spin * q.vel_age.w;

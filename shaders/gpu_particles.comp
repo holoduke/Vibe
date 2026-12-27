@@ -235,6 +235,9 @@ void main() {
             p += drift*dt + (v-drift)*((1.0-decay)/4.2);
             v = drift + (v-drift)*decay;
             dies = dies || p.y + r >= q.info.w;
+        } else if (kind == K_FIREFLY) {
+            v.y += 0.55 * dt;                           // (it dips and swings up while it glows; a light wind does not carry it)
+            p += v * dt;
         } else if (!dies && (fl & 1) == 0 && dt > 0.0) {
             // the air: the global wind, the wind field round the camera, turbulence
             vec3 air = P.wind.xyz * kWindK[kind];
