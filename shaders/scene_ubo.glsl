@@ -105,7 +105,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   season;           // how much of each season shows: x spring, y summer, z autumn, w winter
     // The globe (engine/globe.h): the chart the engine is in.
     mat4   globe_frame;      // columns: the chart's east, up, south at its origin (planet frame)
-    vec4   globe_info;       // x: 1 = a far chart (not home's), y: the chart origin's local x (m), z: 1 = the near-field ground bake is valid, w: profiling mask (VIBE_RM_SKIP: terrain shader sections left out)
+    vec4   globe_info;       // x: 1 = a far chart (not home's), -1 = home without the level's volcano (bruna_lake.glsl), y: the chart origin's local x (m), z: 1 = the near-field ground bake is valid, w: profiling mask (VIBE_RM_SKIP: terrain shader sections left out)
     ivec4  globe_cell[12];   // the landscape FBM's lattice at the chart's origin, per octave: cell ...
     vec4   globe_frac[12];   // ... and position in it (world_map.glsl wm_shape3)
     TerrainPerf rm_perf;          // raymarched terrain, speed: x = bits (1: low-resolution march first, 2: simpler relief under grass, 4: sun shadows from that march's pass, 8: start at that march's hit, 32: the low-resolution terrain pass starts at the march too, 64: the ground is displaced in screen space - write its height, no parallax of its own, 128: the ground's material layers close by - rock, scree, turf scans; VIBE_NO_GROUND_LAYERS=1 off), y = that march's pixel size (full-res pixels), z = fast final approach 0..1, w = normal: drop detail finer than this many pixels (0 = keep all)

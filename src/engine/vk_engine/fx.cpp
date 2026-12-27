@@ -18,6 +18,7 @@
 // G-buffer (the old opaque emissive cylinders showed dark TAA/deferred
 // silhouettes around their edges).
 
+#include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/sound_env.h"
 #include "engine/vk_engine/systems/smoke.h"
@@ -326,6 +327,7 @@ void SmokeSys::spawn_explosion(glm::vec3 pos, float size, bool ground) {
 // ---------------------------------------------------------------------
 void SmokeSys::init_flags() {
     eng.flags_.clear();
+    if (res::no_level()) return;      // (no castle)
     // Castle-local tower tops (level.cpp) + the 22 m plateau lift. Not
     // every tower gets a flag: NE + SW corner towers, west gatehouse
     // tower and the keep.
@@ -353,8 +355,7 @@ void SmokeSys::init_flags() {
 }
 
 void SmokeSys::tick_flags(float dt) {
-    if (eng.flags_.empty()) return;
-    jobs::wait(eng.flags_jobs_);   // last frame's sim (normally joined by render_fx)
+    if (!eng.flags_.empty()) jobs::wait(eng.flags_jobs_);   // last frame's sim (normally joined by render_fx)
     // Wind: base direction veers slowly; speed gusts on two time scales.
     eng.wind_t_ += dt;
     float ang = 0.6f + 0.5f * std::sin(eng.wind_t_ * 0.031f) + 0.2f * std::sin(eng.wind_t_ * 0.11f);

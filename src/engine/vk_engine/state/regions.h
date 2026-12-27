@@ -75,12 +75,12 @@ struct VulkanEngine::RegionState {
     uint64_t prev_id[region::kSlots] = {};
     uint32_t prev_fade[region::kSlots] = {};
     std::vector<sector::Id> changed;    // tiles whose ground changed: told to what stands on it
-    std::unordered_map<uint64_t, std::array<int, 4>> diff;      // ... and of one that changed in part only, the box of its samples that did
+    std::unordered_map<uint64_t, std::vector<std::array<int, 4>>> diff;      // ... and of one that changed in part only, the pieces that did (region::Tile::pieces)
     bool     rebuild = false;
 
     // One file is read at a time, on a worker.
-    // (old: the loaded tile it is to take the place of - a place's own ground came or went there; diff: the box of samples that differ)
-    struct Read { std::shared_ptr<region::Tile> tile; std::shared_ptr<const region::Tile> old; std::array<int, 4> diff{}; double ms = 0.0; };
+    // (old: the loaded tile it is to take the place of - a place's own ground came or went there; diff: the pieces that differ)
+    struct Read { std::shared_ptr<region::Tile> tile; std::shared_ptr<const region::Tile> old; std::vector<std::array<int, 4>> diff; double ms = 0.0; };
     std::future<Read> job;
     sector::Id job_id;
     bool       job_active = false;

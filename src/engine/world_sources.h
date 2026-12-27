@@ -13,6 +13,8 @@
 //                              A folder with a root.sectors, or the URL of one. As many as wanted; a later one wins
 //          villages off        the planet's own villages (engine/settlements.h) stay away
 //          without <id>        this place is left out
+//          level <folder>      the hand-made level - the city: its data, places and story - lies in that folder (world/, places/, story/ in it);
+//                              `level none`: there is no level, the planet alone. VIBE_LEVEL says the same for one run (engine/resource.h)
 //   5. the environment         VIBE_PLACE_PACKAGES, VIBE_PLACE_REMOTE (tests; the remote there wins over the file's)
 // Of one id the highest version counts, and of equal versions the later in this list.
 // A line that is not understood is reported and skipped: a typing error never costs the rest of the world.
@@ -33,6 +35,7 @@ struct Sources {
     std::string              remote;
     std::vector<std::string> without;
     std::vector<std::string> registers;
+    std::string              level;         // "" = the game's own (assets/), "none", or a folder
     bool                     villages = true;
     std::vector<std::string> problems;      // "line 3: ..."
     bool leaves_out(std::string_view id) const {
@@ -62,7 +65,7 @@ inline Sources parse(std::string_view text) {
         const std::string key(l.substr(0, sp));
         std::string_view v = sp == std::string_view::npos ? std::string_view() : trim(l.substr(sp));
         if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
-        if (key != "folder" && key != "remote" && key != "without" && key != "register" && key != "villages") { bad("'" + key + "' is not folder, remote, register, villages or without"); continue; }
+        if (key != "folder" && key != "remote" && key != "without" && key != "register" && key != "villages" && key != "level") { bad("'" + key + "' is not folder, remote, register, villages or without"); continue; }
         if (v.empty()) { bad(key + " says nothing after it"); continue; }
         std::string val(v);
         if (key == "without") { s.without.push_back(val); continue; }
@@ -73,6 +76,13 @@ inline Sources parse(std::string_view text) {
             if (!net) for (char& c : val) if (c == '\\') c = '/';
             while (val.size() > 1 && val.back() == '/') val.pop_back();
             s.registers.push_back(val);
+            continue;
+        }
+        if (key == "level") {
+            if (!s.level.empty()) { bad("a second level - only the first is used"); continue; }
+            for (char& c : val) if (c == '\\') c = '/';
+            while (val.size() > 1 && val.back() == '/') val.pop_back();
+            s.level = val;
             continue;
         }
         if (key == "folder") {

@@ -87,6 +87,7 @@ constexpr double kLoadM[kLevels] = { 1800.0, 7000.0, 28000.0 };
 constexpr double kFreeM[kLevels] = { 2400.0, 9000.0, 34000.0 };
 constexpr int   kIndexLevel = 8;        // an index file lists what lies in a sector of this level (39 km)
 constexpr int   kTileN      = 513;      // samples a side
+constexpr size_t kPieces    = 16;       // the most pieces a tile's ground is told in (Tile::pieces); more are told as one
 constexpr int   kSlots      = 32;       // tiles loaded at once (shaders/region_tiles.glsl kRegionSlots)
 constexpr int   kWin        = 16;       // the window of sectors round the camera, cells a side
 constexpr float kFade       = 0.0625f;  // the edge mask's width, of the tile's side
@@ -105,9 +106,13 @@ struct Tile {
     // holds one hill cost every pixel of the land round it four fetches and a mask. Whole until measure() has looked (the worker that
     // read the file); who writes into `h` of a loaded tile says whole().
     std::array<int, 4> box{ 0, kTileN - 1, 0, kTileN - 1 };
+    // ... and which of its 16 x 16 parts hold any (a bit each, a row of 16 after the other): the shader's way to know (GpuTable::occ).
+    std::array<uint32_t, 8> parts{ ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u };
+    // ... and piece by piece (boxes as `box`): two villages' hills in one wide copy are two pieces, not the kilometres of land between them.
+    std::vector<std::array<int, 4>> pieces{ { 0, kTileN - 1, 0, kTileN - 1 } };
     bool measured = false;
     void measure();
-    void whole() { box = { 0, kTileN - 1, 0, kTileN - 1 }; measured = false; }
+    void whole() { box = { 0, kTileN - 1, 0, kTileN - 1 }; pieces.assign(1, box); parts.fill(~0u); measured = false; }
     // Where a sample of it can be felt, in steps (a sample reaches the next one each way): lo a, lo b, hi a, hi b.
     std::array<int, 4> reach() const {
         if (box[1] < box[0]) return { kTileN, kTileN, -1, -1 };
@@ -126,8 +131,10 @@ float edge_mask(float a, float b, uint32_t fade);
 float sample(const Tile& t, uint32_t fade, float a, float b);
 // ... the same before the edge mask (the levels are mixed by it: ActiveSet::delta_series).
 float sample_raw(const Tile& t, float a, float b);
-// The box (as Tile::box) of the samples in which two tiles of one sector differ.
-std::array<int, 4> differs(const Tile& a, const Tile& b);
+// The samples in which two tiles of one sector differ, piece by piece (as Tile::pieces). Empty: the same ground.
+std::vector<std::array<int, 4>> differs(const Tile& a, const Tile& b);
+// What of a tile's ground changes when these of its fade bits do: its pieces, held to the bands along those edges and corners.
+std::vector<std::array<int, 4>> along_edges(const Tile& t, uint32_t bits);
 // The edges (kW .. kS) whose samples are all nothing, and the corners (kNW ..) whose sample is:
 // there the tile needs no fade - there is nothing to step from. (A crater in the middle of a
 // tile used to dim everything within 38 m of the tile's border all the same.)
@@ -265,6 +272,7 @@ struct GpuTable {
     } win[2];
     float    slot[kSlots][4];           // unit_m, fade bits, -, -
     uint32_t map[2][kLevels][kWin * kWin / 16][4];      // a byte a cell: 0 none, else slot + 1
+    uint32_t occ[2 * kSlots][4];        // a slot's 16 x 16 parts (Tile::parts), with those of the finer tiles inside it
 };
 void fill_gpu(const ActiveSet& s, GpuTable& out);
 

@@ -72,6 +72,12 @@ struct VulkanEngine::TerrainBakeState {
     // Boxes of ground (chart x0, z0, x1, z1) whose height changed - a region's height tile
     // came, went or was edited (terrain_bake_redraw): drawn again in every level, like a crater.
     std::vector<glm::vec4> redo_boxes;
+    // ... far off (terrain_bake_redraw `later`): the levels (bits) whose picture is still the old ground's. Those are READ as they
+    // are and drawn again out of what a frame has to spare, coarsest first. (A village's hill 2 km away had whole far levels
+    // unread until it was drawn, so all the ground out there was worked out per pixel: 0.3 ms a frame in a fast flight.)
+    struct Later { glm::vec4 box; uint32_t levels; };
+    std::vector<Later> later;
+    uint32_t unread[kLevels]{}, unread_frames = 0;      // frames each wanted level could not be read (VIBE_LOG_TERRAIN_BAKE)
     float    t0 = 0.0f;         // the distance level 0 is made for
     int      lmin = 0, want_min = 0;    // the first level read this frame / wanted at this speed
     glm::vec3 prev_eye{0.0f};

@@ -177,7 +177,7 @@ void place_ramp_gores(game::LevelMesh& m, float wl) {
 // to the land behind. VIBE_NO_ROAD_WALKS=1: none.
 void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::LevelMesh& iron_m, game::LevelMesh& shade_m, float wl, const auto& obox) {
     if (std::getenv("VIBE_NO_ROAD_WALKS")) return;
-    std::ifstream f("assets/world/home.signs", std::ios::binary);
+    std::ifstream f(res::where("asset:world/home.signs"), std::ios::binary);
     if (!f) return;
     std::stringstream ss; ss << f.rdbuf();
     road_signs::Rules R; std::string err;

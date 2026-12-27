@@ -362,7 +362,7 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
     g_rs_made = true;
     g_rs.clear(); g_rs_cells.clear();
     if (std::getenv("VIBE_NO_SIGNS")) return;
-    std::ifstream f("assets/world/home.signs", std::ios::binary);
+    std::ifstream f(res::where("asset:world/home.signs"), std::ios::binary);
     if (!f) { log::warnf("[signs] assets/world/home.signs is not there: no road signs"); return; }
     std::stringstream ss; ss << f.rdbuf();
     road_signs::Rules R; std::string err;

@@ -178,7 +178,7 @@ void tw_read(TowerState& T) {
     T.read = true;
     T.at = places::home().origin(tower::kId, tower::kAt);
     const res::Blob b = res::read("pkg:tower/tower.col");
-    if (!b.ok) { log::warnf("[tower] its sidecar is not readable (%s): no lifts, no home", b.error.c_str()); return; }
+    if (!b.ok) { if (!res::no_level()) log::warnf("[tower] its sidecar is not readable (%s): no lifts, no home", b.error.c_str()); return; }
     const std::string text(b.text());
     T.anchors = tower::parse_anchors(text, T.at);
     T.cars = tower::parse_cars(text, T.at);

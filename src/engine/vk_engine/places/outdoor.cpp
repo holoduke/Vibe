@@ -6,6 +6,7 @@
 //   outdoor_people      who is aboard or holds a line (npc_world.cpp), outdoor_hands: where their hands are
 // VIBE_LOG_OUTDOOR=1: every 5 s what is out, what is read, what it costs the CPU.
 #include "engine/vk_engine/internal.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -151,7 +152,7 @@ void OutdoorSys::outdoor_cloth(void* part, glm::vec3 cloth, float share) const {
 }
 
 void OutdoorSys::outdoor_tick(float dt) {
-    if (!globe::current().home) { if (eng.outdoor_) eng.outdoor_->draw.clear(); return; }
+    if (!globe::current().home || res::no_level()) { if (eng.outdoor_) eng.outdoor_->draw.clear(); return; }
     if (!eng.outdoor_) eng.outdoor_ = new OutdoorState();
     OutdoorState& S = *eng.outdoor_;
     const auto t0 = Clock::now();

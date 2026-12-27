@@ -16,6 +16,7 @@
 // VIBE_REGION_NEW=1.
 
 #include "engine/range.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
@@ -149,7 +150,7 @@ void TerrainDataSys::init_regions() {
 
     const auto land = volcano::relief::field_for_upload();
     const uint8_t empty_texel[] = {0,0,255,0};
-    if (land.empty()) log::warnf("[terrain] bruna.vgeo missing or damaged; using original ground");
+    if (land.empty() && !res::no_level()) log::warnf("[terrain] bruna.vgeo missing or damaged; using original ground");
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     si.addressModeU = si.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
@@ -168,7 +169,7 @@ void TerrainDataSys::init_regions() {
     upload(S.volcano_field,81,volcano::side,volcano::relief::brunaRows,land,"Bruna height, road and relief");
     {   // THE LONG RANGE (engine/range.h, shaders/range.glsl): the height in two bytes, R the high one
         const auto& f = range::field();
-        if (f.empty()) log::warnf("[terrain] range.vgeo missing or damaged: no mountains behind the volcano");
+        if (f.empty() && !res::no_level()) log::warnf("[terrain] range.vgeo missing or damaged: no mountains behind the volcano");
         std::vector<uint8_t> px(std::max<size_t>(f.size(), 1) * 4, 0);
         for (size_t i = 0; i < f.size(); ++i) { px[4 * i] = uint8_t(f[i] >> 8); px[4 * i + 1] = uint8_t(f[i]); }
         VkSamplerCreateInfo ri = si;
@@ -366,7 +367,7 @@ void TerrainDataSys::regions_update() {
                 RegionState::Slot& sl = S.slot[k];
                 if (sl.tile != rd.old || sl.unsaved) continue;
                 if (!rd.tile) { free_slot(k, "a place's own ground left"); break; }
-                if (rd.diff[1] < rd.diff[0] && sl.tile->joined == rd.tile->joined) break;
+                if (rd.diff.empty() && sl.tile->joined == rd.tile->joined) break;
                 sl.tile = rd.tile; sl.edit.clear(); sl.dirty = true;
                 if (sl.state == RegionState::kActive) { changed = true; S.changed.push_back(sl.tile->id); S.diff[sl.tile->id.v] = rd.diff; }
                 if (S.log) log::infof("[regions] tile %s read again in %.2f ms (worker), slot %d", sector::name(sl.tile->id).c_str(), rd.ms, k);
@@ -562,8 +563,10 @@ void TerrainDataSys::regions_update() {
             const uint64_t idv = S.cur.slot[k].tile ? S.cur.slot[k].tile->id.v : 0;
             // (a tile that stayed but fades differently now - a neighbour came or went)
             if (idv && idv == S.prev_id[k] && S.cur.slot[k].fade != S.prev_fade[k]) {
-                S.diff.erase(idv);
-                if (std::find(S.changed.begin(), S.changed.end(), sector::Id{ idv }) == S.changed.end()) S.changed.push_back(sector::Id{ idv });
+                // (... along those edges, that is: the whole tile told for each neighbour had a village's ground drawn again five times as it came)
+                const std::vector<std::array<int, 4>> rim = region::along_edges(*S.cur.slot[k].tile, S.cur.slot[k].fade ^ S.prev_fade[k]);
+                if (std::find(S.changed.begin(), S.changed.end(), sector::Id{ idv }) == S.changed.end()) { S.changed.push_back(sector::Id{ idv }); S.diff[idv] = rim; }
+                else if (const auto d = S.diff.find(idv); d != S.diff.end()) d->second.insert(d->second.end(), rim.begin(), rim.end());
             }
             S.prev_id[k] = idv; S.prev_fade[k] = S.cur.slot[k].fade;
         }
@@ -614,58 +617,54 @@ void TerrainDataSys::ground_guest(region::Guest g) {
 // The ground under a tile has changed - it joined the loaded set, left it, fades differently
 // or was sculpted. Everything that keeps something worked out from the ground's height is told
 // here; a new such thing adds its line.
-void TerrainDataSys::regions_ground_changed(uint64_t tile, const std::array<int, 4>* only) {
+void TerrainDataSys::regions_ground_changed(uint64_t tile, const std::vector<std::array<int, 4>>* only) {
+    using Pieces = std::vector<std::array<int, 4>>;
     const sector::Id id{ tile };
     const globe::Chart& chart = globe::current();
-    glm::dvec2 c = globe::to_chart(chart, sector::centre(id));
-    float r = float(sector::radius_m(id)) + 2.0f;
     // WHERE THE TILE HAS GROUND AT ALL (2026-12-01). A coarser copy is 2.4 or 9.8 km wide: told
     // as a whole it had home's height texture, physics ground and ray-tracing mesh built again
     // (a second) and every wood within 7 km reseated - for a crater's worth of ground somewhere
-    // in it. What is told is the box round its samples that are not nothing.
-    // [2026-12-06] A TILE THAT LEFT THE SET is no longer here to look at: the box it had when it was last told is
+    // in it. What is told are the boxes round its samples that are not nothing.
+    // [2026-12-27] PIECE BY PIECE (region::Tile::pieces): one box round all of them had the kilometres between two villages' hills told
+    // too, and the baked ground's pictures there drawn again - unread until they were, the ground worked out per pixel meanwhile (0.3 ms a frame
+    // in a flight past two hundred of them).
+    // [2026-12-06] A TILE THAT LEFT THE SET is no longer here to look at: what it had when it was last told is
     // kept (`told`) and told again. Until now a tile that left was told as a whole: flying up from home, at 10 km the
     // 2.4 km copy over home leaves the set - an EMPTY one too - and home's whole grid was made again for it: 0.7 s of
     // the frame thread in every climb (and the same on the way down).
-    static std::unordered_map<uint64_t, std::array<int, 4>> told;      // tile -> the box of its samples (a1 < a0: none)
-    int a0 = region::kTileN, a1 = -1, b0 = region::kTileN, b1 = -1;
-    bool known = false;
-    for (int k = 0; k < region::kSlots && !known; ++k) {
-        const RegionState::Slot& sl = eng.rg_->slot[k];
-        if (!sl.tile || sl.tile->id != id) continue;
-        std::array<int, 4> has = sl.tile->box;                  // (measured by the worker that read it)
-        if (!sl.tile->measured) { region::Tile look; look.h = sl.tile->h; look.measure(); has = look.box; }
-        a0 = has[0]; a1 = has[1]; b0 = has[2]; b1 = has[3];
-        if (only) {                                             // (changed in part: read again with a neighbour's ground in it, or without)
-            told[tile] = has;
-            a0 = (*only)[0]; a1 = (*only)[1]; b0 = (*only)[2]; b1 = (*only)[3];
-        }
-        // (the box told covers what was there before as well: a sculpted tile's old ground is ground that changed)
-        else if (const auto it = told.find(tile); it != told.end() && it->second[1] >= it->second[0]) {
-            const std::array<int, 4> now{ a0, a1, b0, b1 };
-            a0 = std::min(a0, it->second[0]); a1 = std::max(a1, it->second[1]); b0 = std::min(b0, it->second[2]); b1 = std::max(b1, it->second[3]);
-            told[tile] = now;
-        } else told[tile] = { a0, a1, b0, b1 };
-        known = true;
+    static std::unordered_map<uint64_t, Pieces> told;
+    const region::Tile* here = nullptr;
+    for (const RegionState::Slot& sl : eng.rg_->slot) if (sl.tile && sl.tile->id == id) { here = sl.tile.get(); break; }
+    const auto before = told.find(tile);
+    if (!here && before == told.end()) {      // (nothing is known of it: all of it)
+        const glm::dvec2 c = globe::to_chart(chart, sector::centre(id));
+        regions_disc_changed(c, float(sector::radius_m(id)) + 2.0f);
+        return;
     }
-    if (!known) {
-        if (const auto it = told.find(tile); it != told.end()) {
-            a0 = it->second[0]; a1 = it->second[1]; b0 = it->second[2]; b1 = it->second[3];
-            told.erase(it);
-            known = true;
+    Pieces changed;
+    if (here) {
+        Pieces now = here->pieces;            // (measured by the worker that read it)
+        if (!here->measured) { region::Tile look; look.h = here->h; look.measure(); now = look.pieces; }
+        if (only) changed = *only;            // (changed in part: read again with a neighbour's ground in it, or without)
+        else {                                // (what was there before as well: a sculpted tile's old ground is ground that changed)
+            changed = now;
+            if (before != told.end())
+                for (const auto& p : before->second) if (std::find(changed.begin(), changed.end(), p) == changed.end()) changed.push_back(p);
         }
-    }
-    if (known) {
-        if (a1 < 0) return;                                 // (nothing in it: nothing changed)
-        const double st = double(region::kTileN - 1);
+        told[tile] = std::move(now);
+    } else { changed = std::move(before->second); told.erase(before); }
+    const double st = double(region::kTileN - 1);
+    for (const std::array<int, 4>& p : changed) {
         glm::dvec2 lo(1e30), hi(-1e30);
         for (int q = 0; q < 4; ++q) {
-            const glm::dvec2 p = sector::to_chart(chart, id, double((q & 1) ? a1 + 1 : a0 - 1) / st, double((q & 2) ? b1 + 1 : b0 - 1) / st);
-            lo = glm::min(lo, p); hi = glm::max(hi, p);
+            const glm::dvec2 at = sector::to_chart(chart, id, double((q & 1) ? p[1] + 1 : p[0] - 1) / st, double((q & 2) ? p[3] + 1 : p[2] - 1) / st);
+            lo = glm::min(lo, at); hi = glm::max(hi, at);
         }
-        c = 0.5 * (lo + hi);
-        r = float(0.5 * glm::length(hi - lo)) + 2.0f;
+        regions_disc_changed(0.5 * (lo + hi), float(0.5 * glm::length(hi - lo)) + 2.0f);
     }
+}
+void TerrainDataSys::regions_disc_changed(glm::dvec2 c, float r) {
+    const globe::Chart& chart = globe::current();
     regions_box_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);
     rockf::cliff_ground_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);      // the cliff walls there (rock_cliffs.cpp)
     // the ground the grass stands on (veg_stream.cpp): at once under a hole close by; the grass stands until the new ground is
@@ -699,7 +698,10 @@ void TerrainDataSys::regions_box_changed(float x0, float z0, float x1, float z1)
             if (hit) it = eng.tp_->bounds.erase(it); else ++it;
         }
     }
-    terrain_bake_redraw(x0, z0, x1, z1);
+    // (further than 400 m off the ground's old picture may serve a little longer: terrain_bake.cpp `later`)
+    const glm::vec3 e = eng.player_.eye_position();
+    const float far_off = std::max({ x0 - e.x, e.x - x1, z0 - e.z, e.z - z1 });
+    terrain_bake_redraw(x0, z0, x1, z1, far_off > 400.0f);
 }
 
 // ---- Home ----

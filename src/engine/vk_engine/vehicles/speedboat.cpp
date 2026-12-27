@@ -9,6 +9,7 @@
 //   boat_net_*      a boat goes over the wire as an aircraft does (net::PlaneState, numbers from net::kBoatFirst)
 // Hooks: VIBE_TEST_BOAT=<frame>[,<boat>[,<throttle>[,<steer>[,<camera>]]]] sits in a boat and drives it; VIBE_LOG_BOAT=1.
 #include "engine/vk_engine/internal.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/pilot.h"
@@ -234,6 +235,7 @@ bool SpeedboatsSys::boat_use() {
 }
 
 void SpeedboatsSys::boat_tick(InputFrame& in, float dt) {
+    if (res::no_level()) return;      // (the boats lie at the city's jetties)
     if (!eng.speedboats_) {
         eng.speedboats_ = new SpeedboatState();
         for (int i = 0; i < kCount; ++i) {

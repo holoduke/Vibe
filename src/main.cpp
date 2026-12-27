@@ -1,5 +1,6 @@
 #include "gpu_yield.h"
 #include "engine/crash_handler.h"
+#include "engine/world_sources.h"
 #include "engine/log.h"
 #include "engine/queue_thread.h"
 #include "engine/vk_engine.h"
@@ -144,6 +145,7 @@ int main(int argc, char** argv) {
     vibe::crash::hang_watchdog();
     vibe::log::infof("Vibe startup (argc=%d)", argc);
 
+    vibe::world_sources::get();      // (where the level and its places are, before anything of them is read)
     int rc = 0;
     try {
         // A start nobody scripted is a player's: the whole monitor (engine/window.h). Test runs keep their window.

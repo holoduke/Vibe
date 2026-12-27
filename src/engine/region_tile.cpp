@@ -100,7 +100,10 @@ float sample_raw(const Tile& t, float a, float b) {
 }
 
 void Tile::measure() {
+    parts.fill(0);
     int a0 = kTileN, a1 = -1, b0 = kTileN, b1 = -1;
+    std::array<std::array<int, 4>, 256> in;      // (the box of what each part holds; its samples 0 .. 31, the last part's 0 .. 32)
+    in.fill({ kTileN, -1, kTileN, -1 });
     if (h.size() == size_t(kTileN) * kTileN)
         for (int ib = 0; ib < kTileN; ++ib) {
             const int16_t* row = h.data() + size_t(ib) * kTileN;
@@ -109,17 +112,65 @@ void Tile::measure() {
             if (l == kTileN) continue;
             while (row[e] == 0) --e;
             a0 = std::min(a0, l); a1 = std::max(a1, e); b0 = std::min(b0, ib); b1 = ib;
+            // (a sample is felt a step to every side: on a part's edge it belongs to both)
+            uint32_t bits = 0;
+            for (int p = l / 32; p < 16 && p * 32 <= e; ++p)
+                for (int ia = p * 32; ia <= p * 32 + 32; ++ia) if (row[ia]) { bits |= 1u << p; break; }
+            for (int p : { std::min(ib / 32, 15), std::max((ib - 1) / 32, 0) }) parts[size_t(p >> 1)] |= bits << ((p & 1) * 16);
+            for (int p = std::min(l / 32, 15); p < 16 && p * 32 <= e; ++p) {
+                int from = p * 32, to = p == 15 ? kTileN - 1 : from + 31;
+                while (from <= to && row[from] == 0) ++from;
+                if (from > to) continue;
+                while (row[to] == 0) --to;
+                std::array<int, 4>& q = in[size_t(std::min(ib / 32, 15) * 16 + p)];
+                q = { std::min(q[0], from), std::max(q[1], to), std::min(q[2], ib), ib };
+            }
         }
     box = { a0, a1, b0, b1 };
+    // Parts that touch are one piece.
+    pieces.clear();
+    std::array<bool, 256> done{};
+    for (int p = 0; p < 256; ++p) {
+        if (done[size_t(p)] || in[size_t(p)][1] < 0) continue;
+        std::array<int, 4> one = in[size_t(p)];
+        std::vector<int> open{ p };
+        done[size_t(p)] = true;
+        while (!open.empty()) {
+            const int o = open.back(); open.pop_back();
+            const std::array<int, 4>& q = in[size_t(o)];
+            one = { std::min(one[0], q[0]), std::max(one[1], q[1]), std::min(one[2], q[2]), std::max(one[3], q[3]) };
+            for (int j = std::max((o >> 4) - 1, 0); j <= std::min((o >> 4) + 1, 15); ++j)
+                for (int i = std::max((o & 15) - 1, 0); i <= std::min((o & 15) + 1, 15); ++i)
+                    if (const size_t n = size_t(j * 16 + i); !done[n] && in[n][1] >= 0) { done[n] = true; open.push_back(int(n)); }
+        }
+        pieces.push_back(one);
+    }
+    if (pieces.size() > kPieces) pieces.assign(1, box);
     measured = true;
 }
 
-std::array<int, 4> differs(const Tile& a, const Tile& b) {
-    if (a.unit_m != b.unit_m || a.h.size() != b.h.size()) return { 0, kTileN - 1, 0, kTileN - 1 };
+std::vector<std::array<int, 4>> differs(const Tile& a, const Tile& b) {
+    if (a.unit_m != b.unit_m || a.h.size() != b.h.size()) return { { 0, kTileN - 1, 0, kTileN - 1 } };
     Tile d(b.id);
     for (size_t i = 0; i < d.h.size(); ++i) d.h[i] = a.h[i] != b.h[i];
     d.measure();
-    return d.box;
+    return d.pieces;
+}
+
+std::vector<std::array<int, 4>> along_edges(const Tile& t, uint32_t bits) {
+    constexpr int w = int(kFade * float(kSteps)) + 1, e = kSteps - w;
+    struct Band { uint32_t bit; std::array<int, 4> at; };
+    static constexpr Band bands[] = { { kW, { 0, w, 0, kSteps } }, { kE, { e, kSteps, 0, kSteps } }, { kN, { 0, kSteps, 0, w } }, { kS, { 0, kSteps, e, kSteps } },
+                                      { kNW, { 0, w, 0, w } }, { kNE, { e, kSteps, 0, w } }, { kSW, { 0, w, e, kSteps } }, { kSE, { e, kSteps, e, kSteps } } };
+    std::vector<std::array<int, 4>> out;
+    for (const Band& b : bands) {
+        if (!(bits & b.bit)) continue;
+        for (const std::array<int, 4>& p : t.pieces) {
+            const std::array<int, 4> q{ std::max(p[0], b.at[0]), std::min(p[1], b.at[1]), std::max(p[2], b.at[2]), std::min(p[3], b.at[3]) };
+            if (q[0] <= q[1] && q[2] <= q[3]) out.push_back(q);
+        }
+    }
+    return out;
 }
 
 uint32_t level_edges(const Tile& t) {
@@ -701,9 +752,22 @@ void fill_gpu(const ActiveSet& s, GpuTable& o) {
         if (!s.slot[i].tile) continue;
         o.slot[i][0] = s.slot[i].tile->unit_m;
         o.slot[i][1] = float(s.slot[i].fade);
-        const std::array<int, 4> r = s.slot[i].tile->reach();
-        o.slot[i][2] = r[2] < r[0] ? 1023.0f * 1024.0f + 1023.0f : float(r[0] * 1024 + r[1]);
-        o.slot[i][3] = r[2] < r[0] ? 0.0f : float(r[2] * 1024 + r[3]);
+        // Its parts that hold something, and those in which a finer loaded tile does: a point in none of them has no stored ground, and the
+        // shader is done with it at the coarsest copy.
+        std::array<uint32_t, 8> parts = s.slot[i].tile->parts;
+        const sector::Id me = s.slot[i].tile->id;
+        for (int f = 0; f < kSlots; ++f) {
+            if (!s.slot[f].tile || s.slot[f].tile->id.level() <= me.level() || !sector::contains(me, s.slot[f].tile->id)) continue;
+            const sector::Id in = s.slot[f].tile->id;
+            const int down = in.level() - me.level();
+            const int oa = int(in.i() - (uint64_t(me.i()) << down)), ob = int(in.j() - (uint64_t(me.j()) << down));
+            for (int p = 0; p < 256; ++p)
+                if ((s.slot[f].tile->parts[size_t(p >> 5)] >> (p & 31)) & 1u) {
+                    const int a = (oa * 16 + (p & 15)) >> down, b = (ob * 16 + (p >> 4)) >> down;
+                    parts[size_t(b >> 1)] |= 1u << ((b & 1) * 16 + a);
+                }
+        }
+        for (int k = 0; k < 8; ++k) o.occ[2 * i + (k >> 2)][k & 3] = parts[size_t(k)];
     }
 }
 

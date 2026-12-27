@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include "game/mesh_pack.h"
 #include "engine/cache_dir.h"
+#include "engine/resource.h"
 #include <filesystem>
 #include <system_error>
 #include <string>
@@ -964,7 +965,9 @@ float stone_bridge_deck_height(glm::vec3 a, glm::vec3 b, float width, float x, f
 // the copy is read (one read) as long as both still match. A model that is made again (the
 // Blender scripts) is cooked once more. VIBE_NO_MESH_CACHE=1: always the source.
 // VIBE_LOG_MESH_COOK=1: a line per model - cooked or read, and how long.
-std::vector<MeshGroup> load_mesh_groups(const char* path) {
+std::vector<MeshGroup> load_mesh_groups(const char* name) {
+    const std::string at = res::where(name);      // (a file of the level may lie in the level's own folder: engine/resource.h)
+    const char* path = at.c_str();
     std::vector<MeshGroup> out;
     static const bool no_cache = std::getenv("VIBE_NO_MESH_CACHE") != nullptr;
     static const bool log_it = std::getenv("VIBE_LOG_MESH_COOK") != nullptr;
@@ -1039,7 +1042,7 @@ std::vector<MeshGroup> load_mesh_groups(const char* path) {
 
 bool append_church(Level& lv, glm::vec3 base) {
     std::vector<meshpack::SoupGroup> soup;
-    if (!meshpack::read_any("assets/places/chapel/church.mesh", soup)) return false;
+    if (!meshpack::read_any(res::where("asset:places/chapel/church.mesh").c_str(), soup)) return false;
     constexpr int kBrick = 1, kRoof = 13, kWood = 17, kMetal = 3;
     for (const meshpack::SoupGroup& sg : soup) {
         const int tris = int(sg.v.size() / 24);
@@ -1117,7 +1120,7 @@ struct GraveModel { std::string name; std::vector<LevelVertex> v; };
 std::vector<GraveModel> grave_models() {
     std::vector<GraveModel> models;
     std::vector<meshpack::SoupGroup> soup;
-    if (!meshpack::read_any("assets/church/graves.mesh", soup)) return models;
+    if (!meshpack::read_any(res::where("asset:church/graves.mesh").c_str(), soup)) return models;
     for (const meshpack::SoupGroup& sg : soup) {
         GraveModel m; m.name = sg.name;
         m.v.resize(sg.v.size() / 8);

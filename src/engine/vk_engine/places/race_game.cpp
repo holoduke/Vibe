@@ -294,8 +294,9 @@ void load_defs() {
     if (off()) return;
     g.T = race_track::home();
     if (!g.T) return;
-    const char* path = "assets/world/home.minigames";
-    std::ifstream f(path);
+    const std::string where = res::where("asset:world/home.minigames");
+    const char* path = where.c_str();
+    std::ifstream f(where);
     if (!f) { log::warnf("[minigame] %s missing - no mini games", path); return; }
     std::stringstream ss; ss << f.rdbuf();
     std::string err;

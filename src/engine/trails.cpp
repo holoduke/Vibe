@@ -12,7 +12,7 @@ namespace { std::vector<uint32_t> g_words; }
 const Net& home() {
     static const Net net = [] {
         Net n;
-        if (std::getenv("VIBE_NO_TRAILS")) return n;      // VIBE_NO_TRAILS=1: no walking trails
+        if (std::getenv("VIBE_NO_TRAILS") || res::no_level()) return n;      // VIBE_NO_TRAILS=1: no walking trails
         const res::Blob b = res::read(kFile);
         if (!n.load(b.bytes)) log::warnf("[trails] %s: %s - no walking trails", kFile, b.bytes.empty() ? "not found" : "not a trail network");
         if (!n.w.empty()) {

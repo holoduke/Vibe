@@ -566,7 +566,7 @@ void npc_beach_cars_set(npc::World& w) {
         float d = 0.0f;
         for (size_t i = 0; i < edge.size() && d < 120.0f; ++i) { if (i > 0) d += glm::distance(edge[i - 1], edge[i]); S.walk.push_back(edge[i]); }
     }
-    if (FILE* f = std::fopen("assets/places/shoreside/street.col", "r")) {      // (the package's sidecar: bay x y z yaw toward)
+    if (FILE* f = std::fopen(res::where("asset:places/shoreside/street.col").c_str(), "r")) {      // (the package's sidecar: bay x y z yaw toward)
         char line[256];
         while (std::fgets(line, sizeof(line), f)) {
             glm::vec3 p; float yaw = 0.0f;

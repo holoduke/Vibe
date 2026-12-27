@@ -26,6 +26,7 @@
 // lineup|climb|final> (a test's picture: the screenshot waits for that moment, the sim stands still and the
 // eye is put beside the aircraft). VIBE_TAXI_SHOT_EYE=<ahead>,<right>,<up> (that picture's eye, from the aircraft).
 // VIBE_TAXI_TIPS=<out>,<up>,<back> (where the wing tips' lamps are, model units: to try others).
+#include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/pilot.h"
@@ -122,7 +123,7 @@ void TownWorkSys::taxi_tick(float dt) {
     };
     if (!T.tried) {
         T.tried = true;
-        if (!T.net.load("assets/airfield/taxi.net", glm::vec2(A.base.x, A.base.z))) {
+        if (!T.net.load(res::where("asset:airfield/taxi.net"), glm::vec2(A.base.x, A.base.z))) {
             log::warnf("[taxi] assets/airfield/taxi.net missing - no aircraft taxi (blender -b --python tools/airfield/make_taxi.py)");
             return;
         }

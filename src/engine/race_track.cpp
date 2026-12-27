@@ -1,4 +1,5 @@
 #include "engine/race_track.h"
+#include "engine/resource.h"
 
 #include "engine/log.h"
 
@@ -419,14 +420,8 @@ const Track* home() {
     static std::once_flag once;
     std::call_once(once, [] {
         if (const char* e = std::getenv("VIBE_NO_TRACK"); e && e[0] == '1') { log::infof("[track] VIBE_NO_TRACK=1: no race track"); return; }      // VIBE_NO_TRACK=1: the home level without its dirt race track
-        std::string path = "assets/world/home.track", err;
-        for (const char* p : { "assets/world/home.track", "../assets/world/home.track",
-#ifdef VIBE_ASSET_ROOT
-                               VIBE_ASSET_ROOT "/assets/world/home.track",
-#endif
-                             })
-            if (std::ifstream(p).good()) { path = p; break; }
-        if (!std::ifstream(path).good()) return;
+        if (!res::exists("asset:world/home.track")) return;
+        std::string path = res::resolve("asset:world/home.track"), err;
         if (!load(path, T, &err)) { log::errorf("[track] %s - %s: no race track", path.c_str(), err.c_str()); return; }
         ok = true;
         log::infof("[track] %s: '%s', %zu points, %.0f m a lap, %zu features", path.c_str(), T.name.c_str(), T.pts.size(), double(T.length), T.feats.size());

@@ -288,8 +288,15 @@ void TerrainDataSys::destroy_terrain_bake() {
 void TerrainDataSys::terrain_bake_invalidate() { if (eng.tb_) eng.tb_->height_dirty = true; }
 // The ground inside a box changed (a region's height tile: regions.cpp): only that part of the
 // pictures is drawn again.
-void TerrainDataSys::terrain_bake_redraw(float x0, float z0, float x1, float z1) {
-    if (eng.tb_ && eng.tb_->redo_boxes.size() < 64) eng.tb_->redo_boxes.push_back(glm::vec4(x0, z0, x1, z1));
+void TerrainDataSys::terrain_bake_redraw(float x0, float z0, float x1, float z1, bool later) {
+    static const bool kLater = [] { const char* e = std::getenv("VIBE_BAKE_LATER"); return !e || std::atoi(e) != 0; }();      // VIBE_BAKE_LATER=0: far ground that changed is drawn at once, as near ground is
+    if (eng.tb_ && later && kLater) {
+        const glm::vec4 b(x0, z0, x1, z1);
+        for (auto& q : eng.tb_->later)
+            if (q.box.x <= b.x && q.box.y <= b.y && q.box.z >= b.z && q.box.w >= b.w) { q.levels = ~0u; return; }
+        if (eng.tb_->later.size() < 1024) { eng.tb_->later.push_back({ b, ~0u }); return; }
+    }
+    if (eng.tb_ && eng.tb_->redo_boxes.size() < 256) eng.tb_->redo_boxes.push_back(glm::vec4(x0, z0, x1, z1));
     else if (eng.tb_) eng.tb_->height_dirty = true;
 }
 
@@ -433,7 +440,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         if (S.sig_still < 20) return;
         S.sig_baked = S.sig;
         for (auto& lv : S.level) lv = {};
-        S.redo_boxes.clear();                                 // (everything is drawn again anyway)
+        S.redo_boxes.clear(); S.later.clear();                // (everything is drawn again anyway)
     }
     // Level 0 is made for the distance at which one of its texels is one pixel (never further
     // than its window allows: 3.2 m).
@@ -529,7 +536,32 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
             lv.c = c;
         }
     }
-    const int spare = bake_tiles::schedule(updates, std::span(S.level, size_t(S.levels)), S.want_min, T, flying);
+    int spare = bake_tiles::schedule(updates, std::span(S.level, size_t(S.levels)), S.want_min, T, flying);
+    // FAR GROUND THAT CHANGED (terrain_bake_redraw `later`), coarsest level first, half a tile's worth a frame. A level that is being filled
+    // is told too: its tiles that are whole already hold the old ground.
+    if (!S.later.empty() && spare > 0) {
+        int left = T * T / 2;
+        for (int l = S.levels - 1; l >= 0 && left > 0; --l) {
+            const TerrainBakeState::Level& lv = S.level[l];
+            const bool drawn_whole = l < S.want_min || lv.full_redraw();
+            const double texel = double(TerrainBakeState::kTexel0) * double(1 << l);
+            const glm::ivec2 w0 = lv.c - H;
+            for (TerrainBakeState::Later& q : S.later) {
+                if (!(q.levels & (1u << l))) continue;
+                if (left <= 0) break;
+                q.levels &= ~(1u << l);
+                if (drawn_whole) continue;
+                const int x0 = std::max(int(std::floor(double(q.box.x) / texel)), w0.x), x1 = std::min(int(std::ceil(double(q.box.z) / texel)), w0.x + N);
+                const int z0 = std::max(int(std::floor(double(q.box.y) / texel)), w0.y), z1 = std::min(int(std::ceil(double(q.box.w) / texel)), w0.y + N);
+                if (x1 <= x0 || z1 <= z0) continue;
+                add_world(l, x0, x1, z0, z1);
+                left -= (x1 - x0) * (z1 - z0) + 1024;      // (a small box is not free)
+                spare = 0;
+            }
+        }
+        const uint32_t all = (1u << S.levels) - 1u;
+        std::erase_if(S.later, [&](const TerrainBakeState::Later& q) { return (q.levels & all) == 0u; });
+    }
     // A LEVEL WHOSE OCTAVES CHANGED WITH THE CAMERA'S HEIGHT (engine/bake_octaves.h; 2026-12-07): drawn again in place, a
     // tile a frame, and read all the while (VIBE_BAKE_K_STEPS=1: the old way, the hash).
     if (!std::getenv("VIBE_BAKE_K_STEPS"))
@@ -559,6 +591,8 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
     static const bool kFillRead = [] { const char* e = std::getenv("VIBE_BAKE_FILL_READ"); return !e || std::atoi(e) != 0; }();
     S.filling = kFillRead && !S.ready && le < S.levels;
     S.lmin = le;
+    ++S.unread_frames;
+    for (int l = S.want_min; l < le; ++l) ++S.unread[l];
     S.texels_frame = updates.texels();
     if (rects.empty()) return;
 
@@ -680,6 +714,8 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
             log::infof("[terrain-bake] 60 drawing frames to frame %llu: k texels by level %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu; first level wanted %d (speed %d, flying %d), %.0f m/s",
                        static_cast<unsigned long long>(eng.frame_number_), acc[0] / 1000, acc[1] / 1000, acc[2] / 1000, acc[3] / 1000, acc[4] / 1000, acc[5] / 1000, acc[6] / 1000, acc[7] / 1000, acc[8] / 1000, acc[9] / 1000,
                        S.want_min, S.speed_min, S.fly_min, double(S.speed));
+            log::infof("[terrain-bake] unread so far, frames of %u by level: %u %u %u %u %u %u %u %u %u %u %u %u; %zu boxes wait", S.unread_frames, S.unread[0], S.unread[1], S.unread[2],
+                       S.unread[3], S.unread[4], S.unread[5], S.unread[6], S.unread[7], S.unread[8], S.unread[9], S.unread[10], S.unread[11], S.later.size());
             for (uint64_t& a : acc) a = 0;
             acc_n = 0;
         }

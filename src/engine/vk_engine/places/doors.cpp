@@ -158,7 +158,7 @@ void DoorsSys::wdoor_tick(float dt) {
     if (!W.set_up) {
         W.set_up = true;
         // THE KIT
-        if (FILE* f = std::fopen("assets/doors/kit.txt", "r")) {
+        if (FILE* f = std::fopen(res::where("asset:doors/kit.txt").c_str(), "r")) {
             char line[256], nm[64]; float w, h, t;
             while (std::fgets(line, sizeof(line), f))
                 if (std::sscanf(line, "design %63s %f %f %f", nm, &w, &h, &t) == 4)
@@ -269,7 +269,7 @@ void DoorsSys::wdoor_tick(float dt) {
         total += hang_package(nullptr);
         {   // (what is not a package: kCastleDoors above)
             int n = 0;
-            n = read(kCastleDoors, "castle_keep", 0, false, 0, places::home().origin("castle_keep", glm::vec3(0.0f)));
+            n = read(res::where(kCastleDoors), "castle_keep", 0, false, 0, places::home().origin("castle_keep", glm::vec3(0.0f)));
             if (n) log::infof("[doors] %s: %d doors", kCastleDoors, n);
             total += n;
         }

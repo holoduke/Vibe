@@ -3,6 +3,7 @@
 #include "engine/vk_engine.h"
 #include "engine/region_tile.h"
 #include <array>
+#include <vector>
 
 namespace vibe {
 
@@ -32,14 +33,15 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     void update_terrain_bake(VkCommandBuffer cmd);      // draw what is missing of the pictures (before the world pass)
     void terrain_bake_signature(const struct SceneUBO& d);      // hash what the material depends on (update_scene_ubo)
     void terrain_bake_invalidate();      // the ground itself was changed
-    void terrain_bake_redraw(float x0, float z0, float x1, float z1);      // ... inside this box only (chart x, z)
+    void terrain_bake_redraw(float x0, float z0, float x1, float z1, bool later = false);      // ... inside this box only (chart x, z); later: the old picture serves until there is time
     void init_regions();      // the tiles' array texture and the shaders' table
     void destroy_regions();
     void regions_update();      // once a frame: what is in reach, read / free, the loaded set
     void regions_stage_table();      // the changed table -> the frame's upload ring (draw(), before the flush)
     void record_region_uploads(VkCommandBuffer cmd, uint32_t slot);      // a read or edited tile -> its layer
     void ground_guest(region::Guest g);      // a place's own ground (place.pkg `heights`) joins the stored ground; again: replaced; without tiles: taken away
-    void regions_ground_changed(uint64_t tile, const std::array<int, 4>* only = nullptr);      // tell what stands on the ground under that tile (sector::Id::v)
+    void regions_disc_changed(glm::dvec2 c, float r);      // ... under a disc (chart x, z)
+    void regions_ground_changed(uint64_t tile, const std::vector<std::array<int, 4>>* only = nullptr);      // tell what stands on the ground under that tile (sector::Id::v)
     void regions_box_changed(float x0, float z0, float x1, float z1);      // ... the cheap part of it, inside a box
     const std::vector<float>& regions_home_heights(std::vector<float>& buf) const;      // home's heightmap + the tiles over it
     void regions_refresh_home();

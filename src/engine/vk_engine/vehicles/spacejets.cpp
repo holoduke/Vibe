@@ -6,6 +6,7 @@
 // landing, taxi) are airfield.cpp's; they are SpacejetFlights flown by that file in JetMode::Base.
 // Split out of props.cpp (2026-11-27 review).
 #include "engine/vk_engine/internal.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/pilot.h"
@@ -181,6 +182,7 @@ glm::vec3 rotate_axis(const glm::vec3& v, const glm::vec3& axis, float a) {
 }  // namespace
 
 void RocketSys::tick_spacejet(float dt) {
+    if (res::no_level()) return;      // (the airfield's, the castle's and the city's air traffic: none of it without them)
     // Test hook: VIBE_TEST_BLAST=x,z,frame fires a crash-sized ground blast.
     {
         static float bx = 0.0f, bz = 0.0f; static int bf = -1;

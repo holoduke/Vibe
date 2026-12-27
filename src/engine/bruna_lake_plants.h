@@ -12,6 +12,7 @@ inline glm::vec2 bank_radius(float turn) {
 }
 
 inline void plants(int arc, float datum, std::vector<ScatterInstance>* per, river_rule::Counts& counts) {
+    if (!there()) return;
     const float wl=datum+brunaLakeRise;
     const auto bed=[](float x,float z){return sample(x,z).height;};
     const auto blocked=[](float x,float z,bool) {

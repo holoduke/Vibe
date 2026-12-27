@@ -40,8 +40,9 @@ struct RegionWin {
 layout(std140, set = 0, binding = 49) uniform RegionTiles {
     vec4      head;                     // x: tiles loaded; yz: the bounding circle's centre; w: its radius
     RegionWin win[2];
-    vec4      slot[kRegionSlots];       // x: metres per unit, y: the fade bits, z w: the box its ground lies in, steps (a * 1024 + b: from, to)
+    vec4      slot[kRegionSlots];       // x: metres per unit, y: the fade bits
     uvec4     map[2 * kRegionLevels * 16];      // per window and level: a byte a cell (0 none, else slot + 1)
+    uvec4     occ[2 * kRegionSlots];            // per slot: a bit for each of its 16 x 16 parts in which it or a finer tile holds something
 } u_region;
 layout(set = 0, binding = 50) uniform sampler2DArray u_region_h;        // R16_SNORM, 513 x 513 a layer
 
@@ -100,11 +101,10 @@ float region_delta(vec2 wp) {
             uint s = (u_region.map[(k * kRegionLevels + l) * 16 + (c >> 4)][(c >> 2) & 3] >> uint((c & 3) * 8)) & 255u;
             if (s == 0u) continue;
             vec2 ab = lc - vec2(ci);
+            uvec2 part = uvec2(ab * 16.0);
+            bool inside = ((u_region.occ[2u * (s - 1u) + (part.y >> 3)][(part.y >> 1) & 3u] >> ((part.y & 1u) * 16u + part.x)) & 1u) != 0u;
+            if (!inside && h == 0.0) return 0.0;        // (nothing here, nor in a finer tile: most of the land, at its first look)
             vec4 sl = u_region.slot[s - 1u];
-            uvec2 bx = uvec2(sl.zw + 0.5);
-            vec2 x = ab * kRegionSteps;
-            bool inside = all(greaterThanEqual(x, vec2(bx.x >> 10, bx.x & 1023u))) && all(lessThanEqual(x, vec2(bx.y >> 10, bx.y & 1023u)));
-            if (!inside && h == 0.0) continue;          // (most of a wide copy: no fetch, no mask)
             float v = inside ? region_raw(int(s) - 1, sl.x, ab) : 0.0;
             h += (v - h) * region_mask(ab, uint(sl.y + 0.5));
         }

@@ -50,13 +50,13 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[kTextureCount];
 layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "bruna_lake.glsl"
 #include "sky_light.glsl"       // the sky's light on a surface: ONE source for every lit shader
 #include "volcanic_rock.glsl"
 
 #include "rock_sdf.glsl"
 #include "ground_fx.glsl"      // (VIBE_TEST_DEBRIS: gfx.lsd_fade.z)
 #include "water_course.glsl"   // the stream's surface (wc_stream_surface)
-#include "bruna_lake.glsl"
 #include "shore_wet.glsl"      // materials at the water: a stone at the waterline is wet, weed on its top under water
 #include "shore_tidal.glsl"    // the tidal zone on stones by the sea (sw_tidal)
 #include "heath_cards_cut.glsl"   // the heath's cards: the cut that keeps a mip's cover (written by tools/foliage/make_heath_cards.py)

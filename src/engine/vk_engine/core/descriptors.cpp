@@ -12,6 +12,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
+#include "../../../../shaders/bruna_lake.glsl"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/water.h"
@@ -1472,7 +1473,7 @@ void VulkanEngine::update_scene_ubo() {
     {
         const globe::Chart& gc = globe::current();
         data.globe_frame = glm::mat4(glm::mat3(gc.F));
-        data.globe_info = glm::vec4(gc.home ? 0.0f : 1.0f, float(gc.ox()), sys<PlantsSys>().wv_nf_ok() ? 1.0f : 0.0f,
+        data.globe_info = glm::vec4(!gc.home ? 1.0f : volcano::lake::there() ? 0.0f : -1.0f, float(gc.ox()), sys<PlantsSys>().wv_nf_ok() ? 1.0f : 0.0f,
                                     // VIBE_RM_SKIP=<bits>: leave sections of the terrain shader out, to measure them (terrain_raymarch.frag RMDBG)
                                     float(((prof_rm_skip_ & ~268435456) | shade_rm_skip_ | (rt_.terrain_rm_skip & (128 | 1024 | 32768))) | []{ static const char* e = std::getenv("VIBE_RM_SKIP"); return e ? std::atoi(e) : 0; }()));
         int32_t cells[globe::kOctaves][4]; float fracs[globe::kOctaves][4];

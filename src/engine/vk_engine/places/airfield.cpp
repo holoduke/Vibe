@@ -908,7 +908,7 @@ void AirfieldSys::airfield_jet_parts_make() {
         p.part = one[0];
         A.gear.push_back(p);
     }
-    if (FILE* fp = std::fopen("assets/airfield/jetgear.txt", "r")) {
+    if (FILE* fp = std::fopen(res::where("asset:airfield/jetgear.txt").c_str(), "r")) {
         char line[200];
         while (std::fgets(line, sizeof(line), fp)) {
             int li = 0; glm::vec3 c; float r = 0.0f;

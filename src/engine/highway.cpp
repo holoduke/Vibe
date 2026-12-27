@@ -1747,6 +1747,13 @@ static constexpr const char* kOwnBake = "cache:home.roadnet";
 void build(float water_level) {
     std::lock_guard<std::mutex> lk(g_build_mutex);
     if (g_ready.load()) return;
+    if (res::no_level()) {      // (the planet alone: no roads, and nothing to search them between)
+        read_state(g_pristine); g_grid.clear(); g_road_defs.clear();
+        g_source = "no level";
+        log::infof("[highway] no level: no roads");
+        g_ready.store(true, std::memory_order_release);
+        return;
+    }
     const char* use = std::getenv("VIBE_ROAD_BAKE");          // VIBE_ROAD_BAKE=0: the road network is always searched, the baked file (assets/world/home.roadnet) is not read
     const bool verify = std::getenv("VIBE_ROAD_BAKE_VERIFY") != nullptr;      // VIBE_ROAD_BAKE_VERIFY=1: the roads are searched (timed), then read from the baked file as usual (timed) and the two states compared bit for bit in the log; the game goes on with the file's
     const bool outside = !world_sources::get().folders.empty() || !world_sources::get().remote.empty();
@@ -3174,7 +3181,10 @@ float course_length() {
 int line_count() { return ready() ? (g_road_count >= 0 ? g_road_count : int(g_lines.size())) : 0; }
 void track_lines(int& loop, int& access) { loop = ready() ? g_track_loop : -1; access = ready() ? g_track_access : -1; }
 int track_pit_line() { return ready() ? g_track_pit : -1; }
-const std::vector<glm::vec3>& line_points(int line) { return g_lines[size_t(line)].p; }
+const std::vector<glm::vec3>& line_points(int line) {
+    static const std::vector<glm::vec3> none;      // (no such line: a world without roads asks for line 0 too)
+    return size_t(line) < g_lines.size() ? g_lines[size_t(line)].p : none;
+}
 
 glm::vec4 tightest_bend() { return g_tightest; }
 

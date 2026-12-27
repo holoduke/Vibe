@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1468 hooks.
+1470 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -42,6 +42,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_BAKE_FILL_READ` | `engine/vk_engine/terrain/terrain_bake.cpp` | it, for two seconds at twice the frame's cost). VIBE_BAKE_FILL_READ=0: as before. | 2026-12-24: where the frame goes now, and what was changed |
 | `VIBE_BAKE_FLY_RATE` | `engine/vk_engine/terrain/terrain_bake.cpp` | VIBE_BAKE_FLY_RATE=<texels a second>: what the baked ground's strips may cost in the air (0: every level kept, as before 2026-12-11) | Defects of the picture tour, second half (2026-12-10, agent "tourB") |
 | `VIBE_BAKE_K_STEPS` | `engine/vk_engine/terrain/terrain_bake.cpp` | VIBE_BAKE_K_STEPS=1: the camera's height factor in the hash in 11 steps, every step all ten levels made again (before 2026-12-07) | 4. Frame time |
+| `VIBE_BAKE_LATER` | (not committed yet) `engine/vk_engine/terrain/terrain_bake.cpp` | VIBE_BAKE_LATER=0: far ground that changed is drawn at once, as near ground is |  |
 | `VIBE_BAR_COUNTER_BOARD` | `engine/vk_engine/npc_world.cpp` | VIBE_BAR_COUNTER_BOARD=1: the bar keeper's counter is a 6 cm board for the limb guard, as before 2026-12-10 (to compare) | Leftovers: the bartender's brows and smile, long sleeves, out of a high cab, a talker's elbow, the keeper's wrists (2026-12-10, agent "left") |
 | `VIBE_BENCH_PLACES` | `engine/place_index.h` | VIBE_BENCH_PLACES=<n>[,<km>]: n made-up place packages scattered over a square of <km> km (60) round home - index records, slots and ground shapes without mo... | Step 2: nothing far away costs at start-up; packages are found by coordinates |
 | `VIBE_BLAS_PER_PART` | `engine/vk_engine/places/castle_mesh.cpp` | VIBE_BLAS_PER_PART=1: one submit per part, as before (to compare). | Frame time round, 2026-12-08 (agent "fps1"): where a frame goes per scene, the trees, two kinds of hitch |
@@ -219,6 +220,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LAWN_RM` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_LEAF_SHADE_OLD` | `engine/vk_engine/render/light_port.cpp` |  | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
 | `VIBE_LENS_LOWRES` | `engine/vk_engine/render/glass.cpp` |  | Breakable glass, and the lenses of the sights (2026-11-26) |
+| `VIBE_LEVEL` | (not committed yet) `engine/world_sources.cpp` | VIBE_LEVEL=<folder>/none: where the hand-made level (the city) is, or none: the planet alone (engine/resource.h THE LEVEL) | The level: the city as a part of its own (2026-12-27, being built) |
 | `VIBE_LIGHTS_EXACT` | `engine/vk_engine/render/lights.cpp` |  | The bounce-light cache: who traces, and why (2026-12-03, third look) |
 | `VIBE_LIGHTS_NO_CARS` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_LIGHTS_NO_PAD` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
@@ -336,7 +338,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_LIMBS` | `engine/vk_engine/people/limb_guard.cpp` | VIBE_LOG_LIMBS=1: the limb guard's cost and work, every 600 frames | Shoulders, and no limb inside a body or what it touches (2026-12-07, agent "limbs") |
 | `VIBE_LOG_LOADER` | `engine/vk_engine/loader_early.cpp` | VIBE_LOG_LOADER=1: a log line for every picture that comes on | The loading screen (2026-12-03) |
 | `VIBE_LOG_LOD_AUDIT` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_LOG_LOD_AUDIT=1: every 1200 frames, per building / list: parts, levels, triangles whole and coarsest, far-card candidates | World sound and live engines (2026-11-30) |
-| `VIBE_LOG_LOGIC` | (not committed yet) `engine/vk_engine/places/sector_events.cpp` | VIBE_LOG_LOGIC=1: what the places' rules ask for, and every 600 frames what running them costs | Logic: what happens in a place |
+| `VIBE_LOG_LOGIC` | `engine/vk_engine/places/sector_events.cpp` | VIBE_LOG_LOGIC=1: what the places' rules ask for, and every 600 frames what running them costs | Logic: what happens in a place |
 | `VIBE_LOG_LOOK` | `engine/vk_engine/game_loop_test.cpp` | VIBE_LOG_LOOK=<metres>: the spacing of the grid of ground heights; 20 m when it is just set | The station's shop: a new interior and its people (2026-12-26) |
 | `VIBE_LOG_LP` | `engine/vk_engine/render/light_port.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_LOG_LYING` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_LYING=1: who lies on a sunbed or a towel near the eye, every 300 frames - the elbows and wrists after each step of the drawn pose, in the bed's fram... | People: the plate at the neck, flickering skin, lying down (2026-12-06, night) |
@@ -409,7 +411,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_SEA_GRID` | `engine/vk_engine/water/water_grid.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_LOG_SEA_LIFE` | `engine/vk_engine/nature/plant_gpu.cpp` |  | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
 | `VIBE_LOG_SEA_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
-| `VIBE_LOG_SECTORS` | (not committed yet) `engine/vk_engine/places/sectors.cpp` | VIBE_LOG_SECTORS=1: every round of the sectors' plan: how many sectors, how long on its worker | Sectors: a planet filled by rule and by anybody (2026-12-27) |
+| `VIBE_LOG_SECTORS` | `engine/vk_engine/places/sectors.cpp` | VIBE_LOG_SECTORS=1: every round of the sectors' plan: how many sectors, how long on its worker | Sectors: a planet filled by rule and by anybody (2026-12-27) |
 | `VIBE_LOG_SECURITY` | `engine/vk_engine/people/security_world.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_SHADOW_CACHE` | `engine/vk_engine/render/sun_shadow.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_LOG_SHADOW_CUT` | `engine/vk_engine/render/sun_shadow.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
@@ -1020,7 +1022,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_SCATTER_HILL_OCCL` | `engine/vk_engine/render/world_render.cpp` | VIBE_SCATTER_HILL_OCCL=1: plant cells behind a hill left out again (the old CPU test) | World sound and live engines (2026-11-30) |
 | `VIBE_SEA_GRID_PX` | `engine/vk_engine/water/water_grid.cpp` | grid cell, pixels (2026-11-28: 8 -> 4, the crests were flat facets, "blocky waves"; 2026-12-01: 4 -> 2 - a steep wave's face seen from the front was still fa... |  |
 | `VIBE_SEA_GRID_STRIP` | `engine/vk_engine/water/water_grid.cpp` | VIBE_SEA_GRID_STRIP=0: the list of six vertices a cell, as before 2026-12-05 (strips are the default) | The renderer round of 2026-12-04: measured first, then three fixes |
-| `VIBE_SECTORS` | (not committed yet) `engine/vk_engine/places/sectors.cpp` | VIBE_SECTORS=0: no sectors - neither the register's places nor the planet's own villages; 1: only the register's | Sectors: a planet filled by rule and by anybody (2026-12-27) |
+| `VIBE_SECTORS` | `engine/vk_engine/places/sectors.cpp` | VIBE_SECTORS=0: no sectors - neither the register's places nor the planet's own villages; 1: only the register's | Sectors: a planet filled by rule and by anybody (2026-12-27) |
 | `VIBE_SECURITY_CAM` | `engine/vk_engine/people/security_world.cpp` | VIBE_SECURITY_CAM=1: the eye by the first unit at a scene; =<s1>[,<s2>..]: pictures of its officer that long after | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_SERIAL_FRAMES` | `engine/vk_engine/render/frame.cpp` |  |  |
 | `VIBE_SHADER_OVERRIDE_DIR` | `engine/vk_pipelines.cpp` |  | First start: shaders compile while you play |
@@ -1322,7 +1324,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_REALTIME` | `engine/vk_engine.cpp`, `engine/vk_engine/player/mbricks_player.cpp` |  | `src/engine/vk_engine/` by topic |
 | `VIBE_TEST_REC` | `engine/video_rec.cpp` | VIBE_TEST_REC="<frame>:f6,<seconds>s:f7,...": the movie recorder's keys at those frames / seconds after the first frame (F6 record / continue, F7 pause / save) | Movie recorder (F6 / F7, 2026-12-14, agent "rec") |
 | `VIBE_TEST_REGIONAL` | `engine/vk_engine/people/taxi_world.cpp` |  | Airfield departure hall |
-| `VIBE_TEST_REGISTER` | (not committed yet) `engine/vk_engine/places/sectors.cpp` | VIBE_TEST_REGISTER=<folder / URL>: one more register of sectors, as a `register` line of world_sources.txt |  |
+| `VIBE_TEST_REGISTER` | `engine/vk_engine/places/sectors.cpp` | VIBE_TEST_REGISTER=<folder / URL>: one more register of sectors, as a `register` line of world_sources.txt |  |
 | `VIBE_TEST_RELOAD_SHOTS` | `engine/vk_engine/player_body.cpp` |  | Gunfire's look and reloading (2026-12-13, agent "gunfx") |
 | `VIBE_TEST_RESIT` | `npc/npc_people.cpp` | VIBE_TEST_RESIT=<s>: people on seats get up after <s> seconds and sit straight down again on the same seat (captures) | The clip audit and the cook's clean-ups (2026-12-08, agent "animpol") |
 | `VIBE_TEST_RESI_WALK` | `engine/vk_engine/places/residential.cpp` |  | World sound and live engines (2026-11-30) |

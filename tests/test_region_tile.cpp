@@ -69,10 +69,9 @@ float shader_delta(const region::GpuTable& T, const region::ActiveSet& S, glm::v
             // (the texture holds the tile's samples; the CPU's tile is that texture)
             region::Tile unit = *S.slot[s - 1].tile;
             unit.unit_m = T.slot[s - 1][0];
-            const uint32_t from = uint32_t(T.slot[s - 1][2] + 0.5f), to = uint32_t(T.slot[s - 1][3] + 0.5f);
-            const glm::vec2 x = ab * float(region::kTileN - 1);
-            const bool inside = x.x >= float(from >> 10) && x.y >= float(from & 1023u) && x.x <= float(to >> 10) && x.y <= float(to & 1023u);
-            if (!inside && h == 0.0f) continue;
+            const glm::uvec2 part(ab * 16.0f);
+            const bool inside = ((T.occ[2 * (s - 1) + (part.y >> 3)][(part.y >> 1) & 3u] >> ((part.y & 1u) * 16 + part.x)) & 1u) != 0;
+            if (!inside && h == 0.0f) return 0.0f;
             const float v = inside ? region::sample_raw(unit, ab.x, ab.y) : 0.0f;
             h += (v - h) * region::edge_mask(ab.x, ab.y, uint32_t(T.slot[s - 1][1] + 0.5f));
         }
@@ -345,8 +344,8 @@ TEST_CASE("height tiles: the CPU's ground, the shader's series and the exact map
 }
 
 TEST_CASE("height tiles: the table the shader reads is the size its block declares") {
-    // shaders/region_tiles.glsl: head (1 vec4) + 2 windows of 5 + 2 x levels vec4 + 32 slots + 2 x levels x 16 uvec4.
-    CHECK(sizeof(region::GpuTable) == 16u * (1 + 2 * (5 + 2 * region::kLevels) + region::kSlots + 2 * region::kLevels * 16));
+    // shaders/region_tiles.glsl: head (1 vec4) + 2 windows of 5 + 2 x levels vec4 + 32 slots + 2 x levels x 16 uvec4 + 2 a slot.
+    CHECK(sizeof(region::GpuTable) == 16u * (1 + 2 * (5 + 2 * region::kLevels) + region::kSlots + 2 * region::kLevels * 16 + 2 * region::kSlots));
     CHECK(region::kWin * region::kWin / 16 == 16);
 }
 

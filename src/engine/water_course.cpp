@@ -1,6 +1,7 @@
 // Water above the sea: courses with their own surface height (water_course.h; GPU twin
 // shaders/water_course.glsl - keep the two in step).
 #include "engine/water_course.h"
+#include "engine/resource.h"
 #include "engine/globe.h"
 #include "engine/log.h"
 
@@ -687,7 +688,7 @@ struct RiverFile { Course c; std::string text; };
 const RiverFile& river_file() {
     static const RiverFile F = [] {
         RiverFile f;
-        std::ifstream in("assets/world/home.streams", std::ios::binary);
+        std::ifstream in(res::where("asset:world/home.streams"), std::ios::binary);
         const std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         for (const CourseDef& D : parse_courses(all)) {
             if (D.given.empty()) continue;

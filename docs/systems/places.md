@@ -831,7 +831,12 @@ either, and the longest ones are the change of chart in both. An arrival: 20 ms 
 thread. What was made for that:
 - a thing that moves (a door) changes its own box and the physics cell it lies in (`static_edit_box`), not the whole set of 20,000 boxes with everything made from it;
 - the grass round the player is baked again only when a cut or a lawn within 700 m changed, and the old one stands until then (`wv_nf_refresh`);
-- a file named `pkg:<kit>/..` is the game's own and never asked of the host.
+- a file named `pkg:<kit>/..` is the game's own and never asked of the host;
+- **ground of its own** (200 villages, each on hills of its own, the same flight: mean **7.20 ms, with none 7.08**; on the card 0.05 ms, of
+  which the drawing of the hills themselves is most). It was 0.30 ms on the card until: only what differs is told, in its connected pieces
+  (`region::Tile::pieces`, `along_edges`), not the box round them; a look-up stops at the first copy whose sixteenth holds nothing
+  (`Tile::parts`, `GpuTable::occ`); and far ground that changed is read as it was until there is a moment to draw it
+  (`terrain_bake_redraw(.., later)`: before, a whole far level of the ground's pictures went unread and everything out there was worked out per pixel).
 
 For who hosts one: [hosting-a-sector.md](hosting-a-sector.md). `VIBE_SECTORS=0` none, `=1` only the register's; `VIBE_LOG_SECTORS=1` every round.
 Tests: `[sector]`.
@@ -850,6 +855,24 @@ within their `wake` of the player. The game announces, the place listens; the pl
 - **The range's scored minute** (`assets/places/gallery/gallery.logic`) is such a file: the panels' damage stays the game's, what a hit is worth is the file's
   (`shot_struck`). **The old mill** (`assets/sectors/old-mill`) is a whole place of files only.
 - In multiplayer each machine runs the rules for its own player.
+
+## The level: the city as a part of its own (2026-12-27, being built)
+
+The owner: "can we put all our city in a separate location, all stuff, all logic, so we can load it and theoretically hot-swap it; it is fine if it is
+compiled code", "the storyline must be inside that package", "graphics must still be the same, no degradation". The engine is then a planet, and the
+city one of the things on it. In steps, the game working after each:
+
+1. **The game starts without it** (done; `VIBE_LEVEL=none`, or `level none` in `world_sources.txt`): no roads, no places, no people, no volcano (its survey
+   is the level's); the land, the weather, the water and the villages by rule are there. A system that places something of the city asks
+   `res::no_level()` first.
+2. **Its data lies in one folder**: `world/` (the level's files), `places/`, `story/`. `level <folder>` says which; "" is `assets/`, as shipped.
+   A file of the level is asked for by its old name (`asset:world/home.places`) and `res::where` says where it is (`engine/resource.h` THE LEVEL):
+   read a level file through `res::`, never by a path of your own.
+3. Its logic in a library of its own, place by place, the storyline included.
+4. Roads that come and go, then a swap while the game runs.
+
+**Before and after every step**: `bash tools/dev/city_ref.sh make <name>` (30 fixed pictures of the city, and the frame times of a minute along the coast),
+`city_ref.sh cmp <before> <after> <again>`. A step that changes a picture or costs a frame does not go in.
 
 ## Sites: the hand-made places (2026-11-22)
 

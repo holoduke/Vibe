@@ -156,11 +156,37 @@ TEST_CASE("height tiles: outside the box of what they hold nothing is read, and 
         there += ha != 0.0f;
     }
     CHECK(there > 1000);
+    // fading differently: nothing changes but along those edges
+    region::ActiveSet f = b;
+    for (uint32_t bits : { uint32_t(region::kW), uint32_t(region::kE | region::kN), uint32_t(region::kS | region::kNW), uint32_t(region::kNE | region::kSW | region::kSE) }) {
+        region::Tile full(b.slot[0].tile->id);
+        for (int i = 0; i < region::kTileN; ++i) for (int j = 0; j < region::kTileN; ++j) full.at(i, j) = 100;
+        full.measure();
+        f.slot[0].tile = std::make_shared<region::Tile>(full);
+        const auto rim = region::along_edges(full, bits);
+        CHECK(!rim.empty());
+        for (int i = 0; i <= 256; ++i) for (int j = 0; j <= 256; ++j) {
+            const float x = float(i) / 256.0f, y = float(j) / 256.0f;
+            if (region::edge_mask(x, y, 0) == region::edge_mask(x, y, bits)) continue;
+            bool in = false;
+            for (const auto& q : rim) in = in || (i * 2 >= q[0] && i * 2 <= q[1] && j * 2 >= q[2] && j * 2 <= q[3]);
+            if (!in) FAIL("bits " << bits << " at " << i << " " << j);
+        }
+    }
+    CHECK(region::along_edges(region::Tile(b.slot[0].tile->id), region::kW).size() == 1);      // (not looked at yet: all of it)
     // what differs between two tiles
     region::Tile p(b.slot[0].tile->id), q(p.id);
-    CHECK(region::differs(p, q)[1] < region::differs(p, q)[0]);
+    CHECK(region::differs(p, q).empty());
     q.at(100, 7) = 5; q.at(90, 300) = -5;
-    CHECK(region::differs(p, q) == std::array<int, 4>{ 90, 100, 7, 300 });
+    using Pieces = std::vector<std::array<int, 4>>;
+    CHECK(region::differs(p, q) == Pieces{ { 100, 100, 7, 7 }, { 90, 90, 300, 300 } });
+    q.at(120, 40) = 1;      // (a part that touches the first one's: one piece)
+    CHECK(region::differs(p, q) == Pieces{ { 100, 120, 7, 40 }, { 90, 90, 300, 300 } });
+    q.at(120, 40) = 0;
     q.measure(); CHECK(q.reach() == std::array<int, 4>{ 89, 6, 101, 301 });
-    p.measure(); CHECK(p.reach()[2] < p.reach()[0]);
+    CHECK(q.pieces == Pieces{ { 100, 100, 7, 7 }, { 90, 90, 300, 300 } });
+    p.measure(); CHECK(p.reach()[2] < p.reach()[0]); CHECK(p.pieces.empty());
+    for (int k = 0; k < 8; ++k) for (int j = 0; j < 8; ++j) q.at(k * 64 + 8, j * 64 + 8) = 1;      // (sixty-four of them: told as one)
+    q.measure(); CHECK(q.pieces == Pieces{ q.box });
+    q.whole(); CHECK(q.pieces == Pieces{ { 0, region::kTileN - 1, 0, region::kTileN - 1 } });
 }

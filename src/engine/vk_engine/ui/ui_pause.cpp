@@ -20,6 +20,7 @@
 // The world stands still behind it alone, and goes on in a multiplayer session (vk_engine.cpp world_runs).
 //
 // Hook: VIBE_TEST_MENU=<page>[:<entry>] (menu_keys below).
+#include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/combat.h"
@@ -134,8 +135,10 @@ static void spots_read() {
     PauseState& G = g_pm;
     if (G.spots_read) return;
     G.spots_read = true;
-    const char* path = "assets/world/home.travel";
-    std::ifstream f(path, std::ios::binary);
+    const std::string where = res::where("asset:world/home.travel");
+    const char* path = where.c_str();
+    std::ifstream f(where, std::ios::binary);
+    if (!f && res::no_level()) return;
     if (!f) { log::errorf("[menu] %s is missing: the Location page is empty", path); return; }
     std::stringstream ss; ss << f.rdbuf();
     std::vector<travel::Spot> raw;

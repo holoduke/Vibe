@@ -9,6 +9,7 @@
 //   cargo_ship_lamps    her rooms' lamps by day too, the deck's at night (lights.cpp)
 // The harbour's clock for pictures: VIBE_TEST_ANIM_TIME (150 at the jetty, 280 swinging in the basin, 385 in the heads going out, 560 far out turning, 60 coming in), VIBE_TEST_ANIM_FROM.
 #include "engine/vk_engine/internal.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/cargo_ship.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -168,6 +169,7 @@ void CargoShipSys::cargo_ship_make(int bank) {
 }
 
 void CargoShipSys::cargo_ship_step(float dt) {
+    if (res::no_level()) return;      // (she calls at the city's quay)
     if (!eng.cargo_ship_) eng.cargo_ship_ = new CargoShipState();
     CargoShipState& S = *eng.cargo_ship_;
     if (!S.read) { S.read = true; if (!read("assets/boats/cargo_ship.col", S.body)) log::warnf("[ship] assets/boats/cargo_ship.col is missing"); }

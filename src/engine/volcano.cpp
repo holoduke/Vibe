@@ -279,6 +279,8 @@ const Survey& survey() {
 }
 } // namespace
 
+bool lake::there() { static const bool b = res::exists("asset:world/bruna.vgeo"); return b; }
+
 const std::vector<uint8_t>& textures() { return survey().pixels; }
 
 std::vector<uint8_t> relief::field_for_upload() {

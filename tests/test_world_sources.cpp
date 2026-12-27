@@ -1,8 +1,10 @@
 // Where the world's parts come from (engine/world_sources.h).
 #include <catch2/catch_test_macros.hpp>
+#include "engine/resource.h"
 #include "engine/world_sources.h"
 
 using namespace vibe;
+namespace ws = vibe::world_sources;
 
 TEST_CASE("the list of the world's sources: folders, a remote, places left out", "[sources]") {
     const auto s = world_sources::parse("\xEF\xBB\xBF# mine\r\nfolder D:\\my worlds\\north\\\r\n\r\n  folder \"extra\"\r\nremote https://example.org/world/\r\nwithout gallery");
@@ -23,4 +25,29 @@ TEST_CASE("a mistake in the list costs that line only", "[sources]") {
     REQUIRE(s.folders.size() == 1);
     CHECK(s.folders[0] == "b");
     CHECK(world_sources::parse("").folders.empty());
+}
+
+TEST_CASE("sources: the level's own folder, or none", "[sources][level]") {
+    CHECK(ws::parse("level D:\\worlds\\city\\\n").level == "D:/worlds/city");
+    CHECK(ws::parse("level none").level == "none");
+    CHECK(ws::parse("remote http://a").level.empty());
+    const auto two = ws::parse("level a\nlevel b");
+    CHECK(two.level == "a"); CHECK(two.problems.size() == 1);
+
+    // where a file of the level is
+    CHECK(res::where("asset:world/home.places") == "assets/world/home.places"); CHECK(res::level_root() == "assets"); CHECK_FALSE(res::no_level());
+    res::set_level("worlds/city");
+    CHECK(res::where("asset:world/home.places") == "worlds/city/world/home.places");
+    CHECK(res::where("assets/places/tower/tower.nav") == "worlds/city/places/tower/tower.nav");
+    CHECK(res::where("asset:places") == "worlds/city/places");
+    CHECK(res::where("assets/story/x.seq") == "worlds/city/story/x.seq");
+    CHECK(res::where("assets/worldly/x") == "assets/worldly/x");
+    CHECK(res::where("assets/tex/x.png") == "assets/tex/x.png");
+    CHECK_FALSE(res::no_level());
+    res::set_level("none");
+    CHECK(res::no_level());
+    CHECK_FALSE(res::exists("asset:world/home.places"));
+    CHECK_FALSE(res::exists("assets/story/lizard/stone.mesh"));
+    res::set_level("");
+    CHECK(res::where("asset:world/home.places") == "assets/world/home.places"); CHECK_FALSE(res::no_level());
 }

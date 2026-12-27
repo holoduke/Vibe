@@ -53,6 +53,7 @@
 // jaw, sealed p / b / m, shut in the pauses - face_curve.h) and a live face is laid over it: blinks, small eye
 // darts, the brows and cheeks lifting a little on a stressed syllable (engine/talk_calm.h "A LIVE FACE").
 // VIBE_LOG_TALK prints the sound's position against the face's clock once a second.
+#include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/rest.h"
@@ -317,7 +318,7 @@ namespace {
 template <class TS> void talk_load(TS& T) {
     T.loaded = true;
     std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator("assets/world", ec)) {
+    for (const auto& e : std::filesystem::directory_iterator(res::where("asset:world"), ec)) {
         if (e.path().extension() != ".dialog") continue;
         std::ifstream f(e.path(), std::ios::binary);
         std::stringstream ss; ss << f.rdbuf();

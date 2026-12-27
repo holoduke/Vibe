@@ -7,6 +7,7 @@
 #include "engine/veg_storage.h"
 #include "engine/forest_proxy.h"
 #include "engine/forest_filter.h"
+#include "engine/resource.h"
 #include "engine/tex_pack.h"
 #include "engine/vk_engine/state/forest_omm.h"
 #include "engine/startup_cache.h"
@@ -32,6 +33,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <future>
 #include "engine/jobs.h"
@@ -774,12 +776,9 @@ void WorldTexturesSys::rebake_veg_shade() {
 
 // normal map (height in alpha) is derived from the luminance.
 namespace {
+// A picture of the foliage's folder, or by "../<folder>/<file>" one of any other - the level's own too (engine/resource.h). "" = not there.
 std::string foliage_path(const std::string& tail) {
-    for (const std::string& p : { "assets/foliage/" + tail, "../assets/foliage/" + tail, "../../assets/foliage/" + tail }) {
-        std::ifstream f(p);
-        if (f.good()) return p;
-    }
-    return std::string();
+    return res::resolve("asset:" + std::filesystem::path("foliage/" + tail).lexically_normal().generic_string());
 }
 // The leaf atlas as it is uploaded, and the tree impostors baked from it (see load_foliage_textures).
 struct LeafPrep { std::vector<unsigned char> wide; int w = 0, h = 0; VegImpostorAtlas ia; forest_filter::Mips mips; int normal_top = 0; double bake_ms = 0.0, filter_ms = 0.0; };      // (normal_top: mips of ia.normal let go)
@@ -997,9 +996,9 @@ template<class F> auto prepare_pixels(F fn, unsigned scratch=64, int priority=2)
 // Pictures that load_foliage_textures decodes: begun early too (path, channels asked for).
 struct EarlyImg { unsigned char* px = nullptr; int w = 0, h = 0, c = 0; };
 std::vector<std::pair<std::string, std::future<EarlyImg>>> g_early_img;
-void early_img_start(const std::string& path, int req) {
-    std::ifstream f(path);
-    if (!f.good()) return;
+void early_img_start(const std::string& name, int req) {
+    const std::string path = res::resolve(name);
+    if (path.empty()) return;
     g_early_img.emplace_back(path, prepare_pixels([path, req]() {
         EarlyImg r; r.px = ::stbi_load(path.c_str(), &r.w, &r.h, &r.c, req); return r; }));
 }
@@ -1047,16 +1046,7 @@ void WorldTexturesSys::leaf_prep_start() {
 }
 
 void WorldTexturesSys::load_foliage_textures() {
-    auto resolve = [](const std::string& tail) -> std::string {
-        // (the game's own folder first, by the name early_texture_prep begins it with)
-        if (const std::string e = tail.rfind("../", 0) == 0 ? "assets/" + tail.substr(3) : "assets/foliage/" + tail; std::ifstream(e).good()) return e;
-        for (const std::string& p : { "assets/foliage/" + tail, "../assets/foliage/" + tail,
-                                      "../../assets/foliage/" + tail }) {
-            std::ifstream f(p);
-            if (f.good()) return p;
-        }
-        return std::string();
-    };
+    const auto resolve = foliage_path;      // (the same path early_texture_prep begins it with)
     std::vector<TextureSlot> retired;
     auto install = [&](TextureSlot& slot, Texture2D t) {
         if (!t.ok) return;

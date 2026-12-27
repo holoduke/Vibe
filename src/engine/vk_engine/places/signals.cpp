@@ -19,6 +19,7 @@
 //                Players are not held by it.
 // VIBE_NO_SIGNALS=1: none. VIBE_LOG_SIGNALS=1: every change of the lights. VIBE_LOG_TRAFFIC=1: the centre's
 // report, every 30 s.
+#include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/tower.h"
@@ -139,7 +140,7 @@ void RoadFurnitureSys::signals_setup() {
         highway::Junction M;
         float walk = 0.0f;
         if (!std::getenv("VIBE_NO_ROAD_WALKS")) {      // (no pavements laid: no dropped kerbs, no crossing)
-            std::ifstream f("assets/world/home.signs", std::ios::binary);
+            std::ifstream f(res::where("asset:world/home.signs"), std::ios::binary);
             std::stringstream ss; ss << f.rdbuf();
             road_signs::Rules R;
             if (f && road_signs::parse(ss.str(), R, nullptr)) for (const road_signs::RoadRule& rr : R.roads) if (rr.name == "tower_road") walk = rr.walk;

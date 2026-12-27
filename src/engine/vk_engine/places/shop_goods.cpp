@@ -71,7 +71,7 @@ struct Rng {
 
 template <class SkuT>
 bool load_kit(const char* path, std::vector<SkuT>& out, int tex) {
-    FILE* fp = std::fopen(path, "rb");
+    FILE* fp = std::fopen(res::where(path).c_str(), "rb");
     if (!fp) return false;
     char tag[4]; uint32_t n = 0, atlas = 0;
     bool ok = std::fread(tag, 1, 4, fp) == 4 && std::memcmp(tag, "GDK1", 4) == 0 &&

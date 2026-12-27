@@ -18,6 +18,7 @@
 //                      draw in post_fx.cpp. The shadow tubes stay in the ray tracing scene.
 //   power_wire_hit     an aircraft against the conductors (pilot.cpp)
 //   power_map          VIBE_DUMP_MAP: the lines on the plan (drawn into world.cpp's file at the end of power_lines_init)
+#include "engine/resource.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/props.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -103,12 +104,12 @@ void RoadFurnitureSys::power_lines_init() {
     if (!eng.power_) return;
     PowerState& P = *eng.power_;
     {
-        std::ifstream kd("assets/power/pylons.def");
+        std::ifstream kd(res::where("asset:power/pylons.def"));
         if (!kd.good() || !power::parse_kinds(kd, P.kinds)) { log::warnf("[power] assets/power/pylons.def missing - no power lines (blender -b --python tools/power/make_pylons.py)"); return; }
     }
     power::File F;
     {
-        std::ifstream in("assets/world/home.powerlines");
+        std::ifstream in(res::where("asset:world/home.powerlines"));
         std::string err;
         if (!in.good()) { log::warnf("[power] assets/world/home.powerlines missing - no power lines"); return; }
         if (!power::parse(in, F, &err)) { log::warnf("[power] assets/world/home.powerlines: %s - no power lines", err.c_str()); return; }

@@ -1,5 +1,6 @@
 // The players' cars and where they stand at the start (init_jeep), one car read from its files (jeep_load), all let go.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
+#include "engine/resource.h"
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_stream.h"
@@ -572,7 +573,7 @@ void CarStreamSys::init_jeep() {
         };
         struct Spot { std::string kind; float x, y, hd; };
         std::vector<Spot> spots;
-        if (std::ifstream f("assets/airfield/vehicles.spots"); f) {
+        if (std::ifstream f(res::where("asset:airfield/vehicles.spots")); f) {
             std::string line;
             while (std::getline(f, line)) {
                 std::istringstream ss(line); std::string w; Spot s;

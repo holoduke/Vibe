@@ -104,7 +104,9 @@ void SitesSys::init_world() {
     eng.cube_mesh_ = create_cube_mesh(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_);
     eng.cylinder_mesh_ = create_cylinder_mesh(eng.device_, eng.allocator_,
                                           eng.graphics_queue_, eng.graphics_queue_family_);
-    eng.world_ = game::make_arena();
+    // THE LEVEL IS THE CITY (engine/resource.h THE LEVEL): without it the planet alone - its ground, weather, water, life, the villages by rule.
+    const bool level = !res::no_level();
+    if (level) eng.world_ = game::make_arena();
     log::infof("world: %u brushes", static_cast<unsigned>(eng.world_.brushes.size()));
     // Brush model matrices are baked later, AFTER the plateau y-lift
     // below — building them here would cache un-lifted centers and the
@@ -314,7 +316,7 @@ void SitesSys::init_world() {
             // (the courses are the level's data: assets/world/home.streams)
             std::vector<wc::CourseDef> courses;
             {
-                std::ifstream sf("assets/world/home.streams", std::ios::binary);
+                std::ifstream sf(res::where("asset:world/home.streams"), std::ios::binary);
                 const std::string text((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
                 std::string err;
                 courses = wc::parse_courses(text, &err);
@@ -933,14 +935,16 @@ void SitesSys::init_world() {
         // (the dump above), streamed by the one loader. What stays here is behaviour, fed from castle_grounds' marks: the
         // lamp posts and gravestones (built here in the old order: a crater collapses them), the bridge's deck, piers and
         // keep-out, the towers' keep-out from their places. (The anti-aircraft vehicles: vehicles/aa.cpp.)
-        castle_grounds_marks(hm);
+        if (level) castle_grounds_marks(hm);
         WTM();
-        eng.sys<RocketSys>().place_launch_site(); WTM();             // the rocket's pad, tower and control house (rocket.cpp)
-        if (!eng.church_placed_) log::warnf("[church] the place package `chapel` (assets/places/chapel) is not there - no chapel");
+        if (level) eng.sys<RocketSys>().place_launch_site();         // the rocket's pad, tower and control house, and after them every place of the city (rocket.cpp)
+        else eng.sys<PackagesSys>().place_packages();                // (places from elsewhere: worlds/, world_sources.txt)
+        WTM();
+        if (level && !eng.church_placed_) log::warnf("[church] the place package `chapel` (assets/places/chapel) is not there - no chapel");
         // Procedural trees, bushes, rock formations: GPU-instanced with LOD
 
         // over the whole map (vegetation.cpp). Adds trunk / rock colliders.
-        eng.sys<AirDefenceSys>().place_aa_vehicles();   WTM();           // before vegetation (keep-out)
+        if (level) eng.sys<AirDefenceSys>().place_aa_vehicles();   WTM();           // before vegetation (keep-out)
         // These ray-tracing inputs are final now. Upload and build them
         // together while the CPU registers vehicles and prepares forests.
         {

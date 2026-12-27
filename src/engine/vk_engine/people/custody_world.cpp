@@ -100,7 +100,7 @@ bool load() {
     C.tried = true;
     if (off() || std::getenv("VIBE_NO_PLACE_PACKAGES") || place_package::hook_names(std::getenv("VIBE_NO_PLACE"), ps::kId)) return false;
     const std::string col = res::resolve(std::string("pkg:") + ps::kId + "/police.col");
-    if (col.empty()) { log::warnf("[station] the package %s has no police.col: no cars, no people, no custody there", ps::kId); return false; }
+    if (col.empty()) { if (!res::no_level()) log::warnf("[station] the package %s has no police.col: no cars, no people, no custody there", ps::kId); return false; }
     C.at = places::home().origin(ps::kId, ps::kAt);
     C.anchors = ps::parse_anchors(slurp(col), C.at);
     C.ok = ps::find(C.anchors, "booking_desk") && ps::find(C.anchors, "station_release") && ps::find(C.anchors, "release") && ps::find(C.anchors, "station_cell_0") && ps::find(C.anchors, "prison_cell_0");

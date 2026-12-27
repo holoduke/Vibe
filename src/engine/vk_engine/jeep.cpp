@@ -22,6 +22,7 @@
 // Drawn through the static-mesh path (CastleMeshGpu with a transform), so it is lit, shadowed
 // and ray traced like everything else. Home's chart only (the course lies within it).
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/custody.h"
@@ -188,7 +189,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     }
     if (!jeep_->posed) {
         // Parked outside the pavilion: on the concrete in front of its terrace, in a row.
-        if (!(launch_site_placed_ && globe::current().home)) return;
+        if (!((launch_site_placed_ || res::no_level()) && globe::current().home)) return;
         vibe::fn_part([&] {
         for (size_t i = 0; i < jeep_all_.size(); ++i) {
             glm::vec3 p(office_pos_.x + 15.0f - 9.0f * float(i), 0.0f, office_pos_.z + 25.0f);
@@ -237,6 +238,8 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 p = {spot->second.x,0.f,spot->second.y};
                 yaw = spot->second.z;
             }
+            // (no city, no car park: all of them on the grass where the game starts, eight in a row)
+            if (res::no_level()) { p = glm::vec3(1604.0f + 7.0f * float(i % 8), 0.0f, 540.0f + 11.0f * float(i / 8)); yaw = 0.0f; }
             if (const char* at = std::getenv("VIBE_TEST_JEEP_AT"); at && jeep_all_[i] == jeep_)      // "<x>,<z>[,<yaw>]": somewhere else (tests)
             {
                 float s = 0.0f; glm::vec3 tp; glm::vec2 td;

@@ -53,6 +53,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "ground_relief_cells.glsl" // the open ground's outcrops (terrain_rm_ground_relief.glsl): stones lie round their foot
 #include "stone_carpet.glsl"       // THE STONE CARPET's rule (src/engine/stone_carpet.h is its C++ twin)
 #include "northbank_bounds.glsl"
+#define BRUNA_LAKE_THERE true      // (asked for only where the volcano's survey is)
 #include "bruna_lake.glsl"
 #include "bruna_field.glsl"        // (bindings 81 and 82, as in the scene set)
 #include "bruna_snow.glsl"

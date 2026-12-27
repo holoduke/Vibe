@@ -18,6 +18,7 @@
 // Hooks: VIBE_STORY=<scene>[:<frame>] plays a scene from that frame (default 60); VIBE_STORY_AT=<seconds> starts it
 // that far in; VIBE_LOG_STORY=1 logs the camera and the actors once a second (=2: also the bus and the eye every frame);
 // VIBE_STORY_SEG_YAW=1 the bus's old stepped heading on its rails.
+#include "engine/resource.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/vk_engine.h"
@@ -179,7 +180,7 @@ const char* StorySys::story_refusal() const {
 bool StorySys::story_start(const std::string& name) {
     if (story_active()) return false;
     if (const char* why = story_refusal()) { log::warnf("[story] '%s' not started: %s", name.c_str(), why); return false; }
-    const std::string path = "assets/story/" + name + ".seq";
+    const std::string path = res::where("asset:story/" + name + ".seq");
     const std::string text = read_text(path);
     if (text.empty()) { log::warnf("[story] %s: not there", path.c_str()); return false; }
     st::Seq seq = st::parse(text);

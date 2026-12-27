@@ -3,6 +3,7 @@
 #define NOMINMAX
 #endif
 #include "engine/vk_engine/story/story_atlas.h"
+#include "engine/resource.h"
 #include "engine/vk_initializers.h"
 #include "engine/log.h"
 #include <vk_mem_alloc.h>
@@ -132,7 +133,7 @@ bool load(VkDevice device, VmaAllocator alloc, VkQueue queue, uint32_t family, V
     g_tried = true;
     const auto t0 = std::chrono::steady_clock::now();
     struct Pic { unsigned char* p = nullptr; int w = 0, h = 0; };
-    auto rd = [](const char* f) { Pic q; int c = 0; q.p = ::stbi_load(f, &q.w, &q.h, &c, 4); return q; };
+    auto rd = [](const char* f) { Pic q; int c = 0; q.p = ::stbi_load(res::where(f).c_str(), &q.w, &q.h, &c, 4); return q; };
     const char* files[6] = { "assets/story/lizard/tex/lizard_c.png", "assets/story/lizard/tex/lizard_r.png", "assets/story/lizard/tex/lizard_n.png",
                              "assets/story/lizard/tex/stone_c.jpg", "assets/story/lizard/tex/stone_r.png", "assets/story/lizard/tex/stone_n.jpg" };
     Pic P[6];

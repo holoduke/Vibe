@@ -1,6 +1,7 @@
 // ONE WAY IN FOR THE WORLD'S FILES: resource.h says what and why.
 #include "engine/resource.h"
 
+#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -17,6 +18,8 @@ std::set<std::string> g_asked;
 Fetch g_fetch;
 std::function<void(const std::function<void()>&)> g_wrap;
 std::string g_asset_root, g_cache_root;
+std::string g_level;                                    // the level's root ("" = in assets/)
+std::atomic<bool> g_level_set{false};                   // (one load for every file when it is not said)
 
 bool is_file(const std::string& p) {
     std::error_code ec;
@@ -52,10 +55,27 @@ std::string newer_copy(std::string_view rest) {      // "<id>/x"
     return is_file(p) ? p : std::string();
 }
 
+// A file of the level (resource.h THE LEVEL), by its name under asset: or assets/, when the level is not the one in assets/: its path. "" = none of that.
+std::string level_file(std::string_view uri) {
+    if (!g_level_set.load(std::memory_order_acquire)) return {};
+    for (std::string_view own : { std::string_view("asset:"), std::string_view("assets/") }) {
+        if (uri.substr(0, own.size()) != own) continue;
+        const std::string_view rel = uri.substr(own.size());
+        bool is = false;
+        for (std::string_view d : { std::string_view("world"), std::string_view("places"), std::string_view("story") })
+            is = is || (rel.substr(0, d.size()) == d && (rel.size() == d.size() || rel[d.size()] == '/'));
+        if (!is) return {};
+        std::lock_guard<std::mutex> lk(g_mx);
+        return (g_level == "none" ? std::string("no-level") : g_level) + "/" + std::string(rel);
+    }
+    return {};
+}
+
 std::string local(std::string_view uri, bool must_exist) {
     const auto starts = [&](std::string_view p) { return uri.substr(0, p.size()) == p; };
     for (std::string_view own : { std::string_view("asset:places/"), std::string_view("assets/places/") })
         if (starts(own)) if (std::string n = newer_copy(uri.substr(own.size())); !n.empty()) return n;
+    if (std::string l = level_file(uri); !l.empty()) return l;
     if (starts("asset:")) return asset_path(uri.substr(6), must_exist);
     if (starts("cache:")) {
         std::lock_guard<std::mutex> lk(g_mx);
@@ -139,6 +159,14 @@ void set_root(std::string_view scheme, const std::string& dir) {
     if (scheme == "asset") g_asset_root = dir;
     else if (scheme == "cache") g_cache_root = dir;
 }
+
+void set_level(const std::string& dir) {
+    std::lock_guard<std::mutex> lk(g_mx);
+    g_level = dir;
+    g_level_set.store(!dir.empty(), std::memory_order_release);
+}
+std::string level_root() { std::lock_guard<std::mutex> lk(g_mx); return g_level.empty() ? std::string("assets") : g_level; }
+bool no_level() { if (!g_level_set.load(std::memory_order_acquire)) return false; std::lock_guard<std::mutex> lk(g_mx); return g_level == "none"; }
 
 uint64_t fnv1a64(const void* data, size_t n) {
     uint64_t h = 14695981039346656037ull;      // (FNV-1a 64: the offset basis, the prime 2^40 + 435)

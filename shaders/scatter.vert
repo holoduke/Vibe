@@ -1,7 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
-#include "bruna_lake.glsl"
 
 // Ground clutter (AAA Phase 3): instanced lumpy-rock mesh. Same
 // instancing + shadow-sampling pattern as grass.vert; distance fade
@@ -15,6 +14,7 @@ layout(location = 3) in vec4 inPosScale;   // .xyz base world, .w scale
 layout(location = 4) in vec4 inRotTint;    // .x rotY, .yzw tint
 
 #include "scene_ubo.glsl"
+#include "bruna_lake.glsl"
 #include "rock_sdf.glsl"
 #include "strand_place.glsl"
 

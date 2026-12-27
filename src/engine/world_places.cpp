@@ -649,7 +649,7 @@ glm::vec3 Registry::origin(std::string_view id) const {
     if (p && p->has_at) return p->at;
     static std::mutex m; static std::unordered_set<std::string> told;
     std::lock_guard<std::mutex> lk(m);
-    if (told.insert(std::string(id)).second) log::warnf("[places] the level has no place `%s` with an `at` - what stands there is not placed", std::string(id).c_str());
+    if (!res::no_level() && told.insert(std::string(id)).second) log::warnf("[places] the level has no place `%s` with an `at` - what stands there is not placed", std::string(id).c_str());
     return glm::vec3(0.0f);
 }
 
@@ -827,7 +827,9 @@ const Registry& home() {
             }
             text += "\n# ---- VIBE_BENCH_PLACES\n" + b;
         }
-        if (!lvl.ok || !R.parse(text, &err))
+        if (res::no_level() && R.parse(text, &err))
+            log::infof("[places] no level: %zu places of packages from elsewhere", pkgs);
+        else if (!lvl.ok || !R.parse(text, &err))
             log::errorf("[places] %s - %s. NO hand-made place is kept clear and none has its ground: rocks on the station, the tower standing in a hillside.", path.c_str(), lvl.ok ? err.c_str() : lvl.error.c_str());
         else
             log::infof("[places] %s: %zu places, %zu ground shapes (%zu place packages) - read and indexed in %.1f ms", path.c_str(), R.all().size(), R.stamps().size(), pkgs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());

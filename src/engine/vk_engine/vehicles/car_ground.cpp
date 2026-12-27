@@ -1,6 +1,7 @@
 // A car on the ground: the height under it, how it settles, where it is set down, the ground patches given to the physics.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -106,7 +107,7 @@ void CarGroundSys::car_settle(JeepState& J, glm::vec3 pos, float yaw) {
 void CarGroundSys::jeep_spawn() {
 
     JeepState& J = *eng.jeep_;
-    if (!J.loaded || !eng.physics_ || !eng.launch_site_placed_) return;
+    if (!J.loaded || !eng.physics_ || !(eng.launch_site_placed_ || res::no_level())) return;
     if (!J.posed) return;
     PhysicsWorld::VehicleDesc d = J.tune;
     const glm::vec3 p(J.st.body[3]);
