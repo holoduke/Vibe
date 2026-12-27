@@ -13,7 +13,7 @@
 
 namespace vibe {
 
-constexpr uint32_t kComposeBindings = 19;      // of compose.frag's set (post.cpp; post_fx.cpp copies them all)
+constexpr uint32_t kComposeBindings = 20;      // of compose.frag's set (post.cpp; post_fx.cpp copies them all)
 
 struct VulkanEngine::ComposeState {
     using Source = upscale_plan::Source;
@@ -30,6 +30,7 @@ struct VulkanEngine::ComposeState {
     std::future<VkPipeline> shafts, clouds;
     VkShaderModule         frag_module = VK_NULL_HANDLE;
     Texture2D              relief{};      // the planet's land from high up (shaders/planet_relief.glsl)
+    Texture2D              mountains{};   // home's own on it (engine/home_mountains.h)
 };
 
 } // namespace vibe

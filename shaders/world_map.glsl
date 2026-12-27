@@ -34,6 +34,10 @@ float wm_fbm3(vec2 p) {
             0.125 * WM_NOISE(p * 4.1 - 9.4)) / 0.875;
 }
 
+// The fractal alone lingers about the water's level for a thousand kilometres: a swamp of shallows and crumbs of land, no
+// coast. This pushes it off that level, so that land is land and sea is sea, with the coast's own detail between.
+float wm_crisp(float v) { return v + 0.11 * v / sqrt(v * v + 0.0016); }
+
 // > 0: land, < 0: sea. The size says how far inland / out to sea, in
 // "continent units" (0.01 is roughly a kilometre near a coast).
 // detail.xy weights bays and coves respectively. Physical terrain always
@@ -56,7 +60,13 @@ float wm_continent(vec2 mk, vec2 detail) {
     // Away from home its outline wanders by tens of km and its rim is broad: from orbit it is
     // an irregular sea, not a punched disc. At home the rim is where it was, and sharp.
     float dh = length(mk);
-    vec2 wq2 = wq + (vec2(wm_fbm3(mk * 0.0035 + 13.1), wm_fbm3(mk * 0.0035 + 71.4)) - 0.5) * 170.0 * smoothstep(15.0, 250.0, dh);
+    // (leaning east: the land comes forward north and south of home, never back into the long range behind it)
+    vec2 wq2 = wq + (vec2(wm_fbm3(mk * 0.0035 + 13.1), wm_fbm3(mk * 0.0035 + 71.4)) - vec2(0.56, 0.5)) * mix(170.0, 520.0, smoothstep(60.0, 420.0, dh)) * smoothstep(15.0, 250.0, dh);
+    // (capes and bays of 5 to 25 km along the coast north and south of home: seen from 60 km up it was a ruled line)
+    // (further off, gulfs and peninsulas of 50 to 100 km)
+    wq2 += (vec2(wm_fbm3(mk * 0.0125 + 27.3), wm_fbm3(mk * 0.0125 + 83.1)) - vec2(0.56, 0.5)) * 330.0 * smoothstep(45.0, 260.0, dh);
+    float capes = smoothstep(7.5, 20.0, dh) * (1.0 - smoothstep(400.0, 700.0, dh));
+    if (capes > 0.0) wq2.x += ((WM_NOISE(mk * 0.052 + 17.9) - 0.62) * mix(17.0, 46.0, smoothstep(50.0, 160.0, dh)) + (WM_NOISE(mk * 0.17 + 40.3) - 0.5) * 8.0 + (WM_NOISE(mk * 0.43 + 9.6) - 0.5) * 2.5) * capes;
     // Around home the land is firmly land (the fractal alone left it at the water's level
     // for kilometres: one flat sand table, home an island in it). The coast east of home is
     // then made by the basin alone, and its bays by the coast detail below.
@@ -68,9 +78,14 @@ float wm_continent(vec2 mk, vec2 detail) {
     v -= 0.46 * (1.0 - smoothstep(327.0 - rim, 327.0 + rim, length(wq2 - vec2(329.2, 0.0))));   // (its shore: about 1.9 km east of home, behind the mountains)
     // Far inland and far out to sea the coast's detail (at most 0.105) changes nothing that
     // is read from this value (everything saturates by 0.25): skip its eight noise lookups.
-    if (abs(v) > 0.37) return v;
-    // Coasts: bays, capes, islands (90 km down to 5 km).
-    if (detail.x > 0.) v += (wm_fbm(mk * 0.011 + 8.9) - 0.5) * (0.16 * detail.x);
+    float far_ = smoothstep(20.0, 120.0, dh);
+    v = mix(v, wm_crisp(v), far_);
+    // Islands: groups of them here and there in the sea.
+    // (the sea's floor comes up to the water there, and the coast's detail makes them)
+    if (v < 0.0) v = mix(v, max(v, -0.015), far_ * smoothstep(0.54, 0.76, 0.7 * WM_NOISE(mk * 0.0046 + 52.7) + 0.3 * WM_NOISE(mk * 0.017 + 11.9)));
+    if (abs(v) > 0.37 + 0.05 * far_) return v;
+    // Coasts: bays, capes, islands (90 km down to 5 km); some shores much more broken than others.
+    if (detail.x > 0.) v += (wm_fbm(mk * 0.011 + 8.9) - 0.5) * (mix(0.16, 0.20 + 0.36 * WM_NOISE(mk * 0.0017 + 3.7), far_) * detail.x);
     // The shoreline itself: coves and points (3 km down to 700 m).
     if (detail.y > 0.) v += (wm_fbm3(mk * 0.35 + 61.0) - 0.5) * (0.05 * detail.y);
     return v;
@@ -206,12 +221,20 @@ float wm_height_core(float h, float a, float w, float rng, float v, float wl) {
     float bed = wl - 1.5 - 7.0 * a - 14.0 * (1.0 - smoothstep(-0.012, 0.0, v)) - 45.0 * (1.0 - smoothstep(-0.09, -0.01, v));
     return mix(h, mix(bed, hl, smoothstep(-0.012, 0.012, v)), w);
 }
+// (an includer that has land / sea at the place already gives it: WM_LAND_THERE, compose_planet.glsl)
+#ifdef WM_LAND_THERE
+#define WM_LAND_AT(mk) (WM_LAND_THERE)
+#define WM_LAND_AT_GLOBE(mk, G) (WM_LAND_THERE)
+#else
+#define WM_LAND_AT(mk) wm_continent(mk)
+#define WM_LAND_AT_GLOBE(mk, G) wm_continent_globe(mk, G)
+#endif
 float wm_height_land(float a, vec2 wp, float wl) {
     float h = a * 120.0;
     // Home: the landscape and its ring of white mountains, as the formula has it.
     float w = smoothstep(1450.0, 1900.0, length(wp));     // (from beyond the home tile's corners: the tile's bake is the home formula alone)
     if (w <= 0.0) return h;
-    return wm_height_core(h, a, w, wm_ranges(wp * 0.001), wm_continent(wp * 0.001), wl);
+    return wm_height_core(h, a, w, wm_ranges(wp * 0.001), WM_LAND_AT(wp * 0.001), wl);
 }
 // The launch site: a level terrace on the coast east of home (the rocket's pad stands on it;
 // src/engine/terrain.cpp wm::pad and kLaunchSite* in terrain.h - keep in step).
@@ -494,9 +517,11 @@ float wm_continent3(vec3 G, vec2 detail) {
     vec3 q = G * 2.6712;                                                   // (the map's 0.00042 per km)
     vec3 bend = vec3(wm_noise3(q * 2.3 + 5.2), wm_noise3(q * 2.3 + 91.7), wm_noise3(q * 2.3 + 33.1)) - 0.5;
     float v = (wm_fbm3d(q + bend * 0.55 + 21.3) - 0.5) * 1.25;             // (3D value noise is a little flatter than 2D)
-    if (abs(v) > 0.37) return v;
+    v = wm_crisp(v);
     vec3 k = G * 6360.0;                                                   // km
-    if (detail.x > 0.) v += (wm_fbm3d(k * 0.011 + 8.9) - 0.5) * (0.16 * detail.x);
+    if (v < 0.0) v = mix(v, max(v, -0.015), smoothstep(0.54, 0.76, 0.7 * wm_noise3(k * 0.0046 + 52.7) + 0.3 * wm_noise3(k * 0.017 + 11.9)));
+    if (abs(v) > 0.42) return v;
+    if (detail.x > 0.) v += (wm_fbm3d(k * 0.011 + 8.9) - 0.5) * ((0.20 + 0.36 * wm_noise3(k * 0.0017 + 3.7)) * detail.x);
     if (detail.y > 0.) v += ((0.5 * wm_noise3(k * 0.35 + 61.0) + 0.25 * wm_noise3(k * 0.71 + 78.1) + 0.125 * wm_noise3(k * 1.435 - 9.4)) / 0.875 - 0.5) * (0.05 * detail.y);
     return v;
 }
@@ -522,7 +547,7 @@ float wm_ranges_globe(vec2 mk, vec3 G) {
 // Ground height beyond the home country (no river, no launch terrace out here).
 float wm_height_globe(float a, vec2 hp, vec3 G, float wl) {
     vec2 mk = hp * 0.001;
-    return wm_height_core(a * 120.0, a, 1.0, wm_ranges_globe(mk, G), wm_continent_globe(mk, G), wl);
+    return wm_height_core(a * 120.0, a, 1.0, wm_ranges_globe(mk, G), WM_LAND_AT_GLOBE(mk, G), wl);
 }
 // Woods, anywhere.
 float wm_forest_globe_at(vec2 hp, vec2 lp, vec3 G, float h, float ny, float wl) {

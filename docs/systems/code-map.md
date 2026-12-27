@@ -137,7 +137,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | `veg_cull.comp` | tree culling + LOD on the GPU | |
 | `froxel_fog.comp` | volumetric fog, lake mist | |
 | `compose.frag` | sky fill, fog apply, tonemap, final image | |
-| `compose_planet.glsl`, `planet_relief.glsl` | the planet past the real landscape: its land, rivers and sea from 10 km up to orbit (map: `assets/planet/relief.png`, made by `tools/planet/`) | |
+| `compose_planet.glsl`, `planet_relief.glsl` | the planet past the real landscape: its land, rivers and sea from 10 km up to orbit (home's mountains on it: `src/engine/home_mountains.h`; map: `assets/planet/relief.png`, made by `tools/planet/`) | |
 | `scene_ubo.glsl` | the scene uniform block shared by all | |
 
 **Shaders by family.** The folder is flat on purpose (the build's glob, the hot reload, `#include` and the start-up

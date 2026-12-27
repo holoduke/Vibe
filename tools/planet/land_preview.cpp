@@ -38,7 +38,7 @@ int main(int c,char**v){ // out.ppm size km cx cz mode
       float patchy=mix(.16f,.85f,smoothstep(.38f,.62f,.5f*relief.x+.3f*folds.x+.2f*climate)); float meadow=smoothstep(.2f,.8f,.5f+patchy*(field-.5f)+region);
       col=mix(vec3(.021f,.055f,.022f),vec3(.078f,.132f,.047f),meadow); float arid=smoothstep(.43f,.71f,climate+.18f*(relief.x-.5f)+.09f*(field-.5f)); col=mix(col,mix(vec3(.147f,.104f,.057f),vec3(.33f,.222f,.122f),field),arid);
       col=mix(col,mix(vec3(.065f,.06f,.046f),vec3(.142f,.126f,.1f),ridge),high*(.29f+.39f*ridge)); sl=s0; }
-    else { PrGround g=pr_ground(P,G,9.f*ng(P*(1.f/620.f)+4.4f).x+2.5f*ng(P*(1.f/240.f)+8.1f).x,highland,pk); sl=g.slope*.62f; col=pr_colour(g,climate,relief.x,field,abs(G.z),.2f,0.f); if(mode==2) col=vec3(.3f*g.height); if(mode==3) col=vec3(.2f); }
+    else { PrGround g=pr_ground(P,G,9.f*ng(P*(1.f/620.f)+4.4f).x+2.5f*ng(P*(1.f/240.f)+8.1f).x,highland,pk); sl=g.slope*.62f; col=pr_colour(g,clamp(.5f+1.5f*(ng(P*(1.f/2600.f)+6.7f).x-.5f),0.f,1.f),climate,relief.x,field,abs(G.z),.2f,0.f); if(mode==2) col=vec3(.3f*g.height); if(mode==3) col=vec3(.2f); }
     vec3 N=normalize(G-sl), sun=normalize(vec3(-.55f,.72f,-.42f)); float dif=max(dot(N,sun),0.f);
     vec3 L=col*(vec3(1.f,.95f,.86f)*3.1f*dif+vec3(.35f,.45f,.62f)*.55f*(.5f+.5f*dot(N,G)))*1.5f; L=1.f-exp(-L*1.6f);
     for(int k=0;k<3;++k) px[(y*n+x)*3+k]=(unsigned char)(255.f*pow(clamp(L[k],0.f,1.f),1.f/2.2f)); } };

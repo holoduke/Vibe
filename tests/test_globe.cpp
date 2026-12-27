@@ -1,11 +1,13 @@
 // The planet's charts (engine/globe.h): the rules the rest of the engine leans on when it
 // keeps its coordinates small - see "Small coordinates" there.
 #include "engine/globe.h"
+#include "engine/terrain.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
 #include <cmath>
+#include <cstdio>
 
 using namespace vibe;
 using Catch::Approx;
@@ -117,4 +119,28 @@ TEST_CASE("globe: a high chart and a site's chart keep their own origins") {
     CHECK(q.x == Approx(0.0).margin(1e-6));
     CHECK(q.y == Approx(globe::kNearOffZ).margin(1e-6));
     CHECK(n.tile == glm::ivec2(0));
+}
+
+TEST_CASE("globe: land and sea have no cut in them: a coast is where the ground passes the water, not a ruled line", "[globe][coast]") {
+    // Along lines over the whole home map: from one step to the next (100 m) the value moves by what its noise can, no more.
+    float worst = 0.0f;
+    glm::vec2 at(0.0f);
+    int cuts = 0;
+    for (int j = -60; j <= 60; ++j)
+        for (int turn = 0; turn < 2; ++turn) {
+            float last = 0.0f;
+            for (int i = -17000; i <= 17000; ++i) {
+                const float a = float(i) * 100.0f, b = float(j) * 28000.0f + 370.0f;
+                const glm::vec2 p = turn ? glm::vec2(b, a) : glm::vec2(a, b);
+                const float v = world_continent_home(p.x, p.y);
+                if (i > -17000 && std::abs(v) < 0.3f && std::abs(last) < 0.3f) {
+                    const float d = std::abs(v - last);
+                    if (d > 0.05f && glm::length(p) > 60000.0f) { ++cuts; if (cuts < 12) std::printf("cut at %.1f %.1f km: %.3f -> %.3f\n", p.x * .001f, p.y * .001f, last, v); }
+                    if (d > worst) { worst = d; at = p; }
+                }
+                last = v;
+            }
+        }
+    INFO("largest step " << worst << " at " << at.x << ", " << at.y);
+    CHECK(cuts == 0);
 }

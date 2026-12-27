@@ -7,7 +7,13 @@
 // transmittance LUT gives how much of the surface comes through).
 // This is the far field only - the landscape you walk on is still the
 // 2 km tile; see docs/ARCHITECTURE.md "Leaving the planet".
-float pl_hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+// (`precise`, here and in pl_h21: a corner of the lattice is worked out in every cell that touches it, and folded its own way
+//  in each; where the value lies by the wrap of fract it was 0 for the one and 1 for the other: a ruled cut through a lake)
+float pl_hash(vec3 c) {
+    precise vec3 p = fract(c * 0.3183099 + 0.1) * 17.0;
+    precise float h = p.x * p.y * p.z * (p.x + p.y + p.z);
+    return h - floor(h);
+}
 #include "planet_detail.glsl"
 #include "snow_line.glsl"
 #define PR_MAP(uv, lod) textureLod(u_relief, uv, lod)
@@ -47,15 +53,32 @@ vec4 pl_bands(vec3 p, float footprint, int octaves) {
     }
     return h;
 }
+// The value alone, every octave turned: for what is cut to patches (octaves on one lattice made squares of them).
+float pl_patches(vec3 p, float footprint, int octaves) {
+    const mat3 turn = mat3(.36,.48,-.80, -.80,.60,.0, .48,.64,.60);
+    float h = .5, amplitude = .54;
+    for (int i = 0; i < octaves; ++i) {
+        float w = planet_resolve(footprint,1.0);
+        if (w <= 0.) break;
+        h += (pl_noise(p) - .5) * (amplitude * w);
+        p = turn * p * 2.03 + 11.7;
+        footprint *= 2.03;
+        amplitude *= .5;
+    }
+    return h;
+}
 // The landscape's own height formula (terrain_rm_heightfield.glsl terrainM,
 // without the castle plateau and the editor's sculpting), with as many
 // octaves as the view from up here resolves. This is what makes the ground
 // seen from an aircraft the same country as the one walked on: the same
 // mountains, the same lakes.
 float pl_h21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 19.19);
-    return fract((p3.x + p3.y) * p3.z);
+    precise vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    precise vec3 q3 = p3.yzx + 19.19;
+    precise float d3 = p3.x * q3.x + p3.y * q3.y + p3.z * q3.z;
+    p3 += d3;
+    precise float h3 = (p3.x + p3.y) * p3.z;
+    return h3 - floor(h3);
 }
 vec3 pl_noised(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -70,6 +93,8 @@ vec3 pl_noised(vec2 p) {
 #define WM_FRAC(i) u_exposure.gfrac[i].xyz
 #define WM_NO_LEVEL_GROUND      // (no scene constants here: the planet from space shows the formula's ground)
 #define WM_RIVER u_exposure.river
+float g_pl_land = 0.0;          // land / sea at the pixel: worked out once, not for each of the three heights of its normal
+#define WM_LAND_THERE g_pl_land
 #include "world_map.glsl"
 float g_pl_dd = 0.0;      // (the FBM's slope term, for the octaves left out)
 float pl_shape2(vec2 wp, float octf) {
@@ -107,6 +132,14 @@ float pl_terrain(vec2 hp, vec3 Nf, vec3 D, float octf) {
         a = mix(a, a3, wT);
     }
     return dh < 100000.0 ? wm_height(a, hp, u_exposure.planet.z) : wm_height_globe(a, hp, Nf, u_exposure.planet.z);
+}
+// The long range and Mount Bruna, which the world formula does not have (engine/home_mountains.h). `m`: home coordinates (km).
+// -> height (m), summer snow 0..1, slope to the east and to the south
+vec4 home_mountains(vec2 m, float foot) {
+    vec2 uv = vec2(m.y + 65.536, m.x + 23.552) / vec2(131.072, 24.576);
+    if (any(lessThan(uv,vec2(.002))) || any(greaterThan(uv,vec2(.998)))) return vec4(0.);
+    vec4 p = textureLod(u_mountains, uv, max(log2(foot/64.),0.));
+    return vec4(p.x*1300., p.y, (p.wz-.5)*4.);
 }
 vec4 atmo_aerial(vec2 uv, float d_km);
 // Local lighting includes weather and a substitute light after sunset.
@@ -162,8 +195,14 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     // colour and ridges instead of lighting a single summit per pixel.
     float lat = abs(Nf.z);
     float climate = pl_bands(Pf / 850. + 5.2, pixel_km / 850., 5).x;
+    float zone = clamp(.5 + 1.5*(pl_noise(Pf/2600. + 6.7) - .5), 0., 1.);
     vec4 relief = pl_bands(Pf / 105. + 3., pixel_km / 105., 5);
-    float field = pl_bands(Pf / 3.2 + 9., pixel_km / 3.2, 4).x;
+    float field = pl_patches(Pf / 5.6 + 9., pixel_km / 5.6, 6);
+    if (foot < 150.) field += .6*(pl_patches(Pf / .47 + 1.7, pixel_km / .47, 3) - .5);
+    // (home: meadow and wood by halves all over, as it is walked and flown over; the regions begin beyond it)
+    float home = 1. - smoothstep(40.,260.,md);
+    zone = mix(zone, .49, 1. - smoothstep(200.,1100.,md));
+    vec2 region = mix(vec2(climate,relief.x), vec2(.52,.53), .8*home);
     const mat3 turn = mat3(.8,0.,.6, 0.,1.,0., -.6,0.,.8);
     vec4 folds = pl_bands((turn * Pf) / 17. + 13.2, pixel_km / 17., 4);
     float highland = smoothstep(.39,.75,relief.x*.67 + climate*.33);
@@ -172,15 +211,18 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     PrGround ground = pr_ground(Pf, Nf, 9.*pl_noise(Pf/620. + 4.4) + 2.5*pl_noise(Pf/240. + 8.1), highland, pixel_km);
     float own = smoothstep(60.,140.,md);
     ground.river *= own; ground.vale *= .1 + .9*own;
-    vec3 col = pr_colour(ground, climate, relief.x, field, lat, wm_v, u_exposure.planet.w);
+    ground.height = mix(ground.height, .40, .85*home);                // (nor its valleys: a green one lay across the woods and was gone on the way down)
+    vec3 col = pr_colour(ground, zone, region.x, region.y, field, lat, wm_v, u_exposure.planet.w);
     vec3 forest = col;
     // Deeper water absorbs red first. Keep broad changes in water colour
     // at orbital distances and let the existing coastline define the shelf.
     float shelf = smoothstep(-.097,-.003,wm_v + .038*(relief.x-.5));
     float shoal = smoothstep(-.033,.002,wm_v + .006*(field-.5) + .018*(folds.x-.5) + .016*(relief.x-.5));
-    vec3 deep = mix(vec3(.004,.012,.038),vec3(.006,.034,.077),smoothstep(.19,.81,climate + .33*(relief.x-.5)));
-    vec3 sea = mix(deep, vec3(.009,.077,.113), shelf*.86);
-    sea = mix(sea, vec3(.032,.174,.165), shoal*.76);
+    vec3 deep = mix(vec3(.005,.018,.046),vec3(.009,.046,.090),smoothstep(.19,.81,climate + .33*(relief.x-.5)));
+    // (turquoise is for warm seas over sand: here and there, and hardly where it is cold)
+    float reef = smoothstep(.38,.66,.55*zone + .45*relief.x) * (1.-smoothstep(.45,.70,lat));
+    vec3 sea = mix(deep, vec3(.009,.062,.098), shelf*.70);
+    sea = mix(sea, mix(vec3(.016,.082,.090),vec3(.040,.190,.178),reef), shoal*mix(.55,.80,reef));
     sea = mix(sea,vec3(.66,.77,.84), smoothstep(.85, .96, lat + .12*(climate-.5) + .06*(relief.x-.5)));
     // (the terrain's own normal joins it as its height samples become visible)
     vec3 nl = normalize(N - (ground.slope * gF) * (.95 * land * (1.-.55*w_mid)));
@@ -192,6 +234,7 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         vec3 tZp = cross(tXp, Nf);
         tXc = tXp * gF; tZc = tZp * gF;
         vec3 Dp = gF * ((P - vec3(0.0, Rg, 0.0)) * 1000.0);
+        g_pl_land = wm_v;
         float h0 = pl_terrain(wp, Nf, Dp, octf);
         float hx = pl_terrain(wp + vec2(e, 0.0), Nf, Dp + tXp * e, octf), hz = pl_terrain(wp + vec2(0.0, e), Nf, Dp + tZp * e, octf);
         vec3 tn = normalize(vec3(h0 - hx, e, h0 - hz));
@@ -228,6 +271,17 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         sea = mix(sea, mix(coast, lake, inland), w_mid);
         land = mix(land, 1.0 - wet * (1.0 - smoothstep(0.5, 0.9, gsnow)), w_mid);
         nl = normalize(nl + (tXc * tn.x + tZc * tn.z) * (w_mid * (1.0 - wet)));
+    }
+    // Home's mountains: woods to 450 m, turf and rock over them, snow on the summits.
+    vec4 mount = home_mountains(m, foot);
+    if (mount.x > 1.) {
+        float steep = length(mount.zw), up = smoothstep(20.,340.,mount.x);
+        vec3 side = mix(vec3(.034,.062,.028), vec3(.078,.090,.046), smoothstep(300.,470.,mount.x + 160.*(field-.5)));
+        side = mix(side, vec3(.086,.088,.084), smoothstep(330.,600.,mount.x + 260.*(steep-.35) + 120.*(field-.5)));
+        if (distance(m,vec2(-3.065,2.984)) < 3.8) { side = vec3(.074,.078,.072); up = smoothstep(20.,110.,mount.x); }      // Mount Bruna: bare lava rock
+        side = mix(side, vec3(.80,.83,.88), max(mount.y, .9*u_exposure.planet.w));
+        col = mix(col, side, up);
+        nl = normalize(nl - (vec3(mount.z,0.,mount.w) * gF) * mix(1.1,2.2,smoothstep(100.,900.,foot)));
     }
     col = mix(sea, col, land);
     // The sites (engine/globe.h Site), so that they can be told from high up and from orbit.

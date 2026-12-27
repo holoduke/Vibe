@@ -832,6 +832,17 @@ Seen on a flight from orbit to the ground through each kind of weather:
   with green along the rivers, rock on the ranges, snow on their crests, lower toward the poles.
 - Near home (60 - 140 km) its rivers go: the walked country has its own.
 - A lake or bay near the coast is water of its own colour from the start (`inland`): it was turquoise from 40 km up and turned dark on the way down.
+- **A coast that is one** (2026-12-27, `world_map.glsl` `wm_continent` / `wm_continent3`, twins in `terrain.cpp` / `globe.cpp`): the real
+  ground, not only its picture. The fractal lay within a few metres of the water for a thousand kilometres, a swamp from orbit;
+  `wm_crisp` pushes it off that level. The sea east of home was a disc with a ruled shore: from 7.5 km out capes of 5 - 25 km, from 45 km
+  gulfs and peninsulas of 50 - 100 km, further off groups of islands. Within 7.5 km of home, where everything built stands, nothing moved. The coast leans east, away from
+  the long range. Test `[coast]`: no cut in it anywhere.
+- **A ruled line through a lake** was rounding: `pl_h21` / `pl_hash` without `precise` gave one corner of the lattice as 0 in one cell and
+  as 1 in the next (the ground's own `hash21` had it before).
+- **Climate in belts** (`pr_dry`, `pr_colour`): rain forest, meadow, savanna, steppe, desert, needle woods, tundra, ice, by latitude and
+  two slow patterns. The patches are cut from `pl_patches`, each octave turned (on one lattice they were squares).
+- **Home's mountains from high up** (`engine/home_mountains.h`, compose binding 19): the long range and Mount Bruna are no part of the
+  world formula, so above 40 km they were gone. One picture of 2048 x 384 made at start: height, summer snow, slope.
 - **To work on it without the game**: `tools/planet/land_preview.cpp` draws any piece of it from above on the processor.
 
 ### Clouds seen from among and above them (2026-12-27, second round)

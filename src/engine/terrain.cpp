@@ -97,7 +97,7 @@ inline float fbm3(glm::vec2 p) {
     return (0.5f * noise(p) + 0.25f * noise(rm_rotate(p) * 2.03f + glm::vec2(17.1f)) +
             0.125f * noise(p * 4.1f - glm::vec2(9.4f))) / 0.875f;
 }
-inline float continent(glm::vec2 mk) {
+inline float continent(glm::vec2 mk) {      // (world_map.glsl wm_continent: keep in step)
     glm::vec2 q = mk * 0.00042f;
     glm::vec2 bend = glm::vec2(noise(q * 2.3f + glm::vec2(5.2f)), noise(q * 2.3f + glm::vec2(91.7f))) - glm::vec2(0.5f);
     float v = fbm(q + bend * 0.55f + glm::vec2(21.3f)) - 0.5f;
@@ -105,14 +105,24 @@ inline float continent(glm::vec2 mk) {
                             glm::mix(3.0f, 60.0f, sstep(4.0f, 90.0f, glm::length(mk)));
     v += 0.20f * (1.0f - sstep(250.0f, 1600.0f, glm::length(wq - glm::vec2(-600.0f, 0.0f))));
     float dh = glm::length(mk);
-    glm::vec2 wq2 = wq + (glm::vec2(fbm3(mk * 0.0035f + glm::vec2(13.1f)), fbm3(mk * 0.0035f + glm::vec2(71.4f))) - glm::vec2(0.5f)) *
-                             170.0f * sstep(15.0f, 250.0f, dh);
+    glm::vec2 wq2 = wq + (glm::vec2(fbm3(mk * 0.0035f + glm::vec2(13.1f)), fbm3(mk * 0.0035f + glm::vec2(71.4f))) - glm::vec2(0.56f, 0.5f)) *
+                             (glm::mix(170.0f, 520.0f, sstep(60.0f, 420.0f, dh)) * sstep(15.0f, 250.0f, dh));
+    if (dh > 45.0f)
+        wq2 += (glm::vec2(fbm3(mk * 0.0125f + glm::vec2(27.3f)), fbm3(mk * 0.0125f + glm::vec2(83.1f))) - glm::vec2(0.56f, 0.5f)) * (330.0f * sstep(45.0f, 260.0f, dh));
+    const float capes = sstep(7.5f, 20.0f, dh) * (1.0f - sstep(400.0f, 700.0f, dh));
+    if (capes > 0.0f)
+        wq2.x += ((noise(mk * 0.052f + glm::vec2(17.9f)) - 0.62f) * glm::mix(17.0f, 46.0f, sstep(50.0f, 160.0f, dh)) +
+                  (noise(mk * 0.17f + glm::vec2(40.3f)) - 0.5f) * 8.0f + (noise(mk * 0.43f + glm::vec2(9.6f)) - 0.5f) * 2.5f) * capes;
     v = glm::mix(v, std::max(v, 0.16f), 1.0f - sstep(5.0f, 25.0f, dh));
     wq2.x += ((noise(mk * 0.9f + glm::vec2(31.7f)) - 0.5f) * 0.9f + (noise(mk * 2.7f + glm::vec2(5.1f)) - 0.5f) * 0.35f) * (1.0f - sstep(8.0f, 40.0f, dh));
     float rim = glm::mix(1.5f, 45.0f, sstep(10.0f, 300.0f, dh));
     v -= 0.46f * (1.0f - sstep(327.0f - rim, 327.0f + rim, glm::length(wq2 - glm::vec2(329.2f, 0.0f))));
-    if (std::abs(v) > 0.37f) return v;
-    v += (fbm(mk * 0.011f + glm::vec2(8.9f)) - 0.5f) * 0.16f;
+    const float far_ = sstep(20.0f, 120.0f, dh);
+    v = glm::mix(v, globe::crisp(v), far_);
+    if (v < 0.0f && far_ > 0.0f)
+        v = glm::mix(v, std::max(v, -0.015f), far_ * sstep(0.54f, 0.76f, 0.7f * noise(mk * 0.0046f + glm::vec2(52.7f)) + 0.3f * noise(mk * 0.017f + glm::vec2(11.9f))));
+    if (std::abs(v) > 0.37f + 0.05f * far_) return v;
+    v += (fbm(mk * 0.011f + glm::vec2(8.9f)) - 0.5f) * (far_ > 0.0f ? glm::mix(0.16f, 0.20f + 0.36f * noise(mk * 0.0017f + glm::vec2(3.7f)), far_) : 0.16f);
     v += (fbm3(mk * 0.35f + glm::vec2(61.0f)) - 0.5f) * 0.05f;
     return v;
 }
