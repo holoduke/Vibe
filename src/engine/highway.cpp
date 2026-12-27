@@ -168,6 +168,51 @@ void resolve(const std::vector<Line>& lines, const glm::vec2 q, const Hit& b, fl
     s = glm::mix(L.s[b.i], L.s[b.i + 1], b.t);
 }
 
+// WHERE TWO ROADS JOIN, THE LAND BETWEEN THEM RUNS FROM THE ONE'S HEIGHT TO THE OTHER'S (2026-12-28). The land beside a road
+// lies at the height of the NEAREST road. On a highway that climbs, a side road leaves level: ten metres out the two differ by
+// half a metre and more, and along the line where the one is as near as the other the ground had a ledge of that height
+// (0.5 - 1 m at every junction on a slope). The picture's field has a texel every 4 m and drew a slope there; wheels, feet and
+// the models' pavements met the ledge; and over the mouth itself the highway's edge stood 10 - 45 cm over the side road.
+// Now the surface is ONE function of how far outside each road's asphalt a point lies: the side road's share is nothing at the
+// highway's edge (THE HIGHWAY'S OWN ASPHALT NEVER CHANGES), all of it 8 on along the side road, and beside both roads it goes
+// over across the line between them, half and half on it.
+// Only round a mouth's record (kSideMouth, kDirtMouth; not the hill track, whose cut follows its own line; not against a slip lane
+// that runs past - its shelf carries a barrier; tried, and it pulled the mouth itself out of shape). The same function
+// makes the field's texels (bake) and the ground's answer (nearest_but), so the shaders need nothing.
+}  // namespace
+float cross_fall(float ad);
+namespace {
+struct Joint { glm::vec2 j{0.0f}; uint32_t line[2] = {}, i0[2] = {}, i1[2] = {}; };       // the road that goes through and the one that leaves it, and the segments of each near J
+std::vector<Joint> g_joints;
+constexpr float kJoinPass = 8.0f, kJoinFull = 30.0f, kJoinEnd = 45.0f;       // (the road's own measure; metres from J)
+float joined_height(const std::vector<Line>& lines, const Joint* js, size_t n, const glm::vec2 q, uint32_t li, float d, float h) {
+    float best_t = 0.0f, best_h = h;
+    const float d1 = std::abs(d), here = h - cross_fall(d1);
+    for (size_t k = 0; k < n; ++k) {
+        const Joint& J = js[k];
+        if (li != J.line[0] && li != J.line[1]) continue;
+        const glm::vec2 r = q - J.j;
+        const float r2 = glm::dot(r, r);
+        if (r2 > kJoinEnd * kJoinEnd) continue;
+        const int o = li == J.line[0] ? 1 : 0;
+        const Line& L = lines[J.line[o]];
+        float m2 = 1e30f, h2 = 0.0f;
+        for (uint32_t i = J.i0[o]; i < J.i1[o]; ++i) {
+            const glm::vec2 a(L.p[i].x, L.p[i].z), ab = glm::vec2(L.p[i + 1].x, L.p[i + 1].z) - a;
+            const float t = std::clamp(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+            const glm::vec2 v = q - (a + ab * t);
+            const float e2 = glm::dot(v, v);
+            if (e2 < m2) { m2 = e2; h2 = glm::mix(L.p[i].y, L.p[i + 1].y, t); }
+        }
+        const float d2 = std::sqrt(m2) / L.k;
+        const float a = std::max((o ? d1 : d2) - kPaved, 0.0f), b = std::max((o ? d2 : d1) - kPaved, 0.0f);      // (outside the through road's asphalt, outside the side road's)
+        const float side = sstep(-1.0f, 1.0f, (a - b) / std::max(std::min(kJoinPass, a + b), 1e-3f)) * sstep(0.0f, kJoinPass, a);
+        const float t = (o ? side : 1.0f - side) * (1.0f - sstep(kJoinFull, kJoinEnd, std::sqrt(r2)));      // (the OTHER road's share)
+        if (t > best_t) { best_t = t; best_h = h2 - cross_fall(d2); }
+    }
+    return best_t > 0.0f ? h + (best_h - here) * best_t : h;
+}
+
 // ROADS BY NAME (2026-12-09). A road used to be known by its line's number in a variable of its own (g_depot_road ..):
 // whoever drives it - the repair teams, the beach's guests, the lorries - asked a function named after it. Now every
 // road has a stable id, `<place>/<road>` for a place package's (its roads file), a plain word for the level's own
@@ -1722,7 +1767,8 @@ bool load_bake(const std::vector<uint8_t>& file, float water_level, std::string*
     return true;
 }
 
-void index_all() { g_grid.clear(); for (uint32_t li = 0; li < g_lines.size(); ++li) index_line(li); }
+void join_roads();
+void index_all() { g_grid.clear(); for (uint32_t li = 0; li < g_lines.size(); ++li) index_line(li); join_roads(); }
 
 }  // namespace
 
@@ -2477,7 +2523,34 @@ bool nearest_but(float x, float z, float reach, float& d, float& h, float& s, in
     if (best.d2 > reach * reach) return false;
     resolve(g_lines, q, best, d, h, s);
     line = int(best.li);
+    if (skip < 0) h = joined_height(g_lines, g_joints.data(), g_joints.size(), q, best.li, d, h);
     return true;
+}
+// (which roads meet at the mouths' records, and the stretch of each round it: joined_height)
+void join_roads() {
+    g_joints.clear();
+    for (const Junction& J : g_jns) {
+        if (!J.on || (J.kind != Junction::kSideMouth && J.kind != Junction::kDirtMouth)) continue;
+        if (J.line < 0 || size_t(J.line) >= g_lines.size() || std::abs(g_lines[size_t(J.line)].k - kCutK) < 0.005f) continue;
+        Hit main;
+        for (uint32_t li = 0; li < g_lines.size(); ++li)
+            if (int(li) != J.line && !g_lines[li].ramp)
+                for (uint32_t i = 0; i + 1 < g_lines[li].p.size(); ++i)
+                    if (std::abs(g_lines[li].p[i].x - J.j.x) < 40.0f && std::abs(g_lines[li].p[i].z - J.j.y) < 40.0f) test_segment(J.j, li, i, main);
+        if (main.d2 > 12.0f * 12.0f) continue;
+        Joint o;
+        o.j = J.j; o.line[0] = main.li; o.line[1] = uint32_t(J.line);
+        for (int e = 0; e < 2; ++e) {
+            const Line& L = g_lines[o.line[e]];
+            const uint32_t n = uint32_t(L.p.size()) - 1, at = e ? 0u : main.i;
+            const float s = L.s[at];
+            uint32_t a = at, b = at;
+            while (a > 0 && s - L.s[a] < 2.0f * kJoinEnd && (L.fly.empty() || !L.fly[a - 1])) --a;
+            while (b < n && L.s[b] - s < 2.0f * kJoinEnd && (L.fly.empty() || !L.fly[b])) ++b;
+            o.i0[e] = a; o.i1[e] = b;
+        }
+        g_joints.push_back(o);
+    }
 }
 // Metres from the nearest centre line that is not the junction's side road (64 when none is near).
 float jn_main_dist(float x, float z, const Junction& J) {
@@ -2739,6 +2812,11 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
             }
     }
     const std::vector<Line>& lines = ring.on ? carried : g_lines;
+    std::vector<Joint> joints = g_joints;
+    if (ring.on) {
+        const glm::dmat2 Ji = glm::inverse(ring.J);
+        for (Joint& o : joints) o.j = glm::vec2(ring.wp0 + Ji * (glm::dvec2(o.j) - ring.h0));
+    }
     const glm::vec2 org = center - glm::vec2(0.5f * kFieldSide);          // (texel i's centre: org + (i + 0.5) * cell)
     std::vector<float> D2(size_t(N) * N, 1e30f);
     std::vector<uint32_t> W(size_t(N) * N, 0);                            // the winning segment (line << 20 | i) + 1
@@ -2900,6 +2978,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                 const glm::vec2 a(L.p[hit.i].x, L.p[hit.i].z), ab = glm::vec2(L.p[hit.i + 1].x, L.p[hit.i + 1].z) - a;
                 hit.t = std::clamp(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
                 resolve(lines, q, hit, d, h, s);
+                h = joined_height(lines, joints.data(), joints.size(), q, hit.li, d, h);
                 d = std::clamp(d, -kFieldMaxD, kFieldMaxD);
                 wk = L.k;
                 sr = ref_of(int(hit.li));

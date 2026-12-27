@@ -2678,6 +2678,9 @@ and the two stops of the three rounds before and after this section**; the junct
 `src/engine/gate_junction.h` and `src/engine/bus_station.h` - those are the only places they stand - and runs the hotel plaza's functions
 in other finishes.
 
+- **Vehicle inspection (2026-12-28).** The corner south of the ways out, inside the gates, is paved: four bays (C1 - C4), a
+  hatched corner, a kerb, a board and a lamp (`tools/airfield/make_airfield.py` `inspection`). Before, only the fan's triangle
+  was paved while the ground is lowered under its whole rectangle (`airfield.h` kPaved): a bare hollow lay beside it.
 - **The gates**: four in, each with a guard in a booth and a scanner (3.5 s a car), four out. Everybody goes through them: there is no lane for
   the staff any more, and no second fence with a lock behind it. The booms, scanners and lane lights are the game's (`places/gates.cpp`,
   `levels/city/signal/lane_*.mesh`), eight more barriers of the kind the hotel has.

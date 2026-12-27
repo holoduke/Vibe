@@ -462,6 +462,41 @@ TEST_CASE("Roadside cafes have a clear entrance and meet the road along the full
     highway::roadnet::reset();
 }
 
+// Where a side road leaves a road that climbs, the land beside them lay at the nearer road's height: a ledge of half a metre and
+// more between the two, and the through road's edge standing over the mouth (highway.cpp joined_height).
+TEST_CASE("round every side road's mouth the ground has no ledge between the two roads", "[roadbake][roads][joined]") {
+    wc::build_streams({}, kWl, [](float,float){return 0.f;}, [](float,float){return kWl;});
+    highway::roadnet::reset();
+    highway::roadnet::search(kWl);
+    int mouths = 0;
+    for (const highway::Junction& J : highway::junctions()) {
+        if (J.kind != highway::Junction::kSideMouth) continue;
+        ++mouths;
+        // (on land as high as the road: what is left is the roads' own shape)
+        float d, h, s;
+        REQUIRE(highway::nearest(J.j.x, J.j.y, 20.0f, d, h, s));
+        const float land = h;
+        auto at = [&](float u, float v) { return highway::ground(land, J.j.x + J.w.x * u - J.w.y * v, J.j.y + J.w.y * u + J.w.x * v); };
+        auto slip = [&](float u, float v) {      // (a slip lane's shelf: a barrier stands on its edge)
+            const glm::vec2 q = J.j + J.w * u + glm::vec2(-J.w.y, J.w.x) * v;
+            int li = 0;
+            return highway::nearest(q.x, q.y, 20.0f, d, h, s, li) && highway::line_is_ramp(li);
+        };
+        float worst = 0.0f; glm::vec2 where(0.0f);
+        const float st = 0.25f;
+        for (float v = -14.0f; v <= 14.0f; v += st)
+            for (float u = 0.0f; u <= 20.0f; u += st) {
+                if (slip(u, v) || slip(u - st, v) || slip(u, v - st)) continue;
+                const float g = at(u, v), e = std::max(std::abs(at(u - st, v) - g), std::abs(at(u, v - st) - g));
+                if (e > worst) { worst = e; where = glm::vec2(u, v); }
+            }
+        INFO("the mouth at (" << J.j.x << ", " << J.j.y << "): " << worst << " m in 25 cm, " << where.x << " m out, " << where.y << " m to the side");
+        CHECK(worst < 0.12f);      // (a bank of 2 : 5 where a side road climbs away from that land)
+    }
+    CHECK(mouths > 12);
+    highway::roadnet::reset();
+}
+
 // A ramp that comes in beside a road joined it by a step at right angles, 3 to 6 m to the side: cars on their way back to the
 // coast road, police cars and lorries stood across the ramp's mouth there (npc/road_graph.cpp merge).
 TEST_CASE("no way over the home roads steps sideways where a ramp joins a road", "[roadbake][roadgraph]") {

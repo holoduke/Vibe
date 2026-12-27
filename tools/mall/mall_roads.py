@@ -159,7 +159,7 @@ def pavement(road, s0, s1, side, d0, drops=(), ramp_end=False, width=PAVE_W, lam
         if ramp_end: lift = min(lift, min(max((s1 - 0.3 - s) / 1.5, 0.0), 1.0))
         g0 = gh(ix, iz)
         top = g0 + 0.015 + PAVE_H * lift
-        to = min(max(gh(ox, oz), g0 - 0.25), g0 + 0.25) + 0.015 + PAVE_H * lift      # (it lies on the ground across too: a verge falls away, a cutting's foot rises)
+        to = min(max(gh(ox, oz), g0 - 0.25), g0 + 0.45) + 0.015 + PAVE_H * lift      # (it lies on the ground across too: a verge falls away, a cutting's foot rises)
         st.append((S(ix, iz, top), S(kx, kz, top), S(ox, oz, to), S(ix, iz, g0 - 0.3), S(ox, oz, to - 0.8), s, lift))
     up = (0, 0, 1)
     with upto(1):
@@ -376,7 +376,7 @@ def roads_outside():
     collide((X - 0.7, Y - 0.2, Z - 0.3), (X + 0.7, Y + 0.2, Z + 3.4))
     keep_right_post(ring[1][4])                          # keep right of it: a post with a blue band at its nose
     for (s, o) in MAIN_TREES: plant_at(main, s, o)
-    junction_poles(hw, main, 'main', 8.4, 1.4, 6.5, near=True, near_verge=6.7)
+    junction_poles(hw, main, 'main', 8.55, 1.55, 6.5, near=True, near_verge=6.7)
     totem(main, TOTEM_MAIN[0], TOTEM_MAIN[1], hw)
     crossroads(main, hw, depot, rc)
     # direction boards on the highway's verges, 70 m before the crossroads either way, for who comes along it

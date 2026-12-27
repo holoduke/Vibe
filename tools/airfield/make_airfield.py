@@ -516,19 +516,16 @@ def road_in():
     station are the package airfield_gate: make_air_gate.py): two lanes, the ways out of the plaza's four gates fanning off the
     one east (engine/gate_lanes.h), and the guard house beside them."""
     paving(ASPH, 100.0, ROAD_Y0, PLAZA_X, ROAD_Y1, step=20.0); pad(100.0, ROAD_Y0, PLAZA_X, ROAD_Y1)
-    # the fan: a triangle south of the road, its slanting edge a kerb line of its own
-    fx, fy = 176.0, -40.7
-    tri_up(ASPH, (fx, ROAD_Y0, PAVE), (PLAZA_X, fy, PAVE), (PLAZA_X, ROAD_Y0, PAVE))
-    quad(ASPH, (fx, ROAD_Y0, -0.3), (PLAZA_X, fy, -0.3), (PLAZA_X, fy, PAVE), (fx, ROAD_Y0, PAVE))
-    n = 12
-    for k in range(n):
-        xa, xb = fx + (PLAZA_X - fx) * k / n, fx + (PLAZA_X - fx) * (k + 1) / n
-        ym = ROAD_Y0 + (fy - ROAD_Y0) * (k + 0.5) / n
-        pad(xa, ym, xb, ROAD_Y0)
-    NOGRASS.append((fx, fy - 0.6, PLAZA_X, ROAD_Y0))
+    # the fan: the ways out draw in along a slanting edge line; the corner it leaves is where a vehicle is taken aside
+    # (2026-12-28: only the fan's triangle was paved, while the ground is lowered under the whole rectangle - a bare hollow beside it)
+    fx, fy, ys = 176.0, -40.7, -41.0
+    paving(ASPH, fx, ys, PLAZA_X, ROAD_Y0, step=16.0); pad(fx, ys, PLAZA_X, ROAD_Y0)
+    NOGRASS.append((fx, ys, PLAZA_X, ROAD_Y0))
     L = math.hypot(PLAZA_X - fx, fy - ROAD_Y0); ux, uy = (PLAZA_X - fx) / L, (fy - ROAD_Y0) / L
     E = lambda t: (fx + ux * t - uy * 0.45, PAVE, -(ROAD_Y0 + uy * t + ux * 0.45))      # (0.45 m inside its slanting edge)
-    p_line(E(2.0), E(L - 1.0), 0.15, 'white')
+    in_x = 192.5                                         # (up to here one turns in over it: broken)
+    p_line(E(2.0), E((in_x - fx) / ux), 0.15, 'white', dash=(1.0, 1.0)); p_line(E((in_x - fx) / ux), E(L - 1.0), 0.15, 'white')
+    inspection(fx, ys, in_x, lambda x: ROAD_Y0 + (fy - ROAD_Y0) * (x - fx) / (PLAZA_X - fx))
     # its paint: the edge lines, a dashed middle
     mark(WHITE, 100.0, ROAD_Y0 + 0.3, fx, ROAD_Y0 + 0.45)
     mark(WHITE, 100.0, ROAD_Y1 - 0.45, 206.0, ROAD_Y1 - 0.3)
@@ -550,6 +547,41 @@ def road_in():
     for g, y in enumerate((0.86, 5.2, 9.6, 14.0)): SPOTS.append(('guard', 120.0 + 113.0 + 2.17, y - 20.1, PAVE + 0.18, 0.0, 1.0))
     SPOTS.append(('guard', 251.0, 22.7, 0.12, 0.0, -1.0))
     SPOTS.append(('guard', HUT_X + 6.8, HUT_Y + 10.9, 0.0, 0.0, 1.0))
+
+
+def inspection(x0, y0, in_x, slant):
+    """Where a vehicle that leaves is taken aside: four bays with their backs to the grass, the corner beyond them hatched, a low
+    kerb round it, a board, a lamp. slant(x): the edge line of the ways out."""
+    W, D = 3.5, 6.2; a = x0 + 1.0; yb = y0 + 0.45
+    for k in range(5): mark(WHITE, a + W * k - 0.05, yb, a + W * k + 0.05, yb + D)
+    for k in range(4):
+        xm = a + W * (k + 0.5)
+        box(CONC, (xm - 0.85, yb + 0.55, PAVE), (xm + 0.85, yb + 0.70, PAVE + 0.10), col=True)
+        p_text((xm, PAVE, -(yb + D - 1.1)), math.pi, 1.1, 'white', 'C%d' % (k + 1))
+    x1 = PLAZA_X - 3.0
+    H = [(in_x, yb), (x1, yb), (x1, max(slant(x1) - 0.6, yb + 0.1)), (in_x, slant(in_x) - 0.9)]
+    H = [(x, PAVE, -y) for x, y in H]
+    p_hatch(H, 0.30, 1.8, 45.0, 'white')
+    for p, q in zip(H, H[1:] + H[:1]):
+        if math.hypot(p[0] - q[0], p[2] - q[2]) > 0.5: p_line(p, q, 0.12, 'white')
+    # the kerb along the grass, in lengths
+    n = 24
+    for i in range(n):
+        xa, xb = x0 + (PLAZA_X - x0) * i / n, x0 + (PLAZA_X - x0) * (i + 1) / n
+        box(CONC, (xa + 0.006, y0, PAVE - 0.05), (xb - 0.006, y0 + 0.16, PAVE + 0.12), bottom=False)
+    for i in range(7):
+        ya, yc = y0 + 0.16 + 2.0 * i, y0 + 0.16 + 2.0 * (i + 1)
+        box(CONC, (x0, ya + 0.006, PAVE - 0.05), (x0 + 0.16, yc - 0.006, PAVE + 0.12), bottom=False)
+    collide((x0, y0, 0.0), (PLAZA_X, y0 + 0.16, PAVE + 0.12)); collide((x0, y0, 0.0), (x0 + 0.16, y0 + 14.2, PAVE + 0.12))
+    for x in (in_x + 0.9, in_x + 3.4, in_x + 5.9): cone(x, slant(x) - 1.9)
+    # the board, read by who comes from the gates
+    sx, sy = a + 4 * W + 1.0, y0 + 1.0
+    box(GALV, (sx - 0.05, sy - 0.05, PAVE), (sx + 0.05, sy + 0.05, PAVE + 2.6), col=True)
+    box('a_sign_b', (sx + 0.03, sy - 1.45, PAVE + 1.6), (sx + 0.07, sy + 1.45, PAVE + 2.55))
+    box(GALV, (sx - 0.02, sy - 1.48, PAVE + 1.57), (sx + 0.03, sy + 1.48, PAVE + 2.58))
+    text(WHITE, 'VEHICLE', 0.30, (sx + 0.08, sy, PAVE + 2.14), 'E', depth=0.01)
+    text(WHITE, 'INSPECTION', 0.30, (sx + 0.08, sy, PAVE + 1.74), 'E', depth=0.01)
+    street_lamp(a + 2 * W, y0 - 0.9, 0.0, 1.0)
 
 
 def hut(x0, x1, y0, y1):
