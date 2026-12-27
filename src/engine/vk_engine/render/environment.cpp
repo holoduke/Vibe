@@ -209,7 +209,10 @@ void VulkanEngine::planet_weather_step(float dt) {
     }
     {   // Above the clouds no rain falls and the light is the open sky's: their tops are in the sun.
         const float under = 1.0f - glm::smoothstep(rt_.cloud_base_m + 800.0f, rt_.cloud_base_m + 4500.0f, player_.position.y);
-        wx_cur_.rain *= under; wx_cur_.snowfall *= under; wx_cur_.fog *= under; wx_cur_.thunder *= under; wx_cur_.overcast *= under; wx_cur_.dark *= under;
+        // (the rain itself stops lower, at the top of the closed deck: it fell out of a blue sky over the clouds)
+        const float tower = glm::clamp(rt_.cloud_tower_m, 300.0f, 12000.0f);
+        const float falls = under * (1.0f - glm::smoothstep(rt_.cloud_base_m + 0.10f * tower, rt_.cloud_base_m + 0.26f * tower, player_.position.y));
+        wx_cur_.rain *= falls; wx_cur_.snowfall *= falls; wx_cur_.fog *= under; wx_cur_.thunder *= under; wx_cur_.overcast *= under; wx_cur_.dark *= under;
     }
     // VIBE_LOG_PLANET=1: every 2 s what the planet has here and how much of the site's weather holds
     static const bool lg = std::getenv("VIBE_LOG_PLANET") != nullptr;

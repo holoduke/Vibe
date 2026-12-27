@@ -1163,6 +1163,11 @@ void main() {
         //  deferred pass and the raymarched ground, which carries this volume's share now. Laid on again here it
         //  counted the same air twice. It eases in from 300 m up, where the ground haze thins: aerial_obj_w.)
         vec4 ap = mix(vec4(0.0, 0.0, 0.0, 1.0), atmo_aerial(uvp, min(obj_dist, 1200.0) * 0.001), aerial_obj_w());
+        // (THE CLOUD IN FRONT HAS ITS OWN AIR, 2026-12-27: from the cloud base up the clouds over the land are in the picture
+        //  already, and the land's kilometre of haze was laid on them too. Inside a cloud the lower half of the picture was
+        //  blue and the upper half grey, with the horizon as a hard line through it. Only what is seen past the cloud takes it.)
+        if (pc.atmo.x > 1.5 && obj_depth > 0.9995 && (pc.atmo.z - 6360.0) * 1000.0 > u_exposure.misc2.x)
+            ap = mix(ap, vec4(0.0, 0.0, 0.0, 1.0), clamp(sky_cloud(uvp).a, 0.0, 1.0));
         hdr_obj = hdr_obj * ap.a + under_deck(ap.rgb * atmo_sun_illum(), deck_shade()) * obj_w;
     }
     // From the air: the raymarched landscape hands over to the planet's far

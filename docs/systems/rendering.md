@@ -853,6 +853,10 @@ The owner: "superb quality of clouds. Mega realistic and not jerky". What was wr
 - **A dark gap with a comb's edge in a closed deck**, over the far end of the long range (and a pale patch there on a clear day): the
   range fades into the far land by a branch of its own in `compose.frag` (`on_range`), which left out the clouds, the shade of the deck
   and the join of the local tone map that the plain beside it gets. What one of the two does, the other must do.
+- **Inside a cloud the picture was cut in two**, grey above and blue below the horizon: the haze of the far land (`ap` in `compose.frag`)
+  was laid on the cloud in front of it. It goes on what is seen past the cloud only.
+- **Rain out of a blue sky above the clouds.** The rain and snow now end at the top of the closed deck (`falls` in `environment.cpp`: .10 to
+  .26 of the tower height over the cloud base); the light and the fog go over more slowly, as before.
 - **A weave in the clouds seen from space.** A noise tile of 8.5 km repeats dozens of times in a view from 300 km. `orbit_loose` in [clouds_orbit.glsl](../../shaders/clouds_orbit.glsl) reads another part of the tile from one region to the next, with a soft seam, at every scale from 130 km down. `planet_frayed` draws the outlines of the storms out, and their closed banks have arms and threads (`band`, `thread`); they were flat white slabs. The window round the eye reads the same functions: both must, or a bank jumps when one comes down to it.
 
 Measured with `tools/video/capture.sh` at 1280 x 720 (mean second difference in time round the cloud, of 65535): flying past from below 30, before it 36; over them at 7 km 48, without the history 177; standing still 13, before it 11. With the finer layer: 33, 59 and 13 (more detail moves). In a turn of 60 degrees a second a cloud's edge moves in steps that are even within half a pixel. The finer layer costs little: `cloud_view` is 0.95 ms before and after (rays 320 x 180); `cloud_reproject` and `cloud_resolve` together 0.12 ms for a layer of 1920 x 1080.
