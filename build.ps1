@@ -8,7 +8,6 @@
 #                                     no queue behind the shared build\; the fetched dependencies, the compiler cache
 #                                     and the shader cache are shared with every other folder)
 #   ./build.ps1 -Clang                dev build with clang-cl + lld-link -> build_clang\   (timing analysis; see docs)
-#   ./build.ps1 -Unity                dev build in unity ("jumbo") batches -> build_unity\  (builds from nothing)
 #   -Clean   wipe that build folder first        -Test   run the unit tests after the build
 #   -FreshEnv   run vcvars64.bat again instead of reading what it set from the cache (after a compiler update that
 #               kept its folder name; normally the cache notices a new compiler or SDK itself)
@@ -22,7 +21,6 @@ param(
     [switch]$Ship,
     [string]$Name = "",
     [switch]$Clang,
-    [switch]$Unity,
     [ValidateSet("off", "instrument", "use")][string]$Pgo = "off",
     [switch]$Clean,
     [switch]$Test,
@@ -121,7 +119,6 @@ elseif ($Config -ne "Release") { throw "-Config is Release or Debug" }
 if ($Name -and ($Ship -or $Config -eq "Debug")) { throw "-Name is a dev build (no -Ship, no Debug)" }
 if ($Name -notmatch '^[A-Za-z0-9_]*$') { throw "-Name: letters, digits, _" }
 if ($Clang -and $kind -eq "dev") { $dir = "build_clang" }
-if ($Unity -and $kind -eq "dev") { $dir = "build_unity" }
 if ($Name) { $dir = "build_$Name" }
 # clang-cl + lld-link: from the PATH, or the folder VIBE_LLVM names, or the place this machine keeps it.
 $llvmBin = $null
@@ -156,18 +153,11 @@ if (Test-Path -LiteralPath $cachePath) {
 }
 function Get-Cached([string]$name) { return $cacheValues[$name] }
 
-# Precompiled headers in a folder of one's own (-Name):
-#   in the MAIN tree, with the compiler cache installed: OFF. A compile with a precompiled header cannot be cached, and
-#       what one folder of the tree compiled every other folder then gets as a file copy (a new folder: 16 s instead of
-#       129 s). The shared build keeps them: on its own that is the faster of the two.
-#   in a git WORKTREE (its .git is a file): ON. The compiler cache goes by full paths, so a worktree never gets another
-#       tree's compiles, and its own folder has nothing to share with - what is left is the price: vk_engine.h changed is
-#       1564 CPU-seconds without them and 969 with (93 s against 69 s; 2026-12-13). The dependencies are cached either way.
-# An existing folder made the other way is configured again (one full compile of the game).
+# Precompiled headers: on in every folder. (Until 2026-12-27 a named folder of the main tree went without, because the
+# compiler cache of the time could not take a compile that uses one; tools/dev/vibe_cc can. A folder made that way is
+# configured again.)
 $wantPch = $null
-if ($Name -and (Get-Command sccache -ErrorAction SilentlyContinue)) {
-    if (Test-Path (Join-Path $root ".git") -PathType Leaf) { $wantPch = "ON" } else { $wantPch = "OFF" }
-}
+if ($Name) { $wantPch = "ON" }
 $cachedType = Get-Cached "CMAKE_BUILD_TYPE"
 # Invalidate the cached headers, import library and shader tools together.
 $oldInclude = Get-Cached "Vulkan_INCLUDE_DIR"
@@ -193,7 +183,7 @@ $heldByCaller = [bool]$env:VIBE_BUILD_LOCK_HELD
 # A folder of one's own (build_<name>\) has a lock of its own: build\trshot\.buildlock_<name>.
 $lockName = ".buildlock"
 if ($dir -ne "build") { $lockName = ".buildlock_" + $dir.Substring(6) }
-$locked = ($dir -eq "build" -or $Name -or $Clang -or $Unity)
+$locked = ($dir -eq "build" -or $Name -or $Clang)
 if ($locked -and -not $heldByCaller) {
     # (called by a bld.sh that does not set the variable: it holds the lock all the same)
     try {
@@ -245,7 +235,6 @@ if ($needConfigure) {
     } else {
         $cmakeArgs += @("-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl")
     }
-    if ($Unity) { $cmakeArgs += "-DVIBE_UNITY=ON" }
     if ($wantPch) { $cmakeArgs += "-DVIBE_PCH=$wantPch" }
     # cmake's git-clone progress goes to stderr, which $ErrorActionPreference
     # = Stop treats as fatal even when cmake exits 0. Drop to Continue for
@@ -260,25 +249,41 @@ if ($needConfigure) {
 Write-Host "Building ($kind, in $dir)" -ForegroundColor Cyan
 $buildArgs = @("--build", $build)
 if ($Target) { $buildArgs += "--target"; $buildArgs += $Target }
-# Several folders may be built at once (one per agent): Ninja starts no new compile while the machine is
-# already as busy as it has threads, so two builds side by side do not make it crawl.
-$buildArgs += @("--", "-l", [string][Environment]::ProcessorCount)
-# VIBE_BUILD_JOBS=<n> in the environment: at most n compiles at once (half the cores while somebody plays on the machine).
-if ($env:VIBE_BUILD_JOBS -match '^\d+$') { $buildArgs += @("-j", $env:VIBE_BUILD_JOBS) }
+# Several folders, in several trees, may be built at once. They share ONE pool of compile slots, one per thread of the
+# machine: a named semaphore every build.ps1 opens and hands to Ninja (its "jobserver" client, Ninja 1.13). A build alone
+# gets all of them, two side by side share them, and the machine never runs more compilers than it has threads.
+# (Until 2026-12-27 this was `ninja -l <threads>`: Ninja's load figure sinks slowly, so a build that had filled the
+#  machine itself then went on with ONE compile at a time for up to a minute.)
+# The compilers run below normal priority: a game that is being played, or tested, goes first.
+$pool = $null
+$oldMakeFlags = $env:MAKEFLAGS
+$jobs = 0
+# VIBE_BUILD_JOBS=<n> in the environment: at most n compiles at once (outside the pool: Ninja takes one or the other).
+if ($env:VIBE_BUILD_JOBS -match '^[1-9]\d*$') { $jobs = [int]$env:VIBE_BUILD_JOBS }
 elseif (-not $env:CMAKE_BUILD_PARALLEL_LEVEL) {
-    # Keep concurrent named folders from each launching a full machine of compilers.
-    $locks = @(Get-ChildItem -LiteralPath (Join-Path $root "build\trshot") -Directory -Force -Filter ".buildlock*" -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-25) })
-    if ($locks.Count -gt 1) {
-        $slots = [Math]::Max(1, [int][Math]::Floor([Environment]::ProcessorCount / $locks.Count))
-        $buildArgs += @("-j", "$slots")
-        Write-Host "Sharing the machine with $($locks.Count) builds, using $slots jobs"
+    # A compiler takes up to ~0.6 GB: with little memory free, fewer of them.
+    $freeGb = 99
+    try { $freeGb = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1MB } catch { }
+    if ($freeGb -lt 7) {
+        $jobs = [Math]::Max(2, [int][Math]::Floor($freeGb / 0.7))
+        Write-Host ("Only {0:0.0} GB of memory free: {1} compiles at once" -f $freeGb, $jobs) -ForegroundColor Yellow
+    } else {
+        try {
+            $slots = [Environment]::ProcessorCount
+            # (Ninja always has one slot of its own besides the pool's)
+            $pool = New-Object System.Threading.Semaphore(($slots - 1), ($slots - 1), "vibe_build_slots")
+            $env:MAKEFLAGS = "--jobserver-auth=vibe_build_slots"
+        } catch { $pool = $null }
     }
 }
-if ($env:VIBE_NINJA_KEEP_GOING) { $buildArgs += @("-k", "0") }     # (tools/cmake/unity_fix.sh: all the errors of one round)
+if ($jobs -gt 0) { $buildArgs += @("--", "-j", "$jobs") } else { $buildArgs += "--" }
+try { (Get-Process -Id $PID).PriorityClass = "BelowNormal" } catch { }      # (what this script starts inherits it)
 $prev = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 & cmake @buildArgs
+$env:MAKEFLAGS = $oldMakeFlags
+if ($pool) { $pool.Dispose() }
+try { (Get-Process -Id $PID).PriorityClass = "Normal" } catch { }
 $ErrorActionPreference = $prev
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 

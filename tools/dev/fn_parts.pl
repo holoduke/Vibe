@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 # fn_parts.pl <file.cpp> <function name> [<min lines, default 30>] [--level=2] [--apply]
-#                                                         (docs/ARCHITECTURE.md "Build speed, fourth round")
+#                                                         (docs/systems/build-and-release.md "Build speed")
 #
 # Finds the stretches of a long function that can become vibe::fn_part pieces (engine/fn_part.h) WITHOUT reading the
 # function: a compound statement (`if (...) {`, `for (...) {`, `while (...) {`, `{`, with every `else` that belongs

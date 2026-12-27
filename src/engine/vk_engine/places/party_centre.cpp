@@ -46,6 +46,7 @@
 #include "npc/crowd.h"
 #include "npc/nav_query.h"
 #include "engine/vk_engine/state/people.h"
+#include "engine/fn_part.h"
 
 #include <GLFW/glfw3.h>
 #include <imgui.h>
@@ -517,6 +518,7 @@ void VulkanEngine::party_tick(float dt) {
     // ---- the lanes
     const glm::vec3 mid = P.at + glm::vec3(-21.6f, 1.0f, -36.0f);
     const bool hall_near = P.eye != Zone::Club && glm::distance(P.eyep, mid) < kPinsEye;
+    vibe::fn_part([&] {
     for (size_t k = 0; k < P.lanes.size(); ++k) {
         P.rolls[k] = party::roll_at(int(k), double(anim_time_));
         const party::Roll& r = P.rolls[k];
@@ -535,9 +537,11 @@ void VulkanEngine::party_tick(float dt) {
         }
         P.last_t[k] = r.t;
     }
+    });
     // ---- the player's game
     Game& G = P.game;
     if (static const char* tb = std::getenv("VIBE_TEST_PARTY_BOWL"); tb && int(frame_number_) >= std::atoi(tb) && frame_number_ % 90 == 0) { const bool took = party_use(); const glm::vec3 d = player_.position - P.at; log::infof("[party] bowl: %s, lane %d, state %d, player at (%.2f %.2f %.2f) of the plot", took ? "yes" : "no", P.game.lane, int(P.game.at), double(d.x), double(d.y), double(d.z)); }
+    vibe::fn_part([&] {
     if (G.at != Game::At::None) {
         const glm::vec3 foot = player_.position - lane_at(P, G.lane, 0.0f, 0.0f, 0.0f);
         const bool by = std::abs(foot.x) < 3.2f && foot.z > -1.5f && foot.z < 7.5f && std::abs(foot.y) < 2.5f;
@@ -570,6 +574,7 @@ void VulkanEngine::party_tick(float dt) {
         }
         if (G.away > 6.0f) G = {};
     }
+    });
     // (the weapon away while he bowls, back in the hands when he leaves the lane)
     if (G.at != Game::At::None && G.by) {
         if (!holstered_) { holstered_ = true; P.put_away = true; }
@@ -601,6 +606,7 @@ void VulkanEngine::party_tick(float dt) {
         P.speck[i] = bc + glm::vec3(d.x, d.y, d.z) * std::min(t, 12.0f);
     }
     // ---- flames on the terrace, the fountain
+    vibe::fn_part([&] {
     if (gpup::on() && dt > 0.0f && P.away < 90.0f) {
         if (P.hall > 0.1f && P.eye != Zone::Club)
             for (size_t i = 0; i < P.rig.fires.size() && i < 4; ++i)
@@ -619,7 +625,9 @@ void VulkanEngine::party_tick(float dt) {
                     gpup::emit(b);
                 }
     }
+    });
     // ---- what moves: a mesh each, drawn from copies of its record
+    vibe::fn_part([&] {
     if (!protos && P.away < 90.0f) {
         const auto* pk = place_package::open("afterglow");
         auto groups = game::load_mesh_groups(res::resolve("pkg:afterglow/afterglow_dyn.mesh").c_str());
@@ -664,6 +672,7 @@ void VulkanEngine::party_tick(float dt) {
         }
         if (std::getenv("VIBE_LOG_PARTY")) log::infof("[party] %zu moving meshes, %zu parts", protos->size(), parts->size());
     }
+    });
     if (!parts) return;
     std::vector<glm::mat4> balls(P.lanes.size(), glm::mat4(0.0f));
     for (const auto& c : P.rig.cast)
@@ -679,6 +688,7 @@ void VulkanEngine::party_tick(float dt) {
         const float out = glm::smoothstep(0.0f, 0.4f, G.t);      // (from the hand onto the boards)
         if (d < party::kHeadAt + party::kDeckEnd) balls[size_t(G.lane)] = glm::rotate(glm::translate(glm::mat4(1.0f), glm::mix(P.let_go, lane_at(P, G.lane, gut ? std::copysign(0.64f, x) : x, d, party::kBallR + (gut ? -0.07f : 0.35f * std::max(0.0f, 1.0f - G.t * 6.0f))), out)), -d / party::kBallR, glm::vec3(1.0f, 0.0f, 0.0f));
     }
+    vibe::fn_part([&] {
     for (size_t i = 0; i < parts->size() && i < P.use.size(); ++i) {
         CastleMeshGpu& p = (*parts)[i]; const Use u = P.use[i];
         const glm::mat4 was = p.xf; bool show = true, placed = true; glm::vec3 glow(0.0f); bool lit = false; float r = 0.5f;
@@ -759,6 +769,7 @@ void VulkanEngine::party_tick(float dt) {
         if (lit) p.emissive = glm::vec4(glow, glm::dot(glow, glm::vec3(1.0f)) > 0.004f ? 2.0f : 0.0f);
         if (placed) { const glm::vec3 c(p.xf[3]); p.bmin = c - glm::vec3(r); p.bmax = c + glm::vec3(r); }
     }
+    });
 }
 
 void VulkanEngine::party_parts(std::vector<const CastleMeshGpu*>& out) const {

@@ -3,7 +3,7 @@
 // them as PhysicsWorld::StaticBox, ::OrientedBox, ::CorpseCar, ::VehicleState - the same types). They are here so that
 // vk_engine.h can declare functions that take them WITHOUT including physics_world.h: that header changes often and
 // reached 165 files through vk_engine.h; a file that calls the physics includes physics_world.h itself
-// (docs/ARCHITECTURE.md "Build speed, fourth round"). Add a struct here only when such a declaration needs it.
+// (docs/systems/build-and-release.md "Build speed"). Add a struct here only when such a declaration needs it.
 #include <cstddef>
 #include <cstdint>
 

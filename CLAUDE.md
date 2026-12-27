@@ -4,68 +4,44 @@
 
 ## Build (build.ps1)
 
-`build.ps1` sources `vcvars64.bat` itself, configures CMake (Ninja) on first
-run, and builds — works from a vanilla PowerShell with no dev env set up:
+`build.ps1` sets up the compiler's environment itself, configures CMake (Ninja) on first run and
+builds - from any PowerShell:
 
 ```powershell
 cd C:\Users\gillis\dev\quake-like
-./build.ps1                       # dev build -> build\   (same as -Config Release; add -Test to run tests)
-./build.ps1 -Ship                 # ship build -> build_ship\  (whole-program optimisation; for a release)
+./build.ps1                       # dev build -> build\        (daily work)
+./build.ps1 -Name <x>             # the same in a folder of your own -> build_<x>\
+./build.ps1 -Target vibe          # only that target           (-Test runs the tests after)
+./build.ps1 -Ship                 # ship build -> build_ship\  (a release: whole-program optimisation, minutes)
 ./build.ps1 -Config Debug         # debug build -> build_debug\
 ```
 
-Which build for what (the same list is in `CMakePresets.json`; flags and reasons at the top of
-`CMakeLists.txt`; measurements in `docs/ARCHITECTURE.md` "Build setup"):
+From bash, with the lock, the tests and a short report: `bash tools/dev/bld.sh [<x>] [--tests]`.
+All tests in parallel: `bash tools/dev/test.sh <x> --all`. How it works, what was measured and what was
+tried: `docs/systems/build-and-release.md`, "Build setup" and "Build speed". In short:
 
-| build | folder | for | what it is |
-|---|---|---|---|
-| **dev** (default) | `build\` | daily work, test pictures, `build/trshot/bld.sh` | `/O2 /Ob3 /arch:AVX2`, precompiled headers, no whole-program pass: a changed `.cpp` is compiled and linked in seconds |
-| **ship** | `build_ship\` | a release (`tools/release/stage.sh` takes the exe from here when it exists) | dev + `/GL /LTCG`; the link takes minutes |
-| ship + PGO | `build_ship\` | a release, when the last per cent matter | `tools/perf/pgo.sh`: instrumented build, three scripted scenes, optimised build |
-| debug | `build_debug\` | stepping through code | no optimisation |
-| **own folder** | `build_<name>\` | an agent's (or a second task's) own work: `./build.ps1 -Name <name>`, `bash build/trshot/bld.sh <name>` | in the main tree: the dev build without precompiled headers, every compile through the compiler cache - what any folder of the SAME tree compiled before is a file copy. In a git worktree (the compiler cache goes by full paths, so there is nothing to share): WITH precompiled headers; the dependencies and the shaders come from the caches |
-| clang (opt-in) | `build_clang\` | `./build.ps1 -Clang`: clang-cl + lld-link | compiles the engine in 2/3 of the time; 3 of 474 unit tests fail in it, so not the default |
-| unity (opt-in) | `build_unity\` | `./build.ps1 -Unity`: a build from nothing on a machine that only does that | the engine in batches of 8; one changed file rebuilds its batch |
+- **Every build on the machine shares one pool of 16 compile slots**, at low priority: start a build
+  without a thought for the others, and set no number of jobs.
+- **All work folders share one compile cache** (`tools/dev/vibe_cc`): what one folder or worktree
+  compiled, the others copy. Nothing to do for it. `VIBE_CC=off` builds without it.
+- **Hot reload**: `VIBE_HOT=1` - a saved shader is compiled and swapped in while the game runs.
 
-Build speed in short (numbers, reasons and rules: `docs/ARCHITECTURE.md` "Build speed"):
-- **Compiler cache**: `winget install Mozilla.sccache` once; CMake finds it. Compiled shaders have
-  their own cache (`%LOCALAPPDATA%\vibe_build_cache`), shared by all build folders.
-- **`bash tools/dev/bld.sh [<name>] [--tests]`** (tracked since 2026-12-04 with `run.sh`, `lan_pair.sh` and the agents'
-  rules `AGENT_RULES.md`; `build/trshot/<same name>` forwards there) builds the game only; `--tests` builds and runs
-  the unit tests; `--list` / `--clean <name>` show and delete build folders.
-- **Hot reload**: `VIBE_HOT=1` in the environment - a saved shader is compiled and swapped in while
-  the game runs (an error keeps the old one and shows on screen). The settings file is read again
-  when it is saved from outside the game.
-- **Dev build only**: the files in `VIBE_ENGINE_COLD` (`CMakeLists.txt`: set-up, menus, settings) are
-  compiled without the optimiser. A file with per-frame work does not belong there.
-- **Headers**: new state goes in a header of its own under `src/engine/vk_engine/state/`, not in
-  `vk_engine.h`; `vk_engine.h` includes no subsystem's header that changes often (forward
-  declarations). A long, slow-to-compile function is cut with `vibe::fn_part` (`engine/fn_part.h`).
-- **A file that takes over ~30 s to compile** holds a function the optimiser chokes on (its time grows far faster
-  than the function): `perl tools/dev/build_times.pl <build folder>` lists the slowest files of a build, `/d2cgsummary`
-  names the function. Cut it into real functions or `fn_part` pieces: `perl tools/dev/fn_parts.pl <file> <function>
-  [--level=2] [--apply]` finds the stretches that can be wrapped as they stand and wraps them (`npc_world.cpp`
-  255 s -> 16 s that way). Until then the file can go on `VIBE_HUGE_FN_FILES` (`CMakeLists.txt`; dev build only):
-  `anim/character_animator.cpp` (787 s -> 48 s) is the one file left on it.
-- **What `vk_engine.h` does NOT include** (2026-12-13): `engine/physics_world.h` and `engine/net/net.h` /
-  `net_state.h`. A file that calls `physics_->...` or speaks to the network includes the header itself; a type
-  `vk_engine.h` must name in a declaration goes in `engine/physics_types.h` / `engine/net/player_state.h` (or is
-  forward-declared). Putting one of those includes back rebuilds 170 files instead of 60 at every change of it.
-- **Worktrees**: the dependencies' sources are read from the main tree's `build/_deps` (no clone per worktree; declare a
-  new dependency with `vibe_dep(...)`, not `FetchContent_Declare`), and the shader cache no longer goes by the
-  tree's path. Never put a full path, a date or a commit id into a header or a shader: it defeats both caches.
-
-Each build has its own folder: switching never deletes or rebuilds another one. `-Clean` wipes
-that build's folder; `-Target a,b` builds only those targets. New shader files under `shaders/`
-and new sources added to `CMakeLists.txt` are picked up on the next run.
-
-Rules that keep the build fast (details in `docs/ARCHITECTURE.md` "Build setup"):
-- `src/engine/pch.h` (the engine's precompiled header) holds only the standard library and glm.
-  Never add one of the game's own headers to it, and nothing that brings `<windows.h>`.
-- A change of compiler flags or CMake options rebuilds everything for everyone who shares the
-  tree: try it in a build folder of your own first (`cmake -S . -B build_<name> ...`).
-- The game needs a CPU with AVX2 + FMA (every CPU that sits next to a ray-tracing GPU);
-  `src/cpu_check.cpp` says so in words on an older one.
+Rules that keep it fast:
+- New state goes in a header of its own under `src/engine/vk_engine/state/`, not in `vk_engine.h`
+  (over 260 files read it). `vk_engine.h` includes neither `physics_world.h` nor `net/net.h`: a file that
+  calls the physics or the network includes the header itself.
+- `src/engine/pch.h` holds only the standard library and glm: none of the game's headers, nothing that
+  brings `<windows.h>`.
+- **A file that takes over 20 s to compile** holds a function that is too long:
+  `perl tools/dev/build_times.pl <build folder>` lists the slowest files, `perl tools/dev/fn_parts.pl <file>
+  <function> [--level=2] [--apply]` cuts the function into parts as it stands.
+- A file with per-frame work does not belong in `VIBE_ENGINE_COLD` (`CMakeLists.txt`: compiled without
+  the optimiser in the dev build).
+- A new dependency: `vibe_dep(...)`, not `FetchContent_Declare`. No full path, date or commit id in a
+  header or a shader: it defeats the caches.
+- A change of compiler flags or CMake options rebuilds everything for everyone: try it in a folder of
+  your own first.
+- The game needs a CPU with AVX2 + FMA; `src/cpu_check.cpp` says so in words on an older one.
 
 If the final link fails with `LNK1104: cannot open file 'vibe.exe'`, a
 previous instance is still running — kill it first:

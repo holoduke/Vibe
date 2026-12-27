@@ -563,10 +563,12 @@ void VulkanEngine::CarDamageState::group_normals(const Model& M, const std::vect
 }
 
 void VulkanEngine::car_damage_tick(float dt) {
+    vibe::fn_part([&] {
     {   // (with the video memory report, VIBE_LOG_VRAM=<frame>: the cars' ray-tracing structures - the kinds' and the
         //  damaged cars' own sets (never compacted); a kind's whose compacted copy has taken over is counted apart - its
         //  original allocation is freed then, its size is in the part_blas report: docs/systems/performance.md "Video memory, December 2026")
         static const long long vr_at = [] { const char* e = std::getenv("VIBE_LOG_VRAM"); return e ? std::atoll(e) : -1LL; }();
+        vibe::fn_part([&] {
         if (vr_at >= 0 && frame_number_ == uint64_t(vr_at)) {
             auto bytes = [&](VmaAllocation a) { VmaAllocationInfo i{}; if (a) vmaGetAllocationInfo(allocator_, a, &i); return uint64_t(a ? i.size : 0); };
             uint64_t kinds = 0, own = 0; size_t nk = 0, nc = 0, no = 0, cars = 0;
@@ -611,7 +613,9 @@ void VulkanEngine::car_damage_tick(float dt) {
             log::infof("[vram-report]   cars' ray-tracing structures: kinds as built %.1f MB (%zu; %zu more compacted), damaged cars' own %.1f MB (%zu, %zu cars); %zu car parts drawn",
                        double(kinds) / 1048576.0, nk, nc, double(own) / 1048576.0, no, cars, jeep_draw_.size());
         }
+        });
     }
+    });
     if (!cdmg_ || !physics_ || g_off()) return;
     CarDamageState& X = *cdmg_;
     const auto t0 = Clock::now();
@@ -810,6 +814,7 @@ void VulkanEngine::car_damage_tick(float dt) {
     // dents were pushed into the simulation instead, as a jump of its points and rest lengths that did
     // not fit together - the cause of cars that shook harder and harder after a crash and flew away.)
     X.self_bending = (jeep_ && jeep_->spawned && physics_->vehicle_is_cage()) ? static_cast<const void*>(jeep_) : nullptr;
+    vibe::fn_part([&] {
     if (X.self_bending && !physics_->vehicle_pending_hit()) {
         WheelHistory history[4];
         car_lattice::Record panels{};
@@ -852,8 +857,10 @@ void VulkanEngine::car_damage_tick(float dt) {
                 if (off && g_log()) log::infof("[car damage] %s: a piece came off by the cage's overload", jeep_->dir.c_str());
             }
     }
+    });
     // VIBE_TEST_CAR_HITS=<car>[,<frame>]: a set of blows to that car at that frame (for a picture):
     // the front left corner at 13 m/s, the right flank scraped along at 9 m/s, the rear at 7 m/s.
+    vibe::fn_part([&] {
     if (static const char* th = std::getenv("VIBE_TEST_CAR_HITS"); th) {
         int car = 0, at = 150;
         std::sscanf(th, "%d,%d", &car, &at);
@@ -875,6 +882,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             log::infof("[car damage] test: blows to car %d (%s)", car, J.dir.c_str());
         }
     }
+    });
     // VIBE_TEST_CAR_GLASS=<car>,<frame>: every window of that car (-1: the simulated one) shot from the eye, three
     // times 0.3 s apart (the windscreen takes three). VIBE_TEST_CAR_WHEEL=<car>,<frame>[,<wheel>,<m/s>]: a blow at 22 m/s by default
     // straight into that wheel (0 front left .. 3 rear right; default 0) - it comes off.
@@ -1054,6 +1062,7 @@ void VulkanEngine::car_damage_tick(float dt) {
     });
     car_deform_tests();                    // (VIBE_TEST_CAR_WALL / _NPC_HIT / _BLAST: the crumple field, below)
     // ---- 2. the network: what other machines say of their cars
+    vibe::fn_part([&] {
     if (net_) {
         std::vector<uint8_t> buf;
         uint16_t key = 0;
@@ -1061,6 +1070,7 @@ void VulkanEngine::car_damage_tick(float dt) {
         // Publish the shell actually produced by the physics solver, even
         // for a soft contact which produced no discrete impact event.
         auto& traffic = net_->traffic();
+        vibe::fn_part([&] {
         if (traffic.recording()) for (const auto& c : npc_cars_) {
             if (c.agent < 0 || !traffic.due(c.agent,frame_clock_s_) || !c.car ||
                 size_t(c.agent) >= npc_views_.size() || !c.car->posed) continue;
@@ -1084,7 +1094,9 @@ void VulkanEngine::car_damage_tick(float dt) {
             }
             net_->report_traffic(std::move(shape));
         }
+        });
     }
+    });
     // ---- 3. each damaged car: pieces that fell, the debris, the meshes, its place, the network
     // The driving camera can leave the on-foot player far behind. Both cars
     // in view need mesh uploads, loose parts and debris at the crash site.
@@ -1117,6 +1129,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             }
             car_engine_health(J);
         }
+        vibe::fn_part([&] {
         if (C.running_gear.leak>0 || C.running_gear.oil_leak>0) {
             auto& gear=C.running_gear;
             const bool running=J.posed && (J.driving || J.snd_running || J.net_driven);
@@ -1163,10 +1176,12 @@ void VulkanEngine::car_damage_tick(float dt) {
                 }
             }
         }
+        });
         const glm::vec3 at(J.st.body[3]);
         const bool close_by = J.posed && (glm::distance(at, eye) < 400.0f || (&J == jeep_ && J.driving));      // (the driven car always: a test drive may leave the player's body behind - 2026-12-03)
         // LOOSE PIECES SWING (2026-12-12, round 2; engine/car_flap.h): the car's acceleration from where it is drawn frame to
         // frame (smoothed over ~0.08 s, a jump of a lent model is no blow), its inertia along the way each loose piece opens
+        vibe::fn_part([&] {
         if (close_by && dt > 1e-4f) {
             const glm::vec3 v = C.flap_have ? (at - C.flap_p) / dt : J.st.velocity;
             glm::vec3 a = C.flap_have ? (v - C.flap_v) / dt : glm::vec3(0.0f);
@@ -1277,6 +1292,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             for (auto& mount:C.mounted) mount={};
             for (auto& s:C.flap) s={};
         }
+        });
         // Only the owning simulation advances permanent hinge damage.
         if (&J == jeep_ && J.posed && !(C.st.lost & (1u << car_damage::kBonnet)) && C.st.loose(car_damage::kBonnet)) {
             constexpr int lid=car_damage::kBonnet;
@@ -1292,6 +1308,7 @@ void VulkanEngine::car_damage_tick(float dt) {
         const bool remote=net_ && J.net_owner && J.net_owner!=~0u &&
                           !J.net_mine && !(&J==jeep_ && J.spawned);
         uint16_t fresh = uint16_t(C.st.lost & ~C.lost_seen & ((1u << car_damage::kPieces) - 1u));
+        vibe::fn_part([&] {
         for (int p = 1; p < car_damage::kPieces && fresh; ++p) {
             if (!(fresh & (1u << p)) || !M.pieces.has[p]) continue;
             if (remote && !C.debris_pose[p].ready(C.release[p].received,dt)) {
@@ -1348,6 +1365,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             }
             if (g_log()) log::infof("[car damage] %s: the %s came off%s", J.dir.c_str(), car_damage::piece_name(p), id ? "" : " (not shown: far away)");
         }
+        });
         C.lost_seen |= fresh;
         if (fresh) { C.placed_dirty = true; ++C.changes; }
         // the debris: where its box is; after 40 s it lies still for good; far away it is gone
@@ -1409,6 +1427,7 @@ void VulkanEngine::car_damage_tick(float dt) {
         }
         // WHEELS THAT CAME OFF: the car simulated here drives on without it (every frame: a car taken over later
         // is told too - cage_car.h wheel_off); the wheel rolls away on a body of its own, 40 s
+        vibe::fn_part([&] {
         for (int w = 0; w < 4; ++w) {
             const uint16_t bit = uint16_t(1u << (car_damage::kWheelBit + w));
             if (!(C.st.lost & bit)) continue;
@@ -1437,6 +1456,7 @@ void VulkanEngine::car_damage_tick(float dt) {
                 C.placed_dirty = true;
             }
         }
+        });
         // THE BENT MESHES, written without waiting for anything: (1) the vertices are bent on a worker
         // thread from a copy of the damage; (2) they go into the set of the car's own meshes that is
         // not shown (written and its ray-tracing structures built in a submit of their own, a fence);

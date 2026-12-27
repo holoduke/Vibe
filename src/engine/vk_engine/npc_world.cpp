@@ -1045,6 +1045,7 @@ void VulkanEngine::npc_tick(float dt) {
     // (2026-12-03, protocol 26: THE SERVER MODULE - src/server, server_world.cpp. The host no longer sends the
     //  whole world as one block: each client gets its own packets of what is near it, with the lights, the
     //  booms and the sharks; a client shows them a little in the past, between two states, and steps nothing.)
+    vibe::fn_part([&] {
     if (role == net::Role::Client) {
         static std::vector<npc::View> shown;
         signals_setup();                               // (the lights and the booms stand on a client too; the host says how)
@@ -1082,6 +1083,7 @@ void VulkanEngine::npc_tick(float dt) {
         }
         { npc::cost::Scope cs_(npc::cost::Replication); srv_host_send(*net_, cl, npc_.get(), dt); }
     }
+    });
     // (VIBE_NPC_FAST=<n>: n times as fast - to watch an hour of their life in minutes)
     // (VIBE_NPC_FAST_UNTIL=<frame>: only up to that frame, then at their own pace - a capture of people who are
     //  already where their day takes them)
@@ -1204,6 +1206,7 @@ void VulkanEngine::npc_tick(float dt) {
     if (airfield_) npc_->set_regional(airfield_->regional);
     npc_->set_time_of_day(npc_hours);            // (the commuters' day: npc/commute.h; the beach's: npc/beach_day.h)
     g_npc_hours = npc_hours;                     // (and what the beach's guests wear on the way home: npc_pose, engine/beach_dress.h)
+    vibe::fn_part([&] {
     if (static const bool lg_beach = std::getenv("VIBE_LOG_BEACH") != nullptr; lg_beach && frame_number_ % 120 == 0) {
         const npc::World::BeachCount bc = npc_->beach_count();
         log::infof("[beach] %.2f h, fair %.2f: %d on the beach (%d sitting), %d on the way home, %d at home; %d of their cars in the world (%d driving)", npc_hours, npc_fair, bc.here, bc.sitting, bc.leaving, bc.away, bc.cars, bc.cars_driving);
@@ -1225,6 +1228,7 @@ void VulkanEngine::npc_tick(float dt) {
             if (!v.hidden && std::abs(v.pos.y - ty) < 1.5f && v.pos.x > resi::kBox[0] - 20.0f && v.pos.x < resi::kBox[2] && v.pos.z < resi::kBox[1] + 40.0f && (npc::dress_of(v.look) == npc::Dress::Beach || v.kind == npc::Kind::Car))
                 log::infof("[beach]   %s %d at %.1f %.1f: pose %d style %d act %d speed %.1f yaw %.2f", v.kind == npc::Kind::Car ? "car" : "person", int(v.id), v.pos.x, v.pos.z, int(v.pose), int(v.style), int(v.act), v.speed, v.yaw);
     }
+    });
     // (the server module steps it - server::Server::step_npc; a client's only moves its clock)
     // VIBE_NPC_BRAIN=0: the brain (npc/brain.h) switched off - every agent in full detail every step, as before it
     // (the "before" of a before/after: VIBE_LOG_NPC_COST).
@@ -1353,6 +1357,7 @@ void VulkanEngine::npc_tick(float dt) {
         [this](float x,float z) { return people_ground(x,z); },
         [this](glm::vec3 from,glm::vec3 to) {return sight_clear(from,to,.08f);});
     // VIBE_TEST_CAT=<x>,<z>,<yaw>,<coat 0..2>,<pose 0..2>: inspect the groom standing, sitting or walking in place.
+    vibe::fn_part([&] {
     if (static const char* test=std::getenv("VIBE_TEST_CAT"); test) {
         float x,z,yaw;
         unsigned coat,action;
@@ -1379,8 +1384,10 @@ void VulkanEngine::npc_tick(float dt) {
             seen=true;
         }
     }
+    });
     // Stop the whole line when a player or pedestrian is in front of the
     // benches. Check everyone before emitting a cue, regardless of view order.
+    vibe::fn_part([&] {
     {
         std::array<const npc::View*,6> guests{};
         size_t count=0;
@@ -1412,7 +1419,9 @@ void VulkanEngine::npc_tick(float dt) {
             if (gallery_session.fired(guests[i]->id))
                 play_rifle_shot(guests[i]->pos+glm::vec3(0,1.4f,0),false);
     }
+    });
     // VIBE_LOG_CAR_SHOW=1: how evenly the cars are shown (npc/car_show.h) - every 5 s, per band of distance from the eye (to 300 m, to 900 m, beyond): the cars seen, the frames in which one went further than its pace allows (a LEAP: over 1.5 times its pace and half a metre), the largest
+    vibe::fn_part([&] {
     if (static const bool lg = std::getenv("VIBE_LOG_CAR_SHOW") != nullptr; lg && dt > 0.0f) {
         static std::vector<glm::vec3> was; static std::vector<float> was_v; static std::vector<uint8_t> had;
         static int leaps[3] = { 0, 0, 0 }, seen[3] = { 0, 0, 0 }, frames = 0; static float worst[3] = { 0.0f, 0.0f, 0.0f }, t_acc = 0.0f; static int worst_id[3] = { -1, -1, -1 };
@@ -1440,6 +1449,7 @@ void VulkanEngine::npc_tick(float dt) {
             frames = 0; t_acc = 0.0f;
         }
     }
+    });
     { CPU_SCOPE("+npc-feet");
     npc_feet_on_ground_impl(npc_views_, dt, player_.eye_position(), physics_.get(), [this](float x, float z) { return people_ground(x, z); },
                             [this](float x, float z, float stand, float ed) {      // (the land as drawn from close by: vk_engine/ground_close.h)
@@ -1447,6 +1457,7 @@ void VulkanEngine::npc_tick(float dt) {
                             }); }
 
     // (shot or taken a moment ago, and this copy of the host's world has not heard yet)
+    vibe::fn_part([&] {
     for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
         auto& wound = npc_injury_[i];
         const auto& walker=npc_views_[i];
@@ -1478,6 +1489,7 @@ void VulkanEngine::npc_tick(float dt) {
         npc::View& v = npc_views_[i];
         v.hidden = true; v.car = npc::kNoCar; v.pos.y -= 20000.0f;
     }
+    });
     { CPU_SCOPE("+npc-crowd"); npc_crowd_show(dt); }
     // THE AMBULANCES (medic_world.cpp, npc/medic.h): stepped as fast as the NPC world, their cars and
     // paramedics after its views (from npc::kMaxViews on), their stretchers
@@ -1498,6 +1510,7 @@ void VulkanEngine::npc_tick(float dt) {
     // Append after service vehicles so their network IDs never change.
     const auto hotel = places::home().origin("tower", glm::vec3(1768,66,4096));
     const bool hotelVisible = glm::distance(player_.position,hotel)<110.f || story_active() || solstice::room.nearby;
+    vibe::fn_part([&] {
     if (hotelVisible) {
         hotel_cast::pad(npc_views_,hotel_cast::first);
         auto staff = [&](float x, float z, float yaw, uint8_t look, bool porter) {
@@ -1521,9 +1534,11 @@ void VulkanEngine::npc_tick(float dt) {
         staff(-24.6f, -4.1f, 0.f, 72, true);
         staff(-24.6f,  4.1f, 3.14159f, 73, true);
     }
+    });
     solstice::room.guests(npc_views_, solstice::room.alarm >= 0 ? nav_query() : nullptr, dt);
     // Keep the lift approaches and the central path to the Garden clear.
     // Append after the story and lounge casts so their animation IDs stay stable.
+    vibe::fn_part([&] {
     if (!story_active() && hotelVisible) {
         hotel_cast::pad(npc_views_,hotel_cast::lobby);
         auto guest=[&](float x,float z,float yaw,uint8_t look,bool seated=false) {
@@ -1553,6 +1568,7 @@ void VulkanEngine::npc_tick(float dt) {
         facing(-22.75f,13.1f,-15.f,11.4f,36); facing(-22.8f,13.95f,-15.f,12.6f,44);
         facing(-22.7f,-14.6f,-15.f,-16.8f,67);
     }
+    });
     solstice::room.cast.update(npc_views_,dt,hotelVisible);
     party_people_views(npc_views_, dt);      // (the party centre's guests and staff: after the hotel's, whose numbers they never move)
     outdoor_people(npc_views_);              // (who is aboard and about: places/outdoor.cpp)
@@ -1623,6 +1639,7 @@ void VulkanEngine::npc_tick(float dt) {
     // lorries move in steps"): per shown car that drives, the drawn speed (the body's ground-plan move over the
     // frame's dt) over 120 frames - its mean, spread (std / mean) and least and most; a car in steps has a
     // spread near 1 or more and frames that do not move at all.
+    vibe::fn_part([&] {
     if (static const bool ls = std::getenv("VIBE_LOG_NPC_SMOOTH") != nullptr; ls && dt > 1e-4f) {
         struct Acc { int agent = -1; glm::vec2 last{0.0f}; double s = 0.0, ss = 0.0; float lo = 1e9f, hi = 0.0f; int n = 0; };
         static std::vector<Acc> acc;
@@ -1649,6 +1666,7 @@ void VulkanEngine::npc_tick(float dt) {
             }
         }
     }
+    });
     police_place(dt);                          // (the police cars' light bars and sirens; VIBE_LOG_TRAFFIC - jeep.cpp)
     {
         const auto t_pose = std::chrono::steady_clock::now();
@@ -1724,6 +1742,7 @@ void VulkanEngine::npc_tick(float dt) {
     });
     // VIBE_TEST_NPC_KILL=<frame>[,<skip>[,<first zone>]]: optionally cycle
     // through the actual posed hit capsules of the six closest bodies.
+    vibe::fn_part([&] {
     if (static const char* tk = std::getenv("VIBE_TEST_NPC_KILL"); tk) {
         int at = 0, skip = 0, first = 0; std::sscanf(tk, "%d,%d,%d", &at, &skip, &first);
         if (int(frame_number_) == at) {
@@ -1755,6 +1774,7 @@ void VulkanEngine::npc_tick(float dt) {
             }
         }
     }
+    });
     // VIBE_SHOT_FRAMES=<f>,<f>,...: a picture at each of those frames besides the --screenshot one - <shot>_f<f>.png (a fall,
     // frame by frame, in one run)
     if (static const char* sf = std::getenv("VIBE_SHOT_FRAMES"); sf && !opts_.screenshot_path.empty()) {
@@ -1977,6 +1997,7 @@ void VulkanEngine::npc_tick(float dt) {
             globe_moved_player_ = true;                    // (VIBE_TEST_HOLD holds this place now)
         }
     }
+    vibe::fn_part([&] {
     if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg && frame_number_ % 300 == 0) {
         const npc::World::Census c = npc_->census();
         int drawn = 0; for (const MpAvatar& a : npc_bodies_) drawn += a.drawn ? 1 : 0;
@@ -1997,6 +2018,7 @@ void VulkanEngine::npc_tick(float dt) {
         log::infof("[npc] cost: the world's steps %.3f ms a frame, the bodies' poses %.3f ms a frame (%d agents, %d bodies; mean of 300 frames)", cost_step / 300.0, cost_pose / 300.0, npc_->agent_count(), drawn);
         cost_step = cost_pose = 0.0;
     }
+    });
 }
 
 void VulkanEngine::npc_pose(float dt) {
@@ -2056,6 +2078,7 @@ void VulkanEngine::npc_pose(float dt) {
         const bool visible=screen.w>0 && std::abs(screen.x)<screen.w+1.f && std::abs(screen.y)<screen.w+1.f;
         if (candidate.act==npc::Act::None && !npc::is_police(candidate.look) &&
             !activations.admit(near_[k].d,visible)) continue;
+        vibe::fn_part([&] {
         for (size_t b = 0; b < npc_bodies_.size(); ++b) {
             MpAvatar& a = npc_bodies_[b];
             if (a.id) continue;
@@ -2067,6 +2090,7 @@ void VulkanEngine::npc_pose(float dt) {
             body_of[k] = int(b);
             break;
         }
+        });
     }
 
     // ---- the animators' inputs
@@ -2136,6 +2160,7 @@ void VulkanEngine::npc_pose(float dt) {
             }
         }
         });
+        vibe::fn_part([&] {
         if (!bc_dan.empty()) {
             static std::vector<barcrowd::DanceNow> out;
             out.assign(bc_dan.size(), barcrowd::DanceNow{});
@@ -2148,6 +2173,8 @@ void VulkanEngine::npc_pose(float dt) {
                         for (auto& o : out) { const barcrowd::DanceClip& dc = barcrowd::kDances[c]; o.time = std::fmod(float(P.beat.beats) * barcrowd::kClipBeat * barcrowd::tempo_fit(dc, P.beat.bpm).mult + float(&o - out.data()) * barcrowd::kClipBeat, float(dc.beats) * barcrowd::kClipBeat); o.clip = c; }
             for (size_t i = 0; i < bc_dan.size() && i < 64; ++i) bc_dance[size_t(bc_dk[i])] = out[i];
         }
+        });
+        vibe::fn_part([&] {
         if (!bc_mem.empty()) {
             static std::vector<barcrowd::Role> out;
             out.assign(bc_mem.size(), barcrowd::Role{});
@@ -2160,6 +2187,7 @@ void VulkanEngine::npc_pose(float dt) {
                 bc_role[size_t(bc_mk[i])] = r;
             }
         }
+        });
         // (who leaves a group waves as he goes, and the one of it nearest him waves back - once, in the first second)
         static double bc_grouped[npc::kMaxViews] = {};
         static uint32_t bc_wave_seq[npc::kMaxViews] = {};
@@ -2224,6 +2252,7 @@ void VulkanEngine::npc_pose(float dt) {
     {
         CPU_SCOPE("+np-cast");
         jobs::parallel_for(int(near_.size()), 12, [&](int first, int last) {
+            vibe::fn_part([&] {
             for (int j = first; j < last; ++j) {
                 const size_t k = size_t(j);
                 if (body_of[k] < 0) continue;
@@ -2251,6 +2280,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (v.cast) a.person = v.cast;
                 a.build = uint8_t(people_body_build(a.person, a.dress));
             }
+            });
         });
     }
     for (size_t k = 0; k < near_.size(); ++k) {
@@ -2297,6 +2327,7 @@ void VulkanEngine::npc_pose(float dt) {
             if (escaping) escape_turn=std::clamp(tr_rate[tb]*.24f,-.58f,.58f);
             const bool on_foot = near_[k].car < 0 && v.kind == npc::Kind::Person && v.act == npc::Act::None &&
                                  (v.pose == npc::Pose::Walk || v.pose == npc::Pose::Run || v.pose == npc::Pose::Stand);
+            vibe::fn_part([&] {
             if (!kOldTurnAnim && on_foot && a.lod <= 1 && anim_set_.db.ok()) {
                 const auto t0 = std::chrono::steady_clock::now();
                 const float hz[anim::MotionSchema::kHorizons] = { anim_set_.db.horizon(0), anim_set_.db.horizon(1), anim_set_.db.horizon(2) };
@@ -2317,6 +2348,7 @@ void VulkanEngine::npc_pose(float dt) {
                 g_turn_cost.ns += double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
                 ++g_turn_cost.n; if (has_fut && fut.planned) ++g_turn_cost.planned;
             }
+            });
             // (and what the animator's whole update of a walker near by cost last frame - the same with VIBE_OLD_TURN_ANIM, to compare)
             if (v.pose == npc::Pose::Walk && near_[k].car < 0 && a.lod <= 1 && !a.fresh_pose) {
                 const anim::AnimDebug& ad = a.animator->debug();
@@ -2652,6 +2684,7 @@ void VulkanEngine::npc_pose(float dt) {
             }
             if (tp && !tp->own_clip) { loop_nm = have(tp->clip) ? tp->clip : nullptr; bc_time = -1.0f; bc_group = false; }      // (talked to: the plain stand, or the serve's clip)
             // WHAT HE DOES WHILE HE STANDS ABOUT (npc/pastime.h): a clip of life_motion.qanim, from its start; the thing in the hand is below
+            vibe::fn_part([&] {
             {
                 const npc::pastime::Kind now = npc::pastime::of(v.act_t);
                 if (v.kind == npc::Kind::Person && v.pose == npc::Pose::Stand && v.act == npc::Act::None && (v.style <= 4 || v.style == npc::sports::resting) &&
@@ -2666,6 +2699,7 @@ void VulkanEngine::npc_pose(float dt) {
                     else if (!loops) loop_nm = nullptr;
                 } else a.pastime = 0;
             }
+            });
             // FRIENDS ON THE BEACH (people/beach_play.h): the clip and its time are the game's, or how far down on the sand he is.
             if (beachplay::at_it(v) && !tp) {
                 const beachplay::Clip bp = beachplay::clip(v);
@@ -2774,6 +2808,7 @@ void VulkanEngine::npc_pose(float dt) {
         // knees dip, the shoulders twist against the hips, the hands and the head go with it (below, through the
         // animator's own inputs). Each person has a way, a size and a lag of his own. Without a beat they stand.
         beachparty::Dance dnc; bool dances = false;
+        vibe::fn_part([&] {
         if (v.pose == npc::Pose::Stand && (v.style == 13 || v.style == 14 || v.civic.performing) && v.act == npc::Act::None && near_[k].car < 0 && !run) {
             const BeachPartyNow& P = beach_party_now();
             static const bool kNoDance = std::getenv("VIBE_NO_BEACH_DANCE") != nullptr;      // the beach bar's dancers and its DJ stand still
@@ -2795,6 +2830,7 @@ void VulkanEngine::npc_pose(float dt) {
                 s.yaw = v.yaw + dnc.turn;
             }
         }
+        });
         // THE BAR'S CROWD: a group's people turn to its middle (a greeting's two to each other), eased - and back to
         // where the NPC engine faces them when it is over; a hug's two step toward each other and back.
         const auto hug_env = [](float t) { return glm::smoothstep(0.0f, 0.6f, t) * (1.0f - glm::smoothstep(2.6f, 3.2f, t)); };
@@ -2861,6 +2897,7 @@ void VulkanEngine::npc_pose(float dt) {
         }
         if (beach_at && v.pose == npc::Pose::Stand) s.yaw = npc::beachlife::heading(v.yaw, v.style, v.act_t);
         const bool aims = !crawling && (aims_w || beat.raised);
+        vibe::fn_part([&] {
         if (performing) {
             // Gallery guests have no inventory weapon. Bypass the civilian
             // standing loop and use the rifle stance for the entire cycle.
@@ -2878,6 +2915,7 @@ void VulkanEngine::npc_pose(float dt) {
             const float hd = glm::length(glm::vec2(d.x, d.z));
             if (hd > 0.3f) { s.yaw = std::atan2(d.x, -d.z); s.pitch = std::atan2(d.y, hd); }
         }
+        });
         s.move = (v.pose == npc::Pose::Walk || run) ? net::kMoveFwd : 0;
         if (run) s.move |= net::kMoveSprint;
         if (a.fresh_pose) { a.thrown_t = 1e9f; a.reel = -1; }
@@ -2937,6 +2975,7 @@ void VulkanEngine::npc_pose(float dt) {
         // in.holstered - the animator takes the gun down to the holster on his hip and lets the hands go (WeaponDef::holster;
         // drawing it needs nothing here: a gun that becomes what is held comes out of the holster).
         bool holstering = false;
+        vibe::fn_part([&] {
         {
             static float put_away[kNpcBodies] = {};
             static uint32_t put_of[kNpcBodies] = {};
@@ -2947,8 +2986,10 @@ void VulkanEngine::npc_pose(float dt) {
             else if (!armed && put_away[b] > 0.0f && cop_pistol && near_[k].car < 0 && v.act == npc::Act::None && v.pose != npc::Pose::Sit) { put_away[b] -= dt; armed = holstering = true; }
             else put_away[b] = 0.0f;
         }
+        });
         if (crawling) armed = holstering = false;
         const bool hiding = npc::mood_of(v.mood) == npc::Mood::Hide && v.pose == npc::Pose::Stand && v.act == npc::Act::None;
+        vibe::fn_part([&] {
         {
             // Blend down and rise without leaking the previous occupant's pose
             // when a visible body slot is reassigned.
@@ -2962,6 +3003,7 @@ void VulkanEngine::npc_pose(float dt) {
             duck[slot] += std::clamp(target - duck[slot], -4.5f * dt, down * dt);
             in.crouch = std::max(in.crouch,duck[slot]);
         }
+        });
         a.unarmed = !armed;
         g_holster[size_t(body_of[k])] = (npc::is_police(v.look) && !pistol_gltf_[0].empty()) ? ((armed && npc::Item(v.item & 15) != npc::Item::Rifle) ? uint8_t(2) : uint8_t(1)) : uint8_t(0);
         if (!armed) in.held = anim::HeldItem::None;     // (nothing in the hands)
@@ -2998,6 +3040,7 @@ void VulkanEngine::npc_pose(float dt) {
             held_weapon_def(a.animator->weapon, true, true);
         }
         else if (armed) a.animator->weapon = anim::default_rifle();
+        vibe::fn_part([&] {
         {   // (an officer's reload - wanted_world.cpp, the host's: the support hand to the belt and the magazine well)
             static bool rl_on[kNpcBodies] = {};
             static uint32_t rl_seq[kNpcBodies] = {};
@@ -3007,6 +3050,7 @@ void VulkanEngine::npc_pose(float dt) {
             rl_on[b] = rl;
             in.reloading = rl; in.reload_seq = rl_seq[b];
         }
+        });
         if (armed) in.carry = new_hold ? (run ? 1.0f : 0.0f) : 1.0f;
         if (aims && new_hold && !performing) {
             in.sight_aim = true;
@@ -3024,6 +3068,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.shot_seq = shots[b];
         }
         in.desired_velocity = in.velocity;              // (a stroll, not a soldier's pace)
+        vibe::fn_part([&] {
         if (has_fut) {
             // (THE WAY AHEAD FOR THE BODY, above: the request, and the wish - the planned speed a moment on. A start whose way
             //  leaves more than 0.5 rad off the facing keeps no wish until the body has turned that way, and an arrival has
@@ -3037,6 +3082,7 @@ void VulkanEngine::npc_pose(float dt) {
             if (std::abs(v.speed) < 0.3f && glm::length(w) > 0.05f && std::abs(std::remainder(std::atan2(w.x, -w.y) - v.yaw, 6.2831853f)) > 0.5f) w = glm::vec2(0.0f);
             in.desired_velocity = glm::vec3(w.x, 0.0f, w.y);
         }
+        });
         // Upright. The soldier's walk is a patrol walk: hunched, the head down over a rifle. Somebody
         // strolling to a shop door carries the head up - the spine, neck and head are raised by what
         // the aim's pitch raises them (upper_body), more the faster they walk.
@@ -3087,6 +3133,7 @@ void VulkanEngine::npc_pose(float dt) {
             const glm::mat4 hip(glm::vec4(right, 0.0f), glm::vec4(up, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(v.pos + fwd * sit_fwd + up * 0.10f, 1.0f));
             const float t = float(life_now) + float(a.id) * 1.37f;
             glm::vec3 hl, hr; float back = 1.5f, typing = 0.0f;
+            vibe::fn_part([&] {
             if (desk_do == 0) {
                 // typing: both wrists before the keys, each wandering a little along them
                 hl = K - fwd * 0.105f - right * (0.105f + 0.022f * std::sin(t * 1.3f)) + up * (0.030f + 0.004f * std::sin(t * 7.0f));
@@ -3104,6 +3151,7 @@ void VulkanEngine::npc_pose(float dt) {
                 hr = K + right * 0.17f - fwd * 0.20f + up * 0.022f;
                 back = desk_do == 3 ? 9.0f : 6.0f;
             }
+            });
             static glm::vec3 desk_l[kNpcBodies], desk_r[kNpcBodies];
             static float desk_back[kNpcBodies], desk_type[kNpcBodies];
             static uint32_t desk_of[kNpcBodies] = {};
@@ -3162,6 +3210,7 @@ void VulkanEngine::npc_pose(float dt) {
         const anim::IAnimationRuntime& rtm = *anim_set_.runtime;
         if (near_[k].car < 0 && v.act != npc::Act::None && v.act <= npc::Act::CarExit) {      // (PutDown / PickUp: no clip - the hands, below)
             const anim::ClipId clip = rtm.find_clip(kActClip[int(v.act)]);
+            vibe::fn_part([&] {
             if (clip >= 0) {
                 in.action_clip = clip;
                 in.action_time = glm::clamp(v.act_t / npc::kActTime[int(v.act)], 0.0f, 1.0f) * rtm.clip(clip).duration;
@@ -3181,6 +3230,7 @@ void VulkanEngine::npc_pose(float dt) {
                 in.action_end_at_origin = in.action_warp_from_start;
                 in.has_look_at = false;
             }
+            });
         } else if (near_[k].car < 0 && !a.seated && loop_nm) { vibe::fn_part([&] {
             // A loop (see WHAT IT PLAYS above). A walk is played at the pace the body really
             // moves (its own travel left out: the NPC engine moves it), a seat's clip with the
@@ -3221,6 +3271,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (!a.fresh_pose && !kNoLife && a.unarmed && a.lod<=1)
                     in.action_time=a.npc_phase=a.animator->walk_phase(clip,in.action_mirror,in.action_time,rate,dt);
             }
+            vibe::fn_part([&] {
             if (loop_seat) {
                 in.action_warp = true; in.action_warp_full = true;
                 in.action_hips = glm::vec3(glm::inverse(rf.model) * glm::vec4(v.pos + glm::vec3(0.0f, 0.10f, 0.0f), 1.0f));
@@ -3244,6 +3295,7 @@ void VulkanEngine::npc_pose(float dt) {
                     }
                 }
             }
+            });
         });
         }
         // WHAT THEY CARRY (carry::, at the top of this file): the item in the hands, how it is held,
@@ -3407,6 +3459,7 @@ void VulkanEngine::npc_pose(float dt) {
         const bool reacting=!a.die && a.hit_seq && a.hit_age<.6f;
         in.hit_seq=in.impact_seq=a.hit_seq;
         in.hit_power=0.f;
+        vibe::fn_part([&] {
         if (reacting) {
             const glm::mat4 inv=glm::inverse(rf.model);
             in.hit_dir=in.impact_dir=glm::mat3(inv)*a.hit_dir;
@@ -3417,6 +3470,8 @@ void VulkanEngine::npc_pose(float dt) {
             in.impact_power=in.hit_power*.65f;
             a.hit_age+=dt;
         }
+        });
+        vibe::fn_part([&] {
         if (injury && !in.seated && !in.swimming && !in.action_warp) {
             in.injury = injury->gait;
             if (in.injury.rise.active()) in.landing=&injury->landing;
@@ -3427,6 +3482,7 @@ void VulkanEngine::npc_pose(float dt) {
                 npc_reaction(world_sound_.get(),v,voice==Voice::Pull ? reactions::Cue::Pull : reactions::Cue::Breath,mouth);
             }
         }
+        });
         // Once the live injury/rise has finished the host can keep a mild limp
         // for the rest of the resident's recovery, including after a reload.
         if ((v.mood&0x40) && !injury && !in.seated && !in.swimming && !in.action_warp &&
@@ -3469,6 +3525,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.crouch = 0.0f;
         }
         // (VIBE_LOG_NPC: what each body that is shown plays - a clip by its name, or which of the animator's own poses)
+        vibe::fn_part([&] {
         if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg && frame_number_ % 300 == 0) {
             const char* plays = in.seated ? (near_[k].car >= 0 ? (near_[k].seat == 0 ? "the driver's pose" : "the passenger's pose") : "the seat pose")
                               : in.action_clip >= 0 ? rtm.clip(in.action_clip).name.c_str()
@@ -3483,6 +3540,7 @@ void VulkanEngine::npc_pose(float dt) {
                        in.action_mirror ? ", mirrored" : "", layer_nm ? ", over part of the body: " : "", layer_nm ? layer_nm : "",
                        int(a.animator->gesture()), double(a.animator->gesture_weight()), double(a.animator->gaze_yaw()), double(a.animator->gaze_pitch()), a.animator->gaze_mode());
         }
+        });
         // THE LIFE LAYERS (anim/life_layers.cpp, docs/animation/actions.md "Life layers"): this
         // person's posture, breathing, fidgets, the second clip chosen above - and the look.
         // WHAT IT LOOKS AT, the first that is there: the player close by; a car that drives
@@ -3499,6 +3557,7 @@ void VulkanEngine::npc_pose(float dt) {
         // Keep the walker's build and habitual posture through a change
         // of pace. Running still suppresses conversational gestures.
         if (!kNoLife && (!run || a.unarmed)) in.individuality = 1.0f;
+        vibe::fn_part([&] {
         if (!kNoLife && !run) {
             in.life_on_clip = stays;
             in.fidgets = (stays && !in_car) ? fidgets : 0.0f;
@@ -3506,6 +3565,7 @@ void VulkanEngine::npc_pose(float dt) {
             // The carry layer already picked the actual hand, independently
             // of the mirrored clip. Keep that hand out of idle gestures.
             in.fidget_arms &= uint8_t(~in.hold_hands);
+            vibe::fn_part([&] {
             if (layer_nm && stays && !in_car) {
                 in.layer_clip = rtm0.find_clip(layer_nm);
                 in.layer_mask = layer_mask;
@@ -3527,7 +3587,10 @@ void VulkanEngine::npc_pose(float dt) {
                     in.layer_time = kWrap ? float(std::fmod(x, double(ld))) : float(looptime::back_and_forth(x, double(ld)));      // (engine/loop_time.h)
                 }
             }
+            });
         }
+        });
+        vibe::fn_part([&] {
         if (a.dress & kDressEscort) {
             in.fidgets = 0.f;
             const bool lead = v.look == 1;
@@ -3537,6 +3600,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.layer_mask = anim::LayerMask::UpperBody;
             in.layer_time = scan;
         }
+        });
         if (!fchat.on && a.lod <= 1 && near_[k].d < 25.0f && !in_car && !tp && !reacting && !wounded && !a.die && !(a.dress & kDressEscort) && !v.hidden) {
             const int o = chat_mate(npc_views_, size_t(&v - npc_views_.data()), frame_number_);
             const bool leisure = v.pose == npc::Pose::Sit && v.style != 4 && v.style != npc::kStyleRider, group = v.pose == npc::Pose::Stand && v.style == 6;
@@ -3634,6 +3698,7 @@ void VulkanEngine::npc_pose(float dt) {
             if (cars_x_ && !in_car && !aims)
                 for (const CarHorns::Heard& h : cars_x_->horns.heard)
                     if (glm::distance(h.pos, v.pos) < npc::horn::kEar && std::abs(h.pos.y - v.pos.y) < 3.0f && npc::crowd::hash01(uint32_t(v.id), h.seq) < h.share) { at = h.pos + glm::vec3(0.0f, 0.4f, 0.0f); wt = 3.8f; what = 60u + h.seq % 40u; }
+            vibe::fn_part([&] {
             if (in.traffic.prepare>0 && in.traffic.weight>0 && !in_car && !aims) {
                 // Pick up the oncoming car before planting, then find the
                 // landing as the shoulders turn through the evasive step.
@@ -3653,6 +3718,7 @@ void VulkanEngine::npc_pose(float dt) {
                 wt=3.6f;
                 what=41;
             }
+            });
             if (wt > 0.0f) {
                 in.has_look_at = true;
                 in.look_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(at, 1.0f));
@@ -3755,6 +3821,7 @@ void VulkanEngine::npc_pose(float dt) {
                 in.walk_glance=.45f*v.pedestrian.shoulder;
             }
         }
+        vibe::fn_part([&] {
         if (casual && v.civic.resident) {
             const auto& cue=v.civic;
             using Reaction=npc::town::Reaction;
@@ -3791,6 +3858,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.weather_tuck=cue.event==npc::town::Event::Winter ? 1.f :
                 cue.event==npc::town::Event::Shelter ? .65f : 0.f;
         }
+        });
         // A cut to the reverse angle must not whip the guards' heads around.
         if (a.dress & kDressEscort) in.has_look_at = false;
         // VIBE_TEST_LOOK_CAM=1: everybody near keeps looking at the camera (eye and face captures)
@@ -3870,6 +3938,7 @@ void VulkanEngine::npc_pose(float dt) {
             });
         });
         }
+        vibe::fn_part([&] {
         if (beach_at) {
             glm::vec3 at;
             in.has_look_at = beachplay::look(npc_views_, v, life_now, at);
@@ -3880,6 +3949,7 @@ void VulkanEngine::npc_pose(float dt) {
             }
             in.fidgets = 0.0f; in.gesture = anim::Gesture::None;
         }
+        });
         if (glm::vec3 og[2], of[2], op[2], ol; int(v.id) >= hotel_cast::limit) {      // (places/outdoor.cpp: hands on a wheel, a reel, a rim)
             const int hands = outdoor_hands(v, og, of, op, ol); const glm::mat4 inv = glm::inverse(rf.model);
             in.has_look_at = true; in.look_at = glm::vec3(inv * glm::vec4(ol, 1.0f)); in.look_weight = 2.4f; in.look_id = 44000u + v.id % 512u; in.gesture = anim::Gesture::None;
@@ -3910,6 +3980,7 @@ void VulkanEngine::npc_pose(float dt) {
                 for (int h = 0; h < 2; ++h) { in.hold_grasp[h] = d.hand[h].grasp; in.hold_open[h] = d.hand[h].open; for (int f = 0; f < 4; ++f) in.hold_tap[h][f] = d.hand[h].tap[f]; in.hold_curl[h] = d.hand[h].curl; in.hold_grip[h] = on(d.hand[h].grip); in.hold_fingers[h] = way(d.hand[h].fingers); in.hold_palm[h] = way(d.hand[h].palm); }
             }
             auto& prop = g_carry_shown[size_t(body_of[k])];
+            vibe::fn_part([&] {
             if (v.style <= partyplay::kThrowBad) {      // (the ball: held, swung, let go - the ball itself is places/party_centre.cpp's, from the same numbers)
                 const partyplay::Hand h = partyplay::bowler(v.act_t);
                 if (h.weight > 0.02f) {
@@ -3928,6 +3999,7 @@ void VulkanEngine::npc_pose(float dt) {
                 in.hold_hands = b.hands; in.hold_halflife = 0.05f;
                 for (int h = 0; h < 2; ++h) { in.hold_curl[h] = 0.55f; in.hold_grip[h] = b.grip[h]; in.hold_fingers[h] = b.fingers[h]; in.hold_palm[h] = b.palm[h]; }
             }
+            });
         }); }
         // TALKED TO (people/talk.cpp): eyes on the player (a nod, a laugh move where she looks), the gesture of the line,
         // the right hand out to the counter as the drink goes down
@@ -3954,6 +4026,7 @@ void VulkanEngine::npc_pose(float dt) {
             //  hand turns (about 55 degrees, the palm toward her other hand) and lifts a few centimetres toward the player - to the side for "over there" - and lies down
             //  again, over 4 s: talk.cpp hand_env. VIBE_NO_CALM_TALK=1: the gesture takes them off, as before.)
             const bool calm_hands = !talkcalm::off();
+            vibe::fn_part([&] {
             if (v.style == 12 && !tp->clip && (tp->gesture == 0 || calm_hands)) {
                 const glm::vec3 e = glm::vec3(inv * glm::vec4(v.aim, 1.0f));
                 if (-e.z > 0.1f && -e.z < 0.6f && e.y > 0.8f && e.y < 1.3f) {
@@ -3972,9 +4045,11 @@ void VulkanEngine::npc_pose(float dt) {
                     in.hold_halflife = 0.25f;
                 }
             }
+            });
         });
         }
         const bool party_drinks = int(v.id) >= hotel_cast::party && int(v.id) < hotel_cast::limit && v.pose == npc::Pose::Sit && v.item == uint8_t(npc::Item::Cup);      // (a guest at the party centre's bars: the same glass, the same sip)
+        vibe::fn_part([&] {
         if (solstice::ours(v) || party_drinks) {
             auto& prop = g_carry_shown[size_t(body_of[k])];
             const auto look = people_look(a.person, a.dress);
@@ -3984,6 +4059,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.fidgets=0; in.layer_clip=anim::kNoClip; in.hold_halflife=.045f;
             in.seat_back=0.f;
             in.has_look_at=true; in.look_weight=2.f; in.look_id=63;
+            vibe::fn_part([&] {
             if (party_drinks || v.style==solstice::Bar || v.style==solstice::Table) {
                 // Reach empty-handed. Close around the stationary tumbler before
                 // lifting it, then reverse that order as it lands on the marble.
@@ -4043,9 +4119,12 @@ void VulkanEngine::npc_pose(float dt) {
                 }
                 prop.drumming=v.style==solstice::Drums;
             }
+            });
         }
+        });
 
         in.teleported = a.fresh_pose && !a.seated;
+        vibe::fn_part([&] {
         if (car_entry_busy() && centry_->local.guest==v.id && v.style==npc::kStyleRider) {
             const auto& rider=centry_->local;
             const auto& f=rider.passengerFrame;
@@ -4056,6 +4135,7 @@ void VulkanEngine::npc_pose(float dt) {
                 in.hold_curl[hand]=.6f; in.hold_halflife=.05f;
             }
         }
+        });
         in.lod = a.lod;
         // Nearby pedestrians put weight on the support leg and lead a
         // change of course with the torso. Leave scripted poses alone.
@@ -4090,6 +4170,7 @@ void VulkanEngine::npc_pose(float dt) {
         }
         a.animator->tuning.balance_walk = a.unarmed && !in.seated && (in.action_clip<0 || in.action_in_place) &&
             !in_car && !a.die && in.lod==0;
+        vibe::fn_part([&] {
         if (a.animator->tuning.balance_walk) {
             const auto& cue=v.pedestrian;
             in.pass_side=cue.shoulder;
@@ -4125,6 +4206,7 @@ void VulkanEngine::npc_pose(float dt) {
             if (v.civic.reaction==npc::town::Reaction::Bump)
                 in.give_way=std::max(in.give_way,1.f-v.civic.phase/1.6f);
         }
+        });
         // the face's expression (kEmotions above): near enough to be seen (40 m), else none
         if (near_[k].d < 40.0f) {
             namespace fl = npc::facelife;
@@ -4135,6 +4217,7 @@ void VulkanEngine::npc_pose(float dt) {
             const int by_himself = emo;
             const auto& socialCue=v.civic;
             const bool ambient=!tp && !a.die && socialCue.resident && v.act==npc::Act::None;
+            vibe::fn_part([&] {
             if (ambient) {
                 using Story=npc::town::Story;
                 if (socialCue.reaction==npc::town::Reaction::Bump) emo=9;
@@ -4149,6 +4232,7 @@ void VulkanEngine::npc_pose(float dt) {
                 else if (socialCue.feeling>.2f || socialCue.performing) emo=2;
                 if (emo!=by_himself) much=std::max(much,emo==9 ? .85f : emo==7 ? .7f : emo>=13 ? .35f : .5f);
             }
+            });
             if (!tp && !a.die) {
                 if (npc::mood_of(v.mood)==npc::Mood::Gather) {
                     const auto manner=npc::manner_of(v.mood);
@@ -4354,6 +4438,7 @@ void VulkanEngine::npc_pose(float dt) {
     for (Posed& r : posed) {
         MpAvatar& a = *r.a;
         if (a.lod!=2 || a.fresh_pose) { a.limb_valid=false; a.limb_speed=0.f; }
+        vibe::fn_part([&] {
         if (!r.skip && a.lod==2 && r.in.dt>.001f) {
             const auto& rig=art.rig();
             const auto pose=a.animator->model();
@@ -4367,11 +4452,13 @@ void VulkanEngine::npc_pose(float dt) {
             a.limb_speed=std::max(peak,a.limb_speed*.78f);
             a.limb_valid=true;
         }
+        });
         if (r.skip) a.palette = body_push_rows(a.pose_rows);
         else { vibe::fn_part([&] {
             // (SWAY - people/sway_people.cpp: whose pose this is, so that loose cloth and long hair swing on the people near the eye)
             SwayCtx sway_c;
             if (a.lod < 3 && sway_ctx(a.id, a.build, a.person, a.dress, r.rf.model, r.in.dt, r.cloth, sway_c)) sway_pending_ = &sway_c;
+            vibe::fn_part([&] {
             {
                 // VIBE_LOG_LYING=1: who lies on a sunbed or a towel near the eye, every 300 frames - the body, and (body_push_pose) its elbows and wrists after each step
                 glm::mat4 bedm(1.0f);
@@ -4462,6 +4549,7 @@ void VulkanEngine::npc_pose(float dt) {
                 }
                 t_lying_log = nullptr;
             }
+            });
             sway_pending_ = nullptr;
             // VIBE_LOG_TABLE_HANDS=1: who sits or stands at a top (a table, a counter, a desk) near the eye - the largest move of a DRAWN wrist in one frame (after the build's
             // fit, the limb guard and the joint limits: body_push_pose), every 300 frames. A snap shows as centimetres.
@@ -4569,6 +4657,7 @@ void VulkanEngine::npc_pose(float dt) {
             //       the gun was turned 8 degrees about the eye away from the hands.
             // Now the offset is made from the animator's weapon frame in MODEL space, put where the drawn body has it: the point
             // between the two grips scaled with the body, the gun itself at its own size and turn.
+            vibe::fn_part([&] {
             if (!a.unarmed) {
                 const PersonLook L = people_look(a.person, a.dress);
                 const glm::mat4 Wm = a.animator->weapon_frame();
@@ -4594,6 +4683,7 @@ void VulkanEngine::npc_pose(float dt) {
                                double(gr.x), double(gr.y), double(gr.z), double(-Wm[2][0]), double(-Wm[2][1]), double(-Wm[2][2]));
                 }
             }
+            });
             // VIBE_LOG_NPC_ARMS=<metres>: somebody standing within that distance whose hands move fast
             // against the chest (over 0.6 m/s - an arm swung, a wave) says so, with what plays then: the
             // clip, the second clip, the gesture. To find what makes the arms of people who wait wave.
@@ -4628,6 +4718,7 @@ void VulkanEngine::npc_pose(float dt) {
             // shoulder height, 40 cm or more out from it, both sides: a T) or whose trunk is bent more than
             // 35 degrees from upright says who and what plays (2026-12-01: at the bus stop a man with his
             // arms straight out, people bent over the bench).
+            vibe::fn_part([&] {
             if (static const int lodd = std::getenv("VIBE_LOG_NPC_ODD") ? std::max(1, std::atoi(std::getenv("VIBE_LOG_NPC_ODD"))) : 0; lodd > 0 && frame_number_ % uint64_t(lodd) == 0 && !a.seated) {
                 const auto& rig = a.animator->set().runtime->rig();
                 const auto M = a.animator->model();
@@ -4654,6 +4745,7 @@ void VulkanEngine::npc_pose(float dt) {
                     }
                 }
             }
+            });
             // VIBE_LOG_BAR_HANDS=<n>: every n frames, the beach bar's bartender (style 12): where the feet, the hips and the
             // wrists are in the world, the hips' and wrists' reach in front of the feet, what plays (her hands against the counter)
             if (static const int lbh = std::getenv("VIBE_LOG_BAR_HANDS") ? std::max(1, std::atoi(std::getenv("VIBE_LOG_BAR_HANDS"))) : 0;
@@ -4712,7 +4804,7 @@ void VulkanEngine::npc_pose(float dt) {
         a.prev_model = a.fresh_pose ? r.rf.model : a.model;
         a.fresh_pose = false;
         a.model = r.rf.model;
-        if (a.die) {
+        if (a.die) { vibe::fn_part([&] {
             // Shot (npc_bolt_hits): this pose goes to the physics as a body that falls, pushed by
             // the shot; the NPC engine has that person leave its world (the authority's; a copy
             // of it keeps the person out of sight until it has followed: npc_gone_).
@@ -4776,7 +4868,7 @@ void VulkanEngine::npc_pose(float dt) {
                 a.hit_kind = 0; a.hit_lives = false;
                 a.loss = {}; a.head_damage = {};
                 a.id = 0; a.present = false; a.drawn = false; a.palette = -1;
-                continue;
+                return;
             }
             NpcDying d;
             d.in = r.in; d.model = r.rf.model; d.view_inv = vi;
@@ -4867,8 +4959,7 @@ void VulkanEngine::npc_pose(float dt) {
             a = MpAvatar{};
             d.av.id = 5000u + d.av.id;
             npc_dying_.push_back(std::move(d));
-            continue;
-        }
+        }); continue; }
         a.view_inv = r.rf.view_inv;
         a.eye = r.rf.eye;
         a.mesh_lod = body_mesh_lod(r.rf.eye, a.mesh_lod);
@@ -4912,6 +5003,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
     // it down - a cup on a table, a toolbox beside a tank. The world pipeline, plain colours.
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
     auto draw_parts = [&](carry::Thing t, const glm::mat4& W) {
+        vibe::fn_part([&] {
         for (int i = 0; i < t.n; ++i) {
             const carry::Piece& p = t.p[i];
             const Mesh& m = p.mesh == 2 ? flash_mesh_[6] : p.mesh == 0 ? cube_mesh_ : cylinder_mesh_;
@@ -4930,12 +5022,14 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
             vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
         }
+        });
     };
     if (globe::current().home) draw_wildlife(cmd, vp);
     if (globe::current().home)
         street_cat_renderer.draw(cmd,device_,pipeline_layout_,allocator_,frame_number_,vp,
             prev_view_proj_valid_ ? prev_view_proj_ : vp,player_.eye_position(),street_colony);
     auto draw_thing = [&](uint8_t item, const glm::mat4& W) { draw_parts(carry::thing(item),W); };
+    vibe::fn_part([&] {
     for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies); ++b) {
         const MpAvatar& a = npc_bodies_[b];
         const carry::Shown& sh = g_carry_shown[b];
@@ -4961,9 +5055,11 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             from=to;
         }
     }
+    });
     // THE DJ'S HEADPHONES (people/party_play.h kDj): on the Head joint's pose rows - a cup on each ear and the band over the crown.
     vibe::fn_part([&] {
         static const int kHead = body_bone("Head"), kEyeL = body_bone("LeftEye"), kEyeR = body_bone("RightEye");
+        vibe::fn_part([&] {
         for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies) && kHead >= 0 && kEyeL >= 0 && kEyeR >= 0 && g_dj_id; ++b) {
             const MpAvatar& a = npc_bodies_[b];
             if (!a.id || a.id != g_dj_id || !a.drawn || a.corpse || a.lod > 1 || a.pose_rows.size() < body_bones_.size() * 3 || !people_ || !people_->ok) continue;
@@ -5001,6 +5097,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             }
             draw_parts({ pc.data(), n }, H);
         }
+        });
     });
     // THE HOLSTERS (g_holster): a black holster on the right hip of every officer, the pistol's grip and slide standing out
     // of it while it is not in his hands. Carried by the pelvis (the Hips joint's pose rows), so it sits on the belt whatever
@@ -5149,6 +5246,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
 
     // ... and the tools (carry::kBroom ...): where the posed hands have them
     auto draw_pieces = [&](const carry::Piece* ps, int n, const glm::mat4& W) {
+        vibe::fn_part([&] {
         for (int i = 0; i < n; ++i) {
             const carry::Piece& p = ps[i];
             const Mesh& m = p.mesh == 0 ? cube_mesh_ : cylinder_mesh_;
@@ -5167,7 +5265,9 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
             vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
         }
+        });
     };
+    vibe::fn_part([&] {
     for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies); ++b) {
         const MpAvatar& a = npc_bodies_[b];
         const carry::Shown& sh = g_carry_shown[b];
@@ -5197,7 +5297,9 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
         else if (sh.tool == 6) draw_pieces(carry::kRoller, 3, a.model * build * sh.T[0]);
         else for (int s2 = 0; s2 < 2; ++s2) draw_pieces(carry::kWand, 2, a.model * build * sh.T[s2]);
     }
+    });
     // THE DRINK SERVED in a talk (people/talk.cpp): a glass on the counter - the drink, a pale rim and foot, its garnish
+    vibe::fn_part([&] {
     {
         glm::mat4 W; int kind = 0;
         if (talk_glass(W, kind)) {
@@ -5213,6 +5315,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             draw_pieces(glass, 5, W);
         }
     }
+    });
     const glm::vec3 eye = current_frame_view_.eye_pos;
     for (const npc::View& v : npc_views_) {
         const uint8_t placed = uint8_t(v.item >> 4);

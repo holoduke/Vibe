@@ -1,6 +1,7 @@
 // Cars striking cars: the staged crashes of the tests, the blows, shoves, folding and overturning; obstacles told to the traffic.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/fn_part.h"
 
 namespace vibe {
 
@@ -86,6 +87,7 @@ void VulkanEngine::cars_collide(float dt) {
     // beside it on its left, thrown sideways (a T-bone into its door); 1: behind it, thrown backwards (its
     // rear); 2: ahead of it, thrown forwards (its front); 3 (round 6): ahead of it ACROSS, thrown forwards into its door; 4: ahead of it FACING it, thrown forwards - a head-on. VIBE_TEST_CAR_DROP=<frame>[,<m>]: the simulated car
     // turned upside down that high over where it stands and let fall on its roof.
+    vibe::fn_part([&] {
     if (static const char* ts = std::getenv("VIBE_TEST_CAR_SLAM"); ts && sim) {
         int at = 0, way = 0; float sp = 12.0f, off = 0.0f;
         std::sscanf(ts, "%d,%f,%d,%f", &at, &sp, &way, &off);      // (round 5: a fourth number - the other stood that far to the simulated car's right: an offset hit)
@@ -129,6 +131,7 @@ void VulkanEngine::cars_collide(float dt) {
             log::infof("[cars] test: %s stood %s the simulated car; it is thrown into it at %.0f m/s", t->dir.c_str(), way == 1 ? "behind" : way == 2 ? "ahead of" : "beside", double(sp));
         }
     }
+    });
     if (static const char* td = std::getenv("VIBE_TEST_CAR_DROP"); td && sim) {
         int at = 0; float h = 3.0f;
         std::sscanf(td, "%d,%f", &at, &h);
@@ -328,6 +331,7 @@ void VulkanEngine::cars_collide(float dt) {
     std::vector<Car> cars;
     // (a staged crash watched on foot: round the one who watches, not round the car he left somewhere)
     const glm::vec3 at = (sim && !(crash_log && !me.driving)) ? glm::vec3(me.st.body[3]) : player_.position;
+    vibe::fn_part([&] {
     for (size_t i = 0; i < jeep_all_.size(); ++i) {
         JeepState* c = jeep_all_[i];
         if (!c->posed || !c->loaded) continue;
@@ -373,6 +377,7 @@ void VulkanEngine::cars_collide(float dt) {
         }
         cars.push_back(k);
     }
+    });
     vibe::fn_part([&] {
     for (const NpcCar& nc : npc_cars_) {
         if (nc.agent < 0 || !nc.car->posed || size_t(nc.agent) >= npc_views_.size()) continue;
@@ -460,6 +465,7 @@ void VulkanEngine::cars_collide(float dt) {
         return active;
     };
     // ---- 1. the others as bodies for the simulated car
+    vibe::fn_part([&] {
     if (net_) {
         net::CrashDecision hit;
         while (net_->take_crash(hit)) {
@@ -492,6 +498,8 @@ void VulkanEngine::cars_collide(float dt) {
             }
         }
     }
+    });
+    vibe::fn_part([&] {
     if (sim) {
         std::vector<PhysicsWorld::CarBody> bodies;
         for (const Car& k : cars) {
@@ -642,6 +650,7 @@ void VulkanEngine::cars_collide(float dt) {
             }
         }
     }
+    });
 
     // ---- 2. who strikes whom
     const bool authority = !npc_ || !npc_->replica();
@@ -668,6 +677,7 @@ void VulkanEngine::cars_collide(float dt) {
             {   // (round 5: its tilt, as the cage has it)
                 const void* car = p.key < jeep_all_.size() ? static_cast<const void*>(jeep_all_[p.key]) : nullptr;
                 for (const NpcCar& nc : npc_cars_) if (p.key >= 1000u && nc.agent == int(p.key - 1000u)) car = nc.car;
+                vibe::fn_part([&] {
                 if (car) {
                     CarTilt& T = X.tilt[car];
                     const JeepState* J = static_cast<const JeepState*>(car);
@@ -883,6 +893,7 @@ void VulkanEngine::cars_collide(float dt) {
                         }
                     }
                 }
+                });
             }
             if (static const bool lg7 = std::getenv("VIBE_LOG_CRASH7") != nullptr; lg7) log::infof("[crash7] frame %llu: car %u a body of finite mass - %d contacts, its plate at (%.2f, %.2f), the driven car at (%.2f, %.2f)", (unsigned long long)frame_number_, p.key, p.contacts, double(p.body[3].x), double(p.body[3].z), double(me.st.body[3].x), double(me.st.body[3].z));      // VIBE_LOG_CRASH7=1: every frame, every car the driven car's cage has as a body of finite mass (crashes round 7)
             if (glm::length(p.dv) < 1e-3f && std::abs(p.dw) < 1e-3f) continue;
@@ -914,6 +925,7 @@ void VulkanEngine::cars_collide(float dt) {
     // (round 5: a struck car's tilt after the cage let it go - stepped here until it settles; one that lies on its side or roof stays
     //  so, and a car of the traffic that does is its driver's end of the drive: driverless - it stops, its people get out, the
     //  recovery truck comes for it - npc::World::kill)
+    vibe::fn_part([&] {
     for (auto it = X.tilt.begin(); it != X.tilt.end();) {
         CarTilt& T = it->second;
         bool here = false; int agent = -1;
@@ -970,6 +982,8 @@ void VulkanEngine::cars_collide(float dt) {
         if (T.handoff.remaining<=0 && car_tilt::settled(T.s) && T.fed + 2 < frame_number_) { it = X.tilt.erase(it); continue; }
         ++it;
     }
+    });
+    vibe::fn_part([&] {
     for (size_t a = 0; a < cars.size(); ++a) {
         const Car A = cars[a];
         if (!A.mover) continue;
@@ -1180,8 +1194,10 @@ void VulkanEngine::cars_collide(float dt) {
             }
         }
     }
+    });
 
     // ---- 3. the struck cars slide, less and less
+    vibe::fn_part([&] {
     for (auto it = X.shove.begin(); it != X.shove.end();) {
         CarTrafficState::Shove& S = it->second;
         JeepState* c = nullptr;
@@ -1266,6 +1282,7 @@ void VulkanEngine::cars_collide(float dt) {
         if (lg && frame_number_ % 30 == 0) log::infof("[cars] %s slides: at (%.1f, %.2f, %.1f), %.1f m/s", c->dir.c_str(), p1.x, p1.y, p1.z, double(left));
         ++it;
     }
+    });
     if (lg && sim && frame_number_ % 60 == 0)
         log::infof("[cars] the simulated car: %.1f m/s at (%.1f, %.1f); %zu cars with an outline here, %d blows dealt so far", double(glm::length(me.st.velocity)), at.x, at.z, cars.size(), X.strikes);
 }

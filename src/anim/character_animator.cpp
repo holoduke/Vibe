@@ -3392,6 +3392,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     // THE COLLARBONES' FLOOR (anim/shoulder_girdle.h): each collarbone's elevation as the pose has it before any reach, less
     // tuning.clav_drop_max - the shouldered pose and the girdle below turn it forward and up, never further down than that
     float clav_floor[2] = { girdle::kNoFloor, girdle::kNoFloor }, clav_ceil[2] = { girdle::kNoCeil, girdle::kNoCeil };      // (ceiling: tuning.clav_lift_max over the pose's own)
+    out_of_line([&] {
     for (int s = 0; s < 2; ++s) {
         const int c = rig[s == 0 ? Role::LeftShoulder : Role::RightShoulder], u = rig[s == 0 ? Role::LeftArm : Role::RightArm];
         dbg_.clav_e0[s] = 0.0f;
@@ -3423,6 +3424,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             clav_ceil[s] = dbg_.clav_e0[s] + lift;
         }
     }
+    });
     // THE BODY THIS POSE IS DRAWN ON (2026-12-10, agent "guns2"; in.body_rest). The pose is made on the canonical skeleton
     // and then put on a build's own joints (player_body.cpp body_push_pose): its shoulder joints stand elsewhere, its arms
     // and palms have other lengths. Everything below that asks "can the arm reach this" or "where does the forearm come
@@ -3506,6 +3508,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         glm::vec3 a = glm::normalize(R * weapon.l_fingers);
         a = glm::normalize(a - n * glm::dot(a, n));
         if (l_roll_set) { const glm::quat q = glm::angleAxis(l_roll_now, zb); n = q * n; a = q * a; }
+        out_of_line([&] {
         if (k > 1e-3f && weapon.l_follow > 0.0f && glm::dot(along, along) > 1e-6f) {
             // round the fore-end: where the choice below put it (an arm a person has); without one, the palm's normal square
             // to the forearm as far as l_roll allows
@@ -3527,6 +3530,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 a = glm::normalize(fwd * std::cos(g) + across * std::sin(g));
             }
         }
+        });
         const glm::vec3 axis_pt = pt(weapon.grip_l + glm::vec3(0.0f, weapon.fore_r, 0.0f));
         h.grip = weapon.fore_r > 0.0f ? axis_pt - n * weapon.fore_r : pt(weapon.grip_l);
         h.a1 = a; h.n1 = n;
@@ -3608,6 +3612,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     // has its own two-handed ready pose.
     const float tuck=in.player_motion && !in.first_person ?
         .82f*player_.tuck*sunk*std::clamp(weapon.stock,0.f,1.f) : 0.f;
+    out_of_line([&] {
     if (ready > 1e-4f) {
         if (in.first_person) {
             off = glm::translate(glm::mat4(1.0f), weapon.ready_shift_fp * ready) * off *
@@ -3622,6 +3627,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             off = off * about(weapon.butt, glm::angleAxis(weapon.ready_yaw * low, kUp) * rot_x(hang * low));
         }
     }
+    });
     dbg_.recoil = kick;
     dbg_.reload = reload_t_ >= 0.0f ? reload_u_ : 0.0f;
     dbg_.equip = lowered;
@@ -3649,6 +3655,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     // player sees his own weapon in: beside and below the eye, which on a body is a rifle
     // floating in front of the face at arm's length. For everybody else the weapon keeps its
     // direction (the aim) and is moved so that its butt sits in the right shoulder.
+    out_of_line([&] {
     if (!in.first_person && held_ == HeldItem::Rifle && tuning.shoulder_weapon) {
         const glm::vec3 shoulder(model_[size_t(rig[Role::RightArm])][3]);
         // (2026-12-04: the ready's shift in the body's LEVEL frame turned to the aim - in the view's frame a look
@@ -3669,6 +3676,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         }
         off = glm::inverse(V) * W;
     }
+    });
     // The tablet likewise: seen from outside it is held in front of the chest, not at the eye.
     if (!in.first_person && held_ == HeldItem::Tablet && tuning.shoulder_weapon) {
         const glm::vec3 anchor = glm::vec3(model_[size_t(rig[Role::Neck])][3]) + weapon.tablet_chest;
@@ -3685,6 +3693,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     // barrel. Now the bore converges on that point (the caller keeps it 4 m out at least: a wall at the nose turns the gun
     // by 3.5 degrees at most). Not while aiming down the sight: there the sight is on the crosshair, as it was.
     glm::mat4 corr(1.0f);
+    out_of_line([&] {
     if (in.has_aim_point && held_ == HeldItem::Rifle) {
         // (2026-12-14, agent "crosshair"; the owner: "the aim mode is again not exactly following the crosshair") AIMING DOWN THE SIGHT TOO:
         // it was left out (the sight on the crosshair, the bore parallel to it 4 - 8 cm under) - in the lab's own view the barrel passed
@@ -3722,6 +3731,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             off = glm::inverse(V) * W;
         }
     }
+    });
     // THE SHOULDERED POSE (in.sight_aim and aiming, seen from outside) - a modern upright stance,
     // the rifle brought UP to the eye, not the head down to the rifle. A small chain:
     //   a  the chest square to the target, the upper body leaning forward a little (about 8 degrees);
@@ -3802,6 +3812,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 return e + (hz * std::cos(p) + glm::vec3(0.0f, std::sin(p), 0.0f)) * dist;
             };
             const int clav = rig[Role::RightShoulder];
+            out_of_line([&] {
             if (clav >= 0 && stock > 1e-3f && tuning.stock_weld > 0.0f && tuning.clav_lift_max >= 0.0f && neck >= 0 && head >= 0) {
                 struct Weld { int j; float share, most; bool carries_shoulder; };
                 const Weld kWeld[3] = { { rig[Role::Spine2], 0.30f, 0.14f, true }, { neck, 0.35f, 0.24f, false }, { head, 0.35f, 0.20f, false } };
@@ -3848,6 +3859,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     if (left < 0.003f) break;
                 }
             }
+            });
             // THE FACE NO LOWER THAN THE LINE OF SIGHT LESS tuning.face_below_line (2026-12-12, agent "aimgrid5"; the lab: "the chin on the
             // chest, the back of the neck showing"). Every step that brings the eye to the sight - the stance's own head (LaFAN's
             // aiming idles: 13 degrees down on the chest), b, b2 and f - pitched the HEAD down to move the EYE, and nothing looked at
@@ -3903,6 +3915,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             //     shoulders the clip has further back, it is past the reach and the hands stopped short of it (20 cm at +60
             //     degrees). It slides toward the eye - still on the line, the sights still at the eye - by what the shorter arm
             //     lacks (this body's own shoulders and lengths), at most 30 cm.
+            out_of_line([&] {
             if (stock < 0.5f) {
                 const int sj[2] = { rig[Role::LeftArm], rig[Role::RightArm] };
                 float back = 0.0f;
@@ -3927,6 +3940,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 }
                 A[3] -= glm::vec4(d * (back * sw), 0.0f);
             }
+            });
             // f: ... and the eye onto the line of sight: neck and head turned a little (at most 0.10 and
             //    0.14 rad) to bring the right eye eye_relief behind the rear sight
             {
@@ -4058,7 +4072,9 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         // (only a gun that is down - at the ready, carried: aimed, its butt is in the shoulder and stays there; not while it is drawn or put away)
         const float free = (1.0f - sw) * (1.0f - reload_w_) * (1.0f - lowered) * std::max(ready, carry), turn_w = free * std::max(hangs ? sunk : 0.0f, carry);
         const int ual = rig[Role::LeftArm], uar = rig[Role::RightArm];
+        out_of_line([&] {
         for (int it = 0; it < 3 && free > 1e-3f && ual >= 0 && uar >= 0; ++it) {
+            out_of_line([&] {
             {   // the support hand
                 const RifleHand h = rifle_hand(0, W, glm::vec3(0.0f), 0.0f);
                 // (the hand may slide gun_slide back along the fore-end and the shoulder comes forward a little - both happen below;
@@ -4082,6 +4098,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     if (ex > 0.0f) W[3] -= glm::vec4(glm::normalize(w2 - S) * (std::min(ex, tuning.gun_move_max) * free), 0.0f);
                 }
             }
+            });
             {   // the trigger hand
                 const RifleHand h = rifle_hand(1, W, glm::vec3(0.0f), 0.0f);
                 const glm::vec3 wr = wrist_at(1, h.grip, h.a1, h.n1), S = own_pos(uar);
@@ -4095,6 +4112,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 }
             }
         }
+        });
         {
             const glm::vec3 B0(W0 * glm::vec4(weapon.butt, 1.0f));
             const glm::vec3 mov = glm::vec3(W * glm::vec4(weapon.butt, 1.0f)) - B0;
@@ -4131,6 +4149,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     }
     // IN THE HOLSTER (above): on the right hip, carried by the pelvis - the mouth weapon.holster_at from the hip joint, the gun
     // muzzle down (the bore along the holster's -y), the grip back, raked; as far as it is not drawn the gun's frame is that.
+    out_of_line([&] {
     if (du < 1.0f && rig[Role::Hips] >= 0 && rig[Role::RightUpLeg] >= 0) {
         const glm::vec3 hip_joint = own_pos(rig[Role::RightUpLeg]);
         out_of_line([&] {
@@ -4149,9 +4168,11 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             off = glm::inverse(V) * W;
         });
     }
+    });
     weapon_offset_ = off;
     // Where a shot leaves from: this stance, level, before the recoil. (A weapon at the ready is
     // level by the time the shot shows: the shot itself brings it up.)
+    out_of_line([&] {
     {
         glm::mat4 f = offset_for(0.0f);
         if (ads > 1e-4f) f = glm::translate(glm::mat4(1.0f), weapon.ads_shift_fp * ads) * f;
@@ -4168,6 +4189,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         if (sw > 1e-3f) Wf = blend_frames(Wf, W_sight0, sw);      // (and through the sight)
         weapon_fire_offset_ = glm::inverse(V) * Wf;
     }
+    });
     mag_visible_ = false;
     const glm::mat3 Wr(W), Vr(V);
     weapon_frame_ = W;
@@ -4193,6 +4215,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         glm::vec3 hand_p(0.0f);
         HandPose loading;
         const HandPose* hp = nullptr;                          // (the fingers one by one, where what is held has a pose for them)
+        out_of_line([&] {
         if (held_ == HeldItem::Torch && side == 1) {
             // Fist round the torch body, thumb forward along it.
             const glm::vec3 f = glm::normalize(in.torch_fwd), r = glm::normalize(in.torch_right), u = glm::cross(r, f);
@@ -4214,6 +4237,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             const glm::vec3 on_gun = weapon.fore_r > 0.0f ? weapon.grip_l + glm::vec3(0.0f, weapon.fore_r, 0.0f) - lp * weapon.fore_r : weapon.grip_l;
             const RifleHand h0 = rifle_hand(0, W, glm::vec3(0.0f), 0.0f);
             grip = h0.grip;
+            out_of_line([&] {
             if (reload_w_ > 1e-3f) {
                 // THE RELOAD (2026-12-13, agent "reload"; the pistol's from agent "pistol"): the support hand's path over the
                 // reload's phases (WeaponDef reload_mag_out .. reload_chamber; reload_phase()). MagOut: to the magazine in its
@@ -4255,11 +4279,13 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     mag_pos_ = glm::vec3(glm::inverse(W) * glm::vec4(path, 1.0f));
                 });
             }
+            });
             a1 = h0.a1;
             n1 = h0.n1;
             curl[0] = 1.05f; curl[1] = 1.30f; curl[2] = 0.85f;
             grip_thumb = true;
             hp = &weapon.pose_l;
+            out_of_line([&] {
             if (weapon.break_action && reload_w_ > .001f) {
                 // Follow the moving fore-end. Roll over to cradle both shells,
                 // opening the fingers on the way to the belt and after seating.
@@ -4284,6 +4310,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 loading.thumb[2] += .24f*pinch;
                 hp = &loading;
             }
+            });
         } else if (held_ == HeldItem::Tablet && side == 1) {
             // The tablet lies on the right hand.
             // (2026-12-10, guns2: the fingers lie flat under it - curled 14 - 17 degrees their tips came up through the screen: "loose
@@ -4299,6 +4326,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             pole_prev_ok_[side] = false;
             curl[0] = 0.35f; curl[1] = 0.45f; curl[2] = 0.3f;
         }
+        });
         if (!free_arm) {
             n1 = glm::normalize(n1 - a1 * glm::dot(n1, a1));
             glm::vec3 wrist = wrist_at(side, grip, a1, n1);
@@ -4334,6 +4362,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             // turn on its grip that the owner approved.
             bool fp_planned = false;
             glm::vec3 fp_elbow(0.0f);
+            out_of_line([&] {
             if (in.first_person && follow_k > 1e-3f && weapon.fp_shoulder_move > 0.0f) {
                 const glm::vec3 s = own_pos(ua);
                 glm::vec3 e = wrist - a1 * own_l2[side];
@@ -4392,6 +4421,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 }
                 fp_planned = true; fp_elbow = e;
             }
+            });
             glm::vec3 grip_base = follow_k > 1e-3f ? rifle_hand(side, W, glm::vec3(0.0f), 0.0f).grip : grip;
             // THE SUPPORT HAND'S PLACE ROUND THE FORE-END, CHOSEN FOR AN ARM A PERSON HAS (2026-12-10, agent "guns2"; the owner: the
             // support arm "weirdly twisted, like an impossible rotation of the arm"). Palm up under the gun is a forearm turned
@@ -4449,6 +4479,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             // and as far as it takes (within what a shoulder can do) when the arm alone is too short.
             float budget = 0.55f;
             if (side == 1 && held_ == HeldItem::Rifle) budget *= 1.0f - sw * std::clamp(weapon.stock, 0.0f, 1.0f);      // (shouldered: the butt is in this shoulder - it stays where it is)
+            out_of_line([&] {
             for (int it = 0; it < 3 && budget > 1e-3f; ++it) {
                 const glm::vec3 ps(model_[size_t(sh)][3]), pa(model_[size_t(ua)][3]);
                 const glm::vec3 d0 = pa - ps, d1 = wrist - ps;
@@ -4468,6 +4499,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 rt.local_to_model(*ctx_, pose_, model_, sh);
                 if (deficit <= 0.0f) break;
             }
+            });
             // (2026-12-10, grip3: the support hand slides BACK along the fore-end - never off it - by what the arm still
             //  cannot reach, up to 6 cm: seen from outside at the low ready the hand stopped 5 cm short of its grip in
             //  the air. The fingers close on the same fore-end wherever the hand is along it.)
@@ -4509,6 +4541,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             // (Looking up and level the chooser's elbow is the better one - the planned place is where the shoulder was asked to go, and
             //  up there it cannot go all the way; so the planned pole comes in from 45 down to 65 degrees of the view, before either
             //  ready or aimed view reaches the valleys' crossing at -72 .. -82.)
+            out_of_line([&] {
             if (fp_planned && side == 0 && glm::dot(pole, pole) > 1e-8f) {
                 const float kdown = smooth01((-in.aim_pitch - glm::radians(45.0f)) / glm::radians(20.0f)) * follow_k;
                 const glm::vec3 s = own_pos(ua);
@@ -4523,6 +4556,8 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     }
                 }
             }
+            });
+            out_of_line([&] {
             if (held_ == HeldItem::Rifle && glm::dot(pole, pole) > 1e-8f) {
                 // (the elbow goes round at an arm's pace - 6 rad/s at most: where two places are as good and the body's sway tips the
                 //  choice from one to the other - a sprint - the forearm snapped across in a frame, 96 rad/s)
@@ -4539,6 +4574,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 pole = to * glm::length(pole);
                 pole_prev_[side] = to; pole_prev_ok_[side] = !in.teleported;
             }
+            });
             inline_w_[side] = held_ == HeldItem::Rifle ? inline_k * (1.0f - reload_w_) : 0.0f;
             inline_top_[side] = std::min(elbow_top, fp_top_y - own_pos(ua).y);      // (over the shoulder joint as it is now: the drawn body's rule)
             fit_limb(ua, fa, hd, wrist, &pole, true);
@@ -4551,6 +4587,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             // settle_rolls): half the hand's turn about the forearm in the forearm, the upper arm's hinge in the arm's plane.
             // The whole turn sat in the wrist - the support hand 110 - 150 degrees round a fore-end - and the run-time joint
             // limits turned the hand off its grip to undo it.
+            out_of_line([&] {
             if (held_ == HeldItem::Rifle && tuning.arm_settle > 0.0f && sh >= 0) {
                 glm::quat Ru, Rf2;
                 const float ks = swivel::settle_rolls(glm::vec3(model_[size_t(ua)][3]), glm::vec3(model_[size_t(fa)][3]), glm::vec3(model_[size_t(hd)][3]),
@@ -4567,6 +4604,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     rt.local_to_model(*ctx_, pose_, model_, ua);
                 }
             }
+            });
             hand_q = G;
             hand_p = glm::vec3(model_[size_t(hd)][3]);
             dbg_.hand_target[side] = wrist;
@@ -4604,6 +4642,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 }
             }
             float held[3] = { 0.0f, 0.0f, 0.0f }; bool have = false;      // (the finger before's bends)
+            out_of_line([&] {
             for (int f = 0; f < 4; ++f) {
                 const float fan = hp->spread[f] * (f <= 1 ? 1.0f : -1.0f) * H.index_side;
                 const glm::quat base = glm::angleAxis(fan + fan_all, H.n0);
@@ -4641,6 +4680,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     for (int j = 0; j < 3; ++j) pose_[size_t(H.finger[f][j])].r = q[j];
                 }
             }
+            });
             for (int j = 0; j < 3; ++j)
                 if (H.thumb[j] >= 0)
                     pose_[size_t(H.thumb[j])].r = glm::angleAxis(-sx * (j == 0 ? hp->thumb[0] : 0.0f), H.a0) * glm::angleAxis(j == 0 ? hp->thumb[1] : hp->thumb[2], H.b0);

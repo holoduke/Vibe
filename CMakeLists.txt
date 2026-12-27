@@ -371,6 +371,24 @@ if(MSVC AND TARGET Jolt)
     target_compile_options(Jolt PRIVATE /wd4714)
 endif()
 
+# The vendors' SDKs under external/ (370 + 280 MB) are read from the MAIN tree in a git worktree - no copy per work folder, and
+# the same path everywhere, so the compile cache can share what includes them. A submodule only when the main tree's is at
+# the commit this tree declares; else, or with -DVIBE_OWN_DEPS=ON, this tree's own.
+function(vibe_external OUT NAME)
+    set(_dir "${CMAKE_SOURCE_DIR}/external/${NAME}")
+    file(GLOB _there "${_vibe_main_tree}/external/${NAME}/*")
+    if(_vibe_main_tree AND _there AND NOT VIBE_OWN_DEPS)
+        execute_process(COMMAND ${GIT_EXECUTABLE} -C "${CMAKE_SOURCE_DIR}" rev-parse -q --verify "HEAD:external/${NAME}"
+                        OUTPUT_VARIABLE _want OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        execute_process(COMMAND ${GIT_EXECUTABLE} -C "${_vibe_main_tree}/external/${NAME}" rev-parse HEAD
+                        OUTPUT_VARIABLE _have OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(NOT _want OR "${_want}" STREQUAL "${_have}")
+            set(_dir "${_vibe_main_tree}/external/${NAME}")
+        endif()
+    endif()
+    set(${OUT} "${_dir}" PARENT_SCOPE)
+endfunction()
+
 # AMD FidelityFX-FSR2 — vendored as a git submodule under
 # external/FidelityFX-FSR2 (MIT license; LICENSE.txt preserved). Use as-is
 # via the SDK's public API; no port, no clean-room reimplementation.
@@ -385,7 +403,8 @@ endif()
 #     external/FidelityFX-FSR2/tools/sc/), which then invokes the
 #     glslangValidator next to it — both are in the submodule, no
 #     external DXC dependency required for the Vulkan path.
-if(EXISTS "${CMAKE_SOURCE_DIR}/external/FidelityFX-FSR2/src/ffx-fsr2-api/CMakeLists.txt")
+vibe_external(FFX_FSR2_ROOT FidelityFX-FSR2)
+if(EXISTS "${FFX_FSR2_ROOT}/src/ffx-fsr2-api/CMakeLists.txt")
     set(FFX_FSR2_API_DX12 OFF CACHE BOOL "" FORCE)
     set(FFX_FSR2_API_VK   ON  CACHE BOOL "" FORCE)
     set(FSR2_BUILD_AS_DLL OFF CACHE BOOL "" FORCE)
@@ -397,7 +416,7 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/external/FidelityFX-FSR2/src/ffx-fsr2-api/CMakeLi
         set(CMAKE_EXE_LINKER_FLAGS "/machine:x64")
     endif()
 
-    add_subdirectory(external/FidelityFX-FSR2/src/ffx-fsr2-api EXCLUDE_FROM_ALL)
+    add_subdirectory("${FFX_FSR2_ROOT}/src/ffx-fsr2-api" external/FidelityFX-FSR2/src/ffx-fsr2-api EXCLUDE_FROM_ALL)
     # The upstream project directs Release and Debug libraries into the source
     # tree. Keep concurrent builds independent and a shipping checkout clean.
     foreach(_fsr_target IN ITEMS ffx_fsr2_api_x64 ffx_fsr2_api_vk_x64)
@@ -424,12 +443,7 @@ endif()
 # amd_fidelityfx_upscaler_vk.dll / amd_fidelityfx_framegeneration_vk.dll.
 # We only take the headers and copy the DLLs next to the exe.
 # (Until 2026-11-24: v1.1.4, one amd_fidelityfx_vk.dll in PrebuiltSignedDLL/.)
-set(FFX_SDK_ROOT "${CMAKE_SOURCE_DIR}/external/FidelityFX-SDK")
-# (a git worktree has neither SDK - one is a submodule, the other a download: both are read from the main tree. Without them
-#  the game runs with no upscaler at all, at half the frame rate, and only a line in the log says so.)
-if(_vibe_main_tree AND NOT EXISTS "${FFX_SDK_ROOT}/Kits")
-    set(FFX_SDK_ROOT "${_vibe_main_tree}/external/FidelityFX-SDK")
-endif()
+vibe_external(FFX_SDK_ROOT FidelityFX-SDK)      # (without it the game runs with no upscaler, at half the frame rate, and only a log line says so)
 set(FFX_SDK_KIT "${FFX_SDK_ROOT}/Kits/FidelityFX")
 set(FFX_SDK_DLLS amd_fidelityfx_loader_vk.dll amd_fidelityfx_upscaler_vk.dll amd_fidelityfx_framegeneration_vk.dll)
 if(EXISTS "${FFX_SDK_KIT}/signedbin/amd_fidelityfx_loader_vk.dll")
@@ -466,6 +480,14 @@ target_include_directories(imgui PUBLIC
     ${imgui_SOURCE_DIR}
     ${imgui_SOURCE_DIR}/backends)
 target_link_libraries(imgui PUBLIC Vulkan::Vulkan glfw)
+
+# (the game's own files: no advice against the standard library's getenv / fopen - some 9000 lines a build, in which a
+#  real warning was not seen - and /Ob3 instead of /Ob2 rather than after it, a warning line for every file)
+if(MSVC)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+    add_compile_options(/wd4305 /wd4456 /wd4457 /wd4458 /wd4459)     # (a double written into a float; a name that hides another)
+    string(REPLACE "/Ob2" "/Ob3" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+endif()
 
 # vibe_core: pure logic with no Vulkan/GLFW deps. Tests link this directly.
 add_library(vibe_core STATIC
@@ -571,11 +593,16 @@ add_executable(vibe_server tools/server/exercise.cpp tools/server/server_main.cp
 target_include_directories(vibe_server PRIVATE ${enet_SOURCE_DIR}/include ${Vulkan_INCLUDE_DIRS})
 target_compile_definitions(vibe_server PRIVATE VIBE_TERRAIN_CPU_ONLY)
 target_link_libraries(vibe_server PRIVATE vibe_server_core Jolt GPUOpen::VulkanMemoryAllocator enet ws2_32 winmm iphlpapi)
+# GLM_FORCE_INLINE (every function of the maths library copied into its caller, whatever the compiler thinks): in the animation
+# library, and in the ship build. Measured 2026-12-27: an animated person 169 us with it, 196 without; the cars' physics the same
+# with and without (0.139 ms a tick) - and a file full of matrices compiles 2 - 12 times slower with it.
+if(VIBE_SHIP)
+    add_compile_definitions(GLM_FORCE_INLINE)
+endif()
 target_compile_definitions(vibe_core PUBLIC
     GLM_FORCE_RADIANS
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     GLM_ENABLE_EXPERIMENTAL
-    GLM_FORCE_INLINE             # aggressive inline for hot paths
     # GLM_FORCE_INTRINSICS intentionally NOT defined — it routes vec
     # construction through SIMD intrinsics that MSVC can't evaluate at
     # constexpr (breaks `static constexpr glm::vec3` in player.h etc.).
@@ -605,6 +632,9 @@ target_link_libraries(vibe_navbake PRIVATE vibe_nav)
 # vibe_anim: character animation (skeleton + clip runtime on ozz, motion matching, layers, IK).
 # No Vulkan, no engine headers; tests and the cook tool link it directly.
 add_library(vibe_anim STATIC ${VIBE_ANIM_SOURCES})
+if(NOT VIBE_SHIP)
+    target_compile_definitions(vibe_anim PRIVATE GLM_FORCE_INLINE)
+endif()
 target_compile_definitions(vibe_anim PRIVATE VIBE_PACKED_ANIMATION)
 target_link_libraries(vibe_anim PUBLIC vibe_core PRIVATE ozz_animation ozz_base)
 
@@ -1063,7 +1093,7 @@ target_include_directories(vibe_engine PRIVATE ${meshoptimizer_SOURCE_DIR}/demo)
 if(TARGET ffx_fsr2_api_x64)
     target_link_libraries(vibe_engine PUBLIC ffx_fsr2_api_x64)
     target_include_directories(vibe_engine PRIVATE
-        ${CMAKE_SOURCE_DIR}/external/FidelityFX-FSR2/src/ffx-fsr2-api)
+        ${FFX_FSR2_ROOT}/src/ffx-fsr2-api)
     target_compile_definitions(vibe_engine PUBLIC VIBE_HAVE_FSR2=1)
 endif()
 if(TARGET ffx_fsr2_api_vk_x64)
@@ -1092,10 +1122,7 @@ endif()
 # integration: we link sl.interposer.lib only for the sl* API; it comes
 # AFTER vulkan-1.lib on the link line, so every vk* call still resolves
 # to the regular Vulkan loader.
-set(SL_ROOT "${CMAKE_SOURCE_DIR}/external/streamline")
-if(_vibe_main_tree AND NOT EXISTS "${SL_ROOT}/lib")
-    set(SL_ROOT "${_vibe_main_tree}/external/streamline")
-endif()
+vibe_external(SL_ROOT streamline)
 if(WIN32 AND EXISTS "${SL_ROOT}/lib/x64/sl.interposer.lib")
     target_include_directories(vibe_engine PUBLIC "${SL_ROOT}/include")
     target_compile_definitions(vibe_engine PUBLIC VIBE_HAVE_STREAMLINE=1)
@@ -1228,28 +1255,6 @@ if(MSVC AND VIBE_DEV_COLD AND NOT VIBE_SHIP AND CMAKE_BUILD_TYPE STREQUAL "Relea
     message(STATUS "Vibe dev build: ${_n_hot} engine files fully optimised, ${_n_cold} cold (${VIBE_COLD_FLAGS})")
 endif()
 
-# --- Files with a function the optimiser chokes on (2026-12-13; docs/ARCHITECTURE.md "Build speed, third round") ---
-# The optimiser's time grows far faster than a function's length. Measured 2026-12-13 (MSVC 14.44, /d2cgsummary):
-#   anim/character_animator.cpp   787 s, of which CharacterAnimator::arms (1000 lines)  784 s
-#   vk_engine/npc_world.cpp       255 s, of which VulkanEngine::npc_pose (1740 lines)   ~250 s
-#     (npc_pose was cut into fn_part pieces the same day: about 16 s at full optimisation, and off this list)
-# and every header either includes waits for it. /d2ReducedOptimizeHugeFunctions (the compiler's own switch for
-# this: functions of more than 20 000 instructions get the cheaper optimiser passes; everything else in the file
-# is compiled as before) makes them 48 s and 42 s. Inlining level makes no difference (/Ob1: 766 s).
-# DEV build only, MSVC only; the ship build optimises them fully. This list is a stop-gap for a file, not a home:
-# the cure is cutting the function into real functions or vibe::fn_part pieces (engine/fn_part.h) - then take the
-# file off. `perl tools/dev/build_times.pl <build folder>` shows the slowest files of a build.
-option(VIBE_DEV_HUGE_FN "Dev build: cheaper optimiser passes for the huge functions of VIBE_HUGE_FN_FILES" ON)
-# (2026-12-13, "armsplit": character_animator.cpp off the list. CharacterAnimator::arms - 1128 lines - is compiled in parts
-#  (out_of_line: the shouldered pose, the gun brought to the arms, each hand onto its grip): the file 62.6 s with the
-#  switch and in one piece -> 15.2 s with it in parts -> 29.2 s at full optimisation in parts (6 jobs, a forced recompile);
-#  the poses bit for bit the same (tests/anim/test_pose_golden.cpp), an animated character 4 - 7 % cheaper (vibe_animbench).)
-set(VIBE_HUGE_FN_FILES
-)
-if(VIBE_HUGE_FN_FILES AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND VIBE_DEV_HUGE_FN AND NOT VIBE_SHIP AND CMAKE_BUILD_TYPE STREQUAL "Release")
-    set_source_files_properties(${VIBE_HUGE_FN_FILES} PROPERTIES COMPILE_OPTIONS "/d2ReducedOptimizeHugeFunctions")
-endif()
-
 # --- Precompiled headers (option VIBE_PCH; the rules are in src/engine/pch.h) ---
 # The engine's .cpp files nearly all start with glm and the same standard headers; read once instead
 # of ~170 times. (Not the Vulkan SDK: it brings <windows.h> and its macros - see pch.h.)
@@ -1281,47 +1286,5 @@ if(MSVC AND VIBE_SHIP)
     endif()
 endif()
 
-# --- Unity ("jumbo") batches for the engine: OFF, and NOT tried yet (2026-12-03): with several sessions
-# adding files every hour, a batch that stops compiling because two files share a static name is
-# everybody's broken build. Kept as a switch for a build machine that only ever builds from scratch.
-option(VIBE_UNITY "Compile the engine's .cpp files in batches (clean builds only: one changed file rebuilds its batch)" OFF)
-set(VIBE_UNITY_BATCH 8 CACHE STRING "Files per unity batch")
-if(VIBE_UNITY)
-    # (not vibe_core / vibe_server_core: the server links a few of their objects only, and a batch drags in
-    #  the rest - the engine's log - which the server does not have)
-    set(_vibe_unity_targets vibe_engine vibe_anim)
-    if(TARGET vibe_engine_cold)
-        list(APPEND _vibe_unity_targets vibe_engine_cold)
-    endif()
-    set_target_properties(${_vibe_unity_targets} PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE ${VIBE_UNITY_BATCH})
-    # tools/cmake/unity_alone.txt: the files that do not compile inside a batch (two files with a static
-    # function of the same name, ...). tools/cmake/unity_fix.sh builds, reads the errors and adds to it.
-    set(VIBE_UNITY_ALONE "")
-    if(EXISTS "${CMAKE_SOURCE_DIR}/tools/cmake/unity_alone.txt")
-        file(STRINGS "${CMAKE_SOURCE_DIR}/tools/cmake/unity_alone.txt" _alone REGEX "^[^#]")
-        foreach(_f ${_alone})
-            if(EXISTS "${CMAKE_SOURCE_DIR}/${_f}")
-                list(APPEND VIBE_UNITY_ALONE "${_f}")
-            endif()
-        endforeach()
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tools/cmake/unity_alone.txt")
-    endif()
-    set_source_files_properties(${VIBE_NO_PCH} ${VIBE_UNITY_ALONE} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
-    # "Adaptive": a file changed in the working tree (git status) is being worked on - it is compiled on
-    # its own, so editing it again rebuilds one file, not its batch. Looked at when CMake configures.
-    find_package(Git QUIET)
-    if(Git_FOUND)
-        execute_process(COMMAND ${GIT_EXECUTABLE} -C ${CMAKE_SOURCE_DIR} status --porcelain --untracked-files=all -- src tools
-                        OUTPUT_VARIABLE _vibe_changed ERROR_QUIET)
-        string(REPLACE "\n" ";" _vibe_changed "${_vibe_changed}")
-        set(_n_alone 0)
-        foreach(_line ${_vibe_changed})
-            string(SUBSTRING "${_line}" 3 -1 _path)
-            if(_path MATCHES "\\.cpp$" AND EXISTS "${CMAKE_SOURCE_DIR}/${_path}")
-                set_source_files_properties("${_path}" PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
-                math(EXPR _n_alone "${_n_alone} + 1")
-            endif()
-        endforeach()
-        message(STATUS "Vibe unity build: batches of ${VIBE_UNITY_BATCH}; ${_n_alone} file(s) changed in the working tree compiled on their own")
-    endif()
-endif()
+# --- The compile cache every work folder shares ---
+include(tools/cmake/vibe_cc.cmake)

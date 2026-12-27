@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# build_times.pl [<build folder>] [<how many>] [<skip first N log lines>]      (docs/ARCHITECTURE.md "Build speed, third round")
+# build_times.pl [<build folder>] [<how many>] [<skip first N log lines>]      (docs/systems/build-and-release.md "Build speed")
 #
 #   perl tools/dev/build_times.pl                 build\ : where the time of everything Ninja built there went
 #   perl tools/dev/build_times.pl build_ai 40     build_ai\ : the 40 slowest steps
@@ -7,11 +7,11 @@
 # Reads <folder>/.ninja_log (Ninja writes one line per finished step: start, end in ms). Prints the time summed
 # per library / dependency / shaders / links, then the slowest steps. The times are wall time of each step, so
 # on a busy machine they are long; the ORDER is what to read.
-#   A file that takes more than ~30 s to compile holds a function the optimiser chokes on: cut it into real
-#   functions or with vibe::fn_part (engine/fn_part.h); until then it can go on VIBE_HUGE_FN_FILES (CMakeLists.txt).
+#   A file that takes more than ~20 s to compile holds a function the optimiser chokes on: cut it into real
+#   functions or with vibe::fn_part (engine/fn_part.h).
 #   `/d2cgsummary` added to its compile names the function ("Anomalistic Compile Times").
 # A step that ran more than once is counted with its LAST run. With a compiler-cache hit a step is a file copy
-# (tenths of a second): to see real compile times, read the log of a build made with SCCACHE_RECACHE=1.
+# (tenths of a second): to see real compile times, read the log of a build made with VIBE_CC_RECACHE=1.
 use strict;
 my ($dir, $top, $since) = @ARGV; $dir ||= 'build'; $top ||= 25; $since ||= 0;
 my $f = -d $dir ? "$dir/.ninja_log" : $dir;

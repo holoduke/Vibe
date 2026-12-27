@@ -34,7 +34,7 @@ for a in "$@"; do
     --list)
       for d in build build_*/; do d=${d%/}; [ -f "$d/CMakeCache.txt" ] || continue
         echo "$(du -sh "$d" 2>/dev/null | cut -f1)	$d	vibe.exe: $(date -r "$d/vibe.exe" '+%m-%d %H:%M' 2>/dev/null || echo none)"; done
-      echo "(delete one: bld.sh --clean <name>; the compiler cache: sccache --show-stats; the shader cache: \$LOCALAPPDATA/vibe_build_cache)"
+      echo "(delete one: bld.sh --clean <name>; the compile and shader caches: \$LOCALAPPDATA/vibe_build_cache; what they saved: bin/vibe_cc_*.exe --stats there)"
       exit 0 ;;
     -*) echo "unknown switch $a"; exit 2 ;;
     *) name="$a" ;;
