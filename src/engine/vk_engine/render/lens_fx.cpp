@@ -20,6 +20,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/systems/rocket.h"
@@ -61,6 +62,7 @@ struct LensFxUBO {
     glm::vec4 sh_info;     // x hot sources, y hot-road mirage, w the lean of the water at the eye (water_lens_slope)
     glm::vec4 src[2 * kHotMax];
     glm::vec4 plume[2 * volcano::activity::kPuffs];      // the volcano's smoke: [2i] from the eye, w radius; [2i+1] x density, y fade; plume[1].w: how many
+    glm::vec4 land_hit;    // xy the part of the terrain's hit record that this frame fills (texels): the picture itself may be larger
 };
 static_assert(sizeof(LensFxUBO) % 16 == 0, "std140");
 struct LensPC { glm::vec4 mode; };
@@ -295,6 +297,10 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
     L.last_t = now;
     ++L.frame;
     LensFxUBO u{};
+    {
+        const VkExtent2D filled = tr_use_lowres() ? tr_->lr_extent : render_extent_;
+        u.land_hit = glm::vec4(float(filled.width), float(filled.height), 0.0f, 0.0f);
+    }
 
     // ---- the moon ----
     {

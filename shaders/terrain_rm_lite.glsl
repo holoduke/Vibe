@@ -11,8 +11,10 @@
 // The stand-in's water: flat, the sky's colour at a slant.
 vec3 lite_water(vec3 pos, vec3 rd) {
     float fres = 0.03 + 0.97 * pow(1.0 - clamp(-rd.y, 0.0, 1.0), 5.0);
-    vec3 sky_l = scene.sky_color.rgb * 0.55 + scene.sun_color.rgb * 0.10;
-    vec3 deep_l = scene.water_color.rgb * (scene.sun_color.rgb * scene.sun_color.a * max(scene.sun_direction.y, 0.0) * 0.6 + scene.sky_color.rgb * 0.5);
+    vec3 sky_l = (scene.sky_color.rgb * 0.55 + scene.sun_color.rgb * 0.10) * mix(1.0, 0.35, smoothstep(0.80, 1.0, scene.sky_sh[3].a));      // (a dark deck lies dark on it)
+    // (from high up the open sea's blue: by the colour it has at the shore it was a green plain)
+    vec3 own = mix(scene.water_color.rgb, vec3(0.012, 0.036, 0.085), rm_air_look(0.0));
+    vec3 deep_l = own * (scene.sun_color.rgb * scene.sun_color.a * max(scene.sun_direction.y, 0.0) * 0.6 + scene.sky_color.rgb * 0.5);
     return mix(deep_l, sky_l, fres) * mix(0.96, 1.04, noise2(pos.xz * 0.7 + scene.water_params.w * 0.4));
 }
 

@@ -227,10 +227,11 @@ float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
         // There is one formation of a kind. Every cell bends it in its own way, by a kilometre or two over the breadth of a
         // tower and nothing at the walls: no cloud is the one next to it turned round.
         vec3 own=vec3(wx_hash(tile+ivec2(17,5)),wx_hash(tile+ivec2(-9,41)),wx_hash(tile+ivec2(63,-27)));
-        // (broad waves only: a bend shorter than the billows smears them out like something melted)
-        vec3 bent=textureLod(cells,world(st)*.013+own,0.).gba+.35*textureLod(cells,world(st)*.031+own.zxy,0.).gba-.675;
+        // (broad waves only: a bend shorter than the billows smears them out like something melted. And not steeper than about
+        //  a half: at a slope of one the cloud is read at the same place along the whole of it, and it was a stack of slabs)
+        vec3 bent=textureLod(cells,world(st)*.013+own,0.).gba+.10*textureLod(cells,world(st)*.031+own.zxy,0.).gba-.55;
         float give=1.-smoothstep(.10,.48,max(abs(st.x-.5),abs(st.z-.5)));
-        st+=bent*vec3(3.,1.*smoothstep(0.,.35,hp),3.)/span*give;
+        st+=bent*vec3(2.4,1.*smoothstep(0.,.35,hp),2.4)/span*give;
     }
     vec3 n=vec3(textureSize(advection,0));
     vec4 flowSample=textureLod(advection,(clamp(st,0.,1.)*(n-1.)+.5)/n,0.);

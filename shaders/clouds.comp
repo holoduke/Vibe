@@ -347,7 +347,9 @@ float sample_cloud(vec3 p, bool detail) {
     deck *= 0.45 + 0.35 * base;
     if (pc.params.z > 0.) {
         float detailWeight = detail ? 1. - smoothstep(9500., 18000., length(p - pc.eye.xyz)) : 0.;
-        float formation = lab_shape(ho + drift * (kShapePeriod*size*1.35),hp,map_cov,base,detailWeight);
+        // (0.45 of a cell, not 1.35: the shift changes by a whole cell over one cell in places, and a cloud there was drawn out
+        //  into slabs, like the grain of wood from above)
+        float formation = lab_shape(ho + drift * (kShapePeriod*size*.45),hp,map_cov,base,detailWeight);
         // Keep the continuous bad-weather deck even with isolated tower presets.
         float fade = smoothstep(0.,.04,hp)*(1.-smoothstep(.93,1.,hp));
         return max(formation,deck)*fade;
@@ -519,7 +521,11 @@ vec4 cumulus(ivec2 px, float far_depth) {
     float step_len = cloud_step(pc.params.z > 0. ? 56.0 : 70.0, above, t_far - t_near);
     float growth = pc.params.z > 0. ? 1.014 : 1.012;
     int hits = 0;
-    float first_hit = -1.0;
+    // Distant clouds sink into the atmosphere (they take on the sky colour in front of them), instead of a hard fade above
+    // the horizon. Each step by its own distance (2026-12-27): it went by the first wisp the ray met, and with a shred of
+    // cloud before the eye the towers kilometres behind it had no air - blue one frame and brown the next on the way out of a deck.
+    vec3 air_col = mix(sky_dir, sky_fill, orbital);
+    float covered = 0.;
     // Where the weather map has no cloud at any height (sample_cloud < 0) the march strides
     // on by half a kilometre and more; the step after such a stride that finds weather goes
     // back to where the stride began and walks it at the normal step, so a cloud's near edge
@@ -546,7 +552,6 @@ vec4 cumulus(ivec2 px, float far_depth) {
         stride_back = 0.0;
         float dens = soft_edge(raw);
         if (dens > 0.001) {
-            if (first_hit < 0.0) first_hit = ts;
             // Resolve long sun rays only beyond the local light cache. In the
             // transition band both estimates contribute to a seamless blend.
             float cached = pc.params.z > 0. ? lab_weight(lab_uv(p)) : 0.;
@@ -589,7 +594,9 @@ vec4 cumulus(ivec2 px, float far_depth) {
             }
             float od = dens * dens_k * kSigma * segment;
             float a_step = 1.0 - exp(-od);
-            L += T * radiance * a_step;
+            float haze = 1.0 - exp(-cloud_air_path(ts, above, incidence) / 42000.0), kept = 1.0 - haze * haze * 0.85;
+            L += T * mix(radiance, air_col, haze) * (a_step * kept);
+            covered += T * a_step * kept;
             g_cloud_t += T * a_step * ts;
             T *= 1.0 - a_step;
             t += step_len;
@@ -600,19 +607,12 @@ vec4 cumulus(ivec2 px, float far_depth) {
         step_len = min(step_len * growth, 900.0);     // resolution falls off with distance
     }
     g_cloud_t = unresolved < .5 && T < .999 ? g_cloud_t / (1. - T) : unresolved >= .5 && meanCloud.a > .001 ? t_near : 0.;
-    float alpha = mix(1.0 - T, meanCloud.a, unresolved);
-    L = mix(L, meanCloud.rgb, unresolved);
-    if (unresolved > 0. && first_hit < 0.) first_hit = t_near;
-    // Distant clouds sink into the atmosphere (they take on the sky colour
-    // in front of them), instead of a hard fade above the horizon.
-    if (alpha > 0.0 && first_hit > 0.0) {
-        float air = cloud_air_path(first_hit, above, incidence);
-        float haze = 1.0 - exp(-air / 42000.0);
-        sky_dir = mix(sky_dir, sky_fill, orbital);
-        L = mix(L, sky_dir * alpha, haze);
-        alpha *= 1.0 - haze * haze * 0.85;
-        L *= 1.0 - haze * haze * 0.85;
+    if (unresolved > 0.) {
+        float haze = 1.0 - exp(-cloud_air_path(t_near, above, incidence) / 42000.0), kept = 1.0 - haze * haze * 0.85;
+        meanCloud = vec4(mix(meanCloud.rgb, air_col * meanCloud.a, haze), meanCloud.a) * kept;
     }
+    float alpha = mix(covered, meanCloud.a, unresolved);
+    L = mix(L, meanCloud.rgb, unresolved);
     // (the shade of the clouds on the sea and the land under them: black, laid under the cloud)
     alpha += (1. - alpha) * groundShade * unresolved;
     return vec4(L, alpha);

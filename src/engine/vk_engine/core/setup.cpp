@@ -5,6 +5,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/state/height_maps.h"
 #include "engine/vk_engine/state/branch_shadows.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
@@ -1043,6 +1044,7 @@ void VulkanEngine::rebuild_render_targets() {
     // on scene_desc bindings 15/16. recreate_restir_buffers handles the
     // destroy + alloc + descriptor rewrite atomically.
     recreate_restir_buffers();
+    sys<WaterSys>().terrain_hit_fit();
     rewrite_compose_image_bindings();
 }
 

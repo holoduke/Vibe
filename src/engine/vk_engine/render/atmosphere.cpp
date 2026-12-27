@@ -127,7 +127,7 @@ void VulkanEngine::init_atmosphere() {
         };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 1; pci.poolSizeCount = 3; pci.pPoolSizes = sizes;
+        pci.maxSets = 1; pci.poolSizeCount = uint32_t(std::size(sizes)); pci.pPoolSizes = sizes;
         vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &atmo_->pool), "atmo pool");
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;

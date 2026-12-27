@@ -10,6 +10,8 @@
 float pl_hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 #include "planet_detail.glsl"
 #include "snow_line.glsl"
+#define PR_MAP(uv, lod) textureLod(u_relief, uv, lod)
+#include "planet_relief.glsl"
 
 // Value and analytic gradient from the same eight corners. Derivatives
 // follow the planet instead of the camera or the current map chart.
@@ -162,32 +164,16 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     float climate = pl_bands(Pf / 850. + 5.2, pixel_km / 850., 5).x;
     vec4 relief = pl_bands(Pf / 105. + 3., pixel_km / 105., 5);
     float field = pl_bands(Pf / 3.2 + 9., pixel_km / 3.2, 4).x;
-    // Narrow folds run across the broader ranges. Rotate their lattice
-    // and transform its gradient back before projecting to the surface.
     const mat3 turn = mat3(.8,0.,.6, 0.,1.,0., -.6,0.,.8);
     vec4 folds = pl_bands((turn * Pf) / 17. + 13.2, pixel_km / 17., 4);
-    float resolved = planet_resolve(foot, 3200.);
-    float ranges = resolved > 0. ? wm_ranges_globe(m, Nf) * smoothstep(2.6,6.,md) : 0.;
     float highland = smoothstep(.39,.75,relief.x*.67 + climate*.33);
-    float high = mix(highland, .78*ranges + .22*highland, resolved);
-    float ridge = 1. - smoothstep(.0,.20,abs(folds.x-.52));
-    float arid = smoothstep(.43,.71,climate + .18*(relief.x-.5) + .09*(field-.5))
-               * smoothstep(.005,.15,wm_v) * (1.-smoothstep(.55,.82,lat));
-    // Woods and meadows lie in regions: the small patches alone, equally strong everywhere, were one even speckle from the air.
-    float region = 1.1*(folds.x-.5) + .9*(relief.x-.5) + .5*(climate-.5);
-    float patchy = mix(.16, .85, smoothstep(.38, .62, .5*relief.x + .3*folds.x + .2*climate + .9*(relief.x-.5)*(folds.x-.5)));
-    float meadow = smoothstep(.2, .8, .5 + patchy*(field-.5) + region);
-    vec3 forest = mix(vec3(.021,.055,.022),vec3(.078,.132,.047), meadow);
-    forest = mix(forest, vec3(.108,.118,.052), .55*smoothstep(.50,.68, .55*climate + .45*relief.x + .25*(folds.x-.5)));
-    vec3 soil = mix(vec3(.147,.104,.057),vec3(.33,.222,.122),field);
-    vec3 col = mix(forest,soil,arid);
-    col = mix(col,mix(vec3(.065,.060,.046),vec3(.142,.126,.100),ridge),high*(.29+.39*ridge));
-    float ice = smoothstep(.795,.915,lat + (climate-.5)*.16 + (relief.x-.5)*.052);
-    // Only the crests carry summer snow. The range mask alone covers
-    // entire valleys and used to paint a white patch on every highland.
-    float peaks = high * high * ridge * ridge * (.014 + .10*highland);
-    float snow = max(ice, mix(peaks, .87, clamp(u_exposure.planet.w,0.,1.)));
-    col = mix(col, vec3(.79,.84,.9), snow);
+    // The land: valleys, ranges and what grows on them (planet_relief.glsl). Not its rivers near home, where the walked
+    // country has its own.
+    PrGround ground = pr_ground(Pf, Nf, 9.*pl_noise(Pf/620. + 4.4) + 2.5*pl_noise(Pf/240. + 8.1), highland, pixel_km);
+    float own = smoothstep(60.,140.,md);
+    ground.river *= own; ground.vale *= .1 + .9*own;
+    vec3 col = pr_colour(ground, climate, relief.x, field, lat, wm_v, u_exposure.planet.w);
+    vec3 forest = col;
     // Deeper water absorbs red first. Keep broad changes in water colour
     // at orbital distances and let the existing coastline define the shelf.
     float shelf = smoothstep(-.097,-.003,wm_v + .038*(relief.x-.5));
@@ -196,11 +182,8 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     vec3 sea = mix(deep, vec3(.009,.077,.113), shelf*.86);
     sea = mix(sea, vec3(.032,.174,.165), shoal*.76);
     sea = mix(sea,vec3(.66,.77,.84), smoothstep(.85, .96, lat + .12*(climate-.5) + .06*(relief.x-.5)));
-    // Project the regional gradient into the local tangent plane. The
-    // true terrain normal takes over as its height samples become visible.
-    vec3 grad = relief.yzw + (folds.yzw * turn) * clamp((.52-folds.x)*22.,-1.,1.);
-    grad -= Nf * dot(grad,Nf);
-    vec3 nl = normalize(N - (grad * gF) * ((.085 + .37*high) * land * (1.-w_mid)));
+    // (the terrain's own normal joins it as its height samples become visible)
+    vec3 nl = normalize(N - (ground.slope * gF) * (.95 * land * (1.-.55*w_mid)));
     vec3 tXc = vec3(1.0, 0.0, 0.0), tZc = vec3(0.0, 0.0, 1.0);    // the map's east and south at the point, in the view's frame
     if (w_mid > 0.0) {
         vec2 wp = m * 1000.0;
@@ -236,10 +219,12 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         mc = mix(mc, lake, wet);
         // Inland water follows the seasonal lake colour. In the ocean the
         // actual depth of the seabed separates shallows from deep water.
-        float inland = smoothstep(.008,.045,wm_v);
+        float inland = smoothstep(-.001,.007,wm_v);        // (a lake by the coast is a lake: turquoise from 40 km up, it turned dark on the way down)
         float bank = smoothstep(wl-16.,wl-.2,h0);
         vec3 coast = mix(sea,vec3(.039,.178,.152),bank*.68);
-        col = mix(col, mc, w_mid);
+        // (from high up the regions, not the ground's own layers: hills of 300 m, sand, grass and rock by height, were one net
+        //  from coast to coast)
+        col = mix(col, mc, w_mid * (1. - .78*smoothstep(22.,95.,foot)));
         sea = mix(sea, mix(coast, lake, inland), w_mid);
         land = mix(land, 1.0 - wet * (1.0 - smoothstep(0.5, 0.9, gsnow)), w_mid);
         nl = normalize(nl + (tXc * tn.x + tZc * tn.z) * (w_mid * (1.0 - wet)));

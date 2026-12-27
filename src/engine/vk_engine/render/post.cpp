@@ -32,8 +32,8 @@ void VulkanEngine::prepare_compose_layout() {
     if (!taa_->vert_module)
         taa_->vert_module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/taa.vert.spv");
     {
-        VkDescriptorSetLayoutBinding b[17]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp; 15: the terrain's hit record; 16: the clouds' distance)
-        for (int i = 0; i < 17; ++i) {
+        VkDescriptorSetLayoutBinding b[18]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp; 15: the terrain's hit record; 16: the clouds' distance; 17: the planet's relief)
+        for (int i = 0; i < 18; ++i) {
             b[i].binding = i;
             b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             b[i].descriptorCount = 1;
@@ -45,7 +45,7 @@ void VulkanEngine::prepare_compose_layout() {
         VkDescriptorSetLayoutCreateInfo lci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
-            .bindingCount = 17, .pBindings = b,
+            .bindingCount = 18, .pBindings = b,
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr,
                                              &compose_->desc_set_layout),
@@ -154,7 +154,7 @@ void VulkanEngine::init_compose() {
         VkDescriptorPoolSize sizes[] = {
             { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 10 },
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots * 2 },   // + binding 10: post_fx.cpp's parameter block
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 4 },   // + 12, 13: lens_fx.cpp (lens water, shimmer), 15: the terrain's hit record, 16: the clouds' distance
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 5 },   // + 12, 13: lens_fx.cpp (lens water, shimmer), 15: the terrain's hit record, 16: the clouds' distance, 17: the planet's relief
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots },       // + 14: lens_fx.cpp's block (moon, lens, shimmer)
         };
         VkDescriptorPoolCreateInfo pci{
@@ -165,6 +165,10 @@ void VulkanEngine::init_compose() {
         vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &compose_->desc_pool),
                  "compose desc pool");
     }
+    // (data, not a picture: kept as it is, a block-packed slope is a stair)
+    if (!compose_->relief.ok) compose_->relief = upload_texture_from_file(device_, allocator_, graphics_queue_, graphics_queue_family_,
+                                                                          "assets/planet/relief.png", VK_FORMAT_R8G8B8A8_UNORM, false);
+    if (!compose_->relief.ok) log::warn("[planet] assets/planet/relief.png is missing: the land from high up is flat");
     prepare_compose_pipelines();
     {
         VkDescriptorSetLayout layouts[kHistorySlots] = {
@@ -303,6 +307,10 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
             VkDescriptorImageInfo in{ atmo_->sampler, cloud_->near_map.view ? cloud_->near_map.view : atmo_->sky.view, VK_IMAGE_LAYOUT_GENERAL };
             wa[0].dstBinding = 16; wa[0].pImageInfo = &in;
             vkUpdateDescriptorSets(device_, 1, wa, 0, nullptr);
+            VkDescriptorImageInfo ir{ texture_sampler_, compose_->relief.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            if (!compose_->relief.ok) ir = in;
+            wa[0].dstBinding = 17; wa[0].pImageInfo = &ir;
+            vkUpdateDescriptorSets(device_, 1, wa, 0, nullptr);
         }
         // Exposure compute reads the same image compose shows.
         if (exposure_sets_[s]) {
@@ -356,6 +364,8 @@ void VulkanEngine::destroy_compose() {
     if (compose_->frag_module)      vkDestroyShaderModule(device_, compose_->frag_module, nullptr);
     if (compose_->desc_set_layout)  vkDestroyDescriptorSetLayout(device_, compose_->desc_set_layout, nullptr);
     if (compose_->desc_pool)        vkDestroyDescriptorPool(device_, compose_->desc_pool, nullptr);
+    if (compose_->relief.ok)        destroy_texture_2d(device_, allocator_, compose_->relief);
+    compose_->relief = {};
     compose_->pipeline         = VK_NULL_HANDLE;
     compose_->pipeline_layout  = VK_NULL_HANDLE;
     compose_->frag_module      = VK_NULL_HANDLE;

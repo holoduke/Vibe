@@ -209,7 +209,10 @@ void VulkanEngine::planet_weather_step(float dt) {
     }
     {   // Above the clouds no rain falls and the light is the open sky's: their tops are in the sun.
         const float under = 1.0f - glm::smoothstep(rt_.cloud_base_m + 800.0f, rt_.cloud_base_m + 4500.0f, player_.position.y);
-        wx_cur_.rain *= under; wx_cur_.snowfall *= under; wx_cur_.fog *= under; wx_cur_.thunder *= under; wx_cur_.overcast *= under; wx_cur_.dark *= under;
+        // (the rain itself stops lower, at the top of the closed deck: it fell out of a blue sky over the clouds)
+        const float tower = glm::clamp(rt_.cloud_tower_m, 300.0f, 12000.0f);
+        const float falls = under * (1.0f - glm::smoothstep(rt_.cloud_base_m + 0.10f * tower, rt_.cloud_base_m + 0.26f * tower, player_.position.y));
+        wx_cur_.rain *= falls; wx_cur_.snowfall *= falls; wx_cur_.fog *= under; wx_cur_.thunder *= under; wx_cur_.overcast *= under; wx_cur_.dark *= under;
     }
     // VIBE_LOG_PLANET=1: every 2 s what the planet has here and how much of the site's weather holds
     static const bool lg = std::getenv("VIBE_LOG_PLANET") != nullptr;
@@ -728,7 +731,8 @@ void VulkanEngine::apply_environment(float dt) {
     // now and then. (VIBE_TEST_RAINBOW=<0..1>, VIBE_TEST_FAR_RAIN=<0..1>: held)
     static const char* bow_env = std::getenv("VIBE_TEST_RAINBOW"), *far_env = std::getenv("VIBE_TEST_FAR_RAIN");
     env_->recent_rain = std::max(rain, env_->recent_rain * std::exp(-dt / 45.0f));
-    env_->rainbow = bow_env ? float(std::atof(bow_env)) : weather::rainbow(env_->recent_rain, overcast, env_->light_is_sun ? env_->sun_elev : -90.0f);
+    env_->rainbow = bow_env ? float(std::atof(bow_env)) : weather::rainbow(env_->recent_rain, overcast, env_->light_is_sun ? env_->sun_elev : -90.0f) *
+        (1.0f - glm::smoothstep(rt_.cloud_base_m, rt_.cloud_base_m + 2000.0f, player_.position.y));      // (its drops hang under the clouds: rain changed to clear from orbit stood one before the stars)
     static const bool log_live = std::getenv("VIBE_LOG_WEATHER") != nullptr;
     static float log_live_t = 0.0f;
     if (log_live && (log_live_t += dt) > 1.0f) {
@@ -754,8 +758,10 @@ void VulkanEngine::apply_environment(float dt) {
     // The distance haze thickens with the same weather (ground_haze.glsl: a clear day sees 20 km and more,
     // fog a few) - 2026-12-01, one haze, thinned for clear weather.
     env_->haze_k = std::clamp(1.0f + 0.6f * overcast + 2.0f * rain + fog_k + 1.5f * wx_cur_.snowfall, 1.0f, 40.0f);
-    // (the sky's share of it: only real fog, not haze; the shader reads whole 32nds and the overcast)
-    const float veil = std::floor(32.0f * glm::smoothstep(0.45f, 0.95f, now.fog) + 0.5f);
+    // (the sky's share of it: only real fog, not haze - and a deck's rain, thin: it closes the last degrees over the horizon, which
+    //  stood clear behind far land gone into the rain, 2026-12-27. The shader reads whole 512ths and the overcast)
+    const float veil = std::floor(512.0f * std::max(glm::smoothstep(0.45f, 0.95f, now.fog),
+                                                    0.10f * glm::smoothstep(0.05f, 0.65f, rain) * glm::smoothstep(0.80f, 1.0f, overcast)) + 0.5f);
     env_->fog_veil = rt_.weather_enabled && veil > 0.0f ? veil + 0.98f * glm::clamp(overcast, 0.0f, 1.0f) : 0.0f;
     rt_.grass_wind = base.grass_wind * glm::mix(1.0f, 2.6f, wind_k);
     env_->wind_scale = glm::mix(1.0f, 2.4f, wind_k);

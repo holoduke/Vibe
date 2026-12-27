@@ -104,6 +104,13 @@ vec3 ground_haze_colour(vec3 rd, vec3 sun_dir) {
     //  the 0.85 and the tint of the deck's light, core/descriptors.cpp / environment.cpp - "rsky")
     vec3 air = ground_haze_air(rd, sun_dir);
     float ov = clamp(scene.sky_sh[3].a, 0.0, 1.0);
+    // UNDER A CLOSED DECK (2026-12-27) the air is as dark as the deck lets it, and the same whichever way one looks: with
+    // the clear sky's brightness at the horizon and its thin air below, the far land in the rain was a white band over
+    // black ground. (From 0.8 on: fog and snowfall keep their paleness. compose.frag's fog before the sky: the same 0.30.)
+    // THICK AIR (fog, mist, snowfall: the weather's haze_k) is the same every way too, as pale as at the horizon: looking down
+    // into a fog was looking into black.
+    float deck = smoothstep(0.80, 1.0, ov), even = max(deck, smoothstep(3.0, 9.0, scene.atmo_params.z));
+    if (even > 0.0) air = mix(air, mix(1.0, 0.30, deck) * ground_haze_air(vec3(rd.x, 0.0, rd.z), sun_dir), even);
     return mix(air, vec3(dot(air, vec3(0.2126, 0.7152, 0.0722))) * mix(vec3(1.0), vec3(0.92, 0.96, 1.04), ov), mix(0.25, 0.85, ov));
 }
 vec3 ground_haze(vec3 col, float t, vec3 rd, vec3 sun_dir) {
