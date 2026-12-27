@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1467 hooks.
+1468 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -645,6 +645,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_JOIN_FIT` | `engine/vk_engine/places/join_shots.cpp` | VIBE_NO_JOIN_FIT=1: a model's paving lies on the road as its script laid it (the lip, to compare) | Road joins, fifth look: measured (2026-12-04) |
 | `VIBE_NO_JUNCTION` | `engine/highway.cpp` |  | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |
 | `VIBE_NO_KEEP_CLEAR` | `engine/vk_engine/places/signals.cpp` | VIBE_NO_KEEP_CLEAR=1: the public road's ways enter the box whatever stands beyond it | Kestrel Court's traffic after the third round: far poles, refuges, open aisles, squared bays (2026-12-10, agent "cross2") |
+| `VIBE_NO_KEPT_GROUND` | `engine/kept_ground.h` | VIBE_NO_KEPT_GROUND=1: the ground beside roads and between buildings is open country's (a before / after picture) | Kept ground: beside roads and between buildings (2026-12-27) |
 | `VIBE_NO_KITES` | `engine/vk_engine/places/kites.cpp` | VIBE_NO_KITES=1: none |  |
 | `VIBE_NO_LADDER` | `npc/commute.cpp`, `npc/npc_traffic.cpp` | VIBE_NO_LADDER=1: the jam ladder off (turn / back up / park and walk by patience) - for a count without it | The jam ladder: nobody waits for ever at a hole (2026-12-05) |
 | `VIBE_NO_LAFAN` | `engine/vk_engine/player/lafan_prep.cpp` |  | Character animation (`src/anim`, `docs/animation/`) |
@@ -1194,7 +1195,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_FLIGHT` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  | Clouds from the ground to orbit |
 | `VIBE_TEST_FLOAT_BOX` | `engine/vk_engine/water/water_fx.cpp` |  |  |
 | `VIBE_TEST_FLOAT_STONE` | `engine/vk_engine/water/water_fx.cpp` |  |  |
-| `VIBE_TEST_FLORA` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_TEST_FLORA=<0..6>: the wild flora's community forced everywhere (0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch) - to look at one | The wild flora: plant communities over the procedural world (2026-12-13, agent "flora") |
+| `VIBE_TEST_FLORA` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_TEST_FLORA=<0..6>: the wild flora's community forced everywhere (0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch) - to look at one | Kept ground: beside roads and between buildings (2026-12-27) |
 | `VIBE_TEST_FLY` | `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_FLY=<degrees up>[,<frame to turn back>]: from frame 60 the fly key is pressed once and forward held, the view that many degrees above level - the p... | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
 | `VIBE_TEST_FOCUS_AT` | `engine/vk_engine/render/frame.cpp` |  | RX 9070 XT, 20 December 2026 |
 | `VIBE_TEST_FOLIAGE` | `engine/vk_engine/core/settings.cpp` | VIBE_TEST_FOLIAGE=<0..4>, VIBE_TEST_SHADOWS=<0..2>: a level, whatever the file says - measurements | Round of 2026-11-22, evening: car park, bridge, lights, screens, quality levels |

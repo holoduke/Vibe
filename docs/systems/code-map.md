@@ -167,6 +167,8 @@ its local variables and are not self-contained.
 | Ground colour, pebbles, puddles, shore | `shaders/terrain_rm_shading_helpers.glsl`, `terrain_rm_pebbles.glsl`, tail of `terrain_raymarch.frag` |
 | Water surface, foam, lake bed | `shaders/terrain_rm_water.glsl` + `terrain_rm_main_water.glsl` (the water part of main()) |
 | Lawn grass | `shaders/grass_raymarch.frag` |
+| Ground beside roads and between buildings (short turf, no mud, stones or heather), a road's verge | the rule: `engine/kept_ground.h` (tests `[kept]`); packed by `veg_stream.cpp`, read by `shaders/near_ground.glsl` (`near_kept`, `near_verge`); drawn in `terrain_rm_main_ground.glsl` / `_light.glsl` (`g_rm_tidy`, `hw_*`); terrain.md "Kept ground" |
+| Plants with photographed leaves and flowers | `tools/foliage/make_plant_cards.py` -> `assets/foliage/plant_cards.png`, `engine/plant_cards.h`, `shaders/plant_cards_cut.glsl`; the shapes: `scatter_photo_meshes.inl` |
 | No grass on a boardwalk, deck, pier, platform (a footprint) | `engine/ground_cover.h` (the rule and the registry); a model declares with a `deck` line in its `.col` (`tools/beach/beach_lib.py DECK`), a site with one in its `.site`; "No grass on a boardwalk" below |
 | Fog / mist | `shaders/froxel_fog.comp`, `atmosphere.cpp` |
 | Rain on the lens, heat shimmer, the moon's disc | `shaders/lens_fx.comp`, `lens_fx.cpp`, `compose.frag` (`atmo_moon`) |

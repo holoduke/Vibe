@@ -19,7 +19,8 @@
 #ifndef FLORA_COMMUNITY_GLSL
 #define FLORA_COMMUNITY_GLSL
 
-const int kFlComm = 7;          // 0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch
+const int kFlComm = 9;          // 0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch; 7 kept turf, 8 its unmown edge
+const int kFlKept = 7;          // (these two by the place, not by the land's facts: beside roads, between buildings - engine/kept_ground.h)
 const int kFlSlots = 33;
 const int kFlPurpleGrass = 32;
 
@@ -44,19 +45,20 @@ const int kFlMesh[kFlSlots] = int[](
     3, 1, 12, 14, 11, 48,             // 18 bluebell, 19 wood anemone, 20 foxglove, 21 fungi, 22 nettle, 23 bramble
     36, 47, 15, 3,                    // 24 heather, 25 bilberry, 26 bent grass, 27 harebell
     47, 5, 1, 9, 15);                     // 28 moss campion, 29 gentian, 30 saxifrage, 31 plantain, 32 purple grass
+// (24, the heather: heath_region.glsl heath_clump_colour's own range - it stood three times as bright here, pink sponges in the meadow)
 const vec3 kFlColA[kFlSlots] = vec3[](
     vec3(0.33, 0.38, 0.24), vec3(0.86, 0.36, 0.56), vec3(0.93, 0.91, 0.87), vec3(0.46, 0.56, 0.76), vec3(0.96, 0.82, 0.10), vec3(0.74, 0.13, 0.30),
     vec3(0.80, 0.06, 0.03), vec3(0.95, 0.76, 0.06), vec3(0.88, 0.87, 0.82), vec3(0.16, 0.26, 0.85), vec3(0.88, 0.86, 0.80), vec3(0.98, 0.74, 0.04), vec3(0.80, 0.30, 0.55),
     vec3(0.32, 0.38, 0.16), vec3(0.96, 0.82, 0.12), vec3(0.93, 0.89, 0.72), vec3(0.78, 0.20, 0.62), vec3(0.09, 0.21, 0.055),
     vec3(0.22, 0.20, 0.62), vec3(0.94, 0.93, 0.91), vec3(0.80, 0.32, 0.62), vec3(0.50, 0.33, 0.18), vec3(0.6, 0.6, 0.6), vec3(0.93, 0.90, 0.88),
-    vec3(0.55, 0.18, 0.45), vec3(0.16, 0.18, 0.42), vec3(0.40, 0.37, 0.17), vec3(0.45, 0.52, 0.88),
+    vec3(0.195, 0.066, 0.135), vec3(0.16, 0.18, 0.42), vec3(0.40, 0.37, 0.17), vec3(0.45, 0.52, 0.88),
     vec3(0.95, 0.55, 0.74), vec3(0.10, 0.18, 0.80), vec3(0.95, 0.95, 0.93), vec3(0.6, 0.6, 0.6), vec3(0.34, 0.11, 0.30));
 const vec3 kFlColB[kFlSlots] = vec3[](
     vec3(0.43, 0.45, 0.29), vec3(0.95, 0.56, 0.72), vec3(0.95, 0.80, 0.85), vec3(0.62, 0.68, 0.82), vec3(0.98, 0.70, 0.08), vec3(0.84, 0.27, 0.45),
     vec3(0.70, 0.04, 0.03), vec3(0.98, 0.84, 0.10), vec3(0.92, 0.90, 0.86), vec3(0.32, 0.30, 0.90), vec3(0.85, 0.55, 0.65), vec3(0.98, 0.80, 0.08), vec3(0.45, 0.22, 0.75),
     vec3(0.42, 0.40, 0.20), vec3(0.98, 0.88, 0.20), vec3(0.96, 0.93, 0.82), vec3(0.62, 0.16, 0.70), vec3(0.12, 0.26, 0.07),
     vec3(0.32, 0.26, 0.70), vec3(0.95, 0.88, 0.92), vec3(0.62, 0.25, 0.70), vec3(0.68, 0.56, 0.40), vec3(0.6, 0.6, 0.6), vec3(0.90, 0.70, 0.78),
-    vec3(0.64, 0.30, 0.62), vec3(0.22, 0.20, 0.50), vec3(0.50, 0.44, 0.22), vec3(0.55, 0.60, 0.92),
+    vec3(0.225, 0.105, 0.200), vec3(0.22, 0.20, 0.50), vec3(0.50, 0.44, 0.22), vec3(0.55, 0.60, 0.92),
     vec3(0.96, 0.92, 0.92), vec3(0.20, 0.26, 0.90), vec3(0.97, 0.92, 0.95), vec3(0.6, 0.6, 0.6), vec3(0.54, 0.26, 0.61));
 const vec2 kFlSize[kFlSlots] = vec2[](
     vec2(0.75, 1.25), vec2(0.8, 1.3), vec2(0.6, 0.9), vec2(0.6, 0.95), vec2(0.8, 1.1), vec2(0.8, 1.45),
@@ -88,7 +90,9 @@ const int kFlCommSlot[kFlComm * 8] = int[](
     17, 18, 19, 20, 21, 22, 23, 8,        // woodland floor
     24, 5, 25, 26, 27, 1, 7, 10,          // hill heath
     28, 29, 30, 26, 1, 27, 25, 0,         // alpine
-    12, 6, 20, 23, 9, 8, 7, 16);          // rare patch (the type picks one of the first four)
+    12, 6, 20, 23, 9, 8, 7, 16,           // rare patch (the type picks one of the first four)
+    10, 11, 8, 7, 31, 29, 26, 19,         // kept turf: clover, dandelions, daisies, buttercups
+    31, 22, 11, 26, 7, 10, 23, 8);        // its unmown edge: docks, nettles, dandelions, seeding grass
 // (slot 5, the alpine rose: the hills only, 0 on the coast)
 const float kFlCommW[kFlComm * 8] = float[](
     3.0, 3.0, 1.5, 0.6, 0.5, 0.0, 0.3, 0.3,
@@ -97,8 +101,10 @@ const float kFlCommW[kFlComm * 8] = float[](
     3.0, 1.5, 1.0, 0.5, 0.6, 0.6, 0.5, 0.15,
     3.0, 1.2, 1.2, 1.5, 0.6, 0.2, 0.2, 0.2,
     2.0, 0.8, 1.0, 1.2, 0.6, 0.4, 0.3, 0.0,
-    0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.25, 0.15);
-const float kFlDensity[kFlComm] = float[](0.70, 0.38, 0.65, 0.50, 0.56, 0.35, 0.62);
+    0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.25, 0.15,
+    2.6, 1.7, 1.1, 0.9, 0.35, 0.0, 0.0, 0.0,
+    1.5, 0.8, 1.3, 1.2, 0.5, 0.5, 0.12, 0.35);
+const float kFlDensity[kFlComm] = float[](0.70, 0.38, 0.65, 0.50, 0.56, 0.35, 0.62, 0.46, 0.72);
 
 struct FlGround {
     vec2  xz;
@@ -129,6 +135,7 @@ void fl_weights(FlGround g, out float w[kFlComm]) {
     float rare = 0.9 * smoothstep(0.77, 0.90, fl_vn(g.xz * (1.0 / 75.0) + vec2(31.7, -4.3)));
     w[6] = rare * (w[1] + w[4]);
     w[1] *= 1.0 - rare; w[4] *= 1.0 - rare;
+    w[7] = 0.0; w[8] = 0.0;
 }
 
 // The season's share of a slot's plants (season = spring, summer, autumn, winter weights).

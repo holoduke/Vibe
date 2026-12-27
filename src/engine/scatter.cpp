@@ -1,4 +1,5 @@
 #include "engine/scatter.h"
+#include "engine/plant_cards.h"      // (the photographed leaves and flowers: scatter_photo_meshes.inl)
 #include "engine/forest_floor.h"
 #include "engine/road_debris.h"
 #include "engine/sea_cliffs.h"
@@ -36,6 +37,7 @@ void water_boulder_add(glm::vec2 p, float ground, float r);     // (vk_engine/wa
 #include "engine/scatter_sea_meshes.inl"     // ... and the sea's life placed on the GPU (sea grass, kelp, fish shoals, gulls, kelp rafts)
 #include "engine/scatter_reef_meshes.inl"    // ... the underwater world: giant kelp, corals, sponges, schools, jellyfish, rays
 #include "engine/scatter_flora_meshes.inl"   // ... and THE WILD FLORA's own plants (species 45..48: sea thrift, gorse, cushion, bramble - engine/flora_community.h)
+#include "engine/scatter_photo_meshes.inl"   // ... and the plants put together from photographed leaves and flowers (species 0, 1, 5, 8..11)
 
 // ---- Scree and boulder fields (2026-11-26; the reference game's placement rule for its loose
 // rocks): candidates on a 5 m grid, five a cell; where the ground is steep rocky ground or lies
@@ -448,22 +450,16 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
         for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) {
             pv.clear(); pi.clear();
             switch (sp) {
-            case 0: build_fern(pv, pi); break;
+            case 0: case 1: case 5: case 8: case 9: case 10: case 11: build_photo_plant(pv, pi, sp, 0); break;      // (fern, daisy, buttercup, clover, dock, dandelion, nettle: scatter_photo_meshes.inl)
             // { height, nodes, leaves, leaf_len, leaf_w, palmate, branches, branch_len,
             //   petals, head_r, cup, petal_w, raceme, raceme_len, raceme_roll, pedicel_pitch, lean, seed }
-            case 1: build_herb(pv, pi, { 0.34f, 5, 3, 0.17f, 0.030f, false, 2, 0.11f, 14, 0.058f, 0.05f, 0.70f, 0, 0.3f, 137.5f, 62.0f, 0.0f, 3u }); break;   // daisy: branched, several heads
-            case 2: build_herb(pv, pi, { 0.44f, 5, 3, 0.20f, 0.040f, false, 1, 0.13f, 5, 0.075f, 0.55f, 1.05f, 0, 0.3f, 137.5f, 62.0f, 0.25f, 5u }); break;   // poppy: cup + a bud
+            case 2: build_herb(pv, pi, { 0.44f, 5, 3, 0.20f, 0.040f, false, 1, 0.13f, 5, 0.075f, 0.55f, 1.05f, 0, 0.3f, 137.5f, 62.0f, 0.25f, 5u, cards::k_feather_leaf_a, 0.85f }); break;   // poppy: cup + a bud
             case 3: build_herb(pv, pi, { 0.34f, 3, 3, 0.24f, 0.022f, false, 0, 0.10f, 6, 0.036f, -0.9f, 0.95f, 6, 0.50f, 12.0f, 118.0f, 2.6f, 7u }); break;   // bluebell: one-sided nodding raceme
-            case 4: build_herb(pv, pi, { 0.48f, 6, 4, 0.16f, 0.018f, false, 2, 0.14f, 16, 0.050f, 0.20f, 0.45f, 0, 0.3f, 137.5f, 62.0f, 0.0f, 9u }); break;   // cornflower: thin rays, branched
-            case 5: build_herb(pv, pi, { 0.26f, 4, 3, 0.13f, 0.045f, false, 3, 0.09f, 5, 0.034f, 0.70f, 1.10f, 0, 0.3f, 137.5f, 62.0f, 0.0f, 11u }); break;  // buttercup: loose cyme of small cups
+            case 4: build_herb(pv, pi, { 0.48f, 6, 4, 0.16f, 0.018f, false, 2, 0.14f, 16, 0.050f, 0.20f, 0.45f, 0, 0.3f, 137.5f, 62.0f, 0.0f, 9u, cards::k_dandelion_a, 0.75f }); break;   // cornflower: thin rays, branched
             case 7: build_reed(pv, pi); break;
-            case 8:  build_clover(pv, pi); break;
-            case 9:  build_plantain(pv, pi); break;
-            case 10: build_dandelion(pv, pi); break;
-            case 11: build_nettle(pv, pi); break;
             // foxglove: tall one-sided spike of drooping bells; thistle: branched, purple tufts
-            case 12: build_herb(pv, pi, { 0.95f, 4, 4, 0.24f, 0.060f, false, 0, 0.10f, 6, 0.030f, -1.2f, 1.0f, 14, 0.55f, 22.0f, 105.0f, 0.35f, 17u }); break;
-            case 13: build_herb(pv, pi, { 0.62f, 6, 5, 0.17f, 0.030f, false, 2, 0.12f, 30, 0.026f, 2.4f, 0.35f, 0, 0.3f, 137.5f, 62.0f, 0.0f, 19u }); break;
+            case 12: build_herb(pv, pi, { 0.95f, 4, 4, 0.24f, 0.060f, false, 0, 0.10f, 6, 0.030f, -1.2f, 1.0f, 14, 0.55f, 22.0f, 105.0f, 0.35f, 17u, cards::k_herb_leaf_a, 0.80f }); break;
+            case 13: build_herb(pv, pi, { 0.62f, 6, 5, 0.17f, 0.030f, false, 2, 0.12f, 30, 0.026f, 2.4f, 0.35f, 0, 0.3f, 137.5f, 62.0f, 0.0f, 19u, cards::k_dandelion_b, 1.0f }); break;
             case 14: build_mushrooms(pv, pi); break;
             case 15: build_grass_tuft(pv, pi); break;
             case 17: build_grass_turf(pv, pi); break;
@@ -538,6 +534,14 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                     else if (sp == 35) build_plume_grass(fv, fi, lv);
                     else if (sp == 46) build_alpine_rose(fv, fi, lv);
                     else build_heather(fv, fi, lv);
+                    (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
+                                                             fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
+                    (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
+                }
+            } else if (photo_species(sp)) {
+                for (int lv = 1; lv <= 2; ++lv) {
+                    std::vector<Vertex> fv; std::vector<uint32_t> fi;
+                    build_photo_plant(fv, fi, sp, lv);
                     (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);

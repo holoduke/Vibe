@@ -1095,6 +1095,13 @@ or less of something ... make it part of the algorithm."
   tile's lawn mask lets grass grow on some paved shoulders (seen where the turf's altitude cut hid it) - the flora keeps
   2.5 m off the hard ground's capsules, not a full fix; no seasonal colour change of ferns / bracken.
 
+### Plants from photographs, and kept turf (2026-12-27)
+
+- **The cards.** Leaves and flowers photographed from real plants, cut out and packed by [make_plant_cards.py](../../tools/foliage/make_plant_cards.py) into `assets/foliage/plant_cards.png` (1024 x 1024, the right half of texture slot 18), with each card's outline in `plant_cards.h` and, per mip, the cut that keeps its cover in `plant_cards_cut.glsl` - made files, do not edit. The meshes that use them: [scatter_photo_meshes.inl](../../src/engine/scatter_photo_meshes.inl), parts 76 (leaf) and 77 (flower) of `scatter.frag`. The outline is a polygon round the leaf, so little of a card is empty.
+- **Lighter as well**: near / mid / far triangles - fern 544/174/30 -> 312/80/28, daisy 884/278/95 -> 160/44/22, buttercup 772/247/75 -> 270/56/26, nettle 1728/552/189 -> 840/156/64.
+- **Communities 7 and 8** (`flora_community.h`, in step with the shader): kept turf - clover, daisies, dandelions, plantain, low - and its unmown edge - docks, nettles, taller grass. Chosen by the kept share, not by the ground's facts (terrain.md "Kept ground").
+- **Heather** (slot 24) had three times the albedo of the heath's own (`heath_clump_colour`) and stood in the meadows as pink sponges; now the same range. The purple grass (slot 32) has green leaves and dusty purple heads, not a purple blade.
+
 ## Stony stream banks (2026-12-14, agent "riverbank")
 
 - **The wish** (the owner: "the sides of the small rivers must have more grassless stone like you see in reality"): a band of bare washed stone and gravel along both sides of every stream, wider on the inside of a bend (the gravel bar), a seam on a steep outer cut bank, the grass starting above it.

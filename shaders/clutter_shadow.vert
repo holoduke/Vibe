@@ -18,6 +18,7 @@ void main() {
     float plant_sway = inUv.y;
     if (int(inUv.x + 0.5) == 8 || int(inUv.x + 0.5) == 10) plant_sway = fract(inUv.y * 32.0) / 0.98;        // grass blade: free tip
     else if (int(inUv.x + 0.5) >= 3) plant_sway = floor(inUv.y * 32.0) / 32.0 + 0.25 * fract(inUv.y * 32.0) / 0.98;
+    if (int(inUv.x + 0.5) == 76 || int(inUv.x + 0.5) == 77) plant_sway = clamp(inPos.y * 2.2, 0.0, 1.0);      // (a photographed leaf: scatter.vert)
     vec3 base = inPosScale.xyz;
     float s = inPosScale.w;
     vec2 d = base.xz - pc.cam.xz;

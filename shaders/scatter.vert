@@ -77,10 +77,12 @@ void main() {
     vGround = vec4(0.0);
     // Leaf blades (part 3) pack sway base + along-leaf coordinate in uv.y.
     float plant_sway = inUv.y;
-    // (11 .. 13: the heath - a plume stalk, a heather sprig (woody: it moves half as much), a plume grass's leaf)
-    bool  heath_part = int(inUv.x + 0.5) >= 11 && int(inUv.x + 0.5) <= 13;
+    // (11 .. 13: the heath - a plume stalk, a heather sprig (woody: it moves half as much), a plume grass's leaf; 14: a meadow's stalk with its spike of flowers)
+    bool  heath_part = int(inUv.x + 0.5) >= 11 && int(inUv.x + 0.5) <= 14;
     if (int(inUv.x + 0.5) == 8 || int(inUv.x + 0.5) == 10 || heath_part) plant_sway = fract(inUv.y * 32.0) / 0.98 * (int(inUv.x + 0.5) == 12 ? 0.5 : 1.0);        // grass blade: free tip
     else if (int(inUv.x + 0.5) >= 3) plant_sway = floor(inUv.y * 32.0) / 32.0 + 0.25 * fract(inUv.y * 32.0) / 0.98;
+    // (76, 77: a photographed leaf or flower - its uv is all picture, it sways by its height: engine/scatter_photo_meshes.inl photo_sway)
+    if (int(inUv.x + 0.5) == 76 || int(inUv.x + 0.5) == 77) plant_sway = clamp(inPos.y * 2.2, 0.0, 1.0);
     vec3  base  = inPosScale.xyz;
     float scale = inPosScale.w;
     float rot   = inRotTint.x;
@@ -121,8 +123,11 @@ void main() {
         // GRASS BY ALTITUDE (2026-12-06; scene_ubo.glsl grass_alt_dry): the placement sends where the snow starts on
         // the clump's own ground (its slow noise, its aspect) in the green's whole part, in metres over 40 - the
         // clump is as dry as the ground under it is drawn (getMaterial), one value for all its blades.
+        float kept = 0.0;
         if (placed) {
             float lq = floor(tint.g);
+            kept = floor(lq / 200.0) / 3.0;      // (kept ground: engine/kept_ground.h)
+            lq   = mod(lq, 200.0);
             tint.g = fract(tint.g) / 0.99;
             if (lq > 0.5) vDry = grass_alt_dry(base.xz, base.y, lq + 40.0);
         }
@@ -133,7 +138,8 @@ void main() {
             float dry = rm_dry(base.xz);
             vDry = max(vDry, smoothstep(0.22, 0.46, dry));
             vec3 g = grass_ground_colour(base, distance(base, scene.camera_pos.xyz), vDry, dry);
-            vGround = vec4(g, grass_ground_dead(g));
+            // (beside roads and between buildings it is mown and seldom dead: as its floor, terrain_rm_main_light.glsl g_rm_tidy)
+            vGround = vec4(mix(g, vec3(0.055, 0.098, 0.036), 0.60 * kept), grass_ground_dead(g) * (1.0 - 0.70 * kept));
             // (dry country: straw, blade by blade, and paler than green grass - vDry over 1: scatter.frag)
             if (dry > 0.2) {
                 float k = smoothstep(0.26, 0.52, dry + 0.26 * dry_patches(base.xz));

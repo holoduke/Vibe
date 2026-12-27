@@ -4,6 +4,9 @@
 // hills, burrows, rock outcrops. Self-contained: tuft_place.comp has no scene block, so the tile's hash and value noise
 // are copies of scene_ubo.glsl tile_wrap / tile_h21 / tile_noise2 (KEEP IN STEP; kGrcTile = kTile) - the same in every
 // tile, so nothing moves when the engine re-centres.
+// KEPT GROUND (2026-12-27; engine/kept_ground.h): beside roads and between buildings none of them - whoever asks sets this
+// share first (near_ground.glsl near_kept); 0 = open country.
+float g_grc_kept = 0.0;
 const float kGrcTile = 6400.0;
 vec2  grc_wrap(vec2 id, float n) { return id - n * floor(id / n + 0.5); }
 float grc_h21(vec2 p) {
@@ -29,12 +32,12 @@ float grc_cells(float c) { return max(round(kGrcTile / c), 1.0); }
 float grc_clay_slope(float ny) { return smoothstep(0.88, 0.97, ny); }
 float grc_dry(vec2 xz, float ny) {
     float dn = grc_noise(xz, 0.09, vec2(13.0)) * 0.7 + grc_noise(xz, 0.31, vec2(5.0)) * 0.3;
-    return smoothstep(0.73, 0.79, dn) * grc_clay_slope(ny);
+    return smoothstep(0.73, 0.79, dn) * grc_clay_slope(ny) * (1.0 - g_grc_kept);
 }
 // WORN EARTH: where the sward is broken and the soil shows, 0..1 (ragged at its edge: grc_worn_fray)
 float grc_worn(vec2 xz) {
     float wn = grc_noise(xz, 0.17, vec2(29.0)) * 0.65 + grc_noise(xz, 0.83, vec2(31.0)) * 0.35;
-    return smoothstep(0.585, 0.725, wn);
+    return smoothstep(0.585, 0.725, wn) * (1.0 - g_grc_kept);
 }
 float grc_worn_fray(vec2 xz) { return grc_noise(xz, 1.4, vec2(13.0)) * 0.7 + grc_noise(xz, 4.3, vec2(17.0)) * 0.3; }
 
@@ -43,7 +46,7 @@ float grc_worn_fray(vec2 xz) { return grc_noise(xz, 1.4, vec2(13.0)) * 0.7 + grc
 int grc_heap(vec2 xz, float want, out vec2 c, out float R, out float H) {
     float kM = grc_cell_size(3.2), nM = grc_cells(3.2);
     vec2 im = floor(xz / kM);
-    float r = grc_cell(im, nM, 11.0);
+    float r = grc_cell(im, nM, 11.0) + (g_grc_kept > 0.4 ? 1.0 : 0.0);
     c = (im + 0.5 + 0.5 * (vec2(grc_cell(im, nM, 12.0), grc_cell(im, nM, 13.0)) - 0.5)) * kM;
     R = 0.0; H = 0.0;
     if (r < 0.035 * want) { R = mix(0.26, 0.40, grc_cell(im, nM, 14.0)); H = mix(0.14, 0.20, grc_cell(im, nM, 15.0)); return 1; }      // (round 2: 14 - 20 cm - the turf here is 25 cm; the displacement's cap is 20)
@@ -62,7 +65,7 @@ float grc_outcrop(vec2 xz, float ny, out vec2 c, out vec3 rr, out float a, out f
     float kR = grc_cell_size(5.0), nR = grc_cells(5.0);
     vec2 ir = floor(xz / kR);
     c = vec2(0.0); rr = vec3(0.0); a = 0.0; H = 0.0;
-    if (grc_cell(ir, nR, 21.0) >= grc_stony((ir + 0.5) * kR, ny)) return 0.0;
+    if (g_grc_kept > 0.4 || grc_cell(ir, nR, 21.0) >= grc_stony((ir + 0.5) * kR, ny)) return 0.0;
     rr = vec3(grc_cell(ir, nR, 22.0), grc_cell(ir, nR, 23.0), grc_cell(ir, nR, 24.0));
     float R = mix(0.45, 1.35, rr.x);
     c = (ir + 0.5 + (1.0 - 2.0 * R / kR) * (vec2(rr.y, rr.z) - 0.5)) * kR;
@@ -77,7 +80,7 @@ float grc_hummock(vec2 p, float fpx, float ny) {
     float h = 0.034 * smoothstep(0.25, 0.95, grc_noise(p, 0.45, vec2(3.0)))
             + 0.024 * grc_noise(p, 1.3, vec2(17.0)) * (1.0 - smoothstep(0.10, 0.25, fpx))
             + 0.012 * grc_noise(p, 3.7, vec2(41.0)) * (1.0 - smoothstep(0.035, 0.09, fpx));
-    return h * mix(0.6, 1.0, smoothstep(0.80, 0.95, ny));
+    return h * mix(0.6, 1.0, smoothstep(0.80, 0.95, ny)) * (1.0 - 0.75 * g_grc_kept);
 }
 // worn earth's share at p (its ragged edge in), from the patch's share `worn`
 float grc_worn_at(vec2 p, float worn) { return worn > 0.01 ? worn * smoothstep(0.25, 0.65, grc_worn_fray(p) * 0.7 + 0.3 * worn) : 0.0; }

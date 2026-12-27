@@ -271,12 +271,19 @@
     float brunaLoose = smoothstep(5.4,7.,brunaLand.y);
     // The planted soil and its blades share the place package's lawn mask.
     // Fade back into the landscape inside the moving ground window.
-    float plantedTurf = 0.0;
-    if (g_nf_ok && g_nf_lawns && t < 400.0) {
+    float plantedTurf = 0.0, keptGround = 0.0;      // (keptGround: beside roads, between buildings - engine/kept_ground.h)
+    if (g_nf_ok && t < 400.0) {
         vec2 cell = pos.xz - g_nf_org;
-        if (all(greaterThan(cell, vec2(3.0))) && all(lessThan(cell, vec2(kNfSide - 4.0))) &&
-            near_lawn(u_normal[22], cell)) plantedTurf = 1.0 - smoothstep(300.0, 400.0, t);
+        if (all(greaterThan(cell, vec2(3.0))) && all(lessThan(cell, vec2(kNfSide - 4.0)))) {
+            float near_by = 1.0 - smoothstep(300.0, 400.0, t);
+            keptGround = near_kept(u_normal[22], cell) * near_by;
+            if (near_lawn(u_normal[22], cell)) plantedTurf = near_by;
+        }
     }
+    g_rm_tidy = max(plantedTurf, keptGround);
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+    g_grc_kept = g_rm_tidy;
+#endif
     // Castle road: cobble normal map in road space, before any lighting.
     vec2 rm_road_uv, rm_road_dir;
     vec2 rm_road = roadWeights(pos.xz, rm_road_uv, rm_road_dir);
@@ -637,10 +644,10 @@
                     lay_own = rb * lay_lw;
                 }
                 // scree: where the slope is between turf and rock, in patches of a few metres
-                float sm = smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw)) * (1.0 - rm_road.x - rm_road.y);
+                float sm = (1.0 - g_rm_tidy) * smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw)) * (1.0 - rm_road.x - rm_road.y);
                 if (sm > 0.01) sm *= smoothstep(0.34, 0.60, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3);
                 // (the rich rocky stretches away from the volcano: stony_land.glsl - the same patches, on ground of any slope)
-                float land_s = rm_far_chart() ? 0.0 : rm_stony(pos) * (1.0 - smoothstep(0.62, 0.95, rockw)) * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0));
+                float land_s = rm_far_chart() ? 0.0 : (1.0 - g_rm_tidy) * rm_stony(pos) * (1.0 - smoothstep(0.62, 0.95, rockw)) * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0));
                 if (land_s > 0.01) sm = max(sm, 0.94 * land_s * smoothstep(0.30, 0.62, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3));
                 if (sm > 0.01) {
                     vec3 mC = max(textureLod(u_albedo[kGlScree], vec2(0.5), 12.0).rgb, vec3(0.02));
@@ -654,7 +661,7 @@
                 }
                 // turf under the blades
                 lay_stone = lay_own;
-                float tw = rockw < 0.9 ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) * (1.0 - rb) * (1.0 - g_gl_scree_w) * lay_lw : 0.0;
+                float tw = rockw < 0.9 ? max(smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)), g_rm_tidy) * (1.0 - rb) * (1.0 - g_gl_scree_w) * lay_lw : 0.0;
                 if (tw > 0.01) {
                     vec4 nT; vec3 aT;
                     rm_det_sample(kGlTurf, pos.xz * 0.42 + vec2(7.1, 4.4), log2(max(fp * 0.42 * float(textureSize(u_albedo[kGlTurf], 0).x), 1.0)), nT, aT);
@@ -662,11 +669,16 @@
                     // (its colour only: the normal and height under a lawn stay the soil's - what stands on the lawn is lit by them)
                     g_gl_turf_k = clamp(pow(aT, vec3(1.6)), vec3(0.2), vec3(3.0)) * mix(0.82, 1.18, tile_noise2(pos.xz, 0.55, vec2(77.0)));     // (the scan is an even lawn: its light and dark deepened, and patches a couple of metres across)
                     g_gl_turf_w = tw;
+                    // (kept ground: its normal and height too - under a short turf the soil's clods and twigs showed through as grey blotches)
+                    // (a planted lawn is dense and even: half its relief and contrast)
+                    float pl = mix(0.30, 0.55, plantedTurf);
+                    nD = mix(nD, mix(nT, vec4(0.5, 0.5, 1.0, 0.5), pl), 0.9 * tw * g_rm_tidy);
+                    g_gl_turf_k = mix(g_gl_turf_k, vec3(1.0), pl * g_rm_tidy);
                     lay_own = max(lay_own, tw * 0.85);
                 }
             }
             // Fine layer under the camera.
-            float fw = (1.0 - smoothstep(3.0, 12.0, t)) * (1.0 - lay_stone) * ((scene.rm_perf.flags & 65536) != 0 ? 1.0 : smoothstep(0.70, 0.88, slope_n.y));      // (laid from above: not on slopes - round 6)
+            float fw = (1.0 - smoothstep(3.0, 12.0, t)) * (1.0 - lay_stone) * (1.0 - g_rm_tidy) * ((scene.rm_perf.flags & 65536) != 0 ? 1.0 : smoothstep(0.70, 0.88, slope_n.y));      // (laid from above: not on slopes - round 6)
             if (fw > 0.01) {
                 vec2 uvF = pos.xz * 1.9 + vec2(3.1, 7.7);
                 float lodF = log2(max(fp * 1.9 * float(textureSize(u_albedo[kSoil], 0).x), 1.0));
@@ -813,8 +825,9 @@
     // spoil of its FILL with the land's cover coming back (cut_track.h carve).
     float hw_cut = 0.0, hw_bank = 0.0, hw_fill = 0.0;
     vec2  hw_mk = vec2(1.0, 0.0);       // a junction's paint (rm_hw_jn_surface)
-    RmAt  hw_at, gv_at;                 // the asphalt's and the gravel's layouts here (rm_at: anti-tiling)
-    hw_at.n = 0; gv_at.n = 0;
+    float hw_soil = 0.0, vg_lod = 0.0;  // the shoulder's trodden soil (kRmMatVerge) against its gravel
+    RmAt  hw_at, gv_at, vg_at;          // the asphalt's, the gravel's and the soil's layouts here (rm_at: anti-tiling)
+    hw_at.n = 0; gv_at.n = 0; vg_at.n = 0;
     vec2  hw_uv = vec2(0.0);
     if (rm_hw_in(pos.xz) && !RMDBG(4194304)) {
         hw_d = rm_hw_dh(pos.xz).x;
@@ -912,13 +925,16 @@
             // the land's cover back through the gravel in tufts, the more the nearer its outer edge.
             if (hw_verge > 0.001) {
                 hw_wear = smoothstep(0.52, 0.70, tile_noise2(pos.xz, 0.055, vec2(87.0))) * (1.0 - smoothstep(edge + 0.25, edge + 1.15, ad)) * (1.0 - hw_dbody);
-                // (a stone is 4 - 8 cm: at 7 cells a metre they were pale blots a foot across)
-                if (t < 16.0 && hw_dbody < 1.0) {
-                    float stones = smoothstep(0.82, 0.89, tile_noise2(pos.xz, 16.0, vec2(55.0))) * smoothstep(0.40, 0.62, tile_noise2(pos.xz, 0.8, vec2(15.0)));
-                    stones *= (1.0 - smoothstep(9.0, 16.0, t)) * (1.0 - 0.7 * hw_wear);
-                    // The verge extends under the road. Keep the ruts clear and the
-                    // stones already placed on the dirt crown and outside its ruts.
-                    hw_stone = mix(stones, hw_stone, hw_dbody);
+                hw_stone *= hw_dbody;      // (the shoulder's stones are its scan's, 2026-12-27; drawn ones on a dirt road's crown only)
+                // THE SOIL of the shoulder: a hand's width off the asphalt the gravel thins out into it, further on in patches.
+                hw_soil = (1.0 - hw_dbody) * smoothstep(0.30, 0.66, tile_noise2(pos.xz, 0.31, vec2(77.0)) * 0.75 + tile_noise2(pos.xz, 1.7, vec2(23.0)) * 0.25
+                                                                  + 0.42 * smoothstep(edge + 0.05, edge + 0.9, ad) - 0.10);
+                if (hw_soil > 0.001) {
+                    vg_lod = log2(max(fp / TILE_CELL(1.9) * float(textureSize(u_albedo[kRmMatVerge], 0).x), 1.0));
+                    vg_at = rm_at(pos.xz / TILE_CELL(1.9) + 0.37, vg_lod);
+                    vec4 nv = rm_at_normal(kRmMatVerge, vg_at, vg_lod);
+                    if (t < 45.0) hw_soil = mix(rm_height_blend(ng.a, nv.a, hw_soil), hw_soil, smoothstep(20.0, 45.0, t));
+                    ng = mix(ng, nv, hw_soil);
                 }
                 float tn = mix(tile_noise2(pos.xz, 1.6, vec2(19.0)) * 0.7 + tile_noise2(pos.xz, 5.0, vec2(3.0)) * 0.3, 0.5, smoothstep(30.0, 90.0, t));
                 hw_tuft = smoothstep(0.50, 0.62, tn + 0.30 * (smoothstep(hw_vout - 2.6, hw_vout - 0.2, ad) - 0.5)) * smoothstep(edge + 0.15, edge + 0.9, ad);
