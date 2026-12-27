@@ -782,7 +782,7 @@ The owner: "High in space our clouds are not good. There are repetitions", "when
 **Three distances, one sky** ([clouds_orbit.glsl](../../shaders/clouds_orbit.glsl)):
 - to 25 km from the eye the marched clouds are as they were, with the coverage of `wx_cur_`;
 - from 25 to 80 km their coverage comes from the *window* (mode 12, 512 x 512, every frame): the map round the eye, with the site and the patterns of 900 to 23 km;
-- from 24 to 80 km of height the marched clouds give way to `orbit_clouds`: the same height field, drawn with relief, shadows on the ground and veils of ice. `orbit_stand` is the one formula for both, so a bank stays in its place all the way up.
+- from 24 to 170 km of height the marched clouds give way (but for the single ones under an open sky) to `orbit_clouds`: the same height field, drawn with relief, shadows on the ground and veils of ice. `orbit_stand` is the one formula for both, so a bank stays in its place all the way up.
 
 The globe's map is baked once and then 32 rows a frame (mode 11, 1024 x 1024, octahedral).
 
@@ -860,6 +860,14 @@ The owner: "superb quality of clouds. Mega realistic and not jerky". What was wr
 - **Far land without its blue in a block with a straight edge** (15 to 5 km up, and far slopes from the ground), only after a step
   down in resolution. The terrain's hit record is as large as the largest picture so far; `compose.frag` read it by its size. It goes by
   the filled part now (`lfx.land_hit`), and the record is made with the other render targets (`terrain_hit_fit`), not a frame later.
+- **Small clouds that stood there at once on the way down** (80 to 50 km up). From there the layer is the picture of the planet's
+  weather, which has nothing under an open sky. The single clouds are marched on now where the sky is open (`single`, `open_sky` in
+  `cumulus()`), in their places, until one is smaller than a pixel (some 600 km up); cirrus likewise. From 120 km up with four rays a pixel (`render()`):
+  with one a cloud of three pixels had another shape every frame.
+- **Bands of cloud that stood there at once on the way up.** The sky round the eye is the picked weather, the same everywhere; the picture
+  has banks in it. From 10 to 50 km over the clouds the towers gather in those banks (`climbed` in `sample_cloud`), the picture comes in
+  over 24 to 170 km, and as bright as the towers (it was half as bright: a closed deck went grey).
+  Without the closed sheet where it does not rain (`open_top`): cut out by the window's texels it was a heap of flat shards.
 - **Rain out of a blue sky above the clouds.** The rain and snow now end at the top of the closed deck (`falls` in `environment.cpp`: .10 to
   .26 of the tower height over the cloud base); the light and the fog go over more slowly, as before.
 - **A weave in the clouds seen from space.** A noise tile of 8.5 km repeats dozens of times in a view from 300 km. `orbit_loose` in [clouds_orbit.glsl](../../shaders/clouds_orbit.glsl) reads another part of the tile from one region to the next, with a soft seam, at every scale from 130 km down. `planet_frayed` draws the outlines of the storms out, and their closed banks have arms and threads (`band`, `thread`); they were flat white slabs. The window round the eye reads the same functions: both must, or a bank jumps when one comes down to it.

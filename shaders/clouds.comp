@@ -298,12 +298,18 @@ float sample_cloud(vec3 p, bool detail) {
     // Out from the eye the planet's own weather takes over (by the distance along the ground alone: climbing changes no cloud).
     vec2 out_there = p.xz - pc.eye.xz;
     float away2 = dot(out_there, out_there);
-    if (away2 > kLocalSky.x * kLocalSky.x) {
-        float d = sqrt(away2);
+    // (and by the height, 10 to 50 km over the clouds: the towers under the eye gather in the banks that the picture from space
+    //  has there before that picture comes in - whole bands of cloud stood in an open sky at once)
+    float climbed = pc.sun.w == 2.0 && above_clouds() ? smoothstep(10000., 50000., pc.eye.y - base_alt - tallest) : 0.;
+    if (away2 > kLocalSky.x * kLocalSky.x || climbed > 0.) {
+        float d = max(sqrt(away2), 1.);
         if (pc.sun.w == 2.0 && above_clouds()) out_there *= kPlanetR * atan(d, kPlanetR + p.y) / d;
         vec4 s = textureLod(sky_window, pw_window_uv(out_there), 0.);
         float w = smoothstep(kLocalSky.x, kLocalSky.y, d + (wn - .5) * min(d - kLocalSky.x, 30000.) * 1.8);       // (ragged: no ring round the eye)
-        cov = mix(cov, s.x, w); humidity = mix(humidity, s.w, w);
+        // (from up there short of the closed sheet, unless it is closed here already or it rains there: a sheet cut out by the
+        //  window's texels is a heap of flat shards)
+        float open_top = max(max(cov, .70), smoothstep(.12, .42, s.y));
+        cov = mix(cov, mix(s.x, min(s.x, open_top), climbed), max(w, climbed)); humidity = mix(humidity, s.w, max(w, climbed));
     }
     float map_cov
  = smoothstep(0.2, 0.8, clamp(smoothstep(0.2, 0.8, wn) + (cov - 0.5) * 1.5, 0.0, 1.0));
@@ -405,10 +411,11 @@ vec2 sub_pixel() {
     float n = mod(pc.params2.x, 64.);
     return fract(vec2(.5) + n * vec2(.7548777, .5698403)) - .5;
 }
-vec4 cumulus(ivec2 px, float far_depth) {
+vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
+    g_cloud_t = 0.;
     if (clear_layer()) return vec4(0.);
     ivec2 sz = imageSize(raw_clouds);
-    vec2 uv = (vec2(px) + 0.5 + sub_pixel()) / vec2(sz);
+    vec2 uv = (vec2(px) + 0.5 + aside + sub_pixel()) / vec2(sz);
     vec3 ro = pc.eye.xyz;
     float dmax = dz_std(far_depth);
     if (dmax < 0.9995) { return vec4(0.0); }
@@ -502,19 +509,27 @@ vec4 cumulus(ivec2 px, float far_depth) {
     float incidence = max(dot(up,-rd),0.);
     float unresolved = 0.;
     vec4 meanCloud = vec4(0.);
-    float groundShade = 0.;
+    float groundShade = 0., single = 0.;
     if (above > 0.) {
         // The direction basis includes field of view and aspect ratio.
         // Measure metres per ray at the layer, independent of eye height.
         float cone = 2. * length(pc.inv_vp[1].xyz) / (float(sz.y) * length(pc.inv_vp[2].xyz));
         unresolved = cloud_unresolved(t_near*cone, incidence, kShapePeriod*pc.params2.w);
         // Higher up the layer is drawn as the picture of it that the planet's weather makes (clouds_orbit.glsl).
-        unresolved = max(unresolved, max(smoothstep(24000., 80000., above), smoothstep(9000., 22000., above) * smoothstep(90000., 240000., t_near)));
+        // THE SMALL CLOUDS STAY (2026-12-27, the owner: "at the ground we see smaller groups of clouds. High up they are gone.
+        // Suddenly they appear when coming down"). That picture has the weather's banks and nothing under an open sky: there the
+        // single clouds themselves are marched on, in their places, until they are smaller than a pixel.
+        single = 1. - unresolved;
+        unresolved = max(unresolved, max(smoothstep(24000., 170000., above), smoothstep(9000., 22000., above) * smoothstep(90000., 240000., t_near)));
         if (unresolved > 0.) {
+            float open_sky;
             vec3 centre = ro + rd * (.5 * (t_near + t_far));
             vec3 G = planet_frame(normalize(vec3(centre.x-pc.eye.x,kPlanetR+centre.y,centre.z-pc.eye.z)));
-            meanCloud = orbit_clouds(G, t_near * cone, incidence, planet_frame(sun), solar, sun_l, amb, groundShade);
-            if (unresolved >= 1.) t = t_far;
+            meanCloud = orbit_clouds(G, t_near * cone, incidence, planet_frame(sun), solar, sun_l, amb, groundShade, open_sky);
+            // (as bright as the towers it takes over from: a closed deck went grey between 50 and 80 km up)
+            meanCloud.rgb *= mix(1.7, 1., smoothstep(100000., 1200000., above));
+            single *= open_sky;
+            if (unresolved >= 1. && single < .004) t = t_far;
         }
     }
     // Sample the near field more finely while retaining the distant horizon.
@@ -610,6 +625,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
     if (unresolved > 0.) {
         float haze = 1.0 - exp(-cloud_air_path(t_near, above, incidence) / 42000.0), kept = 1.0 - haze * haze * 0.85;
         meanCloud = vec4(mix(meanCloud.rgb, air_col * meanCloud.a, haze), meanCloud.a) * kept;
+        meanCloud = vec4(L, covered) * single + meanCloud * (1. - covered * single);
     }
     float alpha = mix(covered, meanCloud.a, unresolved);
     L = mix(L, meanCloud.rgb, unresolved);
@@ -671,7 +687,7 @@ vec4 cirrus(ivec2 px) {
         vec2 l = p.xz - pc.eye.xz;
         vec3 G = eye_to_planet(normalize(vec3(l.x, kPlanetR + p.y, l.y)));
         float patch_ = orbit_noise(G, 340., 1) + .8 * orbit_noise(G, 130., 2) + .5 * orbit_noise(G, 46., 3);
-        d *= .48 * smoothstep(-.02, .26, patch_) * (1. - smoothstep(550., 2800., t / float(sz.y))) * (1. - smoothstep(30000., 110000., t));
+        d *= .48 * smoothstep(-.02, .26, patch_) * (1. - smoothstep(550., 2800., t / float(sz.y))) * (1. - smoothstep(200000., 700000., t));
     }
     if (d <= 0.001) return vec4(0.0);
     // Light: the REAL sun (pc.sun_true - at dusk the scene's light is the glow under the
@@ -797,7 +813,15 @@ void render(ivec2 px) {
     vec4 dg = textureGather(u_depth, (vec2(px)+.5)/vec2(sz), 0);
     float farDepth = dz_farther(dz_farther(dg.x, dg.y), dz_farther(dg.z, dg.w));
     bool sky = all(greaterThanEqual(dz_std(dg),vec4(.9999999)));
-    vec4 c = cumulus(px,farDepth);
+    // A cloud a few pixels wide needs more than one ray a pixel: with one its shape changed every frame (it twinkled). From
+    // 120 to 1200 km up, where the single clouds are that small: four, in a turned square.
+    float over_ = pc.eye.y - pc.params3.x - pc.params3.y;
+    int rays = above_clouds() && over_ > 120000. && over_ < 1200000. && dz_std(farDepth) >= .9995 ? 4 : 1;
+    vec4 c = vec4(0.);
+    for (int k = 0; k < rays; ++k) {
+        vec2 aside = rays == 1 ? vec2(0.) : k == 0 ? vec2(-.125,-.375) : k == 1 ? vec2(.375,-.125) : k == 2 ? vec2(.125,.375) : vec2(-.375,.125);
+        c += cumulus(px, farDepth, aside) / float(rays);
+    }
     float along = dot(cloud_ray((vec2(px)+.5)/vec2(sz)), cloud_ray(vec2(.5)));
     imageStore(o_cloud_near, px, vec4(g_cloud_t > 1. ? 1. / (g_cloud_t * max(along,.05)) : 0.));
     if (pc.eye.y > max(8500., pc.params3.x + pc.params3.y + 1500.)) {
