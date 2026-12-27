@@ -209,7 +209,11 @@ vec3 planet_veil(vec3 dir, out float mu) {
     air = mix(air,vec3(1.,.34,.105),dusk*(.64*space)*exp(-height/9.));
     // The air above a sunlit coast stays bright even if the
     // ground beneath the camera is in darkness.
-    vec3 local = atmo_sun_illum() * smoothstep(-.19,.22,dot(normal,sun));
+    // (it goes out as dusk does, a thousandfold within ten degrees, redder on the way: the eye opens for the dark, and air that
+    //  only halved at sunset lit the land blue-white under a black sky)
+    // (by the real sun, as the sky is: pc.sun_dir is a glow 16 degrees up once it has set. skylight.w 1: the moon lights the sky)
+    float low = u_exposure.skylight.w > .5 ? dot(normal,sun) : solar, dip = 11. * max(.13 - low, 0.);
+    vec3 local = atmo_sun_illum() * (smoothstep(-.19,.22,low) * exp(-dip*dip)) * mix(vec3(1.18,.74,.52),vec3(1.),smoothstep(-.03,.20,low));
     vec3 daylight = planet_illum() * smoothstep(-.14,.20,solar);
     vec3 veil = air * mix(local,daylight,planet_orbit(r-Rg)) * (.0095 * column);
     // A thin airglow keeps the unlit limb visible against space.

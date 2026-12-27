@@ -809,6 +809,9 @@ Seen on a flight from orbit to the ground through each kind of weather:
   not only when the patches have ended.
 - **The planet's blue air on the real landscape** (`compose.frag` `planet_veil`): only the far field had it, so between 60 and 15 km up
   the land round home was a dark green patch with a black sea and a hard edge. Now both, from 1.5 km up, coming in to 6 km.
+- **That air goes out with the REAL sun** (`planet_veil`, `u_exposure.skylight.w`): after sunset the scene's light is a glow held 16
+  degrees up (`environment.cpp`), and by that one the land lay blue-white under a black sky, with a glaring white spot in every gap of
+  a storm. It dims a thousandfold within ten degrees, redder on the way; with w 1 the moon lights it.
 - **A staircase in a closed bank from 200 - 500 km** (`clouds_orbit.glsl` `orbit_flow`): where the map is flat the way of the streaks
   jumped to the wind's; it goes over smoothly.
 - To film it: `VIBE_SHOT_CAM=glide,...` (`game_loop_test.cpp`), orbit to a landing on a slope. It keeps within 60 km of home: past

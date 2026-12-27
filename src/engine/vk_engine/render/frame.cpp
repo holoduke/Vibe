@@ -545,7 +545,8 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
             const float yaw = env_->applied ? base.sun_yaw_deg : rt_.sun_yaw_deg;
             gb.solar = glm::vec4(glm::vec3(glm::transpose(fc) * env_->planet_sun),glm::radians(yaw));
             gb.daylight = glm::vec4(sun * intensity, air * rt_.sun_glare_strength * 3.14159265f);
-            gb.skylight = glm::vec4(sky,0.f);
+            // (w 1: neither the sun nor the dusk it leaves lights the sky, but the moon or the stars: compose.frag planet_veil)
+            gb.skylight = glm::vec4(sky, env_->applied && !env_->sky_real && !env_->light_is_sun ? 1.f : 0.f);
             static_assert(112 + sizeof(gb) == river_data::compose_offset);
             vkCmdUpdateBuffer(frame.command_buffer, exposure_buf_, 112, sizeof(gb), &gb);
         }
