@@ -78,7 +78,7 @@ TEST_CASE("stone carpet: size bands cover each rank exactly once and keep it thr
         // Immediately after the eye crosses a cell boundary, the closest
         // point in the discarded row must already be outside the fade.
         const float dropped = float(b.side / 2) * kCell;
-        const float largest = size_of(1.0f - float(first) / float(kPerCell));
+        const float largest = rank_size(first, 0.0f);
         REQUIRE(dropped >= reach(largest));
         first += b.count;
         threads += b.side * b.side * b.count;
@@ -90,7 +90,8 @@ TEST_CASE("stone carpet: size bands cover each rank exactly once and keep it thr
     REQUIRE(reach(0.20f) > 80.0f);
     REQUIRE(reach(0.10f) > 25.0f);
     REQUIRE(reach(0.02f) < 5.0f);
-    float previous = kSizeMax + 0.0001f;
+    REQUIRE(reach(1.0f) == kBlockRange);
+    float previous = kBlockMax + 0.0001f;
     for (uint32_t rank = 0; rank < kPerCell; ++rank) {
         const float size = ranked_size(-87, 72, rank, 13u * 977u);
         REQUIRE(size <= previous);
@@ -136,11 +137,11 @@ TEST_CASE("stone carpet: no stones on roads, paving, buildings, nor in the water
 
 TEST_CASE("stone carpet: the meshes are closed stones, 1 m across, four levels of one outline", "[stone_carpet]") {
     for (int k = 0; k < kShapes; ++k) {
-        float hh0 = 0.0f;
+        float hh0 = 0.0f; double vol0 = 0.0;
         for (int lv = 0; lv < 4; ++lv) {
             const StoneMesh M = make_stone(k, lv);
             const size_t tris = M.idx.size() / 3;
-            REQUIRE(tris == size_t(lv == 0 ? 768 : lv == 1 ? 192 : lv == 2 ? 48 : kDistantTriangles));
+            REQUIRE(tris == size_t(lv == 0 ? 3072 : lv == 1 ? 768 : lv == 2 ? 192 : kDistantTriangles));
             if (lv == 3) {
                 REQUIRE(M.p.size() == 11u);
                 // Each directed edge has exactly one neighbour facing back.
@@ -167,7 +168,11 @@ TEST_CASE("stone carpet: the meshes are closed stones, 1 m across, four levels o
             double vol = 0.0;
             for (size_t t = 0; t < M.idx.size(); t += 3)
                 vol += double(glm::dot(M.p[M.idx[t]], glm::cross(M.p[M.idx[t + 1]], M.p[M.idx[t + 2]]))) / 6.0;
-            REQUIRE(vol > 0.03);
+            if (lv == 0) vol0 = vol;
+            INFO("shape " << k << " level " << lv << ": " << vol << " of " << vol0);
+            REQUIRE(vol0 > 0.03);
+            REQUIRE(vol == Catch::Approx(vol0).epsilon(0.01));           // (no level shrinks or swells the stone: it would jump as it changes)
+            for (const glm::vec3& p : M.p) REQUIRE(glm::length(p) < 0.80f);
             int out = 0;
             for (size_t i = 0; i < M.p.size(); ++i) out += glm::dot(M.n[i], M.p[i]) > 0.0f ? 1 : 0;
             REQUIRE(out > int(M.p.size() * 95 / 100));
@@ -179,9 +184,9 @@ TEST_CASE("stone carpet: the meshes are closed stones, 1 m across, four levels o
 TEST_CASE("stone carpet: the scanned shapes have no pit and no spike", "[stone_carpet]") {
     for (int k = 0; k < scarpet::kShapes; ++k)
         for (int f = 0; f < 6; ++f)
-            for (int j = 1; j < 8; ++j)
-                for (int i = 1; i < 8; ++i) {
-                    const auto r = [&](int jj, int ii) { return float(scarpet::kStoneRadius[k][f * 81 + jj * 9 + ii]); };
+            for (int j = 1; j < scarpet::kGrid; ++j)
+                for (int i = 1; i < scarpet::kGrid; ++i) {
+                    const auto r = [&](int jj, int ii) { return float(scarpet::kStoneRadius[k][(f * (scarpet::kGrid + 1) + jj) * (scarpet::kGrid + 1) + ii]); };
                     const float mean = 0.25f * (r(j - 1, i) + r(j + 1, i) + r(j, i - 1) + r(j, i + 1));
                     INFO("shape " << k << " face " << f << " point " << i << ", " << j);
                     CHECK(r(j, i) > 0.7f * mean); CHECK(r(j, i) < 1.6f * mean);
@@ -244,4 +249,33 @@ TEST_CASE("stone carpet: the rich rocky stretches are a sixth or so of the land,
     CHECK(double(high) / all > 0.55);
     CHECK(scarpet::stony(60.0f, -50.0f, 130.0f) == 0.0f);
     for (int i = 0; i < 400; ++i) CHECK(scarpet::stony(37.0f * float(i) + 1000.0f, -2000.0f, 5.0f) == 0.0f);
+}
+
+// (2026-12-28, the owner: "Make sure indeed we have no popping in and smart lod levels". Where a stone changes level, how far the
+//  outlines of the two lie apart, in pixels: the change has to be smaller than what the picture can show.)
+TEST_CASE("stone carpet: a change of level moves the outline by less than a pixel", "[stone_carpet]") {
+    const auto to_triangle = [](glm::vec3 p, glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+        const glm::vec3 n = glm::cross(b - a, c - a);
+        const float A = glm::dot(n, n);
+        const float u = glm::dot(glm::cross(c - b, p - b), n) / A, v = glm::dot(glm::cross(a - c, p - c), n) / A, w = 1.0f - u - v;
+        if (u >= 0.0f && v >= 0.0f && w >= 0.0f) return std::abs(glm::dot(p - a, n)) / std::sqrt(A);
+        const auto edge = [&](glm::vec3 e, glm::vec3 f) { const glm::vec3 d = f - e; return glm::length(p - e - d * glm::clamp(glm::dot(p - e, d) / glm::dot(d, d), 0.0f, 1.0f)); };
+        return std::min({ edge(a, b), edge(b, c), edge(c, a) });
+    };
+    const float px[3] = { kLod0Px, kLod1Px, kLod2Px };
+    for (int k = 0; k < kShapes; ++k)
+        for (int lv = 0; lv < 3; ++lv) {
+            const StoneMesh a = make_stone(k, lv), b = make_stone(k, lv + 1);
+            std::vector<float> off;
+            for (const glm::vec3& p : a.p) {
+                float d = 1e9f;
+                for (size_t t = 0; t < b.idx.size(); t += 3) d = std::min(d, to_triangle(p, b.p[b.idx[t]], b.p[b.idx[t + 1]], b.p[b.idx[t + 2]]));
+                off.push_back(d * px[lv]);
+            }
+            std::sort(off.begin(), off.end());
+            const float typical = off[off.size() / 2], most = off[off.size() * 95 / 100];
+            INFO("shape " << k << ", level " << lv << " to " << lv + 1 << ": " << typical << " px, 95 % under " << most << " px, worst " << off.back());
+            CHECK(typical < 0.35f);
+            CHECK(most < 1.0f);
+        }
 }

@@ -1,5 +1,5 @@
 #pragma once
-// nature/rock_bake.cpp, nature/rock_scans.cpp, nature/sea_rocks.cpp, nature/rock_formations_gpu.cpp, nature/scree_stream.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
+// nature/rock_bake.cpp, nature/rock_scans.cpp, nature/sea_rocks.cpp, nature/rock_formations_gpu.cpp, nature/rock_fall.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/rock_formations.h"
 
@@ -14,11 +14,8 @@ using RocksSys = VulkanEngine::Sys<struct RocksSysTag>;
 template<> struct VulkanEngine::Sys<RocksSysTag> : SysBase {
     using SysBase::SysBase;
 
-    void      scree_set_params(const ScatterParams& p);
-    void      scree_poll();
-    void      scree_ground_changed(float x, float z, float r);      // a crater, a height tile that came or went: the chunks there are made again
-    void      scree_draw(VkCommandBuffer cmd, const std::function<bool(const ScatterCell&)>& visible);
-    void      scree_destroy();
+    void      rock_fall_make();
+    void      rock_fall_destroy();
     void      rockf_poll();
     void      rockf_destroy();
     // The rocks a place's sidecar brings (home coordinates; empty: they go). They wait here until the kits are in.

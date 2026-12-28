@@ -871,7 +871,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
         jobs::run(hard.group, [&, at_home] {
             CPU_SCOPE("+pl-hard");
             const glm::vec2 e2(fv.eye_pos.x, fv.eye_pos.z);
-            constexpr float kReach = scarpet::kRange + 2.0f;
+            constexpr float kReach = scarpet::kBlockRange + 2.0f;
             std::vector<std::pair<float, glm::vec4>> rects;
             auto rect = [&](float x0, float z0, float x1, float z1, float m) {
                 const glm::vec2 q = glm::clamp(e2, glm::vec2(x0, z0), glm::vec2(x1, z1));

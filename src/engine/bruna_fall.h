@@ -13,7 +13,7 @@ namespace vibe::volcano::fall {
 // the fully surveyed part of the cone, well outside the home heightfield.
 constexpr int grid = 104;
 constexpr float cell = spacing * .5f, half = .5f * (grid - 1) * cell;
-constexpr int capacity = 5;
+constexpr int capacity = 5, kinds = 4;
 struct Stone {
     glm::vec3 centre{}, velocity{}, spin{};
     glm::quat rotation{1,0,0,0};
@@ -101,7 +101,7 @@ struct Sequence {
             r.delay = delay;
             delay += .22f + .38f*random();
             r.radius = i==0 ? .31f + .09f*random() : .145f + .16f*random();
-            r.kind = int(random()*4.f);
+            r.kind = int(random()*float(kinds));
             const auto g = descent(p);
             const auto normal = glm::normalize(glm::vec3(g.x,1,g.y));
             r.centre = glm::vec3(p.x,s.height,p.y) + normal*(1.38f*r.radius + .08f);

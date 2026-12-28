@@ -1484,7 +1484,7 @@ void VulkanEngine::init_scatter_pipeline() {
     cfg.color_formats = { scene_color_format_, motion_vec_format_,
                           gbuffer0_format_,    gbuffer1_format_ };
     cfg.depth_format = depth_format_;
-    cfg.cull = VK_CULL_MODE_BACK_BIT;
+    cfg.cull = VK_CULL_MODE_NONE;      // (thin two-sided cards and fronds)
     cfg.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
 
     VkVertexInputBindingDescription b0{};
@@ -1508,9 +1508,6 @@ void VulkanEngine::init_scatter_pipeline() {
         attr(4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 16),
     };
 
-    scatter_pipeline_ = vkpipe::build_graphics_pipeline(device_, cfg);
-    // Plants (flowers / ferns): thin two-sided cards and fronds.
-    cfg.cull = VK_CULL_MODE_NONE;
     scatter_plant_pipeline_ = vkpipe::build_graphics_pipeline(device_, cfg);
     log::info("scatter pipeline built (ground clutter)");
 }
@@ -1519,10 +1516,6 @@ void VulkanEngine::destroy_scatter_pipeline() {
     if (scatter_plant_pipeline_) {
         vkDestroyPipeline(device_, scatter_plant_pipeline_, nullptr);
         scatter_plant_pipeline_ = VK_NULL_HANDLE;
-    }
-    if (scatter_pipeline_) {
-        vkDestroyPipeline(device_, scatter_pipeline_, nullptr);
-        scatter_pipeline_ = VK_NULL_HANDLE;
     }
     if (scatter_vert_module_) {
         vkDestroyShaderModule(device_, scatter_vert_module_, nullptr);

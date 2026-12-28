@@ -45,7 +45,10 @@ struct ScatterCell {
 };
 
 struct ScatterSet {
-    Mesh          rock_mesh{};                  // shared lumpy-rock mesh
+    // THE BOULDERS IN THE WATER (the stream's steps and runs, the river's shallows; every other loose stone is placed on the GPU:
+    // engine/stone_carpet.h): records of the stone carpet laid here once, drawn with its meshes and shaders, by which stone and cell.
+    static constexpr int kBoulderKinds = 3, kBoulderShape[kBoulderKinds] = { 3, 4, 1 };
+    static constexpr float kBoulderFar = 250.0f;                    // (= strand_place.glsl kLaidRange)
     VkBuffer      instance_buffer = VK_NULL_HANDLE;
     VmaAllocation instance_alloc  = nullptr;
     uint32_t      instance_count  = 0;
@@ -86,7 +89,7 @@ struct ScatterSet {
     // craters edit these and write the changed ones through.
     std::vector<ScatterInstance> inst_cpu, plant_cpu;
     bool               rm_surface = false;
-    std::vector<ScatterCell> rock_cells;
+    std::vector<ScatterCell> boulder_cells[kBoulderKinds];
     std::vector<ScatterCell> plant_cells[kPlantSpecies];
     // The automatic grass - long tufts (species 15) and turf (17) - is placed on the GPU every
     // frame (shaders/tuft_place.comp, vk_engine/plant_gpu.cpp). The ground's height comes from
@@ -117,8 +120,6 @@ struct ScatterSet {
 
 struct ScatterParams {
     float half_extent   = 220.0f;   // placement square around origin (m)
-    // 24k x 240 verts ≈ 5.8M VS invocations — bounded vertex cost.
-    int   max_instances = 32000;
     int   seed          = 0xB0BA;
     // Rules (heights in world Y, matching the splat bands).
     float water_level   = 20.9f;    // reject below water + margin
@@ -158,38 +159,12 @@ struct ScatterParams {
     bool  tufts_cpu = false;
 };
 
-// Builds the rock mesh + places instances. Boulders: 0.15-0.55 m on
-// steep slopes / rock band / scattered through dirt. Pebbles:
-// 0.04-0.12 m clustered on flatter ground. One mesh, one instance
-// buffer, one draw.
+// The plants' and stones' meshes, the hand-scattered plants round the castle, the boulders in the water.
 ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                          uint32_t queue_family, const Heightmap& hm,
                          const ScatterParams& params);
 
 void destroy_scatter(VmaAllocator alloc, ScatterSet& s);
-
-// Scree and boulder fields by rule, for the 5 m cells [cx0, cx1) x [cz0, cz1) (cell k covers
-// k x kScreeCell .. (k + 1) x kScreeCell); out[k] receives the rocks of scree mesh k. Returns how
-// many were placed; *at_cliff (if given) is raised by those below a cliff. Streamed round the
-// camera by vk_engine/scree_stream.cpp. Deterministic (hashes of the cell).
-constexpr float kScreeCell = 5.0f;
-constexpr int   kScreeMeshes = 4;
-// Beyond the home tile (chunks made on a worker): the exact ground (h_at is then a grid read ahead), where nothing may
-// stand, and the water's level at a point.
-struct ScreeWide {
-    std::function<float(float, float)> exact, level;
-    std::function<bool(float, float, float)> blocked;
-};
-int scree_place(const ScatterParams& params, const std::function<float(float, float)>& h_at,
-                int cx0, int cx1, int cz0, int cz1, std::vector<ScatterInstance>* out, int* at_cliff = nullptr,
-                const ScreeWide* wide = nullptr);
-// The angular scree mesh `kind` (0 .. kScreeMeshes - 1): flat faces, base 0.3 below its middle.
-void build_scree_mesh_data(int kind, std::vector<Vertex>& verts, std::vector<uint32_t>& idx);
-// Scree mesh `kind`'s outline at scale 1: the largest horizontal radius and its lowest point
-// (the bed, below the base: < 0). Made once from the mesh. scree_place sinks each stone so that
-// its bed reaches the lowest ground under its outline.
-struct ScreeExtent { float radius = 1.0f; float bed = 0.0f; };
-ScreeExtent scree_mesh_extent(int kind);
 
 // Move all instances onto the raymarched surface (on) or back onto the
 // CPU heightmap surface (off). Cheap: rewrites the mapped buffers.
@@ -211,6 +186,26 @@ inline uint32_t scatter_draw_cells(VkCommandBuffer cmd, uint32_t index_count,
     }
     if (run_count) vkCmdDrawIndexed(cmd, index_count, run_count, 0, 0, run_first);
     return drawn;
+}
+
+// The boulders in the water, with the stone carpet's pipeline bound (its colour pass or its shadow pass): each cell with the mesh for
+// its distance from the eye.
+template <class Visible>
+inline void scatter_draw_boulders(VkCommandBuffer cmd, const ScatterSet& s, glm::vec3 eye, Visible visible) {
+    if (!s.instance_count) return;
+    const VkDeviceSize off[2] = { 0, 0 };
+    const auto level_of = [&](const ScatterCell& c) { const float d = glm::distance(glm::clamp(eye, c.mn, c.mx), eye); return d < 14.0f ? 0 : d < 60.0f ? 1 : d < ScatterSet::kBoulderFar ? 2 : 3; };
+    for (int k = 0; k < ScatterSet::kBoulderKinds; ++k) {
+        const int sp = ScatterSet::kStoneSpecies0 + ScatterSet::kBoulderShape[k];
+        const Mesh* mesh[3] = { &s.plant_mesh[sp], &s.plant_mesh_far[sp], &s.plant_mesh_far2[sp] };
+        for (int l = 0; l < 3; ++l) {
+            if (!mesh[l]->vertex_buffer) continue;
+            const VkBuffer b[2] = { mesh[l]->vertex_buffer, s.instance_buffer };
+            vkCmdBindVertexBuffers(cmd, 0, 2, b, off);
+            vkCmdBindIndexBuffer(cmd, mesh[l]->index_buffer, 0, VK_INDEX_TYPE_UINT32);
+            scatter_draw_cells(cmd, mesh[l]->index_count, s.boulder_cells[k], [&](const ScatterCell& c) { return level_of(c) == l && visible(c); });
+        }
+    }
 }
 
 } // namespace vibe

@@ -195,7 +195,7 @@ void VulkanEngine::update_clutter_shadow_vp() {
     // is on - its shadows move with the hand.
     clutter_->shadow_skip = (frame_number_ & 1) == 0 && !flashlight_on_ && clutter_->shadow_vp[3][3] > 0.5f;
     if (clutter_->shadow_skip) return;
-    if (!clutter_->shadow_pipeline || scatter_.instance_count == 0 || kNoClutter) {
+    if (!clutter_->shadow_pipeline || !scatter_.plant_buffer || kNoClutter) {
         clutter_->shadow_vp = glm::mat4(0.0f);
         return;
     }
@@ -289,20 +289,6 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             float qx = std::clamp(cam.x, c.mn.x, c.mx.x), qz = std::clamp(cam.z, c.mn.z, c.mx.z);
             return (qx - cam.x) * (qx - cam.x) + (qz - cam.z) * (qz - cam.z) < box_r * box_r;
         };
-        // (VIBE_CLUTTER_NO_STILL=1: the still casters - scatter stones, scree - left out, to measure their
-        //  share: everything else in these maps sways or moves, see the note at render_clutter_shadow's end)
-        static const bool kNoStill = std::getenv("VIBE_CLUTTER_NO_STILL") != nullptr;
-        if (!kNoStill) {
-            VkBuffer b[2] = { scatter_.rock_mesh.vertex_buffer, scatter_.instance_buffer };
-            vkCmdBindVertexBuffers(cmd, 0, 2, b, offs);
-            vkCmdBindIndexBuffer(cmd, scatter_.rock_mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
-            scatter_draw_cells(cmd, scatter_.rock_mesh.index_count, scatter_.rock_cells, in_box);
-            if (cut_on) {       // (the scree's own meshes: size not known here - no cut)
-                pc.lamp = glm::vec4(0.0f);
-                vkCmdPushConstants(cmd, clutter_->shadow_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
-            }
-            sys<RocksSys>().scree_draw(cmd, in_box);           // (the streamed scree: scree_stream.cpp)
-        }
         if (scatter_.plant_buffer) {
             pc.p.y = 1.0f;
             pc.p.w = rt_.terrain_raymarch_enabled ? 1.0f : 0.0f;
@@ -374,7 +360,10 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             // on the screen), in the near map and the 64 m map (tuft_shadow.vert: tilted and sunk as scatter.vert draws them;
             // in each map only the stones over 2.5 of its texels)
             if (layer <= 1 && rt_.ground_debris)
+                {
                 for (int sp = ScatterSet::kStoneSpecies0; sp <= ScatterSet::kStoneSpecies1; ++sp) sys<PlantsSys>().draw_plants_gpu(cmd, sp);
+                scatter_draw_boulders(cmd, scatter_, cam, in_box);
+                }
         }
         // The soldiers: in the sun's two maps, and in the flashlight's (not the one holding it).
         if (layer <= 2) draw_skinned_shadows(cmd, cvp, layer != 2);

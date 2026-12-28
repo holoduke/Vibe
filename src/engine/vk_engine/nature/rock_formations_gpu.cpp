@@ -273,7 +273,6 @@ void RocksSys::rockf_poll() {
             e.blocked = [ko = R.keep_out, boxes](float x, float z, float r) { return ko(x, z, r, *boxes); };
             return e;
         };
-        if (!rockf::worker_env()) rockf::worker_env() = env_for;
         for (const auto& [owner, rocks] : rocks_wait) {
             const size_t n = rockf::guests_set(owner, rocks);
             if (!rocks.empty()) log::infof("[rocks] %s: %zu of its %zu rocks stand", owner.c_str(), n, rocks.size());
@@ -283,14 +282,13 @@ void RocksSys::rockf_poll() {
         { CPU_SCOPE("+rockf-cliff"); if (rockf::cliff_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }
         { CPU_SCOPE("+rockf-sand"); if (rockf::sand_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }      // (the white sandstone: rock_sandstone.cpp)
         // (once, at frame 1800: what the rule of engine/road_clear.h took off the roads - the home tile's boulders and
-        //  the formations are all placed by then, the streamed cliff walls, sandstone and scree round the eye so far)
+        //  the formations are all placed by then, the streamed cliff walls and sandstone round the eye so far)
         if (static bool told = false; !told && eng.frame_number_ >= 1800) {
             told = true;
-            log::infof("[rocks] rocks removed from roads: %d (%s %d, %s %d, %s %d, %s %d - the streamed ones so far)%s", road_clear::removed_total(),
+            log::infof("[rocks] rocks removed from roads: %d (%s %d, %s %d, %s %d - the streamed ones so far)%s", road_clear::removed_total(),
                        road_clear::system_name(road_clear::kHomeRocks), road_clear::removed(road_clear::kHomeRocks),
                        road_clear::system_name(road_clear::kFormations), road_clear::removed(road_clear::kFormations),
                        road_clear::system_name(road_clear::kColumn), road_clear::removed(road_clear::kColumn),
-                       road_clear::system_name(road_clear::kScree), road_clear::removed(road_clear::kScree),
                        road_clear::keep() ? " - VIBE_ROCKS_ON_ROADS: counted, but left standing" : "");
         }
     }

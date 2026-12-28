@@ -34,7 +34,7 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
-#include "engine/vk_engine/state/scree.h"
+#include "engine/vk_engine/state/rock_fall.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/upscale_inputs.h"
 #include "engine/vk_engine/prim_stats.h"
@@ -695,7 +695,7 @@ void VulkanEngine::render_world_depth_pass(VkCommandBuffer cmd) {
         // rebuild_dyn_render_cache (was per-draw glm::scale here).
         push_depth(dr.model);
     }
-    if (scree_) scree_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) { push_depth(r.model, n); });
+    if (rock_fall_) rock_fall_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) { push_depth(r.model, n); });
     gunfx_bits([&](const glm::mat4& m, const glm::mat4&, glm::vec4) { push_depth(m); });      // (spent casings, dropped magazines: player/gun_fx.cpp)
     // Terrain: quadtree CLOD, single instanced draw. The pre-pass and
     // colour pass share terrain.vert + the same instance list + the same
@@ -846,31 +846,16 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         vkCmdDrawIndexed(cmd, indices ? indices : cube_mesh_.index_count, 1, 0, 0, 0);
     };
 
-    // The small plants: stones, scree, flowers and ferns, the GPU-placed grass. A lambda because they are drawn
+    // The small plants: flowers and ferns, the GPU-placed grass. A lambda because they are drawn
     // either here in the world pass (the old order) or in a pass of their own BEFORE the ground is shaded
     // (state/plants_first.h; frame.cpp "Pass 0.1").
     auto draw_small_plants = [&]() {
-    // Ground clutter (AAA Phase 3): one instanced draw of the lumpy-rock
-    // mesh. Independent of which grass path is active — clutter is what
-    // breaks the bare-heightfield look between blades.
-    if (scatter_.instance_count > 0 && scatter_pipeline_ != VK_NULL_HANDLE) {
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scatter_pipeline_);
-        VkBuffer  sbufs[2]    = { scatter_.rock_mesh.vertex_buffer,
-                                  scatter_.instance_buffer };
+    if (scatter_.plant_buffer && scatter_plant_pipeline_) {
         VkDeviceSize soffs[2] = { 0, 0 };
-        vkCmdBindVertexBuffers(cmd, 0, 2, sbufs, soffs);
-        vkCmdBindIndexBuffer(cmd, scatter_.rock_mesh.index_buffer, 0,
-                             VK_INDEX_TYPE_UINT32);
         PushConstants spc{};
         spc.mvp = vp;
         spc.model = glm::mat4(1.0f);
         spc.prev_mvp = prev_vp;
-        // .x = clutter draw distance — reuse the grass distance slider
-        // so near-field density follows the user's grass preference.
-        spc.grass_params = glm::vec4(std::max(60.0f, rt_.grass_distance * 1.6f),
-                                     0.0f, 0.0f, 0.0f);
-        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages,
-                           0, sizeof(PushConstants), &spc);
         // Per-cell frustum + distance culling (was: every instance in the
         // world, every frame). Vertex shader still fades by distance.
         const glm::vec3 eye_c = current_frame_view_.eye_pos;
@@ -941,10 +926,6 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
             if (glm::dot(q - eye_c, q - eye_c) > max_d * max_d) return false;
             return aabb_visible(frustum, c.mn, c.mx) && !cell_hidden(c);
         };
-        const float rock_d = spc.grass_params.x;
-        scatter_draw_cells(cmd, scatter_.rock_mesh.index_count, scatter_.rock_cells,
-                           [&](const ScatterCell& c) { return cell_in(c, rock_d); });
-        sys<RocksSys>().scree_draw(cmd, [&](const ScatterCell& c) { return cell_in(c, rock_d); });      // (the streamed scree: scree_stream.cpp)
         // Flowers + ferns: per-species mesh, instance ranges in one buffer.
         if (scatter_.plant_buffer && scatter_plant_pipeline_) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scatter_plant_pipeline_);
@@ -1022,7 +1003,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     // before the ground: the raised soil met only the outline of a stone cut by the flat ground - a dashed line of soil ran across
     // every larger stone, its foot under it. Now the clods and the stones meet as two shapes do.
     auto draw_stone_carpet = [&]() {
-        if (scatter_.instance_count == 0 || !scatter_.plant_buffer || !scatter_plant_pipeline_ || (veglod::hook_skip() & 512u)) return;
+        if (!scatter_.plant_buffer || !scatter_plant_pipeline_ || (veglod::hook_skip() & 512u)) return;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scatter_plant_pipeline_);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
         PushConstants p{};
@@ -1037,6 +1018,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &p);
         prims::prim_switch(cmd, prims::kPlants);
         for (int sp = ScatterSet::kStoneSpecies0; sp <= ScatterSet::kStoneSpecies1; ++sp) sys<PlantsSys>().draw_plants_gpu(cmd, sp);
+        scatter_draw_boulders(cmd, scatter_, current_frame_view_.eye_pos, [&](const ScatterCell& c) { return aabb_visible(frustum, c.mn, c.mx); });
         prims::prim_stop(cmd);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
@@ -1527,7 +1509,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     }
     gunfx_bits([&](const glm::mat4& m, const glm::mat4& pm, glm::vec4 c) { draw_brush(m, pm, c, glm::vec3(0.0f), false, -1, -1, 1.0f, false); });      // (spent casings, dropped magazines: player/gun_fx.cpp)
 
-    if (scree_) scree_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) {
+    if (rock_fall_) rock_fall_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) {
         const glm::vec4 basalt = tex_on ? glm::vec4(.76f,.68f,.63f,1) : glm::vec4(.14f,.12f,.11f,1);
         draw_brush(r.model, r.previous, basalt, glm::vec3(0), false, kTexRock, kTexRock, .7f, true, -1, n);
     });

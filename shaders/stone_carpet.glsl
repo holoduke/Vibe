@@ -7,6 +7,8 @@
 const float kScpTile = 6400.0;
 const int   kScpShapes = 8;
 const float kScpSizeMin = 0.02, kScpSizeMax = 0.30, kScpAlpha = 2.2;
+const uint  kScpBlocks = 12u;                                               // (the first ranks of a cell: blocks)
+const float kScpBlockMax = 1.15, kScpBlockAlpha = 2.6, kScpBlockRange = 230.0;
 vec2  scp_wrap(vec2 id, float n) { return id - n * floor(id / n + 0.5); }
 float scp_h21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -27,10 +29,14 @@ float scp_stony(vec2 xz, float above) {
     return stonyLand(scp_noise(xz, 1.0 / 520.0, vec2(91.0, 17.0)), scp_noise(xz, 1.0 / 170.0, vec2(7.0, 53.0)),
                      scp_noise(xz, 1.0 / 47.0, vec2(29.0, 3.0)), above, xz.x, xz.y);
 }
-// a stone's size across (m) from its hash: the power law's inverse
-float scp_size(float u) {
-    float e = 1.0 - kScpAlpha, a = pow(kScpSizeMin, e), b = pow(kScpSizeMax, e);
+// a stone's size across (m) from its rank in the cell and a hash (0..1 within it): the power law's inverse, the blocks first
+float scp_power(float u, float lo, float hi, float alpha) {
+    float e = 1.0 - alpha, a = pow(lo, e), b = pow(hi, e);
     return pow(a + u * (b - a), 1.0 / e);
+}
+float scp_rank_size(uint rank, float u, float per_cell) {
+    return rank < kScpBlocks ? scp_power(1.0 - (float(rank) + u) / float(kScpBlocks), kScpSizeMax, kScpBlockMax, kScpBlockAlpha)
+                             : scp_power(1.0 - (float(rank - kScpBlocks) + u) / (per_cell - float(kScpBlocks)), kScpSizeMin, kScpSizeMax, kScpAlpha);
 }
 // HOW STONY THE GROUND IS, 0..1: rock by the slope and the scree's patches (terrain_rm_main_ground.glsl "GROUND LAYERS"),
 // the stony high ground, the sandstone country. ny: the landscape's normal's y; wl: the water's level there.

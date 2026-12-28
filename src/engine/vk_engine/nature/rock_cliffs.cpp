@@ -843,7 +843,6 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     return changed;
 }
 
-CliffEnvFor& worker_env() { static CliffEnvFor f; return f; }
 
 void cliff_wait() {
     if (g_job.live) { g_job.fut.wait(); g_job.live = false; g_job.fut = {}; }

@@ -670,7 +670,6 @@ void TerrainDataSys::regions_disc_changed(glm::dvec2 c, float r) {
     const globe::Chart& chart = globe::current();
     regions_box_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);
     rockf::cliff_ground_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);      // the cliff walls there (rock_cliffs.cpp)
-    if (chart.home) eng.sys<RocksSys>().scree_ground_changed(float(c.x), float(c.y), r);      // the loose stones there
     if (chart.home) eng.sys<RocksSys>().rockf_ground_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);
     if (chart.home) eng.sys<PropsSys>().objects_ground_changed(glm::vec2(c) - r, glm::vec2(c) + r);      // the open ground's outcrops (objects.cpp)
     // the ground the grass stands on (veg_stream.cpp): at once under a hole close by; the grass stands until the new ground is

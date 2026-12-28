@@ -193,7 +193,7 @@ void GroundSys::make_crater(glm::vec3 pos, float size) {
         auto* gpu = static_cast<ScatterInstance*>(mapped);
         for (size_t i = 0; i < cpu.size(); ++i) {
             ScatterInstance& s = cpu[i];
-            if (s.pos_scale.w <= 0.0f) continue;
+            if (s.pos_scale.w == 0.0f) continue;      // (below zero: a boulder in the water)
             const float dx = s.pos_scale.x - pos.x, dz = s.pos_scale.z - pos.z;
             const float r2 = dx * dx + dz * dz;
             if (r2 >= Rmax * Rmax) continue;
@@ -227,7 +227,7 @@ void GroundSys::make_crater(glm::vec3 pos, float size) {
     tp[4] = lap();   // plant / stone reseat
     // ---- The rocks (2026-12-23, the owner: "remaining stones are floating"; crater_stones.h). The home tile's boulders and
     // pavements are vegetation instances: those the crater takes go, with the boxes a walker and the physics have of them.
-    // The scree and the cliff walls are made again on the new ground; the outcrops and the formations look at the list
+    // The stone carpet and the cliff walls are made again on the new ground; the outcrops and the formations look at the list
     // themselves (objects_craters, rockf_poll).
     {
         CraterRec c; c.pos = pos; c.rc = Rc;
@@ -259,7 +259,6 @@ void GroundSys::make_crater(glm::vec3 pos, float size) {
             if (eng.physics_) eng.physics_->static_remove_at(PhysicsWorld::kStaticVegetation, boxes.data(), boxes.size(), 0.05f);
         }
         if (!gone.empty()) eng.veg_rt_valid_ = false;
-        eng.sys<RocksSys>().scree_ground_changed(pos.x, pos.z, Rmax);
         rockf::cliff_ground_changed(pos.x - Rmax, pos.z - Rmax, pos.x + Rmax, pos.z + Rmax);
         log::infof("[crater] %zu boulders gone, %zu boxes", gone.size(), boxes.size());
     }

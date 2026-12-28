@@ -52,4 +52,29 @@ float contact_shadow(sampler2D dep, vec3 p, vec3 L, float len, float jit, out ve
     }
     return 0.0;
 }
+
+// THE SUN BEHIND A PEBBLE (2026-12-28). The traced scene does not have the ground's small stones and the clutter's shadow picture has
+// points wider than a pebble, so pebbles close by lay on the ground without a shadow of their own - what makes them read as pasted on.
+// A fine march, 30 cm in ten steps that grow with the distance from the point (the shade is sharp at the stone and soft at its
+// end). The steps stand still: no grain, nothing for the temporal filter to do. dist: from the eye (m), for the thickness.
+float stone_sun(sampler2D dep, vec3 p, vec3 L, float dist, out vec2 hit_uv) {
+    hit_uv = vec2(-1.0);
+    vec4 c0 = scene.lp_vp * vec4(p, 1.0), c1 = scene.lp_vp * vec4(p + L * 0.30, 1.0);
+    if (c0.w < 0.06 || c1.w < 0.06) return 0.0;
+    vec2  sz = vec2(textureSize(dep, 0));
+    float occ = 0.0;
+    for (int i = 1; i <= 10; ++i) {
+        float t = float(i) * 0.1; t *= mix(t, 1.0, 0.35);
+        vec4  c = mix(c0, c1, t);
+        vec2  uv = (c.xy / c.w) * 0.5 + 0.5;
+        if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) break;
+        float zs = dz_std(texelFetch(dep, ivec2(uv * sz), 0).r);
+        if (zs >= 0.9999999) continue;
+        float dz = c.w - lp_view_depth(zs), lo = 0.0015 + 0.0006 * c.w;
+        // (how far the picture lies in front of the march: from just in front, soft, to 12 cm behind a stone's face)
+        float o = smoothstep(lo, lo * 2.5, dz) * (1.0 - smoothstep(0.08, 0.14, dz)) * (1.0 - smoothstep(0.45, 1.0, t));
+        if (o > occ) { occ = o; hit_uv = uv; }
+    }
+    return occ;
+}
 #endif

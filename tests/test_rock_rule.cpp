@@ -1,5 +1,6 @@
 // The rule for rocks that stand in groups (engine/rock_rule.h): few, apart, unlike, low, not tipped far.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include "engine/rock_rule.h"
 #include "engine/rock_lod.h"
@@ -406,4 +407,30 @@ TEST_CASE("rock rule: on a slope a boulder goes under the lowest ground beneath 
     CHECK(rockrule::slope_sink(0.4f, 0.7f) > 0.7f);             // the downhill rim in the ground
     CHECK(rockrule::slope_sink(0.4f, 3.0f) == 0.90f);           // a tenth of it still shows
     CHECK(rockrule::slope_sink(0.95f, 0.0f) == 0.95f);
+}
+
+TEST_CASE("rock rule: a round boulder lies in the ground up to its belly", "[rock_rule]") {
+    struct P { float x, y, z; };
+    const auto points = [](float squash, float lift) {
+        std::vector<P> v;
+        for (int i = 0; i <= 40; ++i) for (int j = 0; j < 48; ++j) {
+            const float a = 3.14159265f * float(i) / 40.0f, b = 6.2831853f * float(j) / 48.0f;
+            v.push_back({ std::sin(a) * std::cos(b), lift + squash * std::cos(a), std::sin(a) * std::sin(b) });
+        }
+        return v;
+    };
+    const auto of = [](const std::vector<P>& v) { return rockrule::belly(v.size(), [&](size_t i) { return v[i]; }); };
+    // a ball round its origin comes out to nine tenths of its width 0.44 under its middle; the same shape higher or flatter, the same share
+    const float ball = of(points(1.0f, 0.0f));
+    CHECK(ball < -0.30f); CHECK(ball > -0.55f);
+    CHECK(std::abs(of(points(1.0f, 3.0f)) - (ball + 3.0f)) < 1e-3f);
+    CHECK(std::abs(of(points(0.5f, 0.0f)) - 0.5f * ball) < 1e-3f);
+    // a block with upright sides has none: its belly is its bed
+    std::vector<P> box;
+    for (int k = 0; k <= 10; ++k) for (int i = -5; i <= 5; ++i) for (int j = -5; j <= 5; ++j) box.push_back({ 0.2f * float(i), 0.1f * float(k), 0.2f * float(j) });
+    CHECK(of(box) < 0.06f);
+    // seated: on level ground its belly is on the ground; never higher than its own rule puts it; on a slope a part always shows
+    CHECK(rockrule::belly_seat(10.0f, 10.0f, 10.0f, 0.4f, 1.4f) == Catch::Approx(9.6f));
+    CHECK(rockrule::belly_seat(9.0f, 10.0f, 10.0f, 0.4f, 1.4f) == 9.0f);
+    for (float drop = 0.0f; drop < 3.0f; drop += 0.1f) CHECK(rockrule::belly_seat(10.0f, 10.0f - drop, 10.0f, 0.4f, 1.4f) + 1.4f >= 10.199f);
 }

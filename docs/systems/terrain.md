@@ -144,11 +144,11 @@ With the 2,000 m survey, forest density 1.8 and bush density 1.6, the western vi
 
 The [rockfall selector](../../src/engine/bruna_fall.h) looks for an exposed ledge above 500 m, away from the vent, pavement and parking apron. On foot it samples the slopes ahead of the walker. While driving it follows the car's velocity and favours banks above the road. It first checks after seven seconds at altitude, then leaves 39 to 75 seconds between falls. A failed search retries after three seconds.
 
-Each fall releases three to five stones in succession. A prop already occupying a launch point prevents that stone from spawning. [Scree streaming](../../src/engine/vk_engine/nature/scree_stream.cpp) reuses the angular meshes for drawing, motion vectors and shadows. The same vertices form the Jolt convex hulls. Each body has its own mass, spin and initial speed. A sudden change in velocity triggers spatial sound, dust and grit.
+Each fall releases three to five stones in succession. A prop already occupying a launch point prevents that stone from spawning. [rock_fall.cpp](../../src/engine/vk_engine/nature/rock_fall.cpp) draws four of the stone carpet's scanned stones, with motion vectors and shadows. The same stones' coarse level forms the Jolt convex hulls. Each body has its own mass, spin and initial speed. A sudden change in velocity triggers spatial sound, dust and grit.
 
 Bruna lies beyond the home heightfield. One 104 by 104 patch samples the surveyed ground at 1.5 m intervals. The debris layer keeps the patch out of the car's wheel queries. Stones retire before reaching its edge. The patch retires with the last stone, after 24 seconds, on leaving the home region or when the observer moves more than 190 m away.
 
-The dust is the cars' smoke (`scree_stream.cpp dust_fall`): one stone at a time leads the smoke volume and the others add to it.
+The dust is the cars' smoke (`rock_fall.cpp dust_fall`): one stone at a time leads the smoke volume and the others add to it.
 The cloud follows the stones toward the viewer and stays where it was nearest. Outside the volume's reach there are dust particles.
 
 The `[rockfall]` tests exercise source selection along the pass, a rigid body bouncing and sleeping on a patch, and deflection by a walker. `VIBE_LOG_ROCKS=1` logs the source, terrain preparation time and strong contacts. A 423 m drive through stations 3378 to 3432 on the 2,000 m survey took the car past three falling stones. The patch took 0.40 ms to prepare and cleared after 18.94 seconds.
@@ -374,11 +374,9 @@ The owner: "the base of the castle is too square". The height formula lifts a sq
 
 2026-12-26, black cliffs (the owner: "let them blend in nicely. and black rocks with lots of small rocks and medium rocks"):
 the sea cliffs (`sea_cliffs.glsl` `scl_colour`) and the grey rock elsewhere (`rock_form.glsl` `rf_colour`, the steep face in
-`terrain_rm_main_ground.glsl` - one tone, keep the two in step) are dark basalt. The loose rocks (`scree_stream.cpp`,
-`scatter.cpp` `scree_place`) no longer end at the home tile: beyond it a 40 m chunk is made on a worker (`far_chunk`: a look at the
-slope every 5 m first, then a 1.25 m grid of heights; only a placed stone asks for the exact ground), so the sea cliffs have them too.
-By a cliff - its foot or its rim - there are up to 14 candidates a cell instead of 5. The stone carpet (`tuft_place.comp` `cliff_near`)
-lays small stones at a foot and a rim. Both mark a black stone by a colour factor under 0.6 (loose rock) / 0.30 (carpet), read in `scatter.frag`.
+`terrain_rm_main_ground.glsl` - one tone, keep the two in step) are dark basalt. The loose rocks at a cliff's foot and rim are
+the stone carpet's, small stones and blocks (`tuft_place.comp` `cliff_near`; until 2026-12-28 the blocks were a system of their own, "scree"):
+a black one is marked by a colour factor under 0.30, read in `scatter.frag`.
 
 
 ### The cliffs are photographed rock (2026-12-28)
@@ -755,7 +753,7 @@ A site's content still has one slot (`sites.cpp`). Lifting that is deep, not a c
   - *Tops wear the real ground* (the rock branch of `cube_main_surfaces.glsl`, `ground_paste.glsl gp_top_material`; `VIBE_NO_ROCK_TOPS=1`): `B = saturate(N.y^2 x saturate((0.3 - 1 + N.y) / 0.3) + W)`, N the normal-mapped normal, W the bake's weight (broad up-facing parts open to the sky; only on a piece upright within 10 degrees). The ground's material = the baked ground texture at the pixel's xz (colour, height, normal), else the soil scan in an earth tone; blended BY HEIGHT with band 0.15 on colour, normal, height and (through the paste's share) roughness. **Blades on tops**: `rockf_tops_poll` (rock_formations_gpu.cpp) rasterises level 1 of the formations within a 96 m window (0.25 m texels, moved on by 16 m) into a height + flag picture (`tuft_place.comp` binding 10): where the top faces up (N.y >= 0.82) the blade stands on it, on bare rock none grows; `VIBE_NO_ROCK_TOP_GRASS=1`.
   - *Breaker pattern and colour strip by altitude, shared with the terrain's cliffs* (`rock_breaker.glsl rk_breaker` / `rk_gradient`, called from the rock branch and from `terrain_rm_main_ground.glsl` "A steep face is ROCK"; `VIBE_NO_ROCK_BREAKER=1`): one generated 1024 x 1024 pattern, 24 m a tile (`make_formations.py breaker_pattern`: beds of uneven thickness and hardness, offset at three faults, joints that do not line up, streaks and blotches; channels strata tone, stain tone, relief, cracks), laid on by world position in the wall's plane; colour by `0.75 x (1 - N.y)`, the bump `saturate((0.2 k d2 + T k) x 4)^4`, its slope into the normal from 2 m, full from 7 m; the strip `t = y - 0.035 (x + z) + 6 (noise - 0.5)`, bands 7 m and 2.3 m, a darker foot at the water and a paler top, overlay-blended. The terrain's "global tint" here is the tone noise both already share (`rf_colour` and the cliff use one formula).
   - *Accumulation and near gloss* (`VIBE_NO_ROCK_ACCUM=1`): snow LYING on up faces above the snow line - there or not, the edge broken by the detail normal (`ceil(saturate(rate - 1 + N.y - d^2 (1 - h)))`) - on formations and scattered stones, dust the same way on scree; the scan's grain in the roughness within 13 m.
-  - *Scree and boulder fields* (`scatter.cpp`, after the scattered stones; `VIBE_NO_SCREE=1`): candidates on a 5 m grid, five a cell (R2 sequence); where the ground is steep rocky ground or lies below a cliff (ground steeper than 57 degrees within 14 m uphill); never on more than 38 degrees; clumps by six octaves of a rotated sine product; sunk 12 - 54 % of their size; larger further from the cliff's foot, and x up to 1.5 with distance from the eye (`scatter.vert`); no stone families. **Streamed** (2026-11-26, `vk_engine/nature/scree_stream.cpp` + `state/scree.h`; the rule is `scatter.cpp scree_place`): 40 m chunks generated round the eye (6 a frame, nearest first) out to the clutter's scree range (85 % of max(60, grass distance x 1.6)), freed beyond it, home tile only; instances in a ring of 3 host-visible buffers (60k), rewritten at most every 4th frame; drawn per chunk by the clutter pipeline and its shadow pass. Four angular meshes of their own (`build_scree_mesh_data`: an icosphere pulled in to 7 - 11 planes, flat faces; made in C++, not by the Blender generator), marked by four whole turns in the rotation (`scatter.vert`: rot > 8 pi = drawn as it is); toned by the baked ground under the stone (`scatter.frag sc_ground_colour`, bindings 46). `VIBE_LOG_ROCKS=1` logs `[scree]` counts.
+  - *Scree and boulder fields*: since 2026-12-28 the stone carpet's blocks ("One system for every loose stone", below).
   - *Looked at (2026-11-26, 1280 x 720 test window, summer forced in the test's settings)*: a cut's stack and buttress on the castle lane from the road and from above - the bake and the scan shade it without seams or garbage, the stack's top carries the ground's olive soil with rock through it. 2280 scree stones are placed (253 below cliffs). **Not seen**: the breaker on a cliff face and the scree in a picture (the two views taken missed their subject), the kit side by side, winter's lying snow, levels 1 and 2 with the decimated unwrap close up. `w_castle` (all mesh parts, the formations among them) 0.09 ms at the lane.
   - *Not built: impostors for far rocks.* The tree impostor path is bound to the vegetation system on every side (its instance buffer and quotas, `veg.vert`'s card, `veg_cull.comp`'s pick by pixel size, the pre-pass depth, the leaf shading in `cube.frag`); a formation would have to become a vegetation archetype with streamed instances. Level 2 (0.8 - 2.5 thousand triangles) stands in out to 3.65 km (see Streaming); the far plane is 30 km, so from the air nothing stands in for formations beyond that.
 - **Limits / not done**: the terrain is not carved - the coast and the inland "cliffs" are slopes of about 40 degrees, so a sea cliff has lower ground behind its top and a full-size buttress stands out of the slope as a tower (the regions work can carve the ground later; the pieces and the rule are ready for it). Trees and bushes are not cleared where a formation stands (they grow through the faces). The terrain does not know the meshes: no occlusion or blend on the ground's side. Bolts and bullets do not hit them (they are not in the projectiles' ray test). No formations beyond home's chart or the home valley's roads. The face pieces' ends match in shape, not vertex for vertex. Not checked: walking under the arch, driving against a piece, night, winter, the levels changing in motion, the contact blend close up on level ground (seen only on a steep bank), chalk in direct sun (the look was taken with the face in shade).
@@ -1702,6 +1700,37 @@ samples once that fine detail has faded away.
 Use `VIBE_LOG_GRASS=1` for per-level counts, full lists and the `c_place_stones` GPU time. For a quarry
 check use `VIBE_TEST_VIEWS=145:-463,95.3,427,-1.57,-.19/-466,104,424,-1.57,-.25/-475,112,426,-1.57,-.32`.
 For a cell boundary, compare x = -468.01 and -467.99 at y = 96.6, z = 424, yaw = -1.57 and pitch = -0.195.
+
+### One system for every loose stone (2026-12-28)
+
+The owner: "Fix the small stones. Make really nice." / "Also really make sure we have no floating stones. See a few" / "And make sure we
+have enough variation and its part of the procedural world".
+
+- **What was wrong**: loose stones came from three places. The stone carpet (2 - 30 cm, on the GPU, round the eye anywhere); the home tile's
+  31 000 stones, scattered once at start-up, lying dead level at a height that was not the drawn ground's; and the cliffs' "scree", on the
+  CPU in chunks, level as well. The last two had made-up shapes and a material of their own. They were the ones that floated.
+- **Now all are the carpet's.** The first 12 ranks of a 6 m cell are BLOCKS, 30 cm - 1.15 m, by a size law of their own
+  (`stone_carpet.h` `kBlocks`, `rank_size`; twin `stone_carpet.glsl`), seen to 230 m. They lie where rock breaks off: at the foot of faces and
+  on their rims, on steep stony slopes, a few in the stony country and craters. And ONE HERE AND THERE ANYWHERE (`lone`): a cobble or a
+  block on open ground of any kind, in loose groups, in every part of the world - not on kept ground, trails, used beach, anything paved.
+- **None floats**: every stone of 5 cm and more leans by the four sides of its own foot on the ground as drawn, and is let down by what is
+  still under its edge; blocks do so to 90 m (small ones to 30) and sink a few centimetres more far off, where the ground is drawn coarser.
+- **No two alike** (`strand_place.glsl` `stone_build`): eight scanned shapes, each narrowed, flattened or raised by where it lies, in two
+  photographs each, eight kinds of tone (`fam`), and more askew where it fell. Picture and shadow share the function.
+- **The surface** (`scatter.frag`): the stone's own photograph; from where a pixel is finer than that, the rock scan's crystals and hairline
+  cracks from three sides in the stone's own space (`dk`), so a block is as sharp as a pebble; river stones smoother; relief smaller than a
+  pixel widens the gloss instead of glittering; one soft shade at the foot instead of three dark rings.
+- **Boulders lie up to their belly** (`rock_rule.h` `belly`, `belly_seat`): the larger ones - the rock kit's on open ground (`objects.cpp`), on
+  the river's banks and the home tile's (`world_props.cpp`) - were let in by a share of their height, and a round one still showed its
+  underside: an egg on its end. The height at which a shape has come out to its widest is measured once per shape; it goes
+  down to the lowest ground under its rim, as long as some of it still shows uphill.
+- **A knee-high rock's top is bare** (`cube_main_surfaces.glsl`, "tops wear the real ground"): the soil that lies on a formation's ledges made
+  a bowl of mud of a small boulder. Pebbles close by throw their own shadow (`contact_shadow.glsl` `stone_sun`: ten still steps, no grain).
+- **The boulders in the water** (the home river's and stream's, which are solid and part the current) are records of the same kind laid
+  by the CPU (`scatter.cpp`, `scatter_draw_boulders`), drawn with the same meshes and shaders.
+- **Finer meshes**: 3072 / 768 / 192 / 18 triangles by size on screen (64, 20, 5.8 px: the outline moves by less than a pixel at a change, tests `[stone_carpet]`; every level the same volume).
+- **Gone**: `scree_place`, `scree_stream.cpp` (its rockfalls are `rock_fall.cpp`), the shapes made by rule (`stone_radius`), a pipeline, the start-up
+  scatter, 9 MB of buffers.
 
 ### Small stones on every bare patch, on the ground as drawn (2026-12-28)
 

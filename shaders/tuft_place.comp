@@ -788,10 +788,11 @@ void carpet_place(uint PB, uint idx) {
     uint kind_k = uint(P_FADE.w + 0.5);
     vec2 uv = vec2(cl_hash01(cell_id, 2u*cand, kind_k), cl_hash01(cell_id, 2u*cand + 1u, kind_k));
     vec2 xz = (vec2(cell_id) + uv) * P_CELL.x;
-    float sz = scp_size(1.0 - (float(cand) + cl_hash01(cell_id, 0x31000000u + cand, kind_k)) / P_FAR.w);
+    float sz = scp_rank_size(cand, cl_hash01(cell_id, 0x31000000u + cand, kind_k), P_FAR.w);
+    const bool block = cand < kScpBlocks;      // (30 cm .. 1.15 m)
     // Fade by actual viewing distance. The horizontal bound rejects out-of-range
     // candidates before any terrain samples. The stable hash breaks up rings.
-    float limit = P_SHAPE.z * (sz / P_OBJ2.y) * mix(0.46, 1.0, smoothstep(0.03, 0.20, sz));
+    float limit = min(P_SHAPE.z * (sz / P_OBJ2.y) * mix(0.46, 1.0, smoothstep(0.03, 0.20, sz)), kScpBlockRange);
     float stagger = cl_hash01(cell_id, 0x3c000000u + cand, kind_k);
     float reach = min(limit, sz * P_PIX.x / P_PIX.y) * (1.0 - 0.31 * stagger * stagger);
     vec2 delta = xz - pc.cam.xz;
@@ -799,7 +800,7 @@ void carpet_place(uint PB, uint idx) {
     if (horizontal2 >= reach * reach) return;
     // Include the largest river-bank enlargement, the tilted sphere offset
     // and radius below, plus rounding at large world coordinates.
-    float pad = (0.15 + 0.60) * 2.2 * sz + 0.01 + 1e-6 * max(abs(xz.x), abs(xz.y));
+    float pad = (0.15 + 0.75) * 2.2 * sz + 0.01 + 1e-6 * max(abs(xz.x), abs(xz.y));
     if (stone_column_outside(pc.planes[0], xz, pad) || stone_column_outside(pc.planes[1], xz, pad)) return;
     nf_setup();
     const bool home = on_tile(xz);
@@ -887,7 +888,24 @@ void carpet_place(uint PB, uint idx) {
     { float bs = beach_sand(xz); if (bs > 0.01) w *= 1.0 - bs * (0.90 + 0.10 * smoothstep(0.02, 0.25, beach_use(xz))); }
     // (kept ground - beside roads, between buildings: somebody picks them up; engine/kept_ground.h)
     if (!home) w *= 1.0 - near_kept(u_near, xz - g_nf_org);
-    if (w <= 0.01 && h < 92. && hole <= 0.0) return;
+    // ONE HERE AND THERE, ANYWHERE (2026-12-28, the owner: "enough variation and part of the procedural world"): a cobble or a block
+    // on open ground of any kind, in loose groups. (Until then the home tile alone had them, 31 000 scattered once at start-up.)
+    float keep_h = cl_hash01(cell_id, 0x32000000u + cand, kind_k), lone = 0.0;
+    if (sz > 0.055 && h > wl + 0.4 && Nn.y > 0.45) {
+        lone = (block ? 0.022 : 0.0065) * smoothstep(0.40, 0.72, scp_noise(xz, 0.052, vec2(17.0, 83.0))) * (1.0 - smoothstep(0.1, 0.4, trl.x));
+        lone *= 1.0 - beach_sand(xz);
+        if (!home) lone *= 1.0 - near_kept(u_near, xz - g_nf_org);
+        if (h > kSnowLowest - 6.0) lone = 0.0;
+    }
+    const bool alone = keep_h < lone;
+    if (w <= 0.01 && h < 92. && hole <= 0.0 && !alone) return;
+    // THE BLOCKS: what broke off a face, at its foot and on its rim; steep stony slopes, more above the grass's line; the craters' and
+    // the stony country's few.
+    if (block) {
+        float steep = smoothstep(0.68, 0.78, Nn.y) * (1.0 - smoothstep(0.80, 0.90, Nn.y)) * mix(0.20, 0.45, smoothstep(50.0, 75.0, h));
+        w = max(max(0.85 * broken_k, steep * stretch), max(0.10 * w, 0.25 * hole)) * smoothstep(0.02, 0.10, max(w, max(broken_k, steep)));
+        w *= 1.0 - smoothstep(0.15, 0.4, trl.x);
+    }
     // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
     if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) - 6.0,
                                                      snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z), h);
@@ -910,14 +928,15 @@ void carpet_place(uint PB, uint idx) {
         float near_cut = 1.0;
         for (int k = 0; k < 4; ++k) {
             vec2 o = vec2(k == 0 ? 1.2 : (k == 1 ? -1.2 : 0.0), k == 2 ? 1.2 : (k == 3 ? -1.2 : 0.0));
-            near_cut = min(near_cut, texelFetch(u_near, ivec2(floor(xz + o - g_nf_org + 0.5)), 0).a > 0.5 / 255.0 ? 1.0 : 0.3);
+            near_cut = min(near_cut, texelFetch(u_near, ivec2(floor(xz + o - g_nf_org + 0.5)), 0).a > 0.5 / 255.0 ? 1.0 : (block ? 0.0 : 0.3));
         }
         w *= near_cut;
+        if (block && near_cut < 0.5) return;
     }
-    w = max(w, hole * hole);
-    if (w <= 0.01) return;
+    w = max(w, hole * hole * (block ? 0.25 : 1.0));
+    if (w <= 0.01 && !alone) return;
     float clump = max(max(scp_clump(xz), hole), 0.45 * bare_w);
-    if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(clump, max(clump, 0.6 + 0.35 * smoothstep(0.9, 1.0, rbk.x)), rbk.x))) return;
+    if (!alone && keep_h >= scp_keep_share(w, mix(clump, max(clump, 0.6 + 0.35 * smoothstep(0.9, 1.0, rbk.x)), rbk.x))) return;
     // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
     //  last, of the few candidates that become stones - it stood before the weight and the keep share, which turn nearly
     //  every candidate away on ground that is not stony: 2026-12-13 review. The debris asks it at the same point.)
@@ -949,16 +968,16 @@ void carpet_place(uint PB, uint idx) {
     // the blocks of the outcrop stream.
     if (cone > 0.5) {
         if (shape == 3 || shape == 7) shape = (shape + 1 + int(cand % 2u)) % kScpShapes;
-        sz *= 1.0 + 0.7 * smoothstep(0.14, 0.28, sz) * cl_hash01(cell_id, 0x3E000000u + cand, kind_k);
+        if (!block) sz *= 1.0 + 0.7 * smoothstep(0.14, 0.28, sz) * cl_hash01(cell_id, 0x3E000000u + cand, kind_k);
     }
     if (broken_k > 0.2) {
         if (shape == 3 || shape == 7) shape = (shape + 1 + int(cand % 2u)) % kScpShapes;
-        sz *= 1.0 + 0.9 * broken_k * smoothstep(0.10, 0.28, sz);
+        if (!block) sz *= 1.0 + 0.9 * broken_k * smoothstep(0.10, 0.28, sz);
     }
-    if (rbk.x > 0.3 && sz > 0.12) sz *= 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.8, abs(rbk.y)));      // (boulders up to ~0.6 m at the waterline)
+    if (rbk.x > 0.3 && sz > 0.12 && !block) sz *= 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.8, abs(rbk.y)));      // (boulders up to ~0.6 m at the waterline)
     if (hole > 0.3) {                                              // (broken, not worn; the largest up to half a metre)
         if (shape == 3 || shape == 7) shape = (shape + 1 + int(cand % 2u)) % kScpShapes;
-        sz *= 1.0 + 0.8 * hole * smoothstep(0.10, 0.28, sz);
+        if (!block) sz *= 1.0 + 0.8 * hole * smoothstep(0.10, 0.28, sz);
     }
     float yaw   = 6.2831853 * cl_hash01(cell_id, 0x34000000u + cand, kind_k);
     float bury  = 0.22 + 0.30 * cl_hash01(cell_id, 0x35000000u + cand, kind_k);
@@ -971,7 +990,8 @@ void carpet_place(uint PB, uint idx) {
     // Apply this last so even a shallow pebble finishes below the ground.
     bury = mix(1.05, bury, sink);
     // the up axis: the slope's normal, tilted a little each its own way (a stone does not lie square to the slope)
-    vec2 tj = (vec2(cl_hash01(cell_id, 0x36000000u + cand, kind_k), cl_hash01(cell_id, 0x37000000u + cand, kind_k)) - 0.5) * 0.36;
+    // (what broke off and rolled lies more askew)
+    vec2 tj = (vec2(cl_hash01(cell_id, 0x36000000u + cand, kind_k), cl_hash01(cell_id, 0x37000000u + cand, kind_k)) - 0.5) * mix(0.36, 0.95, max(broken_k, max(cone, hole)));
     vec3 up = normalize(Nn + vec3(tj.x, 0.0, tj.y));
     // ON THE GROUND AS DRAWN, NEVER OVER IT (round 2): the height by carpet_ground (the kinks the samples cut across), the
     // close relief's lift only where the drawn ground has it (carpet_relief_keep; scatter.vert fades it with the terrain's
@@ -984,11 +1004,13 @@ void carpet_place(uint PB, uint idx) {
     // IT LIES ON THE GROUND UNDER IT, not on the slope a metre round (2026-12-28, the owner: "did I see stones hovering?"): that bends
     // within half a metre, and the lower edge of the larger ones stood in the air. The four sides of its own foot give the lean,
     // and what is still under its edge then it is let down by. (Past the fine heights the four are on one line: nothing changes.)
-    if (!r1 && sz > 0.05 && dd < 30.0) {
-        float r = 0.42 * sz;
+    // (a block shows a gap from much further: to 90 m)
+    float seat = sz > 0.25 ? 90.0 : 30.0;
+    if (!r1 && sz > 0.05 && dd < seat) {
+        float r = (block ? 0.48 : 0.42) * sz;
         float hx0 = carpet_fine_ground(xz - vec2(r, 0.0), dd), hx1 = carpet_fine_ground(xz + vec2(r, 0.0), dd);
         float hz0 = carpet_fine_ground(xz - vec2(0.0, r), dd), hz1 = carpet_fine_ground(xz + vec2(0.0, r), dd);
-        float near_k = 1.0 - smoothstep(22.0, 30.0, dd);
+        float near_k = 1.0 - smoothstep(0.73 * seat, seat, dd);
         vec3  Nf = normalize(vec3(hx0 - hx1, 2.0 * r, hz0 - hz1));
         up = normalize(mix(Nn, Nf, 0.85 * near_k) + vec3(tj.x, 0.0, tj.y));
         up.y = max(up.y, 0.1); up = normalize(up);
@@ -996,6 +1018,8 @@ void carpet_place(uint PB, uint idx) {
         float over = max(max(h - gr.x - hx0, h + gr.x - hx1), max(h - gr.y - hz0, h + gr.y - hz1));
         h -= clamp(over, 0.0, 0.30 * sz) * near_k;
     }
+    // (the ground far off is drawn with fewer points, a hand's width off here and there)
+    if (block) h -= 0.0007 * max(dd - 30.0, 0.0);
     // scatter.vert has faded out the close relief by 26 m.
     float rel_h = 0.0;
     if (pc.misc.y > 0.5 && dd < 27.0)
@@ -1022,7 +1046,7 @@ void carpet_place(uint PB, uint idx) {
     float d3 = distance(pos, pc.cam.xyz);
     // culling: the frustum and last frame's depth
     vec3  c = pos + up * (0.15 * sz);
-    float r = 0.6 * sz;
+    float r = 0.75 * sz;
     if (distance(c, pc.cam.xyz) >= r) {
         for (int p = 0; p < 6; ++p)
             if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
@@ -1043,6 +1067,9 @@ void carpet_place(uint PB, uint idx) {
     // lightness, a few warmer or greyer; the sandstone country's are its cream and ochre bits
     float c0 = cl_hash01(cell_id, 0x38000000u + cand, kind_k), c1 = cl_hash01(cell_id, 0x39000000u + cand, kind_k);
     vec3 col = vec3(0.72 + 0.55 * c0) * mix(vec3(1.0), c1 < 0.5 ? vec3(1.06, 1.0, 0.92) : vec3(0.95, 0.98, 1.04), abs(c1 - 0.5) * 1.6);
+    // (kinds of rock lie mixed: a dark one, a pale one, a reddish, a slate blue among the many)
+    float fam = cl_hash01(cell_id, 0x3B800000u + cand, kind_k);
+    if (cone <= 0.0) col *= fam < 0.10 ? vec3(0.60, 0.61, 0.64) : fam < 0.18 ? vec3(1.24, 1.21, 1.12) : fam < 0.25 ? vec3(1.14, 0.93, 0.82) : fam < 0.32 ? vec3(0.88, 0.95, 1.05) : vec3(1.0);
     float sw = sand_ground(xz);
     if (sw > 0.3) col *= mix(vec3(1.0), mix(vec3(1.08, 1.0, 0.86), vec3(1.10, 0.92, 0.78), step(0.75, c1)), sw);
     if (cone > 0.) {

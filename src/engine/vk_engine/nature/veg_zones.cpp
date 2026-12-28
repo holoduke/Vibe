@@ -413,7 +413,7 @@ void PlantsSys::build_scatter_from(const Heightmap& hm) {
     if (!eng.paint_.empty()) sp.paint = &eng.paint_;
     eng.scatter_ = build_scatter(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_, hm, sp);
     veg_cut_grass_rings();                       // (bare soil round the trees' feet in the tufts' rules picture too: vegetation.cpp)
-    eng.sys<RocksSys>().scree_set_params(sp);                        // (the scree is streamed round the camera by the same rule: scree_stream.cpp)
+    eng.sys<RocksSys>().rock_fall_make();
     scatter_set_raymarch_surface(eng.scatter_, eng.rt_.terrain_raymarch_enabled);
     init_plant_gpu();
 }

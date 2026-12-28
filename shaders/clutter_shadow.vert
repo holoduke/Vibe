@@ -1,5 +1,5 @@
 #version 460
-// Small-object shadow map (flowers, ferns, scatter rocks). Same instance
+// Small-object shadow map (flowers, ferns). Same instance
 // layout, placement, distance fade and wind sway as scatter.vert, depth-only
 // from the sun, so the shadows match exactly what the colour pass draws.
 // Only instances within `radius` of the camera are kept; the rest collapse.
@@ -51,7 +51,6 @@ void main() {
     }
     float max_d = max(pc.p.z, 10.0);
     float reach = max_d * clamp(s * 2.2 + 0.22, 0.22, 0.85);
-    if (pc.p.y < 0.5 && inRotTint.x > 12.5) reach = max_d * 0.85;      // (scree: seen to the full range, scatter.vert)
     float fade = 1.0 - smoothstep(reach * 0.75, reach, dist);
     if (pc.p.y > 0.5 && pc.p.w > 0.5)   // ground-relief lift (scatter.vert)
         base.y += floor(inRotTint.x / 6.2831853) * 0.004 * (1.0 - smoothstep(10.0, 26.0, dist));
@@ -61,11 +60,7 @@ void main() {
     }
     float c = cos(inRotTint.x), sn = sin(inRotTint.x);
     mat3 R = mat3(vec3(c, 0, sn), vec3(0, 1, 0), vec3(-sn, 0, c));
-    // Stones (not plants): the unit sphere, centred 0.30 above the base like
-    // scatter.vert's shaped stone (close enough for a pebble's shadow).
-    vec3 lp = pc.p.y > 0.5 ? inPos : vec3(0.0, 0.30, 0.0) + normalize(inPos);
-    if (pc.p.y < 0.5 && inRotTint.x > 25.0) lp = inPos;                // (an angular scree mesh of its own: drawn as it is)
-    vec3 world = R * (lp * s * fade) + base;
+    vec3 world = R * (inPos * s * fade) + base;
     if (pc.p.y > 0.5 && plant_sway > 0.0) {   // plant wind sway (scatter.vert)
         float t = pc.p.x;
         float ph = dot(base.xz, vec2(0.37, 0.23));

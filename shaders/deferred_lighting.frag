@@ -1027,7 +1027,7 @@ void dl_main(ivec2 frag, float z_buf) {
     if (material_id == 3 && cam_dist < 30.0 && (scene.rm_perf.flags & 131072) == 0) {
         float gca = mix(ground_contact_ao(world_pos, N, uv), 1.0, smoothstep(20.0, 30.0, cam_dist));
         ao *= gca;
-        albedo *= mix(1.0, gca, (scene.rm_perf.flags & 262144) == 0 ? 0.75 : 0.5);      // (stoneblend round 2: 0.75 - the soil at the foot darker, damp)
+        albedo *= mix(1.0, gca, 0.35);      // (the soil at the foot a little darker, damp)
     }
     // THE GROUND UNDER A CAR (dl_vis.glsl dl_near_occ; its rays go with the visibility pass's, a quarter of the pixels a
     // frame): near_occ darkens the sky's, the bounce's and the flat ambient light only - never the sun (a mesh road's
@@ -2110,6 +2110,12 @@ void dl_main(ivec2 frag, float z_buf) {
             cs_occ = people_contact(mix(cs_p, close_p, detail), L, cs_len, pj,
                                     detail, people_contact_count(detail), cs_uv);
         } else cs_occ = contact_shadow(u_depth, cs_p, L, cs_len, cs_j, cs_uv);
+        // (the ground between pebbles: the march above steps 20 cm at a time, over their heads)
+        if (material_id == 3 && cs_occ < 1.0 && cam_dist < 14.0) {
+            vec2  st_uv;
+            float st = stone_sun(u_depth, world_pos + Ng * (0.002 + 0.0004 * cam_dist), L, cam_dist, st_uv) * (1.0 - smoothstep(9.0, 14.0, cam_dist));
+            if (st > cs_occ) { cs_occ = st; cs_uv = st_uv; }
+        }
         if (cs_occ > 0.0) {
             vec4 cs_g1 = textureLod(u_gbuffer1, cs_uv, 0.0);
             bool cs_leaf = cs_g1.a > 0.83;

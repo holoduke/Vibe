@@ -48,13 +48,14 @@ void main() {
         float q = inRotTint.y;
         vec2  oe = vec2(floor(q / 2048.0), mod(q, 2048.0)) / 2047.0 * 2.0 - 1.0;
         vec3  up = normalize(vec3(oe.x, max(1.0 - abs(oe.x) - abs(oe.y), 0.05), oe.y));
-        float bury = mod(inRotTint.w, 256.0) / 255.0 * 1.05;
+        float bury = stone_bury(inRotTint.w, inRotTint.x, distance(base, scene.camera_pos.xyz));
         vec3  lp = inPos;
         lp.y += inUv.y * (1.0 - 2.0 * bury);
+        lp *= stone_build(base.xz);
         float c = cos(inRotTint.x), s = sin(inRotTint.x);
         vec3  gt = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
         vec3  w = mat3(gt, up, cross(gt, up)) * (vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z) * -inPosScale.w) + base;
-        if (pc.grass_params.w > 0.5) w.y += floor(inRotTint.x / 6.2831853) * 0.004 * (1.0 - smoothstep(10.0, 26.0, distance(base, scene.camera_pos.xyz)));
+        if (pc.grass_params.w > 0.5) w.y += max(floor(inRotTint.x / 6.2831853), 0.0) * 0.004 * (1.0 - smoothstep(10.0, 26.0, distance(base, scene.camera_pos.xyz)));
         gl_Position = pc.mvp * vec4(w, 1.0);
         return;
     }

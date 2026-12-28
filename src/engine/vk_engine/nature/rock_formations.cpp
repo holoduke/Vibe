@@ -1,3 +1,5 @@
+#include <mutex>
+#include <unordered_map>
 #include <functional>
 // Rock formations: the kit's file, and the rule that stands the pieces in the landscape
 // (see rock_formations.h).
@@ -107,6 +109,17 @@ float radius_of(const Piece& P, float s) { return 0.5f * s * std::max(P.bmax.x -
 // stack becomes a boulder, not the upright pillars. VIBE_OLD_ROCKS=1: as before.
 const bool kOldRocks = std::getenv("VIBE_OLD_ROCKS") != nullptr;
 
+// How high over its origin a piece's belly is (rock_rule.h belly; m at scale 1), measured once.
+float belly_of(int piece) {
+    static std::mutex mx;
+    static std::unordered_map<int, float> known;
+    std::lock_guard<std::mutex> lk(mx);
+    const auto it = known.find(piece);
+    if (it != known.end()) return it->second;
+    const game::LevelMesh m = g_kit[size_t(piece)].lod[1].whole();
+    return known[piece] = rockrule::belly(m.verts.size(), [&](size_t i) { return m.verts[i].p; });
+}
+
 bool try_add(const Env& env, int piece, glm::vec2 c, float yaw, float scale, int why, float sink, bool checks = true, float wade = 0.0f) {
     if (piece < 0) return false;
     // GEOLOGY (2026-11-27): a formation on land follows the region's bedding (structure_at, the
@@ -178,6 +191,8 @@ bool try_add(const Env& env, int piece, glm::vec2 c, float yaw, float scale, int
         if (P.name == "outcrop" || P.name == "pile" || P.name == "stack")
             in.pos.y = rockrule::shelf_base(in.pos.y, low, centre, scale * P.bmax.y);
     }
+    // (a round one up to its belly - not the river's own, whose height goes by the water: place_river_big_rocks)
+    if (why != 5 && why != 8 && P.name.rfind("boulder_", 0) == 0) in.pos.y = rockrule::belly_seat(in.pos.y, low, centre, belly_of(piece) * scale, P.bmax.y * scale);
     const glm::mat4 M = transform(in);
     in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
     for (int k = 0; k < 8; ++k) {

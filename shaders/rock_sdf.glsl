@@ -77,25 +77,4 @@ vec3 rock_grike_normal(vec3 p, vec3 n, float seed, float grike, float e, out flo
     return normalize(n - g);
 }
 
-// ---- Small stones (scatter.vert): radius of the stone along unit
-// direction d. A boulder is what is left of a block after it has been
-// broken along a handful of planes: the radius is the soft minimum of the
-// distances to `kStonePlanes` random planes (soft = worn edges), with a
-// little low-frequency swelling. Star-shaped by construction, so a unit
-// icosphere pushed out to it is always a valid mesh.
-const int kStonePlanes = 7;          // (was 9 at sharpness 11: crisp corners on a 320-triangle stone read as spikes - the owner: "no spikey rocks, much more smooth")
-float stone_radius(vec3 d, float seed) {
-    const float ks = 5.5;                       // edge sharpness (higher = crisper): worn, rounded edges
-    float acc = exp(-ks * 1.25);                // bounding sphere
-    for (int i = 0; i < kStonePlanes; ++i) {
-        float fi = float(i);
-        vec3 n = normalize(vec3(rk_h1(seed + fi * 3.1), rk_h1(seed + fi * 5.7 + 1.3), rk_h1(seed + fi * 7.9 + 2.1)) * 2.0 - 1.0 +
-                           vec3(0.0, i < 2 ? 0.9 : 0.0, 0.0));        // the first two lean upward: a top face
-        float hgt = 0.68 + 0.28 * rk_h1(seed + fi * 11.3 + 4.0);
-        float c = dot(d, n);
-        if (c > 0.05) acc += exp(-ks * (hgt / c));
-    }
-    float r = -log(acc) / ks;
-    return r * (1.0 + 0.16 * (rk_fbm(d * 1.5 + seed, 3) - 0.5));
-}
 #endif

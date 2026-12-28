@@ -49,8 +49,10 @@ float ground_contact_ao(vec3 P, vec3 N, vec2 uv) {
         float c = dot(v, N) / l;
         occ += max(c - 0.05, 0.0) * (1.0 - smoothstep(gr * 0.6, gr * 1.4, l));
     }
-    occ *= (gca_leaf > 0.5 ? 3.4 : 2.6) / float(kGcaTaps);      // (stoneblend round 2: 3.4 and down to 0.22, was 2.6 and 0.35)
-    return clamp(1.0 - occ, gca_leaf > 0.5 ? 0.22 : 0.35, 1.0);
+    // (2026-12-28: 2.0 and down to 0.45 - with 3.4 and 0.22 every pebble had a black ring round it, as if drawn; the sun's side of the
+    //  shade is stone_sun's now, contact_shadow.glsl)
+    occ *= 2.0 / float(kGcaTaps);
+    return clamp(1.0 - occ, 0.45, 1.0);
 }
 
 #endif
