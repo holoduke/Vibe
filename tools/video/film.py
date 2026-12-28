@@ -43,6 +43,16 @@ def put(out, x, t, gain, fi=.01, fo=.05):
     if b: x[-b:] *= np.linspace(1, 0, b)[:, None]
     out[i:i + len(x)] += x * 10 ** (gain / 20)
 
+def echo(n):
+    # A sound between a tunnel's walls: itself, and the noise of its thousand echoes dying away over two seconds, the high ones first.
+    if n + '~' not in _c:
+        from scipy.signal import butter, fftconvolve, sosfilt
+        x = load(find(n)); x = np.tile(x, (int(8 * SR // len(x)) + 1, 1))[:8 * SR]; t = np.arange(int(2.2 * SR)) / SR; r = np.random.default_rng(5)
+        h = r.standard_normal((len(t), 2)) * (np.exp(-t / .55) * np.minimum(1, t / .012))[:, None]
+        h = .5 * h * np.exp(-t / .12)[:, None] + sosfilt(butter(2, (140, 2600), 'band', fs=SR, output='sos'), h, axis=0); h /= np.sqrt((h ** 2).sum(0))
+        y = .55 * x + .75 * np.stack([fftconvolve(x[:, c], h[:, c])[:len(x)] for c in (0, 1)], 1); _c[n + '~'] = y[int(1.5 * SR):]      # (from where the echoes are there)
+    return _c[n + '~']
+
 def ending(x, beat):
     # Music that stops ON a beat: `x` to that beat, the beat itself struck once more, and its echo dying away over a beat's time each.
     n = int(beat * SR); hit = x[-n:].copy()      # (the caller hands one beat more than is played through)
@@ -59,7 +69,7 @@ def sound():
     for name, t, at, n, snd in pieces():
         if name == '#': start[at] = t; continue
         for s in snd:
-            w = s.split(); x = load(find(w[0])); g = float(w[1]) + SOFT.get(name, FX)
+            w = s.split(); x = echo(w[0][:-1]) if w[0].endswith('~') else load(find(w[0])); g = float(w[1]) + SOFT.get(name, FX)
             if len(w) > 2:
                 f, _, l = w[2][1:].partition('+'); put(out, x[:int(float(l) * SR)] if l else x, t + float(f), g, .003, .25 if l else .02)
             else:
