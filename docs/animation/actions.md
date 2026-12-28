@@ -575,7 +575,7 @@ back. `people/tennis_pose.h` samples them at the courts' clock (`npc/sports.h cl
 
 How they are made (all in `tools/anim`):
 
-1. `kimodo_tennis.py` has the choreography. Every stroke is a few key poses in the player's own frame (hips, trunk, grip, racket,
+1. `kimodo_tennis.py` has the choreography (the forehands': see below). Every stroke is a few key poses in the player's own frame (hips, trunk, grip, racket,
    face of the strings, feet at the contact), `TAKES` says who hits what, where and when. One take goes from split step to split step and both ends
    are the same pose in the air (`--ready`), so the best seed of each can be put behind the other.
 2. `tennis_join.py` scores the takes (`--score`), picks the best or the ones named in `--use`, brings the racket the last
@@ -587,7 +587,24 @@ How they are made (all in `tools/anim`):
    runs, where the strings meet the ball, where the server's hand holds it. Build again. **Never cook without this step**: the ball
    and the network position are read from that file.
 
-What was learnt: text alone gives a vague swing, a hand's place alone gives a bent wrist; the grip, the racket's axis and the
+**The forehands are real players' (2026-12-28).** The typed ones looked odd: beside recordings of players the elbow stayed bent at the ribs, the
+ball was hit 36 cm from the hips and the hand went 5 m/s. Players hit it 50 to 70 cm out at 8 to 11 m/s, with the arm long behind them and the
+free arm out in front. So:
+
+- `tennis_real.py <folder of *_body.npz> <a take> <real.npz>` brings recorded strokes into the design's frame and onto the generator's skeleton (bone directions
+  kept, our bone lengths, the way of the wrist through the ball = the way to the net). The recordings are body joints estimated from video
+  (the tennis set of github.com/ucacaxm/MotionDatasetAndModel, SMPL-X joints; its object arrays read with an unpickler that knows arrays only). They are not in the
+  repository; which strokes are used is `FOREHANDS` there and `REAL` in `kimodo_tennis.py`. All three tools take `--real <real.npz>`.
+- The generator is told the recorded body through the swing (`swing_window`), and makes the split step, the running in and the way back. It keeps to it only within
+  10 to 20 cm, so `tennis_join.py lay` puts the recorded stroke itself on the skeleton, eased in and out. The ball is where the recorded hand and our racket meet it (`ball_of`).
+- Nobody recorded the racket: its axis through the swing is a table (`AXES`), held within what the recorded forearm's wrist can do.
+- Traps: told where the head is, the generator turns the face away to get it there (up to 165 degrees; the cook's joint ranges then threw the whole chest over in two
+  pictures at the ball) - the head is left out and looks at the ball. A take whose shoes pass through each other, or whose legs are at their full length, fails
+  `test_tennis_motion.cpp`: take the next best (`--use`).
+
+The other strokes are still the typed ones; the same recordings hold backhands and serves.
+
+What was learnt from the typed strokes: text alone gives a vague swing, a hand's place alone gives a bent wrist; the grip, the racket's axis and the
 heading of the hips together at five or six moments give the stroke. A grip that is wrong for the stroke shows as a wrist
 over 80 degrees at the contact - turn the grip (`STROKES`), not the wrist. `tests/anim/test_tennis_motion.cpp` holds the numbers
 (`VIBE_TENNIS_REPORT=1` prints them).

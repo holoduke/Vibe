@@ -13,7 +13,7 @@ from scipy.spatial.transform import Rotation as Ro, Slerp
 from scipy.ndimage import gaussian_filter1d, minimum_filter1d, maximum_filter1d
 ap = argparse.ArgumentParser(); ap.add_argument('--kimodo', required=True); ap.add_argument('--takes', default=''); ap.add_argument('--ready', required=True)
 ap.add_argument('--make-ready', default='', help='<take of `kimodo_tennis.py --only ready`>:<frame>: write that pose, in the air of a small hop, as the joining pose --ready')
-ap.add_argument('--score', action='store_true'); ap.add_argument('--use', default=''); ap.add_argument('--out', default='')
+ap.add_argument('--real', default='', help='npz with the recorded forehands (tennis_real.py)'); ap.add_argument('--score', action='store_true'); ap.add_argument('--use', default=''); ap.add_argument('--out', default='')
 FINGERS = [a + b for a, bs in (('Thumb', '123E'), ('Index', '1234E'), ('Middle', '1234E'), ('Ring', '1234E'), ('Pinky', '1234E')) for b in bs]
 SIDE = lambda s: [s + n for n in ('Shoulder', 'Arm', 'ForeArm', 'Hand')] + [s + 'Hand' + f.replace('E', 'End') for f in FINGERS]
 N = ['Hips', 'Spine1', 'Spine2', 'Chest', 'Neck1', 'Neck2', 'Head', 'HeadEnd', 'Jaw', 'LeftEye', 'RightEye'] + SIDE('Left') + SIDE('Right') + [s + n for s in ('Left', 'Right') for n in ('Leg', 'Shin', 'Foot', 'ToeBase', 'ToeEnd')]
@@ -146,7 +146,7 @@ def plant(c, seams):
 def racket(c_r, P, grip):
     ax, fc = K.racket_of(c_r[RW], grip); f1, _, n = K.hand_frame(True); return P[RW] + c_r[RW] @ (K.PALM * f1 + K.BACK * n), ax, fc
 def contact(name): return K.TAKES[name]['frames'][0]
-def ball_at(name): t = K.TAKES[name]; s = K.STROKES[t['stroke']]; return K.gen((t['r'], t['u'], t['step'] + s['ball'][2]))
+def ball_at(name): t = K.TAKES[name]; b = K.ball_of(name); return K.gen((t['r'], b[1], t['step'] + b[2]))
 FLEX = lambda c, P, W, E: np.degrees(np.arccos(np.clip(np.einsum('ti,ti->t', (P[:, W] - P[:, E]) / np.linalg.norm(P[:, W] - P[:, E], axis=1)[:, None], np.einsum('tij,j->ti', c.r[:, W], K.hand_frame(W == RW)[0])), -1, 1)))
 
 def score(name, f):
@@ -160,12 +160,17 @@ def score(name, f):
     wr = np.percentile(FLEX(c, P, RW, RE), 97); wl = np.percentile(FLEX(c, P, LW, LE), 97)
     head = np.degrees(np.arccos(np.clip(np.einsum('tij,j->ti', c.r[:, I['Head']], [0, 0, 1.0])[:, 2], -1, 1)))[k + 14:].max()
     lean = np.degrees(np.arccos(np.clip(((P[:, I['Neck1']] - P[:, 0]) / np.linalg.norm(P[:, I['Neck1']] - P[:, 0], axis=1)[:, None])[:, 1], -1, 1))).max()
+    # crossing legs: the ankles through one another
+    fx = np.linalg.norm(P[:, I['LeftFoot']] - P[:, I['RightFoot']], axis=1).min(); kn = np.linalg.norm(P[:, I['LeftShin']] - P[:, I['RightShin']], axis=1).min()
     # the swing's shape: how far the grip and the racket are from the keys of the take-back, the drop and the finish
+    if K.real(name) is not None:      # (a recorded stroke: how far the body is from it, and the hand's turn)
+        S = K.real(name); at = K.gen((K.TAKES[name]['r'] - K.ball_of(name)[0], 0, K.TAKES[name]['step'])); d = np.arange(-14, 11); e = np.linalg.norm(P[k + d][:, [I[n] for n in K.JOINTS]] - (S[d - K.FIRST] + at), axis=2) * 100
+        # (what counts is the running before and after it: the swing itself is laid on)
+        out_ = np.r_[0:k + K.swing_window(name)[0] + 6, k + K.swing_window(name)[1] - 5:len(P)]; ch, hd = c.r[out_, I['Chest']][:, :, 2], c.r[out_, I['Head']][:, :, 2]; gaze = np.degrees(np.arccos(np.clip((ch * hd).sum(1), -1, 1))).max()
+        return max(0, gaze - 45) * 1.5 + e.mean() * 4 + slide * 35 + jerk / 60 + max(0, wl - 70) * .3 + max(0, .11 - fx) * 300 + max(0, .10 - kn) * 300 + under * 150, dict(gaze=gaze, off=e.mean(), hand=e[:, 8].mean(), slide=slide * 100, jerk=jerk, fx=fx * 100, kn=kn * 100, lean=lean)
     keys = [q for q in (s['frames'](K.TAKES[name]['u']) if 'frames' in s else s['keys'](K.TAKES[name]['u'])) if (-26 if 'frames' in s else -15) <= q['d'] <= 13 and q['d']]; off, bend = [], []
     for q in keys:
         t = k + q['d']; g, ax, _ = racket(c.r[t], P[t], s['grip']); bend.append(np.degrees(np.arccos(np.clip(ax @ K.unit(K.gen(q['axis'])), -1, 1)))); off.append(np.linalg.norm(g - P[t, 0] * [1, 0, 1] - K.gen(q['at'])) * 100)
-    # crossing legs: the ankles through one another
-    fx = np.linalg.norm(P[:, I['LeftFoot']] - P[:, I['RightFoot']], axis=1).min(); kn = np.linalg.norm(P[:, I['LeftShin']] - P[:, I['RightShin']], axis=1).min()
     tot = hit * 100 * 1.0 + face * .25 + slide * 100 * .35 + jerk / 60 + max(0, spin - 45) * .3 + max(0, wr - 65) * .5 + max(0, wl - 70) * .3 + max(0, lean - 40) * .8 + max(0, .11 - fx) * 300 + max(0, .10 - kn) * 300 + under * 150 + np.mean(off) * .5 + max(off) * .3 + np.mean(bend) * .35 + max(bend) * .2
     return tot, dict(hit=hit * 100, face=face, slide=slide * 100, jerk=jerk, spin=spin, wr=wr, wl=wl, lean=lean, fx=fx * 100, kn=kn * 100, keys=np.mean(off), turn=np.mean(bend), worst=max(bend))
 def best(takes, name): return sorted(((*score(name, f), f) for f in glob.glob(f'{takes}/{name}_[0-9]*.npz')), key=lambda x: x[0])
@@ -188,6 +193,39 @@ def on_racket(kind, d):
     off, on = dict(topspin=(-24, 24), drive=(-24, 24), slice=(-9, 22), volley_f=(-18, 12), volley_b=(-7, 13), smash=(-24, 20), serve=(-110, 24)).get(kind)
     return 1 - bump(d, off - 5, off + 3, on - 2, on + 7), .27
 WRIST = 58.0
+def lay(c, name, k0):
+    """a recorded stroke laid on the body: the generator is told of it but keeps to it only within a hand's breadth or two, and the reach of the arm is what makes a swing a player's.
+    Hips, trunk, limbs and shoes go where the recording has them, eased in over the last steps to the ball and out after the finish"""
+    S = K.real(name); t_ = K.TAKES[name]; at = K.gen((t_['r'] - K.ball_of(name)[0], 0, t_['step'])); d0, d1 = K.swing_window(name); j = {n: i for i, n in enumerate(K.JOINTS)}
+    for t in range(max(0, k0 + d0), min(len(c.root), k0 + d1 + 1)):
+        d = t - k0; w = bump(d, d0, d0 + 7, d1 - 6, d1); wl = bump(d, d0 + 2, d0 + 9, 5, 12); p = S[d - K.FIRST] + at; keep = c.fk(t, t + 1)[0]
+        if w <= 0: continue
+        up = K.unit(p[j['Neck1']] - p[0]); hips = basis(p[j['LeftLeg']] - p[j['RightLeg']], up)
+        chest = basis(p[j['LeftArm']] - p[j['RightArm']], up)
+        c.root[t] += (p[0] - c.root[t]) * w; was = c.r[t, I['Chest']].copy(); c.r[t, 0] = slerp1(c.r[t, 0], hips, w); c.r[t, I['Chest']] = slerp1(was, chest, w)
+        for n, u in (('Spine1', .35), ('Spine2', .7)): c.r[t, I[n]] = slerp1(c.r[t, I[n]], slerp1(c.r[t, 0], c.r[t, I['Chest']], u), w)
+        P = c.fk(t, t + 1)[0]; lean = Ro.from_rotvec(Ro.from_matrix(shortest(P[I['Neck1']] - P[0], p[j['Neck1']] - p[0])).as_rotvec() * w).as_matrix()
+        for n in ('Spine1', 'Spine2', 'Chest'): c.r[t, I[n]] = lean @ c.r[t, I[n]]
+        for side, right in (('Left', False), ('Right', True)):
+            sh, a, e, h = (I[side + n] for n in ('Shoulder', 'Arm', 'ForeArm', 'Hand')); P = c.fk(t, t + 1)[0]
+            c.r[t, sh] = Ro.from_rotvec(Ro.from_matrix(shortest(P[a] - P[sh], p[j[side + 'Arm']] - P[sh])).as_rotvec() * w).as_matrix() @ c.r[t, sh]; P = c.fk(t, t + 1)[0]
+            s_, e_, h_ = (p[j[side + n]] for n in ('Arm', 'ForeArm', 'Hand')); q = K.unit(h_ - s_); bend = e_ - s_; bend = bend - q * (bend @ q)
+            q0 = K.unit(keep[h] - keep[a]); b0 = keep[e] - keep[a]; b0 = b0 - q0 * (b0 @ q0); R = c.r[t, h]
+            R = slerp1(R, K.real_hand(name, d), w) if right else shortest(R @ K.hand_frame(False)[0], K.unit(R @ K.hand_frame(False)[0] * (1 - w) + K.unit(h_ - e_) * w)) @ R
+            arm_to(c, t, P, right, P[a] + (keep[h] - keep[a]) * (1 - w) + (h_ - s_) * w, R, K.unit(b0 * (1 - w) + bend * w + 1e-6))
+        # the eyes: on the ball from the turn to the blow, on its place a moment longer, then after it; no further round than a neck goes
+        P = c.fk(t, t + 1)[0]; ch = c.r[t, I['Chest']]; b = ball_at(name); far = b + [0, .5, 9.0]; see = b if 0 <= d <= 3 else b + (far - b) * min(1, (-d if d < 0 else d - 3) / 9)
+        f, fc = K.unit(see - P[I['Head']]), K.unit(ch[:, 2] + .25 * hips[:, 2]); a = np.arccos(np.clip(f @ fc, -1, 1)); f = shortest(fc, f) if a > 1e-3 else np.eye(3); f = Ro.from_rotvec(Ro.from_matrix(f).as_rotvec() * min(1, np.radians(68) / max(a, 1e-3))).as_matrix() @ fc
+        look = basis(np.cross([0, 1.0, 0], f) + .25 * ch[:, 0], np.cross(f, np.cross([0, 1.0, 0], f))); at_, now = I['Head'], c.r[t, I['Head']].copy(); turn = slerp1(now, look, w) @ now.T
+        for n in ('Head', 'HeadEnd', 'Jaw', 'LeftEye', 'RightEye'): c.r[t, I[n]] = turn @ c.r[t, I[n]]
+        for n, u in (('Neck1', .3), ('Neck2', .65)): c.r[t, I[n]] = slerp1(c.r[t, I[n]], slerp1(ch, c.r[t, at_], u), w)
+        P = c.fk(t, t + 1)[0]
+        for side in ('Left', 'Right'):
+            hip, knee, ank, toe = (I[side + n] for n in ('Leg', 'Shin', 'Foot', 'ToeBase')); g = p[j[side + 'Foot']]; q = K.unit(g - p[j[side + 'Leg']]); bend = p[j[side + 'Shin']] - p[j[side + 'Leg']]; bend = bend - q * (bend @ q)
+            q0 = K.unit(keep[ank] - keep[hip]); b0 = keep[knee] - keep[hip]; b0 = b0 - q0 * (b0 @ q0); foot = c.r[t, ank].copy()
+            two_bones(c, t, P, hip, knee, ank, keep[ank] + (g - keep[ank]) * wl, K.unit(b0 * (1 - wl) + bend * wl + 1e-6), .3)
+            turn = Ro.from_rotvec(Ro.from_matrix(shortest(foot @ c.off[toe], p[j[side + 'ToeBase']] - g)).as_rotvec() * wl).as_matrix()
+            for n in (ank, toe, toe + 1): c.r[t, n] = turn @ (foot if n == ank else c.r[t, n])
 def finish(name, f, rp, rr):
     z = np.load(f); c = Clip(z['p'].astype(float), z['r']); T = len(c.root); kind = K.TAKES[name]['stroke']; k0 = contact(name); s = K.STROKES[kind]
     d = np.arange(T) - k0
@@ -201,6 +239,7 @@ def finish(name, f, rp, rr):
         if j in (RW, LW): d_ = turn @ c.r[:, j].transpose(0, 2, 1); c.r[:, j:j + 24] = d_[:, None] @ c.r[:, j:j + 24]
         else: c.r[:, j] = turn
     # the wrists inside what a wrist does: past WRIST degrees off the forearm's line only a third of the rest is kept
+    if K.real(name) is not None: lay(c, name, k0)
     P = c.fk()
     for W, E in ((RW, RE), (LW, LE)):
         f1 = K.hand_frame(W == RW)[0]; fix = np.zeros((T, 3))
@@ -252,7 +291,7 @@ PLAYERS = dict(court_near=['ct_n0', 'ct_n1', 'ct_n2', 'ct_n3'], court_far=['ct_f
                net_near=['nt_n0', 'nt_n1', 'nt_n2', 'nt_n3', 'nt_n4'], net_far=['nt_f0', 'nt_f1', 'nt_f2', 'nt_f3', 'nt_f4'])
 
 if __name__ == '__main__':
-    a = ap.parse_args(); sys.path.insert(0, a.kimodo); use = dict(x.split('=') for x in a.use.split(',') if x)
+    a = ap.parse_args(); sys.path.insert(0, a.kimodo); a.real and K.load_real(a.real); use = dict(x.split('=') for x in a.use.split(',') if x)
     if a.make_ready:
         f, at = a.make_ready.rsplit(':', 1); z = np.load(f); sel = [I[n] for n in SK30]; p = z['p'][int(at), sel].copy(); p[:, [0, 2]] -= p[0, [0, 2]]; p[:, 1] -= .03
         hop = np.repeat(p[None], 7, 0); hop[..., 1] -= (4.9 * (np.arange(-3, 4) / 30.) ** 2)[:, None]; np.savez(a.ready, p=hop, r=np.repeat(z['r'][int(at), sel][None], 7, 0)); sys.exit()
