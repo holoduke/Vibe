@@ -6,7 +6,7 @@
 // out what it asks for:
 //   RESUME     back into the game
 //   RESTART    (asks first) game_restart(): a fresh start - see there what is and is not put back
-//   LOCATION   the level's spots (levels/city/world/<level>.travel, game/travel_spots.h) with a map of the
+//   LOCATION   (its last rows: the other worlds, engine/level_swap.h) the level's spots (levels/city/world/<level>.travel, game/travel_spots.h) with a map of the
 //              level; choosing one fades to black, moves the player, waits for the place to stream in,
 //              sets him down on the nearest safe ground and fades in (menu_travel_*)
 //   DEMO       four previews per row, playing each film offline
@@ -20,6 +20,7 @@
 // The world stands still behind it alone, and goes on in a multiplayer session (vk_engine.cpp world_runs).
 //
 // Hook: VIBE_TEST_MENU=<page>[:<entry>] (menu_keys below).
+#include "engine/level_swap.h"
 #include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
@@ -94,6 +95,7 @@ struct PauseState {
     // the level's spots
     bool   spots_read = false;
     std::vector<travel::Resolved> spots;
+    std::vector<level_swap::Level> worlds;      // the last rows: what the game can start again in
     // the map: a colour per cell, made the first time the Location page opens
     bool   map_made = false;
     glm::vec2 map_min{0.0f}; float map_size = 1.0f;
@@ -134,6 +136,7 @@ static void spots_read() {
     PauseState& G = g_pm;
     if (G.spots_read) return;
     G.spots_read = true;
+    G.worlds = level_swap::others();
     const std::string where = res::where("asset:world/home.travel");
     const char* path = where.c_str();
     std::ifstream f(where, std::ios::binary);
@@ -209,7 +212,7 @@ void HudSys::menu_keys(InputFrame& in, bool menu_edge, float dt) {
         menu::open(G.st);
         spots_read();
         if (!std::strncmp(test, "restart", 7)) { G.st.sel = G.st.main_sel = int(menu::Item::Restart); G.st.page = menu::Page::Confirm; G.st.sel = std::max(entry, 0); }
-        else if (!std::strncmp(test, "location", 8)) { G.st.main_sel = int(menu::Item::Location); G.st.page = menu::Page::Location; G.st.sel = std::clamp(entry, 0, std::max(0, int(G.spots.size()) - 1)); }
+        else if (!std::strncmp(test, "location", 8)) { G.st.main_sel = int(menu::Item::Location); G.st.page = menu::Page::Location; G.st.sel = std::clamp(entry, 0, std::max(0, int(G.spots.size() + G.worlds.size()) - 1)); G.st.scroll = std::max(0, G.st.sel - 8); }
         else if (!std::strncmp(test, "demo", 4) || !std::strcmp(test, "settings:demo")) {
             G.st.main_sel = int(menu::Item::Demo);
             G.st.page = menu::Page::Demo;
@@ -428,7 +431,8 @@ void HudSys::build_menu_ui() {
     const float btn_w = 250.0f * s, btn_h = 64.0f * s, btn_y = dlg0.y + dlg_h - btn_h - 34.0f * s;
     menu::Config cfg;
     cfg.demos = demo_gallery::count;
-    cfg.locations = n_spots; cfg.quit = true; cfg.visible = rows_vis;
+    const int n_worlds = shared ? 0 : int(G.worlds.size()), n_rows = n_spots + n_worlds;      // (with others in the session everybody stays in one world)
+    cfg.locations = n_rows; cfg.quit = true; cfg.visible = rows_vis;
     auto entry_rect = [&](menu::Page page, int i, int scroll, ImVec2& a, ImVec2& b) {
         if (page == menu::Page::Main) { a = ImVec2(x0 - 24.0f * s, main_y0 + main_pitch * float(i)); b = ImVec2(x0 + main_w, a.y + main_pitch - 10.0f * s); return true; }
         if (page == menu::Page::Confirm) { a = ImVec2(i == 0 ? dlg0.x + 0.5f * dlg_w - btn_w - 14.0f * s : dlg0.x + 0.5f * dlg_w + 14.0f * s, btn_y); b = ImVec2(a.x + btn_w, a.y + btn_h); return true; }
@@ -464,6 +468,8 @@ void HudSys::build_menu_ui() {
         in.pointer_moved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
         in.click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && G.st.page != menu::Page::Settings;
         const menu::Page before = G.st.page;
+        // VIBE_TEST_MENU=world:<folder>|none: at frame 60 that world is chosen in the list, as with Enter on its row (the test waits for the copy that starts)
+        if (const char* test = std::getenv("VIBE_TEST_MENU"); test && eng.frame_number_ == 60 && !std::strncmp(test, "world:", 6)) { level_swap::ask(test + 6); eng.window_->request_close(); }
         if (eng.frame_number_ == 60 && before == menu::Page::Main) {
             const char* test = std::getenv("VIBE_TEST_MENU");
             if (test && (!std::strcmp(test, "freeroam") || !std::strcmp(test, "doquit") || !std::strcmp(test, "dosave"))) {
@@ -496,7 +502,11 @@ void HudSys::build_menu_ui() {
         switch (cmd) {
         case menu::Cmd::Resume: menu_close(); break;
         case menu::Cmd::Restart: menu_close(); if (not_flying("RESTART")) game_restart(); break;
-        case menu::Cmd::Travel: menu_close(); if (not_flying("LOCATION") && G.st.travel >= 0 && G.st.travel < n_spots) G.go.start(G.st.travel); break;
+        case menu::Cmd::Travel:
+            menu_close();
+            if (G.st.travel >= n_spots && G.st.travel < n_rows) { level_swap::ask(G.worlds[size_t(G.st.travel - n_spots)].dir); eng.window_->request_close(); break; }
+            if (not_flying("LOCATION") && G.st.travel >= 0 && G.st.travel < n_spots) G.go.start(G.st.travel);
+            break;
         case menu::Cmd::Save:
             if (eng.npc_ && eng.npc_->replica()) G.toast="THE HOST SAVES THIS WORLD";
             else if (!eng.npc_ || eng.sys<StorySys>().story_active()) G.toast="SAVE AVAILABLE IN FREE ROAM";
@@ -681,21 +691,22 @@ void HudSys::build_menu_ui() {
 
     // ---- Location: the list, and the level's map with the spot on it ----
     if (page == menu::Page::Location) {
-        if (n_spots == 0) text(fs, 26.0f * s, ImVec2(x0, list_y0), kDim, "This level's file names no places (assets/world/home.travel).", k_page);
+        if (n_rows == 0) text(fs, 26.0f * s, ImVec2(x0, list_y0), kDim, "This level's file names no places (assets/world/home.travel).", k_page);
         const glm::vec2 me(eng.player_.position.x, eng.player_.position.z);
         const bool at_home = globe::current().home;
-        for (int i = G.shown_scroll; i < std::min(n_spots, G.shown_scroll + rows_vis); ++i) {
+        for (int i = G.shown_scroll; i < std::min(n_rows, G.shown_scroll + rows_vis); ++i) {
             ImVec2 a, b; if (!entry_rect(menu::Page::Location, i, G.shown_scroll, a, b)) continue;
             a.x -= slide; b.x -= slide;
-            const std::string dist = at_home ? travel::distance_text(glm::distance(G.spots[size_t(i)].xz, me)) : std::string();
-            std::string up = G.spots[size_t(i)].name;
+            const bool world = i >= n_spots;
+            const std::string dist = world ? "ANOTHER WORLD" : at_home ? travel::distance_text(glm::distance(G.spots[size_t(i)].xz, me)) : std::string();
+            std::string up = world ? G.worlds[size_t(i - n_spots)].title : G.spots[size_t(i)].name;
             for (char& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
             entry(a, b, i, up.c_str(), 31.0f * s, k_page, dist.c_str());
         }
-        if (n_spots > rows_vis) {      // where the window is in the list
+        if (n_rows > rows_vis) {      // where the window is in the list
             const float y_a = list_y0, y_b = list_y0 + row_h * float(rows_vis) - 6.0f * s, sx = x0 + list_w + 22.0f * s;
             dl->AddRectFilled(ImVec2(sx, y_a), ImVec2(sx + 3.0f * s, y_b), IM_COL32(255, 255, 255, int(28.0f * A * k_page)));
-            const float f0 = float(G.shown_scroll) / float(n_spots), f1 = float(G.shown_scroll + rows_vis) / float(n_spots);
+            const float f0 = float(G.shown_scroll) / float(n_rows), f1 = float(G.shown_scroll + rows_vis) / float(n_rows);
             dl->AddRectFilled(ImVec2(sx, glm::mix(y_a, y_b, f0)), ImVec2(sx + 3.0f * s, glm::mix(y_a, y_b, f1)), fade_col(kAmber, A * k_page));
         }
         // the map: made once (the land's height in cells, the water, the coast road)

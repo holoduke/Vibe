@@ -175,7 +175,7 @@ functions they ask for, so nobody keeps a list. `tools/release/stage.sh` ships i
 
 **Without a build**: `VIBE_HOT=1`, and what is saved is taken in while the game runs; an error keeps the old version and shows on screen.
 - *Shaders* (`engine/shader_hot.h`).
-- *Code* (`engine/code_hot.h` says what it takes and what not; dev build only): a saved `.cpp` is compiled by the build's own command and loaded into the running game; variables keep their values. Its limits are said on screen: a changed struct needs a build. It reads `vibe.map`, the linker's list of names beside the exe, which only fits the exe of the same link; the dev build therefore does not fold equal functions into one (`/OPT:NOICF`).
+- *Code* (`engine/code_hot.h` says what it takes and what not; dev build only): a saved `.cpp` of the engine or of the city (`levels/city/code`) is compiled by the build's own command and loaded into the running game; variables keep their values. Its limits are said on screen: a changed struct needs a build. It reads `vibe.map`, the linker's list of names beside the exe (`city.map` beside `city.dll`), which only fits the exe of the same link; the dev build therefore does not fold equal functions into one (`/OPT:NOICF`).
 
  The settings file is read again when it is saved from outside the game (`VIBE_NO_SETTINGS_RELOAD=1`: not).
 

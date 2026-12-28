@@ -219,7 +219,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LAWN_RM` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_LEAF_SHADE_OLD` | `engine/vk_engine/render/light_port.cpp` |  | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
 | `VIBE_LENS_LOWRES` | `engine/vk_engine/render/glass.cpp` |  | Breakable glass, and the lenses of the sights (2026-11-26) |
-| `VIBE_LEVEL` | `engine/world_sources.cpp` | VIBE_LEVEL=<folder>/none: where the hand-made level (the city) is, or none: the planet alone (engine/resource.h THE LEVEL) | The level: the city as a part of its own (2026-12-27, being built) |
+| `VIBE_LEVEL` | `engine/world_sources.cpp` | VIBE_LEVEL=<folder>/none: where the hand-made level (the city) is, or none: the planet alone (engine/resource.h THE LEVEL) | The level: the city as a part of its own (2026-12-27) |
 | `VIBE_LIGHTS_EXACT` | `engine/vk_engine/render/lights.cpp` |  | The bounce-light cache: who traces, and why (2026-12-03, third look) |
 | `VIBE_LIGHTS_NO_CARS` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_LIGHTS_NO_PAD` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
@@ -833,7 +833,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_TUFTS_GPU` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUMBLE` | `engine/vk_engine/water/water_spray.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
 | `VIBE_NO_TYRE_SQUEAL` | `engine/vk_engine/vehicles/car_audio.cpp` | VIBE_NO_TYRE_SQUEAL=1: disable tyre scrub and squeal on both axles. | Tyres and race audio |
-| `VIBE_NO_UNEASE` | `npc/npc_crowd.cpp` | VIBE_NO_UNEASE=1: nobody minds a gun that is only carried or aimed, or being followed | Lives of their own: goals, people, outings (2026-12-26) |
+| `VIBE_NO_UNEASE` | `npc/npc_crowd.cpp` | VIBE_NO_UNEASE=1: nobody minds a gun that is only carried or aimed, or being followed | West Court athletes |
 | `VIBE_NO_VAULT` | `game/player.cpp` | VIBE_NO_VAULT=1: the player never vaults over a low box (game/vault.h; jumping it as before) | `src/engine/vk_engine/` by topic |
 | `VIBE_NO_VOICE` | `engine/vk_engine/people/talk.cpp` | VIBE_NO_VOICE=1: a talk's recorded lines are not played (the mouth follows the text, as before the voices) | Talking to people (2026-12-07) |
 | `VIBE_NO_VSPACE` | `engine/vk_engine/people/vehicle_space_world.cpp` |  | One space for every vehicle: no vehicle passes through another (2026-12-01) |

@@ -18,12 +18,15 @@ namespace vibe::level_code {
 uint64_t stamp() { return VIBE_ENGINE_STAMP; }
 
 namespace {
+void* g_module = nullptr;
 std::string file_of(const std::string& level) {      // (level.txt: `code <file>`)
     std::ifstream f(level + "/level.txt");
     for (std::string l; std::getline(f, l);) { std::istringstream in(l); std::string key, name; if (in >> key >> name && key == "code") return name; }
     return {};
 }
 } // namespace
+
+void* module() { return g_module; }
 
 bool load() {
     const std::string level = res::level_root();
@@ -49,6 +52,7 @@ bool load() {
         log::errorf("[level] %s is of another build than this game: build both", file.string().c_str());
         systems::kinds().resize(before); FreeLibrary(lib); return false;
     }
+    g_module = lib;
     log::infof("[level] %s: %d parts of the game are the level's own code", file.string().c_str(), parts);
     return true;
 #else

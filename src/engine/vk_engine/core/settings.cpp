@@ -22,6 +22,7 @@
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/upscale_plan.h"
 #include "engine/globe.h"
+#include "engine/level_swap.h"
 #include "engine/vk_pipelines.h"
 #include "engine/settings_migrate.h"
 #include "engine/window.h"
@@ -956,6 +957,7 @@ bool VulkanEngine::save_settings(bool autosave) const {
         placement = Window::player_launch && window_ ? window_->placement() : winplace::read_file(kSettingsPath);
         f << winplace::write_keys(placement);
         resume.write(f);
+        f << "level = " << level_swap::current() << "\n";      // (whose the player's place above is: engine/level_swap.h)
         f.close();
         if (!f) {
             log::warnf("write to %s failed - cfg left unchanged", tmp_path.c_str());
@@ -997,6 +999,7 @@ void VulkanEngine::load_settings() {
     // Transient state that older cfgs may still carry: never restored.
     kv.erase("terrain_edit_mode");
     kv.erase("resume_v1");
+    kv.erase("level");
     for (auto it = kv.begin(); it != kv.end();) it = winplace::is_key(it->first) ? kv.erase(it) : std::next(it);      // (the window's: read before the window is made, vk_engine.cpp init)
     // Defaults changed since the file was written: the new one holds (engine/settings_migrate.h)
     if (const int fv = settings_migrate::apply(kv); fv < settings_migrate::kVersion) log::infof("settings: file of version %d, now %d - changed defaults applied", fv, settings_migrate::kVersion);

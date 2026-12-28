@@ -15,6 +15,7 @@ namespace vibe::level_code {
 // Loads the library of the level the game starts with (its level.txt: `code <file>`). main() calls it once, before the engine is made.
 // false: the level has none, or it is of another build (the log says which).
 bool load();
+void* module();      // that library (an HMODULE), nullptr without one: what the code hot reload reads (engine/code_hot.h)
 // A number of the engine's headers the build works out (engine_stamp.h): the game and the library must have the same one, or the
 // one would read the other's variables in the wrong places.
 uint64_t stamp();

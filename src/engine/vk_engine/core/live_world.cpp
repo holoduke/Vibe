@@ -11,6 +11,7 @@
 #include "engine/vk_engine/state/works.h"
 #include "engine/net/net.h"
 #include "engine/globe.h"
+#include "engine/level_swap.h"
 #include "engine/live_damage.h"
 #include "engine/live_checkpoint.h"
 #include "game/resume.h"
@@ -115,7 +116,7 @@ void VulkanEngine::live_read() {
     if (live_ || showcase::active || (opts_.max_frames && !std::getenv("VIBE_CFG"))) return;
     live_=std::make_shared<LiveWorld>();
     auto& w=*live_;
-    const std::string path=std::string(kSettingsPath)+".live";
+    const std::string path=level_swap::save_path(kSettingsPath,".live");
     try {
         if (!w.saved.load(path)) {
             if (!w.saved.load(path+".bak")) {
@@ -263,7 +264,7 @@ bool VulkanEngine::live_save(bool autosave) const {
         s.bodies=std::move(bodies.bytes);
         section="snapshot";
         const double hour=s.hour;
-        if (!live_->writer.write(std::move(s),std::string(kSettingsPath)+".live",autosave,std::move(traffic))) return false;
+        if (!live_->writer.write(std::move(s),level_swap::save_path(kSettingsPath,".live"),autosave,std::move(traffic))) return false;
         log::infof("[live] %s %zu fleet, %zu damaged in traffic, %d bodies, %.4f h",
             autosave ? "queued":"saved",fleet.size(),pool.size(),n,hour);
         return true;

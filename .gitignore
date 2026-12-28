@@ -102,6 +102,13 @@ vibe_settings.cfg.tmp
 *.cfg.live.tmp
 *.cfg.live.bak
 *.cfg.live.bak.tmp
+# (what is kept of another level: src/engine/level_swap.h)
+*.cfg.*.place
+*.cfg.*.place.tmp
+*.cfg.*.town
+*.cfg.*.town.*
+*.cfg.*.live
+*.cfg.*.live.*
 
 # F12 photos (copy the good ones to docs/screenshots/)
 screenshots/

@@ -27,6 +27,7 @@
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/code_hot.h"
+#include "engine/level_swap.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/jets.h"
 #include "engine/vk_engine/systems/charts.h"
@@ -253,6 +254,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     log::info("VulkanEngine::init()");
     log::infof("[pipeline] startup lighting %s, variants %s", deferred_lighting_active_ ? "deferred" : "forward",
                startup_shaders_.eager ? "all" : "selected");
+    if (!showcase::active && (Window::player_launch || std::getenv("VIBE_CFG"))) level_swap::settle_saves(kSettingsPath);      // (the player's place is the level's he is in)
     const bool player_boot = Window::player_launch || std::getenv("VIBE_TEST_FIRST_RUN");
     first_run::fresh = !showcase::active && player_boot && first_run::missing(kSettingsPath);
     first_run::story_pending = first_run::fresh && !std::getenv("VIBE_STORY");
@@ -1606,6 +1608,7 @@ void VulkanEngine::shutdown() {
     // leave now. (VIBE_FULL_SHUTDOWN=1 runs the complete teardown, for leak checks.)
     if (!std::getenv("VIBE_FULL_SHUTDOWN")) {
         log::info("Vibe shutdown (fast exit)");
+        level_swap::start();      // (another level was chosen in the menu: the game starts again in it)
         log::close();
         std::fflush(nullptr);
         TerminateProcess(GetCurrentProcess(), 0);

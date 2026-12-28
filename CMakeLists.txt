@@ -985,6 +985,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/player/wallet.cpp
     src/engine/systems.cpp
     src/engine/level_code.cpp
+    src/engine/level_swap.cpp
     src/engine/vk_engine/people/talk.cpp
     src/engine/vk_engine/story/story_atlas.cpp
     src/engine/vk_engine/people/works_world.cpp
@@ -1357,6 +1358,9 @@ if(MSVC)
     set_target_properties(vibe_city PROPERTIES LINKER_LANGUAGE CXX OUTPUT_NAME city RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/levels/city
         ARCHIVE_OUTPUT_DIRECTORY ${VIBE_LEVEL_DIR} PDB_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/levels/city)
     target_link_libraries(vibe_city PRIVATE vibe Vulkan::Vulkan)
+    if(NOT VIBE_SHIP AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        target_link_options(vibe_city PRIVATE "$<$<CONFIG:Release>:/MAP>")      # (city.map: engine/code_hot.h, as vibe.map)
+    endif()
 endif()
 
 # --- The compile cache every work folder shares ---

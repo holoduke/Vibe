@@ -862,7 +862,7 @@ within their `wake` of the player. The game announces, the place listens; the pl
   (`shot_struck`). **The old mill** (`assets/sectors/old-mill`) is a whole place of files only.
 - In multiplayer each machine runs the rules for its own player.
 
-## The level: the city as a part of its own (2026-12-27, being built)
+## The level: the city as a part of its own (2026-12-27)
 
 The owner: "can we put all our city in a separate location, all stuff, all logic, so we can load it and theoretically hot-swap it; it is fine if it is
 compiled code", "the storyline must be inside that package", "graphics must still be the same, no degradation". The engine is then a planet, and the
@@ -893,7 +893,18 @@ city one of the things on it. In steps, the game working after each:
    - *What stays the engine's*, on purpose: machinery any level could use - people and traffic (`npc/`), police and custody, wrecks, the works depot's trips, the houses by plan, signals, doors, the
      streaming of places, the boats' and cars' physics - and the state structs of `vk_engine.h` the systems share.
    - *Moving a part*: `perl tools/dev/to_level_part.pl <Name> <files> [--default fn=value]` shows what would change, `--apply` does it.
-4. Roads that come and go, then a swap while the game runs.
+4. **Another world from the menu, and its code changed while it runs** (done).
+   - *The menu's LOCATION list ends with the other worlds*: every other folder of `levels/` (its `title`), and the planet alone. Choosing one puts everything
+     away as Quit does and starts the program again in it (`engine/level_swap.h|.cpp`, `crash::start_copy`): a loading screen, no frame lost while playing.
+     Not inside the running program, on purpose: the roads are cut into the land, the woods, the ways of people and cars, the light of every place are
+     worked out from the level at the start; to take that apart and put it together under a running game would be a second way of doing all of it. What does
+     come and go while one plays are sectors (`hosting-a-sector.md`). In a session with others the rows are not there: everybody is in one world.
+   - *Every level has saves of its own*: `level = <name>` in the settings file says whose the player's place, car, health and money in it are; another
+     level's are laid aside in `<settings>.<level>.place`, its people and cars in `<settings>.<level>.town` and `.live` (the city's keep the names they
+     had). The first time in a level he stands on the same spot of the planet, on the ground it has there.
+   - *Changed while it runs*: with `VIBE_HOT=1` a saved `levels/city/code/*.cpp` is compiled and put into the running game as the engine's own files are
+     (`engine/code_hot.h`; `city.map` beside `city.dll`, dev build only).
+   - Hook: `VIBE_TEST_MENU=world:<folder>` or `world:none` chooses that row at frame 60; the test waits for the copy.
 
 **Before and after every step**: `bash tools/dev/city_ref.sh make <name>` (27 fixed views by day and by night with the wind standing still, everything solid, the ground, the roads and people's places, a day of trips, and the frame times of a minute along the coast),
 `city_ref.sh cmp <before> <after> <again>`. The storyline: `tools/dev/story_ref.sh`, the same two ways (both scenes from start to end, what is seen, said and heard). The places at work: `tools/dev/place_ref.sh`

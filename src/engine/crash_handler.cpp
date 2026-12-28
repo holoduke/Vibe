@@ -289,6 +289,25 @@ namespace { std::atomic<const char*> g_again_why{nullptr}; }
 
 void want_start_again(const char* why) { g_again_why.store(why); }
 
+bool start_copy(bool wait) {
+#if defined(_WIN32)
+    vibe::log::close();                    // (the new copy writes the same log file)
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring cmd = GetCommandLineW();
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
+    AllowSetForegroundWindow(pi.dwProcessId);      // (its window comes to the front, as this one was)
+    if (wait) WaitForSingleObject(pi.hProcess, INFINITE);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+#else
+    (void)wait;
+    return false;
+#endif
+}
+
 bool start_again() {
     const char* why = g_again_why.load();
     if (!why) return false;
@@ -307,15 +326,7 @@ bool start_again() {
     std::snprintf(num, sizeof(num), "%d", n + 1);
     SetEnvironmentVariableA("VIBE_START_AGAIN", num);
     vibe::log::info("[start] starting again now");
-    vibe::log::close();                    // (the new copy writes the same log file)
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    std::wstring cmd = GetCommandLineW();
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return true;
+    return start_copy();
 #else
     return false;
 #endif

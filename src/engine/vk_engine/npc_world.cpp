@@ -68,6 +68,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/place_package.h"
 #include "engine/place_fetch.h"
 #include "engine/resource.h"
+#include "engine/level_swap.h"
 #include "engine/spotting.h"
 #include "engine/vk_engine/people/gallery_pose.h"
 #include "engine/vk_engine/people/eye_contact.h"
@@ -824,7 +825,7 @@ void NpcsSys::npc_tick(float dt) {
         gallery_session={};
         gallery_origin=places::home().origin("gallery",glm::vec3(0.f));
         const bool scripted=eng.opts_.max_frames>0 || !eng.opts_.screenshot_path.empty() || eng.opts_.autodemo_seconds>0;
-        eng.npc_->configure_town(showcase::active || (scripted && !std::getenv("VIBE_CFG")) ? std::string{} : std::string(kSettingsPath)+".town",jobs::parallel_for,0);
+        eng.npc_->configure_town(showcase::active || (scripted && !std::getenv("VIBE_CFG")) ? std::string{} : level_swap::save_path(kSettingsPath,".town"),jobs::parallel_for,0);
         // THE CROWD (npc/crowd.h): what is between a threat and somebody's ear - the sound environment's
         // probe (sound_env.cpp: the land, buildings, solids, trees), less what belongs to the listener's own
         // place (the player's car cabin or room is not the NPC's). The mean of its two bands, dB.

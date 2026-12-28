@@ -21,5 +21,7 @@ void hang_watchdog();
 // line and returns true (at most four times in a row, the waits growing; the log goes on in the same file).
 void want_start_again(const char* why);
 bool start_again();
+// Starts this exe once more with the same command line (the log is closed first: the copy writes the same file). `wait`: until it is done (tests).
+bool start_copy(bool wait = false);
 
 } // namespace vibe::crash

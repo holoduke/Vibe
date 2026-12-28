@@ -98,6 +98,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | World editor (item bar, painting, replant) | `veg_zones.cpp` (a developer's only since 2026-12-07: `dev_editor` / `VIBE_EDITOR=1`, "The world editor hidden" below) |
 | Castle meshes, props, doors, lanterns, flags | `castle_mesh.cpp`, `props.cpp`, `world.cpp`, `world_textures.cpp` |
 | **What the city does itself**: the race, the storyline, the bus station's boards, the recovery yard, the metal box, the hotel tower, the cargo ship, yachts, balloons and kites, the airfield, the power station with the quarry and the jukebox, the party centre, the space base, the beach bar's evening, the spotters' caravan | `levels/city/code/` (`city.dll`; places.md "The level"). What the engine asks of each: `systems/<part>.h` |
+| Another world from the menu (the city, the planet alone, another folder of `levels/`), the saves each keeps | `engine/level_swap.h`, `level_swap.cpp` (tests `[level_swap]`), the rows: `ui/ui_pause.cpp`; the library a level brings: `engine/level_code.h` |
 | Launch site, rocket, its flight (orbit and back), launch button | `levels/city/code/rocket.cpp`, `engine/rocket_sim.cpp` (the flight, no engine dependencies), models: `tools/rocket/make_rocket.py` |
 | Combat: gun, projectiles, airstrike, jets, AA | `combat.cpp`, `aa.cpp`, `fx.cpp`; the patrol aircraft (model, AI, break-up, fly-by sound): `spacejets.cpp` |
 | Player body (soldier, hands on the gun) | `player_body.cpp`, `flashlight.cpp` |

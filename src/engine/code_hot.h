@@ -2,6 +2,8 @@
 // CODE HOT RELOAD (docs/systems/build-and-release.md "Without a build"): save a .cpp while the game runs and the running game takes
 // the new functions - you stand where you stood, the cars drive on. With VIBE_HOT=1, dev build only (the ship build has none of it).
 //
+// The same for a level's own code (levels/city/code, engine/level_code.h): its library is a second program in the game, and swapped alike.
+//
 // How: a thread sees that a file under src/ was saved and compiles it with the build's own command. The object file is loaded into
 // the running game (code_hot.cpp is a small linker): its functions go into memory beside the exe, what they call and every VARIABLE
 // that exists already is the running game's own (so nothing is reset), and between two frames the first bytes of each old function
