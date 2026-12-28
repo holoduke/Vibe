@@ -61,7 +61,7 @@ with a search for its name. Includes do not change with a move: the headers stay
 | `terrain/` | the ground's textures, bake, patches, editing, craters, regions (height tiles), what lies and moves on the ground (ground_fx, grass trail, wind, blast dirt) |
 | `water/` | the water's simulation and solver, the sea grid, spray, wet shores, the water pass, the stream |
 | `nature/` | trees and bushes, their impostors and streaming, the editor's zones, GPU-placed plants, scree, the rock kits |
-| `places/` | the hand-made and data-driven places and what stands in them: castle, props, doors, sites, airfield, station, quarry, residential, works depot, the highway's fields, furniture, bridges, signals, gates, the rocket, the voxel tower, landmarks, the power station and the power lines |
+| `places/` | the hand-made and data-driven places and what stands in them: castle, props, doors, sites, the planet's charts, residential, works depot, the highway's fields, furniture, bridges, signals, gates, the voxel tower, landmarks and the power lines (what the city's own places do: `levels/city/code/`) |
 | `vehicles/` | aircraft to fly, the patrol jets, the anti-aircraft vehicles. The cars since 2026-12-26 (cut out of `jeep.cpp`, 9000 lines, which keeps the driving itself: getting in and `jeep_tick`): `car_models` (reading them, where they stand at the start), `car_stream` (geometry coming and going, miniatures), `car_ground` (the ground under a car), `car_view` (drawn pose, camera, dials), `car_lights_fx` (lamps, tyre marks, dust, snow), `car_audio` (engines, tyres, sirens), `car_net`, `car_seats`, `car_colliders`, `car_taking` (getting into any car), `traffic_cars` (the traffic's cars), `car_crash` (cars striking cars), `police_cars`; what they share: `car_shared.h`, for those files only. The other `car_*.cpp` (damage, shots, lamps, entry) are still at the top of `vk_engine/` |
 | `people/` | the engine's side of the NPC systems (medics, security, taxiing aircraft, road works, the vehicle space), blows on NPCs, sharks, ragdolls. `npc_world.cpp` follows when its work is committed |
 | `player/` | the gun and its projectiles, the third-person camera, the flashlight. `player_body.cpp` and `fx.cpp` follow |
@@ -97,7 +97,8 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Far trees as baked cards (octahedral impostors with depth, 64 views per tree type, baked at start-up) | `veg_impostor.cpp` (bake), `veg_leaf.glsl` `veg_imp_uv` (lookup), setting `tree_impostor_px` |
 | World editor (item bar, painting, replant) | `veg_zones.cpp` (a developer's only since 2026-12-07: `dev_editor` / `VIBE_EDITOR=1`, "The world editor hidden" below) |
 | Castle meshes, props, doors, lanterns, flags | `castle_mesh.cpp`, `props.cpp`, `world.cpp`, `world_textures.cpp` |
-| Launch site, rocket, its flight (orbit and back), launch button | `rocket.cpp`, `engine/rocket_sim.cpp` (the flight, no engine dependencies), models: `tools/rocket/make_rocket.py` |
+| **What the city does itself**: the race, the storyline, the bus station's boards, the recovery yard, the metal box, the hotel tower, the cargo ship, yachts, balloons and kites, the airfield, the power station with the quarry and the jukebox, the party centre, the space base | `levels/city/code/` (`city.dll`; places.md "The level"). What the engine asks of each: `systems/<part>.h` |
+| Launch site, rocket, its flight (orbit and back), launch button | `levels/city/code/rocket.cpp`, `engine/rocket_sim.cpp` (the flight, no engine dependencies), models: `tools/rocket/make_rocket.py` |
 | Combat: gun, projectiles, airstrike, jets, AA | `combat.cpp`, `aa.cpp`, `fx.cpp`; the patrol aircraft (model, AI, break-up, fly-by sound): `spacejets.cpp` |
 | Player body (soldier, hands on the gun) | `player_body.cpp`, `flashlight.cpp` |
 | Character animation: skeleton + clips (ozz), motion matching, jumps, inertialisation, warps, foot / hand IK, weapon layers, levels of detail | `src/anim/` (library, tested by `tests/anim/`); asset `assets/character/soldier.qanim` cooked by `vibe_animcook` (`tools/anim/cook_main.cpp`); docs in `docs/animation/`; are every body's bones where its mesh is (overlay sheets, joint vs cross-section, hinges, seats): `vibe_skelaudit` (`tools/anim/skel_audit_main.cpp`) |
@@ -123,7 +124,10 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Loading screen, screenshots | `loader_screen.cpp`, `loader_early.cpp` (its own thread), `engine/load_progress.h`, `screenshot.cpp` |
 | Meshes kept small in RAM (cars, rocks), who holds the RAM | `engine/packed_mesh.h` (lossless, unpacked when used), `engine/big_alloc_log.cpp` (`VIBE_LOG_RAM_OWNERS`) |
 | Movie recorder (F6 record / continue, F7 pause / save -> `videos/*.mp4`) | `engine/video_rec.h` + `engine/video_rec.cpp` (readback ring, writer thread, ffmpeg child); the rules in `engine/video_rec_logic.h` (tests `[video_rec]`); the copy in `render/frame.cpp record_compose_and_ui`. "Movie recorder" below |
-| Voxel tower | `voxel.cpp`, `../voxel/` |
+| Voxel tower | `voxel.cpp`, `systems/voxel.h`, `../voxel/` |
+| The planet's charts (which flat coordinates the engine is in, entering another, going home) | `places/charts.cpp`, `systems/charts.h`; the arithmetic `engine/globe.h` |
+| The town's buses and stops as drawn | `vehicles/town_bus.cpp`; who drives them: `npc/npc_bus*.cpp` |
+| What a place's kit is made of (its groups' colours, textures, tiles, glow, by name) | `place_materials.h`, `places/place_materials.cpp` |
 
 ## Shaders
 
