@@ -187,6 +187,40 @@ void World::Impl::crowd_flee(Agent& a) {
             return;
         }
     }
+    // At the end of a site's links the only graph exit may lead
+    // straight back into the shooting. Try both flanks on its floor.
+    // Some worker sites use authored routes for their daily jobs
+    // but still ship a navigation mesh for emergency movement.
+    const bool site_mesh=nav && a.role!=Hiker && a.role!=Commuter &&
+        ((a.zone<64 && ((nav_zones>>a.zone)&1u)) ||
+         std::find(worker_zones.begin(),worker_zones.end(),a.zone)!=worker_zones.end());
+    auto by_mesh=[&] {
+        auto open=[&](glm::vec3 from,glm::vec3 to) {
+            for (const auto& area:no_walk)
+                if (area.crosses(p,escape::flat(to))) return false;
+            return nav->raycast_walkable(from,to) && (!solid || !solid(to,kBody));
+        };
+        if (!retry && escape::site_exit(plan,a.pos,escape_rays,open,shelter,a.safe)) {
+            a.nav_pts.push_back(a.safe);
+            a.route.clear();
+            return true;
+        }
+        // A bench can be just outside the walkable mesh. Ask the same
+        // path service used for work trips to get out through the aisle.
+        float best=-1e9f;
+        for (const auto& node:nodes) {
+            if (node.zone!=a.zone) continue;
+            const auto q=escape::flat(node.p);
+            const float d=glm::distance(q,p);
+            if (d<8.f || d>45.f || plan.exposure(p,q)>std::min(5.f,.14f*plan.initial)) continue;
+            const float score=plan.score(q,q-p,d)+.42f*d;
+            if (score>best) { best=score; a.safe=node.p; }
+        }
+        if (best<=-1e9f) return false;
+        a.nav_req=nav->request_path(a.pos,a.safe,kBody);
+        a.route.clear();
+        return true;
+    };
     if (here>=0 && glm::distance(escape::flat(nodes[here].p),p)<12.f) {
         if (flee_heard_step!=steps || flee_heard_from!=a.threat || flee_heard.size()!=nodes.size()) {
             flee_heard.assign(nodes.size(),-1.f);
@@ -197,41 +231,9 @@ void World::Impl::crowd_flee(Agent& a) {
             if (value<0) value=shelter(nodes[i].p);
             return std::max(0.f,value);
         },blocked);
-        // At the end of a site's links the only graph exit may lead
-        // straight back into the shooting. Try both flanks on its floor.
-        // Some worker sites use authored routes for their daily jobs
-        // but still ship a navigation mesh for emergency movement.
-        const bool site_mesh=(a.zone<64 && ((nav_zones>>a.zone)&1u)) ||
-            std::find(worker_zones.begin(),worker_zones.end(),a.zone)!=worker_zones.end();
-        if (nav && site_mesh && a.role!=Hiker && a.role!=Commuter &&
-            (a.route.empty() || plan.exposure(p,escape::flat(nodes[here].p))>1.5f)) {
-            auto open=[&](glm::vec3 from,glm::vec3 to) {
-                for (const auto& area:no_walk)
-                    if (area.crosses(p,escape::flat(to))) return false;
-                return nav->raycast_walkable(from,to) && (!solid || !solid(to,kBody));
-            };
-            if (!retry && escape::site_exit(plan,a.pos,escape_rays,open,shelter,a.safe)) {
-                a.nav_pts.push_back(a.safe);
-                a.route.clear();
-                return;
-            }
-            // A bench can be just outside the walkable mesh. Ask the same
-            // path service used for work trips to get out through the aisle.
-            float best=-1e9f;
-            for (const auto& node:nodes) {
-                if (node.zone!=a.zone) continue;
-                const auto q=escape::flat(node.p);
-                const float d=glm::distance(q,p);
-                if (d<8.f || d>45.f || plan.exposure(p,q)>std::min(5.f,.14f*plan.initial)) continue;
-                const float score=plan.score(q,q-p,d)+.42f*d;
-                if (score>best) { best=score; a.safe=node.p; }
-            }
-            if (best>-1e9f) {
-                a.nav_req=nav->request_path(a.pos,a.safe,kBody);
-                a.route.clear();
-                return;
-            }
-        }
+        // (a fence or a wall between him and the first node: the graph would lead him through it)
+        auto fenced=[&]{ return nav->meshed(a.pos) && nav->meshed(nodes[here].p) && !nav->raycast_walkable(a.pos,nodes[here].p); };
+        if (site_mesh && (a.route.empty() || plan.exposure(p,escape::flat(nodes[here].p))>1.5f || fenced()) && by_mesh()) return;
         if (a.route.empty()) return;
         a.safe=nodes[a.route.front()].p;
         // A walker already partway along the chosen link should not first
@@ -243,6 +245,8 @@ void World::Impl::crowd_flee(Agent& a) {
             a.route.push_back(here);
         return;
     }
+    // (inside a site but far from its nodes, as on a fenced court: over its floor, not in a line over open ground)
+    if (site_mesh && nav->meshed(a.pos) && by_mesh()) return;
     if (!ground_h) return;
     float best=-1e9f;
     // Open ground has no links. Try both flanks, checking land and

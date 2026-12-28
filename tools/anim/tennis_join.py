@@ -13,7 +13,7 @@ from scipy.spatial.transform import Rotation as Ro, Slerp
 from scipy.ndimage import gaussian_filter1d, minimum_filter1d, maximum_filter1d
 ap = argparse.ArgumentParser(); ap.add_argument('--kimodo', required=True); ap.add_argument('--takes', default=''); ap.add_argument('--ready', required=True)
 ap.add_argument('--make-ready', default='', help='<take of `kimodo_tennis.py --only ready`>:<frame>: write that pose, in the air of a small hop, as the joining pose --ready')
-ap.add_argument('--real', default='', help='npz with the recorded forehands (tennis_real.py)'); ap.add_argument('--score', action='store_true'); ap.add_argument('--use', default=''); ap.add_argument('--out', default='')
+ap.add_argument('--real', default='', help='npz with the recorded strokes (tennis_real.py)'); ap.add_argument('--score', action='store_true'); ap.add_argument('--use', default=''); ap.add_argument('--out', default='')
 FINGERS = [a + b for a, bs in (('Thumb', '123E'), ('Index', '1234E'), ('Middle', '1234E'), ('Ring', '1234E'), ('Pinky', '1234E')) for b in bs]
 SIDE = lambda s: [s + n for n in ('Shoulder', 'Arm', 'ForeArm', 'Hand')] + [s + 'Hand' + f.replace('E', 'End') for f in FINGERS]
 N = ['Hips', 'Spine1', 'Spine2', 'Chest', 'Neck1', 'Neck2', 'Head', 'HeadEnd', 'Jaw', 'LeftEye', 'RightEye'] + SIDE('Left') + SIDE('Right') + [s + n for s in ('Left', 'Right') for n in ('Leg', 'Shin', 'Foot', 'ToeBase', 'ToeEnd')]
@@ -69,6 +69,15 @@ def arm_to(c, f, P, right, target, R, pole):
 def about(R, x):
     """the turn of each rotation about its own axis x, -180 .. 180"""
     q = Ro.from_matrix(R).as_quat(); return (2 * np.arctan2(q[:, :3] @ x, q[:, 3]) + np.pi) % (2 * np.pi) - np.pi
+def forearm(want, most):
+    """the turns nearest to the wanted ones (a loop, radians) that a forearm can make: inside +-most, no more than 30 degrees from one picture to the next. Clipped alone, a turn that passes
+    behind the range jumped from its one end to the other in a single picture"""
+    s = np.radians(np.arange(-np.degrees(most), np.degrees(most) + 1, 5)); n = len(want); w = np.concatenate([want] * 3); step = np.abs(np.arange(len(s))[:, None] - np.arange(len(s)))
+    move = np.where(step > 6, 1e9, .004 * step ** 2); cost = np.zeros(len(s)); back = np.zeros((len(w), len(s)), int)
+    for t, a in enumerate(w): q = cost[None] + move; back[t] = q.argmin(1); cost = q.min(1) + 1 - np.cos(s - a)
+    way = np.zeros(len(w), int); way[-1] = cost.argmin()
+    for t in range(len(w) - 1, 0, -1): way[t - 1] = back[t, way[t]]
+    return s[way[n:2 * n]]
 def pronate(c):
     """arms as an arm is built: the upper arm rolled so that the elbow is a hinge, a hand's turn about the forearm mostly the forearm's own (the radius goes round), the rest the wrist's"""
     P = c.fk(); T = len(P)
@@ -80,10 +89,10 @@ def pronate(c):
         for t in range(T):
             u = K.unit(P[t, E] - P[t, S]); c.r[t, S] = Ro.from_rotvec(u * roll[t]).as_matrix() @ c.r[t, S]; l = K.unit(P[t, W] - P[t, E]); c.r[t, E] = shortest(c.r[t, S] @ x, l) @ c.r[t, S]
         # (from the palm down in front of him: a right hand goes a half turn round to palm up, and a little the other way)
-        mid, most = np.radians(-57 * side), np.radians(117); wrap = lambda: (about(c.r[:, E].transpose(0, 2, 1) @ c.r[:, W], x) - mid + np.pi) % (2 * np.pi) - np.pi
+        mid, most = np.radians(-23 * side), np.radians(117); wrap = lambda: (about(c.r[:, E].transpose(0, 2, 1) @ c.r[:, W], x) - mid + np.pi) % (2 * np.pi) - np.pi
         over = lambda a, m: np.sign(a) * np.maximum(np.abs(a) - m, 0); more = gaussian_filter1d(over(wrap(), np.radians(80)) * (1 - np.clip(wt / .004, 0, 1)), 1.0, mode='wrap')      # (a straight arm turns in the shoulder too)
         for t in range(T): l = K.unit(P[t, W] - P[t, E]); c.r[t, S] = c.r[t, S] @ Ro.from_rotvec(more[t] * x).as_matrix(); c.r[t, E] = shortest(c.r[t, S] @ x, l) @ c.r[t, S]
-        tw = wrap(); lim = np.clip(tw, -most, most); mask = gaussian_filter1d(maximum_filter1d((np.abs(tw) > most).astype(float), 9, mode='wrap'), 1.5, mode='wrap'); lim += (gaussian_filter1d(lim, 2.0, mode='wrap') - lim) * mask
+        tw = wrap(); can = forearm(tw, most); mask = gaussian_filter1d(maximum_filter1d((np.abs(can - tw) > np.radians(8)).astype(float), 5, mode='wrap'), 1.5, mode='wrap'); lim = tw + (gaussian_filter1d(can, 1.0, mode='wrap') - tw) * np.clip(mask * 1.6, 0, 1)
         print('   hand about the forearm', 'right' if side < 0 else 'left', np.degrees(np.percentile(tw + mid, [0, 5, 50, 95, 100])).round(), 'over', [int(t) for t in np.where(np.abs(tw) > most)[0]])
         turn = np.einsum('tij,tjk,tlk->til', c.r[:, E], Ro.from_rotvec(np.outer(lim - tw, x)).as_matrix(), c.r[:, E])
         c.r[:, W:W + 24] = turn[:, None] @ c.r[:, W:W + 24]; tw = lim + mid
@@ -187,10 +196,11 @@ def bump(d, a0, a1, b0, b1):      # 0 before a0, 1 from a1 to b0, 0 after b1
 def grip_at(name, f):
     """how far the hand is round the handle (degrees): the stroke's own, neutral at both ends (npc tennis_pose.h grip)"""
     n = sum(K.TAKES[name]['frames']); return K.STROKES[K.TAKES[name]['stroke']]['grip'] * bump(f, 0, 12, n - 12, n)
-def on_racket(kind, d):
+def on_racket(kind, d, real=False):
     """the left hand on the racket: how much, and how far up the handle (tennis_pose.h left_hold)"""
     if kind == 'backhand': return 1.0, .27 - .16 * bump(d, -30, -18, 15, 25)
     off, on = dict(topspin=(-24, 24), drive=(-24, 24), slice=(-9, 22), volley_f=(-18, 12), volley_b=(-7, 13), smash=(-24, 20), serve=(-110, 24)).get(kind)
+    if real and kind == 'slice': return 1 - bump(d, -9, -1, 22, 35), .27      # (players let go as the racket comes down, and that arm comes back from far behind)
     return 1 - bump(d, off - 5, off + 3, on - 2, on + 7), .27
 WRIST = 58.0
 def lay(c, name, k0):
@@ -206,15 +216,20 @@ def lay(c, name, k0):
         for n, u in (('Spine1', .35), ('Spine2', .7)): c.r[t, I[n]] = slerp1(c.r[t, I[n]], slerp1(c.r[t, 0], c.r[t, I['Chest']], u), w)
         P = c.fk(t, t + 1)[0]; lean = Ro.from_rotvec(Ro.from_matrix(shortest(P[I['Neck1']] - P[0], p[j['Neck1']] - p[0])).as_rotvec() * w).as_matrix()
         for n in ('Spine1', 'Spine2', 'Chest'): c.r[t, I[n]] = lean @ c.r[t, I[n]]
+        body = w
         for side, right in (('Left', False), ('Right', True)):
+            w = body if right else min(body, bump(d, d0, d0 + 7, d1 - 14, d1))      # (the free arm goes back to the generated one in half a second: they may be far apart)
             sh, a, e, h = (I[side + n] for n in ('Shoulder', 'Arm', 'ForeArm', 'Hand')); P = c.fk(t, t + 1)[0]
             c.r[t, sh] = Ro.from_rotvec(Ro.from_matrix(shortest(P[a] - P[sh], p[j[side + 'Arm']] - P[sh])).as_rotvec() * w).as_matrix() @ c.r[t, sh]; P = c.fk(t, t + 1)[0]
             s_, e_, h_ = (p[j[side + n]] for n in ('Arm', 'ForeArm', 'Hand')); q = K.unit(h_ - s_); bend = e_ - s_; bend = bend - q * (bend @ q)
             q0 = K.unit(keep[h] - keep[a]); b0 = keep[e] - keep[a]; b0 = b0 - q0 * (b0 @ q0); R = c.r[t, h]
-            R = slerp1(R, K.real_hand(name, d), w) if right else shortest(R @ K.hand_frame(False)[0], K.unit(R @ K.hand_frame(False)[0] * (1 - w) + K.unit(h_ - e_) * w)) @ R
+            if right: R = slerp1(R, K.real_hand(name, d), w)
+            else:      # (the free hand goes with its forearm, straight on where the arm is the recorded one)
+                was_, fore = K.unit(keep[h] - keep[e]), K.unit(K.unit(keep[h] - keep[e]) * (1 - w) + K.unit(h_ - e_) * w); R = shortest(was_, fore) @ R; f1 = R @ K.hand_frame(False)[0]; R = shortest(f1, K.unit(f1 * (1 - w) + fore * w)) @ R
             arm_to(c, t, P, right, P[a] + (keep[h] - keep[a]) * (1 - w) + (h_ - s_) * w, R, K.unit(b0 * (1 - w) + bend * w + 1e-6))
+        w = body
         # the eyes: on the ball from the turn to the blow, on its place a moment longer, then after it; no further round than a neck goes
-        P = c.fk(t, t + 1)[0]; ch = c.r[t, I['Chest']]; b = ball_at(name); far = b + [0, .5, 9.0]; see = b if 0 <= d <= 3 else b + (far - b) * min(1, (-d if d < 0 else d - 3) / 9)
+        P = c.fk(t, t + 1)[0]; ch = c.r[t, I['Chest']]; b = ball_at(name); far = b + [0, .5, 9.0]; early = 24 if K.REAL[name][:2] == 'up' else 0; see = b if -early <= d <= 3 else b + (far - b) * min(1, (-d - early if d < 0 else d - 3) / 9)
         f, fc = K.unit(see - P[I['Head']]), K.unit(ch[:, 2] + .25 * hips[:, 2]); a = np.arccos(np.clip(f @ fc, -1, 1)); f = shortest(fc, f) if a > 1e-3 else np.eye(3); f = Ro.from_rotvec(Ro.from_matrix(f).as_rotvec() * min(1, np.radians(68) / max(a, 1e-3))).as_matrix() @ fc
         look = basis(np.cross([0, 1.0, 0], f) + .25 * ch[:, 0], np.cross(f, np.cross([0, 1.0, 0], f))); at_, now = I['Head'], c.r[t, I['Head']].copy(); turn = slerp1(now, look, w) @ now.T
         for n in ('Head', 'HeadEnd', 'Jaw', 'LeftEye', 'RightEye'): c.r[t, I[n]] = turn @ c.r[t, I[n]]
@@ -226,6 +241,14 @@ def lay(c, name, k0):
             two_bones(c, t, P, hip, knee, ank, keep[ank] + (g - keep[ank]) * wl, K.unit(b0 * (1 - wl) + bend * wl + 1e-6), .3)
             turn = Ro.from_rotvec(Ro.from_matrix(shortest(foot @ c.off[toe], p[j[side + 'ToeBase']] - g)).as_rotvec() * wl).as_matrix()
             for n in (ank, toe, toe + 1): c.r[t, n] = turn @ (foot if n == ank else c.r[t, n])
+def bend(c, P, W, E):
+    """a wrist inside what a wrist does: past WRIST degrees off the forearm's line only a quarter of the rest is kept"""
+    T = len(P); f1 = K.hand_frame(W == RW)[0]; fix = np.zeros((T, 3))
+    for t in range(T):
+        a = K.unit(P[t, W] - P[t, E]); b = c.r[t, W] @ f1; ang = np.degrees(np.arccos(np.clip(a @ b, -1, 1)))
+        if ang > WRIST: fix[t] = K.unit(np.cross(b, a)) * np.radians((ang - WRIST) * .75)
+    fix = gaussian_filter1d(fix, 1.0, axis=0, mode='nearest')
+    for t in range(T): c.r[t, W:W + 24] = Ro.from_rotvec(fix[t]).as_matrix() @ c.r[t, W:W + 24]
 def finish(name, f, rp, rr):
     z = np.load(f); c = Clip(z['p'].astype(float), z['r']); T = len(c.root); kind = K.TAKES[name]['stroke']; k0 = contact(name); s = K.STROKES[kind]
     d = np.arange(T) - k0
@@ -238,16 +261,9 @@ def finish(name, f, rp, rr):
         turn = np.stack([slerp1(a, b, w) for a, b, w in zip(slow, fast, keep[:, 0] if arm else np.zeros(T))])
         if j in (RW, LW): d_ = turn @ c.r[:, j].transpose(0, 2, 1); c.r[:, j:j + 24] = d_[:, None] @ c.r[:, j:j + 24]
         else: c.r[:, j] = turn
-    # the wrists inside what a wrist does: past WRIST degrees off the forearm's line only a third of the rest is kept
     if K.real(name) is not None: lay(c, name, k0)
     P = c.fk()
-    for W, E in ((RW, RE), (LW, LE)):
-        f1 = K.hand_frame(W == RW)[0]; fix = np.zeros((T, 3))
-        for t in range(T):
-            a = K.unit(P[t, W] - P[t, E]); b = c.r[t, W] @ f1; ang = np.degrees(np.arccos(np.clip(a @ b, -1, 1)))
-            if ang > WRIST: fix[t] = K.unit(np.cross(b, a)) * np.radians((ang - WRIST) * .75)
-        fix = gaussian_filter1d(fix, 1.0, axis=0, mode='nearest')
-        for t in range(T): c.r[t, W:W + 24] = Ro.from_rotvec(fix[t]).as_matrix() @ c.r[t, W:W + 24]
+    for W, E in ((RW, RE), (LW, LE)): bend(c, P, W, E)
     # both ends into the shared split step
     for t in range(9):
         w = (lambda u: u * u * (3 - 2 * u))(1 - t / 9)
@@ -272,7 +288,7 @@ def finish(name, f, rp, rr):
     P = c.fk(); lf1, _, ln = K.hand_frame(False); goal, turned = P[:, LW].copy(), c.r[:, LW].copy()
     holds = []
     for t in range(T):
-        w, up = on_racket(kind, d[t]); g, ax, fc = racket(c.r[t], P[t], grip_at(name, t)); hold = g + ax * up
+        w, up = on_racket(kind, d[t], K.real(name) is not None); g, ax, fc = racket(c.r[t], P[t], grip_at(name, t)); hold = g + ax * up
         # (not while the racket is wrapped round the shoulder: the hand would go through the chest)
         at = c.r[t, I['Chest']].T @ (hold - P[t, LS]); holds.append((w * bump(at[2], .10, .24, 9, 10) * bump(np.linalg.norm(at), .20, .30, 9, 10), ax, hold))
     weight = np.array([h[0] for h in holds]); weight = np.minimum(gaussian_filter1d(minimum_filter1d(weight, 5), 2.0, mode='nearest'), 1)
@@ -281,8 +297,12 @@ def finish(name, f, rp, rr):
         cur = c.r[t, LW]; R = shortest(cur @ lf1, q) @ cur; turned[t] = slerp1(cur, R, w); goal[t] += (hold - R @ (K.PALM * lf1 + K.BACK * ln) - P[t, LW]) * w
     goal = P[:, LW] + gaussian_filter1d(goal - P[:, LW], 1.2, axis=0, mode='nearest')      # (no nearer to the shoulder than a hand comes)
     for t in range(T): v = goal[t] - P[t, LS]; l = np.linalg.norm(v); goal[t] += v / l * max(0, .30 - l) * .85
+    if kind == 'serve':      # (the ball lies in a hand that everybody can bring there: with the arm straight a short player's stayed 10 cm behind it. Straight from the toss on, npc/sports.h release)
+        arm = np.linalg.norm(P[0, LE] - P[0, LS]) + np.linalg.norm(P[0, LW] - P[0, LE])
+        for t in range(T): v = goal[t] - P[t, LS]; l = np.linalg.norm(v); goal[t] -= v / l * max(0, l - .885 * arm) * (1 - bump(d[t], -32, -25, 999, 1000))
     pole = poles(c, P, False, goal)
     for t in range(T): arm_to(c, t, P[t], False, goal[t], turned[t], pole[t])
+    bend(c, c.fk(), LW, LE)      # (an arm on its way to the handle or away from it has turned under its hand)
     return c, np.linalg.norm(go), np.degrees(np.linalg.norm(turn))
 SK30 = ['Hips', 'Spine1', 'Spine2', 'Chest', 'Neck1', 'Neck2', 'Head', 'Jaw', 'LeftEye', 'RightEye', 'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand', 'LeftHandThumbEnd', 'LeftHandMiddleEnd', 'RightShoulder', 'RightArm', 'RightForeArm',
         'RightHand', 'RightHandThumbEnd', 'RightHandMiddleEnd', 'LeftLeg', 'LeftShin', 'LeftFoot', 'LeftToeBase', 'RightLeg', 'RightShin', 'RightFoot', 'RightToeBase']

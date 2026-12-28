@@ -185,6 +185,12 @@ contacts into the time the first court takes for eight. Use `interval(style)`
 for the spacing. The two flight arcs meet at a bounce unless the player
 intercepts the ball in the air.
 
+Somebody frightened off the courts (a shot, a gun near him: `npc/unease.h`) runs over the site's
+navmesh and comes back the same way, through the gate at the net (`npc_people.cpp` step_person,
+`npc_crowd.cpp` crowd_flee `by_mesh`). Before 2026-12-28 both went in a straight line through the
+fence. `VIBE_NO_UNEASE=1` keeps the players at it when a test camera stands beside them: the test
+player carries a gun.
+
 Players split-step on the opponent's hit and plant before their own. Since 2026-12-25 each
 of the six is a clip of its own, 12 s long ([how they are made](../animation/actions.md)). The
 way they run, the places where the strings meet the ball and the server's hand under it are
