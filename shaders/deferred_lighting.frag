@@ -506,6 +506,13 @@ float plant_pcf(vec2 uv, int layer, float receiver) {
     return sum;
 }
 
+// How far inside the small casters' map a point is, as a share of its width: the nearest side, or the nearest end of its depth (120 m
+// to the width's 64: clutter_shadow.cpp) - a shadow that ends where the map ends has faded out by then, whichever way that is.
+float plant_map_edge(vec2 uv, float z) {
+    vec2 a = min(uv, 1.0 - uv);
+    return min(min(a.x, a.y), min(z, 1.0 - z) * 1.875);
+}
+
 float plant_cascades(vec3 lc, vec2 bias) {
     vec2 n = lc.xy * 4.0;
     float r = max(abs(n.x),abs(n.y));
@@ -921,8 +928,8 @@ void dl_main(ivec2 frag, float z_buf) {
                 lc.z > 0.0 && lc.z < 1.0) {
                 float occ = plant_cascades(lc.xyz, vec2(0.00025, 0.0004));
                 // Fade out toward the map edge.
-                float edge = min(min(luv.x, luv.y), min(1.0 - luv.x, 1.0 - luv.y));
-                occ *= smoothstep(0.0, 0.08, edge) * clamp(scene.rt_params.w, 0.0, 1.0);
+                float edge = plant_map_edge(luv, lc.z);
+                occ *= smoothstep(0.0, 0.14, edge) * clamp(scene.rt_params.w, 0.0, 1.0);
                 // (2026-12-11, THE LOW SUN: under ~4 degrees the small casters' map is faded out, gone at 2.6 - the rule the ground's
                 //  own blade shadows keep (grass_blade_shadow: none under L.y 0.05). A turf blade's shadow then runs 20 times its
                 //  height along the ground, far past what a 16 m map of centimetre blades resolves: the intro's road at a 2.6
@@ -946,8 +953,8 @@ void dl_main(ivec2 frag, float z_buf) {
             if (all(greaterThan(luv, vec2(0.002))) && all(lessThan(luv, vec2(0.998))) &&
                 lc.z > 0.0 && lc.z < 1.0) {
                 float occ = plant_cascades(lc.xyz, vec2(0.0005, 0.0010));
-                float edge = min(min(luv.x, luv.y), min(1.0 - luv.x, 1.0 - luv.y));
-                occ *= smoothstep(0.0, 0.08, edge) * clamp(scene.rt_params.w, 0.0, 1.0) * smoothstep(0.045, 0.075, L.y);      // (the low sun: above)
+                float edge = plant_map_edge(luv, lc.z);
+                occ *= smoothstep(0.0, 0.14, edge) * clamp(scene.rt_params.w, 0.0, 1.0) * smoothstep(0.045, 0.075, L.y);      // (the low sun: above)
                 shadow = max(shadow, occ * 0.85);
             }
         }

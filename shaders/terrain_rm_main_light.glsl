@@ -63,8 +63,9 @@
             float occ = (nr > 0.80) ? clutterOcc(luv, 0, lc.z - 0.0004) : 0.0;
             if (nr < 0.97)
                 occ = mix(clutterOcc(nndc * 0.5 + 0.5, 1, lc.z - 0.00025), occ, smoothstep(0.80, 0.97, nr));
-            float edge = min(min(luv.x, luv.y), min(1.0 - luv.x, 1.0 - luv.y));
-            occ *= smoothstep(0.0, 0.08, edge) * 0.85 * smoothstep(0.045, 0.075, sunDir.y);      // (the low sun: deferred_lighting.frag, the small casters' map)
+            vec2 ev = min(luv, 1.0 - luv);
+            float edge = min(min(ev.x, ev.y), min(lc.z, 1.0 - lc.z) * 1.875);      // (deferred_lighting.frag plant_map_edge)
+            occ *= smoothstep(0.0, 0.14, edge) * 0.85 * smoothstep(0.045, 0.075, sunDir.y);      // (the low sun: deferred_lighting.frag, the small casters' map)
             self_shadow = sl_shadow_union(self_shadow, occ);
         }
     }

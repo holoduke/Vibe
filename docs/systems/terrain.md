@@ -1726,6 +1726,14 @@ have enough variation and its part of the procedural world".
   down to the lowest ground under its rim, as long as some of it still shows uphill.
 - **A knee-high rock's top is bare** (`cube_main_surfaces.glsl`, "tops wear the real ground"): the soil that lies on a formation's ledges made
   a bowl of mud of a small boulder. Pebbles close by throw their own shadow (`contact_shadow.glsl` `stone_sun`: ten still steps, no grain).
+- **A shadow comes in slowly, never at once** (2026-12-28; found by film: tools/video/capture.sh, then each frame laid on the next with the camera's
+  move taken out - a change of the whole picture is blind to one stone). Two causes:
+  - A boulder came into the ray scene whole when it looked big enough. Its shape there now grows from its foot, inside the drawn rock
+    (`rock_lod.h` `traced_share`, `objects.cpp` `near_rt`), in steps of 2 m of way, and the scene is built again when that list changes
+    (`objects_rt_revision`; it used to wait for something else to move).
+  - The two shadow pictures of the small things (`clutter_shadow.cpp`) are squares seen from the sun: on the ground they reach further along
+    the sun's way than across it. What stands in them was cut at a circle round the eye. Now nothing is cut inside the picture
+    (`tuft_shadow.vert` `outside`), and the ground fades the shadow over the last 9 m before its edge, in depth too (`plant_map_edge`).
 - **The boulders in the water** (the home river's and stream's, which are solid and part the current) are records of the same kind laid
   by the CPU (`scatter.cpp`, `scatter_draw_boulders`), drawn with the same meshes and shaders.
 - **Finer meshes**: 3072 / 768 / 192 / 18 triangles by size on screen (64, 20, 5.8 px: the outline moves by less than a pixel at a change, tests `[stone_carpet]`; every level the same volume).

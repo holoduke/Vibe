@@ -120,6 +120,25 @@ TEST_CASE("rock blend thresholds follow the shared mesh picker across budgets an
     }
 }
 
+TEST_CASE("a rock's shadow grows in as one walks up to it", "[rock_rule]") {
+    using namespace vibe::rock_lod;
+    for (float r : { 0.12f, 0.3f, 0.6f, 0.9f, 1.5f, 3.0f })
+        for (float least : { kTracedLook, 0.02f, 0.05f }) {
+            const auto share = [&](float d) { return r / d > least || d < kTracedNear ? traced_share(r / d, d, least) : 0.0f; };
+            float was = 0.0f, most = 0.0f;
+            for (float d = 320.0f; d > 1.0f; d -= kTracedStep) {      // (the list is made again every kTracedStep metres)
+                const float s = share(d);
+                CHECK(s >= was - 1e-4f);
+                most = std::max(most, s - was);
+                was = s;
+            }
+            INFO("radius " << r << " m, least look " << least << ": the largest step " << most);
+            CHECK(was == 1.0f);
+            CHECK(most < 0.36f);
+        }
+    CHECK(traced_share(0.0182f, 200.0f, kTracedLook) == 1.0f);      // (whole where it used to come in)
+}
+
 TEST_CASE("streamed rock silhouettes arrive gradually before the cell boundary", "[rock_rule]") {
     using namespace vibe::rock_lod;
     // The projected radius and the physical distance each close the

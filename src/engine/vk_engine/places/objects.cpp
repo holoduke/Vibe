@@ -111,6 +111,7 @@ struct VulkanEngine::ObjectsState {
     uint64_t draw_frame = ~0ull;
     std::vector<ObjDraw> near_rt;                 // the ray-traced ones (objects_poll)
     glm::vec3 near_eye{1e9f};
+    uint32_t near_rev = 0;                        // near_rt was made anew (rt.cpp: the ray scene is built again)
     uint64_t changed = 0, near_changed = ~0ull;   // the fields' contents changed / what the near lists were made from
     // VIBE_LOG_OBJECTS
     double vis_us = 0.0;
@@ -813,14 +814,14 @@ void PropsSys::objects_poll() {
             }
         }
     }
-    // The near lists, when the eye has moved 6 m or the cells changed: the ray-traced set by how big
-    // each looks (radius / distance), the solid ones' boxes within 60 m.
-    if (O.near_changed == O.changed && glm::distance(eye, O.near_eye) < 6.0f) return;
+    // The near lists, when the eye has moved 2 m or the cells changed: the ray-traced set by how big
+    // each looks (radius / distance), each growing in (rock_lod.h traced_share), the solid ones' boxes within 60 m.
+    if (O.near_changed == O.changed && glm::distance(eye, O.near_eye) < rock_lod::kTracedStep) return;
     O.near_changed = O.changed;
     O.near_eye = eye;
-    constexpr float kRtReach = 320.0f, kRtLook = 0.018f, kColReach = 60.0f;
+    constexpr float kRtReach = 320.0f, kColReach = 60.0f;
     constexpr size_t kRtMax = 3000;
-    struct Cand { float pr; const objf::Inst* I; };
+    struct Cand { float pr, d; const objf::Inst* I; };
     static std::vector<Cand> cand;
     cand.clear();
     eng.obj_cols_.clear();
@@ -832,7 +833,7 @@ void PropsSys::objects_poll() {
                 const objf::Kind& K = O.kinfo[I.kind];
                 const float d = std::max(glm::distance(eye, I.pos + K.centre * I.scale), 1.0f);
                 const float pr = K.radius * I.scale / d;
-                if (pr > kRtLook || d < 25.0f) cand.push_back({ pr, &I });
+                if (pr > rock_lod::kTracedLook || d < rock_lod::kTracedNear) cand.push_back({ pr, d, &I });
                 if (d < kColReach && O.kinds[I.kind].collide) {
                     collision::AABB a;
                     inst_box(I, O.kinds[I.kind].lo, O.kinds[I.kind].hi, a.min, a.max);
@@ -840,26 +841,35 @@ void PropsSys::objects_poll() {
                 }
             }
         }
+    float least = 1.0f;      // (the smallest look that is held)
     if (cand.size() > kRtMax) {
         std::nth_element(cand.begin(), cand.begin() + ptrdiff_t(kRtMax), cand.end(), [](const Cand& a, const Cand& b) { return a.pr > b.pr; });
         cand.resize(kRtMax);
-    }
+        for (const Cand& c : cand) if (c.d >= rock_lod::kTracedNear) least = std::min(least, c.pr);
+    } else least = rock_lod::kTracedLook;
     O.near_rt.clear();
+    ++O.near_rev;
     for (const Cand& c : cand) {
         const ObjectsState::Kind& K = O.kinds[c.I->kind];
-        const glm::mat4 xf = inst_matrix(*c.I);
+        const float share = rock_lod::traced_share(c.pr, c.d, least);
+        if (share < 0.02f) continue;
+        objf::Inst grown = *c.I;
+        grown.scale *= share;
+        const glm::mat4 xf = inst_matrix(grown);
         for (size_t p = 0; p < K.parts.size(); ++p) {
             if (K.parts[p].show_m < 0.0f) continue;       // (a far shape is not what casts the shadow near)
             ObjDraw d;
             d.proto = &K.parts[p];
             d.consts = nullptr;
             d.xf = xf;
-            inst_box(*c.I, K.info[p].lo, K.info[p].hi, d.lo, d.hi);
+            inst_box(grown, K.info[p].lo, K.info[p].hi, d.lo, d.hi);
             d.lod = -1;
             O.near_rt.push_back(d);
         }
     }
 }
+
+uint32_t PropsSys::objects_rt_revision() const { return eng.objects_ ? eng.objects_->near_rev : 0u; }
 
 const std::vector<VulkanEngine::ObjDraw>& PropsSys::objects_near_rt() const {
     static const std::vector<ObjDraw> none;

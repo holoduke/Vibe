@@ -114,6 +114,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         for (const CastleMeshGpu* gp : parts) ph = ph * 0x100000001B3ULL ^ uint64_t(partblas::addr(*gp));      // (the compacted copy's once it took over: state/part_blas.h)
         sig = mix64(sig, ph);
     }
+    sig = mix64(sig, sys<PropsSys>().objects_rt_revision());      // (the rocks and object fields near the eye: which, and how far grown in)
     sig = mix64(sig, sys<CarSeatsSys>().jeep_signature());
     sig = mix64(sig, sys<AirfieldSys>().airfield_jet_signature());      // (the aircraft near the eye, as mesh parts: they move every frame - airfield.cpp)
     sig = mix64(sig, rt_.textures_enabled ? 1u : 0u);
