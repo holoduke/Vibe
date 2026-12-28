@@ -62,7 +62,7 @@ layout(set = 0, binding = 20) uniform sampler2D u_sun_horizon;   // far-mountain
 layout(set = 0, binding = 21) uniform sampler2D u_lawn_height;   // baked terrain height (blade roots)
 layout(set = 0, binding = 22) uniform sampler2D u_grass_mask;    // where the lawn grows
 #include "grass_blades.glsl"
-#include "ground_decals.glsl"   // deferred box decals with height-aware blending (binding 30: ground_fx.cpp)
+
 
 layout(set = 0, binding = 1) uniform RayScene {
     uvec2 sceneDeviceAddress, crownDeviceAddress, treeVertices, treeIndices;
@@ -571,8 +571,7 @@ void dl_main(ivec2 frag, float z_buf) {
     if ((int(scene.globe_info.w) & 1610612736) == 536870912 || lv_lit_pixel(material_id, albedo, z)) discard;
     // Most forward-lit surfaces already have their final colour. main()
     // still composites water over them after this early return.
-    if (scene.flash_pos.w <= 0.0 && material_id != 5 && !(material_id == 8 && gfx.dec.w > 0.5)
-            && (scene.lp_flags.x & kGiDbg) == 0) {
+    if (scene.flash_pos.w <= 0.0 && material_id != 5 && (scene.lp_flags.x & kGiDbg) == 0) {
         outColor = vec4(texelFetch(u_scene_color, frag, 0).rgb, 0.0);
         return;
     }
@@ -611,13 +610,6 @@ void dl_main(ivec2 frag, float z_buf) {
     // search, snow shelter rays and wet material work before returning
     // their HDR colour. The water overlay in main() still applies.
     if (!lv_lit_material(material_id) || dot(g0.rgb, vec3(1.0)) < 1e-4) {
-        vec3 gd_tint = vec3(1.0);
-        if (material_id == 8 && gfx.dec.w > 0.5) {
-            vec3 a8 = vec3(0.2), n8 = vec3(0.0, 1.0, 0.0);
-            float relief = texelFetch(u_gbuffer1, frag, 0).b;
-            float r8 = 0.9, h8 = relief > 0.69 ? clamp((relief - 0.7) / 0.3, 0.0, 1.0) : 0.3;
-            if (gfx_decals_apply(world_pos, ivec2(gl_FragCoord.xy), a8, n8, r8, h8) > 0.0) gd_tint = a8 / 0.2;
-        }
         // alpha 0 = geometry: carries exact sky COVERAGE through DLSS
         // (sky pixels keep 1, FX multiply it down to transmittance).
         // (pre-lit terrain / emissive: only the flashlight beam in front of it is added)
@@ -625,7 +617,7 @@ void dl_main(ivec2 frag, float z_buf) {
         float pre_d = length(pre_to);
         vec3 pre_beam = flashlight_beam(scene.camera_pos.xyz, pre_to / max(pre_d, 1e-3), pre_d,
                                         hash12(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 7.31, 3.7)));
-        vec3 pre_c = texelFetch(u_scene_color, frag, 0).rgb * gd_tint;
+        vec3 pre_c = texelFetch(u_scene_color, frag, 0).rgb;
         // A self-lit surface (5: the tower's window panes, lamps, a far card's windows) fades into the
         // same air as everything lit here (ground_haze, below). It had none: from a kilometre the
         // tower's panes kept their colour while its frames and the land round it were hazed - a
@@ -694,18 +686,7 @@ void dl_main(ivec2 frag, float z_buf) {
         cc_flake = float(cc_code & 31) / 31.0;
         roughness = material_id == 13 ? 0.32 : 0.5;
     }
-    // DECALS (ground_decals.glsl): moss, damp, dirt, oil, litter, cracks, mud, the gun's marks -
-    // projected onto what the G-buffer holds, the surface's high points poking through. On the
-    // raymarched ground the earlier pass-through branch already applied the tint.
-    if (gfx.dec.w > 0.5) {
-        if (cpaint) {      // (car paint: mud or dust on it dulls the coat as much as it roughens the paint)
-            float r0 = roughness;
-            gfx_decals_apply(world_pos, ivec2(gl_FragCoord.xy), albedo, N, roughness, 0.4);
-            cc_r = max(cc_r, cc_r + (roughness - r0) * 1.5);
-        } else if (material_id == 1 || material_id == 3 || material_id == 16) {
-            gfx_decals_apply(world_pos, ivec2(gl_FragCoord.xy), albedo, N, roughness, 0.2 + 0.55 * smoothstep(0.15, 0.7, dot(albedo, vec3(0.333))));      // (a mesh: the brighter faces of its stones stand out)
-        }
-    }
+    // (decals - moss, damp, dirt, oil, litter, mud, the gun's marks - are in the G-buffer already: gpu_decal_apply.comp)
     // Rain: wet surfaces are darker (water fills the pores, light is
     // trapped) and much smoother (a film of water). Mostly on faces the
     // rain can reach; leaves just get glossier.
@@ -2463,6 +2444,8 @@ void dl_main(ivec2 frag, float z_buf) {
         } else {
             n_shade = int(scene.lamp_info.y + 0.5);
         }
+        float faint_lamp = (material_id == 1 || road_mesh) && roughness > 0.35 && !foliage ? 0.004 * dot(sun_rad + 0.6 * ambient_combined, vec3(0.2126, 0.7152, 0.0722)) : 0.0;
+        int   vl_pk_keep = vl_ru_on ? vl_pk : -1;      // (the neighbour reuse asks whether its pick was seen)
         for (int s = 0; s < n_shade; ++s) {
             VlLight Lr;
             float wmul = 1.0;
@@ -2503,6 +2486,9 @@ void dl_main(ivec2 frag, float z_buf) {
             bool skin_band = material_id == 4 && (pndl_raw <= 0.04 ||
                              vl_ign(gl_FragCoord.xy, scene.rt_flags.w * 13, 37.0 + float(s) * 3.0) < 1.0 - smoothstep(0.04, 0.32, pndl_raw));
             if (pndl <= 0.0 && !(material_id == 4 && pndl_raw > -0.2)) continue;
+            // A LAMP BY DAY (2026-12-28): a room's or a sign's light that adds less than a two hundred and fiftieth to what the
+            // sun and the sky already give this dull surface changes no step of the picture: no shadow ray for it, no light.
+            if (faint_lamp > 0.0 && s != vl_pk_keep && dot(lc, vec3(0.2126, 0.7152, 0.0722)) * pndl * wmul < faint_lamp) continue;
             vec3 lpos = Lr.pos_reach.xyz;
             vec3 to = lpos - world_pos;
             float lamp_vis = 1.0;

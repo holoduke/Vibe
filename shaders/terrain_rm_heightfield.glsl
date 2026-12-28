@@ -524,7 +524,7 @@ vec3 rm_bed3_corner(vec2 p, float e, float ray_t, bool surf) {
 // places - the far normal, the snow's three slopes, the bed under the surf - and each was a copy of its own in the compiled
 // shader, 53 000 instructions a time. Now main says beforehand which this pixel wants (`want`, a bit each) and one loop works
 // them out: g_h3[n] is valid where g_h3_have has bit n. 0 the far normal, 1..3 snow_ground's rounds, 4 sw_terrain_band's bed.
-#if defined(VIBE_GROUND) && !defined(VIBE_GROUND_READ)
+#if (defined(VIBE_GROUND) && !defined(VIBE_GROUND_READ)) || defined(VIBE_BAKE)
 #define RM_H3_SHARED 1
 vec3 g_h3[5];
 int  g_h3_have = 0;
@@ -689,18 +689,9 @@ float rm_patch_height(vec2 wp, float t, bool lite) {
 }
 
 // The ground's normal at the patch mesh's own scale (its vertices' lite heights, a few metres apart
-// far off): what a pixel on a face the mesh cannot follow is shaded with (rm_patch_hit).
+// far off): what a pixel on a face the mesh cannot follow is shaded with. Worked out in rm_patch_hit's own loop: one copy of the height.
 float g_patch_steep = 0.0;
 vec3  g_patch_n = vec3(0.0, 1.0, 0.0);   // (that normal at the pixel, where g_patch_steep > 0: the hit pass works it out, its record hands it to the ground pass)
-vec3 rm_patch_coarse_n(vec2 p, float t) {
-    float e = clamp(t * 0.02, 0.4, 4.0);
-    vec4 h;
-    RM_ONE_COPY for (int i = 0; i < 4; ++i) {
-        vec2 o = i < 2 ? vec2(e, 0.0) : vec2(0.0, e);
-        h[i] = rm_patch_height((i & 1) == 0 ? p - o : p + o, t, true);
-    }
-    return normalize(vec3(h.x - h.y, 2.0 * e, h.z - h.w));
-}
 
 #ifndef VIBE_PATCH_VS
 // Steps the last raymarch() took (profiling view, VIBE_RM_SKIP bit 64).
@@ -1078,6 +1069,7 @@ vec2 rm_height_bounds(vec2 wp, float footprint) {
 }
 
 float g_far_from = 0.0;      // (how far from the eye the patches have shown the air to be empty: rm_distant_hit)
+vec3  g_far_mesh = vec3(-1.0, 0.0, 0.0);      // (rm_distant_hit's guess for raymarch_far to settle first: how far, a pixel's size there - 0: no guess -, what to answer if it does not settle: -1 the march)
 // The march for that: only used above 1 km, for rays the normal march
 // cannot reach. Looking down from the air there is nothing near the eye,
 // so this is a plain walk through the slab that holds the landscape.
@@ -1102,11 +1094,12 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
     int n_steps = (whole && ro.y <= maxH) || range ? 300 : 160;
     // ONE copy of the height in the code (2026-12-25: there were four, and the driver compiles each): a loop that asks for the
     // height at the next point, and what it does with it goes by `mode`. The same points in the same order as before.
-    const int kWalk = 0, kCross = 1, kDown = 2, kOut = 3;
+    const int kWalk = 0, kCross = 1, kDown = 2, kOut = 3, kMesh = 4;
     int   mode = kWalk, i = 0, k = 0, side = 0;
     float ta = 0.0, tb = 0.0, ha = 0.0, hb = 0.0, tq = t;
     bool  last = false;
-    RM_ONE_COPY for (int guard = 0; guard < 312; ++guard) {
+    if (g_far_mesh.y > 0.0) { mode = kMesh; tq = g_far_mesh.x; }
+    RM_ONE_COPY for (int guard = 0; guard < 315; ++guard) {
         if (mode == kWalk) {
             // The end of the range (the water plane, an object, the far limit): look AT it before
             // giving up. A stride may pass the ground and the end in one go - low land just above
@@ -1122,6 +1115,15 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
         vec3 p = ro + rd * tq;
         if (mode == kWalk && rd.y > 0.0 && p.y > maxH) return -1.0;
         float h = p.y - terrainM_lod(p.xz, tq);      // as much detail as a pixel resolves there: with all of it, the part finer than a pixel showed as ruled lines
+        if (mode == kMesh) {      // (the patches' own point, put on the formula: three rounds at most)
+            if (abs(h) < 0.28 * g_far_mesh.y) return tq;
+            tq += h / max(-rd.y, 0.15);
+            if (++k == 3 || tq <= 0.0 || tq > t_end || abs(tq - g_far_mesh.x) > min(30.0, g_far_mesh.y * 4.0)) {
+                if (g_far_mesh.z >= 0.0) return g_far_mesh.z;
+                mode = kWalk; k = 0;
+            }
+            continue;
+        }
         if (mode == kCross) {
             if (h > 0.0) { ta = tq; ha = h; if (side > 0) hb *= 0.5; side = k < 2 ? 0 : 1; }
             else         { tb = tq; hb = h; if (side < 0) ha *= 0.5; side = k < 2 ? 0 : -1; }
@@ -1221,7 +1223,9 @@ float rk_march_step(vec3 q, vec3 n_pl, vec4 site);
 // WHERE THAT MARCH MAY BEGIN (2026-12-23): it walked out from the eye (or from 1.4 km) for every pixel at the horizon and in the
 // low sky, through air the mesh had just shown to be empty - 1.8 of the hit pass's 2.4 ms in a view from 200 m up. No patch in
 // this pixel: no ground within the patches' reach. A patch further off: none much before it.
+// -> how far that is; -1: raymarch_far has to say (with g_far_mesh for its first guess where there is one).
 float rm_distant_hit(vec3 ro, vec3 rd, float limit, bool air) {
+    g_far_mesh = vec3(-1.0, 0.0, 0.0);
     if (scene.height_origin.z<1501.) return -1.;
     float z=texelFetch(u_patch_depth,ivec2(gl_FragCoord.xy),0).r;
     float t=z>0. ? (kPatchNear/z)/max(dot(vec3(pc.mvp[0][3],pc.mvp[1][3],pc.mvp[2][3]),rd),1e-4) : 1e9;
@@ -1237,17 +1241,8 @@ float rm_distant_hit(vec3 ro, vec3 rd, float limit, bool air) {
     // skims the land, or one the steps below do not settle, takes the mesh's own point (not at its outer rim: the skirt).
     float mesh_t = t>.95*scene.height_origin.z ? -1. : t;
     if (rd.y>-.025) return mesh_t;
-    float start=t;
-    g_rm_fp_only=true;
-    for (int i=0;i<3;++i) {
-        float err=p.y-terrainM_lod(p.xz,t);
-        if (abs(err)<.28*pixel) { g_rm_fp_only=false; return t; }
-        t+=err/max(-rd.y,.15);
-        if (t<=0. || t>limit || abs(t-start)>min(30.,pixel*4.)) break;
-        p=ro+t*rd;
-    }
-    g_rm_fp_only=false;
-    return mesh_t;
+    g_far_mesh=vec3(t,pixel,mesh_t);      // (settled there, in the march's loop: 2026-12-28, one copy of the height fewer)
+    return -1.;
 }
 float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
@@ -1274,24 +1269,34 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     g_patch_steep = 0.0;
     float hp = 0.0, shx = 0.0, shy = 0.0;
     vec2  sdx = vec2(0.0), sdy = vec2(0.0);
-    // (one copy of the height in the code: the first round is the pixel's own point, the others back out of a steep face)
-    RM_ONE_COPY for (int i = 0; i < 13; ++i) {
-        hp = rm_patch_height(p.xz, t, false);
-        if (i == 0) {
+    // (one copy of the height in the code: the first round is the pixel's own point; where the mesh is far off it, four round it at
+    //  the mesh's scale (`side`: g_patch_n); the others back out of a steep face)
+    int  i = 0, side = -1;
+    vec4 hs = vec4(0.0);
+    RM_ONE_COPY for (int n = 0; n < 17; ++n) {
+        bool sides = side >= 0 && side < 4;
+        float e = clamp(t * 0.02, 0.4, 4.0);
+        vec2  o = !sides ? vec2(0.0) : (side < 2 ? vec2(e, 0.0) : vec2(0.0, e)) * ((side & 1) == 0 ? -1.0 : 1.0);
+        float h = rm_patch_height(p.xz + o, t, sides);
+        if (sides) {
+            hs[side] = h;
+            if (++side < 4) continue;
+            g_patch_n = normalize(vec3(hs.x - hs.y, 2.0 * e, hs.z - hs.w));
+            g_patch_steep = smoothstep(0.3, 0.8, abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
+            if (g_patch_steep <= 0.0) break;
+        } else hp = h;
+        if (n == 0) {
             // (the ground's slope here from its neighbours on the screen: for the stones' march at the end)
             sdx = dFdx(p.xz); sdy = dFdy(p.xz);
             shx = dFdx(hp); shy = dFdy(hp);
-            float mis = abs(p.y - hp);
-            if (mis > 0.3) {
-                g_patch_n = rm_patch_coarse_n(p.xz, t);
-                g_patch_steep = smoothstep(0.3, 0.8, mis) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
-            }
-            if (g_patch_steep <= 0.0) break;
+            if (abs(p.y - hp) <= 0.3) break;
+            side = 0;
+            continue;
         }
         // (out of the formula's ground, back along the ray: a point inside it read as buried - black
         //  under the occlusion and the light it gathers. Only the position: its normal and material
         //  stay the mesh's, so the face's own relief does not come back as stripes.)
-        if (i == 12 || p.y >= hp + 0.05) return t;
+        if (i++ == 12 || p.y >= hp + 0.05) return t;
         t = max(t - 0.25, kPatchNear);
         p = ro + rd * t;
     }

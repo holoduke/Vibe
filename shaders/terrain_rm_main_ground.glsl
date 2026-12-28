@@ -66,6 +66,7 @@
     bool  rm_baked = false;
     SwBank rm_bank = SwBank(scene.water_params.y, -1e9, -1e9, 0.0, 0.0);
     float sw_line = -1e9, sw_swash_edge = 0.0, wash_film = 0.0, sw_w = -1.0;
+    float rm_bay = beach_sand(pos.xz);      // (the bay's or the desert's sand here: asked once for all that goes by it, a box test nearly everywhere; the slide onto a road's paving below moves no pixel of either)
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
     // THE GROUND BEFORE THE FEET (2026-12-25; the owner: "the floor texture closeby <3m more detailed and less blurry"): the baked picture's
     // texel is 7.5 mm there, two to four pixels of the screen. Within three metres it is worked out per pixel - the scans at their own
@@ -125,7 +126,7 @@
             float st   = smoothstep(0.15, 0.6, rockw);
             float w_sc = sm * far_s, w_rk = st * (1.0 - sm) * far_s, w_so = (1.0 - st) * (1.0 - sm) * far_e * (1.0 - lawn);
             // Loose earth's scanned clods shouldn't reappear on top of a cached beach.
-            if (w_so > 0.0) w_so *= 1.0 - smoothstep(0.12, 0.45, beach_sand(pos.xz));
+            if (w_so > 0.0) w_so *= 1.0 - smoothstep(0.12, 0.45, rm_bay);
             // (2026-12-22: nor over summer's old snow, whose twigs and stones lie under it. The baked colour tells it: pale, and no redder than blue.)
             if (pos.y > kSnowLowest - 1.0) {
                 float lies = smoothstep(0.32, 0.48, mate.g) * (1.0 - smoothstep(-0.02, 0.03, mate.r - mate.b));
@@ -199,7 +200,7 @@
             float ers  = smoothstep(0.15, 0.6, rockw);
             float kf   = smoothstep(mix(5.0, 20.0, ers), mix(10.0, 32.0, ers), t) * (1.0 - smoothstep(1300.0, 2200.0, t));
             if (pos.y > kSnowLowest - 1.0) kf *= 1.0 - smoothstep(0.32, 0.48, mate.g) * (1.0 - smoothstep(-0.02, 0.03, mate.r - mate.b));      // (old snow: as above)
-            if (rm_dry_on()) kf *= 1.0 - 0.96 * dry_sand_here(pos.xz);      // (nor on a dune: sand that has slid is smooth)
+            if (rm_dry_on()) kf *= 1.0 - 0.96 * rm_bay;      // (nor on a dune: sand that has slid is smooth)
             float bL = max(log2(t / 6.0) * 0.5, 0.0), bi = floor(bL), bw = smoothstep(0.0, 1.0, bL - bi);
             // (not the soil's own scan: its twigs, at the size of the far bands, lay on the hills as roots metres thick - the mossy
             //  rock of the near layer on a slope, the plain silt on level ground)
@@ -334,15 +335,26 @@
 #ifdef RM_H3_SHARED
     // (which of the formula's heights this pixel wants: one loop for all of them - terrain_rm_heightfield.glsl rm_h3_fetch)
     bool h3_high = pos.y > kSnowLowest - 1.0;
+#ifdef VIBE_BAKE
+    bool h3_snow = g_snow > 0.01 || h3_high;
+#else
     bool h3_snow = g_snow > 0.01 ? t < 60.0 && (g_bake_why == 2 || g_bake_why == 3)
                                  : t < 2500.0 && h3_high && rangeClimateY(pos.y, pos.xz) > kSnowLowest - 1.0;
+#endif
     {
         int want = t > 1500.0 ? 1 : 0;
         if (h3_snow) {
             // (the two wide slopes come from the ground baked round the camera where that reaches)
+#ifdef VIBE_BAKE
+            const bool nf = false;
+#else
             bool nf = h3_high && !RMDBG(536870912) && min(nf_height_lin(pos.xz - 14.0), nf_height_lin(pos.xz + 14.0)) > -1e8;
+#endif
             want |= h3_high ? (nf ? 8 : 14) : 2;
         }
+#ifdef VIBE_BAKE
+        if (g_snow > 0.01)      // (a bake asks for the wet band under snow only)
+#endif
         if (SW_ON(1) && SW_ON(2) && scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 4.0 && su_on() && wt_sea_k(pos.xz) > 0.0) want |= 16;
         rm_h3_fetch(pos.xz, t, want, h3_high);
     }
@@ -503,7 +515,7 @@
         // repeats of either is ever in view, the two never line up, and the ground keeps
         // structure of about the same size on screen out to the end of the landscape.
         float dw = (1.0 - smoothstep(1300.0, 2600.0, t)) * (1.0 - rm_road.x);
-        float dry_sand = dry_sand_here(pos.xz);
+        float dry_sand = rm_dry_on() ? rm_bay : 0.0;
         dw *= 1.0 - 0.94 * dry_sand;      // (loose sand has none of the soil's scan)
         if (dw > 0.01 && !RMDBG(1)) {
             const int kRock = 7;
@@ -974,7 +986,7 @@
     float beach_w = 0.0, beach_rip = 0.5;
     float beach_pit = 0.0;             // (metres: the sand people have trodden - beach_profile.glsl)
     // (2026-12-01: and the white sandstone country's sand - sandstone_region.glsl - has the same ripples)
-    float rm_sandw = (t < 24.0 && !water_only && nor.y > 0.5 && g_snow < 0.3) ? max(sand_ground(pos.xz), beach_sand(pos.xz)) : 0.0;      // (and the bay below Shoreside: beach_place.glsl)
+    float rm_sandw = (t < 24.0 && !water_only && nor.y > 0.5 && g_snow < 0.3) ? max(sand_ground(pos.xz), rm_bay) : 0.0;      // (and the bay below Shoreside: beach_place.glsl)
     bool rm_strip = false;
 #if !defined(VIBE_LITE) && !defined(VIBE_WATER) && !defined(VIBE_MARCH_ONLY) && !defined(RM_NO_BANK_STRIP)
     rm_strip = SW_ON(512) && wb_on() && scene.water_params.x > 0.5 && rm_road.x + rm_road.y < 0.5 && t < 400.0;

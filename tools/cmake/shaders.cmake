@@ -171,7 +171,10 @@ vibe_shader(veg_mesh_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -
 vibe_shader(veg_mesh_depth.frag veg_depth.frag STAGE frag DEFS -DVIBE_VEG_MESH=1 NOTE "Matching vegetation raster depth")
 # G-buffer-only cube.frag: all forward lighting (RT shadows, path-traced GI, AO, fog) compiled out. For
 # brushes / props / mesh terrain whenever the deferred lighting pass owns their shading.
-vibe_shader(cube_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 NOTE "G-buffer-only variant")
+# VIBE_OBJECT_ONLY: no plant, no person, no mesh terrain - they have programs of their own, and a pixel of a wall paid for
+# them in registers (docs/systems/build-and-release.md "Shader size"). The skinned bodies' own: cube_gbuf_skin.
+vibe_shader(cube_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_OBJECT_ONLY=1 NOTE "G-buffer-only variant")
+vibe_shader(cube_gbuf_skin.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_SKIN_ONLY=1 NOTE "people and sharks")
 # ... with is_terrain a compile-time constant: the brush / prop / castle-mesh paths are compiled out of the
 # mesh-terrain pipeline (lower register pressure on the biggest raster pass).
 vibe_shader(cube_gbuf_terrain.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_TERRAIN_ONLY=1 NOTE "terrain-only G-buffer variant")
@@ -179,7 +182,7 @@ vibe_shader(cube_gbuf_terrain.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY
 # cube.frag reading each part's constants from a record by gl_InstanceIndex instead of push constants.
 vibe_shader(cube_batch.vert cube.vert STAGE vert DEFS -DVIBE_PART_BATCH=1 NOTE "batched mesh parts")
 vibe_shader(cube_batch.frag cube.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 NOTE "batched mesh parts")
-vibe_shader(cube_gbuf_batch.frag cube.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 -DVIBE_GBUFFER_ONLY=1 NOTE "batched mesh parts")
+vibe_shader(cube_gbuf_batch.frag cube.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 -DVIBE_GBUFFER_ONLY=1 -DVIBE_OBJECT_ONLY=1 NOTE "batched mesh parts")
 vibe_shader(cube_depth_batch.frag cube_depth.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 NOTE "batched mesh parts")
 # Deferred lighting that reads a hit triangle's corners (VK_KHR_ray_tracing_position_fetch): the true
 # normal at a bounce / reflection hit (light_port.cpp). Bound when the GPU has it.

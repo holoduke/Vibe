@@ -15,6 +15,7 @@ vec2 rm_road_warp(vec2 wq) {
     return vec2(noise2(wq * 0.31) - 0.5, noise2(wq * 0.31 + 17.7) - 0.5) * 0.24 +
            vec2(noise2(wq * 1.13 + 5.3) - 0.5, noise2(wq * 1.13 + 41.1) - 0.5) * 0.08;
 }
+#include "corner_hash.glsl"
 // noised() for octave `oct` of the flat FBM: at home as it is; from another chart with that
 // octave's lattice cell and position added (cells wrapped to +-2^22: exact in a float, and
 // the same cell for a place from whichever chart it is seen).
@@ -27,10 +28,8 @@ vec3 rm_noised_i(vec2 p, int oct) {
     vec2 f = fract(p);
     vec2 u  = f * f * (3.0 - 2.0 * f);
     vec2 du = 6.0 * f * (1.0 - f);
-    float a = hash21(i + vec2(0.0, 0.0));
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
+    vec4 h4 = ch_h21(i, i + 1.0, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     float value = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
     vec2  deriv = du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx);
     return vec3(value, deriv);
@@ -51,10 +50,8 @@ vec3 rm_noised_h(vec2 p, int oct, out vec3 hess) {
     vec2 u   = f * f * (3.0 - 2.0 * f);
     vec2 du  = 6.0 * f * (1.0 - f);
     vec2 ddu = 6.0 - 12.0 * f;
-    float a = hash21(i + vec2(0.0, 0.0));
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
+    vec4 h4 = ch_h21(i, i + 1.0, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     float k = a - b - c + d;
     vec2 lin = vec2(b - a, c - a) + k * u.yx;
     hess = vec3(ddu * lin, du.x * du.y * k);

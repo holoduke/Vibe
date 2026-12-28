@@ -20,11 +20,18 @@ CL_FN float cl_hash(ivec3 c) {      // (world_map.glsl wm_hash3)
     h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
     return float(h & 0xFFFFFFu) * (1.f / 16777216.f);
 }
+// The four corners of a cell on one floor of the lattice, in one go: x (x0, y0), y (x1, y0), z (x0, y1), w (x1, y1) - cl_hash of each.
+CL_FN vec4 cl_hash4(int x0, int x1, int y0, int y1, int z) {
+    uint a = uint(x0) * 0x8da6b343u, b = uint(x1) * 0x8da6b343u, c = (uint(y0) * 0xd8163841u) ^ (uint(z) * 0xcb1ab31fu), d = (uint(y1) * 0xd8163841u) ^ (uint(z) * 0xcb1ab31fu);
+    uvec4 h = uvec4(a ^ c, b ^ c, a ^ d, b ^ d);
+    h ^= h >> 13u; h *= 0x5bd1e995u; h ^= h >> 15u;
+    return vec4(h & 0xFFFFFFu) * (1.f / 16777216.f);
+}
 CL_FN float cl_noise(vec3 p) {
     vec3 fl = floor(p), f = p - fl, u = f * f * (3.f - 2.f * f);
     ivec3 i = ivec3(fl);
-    return mix(mix(mix(cl_hash(i), cl_hash(i + ivec3(1, 0, 0)), u.x), mix(cl_hash(i + ivec3(0, 1, 0)), cl_hash(i + ivec3(1, 1, 0)), u.x), u.y),
-               mix(mix(cl_hash(i + ivec3(0, 0, 1)), cl_hash(i + ivec3(1, 0, 1)), u.x), mix(cl_hash(i + ivec3(0, 1, 1)), cl_hash(i + ivec3(1, 1, 1)), u.x), u.y), u.z);
+    vec4 a = cl_hash4(i.x, i.x + 1, i.y, i.y + 1, i.z), b = cl_hash4(i.x, i.x + 1, i.y, i.y + 1, i.z + 1);
+    return mix(mix(mix(a.x, a.y, u.x), mix(a.z, a.w, u.x), u.y), mix(mix(b.x, b.y, u.x), mix(b.z, b.w, u.x), u.y), u.z);
 }
 CL_FN float cl_bands(vec3 p, int octaves) {      // (compose_planet.glsl pl_bands with every octave resolved)
     float h = .5f, amplitude = .54f;
@@ -77,7 +84,8 @@ CL_FN vec3 cl_noise2d(vec2 q, int n, int seed) {
     float k = float(n) / kDuneTile;
     vec2 p = q * k, fl = floor(p), f = p - fl, u = f * f * f * (f * (f * 6.f - 15.f) + 10.f), du = f * f * (1.f - f) * (1.f - f) * (30.f * k);      // (the slope is smooth too: no creases along the cells)
     int x0 = cl_wrap(int(fl.x), n), y0 = cl_wrap(int(fl.y), n), x1 = x0 + 1 == n ? 0 : x0 + 1, y1 = y0 + 1 == n ? 0 : y0 + 1;
-    float a = cl_hash(ivec3(x0, y0, seed)), b = cl_hash(ivec3(x1, y0, seed)), c = cl_hash(ivec3(x0, y1, seed)), d = cl_hash(ivec3(x1, y1, seed));
+    vec4 h = cl_hash4(x0, x1, y0, y1, seed);
+    float a = h.x, b = h.y, c = h.z, d = h.w;
     float lo = mix(a, b, u.x), hi = mix(c, d, u.x);
     return vec3(mix(lo, hi, u.y), du.x * mix(b - a, d - c, u.y), du.y * (hi - lo));
 }

@@ -13,6 +13,7 @@ const vec3 kSnowOld = vec3(0.660, 0.682, 0.715);      // summer's snow, and what
 const vec3 kSnowDust = vec3(0.430, 0.405, 0.370);
 
 float snow_fade(float px, float cell) { return 1.0 - smoothstep(0.30, 0.85, px / cell); }
+#include "corner_hash.glsl"
 // tile_noise2_rot with its slope in the world: (value 0..1, d/dx, d/dz)
 vec3 snow_nd(vec2 wp, vec3 abc, vec2 k, vec2 off) {
     vec2 n = max(round(kTile * k / abc.z), vec2(1.0)), s = n / kTile;
@@ -20,7 +21,8 @@ vec3 snow_nd(vec2 wp, vec3 abc, vec2 k, vec2 off) {
     vec2 i = floor(p), f = p - i;
     vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
     vec2 i0 = i - n * floor(i / n + 0.5), i1 = (i + 1.0) - n * floor((i + 1.0) / n + 0.5);
-    float a = tile_h21(i0), b = tile_h21(vec2(i1.x, i0.y)), c = tile_h21(vec2(i0.x, i1.y)), d = tile_h21(i1);
+    vec4 h4 = ch_h21(i0, i1, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     float e = a - b - c + d;
     vec2 g = du * vec2(b - a + e * u.y, c - a + e * u.x) * s;
     return vec3(a + (b - a) * u.x + (c - a) * u.y + e * u.x * u.y, abc.x * g.x - abc.y * g.y, abc.y * g.x + abc.x * g.y);

@@ -36,7 +36,8 @@ vec3 red_rock_colour(float key) {
 float sand_grain(vec2 xz, int n, int seed) {
     vec2 m = floor(xz), p = (xz - m) * float(n), fl = floor(p), f = p - fl, u = f * f * (3.0 - 2.0 * f);
     ivec2 i = ivec2(m) * n + ivec2(fl);
-    return mix(mix(cl_hash(ivec3(i, seed)), cl_hash(ivec3(i + ivec2(1, 0), seed)), u.x), mix(cl_hash(ivec3(i + ivec2(0, 1), seed)), cl_hash(ivec3(i + ivec2(1, 1), seed)), u.x), u.y) - 0.5;
+    vec4 h = cl_hash4(i.x, i.x + 1, i.y, i.y + 1, seed);
+    return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y) - 0.5;
 }
 // THE WIND'S RIPPLES on a dune: 11 cm from crest to crest, two trains that part and join. Height (m) and both slopes.
 vec3 dune_ripples(vec2 p, float bend, float fork) {

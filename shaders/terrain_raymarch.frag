@@ -438,13 +438,16 @@ float sea_hash(ivec2 c) {
     h *= 0x9E3779B1u; h ^= h >> 15; h *= 0x85EBCA6Bu; h ^= h >> 13;
     return float(h >> 8) * (1.0 / 16777216.0);
 }
+#include "corner_hash.glsl"
 float sea_noise(vec2 x, ivec2 cell0) {
     vec2 fl = floor(x);
     vec2 f = x - fl;
     ivec2 c = ivec2(fl) + cell0;
     vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(sea_hash(c), sea_hash(c + ivec2(1, 0)), u.x),
-               mix(sea_hash(c + ivec2(0, 1)), sea_hash(c + ivec2(1, 1)), u.x), u.y);
+    uvec2 X = uvec2(ivec2(c.x, c.x + 1) & 4095) * 1597334677u, Y = uvec2(ivec2(c.y, c.y + 1) & 4095) * 3812015801u;      // (sea_hash of the four corners)
+    uvec4 h = (X.xyxy ^ Y.xxyy) * 0x9E3779B1u;
+    h ^= h >> 15; h *= 0x85EBCA6Bu; h ^= h >> 13;
+    return ch_mix(vec4(h >> 8) * (1.0 / 16777216.0), u);
 }
 float sea_octave(vec2 uvn, vec2 uvt, ivec2 cell0, float choppy) {
     vec2 uv = uvt + (sea_noise(uvn, cell0) * 2.0 - 1.0);

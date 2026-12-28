@@ -44,6 +44,25 @@ layout(push_constant) uniform PartBatchPC {
     vec4  proj3;                  // the projection's last column: with vp's first three, projection x the view's rotation
 } pcb;
 
+#ifdef PART_BATCH_IN_PLACE
+// The pixels' way (cube.frag): `pc.model`, `pc.color` ... are read from the record where they are asked for. Filled in once at the top
+// they were 40 numbers every pixel held through the whole of the shader for the few branches that want them (2026-12-28).
+uint g_part_slot = 0u;
+#define pc PartInstBuf(pcb.inst_addr.xy).d[g_part_slot]
+mat4 part_mvp() {      // (as part_batch_load below)
+    mat4 m = pc.model;
+    if (pcb.cam.w > 0.5 && m[3].xyz != vec3(0.0)) {
+        m[3].xyz -= pcb.cam.xyz;
+        return mat4(pcb.vp[0], pcb.vp[1], pcb.vp[2], pcb.proj3) * m;
+    }
+    return pcb.vp * m;
+}
+#define PC_MVP part_mvp()
+void part_batch_load(uint slot) {
+    g_part_slot = slot & kPartSlotMask;
+    g_part_lod_fade = pc.lod_fade.xy;
+}
+#else
 struct PartPC {                   // the same fields as the per-part push constants
     mat4 mvp;
     mat4 model;
@@ -81,6 +100,7 @@ void part_batch_load(uint slot) {
     pc.tex_params = I.tex_params;
     pc.grass_params = I.grass_params;
 }
+#endif
 
 // THE PART'S OWN VERTICES (2026-12-20, package rmem3): the batched draw binds no vertex buffer. Its index list is
 // still a copy in the shared index buffer (the indexed draws need one buffer), but each index is a vertex of the

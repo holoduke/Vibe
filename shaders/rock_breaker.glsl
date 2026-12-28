@@ -36,10 +36,11 @@ float rk_h21(vec2 p) {
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
+#include "corner_hash.glsl"
 float rk_vn(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(rk_h21(i), rk_h21(i + vec2(1.0, 0.0)), f.x), mix(rk_h21(i + vec2(0.0, 1.0)), rk_h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    return ch_mix(ch_h21(i, i + 1.0, 33.33), f);
 }
 
 #include "rock_fracture.glsl"   // (blocks, joints, stains: the size between the sculpt and the scan)

@@ -20,8 +20,8 @@ float pl_hash(vec3 c) { return cl_hash(ivec3(c)); }
 vec4 pl_noise_gradient(vec3 p) {
     vec3 i = floor(p), f = fract(p);
     vec3 u = f * f * (3.0 - 2.0 * f);
-    vec4 a = vec4(pl_hash(i), pl_hash(i + vec3(1,0,0)), pl_hash(i + vec3(0,1,0)), pl_hash(i + vec3(1,1,0)));
-    vec4 b = vec4(pl_hash(i + vec3(0,0,1)), pl_hash(i + vec3(1,0,1)), pl_hash(i + vec3(0,1,1)), pl_hash(i + 1.0));
+    ivec3 n = ivec3(i);
+    vec4 a = cl_hash4(n.x, n.x + 1, n.y, n.y + 1, n.z), b = cl_hash4(n.x, n.x + 1, n.y, n.y + 1, n.z + 1);
     vec4 c = mix(a,b,u.z);
     vec2 y = mix(c.xz,c.yw,u.x);
     vec4 dz = b - a;
@@ -76,10 +76,12 @@ float pl_h21(vec2 p) {
     precise float h3 = (p3.x + p3.y) * p3.z;
     return h3 - floor(h3);
 }
+#include "corner_hash.glsl"
 vec3 pl_noised(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
-    float a = pl_h21(i), b = pl_h21(i + vec2(1.0, 0.0)), c = pl_h21(i + vec2(0.0, 1.0)), d = pl_h21(i + vec2(1.0, 1.0));
+    vec4 h4 = ch_h21(i, i + 1.0, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y,
                 du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx));
 }

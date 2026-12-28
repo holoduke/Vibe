@@ -28,10 +28,11 @@ float rf_h21(vec2 p) {
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
+#include "corner_hash.glsl"
 float rf_vn(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(rf_h21(i), rf_h21(i + vec2(1.0, 0.0)), f.x), mix(rf_h21(i + vec2(0.0, 1.0)), rf_h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    return ch_mix(ch_h21(i, i + 1.0, 33.33), f);
 }
 // A cut bank's beds of soil, as engine/cut_bank.h bed_place / kBed (keep in step): .x how far the bed stands out (-1 .. 1),
 // .y the place within it (0 .. 1). x along the bank (object space), h metres over the water.

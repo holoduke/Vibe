@@ -116,10 +116,14 @@ vec3 road_mesh_surface(vec3 pos, vec3 ng, vec2 ruv, out vec3 n, out float gloss)
     }
     float gl = 0.0, lvl = 1.0, gl2 = 0.0;
     vec3  a = vec3(0.0);
-    if (near_w > 0.0) a = rm_hw_asphalt(wp, d, s, t, tex, na.a, wk, marks, gl, lvl) * near_w;
-    // (open paving: beyond a road's edge - 9 in its measure, a place no wheel track, patch or crack is laid -,
-    //  the metres along and across from the world's own axes)
-    if (near_w < 1.0) a += rm_hw_asphalt(wp, 9.0 + 0.02 * wp.y, wp.x, t, tex, na.a, 1.0, vec2(-1.0, 0.0), gl2, lvl) * (1.0 - near_w);
+    // (the road's own surface, then the open paving: beyond a road's edge - 9 in its measure, a place no wheel track, patch or crack
+    //  is laid -, the metres along and across from the world's own axes)
+    RM_ONE_COPY for (int k = 0; k < 2; ++k) {
+        float kw = k == 0 ? near_w : 1.0 - near_w, kg = 1.0;
+        if (kw <= 0.0) continue;
+        a += rm_hw_asphalt(wp, k == 0 ? d : 9.0 + 0.02 * wp.y, k == 0 ? s : wp.x, t, tex, na.a, k == 0 ? wk : 1.0, k == 0 ? marks : vec2(-1.0, 0.0), kg, lvl) * kw;
+        if (k == 0) gl = kg; else gl2 = kg;
+    }
     // (a plot's own sheen, away from every road: road_mesh_plot_gloss above. Within 18 m of a road's line the gloss is
     //  the road's as before - the ground draws the road and its end, and a step in gloss is a line across the join)
     float plot_w = 1.0;

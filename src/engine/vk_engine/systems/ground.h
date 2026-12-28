@@ -52,9 +52,8 @@ template<> struct VulkanEngine::Sys<GroundSysTag> : SysBase {
     void init_ground_fx();
     void destroy_ground_fx();
     void ground_fx_frame(VkCommandBuffer cmd);      // after the baked ground texture, before the world pass
-    void ground_fx_bind_deferred();      // the block into the deferred lighting set (binding 30)
     void gfx_lsd_capture(VkCommandBuffer cmd);      // the top-down capture: what came into the window / changed
-    void gfx_decals_frame();      // the decals near the camera, culled and binned into tiles
+    void gfx_decals_frame();      // the authored decals near the camera, into the GPU store
 };
 
 } // namespace vibe

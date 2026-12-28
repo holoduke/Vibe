@@ -22,13 +22,12 @@ float rk_h3(vec3 p) {
     p *= 17.0;
     return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
+#include "corner_hash.glsl"
 float rk_vnoise(vec3 x) {
     vec3 i = floor(x), f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(rk_h3(i), rk_h3(i + vec3(1, 0, 0)), f.x),
-                   mix(rk_h3(i + vec3(0, 1, 0)), rk_h3(i + vec3(1, 1, 0)), f.x), f.y),
-               mix(mix(rk_h3(i + vec3(0, 0, 1)), rk_h3(i + vec3(1, 0, 1)), f.x),
-                   mix(rk_h3(i + vec3(0, 1, 1)), rk_h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+    vec4 lo, hi; ch_h3(i, lo, hi);
+    return ch_mix3(lo, hi, f);
 }
 float rk_fbm(vec3 p, int oct) {
     float a = 0.5, s = 0.0;

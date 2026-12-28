@@ -51,10 +51,11 @@ float qr_haul(vec2 wp) {
 // smoother wheel paths each; damp patches (darker, cooler) where the ground lies low; oil stains round the
 // plant, the loader's bay, the fuel tank and the weighbridge; fine grain close by. d: metres from the eye.
 float qr_h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+#include "corner_hash.glsl"
 float qr_vn(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(qr_h21(i), qr_h21(i + vec2(1.0, 0.0)), f.x), mix(qr_h21(i + vec2(0.0, 1.0)), qr_h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    return ch_mix(ch_h21(i, i + 1.0, 33.33), f);
 }
 float qr_paths(vec2 p) {          // 0 .. 1: on a wheel path
     float w = 0.0;

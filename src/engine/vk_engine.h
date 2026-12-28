@@ -532,6 +532,7 @@ private:
     // terrain_pipeline_ while deferred_owns_lighting() is true.
     VkShaderModule frag_gbuf_module_ = VK_NULL_HANDLE;
     VkShaderModule frag_gbuf_terrain_module_ = VK_NULL_HANDLE;   // cube_gbuf_terrain (VIBE_TERRAIN_ONLY)
+    VkShaderModule frag_gbuf_skin_module_ = VK_NULL_HANDLE;      // cube_gbuf_skin (VIBE_SKIN_ONLY: people, sharks)
     VkPipeline pipeline_gbuf_ = VK_NULL_HANDLE;
     VkPipeline terrain_gbuf_pipeline_ = VK_NULL_HANDLE;
     render::LightingPlan lighting_plan() const;
@@ -3175,7 +3176,7 @@ private:
     PostFxState* pfx_ = nullptr;
     // The ground and the objects on it (vk_engine/ground_fx.cpp; state vk_engine/state/ground_fx.h;
     // shaders/ground_fx.glsl): the paste into the ground, the far ground's capture of placed
-    // objects, the deferred decals. Scene set bindings 60 (block) and 61 (capture); deferred set 30.
+    // objects, the authored decals. Scene set bindings 60 (block) and 61 (capture).
     struct GroundFxState;
     GroundFxState* gfx_ = nullptr;
     // The rock kit's bake and the breaker pattern (vk_engine/rock_bake.cpp; state/rock_bake.h): scene binding 63.
@@ -3186,7 +3187,7 @@ private:
     // GPU DECALS (vk_engine/gpu_decals.cpp; state/gpu_decals.h; shaders/gpu_decal_*): one store of box
     // decals on the GPU - the authored ground decals, the gun's marks, dried blood, tyre marks, crater
     // earth - culled and binned into 16 x 16 tiles every frame, applied to the G-buffer before the
-    // lighting. VIBE_NO_GPU_DECALS=1: the old CPU route (ground_decals.glsl), VIBE_LOG_DECALS=1.
+    // lighting. VIBE_NO_GPU_DECALS=1: without it, VIBE_LOG_DECALS=1.
     struct GpuDecalState;
     GpuDecalState* gdec_ = nullptr;
     struct GpuDecalSpec {                              // one decal: a box, ay the projection axis (out of the surface)

@@ -1,6 +1,6 @@
 // The ground and the objects on it, after the reference game (docs/ARCHITECTURE.md "The ground
-// and the objects on it"). One block on the GPU (GroundFxGpuHead + the decals + the decal
-// tiles: shaders/ground_fx.glsl) for:
+// and the objects on it"). One block on the GPU (GroundFxGpuHead:
+// shaders/ground_fx.glsl) for:
 //
 //   * the PASTE (shaders/ground_paste.glsl, cube.frag): every mesh that stands on the ground
 //     takes the ground's material by height in a zone above its contact line. This file only
@@ -8,7 +8,7 @@
 //   * the far ground's colour of PLACED OBJECTS ("large scale detail", gfx_lsd_capture): the
 //     placed meshes drawn from above into a colour + coverage picture over a window round the
 //     camera, which the terrain pass lays on the far ground (shaders/ground_lsd.glsl).
-//   * the DECALS (gfx_decals_frame; shaders/ground_decals.glsl in deferred_lighting.frag).
+// And the AUTHORED DECALS (gfx_decals_frame): what lies where near the camera, handed to the GPU's store (gpu_decals.cpp).
 //
 // Settings: rt_.ground_paste / ground_lsd / ground_decals (VIBE_NO_GROUND_PASTE=1, ...).
 // VIBE_LOG_GROUND_FX=1 logs what is drawn and listed.
@@ -40,12 +40,10 @@ namespace vibe {
 void GroundSys::init_ground_fx() {
     GroundFxState& G = *eng.gfx_;
     G.log = std::getenv("VIBE_LOG_GROUND_FX") && std::atoi(std::getenv("VIBE_LOG_GROUND_FX")) != 0;
-    G.buf_size = sizeof(GroundFxGpuHead) + sizeof(GfxDecalGpu) * GroundFxState::kMaxDecals +
-                 sizeof(uint32_t) * 8ull * GroundFxState::kMaxTiles;
     {
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bci.size = G.buf_size;
+        bci.size = sizeof(GroundFxGpuHead);
         bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -122,18 +120,7 @@ void GroundSys::init_ground_fx() {
         vkUpdateDescriptorSets(eng.device_, 2, w, 0, nullptr);
     }
     eng.sys<RocksSys>().init_rock_bake();               // (scene binding 63: the rock kit's bake and the breaker pattern - rock_bake.cpp)
-    ground_fx_bind_deferred();
     log::infof("[ground_fx] ready: paste %d, far capture %d, decals %d", int(eng.rt_.ground_paste), int(eng.rt_.ground_lsd), int(eng.rt_.ground_decals));
-}
-
-void GroundSys::ground_fx_bind_deferred() {
-    if (!eng.gfx_ || !eng.gfx_->buf || !eng.deferred_lighting_desc_set_) return;
-    VkDescriptorBufferInfo bi{ eng.gfx_->buf, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet w{};
-    w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = eng.deferred_lighting_desc_set_; w.dstBinding = 30; w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w.pBufferInfo = &bi;
-    vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
 }
 
 void GroundSys::destroy_ground_fx() {
@@ -152,7 +139,7 @@ void GroundSys::destroy_ground_fx() {
 }
 
 // Once a frame, after the baked ground texture has been brought up to date (frame.cpp) and
-// before the world pass: the capture, the decals' list, then the block.
+// before the world pass: the capture, the authored decals, then the block.
 void GroundSys::ground_fx_frame(VkCommandBuffer cmd) {
     if (!eng.gfx_ || !eng.gfx_->buf) return;
     GroundFxState& G = *eng.gfx_;
@@ -203,8 +190,6 @@ void GroundSys::ground_fx_frame(VkCommandBuffer cmd) {
     static const bool test_debris = std::getenv("VIBE_TEST_DEBRIS") && std::atoi(std::getenv("VIBE_TEST_DEBRIS")) != 0;
     h.lsd_fade = glm::vec4(350.0f, 900.0f, test_debris ? 1.0f : 0.0f, test_lsd ? 1.0f : 0.0f);
     gfx_decals_frame();
-    const uint32_t nd = uint32_t(std::min<size_t>(G.frame_list.size(), GroundFxState::kMaxDecals));
-    h.dec = glm::vec4(float(nd), float(G.tiles_x), float(G.tiles_y), (eng.rt_.ground_decals && nd > 0) ? 1.0f : 0.0f);
     h.rock = eng.sys<RocksSys>().rock_bake_block();
     h.scan = eng.sys<RocksSys>().rock_scan_block();
 
@@ -213,15 +198,6 @@ void GroundSys::ground_fx_frame(VkCommandBuffer cmd) {
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
     vkCmdUpdateBuffer(cmd, G.buf, 0, sizeof(h), &h);
-    if (nd > 0) {
-        vkCmdUpdateBuffer(cmd, G.buf, sizeof(GroundFxGpuHead), sizeof(GfxDecalGpu) * nd, G.frame_list.data());
-        const VkDeviceSize toff = sizeof(GroundFxGpuHead) + sizeof(GfxDecalGpu) * GroundFxState::kMaxDecals;
-        const size_t words = std::min<size_t>(G.tiles.size(), 8ull * GroundFxState::kMaxTiles);
-        for (size_t o = 0; o < words; o += 16384) {          // (vkCmdUpdateBuffer: 64 KB at most)
-            const size_t n = std::min<size_t>(16384, words - o);
-            vkCmdUpdateBuffer(cmd, G.buf, toff + o * 4, n * 4, G.tiles.data() + o);
-        }
-    }
     mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT };
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
                          VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -414,21 +390,14 @@ enum GfxKind { kMoss = 1, kDamp = 2, kDirt = 3, kOil = 4, kLitter = 5, kCrack = 
 //     known here: boxes that take any face);
 //   * the service station's forecourt: dirt and oil stains; the castle car park: dirt, oil and
 //     mud at its entrance (the nearest thing to a field gateway the land has).
-// Then every frame: the gun's marks on the still world (scorch / hole, combat.cpp decals_),
-// the visible ones nearest first (at most kMaxDecals), and their screen rectangles binned
-// into 32-pixel tiles.
+// It goes into the GPU decal store's authored slots whenever it is made again (gpu_decals.cpp);
+// the gun's marks go there when they are made (combat.cpp spawn_impact_decal).
 void GroundSys::gfx_decals_frame() {
     GroundFxState& G = *eng.gfx_;
-    G.frame_list.clear();
-    G.tiles_x = G.tiles_y = 0;
-    // THE GPU ROUTE (gpu_decals.cpp, 2026-12-01): the authored set goes into the GPU decal store's
-    // authored slots whenever it is made again; the gun's marks go there when they are made
-    // (combat.cpp spawn_impact_decal). Nothing is sent to deferred_lighting.frag then (gfx.dec.w = 0).
-    const bool gpu = eng.gpu_decals_on();
     static bool gpu_sent = false;                    // (this set is in the GPU store)
-    if (!gpu) gpu_sent = false;
+    if (!eng.gpu_decals_on()) { gpu_sent = false; return; }
     if (!eng.rt_.ground_decals) {
-        if (gpu && gpu_sent) { eng.gpu_decals_authored({}); gpu_sent = false; }
+        if (gpu_sent) { eng.gpu_decals_authored({}); gpu_sent = false; }
         return;
     }
     const glm::vec3 eye = eng.current_frame_view_.eye_pos;
@@ -519,73 +488,19 @@ void GroundSys::gfx_decals_frame() {
         }
         if (G.log) log::infof("[ground_fx] decals: %zu placed round cell (%d, %d)", G.placed.size(), cell.x, cell.y);
     }
-    if (gpu) {
-        if (!gpu_sent) {
-            std::vector<GpuDecalSpec> set;
-            set.reserve(G.placed.size());
-            for (const D& d : G.placed) {
-                GpuDecalSpec s;
-                s.c = d.c; s.ax = d.ax; s.ay = d.ay; s.az = d.az;
-                s.look = d.kind & 15;
-                s.flags = 1u | 2u | 4u | ((d.kind & kOmni) ? 16u : 0u);       // (gpu_decal.glsl: colour, normal, roughness, any face)
-                s.strength = d.strength; s.seed = d.seed; s.ratio = d.ratio;
-                set.push_back(s);
-            }
-            eng.gpu_decals_authored(set);
-            gpu_sent = true;
-        }
-        return;
+    if (gpu_sent) return;
+    std::vector<GpuDecalSpec> set;
+    set.reserve(G.placed.size());
+    for (const D& d : G.placed) {
+        GpuDecalSpec s;
+        s.c = d.c; s.ax = d.ax; s.ay = d.ay; s.az = d.az;
+        s.look = d.kind & 15;
+        s.flags = 1u | 2u | 4u | ((d.kind & kOmni) ? 16u : 0u);       // (gpu_decal.glsl: colour, normal, roughness, any face)
+        s.strength = d.strength; s.seed = d.seed; s.ratio = d.ratio;
+        set.push_back(s);
     }
-    // This frame's: the placed ones and the gun's marks, visible, nearest first.
-    struct Cand { float d2; GfxDecalGpu g; };
-    std::vector<Cand> cand;
-    cand.reserve(G.placed.size() + eng.decals_.size());
-    const Frustum& fr = eng.current_frame_view_.frustum;
-    auto consider = [&](const glm::vec3& c, int kind, const glm::vec3& ax, const glm::vec3& ay, const glm::vec3& az, float strength, float seed, float ratio, float maxd) {
-        const glm::vec3 r = glm::abs(ax) + glm::abs(ay) + glm::abs(az);
-        const float d2 = glm::dot(c - eye, c - eye);
-        if (d2 > maxd * maxd || !aabb_visible(fr, c - r, c + r)) return;
-        cand.push_back({ d2, { glm::vec4(c, float(kind)), glm::vec4(ax, strength), glm::vec4(ay, seed), glm::vec4(az, ratio) } });
-    };
-    for (const D& d : G.placed) consider(d.c, d.kind, d.ax, d.ay, d.az, d.strength, d.seed, d.ratio, 160.0f);
-    for (const auto& d : eng.decals_) {
-        if (d.moving()) continue;
-        const auto& m = d.mark;
-        consider(m.pos, m.look(), m.x, m.y, m.z,
-                 std::clamp((d.ttl-d.age)/5.f, 0.f, 1.f), m.seed, 1.f, 100.f);
-    }
-    if (cand.empty()) return;
-    std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
-    if (cand.size() > size_t(GroundFxState::kMaxDecals)) cand.resize(GroundFxState::kMaxDecals);
-    // Tiles: each decal's box on the screen (its eight corners; the whole screen if one is behind the eye).
-    const int W = int(eng.render_extent_.width), H = int(eng.render_extent_.height), K = GroundFxState::kTile;
-    G.tiles_x = (W + K - 1) / K; G.tiles_y = (H + K - 1) / K;
-    if (G.tiles_x * G.tiles_y > GroundFxState::kMaxTiles) { G.tiles_x = G.tiles_y = 0; return; }
-    G.tiles.assign(size_t(G.tiles_x) * G.tiles_y * 8, 0u);
-    const glm::mat4& vp = eng.current_frame_view_.vp;
-    for (size_t i = 0; i < cand.size(); ++i) {
-        const GfxDecalGpu& g = cand[i].g;
-        glm::vec2 lo(1e9f), hi(-1e9f);
-        bool behind = false;
-        for (int k = 0; k < 8; ++k) {
-            const glm::vec3 p = glm::vec3(g.c) + glm::vec3(g.ax) * ((k & 1) ? 1.0f : -1.0f) + glm::vec3(g.ay) * ((k & 2) ? 1.0f : -1.0f) + glm::vec3(g.az) * ((k & 4) ? 1.0f : -1.0f);
-            const glm::vec4 q = vp * glm::vec4(p, 1.0f);
-            if (q.w < 0.05f) { behind = true; break; }
-            const glm::vec2 s = (glm::vec2(q) / q.w * 0.5f + 0.5f) * glm::vec2(float(W), float(H));
-            lo = glm::min(lo, s); hi = glm::max(hi, s);
-        }
-        int tx0 = 0, ty0 = 0, tx1 = G.tiles_x - 1, ty1 = G.tiles_y - 1;
-        if (!behind) {
-            tx0 = std::max(0, int(std::floor(lo.x)) / K - 1); ty0 = std::max(0, int(std::floor(lo.y)) / K - 1);
-            tx1 = std::min(G.tiles_x - 1, int(std::floor(hi.x)) / K + 1); ty1 = std::min(G.tiles_y - 1, int(std::floor(hi.y)) / K + 1);
-            if (hi.x < 0.0f || hi.y < 0.0f || lo.x > float(W) || lo.y > float(H)) continue;
-        }
-        const uint32_t word = uint32_t(i >> 5), bit = 1u << (i & 31);
-        for (int ty = ty0; ty <= ty1; ++ty)
-            for (int tx = tx0; tx <= tx1; ++tx) G.tiles[(size_t(ty) * G.tiles_x + tx) * 8 + word] |= bit;
-    }
-    G.frame_list.reserve(cand.size());
-    for (const Cand& c : cand) G.frame_list.push_back(c.g);
+    eng.gpu_decals_authored(set);
+    gpu_sent = true;
 }
 
 } // namespace vibe

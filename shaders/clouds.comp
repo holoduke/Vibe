@@ -170,13 +170,14 @@ float wx_hash(ivec2 c) {
     q = (q.x ^ q.y ^ q.z) * uvec3(1597334673u, 3812015801u, 2798796415u);
     return float(q.x) * (1.0 / 4294967295.0);
 }
+#include "corner_hash.glsl"
 float hvalue(ivec2 cell0, vec2 p) {
     vec2 fl = floor(p), f = p - fl;
     ivec2 i = cell0 + ivec2(fl);
     f = f * f * (3.0 - 2.0 * f);
-    float a = wx_hash(i), b = wx_hash(i + ivec2(1, 0));
-    float c = wx_hash(i + ivec2(0, 1)), d = wx_hash(i + ivec2(1, 1));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    uvec2 X = uvec2(ivec2(i.x, i.x + 1)) * 1597334673u, Y = uvec2(ivec2(i.y, i.y + 1)) * 3812015801u;      // (wx_hash of the four corners)
+    vec4 h = vec4((X.xyxy ^ Y.xxyy ^ (7u * 2798796415u)) * 1597334673u) * (1.0 / 4294967295.0);
+    return ch_mix(h, f);
 }
 // Above the layer the view pass receives a camera-relative ray basis
 // and the rotation from the eye's ground frame to the planet frame.

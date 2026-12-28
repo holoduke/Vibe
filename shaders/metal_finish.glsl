@@ -34,10 +34,14 @@ float mf_hash(vec2 p) {
     }
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
+#include "corner_hash.glsl"
 float mf_noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mf_hash(i), mf_hash(i + vec2(1.0, 0.0)), f.x), mix(mf_hash(i + vec2(0.0, 1.0)), mf_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    if (!g_mf_far) return ch_mix(ch_sin(i), f);
+    uvec2 X = uvec2(ivec2(round(vec2(i.x, i.x + 1.0) * 16.0))) * 1597334673u, Y = uvec2(ivec2(round(vec2(i.y, i.y + 1.0) * 16.0))) * 3812015801u;
+    uvec4 h = (X.xyxy ^ Y.xxyy) * 1597334673u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;      // (mf_hash of the four corners)
+    return ch_mix(vec4(h >> 8) / 16777216.0, f);
 }
 
 vec3 g_mf_T = vec3(0.0);       // the brush's direction in the world (zero: none found - a plain metal then)

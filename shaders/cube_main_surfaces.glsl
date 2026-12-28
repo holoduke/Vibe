@@ -8,7 +8,7 @@
         // their normal isn't world-aligned; terrain skips because it has
         // its own raymarched normal path.
         int spom_h_idx = height_idx_for_albedo(albedo_idx_raw);
-        bool spom_path = use_albedo && spom_h_idx >= 0 && !obj_space &&
+        bool spom_path = KIT_BUILD && use_albedo && spom_h_idx >= 0 && !obj_space &&
                          !is_terrain && !is_mesh_draw &&
                          ((albedo_idx_raw != 5 && albedo_idx_raw != 6) || N.y > 0.9);
         if (spom_path) {
@@ -332,7 +332,7 @@
                     // Brick reaches up to this fragment -- write
                     // the parallax-hit depth so downstream passes
                     // see the correct brick-top geometry.
-                    // pc.mvp maps OBJECT space to clip; static brushes are
+                    // PC_MVP maps OBJECT space to clip; static brushes are
                     // translate*scale only, so undo the model transform
                     // analytically instead of a generic per-fragment
                     // mat4 inverse() (~100 ALU on every wall pixel).
@@ -344,7 +344,7 @@
                     vec3 hit_obj = vec3(dot(rel_h, pc.model[0].xyz),
                                         dot(rel_h, pc.model[1].xyz),
                                         dot(rel_h, pc.model[2].xyz)) * inv_sc;
-                    vec4 rc = pc.mvp * vec4(hit_obj, 1.0);
+                    vec4 rc = PC_MVP * vec4(hit_obj, 1.0);
                     CUBE_SET_DEPTH(dz_farther(gl_FragCoord.z, rc.z / rc.w));
                 }
             } else if (spom_mode == 3) {
@@ -540,7 +540,7 @@
                         vec3 hit_obj3 = vec3(dot(rel_h3, pc.model[0].xyz),
                                              dot(rel_h3, pc.model[1].xyz),
                                              dot(rel_h3, pc.model[2].xyz)) * inv_sc3;
-                        vec4 rc = pc.mvp * vec4(hit_obj3, 1.0);
+                        vec4 rc = PC_MVP * vec4(hit_obj3, 1.0);
                         CUBE_SET_DEPTH(dz_farther(gl_FragCoord.z, rc.z / rc.w));
 
                         // Update spom_world for the downstream RT lighting
@@ -672,7 +672,7 @@
                         N = normalize(N + normalize(br_round_n) - spom_face_n);
                 }
             }
-        } else if (is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) == -14) {
+        } else if (KIT_BUILD && is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) == -14) {
             // Cut banks. The survey stores height over the local water and
             // depth below the roots, including where the river descends.
             vec3 p = vWorldPos;
@@ -734,7 +734,7 @@
                     g_rf_rough = mix(.90,.42,1.0-smoothstep(.02,.16,vUv.x));
                 }
             }
-        } else if (is_mesh_draw && pc.grass_params.z > 0.5 && ((int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13) || int(vTexParams.y - 0.5) == -18 || int(vTexParams.y - 0.5) == -19)) {
+        } else if (KIT_BUILD && is_mesh_draw && pc.grass_params.z > 0.5 && ((int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13) || int(vTexParams.y - 0.5) == -18 || int(vTexParams.y - 0.5) == -19)) {
             // A ROCK FORMATION (vk_engine/rock_formations.h; material: rock_form.glsl). The mesh's
             // uv is the unwrap of the piece's BAKE (rock_breaker.glsl rk_bake; pc.color.a - 2 = the
             // piece): the sculpt's normal, height, ambient occlusion and the ground's weight on its
@@ -899,7 +899,7 @@
             g_gp_h = rf.h;
             g_gp_self_rock = true;
             g_gp_rock_above = rf_hgt;
-        } else if (use_albedo && is_mesh_draw && pc.grass_params.z < 0.5) {
+        } else if (KIT_BUILD && use_albedo && is_mesh_draw && pc.grass_params.z < 0.5) {
             // Static mesh: real UVs + derivative (cotangent) tangent frame
             // (Schueler 2013). NormalGL green = image-up = -dP/dv.
             int  ai  = clamp(albedo_idx_raw, 0, kTextureCount - 1);
@@ -1030,7 +1030,7 @@
                 rut = gravel_trace(vWorldPos, N, shell, shift, bank);
                 // Northbank's static world meshes only translate. Work in
                 // clip deltas so centimetre relief survives at world z=-4400.
-                vec4 dc = pc.mvp * vec4(shift, 0.0) * gl_FragCoord.w;
+                vec4 dc = PC_MVP * vec4(shift, 0.0) * gl_FragCoord.w;
                 CUBE_SET_DEPTH(dz_farther(gl_FragCoord.z, (gl_FragCoord.z + dc.z) / (1.0 + dc.w)));
                 muv += gravel_uv(shift.xz, dp1, dp2, du1, du2);
                 vec2 bed = muv;
@@ -1147,7 +1147,7 @@
             // Soft shadow toward the ground the tower stands on.
             { float g01 = clamp(m_ground / 0.7, 0.0, 1.0); g01 = 0.5 * g01 + 0.5 * g01 * g01 * (3.0 - 2.0 * g01);
               albedo *= mix(1.0, mix(0.48, 1.0, g01), m_gfade); }
-#ifndef VIBE_VEG_ONLY
+#if !defined(VIBE_VEG_ONLY) && !defined(VIBE_OBJECT_ONLY)
         } else if (use_albedo && int(vTexParams.y - 0.5) == -8) {
             // Skinned character: its own UVs into its texture atlas; the regions and the person's look (people.glsl).
             g_people_rest = vShellBase;     // (the rest position: belts and bands ride the cloth - people.glsl)

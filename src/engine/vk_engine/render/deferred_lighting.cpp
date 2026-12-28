@@ -225,7 +225,6 @@ void VulkanEngine::init_deferred_lighting() {
         vk_check(vkAllocateDescriptorSets(device_, &dsai,
                                            &deferred_lighting_desc_set_),
                  "deferred lighting alloc desc set");
-        sys<GroundSys>().ground_fx_bind_deferred();      // (binding 30: the ground effects' block - ground_fx.cpp; init_ground_fx ran before)
     }
 
     log::info("[deferred] lighting pass initialised "
@@ -355,10 +354,10 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         VkDescriptorImageInfo gif1_ii{ VK_NULL_HANDLE,
                                        deferred_gi_fast_view_[1],
                                        VK_IMAGE_LAYOUT_GENERAL };
-        // Binding 30 is owned by ground_fx.cpp. The others are submitted together.
+        // (binding 30 is free)
         constexpr uint32_t base_writes = 32, visibility_writes = 14, filter_writes = 9;
         constexpr uint32_t write_count = base_writes + visibility_writes + filter_writes;
-        static_assert(write_count + 1 == descriptors::deferred_bindings(1).size());  // ground_fx owns binding 30
+        static_assert(write_count + 1 == descriptors::deferred_bindings(1).size());
         VkWriteDescriptorSet w[write_count]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w[0].dstSet = deferred_lighting_desc_set_; w[0].dstBinding = 0;

@@ -21,14 +21,13 @@ float thash21(vec2 p) {
     p += dot(p, p + 34.345);
     return fract(p.x * p.y);
 }
+#include "corner_hash.glsl"
 float tnoise(vec2 x) {
     vec2 i = floor(x), f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
-    float a = thash21(i);
-    float b = thash21(i + vec2(1.0, 0.0));
-    float c = thash21(i + vec2(0.0, 1.0));
-    float d = thash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);   // [0,1], isotropic
+    vec2 X = fract(vec2(i.x, i.x + 1.0) * 123.34), Y = fract(vec2(i.y, i.y + 1.0) * 345.45);      // (thash21 of the four corners)
+    vec4 d = (X * (X + 34.345)).xyxy + (Y * (Y + 34.345)).xxyy;
+    return ch_mix(fract((X.xyxy + d) * (Y.xxyy + d)), f);   // [0,1], isotropic
 }
 
 // === Hash + value-noise with analytical derivatives ===
@@ -46,10 +45,8 @@ vec3 t_noised(in vec2 p) {
     vec2 f = fract(p);
     vec2 u  = f * f * (3.0 - 2.0 * f);
     vec2 du = 6.0 * f * (1.0 - f);
-    float a = t_hash21(i + vec2(0.0, 0.0));
-    float b = t_hash21(i + vec2(1.0, 0.0));
-    float c = t_hash21(i + vec2(0.0, 1.0));
-    float d = t_hash21(i + vec2(1.0, 1.0));
+    vec4 h4 = ch_h21(i, i + 1.0, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     float v = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
     vec2  dv = du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx);
     return vec3(v, dv);

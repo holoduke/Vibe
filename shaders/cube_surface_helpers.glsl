@@ -447,11 +447,12 @@ float pom_shade(int hix, vec2 uv, vec3 Lt, float hs, vec2 gdx, vec2 gdy, float d
 // rain streaks down the sides, chipped paint in small specks. Parts that
 // are already dark (tracks, barrels, tyres) keep their colour.
 float ap_hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+#include "corner_hash.glsl"
 float ap_noise(vec3 x) {
     vec3 i = floor(x), f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(ap_hash(i), ap_hash(i + vec3(1, 0, 0)), f.x), mix(ap_hash(i + vec3(0, 1, 0)), ap_hash(i + vec3(1, 1, 0)), f.x), f.y),
-               mix(mix(ap_hash(i + vec3(0, 0, 1)), ap_hash(i + vec3(1, 0, 1)), f.x), mix(ap_hash(i + vec3(0, 1, 1)), ap_hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+    vec4 lo, hi; ch_h3(i, lo, hi);
+    return ch_mix3(lo, hi, f);
 }
 // THE AIRCRAFT'S PAINT (2026-11-29, the owner: "add nice textures on the aircrafts"; paint id -9:
 // spacejets' pass in world_render.cpp, the parked / flown ones' parts in airfield.cpp). The

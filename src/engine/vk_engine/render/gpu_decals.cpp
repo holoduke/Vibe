@@ -27,8 +27,8 @@
 //                         G-buffer, scene colour and, for nearby impacts, the depth buffer. The
 //                         G-buffer's formats (sRGB colour, 10:10:10:2) are render targets only.
 //
-// Switches: VIBE_NO_GPU_DECALS=1 (the old CPU route: ground_decals.glsl in the lighting, the gun's
-// marks through ground_fx.cpp), VIBE_LOG_DECALS=1 (every 2 s: slots in use, tested, visible,
+// Switches: VIBE_NO_GPU_DECALS=1 (no store: only the gun's marks, drawn one by one over the picture
+// - combat.cpp draw_decals -, no moss, damp or litter), VIBE_LOG_DECALS=1 (every 2 s: slots in use, tested, visible,
 // tiles), VIBE_TEST_DECALS=1 (a row of every mark kind on the ground ahead of the player at start).
 
 #include "engine/vk_engine.h"
