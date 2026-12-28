@@ -451,7 +451,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_TEX_CACHE` | `engine/tex_cache.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
 | `VIBE_LOG_TEX_MEM` | `engine/texture.cpp` |  | A release ships packed assets (2026-12-01) |
 | `VIBE_LOG_TEX_STREAM` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
-| `VIBE_LOG_THROUGH` | (not committed yet) `engine/vk_engine/places/through_traffic.cpp` | VIBE_LOG_THROUGH=1: every 5 s how many cars are on the road between places and how long that is | People, roads and traffic of a place from outside (2026-12-28) |
+| `VIBE_LOG_THROUGH` | `engine/vk_engine/places/through_traffic.cpp` | VIBE_LOG_THROUGH=1: every 5 s how many cars are on the road between places and how long that is | People, roads and traffic of a place from outside (2026-12-28) |
 | `VIBE_LOG_TLAS` | `engine/vk_engine/render/rt.cpp`, `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/render/part_blas.cpp` +1 | VIBE_LOG_TLAS=1: how many parts each kind gives - the ray-tracing structure takes them by priority: rt.cpp | Advanced forest options |
 | `VIBE_LOG_TOWER` | `levels/city/code/tower.cpp` |  | The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station") |
 | `VIBE_LOG_TPS` | `engine/vk_engine/player/tps.cpp`, `engine/vk_engine/net/multiplayer.cpp` |  | Character animation (`src/anim`, `docs/animation/`) |
@@ -634,7 +634,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_HILL_TRACK` | `engine/vk_engine/vehicles/car_models.cpp`, `engine/highway.cpp`, `levels/city/code/city_roads.cpp` | VIBE_NO_HILL_TRACK=1: no hill track - its ground, bridge, pull-out and cars - as before 2026-12-04 | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |
 | `VIBE_NO_HIT_ALBEDO` | `engine/vk_engine/render/light_port.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_NO_HIZ` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/terrain/terrain_patches.cpp` |  | What culling does and what is left in it (2026-12-23) |
-| `VIBE_NO_HOLD_ON` | (not committed yet) `engine/vk_engine/people/hold_on.cpp` | VIBE_NO_HOLD_ON=1: over stairs and into a bus as over a floor, the arms hanging (to compare) | GH-08 regional jet |
+| `VIBE_NO_HOLD_ON` | `engine/vk_engine/people/hold_on.cpp` | VIBE_NO_HOLD_ON=1: over stairs and into a bus as over a floor, the arms hanging (to compare) | GH-08 regional jet |
 | `VIBE_NO_HOLES` | `engine/vk_engine/people/security_world.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_HOME_DRESS` | `engine/vk_engine/npc_world.cpp` | VIBE_NO_HOME_DRESS=1: beach guests keep their beachwear everywhere (as before 2026-12-11) | The dress rules: who is seen where in what; the cast's self-check (2026-12-10, agent "castfix") |
 | `VIBE_NO_HOME_ROCK_TOPS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | grows on a boulder or on a clint), one texel wider than they are. VIBE_NO_HOME_ROCK_TOPS=1: as before. | World sound and live engines (2026-11-30) |
@@ -831,7 +831,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_TERRAIN_OCCL` | `engine/vk_engine/terrain/terrain_patches.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_TEX_CACHE` | `engine/tex_cache.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
 | `VIBE_NO_TEX_STREAM` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
-| `VIBE_NO_THROUGH` | (not committed yet) `engine/vk_engine/places/through_traffic.cpp` | VIBE_NO_THROUGH=1: the roads between places without their cars (what they cost, by difference) | People, roads and traffic of a place from outside (2026-12-28) |
+| `VIBE_NO_THROUGH` | `engine/vk_engine/places/through_traffic.cpp` | VIBE_NO_THROUGH=1: the roads between places without their cars (what they cost, by difference) | People, roads and traffic of a place from outside (2026-12-28) |
 | `VIBE_NO_TIDE` | `engine/vk_engine/water/water_solver.cpp` |  |  |
 | `VIBE_NO_TRACK` | `engine/highway.cpp`, `engine/race_track.cpp` | VIBE_NO_TRACK=1: the home level without its dirt race track | Step Q: the dirt race track - what stands is a package, what breaks is a list, its ground ships as tiles (2026-12-13, agent "pkg2") |
 | `VIBE_NO_TRAILS` | `engine/trails.cpp` | VIBE_NO_TRAILS=1: no walking trails | Walking trails (2026-12-24) |
