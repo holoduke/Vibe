@@ -4,13 +4,17 @@
 #include "engine/film_cam.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/state/jeep.h"
 #include "engine/log.h"
 #include "npc/npc.h"
 
+#include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace vibe {
@@ -27,8 +31,61 @@ const std::vector<film::Shot>& shots() {
 }
 }  // namespace
 
+// A MOVE WORKED OUT BEFOREHAND (engine/film_path.h; tools/video/moves.py makes it).
+static const film::Path& planned() {
+    static const film::Path p = [] {
+        film::Path q;
+        if (const char* e = std::getenv("VIBE_FILM_PATH")) {      // VIBE_FILM_PATH=<file>: the film camera flies the file's rows, one a frame (tools/video/moves.py)
+            std::ifstream in(e); int bad = 0;
+            q = film::read_path(in, &bad);
+            log::infof("[film] %s: %zu rows from frame %d%s", e, q.rows.size(), q.first, bad ? ", broken off at a line that cannot be read" : "");
+        }
+        return q;
+    }();
+    return p;
+}
+bool FilmSys::on() { return !planned().empty(); }
+bool FilmSys::view(glm::vec3& eye, glm::vec3& look, float& fov) {
+    if (!on() || (planned().own && int(eng.frame_number_) < planned().first)) { roll = 0.0f; return false; }
+    const film::Row r = film::path_at(planned(), int(eng.frame_number_), has_car ? &car : nullptr);
+    eye = r.eye; look = r.look; fov = r.fov; roll = glm::radians(r.roll);
+    return true;
+}
+void FilmSys::pace(float& dt, double& clock) {
+    if (!on()) { clock += double(dt); return; }
+    dt /= float(planned().parts);
+    clock = film::clock_at(planned(), int(eng.frame_number_), clock + double(dt));
+    if (const film::Row r = film::path_at(planned(), int(eng.frame_number_), nullptr); r.hour >= 0.0f) eng.rt_.time_of_day = std::fmod(r.hour, 24.0f);
+}
+void FilmSys::note(const glm::vec3& eye, const glm::mat4& view, float fov_deg) const {
+    static std::FILE* out = [] { const char* e = std::getenv("VIBE_FILM_EYE"); return e ? std::fopen(e, "w") : nullptr; }();      // VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py)
+    if (!out) return;
+    const glm::mat3 m = glm::transpose(glm::mat3(view));
+    const double across = glm::degrees(2.0 * std::atan(std::tan(glm::radians(double(fov_deg)) * 0.5) * 16.0 / 9.0));
+    std::fprintf(out, "v %llu %.4f %.4f %.4f %.6f %.6f %.6f %.6f %.6f %.6f %.3f %.5f %.5f\n", static_cast<unsigned long long>(eng.frame_number_), double(eye.x), double(eye.y), double(eye.z), double(-m[2].x), double(-m[2].y), double(-m[2].z),
+                 double(m[1].x), double(m[1].y), double(m[1].z), across, double(eng.rt_.time_of_day), eng.frame_clock_s_);
+    if (eng.frame_number_ % 60 == 0) std::fflush(out);
+}
+bool FilmSys::follows(const glm::mat4& body, glm::vec3 vel, glm::vec3& eye, glm::vec3& look) {
+    car = glm::vec3(body[3]); has_car = true;
+    static std::FILE* out = [] { const char* e = std::getenv("VIBE_FILM_TRACK"); return e ? std::fopen(e, "w") : nullptr; }();      // VIBE_FILM_TRACK=<file>: where the driven car or flown aircraft goes, a line a frame; "o": the other cars that move (tools/video/moves.py reads it)
+    if (out) {
+        const glm::vec3 f = -glm::vec3(body[2]), u(body[1]);
+        std::fprintf(out, "c %llu %.4f %.4f %.4f %.5f %.5f %.5f %.5f %.5f %.5f %.2f\n", static_cast<unsigned long long>(eng.frame_number_), double(car.x), double(car.y), double(car.z), double(f.x), double(f.y), double(f.z), double(u.x), double(u.y), double(u.z), double(glm::length(vel)));
+        if (eng.frame_number_ % 6 == 0) for (size_t i = 0; i < eng.jeep_all_.size(); ++i)
+            if (const VulkanEngine::JeepState& o = *eng.jeep_all_[i]; &o != eng.jeep_ && glm::length(o.st.velocity) > 3.0f)
+                std::fprintf(out, "o %llu %zu %.2f %.2f %.2f %.1f\n", static_cast<unsigned long long>(eng.frame_number_), i, double(o.st.body[3].x), double(o.st.body[3].y), double(o.st.body[3].z), double(glm::length(o.st.velocity)));
+        if (eng.frame_number_ % 60 == 0) std::fflush(out);
+    }
+    float fov;
+    const bool film = view(eye, look, fov);
+    if (film && out) std::fprintf(out, "e %llu %.2f %.2f %.2f %.2f\n", static_cast<unsigned long long>(eng.frame_number_), double(eye.x), double(eye.y), double(eye.z), double(world_ground_height(eye.x, eye.z, eng.rt_.water_level, 7)));      // (the camera, and the ground under it)
+    return film;
+}
+
 // The film camera this frame: its eye, the point it looks at, its lens (degrees across, 0: the game's). False: no film.
 bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, float& fov) {
+    if (sys<FilmSys>().view(eye, look, fov)) { director::the().cinema = true; return true; }
     const auto& S = shots();
     const int i = film::shot_at(S, float(frame_number_));
     if (i < 0) return false;

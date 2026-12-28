@@ -191,6 +191,10 @@ void CarStreamSys::init_jeep() {
             tune(j.tune);
         });
         if (!c) return nullptr;
+        if (static const char* e = std::getenv("VIBE_TEST_CAR_PAINT"); e) {      // VIBE_TEST_CAR_PAINT=<car>:<r>,<g>,<b>: that car of VIBE_TEST_CAR's numbers in another colour (linear; a film)
+            int car = -1; glm::vec3 col{ 0.0f };
+            if (std::sscanf(e, "%d:%f,%f,%f", &car, &col.x, &col.y, &col.z) == 4 && car == int(eng.jeep_all_.size())) paint.tint = col;
+        }
         for (size_t i = 0; i < c->painted.size(); ++i)
             if (c->painted[i]) {
                 auto& g=eng.jeep_draw_[c->draw_first+i];

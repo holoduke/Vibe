@@ -28,6 +28,7 @@
 // VIBE_TEST_PILOT_CAM=1 the view from behind; VIBE_PILOT_EYE=<x>,<y>,<z> the eye in the aircraft's frame
 // (right, up, ahead of its middle); VIBE_LOG_PILOT=1.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/pilot.h"
@@ -898,6 +899,7 @@ void PilotSys::pilot_after(float dt) {
         if (eye.y < gy) eye.y = gy;
     }
     if (eng.sys<AirDefenceSys>().air_test_cam(eye, look)) rolling = false;      // (VIBE_TEST_AIR w: air_combat.cpp)
+    if (glm::vec3 e, at; eng.sys<FilmSys>().follows(glm::mat4(glm::vec4(right, 0.0f), glm::vec4(f->up, 0.0f), glm::vec4(-fl, 0.0f), glm::vec4(f->pos, 1.0f)), f->fm.vel, e, at)) { eye = e; look = glm::normalize(at - e); rolling = false; }
     eng.player_.yaw = std::atan2(look.x, -look.z);
     eng.player_.pitch = glm::clamp(std::asin(glm::clamp(look.y, -1.0f, 1.0f)), -1.55f, 1.55f);
     {

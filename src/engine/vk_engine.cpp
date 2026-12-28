@@ -28,6 +28,7 @@
 #include "engine/vk_engine.h"
 #include "engine/code_hot.h"
 #include "engine/level_swap.h"
+#include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/jets.h"
@@ -921,7 +922,7 @@ void VulkanEngine::run() {
             // a video capture, whose frames take long to write, then shows all of them at the game's own speed (tools/video/capture.sh)
             if (static const bool kShotClock = std::getenv("VIBE_SHOT_CLOCK") != nullptr; kShotClock) {      // VIBE_SHOT_CLOCK=1: the clock of water, wind, clouds, lamps (glfwGetTime) steps a 60th of a second a frame like the simulation - video captures at the game's own speed
                 static double clk = glfwGetTime();
-                clk += 1.0 / 60.0;
+                sys<FilmSys>().pace(frame_dt, clk);      // (a 60th of a second, or what a planned flight says: systems/film.h)
                 glfwSetTime(clk);
                 frame_clock_s_ = clk;
                 if (frame_number_ % 300 == 0) log::infof("[shot clock] frame %llu: the clock at %.2f s, a 60th of a second a frame; the eye at (%.1f, %.1f, %.1f)", (unsigned long long)frame_number_, clk, double(player_.position.x), double(player_.position.y), double(player_.position.z));

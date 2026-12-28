@@ -11,7 +11,7 @@ import numpy as np
 W = 'build/trshot/video/'; C = W + 'clips/'; SR = 48000
 MUSIC = os.environ.get('VIDEO_MUSIC', '../quake-like/build/trshot/video/music.mp3')
 CARDS = ('logo', 'title')      # (still pictures: cards.py; each once in the film)
-OUT = 'docs/video/trailer.mp4'; LIMIT = 98_500_000
+OUT = 'docs/video/trailer.mp4'; LIMIT = 103_000_000
 
 exec(open('tools/video/cut.py', encoding='utf8').read())      # CUT: the pieces and their sounds; INTRO; CLUB, the club's music
 
@@ -69,7 +69,10 @@ def sound():
     for name, t, at, n, snd in pieces():
         if name == '#': start[at] = t; continue
         for s in snd:
-            w = s.split(); x = echo(w[0][:-1]) if w[0].endswith('~') else load(find(w[0])); g = float(w[1]) + SOFT.get(name, FX)
+            w = s.split()
+            if s[0] == '=':      # (a planned take's own sound, drive_sound.py: the same seconds of it)
+                x = load(f'{C}{w[0][1:]}.wav'); a = max(at - .15, 0); put(out, x[int(a * SR):int((at + n + .15) * SR)], t - (at - a), float(w[1]), .15, .3); continue
+            x = echo(w[0][:-1]) if w[0].endswith('~') else load(find(w[0])); g = float(w[1]) + SOFT.get(name, FX)
             if len(w) > 2:
                 f, _, l = w[2][1:].partition('+'); put(out, x[:int(float(l) * SR)] if l else x, t + float(f), g, .003, .25 if l else .02)
             else:
@@ -112,7 +115,7 @@ def film():
     g.append(''.join(f'[s{j}]' for j in range(len(seg))) + f'concat=n={len(seg)}:v=1[v]')
     open(W + 'film.graph', 'w').write(';\n'.join(g))
     kb = int((LIMIT * 8 / total() / 1000 - 164) * .985)
-    enc = ['-c:v', 'libx264', '-preset', 'slow', '-b:v', f'{kb}k', '-maxrate', '9000k', '-bufsize', '18M', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-r', '60',
+    enc = ['-c:v', 'libx264', '-preset', 'slower', '-b:v', f'{kb}k', '-maxrate', '9000k', '-bufsize', '18M', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-r', '60',
            '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-passlogfile', W + 'pass']
     ff(*inp, '-/filter_complex', W + 'film.graph', '-map', '[v]', *enc, '-pass', '1', '-an', '-f', 'null', '-')
     ff(*inp, '-i', W + 'mix.wav', '-/filter_complex', W + 'film.graph', '-map', '[v]', '-map', f'{len(names) + len(CARDS)}:a', *enc, '-pass', '2', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', W + 'trailer.mp4')

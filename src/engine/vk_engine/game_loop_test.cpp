@@ -812,7 +812,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 if (frame_number_ % 120 == 0) log::infof("[shotcam] %s frame %llu t %.2f pos (%.1f %.1f %.1f) yaw %.3f pitch %.3f", kind, (unsigned long long)frame_number_, double(t), double(player_.position.x), double(player_.position.y), double(player_.position.z), double(player_.yaw), double(player_.pitch));
             }
 
-            if (std::getenv("VIBE_FILM_CAM")) { film_tick(in, true); hold_pos = player_.position; }      // (the film camera: film_view.cpp)
+            if (std::getenv("VIBE_FILM_CAM") || std::getenv("VIBE_FILM_PATH")) { film_tick(in, true); hold_pos = player_.position; }      // (the film camera: film_view.cpp)
             player_.velocity = glm::vec3(0.0f);
             // VIBE_TEST_PAN=<rad/s>: steady yaw pan (motion artefact captures).
             static const char* test_pan = std::getenv("VIBE_TEST_PAN");
