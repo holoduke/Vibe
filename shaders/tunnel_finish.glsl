@@ -6,6 +6,15 @@
 // Every pattern fades out before it is finer than a pixel. Out: colour and normal in place, g_kit_rm (gse_kit.glsl: roughness, metal).
 #ifndef VIBE_TUNNEL_FINISH_GLSL
 #define VIBE_TUNNEL_FINISH_GLSL
+// How far in from a portal a point of the tunnel's road lies: 0 at the mouth .. 1 from ten metres on (scene.tunnel_mouth: the two nearest).
+float tunnel_depth(vec3 p) {
+    float k = 1.0;
+    for (int i = 0; i < 2; ++i) if (scene.tunnel_mouth[2 * i + 1].w > 0.5) {
+        vec2 q = p.xz - scene.tunnel_mouth[2 * i].xz;
+        if (dot(q, q) < 900.0) k = min(k, smoothstep(0.0, 10.0, dot(q, scene.tunnel_mouth[2 * i + 1].xy)));
+    }
+    return k;
+}
 
 bool tn_any(int i) { return i <= -88 && i >= -90; }
 

@@ -947,6 +947,8 @@ road's cross-section (`Line::crown_a`) and goes over into its own.
 - *Its ground*: where two legs of a hairpin lie close, the slope between them goes from the one to the other (`Field::blend`).
 
 **A road's tunnel** (2026-12-28, the owner: "maybe also add a tunnel instead of a deep carve"; `engine/sector_tunnel.h`). A stretch of a line is bored (`bore <from> <to>`):
+- *Its asphalt* is paler than the road outside (dust, no rain); it gets so over the first ten metres (`tunnel_depth`, `shaders/tunnel_finish.glsl`). All at once at the portal, it left
+  the wall's own shadow before it as a dark band a metre wide across the road.
 - *Drawn* with the line (the owner: "make the tunnel high quality, Swiss like. Realistic. Lighting. High polygon"): `sector_tunnel_tube.cpp` the inside, by bays of 3 m of
   the road's own count, so that a tunnel cut into two pieces of road is one tunnel; `sector_tunnel_portal.cpp` the portal, stone by stone (weathered granite: `shaders/tunnel_stone.glsl`,
   texture index -91; its uv says which stone and where on the portal, so soot, runs, moss and rust lie where they would), its name and length, the blue
