@@ -127,4 +127,10 @@ struct Floor {
 namespace vibe {
 // The game's one floor of pavements (vk_engine/places/bridges.cpp: place_road_walks fills it once, with the bridges).
 const road_walk::Floor& road_walk_floor();
+// ... and of the roads of the places from outside (engine/sector_roads.h): those near the player, in the chart he is in (places/package_stream.cpp pkg_lists_sync).
+namespace sector_roads { class Field; }
+sector_roads::Field& sector_road_floor();
+// What a foot stands on there: the higher of the two; false: neither.
+bool road_floor_at(float x, float z, float& h);
+bool sector_road_paved(float x, float z);      // on the asphalt of such a road
 }

@@ -26,6 +26,7 @@ template<> struct VulkanEngine::Sys<CarSeatsSysTag> : SysBase {
     bool      take_parked(glm::vec3 at, uint32_t taker);
     bool      parked_make(net::NpcCarTaken t);
     bool      enter_target(const car_access::Target& target, bool hacked = false);
+    bool      guest_take(int agent, bool hacked);      // (car_taking.cpp) a car of a hosted place's own traffic
     bool      npc_request_car(int agent, bool hacked);
     void      npc_remote_take(const net::Event& e);
     void      npc_car_test(InputFrame& in);      // (jeep.cpp) VIBE_TEST_NPC_CAR: into an NPC car, and away

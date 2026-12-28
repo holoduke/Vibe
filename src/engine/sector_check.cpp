@@ -6,11 +6,13 @@
 #include "engine/region_tile.h"
 #include "engine/resource.h"
 #include "engine/sector_logic.h"
+#include "engine/sector_roads.h"
 #include "engine/world_places.h"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <sstream>
 
 namespace vibe::sector_check {
 
@@ -67,7 +69,35 @@ bool folder(const std::string& root, const std::string& id, sector::Id sector, s
         if (!sector_logic::parse(b.text(), L, &err)) problems.push_back(f + ", " + err + " - the place comes in without its logic");
         else for (const auto& q : L.props) { bool drawn = false; for (const auto& s : p.streams) drawn = drawn || !s.file.empty(); if (!drawn) problems.push_back(f + ": prop " + q.name + " - the place has no model of its own"); }
     }
-    if (!p.file_of("roads").empty()) problems.push_back("its roads are not built: a place that comes while the game runs has none yet");
+    // its roads: made, and of the file as it is now
+    const std::string ways = p.file_of("ways"), roads = p.file_of("roads");
+    if (!roads.empty() && ways.empty()) problems.push_back(roads + " is not made into roads yet: vibe_sectors roads " + root);
+    if (!ways.empty()) {
+        std::vector<sector_roads::Line> lines; uint64_t of = 0;
+        const res::Blob b = res::read("file:" + root + "/" + ways);
+        if (!sector_roads::parse_ways(b.text(), lines, &of, &err)) problems.push_back(ways + ", " + err + " - the place comes in without its roads' floor and cars");
+        else if (const res::Blob s = roads.empty() ? res::Blob{} : res::read("file:" + root + "/" + roads); s.ok && sector_roads::source_of(s.text()) != of)
+            problems.push_back(roads + " has changed since the roads were made: vibe_sectors roads " + root);
+    }
+    // its people: a way to walk, a door for who lives there, a seat within reach of a way
+    if (const std::string f = p.file_of("nav"); !f.empty()) {
+        const res::Blob b = res::read("file:" + root + "/" + f);
+        std::istringstream in{ std::string(b.text()) };
+        std::vector<glm::vec3> nodes, seats; int doors = 0, living = 0; std::string line, w;
+        while (std::getline(in, line)) {
+            std::istringstream ls(line); std::string k; glm::vec3 q;
+            if (!(ls >> w)) continue;
+            if (w == "node") { if (ls >> k >> q.x >> q.y >> q.z) nodes.push_back(q); }
+            else if (w == "seat") { if (ls >> k >> q.x >> q.y >> q.z) seats.push_back(q); }
+            else if (w == "spot") { ls >> k; doors += k.rfind("porch", 0) == 0; }
+            else if (w == "villagers") ls >> living;
+        }
+        if (nodes.empty()) problems.push_back(f + ": no `node` - nobody can walk there, so nobody comes");
+        else {
+            if (living > 0 && !doors) problems.push_back(f + ": `villagers` without a `spot porch0`: nobody has a home to live in");
+            for (const glm::vec3& s : seats) if (std::none_of(nodes.begin(), nodes.end(), [&](const glm::vec3& n) { return glm::distance(n, s) < 2.0f; })) { problems.push_back(f + ": the seat at " + std::to_string(int(std::lround(s.x))) + " " + std::to_string(int(std::lround(s.z))) + " is more than 2 m from every node: who sits down there slides"); break; }
+        }
+    }
     return true;
 }
 

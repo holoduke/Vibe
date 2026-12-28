@@ -217,6 +217,11 @@ struct Road {
     // place across the road from the lane it has THERE (npc_traffic.cpp rel_of), so nothing else has to know.
     struct Swing { float s = 0.0f; int dir = 1; float full = 0.0f, taper = 1.0f, push = 0.0f; };
     std::vector<Swing> swings;
+    // A SMALL PLACE'S OWN ROAD (2026-12-28; engine/sector_roads.h): `limit` m/s its drivers keep to (0: as fast as each likes; with
+    // a limit nobody speeds and there are no patrols). `one_way`: the course is driven along s only - a road with two ends is one
+    // course there and back, each half beside the other: nobody overtakes on it or turns round in it.
+    float limit = 0.0f;
+    bool  one_way = false;
     float swing(float s, int dir) const {
         float out = 0.0f;
         for (const Swing& w : swings) {
@@ -230,6 +235,9 @@ struct Road {
         return out;
     }
 };
+
+// A course through points (the last is the first: npc_village.cpp), driven at `limit` m/s.
+Road road_along(const std::vector<glm::vec3>& points, float limit, bool one_way);
 
 // THE COMMUTERS' ROADS (World::set_commute; npc/commute.h). The course (the Road above) is in it by
 // itself: both its directions, a lane kLane (1.9 m) right of the centre line. Everything else is given
@@ -330,7 +338,12 @@ public:
     // nobody near, they are hidden and cost nothing. A link in its file may name a node of a
     // site read before it. No cars. False (and nothing added) when it cannot be read.
     bool add_site(const std::string& nav_file, glm::vec3 origin);
-    bool add_site_text(const std::string& text, glm::vec3 origin);
+    bool add_site_text(const std::string& text, glm::vec3 origin, float turn = 0.0f);      // (turn: the whole site turned by so much, + from north to east as every yaw here)
+    // A PLACE FROM OUTSIDE (npc_village.cpp). shift: the ground under this world gets other coordinates, `d` further (a chart far
+    // from home anchored anew) - everything in it that is a place moves along, and it goes on step for step. False, and nothing is
+    // moved: a world with home's machinery in it (commuters, buses, the road network) or one that follows another machine.
+    bool shift(glm::vec3 d);
+    void set_hikers(bool on);                 // (before populate) false: nobody roams the land round it (default true, with set_ground)
     // Where the players are, on foot or not (the authority's, given every frame): what decides
     // whether an added site's people are there.
     void set_eyes(const std::vector<glm::vec3>& at);

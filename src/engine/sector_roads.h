@@ -1,0 +1,108 @@
+#pragma once
+// A HOSTED PLACE'S OWN ROADS (2026-12-28; docs/systems/hosting-a-sector.md "Its roads").
+//
+// Its maker writes the points a road runs through (`roads <file>` in place.pkg); `vibe_sectors roads <place>` makes ordinary files
+// of it, once, on the maker's machine: the road's model in two details, the ground levelled under it (height tiles), where nothing
+// grows, and `roads.ways` - its middle line as it lies, which is all the game reads of it (a few KB). So a road costs a player's
+// machine what any other model costs, and nothing is worked out while the game runs.
+//
+//   road <name>                       metres in the place's own frame: x east, z south of its middle
+//     via <x> <z>  <x> <z> ..         the points it runs through, in order (several lines go on)
+//     loop                            it closes on itself (else it has two ends)
+//     width <m>                       2.5 .. 12 (6; with cars at least 6: they drive on the right)
+//     surface asphalt | dirt
+//     marks none | middle | edges | both
+//     turn                            a turning place at each end (with cars there is one anyway): 9.5 m round its last point
+//     cars <n> [limit <km/h>]         so many cars are about on it (0 .. 12), and how fast they may (40). One road of a place has cars
+//
+// Pure: text and numbers in, text and numbers out. tests/test_sector_roads.cpp.
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace vibe::sector_roads {
+
+constexpr int   kRoadsMost = 12, kPointsMost = 200, kCarsMost = 12;
+constexpr float kLengthMost = 4000.0f;                 // m, all of a place's roads together
+constexpr float kLane = 1.9f;                          // a car's middle from the road's (npc_impl.h kLane - keep in step)
+constexpr float kTurnR = 6.0f, kTurnIn = 14.0f;        // the turning place: the course's circle, and how far before it the road widens
+constexpr float kTurnOut = kTurnR + kLane + 1.6f;      // ... its edge
+constexpr float kOver = 0.25f, kCrown = 0.03f;         // m: the surface over the bed made for it (the land has small bumps of its own, up to 20 cm: they came through a road 10 cm over it); its middle over its edges
+constexpr float kShoulder = 0.45f, kShoulderDrop = 0.05f;      // the gravel beside it ...
+constexpr float kVerge = 1.2f, kVergeDrop = 0.50f;     // ... and from there the slope down into the ground, to this far from its edge
+inline float verge_drop(float d) { return d <= 0.0f ? 0.0f : d < kShoulder ? kShoulderDrop * d / kShoulder : kShoulderDrop + (kVergeDrop - kShoulderDrop) * (d - kShoulder) / (kVerge - kShoulder); }
+constexpr float kStep = 2.5f;                          // m between the points of a line
+
+struct Road {
+    std::string name;
+    float width = 6.0f, limit = 40.0f / 3.6f;
+    bool  dirt = false, loop = false, turn = false, middle = true, edges = true;
+    int   cars = 0;
+    std::vector<glm::vec2> via;
+};
+bool parse(std::string_view text, std::vector<Road>& out, std::string* error = nullptr);
+
+// A road as it lies: its middle line (y: over the place's origin; a loop's last point is its first), half as wide as `w` there.
+struct Line {
+    std::string name;
+    bool  dirt = false, loop = false, turn = false, middle = true, edges = true;
+    int   cars = 0;
+    float limit = 11.0f, half = 3.0f;
+    std::vector<glm::vec3> p;
+    std::vector<float>     w;
+    float length() const;
+};
+// `land`: the ground's height over the place's origin at (x, z) of its frame, without the roads. `said`: what its maker should know.
+bool build(const std::vector<Road>& roads, const std::function<float(glm::vec2)>& land, std::vector<Line>& out, std::vector<std::string>& said, std::string* error = nullptr);
+
+// What the game reads (`ways <file>`): `source` the number of the text it was made of (source_of).
+std::string ways_text(const std::vector<Line>& lines, uint64_t source);
+bool        parse_ways(std::string_view text, std::vector<Line>& out, uint64_t* source = nullptr, std::string* error = nullptr);
+uint64_t    source_of(std::string_view roads_text);
+
+std::string mesh_text(const std::vector<Line>& lines);      // sets s (near), l2 (far); materials r_asphalt r_dirt r_verge r_paint
+std::string col_text(const std::vector<Line>& lines);       // `deck` strips: no grass on it
+
+// WHERE A ROAD IS, quickly: the lines' pieces in cells of 16 m. The floor cars and feet stand on, and the ground made under it.
+class Field {
+public:
+    void clear() { seg_.clear(); grid_.clear(); all_ = glm::vec4(1e9f, 1e9f, -1e9f, -1e9f); }
+    void add(const Line& l, float reach, const std::function<glm::vec3(glm::vec3)>& to = {});      // (`to`: its frame -> the caller's; none: as it is)
+    bool empty() const { return seg_.empty(); }
+    // The nearest road within `reach` of its edge: how far outside its edge (negative: on it), its height there.
+    bool near_edge(float x, float z, float& out, float& y) const {
+        if (x < all_.x || x > all_.z || z < all_.y || z > all_.w) return false;
+        return find(x, z, out, y, nullptr);
+    }
+    // The surface as it is drawn, its verges too; false: no road there.
+    bool floor(float x, float z, float& h, bool* dirt = nullptr) const {
+        float d, y;
+        if (x < all_.x || x > all_.z || z < all_.y || z > all_.w || !find(x, z, d, y, dirt) || d > kVerge) return false;
+        h = y - verge_drop(d);
+        return true;
+    }
+private:
+    struct Seg { glm::vec2 a, b; float ya, yb, wa, wb; bool dirt; };
+    bool find(float x, float z, float& out, float& y, bool* dirt) const;
+    static uint64_t key(int cx, int cz) { return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cz); }
+    std::vector<Seg> seg_;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> grid_;
+    float reach_ = 0.0f;
+    glm::vec4 all_{1e9f, 1e9f, -1e9f, -1e9f};
+};
+// What is added to the ground at (x, z) so that the roads lie on it (`land` there as `build` had it).
+float ground_delta(const Field& f, float x, float z, float land);
+constexpr float kGroundReach = 26.0f;      // m from a road's edge its ground may reach
+
+// THE COURSE its cars drive (npc::Road): a loop as it is; a road with two ends there, round, back and round again. Closed.
+std::vector<glm::vec3> course(const Line& l);
+
+// The surface as triangles (three points each, facing up), for the physics.
+void triangles(const Line& l, const std::function<glm::vec3(glm::vec3)>& to, std::vector<glm::vec3>& out);
+
+}  // namespace vibe::sector_roads

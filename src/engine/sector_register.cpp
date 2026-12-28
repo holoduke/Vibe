@@ -4,6 +4,7 @@
 #include "engine/globe.h"
 #include "engine/place_fetch.h"
 #include "engine/resource.h"
+#include "engine/sector_card.h"
 
 #include <algorithm>
 #include <cctype>
@@ -73,8 +74,13 @@ bool parse(std::string_view text, const std::string& file, sector::Id within, No
             if (format > kFormat) { if (error) *error = "format " + std::to_string(format) + " is newer than this game reads"; return false; }
             continue;
         }
+        if (kw == "overview") {
+            if (!(ls >> s) || (s = join(file, s)).empty()) { bad("overview <file>"); continue; }
+            n.overview = s;
+            continue;
+        }
         sector::Id id;
-        if (kw != "branch" && kw != "place" && kw != "village" && kw != "empty") { bad("`" + kw + "` is not branch, place, village or empty"); continue; }
+        if (kw != "branch" && kw != "place" && kw != "village" && kw != "empty") { bad("`" + kw + "` is not branch, place, village, empty or overview"); continue; }
         if (!(ls >> s) || !sector::parse(s, id)) { bad(kw + " <sector>, such as 2-9-263-255"); continue; }
         if (within.v && !sector::contains(within, id)) { bad(s + " lies outside " + sector::name(within) + ", which this file speaks for"); continue; }
         if (kw == "branch") {
@@ -122,7 +128,7 @@ void Register::add_source(const std::string& folder) {
     sources_.push_back(f + "/root.sectors");
 }
 
-void Register::walk(const std::string& file, sector::Id within, int depth, const glm::dvec3& G, double radius, double now, std::vector<Entry>& out) {
+void Register::walk(const std::string& file, sector::Id within, int depth, const glm::dvec3& G, double radius, double now, std::vector<Entry>& out, std::vector<Overview>* far_out) {
     Held& h = nodes_[file];
     h.used = ++tick_;
     if (now >= h.retry) {
@@ -145,13 +151,15 @@ void Register::walk(const std::string& file, sector::Id within, int depth, const
     if (!h.have) return;
     // (a copy: what is read below may move the table)
     std::vector<Branch> down;
-    for (const Entry& e : h.node.entries) if (reaches(e.sector, G, radius)) out.push_back(e);
+    Overview o;
+    for (const Entry& e : h.node.entries) if (reaches(e.sector, G, radius)) { out.push_back(e); if (e.what == Entry::Place) o.places.push_back(e); }
+    if (far_out && !h.node.overview.empty() && !o.places.empty()) { o.address = h.node.overview; far_out->push_back(std::move(o)); }
     for (const Branch& b : h.node.branches) if (reaches(b.sector, G, radius)) down.push_back(b);
-    if (depth + 1 < kDepthMost) for (const Branch& b : down) walk(b.file, b.sector, depth + 1, G, radius, now, out);
+    if (depth + 1 < kDepthMost) for (const Branch& b : down) walk(b.file, b.sector, depth + 1, G, radius, now, out, far_out);
 }
 
-void Register::around(const glm::dvec3& G, double radius, double now, std::vector<Entry>& out) {
-    for (const std::string& s : sources_) walk(s, sector::Id{}, 0, G, radius, now, out);
+void Register::around(const glm::dvec3& G, double radius, double now, std::vector<Entry>& out, std::vector<Overview>* far_out) {
+    for (const std::string& s : sources_) walk(s, sector::Id{}, 0, G, radius, now, out, far_out);
     while (nodes_.size() > kNodesMost) {
         auto old = nodes_.begin();
         for (auto it = nodes_.begin(); it != nodes_.end(); ++it) if (it->second.used < old->second.used) old = it;
@@ -169,7 +177,7 @@ const Entry* of_sector(const std::vector<Entry>& all, sector::Id cell) {
     return e;
 }
 
-bool read_address(const std::string& address, std::string& text, bool& gone, std::string* error) {
+static bool read_kept(const std::string& address, const char* ending, size_t most, std::string& text, bool& gone, std::string* error) {
     namespace fs = std::filesystem;
     gone = false;
     const auto slurp = [&](const std::string& path) {
@@ -184,12 +192,14 @@ bool read_address(const std::string& address, std::string& text, bool& gone, std
         return false;
     }
     const size_t cut = address.find_last_of('/');
-    const std::string copy = res::where("cache:sectors") + "/.register/" + res::hex64(res::fnv1a64(address.data(), address.size())) + ".sectors";
+    const std::string copy = res::where("cache:sectors") + "/.register/" + res::hex64(res::fnv1a64(address.data(), address.size())) + ending;
     std::string err; int why = 0;
-    if (place_fetch::get_from(address.substr(0, cut), address.substr(cut + 1), copy, kBytesMost, &err, nullptr, &why)) return slurp(copy);
+    if (place_fetch::get_from(address.substr(0, cut), address.substr(cut + 1), copy, most, &err, nullptr, &why)) return slurp(copy);
     if (why == place_fetch::kNotThere) { gone = true; return false; }
     if (error) *error = err;
     return why != place_fetch::kCancelled && slurp(copy);      // (the server is silent: what it said the last time)
 }
+bool read_address(const std::string& address, std::string& text, bool& gone, std::string* error) { return read_kept(address, ".sectors", kBytesMost, text, gone, error); }
+bool read_overview(const std::string& address, std::string& bytes, bool& gone, std::string* error) { return read_kept(address, ".cards", sector_card::kBytesMost, bytes, gone, error); }
 
 }  // namespace vibe::sector_register

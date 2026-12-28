@@ -292,8 +292,9 @@ void RocksSys::scree_set_params(const ScatterParams& p) {
 // The ground within r of (x, z) has changed (a crater): the chunks there are made again on it.
 void RocksSys::scree_ground_changed(float x, float z, float r) {
     if (!eng.scree_) return;
-    ++eng.scree_->epoch;
     const float chunk = kScreeCell * float(ScreeState::kChunkCells);
+    // (a chunk being made on a worker: made again only when it lies there)
+    if (const float jx = float(eng.scree_->job_key.first) * chunk, jz = float(eng.scree_->job_key.second) * chunk; jx < x + r && jx + chunk > x - r && jz < z + r && jz + chunk > z - r) ++eng.scree_->epoch;
     for (auto it = eng.scree_->chunks.begin(); it != eng.scree_->chunks.end();) {
         const float x0 = float(it->first.first) * chunk, z0 = float(it->first.second) * chunk;
         if (x0 < x + r && x0 + chunk > x - r && z0 < z + r && z0 + chunk > z - r) { it = eng.scree_->chunks.erase(it); eng.scree_->dirty = true; }

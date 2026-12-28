@@ -526,7 +526,7 @@ float BodySys::anim_ground_height(float x, float z, float feet_y, float box_top)
         if (tricol::floor_below(rocks, x, z, feet_y + .6f, g, .55f, y, normal)) g = y;
     }
     if (const float sp = sloped_pad_top(eng.drive_pads_, x, z); sp > g && sp < feet_y + 0.6f) g = sp;      // (a paved ramp: internal.h)
-    if (float wh = 0.0f; road_walk_floor().at(x, z, wh) && wh > g && wh < feet_y + 0.6f) g = wh;       // (a road's pavement: road_walk.h Floor)
+    if (float wh = 0.0f; road_floor_at(x, z, wh) && wh > g && wh < feet_y + 0.6f) g = wh;       // (a road's pavement: road_walk.h Floor)
     // The shelter's platform is a mesh. Probe it at each foot, even when
     // the body centre has already crossed the edge on its way to the bus.
     if (eng.npc_) {

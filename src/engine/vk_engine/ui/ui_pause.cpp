@@ -24,6 +24,7 @@
 #include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/combat.h"
 #include "engine/vk_engine/systems/water.h"
@@ -508,9 +509,9 @@ void HudSys::build_menu_ui() {
             if (not_flying("LOCATION") && G.st.travel >= 0 && G.st.travel < n_spots) G.go.start(G.st.travel);
             break;
         case menu::Cmd::Save:
-            if (eng.npc_ && eng.npc_->replica()) G.toast="THE HOST SAVES THIS WORLD";
-            else if (!eng.npc_ || eng.sys<StorySys>().story_active()) G.toast="SAVE AVAILABLE IN FREE ROAM";
-            else if (eng.save_settings() && eng.npc_->save_now()) G.toast="WORLD SAVED";
+            if (npc::World* const town=eng.sys<SectorPeopleSys>().home_world(); town && town->replica()) G.toast="THE HOST SAVES THIS WORLD";
+            else if (!town || eng.sys<StorySys>().story_active()) G.toast="SAVE AVAILABLE IN FREE ROAM";
+            else if (eng.save_settings() && town->save_now()) G.toast="WORLD SAVED";
             else G.toast="COULD NOT SAVE THE COMPLETE WORLD";
             G.toast_t=3.f;
             break;

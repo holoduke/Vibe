@@ -16,6 +16,7 @@ template<> struct VulkanEngine::Sys<ChartsSysTag> : SysBase {
     void globe_update();      // re-anchor when the player has left the chart's reach
     void globe_enter(const struct GlobeChartRef& c);      // move the player (same place on the planet) into another chart
     void globe_go_home();      // ... into home's chart (before anything sets home coordinates)
+    bool car_by(double x, double z, double m) const;      // a car of the players' within m of there (home's coordinates)
     glm::dvec3 globe_planet_pos(glm::vec3 p) const;      // a chart position in the planet frame (m from the centre)
 };
 

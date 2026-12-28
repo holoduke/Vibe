@@ -26,7 +26,7 @@ namespace vibe::settlements {
 
 constexpr int    kLevel = 9;             // the sector that holds at most one village (19.5 km across)
 constexpr double kHomeClear = 24000.0;   // none this near home (m): that land has its own places
-constexpr int    kVersion = 3;           // of what is written: raise it when a village's files would come out differently (where it stands does not hang on it)
+constexpr int    kVersion = 4;           // of what is written: raise it when a village's files would come out differently (where it stands does not hang on it)
 
 enum class Kind : uint8_t { None, Oasis, Coast, Farm, Mountain };
 inline const char* kind_word(Kind k) { constexpr const char* w[] = { "none", "oasis", "coast", "farm", "mountain" }; return w[int(k)]; }
@@ -36,6 +36,14 @@ inline Kind kind_of(std::string_view w) { for (int k = 1; k <= 4; ++k) if (w == 
 struct Piece {
     std::string name, kinds, role;
     glm::vec4   box{0.0f};              // the ground it takes in its own frame: x0 z0 x1 z1
+    // Its people (kit.txt "THE PEOPLE"; settlement_people.cpp): from before the door to the room, seats, places to stand.
+    struct Sit { glm::vec3 p{0.0f}; float yaw = 0.0f; glm::vec3 node{0.0f}; };
+    struct Stand { std::string kind; glm::vec3 p{0.0f}; float yaw = 0.0f; glm::vec3 aim{0.0f}; };
+    bool home = false;
+    std::vector<glm::vec3> way;
+    std::vector<glm::vec4> solids;
+    std::vector<Sit> sits;
+    std::vector<Stand> stands;
 };
 struct Kit {
     std::vector<Piece> pieces;
@@ -77,6 +85,8 @@ glm::dvec3 at(const Village& v, glm::vec2 p);
 std::string manifest(const Village& v, const Kit& kit);
 std::string places_text(const Village& v);
 std::string logic_text(const Village& v);
+std::string people_text(const Village& v, const Kit& kit);      // who lives there: a .nav (settlement_people.cpp; empty: nobody)
+std::vector<glm::vec2> curve(const Path& p);                    // a path as it is laid: a point every 2 m
 // Its paths and fences: a .mesh (sets s near, l2 far) and the .col beside it.
 void        ground_files(const Village& v, std::string& mesh, std::string& col);
 // All of it into `folder` (made when it is not there; a folder already holding this version is left). False: not written.

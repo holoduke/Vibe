@@ -3,7 +3,7 @@
 # docs/systems/hosting-a-sector.md goes through it line by line. The model: tools/planet/make_mill_sector.py.
 vibe-place 2
 id old-mill
-version 2
+version 3
 places old-mill.places
 heights ground/h_2-10-509-511.vht
 heights ground/h_2-12-2038-2046.vht
@@ -11,14 +11,26 @@ heights ground/h_2-12-2038-2047.vht
 heights ground/h_2-14-8153-8187.vht
 heights ground/h_2-14-8153-8188.vht
 heights ground/h_2-14-8154-8187.vht
+heights ground/h_2-14-8154-8188.vht
 col mill.col
 logic old-mill.logic
+nav old-mill.nav
+roads old-mill.roads
 
 # One model file, read when the player is within 5.4 km; three versions of it in there (sets s and p, l1, l2).
 stream mill mill.mesh read 5400 free 6200
-level near in 170 out 190 draw mill:s,p,door,stone,plate1,plate2,plate3,sails
-level plain in 640 out 720 draw mill:l1,door,plate1,plate2,plate3,sails
-level far draw mill:l2,sails
+# --- the roads (made by `vibe_sectors roads`: change the roads file and make them again)
+stream roads roads.mesh read 5400 free 6200
+col roads.col
+ways roads.ways
+material r_asphalt 38 0.85 0.85 0.87 tile 3.0
+material r_dirt    9  0.98 0.88 0.74 tile 2.2
+material r_verge   9  0.74 0.71 0.66 tile 1.6
+material r_paint   -1 0.66 0.66 0.62
+# --- to here
+level near in 170 out 190 draw mill:s,p,door,stone,plate1,plate2,plate3,sails roads:s
+level plain in 640 out 720 draw mill:l1,door,plate1,plate2,plate3,sails roads:s
+level far draw mill:l2,sails roads:l2
 roomlights 34 46
 
 material stone      1  0.95 0.92 0.86 tile 3.4 relief 0.6

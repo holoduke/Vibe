@@ -778,6 +778,7 @@ bool Session::take_correction(PlayerState& s) {
 
 void Session::send_event(Event e) {
     if (!d_->host) return;
+    if (npc_quiet_ && (e.kind == Event::NpcHit || e.kind == Event::NpcHold || e.kind == Event::NpcCarPush || e.kind == Event::NpcFire)) return;
     e.t = uint32_t(std::max(0.0, d_->server_now_ms));
     e.seq = ++event_seq_;
     // (VIBE_LOG_CAR_TRUTH: a shot leaves - on the PC's steady clock; take_events logs when another copy plays it)

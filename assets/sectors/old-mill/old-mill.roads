@@ -1,0 +1,15 @@
+# THE OLD MILL'S ROADS (what these lines are: docs/systems/hosting-a-sector.md "Its roads"). Metres from the middle of the mill:
+# x east, z south. Made into roads by `vibe_sectors roads assets/sectors/old-mill`.
+
+# the mill lane: from the turning place before the gate along the ridge, down its side and over the fields; round again at its end
+road lane
+  via 0 44   -8 84   -2 122   24 152   66 164   108 152   146 126
+  via 196 98   252 74   306 34   352 -16   396 -58
+  cars 3 limit 45
+  marks edges
+
+# the track in at the gate
+road track
+  via 0 45   0 36   0 25
+  width 3.4
+  surface dirt

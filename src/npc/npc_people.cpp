@@ -1277,7 +1277,7 @@ void World::Impl::respawn(Agent& a) {
         a.role = staff ? was : Local;
         if (home_nodes > 0) { const int nd = rng.pick(home_nodes); a.pos = nodes[size_t(nd)].p; a.at_node = nd; }
     } else {
-        a.cs = Cruise; a.pose = Pose::Drive; a.dir = rng.chance(0.5f) ? 1 : -1;
+        a.cs = Cruise; a.pose = Pose::Drive; a.dir = road.one_way || rng.chance(0.5f) ? 1 : -1;
         a.s = rng.range(0.0f, std::max(road.length, 1.0f)); make_driver(a, police ? int(Police) : speeder ? int(Speeder) : -1); a.speed = a.v_want;
         if (was_bus) { a.bus = true; a.look = car_look(kTruck, look); a.cls = Slow; a.v_want = 15.0f; a.accel = 1.1f; a.side = 2.0f; a.gap_t = 1.9f; a.patience = 1e9f; a.speed = 0.0f; }
         // (not on top of the site, nor of another car)

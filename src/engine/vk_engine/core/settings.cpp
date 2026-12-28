@@ -7,6 +7,7 @@
 #include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/tower.h"
@@ -318,7 +319,7 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     // VIBE_TEST_MENU=dosave:<frame> checkpoints a running scenario without opening the menu.
     static const char* scenario=std::getenv("VIBE_TEST_MENU");
     if (scenario && std::string_view(scenario).starts_with("dosave:") && opts_.max_frames &&
-        int(frame_number_)==std::atoi(scenario+7) && npc_ && save_settings()) npc_->save_now();
+        int(frame_number_)==std::atoi(scenario+7) && npc_ && save_settings()) if (npc::World* town = sys<SectorPeopleSys>().home_world()) town->save_now();
     // (the driver's compiled shaders go to disk as soon as a batch of background builds is done)
     if (vkpipe::take_batch_done()) pipeline_cache_checkpoint();
     if (showcase::active) return;
@@ -907,7 +908,8 @@ bool VulkanEngine::save_settings(bool autosave) const {
             ~OwnWorldSwap() { e->sys<MultiplayerSys>().mp_world_swap_own(); }
         } own_world_swap(const_cast<VulkanEngine*>(this));
         game::Resume resume;
-        const bool visiting=npc_ && npc_->replica();
+        const npc::World* const town=const_cast<VulkanEngine*>(this)->sys<SectorPeopleSys>().home_world();
+        const bool visiting=town && town->replica();
         if (visiting) resume=game::Resume::load(kSettingsPath);
         else {
             resume.cash=player_cash();

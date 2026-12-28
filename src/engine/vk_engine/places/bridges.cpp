@@ -19,6 +19,8 @@
 #include "engine/ramp_gore.h"
 #include "engine/ramp_taper.h"
 #include "engine/road_walk.h"
+#include "engine/globe.h"
+#include "engine/sector_roads.h"
 #include "engine/road_signs.h"
 #include "engine/vk_engine/road_tone.h"
 #include "engine/terrain.h"
@@ -58,6 +60,13 @@ ramp_wall::SlideLine ramp_wall::slide_line;
 // his feet ask - and its triangles are in g_hw_deck_tris too, for the physics.
 road_walk::Floor g_road_walk_floor;
 const road_walk::Floor& road_walk_floor() { return g_road_walk_floor; }
+sector_roads::Field& sector_road_floor() { static sector_roads::Field f; return f; }
+bool road_floor_at(float x, float z, float& h) {
+    bool hit = globe::current().home && g_road_walk_floor.at(x, z, h);      // (the pavements are home's; the places' roads are kept in the chart the player is in)
+    if (float r = 0.0f; sector_road_floor().floor(x, z, r) && (!hit || r > h)) { h = r; hit = true; }
+    return hit;
+}
+bool sector_road_paved(float x, float z) { float h; bool dirt = false; return sector_road_floor().floor(x, z, h, &dirt) && !dirt; }
 
 namespace {
 // THE GORES (2026-12-11, agent "junctions"; engine/ramp_gore.h - the rule): asphalt in the wedge where a ramp parts from

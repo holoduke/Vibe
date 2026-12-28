@@ -47,6 +47,7 @@ struct Cell {
     std::vector<Inst> inst;        // sorted by kind
     std::vector<Run>  runs;
     uint64_t ready_ms = 0;    // publication time for streamed rock fades
+    bool old = false;         // made on ground that has changed since: made again, and drawn until then
     glm::vec3 bmin{0.0f}, bmax{0.0f};
 };
 
@@ -109,7 +110,7 @@ public:
             for (int dx = -r; dx <= r; ++dx) {
                 const glm::ivec2 c = ec + glm::ivec2(dx, dz);
                 const float d = cell_dist(c, eye);
-                if (d > load_r || has(c)) continue;
+                if (d > load_r || (has(c) && !cells_[index_.find(cell_key(c))->second].old)) continue;
                 if (pending && std::find(pending->begin(), pending->end(), c) != pending->end()) continue;
                 w.push_back({ d, c });
             }
@@ -124,7 +125,16 @@ public:
     // A made cell joins the field (one that is there already, or that is out of reach by now, is dropped).
     // (`second`: a scene's next shot, kept and loaded round as well)
     bool add(Cell&& C, glm::vec2 eye, const glm::vec2* second = nullptr) {
-        if (has(C.c) || far_of(C.c, eye, second)) return false;
+        if (const auto it = index_.find(cell_key(C.c)); it != index_.end()) {
+            Cell& was = cells_[it->second];
+            if (!was.old) return false;
+            n_inst_ += C.inst.size(); n_inst_ -= was.inst.size();
+            C.ready_ms = was.ready_ms;            // (it stands there already: nothing fades in)
+            was = std::move(C);
+            was.old = false;
+            return true;
+        }
+        if (far_of(C.c, eye, second)) return false;
         index_[cell_key(C.c)] = uint32_t(cells_.size());
         n_inst_ += C.inst.size();
         cells_.push_back(std::move(C));
@@ -177,6 +187,13 @@ public:
 
     // Lets go of the cells that touch the box lo..hi: they are made again.
     size_t drop_box(glm::vec2 lo, glm::vec2 hi) { return drop_if([&](glm::ivec2 c) { return touches(c, lo, hi); }); }
+
+    // The cells that touch the box lo..hi are to be made again; they stay as they are until then. Returns how many.
+    size_t renew_box(glm::vec2 lo, glm::vec2 hi) {
+        size_t n = 0;
+        for (Cell& C : cells_) if (touches(C.c, lo, hi)) { C.old = true; ++n; }
+        return n;
+    }
 
     void clear() { cells_.clear(); index_.clear(); n_inst_ = 0; }
 

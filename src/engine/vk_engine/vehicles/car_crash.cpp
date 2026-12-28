@@ -2,6 +2,9 @@
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/sector_people.h"
+#include "engine/road_walk.h"
+#include "engine/sector_roads.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/custody.h"
@@ -1315,12 +1318,18 @@ void CarCrashSys::npc_feed_obstacles() {
     if (!eng.npc_ || eng.npc_->replica()) return;
     static const bool off = std::getenv("VIBE_NPC_NO_OBSTACLES") != nullptr;
     std::vector<npc::Obstacle> obs;
+    // (whose road: home's, or the hosted place's whose people and cars are here - places/sector_people.cpp)
+    const bool guest = eng.sys<SectorPeopleSys>().here();
+    const auto off_road = [&](glm::vec3 p, float m) {
+        if (!guest) return highway::distance(p.x, p.z) > m;
+        float d, y; return !sector_road_floor().near_edge(p.x, p.z, d, y);      // (within 8 m of its edge)
+    };
     for (size_t i = 0; !off && i < eng.jeep_all_.size(); ++i) {
         const JeepState& J = *eng.jeep_all_[i];
         if (!J.loaded || !J.posed) continue;
         float hx, z0, z1; J.body_box(hx, z0, z1);
         const glm::vec3 c(J.st.body * glm::vec4(0.0f, 0.0f, 0.5f * (z0 + z1), 1.0f));
-        if (highway::distance(c.x, c.z) > 20.0f) continue;
+        if (off_road(c, 20.0f)) continue;
         npc::Obstacle o;
         o.id = uint32_t(i) + 1u; o.pos = c;
         const glm::vec3 f = -glm::vec3(J.st.body[2]);
@@ -1336,7 +1345,7 @@ void CarCrashSys::npc_feed_obstacles() {
         if (!c.rag) continue;
         glm::vec3 p = c.p0[0]; glm::quat q = c.q0[0];
         eng.physics_->ragdoll_part(c.rag, 0, p, q);
-        if (highway::distance(p.x, p.z) > 8.0f) continue;
+        if (off_road(p, 8.0f)) continue;
         npc::Obstacle o;
         o.id = 50000u + uint32_t(k); o.pos = p;
         o.half_w = 0.6f; o.half_l = 1.0f;

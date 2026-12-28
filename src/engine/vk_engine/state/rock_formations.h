@@ -61,6 +61,7 @@ struct VulkanEngine::RockfState {
     glm::vec3 candidates_at{1e9f};
     std::vector<uint32_t> slot_gen;
     bool all_dirty = true, force_draw = false;
+    size_t left_out = 0;      // formations left out where a place from outside changed the ground
 };
 
 } // namespace vibe

@@ -381,6 +381,8 @@ struct World::Impl {
     World::NavCount nav_n;
     bool nav_walk(Agent& a, Task& t, float dt);           // (npc_people.cpp: false - the graph's way instead)
     glm::vec3 origin{0.0f};
+    float turn_c = 1.0f, turn_s = 0.0f, turn = 0.0f;      // (a site read turned: add_site_text)
+    glm::vec3 at_site(glm::vec3 p) const { return turn == 0.0f ? p + origin : origin + glm::vec3(turn_c * p.x - turn_s * p.z, p.y, turn_s * p.x + turn_c * p.z); }
     std::vector<Node> nodes;
     std::map<std::string, int> node_of;
     std::vector<Place> seats, spots, bays, stops;
@@ -407,6 +409,10 @@ struct World::Impl {
     bool pad_step(Agent& a, float dt);
     std::vector<uint8_t> worker_zones;       // (added sites whose people all wear Dress::Worker: "dress worker")
     std::vector<uint8_t> medic_zones;        // (added sites whose people all wear Dress::Medic: "dress medic" - the hospital's staff, 2026-12-10)
+    std::map<uint8_t, int> zone_villagers;   // (added sites with people who live there: "villagers <n>" - npc_village.cpp)
+    void add_villagers(size_t zi, int limit);
+    bool hikers = true;                      // (World::set_hikers)
+    std::shared_ptr<glm::vec3> road_moved;   // (World::shift: how far the road was moved since set_road)
     std::map<uint8_t, int> zone_shoppers;    // (added sites with shoppers: "shoppers <n>" - the shopping centre)
     std::vector<glm::vec3> eyes;             // where the players are (set_eyes)
     std::vector<glm::vec2> eye_dirs;         // where they look (set_eye_dirs)

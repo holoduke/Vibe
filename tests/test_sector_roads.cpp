@@ -1,0 +1,185 @@
+// A hosted place's own roads: engine/sector_roads.h (what they are) and sector_roads_make.h (the files made of them).
+#include "engine/globe.h"
+#include "engine/place_package.h"
+#include "engine/region_tile.h"
+#include "engine/resource.h"
+#include "engine/sector_check.h"
+#include "engine/sector_roads.h"
+#include "engine/sector_roads_make.h"
+#include "engine/terrain.h"
+#include "engine/world_places.h"
+#include "npc/npc.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+using namespace vibe;
+namespace sr = vibe::sector_roads;
+namespace {
+const char* kText = R"(
+road ring            # a loop with traffic
+  via 200 0  140 140  0 200  -140 140  -200 0
+  via -140 -140  0 -200  140 -140
+  loop
+  cars 4 limit 50
+road lane
+  width 4
+  surface dirt
+  via 0 200  10 120  -20 60  0 20
+)";
+float hills(glm::vec2 p) { return 6.0f * std::sin(p.x * 0.013f) + 4.0f * std::cos(p.y * 0.017f) + 0.3f * std::sin(p.x * 0.31f); }
+glm::vec2 flat(glm::vec3 p) { return { p.x, p.z }; }
+}  // namespace
+
+TEST_CASE("place roads: what is written is understood, and what cannot be is said", "[sector][roads]") {
+    std::vector<sr::Road> v; std::string err;
+    REQUIRE(sr::parse(kText, v, &err));
+    REQUIRE(v.size() == 2);
+    CHECK(v[0].loop); CHECK(v[0].cars == 4); CHECK(v[0].via.size() == 8); CHECK(std::abs(v[0].limit - 50.0f / 3.6f) < 0.01f);
+    CHECK(v[1].dirt); CHECK(v[1].width == 4.0f); CHECK_FALSE(v[1].turn);
+    for (const char* bad : { "via 0 0", "road a\n via 0 0", "road a\n via 0 0 5", "road a\n via 0 0 90 0\n width 4\n cars 2", "road a\n via 0 0 90 0\n colour red", "road a\n via 0 0 30 0\n cars 1",
+                             "road a\n via 0 0 90 0\n cars 1\nroad b\n via 0 9 90 9\n cars 1", "road a\n via 0 0 5000 0", "road a\n via 0 0 90 0\n cars 1 limit 400" }) {
+        INFO(bad); std::vector<sr::Road> w; err.clear();
+        CHECK_FALSE(sr::parse(bad, w, &err)); CHECK_FALSE(err.empty());
+    }
+}
+
+TEST_CASE("place roads: smooth, not too steep, on the ground made for them, and joined where they meet", "[sector][roads]") {
+    std::vector<sr::Road> r; std::string err; std::vector<std::string> said;
+    REQUIRE(sr::parse(std::string(kText) + "road spur\n via 200 0  300 10  380 60\n turn\n", r, &err));
+    std::vector<sr::Line> v;
+    REQUIRE(sr::build(r, hills, v, said, &err));
+    REQUIRE(v.size() == 3);
+    sr::Field f;
+    for (const sr::Line& l : v) {
+        INFO(l.name);
+        f.add(l, sr::kGroundReach);
+        REQUIRE(l.p.size() == l.w.size());
+        float turn = 0.0f, steep = 0.0f;
+        for (size_t i = 1; i < l.p.size(); ++i) {
+            const float d = glm::distance(flat(l.p[i]), flat(l.p[i - 1]));
+            steep = std::max(steep, std::abs(l.p[i].y - l.p[i - 1].y) / d);
+            if (i > 1 && d > 1.0f) turn = std::max(turn, std::acos(std::min(glm::dot(glm::normalize(flat(l.p[i]) - flat(l.p[i - 1])), glm::normalize(flat(l.p[i - 1]) - flat(l.p[i - 2]))), 1.0f)));
+        }
+        CHECK(steep < 0.16f); CHECK(turn < 0.35f);
+    }
+    CHECK(glm::distance(v[0].p.front(), v[0].p.back()) < 0.01f);
+    CHECK(*std::max_element(v[2].w.begin(), v[2].w.end()) > 9.0f);
+    // the lane and the spur begin on the ring: at its height
+    for (const int k : { 1, 2 }) { float h = 0.0f; sr::Field ring; ring.add(v[0], 8.0f); const size_t i = k == 1 ? 0 : size_t(std::min_element(v[2].p.begin(), v[2].p.end(), [](glm::vec3 a, glm::vec3 b) { return glm::distance(flat(a), glm::vec2(200, 0)) < glm::distance(flat(b), glm::vec2(200, 0)); }) - v[2].p.begin());
+        REQUIRE(ring.floor(v[size_t(k)].p[i].x, v[size_t(k)].p[i].z, h)); INFO(k); CHECK(std::abs(h - v[size_t(k)].p[i].y) < 0.12f); }
+    // a short track from a yard at another height into a turning place: joined where it meets it, on the yard at its other end
+    {
+        std::vector<sr::Road> q; std::vector<sr::Line> u;
+        REQUIRE(sr::parse("road lane\n via 0 44  0 90  40 150\n turn\nroad track\n via 0 45  0 36  0 25\n width 3.4\n", q, &err));
+        const auto yard = [](glm::vec2 p) { return 0.8f * glm::smoothstep(26.0f, 40.0f, p.y); };
+        REQUIRE(sr::build(q, yard, u, said, &err));
+        sr::Field place; place.add(u[0], 8.0f);
+        for (const glm::vec3& p : u[1].p) if (float d, y; place.near_edge(p.x, p.z, d, y) && d < 0.0f) { INFO(p.z); CHECK(std::abs(p.y - y) < 0.05f); CHECK(d > -4.4f); }
+        CHECK(std::abs(u[1].p.back().y - sr::kOver) < 0.10f); CHECK(u[1].p.size() >= 4);
+    }
+    // the ground under them: just below the surface everywhere on the road, the land's own again further out, no step between
+    float over = 1e9f, under = -1e9f, step = 0.0f;
+    for (float x = -260.0f; x < 420.0f; x += 1.7f) {
+        float was = 0.0f; bool any = false;
+        for (float z = -240.0f; z < 260.0f; z += 1.2f) {
+            const float land = hills({ x, z }), g = land + sr::ground_delta(f, x, z, land);
+            if (float h; f.floor(x, z, h)) { float d, y; f.near_edge(x, z, d, y); if (d < 0.0f) { over = std::min(over, h - g); under = std::max(under, h - g); } }
+            if (any) step = std::max(step, std::abs(g - was));
+            was = g; any = true;
+        }
+    }
+    INFO("the road is " << over << " .. " << under << " m over its ground; steepest step " << step);
+    CHECK(over > 0.19f); CHECK(under < 0.31f); CHECK(step < 1.3f);
+    CHECK(sr::ground_delta(f, 1000.0f, 0.0f, 3.0f) == 0.0f);
+    // as the game reads it
+    std::vector<sr::Line> w; uint64_t of = 0;
+    REQUIRE(sr::parse_ways(sr::ways_text(v, sr::source_of(kText)), w, &of, &err));
+    CHECK(of == sr::source_of(kText)); REQUIRE(w.size() == v.size());
+    for (size_t k = 0; k < v.size(); ++k) { CHECK(w[k].loop == v[k].loop); CHECK(w[k].dirt == v[k].dirt); CHECK(w[k].turn == v[k].turn); CHECK(w[k].cars == v[k].cars); REQUIRE(w[k].p.size() == v[k].p.size()); CHECK(glm::distance(w[k].p[5], v[k].p[5]) < 0.02f); }
+    for (const char* bad : { "vibe-ways 2\n", "road a half 3\n", "vibe-ways 1\nroad a half 3 cars 900 limit 5\n", "vibe-ways 1\nroad a half 3\np 0 0 0 3\np nan 0 0 3\n", "vibe-ways 1\nroad a half 3\np 0 0 0 3\np 1e9 0 0 3\n", "vibe-ways 1\nroad a half 3\np 0 0 0 3\np 2 0 0 3\n" }) { INFO(bad); CHECK_FALSE(sr::parse_ways(bad, w, nullptr, &err)); }
+    // asked for the floor a hundred thousand times: a wheel asks some thousand a frame
+    const auto t0 = std::chrono::steady_clock::now(); float sum = 0.0f; int hits = 0;
+    for (int i = 0; i < 100000; ++i) { float h; if (f.floor(200.0f - 0.01f * float(i % 4000), float(i % 97) * 0.4f, h)) { sum += h; ++hits; } }
+    const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / 100000.0;
+    WARN("a question on a road: " << ns << " ns (" << hits << " on it, " << sum << ")");
+    CHECK(ns < 2000.0);
+}
+
+TEST_CASE("place roads: cars stay on them, on their own side, and turn round at the ends", "[sector][roads][npc]") {
+    for (const bool loop : { true, false }) {
+        INFO((loop ? "a loop" : "two ends"));
+        std::vector<sr::Road> r; std::string err; std::vector<std::string> said; std::vector<sr::Line> v;
+        REQUIRE(sr::parse(loop ? "road a\n via 90 0  60 70  0 90  -60 70  -90 0  -60 -70  0 -90  60 -70\n loop\n cars 4 limit 50\n" : "road a\n via 0 0  60 10  120 -20  200 0\n cars 3 limit 40\n", r, &err));
+        REQUIRE(sr::build(r, [](glm::vec2) { return 0.0f; }, v, said, &err));
+        const std::vector<glm::vec3> c = sr::course(v[0]);
+        REQUIRE(c.size() > 20); CHECK(glm::distance(c.front(), c.back()) < 0.01f);
+        for (size_t i = 1; i < c.size(); ++i) CHECK(glm::distance(c[i], c[i - 1]) < 3.6f);
+        sr::Field f; f.add(v[0], 8.0f);
+        npc::World w; w.configure_town({}, {}, npc::kMaxAgents); w.set_hikers(false);
+        w.set_ground([](float, float) { return 0.0f; }, [](float, float) { return true; });
+        w.set_road(npc::road_along(c, v[0].limit, !loop));
+        w.populate(9u, v[0].cars);
+        float worst = -1e9f, fast = 0.0f, still = 0.0f; double way = 0.0;
+        std::vector<npc::View> last = w.state();
+        for (int i = 0; i < 2400; ++i) {
+            w.set_time_of_day(11.0f); w.set_eyes({ glm::vec3(0, 1.7f, 0) }); w.update(0.1f);
+            for (size_t k = 0; k < w.state().size(); ++k) {
+                const npc::View& q = w.state()[k];
+                if (q.kind != npc::Kind::Car || q.hidden || last[k].hidden) continue;
+                float d = 9.0f, y;
+                if (!f.near_edge(q.pos.x, q.pos.z, d, y)) d = 9.0f;
+                worst = std::max(worst, d); fast = std::max(fast, q.speed); way += double(glm::distance(q.pos, last[k].pos)); still += q.speed < 0.2f;
+            }
+            last = w.state();
+        }
+        INFO("a car's middle " << worst << " m from the edge at worst (negative: inside), fastest " << fast << " m/s, " << way << " m driven, " << still * 0.1f << " s stood");
+        CHECK(worst < -0.6f); CHECK(fast < v[0].limit * 1.15f); CHECK(way > double(v[0].cars) * 240.0 * 2.5); CHECK(w.sane());
+    }
+}
+
+TEST_CASE("place roads: made into a place's files, the game's readers take them, and made again they are the same", "[sector][roads][settlements]") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("vibe_t_roads_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const std::string root = (dir / "mill").generic_string();
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    fs::copy("assets/sectors/old-mill", dir / "mill", fs::copy_options::recursive, ec);
+    REQUIRE_FALSE(ec);
+    const auto text = [&](const char* f) { const res::Blob b = res::read("file:" + root + "/" + f); return std::string(b.text()); };
+    const auto put = [&](const char* f, const std::string& t) { std::ofstream o(root + "/" + f, std::ios::binary | std::ios::trunc); o << t; };
+    // (as its maker had it before: no roads made)
+    std::string pkg = sr::manifest_without(text("place.pkg")); std::istringstream in(pkg); std::string clean;
+    for (std::string l; std::getline(in, l); ) if (l.rfind("roads ", 0) != 0) clean += l + "\n";
+    put("place.pkg", clean + "roads t.roads\n"); put("old-mill.places", sr::places_without(text("old-mill.places")));
+    put("t.roads", "road lane\n via 0 30  10 80  60 130  130 150\n cars 2 limit 30\n");
+    if (fs::is_directory(root + "/roads_base", ec)) { fs::copy(root + "/roads_base", root + "/ground", fs::copy_options::overwrite_existing, ec); fs::remove_all(root + "/roads_base", ec); }
+    std::vector<std::string> said;
+    REQUIRE(sector_check::folder(root, "old-mill", {}, said));
+    CHECK(std::any_of(said.begin(), said.end(), [](const std::string& s) { return s.find("not made into roads yet") != std::string::npos; }));
+    sr::Made made; std::string err;
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool ok = sr::make(root, 20.9f, made, &err);
+    INFO(err); REQUIRE(ok);
+    WARN("made in " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s: " << made.metres << " m, " << made.tiles << " tiles, " << made.bytes / 1024 << " KB");
+    const std::string p1 = text("place.pkg"), q1 = text("old-mill.places");
+    place_package::Package p;
+    REQUIRE(place_package::parse(p1, p, &err));
+    CHECK(p.file_of("ways") == "roads.ways"); CHECK(p.heights.size() >= 4);
+    said.clear();
+    REQUIRE(sector_check::folder(root, "old-mill", {}, said));
+    for (const std::string& s : said) { INFO(s); CHECK(s.find("road") == std::string::npos); }
+    // nothing grows on it: the claims
+    places::Registry R; REQUIRE(R.parse(q1, &err));
+    const glm::vec3 at = R.all()[0].at; const int trees = R.layer("trees"); REQUIRE(trees >= 0);
+    CHECK(R.blocked(trees, at.x + 60.0f, at.z + 130.0f)); CHECK(R.blocked(trees, at.x + 130.0f, at.z + 150.0f)); CHECK_FALSE(R.blocked(trees, at.x + 130.0f, at.z + 60.0f));
+    // made again: letter for letter, and the ground does not add up
+    REQUIRE(sr::make(root, 20.9f, made, &err));
+    CHECK(text("place.pkg") == p1); CHECK(text("old-mill.places") == q1);
+    fs::remove_all(dir, ec);
+}

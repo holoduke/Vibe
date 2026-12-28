@@ -114,3 +114,27 @@ TEST_CASE("object field: size on screen and the far cut", "[object_field]") {
     REQUIRE(far_cut(1.9f, 4000.0f));                 // under 2 m beyond 2 km
     REQUIRE(!far_cut(2.5f, 4000.0f));
 }
+
+TEST_CASE("object field: cells whose ground changed are made again and stand until then", "[object_field]") {
+    const std::vector<Kind> kinds(1);
+    Field F; F.cell_m = 32.0f; F.load_r = 100.0f;
+    const auto make = [&](glm::ivec2 c, int n, uint64_t when) {
+        Cell C; C.c = c; C.ready_ms = when;
+        for (int i = 0; i < n; ++i) C.inst.push_back({ glm::vec3(float(c.x) * 32.0f + float(i), 0.0f, float(c.y) * 32.0f), 0.0f, 1.0f, 0u });
+        finish_cell(C, kinds);
+        return C;
+    };
+    const glm::vec2 eye(0.0f);
+    for (const glm::ivec2 c : F.missing(eye, 1000)) REQUIRE(F.add(make(c, 2, 5), eye));
+    const size_t cells = F.cells().size(), all = F.instances();
+    REQUIRE(F.missing(eye, 1000).empty());
+    CHECK(F.renew_box({ 1.0f, 1.0f }, { 40.0f, 20.0f }) == 2);
+    CHECK(F.instances() == all);                              // (nothing is gone meanwhile)
+    const auto again = F.missing(eye, 1000);
+    REQUIRE(again.size() == 2);
+    CHECK_FALSE(F.add(make({ -1, -1 }, 3, 9), eye));          // (this one's ground is as it was)
+    for (const glm::ivec2 c : again) CHECK(F.add(make(c, 3, 9), eye));
+    CHECK(F.cells().size() == cells); CHECK(F.instances() == all + 2);
+    CHECK(F.missing(eye, 1000).empty());
+    for (const Cell& C : F.cells()) CHECK(C.ready_ms == 5);
+}

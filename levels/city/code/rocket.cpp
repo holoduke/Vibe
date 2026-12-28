@@ -19,6 +19,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/multiplayer.h"
 #include "engine/vk_engine/systems/plants.h"
@@ -334,7 +335,7 @@ void RocketCity::tick_rocket(float dt) {
     }
 
     // The host simulates pedestrians, including when a guest pressed the button.
-    if (eng.npc_) {
+    if (eng.npc_ && !eng.sys<SectorPeopleSys>().here()) {
         auto& pad=eng.npc_->launch_pad();
         const bool alarm=launch_alarm::active(R.stage,S.t);
         if (alarm && !pad.active && !eng.npc_->replica()) {

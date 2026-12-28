@@ -12,6 +12,13 @@
 //                                               land `across` metres wide, black adding <low> metres and white <high>, its middle that far from
 //                                               the place's. The files go into <place>/ground, and place.pkg names them
 //   vibe_sectors ground <place> from <folder>   the same out of tiles made with the game's own ground brush (cache/regions)
+//   vibe_sectors land <place> [<across> [<step>]]
+//                                               how high the land lies round a place (400 m, every 20), over its middle: to lay a road by
+//   vibe_sectors roads <place>                  the roads of a place (its `roads` file: engine/sector_roads.h) made into its files: their model,
+//                                               the ground levelled under them, where nothing grows, the line its cars drive
+//   vibe_sectors overview <folder>              how the places of a register (every *.sectors file below its root.sectors, in that folder) look from
+//                                               far away: a `<name>.cards` beside each file, and the line that names it (engine/sector_card.h)
+//   vibe_sectors card <place> <picture.ppm>     one place's card as a picture: what is seen from above, its walls, its heights, its lights
 //   vibe_sectors check <folder>                 a register's folder (root.sectors) or one place's: everything the game would say of it
 //   vibe_sectors serve <folder> [<port>]        that folder at http://127.0.0.1:<port> (8123), to try it: this machine only
 //
@@ -26,8 +33,10 @@
 #include "engine/region_make.h"
 #include "engine/resource.h"
 #include "engine/sector.h"
+#include "engine/sector_card.h"
 #include "engine/sector_check.h"
 #include "engine/sector_register.h"
+#include "engine/sector_roads_make.h"
 #include "engine/settlements.h"
 #include "engine/terrain.h"
 #include "engine/world_places.h"
@@ -173,8 +182,9 @@ static int ground(const std::string& folder, int n, char** v) {
         stbi_image_free(px);
     } else return no("vibe_sectors ground <place> <picture> <across> <low> <high> [<east> <south>] | <place> from <folder>");
     if (files.empty()) return no(err);
-    // the manifest: its old `heights` lines go, the new ones stand after `places`
-    std::istringstream in{ std::string(m.text()) };
+    // the manifest: its old `heights` lines go, the new ones stand after `places`; roads made on the old ground go too
+    const std::string pkg = sector_roads::manifest_without(std::string(m.text()));
+    std::istringstream in{ pkg };
     std::string line, out;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -186,10 +196,97 @@ static int ground(const std::string& folder, int n, char** v) {
     uint64_t bytes = 0; std::error_code ec;
     for (const std::string& f : files) bytes += fs::file_size(fs::u8path(folder + "/" + f), ec);
     std::printf("%s: %zu height tiles, %.0f KB. Raise its `version` in place.pkg and in the register when players have it already.\n", folder.c_str(), files.size(), double(bytes) / 1024.0);
+    if (!p.file_of("roads").empty()) std::printf("    now its roads again, on this ground: vibe_sectors roads %s\n", folder.c_str());
     std::vector<std::string> said;
     if (!sector_check::folder(folder, {}, {}, said)) return no(said.empty() ? "it would stay out" : said.back());
     for (const std::string& s : said) std::printf("    %s\n", s.c_str());
     return 0;
+}
+static int land(const std::string& folder, double across, double step) {
+    std::string t, err;
+    if (!(across > 1.0 && step > 0.5) || !sector_roads::land_text(folder, kWl, across, step, t, &err)) { std::fprintf(stderr, "%s\n", err.empty() ? "land <place> [<across> [<step>]]" : err.c_str()); return 1; }
+    std::fputs(t.c_str(), stdout);
+    return 0;
+}
+static int roads(const std::string& folder) {
+    sector_roads::Made made; std::string err;
+    if (!sector_roads::make(folder, kWl, made, &err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    std::printf("%s: %d roads, %.0f m, %d height tiles, %.0f KB. Raise its `version` in place.pkg and in the register when players have it already.\n", folder.c_str(), made.roads, double(made.metres), made.tiles, double(made.bytes) / 1024.0);
+    for (const std::string& s : made.said) std::printf("    %s\n", s.c_str());
+    std::vector<std::string> p;
+    const bool ok = sector_check::folder(folder, {}, {}, p);
+    for (const std::string& s : p) std::printf("    %s\n", s.c_str());
+    if (!ok) std::printf("    it would stay out\n");
+    return ok ? 0 : 1;
+}
+// A LEVEL'S OWN PLACES (levels/city: a folder with a level.txt), all in one: world/home.cards. So the city is seen from another sector as others are.
+static int overview_level(const std::string& folder) {
+    std::string err; places::Registry R;
+    const res::Blob g = res::read("file:" + folder + "/world/home.places");
+    if (!g.ok || !R.parse(g.text(), &err)) { std::fprintf(stderr, "%s/world/home.places: %s\n", folder.c_str(), g.ok ? err.c_str() : "not there"); return 1; }
+    std::vector<std::string> names; std::error_code ec;
+    for (const auto& d : fs::directory_iterator(fs::u8path(folder + "/places"), ec)) if (fs::is_regular_file(d.path() / "place.pkg", ec)) names.push_back(d.path().filename().string());
+    std::sort(names.begin(), names.end());
+    std::vector<sector_card::Card> v;
+    for (const std::string& n : names) {
+        sector_card::Card c;
+        if (sector_card::of_package(folder + "/places/" + n, c, &err, &R)) v.push_back(std::move(c)); else std::printf("%s\n", err.c_str());
+    }
+    const std::string b = sector_card::write(v), at = folder + "/world/home.cards";
+    std::ofstream f(fs::u8path(at), std::ios::binary); f.write(b.data(), std::streamsize(b.size()));
+    std::printf("%zu of %zu places as they look from far away, %.1f KB: %s%s\n", v.size(), names.size(), double(b.size()) / 1024.0, at.c_str(), f.good() ? "" : " - could not be written");
+    return f.good() ? 0 : 1;
+}
+static int overview(const std::string& folder) {
+    { std::error_code ec; if (fs::is_regular_file(fs::u8path(folder + "/level.txt"), ec)) return overview_level(folder); }
+    int bad = 0, cards = 0; std::uintmax_t bytes = 0;
+    const auto walk = [&](auto&& self, const std::string& file, sector::Id within, int depth) -> void {
+        std::string text, err; bool gone = false;
+        if (file.find("://") != std::string::npos) { std::printf("%s: somebody else's server: its own maker makes that one\n", file.c_str()); return; }
+        sr::Node n;
+        if (!sr::read_address(file, text, gone, &err) || !sr::parse(text, file, within, n, &err)) { std::printf("%s: %s\n", file.c_str(), gone ? "not there" : err.c_str()); ++bad; return; }
+        std::vector<sector_card::Card> v;
+        for (const sr::Entry& e : n.entries) if (e.what == sr::Entry::Place) {
+            if (e.hosted()) { std::printf("%s: at %s, not looked at\n", e.id.c_str(), e.from.c_str()); continue; }
+            sector_card::Card c;
+            if (!sector_card::of_package(e.from, c, &err)) { std::printf("%s: %s\n", e.id.c_str(), err.c_str()); ++bad; continue; }
+            c.version = e.version;
+            size_t full = 0; for (const auto& q : c.cells) full += q.cover ? 1 : 0;
+            std::printf("%s: %d x %d cells of %.1f m, %zu with something in them\n", e.id.c_str(), c.nx, c.nz, double(c.cell), full);
+            v.push_back(std::move(c));
+        }
+        if (!v.empty()) {
+            const fs::path at = fs::u8path(file).replace_extension(".cards");
+            const std::string b = sector_card::write(v);
+            std::ofstream f(at, std::ios::binary); f.write(b.data(), std::streamsize(b.size()));
+            if (!f.good()) { std::printf("%s could not be written\n", at.string().c_str()); ++bad; return; }
+            f.close();
+            cards += int(v.size()); bytes += b.size();
+            if (n.overview.empty()) {
+                std::ofstream o(fs::u8path(file), std::ios::binary | std::ios::app);
+                o << (text.empty() || text.back() == '\n' ? "" : "\n") << "overview " << at.filename().string() << "\n";
+            }
+        }
+        if (depth < sr::kDepthMost) for (const sr::Branch& b : n.branches) self(self, b.file, b.sector, depth + 1);
+    };
+    walk(walk, folder + "/root.sectors", {}, 0);
+    std::printf("%d places as they look from far away, %.1f KB in all%s\n", cards, double(bytes) / 1024.0, bad ? " - and what is said above" : "");
+    return bad ? 1 : 0;
+}
+static int card(const std::string& folder, const std::string& picture) {
+    sector_card::Card c; std::string err;
+    if (!sector_card::of_package(folder, c, &err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    const int k = std::max(1, 480 / std::max(c.nx, c.nz)), w = c.nx * k, h = c.nz * k;
+    std::string px(size_t(w * 4) * size_t(h) * 3, '\0');
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        const sector_card::Cell& q = c.at(x / k, y / k);
+        const uint8_t a[4][3] = { { q.top[0], q.top[1], q.top[2] }, { q.wall[0], q.wall[1], q.wall[2] }, { q.high, q.high, q.cover }, { q.light, q.light, uint8_t(q.light / 2) } };
+        for (int p = 0; p < 4; ++p) for (int b = 0; b < 3; ++b) px[(size_t(y) * size_t(w * 4) + size_t(p * w + x)) * 3 + size_t(b)] = char(a[p][b]);
+    }
+    std::ofstream f(fs::u8path(picture), std::ios::binary);
+    f << "P6\n" << w * 4 << " " << h << "\n255\n"; f.write(px.data(), std::streamsize(px.size()));
+    std::printf("%s: %d x %d cells of %.1f m, steps of %.2f m; written %s\n", c.id.c_str(), c.nx, c.nz, double(c.cell), double(c.step), picture.c_str());
+    return f.good() ? 0 : 1;
 }
 static int say(const std::string& what, bool ok, const std::vector<std::string>& p) {
     std::printf("%s: %s\n", what.c_str(), ok ? "comes in" : "STAYS OUT");
@@ -262,10 +359,14 @@ int main(int n, char** v) {
     if (cmd == "new" && n >= 4) return fresh(v[2], v[3], n > 4 ? v[4] : "");
     if (cmd == "many" && n >= 6) return many(v[2], std::atof(v[3]), std::atof(v[4]), std::atoi(v[5]));
     if (cmd == "ground" && n >= 5) return ground(v[2], n - 3, v + 3);
+    if (cmd == "land" && n >= 3) return land(v[2], n > 3 ? std::atof(v[3]) : 400.0, n > 4 ? std::atof(v[4]) : 20.0);
+    if (cmd == "roads" && n >= 3) return roads(v[2]);
+    if (cmd == "overview" && n >= 3) return overview(v[2]);
+    if (cmd == "card" && n >= 4) return card(v[2], v[3]);
     if (cmd == "check" && n >= 3) return check(v[2]);
 #ifdef _WIN32
     if (cmd == "serve" && n >= 3) return serve(v[2], n > 3 ? std::atoi(v[3]) : 8123);
 #endif
-    std::printf("vibe_sectors where <x> <z> | villages <x> <z> [<km>] | flat <x> <z> [<km>] | new <folder> <sector> [<id>] | ground <place> <picture> <across> <low> <high> [<east> <south>] | ground <place> from <folder> | check <folder> | serve <folder> [<port>]\n");
+    std::printf("vibe_sectors where <x> <z> | villages <x> <z> [<km>] | flat <x> <z> [<km>] | new <folder> <sector> [<id>] | ground <place> <picture> <across> <low> <high> [<east> <south>] | ground <place> from <folder> | land <place> [<across> [<step>]] | roads <place> | check <folder> | overview <folder> | card <place> <picture.ppm> | serve <folder> [<port>]\n");
     return 2;
 }

@@ -29,6 +29,7 @@
 #include "npc/shop_hours.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/plants.h"
@@ -96,7 +97,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include "engine/sector_logic.h"
+#include "engine/sector_roads.h"
+#include "engine/road_walk.h"
 #include "engine/vk_engine/systems/sectors.h"
+#include "engine/vk_engine/systems/far_sectors.h"
 #include "engine/region_tile.h"
 #include "engine/sector_check.h"
 #include <cstring>
@@ -534,6 +538,7 @@ struct SideData {
     std::vector<Bed> beds;
     std::vector<std::string> garden;        // planter / pot / plant lines, in the package's frame
     std::vector<cover::Strip> decks;
+    std::shared_ptr<const std::vector<sector_roads::Line>> roads;      // (`ways`: a hosted place's roads as they lie - engine/sector_roads.h)
     struct Bay { glm::vec3 pos; float yaw, toward; };
     std::vector<Bay> bays;                  // the sidecar's, then each plot's `park`
     struct Plot { plots::Placement pl; glm::vec3 lo{0.0f}, hi{0.0f}, rlo{0.0f}, rhi{0.0f}; };
@@ -645,6 +650,7 @@ struct VulkanEngine::PackageStreamState {
         std::vector<near_ground::Lawn> mown;
         std::vector<SideData::Bed> beds;
         std::vector<cover::Strip> decks;
+        std::shared_ptr<const std::vector<sector_roads::Line>> roads;      // (`ways`: a hosted place's roads as they lie - engine/sector_roads.h)
         bool far_garden = false;                        // (its planting stands in the streamed woods' cells: wv_plants_set)
         int slot = 0;
         std::vector<PlotSt> plots;
@@ -695,6 +701,8 @@ struct VulkanEngine::PackageStreamState {
     // each of the engine's lists (roofs, pads, grass cuts, lawns), home's own entries set aside while the engine is in
     // another chart, and a count of every change (pkg_lists_gen: who keeps something made from the lists asks it).
     std::vector<uint32_t> side_in;
+    std::vector<glm::vec3> road_tri;      // (the hosted places' roads, triangles in the chart)
+    std::vector<glm::dvec3> road_cars;    // (those with traffic: where, home coordinates, and how far their road goes)
     size_t blk_at[4] = {}, blk_n[4] = {};
     std::vector<Shelter> keep_roofs;
     std::vector<DrivePad> keep_pads;
@@ -785,6 +793,13 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
         std::string err = blob.ok ? std::string() : blob.error;
         if (blob.ok && sector_logic::parse(blob.text(), *L, &err)) D.logic = std::move(L);
         else log::warnf("[logic] %s: %s is not used - %s", pk.id.c_str(), lf.c_str(), err.c_str());
+    }
+    if (const std::string wf = pk.file_of("ways"); !wf.empty()) {
+        const res::Blob blob = res::read(pk.uri(wf));
+        auto L = std::make_shared<std::vector<sector_roads::Line>>();
+        std::string err = blob.ok ? std::string() : blob.error;
+        if (blob.ok && sector_roads::parse_ways(blob.text(), *L, nullptr, &err)) D.roads = std::move(L);
+        else log::warnf("[roads] %s: %s is not used - %s", pk.id.c_str(), wf.c_str(), err.c_str());
     }
     for (const std::string& c : pk.cols) {
         const res::Blob blob = res::read(pk.uri(c));
@@ -1012,6 +1027,22 @@ void PackagesSys::pkg_logic_list(std::vector<PkgLogic>& out) const {
     }
 }
 
+// The places that came while the game runs - from a host, by the villages' rule - and have people (the level's own packages' are home's: npc_world.cpp).
+void PackagesSys::pkg_people_list(std::vector<PkgPeople>& out) const {
+    if (!eng.pkgs_) return;
+    for (const uint32_t slot : eng.pkgs_->active) {
+        const auto& P = eng.pkgs_->pkgs[slot];
+        if (!P.arrived || P.side != PackageStreamState::kSideIn || !P.p) continue;
+        const std::string f = P.p->file_of("nav");
+        const bool cars = P.roads && std::any_of(P.roads->begin(), P.roads->end(), [](const sector_roads::Line& l) { return l.cars > 0; });
+        if (f.empty() && !cars) continue;
+        float r = 0.0f;
+        if (cars) for (const sector_roads::Line& l : *P.roads) if (l.cars > 0) for (const glm::vec3& p : l.p) r = std::max(r, glm::length(glm::vec2(p.x, p.z)));
+        for (const float x : { P.plot_box.x, P.plot_box.z }) for (const float z : { P.plot_box.y, P.plot_box.w }) r = std::max(r, glm::length(glm::vec2(x - P.base.x, z - P.base.z)));
+        out.push_back({ P.id, f.empty() ? std::string() : P.p->uri(f), glm::dvec3(P.base), r, cars ? P.roads : nullptr });
+    }
+}
+
 // ITS OWN GROUND (place.pkg `heights`): the tiles of it that are on the disk, for the stored ground (terrain/regions.cpp).
 void PackagesSys::pkg_ground(uint32_t slot, bool here) {
     const PackageStreamState::Pkg& P = eng.pkgs_->pkgs[slot];
@@ -1078,7 +1109,7 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     for (const SideData::Plot& q : D.plots) { PackageStreamState::PlotSt Q; Q.pl = q.pl; Q.lo = q.lo; Q.hi = q.hi; Q.rlo = q.rlo; Q.rhi = q.rhi; P.plots.push_back(Q); }
     // ITS ROOFS, PADS, GRASS CUTS, LAWNS, BEDS AND WALKS are kept here in its own terms and go into the engine's lists
     // through pkg_lists_sync - carried into the chart the engine is in (2026-12-10: a package far out has them too).
-    P.roofs = D.roofs; P.pads = D.pads; P.cuts = D.cuts; P.mown = D.mown; P.beds = D.beds; P.decks = D.decks;
+    P.roofs = D.roofs; P.pads = D.pads; P.cuts = D.cuts; P.mown = D.mown; P.beds = D.beds; P.decks = D.decks; P.roads = D.roads;
     S.side_in.push_back(slot);
     S.lists_dirty = true;
     // ITS PLANTING. Near home (where home's chart is the ground's: globe::kHomeNear) it is home's vegetation, planted with
@@ -1210,6 +1241,8 @@ void PackagesSys::pkg_lists_sync() {
     const glm::dvec2 eh = home ? glm::dvec2(eye.x, eye.z) : globe::to_chart(globe::Chart{}, globe::to_planet(C, double(eye.x), double(eye.z)));
     const bool beds_free = eng.sys<RestSys>().sleep_beds_clear();      // (false: somebody lies in one - they stay as they are)
     if (S.far_decks) { cover::carried().clear(); S.far_decks = false; }
+    sector_roads::Field& road_floor = sector_road_floor();
+    road_floor.clear(); S.road_tri.clear(); S.road_cars.clear();
     for (const uint32_t slot : S.side_in) {
         PackageStreamState::Pkg& P = S.pkgs[slot];
         if (!home) {
@@ -1237,6 +1270,18 @@ void PackagesSys::pkg_lists_sync() {
             cover::carried().set(P.id, st);
             S.far_decks = true;
         }
+        // (a hosted place's roads: the floor of feet and wheels, and the physics')
+        if (P.roads) {
+            if (P.serial != serial) PackageStreamState::frame(P);
+            const auto to = [&](glm::vec3 p) { return glm::vec3(P.X * glm::vec4(p, 1.0f)); };
+            bool cars = false; float reach_m = 0.0f;
+            for (const sector_roads::Line& l : *P.roads) {
+                road_floor.add(l, 8.0f, to); sector_roads::triangles(l, to, S.road_tri);
+                cars = cars || l.cars > 0;
+                if (l.cars > 0) for (const glm::vec3& p : l.p) reach_m = std::max(reach_m, glm::length(glm::vec2(p.x, p.z)));
+            }
+            if (cars && P.arrived) S.road_cars.push_back(glm::dvec3(P.base.x, P.base.z, reach_m));
+        }
     }
     S.blk_n[0] = eng.shelters_.size() - S.blk_at[0]; S.blk_n[1] = eng.drive_pads_.size() - S.blk_at[1];
     S.blk_n[2] = eng.home_grass_cuts_.size() - S.blk_at[2]; S.blk_n[3] = eng.home_grass_mown_.size() - S.blk_at[3];
@@ -1253,6 +1298,11 @@ void PackagesSys::pkg_lists_sync() {
     if (S.started && near_sum != S.lists_near) eng.sys<PlantsSys>().wv_nf_refresh();
     S.lists_near = near_sum;
 }
+const std::vector<glm::vec3>& PackagesSys::pkg_road_triangles() const { static const std::vector<glm::vec3> none; return eng.pkgs_ ? eng.pkgs_->road_tri : none; }
+bool PackagesSys::pkg_traffic_by(double x, double z, double m) const {
+    if (eng.pkgs_) for (const glm::dvec3& r : eng.pkgs_->road_cars) if (std::hypot(x - r.x, z - r.y) < r.z + m) return true;
+    return false;
+}
 uint64_t PackagesSys::pkg_lists_gen() const { return eng.pkgs_ ? eng.pkgs_->lists_gen : 0u; }
 // A package's frame for what is kept in its model's terms elsewhere (its lit windows: render/lights.cpp; its glass):
 // model -> chart. False: it is not within reach now.
@@ -1262,6 +1312,13 @@ bool PackagesSys::pkg_frame(int slot, glm::mat4& X) const {
     if (P.serial != globe::chart_serial() || !std::binary_search(eng.pkgs_->active.begin(), eng.pkgs_->active.end(), uint32_t(slot))) return false;
     X = P.X;
     return true;
+}
+
+bool PackagesSys::pkg_models_in(int slot) const {
+    glm::mat4 X;
+    if (!pkg_frame(slot, X)) return false;
+    const auto& P = eng.pkgs_->pkgs[size_t(slot)];
+    return std::any_of(P.streams.begin(), P.streams.end(), [](const auto& s) { return s.stage == PackageStreamState::Stage::In; });
 }
 
 void PackagesSys::pkg_stream_init() {
@@ -2489,7 +2546,6 @@ void PackagesSys::pkg_arrive_poll() {
         if (under_grass) eng.sys<PlantsSys>().wv_nf_refresh();      // (the grass round the eye stands on ground that changed)
         const bool placed = pkg_slot_add(r);
         if (const int at = placed ? pkg_slot_of(r->id) : -1; at >= 0) S.pkgs[size_t(at)].arrived = true;      // (its doors are hung when its sidecar is in: pkg_side_apply)
-        if (!r->roads_text.empty()) log::warnf("[packages] %s arrived with roads (%s): NOT built - the road network is made at start-up (docs/ARCHITECTURE.md \"Late arrival: what the roads must provide\")", r->id.c_str(), r->roads_file.c_str());
         S.asked_at = glm::vec3(1e9f);      // (the active set is asked for again)
         log::infof("[packages] %s arrived from %s: %zu ground shapes' boxes told, %s - %.1f ms on a worker (its files, the level of %zu places parsed again), %.2f ms on the frame thread",
                    r->id.c_str(), A->folder.c_str(), A->prep.changed.size(), placed ? "a slot and an index record made" : "NOT placed", A->worker_ms,
@@ -2526,6 +2582,8 @@ void PackagesSys::pkg_stream_destroy() {
 
     if (!eng.pkgs_) return;
     eng.sys<SectorsSys>().stop();
+    eng.sys<FarSectorsSys>().destroy();
+    eng.sys<SectorPeopleSys>().stop();
     for (int id=0;id<gallery_targets::count;++id)
         if (eng.pkgs_->drops[id].body) eng.pkgs_->drops[id].stop(eng.physics_.get(),gallery_targets::session().panels[id]);
     gallery_targets::session().active=false;

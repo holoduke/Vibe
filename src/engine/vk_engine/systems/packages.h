@@ -8,11 +8,15 @@ using PackagesSys = VulkanEngine::Sys<struct PackagesSysTag>;
 namespace sector_logic { class Place; }
 struct PkgLogic { const std::string* id; sector_logic::Place* place; glm::mat4 X, Xi; };      // (X: the place's own frame -> the chart; Xi back)
 
+namespace sector_roads { struct Line; }
+struct PkgPeople { std::string id, nav; glm::dvec3 base{0.0}; float reach = 0.0f; std::shared_ptr<const std::vector<sector_roads::Line>> roads; };      // (nav: its file; base: home's coordinates; reach: m from there to its furthest corner)
+
 template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     using SysBase::SysBase;
 
     bool pkg_see_through(glm::vec3 p, glm::vec3 dir, float& through) const;      // (package_stream.cpp) p on a see-through collider (`box .. see`): how far along dir to its far side
     bool pkg_collider_see(size_t i) const;      // (package_stream.cpp) the packages' collider i (pkg_colliders) is see-through
+    void pkg_people_list(std::vector<PkgPeople>& out) const;      // (package_stream.cpp) the places from outside within reach that have a `nav` file: whose people live there (places/sector_people.cpp)
     void pkg_nav_list(std::vector<PkgNav>& out, bool probes = false) const;      // (package_stream.cpp) the packages whose sidecar is in, with a baked navmesh
     void      place_packages();      // (places/place_packages.cpp) every place package's model and sidecars (engine/place_package.h)
     const std::vector<const CastleMeshGpu*>& mesh_parts_now();
@@ -38,8 +42,11 @@ template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     int       pkg_slot_of(std::string_view id) const;      // -1: no such place in the level now
     void      pkg_logic_list(std::vector<PkgLogic>& out) const;      // (package_stream.cpp) the places within reach whose rules are read
     void      pkg_lists_sync();      // (package_stream.cpp) the sidecars' roofs, pads, grass cuts, beds and walks in the chart the engine is in
+    const std::vector<glm::vec3>& pkg_road_triangles() const;      // (package_stream.cpp) the hosted places' roads near here, for the physics: changes with pkg_lists_gen
+    bool      pkg_traffic_by(double x, double z, double m) const;      // (package_stream.cpp) a hosted place with cars on its road, within m of its road's end from there (home coordinates)
     uint64_t  pkg_lists_gen() const;      // ... counts their changes (shelters_, drive_pads_, home_grass_cuts_ / _mown_ are the CHART's lists)
     bool      pkg_frame(int slot, glm::mat4& X) const;      // a package's frame (model -> chart) while it is within reach
+    bool      pkg_models_in(int slot) const;      // (package_stream.cpp) its models - any of its levels - are there and drawn while it is within reach
     void pkg_ground(uint32_t slot, bool here);      // its own height tiles join the stored ground, or leave it
     void      pkg_side_apply(uint32_t slot, void* side);      // (package_stream.cpp's SideData, read on a worker)
     void      pkg_stream_init();

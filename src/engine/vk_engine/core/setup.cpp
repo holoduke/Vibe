@@ -5,6 +5,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/state/height_maps.h"
 #include "engine/vk_engine/state/branch_shadows.h"
@@ -975,7 +976,7 @@ void VulkanEngine::recreate_swapchain() {
             frame_clock_s_ = now;       // (what the network stamps and samples with: run()'s clock, which stands still here)
             const float step=float(std::min(now-net_t,0.1));
             sys<MultiplayerSys>().mp_update(step);
-            srv_background(*net_,npc_.get(),step);
+            srv_background(*net_,sys<SectorPeopleSys>().home_world(),step);
             net_t = now;
         }
         window_->framebuffer_size(w, h);

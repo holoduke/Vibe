@@ -38,6 +38,7 @@
 #include "engine/box_grid.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
@@ -261,7 +262,7 @@ bool CustodySys::offroad_solid(glm::vec3 p, float r) const {
 // for the common ones: 0 explosion, 1 road crater, 2 shots fired, 3 car wreck, 4 person hit).
 void CustodySys::security_report(int kind, glm::vec3 pos, float severity, float radius) {
     static const bool off = std::getenv("VIBE_NO_SECURITY") != nullptr;
-    if (off || !eng.npc_ || eng.npc_->replica()) return;
+    if (off || !eng.npc_ || eng.npc_->replica() || eng.sys<SectorPeopleSys>().here()) return;      // (a hosted place has no police to send)
     if (kind < 0 || kind >= int(npc::IncidentKind::kCount) || !std::isfinite(pos.x + pos.y + pos.z)) return;
     SecState& G = ss();
     // SHOTS FIRED (2026-12-03): every shot comes here (combat.cpp, car_shot.cpp). It is an incident when somebody of
@@ -285,7 +286,7 @@ void CustodySys::security_report(int kind, glm::vec3 pos, float severity, float 
 
 void CustodySys::security_tick(float dt) {
     static const bool off = std::getenv("VIBE_NO_SECURITY") != nullptr;
-    if (off || !eng.npc_ || dt <= 0.0f) return;
+    if (off || !eng.npc_ || dt <= 0.0f || eng.sys<SectorPeopleSys>().here()) return;
     SecState& G = ss();
     // (2026-12-03) A CLIENT decides nothing here: the flares the host's centre set out are told (src/server:
     // class Flare) and burn here as they do there.

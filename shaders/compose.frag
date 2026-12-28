@@ -1,4 +1,6 @@
 #version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #include "depth_conv.glsl"
 #include "finite.glsl"
 #include "river_table.glsl"
@@ -121,6 +123,7 @@ layout(std430, set = 0, binding = 14) readonly buffer LensFx {
     vec4 plume[34];    // the volcano's smoke (render/lens_fx.cpp): [2i] from the eye, w radius; [2i+1] x density, y fade
     vec4 land_hit;     // xy the part of u_land_hit that is filled (texels)
     vec4 cloud_shade;  // xy the camera's place in the clouds' shadow map (m), z how dark they are
+    uvec4 far_cards;   // xy the address of the places seen from far away (far_sectors.glsl); 0: none in sight
 } lfx;
 
 // What the volcano's smoke lets through along `dir` (0 .. 1): fx_volume.frag's ash without its noise. The far haze is laid
@@ -151,6 +154,7 @@ vec3 atmo_sun_illum() {
 // to 1 over the same heights: atmosphere.cpp).
 float aerial_obj_w() { return smoothstep(0.3, 4.0, pc.atmo.z - 6360.0); }
 // Sky radiance from the sky-view LUT + a transmittance-tinted sun disc.
+#include "compose_far_sectors.glsl"
 #include "compose_planet.glsl"
 
 // ---- The moon: a sphere lit by the sun ------------------------------

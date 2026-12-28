@@ -101,6 +101,12 @@ bool Registry::parse(std::string_view text, std::string* error) {
             if (p.shape == Shape::None) { p.shape = sk; p.a = sa; }
             else if (p.shape == Shape::Code || sk == Shape::Code) return fail(error, ln, "place " + p.id + ": an outline in code is the only one a place has");
             else p.more.emplace_back(sk, sa);
+        } else if (word == "road") {
+            Place::Strip s;
+            if (!(ls >> s.half >> s.a.x >> s.a.y) || !(s.half > 0.0f && s.half < 20.0f)) return fail(error, ln, "road <half> <x> <z>  <x> <z> ..");
+            size_t n = 0;
+            for (; ls >> s.b.x >> s.b.y; s.a = s.b, ++n) p.strips.push_back(s);
+            if (!n || p.strips.size() > 4000) return fail(error, ln, "road <half> <x> <z>  <x> <z> .. (two points or more, 4000 pieces at most)");
         } else if (word == "clear") {
             std::string layer;
             Claim c;
@@ -276,6 +282,12 @@ void Registry::index() {
             if (p.shape == Shape::Code) { L.codes.push_back(e); continue; }
             // the outline's box, grown by its margin and by the largest r one cell answers
             const float g = (std::max)(c.margin, 0.0f) + kReach;
+            for (size_t k = 0; k < p.strips.size(); ++k) {      // (its roads: piece by piece, so that a cell is asked only about what lies in it)
+                const Place::Strip& s = p.strips[k];
+                const Entry q{ i, c.margin, int(k) };
+                for (int cz = cell_of((std::min)(s.a.y, s.b.y) - s.half - g); cz <= cell_of((std::max)(s.a.y, s.b.y) + s.half + g); ++cz)
+                    for (int cx = cell_of((std::min)(s.a.x, s.b.x) - s.half - g); cx <= cell_of((std::max)(s.a.x, s.b.x) + s.half + g); ++cx) L.grid[cell_key(cx, cz)].push_back(q);
+            }
             float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
             const auto grow = [&](Shape k, const glm::vec4& a) {
                 x0 = (std::min)(x0, (k == Shape::Disc ? a.x - a.z : a.x) - g); x1 = (std::max)(x1, (k == Shape::Disc ? a.x + a.z : a.z) + g);
@@ -658,6 +670,12 @@ glm::vec3 Registry::origin(std::string_view id) const {
 //  rule onto the registry moves nothing in the world)
 bool Registry::hit(const Entry& e, float x, float z, float r) const {
     const Place& p = places_[e.place];
+    if (e.strip >= 0) {
+        const Place::Strip& s = p.strips[size_t(e.strip)];
+        const glm::vec2 d = s.b - s.a, q = glm::vec2(x, z) - s.a;
+        const float t = glm::clamp(glm::dot(q, d) / (std::max)(glm::dot(d, d), 1e-9f), 0.0f, 1.0f);
+        return glm::distance(q, d * t) < s.half + e.margin + r;
+    }
     const auto one = [&](Shape k, const glm::vec4& a) {
         if (k == Shape::Rect) return x > a.x - e.margin - r && x < a.z + e.margin + r && z > a.y - e.margin - r && z < a.w + e.margin + r;
         return k == Shape::Disc && glm::distance(glm::vec2(x, z), glm::vec2(a.x, a.y)) < a.z + e.margin + r;
