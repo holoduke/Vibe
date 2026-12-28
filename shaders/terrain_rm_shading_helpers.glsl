@@ -904,6 +904,8 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
             sand = mix(vec3(0.13, 0.135, 0.13), sand, smoothstep(-5.0, -1.5, hw + 1.4 * sn));      // (out on the shelf bare rock: pale down its outer slope it glowed)
             float beach = 1.0 - smoothstep(1.6, 3.2, hw + 0.8 * sn);
             col = mix(col, sand, sz * beach * (1.0 - stp));
+            // (the back of a cove's beach: the pale sand of the other shores lay there as a cream band between dark grit and grass)
+            col *= 1.0 - 0.52 * sz * (1.0 - beach) * (1.0 - smoothstep(5.0, 9.0, hw)) * smoothstep(0.16, 0.36, col.g);
         }
     }
     // Ground saturation (settings).

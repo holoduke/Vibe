@@ -157,6 +157,8 @@ RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv) {
     }
     RkScan r;
     r.c = textureGrad(u_scan_col, vec3(uv, layer), dx, dy).rgb / 0.22;
+    r.c.b = min(r.c.b, max(r.c.r, r.c.g));               // (over a warm mean the grey of a lichen came out blue: no rock is)
+    if (k > gfx.scan.y - kRkBlocks - 0.5) r.c = mix(vec3(dot(r.c, vec3(0.3333))), r.c, 0.4);      // (the boulders are of two colours: the light and dark of it, on the place's rock)
     r.fp = max(length(dx), length(dy)) * gfx.scan.w;
     // stereographic from the front of the wall: x along it, y up it, z out of it - a wall is made leaning back 25 degrees
     vec2 e = (textureGrad(u_scan_nrm, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0) / 0.75;

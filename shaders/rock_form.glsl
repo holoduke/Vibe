@@ -263,7 +263,22 @@ vec3 rf_scan_colour(vec3 wp, vec3 Ng, vec3 Nd, vec3 photo, float grain, int look
     float face = smoothstep(0.15, 0.6, 1.0 - abs(Ng.y));
     float green = clamp((photo.g - max(photo.r, photo.b)) * 3.0, 0.0, 1.0);      // (moss and grass on the scan keep their colour, whatever the rock)
     vec3 tone;
-    if (look == -10) tone = scl_colour_k(wp, face, 0.9);
+    if (look == -10) {
+        // (2026-12-28: the whole coast was one grey. What weather does to such a face, metres to tens of metres large: iron washed out of a
+        //  bed, dark streaks where water runs down from the turf, a grey-green bloom of lichen high up, white under the birds' ledges)
+        tone = scl_colour_k(wp, face, 0.9);
+        float u = dot(wp.xz, vec2(0.54, 0.84)), hs = wp.y - kSclWater, by = rs_unfold(wp).y;
+        float iron = smoothstep(0.50, 0.80, 0.62 * tile_noise2(vec2(u, 2.6 * by), 0.055, vec2(3.0, 8.0)) + 0.38 * tile_noise2(vec2(u, 1.8 * wp.y), 0.31, vec2(5.0, 1.0)));
+        tone = mix(tone, tone * vec3(1.62, 1.08, 0.66), 0.80 * iron * smoothstep(3.0, 7.0, hs));
+        float run = tile_noise2(vec2(u, 0.07 * wp.y), 0.62, vec2(1.0, 4.0)), wide = tile_noise2(vec2(u, 0.2 * wp.y), 0.052, vec2(9.0, 2.0));
+        tone *= 1.0 - 0.52 * face * smoothstep(0.55, 0.85, run) * smoothstep(0.42, 0.62, wide);
+        tone = mix(tone, vec3(0.150, 0.158, 0.118), 0.42 * smoothstep(9.0, 26.0, hs) * smoothstep(0.52, 0.80, tile_noise2(wp.xz + wp.y * vec2(0.7, 0.4), 0.17, vec2(2.0))));
+        float colony = smoothstep(0.60, 0.74, tile_noise2(vec2(u, 1.3 * wp.y), 0.036, vec2(6.0, 3.0))) * smoothstep(9.0, 14.0, hs);
+        if (colony > 0.0) {
+            float drip = tile_noise2(vec2(u, 0.30 * wp.y), 1.6, vec2(4.0, 7.0)), blot = tile_noise2(vec2(u, 0.8 * wp.y), 0.55, vec2(8.0, 5.0));
+            tone = mix(tone, vec3(0.40, 0.39, 0.35), 0.62 * colony * smoothstep(0.56, 0.88, 0.32 * drip + 0.68 * blot + 0.22 * (1.0 - face)));
+        }
+    }
     else if (look == -11 || look == -12) tone = 0.86 * sand_key_colour(clamp(sand_strata_key(wp, Ng, 0.5 * (length(dFdx(wp)) + length(dFdy(wp)))), 0.0, 1.0));
     else {
         tone = mix(vec3(0.096, 0.094, 0.093), vec3(0.150, 0.141, 0.131), tile_noise2(wp.xz - wp.y * 0.4, 0.011, vec2(1.0)));

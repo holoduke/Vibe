@@ -45,13 +45,16 @@ PIECES = {
 
 # THE SEA STACK: a piece that stands free. A cliff's relief laid round a column (its ends under each other at the back) and over its
 # crown, on a solid core: (scan, x window, scale, turned over, how far the relief goes: as on a wall of so many metres)
-STACKS = {"scan_k1": (C2, (-17.0, -3.8), 1.95, 0, 7.5)}
+STACKS = {}                                                                 # (2026-12-28: the sea stack is one of the CRAGS now - round a column it was a barrel)
 
 # THE CRAGS on a cliff's edge (2026-12-28): a cliff's relief laid round a stack of beds, each a block with straight sides that stands
 # out over the one under it, nearly level on top; the back and the foot are in the hill. (scan, x window, scale, turned over, size as
 # of a wall, how far the upper beds stand out in the middle, how much wider than that to either side)
-CRAGS = {"scan_k2": (N2, None, 2.0, 0, 9.0, 8.0, 1.45),                     # a broad one
+CRAGS = {"scan_k1": (N2, None, 1.75, 1, 8.0, 6.0, 1.12),                   # the sea stack: free all round, eaten in at its foot
+         "scan_k2": (N2, None, 2.0, 0, 9.0, 8.0, 1.45),                     # a broad one
          "scan_k3": (N2, (-3.6, 10.2), 1.95, 1, 9.0, 6.6, 0.95)}            # a prow
+STACK_TOP = 17.0                                                            # (no bed far inside the one under it: its relief lies stretched over the step)
+STACK = [(-9.0, 1.00), (1.3, 0.80), (3.4, 0.91), (5.9, 1.02), (8.8, 0.93), (11.2, 0.98), (13.6, 0.87)]
 CRAG_TOP = 13.0
 CRAG = [(-9.0, 0.52), (3.1, 0.60), (5.4, 0.68), (7.0, 0.86), (8.3, 1.00), (10.9, 0.95)]      # (each bed's foot, how far out it stands)
 
@@ -243,14 +246,15 @@ def stack(name, scans, work, cache):
     mean, g = gain(scans, scan, U, ar)
     E = np.ptp(P[:, 0])
     if crag:
-        A = CRAG_TOP + R * 1.2; form = lambda a, th: crag_form(a, th, R, wide, int(name[-1]))
-        tt = np.linspace(-np.pi, np.pi, 1441); ring = form(np.full(1441, 9.6), tt)[0]; run = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]
+        beds, top, turn = (STACK, STACK_TOP, 1.3) if name == "scan_k1" else (CRAG, CRAG_TOP, 1.0)      # (the stack's relief goes round and over its own beginning)
+        A = top + R * 1.2; form = lambda a, th: crag_form(a, th, R, wide, int(name[-1]), beds, top)
+        tt = np.linspace(-np.pi * turn, np.pi * turn, 1441); ring = form(np.full(1441, 9.6), tt)[0]; run = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]
         th = np.interp(P[:, 0] - 0.5 * (P[:, 0].min() + P[:, 0].max()), run - np.interp(0.0, tt, run), tt)
         # (the scan's own ragged outline, above and below, drawn out to the crag's: from foot to top everywhere)
         nb = 40; b = np.clip(((P[:, 0] - P[:, 0].min()) / E * nb).astype(int), 0, nb - 1); X = P[:, 0].min() + (np.arange(nb) + 0.5) / nb * E
         lo, hi = (np.interp(P[:, 0], X, ndimage.gaussian_filter1d([np.quantile(P[b == i, 2], q) for i in range(nb)], 1.2, mode="nearest")) for q in (0.01, 0.99))
-        P[:, 2] = np.interp((P[:, 2] - lo) / (hi - lo), [0.0, 0.90, 1.0], [0.0, CRAG_TOP, 0.90 * A])               # (most of the relief up its side, the last of it over its top)
-        fade = 1.0 - 0.8 * smooth01((P[:, 2] - CRAG_TOP + 1.6) / 2.2)
+        P[:, 2] = np.interp((P[:, 2] - lo) / (hi - lo), [0.0, 0.90, 1.0], [0.0, top, 0.90 * A])               # (most of the relief up its side, the last of it over its top)
+        fade = 1.0 - (0.97 if name == "scan_k1" else 0.8) * smooth01((P[:, 2] - top + 1.6) / 2.2)       # (a stack is seen from the clifftop: its crown is level, for turf)
     else:
         R = (E - 2.4) / (2.0 * np.pi); A = np.ptp(P[:, 2]) * 0.985
         form = lambda a, th: column(a, th, R, A)
@@ -277,22 +281,22 @@ def stack(name, scans, work, cache):
              CP=CP.astype(np.float32), CT=CT2.astype(np.int32), col=np.array([np.r_[mean, g]]), scan=np.array([SCANS.index(scan)]), size=np.array([2 * np.pi * R, Q[:, 2].max(), 0.0], np.float64))
 
 
-def crag_form(a, th, R, wide, seed):
+def crag_form(a, th, R, wide, seed, beds=CRAG, top=CRAG_TOP):
     """A crag's own form: the point and the outward direction at `a` metres up its side and then in over its top, `th` round it (0: its
     front, -y)."""
     rng = np.random.RandomState(seed); th = np.asarray(th, float); a = np.asarray(a, float)
     def wave(): p = rng.uniform(0, 6.28, 3); return (np.sin(th + p[0]) + 0.6 * np.sin(2 * th + p[1]) + 0.4 * np.sin(4 * th + p[2])) / 2.0
     r = np.zeros(np.broadcast(a, th).shape); soft = 0.0
-    for i, (foot, f) in enumerate(CRAG):
+    for i, (foot, f) in enumerate(beds):
         face = np.array([-2.35, -1.5, -0.72, 0.0, 0.78, 1.55, 2.4]) + rng.uniform(-0.13, 0.13, 7)                    # (its sides: which way each looks, how far out)
         far = R * f * np.array([1.2, wide, 0.5 * (1.0 + wide) * 1.04, 1.0, 0.5 * (1.0 + wide) * 1.04, wide, 1.2]) * rng.uniform(0.93, 1.07, 7)
         c = np.cos(th[..., None] - face); d = np.where(c > 0.15, far / np.maximum(c, 0.15), 1e3); m = d.min(-1)
         plan = m - 0.35 * np.log(np.exp(-(d - m[..., None]) / 0.35).sum(-1))                                         # (the corners a little worn)
         r = plan if i == 0 else r + (plan - r) * smooth01((a - foot - 0.45 * wave()) / 0.42 + 0.5)
         soft = plan
-    over = np.clip(a - CRAG_TOP, 0.0, None); z = np.minimum(a, CRAG_TOP) - 0.03 * over                                # (its top falls a little inland)
-    r = np.maximum(r - over, 0.02) - 0.55 * smooth01((a - CRAG_TOP + 1.2) / 1.4) * (over < 0.01)
-    t = smooth01((a - CRAG_TOP + 0.9) / 1.5)[..., None] if np.ndim(a) else 0.0
+    over = np.clip(a - top, 0.0, None); z = np.minimum(a, top) - 0.03 * over                                # (its top falls a little inland)
+    r = np.maximum(r - over, 0.02) - 0.55 * smooth01((a - top + 1.2) / 1.4) * (over < 0.01)
+    t = smooth01((a - top + 0.9) / 1.5)[..., None] if np.ndim(a) else 0.0
     out = np.stack([np.sin(th), -np.cos(th), np.zeros_like(th)], -1)
     C = out * r[..., None]; C[..., 2] = z
     N = out * (1.0 - t) + np.array([0.0, 0.0, 1.0]) * t

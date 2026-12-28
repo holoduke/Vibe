@@ -25,7 +25,8 @@
 //   5. every steep sample the piece's face lies over is covered; on to the next;
 //   6. THE GAPS: steep samples still bare after that get small pieces (at the sample, then a
 //      metre or two beside it, size 0.9 then 0.7, a little more lenient about standing off), so
-//      no bare ground shows between the walls of a face.
+//      no bare ground shows between the walls of a face;
+//   7. on the sea cliffs broken rock lies on what is bare even then, from 42 degrees up.
 // Nothing stands where the caller says no (roads, buildings, the castle, the station: Env::
 // blocked), under water, or on top of a fixed formation.
 // Nearby cells stream first. Distant cells share one worker job and one
@@ -113,7 +114,7 @@ std::vector<uint32_t> g_free;
 std::unordered_map<uint64_t, std::vector<uint32_t>> g_cells;
 size_t g_live = 0;
 
-struct CellOut { std::vector<Inst> walls; size_t steep = 0, bare = 0; double ms = 0.0; int why[8] = {}; };
+struct CellOut { std::vector<Inst> walls; size_t steep = 0, bare = 0, broken = 0; double ms = 0.0; int why[8] = {}; };
 struct Request { int cx, cz; };
 struct Job {
     bool live = false, stale = false;
@@ -548,6 +549,63 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         out.walls.push_back(in);
         ++made;
     }
+    // 7. WHERE NO WALL LIES on the sea cliffs - too gentle for one, bulging, a corner between two - the bare ground showed through as a
+    //    smooth patch among the rocks (2026-12-28): broken rock lies there, leaning with the slope.
+    if (const int first_block = g_end - kScanBlocks; in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell))) {
+        std::vector<Smp> rest;
+        for (int j = kMargin; j < kMargin + N; ++j)
+            for (int i = kMargin; i < kMargin + N; ++i) {
+                const float gx = (hh[size_t(j + 1) * G + i + 2] - hh[size_t(j + 1) * G + i]) / (2.0f * kGrid);
+                const float gz = (hh[size_t(j + 2) * G + i + 1] - hh[size_t(j) * G + i + 1]) / (2.0f * kGrid);
+                const float sl = std::sqrt(gx * gx + gz * gz), x = gx0 + float(i) * kGrid, z = gz0 + float(j) * kGrid, y = hh[size_t(j + 1) * G + i + 1];
+                if (sl < 0.90f || y < water_at(env, x, z) + 2.0f) continue;      // (42 degrees: from there on the ground is drawn as rock)
+                rest.push_back({ glm::vec3(x, y, z), glm::vec2(-gx, -gz) / sl, std::atan(sl), hash_u(uint32_t(int(std::floor(x)) + 65536), uint32_t(int(std::floor(z)) + 65536), 0xB10Cu), false, false });
+            }
+        for (const Inst& in : out.walls) {
+            if (in.piece < g_base || in.piece >= g_end) continue;
+            const glm::mat4 Mi = glm::inverse(transform(in));
+            const Piece& P = kit()[size_t(in.piece)];
+            const float W = P.bmax.x - P.bmin.x, H = std::max(P.bmax.y, 1.0f);
+            for (Smp& o : rest) {
+                const glm::vec3 l = glm::vec3(Mi * glm::vec4(o.p, 1.0f));
+                const float off = l.z + l.y * kLeanTan;
+                if (std::abs(off) <= .4f * H && g_relief[size_t(in.piece - g_base)].at((l.x - P.bmin.x) / W, l.y / H) >= off + 0.05f) o.covered = true;
+            }
+        }
+        std::sort(rest.begin(), rest.end(), [](const Smp& a, const Smp& b) { return a.key < b.key; });
+        for (Smp& s : rest) {
+            if (s.covered || made >= kPerCell + 60) continue;
+            const uint32_t h = s.key;
+            Inst in;
+            static constexpr int kKind[8] = { 0, 2, 3, 0, 2, 3, 0, 1 };          // (heaps mostly: one great block has a flat side and stood there like a kite)
+            const int kind = kKind[h % 8u];
+            in.piece = first_block + kind; in.why = 11;
+            const Piece& P = kit()[size_t(in.piece)];
+            const float W = P.bmax.x - P.bmin.x, D = P.bmax.z - P.bmin.z;
+            in.scale = (kind == 1 ? 1.6f + 1.2f * h01(hash_u(h, 1u, 3u)) : 3.0f + 2.8f * h01(hash_u(h, 1u, 3u))) / W;
+            in.yaw = std::atan2(s.down.x, s.down.y) + 0.9f * (h01(hash_u(h, 2u, 3u)) - 0.5f) + (h01(hash_u(h, 3u, 3u)) < 0.5f ? 3.1415927f : 0.0f);
+            const bool turned = std::cos(in.yaw - std::atan2(s.down.x, s.down.y)) < 0.0f;
+            in.tilt = (turned ? -0.85f : 0.85f) * s.angle;
+            const glm::vec3 up = glm::vec3(transform(in) * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f)) / in.scale;
+            in.pos = s.p - up * (0.30f * in.scale * P.bmax.y);
+            const float r = 0.45f * in.scale * std::max(W, D);
+            if ((env.blocked && env.blocked(s.p.x, s.p.z, r)) || !clear_of_roads(in)) continue;
+            const glm::mat4 M = transform(in);
+            in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
+            for (int k = 0; k < 8; ++k) {
+                const glm::vec3 w = glm::vec3(M * glm::vec4((k & 1) ? P.bmax.x : P.bmin.x, (k & 2) ? P.bmax.y : P.bmin.y, (k & 4) ? P.bmax.z : P.bmin.z, 1.0f));
+                in.lo = glm::min(in.lo, w); in.hi = glm::max(in.hi, w);
+            }
+            in.reach = rock_lod::wall_reach(in.scale * W);
+            for (Smp& o : rest) {
+                const glm::vec3 l = glm::vec3(glm::inverse(M) * glm::vec4(o.p, 1.0f));
+                if (std::abs(l.x) < 0.36f * W && std::abs(l.z) < 0.36f * D && std::abs(l.y) < P.bmax.y) o.covered = true;
+            }
+            s.covered = true;
+            out.walls.push_back(in);
+            ++made; ++out.broken;
+        }
+    }
     // In the white sandstone country the walls and their scree are that sandstone: its colours from
     // level strata (look 3 -> normal index -12: rock_form.glsl / sandstone_region.glsl sand_strata_key).
     for (Inst& w : out.walls)
@@ -723,8 +781,8 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
             }
             changed = changed || !cell.empty();
             if (verbose && res.steep > 0) {
-                log::infof("[cliffs] cell (%d, %d): %zu steep samples on faces (%zu left bare), %zu walls; made in %.2f ms on the worker, taken in %.3f ms; %zu walls stand; did not fit: buried %d, deep %d, off %d, back %d, top %d, water %d, kept out %d, formation %d",
-                           cx0, cz0, res.steep, res.bare, cell.size(), res.ms,
+                log::infof("[cliffs] cell (%d, %d): %zu steep samples on faces (%zu left bare, %zu heaps laid), %zu walls; made in %.2f ms on the worker, taken in %.3f ms; %zu walls stand; did not fit: buried %d, deep %d, off %d, back %d, top %d, water %d, kept out %d, formation %d",
+                           cx0, cz0, res.steep, res.bare, res.broken, cell.size(), res.ms,
                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), g_live, res.why[0], res.why[1], res.why[2], res.why[3], res.why[4], res.why[5], res.why[6], res.why[7]);
                 for (uint32_t s : cell) {             // (where each stands: a place to look from)
                     const Inst& in = g_slots[s];
