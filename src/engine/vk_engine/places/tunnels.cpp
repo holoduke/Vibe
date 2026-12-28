@@ -7,9 +7,10 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_initializers.h"
 
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 
@@ -69,7 +70,8 @@ void TunnelsSys::light(VkCommandBuffer cmd, const glm::mat4& from_clip) {
     float near_mouth = 1e6f;
     for (int i = 0; i < 2; ++i) if (mouth[2 * i + 1].w > 0.5f) near_mouth = std::min(near_mouth, glm::distance(eye, glm::vec3(mouth[2 * i])));
     const float want = in ? -std::log(share + (1.0f - share) * std::exp(-1.25f * near_mouth / kReach)) : 0.0f, now_ = std::log(gain);
-    const double at = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); const float dt = seen_at < 0.0 ? 1e3f : float(at - seen_at);
+    const double at = glfwGetTime();      // (the clock of the lamps and the water: a film holds it too)
+    const float dt = seen_at < 0.0 ? 1e3f : float(at - seen_at);
     const bool jumped = glm::distance(eye, seen_from) > 25.0f + 120.0f * dt;      // (put somewhere else: no eye to get used to it)
     gain = std::exp(jumped ? want : now_ + (want - now_) * (1.0f - std::exp(-dt / (want > now_ ? kToDark : kToLight))));
     seen_from = eye; seen_at = at;

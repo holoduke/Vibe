@@ -926,7 +926,8 @@ road's cross-section (`Line::crown_a`) and goes over into its own.
 
 **A road's tunnel** (2026-12-28, the owner: "maybe also add a tunnel instead of a deep carve"; `engine/sector_tunnel.h`). A stretch of a line is bored (`bore <from> <to>`):
 - *Drawn* with the line (the owner: "make the tunnel high quality, Swiss like. Realistic. Lighting. High polygon"): `sector_tunnel_tube.cpp` the inside, by bays of 3 m of
-  the road's own count, so that a tunnel cut into two pieces of road is one tunnel; `sector_tunnel_portal.cpp` the portal, stone by stone, its name and length, the blue
+  the road's own count, so that a tunnel cut into two pieces of road is one tunnel; `sector_tunnel_portal.cpp` the portal, stone by stone (weathered granite: `shaders/tunnel_stone.glsl`,
+  texture index -91; its uv says which stone and where on the portal, so soot, runs, moss and rust lie where they would), its name and length, the blue
   sign 32 m before it; `sector_tunnel_kit.h` the shapes both are made of (a frame on a wall, bevelled slabs, pipes, turned parts, letters of strokes). A bay's fittings
   sit on the straight between its two ends (`Bay::m`), as its surfaces do. From afar a bare tube with two rows of lights (`l2.`).
 - *Its materials* (`sector_roads_land.h kTunnelLines`) are all `clean`: without that word every wall gets the ground's earth and moss at its foot (`ground_paste.glsl`), and

@@ -378,7 +378,7 @@ bool make(const std::string& folder, const std::string& from, const std::string&
         }
         q.ya = edge_y[0]; q.yb = edge_y[1];
         if (!mountain_way::find(q, over, &err)) return no(err);
-        char b[300]; std::snprintf(b, sizeof(b), "over the mountains: a pass of %.0f m, %.0f m up in all, steepest %.1f %%, %d hairpins, tightest bend %.0f m, cut up to %.1f m, banks up to %.1f m", over.highest, over.up, 100.0 * over.steepest, over.hairpins, over.tightest, over.cut, over.fill);
+        char b[300]; std::snprintf(b, sizeof(b), "over the mountains: a pass of %.0f m, %.0f m up in all, steepest %.1f %%, %d hairpins, tightest bend %.0f m (%.0f m by its tunnels), cut up to %.1f m, banks up to %.1f m", over.highest, over.up, 100.0 * over.steepest, over.hairpins, over.tightest, std::min(over.mouths, 9999.0), over.cut, over.fill);
         out.said.push_back(b);
     } else if (!find_way(ask, way, &err)) return no(err);
 

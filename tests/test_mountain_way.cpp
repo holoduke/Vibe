@@ -49,6 +49,7 @@ TEST_CASE("mountain way: a wall in the way is gone through, and not dug through"
     REQUIRE(w.tunnels.size() == 1);
     CHECK(w.tunnels[0].y - w.tunnels[0].x < mw::kLongest + 100.0);
     CHECK(w.tunnels[0].y - w.tunnels[0].x > 300.0);
+    CHECK(w.mouths > 60.0);      // (straight at it and straight in)
     double s = 0.0, open = 0.0;
     for (size_t i = 1; i < w.p.size(); ++i) {
         s += glm::distance(w.p[i], w.p[i - 1]);

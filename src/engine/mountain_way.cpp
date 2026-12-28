@@ -308,12 +308,20 @@ bool find(const Ask& q, Way& out, std::string* error) {
     if (round) {
         // MOVED SIDEWAYS: to where the land lies at the road's height, a little at a time; not in its tunnel, not at its ends, and no bend gets sharper than a hairpin
         std::vector<double> by(m, 0.0);
+        // (nor before its mouths: a road goes straight at its tunnel and straight in. `clear`: metres to the nearest one)
+        std::vector<double> clear(m, 1e9);
+        for (size_t i = 0; i < m;) {
+            if (land[i] - y[i] <= kCover) { ++i; continue; }
+            size_t j = i; for (size_t k = i; k < m && k <= j + size_t(24.0 / kStep); ++k) if (land[k] - y[k] > kCover) j = k;
+            if (s[j] - s[i] >= kShortest) for (size_t k = 0; k < m; ++k) clear[k] = std::min(clear[k], std::max({ 0.0, s[i] - s[k], s[k] - s[j] }));
+            i = j + 1;
+        }
         for (size_t i = 0; i < m; ++i) {
             const double off = land[i] - y[i], end = std::min(s[i], s[m - 1] - s[i]);
             if (std::abs(off) < 1.5 || off > kCover + 6.0 || end < 70.0) continue;
             const glm::dvec2 d = glm::normalize(p[std::min(i + 1, m - 1)] - p[i ? i - 1 : 0]), side(-d.y, d.x);
             const double g = (q.height(p[i].x + side.x * 10.0, p[i].y + side.y * 10.0) - q.height(p[i].x - side.x * 10.0, p[i].y - side.y * 10.0)) / 20.0;
-            if (std::abs(g) > 0.10) by[i] = std::clamp(-off / g * 0.35, -4.0, 4.0) * (R[i] < 30.0 ? 0.4 : 1.0);
+            if (std::abs(g) > 0.10) by[i] = std::clamp(-off / g * 0.35, -4.0, 4.0) * (R[i] < 30.0 ? 0.4 : 1.0) * smooth((clear[i] - kStraightIn) / 70.0);
         }
         for (int pass = 0; pass < 30; ++pass) { std::vector<double> t = by; for (size_t i = 1; i + 1 < m; ++i) t[i] = 0.25 * by[i - 1] + 0.5 * by[i] + 0.25 * by[i + 1]; by = std::move(t); }
         std::vector<glm::dvec3> n3(m);
@@ -395,6 +403,7 @@ bool find(const Ask& q, Way& out, std::string* error) {
     for (size_t i = 0; i < m; ++i) {
         out.off.push_back(bored(s[i]) ? 0.0 : land[i] - y[i]);
         if (!bored(s[i])) out.cut = std::max(out.cut, land[i] - y[i]); out.fill = std::max(out.fill, y[i] - land[i]); out.tightest = std::min(out.tightest, R[i]);
+        for (const glm::dvec2& t : out.tunnels) if (s[i] > t.x - 40.0 && s[i] < t.y + 40.0) out.mouths = std::min(out.mouths, R[i]);
         if (i) { out.up += std::max(0.0, y[i] - y[i - 1]); out.steepest = std::max(out.steepest, std::abs(y[i] - y[i - 1]) / (s[i] - s[i - 1])); }
         if (i >= 4 && i + 4 < m) { const double c = std::abs(y[i + 4] - 2.0 * y[i] + y[i - 4]) / (16.0 * kStep * kStep); if (c > 1e-9) out.crest = std::min(out.crest, 1.0 / c); }
     }

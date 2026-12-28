@@ -21,7 +21,7 @@ float arch_x(float y, float X, float more) {
 }
 
 // The weathered granite's uv (shaders/tunnel_stone.glsl): where on the portal, which stone, how wide the opening is.
-enum : uint32_t { kHewn = 48, kDressed = 48, kMortar = 60, kSill = 61 };
+enum : uint32_t { kHewn = 48, kDressed = 48, kMortar = 60, kSill = 61, kPlate = 62 };
 glm::vec2 stone(const Portal& P, uint32_t id) { return { 32.0f * float(id), 64.0f * std::round(8.0f * P.X) }; }
 
 void wall(Text& T, const Portal& P) {
@@ -132,9 +132,9 @@ void coping(Text& T, const Portal& P) {
 
 void name_and_lamps(Text& T, const Portal& P, const std::string& name, int metres) {
     const Frame& F = P.F; const float y0 = kTubeTop + kThick + 0.20f, y1 = kPortalTop - 0.10f, w = std::max(2.6f, 0.5f * float(name.size()) * 0.42f + 0.6f);
-    slab(T, "s.t_dressed", F, -w, w, y0, y1, kWallFace, kWallFace + 0.13f, 0.03f);
+    slab(T, "s.t_dressed", F, { { -w, y0 }, { w, y0 }, { w, y1 }, { -w, y1 } }, kWallFace, kWallFace + 0.13f, 0.03f, 0.0f, 0, stone(P, kPlate));
     const float h = std::min(0.50f, y1 - y0 - 0.45f);
-    letters(T, "s.t_dark", F, 0.0f, y0 + 0.36f, h, name, 0.15f, kWallFace + 0.13f, 0.035f); letters(T, "s.t_dark", F, 0.0f, y0 + 0.10f, 0.17f, std::to_string(metres) + " m - 2026", 0.15f, kWallFace + 0.13f, 0.02f);
+    letters(T, "s.t_dark", F, 0.0f, y0 + 0.51f, h, name, 0.15f, kWallFace + 0.13f, 0.035f); letters(T, "s.t_dark", F, 0.0f, y0 + 0.15f, 0.18f, std::to_string(metres) + " m - 2026", 0.15f, kWallFace + 0.13f, 0.02f);
     for (const float e : { -1.0f, 1.0f }) {
         // a lamp on an arm over either lane's side, lighting the wall
         const Frame G = F.at(e * (P.X + 1.55f), 4.15f, kWallFace + 0.06f); slab(T, "s.t_lampbody", G, -0.09f, 0.09f, -0.16f, 0.16f, 0.0f, 0.05f, 0.012f); pipe(T, "s.t_lampbody", G.p(0, 0.02f, 0.04f), G.p(0, 0.12f, 0.36f), 0.022f, 10);

@@ -12,7 +12,7 @@
 //   A TUNNEL is a step too: straight or in a wide curve into a slope that rises before it, out again where the land comes down to it on
 //      the other side. It costs what kTunnel says, so there is one where it saves a climb worth more than that, and through a spur the
 //      road would otherwise have to be cut into deep.
-//      Then it is moved sideways, some metres up or down the slope, wherever that saves digging (kAside).
+//      Then it is moved sideways, some metres up or down the slope, wherever that saves digging (kAside), but not before a tunnel's mouth (kStraightIn).
 //   3. ITS HEIGHTS: the land's, evened out, no steeper than kSteep (kSteepBend in a tight bend), no crest or dip sharper than a car takes.
 //
 // Pure (no planet, no files): tests/test_mountain_way.cpp. It is a tool's: nothing of it runs in the game.
@@ -31,6 +31,7 @@ constexpr double kDeepest = 9.0;                                           // m,
 constexpr double kBeside = 1000.0, kStep = 2.5, kTurnBack = 45.0;      // (kTurnBack: metres of road an arc of a hairpin costs besides)
 constexpr double kCover = 9.5;                                              // m of land over the road: from there on it is a tunnel, not a cutting
 constexpr double kLongest = 1500.0, kShortest = 45.0;                      // m, of a tunnel
+constexpr double kStraightIn = 40.0;                                       // m before its mouths that stay as they were planned: the way straight in
 constexpr double kTunnelOnce = 5000.0, kTunnel = 3.0;                      // metres of road a tunnel costs: once (the second three times over: one good tunnel, not a string of them), and each metre of it
 constexpr int    kAside = 16;                                              // times it is moved so and its heights worked out again
 constexpr int    kPasses = 6;                                              // that are tried
@@ -50,6 +51,7 @@ struct Way {
     std::vector<double>     off;            // how much land lies over it (negative: how high it is banked); in a tunnel 0
     std::vector<glm::dvec2> tunnels;        // from, to: metres along it
     int    hairpins = 0;
+    double mouths = 1e9;                    // the tightest bend in its tunnels and 40 m before them (m)
     struct Pass { double top = 0.0, cost = 0.0; };
     std::vector<Pass> tried;
 };
