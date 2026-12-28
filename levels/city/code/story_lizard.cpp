@@ -1,6 +1,6 @@
-// The intro's lizard: its step and its pose (game/story_lizard.h has what they are and the small helpers).
+// The intro's lizard: its step and its pose (levels/city/code/story_lizard.h has what they are and the small helpers).
 // Out of the header since 2026-12-13: lizard_pose alone was 8 s of the optimiser in every file that used it.
-#include "game/story_lizard.h"
+#include "story_lizard.h"
 #include "engine/fn_part.h"
 
 namespace vibe::game::story {

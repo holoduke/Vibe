@@ -1346,7 +1346,7 @@ void CarCrashSys::npc_feed_obstacles() {
     if (!off) eng.sys<PowerStationSys>().quarry_obstacles(obs);       // (and the quarry's lorries: quarry.cpp)
     if (!off) eng.sys<TownWorkSys>().works_obstacles(obs);        // (and the road works' vehicles and cones: works_world.cpp)
     if (!off) eng.sys<CustodySys>().hazard_obstacles(obs);       // (and the holes bombs left in the road: security_world.cpp, npc/hazard.h)
-    eng.sys<StorySys>().story_obstacles(obs);                  // (and a story scene's bus on rails: story/story.cpp)
+    eng.sys<StorySys>().story_obstacles(obs);                  // (and a story scene's bus on rails: levels/city/code/story.cpp)
     eng.sys<RoadFurnitureSys>().signals_obstacles(obs);                // (and the bars of the red traffic lights: signals.cpp)
     eng.npc_->set_obstacles(obs);
 }

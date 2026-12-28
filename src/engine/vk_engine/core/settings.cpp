@@ -321,7 +321,7 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     // (the driver's compiled shaders go to disk as soon as a batch of background builds is done)
     if (vkpipe::take_batch_done()) pipeline_cache_checkpoint();
     if (showcase::active) return;
-    if (sys<StorySys>().story_active()) return;        // (a story scene's light and look are not the player's settings: story/story.cpp gives his back at its end)
+    if (sys<StorySys>().story_active()) return;        // (a story scene's light and look are not the player's settings: levels/city/code/story.cpp gives his back at its end)
     // SETTINGS HOT RELOAD: the settings file edited while the game runs (by hand, by a script: a test
     // run's `sed` on its cfg) is read again - no restart for a tuning value. Looked at twice a second;
     // taken when its write time has stood still for one look (the editor has finished). The player

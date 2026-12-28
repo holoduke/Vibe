@@ -35,7 +35,6 @@
 #include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/first_run.h"
-#include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "npc/npc.h"
@@ -521,9 +520,7 @@ void HudSys::build_menu_ui() {
             } else if (menu_travel_to(int(station - G.spots.begin()))) {
                 first_run::story_pending = false;
                 eng.reset_inventory({});
-                if (eng.story_) {
-                    eng.story_->arrival = {};
-                }
+                eng.sys<StorySys>().story_arrival_reset();
             }
             break;
         }
@@ -531,7 +528,7 @@ void HudSys::build_menu_ui() {
             menu_close();
             if (const char* why = eng.sys<StorySys>().story_refusal()) { G.toast = std::string("STORY MODE: ") + why; G.toast_t = 3.5f; }
             else eng.sys<StorySys>().story_start("intro");
-            break;      // (the story's first scene; at its end the player plays on: story/story.cpp)
+            break;      // (the story's first scene; at its end the player plays on: levels/city/code/story.cpp)
         default: break;
         }
     }

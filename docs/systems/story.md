@@ -38,7 +38,7 @@ The owner: "make one shot. Salamander comes. Bus comes. Salamander goes away. Ca
 This replaces the older notes below where they speak of twelve rigid parts and of feet that do not plant.
 
 - The lizard has 22 parts. Each leg is an upper leg, a shin and a foot; each eye has a lid.
-- **Its skin is one piece** (the same evening). Head, trunk and five tail parts share their rings at the cuts. Every frame `lizard_skin` (`game/story_lizard.h`) moves each vertex with its station along the animal, and mixes the frames of both sides near a joint. `story/lizard_skin.cpp` writes the result into one of six buffer sets in a submit of its own; rays use the newest set that is built. Each part runs 1.2 mm on under the next (a hem), because at world coordinates of a kilometre the parts' places are rounded to a tenth of a millimetre and light came through the cut. It also pumps its throat.
+- **Its skin is one piece** (the same evening). Head, trunk and five tail parts share their rings at the cuts. Every frame `lizard_skin` (`levels/city/code/story_lizard.h`) moves each vertex with its station along the animal, and mixes the frames of both sides near a joint. `levels/city/code/lizard_skin.cpp` writes the result into one of six buffer sets in a submit of its own; rays use the newest set that is built. Each part runs 1.2 mm on under the next (a hem), because at world coordinates of a kilometre the parts' places are rounded to a tenth of a millimetre and light came through the cut. It also pumps its throat.
 - The feet stand still (`feet_step`). A foot is placed, the body moves over it, and the foot swings to its next place. A lizard often freezes in the middle of a step, and so does this one. It breathes, blinks, tilts its head and lies down when it stops.
 - **The flashback has no body under a sheet** (2026-12-23). Laura walks to her car in the rain, lightning shows a figure beyond it, the shots follow as before, and the last picture is her identity tags on the wet ground.
 - **A cut waits for the grass** (`story_cut_now`, `wv_nf_poll`): the ground map for the grass used to land three frames after a cut to a far place. In a scene the wild plants also stand twice as far out, and motion blur is off in a cut's first frame.
@@ -49,7 +49,7 @@ This replaces the older notes below where they speak of twelve rigid parts and o
 
 ## Business hotel arrival
 
-The intro hands control back in the apartment. Leaving either lift after a descent from floor 33 starts levels/city/story/general.seq once. The gate in src/game/hotel_arrival.h reads the actual lift state. Finishing or skipping the scene places Ritler outside on the hotel entrance runner, facing the forecourt. Ritler?s Gideon narration is in general_voice.ogg. Run the story and tower tests after changing the ride or handover.
+The intro hands control back in the apartment. Leaving either lift after a descent from floor 33 starts levels/city/story/general.seq once. The gate in levels/city/code/hotel_arrival.h reads the actual lift state. Finishing or skipping the scene places Ritler outside on the hotel entrance runner, facing the forecourt. Ritler?s Gideon narration is in general_voice.ogg. Run the story and tower tests after changing the ride or handover.
 
 ## Story and cutscenes (2026-12-10, agent "intro")
 
@@ -58,8 +58,8 @@ The story mode's scenes are plain-text timelines, played by one small sequencer.
 rushing past, a drone shot after it. Start it with `VIBE_STORY=intro` or the main menu's STORY MODE (it starts the story - the intro, for now; the game's own start stays free play).
 
 - **Files.** Grammar, parse and every rule without the engine: `game/story_seq.h` (the camera between keys, letterbox,
-  fades, cards, rails, the lens). The lizard's acts and pose: `game/story_lizard.h`. The engine side: `vk_engine/story/story.cpp`,
-  state `state/story.h`. Tests: `tests/test_story.cpp` `[story]` (it also reads `intro.seq`: a scene with a mistake fails it).
+  fades, cards, rails, the lens). The lizard's acts and pose: `levels/city/code/story_lizard.h`. The engine side: `levels/city/code/story.cpp`,
+  state `levels/city/code/story_state.h`. Tests: `tests/test_story.cpp` `[story]` (it also reads `intro.seq`: a scene with a mistake fails it).
   The lizard and its stone: `tools/story/make_lizard.py` -> `levels/city/story/lizard/*.mesh` (twelve rigid parts, each about its
   joint; materials `l_*` in `rocket.cpp` kMats). The score: `levels/city/story/intro_score.ogg` (generated, instrumental, 90 s).
 - **The format** (`story_seq.h` has it in full): one statement a line, `#` comments, times in seconds.
@@ -418,7 +418,7 @@ Pictures: `build/trshot/liz7_peek.png` (14.7 s), `liz7_rack.png` (15.25 s, mid-p
 ### The lizard's head from the front and from below: throat, jaw, tongue, neck (2026-12-11, agent "liz4")
 
 The three flaws the peek's three-quarter camera was set to hide, cured in the model (`tools/story/make_lizard.py`) and
-the pose (`game/story_lizard.h`); the camera and the lights are as liz3 left them. Pictures (Blender, before / after):
+the pose (`levels/city/code/story_lizard.h`); the camera and the lights are as liz3 left them. Pictures (Blender, before / after):
 `build/trshot/liz4_before_front|below|pitch_front|pitch_side|q34|top.png`, `liz4_front|below|pitch_front|pitch_side|q34|top.png`,
 `liz4_stone34.png`; in the game `liz4_s0.png`, `liz4.png`.
 - **The throat** (`paint_tube`, "the throat"): it was square chin shields in a 1.9 mm grid plus 0.55 mm granules, every

@@ -86,7 +86,7 @@ namespace vibe::pebbles { struct Wheel; }                                      /
 #include "engine/object_field.h"
 #include "engine/terrain_baseline.h"
 #include <functional>
-namespace vibe::game::story { struct LizardPose; }      // (story/lizard_skin.cpp)
+namespace vibe::game::story { struct LizardPose; }      // (levels/city/code/lizard_skin.cpp)
 namespace vibe {
 namespace startup { struct FrameBudget; struct SkinData; }
 namespace garden { struct Spot; }      // (engine/garden.h)
@@ -2384,9 +2384,8 @@ private:
     // TALKING TO PEOPLE (2026-12-07; people/talk.cpp - the rules: game/dialog.h, game/film_shot.h; data levels/city/world/*.dialog)
     struct TalkState;
     TalkState* talk_ = nullptr;
-    // STORY SCENES (2026-12-10; vk_engine/story/story.cpp - the rules: game/story_seq.h, game/story_lizard.h; data levels/city/story/*.seq)
+    // STORY SCENES (2026-12-10; levels/city/code/story.cpp - the rules: game/story_seq.h, levels/city/code/story_lizard.h; data levels/city/story/*.seq)
     struct StoryState;
-    StoryState* story_ = nullptr;
     std::vector<std::vector<CastleMeshGpu>> gate_parts_;               // (per barrier: boom, red lamp, green lamp; then a scanner's ring, red, green)
     bool      pilot_cockpit_tried_ = false;
     // Scree streamed round the camera (vk_engine/scree_stream.cpp, state/scree.h; the rule is

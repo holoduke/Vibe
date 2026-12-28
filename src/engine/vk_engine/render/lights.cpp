@@ -13,6 +13,7 @@
 // 2 without). VIBE_LIGHTS_NO_CARS=1 / VIBE_LIGHTS_NO_PAD=1: leave those sources out.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/cargo_ship.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/outdoor.h"
@@ -430,7 +431,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     // (2026-12-11: these two had slid inside the reversing lamps' block of the cars below - a talk's key and fill and the
     //  beach bar's lamps were added only while some car backed. A talk's lights and a story scene's fill are lit by day too)
     { void talk_lights_add(); talk_lights_add(); }      // (a talk: a soft key and fill on the face talked to - people/talk.cpp)
-    { void story_lights_add(); story_lights_add(); }    // (a story scene: a soft fill on what the lens looks at - story/story.cpp)
+    sys<StorySys>().story_lights_add();    // (a story scene: a soft fill on what the lens looks at)
     { void strongbox_light_add(float look); strongbox_light_add(sys<StrongboxSys>().strongbox_look()); }      // (the old cabin: its lantern, and the metal box looked into - places/strongbox.cpp)
     if (globe::current().home) {
         volcano::hot_sources(eye,anim_time_,[](glm::vec3 p,float radius,float heat) {

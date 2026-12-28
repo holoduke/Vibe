@@ -31,6 +31,7 @@
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/air_defence.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -664,8 +665,7 @@ void PilotSys::pilot_audio_tick(float dt) {
         const float want = jet_roar::db_to_amp(jet_roar::duck_db(g_jets_db));
         g_jet_duck += (want - g_jet_duck) * (1.0f - std::exp(-dt / (want < g_jet_duck ? 0.25f : 1.5f)));
         float talk_world_duck();      // (people/talk.cpp: a talk lowers the world a little)
-        float story_duck();           // (story/story.cpp: a scene's `duck` - the mix under its voice-over)
-        eng.audio_->set_duck(g_jet_duck * talk_world_duck() * jingle::tick(*eng.audio_, dt) * story_duck());      // (engine/jingle.h: the signature tune's frame, and the world 6 dB down under "busted")
+        eng.audio_->set_duck(g_jet_duck * talk_world_duck() * jingle::tick(*eng.audio_, dt) * eng.sys<StorySys>().story_duck());      // (engine/jingle.h: the signature tune's frame, and the world 6 dB down under "busted")
     }
     const float undo_duck = 1.0f / std::max(eng.audio_->duck(), 0.05f);
     jet_roar::live.undo_duck = undo_duck;

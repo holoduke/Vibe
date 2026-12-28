@@ -508,7 +508,7 @@ add_library(vibe_core STATIC
     src/engine/sector_check.cpp
     src/engine/world_sources.cpp
     src/engine/race_track.cpp
-    src/engine/prop_break.cpp
+    src/engine/one_of_each.cpp
     src/engine/track_dress.cpp
     src/npc/npc.cpp
     src/npc/npc_handoff.cpp
@@ -568,7 +568,6 @@ add_library(vibe_core STATIC
     src/game/tri_collision.cpp
     src/game/level.cpp
     src/game/player.cpp
-    src/game/story_lizard.cpp
     src/game/mesh_pack.cpp
     src/engine/tex_pack.cpp
     src/engine/tex_format.cpp
@@ -994,9 +993,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/tow_yard.cpp
     src/engine/vk_engine/places/tower.cpp
     src/engine/vk_engine/people/talk.cpp
-    src/engine/vk_engine/story/story.cpp
     src/engine/vk_engine/story/story_atlas.cpp
-    src/engine/vk_engine/story/lizard_skin.cpp
     src/engine/vk_engine/people/works_world.cpp
     src/engine/vk_engine/places/station_detail.cpp
     src/engine/vk_engine/places/residential.cpp
@@ -1374,7 +1371,7 @@ if(MSVC)
     add_library(vibe_city SHARED $<TARGET_OBJECTS:vibe_city_code>)
     set_target_properties(vibe_city PROPERTIES LINKER_LANGUAGE CXX OUTPUT_NAME city RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/levels/city
         ARCHIVE_OUTPUT_DIRECTORY ${VIBE_LEVEL_DIR} PDB_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/levels/city)
-    target_link_libraries(vibe_city PRIVATE vibe)
+    target_link_libraries(vibe_city PRIVATE vibe Vulkan::Vulkan)
 endif()
 
 # --- The compile cache every work folder shares ---

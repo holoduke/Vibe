@@ -9,7 +9,7 @@
 //   PAGES     Main (Resume, Story mode, Free roam, Demo, Restart, Location, Map, Settings, Quit) -> Confirm (the restart's "are you
 //             sure": Cancel is chosen first) | Location (a list as long as the level has spots) |
 //             Settings (the settings window: its widgets are ImGui's, only Back is ours).
-//             STORY MODE (2026-12-10, the owner) starts the story at once (its first scene: story/story.cpp);
+//             STORY MODE (2026-12-10, the owner) starts the story at once (its first scene: levels/city/code/story.cpp);
 //             FREE ROAM takes the player to the service station.
 //   KEYS      up / down move with wrap-around on the short pages and stop at the ends of the long
 //             list; accept chooses; back goes one page up and from Main resumes; toggle (Esc / Start)

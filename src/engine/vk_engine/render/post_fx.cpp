@@ -686,7 +686,7 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
         float talk_focus = 0.0f;
         const float talk_k = sys<TalkSys>().talk_dof(talk_focus);      // (a talk's film camera: a shallower field, sharp on the face - people/talk.cpp)
         g.dof = glm::vec4(std::max(aim * rt_.dof_strength, talk_k), 3.5f * hk * (talk_k > aim * rt_.dof_strength ? 1.6f : 1.0f), talk_k > 0.0f ? talk_focus : 0.0f, 1.0f);
-        // (a story scene's lens: a thin lens's blur, sharp at its focus - story/story.cpp story_dof)
+        // (a story scene's lens: a thin lens's blur, sharp at its focus - levels/city/code/story.cpp story_dof)
         float sf = 0.0f, sa = 1.0f, sr = 0.0f;
         const bool story = sys<StorySys>().story_dof(sf, sa, sr, float(swapchain_extent_.height)) > 0.0f;
         if (story) g.dof = glm::vec4(1.0f, sr, sf, sa);

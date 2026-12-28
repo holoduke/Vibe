@@ -119,7 +119,7 @@ void CarStreamSys::npc_car_add(const JeepState& T) {
 }
 
 void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt, float sim_rate) {
-    if (eng.sys<StorySys>().story_active()) {                  // (a story scene's bus on rails: one more bus view - story/story.cpp)
+    if (eng.sys<StorySys>().story_active()) {                  // (a story scene's bus on rails: one more bus view - levels/city/code/story.cpp)
         std::vector<npc::View> with = views;
         eng.sys<StorySys>().story_bus_views(with);
         eng.sys<RocketSys>().bus_place(with, dt);

@@ -1,5 +1,5 @@
 // STORY SCENES: THE CUTSCENE PLAYER (2026-12-10; the rules and the file's grammar: game/story_seq.h; the lizard:
-// game/story_lizard.h; docs/ARCHITECTURE.md "Story and cutscenes"). A scene is levels/city/story/<name>.seq. While it plays:
+// levels/city/code/story_lizard.h; docs/ARCHITECTURE.md "Story and cutscenes"). A scene is levels/city/story/<name>.seq. While it plays:
 //   - the player's keys are off (story_input); Esc / pad Start / pad B skip it;
 //   - the camera is the scene's (story_view, from world_render.cpp compute_frame_view) and the player is carried with it
 //     in free flight, unseen, so the world streams, the listener hears and the LODs choose from where the camera is;
@@ -24,7 +24,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/body.h"
-#include "engine/vk_engine/systems/story.h"
+#include "story_city.h"
 #include "engine/vk_engine/systems/talk.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -34,7 +34,7 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
-#include "engine/vk_engine/state/story.h"
+#include "story_state.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/lights.h"
@@ -117,11 +117,14 @@ float g_sun_disc = 0.0f;
 // side, with the flash's own flicker (env lightning): the ground, the car and the rain light up blue-white, with shadows.
 StoryFill g_strike;
 }  // namespace
-float story_sun_disc_k() { return g_sun_disc; }
+float StoryCity::story_sun_disc() const { return g_sun_disc; }
 namespace { float g_story_duck = 1.0f; }      // (`duck`: the whole mix x this while a scene says so - pilot.cpp's set_duck takes it in)
-float story_duck_k() { return g_story_duck; }
+float StoryCity::story_duck() const { return g_story_duck; }
+const VulkanEngine::MpAvatar* StoryCity::story_body() const { return story_ ? &story_->body_av : nullptr; }
+glm::vec3 StoryCity::story_eye() const { return story_ ? story_->eye : glm::vec3(0.0f); }
+void StoryCity::story_arrival_reset() { if (story_) story_->arrival = {}; }
 
-void story_lights_add_() {
+void StoryCity::story_lights_add() {
     if (g_strike.on && g_strike.k > 0.02f) {
         LightIn L;
         L.pos = g_strike.pos; L.reach = 110.0f; L.falloff = 1.5f; L.size = 0.6f; L.flags = kVlShadow;
@@ -156,10 +159,10 @@ void story_lights_add_() {
     }
 }
 
-bool StorySys::story_active() const { return eng.story_ && eng.story_->active; }
+bool StoryCity::story_active() const { return story_ && story_->active; }
 
 // The ground as drawn from close by (the raymarch's full relief): what the lizard and its stone sit on.
-float StorySys::story_ground(float x, float z) const {
+float StoryCity::story_ground(float x, float z) const {
     const float wl = eng.rt_.water_level;
     const int oct = std::clamp(eng.rt_.terrain_raymarch_octaves, 4, 24);
     const float h = world_ground_height(x, z, wl, oct);
@@ -169,7 +172,7 @@ float StorySys::story_ground(float x, float z) const {
 // In a LAN session (somebody is connected, or we are connecting): net::Role Host, Client, Connecting.
 static bool in_session(const net::Session* n) { return n && (n->role() == net::Role::Host || n->role() == net::Role::Client || n->role() == net::Role::Connecting); }
 
-const char* StorySys::story_refusal() const {
+const char* StoryCity::story_refusal() const {
     st::Busy b;
     b.driving = eng.jeep_driving(); b.riding = eng.jeep_ride_ >= 0; b.flying = eng.sys<PilotSys>().pilot_flying(); b.talking = eng.sys<TalkSys>().talk_active();
     b.seated = eng.sys<RestSys>().seat_busy(); b.in_bed = eng.sys<RestSys>().sleep_busy();
@@ -177,7 +180,7 @@ const char* StorySys::story_refusal() const {
     return st::refusal(b);
 }
 
-bool StorySys::story_start(const std::string& name) {
+bool StoryCity::story_start(const std::string& name) {
     if (story_active()) return false;
     if (const char* why = story_refusal()) { log::warnf("[story] '%s' not started: %s", name.c_str(), why); return false; }
     const std::string path = res::where("asset:story/" + name + ".seq");
@@ -186,8 +189,8 @@ bool StorySys::story_start(const std::string& name) {
     st::Seq seq = st::parse(text);
     for (const auto& e : seq.errors) log::warnf("[story] %s %s", path.c_str(), e.c_str());
     if (seq.shots.empty() || seq.length <= 0.0f) { log::warnf("[story] %s: no shots - not played", path.c_str()); return false; }
-    if (!eng.story_) eng.story_ = new StoryState();
-    StoryState& S = *eng.story_;
+    if (!story_) story_ = new StoryState();
+    StoryState& S = *story_;
     // (the props' models stay loaded; everything else is this scene's)
     S.seq = std::move(seq); S.name = name;
     eng.sys<PackagesSys>().scene_clear_set(S.seq.clears);      // (`clear`: parked cars and the NPC world's people out of the picture - places/package_stream.cpp)
@@ -309,8 +312,8 @@ bool StorySys::story_start(const std::string& name) {
 }
 
 // A place of the file in the world now (the scene's frame or an actor's).
-glm::vec3 StorySys::story_place(const st::Place& p) const {
-    const StoryState& S = *eng.story_;
+glm::vec3 StoryCity::story_place(const st::Place& p) const {
+    const StoryState& S = *story_;
     if (p.actor >= 0 && size_t(p.actor) < S.live.size()) {
         const StoryState::Live& L = S.live[size_t(p.actor)];
         if (L.kind == 1) return glm::vec3(L.frame * glm::vec4(p.p.x, p.p.y, -p.p.z, 1.0f));      // (a bus: its frame as drawn, tilt and all)
@@ -320,9 +323,9 @@ glm::vec3 StorySys::story_place(const st::Place& p) const {
     return st::scene_point(S.seq, p.p, [this](float x, float z) { return story_ground(x, z); });
 }
 
-void StorySys::story_stop(bool skipped) {
+void StoryCity::story_stop(bool skipped) {
     if (!story_active()) return;
-    StoryState& S = *eng.story_;
+    StoryState& S = *story_;
     log::infof("[story] '%s' %s at %.1f s", S.name.c_str(), skipped ? "skipped" : "ends", double(S.t));
     S.active = false;
     if (S.name == "intro" && S.hand) {
@@ -376,12 +379,12 @@ void StorySys::story_stop(bool skipped) {
     for (auto& P : S.props) P.drawn = false;
 }
 
-void StorySys::story_input(InputFrame& in, float /*dt*/) {
-    if (eng.story_ && eng.story_->arrival.phase != st::HotelArrival::Off && !story_active() && eng.state_ == State::Playing) {
+void StoryCity::story_input(InputFrame& in, float /*dt*/) {
+    if (story_ && story_->arrival.phase != st::HotelArrival::Off && !story_active() && eng.state_ == State::Playing) {
         bool moving = false;
         const int stop = eng.sys<TowerSys>().tower_lift_at(&moving);
-        if (eng.story_->arrival.exit(stop, moving) && !story_start("general"))
-            eng.story_->arrival.phase = st::HotelArrival::FreeWalk;
+        if (story_->arrival.exit(stop, moving) && !story_start("general"))
+            story_->arrival.phase = st::HotelArrival::FreeWalk;
     }
     // VIBE_STORY=<scene>[:<frame>]: plays that scene at that frame (default 60) - a test, or a start straight into it
     if (static const char* hook = std::getenv("VIBE_STORY"); hook && eng.state_ == State::Playing) {      // VIBE_STORY=<scene>[:<frame>]: plays levels/city/story/<scene>.seq at that frame (default 60)
@@ -391,7 +394,7 @@ void StorySys::story_input(InputFrame& in, float /*dt*/) {
         if (!done && int(eng.frame_number_) >= at) { done = true; story_start(s); }
     }
     if (!story_active()) return;
-    StoryState& S = *eng.story_;
+    StoryState& S = *story_;
     // (somebody joined, or we found a host, while it plays: its clock and weather are not the session's - story_seq.h refusal)
     if (in_session(eng.net_)) { story_stop(true); return; }
     const bool skip = in.menu_key || in.nav.back;
@@ -403,8 +406,8 @@ void StorySys::story_input(InputFrame& in, float /*dt*/) {
 }
 
 // The actors one step on (the scene's clock is already at S.t).
-void StorySys::story_actors(float dt) {
-    StoryState& S = *eng.story_;
+void StoryCity::story_actors(float dt) {
+    StoryState& S = *story_;
     for (size_t i = 0; i < S.live.size(); ++i) {
         StoryState::Live& L = S.live[i];
         const st::Actor& A = S.seq.actors[i];
@@ -530,8 +533,8 @@ template <class StoryState> static float story_patch_h(const StoryState& S, floa
 // What the lizard stands on: the ground as drawn, or the stone's top - its own triangles as a 1 cm height grid
 // (story_props_setup), in the stone's frame. (Until 2026-12-11 an ellipsoid's guess of the top: on the real dome the
 // lizard stood off it in places - "it floats a bit in the air".)
-float StorySys::story_lizard_surface(float x, float z) const {
-    const StoryState& S = *eng.story_;
+float StoryCity::story_lizard_surface(float x, float z) const {
+    const StoryState& S = *story_;
     const float g = story_patch_h(S, x, z, story_ground(x, z));
     if (!S.has_stone || S.stone_h.empty()) return g;
     const glm::vec3 d(x - S.stone_c.x, 0.0f, z - S.stone_c.z);
@@ -551,9 +554,9 @@ float StorySys::story_lizard_surface(float x, float z) const {
     return std::max(g, S.stone_c.y + h);
 }
 
-void StorySys::story_tick(float dt) {
+void StoryCity::story_tick(float dt) {
     if (!story_active()) return;
-    StoryState& S = *eng.story_;
+    StoryState& S = *story_;
     float sdt = 0.0f;
     if (S.preroll > 0.0f) {
         S.preroll -= dt;
@@ -845,9 +848,9 @@ void StorySys::story_tick(float dt) {
 }
 
 // After apply_environment: the scene's sun, clouds and haze over what the clock and weather made.
-void StorySys::story_env() {
+void StoryCity::story_env() {
     if (!story_active()) return;
-    const StoryState& S = *eng.story_;
+    const StoryState& S = *story_;
     const st::Env& E = st::env_now(S.seq, S.t);      // (the scene's own, or the last `env at` whose time has come)
     if (E.sun_elev > -90.0f) {
         eng.rt_.sun_pitch_deg = E.sun_elev;
@@ -869,8 +872,8 @@ void StorySys::story_env() {
 // would wander off to a type of its own choosing); dry again, the weather's state is what the player had. A `lightning`
 // line is the driver's own strike (environment.cpp: the sky's flicker, fx.cpp: the bolt), 700 m ahead of the lens and to
 // its right. Called from story_tick, before apply_environment of the same frame.
-void StorySys::story_weather() {
-    StoryState& S = *eng.story_;
+void StoryCity::story_weather() {
+    StoryState& S = *story_;
     const int ei = st::env_index(S.seq, S.t);
     const st::Env& E = ei < 0 ? S.seq.env : S.seq.envs[size_t(ei)];
     if (ei != S.env_i) {
@@ -904,9 +907,9 @@ void StorySys::story_weather() {
 
 // Depth of field: the lens's own blur (a thin lens of the shot's focal length and f-number, sharp at its focus).
 // Returns 1 when on; radius: the largest blur (half-size pixels), aperture: the coc's scale (post_fx.cpp g.dof).
-float StorySys::story_dof(float& focus, float& aperture, float& radius, float out_height) const {
-    if (!story_active() || !eng.story_->have_view || eng.story_->cam.fstop <= 0.0f) return 0.0f;
-    const StoryState& S = *eng.story_;
+float StoryCity::story_dof(float& focus, float& aperture, float& radius, float out_height) const {
+    if (!story_active() || !story_->have_view || story_->cam.fstop <= 0.0f) return 0.0f;
+    const StoryState& S = *story_;
     focus = S.cam.focus;
     // (the circle of a point at infinity, in half-size pixels as a radius; the gather's reach is capped - beyond it
     //  everything far is equally soft, which is how a long lens wide open looks anyway)
@@ -916,20 +919,20 @@ float StorySys::story_dof(float& focus, float& aperture, float& radius, float ou
     aperture = std::max(1.0f, inf_r / radius);
     return 1.0f;
 }
-float StorySys::story_blur_reach() const { return story_active() ? eng.story_->seq.look_v("blur_reach", 1.0f) : 1.0f; }
+float StoryCity::story_blur_reach() const { return story_active() ? story_->seq.look_v("blur_reach", 1.0f) : 1.0f; }
 
-bool StorySys::story_cut_now() const { return story_active() && eng.story_->cut_frame == eng.frame_number_; }
+bool StoryCity::story_cut_now() const { return story_active() && story_->cut_frame == eng.frame_number_; }
 
-bool StorySys::story_view(glm::vec3& eye, glm::mat4& view, float& fov) const {
-    if (!story_active() || !eng.story_->have_view) return false;
-    eye = eng.story_->eye; view = eng.story_->view; fov = eng.story_->fov;
+bool StoryCity::story_view(glm::vec3& eye, glm::mat4& view, float& fov) const {
+    if (!story_active() || !story_->have_view) return false;
+    eye = story_->eye; view = story_->view; fov = story_->fov;
     return true;
 }
 
 // One more bus among the NPC world's (bus_place draws it with the shuttle's model, its wheels and its engine).
-void StorySys::story_bus_views(std::vector<npc::View>& views) const {
+void StoryCity::story_bus_views(std::vector<npc::View>& views) const {
     if (!story_active()) return;
-    for (const StoryState::Live& L : eng.story_->live) {
+    for (const StoryState::Live& L : story_->live) {
         if (L.kind != 1) continue;
         npc::View v;
         // (a bus that is not in the scene - not started, or past its rails - keeps its place among the buses, hidden: the
@@ -943,21 +946,21 @@ void StorySys::story_bus_views(std::vector<npc::View>& views) const {
 // THE SEATED PASSENGERS (kind 5): people of the NPC world's kind, seated (npc::Pose::Sit: the seat's top at pos), as views
 // after all of its own (from npc::kMaxViews on, as the ambulances' - medic_world.cpp): the people's renderer poses and
 // dresses them as anyone seated (npc_world.cpp). Called after the NPC world's systems added theirs.
-void StorySys::story_people_views(std::vector<npc::View>& views) const {
+void StoryCity::story_people_views(std::vector<npc::View>& views) const {
     if (!story_active()) return;
     bool any = false;
-    for (const StoryState::Live& L : eng.story_->live) any = any || L.kind == 5 || L.kind == 8;
+    for (const StoryState::Live& L : story_->live) any = any || L.kind == 5 || L.kind == 8;
     if (!any) return;
     npc::View none;
     none.kind = npc::Kind::Person; none.hidden = true; none.car = npc::kNoCar; none.pos = glm::vec3(0.0f, -20000.0f, 0.0f);
     while (views.size() < size_t(npc::kMaxViews)) { none.id = uint16_t(views.size()); views.push_back(none); }
-    for (const StoryState::Live& L : eng.story_->live) {
+    for (const StoryState::Live& L : story_->live) {
         if (L.kind != 5 && L.kind != 8) continue;
         npc::View v;
         v.id = uint16_t(views.size());
         v.kind = npc::Kind::Person; v.pose = npc::Pose::Sit; v.style = std::getenv("VIBE_OLD_PASSENGERS") ? uint8_t(0) : npc::kStyleRider;      // ("passenger": riding - hands on the lap; VIBE_OLD_PASSENGERS=1 as before 2026-12-14)
         v.look = uint8_t(L.look); v.car = npc::kNoCar; v.hidden = L.gone;
-        const st::Actor& A = eng.story_->seq.actors[size_t(&L - eng.story_->live.data())];
+        const st::Actor& A = story_->seq.actors[size_t(&L - story_->live.data())];
         if (A.cast >= 0) {
             const uint8_t dress = uint8_t(npc::dress_of(v.look));
             for (uint32_t p = (60000u << 8 | v.look) + 1u, n = 0; p < (64000u << 8); p += 256u)      // (the low byte stays the look: it says staff or guest)
@@ -976,8 +979,8 @@ void StorySys::story_people_views(std::vector<npc::View>& views) const {
             v.speed = L.speed;
             v.pose = L.speed > .02f ? npc::Pose::Walk : npc::Pose::Stand;
             v.style = 0;
-            if (eng.story_->name == "general" && (L.look == 1 || L.look == 6))
-                v.escort_time = eng.story_->t;
+            if (story_->name == "general" && (L.look == 1 || L.look == 6))
+                v.escort_time = story_->t;
         }
         views.push_back(v);
     }
@@ -985,9 +988,9 @@ void StorySys::story_people_views(std::vector<npc::View>& views) const {
 
 // THE PLAYER SEATED (kind 4): his own body on a chair's seat (state/player_seat.h), seated from the start - player_body.cpp
 // poses it with the seat's clips (seat_body.cpp) where the scene puts it, not where the camera is.
-bool StorySys::story_player_seat(PlayerSeat& out) const {
+bool StoryCity::story_player_seat(PlayerSeat& out) const {
     if (!story_active()) return false;
-    for (const StoryState::Live& L : eng.story_->live) {
+    for (const StoryState::Live& L : story_->live) {
         if (L.kind != 4) continue;
         out = PlayerSeat{};
         // (on his feet - `act t stand <place>`: no seat is active, seat_pos is where his feet are: story_player_stands)
@@ -999,25 +1002,25 @@ bool StorySys::story_player_seat(PlayerSeat& out) const {
 }
 // ... the duffel ("duffel": `act t carry duffel`, `put_down`, `pick_up` - player_body.cpp puts his hand on it, engine/carry_bag.h).
 // base: where it stands or is to stand (its bottom), yaw its length's way - where his hand really set it, once it did.
-bool StorySys::story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw, int* hand, float* sw) const {
+bool StoryCity::story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw, int* hand, float* sw) const {
     if (!story_active()) return false;
-    for (const StoryState::Live& L : eng.story_->live) {
+    for (const StoryState::Live& L : story_->live) {
         if (L.kind != 4) continue;
         if (L.carry.phase == st::Carry::None) return false;
         phase = L.carry.phase; u = L.carry.u;
         if (hand) *hand = L.carry.hand;
         if (sw) *sw = L.carry.sw;
-        const bool real = eng.story_->bag_down_set && L.carry.phase != st::Carry::PuttingDown;
-        base = real ? eng.story_->bag_down : L.put_at; yaw = real ? eng.story_->bag_down_yaw : L.put_yaw;
+        const bool real = story_->bag_down_set && L.carry.phase != st::Carry::PuttingDown;
+        base = real ? story_->bag_down : L.put_at; yaw = real ? story_->bag_down_yaw : L.put_yaw;
         return true;
     }
     return false;
 }
 // ... his whole motion now, if a recording has it: a `take`, or - at his full pace with the bag in the left hand - the walk made
 // with it, its time by the metres walked, so the feet stay where they stand.
-int StorySys::story_player_clip(float& time) const {
+int StoryCity::story_player_clip(float& time) const {
     if (!story_active() || !eng.body_animator_) return -1;
-    for (const StoryState::Live& L : eng.story_->live) {
+    for (const StoryState::Live& L : story_->live) {
         if (L.kind != 4) continue;
         const auto& rt = *eng.anim_set_.runtime;
         if (!L.take.empty()) { time = L.take_t; return rt.find_clip(L.take); }
@@ -1033,11 +1036,11 @@ int StorySys::story_player_clip(float& time) const {
 }
 // ... pressing a button ("press": `act t press <button>`, st::press_at) - the button's face point and normal (the tower's
 // anchor), the press's share u and its seconds; player_body.cpp hands it to the animator (engine/press_motion.h).
-bool StorySys::story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const {
+bool StoryCity::story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const {
     if (!story_active()) return false;
-    for (size_t i = 0; i < eng.story_->live.size(); ++i) {
-        if (eng.story_->live[i].kind != 4) continue;
-        const st::Press pr = st::press_at(eng.story_->seq.actors[i], eng.story_->t);
+    for (size_t i = 0; i < story_->live.size(); ++i) {
+        if (story_->live[i].kind != 4) continue;
+        const st::Press pr = st::press_at(story_->seq.actors[i], story_->t);
         if (!pr.act || !eng.sys<TowerSys>().tower_button_anchor(pr.act->word, p, n)) return false;
         u = pr.u; secs = st::press_time(*pr.act);
         return true;
@@ -1045,20 +1048,20 @@ bool StorySys::story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& s
     return false;
 }
 // ... a scene whose player body presses buttons: the story lift's doors are the buttons', not his nearness's (places/tower.cpp)
-bool StorySys::story_player_presses() const {
+bool StoryCity::story_player_presses() const {
     if (!story_active()) return false;
-    for (size_t i = 0; i < eng.story_->live.size(); ++i) if (eng.story_->live[i].kind == 4 && st::presses(eng.story_->seq.actors[i])) return true;
+    for (size_t i = 0; i < story_->live.size(); ++i) if (story_->live[i].kind == 4 && st::presses(story_->seq.actors[i])) return true;
     return false;
 }
 // ... ("press2") seconds until the scene next places him (st::next_place_in; -1 none): a lift ride's length in a scene
-float StorySys::story_player_next_place() const {
+float StoryCity::story_player_next_place() const {
     if (!story_active()) return -1.0f;
-    for (size_t i = 0; i < eng.story_->live.size(); ++i) if (eng.story_->live[i].kind == 4) return st::next_place_in(eng.story_->seq.actors[i], eng.story_->t);
+    for (size_t i = 0; i < story_->live.size(); ++i) if (story_->live[i].kind == 4) return st::next_place_in(story_->seq.actors[i], story_->t);
     return -1.0f;
 }
-bool StorySys::story_player_stands(glm::vec3& vel) const {
+bool StoryCity::story_player_stands(glm::vec3& vel) const {
     if (!story_active()) return false;
-    for (const StoryState::Live& L : eng.story_->live) {
+    for (const StoryState::Live& L : story_->live) {
         if (L.kind != 4) continue;
         vel = L.standing ? L.vel : glm::vec3(0.0f);      // ("sceneturn": how his feet really move - a step aside is not along his facing)
         return L.standing;
@@ -1066,27 +1069,27 @@ bool StorySys::story_player_stands(glm::vec3& vel) const {
     return false;
 }
 // ... in the outfit the scene gives him (`outfit uniform`: player_outfit_now picks it up while the scene plays)
-bool StorySys::story_player_outfit(std::string_view& name) const {
+bool StoryCity::story_player_outfit(std::string_view& name) const {
     if (!story_active()) return false;
-    for (size_t i = 0; i < eng.story_->live.size(); ++i)
-        if (eng.story_->live[i].kind == 4 && !eng.story_->seq.actors[i].outfit.empty()) { name = eng.story_->seq.actors[i].outfit; return true; }
+    for (size_t i = 0; i < story_->live.size(); ++i)
+        if (story_->live[i].kind == 4 && !story_->seq.actors[i].outfit.empty()) { name = story_->seq.actors[i].outfit; return true; }
     return false;
 }
 // ... and his head held turned (`gaze`, `act t gaze ..`: st::gaze_at) - player_body.cpp hands it to the animator's held look
-bool StorySys::story_player_look(float& yaw, float& pitch, float& w) const {
+bool StoryCity::story_player_look(float& yaw, float& pitch, float& w) const {
     if (!story_active()) return false;
-    for (size_t i = 0; i < eng.story_->live.size(); ++i) {
-        if (eng.story_->live[i].kind != 4) continue;
-        const st::Gaze g = st::gaze_at(eng.story_->seq.actors[i], eng.story_->t);
+    for (size_t i = 0; i < story_->live.size(); ++i) {
+        if (story_->live[i].kind != 4) continue;
+        const st::Gaze g = st::gaze_at(story_->seq.actors[i], story_->t);
         yaw = g.yaw; pitch = g.pitch; w = g.w;
         return g.w > 0.0f;
     }
     return false;
 }
 // ... posed (player_body.cpp): his body as a body seen from outside, with its head (tps.cpp tps_after_pose's way)
-void StorySys::story_body_after_pose(float yaw) {
+void StoryCity::story_body_after_pose(float yaw) {
     if (!story_active()) return;
-    StoryState& S = *eng.story_;
+    StoryState& S = *story_;
     MpAvatar& a = S.body_av;
     a.own = true; a.id = 0;
     a.palette = eng.body_palette_; a.palette_prev = eng.body_palette_prev_;
@@ -1106,8 +1109,8 @@ void StorySys::story_body_after_pose(float yaw) {
 
 // ("duffel") THE BAG: its model once (assets/props/duffel: a part a material, coloured as duffel.txt says, levels of detail as
 // every mesh part has them), then each frame its frame - from his posed right hand while held, on the floor once set down.
-void StorySys::story_bag_place(float yaw) {
-    StoryState& S = *eng.story_;
+void StoryCity::story_bag_place(float yaw) {
+    StoryState& S = *story_;
     int phase = 0, hand = 1; float u = 0.0f, put_yaw = 0.0f, sw = -1.0f; glm::vec3 put(0.0f);
     S.bag_shown = false;
     if (!story_player_carry(phase, u, put, put_yaw, &hand, &sw) || !eng.body_animator_) { S.bag_had = false; return; }
@@ -1178,20 +1181,20 @@ void StorySys::story_bag_place(float yaw) {
     }
     S.bag_had = S.bag_shown = true;
 }
-bool StorySys::story_draw_body(VkCommandBuffer cmd, const glm::mat4& vp) {
-    if (!story_active() || !eng.story_->body_av.drawn) return false;
+bool StoryCity::story_draw_body(VkCommandBuffer cmd, const glm::mat4& vp) {
+    if (!story_active() || !story_->body_av.drawn) return false;
     PlayerSeat ps;
     if (!story_player_seat(ps)) return false;
-    eng.mp_->draw = &eng.story_->body_av;
-    eng.sys<PropsSys>().draw_viewmodel(cmd, vp, eng.story_->body_av.view_inv);
+    eng.mp_->draw = &story_->body_av;
+    eng.sys<PropsSys>().draw_viewmodel(cmd, vp, story_->body_av.view_inv);
     eng.mp_->draw = nullptr;
     return true;
 }
 
 // The traffic stops behind (and keeps clear of) a bus on rails: it is not one of the NPC world's.
-void StorySys::story_obstacles(std::vector<npc::Obstacle>& obs) const {
+void StoryCity::story_obstacles(std::vector<npc::Obstacle>& obs) const {
     if (!story_active()) return;
-    for (const StoryState::Live& L : eng.story_->live) {
+    for (const StoryState::Live& L : story_->live) {
         if (L.kind != 1 || L.gone) continue;
         npc::Obstacle o;
         o.id = 60000u; o.pos = L.pos; o.yaw = L.yaw; o.vel = glm::vec3(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)) * L.speed;
@@ -1201,9 +1204,9 @@ void StorySys::story_obstacles(std::vector<npc::Obstacle>& obs) const {
 }
 
 // ---- the HUD: the letterbox, fades, title cards -------------------------------------------------------------------
-void StorySys::story_hud() {
+void StoryCity::story_hud() {
     if (!story_active()) return;
-    const StoryState& S = *eng.story_;
+    const StoryState& S = *story_;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float W = disp.x, H = disp.y, s = hud::scale(H);
@@ -1248,8 +1251,8 @@ void StorySys::story_hud() {
 }
 
 // ---- the props: the lizard (ten parts) and its stone (tools/story/make_lizard.py) ------------------------------------
-void StorySys::story_props_setup() {
-    StoryState& S = *eng.story_;
+void StoryCity::story_props_setup() {
+    StoryState& S = *story_;
     if (!S.props_tried) {
         S.props_tried = true;
         auto load = [&](const std::string& file, std::vector<CastleMeshGpu>& out) {
@@ -1569,8 +1572,8 @@ void StorySys::story_props_setup() {
     }();
 }
 
-void StorySys::story_props_place() {
-    StoryState& S = *eng.story_;
+void StoryCity::story_props_place() {
+    StoryState& S = *story_;
     for (auto& P : S.props) {
         const StoryState::Live& L = S.live[size_t(P.actor)];
         const bool was = P.drawn;
@@ -1606,9 +1609,9 @@ void StorySys::story_props_place() {
     }
 }
 
-void StorySys::story_parts(std::vector<const CastleMeshGpu*>& out) const {
+void StoryCity::story_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (!story_active()) return;
-    for (const auto& P : eng.story_->props) {
+    for (const auto& P : story_->props) {
         if (!P.drawn) continue;
         for (int k = 0; k < st::liz::kParts; ++k) {
             if (k == st::liz::kTongue && !P.tongue) continue;
@@ -1620,13 +1623,9 @@ void StorySys::story_parts(std::vector<const CastleMeshGpu*>& out) const {
     }
     // (the ground round the stone: with the stone)
     bool stone_drawn = false;
-    for (const auto& P : eng.story_->props) stone_drawn = stone_drawn || (P.drawn && !P.stone.empty());
-    if (stone_drawn) for (const CastleMeshGpu& g : eng.story_->dressing) out.push_back(&g);
-    if (eng.story_->bag_shown) for (const CastleMeshGpu& g : eng.story_->bag) out.push_back(&g);      // ("duffel": the bag he carries or set down)
+    for (const auto& P : story_->props) stone_drawn = stone_drawn || (P.drawn && !P.stone.empty());
+    if (stone_drawn) for (const CastleMeshGpu& g : story_->dressing) out.push_back(&g);
+    if (story_->bag_shown) for (const CastleMeshGpu& g : story_->bag) out.push_back(&g);      // ("duffel": the bag he carries or set down)
 }
 
 }  // namespace vibe
-// (lights.cpp declares it at file scope)
-void story_lights_add() { vibe::story_lights_add_(); }
-float story_sun_disc() { return vibe::story_sun_disc_k(); }
-float story_duck() { return vibe::story_duck_k(); }              // (pilot.cpp declares it at file scope)      // (lens_fx.cpp declares it at file scope)
