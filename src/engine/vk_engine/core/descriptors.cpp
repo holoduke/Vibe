@@ -1153,7 +1153,7 @@ void VulkanEngine::update_scene_ubo() {
     data.rt_params = glm::vec4(rt_.shadow_softness,
                                rt_.ao_radius,
                                rt_.ambient_strength,
-                               rt_.shadow_strength);
+                               rt_.shadow_strength * env_->shade);      // (0 on a night without a moon: nothing asks for a shadow - sky_light::shade_share)
     // The deferred path already reprojects GI and rejects disocclusions. Its
     // reduced ray budget must never re-enable forward shading. If the forward
     // ring cannot be allocated, keep the full budget instead.
@@ -1370,7 +1370,7 @@ void VulkanEngine::update_scene_ubo() {
                                    water_t);
     // water_color.w doubles as the "shadows enabled" flag (0 / 1).
     data.water_color  = glm::vec4(rt_.water_color,
-                                   rt_.water_shadows_enabled ? 1.0f : 0.0f);
+                                   rt_.water_shadows_enabled && env_->shade > 0.0f ? 1.0f : 0.0f);
     data.water_color_shallow = glm::vec4(rt_.water_color_shallow, 0.0f);
     // water_color_shallow.w doubles as the wave-frequency multiplier
     // (was unused). Read on the shader side as wave_scale.

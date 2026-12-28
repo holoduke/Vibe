@@ -22,6 +22,7 @@
 // swapped back for saving, so the cfg always holds what the user chose.
 
 #include "engine/vk_engine.h"
+#include "engine/sky_light.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/settings_types.h"
@@ -266,7 +267,7 @@ void VulkanEngine::apply_environment(float dt) {
     }
     const bool want = rt_.day_night_enabled || rt_.weather_enabled;
     // Back to the user's own values first; everything below derives from them.
-    if (env_->applied) { env_swap_base(); env_->applied = false; }
+    if (env_->applied) { env_swap_base(); env_->applied = false; env_->shade = 1.0f; }
     if (!rt_.day_night_enabled)
         env_->planet_sun = solar::manual_sun(rt_.sun_pitch_deg,rt_.sun_yaw_deg);
     env_->water_wind = water_wind_now(rt_.weather_enabled, wx_cur_.wind, anim_time_, &env_->sea_wind);
@@ -695,6 +696,7 @@ void VulkanEngine::apply_environment(float dt) {
     sun_k *= dark_k; sky_k *= dark_k; amb_k *= dark_k;
     const float cloud_sun = glm::mix(1.0f, 0.22f, overcast * overcast);
     const float direct = std::max(sun_k * cloud_sun, 0.0003f);
+    env_->shade = sky_light::shade_share(direct);
     const float lum = glm::dot(light_col, glm::vec3(0.2126f, 0.7152f, 0.0722f));
     rt_.sun_pitch_deg = pitch;
     rt_.sun_yaw_deg = yaw;

@@ -572,6 +572,19 @@ void VulkanEngine::prof_sweep_tick() {
         { "cost: bounce light off", 0, [](R& r) { r.gi_samples = 0; } },
         { "cost: reflections off", 0, [](R& r) { r.reflections_enabled = false; } },
         { "cost: visibility pass at the full rate", 0, [](R& r) { r.lv_quarter = false; } },
+        // -- every kind of shadow by itself (2026-12-28; VIBE_PROF_SWEEP_ONLY=shade; with VIBE_TEST_VIEWS give a VIBE_PROF_SWEEP_REPEAT) --
+        { "shade: no ray to the sun", 0, [](R& r) { r.shadow_strength = 0.0f; } },
+        { "shade: no rays on the ground", 32, [](R&) {} },
+        { "shade: the ground's own off", 4, [](R&) {} },
+        { "shade: grass blades' off", 8, [](R&) {} },
+        { "shade: small plants' map off", 16, [](R&) {} },
+        { "shade: occlusion rays off", 0, [](R& r) { r.ao_mode = 0; } },
+        { "shade: bounce light off", 0, [](R& r) { r.gi_samples = 0; r.terrain_gi_samples_cap = 0; } },
+        { "shade: leaf rays mode 1", 0, [](R& r) { r.foliage_ray_mode = 1; } },
+        { "shade: leaf rays mode 2", 0, [](R& r) { r.foliage_ray_mode = 2; } },
+        { "shade: ground, plants and blades off", 4 | 8 | 16 | 32, [](R&) {} },
+        { "shade: reflections off", 0, [](R& r) { r.reflections_enabled = false; } },
+        { "shade: on the water off", 0, [](R& r) { r.water_shadows_enabled = false; } },
         { "height: original patch reach", 0, [](R& r) { r.terrain_extended=false; } },
         { "height: no hierarchy", 0, [](R& r) { r.terrain_height_cache=false; } },
         { "height: no water grid", 0, [](R& r) { r.terrain_water_grid=false; } },
@@ -628,11 +641,13 @@ void VulkanEngine::prof_sweep_tick() {
     static const int only_n = std::getenv("VIBE_PROF_SWEEP_N") ? std::atoi(std::getenv("VIBE_PROF_SWEEP_N")) : 0;
     // (VIBE_PROF_SWEEP_REPEAT=<k>: the list k times over - under a busy GPU take the least of each step)
     static int reps_left = std::getenv("VIBE_PROF_SWEEP_REPEAT") ? std::max(1, std::atoi(std::getenv("VIBE_PROF_SWEEP_REPEAT"))) - 1 : 0;
+    if (only && cur >= kN && reps_left > 0) { --reps_left; cur = 0; }      // (VIBE_PROF_SWEEP_ONLY: its steps k times over)
     if (only_n > 0 && cur >= only_n && cur < kN - 1) {
         if (reps_left > 0) { --reps_left; cur = 0; } else cur = kN - 1;
     }
     if (cur >= kN) { log::infof("[prof] done"); rt_ = base; prof_rm_skip_ = 0; opts_.max_frames = int(frame_number_) + 2; return; }
     R next = base;
+    next.time_of_day = rt_.time_of_day;      // (the hour is the clock's, or the view's that VIBE_TEST_VIEWS stands at)
     ex[cur].set(next);
     const bool rs = std::abs(next.render_scale - rt_.render_scale) > 1e-3f;
     const bool ts = std::abs(next.terrain_raymarch_scale - rt_.terrain_raymarch_scale) > 1e-3f ||

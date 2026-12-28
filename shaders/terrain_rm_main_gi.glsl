@@ -185,7 +185,7 @@
                     vec3 hit_light = sky_fill;
                     if (b < gi_shadow_max) {
                         float n_dot_sun = dot(hit_n, scene.sun_direction.xyz);
-                        if (n_dot_sun > 0.0) {
+                        if (n_dot_sun > 0.0 && SUN_BOUNCES) {
                             g_rq_leaf_solid = gi_solid;
                             bool gi_sh = any_hit_shadow_caster(hit_pos + hit_n * 0.01, scene.sun_direction.xyz, 200.0);
                             g_rq_leaf_solid = false;

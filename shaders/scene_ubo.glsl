@@ -728,6 +728,8 @@ float cs_noise(vec2 p) {
 //   layout(set = 0, binding = N) uniform sampler2D u_cloud_shadow;
 //   #define CLOUD_SHADOW_MAP u_cloud_shadow      (before this include)
 #ifdef CLOUD_SHADOW_MAP
+// Is there any light from the sun or the moon that a bounce could bring on? (a night without a moon: no ray asks for it)
+#define SUN_BOUNCES (scene.sun_color.a > 0.002)
 float cloud_shadow(vec3 wp) {
     float k = scene.crater_info.z;
     if (k <= 0.001) return 1.0;

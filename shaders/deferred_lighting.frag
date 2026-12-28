@@ -1302,7 +1302,7 @@ void dl_main(ivec2 frag, float z_buf) {
                     //  the light that really arrives - "A CLOSED ROOM IS DARK" below)
                     vec3 hit_light = vec3(0.0);
                     float n_dot_sun = max(dot(hit_n, L), 0.0);
-                    if (n_dot_sun > 0.0 &&
+                    if (n_dot_sun > 0.0 && SUN_BOUNCES &&
                         !any_hit_m(hit_pos + hit_n * 0.01, L, 200.0, 0x04u)) {
                         hit_light += scene.sun_color.rgb *
                                       scene.sun_color.a * n_dot_sun;
@@ -1383,7 +1383,7 @@ void dl_main(ivec2 frag, float z_buf) {
                             vec3 b_alb = lp_hit_ground() ? kLandAlbedo : lp_hit_albedo(vec3(0.5));
                             vec3 b_light = vec3(0.0);      // (no flat ambient: see hit_light)
                             float b_ndl = max(dot(b_n, L), 0.0);
-                            if (b_ndl > 0.0 &&
+                            if (b_ndl > 0.0 && SUN_BOUNCES &&
                                 !any_hit_m(b_pos + b_n * 0.01, L, 200.0, 0x04u)) {
                                 b_light += scene.sun_color.rgb *
                                             scene.sun_color.a * b_ndl;

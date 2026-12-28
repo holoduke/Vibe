@@ -105,6 +105,10 @@ The ground's sun shadow from objects comes from rays: soft within `terrain_rt_lo
 
 A daytime flash still whitened the picture after the double count was taken out: the drawn sky, its haze and the clouds went up 9 x (`sky_dim`'s 1 + 5 x lightning, lightning up to 1.6), the horizon and the haze to white, and a fixed flash as bright as the clear noon sun was added to the sky's light (five times a storm deck's own level). The exposure cannot follow half a second. Now one factor, `env_->flash_k = 1 + lightning x (1 by day .. 5 by night)`: by day the sky, clouds and the sky's light rise up to 2.6 x and together; at night as before (9 x, and the night fill's own flash). Pictures `rlook_storm_flash_before.png` / `_after.png`.
 
+### No light in the sky, no shadows (2026-12-28)
+
+`env_->shade` = `sky_light::shade_share(direct)`: how much of a shadow the sun or the moon still casts, 0 on a night without a moon. It multiplies the shadow strength in the scene block (`scene.rt_params.w`), so a new shadow toward `scene.sun_direction` must ask `scene.rt_params.w > 1e-3` before it sends a ray, and a bounce hit `SUN_BOUNCES`. What it saves: [the shadow round](../LIGHTING_PERFORMANCE.md#the-shadow-round-of-28-december-2026).
+
 ### Looked at, left as they are (2026-12-20, "rlook")
 
 - Car paint and wet roads under the one sky light: the glossy sky (`sky_radiance(R)`) is of the order of the sky's light on level ground, 0.26 in luminance at the test noon (`VIBE_LOG_SKY_LIGHT`), where the old fixed `sky_color x ambient_strength` was 0.25; the ground's road sheen and wet film still take `scene.sky_color` (now twice the model's level-ground sky, 0.52 against the old 0.70). Not compared side by side with a build from before the change. The service station's cars at noon and the coast highway held wet (`VIBE_TEST_WET=1`) read neither dark nor glaring (`rlook_car_noon.png`, `rlook_wet_road.png`). Seen, not from this change: under a held full wetness the grass slopes show many white glints.

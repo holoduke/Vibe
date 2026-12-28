@@ -267,7 +267,7 @@ void inject(ivec3 c) {
     // Sun visibility: one ray toward the sun (castle, trees, terrain).
     float vis = 0.0;
     vec3 sun = normalize(pc.sun.xyz);
-    if (sun.y > -0.05 && dens > 1e-6) {
+    if (sun.y > -0.05 && dens > 1e-6 && max(pc.sun_col.r, pc.sun_col.b) > 0.006) {      // (none on a night without a moon)
         rayQueryEXT rq;
         rayQueryInitializeEXT(rq, topLevelAS, gl_RayFlagsTerminateOnFirstHitEXT,
                               0x01u, p, 0.05, sun, max(600.0,tower_sun_reach(p,sun)));

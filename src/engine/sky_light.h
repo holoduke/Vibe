@@ -33,6 +33,12 @@ inline constexpr float kMieG = 0.8f;
 inline const glm::vec3 kOzoneAbsorption = glm::vec3(0.650f, 1.881f, 0.085f) * 1e-3f;
 inline const glm::vec3 kGroundAlbedo = glm::vec3(0.3f);
 
+// NO LIGHT IN THE SKY, NO SHADOWS (2026-12-28; docs/systems/rendering.md of the same name). How much of a shadow the light of the
+// sky still casts, by what is left of noon's direct light (environment.cpp `direct`, whose floor is 0.0003: a night without a moon,
+// a pitch-black storm). 0: no shadow ray, map or march toward it at all - they cost the same at night as at noon. The least
+// moon that counts as the night's light gives 0.0009, a full one 0.045.
+inline float shade_share(float direct) { return glm::smoothstep(0.00035f, 0.002f, direct); }
+
 struct Medium { glm::vec3 scat_r, scat_m, ext; };
 inline Medium sample_medium(float h) {
     h = std::max(h, 0.0f);
