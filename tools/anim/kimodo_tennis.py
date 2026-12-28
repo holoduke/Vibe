@@ -10,7 +10,7 @@ import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument('--kimodo', required=True); ap.add_argument('--textenc', required=True); ap.add_argument('--out', required=True)
 ap.add_argument('--only', default=''); ap.add_argument('--seeds', default='0'); ap.add_argument('--n', type=int, default=8)
-ap.add_argument('--steps', type=int, default=100); ap.add_argument('--cfg', default='2.0,3.0'); ap.add_argument('--ready', default='', help='npz with the joining pose (made by --only ready)')
+ap.add_argument('--steps', type=int, default=100); ap.add_argument('--cfg', default='2.0,3.0'); ap.add_argument('--ready', default='', help='npz with the joining pose (made by --only ready)'); ap.add_argument('--real', default='', help='npz with the recorded strokes (tennis_real.py)')
 T45 = np.radians(45.0)
 def unit(v): v = np.asarray(v, float); return v / np.linalg.norm(v)
 def gen(v): v = np.asarray(v, float); return v * np.array([-1.0, 1.0, 1.0])      # design (r,u,f) -> the generator's (x: the body's left, y, z)
@@ -131,16 +131,44 @@ OUT = 30      # frames a second
 # ---- the takes: name -> stroke, the ball's place at the contact, the hips' way (from the middle and back), how far he steps in, frames before and after
 def T(stroke, ball_r, ball_u, step=0., frames=(45, 45)): return dict(stroke=stroke, r=ball_r, u=ball_u, step=step, frames=frames)
 TAKES = {
- 'ct_n0': T('topspin', 2.86, .94), 'ct_n1': T('slice', -2.30, .80, .34), 'ct_n2': T('drive', 1.27, 1.22, .25), 'ct_n3': T('backhand', -3.08, 1.03),
+ 'ct_n0': T('topspin', 2.86, .94), 'ct_n1': T('slice', -2.30, .80, .34), 'ct_n2': T('drive', 1.62, 1.22, .15), 'ct_n3': T('backhand', -3.08, 1.03),
  'ct_f0': T('backhand', -1.94, 1.08), 'ct_f1': T('drive', 2.95, 1.00), 'ct_f2': T('topspin', 2.08, .85), 'ct_f3': T('slice', -2.68, .89, .20),
  'sv_n1': T('backhand', -1.66, 1.06), 'sv_n2': T('topspin', 1.83, 1.01),
  'sv_f0': T('drive', 2.03, 1.04), 'sv_f1': T('slice', -2.30, .83, .25),
  'sv_f2': T('backhand', -1.17, 1.12, 0, (45, 135)), 'sv_n0': T('serve', 1.14, 2.26, -.10, (135, 45)),
  'nt_n0': T('drive', 1.89, .92, 0, (36, 36)), 'nt_n1': T('slice', -1.82, .86, .31, (36, 36)), 'nt_n2': T('topspin', 2.65, .91, 0, (36, 36)),
- 'nt_n3': T('backhand', -2.10, 1.13, 0, (36, 36)), 'nt_n4': T('drive', 1.39, 1.06, 0, (36, 36)),
+ 'nt_n3': T('backhand', -2.10, 1.13, 0, (36, 36)), 'nt_n4': T('drive', 1.66, 1.06, 0, (36, 36)),
  'nt_f0': T('volley_b', -1.58, 1.24, .62, (36, 36)), 'nt_f1': T('volley_f', 1.78, 1.03, .43, (36, 36)), 'nt_f2': T('smash', .58, 2.23, -1.03, (36, 36)),
  'nt_f3': T('volley_b', -1.87, 1.11, .48, (36, 36)), 'nt_f4': T('volley_f', 1.27, 1.36, .73, (36, 36)),
 }
+# THE FOREHANDS ARE REAL PLAYERS' (2026-12-28; tennis_real.py). Typed keys made an arm with the elbow at the ribs, the ball 36 cm from the hips and a hand
+# at 5 m/s; players hit it 50 to 70 cm out at 9 to 11. So the whole body through the swing - every joint, the feet, the hips' way - is a recorded
+# stroke's, and only the racket's axis is laid down here (nobody recorded it), kept within what the recorded forearm's wrist can do.
+REAL = dict(ct_n0='fh_low', ct_n2='fh_high', ct_f1='fh_flat', ct_f2='fh_low2', sv_n2='fh_run', sv_f0='fh_step', nt_n0='fh_deep', nt_n2='fh_calm', nt_n4='fh_full')
+SWUNG, FIRST, LAST = {}, 0, 0      # name -> the joints' places [frames, joints, 3], the generator's axes, the hips over the origin at the contact; its first and last frame from it
+JOINTS = ['Hips', 'Neck1', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand', 'LeftLeg', 'LeftShin', 'LeftFoot', 'LeftToeBase', 'RightLeg', 'RightShin', 'RightFoot', 'RightToeBase']
+def load_real(path):
+    global FIRST, LAST
+    z = np.load(path); assert list(z['names']) == JOINTS; FIRST = int(z['first'])
+    for n in z.files:
+        if n.startswith('fh_'): SWUNG[n] = z[n].astype(float)
+    LAST = FIRST + len(next(iter(SWUNG.values()))) - 1
+def real(name): return SWUNG.get(REAL.get(name))
+def swing_window(name): return (-20 if TAKES[name]['frames'][0] >= 45 else -16), 14      # (what is taken from the recording, in frames from the contact)
+AXES = ((-24, (0, .92, .30)), (-19, (.10, .96, .12)), (-14, (.18, .95, -.10)), (-9, (.30, .62, -.72)), (-6, (.36, .05, -.93)), (-4, (.48, -.36, -.80)), (-2, (.78, -.36, -.50)), (0, (.985, -.10, -.06)),
+        (1, (.80, .32, .46)), (2, (.36, .74, .56)), (4, (-.48, .82, .10)), (7, (-.62, .28, -.72)), (11, (-.48, -.20, -.85)), (15, (-.46, -.05, -.88)), (20, (-.42, .50, .60)))
+def real_hand(name, d):
+    """the hand's turn at frame d of a recorded stroke: the racket's axis from the table, no further off the forearm than a wrist goes; at the ball the strings look to the net"""
+    S = real(name)[int(round(d)) - FIRST]; along = unit(S[8] - S[7]); ds = [a for a, _ in AXES]; i = int(np.clip(np.searchsorted(ds, d, 'right') - 1, 0, len(ds) - 2)); w = np.clip((d - ds[i]) / (ds[i + 1] - ds[i]), 0, 1)
+    ax = unit(gen(np.array(AXES[i][1]) * (1 - w) + np.array(AXES[i + 1][1]) * w)); g = STROKES[TAKES[name]['stroke']]['grip']
+    if d == 0: return hand_rot(ax, gen((-.05, -.05, 1)), g)
+    a = np.arccos(np.clip(ax @ along, -1, 1)); lim = np.clip(a, np.radians(25), np.radians(88)); side = unit(ax - along * (ax @ along)); ax = along * np.cos(lim) + side * np.sin(lim)
+    return easy_rot(ax, along)
+def ball_of(name):
+    """the ball at the contact from the hips (r, u, f)"""
+    s = STROKES[TAKES[name]['stroke']]; S = real(name)
+    if S is None: return np.array([s['ball'][0], TAKES[name]['u'], s['ball'][2]])
+    R = real_hand(name, 0); f1, _, n = hand_frame(True); return gen(S[-FIRST][8] + R @ (PALM * f1 + BACK * n) + racket_of(R, s['grip'])[0] * SWEET)
 WORDS = dict(
  topspin='A tennis player lands a split step, turns and runs to the right with quick steps, loads on the right leg, hits a powerful topspin forehand with the racket in the right hand, follows through over the left shoulder and shuffles sideways back to the middle.',
  drive='A tennis player lands a split step, turns the shoulders, moves to the right with quick steps, steps in and hits a forehand drive with the racket in the right hand, follows through over the left shoulder and shuffles sideways back to the middle.',
@@ -186,6 +214,7 @@ if __name__ == '__main__':
     heading = lambda deg: np.array([np.cos(np.radians(-deg)), np.sin(np.radians(-deg))], np.float32)
     ease = lambda u: u * u * (3 - 2 * u)
     ready = np.load(a.ready) if a.ready else None
+    if a.real: load_real(a.real)
 
     def hands(k, grip, hips, on=True):
         """a key's hands: joints, places, rotations"""
@@ -216,7 +245,8 @@ if __name__ == '__main__':
             return NF, cl
         t = TAKES[name]; s = STROKES[t['stroke']]; before, after = t['frames']; NF = before + after; serve = t['stroke'] == 'serve'
         q = min(1.0, before / 45.0); end = min(NF, before + 45)
-        at = np.array([t['r'] - s['ball'][0], t['step']])                 # (the hips at the contact: r, f)
+        S = real(name); ball = ball_of(name)
+        at = np.array([t['r'] - ball[0], t['step']])                 # (the hips at the contact: r, f)
         drift = np.array([.10 * np.sign(at[0]), .0])
         if t['stroke'] in ('volley_f', 'volley_b'): drift = np.array([.05 * np.sign(at[0]), .12])
         if t['stroke'] == 'smash': drift = np.array([0, .16])
@@ -226,9 +256,26 @@ if __name__ == '__main__':
             for (f0, p0), (f1, p1) in zip(ways, ways[1:]):
                 if f <= f1: return p0 + (p1 - p0) * ease((f - f0) / (f1 - f0))
             return ways[-1][1]
+        if S is not None:      # the recorded hips' way through the swing; to it and from it with its own speed
+            d0, d1 = swing_window(name); hip = lambda d: at + np.array([-S[int(d) - FIRST][0][0], S[int(d) - FIRST][0][2]]); run = way
+            def bend(p, v, q, w, n, u): return p * (2 * u ** 3 - 3 * u * u + 1) + v * n * (u ** 3 - 2 * u * u + u) + q * (3 * u * u - 2 * u ** 3) + w * n * (u ** 3 - u * u)
+            def way(f):
+                d = f - before; a_, b_ = before + d0, before + d1
+                if d0 <= d <= d1: return hip(d)
+                if d < d0: return bend(0 * at, 0 * at, hip(d0), (hip(d0 + 2) - hip(d0)) / 2, a_ - 3, np.clip((f - 3) / (a_ - 3), 0, 1))
+                return bend(hip(d1), (hip(d1) - hip(d1 - 2)) / 2, 0 * at, 0 * at, end - 4 - b_, np.clip((f - b_) / (end - 4 - b_), 0, 1))
         root = lambda fs: np.array([[-way(f)[0], way(f)[1]] for f in fs], np.float32)
         cl = []; used = set()
         keys = s['frames'](t['u']) if serve else s['keys'](t['u'])
+        if S is not None:
+            keys = [k for k in keys if not d0 - 6 < k['d'] < d1 + 6]      # (not the head: told where it is, the generator turns the face away to get it there)
+            UP, LEGS = [n for n in JOINTS[:9] if n != 'Head'], [n for n in JOINTS[10:] if n[-3:] != 'Leg']
+            for d in [d for d in range(d0, d1 + 1) if -7 <= d <= 7 or (d - d0) % 2 == 0]:
+                f = before + d; p = S[d - FIRST].copy(); p[:, 0] -= at[0]; p[:, 2] += at[1]; legs = LEGS if -11 <= d <= 8 else []
+                for n in ('LeftFoot', 'RightFoot'): p[JOINTS.index(n), 1] = max(p[JOINTS.index(n), 1], .078)
+                for n in ('LeftToeBase', 'RightToeBase'): p[JOINTS.index(n), 1] = max(p[JOINTS.index(n), 1], .024)
+                x = p[JOINTS.index('LeftLeg')] - p[JOINTS.index('RightLeg')]; face = heading(np.degrees(np.arctan2(x[2], x[0])))
+                cl.append(Con([f], [J[n] for n in UP + legs], p[None][:, [JOINTS.index(n) for n in UP + legs]].astype(np.float32), root([f]), p[:1, 1].astype(np.float32), face[None], real_hand(name, d)[None, None], [J['RightHand']])); used.add(f)
         for k in keys:
             k = dict(k); k['two'] = s.get('two')
             f = k['f'] if serve else before + (k['d'] if -16 < k['d'] < 14 else int(round(k['d'] * q)))
