@@ -24,7 +24,7 @@ for a in "$@"; do case "$a" in EXE=*) exe=${a#EXE=} ;; BUILD=*) b=${a#BUILD=}; [
 R=$(bash tools/dev/run_lock_path.sh) || exit 1
 q0=$(date +%s); said=5
 until mkdir "$R" 2>/dev/null; do
-  if [ -n "$(find "$R" -maxdepth 0 -mmin +12 2>/dev/null)" ]; then rmdir "$R" 2>/dev/null; continue; fi
+  if bash tools/dev/run_lock_stale.sh "$R"; then rmdir "$R" 2>/dev/null; continue; fi
   if [ $(( $(date +%s) - q0 )) -ge $said ]; then said=$((said + 60)); echo "(queue: $(( $(date +%s) - q0 )) s, behind $(cat "${R}_who" 2>/dev/null || echo "a run that left no name"))"; fi
   ping -n 3 127.0.0.1 > /dev/null
 done
