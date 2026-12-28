@@ -19,7 +19,7 @@
 #ifndef ROCK_BREAKER_GLSL
 #define ROCK_BREAKER_GLSL
 
-#include "rock_structure.glsl"   // the region's bedding (rs_bed_normal): the pattern's beds run along it
+#include "rock_structure.glsl"   // the rock's beds (rs_unfold): the pattern's run along them
 
 layout(set = 0, binding = 63) uniform sampler2DArray u_rock_bake;
 // The kits baked at half the size (shore, cliffs, river) in an array of their own, a quarter of the bytes
@@ -64,18 +64,13 @@ vec3 rk_breaker(vec3 wp, vec3 Ng, float dist, float fp, out vec3 grad, out float
     float nfade = clamp((dist - 2.0) * 0.2, 0.0, 1.0);
     vec2 tone = vec2(0.0);
     float crack = 0.0;
-    // (the pattern's beds turned to the region's bedding as it crosses this wall's plane - its
-    //  trace: level, dipping or upright; rock_structure.glsl)
-    vec3 nb = rs_bed_normal(wp.xz);
+    // (the pattern's beds bent as the rock's are: rock_structure.glsl)
+    vec3 q = rs_unfold(wp);
     for (int p = 0; p < 2; ++p) {
         float wq = p == 0 ? w.x : w.y;
         if (wq < 0.02) continue;
         vec3 ax = p == 0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-        vec2 cb = vec2(dot(nb, ax), nb.y);
-        float cl = length(cb);
-        cb = cl > 0.15 ? cb / cl : vec2(0.0, 1.0);          // (beds along the wall itself: left level)
-        vec2 uv0 = p == 0 ? wp.zy : wp.xy;
-        vec2 uv = vec2(cb.y * uv0.x - cb.x * uv0.y, cb.x * uv0.x + cb.y * uv0.y) * kRkTile;
+        vec2 uv = (p == 0 ? q.zy : q.xy) * kRkTile;
         vec2 t  = textureLod(u_rock_bake, vec3(uv, l0), lod).rg;
         vec2 r  = textureLod(u_rock_bake, vec3(uv, l0 + 1.0), lod).rg;
         float b0 = rk_b(r, k);
@@ -83,8 +78,7 @@ vec3 rk_breaker(vec3 wp, vec3 Ng, float dist, float fp, out vec3 grad, out float
         if (nfade > 0.01) {
             float bu = rk_b(textureLod(u_rock_bake, vec3(uv + vec2(e, 0.0), l0 + 1.0), lod).rg, k);
             float bv = rk_b(textureLod(u_rock_bake, vec3(uv + vec2(0.0, e), l0 + 1.0), lod).rg, k);
-            vec3  du = cb.y * ax - cb.x * vec3(0.0, 1.0, 0.0), dv = cb.x * ax + cb.y * vec3(0.0, 1.0, 0.0);
-            grad += (du * (bu - b0) + dv * (bv - b0)) * (wq * kRkTile / e);
+            grad += (ax * (bu - b0) + vec3(0.0, bv - b0, 0.0)) * (wq * kRkTile / e);
         }
     }
     ws = max((w.x >= 0.02 ? w.x : 0.0) + (w.y >= 0.02 ? w.y : 0.0), 1e-4);
@@ -141,6 +135,40 @@ RkBake rk_bake(vec2 uv, float piece, mat3 m, vec3 Nv) {
         b.h = mix(0.5, d.y, b.k);
     }
     return b;
+}
+
+// THE SCANNED CLIFF WALLS (vk_engine/nature/rock_scans.cpp; tools/rocks/make_scan_cliffs.py): the photograph of a piece and the
+// scan's own fine normal, in the same unwrap as its bake. c: the photograph over its own mean (1 = the rock's mean colour: the
+// caller has the place's), n: the normal in the world, fp: texels of the photograph a pixel.
+layout(set = 0, binding = 85) uniform sampler2DArray u_scan_col;
+layout(set = 0, binding = 86) uniform sampler2DArray u_scan_nrm;
+struct RkScan { vec3 c; vec3 n; float fp; };
+bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return k > -0.5 && k < gfx.scan.y - 0.5; }
+RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv) {
+    float k = floor(piece + 0.5) - gfx.scan.x, layer = k;
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    if (k > gfx.scan.z - 0.5) {                          // (a small piece: a quarter of a picture)
+        float q = k - gfx.scan.z;
+        layer = gfx.scan.z + floor(q * 0.25 + 0.01);
+        q = mod(q, 4.0);
+        uv = (clamp(uv, vec2(0.002), vec2(0.998)) + vec2(mod(q, 2.0), floor(q * 0.5 + 0.01))) * 0.5;
+        dx *= 0.5; dy *= 0.5;
+    }
+    RkScan r;
+    r.c = textureGrad(u_scan_col, vec3(uv, layer), dx, dy).rgb / 0.22;
+    r.fp = max(length(dx), length(dy)) * gfx.scan.w;
+    // stereographic from the front of the wall: x along it, y up it, z out of it - a wall is made leaning back 25 degrees
+    vec2 e = (textureGrad(u_scan_nrm, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0) / 0.75;
+    float s = dot(e, e);
+    vec3 t = vec3(2.0 * e, 1.0 - s) / (1.0 + s);
+    t = vec3(t.x, 0.90631 * t.y + 0.42262 * t.z, 0.90631 * t.z - 0.42262 * t.y);
+    if (abs(k - gfx.scan.z + 1.0) < 0.5) {               // (the sea stack, the last with a picture of its own: u goes round it - make_scan_cliffs.py drum_unwrap)
+        float a = (uv.x * 2.0 - 1.0) * 3.14159265, ca = cos(a), sa = sin(a);
+        t = vec3(t.x * ca + t.z * sa, t.y, t.z * ca - t.x * sa);
+    }
+    vec3 wn = normalize(m * t);
+    r.n = normalize(mix(Nv, wn, smoothstep(-0.10, 0.20, dot(wn, Nv))));      // (the hidden back shows the front's picture: its own normal there)
+    return r;
 }
 
 #endif

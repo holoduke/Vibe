@@ -1,10 +1,10 @@
 // The sea cliffs (engine/sea_cliffs.h, a ground feature; shaders/sea_cliffs.glsl its twin): the rule only fills,
 // the clifftop joins the land behind it (no void behind the face), the face is a face, the ends and the box's edges
 // meet the natural ground, the shader's numbers are the header's, and the game's ground has the cliffs in it.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "engine/cliff_assets.h"
+#include "engine/rock_folds.h"
 #include "engine/sea_cliffs.h"
 #include "engine/terrain.h"
 #include "engine/highway.h"
@@ -143,34 +145,35 @@ TEST_CASE("sea cliffs: the colour zone covers the face and the water before it",
     CHECK(sc::zone(1650.0f, -2600.0f) == 0.0f);
 }
 
-static void check_cliff_assets(const std::string& kit, const std::string& prefix, std::array<unsigned,3> expected) {
-    const bool cutting = kit == "cutting";
-    const std::string path = VIBE_SOURCE_DIR "/assets/cliffs/" + kit;
-    std::ifstream mesh(path + ".rockf", std::ios::binary);
-    std::ifstream bake(path + "_bake.bin", std::ios::binary);
-    auto word = [](std::istream& f) {
-        uint32_t v = 0;
-        f.read(reinterpret_cast<char*>(&v), sizeof(v));
-        return v;
-    };
-    char magic[4];
-    REQUIRE(mesh.read(magic, 4).good());
-    REQUIRE(std::string(magic, 4) == "RKF2");
-    const auto count = word(mesh);
-    REQUIRE(count == expected[0]+expected[1]+expected[2]);
-    std::array<unsigned,3> tiers{};
-    for (unsigned i = 0; i < count; ++i) {
+namespace {
+uint32_t word(std::istream& f) {
+    uint32_t v = 0;
+    f.read(reinterpret_cast<char*>(&v), sizeof(v));
+    return v;
+}
+bool starts(std::istream& f, const char* what) {
+    char m[4]{};
+    f.read(m, 4);
+    return f.good() && std::string(m, 4) == what;
+}
+}
+
+// THE SCANNED WALLS (engine/cliff_assets.h): the three files fit each other, and every piece keeps to the plane of the slope it was
+// made for at all its levels (one that stood far out of it would hang in the air).
+TEST_CASE("the scanned cliff walls: meshes, bake and photographs ship together", "[seacliff][rock][rock_rule]") {
+    const std::string root = VIBE_SOURCE_DIR "/";
+    std::ifstream mesh(root + rockf::kScanKit, std::ios::binary), bake(root + rockf::kScanBake, std::ios::binary), photo(root + rockf::kScanPhoto, std::ios::binary);
+    REQUIRE(starts(mesh, "RKF2"));
+    const uint32_t count = word(mesh);
+    std::string order;
+    for (uint32_t i = 0; i < count; ++i) {
         char label[25]{};
         REQUIRE(mesh.read(label, 24).good());
         const std::string name(label);
         CAPTURE(name);
-        REQUIRE(name.starts_with(prefix));
-        const size_t suffix = name.rfind('_');
-        REQUIRE(suffix != std::string::npos);
-        REQUIRE(suffix + 1 < name.size());
-        const size_t tier = std::string("lms").find(name[suffix+1]);
-        REQUIRE(tier < 3);
-        ++tiers[tier];
+        REQUIRE(name.starts_with("scan_"));
+        order += name[5];
+        const bool stack = name == rockf::kScanStack;
         REQUIRE(word(mesh) == 3);
         float peak = 0.f;
         uint32_t prev = 1000000;
@@ -180,51 +183,74 @@ static void check_cliff_assets(const std::string& kit, const std::string& prefix
             REQUIRE(ni > 0);
             REQUIRE(ni < prev);
             REQUIRE(ni % 3 == 0);
+            REQUIRE(nv <= ni);
             prev = ni;
-            // Project the vertices onto the reference slope normal. This
-            // catches individual spurs even on a wall with a rounded centre.
             float bounds[6];
             REQUIRE(mesh.read(reinterpret_cast<char*>(bounds), sizeof(bounds)).good());
-            REQUIRE(nv <= ni);
             std::vector<float> vertices(8 * nv);
-            REQUIRE(mesh.read(reinterpret_cast<char*>(vertices.data()), 32LL*nv).good());
-            float outward = 0.f;
+            REQUIRE(mesh.read(reinterpret_cast<char*>(vertices.data()), 32LL * nv).good());
+            float outward = 0.f;                       // (out of the reference slope's plane)
             for (size_t j = 0; j < vertices.size(); j += 8)
-                outward = std::max(outward, .42261826f*vertices[j+1] + .90630779f*vertices[j+2]);
+                outward = std::max(outward, .42261826f * vertices[j + 1] + .90630779f * vertices[j + 2]);
             CAPTURE(l, outward);
             CHECK(outward > .5f);
-            CHECK(outward < (cutting ? .9f + .13f*bounds[4] : 1.1f + .22f*bounds[4]));
+            if (!stack) CHECK(outward < 1.1f + .22f * std::min(bounds[4], bounds[3] - bounds[0]));
             if (l == 0) peak = outward;
-            else CHECK(std::abs(outward - peak) < (cutting ? .10f : .25f));
-            mesh.seekg(4LL*ni, std::ios::cur);
+            else CHECK(std::abs(outward - peak) < .1f);
+            mesh.seekg(4LL * ni, std::ios::cur);
         }
         mesh.seekg(16, std::ios::cur);
         const auto nx = word(mesh), ny = word(mesh), nz = word(mesh);
         REQUIRE(nx * ny * nz > 0);
-        mesh.seekg(int64_t(nx)*ny*nz, std::ios::cur);
+        mesh.seekg(int64_t(nx) * ny * nz, std::ios::cur);
     }
-    REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(path + ".rockf")));
-    REQUIRE(tiers == expected);
-    REQUIRE(bake.read(magic, 4).good());
-    REQUIRE(std::string(magic, 4) == "RKB1");
+    REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(root + rockf::kScanKit)));
+    // large, medium, the stack, small: what the picture a piece takes is counted by
+    CHECK(order == "llllmmmmmkssss");
+    CHECK(std::count(order.begin(), order.end(), 'k') == rockf::kScanStacks);
+    CHECK(std::count(order.begin(), order.end(), 's') == rockf::kScanSmall);
+
+    REQUIRE(starts(bake, "RKB1"));
     const auto dim = word(bake), layers = word(bake), mips = word(bake);
     REQUIRE(word(bake) == count);
     REQUIRE(dim == 512);
     REQUIRE(layers == count * 3 + 2);
     REQUIRE(mips <= 8);
-    uint64_t bytes = 20 + 4*count;
-    for (uint32_t m = 0; m < mips; ++m) bytes += layers*(dim >> m)*(dim >> m);
-    REQUIRE(std::filesystem::file_size(path + "_bake.bin") == bytes);
+    uint64_t bytes = 20 + 4 * count;
+    for (uint32_t m = 0; m < mips; ++m) bytes += layers * (dim >> m) * (dim >> m);
+    REQUIRE(std::filesystem::file_size(root + rockf::kScanBake) == bytes);
+
+    REQUIRE(starts(photo, "RKP1"));
+    const auto size = word(photo), pm = word(photo), pl = word(photo);
+    REQUIRE(word(photo) == count);
+    REQUIRE(word(photo) == count - uint32_t(rockf::kScanSmall));
+    REQUIRE(pl == count - uint32_t(rockf::kScanSmall) + uint32_t(rockf::kScanSmall + 3) / 4);
+    bytes = 24;
+    for (uint32_t m = 0; m < pm; ++m) bytes += uint64_t(pl) * ((size >> m) / 4) * ((size >> m) / 4) * 24;      // (colour 8 bytes a block, normal 16)
+    REQUIRE(std::filesystem::file_size(root + rockf::kScanPhoto) == bytes);
 }
 
-TEST_CASE("coastal rock meshes, collision grids and displacement layers ship together", "[seacliff][rock]") {
-    check_cliff_assets("headlands", "cliff_coast_", {2,2,2});
-}
-
-TEST_CASE("inland cliff faces keep their rounded profile through all detail levels", "[rock][rock_rule]") {
-    check_cliff_assets("cliffs", "cliff_", {7,6,6});
-}
-
-TEST_CASE("Northbank road cut stays shallow across its three mesh levels", "[rock][rock_rule]") {
-    check_cliff_assets("cutting", "cliff_cut_", {1,2,1});
+// THE ROCK'S BEDS (engine/rock_folds.h): the shaders draw the folds the walls are turned to; gentle everywhere, one way over a hundred metres.
+TEST_CASE("the rock's beds: one field of gentle folds, the shader's numbers the header's", "[seacliff][rock][rock_rule]") {
+    std::ifstream in(VIBE_SOURCE_DIR "/shaders/rock_structure.glsl");
+    std::stringstream ss; ss << in.rdbuf();
+    const std::string s = ss.str();
+    for (int k = 0; k < 3; ++k) {
+        std::smatch m;
+        REQUIRE(std::regex_search(s, m, std::regex("kRsFold" + std::to_string(k) + R"( = vec4\(([^,]*), ([^,]*), ([^,]*), ([^)]*)\))")));
+        for (int i = 0; i < 4; ++i) CHECK(std::stof(m[size_t(i) + 1].str()) == rock_folds::kFold[k][i]);
+    }
+    float steep = 0.0f, bend = 0.0f;
+    for (float z = -3000.0f; z < 3000.0f; z += 37.0f)
+        for (float x = -3000.0f; x < 3000.0f; x += 41.0f) {
+            const glm::vec2 g = rock_folds::slope(x, z), h = rock_folds::slope(x + 10.0f, z);
+            steep = std::max(steep, glm::length(g));
+            bend = std::max(bend, glm::length(h - g));
+            const float d = (rock_folds::bed(x + 0.5f, z) - rock_folds::bed(x - 0.5f, z));
+            REQUIRE(std::abs(d - g.x) < 0.01f);                    // (the slope is the height's)
+        }
+    CHECK(std::atan(steep) < glm::radians(28.0f));
+    CHECK(bend < 0.12f);                                            // (no more than 7 degrees in ten metres)
+    // on a face that falls to +z its right side is +x: beds that rise to +x climb to the right on it
+    CHECK(rock_folds::climb(30.0f, 40.0f, { 0.0f, 1.0f }, glm::radians(90.0f)) == Catch::Approx(std::atan(rock_folds::slope(30.0f, 40.0f).x)));
 }

@@ -17,7 +17,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rock_bake.h"
 #include "engine/log.h"
-#include "engine/headland_assets.h"
+#include "engine/cliff_assets.h"
 #include "engine/vk_initializers.h"
 
 #include <cstdio>
@@ -72,7 +72,7 @@ void RocksSys::init_rock_bake() {
     // Its layers are half the size (512): each mip is taken one level down, the top level made
     // by doubling the 512 one (nearest, block by block - BC5 is two BC4 blocks: the endpoints
     // stay, every texel's 3-bit index is the source texel's it covers).
-    // THE CLIFF WALLS' bake (make_formations.py --set cliffs -> assets/cliffs/cliffs_bake.bin, 512)
+    // THE CLIFF WALLS' bake (make_scan_cliffs.py -> assets/cliffs/scans_bake.bin, 512)
     // the same way after the shore kit's: the third kit (rock_cliffs.cpp) follows the shore kit -
     // when the shore kit is wanted but its bake is not there, the cliffs' is not taken either
     // (its layers would stand where the shore pieces' belong).
@@ -101,9 +101,7 @@ void RocksSys::init_rock_bake() {
     struct LayerKit { const char* path; const char* name; bool enabled; };
     const LayerKit kits[] = {
         {"assets/shore/shore_bake.bin", "shore", !std::getenv("VIBE_NO_SHORE_KIT")},
-        {"assets/cliffs/cliffs_bake.bin", "cliff", cliffs},
-        {rockf::kHeadlandBake, "headland", cliffs && rockf::headlands_available()},
-        {rockf::kCuttingBake, "cutting", cliffs && rockf::cutting_available()},
+        {rockf::kScanBake, "cliff", cliffs},
         {"assets/rocks/river_bake.bin", "river rock", river},
         {"assets/rocks/worn_bake.bin", "water-worn", worn},
         {"assets/rocks/sand_bake.bin", "sandstone", sand},
@@ -111,6 +109,7 @@ void RocksSys::init_rock_bake() {
         {"assets/rocks/giants_bake.bin", "giant boulder", sand && !std::getenv("VIBE_NO_SEA_ROCKS") && !std::getenv("VIBE_NO_GIANT_BOULDERS")},
         {"assets/river/banks_bake.bin", "river bluff", sand && !std::getenv("VIBE_NO_SEA_ROCKS") && !std::getenv("VIBE_NO_GIANT_BOULDERS")},
     };
+    int scan_first = 0, scan_n = 0;                        // (the scanned cliff walls' pieces: rock_scans.cpp has their photographs)
     for (const auto& [bake_path, label, wanted] : kits) {
     bool merged = false;
     if (ok && wanted && prev_ok) {
@@ -195,6 +194,8 @@ void RocksSys::init_rock_bake() {
             }
         }
     }
+    if (merged && bake_path == rockf::kScanBake) { scan_n = int(B.range.size()) - scan_first; }
+    else if (!scan_n) scan_first = int(B.range.size());
     if (wanted) prev_ok = merged;
     }
     if (!ok) {
@@ -389,6 +390,7 @@ void RocksSys::init_rock_bake() {
     VkDescriptorImageInfo hi{ B.sampler, B.half_view ? B.half_view : B.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     w.dstBinding = 76; w.pImageInfo = &hi;
     vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+    init_rock_scans(ok ? scan_first : 0, ok ? scan_n : 0);
     if (ok) log::infof("[rocks] bake: %d pieces + the breaker pattern, %d layers of %d x %d with %d mips (%.1f MB), %d layers of %u x %u for the half-size kits (%.1f MB), switches %d",
                        B.pieces, B.layers, B.size, B.size, B.mips, double(data.size()) / (1024.0 * 1024.0), B.half_pieces * 3, hsize, hsize, double(hdata.size()) / (1024.0 * 1024.0), B.switches);
 }
@@ -444,6 +446,7 @@ void RocksSys::rock_tops_upload(const float* rg) {
 void RocksSys::destroy_rock_bake() {
     if (!eng.rock_bake_) return;
     RockBakeState& B = *eng.rock_bake_;
+    destroy_rock_scans();
     if (B.tops_sampler) vkDestroySampler(eng.device_, B.tops_sampler, nullptr);
     if (B.tops_view) vkDestroyImageView(eng.device_, B.tops_view, nullptr);
     if (B.tops_image) vmaDestroyImage(eng.allocator_, B.tops_image, B.tops_alloc);

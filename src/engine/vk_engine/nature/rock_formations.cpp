@@ -28,6 +28,7 @@
 // Nothing stands on a road or within 1.3 m of a verge, on a bridge, in the water, where the
 // caller says no (buildings, the car park, the castle), or through another formation.
 #include "engine/vk_engine/rock_formations.h"
+#include "engine/cliff_assets.h"
 #include "engine/slab_beds.h"     // (thick slabs: the bank shelf's smallest scale)
 #include "engine/highway.h"
 #include "engine/sea_cliffs.h"
@@ -349,7 +350,7 @@ bool add_fixed(const Env& env, int piece, glm::vec2 c, float y, float yaw, float
 // (the same on every PC), in the sea cliff's look (look 1: rock_form.glsl rf_chalk_colour, the sandstone of
 // sea_cliffs.glsl).
 void place_coast(const Env& env) {
-    const int stack = find("seastack"), arch = find("arch"), head = find("headland");
+    const int scan = find(kScanStack), stack = scan >= 0 ? scan : find("seastack"), arch = find("arch");      // (of a scanned cliff, 2026-12-28; the generated one without that kit)
     const int blocks[4] = { find("pile"), find("outcrop"), find("sea_boulder1"), find("sea_boulder3") };
     const float wl = env.water;
     auto at = [&](float z, float u, glm::vec2& p, float& yaw) {      // (a point u metres inland of the face's foot at z; yaw facing the sea)
@@ -366,7 +367,7 @@ void place_coast(const Env& env) {
         const float H = sea_cliffs::height(z);
         const uint32_t hz = hash_u(uint32_t(int(z) + 65536), 0x57ACu, 3u);
         if (H > 14.0f && sea_cliffs::cove(z) < 0.3f) {
-            const int piece = (k == 2 && arch >= 0) ? arch : (k == 4 && head >= 0 ? head : stack);
+            const int piece = (k == 2 && arch >= 0) ? arch : stack;
             glm::vec2 p; float yaw;
             at(z, -(14.0f + 10.0f * float(hz % 97u) / 97.0f), p, yaw);
             const float sc = (piece == arch ? 0.55f : 0.62f + 0.3f * float((hz >> 8) % 89u) / 89.0f) * H / height_of(piece);
@@ -560,6 +561,7 @@ bool load_kit(const char* path, bool append, int* base) {
             m.tex_albedo = 7; m.tex_normal = -9; m.triplanar = true; m.uv_scale = 0.30f;
             m.fallback = glm::vec3(0.34f, 0.32f, 0.29f);
             m.ssdm = 0.075f;                                   // the scan's stones and ribs stand out this far (m)
+            if (P.name.rfind("scan_", 0) == 0) m.ssdm = 0.0f;       // (a scanned cliff wall: its relief is its own - rock_scans.cpp)
             if (wood_ok && P.name.rfind("drift", 0) == 0) {
                 // (bleached driftwood: the weathered timber laid on by world position, pale grey)
                 m.tex_albedo = 17; m.tex_normal = -1; m.uv_scale = 0.6f;
@@ -590,6 +592,7 @@ glm::mat4 transform(const Inst& in) {
     glm::mat4 M = glm::translate(glm::mat4(1.0f), in.pos);
     M = glm::rotate(M, in.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
     if (in.tilt != 0.0f) M = glm::rotate(M, in.tilt, glm::vec3(1.0f, 0.0f, 0.0f));      // (the cliff walls: rock_cliffs.cpp)
+    if (in.roll != 0.0f) M = glm::rotate(M, in.roll, kWallOut);
     return glm::scale(M, glm::vec3(in.scale));
 }
 

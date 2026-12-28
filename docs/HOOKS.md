@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1468 hooks.
+1469 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -755,6 +755,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_ROCK_BREAKER` | `engine/vk_engine/nature/rock_bake.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_FORMATIONS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_RELIEF` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_ROCK_RELIEF=1: rock and scree with round 2's relief - no deeper displacement, no near march of their scans (terrain_rm_heightfield.glsl gnd_scan_relief) | The open ground close up, round 3: the rock's relief, marched round the eye (2026-12-12, agent "ground") |
+| `VIBE_NO_ROCK_SCANS` | `engine/vk_engine/nature/rock_scans.cpp` |  | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_ROCK_TOPS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_TOP_GRASS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROOT_RINGS` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/places/world_textures.cpp` | VIBE_NO_ROOT_RINGS=1: no bare ring round the trees' feet (grass grows to the trunk, as before 2026-12-12) | Tree roots, round 2 (2026-12-12, agent "roots") |
@@ -1009,7 +1010,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_ROAD_FIELD_NO_REDO` | `engine/vk_engine/places/highway_field.cpp` | VIBE_ROAD_FIELD_NO_REDO=1: a new road field does not have the baked ground drawn again where it brings road (before 2026-12-11: roads drawn as grass after a ... | Roads after the traffic re-check: asphalt after a fast travel, pavements one stands on (2026-12-11, agent "roadfix") |
 | `VIBE_ROCKET_SIMTEST` | `levels/city/code/rocket.cpp` | VIBE_ROCKET_SIMTEST=1: fly the whole mission now, in numbers (the log). | Leaving the planet (state: 2026-11-18) |
 | `VIBE_ROCKS_ON_ROADS` | `engine/road_clear.h` | rocks on a road counted and logged, but left standing (road_clear.h) | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
-| `VIBE_ROCK_BAKE_HALF` | `engine/vk_engine/nature/rock_bake.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
+| `VIBE_ROCK_BAKE_HALF` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_scans.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
 | `VIBE_ROCK_BAKE_ONE_ARRAY` | `engine/vk_engine/nature/rock_bake.cpp` | one array for every kit, the 512 bakes doubled (A/B of the memory round) | File sizes and memory, third round (2026-12-06) |
 | `VIBE_ROCK_FAR` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | trees': object_far_, 3.8 km). VIBE_ROCK_FAR=<m> caps it (900 = as before). | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_ROCK_NO_ROAD_GATE` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |

@@ -1,5 +1,5 @@
 #pragma once
-// nature/rock_bake.cpp, nature/rock_formations_gpu.cpp, nature/scree_stream.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
+// nature/rock_bake.cpp, nature/rock_scans.cpp, nature/rock_formations_gpu.cpp, nature/scree_stream.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
 
 namespace vibe {
@@ -21,6 +21,9 @@ template<> struct VulkanEngine::Sys<RocksSysTag> : SysBase {
     void      rockf_drop_colliders();
     void init_rock_bake();
     void destroy_rock_bake();
+    void init_rock_scans(int first, int n);  // the scanned cliff walls' photographs (rock_scans.cpp)
+    void destroy_rock_scans();
+    glm::vec4 rock_scan_block() const;       // (gfx.scan)
     glm::vec4 rock_bake_block() const;      // what the shaders may read of it (gfx.rock)
     // The formations' tops from above, round the camera (rock_bake.cpp / rock_formations_gpu.cpp): what the
     // grass placement stands blades on (tuft_place.comp binding 10).

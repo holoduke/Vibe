@@ -1589,7 +1589,7 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
 
     struct PbrSet { int slot; const char* name; const char* res = "2K"; bool rough_in_alpha = false; };
     static const PbrSet sets[] = {
-        { kTexRock,  "Rock035"   },
+        { kTexRock,  "RockFace03" },       // (a photo-scanned rock face, made neutral: tools/textures/make_rock_scan.py)
         { kTexGrass, "Grass004"  },
         { kTexDirt,  "Ground024" },
         { kTexSand,  "Ground027" },
@@ -1674,9 +1674,8 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
                 stbi_image_free(ao);
             }
         }
-        // Albedo floor. Rock035 is a near-black basalt (mean sRGB ~23/255
-        // ~ 0.9% linear reflectance) - rendered as pitch-black clutter
-        // rocks and cliffs. Real weathered rock sits ~15-30%. Scale in
+        // Albedo floor, for a rock scan darker than the landscape's rock is taken for
+        // (Rock035 was: 0.9% linear reflectance; RockFace03 is made at 15% and left alone). Real weathered rock sits ~15-30%. Scale in
         // LINEAR space so the texture's contrast is kept, only exposure
         // shifts. Sets already brighter than the floor are untouched.
         if (set.slot == kTexRock) {

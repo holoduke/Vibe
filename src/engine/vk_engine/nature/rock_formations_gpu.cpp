@@ -24,6 +24,7 @@
 #include <future>
 #include "engine/vk_engine/state/rock_formations.h"
 #include "engine/crater_stones.h"
+#include "engine/cliff_assets.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/highway.h"
 #include "engine/airfield.h"
@@ -150,8 +151,8 @@ void RocksSys::rockf_poll() {
         if (!std::getenv("VIBE_NO_SHORE_KIT") && !rockf::load_kit("assets/shore/shore.rockf", true))
             log::warnf("[rocks] assets/shore/shore.rockf missing or not understood - no shore kit (tools/shore/make_shore_kit.py makes it)");
         // the cliff walls' kit as a third (rock_cliffs.cpp: steep ground round the camera)
-        if (!std::getenv("VIBE_NO_CLIFF_WALLS") && !rockf::load_cliff_kit("assets/cliffs/cliffs.rockf"))
-            log::warnf("[rocks] assets/cliffs/cliffs.rockf missing or not understood - no cliff walls (tools/rocks/make_formations.py --set cliffs makes it)");
+        if (!std::getenv("VIBE_NO_CLIFF_WALLS") && !rockf::load_cliff_kit(rockf::kScanKit))
+            log::warnf("[rocks] %s missing or not understood - no cliff walls (tools/rocks/make_scan_cliffs.py makes it)", rockf::kScanKit);
         // the big river rocks as a fourth (rock_formations.cpp place_river_big_rocks; its bake follows the
         // cliffs' in rock_bake.cpp - only after a cliff kit that loaded, so the two orders agree)
         if (!std::getenv("VIBE_NO_RIVER_BIG_ROCKS") && (std::getenv("VIBE_NO_CLIFF_WALLS") || rockf::cliff_base() >= 0)) {
@@ -354,7 +355,7 @@ void RocksSys::rockf_poll() {
             std::vector<PhysicsWorld::StaticMesh> sm;
             sm.reserve(R.all.size());
             for (const rockf::Inst& in : R.all)
-                if (in.piece >= 0 && !rockf::no_collider(in)) sm.push_back({ in.piece, in.pos, in.yaw, in.scale, in.tilt });
+                if (in.piece >= 0 && !rockf::no_collider(in)) sm.push_back({ in.piece, in.pos, in.yaw, in.scale, in.tilt, in.roll });
             eng.physics_->static_set_meshes(sm.data(), sm.size());
         }
     }
@@ -484,7 +485,7 @@ void RocksSys::rockf_poll() {
                 g.show_m = candidate.range;
                 if (direction < 0 || !R.traced[i]) g.blas_addr = 0;
                 else traced_sig = (traced_sig ^ (uint64_t(i) * 8u + uint64_t(level) + 1u)) * 1099511628211ull;
-                if (in.look == 1) { g.tex_normal = -10; g.ssdm = 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
+                if (in.look == 1) { g.tex_normal = -10; g.ssdm = rockf::cliff_wall_piece(in.piece) ? 0.0f : 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
                 if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
                 if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
                 if (in.look == 6) { g.tex_normal = -11; g.tex_albedo = 9; g.ssdm = 0.03f; }      // (the river's bluff: rf_sand_colour tells it by the soil's index - rf_bank_colour)

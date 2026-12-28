@@ -68,8 +68,10 @@ vec3 sw_tidal(vec3 a, inout vec3 N, inout float rough, vec3 wp, float h, out flo
     float blk = smoothstep(blo, blo + 0.12, zr) * (1.0 - smoothstep(bhi - 0.15, bhi, zr)) * smoothstep(0.42, 0.58, n1 * 0.5 + n4 * 0.5) * 0.85;
     o = mix(o, vec3(0.062, 0.056, 0.046) * (0.8 + 0.4 * n2), blk);
     r = mix(r, 0.7, blk);
-    // barnacles and limpets
-    float bz = smoothstep(0.25, 0.4, zr) * (1.0 - smoothstep(1.1, 1.35, zr));
+    // barnacles and limpets: in patches with bare rock between, the top of each at its own height (one closed band of them stood
+    // round a black sea stack as a painted ring)
+    float bhz = 1.05 + 0.9 * (n4 - 0.5);
+    float bz = smoothstep(0.25, 0.4, zr) * (1.0 - smoothstep(bhz, bhz + 0.3, zr)) * smoothstep(0.40, 0.62, 0.55 * n1 + 0.45 * n3);
     float bar = bz * sw_speck(wp, N, 0.018, 0.75, 0.42, 1.0);
     float lim = bz * sw_speck(wp, N, 0.09, 0.22, 0.3, 9.0);
     o = mix(o, vec3(0.52, 0.50, 0.45) * (0.85 + 0.3 * n2), bar * 0.85);

@@ -4,6 +4,7 @@
 // CPU twin: src/engine/sea_cliffs.h - KEEP IN STEP (the line, the height, the zone).
 #ifndef SEA_CLIFFS_GLSL
 #define SEA_CLIFFS_GLSL
+#include "rock_structure.glsl"   // (rs_unfold: its beds bend as the rock's)
 const float kSclWater = 20.9, kSclZ0 = -2400.0;
 const vec4  kSclBox = vec4(1200.0, -2420.0, 1760.0, -1380.0);
 const vec3  kSclCoveZ = vec3(-2140.0, -1905.0, -1715.0);
@@ -45,22 +46,24 @@ float scl_zone(vec2 p) {
 // (GPU only from here)
 // The same veins carry from the rock meshes into the ground exposed between
 // them. Continuous coordinates keep the waterline and joints steady in motion.
-vec3 scl_colour(vec3 wp, float face) {
+// (k: how much of the drawn beds, seams and seeps - a scanned wall brings its own and takes half: rock_form.glsl rf_scan_colour)
+vec3 scl_colour_k(vec3 wp, float face, float k) {
     float x = dot(wp.xz, vec2(0.54, 0.84));
     float h = wp.y - kSclWater;
     float fold = sin(.063*x + .37*sin(.19*h)) + .36*sin(.135*x + .17*h);
-    float bed = .29*h + .044*x + .51*fold + .09*sin(1.13*h + .29*x);
+    float bed = .29*(rs_unfold(wp).y - kSclWater) + .16*fold + .09*sin(1.13*h + .29*x);
     float fissure = sin(1.86*bed + .72*sin(3.47*bed));
     float seep = sin(.57*x + .18*h + 1.7*fold) * sin(.22*x - .042*h);
     float band = .5 + .31*sin(.91*bed + .27*seep) + .19*fissure;
     // Black basalt: charcoal beds, a little warmer where they weather.
-    vec3 stone = mix(vec3(.052,.055,.061), vec3(.128,.121,.115), band);
+    vec3 stone = mix(vec3(.052,.055,.061), vec3(.128,.121,.115), mix(.5, band, k));
     // Thin grey seams along the dip and cool, wet recesses.
-    stone = mix(stone, vec3(.235,.225,.205), .32*smoothstep(.86,1.0,fissure)*smoothstep(-.8,.65,fold));
-    stone *= 1.0 - .29*face*smoothstep(.23,.89,seep);
+    stone = mix(stone, vec3(.235,.225,.205), k*.32*smoothstep(.86,1.0,fissure)*smoothstep(-.8,.65,fold));
+    stone *= 1.0 - k*.29*face*smoothstep(.23,.89,seep);
     float splash = h - .64*fold - .34*seep;
     stone *= mix(.45,1.0 + .11*face,smoothstep(.2,4.7,splash));
     float wrack = smoothstep(-1.3,-.24,splash)*(1.0-smoothstep(.35,2.1,splash));
     return mix(stone,vec3(.047,.063,.029),.71*wrack);
 }
+vec3 scl_colour(vec3 wp, float face) { return scl_colour_k(wp, face, 1.0); }
 #endif

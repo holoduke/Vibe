@@ -498,6 +498,16 @@ void VulkanEngine::init_descriptors() {
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
         all_bindings.push_back(x);
     }
+    // Bindings 85 + 86 (nature/rock_scans.cpp; shaders/rock_breaker.glsl rk_scan): the scanned cliff walls' photographs and
+    // fine normals. Written in init_rock_scans.
+    for (uint32_t slot : {85u, 86u}) {
+        VkDescriptorSetLayoutBinding x{};
+        x.binding = slot;
+        x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        x.descriptorCount = 1;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        all_bindings.push_back(x);
+    }
     // Binding 64 (terrain_water_pass.cpp): the water's hit, written by the terrain's ground pass and read
     // by its water pass (a storage image in GENERAL). Written in init_terrain_water_pass.
     {

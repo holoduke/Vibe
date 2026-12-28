@@ -492,6 +492,7 @@
     float rm_cliff = 0.0;
     vec3  rm_cliff_alb = vec3(0.0);
     vec3  rm_cliff_grad = vec3(0.0);        // the breaker pattern's slope on the face (rock_breaker.glsl)
+    float rm_sea_face = 0.0;                // a sea cliff's steep face: its colour is getMaterial's, its light and dark the scan's (below)
     float rm_cliff_sand = 0.0;              // the white sandstone country's share of the face (no moss streaks there)
     {
         // The ground sets carry on into the distance. A photo tiled at one size reads as a grid
@@ -628,7 +629,7 @@
             float lay_stone = 0.0;                                        // ... of it rock and scree
             float lay_lw = GND_LAYERS ? (1.0 - smoothstep(22.0, 40.0, t)) * dw : 0.0;
             if (lay_lw > 0.01) {
-                const int kGlRock = 45, kGlScree = 43, kGlTurf = 8;
+                const int kGlRock = kRock, kGlScree = 43, kGlTurf = 8;
                 float rb = 0.0;
                 if (rockw > 0.01) {
                     vec3 mK = max(textureLod(u_albedo[kGlRock], vec2(0.5), 12.0).rgb, vec3(0.02));
@@ -694,7 +695,7 @@
                     // beds: bands a metre or two thick along the region's bedding (rock_structure.glsl:
                     // level, dipping or upright), their line wandering along the face
                     float along = dot(pos.xz, vec2(0.071, 0.053));
-                    float bed = dot(pos, rs_bed_normal(pos.xz)) * 0.42 + 1.7 * tile_noise2(pos.xz, 0.021, vec2(3.0)) + 0.35 * sin(along);
+                    float bed = rs_unfold(pos).y * 0.42 + 0.7 * tile_noise2(pos.xz, 0.021, vec2(3.0)) + 0.35 * sin(along);
                     float bands = mix(0.80, 1.14, smoothstep(0.25, 0.75, fract(bed))) * mix(0.90, 1.08, fract(bed * 3.1 + 0.37));
                     float patchy = mix(0.82, 1.16, tile_noise2(pos.xz + pos.y * 0.6, 0.045, vec2(9.0)));
                     vec3  tone = mix(vec3(0.083, 0.081, 0.081), vec3(0.135, 0.127, 0.118), tile_noise2(pos.xz - pos.y * 0.4, 0.011, vec2(1.0)));
@@ -707,7 +708,7 @@
                         vec3  rk_tone = rk_breaker(pos, nor, t, fp, rm_cliff_grad, rk_bm);
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
                         vec3 fr_g;
-                        rk_tone *= rk_fracture(pos, nor, rs_bed_normal(pos.xz), fp, fr_g);
+                        rk_tone *= rk_fracture(pos, nor, fp, fr_g);
                         rm_cliff_grad = 0.6 * rm_cliff_grad + fr_g;
 #endif
                         rm_cliff_alb = rk_gradient(pos, rm_cliff_alb * rk_tone, 1.0 - clamp(nor.y, 0.0, 1.0), scene.water_params.y);
@@ -740,7 +741,7 @@
                     // getMaterial's (scl_colour, called there only: a second call ran the terrain shader out of the
                     // compiler's ids) - the light pass lays rm_cliff_alb by rm_cliff, so that share goes.
                     float rm_scz = scl_zone(pos.xz);
-                    if (rm_scz > 0.001) { rm_cliff *= 1.0 - rm_scz; rm_cliff_sand = max(rm_cliff_sand, rm_scz); }
+                    if (rm_scz > 0.001) { rm_sea_face = rm_scz * steep; rm_cliff *= 1.0 - rm_scz; rm_cliff_sand = max(rm_cliff_sand, rm_scz); }
                 }
             }
             vec3 dn = vec3((nD.xy * 2.0 - 1.0) * mix(1.35, 0.95, smoothstep(80.0, 600.0, t)), 1.0);     // (the big far tiles: a little flatter)
@@ -761,6 +762,9 @@
                 float cav2 = mix(cav, mix(0.50, 1.12, smoothstep(0.12, 0.80, nD.a)), lay_own);
                 rm_det_tint = mix(vec3(1.0), mix(tn, vec3(1.0), lay_own) * cav2, dw);
             }
+            // (2026-12-28: a sea cliff's bare face between the scanned walls: the whole of the scan's light and dark, as they have it -
+            //  with the hollows' shade alone it was a smooth grey sheet among real rock)
+            if (rm_sea_face > 0.001) rm_det_tint = mix(rm_det_tint, clamp(pow(aK, vec3(1.25)), vec3(0.30), vec3(2.1)) * mix(0.48, 1.12, smoothstep(0.12, 0.80, nD.a)), rm_sea_face * dw);
             // (2026-12-01, fourth pass - "the shaded sandstone slopes read grey-green mottled": on the
             //  white sandstone's ground the scan gives only a little light and dark - its luminance,
             //  at 40 % - never its own grey / green colour over the sandstone palette)

@@ -1,6 +1,6 @@
 # Licences of the scanned material sets in this folder
 
-Every set here but one (grass_path_2, at the end) comes from ambientCG (https://ambientcg.com), published under the
+Every set here but two (RockFace03 and grass_path_2) comes from ambientCG (https://ambientcg.com), published under the
 Creative Commons CC0 1.0 Universal licence (public domain dedication, no attribution
 required: https://docs.ambientcg.com/license/). The folder name is the asset id on the site
 (https://ambientcg.com/view?id=<id>). They are loaded by `load_terrain_pbr_overrides`
@@ -8,7 +8,7 @@ required: https://docs.ambientcg.com/license/). The folder name is the asset id 
 
 | Set | What | Used for |
 |---|---|---|
-| Rock035 | rock | the landscape's rock (slot 7) |
+| RockFace03 (2K) | weathered rock face | the landscape's rock (slot 7). From Poly Haven ("Rock Face 03", https://polyhaven.com/a/rock_face_03, CC0 1.0); made even and turned to grey by `tools/textures/make_rock_scan.py` |
 | Grass004 | grass | slot 8 |
 | Ground024 | forest ground | dirt (slot 9) |
 | Ground027 | sand | slot 10 |

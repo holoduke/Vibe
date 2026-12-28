@@ -746,8 +746,22 @@
             // A package's bedrock already has metre-scale fractures. Keep its
             // grain at the physical scan size even from across the harbour.
             bool bedrock = int(vTexParams.y - 0.5) == -13;
-            RfMat rf = rf_material_b(vWorldPos, rf_ng, dFdx(vWorldPos), dFdy(vWorldPos), bedrock ? 0.0 : cam_dist, rf_bump);
+            // (a scanned cliff wall: its photograph and fine normal; the tiling scan is only its grain where the photograph
+            //  runs out of texels - further off than 25 m it is not read at all)
+            bool  rf_scan = !bedrock && rk_is_scan(pc.color.a - 2.0);
+            float rf_near = rf_scan ? 1.0 - smoothstep(9.0, 25.0, cam_dist) : 1.0;
+            vec3  rf_mean = max(textureLod(u_albedo[kRfRock], vec2(0.5), 12.0).rgb, vec3(0.02));
+            RfMat rf = RfMat(rf_mean, rf_ng, 0.5);
+            rf_bump = vec3(0.0);
+            if (rf_near > 0.0) rf = rf_material_b(vWorldPos, rf_ng, dFdx(vWorldPos), dFdy(vWorldPos), bedrock || rf_scan ? 0.0 : cam_dist, rf_bump);
             RkBake rb = rk_bake(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng);
+            RkScan rs;
+            if (rf_scan) {
+                rs = rk_scan(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng);
+                rb.n = rs.n;
+                rf_bump *= 0.62 * rf_near;
+                rf.h = mix(0.5, rf.h, rf_near);
+            }
             bool  rf_chalk = int(vTexParams.y - 0.5) == -10;      // (the white look of a sea cliff)
             bool  rf_sand_lvl = int(vTexParams.y - 0.5) == -12;   // (a cliff wall / scree in the sandstone country: the key from level strata - rock_cliffs.cpp)
             bool  rf_sand  = int(vTexParams.y - 0.5) == -11 || rf_sand_lvl;      // (white sandstone: its colour is in the bake - rock_form.glsl rf_sand_colour)
@@ -766,7 +780,11 @@
             }
             N = normalize(rf_base + rf_bump);
             rf.nrm = N;
-            if (rf_chalk) {
+            if (rf_scan) {
+                float grain = mix(1.0, clamp(dot(rf.alb / rf_mean, vec3(0.333)), 0.5, 1.6), 0.5 * rf_near);
+                albedo = rf_scan_colour(vWorldPos, rf_ng, N, rs.c, grain, int(vTexParams.y - 0.5)) * vColor;
+                rf.h = clamp(0.45 * rf.h + 0.55 * clamp(0.42 * dot(rs.c, vec3(0.333)), 0.0, 1.0), 0.0, 1.0);      // (pale stands out, dark lies in: for what the ground lays over it)
+            } else if (rf_chalk) {
                 // its beds and joints (rf_chalk_h): their slope bends the light, their lines are drawn -
                 // both only while a block is more than a few pixels
                 float fl;
@@ -802,7 +820,7 @@
                 }
                 if (!bedrock) {
                     vec3 fr_g;
-                    rk_tone *= rk_fracture(vWorldPos, rf_ng, rs_bed_normal(vWorldPos.xz), 0.5 * (length(dFdx(vWorldPos)) + length(dFdy(vWorldPos))), fr_g);
+                    rk_tone *= rk_fracture(vWorldPos, rf_ng, 0.5 * (length(dFdx(vWorldPos)) + length(dFdy(vWorldPos))), fr_g);
                     rk_g = 0.6 * rk_g + fr_g;
                 }
                 N = normalize(N - rk_g);

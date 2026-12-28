@@ -832,6 +832,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/nature/rock_sandstone.cpp
     src/engine/vk_engine/nature/scree_stream.cpp
     src/engine/vk_engine/nature/rock_bake.cpp
+    src/engine/vk_engine/nature/rock_scans.cpp
     src/engine/vk_engine/water/river_stream.cpp
     src/engine/vk_engine/jeep.cpp
     src/engine/vk_engine/vehicles/car_stream.cpp

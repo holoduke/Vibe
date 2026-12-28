@@ -206,6 +206,7 @@ void GroundSys::ground_fx_frame(VkCommandBuffer cmd) {
     const uint32_t nd = uint32_t(std::min<size_t>(G.frame_list.size(), GroundFxState::kMaxDecals));
     h.dec = glm::vec4(float(nd), float(G.tiles_x), float(G.tiles_y), (eng.rt_.ground_decals && nd > 0) ? 1.0f : 0.0f);
     h.rock = eng.sys<RocksSys>().rock_bake_block();
+    h.scan = eng.sys<RocksSys>().rock_scan_block();
 
     // (what the frame before read is done before this is written: a barrier, then the copies)
     VkMemoryBarrier mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT };

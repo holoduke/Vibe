@@ -19,6 +19,12 @@ struct VulkanEngine::RockBakeState {
     VmaAllocation  half_alloc = nullptr;
     VkImageView    half_view = VK_NULL_HANDLE;
     int            half_first = 0, half_pieces = 0;
+    // The scanned cliff walls' photographs (rock_scans.cpp): scene bindings 85 (colour) and 86 (fine normal)
+    VkImage        scan_image[2] = {};
+    VmaAllocation  scan_alloc[2] = {};
+    VkImageView    scan_view[2] = {};
+    VkSampler      scan_sampler = VK_NULL_HANDLE;
+    glm::vec4      scan{0.0f};                                      // x their first piece, y how many (0: none), z how many have a picture of their own, w its size
     std::vector<float> range;                                       // per piece: the height's range (m)
     int            switches = 0;                                    // what is on: rock_breaker.glsl RK_*
     // The formations' tops from above (RG32F: world height, flag 1 = ground lies on it / 0.5 = bare rock / 0 = none)

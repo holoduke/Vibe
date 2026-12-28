@@ -2775,4 +2775,4 @@ def main():
     log("wrote %s (%d layers of %d x %d, %.1f MB)" % (BAKE_OUT, len(bake), BAKE, BAKE, len(bb) / 1e6))
 
 
-main()
+if __name__ == "__main__": main()      # (make_scan_cliffs.py takes its parts from here)
