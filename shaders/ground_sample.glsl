@@ -49,6 +49,9 @@ bool gp_bake(vec3 wp, float dist, bool detail, bool rock, out vec3 alb, out floa
     }
     return true;
 }
+// The ground lies flat, a stone's side stands up: read straight below, one patch of soil is drawn out into stripes all the way down.
+// Only at the foot (over 0) is it the ground's own detail; higher up (over 1) its mean over the stone's size (m). For gp_bake's dist.
+float gp_stone_dist(float dist, float size, float over) { return max(dist, gfx.paste.y * 80.0 * size * over); }
 // Only its height (0 .. 1: the share of kGndSsdmMax the ground is raised by), at the level gp_bake begins with. < 0: not readable there.
 float gp_height(vec3 wp, float dist) {
     float t0 = gfx.paste.y;
