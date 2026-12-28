@@ -96,6 +96,7 @@ TEST_CASE("tunnel: who is in it stands on its road, who walks over the mountain 
     sr::Tubes t; for (const sr::Line& b : sr::bored_parts(l)) t.f.add(b, 6.0f);
     CHECK(std::abs(t.ground(0.0f, 200.0f, 60.0f, 11.0f) - (10.0f - sr::kOver)) < 0.05f);
     CHECK(t.ground(0.0f, 200.0f, 60.0f, 61.0f) == 60.0f);
+    for (const float h : { 10.2f, 11.0f, 11.9f, 14.0f }) for (const float z : { 97.0f, 99.0f, 100.5f }) { CAPTURE(h, z); CHECK(t.ground(0.0f, z, h, 11.0f) < 10.0f); }      // (at its mouth, however little of the mountain is there)
     CHECK(t.ground(20.0f, 200.0f, 60.0f, 11.0f) == 60.0f);
     CHECK(t.in({ 2.0f, 11.0f, 200.0f })); CHECK_FALSE(t.in({ 2.0f, 61.0f, 200.0f })); CHECK_FALSE(t.in({ 2.0f, 11.0f, 50.0f }));
     // the floor of the road field: the road, and its walkway a step higher

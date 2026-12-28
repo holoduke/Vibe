@@ -47,8 +47,8 @@ struct Tubes {
     // The ground at (x, z) for somebody at height `y`: `h` (the land's), or the bed of the road under it while he is in the tube.
     float ground(float x, float z, float h, float y) const {
         float d, road;
-        if (!f.near_edge(x, z, d, road) || d > 3.2f || h < road + 2.0f || y > road + kPortalTop - 1.0f || y < road - 12.0f) return h;
-        return road - kOver;
+        if (!f.near_edge(x, z, d, road) || d > 3.2f || y > road + kPortalTop - 1.0f || y < road - 12.0f) return h;
+        return std::min(h, road - kOver);      // (also where the land only begins to rise over it, at the mouth: a step of 2 m there kicked the wheels and the view)
     }
     bool over(float x, float z, float y) const { float d, road; return f.near_edge(x, z, d, road) && y > road + kPortalTop - 1.0f; }      // on the mountain, with the road under it
     bool in(glm::vec3 p) const { float d, road; return f.near_edge(p.x, p.z, d, road) && d < kWallOut && p.y > road - 1.0f && p.y < road + kTubeTop; }

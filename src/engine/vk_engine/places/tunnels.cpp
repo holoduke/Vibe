@@ -105,6 +105,11 @@ void TunnelsSys::keep_view(glm::vec3& cam, glm::vec3 car) const {
     const auto t = sector_roads::near_tubes().get();
     float d, y;
     if (!t || !t->in(car + glm::vec3(0.0f, 0.5f, 0.0f)) || !t->f.near_edge(cam.x, cam.z, d, y)) return;
+    // (still before the mouth the car has just driven into: how far it is BESIDE the opening counts, not how far behind it - that pulled the view 6 m onto the car)
+    for (const sector_roads::Mouth& m : t->mouths) {
+        const glm::vec2 q(cam.x - m.at.x, cam.z - m.at.z);
+        if (const float v = glm::dot(q, m.in); v < 0.0f && v > -20.0f && glm::length(q) < 25.0f) d = std::abs(q.x * m.in.y - q.y * m.in.x) - m.half;
+    }
     cam.y = std::min(cam.y, y + sector_roads::kTubeTop - 1.0f);
     if (d > 0.4f) { const glm::vec3 to = car - cam; const float len = std::max(glm::length(glm::vec2(to.x, to.z)), 0.1f), k = std::min((d - 0.4f) / len, 1.0f); cam.x += to.x * k; cam.z += to.z * k; }
 }
