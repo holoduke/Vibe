@@ -1,4 +1,4 @@
-# Shoreside's beach: colliders, lamps, the bar's roof, plants, where the music plays (tools/beach/make_beach.py; places/beach.cpp).
+# Shoreside's beach: colliders, lamps, the bar's roof, plants, where the music plays (tools/beach/make_beach.py; levels/city/code/beach.cpp).
 # Game space from the place's origin (x east, y up, z south).
 box -66.840 25.200 -0.850 -66.500 25.630 0.850
 box -66.500 25.200 -0.850 -61.425 25.765 0.850

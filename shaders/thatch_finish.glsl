@@ -1,7 +1,7 @@
 // THATCH ON MESHES (2026-12-06; cube.frag, after gse_kit.glsl): the beach bar's straw roof
 // (tools/beach/bar_roof.py). No texture and no texture slot: the stalks are worked out from the uv in
 // metres - u ACROSS the stalks, v ALONG them - so they are sharp from as close as a player gets and
-// cost no memory. A mesh part asks for one by its texture index (places/beach.cpp kBMats):
+// cost no memory. A mesh part asks for one by its texture index (levels/city/code/beach.cpp kBMats):
 //   -30  THATCH seen from the side: stalks about 4 mm thick in bundles of 2 cm, each stalk its own
 //        tone between weathered grey-brown, the part's tint and sun-bleached pale; dark slits between
 //        stalks, a normal that follows each stalk's round back (the frame from the uv's screen

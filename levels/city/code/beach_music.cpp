@@ -24,7 +24,7 @@
 #include "engine/jobs.h"
 #include "engine/log.h"
 #include "engine/station_music.h"
-#include "engine/vk_engine/state/beach_party.h"
+#include "beach_city.h"
 #include "engine/world_sound.h"
 #include "npc/beach_day.h"
 
@@ -182,12 +182,12 @@ std::shared_ptr<Loaded> load(bp::Track t) {
 }
 }  // namespace
 
-const BeachPartyNow& beach_party_now() { return M().now; }
+const BeachPartyNow& BeachCity::beach_party_now() const { return M().now; }
 
 // Every frame (npc_world.cpp, beside the beach people's hours). `place`: the speakers' middle; `there`: the
 // beach is in this world (home, placed); `hours`, `fair`: the clock and the weather the beach's people keep;
 // `session_s`: the session's clock in seconds (< 0: a game alone - its own clock counts).
-void beach_music_tick(WorldSound* ws, bool there, glm::vec3 place, glm::vec3 eye, float hours, float fair, double session_s, float dt) {
+void BeachCity::beach_music_tick(WorldSound* ws, bool there, glm::vec3 place, glm::vec3 eye, float hours, float fair, double session_s, float dt) {
     static const bool off = std::getenv("VIBE_NO_BEACH_MUSIC") != nullptr;          // the bar's music is silent (the beat, the lights and the dancers go on)
     static const bool lg = std::getenv("VIBE_LOG_BEACH") != nullptr;
     Music& S = M();
@@ -302,7 +302,7 @@ void beach_music_tick(WorldSound* ws, bool there, glm::vec3 place, glm::vec3 eye
     }
 }
 // (shutdown: the streams must not outlive the samples)
-void beach_music_stop(WorldSound* ws) {
+void BeachCity::beach_music_stop(WorldSound* ws) {
     Music& S = M();
     for (int c = 0; c < 2; ++c) { if (S.snd[c] && ws) ws->stream_stop(S.snd[c]); S.snd[c] = 0; }
     for (int s = 0; s < bp::kSlots; ++s) if (S.job[s].valid()) S.job[s].wait();

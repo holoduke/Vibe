@@ -13,7 +13,7 @@
 // counter wherever the player stands - the log says what was bought).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
-#include "engine/vk_engine/systems/town_life.h"
+#include "spotting_city.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -52,7 +52,7 @@ static bool spot_in_reach(glm::vec3 p, bool driving) {
     return spotting::at_counter(glm::vec2(p.x, p.z), spot_at()) && std::abs(p.y - spot_at().y) < 3.0f;
 }
 
-bool TownLifeSys::spot_use() {
+bool SpottingCity::spot_use() {
     const bool driving = eng.jeep_ && eng.jeep_->driving;
     static const char* tb = std::getenv("VIBE_TEST_SPOT_BUY");      // VIBE_TEST_SPOT_BUY=<frame>[,<n>]: buys at the counter from that frame on, one every 30 frames (tests)
     const bool test = tb != nullptr;
@@ -75,7 +75,7 @@ bool TownLifeSys::spot_use() {
     return true;
 }
 
-void TownLifeSys::spot_tick() {
+void SpottingCity::spot_tick() {
     static const char* tb = std::getenv("VIBE_TEST_SPOT_BUY");      // (the purchases of the test hook, from that frame on)
     if (!tb) return;
     static int at = -1, n = 1, done = 0;
@@ -83,7 +83,7 @@ void TownLifeSys::spot_tick() {
     if (done < n && int(eng.frame_number_) >= at + done * 30) { ++done; spot_use(); }
 }
 
-void TownLifeSys::spot_hud() {
+void SpottingCity::spot_hud() {
     if (eng.state_ != State::Playing) return;
     SpotState& S = SS();
     const bool reach = spot_in_reach(eng.player_.position, eng.jeep_ && eng.jeep_->driving);

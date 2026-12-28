@@ -6,7 +6,7 @@
 #
 # Any Python with numpy and scipy; ffmpeg (with libvorbis) on the PATH. ~1 minute on the CPU.
 # Output: assets/music/<name>.ogg and the `track day` line of assets/music/beach_party.txt (the old day line and
-# its notes are replaced; the evening's lines stay). The game (src/engine/vk_engine/places/beach_music.cpp) plays
+# its notes are replaced; the evening's lines stay). The game (levels/city/code/beach_music.cpp) plays
 # it by day from the stage's two speakers (its left channel from the east one, its right from the west one),
 # loudness by distance, quieter behind the building; nothing in the engine needs to change for a new file.
 # --for jukebox | radio (2026-12-10, "make high quality music in the fuel station"): the same loop for the service

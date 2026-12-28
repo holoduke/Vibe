@@ -20,7 +20,7 @@
 // census: npc_world.cpp).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/packages.h"
-#include "engine/vk_engine/systems/town_life.h"
+#include "beach_city.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/resource.h"
 #include "engine/beach.h"
@@ -94,8 +94,7 @@ static std::vector<glm::vec4> g_lamps;
 static std::vector<std::pair<glm::vec3, glm::vec3>> g_neon;
 static float g_neon_k = 0.0f;
 static void party_lights_add(glm::vec3 eye);
-float beach_bar_lamps(const glm::vec3& at);
-void beach_lights_add_(glm::vec3 eye, float night_all) {
+void BeachCity::beach_lights_add(glm::vec3 eye, float night_all) const {
     party_lights_add(eye);          // (THE EVENING's lamps, below)
     for (const glm::vec4& l : g_lamps) {
         const glm::vec3 p(l);
@@ -123,7 +122,7 @@ void beach_lights_add_(glm::vec3 eye, float night_all) {
     }
 }
 
-void TownLifeSys::place_beach() {
+void BeachCity::place_beach() {
     if (std::getenv("VIBE_NO_BEACH")) return;                           // no beach people, no evening at the bar and none of its own lamps (the model and the sand stay: VIBE_NO_PLACE=beach takes the package away)
     const bool lg = std::getenv("VIBE_LOG_BEACH") != nullptr;           // what was placed; with the NPC world: who is on the beach and what they do
     const place_package::Package* pk = beach_pkg();
@@ -164,13 +163,13 @@ void TownLifeSys::place_beach() {
 }
 
 // (the stage's speakers, for the bar's music: beach_music.cpp. False: no beach in this world)
-bool beach_sound_place(glm::vec3& p) { p = g_sound; return g_sound != glm::vec3(0.0f); }
+bool BeachCity::beach_sound_place(glm::vec3& p) const { p = g_sound; return g_sound != glm::vec3(0.0f); }
 
 
 // =====================================================================================================
 // THE EVENING (2026-12-06, third pass; the owner: "In the evening make music and nice lights at the bar ... Nice
 // lighting effects"). The rules are engine/beach_party.h (the programme, the beat, colours, where a head points);
-// the music and the beat of this frame are places/beach_music.cpp's (beach_party_now()).
+// the music and the beat of this frame are levels/city/code/beach_music.cpp's (beach_party_now()).
 //
 // THE KIT is tools/beach/make_party.py's: levels/city/places/beach/party.mesh (what stands still: the truss over the stage,
 // the lamps' housings, the DJ's things, tiki torches and two fire bowls on the sand - read by place_beach with the
@@ -183,7 +182,7 @@ bool beach_sound_place(glm::vec3& p) { p = g_sound; return g_sound != glm::vec3(
 //                       the bulbs' twinkle, the flames' flicker; the moving parts' transforms and glow; flame
 //                       particles. The parts are made when the player is within 450 m and given back beyond 600 m.
 //   beach_party_parts   the parts to draw (signals.cpp signals_parts -> castle_mesh.cpp).
-//   beach_lights_add_   REAL LAMPS in the light list (above; the budget is said there).
+//   beach_lights_add    REAL LAMPS in the light list (above; the budget is said there).
 //   beach_party_fx      fx.cpp: the heads' beams and the washes' cones as soft cards in the air (fx_ribbon.frag
 //                       kind 15 - no fog volume: the bar's second pass took a pale cloud out of it and it stays
 //                       out), the flames and the lamps' glints as blobs.
@@ -231,7 +230,7 @@ glm::vec3 floor_hit(const Rig& R, glm::vec3 p, glm::vec3 d, float max_t) {
 
 // The bar's own bulbs, lanterns, fridges and screens (the beach model's lit parts, castle_mesh.cpp): 1 while
 // the bar is open, out after closing. 1 for anything that is not at the beach.
-float beach_bar_lamps(const glm::vec3& at) {
+float BeachCity::beach_bar_lamps(const glm::vec3& at) const {
     const Rig& R = rig();
     if (!R.read) return 1.0f;
     for (const auto& b : g_neon)        // (a neon sign's tubes: their own level - struck at dusk)
@@ -241,7 +240,7 @@ float beach_bar_lamps(const glm::vec3& at) {
     return R.open;
 }
 
-void TownLifeSys::beach_party_tick(float dt) {
+void BeachCity::beach_party_tick(float dt) {
     Rig& R = rig();
     if (!R.read || !globe::current().home) return;
     const BeachPartyNow& P = beach_party_now();
@@ -409,13 +408,13 @@ void TownLifeSys::beach_party_tick(float dt) {
     }
 }
 
-void TownLifeSys::beach_party_parts(std::vector<const CastleMeshGpu*>& out) const {
+void BeachCity::beach_party_parts(std::vector<const CastleMeshGpu*>& out) const {
     const Rig& R = rig();
     if (!R.parts) return;
     for (const CastleMeshGpu& p : *static_cast<const std::vector<CastleMeshGpu>*>(R.parts)) out.push_back(&p);
 }
 
-// THE REAL LAMPS of the evening (beach_lights_add_ calls it). The budget, at the evening's height: 4 moving
+// THE REAL LAMPS of the evening (beach_lights_add calls it). The budget, at the evening's height: 4 moving
 // heads (spots with a shadow ray), 6 washes, 10 mirror-ball specks, 9 strip lights, 10 torches, 2 fire bowls,
 // 3 safety lamps = 44 with the bar's own 25 - all but the heads of the cheap class (kVlSprite: no shadow ray,
 // summed exactly), short of reach. Everything else that glows is a lit surface or a card.
@@ -478,8 +477,8 @@ static void party_lights_add(glm::vec3 eye) {
 
 // fx.cpp, once a frame: beam(a, b, half width at a, at b, strength at a, at b, colour) - a soft card along a
 // light's cone; blob(middle, radius, colour x strength) - a round soft glow turned to the eye.
-void beach_party_fx(glm::vec3 eye, const std::function<void(glm::vec3, glm::vec3, float, float, float, float, glm::vec3)>& beam,
-                    const std::function<void(glm::vec3, float, glm::vec3)>& blob) {
+void BeachCity::beach_party_fx(glm::vec3 eye, const std::function<void(glm::vec3, glm::vec3, float, float, float, float, glm::vec3)>& beam,
+                               const std::function<void(glm::vec3, float, glm::vec3)>& blob) const {
     const Rig& R = rig();
     if (!R.read || show_off() || glm::distance(eye, R.base + glm::vec3(14.0f, 0.0f, 24.0f)) > 380.0f) return;
     if (R.show > 0.02f) {
@@ -563,6 +562,3 @@ void party_read(glm::vec3 base, std::vector<collision::AABB>& boxes) {
 }  // namespace
 
 }  // namespace vibe
-
-// (global: lights.cpp declares it inside a function, and the compiler takes that for the global one)
-void beach_lights_add(glm::vec3 eye, float night) { vibe::beach_lights_add_(eye, night); }

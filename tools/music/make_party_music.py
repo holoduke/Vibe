@@ -2,7 +2,7 @@
 #   blender -b --python tools/music/make_party_music.py [-- amber papaya strut undertow lantern]
 # (Blender only for its Python, numpy and its audio library `aud`, which writes Ogg Vorbis; 3 - 6 minutes.)
 # Output (assets/music/): stereo Ogg Vorbis files at 32 kHz and beach_party.txt, the index the game
-# reads (src/engine/vk_engine/places/beach_music.cpp: the bar's programme through the evening).
+# reads (levels/city/code/beach_music.cpp: the bar's programme through the evening).
 #
 #   amber_hour        sunset chill in A, 84 bpm: warm pads, a tine piano, shaker and rim, a soft lead
 #   papaya_parade     tropical dance in C, 108 bpm: a steel-pan tune, congas, offbeat plucks, a light kick on every beat

@@ -1,7 +1,7 @@
 #pragma once
-// THE BEACH BAR'S EVENING, as it is this frame (places/beach_music.cpp keeps it; engine/beach_party.h has the
+// THE BEACH BAR'S EVENING, as it is this frame (levels/city/code/beach_music.cpp keeps it; engine/beach_party.h has the
 // rules): which track leads, its beat, how hard the evening goes. Read by the rig's lights and effects
-// (places/beach.cpp) and by the dancers (npc_world.cpp).
+// (levels/city/code/beach.cpp) and by the dancers (npc_world.cpp).
 #include "engine/beach_party.h"
 
 namespace vibe {
@@ -16,6 +16,4 @@ struct BeachPartyNow {
     const char* title = "";
     double clock_s = 0.0;                          // the shared clock (s)
 };
-const BeachPartyNow& beach_party_now();
-
 }  // namespace vibe

@@ -981,13 +981,10 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/camp_fire.cpp
     src/engine/vk_engine/places/fireflies.cpp
     src/engine/vk_engine/places/ducks.cpp
-    src/engine/vk_engine/places/beach_music.cpp
-    src/engine/vk_engine/places/beach.cpp
     src/engine/vk_engine/places/place_packages.cpp
     src/engine/vk_engine/player/wallet.cpp
     src/engine/systems.cpp
     src/engine/level_code.cpp
-    src/engine/vk_engine/places/spotting.cpp
     src/engine/vk_engine/people/talk.cpp
     src/engine/vk_engine/story/story_atlas.cpp
     src/engine/vk_engine/people/works_world.cpp

@@ -4,7 +4,7 @@
 #
 # Everything is plain triangles with normals and uv IN METRES (the game divides by a material's
 # tile): G[group] = [(p, n, uv), ...]. A group is `<zone>.<material>`; a zone `d<metres>_<name>` is
-# fine detail, drawn within that distance only (places/beach.cpp, as rocket.cpp dress()).
+# fine detail, drawn within that distance only (levels/city/code/beach.cpp, as rocket.cpp dress()).
 # A place is set with `at(x, y, z, turn)`: what is made inside is turned about Z and moved there -
 # also its colliders, nav nodes, seats and lamps (BOX, NODE, SEAT, SPOT, LIGHT).
 import bpy, math, os, random
@@ -348,7 +348,7 @@ def DECK(x0, y0, x1, y1):
 
 
 def LIGHT(p, kind=0):
-    """kind: 0 a lantern on a post, 1 a hanging lamp under the roof, 2 the string lights' pool, 3 a table's lantern (places/beach.cpp)."""
+    """kind: 0 a lantern on a post, 1 a hanging lamp under the roof, 2 the string lights' pool, 3 a table's lantern (levels/city/code/beach.cpp)."""
     LIGHTS.append(tuple(W(p)) + (kind,))
 
 

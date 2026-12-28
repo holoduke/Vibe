@@ -19,7 +19,7 @@
 //   THE DANCE       what a dancer's body does on the beat (dance_pose): knees, hips, shoulders, hands, head -
 //                   from the beat and the person's number; the engine feeds it to the animator's existing
 //                   inputs (npc_world.cpp), no clip.
-// The game side: vk_engine/places/beach_music.cpp (the sound), places/beach.cpp (the rig, lights, effects),
+// The game side: levels/city/code/beach_music.cpp (the sound), levels/city/code/beach.cpp (the rig, lights, effects),
 // npc/beach_day.h + npc_people.cpp (who comes and what they do). The tracks are listed in assets/music/beach_party.txt.
 #include "engine/fire_light.h"
 #include <algorithm>

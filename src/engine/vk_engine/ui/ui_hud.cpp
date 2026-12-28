@@ -18,7 +18,7 @@
 #include "engine/vk_engine/systems/power_station.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/doors.h"
-#include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/spotting.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "npc/npc.h"
 #include "npc/fishing.h"
@@ -180,7 +180,7 @@ void HudSys::build_hud_ui() {
     eng.sys<RestSys>().sleep_hud();                        // a bed within reach: the key; in bed: the dark, the night that passed (player/sleep.cpp)
     eng.sys<RestSys>().seat_hud();                         // a free seat within reach: the key; seated: get up (player/seat.cpp)
     eng.sys<PowerStationSys>().stdet_hud();                        // the jukebox: the key for the next record, what plays (station_detail.cpp)
-    eng.sys<TownLifeSys>().spot_hud();                         // the spotters' caravan: the key to buy, what was bought (spotting.cpp)
+    eng.sys<SpottingSys>().spot_hud();                         // the spotters' caravan: the key to buy, what was bought (spotting.cpp)
     eng.sys<PartySys>().party_hud();                        // the party centre: the bowling lane's key, sheet and meter (levels/city/code/party_centre.cpp)
 
     // EDIT MODE banner — centered top, bright orange, impossible to

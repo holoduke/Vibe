@@ -29,7 +29,7 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/systems/doors.h"
-#include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/beach.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
@@ -745,7 +745,7 @@ void RoadFurnitureSys::signals_parts(std::vector<const CastleMeshGpu*>& out) con
     const Signals& G = S();
     const glm::vec3 eye = eng.player_.eye_position();
     eng.sys<DoorsSys>().gates_parts(out);
-    eng.sys<TownLifeSys>().beach_party_parts(out);      // (the beach bar's rig: places/beach.cpp)
+    eng.sys<BeachSys>().beach_party_parts(out);      // (the beach bar's rig: levels/city/code/beach.cpp)
     eng.sys<PartySys>().party_parts(out);            // (the party centre: pins, balls, the show - levels/city/code/party_centre.cpp)
     eng.sys<BusBoardsSys>().parts(out);              // (the bus station's boards: levels/city/code/bus_boards.cpp)
     eng.sys<TowerSys>().tower_parts(out);            // (the tower lifts' floor indicators: levels/city/code/tower.cpp)

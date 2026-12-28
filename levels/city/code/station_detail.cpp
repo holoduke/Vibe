@@ -30,6 +30,7 @@
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/place_materials.h"
 #include "power_station_city.h"
+#include "engine/vk_engine/systems/beach.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/jobs.h"
 #include "engine/resource.h"
@@ -315,9 +316,8 @@ void PowerStationCity::stdet_poll() {
     }
 }
 
-void beach_music_stop(WorldSound* ws);      // (places/beach_music.cpp: the other music stream - stopped here too, before the sound engine goes)
 void PowerStationCity::stdet_destroy() {
-    beach_music_stop(eng.world_sound_.get());
+    eng.sys<BeachSys>().beach_music_stop(eng.world_sound_.get());      // (the other music stream: stopped here too, before the sound engine goes)
     if (!eng.stdet_) return;
     StationDetailState& D = *eng.stdet_;
     if (eng.world_sound_) {

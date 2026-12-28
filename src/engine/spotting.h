@@ -2,7 +2,7 @@
 // THE PLANE SPOTTERS' VIEWPOINT (2026-12-07; the owner: "the other dirt road near the airfield has a dead end. that's
 // good. at the dead end make a plane-spotting location: a little take-away caravan where you can buy something, a
 // parking spot, some people spotting etc."). Its model, sidecar, ground and people are a PLACE PACKAGE
-// (levels/city/places/spotting, tools/spotting/make_spotting.py); what is behaviour is vk_engine/places/spotting.cpp. These
+// (levels/city/places/spotting, tools/spotting/make_spotting.py); what is behaviour is levels/city/code/spotting.cpp. These
 // are the numbers both need - KEEP IN STEP with the script. Offsets are game space (x east, z south) from the place's
 // `at` (places::home().origin(kId, ...)). No engine types: tests/test_spotting.cpp.
 #include <glm/glm.hpp>

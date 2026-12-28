@@ -1,7 +1,7 @@
 # SHORESIDE'S BEACH AND ITS BAR - a place package (engine/place_package.h, format 2; a working copy: no checksums).
 # Made by tools/beach/make_beach.py, bar_roof.py, make_party.py (Blender). The model, its colliders, roofs, walks and
 # plants are streamed by the one loader (vk_engine/places/package_stream.cpp). What is BEHAVIOUR stays code, hooked to
-# the place by its id (vk_engine/places/beach.cpp, beach_music.cpp): its lamps as small lights of their kinds and the
+# the place by its id (levels/city/code/beach.cpp, beach_music.cpp): its lamps as small lights of their kinds and the
 # neon signs (`lamps code`), the evening at the bar (party.col, party_dyn.mesh: the show's moving heads), the music.
 # ITS GROUND is in assets/world/home.places (`beach`, `beach_shore`, `beach_stairway`): the sand is a `ground slope`
 # tied to Shoreside's terrace there, and the shore's bed a rule in code (`ground feature beach_shore`).

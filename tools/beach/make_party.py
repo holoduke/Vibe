@@ -24,7 +24,7 @@ SLOPE = 11.6 / 232.0             # (make_beach.py SLOPE - 1 in 20 since 2026-12-
 def ground(x): return -min(max(x, 0.0), 232.0) * SLOPE          # (make_beach.py ground(), east of the stairs)
 DZ = 0.35                                                       # the deck's top
 SZ = DZ + 0.22                                                  # the stage's top
-TRUSS, GLOW, BAMBOO, EMBER = 'truss', 'glow', 'bamboo', 'ember'  # the new materials (places/beach.cpp)
+TRUSS, GLOW, BAMBOO, EMBER = 'truss', 'glow', 'bamboo', 'ember'  # the new materials (levels/city/code/beach.cpp)
 COL = []                                                        # party.col's lines other than boxes
 def gp(p): return (p[0], p[2], -p[1])                           # Blender -> game
 def col(kind, *vals): COL.append(kind + ' ' + ' '.join('%.3f' % v for v in vals))

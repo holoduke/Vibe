@@ -2,7 +2,7 @@
 # (a working copy: no checksums - a shipped place being authored). Streamed in two levels since 2026-12-09: the model
 # within 560 m, beyond that its far stand-in spotting_far.mesh, made by `vibe_placepack assets/places/spotting --far 560`
 # (run it again when make_spotting.py has written a new model). Its behaviour - the caravan's counter, its people,
-# the parked cars - is vk_engine/places/spotting.cpp, hooked to the place by its id.
+# the parked cars - is levels/city/code/spotting.cpp, hooked to the place by its id.
 vibe-place 2
 id spotting
 version 1

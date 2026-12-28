@@ -13,7 +13,7 @@
 #   spotting.places  its blocks of the level file: outline, claims, ground, `at` (where the model stands)
 #   spotting.mesh    the model, groups `<zone>.<material>` (zone d<m>_...: fine detail drawn within that distance)
 #   spotting.col     colliders, lamps, the caravan's roof, the gravel as a walk (no grass on it)
-#   spotting.nav     where its people stand, sit and walk (the NPC engine: add_site; vk_engine/places/spotting.cpp)
+#   spotting.nav     where its people stand, sit and walk (the NPC engine: add_site; levels/city/code/spotting.cpp)
 #   spotting.blend   the same as Blender objects, to look at
 #
 # Blender space: X east, Y north, Z up, from the place's `at`. Game space: (x, y, z) = (X, Z, -Y) + at.

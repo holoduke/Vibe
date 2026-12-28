@@ -192,7 +192,7 @@ def bench(SEAT_KIND=None, L=1.6):
 
 # ------------------------------------------------------------------------------------------------ small things
 # THE BOTTLES' LABELS (2026-12-06; labels.py: 18 invented brands, their prints cells of the goods atlas).
-# A label is a few triangles of the ONE material `label` (places/beach.cpp: texture slot kTexGoods, the
+# A label is a few triangles of the ONE material `label` (levels/city/code/beach.cpp: texture slot kTexGoods, the
 # print by its own uv), so every label of the bar is one group = one draw. A brand has its glass, its
 # cap and the shapes it is bottled in. RL is the labels' own random stream: the calls on R below are
 # kept as they were (their results unused) so that nothing else of the beach moves.
@@ -1604,7 +1604,7 @@ beach_life()
 if not NAV_ONLY: roof_tris, roof_groups = write_bar_roof(os.path.join(OUT, 'bar_roof.mesh'))      # (takes the roof's groups out of G: beach.mesh is the rest)
 tris = 0 if NAV_ONLY else write_mesh(os.path.join(OUT, 'beach.mesh'))
 with open(os.devnull if NAV_ONLY else os.path.join(OUT, 'beach.col'), 'w', newline='\n') as f:
-    f.write('# Shoreside\'s beach: colliders, lamps, the bar\'s roof, plants, where the music plays (tools/beach/make_beach.py; places/beach.cpp).\n')
+    f.write('# Shoreside\'s beach: colliders, lamps, the bar\'s roof, plants, where the music plays (tools/beach/make_beach.py; levels/city/code/beach.cpp).\n')
     f.write('# Game space from the place\'s origin (x east, y up, z south).\n')
     for b in BOXES: f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (b[0], b[2], -b[4], b[3], b[5], -b[1]))
     for d in DECKS: f.write('deck %.3f %.3f %.3f %.3f %.3f\n' % d)      # (footprints: no grass on the walks and decks - src/engine/ground_cover.h)

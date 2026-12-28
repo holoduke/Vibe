@@ -7,7 +7,7 @@
 #   "there are some dunes behind the beach bar ... like artificial balls"     -> dune_field()
 # Everything here draws from its OWN random stream (RD): the older parts of the model keep theirs.
 RD = random.Random(20261207)
-NEON = []            # the neon signs' boxes (game space, from the place's origin): beach.col `neon` lines - places/beach.cpp lights them
+NEON = []            # the neon signs' boxes (game space, from the place's origin): beach.col `neon` lines - levels/city/code/beach.cpp lights them
 
 
 # ================================================================================================ the lanterns
@@ -57,7 +57,7 @@ def festoon(a, b, pitch=0.48, drop=None):
 def path_lights(tops):
     """THE WAY DOWN AT DUSK: lantern posts and festoon strings from the car park along the plank path on the bench,
     down the stairway, along the boardwalk and its branch to the bar's north steps. Every post a warm pool of
-    light (beach.col `light ... 4`: a cheap light of its own - places/beach.cpp); the strings are lit parts."""
+    light (beach.col `light ... 4`: a cheap light of its own - levels/city/code/beach.cpp); the strings are lit parts."""
     hooks = []
     with zone('stair'):
         # the plank path on the bench: posts on alternate sides, the strings zig-zag over the walk

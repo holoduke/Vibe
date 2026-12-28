@@ -33,6 +33,7 @@
 #include "engine/vk_engine/systems/props.h"
 #include "engine/vk_engine/systems/power_station.h"
 #include "engine/vk_engine/systems/party.h"
+#include "engine/vk_engine/systems/beach.h"
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/systems/doors.h"
 #include "engine/vk_engine/systems/town_life.h"
@@ -165,8 +166,6 @@ static int16_t g_bd_look[npc::kMaxViews];
 
 bool wanted_npc_aim(int view, glm::vec3& at);      // (people/wanted_world.cpp: an armed person who fires aims there)
 float wanted_npc_reload(int view);                 // (... seconds left of an officer's reload, 0: none - the host's)
-bool beach_sound_place(glm::vec3& p);                                                                    // (places/beach.cpp)
-void beach_music_tick(WorldSound* ws, bool there, glm::vec3 place, glm::vec3 eye, float hours, float fair, double session_s, float dt);   // (places/beach_music.cpp)
 
 
 void road_fit_log(const std::vector<npc::View>& views);      // (medic_world.cpp: VIBE_LOG_ROADFIT)
@@ -1194,9 +1193,9 @@ void NpcsSys::npc_tick(float dt) {
         const npc::World::BeachCount bc = eng.npc_->beach_count();
         log::infof("[beach] %.2f h, fair %.2f: %d on the beach (%d sitting), %d on the way home, %d at home; %d of their cars in the world (%d driving)", npc_hours, npc_fair, bc.here, bc.sitting, bc.leaving, bc.away, bc.cars, bc.cars_driving);
         {   // (THE EVENING: the track, its beat, and what the bar's people do - dancing, at the counter, under the thatch, at the fires)
-            const BeachPartyNow& P = beach_party_now();
+            const BeachPartyNow& P = eng.sys<BeachSys>().beach_party_now();
             int dance = 0, talk = 0, look = 0, sit = 0, walk = 0, cups = 0, all = 0;
-            glm::vec3 sp(0.0f); beach_sound_place(sp);
+            glm::vec3 sp(0.0f); eng.sys<BeachSys>().beach_sound_place(sp);
             for (const npc::View& v : eng.npc_views_) {
                 if (v.hidden || v.kind != npc::Kind::Person || npc::dress_of(v.look) != npc::Dress::Beach || glm::distance(v.pos, sp) > 34.0f) continue;
                 ++all; if (v.item & 15) ++cups;
@@ -1224,11 +1223,11 @@ void NpcsSys::npc_tick(float dt) {
         CPU_SCOPE("+npc-sim");
         simulation.step_npc(seconds);
     });
-    { glm::vec3 sp(0.0f); const bool there = beach_sound_place(sp) && globe::current().home; const double ses = eng.net_ && eng.net_->role() != net::Role::Off && eng.net_->clock_known() ? eng.net_->session_ms() * 0.001 : -1.0;
-      beach_music_tick(eng.world_sound_.get(), there, sp, eng.player_.eye_position(), npc_hours, npc_fair, ses, dt); }      // (the bar's music: places/beach_music.cpp)
+    { glm::vec3 sp(0.0f); const bool there = eng.sys<BeachSys>().beach_sound_place(sp) && globe::current().home; const double ses = eng.net_ && eng.net_->role() != net::Role::Off && eng.net_->clock_known() ? eng.net_->session_ms() * 0.001 : -1.0;
+      eng.sys<BeachSys>().beach_music_tick(eng.world_sound_.get(), there, sp, eng.player_.eye_position(), npc_hours, npc_fair, ses, dt); }      // (the bar's music: levels/city/code/beach_music.cpp)
     for (float& t : eng.npc_nodriver_) t = std::max(0.0f, t - dt);
     { CPU_SCOPE("+npc-sim-wait"); jobs::wait(traffic.group); }
-    eng.sys<TownLifeSys>().beach_party_tick(dt);
+    eng.sys<BeachSys>().beach_party_tick(dt);
     { CPU_SCOPE("+party"); eng.sys<PartySys>().party_tick(dt); }      // (the party centre: levels/city/code/party_centre.cpp)
     // VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census
     if (static const bool lc = std::getenv("VIBE_LOG_COMMUTE") != nullptr; !eng.npc_->replica()) {
@@ -2121,7 +2120,7 @@ void NpcsSys::npc_pose(float dt) {
         static const bool kNoDance = std::getenv("VIBE_NO_BEACH_DANCE") != nullptr;
         const bool have_dances = !kNoClips && art.find_clip(barcrowd::kDances[0].name) >= 0;
         const bool have_talk = !kNoClips && art.find_clip("grp_listen") >= 0;
-        const BeachPartyNow& P = beach_party_now();
+        const BeachPartyNow& P = eng.sys<BeachSys>().beach_party_now();
         bc_mem.clear(); bc_dan.clear(); bc_mk.clear(); bc_dk.clear();
         vibe::fn_part([&] {
         for (size_t k = 0; k < near_.size(); ++k) {
@@ -2793,7 +2792,7 @@ void NpcsSys::npc_pose(float dt) {
         beachparty::Dance dnc; bool dances = false;
         vibe::fn_part([&] {
         if (v.pose == npc::Pose::Stand && (v.style == 13 || v.style == 14 || v.civic.performing) && v.act == npc::Act::None && near_[k].car < 0 && !run) {
-            const BeachPartyNow& P = beach_party_now();
+            const BeachPartyNow& P = eng.sys<BeachSys>().beach_party_now();
             static const bool kNoDance = std::getenv("VIBE_NO_BEACH_DANCE") != nullptr;      // the beach bar's dancers and its DJ stand still
             if (v.civic.performing && !kNoDance) {
                 const float beat=v.civic.phase*1.75f;

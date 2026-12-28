@@ -22,6 +22,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/sound_env.h"
 #include "engine/vk_engine/systems/party.h"
+#include "engine/vk_engine/systems/beach.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/combat.h"
@@ -89,8 +90,6 @@
 #endif
 
 namespace vibe {
-void beach_party_fx(glm::vec3 eye, const std::function<void(glm::vec3, glm::vec3, float, float, float, float, glm::vec3)>& beam,
-                    const std::function<void(glm::vec3, float, glm::vec3)>& blob);      // (places/beach.cpp)
 void wanted_flashes(const std::function<void(glm::vec3, glm::vec3, float)>& f);      // (people/wanted_world.cpp: the armed NPCs' muzzle flashes)
 
 namespace {
@@ -878,7 +877,7 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
     static std::vector<PSteam> psteam;
     static std::vector<Vertex> pwire;
     psteam.clear(); pwire.clear();
-    static RibbonBuilder lbeam;      // (the beach bar's show: light beams in the air - kind 15 in fx_ribbon.frag; places/beach.cpp beach_party_fx)
+    static RibbonBuilder lbeam;      // (the beach bar's show: light beams in the air - kind 15 in fx_ribbon.frag; levels/city/code/beach.cpp beach_party_fx)
     lbeam.v.clear(); lbeam.eye = eye;
     static RibbonBuilder smoke, glow, flash, flame, jflame;      // (flame: the aircraft's afterburners - kind 9 in fx_ribbon.frag; jflame: their puffs, kind 13)
     smoke.v.clear(); glow.v.clear(); flash.v.clear(); flame.v.clear(); jflame.v.clear();
@@ -1116,8 +1115,8 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
         else if (kind == 1) glow.segment(a, b, min_w(a, w, 1.0f), alpha, tint);
         else smoke.segment(a, b, min_w(a, w, 1.0f), alpha, tint);
     }, [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); }, now);
-    // The beach bar's evening (places/beach.cpp "THE EVENING"): beams of its lamps, flames, glints
-    beach_party_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
+    // The beach bar's evening (levels/city/code/beach.cpp "THE EVENING"): beams of its lamps, flames, glints
+    eng.sys<BeachSys>().beach_party_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });
     eng.sys<PartySys>().party_centre_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
                     [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });      // (the party centre: levels/city/code/party_centre.cpp)

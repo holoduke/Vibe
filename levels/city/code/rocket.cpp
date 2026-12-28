@@ -35,7 +35,7 @@
 #include "engine/vk_engine/systems/power_station.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
-#include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/beach.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/rocket_vent.h"
 #include "game/launch_alarm.h"
@@ -151,7 +151,7 @@ void RocketCity::place_launch_site() {
     }
     place_office();
     place_gasstation();
-    eng.sys<TownLifeSys>().place_beach();                       // (Shoreside's beach and its bar: places/beach.cpp)
+    eng.sys<BeachSys>().place_beach();                       // (Shoreside's beach and its bar: levels/city/code/beach.cpp)
     eng.sys<PackagesSys>().place_packages();                    // (the place packages: their models into the level's meshes, their sidecars - places/place_packages.cpp)
     eng.sys<PowerStationSys>().stdet_init();                        // (the station's fine detail and music: its zones, colliders, where the jukebox stands - station_detail.cpp)
     eng.sys<RoadFurnitureSys>().place_bridges();

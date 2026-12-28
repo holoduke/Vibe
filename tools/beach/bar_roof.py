@@ -1,7 +1,7 @@
 # THE BEACH BAR'S THATCHED ROOF (2026-12-06; the owner: "the roof ... make it of high quality straw / grass").
 # Not run by itself: exec'd by tools/beach/make_beach.py after beach_lib.py; bar() calls bar_roof(), and
 # write_bar_roof() takes the roof's groups out of the model and writes them as levels/city/places/beach/bar_roof.mesh
-# (a file of its own, so the roof can be made again without touching the rest; places/beach.cpp reads both).
+# (a file of its own, so the roof can be made again without touching the rest; levels/city/code/beach.cpp reads both).
 #
 # What it is made of, from the inside out:
 #   - round RAFTERS up every slope and four hip rafters, BAMBOO PURLINS across them every half metre,

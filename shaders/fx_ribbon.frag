@@ -166,7 +166,7 @@ void main() {
         vec3  c = vTint * body + mix(vTint, vec3(length(vTint)) * vec3(1.0, 0.94, 0.86), 0.5) * core * 0.6;
         outColor = vec4(min(c * inten, vec3(3.0)), 0.0);
     } else if (kind == 15) {
-        // A BEAM OF LIGHT IN THE AIR (places/beach.cpp beach_party_fx: the beach bar's moving heads and washes):
+        // A BEAM OF LIGHT IN THE AIR (levels/city/code/beach.cpp beach_party_fx: the beach bar's moving heads and washes):
         // a card along the lamp's cone, turned to the eye, additive. Soft across (no core line: it is lit haze,
         // not a laser), a little uneven along it as the haze drifts, and it fades out over the last decimetres in
         // front of whatever it meets - people, the floor, a post - and close to the eye, so it never shows an edge.

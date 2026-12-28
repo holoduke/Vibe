@@ -15,6 +15,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/party.h"
+#include "engine/vk_engine/systems/beach.h"
 #include "engine/vk_engine/systems/cargo_ship.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/outdoor.h"
@@ -457,7 +458,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     sys<CargoShipSys>().cargo_ship_lamps(eye, night);          // (the cargo ship's rooms by day too: levels/city/code/cargo_ship.cpp)
     sys<OutdoorSys>().outdoor_lamps(eye, night);             // (the yachts' lights: places/outdoor.cpp)
     if (night <= 0.01f && alarm==0.f) return;
-    { void beach_lights_add(glm::vec3 eye, float night); if (night>.01f && globe::current().home) beach_lights_add(eye, night); }      // (the beach bar's own lamps: places/beach.cpp)
+    if (night>.01f && globe::current().home) sys<BeachSys>().beach_lights_add(eye, night);      // (the beach bar's own lamps: levels/city/code/beach.cpp)
     static const bool no_cars = env_on("VIBE_LIGHTS_NO_CARS"), no_pad = env_on("VIBE_LIGHTS_NO_PAD");
     // (with the tree a car's lamps light the road as far as the car is drawn, the launch site's from
     //  across the bay; with the grid, only what the grid holds)
