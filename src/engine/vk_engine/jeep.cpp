@@ -530,6 +530,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 const bool pass=drv_name.rfind("road:bruna",0)==0;
                 if (end && pass && sp<3.f) { hand=1.f; steer_in=0.f; } // hold on the downhill grade
                 throttle = sp < top ? 1.0f : (sp > top + 1.5f ? -0.6f : 0.0f);
+                // VIBE_TEST_DRIVE_GO=<frame>: it stands on its brake till then (how long the ground under it takes to come in differs from run to run; a film's cameras go by frames)
+                static const long go = std::getenv("VIBE_TEST_DRIVE_GO") ? std::atol(std::getenv("VIBE_TEST_DRIVE_GO")) : 0;
+                if (long(frame_number_) < go) { throttle = 0.0f; hand = 1.0f; }
                 if (frame_number_ % 60 == 0)
                     log::infof("[drive] at (%.1f, %.1f, %.1f) point %zu of %zu, %.2f m off the route, body %.2f m over its surface, %.1f m/s, on line %d", p.x, p.y, p.z, ri, route.size(), double(off), double(dy), double(sp), highway::on_line(p.x, p.z, p.y));
                 // ([marks 2026-12-05] the last of the routes on a dirt road (dirt_route): the car stays standing at its end - the ruts behind it are looked at)

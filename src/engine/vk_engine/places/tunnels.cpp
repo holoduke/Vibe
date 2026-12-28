@@ -66,9 +66,14 @@ void TunnelsSys::light(VkCommandBuffer cmd, const glm::mat4& from_clip) {
     const float night = glm::clamp(eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg), 0.0f, 1.0f);
     const float share = std::exp(std::log(kShare) * (1.0f - night));
     const auto t = mouth[1].w > 0.5f ? sector_roads::near_tubes().get() : nullptr;
-    const bool in = t && t->in(eye - glm::vec3(0.0f, 0.3f, 0.0f));
+    bool in = t && t->in(eye - glm::vec3(0.0f, 0.3f, 0.0f));
     float near_mouth = 1e6f;
-    for (int i = 0; i < 2; ++i) if (mouth[2 * i + 1].w > 0.5f) near_mouth = std::min(near_mouth, glm::distance(eye, glm::vec3(mouth[2 * i])));
+    for (int i = 0; i < 2; ++i) if (mouth[2 * i + 1].w > 0.5f) {
+        const glm::vec3 q = eye - glm::vec3(mouth[2 * i]); const float d = glm::length(q);
+        if (d < near_mouth) near_mouth = d;
+        // (the opening is the border, as for the pixels: for some metres before it the road still counts as the tunnel's, by the land's height)
+        if (d < 20.0f && q.x * mouth[2 * i + 1].x + q.z * mouth[2 * i + 1].y <= 0.0f) in = false;
+    }
     const float want = in ? -std::log(share + (1.0f - share) * std::exp(-1.25f * near_mouth / kReach)) : 0.0f, now_ = std::log(gain);
     const double at = glfwGetTime();      // (the clock of the lamps and the water: a film holds it too)
     const float dt = seen_at < 0.0 ? 1e3f : float(at - seen_at);
