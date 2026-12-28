@@ -2195,6 +2195,18 @@ void World::Impl::step_person(Agent& a, float dt) {
         }
         const auto at=sports::position(p.p,p.yaw,style,clock);
         if (!sports::active(a.style) && glm::distance(a.pos,at)>.32f) {
+            // Frightened off or called away, he comes back by the navmesh, through the gate: straight on led through
+            // the fence round the court. Straight only where nothing stands between (a rally keeps moving his place).
+            if (a.tasks.empty() && nav && p.node>=0 && nav->meshed(a.pos) && nav->meshed(at) && !nav->raycast_walkable(a.pos,at)) {
+                a.tasks.push_back({GoPoint,-1,at});
+                a.tasks.push_back({GoNode,p.node});
+            }
+            if (!a.tasks.empty()) {
+                Task& t=a.tasks.back();
+                if (t.type==GoNode && t.step!=9 && nav_walk(a,t,dt)) return;
+                a.tasks.clear(); a.nav_pts.clear();
+                drop_plan(a);
+            }
             bool arrived=false;
             walk_toward(a,at,dt,arrived,.15f);
             return;

@@ -44,7 +44,7 @@ constexpr int serve_court=court+1, net_court=court+2;
 constexpr int count(int style) { return style==net_court ? 10 : 8; }
 constexpr float interval(int style) { return loop/count(style); }
 constexpr float radius=.034f, gravity=9.81f;
-constexpr float release=loop-.65f;
+constexpr float release=loop-1.07f;
 
 // Which hand's side a stroke is played on (1 the right, -1 the left of the hitter) and what it is.
 struct Strike { float hand; Shot kind; };

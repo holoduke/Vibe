@@ -7,6 +7,7 @@
 #include "npc/town.h"
 #include "npc/station_fleet.h"
 #include "server/views.h"
+#include "nav/nav_world.h"
 #include <cstring>
 #include <fstream>
 
@@ -282,6 +283,68 @@ TEST_CASE("West Court streams real gym members and three synchronized pairs", "[
     for (int i=0;i<120;++i) w.update(.1f);
     CHECK(players(sp::court)==2);
 }
+TEST_CASE("A tennis player who was frightened off leaves and comes back through the gates, not the fence", "[sports][npc][nav]") {
+    struct Mesh final : npc::NavQuery {      // (as the game asks it: vk_engine/people/nav_glue.cpp StrictNav)
+        vibe::nav::NavWorld w;
+        Mesh() { w.start(); w.add_package("sports", VIBE_SOURCE_DIR "/levels/city/places/sports/sports.navtiles", glm::dmat4(1.0)); REQUIRE(w.wait_idle()); }
+        ~Mesh() override { w.stop(); }
+        uint32_t request_path(glm::vec3 a, glm::vec3 b, float r) override { const auto id = w.request_path_strict(a, b, r); w.wait_idle(); return id; }
+        bool path_ready(uint32_t id, std::vector<glm::vec3>& out) override { return w.path_ready(id, out); }
+        bool raycast_walkable(glm::vec3 a, glm::vec3 b) override { return w.raycast_walkable(a, b); }
+        bool line_clear(glm::vec3, glm::vec3) override { return true; }
+        bool meshed(glm::vec3 p) override { return w.meshed(p); }
+        void cover_candidates(glm::vec3, float, std::vector<npc::CoverPoint>&) override {}
+    } mesh;
+    npc::World w;
+    const std::string file = VIBE_SOURCE_DIR "/levels/city/places/sports/sports.nav";
+    REQUIRE(w.load_site_text("node a 300 0 0\nnode b 310 0 0\nlink a b\n", glm::vec3(0)));
+    REQUIRE(w.add_site(file, glm::vec3(0)));
+    w.set_ground([](float, float) { return 0.f; }, [](float, float) { return true; });
+    w.set_nav(&mesh);
+    REQUIRE(w.nav_site(file, true));
+    w.set_time_of_day(14.f);
+    w.populate(10, 0);
+    w.set_eyes({ glm::vec3(29, 1, -27) });
+    // the fences round the three courts (tools/sports/make_club.py): both ends, both sides with a gate at the net and one at each corner
+    auto crossed = [](glm::vec3 a, glm::vec3 b) {
+        for (float x : { 8.f, 29.f, 50.f }) {
+            for (float s : { -1.f, 1.f }) {
+                const float z = -27.f + s * 17.98f, side = x + s * 8.98f;
+                if ((a.z - z) * (b.z - z) < 0) { const float q = a.x + (b.x - a.x) * (z - a.z) / (b.z - a.z); if (std::abs(q - x) < 9.f) return true; }
+                if ((a.x - side) * (b.x - side) < 0) { const float q = a.z + (b.z - a.z) * (side - a.x) / (b.x - a.x); if (std::abs(std::abs(q + 27.f) - 10.15f) < 7.85f) return true; }
+            }
+        }
+        return false;
+    };
+    std::vector<npc::View> v, was;
+    for (int i = 0; i < 40; ++i) w.update(.05f);
+    w.views(was);
+    std::vector<uint16_t> players;
+    for (const auto& p : was) if (p.kind == npc::Kind::Person && !p.hidden && sp::tennis(p.style)) players.push_back(p.id);
+    REQUIRE(players.size() == 6);
+    w.threat({ glm::vec3(29, 1.5f, -27), npc::crowd::kShotDb, npc::ThreatKind::Shot });
+    int ran = 0, back = 0;
+    float farthest = 0;
+    for (int i = 0; i < 6000 && (i < 200 || back < 6); ++i) {
+        w.update(.05f);
+        w.views(v);
+        back = 0;
+        for (auto id : players) {
+            const auto &a = was[id], &b = v[id];
+            CAPTURE(i, id, a.pos.x, a.pos.z, b.pos.x, b.pos.z);
+            if (glm::distance(a.pos, b.pos) < 1.f) REQUIRE_FALSE(crossed(a.pos, b.pos));
+            else FAIL_CHECK("jumped");
+            ran += i == 100 && !sp::tennis(b.style);
+            back += sp::tennis(b.style);
+            farthest = std::max(farthest, glm::distance(b.pos, glm::vec3(29, 0, -27)));
+        }
+        was = v;
+    }
+    CAPTURE(farthest);
+    CHECK(ran >= 4);
+    CHECK(back == 6);
+}
+
 TEST_CASE("Adding West Court teams preserves older town histories and compatible stays", "[sports][town]") {
     npc::town::Population before,after;
     before.init(29,2100,3);
