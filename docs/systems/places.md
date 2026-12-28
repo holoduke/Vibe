@@ -964,7 +964,14 @@ road's cross-section (`Line::crown_a`) and goes over into its own.
   it is 16 km along either axis now (`globe::near_home`), where a float is as exact as at 12.
 
 **The roads are worn** (2026-12-28, the owner: "nice with random patches and random dents, so it's not completely flat"; `engine/road_wear.h`, `shaders/road_wear.glsl`).
-- *Its shape*: it has settled by a few cm over 7 to 20 m, its two sides not alike (`Wear::sag`), and there are dents in the wheels' tracks, 2 to 6.5 cm deep,
+- *How a car rides it* (2026-12-28, the owner: "issue in the tunnel, the car is jumping"). Three causes, in the order of what they did. (1) The tyres pressed RUTS into the asphalt
+  (`grass_trail.cpp` ground_at knew home's roads only), and a front wheel stood on the rim of its own rut: 20 to 37 kicks of 0.2 m/s a second. A place's road is hard ground now
+  (`sector_road_paved`, `on_dirt_road` in `engine/road_walk.h`: ruts, grip, smoke, sparks), and on real soil a wheel feels the ground as it lay before its own last metre
+  (`soil_field.h` height). (2) The physics' ground under the car, one grid of 256 m, keeps 256 steps of height a block: with the mountain in the same block the floor stood 12 to 26 cm
+  through the road. Its blocks are the smallest there are, and in a tunnel the grid is no higher than the portal (`Tubes::ground`). (3) The road's own short waves were those a car's
+  body swings on at 85 km/h; they are under a centimetre now, and in a tunnel the road is as it was laid. `VIBE_LOG_DRIVE_ROAD=1` with a `VIBE_TEST_DRIVE` writes what every wheel has
+  under it, each frame: before 100 mm of spring travel in the tunnel, now 1 to 3 mm.
+- *Its shape*: it has settled by a few cm over 30 m and by one over 7 m, its two sides not alike (`Wear::sag`), and there are dents in the wheels' tracks, 2 to 6.5 cm deep,
   six or so every hundred metres; one in three has broken open into a pothole (`dent_in`). The model has the settling, with a normal at every corner; the floor
   (`Field::floor`: feet, placed cars) and the physics' triangles (`sector_roads::triangles`: closer lines through a dent only, made on the loading worker) have both.
   It is as it was laid at its ends, on a turning place and where another road meets it (`Line::calm`).

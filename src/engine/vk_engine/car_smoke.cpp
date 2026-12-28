@@ -25,6 +25,7 @@
 // the ground's looseness and colour (car_smoke.h ground_dust), thrown as dust_throw says. Particles (gpup::Dust) only where the
 // volume does not reach - outside its field (about 100 m round the smoke it holds) or with the volume off - and within kDustReach.
 // VIBE_DUST_SPRITES=1: the old way, every wheel's dust as particles (to compare).
+#include "engine/road_walk.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -202,7 +203,7 @@ float CarCrashSys::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 ax
     // STONES OFF THE WHEEL (2026-12-13, vehicles/pebbles.cpp; engine/pebbles.h): on loose ground, by how the tread slides over it
     {
         const int sk = hard ? 0 : (J.surf_kind[w] != 0 ? J.surf_kind[w] : 4);
-        const bool dirt = !hard && highway::on_dirt(g.x, g.z);
+        const bool dirt = !hard && on_dirt_road(g.x, g.z);
         pebbles::Wheel pw;
         pw.contact = in.contact; pw.centre = g + up * (radius - 0.035f);
         pw.fw = fw; pw.up = up; pw.out = out; pw.vel = v; pw.tread = wheel_speed * way;
@@ -216,7 +217,7 @@ float CarCrashSys::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 ax
     //  particle layer's tracers carry it near the wheels: smoke_volume.cpp, smoke_tracers.comp)
     if (!hard) {
         const int sk = J.surf_kind[w] != 0 ? J.surf_kind[w] : 4;      // (not hard but not told: a remote player's car - its ground is not simulated here)
-        const car_smoke::GroundDust gd = car_smoke::ground_dust(sk, highway::on_dirt(g.x, g.z), J.water_depth);
+        const car_smoke::GroundDust gd = car_smoke::ground_dust(sk, on_dirt_road(g.x, g.z), J.water_depth);
         auto du = car_smoke::dust_step(in, in.wet, gd.loose);
         // Keep the following driver's view readable when all four cars
         // throw dust together. Sliding wheels still throw the heavier plume.
@@ -380,7 +381,7 @@ void CarCrashSys::car_smoke_tick(float dt) {
                 const glm::vec3 g(B * glm::vec4(c->wheel_pos[w].x, 0.03f, c->wheel_pos[w].z, 1.0f));
                 car_smoke::WheelIn in;
                 in.contact = true; in.v_long = speed; in.wheel_speed = lock ? 0.35f * speed : speed;
-                in.surface = highway::on_dirt(g.x, g.z) ? car_smoke::Earth : car_smoke::Asphalt;
+                in.surface = on_dirt_road(g.x, g.z) ? car_smoke::Earth : car_smoke::Asphalt;
                 in.wet = glm::clamp(std::max(eng.env_->wet, eng.env_->rain * 1.5f), 0.0f, 1.0f);
                 const car_smoke::TyreOut o = car_smoke::tyre_step(F.tyre[w], in, dt, quality);
                 if (o.rate <= 0.0f && o.mass <= 0.01f) continue;
@@ -423,7 +424,7 @@ void CarCrashSys::car_smoke_tick(float dt) {
             const glm::vec3 axle = glm::normalize(glm::vec3(B[0]));
             for (int w = 2; w < 4; ++w) {
                 const glm::vec3 g(B * glm::vec4(c->wheel_pos[w].x, 0.03f, c->wheel_pos[w].z, 1.0f));
-                if (!highway::on_dirt(g.x, g.z)) continue;
+                if (!on_dirt_road(g.x, g.z)) continue;
                 car_smoke::WheelIn in;
                 in.contact = true; in.v_long = speed; in.wheel_speed = lock ? 0.35f * speed : speed; in.surface = car_smoke::Earth;
                 const car_smoke::GroundDust gd = car_smoke::ground_dust(4, true);

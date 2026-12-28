@@ -352,6 +352,7 @@ road_wear::Wear wear_of(const Line& l) {
     w.on = l.worn; w.dents = l.worn && !l.dirt; w.a = l.s0; w.b = l.s0 + l.length(); w.half = l.half; w.calm = l.calm;
     const float end = l.turn ? kTurnOut + kTurnIn + 2.0f : 1.5f;
     w.from_a = l.before ? -1.0f : end; w.from_b = l.after ? -1.0f : end;
+    for (const Bore& q : l.bores) w.bores.push_back({ l.s0 + q.a - q.before, l.s0 + q.b + q.beyond });
     return w;
 }
 

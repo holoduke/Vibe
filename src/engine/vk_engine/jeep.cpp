@@ -21,6 +21,7 @@
 //
 // Drawn through the static-mesh path (CastleMeshGpu with a transform), so it is lit, shadowed
 // and ray traced like everything else. Home's chart only (the course lies within it).
+#include "engine/road_walk.h"
 #include "engine/sector_tunnel.h"
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/resource.h"
@@ -533,6 +534,18 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 // VIBE_TEST_DRIVE_GO=<frame>: it stands on its brake till then (how long the ground under it takes to come in differs from run to run; a film's cameras go by frames)
                 static const long go = std::getenv("VIBE_TEST_DRIVE_GO") ? std::atol(std::getenv("VIBE_TEST_DRIVE_GO")) : 0;
                 if (long(frame_number_) < go) { throttle = 0.0f; hand = 1.0f; }
+                // VIBE_LOG_DRIVE_ROAD=1: every frame of a VIBE_TEST_DRIVE, what each wheel has under it - the solid surface against the ground as it is laid
+                // (car_ground), how far the wheel is over it, its spring; and the body's height and its speed up and down. Where a car is thrown up, this says by what.
+                static const bool under = std::getenv("VIBE_LOG_DRIVE_ROAD") != nullptr;
+                if (under) {
+                    char b[300]; int n = std::snprintf(b, sizeof(b), "[under] %.2f %.2f body %.3f vy %.2f v %.1f", double(p.x), double(p.z), double(dy), double(J.st.velocity.y), double(sp));
+                    for (int w = 0; w < 4; ++w) {
+                        const glm::vec3 q(J.st.wheel[w][3]); const float fh = sys<CarGroundSys>().car_ground(q.x, q.z);
+                        const PhysicsWorld::RayHit rh = physics_->raycast_static(q + glm::vec3(0.0f, 0.4f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 3.0f);
+                        n += std::snprintf(b + n, sizeof(b) - size_t(n), " | %.3f %.3f %.3f %d", rh.hit ? double(rh.position.y - fh) : 9.0, double(q.y - fh), double(J.st.suspension[w]), int(J.st.wheel_contact[w]));
+                    }
+                    log::infof("%s", b);
+                }
                 if (frame_number_ % 60 == 0)
                     log::infof("[drive] at (%.1f, %.1f, %.1f) point %zu of %zu, %.2f m off the route, body %.2f m over its surface, %.1f m/s, on line %d", p.x, p.y, p.z, ri, route.size(), double(off), double(dy), double(sp), highway::on_line(p.x, p.z, p.y));
                 // ([marks 2026-12-05] the last of the routes on a dirt road (dirt_route): the car stays standing at its end - the ruts behind it are looked at)
@@ -997,7 +1010,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 const float nat = sector_roads::near_tubes().ground(g.x, g.z, world_ground_height(g.x, g.z, rt_.water_level, 9));
                 // (a DIRT road - highway::on_dirt, the quarry's haul road - is compacted earth: it grips and rolls as
                 //  rock does, kind 4, and is not "road": dust, no squeal, ruts for skid marks - below)
-                const bool dirt = highway::on_dirt(g.x, g.z);
+                const bool dirt = on_dirt_road(g.x, g.z);
                 const bool hard = !dirt && paved_contact(g,nat);
                 if (dirt) kind = 4;
                 else if (!hard) {

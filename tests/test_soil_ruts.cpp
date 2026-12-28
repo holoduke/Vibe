@@ -272,6 +272,35 @@ TEST_CASE("ruts: the wheel is tugged into the groove and lifted by the berm", "[
     REQUIRE(!PhysicsWorld::relief_on_hit(rel, glm::vec3(0.9f, 1.0f, 10.0f), glm::vec3(0.0f, -1.0f, 0.0f), t, n));
 }
 
+TEST_CASE("ruts: a wheel does not climb the rim of the rut it is making; the next one feels it", "[ruts]") {
+    for (const float speed : { 3.0f, 24.0f }) for (const float fps : { 60.0f, 144.0f }) {
+        Field F; const Press pr = press_of(Ground::Field, 1.0f);
+        float own = 0.0f, drawn = 0.0f; double t = 0.0; const float dt = 1.0f / fps; int n = 0;
+        glm::vec2 was(0.0f);
+        for (float z = 0.0f; z < 20.0f; z += speed * dt, t += dt, ++n) {
+            const glm::vec2 p(0.3f * std::sin(z * 0.2f), z);
+            if (n) { const StampIn s{ glm::vec4(p, p - was), glm::vec4(0.15f, 0.10f, pr.press, pr.cap) }; F.stamp(&s, 1, t); }
+            was = p;
+            if (z < 2.0f) continue;
+            float h = 0.0f; glm::vec2 sl;
+            for (const float ahead : { 0.0f, 0.1f, 0.3f }) if (F.height(p.x, p.y + ahead, h, sl)) own = std::max(own, h);
+            drawn = std::max(drawn, F.relief_texel(int(std::floor(p.x / kFineTexel)), int(std::floor(p.y / kFineTexel))));
+        }
+        INFO(speed << " m/s, " << fps << " frames a second: drawn " << drawn);
+        CHECK(own < 1e-4f); CHECK(drawn > 0.002f);
+        // (beside the rut, behind the wheel, and over it a second time: the berm is there)
+        float berm = 0.0f, h = 0.0f; glm::vec2 sl;
+        for (float x = -1.0f; x < 1.0f; x += 0.02f) if (F.height(x, 10.0f, h, sl)) berm = std::max(berm, h);
+        CHECK(berm > 0.002f);
+        float cross = 0.0f; glm::vec2 q(-1.5f, 10.0f);
+        for (float x = -1.5f; x < 1.5f; x += speed * dt, t += dt) {
+            const glm::vec2 p(x, 10.0f); const StampIn s{ glm::vec4(p, p - q), glm::vec4(0.15f, 0.10f, pr.press, pr.cap) }; F.stamp(&s, 1, t); q = p;
+            if (F.height(p.x, p.y, h, sl)) cross = std::max(cross, h);
+        }
+        if (speed * dt < 0.1f) CHECK(cross > 0.8f * berm);
+    }
+}
+
 TEST_CASE("ruts: two machines that saw the same cars have the same ruts (replication)", "[ruts]") {
     // Machine A drives (its own car, 120 frames a second); machine B sees A's car from the network: snapshots 20 times a
     // second, drawn in between by straight lines, its own frames at 60 a second, each place off by up to 3 mm. Three laps of a
