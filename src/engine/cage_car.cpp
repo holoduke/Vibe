@@ -9,6 +9,7 @@
 #include "engine/car_edge_sweep.h"
 #include "engine/car_contact_rays.h"
 #include "engine/car_tyre_contact.h"
+#include "engine/road_ride.h"
 #include "engine/fn_part.h"
 
 #include <glm/geometric.hpp>
@@ -609,7 +610,8 @@ void Car::read_motion(PhysVehicleState& s) const {
     for (int w=0;w<4;++w) {
         const auto& wheel=wheel_[w];
         s.rolling_scale[w]=scale_[w];
-        s.wheel[w]=wheel.xf; s.wheel_contact[w]=wheel.contact;
+        // (the unevenness is felt, not drawn: the body bounces on it, the tyre is shown on the road it is seen to stand on)
+        s.wheel[w]=wheel.xf; s.wheel[w][3].y-=raised_[w]; s.wheel_contact[w]=wheel.contact;
         s.wheel_spin[w]=wheel.spin; s.wheel_slip[w]=wheel.slip; s.suspension[w]=wheel.len;
     }
     s.steer=steer_; s.rpm=rpm_; s.gear=gear_; s.shifting=shifting();
@@ -2011,12 +2013,39 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
         rack_.position=turn.end;
         right_=std::clamp(turn.mean+rack_.bias,-1.f,1.f);
     }
-    // the ground under each wheel, once a step: a plane (held relative to the origin)
+    // the ground under each wheel, once a step: a plane (held relative to the origin), raised and tilted by the road's unevenness there
+    glm::vec3 flat[4]{}, level[4]{};      // (without it: what a kerb is looked for from)
+    const float follow=road_ride::share(glm::length(v_cm_));
     for (int wi = 0; wi < 4; ++wi) {
         const glm::vec3 a = mount_of(wi);
         float t = 0.0f; glm::vec3 n(0.0f, 1.0f, 0.0f);
         ghit_[wi] = world.ray(org_ + a + up * 0.05f, -up, maxl_[wi] + d.wheel_radius + 0.35f, t, n);
         if (ghit_[wi]) { gp_[wi] = a + up * 0.05f - up * t; gn_[wi] = glm::length(n) > 0.5f ? glm::normalize(n) : glm::vec3(0.0f, 1.0f, 0.0f); }
+        flat[wi]=gp_[wi]; level[wi]=gn_[wi];
+        if (ghit_[wi] && fit_[wi].rough>0.f && gn_[wi].y>.7f) {
+            const glm::vec3 at=org_+gp_[wi];
+            const auto road=road_ride::at(at.x,at.z);
+            const float k=fit_[wi].rough*follow*road_ride::strength(at.x,at.z);
+            gp_[wi].y+=k*road.h;
+            gn_[wi]=glm::normalize(glm::vec3(gn_[wi].x/gn_[wi].y-k*road.slope.x,1.f,gn_[wi].z/gn_[wi].y-k*road.slope.y));
+        }
+        if (!fit_[wi].rolling || !ghit_[wi] || !wheel_[wi].contact || off_[wi] || held_[wi] || gn_[wi].y<.7f || up.y<.7f) { tread_[wi].set=false; continue; }
+        // (the ground's plane goes up as fast as the wheel's foot does: its slope along the way rolled is made so)
+        const auto v=v_at(gp_[wi]);
+        const glm::vec2 way(v.x,v.z), lean(-gn_[wi].x/gn_[wi].y,-gn_[wi].z/gn_[wi].y);
+        const float fast=glm::dot(way,way), rate=glm::dot(way,lean), road=org_.y+gp_[wi].y;
+        if (fast<4.f) { tread_[wi].set=false; continue; }
+        auto& foot=tread_[wi];
+        const float was=foot.y; const bool had=foot.set;
+        foot.step(road,rate,dt);
+        gp_[wi].y+=foot.y-road;
+        const float climb=had ? (foot.y-was)/dt:rate;
+        const auto tilt=lean+way*((climb-rate)/fast);
+        gn_[wi]=glm::normalize(glm::vec3(-tilt.x,1.f,-tilt.y));
+    }
+    for (int wi=0;wi<4;++wi) {
+        const bool stands=ghit_[wi] && wheel_[wi].contact;
+        raised_[wi]=stands ? gp_[wi].y-flat[wi].y : raised_[wi]*std::max(0.f,1.f-12.f*dt);
     }
     // A KERB MET SIDEWAYS STOPS THE WHEEL (2026-12-04). A wheel here is a ray straight down: ground that
     // jumps up under it only pushed it up, so a car sliding sideways into a kerb hopped onto it and never
@@ -2144,7 +2173,7 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
         kerb_[wi]={};
         if (!ghit_[wi] || !wheel_[wi].contact || off_[wi] || held_[wi] ||
             glm::dot(up,gn_[wi])<.85f) continue;
-        const auto normal=gn_[wi];
+        const auto normal=level[wi];
         const auto fw=glm::angleAxis(wheel_angle(wi),up)*(-R_[2]);
         const auto along=glm::normalize(fw-normal*glm::dot(fw,normal));
         const auto speed=v_at(gp_[wi]);
@@ -2154,7 +2183,7 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
         auto toward=rolling<0 ? -along:along;
         const bool dropping=ghad_[wi] && glm::dot((gorg_-org_)+gwas_[wi]-gp_[wi],normal)>.02f;
         if (dropping || (old.height>0 && glm::dot(old.toward,toward)<0)) toward=-toward;
-        kerb_[wi]=Kerb::find(gp_[wi],normal,toward,rolling_radius(wi),std::min(.55f,dt*std::abs(rolling)),
+        kerb_[wi]=Kerb::find(flat[wi],normal,toward,rolling_radius(wi),std::min(.55f,dt*std::abs(rolling)),
             [&](glm::vec3 p,glm::vec3 dir,float len,float& t,glm::vec3& n) {
                 return world.ray(org_+p,dir,len,t,n);
             });
@@ -2900,7 +2929,7 @@ void Car::substep(float h, int index) {
         // compression valve, so sharp edges do not kick the chassis up.
         const float valve=glm::smoothstep(.8f,3.8f,-rate);
         const float rebound=glm::smoothstep(.04f,.6f,rate);
-        const float damper=cw*(1.f+.09f*rebound-.16f*valve)*(1.f-.38f*arms_[wi]);
+        const float damper=cw*(1.f+.09f*rebound-.16f*valve)*(1.f-.38f*arms_[wi])*(fit_[wi].rolling ? valve_share(rate):1.f);
         const float spring=tune_.active ? tune_.spring:1.f;
         // A blown damper loses its hydraulic resistance, but the loaded
         // tyre, bushes and seals still dissipate suspension motion. Scale

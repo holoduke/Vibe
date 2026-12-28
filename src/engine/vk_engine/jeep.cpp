@@ -533,12 +533,20 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 throttle = sp < top ? 1.0f : (sp > top + 1.5f ? -0.6f : 0.0f);
                 // VIBE_TEST_DRIVE_GO=<frame>: it stands on its brake till then (how long the ground under it takes to come in differs from run to run; a film's cameras go by frames)
                 static const long go = std::getenv("VIBE_TEST_DRIVE_GO") ? std::atol(std::getenv("VIBE_TEST_DRIVE_GO")) : 0;
+                // (put down before the road there had come in, it stood in the hill and was pushed out through it, scratched: as new before it goes)
+                static bool serviced = false;
+                if (go > 0 && !serviced && frame_number_ + 60 >= go && frame_number_ < go && sp < 0.3f && ri < 3) {
+                    serviced = true;
+                    sys<CarCrashSys>().car_damage_reset(J);
+                    physics_->vehicle_service(); physics_->vehicle_state(J.st); J.body_prev = J.st.body;
+                    log::infof("[drive] the car is as new before it sets off");
+                }
                 if (long(frame_number_) < go) { throttle = 0.0f; hand = 1.0f; }
                 // VIBE_LOG_DRIVE_ROAD=1: every frame of a VIBE_TEST_DRIVE, what each wheel has under it - the solid surface against the ground as it is laid
-                // (car_ground), how far the wheel is over it, its spring; and the body's height and its speed up and down. Where a car is thrown up, this says by what.
+                // (car_ground), how far the wheel is over it, its spring; and the body's height and its speed up and down, the frame's time, the seat view's eye (its height, nod and roll). Where a car is thrown up, this says by what.
                 static const bool under = std::getenv("VIBE_LOG_DRIVE_ROAD") != nullptr;
                 if (under) {
-                    char b[300]; int n = std::snprintf(b, sizeof(b), "[under] %.2f %.2f body %.3f vy %.2f v %.1f", double(p.x), double(p.z), double(dy), double(J.st.velocity.y), double(sp));
+                    char b[300]; int n = std::snprintf(b, sizeof(b), "[under] %.2f %.2f body %.3f vy %.3f v %.1f dt %.4f eye %.4f nod %.5f roll %.5f", double(p.x), double(p.z), double(dy), double(J.st.velocity.y), double(sp), double(dt), double(J.cam_pos.y - p.y), double(player_.pitch), double(J.view_roll));
                     for (int w = 0; w < 4; ++w) {
                         const glm::vec3 q(J.st.wheel[w][3]); const float fh = sys<CarGroundSys>().car_ground(q.x, q.z);
                         const PhysicsWorld::RayHit rh = physics_->raycast_static(q + glm::vec3(0.0f, 0.4f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 3.0f);
@@ -997,13 +1005,15 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         static const float kDrag[5] = { 0.00f, 0.035f, 0.10f, 0.045f, 0.012f };
         const char* ov = std::getenv("VIBE_CAR_OFFROAD");
         const bool on = !g_car_tune_old && !(ov && ov[0] == '0');
+        // VIBE_ROAD_RIDE=<share>: how uneven the roads are to the wheels (engine/road_ride.h; 0: smooth to the millimetre, as they were; default 1)
+        static const float kRide = std::getenv("VIBE_ROAD_RIDE") ? float(std::atof(std::getenv("VIBE_ROAD_RIDE"))) : 1.0f;
         float grip[4], drag[4];
         PhysicsWorld::WheelFit fit[4]{};
         const auto* wheel_damage=cdmg_ ? cdmg_->car(J,false):nullptr;
         const bool cage_wheels=physics_->vehicle_is_cage();
         for (int w = 0; w < 4; ++w) {
             int kind = 0;
-            float gravel=0.f;
+            float gravel=0.f, rough=0.f;
             if (on) {
                 const glm::vec3 c(J.st.wheel[w][3]);
                 const glm::vec3 g = c - glm::normalize(glm::vec3(J.st.body[1])) * rolling_radius(J.st,w,J.wheel_radius);
@@ -1012,6 +1022,8 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 //  rock does, kind 4, and is not "road": dust, no squeal, ruts for skid marks - below)
                 const bool dirt = on_dirt_road(g.x, g.z);
                 const bool hard = !dirt && paved_contact(g,nat);
+                // (how even it is: a tunnel's road the most, then a paved place, the city's roads, a place's worn one)
+                if (hard) rough = kRide * (sector_road_paved(g.x,g.z,g.y) ? (sector_roads::near_tubes().ground(g.x,g.z,1e6f) < 1e5f ? 0.45f : 1.10f) : highway::distance(g.x,g.z) < 6.0f ? 0.80f : 0.40f);
                 if (dirt) kind = 4;
                 else if (!hard) {
                     gravel=northbank::gravel_at(g.x,g.z);
@@ -1025,6 +1037,10 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             // rolling resistance and grip are blended independently.
             J.surf_kind[w] = gravel>.5f ? 4:kind;
             const float k = std::min(1.0f, dt * 7.0f);
+            J.surf_rough[w] += (rough - J.surf_rough[w]) * k;
+            fit[w].rough = J.surf_rough[w];
+            static const bool ray_wheels = std::getenv("VIBE_CAR_RAY_WHEELS") != nullptr;      // VIBE_CAR_RAY_WHEELS=1: wheels without a tyre's give or a weight, dampers without valves (to compare)
+            fit[w].rolling = !ray_wheels;
             J.surf_grip[w] += (std::lerp(kGrip[kind],northbank::gravel_grip,gravel) - J.surf_grip[w]) * k;
             J.surf_drag[w] += (std::lerp(kDrag[kind],northbank::gravel_drag,gravel) - J.surf_drag[w]) * k;
             grip[w] = J.surf_grip[w]; drag[w] = J.surf_drag[w];

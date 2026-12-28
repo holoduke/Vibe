@@ -208,6 +208,7 @@ struct VulkanEngine::JeepState {
     }
     // THE GROUND UNDER EACH WHEEL (jeep.cpp car_surface): its grip and its drag, followed smoothly.
     float     surf_grip[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, surf_drag[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float     surf_rough[4] = { 0.0f, 0.0f, 0.0f, 0.0f };      // (how much of a road's unevenness each wheel follows: engine/road_ride.h)
     float     water_depth = 0.0f;      // the deepest corner's water over the car's underside (m; jeep.cpp THE CAR IN WATER)
     int       surf_kind[4] = { 0, 0, 0, 0 };
     float     flex_show = 0.0f;                // how much of the cage's live twist and bend the drawn body shows (npc/car_handling.h; 0: none)

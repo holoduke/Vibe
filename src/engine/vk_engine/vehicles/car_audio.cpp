@@ -348,16 +348,22 @@ void CarSoundSys::car_tyre_audio(float dt) {
             wind = std::min(1.0f, sp / 60.0f);
             // BUMPS (2026-12-12): a wheel whose spring is compressed faster than 0.5 m/s (a kerb, a joint, a pothole)
             // is a thump in the road stream, by how fast - each wheel at most every 0.08 s
-            for (int w = 0; w < 4; ++w) {
-                X.own_bump_cool[w] = std::max(0.0f, X.own_bump_cool[w] - dt);
-                const float len = J.st.suspension[w];
-                if (X.own_susp_has && X.road && sp > 2.0f && J.st.wheel_contact[w]) {
-                    const float squeeze = (X.own_susp[w] - len) / std::max(dt, 1.0e-3f);
-                    if (squeeze > 0.5f && X.own_bump_cool[w] <= 0.0f) { X.road->bump(std::clamp((squeeze - 0.5f) / 2.5f, 0.05f, 1.0f)); X.own_bump_cool[w] = 0.08f; }
+            // (2026-12-28: over a 60th of a second at least - the physics steps on its own clock, and from one short frame to the next a spring stands
+            // still or moves two steps at once. From 0.3 m/s a soft one: a rough stretch of road, engine/road_ride.h)
+            X.own_susp_t += dt;
+            if (!X.own_susp_has || X.own_susp_t >= 0.0165f) {
+                for (int w = 0; w < 4; ++w) {
+                    X.own_bump_cool[w] = std::max(0.0f, X.own_bump_cool[w] - X.own_susp_t);
+                    const float len = J.st.suspension[w];
+                    if (X.own_susp_has && X.road && sp > 2.0f && J.st.wheel_contact[w] && X.own_bump_cool[w] <= 0.0f) {
+                        const float squeeze = (X.own_susp[w] - len) / X.own_susp_t;
+                        if (squeeze > 0.5f) { X.road->bump(std::clamp((squeeze - 0.5f) / 2.5f, 0.05f, 1.0f)); X.own_bump_cool[w] = 0.08f; }
+                        else if (squeeze > 0.3f) { X.road->bump(0.05f * (squeeze - 0.2f) / 0.3f); X.own_bump_cool[w] = 0.16f; }
+                    }
+                    X.own_susp[w] = len;
                 }
-                X.own_susp[w] = len;
+                X.own_susp_t = 0.0f; X.own_susp_has = true;
             }
-            X.own_susp_has = true;
         } else X.own_susp_has = false;
         if (!X.road_snd && roll > 0.02f) {
             if (!X.road) X.road = std::make_unique<RoadSynth>();

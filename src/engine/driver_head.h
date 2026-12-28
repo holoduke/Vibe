@@ -5,7 +5,8 @@
 //   * goes with the car's speed and closes what is left softly (kPlace a second): a bump passes under it, braking tips it a little
 //     forward, a corner a little outward, never further from its place than kGive;
 //   * turns with the car's heading at once and with its nodding and rolling slowly, twice over (a filter of two poles), never more than
-//     kTurn behind. In a crash (`tumble` 1) it is thrown about with the body as before.
+//     kTurn behind (2026-12-28: 8.5 a second, it was 5.5: with the shudder gone from the wheels - car_suspension.h Rolling - the slow
+//     bounce of a real road is there to be seen, and what is quicker than 4 a second is still kept out). In a crash (`tumble` 1) it is thrown about with the body as before.
 // Pure: tests/test_driver_head.cpp.
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,7 @@
 namespace vibe::driver_head {
 
 inline const glm::vec3 kGive{0.030f, 0.045f, 0.050f};      // sideways, up, along (m)
-constexpr float kPlace = 7.0f, kYaw = 26.0f, kNod = 5.5f, kCrash = 26.0f, kTurn = 0.10f;
+constexpr float kPlace = 7.0f, kYaw = 26.0f, kNod = 8.5f, kCrash = 26.0f, kTurn = 0.10f;
 
 // The turn from a to b as an axis times an angle, the short way.
 inline glm::vec3 turn_between(const glm::quat& a, const glm::quat& b) {

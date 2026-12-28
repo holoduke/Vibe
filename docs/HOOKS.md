@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1473 hooks.
+1476 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -87,6 +87,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_CAR_NO_FAR` | `engine/vk_engine/vehicles/car_stream.cpp` | VIBE_CAR_NO_FAR=1: a car kind's geometry always whole, however far its cars (to compare) | People and effects stream too (2026-12-24) |
 | `VIBE_CAR_OFFROAD` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/vehicles/car_models.cpp` |  | Cars: off-road springs, grip by the ground; damage - scratches, pieces that come off, dents (2026-11-27) |
 | `VIBE_CAR_PIVOT` | `engine/cage_car.cpp` | VIBE_CAR_PIVOT=0: a kerb stops the wheel's foot sideways only (the car turned about its middle and hopped, as before 2026-12-04 round 3) | The car in a hit: crush, kerbs, walls (2026-12-04) |
+| `VIBE_CAR_RAY_WHEELS` | `engine/vk_engine/jeep.cpp` | VIBE_CAR_RAY_WHEELS=1: wheels without a tyre's give or a weight, dampers without valves (to compare) |  |
 | `VIBE_CAR_SHOVE` | `engine/cage_car.cpp` |  | The car in a hit: crush, kerbs, walls (2026-12-04) |
 | `VIBE_CAR_SHOW_OLD` | `npc/npc_step.cpp` | VIBE_CAR_SHOW_OLD=1: cars shown as before 2026-12-13 (behind the car, over its interval, cut at the coarse levels) - to compare | Cars shown where they are, evenly, at every level of simulation (2026-12-13, agent "carshow") |
 | `VIBE_CAR_SOUND_GAIN` | `engine/vk_engine/vehicles/car_audio.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
@@ -749,6 +750,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_ROAD_END` | `levels/city/code/city_roads.cpp`, `engine/highway.cpp` | and the slab dives under it there (road_joins fit_mesh). VIBE_NO_ROAD_END=1: none. | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |
 | `VIBE_NO_ROAD_MESH` | `engine/vk_engine/water/water_wet.cpp` | cube.frag ASPHALT ON A MESH, road_mesh.glsl: material 16 - 2026-12-04 | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
 | `VIBE_NO_ROAD_SOUND` | `engine/vk_engine/vehicles/car_audio.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_NO_ROAD_SURFACE` | `engine/vk_engine/vehicles/car_ground.cpp` |  |  |
 | `VIBE_NO_ROAD_WALKS` | `engine/vk_engine/places/bridges.cpp`, `engine/vk_engine/places/signals.cpp` | no pavements laid: no dropped kerbs, no crossing | Junctions, measured: every mouth by rule, the tower's T, gores, pavements (2026-12-11, agent "junctions") |
 | `VIBE_NO_ROCK_ACCUM` | `engine/vk_engine/nature/rock_bake.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_BAKE` | `engine/vk_engine/nature/rock_bake.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
@@ -1010,6 +1012,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_ROAD_BAKE` | `engine/highway.cpp` | VIBE_ROAD_BAKE=0: the road network is always searched, the baked file (levels/city/world/home.roadnet) is not read | Highways as data: the bake, and roads by id (2026-12-10, agent "roads"; steps (a) and (b) of the plan above) |
 | `VIBE_ROAD_BAKE_VERIFY` | `engine/highway.cpp` | VIBE_ROAD_BAKE_VERIFY=1: the roads are searched (timed), then read from the baked file as usual (timed) and the two states compared bit for bit in the log; t... | Highways as data: the bake, and roads by id (2026-12-10, agent "roads"; steps (a) and (b) of the plan above) |
 | `VIBE_ROAD_FIELD_NO_REDO` | `engine/vk_engine/places/highway_field.cpp` | VIBE_ROAD_FIELD_NO_REDO=1: a new road field does not have the baked ground drawn again where it brings road (before 2026-12-11: roads drawn as grass after a ... | Roads after the traffic re-check: asphalt after a fast travel, pavements one stands on (2026-12-11, agent "roadfix") |
+| `VIBE_ROAD_RIDE` | `engine/vk_engine/jeep.cpp` | VIBE_ROAD_RIDE=<share>: how uneven the roads are to the wheels (engine/road_ride.h; 0: smooth to the millimetre, as they were; default 1) |  |
 | `VIBE_ROCKET_SIMTEST` | `levels/city/code/rocket.cpp` | VIBE_ROCKET_SIMTEST=1: fly the whole mission now, in numbers (the log). | Leaving the planet (state: 2026-11-18) |
 | `VIBE_ROCKS_ON_ROADS` | `engine/road_clear.h` | rocks on a road counted and logged, but left standing (road_clear.h) | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_ROCK_BAKE_HALF` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_scans.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |

@@ -28,6 +28,28 @@ struct Wishbone {
     }
 };
 
+// THE TYRE AND THE WHEEL BETWEEN THE ROAD AND THE SPRING (2026-12-28, the owner: "improve physics, spring behavior"). A wheel here is a ray: its
+// spring met the road's every edge at once, and the damper handed it to the body as a buzz of 8 to 25 a second. A real one stands on
+// air and weighs 40 kg: it swings on its tyre some 11 times a second, follows a hill and a dip, and swallows what is quicker. `y`: how high
+// the wheel's foot stands (world), `v` its speed; road, rate: the ground's height under it and how fast that changes as it rolls.
+struct Rolling {
+    static constexpr float hop=69.f, loss=.42f, give=.014f;      // rad/s, share of critical, m a tyre gives either way
+    float y=0, v=0; bool set=false;
+    void step(float road,float rate,float dt) {
+        if (!set || std::abs(road-y)>.045f) { y=road; v=rate; set=true; return; }      // (a kerb, a landing: met as before)
+        v=(v+dt*(hop*hop*(road-y)+2.f*loss*hop*rate))/(1.f+dt*(2.f*loss*hop+dt*hop*hop));
+        y+=dt*v;
+        if (std::abs(y-road)>give) { y=road+std::clamp(y-road,-give,give); v=rate; }
+    }
+};
+
+// What a damper gives of its full resistance at a piston speed (m/s; below 0: compression). Slow movements - the body's own - have all of it;
+// over a bump the valves open; from 1 m/s on (a kerb, a landing) it closes up again.
+inline float valve_share(float rate) {
+    const float a=std::abs(rate);
+    return 1.f-(rate<0.f ? .50f:.26f)*glm::smoothstep(.05f,.28f,a)*(1.f-glm::smoothstep(.8f,2.0f,a));
+}
+
 struct Upright {
     Wishbone lower, upper, rack;
     float offset=0, camber=0, steer=0, lateral=0, stroke=0;
