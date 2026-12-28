@@ -3,8 +3,7 @@
 #ifndef ROAD_WEAR_GLSL
 #define ROAD_WEAR_GLSL
 const float RW_UV = 12288.0, RW_FLAG = 64.0, RW_CELL = 17.0;
-uint rw_mix(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
-float rw_part(uint h, int k) { return float((h >> (10 * k)) & 1023u) / 1023.0; }
+// (rw_mix, rw_part: road_field.glsl)
 // s, x: metres along and across. g: how the surface leans there (metres a metre, along and across); returns how far in the dent
 // the point is (0 at its rim and outside it, 1 in its middle); ring: 1 at the rim, fading both ways (where the sheet is broken);
 // hole: how far inside the edge of its pothole, in parts of its size (below 0: outside it, or it has none).

@@ -165,6 +165,11 @@ bool road_under(int line, float x, float z, float reach);
 // there (a cut track's bed: its own camber) - not the point square across from a segment, which on the inside of a
 // bend on a grade lies metres along from it; false beyond its verge or where it has no ground (a flyover).
 bool line_surface(int line, float x, float z, float& h);
+// THE POTHOLE DRAWN AT (x, z) on road `line` (road_wear.h hole_in; the shaders' rm_hw_asphalt): how deep it is there (m), and how the
+// surface leans in it (its rise a metre along x and z). false: none there.
+bool pothole(int line, float x, float z, float& deep, glm::vec2& lean);
+struct Pothole { int line = -1; float s = 0.0f; glm::vec3 at{0.0f}; glm::vec2 way{0.0f}; float deep = 0.0f; };      // (its middle, the road's way there)
+std::vector<Pothole> potholes();      // all there are: for the tests and the log
 // Where the ground at (x, z) is made from ANOTHER road than `line` (not a ramp): true, and that ground's surface - the
 // road nearest in its own measure, or at the castle lane's junction the highway's asphalt with the lane laid over it
 // (ground: "nothing of it inside the highway's asphalt, all of it 8 m on").

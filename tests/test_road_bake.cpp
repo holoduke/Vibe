@@ -13,6 +13,7 @@
 #include "engine/northbank_rails.h"
 #include "engine/northbank_parking.h"
 #include "engine/road_paint.h"
+#include "engine/road_wear.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
 #include "engine/junction_check.h"
@@ -497,6 +498,27 @@ TEST_CASE("round every side road's mouth the ground has no ledge between the two
         CHECK(worst < 0.12f);      // (a bank of 2 : 5 where a side road climbs away from that land)
     }
     CHECK(mouths > 12);
+    // THE POTHOLES (highway::pothole): shallow bowls in the wheels' tracks, their lean is their slope, none at a mouth.
+    float wrong = 0.0f; int at_mouth = 0, roads = 0, last = -1, asked = 0, off_by_more = 0;
+    const auto holes = highway::potholes();
+    for (const highway::Pothole& p : holes) {
+        roads += p.line != last; last = p.line;
+        CHECK(p.deep > 0.017f); CHECK(p.deep <= road_wear::kHoleMost + 1e-5f);
+        for (const highway::Junction& J : highway::junctions())
+            if ((J.kind == highway::Junction::kSideMouth || J.kind == highway::Junction::kLane) && glm::distance(glm::vec2(p.at.x, p.at.z), J.j) < 7.9f) ++at_mouth;
+        for (float a = 0.0f; a < 6.2f; a += 0.7f) {
+            const glm::vec2 q = glm::vec2(p.at.x, p.at.z) + 0.15f * glm::vec2(std::cos(a), std::sin(a));
+            const float e = 0.05f; float x0 = 0.0f, x1 = 0.0f, z0 = 0.0f, z1 = 0.0f, at = 0.0f; glm::vec2 l, no;
+            if (!highway::pothole(p.line, q.x, q.y, at, l) || !highway::pothole(p.line, q.x - e, q.y, x0, no) || !highway::pothole(p.line, q.x + e, q.y, x1, no) ||
+                !highway::pothole(p.line, q.x, q.y - e, z0, no) || !highway::pothole(p.line, q.x, q.y + e, z1, no)) continue;
+            const float off = glm::distance(l, glm::vec2(x0 - x1, z0 - z1) / (2.0f * e));
+            if (off > 0.05f && std::getenv("VIBE_TEST_LIST")) std::printf("line %d s %.1f at %.2f %.2f deep %.4f: lean %.3f %.3f, slope %.3f %.3f; %.4f %.4f %.4f %.4f\n", p.line, double(p.s), double(q.x), double(q.y), double(at), double(l.x), double(l.y), double((x0 - x1) / (2 * e)), double((z0 - z1) / (2 * e)), double(x0), double(x1), double(z0), double(z1));
+            wrong = std::max(wrong, off); ++asked; off_by_more += off > 0.05f;
+        }
+    }
+    INFO(holes.size() << " potholes on " << roads << " roads; a slope off by " << wrong);
+    CHECK(holes.size() > 100); CHECK(roads > 8); CHECK(at_mouth == 0);
+    CHECK(asked > 1000); CHECK(off_by_more <= asked / 500); CHECK(wrong < 0.15f);      // (on the corner between two pieces of a bend the metres along the road jump by a centimetre)
     highway::roadnet::reset();
 }
 

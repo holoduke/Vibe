@@ -219,11 +219,17 @@ void CarGroundSys::jeep_feed_world() {
     static const bool grid_only = std::getenv("VIBE_NO_ROAD_SURFACE") != nullptr;
     if (static const PhysicsWorld* told = nullptr; told != eng.physics_.get() && !grid_only) {
         told = eng.physics_.get();
-        eng.physics_->set_road_surface([](glm::vec3 p, float& h, glm::vec3& n) {
+        // (and in the potholes one sees. VIBE_NO_POTHOLES=1: over them, as before 2026-12-28.)
+        static const bool holes = std::getenv("VIBE_NO_POTHOLES") == nullptr;
+        if (std::getenv("VIBE_LOG_POTHOLES"))      // VIBE_LOG_POTHOLES=1: where every pothole of the city's roads is, once the car is first driven
+            for (const highway::Pothole& q : highway::potholes()) log::infof("[pothole] %s line %d at %.1f m: %.3f %.2f %.3f, %.0f mm deep, the road runs %.3f %.3f",
+                highway::road_id(q.line).c_str(), q.line, double(q.s), double(q.at.x), double(q.at.y), double(q.at.z), double(q.deep * 1000.0f), double(q.way.x), double(q.way.y));
+        eng.physics_->set_road_surface([](glm::vec3 p, float& h, glm::vec3& n, float& dip, glm::vec2& lean) {
             float a, b;
             constexpr float r = 0.30f;
             if (road_line < 0 || !highway::line_surface(road_line, p.x, p.z, h) || !highway::line_surface(road_line, p.x + r, p.z, a) || !highway::line_surface(road_line, p.x, p.z + r, b)) return false;
             n = glm::normalize(glm::vec3(h - a, r, h - b));
+            if (holes) highway::pothole(road_line, p.x, p.z, dip, lean);
             return true;
         });
     }

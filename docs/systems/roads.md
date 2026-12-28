@@ -70,7 +70,7 @@ lamps. The log lists coordinates for any post that still touches paving.
 
 The highway and bridge deck share `rm_hw_asphalt` in [road_field.glsl](../../shaders/road_field.glsl).
 Each tyre pair follows the same gentle drift. Fatigue cracks form in short sections of a
-wheel path. A repair masks the older cracks and potholes underneath. The smoother wheel
+wheel path. A repair masks the older cracks underneath. The smoother wheel
 paths and tar seals reflect more sky than dry aggregate. Rain still supplies its own film.
 
 On wet pavement, `road_wet_visibility` in [road_sheen.glsl](../../shaders/road_sheen.glsl)
@@ -95,6 +95,22 @@ and height. The verge keeps the loose stones on the crown and out of the compres
 For comparison, use `VIBE_SHOT_WAIT_FULL=1` with
 `VIBE_TEST_VIEWS=305:-434.38,68.95,-1859.13,-1.53,-0.25,13/-433,69.2,-1864.23,1.77,-0.72,10/-305,49.9,1900,0,-0.30,13/-296,53.5,1903,3.68,-0.42,15`.
 The views cover the highway, shoulder, dirt road and its junction.
+
+### Potholes
+
+A bit over a quarter of the 53 m stretches of a lane have a pothole, in one of the two wheel
+tracks. Where they lie comes from integers alone, in `rm_hw_hole` (road_field.glsl) and in
+`hole_in` ([road_wear.h](../../src/engine/road_wear.h)): the same numbers on the card and on
+the processor, so a wheel drops into the hole that is drawn. `highway::pothole` gives the depth
+(22 to 45 mm) and the slope at a point of a road. The player's wheels get it from the callback of
+`set_road_surface`, after the height of the sound road (`car_ground.cpp`). Traffic within 70 m of
+the eye goes through at half the depth (`traffic_cars.cpp`).
+
+There are none within the box of a junction, on bridges and ramps, on dirt roads and on the race
+circuit. Keep `rm_hw_jn_roads` and `highway::pothole` in step on that. A road's metres are counted
+from its own middle (`own_reference`). A line of 16.7 km or more has no such fixed point, so its
+potholes would be drawn and not felt. `VIBE_NO_POTHOLES=1` leaves them out under the player's wheels. `VIBE_LOG_POTHOLES=1`
+logs where every one of them is (`highway::potholes`).
 
 ## Close-up road surfaces
 
