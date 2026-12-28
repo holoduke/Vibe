@@ -1472,9 +1472,26 @@ float World::bus_floor(glm::vec2 point, float ground) const {
     return d_->stop_floor(point,ground);
 }
 
+float World::bus_step(glm::vec2 point, float footY, float under) const {
+    if (d_->is_replica) return under;      // (a client steps nobody: its list is not kept)
+    for (const uint32_t i : d_->open_buses) {
+        if (i >= d_->agents.size()) continue;
+        const Agent& b = d_->agents[i];
+        const glm::vec2 q = point - glm::vec2(b.pos.x, b.pos.z);
+        if (glm::dot(q, q) > 4.6f * 4.6f) continue;
+        const float right = q.x * std::cos(b.yaw) + q.y * std::sin(b.yaw), ahead = q.x * std::sin(b.yaw) - q.y * std::cos(b.yaw);
+        if (right < -1.2f || right > 1.21f || std::abs(ahead) > 4.38f) continue;
+        const bool at_door = right > 0.70f && ahead > 2.05f && ahead < 3.25f;
+        const float y = b.pos.y + (at_door ? 0.40f : 0.62f);      // (tools/bus/make_bus.py: the door's step, the floor)
+        return y > under && y < footY + 0.6f ? y : under;
+    }
+    return under;
+}
+
 bool World::Impl::walk_in_bus(Agent& a, glm::vec3 to, float dt) {
     const glm::vec3 d = to - a.pos;
     const float dl = glm::length(d);
+    a.own_floor = true;      // (its step and floor: see kOwnFloor)
     if (dl < 0.08f) { a.pos = to; a.speed = 0.0f; return true; }
     const float st = std::min(a.foot_speed(.85f) * dt, dl);
     a.pos += d / dl * st;

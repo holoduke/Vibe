@@ -55,6 +55,9 @@ struct Threat {
 enum : uint8_t { kRingWatch = 0, kRingPhone = 1, kRingPoint = 2, kRingKneel = 3, kRingUpset = 4 };
 inline Mood    mood_of(uint8_t m)   { return Mood(std::min<uint8_t>(m & 7u, uint8_t(Mood::Gather))); }
 inline uint8_t manner_of(uint8_t m) { return uint8_t((m >> 3) & 7u); }
+// The high bit: his height is what the simulation says, not what lies under him (npc/foot_height.h) - somebody on the stairs of a
+// parked jet or on a bus's step and floor: the world the feet are looked up in has no solid for those.
+constexpr uint8_t kOwnFloor = 0x80;
 inline uint8_t mood_byte(Mood m, uint8_t manner) { return uint8_t(uint8_t(m) | ((manner & 7u) << 3)); }
 
 namespace crowd {

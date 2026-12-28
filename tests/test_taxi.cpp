@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/npc_feet.h"
 #include "engine/regional_sound.h"
 #include "game/level.h"
 #include "game/player.h"
@@ -511,6 +512,32 @@ TEST_CASE("The shuttle and passengers have actual world slots even at maximum tr
     CHECK(walkers==npc::Regional::seats);
     CHECK(buses==1);
 
+    // Nothing pushes them out of the bus they walk through, or off the
+    // stairs: every step shows them where the timetable has them.
+    {
+        std::vector<size_t> who;
+        for (size_t i=0;i<world.state().size();++i)
+            for (int id=0;id<npc::Regional::passengers;++id)
+                if (!world.state()[i].hidden && world.state()[i].kind==npc::Kind::Person &&
+                    glm::distance(world.state()[i].pos,f.rider(id).pos)<.6f) who.push_back(i);
+        REQUIRE(who.size()==size_t(npc::Regional::passengers));
+        int walked=0;
+        for (f.t=8.f;f.t<200.f;f.t+=.1f) {
+            world.set_regional(f);
+            world.update(npc::kStep);
+            for (int id=0;id<npc::Regional::passengers;++id) {
+                const auto r=f.rider(id);
+                if (!r.own_floor || r.speed<=.05f) continue;
+                CAPTURE(id,f.t);
+                float nearest=100;
+                for (const size_t i:who) nearest=std::min(nearest,glm::distance(world.state()[i].pos,r.pos));
+                CHECK(nearest<.01f);
+                ++walked;
+            }
+        }
+        CHECK(walked>400);
+    }
+
     // Check what the animation renderer receives, including the floor to
     // cushion transition. The groups have separate rows during turnaround.
     for (float time : {0.f, 2.f, 200.6f, 202.f}) {
@@ -523,7 +550,7 @@ TEST_CASE("The shuttle and passengers have actual world slots even at maximum tr
             if (a.pose==npc::Pose::Sit) for (int i=0;i<npc::Regional::seats;++i) {
                 for (int id : {i, i+npc::Regional::seats})
                     if (glm::distance(a.pos,npc::Regional::pickup(id)+glm::vec3(0,.5f,0))<.01f) ++waiting;
-                const auto seat=f.cabin(i,true,10);
+                const auto seat=f.cabin_seat(i);
                 if (glm::distance(a.pos,seat.pos+glm::vec3(0,seat.seat_lift,0))<.01f) ++seated;
             }
             if (glm::distance(a.pos,f.p)>7 || std::abs(a.aim.y-f.p.y-npc::Regional::cushion)>.01f) continue;
@@ -589,7 +616,7 @@ TEST_CASE("Regional service waits at night, shares the runway and returns after 
         const auto p=r.p;
         r.step(.1f, 14, false, false);
         jump=std::max(jump,glm::distance(p,r.p));
-        if (r.phase==R::Stand && r.t>72 && r.t<73) {
+        if (r.phase==R::Stand && r.t>84 && r.t<85) {
             REQUIRE_FALSE(r.held());
             REQUIRE(r.doors());
             for (int i=0;i<4;i++) {
@@ -720,6 +747,13 @@ TEST_CASE("GH-08 turbine loudness follows fan rpm and its rear exhaust", "[airfi
     CHECK(behind>1.16*ahead);
 }
 
+// Every tenth of a second of so many seconds.
+static std::vector<float> tenths(float seconds) {
+    std::vector<float> all;
+    for (int i=0;i*.1f<seconds;++i) all.push_back(i*.1f);
+    return all;
+}
+
 TEST_CASE("The airside hall has headroom, seats and a clear two-way walk to the shuttle", "[airfield][taxi]") {
     using R = npc::Regional;
     std::ifstream input(VIBE_SOURCE_DIR "/levels/city/places/airfield/airfield.col");
@@ -751,9 +785,9 @@ TEST_CASE("The airside hall has headroom, seats and a clear two-way walk to the 
         REQUIRE(std::any_of(hall.begin(),hall.end(),[&](const Box& b){
             return contains(b,seat,0) && std::abs(b.hi.y-seat.y-.5f)<.01f;
         }));
-        for (bool leaving : {false,true}) for (int i=0;i<350;++i) {
-            const auto walker=R::terminal(id,leaving,i*.1f);
-            if (!walker.speed) break;
+        for (bool leaving : {false,true}) for (const auto trip=R::hall_trip(id,leaving); float s : tenths(trip.total())) {
+            const auto walker=trip.at(s,leaving);
+            if (!walker.speed) continue;
             for (const auto& b:hall) {
                 if (b.lo.y<68 && contains(b,walker.pos,.22f)) {
                     CAPTURE(leaving,walker.pos.x,walker.pos.z,b.lo.x,b.lo.z,b.hi.x,b.hi.z);
@@ -775,7 +809,7 @@ TEST_CASE("Regional passengers use the departure hall and return on a later serv
         f.start(R::Stand);
         REQUIRE(f.rider(out).pos == R::pickup(out));
         bool west=false, aisle=false, shelter=false;
-        float closest=100, jump=0;
+        float closest=100, aboard=100, jump=0;
         for (int step=0; step<2040; ++step) {
             f.t = .1f*step;
             int seated=0;
@@ -790,12 +824,12 @@ TEST_CASE("Regional passengers use the departure hall and return on a later serv
                 }
                 for (int j=0;j<i;++j) {
                     const auto b=f.rider(j);
-                    if (b.visible) closest=std::min(closest,glm::distance(a.pos,b.pos));
+                    if (b.visible) (a.aboard && b.aboard ? aboard : closest)=std::min(a.aboard && b.aboard ? aboard : closest,glm::distance(a.pos,b.pos));
                 }
                 R next=f;
                 next.t+=.1f;
                 const auto b=next.rider(i);
-                if (b.visible) jump=std::max(jump,glm::distance(a.pos,b.pos));
+                if (b.visible && !f.riding(i) && !next.riding(i)) jump=std::max(jump,glm::distance(a.pos,b.pos));
             }
             if (seated>R::seats) FAIL("shuttle seat assigned twice");
         }
@@ -804,6 +838,7 @@ TEST_CASE("Regional passengers use the departure hall and return on a later serv
         REQUIRE(shelter);
         REQUIRE(jump<.15f);
         REQUIRE(closest>.65f);
+        REQUIRE(aboard>.65f);
         f.start(R::Push);
         REQUIRE(f.rider(in).visible);
         REQUIRE(f.rider(out).seat_lift>0);
@@ -815,6 +850,75 @@ TEST_CASE("Regional passengers use the departure hall and return on a later serv
             CHECK(std::abs(std::abs(aboard.pos.x-f.p.x)-R::seatX)<.001f);
             CHECK(inHall.pos==R::pickup(in+j));
             CHECK(inHall.seat_lift>0);
+        }
+    }
+}
+
+// "The animation of people stepping in the airplane is a bit broken. From walking instant at higher position." The feet were
+// looked up in a world without the stairs: held on the apron for the first 0.4 m of the climb, then put up in one go. And from
+// the pavement to the seat in the shuttle there was nothing in between.
+TEST_CASE("Passengers climb the jet's stairs and the bus's step without a jump in height, place or heading", "[taxi][airfield]") {
+    using R = npc::Regional;
+    constexpr float dt=1.f/60;
+    R f;
+    for (int visit=0;visit<2;++visit) {
+        f.start(R::Missed);
+        f.start(R::Stand);
+        NpcFeet feet;
+        std::vector<npc::View> views(R::passengers);
+        std::vector<glm::vec3> shown(R::passengers);
+        std::vector<R::Rider> last(R::passengers);
+        int climbing=0, inBus=0;
+        for (int k=0;k*dt<R::visit-1.1f;++k) {
+            f.t=1.1f+k*dt;
+            for (int i=0;i<R::passengers;++i) {
+                const auto r=f.rider(i);
+                auto& v=views[size_t(i)];
+                REQUIRE(r.visible);
+                const bool onFoot=r.seat_lift<=0 && r.progress>=1;
+                v.pos=r.pos; v.pose=onFoot ? npc::Pose::Walk : npc::Pose::Sit;
+                v.mood=r.own_floor ? npc::kOwnFloor : 0;
+            }
+            // An apron and a hall floor; nothing solid for the stairs and the bus, as in the game.
+            feet.place(views,dt,{1320,68,-505},false,[](glm::vec3){ return npc::kNoSolid; },
+                       [](float x,float) { return glm::mix(R::ground,66.2f,std::clamp((x-1348.f)/1.7f,0.f,1.f)); },[](float,float,float,float){ return npc::kNoSolid; });
+            for (int i=0;i<R::passengers;++i) {
+                const auto r=f.rider(i);
+                const auto at=views[size_t(i)].pos;
+                const bool ride=f.riding(i), onFoot=r.seat_lift<=0 && r.progress>=1;
+                if (k && !ride && last[size_t(i)].visible) {
+                    CAPTURE(visit,i,f.t,at.x,at.y,at.z);
+                    const auto& b=last[size_t(i)];
+                    REQUIRE(std::abs(at.y-shown[size_t(i)].y)<.02f);
+                    REQUIRE(glm::distance(r.pos,b.pos)<.03f);
+                    REQUIRE(std::abs(std::remainder(r.yaw-b.yaw,2*R::pi))<.13f);
+                    REQUIRE(std::abs(r.speed-b.speed)<.08f);
+                }
+                if (onFoot && r.own_floor) {
+                    CAPTURE(visit,i,f.t,at.x,at.y,at.z);
+                    REQUIRE(std::abs(at.y-r.pos.y)<.03f);
+                    if (r.aboard) ++inBus;
+                    else if (at.y<f.p.y+R::deck-.05f) {
+                        // A tread is under every foot, within half a riser and a bit.
+                        ++climbing;
+                        if (at.x-f.p.x>1.2f && at.x-f.p.x<3.6f) CHECK(r.speed<.7f);
+                        CHECK(std::abs(f.floor(at.x,at.z,at.y,f.p.y)-at.y)<.115f);
+                    }
+                }
+                shown[size_t(i)]=at;
+                last[size_t(i)]=r;
+                if (ride) last[size_t(i)].visible=false;
+            }
+        }
+        CHECK(climbing>4*4*60);
+        CHECK(inBus>4*4*60);
+        // Everybody has sat down before the doors close, on both sides, and when a visitor holds the clock.
+        for (float t : {R::busOut-1,R::busBack-1}) { f.t=t; int n=0; for (int i=0;i<R::passengers;++i) n+=f.riding(i); CHECK(n==R::seats); }
+        f.t=R::visit-2;
+        for (int i=0;i<R::passengers;++i) { CHECK(f.rider(i).seat_lift>0); CHECK(f.rider(i).progress>=1); }
+        for (float t=0;t<R::visit;t+=.25f) {      // nobody goes through a closed door or a moving bus
+            f.t=t;
+            for (int i=0;i<R::passengers;++i) if (const auto r=f.rider(i); r.aboard && r.speed>.05f) { CAPTURE(t,i); CHECK(f.doors()); }
         }
     }
 }

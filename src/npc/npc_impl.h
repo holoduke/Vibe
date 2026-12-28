@@ -153,6 +153,7 @@ struct Agent {
     float run_s = 0.0f; int run_dir = 1; float run_side = 0.0f, run_lat = 0.0f;      // a runner: metres along the run, which way, and how far beside its line
     // ---- a person
     bool regional = false;
+    bool own_floor = false;      // on a stair or a vehicle's step and floor, which nothing solid stands for: his height is his own (View::mood kOwnFloor)
     Role role = Local;
     bool indoors=false;
     int porch=-1, mattress=-1, visiting=-1, visitEnd=-1;
@@ -774,6 +775,7 @@ struct World::Impl {
     bool follow_plan(Agent& a, float dt);                 // (false: no plan - the caller walks as before)
     bool pass_mark(Agent& a, uint8_t kind);
     bool car_on(const Agent& a, glm::vec2 p) const;      // (a car - not his own - is within 2.5 m of that point)
+    std::vector<uint32_t> open_buses;          // (those that stand with their doors open: World::bus_step)
     std::vector<uint32_t> cars_now;                       // (the cars in the world at this step: car_on looks only at them)
     static void drop_plan(Agent& a);
     void publish_ahead(size_t i);
