@@ -26,6 +26,7 @@
 //   e  the look: head, neck, chest and eyes to what is worth one           within limits
 // and only then what fits the body to the world (feet, the seat's hips, hands on a weapon).
 #include "anim/walk_gaze.h"
+#include "anim/footholds.h"
 #include "anim/airborne.h"
 #include "anim/finger_wrap.h"
 #include "anim/hand_pose.h"
@@ -708,6 +709,9 @@ struct CharacterAnimationInput {
     glm::vec3 hold_fingers[2]{ glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 0.0f, -1.0f) };
     glm::vec3 hold_palm[2]{ glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f) };
     float     hold_curl[2]{ 1.0f, 1.0f };
+    // (which way the elbow points, for an arm that reaches down to a rail beside or behind: zero, as ever, down and out - which is the
+    //  way such an arm itself goes, and the elbow then flew round it)
+    glm::vec3 hold_elbow[2]{};
     // hold_hang (2026-12-25, a heavy bag): how much (0..1) the arm HANGS from its own shoulder, wherever that goes, instead of going to
     // hold_grip: nearly straight along hold_hang_way, the hand in line with the forearm, the fingers hooked. A hand held at a fixed
     // place beside a body that moves looked like a doll's.
@@ -743,6 +747,8 @@ struct CharacterAnimationInput {
     // hands_say: how much its owner speaks (0 .. 1, eased here): free hands in the air go with the words (anim/hand_sense.h)
     float     hands_say = 0.0f;
     // hold_posed: the fingers of a hand on its hold_grip (the palm, not a grasp) are hold_pose, not a closed hand: npc/hand_habits.h
+    // THE PLACES FOR THE FEET (anim/footholds.h: a stair's treads, a bus's step), when the caller knows them. n 0: an ordinary walk.
+    Footholds footholds;
     bool      hold_posed = false;
     HandPose  hold_pose[2]{};
     // hold_on_finger: 0 .. 3 - the right hand POINTS (hold_point[1]) at that finger's end of the left one, wherever it is (between two: on its way); hold_grip[1] is then only how far off it (model space)
@@ -932,6 +938,8 @@ private:
     void gesture_layer(const CharacterAnimationInput& in, float dt, bool alive, bool sitting, bool moving);
     void look_layer(const CharacterAnimationInput& in, float dt, bool busy, bool moving, bool sitting);
     void hold_look(const CharacterAnimationInput& in, float dt);      // the held look (head_look_*): life_layers.cpp
+    void footholds_layer(const CharacterAnimationInput& in, float dt);  // one foot to a tread (footholds_layer.cpp)
+    struct { bool on = false, left[2] = { false, false }; int even = 0; float t = 0.f, shift = 0.f, shift_v = 0.f, climb = 0.f, climb_v = 0.f; glm::vec3 from[2]{}; Footholds last; } treads_;
     void hold_layer(const CharacterAnimationInput& in, float dt);       // hands on what is carried (hold_layer.cpp)
     void rest_layer(const CharacterAnimationInput& in);                 // forearms on a counter (hold_layer.cpp)
     void impact_layer(const CharacterAnimationInput& in, float dt);     // a bullet's push on the bones it reaches (character_animator.cpp)
@@ -945,6 +953,7 @@ private:
     SteadyBlend rest_blend_[2], hold_blend_[2][3];
     glm::vec3 hold_grip_[2]{}, hold_fingers_[2]{}, hold_palm_[2]{};    // (the last grip each hand was given: it lets go from there)
     float hold_curl_[2] = { 1.0f, 1.0f };
+    glm::vec3 hold_elbow_[2]{};
     // (hold_shaped: the fingers as they were last frame, and how much each grasp's point of the hand counts)
     glm::quat shape_f_[2][4][3], shape_t_[2][3]; float shape_w_[2][4]{}; bool shape_on_[2]{ false, false };
     glm::vec3 shape_back_[2]{}, shape_lean_{ 0.0f };      // (from the grip to the wrist; how the trunk is turned to reach: axis * radians)

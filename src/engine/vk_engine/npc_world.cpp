@@ -12,6 +12,8 @@
 #include "game/body_hit.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/hold_on.h"
+#include "engine/vk_engine/systems/through_traffic.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/body.h"
@@ -999,6 +1001,7 @@ void NpcsSys::npc_tick(float dt) {
         npc_set_ground();
         npc_commute_set(*eng.npc_, eng.rt_.water_level);
         npc_beach_cars_set(*eng.npc_);
+        eng.npc_->set_through_cars(ThroughTrafficSys::kCars);
         eng.npc_->populate(20261124u);
         eng.live_traffic();
         if (std::getenv("VIBE_TEST_SIREN")) eng.npc_->set_sirens(true);      // (tests: every police car's siren on, and it stays on)
@@ -1057,7 +1060,7 @@ void NpcsSys::npc_tick(float dt) {
         // commuter graph here would throw away the driver and bay tables.
         const int before=eng.npc_->step_count();
         const bool resumed=srv().take_over(*eng.npc_,eng.net_?eng.net_->take_checkpoint():std::vector<uint8_t>{});
-        if (!resumed) eng.npc_->populate(20261124u);
+        if (!resumed) { eng.npc_->set_through_cars(ThroughTrafficSys::kCars); eng.npc_->populate(20261124u); }
         log::infof("[npc] host left, %s, simulation tick %d -> %d",resumed?"resumed":"initialized world",before,eng.npc_->step_count());
     } else if (role == net::Role::Host) {
         // (2026-12-13, protocol 57: WHO each client is for the replication - server/replication.h Viewer: where he is and
@@ -4164,6 +4167,8 @@ void NpcsSys::npc_pose(float dt) {
         });
         eng.sys<CarSeatsSys>().people_entry_hands(v.id, in, rf.model);
         in.lod = a.lod;
+        if (!tp && !in_car && a.unarmed && !a.die && v.act==npc::Act::None && (v.pose==npc::Pose::Walk || v.pose==npc::Pose::Stand))
+            eng.sys<HoldOnSys>().people(v, rf.model, in);
         // Nearby pedestrians put weight on the support leg and lead a
         // change of course with the torso. Leave scripted poses alone.
         if (nLatch && !tp && a.unarmed && !in_car && !in.hold_hands && !v.item &&

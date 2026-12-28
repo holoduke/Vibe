@@ -81,6 +81,7 @@ bool World::shift(glm::vec3 d) {
     for (World::Camp& c : w.camps) { c.fire += d2; for (glm::vec3& s : c.seats) { s.x += d.x; s.y += d.z; } }      // (a seat: x, z, yaw)
     for (football::Match& m : w.matches) m.origin += d;
     all(w.run_path); all(w.work_sites); all(w.island_hint);
+    w.through = nullptr;      // (its road is given again in the new coordinates)
     // (the road is a function: wrapped once, the sum of all the shifts kept beside it)
     if (w.road.at) {
         if (!w.road_moved) {

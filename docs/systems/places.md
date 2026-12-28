@@ -495,6 +495,14 @@ Two causes made them jump. The feet of everybody are put on what lies under them
 
 The jet's passengers and the riders share the trip from seat to seat ([`npc/seat_trip.h`](../../src/npc/seat_trip.h)). `VIBE_LOG_BUS=1` prints where the buses are and who holds them; tests `[busride]`.
 
+**One foot to every tread, and a hand on the rail** (2026-12-28; "stepping in bus is still a bit off. Should people not use their arms to hold? Also stepping in airplane. People skip stairs"). The walk is a flat one: its strides are longer than a tread is deep, so feet passed over treads or stood in the air between two. On the stairs, in the doorway and in the bus's aisle the feet and hands are placed now:
+
+- *Where*: [`npc/handholds.h`](../../src/npc/handholds.h) knows the places for the feet and what a hand can hold, in the jet's or the bus's own metres, from where somebody is and which way he faces alone. `World::bus_aid` and `HoldOnSys` ([`people/hold_on.cpp`](../../src/engine/vk_engine/people/hold_on.cpp)) find the jet or the bus somebody drawn is in, and hand it to his body.
+- *The feet*: [`anim/footholds.h`](../../src/anim/footholds.h). There is no clock in it: the body's place along the row of footholds says everything. A foot stands on its place until the body is 0.62 of a place past it, and swings to the one after next; the hips are as high as the standing legs reach, smoothed. [`anim/footholds_layer.cpp`](../../src/anim/footholds_layer.cpp) puts the legs there after the walk's own feet, joint by joint, and lets go again over 0.22 s. The trailing foot is the first to go.
+- *The hands*: down the jet's stairs the hand slides along the rail, up it takes hold again every so often. At the bus's door it goes from the one grab rail to the other, or to the pole by the first seat; in the aisle from seat back to seat back. The door had nothing to hold: `make_bus.py` gives it two chrome rails.
+- *The pace* on stairs and steps is slower (0.56 m/s along the jet's, 0.5 in the doorway); the boarding clock and the room between riders went with it.
+- `VIBE_NO_HOLD_ON=1` leaves it out (to compare). Tests: `[handholds]` (every place gets a foot, none slides or sinks, no hand reaches further than an arm), and on the game's own skeleton `[treads]` in `vibe_anim_tests`.
+
 The [airfield tests](../../tests/test_taxi.cpp) check the actual walk up and down the stairs, probe the boarding aperture, and track spacing, seat assignments and animation targets during the turnaround.
 
 ### GH-08 engine sound
@@ -995,6 +1003,15 @@ road's cross-section (`Line::crown_a`) and goes over into its own.
 - *One road for everybody*: it all hangs on whole-number hashes of the metres along the road, written twice (`dent_in`, `rw_dent`: change both), so the car drops into the dent
   that is drawn. A road starts counting at a number of its own (`Line::s0`, from its name); a link's pieces count on. `roads.ways` keeps it in its `worn` line; a road without one is as new.
 - A test car over it: `VIBE_TEST_JEEP=<share of 108 km/h>,9 VIBE_TEST_DRIVE=file:<m/s>:<points x y z, home coordinates> VIBE_LOG_CAR_RIDE=1`. Tests: `[wear]`.
+
+**Traffic between places** (2026-12-28; [`npc/through.h`](../../src/npc/through.h), `npc/npc_through.cpp`). The road from the city to the mill is 36 km long and comes in pieces, a few round the player.
+`ThroughTrafficSys` (`places/through_traffic.cpp`) takes the middle lines of what is loaded (`PackagesSys::pkg_road_pieces`) and the city's own road that leads to them, and
+`npc::through_road` makes one line of what hangs together near him, with what is at its two ends. Every world of people has six cars at the end of its list for it (`World::set_through_cars`),
+which are nowhere until a player is within 900 m of such a road. They come from 1.1 to 1.5 km off, either way, drive as any car off the course does (`step_route`: distance, bends, people, a stopped
+car passed when the other lane is free), and are taken away 1.75 km behind. At a turning place they go round and back, at a dead end they turn in the road, and where the road meets
+the ring they wait for a gap and are one of its traffic from then on; some of the ring's cars turn off on to it. When the player goes from one world of people to another
+(`SectorPeopleSys`), the cars on the road go along (`World::take_through`). They have a chance of their own: without a road near, all other traffic does exactly what it did.
+`VIBE_LOG_THROUGH=1` says which road and how many, `VIBE_NO_THROUGH=1` leaves them out. Tests: `[through]`.
 
 **Traffic**: the guest world drives its road (`npc::road_along`) as the city's drives the highway. A road with two ends is one closed course there,
 round the turning place, back and round again (`sector_roads::course`), driven one way. Cars are drawn, lit, heard and struck in home's

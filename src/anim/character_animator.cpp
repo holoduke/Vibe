@@ -854,7 +854,7 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
         traversal_layer(in,dt);
         rt.local_to_model(*ctx_, pose_, model_);
     }
-    if (tuning.foot_ik && in.lod <= 1) feet(in, v_local, speed, glm::length(a_local));
+    if (tuning.foot_ik && in.lod <= 1) { feet(in, v_local, speed, glm::length(a_local)); footholds_layer(in, dt); }
     impact_layer(in,dt);
     arms(in);
     if (can_traverse && !stepping) traversal_layer(in, dt);

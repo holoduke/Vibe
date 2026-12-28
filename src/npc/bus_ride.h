@@ -19,7 +19,7 @@ constexpr int kSeats=24;                                              // six row
 constexpr float kFloor=.62f, kStepTop=.40f, kCushion=1.06f;           // m over the road
 constexpr float kDoor=-2.65f;                                         // the door's middle, on the right
 constexpr float kBefore=.30f;                                         // m: the feet of somebody about to sit down, before the cushion's middle
-constexpr float kApart=1.5f;                                          // s between two people in the doorway
+constexpr float kApart=1.9f;                                          // s between two people in the doorway
 
 inline bool seat_there(int k) { return k>=0 && k<kSeats && !(k/4==0 && k%4>=2); }      // (the door's place has none)
 inline bool window(int k) { return k%4==0 || k%4==3; }
@@ -42,9 +42,9 @@ constexpr int kInside=6;
 inline void inside(int k, const Kerb& kerb, Point (&q)[kInside]) {
     const glm::vec3 feet=before_seat(k);
     q[0]={{1.46f,kerb.road,kDoor},1.15f};
-    q[1]={{.95f,kStepTop,kDoor},.75f};
-    q[2]={{.45f,kFloor,kDoor},.75f};
-    q[3]={{0,kFloor,std::min(-2.40f,feet.z)},.95f};
+    q[1]={{.95f,kStepTop,kDoor},.5f};      // (a high step, with a hand on the rail: npc/handholds.h)
+    q[2]={{.45f,kFloor,kDoor},.5f};
+    q[3]={{0,kFloor,std::min(-2.40f,feet.z)},.9f};
     q[4]={{0,kFloor,feet.z},1.f};
     q[5]={feet,.75f};
 }

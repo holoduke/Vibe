@@ -8,6 +8,7 @@
 #include "engine/vk_engine/systems/tunnels.h"
 #include "engine/vk_engine/systems/far_sectors.h"
 #include "engine/vk_engine/systems/sector_people.h"
+#include "engine/vk_engine/systems/through_traffic.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
@@ -351,6 +352,7 @@ void VulkanEngine::pose_characters_for_frame() {
     { CPU_SCOPE("+pose-player"); sys<BodySys>().update_player_body(last_frame_dt_); }
     sys<RestSys>().seat_after_body();                 // (player/seat.cpp: first person low in a seat with no seated pose - no standing body round the eye)
     { CPU_SCOPE("+pose-mp"); sys<MultiplayerSys>().mp_pose_avatars(last_frame_dt_); }       // the other players (multiplayer)
+    sys<ThroughTrafficSys>().tick(last_frame_dt_);
     sys<SectorPeopleSys>().tick(last_frame_dt_);      // (whose people: home's or a hosted place's - places/sector_people.cpp)
     { CPU_SCOPE("+pose-npc"); sys<NpcsSys>().npc_tick(last_frame_dt_); }            // the station's people and the traffic (npc_world.cpp)
     live_tick();

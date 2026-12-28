@@ -278,6 +278,8 @@ The two may lie 60 km apart at most. A place kept on somebody else's server: put
 (the road needs its ground and where its road ends), and its address again afterwards. Make the road anew when one of the two ends moves;
 remove its lines and its folder, and it is gone.
 
+It has traffic of itself, a car now and then either way, as far as cars are about at all (100 km round the city). You write nothing for that.
+
 ### A road over the mountains
 
 When the land between the two rises more than 150 m, the same command lays a mountain road:
@@ -327,6 +329,6 @@ It cannot slow the game down, and it can touch nothing but itself. That is held 
 - In multiplayer each player's own machine runs the rules: a door one player opens stands open for that player.
 - In multiplayer each machine also has its own people and cars at your place: two players there see the same mill and lane, but not
   the same miller in the same spot.
-- Roads of places join each other and the city's, but have no crossings with right of way. The cars of a place stay on its own road:
-  a road between two places is empty until you drive on it.
+- Roads of places join each other and the city's, but have no crossings with right of way. The cars of a place stay on its own road;
+  the ones on a road between two places are others, who come from further off.
 - Only `http://`, `https://` and folders; no passwords.

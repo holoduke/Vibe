@@ -27,6 +27,7 @@ set(VIBE_ANIM_SOURCES
     src/anim/life_layers.cpp
     src/anim/swim_layer.cpp
     src/anim/hold_layer.cpp
+    src/anim/footholds_layer.cpp
     src/anim/injury_layer.cpp
     src/anim/limb_guard.cpp
     src/anim/clip_audit.cpp
@@ -522,6 +523,7 @@ add_library(vibe_core STATIC
     src/npc/npc_town.cpp
     src/npc/npc_people.cpp
     src/npc/npc_bus_ride.cpp
+    src/npc/npc_through.cpp
     src/npc/npc_bus_station.cpp
     src/npc/npc_shop.cpp
     src/npc/football.cpp
@@ -818,6 +820,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/far_sectors.cpp
     src/engine/vk_engine/places/sector_events.cpp
     src/engine/vk_engine/places/sector_people.cpp
+    src/engine/vk_engine/places/through_traffic.cpp
     src/engine/vk_engine/places/highway_field.cpp
     src/engine/vk_engine/render/light_port.cpp
     src/engine/vk_engine/render/lights.cpp
@@ -922,6 +925,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/police_voice.cpp
     src/engine/vk_engine/people/nav_glue.cpp
     src/engine/vk_engine/people/taxi_world.cpp
+    src/engine/vk_engine/people/hold_on.cpp
     src/engine/vk_engine/terrain/blast_dirt.cpp
     src/engine/vk_engine/water/water_fx.cpp
     src/engine/vk_engine/render/environment.cpp

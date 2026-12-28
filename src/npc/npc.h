@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -321,6 +322,8 @@ struct BeachCarSetup {
 
 struct CoverPoint;      // npc/nav_query.h
 
+struct Aid;            // (npc/handholds.h)
+
 class World {
 public:
     World();
@@ -361,6 +364,13 @@ public:
     // The level of simulation of the agent with that view number now: 0 full, 1 medium, 2 far (npc::Lod).
     int level(int id) const;
     void set_road(Road road);
+    // THE ROADS BETWEEN PLACES (npc/through.h, npc_through.cpp): how many cars there are for them (before populate; they are the last of
+    // its agents and nowhere until a road is given), the road there is round the players now (none: null), and, when the player goes
+    // over from another world to this one, that one's cars on the road as they are.
+    void set_through_cars(int n);
+    void set_through(std::shared_ptr<const struct ThroughRoad> road);
+    void take_through(World& from);
+    int  through_count() const;                    // how many of them are about now
     // WHAT THIS WORLD WAS PUT TOGETHER FROM: every nav file with its origin in the order given (the first:
     // load_site) and the soldiers' run - for the level's file the headless server reads (server/level.h).
     struct Source { std::vector<std::pair<std::string, glm::vec3>> sites; std::vector<glm::vec3> run; };
@@ -420,6 +430,9 @@ public:
     float bus_floor(glm::vec2 point, float ground) const;
     // The step and the floor of a bus that stands with its doors open, for a foot at height footY; `under` anywhere else.
     float bus_step(glm::vec2 point, float footY, float under) const;
+    // What somebody at `pos` who looks `yaw` can hold on to in a bus that stands with its doors open, and the places for the feet
+    // in its doorway (npc/handholds.h). False: no such bus there.
+    bool bus_aid(glm::vec3 pos, float yaw, Aid& out) const;
     // VIBE_LOG_BUS: one line a bus - where, how fast, the stop it stands at and for how long yet,
     // what is in front of it, who it waits for.
     std::string bus_census() const;
