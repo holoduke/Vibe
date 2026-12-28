@@ -374,7 +374,7 @@ add_executable(vibe_anim_tests
     anim/test_speak_body.cpp
     anim/test_mbricks.cpp
     anim/test_vault_clip.cpp
-    anim/test_footholds.cpp
+    anim/test_footholds.cpp anim/test_stair_walk.cpp
     anim/test_swim_pose.cpp
     anim/test_seat_body.cpp
     anim/test_future.cpp

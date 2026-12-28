@@ -220,7 +220,7 @@ void update_player(Player& p, const PlayerInput& in,
         float speed_mult = pace_mult(in.sprint && !in.crawl, in.crawl, in.aiming);
         speed_mult *= travel.uphill_speed();
         // Wading: water around the legs / waist slows the walk.
-        speed_mult *= in.wade_pace;
+        speed_mult *= in.wade_pace * in.stair_pace;
         wishspeed = kPlayerMove.max_walk_speed * speed_mult * amount;
     }
 

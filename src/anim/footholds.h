@@ -19,6 +19,8 @@ struct Footholds {
     glm::vec3 at[kMax]{};            // world: the middle of each place, in the order they are reached
     glm::vec2 way{0.f, -1.f};        // (x, z), unit: the way they are walked
     float u = 0.f;                   // the body, in places
+    float arms = 0.f;                // radians the arms swing with the legs, the right one with the left leg; 0: whoever has them keeps them
+    float down = .62f;               // a foot is down from this much before the body is over it to as much after (a walk; less: a run, below .5 with a leap)
 
     void add(glm::vec3 p) { if (n < kMax) at[n++] = p; }
     // (before the first and after the last: on, level, at the same distance)
@@ -45,8 +47,7 @@ struct Footholds {
 
 namespace footholds {
 
-constexpr float kDown = .62f;        // a foot is down from this much before the body is over it to as much after
-constexpr float kSwing = 2.f - 2.f * kDown;
+constexpr float kDown = .62f;        // Footholds::down of a walk
 constexpr float kFrom = -(2.f - kDown), kPast = 1.f - kDown;      // from this u on (and to n + this) it has a say
 
 inline float smooth(float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
@@ -62,11 +63,12 @@ struct Foot {
 };
 
 // Which place the foot of `odd` last left or stands on.
-inline int stands(int odd, float u) { return odd + 2 * int(std::floor((u - float(odd) + kDown) * .5f)); }
+inline int stands(int odd, float u, float down = kDown) { return odd + 2 * int(std::floor((u - float(odd) + down) * .5f)); }
 
 // `out`: metres to the right of the line (a left foot's are below 0). `from`: where an entering foot was when it left.
 inline Foot foot(const Footholds& f, int odd, float u, float out, const Leg& leg, const glm::vec3* from = nullptr) {
-    const int k = stands(odd, u);
+    const float down = f.down, swing = 2.f - 2.f * down;
+    const int k = stands(odd, u, down);
     const float r = u - float(k);
     const auto has = [&](int q) { return q >= 0 && q < f.n ? 1.f : 0.f; };
     const glm::vec3 side(-f.way.y * out, 0.f, f.way.x * out), ahead(f.way.x, 0.f, f.way.y);
@@ -77,13 +79,13 @@ inline Foot foot(const Footholds& f, int odd, float u, float out, const Leg& leg
     const auto lands = [](float dy) { return dy < 0.f ? std::min(.55f, -dy * 1.25f) : .05f; };
     const auto leaves = [](float dy) { return .50f + std::clamp(dy, 0.f, .5f) * .7f; };
     Foot o;
-    if (r <= kDown) {
+    if (r <= down) {
         o.ball = ball(k);
         o.w = has(k);
-        o.heel = lands(came) * (1.f - smooth((r + kDown) / .24f)) + leaves(rise) * smooth((r - .20f) / (kDown - .20f));
+        o.heel = lands(came) * (1.f - smooth((r + down) / .24f)) + leaves(rise) * smooth((r - .32f * down) / (.68f * down));
         return o;
     }
-    const float s = (r - kDown) / kSwing;
+    const float s = (r - down) / swing;
     o.swing = s;
     o.entering = has(k) == 0.f && has(k + 2) > 0.f;
     const glm::vec3 a = o.entering && from ? *from : ball(k), b = ball(k + 2);
@@ -91,9 +93,9 @@ inline Foot foot(const Footholds& f, int odd, float u, float out, const Leg& leg
     const float dy = std::abs(b.y - a.y), arc = std::sin(3.14159265f * s);
     if (rise >= 0.f) {
         o.ball = glm::mix(a, b, smooth((s - .16f) / .84f));
-        o.ball.y = a.y + dy * smooth(s / .52f) * (b.y >= a.y ? 1.f : -1.f) + (.055f + .05f * std::min(dy, .4f)) * arc;
+        o.ball.y = a.y + dy * smooth(s / (down < .55f ? .68f : .52f)) * (b.y >= a.y ? 1.f : -1.f) + (.055f + .05f * std::min(dy, .4f)) * arc;
     } else {      // down: low along the stair's own slope (no knee drawn up for it); off a high step out over its edge first
-        const float t = smooth(s / .90f), high = smooth((dy - .40f) / .12f), bump = std::max(f.place(k + 1).y - .5f * (a.y + b.y), 0.f);
+        const float t = smooth(s / .90f), high = down < .55f ? 0.f : smooth((dy - .40f) / .12f), bump = std::max(f.place(k + 1).y - .5f * (a.y + b.y), 0.f);
         const glm::vec3 slope = glm::mix(a, b, t) + glm::vec3(0.f, 4.f * bump * t * (1.f - t) + (.055f + .12f * std::min(dy, .4f)) * arc, 0.f);
         glm::vec3 edge = glm::mix(b, a, smooth((.84f - s) / .84f));
         edge.y = b.y + dy * smooth((1.f - s) / .52f) + (.055f + .05f * std::min(dy, .4f)) * arc;
@@ -123,12 +125,12 @@ inline float hips(const Footholds& f, float u, const Leg& leg) {
         const glm::vec3 body = f.between(v);
         float h = body.y + leg.hip;
         for (int odd = 0; odd < 2; ++odd) {
-            const int k = stands(odd, v);
+            const int k = stands(odd, v, f.down);
             for (const int q : {k, k + 2}) {      // (the one it stands on, and the one it is about to)
                 const float rq = v - float(q);
-                const float off = std::abs(rq) - kDown;      // (up in the air: the less it asks the longer that lasts - never at once)
+                const float off = std::abs(rq) - f.down;      // (up in the air: the less it asks the longer that lasts - never at once)
                 if (off > .30f) continue;
-                const Foot t = foot(f, odd, float(q) + std::clamp(rq, -kDown + 1e-3f, kDown - 1e-3f), 0.f, leg);
+                const Foot t = foot(f, odd, float(q) + std::clamp(rq, -f.down + 1e-3f, f.down - 1e-3f), 0.f, leg);
                 const glm::vec3 a = ankle(f, t, leg);
                 const float d = (a.x - body.x) * f.way.x + (a.z - body.z) * f.way.y;
                 h = std::min(h, a.y + std::sqrt(std::max(reach * reach - d * d, .04f)) + 2.2f * std::max(off, 0.f));

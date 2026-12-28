@@ -25,6 +25,7 @@
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/speedboats.h"
+#include "engine/vk_engine/systems/stair_walk.h"
 #include "engine/startup_jobs.h"
 #include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
@@ -600,6 +601,7 @@ void BodySys::pose_update_all(PoseJob* jobs, int count) {
         if (s != 1.0f) {
             in.position /= s; in.velocity /= s; in.desired_velocity /= s; in.ground_velocity /= s;
             in.gravity /= s;
+            for (int k = 0; k < in.footholds.n; ++k) in.footholds.at[k] /= s;
         }
         in.stand_eye_height = game::Player::kBodyEyeHeight;
         ++eng.anim_lod_count_[glm::clamp(in.lod, 0, 3)];
@@ -625,6 +627,7 @@ void BodySys::pose_update_all(PoseJob* jobs, int count) {
         if (s == 1.0f) continue;
         anim::CharacterAnimationInput& in = *jobs[i].in;
         in.position *= s; in.velocity *= s; in.desired_velocity *= s; in.ground_velocity *= s; in.gravity *= s;
+        for (int k = 0; k < in.footholds.n; ++k) in.footholds.at[k] *= s;
     }
     eng.anim_ms_ += float(now_ms() - t0);          // (wall time: what the frame waits for)
 }
@@ -1199,6 +1202,7 @@ void BodySys::update_player_body(float dt) {
                 return support_ground(std::max(p->e->sys<BodySys>().anim_ground_height(x, z, p->feet_y + reach_up - 0.6f), p->floor), p->support);      // (it takes a box up to 0.6 m over feet_y as a floor)
             };
             mw.ground_user = &ga_user;
+            eng.sys<StairStepsSys>().feet(in, mw.on_foot && !eng.player_.vault.active && !story_sit && talk_w < .01f);
             in.base_override = mbricks_player::tick(eng.anim_set_, in, *eng.body_animator_, eng.body_model_, mw, eng.frame_number_);
         }
         body_drive::tune_frame(*eng.body_animator_, in.aiming);      // (anim/player_tuning.h: a brisk walk asked for as the captured walk)

@@ -926,6 +926,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/nav_glue.cpp
     src/engine/vk_engine/people/taxi_world.cpp
     src/engine/vk_engine/people/hold_on.cpp
+    src/engine/vk_engine/player/stair_steps.cpp
     src/engine/vk_engine/terrain/blast_dirt.cpp
     src/engine/vk_engine/water/water_fx.cpp
     src/engine/vk_engine/render/environment.cpp

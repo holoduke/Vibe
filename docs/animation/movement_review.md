@@ -424,6 +424,32 @@ All scenarios:
 | lab_ramp20 | 18.1 | 6.4 | 8.0 | 1.2 | 35.9 | 15.8 | 2.8 | 3.0 |
 | lab_stairs | 13.4 | 9.1 | 2.6 | 3.2 | 25.7 | 23.6 | 2.4 | 2.5 |
 
+## The player's feet on a stair (2026-12-28)
+
+The jet's stairs and the bus have their treads on a list. For the player any stair in the world will do: `anim/stair_walk.h`
+finds it under his way from the ground's height alone (two risers of 8 to 32 cm the same way, 17 to 65 cm apart, alike) and puts
+one place after another on it: every tread at a walk, every second one at a run. The body goes there as the passengers' does
+(`anim/footholds.h`, `anim/footholds_layer.cpp`). `StairStepsSys` (`vk_engine/player/stair_steps.cpp`) calls it just before he is posed.
+
+- A place is asked for from the tread before it (`ground(x, z, y)`). From the feet alone treads more than 45 cm up are out of
+  reach of the lookup, and what lies under them came back: at a run it saw two places and no more.
+- A run is `Footholds::down` 0.5: no moment with both feet on the ground. Three treads a step were tried for the sprint and
+  threw the legs about (50 to 80 rad/s at the knee).
+- The pace: nobody climbs at 4 m/s. `StairWalk::pace` leaves what 3 steps a second (walk), 4.3 (run) or 5.1 (sprint) make of
+  the treads: on 30 cm ones 0.9, 2.6 and 3.1 m/s. The controller gets it as `PlayerInput::stair_pace`.
+- The arms go with the legs (`Footholds::arms`), the right one with the left leg: the flat walk under it swings them at its own pace,
+  half as fast. Not when he has something in his hands.
+- It lets go when he stands still, turns off or walks backwards, and in first person (there are no feet to be seen; the pace stays).
+
+| 40 treads of 30 x 17 cm, the game's own set | the walk as it was | now |
+|---|---|---|
+| walking: treads that get a foot (of 14) | 5 - 6 | all |
+| feet that stand on an edge | 23 of 115 | 0 |
+| a sole off its tread, at most | 14 - 18 cm | 2.4 cm (running down 3.7) |
+
+`VIBE_NO_STAIR_FEET=1` leaves it out, `VIBE_LOG_STAIR_FEET=1` logs each step and what the looking costs. Tests: `[stair_walk]`
+in `vibe_anim_tests`.
+
 ## The sprint's knees (2026-12-25)
 
 The generated sprint takes push off onto a knee locked at 5 degrees for two frames of the take (30 a second) and have it 40 - 57 degrees

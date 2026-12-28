@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1479 hooks.
+1484 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -390,6 +390,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_PLANET` | `engine/vk_engine/render/environment.cpp` | VIBE_LOG_PLANET=1: every 2 s what the planet has here and how much of the site's weather holds | The planet's own weather (2026-12-27) |
 | `VIBE_LOG_PLANT_LISTS` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Video memory, round 3 (2026-12-20, rmem3) |
 | `VIBE_LOG_POLICE_VOICE` | `engine/vk_engine/people/police_voice.cpp` | VIBE_LOG_POLICE_VOICE=1: every line an officer says (who, his voice, the words, how far) and every one refused for want of its recording | Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice") |
+| `VIBE_LOG_POTHOLES` | (not committed yet) `engine/vk_engine/vehicles/car_ground.cpp` | VIBE_LOG_POTHOLES=1: where every pothole of the city's roads is, once the car is first driven | Potholes |
 | `VIBE_LOG_POWER` | `engine/vk_engine/places/power_lines.cpp`, `levels/city/code/power_station.cpp` | VIBE_LOG_POWER=1: the station's streaming, the lines' towers and spans, what the wires cost a frame | The power station and the power lines (2026-12-06) |
 | `VIBE_LOG_PRIMS` | `engine/vk_engine/core/prim_stats.cpp` |  | Frame time round, 2026-12-08 (agent "fps1"): where a frame goes per scene, the trees, two kinds of hitch |
 | `VIBE_LOG_QUARRY` | `levels/city/code/quarry.cpp` |  | The hospital and the ambulances (2026-12-01) |
@@ -433,6 +434,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_SPEAK_BODY` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_SPEAK_BODY=1: while the player says a line in a talk, every 6 frames his stress, the nod and tilt (degrees), the move asked for and the animator's g... | Brows that are brows; the player's body speaks; the soldier's jaw (2026-12-10, agent "brows") |
 | `VIBE_LOG_SPRAY` | `engine/vk_engine/water/water_spray.cpp` |  | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_LOG_SPREAD` | `engine/vk_engine/player/combat.cpp` |  | "I want to change ..." -> open this |
+| `VIBE_LOG_STAIR_FEET` | (not committed yet) `engine/vk_engine/player/stair_steps.cpp` | VIBE_LOG_STAIR_FEET=1: each step of the player's on a stair; every 5 s what looking for stairs costs |  |
 | `VIBE_LOG_STATION` | `engine/vk_engine/people/custody_world.cpp`, `levels/city/code/station_detail.cpp` | VIBE_LOG_STATION=1: every 5 s the police cars' states at the station; every phase of a custody | Fine detail and music (2026-12-03) |
 | `VIBE_LOG_STEPS` | `engine/vk_engine/core/game_loop.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_STORY` | `levels/city/code/story.cpp` | VIBE_LOG_STORY=1: a story scene logs its camera and actors once a second (=2: also the first bus and the eye every frame) | Story and cutscenes (2026-12-10, agent "intro") |
@@ -725,6 +727,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_PLOT_SHEEN` | `engine/vk_engine/water/water_wet.cpp` | VIBE_NO_PLOT_SHEEN=1: a plot's asphalt as matt as before 2026-12-13 (road_mesh.glsl road_mesh_plot_gloss; the last bit a float holds whole with the others) | Round 2 (2026-12-13, agent "station"): a fence round the whole plot; a plot's asphalt mirrors more; `slab` |
 | `VIBE_NO_POLICE_VOICE` | `engine/vk_engine/people/police_voice.cpp` | VIBE_NO_POLICE_VOICE=1: officers say nothing | Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice") |
 | `VIBE_NO_POS_FETCH` | `engine/vk_engine/core/setup.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
+| `VIBE_NO_POTHOLES` | (not committed yet) `engine/vk_engine/vehicles/car_ground.cpp` | and in the potholes one sees. VIBE_NO_POTHOLES=1: over them, as before 2026-12-28. | Potholes |
 | `VIBE_NO_POWER` | `engine/highway.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/gates.cpp` +2 | VIBE_NO_POWER=1: no power station, no road to it, no power lines (the terrace stays) | The power station and the power lines (2026-12-06) |
 | `VIBE_NO_POWER_STEAM` | `levels/city/code/power_station.cpp` | VIBE_NO_POWER_STEAM=1: no steam over the power station's cooling towers | The power station and the power lines (2026-12-06) |
 | `VIBE_NO_POWER_WIRES` | `engine/vk_engine/places/power_lines.cpp` | VIBE_NO_POWER_WIRES=1: the power lines' wires are not drawn (what they cost: a before / after) | The power station and the power lines (2026-12-06) |
@@ -809,6 +812,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SPOTTING` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/vehicles/car_models.cpp` | station: everybody before keeps his number. VIBE_NO_SPOTTING=1 (or no packages): none. | The plane spotters' viewpoint (item 18) |
 | `VIBE_NO_SPRAY` | `engine/vk_engine/water/water_spray.cpp` |  | Breaking waves at the beach |
 | `VIBE_NO_SSDM` | `engine/vk_engine/render/ssdm.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
+| `VIBE_NO_STAIR_FEET` | (not committed yet) `engine/vk_engine/player/stair_steps.cpp` | VIBE_NO_STAIR_FEET=1: over a stair as over a slope, at full pace (to compare) |  |
 | `VIBE_NO_STARTUP_CACHE` | `engine/startup_cache.h` |  | Startup and measurement (2026-12-17) |
 | `VIBE_NO_STATIC_CLUSTERS` | `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_STATION_GAP` | `engine/highway.cpp`, `levels/city/code/city_roads.cpp` |  | Road joins, third look (2026-12-04) |
@@ -1072,6 +1076,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_SSDM_DEBUG` | `engine/vk_engine/render/ssdm.cpp` |  | Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3") |
 | `VIBE_SSDM_NO_BRUSHES` | `engine/vk_engine/render/ssdm.cpp` |  | Levels of detail and shader builds |
 | `VIBE_SSDM_WHOLE` | `engine/vk_engine/part_lod.h` | VIBE_SSDM_WHOLE=1: displaced parts never take a coarser level (as before 2026-12-04) | World sound and live engines (2026-11-30) |
+| `VIBE_STAIR_MODEL` | (not committed yet) `engine/vk_engine/player/mbricks_player.cpp` | VIBE_STAIR_MODEL=1: MotionBricks under the player's feet on a stair, a key pose for every step (to compare) |  |
 | `VIBE_STARTUP_ALL_PIPELINES` | `engine/vk_engine.cpp` | Compare both lighting families, wireframe and both terrain attachment variants. |  |
 | `VIBE_STARTUP_BUILDS_OLD` | `engine/vk_pipelines.cpp` |  | Start-up: the timeline and what was done about it (2026-12-04) |
 | `VIBE_START_AGAIN` | `engine/crash_handler.cpp`, `engine/log.cpp`, `engine/vk_engine/core/setup.cpp` | VIBE_START_AGAIN=<n>: set by the game itself for the copy it starts - how many times in a row it has started again | The second machine (AMD): revalidation and the checklist (2026-12-04) |

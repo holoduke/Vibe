@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-28. [The player's feet on a stair](animation/movement_review.md#the-players-feet-on-a-stair-2026-12-28): any stair in the world is found under his way and his feet go to its treads (`anim/stair_walk.h`, `vk_engine/player/stair_steps.cpp`).
 - 2026-12-28. [One foot to every tread, and a hand on the rail](systems/places.md#gh-08-regional-jet): on the jet's stairs and in the buses the feet and hands are placed (`npc/handholds.h`, `anim/footholds.h`, `anim/footholds_layer.cpp`, `vk_engine/people/hold_on.cpp`).
 - 2026-12-28. [Traffic between places](systems/places.md#people-roads-and-traffic-of-a-place-from-outside-2026-12-28): cars that drive the long road between the city and another place (`npc/through.h`, `vk_engine/places/through_traffic.cpp`).
 - 2026-12-28. [Small stones on every bare patch](systems/terrain.md#small-stones-on-every-bare-patch-on-the-ground-as-drawn-2026-12-28): the drawn ground's fine heights round the eye (`vk_engine/terrain/fine_ground.cpp`), and the photo-scanned stones that stand on them (`tuft_place.comp carpet_place`, `shaders/stone_scan.glsl`, `tools/rocks/make_stones.py`)

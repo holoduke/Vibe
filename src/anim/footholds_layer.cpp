@@ -50,12 +50,13 @@ void CharacterAnimator::footholds_layer(const CharacterAnimationInput& in, float
         was[s] = glm::vec3(model_[size_t(ft)][3]);
     }
     const glm::vec3 ahead = to_model({ f.way.x, 0.f, f.way.y }, in.facing_yaw);
-    // The foot that is behind goes first: which one takes the even places.
-    if (!me.on) {
-        me = {};
-        me.on = true;
-        const int behind = glm::dot(was[0] - was[1], ahead) < 0.f ? 0 : 1;
-        const int goes = fh::stands(0, f.u) < fh::stands(1, f.u) ? 0 : 1;    // (even or odd: which of them is a place behind)
+    // The foot that is in the air goes first, or the one behind: which one takes the even places. (Settled as the first of them is left
+    // for: two steps before it the walk still has both, and may land the other one past it.)
+    const bool begins = !me.on;
+    if (begins) { const Footholds l = me.last; me = {}; me.last = l; me.on = true; }
+    if (begins || f.u < f.down - 2.f) {
+        const int behind = dbg_.locked[0] != dbg_.locked[1] ? (dbg_.locked[0] ? 1 : 0) : glm::dot(was[0] - was[1], ahead) < 0.f ? 0 : 1;
+        const int goes = fh::stands(0, f.u, f.down) < fh::stands(1, f.u, f.down) ? 0 : 1;    // (even or odd: which of them is a place behind)
         me.even = goes == 0 ? behind : behind ^ 1;
     }
     me.t = in.teleported || !started_ ? 1.f : std::clamp(me.t + (given ? dt : -dt) / .22f, 0.f, 1.f);
@@ -65,8 +66,8 @@ void CharacterAnimator::footholds_layer(const CharacterAnimationInput& in, float
     for (int s = 0; s < 2; ++s) {
         const int odd = s == me.even ? 0 : 1;
         const float out = (s ? 1.f : -1.f) * .095f;
-        const int k = fh::stands(odd, f.u);
-        const bool own = f.u - float(k) > fh::kDown && (k < 0 || k >= f.n);
+        const int k = fh::stands(odd, f.u, f.down);
+        const bool own = f.u - float(k) > f.down && (k < 0 || k >= f.n);
         const auto f1 = to_world(ahead, in.facing_yaw);
         if (!own) me.left[s] = false;
         else if (!me.left[s]) {      // (it leaves the ground: from where the walk has it)
@@ -96,6 +97,22 @@ void CharacterAnimator::footholds_layer(const CharacterAnimationInput& in, float
     if (rig[Role::Neck] >= 0) rotate_in_model(rig[Role::Neck], about_x((lean * .7f - look) * .5f * W));
     if (rig[Role::Head] >= 0) rotate_in_model(rig[Role::Head], about_x((lean * .7f - look) * .5f * W));
     rt.local_to_model(*ctx_, pose_, model_, hips);
+    // THE ARMS with the legs: the walk's own swing is that of a flat stride, half as fast as feet that take a tread each.
+    if (f.arms > 0.f) {
+        const glm::vec3 a0 = f.place(int(std::floor(f.u))), a1 = f.place(int(std::floor(f.u)) + 1), way(f.way.x, 0.f, f.way.y), across = glm::cross(ahead, glm::vec3(0.f, 1.f, 0.f));
+        const float gap = std::max(glm::length(glm::vec2(a1.x - a0.x, a1.z - a0.z)), .15f);
+        const float left = std::clamp(glm::dot(foot[0].ball - foot[1].ball, way) / (1.15f * gap), -1.f, 1.f);      // (1: the left foot is a step ahead)
+        spring_to(me.arm, me.arm_v, left, .022f, dt);
+        static constexpr Role kArm[2] = { Role::LeftArm, Role::RightArm }, kFore[2] = { Role::LeftForeArm, Role::RightForeArm };
+        for (int s = 0; s < 2; ++s) {
+            const int up = rig[kArm[s]], lo = rig[kFore[s]];
+            if (up < 0 || lo < 0) continue;
+            const glm::vec3 d = glm::vec3(model_[size_t(lo)][3]) - glm::vec3(model_[size_t(up)][3]);
+            const float now = std::atan2(glm::dot(d, ahead), std::max(-d.y, .05f));
+            rotate_in_model(up, glm::angleAxis(((s ? me.arm : -me.arm) * f.arms + .05f - now) * fh::smooth(me.t), across));
+            rt.local_to_model(*ctx_, pose_, model_, up);
+        }
+    }
     for (int s = 0; s < 2; ++s) {
         // the leg as the walk has it, under the hips as they are now ...
         const int up = rig[kUp[s]], lo = rig[kKnee[s]], ft = rig[kFoot[s]], toe = rig[kToe[s]];
@@ -121,7 +138,7 @@ void CharacterAnimator::footholds_layer(const CharacterAnimationInput& in, float
         for (int j = 0; j < 4; ++j) pose_[size_t(joint[j])].r = glm::normalize(glm::slerp(walk[j], pose_[size_t(joint[j])].r, w[s]));
         rt.local_to_model(*ctx_, pose_, model_, up);
         dbg_.foot_target[s] = want[s];
-        dbg_.locked[s] = foot[s].swing < 0.f;
+        dbg_.locked[s] = foot[s].swing < 0.f && w[s] > .5f;
     }
 }
 

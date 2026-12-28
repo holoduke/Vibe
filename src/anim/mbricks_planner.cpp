@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <glm/gtx/quaternion.hpp>
+
 namespace vibe::anim::mbricks {
 
 namespace {
@@ -106,6 +108,7 @@ bool Planner::prepare(std::string* why) {
         if (seat < 0 && lift > kMaxArmLift) { ++arms_out; return; }
         request_fk(w.f[0], wl);
         w.yaw = request_yaw(wl);
+        w.left_ahead = glm::dot(wl[24].t - wl[28].t, glm::vec3(std::sin(w.yaw), 0.0f, -std::cos(w.yaw)));
         // the pace: the clip's own travel (its root) over half a second about the window, in the window's facing frame
         const float a = std::max(0.0f, t - 0.2f), b = std::min(rt.clip(id).duration, t + 0.3f);
         if (b > a + 0.1f) {
@@ -331,7 +334,7 @@ bool Planner::sample(double t, std::array<Transform, kJoints>& out, glm::vec4& c
 
 // ---- targets ----
 
-const Planner::Window* Planner::pick(glm::vec2 v, bool crouch, int seat) const {
+const Planner::Window* Planner::pick(glm::vec2 v, bool crouch, int seat, float left_ahead) const {
     const Window* best = nullptr;
     float bc = 1e30f;
     const bool still = glm::length(v) < 0.3f;
@@ -340,6 +343,7 @@ const Planner::Window* Planner::pick(glm::vec2 v, bool crouch, int seat) const {
         float c = glm::dot(w.v - v, w.v - v);
         if (w.crouch != crouch) c += 9.0f;
         if (still && !w.idle) c += 4.0f;
+        if (left_ahead != 0.0f) { const float off = 1.0f - std::clamp(w.left_ahead * left_ahead / 0.45f, -1.0f, 1.0f); c += 0.5f * off * off; }
         if (c < bc) { bc = c; best = &w; }
     }
     return best;
@@ -358,6 +362,55 @@ void Planner::place(const Window& w, glm::vec3 at, float yaw, float ground, std:
                 t.r = glm::normalize(q * t.r);
             }
             tgt.push_back(t);
+        }
+    }
+}
+
+// A KEY ON A STAIR: the window's arms and trunk; the hips over the place his body is at, as high as his legs allow; each leg bent so that its
+// ankle is where the step pattern has it (anim/footholds.h - the same the drawn feet go by, footholds_layer.cpp).
+void Planner::place_step(const Window& win, const PlannerInput& in, float u, float du, float yaw, float ground, std::vector<Transform>& tgt) const {
+    namespace fh = footholds;
+    const Footholds& f = *in.steps;
+    place(win, glm::vec3(0.0f), yaw, ground, tgt);
+    std::array<Transform, kJoints> ref;
+    request_fk(table_.reference, ref);
+    static constexpr int kThigh[2] = { kLeftLeg, kRightLeg };
+    const glm::quat turn = yaw_turn(yaw);
+    const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw));
+    for (int k = 0; k < 4; ++k) {
+        const std::span<Transform> p(tgt.data() + size_t(k) * kJoints, size_t(kJoints));
+        const float v = u + du * float(k) / float(kHz);
+        const glm::vec3 body = f.between(v) - origin_;
+        fh::Leg leg[2];
+        for (int s = 0; s < 2; ++s) {
+            const glm::vec3 a = ref[size_t(kThigh[s] + 2)].t, t = ref[size_t(kThigh[s] + 3)].t, h = ref[size_t(kThigh[s])].t;
+            leg[s] = { std::clamp(a.y, 0.05f, 0.16f), std::clamp(glm::length(glm::vec2(t.x - a.x, t.z - a.z)), 0.08f, 0.2f),
+                       glm::length(table_.reference[size_t(kThigh[s] + 1)].t) + glm::length(table_.reference[size_t(kThigh[s] + 2)].t), h.y };
+        }
+        std::array<Transform, kJoints> w;
+        p[0].t = { body.x, 0.0f, body.z };
+        request_fk(p, w);
+        p[0].t.y = fh::hips(f, v, leg[0]) - origin_.y - 0.5f * (w[size_t(kLeftLeg)].t.y + w[size_t(kRightLeg)].t.y);
+        request_fk(p, w);
+        for (int s = 0; s < 2; ++s) {
+            const int th = kThigh[s], sh = th + 1, ft = th + 2, toe = th + 3;
+            const fh::Foot foot = fh::foot(f, s == in.steps_even ? 0 : 1, v, (s ? 1.0f : -1.0f) * 0.095f, leg[s]);
+            const glm::vec3 to = fh::ankle(f, foot, leg[s]) - origin_, hip = w[size_t(th)].t;
+            const float a = glm::length(p[size_t(sh)].t), b = glm::length(p[size_t(ft)].t);
+            const float d = std::clamp(glm::length(to - hip), std::abs(a - b) + 0.02f, (a + b) * 0.995f);
+            const glm::vec3 dir = glm::normalize(to - hip);
+            glm::vec3 out = fwd - dir * glm::dot(fwd, dir);
+            out = glm::length(out) > 1e-3f ? glm::normalize(out) : glm::vec3(0.0f, 1.0f, 0.0f);
+            const float along = (a * a - b * b + d * d) / (2.0f * d), off = std::sqrt(std::max(a * a - along * along, 0.0f));
+            const glm::vec3 knee = hip + dir * along + out * off, ankle = hip + dir * d;
+            const auto aim = [](glm::quat q, glm::vec3 bone, glm::vec3 way) { return glm::normalize(glm::rotation(glm::normalize(q * bone), glm::normalize(way)) * q); };
+            const glm::quat qt = aim(w[size_t(th)].r, p[size_t(sh)].t, knee - hip);
+            const glm::quat qs = aim(glm::normalize(qt * p[size_t(sh)].r), p[size_t(ft)].t, ankle - knee);
+            const glm::quat qf = glm::normalize(glm::angleAxis(-foot.heel, glm::cross(fwd, glm::vec3(0.0f, 1.0f, 0.0f))) * turn * ref[size_t(ft)].r);
+            p[size_t(th)].r = glm::normalize(glm::inverse(w[size_t(kParents[th])].r) * qt);
+            p[size_t(sh)].r = glm::normalize(glm::inverse(qt) * qs);
+            p[size_t(ft)].r = glm::normalize(glm::inverse(qs) * qf);
+            p[size_t(toe)].r = table_.reference[size_t(toe)].r;
         }
     }
 }
@@ -490,6 +543,28 @@ void Planner::request(const PlannerInput& in, std::span<const glm::mat4> shown_m
     if (!w) return;
     if (static const bool kDbg = std::getenv("VIBE_DEBUG_MBRICKS") != nullptr; kDbg)      // VIBE_DEBUG_MBRICKS=1: every call of the player's MotionBricks planner on stderr (wish, the target window picked)
         std::fprintf(stderr, "[mbricks] t %.2f (continues at %.2f) wish %.2f %.2f crouch %d seat %d -> window v %.2f %.2f crouch %d idle %d seat %d hips %.2f ground %+.2f clip %s at %.1f\n", now_, j.t_start, vl.x, vl.y, int(in.crouch > 0.5f), int(in.seat.active), w->v.x, w->v.y, int(w->crouch), int(w->idle), w->seat, w->f[0][0].t.y, ground - (in.feet.y - origin_.y), w->clip >= 0 ? set_.runtime->clip(w->clip).name.c_str() : "-", double(w->at));
+    // on a stair: the next moment a foot comes down that is far enough off for a call (0.6 s, the shortest)
+    if (in.steps && in.steps->n >= 2 && !in.seat.active && in.crouch < 0.3f && glm::length(vw) > 0.3f) {
+        const Footholds& s = *in.steps;
+        const glm::vec3 p0 = s.place(int(std::floor(s.u))), p1 = s.place(int(std::floor(s.u)) + 1);
+        const float du = glm::length(glm::vec2(in.velocity.x, in.velocity.z)) / std::max(glm::length(glm::vec2(p1.x - p0.x, p1.z - p0.z)), 0.1f);
+        const float t_ctx = float(j.t_start - now_);
+        int k = int(std::ceil(s.u + s.down));
+        while (k < s.n && (float(k) - s.down - s.u) / std::max(du, 0.3f) < t_ctx + 0.58f) ++k;
+        if (k < s.n && du > 0.5f) {      // (the places are known three or four ahead)
+            const float at_u = float(k) - s.down + 1e-3f;
+            const bool left = ((k & 1) == 0) == (in.steps_even == 0);
+            if (const Window* sw = pick(vl, false, -1, left ? 1.0f : -1.0f)) {
+                place_step(*sw, in, at_u, du, yaw, 0.0f, j.tgt);
+                j.tokens = tokens_for(double((at_u - s.u) / du - t_ctx));
+                last_ground_ = s.between(at_u).y - origin_.y;
+                last_req_ = now_; last_v_ = vw; last_yaw_ = in.facing_yaw; last_crouch_ = false; last_seat_ = last_leave_ = false;
+                ++stats_.step_keys;
+                submit(std::move(j));
+                return;
+            }
+        }
+    }
     // the window's hips go where the body is: the window's frame-0 hips at `at` (the window's own sway kept)
     place(*w, at, yaw, ground, j.tgt);
     last_ground_ = ground;

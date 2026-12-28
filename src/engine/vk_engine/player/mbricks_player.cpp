@@ -239,6 +239,7 @@ bool test_seat(anim::mbricks::Seat& seat, glm::vec3 feet, float yaw, uint64_t fr
 const anim::BaseOverride* tick(const anim::AnimationSet& set, const anim::CharacterAnimationInput& in,
                                const anim::CharacterAnimator& shown, const glm::mat4& body_model, Want want, uint64_t frame) {
     const bool kOff = mbricks_off();
+    static const bool kStairModel = std::getenv("VIBE_STAIR_MODEL") != nullptr;      // VIBE_STAIR_MODEL=1: MotionBricks under the player's feet on a stair, a key pose for every step (to compare)
     if (const int tm = test_mode(frame); tm >= 0) want.mode = tm;      // (VIBE_TEST_MBRICKS2 scene walk: its passes)
     static const bool kLog = std::getenv("VIBE_LOG_MBRICKS") != nullptr;     // VIBE_LOG_MBRICKS=1: once a second what the player's MotionBricks does (state, weight, buffered seconds, call times, frame-thread cost)
     mode_now = want.mode;
@@ -266,7 +267,9 @@ const anim::BaseOverride* tick(const anim::AnimationSet& set, const anim::Charac
         li.wish_fwd = v.x * f.x + v.z * f.z;
         li.wish_right = v.x * r.x + v.z * r.z;
         // (stairs: only looked for when the table gives them to the model - one ground probe kStairsProbe ahead on the wish, mbricks_policy.h)
-        if (want.ground && glm::length(glm::vec2(v.x, v.z)) > 0.3f && anim::mbricks::uses_model(anim::mbricks::Loco::Stairs, want.mode)) {
+        // (2026-12-28: not where his feet are given the treads, anim/stair_walk.h - or, with VIBE_STAIR_MODEL=1, with a key for every step)
+        if (in.footholds.n) li.stairs = kStairModel;
+        else if (want.ground && glm::length(glm::vec2(v.x, v.z)) > 0.3f && anim::mbricks::uses_model(anim::mbricks::Loco::Stairs, want.mode)) {
             // (2026-12-14, "hills2": the ground's profile along the wish - a step pattern or a scramble, not a hill; from the ground under
             //  the feet, not the drawn feet: the controller smooths its steps)
             const glm::vec2 d = glm::normalize(glm::vec2(v.x, v.z));
@@ -312,6 +315,7 @@ const anim::BaseOverride* tick(const anim::AnimationSet& set, const anim::Charac
     if (want.body_ok && !test_before(frame)) pi.air = want.air;
     pi.ground = want.ground;
     pi.ground_user = want.ground_user;
+    if (kStairModel && in.footholds.n && !in.first_person) { pi.steps = &in.footholds; pi.steps_even = shown.tread_even(); }
     const anim::BaseOverride* o = planner->tick(pi, shown.model());
     // THE PLAYER'S OWN VIEW: the model's legs only. Its whole body put the trunk where the model has it - leaning, turning
     // with its steps, 0.3 m from the body's origin - and in first person the camera is at the eye: the first run showed

@@ -14,6 +14,7 @@
 // The model is loaded on first need (not at start-up), on the worker, followed by one warm-up call; until then the
 // matcher has the body.
 
+#include "anim/footholds.h"
 #include "anim/mbricks_hook.h"
 #include "anim/mbricks_table.h"
 
@@ -80,6 +81,10 @@ struct PlannerInput {
     // higher than that is not a floor). nullptr: the targets stand on the body's own ground.
     float (*ground)(void* user, float x, float z, float reach_up) = nullptr;
     void* ground_user = nullptr;
+    // ON A STAIR (anim/stair_walk.h): the places his feet go to, and which foot takes the even ones (0 left). The target is then the moment
+    // a foot comes down on its tread, both legs where they will be - one key a step - and not a window of a flat walk.
+    const Footholds* steps = nullptr;
+    int  steps_even = 0;
 };
 
 struct PlannerStats {
@@ -91,6 +96,7 @@ struct PlannerStats {
     int   calls = 0, late = 0;           // generations done; times the buffer ran dry while wanted
     int   handovers = 0;                 // sharp changes of the wish handed to the matcher for a moment
     int   vaults = 0, landings = 0;      // vaults and landings asked of the model
+    int   step_keys = 0;                 // calls whose target was a step on a stair
     bool  targets_extra = false;         // the vault / landing target clips loaded (assets/character/mbricks_targets.qanim)
     float last_ms = 0.0f, mean_ms = 0.0f, max_ms = 0.0f;   // worker: time of a call
     float load_ms = 0.0f, warm_ms = 0.0f;
@@ -123,7 +129,7 @@ public:
 
 private:
     struct Frame { std::array<Transform, kJoints> l; glm::vec4 c{0.0f}; };
-    struct Window { std::array<std::array<Transform, kJoints>, 4> f; glm::vec2 v{0.0f}; float yaw = 0.0f; bool crouch = false, idle = false; int seat = -1; int clip = -1; float at = 0.0f; };
+    struct Window { std::array<std::array<Transform, kJoints>, 4> f; glm::vec2 v{0.0f}; float yaw = 0.0f; bool crouch = false, idle = false; float left_ahead = 0.0f; int seat = -1; int clip = -1; float at = 0.0f; };
     struct Job { std::vector<Transform> ctx, tgt; double t_start = 0.0; int seq = 0; uint32_t tokens = 0x7FFu; };   // (tokens: the lengths allowed, bit k = 6 + k tokens of 4 frames)
     struct Result { std::vector<Transform> out; std::vector<glm::vec4> con; double t_start = 0.0; bool ok = false; float ms = 0.0f; int seq = 0; };
 
@@ -133,7 +139,9 @@ private:
     void start();
     void splice(const Result& r);
     bool sample(double t, std::array<Transform, kJoints>& out, glm::vec4& con) const;
-    const Window* pick(glm::vec2 v_local, bool crouch, int seat) const;
+    const Window* pick(glm::vec2 v_local, bool crouch, int seat, float left_ahead = 0.0f) const;      // (left_ahead: 1 a window with the left foot in front, -1 the right one, 0 any)
+    // a key of the walk over `steps` at u, on the arms and trunk of a window: its four frames, in the planner's world, over the floor `ground`
+    void place_step(const Window& w, const PlannerInput& in, float u, float du, float yaw, float ground, std::vector<Transform>& tgt) const;
     void place(const Window& w, glm::vec3 at, float yaw, float ground, std::vector<Transform>& tgt) const;
     void request(const PlannerInput& in, std::span<const glm::mat4> shown_model);
     // the context: the buffer's last 4 frames (from_end), the buffer about `want`, else the pose on screen (cold)
