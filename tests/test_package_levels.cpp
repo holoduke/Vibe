@@ -497,7 +497,7 @@ TEST_CASE("package levels: every shipped package is whole - files there, a mater
         place_package::Package p;
         std::string err;
         REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
-        REQUIRE(p.streamed());
+        REQUIRE((p.streamed() || !p.file_of("roads").empty()));      // (one that is nothing but a road has no model: mountain_road)
         for (const std::string& f : p.named_files()) { INFO(f); REQUIRE(std::ifstream(dir + "/" + f).good()); }
         std::vector<std::string> models;      // (the streams' files and, of designs on plots, every design's model and rooms)
         for (const place_package::Stream& s : p.streams) if (!s.file.empty()) models.push_back(s.file);
