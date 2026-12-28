@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-28. [Through the clouds at speed](systems/rendering.md#through-the-clouds-at-speed-2026-12-28): fine steps and wisps before the nose (`clouds.comp near_step`, `cloud_lab.glsl g_near`), a history as short as the flight is fast; ground beyond 4.5 km no longer hides itself (`hiz_test.glsl HIZ_GROUND_END`).
 - 2026-12-27. [Sectors: a planet filled by rule and by anybody](systems/places.md#sectors-a-planet-filled-by-rule-and-by-anybody-2026-12-27): the register of who made what where (`engine/sector_register.h`), villages by rule (`engine/settlements.h`), hosted places from any address, and [logic](systems/places.md#logic-what-happens-in-a-place) - rules in a file that wait for events (`engine/sector_logic.h`). For who hosts one: [hosting-a-sector.md](systems/hosting-a-sector.md); the tool: `vibe_sectors`.
 - 2026-12-25. [Raven Point, the viewpoint on the sea cliffs](systems/places.md#raven-point-the-viewpoint-on-the-sea-cliffs-2026-12-25): `levels/city/places/russet_point/`, `tools/clifftop/`, `world_sea_cliffs_delta` (`engine/terrain.h`).
 - 2026-12-27. [The planet's own weather](systems/rendering.md#the-planets-own-weather-2026-12-27): storms, fronts and clear skies over the whole globe, the picked weather tied to its place (`planet_weather.glsl`, `clouds_orbit.glsl`)

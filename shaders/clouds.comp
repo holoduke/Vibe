@@ -354,6 +354,7 @@ float sample_cloud(vec3 p, bool detail) {
     deck *= 0.45 + 0.35 * base;
     if (pc.params.z > 0.) {
         float far_ = length(p - pc.eye.xyz);
+        g_near = detail && pc.sun.w == 2. ? vec2(1. - smoothstep(400., 1300., far_), (1. - smoothstep(250., 700., far_)) * smoothstep(15., 60., far_)) : vec2(0.);
         // (to 42 km, not 18: the clouds further off were smooth lumps of wool)
         vec2 detailWeight = detail ? 1. - smoothstep(vec2(9500., 18000.), vec2(18000., 42000.), vec2(far_)) : vec2(0.);
         // (0.45 of a cell, not 1.35: the shift changes by a whole cell over one cell in places, and a cloud there was drawn out
@@ -422,6 +423,7 @@ vec2 sub_pixel() {
     float n = mod(pc.params2.x, 64.);
     return fract(vec2(.5) + n * vec2(.7548777, .5698403)) - .5;
 }
+float near_step(float t) { return 14. + .03 * t; }      // (the longest step at this distance from the eye)
 vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
     g_cloud_t = 0.;
     if (clear_layer()) return vec4(0.);
@@ -568,6 +570,12 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
     // Sample the near field more finely while retaining the distant horizon.
     float step_len = cloud_step(pc.params.z > 0. ? 56.0 : 70.0, above, t_far - t_near);
     float growth = pc.params.z > 0. ? 1.014 : 1.012;
+    // CLOSE BY, IN FLIGHT (2026-12-28, the owner: "clouds when moving fast. Looks ugly"): a cloud before the nose was walked at the
+    // step of one kilometres away, 56 m, across billows of 30: what it met differed from ray to ray, a weave in every thin part, and
+    // the history smeared that out. The step begins at 14 m by the eye and is the usual one from 1.4 km on. Nothing changes for a
+    // cloud further off than that.
+    float usual = step_len;
+    step_len = min(usual, near_step(t));
     int hits = 0;
     // Distant clouds sink into the atmosphere (they take on the sky colour in front of them), instead of a hard fade above
     // the horizon. Each step by its own distance (2026-12-27): it went by the first wisp the ray met, and with a shred of
@@ -584,8 +592,9 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
     // other nine tenths was met at the next stride's start, whatever the ray's own offset - seen from the air every tower was
     // a pile of terraces, one a stride.)
     int walk = 0;
-    for (int i = 0; i < 176; ++i) {
-        if (t >= t_far || T < 0.01) break;
+    for (int i = 0; i < 208; ++i) {
+        // (a ray that ends among the fine steps ends a little sooner; what it left out is made up for below)
+        if (t >= t_far || T < (step_len < usual ? .03 : .01)) break;
         float segment = cloud_segment(t, t_far, walk > 0 ? step_len : step_len * 1.9);
         float ts = t + segment * jit;
         vec3 p = ro + rd * ts;
@@ -600,7 +609,8 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
                 t += big;
             }
             walk = 0;
-            step_len = min(step_len * growth, 900.0);
+            if (usual <= near_step(t)) usual = min(usual * growth, 900.0);
+            step_len = min(usual, near_step(t));
             continue;
         }
         stride_back = 0.0;
@@ -610,7 +620,7 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
             walk = 3;
             // Resolve long sun rays only beyond the local light cache. In the
             // transition band both estimates contribute to a seamless blend.
-            float cached = pc.params.z > 0. ? lab_weight(lab_uv(p)) : 0.;
+            float cached = pc.params.z > 0. ? lab_weight(p) : 0.;
             float sd = 0.;
             if (cached < 1.) {
                 float ls = max(step_len, 80.);
@@ -656,13 +666,15 @@ vec4 cumulus(ivec2 px, float far_depth, vec2 aside) {
             g_cloud_t += T * a_step * ts;
             T *= 1.0 - a_step;
             t += step_len;
-            if (++hits >= 72) break;
+            if (++hits >= 120) break;
         } else {
             t += segment;
             walk = max(walk - 1, 0);
         }
-        step_len = min(step_len * growth, 900.0);     // resolution falls off with distance
+        if (usual <= near_step(t)) usual = min(usual * growth, 900.0);     // resolution falls off with distance
+        step_len = min(usual, near_step(t));
     }
+    if (T < .03 && step_len < usual) { L /= 1. - T; covered /= 1. - T; g_cloud_t /= 1. - T; T = 0.; }
     g_cloud_t = unresolved < .5 && T < .999 ? g_cloud_t / (1. - T) : unresolved >= .5 && meanCloud.a > .001 ? t_near : 0.;
     if (unresolved > 0.) {
         float haze = 1.0 - exp(-cloud_air_path(t_near, above, incidence) / 42000.0), kept = 1.0 - haze * haze * 0.85;
@@ -912,7 +924,13 @@ void resolve(ivec2 px) {
             vec4 dev=sqrt(max(m2/n-m*m,vec4(0.)))*1.25;
             // The nearer one of this frame's rays came to this point, the more it counts.
             float seen=min(wf,1.);
-            c=mix(clamp(old,max(lo,m-dev),min(hi,m+dev)), wf>1e-3 ? sharp/wf : c, mix(.02,.16,seen));
+            // (a cloud that is flown past close by changes with every metre: a memory of thirty frames smeared it out. The more it
+            //  turns in a frame - the eye's way, pc.eye.w here, over its distance - the shorter the memory)
+            float swift=smoothstep(.004,.030,pc.eye.w*imageLoad(o_cloud_near,clamp(at,ivec2(0),rz-1)).r);
+            // (and then every point the same, the one a ray came near and the one between: else their pattern shows as a weave. The
+            //  rays' starts are spread so that nine neighbours have all of them: a part of their mean takes that pattern out)
+            vec4 fresh=mix(wf>1e-3 ? sharp/wf : c, m, .4*swift);
+            c=mix(clamp(old,max(lo,m-dev),min(hi,m+dev)), fresh, mix(mix(.02,.16,seen),.12,swift));
         }
     }
     imageStore(o_clouds,px,c);
@@ -979,7 +997,7 @@ void main() {
     if (mode == 5) {
         if (clear_layer()) { imageStore(out_density,id,vec4(0.)); return; }
         vec3 uv = (vec3(id)+.5)/vec3(imageSize(out_density));
-        vec3 p = vec3(pc.eye.x,pc.params3.x,pc.eye.z) + (uv-vec3(.5,0,.5))*lab_extent();
+        vec3 p = lab_middle() + vec3(0.,pc.params3.x,0.) + (uv-vec3(.5,0,.5))*lab_extent();
         p.y -= altitude(p)-p.y;
         imageStore(out_density,id,vec4(soft_edge(sample_cloud(p,true))));
         return;
